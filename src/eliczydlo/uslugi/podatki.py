@@ -41,8 +41,12 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.uslugi.okres_dzialalnosci import (
+    kwartal_po_zakonczeniu,
     sprawdz_okres_nie_po_zakonczeniu,
     sprawdz_okres_w_zakresie_dzialalnosci,
+    tekst_po_zakonczeniu,
+    tekst_skladki_po_zakonczeniu,
+    zakonczenie_przed_okresem,
 )
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
@@ -1853,6 +1857,24 @@ def odbiorca_urzedu_skarbowego(
     return nazwa if nazwa is not None else komunikat
 
 
+def pit_kwartal_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
+    """Miesiąc zakończenia, gdy `okres` jest miesiącem 3 kwartału po końcu działalności przy kwartalnych zaliczkach
+    PIT (skala albo liniowy). Ryczałt ma własne wpłaty w `uslugi.ryczalt`, więc tu nie wchodzi."""
+    if _miesiac_na_ryczalcie(conn, okres, cfg.data_rozpoczecia):
+        return None
+    dzien = podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
+    kwartalne = podatki_zaliczki_sposob.sposob_na_dzien(conn, dzien) == podatki_zaliczki_sposob.SPOSOB_KWARTALNE
+    return kwartal_po_zakonczeniu(cfg, okres, kwartalne=kwartalne)
+
+
+def zaliczka_kwartalu_po_zakonczeniu(wynik: WynikMiesiaca) -> Decimal:
+    """Zaliczka PIT za kwartał, w którego miesiącu 3 działalność się skończyła. Silnik liczy miesiąc 3 kwartału jako
+    podatek narastająco minus zaliczki należne wcześniej (`deklaracja.wylicz_narastajaco`), a za ten miesiąc po końcu
+    działalności odmawia. `wynik` to więc dane za miesiąc zakończenia: bez przychodu po końcu podatek narastająco
+    do miesiąca 3 jest ten sam, co do miesiąca zakończenia."""
+    return max(wynik.zaliczka_narastajaco - wynik.zaliczki_nalezne_wczesniej, Decimal("0"))
+
+
 def dane_platnosci(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzisiaj: date
 ) -> DanePlatnosci:
@@ -1910,9 +1932,36 @@ def dane_platnosci(
 
     kwota_pit: Decimal | None = None
     kwota_skladka: Decimal | None = None
-    #: Powód odmowy PIT i składki (ich kwota zostaje „—”). Pusty, gdy wyliczenie się udało.
-    powod_pit_skladki = ""
-    if not sp_cywilna:
+    #: Powody odmowy PIT i składki (ich kwota zostaje „—”), a po końcu działalności zdanie „nie dotyczy”
+    #: w miejscu pozycji, której za ten miesiąc nie ma. Puste, gdy wyliczenie się udało.
+    powod_pit = ""
+    powod_skladki = ""
+    koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, okres)
+    kwartal_pit = (
+        pit_kwartal_po_zakonczeniu(cfg, conn, okres)
+        if koniec_dzialalnosci is not None and not sp_cywilna
+        else None
+    )
+    if koniec_dzialalnosci is not None and kwartal_pit is None and not sp_cywilna:
+        # Po końcu działalności nie ma zaliczki PIT ani składki za ten miesiąc: znane zero, które
+        # `_pozycja_kwotowa` pokaże jako „Nie dotyczy”, z tekstem w instrukcji. VAT liczy się dalej.
+        kwota_pit = Decimal("0")
+        kwota_skladka = Decimal("0")
+        powod_pit = powod_skladki = tekst_po_zakonczeniu(koniec_dzialalnosci, okres)
+    elif kwartal_pit is not None and koniec_dzialalnosci is not None:
+        # Miesiąc 3 kwartału po końcu niesie zaliczkę za kwartał, narastająco do miesiąca zakończenia. Składki
+        # za ten miesiąc nie ma. Odmowa silnika za miesiąc zakończenia zostaje powodem w pozycji PIT.
+        kwota_skladka = Decimal("0")
+        powod_skladki = tekst_skladki_po_zakonczeniu(koniec_dzialalnosci, okres)
+        try:
+            kwota_pit = zaliczka_kwartalu_po_zakonczeniu(
+                dane_zaliczki(cfg, conn, koniec_dzialalnosci.strftime("%Y-%m")).wynik
+            )
+        except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
+            if isinstance(blad, PodatkiError) and blad.kod == "podatki.brak_profilu":
+                raise
+            powod_pit = str(blad)
+    elif not sp_cywilna:
         try:
             wynik = dane_zaliczki(cfg, conn, okres).wynik
             kwota_pit = wynik.zaliczka_biezaca
@@ -1926,7 +1975,7 @@ def dane_platnosci(
             # mieszane formy, brak okresu ubezpieczenia) dotyczy tylko tych dwóch pozycji. VAT liczy
             # się z innych danych, więc nie może przepaść razem z nimi (tak jak w
             # `rozliczenie._dane_pit_lub_powod`).
-            powod_pit_skladki = str(blad)
+            powod_pit = powod_skladki = str(blad)
 
     wplacono_pit = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok
@@ -2029,7 +2078,7 @@ def dane_platnosci(
             odbiorca=odbiorca_us,
             nip=nip,
             symbol_formularza="PIT-36L",
-            instrukcja_rachunku=powod_pit_skladki or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip),
+            instrukcja_rachunku=powod_pit or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip),
             kwota_dec=dec_pit[0],
             wplacono_dec=dec_pit[1],
             do_zaplaty_dec=dec_pit[2],
@@ -2045,7 +2094,7 @@ def dane_platnosci(
             odbiorca=ODBIORCA_ZUS,
             nip=nip,
             symbol_formularza="DRA",
-            instrukcja_rachunku=powod_pit_skladki or _INSTRUKCJA_RACHUNEK_SKLADKOWY,
+            instrukcja_rachunku=powod_skladki or _INSTRUKCJA_RACHUNEK_SKLADKOWY,
             kwota_dec=dec_skl[0],
             wplacono_dec=dec_skl[1],
             do_zaplaty_dec=dec_skl[2],
@@ -2967,8 +3016,9 @@ def ustaw_chorobowa_wspolnika(
     miesiąca jest odmową: program nie liczy chorobowej za część miesiąca. Miesiące przed dniem zmiany zachowują
     składkę, którą liczyła poprzednia odpowiedź. Zmiana przelicza rozliczone miesiące od tego dnia (wpłacona
     składka albo złożona DRA) tylko z `potwierdzam_korekte_dra`; program nie składa korekty DRA, więc zwraca
-    miesiące do korekty. Poprawka odpowiedzi bez dnia jest możliwa tylko wtedy, gdy w okresie nic jeszcze nie
-    zaczęło działać: brak zmian i brak rozliczonych miesięcy."""
+    miesiące do korekty. Poprawka odpowiedzi bez dnia jest możliwa, dopóki w okresie nie ma zmian z dniem.
+    Gdy taka poprawka zmienia składkę rozliczonych miesięcy, wymaga potwierdzenia korekty DRA
+    i wypisuje te miesiące."""
     uslugi_kpir.wymagaj_kpir(cfg)
     odpowiedz = chorobowa_tekst.strip().lower()
     if odpowiedz not in ("tak", "nie"):
@@ -3003,11 +3053,12 @@ def ustaw_chorobowa_wspolnika(
             return f"Zapisano odpowiedź o chorobową w okresie wspólnika nr {okres.id}: {odpowiedz} od początku okresu."
 
         zmiany = podatki_wspolnik.zmiany_chorobowej(conn, okres.id)
+        poczatek = okres.obowiazuje_od.replace(day=1)
+        if od == poczatek:
+            # Pierwszy dzień okresu oznacza odpowiedź od początku okresu, nie zmianę, więc idzie tą samą drogą co bez dnia.
+            od = None
         if od is None:
-            rozliczone_okresu = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(
-                conn, od=okres.obowiazuje_od, do=okres.obowiazuje_do
-            )
-            if zmiany or rozliczone_okresu:
+            if zmiany:
                 raise NieprawidloweDaneError(
                     "Zmiana odpowiedzi o chorobową, która już zaczęła działać, wymaga dnia z wniosku złożonego w ZUS: "
                     "podaj pierwszy dzień miesiąca (RRRR-MM-DD), od którego obowiązuje.",
@@ -3016,16 +3067,35 @@ def ustaw_chorobowa_wspolnika(
             przed = okres.chorobowa
             if przed == chorobowa:
                 return f"Odpowiedź o chorobową bez zmian w okresie wspólnika nr {okres.id}."
+            # Poprawka odpowiedzi od początku okresu zmienia składkę każdego rozliczonego miesiąca, w którym odpowiedź
+            # wypada inaczej, więc te miesiące idą do korekty DRA i wymagają potwierdzenia.
+            rozliczone_okresu = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(
+                conn, od=okres.obowiazuje_od, do=okres.obowiazuje_do
+            )
+            do_korekty = tuple(
+                miesiac
+                for miesiac in rozliczone_okresu
+                if podatki_wspolnik.chorobowa_po_zmianach(przed, zmiany, _pierwszy_dzien_miesiaca(miesiac))
+                != podatki_wspolnik.chorobowa_po_zmianach(chorobowa, zmiany, _pierwszy_dzien_miesiaca(miesiac))
+            )
+            if do_korekty and not potwierdzam_korekte_dra:
+                raise _odmowa_bez_korekty_dra(poczatek, do_korekty)
             podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
             dziennik.zapisz(
                 conn,
                 operacja="okres_wspolnika_chorobowa",
                 encja="okres_wspolnika",
                 encja_id=okres.id,
-                dane_przed={"chorobowa": przed},
-                dane_po={"chorobowa": chorobowa},
+                dane_przed={"chorobowa": przed, "od": poczatek.isoformat()},
+                dane_po={
+                    "chorobowa": chorobowa,
+                    "od": poczatek.isoformat(),
+                    "miesiace_do_korekty_dra": list(do_korekty),
+                },
             )
-            return f"Poprawiono odpowiedź o chorobową w okresie wspólnika nr {okres.id}: {odpowiedz}."
+            return _komunikat_korekty(
+                f"Poprawiono odpowiedź o chorobową w okresie wspólnika nr {okres.id}: {odpowiedz}.", do_korekty
+            )
 
         if od.day != 1:
             # Art. 18 ust. 9 u.s.u.s. zmniejsza najniższą podstawę za część miesiąca, ale tylko przy objęciu
@@ -3071,14 +3141,7 @@ def ustaw_chorobowa_wspolnika(
             != podatki_wspolnik.chorobowa_po_zmianach(okres.chorobowa, po_zmianach, _pierwszy_dzien_miesiaca(miesiac))
         )
         if do_korekty and not potwierdzam_korekte_dra:
-            raise NieprawidloweDaneError(
-                f"Zmiana odpowiedzi o chorobową od {od.isoformat()} zmienia składkę za rozliczone miesiące "
-                f"{', '.join(do_korekty)} (wpłacona składka albo złożona DRA). Program nie składa korekty DRA, "
-                "więc bez potwierdzenia nic się nie zmienia.\n"
-                "CO ZROBIĆ: potwierdź korektę DRA za te miesiące (`--potwierdzam-korekte-dra` w CLI; pole "
-                "potwierdzenia w oknie i na stronie).",
-                kod="podatki.korekta_dra_bez_potwierdzenia",
-            )
+            raise _odmowa_bez_korekty_dra(od, do_korekty)
         przed_od = podatki_wspolnik.chorobowa_po_zmianach(okres.chorobowa, zmiany, od)
         podatki_wspolnik.zapisz_zmiane_chorobowej(conn, okres_id=okres.id, od=od, chorobowa=chorobowa)
         dziennik.zapisz(
@@ -3327,6 +3390,18 @@ def zapisz_skladke_reczna(
             dane_po={"miesiac": miesiac, "kwota": f"{kwota:.2f}"},
         )
         return id_wpisu
+
+
+def _odmowa_bez_korekty_dra(od: date, miesiace: tuple[str, ...]) -> NieprawidloweDaneError:
+    """Odmowa zmiany odpowiedzi o chorobową, która zmienia składkę za rozliczone miesiące: program nie składa korekty DRA."""
+    return NieprawidloweDaneError(
+        f"Zmiana odpowiedzi o chorobową od {od.isoformat()} zmienia składkę za rozliczone miesiące "
+        f"{', '.join(miesiace)} (wpłacona składka albo złożona DRA). Program nie składa korekty DRA, "
+        "więc bez potwierdzenia nic się nie zmienia.\n"
+        "CO ZROBIĆ: potwierdź korektę DRA za te miesiące (`--potwierdzam-korekte-dra` w CLI; pole "
+        "potwierdzenia w oknie i na stronie).",
+        kod="podatki.korekta_dra_bez_potwierdzenia",
+    )
 
 
 def _komunikat_korekty(tekst: str, miesiace: tuple[str, ...]) -> str:

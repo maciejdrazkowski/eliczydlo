@@ -557,6 +557,13 @@ def test_terminy_zus_wiedza_do_osoby_i_umowy_dla_obu_form(forma, rodzaj):
 
 
 @pytest.mark.parametrize("forma, rodzaj", _FORMY_I_KSIEGI)
+def test_rachunki_bankowe_maja_cel_dla_obu_form(forma, rodzaj):
+    """Pozycja o braku rachunku rozliczeniowego (art. 108e) ma prowadzić na kartotekę rachunków, a nie na
+    ustawienia firmy. Ekran Rachunki bankowe jest w oknie obu form, więc cel działa w JDG i w spółce."""
+    assert cele_skrzynki(rodzaj, forma)["Rachunki bankowe"] == "rachunki_bankowe"
+
+
+@pytest.mark.parametrize("forma, rodzaj", _FORMY_I_KSIEGI)
 def test_menu_pod_awatarem_prowadzi_do_istniejacych_ekranow_dla_obu_form(forma, rodzaj):
     klucze = set(
         klucze_ekranow(grupy_nawigacji(rodzaj, forma) + grupy_nawigacji(rodzaj, forma, _GRUPY_DOLNE))
