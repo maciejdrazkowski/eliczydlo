@@ -293,13 +293,22 @@ class PowlokaEkranu:
     JPK"). Dla ekranów odświeżanych to podłączenie jest już wtedy
     bezczynne — `przelacz_podmiot` na ten sam podmiot nie robi nic.
 
-    ## Dlaczego wiązanie jest leniwe
+    ## Dlaczego wiązanie jest leniwe i ponawiane
 
     `OknoGlowne` buduje ekrany BEZ rodzica i dopiero potem wkłada je do
     `QStackedWidget`. W chwili wykonywania `__init__` ekranu łańcuch
-    rodziców nie sięga jeszcze okna, więc `znajdz_powloke` zwróciłoby
-    `None` dla każdego ekranu programu. Pierwsze zlecenie idzie już z
-    ekranu wpiętego w okno."""
+    rodziców nie sięga jeszcze okna, więc `znajdz_powloke` zwraca `None`.
+    Wiązanie z oknem (sygnały `podmiot_zmieniony` i `kopia_odswiezona`)
+    ponawia się więc przy każdym zleceniu, aż okno się znajdzie. Ekran,
+    którego wiązanie zostałoby puste, nie dostawałby nigdy zmiany podmiotu.
+
+    ## Kopia odświeżona to nie zmiana podmiotu
+
+    `kopia_odswiezona` zastępuje dane tego samego podmiotu. Ekran się przy
+    nim NIE czyści: wybrana osoba, okres, wpisane pola i operacja w toku
+    zostają, a odpowiedzi na nie wracają jak dotąd. Ekran podaje tylko
+    własne ponowne czytanie (`na_odswiezenie_kopii`), jeśli ma co czytać.
+    Zmiana podmiotu czyści ekran przez `na_zmiane_podmiotu`, jak dotąd."""
 
     def __init__(
         self,
@@ -307,6 +316,7 @@ class PowlokaEkranu:
         watek: WatekBazy,
         entity_id_awaryjny: str,
         na_zmiane_podmiotu: Callable[[str], None] | None = None,
+        na_odswiezenie_kopii: Callable[[], None] | None = None,
     ) -> None:
         """`entity_id_awaryjny` (w praktyce `cfg.firma_nip`) jest używany
         tylko wtedy, gdy widżet nie wisi pod oknem z powłoką — czyli w
@@ -318,6 +328,7 @@ class PowlokaEkranu:
         self._watek = watek
         self._entity_id_awaryjny = entity_id_awaryjny
         self._na_zmiane_podmiotu = na_zmiane_podmiotu
+        self._na_odswiezenie_kopii = na_odswiezenie_kopii
         self._wlasny: KontekstPowloki | None = None
         self._okno: KontekstPowloki | None = None
 
@@ -345,31 +356,42 @@ class PowlokaEkranu:
     # --- środek ---
 
     def _dogon(self) -> KontekstPowloki:
-        """Kontekst własny, doprowadzony do podmiotu okna."""
-        if self._wlasny is None:
+        """Kontekst własny, doprowadzony do podmiotu okna. Dopóki okno nie obejmuje ekranu,
+        wiązanie ponawia się przy każdym wywołaniu."""
+        if self._okno is None:
             self._zwiaz()
-            assert self._wlasny is not None
+        assert self._wlasny is not None
         if self._okno is not None:
             self._wlasny.przelacz_podmiot(self._okno.entity_id)
         return self._wlasny
 
+    def _po_odswiezeniu_kopii(self) -> None:
+        """Kopia z serwera zastąpiła dane tego samego podmiotu. Ekran się nie czyści (patrz
+        moduł: kopia to nie zmiana podmiotu). Czyta od nowa tylko to, co podał w `na_odswiezenie_kopii`."""
+        if self._na_odswiezenie_kopii is not None and self._wlasny is not None:
+            self._na_odswiezenie_kopii()
+
     def _zwiaz(self) -> None:
-        self._okno = znajdz_powloke(self._widget)
-        podmiot = (
-            self._okno.entity_id if self._okno is not None else self._entity_id_awaryjny
-        )
-        # Rodzicem jest widżet, więc kontekst ginie razem z ekranem albo
-        # dialogiem — a Qt rozłącza wtedy oba połączenia niżej samo.
-        # Bez tego zamknięty dialog zostawałby przy życiu, trzymany przez
-        # połączenie z sygnałem okna: ten sam wyciek, przed którym broni
-        # `deleteLater` w `screens/faktury_sprzedaz._otworz_kreator`.
-        self._wlasny = KontekstPowloki(podmiot, self._widget)
-        if self._na_zmiane_podmiotu is not None:
-            self._wlasny.podmiot_zmieniony.connect(self._na_zmiane_podmiotu)
-        if self._okno is not None:
+        okno = znajdz_powloke(self._widget)
+        if self._wlasny is None:
+            podmiot = okno.entity_id if okno is not None else self._entity_id_awaryjny
+            # Rodzicem jest widżet, więc kontekst ginie razem z ekranem albo
+            # dialogiem — a Qt rozłącza wtedy oba połączenia niżej samo.
+            # Bez tego zamknięty dialog zostawałby przy życiu, trzymany przez
+            # połączenie z sygnałem okna: ten sam wyciek, przed którym broni
+            # `deleteLater` w `screens/faktury_sprzedaz._otworz_kreator`.
+            self._wlasny = KontekstPowloki(podmiot, self._widget)
+            if self._na_zmiane_podmiotu is not None:
+                self._wlasny.podmiot_zmieniony.connect(self._na_zmiane_podmiotu)
+            if okno is None:
+                # Ekran jeszcze nie wisi pod oknem; `OknoGlowne` podmieni tę powłokę na swoją.
+                self._watek.ustaw_powloke(self._wlasny)
+        if okno is not None and self._okno is None:
+            self._okno = okno
             self._okno.podmiot_zmieniony.connect(self._wlasny.przelacz_podmiot)
-        # Wątek dostaje kontekst OKNA, nie ten własny: koperta ma być
-        # stemplowana podmiotem, który użytkownik widzi w nagłówku, a
-        # `OknoGlowne` zleca pobrania pulpitu i księgi zanim którykolwiek
-        # ekran zdąży dogonić przełączenie.
-        self._watek.ustaw_powloke(self._okno or self._wlasny)
+            self._okno.kopia_odswiezona.connect(self._po_odswiezeniu_kopii)
+            # Wątek dostaje kontekst OKNA, nie ten własny: koperta ma być
+            # stemplowana podmiotem, który użytkownik widzi w nagłówku, a
+            # `OknoGlowne` zleca pobrania pulpitu i księgi zanim którykolwiek
+            # ekran zdąży dogonić przełączenie.
+            self._watek.ustaw_powloke(okno)

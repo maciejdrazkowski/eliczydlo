@@ -132,6 +132,9 @@ class KontekstPowloki(QObject):
     #: (patrz `przelacz_podmiot`), więc odbiorca nie musi się bronić
     #: przed zbędnym przeładowaniem wszystkich ekranów.
     podmiot_zmieniony = Signal(str)
+    #: Kopia danych z serwera została zastąpiona bez zmiany podmiotu (`WatekZdalny.kopia_odswiezona`).
+    #: Ekrany się nie czyszczą; ekran, który ma co czytać z kopii, czyta od nowa (`PowlokaEkranu`).
+    kopia_odswiezona = Signal()
 
     def __init__(self, entity_id: str, parent: QObject | None = None) -> None:
         super().__init__(parent)

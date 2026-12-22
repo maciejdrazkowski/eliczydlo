@@ -330,7 +330,15 @@ SprzedazWiersz z `TypDokumentu` WEW, `BFK` i `NrKontrahenta` BRAK.
   ust. 2, gdy: w ewidencji, łącznie w roku tej osoby do 100 zł bez podatku
   (art. 7 ust. 4 pkt 1); albo poza ewidencją, jednostkowa cena nabycia do 20 zł
   (art. 7 ust. 4 pkt 2). Progi są w `podatki/rejestr_regul.py`. Wymaga prawa do
-  odliczenia i liczby sztuk.
+  odliczenia i liczby sztuk. Do sumy roku tej osoby liczą się nieanulowane prezenty
+  w ewidencji i przekazania z prawem do odliczenia. Gdy suma z bieżącym przekracza
+  100 zł, a są wcześniejsze prezenty zapisane bez VAT z powodu tego limitu, odmowa
+  wskazuje tylko je wraz z datami zdarzeń: trzeba je anulować, wpisać ponownie jako
+  przekazanie z prawem do odliczenia z tą samą datą zdarzenia (art. 19a ust. 1), a ten
+  prezent też jako przekazanie. Gdy takich nie ma, prezent wchodzi z VAT. Odmowę
+  wywołuje też przekazanie z prawem do odliczenia, gdy suma przekracza 100 zł, a są
+  zwolnione prezenty tej osoby; bez nich przekazanie dostaje VAT. Gdy JPK za ten
+  okres jest już złożony, trzeba złożyć jego korektę.
 - `uzycie`: użycie towaru z przedsiębiorstwa na cele inne niż działalność (art. 8
   ust. 2 pkt 1). Podstawa to koszt świadczenia (art. 29a ust. 5). Wymaga prawa do
   odliczenia.

@@ -292,7 +292,7 @@ class EkranVatJpk(QWidget):
         #: sprawdzana `przyjmij` — inaczej wynik zlecony dla podmiotu A
         #: wpadałby na ekran opisany podmiotem B.
         self._kontekst = PowlokaEkranu(
-            self, watek, cfg.firma_nip, self._podmiot_zmieniony
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony, na_odswiezenie_kopii=self._zapytaj_o_status_vat
         )
         self._stan = stan
         self._http_klient_testowy = http_klient_testowy
