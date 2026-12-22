@@ -1495,6 +1495,7 @@ class EkranFakturyZakupu(QWidget):
         dialog = ZakupZagranicznyDialog(self._cfg, self._watek, parent=self)
         if dialog.exec() != ZakupZagranicznyDialog.DialogCode.Accepted:
             return
+        # Pusta data zapłaty bez „niezapłacona” odmawia w `accept()` dialogu, więc tu parametry są kompletne.
         parametry = dialog.parametry()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(

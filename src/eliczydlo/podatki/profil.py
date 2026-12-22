@@ -1683,6 +1683,13 @@ def na_dzien_albo_brak(conn: sqlite3.Connection, na_dzien: date) -> ProfilPodatk
         return None
 
 
+def forma_na_1_stycznia(conn: sqlite3.Connection, rok: int, od_dzialalnosci: date) -> str | None:
+    """Forma z profilu na 1 stycznia `rok`, a gdy działalność zaczęła się później, na jej dzień rozpoczęcia.
+    Według niej idzie zeznanie roczne za `rok`. `None`, gdy profilu nie ma; program nie zgaduje formy."""
+    profil = na_dzien_albo_brak(conn, dni_okresu(f"{rok}-01", od_dzialalnosci)[0])
+    return None if profil is None else profil.forma_opodatkowania
+
+
 def forma_ryczalt_dnia(conn: sqlite3.Connection, dzien: date) -> bool:
     """Czy podatnik płaci ryczałt w dniu `dzien`. Ryczałt nie prowadzi KPiR: przychód jego faktury nie idzie do KPiR,
     tylko do ewidencji przychodów ryczałtu, którą podatnik prowadzi sam. Punkt art. 12 ustawy o ryczałcie wybiera

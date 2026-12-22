@@ -195,9 +195,9 @@ def buduj_vat_uek(
     kod_urzedu: str,
     zmiany: tuple[tuple[Klucz, int, int], ...],
 ) -> bytes:
-    """Korekta VAT-UEK(5) v2-1E za `okres`. Każda zmieniona pozycja niesie
-    BYŁO (kwota z ZŁOŻONEJ informacji) i JEST (kwota po korekcie), z tym
-    samym kluczem. Pozycje bez zmiany do korekty nie wchodzą."""
+    """Korekta VAT-UEK(5) v2-1E za `okres`. Zmieniona pozycja niesie BYŁO (kwota z ZŁOŻONEJ
+    informacji) i JEST (kwota po korekcie), z tym samym kluczem; pozycja nowa niesie tylko JEST, a
+    usunięta tylko BYŁO. Pozycje bez zmiany do korekty nie wchodzą."""
     if not zmiany:
         raise VatUeError("Korekta VAT-UEK bez zmian nie ma czego składać.", kod="vat_ue.brak_zmian")
     root = etree.Element(f"{{{TNS_VAT_UEK}}}Deklaracja", nsmap={None: TNS_VAT_UEK, "etd": ETD})
@@ -240,13 +240,17 @@ def _grupa_vat_uek(poz: etree._Element, klucz: Klucz, byl: int, jest: int) -> No
         prefiks = "P_U"
     else:
         raise VatUeError(f"Nieznana grupa informacji VAT-UEK: {grupa!r}.", kod="vat_ue.grupa")
-    _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Ba", kraj)
-    _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Bb", nr)
-    _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Bc", str(byl))
-    if grupa in (GRUPA_WDT, GRUPA_WNT):
-        _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Bd", str(flaga))
-    _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Ja", kraj)
-    _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Jb", nr)
-    _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Jc", str(jest))
-    if grupa in (GRUPA_WDT, GRUPA_WNT):
-        _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Jd", str(flaga))
+    # BYŁO i JEST to osobne bloki schematu (minOccurs="0"). Zero to strona nieobecna: `dane.py` nie daje
+    # pozycji zerowych. Pozycja nowa w korekcie niesie tylko JEST, usunięta tylko BYŁO, a 0 nie wchodzi do XML.
+    if byl != 0:
+        _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Ba", kraj)
+        _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Bb", nr)
+        _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Bc", str(byl))
+        if grupa in (GRUPA_WDT, GRUPA_WNT):
+            _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Bd", str(flaga))
+    if jest != 0:
+        _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Ja", kraj)
+        _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Jb", nr)
+        _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Jc", str(jest))
+        if grupa in (GRUPA_WDT, GRUPA_WNT):
+            _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Jd", str(flaga))

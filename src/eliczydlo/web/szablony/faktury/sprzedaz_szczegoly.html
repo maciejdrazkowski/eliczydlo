@@ -71,6 +71,18 @@
   </form>
 </section>
 {% endif %}
+{% if f.bez_kursu %}
+<section>
+  <h3>Uzupełnij kurs</h3>
+  <p class="przytlumiony">Usługa okresowa w walucie wystawiona przed końcem okresu nie ma kursu KPiR. Po końcu okresu kurs z NBP pobiera worker, a potem „Dokończ księgowanie” dopisuje wpis do KPiR.</p>
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/kurs" hx-post="/faktury-sprzedaz/{{ f.id }}/kurs" hx-target="#wynik-kurs">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_kurs }}">
+    <button type="submit">Pobierz kurs z NBP</button>
+  </form>
+  <div id="wynik-kurs" aria-live="polite"></div>
+</section>
+{% endif %}
 {% if f.braki %}
 <section>
   <h3>Dokończ księgowanie</h3>

@@ -318,6 +318,9 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
     zdanie_zerowe = _zdanie_o_zerowych_skladkach(
         wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac, wynik.skladki_wakacje
     )
+    zdanie_wspolnika = skladki_spoleczne.zdanie_o_dobrowolnych_skladkach_wspolnika(
+        conn, wynik.miesiac, wynik.kod_tytulu_skladek
+    )
     # Miesiąc 3 kwartału po końcu nie ma tytułu do ubezpieczenia: bez kodu DRA i bez składek.
     return DaneZaliczki(
         wynik=wynik,
@@ -325,7 +328,7 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
         skladki_spoleczne_wyjasnienie=(
             tekst_skladki_po_zakonczeniu(koniec, miesiac_docelowy)
             if koniec is not None and po_koncu
-            else _tekst_skladek_zaliczki(wynik) + zdanie_zerowe
+            else _tekst_skladek_zaliczki(wynik) + zdanie_zerowe + zdanie_wspolnika
         ),
         odliczenie_skladki_zdrowotnej=odliczenie,
         kod_tytulu_ubezpieczenia_dra=(
@@ -1462,6 +1465,9 @@ def dane_skladki_zdrowotnej(
         wyjasnienie_skladek_spolecznych=_tekst_skladek_karty(wynik)
         + _zdanie_o_zerowych_skladkach(
             wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac, wynik.skladki_wakacje
+        )
+        + skladki_spoleczne.zdanie_o_dobrowolnych_skladkach_wspolnika(
+            conn, wynik.miesiac, wynik.kod_tytulu_skladek
         ),
         zastrzezenie_skladka_zdrowotna=(
             deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA if liniowiec else ""
@@ -1864,6 +1870,7 @@ def odbiorca_urzedu_skarbowego(
 def pit_kwartal_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
     """Miesiąc zakończenia, gdy `okres` jest miesiącem 3 kwartału po końcu działalności przy kwartalnych zaliczkach
     PIT (skala albo liniowy). Ryczałt ma własne wpłaty w `uslugi.ryczalt`, więc tu nie wchodzi."""
+    uslugi_kpir.wymagaj_kpir(cfg)
     if _miesiac_na_ryczalcie(conn, okres, cfg.data_rozpoczecia):
         return None
     dzien = podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)

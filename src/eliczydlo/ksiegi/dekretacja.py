@@ -800,6 +800,8 @@ def stornuj_dekret(
 
     * rozliczenia, których zapisem jest zapis tego dekretu (wpłata), zdejmuje
       się — wpłata przestaje istnieć, więc faktura wraca do otwartych;
+    * różnicę kursową zapłaty w walucie (dekret z `dekret_roznicy_zaplaty`) stornuje razem z zapłatą w tej
+      samej transakcji, bo bez niej ponowne domknięcie wyciągu księgowałoby ją drugi raz;
     * rozrachunki, które ten dekret OTWORZYŁ, domyka zapis storna — bez tego
       zostają otwarte na kwotę, której na koncie już nie ma, a
       `rozrachunki.zgodnosc_z_ksiega` pokazuje różnicę.
@@ -830,6 +832,18 @@ def stornuj_dekret(
             data_zaksiegowania=data_zaksiegowania,
             opis=opis,
         )
+        # Różnica kursowa zapłaty idzie razem z nią. Jej storno przechodzi dopiero po stornie zapłaty, bo
+        # `dziennik.stornuj_czerwonym` odmawia storna różnicy, której zapłata stoi jeszcze w księgach.
+        roznica = conn.execute(
+            "SELECT dekret_roznicy_id FROM dekret_roznicy_zaplaty WHERE dekret_zaplaty_id = ?", (dekret_id,)
+        ).fetchone()
+        if roznica is not None:
+            dziennik.stornuj_czerwonym(
+                conn,
+                dekret_id=int(roznica[0]),
+                data_zaksiegowania=data_zaksiegowania,
+                opis=opis,
+            )
 
         for rozrachunek_id, konto_numer in otwarte:
             zapis_storna = _zapis_konta(conn, storno_id, konto_numer)

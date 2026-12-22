@@ -99,20 +99,32 @@ def _wiersze_formularza(wpisane: list[dict[str, str]] | None) -> list[dict[str, 
     return wpisane + _puste_wiersze(_WIERSZE_MAKS - len(wpisane))
 
 
-def _widok_zakonczenia(kon: KontekstEkranu, kontekst: Any) -> dict[str, Any]:
-    """Stan zakończenia z configu i wykaz składników (tylko gdy data jest w configu i podmiot płaci PIT:
-    wykaz z art. 24 ust. 3a ustawy o PIT nie dotyczy spółki cywilnej). Czyta wyłącznie gotowe odczyty
-    `polecenia`; zapis idzie osobnymi trasami."""
+def _widok_zakonczenia(kon: KontekstEkranu, kontekst: Any, wyplacone_wspolnikom: str) -> dict[str, Any]:
+    """Stan zakończenia z configu i wykaz składników (tylko gdy data jest w configu i wykaz dotyczy podmiotu).
+    Spółka cywilna dostaje wykaz dopiero z kwotą wypłaconą wspólnikom z zapytania (art. 24 ust. 3a): program jej nie zna.
+    Czyta wyłącznie gotowe odczyty `polecenia`; zapis idzie osobnymi trasami."""
     stan = polecenia.pobierz_stan_zakonczenia(kon.cfg, kon.conn, kontekst=kontekst)
-    wykaz = (
-        polecenia.pobierz_wykaz_zakonczenia(kon.cfg, kon.conn, kontekst=kontekst)
-        if stan.data_zakonczenia is not None and stan.placi_pit
-        else ()
-    )
+    odczyt = None
+    blad: str | None = None
+    kwota_podana = bool(wyplacone_wspolnikom.strip())
+    if stan.data_zakonczenia is not None and stan.wykaz_dotyczy and (kwota_podana or not stan.wymaga_kwoty_wspolnikom):
+        try:
+            odczyt = polecenia.pobierz_wykaz_zakonczenia(
+                kon.cfg, kon.conn, kontekst=kontekst, wyplacone_wspolnikom=wyplacone_wspolnikom
+            )
+        except NieprawidloweDaneError as odmowa:
+            # Zła kwota albo kwota tam, gdzie jej nie ma (JDG): odmowa z treścią przy formularzu, nie błąd strony.
+            blad = str(odmowa)
+    wykaz = odczyt.skladniki if odczyt is not None else ()
     return {
         "data": stan.data_zakonczenia.isoformat() if stan.data_zakonczenia is not None else "",
         "konsekwencje": list(stan.konsekwencje),
-        "placi_pit": stan.placi_pit,
+        "wykaz_dotyczy": stan.wykaz_dotyczy,
+        "wymaga_kwoty_wspolnikom": stan.wymaga_kwoty_wspolnikom,
+        "wyplacone_wspolnikom_pole": wyplacone_wspolnikom,
+        "blad": blad,
+        "wykaz_gotowy": odczyt is not None,
+        "wyplacone_wspolnikom": odczyt.wyplacone_wspolnikom_zl if odczyt is not None else None,
         "kolumny_wykazu": _KOLUMNY_WYKAZU,
         "wykaz": [
             {
@@ -179,6 +191,7 @@ def _widok(
     wpisane_spisy: dict[str, dict[str, Any]] | None = None,
     wynik: dict[str, str] | None = None,
     blad_formularza: dict[str, str] | None = None,
+    wyplacone_wspolnikom: str = "",
 ) -> dict[str, Any]:
     kontekst = kon.kontekst("remanenty: odczyt")
     dane = polecenia.pobierz_remanenty_roku(kon.cfg, kon.conn, rok, kontekst=kontekst)
@@ -249,7 +262,7 @@ def _widok(
             )
         ],
         "wiersze_maks": _WIERSZE_MAKS,
-        "zakonczenie": _widok_zakonczenia(kon, kontekst),
+        "zakonczenie": _widok_zakonczenia(kon, kontekst, wyplacone_wspolnikom),
         "przeksztalcenie": _widok_przeksztalcenia(kon, kontekst),
         "spisy": {
             "zakonczenie": spisy.get("zakonczenie", {"pozycje": "", "spis_pusty": False}),
@@ -270,8 +283,9 @@ def remanenty(request: Request) -> Response:
             kon,
             rok,
             remanent_id=request.query_params.get("remanent"),
+            wyplacone_wspolnikom=request.query_params.get("wyplacone", ""),
         )
-        return _strona(request, kon, "remanenty/strona.html", widok)
+        return _strona(request, kon, "remanenty/strona.html", widok, status=400 if widok["zakonczenie"]["blad"] else 200)
 
 
 @router.post("/remanenty/eksport")
@@ -528,9 +542,9 @@ def zakonczenie_data(
         def wykonaj() -> dict[str, Any]:
             kontekst = kon.kontekst(f"strona: zakończenie działalności {koniec.isoformat()}")
             wynik = polecenia.zapisz_zakonczenie_dzialalnosci(kon.cfg, kon.conn, koniec, kontekst=kontekst)
-            blok = wynik.do_recznego_wklejenia.replace("\n", " ")
+            blok = wynik.do_recznego_wklejenia
             return {
-                "tekst": f"Zakończenie {koniec.isoformat()} zapisane w dzienniku. Wklej do config.toml: "
+                "tekst": f"Zakończenie {koniec.isoformat()} zapisane w dzienniku. Wklej do config.toml w sekcji [dzialalnosc]: "
                 f"{blok}. " + " ".join(wynik.konsekwencje)
             }
 
