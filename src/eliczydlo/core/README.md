@@ -46,8 +46,8 @@ na zawartości bazy przez SQL, nie na surowych plikach.
 Backup wysyła do chmury: zrzut bazy zrobiony `VACUUM INTO` (nigdy żywy plik `.db`), eksporty tekstowe z
 `dane/eksport/` i załączniki z `dane/zalaczniki/`, gdy są. Transport to [rclone](https://rclone.org/) (`rclone.exe`
 w PATH, `rclone.conf` w standardowej lokalizacji użytkownika — program wywołuje samo `rclone`,
-bez `--config`). Remote `gdrive` (typ `drive`) jest już skonfigurowany i wskazuje na
-`gdrive:Firma/Eliczydlo-backup`.
+bez `--config`). Remote rclone typu `drive` (np. `gdrive`) zakładasz sam w `rclone config`; program go nie tworzy.
+Przykładowy katalog kopii to `gdrive:Firma/Eliczydlo-backup`.
 
 **Szyfrowanie po stronie klienta jest wymogiem i program go nie omija.**
 `core.backup.wyslij_do_celow()` odmawia wysyłki, dopóki remote rclone typu `crypt` (nazwa w
