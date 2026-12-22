@@ -348,6 +348,8 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         self._watek = watek
         self._miejsce = miejsce
         self._stan: StanPrzeksztalcenia | None = None
+        #: Ostatni spis wysłany do usługi, zanim został przyjęty: po odmowie wraca do dialogu, tak jak w `SekcjaZakonczenia`.
+        self._spis_w_toku: tuple[tuple[str, ...], bool] | None = None
 
         uklad = QVBoxLayout(self)
         self._banner_polaczenia = BannerBezPolaczenia(
@@ -444,11 +446,16 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         )
 
     def _zapisz_spis(self) -> None:
-        dialog = _DialogSpisu(self, tytul="Spis z natury na dzień wpisu przekształcenia")
+        dialog = _DialogSpisu(
+            self,
+            tytul="Spis z natury na dzień wpisu przekształcenia",
+            poprzednie=self._spis_w_toku,
+        )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         wiersze = dialog.wiersze()
         pusty = dialog.spis_pusty()
+        self._spis_w_toku = (wiersze, pusty)
         odpowiedz = QMessageBox.question(
             self,
             "Zapisać spis na dzień wpisu?",
@@ -500,6 +507,7 @@ class SekcjaPrzeksztalcenia(QGroupBox):
             self.zapisano.emit()
         elif id_polecenia == self._id(_POL_PRZ_SPIS):
             assert isinstance(wynik, WynikSpisu)
+            self._spis_w_toku = None
             QMessageBox.information(
                 self,
                 "Spis zapisany",

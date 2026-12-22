@@ -211,3 +211,47 @@ def test_wykaz_ze_skladnikiem_pokazuje_pozycje_i_przyciski_wracaja(
     sekcja = ekran._przeksztalcenie
     qtbot.waitUntil(lambda: sekcja._przycisk_wykaz.isEnabled(), timeout=5000)
     assert sekcja._przycisk_spis.isEnabled()
+
+
+def test_po_odmowie_spisu_przeksztalcenia_dialog_wraca_z_pozycjami(
+    qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
+):
+    # Jak w sekcji zakończenia (C120#4): usługa odrzuca pozycję z przecinkiem w ilości. Kolejne otwarcie dialogu ma
+    # wpisane wiersze, a po przyjęciu spisu następne otwarcie jest puste.
+    cfg, watek = uruchom_watek(z_wpisem=True, z_remanentem_poczatkowym=True)
+    ekran = _ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+    sekcja = ekran._przeksztalcenie
+    wpisane = "Towar:2,5:kg:4:23:oba"
+    otwarte: list[ekran_zakonczenia._DialogSpisu] = []
+    odpowiedzi = iter([QDialog.DialogCode.Accepted, QDialog.DialogCode.Accepted, QDialog.DialogCode.Rejected])
+
+    def _otworz(self) -> QDialog.DialogCode:
+        otwarte.append(self)
+        return next(odpowiedzi)
+
+    odmowy: list[BaseException] = []
+    komunikaty: list[str] = []
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "exec", _otworz)
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "spis_pusty", lambda self: False)
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "wiersze", lambda self: (wpisane,))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(ekran_zakonczenia, "pokaz_blad_domenowy", lambda rodzic, wyjatek: odmowy.append(wyjatek))
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: komunikaty.append(a[2]))
+
+    sekcja._zapisz_spis()
+    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+    assert "spis_nieliczbowa" in getattr(odmowy[0], "kod", "")
+    assert sekcja._spis_w_toku == ((wpisane,), False)
+
+    # Drugie otwarcie ma wpisane wiersze; tym razem usługa przyjmuje poprawioną pozycję.
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "wiersze", lambda self: ("Towar:1:szt:4000:23:oba",))
+    sekcja._zapisz_spis()
+    assert otwarte[1]._pozycje.toPlainText() == wpisane
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    assert komunikaty[0].startswith("Spis z natury na 2027-07-01 zapisany.")
+    assert sekcja._spis_w_toku is None
+
+    # Po przyjęciu spisu następne otwarcie jest puste (ten raz dialog zostaje zamknięty bez zapisu).
+    sekcja._zapisz_spis()
+    assert otwarte[2]._pozycje.toPlainText() == ""
