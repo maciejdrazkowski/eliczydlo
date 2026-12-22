@@ -237,6 +237,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Faktura sprzedaży offline, której KSeF nadał numer przy dosyłce, idzie do JPK z numerem KSeF.
 - Termin VAT-26 nie obejmuje pojazdu dla 10 osób, a kreator faktury w oknie ma GTU i TP i odmawia nieznanego kodu.
 - Dowody bez numeru KSeF (RO, WEW, import towarów, faktury offline) dostają w JPK oznaczenia zgodne ze schematem (DI, BFK, OFF).
+- Na metodzie kasowej zakup z prawem do odliczenia bez zapłaty w kwartale dnia obowiązku (import usług, dostawa z art. 17, WNT, import towarów) jest odmawiany przed zapisem, bo VAT przypada dopiero w rozliczeniu za okres zapłaty (art. 86 ust. 10e); odmowa nie zmienia rejestru, a JPK_V7K ostrzega o starszych zakupach tego rodzaju.
 - Stawki 23 % i 8 % sprzed 2024 r. są w rejestrze reguł, więc starsze faktury i import usług nie zatrzymują się na braku stawki.
 - „Zapisz nadwyżkę” w oknie JPK zapisuje P_39 za okres z pola okresu.
 - Zakup w walucie obcej liczy VAT i netto po właściwych kursach (art. 31a). Bez kursu VAT program odmawia, a brakujący kurs możesz dopisać w oknie i na stronie.
