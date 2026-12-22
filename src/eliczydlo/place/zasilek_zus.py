@@ -186,6 +186,15 @@ def dla_umowy_w_roku(conn: sqlite3.Connection, umowa_id: int, rok: int) -> tuple
     return tuple(_z_wiersza(w) for w in wiersze)
 
 
+def chorobowe_umowy(conn: sqlite3.Connection, umowa_id: int) -> tuple[ZasilekZus, ...]:
+    """Zasiłki chorobowe 313 umowy we wszystkich miesiącach: wchodzą do okresu zasiłkowego (art. 9 ust. 1)."""
+    wiersze = conn.execute(
+        f"SELECT {_KOLUMNY} FROM nieobecnosc_zus_rsa WHERE umowa_placowa_id = ? AND kod_swiadczenia = '313' ORDER BY id",
+        (umowa_id,),
+    ).fetchall()
+    return tuple(_z_wiersza(w) for w in wiersze)
+
+
 def odczytaj(conn: sqlite3.Connection, zasilek_id: int) -> ZasilekZus | None:
     w = conn.execute(f"SELECT {_KOLUMNY} FROM nieobecnosc_zus_rsa WHERE id = ?", (zasilek_id,)).fetchone()
     return None if w is None else _z_wiersza(w)
