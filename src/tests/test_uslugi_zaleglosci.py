@@ -2201,6 +2201,44 @@ def test_odmowa_zaliczki_kwartalnej_nie_ukrywa_zaleglej_skladki(tmp_path, conn, 
             and z.okres == "2027-01"] == [("2027-01", Decimal("300"))]
 
 
+def test_odmowa_zaliczki_w_miesiacu_3_po_koncu_nie_daje_skladki(tmp_path, conn, monkeypatch):
+    # Działalność od 01.01.2027 do 10.02.2027, liniowy, zaliczki kwartalne bez odpowiedzi o wcześniejszej działalności:
+    # każdy miesiąc 2027 jest odmową (`kwartalne_dopuszczone`). Składka zdrowotna liczy się za styczeń i luty, bo działalność
+    # w nich trwa. Za marzec, miesiąc 3 kwartału po końcu, składki nie ma, choć odmowa zaliczki kwartalnej idzie do
+    # `nie_sprawdzono`. Kwota składki podstawiona 300 zł za każdy miesiąc. Termin składki (DRA) za styczeń to 22.02.2027
+    # (20.02 to sobota), za luty 22.03.2027 (20.03 to sobota), za marzec 20.04.2027 (wtorek). Dzisiaj 23.04.2027, więc
+    # marzec byłby zaległy, gdyby jego składka została wpisana.
+    cfg = _cfg_od_do(tmp_path, date(2027, 1, 1), date(2027, 2, 10))
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        status_vat="niezarejestrowany",
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        zaliczki_sposob="kwartalne",
+    )
+    monkeypatch.setattr(
+        uslugi_zaleglosci.podatki_deklaracja,
+        "skladka_za_miesiac_wg_profilu",
+        lambda conn, miesiac, **_: SimpleNamespace(skladka=Decimal("300")),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 4, 23))
+
+    skladki = [
+        (z.okres, z.termin, z.brakuje)
+        for z in wynik.pozycje
+        if z.obowiazek == uslugi_zaleglosci.OBOWIAZEK_SKLADKA_ZDROWOTNA
+    ]
+    assert skladki == [
+        ("2027-01", date(2027, 2, 22), Decimal("300")),
+        ("2027-02", date(2027, 3, 22), Decimal("300")),
+    ]
+
+
 def test_okresy_po_zakonczeniu_nie_daja_skladki_ani_zaliczki(tmp_path, conn):
     # Działalność od 14.07.2026 do 30.09.2026 (config). Ryczałt miesięczny, przychód 1 000 zł w lipcu, sierpniu i wrześniu.
     # Dzisiaj 25.11.2026: październik i później są po zakończeniu, więc nie ma dla nich składki ani zaliczki (U4). Lipiec–wrzesień

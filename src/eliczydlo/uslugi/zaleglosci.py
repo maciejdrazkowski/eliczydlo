@@ -1229,17 +1229,20 @@ def zaleglosci(
                 if brak_stawek:
                     lata_bez_stawek.add(int(okres[:4]))
                 # Odmowa zaliczki nie zdejmuje składki zdrowotnej (np. kwartalne bez odpowiedzi o wcześniejszej
-                # działalności): składka liczy się osobno, od własnej podstawy.
-                _skladka_pit_bez_zaliczki(
-                    conn,
-                    okres,
-                    start,
-                    termin,
-                    dzisiaj,
-                    pozycje,
-                    nie_sprawdzono,
-                    lata_bez_stawek_skladki,
-                )
+                # działalności): składka liczy się osobno, od własnej podstawy. Tak jak przy wyliczeniu zaliczki, po końcu
+                # działalności i w zawieszonym miesiącu właściciel składki nie płaci (miesiąc 3 kwartału po końcu
+                # trafia tu z odmową, a jego składka za miesiąc po końcu nie istnieje).
+                if koniec_dzialalnosci is None and not zawieszony:
+                    _skladka_pit_bez_zaliczki(
+                        conn,
+                        okres,
+                        start,
+                        termin,
+                        dzisiaj,
+                        pozycje,
+                        nie_sprawdzono,
+                        lata_bez_stawek_skladki,
+                    )
                 continue
             # Składka zdrowotna: próg z art. 44 ust. 15 jej nie dotyczy. Za miesiąc zawieszony w całości i po końcu
             # działalności właściciel jej nie płaci.
