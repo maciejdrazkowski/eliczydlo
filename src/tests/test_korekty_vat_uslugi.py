@@ -2030,7 +2030,10 @@ def test_wybor_pojazd_50_w_formularzu_idzie_z_rejestru(conn, monkeypatch):
 
 
 def test_wybor_pojazd_50_bez_proporcji_odmawia(conn):
-    # Brak obrotu w 2026 to brak proporcji art. 90 na 2027 (ust. 8 daje ją podatnik). Program nie zgaduje i odmawia.
+    # Sprzedaż 2026 mieszana (10 000 zł z prawem i 10 000 zł zwolnione) przy obrocie poniżej 30 000 zł: proporcja
+    # art. 90 na 2027 jest szacunkowa (ust. 8), a program jej nie zgaduje. Zwolnienie w 2026 wyklucza regułę bez zwolnień.
+    _sprzedaz_roku(conn, 2026, netto="10000.00", vat="2300.00", zwolnione="10000.00")
+    _sprzedaz_roku(conn, 2027, netto="1000.00", vat="230.00")
     with pytest.raises(NieprawidloweDaneError) as blad:
         prawo_odliczenia.prawo_do_odliczenia(conn, "pojazd-50", 2027)
     assert blad.value.kod == "rejestr_vat.nabycie_proporcja"
@@ -2119,6 +2122,34 @@ def test_wiersz_bez_zapisanego_udzialu_nie_dostaje_kwoty_tylko_wyjasnienie(conn)
     pozycje = korekty_vat.wyjasnienia_okresu(conn, "2027-01")
     assert [(p.rodzaj, p.strona, p.faktura_id) for p in pozycje] == [("udzial_nieznany", "zakup", faktura)]
     assert korekty_vat.wyjasnienia_okresu(conn, "2027-02") == ()
+
+
+def test_bez_zwolnien_w_roku_poprzednim_i_biezacym_daje_sam_udzial(conn):
+    # Nowa JDG: w 2026 brak obrotu, w 2027 sprzedaż 23 % bez zwolnień. Proporcja 100 % wynika z danych (art. 90 ust. 3),
+    # więc pojazd-50 odlicza sam udział: 0,5 × 230 = 115 zł, a nie odmawia.
+    _sprzedaz_roku(conn, 2027, netto="1000.00", vat="230.00")
+    assert prawo_odliczenia.prawo_do_odliczenia(conn, "pojazd-50", 2027) == (
+        "czesciowe",
+        Decimal("0.5"),
+        Decimal("0.5"),
+    )
+
+
+def test_zwolnienie_po_zakupie_w_tym_samym_roku_daje_korekte_roczna(conn):
+    # 2027: sprzedaż 1 000 zł bez zwolnień, więc przy zakupie pojazd-50 (VAT 230 zł) proporcja 100 %: odliczone 115 zł.
+    # Później w 2027 sprzedaż zwolniona 250 zł: proporcja roku 1 000 / 1 250 = 80 %. Korekta roczna art. 91 ust. 1 idzie z
+    # proporcji roku: 0,5 × 0,8 × 230 = 92 zł odliczone, różnica 92 − 115 = −23 zł.
+    _sprzedaz_roku(conn, 2027, netto="1000.00", vat="230.00")
+    wybor = prawo_odliczenia.prawo_do_odliczenia(conn, "pojazd-50", 2027)
+    assert wybor == ("czesciowe", Decimal("0.5"), Decimal("0.5"))
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-03-10", przyjecie_ksef="2027-03-10")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia=wybor.prawo, proporcja=wybor.proporcja)
+    conn.execute("UPDATE rejestr_vat_zakup SET udzial_pojazdu = '0.5' WHERE faktura_zakupu_id = ?", (faktura,))
+    rv.zasilanie_sprzedaz(
+        conn,
+        _dodaj_fakture_sprzedazy(conn, numer="FV/2027/zw", pozycje=(("zw", "250.00", "0.00"),), data="2027-09-10"),
+    )
+    assert korekty_vat.korekty_roczne(conn, 2027).zakup == {faktura: Decimal("-23.00")}
 
 
 def test_zmiana_pojazdu_na_udzial_z_rejestru_nie_odmawia(conn, monkeypatch):
@@ -2304,8 +2335,10 @@ def test_pojazd_100_proc_odlicza_proporcje_roku_art90(conn):
 
 
 def test_pojazd_bez_obrotu_roku_poprzedniego_to_odmowa_bez_proporcji(conn):
-    # Obrót 2026 nie istnieje: proporcja art. 90 dla 2027 jest szacunkowa (ust. 8), a program jej nie zgaduje.
+    # Obrót 2026 nie istnieje, a w 2027 jest sprzedaż zwolniona obok opodatkowanej: proporcja art. 90 dla 2027 jest
+    # szacunkowa (ust. 8), a program jej nie zgaduje.
     oznacz_profil_vat(conn)
+    _sprzedaz_roku(conn, 2027, netto="1000.00", vat="230.00", zwolnione="1000.00")
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-03-10", przyjecie_ksef="2027-03-10")
     with pytest.raises(NieprawidloweDaneError) as blad:
         korekty_vat.wejscie_pojazdu(

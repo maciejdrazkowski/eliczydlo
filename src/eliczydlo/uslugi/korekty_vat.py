@@ -491,9 +491,27 @@ def proporcja_roku(conn: sqlite3.Connection, rok: int) -> ProporcjaRoku:
 
     Brak obrotu w roku poprzednim albo poniżej 30 000 zł daje `proporcja=None`: wtedy
     prewspółczynnik szacunkowy (ust. 8) podaje podatnik, a jego zawiadomienie idzie do
-    25. dnia miesiąca po pierwszym zastosowaniu. Odczyt, niczego nie zapisuje."""
+    25. dnia miesiąca po pierwszym zastosowaniu. Odczyt, niczego nie zapisuje.
+
+    Gdy w roku poprzednim i w `rok` nie ma sprzedaży zwolnionej (K_10), a w `rok` jest sprzedaż opodatkowana, proporcja
+    to 100 % z samych danych (art. 90 ust. 3: udział obrotu z prawem w całym obrocie). Nie jest to szacunek z ust. 8.
+    Zwolnienie pojawiające się później w `rok` zmienia proporcję roku, więc różnicę wyrównuje korekta roczna."""
     z_prawem, calkowity = _obroty_roku(conn, rok - 1)
     nieodliczony = _vat_nieodliczony_roku(conn, rok)
+    z_prawem_biezacy, calkowity_biezacy = _obroty_roku(conn, rok)
+    if (
+        calkowity_biezacy > _ZERO
+        and calkowity_biezacy == z_prawem_biezacy
+        and calkowity == z_prawem
+    ):
+        return ProporcjaRoku(
+            rok=rok,
+            obrot_z_prawem=z_prawem,
+            obrot_calkowity=calkowity,
+            proporcja=_JEDEN,
+            alternatywa=None,
+            nieodliczony_w_roku=nieodliczony,
+        )
     if calkowity < rejestr_regul.wartosc(rejestr_regul.VAT_PROG_OBROTU_UST8, date(rok, 1, 1)):
         return ProporcjaRoku(
             rok=rok,
@@ -523,6 +541,11 @@ def zdania_proporcji(p: ProporcjaRoku) -> tuple[str, ...]:
             f"Proporcja za {p.rok}: szacunkowa (art. 90 ust. 8), bo obrót roku poprzedniego to "
             f"{p.obrot_calkowity} zł, czyli poniżej 30 000 zł albo brak. Podatnik podaje szacunek "
             "przy zakupie i zawiadamia urząd do 25. dnia miesiąca po pierwszym zastosowaniu.",
+        )
+    elif p.obrot_calkowity == _ZERO:
+        zdania = (
+            f"Proporcja za {p.rok}: {p.proporcja * 100:.0f} %, bo w roku poprzednim nie było obrotu, a w {p.rok} "
+            "nie ma sprzedaży zwolnionej (art. 90 ust. 3).",
         )
     else:
         zdania = (
