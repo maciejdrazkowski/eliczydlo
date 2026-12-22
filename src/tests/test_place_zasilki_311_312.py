@@ -538,13 +538,9 @@ def test_312_limit_art_33_liczy_dni_po_osobie_a_nie_po_umowie(tmp_path, conn, ko
     # drugiej umowie tej samej osoby to 60 dni, czyli wolno. Sierpień 1 dzień daje 61: odmowa. Na umowie B
     # są tylko 31 dni, więc liczenie po umowie przepuściłoby ten zasiłek.
     cfg = _cfg(tmp_path)
-    umowa_a = _opiekun(cfg, conn, kontekst)
-    osoba = conn.execute("SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", (umowa_a,)).fetchone()[0]
-    umowa_b = conn.execute(
-        "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, kod_tytulu, kup, pit2, ppk) "
-        "VALUES (?, 'umowa_o_prace', '2026-07-01', '011000', 'podstawowe', 0, 'nie_uczestniczy')",
-        (osoba,),
-    ).lastrowid
+    # Umowy u tego samego płatnika nie mogą na siebie nachodzić (migracja 0268), więc są następujące po sobie.
+    umowa_a = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Opiekun", obowiazuje_do_tekst="2026-06-30")
+    umowa_b = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Opiekun", obowiazuje_od_tekst="2026-07-01")
     kwargs = dict(kod_swiadczenia="312", rodzaj_opieki="dziecko_do_8", inni_czlonkowie_moga_opiekowac=False)
     uslugi_place.dodaj_nieobecnosc_zus_rsa(
         cfg, conn, kontekst=kontekst, umowa_id=umowa_a, miesiac_naleznosci="2026-03",
