@@ -310,6 +310,29 @@ def przekroczenie_brutto(conn: sqlite3.Connection, typ: str, faktura_id: int, kw
     )
 
 
+def reczna_ta_sama_wplata(
+    conn: sqlite3.Connection, typ: str, faktura_id: int, data_wplywu: date, kwota: Decimal
+) -> str | None:
+    """Ręczna zapłata tej faktury o tej samej kwocie i dniu co pozycja wyciągu: to prawdopodobnie ta sama wpłata,
+    policzona dwa razy (raz ręcznie, raz z wyciągu). Program nie rozstrzyga, który zapis jest prawdziwy: zwraca
+    odmowę z numerem zapłaty do cofnięcia. `kwota` bez znaku. Inny dzień albo inna kwota to inna wpłata."""
+    tabela, klucz = (
+        ("vat_kasowy_zaplata", "faktura_sprzedazy_id")
+        if typ == "sprzedaz"
+        else ("vat_kasowy_zaplata_zakup", "faktura_zakupu_id")
+    )
+    for zaplata_id, data_zaplaty, kwota_zaplaty in conn.execute(
+        f"SELECT id, data_zaplaty, kwota_brutto FROM {tabela} WHERE {klucz} = ?", (faktura_id,)
+    ).fetchall():
+        if date.fromisoformat(data_zaplaty) == data_wplywu and Decimal(kwota_zaplaty) == kwota:
+            return (
+                f"Ręczna zapłata nr {zaplata_id} tej faktury ({kwota_zaplaty} zł z dnia {data_zaplaty}) "
+                "jest tą samą wpłatą, co pozycja wyciągu: usuń ręczny wpis (`podatki vat-kasowy cofnij`) "
+                "i dopasuj wyciąg ponownie, bo inaczej JPK liczy ją dwa razy"
+            )
+    return None
+
+
 def _wiersze(conn: sqlite3.Connection, sql: str) -> list[dict]:
     """Wiersze zapytania jako słowniki po nazwach kolumn, bez zmiany `row_factory` połączenia."""
     kursor = conn.execute(sql)

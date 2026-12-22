@@ -817,6 +817,17 @@ def dopasuj_wszystkie(conn: sqlite3.Connection) -> RaportDopasowania:
                 if przekroczenie is not None:
                     kandydat = replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {przekroczenie}")
             if kandydat is not None and kandydat.pewnosc == "pewne":
+                # Ta sama wpłata ręcznie i z wyciągu liczy się w JPK dwa razy: zostaje do przejrzenia.
+                duplikat = podatki_vat_kasowy.reczna_ta_sama_wplata(
+                    conn,
+                    kandydat.typ,
+                    kandydat.faktura_id,
+                    date.fromisoformat(p["data_waluty"]),
+                    abs(_dec(p["kwota"])),
+                )
+                if duplikat is not None:
+                    kandydat = replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {duplikat}")
+            if kandydat is not None and kandydat.pewnosc == "pewne":
                 kolumna = "faktura_sprzedazy_id" if kandydat.typ == "sprzedaz" else "faktura_zakupu_id"
                 if kandydat.typ == "zakup":
                     # Znacznik MPP idzie w tym samym zapisie co dopasowanie, inaczej licznik progu go nie widzi.
@@ -1010,6 +1021,11 @@ def zatwierdz_dopasowanie(
         przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(conn, typ, faktura_id, abs(_dec(pozycja["kwota"])))
         if przekroczenie is not None:
             raise BankError(przekroczenie, kod="bank.kasowa_przekroczenie_brutto")
+        duplikat = podatki_vat_kasowy.reczna_ta_sama_wplata(
+            conn, typ, faktura_id, date.fromisoformat(pozycja["data_waluty"]), abs(_dec(pozycja["kwota"]))
+        )
+        if duplikat is not None:
+            raise BankError(duplikat, kod="bank.kasowa_reczna_ta_sama_wplata")
         kolumna = "faktura_sprzedazy_id" if typ == "sprzedaz" else "faktura_zakupu_id"
         if typ == "zakup":
             znacznik_mpp = _ustal_zaplate_mpp(conn, pozycja, faktura_id, zaplata_mpp)
