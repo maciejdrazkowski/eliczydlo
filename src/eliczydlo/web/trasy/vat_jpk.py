@@ -49,7 +49,13 @@ from eliczydlo.web.formaty import kwota, opis_odmowy
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 from eliczydlo.web.akcje import uruchom
 from eliczydlo.web.okres import okres_z_napisu
-from eliczydlo.web.okres_miesiaca import nawigacja_okresu, nazwa_miesiaca, odczyt_lub_odmowa, poprzedni_miesiac
+from eliczydlo.web.okres_miesiaca import (
+    nawigacja_okresu,
+    nazwa_miesiaca,
+    odczyt_lub_odmowa,
+    poprzedni_miesiac,
+    wykonaj_lub_409,
+)
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
 from eliczydlo.web.trasy.zadania import fragment_zadania
@@ -385,10 +391,12 @@ def _strona(
     status: int = 200,
     odmowy: tuple[str, ...] = (),
     zapisany: str = "",
+    zapisany_rodzaj: str = "",
 ) -> Response:
     widok = _widok(
         kon, okres, rok, blad=blad, uzgodnienie=uzgodnienie, odmowy=odmowy, zapisany=zapisany
     )
+    widok["zapisany_rodzaj"] = zapisany_rodzaj
     # Korekty odliczenia: formularze wpisów (pojazd, zmiana przeznaczenia, ulga) i wybór zwrotu.
     widok["przepisy_korekt"] = _przepisy_korekt(kon.teraz.date())
     widok["token_pojazd"] = operacje.nowy_token()
@@ -425,6 +433,7 @@ def _wynik_albo_blad(
     rok: int,
     wygeneruj: Any,
     odmowy_z: Callable[[Any], tuple[str, ...]],
+    rodzaj: str,
 ) -> Response:
     """Generuje JPK i oddaje plik jako załącznik. Gdy generator wykluczył pozycje (`odmowy_pozycji`),
     plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu zamiast pobrania:
@@ -444,6 +453,7 @@ def _wynik_albo_blad(
             rok,
             odmowy=odmowy,
             zapisany=str(wynik.sciezka_xml),
+            zapisany_rodzaj=rodzaj,
         )
     return odpowiedz_plikiem(wynik.sciezka_xml, korzenie=dozwolone_korzenie(kon.cfg))
 
@@ -521,6 +531,7 @@ def generuj_v7m(
                 uzasadnienie=uzasadnienie.strip() or None,
             ),
             lambda wynik: wynik.dane.odmowy_pozycji,
+            "JPK_V7M",
         )
 
 
@@ -858,6 +869,7 @@ def generuj_v7k(
                 uzasadnienie=uzasadnienie.strip() or None,
             ),
             lambda wynik: wynik.dane.kwartal_dane.odmowy_pozycji,
+            "JPK_V7K",
         )
 
 
@@ -997,6 +1009,24 @@ def _strona_podgladu(
         {"tytul": tytul, "tekst": tekst, "blad": blad, "zgodne": zgodne, "poziom": poziom},
         status=200 if poziom == "uwaga" else (200 if not blad else 409),
     )
+
+
+@router.get("/vat-jpk/pobierz")
+def pobierz_zapisany(request: Request, okres: str = "", rodzaj: str = "") -> Response:
+    """Zapisany przez program plik JPK za okres jako załącznik. Ścieżkę bierze usługa z wiersza deklaracji,
+    nie od wołającego. Strona pokazuje ten link po odmowie generatora, bo jej wynik niesie tylko ścieżkę na serwerze."""
+    napis = okres_z_napisu(okres)
+    with otworz(request, EKRAN) as kon:
+        sciezka = wykonaj_lub_409(
+            lambda: polecenia.sciezka_zapisanego_jpk(
+                kon.cfg,
+                kon.conn,
+                napis,
+                rodzaj=rodzaj,
+                kontekst=kon.kontekst(f"strona: pobranie zapisanego {rodzaj} za {napis}"),
+            )
+        )
+    return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))
 
 
 @router.get("/vat-jpk/podglad")

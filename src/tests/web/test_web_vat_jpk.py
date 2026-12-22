@@ -772,6 +772,7 @@ def test_v7m_odmowa_pozycji_zostawia_strone_z_pozycjami_zamiast_pobrania(
     assert odp.status_code == 200
     assert "Pozycje poza JPK" in odp.text
     assert "JPK_V7M_2026-09.xml" in odp.text
+    assert 'href="/vat-jpk/pobierz?okres=2026-09&amp;rodzaj=JPK_V7M"' in odp.text
     assert "Content-Disposition" not in odp.headers
 
 
@@ -1075,3 +1076,23 @@ def test_odmowa_danych_okresu_to_komunikat_a_nie_500(
     odp = klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES))
     assert odp.status_code == 409
     assert odp.text.count(komunikat) == 1
+
+
+def test_zapisany_plik_pobiera_sie_z_trasy_i_jest_bajt_w_bajt_z_generacji(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna
+):
+    """Po odmowie generatora strona pokazuje link do zapisanego pliku. Link oddaje dokładnie ten plik, który wyszedł
+    z generacji (ścieżka z wiersza `jpk_v7m_deklaracja`). Bez tej trasy użytkownik strony dostawał tylko ścieżkę
+    na dysku serwera. Sprzedaż 1000,00 zł netto i 230,00 zł VAT w 2026-09, bez zakupów."""
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, "2026-09-10", "1000.00", "230.00")
+    csrf = zaloguj(klient, zegar)
+    assert klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES)).status_code == 200
+    sciezka = baza_ksiegowa.execute("SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (OKRES,)).fetchone()[0]
+
+    odp = klient.get(f"/vat-jpk/pobierz?okres={OKRES}&rodzaj=JPK_V7M")
+
+    assert odp.status_code == 200
+    assert "Content-Disposition" in odp.headers
+    assert odp.content == Path(sciezka).read_bytes()
+    # Brak deklaracji V7K za ten okres: trasa odmawia komunikatem, nie plikiem.
+    assert klient.get(f"/vat-jpk/pobierz?okres={OKRES}&rodzaj=JPK_V7K").status_code == 409
