@@ -1188,7 +1188,9 @@ def generuj_v7k(
             ),
             lambda wynik: wynik.dane.uwagi_pliku,
             "JPK_V7K",
-            ostrzezenie_z=lambda wynik: wynik.ostrzezenie_po_deklaracji,
+            ostrzezenie_z=lambda wynik: " ".join(
+                uwaga for uwaga in (wynik.ostrzezenie_po_deklaracji, wynik.ostrzezenie_kasowe) if uwaga
+            ),
         )
 
 

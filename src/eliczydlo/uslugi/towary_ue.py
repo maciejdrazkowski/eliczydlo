@@ -14,6 +14,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import zegar
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.core.transakcja import transakcja
@@ -63,6 +64,19 @@ def _opcjonalna_data(nazwa: str, tekst: str | None) -> date | None:
     if tekst is None or not tekst.strip():
         return None
     return _data(nazwa, tekst)
+
+
+def _data_zaplaty(tekst: str | None) -> date | None:
+    """Data zapłaty nabycia; pusta to brak. Planowany termin to nie zapłata, więc data po dzisiejszej odmawia:
+    inaczej metoda kasowa odliczyłaby VAT przed zapłatą."""
+    dzien = _opcjonalna_data("Data zapłaty", tekst)
+    if dzien is not None and dzien > zegar.teraz().date():
+        raise NieprawidloweDaneError(
+            f"Data zapłaty {dzien.isoformat()} jest późniejsza niż dziś. Podaj dzień, w którym zapłacono, a gdy zapłaty "
+            "jeszcze nie ma, zostaw pole puste. Nic nie zapisano.",
+            kod="rejestr_vat.data_zaplaty_przyszla",
+        )
+    return dzien
 
 
 def _przyczyna_od_wystawienia(tekst: str | None) -> bool | None:
@@ -139,7 +153,7 @@ def zapisz_wnt(
             tabela_nbp=tabela_nbp,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
             potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
-            data_zaplaty=_opcjonalna_data("Data zapłaty", data_zaplaty),
+            data_zaplaty=_data_zaplaty(data_zaplaty),
         )
 
 
@@ -180,7 +194,7 @@ def zapisz_import(
             udzial_pojazdu=wybor.udzial,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
             potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
-            data_zaplaty=_opcjonalna_data("Data zapłaty", data_zaplaty),
+            data_zaplaty=_data_zaplaty(data_zaplaty),
         )
 
 
@@ -215,7 +229,7 @@ def ustaw_odliczenie(
             proporcja=wybor.proporcja,
             udzial_pojazdu=wybor.udzial,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
-            data_zaplaty=_opcjonalna_data("Data zapłaty", data_zaplaty),
+            data_zaplaty=_data_zaplaty(data_zaplaty),
         )
         zlozone = [okres for okres in okresy if rv_model.jpk_blokuje_wiersz(conn, okres)]
     if not zlozone:

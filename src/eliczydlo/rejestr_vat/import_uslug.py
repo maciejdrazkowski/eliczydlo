@@ -547,6 +547,9 @@ def _vat_do_odliczenia(
 #: Kod odmowy zakupu z prawem do odliczenia, którego VAT przypadłby przed zapłatą na metodzie kasowej.
 KOD_KASOWY = "rejestr_vat.kasowy_import"
 
+#: Pola JPK z VAT należnym od WNT. Po nich odmowa poznaje nabycie, które idzie też do informacji VAT-UE.
+POLA_WNT = "K_23/K_24"
+
 
 def _kwartal(dzien: date) -> tuple[int, int]:
     return dzien.year, (dzien.month - 1) // 3
@@ -582,19 +585,26 @@ def _komunikat_kasowy(*, dzien: date, data_zaplaty: date | None, pola_naleznego:
     else:
         powod = f"Data zapłaty {data_zaplaty.isoformat()} przypada w późniejszym kwartale niż dzień obowiązku."
         co = "Rozlicz ten zakup poza programem, w rozliczeniu za kwartał zapłaty."
+    # Informacja VAT-UE bierze WNT z tego samego rejestru, więc odmowa zabiera nabycie także z niej.
+    vat_ue = (
+        f"Tego WNT nie będzie też w informacji VAT-UE z programu: wykaż je w VAT-UE za {dzien.strftime('%Y-%m')}, bo ten "
+        "obowiązek nie zależy od zapłaty (art. 100 ust. 1 pkt 2 ustawy o VAT). "
+        if pola_naleznego == POLA_WNT
+        else ""
+    )
     return (
         f"Nie wpisuję tego zakupu z prawem do odliczenia VAT: podatnik jest na metodzie kasowej, a dzień obowiązku "
         f"to {dzien.isoformat()}. Według art. 86 ust. 10e ustawy o VAT prawo do odliczenia powstaje najwcześniej "
         f"w rozliczeniu za okres zapłaty, a program odlicza w okresie dnia obowiązku. {powod} "
         f"Przez to program nie wpisuje do rejestru VAT ani do JPK także VAT należnego z tego dokumentu ({pola_naleznego}), "
         f"bo należny i naliczony idą razem. VAT należny trzeba wykazać na czas w rozliczeniu za okres obowiązku "
-        f"{dzien.strftime('%Y-%m')}, niezależnie od zapłaty, poza programem. {co} Nic nie zapisano."
+        f"{dzien.strftime('%Y-%m')}, niezależnie od zapłaty, poza programem. {vat_ue}{co} Nic nie zapisano."
     )
 
 
 def _komunikat_zmiany_prawa(dzien: date, data_zaplaty: date | None, opcja_daty: str) -> str:
     """Zakup jest już zapisany, więc jego VAT należny jest w rejestrze: odmowa nie każe wykazywać go drugi raz."""
-    brak_daty = "" if data_zaplaty is not None else f" Gdy zakup jest już zapłacony, {opcja_daty}."
+    brak_daty = "" if data_zaplaty is not None else f" {opcja_daty}"
     return (
         f"Nie zmieniam prawa do odliczenia: podatnik jest na metodzie kasowej, a dzień obowiązku to {dzien.isoformat()}. "
         "Według art. 86 ust. 10e ustawy o VAT prawo do odliczenia powstaje najwcześniej w rozliczeniu za okres zapłaty, "
@@ -606,14 +616,10 @@ def _komunikat_zmiany_prawa(dzien: date, data_zaplaty: date | None, opcja_daty: 
 
 def opcja_daty_zakupu_importu(*, art17: bool, zmiana: bool) -> str:
     """Zdanie o tym, gdzie podać datę zapłaty faktury spoza KSeF, gdy jej brak. Import usług i dostawę z art. 17
-    zapisuje `kpir zaksieguj zakup-zagraniczny`. Zmiany prawa z datą nie przyjmuje `import-uslug-odliczenie`, więc
-    przy zmianie program mówi, że datę podaje się przy zapisie faktury."""
-    polecenie = "kpir zaksieguj zakup-zagraniczny" + (" --towar-art17" if art17 else "")
+    zapisuje `kpir zaksieguj zakup-zagraniczny`. Zmiana prawa daty nie przyjmuje, więc odmowa mówi to wprost."""
     if zmiana:
-        return (
-            f"podaj datę zapłaty przy zapisie faktury: --data-zaplaty RRRR-MM-DD w poleceniu {polecenie}; "
-            "zmiana prawa jej nie przyjmuje"
-        )
+        return "Po zapisie faktury daty zapłaty nie da się dopisać."
+    polecenie = "kpir zaksieguj zakup-zagraniczny" + (" --towar-art17" if art17 else "")
     return (
         f"podaj datę zapłaty: --data-zaplaty RRRR-MM-DD w poleceniu {polecenie}, "
         "albo pole daty zapłaty w oknie i na stronie"

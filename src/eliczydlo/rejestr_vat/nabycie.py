@@ -40,7 +40,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.momenty import obowiazek_wdt, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv
-from eliczydlo.rejestr_vat.import_uslug import klasyfikuj_dostawce, sprawdz_kasowy_zakup
+from eliczydlo.rejestr_vat.import_uslug import POLA_WNT, klasyfikuj_dostawce, sprawdz_kasowy_zakup
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
 RodzajNabycia = Literal["WNT", "IMP"]
@@ -176,7 +176,10 @@ def _opcja_daty_nabycia(rodzaj: str, *, zmiana: bool) -> str:
     """Gdzie podać datę zapłaty, gdy jej brak. Tekst odmowy, więc wskazuje polecenie, które wykonuje zapis albo zmianę."""
     pole = "pole „Data zapłaty (przy metodzie kasowej)” w oknie i na stronie"
     if zmiana:
-        return f"podaj datę zapłaty: --data-zaplaty RRRR-MM-DD w poleceniu rejestr-vat nabycie-odliczenie, albo {pole}"
+        return (
+            "Gdy zakup jest już zapłacony, podaj datę zapłaty: --data-zaplaty RRRR-MM-DD w poleceniu "
+            f"rejestr-vat nabycie-odliczenie, albo {pole}."
+        )
     polecenie = "nabycie-wnt" if rodzaj == "WNT" else "nabycie-import"
     return f"podaj datę zapłaty: --data-zaplaty RRRR-MM-DD w poleceniu rejestr-vat {polecenie}, albo {pole}"
 
@@ -287,7 +290,7 @@ def _sprawdz_dokument_z_innymi_stawkami(
 
 def _pola_naleznego(rodzaj: str) -> str:
     """Pola JPK z należnym nabycia: WNT w K_23/K_24, import towarów w K_25/K_26 (jak w sprzedażowej stronie JPK)."""
-    return "K_23/K_24" if rodzaj == "WNT" else "K_25/K_26"
+    return POLA_WNT if rodzaj == "WNT" else "K_25/K_26"
 
 
 def _zapisz(

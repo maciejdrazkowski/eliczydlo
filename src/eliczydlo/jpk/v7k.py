@@ -402,6 +402,8 @@ class WynikGeneracjiV7K:
     #: Tylko ostrzeżenie o korekcie pliku za ostatni miesiąc kwartału (`ostrzezenie_zmiany_po_deklaracji`), bez
     #: zdania o 12 miesiącach. Strona WWW odróżnia je od ostrzeżenia z ekranu, które ma już przed generacją.
     ostrzezenie_po_deklaracji: str = ""
+    #: Tylko zakupy odliczone przed zapłatą na metodzie kasowej (`ostrzezenie_kasowe_bez_zaplaty`), dla strony WWW jak wyżej.
+    ostrzezenie_kasowe: str = ""
 
 
 def budowniczy_xml(cfg: Konfiguracja) -> Callable[..., bytes]:
@@ -744,6 +746,7 @@ def generuj(
         )
 
     ostrzezenie_po_deklaracji = ostrzezenie_zmiany_po_deklaracji(conn, okres, dane, korekty)
+    ostrzezenie_kasowe = ostrzezenie_kasowe_bez_zaplaty(conn, okres)
     return WynikGeneracjiV7K(
         okres=okres,
         kwartal=dane.kwartal,
@@ -756,9 +759,10 @@ def generuj(
             for uwaga in (
                 ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia),
                 ostrzezenie_po_deklaracji,
-                ostrzezenie_kasowe_bez_zaplaty(conn, okres),
+                ostrzezenie_kasowe,
             )
             if uwaga
         ),
         ostrzezenie_po_deklaracji=ostrzezenie_po_deklaracji,
+        ostrzezenie_kasowe=ostrzezenie_kasowe,
     )
