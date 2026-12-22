@@ -55,6 +55,8 @@ def _formularz_zal(csrf: str, **zmiany: str) -> dict[str, str]:
         "miejsce": "Warszawa",
         "data_wystawienia": "2026-08-25",
         "tryb_vat": "vat",
+        "jst": "nie",
+        "gv": "nie",
         "pozycja_nazwa": "Projekt",
         "pozycja_ilosc": "1",
         "pozycja_jm": "szt",
@@ -204,6 +206,23 @@ def test_brak_pola_trybu_vat_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ust
     assert odp.status_code == 200, odp.text
     zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
     assert json.loads(zadania[0][0])["pola"]["tryb_vat"] == ""
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_brak_odpowiedzi_na_jst_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """C025#4: pusty wybór JST nie dostaje wartości z góry. Zadanie niesie pusty znacznik, worker odmawia
+    przed rezerwacją numeru, więc zero faktur i zadanie w stanie `blad`."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", jst="")
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    (zadanie,) = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    assert json.loads(zadanie[0])["pola"]["jst"] == ""
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa).stan == "blad"
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")

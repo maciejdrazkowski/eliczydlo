@@ -33,7 +33,7 @@ from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.fa3 import buduj_fa3
 
-from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, Podmiot, PodmiotTrzeci, PozycjaFaktury
 from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -282,6 +282,37 @@ def test_faktura_podstawowa_bez_zmian_rodzaj_vat_i_bez_stanprzed():
     WalidatorXSD(_XSD_FA3).waliduj_lub_wyjatek(xml)
     assert b"<RodzajFaktury>VAT</RodzajFaktury>" in xml
     assert b"StanPrzed" not in xml and b"PrzyczynaKorekty" not in xml
+
+def test_korekta_fv_dziedziczy_znaczniki_jst_gv_i_podmiot3():
+    """C025#4 (luka r10): korekta FV niesie JST, GV i oba Podmiot3 z korygowanej, bo dotyczy tej samej sprzedaży
+    i tego samego odbiorcy. Ręcznie: korekta 600,00 zł netto do 900,00 zł netto (+300,00 zł netto); znaczniki zostają."""
+    podmioty = (
+        PodmiotTrzeci(rola=8, nip="1234567890", nazwa="Szkoła Podstawowa Testowa"),
+        PodmiotTrzeci(rola=10, nip="9876543210", nazwa="Członek Grupy Testowej"),
+    )
+    korygowana = replace(
+        _fv("FV/2026/2", nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10), termin=date(2026, 10, 17)),
+        jst=True,
+        gv=True,
+        podmiot3=podmioty,
+    )
+    zbuduj = faktury_korekta.przygotuj_korekte(
+        korygowana,
+        nr_ksef_korygowanej=_KSEF_FV2,
+        nowe_netto={1: Decimal("900.00")},
+        przyczyna=_PRZYCZYNA,
+        typ_korekty=2,
+        data_wystawienia=date(2026, 10, 19),
+        termin_platnosci=date(2026, 10, 23),
+    )
+    dane = zbuduj("FK/2026/1")
+    assert (dane.jst, dane.gv) == (True, True)
+    assert dane.podmiot3 == podmioty
+    xml = etree.fromstring(buduj_fa3(dane))
+    assert xml.find(".//f:Podmiot2/f:JST", _NS).text == "1"
+    assert xml.find(".//f:Podmiot2/f:GV", _NS).text == "1"
+    assert len(xml.findall(".//f:Podmiot3", _NS)) == 2
+
 
 def test_model_stan_przed_tylko_w_korekcie():
     pozycja = _dane_korekty().pozycje[0]

@@ -27,6 +27,7 @@ from eliczydlo.faktury.model import (
     DaneKorekty,
     DaneZaliczki,
     Podmiot,
+    PodmiotTrzeci,
     PozycjaFaktury,
     ZaliczkaRozliczana,
     podsumuj_korekte_zaliczki,
@@ -220,6 +221,33 @@ def test_przygotuj_korekte_zaliczki_daje_kor_zal_z_roznica_i_przechodzi_xsd():
     # Zamówienie bez zmian: wiersz przed (StanPrzed) i po, z tą samą wartością.
     assert [p.stan_przed for p in dane.pozycje] == [True, False]
     WalidatorXSD(_XSD).waliduj_lub_wyjatek(buduj_fa3(dane))
+
+
+def test_korekta_zaliczki_dziedziczy_znaczniki_jst_i_podmiot3():
+    """C025#4 (luka r10): KOR_ZAL dziedziczy JST i Podmiot3 z zaliczki, bo dotyczy tej samej sprzedaży i odbiorcy.
+    Ręcznie: zaliczka 1230,00 zł brutto (1000,00 zł netto) zmienia się na 615,00 zł; znaczniki zostają bez zmian."""
+    podmiot = PodmiotTrzeci(rola=8, nip="1234567890", nazwa="Szkoła Podstawowa Testowa")
+    korygowana = replace(
+        _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=_DATA_ZAL)),
+        jst=True,
+        podmiot3=(podmiot,),
+    )
+    zbuduj = faktury_korekta.przygotuj_korekte_zaliczki(
+        korygowana,
+        nr_ksef_korygowanej=_KSEF_ZAL,
+        nowa_kwota_zaplaty=Decimal("615.00"),
+        przyczyna="Zmiana wysokosci zaliczki",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOR,
+        termin_platnosci=None,
+    )
+    dane = zbuduj("FK/2026/1")
+    assert (dane.jst, dane.gv) == (True, False)
+    assert dane.podmiot3 == (podmiot,)
+    xml = etree.fromstring(buduj_fa3(dane))
+    assert xml.find(".//f:Podmiot2/f:JST", _NS).text == "1"
+    assert xml.find(".//f:Podmiot2/f:GV", _NS).text == "2"
+    assert len(xml.findall(".//f:Podmiot3", _NS)) == 1
 
 
 def test_przygotuj_korekte_zaliczki_odmawia_zera_braku_zmiany_i_obnizenia_z_typem_1():
