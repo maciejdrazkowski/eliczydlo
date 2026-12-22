@@ -175,12 +175,13 @@ def _odejmij(a: tuple[date, date | None], b: tuple[date, date | None]) -> list[t
 
 def _okresy_dra_umowy(
     conn: sqlite3.Connection, przedzial: tuple[date, date | None], umowa_id: int
-) -> list[str]:
-    """Złożone DRA płatnika, które mają potwierdzić wymiar etatu tej umowy. Najpierw te, które niosą zatwierdzoną listę
+) -> tuple[list[str], bool]:
+    """Złożone DRA płatnika, które mają potwierdzić wymiar etatu tej umowy, i znak, czy niosą jej pozycję.
+    Najpierw te, które niosą zatwierdzoną listę
     z jej pozycją: plik DRA za `RRRR-MM` niesie listy wypłacone w tym miesiącu, a ich należność jest zwykle z miesiąca
     poprzedniego, więc III.B p3 osoby leży w pliku miesiąca wypłaty. DRA z samą listą innej osoby się nie liczy, bo tej
-    umowy nie wykazuje. Gdy żadna złożona DRA nie niesie pozycji tej umowy, wchodzą złożone DRA za miesiące umowy: nic
-    wtedy nie potwierdza wymiaru 1/1, więc uzupełnienie dostaje odmowę, tak jak zmiana pól (`_okresy_dra_nachodzace`)."""
+    umowy nie wykazuje. Gdy żadna złożona DRA nie niesie pozycji tej umowy, wchodzą złożone DRA za miesiące umowy ze
+    znakiem False: osoba może w nich mieć blok bez listy, ale jego brak niczemu nie przeczy."""
     okresy_dra = {
         z.okres
         for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
@@ -198,9 +199,11 @@ def _okresy_dra_umowy(
         pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
         if _nachodzi(*przedzial, pierwszy, ostatni):
             wynik.add(wyplata)
-    if not wynik:
-        wynik = {okres for okres in okresy_dra if _nachodzi(*przedzial, *kartoteka.granice_miesiaca(okres))}
-    return sorted(wynik)
+    if wynik:
+        return sorted(wynik), True
+    return sorted(
+        okres for okres in okresy_dra if _nachodzi(*przedzial, *kartoteka.granice_miesiaca(okres))
+    ), False
 
 
 
@@ -704,9 +707,14 @@ def _sprawdz_wymiar_w_zlozonej_dra(
 ) -> None:
     """Uzupełnienie wymiaru NULL na 1/1 przechodzi, gdy każda złożona DRA za okres tej umowy wykazuje dla
     osoby III.B p3 1/1. Brak p3 tej osoby, inny wymiar albo brak złożonego pliku to odmowa: wymiar DRA
-    zmienia się tylko korektą w ePłatniku, a program jej nie robi (korekta DRA jest poza zakresem)."""
-    for okres in _okresy_dra_umowy(conn, przedzial, umowa_id):
+    zmienia się tylko korektą w ePłatniku, a program jej nie robi (korekta DRA jest poza zakresem).
+    DRA bez listy tej umowy i bez bloku osoby niczego o wymiarze nie mówi, więc nie blokuje: inaczej osoba
+    zostałaby bez wymiaru na stałe, bo bez niego nie powstanie żadna DRA z jej listą."""
+    okresy, niosa_pozycje = _okresy_dra_umowy(conn, przedzial, umowa_id)
+    for okres in okresy:
         wymiary = _wymiary_osoby_w_zlozonej_dra(cfg, conn, okres, pesel=pesel, kod=kod)
+        if not wymiary and not niosa_pozycje:
+            continue
         wykazane = [w for w in wymiary if w is not None]
         if not wykazane or len(wykazane) != len(wymiary):
             raise NieprawidloweDaneError(
@@ -2164,7 +2172,7 @@ def _ppk_w_liscie(umowa: UmowaPlacowa, *, urodzenie: date, data_wyplaty: date) -
             f"Uczestnik PPK skończył 55 lat po rezygnacji z {rezygnacja:%d.%m.%Y}, a wpłaty wracają od "
             f"{wznowienie:%d.%m.%Y} tylko na wniosek złożony do końca lutego (art. 23 ust. 9 ustawy o PPK). "
             "Bez wniosku ta lista nie niesie wpłat PPK. Wniosek wpisuje się zmianą umowy na uczestnictwo "
-            "(skoryguj, ppk uczestniczy, bez daty rezygnacji); od tej zmiany pozycje niesieą wpłaty."
+            "(skoryguj, ppk uczestniczy, bez daty rezygnacji); od tej zmiany pozycje niosą wpłaty."
         )
         return False, uwaga
     return True, None
@@ -2207,9 +2215,9 @@ def _licz_pozycje(
     samochod_odplatnosc: Decimal = Decimal("0"),
     ppk_przychod: Decimal | None = None,
     potwierdz_naleznosc_ppk: bool = False,
-) -> obliczenia.WynikPozycji:
+) -> tuple[obliczenia.WynikPozycji, str | None]:
     """Wszystkie odmowy związane z liczeniem jednej pozycji, potem czyste
-    wyliczenie. Zwraca kwoty po zaokrągleniach.
+    wyliczenie. Zwraca kwoty po zaokrągleniach i uwagę o wpłatach PPK (None, gdy jej nie ma).
 
     `brutto` to wynagrodzenie w gotówce. Świadczenie w naturze (`natura_kwota` i samochód
     służbowy) dochodzi do przychodu, ale nie do netto. `autorskie` to część gotówki z praw
@@ -2593,7 +2601,7 @@ def _licz_pozycje(
         ograniczenie_roczne=ograniczenie_roczne,
         rok=data_wyplaty.year,
     )
-    return wynik
+    return wynik, uwaga_ppk
 
 
 def utworz_liste_plac(
@@ -2773,7 +2781,7 @@ def dodaj_pozycje_listy_plac(
                 kod="place.natura",
             )
         samochod_odplatnosc = _kwota(samochod_odplatnosc_tekst, "Odpłatność za samochód")
-    wynik = _licz_pozycje(
+    wynik, uwaga_ppk = _licz_pozycje(
         conn,
         umowa=umowa,
         lista_id=lista_id,
