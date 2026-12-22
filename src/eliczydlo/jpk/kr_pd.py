@@ -455,21 +455,20 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
     for w in wiersze:
         grupy.setdefault(int(w["dekret_id"]), []).append(w)
 
+    # Dziennik idzie chronologicznie po dacie zaksięgowania (art. 14 ust. 1 UoR), a przy tej samej
+    # dacie po numerze dekretu. Numer nadaje baza przy zakładaniu dekretu, więc nie rośnie razem z
+    # datą: sprzedaż z datą operacji 31.12 wystawiona 05.01 ma numer niższy niż przeksięgowanie
+    # zamknięcia z datą 31.12. Odmowa w takiej sytuacji blokowałaby plik za cały rok.
+    def klucz_chronologii(dekret_id: int) -> tuple[str, int]:
+        pierwszy = grupy[dekret_id][0]
+        return (str(pierwszy["data_zaksiegowania"]), int(pierwszy["numer"]))
+
     dzienniki: list[DekretKr] = []
-    poprzednia: tuple[int, date] | None = None
-    for dekret_id in sorted(grupy, key=lambda i: int(grupy[i][0]["numer"])):
+    for dekret_id in sorted(grupy, key=klucz_chronologii):
         grupa = grupy[dekret_id]
         glowny = grupa[0]
         numer = int(glowny["numer"])
         zaksiegowano = date.fromisoformat(str(glowny["data_zaksiegowania"]))
-        if poprzednia is not None and zaksiegowano < poprzednia[1]:
-            raise _odmow(
-                f"Dekret nr {numer} ma datę zaksięgowania {zaksiegowano.isoformat()} "
-                f"wcześniejszą niż dekret nr {poprzednia[0]}. Plik wymaga kolejności "
-                "dat zapisów zgodnej z numeracją (art. 14 ust. 2 UoR).",
-                "chronologia",
-            )
-        poprzednia = (numer, zaksiegowano)
         dzienniki.append(_dekret_kr(glowny, grupa, numer, zaksiegowano))
     if not dzienniki:
         raise _odmow("W okresie nie ma zatwierdzonych zapisów do dziennika.", "dziennik_pusty")
@@ -696,8 +695,7 @@ def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime) ->
         _el(wiersz, "S_11", _grosze_na_tekst(w.saldo_ma_grosze))
         _el(wiersz, "S_12_1", w.znacznik)
 
-    # D_1 numerowane od 1 po wybranych dekretach. Kolejność to numer z bazy, a `zbierz` odmawia,
-    # gdy data zaksięgowania maleje, więc numer w pliku idzie zgodnie z chronologią.
+    # D_1 numerowane od 1 w kolejności dziennika: data zaksięgowania, potem numer dekretu (`_dzienniki`).
     for numer_w_pliku, d in enumerate(dane.dzienniki, start=1):
         dziennik = etree.SubElement(root, "Dziennik")
         _el(dziennik, "D_1", str(numer_w_pliku))

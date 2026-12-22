@@ -288,6 +288,50 @@ def _potwierdz_wszystkie_zera(cfg, conn, okres_id) -> None:
     )
 
 
+def _dziennik_z_pliku(xml: bytes) -> list[dict[str, str | None]]:
+    """Dekrety `Dziennik` z pliku jako {pole: tekst} w kolejności pliku, bez zapisów `KontoZapis`."""
+    wynik = []
+    for el in etree.fromstring(xml).iter():
+        if etree.QName(el).localname == "Dziennik":
+            wynik.append({etree.QName(c).localname: c.text for c in el if etree.QName(c).localname != "KontoZapis"})
+    return wynik
+
+
+def test_sprzedaz_z_grudnia_zaksiegowana_w_styczniu_nie_blokuje_pliku(spolka_jpk):
+    # Liczby policzone RECZNIE: sprzedaz 1000,00 (Wn 100 / Ma 700), data operacji 31.12.2026,
+    # data zaksiegowania 05.01.2027, wiec numer dekretu jest NIZSZY niz przeksiegowanie wyniku.
+    # Zamkniecie okresu daje przeksiegowanie 1000,00 (Wn 700 / Ma 860) z data zaksiegowania
+    # 31.12.2026 i wyzszym numerem. Plik ma isc po dacie zaksiegowania: najpierw przeksiegowanie,
+    # potem sprzedaz; kazdy dekret ma D_11 = 1000.00. Przed poprawka generator odmawia "chronologia".
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(_ROK, 12, 31),
+        data_zaksiegowania=date(_ROK + 1, 1, 5),
+        opis="Sprzedaż grudniowa",
+        pozycje=[
+            PozycjaDekretu(konto_numer="100", strona="Wn", kwota=Decimal("1000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("1000.00")),
+        ],
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+
+    dzienniki = _dziennik_z_pliku(wynik.sciezka_xml.read_bytes())
+    assert [d["D_1"] for d in dzienniki] == ["1", "2"]
+    assert [d["D_8"] for d in dzienniki] == ["2026-12-31", "2027-01-05"]
+    assert "Przeksięgowanie" in dzienniki[0]["D_10"]
+    assert "Sprzedaż grudniowa" in dzienniki[1]["D_10"]
+    assert [d["D_11"] for d in dzienniki] == ["1000.00", "1000.00"]
+
+
 def test_sciezka_z_baza_generuje_plik_zgodny_z_xsd_i_podgladem(spolka_jpk):
     cfg, conn, okres_id = spolka_jpk
     _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
