@@ -30,10 +30,10 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_faktury import WyslijFaktureMailaDialog
 from eliczydlo.gui.dialogi_ksef import (
+    DokonczenieKsiegowaniaDialog,
     PotwierdzenieDosylkiDialog,
     PrzypadekOfflineDialog,
     RaportKasyDialog,
-    TerminDokonczeniaDekretacjiDialog,
     ZadekretujFaktureSprzedazyDialog,
 )
 from eliczydlo.gui.dialogi_plany_faktur import (
@@ -925,16 +925,30 @@ class EkranFakturySprzedazy(QWidget):
         najpierw o termin płatności — dialogiem z polem BEZ wartości
         początkowej. Faktura sprzed awarii nie niesie terminu, z którego
         dałoby się go odczytać, a dzisiejsza data znaczyłaby „płatne
-        natychmiast" (reguła 5). Anulowanie dialogu nie zleca niczego."""
+        natychmiast" (reguła 5). Anulowanie dialogu nie zleca niczego.
+
+        GTU i TP pyta tylko faktura bez zapisanych oznaczeń (sprzed migracji 0316), bez zaznaczonej wartości
+        domyślnej. Zapisane oznaczenia obowiązują i ekran ich nie podsuwa."""
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None or not wiersz.braki_ksiegowania:
             return
         termin = None
-        if self._ksiegi_handlowe:
-            dialog = TerminDokonczeniaDekretacjiDialog(wiersz.numer, parent=self)
-            if dialog.exec() != TerminDokonczeniaDekretacjiDialog.DialogCode.Accepted:
+        gtu = None
+        tp = None
+        if self._ksiegi_handlowe or wiersz.oznaczenia_brak:
+            dialog = DokonczenieKsiegowaniaDialog(
+                wiersz.numer,
+                parent=self,
+                termin=self._ksiegi_handlowe,
+                oznaczenia=wiersz.oznaczenia_brak,
+            )
+            if dialog.exec() != DokonczenieKsiegowaniaDialog.DialogCode.Accepted:
                 return
-            termin = dialog.termin()
+            if self._ksiegi_handlowe:
+                termin = dialog.termin()
+            if wiersz.oznaczenia_brak:
+                gtu = dialog.gtu()
+                tp = dialog.tp()
         # Stan 1 również dla akcji zapisującej — bez tego dwukrotne
         # kliknięcie zlecało księgowanie tej samej faktury dwa razy.
         self._zlecenia_w_locie += 1
@@ -946,6 +960,8 @@ class EkranFakturySprzedazy(QWidget):
             wiersz.id,
             opis=f"Dokończenie księgowania faktury sprzedaży (id {wiersz.id})",
             termin=termin,
+            gtu=gtu,
+            tp=tp,
         )
 
     def _zadekretuj(self) -> None:

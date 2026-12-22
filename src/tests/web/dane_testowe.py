@@ -41,6 +41,7 @@ def zasiej_kpir(cfg: Any, conn: sqlite3.Connection) -> None:
             opis=opis,
             kwota_netto=Decimal(kwota),
             nip_pracodawcow=[],
+            nr_dowodu="FV 1/TEST",
         )
 
 
@@ -73,7 +74,8 @@ def zasiej_faktury_sprzedazy(conn: sqlite3.Connection) -> None:
             """
             UPDATE faktura_sprzedazy SET
                 data_wystawienia = ?, nabywca_nip = ?, nabywca_nazwa = ?, nabywca_adres = ?,
-                tryb_vat = 'zwolniony_113', netto = ?, vat = '0.00', brutto = ?, status = ?, nr_ksef = ?
+                tryb_vat = 'zwolniony_113', netto = ?, vat = '0.00', brutto = ?, status = ?, nr_ksef = ?,
+                gtu = '', tp = 0
             WHERE id = ?
             """,
             ("2026-08-20", "1111111111", "Gmina Testowa", "ul. Urzędowa 5, 00-002 Testowo", brutto, brutto, status, nr_ksef, szkic.id),

@@ -6762,8 +6762,8 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
     wtedy WYMAGANY: to nie jest fakt księgowy, więc program go nie
     zgaduje (reguła 5) — brak `--termin` kończy się odmową z
     komunikatem, nigdy próbą policzenia terminu samodzielnie."""
-    from eliczydlo.core import config as core_config
-    from eliczydlo.uslugi import faktury as uslugi_faktury
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.rejestr_vat import model as rv_model
     from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 
     cfg, conn = _otworz_baze(args)
@@ -6771,15 +6771,14 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
         w_ksiegach = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
     except KonfiguracjaError as e:
         return _odmowa_po_otwarciu_bazy(conn, e)
-    from eliczydlo.rejestr_vat import model as rv_model
 
+    # `None` = nie podano (oznaczenia zapisane przy fakturze obowiązują); `--gtu ""` = bez GTU.
     try:
-        gtu = rv_model.kody_gtu(args.gtu or "")
+        gtu = None if args.gtu is None else rv_model.kody_gtu(args.gtu)
     except ValueError as e:
         conn.close()
         print(f"BŁĄD: {e}")
         return 1
-    tp = bool(getattr(args, "tp", False))
 
     if w_ksiegach and not getattr(args, "termin", None):
         conn.close()
@@ -6792,44 +6791,28 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
         return 1
 
     try:
-        if w_ksiegach:
-            wynik_dekretacji = uslugi_ksiegi_dokumenty.dokoncz_dekretacje(
-                cfg,
-                conn,
-                args.faktura,
-                kontekst=_kontekst(cfg, "faktury dokończ dekretację"),
-                termin=date.fromisoformat(args.termin),
-                gtu=gtu,
-                tp=tp,
-            )
-        else:
-            wynik = uslugi_faktury.dokoncz_ksiegowanie(
-                cfg,
-                conn,
-                args.faktura,
-                kontekst=_kontekst(cfg, "faktury dokończ księgowanie"),
-                gtu=gtu,
-                tp=tp,
-            )
-    except FakturyError as e:
-        print(str(e))
-        return 1
-    except FakturyError as e:
-        print(str(e))
-        return 1
-    except KsiegiError as e:
+        wynik = polecenia.dokoncz_ksiegowanie(
+            cfg,
+            conn,
+            args.faktura,
+            kontekst=_kontekst(cfg, "faktury dokończ dekretację" if w_ksiegach else "faktury dokończ księgowanie"),
+            termin=date.fromisoformat(args.termin) if args.termin else None,
+            gtu=gtu,
+            tp=args.tp,
+        )
+    except (FakturyError, KsiegiError, VatJpkError) as e:
         print(str(e))
         return 1
     finally:
         conn.close()
 
-    if w_ksiegach:
-        print(f"Domknięto księgowanie faktury {wynik_dekretacji.faktura.numer}.")
-        if wynik_dekretacji.dekret_id is not None:
-            print(f"  dekret:                id={wynik_dekretacji.dekret_id}")
-        if wynik_dekretacji.rejestr_vat_id is not None:
-            print(f"  rejestr VAT sprzedaży: id={wynik_dekretacji.rejestr_vat_id}")
-        _wypisz_wizualizacje(wynik_dekretacji.wizualizacja)
+    if isinstance(wynik, uslugi_ksiegi_dokumenty.WynikDokonczeniaDekretacji):
+        print(f"Domknięto księgowanie faktury {wynik.faktura.numer}.")
+        if wynik.dekret_id is not None:
+            print(f"  dekret:                id={wynik.dekret_id}")
+        if wynik.rejestr_vat_id is not None:
+            print(f"  rejestr VAT sprzedaży: id={wynik.rejestr_vat_id}")
+        _wypisz_wizualizacje(wynik.wizualizacja)
         return 0
 
     if wynik.odmowa_kpir is not None:
@@ -19382,12 +19365,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--gtu",
         default=None,
         metavar="01,02,...",
-        help="kody GTU dla wiersza rejestru VAT, jeśli ma powstać (domyślnie brak)",
+        help=(
+            "kody GTU dla wiersza rejestru VAT; wymagane, gdy faktura nie ma zapisanych oznaczeń "
+            "(sprzed migracji 0316). `--gtu \"\"` znaczy: bez GTU. Przy fakturze z zapisanymi oznaczeniami "
+            "pominięcie opcji oznacza zapisane"
+        ),
     )
     dokoncz_parser.add_argument(
         "--tp",
-        action="store_true",
-        help="nabywca jest podmiotem powiązanym (oznaczenie TP w rejestrze VAT)",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "nabywca jest podmiotem powiązanym (oznaczenie TP): `--tp` tak, `--no-tp` nie; "
+            "wymagane tylko przy fakturze bez zapisanych oznaczeń"
+        ),
     )
     dokoncz_parser.add_argument(
         "--termin",
