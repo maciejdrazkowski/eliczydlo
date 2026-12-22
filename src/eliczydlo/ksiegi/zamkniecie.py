@@ -570,6 +570,31 @@ def zamknij_okres(
     )
 
 
+def _pozniejsze_przeniesienie_wyniku(conn: sqlite3.Connection, *, data_operacji: date) -> sqlite3.Row | None:
+    """Czynne przeniesienie z 860 na 820 albo 801 datowane PO `data_operacji`, albo `None`.
+
+    Takie przeniesienie już zdjęło saldo 860, a saldo na `data_operacji` go nie zna. Drugi dekret z wcześniejszą
+    datą przeniósłby ten sam wynik ponownie. Stornowane przeniesienie nie liczy się: jego wynik wrócił na 860."""
+    conn.row_factory = sqlite3.Row
+    return conn.execute(
+        """
+        SELECT d.id AS dekret_id, d.data_operacji AS data_operacji, z.konto_numer AS konto_numer
+          FROM dekret AS d
+          JOIN zapis AS z ON z.dekret_id = d.id
+         WHERE d.status = 'zatwierdzony'
+           AND d.storno_do_dekretu_id IS NULL
+           AND d.data_operacji > ?
+           AND z.konto_numer IN (?, ?)
+           AND EXISTS (
+                SELECT 1 FROM zapis AS w WHERE w.dekret_id = d.id AND w.konto_numer = ?
+           )
+         ORDER BY d.data_operacji, d.id
+         LIMIT 1
+        """,
+        (data_operacji.isoformat(), *KONTA_PODZIALU_WYNIKU, KONTO_WYNIK_FINANSOWY),
+    ).fetchone()
+
+
 def rozlicz_wynik(
     conn: sqlite3.Connection,
     *,
@@ -610,6 +635,16 @@ def rozlicz_wynik(
                 "przenieść. Wynik przeksięgowuje się na to konto przy "
                 "zamknięciu okresu (`ksiegi zamknij`); jeżeli okres nie "
                 "został zamknięty, przenosić nie ma jeszcze czego.", kod="ksiegi.brak_wyniku_do_rozliczenia"
+            )
+        pozniejsze = _pozniejsze_przeniesienie_wyniku(conn, data_operacji=data_operacji)
+        if pozniejsze is not None:
+            raise KsiegiError(
+                f"Wynik jest już przeniesiony dekretem nr {pozniejsze['dekret_id']} z dnia "
+                f"{pozniejsze['data_operacji']} na konto {pozniejsze['konto_numer']}, a ten podział ma datę "
+                f"{data_operacji.isoformat()}, wcześniejszą. Saldo konta {KONTO_WYNIK_FINANSOWY} na tę datę "
+                "tamtego przeniesienia nie obejmuje, więc drugi dekret przeniósłby ten sam wynik ponownie. "
+                "Najpierw storno tamtego dekretu, potem podział z właściwą datą.",
+                kod="ksiegi.podzial_wyniku_pozniejszy",
             )
         kwota = z_groszy(abs(saldo_g))
         zdejmujaca = _strona_zdejmujaca(saldo_g)

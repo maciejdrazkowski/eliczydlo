@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 from datetime import date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from lxml import etree
@@ -24,8 +25,10 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.zlozenia import model as zlozenia_model
@@ -1118,3 +1121,21 @@ def test_cli_data_zaplaty_z_samych_spacji_nie_koliduje_z_niezaplacona(cfg, tmp_p
         assert _rzad(baza, "SELECT data_zaplaty, data_obowiazku FROM faktura_zakupu") == [(None, "2026-10-05")]
     finally:
         baza.close()
+
+
+def test_towar_art17_pojazd_50_bez_rodzaju_samochodu_odmawia_bez_wiersza(cfg, conn, monkeypatch):
+    # Dostawa 10 000 zł netto, VAT 23 % = 2 300 zł. pojazd-50 daje podstawę pojazd_86a, więc bez rodzaju samochodu program
+    # odmawia przed zapisem faktury. Z `bez_limitu` połowa VAT (1 150 zł) jest odliczona, a druga połowa wchodzi do kosztu:
+    # 10 000 + 1 150 = 11 150 zł.
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dodaj(cfg, conn, odliczenie="pojazd-50")
+    assert blad.value.kod == "kpir.pojazd_86a_bez_rodzaju_samochodu"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == 0
+
+    wynik = _dodaj(
+        cfg, conn, odliczenie="pojazd-50",
+        samochod=kpir_srodki_trwale.SamochodZakupu(rodzaj="bez_limitu"),
+    )
+    assert wynik.koszt_pln == Decimal("11150.00")

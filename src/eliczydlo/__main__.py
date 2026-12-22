@@ -918,6 +918,7 @@ def _data_zaplaty_zakupu(args: argparse.Namespace) -> str:
 
 
 def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int:
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.kpir import model as kpir_model
     from eliczydlo.uslugi import kpir as uslugi_kpir
     from eliczydlo.uslugi import zakupy_zagraniczne as uslugi_zakupy_zagraniczne
@@ -955,6 +956,10 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             zaplata_calosc=args.zaplata_calosc if args.towar_art17 else None,
             potwierdzam_art_28b=args.potwierdzam_art_28b,
             proporcja_szacunkowa=args.proporcja_szacunkowa,
+            samochod=uslugi_kpir.samochod_zakupu_z_pol(
+                args.samochod,
+                parsuj_kwote(args.wartosc_samochodu_ubezpieczenia) if args.wartosc_samochodu_ubezpieczenia else None,
+            ),
         )
     except (
         ValueError,
@@ -1210,6 +1215,14 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
 def _polecenie_ksiegi_okres_popraw(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
+    # Zła data to BŁĄD przed otwarciem bazy, a nie ślad stosu z `date.fromisoformat` w środku wywołania.
+    try:
+        _data_z_argumentu("--od", args.od)
+        _data_z_argumentu("--do", args.do)
+        _data_z_argumentu("--poczatek-roku-obrotowego", args.poczatek_roku_obrotowego)
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
         uslugi_ksiegi.popraw_okres_obrotowy(
@@ -1698,19 +1711,22 @@ def _polecenie_ksiegi_rozrachunki_lista(args: argparse.Namespace) -> int:
 
     na_dzien = date.fromisoformat(args.na_dzien) if args.na_dzien else None
     cfg, conn = _otworz_baze(args)
+    kontekst = _kontekst(cfg, "ksiegi rozrachunki lista")
     try:
         wiersze = polecenia.rozrachunki_lista(
+            cfg,
             conn,
+            kontekst=kontekst,
             na_dzien=na_dzien,
             nip=args.nip,
             rodzaj=args.rodzaj,
             konto_syntetyczne=args.konto,
             tylko_otwarte=args.otwarte,
         )
-        rozliczenia = {r.id: polecenia.rozliczenia_rozrachunku(conn, r.id) for r in wiersze}
-        zapisy = polecenia.lista_zapisow_do_rozliczenia(
-            cfg, conn, kontekst=_kontekst(cfg, "ksiegi rozrachunki lista")
-        )
+        rozliczenia = {
+            r.id: polecenia.rozliczenia_rozrachunku(cfg, conn, r.id, kontekst=kontekst) for r in wiersze
+        }
+        zapisy = polecenia.lista_zapisow_do_rozliczenia(cfg, conn, kontekst=kontekst)
     finally:
         conn.close()
     if not wiersze:
@@ -1728,7 +1744,7 @@ def _polecenie_ksiegi_rozrachunki_lista(args: argparse.Namespace) -> int:
         )
     for r in wiersze:
         print(
-            f"rozrachunek {r.id}: zapis {r.zapis_id}, dekret {'-' if r.numer_dekretu is None else r.numer_dekretu}, "
+            f"rozrachunek {r.id}: zapis {r.zapis_id}, {'bilans otwarcia' if r.numer_dekretu is None else f'dekret {r.numer_dekretu}'}, "
             f"konto {r.konto_numer}, NIP {r.kontrahent_nip}, {r.rodzaj}, termin {r.termin.isoformat()}, "
             f"kwota {r.kwota} zł, rozliczono {r.rozliczono} zł, pozostało {r.pozostalo} zł"
         )
@@ -1748,9 +1764,14 @@ def _polecenie_ksiegi_rozrachunki_rozliczenia(args: argparse.Namespace) -> int:
     """`ksiegi rozrachunki rozliczenia` — rozliczenia jednego rozrachunku; ich id podaje `cofnij`."""
     from eliczydlo.klienci import polecenia
 
-    _cfg, conn = _otworz_baze(args)
+    cfg, conn = _otworz_baze(args)
     try:
-        wiersze = polecenia.rozliczenia_rozrachunku(conn, args.rozrachunek)
+        wiersze = polecenia.rozliczenia_rozrachunku(
+            cfg,
+            conn,
+            args.rozrachunek,
+            kontekst=_kontekst(cfg, "ksiegi rozrachunki rozliczenia"),
+        )
     finally:
         conn.close()
     if not wiersze:
@@ -1842,10 +1863,12 @@ def _polecenie_ksiegi_rozrachunki_wiekowanie(args: argparse.Namespace) -> int:
     """`ksiegi rozrachunki wiekowanie` — otwarte rozrachunki po przedziałach dni po terminie."""
     from eliczydlo.klienci import polecenia
 
-    _cfg, conn = _otworz_baze(args)
+    cfg, conn = _otworz_baze(args)
     try:
         wynik = polecenia.wiekowanie_rozrachunkow(
+            cfg,
             conn,
+            kontekst=_kontekst(cfg, "ksiegi rozrachunki wiekowanie"),
             na_dzien=date.fromisoformat(args.na_dzien),
             rodzaj=args.rodzaj,
             konto_syntetyczne=args.konto,
@@ -12065,6 +12088,8 @@ def _polecenie_bank_propozycje_zatwierdz(args: argparse.Namespace) -> int:
                 f"{'dowiązano istniejącą wpłatę' if w.dowiazana else 'wpłata'} id={w.wplata_id} "
                 f"({w.rodzaj}, {formatuj_kwote(w.kwota)} zł, okres {wynik.okres})."
             )
+            if w.zdanie is not None:
+                print(w.zdanie)
     else:
         print(f"pozycja #{wynik.pozycja_id}: zapisano klasyfikację „{wynik.rodzaj}”.")
     conn.close()
@@ -19273,12 +19298,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     zakup_parser.add_argument(
         "--samochod",
-        choices=["ubezpieczenie", "uzywanie_mieszane", "poza_majatkiem"],
+        choices=["ubezpieczenie", "uzywanie_mieszane", "poza_majatkiem", "bez_limitu"],
         default=None,
         help=(
             "zakup samochodu osobowego z limitem kosztu: ubezpieczenie (składka, pkt 47; wymaga "
             "--wartosc-samochodu-ubezpieczenia), uzywanie_mieszane (koszt używania w użytku także prywatnym, pkt 46a, "
-            "25 %% poza kosztem), poza_majatkiem (samochód spoza majątku firmy, koszty w 20 %%, pkt 46)"
+            "25 %% poza kosztem), poza_majatkiem (samochód spoza majątku firmy, koszty w 20 %%, pkt 46), bez_limitu "
+            "(zakup, którego limit nie dotyczy; wymagany przy podstawie pojazd_86a bez samochodu)"
         ),
     )
     zakup_parser.add_argument(
@@ -19443,6 +19469,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="czy obcy VAT wliczyć do kosztów PIT (wymagane, gdy --vat > 0)",
     )
     zagraniczny_parser.add_argument("--opis", default=None)
+    zagraniczny_parser.add_argument(
+        "--samochod",
+        choices=["ubezpieczenie", "uzywanie_mieszane", "poza_majatkiem", "bez_limitu"],
+        default=None,
+        help=(
+            "limit kosztu samochodu (pkt 46, 46a, 47) przy --odliczenie pojazd-50: ubezpieczenie (wymaga "
+            "--wartosc-samochodu-ubezpieczenia), uzywanie_mieszane, poza_majatkiem, bez_limitu (limit nie dotyczy zakupu)"
+        ),
+    )
+    zagraniczny_parser.add_argument(
+        "--wartosc-samochodu-ubezpieczenia",
+        default=None,
+        metavar="ZL",
+        help="przy --samochod ubezpieczenie: wartość samochodu przyjęta dla celów ubezpieczenia w złotych",
+    )
     adres_dostawcy_parser = zaksieguj_sub.add_parser(
         "adres-dostawcy",
         help="wpisz adres dostawcy (K_5B) fakturze spoza KSeF, której JPK_PKPiR go wymaga",
