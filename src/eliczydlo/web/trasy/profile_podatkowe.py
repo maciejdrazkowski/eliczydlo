@@ -550,13 +550,6 @@ def zaplanuj(
     wyczysc_wylaczenia_art113: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
-        uzupelnij(
-            {
-                "kod urzędu skarbowego": kod_urzedu_skarbowego,
-                "nazwa urzędu": nazwa_urzedu,
-                "adres urzędu": adres_urzedu,
-            }
-        )
         wynik = polecenia.zaplanuj_zmiane_profilu_podatkowego(
             kon.cfg,
             kon.conn,
@@ -620,14 +613,7 @@ def popraw(
     podstawa_przejscia: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
-        uzupelnij(
-            {
-                "profil": str(profil_id) if profil_id else "",
-                "kod urzędu skarbowego": kod_urzedu_skarbowego,
-                "nazwa urzędu": nazwa_urzedu,
-                "adres urzędu": adres_urzedu,
-            }
-        )
+        uzupelnij({"profil": str(profil_id) if profil_id else ""})
         wynik = polecenia.popraw_profil_podatkowy(
             kon.cfg,
             kon.conn,
