@@ -407,6 +407,30 @@ def test_migracja_0426_dodaje_znaczniki_jst_gv_do_istniejacego_szablonu(tmp_path
         conn.execute("UPDATE szablon_cykliczny SET gv = 1, gv_nip = '123' WHERE id = 1")
 
 
+def test_baza_z_0203_bez_0198_dostaje_rejestr_zawieszenia_raz(tmp_path):
+    """Wydanie z migracjami do 0221 miało 0203, ale nie 0198 ani 0213, bo te doszły później z niższym numerem.
+    Aktualizacja takiej bazy ma przejść, a okres wpisany przed nią dostaje rejestr CEIDG. Gdy kolumnę dodają obie
+    migracje, aktualizacja staje na „duplicate column name: rejestr”."""
+    katalog = tmp_path / "bez0198"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem not in {"0198_zawieszenie_rejestr", "0213_zawieszenie_rejestr"}:
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "bez0198.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2027-05-01', '2027-06-30', 'wniosek A')"
+    )
+    conn.commit()
+
+    assert db.migruj(conn) == ["0198_zawieszenie_rejestr", "0213_zawieszenie_rejestr"]
+
+    assert [tuple(w) for w in conn.execute("SELECT podstawa, rejestr FROM okres_zawieszenia")] == [
+        ("wniosek A", "ceidg")
+    ]
+    conn.close()
+
+
 def test_migracja_0203_przebudowa_zachowuje_okresy_i_licznik_id(tmp_path):
     """0203 przebudowuje `okres_zawieszenia`, żeby CHECK przyjął pełny luty (art. 23 ust. 3
     ustawy Prawo przedsiębiorców). Wiersze przechodzą z tym samym `id`, datami, źródłem i
