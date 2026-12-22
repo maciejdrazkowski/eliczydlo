@@ -455,9 +455,9 @@ def test_rezygnacja_wraca_do_wplat_od_1_kwietnia_roku_cyklu(jdg, rejestr_2027):
     assert _wplaty_ppk(conn, kwiecien, umowa) == (Decimal("90"), Decimal("120"))
 
 
-def test_rezygnacja_przed_1_kwietnia_bez_wplat_i_odmowa_55_lat_bez_wniosku(jdg, rejestr_2027):
-    """Marzec 2027 jest przed wznowieniem: bez wpłat, bez odmowy. Uczestnik, który kończy 55 lat w oknie,
-    wymaga wniosku (ust. 9), więc kwietniowa pozycja jest odrzucona z komunikatem."""
+def test_55_lat_w_oknie_bez_wniosku_lista_bez_wplat_bez_odmowy(jdg, rejestr_2027):
+    """Uczestnik, który kończy 55 lat w oknie, dostaje wpłaty tylko na wniosek (ust. 9). Bez wniosku, czyli bez
+    zmiany na uczestnictwo, kwietniowa pozycja nie niesie wpłat i nie jest odrzucana. Marzec jest przed wznowieniem."""
     cfg, conn = jdg
     _stopa(cfg, conn)
     umowa = _umowa_z_rezygnacja(cfg, conn, pesel=PESEL_55_W_OKNIE)
@@ -465,9 +465,8 @@ def test_rezygnacja_przed_1_kwietnia_bez_wplat_i_odmowa_55_lat_bez_wniosku(jdg, 
     _pozycja(cfg, conn, lista_id=marzec, umowa_id=umowa, brutto="6000")
     assert _wplaty_ppk(conn, marzec, umowa) == (Decimal("0"), Decimal("0"))
     kwiecien = _lista(cfg, conn, miesiac="2027-04", data_wyplaty="2027-04-29", numer="4/2027")
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        _pozycja(cfg, conn, lista_id=kwiecien, umowa_id=umowa, brutto="6000")
-    assert blad.value.kod == "place.ppk"
+    _pozycja(cfg, conn, lista_id=kwiecien, umowa_id=umowa, brutto="6000")
+    assert _wplaty_ppk(conn, kwiecien, umowa) == (Decimal("0"), Decimal("0"))
 
 
 def test_uczestnik_70_lat_w_oknie_bez_wplat_w_kwietniu(jdg, rejestr_2027):

@@ -2100,8 +2100,8 @@ def _zwolnienie_152_154(
 def _ppk_uczestniczy_w_liscie(umowa: UmowaPlacowa, *, urodzenie: date, data_wyplaty: date) -> bool:
     """Czy ta lista niesie wpłaty PPK za umowę. Uczestnik, który zrezygnował, wraca do wpłat od 1 kwietnia
     roku cyklu (art. 23 ust. 6 ustawy o PPK), chyba że w oknie od rezygnacji do tego dnia ukończył 70 lat
-    (ust. 8: wtedy wpłat nie ma). Ukończenie 55 lat w tym oknie wymaga wniosku złożonego do końca lutego
-    (ust. 9), a program wniosku nie zapisuje, więc nie zgaduje i odmawia."""
+    (ust. 8: wtedy wpłat nie ma). Ukończenie 55 lat w tym oknie daje wpłaty tylko na wniosek złożony do końca
+    lutego (ust. 9). Bez zapisanej zmiany na uczestnictwo (`ppk` uczestniczy) lista tej osoby nie niesie wpłat."""
     if umowa.ppk == "uczestniczy":
         return True
     if umowa.ppk_rezygnacja is None or umowa.rodzaj != "umowa_o_prace":
@@ -2120,14 +2120,9 @@ def _ppk_uczestniczy_w_liscie(umowa: UmowaPlacowa, *, urodzenie: date, data_wypl
     if ukonczyl_w_oknie(70):
         return False
     if ukonczyl_w_oknie(55):
-        raise NieprawidloweDaneError(
-            f"Umowa nr {umowa.id}: uczestnik PPK ukończył 55 lat po rezygnacji z {umowa.ppk_rezygnacja:%d.%m.%Y}, "
-            f"a wpłaty wracają od {wznowienie:%d.%m.%Y}. Przy takim wieku wpłaty idą tylko na wniosek złożony "
-            "do końca lutego (art. 23 ust. 9 ustawy o PPK), a program nie zapisuje wniosku. Gdy wniosek jest, "
-            "zmień umowę na uczestnictwo PPK (skoryguj, ppk uczestniczy, bez daty rezygnacji). Gdy wniosku nie "
-            "ma, nie dopisuj tej umowy do listy z wypłatą od tego miesiąca.",
-            kod="place.ppk",
-        )
+        # Wpłaty idą tylko na wniosek (ust. 9), a wniosek wpisuje się jako zmianę umowy na uczestnictwo.
+        # Bez takiego wpisu lista nie niesie wpłat, bez odmowy dla całej listy.
+        return False
     return True
 
 
