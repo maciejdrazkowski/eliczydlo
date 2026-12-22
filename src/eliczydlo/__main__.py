@@ -12912,7 +12912,7 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, f"sme uprzednie {args.data}"),
             )
             print(
-                f"Zapisano datę uprzedniego powiadomienia {zw.uprzednie_powiadomienie.isoformat()} dla numeru EX "
+                f"Zapisano datę uprzedniego powiadomienia {zw.uprzednie_powiadomienie} dla numeru EX "
                 f"{zw.numer_ex}."
             )
             return 0
@@ -12925,7 +12925,7 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, f"sme dezaktywacja {args.dzien}"),
             )
             print(
-                f"Numer EX {zw.numer_ex} dezaktywowany: ostatni dzień ważności {zw.numer_do.isoformat()} "
+                f"Numer EX {zw.numer_ex} dezaktywowany: ostatni dzień ważności {zw.numer_do} "
                 f"(postanowienie z {args.dzien}, {args.podstawa})."
             )
             return 0

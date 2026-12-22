@@ -123,7 +123,8 @@ def zapisz_zwolnienie(
     uprzednie: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"numer EX": numer_ex, "państwa": panstwa, "od": od, "uprzednie powiadomienie": uprzednie})
+        # Dzień uprzedniego powiadomienia można pominąć, więc nie ma go wśród pól obowiązkowych.
+        uzupelnij({"numer EX": numer_ex, "państwa": panstwa, "od": od})
         polecenia.zapisz_zwolnienie_sme(
             kon.cfg,
             kon.conn,
@@ -164,7 +165,7 @@ def zapisz_uprzednie(
             data_tekst=data,
             kontekst=kon.kontekst("strona: data uprzedniego powiadomienia SME"),
         )
-        return f"Zapisano datę uprzedniego powiadomienia {zw.uprzednie_powiadomienie.isoformat()} dla numeru EX {zw.numer_ex}."
+        return f"Zapisano datę uprzedniego powiadomienia {zw.uprzednie_powiadomienie} dla numeru EX {zw.numer_ex}."
 
     return uruchom(
         request,
@@ -196,7 +197,7 @@ def dezaktywuj_numer(
             kontekst=kon.kontekst("strona: dezaktywacja numeru EX SME"),
         )
         return (
-            f"Numer EX {zw.numer_ex} dezaktywowany: ostatni dzień ważności {zw.numer_do.isoformat()} "
+            f"Numer EX {zw.numer_ex} dezaktywowany: ostatni dzień ważności {zw.numer_do} "
             f"(postanowienie z {dzien.strip()}, {podstawa.strip()})."
         )
 
