@@ -851,3 +851,14 @@ def test_pit8ar_za_rok_z_pozycja_bez_rodzaju_dalej_odmawia(spolka):
     with pytest.raises(NieprawidloweDaneError, match="pozycja-rodzaj") as blad:
         uslugi_place.zbuduj_pit8ar(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 21))
     assert blad.value.kod == "place.pit8ar"
+
+
+def test_rok_z_ryczaltem_w_miesiacu_bez_rodzaju_ma_roczny_pit8ar(spolka):
+    # Jedyny ryczałt 2026 to zlecenie 200,00 zł (24 zł) z listy za 2026-11. Pozycja traci rodzaj, więc miesiąc nie ma
+    # kwoty PIT-8AR, ale rok z pobranym podatkiem zryczałtowanym ma roczny PIT-8AR do 31.01.2027 (art. 42 ust. 1a).
+    cfg, conn = spolka
+    _lista_ryczaltu(cfg, conn)
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
+    assert uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn) == {}
+    assert skrzynka._lata_pit8ar(conn) == [2026]
+    assert [d for d, _opis in skrzynka._terminy_pit8ar_roczne(conn, None)] == [date(2027, 1, 31)]

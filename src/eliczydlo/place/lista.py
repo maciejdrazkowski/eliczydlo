@@ -861,6 +861,19 @@ def podatek_nierezydentow_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[
     return {okres: suma for okres, suma in sumy.items() if suma > 0}
 
 
+def lata_ryczaltu(conn: sqlite3.Connection) -> tuple[int, ...]:
+    """Lata wypłat ZATWIERDZONYCH list z ryczałtem (12 % zlecenia i dzieła, 20 % nierezydenta) z dodatnim podatkiem.
+    Bez filtra rodzaju: rok z takim ryczałtem ma roczny PIT-8AR także wtedy, gdy jego miesiąc ma pozycję bez rodzaju.
+    Kwoty tego miesiąca nie ma, ale obowiązek złożenia deklaracji jest."""
+    wiersze = conn.execute(
+        "SELECT DISTINCT substr(l.data_wyplaty, 1, 4) FROM pozycja_listy_plac AS p "
+        "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        f"WHERE l.status = 'zatwierdzona' AND CAST(p.zaliczka AS REAL) > 0 "
+        f"AND ({SQL_RYCZALT_ZLECENIA} OR {SQL_RYCZALT_NIEREZYDENTA})"
+    ).fetchall()
+    return tuple(sorted(int(rok) for (rok,) in wiersze))
+
+
 def wplaty_ppk_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
     """Suma wpłat PPK (pracodawcy i uczestnika) z ZATWIERDZONYCH list za każdy miesiąc wypłaty
     ('RRRR-MM'), tylko miesiące z dodatnią sumą. Wpłaty oblicza się i pobiera w terminie wypłaty
