@@ -53,6 +53,7 @@
     {{ pole("gtu", "Kody GTU po przecinku, np. 12 (puste: bez GTU)", wymagane=False) }}
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="tp" value="tak"> Podmiot powiązany (oznaczenie TP)</label></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_9a" value="tak"> Potwierdzam art. 9a ust. 3 ustawy o PIT: zakres usług nie pokrywa się z obowiązkami pracowniczymi (wymagane, gdy nabywca jest na liście pracodawców)</label></p>
+    <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_przesuniecie_oss" value="tak"> Potwierdzam wystawienie; wcześniej wystawione faktury o późniejszej dacie wymagają korekty.</label></p>
     <h3>Zaliczka (tylko dla ZAL)</h3>
     {{ pole("kwota_zaplaty", "Kwota otrzymanej zapłaty brutto", wymagane=False, tryb="decimal") }}
     {{ pole("stawka_zaliczki", "Stawka VAT zaliczki", wymagane=False) }}

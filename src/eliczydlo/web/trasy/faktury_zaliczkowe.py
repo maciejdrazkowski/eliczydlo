@@ -147,6 +147,7 @@ def wystaw(
     gv_nip: str = Form(""),
     gv_nazwa: str = Form(""),
     potwierdzam_9a: str = Form(""),
+    potwierdzam_przesuniecie_oss: str = Form(""),
 ) -> Response:
     """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Odmowa rodzaju, potwierdzenia i danych
     formularza wychodzi PRZED kolejką, z kodem 400, i nie zużywa tokenu. Błąd, który pada dopiero po tym
@@ -202,6 +203,9 @@ def wystaw(
             # Potwierdzenie art. 9a z formularza; bez zaznaczenia usługa odmawia dla pracodawcy przed numerem.
             "potwierdzono_9a": potwierdzam_9a == "tak",
         }
+        # Bez zaznaczenia przesunięcie progu OSS odmawia z adaptera; pole nie trafia do zadania, dopóki nie jest "tak".
+        if potwierdzam_przesuniecie_oss == "tak":
+            parametry["potwierdzono_przesuniecie_progu_oss"] = True
         if gtu.strip():
             parametry["gtu"] = gtu.strip()
         # Forma zapłaty wybiera konto wpłaty w księgach spółki; pusta idzie bez wartości, a adapter odmawia.

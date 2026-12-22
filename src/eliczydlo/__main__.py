@@ -4785,7 +4785,7 @@ def _polecenie_podatki_zaliczka(args: argparse.Namespace) -> int:
 
 
 def _parsuj_pozycje(wpisy: list[str]):
-    """Parsuje `--pozycja NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]`
+    """Parsuje `--pozycja NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:RODZAJ_OSS:STAWKA_PANSTWA:ZRODLO]]`
     (jedno wystąpienie na pozycję, `action="append"` w argparse) na krotkę
     `PozycjaFaktury`. Rzeczywista faktura to zwykle rozbicie na kilka
     pozycji (np. usługa, licencja, szkolenie) —
@@ -4797,7 +4797,8 @@ def _parsuj_pozycje(wpisy: list[str]):
     ustawy o VAT — decyzja podatnika, program tylko
     ją zapamiętuje i wylicza z niej obowiązkowy MPP (P_18A).
 
-    Tu zostaje tylko rozbicie zapisu `--pozycja` na człony; konwersję na
+    Człony 7-9 (`RODZAJ_OSS:STAWKA_PANSTWA:ZRODLO`) to oznaczenie OSS; wszystkie trzy puste to pozycja poza
+    OSS. Tu zostaje tylko rozbicie zapisu `--pozycja` na człony; konwersję na
     `PozycjaFaktury` (liczby, przycinanie, odmowy) robi
     `klienci.formularze_faktury` — to samo miejsce co w oknie i na stronie.
     """
@@ -4805,14 +4806,17 @@ def _parsuj_pozycje(wpisy: list[str]):
 
     wiersze = []
     for wpis in wpisy:
-        czesci = wpis.split(":", 5)
-        if len(czesci) not in (5, 6):
+        czesci = wpis.split(":", 8)
+        if len(czesci) not in (5, 6, 9):
             raise ValueError(
                 f"--pozycja {wpis!r} ma zły format — oczekiwano "
-                "'NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]' "
-                "(nazwa nie może zawierać ':')."
+                "'NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:RODZAJ_OSS:STAWKA_PANSTWA:ZRODLO]]' "
+                "(nazwa nie może zawierać ':', źródło stawki OSS może)."
             )
-        nazwa, ilosc, jm, cena_netto, stawka, *reszta = czesci
+        nazwa, ilosc, jm, cena_netto, stawka = czesci[:5]
+        reszta = czesci[5:]
+        zalacznik = reszta[0] if reszta else None
+        rodzaj_oss, stawka_panstwa, zrodlo = reszta[1:4] if len(reszta) == 4 else (None, None, None)
         wiersze.append(
             formularze_faktury.WierszPozycji(
                 nazwa=nazwa,
@@ -4820,7 +4824,10 @@ def _parsuj_pozycje(wpisy: list[str]):
                 jm=jm,
                 cena_netto=cena_netto,
                 stawka_vat=stawka,
-                zalacznik_15=reszta[0] if reszta else None,
+                zalacznik_15=zalacznik,
+                oss_rodzaj=rodzaj_oss,
+                oss_stawka_panstwa=stawka_panstwa,
+                oss_zrodlo_stawki=zrodlo,
             )
         )
     try:
@@ -4979,10 +4986,9 @@ def _wystaw_fakture_w_ksiegach(
         conn.close()
         return 1
     except OssError as e:
-        if e.kod != "oss.prog_przesuniety":
-            raise
         print(f"BŁĄD: {e}")
-        print("Aby wystawić mimo to, dodaj --potwierdzam-przesuniecie-progu-oss.")
+        if e.kod == "oss.prog_przesuniety":
+            print("Aby wystawić mimo to, dodaj --potwierdzam-przesuniecie-progu-oss.")
         conn.close()
         return 1
 
@@ -5244,10 +5250,9 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     except OssError as e:
-        if e.kod != "oss.prog_przesuniety":
-            raise
         print(f"BŁĄD: {e}")
-        print("Aby wystawić mimo to, dodaj --potwierdzam-przesuniecie-progu-oss.")
+        if e.kod == "oss.prog_przesuniety":
+            print("Aby wystawić mimo to, dodaj --potwierdzam-przesuniecie-progu-oss.")
         conn.close()
         return 1
     except FakturyError as e:
@@ -5345,10 +5350,22 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
         "--pozycja",
         action="append",
         required=True,
-        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]",
-        help="pozycja ZAMÓWIENIA (art. 106f ust. 1 pkt 4), powtórz --pozycja dla każdej kolejnej",
+        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:RODZAJ_OSS:STAWKA_PANSTWA:ZRODLO]]",
+        help=(
+            "pozycja ZAMÓWIENIA (art. 106f ust. 1 pkt 4), powtórz --pozycja dla każdej kolejnej; "
+            "oznaczenie OSS jak w `faktury wystaw` (trzy ostatnie człony)"
+        ),
     )
     parser.add_argument("--tryb-vat", required=True, choices=["vat", "zwolniony_113"])
+    parser.add_argument(
+        "--potwierdzam-przesuniecie-progu-oss",
+        dest="potwierdzam_przesuniecie_progu_oss",
+        action="store_true",
+        help=(
+            "Potwierdzam wystawienie; wcześniej wystawione faktury o późniejszej dacie wymagają korekty. "
+            "Program wymienia je w odmowie, a korektę wystawia się poza programem (art. 22a ust. 2 ustawy o VAT)"
+        ),
+    )
     parser.add_argument("--tryb", choices=["online", "offline"], default="online")
     parser.add_argument(
         "--awaria", dest="awaria", choices=["awaria", "niedostepnosc", "komunikat"], default=None,
@@ -5489,9 +5506,16 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             forma_zaplaty=getattr(args, "forma_zaplaty", None),
             potwierdzono_9a=args.potwierdz_9a,
             potwierdzono_zmiane_daty=args.potwierdzam_zmiane_daty_sprzedazy,
+            potwierdzono_przesuniecie_progu_oss=args.potwierdzam_przesuniecie_progu_oss,
             tryb=args.tryb,
             offline_przypadek=args.awaria,
         )
+    except OssError as e:
+        print(f"BŁĄD: {e}")
+        if e.kod == "oss.prog_przesuniety":
+            print("Aby wystawić mimo to, dodaj --potwierdzam-przesuniecie-progu-oss.")
+        conn.close()
+        return 1
     except FakturaOdrzuconaError as e:
         print(f"KSeF ODRZUCIŁ fakturę {e.numer}.")
         print(f"  powód: {e.powod or 'nie podano'}")
@@ -15770,6 +15794,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             plan_id=args.plan,
             srodowisko=args.srodowisko,
             potwierdzono_9a=args.potwierdz_9a,
+            potwierdzono_przesuniecie_progu_oss=args.potwierdzam_przesuniecie_progu_oss,
             tryb=args.tryb,
             offline_przypadek=args.awaria,
             data_wystawienia_nadpisana=data_nadpisana,
@@ -15783,6 +15808,12 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             "Jeśli zakres usług NIE pokrywa się z obowiązkami pracowniczymi, "
             "powtórz polecenie z --potwierdz-9a."
         )
+        conn.close()
+        return 1
+    except OssError as e:
+        print(f"BŁĄD: {e}")
+        if e.kod == "oss.prog_przesuniety":
+            print("Aby wystawić mimo to, dodaj --potwierdzam-przesuniecie-progu-oss.")
         conn.close()
         return 1
     except faktury_wystaw.FakturaOdrzuconaError as e:
@@ -15869,6 +15900,12 @@ def _wiersze_pozycji_szablonu(conn: sqlite3.Connection, args: argparse.Namespace
     for wpis_kartoteki, wpis_pozycji in uzycia:
         if wpis_pozycji is not None:
             for pozycja in _parsuj_pozycje([wpis_pozycji]):
+                if pozycja.oss is not None:
+                    # Szablon nie niesie pól OSS, więc zapis bez nich zgubiłby oznaczenie po cichu (reguła 5).
+                    raise ValueError(
+                        f"--pozycja {wpis_pozycji!r}: oznaczenie OSS nie idzie do szablonu cyklicznego. "
+                        "Wystaw tę sprzedaż zwykłą fakturą (`faktury wystaw`)."
+                    )
                 wiersze.append(
                     {
                         "nazwa": pozycja.nazwa,
@@ -22203,7 +22240,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--pozycja",
         action="append",
         required=True,
-        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]",
+        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:RODZAJ_OSS:STAWKA_PANSTWA:ZRODLO]]",
         help=(
             "jedna pozycja faktury, powtórz --pozycja dla każdej kolejnej "
             "(np. usługa, licencja i szkolenie to zwykle "
@@ -22211,7 +22248,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "'Laptop:1:szt:2000.00:23:tak' — ostatni, opcjonalny "
             "człon (domyślnie 'nie') oznacza przynależność do załącznika "
             "nr 15 ustawy o VAT (obowiązkowy MPP powyżej 15 000 zł brutto "
-            "faktury, art. 106e ust. 1 pkt 18a ustawy o VAT)."
+            "faktury, art. 106e ust. 1 pkt 18a ustawy o VAT). "
+            "Sprzedaż OSS (konsument z innego państwa UE bez numeru VAT UE) to trzy kolejne człony po załączniku: "
+            "RODZAJ_OSS (wsto albo tbe: liczą się do progu; poza_oss: bez stawki i źródła), "
+            "STAWKA_PANSTWA (stawka VAT państwa konsumenta w procentach, np. 21; przy sprzedaży krajowej pusta), "
+            "ZRODLO (podstawa tej stawki; ostatni człon, może zawierać ':'). Stawka VAT pozycji przy sprzedaży "
+            "za granicą to 'np I'. Przykład: 'Ebook:1:szt:100.00:np I:nie:wsto:21:tabela stawek państwa konsumenta'."
         ),
     )
     wystaw_parser.add_argument(
@@ -22321,8 +22363,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--potwierdzam-przesuniecie-progu-oss",
         action="store_true",
         help=(
-            "wystaw krajową sprzedaż, która przesuwa próg OSS na wcześniej wystawione faktury krajowe; "
-            "program wymienia je w odmowie, a korektę tych faktur wystawia się poza programem (art. 22a ust. 2)"
+            "Potwierdzam wystawienie; wcześniej wystawione faktury o późniejszej dacie wymagają korekty. "
+            "Program wymienia je w odmowie, a korektę wystawia się poza programem (art. 22a ust. 2 ustawy o VAT)"
         ),
     )
     wystaw_parser.add_argument(
@@ -22486,6 +22528,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="YYYY-MM-DD",
         help="data sprzedaży inna niż w planu (np. termin przy spóźnionym wystawieniu)",
+    )
+    wystaw_z_planu_parser.add_argument(
+        "--potwierdzam-przesuniecie-progu-oss",
+        dest="potwierdzam_przesuniecie_progu_oss",
+        action="store_true",
+        help=(
+            "Potwierdzam wystawienie; wcześniej wystawione faktury o późniejszej dacie wymagają korekty. "
+            "Program wymienia je w odmowie, a korektę wystawia się poza programem (art. 22a ust. 2 ustawy o VAT)"
+        ),
     )
     wystaw_z_planu_parser.add_argument("--tryb", choices=["online", "offline"], default="online")
     wystaw_z_planu_parser.add_argument(

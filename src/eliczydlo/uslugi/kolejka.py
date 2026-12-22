@@ -156,6 +156,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "plan_id": "int",
         "srodowisko": "str?",
         "potwierdzono_9a": "bool?",
+        "potwierdzono_przesuniecie_progu_oss": "bool?",
         "tryb": "str?",
         "data_wystawienia_nadpisana": "data?",
         "data_sprzedazy_nadpisana": "data?",
@@ -177,6 +178,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "gtu": "str?",
         "tp": "bool?",
         "potwierdzono_9a": "bool?",
+        "potwierdzono_przesuniecie_progu_oss": "bool?",
         "tryb": "str?",
     },
     # Korekta FV, ZAL i ROZ (`koryguj_fakture_z_formularza`): pozycje jako `LP:NETTO`, kwota
