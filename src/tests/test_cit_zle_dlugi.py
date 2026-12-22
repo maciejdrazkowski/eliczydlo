@@ -974,3 +974,139 @@ def test_zaplata_po_zlozeniu_zeznania_odwraca_korekte_w_dniu_wplaty(spolka) -> N
         ("koszt_podatkowy_spoza_ksiag", "2028-02-10", 100000),
     ]
     assert uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id).suma_korekt == Decimal("1000.00")
+
+
+def test_kandydat_przed_wpisem_pokazuje_saldo_niezaplacone(spolka) -> None:
+    """Etap 'dzien_90' pokazuje saldo niezapłacone 1230,00 zł, a nie kwotę ulgi: kwotę zwiększenia ustala koszt
+    wpisany przy ujmowaniu, więc przed wpisem program jej nie zna (C110#6)."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn, _okres_id = spolka
+    _zadekretuj(cfg, conn)
+    (kandydat,) = uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=_DZIEN_90)
+    assert kandydat.etap == "dzien_90"
+    assert kandydat.kwota_do_ujecia is None
+    assert polecenia.kwota_zlego_dlugu_tekst(kandydat) == "pozostało 1230,00 zł"
+
+
+def test_kandydat_po_zaplacie_pokazuje_korekte_do_ujecia_a_nie_zero(spolka) -> None:
+    """Po zapłacie 1230,00 zł saldo rozrachunku to 0,00 zł, ale korekta odwrotna czeka na ujęcie w kwocie
+    1000,00 zł: przyrost celu przy pełnej wpłacie to 1000,00 × 1230,00 / 1230,00 = 1000,00 zł (C110#6)."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    uslugi_cit.ujmij_zly_dlug(
+        conn,
+        kontekst=kontekst_testowy("ulga"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=_DZIEN_90,
+        potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
+    )
+    _zaplac(cfg, conn, faktura_id)
+
+    (kandydat,) = uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=_ZAPLATA)
+    assert kandydat.etap == "rozliczenie"
+    assert kandydat.pozostalo == Decimal("0")
+    assert kandydat.kwota_do_ujecia == Decimal("1000.00")
+    assert polecenia.kwota_zlego_dlugu_tekst(kandydat) == "korekta odwrotna do ujęcia 1000,00 zł"
+
+
+def test_korekty_ulgi_nie_zmieniaja_przychodu_do_progu(spolka) -> None:
+    """Art. 19 ust. 1 pkt 2 mierzy przychody roku. Korekta z art. 18f (tu: przychód niepodatkowy 1000,00 zł
+    z ulgi wierzyciela) używa tego samego rodzaju co zwykła korekta przychodu, ale przychodu nie zmienia.
+    Przychód do progu ma więc być równy przychodowi z ksiąg, a nie pomniejszony o 1000,00 zł."""
+    from eliczydlo.podatki import cit as podatki_cit
+
+    cfg, conn, okres_id = spolka
+    _faktura_id, rozrachunek_id = _zadekretuj_sprzedaz(cfg, conn)
+    uslugi_cit.ujmij_zly_dlug(
+        conn,
+        kontekst=kontekst_testowy("ulga wierzyciela"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=date(2027, 7, 1),
+        potwierdzam_warunki=True,
+    )
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    dzien = _DZIEN_90
+    assert [(k[0], k[2]) for k in _roznice(conn)] == [("przychod_niepodatkowy", 100000)]
+    assert podatki_cit.przychod_podatkowy_narastajaco(conn, okres=okres, na_dzien=dzien) == (
+        podatki_cit.przychod_narastajaco(conn, okres=okres, na_dzien=dzien)
+    )
+
+
+def test_zaplacony_rozrachunek_odmawia_wpisu_bez_zmiany_ewidencji(spolka) -> None:
+    """Rozrachunek 1230,00 zł już w całości zapłacony: ulga z art. 18f dotyczy tylko kwoty niezapłaconej, więc
+    wpis odmawia (`cit.zly_dlug_zaplacony`) i ewidencja różnic zostaje taka sama."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    _zaplac(cfg, conn, faktura_id)
+    przed = _roznice(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            conn,
+            kontekst=kontekst_testowy("ulga po zapłacie"),
+            rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
+            na_dzien=date(2027, 7, 6),
+            potwierdzam_warunki=True,
+            koszt_tekst="1000,00",
+        )
+    assert blad.value.kod == "cit.zly_dlug_zaplacony"
+    assert _roznice(conn) == przed
+
+
+def test_etap_rozliczenia_bez_wplaty_odmawia_bez_zmiany_ewidencji(spolka) -> None:
+    """Po wpisie 90. dnia bez żadnej wpłaty nie ma korekty odwrotnej do ujmowania (`cit.zly_dlug_niezaplacony`).
+    Ręcznie: korekty odwrotne idą za wpłaty po 90. dniu, a wpłat nie było, więc zero nowych wierszy."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    uslugi_cit.ujmij_zly_dlug(
+        conn,
+        kontekst=kontekst_testowy("ulga"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=date(2027, 7, 1),
+        potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
+    )
+    przed = _roznice(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            conn,
+            kontekst=kontekst_testowy("rozliczenie bez wpłaty"),
+            rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
+            na_dzien=date(2027, 7, 1),
+            potwierdzam_warunki=True,
+        )
+    assert blad.value.kod == "cit.zly_dlug_niezaplacony"
+    assert _roznice(conn) == przed
+
+
+def test_zamkniety_okres_odmawia_wpisu_bez_zmiany_ewidencji(spolka) -> None:
+    """Okres 2027 zamknięty: korekta z art. 18f wchodzi do zeznania za ten rok, więc program odmawia
+    (`cit.zly_dlug_okres_zamkniety`) i nic nie zapisuje. Status ustawiony wprost w bazie, bo `zamknij_okres`
+    wymaga dnia po końcu roku i pełnego zamknięcia ksiąg; ten test sprawdza tylko odmowę przed zapisem."""
+    cfg, conn, okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE id = ?", (okres_id,))
+    conn.commit()
+    przed = _roznice(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            conn,
+            kontekst=kontekst_testowy("ulga w zamkniętym okresie"),
+            rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
+            na_dzien=date(2027, 7, 1),
+            potwierdzam_warunki=True,
+            koszt_tekst="1000,00",
+        )
+    assert blad.value.kod == "cit.zly_dlug_okres_zamkniety"
+    assert _roznice(conn) == przed

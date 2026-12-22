@@ -1119,7 +1119,7 @@ def _brak_dalszych_zaliczek(nazwa_okresu: str) -> _BrakTerminu:
 
 
 def _termin_zaliczki_cit(
-    conn: sqlite3.Connection, dzisiaj: date, koniec: date | None = None
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, koniec: date | None = None
 ) -> tuple[tuple[date, str] | None, _BrakTerminu | None]:
     """`(termin, None)` albo `(None, brak)` dla najbliższej zaliczki CIT.
 
@@ -1134,7 +1134,7 @@ def _termin_zaliczki_cit(
         if not zlozenia_model.zlozono_warunkiem(
             conn, zlozenia_model.WARUNEK_CIT8, str(poprzedni.data_od.year)
         ):
-            termin, _ = _termin_zaliczki_okresu(conn, poprzedni, dzisiaj, koniec)
+            termin, _ = _termin_zaliczki_okresu(cfg, conn, poprzedni, dzisiaj, koniec)
             if termin is not None:
                 return termin, None
     okres = ksiegi_model.okres_dla_daty(conn, dzisiaj)
@@ -1144,11 +1144,15 @@ def _termin_zaliczki_cit(
             if not ksiegi_model.okresy(conn)
             else _brak_okresu_na_dzis(dzisiaj)
         )
-    return _termin_zaliczki_okresu(conn, okres, dzisiaj, koniec)
+    return _termin_zaliczki_okresu(cfg, conn, okres, dzisiaj, koniec)
 
 
 def _termin_zaliczki_okresu(
-    conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy, dzisiaj: date, koniec: date | None
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: ksiegi_model.OkresObrotowy,
+    dzisiaj: date,
+    koniec: date | None,
 ) -> tuple[tuple[date, str] | None, _BrakTerminu | None]:
     """Najbliższy niemniony termin zaliczki CIT z miesięcy jednego okresu obrotowego.
 
@@ -1156,7 +1160,7 @@ def _termin_zaliczki_okresu(
     częstotliwość zaliczek z kartoteki podatkowej. Zwracana jest data ustawowa (20. dzień miesiąca po
     miesiącu rozliczeniowym); na dzień roboczy przesuwa ją `najblizsze` (art. 12 § 5 Ordynacji)."""
     try:
-        miesiace = uslugi_cit.miesiace_zaliczek(conn, okres_id=okres.id)
+        miesiace = uslugi_cit.miesiace_zaliczek(cfg, conn, okres_id=okres.id)
     except PodatkiError as blad:
         if blad.kod != "podatki.profil_cit_nieustalony":
             raise
@@ -1164,7 +1168,7 @@ def _termin_zaliczki_okresu(
 
     # Zaliczka kwartalna obejmuje trzy miesiące kończące się miesiącem rozliczeniowym, więc odpada
     # dopiero wtedy, gdy jej PIERWSZY miesiąc jest po wykreśleniu, a nie gdy po nim jest miesiąc rozliczeniowy.
-    wstecz = 2 if podatki_cit.profil(conn, okres.data_do).czestotliwosc_zaliczek == "kwartalna" else 0
+    wstecz = 2 if uslugi_cit.czestotliwosc_zaliczek(conn, okres_id=okres.id) == "kwartalna" else 0
     opis = terminarz_model.REGULA_ZALICZKA_CIT[1]
     for miesiac in miesiace:
         # Zaliczka, której okres zaczyna się po wykreśleniu, nie powstaje, więc nie ma ani terminu, ani braku.
@@ -1380,7 +1384,7 @@ def _terminy_spolki(
     koniec = _koniec_podmiotu(cfg, conn)
     okresy = _okresy_do_konca(ksiegi_model.okresy(conn), koniec)
     braki: list[_BrakTerminu] = []
-    zaliczka, brak_zaliczki = _termin_zaliczki_cit(conn, dzisiaj, koniec)
+    zaliczka, brak_zaliczki = _termin_zaliczki_cit(cfg, conn, dzisiaj, koniec)
     if brak_zaliczki is not None:
         braki.append(brak_zaliczki)
 

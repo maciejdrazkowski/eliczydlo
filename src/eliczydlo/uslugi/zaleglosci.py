@@ -630,7 +630,7 @@ def _zalegle_zaliczki_cit(
         zalegly: tuple[str, terminarz_model.Termin] | None = None
         niewplacone = Decimal("0")
         try:
-            for miesiac in uslugi_cit.miesiace_zaliczek(conn, okres_id=okres.id):
+            for miesiac in uslugi_cit.miesiace_zaliczek(cfg, conn, okres_id=okres.id):
                 if miesiac not in terminy:
                     break
                 zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres.id, miesiac=miesiac)

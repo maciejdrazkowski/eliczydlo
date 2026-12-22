@@ -2048,7 +2048,7 @@ def _zaliczka_cit_lub_powod(
 
 
 def _miesiace_zaliczek_lub_powod(
-    conn: sqlite3.Connection, okres: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[tuple[str, ...], str]:
     """`(miesiące, "")` albo `(powód)` — za które miesiące okresu
     obrotowego, do którego należy `okres`, spółka płaci zaliczkę CIT.
@@ -2066,7 +2066,7 @@ def _miesiace_zaliczek_lub_powod(
     if okres_obrotowy is None:
         return (), "miesiąc poza okresami obrotowymi (`ksiegi okres otworz`)"
     try:
-        return uslugi_cit.miesiace_zaliczek(conn, okres_id=okres_obrotowy.id), ""
+        return uslugi_cit.miesiace_zaliczek(cfg, conn, okres_id=okres_obrotowy.id), ""
     except PodatkiError:
         return (), "brak kartoteki podatkowej spółki (`cit profil ustal`)"
 
@@ -2235,7 +2235,7 @@ def _wyliczenia_miesiaca_ksiegi(
     kwota_vat = kwoty_vat[0]
     # W miesiącu bez zaliczki kwartalnej karta CIT z kwotą byłaby zobowiązaniem, którego nie ma;
     # ten sam kalendarz, który krok 6 stosuje do wiersza CIT, rozstrzyga o tym.
-    miesiace_zaliczek, powod_kalendarza = _miesiace_zaliczek_lub_powod(conn, okres)
+    miesiace_zaliczek, powod_kalendarza = _miesiace_zaliczek_lub_powod(cfg, conn, okres)
     if not powod_kalendarza and okres not in miesiace_zaliczek:
         return WyliczeniaMiesiaca(
             okres=okres,
@@ -3226,7 +3226,7 @@ def _platnosci_miesiaca_ksiegi(
 
     # KTÓRE miesiące okresu dostają zobowiązanie z tytułu zaliczki CIT,
     # rozstrzyga kartoteka podatkowa, nie kalendarz.
-    miesiace_zaliczek, powod_kalendarza = _miesiace_zaliczek_lub_powod(conn, okres)
+    miesiace_zaliczek, powod_kalendarza = _miesiace_zaliczek_lub_powod(cfg, conn, okres)
     zaliczka_cit, powod_zaliczki = _zaliczka_cit_lub_powod(cfg, conn, okres)
     # Zapłacono liczy się tylko do okresu, z którego pochodzi zaliczka, tą samą regułą co
     # `suma_zaplacona_za_okresy_do`. Inaczej wpłata wskazana staremu okresowi zamykałaby też
