@@ -309,3 +309,123 @@ def test_zaliczka_dla_pracodawcy_bez_potwierdzenia_odmawia_a_z_potwierdzeniem_wy
         (wynik.wystawienie.faktura_id,),
     ).fetchone()
     assert tuple(wiersz) == ("ZAL", "100.00", "23.00", "123.00", 1)
+
+
+def _zaliczka_na_kwote(cfg, conn, kwota_zaplaty: str) -> str:
+    """ZAL z napisów formularza z inną kwotą niż `_wystaw_zal` (ta sama droga, stawka 23 %).
+    Zwraca numer faktury, którym ROZ wskazuje zaliczkę."""
+    with _klient_bez_sesji_ksef() as klient:
+        wynik = polecenia.wystaw_zaliczke_z_formularza(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zaliczka z formularza"),
+            rodzaj="ZAL",
+            rok=2026,
+            nabywca_nip=NIP_NABYWCY,
+            srodowisko="test",
+            pola=dict(POLA),
+            pozycje=POZYCJE,
+            kwota_zaplaty=kwota_zaplaty,
+            stawka="23",
+            data_otrzymania="2026-09-01",
+            tryb="offline",
+            http=klient,
+        )
+    return wynik.wystawienie.numer
+
+
+def _rozliczenie_z_zaliczkami(cfg, conn, zaliczki: str):
+    """ROZ z napisów formularza na zamówienie z `POZYCJE` (1000,00 netto, 23 %). Data sprzedaży pusta,
+    więc ROZ dostaje datę wystawienia, jak w formularzu."""
+    with _klient_bez_sesji_ksef() as klient:
+        return polecenia.wystaw_zaliczke_z_formularza(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("rozliczenie z formularza"),
+            rodzaj="ROZ",
+            rok=2026,
+            nabywca_nip=NIP_NABYWCY,
+            srodowisko="test",
+            pola={**POLA, "data_sprzedazy": ""},
+            pozycje=POZYCJE,
+            zaliczki=zaliczki,
+            termin="2026-10-15",
+            tryb="offline",
+            http=klient,
+        )
+
+
+def test_rozliczenie_z_dwiema_zaliczkami_odejmuje_obie_recznie_policzone(cfg, conn):
+    """Lista „ZAL/…, ZAL/…“ zamienia się na dwa id i odejmują się oba. Ręcznie: zaliczka 1 = 123,00 zł
+    (K_P = 123,00 × 23 / 123 = 23,00, netto 100,00); zaliczka 2 = 246,00 zł (K_P = 246,00 × 23 / 123 = 46,00,
+    netto 200,00). Zamówienie 1000,00 netto i 230,00 VAT, brutto 1230,00. Do zapłaty: netto 1000,00 − 300,00
+    = 700,00, VAT 230,00 − 69,00 = 161,00, brutto 1230,00 − 369,00 = 861,00. Pominięcie drugiego numeru
+    dałoby 900,00 / 207,00 / 1107,00."""
+    zal1 = _zaliczka_na_kwote(cfg, conn, "123,00")
+    zal2 = _zaliczka_na_kwote(cfg, conn, "246,00")
+    roz = _rozliczenie_z_zaliczkami(cfg, conn, f"{zal1}, {zal2}")
+    wiersz = conn.execute(
+        "SELECT netto, vat, brutto FROM faktura_sprzedazy WHERE id = ?",
+        (roz.wystawienie.faktura_id,),
+    ).fetchone()
+    assert tuple(Decimal(str(kwota)) for kwota in wiersz) == (
+        Decimal("700.00"),
+        Decimal("161.00"),
+        Decimal("861.00"),
+    )
+
+
+def test_podglad_rozliczenia_z_dwiema_zaliczkami_daje_te_same_sumy_i_nic_nie_zapisuje(cfg, conn):
+    """Podgląd potwierdzenia liczy te same sumy co zapis (700,00 / 161,00 / 861,00, jak w teście wyżej)
+    i nie zapisuje faktury ani nie zużywa numeru."""
+    zal1 = _zaliczka_na_kwote(cfg, conn, "123,00")
+    zal2 = _zaliczka_na_kwote(cfg, conn, "246,00")
+    przed = conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0]
+    podglad = polecenia.podsumuj_zaliczkowa_z_formularza(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("podgląd rozliczenia"),
+        rodzaj="ROZ",
+        nabywca_nip=NIP_NABYWCY,
+        pola={**POLA, "data_sprzedazy": ""},
+        pozycje=POZYCJE,
+        zaliczki=f"{zal1}, {zal2}",
+    )
+    assert (podglad.netto, podglad.vat, podglad.brutto) == (
+        Decimal("700.00"),
+        Decimal("161.00"),
+        Decimal("861.00"),
+    )
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == przed
+
+
+def test_rozliczenie_z_nieznanym_numerem_zaliczki_odmawia_przed_numeracja(cfg, conn):
+    """Numer spoza bazy to odmowa z nazwą tego numeru, zanim ROZ dostanie numer. Pierwsza zaliczka
+    istnieje, więc odmowa musi przyjść z drugiej pozycji listy, a nie dopiero po pierwszej."""
+    zal1 = _zaliczka_na_kwote(cfg, conn, "123,00")
+    przed = conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0]
+    with pytest.raises(BladFormularzaFakturyError, match="nie ma faktury zaliczkowej ZAL/2099/9"):
+        _rozliczenie_z_zaliczkami(cfg, conn, f"{zal1}, ZAL/2099/9")
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == przed
+
+
+def test_rozliczenie_z_ta_sama_zaliczka_dwa_razy_odmawia_w_podgladzie_i_w_zapisie(cfg, conn):
+    """Ten sam numer dwa razy odjąłby 100,00 netto dwa razy. Ręcznie, gdyby przeszło: netto 1000,00 − 200,00
+    = 800,00, VAT 230,00 − 46,00 = 184,00, brutto 1230,00 − 246,00 = 984,00. Podgląd nie może pokazać
+    tej kwoty, a zapis nie może zarezerwować numeru: odmowa przychodzi przed numeracją w obu drogach."""
+    zal1 = _zaliczka_na_kwote(cfg, conn, "123,00")
+    przed = conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0]
+    with pytest.raises(BladFormularzaFakturyError, match="dwa razy"):
+        polecenia.podsumuj_zaliczkowa_z_formularza(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("podgląd rozliczenia"),
+            rodzaj="ROZ",
+            nabywca_nip=NIP_NABYWCY,
+            pola={**POLA, "data_sprzedazy": ""},
+            pozycje=POZYCJE,
+            zaliczki=f"{zal1}, {zal1}",
+        )
+    with pytest.raises(BladFormularzaFakturyError, match="dwa razy"):
+        _rozliczenie_z_zaliczkami(cfg, conn, f"{zal1}, {zal1}")
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == przed
