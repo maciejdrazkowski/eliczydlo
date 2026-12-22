@@ -10,6 +10,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Okres ubezpieczenia: zamknięcie okresu z DRA za rozliczone miesiące wymaga potwierdzenia korekty DRA, a nie odmawia bezwarunkowo; program nie cofa złożonej DRA.
 - Metoda kasowa: odmowa JPK przy zbiorczej korekcie zakupu z niezapłaconą częścią faktur nie każe już rozliczać korekty ręcznie, bo program takiej drogi nie ma; komunikat mówi wprost, że JPK za ten okres nie powstaje.
 - Metoda kasowa: zwrot od dostawcy za korektę zakupu z ujemnym brutto przypisuje się do tej korekty w dopasowaniu wyciągu. Program odmawia dopiero, gdy zwroty przekroczą wartość korekty.
+- Propozycja bankowa: przelew PIT-8AR (zryczałtowany podatek od zlecenia) da się zatwierdzić jako PIT-8AR w oknie, na stronie i w CLI (`--rodzaj zaliczka_pit8ar`), zarówno dla JDG, jak i dla spółki płatnika.
+- Kod QR przelewu dla zaliczki ryczałtu (symbol PPE) powstaje zamiast odmowy „rodzaj jest nieznany”; tytuł i kwota idą z kroku 6, w tym kwartalny tytuł RRKk.
+- Ryczałt z wpłatami kwartalnymi w roku startu: zaliczka za kwartał pomija miesiące sprzed rozpoczęcia działalności, zamiast odmawiać brakiem profilu. Kwartał cały przed startem jest odmawiany, bo nie ma za niego zaliczki.
+- Korekta wpisu punktu 4 ryczałtu: korekta schodząca pod próg 100 000 zł nie jest już odmawiana, korekta w późniejszym roku niż wpis schodzi ze stawki wpisu, a wiersze podziału wskazują wpis, który korygujesz (migracja 0410). Komunikat podaje łączną kwotę i rozbicie na stawki 8,5 % i 12,5 %, a nie jeden wiersz.
 - Ryczałt z wpłatami kwartalnymi: krok 6 nie czekał na zaliczkę w miesiącach 1 i 2 kwartału, a w miesiącu 3 pokazuje kwotę, termin i tytuł kwartału; kod QR niesie tytuł kwartalny (PPE RRKk).
 - Krok 6 ryczałtu: „Razem”, „Pozostało” i „Zarejestrowano” liczyły wynik PIT-36L i wpłaty PIT, więc zapłacona zaliczka ryczałtu nie była widoczna jako zarejestrowana; teraz czytają pozycję ryczałtu.
 - Zaliczka CIT na ekranie Płatności i w kodzie QR liczy resztę po wpłatach: po wpłacie częściowej kod QR i kolumna „Kwota do zapłaty” pokazują pozostałą kwotę, a nie całą należność.
