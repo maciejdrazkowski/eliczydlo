@@ -879,7 +879,7 @@ def test_cofniecie_wczesniejszej_raty_odmawia_bo_pozniejsza_liczy_sie_z_niej(con
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_dywidenda.usun_wpis(cfg, conn, kontekst=kontekst_testowy("cofnięcie"), tabela="dywidenda", wpis_id=pierwsza.id)
 
-    assert blad.value.kod == "dywidenda.pozniejsza_rata"
+    assert blad.value.kod == "dywidenda.podzial_uzyty"
     assert f"Najpierw cofnij wpisy nr {druga.id}, od ostatniego, a potem nr {pierwsza.id}." in str(blad.value)
     assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 2
     assert _liczba(conn, "SELECT pit_grosze FROM dywidenda WHERE id = ?", druga.id) == 950000
@@ -903,7 +903,7 @@ def test_cofniecie_odmawia_takze_dla_pozniejszej_raty_innego_wspolnika_z_tego_po
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_dywidenda.usun_wpis(cfg, conn, kontekst=kontekst_testowy("cofnięcie"), tabela="dywidenda", wpis_id=pierwszy.id)
 
-    assert blad.value.kod == "dywidenda.pozniejsza_rata"
+    assert blad.value.kod == "dywidenda.podzial_uzyty"
     assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 2
 
 

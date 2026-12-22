@@ -843,7 +843,7 @@ def _wpis(conn: sqlite3.Connection, tabela: str, wpis_id: int) -> WpisWspolnika:
         nazwa = "dywidendy" if tabela == "dywidenda" else "odsetek"
         raise NieprawidloweDaneError(
             f"Brak {nazwa} nr {wpis_id}. Listę wpisów pokazuje `place wyplaty-lista --rok RRRR`.",
-            kod="dywidenda.brak",
+            kod="dywidenda.wpis_brak",
         )
     return znalezione[0]
 
@@ -910,7 +910,7 @@ def usun_wpis(
                     f"Dywidenda nr {wpis.id} z podziału nr {wpis.podzial_id} ma późniejsze wpisy z tego podziału: "
                     f"nr {numery}. Ich pomniejszenie PIT liczy się od tego wpisu, więc cofnięcie zostawiłoby je "
                     f"obcięte. Najpierw cofnij wpisy nr {numery}, od ostatniego, a potem nr {wpis.id}.",
-                    kod="dywidenda.pozniejsza_rata",
+                    kod="dywidenda.podzial_uzyty",
                 )
         nazwa_tabeli = _TABELE_WPISOW[tabela]
         kursor = conn.execute(f"SELECT * FROM {nazwa_tabeli} WHERE id = ?", (wpis.id,))
