@@ -473,19 +473,23 @@ class DaneOkresuJPK:
         return self.p_39_nadwyzka_z_poprzedniej
 
     @property
-    def p_48_podatek_naliczony(self) -> Decimal:
-        """"Suma kwot z P_39, P_41, P_43, P_44, P_45, P_46 i P_47" — każde pole w pełnych
-        złotych, sumowane po zaokrągleniu, jak pozostałe pola sumowe."""
+    def podatek_naliczony_okresu(self) -> Decimal:
+        """Podatek naliczony samego okresu, bez P_39: K_41 i K_43 do K_47, każde pole w pełnych złotych, sumowane
+        po zaokrągleniu. Nie zależy od P_39, więc nieznana nadwyżka jej nie blokuje. Ewidencja miesiąca
+        kwartalnika pokazuje tę kwotę, bo nadwyżka z poprzedniego kwartału do miesiąca nie należy."""
         return sum(
             (
                 pole_deklaracji(k)
-                for k in (
-                    self.p_39, self.k_41, self.k_43,
-                    self.k_44, self.k_45, self.k_46, self.k_47,
-                )
+                for k in (self.k_41, self.k_43, self.k_44, self.k_45, self.k_46, self.k_47)
             ),
             _ZERO,
         )
+
+    @property
+    def p_48_podatek_naliczony(self) -> Decimal:
+        """"Suma kwot z P_39, P_41, P_43, P_44, P_45, P_46 i P_47" — P_39 w pełnych złotych plus
+        `podatek_naliczony_okresu`, czyli każde pole zaokrąglone przed sumowaniem, jak pozostałe pola sumowe."""
+        return pole_deklaracji(self.p_39) + self.podatek_naliczony_okresu
 
     @property
     def p_51_do_zaplaty(self) -> Decimal:

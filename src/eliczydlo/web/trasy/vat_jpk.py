@@ -57,7 +57,7 @@ from eliczydlo.web.okres_miesiaca import (
     wykonaj_lub_409,
 )
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
-from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
+from eliczydlo.uslugi.jpk import NAZWA_NALICZONEGO_MIESIACA, srodowisko_wysylki_jpk
 from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.strony import SZABLONY
 
@@ -140,6 +140,18 @@ _BRAK_METODY_WYSYLKI = (
     "wysyłka JPK jest wyłączona. Uzupełnij profil na ekranie kartoteki "
     "„Profile podatkowe”. " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
 )
+
+
+def _sumy_okresu(dane: Any, *, kwartalna: bool) -> list[tuple[str, str]]:
+    """Sumy widoku okresu. Podatnik kwartalny ogląda ewidencję miesiąca: P_51, P_53 i P_62 to kwoty deklaracji
+    kwartalnej, więc ich tu nie ma, a podatek naliczony miesiąca nie zależy od P_39. Pozostali: P_48 i dalsze z P_39."""
+    sumy = [
+        ("P_37 (podstawa)", kwota(dane.p_37_suma_podstaw)),
+        ("P_38 (należny)", kwota(dane.p_38_podatek_nalezny)),
+    ]
+    if kwartalna:
+        return [*sumy, (NAZWA_NALICZONEGO_MIESIACA, kwota(dane.podatek_naliczony_okresu))]
+    return [*sumy, *_sumy_zalezne_od_p39(dane)]
 
 
 def _sumy_zalezne_od_p39(dane: Any) -> list[tuple[str, str]]:
@@ -269,11 +281,6 @@ def _widok(
                 }
                 for w in dane.zakup
             ]
-            widok["sumy"] = [
-                ("P_37 (podstawa)", kwota(dane.p_37_suma_podstaw)),
-                ("P_38 (należny)", kwota(dane.p_38_podatek_nalezny)),
-                *_sumy_zalezne_od_p39(dane),
-            ]
         widok["fraza_wysylki"] = f"WYSLIJ JPK {okres}"
         # Metoda podatnika w tym okresie rozstrzyga, którego JPK dotyczy
         # miesiąca: miesięcznego V7M albo kwartalnego V7K (plik z ewidencją
@@ -289,6 +296,8 @@ def _widok(
         widok["stan_metody"] = stan
         widok["kwartalna"] = {"kwartalna": True, "miesieczna": False}.get(stan)
         widok["wysylka_dotyczy"] = stan not in ("nie_dotyczy", "nieznana")
+        if dane is not None:
+            widok["sumy"] = _sumy_okresu(dane, kwartalna=widok["kwartalna"] is True)
         if widok["kwartalna"]:
             widok["ostrzezenie_v7k"] = polecenia.ostrzezenie_jpk_v7k(kon.cfg, kon.conn, okres)
             widok["wykluczenia_v7k"] = polecenia.wykluczenia_jpk_v7k()

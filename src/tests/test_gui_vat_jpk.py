@@ -1432,6 +1432,36 @@ def test_suma_podatnika_kwartalnego_nie_nazywa_p51_kwota_do_zaplaty(qtbot, watek
     assert "P_38 (należny) za miesiąc: 230,00 zł" in tekst
 
 
+def test_kwartalnik_ogladajacy_miesiac_widzi_naliczony_miesiaca_bez_p39(qtbot, watek_kwartalny):
+    """Kwartalnik ogląda grudzień bez wpisu nadwyżki z poprzedniego kwartału. Nadwyżka do miesiąca nie należy, więc
+    okno nie pokazuje powodu o nieznanym P_39 ani nie prosi o wpis za miesiąc. Ręcznie: sprzedaż 1000,00 zł netto
+    z VAT 230,00 zł daje należny 230,00 zł; zakup 1000,00 zł netto z VAT 230,00 zł z pełnym prawem do odliczenia
+    daje podatek naliczony miesiąca 230,00 zł. Bez P_48, P_51, P_53 i P_62 (to kwoty kwartału)."""
+    cfg, watek = watek_kwartalny
+    f_sprzedaz = _dodaj_fakture_sprzedazy(
+        watek.conn, numer="FV/2026/7", data="2026-12-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(watek.conn, f_sprzedaz)
+    f_zakup = _dodaj_fakture_zakupu(watek.conn, netto="1000.00", vat="230.00", data="2026-12-10")
+    rv.zasilanie_zakup(watek.conn, f_zakup, prawo_do_odliczenia="pelne")
+
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    _pokaz_okres(qtbot, ekran, "2026-12")
+    qtbot.waitUntil(lambda: "Ewidencja miesiąca" in ekran._etykieta_sumy.text(), timeout=5000)
+
+    tekst = ekran._etykieta_sumy.text()
+    assert "nieznane" not in tekst
+    assert "P_39" not in tekst
+    assert "P_48" not in tekst
+    assert "P_51" not in tekst
+    assert "P_53" not in tekst
+    assert "P_62" not in tekst
+    assert "P_37 (podstawa): 1000,00 zł" in tekst
+    assert "P_38 (należny) za miesiąc: 230,00 zł" in tekst
+    assert "Podatek naliczony miesiąca (bez nadwyżki z poprzedniego kwartału): 230,00 zł" in tekst
+
+
 def test_zmiana_okresu_czysci_zwrot_i_uzasadnienie(qtbot, watek_kwartalny):
     """Zwrot nadwyżki i uzasadnienie korekty są dla jednego okresu. Zmiana okresu wraca je do pustych, żeby nie
     przeszły do pliku za inny miesiąc (C098#7)."""

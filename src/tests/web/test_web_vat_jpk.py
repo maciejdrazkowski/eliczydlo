@@ -37,6 +37,7 @@ from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web.srodowisko_ksef import srodowisko_domyslne
 from tests.conftest import NIP_TESTOWY
 from tests.pomocnicze_ile_odlozyc import faktura_z_vatem
+from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 from tests.test_vat_utrata_cd import _scenariusz_utraty
 from tests.web.dane_ekranow import ROK, liczba, rok_gotowy_do_zamkniecia
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -684,6 +685,48 @@ def test_sumy_podatnika_kwartalnego_sa_za_miesiac_i_tak_sie_nazywaja(
     assert "Sumy za miesiąc 2026-09 z rejestrów VAT" in strona.text
     assert "nie za kwartał" in strona.text
     p_38 = re.search(r'P_38 \(należny\)</div>\s*<div class="wartosc">([^<]*)</div>', strona.text)
+    assert p_38 is not None and "690,00" in p_38.group(1)
+
+
+def test_kwartalnik_widzi_naliczony_miesiaca_bez_p39_i_bez_kwot_kwartalu(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Kwartalnik ogląda wrzesień bez wpisu nadwyżki z poprzedniego kwartału. Sekcja sum ma podatek naliczony
+    miesiąca i nie ma w niej P_48, P_51, P_53 ani P_62 (kwoty kwartału i nadwyżki z poprzedniego kwartału), ani
+    powodu o nieznanym P_39. Ręcznie: sprzedaż wrzesień 3000,00 zł netto z VAT 690,00 zł daje P_38 690,00 zł;
+    zakup wrzesień 1000,00 zł netto z VAT 230,00 zł z pełnym prawem do odliczenia daje naliczony miesiąca 230,00 zł."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, "2026-09-10", "3000.00", "690.00")
+    faktura_zakupu_id = _dodaj_fakture_zakupu(baza_ksiegowa, netto="1000.00", vat="230.00", data="2026-09-10")
+    rejestr_vat.zasilanie_zakup(baza_ksiegowa, faktura_zakupu_id, prawo_do_odliczenia="pelne")
+    baza_ksiegowa.commit()
+    zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    sekcja = strona.text[strona.text.index('id="sumy-jpk"'):]
+    sekcja = sekcja[: sekcja.index("</section>")]
+    assert "nieznane" not in sekcja
+    assert "P_48" not in sekcja
+    assert "P_51" not in sekcja
+    assert "P_53" not in sekcja
+    assert "P_62" not in sekcja
+    naliczony = re.search(
+        r'Podatek naliczony miesiąca \(bez nadwyżki z poprzedniego kwartału\)</div>\s*<div class="wartosc">([^<]*)</div>',
+        sekcja,
+    )
+    assert naliczony is not None and "230,00" in naliczony.group(1)
+    p_38 = re.search(r'P_38 \(należny\)</div>\s*<div class="wartosc">([^<]*)</div>', sekcja)
     assert p_38 is not None and "690,00" in p_38.group(1)
 
 

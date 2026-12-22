@@ -747,6 +747,22 @@ def test_platnosci_razem_dodaje_vat_z_rejestru(cfg_conn):
     assert wynik.razem_tekst == formatuj_kwote(razem) + " zł"
 
 
+def test_platnosci_miesiaca_bez_nadwyzki_nie_pokazuje_razem_bez_vat(cfg_conn):
+    """Firma działa od 14.07.2026, więc lipiec nie był cały przed startem i nadwyżka za sierpień jest nieznana,
+    dopóki ktoś jej nie wpisze. Wtedy VAT nie ma kwoty, a `razem_tekst` i `pozostalo_tekst` są myślnikiem, a nie
+    PIT + składka: taka suma czytałaby się jak pełne „razem”, którym nie jest. Pozycja VAT niesie powód."""
+    cfg, conn = cfg_conn
+    wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
+
+    pit, skladka, vat = wynik.pozycje
+    assert vat.nazwa == "VAT"
+    assert vat.kwota_tekst == "—"
+    assert "jpk nadwyzka-otwarcia --okres 2026-08" in vat.powod_braku_kwoty
+    assert wynik.razem_tekst == "—"
+    assert wynik.pozostalo_tekst == "—"
+    assert wynik.razem is None
+
+
 def _ustaw_czasy_jpk(conn, *, wygenerowano: str, wyslano: str) -> None:
     conn.execute("UPDATE jpk_v7m_deklaracja SET wygenerowano_ts = ? WHERE okres = '2026-08'", (wygenerowano,))
     conn.execute("UPDATE jpk_v7m_wysylka SET wyslano_ts = ? WHERE okres = '2026-08'", (wyslano,))
