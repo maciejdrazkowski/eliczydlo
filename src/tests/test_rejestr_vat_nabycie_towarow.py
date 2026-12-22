@@ -19,7 +19,7 @@ from decimal import Decimal
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, VatUeError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
@@ -530,6 +530,19 @@ def test_stawka_podana_dwa_razy_albo_wcale_odmawia(cfg_i_baza):
             conn, faktura_sprzedazy_id=faktura, stawka_vat="23", stawki_pozycji={poz[0]: "23"}
         )
     assert oba.value.kod == "rejestr_vat.stawka_krajowa_wejscie"
+    assert conn.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
+
+
+def test_brak_stawki_krajowej_mowi_co_wpisac_i_nic_nie_zapisuje(cfg_i_baza):
+    # Pusty wybór w oknie i na stronie przechodzi do usługi bez stawki. Komunikat ma mówić, czego brakuje,
+    # a nie to, że podano dwa wejścia naraz.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura)
+    assert blad.value.kod == "rejestr_vat.stawka_krajowa_wejscie"
+    assert "Brak stawki krajowej" in str(blad.value)
+    assert "nie oba naraz" not in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
 
 
@@ -1062,6 +1075,32 @@ def test_usluga_np_ii_z_wdt_bez_dowodu_zostaje_w_vat_ue(cfg_i_baza):
         ("WDT", "DE", "123456789", 1): 1000,
         ("USL", "DE", "123456789", 0): 500,
     }
+
+
+def test_wnt_z_numerem_dluzszym_niz_12_znakow_odmawia_zapisu(cfg_i_baza):
+    # DE z trzema nadmiarowymi cyframi: 15 znaków bez prefiksu, a XSD TNrVatUE przyjmuje 12.
+    _cfg, conn = cfg_i_baza
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wnt(conn, nr_vat="DE123456789012345")
+    assert blad.value.kod == "rejestr_vat.nabycie_wnt_nr"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+
+
+def test_wnt_z_zlym_numerem_w_bazie_blokuje_vat_ue_z_id_i_daje_sie_usunac(cfg_i_baza):
+    # Wiersz z numerem spoza XSD (np. sprzed kontroli): VAT-UE odmawia z id, a po usunięciu okres jest pusty.
+    _cfg, conn = cfg_i_baza
+    _wnt(conn)
+    conn.execute("UPDATE rejestr_vat_nabycie_towarow SET nr_kontrahenta = '123456789012345'")
+    conn.commit()
+    with pytest.raises(VatUeError) as blad:
+        vat_dane.zbierz(conn, _OKRES)
+    assert blad.value.kod == "vat_ue.wnt_zly_numer"
+    assert "id=1" in str(blad.value)
+    assert "rejestr-vat nabycie-usun --id 1" in str(blad.value)
+
+    uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=1)
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+    assert vat_dane.zbierz(conn, _OKRES).pozycje == {}
 
 
 def test_wdt_kwartalny_vat_ue_po_miesiacach_a_deklaracja_kwartalu_bez_zmian(cfg_i_baza):

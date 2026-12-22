@@ -25,9 +25,9 @@ wykonał, jest uczciwe; wykonanie połowy z nich po cichu nie jest.
 
 from __future__ import annotations
 
-import json
 import sys
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -69,7 +69,7 @@ __all__ = [
 #: 4. Szablon ma DWIE GAŁĘZIE, sterowane `[firma] forma_prawna`. Osoba
 #:    fizyczna ma cztery miejsca własne (`[podatnik]`, komentarz przy
 #:    `[dzialalnosc] data_rozpoczecia`, `[podatki] nip_pracodawcow`, `[jpk]
-#:    kwota_przychodu_2024`) — a spółka nie ma imienia, daty urodzenia,
+#:    kwota_przychodu_<rok>`) — a spółka nie ma imienia, daty urodzenia,
 #:    pozycji 1 KPiR ani danych autoryzujących osoby fizycznej. Miejsca,
 #:    które się różnią, są tu PLACEHOLDERAMI `{{blok_*}}`, a nie `if`-ami
 #:    rozsypanymi po funkcji zapisującej plik: dzięki temu widać w jednym
@@ -81,7 +81,7 @@ SZABLON_CONFIG = """\
 # użycia (core.config), zamiast zgadywać wartość.
 
 [firma]
-nazwa = {nazwa}
+nazwa = "{nazwa}"
 nip = "{nip}"
 # Forma prawna podmiotu — ustalona przy zakładaniu i
 # NIEZMIENNA: nowa forma prawna to nowy podmiot, nowa baza, nowy wpis w
@@ -108,9 +108,10 @@ osoba_odpowiedzialna = ""
 {opis_daty_rozpoczecia}
 data_rozpoczecia = {data_rozpoczecia}
 pierwsza_sprzedaz_wystawiona = false
-# Status VAT NA DZIŚ, nie docelowy. Zmień na "czynny" dopiero PO
-# faktycznym złożeniu i przyjęciu VAT-R przez urząd.
-status_vat = "niezarejestrowany"  # "niezarejestrowany" | "czynny"
+# Status VAT NA DZIŚ, nie docelowy. DO UZUPEŁNIENIA: program go nie zgaduje.
+# Firma nowa wpisuje "niezarejestrowany" i zmienia na "czynny" dopiero PO
+# przyjęciu VAT-R przez urząd; firma już czynna wpisuje "czynny" od razu.
+status_vat = ""  # "niezarejestrowany" | "czynny"
 
 {blok_rok_obrotowy}
 [sciezki]
@@ -133,7 +134,7 @@ migracja_przy_starcie = true
 {blok_zrodlo_sekretow}# Certyfikat KSeF jest wydawany NA NIP, a token e-US należy do
 # konkretnego podatnika. Ścieżka względna trzyma je w katalogu tego
 # podmiotu; ścieżka bezwzględna (katalog wspólny) dostaje podkatalog NIP-u.
-katalog = {sekrety}
+katalog = "{sekrety}"
 
 [ksef]
 srodowisko_domyslne = "test"
@@ -186,7 +187,7 @@ base_url_prod = "https://e-dokumenty.mf.gov.pl"
 #: Spółka NIE DOSTAJE sekcji, których nie ma czym wypełnić: `[podatnik]`
 #: (nie ma imienia ani daty urodzenia), `[podatki] nip_pracodawcow` (art. 9a
 #: ust. 3 ustawy o PIT — dla spółki pojęcie bez desygnatu) i `[jpk]
-#: kwota_przychodu_2024` (dane autoryzujące osoby fizycznej). Pusta sekcja
+#: kwota_przychodu_<rok>` (dane autoryzujące osoby fizycznej). Pusta sekcja
 #: byłaby gorsza niż jej brak: wyglądałaby na pole do uzupełnienia.
 #:
 #: JDG nie dostaje `[spolka]` ani `[rok_obrotowy]` z tego samego powodu.
@@ -215,9 +216,10 @@ _BLOKI_SZABLONU: dict[str, dict[str, str]] = {
             "nip_pracodawcow = []\n"
         ),
         "blok_jpk_autoryzacja": (
-            "# Kwota przychodu z zeznania PIT za rok poprzedni — dane autoryzujące do\n"
-            "# bramki JPK_V7M. DO UZUPEŁNIENIA (e-Urząd Skarbowy).\n"
-            'kwota_przychodu_2024 = ""'
+            "# Kwota przychodu z zeznania PIT za rok składania minus 2 — dane\n"
+            "# autoryzujące do bramki JPK_V7M. Dla składania w {rok_skladania} r. to rok {rok_kwoty}.\n"
+            "# DO UZUPEŁNIENIA (e-Urząd Skarbowy).\n"
+            'kwota_przychodu_{rok_kwoty} = ""'
         ),
     },
     "sp_zoo": {
@@ -260,7 +262,7 @@ _BLOKI_SZABLONU: dict[str, dict[str, str]] = {
             "# powstaje osobno, nie w tym pliku.\n"
         ),
         "blok_jpk_autoryzacja": (
-            "# [jpk] kwota_przychodu_2024 celowo NIE MA: to są dane autoryzujące\n"
+            "# [jpk] kwota_przychodu_<rok> celowo NIE MA: to są dane autoryzujące\n"
             "# OSOBY FIZYCZNEJ do bramki JPK_V7M. Spółka autoryzuje się podpisem\n"
             "# kwalifikowanym albo pieczęcią, nie kwotą przychodu z PIT."
         ),
@@ -270,6 +272,11 @@ _BLOKI_SZABLONU: dict[str, dict[str, str]] = {
             "# Spółka cywilna nie ma KRS ani kapitału zakładowego. Jej wspólnicy i udziały\n"
             "# wpisuje się poleceniem `spolka wspolnik dodaj` (albo w oknie i na stronie).\n"
             "# PIT płacą wspólnicy od swojej części dochodu, nie spółka.\n"
+            "[spolka]\n"
+            "# Adres kontaktowy SPÓŁKI cywilnej — wymagany w JPK_V7M (Podmiot1/\n"
+            "# OsobaNiefizyczna/Email). Nie wpisuj tu prywatnego adresu wspólnika.\n"
+            "# DO UZUPEŁNIENIA.\n"
+            'email = ""\n'
         ),
         "opis_daty_rozpoczecia": (
             "# Data rozpoczęcia działalności — podana przy zakładaniu podmiotu.\n"
@@ -282,7 +289,7 @@ _BLOKI_SZABLONU: dict[str, dict[str, str]] = {
             "# osoby fizycznej, a PIT płacą wspólnicy.\n"
         ),
         "blok_jpk_autoryzacja": (
-            "# [podatnik] i [jpk] kwota_przychodu_2024 celowo NIE MA: JPK_PKPiR spółki\n"
+            "# [podatnik] i [jpk] kwota_przychodu_<rok> celowo NIE MA: JPK_PKPiR spółki\n"
             "# idzie pod NIP spółki (Podmiot1/OsobaNiefizyczna), bez danych osoby fizycznej."
         ),
     },
@@ -327,6 +334,14 @@ _BLOKI_PLATFORMY: dict[str, dict[str, str]] = {
 }
 
 
+def _rok_skladania_biezacy() -> int:
+    """Rok, w którym podmiot składa dokumenty. Stąd klucz kwoty przychodu:
+    `[jpk] kwota_przychodu_<rok - 2>`, bo to przychód z zeznania za rok składania
+    minus 2 (`jpk.metadane`). Osobna funkcja, jak `_platforma_biezaca`, żeby test
+    mógł podać inny rok."""
+    return date.today().year
+
+
 def _platforma_biezaca() -> str:
     """Platforma procesu, z której `zbuduj_config` bierze domyślny wybór.
 
@@ -334,15 +349,6 @@ def _platforma_biezaca() -> str:
     podmiot laptopowy na każdym runnerze przez jej podmianę, a test
     szablonu podaje platformę wprost."""
     return sys.platform
-
-
-def _napis_toml(wartosc: str) -> str:
-    """Wartość użytkownika jako napis TOML w cudzysłowie.
-
-    Cudzysłów i ukośnik wsteczny z nazwy są ucieczkami, a nie znakami
-    szablonu. Znaki sterujące, których TOML nie przyjmuje, wyłapuje sprawdzenie
-    w `zbuduj_config`."""
-    return json.dumps(wartosc, ensure_ascii=False)
 
 
 def zbuduj_config(
@@ -374,18 +380,23 @@ def zbuduj_config(
             "to spółka z ograniczoną odpowiedzialnością (pełne księgi "
             "rachunkowe), \"sp_cywilna\" to spółka cywilna (KPiR, PIT płacą wspólnicy).", kod="inicjacja.forma_prawna_nieznana"
         )
+    rok = _rok_skladania_biezacy()
     bloki = {
-        klucz: wartosc.format(data_rozpoczecia=data_rozpoczecia.isoformat())
+        klucz: wartosc.format(
+            data_rozpoczecia=data_rozpoczecia.isoformat(),
+            rok_skladania=rok,
+            rok_kwoty=rok - 2,
+        )
         for klucz, wartosc in _BLOKI_SZABLONU[forma_prawna].items()
     }
     if platforma is None:
         platforma = _platforma_biezaca()
     tekst = SZABLON_CONFIG.format(
-        nazwa=_napis_toml(nazwa),
+        nazwa=core_config.ucieczka_toml(nazwa),
         nip=nip,
         forma_prawna=forma_prawna,
         data_rozpoczecia=data_rozpoczecia.isoformat(),
-        sekrety=_napis_toml(sekrety_katalog),
+        sekrety=core_config.ucieczka_toml(sekrety_katalog),
         **bloki,
         **_BLOKI_PLATFORMY["win32" if platforma == "win32" else "systemd"],
     )
@@ -401,7 +412,9 @@ def zbuduj_config(
         raise InicjacjaError(
             f"Nie da się zapisać config.toml z tymi danymi: {blad}.\n"
             "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku. "
-            "CO ZROBIĆ: popraw nazwę podmiotu, usuwając znaki sterujące.",
+            "Nazwa i katalog sekretów mogą mieć cudzysłów i ukośnik, nie mogą "
+            "mieć znaku nowej linii ani innych znaków sterujących.\n"
+            "CO ZROBIĆ: popraw nazwę podmiotu albo katalog sekretów.",
             kod="inicjacja.config_nieczytelny",
         ) from blad
     return tekst
@@ -443,9 +456,44 @@ class WynikZalozenia:
 #: WYWOŁANIEM właściwości, nie porównaniem napisów: pytamy tym samym
 #: mechanizmem, którym zapyta potem generator JPK, więc pole, które
 #: przestanie być wymagane, wypada stąd samo.
-_POLA_WYMAGANE: tuple[tuple[str, str], ...] = (
-    ("[firma] adres", "firma_adres"),
-    ("[jpk] kod_urzedu_skarbowego", "kod_urzedu_skarbowego"),
+#: Sprawdzenie pola na konfiguracji dla roku składania. Odmowa `KonfiguracjaError`
+#: znaczy brak pola.
+_Sprawdzenie = Callable[[Konfiguracja, int], object]
+
+
+def _wlasnosc(nazwa: str) -> _Sprawdzenie:
+    """Sprawdzenie przez właściwość `Konfiguracja` o tej nazwie."""
+
+    def sprawdz(cfg: Konfiguracja, _rok: int) -> object:
+        wartosc: object = getattr(cfg, nazwa)
+        return wartosc
+
+    return sprawdz
+
+
+def _niepusta_wlasnosc(nazwa: str) -> _Sprawdzenie:
+    """Sprawdzenie pola, które właściwość `Konfiguracja` zwraca także jako pusty
+    napis. `core.config` zostawia pusty napis celowo (kolejność odmów w JPK),
+    więc o tym, że pole jest brakiem, decyduje tutaj pustość, a nie wyjątek."""
+
+    def sprawdz(cfg: Konfiguracja, _rok: int) -> object:
+        wartosc: str = getattr(cfg, nazwa)
+        if not wartosc.strip():
+            raise KonfiguracjaError(
+                f"config.toml [podatnik] {nazwa.removeprefix('podatnik_')} jest puste.",
+                kod=f"konfiguracja.{nazwa}",
+            )
+        return wartosc
+
+    return sprawdz
+
+
+_POLA_WYMAGANE: tuple[tuple[str, _Sprawdzenie], ...] = (
+    ("[firma] adres", _wlasnosc("firma_adres")),
+    ("[jpk] kod_urzedu_skarbowego", _wlasnosc("kod_urzedu_skarbowego")),
+    # Status VAT na dziś nie ma wartości domyślnej: wpisuje go właściciel, bo od niego
+    # zależy, czy wysyłka JPK jest dozwolona.
+    ("[dzialalnosc] status_vat", _wlasnosc("status_vat")),
 )
 
 #: Pola wymagane TYLKO od podmiotu danej formy prawnej. Rozdzielenie ich od
@@ -454,30 +502,37 @@ _POLA_WYMAGANE: tuple[tuple[str, str], ...] = (
 #: czym wypełnić — czyli listą czynności właściciela, której nie da się
 #: wykonać. Lista, która każe zrobić rzecz niemożliwą, uczy ignorować całą
 #: listę.
-_POLA_WYMAGANE_FORMY: dict[str, tuple[tuple[str, str], ...]] = {
+_POLA_WYMAGANE_FORMY: dict[str, tuple[tuple[str, _Sprawdzenie], ...]] = {
     "jdg": (
-        ("[podatnik] data_urodzenia", "podatnik_data_urodzenia"),
-        ("[podatnik] email", "podatnik_email"),
-        ("[jpk] kwota_przychodu_2024", "kwota_przychodu_2024"),
+        # Imię i nazwisko są w szablonie PUSTE; pusty napis przechodził listę braków
+        # i trafiał do XML JPK_V7M, który odrzucał go walidacją bez nazwy pola.
+        ("[podatnik] imie", _niepusta_wlasnosc("podatnik_imie")),
+        ("[podatnik] nazwisko", _niepusta_wlasnosc("podatnik_nazwisko")),
+        ("[podatnik] data_urodzenia", _wlasnosc("podatnik_data_urodzenia")),
+        ("[podatnik] email", _wlasnosc("podatnik_email")),
+        # Klucz zależy od roku składania: dla składania w 2027 r. to kwota_przychodu_2025.
+        ("[jpk] kwota_przychodu_{rok_kwoty}", lambda cfg, rok: cfg.kwota_przychodu_za_rok(rok - 2)),
     ),
     "sp_zoo": (
-        ("[spolka] krs", "spolka_krs"),
-        ("[spolka] kapital_zakladowy", "spolka_kapital_zakladowy"),
+        ("[spolka] krs", _wlasnosc("spolka_krs")),
+        ("[spolka] kapital_zakladowy", _wlasnosc("spolka_kapital_zakladowy")),
         # Odpowiednik `[podatnik] email` z gałęzi JDG: bez niego
         # `Podmiot1/OsobaNiefizyczna` nie ma obowiązkowego elementu `Email`,
         # czyli JPK_V7M spółki nie powstanie. `[firma] nazwa` NIE jest tu
         # wypisana, bo `zaloz_podmiot` odmawia pustej nazwy — jest wypełniona
         # od pierwszej sekundy życia pliku, więc brakiem być nie może.
-        ("[spolka] email", "spolka_email"),
+        ("[spolka] email", _wlasnosc("spolka_email")),
         # JPK_KR_PD (sp_zoo) bierze adres siedziby i osobę odpowiedzialną za
         # zapisy. Bez nich generator odmawia, więc lista braków musi je pokazać
         # właścicielowi już przy zakładaniu, a nie dopiero przy pierwszym pliku.
-        ("[firma] siedziba_* (wojewodztwo, powiat, gmina, miejscowosc, kod_pocztowy, nr_domu)", "firma_siedziba"),
-        ("[firma] osoba_odpowiedzialna", "firma_osoba_odpowiedzialna"),
+        ("[firma] siedziba_* (wojewodztwo, powiat, gmina, miejscowosc, kod_pocztowy, nr_domu)", _wlasnosc("firma_siedziba")),
+        ("[firma] osoba_odpowiedzialna", _wlasnosc("firma_osoba_odpowiedzialna")),
     ),
-    # Spółka cywilna nie ma własnych danych osoby fizycznej ani KRS, a jej JPK_PKPiR idzie
-    # pod NIP-em spółki, więc żadne pole nie jest brakiem tej formy.
-    "sp_cywilna": (),
+    # Spółka cywilna nie ma danych osoby fizycznej ani KRS. Jej JPK idzie pod NIP spółki
+    # (Podmiot1/OsobaNiefizyczna), a ten element wymaga adresu e-mail spółki z [spolka].
+    "sp_cywilna": (
+        ("[spolka] email", _wlasnosc("spolka_email")),
+    ),
 }
 
 
@@ -499,29 +554,59 @@ def braki_konfiguracji(cfg: Konfiguracja) -> tuple[str, ...]:
         wlasciwe_dla_formy = _POLA_WYMAGANE_FORMY[cfg.forma_prawna]
     except KonfiguracjaError:
         return ("[firma] forma_prawna",)
-    for etykieta, wlasciwosc in (*_POLA_WYMAGANE, *wlasciwe_dla_formy):
+    rok = _rok_skladania_biezacy()
+    for etykieta, sprawdz in (*_POLA_WYMAGANE, *wlasciwe_dla_formy):
         try:
-            getattr(cfg, wlasciwosc)
+            sprawdz(cfg, rok)
         except KonfiguracjaError:
-            braki.append(etykieta)
+            braki.append(etykieta.format(rok_kwoty=rok - 2))
     return tuple(braki)
 
 
+#: Wagi cyfry kontrolnej NIP-u dla dziewięciu pierwszych cyfr. Reszta z sumy
+#: iloczynów przez 11 to cyfra dziesiąta; reszta 10 oznacza, że takiego NIP-u nie ma.
+_WAGI_NIP = (6, 5, 7, 2, 3, 4, 5, 6, 7)
+_CYFRY = "0123456789"
+
+
 def normalizuj_nip(nip: str) -> str:
-    """NIP bez separatorów. Odmawia, gdy nie zostaje dokładnie dziesięć
-    cyfr — NIP jest tu identyfikatorem podmiotu w `entity_id`, segmentem
-    katalogu sekretów, segmentem ścieżki backupu i częścią nazwy zadania
-    Harmonogramu. Literówka w nim rozjeżdża wszystkie cztery naraz i
-    ujawnia się dopiero przy pierwszej wysyłce."""
-    cyfry = "".join(znak for znak in nip if znak.isdigit())
-    if len(cyfry) != 10:
+    """NIP bez separatorów, ze sprawdzeniem cyfry kontrolnej.
+
+    Dopuszczone są spacje, myślniki i przedrostek `PL`. Każdy inny znak
+    odmawia — także litera, która wcześniej była wyrzucana po cichu i
+    zamieniała napisany NIP w inny numer. NIP jest tu identyfikatorem
+    podmiotu w `entity_id`, segmentem katalogu sekretów, segmentem ścieżki
+    backupu i częścią nazwy zadania Harmonogramu. Literówka w nim rozjeżdża
+    wszystkie cztery naraz, a cyfra kontrolna wyłapuje ją przed mkdir."""
+    oczyszczony = nip.strip()
+    if oczyszczony[:2].upper() == "PL":
+        oczyszczony = oczyszczony[2:]
+    oczyszczony = oczyszczony.replace(" ", "").replace("-", "")
+    if len(oczyszczony) != 10 or any(znak not in _CYFRY for znak in oczyszczony):
         raise InicjacjaError(
-            f"NIP {nip!r} nie ma dziesięciu cyfr. Podaj NIP podmiotu — to on "
-            "jest identyfikatorem bazy (entity_id), segmentem katalogu "
-            "sekretów, segmentem ścieżki kopii zapasowych i częścią nazwy "
-            "zadania w Harmonogramie Windows.", kod="inicjacja.nip"
+            f"NIP {nip!r} nie ma dziesięciu cyfr. Dopuszczone są spacje, "
+            "myślniki i przedrostek PL; każdy inny znak (także litera) jest "
+            "odmową, a nie pomijaniem. Podaj NIP podmiotu — to on jest "
+            "identyfikatorem bazy (entity_id), segmentem katalogu sekretów, "
+            "segmentem ścieżki kopii zapasowych i częścią nazwy zadania w "
+            "Harmonogramie Windows.", kod="inicjacja.nip"
         )
-    return cyfry
+    reszta = sum(int(znak) * waga for znak, waga in zip(oczyszczony, _WAGI_NIP)) % 11
+    if reszta == 10:
+        raise InicjacjaError(
+            f"NIP {nip!r} nie istnieje: z jego dziewięciu pierwszych cyfr "
+            "nie da się wyliczyć cyfry kontrolnej. Sprawdź NIP w dokumencie "
+            "rejestrowym (KRS, CEIDG, zgłoszenie VAT-R).", kod="inicjacja.nip_cyfra_kontrolna"
+        )
+    if reszta != int(oczyszczony[9]):
+        raise InicjacjaError(
+            f"NIP {nip!r} nie przechodzi sprawdzenia cyfry kontrolnej: ostatnia "
+            f"cyfra to {oczyszczony[9]}, a z pozostałych wynika cyfra {reszta}. "
+            "Literówka w NIP-zie rozjechałaby bazę, katalog sekretów i zadanie "
+            "na stałe, więc program odmawia przed założeniem czegokolwiek. "
+            "Sprawdź NIP w dokumencie rejestrowym.", kod="inicjacja.nip_cyfra_kontrolna"
+        )
+    return oczyszczony
 
 
 def _jest_sladem_logu_okna(sciezka: Path) -> bool:
@@ -595,6 +680,49 @@ def _zapewnij_brak_configu_nadrzednego(katalog: Path) -> None:
     )
 
 
+def _czynnosci_sekretow(cfg: Konfiguracja, plik: Path) -> tuple[str, str]:
+    """Czynności o certyfikacie KSeF i o hasłe do .p12, w formie, którą przyjmuje
+    `[sekrety] zrodlo` tego podmiotu. DPAPI (Windows) dostaje plik w katalogu
+    sekretów i polecenie programu. `systemd-credentials` (serwer) dostaje
+    polecenia `systemd-creds`: program nie czyta sekretów z katalogu sekretów
+    na tym źródle (`core.sekrety.sciezka_sekretu`) i odmawia wpisu DPAPI
+    (`core.sekrety.wymagaj_zrodla_dpapi`), więc układ Windowsa byłby listą
+    rzeczy, których ten podmiot nie przyjmie."""
+    nip = cfg.firma_nip
+    if core_sekrety.zrodlo_sekretow(cfg) == core_sekrety.ZRODLO_SYSTEMD:
+        prod = core_sekrety.nazwa_poswiadczenia(cfg, "ksef-prod.p12")
+        test = core_sekrety.nazwa_poswiadczenia(cfg, "ksef-test.p12")
+        haslo = core_sekrety.nazwa_poswiadczenia(cfg, "haslo_p12_prod")
+        certyfikat = (
+            f"Złóż wniosek o certyfikat KSeF na NIP {nip}. Na serwerze zaszyfruj plik "
+            f".p12 jako poświadczenie systemd: systemd-creds encrypt --with-key=host "
+            f"--name={prod} PLIK.p12 /etc/eliczydlo/creds/{prod}.cred (środowisko "
+            f"testowe: --name={test}, ksef-test.p12). Jednostka czyta je przez "
+            f"LoadCredentialEncrypted={prod}:/etc/eliczydlo/creds/{prod}.cred. Nazwa "
+            "niesie NIP, więc certyfikat tego podmiotu nie przykryje certyfikatu "
+            "żadnego innego."
+        )
+        wpis_hasla = (
+            "Zaszyfruj hasło do p12 (środowisko prod) jako poświadczenie: "
+            f"printf '%s' 'HASLO' | systemd-creds encrypt --with-key=host --name={haslo} - "
+            f"/etc/eliczydlo/creds/{haslo}.cred. Ta droga nie używa `sekrety "
+            "zaszyfruj-haslo-p12`: na tym źródle program odmawia wpisu DPAPI."
+        )
+        return certyfikat, wpis_hasla
+    certyfikat = (
+        f"Złóż wniosek o certyfikat KSeF na NIP {nip} i połóż plik "
+        f"jako {cfg.sekrety_katalog / 'ksef-prod.p12'} "
+        f"(środowisko testowe: {cfg.sekrety_katalog / 'ksef-test.p12'}). "
+        "Katalog niesie segment NIP-u, więc certyfikat tego podmiotu nie "
+        "przykryje certyfikatu żadnego innego."
+    )
+    wpis_hasla = (
+        f'Zaszyfruj hasło do p12: eliczydlo --config "{plik}" sekrety '
+        "zaszyfruj-haslo-p12 --srodowisko prod"
+    )
+    return certyfikat, wpis_hasla
+
+
 def _czynnosci_wlasciciela(
     cfg: Konfiguracja,
     *,
@@ -617,26 +745,11 @@ def _czynnosci_wlasciciela(
             "zatrzymają się na komunikacie, nie na domyślnej wartości."
         )
 
-    czynnosci.append(
-        f"Złóż wniosek o certyfikat KSeF na NIP {cfg.firma_nip} i połóż plik "
-        f"jako {cfg.sekrety_katalog / 'ksef-prod.p12'} "
-        f"(środowisko testowe: {cfg.sekrety_katalog / 'ksef-test.p12'}). "
-        "Katalog niesie segment NIP-u, więc certyfikat tego podmiotu nie "
-        "przykryje certyfikatu żadnego innego."
-    )
-    czynnosci.append(
-        f'Zaszyfruj hasło do p12: eliczydlo --config "{plik}" sekrety '
-        "zaszyfruj-haslo-p12 --srodowisko prod"
-    )
+    czynnosci.extend(_czynnosci_sekretow(cfg, plik))
     czynnosci.append(
         "Złóż VAT-R, jeżeli podmiot ma być czynnym podatnikiem VAT. Po "
         f"przyjęciu zgłoszenia przez urząd zmień w {plik} "
         '[dzialalnosc] status_vat na "czynny" — nie wcześniej.'
-    )
-    czynnosci.append(
-        "Wygeneruj token e-US do bramki JPK_VAT i wpisz go do "
-        f"{cfg.sekrety_katalog / 'secrets.toml'}, sekcja [jpk]. Ważność "
-        "tokenu jest ograniczona — data wygenerowania leży obok niego."
     )
     czynnosci.append(
         "Zarejestruj automatyczne pobieranie faktur z KSeF. Zadanie tego "
@@ -654,12 +767,14 @@ def _czynnosci_wlasciciela(
         czynnosci.append(
             "Wprowadź spis z natury na dzień otwarcia (remanent początkowy, "
             f'pozycja 1 KPIR): eliczydlo --config "{plik}" kpir remanent '
-            f"--data {cfg.data_rozpoczecia.isoformat()} --kwota <wartość>. "
+            f"--rok {cfg.data_rozpoczecia.year} --data {cfg.data_rozpoczecia.isoformat()} "
+            "--wartosc <kwota> --spis-pusty. Zamiast --spis-pusty podaj --pozycja "
+            "NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA dla każdego towaru; wartość musi być ich sumą. "
             "Remanent zerowy też jest remanentem — ma być wpisany świadomie."
         )
         czynnosci.append(
-            f'Otwórz podmiot: eliczydlo --config "{plik}" kpir status '
-            f"(baza: {sciezka_bazy}). Okno programu: ustaw zmienną "
+            f'Otwórz podmiot: eliczydlo --config "{plik}" kpir status. '
+            f"Baza: {sciezka_bazy}. Okno programu: ustaw zmienną "
             f"ELICZYDLO_CONFIG na tę ścieżkę."
         )
     else:
@@ -671,51 +786,67 @@ def _czynnosci_wlasciciela(
             "podejmuje, bo to decyzja właściciela, nie wyliczenie."
         )
         czynnosci.append(
+            f'Załóż pierwszy okres obrotowy: eliczydlo --config "{plik}" ksiegi okres otworz '
+            f"--nazwa <nazwa> --od {cfg.data_rozpoczecia.isoformat()} --do <koniec>. "
+            "Koniec to ta sama data, którą wpisujesz w [rok_obrotowy] koniec."
+        )
+        czynnosci.append(
+            f'Załóż plan kont: eliczydlo --config "{plik}" ksiegi konto zasiej '
+            f"--od {cfg.data_rozpoczecia.isoformat()}. Wzorzec programu wolno przed tym poprawić (--plik)."
+        )
+        czynnosci.append(
             "Wprowadź bilans otwarcia jako pierwszy dekret spółki (kapitał "
             f'zakładowy po stronie Ma): eliczydlo --config "{plik}" ksiegi '
             "bilans-otwarcia --okres <id> --pozycja 130:Wn:<kwota> "
-            "--pozycja 800:Ma:<kwota>. Spółka nie ma remanentu początkowego "
+            "--pozycja 800:Ma:<kwota>. <id> to numer okresu z `ksiegi okres lista`. Spółka nie ma remanentu początkowego "
             "ani pozycji 1 KPIR — otwiera się bilansem, nie spisem z natury. "
             "Osobne polecenie, bo bilans otwarcia stoi w zestawieniu obrotów "
             "i sald w kolumnie bilansu otwarcia, a nie w obrotach okresu."
         )
         czynnosci.append(
-            f'Otwórz podmiot: eliczydlo --config "{plik}" ksiegi konto '
-            f"(baza: {sciezka_bazy}). Okno programu: ustaw zmienną "
+            f'Otwórz podmiot: eliczydlo --config "{plik}" ksiegi konto lista. '
+            f"Baza: {sciezka_bazy}. Okno programu: ustaw zmienną "
             f"ELICZYDLO_CONFIG na tę ścieżkę."
         )
     czynnosci.append(_zdanie_o_granicy(cfg))
     return tuple(czynnosci)
 
 
-#: Zdanie o granicy programu — jedno na formę prawną.
+#: Zdanie o granicy programu — jedno na formę prawną, nie na rodzaj księgi:
+#: spółka cywilna prowadzi KPiR, ale KPiR spółki, a nie osoby fizycznej.
 #:
-#: Granica biegnie przy DOKUMENTACH składanych na
-#: zewnątrz: program przygotowuje dane, ale nie produkuje ani deklaracji
-#: CIT-8, ani e-Sprawozdania, ani JPK_KR.
+#: Granica biegnie przy dokumentach, które program zapisuje do złożenia w urzędzie:
+#: CIT-8, e-Sprawozdanie w XML i JPK_KR_PD są plikami do wysłania przez
+#: właściciela. Program ich nie wysyła. Opis ma nazywać polecenia, które te pliki robią.
 _GRANICE: dict[str, str] = {
-    "kpir": (
+    "jdg": (
         "GRANICA: program prowadzi KPiR osoby fizycznej — to jest księga "
         "tego podmiotu i jest kompletna. Pełne księgi rachunkowe program "
         "też umie, ale zakłada się je jako ODDZIELNY podmiot "
         "(`podmiot zaloz --forma sp_zoo`), nie przełącznikiem tutaj."
     ),
-    "ksiegi_handlowe": (
+    "sp_cywilna": (
+        "GRANICA: program prowadzi KPiR spółki cywilnej, nie KPiR osoby "
+        "fizycznej. Dochód spółki rozliczają wspólnicy według udziałów w "
+        "swoich zeznaniach; ten plik nie zawiera ich danych osobowych."
+    ),
+    "sp_zoo": (
         "GRANICA: ten podmiot prowadzi pełne księgi rachunkowe. Program ma "
         "plan kont, dziennik i zapis dwustronny z kontrolą Wn = Ma, "
         "dekretację faktur, rozrachunki, amortyzację bilansową, zamknięcie "
-        "okresu, bilans i rachunek zysków i strat oraz ewidencję różnic do "
-        "CIT-8. NIE MA jeszcze: samej deklaracji CIT-8, sprawozdania w "
-        "formacie e-Sprawozdania Finansowego ani JPK_KR — program "
-        "przygotowuje DANE, a te trzy dokumenty składa się poza nim. Nie "
-        "prowadzi też odliczenia straty podatkowej z lat ubiegłych."
+        "okresu, bilans i rachunek zysków i strat, ewidencję różnic do CIT-8 "
+        "oraz odliczenie straty z lat ubiegłych (`cit cit8`). Program zapisuje "
+        "też pliki do złożenia w urzędzie: zeznanie CIT-8 (`cit cit8 eksport "
+        "--rok R`, XML z walidacją XSD), e-Sprawozdanie roku w XML (`ksiegi "
+        "sprawozdanie xml --rok R`) i plik JPK_KR_PD (`jpk kr-pd generuj`). "
+        "Program ich nie wysyła; złożenie w urzędzie robi właściciel."
     ),
 }
 
 
 def _zdanie_o_granicy(cfg: Konfiguracja) -> str:
     """Co program o tym podmiocie UMIE, a czego jeszcze nie."""
-    return _GRANICE[cfg.rodzaj_ksiegi]
+    return _GRANICE[cfg.forma_prawna]
 
 
 def zaloz_podmiot(
@@ -791,7 +922,9 @@ def zaloz_podmiot(
         )
 
     katalog = Path(katalog)
-    for wpis in rejestr_podmiotow.wczytaj(rejestr):
+    plik_config_nowy = (katalog / "config.toml").resolve()
+    plik_rejestru = rejestr if rejestr is not None else rejestr_podmiotow.sciezka_rejestru()
+    for wpis in rejestr_podmiotow.wczytaj(plik_rejestru):
         if wpis.entity_id == nip_znormalizowany:
             raise InicjacjaError(
                 f"Podmiot {nip_znormalizowany} jest już w rejestrze — jego "
@@ -799,11 +932,22 @@ def zaloz_podmiot(
                 "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku. "
                 "Jeden NIP to jedna baza.", kod="inicjacja.podmiot_juz_w_rejestrze"
             )
+        if wpis.plik_config == plik_config_nowy:
+            raise InicjacjaError(
+                f"W rejestrze {plik_rejestru} jest już podmiot {wpis.entity_id} "
+                f"({wpis.nazwa}) z config.toml w tym samym miejscu: {wpis.plik_config}.\n"
+                "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku. Wpis został "
+                "po usunięciu katalogu poprzedniego podmiotu, a rejestr nie ma polecenia "
+                "usunięcia. CO ZROBĆ: jeśli to pomyłka w NIP-ie, usuń ten wpis [[podmiot]] "
+                "z pliku rejestru (zwykły TOML) albo wskaż inny katalog.",
+                kod="inicjacja.config_juz_w_rejestrze",
+            )
 
     _zapewnij_wolny_katalog(katalog)
     _zapewnij_brak_configu_nadrzednego(katalog)
 
-    # Tekst składa się PRZED `mkdir`: odmowa szablonu ma paść zanim powstanie katalog.
+    # Tekst składa się i sprawdza parserem (`zbuduj_config`) PRZED `mkdir`: odmowa
+    # szablonu ma paść zanim powstanie katalog.
     tekst_configu = zbuduj_config(
         forma_prawna=forma_prawna,
         nazwa=nazwa,

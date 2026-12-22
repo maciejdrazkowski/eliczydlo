@@ -172,6 +172,37 @@ def test_szkic_do_wznowienia_odtwarza_naglowek_i_pozycje_z_zalacznikiem_15(conn)
     assert pozycja.zalacznik_15 is True  # migracja 0011 — znacznik przetrwał zapis/odczyt
 
 
+def test_szkic_wznawia_miejsce_termin_rozliczenie_vat_ue_i_zwolnienie_sme(conn):
+    # Migracja 0336: pola nagłówka zapisane przed wysyłką wracają do wznowienia. Dane wpisane ręcznie w teście,
+    # wartości takie, jak je zapisałby formularz (termin RRRR-MM-DD, „tak”/„nie”, kraj SME dwuliterowy).
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        szkic.id,
+        nabywca_nip="1111111111",
+        nabywca_nazwa="Gmina Testowa",
+        nabywca_adres_l1="ul. Urzędowa 5",
+        nabywca_adres_l2="00-002 Testowo",
+        brutto="20000.00",
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET miejsce_wystawienia = ?, termin_platnosci = ?, "
+        "nabywca_rozlicza_podatek = ?, vat_ue_ostatni = ?, zwolnienie_sme_kraj = ? WHERE id = ?",
+        ("Gdańsk", "2026-01-31", "tak", "DE123456789", "DE", szkic.id),
+    )
+    conn.commit()
+
+    wznowienie = szkic_do_wznowienia(conn, 2026)
+    assert wznowienie is not None
+    assert (
+        wznowienie.miejsce_wystawienia,
+        wznowienie.termin_platnosci,
+        wznowienie.nabywca_rozlicza_podatek,
+        wznowienie.vat_ue_ostatni,
+        wznowienie.zwolnienie_sme_kraj,
+    ) == ("Gdańsk", "2026-01-31", "tak", "DE123456789", "DE")
+
+
 def test_szkic_odtwarza_oznaczenie_oss_pozycji_wsto(conn):
     """Przerwany szkic z pozycją WSTO wraca z oznaczeniem OSS: rodzaj, stawka państwa i źródło z zapisu.
     Bez tego wznowiona faktura do konsumenta z UE wyszłaby po cichu jako poza OSS."""

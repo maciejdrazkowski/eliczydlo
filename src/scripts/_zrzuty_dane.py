@@ -311,8 +311,8 @@ def zasiej(cfg: core_config.Konfiguracja, sciezka_bazy: Path) -> None:
             INSERT INTO faktura_sprzedazy (
                 id, numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
                 sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
-                tryb_vat, netto, vat, brutto, status, tryb_wystawienia, nr_ksef
-            ) VALUES (?, ?, 2026, ?, ?, ?, ?, ?, ?, ?, 'vat', ?, ?, ?, 'przyjeta', 'online', ?)
+                tryb_vat, netto, vat, brutto, status, tryb_wystawienia, nr_ksef, gtu, tp
+            ) VALUES (?, ?, 2026, ?, ?, ?, ?, ?, ?, ?, 'vat', ?, ?, ?, 'przyjeta', 'online', ?, '', 0)
             """,
             (
                 nr_w_roku, numer, nr_w_roku, dzien.isoformat(), dzien.isoformat(),
