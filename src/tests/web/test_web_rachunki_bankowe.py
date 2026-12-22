@@ -130,6 +130,18 @@ def test_ustaw_walute_bez_waluty_zapisuje_wiersz_i_dziennik(klient, konto, csrf_
     assert liczba_dziennika(ustawienia, "rachunek_bankowy_ustaw_walute") == 1
 
 
+def test_domyslny_rachunek_bez_waluty_pokazuje_ustaw_walute(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Jedyny rachunek, z zasiania z wyciągów bez waluty, jest domyślny. Formularz waluty ma być na stronie, bo
+    rachunek nadal nie ma waluty, a dopasowanie przelewów odmawia bez niej. Ukryty warunek `do_domyslnego` (lista
+    niedomyślnych rachunków) go chował."""
+    _dodaj(klient, csrf_sesji, domyslny="1")
+    baza_ksiegowa.execute("UPDATE rachunek_bankowy SET waluta = NULL")
+    baza_ksiegowa.commit()
+    strona = klient.get(URL)
+    assert strona.status_code == 200
+    assert "Ustaw walutę rachunku" in strona.text
+
+
 def test_pusta_waluta_to_komunikat_bez_zapisu(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     _dodaj(klient, csrf_sesji)
     baza_ksiegowa.execute("UPDATE rachunek_bankowy SET waluta = NULL")
