@@ -148,16 +148,22 @@ def test_kartoteka_pokazuje_kup_zwolnienia_i_wiek_studenta_z_rejestru(
     assert "Student do 27 lat" in odp.text
 
 
-def test_panel_dra_czyta_stopy_zasilku_z_rejestru(konto, zegar, monkeypatch):
+def test_panel_dra_czyta_stopy_zasilku_z_rejestru(klient, konto, csrf_sesji, ustawienia, monkeypatch):
     # Art. 31 ust. 3 (81,5 % przy wniosku z art. 30a), art. 30a ust. 1 (21 dni po porodzie), art. 36 ust. 1 (12 miesięcy).
-    # Panel dostaje wartości z `stan_panelu`, więc sprawdzamy wprost słownik zamiast HTML bez umowy.
+    # Formularz zasiłku pokazuje się przy umowie, więc `_przygotuj_liste` zakłada pracownicę. Stopa, termin
+    # i liczba miesięcy są podmienione w rejestrze na 75 %, 14 dni i 6 miesięcy; strona ma je pokazać, a 81,5 % nie.
     _podmien(monkeypatch, rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, Decimal("0.75"))
     _podmien(monkeypatch, rejestr_regul.ZASILEK_TERMIN_WNIOSKU_30A_DNI, Decimal("14"))
     _podmien(monkeypatch, rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, Decimal("6"))
-    dzien = date(2026, 12, 16)
-    assert rejestr_regul.procent_tekst(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, dzien) == "75"
-    assert rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_TERMIN_WNIOSKU_30A_DNI, dzien) == "14"
-    assert rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, dzien) == "6"
+    _przygotuj_liste(klient, csrf_sesji, ustawienia)
+
+    odp = klient.get("/dra-rca-platnika?okres=2026-12")
+    assert odp.status_code == 200
+    assert "wniosek z art. 30a: 75 %" in odp.text
+    assert "termin wniosku to 14 dni po porodzie" in odp.text
+    assert "Czas pracy za 6 miesięcy przed miesiącem należności" in odp.text
+    assert "bez wniosku 75 %" in odp.text
+    assert "81,5" not in odp.text
 
 
 @SPOLKA
