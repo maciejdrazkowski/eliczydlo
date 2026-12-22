@@ -59,6 +59,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from datetime import date
+
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -316,6 +318,7 @@ class _DialogRozstrzygniecia(QDialog):
         self._kurs: str | None = None
         self._kwota_waluty: str | None = None
         self._mpp: bool | None = None
+        self._dzien_zlecenia: date | None = None
 
         opis = QLabel(f"{formatuj_kwote(wiersz.kwota)} zł — {wiersz.opis}")
         opis.setWordWrap(True)
@@ -340,6 +343,9 @@ class _DialogRozstrzygniecia(QDialog):
 
         self._pole_kwota_waluty = QLineEdit()
         self._pole_kwota_waluty.setPlaceholderText("np. 90,00")
+
+        self._pole_dzien_zlecenia = QLineEdit()
+        self._pole_dzien_zlecenia.setPlaceholderText("RRRR-MM-DD")
 
         # Bez wstępnego zaznaczenia: odpowiedź o MPP to decyzja człowieka, nie domyślna wartość.
         self._rb_mpp_tak = QRadioButton("Tak, w MPP")
@@ -392,6 +398,12 @@ class _DialogRozstrzygniecia(QDialog):
         wiersz_mpp.addWidget(self._rb_mpp_tak)
         wiersz_mpp.addWidget(self._rb_mpp_nie)
 
+        wiersz_dzien = QHBoxLayout()
+        wiersz_dzien.addWidget(
+            QLabel("Przy fakturze zakupu: dzień zlecenia przelewu (wykaz i termin ZAW-NR liczy się od niego; puste, gdy nieznany):")
+        )
+        wiersz_dzien.addWidget(self._pole_dzien_zlecenia)
+
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -406,6 +418,7 @@ class _DialogRozstrzygniecia(QDialog):
         uklad.addLayout(wiersz_kurs)
         uklad.addLayout(wiersz_kwota)
         uklad.addLayout(wiersz_mpp)
+        uklad.addLayout(wiersz_dzien)
         uklad.addWidget(self._rb_brak)
         uklad.addWidget(przyciski)
 
@@ -444,7 +457,16 @@ class _DialogRozstrzygniecia(QDialog):
             self._mpp = False
         else:
             self._mpp = None
+        tekst_dnia = self._pole_dzien_zlecenia.text().strip()
+        try:
+            self._dzien_zlecenia = date.fromisoformat(tekst_dnia) if tekst_dnia else None
+        except ValueError:
+            QMessageBox.warning(self, "Zły dzień", "Dzień zlecenia przelewu podaj jako RRRR-MM-DD albo zostaw puste.")
+            return
         self.accept()
+
+    def dzien_zlecenia(self) -> date | None:
+        return self._dzien_zlecenia
 
     def wybor(self) -> tuple[str, int | None]:
         assert self._wybor is not None
@@ -1525,4 +1547,5 @@ class EkranBank(QWidget):
                 kurs_platnosci=dialog.kurs(),
                 zaplata_mpp=dialog.mpp(),
                 kwota_waluty=dialog.kwota_waluty(),
+                data_zlecenia=dialog.dzien_zlecenia(),
             )
