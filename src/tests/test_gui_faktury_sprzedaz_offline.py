@@ -188,8 +188,13 @@ def test_przycisk_dosylki_pokazuje_srodowisko_w_potwierdzeniu(qtbot, watek_offli
         return QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(dialogi_ksef.PotwierdzenieDosylkiDialog, "exec", _exec)
+    # Wysyłka dosyłki idzie do wątku roboczego, więc czytanie zleceń z wątku zaraz po kliknięciu nic nie dowodzi.
+    # Rejestrator podmienia `_kontekst.wyslij`, które woła okno synchronicznie w wątku GUI: bez `return` po
+    # anulowaniu dialog zleciłby dosyłkę wszystkich faktur offline i ten test by to złapał.
     zlecenia: list[object] = []
     monkeypatch.setattr(polecenia, "wykonaj_ksef_dosylke", lambda *a, **k: zlecenia.append((a, k)))
+    wyslane: list[tuple[tuple, dict]] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append((a, k)))
 
     ekran._przycisk_dosylka.click()
 
@@ -197,7 +202,8 @@ def test_przycisk_dosylki_pokazuje_srodowisko_w_potwierdzeniu(qtbot, watek_offli
     tytul, skutki = widziane[0]
     assert tytul == "Doślij faktury offline do KSeF"
     assert "Środowisko: TEST" in skutki
-    assert zlecenia == [], "anulowanie potwierdzenia nie zleca dosyłki"
+    assert wyslane == [], "anulowanie potwierdzenia nie zleca dosyłki"
+    assert ekran._zlecenia_w_locie == 0
 
 
 def test_zatwierdzona_dosylka_idzie_przez_watek_i_nadaje_numer_ksef(qtbot, watek_offline, pomost_zadan, monkeypatch):
