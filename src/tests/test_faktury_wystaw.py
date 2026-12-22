@@ -849,8 +849,11 @@ def test_nieudane_logowanie_do_ksef_nie_zamyka_drogi_offline(conn, cfg, mock_kse
     wspolne = dict(
         zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", srodowisko="test", http=mock_ksef_client
     )
-    with pytest.raises(httpx.ConnectError):
+    # Błąd połączenia z logowaniem wychodzi jako KsefError z własnym kodem, a httpx.ConnectError zostaje przyczyną.
+    with pytest.raises(KsefError) as blad:
         wystaw.wystaw(cfg, conn, tryb="online", **wspolne)
+    assert blad.value.kod == "ksef.logowanie_bez_lacza"
+    assert isinstance(blad.value.__cause__, httpx.ConnectError)
     assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
 
     wynik = wystaw.wystaw(cfg, conn, tryb="offline", offline_przypadek="niedostepnosc", **wspolne)
