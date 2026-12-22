@@ -1484,6 +1484,53 @@ def test_jdg_druga_lista_zatwierdzona_po_wplacie_nazywa_roznice_kol15(jdg_z_prac
     assert "Różnica 1228,80 zł nie jest w KPiR" in doplata.komunikat
 
 
+def _ekwiwalent_sprzed_podstawy(conn, lista_id: int, umowa_id: int) -> None:
+    """Wiersz ekwiwalentu sprzed migracji 0267: kwota jest, miesięcznej podstawy nie ma."""
+    place_lista.wstaw_ekwiwalent(
+        conn,
+        lista_plac_id=lista_id,
+        umowa_id=umowa_id,
+        dni=5,
+        podstawa_miesieczna=Decimal("6000.00"),
+        wspolczynnik=Decimal("20.92"),
+        kwota=Decimal("1434.00"),
+    )
+    conn.execute("UPDATE ekwiwalent_urlopu_listy SET podstawa_miesieczna = NULL WHERE lista_plac_id = ?", (lista_id,))
+
+
+def test_wplata_przy_ekwiwalencie_sprzed_podstawy_zapisuje_sie_bez_kpir(jdg_z_pracownica_5000):
+    """DRA nie da się zestawić, bo ekwiwalent sprzed 0267 nie ma podstawy. Wpłata z banku zapisuje się w rejestrze
+    bez wpisu KPiR, a komunikat podaje przyczynę, czemu kol. 15 nie powstaje."""
+    cfg, conn = jdg_z_pracownica_5000
+    lista_id, umowa_id = conn.execute("SELECT lista_plac_id, umowa_placowa_id FROM pozycja_listy_plac").fetchone()
+    _ekwiwalent_sprzed_podstawy(conn, lista_id, umowa_id)
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
+
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst="1024,00")
+
+    assert wynik.kpir_wpis_id is None
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
+    assert "nie da się policzyć" in wynik.komunikat
+    assert f"lista nr {lista_id}, umowa nr {umowa_id}" in wynik.komunikat
+
+
+def test_inna_odmowa_przy_naleznosci_zatrzymuje_zapis_wplaty(jdg_z_pracownica_5000, monkeypatch):
+    """Zapis bez wpisu KPiR dotyczy tylko odmowy o ekwiwalencie sprzed 0267. Każda inna odmowa przy liczeniu
+    należności zatrzymuje zapis wpłaty, jak dotąd: nie ma wiersza w rejestrze i odmowa wychodzi do wołającego."""
+    cfg, conn = jdg_z_pracownica_5000
+
+    def odmowa(*_args, **_kwargs):
+        raise NieprawidloweDaneError("Brak stopy wypadkowej za ten miesiąc.", kod="zus.brak_stopy")
+
+    monkeypatch.setattr(uslugi_zus, "kwota_dra_do_zaplaty", odmowa)
+
+    with pytest.raises(NieprawidloweDaneError, match="Brak stopy") as blad:
+        _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst="1024,00")
+    assert blad.value.kod == "zus.brak_stopy"
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 0
+
+
 def test_ekwiwalent_sprzed_podstawy_odmawia_dra_i_pit11(tmp_path, jdg_z_pracownica_5000):
     """R002#3: lista zatwierdzona przed migracją 0267 niesie ekwiwalent bez miesięcznej podstawy (liczony od sumy
     12 miesięcy, czyli 12 razy za wysoko). Zatwierdzenie takiego wpisu nie przepuszcza, ale lista już zatwierdzona

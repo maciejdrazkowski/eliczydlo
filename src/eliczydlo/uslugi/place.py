@@ -5770,8 +5770,11 @@ def _zaplac_skladki_jdg(
     try:
         nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
     except NieprawidloweDaneError as blad:
-        # Wpłata to fakt z banku: zapisujemy ją nawet wtedy, gdy DRA nie da się zestawi (np. ekwiwalent sprzed
-        # poprawki bez podstawy). Bez należności program nie wie, czy wpłata pokrywa całość, więc kol. 15 nie idzie.
+        if blad.kod != "zus.dra_rca_ekwiwalent_sprzed_poprawki":
+            raise
+        # Wpłata to fakt z banku: zapisujemy ją nawet wtedy, gdy DRA nie da się zestawić z ekwiwalentem sprzed
+        # poprawki bez podstawy. Bez należności program nie wie, czy wpłata pokrywa całość, więc kol. 15 nie idzie.
+        # Pozostałe odmowy nadal zatrzymują zapis wpłaty, jak dotąd.
         return _zapisz_wplate_bez_wpisu(
             cfg,
             conn,
