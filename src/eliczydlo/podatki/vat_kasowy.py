@@ -543,7 +543,8 @@ def _zmniejszenie_w_okresie(
                     f"Korekta zakupu {korekta['dowod_zakupu']} (faktura zakupu id={korekta['faktura_zakupu_id']}) "
                     f"koryguje {len(pierwotne)} faktury, a zapłacono tylko część należności z nich ({miesiac}). XML nie "
                     "dzieli kwoty korekty między faktury, więc program nie wie, ile odliczonego VAT korekta zmniejsza. "
-                    f"Odliczenie z tej korekty za {okres} rozlicz ręcznie.",
+                    f"Program nie ma sposobu, by wpisać podział kwoty korekty, więc nie liczy jej odliczenia za {okres} "
+                    "i JPK za ten okres nie powstaje.",
                     kod="podatki.vat_kasowy_korekta_zbiorcza_niezaplacona",
                 )
     return przed, zmniejszenie(okres)
