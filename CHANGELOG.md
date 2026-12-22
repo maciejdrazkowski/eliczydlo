@@ -5,6 +5,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Bank na stronie: rozstrzygnięcie pozycji z uwagą kontroli zakupu (art. 108g i 105a), dopasowanie z pozycjami do przejrzenia i domknięcie rozrachunków z pominiętą pozycją zostają na ekranie z odsyłaczem „Odśwież widok”. Wcześniej przeładowanie widoku kasowało tę treść, zanim ktoś ją przeczytał. Samo potwierdzenie nadal przeładowuje widok.
+- Bank na stronie: formularz zwrotu albo dopłaty zaliczki z wyciągu (pola jak w oknie) jest dla spółki, tor ksiąg handlowych. Trasa istniała, ale ekran jej nie wołał.
+- CIT, ulga na złe długi na stronie: jest pole dnia złożenia zeznania, potrzebne przy korekcie odwrotnej. Zła data odmawia przed zapisem i nie zużywa tokenu.
+- Lista płac na stronie: pole „Podstawa przejęta od płatnika” nie jest wymagane w przeglądarce, więc zwykła choroba zapisuje się z pustym polem. Wymagana jest tylko przy kontynuacji.
+- Lista płac na stronie: potwierdzenia z numerem listy, kwotą albo podziałem dni zostają na ekranie z odsyłaczem „Odśwież widok”. Przeładowanie gubiło uwagi z zapisu, np. zerowe wpłaty PPK.
 - Lista „Do zapłaty” liczy zapłaty w walucie faktury. Zapłata bez kwoty w tej walucie (rachunek w innej walucie bez wiersza różnicy kursowej, gotówka za fakturę walutową) nie oznacza faktury jako zapłaconej: lista mówi, że tego nie ustalono, i nie podaje tytułu przelewu ani komunikatu MPP. Komunikat kosztu liczy zapłaty faktury walutowej w złotych po kursie NBP faktury, a zapłaty, której kwoty nie zna (rachunek bez waluty w kartotece, trzecia waluta, przelew w złotych bez wiersza różnicy kursowej), nie wlicza i mówi dlaczego. Brutto na liście ma walutę faktury.
 - Kafel „Biała lista VAT” liczy te same faktury co lista do sprawdzenia: bez faktur z zagranicznym numerem VAT i bez VAT RR.
 - Dostawa towaru z art. 17 zapisana w rejestrze: program nie anuluje jej ani nie koryguje na minus. Odmowa przy ujemnym netto mówi wprost, że korektę rejestru VAT i kosztu KPiR wykonuje się ręcznie, a opis w README podaje, czego program nie zrobi.
