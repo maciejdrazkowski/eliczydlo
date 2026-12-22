@@ -36,6 +36,9 @@ _LICZBA_KOPII = 5
 
 LOGGER_NAZWA = "eliczydlo.gui"
 
+_hook_eliczydla = None
+_pokaz_okno_bledu = None
+
 
 def znajdz_katalog_logow() -> Path:
     """`<katalog_glowny_repo>/dane/logi`, z fallbackiem do katalogu
@@ -105,7 +108,14 @@ def zainstaluj_excepthook(pokaz_okno_bledu=None) -> None:
     `pokaz_okno_bledu`: opcjonalny callable(typ, wartość, traceback)
     wołany PO zalogowaniu — `gui.aplikacja` podłącza tu okno błędu Qt.
     Sam ten moduł nie importuje Qt, żeby dało się go przetestować (i
-    użyć w `__main__.py`, patrz docstring modułu) bez `QApplication`."""
+    użyć w `__main__.py`, patrz docstring modułu) bez `QApplication`.
+
+    Hook jest jeden. Kolejne wywołanie tylko podmienia okno błędu: dwa
+    łańcuchowane hooki zapisałyby ten sam wyjątek w logu dwa razy."""
+    global _pokaz_okno_bledu, _hook_eliczydla
+    _pokaz_okno_bledu = pokaz_okno_bledu
+    if _hook_eliczydla is not None and sys.excepthook is _hook_eliczydla:
+        return
     poprzedni_hook = sys.excepthook
 
     def _hook(
@@ -122,9 +132,10 @@ def zainstaluj_excepthook(pokaz_okno_bledu=None) -> None:
         except Exception:
             pass  # logowanie NIE może samo wywrócić obsługi wyjątku
 
-        if pokaz_okno_bledu is not None:
+        okno_bledu = _pokaz_okno_bledu
+        if okno_bledu is not None:
             try:
-                pokaz_okno_bledu(typ, wartosc, tb)
+                okno_bledu(typ, wartosc, tb)
             except Exception:
                 logging.getLogger(LOGGER_NAZWA).critical(
                     "Okno błędu samo rzuciło wyjątkiem podczas obsługi "
@@ -134,4 +145,14 @@ def zainstaluj_excepthook(pokaz_okno_bledu=None) -> None:
 
         poprzedni_hook(typ, wartosc, tb)
 
+    _hook_eliczydla = _hook
     sys.excepthook = _hook
+
+
+def zainstaluj_wczesnie() -> Path:
+    """Log i `excepthook` bez okna, przed importem `gui.aplikacja`: jej moduły ciągną domenę i Qt,
+    więc awaria ich importu musi już mieć ślad w `gui.log`. Okno błędu podłącza później
+    `uruchom` przez `zainstaluj_excepthook`."""
+    sciezka = skonfiguruj_logowanie()
+    zainstaluj_excepthook()
+    return sciezka

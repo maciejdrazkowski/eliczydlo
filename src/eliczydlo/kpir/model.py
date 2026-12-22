@@ -1041,6 +1041,17 @@ def zaksieguj_korekte_kosztu_vat(
     return WynikKorektyKosztuVat(wpis_id=wpis_id, redukcja=redukcja, przychod=przychod)
 
 
+def _nr_dowodu_sprzedazy(conn: sqlite3.Connection, zrodlo_id: int | None, nr_dowodu: str | None) -> str | None:
+    """Kol. 4 przychodu z faktury sprzedaży: podany numer, a bez niego numer tej faktury (K_3A). Numer
+    wewnętrzny KPiR dostaje tylko wpis bez dokumentu, bo faktura bez numeru KSeF nie może mieć numeru KPiR."""
+    if nr_dowodu or zrodlo_id is None:
+        return nr_dowodu
+    rekord = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zrodlo_id,)).fetchone()
+    if rekord is None:
+        raise KpirError(f"Nie ma faktury sprzedaży o id {zrodlo_id}.", kod="kpir.brak_faktury_sprzedazy")
+    return str(rekord[0])
+
+
 def _nip_kontrahenta_pl(nip: str) -> str:
     """NIP polskiego kontrahenta jako dziesięć cyfr, tak jak wymaga kol. 5 (`PL` + NIP) i klucz
     kartoteki kontrahentów w JPK_PKPiR. Spacje i myślniki się zdejmuje; inny zapis to odmowa, bo
@@ -1108,8 +1119,15 @@ def zaksieguj_przychod(
 
         # Kol. 5: kod kraju ISO i identyfikator bez prefiksu (dla PL: "PL" + NIP). JPK_PKPiR
         # rozbija te dwa znaki na K_4A (kod kraju) i K_4B (numer).
-        # Brak kontrahenta (raport kasy, przychód bez NIP): kol. 5 zostaje pusta, a kol. 6-7 też.
-        kol5 = f"{kraj_kontrahenta}{nip_kontrahenta}" if nip_kontrahenta else None
+        # Nabywca bez identyfikatora (BrakID) z faktury niesie sam kod kraju, bez numeru; nazwę i adres
+        # JPK bierze z faktury (`jpk.pkpir._kontrahent_z_faktury`). Przychód bez faktury i bez NIP (raport
+        # kasy) zostaje z pustą kol. 5, a kol. 6-7 też.
+        if nip_kontrahenta:
+            kol5 = f"{kraj_kontrahenta}{nip_kontrahenta}"
+        elif zrodlo_id is not None:
+            kol5 = kraj_kontrahenta
+        else:
+            kol5 = None
         kolumny.waliduj_regule_5_do_7(kol5, None, None)
 
         lp = _nastepny_lp(conn, rok)
@@ -1131,7 +1149,7 @@ def zaksieguj_przychod(
                 miesiac,
                 data_zdarzenia.isoformat(),
                 nr_ksef,
-                nr_dowodu,
+                _nr_dowodu_sprzedazy(conn, zrodlo_id, nr_dowodu),
                 kol5,
                 opis,
                 _fmt(kol9),

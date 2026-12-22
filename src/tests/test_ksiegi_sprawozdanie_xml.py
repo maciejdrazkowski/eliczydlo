@@ -166,8 +166,8 @@ def _rok_2027_juz_po_dniu_bilansowym(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2028, 1, 10))
 
 
-def _kwota_a(dokument: etree._Element, element: str) -> str:
-    wynik = dokument.xpath(f"//*[local-name()='{element}']/*[local-name()='KwotaA']/text()")
+def _kwota(dokument: etree._Element, element: str, kolumna: str = "KwotaA") -> str:
+    wynik = dokument.xpath(f"//*[local-name()='{element}']/*[local-name()='{kolumna}']/text()")
     assert wynik, element
     return wynik[0]
 
@@ -187,7 +187,22 @@ def test_mala_xml_przechodzi_schemat_i_aktywa_rowne_pasywom(tmp_path: Path) -> N
     assert wynik.sciezka.name == "e-sprawozdanie-SFJMAZ-2027.xml"
     dokument = etree.fromstring(wynik.sciezka.read_bytes())
     assert dokument.tag == f"{{{NS_MALA}}}Dokument"
-    assert _kwota_a(dokument, "Aktywa") == _kwota_a(dokument, "Pasywa")
+    assert _kwota(dokument, "Aktywa") == _kwota(dokument, "Pasywa")
+    # Kwoty policzone ręcznie z _ksieguj_2026 i _ksieguj_2027 wg sprawozdanie_zal5.csv. Rok 2027 (KwotaA):
+    # przychodów 0; koszty 400 300 + 404 2000 + 405 500 (EMER 300 + INNE 200) + 403 150 + 409 80 + 730 500
+    # = 3530, więc J = -3530. Rok 2026 (KwotaB): przychody 700 1000; koszty 402 400 + 404 2000 + 403 150
+    # = 2550, więc J = -1550.
+    assert _kwota(dokument, "J") == "-3530.00"
+    assert _kwota(dokument, "J", "KwotaB") == "-1550.00"
+    assert _kwota(dokument, "B_IV") == "2000.00"
+    assert _kwota(dokument, "B_IV", "KwotaB") == "2000.00"
+    assert _kwota(dokument, "B_V") == "500.00"
+    assert _kwota(dokument, "B_V", "KwotaB") == "0.00"
+    # Bilans 2027: aktywa 130 550 + 222 92 = 642; pasywa 5000 - 1550 - 3530 + 210 492 + 221 230 = 642.
+    # Bilans 2026: aktywa 130 4080 + 222 92 = 4172; pasywa 5000 - 1550 + 492 + 230 = 4172.
+    assert _kwota(dokument, "Aktywa") == "642.00"
+    assert _kwota(dokument, "Aktywa", "KwotaB") == "4172.00"
+    assert _kwota(dokument, "Pasywa", "KwotaB") == "4172.00"
     conn.close()
 
 
@@ -205,7 +220,19 @@ def test_mikro_xml_przechodzi_schemat_i_aktywa_rowne_pasywom(tmp_path: Path) -> 
     assert wynik.wzor == "SFJMIZ(2)"
     assert wynik.sciezka.name == "e-sprawozdanie-SFJMIZ-2027.xml"
     dokument = etree.fromstring(wynik.sciezka.read_bytes())
-    assert _kwota_a(dokument, "Aktywa") == _kwota_a(dokument, "Pasywa")
+    assert _kwota(dokument, "Aktywa") == _kwota(dokument, "Pasywa")
+    # Te same dane co w zał. 5 (ręczne liczenie w teście mała). Zał. 4 sumuje: B_III = wynagrodzenia
+    # 404 + ZUS 405 = 2000 + 500 = 2500 (2026: 2000); B_IV = usługi 402 + pozostałe 403, 409, 730
+    # = 730 (2026: 400 + 150 = 550); F = wynik netto -3530 (2026: -1550).
+    assert _kwota(dokument, "F") == "-3530.00"
+    assert _kwota(dokument, "F", "KwotaB") == "-1550.00"
+    assert _kwota(dokument, "B_III") == "2500.00"
+    assert _kwota(dokument, "B_III", "KwotaB") == "2000.00"
+    assert _kwota(dokument, "B_IV") == "730.00"
+    assert _kwota(dokument, "B_IV", "KwotaB") == "550.00"
+    assert _kwota(dokument, "Aktywa") == "642.00"
+    assert _kwota(dokument, "Aktywa", "KwotaB") == "4172.00"
+    assert _kwota(dokument, "Pasywa", "KwotaB") == "4172.00"
     conn.close()
 
 
@@ -377,11 +404,11 @@ def test_kredyt_krotkoterminowy_i_kapital_rezerwowy_maja_swoje_pozycje(tmp_path:
     wynik = uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
     dokument = etree.fromstring(wynik.sciezka.read_bytes())
     if zalacznik == "4":
-        assert _kwota_a(dokument, "Pasywa_B_2") == "500.00"
+        assert _kwota(dokument, "Pasywa_B_2") == "500.00"
     else:
-        assert _kwota_a(dokument, "Pasywa_A_IV") == "100.00"
-        assert _kwota_a(dokument, "Pasywa_B_III_A") == "300.00"
-    assert _kwota_a(dokument, "Aktywa") == _kwota_a(dokument, "Pasywa")
+        assert _kwota(dokument, "Pasywa_A_IV") == "100.00"
+        assert _kwota(dokument, "Pasywa_B_III_A") == "300.00"
+    assert _kwota(dokument, "Aktywa") == _kwota(dokument, "Pasywa")
     conn.close()
 
 
@@ -406,11 +433,11 @@ def test_mala_xml_niesie_wiersze_wtym_bilansu(tmp_path: Path) -> None:
     _podpis(conn, kontekst, okres_2027)
     wynik = uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
     dokument = etree.fromstring(wynik.sciezka.read_bytes())
-    assert _kwota_a(dokument, "Aktywa_A_II_1") == "800.00"
-    assert _kwota_a(dokument, "Aktywa_A_II_2") == "400.00"
-    assert _kwota_a(dokument, "Aktywa_B_II_A") == "600.00"
-    assert _kwota_a(dokument, "Aktywa_B_III_A_1") == "1450.00"
-    assert _kwota_a(dokument, "Pasywa_B_II_1") == "1500.00"
-    assert _kwota_a(dokument, "Pasywa_B_III_B") == "792.00"
-    assert _kwota_a(dokument, "Aktywa") == _kwota_a(dokument, "Pasywa")
+    assert _kwota(dokument, "Aktywa_A_II_1") == "800.00"
+    assert _kwota(dokument, "Aktywa_A_II_2") == "400.00"
+    assert _kwota(dokument, "Aktywa_B_II_A") == "600.00"
+    assert _kwota(dokument, "Aktywa_B_III_A_1") == "1450.00"
+    assert _kwota(dokument, "Pasywa_B_II_1") == "1500.00"
+    assert _kwota(dokument, "Pasywa_B_III_B") == "792.00"
+    assert _kwota(dokument, "Aktywa") == _kwota(dokument, "Pasywa")
     conn.close()

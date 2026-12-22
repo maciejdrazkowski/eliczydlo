@@ -113,7 +113,7 @@ def ustal_polityke(
         )
         return [
             f"Zapisano politykę rachunkowości nr {wynik}. Poprzednia, jeśli była, "
-            "została domknięta dniem poprzedzającym."
+            "została domknięta dniem poprzedzającym albo zastąpiona (okres niezamknięty)."
         ]
 
     return uruchom(

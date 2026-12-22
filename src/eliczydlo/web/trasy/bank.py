@@ -276,7 +276,7 @@ def dopasuj(request: Request, token_operacji: str = Form("")) -> Response:
             return {"tekst": f"{tekst} {przejrzenie}".strip()}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "bank_dopasuj", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Dopasowanie wyciągu", wynik, stan)
+    return odpowiedz_wyniku(request, "Dopasowanie wyciągu", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/rozstrzygnij")
@@ -339,7 +339,7 @@ def rozstrzygnij(
             wykonaj,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Rozstrzygnięcie pozycji", wynik, stan)
+    return odpowiedz_wyniku(request, "Rozstrzygnięcie pozycji", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/domknij-rozrachunki")
@@ -360,7 +360,7 @@ def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Res
             return {"tekst": tekst}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "bank_domknij_rozrachunki", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Domknięcie rozrachunków", wynik, stan)
+    return odpowiedz_wyniku(request, "Domknięcie rozrachunków", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/mt940")
@@ -503,7 +503,7 @@ def zatwierdz_propozycje(
             wykonaj,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Zatwierdzenie propozycji wpisu", wynik, stan)
+    return odpowiedz_wyniku(request, "Zatwierdzenie propozycji wpisu", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/propozycja-odrzuc")
@@ -535,7 +535,7 @@ def odrzuc_propozycje(
             wykonaj,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Odrzucenie propozycji wpisu", wynik, stan)
+    return odpowiedz_wyniku(request, "Odrzucenie propozycji wpisu", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/propozycja-cofnij")
@@ -568,7 +568,7 @@ def cofnij_decyzje_propozycji(
             wykonaj,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Cofnięcie decyzji o propozycji", wynik, stan)
+    return odpowiedz_wyniku(request, "Cofnięcie decyzji o propozycji", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/salda-rozstrzygnij")
@@ -603,7 +603,7 @@ def rozstrzygnij_salde(
             wykonaj,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Rozstrzygnięcie rozjazdu sald", wynik, stan)
+    return odpowiedz_wyniku(request, "Rozstrzygnięcie rozjazdu sald", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/regula-dodaj")
@@ -632,7 +632,7 @@ def dodaj_regule(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "bank_regula_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_wyniku(request, "Dodanie reguły tytułu", wynik, stan)
+    return odpowiedz_wyniku(request, "Dodanie reguły tytułu", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/regula-usun")
@@ -664,4 +664,4 @@ def usun_regule(
             wykonaj,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Usunięcie reguły tytułu", wynik, stan)
+    return odpowiedz_wyniku(request, "Usunięcie reguły tytułu", wynik, stan, odswiez_widok=True)
