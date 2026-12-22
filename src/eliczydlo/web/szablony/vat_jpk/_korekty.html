@@ -44,6 +44,7 @@
     <p class="przytlumiony">Pełne odliczenie tylko przy przewozie co najmniej 10 osób albo wyłącznym użyciu z ewidencją przebiegu; inaczej połowa VAT. Wpisz przed zaksięgowaniem faktury.</p>
     {% call formularz("/vat-jpk/korekty/pojazd", "wynik-korekty-pojazd", token_pojazd, "Zapisz pojazd") %}
       {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", podpowiedz="numer faktury zakupu", prefiks="korekty-pojazd-") }}
+      {{ pole("numer_pojazdu", "Numer rejestracyjny albo VIN", typ="text", podpowiedz="identyfikuje auto w terminarzu VAT-26", prefiks="korekty-pojazd-") }}
       {{ wybor("udzial", "Udział VAT do odliczenia", [("50", "50 % VAT"), ("100", "100 % VAT")], prefiks="korekty-pojazd-") }}
       {{ zaznaczane("przebieg", "Podstawa 100 % (tylko przy 100 %)", [("1", "ewidencja przebiegu, wyłączne użycie")]) }}
       {{ zaznaczane("przewoz", "Przewóz (tylko przy 100 %)", [("1", "co najmniej 10 osób łącznie z kierowcą")]) }}

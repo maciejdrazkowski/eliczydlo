@@ -63,6 +63,9 @@ class PanelKorektVat(QGroupBox):
         self._pojazd_faktura = QLineEdit()
         self._pojazd_faktura.setObjectName("korekty_pojazd_faktura")
         self._pojazd_faktura.setPlaceholderText("numer faktury zakupu")
+        self._pojazd_numer = QLineEdit()
+        self._pojazd_numer.setObjectName("korekty_pojazd_numer")
+        self._pojazd_numer.setPlaceholderText("numer rejestracyjny albo VIN")
         self._pojazd_udzial = QComboBox()
         self._pojazd_udzial.setObjectName("korekty_pojazd_udzial")
         for wartosc, napis in _udzialy(date.today()):
@@ -140,6 +143,7 @@ class PanelKorektVat(QGroupBox):
         uklad_pojazd = QHBoxLayout()
         uklad_pojazd.addWidget(QLabel("Pojazd, faktura zakupu:"))
         uklad_pojazd.addWidget(self._pojazd_faktura)
+        uklad_pojazd.addWidget(self._pojazd_numer)
         uklad_pojazd.addWidget(self._pojazd_udzial)
         uklad_pojazd.addWidget(self._przycisk_pojazd)
 
@@ -225,6 +229,7 @@ class PanelKorektVat(QGroupBox):
             self._id(_POL_POJAZD),
             polecenia.wpisz_pojazd_vat,
             faktura_zakupu_id=faktura,
+            numer_pojazdu=self._pojazd_numer.text(),
             udzial_procent=int(self._pojazd_udzial.currentData()),
             ewidencja_przebiegu=self._pojazd_przebieg.isChecked(),
             przewoz_10_osob=self._pojazd_przewoz.isChecked(),

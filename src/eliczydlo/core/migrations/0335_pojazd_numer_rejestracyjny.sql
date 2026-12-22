@@ -1,0 +1,18 @@
+-- Migracja 0335: numer rejestracyjny albo VIN pojazdu przy wpisie z art. 86a.
+--
+-- Termin VAT-26 (art. 86a ust. 12) przysługuje pojazdowi, a nie fakturze. Wiersz `rejestr_vat_pojazd` ma PK
+-- po fakturze zakupu, więc bez identyfikatora pojazdu dwa wydatki na to samo auto dawały dwa terminy. Numer
+-- zapisuje się przy wpisie, a terminarz liczy jeden termin na numer (pierwszy wydatek).
+--
+-- Wiersze sprzed tej migracji nie mają numeru, którego program nie zna. Dostają etykietę z numerem faktury,
+-- więc każdy zostaje osobnym pojazdem, tak jak było. Nie zgadujemy, który stary wiersz to ten sam samochód.
+
+BEGIN;
+
+ALTER TABLE rejestr_vat_pojazd ADD COLUMN numer_pojazdu TEXT NOT NULL DEFAULT '';
+
+UPDATE rejestr_vat_pojazd
+   SET numer_pojazdu = 'brak:' || faktura_zakupu_id
+ WHERE numer_pojazdu = '';
+
+COMMIT;

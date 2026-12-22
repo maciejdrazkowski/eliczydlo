@@ -4159,6 +4159,7 @@ def wpisz_pojazd_vat(
     conn: sqlite3.Connection,
     *,
     faktura_zakupu_id: int | str,
+    numer_pojazdu: str,
     udzial_procent: int,
     ewidencja_przebiegu: bool,
     przewoz_10_osob: bool,
@@ -4170,6 +4171,7 @@ def wpisz_pojazd_vat(
     uslugi_korekty_vat.wejscie_pojazdu(
         conn,
         faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
+        numer_pojazdu=numer_pojazdu,
         udzial_procent=udzial_procent,
         ewidencja_przebiegu=ewidencja_przebiegu,
         przewoz_10_osob=przewoz_10_osob,

@@ -40,6 +40,7 @@ def test_pojazd_z_formularza_zapisuje_wiersz_rejestru(klient, csrf_sesji, baza_k
             "csrf": csrf_sesji,
             "token_operacji": TOKEN,
             "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001",
             "udzial": "50",
         },
     )
@@ -60,7 +61,13 @@ def test_pojazd_100_procent_bez_podstawy_to_odmowa_bez_wiersza(klient, csrf_sesj
 
     odp = klient.post(
         "/vat-jpk/korekty/pojazd",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "udzial": "100"},
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001",
+            "udzial": "100",
+        },
     )
 
     assert "komunikat-blad" in odp.text
@@ -244,6 +251,7 @@ def test_terminy_vat26_na_stronie_pokazuja_termin_wpisanego_pojazdu(klient, csrf
             "csrf": csrf_sesji,
             "token_operacji": TOKEN,
             "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001",
             "udzial": "100",
             "przebieg": "tak",
         },
@@ -264,7 +272,13 @@ def test_terminy_vat26_na_stronie_nie_pokazuja_pojazdu_z_udzialem_50_procent(kli
     )
     odp_zapisu = klient.post(
         "/vat-jpk/korekty/pojazd",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "udzial": "50"},
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001",
+            "udzial": "50",
+        },
     )
     assert odp_zapisu.status_code == 200
     # Sam status 200 nie dowodzi zapisu: odmowa trasy też daje 200. Skutek to wiersz pojazdu z udziałem 50 %.

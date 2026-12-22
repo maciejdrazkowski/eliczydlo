@@ -161,6 +161,7 @@ def wejscie_pojazdu(
     conn: sqlite3.Connection,
     *,
     faktura_zakupu_id: int,
+    numer_pojazdu: str,
     udzial_procent: int,
     ewidencja_przebiegu: bool,
     przewoz_10_osob: bool,
@@ -181,6 +182,15 @@ def wejscie_pojazdu(
         raise NieprawidloweDaneError(
             "Udział odliczenia z pojazdu to 50 albo 100 % (art. 86a ust. 1 i 3 ustawy o VAT).",
             kod="korekty.udzial_pojazdu",
+        )
+    # Numer identyfikuje pojazd: terminarz VAT-26 liczy jeden termin na numer. Bez niego program nie wie, czy
+    # dwie faktury dotyczą tego samego auta, więc odmawia zamiast zgadywać.
+    numer = "".join(numer_pojazdu.split()).upper()
+    if not numer or numer.startswith("BRAK:"):
+        raise NieprawidloweDaneError(
+            "Podaj numer rejestracyjny albo VIN pojazdu (bez spacji, nie zaczynaj od „brak:”). Bez numeru terminarz "
+            "VAT-26 nie odróżni dwóch faktur tego samego auta od dwóch aut (art. 86a ust. 12 ustawy o VAT).",
+            kod="korekty.pojazd_bez_numeru",
         )
     udzial = Decimal("0.5") if udzial_procent == 50 else _JEDEN
     # 100 % to wyłączne użycie do działalności, które potwierdza ewidencja przebiegu, albo
@@ -218,12 +228,13 @@ def wejscie_pojazdu(
             )
         conn.execute(
             "INSERT INTO rejestr_vat_pojazd (faktura_zakupu_id, przewoz_10_osob, "
-            "ewidencja_przebiegu, udzial) VALUES (?, ?, ?, ?)",
+            "ewidencja_przebiegu, udzial, numer_pojazdu) VALUES (?, ?, ?, ?, ?)",
             (
                 faktura_zakupu_id,
                 1 if przewoz_10_osob else 0,
                 1 if ewidencja_przebiegu else 0,
                 str(udzial),
+                numer,
             ),
         )
         prawo: Literal["pelne", "czesciowe"] = "pelne" if udzial == _JEDEN else "czesciowe"
@@ -283,16 +294,23 @@ def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
     a nie później niż wysłanie JPK za ten miesiąc (`rv_korekty.termin_vat26`). Obowiązek ma tylko pojazd
     wykorzystywany wyłącznie do działalności (udział 100 %) z ewidencją przebiegu i bez przewozu 10 osób
     (art. 86a ust. 3 pkt 1 lit. b i ust. 12 ustawy o VAT). Pojazd z 50 %, bez ewidencji albo z przewozem 10 osób
-    nie ma terminu."""
+    nie ma terminu.
+
+    Termin jest jeden na pojazd, czyli na `numer_pojazdu`: liczy się od pierwszego wydatku na ten numer, a kolejne
+    faktury tego auta go nie mnożą (art. 86a ust. 12 dotyczy pojazdu)."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
-        "SELECT p.faktura_zakupu_id, r.data_zakupu, r.dowod_zakupu, r.okres "
+        "SELECT p.faktura_zakupu_id, p.numer_pojazdu, r.data_zakupu, r.dowod_zakupu, r.okres "
         "FROM rejestr_vat_pojazd p JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = p.faktura_zakupu_id "
         "WHERE p.udzial = '1' AND p.ewidencja_przebiegu = 1 AND p.przewoz_10_osob = 0 "
         "ORDER BY r.data_zakupu, p.faktura_zakupu_id"
     ).fetchall()
     wynik: list[TerminVat26] = []
+    pojazdy_z_terminem: set[str] = set()
     for w in wiersze:
+        if w["numer_pojazdu"] in pojazdy_z_terminem:
+            continue
+        pojazdy_z_terminem.add(w["numer_pojazdu"])
         wyslano = _data_wyslania_jpk(conn, w["okres"])
         wynik.append(
             TerminVat26(

@@ -70,7 +70,7 @@ def test_vat26_bez_pojazdow_mowi_wprost(jdg, capsys):
 
 
 def test_pojazd_na_nieistniejacym_zakupie_to_odmowa_kod_1(jdg, capsys):
-    assert _korekty(jdg, "pojazd", "--faktura-zakup", "999", "--udzial", "50") == 1
+    assert _korekty(jdg, "pojazd", "--faktura-zakup", "999", "--numer", "WA00001", "--udzial", "50") == 1
 
     assert "ODMOWA" in capsys.readouterr().out
 

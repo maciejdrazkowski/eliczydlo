@@ -2350,6 +2350,7 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 cfg,
                 conn,
                 faktura_zakupu_id=args.faktura_zakup,
+                numer_pojazdu=args.numer,
                 udzial_procent=args.udzial,
                 ewidencja_przebiegu=args.ewidencja_przebiegu,
                 przewoz_10_osob=args.przewoz_10_osob,
@@ -17143,6 +17144,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "pojazd", help="wpisz pojazd z zakupu i udział VAT do odliczenia (art. 86a)"
     )
     kv_pojazd.add_argument("--faktura-zakup", type=int, required=True)
+    kv_pojazd.add_argument(
+        "--numer", required=True, help="numer rejestracyjny albo VIN pojazdu (identyfikuje auto w terminarzu VAT-26)"
+    )
     kv_pojazd.add_argument("--udzial", type=int, choices=[50, 100], required=True, help="procent VAT")
     kv_pojazd.add_argument("--ewidencja-przebiegu", action="store_true")
     kv_pojazd.add_argument("--przewoz-10-osob", action="store_true")
