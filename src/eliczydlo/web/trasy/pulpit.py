@@ -91,7 +91,7 @@ def widok_pulpitu(dane: Any, *, handlowe: bool, dzisiaj: date) -> dict[str, Any]
     z_wpisami = len(dane.stan.miesiace)
     bez_wpisow = len(dane.miesiace_bez_wpisow)
     ostatni = dane.stan.miesiace[-1] if dane.stan.miesiace else None
-    do_sprawdzenia = len(dane.blokady) + bez_wpisow + (1 if dane.automat_pobierania else 0)
+    do_sprawdzenia = dane.do_sprawdzenia
     terminy = []
     for t in dane.terminy:
         dni = (t.data - dzisiaj).days

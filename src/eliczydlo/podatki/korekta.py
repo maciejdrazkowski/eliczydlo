@@ -27,7 +27,7 @@ RODZAJE = ("PIT-36L", "JPK_V7M", "JPK_V7K")
 def sprawdz(
     *,
     cel_zlozenia: int,
-    nadplata: Decimal,
+    nadplata: Decimal | None,
     uzasadnienie: str | None,
     na_dzien: date,
 ) -> str | None:
@@ -37,7 +37,8 @@ def sprawdz(
     `cel_zlozenia` 1 to złożenie pierwotne: uzasadnienie tam nie ma miejsca i
     jego podanie jest błędem, a nie cichym pominięciem. `cel_zlozenia` 2 to
     korekta: powyżej progu z rejestru (`KOREKTA_PROG_UZASADNIENIA`) bez
-    niepustego uzasadnienia odmowa. Równy próg przechodzi, bo przepis mówi
+    niepustego uzasadnienia odmowa. `nadplata=None` znaczy, że nadpłaty nie da się
+    policzyć: wtedy uzasadnienie też jest wymagane. Równy próg przechodzi, bo przepis mówi
     „większej niż”. Na dzień przed wejściem w życie przepisu (1.10.2026) reguły
     nie ma i korekta bez uzasadnienia przechodzi, bo żaden przepis go wtedy nie wymaga."""
     tekst = uzasadnienie.strip() if uzasadnienie else ""
@@ -54,7 +55,14 @@ def sprawdz(
     if not rejestr_regul.obowiazuje_klucz(rejestr_regul.KOREKTA_PROG_UZASADNIENIA, na_dzien):
         return tekst or None
     prog = rejestr_regul.wartosc(rejestr_regul.KOREKTA_PROG_UZASADNIENIA, na_dzien)
-    if nadplata > prog and not tekst:
+    if nadplata is None and not tekst:
+        raise PodatkiError(
+            "Program nie zna kwoty zobowiązania (P_51) z pliku złożonego za ten okres, więc nie policzy nadpłaty "
+            f"z korekty. Korektę z nadpłatą ponad {prog} zł składa się z pisemnym uzasadnieniem (art. 81 § 2b "
+            "Ordynacji podatkowej). Podaj przyczyny korekty (--uzasadnienie).",
+            kod="podatki.korekta_bez_uzasadnienia",
+        )
+    if nadplata is not None and nadplata > prog and not tekst:
         raise PodatkiError(
             f"Korekta z nadpłatą {nadplata} zł jest ponad próg {prog} zł: składa się z "
             "pisemnym uzasadnieniem przyczyn korekty (art. 81 § 2b Ordynacji podatkowej). "
@@ -69,7 +77,7 @@ def zapisz(
     *,
     rodzaj: str,
     okres: str,
-    nadplata: Decimal,
+    nadplata: Decimal | None,
     uzasadnienie: str,
 ) -> None:
     """Zapisuje uzasadnienie przy korekcie, którą program właśnie przygotował.
@@ -80,5 +88,5 @@ def zapisz(
     conn.execute(
         "INSERT INTO uzasadnienie_korekty (rodzaj, okres, nadplata, uzasadnienie) "
         "VALUES (?, ?, ?, ?)",
-        (rodzaj, okres, str(nadplata), uzasadnienie),
+        (rodzaj, okres, "nieustalona" if nadplata is None else str(nadplata), uzasadnienie),
     )

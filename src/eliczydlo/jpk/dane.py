@@ -1305,3 +1305,29 @@ def zbierz_kwartal(
         miesiac=miesiac_dane,
         kwartal_dane=kwartal_dane,
     )
+
+
+def nadplata_korekty(
+    conn: sqlite3.Connection, okres: str, p_51_korekty: Decimal, *, kwartalny: bool = False
+) -> Decimal | None:
+    """Nadpłata z korekty JPK_V7: P_51 ostatniego przyjętego pliku minus P_51 korekty, najmniej zero.
+
+    P_53 nadpłatą nie jest: to nadwyżka naliczonego, która przechodzi na następny okres albo do zwrotu.
+    `None`, gdy kwoty złożonego pliku program nie zna: złożono go poza programem albo wysłano przed
+    migracją 0294 i wygenerowano ponownie."""
+    tabela, warunek = ("jpk_v7k_wysylka", WARUNEK_JPK_V7K) if kwartalny else ("jpk_v7m_wysylka", WARUNEK_JPK)
+    wyslany = conn.execute(
+        f"SELECT p_51_do_zaplaty, wyslano_ts FROM {tabela} "
+        "WHERE okres = ? AND srodowisko = 'prod' AND status = 'przetworzone' ORDER BY id DESC LIMIT 1",
+        (okres,),
+    ).fetchone()
+    if wyslany is None or wyslany[0] is None:
+        return None
+    poza_programem = conn.execute(
+        f"SELECT 1 FROM v_zlozenie WHERE ({warunek}) AND zrodlo_wiersza <> 'jpk' "
+        "AND okres = ? AND status = 'przyjete' AND zlozono > ? LIMIT 1",
+        (okres, wyslany[1]),
+    ).fetchone()
+    if poza_programem is not None:
+        return None
+    return max(_dec(wyslany[0]) - p_51_korekty, _ZERO)

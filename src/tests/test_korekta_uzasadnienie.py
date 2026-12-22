@@ -254,24 +254,52 @@ def test_zeznanie_korekta_z_uzasadnieniem_pisze_obok_zlozonego_i_zapisuje_wiersz
     ]
 
 
-def _jpk_z_nadplata(monkeypatch, nadplata: Decimal) -> None:
-    """Dane okresu z nadwyżką naliczonego P_53 równą `nadplata` (P_38 zero, więc
-    P_53 = P_48 = P_39), a CelZlozenia 2 jak przy złożonym JPK za okres. Pola
-    deklaracji są w pełnych złotych (`pole_deklaracji`), więc 10 000,01 zł
-    w JPK zaokrąglałoby się do 10 000 zł, czyli na progu, a nie ponad nim."""
+def _jpk_z_nadplata(conn, monkeypatch, zlozone_p_51: str | None, *, nadwyzka: Decimal = Decimal("0")) -> None:
+    """Przyjęty JPK_V7M z P_51 = `zlozone_p_51` i korekta z P_51 = 0, więc nadpłata równa się tej kwocie.
+    `nadwyzka` to P_39, czyli nadwyżka naliczonego przeniesiona z poprzedniego okresu: nadpłatą nie jest.
+    Pola deklaracji są w pełnych złotych, więc kwota ponad progiem to 10 001 zł."""
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES (?, 'x.xml', '0', '0', '0', '0', '0', '0')",
+        (_OKRES,),
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, p_51_do_zaplaty) "
+        "VALUES (?, 'dane_autoryzujace', 'prod', 'przetworzone', ?)",
+        (_OKRES, zlozone_p_51),
+    )
+    conn.commit()
     dane = jpk_dane.DaneOkresuJPK(
         okres=_OKRES,
         sprzedaz=(),
         zakup=(),
-        p_39_nadwyzka_z_poprzedniej=nadplata,
+        p_39_nadwyzka_z_poprzedniej=nadwyzka,
         cel_zlozenia=2,
     )
     monkeypatch.setattr(jpk_dane, "zbierz", lambda conn, okres, korekty=None, zwrot_termin=None: dane)
 
 
+def test_jpk_korekta_z_sama_nadwyzka_naliczonego_przechodzi_bez_uzasadnienia(jdg, monkeypatch):
+    """Złożony plik miał P_51 = 0, korekta też, a nadwyżka 15 000 zł przechodzi dalej: nadpłaty nie ma."""
+    cfg, conn = jdg
+    _jpk_z_nadplata(conn, monkeypatch, "0", nadwyzka=Decimal("15000"))
+    wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO)
+    assert wynik.sciezka_xml.exists()
+    assert _wiersze_uzasadnien(conn) == []
+
+
+def test_jpk_korekta_przy_nieznanej_kwocie_zlozonego_pliku_wymaga_uzasadnienia(jdg, monkeypatch):
+    cfg, conn = jdg
+    _jpk_z_nadplata(conn, monkeypatch, None)
+    with pytest.raises(PodatkiError, match="nie zna kwoty") as blad:
+        v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO)
+    assert blad.value.kod == "podatki.korekta_bez_uzasadnienia"
+
+
 def test_jpk_korekta_powyzej_progu_bez_uzasadnienia_odmowa(jdg, monkeypatch):
     cfg, conn = jdg
-    _jpk_z_nadplata(monkeypatch, Decimal("10001"))
+    _jpk_z_nadplata(conn, monkeypatch, "10001")
     with pytest.raises(PodatkiError, match="art. 81 § 2b") as blad:
         v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO)
     assert blad.value.kod == "podatki.korekta_bez_uzasadnienia"
@@ -281,7 +309,7 @@ def test_jpk_korekta_powyzej_progu_bez_uzasadnienia_odmowa(jdg, monkeypatch):
 
 def test_jpk_korekta_z_uzasadnieniem_pisze_plik_i_zapisuje_wiersz(jdg, monkeypatch):
     cfg, conn = jdg
-    _jpk_z_nadplata(monkeypatch, Decimal("10001"))
+    _jpk_z_nadplata(conn, monkeypatch, "10001")
     wynik = v7m.generuj(
         conn,
         cfg,
@@ -291,6 +319,6 @@ def test_jpk_korekta_z_uzasadnieniem_pisze_plik_i_zapisuje_wiersz(jdg, monkeypat
     )
     assert wynik.sciezka_xml.name == "JPK_V7M_2026-10_korekta.xml"
     assert wynik.sciezka_xml.exists()
-    assert _wiersze_uzasadnien(conn) == [
-        ("JPK_V7M", "2026-10", "10001", "Zawyżony podatek naliczony")
-    ]
+    ((rodzaj, okres, nadplata, tekst),) = _wiersze_uzasadnien(conn)
+    assert (rodzaj, okres, tekst) == ("JPK_V7M", "2026-10", "Zawyżony podatek naliczony")
+    assert Decimal(str(nadplata)) == Decimal("10001")

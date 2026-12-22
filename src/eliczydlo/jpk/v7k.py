@@ -330,7 +330,11 @@ def generuj(
         wytworzenie = data_wytworzenia or zegar.teraz()
         # Nadpłatę niesie deklaracja kwartalna. Plik za miesiąc 1 lub 2 kwartału jej
         # nie zawiera, więc nie ma z czego liczyć progu.
-        nadplata = dane.kwartal_dane.p_53_nadwyzka_naliczonego if dane.z_deklaracja else Decimal(0)
+        nadplata = (
+            jpk_dane.nadplata_korekty(conn, okres, dane.kwartal_dane.p_51_do_zaplaty, kwartalny=True)
+            if dane.z_deklaracja and dane.cel_zlozenia == 2
+            else Decimal(0)
+        )
         kw_od, kw_do = podatki_postepowania.okres_kwartalu(okres)
         podatki_postepowania.sprawdz_korekty(
             conn,

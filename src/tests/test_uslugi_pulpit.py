@@ -97,6 +97,13 @@ def test_dane_pulpitu_wszystko_uzupelnione_brak_blokad(conn):
     assert wynik.miesiace_bez_wpisow == ()
 
 
+def test_nowy_podmiot_tylko_bez_zapisow_w_kazdym_roku(conn):
+    """Remanent 2026 wystarcza, żeby pusty rok 2027 nie był „pierwszym uruchomieniem”."""
+    assert uslugi_pulpit.dane_pulpitu(_cfg(), conn, 2027, dzisiaj=date(2027, 1, 2)).nowy_podmiot is True
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    assert uslugi_pulpit.dane_pulpitu(_cfg(), conn, 2027, dzisiaj=date(2027, 1, 2)).nowy_podmiot is False
+
+
 def test_dane_pulpitu_rok_inny_niz_dzisiaj_brak_luk(conn):
     cfg = _cfg()
     wynik = uslugi_pulpit.dane_pulpitu(conn=conn, cfg=cfg, rok=2025, dzisiaj=date(2026, 8, 26))

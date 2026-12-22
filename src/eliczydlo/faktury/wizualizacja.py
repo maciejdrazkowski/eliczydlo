@@ -403,7 +403,8 @@ class _Uklad:
         x_etykiety = _PRAWY - 64 * mm
         for i, (etykieta, wartosc) in enumerate((
             ("Data wystawienia", _data(d.data_wystawienia)),
-            ("Data sprzedaży", _data(d.data_sprzedazy)),
+            # Na zaliczce P_6 to dzień otrzymania zapłaty (art. 106e ust. 1 pkt 6 ustawy o VAT).
+            ("Data sprzedaży" if d.zaliczka is None else "Data otrzymania zapłaty", _data(d.data_sprzedazy)),
             ("Miejsce wystawienia", d.miejsce_wystawienia),
         )):
             yy = y - i * 5.5 * mm
@@ -563,6 +564,18 @@ class _Uklad:
             y -= 4.5 * mm
         return y
 
+    def _wartosc_zamowienia(self, y: float) -> float:
+        """Suma zamówienia pod tabelą zaliczki. Kafel obok pokazuje tylko otrzymaną zapłatę."""
+        c = self.c
+        sumy = podsumuj_pozycje(self.dane.pozycje, self.dane.data_sprzedazy)
+        c.setFont(_POGRUBIONA, 9)
+        c.setFillColor(_ATRAMENT)
+        c.drawString(_LEWY, y, "Wartość zamówienia")
+        c.drawRightString(
+            _PRAWY, y, f"netto {_kwota(sumy.netto)}, podatek {_kwota(sumy.vat)}, brutto {_kwota(sumy.brutto)} PLN"
+        )
+        return y - 4.5 * mm
+
     def _tabela(self, y: float) -> float:
         y = self._naglowek_tabeli(y)
         # Wiersze tabeli: (komórki, nazwa, podpis pod nazwą). Faktura
@@ -574,7 +587,13 @@ class _Uklad:
         for lp, poz in enumerate(pozycje, start=1):
             nazwa = simpleSplit(poz.nazwa, _ZWYKLA, 9, _SZEROKOSC_NAZWY) or [""]
             if self.dane.korekta is None:
-                wiersze.append((self._komorki(lp, poz, self.dane.data_sprzedazy), nazwa, None))
+                # Kwotę podatku pozycji zamówienia podaje się osobno (art. 106f ust. 1 pkt 4 ustawy o VAT).
+                podpis = (
+                    None
+                    if self.dane.zaliczka is None
+                    else f"kwota podatku {_kwota(poz.kwota_vat(self.dane.data_sprzedazy))} PLN"
+                )
+                wiersze.append((self._komorki(lp, poz, self.dane.data_sprzedazy), nazwa, podpis))
                 continue
             wiersze.append((
                 self._komorki(lp, poz, self.dane.data_sprzedazy),
@@ -621,9 +640,13 @@ class _Uklad:
         c.line(_LEWY, y - 2.2 * mm, _LEWY + szer, y - 2.2 * mm)
         y -= 7 * mm
         wiersze: list[tuple[str, str]] = []
-        if d.rachunek_iban:
+        # Zaliczka potwierdza zapłatę, która już wpłynęła: bez formy, terminu i rachunku do przelewu.
+        otrzymana = d.zaliczka is not None and d.korekta is None
+        if otrzymana:
+            wiersze.append(("Zapłata", "otrzymana"))
+        elif d.rachunek_iban:
             wiersze.append(("Forma płatności", "przelew"))
-        if d.termin_platnosci is not None:
+        if d.termin_platnosci is not None and not otrzymana:
             termin = _data(d.termin_platnosci)
             dni = (d.termin_platnosci - d.data_wystawienia).days
             if dni > 0:
@@ -644,19 +667,20 @@ class _Uklad:
         # NIGDY "nie było" — PDF musi to powiedzieć wprost, nie zostawić
         # pustej linijki i nie dopisać rachunku, którego zapisany wiersz nie
         # ma (przedruk starej faktury nie ma prawa wiedzieć więcej niż ona).
-        c.setFont(_ZWYKLA, 8.5)
-        c.setFillColor(_SZARY)
-        c.drawString(_LEWY, y, "Numer rachunku")
-        y -= 5.2 * mm
-        c.setFillColor(_ATRAMENT)
-        if d.rachunek_iban:
+        if not otrzymana:
+            c.setFont(_ZWYKLA, 8.5)
+            c.setFillColor(_SZARY)
+            c.drawString(_LEWY, y, "Numer rachunku")
+            y -= 5.2 * mm
+            c.setFillColor(_ATRAMENT)
+        if d.rachunek_iban and not otrzymana:
             c.setFont(_POGRUBIONA, 10.5)
             c.drawString(_LEWY, y, _rachunek(d.rachunek_iban))
             y -= 4.4 * mm
             if d.rachunek_bank:
                 c.setFillColor(_SZARY)
                 y = self._akapit(c, _LEWY, y, d.rachunek_bank, _ZWYKLA, 8.5, szer, 4 * mm)
-        else:
+        elif not otrzymana:
             y = self._akapit(
                 c, _LEWY, y, "nie zapisano (faktura sprzed wprowadzenia tego pola)",
                 _ZWYKLA, 9, szer, 4.2 * mm,
@@ -752,7 +776,7 @@ class _Uklad:
         # Korekta: kwota to RÓŻNICA (P_15 korekty) — dodatnia to dopłata
         # nabywcy, ujemna to zwrot. Na kafelku stoi wartość bezwzględna z
         # nazwą kierunku, żeby „-369,00 do zapłaty” nie wymagało tłumaczenia.
-        etykieta_kwoty, kwota = "DO ZAPŁATY", d.brutto
+        etykieta_kwoty, kwota = "DO ZAPŁATY" if d.zaliczka is None else "OTRZYMANA ZAPŁATA", d.brutto
         if d.korekta is not None:
             etykieta_kwoty = "DO ZWROTU" if d.brutto < 0 else "DO DOPŁATY"
             kwota = abs(d.brutto)
@@ -830,7 +854,10 @@ class _Uklad:
             y = self._dane_korekty(y - 10 * mm)
         if self.dane.rozliczone_zaliczki:
             y = self._zaliczki_rozliczone(y - 10 * mm)
-        y = self._tabela(y - 11 * mm) - 10 * mm
+        y = self._tabela(y - 11 * mm)
+        if self.dane.zaliczka is not None and self.dane.korekta is None:
+            y = self._wartosc_zamowienia(y - 6 * mm)
+        y -= 10 * mm
         robocze = canvas.Canvas(BytesIO(), pagesize=A4, initialFontName=_ZWYKLA)
         if self._podsumowanie(robocze, y) < _GORA_STREFY_KSEF:
             self._nowa_strona()

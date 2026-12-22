@@ -395,6 +395,7 @@ def test_baza_pusta_pokazuje_pusty_stan_mimo_terminow_kalendarzowych(qtbot):
             blokady=(),
             automat_pobierania=None,
             rodzaj_ksiegi="kpir",
+            nowy_podmiot=True,
         )
     )
 
@@ -442,6 +443,33 @@ def test_baza_niepusta_nie_pokazuje_pustego_stanu(qtbot):
     # patrz uzasadnienie w teście wyżej.
     assert ekran._stos_tresci.currentWidget() is not ekran._pusty_stan
     assert not ekran._pusty_stan.isVisibleTo(ekran)
+
+
+def test_pusty_rok_dzialajacej_firmy_pokazuje_zaleglosci_a_stopka_ich_nie_przeczy(qtbot):
+    """2 stycznia nie ma jeszcze remanentu ani wpisu 2027, a DRA za listopad 2026 jest po terminie:
+    ekran pokazuje treść, a stopka liczy zaległość."""
+    from eliczydlo.kpir.stan import StanKsiegi
+    from eliczydlo.uslugi.pulpit import DanePulpitu
+    from eliczydlo.uslugi.zaleglosci import Nieustalone, Zaleglosci
+
+    ekran = EkranPulpit()
+    qtbot.addWidget(ekran)
+
+    ekran.pokaz_dane(
+        DanePulpitu(
+            rok=2027,
+            stan=StanKsiegi(rok=2027, remanent_istnieje=False, miesiace=()),
+            terminy=(),
+            miesiace_bez_wpisow=(),
+            blokady=(),
+            automat_pobierania=None,
+            rodzaj_ksiegi="kpir",
+            zaleglosci=Zaleglosci(na_dzien=date(2027, 1, 2), pozycje=(), nie_sprawdzono=(Nieustalone("2026-11", "ZUS DRA", "brak danych"),)),
+        )
+    )
+
+    assert ekran._stos_tresci.currentWidget() is not ekran._pusty_stan
+    assert ekran.pigulka_stopki.text() == "1 do sprawdzenia"
 
 
 def test_kazdy_krok_procesu_prowadzi_do_istniejacego_ekranu(qtbot, tmp_path):

@@ -112,6 +112,7 @@ from eliczydlo.dokumenty.umowy import RODZAJE as RODZAJE_UMOW
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.formularz_zapisu import FormularzZapisu, Pole
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     Karta,
@@ -368,6 +369,8 @@ class EkranDokumenty(QWidget):
             "i niczego nie wysyła."
         )
         self._przycisk_teka.clicked.connect(self._teka)
+        # W trybie zdalnym ZIP leży na serwerze: panel pobiera go i otwiera, jak w innych ekranach.
+        self._panel_teki = PanelPlikowSerwera(watek, self, nazwa_rodzaju="teka dla księgowej")
 
         pasek_okres = QHBoxLayout()
         pasek_okres.addWidget(QLabel("Okres:"))
@@ -510,6 +513,7 @@ class EkranDokumenty(QWidget):
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._naglowek)
         uklad.addLayout(pasek_okres)
+        uklad.addWidget(self._panel_teki)
         uklad.addWidget(self._pusty_stan)
         uklad.addWidget(karta_bramka)
         uklad.addWidget(karta_lezace)
@@ -1035,10 +1039,11 @@ class EkranDokumenty(QWidget):
         )
 
     def _pokaz_wynik_teki(self, wynik) -> None:
+        self._panel_teki.ustaw_pliki([wynik.sciezka_zip])
         braki = "".join(f"\n  brak: {b}" for b in wynik.braki)
         QMessageBox.information(
             self,
             "Teka dla księgowej",
-            f"Gotowa: {wynik.sciezka_zip}\n"
+            f"Gotowa: {opis_pliku(wynik.sciezka_zip, tryb_zdalny=self._watek.tryb_zdalny)}\n"
             f"Plików w ZIP: {len(wynik.pliki)} (ze spisem SHA-256).{braki}",
         )

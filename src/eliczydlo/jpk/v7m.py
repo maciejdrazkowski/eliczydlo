@@ -651,9 +651,12 @@ def generuj(
             cel_zlozenia=dane.cel_zlozenia,
             na_dzien=wytworzenie.date(),
         )
+        nadplata = (
+            jpk_dane.nadplata_korekty(conn, okres, dane.p_51_do_zaplaty) if dane.cel_zlozenia == 2 else Decimal(0)
+        )
         tekst_uzasadnienia = podatki_korekta.sprawdz(
             cel_zlozenia=dane.cel_zlozenia,
-            nadplata=dane.p_53_nadwyzka_naliczonego,
+            nadplata=nadplata,
             uzasadnienie=uzasadnienie,
             na_dzien=wytworzenie.date(),
         )
@@ -710,7 +713,7 @@ def generuj(
                 conn,
                 rodzaj="JPK_V7M",
                 okres=okres,
-                nadplata=dane.p_53_nadwyzka_naliczonego,
+                nadplata=nadplata,
                 uzasadnienie=tekst_uzasadnienia,
             )
 

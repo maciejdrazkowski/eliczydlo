@@ -81,6 +81,22 @@ class DanePulpitu:
     #: znaczy „nie liczono” (struktura zbudowana ręcznie), nie „nic nie
     #: zalega”; `dane_pulpitu` wypełnia zawsze.
     zaleglosci: uslugi_zaleglosci.Zaleglosci | None = None
+    #: Baza bez żadnego zapisu w żadnym roku (`_nowy_podmiot`). Pusty wybrany rok tego nie znaczy: na
+    #: początku stycznia działająca firma nie ma jeszcze remanentu ani wpisu, a ryczałtowiec nie ma ich wcale.
+    nowy_podmiot: bool = False
+
+    @property
+    def do_sprawdzenia(self) -> int:
+        """Ile rzeczy wymaga uwagi: jedna liczba dla stopki okna i strony. Zero pozwala napisać, że nic
+        nie wymaga uwagi, więc liczy się tu też wszystko po terminie i wszystko, czego nie ustalono."""
+        return (
+            len(self.blokady)
+            + len(self.miesiace_bez_wpisow)
+            + (1 if self.automat_pobierania else 0)
+            + (1 if self.terminy_uwaga else 0)
+            + (len(self.zaleglosci.pozycje) if self.zaleglosci is not None else 0)
+            + len(self.zaleglosci_nie_ustalono)
+        )
 
     @property
     def zaleglosci_nie_ustalono(self) -> tuple[str, ...]:
@@ -93,6 +109,14 @@ class DanePulpitu:
             f"Nie ustalono za {n.okres}: {n.powod}"
             for n in self.zaleglosci.nie_sprawdzono
         )
+
+
+def _nowy_podmiot(conn: sqlite3.Connection) -> bool:
+    """Czy w bazie nie ma jeszcze żadnego zapisu ksiąg ani faktury, w żadnym roku i w żadnym torze."""
+    return not any(
+        conn.execute(f"SELECT 1 FROM {tabela} LIMIT 1").fetchone()
+        for tabela in ("remanent", "kpir_wpis", "ryczalt_przychod", "dekret", "faktura_sprzedazy", "faktura_zakupu")
+    )
 
 
 def _zaleglosci_izolowane(
@@ -309,4 +333,5 @@ def dane_pulpitu(
         rodzaj_ksiegi=rodzaj_ksiegi,
         terminy_uwaga=terminy_uwaga,
         zaleglosci=_zaleglosci_izolowane(cfg, conn, dzisiaj),
+        nowy_podmiot=_nowy_podmiot(conn),
     )

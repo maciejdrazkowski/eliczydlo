@@ -31,6 +31,7 @@ from eliczydlo.gui.screens import remanenty as remanenty_modul
 from eliczydlo.gui.screens import rozliczenie_roczne as rozliczenie_modul
 from eliczydlo.gui.screens import sprawozdanie as sprawozdanie_modul
 from eliczydlo.gui.screens import vat_jpk as vat_jpk_modul
+from eliczydlo.gui.screens.dokumenty import EkranDokumenty
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.screens.remanenty import EkranRemanenty
 from eliczydlo.gui.screens import sme as sme_modul
@@ -202,6 +203,15 @@ def test_upo_edeklaracji_ma_przycisk_pobrania_tylko_gdy_bramka_je_wydala(qtbot, 
     )
     ekran._pokaz_wynik_edeklaracji(odrzucone)
     assert ekran._panel_upo.isHidden()
+
+
+def test_teka_dla_ksiegowej_ma_przycisk_pobrania(qtbot, okno, otwarte):
+    ekran = _ekran(qtbot, EkranDokumenty, okno, ze_stanem=False)
+    teka = _plik_serwera(okno, "2026", "teka", "teka-ksiegowa-2026-11.zip", tresc=b"PK teka")
+
+    ekran._pokaz_wynik_teki(SimpleNamespace(sciezka_zip=teka, pliki=("a.pdf",), braki=()))
+
+    _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_teki, teka, b"PK teka")
 
 
 # --- VAT i JPK ---------------------------------------------------------------

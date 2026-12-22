@@ -773,8 +773,9 @@ def wyslij_v7m_i_zapisz(
         status = "przetworzone" if wynik.przetworzone else "wyslane"
         with transakcja(conn):
             conn.execute(
-                "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, sciezka_upo) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, "
+                "sciezka_upo, p_51_do_zaplaty) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT p_51_do_zaplaty FROM jpk_v7m_deklaracja WHERE okres = ?))",
                 (
                     okres,
                     tryb_autoryzacji,
@@ -783,6 +784,7 @@ def wyslij_v7m_i_zapisz(
                     wynik.numer_referencyjny,
                     wynik.upo_ref,
                     str(sciezka_upo) if sciezka_upo else None,
+                    okres,
                 ),
             )
             conn.execute(
@@ -957,8 +959,9 @@ def wyslij_v7k_i_zapisz(
         status = "przetworzone" if wynik.przetworzone else "wyslane"
         with transakcja(conn):
             conn.execute(
-                "INSERT INTO jpk_v7k_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, sciezka_upo) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO jpk_v7k_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, "
+                "sciezka_upo, p_51_do_zaplaty) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT p_51_do_zaplaty FROM jpk_v7k_deklaracja WHERE okres = ?))",
                 (
                     okres,
                     tryb_autoryzacji,
@@ -967,6 +970,7 @@ def wyslij_v7k_i_zapisz(
                     wynik.numer_referencyjny,
                     wynik.upo_ref,
                     str(sciezka_upo) if sciezka_upo else None,
+                    okres,
                 ),
             )
             conn.execute(

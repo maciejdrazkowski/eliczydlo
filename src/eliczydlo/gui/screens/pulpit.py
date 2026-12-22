@@ -689,17 +689,9 @@ class EkranPulpit(QWidget):
         self._pokaz_kafelki(dane)
         self._pokaz_stopke(dane)
 
-        # Stan 3 wyłącznie gdy oba są prawdziwie puste — nie samo
-        # `miesiace_bez_wpisow` (to pole jest puste też dla lat innych niż
-        # bieżący, patrz `_pokaz_kafelki`, i puste twierdzenie z tego
-        # powodu nie znaczy „świeża baza"). `dane.terminy` CELOWO nie
-        # wchodzi do warunku: `uslugi.pulpit` liczy je z
-        # KALENDARZA (`terminarz.model.najblizsze`, reguły cykliczne ZUS/
-        # PIT/VAT), nie z bazy — świeża instalacja ma je od razu, więc
-        # warunek z `terminy` nigdy by się nie spełnił i `PustyStan` byłby
-        # martwym kodem.
-        baza_pusta = not dane.stan.remanent_istnieje and not dane.stan.miesiace
-        self._stos_tresci.setCurrentIndex(1 if baza_pusta else 0)
+        # Stan 3 rozstrzyga usługa na całej bazie. Pusty wybrany rok to za mało: zasłoniłby terminy i zaległości
+        # działającej firmy na początku roku. Terminy tu nie wchodzą, bo z kalendarza ma je też świeża instalacja.
+        self._stos_tresci.setCurrentIndex(1 if dane.nowy_podmiot else 0)
 
     def _pokaz_kafelki(self, dane: DanePulpitu) -> None:
         """Cztery wielkości, każda GOTOWA w `DanePulpitu` — ani jednego
@@ -781,13 +773,8 @@ class EkranPulpit(QWidget):
         self._rok_stopki = dane.rok
         self._blad_stopki = False
         self._napisz_zrodlo()
-        if dane.blokady or dane.miesiace_bez_wpisow or dane.automat_pobierania:
-            ile = (
-                len(dane.blokady)
-                + len(dane.miesiace_bez_wpisow)
-                + (1 if dane.automat_pobierania else 0)
-            )
-            self.pigulka_stopki.ustaw("wymaga-uwagi", f"{ile} do sprawdzenia")
+        if dane.do_sprawdzenia:
+            self.pigulka_stopki.ustaw("wymaga-uwagi", f"{dane.do_sprawdzenia} do sprawdzenia")
         else:
             self.pigulka_stopki.ustaw("zakonczono", "Nic nie wymaga uwagi")
 
