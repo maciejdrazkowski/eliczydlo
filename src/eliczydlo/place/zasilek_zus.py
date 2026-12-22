@@ -20,7 +20,7 @@ _KOLUMNY = (
     "pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku, dziecko_do_2_lat, wniosek_30a_data, data_porodu, "
     "pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego, przyczyna_100, dni_czesci_drugiego_rodzica, "
     "wymiar_pracy, nie_wykorzystano_urlopu_rodzicielskiego, wyrownanie_do_100, wyrownanie_macierzynskiego, "
-    "podstawa_wymiaru"
+    "podstawa_wymiaru, wyrownanie_miesiac_naleznosci"
 )
 
 
@@ -65,6 +65,8 @@ class ZasilekZus:
     wyrownanie_macierzynskiego: Decimal | None
     #: Podstawa wymiaru przyjęta przy powstaniu niezdolności (art. 36 ust. 1, art. 43); None, gdy ZUS wypłaca zasiłek.
     podstawa_wymiaru: Decimal | None
+    #: Miesiąc listy, na którą wchodzi wyrównanie tego zasiłku (art. 31 ust. 4); None, gdy wyrównania nie ma.
+    wyrownanie_miesiac_naleznosci: str | None
 
 
 def _z_wiersza(w: tuple) -> ZasilekZus:
@@ -92,6 +94,7 @@ def _z_wiersza(w: tuple) -> ZasilekZus:
         wyrownanie_do_100=None if w[20] is None else bool(w[20]),
         wyrownanie_macierzynskiego=None if w[21] is None else Decimal(w[21]),
         podstawa_wymiaru=None if w[22] is None else Decimal(w[22]),
+        wyrownanie_miesiac_naleznosci=w[23],
     )
 
 
@@ -247,6 +250,32 @@ def wstaw_wniosek(
         (umowa_id, data_porodu.isoformat(), miesiac_naleznosci, zasilek_id),
     )
     return int(kursor.lastrowid or 0)
+
+
+def wniosek_z_wpisu(conn: sqlite3.Connection, zasilek_id: int) -> WniosekWyrownania | None:
+    """Wniosek o wyrównanie zapisany z tym wpisem 311, albo None."""
+    w = conn.execute(
+        f"SELECT {_KOLUMNY_WNIOSKU} FROM wniosek_wyrownania_macierzynskiego WHERE zasilek_id = ?",
+        (zasilek_id,),
+    ).fetchone()
+    return None if w is None else _z_wniosku(w)
+
+
+def wyczysc_wyrownanie(
+    conn: sqlite3.Connection, *, umowa_id: int, miesiac_naleznosci: str, data_porodu: date
+) -> None:
+    """Zdejmuje wyrównanie z zasiłków 311 pierwszego roku, które wniosek za `data_porodu` wpisał na listę
+    `miesiac_naleznosci`. Wołający ma transakcję i sprawdził, że na liście nie ma pozycji tej umowy."""
+    conn.execute(
+        "UPDATE nieobecnosc_zus_rsa SET wyrownanie_macierzynskiego = NULL, wyrownanie_miesiac_naleznosci = NULL "
+        "WHERE umowa_placowa_id = ? AND wyrownanie_miesiac_naleznosci = ? AND kod_swiadczenia = '311' "
+        "AND data_porodu = ?",
+        (umowa_id, miesiac_naleznosci, data_porodu.isoformat()),
+    )
+
+
+def usun_wniosek(conn: sqlite3.Connection, wniosek_id: int) -> None:
+    conn.execute("DELETE FROM wniosek_wyrownania_macierzynskiego WHERE id = ?", (wniosek_id,))
 
 
 def wyrownania_w_miesiacu(conn: sqlite3.Connection, miesiac_naleznosci: str) -> tuple[tuple[int, Decimal], ...]:

@@ -1115,6 +1115,80 @@ def test_wniosek_bez_zasilku_311_w_miesiacu_idzie_na_liste_miesiaca_wniosku(tmp_
     assert conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0] == 1
 
 
+def _wpis_z_wnioskiem_na_grudzien(cfg, conn, kontekst, umowa_id: int) -> None:
+    # 311 art. 30a za listopad 2026 (poród 20.11.2025, zatwierdzona lista listopada), potem 311 za grudzień z wnioskiem:
+    # wyrównanie 798,18 (4314,50 × 30 × 0,185 / 30) idzie na listę grudnia 2026 i jest na wpisie grudnia.
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowa_id,
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa_id, "5000.00")])
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowa_id,
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            miesiac_naleznosci="2026-12",
+            okres_od_tekst="2026-12-01",
+            okres_do_tekst="2026-12-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+            wyrownanie_do_100=True,
+        ),
+    )
+
+
+def test_usuniecie_wpisu_z_wnioskiem_cofa_wyrownanie(tmp_path, conn, kontekst):
+    # Wpis grudnia z wnioskiem znika razem z wnioskiem; wyrównanie 798,18 schodzi z zasiłku listopada (zostaje NULL)
+    # i nie ma go w sumie za grudzień. Lista grudnia nie istnieje, więc nic nie blokuje.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    _wpis_z_wnioskiem_na_grudzien(cfg, conn, kontekst, umowy[0])
+    id_grudnia = conn.execute("SELECT id FROM nieobecnosc_zus_rsa WHERE miesiac_naleznosci = '2026-12'").fetchone()[0]
+    uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=id_grudnia)
+    assert conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci FROM nieobecnosc_zus_rsa"
+    ).fetchall() == [(None, None)]
+    assert uslugi_place._zasilek_macierzynski_umowy(conn, umowy[0], "2026-12") == Decimal("0")
+
+
+def test_wyrownanie_na_zatwierdzonej_liscie_nie_znika_gdy_usuwa_sie_wpis_z_wnioskiem(tmp_path, conn, kontekst):
+    # Lista grudnia zatwierdzona z pozycją umowy: wyrównanie 798,18 jest w tej pozycji (3516,32 + 798,18 = 4314,50).
+    # Usunięcie wpisu z wnioskiem odmawia: wpis, wniosek i kwota zostają bez zmian.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    _wpis_z_wnioskiem_na_grudzien(cfg, conn, kontekst, umowy[0])
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
+    id_grudnia = conn.execute("SELECT id FROM nieobecnosc_zus_rsa WHERE miesiac_naleznosci = '2026-12'").fetchone()[0]
+    with pytest.raises(NieprawidloweDaneError, match="na liście") as blad:
+        uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=id_grudnia)
+    assert blad.value.kod == "place.zasilek"
+    assert conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0] == 1
+    assert conn.execute(
+        "SELECT wyrownanie_macierzynskiego FROM nieobecnosc_zus_rsa WHERE miesiac_naleznosci = '2026-11'"
+    ).fetchone() == ("798.18",)
+    zasilek_listy = conn.execute(
+        "SELECT p.zasilek_platnika FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.miesiac_naleznosci = '2026-12' AND p.umowa_placowa_id = ?",
+        (umowy[0],),
+    ).fetchone()[0]
+    assert Decimal(zasilek_listy) == Decimal("4314.50")
+
+
 def test_311_wyrownanie_przed_pierwszym_rokiem_zycia_odmawia_bez_wiersza(tmp_path, conn, kontekst):
     # Poród 1.06.2026: pierwszy rok kończy się 1.06.2027, a zasiłek jest w listopadzie 2026. Wyrównanie wcześniej odmawia.
     cfg = _cfg(tmp_path)

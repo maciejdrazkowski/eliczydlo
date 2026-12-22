@@ -3965,14 +3965,37 @@ def _zlozona_dra_niosaca(conn: sqlite3.Connection, miesiac: str) -> str | None:
 
 def _powod_usuniecia_zasilku(conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> str:
     """Pusty napis, gdy zasiłek wolno usunąć; inaczej powód odmowy. Złożona DRA, która niesie
-    zasiłek, zostaje nietknięta: usunięcie zmieniłoby jej sumy po złożeniu."""
+    zasiłek, zostaje nietknięta: usunięcie zmieniłoby jej sumy po złożeniu. Wyrównanie do 100 % na zasiłku
+    (tym, który wyrównuje, albo wpisanym z wnioskiem) zdejmuje się tylko, gdy jego lista nie ma pozycji umowy."""
     okres = _zlozona_dra_niosaca(conn, zasilek.miesiac_naleznosci)
-    if okres is None:
-        return ""
-    return (
-        f"DRA za {okres} jest już złożona (rejestr złożeń) i niesie zasiłek za "
-        f"{zasilek.miesiac_naleznosci}. Złożona deklaracja zostaje bez zmian."
-    )
+    if okres is not None:
+        return (
+            f"DRA za {okres} jest już złożona (rejestr złożeń) i niesie zasiłek za "
+            f"{zasilek.miesiac_naleznosci}. Złożona deklaracja zostaje bez zmian."
+        )
+    if zasilek.wyrownanie_miesiac_naleznosci is not None:
+        powod = _powod_zmiany_wyrownania(conn, zasilek.umowa_id, zasilek.wyrownanie_miesiac_naleznosci)
+        if powod:
+            return powod
+    wniosek = place_zasilek_zus.wniosek_z_wpisu(conn, zasilek.id)
+    if wniosek is not None:
+        return _powod_zmiany_wyrownania(conn, wniosek.umowa_id, wniosek.miesiac_naleznosci)
+    return ""
+
+
+def _powod_zmiany_wyrownania(conn: sqlite3.Connection, umowa_id: int, miesiac: str) -> str:
+    """Pusty napis, gdy wyrównanie za `miesiac` wolno zdjąć. Umowa z pozycją na liście tego miesiąca ma wyrównanie
+    wliczone w pozycję, więc zdjęcie byłoby rozbieżne z listą, zatwierdzoną czy roboczną (wyrównanie z zatwierdzonej
+    listy nie znika). Złożona DRA za ten miesiąc też blokuje zmianę, bo niesie wyrównanie."""
+    if lista_plac.umowa_ma_pozycje_w_miesiacu(conn, umowa_id, miesiac):
+        return (
+            f"Wyrównanie do 100 % (art. 31 ust. 4) za {miesiac} jest już na liście umowy nr {umowa_id}, "
+            "wliczone w jej pozycję. Zatwierdzona lista je niesie i nie znika. Najpierw usuń pozycję tej umowy z listy."
+        )
+    okres = _zlozona_dra_niosaca(conn, miesiac)
+    if okres is not None:
+        return f"DRA za {okres} jest już złożona i niesie wyrównanie za {miesiac}. Złożona deklaracja zostaje bez zmian."
+    return ""
 
 
 def _powod_usuniecia_nieobecnosci_listy(
@@ -4211,7 +4234,17 @@ def usun_nieobecnosc_zus_rsa(
     powod = _powod_usuniecia_zasilku(conn, zasilek)
     if powod:
         raise NieprawidloweDaneError(powod, kod="place.zasilek")
+    wniosek = place_zasilek_zus.wniosek_z_wpisu(conn, nieobecnosc_id)
     with operacja(conn, kontekst), transakcja(conn):
+        if wniosek is not None:
+            # Wpis, z którym zapisano wniosek, cofa wyrównanie: zdejmuje je z zasiłków, które wniosek objął.
+            place_zasilek_zus.wyczysc_wyrownanie(
+                conn,
+                umowa_id=wniosek.umowa_id,
+                miesiac_naleznosci=wniosek.miesiac_naleznosci,
+                data_porodu=wniosek.data_porodu,
+            )
+            place_zasilek_zus.usun_wniosek(conn, wniosek.id)
         place_zasilek_zus.usun(conn, nieobecnosc_id)
         dziennik.zapisz(
             conn,
@@ -4224,9 +4257,16 @@ def usun_nieobecnosc_zus_rsa(
                 "kod_swiadczenia": zasilek.kod_swiadczenia,
                 "okres_od": zasilek.okres_od.isoformat(),
                 "okres_do": zasilek.okres_do.isoformat(),
+                "wniosek_wyrownania_cofniety": None if wniosek is None else wniosek.id,
             },
         )
-    for okres in sorted(_okresy_dra_niosace_zasilek(conn, zasilek.miesiac_naleznosci)):
+    miesiace_dra = {zasilek.miesiac_naleznosci}
+    if wniosek is not None:
+        miesiace_dra.add(wniosek.miesiac_naleznosci)
+    okresy_dra: set[str] = set()
+    for miesiac in miesiace_dra:
+        okresy_dra |= _okresy_dra_niosace_zasilek(conn, miesiac)
+    for okres in sorted(okresy_dra):
         oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
 
 
