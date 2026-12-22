@@ -1200,3 +1200,31 @@ def test_odmowa_dezaktywacji_z_okna_zdejmuje_zaslone_i_zostawia_przyciski(qtbot,
     assert ekran._przycisk_dezaktywuj.isEnabled()
     assert ekran._przycisk_historia.isEnabled()
     assert _wiersze_bazy(sciezka_bazy, "SELECT aktywny FROM ubezpieczony") == [(1,)]
+
+
+def test_przywrocenie_osoby_z_okna_wraca_do_aktywnych(qtbot, watek_okna):
+    """Uwaga 2: przycisk „Przywróć osobę…” przy nieaktywnej osobie idzie tą samą usługą co CLI i strona.
+    Po przywróceniu wiersz w bazie ma `aktywny = 1`, a przycisk przywracania znika.
+
+    MUTACJA: usuń `_POL_PRZYWROC_OSOBE` z krotki `router.zarejestruj` w `gui/screens/profile_ubezpieczeniowe.py`
+    — przywrócenie zostaje bez obsługi błędu i zasłona nie zejdzie przy odmowie."""
+    cfg, watek, sciezka_bazy = watek_okna
+    conn = db.polacz(sciezka_bazy)
+    try:
+        osoba = _zapisz_osobe_wprost(conn)
+        conn.execute("UPDATE ubezpieczony SET aktywny = 0 WHERE id = ?", (osoba,))
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._przycisk_przywroc.isEnabled(), timeout=5000)
+    assert not ekran._przycisk_dezaktywuj.isEnabled()
+
+    ekran._przywroc_osobe()
+
+    qtbot.waitUntil(lambda: _wiersze_bazy(sciezka_bazy, "SELECT aktywny FROM ubezpieczony") == [(1,)], timeout=5000)
+    qtbot.waitUntil(lambda: ekran._zaslona.isHidden(), timeout=5000)
+    qtbot.waitUntil(lambda: not ekran._przycisk_przywroc.isEnabled(), timeout=5000)
