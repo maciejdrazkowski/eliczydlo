@@ -1081,6 +1081,17 @@ def zfss_dobrowolny(conn: sqlite3.Connection) -> bool:
     return wiersz is not None and int(wiersz[0]) == 1
 
 
+def niepelnosprawni_ze_stopniem_w_okresie(conn: sqlite3.Connection, pierwszy: date, ostatni: date) -> int:
+    """Ile osób ze znacznikiem w stopniu znacznym albo umiarkowanym przypada na jakikolwiek dzień okresu."""
+    return int(
+        conn.execute(
+            "SELECT COUNT(DISTINCT ubezpieczony_id) FROM znacznik_niepelnosprawnosci "
+            "WHERE stopien IN ('znaczny', 'umiarkowany') AND od <= ? AND (do IS NULL OR do >= ?)",
+            (ostatni.isoformat(), pierwszy.isoformat()),
+        ).fetchone()[0]
+    )
+
+
 def fep_w_roku(conn: sqlite3.Connection, rok: int) -> int:
     """Ile osób ma znacznik FEP (prace w szczególnych warunkach), którego okres przecina `rok`."""
     return int(

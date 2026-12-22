@@ -14901,6 +14901,8 @@ def _polecenie_place_pfron_zestawienie(args: argparse.Namespace) -> int:
     print(f"Brakujące etaty do 6 %: {wplata.brakujace_etaty}")
     print(f"Przeciętne wynagrodzenie (kwartał, art. 2 pkt 4): {wplata.przecietne_wynagrodzenie} zł")
     print(f"Kwota wpłaty (DEK-I-0): {wplata.kwota} zł")
+    if wplata.zastrzezenie:
+        print(f"Zastrzeżenie: {wplata.zastrzezenie}")
     return 0
 
 

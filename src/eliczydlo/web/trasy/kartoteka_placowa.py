@@ -839,6 +839,7 @@ def _opis_pfron_strona(wplata: WplataPfron) -> str:
         f"Etaty zatrudnienia {wplata.etaty_zatrudnienia}, wyłączone {wplata.wylaczone_etaty} "
         f"(z nich z orzeczeniem {wplata.wylaczone_z_orzeczeniem}), osób niepełnosprawnych "
         f"{wplata.etaty_niepelnosprawnych}, brakujące do 6 % {wplata.brakujace_etaty}."
+        + (f" Zastrzeżenie: {wplata.zastrzezenie}." if wplata.zastrzezenie else "")
     )
 
 

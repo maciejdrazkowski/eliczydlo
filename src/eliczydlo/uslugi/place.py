@@ -6716,6 +6716,7 @@ def zestawienie_pfron(
         wylaczone_z_orzeczeniem=_etaty_wylaczone_z_orzeczeniem(
             okres, etaty_wylaczone_z_orzeczeniem, zatrudnienie, wylaczone, niepelnosprawni, pierwszy
         ),
+        niepelnosprawni_ze_stopniem=kartoteka.niepelnosprawni_ze_stopniem_w_okresie(conn, pierwszy, ostatni),
     )
 
 

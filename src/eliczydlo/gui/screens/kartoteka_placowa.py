@@ -665,6 +665,7 @@ def _opis_pfron(wplata: WplataPfron) -> str:
         f"(z nich z orzeczeniem: {wplata.wylaczone_z_orzeczeniem}), niepełnosprawnych: {wplata.etaty_niepelnosprawnych}, "
         f"brakujące do 6 %: {wplata.brakujace_etaty}\n"
         f"Przeciętne wynagrodzenie: {wplata.przecietne_wynagrodzenie} zł"
+        + (f"\nZastrzeżenie: {wplata.zastrzezenie}" if wplata.zastrzezenie else "")
     )
 
 

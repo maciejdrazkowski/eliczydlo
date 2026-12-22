@@ -44,6 +44,9 @@ class WplataPfron:
     wylaczone_etaty: Decimal = Decimal("0")
     #: Z tych wyłączonych etatów te osób z orzeczeniem (urlop bezpłatny). Wychodzą też z licznika niepełnosprawnych.
     wylaczone_z_orzeczeniem: Decimal = Decimal("0")
+    #: Zastrzeżenie, gdy program nie zna schorzeń szczególnych (art. 21 ust. 4 ustawy o rehabilitacji), a są osoby
+    #: w stopniu znacznym albo umiarkowanym, które mogą je mieć. Pusty, gdy takich osób nie ma.
+    zastrzezenie: str = ""
 
 
 def wymaga_wylaczen(etaty_zatrudnienia: Decimal, dzien: date) -> bool:
@@ -66,6 +69,7 @@ def oblicz(
     dzien: date,
     wylaczone_etaty: Decimal = Decimal("0"),
     wylaczone_z_orzeczeniem: Decimal = Decimal("0"),
+    niepelnosprawni_ze_stopniem: int = 0,
 ) -> WplataPfron:
     """Wpłata za `okres` (RRRR-MM). `dzien` wybiera wartości z rejestru: pierwszy dzień miesiąca,
     bo kwartalny komunikat GUS wchodzi od pierwszego dnia miesiąca. Brak wartości z rejestru
@@ -116,6 +120,19 @@ def oblicz(
         powod_braku="",
         wylaczone_etaty=wylaczone_etaty,
         wylaczone_z_orzeczeniem=wylaczone_z_orzeczeniem,
+        zastrzezenie=_zastrzezenie_schorzen(niepelnosprawni_ze_stopniem),
+    )
+
+
+def _zastrzezenie_schorzen(ze_stopniem: int) -> str:
+    """Wzór DEK-I-0 (poz. 32) liczy osobę ze schorzeniem szczególnym w stopniu znacznym trzy razy, a w umiarkowanym
+    dwa razy (poz. 20 i 22). Program tych schorzeń nie zapisuje, więc kwota zakłada, że ich nie ma: przy osobach
+    ze stopniem wpis to zastrzeżenie, a nie cicha kwota."""
+    if ze_stopniem == 0:
+        return ""
+    return (
+        f"program nie zna schorzeń szczególnych (art. 21 ust. 4 ustawy o rehabilitacji) u {ze_stopniem} os. ze stopniem "
+        "znacznym albo umiarkowanym; jeśli któraś ma takie schorzenie, wpłata jest za wysoka (poz. 32 DEK-I-0 liczy ją 3 albo 2 razy)"
     )
 
 

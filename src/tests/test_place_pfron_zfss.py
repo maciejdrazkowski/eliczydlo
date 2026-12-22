@@ -628,3 +628,23 @@ def test_zfss_przy_znaczniku_fep_odmawia_kwoty(tmp_path, conn, kontekst):
     with pytest.raises(NieprawidloweDaneError, match="FEP") as blad:
         uslugi_place.zestawienie_zfss(conn, 2026, dzisiaj=date(2026, 3, 10))
     assert blad.value.kod == "place.zfss_fep"
+
+
+def test_zestawienie_pfron_osoba_w_stopniu_znacznym_zastrzega_schorzenia(tmp_path, conn, kontekst):
+    """30 etatów, jedna osoba z orzeczeniem w stopniu znacznym. Kwota 3030 zł (0,8 etatu) zostaje, ale z zastrzeżeniem:
+    program nie zna schorzeń szczególnych, a DEK-I-0 (poz. 32) liczy taką osobę trzy razy, więc wpłata może być za wysoka."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 30)
+    uslugi_place.zapisz_znacznik_niepelnosprawnosci(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel_tekst=_pesel_nr(1),
+        stopien_tekst="znaczny",
+        od_tekst="2026-01-01",
+        do_tekst=None,
+        podstawa="orzeczenie testowe 1",
+    )
+    wynik = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0", etaty_wylaczone_z_orzeczeniem=None)
+    assert wynik.kwota == Decimal("3030")
+    assert "schorzeń szczególnych" in wynik.zastrzezenie
