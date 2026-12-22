@@ -389,7 +389,7 @@ def test_a3_wydruk_stycznia_nie_ma_zaleglosci_z_poprzedniego_roku_ma_zdanie_odsy
     _baza_przelom_roku(conn)
 
     tresc = deklaracja.generuj_wydruk(
-        conn, miesiac_startowy="2026-08", miesiac_docelowy="2027-01", nip_firmy=NIP
+        conn, miesiac_startowy="2026-08", miesiac_docelowy="2027-01", nip_firmy=NIP, koniec_dzialalnosci=None
     )
 
     assert "## Zaległości" not in tresc
@@ -430,7 +430,7 @@ def test_a3_wydruk_lutego_liczy_zaleglosc_ze_stycznia_bez_grudnia_i_ma_zdanie(
 
     w = deklaracja.wylicz_narastajaco(conn, "2026-08", "2027-02")
     tresc = deklaracja.generuj_wydruk(
-        conn, miesiac_startowy="2026-08", miesiac_docelowy="2027-02", nip_firmy=NIP
+        conn, miesiac_startowy="2026-08", miesiac_docelowy="2027-02", nip_firmy=NIP, koniec_dzialalnosci=None
     )
 
     # Ręcznie: zaliczka za 2027-01 = round((3000 - 0) * 0,20) = 600,
@@ -460,7 +460,7 @@ def test_a3_wydruk_za_miesiac_roku_startu_nie_ma_zdania_odsylajacego(
     _przychod(conn, "2026-08", "10000")
 
     tresc = deklaracja.generuj_wydruk(
-        conn, miesiac_startowy="2026-08", miesiac_docelowy="2026-10", nip_firmy=NIP
+        conn, miesiac_startowy="2026-08", miesiac_docelowy="2026-10", nip_firmy=NIP, koniec_dzialalnosci=None
     )
 
     assert "Zaległości z lat przed" not in tresc
@@ -481,7 +481,7 @@ def test_wydruk_2026_podaje_prog_odsetek_zus_z_minimalnego_wynagrodzenia_2026(
     _przychod(conn, "2026-08", "10000")
 
     tresc = deklaracja.generuj_wydruk(
-        conn, miesiac_startowy="2026-08", miesiac_docelowy="2026-10", nip_firmy=NIP
+        conn, miesiac_startowy="2026-08", miesiac_docelowy="2026-10", nip_firmy=NIP, koniec_dzialalnosci=None
     )
 
     assert "## Zaległości" in tresc

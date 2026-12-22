@@ -595,6 +595,14 @@ def _przychod_roku_do_progu(conn: sqlite3.Connection, rok: int) -> Decimal:
     return max(podatki_maly.obrot_sprzedazy_vat_roku(conn, rok), _przychod_kpir_roku(conn, rok))
 
 
+def koniec_przebiegu_w_miesiacu(koniec_dzialalnosci: date | None, miesiac: str) -> bool:
+    """Czy `miesiac` ('RRRR-MM') to miesiąc, w którym kończy się działalność JDG. Ta jedna reguła idzie do
+    widoku zaliczki, wydruku i terminów: w tym miesiącu zaliczka za niepełny kwartał jest należna (art. 44
+    ust. 3g pkt 3, ust. 3h i ust. 6 ustawy o PIT), a nie dopiero po końcu kwartału. `koniec_dzialalnosci` to
+    wynik `kpir.zamkniecie_roku.koniec_dzialalnosci`, więc rozjazd dat przychodzi tu już jako odmowa."""
+    return koniec_dzialalnosci is not None and koniec_dzialalnosci.strftime("%Y-%m") == miesiac
+
+
 def wylicz_narastajaco(
     conn: sqlite3.Connection,
     miesiac_startowy: str,
@@ -1109,6 +1117,7 @@ def generuj_wydruk(
     miesiac_docelowy: str,
     nip_firmy: str,
     od_dzialalnosci: date | None = None,
+    koniec_dzialalnosci: date | None,
 ) -> str:
     """Wydruk czytelny dla człowieka:
     kwota zaliczki, mikrorachunek, dane do ręcznego wpisania w DRA.
@@ -1136,7 +1145,11 @@ def generuj_wydruk(
             "PIT-36L). Wydruk dla tej formy nie jest jeszcze napisany.", kod="podatki.forma_opodatkowania_nieobslugiwana"
         )
     w = wylicz_narastajaco(
-        conn, miesiac_startowy, miesiac_docelowy, od_dzialalnosci=od_dzialalnosci
+        conn,
+        miesiac_startowy,
+        miesiac_docelowy,
+        od_dzialalnosci=od_dzialalnosci,
+        koniec_przebiegu=koniec_przebiegu_w_miesiacu(koniec_dzialalnosci, miesiac_docelowy),
     )
     modul = stawki.pobierz_modul_stawek(int(miesiac_docelowy[:4]))
     start_okna = start_w_roku_docelowym(miesiac_startowy, miesiac_docelowy)

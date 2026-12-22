@@ -280,8 +280,13 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
             "więc nie ma dla niego wyliczenia.",
             kod="podatki.przed_rozpoczeciem",
         )
+    koniec = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia)
     wynik = deklaracja.wylicz_narastajaco(
-        conn, miesiac_startowy, miesiac_docelowy, od_dzialalnosci=cfg.data_rozpoczecia
+        conn,
+        miesiac_startowy,
+        miesiac_docelowy,
+        od_dzialalnosci=cfg.data_rozpoczecia,
+        koniec_przebiegu=deklaracja.koniec_przebiegu_w_miesiacu(koniec, miesiac_docelowy),
     )
     # Odliczeniu podlega składka ZAPŁACONA (art. 30c ust. 2 ustawy o PIT),
     # czyli suma z ewidencji wpłat, nie składka należna z księgi — ta sama
