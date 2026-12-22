@@ -269,6 +269,7 @@ def test_odmowa_nie_zdejmuje_faktury_z_listy(conn, cfg):
 
 
 def _zasiej_zakup_walutowy(conn, *, nip: str | None, brutto: str, numer: str) -> None:
+    # `nr_ksef` jest NOT NULL i UNIQUE (migracja 0002), więc zakup bez KSeF dostaje własny identyfikator importu.
     conn.execute(
         """
         INSERT INTO faktura_zakupu
@@ -277,12 +278,12 @@ def _zasiej_zakup_walutowy(conn, *, nip: str | None, brutto: str, numer: str) ->
              data_nadania_numeru, data_trwalego_zapisu, waluta,
              netto, vat, brutto,
              sciezka_xml, hash_sha256_ksef, status_walidacji_xsd)
-        VALUES (NULL, ?, ?, 'Dostawca zagraniczny', ?, '2026-08-20',
+        VALUES (?, ?, ?, 'Dostawca zagraniczny', ?, '2026-08-20',
                 '2026-08-20T10:00:00Z', '2026-08-20T10:00:00Z',
                 '2026-08-20T10:00:00Z', 'EUR', ?, '0.00', ?,
                 'x.xml', 'hash', 'ok')
         """,
-        (numer, nip, NIP_TESTOWY, brutto, brutto),
+        (f"IMPORT-{numer}", numer, nip, NIP_TESTOWY, brutto, brutto),
     )
     conn.commit()
 

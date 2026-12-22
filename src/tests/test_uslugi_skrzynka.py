@@ -1149,7 +1149,7 @@ def test_nadplata_z_korekty_jest_w_skrzynce_z_kwota_i_terminem(
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_VAT,
-        data_wplaty="2027-01-20",
+        data_wplaty=date(2027, 1, 20),
         okres="2026-12",
         kwota=Decimal("2000"),
         uwagi=None,
