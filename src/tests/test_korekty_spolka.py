@@ -22,6 +22,7 @@ from lxml import etree
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.faktury import numeracja
+from eliczydlo.faktury.model import DaneFaktury
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
@@ -29,7 +30,10 @@ from tests.conftest import kontekst_testowy
 from tests.test_faktury_korekta import _KSeF
 from tests.test_zaliczki_spolka import (
     _KONTO_ODBIORCY,
+    _NABYWCA,
     _NIP_ODBIORCY,
+    _POZYCJE,
+    _SPRZEDAWCA,
     _TERMIN,
     _roz,
     _zal,
@@ -104,6 +108,59 @@ def _wystaw_zal(cfg, conn, ksef, kwota: str):
         seria="ZAL",
         http=ksef,
     )
+
+
+def _fv_spolki(numer: str) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2027, 3, 10),
+        data_sprzedazy=date(2027, 3, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="vat",
+        pozycje=_POZYCJE,
+    )
+
+
+def test_korekta_typ_1_w_spolce_zostaje_w_okresie_faktury_pierwotnej(spolka, ksef) -> None:
+    """FV 1000,00 zł netto z 10.03.2027 (VAT 230,00), korekta TypKorekty=1 z 10.04.2027 na 900,00 zł netto.
+
+    Ręcznie, 23 %: różnica netto 900 - 1000 = -100,00; VAT -23,00.
+    Typ 1 ujmuje skutek w okresie faktury pierwotnej, więc wiersz rejestru korekty ma okres 2027-03,
+    a nie 2027-04 (tak by było przy typie 2). Oba wiersze rejestru leżą w marcu, a księgi się bilansują.
+    """
+    cfg, conn = spolka
+    fv = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv_spolki,
+        kontekst=kontekst_testowy("wystawienie FV"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="FV",
+        http=ksef,
+    )
+    assert fv.wystawienie.nr_ksef == _KSEF_NUMERY[0]
+    assert _wiersz_rejestru_vat(conn, fv.wystawienie.faktura_id) == ("2027-03", Decimal("1000.00"), Decimal("230.00"))
+
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta FV"),
+        numer_korygowanej=fv.wystawienie.numer,
+        nowe_netto={1: Decimal("900.00")},
+        przyczyna="zmniejszenie zamówienia",
+        typ_korekty=1,
+        data_wystawienia=date(2027, 4, 10),
+        dzisiaj=date(2027, 4, 10),
+        http=ksef,
+    )
+    assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[1]
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == ("2027-03", Decimal("-100.00"), Decimal("-23.00"))
+    _sprawdz_bilans(conn)
 
 
 def test_korekta_zal_storno_i_nowa_wplata_wedlug_stanu_po_korekcie(spolka, ksef) -> None:
