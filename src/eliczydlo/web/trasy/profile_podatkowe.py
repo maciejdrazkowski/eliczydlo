@@ -521,7 +521,7 @@ def zaplanuj(
             podstawa_przejscia=podstawa_przejscia.strip() or None,
         )
         return Wynik(
-            (f"Zaplanowano zmianę profilu: nowy profil nr {wynik.profil_id}.", *wynik.ostrzezenia),
+            ("Zaplanowano zmianę profilu.", *wynik.zmiany, *wynik.ostrzezenia),
             ostrzezenia=bool(wynik.ostrzezenia),
         )
 

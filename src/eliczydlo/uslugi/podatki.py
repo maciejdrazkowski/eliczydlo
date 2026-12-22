@@ -2357,6 +2357,10 @@ class WynikZapisuProfilu:
 
     profil_id: int
     ostrzezenia: tuple[str, ...]
+    #: Zdania o profilach, które zaplanowanie zmiany zapisało (numer, okres, forma przed i po): najpierw istniejące,
+    #: potem nowy profil. Wypełnia je tylko `zaplanuj_zmiane_profilu`, bo zapis i korekta zmieniają jeden profil,
+    #: który formularz już pokazuje. Klienci wypisują te zdania bez przerabiania.
+    zmiany: tuple[str, ...] = ()
 
 
 def _ostrzezenia_urzedu_profilu(
@@ -2597,6 +2601,45 @@ def ustaw_metode_kasowa(
         )
 
 
+def _okres_profilu_tekst(profil: podatki_profil.ProfilPodatkowy) -> str:
+    koniec = "bez końca" if profil.obowiazuje_do is None else f"do {profil.obowiazuje_do.isoformat()}"
+    return f"od {profil.obowiazuje_od.isoformat()} {koniec}"
+
+
+def _zdanie_zmiany_profilu(przed: podatki_profil.ProfilPodatkowy, po: podatki_profil.ProfilPodatkowy) -> str:
+    """Zdanie o istniejącym profilu, który zaplanowanie zmiany ruszyło: numer, okres, forma przed i po. Okres sprzed
+    zmiany dopisuje się tylko wtedy, gdy się zmienił (domknięcie)."""
+    zdanie = (
+        f"profil nr {po.id}, okres {_okres_profilu_tekst(po)}, "
+        f"forma {przed.forma_opodatkowania} → {po.forma_opodatkowania}"
+    )
+    if (przed.obowiazuje_od, przed.obowiazuje_do) != (po.obowiazuje_od, po.obowiazuje_do):
+        zdanie += f" (wcześniej okres {_okres_profilu_tekst(przed)})"
+    return f"{zdanie}."
+
+
+def _zdanie_nowego_profilu(zmiana: podatki_profil.ZaplanowanaZmiana) -> str:
+    po = zmiana.profil
+    forma = po.forma_opodatkowania
+    if zmiana.zastapiony is not None:
+        forma = f"{zmiana.zastapiony.forma_opodatkowania} → {forma}"
+    return f"nowy profil nr {po.id}, okres {_okres_profilu_tekst(po)}, forma {forma}."
+
+
+def _dra_po_zmianie_zaplanowanej(conn: sqlite3.Connection, zmiana: podatki_profil.ZaplanowanaZmiana) -> tuple[str, ...]:
+    """Miesiące DRA do korekty po zaplanowaniu zmiany: bez powtórzeń, posortowane. Składka zdrowotna zależy od
+    formy, więc liczą się profile, których forma się zmieniła: istniejące z par oraz nowy, jeśli przejął miesiące
+    otwartego profilu o innej formie. To ten sam mechanizm co w `popraw_profil`."""
+    zmienione = [po for przed, po in zmiana.pary if przed.forma_opodatkowania != po.forma_opodatkowania]
+    if (
+        zmiana.nowy
+        and zmiana.zastapiony is not None
+        and zmiana.zastapiony.forma_opodatkowania != zmiana.profil.forma_opodatkowania
+    ):
+        zmienione.append(zmiana.profil)
+    return tuple(sorted({m for profil in zmienione for m in podatki_profil.dra_do_korekty(conn, profil)}))
+
+
 def zaplanuj_zmiane_profilu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2627,7 +2670,9 @@ def zaplanuj_zmiane_profilu(
 
     Zwraca `WynikZapisuProfilu` — ten sam kontrakt co
     `zapisz_profil_podatkowy`, patrz jej docstring i
-    `_ostrzezenia_urzedu_profilu`."""
+    `_ostrzezenia_urzedu_profilu`. Dodatkowo niesie `zmiany` (każdy zmieniony profil) i ostrzeżenie o korekcie DRA,
+    gdy zmiana formy dotyka miesięcy ze złożoną DRA. Wpisy dziennika: po jednym `profil_podatkowy_poprawiony` na parę
+    (przed, po) i `profil_podatkowy_zmiana_zaplanowana` dla nowego profilu, wszystko w jednej transakcji."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
@@ -2635,7 +2680,7 @@ def zaplanuj_zmiane_profilu(
         nazwa_pola="Obowiązuje od",
     )
     with operacja(conn, kontekst), transakcja(conn):
-        id_nowy = podatki_profil.zaplanuj_zmiane(
+        zmiana = podatki_profil.zaplanuj_zmiane_z_wynikiem(
             conn,
             obowiazuje_od=obowiazuje_od,
             forma_opodatkowania=forma_opodatkowania,
@@ -2655,24 +2700,44 @@ def zaplanuj_zmiane_profilu(
             podstawa_przejscia=podstawa_przejscia,
             od_dzialalnosci=cfg.data_rozpoczecia,
         )
-        dziennik.zapisz(
-            conn,
-            operacja="profil_podatkowy_zmiana_zaplanowana",
-            encja="profil_podatkowy",
-            encja_id=id_nowy,
-            dane_po={
-                "obowiazuje_od": obowiazuje_od.isoformat(),
-                "forma_opodatkowania": forma_opodatkowania,
-                "status_vat": status_vat,
-                "czestotliwosc_jpk": czestotliwosc_jpk,
-                "podstawa_przejscia": podstawa_przejscia,
-            },
-        )
+        for przed, po in zmiana.pary:
+            # Ten sam kształt co w `popraw_profil`: stan przed i po. Zmiana ruszyła istniejący profil (korekta w miejscu,
+            # domknięcie, forma roku), więc dziennik ma jego poprzedni stan, a nie tylko nowy wiersz.
+            dziennik.zapisz(
+                conn,
+                operacja="profil_podatkowy_poprawiony",
+                encja="profil_podatkowy",
+                encja_id=przed.id,
+                dane_przed=podatki_profil.pola_do_dziennika(przed),
+                dane_po=podatki_profil.pola_do_dziennika(po),
+            )
+        if zmiana.nowy:
+            dziennik.zapisz(
+                conn,
+                operacja="profil_podatkowy_zmiana_zaplanowana",
+                encja="profil_podatkowy",
+                encja_id=zmiana.profil.id,
+                dane_po={
+                    "obowiazuje_od": obowiazuje_od.isoformat(),
+                    "forma_opodatkowania": forma_opodatkowania,
+                    "status_vat": status_vat,
+                    "czestotliwosc_jpk": czestotliwosc_jpk,
+                    "podstawa_przejscia": podstawa_przejscia,
+                },
+            )
+        dra = _dra_po_zmianie_zaplanowanej(conn, zmiana)
         przejscie_v7k = podatki_profil.ostrzezenia_przejscia_v7k(
             conn, dzien=obowiazuje_od, podstawa=podstawa_przejscia
         )
+        zmiany = tuple(_zdanie_zmiany_profilu(przed, po) for przed, po in zmiana.pary)
+        if zmiana.nowy:
+            zmiany = (*zmiany, _zdanie_nowego_profilu(zmiana))
     ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, kod_urzedu_skarbowego, nazwa_urzedu)
-    return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=(*ostrzezenia, *przejscie_v7k))
+    if dra:
+        ostrzezenia = (*ostrzezenia, _ostrzezenie_dra_po_zmianie_formy(dra))
+    return WynikZapisuProfilu(
+        profil_id=zmiana.profil.id, ostrzezenia=(*ostrzezenia, *przejscie_v7k), zmiany=zmiany
+    )
 
 
 @dataclass(frozen=True)

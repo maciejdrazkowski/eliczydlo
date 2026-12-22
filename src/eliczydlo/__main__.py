@@ -3954,11 +3954,12 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(
-        f"Zaplanowano zmianę profilu (nowy nr {wynik.profil_id}): {args.forma_opodatkowania}, "
+        f"Zaplanowano zmianę profilu: {args.forma_opodatkowania}, "
         f"VAT {args.status_vat}, JPK {args.czestotliwosc_jpk}, obowiązuje od {args.od}. "
-        "Poprzedni otwarty profil zamknięty dniem poprzedzającym — rozliczenia "
-        "zakończonych miesięcy się nie zmieniają."
+        "Rozliczenia zakończonych miesięcy się nie zmieniają."
     )
+    for zdanie in wynik.zmiany:
+        print(f"  {zdanie}")
     if args.podstawa_przejscia is not None:
         print(f"Podstawa przejścia: {args.podstawa_przejscia} (zapisana w dziennik_zdarzen).")
     for ostrzezenie in wynik.ostrzezenia:

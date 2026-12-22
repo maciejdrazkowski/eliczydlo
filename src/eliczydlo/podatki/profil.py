@@ -687,7 +687,31 @@ def wymagaj_zgodnego_sposobu_zaliczek(conn: sqlite3.Connection, rok: int) -> Non
         )
 
 
-def zaplanuj_zmiane(
+@dataclass(frozen=True)
+class ZaplanowanaZmiana:
+    """Wynik `zaplanuj_zmiane_z_wynikiem`: co zmiana zapisała, a nie tylko id nowego profilu.
+
+    `profil` to stan po zmianie profilu, który zmiana założyła (`nowy`) albo skorygowała w miejscu (1 stycznia).
+    `zastapiony` to stan otwartego profilu sprzed zmiany, od którego nowy profil przejął miesiące (`None`, gdy nic
+    nie przejął). Od jego formy zależy, czy zmiana dotyka miesięcy już rozliczonych w DRA.
+    `pary` to (przed, po) każdego ISTNIEJĄCEGO profilu, który zmiana zmieniła: skorygowanego w miejscu, domkniętego
+    albo zmienionego formą w tym roku. Nowego profilu tu nie ma."""
+
+    profil: ProfilPodatkowy
+    nowy: bool
+    zastapiony: ProfilPodatkowy | None
+    pary: tuple[tuple[ProfilPodatkowy, ProfilPodatkowy], ...]
+
+
+def _stan_profili(conn: sqlite3.Connection) -> dict[int, ProfilPodatkowy]:
+    """Wszystkie profile po id. Stan przed zmianą porównany z tym po niej pokazuje każdy istniejący profil, który
+    zmiana ruszyła, także ten, którego nie wskazano wprost (`_ustaw_forme_roku`, domknięcie otwartego)."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute("SELECT * FROM profil_podatkowy ORDER BY id").fetchall()
+    return {p.id: p for p in (_z_wiersza(w) for w in wiersze)}
+
+
+def zaplanuj_zmiane_z_wynikiem(
     conn: sqlite3.Connection,
     *,
     obowiazuje_od: date,
@@ -707,7 +731,7 @@ def zaplanuj_zmiane(
     posrednik_art2pkt25b: bool | None = None,
     podstawa_przejscia: str | None = None,
     od_dzialalnosci: date | None = None,
-) -> int:
+) -> ZaplanowanaZmiana:
     """Domyka bieżący OTWARTY profil dniem POPRZEDZAJĄCYM `obowiazuje_od`
     i zakłada nowy, otwarty — jedna operacja, jedna transakcja (`core
     .transakcja` zagnieżdża się przez `SAVEPOINT`, więc `_wstaw` niżej
@@ -745,6 +769,7 @@ def zaplanuj_zmiane(
             f"{', '.join(PODSTAWY_POWROTU_NA_MIESIECZNE)}.", kod="podatki.profil"
         )
     with transakcja(conn):
+        przed_stan = _stan_profili(conn)
         conn.row_factory = sqlite3.Row
         jan1 = obowiazuje_od.month == 1 and obowiazuje_od.day == 1
         otwarty = _profil_domykany(conn, obowiazuje_od)
@@ -941,7 +966,63 @@ def zaplanuj_zmiane(
                 forma=forma_opodatkowania,
                 od_dzialalnosci=od_dzialalnosci,
             )
-        return n
+        po_stan = _stan_profili(conn)
+    pary = tuple(
+        (przed, po_stan[id_])
+        for id_, przed in przed_stan.items()
+        if id_ in po_stan and po_stan[id_] != przed
+    )
+    return ZaplanowanaZmiana(
+        profil=po_stan[n],
+        nowy=n not in przed_stan,
+        zastapiony=None if otwarty is None else przed_stan[otwarty["id"]],
+        pary=pary,
+    )
+
+
+def zaplanuj_zmiane(
+    conn: sqlite3.Connection,
+    *,
+    obowiazuje_od: date,
+    forma_opodatkowania: str,
+    status_vat: str,
+    czestotliwosc_jpk: str,
+    kod_urzedu_skarbowego: str,
+    nazwa_urzedu: str,
+    adres_urzedu: str,
+    nip_urzedu: str | None = None,
+    wyczysc_nip: bool = False,
+    wylaczenia_art113: tuple[str, ...] | None = None,
+    wyczysc_wylaczenia_art113: bool = False,
+    metoda_kasowa: bool | None = None,
+    wplaty_ryczaltu: str | None = None,
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
+    podstawa_przejscia: str | None = None,
+    od_dzialalnosci: date | None = None,
+) -> int:
+    """Id profilu, który zmiana zakłada albo koryguje w miejscu. Pełny wynik, z listą zmienionych profili, daje
+    `zaplanuj_zmiane_z_wynikiem`. Wołający, którym wystarcza id, zostają przy tej funkcji."""
+    return zaplanuj_zmiane_z_wynikiem(
+        conn,
+        obowiazuje_od=obowiazuje_od,
+        forma_opodatkowania=forma_opodatkowania,
+        status_vat=status_vat,
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        kod_urzedu_skarbowego=kod_urzedu_skarbowego,
+        nazwa_urzedu=nazwa_urzedu,
+        adres_urzedu=adres_urzedu,
+        nip_urzedu=nip_urzedu,
+        wyczysc_nip=wyczysc_nip,
+        wylaczenia_art113=wylaczenia_art113,
+        wyczysc_wylaczenia_art113=wyczysc_wylaczenia_art113,
+        metoda_kasowa=metoda_kasowa,
+        wplaty_ryczaltu=wplaty_ryczaltu,
+        zaliczki_sposob=zaliczki_sposob,
+        posrednik_art2pkt25b=posrednik_art2pkt25b,
+        podstawa_przejscia=podstawa_przejscia,
+        od_dzialalnosci=od_dzialalnosci,
+    ).profil.id
 
 
 def _wczytaj(conn: sqlite3.Connection, profil_id: int) -> ProfilPodatkowy:

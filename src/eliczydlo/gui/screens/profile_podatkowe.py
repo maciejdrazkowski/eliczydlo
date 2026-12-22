@@ -808,11 +808,18 @@ class EkranProfilePodatkowe(QWidget):
             self._pokaz_dane(wynik)  # type: ignore[arg-type]
         elif id_polecenia in (_POL_DODAJ, _POL_ZAPLANUJ, _POL_POPRAW):
             self._ustaw_zajety(False)
+            # Zmiany wylicza usługa i niesie je tylko zaplanowanie; okno pokazuje je razem z ostrzeżeniami.
             if wynik.ostrzezenia:  # type: ignore[attr-defined]
                 QMessageBox.warning(
                     self,
                     "Profil zapisany — sprawdź ostrzeżenia",
-                    "\n\n".join(wynik.ostrzezenia),  # type: ignore[attr-defined]
+                    "\n\n".join((*wynik.zmiany, *wynik.ostrzezenia)),  # type: ignore[attr-defined]
+                )
+            elif wynik.zmiany:  # type: ignore[attr-defined]
+                QMessageBox.information(
+                    self,
+                    "Zaplanowano zmianę profilu",
+                    "\n\n".join(wynik.zmiany),  # type: ignore[attr-defined]
                 )
             self._pokaz()
         elif id_polecenia == _POL_HISTORIA:
