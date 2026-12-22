@@ -833,6 +833,7 @@ def zbierz(
     deklaracji w programie P_39 to wpis `zapisz_nadwyzke_otwarcia`). Bez wpisu P_39 jest nieznane i `zbierz` tego
     NIE rzuca: ewidencja, P_37 i P_38 powstają, a odmowa przychodzi przy odczycie kwoty zależnej od P_39.
     `z_nadwyzka=False` pomija P_39 (zbiera tylko ewidencję; `zbierz_kwartal` tak zbiera miesiące kwartału).
+    Dla okresu kwartalnego P_39 należy do deklaracji kwartalnej, którą liczy `zbierz_kwartal`, więc `zbierz` go nie szuka.
 
     `korekty` wyłącza z P_48 i ewidencji zakupy okresu i dopisuje zakupy z innych
     okresów (wylicza `uslugi.zwolnienie_vat.korekty_zakupu`). Wywołania spoza warstwy
@@ -1019,11 +1020,11 @@ def zbierz(
                 gtu=(),
                 tp=False,
                 kwoty=kwoty_sprzedazy,
-                kod_kraju_tin=p["kraj"] if p["rodzaj"] == "wnt" else None,
+                kod_kraju_tin=prefiks_vat_ue(p["kraj"]) if p["rodzaj"] == "wnt" else None,
                 znacznik="DI",
             )
         )
-        if p["rodzaj"] == "wnt" and p["prawo_do_odliczenia"] == "pelne":
+        if p["rodzaj"] == "wnt" and p["prawo_do_odliczenia"] in ("pelne", "czesciowe"):
             zakup_przemieszczen.append(
                 WierszZakupu(
                     lp=0,
@@ -1037,7 +1038,7 @@ def zbierz(
                     imp=False,
                     srodek_trwaly=False,
                     kwoty={"k_42": _dec(p["k_42"]), "k_43": _dec(p["k_43"])},
-                    kod_kraju_tin=p["kraj"],
+                    kod_kraju_tin=prefiks_vat_ue(p["kraj"]),
                     znacznik="DI",
                 )
             )
@@ -1242,10 +1243,14 @@ def zbierz(
             )
         )
 
-    if z_nadwyzka:
-        p_39, p_39_powod = _p39_okresu(conn, cfg, okres, _miesiac_przed(okres))
-    else:
+    # Miesiąc kwartalnika niesie w ewidencji tylko swoje wiersze, bez P_39: nadwyżka do przeniesienia to
+    # pole deklaracji kwartalnej, a ta czyta własny poprzedni kwartał w `zbierz_kwartal`.
+    if not z_nadwyzka:
         p_39, p_39_powod = None, f"P_39 za {okres} nie był zbierany w tym odczycie (tylko ewidencja)."
+    elif kwartalny:
+        p_39, p_39_powod = None, f"P_39 za {okres} należy do deklaracji kwartalnej, a nie do miesiąca."
+    else:
+        p_39, p_39_powod = _p39_okresu(conn, cfg, okres, _miesiac_przed(okres))
 
     # Korekta (CelZlozenia 2): za okres istnieje złożenie JPK_V7M przyjęte przez
     # urząd (UPO) — z toru programu (`jpk_v7m_wysylka`, środowisko prod) albo

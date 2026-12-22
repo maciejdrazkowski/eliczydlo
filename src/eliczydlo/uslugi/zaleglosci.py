@@ -1124,9 +1124,9 @@ def zaleglosci(
                     kwartal = jpk_dane.zbierz_kwartal(
                         conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
                     )
-                    nalezny_vat = jpk_dane.nalezny_vat_po_obnizeniu(
-                        conn, okres, kwartal.kwartal_dane.p_51_do_zaplaty
-                    )
+                    # Odmowa obniżenia (P_51 nie zgadza się z zapisanym wpisem) dotyczy tylko tego okresu:
+                    # wyjątek ma trafić do `nie_sprawdzono`, a nie zrywać całej listy zaległości.
+                    nalezny_vat = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwartal.kwartal_dane.p_51_do_zaplaty)
                 except Exception as blad:  # noqa: BLE001 — szeroko celowo, jak wyżej
                     nie_sprawdzono.append(
                         Nieustalone(
