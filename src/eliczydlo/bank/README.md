@@ -125,7 +125,7 @@ czym go zamknąć.
 
 Rozstrzygnięcie to co najmniej dwie różne czynności:
 
-- `dopasowanie.zatwierdz_dopasowanie(conn, pozycja_id, *, faktura_id, typ, kurs_platnosci=None, zaplata_mpp=None)`
+- `dopasowanie.zatwierdz_dopasowanie(conn, pozycja_id, *, faktura_id, typ, kurs_platnosci=None, zaplata_mpp=None, data_zlecenia=None)`
   — łączy pozycję z KONKRETNYM kandydatem (`typ` = `'sprzedaz'` albo
   `'zakup'`), ustawia FK i `pewnosc_dopasowania = 'pewne'` (ta sama
   wartość co dopasowanie automatyczne — potwierdzenie właściciela jest
@@ -301,7 +301,7 @@ python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --fa
     kandydat nie pasuje (`uslugi.bank.oznacz_bez_dopasowania`, eksportu NIE
     regeneruje — nic w nim się nie zmienia).
     `--mpp` (tylko przy `--faktura-zakup`) zapisuje, czy zapłacono w mechanizmie
-    podzielonej płatności, w kolumnie `wyciag_pozycja.zaplata_mpp` (migracja 0232).
+    podzielonej płatności, w kolumnie `wyciag_pozycja.zaplata_mpp` (migracja 0232). `--data-zlecenia RRRR-MM-DD` (tylko przy `--faktura-zakup`, nie później niż data waluty) zapisuje datę zlecenia przelewu w `wyciag_pozycja.data_zlecenia` (migracja 0319): rachunek w wykazie i status VAT dostawcy ocenia się na tę datę. Bez niej zapłata nie wyłącza kosztu ani nie rodzi ostrzeżenia, tylko trafia do komunikatu jako „nie ustalono”.
     Przy fakturze z P_18A = 1 i kwotą powyżej progu bez podpola `/VAT/` w opisie
     wyciągu odpowiedź jest wymagana, bez wartości domyślnej. Zapłata poza MPP
     trafia do skrzynki z ryzykiem do 30 % podatku od pozycji z załącznika nr 15 (art. 108a ust. 7 ustawy o VAT).
