@@ -1025,3 +1025,96 @@ def test_podzial_z_roku_niekalendarzowego_odmawia_przed_zapisem(conn):
         )
     assert blad.value.kod == "podatki.estonski_rok_niekalendarzowy"
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 0
+
+
+def test_cit8e_podzial_i_czesciowa_wplata_ida_do_pol_p27_p31_p37_p38(conn, cfg):
+    # Podział 100 000 zł za 2027 (uchwała 30.06.2027), ryczałt 10 % = 10 000 zł, wpłacone 4 000 zł.
+    # Pola podziału: P_27 podstawa 100000.00, P_31 ryczałt 10000, P_37 wpłacono 4000, P_38 do zapłaty 6000.
+    _ryczalt(conn)
+    podzial = _podzial_2027(conn)
+    uslugi_estonski.zaplac(conn, kontekst=kontekst_testowy("wpłata"), podstawa_id=podzial.id, kwota_zl=4000)
+
+    wynik = uslugi_estonski.cit8e(
+        cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+        data_wypelnienia=date(2028, 1, 10),
+    )
+
+    assert b"<P_27>100000.00</P_27>" in wynik.xml_bytes
+    assert b"<P_31>10000</P_31>" in wynik.xml_bytes
+    assert b"<P_37>4000</P_37>" in wynik.xml_bytes
+    assert b"<P_38>6000</P_38>" in wynik.xml_bytes
+    assert b"<P_39>" not in wynik.xml_bytes
+
+
+def test_cit8e_z_zaliczka_na_dywidende_w_roku_odmawia(conn, cfg):
+    # Zaliczki na dywidendę ze spółki na ryczałcie usługa nie zapisuje (`dywidenda.zaliczka_ryczalt`), więc
+    # wiersz zaliczki powstaje tu przez zmianę rodzaju wpisu dywidendy z 15.07.2027. CIT-8E za 2027 odmawia.
+    _ryczalt(conn)
+    podzial = _podzial_2027(conn)
+    _dywidenda_z_podzialu(cfg, conn, podzial.id, kwota="50000")
+    conn.execute(
+        "UPDATE dywidenda SET rodzaj = 'zaliczka', dzien_dywidendy = NULL, podstawa_zaliczki_grosze = 5000000"
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.cit8e(
+            cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+            data_wypelnienia=date(2028, 1, 10),
+        )
+
+    assert blad.value.kod == "podatki.cit8e_zaliczka"
+    assert not (cfg.sciezka("biezace") / "2027" / "cit" / "CIT-8E_2027.xml").exists()
+
+
+def test_cit8e_data_wypelnienia_przed_koncem_roku_odmawia(conn, cfg):
+    _ryczalt(conn)
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.cit8e(
+            cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+            data_wypelnienia=date(2027, 12, 31),
+        )
+    assert blad.value.kod == "podatki.cit8e_data_wypelnienia"
+
+
+def test_cit8e_z_nadpisz_zastepuje_plik_i_zapisuje_slad(conn, cfg):
+    _ryczalt(conn)
+    uslugi_estonski.cit8e(
+        cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+        data_wypelnienia=date(2028, 1, 10),
+    )
+
+    poprawny = uslugi_estonski.cit8e(
+        cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+        data_wypelnienia=date(2028, 1, 11), nadpisz=True,
+    )
+
+    assert poprawny.nadpisano is True
+    assert poprawny.sciezka.read_bytes() == poprawny.xml_bytes
+    assert b"<P_226>2028-01-11</P_226>" in poprawny.xml_bytes
+    assert _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", "estonski.cit8e.nadpisanie"
+    ) == 1
+
+
+def test_zawiadomienie_z_data_zlozenia_z_przyszlosci_odmawia(conn):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zawiadomienie(conn, data_zlozenia=date(2026, 1, 26), dzisiaj=date(2026, 1, 25))
+    assert blad.value.kod == "podatki.estonski_zaw_przyszlosc"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_zawiadomienie") == 0
+
+
+def test_podzial_przed_pokryciem_straty_wlicza_sie_do_limitu_zysku(conn, monkeypatch):
+    # Kolejność odwrotna niż w `test_pokrycie_straty_wlicza_sie_do_limitu_zysku`: najpierw podział 100 000 zł,
+    # potem pokrycie straty 60 000 zł. Zysk netto 150 000 zł, razem 160 000 zł > 150 000 zł, więc odmowa.
+    _ryczalt(conn)
+    _ksiegi_z_wynikiem(monkeypatch, "150000")
+    _podzial(conn, kwota=Decimal("100000"))
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("pokrycie"), rodzaj="pokrycie_strat", data=date(2027, 7, 30),
+            kwota=Decimal("60000"), rok_zysku=2026, opis="Uchwała nr 2/2027 o pokryciu straty",
+        )
+
+    assert blad.value.kod == "podatki.estonski_ponad_zysk"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 1
