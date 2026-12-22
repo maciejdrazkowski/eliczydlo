@@ -932,7 +932,7 @@ class _ZbiorOsoby:
     zdrowotna: Decimal = _ZERO
     #: Roczne rozliczenie składki zdrowotnej właściciela (III.F), tylko w kwietniu.
     roczna: kedu.RocznaSkladkaWlasciciela | None = None
-    #: III.E: forma i składka zdrowotna właściciela JDG z pracownikami; None dla pracowników.
+    #: III.E: forma i składka zdrowotna właściciela JDG z pracownikami; None dla pracownika.
     zdrowotna_e: kedu_platnika.ZdrowotnaWlascicielaRca | None = None
 
 
@@ -1814,6 +1814,8 @@ class PlikZgloszeniaKedu:
     rodzaj: str
     sciezka: Path
     sha256: str
+    #: Identyfikator w rejestrze złożeń (`identyfikator_zgloszenia`); plik leży pod nazwą z tym identyfikatorem.
+    identyfikator: str
     xml: bytes
     #: Sześć cyfr kodu tytułu, z którego zgłoszenie.
     kod_tytulu: str
@@ -1843,6 +1845,8 @@ class _Zgloszona:
 
     osoba: podatki_ubezpieczenie.Ubezpieczony
     kod: str
+    #: Kod tytułu z umowy albo okresu, sprzed `kod_tytulu_dla_osoby`: identyfikator zgłoszenia liczy się z niego.
+    kod_umowy: str
     od: date
     do: date | None
     klucz: str
@@ -1867,6 +1871,7 @@ def _zgloszona(
     return _Zgloszona(
         osoba=osoba,
         kod=place_kartoteka.kod_tytulu_dla_osoby(conn, osoba.id, kod),
+        kod_umowy=kod,
         od=od,
         do=do,
         klucz=klucz,
@@ -1945,18 +1950,61 @@ def _dane_osoby_zgloszenia(osoba: podatki_ubezpieczenie.Ubezpieczony) -> kedu.Os
     )
 
 
-def _sciezka_zgloszenia(cfg: Konfiguracja, *, rodzaj: str, klucz: str, data: date) -> Path:
-    """Miejsce pliku zgłoszenia w `dane/eksport/`: rodzaj, klucz i data, bez PESEL-u w nazwie."""
-    return cfg.sciezka("eksport") / f"{rodzaj}-{klucz}-{data.isoformat()}.xml"
+def identyfikator_zgloszenia(
+    conn: sqlite3.Connection, *, osoba_id: int, klucz: str, data: date, kod_umowy: str
+) -> str:
+    """Identyfikator zgłoszenia ZUA, ZZA albo ZWUA: wpis w rejestrze złożeń i nazwa pliku. Składa się z klucza osoby
+    (`wlasciciel` albo `umowa-<id>`), daty (początek tytułu w ZUA i ZZA, dzień po końcu tytułu w ZWUA) i kodu tytułu
+    tak jak w pliku, czyli po `kod_tytulu_dla_osoby`. Kod wchodzi w identyfikator, bo zmiana kodu przy tej samej dacie
+    (0110 na 0411) to nowe zgłoszenie. Jedna funkcja dla pliku, terminu, zaległości i tekstu naprawy, więc podpowiedź
+    i plik nie różnią się zapisem."""
+    kod = place_kartoteka.kod_tytulu_dla_osoby(conn, osoba_id, kod_umowy)
+    return f"{klucz}-{data.isoformat()}-{kod}"
 
 
-def zgloszenie_zlozone(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, rodzaj: str, klucz: str, data: date
-) -> bool:
-    """Czy plik zgłoszenia o tym rodzaju, kluczu i dacie jest złożony: jego skrót z dysku stoi w rejestrze złożeń
-    jako nieodrzucony. Brak pliku to brak dowodu, więc zgłoszenie uchodzi za niezłożone: program zna tylko to, co
-    sam wytworzył i co człowiek odnotował."""
-    sciezka = _sciezka_zgloszenia(cfg, rodzaj=rodzaj, klucz=klucz, data=data)
+def identyfikator_zwua_wlasciciela(conn: sqlite3.Connection, *, koniec: date) -> str | None:
+    """Identyfikator ZWUA właściciela za tytuł kończący się `koniec` (`[dzialalnosc] data_zakonczenia`). Koniec z configu
+    dotyczy najnowszego okresu, tak jak w `_koniec_tytulu_wlasciciela`, więc kod bierze się z niego. `None`, gdy kartoteka
+    nie ma jednoznacznego właściciela albo okresu: bez tytułu nie ma kodu, więc zgłoszenia nie da się nazwać."""
+    try:
+        osoba = _platnik(conn)
+    except NieprawidloweDaneError:
+        return None
+    okresy = podatki_ubezpieczenie.okresy_osoby(conn, osoba.id)
+    if not okresy:
+        return None
+    return identyfikator_zgloszenia(
+        conn, osoba_id=osoba.id, klucz="wlasciciel", data=koniec + timedelta(days=1), kod_umowy=okresy[0].kod_tytulu
+    )
+
+
+def _sciezka_zgloszenia(cfg: Konfiguracja, *, rodzaj: str, identyfikator: str) -> Path:
+    """Miejsce pliku zgłoszenia w `dane/eksport/`: rodzaj i identyfikator, bez PESEL-u w nazwie."""
+    return cfg.sciezka("eksport") / f"{rodzaj}-{identyfikator}.xml"
+
+
+def zgloszenie_zlozone(cfg: Konfiguracja, conn: sqlite3.Connection, *, rodzaj: str, identyfikator: str) -> bool:
+    """Czy zgłoszenie o tym rodzaju i identyfikatorze (`identyfikator_zgloszenia`) jest złożone. Są dwie drogi, obie przez
+    rejestr złożeń: wpis z tym identyfikatorem (`zlozenia dodaj --kanal inny --identyfikator <identyfikator>`) dla zgłoszenia
+    złożonego poza programem, bez pliku; albo plik wytworzony przez program pod tą nazwą, którego skrót stoi w rejestrze jako
+    nieodrzucony. Brak obu to brak dowodu, więc zgłoszenie uchodzi za niezłożone.
+
+    Pliki z wydań, w których nazwa nie miała kodu tytułu (`ZUA-umowa-3-2027-01-04.xml`), rozpoznaje dziennik zdarzeń:
+    ma nazwę, kod i skrót każdego zapisanego zgłoszenia, więc złożone już zgłoszenie nie wraca na listę zaległych."""
+    if any(
+        z.rodzaj == rodzaj and z.identyfikator == identyfikator and z.status != "odrzucone"
+        for z in uslugi_zlozenia.lista(conn)
+    ):
+        return True
+    bez_kodu, _, kod = identyfikator.rpartition("-")
+    if conn.execute(
+        "SELECT 1 FROM v_zlozenie z JOIN dziennik_zdarzen d ON json_extract(d.dane_po, '$.sha256') = z.sha256_pliku "
+        "WHERE z.rodzaj = ? AND z.status <> 'odrzucone' AND d.operacja = 'zgloszenie_zus_zapisane' "
+        "AND json_extract(d.dane_po, '$.plik') = ? AND json_extract(d.dane_po, '$.kod_tytulu') = ? LIMIT 1",
+        (rodzaj, f"{rodzaj}-{bez_kodu}.xml", kod),
+    ).fetchone():
+        return True
+    sciezka = _sciezka_zgloszenia(cfg, rodzaj=rodzaj, identyfikator=identyfikator)
     if not sciezka.is_file():
         return False
     skrot = hashlib.sha256(sciezka.read_bytes()).hexdigest()
@@ -1967,10 +2015,10 @@ def zgloszenie_zlozone(
 
 
 def _zapisz_zgloszenie(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, rodzaj: str, klucz: str, xml: bytes, kod_tytulu: str, data: date, termin: date | None, dzis: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rodzaj: str, identyfikator: str, xml: bytes, kod_tytulu: str, data: date, termin: date | None, dzis: date
 ) -> PlikZgloszeniaKedu:
-    """Plik zgłoszenia do `dane/eksport/` pod nazwą z rodzajem, kluczem i datą (bez PESEL-u w nazwie)."""
-    sciezka = _sciezka_zgloszenia(cfg, rodzaj=rodzaj, klucz=klucz, data=data)
+    """Plik zgłoszenia do `dane/eksport/` pod nazwą z rodzajem i identyfikatorem (bez PESEL-u w nazwie)."""
+    sciezka = _sciezka_zgloszenia(cfg, rodzaj=rodzaj, identyfikator=identyfikator)
     if sciezka.is_file() and sciezka.read_bytes() != xml:
         # Plik z rejestru złożeń jest dowodem tego, co poszło do ZUS. Nowe bajty by go zniszczyły.
         zapisany = hashlib.sha256(sciezka.read_bytes()).hexdigest()
@@ -1986,6 +2034,7 @@ def _zapisz_zgloszenie(
     _zapisz_atomowo(sciezka, xml)
     return PlikZgloszeniaKedu(
         rodzaj=rodzaj,
+        identyfikator=identyfikator,
         sciezka=sciezka,
         sha256=hashlib.sha256(xml).hexdigest(),
         xml=xml,
@@ -2063,9 +2112,10 @@ def zgloszenie_do_ubezpieczen(
     zakres: tuple[str, ...] | None = None,
 ) -> PlikZgloszeniaKedu:
     """Plik ZUA albo ZZA dla właściciela (bez `umowa_id`) albo osoby z umowy (`umowa_id`). Data powstania
-    obowiązku to początek okresu albo umowy; termin 7 dni liczy `kedu.termin_zgloszenia`, z przesunięciem na dzień roboczy.
-    Podane `kod_tytulu` i `data` (razem) zastępują kartotekę tytułu. `klucz_pliku` zmienia tylko nazwę pliku,
-    żeby tytuł wspólnika nie nadpisał ZUA właściciela z tej samej daty. Odmowa bez pliku: brak kodu tytułu,
+    obowiązku to początek okresu albo umowy; termin 7 dni (`kedu.termin_zgloszenia`) przesuwa się z soboty i dnia
+    wolnego na dzień roboczy.
+    Podane `kod_tytulu` i `data` (razem) zastępują kartotekę tytułu. `klucz_pliku` zastępuje klucz osoby w identyfikatorze
+    (wspólnik: `wspolnik`, żeby jego ZUA nie nazywał się jak ZUA właściciela). Odmowa bez pliku: brak kodu tytułu,
     brak osoby, rodzaj spoza ZUA/ZZA, dane osoby albo kod poza wzorem."""
     if rodzaj not in RODZAJE_ZGLOSZENIA_OSOBY:
         raise NieprawidloweDaneError(
@@ -2073,7 +2123,8 @@ def zgloszenie_do_ubezpieczen(
         )
     zg = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data, zakres)
     # Art. 36 ust. 4b u.s.u.s. dotyczy zgłoszenia do ubezpieczeń społecznych osoby z Małym ZUS Plus, więc kod idzie tylko do ZUA.
-    termin, _opis = kedu.termin_zgloszenia(zg.od, rodzaj, kod_tytulu=zg.kod if rodzaj == "ZUA" else None)
+    ustawowy, _opis = kedu.termin_zgloszenia(zg.od, rodzaj, kod_tytulu=zg.kod if rodzaj == "ZUA" else None)
+    termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
     # Wniosek o dobrowolne chorobowe idzie tylko do ZUA. Zgłoszenie w terminie obejmuje chorobowym od dnia wskazanego
     # we wniosku, także wcześniejszego niż złożenie (art. 14 ust. 1a u.s.u.s.), więc od powstania obowiązku. Po terminie
     # nie wcześniej niż od dnia złożenia (ust. 1); plik powstaje dziś, więc za dzień złożenia bierze się dziś.
@@ -2094,9 +2145,12 @@ def zgloszenie_do_ubezpieczen(
         wersja=__version__,
         katalog_xsd=cfg.sciezka("xsd"),
     )
+    identyfikator = identyfikator_zgloszenia(
+        conn, osoba_id=zg.osoba.id, klucz=klucz_pliku or zg.klucz, data=zg.od, kod_umowy=zg.kod_umowy
+    )
     return _zapisz_zgloszenie(
-        cfg, conn, rodzaj=rodzaj, klucz=klucz_pliku or zg.klucz, xml=xml, kod_tytulu=zg.kod, data=zg.od, termin=termin,
-        dzis=dzis,
+        cfg, conn, rodzaj=rodzaj, identyfikator=identyfikator, xml=xml, kod_tytulu=zg.kod, data=zg.od,
+        termin=termin, dzis=dzis,
     )
 
 
@@ -2126,13 +2180,14 @@ def _przedluzenie_tytulu(okres: podatki_ubezpieczenie.OkresUbezpieczenia, nastep
 
 
 def _okres_wlasciciela_do_wyrejestrowania(cfg: Konfiguracja, conn: sqlite3.Connection) -> _Zgloszona:
-    """Okres właściciela, z którego idzie ZWUA bez podanego tytułu: najnowszy okres z datą końca, za którą ZWUA
-    jeszcze nie jest złożony. Otwarty okres po zakończonym (zmiana tytułu: 05 10 do 31.12, potem 05 70 od 1.01) nie jest
+    """Okres właściciela, z którego idzie ZWUA bez podanego tytułu: najnowszy zakończony tytuł, czyli najnowszy okres
+    z datą końca. Otwarty okres po zakończonym (zmiana tytułu: 05 10 do 31.12, potem 05 70 od 1.01) nie jest
     wyrejestrowywany: zakończony tytuł dostaje ZWUA, a nowy zgłasza się ZUA albo ZZA (art. 36 ust. 14 u.s.u.s.).
     Koniec z configu (`data_zakonczenia`) dotyczy tylko najnowszego okresu: koniec działalności zamyka bieżący tytuł.
     Okres przedłużony następnym okresem tego samego tytułu (ten sam kod i zakres, od dnia po końcu) nie wygasł, więc jest
-    pomijany. Szukanie zatrzymuje się na najnowszym zakończonym tytule: jeśli jego ZWUA jest złożone, starsze okresy nie
-    wchodzą w grę, bo ich wyrejestrowanie poszło przy ich zakończeniu."""
+    pomijany. Szukanie zatrzymuje się na najnowszym zakończonym tytule: jeśli jego ZWUA jest złożone
+    (`zgloszenie_zlozone`), polecenie odmawia kodem `zus.zgloszenie_zlozone` i nie schodzi do starszych okresów, także
+    wtedy, gdy za któryś z nich ZWUA nie odnotowano."""
     osoba = _platnik(conn)
     okresy = podatki_ubezpieczenie.okresy_osoby(conn, osoba.id)
     if not okresy:
@@ -2146,7 +2201,10 @@ def _okres_wlasciciela_do_wyrejestrowania(cfg: Konfiguracja, conn: sqlite3.Conne
             continue
         if indeks > 0 and _przedluzenie_tytulu(okres, okresy[indeks - 1], do):
             continue
-        if zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", klucz="wlasciciel", data=do + timedelta(days=1)):
+        identyfikator = identyfikator_zgloszenia(
+            conn, osoba_id=osoba.id, klucz="wlasciciel", data=do + timedelta(days=1), kod_umowy=okres.kod_tytulu
+        )
+        if zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", identyfikator=identyfikator):
             raise NieprawidloweDaneError(
                 f"Najnowszy zakończony tytuł właściciela (do {do.isoformat()}) ma już złożone ZWUA. Starsze tytuły "
                 "nie są wyrejestrowywane tym poleceniem, więc nie ma czego zgłaszać.",
@@ -2199,11 +2257,15 @@ def wyrejestrowanie_zwua(
         wersja=__version__,
         katalog_xsd=cfg.sciezka("xsd"),
     )
-    termin, _opis = kedu.termin_wyrejestrowania(do, "ZWUA")
+    ustawowy, _opis = kedu.termin_wyrejestrowania(do, "ZWUA")
+    termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
+    identyfikator = identyfikator_zgloszenia(
+        conn, osoba_id=osoba.id, klucz=klucz_pliku or klucz, data=do + timedelta(days=1), kod_umowy=zg.kod_umowy
+    )
     return _zapisz_zgloszenie(
         cfg, conn,
         rodzaj="ZWUA",
-        klucz=klucz_pliku or klucz,
+        identyfikator=identyfikator,
         xml=xml,
         kod_tytulu=kod,
         data=do + timedelta(days=1),
@@ -2381,28 +2443,40 @@ def _plik_zgloszenia(
     )
 
 
-def terminy_zgloszen_zus(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
-    """Terminy ZUA z umów płacowych z kodem tytułu, w postaci dla `terminy_jednorazowe_nieprzesuwane`.
+def rodzaj_zgloszenia_umowy(umowa: place_kartoteka.UmowaPlacowa) -> str:
+    """ZZA, gdy umowa niesie tylko ubezpieczenie zdrowotne (powołanie z wynagrodzeniem, zlecenie w zbiegu z etatem,
+    `place_kartoteka.zakres_skladek_dla`), w pozostałych przypadkach ZUA. Tej reguły używają terminy i zaległości."""
+    return "ZZA" if umowa.zakres == ("zdrowotne",) else "ZUA"
 
-    Termin to 7 dni od dnia powstania obowiązku (`obowiazuje_od` umowy, art. 36 ust. 4 u.s.u.s.), przesunięty z soboty
-    albo dnia wolnego na dzień roboczy (`kedu.termin_zgloszenia`). Pozycja znika, gdy plik ZUA tej umowy jest odnotowany jako złożony. Umowa bez kodu tytułu (nieodpłatne
-    powołanie, umowa o dzieło) nie ma ZUA. ZUA właściciela JDG nie wchodzi: jego zgłoszenie idzie przez wpis do CEIDG.
-    Terminy minione odpada `najblizsze`, więc stare umowy nie wracają na listę."""
+
+def terminy_zgloszen_zus(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
+    """Terminy ZUA albo ZZA (`rodzaj_zgloszenia_umowy`) z umów płacowych z kodem tytułu, w postaci dla `terminy_jednorazowe` (przesuwalne).
+
+    Termin ustawowy to 7 dni od dnia powstania obowiązku (`obowiazuje_od` umowy, art. 36 ust. 4 u.s.u.s.). `najblizsze`
+    przesuwa go na dzień roboczy, gdy wypada w sobotę albo dzień wolny (art. 57 § 4 KPA przez art. 123 u.s.u.s.), i zachowuje
+    obie daty: `data` po przesunięciu, `data_ustawowa` sprzed niego. Pozycja znika, gdy plik ZUA tej umowy jest odnotowany
+    jako złożony. Umowa bez kodu tytułu (nieodpłatne powołanie, umowa o dzieło) nie ma ZUA. ZUA właściciela JDG nie wchodzi:
+    jego zgłoszenie idzie przez wpis do CEIDG. Terminy minione odpada `najblizsze`, więc stare umowy nie wracają na listę."""
     wynik: list[tuple[date, str]] = []
     for umowa in place_kartoteka.lista_umow(conn):
         if umowa.kod_tytulu is None:
             continue
-        if zgloszenie_zlozone(
-            cfg, conn, rodzaj="ZUA", klucz=f"umowa-{umowa.id}", data=umowa.obowiazuje_od
-        ):
+        rodzaj = rodzaj_zgloszenia_umowy(umowa)
+        identyfikator = identyfikator_zgloszenia(
+            conn, osoba_id=umowa.ubezpieczony_id, klucz=f"umowa-{umowa.id}", data=umowa.obowiazuje_od,
+            kod_umowy=umowa.kod_tytulu,
+        )
+        if zgloszenie_zlozone(cfg, conn, rodzaj=rodzaj, identyfikator=identyfikator):
             continue
         wynik.append(
             kedu.termin_zgloszenia(
                 umowa.obowiazuje_od,
-                f"ZUS ZUA, umowa nr {umowa.id} (od {umowa.obowiazuje_od.isoformat()}): zgłoszenie do ubezpieczeń "
+                f"ZUS {rodzaj}, umowa nr {umowa.id} (od {umowa.obowiazuje_od.isoformat()}): zgłoszenie do ubezpieczeń "
                 "w 7 dni od powstania obowiązku\n"
-                f"Zgłoś: python -m eliczydlo zus zgloszenie --rodzaj ZUA --umowa {umowa.id}; po złożeniu odnotuj "
-                "plik poleceniem `zlozenia dodaj --kanal inny --rodzaj ZUA --zlozono <data> --plik-zlozony <ścieżka>`.",
+                f"Zgłoś: python -m eliczydlo zus zgloszenie --rodzaj {rodzaj} --umowa {umowa.id}; po złożeniu pliku z "
+                f"programu odnotuj `zlozenia dodaj --kanal inny --rodzaj {rodzaj} --identyfikator {identyfikator} "
+                "--plik-zlozony <ścieżka z dane/eksport/> --zlozono <data>`; złożone poza programem bez pliku: "
+                f"`zlozenia dodaj --kanal inny --rodzaj {rodzaj} --identyfikator {identyfikator} --zlozono <data>`.",
             )
         )
     return tuple(wynik)
@@ -2427,7 +2501,7 @@ def opis_zgloszenia(wynik: PlikZgloszeniaKedu) -> str:
             f"SHA-256: {wynik.sha256}",
             ZDANIE_IMPORT_EPLATNIKA,
             "Po wysłaniu odnotuj złożenie: `zlozenia dodaj --kanal inny --rodzaj "
-            f"{wynik.rodzaj} --zlozono <data> --plik-zlozony {wynik.sciezka}`.",
+            f"{wynik.rodzaj} --identyfikator {wynik.identyfikator} --zlozono <data> --plik-zlozony {wynik.sciezka}`.",
         )
     )
     return "\n".join(linie)

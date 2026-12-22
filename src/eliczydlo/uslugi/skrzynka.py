@@ -39,7 +39,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Zamknięcia | `uslugi.kpir.dane_zamkniec` + `stan_miesiaca` (KPiR) albo `ksiegi.model.okres_dla_daty` + `uslugi.ksiegi.dekrety_okresu` (księgi rachunkowe) | miesiące gotowe do zamknięcia albo do miękkiego domknięcia, a niezamknięte |
 | Terminarz | `terminarz.model.najblizsze` z zestawem złożonym TUTAJ | nadchodzące terminy skarbowe TEGO podmiotu |
 | Dosyłki offline | zapytanie o `faktura_sprzedazy` ze `status='offline'` (kolumny `offline_przypadek`, `offline_przypadek_zakonczono`, migracja 0052 i 0053) | obowiązek dosyłki do KSeF: otwarty dla zadeklarowanej awarii i niedostępności bez daty zakończenia, po terminie dla przypadków z datą |
-| Zaległości | `uslugi.zaleglosci.zaleglosci` | wymagalne terminy zaliczki PIT i składki zdrowotnej bez pokrycia wpłatą |
+| Zaległości | `uslugi.zaleglosci.zaleglosci` | wymagalne terminy zaliczki PIT i składki zdrowotnej bez pokrycia wpłatą; ZUA z umowy i ZWUA właściciela po terminie bez odnotowanego złożenia |
 | KSeF | `uslugi.ksef.otwarte_proby` | przerwane wysyłki bez znanego wyniku |
 | Certyfikat KSeF | `uslugi.diagnostyka.stan_sekretow` | certyfikat KSeF środowiska domyślnego wygasa w ciągu 30 dni: pozycja z terminem końca ważności, bo nowy certyfikat wymaga wniosku przed tym dniem |
 | Dziennik | `uslugi.diagnostyka.nieudane_operacje` | nieudane biegi backupu, eksportu, pobrań |
@@ -50,7 +50,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Salda wyciągów | `uslugi.bank.rozjazdy_sald` (`bank.salda`) | rozjazd łańcucha sald (migracje 0059 i 0060): saldo otwarcia wyciągu != saldo zamknięcia poprzednika tego rachunku, z kwotą różnicy; rozstrzygnięta para nie wraca |
 | Limit zwolnienia VAT | `uslugi.zwolnienie_vat.licznik` | zużycie rocznego limitu zwolnienia podmiotowego z VAT (art. 113): ostrzeżenie przy 80%, alarm przy 95%, odmowa stawek roku płynie do błędów źródeł |
 | KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi; grudzień 2027: stan prawny kar z art. 106ni od 1.01.2028 |
-| ZUS ZUA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, z przesunięciem z soboty i dnia wolnego na dzień roboczy (art. 57 § 4 KPA); znika po odnotowaniu złożonego pliku ZUA tej umowy |
+| ZUS ZUA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, z przesunięciem z soboty i dnia wolnego na dzień roboczy (art. 57 § 4 KPA); znika po odnotowaniu złożonego pliku ZUA tej umowy. Po upływie terminu pozycja przechodzi do `uslugi.zaleglosci.zaleglosci` jako „Po terminie” |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
 | Zapłata poza MPP | `uslugi.skrzynka._pozycje_zaplat_poza_mpp` | zapłata za fakturę zakupu z P_18A = 1 i kwotą powyżej progu, zatwierdzona jako poza MPP (`bank rozstrzygnij --mpp nie`): ryzyko do 30 % podatku od pozycji z załącznika nr 15 (płatności od 1.11.2019) i korekta kosztu wg daty wystawienia faktury |
 | Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
@@ -906,10 +906,10 @@ def _brak_uchwaly(zakonczony: ksiegi_model.OkresObrotowy) -> _BrakTerminu:
     )
 
 
-#: Początki opisów terminów zgłoszeń ZUS: ZUA z umowy (`uslugi.zus.terminy_zgloszen_zus`) i ZWUA właściciela
+#: Początki opisów terminów zgłoszeń ZUS: ZUA albo ZZA z umowy (`uslugi.zus.terminy_zgloszen_zus`) i ZWUA właściciela
 #: (`_terminy_zakonczenia`). Zgłoszenie składa się z kartoteki płacowej, więc Skrzynka wiąże je z „Osoby i umowy”,
 #: a nie z deklaracjami podatkowymi.
-_PREFIKSY_TERMINOW_ZUS = ("ZUS ZUA, umowa nr ", "ZUS ZWUA ")
+_PREFIKSY_TERMINOW_ZUS = ("ZUS ZUA, umowa nr ", "ZUS ZZA, umowa nr ", "ZUS ZWUA ")
 
 
 def _polecenie_zlozenia(rodzaj: str, rok: str) -> str:
@@ -1828,25 +1828,36 @@ def _terminy_zmian_ksef(dzisiaj: date) -> tuple[terminarz_model.Termin, ...]:
     )
 
 
-def _terminy_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection, koniec: date) -> tuple[tuple[date, str], ...]:
-    """Terminy, które rodzi zakończenie działalności JDG w dniu `koniec` (nieprzesuwalne).
+def _terminy_zakonczenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, koniec: date
+) -> tuple[tuple[tuple[date, str], ...], tuple[tuple[date, str], ...]]:
+    """Terminy, które rodzi zakończenie działalności JDG w dniu `koniec`: (przesuwalne, nieprzesuwalne).
 
-    ZWUA właściciela liczy się od ostatniego dnia tytułu do ubezpieczeń (`zus.kedu.termin_wyrejestrowania`) i znika,
-    gdy jego plik jest odnotowany jako złożony. Rejestr nie wiąże złożenia z osobą, więc tylko skrót pliku
-    właściciela zdejmuje ten wiersz; złożony ZWUA pracownika go nie zdejmuje. Wycena spisu z natury biegnie 14 dni
+    ZWUA właściciela liczy się od ostatniego dnia tytułu do ubezpieczeń (`zus.kedu.termin_wyrejestrowania`, data
+    ustawowa; przesunięcie z dnia wolnego robi `najblizsze`) i znika, gdy złożenie tego ZWUA jest odnotowane: wpisem
+    z identyfikatorem `zus.identyfikator_zwua_wlasciciela` albo skrótem pliku z programu. ZWUA pracownika ma inny
+    identyfikator i tego wiersza nie zdejmuje. Wycena spisu z natury biegnie 14 dni
     od jego zakończenia; znika, gdy spis z tego dnia już zapisano z pozycjami i wartościami."""
     wynik: list[tuple[date, str]] = []
-    zwua_zlozone = uslugi_zus.zgloszenie_zlozone(
-        cfg, conn, rodzaj="ZWUA", klucz="wlasciciel", data=koniec + timedelta(days=1)
+    przesuwalne: list[tuple[date, str]] = []
+    identyfikator = uslugi_zus.identyfikator_zwua_wlasciciela(conn, koniec=koniec)
+    zwua_zlozone = identyfikator is not None and uslugi_zus.zgloszenie_zlozone(
+        cfg, conn, rodzaj="ZWUA", identyfikator=identyfikator
     )
     if not zwua_zlozone:
-        wynik.append(
+        przesuwalne.append(
             termin_wyrejestrowania(
                 koniec,
                 "ZUS ZWUA właściciela: wyrejestrowanie z ubezpieczeń po zakończeniu działalności "
                 "(7 dni od ostatniego dnia tytułu)\n"
-                "Zgłoś: python -m eliczydlo zus wyrejestrowanie --przyczyna <kod z załącznika nr 24>; po złożeniu "
-                "odnotuj plik poleceniem `zlozenia dodaj --kanal inny --rodzaj ZWUA --zlozono <data> --plik-zlozony <ścieżka>`.",
+                + (
+                    "Zgłoś: python -m eliczydlo zus wyrejestrowanie --przyczyna <kod z załącznika nr 24>; po złożeniu "
+                    "pliku z programu odnotuj `zlozenia dodaj --kanal inny --rodzaj ZWUA --identyfikator "
+                    f"{identyfikator} --zlozono <data> --plik-zlozony <ścieżka>`."
+                    if identyfikator is not None
+                    else "Zgłoś: po dodaniu właściciela z okresem ubezpieczenia w profilu ubezpieczeniowym, bo bez okresu "
+                    "program nie zna kodu tytułu ZWUA."
+                ),
             )
         )
     spis_zapisany = conn.execute(
@@ -1861,7 +1872,7 @@ def _terminy_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection, koniec: da
             )
         )
     wynik.extend(_terminy_pit_przy_zaprzestaniu(conn, koniec))
-    return tuple(wynik)
+    return tuple(przesuwalne), tuple(wynik)
 
 
 def _terminy_vat_r(conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
@@ -1933,7 +1944,7 @@ def terminy_podmiotu(
                 *najblizsze(
                     dzisiaj,
                     reguly_cykliczne=(),
-                    terminy_jednorazowe_nieprzesuwane=uslugi_zus.terminy_zgloszen_zus(cfg, conn),
+                    terminy_jednorazowe=uslugi_zus.terminy_zgloszen_zus(cfg, conn),
                 ),
             ],
             key=lambda t: (t.data, t.opis),
@@ -1958,11 +1969,13 @@ def terminy_podmiotu(
         terminarz_model.REGULA_DRA,
         *_reguly_jpk(cfg, conn, dzisiaj),
     )
+    przesuwalne_zakonczenia: tuple[tuple[date, str], ...] = ()
     if koniec is not None:
         reguly_cykliczne = tuple(
             r for r in reguly_cykliczne if terminarz_model.regula_obowiazuje_do(r, dzisiaj, koniec)
         )
-        nieprzesuwane = [*nieprzesuwane, *_terminy_zakonczenia(cfg, conn, koniec)]
+        przesuwalne_zakonczenia, nieprzesuwalne_zakonczenia = _terminy_zakonczenia(cfg, conn, koniec)
+        nieprzesuwane = [*nieprzesuwane, *nieprzesuwalne_zakonczenia]
     return sorted(
         [
             *najblizsze(
@@ -1981,6 +1994,8 @@ def terminy_podmiotu(
                     *uslugi_podatki_lokalne.terminy(conn),
                     *_terminy_wplat_ppk(conn),
                     *uslugi_czynnosci.terminy(conn),
+                    *przesuwalne_zakonczenia,
+                    *uslugi_zus.terminy_zgloszen_zus(cfg, conn),
                 ),
                 terminy_jednorazowe_nieprzesuwane=(
                     *nieprzesuwane,
@@ -1988,7 +2003,6 @@ def terminy_podmiotu(
                     *_terminy_vat_r(conn),
                     *_terminy_zawiadomienia_stopy(conn, dzisiaj, dolicz_wlasciciela=cfg.forma_prawna == "jdg"),
                     *uslugi_zmiana_danych.terminy(conn),
-                    *uslugi_zus.terminy_zgloszen_zus(cfg, conn),
                 ),
             ),
             *_wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[0],
@@ -2973,7 +2987,9 @@ def _pozycje_zaleglosci(
             termin=z.termin,
             termin_tekst=_termin_tekst(z.termin, dzisiaj),
             zrodlo="Terminarz",
-            cel_nawigacji="Podatki i deklaracje",
+            cel_nawigacji=(
+                "Osoby i umowy" if z.obowiazek.startswith(_PREFIKSY_TERMINOW_ZUS) else "Podatki i deklaracje"
+            ),
             naprawa=z.naprawa,
         )
         for z in wynik.pozycje

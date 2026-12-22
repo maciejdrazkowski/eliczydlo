@@ -2579,3 +2579,27 @@ def test_dra_platnika_po_zlozeniu_nastepnego_dnia_odtwarza_zlozony_plik(tmp_path
 
     assert ponowny.sha256 == wynik.sha256
     assert ponowny.sciezka.read_bytes() == wynik.xml
+
+
+def test_jdg_wakacje_skladkowe_odmawia_dra_rca_bez_pliku(tmp_path, conn, kontekst):
+    """Wakacje składkowe właściciela JDG (art. 16 ust. 4a) mają składki z budżetu, a blok właściciela w RCA
+    nie ma kolumny budżetu, więc program odmawia przed zapisem pliku, a nie zgaduje zestawienia."""
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj="wakacje_skladkowe",
+        obowiazuje_od=date(2026, 12, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+    )
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError, match="wakacje składkowe") as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert blad.value.kod == "zus.dra_kedu"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
