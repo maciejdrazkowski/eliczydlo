@@ -899,7 +899,8 @@ class ZakupXmlError(VatJpkError, ValueError):
 
     ValueError zostaje drugim korzeniem wprost: `kpir`, `podatki.vat_kasowy`, `uslugi.prognoza_gotowki` i
     `uslugi.korekty_vat` łapią ten odczyt przez `except ValueError`, więc ich zachowanie się nie zmienia.
-    `uslugi.korekty_vat._termin_zakupu` łapie tę klasę po nazwie, bo brak pliku tam nie jest odmową."""
+    `uslugi.korekty_vat._termin_zakupu` nie odróżnia kodów: brak pliku i pusta ścieżka idą do wyjaśnień korekty
+    art. 89b (`_BrakXmlZakupuError`), a plik nieczytelny to odmowa."""
 
 
 class WieleTerminowError(ValueError):

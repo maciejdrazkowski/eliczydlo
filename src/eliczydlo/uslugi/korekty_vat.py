@@ -2759,14 +2759,6 @@ def _termin_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | N
         return faktury_odtworz.termin_platnosci_zakupu_z_xml(conn, faktura_zakupu_id)
     except faktury_odtworz.WieleTerminowError:
         raise
-    except faktury_odtworz.ZakupXmlError as blad:
-        if blad.kod == "faktury.zakup_bez_xml":
-            return None
-        raise NieprawidloweDaneError(
-            f"Nie da się odczytać XML faktury zakupu #{faktura_zakupu_id}: {blad}. Bez terminu nie ma "
-            "90 dni (art. 89b ust. 1a), a program nie zgaduje.",
-            kod="korekty.brak_terminu_zakupu",
-        ) from blad
     except (ValueError, OSError) as blad:
         sciezka = conn.execute(
             "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
