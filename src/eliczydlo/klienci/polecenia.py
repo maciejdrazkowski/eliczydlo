@@ -9150,7 +9150,7 @@ def pobierz_remanenty_roku(
         brak_eksportu=brak_eksportu,
         miesieczne=tuple(
             (miesiac, formatuj_kwote(Decimal(wartosc)))
-            for miesiac, wartosc in uslugi_kpir.zapisane_remanenty_miesieczne(conn, rok)
+            for miesiac, wartosc in uslugi_kpir.zapisane_remanenty_miesieczne(cfg, conn, rok)
         ),
     )
 

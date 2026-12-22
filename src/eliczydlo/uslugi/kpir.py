@@ -1678,8 +1678,10 @@ def wycofaj_remanent_miesieczny(
         return wartosc
 
 
-def zapisane_remanenty_miesieczne(conn: sqlite3.Connection, rok: int) -> list[tuple[str, str]]:
-    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt."""
+def zapisane_remanenty_miesieczne(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> list[tuple[str, str]]:
+    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt, ale tylko dla toru KPiR:
+    zapis i wycofanie stoją pod tą samą bramą, więc odczyt jej nie omija."""
+    wymagaj_ksiege_podatkowej(cfg)
     from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 
     return kpir_remanent_miesieczny.zapisane_miesiace(conn, rok)

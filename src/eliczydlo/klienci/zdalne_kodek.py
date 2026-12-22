@@ -448,7 +448,7 @@ def _opisy_adapterow() -> tuple[str, ...]:
 
 
 def _opis_parametru(parametr: inspect.Parameter) -> str:
-    domyslna = "" if parametr.default is inspect.Parameter.empty else "=" + _opis_wartosci(parametr.default)
+    domyslna = "" if parametr.default is inspect.Parameter.empty else f"={_opis_wartosci(parametr.default)}"
     return f"{parametr.kind.name}:{parametr.name}:{parametr.annotation!r}{domyslna}"
 
 
