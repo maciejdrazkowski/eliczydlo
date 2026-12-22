@@ -1158,6 +1158,8 @@ def test_formularz_zdarzenia_ma_wykreslenie_i_wola_usluge(qtbot, monkeypatch, wa
         return None
 
     monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
+    # Zapis zdarzenia pyta o rodzaj i datę przed wysłaniem; test je potwierdza.
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
     ekran = _ekran(qtbot, cfg, watek)
     indeks = ekran._zdarzenie_rodzaj.findData("wykreslenie")
     assert indeks >= 0
