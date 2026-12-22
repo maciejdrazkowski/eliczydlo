@@ -364,10 +364,10 @@ def _nbp_przed_zaplata(waluta: str, data_platnosci: date) -> nbp.WynikKursu:
 
 def cofnij_pare(conn: sqlite3.Connection, pozycja_id: int) -> None:
     """Cofa różnicę kursową pozycji (C038#8). Wpis KPiR z tego wiersza zostaje skorygowany stornem w miesiącu tego
-    wpisu: kol. 10 i 15 zamienione miejscami, czyli koszt staje się przychodem i odwrotnie. Wiersz `roznica_kursowa`
-    znika, więc pozycja da się rozstrzygnąć od nowa. Storno idzie przez `zaksieguj_roznice_kursowa`, który przy
-    zamkniętym miesiącu odmawia (`wymagaj_miesiac_otwarty`), więc cofnięcie wtedy się nie zapisuje. Pozycja bez wpisu
-    (różnica zero) tylko traci wiersz."""
+    wpisu: ta sama kolumna dostaje kwotę ujemną (kol. 10 albo 15 pomniejsza się o kwotę wpisu), więc suma kolumn
+    wraca do stanu sprzed zapłaty. Wiersz `roznica_kursowa` znika, więc pozycja da się rozstrzygnąć od nowa.
+    Storno idzie przez `zaksieguj_roznice_kursowa`, który przy zamkniętym miesiącu odmawia
+    (`wymagaj_miesiac_otwarty`), więc cofnięcie wtedy się nie zapisuje. Pozycja bez wpisu (różnica zero) tylko traci wiersz."""
     wiersz = conn.execute("SELECT kpir_wpis_id FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()
     if wiersz is None:
         return
@@ -384,7 +384,8 @@ def cofnij_pare(conn: sqlite3.Connection, pozycja_id: int) -> None:
             data_zdarzenia=date.fromisoformat(wpis[2]),
             numer_dowodu=wpis[3],
             opis=f"Storno różnicy kursowej art. 24c do faktury {wpis[3]} (cofnięcie przypisania)",
-            kol10=Decimal(wpis[5]),
-            kol15=Decimal(wpis[4]),
+            # Zero odjęte od kwoty, a nie `-kwota`: `-Decimal("0")` zapisałoby "-0" w kolumnie KPiR.
+            kol10=Decimal("0") - Decimal(wpis[4]),
+            kol15=Decimal("0") - Decimal(wpis[5]),
         )
     conn.execute("DELETE FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,))

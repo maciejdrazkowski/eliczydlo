@@ -217,7 +217,7 @@ której różnica wyszła zero.
 
 Kurs przy zapłacie z rachunku w walucie faktury to kurs NBP z ostatniego dnia roboczego przed dniem zapłaty. Program bierze go z tabeli NBP (`kursy/nbp.py`). Podany kurs (`bank rozstrzygnij --kurs`) musi być równy tabeli, inaczej przypisanie odmawia. Brak tabeli też jest odmową: program nie zgaduje kursu.
 
-`bank cofnij-przypisanie --pozycja N` (okno i strona wołają tę samą usługę) zdejmuje przypisanie, przydziały rozdzielonej wpłaty i różnicę kursową. Wpis KPiR tej różnicy zostaje skorygowany stornem w miesiącu zapłaty, z kol. 10 i 15 zamienionymi miejscami. Przy zamkniętym miesiącu cofnięcie odmawia i nic nie zapisuje. Pozycja wraca jako „niepewna”, więc automat jej sam nie przypnie.
+`bank cofnij-przypisanie --pozycja N` (okno i strona wołają tę samą usługę) zdejmuje przypisanie, przydziały rozdzielonej wpłaty i różnicę kursową. Wpis KPiR tej różnicy zostaje skorygowany stornem w miesiącu zapłaty: ta sama kolumna (10 albo 15) dostaje kwotę ujemną, więc jej suma wraca do stanu sprzed zapłaty. Przy zamkniętym miesiącu cofnięcie odmawia i nic nie zapisuje. Pozycja wraca jako „niepewna”, więc automat jej sam nie przypnie.
 
 Ostrzeżenie: wypłata z rachunku w walucie obcej zmniejsza środki własne w tej walucie. Program nie liczy różnicy od tych środków (art. 24c ust. 3 pkt 3), więc przypisanie zwraca ostrzeżenie, które CLI, okno i strona pokazują. Tę różnicę trzeba rozliczyć poza programem.
 

@@ -773,7 +773,7 @@ def test_brak_kursu_nbp_w_tabeli_odmawia(conn, kurs_nbp):
 
 def test_cofniecie_przypisania_storniuje_roznice_w_kpir(conn):
     """Zapłata 180,00 EUR z rachunku w euro po kursie NBP 4,2500 daje przychód 10,80 zł. Cofnięcie: wiersz różnicy
-    znika, pozycja wraca bez przypisania, a w KPiR jest storno z kol. 10 i 15 zamienionymi miejscami (koszt 10,80 zł)."""
+    znika, pozycja wraca bez przypisania, a w KPiR jest storno kol. 10 kwotą -10,80 zł, więc suma przychodu wraca do zera."""
     faktura_id = _faktura_zakupu_zagraniczna(conn)
     pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL1")
     dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
@@ -784,7 +784,7 @@ def test_cofniecie_przypisania_storniuje_roznice_w_kpir(conn):
     assert _roznice(conn) == []
     assert _kpir(conn) == [
         ("2026-10", Decimal("10.80"), Decimal("0"), "dowod_wewnetrzny"),
-        ("2026-10", Decimal("0"), Decimal("10.80"), "dowod_wewnetrzny"),
+        ("2026-10", Decimal("-10.80"), Decimal("0"), "dowod_wewnetrzny"),
     ]
 
 
@@ -923,3 +923,40 @@ def test_nbp_dostaje_dzien_zaplaty_a_nie_dzien_wczesniejszy(conn, kurs_nbp):
     dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
 
     assert kurs_nbp["dni"] and set(kurs_nbp["dni"]) == {date(2026, 10, 12)}
+
+
+def test_storno_kosztu_zmniejsza_kol15_i_nie_zapisuje_minus_zera(conn):
+    """Zapłata 783,00 zł za 180,00 EUR (koszt NBP 775,80 zł): koszt 7,20 zł w kol. 15. Cofnięcie zapisuje -7,20 w kol. 15,
+    a kol. 10 zostaje zerem bez znaku: w bazie "0", a nie "-0"."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12", opis="Zaplata DA-0001")
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"))
+
+    dop.cofnij_przypisanie(conn, pozycja_id)
+
+    assert _kpir(conn) == [
+        ("2026-10", Decimal("0"), Decimal("7.20"), "dowod_wewnetrzny"),
+        ("2026-10", Decimal("0"), Decimal("-7.20"), "dowod_wewnetrzny"),
+    ]
+    zapisane = conn.execute(
+        "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'dowod_wewnetrzny' ORDER BY id"
+    ).fetchall()
+    assert [tuple(w) for w in zapisane] == [("0", "7.20"), ("0", "-7.20")]
+
+
+def test_ponowne_przypisanie_po_cofnieciu_liczy_roznice_raz(conn):
+    """Cofnięcie stornuje przychód 10,80 zł, a ponowne przypisanie wpisuje go jeszcze raz. W KPiR suma przychodu to
+    10,80 zł (nie 21,60 zł), a suma kosztu zero."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL1")
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+    dop.cofnij_przypisanie(conn, pozycja_id)
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    wpisy = _kpir(conn)
+    assert sum((przychod for _, przychod, _, _ in wpisy), Decimal("0")) == Decimal("10.80")
+    assert sum((koszt for _, _, koszt, _ in wpisy), Decimal("0")) == Decimal("0")
+    assert len(_roznice(conn)) == 1
+    assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
