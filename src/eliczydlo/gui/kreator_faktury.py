@@ -141,6 +141,15 @@ _OPERACJE_NIEDOKONCZONEGO_ZAPISU = (
     "faktura_dekretacja.nieudana",
     "faktura_dekretacja.nie_dokonczono",
 )
+#: Odmowa wpisu KPiR po wysyłce (`uslugi.faktury._zapisz_odmowe_kpir`): faktura jest w KSeF, a w KPiR jej nie ma.
+_OPERACJA_ODMOWY_KPIR = "faktura_zaksiegowanie.odmowa_kpir"
+_ZDANIE_ODMOWA_KPIR = (
+    "Faktura JEST w KSeF, ale wpisu w KPiR NIE MA: KPiR odmówił przychodu po wysyłce. "
+    "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF. "
+    "CO ZROBIĆ: przyczyna odmowy jest w dzienniku zdarzeń (`faktura_zaksiegowanie.odmowa_kpir`). "
+    "Gdy przyczyna zniknie, użyj na ekranie Faktury sprzedaży „Dokończ księgowanie”. "
+    "Nie wpisuj przychodu ręcznie do innego miesiąca."
+)
 _ZDANIE_NIEDOKONCZONY_ZAPIS = (
     "Faktura JEST w KSeF, ale program nie dokończył zapisu po wysyłce. "
     "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF. "
@@ -1269,8 +1278,14 @@ class KreatorFakturyDialog(QDialog):
             wystawienie = next((w for w in wpisy if w.get("operacja") in _OPERACJE_WYSTAWIENIA), None)
             odrzucenie = next((w for w in wpisy if w.get("operacja") == _OPERACJA_ODRZUCENIA), None)
             niedokonczony = any(w.get("operacja") in _OPERACJE_NIEDOKONCZONEGO_ZAPISU for w in wpisy)
-            if wystawienie is not None and niedokonczony:
-                self._pokaz_niedokonczony_zapis()
+            odmowa_kpir = any(w.get("operacja") == _OPERACJA_ODMOWY_KPIR for w in wpisy)
+            if wystawienie is not None and (niedokonczony or odmowa_kpir):
+                zdania = []
+                if odmowa_kpir:
+                    zdania.append(_ZDANIE_ODMOWA_KPIR)
+                if niedokonczony:
+                    zdania.append(_ZDANIE_NIEDOKONCZONY_ZAPIS)
+                self._pokaz_niedokonczony_zapis("\n\n".join(zdania))
             elif wystawienie is not None:
                 # Numer faktury leży w danych wpisu dziennika, a `stan` podaje tylko jego
                 # identyfikator. Odczyt idzie z kopii, którą kolejka odświeża tuż przed nim.
@@ -1301,12 +1316,12 @@ class KreatorFakturyDialog(QDialog):
                 # albo wynik jest nieznany. Nie mówimy „wystawiona”, a formularz zostaje zablokowany.
                 self._etykieta_siec.setText(_ZDANIE_BEZ_WPISU_O_WYSTAWIENIU)
 
-    def _pokaz_niedokonczony_zapis(self) -> None:
+    def _pokaz_niedokonczony_zapis(self, zdanie: str) -> None:
         """Faktura jest w KSeF (serwer ma wpis o wystawieniu), a zapis po wysyłce nie został
         dokończony. Numer i ostrzeżenia z wyniku nie wracają tą drogą, więc okno mówi to, co
         po `nie_dokonczono` z wyniku: nie wysyłać drugi raz i dokończyć księgowanie."""
         self._nierozstrzygniete = None
-        QMessageBox.warning(self, "Faktura w KSeF: zapis niedokończony", _ZDANIE_NIEDOKONCZONY_ZAPIS)
+        QMessageBox.warning(self, "Faktura w KSeF: zapis niedokończony", zdanie)
         self.faktura_wystawiona.emit()
         self.accept()
 
