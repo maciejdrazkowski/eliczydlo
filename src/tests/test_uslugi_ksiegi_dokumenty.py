@@ -1628,6 +1628,42 @@ def test_zamkniety_okres_spolki_odmawia_przed_numerem(
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0, "numer nie zużyty"
 
 
+def test_termin_przed_data_sprzedazy_odmawia_przed_numerem_i_wysylka(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Termin płatności wcześniejszy niż data sprzedaży odmawia PRZED numerem i wysyłką.
+
+    Ręcznie: sprzedaż 10.03.2027, termin 05.03.2027, czyli 5 dni przed datą operacji. Rozrachunek
+    z takim terminem nie może powstać. Przed poprawką odmowa przychodziła dopiero z
+    `rozrachunki.otworz_rozrachunek` (ValueError) po zatwierdzeniu w KSeF, a dekret i rejestr VAT
+    się cofały. Po poprawce: `BladFormularzaFakturyError` na polu terminu, zero faktur w bazie,
+    więc nic nie zużyło numeru i nie poszło do KSeF (tryb offline, bez wysyłki)."""
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+
+    with pytest.raises(BladFormularzaFakturyError) as blad:
+        ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            kontekst=kontekst_testowy("wystawienie FV/2027/1"),
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            termin=date(2027, 3, 5),
+            tryb="offline",
+            offline_przypadek="niedostepnosc",
+        )
+
+    assert blad.value.pole == "termin płatności"
+    assert "2027-03-05" in blad.value.komunikat
+    assert "2027-03-10" in blad.value.komunikat
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_dekretacja'").fetchone()[0] == 0
+
+
 def test_blad_eksportu_po_zapisie_spolki_wraca_wynikiem(
     spolka: tuple[Konfiguracja, sqlite3.Connection], monkeypatch: pytest.MonkeyPatch
 ) -> None:

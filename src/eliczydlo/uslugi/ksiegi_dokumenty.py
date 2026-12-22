@@ -1080,7 +1080,23 @@ def _sprawdz_dekret_przed_numerem(
         return
     for schemat, kwoty, data_operacji, nip in kroki:
         ksiegi_model.wymagaj_okres_otwarty(conn, data_operacji)
-        ksiegi_dekretacja.zbuduj_pozycje(ksiegi_dekretacja.schemat(schemat), kwoty, konta=konta, nip=nip)
+        wzor = ksiegi_dekretacja.schemat(schemat)
+        # Ten sam warunek co `rozrachunki.otworz_rozrachunek`: termin przed datą operacji to odmowa
+        # tutaj, bo po wysyłce do KSeF odmowa rozrachunku cofnęłaby dekret, a faktura byłaby już w KSeF.
+        wiersz_rozrachunku = wzor.wiersz_rozrachunku
+        if (
+            termin is not None
+            and wiersz_rozrachunku is not None
+            and wiersz_rozrachunku.rozrachunek == "otwiera"
+            and termin < data_operacji
+        ):
+            raise BladFormularzaFakturyError(
+                "termin płatności",
+                f"termin płatności ({termin.isoformat()}) jest wcześniejszy niż data operacji "
+                f"({data_operacji.isoformat()}): dług byłby wymagalny, zanim powstał. "
+                "Nic nie zostało wysłane ani zapisane.",
+            )
+        ksiegi_dekretacja.zbuduj_pozycje(wzor, kwoty, konta=konta, nip=nip)
 
 
 def sprawdz_walute_ksiegowa(waluta: str) -> None:
