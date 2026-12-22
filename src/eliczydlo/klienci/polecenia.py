@@ -2069,14 +2069,24 @@ def wznow_plan_faktury(
             if zastrzezenie is not None:
                 # Faktura JEST w KSeF, więc zapis niedokończony (odmowa KPiR albo błąd eksportu) nie cofa planu
                 # ani nie wysyła drugi raz. Plan zostaje `wystawiana`, a wynik niesie komendę, którą księgowanie
-                # zrobi się po usunięciu przyczyny (reguła 6: wynik, nie wyjątek).
+                # zrobi się po usunięciu przyczyny (reguła 6: wynik, nie wyjątek). Faktura offline nie jest w KSeF,
+                # więc numer KSeF (None) i zdanie o ponownej wysyłce nie pasują: czeka na dosyłkę osobnym poleceniem.
+                if status == "offline":
+                    stan_faktury = (
+                        f"Faktura {numer} jest wystawiona offline, ale zapis nie jest pełny. Plan zostaje "
+                        "`wystawiana`. Do KSeF idzie osobną dosyłką (`ksef dosylka`), nie z tego polecenia."
+                    )
+                else:
+                    stan_faktury = (
+                        f"Faktura {numer} jest w KSeF (numer {nr_ksef}), ale zapis nie jest pełny. "
+                        "Plan zostaje `wystawiana` i nie wysyłam faktury ponownie."
+                    )
                 return WynikWznowienia(
                     plan_id,
                     "wystawiana",
                     faktura_id,
                     numer,
-                    f"Faktura {numer} jest w KSeF (numer {nr_ksef}), ale zapis nie jest pełny. "
-                    "Plan zostaje `wystawiana` i nie wysyłam faktury ponownie.\n"
+                    f"{stan_faktury}\n"
                     f"{zastrzezenie}\n"
                     f"Gdy przyczyna zniknie, wznów plan poleceniem `faktury plan wznow --id {plan_id}`.",
                 )

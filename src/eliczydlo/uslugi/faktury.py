@@ -890,7 +890,7 @@ def odswiez_wizualizacje(
     `srodowisko_offline`, a nie z domyślnego z konfiguracji. Bez takiego zapisu odmowa."""
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
-        "SELECT numer, nr_ksef, sciezka_xml, sciezka_pdf, tryb_wystawienia FROM faktura_sprzedazy "
+        "SELECT numer, status, nr_ksef, sciezka_xml, sciezka_pdf, tryb_wystawienia FROM faktura_sprzedazy "
         "WHERE id = ?",
         (faktura_id,),
     ).fetchone()
@@ -940,11 +940,32 @@ def odswiez_wizualizacje(
     offline = wiersz["tryb_wystawienia"] == "offline"
     srodowisko = _srodowisko_faktury(conn, faktura_id)
     if srodowisko is None:
+        # `ksef srodowisko-offline` przyjmuje tylko fakturę w statusie 'offline'. Faktura wysłana online ma
+        # środowisko w zakończonej próbie wysyłki; bez niej żadne polecenie programu go nie uzupełni.
+        otwarta = conn.execute(
+            "SELECT id FROM proba_wysylki_ksef WHERE faktura_id = ? AND zakonczono_ts IS NULL ORDER BY id DESC LIMIT 1",
+            (faktura_id,),
+        ).fetchone()
+        if wiersz["status"] == "offline":
+            dalej = (
+                "Ustal je poleceniem `ksef srodowisko-offline --faktura-id ID --srodowisko test|prod` i powtórz."
+            )
+        elif otwarta is not None:
+            dalej = (
+                f"Faktura ma otwartą próbę wysyłki nr {otwarta[0]}: `ksef rozstrzygnij --proba {otwarta[0]}` "
+                "zapyta KSeF, czy faktura doszła; wtedy próba dostaje wynik i środowisko staje się znane."
+            )
+        else:
+            dalej = (
+                f"Faktura ma status {wiersz['status']!r}, a `ksef srodowisko-offline` przyjmuje tylko faktury "
+                "w statusie 'offline', więc tu nie pomoże. Program nie ma polecenia, które dopisze środowisko "
+                "do faktury bez zakończonej próby wysyłki; trzeba zgłosić brak tej próby."
+            )
         return OdswiezenieWizualizacji(
             sciezka=Path(wiersz["sciezka_pdf"]) if wiersz["sciezka_pdf"] else None,
             powod_odmowy=(
                 f"PDF faktury {wiersz['numer']} został BEZ ZMIAN: nie wiadomo, w którym środowisku KSeF "
-                "jest faktura. Ustal je poleceniem `ksef srodowisko-offline` i powtórz."
+                f"jest faktura. {dalej}"
             ),
         )
     try:
