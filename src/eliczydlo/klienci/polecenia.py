@@ -13665,10 +13665,12 @@ def zaplac_fakture_rr(
     forma: str,
     rachunek: str | None,
     tytul_przelewu: str | None,
+    dokument_zaplaty: str | None = None,
     kontekst: Kontekst,
 ) -> uslugi_vat_rr.WynikZaplatyRR:
     """Zapłata faktury RR: rejestr VAT zakupu i, gdy zwrot nie wchodzi do odliczenia, zwrot w KPiR.
-    `tytul_przelewu` niesie numer i datę faktury (art. 116 ust. 6 pkt 3); bez niego zapłata idzie bez odliczenia."""
+    `tytul_przelewu` niesie numer i datę faktury (art. 116 ust. 6 pkt 3); bez niego zapłata idzie bez odliczenia.
+    `dokument_zaplaty` to identyfikator dokumentu zapłaty, który drukuje się na fakturze (drugi wariant pkt 3)."""
     return uslugi_vat_rr.zaplac_fakture(
         cfg,
         conn,
@@ -13678,6 +13680,67 @@ def zaplac_fakture_rr(
         forma=forma,
         rachunek=rachunek,
         tytul_przelewu=tytul_przelewu,
+        dokument_zaplaty=dokument_zaplaty,
+    )
+
+
+def cofnij_zaplate_rr(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_rr_id: int
+) -> uslugi_vat_rr.WynikCofnieciaZaplatyRR:
+    """Cofnięcie błędnie zapisanej zapłaty faktury VAT RR: ta sama usługa co `rr cofnij-zaplate`, okno i strona."""
+    return uslugi_vat_rr.cofnij_zaplate(cfg, conn, kontekst=kontekst, faktura_rr_id=faktura_rr_id)
+
+
+def skoryguj_fakture_rr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_rr_id: int,
+    data_wystawienia_korekty: date,
+    ilosc: str,
+    cena: str,
+    oczywista_omylka: bool | None,
+    przyczyna: str | None = None,
+) -> uslugi_vat_rr.WynikKorektyRR:
+    """Faktura VAT RR KOREKTA do faktury pierwotnej: ta sama usługa co `rr korekta`, okno i strona."""
+    return uslugi_vat_rr.skoryguj_fakture(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_rr_id=faktura_rr_id,
+        data_wystawienia_korekty=data_wystawienia_korekty,
+        ilosc=ilosc,
+        cena=cena,
+        oczywista_omylka=oczywista_omylka,
+        przyczyna=przyczyna,
+    )
+
+
+def rozlicz_korekte_rr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    korekta_id: int,
+    data_przeplywu: date,
+    rachunek: str | None,
+    tytul_przelewu: str | None,
+    dokument_zaplaty: str | None,
+    dokument_ma_numer_korekty: bool,
+) -> uslugi_vat_rr.WynikRozliczeniaKorektyRR:
+    """Zwrot albo dopłata różnicy zwrotu z korekty faktury zapłaconej z odliczeniem: ta sama usługa co
+    `rr rozlicz-korekte`, okno i strona."""
+    return uslugi_vat_rr.rozlicz_korekte(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        dokument_ma_numer_korekty=dokument_ma_numer_korekty,
+        korekta_id=korekta_id,
+        data_przeplywu=data_przeplywu,
+        rachunek=rachunek,
+        tytul_przelewu=tytul_przelewu,
+        dokument_zaplaty=dokument_zaplaty,
     )
 
 
@@ -13716,6 +13779,28 @@ def lista_faktur_rr(
     """Faktury VAT RR do tabeli w oknie i na stronie, najnowsze pierwsze. Odczyt, ta sama usługa co CLI `rr lista`."""
     del cfg, kontekst
     return uslugi_vat_rr.lista(conn, rok)
+
+
+def zmien_rolnika_rr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rolnik_id: int,
+    adres: str,
+    rachunek: str | None,
+    wskazany_w_ksef: bool,
+    kontekst: Kontekst,
+) -> None:
+    """Zmiana adresu, rachunku i flagi wskazania nabywcy w KSeF rolnika (art. 116 ust. 3i). Ta sama usługa co CLI i strona."""
+    del cfg
+    uslugi_vat_rr.zmien_rolnika(
+        conn,
+        kontekst=kontekst,
+        rolnik_id=rolnik_id,
+        adres=adres,
+        rachunek=rachunek,
+        wskazany_w_ksef=wskazany_w_ksef,
+    )
 
 
 def lista_rolnikow_rr(
