@@ -175,7 +175,6 @@ def test_import_uslug_bez_zaplaty_wchodzi_z_data_wykonania(cfg, conn):
     """Import usług bez zapłaty (faktura niezapłacona): obowiązek przypada z wykonaniem usługi (art. 19a ust. 1),
     a nie z datą wystawienia. Ręcznie: wykonana 5.10.2026, netto 1000,00 PLN, VAT 23 % = 230,00 zł, okres VAT 2026-10.
     W bazie data zapłaty zostaje pusta (NULL)."""
-    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
         cfg, conn, kontekst=_kontekst(), numer_faktury="US-1", nazwa_dostawcy="Vendor Inc",
         kraj_dostawcy="US", nr_vat_dostawcy="US123456789", data_wystawienia="2026-10-05",
