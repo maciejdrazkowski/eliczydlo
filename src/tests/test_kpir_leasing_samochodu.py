@@ -207,7 +207,8 @@ def test_samochod_razem_z_leasingiem_to_odmowa(conn: sqlite3.Connection, cfg: Ko
             odliczenie="brak", leasing_samochodu=leasing, samochod=samochod,
         )
     assert blad.value.kod == "kpir.samochod_z_leasingiem"
-    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == 0
+    # Remanent początkowy z fixture też jest wpisem KPiR, więc liczy się tylko wpis zakupu.
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0] == 0
 
 
 def test_samochod_z_pol_wymaga_wartosci_przy_skladce(conn):
