@@ -2751,18 +2751,12 @@ class ZobowiazanieDoZaplaty:
     powod_braku_kwoty: str = ""
     #: Dopisek do nieopłaconej pozycji (np. nadpłata PIT-4 z wpłaty sprzed poprawki), `""`, gdy go nie ma.
     uwaga: str = ""
-    #: `True`, gdy `kwota` jest już resztą po wpłatach (zaliczka CIT). Wtedy `zaplacono` nie wchodzi
-    #: drugi raz do `pozostalo`.
-    reszta_po_wplatach: bool = False
-
     @property
     def pozostalo(self) -> Decimal | None:
         """Reszta do zapłaty po wpłatach: to, co kolumna „Kwota do zapłaty” i kod QR mają przelać.
         `None`, gdy kwoty nie znamy. Ten sam wynik dla okna, strony i kodu QR, bo liczy go tu."""
         if self.kwota is None:
             return None
-        if self.reszta_po_wplatach:
-            return self.kwota
         if self.zaplacono is None:
             return None
         return max(self.kwota - self.zaplacono, Decimal("0"))
@@ -2998,7 +2992,6 @@ def _zobowiazanie_cit(
         kwota=nalezna,
         zaplacono=wplacono,
         kwota_za_miesiac=zaliczka_cit.naleznosc_za_miesiac,
-        reszta_po_wplatach=True,
     )
 
 
