@@ -160,6 +160,9 @@ class EkranFakturyKorekty(QWidget):
         ]
         if isinstance(wynik, WynikWystawieniaIZaksiegowania) and wynik.ostrzezenie_zapisu:
             ostrzezenia.append(wynik.ostrzezenie_zapisu)
+        # Korekta jest już w KSeF, a zapis UPO padł: bez tego zdania użytkownik nie wie o `plik ponow`.
+        if wystawienie.ostrzezenie_pliku_upo is not None:
+            ostrzezenia.append(f"Plik UPO nie zapisany (wystawienie zostaje): {wystawienie.ostrzezenie_pliku_upo}")
         if ostrzezenia:
             QMessageBox.warning(self, "Korekta wystawiona: ostrzeżenia", "\n\n".join(ostrzezenia))
         if zastrzezenie is not None:

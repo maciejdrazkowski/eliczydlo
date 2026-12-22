@@ -304,6 +304,7 @@ def test_wystawienie_pokazuje_numer_ksef_i_ostrzezenia_i_czysci_dane(qtbot, wate
         ostrzezenia_bezpieczenstwa=[],
         ostrzezenia_limitu_vat=[],
         ostrzezenia_terminu=[],
+        ostrzezenie_pliku_upo=None,
     )
     wynik = SimpleNamespace(
         wystawienie=wystawienie,
@@ -329,6 +330,35 @@ def test_wystawienie_pokazuje_numer_ksef_i_ostrzezenia_i_czysci_dane(qtbot, wate
     assert ekran._tryb_vat.currentText() == ""
 
 
+def test_wystawienie_pokazuje_ostrzezenie_pliku_upo(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):
+    """E028/E029: ZAL przyjęta w KSeF, a zapis UPO na dysk nie wyszedł. Okno ma to pokazać jak kreator FV i CLI,
+    bo bez tego użytkownik nie wie, że UPO nie ma. Przed poprawką lista ostrzeżeń pomijała to pole."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._tryb_vat.setCurrentText("vat")
+    monkeypatch.setattr(ekran, "_odswiez_zaliczki", lambda: None)
+    wystawienie = SimpleNamespace(
+        numer="ZAL/2026/4",
+        status="Przyjęta",
+        nr_ksef="7777777777-20260825-0000000000DD",
+        ostrzezenia_bialej_listy=[],
+        ostrzezenia_vat_ue=[],
+        ostrzezenia_bezpieczenstwa=[],
+        ostrzezenia_limitu_vat=[],
+        ostrzezenia_terminu=[],
+        ostrzezenie_pliku_upo="Brak miejsca na dysku.",
+    )
+    wynik = SimpleNamespace(wystawienie=wystawienie, odmowa_kpir=None, nie_dokonczono=None, ostrzezenie_zapisu=None)
+
+    ekran._wynik_gotowy(ekran_modul._POL_WYSTAW, wynik)
+
+    assert [(o.metoda, o.tytul) for o in zapadka_okien_bledu.statyczne] == [
+        ("warning", "Faktura wystawiona: ostrzeżenia")
+    ]
+    assert "Plik UPO nie zapisany (wystawienie zostaje): Brak miejsca na dysku." in zapadka_okien_bledu.statyczne[0].tekst
+
+
 def test_po_wystawieniu_zaliczki_lista_bez_przychodu_sie_odswieza(
     qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch
 ):
@@ -350,6 +380,7 @@ def test_po_wystawieniu_zaliczki_lista_bez_przychodu_sie_odswieza(
         ostrzezenia_bezpieczenstwa=[],
         ostrzezenia_limitu_vat=[],
         ostrzezenia_terminu=[],
+        ostrzezenie_pliku_upo=None,
     )
     wynik = SimpleNamespace(wystawienie=wystawienie, odmowa_kpir=None, nie_dokonczono=None, ostrzezenie_zapisu=None)
 
@@ -393,6 +424,7 @@ def test_blad_listy_nie_zdejmuje_blokady_po_wysylce_z_niepelnym_zapisem(
         ostrzezenia_bezpieczenstwa=[],
         ostrzezenia_limitu_vat=[],
         ostrzezenia_terminu=[],
+        ostrzezenie_pliku_upo=None,
     )
     wynik = SimpleNamespace(
         wystawienie=wystawienie,

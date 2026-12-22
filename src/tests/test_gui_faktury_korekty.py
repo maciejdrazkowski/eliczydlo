@@ -103,6 +103,7 @@ def _wystawienie(**zmiany: object) -> SimpleNamespace:
         "ostrzezenia_bezpieczenstwa": [],
         "ostrzezenia_vat_ue": [],
         "ostrzezenia_terminu": [],
+        "ostrzezenie_pliku_upo": None,
     }
     pola.update(zmiany)
     return SimpleNamespace(**pola)
@@ -283,6 +284,31 @@ def test_wynik_korekty_pokazuje_numer_status_nr_ksef_i_ostrzezenia(qtbot, watek_
 
     assert "jeszcze nie potwierdził" in ekran._komunikat.text()
     assert len(okna) == 1
+
+
+def test_wynik_korekty_pokazuje_ostrzezenie_pliku_upo(qtbot, watek_gotowy, monkeypatch):
+    """E028: korekta przyjęta w KSeF, a zapis UPO nie wyszedł. Okno ma to pokazać jak kreator FV i CLI. Przed
+    poprawką lista ostrzeżeń okna tego pola nie miała, więc „Korekta wystawiona” nie mówiła o UPO."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    okna: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        ekran_modul,
+        "QMessageBox",
+        SimpleNamespace(warning=lambda _rodzic, tytul, tresc: okna.append((tytul, tresc))),
+    )
+
+    watek.wynik_gotowy.emit(
+        ekran_modul._POL_KORYGUJ,
+        _wynik(_wystawienie(ostrzezenie_pliku_upo="Brak miejsca na dysku.")),
+    )
+
+    assert okna == [
+        (
+            "Korekta wystawiona: ostrzeżenia",
+            "Plik UPO nie zapisany (wystawienie zostaje): Brak miejsca na dysku.",
+        )
+    ]
 
 
 def test_placeholder_terminu_mowi_kiedy_termin_jest_wymagany(qtbot, watek_gotowy):

@@ -351,6 +351,9 @@ class EkranFakturyZaliczkowej(QWidget):
             *wystawienie.ostrzezenia_limitu_vat,
             *wystawienie.ostrzezenia_terminu,
         ]
+        # Faktura jest już w KSeF, a zapis UPO padł: okno mówi to samo co kreator i CLI.
+        if wystawienie.ostrzezenie_pliku_upo is not None:
+            ostrzezenia.append(f"Plik UPO nie zapisany (wystawienie zostaje): {wystawienie.ostrzezenie_pliku_upo}")
         # Termin zapisu w KPiR pilnuje tylko wynik z wpisem KPiR; bez wpisu pole jest puste (`uslugi.faktury`).
         ostrzezenie_zapisu = getattr(wynik, "ostrzezenie_zapisu", None)
         if ostrzezenie_zapisu:
