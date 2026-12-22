@@ -309,7 +309,7 @@ def test_scenariusz_3_termin_ii_kwartalu_2027_sobota_bez_przesuniecia():
     assert uslugi_sme.termin_informacji_kwartalnej(2027, 2) == date(2027, 7, 31)
 
 
-def test_scenariusz_3_termin_iv_kwartalu_przechodzi_na_nowy_rok_i_dzien_roboczy():
+def test_scenariusz_3_termin_iv_kwartalu_przechodzi_na_nowy_rok_bez_przesuniecia():
     # 31.01.2028 to poniedziałek, więc termin zostaje bez zmian.
     assert uslugi_sme.termin_informacji_kwartalnej(2027, 4) == date(2028, 1, 31)
     # 31.01.2027 to niedziela. Termin upływa również w niedzielę, więc zostaje 31.01.2027.
