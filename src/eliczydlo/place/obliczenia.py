@@ -391,6 +391,18 @@ def czy_ryczalt_zlecenia(
 ZWOLNIENIA_FP: tuple[str, ...] = ("powrot_z_urlopu", "bezrobotny_50", "bezrobotny_do_30")
 
 
+def wiek_zgodny_z_zwolnieniem_fp(rodzaj: str, urodzenie: date, zdarzenie: date) -> bool:
+    """Czy wiek osoby pasuje do zwolnienia `rodzaj` w dniu `zdarzenie`. Dzień zdarzenia to powrót z urlopu
+    albo zawarcie umowy o pracę z PUP, więc wiek liczy się na ten dzień. `bezrobotny_50` wymaga 50 lat
+    i więcej, `bezrobotny_do_30` poniżej 30 lat. Powrót z urlopu wieku nie ma."""
+    wiek = wiek_na_dzien(urodzenie, zdarzenie)
+    if rodzaj == "bezrobotny_50":
+        return wiek >= 50
+    if rodzaj == "bezrobotny_do_30":
+        return wiek < 30
+    return True
+
+
 def zwolnienie_fp_w_miesiacu(rodzaj: str, zdarzenie: date, urodzenie: date, pierwszy_dzien: date) -> bool:
     """Czy umowa o pracę jest zwolniona z FP i FGŚP w miesiącu `pierwszy_dzien`.
 
@@ -399,10 +411,9 @@ def zwolnienie_fp_w_miesiacu(rodzaj: str, zdarzenie: date, urodzenie: date, pier
     dla `bezrobotny_50`, poniżej 30 lat dla `bezrobotny_do_30`. Niezgodny wiek to ValueError, a nie brak zwolnienia."""
     if rodzaj not in ZWOLNIENIA_FP:
         raise ValueError(f"Nieznane zwolnienie z FP i FGŚP: {rodzaj!r}.")
-    wiek = wiek_na_dzien(urodzenie, zdarzenie)
-    if rodzaj == "bezrobotny_50" and wiek < 50:
-        raise ValueError("Zwolnienie „bezrobotny 50+” wymaga ukończonych 50 lat w dniu zdarzenia.")
-    if rodzaj == "bezrobotny_do_30" and wiek >= 30:
+    if not wiek_zgodny_z_zwolnieniem_fp(rodzaj, urodzenie, zdarzenie):
+        if rodzaj == "bezrobotny_50":
+            raise ValueError("Zwolnienie „bezrobotny 50+” wymaga ukończonych 50 lat w dniu zdarzenia.")
         raise ValueError("Zwolnienie „bezrobotny do 30 lat” wymaga, by w dniu zdarzenia nie było 30 lat.")
     miesiace = 36 if rodzaj == "powrot_z_urlopu" else 12
     start = date(zdarzenie.year + zdarzenie.month // 12, zdarzenie.month % 12 + 1, 1)

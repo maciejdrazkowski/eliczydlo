@@ -31,6 +31,8 @@ from tests.test_zus_kedu_platnika import (
     _pole,
     _stopa_od_2025,
     _zasilek,
+    PESEL_PRACOWNIK,
+    PESEL_ZARZAD,
 )
 
 MIESIACE_PODSTAWY = ["2025-11", "2025-12"] + [f"2026-{m:02d}" for m in range(1, 11)]
@@ -506,6 +508,62 @@ def test_korekta_bez_wymiaru_gdy_zlozenie_dra_odrzucone_odmawia(tmp_path, conn, 
         _skoryguj(cfg, conn, kontekst, umowa_id)
     assert blad.value.kod == "place.dra_wymiar_brak_pliku"
     assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa").fetchone() == (None,)
+
+
+def test_zwolnienie_bezrobotny_50_odmawia_przy_zapisie_gdy_w_dniu_zdarzenia_brakuje_50_lat(tmp_path, conn, kontekst):
+    """Osoba urodzona 1.01.1976 ma w dniu 31.12.2025 ukończone 49 lat, więc zwolnienie „bezrobotny 50+” (zdarzenie:
+    zawarcie umowy z PUP) jest niezgodne z wiekiem. Zapis odmawia z kodem place.zwolnienie_fp i nie wpisuje umowy.
+    Przed poprawką zapis przechodził, a goły ValueError wychodził dopiero przy liczeniu listy."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="50 lat") as blad:
+        _osoba(
+            cfg, conn, kontekst, 1, pesel=PESEL_ZARZAD, obowiazuje_od_tekst="2026-01-01",
+            zwolnienie_fp="bezrobotny_50", zwolnienie_fp_data="2025-12-31",
+        )
+    assert blad.value.kod == "place.zwolnienie_fp"
+    assert conn.execute("SELECT COUNT(*) FROM umowa_placowa").fetchone() == (0,)
+
+
+def test_zwolnienie_bezrobotny_50_przechodzi_w_dniu_50_urodzin(tmp_path, conn, kontekst):
+    """Ta sama osoba, urodzona 1.01.1976, ma w dniu 1.01.2026 dokładnie 50 lat. Granica jest włączona: zapis przechodzi
+    i zwolnienie trafia do wiersza."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    _osoba(
+        cfg, conn, kontekst, 1, pesel=PESEL_ZARZAD, obowiazuje_od_tekst="2026-01-01",
+        zwolnienie_fp="bezrobotny_50", zwolnienie_fp_data="2026-01-01",
+    )
+    assert conn.execute("SELECT zwolnienie_fp, zwolnienie_fp_data FROM umowa_placowa").fetchone() == (
+        "bezrobotny_50", "2026-01-01",
+    )
+
+
+def test_zwolnienie_bezrobotny_do_30_odmawia_gdy_w_dniu_zdarzenia_jest_36_lat(tmp_path, conn, kontekst):
+    """Osoba urodzona 1.01.1990 ma 36 lat w dniu 10.06.2026. „Bezrobotny do 30 lat” wymaga wieku poniżej 30, więc
+    zapis odmawia z kodem place.zwolnienie_fp i nie wpisuje umowy."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="poniżej 30 lat") as blad:
+        _osoba(
+            cfg, conn, kontekst, 1, pesel=PESEL_PRACOWNIK, obowiazuje_od_tekst="2026-06-10",
+            zwolnienie_fp="bezrobotny_do_30", zwolnienie_fp_data="2026-06-10",
+        )
+    assert blad.value.kod == "place.zwolnienie_fp"
+    assert conn.execute("SELECT COUNT(*) FROM umowa_placowa").fetchone() == (0,)
+
+
+def test_zwolnienie_bezrobotny_do_30_przechodzi_w_dniu_29_urodzin(tmp_path, conn, kontekst):
+    """Osoba urodzona 1.01.1990 ma w dniu 31.12.2019 ukończone 29 lat, czyli poniżej 30: zapis przechodzi."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    _osoba(
+        cfg, conn, kontekst, 1, pesel=PESEL_PRACOWNIK, obowiazuje_od_tekst="2020-01-01",
+        zwolnienie_fp="bezrobotny_do_30", zwolnienie_fp_data="2019-12-31",
+    )
+    assert conn.execute("SELECT zwolnienie_fp, zwolnienie_fp_data FROM umowa_placowa").fetchone() == (
+        "bezrobotny_do_30", "2019-12-31",
+    )
 
 
 def _zlecenie_z_zlozona_dra_za_listopad(cfg, conn, kontekst, *, naleznosc_umowy_tekst: str | None) -> int:

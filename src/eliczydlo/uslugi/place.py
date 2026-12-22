@@ -447,6 +447,16 @@ def _sprawdz_pola_umowy(
                 kod="place.zwolnienie_fp",
             )
         zwolnienie_fp_data = _data(data_zwolnienia, "Data zdarzenia zwolnienia z FP i FGŚP")
+        # Wiek liczy się w dniu zdarzenia. Bez tego sprawdzenia odmowa wychodzi dopiero przy liczeniu listy.
+        if zwolnienie_fp in ("bezrobotny_50", "bezrobotny_do_30") and not obliczenia.wiek_zgodny_z_zwolnieniem_fp(
+            zwolnienie_fp, kartoteka.data_urodzenia_z_pesel(pesel_czysty), zwolnienie_fp_data
+        ):
+            warunek = "ukończonych 50 lat" if zwolnienie_fp == "bezrobotny_50" else "poniżej 30 lat"
+            raise NieprawidloweDaneError(
+                f"Zwolnienie z FP i FGŚP wymaga, by w dniu zdarzenia ({zwolnienie_fp_data.isoformat()}) osoba miała "
+                f"{warunek}. Ta osoba tego warunku nie spełnia, więc umowy program nie zapisuje.",
+                kod="place.zwolnienie_fp",
+            )
 
     if dobrowolne_chorobowe and rodzaj != "umowa_zlecenia":
         raise NieprawidloweDaneError(
