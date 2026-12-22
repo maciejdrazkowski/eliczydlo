@@ -743,7 +743,7 @@ def test_formularz_wplaty_oferuje_pit8ar_poza_podsumowaniem_roku(spolka):
 
 
 def test_qr_pit8ar_niesie_24_zl_na_mikrorachunek_z_symbolem_pit8ar(spolka):
-    # Kwota 24,00 zł → "|2400|"; odbiorca mikrorachunek z NIP; symbol PIT-8AR z wykazu MF, okres 26M12.
+    # Kwota 24,00 zł w groszach, co najmniej sześć cyfr → "|002400|"; odbiorca mikrorachunek z NIP; symbol PIT-8AR z wykazu MF, okres 26M12.
     cfg, conn = spolka
     _lista_ryczaltu(cfg, conn)
     wynik = uslugi_przelew_qr.generuj(
@@ -757,4 +757,4 @@ def test_qr_pit8ar_niesie_24_zl_na_mikrorachunek_z_symbolem_pit8ar(spolka):
     assert wynik.kwota == _RYCZALT_PODATEK
     assert wynik.rachunek == mikrorachunek.numer(NIP_TESTOWY)[2:]
     assert wynik.tytul == f"PIT-8AR 26M12 / NIP {NIP_TESTOWY}"
-    assert "|2400|" in wynik.lancuch
+    assert "|002400|" in wynik.lancuch

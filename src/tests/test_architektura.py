@@ -1312,8 +1312,10 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 36 and len(_R8_JAWNIE_WSPOLNE) == 14, (
-        "Zestawienie wylicza 36 funkcji pod bramą i 14 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 36 and len(_R8_JAWNIE_WSPOLNE) == 16, (
+        "Zestawienie wylicza 36 funkcji pod bramą i 16 jawnie wspólnych; "
+        "podatek ryczałtowy ze zleceń (`podatek_ryczaltu_zlecen_po_miesiacu`) i uwaga o nadpłacie PIT-4 przy PIT-8AR "
+        "(`uwaga_nadplaty_pit4_przy_pit8ar`) są wspólne, bo płatnikiem jest i JDG, i spółka; "
         "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są wspólne, "
         "bo kartoteka jest o osobie, a zleceniobiorca spółki w zbiegu ją też potrzebuje; "
         "napisowy zapis danych zeznania PIT-36 (`zapisz_dane_pit36_z_napisow`) i jego odczyt "
