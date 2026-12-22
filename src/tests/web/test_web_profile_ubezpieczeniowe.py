@@ -116,6 +116,15 @@ def test_dodaj_okres_zapisuje_okres_i_zakres(klient, konto, csrf_sesji, ustawien
     assert len(wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia")) == 1
 
 
+def _wiersz_podstawy(html: str, miesiac_od: str) -> str:
+    """Tekst wiersza tabeli podstaw, którego komórka „Miesiąc od” to `miesiac_od`, bez znaczników. Podpowiedź
+    pola formularza ani nagłówek tabeli nie są wierszem, więc nie spełniają tej asercji."""
+    for wiersz in re.findall(r"<tr>.*?</tr>", html, re.S):
+        if f">{miesiac_od}</td>" in wiersz:
+            return " ".join(re.sub(r"<[^>]+>", " ", wiersz).split())
+    raise AssertionError(f"brak wiersza podstawy od {miesiac_od}")
+
+
 def _podstawa(klient, csrf, osoba_id, token=TOKEN + "p", **zmiany):
     dane = {
         "csrf": csrf,
@@ -141,9 +150,12 @@ def test_podstawa_z_etatu_zapisuje_okno_i_zamyka_poprzednie(klient, konto, csrf_
         ustawienia, "SELECT miesiac_od, miesiac_do, kwota FROM podstawa_etatu ORDER BY miesiac_od"
     ) == [("2026-07", "2026-12", "4806.00"), ("2027-01", None, "4950.00")]
     assert liczba_dziennika(ustawienia, "podstawa_etatu_zapisana") == 2
-    strona = klient.get(URL)
-    assert "Kwota za miesiąc" in strona.text
-    assert "4950,00" in strona.text and "4806,00" in strona.text
+    strona = klient.get(URL).text
+    # Podpowiedź pola „Kwota za miesiąc” ma 4950,00 na stałe, więc sprawdza się cały wiersz tabeli, a nie tekst strony.
+    wiersz_2027 = _wiersz_podstawy(strona, "2027-01")
+    assert "nadal" in wiersz_2027 and "4950,00" in wiersz_2027
+    wiersz_2026 = _wiersz_podstawy(strona, "2026-07")
+    assert "2026-12" in wiersz_2026 and "4806,00" in wiersz_2026
 
 
 def test_podstawa_z_etatu_z_miesiacem_konca_i_bez_konca_to_odmowa(klient, konto, csrf_sesji, ustawienia):
