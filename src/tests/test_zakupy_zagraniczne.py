@@ -110,6 +110,7 @@ def _kontekst() -> Kontekst:
 
 def _dodaj(cfg, conn, faktura, **dodatkowe):
     data, numer, (nazwa, kraj, nr_vat), waluta, netto, kurs, tabela, _koszt, _vat = faktura
+    dodatkowe.setdefault("potwierdzam_art_28b", True)
     if dodatkowe.get("usluga_zwolniona") is not True:
         dodatkowe.setdefault("odliczenie", "pelne")
         dodatkowe.setdefault("stawka_vat", "23")
@@ -380,6 +381,7 @@ def test_ta_sama_faktura_drugi_raz_odmowa_bez_podwojenia_kosztu(cfg, conn):
 
 
 def _dodaj_z_datami(cfg, conn, *, wystawienia, wykonania, zaplaty, numer, waluta="EUR", netto="1000.00", **kursy):
+    kursy.setdefault("potwierdzam_art_28b", True)
     if kursy.get("usluga_zwolniona") is not True:
         kursy.setdefault("odliczenie", "pelne")
         kursy.setdefault("stawka_vat", "23")
@@ -574,6 +576,7 @@ def test_waluta_obca_bez_kursu_odmowa_i_brak_zapisu(cfg, conn):
             data_zaplaty=faktura[0],
             waluta="EUR",
             kwota_netto="180.00",
+            potwierdzam_art_28b=True,
         )
 
     assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
@@ -600,6 +603,7 @@ def test_cli_zaksieguj_zakup_zagraniczny_drukuje_kwoty_i_zapisuje_koszt(cfg, tmp
         "--kraj", "IE", "--nr-vat", "IE1234567FA",
         "--data-wystawienia", "2026-09-08", "--data-wykonania", "2026-09-08", "--data-zaplaty", "2026-09-08",
         "--waluta", "EUR", "--netto", "180,00", "--kurs", "4,3100", "--odliczenie", "pelne", "--stawka", "23",
+        "--potwierdzam-art-28b",
         "--tabela", "173/A/NBP/2026", "--kurs-vat", "4,3100", "--tabela-vat", "173/A/NBP/2026",
     ])
 
@@ -634,7 +638,7 @@ def test_cli_zakup_zagraniczny_odmowa_zdaniem_bez_tracebacku(cfg, tmp_path, caps
         "--numer", "DA-0001", "--dostawca", "Dostawca Alfa Ireland, Limited",
         "--kraj", "IE", "--nr-vat", "IE1234567FA",
         "--data-wystawienia", "2026-09-08", "--data-wykonania", "2026-09-08", "--data-zaplaty", "2026-09-08",
-        "--waluta", "EUR", "--netto", "180,00", "--odliczenie", "pelne",
+        "--waluta", "EUR", "--netto", "180,00", "--odliczenie", "pelne", "--potwierdzam-art-28b",
     ])
 
     wydruk = capsys.readouterr().out
@@ -1006,3 +1010,96 @@ def test_cli_import_uslug_odliczenie_uzupelnia_fakture_sprzed_migracji(cfg, tmp_
     assert tuple(baza.execute("SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup").fetchone()) == ("pelne", "2300.00")
     assert jpk_dane.zbierz(baza, "2026-09").k_43 == Decimal("2300.00")
     baza.close()
+
+
+def _import_niemiec(cfg, conn, **zmiany):
+    """Import usług od niemieckiego usługodawcy w PLN: netto 10 000,00 zł, stawka 23 % (ręcznie: 2 300,00 zł)."""
+    dane = dict(
+        numer_faktury="DE-BRAK-1",
+        nazwa_dostawcy="Kleinunternehmer Beispiel",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="BRAK",
+        data_wystawienia="2026-09-08",
+        data_wykonania="2026-09-08",
+        data_zaplaty="2026-09-08",
+        waluta="PLN",
+        kwota_netto="10000.00",
+        odliczenie="pelne",
+        stawka_vat="23",
+        potwierdzam_art_28b=True,
+    )
+    dane.update(zmiany)
+    return zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(cfg, conn, kontekst=_kontekst(), **dane)
+
+
+def test_import_bez_potwierdzenia_miejsca_swiadczenia_odmawia_bez_zapisu(cfg, conn):
+    # Art. 28b: program nie zgaduje, że usługa ma miejsce świadczenia w Polsce (np. hotel w Niemczech
+    # nie jest importem usług w Polsce). Bez potwierdzenia nic nie wchodzi do rejestru ani do KPiR.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    with pytest.raises(NieprawidloweDaneError, match="art. 28b"):
+        zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
+            cfg,
+            conn,
+            kontekst=_kontekst(),
+            numer_faktury="DE-HOTEL-1",
+            nazwa_dostawcy="Hotel Beispiel GmbH",
+            kraj_dostawcy="DE",
+            nr_vat_dostawcy="DE123456789",
+            data_wystawienia="2026-09-08",
+            data_wykonania="2026-09-08",
+            data_zaplaty="2026-09-08",
+            waluta="PLN",
+            kwota_netto="10000.00",
+            odliczenie="pelne",
+            stawka_vat="23",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == 0
+
+
+def test_ue_usluga_bez_numeru_vat_wpisana_jako_brak_idzie_do_k_27_k_28(cfg, conn):
+    # Usługodawca z UE bez numeru VAT UE (wpis BRAK) nie jest podatnikiem VAT UE: K_27/K_28, nie K_29/K_30.
+    # Ręcznie: 10 000,00 zł × 23 % = 2 300,00 zł należnego; NrDostawcy w JPK to BRAK.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _import_niemiec(cfg, conn)
+    assert [tuple(w) for w in conn.execute(
+        "SELECT nr_kontrahenta, kod_kraju_tin, k_27, k_28, k_29, k_30 FROM rejestr_vat_import_uslug"
+    ).fetchall()] == [("BRAK", None, "10000.00", "2300.00", None, None)]
+    assert [tuple(w) for w in conn.execute(
+        "SELECT dostawca_nr_vat, kraj_dostawcy FROM faktura_zakupu"
+    ).fetchall()] == [("BRAK", "DE")]
+
+
+def test_ue_usluga_bez_numeru_bez_wpisu_brak_to_odmowa_z_podpowiedzia(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    with pytest.raises(NieprawidloweDaneError, match="wpisz BRAK"):
+        _import_niemiec(cfg, conn, nr_vat_dostawcy="")
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+
+
+def test_cli_import_bez_potwierdzenia_art_28b_to_odmowa_zdaniem(cfg, tmp_path, capsys):
+    sciezka_bazy = cfg.sciezka("baza_danych")
+    sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
+    baza = db.polacz(sciezka_bazy)
+    db.migruj(baza)
+    zasiej_zbieg_tytulow(baza)
+    oznacz_podmiot(baza)
+    oznacz_profil_vat(baza, status_vat="czynny")
+    kpir_model.zapisz_remanent_poczatkowy(
+        baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    baza.close()
+
+    kod = main([
+        "--config", str(tmp_path / "config.toml"),
+        "kpir", "zaksieguj", "zakup-zagraniczny",
+        "--numer", "DA-0001", "--dostawca", "Dostawca Alfa Ireland, Limited",
+        "--kraj", "IE", "--nr-vat", "IE1234567FA",
+        "--data-wystawienia", "2026-09-08", "--data-wykonania", "2026-09-08", "--data-zaplaty", "2026-09-08",
+        "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne", "--stawka", "23",
+    ])
+
+    wydruk = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD" in wydruk and "art. 28b" in wydruk
+    assert "Traceback" not in wydruk

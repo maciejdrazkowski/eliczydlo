@@ -214,13 +214,20 @@ def test_zaksiegowanie_bez_wymaganych_pol_to_400_i_nic_nie_zapisuje(
 
 @JDG
 def test_proporcja_czesciowa_jest_ulamkiem_z_parsera_domeny(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Faktura: VAT 230,00 zł, proporcja 86 %. Ręcznie: K_43 = 230,00 × 0,86 = 197,80 zł. VAT nieodliczony
+    230,00 − 197,80 = 32,20 zł wchodzi do kosztu razem z netto 1000,00 zł: koszt w kol. 15 = 1032,20 zł."""
     _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
     odp = klient.post(
         "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, odliczenie="czesciowe", proporcja="86%")
     )
     assert odp.status_code == 200, odp.text
-    (vat_odliczony,) = wiersz(ustawienia, "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") or (None,)
-    assert vat_odliczony is not None
+    (k_43,) = wiersz(ustawienia, "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1")
+    assert Decimal(k_43) == Decimal("197.80")
+    (koszt,) = wiersz(
+        ustawienia,
+        "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = 1",
+    )
+    assert Decimal(koszt) == Decimal("1032.20")
 
 
 @JDG
@@ -319,6 +326,7 @@ def _dane_zagraniczne(csrf: str, **zmiany: str) -> dict[str, str]:
         "kurs_vat": "4,3100",
         "tabela_vat": "173/A/NBP/2026",
         "usluga_zwolniona": "",
+        "potwierdzam_art_28b": "tak",
         "vat_do_kosztow": "",
         "kolumna_kosztu": "15",
         "odliczenie": "pelne",
@@ -474,12 +482,24 @@ def test_odliczenie_importu_faktury_sprzed_0144_daje_k42_k43_jak_dawny_wiersz(
 
 @JDG
 def test_odliczenie_importu_pusty_wybor_to_odmowa(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Faktura spoza KSeF z importem: netto 775,80 zł, VAT 23 % = 178,43 zł, prawo zapisane jako „pełne”. Po
+    migracji 0216 prawo jest puste. Pusty wybór ma być odmową z listą wyborów, a nie zgadnięciem, i nie zmienia
+    rejestru VAT (K_42, K_43)."""
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+    assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji)).status_code == 200
+    _zmien_baze(ustawienia, "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = NULL WHERE zrodlo = 'poza_ksef'")
+    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup") == ("pelne", "775.80", "178.43")
+
     odp = klient.post(
         "/faktury-zakup/zagraniczna-odliczenie",
         data={**_podstawa(csrf_sesji, "token-odliczenie-importu-2"), "faktura_id": "1", "odliczenie": ""},
     )
+
     assert odp.status_code == 400, odp.text
+    assert "Wybierz prawo do odliczenia VAT" in odp.text
+    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = 1") == (None,)
+    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup") == ("pelne", "775.80", "178.43")
 
 
 @JDG
@@ -636,6 +656,7 @@ def _dane_przemieszczenia(csrf: str, **zmiany: str) -> dict[str, str]:
 @pokrywa_mutacje("zapisz_przemieszczenie")
 @JDG
 def test_przemieszczenie_wdt_20000_zl_daje_k21_i_wiersz_jpk(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    oznacz_profil_vat(baza_ksiegowa)
     odp = klient.post("/faktury-zakup/przemieszczenie", data=_dane_przemieszczenia(csrf_sesji))
 
     assert odp.status_code == 200, odp.text
@@ -646,6 +667,7 @@ def test_przemieszczenie_wdt_20000_zl_daje_k21_i_wiersz_jpk(klient, csrf_sesji, 
 @pokrywa_mutacje("zapisz_przemieszczenie")
 @JDG
 def test_przemieszczenie_wnt_bez_odliczenia_jest_odmowa_i_brak_zapisu(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    oznacz_profil_vat(baza_ksiegowa)
     dane = _dane_przemieszczenia(csrf_sesji, rodzaj="wnt", stawka="23", odliczenie="", wartosc="10000,00")
 
     odp = klient.post("/faktury-zakup/przemieszczenie", data=dane)
@@ -657,6 +679,7 @@ def test_przemieszczenie_wnt_bez_odliczenia_jest_odmowa_i_brak_zapisu(klient, cs
 @pokrywa_mutacje("zapisz_przemieszczenie")
 @JDG
 def test_przemieszczenie_naprawa_bez_wdt_ma_powod_i_brak_kwot(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    oznacz_profil_vat(baza_ksiegowa)
     dane = _dane_przemieszczenia(
         csrf_sesji, rodzaj="wylaczenie", kraj="DE", nr_vat_ue="", wartosc="3000,00", punkt="6", data_powrotu="2027-05-20"
     )
@@ -676,6 +699,7 @@ def test_przemieszczenie_naprawa_bez_wdt_ma_powod_i_brak_kwot(klient, csrf_sesji
 def test_call_off_zapis_przejecie_i_rozliczenie_po_terminie(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
+    oznacz_profil_vat(baza_ksiegowa)
     # Rozliczenie z 11.01.2028 jest w przyszłości względem zegara maszyny, więc dzisiaj ustawiam na 1.06.2028.
     monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2028, 6, 1))
     dane = {
@@ -731,6 +755,7 @@ def _zapisz_call_off_na_stronie(klient, csrf_sesji, token: str):
 def test_call_off_powrot_zapisuje_zdarzenie_bez_wdt_i_odmawia_po_terminie(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-powrot").status_code == 200
 
     # Powrót po terminie (11.01.2028 > 10.01.2028) to odmowa, a zdarzenie nie zostaje zapisane.
@@ -763,6 +788,7 @@ def test_call_off_powrot_zapisuje_zdarzenie_bez_wdt_i_odmawia_po_terminie(
 def test_call_off_ustanie_daje_wdt_dnia_zdarzenia_i_odrzuca_nieznany_powod(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-ustanie").status_code == 200
 
     nieznany = klient.post(
@@ -795,6 +821,7 @@ def test_call_off_ustanie_daje_wdt_dnia_zdarzenia_i_odrzuca_nieznany_powod(
 def test_call_off_powrot_czesciowy_zostawia_reszte_wysylki_otwarta(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-powrot-czesc").status_code == 200
 
     # Częściowy powrót 4 000 zł z 15 000 zł: zapisuje się kwota z pola, bez WDT.
@@ -828,6 +855,7 @@ def test_call_off_powrot_czesciowy_zostawia_reszte_wysylki_otwarta(
 def test_call_off_ustanie_czesciowe_daje_wdt_tylko_za_czesc(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-ustanie-czesc").status_code == 200
 
     czesc = klient.post(
@@ -895,9 +923,11 @@ def _dane_dekretu(csrf: str, **zmiany: str) -> dict[str, str]:
 
 @pokrywa_mutacje("zadekretuj_fakture_zakupu", "zadekretuj_fakture_zakupu_z_formularza")
 @SPOLKA
-def test_dekretacja_zostawia_dekret_i_rejestr_vat_jeden_raz_na_token(
+def test_dekretacja_zleca_zadanie_i_worker_zapisuje_dekret_jeden_raz_na_token(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    """Strona nie ma sieci: POST zleca rodzaj `faktura_zakup_zadekretuj`, a dekret i rejestr VAT powstają w
+    zadaniu. Drugi POST z tym samym tokenem dostaje to samo zadanie, więc dekret jest jeden."""
     _zasiej_zakup_z_dowodem(baza_ksiegowa)
     dane = _dane_dekretu(csrf_sesji)
 
@@ -905,10 +935,13 @@ def test_dekretacja_zostawia_dekret_i_rejestr_vat_jeden_raz_na_token(
     drugi = klient.post("/faktury-zakup/1/zadekretuj", data=dane)
 
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'faktura_zakup_zadekretuj'") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 0
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") == 1
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
-    assert "Zadekretowano: dekret" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "Zadekretowano: dekret" in klient.get(f"/zadania/{TOKEN}").text
 
 
 @SPOLKA
@@ -950,7 +983,8 @@ def test_zakup_w_walucie_obcej_z_kursem_z_faktury_zadekretuje_w_zlotych(
     odp = klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji))
 
     assert odp.status_code == 200, odp.text
-    assert "Zadekretowano: dekret" in odp.text
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") == 1
     assert liczba(ustawienia, "SELECT count(*) FROM dekret_kurs_waluty") == 1
@@ -973,11 +1007,52 @@ def test_zakup_w_walucie_obcej_bez_kursu_i_bez_nbp_odmawia_i_nie_zapisuje(
 
     odp = klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji))
 
-    assert odp.status_code == 400, odp.text
-    assert "Brak kursu EUR" in odp.text
+    assert odp.status_code == 200, odp.text
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "blad", zadanie
+    assert "Brak kursu EUR" in zadanie.wynik["blad"]
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 0
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup") == 0
     assert liczba(ustawienia, "SELECT count(*) FROM dekret_kurs_waluty") == 0
+
+
+@SPOLKA
+def test_dekretacja_czesciowa_zleca_proporcje_z_formularza_i_zadanie_zapisuje_ulamek(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Proporcja `0,5` (50 %) idzie do zadania napisem z formularza i wraca w rejestrze VAT jako ułamek 0.5."""
+    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+
+    odp = klient.post(
+        "/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji, odliczenie="czesciowe", proporcja="0,5")
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE parametry LIKE '%\"proporcja\": \"0,5\"%'") == 1
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+    proporcja, prawo = baza_ksiegowa.execute(
+        "SELECT proporcja_odliczenia, prawo_do_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1"
+    ).fetchone()
+    assert Decimal(proporcja) == Decimal("0.5") and prawo == "czesciowe"
+
+
+@SPOLKA
+def test_zadekretowana_faktura_nie_oferuje_dekretu_ani_pominiecia(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Czynny dekret zostaje w księgach, a status faktury dalej mówi „niezaksięgowana”. Ekran więc chowa
+    „Zadekretuj” i „Nie księguję”, a pominięcie usługa odmawia."""
+    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    assert klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji)).status_code == 200
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa).stan == "zakonczone"
+
+    tekst = tekst_widoczny(klient.get("/faktury-zakup/1?rok=2026").text)
+    assert "Zadekretuj" not in tekst and "Nie księguję tej faktury" not in tekst
+
+    odp = klient.post("/faktury-zakup/1/pomin", data={**_podstawa(csrf_sesji, TOKEN + "p"), "powod": "test"})
+    assert "czynny dekret" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM pominiecie_faktury_zakupu") == 0
 
 
 @JDG
@@ -1105,6 +1180,29 @@ def test_kurs_vat_liczy_dzien_obowiazku_z_wykonania_i_zaplaty(
     assert odp.status_code == 200, odp.text
     zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
     assert json.loads(zadania[0][0]) == {"waluta": "EUR", "na_dzien": "2026-11-30"}
+
+
+def test_podsumowanie_pull_pokazuje_bledy_identyfikatorow_zbiorczych():
+    """C104#4. Strona pokazuje błąd sprawdzania identyfikatorów zbiorczych z pobrania z KSeF."""
+    from eliczydlo.web.podsumowania_zadan import podsumuj
+
+    wynik = {
+        "wynik": {
+            "srodowisko": "test",
+            "okno_od": "2026-08-01",
+            "okno_do": "2026-08-20",
+            "nowe": [],
+            "kwarantanna": [],
+            "juz_znane_pominiete": 0,
+            "bez_zmian": True,
+            "zbiorcze_bledy": ["KSeF odrzucił sprawdzenie: HTTP 403"],
+            "ostrzezenia_bezpieczenstwa": [],
+        }
+    }
+
+    linie = podsumuj("ksef_pull", wynik)
+
+    assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie: HTTP 403" in linie
 
 
 @pokrywa_mutacje("pobierz_kurs_nbp")

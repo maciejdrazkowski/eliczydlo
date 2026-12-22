@@ -10,6 +10,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.bledy import KpirError
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
 
@@ -52,6 +53,60 @@ def test_przyjecie_i_zaksiegowanie_odpisu(conn: sqlite3.Connection):
     assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("200.00")
     assert Decimal(wpis["kol16_razem_wydatki"]) == Decimal("200.00")
     assert wpis["zrodlo_typ"] == "odpis_amortyzacyjny"
+
+def test_zbycie_z_rata_w_otwartym_miesiacu_odmawia(conn: sqlite3.Connection):
+    # Ręcznie: 12 000 zł × 20 % / 12 = 200,00 zł na miesiąc. Raty za sierpień i wrzesień 2026 są w planie,
+    # żadna nie jest zaksięgowana, a oba miesiące są otwarte, więc zbycie 20.09.2026 musi odmówić.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.zbadz_skladnik(
+            conn,
+            srodek_id,
+            data_zbycia=date(2026, 9, 20),
+            przyczyna="S",
+            dokument="FV 1/09/2026",
+            przychod=Decimal("15000"),
+        )
+    assert blad.value.kod == "kpir.zbycie_niemozliwe"
+    assert "2026-08, 2026-09" in str(blad.value)
+
+
+def test_zbycie_po_zamknietym_miesiacu_z_luka_liczy_odpisy_dokonane(conn: sqlite3.Connection):
+    # Luka w zamkniętym miesiącu: sierpień 2026 zamknięty bez raty. Zamknięcie jeszcze nie sprawdza rat
+    # (dla następnego), więc stan wstawiono wprost. Ręcznie: 12 000 zł × 20 % / 12 = 200,00 zł.
+    # Zaksięgowana tylko rata za wrzesień: 200,00 zł. Wartość niezamortyzowana = 12 000 − 200 = 11 800 zł
+    # (suma odpisów DOKONANYCH, art. 23 ust. 1 pkt 1). Rata sierpniowa przepada, zbycie nie jest blokowane.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    conn.execute(
+        "INSERT INTO zamkniecie_miesiaca (okres, suma_kontrolna_kpir, wersja_regul) "
+        "VALUES ('2026-08', 'stan sprzed poprawki', 'test')"
+    )
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-09")
+    wynik = srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 9, 20),
+        przyczyna="S",
+        dokument="FV 1/09/2026",
+        przychod=Decimal("15000"),
+    )
+    assert wynik.wartosc_niezamortyzowana == Decimal("11800")
+    assert wynik.kpir_wpis_id is not None
+
 
 def test_podwojny_odpis_za_ten_sam_miesiac_zablokowany(conn: sqlite3.Connection):
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(

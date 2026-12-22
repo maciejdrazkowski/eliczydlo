@@ -34,6 +34,7 @@ from pathlib import Path
 
 from eliczydlo.bledy import BladProgramuError, KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik
+from eliczydlo.core import nip as nip_core
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
@@ -2688,6 +2689,36 @@ def ustaw_tytul_skladek_wspolnika(
         return id_okresu
 
 
+def ustaw_chorobowa_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    chorobowa_tekst: str,
+) -> int:
+    """`podatki wspolnik-okres --chorobowa`, okno i strona: odpowiedź o dobrowolną chorobową w najnowszym
+    okresie wspólnika (`tak` albo `nie`). Bez odpowiedzi składki wspólnika odmawiają."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    odpowiedz = chorobowa_tekst.strip().lower()
+    if odpowiedz not in ("tak", "nie"):
+        raise NieprawidloweDaneError(
+            f"Odpowiedź o chorobową {chorobowa_tekst.strip()!r} nie istnieje. Wpisz 'tak' (zgłoszona) "
+            "albo 'nie'.",
+            kod=podatki_wspolnik.KOD_CHOROBOWA_WARTOSC,
+        )
+    chorobowa = odpowiedz == "tak"
+    with operacja(conn, kontekst), transakcja(conn):
+        id_okresu = podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
+        dziennik.zapisz(
+            conn,
+            operacja="okres_wspolnika_chorobowa",
+            encja="okres_wspolnika",
+            encja_id=id_okresu,
+            dane_po={"chorobowa": chorobowa},
+        )
+        return id_okresu
+
+
 def zamknij_okres_wspolnika(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4322,7 +4353,7 @@ def _identyfikator_malzonka(tekst: str) -> tuple[str, str]:
     if tekst.isascii() and tekst.isdigit():
         if len(tekst) == 11 and _suma_kontrolna_pesel_ok(tekst):
             return tekst, "pesel"
-        if len(tekst) == 10 and _suma_kontrolna_nip_ok(tekst):
+        if len(tekst) == 10 and nip_core.suma_kontrolna_ok(tekst):
             return tekst, "nip"
     raise NieprawidloweDaneError(
         "Identyfikator małżonka: NIP (10 cyfr) albo PESEL (11 cyfr) z poprawną sumą kontrolną.",
@@ -4334,12 +4365,6 @@ def _suma_kontrolna_pesel_ok(pesel: str) -> bool:
     wagi = (1, 3, 7, 9, 1, 3, 7, 9, 1, 3)
     kontrolna = (10 - sum(int(c) * w for c, w in zip(pesel, wagi)) % 10) % 10
     return kontrolna == int(pesel[10])
-
-
-def _suma_kontrolna_nip_ok(nip: str) -> bool:
-    wagi = (6, 5, 7, 2, 3, 4, 5, 6, 7)
-    reszta = sum(int(c) * w for c, w in zip(nip, wagi)) % 11
-    return reszta != 10 and reszta == int(nip[9])
 
 
 def zapisz_dane_pit36(

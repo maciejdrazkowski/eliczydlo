@@ -266,6 +266,8 @@ class _DodajUmoweDialog(QDialog):
             ("kod tytułu", self._kod),
             ("KUP", self._kup),
             ("PIT-2", self._pit2),
+            ("PIT-2: liczba płatników", self._pit2_platnikow),
+            ("wniosek o niepobieranie zaliczek (art. 31c)", self._wniosek_31c),
             ("PPK", self._ppk),
         ):
             if _wybrane(combo) is None:
@@ -288,6 +290,10 @@ class _DodajUmoweDialog(QDialog):
             self._kup.addItem(etykiety[kup], userData=kup)
 
     def dane(self) -> dict[str, object]:
+        platnikow = _wybrane(self._pit2_platnikow)
+        wniosek = _wybrane(self._wniosek_31c)
+        # OK odrzuca puste wybory (`_sprobuj_zaakceptowac`), więc tu oba wybory są wpisane.
+        assert platnikow is not None and wniosek is not None, "pusty wybór ma być odrzucony przy OK"
         return {
             "imie": self._imie.text().strip(),
             "nazwisko": self._nazwisko.text().strip(),
@@ -301,8 +307,8 @@ class _DodajUmoweDialog(QDialog):
             "kod_tytulu": _wybrane(self._kod),
             "kup": _wybrane(self._kup),
             "pit2": _wybrane(self._pit2) == "tak",
-            "pit2_platnikow": int(_wybrane(self._pit2_platnikow) or "1"),
-            "wniosek_31c": _wybrane(self._wniosek_31c) == "tak",
+            "pit2_platnikow": int(platnikow),
+            "wniosek_31c": wniosek == "tak",
             "zarzad_inny_platnik": None
             if _wybrane(self._zarzad_inny) is None
             else _wybrane(self._zarzad_inny) == "tak",
@@ -743,7 +749,7 @@ class _DaneZgloszeniaOsobyDialog(QDialog):
         self._kod_zawodu = QLineEdit()
         self._kod_zawodu.setPlaceholderText("6 cyfr")
         self._kod_oddzialu_nfz = QLineEdit()
-        self._kod_oddzialu_nfz.setPlaceholderText("3 cyfry")
+        self._kod_oddzialu_nfz.setPlaceholderText("np. 07R; kody 01R–16R")
         self._pola_adresu: dict[str, QLineEdit] = {}
 
         uklad_formularza = QFormLayout()

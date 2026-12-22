@@ -93,6 +93,7 @@ def _wypelnij_dialog(dialog, *, z_kursem: bool) -> None:
     dialog._vat_do_kosztow.setCurrentIndex(dialog._vat_do_kosztow.findData(False))
     dialog._odliczenie.setCurrentIndex(dialog._odliczenie.findData("pelne"))
     dialog._kolumna.setCurrentIndex(dialog._kolumna.findData("15"))
+    dialog._potwierdz_art_28b.setChecked(True)
 
 
 def _ekran_z_oknem(qtbot, cfg, watek, pomost_zadan, monkeypatch, *, z_kursem: bool):
@@ -233,6 +234,16 @@ def test_zakup_zagraniczny_bez_wyboru_odliczenia_zwraca_none_do_uslugi(qtbot, wa
     assert dialog.parametry()["odliczenie"] is None
     dialog._odliczenie.setCurrentIndex(dialog._odliczenie.findData("proporcja-art90"))
     assert dialog.parametry()["odliczenie"] == "proporcja-art90"
+
+
+def test_dialog_zakupu_zagranicznego_nie_zgaduje_potwierdzenia_art_28b(qtbot, watek_gotowy):
+    """Miejsce świadczenia w Polsce (art. 28b) nie ma domyślnej wartości: bez zaznaczenia usługa odmawia."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    assert dialog.parametry()["potwierdzam_art_28b"] is False
+    dialog._potwierdz_art_28b.setChecked(True)
+    assert dialog.parametry()["potwierdzam_art_28b"] is True
 
 
 def test_dialog_dostawy_art17_nie_zgaduje_stawki_ani_oswiadczenia(qtbot, watek_gotowy):

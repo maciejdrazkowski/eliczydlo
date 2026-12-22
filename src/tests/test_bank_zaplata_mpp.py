@@ -4,7 +4,7 @@ ust. 1 pkt 3 ustawy o PIT, art. 15d ust. 1 pkt 3 ustawy o CIT).
 Wartości oczekiwane liczone ręcznie:
 - faktura 24 600,00 zł brutto, VAT 4 600,00 zł (netto 20 000,00 zł, 23 %), próg 15 000 zł:
   obowiązek MPP, bo P_18A = 1 i kwota należności powyżej progu;
-- dodatkowe zobowiązanie z art. 108a ust. 7 dla płatności od 1.01.2027: 30 % × 4 600,00 zł = 1 380,00 zł;
+- dodatkowe zobowiązanie z art. 108a ust. 7 dla płatności od 1.11.2019 (DU/2019/1751): 30 % × 4 600,00 zł = 1 380,00 zł;
 - faktura 12 000,00 zł brutto (poniżej progu): brak obowiązku MPP, więc brak pozycji;
 - koszt z art. 22p ust. 1 pkt 3 PIT i art. 15d ust. 1 pkt 3 CIT dotyczy tylko faktury wystawionej
   przed 1.01.2027 (DU/2026/1371 art. 3 ust. 2); wyłącza część kosztu zaksięgowanego z faktury
@@ -28,6 +28,7 @@ from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import skrzynka
@@ -153,6 +154,9 @@ def test_zwykly_przelew_zal15_powyzej_progu_daje_sankcje_1380_i_koszt_nie_wraca_
     assert [p.identyfikator for p in pozycje] == [f"zaplata-poza-mpp-sankcja:{pozycja}"]
     assert "1380,00" in pozycje[0].tytul
     assert "1380,00" in pozycje[0].zdanie
+    # Program zna tylko VAT całej faktury, więc kwota to górna granica, a nie pewna sankcja.
+    assert "ryzyko sankcji do 1380,00 zł" in pozycje[0].tytul
+    assert "co najwyżej 1380,00 zł" in pozycje[0].zdanie
 
 
 def test_zwykly_przelew_faktura_sprzed_2027_dodaje_koszt_w_miesiacu_zaplaty(conn, cfg, tmp_path):
@@ -175,17 +179,29 @@ def test_zwykly_przelew_faktura_sprzed_2027_dodaje_koszt_w_miesiacu_zaplaty(conn
     assert "Koszt nie obejmuje korekt zakupu" in koszt[0].zdanie
 
 
-def test_platnosc_w_grudniu_2026_nie_ma_sankcji_ale_koszt_tak(conn, tmp_path):
-    """Sankcja z art. 108a ust. 7 dotyczy płatności od 1.01.2027. Płatność 30.12.2026 jej nie rodzi,
-    a koszt z faktury sprzed 2027 już tak i wypada w grudniu 2026."""
+def test_platnosc_w_grudniu_2026_ma_sankcje_i_koszt(conn, tmp_path):
+    """Sankcja z art. 108a ust. 7 obowiązuje od 1.11.2019, więc płatność 30.12.2026 ją rodzi. Koszt z faktury
+    sprzed 2027 wypada w grudniu 2026. Podstawa: VAT 4 600,00 zł, 30 % = 1 380,00 zł."""
     faktura = _zakup(conn, tmp_path, numer="FZ-3", data="2026-12-20")
     pozycja = _platnosc(conn, data="2026-12-30")
     _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
 
     pozycje = skrzynka._pozycje_zaplat_poza_mpp(conn)
 
-    assert [p.identyfikator for p in pozycje] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
-    assert "12.2026" in pozycje[0].zdanie
+    assert [p.identyfikator for p in pozycje] == [
+        f"zaplata-poza-mpp-sankcja:{pozycja}",
+        f"zaplata-poza-mpp-koszt:{pozycja}",
+    ]
+    assert "1380,00" in pozycje[0].tytul
+    assert "12.2026" in pozycje[1].zdanie
+
+
+def test_okno_sankcji_zaczyna_sie_od_wejscia_w_zycie_ust_7():
+    """Ust. 7 dodała ustawa z 9.08.2019 (DU/2019/1751), w życie 1.11.2019. Płatność 31.10.2019 sankcji jeszcze
+    nie rodzi, 1.11.2019 już tak, a stawka pozostaje 30 % do dziś."""
+    assert not rejestr_regul.obowiazuje_klucz(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, date(2019, 10, 31))
+    assert rejestr_regul.obowiazuje_klucz(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, date(2019, 11, 1))
+    assert rejestr_regul.wartosc(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, date(2026, 12, 30)) == Decimal("0.30")
 
 
 def test_koszt_czesciowej_zaplaty_liczy_czesc_kosztu_zaksiegowanego(conn, cfg, tmp_path):
@@ -323,25 +339,22 @@ def test_reprezentacja_nie_daje_pozycji_kosztu(conn, cfg, tmp_path, w_kpir):
     assert koszt == []
 
 
-def test_zaplata_z_rachunku_w_innej_walucie_niz_faktura_nie_podaje_kwoty(conn, cfg, tmp_path):
-    """Faktura w PLN, rachunek w EUR: zapłata i brutto są w dwóch walutach, więc proporcja 12300/24600
-    liczyłaby się z kwot różnych walut. Kursu płatności program nie zna, więc kwoty korekty nie podaje."""
+def test_zaplata_z_rachunku_w_innej_walucie_niz_faktura_odmawia_bez_zapisu(conn, cfg, tmp_path):
+    """Faktura w PLN, rachunek w EUR: przypisanie jest odmową (`bank.waluta_nie_zgadza`), bo zapłata i brutto
+    są w dwóch walutach, a kursu płatności program nie zna. Odmowa nie zostawia pozycji, więc nie ma też
+    pozycji kosztu bez kwoty."""
     conn.execute("UPDATE rachunek_bankowy SET waluta = 'EUR' WHERE iban = 'PL0'")
     conn.commit()
     faktura = _zakup(conn, tmp_path, numer="FZ-WAL", data="2026-12-20")
     _ksieguj(conn, cfg, faktura, odliczenie="pelne")
     pozycja = _platnosc(conn, data="2027-01-05", kwota="-12300.00")
-    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
 
+    with pytest.raises(BankError) as blad:
+        _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    assert blad.value.kod == "bank.waluta_nie_zgadza"
     koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
-
-    assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
-    assert koszt[0].tytul.endswith("koszt do zmniejszenia")
-    assert "walucie rachunku (EUR)" in koszt[0].zdanie
-    assert "pozycji z załącznika nr 15" in koszt[0].zdanie
-    assert "nie podaje kwoty" in koszt[0].zdanie
-    assert not _kwota_w_tekscie(koszt[0].tytul, "10000,00")
-    assert not _kwota_w_tekscie(koszt[0].zdanie, "10000,00")
+    assert koszt == []
 
 
 def test_koszt_bez_wpisu_w_kpir_daje_pozycje_bez_kwoty(conn, tmp_path):
