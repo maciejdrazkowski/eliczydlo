@@ -19,7 +19,7 @@ from typing import Any
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
-from eliczydlo.bledy import KolejkaError
+from eliczydlo.bledy import KolejkaError, KsiegiError
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
@@ -81,9 +81,15 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
     profil = polecenia.pobierz_profil_cit(kon.cfg, kon.conn, kontekst=kontekst)
     historia = polecenia.pobierz_historie_cit(kon.cfg, kon.conn, kontekst=kontekst)
     okresy = polecenia.pobierz_okresy_obrotowe(kon.cfg, kon.conn, kontekst=kontekst)
-    roznice = polecenia.pobierz_roznice_cit(
-        kon.cfg, kon.conn, kontekst=kontekst, okres_obrotowy_id=okres_id
-    )
+    odmowa_okresu = ""
+    try:
+        roznice = polecenia.pobierz_roznice_cit(
+            kon.cfg, kon.conn, kontekst=kontekst, okres_obrotowy_id=okres_id
+        )
+    except KsiegiError as blad:
+        # Okres, którego nie ma, to odmowa usługi: strona pokazuje ją ze statusem 409, a nie wyjątkiem.
+        roznice = polecenia.DaneRoznicCit("", (), None)
+        odmowa_okresu = opis_odmowy(blad)
     widok: dict[str, Any] = {
         "brak_profilu": _brak_profilu(kon.teraz.date()),
         "stawka_obnizona": rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, kon.teraz.date()),
@@ -169,6 +175,9 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
     status = 200
     if profil is None and (miesiac or okres_id is not None):
         widok["blad"] = _brak_profilu(kon.teraz.date())
+        return widok, 409
+    if odmowa_okresu:
+        widok["blad"] = odmowa_okresu
         return widok, 409
     try:
         if okres_id is not None:
