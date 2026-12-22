@@ -168,8 +168,11 @@ def _skladki_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> bool:
     """Czy składki za `okres` idą z tytułu wspólnika (05 43 00). Wtedy właściciel nadal ma co zgłosić w DRA, nawet
     gdy JDG jest zawieszona: zawieszenie zwalnia z deklaracji tylko płatnika składek wyłącznie za siebie
     (art. 36a ust. 3 u.s.u.s.), a tytuł wspólnika trwa niezależnie (art. 8 ust. 6 pkt 4)."""
-    wspolnik = podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, date(int(okres[:4]), int(okres[5:7]), 1))
-    return wspolnik is not None and wspolnik.tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK
+    poczatek = date(int(okres[:4]), int(okres[5:7]), 1)
+    wspolnik = podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, poczatek)
+    if wspolnik is None:
+        return False
+    return podatki_wspolnik.tytul_skladek_na_miesiac(conn, wspolnik.id, poczatek) == podatki_wspolnik.TYTUL_WSPOLNIK
 
 
 def dra_kedu(
