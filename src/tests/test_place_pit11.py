@@ -1129,9 +1129,10 @@ def test_pracownik_z_kup_tworcy_wykazuje_p_34_i_p_35_z_listy(tmp_path, conn, kon
     assert _wartosc(xml, "P_35") == "862.90"
 
 
-def test_zlecenie_z_kup_tworcy_odmawia_pit11_zamiast_chowac_kwoty(tmp_path, conn, kontekst):
-    # Zlecenie 8000,00 (powyżej ryczałtu 200 zł, więc idzie do PIT-11) z 2000,00 z praw autorskich. Wiersz 6 nie ma P_34
-    # i P_35, więc PIT-11 nie powstaje, a nie wpisuje się kwoty do P_29 i P_30 po cichu.
+def test_zlecenie_z_kup_tworcy_wystawia_pit11_bez_p_34(tmp_path, conn, kontekst):
+    # Zlecenie 8000,00 (powyżej ryczałtu 200 zł, więc idzie do PIT-11) z 2000,00 z praw autorskich i KUP twórcy.
+    # Wiersz 6 nie ma P_34 i P_35 w schemacie (art. 22 ust. 9 pkt 3 pokazuje je tylko w wierszu 1), więc PIT-11 powstaje bez
+    # nich. Przychód 8000,00 idzie do P_58, a KUP (w tym KUP twórcy) do P_59. Odmowa była błędem (uwaga 17).
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
     umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca")
@@ -1143,10 +1144,12 @@ def test_zlecenie_z_kup_tworcy_odmawia_pit11_zamiast_chowac_kwoty(tmp_path, conn
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
     _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ)
 
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
-    assert blad.value.kod == "place.pit11"
-    assert not (tmp_path / "pit11").exists() or not any((tmp_path / "pit11").iterdir())
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    xml = wyniki[0].sciezka.read_bytes()
+    assert _wartosc(xml, "P_58") == "8000.00"
+    assert _wartosc(xml, "P_59") is not None
+    assert _wartosc(xml, "P_34") is None
+    assert _wartosc(xml, "P_35") is None
 
 
 def test_robocza_lista_roku_odmawia_pit11_zamiast_pominac_wyplate(tmp_path, conn, kontekst):

@@ -6352,6 +6352,16 @@ def ustaw_adres_podatnika(
         )
 
 
+def _autorski_opodatkowany(p: place_pit11.PozycjaRoku) -> Decimal:
+    """P_34: brutto z praw autorskich, od którego płaci się podatek. Część zwolniona z art. 21 (pkt 148 i 152–154)
+    nie idzie do P_34; proporcja jak przy KUP w `place.obliczenia`. Zero, gdy limit roczny nie dał KUP: przychód bez
+    KUP z art. 22 ust. 9 pkt 3 nie jest w P_34 (opis pola w XSD PIT-11)."""
+    if p.brutto <= 0 or not p.autorskie or not p.kup_autorski:
+        return Decimal(0)
+    zwolniony = min(p.zwolniony + p.zwolniony_152_154, p.brutto)
+    return (p.autorskie * (p.brutto - zwolniony) / p.brutto).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def _informacja(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -6409,15 +6419,10 @@ def _informacja(
                 kod="place.pit11",
             )
         numer = podatki_pit11.WIERSZ_ZA_RODZAJEM[p.rodzaj]
-        if p.autorskie or p.kup_autorski:
-            if numer != podatki_pit11.NUMER_WIERSZA_PRACY:
-                raise NieprawidloweDaneError(
-                    f"{imie} {nazwisko}: umowa z udziałem z praw autorskich za {rok} r. trafia do wiersza {numer} PIT-11, "
-                    "a schemat wykazuje P_34 i P_35 tylko w wierszu 1 (stosunek pracy). PIT-11 nie powstaje, bo "
-                    "program nie przenosi tej kwoty do innego wiersza.",
-                    kod="place.pit11",
-                )
-            autorski_przychod += p.autorskie
+        # P_34 i P_35 są tylko w wierszu 1 (stosunek pracy). Zlecenie i dzieło z KUP twórcy tych pól nie mają, ale ich
+        # KUP już jest w `p.kup` (wiersz 6: P_59), a przychód w P_58. Nie odmawiamy, nie chowamy kwoty.
+        if numer == podatki_pit11.NUMER_WIERSZA_PRACY:
+            autorski_przychod += _autorski_opodatkowany(p)
             autorski_kup += p.kup_autorski
         s = sumy.setdefault(numer, [Decimal(0), Decimal(0), Decimal(0)])
         # Zwolnienie zasiłku macierzyńskiego (pkt 148 i 152–154) stoi w `zwolniony*` razem z wynagrodzeniem (limit roczny),
