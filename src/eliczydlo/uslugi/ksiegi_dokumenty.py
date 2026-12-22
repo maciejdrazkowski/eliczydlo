@@ -367,14 +367,14 @@ def _data(wartosc: object) -> date:
     return date.fromisoformat(str(wartosc)[:10])
 
 
-def _korekta_zaliczki_do_zera(conn: sqlite3.Connection, faktura_id: int) -> bool:
-    """Czy faktura jest FK do zaliczki ZAL z kwotą 0,00 (brutto korekty 0). Taka korekta nie ma dekretu."""
+def _korekta_do_zera(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Czy faktura jest FK do zaliczki ZAL albo faktury FV z brutto 0,00. Taka korekta nie ma dekretu."""
     wiersz = conn.execute(
         """
         SELECT 1
           FROM faktura_sprzedazy AS fk
           JOIN faktura_sprzedazy AS zal ON zal.id = fk.koryguje_fakture_id
-         WHERE fk.id = ? AND fk.seria = 'FK' AND zal.seria = 'ZAL' AND CAST(fk.brutto AS REAL) = 0
+         WHERE fk.id = ? AND fk.seria = 'FK' AND zal.seria IN ('ZAL', 'FV') AND CAST(fk.brutto AS REAL) = 0
         """,
         (faktura_id,),
     ).fetchone()
@@ -414,13 +414,13 @@ def zadekretuj_fakture_sprzedazy(
                 "fakturę wysłaną, przyjętą albo offline. Nic nie zostało zaksięgowane.",
                 kod="ksiegi.faktura_nieprzyjeta",
             )
-        # Korekta zaliczki do 0,00 nie ma dekretu z definicji: storno zaliczki i wiersz rejestru VAT ją ujmują.
-        # Dekret z tej FK kwotowałby ją drugi raz, więc odmowa pada przed zapisem.
-        if _korekta_zaliczki_do_zera(conn, faktura_id):
+        # Korekta do 0,00 nie ma dekretu z definicji: storno i wiersz rejestru VAT już ujmują cały dokument.
+        # Dekret takiej FK kwotowałby go drugi raz, więc odmowa pada przed zapisem.
+        if _korekta_do_zera(conn, faktura_id):
             raise KsiegiError(
-                f"Faktura {faktura['numer']} koryguje zaliczkę do 0,00 i nie ma dekretu: storno dekretu zaliczki "
+                f"Faktura {faktura['numer']} koryguje dokument do 0,00 i nie ma dekretu: storno dekretu "
                 "i wiersz rejestru VAT korekty już ją ujmują. Nic nie zostało zaksięgowane.",
-                kod="ksiegi.korekta_zaliczki_do_zera",
+                kod="ksiegi.korekta_do_zera",
             )
         dokument_id = _dowod_faktury(
             conn, encja_typ="faktura_sprzedazy", encja_id=faktura_id
@@ -474,10 +474,10 @@ def zadekretuj_fakture_sprzedazy(
 #: status `roboczy` albo `zatwierdzony`. `EXISTS` zamiast `LEFT JOIN`
 # przez `dekret`, bo faktura zastąpiona ma więcej niż jeden
 #: wiersz `dokument` — zwykły `LEFT JOIN` rozmnożyłby wiersz wyniku.
-#: Brak dekretu faktury w torze ksiąg. Jedyny wyjątek to korekta zaliczki do 0,00 i zaliczka, której dotyczy:
-#: zero nie ma zapisów, więc dekret z definicji nie powstaje, a storno dekretu zaliczki i wiersz rejestru VAT
-#: korekty już ujmują zaliczkę. Wyjątek jest wąski: wymaga wiersza rejestru VAT korekty i zdjętego dekretu
-#: zaliczki. Zwykła faktura bez dekretu i korekta bez dekretu dalej są na liście.
+#: Brak dekretu faktury w torze ksiąg. Jedyny wyjątek to korekta do 0,00 zaliczki (ZAL) albo faktury (FV) i
+#: dokument, którego dotyczy: zero nie ma zapisów, więc dekret z definicji nie powstaje, a storno dekretu i wiersz
+#: rejestru VAT korekty już ujmują całość. Wyjątek jest wąski: wymaga wiersza rejestru VAT korekty i zdjętego
+#: dekretu korygowanego. Zwykła faktura bez dekretu i korekta bez dekretu dalej są na liście.
 _BRAK_DEKRETU_SQL = """(
     NOT EXISTS (
         SELECT 1
@@ -495,7 +495,7 @@ _BRAK_DEKRETU_SQL = """(
           JOIN faktura_sprzedazy AS zal ON zal.id = fk.koryguje_fakture_id
          WHERE fk.seria = 'FK'
            AND fk.status IN ('wyslana', 'przyjeta', 'offline')
-           AND zal.seria = 'ZAL'
+           AND zal.seria IN ('ZAL', 'FV')
            AND CAST(fk.brutto AS REAL) = 0
            AND (fk.id = f.id OR zal.id = f.id)
            AND NOT EXISTS (
@@ -2231,11 +2231,11 @@ def koryguj_zadekretuj_i_zasil_rejestr(
         ksiegi_model.wymagaj_okres_otwarty(conn, dzien_storna)
     lp_zmienione = tuple(sorted(nowe_netto)) if nowe_netto is not None else ()
     probe = plan.zbuduj_dane("PROBA")
-    zerowa_zaliczka = plan.seria == "ZAL" and probe.zaliczka is not None and probe.zaliczka.kwota_zaplaty == 0
-    if zerowa_zaliczka:
-        # Korekta do 0,00 nie ma stanu po korekcie do zbudowania: `DaneFaktury` odmawia zaliczki 0 bez
-        # korekty, a po stornie nie powstaje dekret. Przed numerem zostaje więc tylko osoba odpowiedzialna
-        # na dzień storna (zapis storna ją wymaga, a jej brak wykrywa się dopiero po wysyłce do KSeF).
+    zerowa_korekta = plan.seria in ("ZAL", "FV") and probe.brutto == 0
+    if zerowa_korekta:
+        # Korekta do 0,00 zwraca cały dokument: storno zdejmuje dekret, a nowy nie ma zapisów. Zaliczka 0 bez
+        # korekty odmawia `DaneFaktury`, a faktura 0 dałaby pusty dekret dopiero po wysyłce do KSeF. Przed numerem
+        # zostaje więc osoba odpowiedzialna na dzień storna (zapis storna ją wymaga).
         ksiegi_osoba.wymagaj_obowiazujacej(conn, data_wystawienia)
     else:
         stan_probe = faktury_korekta.stan_po_korekcie(plan.korygowana, probe, lp_zmienione)
@@ -2312,8 +2312,8 @@ def koryguj_zadekretuj_i_zasil_rejestr(
                 )
             dekret: ksiegi_dekretacja.WynikDekretacji | None
             dekrety_dodatkowe: tuple[int, ...]
-            if zerowa_zaliczka:
-                # Storno zwraca całą zaliczkę: nowego dekretu nie ma, więc i dekretu pomocniczego też.
+            if zerowa_korekta:
+                # Storno zwraca cały dokument: nowego dekretu nie ma, więc i dekretu pomocniczego też.
                 dekret, dekrety_dodatkowe = None, ()
             else:
                 stan = faktury_korekta.stan_po_korekcie(plan.korygowana, dane, lp_zmienione)

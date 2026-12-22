@@ -20,7 +20,7 @@ import httpx
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import KsiegiError
+from eliczydlo.bledy import FakturyError, KsiegiError
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury
@@ -836,7 +836,7 @@ def test_reczne_dekretowanie_korekty_zaliczki_do_zera_odmawia_bez_zapisu(spolka,
             termin=_TERMIN,
         )
 
-    assert blad.value.kod == "ksiegi.korekta_zaliczki_do_zera"
+    assert blad.value.kod == "ksiegi.korekta_do_zera"
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
     assert conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == zapisy_przed
     assert ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) == []
@@ -851,3 +851,95 @@ def test_zwykla_faktura_bez_dekretu_zostaje_na_liscie_niezaksiegowanych(spolka, 
     )
     [brak] = [f for f in ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) if f.faktura_id == fv.faktura_id]
     assert (brak.brak_kpir, brak.brak_rejestru_vat) == (True, True)
+
+
+def test_korekta_fv_do_zera_zwraca_cala_fakture_bez_nowego_dekretu(spolka, ksef) -> None:
+    """F5: korekta FV do 0,00 w spółce zwraca całą fakturę: storno dekretu, bez nowego dekretu i bez wpisu na liście.
+    Dotąd zrywała się dopiero po wysyłce do KSeF (`ksiegi.dekret_pusty`), bo pusty dekret nie przechodził przez pre-check.
+
+    Ręcznie: FV 1000,00 zł netto, VAT 230,00, brutto 1230,00 z 10.03.2027. Dekret Wn 200.NIP 1230 / Ma 700 1000 / Ma 221 230.
+    Korekta do 0,00 z 10.04.2027 (TypKorekty=2): storno tego dekretu, nowego nie ma.
+    Salda po korekcie: 200.NIP = 0; 700 = 0; 221 = 0. Rejestr VAT korekty: netto 0 − 1000 = −1000,00, VAT −230,00, 2027-04.
+    """
+    cfg, conn = spolka
+    fv = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv_spolki,
+        kontekst=kontekst_testowy("wystawienie FV"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="FV",
+        http=ksef,
+    )
+    assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("1230.00")
+
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta FV do zera"),
+        numer_korygowanej=fv.wystawienie.numer,
+        nowe_netto={1: Decimal("0.00")},
+        przyczyna="odstąpienie od umowy",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        termin_platnosci=_TERMIN,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+
+    assert korekta.dekret_id is None
+    assert korekta.rozrachunek_id is None
+    assert korekta.dekrety_dodatkowe == ()
+    assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("0")
+    assert _saldo(conn, "700") == Decimal("0")
+    assert _saldo(conn, "221") == Decimal("0")
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == (
+        "2027-04", Decimal("-1000.00"), Decimal("-230.00"),
+    )
+    assert ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) == []
+    _sprawdz_bilans(conn)
+
+
+def test_korekta_roz_do_zera_odmawia_przed_numerem(spolka, ksef) -> None:
+    """F5, druga gałąź: korekta ROZ do 0,00 nie ma wyjścia w księgach, bo po odjęciu zaliczek nic nie zostaje do zapłaty.
+    Odmowa pada w budowie treści, przed rezerwacją numeru i wysyłką do KSeF, a nic nie zostaje zapisane."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    zal_id = zal.wystawienie.faktura_id
+    roz = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _roz(numer, uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))),
+        kontekst=kontekst_testowy("wystawienie ROZ"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="ROZ",
+        zaliczki_ids=(zal_id,),
+        http=ksef,
+    )
+    faktury_przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(FakturyError) as blad:
+        ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("korekta ROZ do zera"),
+            numer_korygowanej=roz.wystawienie.numer,
+            nowe_netto={1: Decimal("0.00")},
+            przyczyna="odstąpienie od umowy",
+            typ_korekty=2,
+            data_wystawienia=_DATA_KOREKTY,
+            termin_platnosci=_TERMIN,
+            dzisiaj=_DATA_KOREKTY,
+            http=ksef,
+        )
+
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == faktury_przed
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
