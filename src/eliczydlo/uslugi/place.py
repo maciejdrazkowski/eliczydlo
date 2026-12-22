@@ -2997,7 +2997,8 @@ def _powod_usuniecia_nieobecnosci_listy(
     if any(p.umowa_id == nieobecnosc.umowa_id for p in lista_plac.pozycje_listy(conn, lista.id)):
         return (
             f"Umowa nr {nieobecnosc.umowa_id} ma już pozycję na liście nr {lista.numer or lista.id}, "
-            "policzoną z tą nieobecnością. Pozycji program nie usuwa, więc nieobecności też nie."
+            "policzoną z tą nieobecnością. Najpierw usuń tę pozycję (`place lista pozycja-usun`), "
+            "potem nieobecność (`place lista nieobecnosc-usun`)."
         )
     return ""
 

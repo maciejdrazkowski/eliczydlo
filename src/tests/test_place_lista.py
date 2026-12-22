@@ -1195,6 +1195,9 @@ def test_usuniecie_nieobecnosci_po_pozycji_tej_umowy_odmawia(tmp_path, conn, kon
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place.usun_nieobecnosc_listy_plac(cfg, conn, kontekst=kontekst, nieobecnosc_id=nieobecnosc_id)
     assert blad.value.kod == "place.lista"
+    # Pozycję usuwa się teraz poleceniem `pozycja-usun`, więc komunikat ma je wskazać, a nie twierdzić, że się nie da.
+    assert "place lista pozycja-usun" in str(blad.value)
+    assert "program nie usuwa" not in str(blad.value)
     assert _liczba_nieobecnosci(conn) == 1
 
 
