@@ -526,3 +526,25 @@ def test_spis_koncowy_w_czerwcu_niesie_roznice_w_dochodzie_spolki(conn: sqlite3.
     assert podatki_wspolnicy.dochod_spolki_narastajaco(conn, "2026-06") == Decimal("50000")
     assert podatki_wspolnicy.dochod_spolki_narastajaco(conn, "2026-07") == Decimal("50000")
     assert podatki_wspolnicy.dochod_spolki_narastajaco(conn, "2026-12") == Decimal("50000")
+
+
+def test_spisy_roku_pomijaja_miesiac_remanentu_koncowego(conn: sqlite3.Connection):
+    """Uwaga N3. Ręcznie: remanent początkowy 0 zł, przychód 100 000 zł w styczniu, spisy miesięczne 50 000 zł na 31.03
+    i na 30.06. Spis likwidacyjny na 30.06 na 70 000 zł zastępuje stan czerwca. Do JPK (`PKPIRSpis`) idzie tylko spis
+    z 31.03 na 50 000 zł; spis z 30.06 stoi w P_2 (70 000 zł) i nie może być drugi raz obok niego. Przed poprawką
+    lista miała 30.06 = 50 000 zł obok P_2 = 70 000 zł."""
+    _firma_z_przychodem_i_poczatkowym(conn)
+    remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-03", wartosc=Decimal("50000"))
+    remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000"))
+    kpir_zamkniecie_roku.zapisz_remanent_koncowy(
+        conn,
+        2026,
+        date(2026, 6, 30),
+        Decimal("70000"),
+        pozycje=[kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("70000"), "remanent")],
+        dni_spisu_zakonczenia=frozenset({date(2026, 6, 30)}),
+        ze_spisu_zakonczenia=True,
+    )
+
+    assert kpir_zamkniecie_roku.wartosc_remanentu(conn, 2026, "koncowy") == Decimal("70000")
+    assert remanent_miesieczny.spisy_roku(conn, 2026) == ((date(2026, 3, 31), Decimal("50000")),)

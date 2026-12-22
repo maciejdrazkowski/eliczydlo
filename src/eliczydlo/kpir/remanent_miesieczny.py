@@ -129,14 +129,17 @@ def zapisane_miesiace(conn: sqlite3.Connection, rok: int) -> list[tuple[str, str
 
 
 def spisy_roku(conn: sqlite3.Connection, rok: int) -> tuple[tuple[date, Decimal], ...]:
-    """Zapisane remanenty miesięczne roku jako `(data spisu, wartość)`, po miesiącu. Wchodzą do JPK_PKPiR
-    (`PKPIRSpis`) i do eksportu remanentów; sam spis roczny stoi w P_2 i nie jest tu liczony."""
+    """Zapisane spisy miesięczne roku jako `(data spisu, wartość)`, po miesiącu. Wchodzą do JPK_PKPiR
+    (`PKPIRSpis`); sam spis roczny stoi w P_2 i nie jest tu liczony. Miesiąc remanentu końcowego i późniejsze
+    pomija się: stan miesięczny tam został zastąpiony spisem końcowym, a plik nie może go mieć dwa razy."""
+    koncowy = _remanent_koncowy(conn, rok)
     return tuple(
         (date.fromisoformat(data), Decimal(wartosc))
-        for data, wartosc in conn.execute(
-            "SELECT data, wartosc FROM remanent_miesieczny WHERE miesiac LIKE ? ORDER BY miesiac",
+        for miesiac, data, wartosc in conn.execute(
+            "SELECT miesiac, data, wartosc FROM remanent_miesieczny WHERE miesiac LIKE ? ORDER BY miesiac",
             (f"{rok:04d}-%",),
         ).fetchall()
+        if koncowy is None or miesiac < koncowy[0][:7]
     )
 
 
