@@ -12,11 +12,13 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+import contextlib
 import sqlite3
 from pathlib import Path
 
 from eliczydlo.gui.screens.kartoteka_placowa import EkranKartotekaPlacowa
 from eliczydlo.gui.watek_bazy import WatekBazy
+from tests.dane_zgloszenia import SQL_DANE_OSOBY
 from tests.test_gui_podatki_dra_kedu import _ekran
 
 
@@ -55,6 +57,10 @@ def test_wpis_wspolnika_w_panelu_zapisuje_okres_i_zua_z_kodem_wspolnika(
     panel._przycisk_wpis.click()
     qtbot.waitUntil(lambda: "Zapisano wpis wspólnika" in panel._komunikat.text(), timeout=10000)
     assert _wiersze_okresow(sciezka_bazy) == [("2027-03-01", None)]
+
+    # ZUA wymaga danych z karty osoby: obywatelstwa, adresu i kodów. Bez nich usługa odmawia.
+    with contextlib.closing(sqlite3.connect(sciezka_bazy)) as conn, conn:
+        conn.execute(SQL_DANE_OSOBY)
 
     kartoteka, zgloszenia = _zgloszenia_zus(qtbot, cfg, watek)
     qtbot.waitUntil(lambda: zgloszenia._wybor_osoby.findData("wspolnik") != -1, timeout=10000)
