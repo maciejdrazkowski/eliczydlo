@@ -95,7 +95,9 @@ class SzablonCykliczny:
     usluga_budowlana: bool
     usluga_art19a_5pkt4: bool
     usluga_okresowa: bool
-    #: Jawna reguła okresu usługi z art. 19a ust. 5 pkt 4 (`miesiac_sprzedazy`); `None` poza tą usługą.
+    #: Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami; plan i faktura z szablonu nie gubią flagi.
+    usluga_art19a_ust3_4: bool
+    #: Jawna reguła okresu usługi z art. 19a ust. 5 pkt 4 albo ust. 3 i 4 (`miesiac_sprzedazy`); `None` poza tym.
     okres_regula: str | None
     co_ile_miesiecy: int
     dzien_wystawienia: int
@@ -491,6 +493,7 @@ def _szablon_z_wiersza(wiersz: sqlite3.Row) -> SzablonCykliczny:
         usluga_budowlana=bool(wiersz["usluga_budowlana"]),
         usluga_art19a_5pkt4=bool(wiersz["usluga_art19a_5pkt4"]),
         usluga_okresowa=bool(wiersz["usluga_okresowa"]),
+        usluga_art19a_ust3_4=bool(wiersz["usluga_art19a_ust3_4"]),
         okres_regula=wiersz["okres_regula"],
         co_ile_miesiecy=int(wiersz["co_ile_miesiecy"]),
         dzien_wystawienia=int(wiersz["dzien_wystawienia"]),
@@ -520,6 +523,7 @@ def dodaj_szablon(
     usluga_budowlana: bool,
     usluga_art19a_5pkt4: bool,
     usluga_okresowa: bool,
+    usluga_art19a_ust3_4: bool = False,
     okres_regula: str | None = None,
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
@@ -572,6 +576,11 @@ def dodaj_szablon(
             "Usługa budowlana i usługa z art. 19a ust. 5 pkt 4 to różne rodzaje: wybierz jeden znacznik.",
             kod="kartoteka.zle_dane",
         )
+    if usluga_art19a_ust3_4 and usluga_art19a_5pkt4:
+        raise NieprawidloweDaneError(
+            "Usługa z art. 19a ust. 3 i 4 i usługa z art. 19a ust. 5 pkt 4 to różne podstawy: wybierz jedną flagę.",
+            kod="kartoteka.zle_dane",
+        )
     if usluga_art19a_5pkt4 and termin_platnosci_dni is None:
         raise NieprawidloweDaneError(
             "Usługa z art. 19a ust. 5 pkt 4 wymaga terminu płatności: od niego zależy obowiązek VAT, "
@@ -583,13 +592,19 @@ def dodaj_szablon(
             f"Reguła okresu {okres_regula!r} nie istnieje. Dostępna: {', '.join(OKRESY_SZABLONU)}.",
             kod="kartoteka.zle_dane",
         )
+    if usluga_art19a_ust3_4 and okres_regula is None:
+        raise NieprawidloweDaneError(
+            "Szablon z usługą z art. 19a ust. 3 i 4 wymaga reguły okresu: wybierz `miesiac_sprzedazy` "
+            "(okres od 1. dnia miesiąca daty sprzedaży do tej daty). Program nie zgaduje okresu.",
+            kod="kartoteka.okres_brak",
+        )
     if usluga_art19a_5pkt4 and okres_regula is None:
         raise NieprawidloweDaneError(
             "Szablon z usługą z art. 19a ust. 5 pkt 4 wymaga reguły okresu: wybierz `miesiac_sprzedazy` "
             "(okres od 1. dnia miesiąca daty sprzedaży do tej daty). Program nie zgaduje okresu.",
             kod="kartoteka.okres_brak",
         )
-    if okres_regula is not None and not usluga_art19a_5pkt4:
+    if okres_regula is not None and not (usluga_art19a_5pkt4 or usluga_art19a_ust3_4):
         raise NieprawidloweDaneError(
             "Reguła okresu dotyczy wyłącznie usługi z art. 19a ust. 5 pkt 4 ustawy o VAT.",
             kod="kartoteka.zle_dane",
@@ -605,10 +620,10 @@ def dodaj_szablon(
             nazwa, nabywca_nip, nabywca_nazwa, nabywca_adres_l1, nabywca_adres_l2,
             tryb_vat, miejsce_wystawienia, sprzedawca_adres_l1, sprzedawca_adres_l2,
             termin_platnosci_dni, pozycje, gtu, tp, usluga_budowlana,
-            usluga_art19a_5pkt4, usluga_okresowa, okres_regula,
+            usluga_art19a_5pkt4, usluga_okresowa, usluga_art19a_ust3_4, okres_regula,
             co_ile_miesiecy, dzien_wystawienia, od
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             nazwa_wzor,
@@ -627,6 +642,7 @@ def dodaj_szablon(
             1 if usluga_budowlana else 0,
             1 if usluga_art19a_5pkt4 else 0,
             1 if usluga_okresowa else 0,
+            1 if usluga_art19a_ust3_4 else 0,
             okres_regula,
             co_ile_miesiecy,
             dzien_wystawienia,

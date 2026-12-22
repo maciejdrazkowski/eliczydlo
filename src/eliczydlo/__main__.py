@@ -4466,6 +4466,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 zwolnienie_sme_kraj=args.zwolnienie_sme,
                 usluga_budowlana=bool(getattr(args, "usluga_budowlana", False)),
                 usluga_art19a_5pkt4=bool(getattr(args, "usluga_art19a_5pkt4", False)),
+                usluga_art19a_ust3_4=bool(getattr(args, "usluga_art19a_ust3_4", False)),
                 usluga_okresowa=bool(getattr(args, "usluga_okresowa", False)),
                 potwierdzenie_wywozu=bool(getattr(args, "potwierdzenie_wywozu", False)),
                 okres_od=args.okres_od,
@@ -14076,6 +14077,7 @@ def _polecenie_faktury_cykliczne_dodaj(args: argparse.Namespace) -> int:
                 usluga_budowlana=args.usluga_budowlana,
                 usluga_art19a_5pkt4=args.usluga_art19a_5pkt4,
                 usluga_okresowa=args.usluga_okresowa,
+                usluga_art19a_ust3_4=args.usluga_art19a_ust3_4,
                 okres_regula=args.okres.replace("-", "_") if args.okres else None,
                 co_ile_miesiecy=args.co_ile_miesiecy,
                 dzien_wystawienia=args.dzien,
@@ -19738,6 +19740,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="koniec okresu rozliczeniowego; musi być równy --data-sprzedazy (okres zastępuje P_6)",
     )
     wystaw_parser.add_argument(
+        "--usluga-art19a-ust3-4",
+        action="store_true",
+        help=(
+            "usługa albo dostawa z art. 19a ust. 3 i 4 ustawy o VAT rozliczana okresami: wymaga --okres-od i --okres-do; "
+            "art. 106i ust. 8 zwalnia ją z limitu 60 dni przed dostawą"
+        ),
+    )
+    wystaw_parser.add_argument(
         "--usluga-okresowa",
         action="store_true",
         help=(
@@ -19901,9 +19911,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         choices=("miesiac-sprzedazy",),
         help=(
-            "reguła okresu usługi z art. 19a ust. 5 pkt 4 (wymagana przy --usluga-art19a-5pkt4): "
+            "reguła okresu usługi z art. 19a ust. 5 pkt 4 albo ust. 3 i 4 (wymagana przy --usluga-art19a-5pkt4 i --usluga-art19a-ust3-4): "
             "miesiac-sprzedazy = od 1. dnia miesiąca daty sprzedaży do tej daty. Program nie zgaduje okresu."
         ),
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--usluga-art19a-ust3-4",
+        dest="usluga_art19a_ust3_4",
+        action="store_true",
+        help="pozycje są usługą albo dostawą z art. 19a ust. 3 i 4 ustawy o VAT rozliczaną okresami; wymaga --okres",
     )
     cykliczne_dodaj_parser.add_argument(
         "--usluga-okresowa",

@@ -825,8 +825,8 @@ _POLA_WALUTOWE_FAKTURY = frozenset(
 #: Pola opcjonalne: brak wpisu albo pusty napis znaczy zwykłą fakturę (bez oznaczenia FP, bez zwolnienia SME).
 #: Zwolnienie SME nie ma wartości domyślnej: państwo wpisuje człowiek, a program go nie zgaduje.
 _POLA_OPCJONALNE_FAKTURY = frozenset(
-    {"faktura_do_paragonu", "zwolnienie_sme_kraj", "usluga_art19a_5pkt4", "usluga_okresowa", "potwierdzenie_wywozu",
-     "okres_od", "okres_do"}
+    {"faktura_do_paragonu", "zwolnienie_sme_kraj", "usluga_art19a_5pkt4", "usluga_art19a_ust3_4", "usluga_okresowa",
+     "potwierdzenie_wywozu", "okres_od", "okres_do"}
 )
 _POLA_POZYCJI_FAKTURY = frozenset(
     {
@@ -937,6 +937,7 @@ def _przygotuj_dane_z_formularza(
             usluga_budowlana=_wartosc_logiczna("usluga_budowlana", pola.get("usluga_budowlana", False)),
             usluga_art19a_5pkt4=_wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)),
             potwierdzenie_wywozu=_wartosc_logiczna("potwierdzenie_wywozu", pola.get("potwierdzenie_wywozu", False)),
+            usluga_art19a_ust3_4=_wartosc_logiczna("usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)),
             usluga_okresowa=_wartosc_logiczna("usluga_okresowa", pola.get("usluga_okresowa", False)),
             okres_od=pola.get("okres_od") or None,
             okres_do=pola.get("okres_do") or None,
@@ -8632,6 +8633,7 @@ def dodaj_szablon_cykliczny(
     usluga_budowlana: bool = False,
     usluga_art19a_5pkt4: bool = False,
     usluga_okresowa: bool = False,
+    usluga_art19a_ust3_4: bool = False,
     okres_regula: str | None = None,
 ) -> int:
     """`faktury cykliczne dodaj`: nowy szablon faktury powtarzanej. Pozycje przychodza gotowa lista
@@ -8655,6 +8657,7 @@ def dodaj_szablon_cykliczny(
         usluga_budowlana=usluga_budowlana,
         usluga_art19a_5pkt4=usluga_art19a_5pkt4,
         usluga_okresowa=usluga_okresowa,
+        usluga_art19a_ust3_4=usluga_art19a_ust3_4,
         okres_regula=okres_regula,
         co_ile_miesiecy=co_ile_miesiecy,
         dzien_wystawienia=dzien_wystawienia,

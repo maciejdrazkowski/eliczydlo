@@ -124,6 +124,8 @@ class PolaFaktury:
     usluga_art19a_5pkt4: bool = False
     #: Usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e PIT): przychód na koniec okresu.
     usluga_okresowa: bool = False
+    #: Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami: człowiek wskazuje ją jawnie. Wymaga okresu od i do.
+    usluga_art19a_ust3_4: bool = False
     #: Potwierdzenie wywozu poza UE dla eksportu 0 EX do nabywcy z UE (art. 2 pkt 8 lit. a ustawy o VAT).
     potwierdzenie_wywozu: bool = False
     #: Okres rozliczeniowy usługi z art. 19a ust. 5 pkt 4 (`OkresFa`): jawny początek i koniec. Puste to brak okresu.
@@ -511,6 +513,7 @@ def przygotuj_dane_faktury(
             usluga_budowlana=bool(pola.usluga_budowlana),
             usluga_art19a_5pkt4=bool(pola.usluga_art19a_5pkt4),
             usluga_okresowa=bool(pola.usluga_okresowa),
+            usluga_art19a_ust3_4=bool(pola.usluga_art19a_ust3_4),
             okres_od=okres_od,
             okres_do=okres_do,
             potwierdzenie_wywozu=bool(pola.potwierdzenie_wywozu),
