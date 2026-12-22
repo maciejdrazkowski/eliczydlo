@@ -3003,15 +3003,12 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
             for t in terminy:
                 print(uslugi_korekty_vat.zdanie_terminu_vat26(t))
         elif polecenie == "mk":
-            if args.mk_polecenie != "uzupelnij":
-                print("Podaj polecenie: uzupelnij.")
-                return 2
-            if args.faktura_zakup is None:
+            if args.mk_polecenie == "uzupelnij" and args.faktura_zakup is None:
                 for zdanie in polecenia.zdania_zakupow_bez_mk_vat(
                     cfg, conn, kontekst=_kontekst(cfg, "korekty-vat mk: lista")
                 ):
                     print(zdanie)
-            else:
+            elif args.mk_polecenie == "uzupelnij":
                 print(
                     polecenia.uzupelnij_mk_zakupu_vat(
                         cfg,
@@ -3020,6 +3017,9 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                         kontekst=_kontekst(cfg, "korekty-vat mk uzupelnij"),
                     )
                 )
+            else:
+                print("Podaj polecenie: uzupelnij.")
+                return 2
         elif polecenie == "zrodlo":
             if args.zrodlo_polecenie == "lista":
                 for wiersz in polecenia.zdania_zakupow_bez_zrodla_vat(

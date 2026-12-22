@@ -3857,6 +3857,9 @@ _POZA = frozenset(
         "WymaganeLogowanie",
         "_TrescZaDuza",
         "Odmowa",
+        # Podklasa `VatJpkError` z kodem dziedziny. Drugi korzeń `ValueError` trzyma działanie miejsc, które łapią odczyt
+        # XML zakupu przez `except ValueError`, więc łapacza po nazwie nie ma i nie jest potrzebny.
+        "ZakupXmlError",
     }
 )
 
