@@ -448,11 +448,12 @@ def test_zaksiegowanie_po_odmowie_miesiaca_przyjmuje_poprawke_tym_samym_tokenem(
     przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
 
     odmowa = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, miesiac="2026-07"))
-    poprawka = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji))
 
     assert odmowa.status_code == 400, odmowa.text
     assert "nie może wejść do KPiR przed wystawieniem" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
+
+    poprawka = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji))
     assert poprawka.status_code == 200, poprawka.text
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'") == 1
 
@@ -2053,12 +2054,13 @@ def test_anulowanie_wewnetrznego_bez_powodu_zwalnia_token_i_poprawka_sie_uda(
     }
 
     odmowa = klient.post("/faktury-zakup/dokument-wewnetrzny/anuluj", data={**dane, "powod": ""})
-    poprawka = klient.post(
-        "/faktury-zakup/dokument-wewnetrzny/anuluj", data={**dane, "powod": "pomyłka przy wpisie"}
-    )
 
     assert odmowa.status_code == 400, odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_wewnetrzny WHERE anulowany_powod IS NULL") == 1
+
+    poprawka = klient.post(
+        "/faktury-zakup/dokument-wewnetrzny/anuluj", data={**dane, "powod": "pomyłka przy wpisie"}
+    )
     assert poprawka.status_code == 200, poprawka.text
     assert "Anulowano WEW/2026/0001" in poprawka.text
     assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_wewnetrzny") == ("pomyłka przy wpisie",)
@@ -2078,10 +2080,11 @@ def test_anulowanie_przemieszczenia_bez_powodu_zwalnia_token_i_poprawka_sie_uda(
     }
 
     odmowa = klient.post("/faktury-zakup/przemieszczenie/anuluj", data={**dane, "powod": ""})
-    poprawka = klient.post("/faktury-zakup/przemieszczenie/anuluj", data={**dane, "powod": "pomyłka w dacie"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie WHERE anulowany_powod IS NULL") == 1
+
+    poprawka = klient.post("/faktury-zakup/przemieszczenie/anuluj", data={**dane, "powod": "pomyłka w dacie"})
     assert poprawka.status_code == 200, poprawka.text
     assert "Anulowano przemieszczenie WEW/2027/0001" in poprawka.text
     assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_przemieszczenie") == ("pomyłka w dacie",)
@@ -2102,11 +2105,12 @@ def test_dowod_wywozu_bez_opisu_zwalnia_token_i_poprawka_sie_uda(
     }
 
     odmowa = klient.post("/faktury-zakup/przemieszczenie/dowod", data={**dane, "dokument": ""})
-    poprawka = klient.post("/faktury-zakup/przemieszczenie/dowod", data={**dane, "dokument": "CMR 123/2027"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert "Podaj opis dowodu" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM dowod_wywozu_przemieszczenia") == 0
+
+    poprawka = klient.post("/faktury-zakup/przemieszczenie/dowod", data={**dane, "dokument": "CMR 123/2027"})
     assert poprawka.status_code == 200, poprawka.text
     assert liczba(ustawienia, "SELECT count(*) FROM dowod_wywozu_przemieszczenia") == 1
 
@@ -2139,10 +2143,11 @@ def test_powrot_wylaczenia_przed_wyjazdem_zwalnia_token_i_poprawka_sie_uda(
     dane = {**_podstawa(csrf_sesji, "token-powrot-wylaczenia-poprawka"), "dowod": "WEW/2027/0001"}
 
     odmowa = klient.post("/faktury-zakup/wylaczenie/powrot", data={**dane, "data": "2027-02-05"})
-    poprawka = klient.post("/faktury-zakup/wylaczenie/powrot", data={**dane, "data": "2027-03-20"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert wiersz(ustawienia, "SELECT data_powrotu FROM rejestr_vat_przemieszczenie") == (None,)
+
+    poprawka = klient.post("/faktury-zakup/wylaczenie/powrot", data={**dane, "data": "2027-03-20"})
     assert poprawka.status_code == 200, poprawka.text
     assert wiersz(ustawienia, "SELECT data_powrotu FROM rejestr_vat_przemieszczenie") == ("2027-03-20",)
 
@@ -2161,10 +2166,11 @@ def test_ustanie_wylaczenia_przed_wyjazdem_zwalnia_token_i_poprawka_sie_uda(
     }
 
     odmowa = klient.post("/faktury-zakup/wylaczenie/ustanie", data={**dane, "data": "2027-02-05"})
-    poprawka = klient.post("/faktury-zakup/wylaczenie/ustanie", data={**dane, "data": "2027-03-10"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie") == 1
+
+    poprawka = klient.post("/faktury-zakup/wylaczenie/ustanie", data={**dane, "data": "2027-03-10"})
     assert poprawka.status_code == 200, poprawka.text
     assert wiersze(
         ustawienia, "SELECT rodzaj, okres, podstawa, wylaczenie_id, k_21 FROM rejestr_vat_przemieszczenie ORDER BY id"
@@ -2188,10 +2194,11 @@ def test_anulowanie_wysylki_call_off_bez_powodu_zwalnia_token_i_poprawka_sie_uda
     }
 
     odmowa = klient.post("/faktury-zakup/call-off/anuluj", data={**dane, "powod": ""})
-    poprawka = klient.post("/faktury-zakup/call-off/anuluj", data={**dane, "powod": "pomyłka w adresie"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_call_off WHERE anulowany_powod IS NULL") == 1
+
+    poprawka = klient.post("/faktury-zakup/call-off/anuluj", data={**dane, "powod": "pomyłka w adresie"})
     assert poprawka.status_code == 200, poprawka.text
     assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_call_off") == ("pomyłka w adresie",)
 
@@ -2220,12 +2227,13 @@ def test_anulowanie_przejecia_bez_powodu_zwalnia_token_i_poprawka_sie_uda(
     }
 
     odmowa = klient.post("/faktury-zakup/call-off/anuluj-zdarzenie", data={**dane, "powod": ""})
-    poprawka = klient.post("/faktury-zakup/call-off/anuluj-zdarzenie", data={**dane, "powod": "pomyłka w dacie"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert liczba(
         ustawienia, "SELECT count(*) FROM rejestr_vat_call_off_zdarzenie WHERE anulowany_powod IS NULL"
     ) == 1
+
+    poprawka = klient.post("/faktury-zakup/call-off/anuluj-zdarzenie", data={**dane, "powod": "pomyłka w dacie"})
     assert poprawka.status_code == 200, poprawka.text
     assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_call_off_zdarzenie") == ("pomyłka w dacie",)
 
@@ -2250,13 +2258,12 @@ def test_wysylka_call_off_bez_adresu_zwalnia_token_i_poprawka_sie_uda(
     }
 
     odmowa = klient.post("/faktury-zakup/call-off", data=dane)
-    poprawka = klient.post(
-        "/faktury-zakup/call-off", data={**dane, "adres_magazynu": "Lagerstrasse 1, 10115 Berlin"}
-    )
 
     assert odmowa.status_code == 400, odmowa.text
     assert "wymaga adresu magazynu" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_call_off") == 0
+
+    poprawka = klient.post("/faktury-zakup/call-off", data={**dane, "adres_magazynu": "Lagerstrasse 1, 10115 Berlin"})
     assert poprawka.status_code == 200, poprawka.text
     assert "Zapisano wysyłkę call-off id=1" in poprawka.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_call_off") == 1
@@ -2273,11 +2280,12 @@ def test_przejecie_po_terminie_zwalnia_token_i_poprawka_sie_uda(
     dane = {**_podstawa(csrf_sesji, "token-call-off-przejecie-poprawka"), "call_off_id": "1"}
 
     odmowa = klient.post("/faktury-zakup/call-off/przejecie", data={**dane, "data": "2028-01-11"})
-    poprawka = klient.post("/faktury-zakup/call-off/przejecie", data={**dane, "data": "2027-08-15"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert "Termin przejęcia minął" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_call_off_zdarzenie") == 0
+
+    poprawka = klient.post("/faktury-zakup/call-off/przejecie", data={**dane, "data": "2027-08-15"})
     assert poprawka.status_code == 200, poprawka.text
     assert wiersz(ustawienia, "SELECT rodzaj, data FROM rejestr_vat_call_off_zdarzenie") == ("przejecie", "2027-08-15")
 
@@ -2292,10 +2300,12 @@ def test_powrot_po_terminie_zwalnia_token_i_poprawka_sie_uda(
     dane = {**_podstawa(csrf_sesji, "token-call-off-powrot-poprawka"), "call_off_id": "1"}
 
     odmowa = klient.post("/faktury-zakup/call-off/powrot", data={**dane, "data": "2028-01-11"})
-    poprawka = klient.post("/faktury-zakup/call-off/powrot", data={**dane, "data": "2027-08-15"})
 
     assert odmowa.status_code == 400, odmowa.text
+    assert "Powrót towaru musi być w terminie" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_call_off_zdarzenie") == 0
+
+    poprawka = klient.post("/faktury-zakup/call-off/powrot", data={**dane, "data": "2027-08-15"})
     assert poprawka.status_code == 200, poprawka.text
     assert wiersz(ustawienia, "SELECT rodzaj, data FROM rejestr_vat_call_off_zdarzenie") == ("powrot", "2027-08-15")
 
@@ -2311,10 +2321,11 @@ def test_ustanie_call_off_z_nieznanym_powodem_zwalnia_token_i_poprawka_sie_uda(
     dane = {**_podstawa(csrf_sesji, "token-call-off-ustanie-poprawka"), "call_off_id": "1", "data": "2027-09-01"}
 
     odmowa = klient.post("/faktury-zakup/call-off/ustanie", data={**dane, "powod": "inny"})
-    poprawka = klient.post("/faktury-zakup/call-off/ustanie", data={**dane, "powod": "utrata"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie") == 0
+
+    poprawka = klient.post("/faktury-zakup/call-off/ustanie", data={**dane, "powod": "utrata"})
     assert poprawka.status_code == 200, poprawka.text
     assert wiersz(ustawienia, "SELECT rodzaj, data_przemieszczenia, k_21 FROM rejestr_vat_przemieszczenie") == (
         "wdt",
@@ -2334,11 +2345,12 @@ def test_rozliczenie_call_off_w_dniu_terminu_zwalnia_token_i_poprawka_sie_uda(
     dane = {**_podstawa(csrf_sesji, "token-call-off-rozlicz-poprawka"), "call_off_id": "1"}
 
     odmowa = klient.post("/faktury-zakup/call-off/rozlicz", data={**dane, "na_dzien": "2028-01-10"})
-    poprawka = klient.post("/faktury-zakup/call-off/rozlicz", data={**dane, "na_dzien": "2028-01-11"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert "Termin przejęcia trwa do 2028-01-10" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie") == 0
+
+    poprawka = klient.post("/faktury-zakup/call-off/rozlicz", data={**dane, "na_dzien": "2028-01-11"})
     assert poprawka.status_code == 200, poprawka.text
     assert "WEW/2028/0001" in poprawka.text
     assert wiersz(ustawienia, "SELECT rodzaj, data_przemieszczenia FROM rejestr_vat_przemieszczenie") == (
@@ -2691,10 +2703,11 @@ def test_faktura_zagraniczna_po_odmowie_bez_kursu_przyjmuje_poprawke_tym_samym_t
     oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
 
     odmowa = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, kurs_nbp="", tabela_nbp=""))
-    poprawka = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
 
     assert odmowa.status_code == 400, odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 0
+
+    poprawka = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
     assert poprawka.status_code == 200, poprawka.text
     assert "Koszt w KPiR: 775.80 zł." in poprawka.text
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 1
