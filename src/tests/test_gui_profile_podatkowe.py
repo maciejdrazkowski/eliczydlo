@@ -480,29 +480,19 @@ def test_zawieszenie_z_ekranu_zapisuje_okres(qtbot, watek_gotowy, monkeypatch):
     qtbot.addWidget(ekran)
     _pokaz_i_czekaj(qtbot, ekran)
 
-    class _Dialog:
-        def __init__(self, parent=None) -> None:
-            pass
+    def wypelnij_i_zatwierdz(self) -> QDialog.DialogCode:
+        self._od.setText("2027-02-01")
+        self._do.setText("2027-03-31")
+        self._podstawa.setText("wniosek testowy")
+        return QDialog.DialogCode.Accepted
 
-        def exec(self) -> QDialog.DialogCode:
-            return QDialog.DialogCode.Accepted
-
-        def od(self) -> str:
-            return "2027-02-01"
-
-        def do(self) -> str | None:
-            return "2027-03-31"
-
-        def podstawa(self) -> str:
-            return "wniosek testowy"
-
-    monkeypatch.setattr(ekran_profili, "_ZawieszenieDialog", _Dialog)
+    monkeypatch.setattr(ekran_profili._ZawieszenieDialog, "exec", wypelnij_i_zatwierdz)
     ekran._zawies_dzialalnosc()
 
     conn = db.polacz(sciezka_bazy)
     qtbot.waitUntil(lambda: len(uslugi_zawieszenie.lista(conn)) == 1, timeout=5000)
-    assert [(z.od, z.do) for z in uslugi_zawieszenie.lista(conn)] == [
-        (date(2027, 2, 1), date(2027, 3, 31))
+    assert [(z.od, z.do, z.podstawa) for z in uslugi_zawieszenie.lista(conn)] == [
+        (date(2027, 2, 1), date(2027, 3, 31), "wniosek testowy")
     ]
     conn.close()
 
@@ -794,7 +784,8 @@ def test_metoda_kasowa_z_ekranu_bez_czynnego_vat_nie_zapisuje(qtbot, watek_gotow
     assert _metoda_kasowa_w_bazie(sciezka_bazy, id_profilu) is None
 
 
-def test_okno_ustawia_metode_kasowa_okresu_zawieszenia(qtbot, watek_gotowy, monkeypatch):
+@pytest.mark.parametrize("wybrany, oczekiwana", [("Tak", True), ("Nie", False), ("Anuluj", None)])
+def test_okno_ustawia_metode_kasowa_okresu_zawieszenia(qtbot, watek_gotowy, monkeypatch, wybrany, oczekiwana):
     """Przycisk „Metoda kasowa okresu” zapisuje odpowiedź (ta sama funkcja co CLI i strona) i pokazuje ją
     w kolumnie tabeli; przed odpowiedzią kolumna mówi wprost, że jej nie ma."""
     cfg, watek, sciezka_bazy = watek_gotowy
@@ -816,17 +807,20 @@ def test_okno_ustawia_metode_kasowa_okresu_zawieszenia(qtbot, watek_gotowy, monk
     monkeypatch.setattr(
         QMessageBox,
         "clickedButton",
-        lambda self: next(b for b in self.buttons() if b.text() == "Tak"),
+        lambda self: next(b for b in self.buttons() if b.text() == wybrany),
     )
     ekran._ustaw_kasowe_zawieszenia()
-    qtbot.waitUntil(lambda: ekran._tabela_zawieszen.item(0, 4).text() == "tak", timeout=5000)
 
     conn = db.polacz(sciezka_bazy)
-    assert [z.przychody_kasowe for z in uslugi_zawieszenie.lista(conn)] == [True]
+    qtbot.waitUntil(lambda: [z.przychody_kasowe for z in uslugi_zawieszenie.lista(conn)] == [oczekiwana], timeout=5000)
     conn.close()
 
 
-def test_okno_zapisuje_podmiot_powiazany_kontrahenta(qtbot, watek_gotowy, monkeypatch):
+@pytest.mark.parametrize(
+    "wybrany, oczekiwane",
+    [("Tak", [("PL1234567890", 1)]), ("Nie", [("PL1234567890", 0)]), ("Anuluj", [])],
+)
+def test_okno_zapisuje_podmiot_powiazany_kontrahenta(qtbot, watek_gotowy, monkeypatch, wybrany, oczekiwane):
     """Przycisk „Podmiot powiązany kontrahenta…” pyta o kod kraju i NIP, potem o tak albo nie, i zapisuje
     odpowiedź tą samą funkcją co CLI i strona: wiersz `kontrahent_powiazany` pod kluczem jak w KPiR."""
     cfg, watek, sciezka_bazy = watek_gotowy
@@ -843,7 +837,7 @@ def test_okno_zapisuje_podmiot_powiazany_kontrahenta(qtbot, watek_gotowy, monkey
     monkeypatch.setattr(
         QMessageBox,
         "clickedButton",
-        lambda self: next(b for b in self.buttons() if b.text() == "Tak"),
+        lambda self: next(b for b in self.buttons() if b.text() == wybrany),
     )
     ekran._przycisk_podmiot_powiazany.click()
 
@@ -854,7 +848,7 @@ def test_okno_zapisuje_podmiot_powiazany_kontrahenta(qtbot, watek_gotowy, monkey
         finally:
             czytanie.close()
 
-    qtbot.waitUntil(lambda: _powiazania() == [("PL1234567890", 1)], timeout=5000)
+    qtbot.waitUntil(lambda: _powiazania() == oczekiwane, timeout=5000)
 
 
 class _PytanieTakNie:
@@ -894,24 +888,16 @@ def test_okno_dodaje_kontrole_i_pokazuje_ja_w_tabeli(qtbot, watek_gotowy, monkey
     _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
     conn.close()
 
-    class _Dialog:
-        def __init__(self, parent=None) -> None:
-            pass
+    def wypelnij_i_zatwierdz(self) -> QDialog.DialogCode:
+        self._rodzaj.setCurrentIndex(self._rodzaj.findData("kontrola"))
+        self._organ.setText("Urząd Skarbowy testowy")
+        self._podatek.setCurrentIndex(self._podatek.findData("VAT"))
+        self._okres_od.setText("2026-08")
+        self._okres_do.setText("2026-09")
+        self._data_wszczecia.setText("2027-03-01")
+        return QDialog.DialogCode.Accepted
 
-        def exec(self):
-            return QDialog.DialogCode.Accepted
-
-        def wartosci(self) -> dict[str, str]:
-            return {
-                "rodzaj": "kontrola",
-                "organ": "Urząd Skarbowy testowy",
-                "podatek": "VAT",
-                "okres_od": "2026-09",
-                "okres_do": "2026-09",
-                "data_wszczecia": "2027-03-01",
-            }
-
-    monkeypatch.setattr(ekran_profili, "_PostepowanieDialog", _Dialog)
+    monkeypatch.setattr(ekran_profili._PostepowanieDialog, "exec", wypelnij_i_zatwierdz)
     ekran = EkranProfilePodatkowe(cfg, watek)
     qtbot.addWidget(ekran)
     _pokaz_i_czekaj(qtbot, ekran)
@@ -920,15 +906,21 @@ def test_okno_dodaje_kontrole_i_pokazuje_ja_w_tabeli(qtbot, watek_gotowy, monkey
     ekran._dodaj_postepowanie()
     qtbot.waitUntil(lambda: ekran._tabela_postepowan.rowCount() == 1, timeout=5000)
     assert ekran._tabela_postepowan.item(0, 2).text() == "VAT"
-    assert ekran._tabela_postepowan.item(0, 4).text() == "2026-09 do 2026-09"
+    assert ekran._tabela_postepowan.item(0, 4).text() == "2026-08 do 2026-09"
     assert ekran._tabela_postepowan.item(0, 6).text() == "trwa"
 
     conn = db.polacz(sciezka_bazy)
-    assert [w.organ for w in uslugi_postepowania.lista(conn)] == ["Urząd Skarbowy testowy"]
+    assert [(w.rodzaj, w.organ, w.podatek, w.okres_od, w.okres_do, w.data_wszczecia) for w in uslugi_postepowania.lista(conn)] == [
+        ("kontrola", "Urząd Skarbowy testowy", "VAT", "2026-08", "2026-09", date(2027, 3, 1))
+    ]
     conn.close()
 
 
-def test_okno_konczy_wpis_i_zapisuje_date_zakonczenia(qtbot, watek_gotowy, monkeypatch):
+@pytest.mark.parametrize(
+    "wybrany, oczekiwana",
+    [("Nie", [("2027-04-30", False)]), ("Tak", [("2027-04-30", True)])],
+)
+def test_okno_konczy_wpis_i_zapisuje_date_zakonczenia(qtbot, watek_gotowy, monkeypatch, wybrany, oczekiwana):
     from eliczydlo.gui.screens import profile_podatkowe as ekran_profili
     from eliczydlo.uslugi import postepowania as uslugi_postepowania
 
@@ -948,6 +940,7 @@ def test_okno_konczy_wpis_i_zapisuje_date_zakonczenia(qtbot, watek_gotowy, monke
     conn.close()
 
     monkeypatch.setattr(ekran_profili, "QMessageBox", _PytanieTakNie)
+    monkeypatch.setattr(_PytanieTakNie, "wybrany", wybrany)
     monkeypatch.setattr(ekran_profili.QInputDialog, "getText", lambda *_a, **_k: ("2027-04-30", True))
     ekran = EkranProfilePodatkowe(cfg, watek)
     qtbot.addWidget(ekran)
@@ -961,9 +954,7 @@ def test_okno_konczy_wpis_i_zapisuje_date_zakonczenia(qtbot, watek_gotowy, monke
     qtbot.waitUntil(lambda: ekran._tabela_postepowan.item(0, 6).text() == "2027-04-30", timeout=5000)
 
     conn = db.polacz(sciezka_bazy)
-    assert [(w.data_zakonczenia.isoformat(), w.decyzja) for w in uslugi_postepowania.lista(conn)] == [
-        ("2027-04-30", False)
-    ]
+    assert [(w.data_zakonczenia.isoformat(), w.decyzja) for w in uslugi_postepowania.lista(conn)] == oczekiwana
     conn.close()
 
 
@@ -1095,3 +1086,107 @@ def test_dialog_bez_formy_statusu_i_jpk_odmawia_z_lista_pol(qtbot, monkeypatch):
     dialog._sprobuj_zaakceptowac()
     assert ostrzezenia == ["Uzupełnij: forma opodatkowania, status VAT, częstotliwość JPK."]
     assert dialog.result() != QDialog.DialogCode.Accepted
+
+
+def _odpowiedzi_sposobu_z_dialogu(monkeypatch, **pola):
+    """Dialog profilu z odpowiedziami o zaliczki, pośrednika, wpłaty ryczałtu i metodę kasową: każda inna niż domyślna,
+    więc zapis bez nich nie wygląda jak zapis z nimi. Podmieniane są tylko gettery, które testy czytają."""
+    _monkeypatch_dialog(
+        monkeypatch,
+        wynik=QDialog.DialogCode.Accepted,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=True,
+        zaliczki_sposob="kwartalne",
+        posrednik=True,
+        wplaty_ryczaltu="kwartalna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+        nip_urzedu=None,
+        **pola,
+    )
+
+
+def test_dodaj_profil_przekazuje_odpowiedzi_sposobu_zaliczek_posrednika_i_wplat(qtbot, watek_gotowy, monkeypatch):
+    """Okno przekazuje do usługi zaliczki kwartalne, pośrednika tak i wpłaty ryczałtu kwartalne. Bez tych getterów w
+    atrapie zapis dostaje brak odpowiedzi: zaliczki miesięczne i limit 2 000 000 euro zamiast 45 000 euro."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    _odpowiedzi_sposobu_z_dialogu(monkeypatch, obowiazuje_od_tekst="2026-01-01")
+
+    ekran._dodaj_profil()
+    qtbot.waitUntil(lambda: ekran._tabela_profili.rowCount() == 1, timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    wiersze = conn.execute(
+        "SELECT czestotliwosc_jpk, metoda_kasowa, zaliczki_sposob, posrednik_art2pkt25b, wplaty_ryczaltu "
+        "FROM profil_podatkowy"
+    ).fetchall()
+    conn.close()
+    assert wiersze == [("kwartalna", 1, "kwartalne", 1, "kwartalna")]
+
+
+def test_zaplanuj_zmiane_przekazuje_odpowiedzi_sposobu_zaliczek_posrednika_i_wplat(qtbot, watek_gotowy, monkeypatch):
+    """Ta sama odpowiedź przy zaplanowanej zmianie. Zmiana od 1 stycznia 2027 ma sposób zaliczek w nowym wierszu,
+    a poprzedni profil zostaje zamknięty dniem 2026-12-31."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    conn.close()
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    _odpowiedzi_sposobu_z_dialogu(monkeypatch, obowiazuje_od_tekst="2027-01-01")
+
+    ekran._zaplanuj_zmiane()
+    qtbot.waitUntil(lambda: ekran._tabela_profili.rowCount() == 2, timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    wiersze = conn.execute(
+        "SELECT obowiazuje_od, obowiazuje_do, zaliczki_sposob, posrednik_art2pkt25b, wplaty_ryczaltu "
+        "FROM profil_podatkowy ORDER BY obowiazuje_od"
+    ).fetchall()
+    conn.close()
+    assert wiersze == [
+        ("2026-01-01", "2026-12-31", None, None, "miesieczna"),
+        ("2027-01-01", None, "kwartalne", 1, "kwartalna"),
+    ]
+
+
+def test_okno_zakonczenia_anuluj_nic_nie_zapisuje(qtbot, watek_gotowy, monkeypatch):
+    """Anuluj w pytaniu o decyzję nie zamyka wpisu: data zakończenia zostaje pusta."""
+    from eliczydlo.gui.screens import profile_podatkowe as ekran_profili
+    from eliczydlo.uslugi import postepowania as uslugi_postepowania
+
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    uslugi_postepowania.dodaj(
+        conn,
+        kontekst_testowy("okno: wpis kontroli", nip=NIP_TESTOWY),
+        rodzaj="kontrola",
+        organ="Urząd Skarbowy testowy",
+        podatek="VAT",
+        okres_od="2026-09",
+        okres_do="2026-09",
+        data_wszczecia="2027-03-01",
+    )
+    conn.close()
+
+    monkeypatch.setattr(ekran_profili, "QMessageBox", _PytanieTakNie)
+    monkeypatch.setattr(_PytanieTakNie, "wybrany", "Anuluj")
+    monkeypatch.setattr(ekran_profili.QInputDialog, "getText", lambda *_a, **_k: ("2027-04-30", True))
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    qtbot.waitUntil(lambda: ekran._tabela_postepowan.rowCount() == 1, timeout=5000)
+    ekran._tabela_postepowan.selectRow(0)
+    ekran._zakoncz_postepowanie()
+
+    conn = db.polacz(sciezka_bazy)
+    assert [w.data_zakonczenia for w in uslugi_postepowania.lista(conn)] == [None]
+    conn.close()
