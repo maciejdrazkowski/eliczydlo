@@ -532,3 +532,114 @@ def _plik_z_p6(conn, faktura_id: int, p6: str) -> None:
     sciezka.write_text(f'<Faktura xmlns="{_NS["f"]}"><Fa><P_6>{p6}</P_6></Fa></Faktura>', encoding="utf-8")
     conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura_id))
     conn.commit()
+
+
+def _xml_korekty(tmp_path, nazwa: str, nr_ksef_oryginalu: str) -> str:
+    """Korekta z `NrKSeFFaKorygowanej`, tak jak zapisuje ją pobieranie z KSeF."""
+    sciezka = tmp_path / nazwa
+    sciezka.write_text(
+        f'<Faktura xmlns="{_NS["f"]}"><Fa><DaneFaKorygowanej>'
+        f"<NrKSeFFaKorygowanej>{nr_ksef_oryginalu}</NrKSeFFaKorygowanej></DaneFaKorygowanej></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    return str(sciezka)
+
+
+def _zloz_jpk_recznie(conn, okres: str) -> None:
+    """Złożony JPK_V7M za `okres`, tak jak odnotowuje go ręczne złożenie (kanał `inny`, status `przyjete`)."""
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', ?, '2027-04-20', 'przyjete', 'recznie')",
+        (okres,),
+    )
+    conn.commit()
+
+
+def _remanent_2027(conn) -> None:
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+
+
+def _korekta_do_reprezentacji(conn, tmp_path, *, nr: str) -> int:
+    """Korekta -1000,00 zł netto i -230,00 zł VAT do oryginału z reprezentacji. Oryginał nie jest kosztem w KPiR,
+    ale ma wiersz rejestru `pelne` (VAT 230,00 zł), więc korekta bierze prawo z niego i zmienia tylko VAT. Korekta
+    wystawiona 5.03.2027, otrzymana 10.03.2027 (okres wpływu 2027-03). Zwraca id korekty."""
+    oryginal_nr = f"{nr}-ORYG"
+    oryginal = _faktura(conn, nr=oryginal_nr, netto="1000.00", vat="230.00")
+    conn.execute("UPDATE faktura_zakupu SET reprezentacja = 1 WHERE id = ?", (oryginal,))
+    conn.commit()
+    rv_model.zasilanie_zakup(conn, oryginal, prawo_do_odliczenia="pelne")
+    korekta = _faktura(conn, nr=f"{nr}-KOR", netto="-1000.00", vat="-230.00")
+    conn.execute(
+        "UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR', data_wystawienia = '2027-03-05', "
+        "data_przyjecia_ksef = '2027-03-10', data_nadania_numeru = '2027-03-10', sciezka_xml = ? WHERE id = ?",
+        (_xml_korekty(tmp_path, f"{nr}-kor.xml", oryginal_nr), korekta),
+    )
+    conn.commit()
+    return korekta
+
+
+def _ksieguj_korekte_tylko_vat(conn, cfg, korekta: int) -> uslugi_kpir.WynikZaksiegowaniaZakupu:
+    return uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg,
+        conn,
+        korekta,
+        kontekst=kontekst_testowy(),
+        miesiac="2027-03",
+        kolumna_kosztu="15",
+        przyczyna_korekty="pozostale",
+    )
+
+
+def test_korekta_tylko_vat_przy_zlozonym_jpk_niesie_zdanie_z_okresem(conn, cfg, tmp_path):
+    # Ręcznie: korekta -1000,00 zł netto i -230,00 zł VAT, wpływ 10.03.2027, okres 2027-03. JPK za marzec złożony,
+    # więc wiersz nie wejdzie do złożonego pliku. Wpisu KPiR nie ma, a wynik mówi o okresie i o poleceniach korekty.
+    _remanent_2027(conn)
+    korekta = _korekta_do_reprezentacji(conn, tmp_path, nr="KT-1")
+    _zloz_jpk_recznie(conn, "2027-03")
+
+    wynik = _ksieguj_korekte_tylko_vat(conn, cfg, korekta)
+
+    assert wynik.wpis_id is None
+    assert wynik.rejestr_vat_id is not None
+    assert wynik.informacja is not None
+    assert "2027-03" in wynik.informacja
+    assert "jpk v7m --okres 2027-03" in wynik.informacja
+    assert "jpk wyslij --okres 2027-03" in wynik.informacja
+
+
+def test_korekta_tylko_vat_bez_zlozonego_jpk_nie_ma_informacji(conn, cfg, tmp_path):
+    # Ten sam układ bez złożonego JPK za marzec: nic nie jest zamknięte, więc wynik nie niesie żadnego zdania.
+    _remanent_2027(conn)
+    korekta = _korekta_do_reprezentacji(conn, tmp_path, nr="KT-2")
+
+    wynik = _ksieguj_korekte_tylko_vat(conn, cfg, korekta)
+
+    assert wynik.wpis_id is None
+    assert wynik.rejestr_vat_id is not None
+    assert wynik.informacja is None
+
+
+@pytest.mark.parametrize(("forma", "wysyla"), [("jdg", True), ("sp_cywilna", False)])
+def test_zdanie_korekty_tylko_vat_zalezy_od_formy_prawnej(conn, tmp_path, forma, wysyla):
+    # Bramka JPK wysyła z programu tylko za osobę fizyczną. JDG może, spółka cywilna prowadzi KPiR, ale jej PIT płacą
+    # wspólnicy, więc zdanie nie obiecuje `jpk wyslij`, tylko podpisanie i wysyłkę poza programem.
+    _remanent_2027(conn)
+    cfg_formy = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": forma},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+        },
+    )
+    korekta = _korekta_do_reprezentacji(conn, tmp_path, nr=f"KT-F-{forma}")
+    _zloz_jpk_recznie(conn, "2027-03")
+
+    wynik = _ksieguj_korekte_tylko_vat(conn, cfg_formy, korekta)
+
+    assert wynik.informacja is not None
+    assert ("jpk wyslij --okres 2027-03" in wynik.informacja) is wysyla
+    assert ("poza programem" in wynik.informacja) is (not wysyla)
+    assert "jpk v7m --okres 2027-03" in wynik.informacja

@@ -1455,27 +1455,79 @@ def okres_odliczenia_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) ->
     return dzien_i_okres_wplywu(conn, _faktura_zakupu(conn, faktura_zakupu_id))[1]
 
 
-def ostrzezenie_okresu_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> str | None:
+def _zdanie_o_zamknietym_okresie(okres: str, *, wysylka_z_programu: bool, kasowa: bool) -> str:
+    """Zdanie dla okresu, za który JPK jest już złożony albo wysłany bez wyniku.
+
+    `kasowa` mówi, że `okres` to okres zapłaty zakupu na metodzie kasowej, a nie okres wpływu. `wysylka_z_programu`
+    mówi, czy program może wysłać korektę sam: bramka JPK (`jpk.bramka.sprawdz_tryb_autoryzacji`) przyjmuje dane
+    autoryzujące tylko od osoby fizycznej. Tam, gdzie tego nie ma, zdanie podaje tylko plik do podpisania i wysłania poza
+    programem, bo polecenie `jpk wyslij` odmówiłoby."""
+    if kasowa:
+        poczatek = (
+            f"Zakup na metodzie kasowej wchodzi do JPK w okresie zapłaty, a JPK za {okres} albo późniejszy jest już "
+            "złożony albo wysłany bez wyniku. Wysłanego pliku program nie zmienia. Gdy urząd przyjął już plik za "
+            f"{okres}, zakup zapłacony w tym okresie wejdzie do jego korekty"
+        )
+    else:
+        poczatek = (
+            f"Okres odliczenia zakupu to {okres}, a JPK za ten okres albo późniejszy jest już złożony albo wysłany bez "
+            "wyniku. Wysłanego pliku program nie zmienia. Gdy urząd przyjął już plik za "
+            f"{okres}, zakup wejdzie do jego korekty"
+        )
+    if wysylka_z_programu:
+        return (
+            f"{poczatek}: `jpk v7m --okres {okres}` i `jpk wyslij --okres {okres}`, a przy rozliczeniu kwartalnym "
+            f"`jpk v7k --okres {okres}` i `jpk wyslij-v7k --okres {okres}`."
+        )
+    return (
+        f"{poczatek}: `jpk v7m --okres {okres}`, a przy rozliczeniu kwartalnym `jpk v7k --okres {okres}`. "
+        "Plik korekty podpisuje się i wysyła poza programem."
+    )
+
+
+def _ostrzezenie_metody_kasowej(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, *, okres_wiersza: str, wysylka_z_programu: bool
+) -> str | None:
+    """Zakup na metodzie kasowej wchodzi do JPK w okresie zapłaty, nie wpływu, ale nie wcześniej niż w okresie wiersza
+    (jak `vat_kasowy.zakupy_okresu`). Zdanie idzie za pierwszym okresem zapłaty, za który JPK jest zamknięty. Bez
+    takiego okresu, także bez żadnej zapłaty, `None`: okres wpływu tu nic nie znaczy."""
+    okresy = sorted(
+        {max(okres_miesieczny(data), okres_wiersza) for data, _ in vat_kasowy.zaplaty_zakupu(conn, faktura_zakupu_id)}
+    )
+    for okres in okresy:
+        if jpk_blokuje_wiersz(conn, okres):
+            return _zdanie_o_zamknietym_okresie(okres, wysylka_z_programu=wysylka_z_programu, kasowa=True)
+    return None
+
+
+def ostrzezenie_okresu_zakupu(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, *, wysylka_z_programu: bool
+) -> str | None:
     """Zdanie dla użytkownika, gdy okres VAT zakupu (wpływ albo wykonanie, art. 86 ust. 10 i 10b pkt 1) jest zamknięty
     w pliku JPK, albo wysyłka JPK za niego nie ma wyniku. Nie blokuje: wiersz zostaje w okresie odliczenia. Gdy urząd
     przyjął plik za okres, `jpk v7m` albo `jpk v7k` buduje korektę (CelZlozenia 2 z `jpk.dane`). Zdanie podaje oba
     polecenia, bo ten moduł nie rozstrzyga częstotliwości JPK. Okres obejmuje też późniejsze złożenia, bo wiersz trafia
-    do pliku za każdy późniejszy miesiąc (metoda kasowa). Wiersz z prawem `brak` do JPK nie wchodzi, więc nie ostrzega."""
+    do pliku za każdy późniejszy miesiąc (metoda kasowa). Wiersz z prawem `brak` do JPK nie wchodzi, więc nie ostrzega.
+
+    `wysylka_z_programu` podaje wołający według formy prawnej podmiotu (bez wartości domyślnej, bo od niej zależy, czy
+    zdanie może obiecać `jpk wyslij`). Wiersz kasowy idzie okresem zapłaty, nie wpływu."""
     bez_odliczenia = conn.execute(
         "SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ? AND prawo_do_odliczenia = 'brak'",
         (faktura_zakupu_id,),
     ).fetchone()
     if bez_odliczenia is not None:
         return None
+    wiersz = conn.execute(
+        "SELECT okres, kasowa FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if wiersz is not None and wiersz[1]:
+        return _ostrzezenie_metody_kasowej(
+            conn, faktura_zakupu_id, okres_wiersza=str(wiersz[0]), wysylka_z_programu=wysylka_z_programu
+        )
     okres = okres_odliczenia_zakupu(conn, faktura_zakupu_id)
     if not jpk_blokuje_wiersz(conn, okres):
         return None
-    return (
-        f"Okres odliczenia zakupu to {okres}, a JPK za ten okres albo późniejszy jest już złożony albo wysłany bez "
-        f"wyniku. Wysłanego pliku program nie zmienia. Gdy urząd przyjął już plik za {okres}, zakup wejdzie do jego "
-        f"korekty: `jpk v7m --okres {okres}` i `jpk wyslij --okres {okres}`, a przy rozliczeniu kwartalnym "
-        f"`jpk v7k --okres {okres}` i `jpk wyslij-v7k --okres {okres}`."
-    )
+    return _zdanie_o_zamknietym_okresie(okres, wysylka_z_programu=wysylka_z_programu, kasowa=False)
 
 
 #: Źródła proporcji częściowego odliczenia (migracja 0407). Bez źródła korekta roczna nie wie, czy proporcja

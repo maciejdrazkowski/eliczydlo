@@ -1231,6 +1231,10 @@ def _zadekretuj_zaliczke_zakupu(
         dokument_id = _dowod_faktury(conn, encja_typ="faktura_zakupu", encja_id=faktura_id)
         po_stornie = ksiegi_dekretacja.ma_stornowany_dekret(conn, dokument_id)
         with transakcja(conn):
+            # Data wykonania z XML idzie przed dekretem. Po dekrecie zakup jest zapisany w księgach, `utrwal` nic nie
+            # robi, a okres VAT liczy się z daty wystawienia. Ta sama reguła `wymagaj_xml` co w `zadekretuj_fakture_zakupu`;
+            # waluta obca odmówiła wyżej, więc zostaje prawo.
+            rv_model.utrwal_data_wykonania_zakupu(conn, faktura_id, wymagaj_xml=odliczenie != "brak")
             wynik = ksiegi_dekretacja.zadekretuj(
                 conn,
                 wzor=ksiegi_dekretacja.schemat("zakup_zaliczka"),
@@ -1294,7 +1298,8 @@ def _zadekretuj_zaliczke_zakupu(
         konto_rozrachunkowe=wynik.konto_rozrachunkowe,
         rejestr_vat_id=rejestr_vat_id,
         kurs=None,
-        informacja=rv_model.ostrzezenie_okresu_zakupu(conn, faktura_id),
+        # Tor ksiąg handlowych: spółka nie ma danych autoryzujących, więc JPK idzie poza program.
+        informacja=rv_model.ostrzezenie_okresu_zakupu(conn, faktura_id, wysylka_z_programu=False),
     )
 
 
@@ -1667,7 +1672,8 @@ def zadekretuj_fakture_zakupu(
         konto_rozrachunkowe=wynik.konto_rozrachunkowe,
         rejestr_vat_id=rejestr_vat_id,
         kurs=kurs,
-        informacja=rv_model.ostrzezenie_okresu_zakupu(conn, faktura_id),
+        # Tor ksiąg handlowych: spółka nie ma danych autoryzujących, więc JPK idzie poza program.
+        informacja=rv_model.ostrzezenie_okresu_zakupu(conn, faktura_id, wysylka_z_programu=False),
     )
 
 
