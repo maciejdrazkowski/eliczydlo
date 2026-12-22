@@ -3424,11 +3424,12 @@ def test_storno_faktury_koncowej_zwalnia_zaliczke_i_pozwala_zadekretowac_ponowni
         opis="Storno faktury końcowej",
     )
 
-    assert conn.execute(
+    po_stornie = conn.execute(
         "SELECT rozliczona_przez_faktura_id, dekret_faktury_koncowej_id, dekret_rozliczenia_id "
         "FROM zaliczka_zakupu WHERE faktura_zakupu_id = ?",
         (zal_id,),
-    ).fetchone() == (None, None, None)
+    ).fetchone()
+    assert tuple(po_stornie) == (None, None, None)
     assert _status_dekretu(conn, rozliczenie_id) == "stornowany"
     assert _status_dekretu(conn, wynik_fv.dekret_id) == "stornowany"
     assert _status_dekretu(conn, wynik_zal.dekret_id) == "zatwierdzony"
