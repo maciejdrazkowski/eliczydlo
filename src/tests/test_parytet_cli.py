@@ -183,6 +183,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "plikiem); tylko odczyt. CLI `zus dra-rca-kedu` dostaje ten sam powód jako odmowę "
         "`dra_rca_kedu_platnika`, bo ta funkcja sprawdza wymóg pierwsza."
     ),
+    ("eliczydlo.uslugi.ksiegi_dokumenty", "konta_i_schemat_wplaty_zaliczki"): (
+        "funkcja czysta: mapuje formę zapłaty zaliczki na konta i schemat zapisu, bez bazy i bez zapisu. Okno, "
+        "strona i CLI wystawiają ZAL przez `wystaw_zaliczke_lub_rozliczenie` przed numerem (`faktury zaliczka`), "
+        "więc odmowa braku formy jest ta sama wszędzie."
+    ),
     ("eliczydlo.uslugi.zus", "wakacje_wlasciciela"): (
         "predykat „właściciel ma wakacje składkowe za okres” (art. 17a); tylko odczyt. Okno wybiera nim drogę "
         "odnotowania DRA płatnika (`odnotuj_zlozenie_dra_kedu`). CLI nie woła go wprost: `zlozenia dodaj` dostaje "
