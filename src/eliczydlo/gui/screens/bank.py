@@ -952,6 +952,7 @@ class EkranBank(QWidget):
         self._tabela_decyzji.setRowCount(0)
         self._tabela_regul.setRowCount(0)
         self._tabela_sald.setRowCount(0)
+        self._panel_wyciagow.wyczysc()
         self._werdykt.setText("")
         self._etykieta_sald.setText("Salda zgodne — albo wyciągi bez sald (CSV).")
         self._etykieta_nierozliczone.setText("")
