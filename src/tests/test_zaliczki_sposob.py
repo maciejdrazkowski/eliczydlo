@@ -743,13 +743,23 @@ def test_korekta_odpowiedzi_przechodzi_po_zlozonym_jpk_a_zmiana_pola_z_pliku_odm
     # Zmiana urzędu za ten okres nadal odmawia i zostawia wiersz bez zmian; sama odpowiedź przechodzi.
     pid = _profil(conn, od=date(2026, 3, 15), zaliczki_sposob="kwartalne")
     zlozenia_model.zapisz(
-        conn, kanal="jpk_v7m", rodzaj="JPK_V7M", zlozono="2026-04-25", status="przyjete", okres="2026-03"
+        conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-04-25", status="przyjete", okres="2026-03"
     )
 
     with pytest.raises(PodatkiError) as blad:
         _korekta(conn, pid, nazwa_urzedu="Inny Urząd")
     assert blad.value.kod == "podatki.profil.okres_zlozony"
     assert _odpowiedz_w_wierszu(conn, pid) is None
+
+    # Zmiana nazwy urzędu i odpowiedzi w jednej korekcie po złożeniu: pole z pliku odmawia całej korekty,
+    # więc odpowiedź też nie zostaje zapisana.
+    with pytest.raises(PodatkiError) as blad:
+        _korekta(conn, pid, nazwa_urzedu="Inny Urząd", wczesniejsza_dzialalnosc=False)
+    assert blad.value.kod == "podatki.profil.okres_zlozony"
+    assert _odpowiedz_w_wierszu(conn, pid) is None
+    assert conn.execute("SELECT nazwa_urzedu FROM profil_podatkowy WHERE id = ?", (pid,)).fetchone()[0] == (
+        "Urząd Skarbowy Warszawa-Śródmieście"
+    )
 
     _korekta(conn, pid, wczesniejsza_dzialalnosc=False)
 
