@@ -197,6 +197,8 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_zaplaty_kasowe.setToolTip(
             "Lista zapłat spoza wyciągu wpisanych ręcznie (sprzedaż i zakup) z cofnięciem błędnej zapłaty."
         )
+        #: Zapis rodzaju wysłany do usługi: (numer faktury, lp, rodzaj). Potwierdzenie po wyniku pokazuje to, co zapisano.
+        self._zapis_rodzaju_zal15: tuple[str, int, str] | None = None
         self._przycisk_rodzaj_zal15 = QPushButton("Rodzaj z załącznika 15…")
         self._przycisk_rodzaj_zal15.setToolTip(
             "Dla zaznaczonej faktury wystawionej: wskazujesz numer pozycji z załącznikiem nr 15 i czy to towar, czy usługa. "
@@ -485,6 +487,14 @@ class EkranFakturySprzedazy(QWidget):
             self._ustaw_przycisk_przerwane_wysylki(wynik)  # type: ignore[arg-type]
         if id_polecenia == _POL_RAPORT_KASY:
             self._pokaz_wynik_raportu_kasy(wynik)
+        if id_polecenia == _POL_RODZAJ_ZAL15 and self._zapis_rodzaju_zal15 is not None:
+            # Usługa zapisała rodzaj i nie zwraca nic: potwierdzenie pokazuje numer faktury, lp i rodzaj z wpisu.
+            numer, lp, rodzaj = self._zapis_rodzaju_zal15
+            QMessageBox.information(
+                self,
+                "Rodzaj z załącznika nr 15",
+                f"Zapisano: pozycja {lp} faktury {numer} to {rodzaj}. Próg z załącznika nr 15 liczy się od tego rodzaju.",
+            )
         if id_polecenia == _POL_USUN_RAPORT_KASY:
             # `polecenia.usun_raport_kasy` zwraca komunikat z numerem raportu (napis).
             assert isinstance(wynik, str)
@@ -804,6 +814,7 @@ class EkranFakturySprzedazy(QWidget):
         if rodzaj not in ("towar", "usluga"):
             QMessageBox.information(self, "Rodzaj z załącznika nr 15", "Nic nie zapisano. Wybierz towar albo usługę.")
             return
+        self._zapis_rodzaju_zal15 = (wiersz.numer, lp, rodzaj)
         self._zlecenia_w_locie += 1
         self._ustaw_zajety(True)
         self._kontekst.wyslij(

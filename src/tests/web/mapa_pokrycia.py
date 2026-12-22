@@ -324,6 +324,7 @@ MAPA: dict[str, Wpis] = {
     "popraw_kartoteke_vat_spolki": Wpis("vat_jpk", "4"),
     "wpisz_pojazd_vat": Wpis("vat_jpk", "4"),
     "uzupelnij_zrodlo_proporcji_vat": Wpis("vat_jpk", "4"),
+    "uzupelnij_mk_zakupu_vat": Wpis("vat_jpk", "4"),
     "zapisz_dane_srodka_vat": Wpis("vat_jpk", "4"),
     "zapisz_dane_srodka_nabycia_vat": Wpis("vat_jpk", "4"),
     "zmiana_przeznaczenia_vat": Wpis("vat_jpk", "4"),
@@ -372,6 +373,7 @@ MAPA: dict[str, Wpis] = {
     "potwierdz_zerowa_sprzedaz_vat": Wpis("profile_podatkowe", "5"),
     "cofnij_zerowa_sprzedaz_vat": Wpis("profile_podatkowe", "5"),
     "zapisz_podstawe_zaliczek_uproszczonych": Wpis("profile_podatkowe", "5"),
+    "zapisz_przychod_roku_malego_podatnika": Wpis("profile_podatkowe", "5"),
     "zaplanuj_zmiane_profilu_podatkowego": Wpis("profile_podatkowe", "5"),
     "popraw_profil_podatkowy": Wpis("profile_podatkowe", "5"),
     "ustaw_metode_kasowa_profilu": Wpis("profile_podatkowe", "5"),
@@ -442,6 +444,8 @@ MAPA: dict[str, Wpis] = {
     "ustaw_rodzaj_pozycji_listy_plac": Wpis("lista_plac", "5b"),
     # Brutto z praw autorskich pozycji sprzed migracji 0343 (okno, strona i CLI `place lista pozycja-autorskie`).
     "ustaw_autorskie_pozycji_listy_plac": Wpis("lista_plac", "5b"),
+    # Podstawa chorobowa pozycji sprzed migracji 0476 (okno, strona i CLI `place lista podstawa-chorobowa` wołają tę usługę).
+    "ustaw_podstawe_chorobowej_pozycji": Wpis("lista_plac", "5b"),
     "usun_liste_plac": Wpis("lista_plac", "5b"),
     # Nieobecność 331 na roboczej liście (okno i strona, ta sama usługa co `place lista nieobecnosc`).
     "dodaj_nieobecnosc_listy_plac": Wpis("lista_plac", "5b"),
@@ -478,6 +482,8 @@ MAPA: dict[str, Wpis] = {
     # `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika*.py`.
     "zapisz_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
     "odnotuj_zlozenie_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
+    # Potwierdzenie braku wypłat w miesiącu DRA: ten sam panel, co plik DRA płatnika.
+    "potwierdz_brak_wyplat_zus": Wpis("dra_rca_platnika", "5c"),
     # Wynagrodzenie płatnika bez ujęcia w księgach oznaczone ręcznie: ten sam ekran co odnotowanie DRA.
     "oznacz_wynagrodzenie_ujete_recznie": Wpis("dra_rca_platnika", "5c"),
     # Lista nieobecności DRA: usunięcie wpisu z roboczej listy i zasiłku ZUS przed złożeniem DRA.

@@ -21,8 +21,9 @@ from types import SimpleNamespace
 
 import httpx
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import QMessageBox, QWidget
+from PySide6.QtWidgets import QDialog, QMessageBox, QWidget
 
+from eliczydlo.bledy import OssError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import dialogi_plany_faktur as okno_planow
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
@@ -219,6 +220,108 @@ def test_art_9a_ze_zgoda_zleca_wystawienie_z_potwierdzeniem_i_data_sprzedazy(
     assert kwargs["plan_id"] == 1
     assert kwargs["potwierdzono_9a"] is True
     assert kwargs["data_sprzedazy_nadpisana"] == date(2026, 7, 3)
+
+
+def test_okres_i_wywoz_z_pol_zatwierdzenia_trafiaja_do_zlecenia(dialog, zlecenia, monkeypatch):
+    """Okres art. 19a ust. 3 i 4 oraz potwierdzenie wywozu wpisane przy zatwierdzeniu idą do zlecenia tymi nazwami, które
+    przyjmuje adapter `wystaw_fakture_z_planu`. Potwierdzenie pokazuje je przed wysyłką. Ręcznie: okres 1.06.2026 do 30.06.2026."""
+    dialog._zaznaczony_plan = lambda: _plan()
+    dialog._pole_okres_od.setText("2026-06-01")
+    dialog._pole_okres_do.setText("2026-06-30")
+    dialog._pole_potwierdzenie_wywozu.setChecked(True)
+    _pytania(monkeypatch, [])
+    potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [True])
+
+    dialog._wystaw()
+    dialog._dokoncz_wystawienie(_podglad(None))
+
+    assert len(potwierdzenia) == 1
+    skutki = potwierdzenia[0][1]
+    assert "Okres rozliczeniowy od 2026-06-01 do 2026-06-30." in skutki
+    assert "Potwierdzony wywóz poza UE (0 EX)." in skutki
+    (id_polecenia, _funkcja, _args, kwargs) = zlecenia[-1]
+    assert id_polecenia == "plany_faktur_wystaw"
+    assert kwargs["okres_od"] == date(2026, 6, 1)
+    assert kwargs["okres_do"] == date(2026, 6, 30)
+    assert kwargs["potwierdzenie_wywozu"] is True
+
+
+def test_zla_data_okresu_nic_nie_zleca(dialog, zlecenia, monkeypatch):
+    dialog._zaznaczony_plan = lambda: _plan()
+    dialog._pole_okres_do.setText("2026-02-30")
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[1]))
+
+    dialog._wystaw()
+
+    assert ostrzezenia == ["Zła data okresu"]
+    assert zlecenia == []
+
+
+def _odmowa_progu_oss() -> OssError:
+    return OssError(
+        "Dostawa z 2027-03-01 przesuwa próg na wystawione wcześniej faktury: FV/2027/1 z 2027-03-31.",
+        kod="oss.prog_przesuniety",
+    )
+
+
+def test_odmowa_progu_oss_pokazuje_modal_i_po_zgodzie_zleca_ponowienie_z_flaga(dialog, zlecenia, monkeypatch):
+    """Odmowa `oss.prog_przesuniety` przy wystawieniu planu nie idzie do błędu: okno pokazuje `ModalProguOssDialog`
+    z treścią odmowy. Po zgodzie to samo zlecenie wraca z `potwierdzono_przesuniecie_progu_oss=True` i tym samym
+    `plan_id`, a odmowa padła przed numerem, więc nie ma drugiej rezerwacji."""
+    modale: list[str] = []
+
+    class _Modal:
+        def __init__(self, tresc, parent=None):
+            modale.append(tresc)
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(okno_planow, "ModalProguOssDialog", _Modal)
+    bledy_domenowe: list[BaseException] = []
+    monkeypatch.setattr(okno_planow, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy_domenowe.append(wyjatek))
+    monkeypatch.setattr(dialog._kontekst, "przyjmij", lambda _id: True)
+    # Zlecenie zapisuje ten sam krok co w produkcji (`_dokoncz_wystawienie`), nie ręczny słownik.
+    _pytania(monkeypatch, [])
+    _potwierdzenia_nieodwracalne(monkeypatch, [True])
+    dialog._oczekujace_wystawienie = (_plan(), None, None)
+    dialog._dokoncz_wystawienie(_podglad(None))
+    zlecenia.clear()
+
+    dialog._blad("plany_faktur_wystaw", _odmowa_progu_oss())
+
+    assert modale == [str(_odmowa_progu_oss())]
+    assert bledy_domenowe == []
+    assert len(zlecenia) == 1
+    (id_polecenia, _funkcja, _args, kwargs) = zlecenia[0]
+    assert id_polecenia == "plany_faktur_wystaw"
+    assert kwargs["plan_id"] == 1
+    assert kwargs["potwierdzono_przesuniecie_progu_oss"] is True
+
+
+def test_odmowa_progu_oss_bez_zgody_nic_nie_zleca_i_nie_pokazuje_bledu(dialog, zlecenia, monkeypatch):
+    class _Modal:
+        def __init__(self, tresc, parent=None):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(okno_planow, "ModalProguOssDialog", _Modal)
+    bledy_domenowe: list[BaseException] = []
+    monkeypatch.setattr(okno_planow, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy_domenowe.append(wyjatek))
+    monkeypatch.setattr(dialog._kontekst, "przyjmij", lambda _id: True)
+    _pytania(monkeypatch, [])
+    _potwierdzenia_nieodwracalne(monkeypatch, [True])
+    dialog._oczekujace_wystawienie = (_plan(), None, None)
+    dialog._dokoncz_wystawienie(_podglad(None))
+    zlecenia.clear()
+
+    dialog._blad("plany_faktur_wystaw", _odmowa_progu_oss())
+
+    assert zlecenia == []
+    assert bledy_domenowe == []
 
 
 def test_plan_bez_ostrzezenia_9a_nie_pyta_o_9a(dialog, zlecenia, monkeypatch):

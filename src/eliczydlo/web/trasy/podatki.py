@@ -1164,7 +1164,7 @@ def zapisz_okres_wspolnika_strona(
             skrot_danych=request.state.skrot_danych,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/podatki/wspolnik/zamknij")
@@ -1193,7 +1193,7 @@ def zamknij_okres_wspolnika_strona(
             skrot_danych=request.state.skrot_danych,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/podatki/wspolnik/tytul")
@@ -1222,7 +1222,7 @@ def ustaw_tytul_skladek_wspolnika_strona(
             skrot_danych=request.state.skrot_danych,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/podatki/wspolnik/chorobowa")
@@ -1257,7 +1257,7 @@ def ustaw_chorobowa_wspolnika_strona(
             skrot_danych=request.state.skrot_danych,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/podatki/wspolnik/popraw")
@@ -1289,7 +1289,7 @@ def popraw_okres_wspolnika_strona(
             skrot_danych=request.state.skrot_danych,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/podatki/wspolnik/usun")
@@ -1317,7 +1317,7 @@ def usun_okres_wspolnika_strona(
             skrot_danych=request.state.skrot_danych,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/podatki/wspolnik/skladka")

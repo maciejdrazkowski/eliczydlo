@@ -352,6 +352,26 @@ def test_przesuniecie_progu_po_zakonczeniu_rejestracji_liczy_rejestracje_z_dnia_
     assert "FV/2027/1 z 2027-03-31" in str(blad.value)
 
 
+def test_pozycja_z_cli_dochodzi_do_progu_bez_flagi_odmawia_z_flaga_wystawia(cfg_i_baza):
+    """Pozycja z `--pozycja` w składni OSS (te same pola co w oknie) niesie oznaczenie WSTO i przechodzi do kontroli
+    progu, zamiast odmawiać `oss.pozycja_bez_oznaczenia`. Ręcznie: krajowo 31.03 za 40 000 zł, dostawa WSTO z 1.03
+    za 5 000 zł do konsumenta z DE: 40 000 + 5 000 = 45 000 zł > 42 000 zł, więc bez potwierdzenia odmowa z fakturą
+    z 31.03; z potwierdzeniem dostawa się zapisuje. Bez obsługi oznaczenia w parserze ta pozycja nie miałaby OSS i test padłby."""
+    from eliczydlo.__main__ import _parsuj_pozycje
+
+    cfg, conn = cfg_i_baza
+    _sprzedaz(conn, 1, data="2027-03-31", netto="40000.00", stawka_vat="23", oss_rodzaj="wsto",
+              stawka_panstwa=None, zrodlo=None)
+    pozycje = _parsuj_pozycje(["Ebook:1:szt:5000.00:np I:nie::wsto:19:test: DE 19 %"])
+    assert pozycje[0].oss == OssPozycja("wsto", Decimal("19"), "test: DE 19 %")
+    dostawa = _dane(pozycje=pozycje, nabywca_kod="DE", data=date(2027, 3, 1))
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dostawa)
+    assert blad.value.kod == "oss.prog_przesuniety"
+    assert "1 z 2027-03-31" in str(blad.value)
+    sprzedaz.sprawdz_sprzedaz(conn, dostawa, potwierdzono_przesuniecie=True)
+
+
 def test_prog_przesuniety_wymaga_potwierdzenia_i_po_nim_zapisuje_dostawe(cfg_i_baza):
     """Krajowo 31.03 na 40 000 zł (pod progiem), potem dostawa z 1.03 na 5 000 zł: suma do 31.03 to 45 000 zł.
     Bez potwierdzenia odmowa wymienia fakturę z 31.03. Po potwierdzeniu dostawa zapisuje się i zostaje krajowa;
@@ -1230,12 +1250,16 @@ def test_korekta_faktury_w_oss_odmawia_przed_ksef(cfg_i_baza):
     cfg, conn = cfg_i_baza
     uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
     pozycja = _pozycja("23", oss=OssPozycja("wsto", Decimal("19"), "DE: 19 %"))
-    dane = _dane(pozycje=(pozycja, replace(pozycja, stan_przed=True)), nabywca_kod="DE", data=date(2027, 3, 15))
+    dane = _dane(pozycje=(pozycja,), nabywca_kod="DE", data=date(2027, 3, 15))
+    # Wiersz „stan przed korektą” wolno mieć tylko w fakturze korygującej, więc pozycja i korekta idą razem.
     dane = replace(
         dane,
+        pozycje=(pozycja, replace(pozycja, stan_przed=True)),
         korekta=DaneKorekty(
             przyczyna="Obniżenie ceny", typ=1, data_wystawienia_korygowanej=date(2027, 2, 10),
             numer_korygowanej="FV/2027/1", nr_ksef_korygowanej="KSEF-2027-1",
+            # Brutto pozycji: 1000,00 zł netto + 230,00 zł VAT (23 %) + 190,00 zł podatku państwa (19 %).
+            kwota_przed=Decimal("1420.00"),
         ),
     )
     with pytest.raises(OssError) as blad:
@@ -1505,7 +1529,7 @@ def test_zakonczenie_usuwa_sie_i_zostaje_w_dzienniku(cfg_i_baza):
     uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
     uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 3, 1))
     uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), usun_zakonczenie=True)
-    assert conn.execute("SELECT data_rejestracji, data_zakonczenia FROM oss_rejestracja").fetchall() == [
+    assert [tuple(w) for w in conn.execute("SELECT data_rejestracji, data_zakonczenia FROM oss_rejestracja").fetchall()] == [
         ("2026-12-01", None)
     ]
     przed, po = conn.execute(
@@ -1549,7 +1573,7 @@ def test_viu_do_za_kwartal_po_zakonczeniu_odmawia_a_kwartal_z_czescia_przechodzi
     uslugi_oss.zloz_deklaracje(
         conn, kontekst=_kontekst(), rok=2026, kwartal=4, zlozono=date(2027, 1, 20), dzisiaj=date(2027, 1, 25)
     )
-    assert conn.execute("SELECT okres FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchall() == [("2026-12",)]
+    assert [tuple(w) for w in conn.execute("SELECT okres FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchall()] == [("2026-12",)]
 
 
 # --- przeliczenie po zmianie dat: faktura mieszana, stare wiersze, GTU, potwierdzenie ------------------------

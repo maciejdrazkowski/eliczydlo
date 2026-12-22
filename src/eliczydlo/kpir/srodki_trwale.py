@@ -208,6 +208,27 @@ def _sprawdz_rodzaj_stawki(
             )
 
 
+def _sprawdz_roznice_w_kpir_przed_przyjeciem(conn: sqlite3.Connection, faktura_zakupu_id: int, data_przyjecia: date) -> None:
+    """Zapłata z różnicą kursową z dnia nie późniejszego niż przyjęcie, już wpisana do KPiR, zostaje w KPiR jako koszt
+    albo przychód, a wartość początkowa jej nie zawiera (art. 22g ust. 5 ustawy o PIT). Przyjęcie z taką zapłatą
+    odmawia przed zapisem, bo nie da się go pogodzić z korektą ceny nabycia. Zapłata bez wpisu KPiR (za środek
+    zapłacony przed przyjęciem, po jawnej zgodzie) koryguje cenę nabycia i nie blokuje przyjęcia."""
+    wiersz = conn.execute(
+        "SELECT data_platnosci FROM roznica_kursowa WHERE faktura_zakupu_id = ? AND data_platnosci <= ? "
+        "AND kpir_wpis_id IS NOT NULL ORDER BY id LIMIT 1",
+        (faktura_zakupu_id, data_przyjecia.isoformat()),
+    ).fetchone()
+    if wiersz is not None:
+        raise KpirError(
+            f"Faktura zakupu id={faktura_zakupu_id} ma różnicę kursową z {wiersz[0]} zapisaną w KPiR, a środek "
+            f"przyjmuje się {data_przyjecia.isoformat()}, czyli po tej zapłacie. Różnica naliczona do dnia przyjęcia "
+            "koryguje cenę nabycia (art. 22g ust. 5 ustawy o PIT), a tej korekty program nie robi, więc środka nie "
+            "przyjmuje się. Co zrobić: cofnij przypisanie poleceniem `bank cofnij-przypisanie`, przyjmij środek, "
+            "a potem przypisz zapłatę ponownie.",
+            kod="kpir.srodek_roznica_w_kpir",
+        )
+
+
 def _sprawdz_zgodnosc_z_korekta_vat(
     conn: sqlite3.Connection, faktura_zakupu_id: int, data_przyjecia: date, wartosc_poczatkowa: Decimal
 ) -> bool:
@@ -526,6 +547,7 @@ def przyjmij_srodek_trwaly(
         wyrownac_oddanie = _sprawdz_zgodnosc_z_korekta_vat(
             conn, faktura_zakupu_id, data_przyjecia, wartosc_poczatkowa
         )
+        _sprawdz_roznice_w_kpir_przed_przyjeciem(conn, faktura_zakupu_id, data_przyjecia)
 
     with transakcja(conn):
         if wyrownac_oddanie and faktura_zakupu_id is not None:
@@ -761,6 +783,10 @@ def koszt_leasingu_samochodu(
 
 #: Rodzaje zakupu z samochodem osobowym, którego koszt liczy ograniczenie z art. 23 ust. 1 pkt 46, 46a i 47 PIT.
 RODZAJE_SAMOCHODU_ZAKUPU = ("ubezpieczenie", "uzywanie_mieszane", "poza_majatkiem")
+
+#: Zakup, którego limit z art. 23 ust. 1 pkt 46, 46a i 47 nie dotyczy (np. nie jest samochodem osobowym). Wybrany wprost,
+#: więc odróżnia się od braku wyboru, który przy podstawie pojazd_86a program odmawia.
+RODZAJ_BEZ_LIMITU = kpir_model.SAMOCHOD_BEZ_LIMITU
 
 
 @dataclass(frozen=True)

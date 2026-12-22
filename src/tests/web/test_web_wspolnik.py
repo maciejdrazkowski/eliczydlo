@@ -119,6 +119,14 @@ def test_usuniecie_nieistniejacego_okresu_zwalnia_token_i_poprawka_usuwa_okres(k
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM okres_wspolnika").fetchone()[0] == 0
 
 
+def test_usuniecie_okresu_pyta_przed_wyslaniem(klient, csrf_sesji, baza_ksiegowa):
+    """Usunięcie okresu wspólnika na stronie pyta jak w oknie: formularz ma `hx-confirm`, więc przeglądarka
+    pokazuje pytanie przed POST-em. Bez atrybutu pomyłkowy okres znikał jednym kliknięciem."""
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+    assert 'hx-confirm="Usunąć wybrany okres wspólnika?"' in klient.get("/podatki?karta=skladka").text
+
+
 def test_skrot_danych_tytulu_inny_wybor_to_zmiana_a_ten_sam_to_powtorka(klient, csrf_sesji, baza_ksiegowa):
     _wlasciciel_z_jdg(baza_ksiegowa)
     _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
@@ -168,6 +176,8 @@ def test_tytul_skladek_na_stronie_zapisuje_wybor_w_okresie(klient, csrf_sesji, u
 
     assert odp.status_code == 200
     assert "Zapisano tytuł składek w okresie wspólnika" in tekst_strony(odp)
+    # Po zapisie widok się przeładowuje: listy i nowy token formularza pokazują stan z bazy, a nie stary.
+    assert odp.headers.get("HX-Refresh") == "true"
     assert baza_ksiegowa.execute("SELECT tytul_skladek FROM wspolnik_tytul_skladek").fetchone()[0] == "wspolnik"
 
 

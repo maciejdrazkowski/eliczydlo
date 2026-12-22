@@ -67,7 +67,6 @@ from lxml import etree
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import deklaracja, wplaty, zaliczki_sposob
-from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.podatki.wzory_pit36l import WzorPit36L, wzor_dla_roku
 
@@ -169,6 +168,9 @@ def zaliczki_miesieczne(
     # zamknięty w połowie, zapłacony później) też należy do roku, więc musi mieć swój wiersz.
     miesiace = kpir_zamkniecie_roku.miesiace_roku(conn, rok)
     koniec = kpir_zamkniecie_roku.miesiac_koncowy_roku(conn, rok)
+    # Ten sam koniec co `pit36l_roczny.wylicz`: bez daty w configu i przy wpisie przekształcenia zaliczka nie może
+    # liczyć składki za cały ostatni miesiąc.
+    koniec_dzialalnosci = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, data_zakonczenia)
     start = miesiace[0]
     wynik: list[ZaliczkaMiesiaca] = []
     zaplacone_poprzednio = _ZERO
@@ -189,7 +191,7 @@ def zaliczki_miesieczne(
                 rok=rok,
                 od_dzialalnosci=od_dzialalnosci,
                 koniec_przebiegu=miesiac == koniec,
-                data_zakonczenia=data_zakonczenia,
+                data_zakonczenia=koniec_dzialalnosci,
             ).zaliczka_biezaca
         zaplacone = wplaty.suma_zaplacona_za_okresy_do(
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=miesiac
@@ -214,12 +216,9 @@ def sposob_zaliczek_roku(
     potrzebuje jednego sposobu za cały rok. Miesiące liczą się od pierwszego wpisu KPiR, tak jak
     w `zaliczki_miesieczne`, a rok bez wpisów nie ma zaliczek do zgłoszenia. Każdy miesiąc bierze
     profil z dnia, który rozstrzyga formę (`dzien_profilu_w_okresie`), jak w deklaracji."""
-    od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     miesiace = kpir_zamkniecie_roku.miesiace_do_zamkniecia(conn, rok)
-    sposoby = {
-        zaliczki_sposob.sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(m, od))
-        for m in miesiace
-    }
+    # Ta sama bramka art. 22k ust. 11 co silnik zaliczek: kwartalne bez odpowiedzi odmawia tutaj powodem.
+    sposoby = {deklaracja.sposob_zaliczek_za_okres(conn, m, od_dzialalnosci) for m in miesiace}
     if len(sposoby) > 1:
         raise PodatkiError(
             f"Rok {rok} obejmuje więcej niż jeden sposób wpłacania zaliczek ({', '.join(sorted(sposoby))}). "

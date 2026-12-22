@@ -95,6 +95,7 @@ def test_dane_zaliczki_zgadzaja_sie_co_do_grosza_z_wylicz_narastajaco(tmp_path, 
         miesiac_startowy=cfg.data_rozpoczecia.strftime("%Y-%m"),
         miesiac_docelowy="2026-08",
         od_dzialalnosci=cfg.data_rozpoczecia,
+        koniec_dzialalnosci=None,
         nip_firmy=cfg.firma_nip,
     )
     wiersz = next(linia for linia in tresc.splitlines() if "Zaliczka narastająco" in linia)
@@ -220,6 +221,7 @@ def test_zaliczka_za_niepelny_kwartal_jest_w_miesiacu_3_kwartalu_i_wynosi_950_zl
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
         zaliczki_sposob="kwartalne",
+        wczesniejsza_dzialalnosc=False,
     )
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
     for miesiac, dzien in ("2026-04", date(2026, 4, 15)), ("2026-05", date(2026, 5, 15)):

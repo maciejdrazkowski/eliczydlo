@@ -31,10 +31,9 @@ _NR_KSEF_B = "9999999999-20260905-ABCDEF123456-B2"
 
 @pytest.fixture(autouse=True)
 def _bez_terminu_platnosci(monkeypatch):
-    # Zakupy w tych testach mają w `sciezka_xml` ślepy wpis `x.xml`, którego plik nie istnieje. Bez stubu program
-    # czytałby z niego płatności i terminy: przy zakupie sprzed okna odczyt płatności odmawia całego okresu, a to
-    # nie jest scenariusz tych testów. Stub mówi tyle, co dokument bez terminu i bez zapłaty w XML: zapłaty idą
-    # tylko z ewidencji, a dokument bez terminu nie daje korekty art. 89b.
+    # Zakupy z `_dodaj_fakture_zakupu` mają prawdziwy plik XML (`plik_xml_zakupu`) bez terminu i zapłaty. Stub
+    # wyłącza odczyt tych elementów, więc wynik nie zależy od pliku: zapłaty idą tylko z ewidencji, a dokument bez
+    # terminu nie daje korekty art. 89b.
     monkeypatch.setattr(faktury_odtworz, "termin_platnosci_zakupu_z_xml", lambda _conn, _id: None)
     monkeypatch.setattr(faktury_odtworz, "zaplaty_zakupu_z_xml", lambda _conn, _id, _brutto: [])
 
@@ -901,9 +900,10 @@ def test_samochod_srodek_powyzej_15000_korekta_w_piatych_czesciach(conn):
 
 def test_samochod_srodek_bez_udzialu_to_wyjasnienie_a_nie_k44(conn):
     # Środek 10 000 zł netto, VAT 2 300 zł, źródło pojazd_86a bez zapisanego udziału (wiersz nie niesie 50 %): nie wiadomo,
-    # czy to pojazd-50, więc K_44 nie ma, a w 01.2027 jest pozycja do wyjaśnień na cały VAT z faktury.
+    # czy to pojazd-50, więc K_44 nie ma, a w 01.2027 jest pozycja do wyjaśnień na cały VAT z faktury. Wartość początkowa
+    # 10 000 + 2 300 × 0,4 = 10 920 zł nie przekracza 15 000 zł, więc rodzaju (nieruchomość) się nie wpisuje.
     oznacz_profil_vat(conn)
-    faktura = _srodek_z_proporcja(conn, netto="10000.00", vat="2300.00", nieruchomosc=False)
+    faktura = _srodek_z_proporcja(conn, netto="10000.00", vat="2300.00", nieruchomosc=None)
     conn.execute(
         "UPDATE rejestr_vat_zakup SET podstawa_czesciowego = 'pojazd_86a' WHERE faktura_zakupu_id = ?", (faktura,)
     )

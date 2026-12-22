@@ -671,7 +671,7 @@ def _sprawdz_metode_kasowa_faktury(
     dzien = probe.data_sprzedazy
     metoda = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien])
     if metoda is not True:
-        zdanie = podatki_profil.komunikat_metody_kasowej(metoda)
+        zdanie = podatki_profil.komunikat_metody_kasowej(conn, metoda)
         if zdanie is not None:
             raise FakturyError(f"Faktury nie wystawiono. {zdanie}", kod="faktury.metoda_kasowa")
         return False
@@ -687,7 +687,7 @@ def _sprawdz_metode_kasowa_faktury(
     # podaje ją jako funkcję czytaną dopiero tutaj: firma bez metody kasowej nie musi mieć jej w configu.
     try:
         podatki_vat_kasowy.wymagaj_metody_kasowej(
-            conn, dzien=dzien, od_dzialalnosci=None if od_dzialalnosci is None else od_dzialalnosci()
+            conn, dni=(dzien, dzien), od_dzialalnosci=None if od_dzialalnosci is None else od_dzialalnosci()
         )
     except PodatkiError as blad:
         raise FakturyError(f"Faktury nie wystawiono. {blad}", kod="faktury.metoda_kasowa") from blad
@@ -1552,13 +1552,28 @@ def podsumowanie_ponowienia(conn: sqlite3.Connection, faktura_id: int, *, dzisia
     )
 
 
+# Serie zapisane w CHECK na `faktura_sprzedazy.seria` (migracja 0067): słownik zawęża napis z bazy do `Seria`.
+_SERIE_W_BAZIE: dict[str, numeracja.Seria] = {"FV": "FV", "FK": "FK", "ZAL": "ZAL", "ROZ": "ROZ"}
+
+
+def _seria_z_bazy(wartosc: str) -> numeracja.Seria:
+    """Seria wiersza `faktura_sprzedazy` jako `Seria`. Inna wartość to odmowa, nie seria domyślna."""
+    seria = _SERIE_W_BAZIE.get(wartosc)
+    if seria is None:
+        raise FakturyError(
+            f"Faktura ma serię {wartosc!r}, której program nie zna, więc nie da się jej ponowić.",
+            kod="faktury.ponow_seria_nieznana",
+        )
+    return seria
+
+
 @dataclass(frozen=True)
 class PrzygotowanePonowienie:
     """Szkic po próbie bez wyniku, sprawdzony i gotowy do wysyłki tą samą treścią. Dostaje go punkt kontroli
     (`sprawdz_przed_wysylka`) PRZED logowaniem do KSeF, żeby kontrole księgowe widziały to, co poszłoby do urzędu."""
 
     szkic: numeracja.SzkicFaktury
-    seria: str
+    seria: numeracja.Seria
     xml_bytes: bytes
     srodowisko: str
 
@@ -1588,6 +1603,7 @@ def ponow_wysylke_zapisanej(
         raise FakturyError(
             f"Faktura {numer} ma status '{status}'. Ponowić wysyłkę można tylko szkic, który czeka na wysłanie "
             "po próbie bez wyniku.", kod="faktury.ponow_zly_stan")
+    seria_szkicu = _seria_z_bazy(seria)
     proba = conn.execute(
         "SELECT srodowisko FROM proba_wysylki_ksef WHERE faktura_id = ? ORDER BY id DESC LIMIT 1",
         (faktura_id,),
@@ -1602,7 +1618,7 @@ def ponow_wysylke_zapisanej(
     szkic = numeracja.SzkicFaktury(id=faktura_id, numer=numer, rok=rok, nr_w_roku=nr_w_roku)
     # Kontrole księgowe przed wysyłką i logowaniem (usługa). Odmowa wyjątkiem, zanim cokolwiek wyjdzie do KSeF.
     if sprawdz_przed_wysylka is not None:
-        sprawdz_przed_wysylka(PrzygotowanePonowienie(szkic=szkic, seria=seria, xml_bytes=xml_bytes, srodowisko=srodowisko))
+        sprawdz_przed_wysylka(PrzygotowanePonowienie(szkic=szkic, seria=seria_szkicu, xml_bytes=xml_bytes, srodowisko=srodowisko))
     wynik = _wyslij_szkic(
         cfg,
         conn,

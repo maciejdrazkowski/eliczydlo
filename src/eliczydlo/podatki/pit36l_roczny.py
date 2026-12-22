@@ -194,6 +194,10 @@ def wylicz(
     miesiac_startowy = kpir_zamkniecie_roku.miesiac_startowy_roku(conn, rok)
     # Przebieg do miesiąca remanentu końcowego, nie do grudnia (C070#5, jak w `pit36_roczny`).
     miesiac_koncowy = kpir_zamkniecie_roku.miesiac_koncowy_roku(conn, rok)
+    # Koniec działalności z tej samej funkcji co zaliczka miesięczna: bez daty w configu i przy wpisie
+    # przekształcenia to dzień przed wpisem. Surowe `data_zakonczenia` (None) dawałoby składkę za cały
+    # ostatni miesiąc, której zaliczka już nie liczy.
+    koniec_dzialalnosci = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, data_zakonczenia)
     wynik_grudzien = deklaracja.wylicz_narastajaco(
         conn,
         miesiac_startowy,
@@ -201,7 +205,7 @@ def wylicz(
         rok=rok,
         od_dzialalnosci=od_dzialalnosci,
         koniec_przebiegu=True,
-        data_zakonczenia=data_zakonczenia,
+        data_zakonczenia=koniec_dzialalnosci,
     )
 
     # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL
@@ -225,7 +229,7 @@ def wylicz(
         rok=rok,
         miesiac_startowy=miesiac_startowy,
         miesiac_koncowy=miesiac_koncowy,
-        data_zakonczenia=data_zakonczenia,
+        data_zakonczenia=koniec_dzialalnosci,
     )
     dochod_po_skladkach = dochod_roczny - odliczenie_skladek_spolecznych
 

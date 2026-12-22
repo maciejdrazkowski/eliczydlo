@@ -25,7 +25,7 @@ _RACHUNEK = "61 1090 1014 0000 0712 1981 2874"
 def repo(tmp_path: Path) -> Path:
     (tmp_path / "dane").mkdir()
     (tmp_path / "config.toml").write_text(
-        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n'
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
         "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n',
@@ -179,6 +179,23 @@ def test_cofniecie_bez_wpisu_pokazuje_ostatni_wpis_i_niczego_nie_cofa(repo, caps
     wyjscie = capsys.readouterr().out
     assert f"wpis id={wpis}, 2026-12-20, 18450,00 zł" in wyjscie
     assert f"podaj --wpis {wpis}" in wyjscie
+    assert _wpis_zaplaty(repo) == wpis
+
+
+def test_cofniecie_wpisem_bez_powodu_odmawia_i_nie_usuwa_wpisu(repo, capsys):
+    """Bez `--powod` cofnięcie z `--wpis` odmawia (kod 1), bo powód zostaje w dzienniku. Podgląd bez `--wpis` nie wymaga
+    powodu, więc parser nie może go wymagać na sztywno. Przed poprawką `--powod` był wymagany także do podglądu."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+    assert _uruchom(
+        repo, "kontrahenci", "zaplata-bez-rachunku", "--faktura", str(id_faktury), "--kwota", "18450", "--data", "2026-12-20"
+    ) == 0
+    wpis = _wpis_zaplaty(repo)
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "kontrahenci", "zaplata-bez-rachunku-cofnij", "--faktura", str(id_faktury), "--wpis", str(wpis))
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
     assert _wpis_zaplaty(repo) == wpis
 
 
@@ -357,7 +374,7 @@ def test_zaplata_bez_rachunku_bez_daty_odmawia_i_nic_nie_zapisuje(repo, capsys):
 
 def test_zaplata_bez_rachunku_za_fakture_w_walucie_obcej_pokazuje_ostrzezenie(repo, capsys):
     """C038#9: gotówka za fakturę w EUR nie idzie przez rachunek, więc program nie liczy od niej różnicy kursowej.
-    Komunikat po zapisie ma to powiedzieć, tak samo jak okno i strona."""
+    Komunikat po zapisie ma to powiedzieć, tak samo jak okno i strona. Dzień zapłaty nie może być z przyszłości."""
     id_faktury = _zasiej_fakture_zakupu(repo)
     conn = db.polacz(repo / "dane" / "k.db")
     try:
@@ -375,7 +392,7 @@ def test_zaplata_bez_rachunku_za_fakture_w_walucie_obcej_pokazuje_ostrzezenie(re
         "--kwota",
         "20000",
         "--data",
-        "2027-03-01",
+        "2026-12-20",
     )
 
     wyjscie = capsys.readouterr().out

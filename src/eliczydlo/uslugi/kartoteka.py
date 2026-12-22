@@ -261,8 +261,9 @@ def _plan_z_danych(
         "usluga_okresowa": dane.usluga_okresowa,
         # Flaga idzie z planu, a okresu plan z faktury nie niesie: wystawienie odmawia do uzupełnienia okresu.
         "usluga_art19a_ust3_4": dane.usluga_art19a_ust3_4,
-        # Potwierdzenie wywozu idzie ze źródła: 0 EX do nabywcy z UE bez niego plan wystawiłby odmową.
-        "potwierdzenie_wywozu": dane.potwierdzenie_wywozu,
+        # Potwierdzenie wywozu dotyczy jednej konkretnej dostawy, więc nowa dostawa go nie dziedziczy: podaje je człowiek
+        # przy zatwierdzeniu planu (`klienci.polecenia.wystaw_fakture_z_planu`).
+        "potwierdzenie_wywozu": False,
         # Waluta, kod kraju i rodzaj identyfikatora przechodzą ze źródła
         # jak reszta nagłówka: formularz przy zatwierdzeniu wymaga ich
         # jawnie (`_przygotuj_dane_z_formularza` odmawia bez nich), a
@@ -554,6 +555,15 @@ def dodaj_szablon(
     return szablon_id
 
 
+@dataclass(frozen=True)
+class WynikZnacznikow:
+    """Zapis odpowiedzi JST i GV szablonu: szablon po zapisie i plany czekające, których nagłówek dostał te same
+    odpowiedzi (numery, rosnąco). Pusta krotka znaczy, że szablon nie ma planu czekającego."""
+
+    szablon: fak_kartoteka.SzablonCykliczny
+    plany: tuple[int, ...]
+
+
 def ustaw_znaczniki_szablonu(
     conn: sqlite3.Connection,
     szablon_id: int,
@@ -565,9 +575,11 @@ def ustaw_znaczniki_szablonu(
     gv_nip: str | None,
     gv_nazwa: str | None,
     kontekst: Kontekst,
-) -> fak_kartoteka.SzablonCykliczny:
-    """`faktury cykliczne znaczniki`: odpowiedzi JST i GV szablonu z wpisem w dzienniku. Ta sama usluga dla CLI,
-    okna i strony; odmowa, gdy brakuje odpowiedzi albo podmiotu przy „tak”."""
+) -> WynikZnacznikow:
+    """`faktury cykliczne znaczniki`: odpowiedzi JST i GV szablonu z wpisem w dzienniku. Te same odpowiedzi idą do
+    nagłówków planów czekających tego szablonu, bo plan niesie podmioty na fakturę w sobie, a nie w szablonie.
+    Plany wystawiane, wystawione i odrzucone zostają jak były. Ta sama usluga dla CLI, okna i strony; odmowa, gdy
+    brakuje odpowiedzi albo podmiotu przy „tak”."""
     with operacja(conn, kontekst), transakcja(conn):
         przed = _szablon_lub_odmowa(conn, szablon_id)
         fak_kartoteka.ustaw_znaczniki(
@@ -580,8 +592,18 @@ def ustaw_znaczniki_szablonu(
             gv_nip=gv_nip,
             gv_nazwa=gv_nazwa,
         )
-        # „po” czytane z bazy po zapisie, nie z argumentów: wpis pokazuje to, co zostało w szablonie.
+        # „po” czytane z bazy po zapisie, nie z argumentów: wpis i plany dostają to, co zostało w szablonie.
         po = _szablon_lub_odmowa(conn, szablon_id)
+        plany = fak_kartoteka.ustaw_znaczniki_planow_czekajacych(
+            conn,
+            szablon_id,
+            jst=po.jst,
+            jst_nip=po.jst_nip,
+            jst_nazwa=po.jst_nazwa,
+            gv=po.gv,
+            gv_nip=po.gv_nip,
+            gv_nazwa=po.gv_nazwa,
+        )
         dziennik.zapisz(
             conn,
             operacja="szablon_cykliczny_znaczniki",
@@ -590,7 +612,17 @@ def ustaw_znaczniki_szablonu(
             dane_przed=_znaczniki_do_dziennika(przed),
             dane_po=_znaczniki_do_dziennika(po),
         )
-        return po
+        if plany:
+            # Numery planów czekających, których nagłówek dostał nowe odpowiedzi: bez tego wpisu zmiana planu nie miałaby śladu.
+            dziennik.zapisz(
+                conn,
+                operacja="szablon_cykliczny_plany_znaczniki",
+                encja="szablon_cykliczny",
+                encja_id=szablon_id,
+                dane_przed=None,
+                dane_po={"plany_czekajace": list(plany)},
+            )
+    return WynikZnacznikow(szablon=po, plany=plany)
 
 
 def _znaczniki_do_dziennika(szablon: fak_kartoteka.SzablonCykliczny) -> dict[str, Any]:

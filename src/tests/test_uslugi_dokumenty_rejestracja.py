@@ -119,8 +119,8 @@ def test_lista_encji_do_powiazania_pokazuje_tylko_rodzaj_pasujacy_do_dokumentu(c
 
     assert zakupy.razem == 1
     assert zakupy.ucieta is False
-    assert [(e.encja_id, e.numer, e.kontrahent, e.data, e.kwota) for e in zakupy.pozycje] == [
-        (faktura_zakupu, "F/1", "Dostawca Sp. z o.o.", "2026-09-10", Decimal("1230.00"))
+    assert [(e.encja_id, e.numer, e.kontrahent, e.data, e.kwota, e.waluta) for e in zakupy.pozycje] == [
+        (faktura_zakupu, "F/1", "Dostawca Sp. z o.o.", "2026-09-10", Decimal("1230.00"), "PLN")
     ]
     assert (
         uslugi_dokumenty.encje_do_powiazania(

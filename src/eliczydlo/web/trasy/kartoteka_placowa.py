@@ -563,7 +563,7 @@ def skoryguj_umowe(
                 "data początku": obowiazuje_od,
             }
         )
-        polecenia.skoryguj_umowe_placowa(
+        wynik = polecenia.skoryguj_umowe_placowa(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: korekta umowy nr {umowa_id}"),
@@ -590,7 +590,7 @@ def skoryguj_umowe(
             naleznosc_umowy_tekst=naleznosc_umowy.strip() or None,
             naleznosc_nieokreslona=bool(naleznosc_nieokreslona),
         )
-        return f"Skorygowano umowę nr {umowa_id}."
+        return " ".join([f"Skorygowano umowę nr {umowa_id}.", *wynik.uwagi])
 
     return uruchom(
         request,

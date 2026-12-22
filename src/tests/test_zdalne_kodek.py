@@ -211,6 +211,9 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
     ("DaneFaktury", "waluta"): "PLN",
     # Usługa budowlana i usługa z art. 19a ust. 5 pkt 4 wykluczają się (`__post_init__`): fikcja ma jedną z nich.
     ("DaneFaktury", "usluga_budowlana"): False,
+    # Usługa z art. 19a ust. 3 i 4 i z ust. 5 pkt 4 wykluczają się (`__post_init__`): fikcja ma ust. 5 pkt 4, z terminem
+    # i okresem, które generator wypełnia, więc flaga ust. 3 i 4 zostaje wyłączona.
+    ("DaneFaktury", "usluga_art19a_ust3_4"): False,
     ("OssPozycja", "rodzaj"): "wsto",
     ("PozycjaRemanentu", "zbior"): "remanent",
     ("PozycjaRemanentu", "stawka_vat"): None,

@@ -22,18 +22,19 @@ from lxml import etree
 from eliczydlo.core import db
 from eliczydlo.bledy import FakturyError
 from eliczydlo.faktury.fa3 import buduj_fa3
-from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, KursNbp, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.odtworz import (
     ZakupXmlError,
     WieleTerminowError,
     dane_z_fa3,
     korygowane_zakupu_z_xml,
-    metoda_kasowa_zakupu_z_xml,
     nr_ksef_korygowanych_zakupu,
+    odpowiedz_p16_zakupu,
     odtworz_z_bazy,
     sprawdz_odtworzenie,
     termin_platnosci_z_xml,
     termin_platnosci_zakupu_z_xml,
+    wymagaj_xml_zakupu_z_ksef,
     zaplaty_zakupu_z_xml,
 )
 from eliczydlo.oss.model import OssPozycja
@@ -514,6 +515,83 @@ def test_odtworz_z_bazy_czyta_xml_i_flagi_z_bazy(conn, tmp_path):
     assert odtworzone == dane
     sprawdz_odtworzenie(odtworzone, xml)
 
+def test_odtworz_z_bazy_bierze_walute_i_kursy_z_kolumn(conn, tmp_path):
+    """WDT do nabywcy z UE w EUR. XML niesie `KodWaluty` i `KursWaluty` na wierszu, ale nie tabelę NBP ani datę
+    publikacji, więc walutę i oba kursy odtwarza się z kolumn faktury (migracja 0065). Brak kursu VAT w bazie to
+    odmowa z powodem, a nie kurs domyślny. Ręcznie: 1000 EUR przy kursie VAT 4,2500 to 4250,00 zł, przy kursie
+    KPiR 4,2600 to 4260,00 zł."""
+    kurs_vat = KursNbp(waluta="EUR", kurs=Decimal("4.2500"), tabela="171/A/NBP/2026", data_publikacji=date(2026, 8, 24))
+    kurs_pit = KursNbp(waluta="EUR", kurs=Decimal("4.2600"), tabela="172/A/NBP/2026", data_publikacji=date(2026, 8, 24))
+    dane = DaneFaktury(
+        jst=False, gv=False,
+        numer="FV/2026/8",
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=Podmiot(
+            nip="123456789", nazwa="Muster GmbH", adres_l1="Hauptstr. 1", adres_l2="10115 Berlin",
+            kod_kraju="DE", rodzaj_id="vat_ue",
+        ),
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Towar", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("1000.00"), stawka_vat="0 WDT",
+            ),
+        ),
+        waluta="EUR",
+        kurs=kurs_vat,
+        kurs_pit=kurs_pit,
+    )
+    xml = buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE)
+    sciezka_xml = tmp_path / "FV_2026_8.xml"
+    sciezka_xml.write_bytes(xml)
+
+    conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, sprzedawca_nip, nabywca_nip, nabywca_nazwa,
+            nabywca_adres, tryb_vat, sciezka_xml, usluga_budowlana,
+            waluta, kurs_nbp, tabela_nbp, data_publikacji_kursu,
+            kurs_pit_nbp, tabela_pit_nbp, data_publikacji_pit_kursu,
+            nabywca_kod_kraju, nabywca_rodzaj_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            "FV/2026/8", 2026, 8, "1122003017", "123456789", "Muster GmbH",
+            "Hauptstr. 1, 10115 Berlin", "vat", str(sciezka_xml), 0,
+            "EUR", "4.2500", "171/A/NBP/2026", "2026-08-24",
+            "4.2600", "172/A/NBP/2026", "2026-08-24",
+            "DE", "vat_ue",
+        ),
+    )
+    faktura_id = conn.execute(
+        "SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/8'"
+    ).fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO pozycja_faktury_sprzedazy (
+            faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+            stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15
+        ) VALUES (?, 1, 'Towar', '1', 'szt', '1000.00', '1000.00', '0 WDT', '0.00', '1000.00', 0)
+        """,
+        (faktura_id,),
+    )
+    conn.commit()
+
+    odtworzone = odtworz_z_bazy(conn, faktura_id)
+
+    assert (odtworzone.waluta, odtworzone.kurs, odtworzone.kurs_pit) == ("EUR", kurs_vat, kurs_pit)
+    assert odtworzone.netto_pln == Decimal("4250.00")
+    assert odtworzone.netto_pln_kpir == Decimal("4260.00")
+    sprawdz_odtworzenie(odtworzone, xml)
+
+    conn.execute("UPDATE faktura_sprzedazy SET kurs_nbp = NULL WHERE id = ?", (faktura_id,))
+    conn.commit()
+    with pytest.raises(ValueError, match="nie ma w bazie kursu NBP do VAT"):
+        odtworz_z_bazy(conn, faktura_id)
+
+
 def _dane_do_xml(numer: str, termin: date | None) -> DaneFaktury:
     return DaneFaktury(
         jst=False, gv=False,
@@ -561,12 +639,11 @@ def test_zakup_z_ksef_bez_pliku_odmawia_metody_kasowej_z_instrukcja(conn, tmp_pa
     i podaje, co zrobić: przywrócić plik albo pobrać fakturę ponownie po numerze KSeF. Bez poprawki zwracał
     `False` i odliczenie szło bez dowodu."""
     from eliczydlo.bledy import VatJpkError
-    from eliczydlo.faktury.odtworz import metoda_kasowa_zakupu_z_xml
 
     faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(tmp_path / "zniknal.xml"))
 
     with pytest.raises(VatJpkError) as blad:
-        metoda_kasowa_zakupu_z_xml(conn, faktura)
+        wymagaj_xml_zakupu_z_ksef(conn, faktura, "czy sprzedawca rozlicza VAT metodą kasową (P_16)")
 
     assert blad.value.kod == "faktury.zakup_bez_xml"
     assert "nie ma pliku XML" in str(blad.value)
@@ -587,19 +664,23 @@ def test_zakup_z_ksef_bez_pliku_odmawia_platnosci_z_xml(conn, tmp_path):
 
 
 def test_zakup_spoza_ksef_bez_xml_nie_odmawia_metody_kasowej(conn):
-    """Zakup spoza KSeF nie ma XML z zasady (`sciezka_xml` pusta). Brak pliku to `False`, jak przed zmianą."""
-    from eliczydlo.faktury.odtworz import metoda_kasowa_zakupu_z_xml
+    """Zakup spoza KSeF nie ma XML z zasady (`sciezka_xml` pusta). Brak pliku nie odmawia, a odpowiedź
+    o P_16 to `None` (nie wiadomo), a nie `False`."""
 
     faktura = _wstaw_zakup(conn, zrodlo="poza_ksef", sciezka_xml="")
 
-    assert metoda_kasowa_zakupu_z_xml(conn, faktura) is False
+    wymagaj_xml_zakupu_z_ksef(conn, faktura, "czy sprzedawca rozlicza VAT metodą kasową (P_16)")
+    assert odpowiedz_p16_zakupu(conn, faktura) is None
 
 
 _ODCZYTY_ZAKUPU_Z_ODMOWA = [
     pytest.param(lambda conn, faktura: termin_platnosci_zakupu_z_xml(conn, faktura), id="termin"),
     pytest.param(lambda conn, faktura: nr_ksef_korygowanych_zakupu(conn, faktura), id="nr_ksef_korygowanych"),
     pytest.param(lambda conn, faktura: zaplaty_zakupu_z_xml(conn, faktura, Decimal("1230.00")), id="zaplaty"),
-    pytest.param(lambda conn, faktura: metoda_kasowa_zakupu_z_xml(conn, faktura), id="metoda_kasowa"),
+    pytest.param(
+        lambda conn, faktura: wymagaj_xml_zakupu_z_ksef(conn, faktura, "czy sprzedawca rozlicza VAT metodą kasową (P_16)"),
+        id="metoda_kasowa",
+    ),
 ]
 
 

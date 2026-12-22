@@ -755,7 +755,7 @@ def _problemy_dokumenty(
                 blokuje_wysylke=True,
                 obchodzalna=False,
                 rozwiazanie=(
-                    uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(faktura.id)
+                    uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura.id)
                     if ksiegi_handlowe and faktura.rodzaj_faktury == "KOR_ZAL"
                     else (
                     (
@@ -886,10 +886,14 @@ def _rozwiazanie_duplikatu(pierwszy: Dokument, drugi: Dokument, *, oba_w_ksiegac
             else ""
         )
         return (
-            "oba dokumenty mają wpis w księdze — jeden z nich trzeba zdjąć: najpierw storno dekretu "
+            "oba dokumenty mają wpis w księdze. Jeżeli to dwie różne faktury, nic nie trzeba stornować: oznacz parę jako różne dokumenty "
+            f"`python -m eliczydlo dokumenty nie-duplikat --dokument {pierwszy.id} --porownany-z {drugi.id}`. "
+            "Jeżeli to ta sama faktura, jeden wpis trzeba zdjąć: najpierw storno dekretu "
             "`python -m eliczydlo ksiegi dekret storno --dekret <id dekretu> --data-ksiegowania RRRR-MM-DD "
             "--opis \"...\"`"
-            f"{wycofanie}. Id dekretu: `python -m eliczydlo ksiegi dekret lista --okres <id okresu>`. "
+            f"{wycofanie}. Potem oznacz parę jako duplikat, żeby blokada zeszła: "
+            f"`python -m eliczydlo dokumenty duplikat --dokument <id zdjętego> --duplikat-z <id zostawionego>` "
+            f"(id {pierwszy.id} i {drugi.id}). Id dekretu: `python -m eliczydlo ksiegi dekret lista --okres <id okresu>`. "
             "KPiR nie ma storna zakupu, więc tam blokadę zdejmuje tylko świadome zamknięcie z `--mimo-ostrzezen` "
             "i `--uzasadnienie`"
         )
@@ -993,32 +997,47 @@ def _problemy_rozrachunkow(conn: sqlite3.Connection, okres: str) -> list[Problem
     `bank.dopasowanie`, który nie pisze do `wyciag_pozycja` ani jednej
     kolumny (`ksiegi.rozrachunki`, reguła 6 architektury)."""
     od, do = _granice_miesiaca(okres)
-    return [
-        Problem(
-            kod="rozrachunek_nierozliczony",
-            krok=2,
-            priorytet="Średni",
-            numer_dokumentu=f"pozycja wyciągu #{pozycja.pozycja_id}",
-            opis=(
-                f"Pozycja wyciągu z {pozycja.data_waluty.isoformat()} dopasowana "
-                f"do faktury, bez rozliczenia rozrachunku: {pozycja.opis}"
-            ),
-            etykieta_akcji="Domknij rozrachunki",
-            cel_nawigacji="Bank",
-            blokuje_zamkniecie=False,
-            blokuje_wysylke=False,
-            obchodzalna=False,
-            rozwiazanie=(
+    problemy: list[Problem] = []
+    for pozycja in uslugi_ksiegi.pozycje_wyciagu_bez_rozliczenia(conn, od=od, do=do):
+        # Domknięcie odmawia pozycji z rachunku w walucie obcej (nie przelicza kursu), więc podgląd każe ją
+        # rozliczyć ręcznie zamiast puszczać domknięcie, które jej nie zamknie.
+        waluta = uslugi_ksiegi_dokumenty.waluta_pozycji_wyciagu(conn, pozycja.pozycja_id)
+        if waluta not in (None, "PLN"):
+            etykieta, rozwiazanie = (
+                "Rozlicz ręcznie",
+                "pozycja z rachunku w walucie "
+                f"{waluta} nie idzie do domknięcia (program nie przelicza kursu): zadekretuj wpłatę "
+                "w złotych po kursie z dnia zapłaty i rozlicz ją ręcznie:\n"
+                "        python -m eliczydlo ksiegi rozrachunki rozlicz "
+                f"--pozycja {pozycja.pozycja_id}",
+            )
+        else:
+            etykieta, rozwiazanie = (
+                "Domknij rozrachunki",
                 "zamień dopasowania bankowe tego miesiąca na dekrety wpłat "
                 "i rozliczenia rozrachunków:\n"
                 "        python -m eliczydlo ksiegi rozrachunki domknij "
-                f"--od {od.isoformat()} --do {do.isoformat()}"
-            ),
+                f"--od {od.isoformat()} --do {do.isoformat()}",
+            )
+        problemy.append(
+            Problem(
+                kod="rozrachunek_nierozliczony",
+                krok=2,
+                priorytet="Średni",
+                numer_dokumentu=f"pozycja wyciągu #{pozycja.pozycja_id}",
+                opis=(
+                    f"Pozycja wyciągu z {pozycja.data_waluty.isoformat()} dopasowana "
+                    f"do faktury, bez rozliczenia rozrachunku: {pozycja.opis}"
+                ),
+                etykieta_akcji=etykieta,
+                cel_nawigacji="Bank",
+                blokuje_zamkniecie=False,
+                blokuje_wysylke=False,
+                obchodzalna=False,
+                rozwiazanie=rozwiazanie,
+            )
         )
-        for pozycja in uslugi_ksiegi.pozycje_wyciagu_bez_rozliczenia(
-            conn, od=od, do=do
-        )
-    ]
+    return problemy
 
 
 def _problemy_ksiag(
@@ -2310,6 +2329,9 @@ def _kwoty_vat_wg_metody(
       DEKLARACJI KWARTALNEJ (`jpk.dane.zbierz_kwartal`) — ta sama
       wielkość, którą plik JPK_V7K wysyła do urzędu, plus zastrzeżenie
       o wpłacie kwartalnej;
+    - kwartalna, a próg z załącznika nr 15 przekroczony od miesiąca tego
+      okresu: miesiąc rozliczany miesięcznie (kwota z P_51 miesiąca), z
+      zastrzeżeniem o progu; przy pozycji bez rodzaju kwota nieznana z powodem;
     - `None` (metody nie wolno wybrać): kwota `None` z powodem, co
       uzupełnić — nigdy miesięczna liczba wpisana kwartalnikowi."""
     utrata = _vat_utracony_w_miesiacu(cfg, conn, okres)
@@ -2335,7 +2357,18 @@ def _kwoty_vat_wg_metody(
                 "„Profile podatkowe”). " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
             ),
         )
-    if metoda:
+    # Przekroczenie progu z załącznika nr 15 zamyka kwartalną metodę od miesiąca `od_miesiaca`, więc ten miesiąc
+    # rozlicza się miesięcznie, nawet gdy profil mówi „kwartalna”. Pozycja bez rodzaju nie daje pewnej kwoty.
+    naruszenie = jpk_v7k.naruszenie_progu_dla_okresu(conn, okres) if metoda else None
+    if naruszenie is not None and not naruszenie.pewne:
+        dane_miesiaca = _dane_jpk_miesiaca(cfg, conn, okres)
+        return (
+            None,
+            dane_miesiaca.p_37_suma_podstaw,
+            dane_miesiaca.p_38_podatek_nalezny,
+            jpk_v7k.opis_naruszenia_zal15(naruszenie, okres),
+        )
+    if metoda and naruszenie is None:
         kwartal = jpk_dane.zbierz_kwartal(
             conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
         )
@@ -2371,11 +2404,12 @@ def _kwoty_vat_wg_metody(
     kwota, powod = jpk_dane.odczyt_lub_powod(
         lambda: jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, dane_miesiaca.p_51_do_zaplaty)
     )
+    zdanie_progu = "" if naruszenie is None else jpk_v7k.opis_naruszenia_zal15(naruszenie, okres)
     return (
         kwota,
         dane_miesiaca.p_37_suma_podstaw,
         dane_miesiaca.p_38_podatek_nalezny,
-        powod,
+        " ".join(zdanie for zdanie in (zdanie_progu, powod) if zdanie),
     )
 
 
@@ -2562,7 +2596,7 @@ def _koniec_przed_okresem_albo_brak(cfg: Konfiguracja, conn: sqlite3.Connection,
         return None
 
 
-def _kwartal_ryczaltu_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
+def kwartal_ryczaltu_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
     """Miesiąc zakończenia, gdy `okres` jest miesiącem 3 kwartału po końcu na ryczałcie z wpłatami kwartalnymi."""
     if zakonczenie_przed_okresem(cfg, conn, okres) is None or not _forma_ryczalt_okresu(cfg, conn, okres):
         return None
@@ -2581,7 +2615,7 @@ def _pozycje_kwartalne_po_zakonczeniu(
         return ()
     if uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) is not None:
         return (_pit_kwartalny_wyliczenie(cfg, conn, koniec),)
-    if _kwartal_ryczaltu_po_zakonczeniu(cfg, conn, okres) is not None:
+    if kwartal_ryczaltu_po_zakonczeniu(cfg, conn, okres) is not None:
         return (_ryczalt_kwartalny_wyliczenie(cfg, conn, okres),)
     return ()
 
@@ -4494,7 +4528,7 @@ def _platnosci_miesiaca_jdg(
         uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) if koniec_dzialalnosci is not None else None
     )
     kwartal_ryczalt = (
-        _kwartal_ryczaltu_po_zakonczeniu(cfg, conn, okres) if koniec_dzialalnosci is not None else None
+        kwartal_ryczaltu_po_zakonczeniu(cfg, conn, okres) if koniec_dzialalnosci is not None else None
     )
     kwartal_zaliczki = kwartal_pit is not None or kwartal_ryczalt is not None
     if koniec_dzialalnosci is None:

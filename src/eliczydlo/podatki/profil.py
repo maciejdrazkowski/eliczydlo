@@ -57,6 +57,7 @@ from __future__ import annotations
 
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from collections.abc import Iterable
+import json
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -128,6 +129,12 @@ class ProfilPodatkowy:
     zaliczki_sposob: str | None = None
     #: Pośrednik z art. 2 pkt 25 lit. b ustawy o VAT (limit 45 000 euro). `None` = brak odpowiedzi.
     posrednik_art2pkt25b: bool | None = None
+    #: Odpowiedź na pytanie: czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził
+    #: inną, wcześniejszą niż rozpoczynana, działalność gospodarczą samodzielnie albo jako wspólnik spółki niebędącej
+    #: osobą prawną, także małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT).
+    #: `None` = brak odpowiedzi; bez niej zaliczki kwartalne w roku rozpoczęcia nie przysługują, chyba że
+    #: podatnik jest małym podatnikiem. Program nie zakłada „nie”.
+    wczesniejsza_dzialalnosc: bool | None = None
 
     def obowiazuje(self, dzien: date) -> bool:
         if dzien < self.obowiazuje_od:
@@ -166,6 +173,7 @@ def _z_wiersza(r: sqlite3.Row) -> ProfilPodatkowy:
         wplaty_ryczaltu=r["wplaty_ryczaltu"],
         zaliczki_sposob=r["zaliczki_sposob"],
         posrednik_art2pkt25b=None if r["posrednik_art2pkt25b"] is None else bool(r["posrednik_art2pkt25b"]),
+        wczesniejsza_dzialalnosc=None if r["wczesniejsza_dzialalnosc"] is None else bool(r["wczesniejsza_dzialalnosc"]),
     )
 
 
@@ -249,6 +257,7 @@ def _wstaw(
     wplaty_ryczaltu: str = "miesieczna",
     zaliczki_sposob: str | None,
     posrednik_art2pkt25b: bool | None,
+    wczesniejsza_dzialalnosc: bool | None,
 ) -> int:
     """INSERT jednego profilu — bez otwierania własnej transakcji, bo
     wołający czasem musi połączyć go z
@@ -284,7 +293,7 @@ def _wstaw(
             "(obowiazuje_od, obowiazuje_do, forma_opodatkowania, status_vat, "
             "czestotliwosc_jpk, kod_urzedu_skarbowego, nazwa_urzedu, adres_urzedu, "
             "nip_urzedu, wylaczenia_art113, metoda_kasowa, wplaty_ryczaltu, zaliczki_sposob, "
-            "posrednik_art2pkt25b) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "posrednik_art2pkt25b, wczesniejsza_dzialalnosc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 obowiazuje_od.isoformat(),
                 obowiazuje_do.isoformat() if obowiazuje_do else None,
@@ -300,6 +309,7 @@ def _wstaw(
                 wplaty_ryczaltu,
                 zaliczki_sposob,
                 None if posrednik_art2pkt25b is None else int(posrednik_art2pkt25b),
+                None if wczesniejsza_dzialalnosc is None else int(wczesniejsza_dzialalnosc),
             ),
         )
     except sqlite3.IntegrityError as kolizja:
@@ -326,6 +336,7 @@ def zapisz(
     wplaty_ryczaltu: str = "miesieczna",
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
 ) -> int:
     """Zapisuje jeden profil podatkowy i zwraca jego `id`.
 
@@ -351,40 +362,7 @@ def zapisz(
             wplaty_ryczaltu=wplaty_ryczaltu,
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
-        )
-
-
-def _sprawdz_granice_zmiany_metody(
-    *,
-    poprzedni_status: str,
-    nowy_status: str,
-    poprzednia: str,
-    nowa: str,
-    poprzednia_kasowa: bool | None,
-    nowa_kasowa: bool | None,
-    obowiazuje_od: date,
-) -> None:
-    """Zmiana metody JPK (miesięczna ↔ kwartalna) albo metody kasowej między dwoma profilami czynnymi
-    wchodzi tylko od pierwszego dnia kwartału. Art. 99 ust. 3 ustawy o VAT: przejście na
-    kwartalne składa się po zawiadomieniu do 25. dnia drugiego miesiąca kwartału, za
-    który złożona będzie pierwsza deklaracja kwartalna. Powrót na miesięczne od
-    pierwszego miesiąca kwartału wynika z art. 99 ust. 3c–3e i ust. 4. Start w środku
-    kwartału dałby miesiąc z dniami obu metod, więc zmianę odrzucamy przy zapisie.
-    Profil zwolniony albo niezarejestrowany nie ma metody, więc rejestracja w środku
-    kwartału przechodzi."""
-    if poprzedni_status != "czynny" or nowy_status != "czynny":
-        return
-    # Brak odpowiedzi (`None`) i „nie” to ta sama metoda zwykła: zmienia się dopiero „tak”.
-    zmiana_kasowej = bool(poprzednia_kasowa) != bool(nowa_kasowa)
-    if poprzednia == nowa and not zmiana_kasowej:
-        return
-    if obowiazuje_od.month not in (1, 4, 7, 10) or obowiazuje_od.day != 1:
-        co = f"metody JPK ({poprzednia} → {nowa})" if poprzednia != nowa else "metody kasowej"
-        raise NieprawidloweDaneError(
-            f"Zmiana {co} od {obowiazuje_od.isoformat()} "
-            "jest możliwa tylko od pierwszego dnia kwartału (1 stycznia, 1 kwietnia, "
-            "1 lipca albo 1 października), bo art. 99 ust. 3 ustawy o VAT zmienia metodę "
-            "od początku kwartału.", kod="podatki.profil"
+            wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
         )
 
 
@@ -415,6 +393,34 @@ def _sprawdz_zmiane_formy_pit(
         )
 
 
+def _sprawdz_przejscie_na_ryczalt(
+    *,
+    poprzednia: str,
+    nowa: str,
+    obowiazuje_od: date,
+    poczatek_otwartego: date,
+    od_dzialalnosci: date | None,
+) -> None:
+    """Wybór ryczałtu dotyczy roku podatkowego: oświadczenie składa się do 20. dnia miesiąca po miesiącu pierwszego
+    przychodu w roku, a jeśli pierwszy przychód był w grudniu, do końca roku (art. 9 ust. 1 ustawy o zryczałtowanym podatku
+    dochodowym od niektórych przychodów osiąganych przez osoby fizyczne). Przejście ze skali albo liniowego na ryczałt w
+    środku roku dawałoby rok z dwiema formami, więc odmawiamy. Wyjątek: pierwszy profil roku rozpoczęcia działalności,
+    bo jego pierwszy przychód może przypaść później niż dzień startu. Kierunek z ryczałtu na skalę w trakcie roku zostaje."""
+    if poprzednia not in ("liniowy", "skala") or nowa != "ryczalt":
+        return
+    if obowiazuje_od.month == 1 and obowiazuje_od.day == 1:
+        return
+    if od_dzialalnosci is not None and poczatek_otwartego == od_dzialalnosci and obowiazuje_od.year == od_dzialalnosci.year:
+        return
+    raise NieprawidloweDaneError(
+        f"Przejście z {poprzednia} na ryczałt od {obowiazuje_od.isoformat()} jest możliwe tylko od 1 stycznia. "
+        "Wybór ryczałtu obejmuje cały rok podatkowy, a oświadczenie składa się do 20. dnia miesiąca po miesiącu "
+        "pierwszego przychodu w roku (art. 9 ust. 1 ustawy o zryczałtowanym podatku dochodowym od niektórych przychodów "
+        "osiąganych przez osoby fizyczne). Zmianę zaplanuj od 1 stycznia.",
+        kod="podatki.profil.ryczalt_w_trakcie_roku",
+    )
+
+
 def _pierwszy_dzien_kwartalu(dzien: date) -> date:
     return date(dzien.year, (dzien.month - 1) // 3 * 3 + 1, 1)
 
@@ -433,6 +439,51 @@ def _poczatek_serii_kwartalnej(conn: sqlite3.Connection, poczatek_otwartego: dat
         if poprzedni is None or poprzedni[1] != "kwartalna" or poprzedni[2] != "czynny":
             return poczatek
         poczatek = date.fromisoformat(poprzedni[0])
+
+
+def poczatek_serii_kwartalnej_okresu(conn: sqlite3.Connection, okres: str) -> str | None:
+    """`RRRR-MM` pierwszego miesiąca serii kwartalnych profili, do której należy profil obejmujący pierwszy dzień `okres`,
+    albo `None`, gdy ten profil nie jest kwartalny albo go nie ma. Seria zaczyna się od pierwszego kwartału po profilu
+    miesięcznym, a zmiana urzędu w trakcie kwartalnych jej nie przerywa (`_poczatek_serii_kwartalnej`)."""
+    profil = _profil_obejmujacy(conn, date(int(okres[:4]), int(okres[5:7]), 1), 0)
+    if profil is None or profil.czestotliwosc_jpk != "kwartalna":
+        return None
+    return f"{_poczatek_serii_kwartalnej(conn, profil.obowiazuje_od):%Y-%m}"
+
+
+def ostrzezenia_powrotu_na_kwartalne(conn: sqlite3.Connection, *, profil_miesieczny_id: int) -> tuple[str, ...]:
+    """Ostrzeżenie, gdy profil miesięczny został obowiązkowym przejściem (art. 99 ust. 3c–3e), a zmiana wraca na
+    kwartalne. Przepisy: próg załącznika nr 15 wyklucza kwartalne przy przekroczeniu w kwartale i 4 poprzednich (ust. 3a pkt 2);
+    import z art. 33a — 12 miesięcy po ostatnim miesiącu kwartału importu (ust. 4a); brak terminala — 6 miesięcy po
+    ostatnim miesiącu kwartału stwierdzenia (ust. 4b). Program nie zna dat importu ani stwierdzenia, więc ostrzega, nie odmawia.
+    Podstawa jest w dzienniku, bo nie jest polem profilu: bierze się najnowszy wpis z `podstawa_przejscia` tego profilu."""
+    for (dane_po,) in conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE encja = 'profil_podatkowy' AND encja_id = ? "
+        "AND dane_po LIKE '%podstawa_przejscia%' ORDER BY id DESC",
+        (profil_miesieczny_id,),
+    ):
+        podstawa = json.loads(dane_po).get("podstawa_przejscia")
+        if podstawa is None:
+            continue
+        if podstawa == "prog_zal15":
+            return (
+                "Miesięczne rozliczanie weszło z progu załącznika nr 15. Kwartalne wróci tylko wtedy, gdy w tym kwartale "
+                "i w 4 poprzedzających go kwartałach w żadnym miesiącu dostawy z załącznika nr 15 bez VAT nie przekroczą "
+                "50 000 zł (art. 99 ust. 3a pkt 2 ustawy o VAT). Przy JPK_V7K program to sprawdzi.",
+            )
+        if podstawa == "import_33a":
+            return (
+                "Miesięczne rozliczanie weszło z importu (art. 33a). Kwartalne wolno składać najwcześniej po 12 miesiącach "
+                "od ostatniego miesiąca kwartału importu (art. 99 ust. 4a ustawy o VAT). Datę importu sprawdź sam, program jej nie zna.",
+            )
+        if podstawa == "brak_terminala":
+            return (
+                "Miesięczne rozliczanie weszło z braku możliwości zapłaty instrumentem płatniczym (art. 19a Prawa przedsiębiorców). "
+                "Kwartalne wolno składać najwcześniej po 6 miesiącach od ostatniego miesiąca kwartału stwierdzenia "
+                "(art. 99 ust. 4b ustawy o VAT). Datę stwierdzenia sprawdź sam, program jej nie zna.",
+            )
+        return ()
+    return ()
 
 
 def _najwczesniejszy_powrot(conn: sqlite3.Connection, poczatek_otwartego: date) -> date:
@@ -549,7 +600,7 @@ def _sprawdz_granice_sasiadow(
     `wykluczony_id` to profil, który jest korygowany, i nie jest sam sobie sąsiadem."""
     poprzedni = _profil_obejmujacy(conn, obowiazuje_od - timedelta(days=1), wykluczony_id)
     if poprzedni is not None:
-        _sprawdz_granice_zmiany_metody(
+        kartoteka_vat.sprawdz_granice_zmiany_metody(
             poprzedni_status=poprzedni.status_vat,
             nowy_status=status_vat,
             poprzednia=poprzedni.czestotliwosc_jpk,
@@ -572,7 +623,7 @@ def _sprawdz_granice_sasiadow(
     if wiersz is None:
         return
     nastepny = _z_wiersza(wiersz)
-    _sprawdz_granice_zmiany_metody(
+    kartoteka_vat.sprawdz_granice_zmiany_metody(
         poprzedni_status=status_vat,
         nowy_status=nastepny.status_vat,
         poprzednia=czestotliwosc_jpk,
@@ -703,7 +754,7 @@ class ZaplanowanaZmiana:
     pary: tuple[tuple[ProfilPodatkowy, ProfilPodatkowy], ...]
 
 
-def _stan_profili(conn: sqlite3.Connection) -> dict[int, ProfilPodatkowy]:
+def stan_profili(conn: sqlite3.Connection) -> dict[int, ProfilPodatkowy]:
     """Wszystkie profile po id. Stan przed zmianą porównany z tym po niej pokazuje każdy istniejący profil, który
     zmiana ruszyła, także ten, którego nie wskazano wprost (`_ustaw_forme_roku`, domknięcie otwartego)."""
     conn.row_factory = sqlite3.Row
@@ -715,12 +766,12 @@ def zaplanuj_zmiane_z_wynikiem(
     conn: sqlite3.Connection,
     *,
     obowiazuje_od: date,
-    forma_opodatkowania: str,
-    status_vat: str,
-    czestotliwosc_jpk: str,
-    kod_urzedu_skarbowego: str,
-    nazwa_urzedu: str,
-    adres_urzedu: str,
+    forma_opodatkowania: str | None,
+    status_vat: str | None,
+    czestotliwosc_jpk: str | None,
+    kod_urzedu_skarbowego: str | None,
+    nazwa_urzedu: str | None,
+    adres_urzedu: str | None,
     nip_urzedu: str | None = None,
     wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,
@@ -729,6 +780,7 @@ def zaplanuj_zmiane_z_wynikiem(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
     podstawa_przejscia: str | None = None,
     od_dzialalnosci: date | None = None,
 ) -> ZaplanowanaZmiana:
@@ -750,8 +802,10 @@ def zaplanuj_zmiane_z_wynikiem(
     `obowiazuje_od` zostają objęte starym profilem: zmiana nie wpływa na
     dane i rozliczenia zakończonych miesięcy.
 
-    Brak wartości w `nip_urzedu`, `wylaczenia_art113` i `metoda_kasowa` znaczy „bez zmian”: wartość bierze się z profilu,
-    który zmiana zastępuje. Czyszczenie NIP i odpowiedzi o wyłączenia to osobne flagi `wyczysc_*`. `od_dzialalnosci`
+    Brak wartości (`None`) w formie, statusie VAT, częstotliwości, danych urzędu, `nip_urzedu`, `wylaczenia_art113` i
+    `metoda_kasowa` znaczy „bez zmian”: wartość bierze się z profilu, który zmiana zastępuje. Bez takiego profilu brak
+    formy, statusu, częstotliwości albo danych urzędu to odmowa. Czyszczenie NIP i odpowiedzi o wyłączenia to osobne flagi
+    `wyczysc_*`. `od_dzialalnosci`
     (dzień rozpoczęcia działalności z configu) nie pozwala założyć profilu od 1 stycznia sprzed działalności."""
     if wyczysc_nip and nip_urzedu is not None:
         raise NieprawidloweDaneError(
@@ -769,11 +823,23 @@ def zaplanuj_zmiane_z_wynikiem(
             f"{', '.join(PODSTAWY_POWROTU_NA_MIESIECZNE)}.", kod="podatki.profil"
         )
     with transakcja(conn):
-        przed_stan = _stan_profili(conn)
+        przed_stan = stan_profili(conn)
         conn.row_factory = sqlite3.Row
         jan1 = obowiazuje_od.month == 1 and obowiazuje_od.day == 1
         otwarty = _profil_domykany(conn, obowiazuje_od)
         istniejacy = _profil_od_dnia(conn, obowiazuje_od) if jan1 and otwarty is None else None
+        # Brak formy, statusu, częstotliwości i danych urzędu to „bez zmian”: wartość bierze się z profilu, który zmiana
+        # zastępuje albo koryguje. Bez takiego profilu brak wartości to odmowa (`_bez_zmian`).
+        zastepowany_wiersz = otwarty if otwarty is not None else istniejacy
+        zastepowany = None if zastepowany_wiersz is None else _z_wiersza(zastepowany_wiersz)
+        forma_opodatkowania = _bez_zmian(forma_opodatkowania, zastepowany, "forma_opodatkowania", "formę opodatkowania")
+        status_vat = _bez_zmian(status_vat, zastepowany, "status_vat", "status VAT")
+        czestotliwosc_jpk = _bez_zmian(czestotliwosc_jpk, zastepowany, "czestotliwosc_jpk", "częstotliwość JPK")
+        kod_urzedu_skarbowego = _bez_zmian(
+            kod_urzedu_skarbowego, zastepowany, "kod_urzedu_skarbowego", "kod urzędu skarbowego"
+        )
+        nazwa_urzedu = _bez_zmian(nazwa_urzedu, zastepowany, "nazwa_urzedu", "nazwę urzędu")
+        adres_urzedu = _bez_zmian(adres_urzedu, zastepowany, "adres_urzedu", "adres urzędu")
         powrot = (
             otwarty is not None
             and otwarty["czestotliwosc_jpk"] == "kwartalna"
@@ -797,17 +863,23 @@ def zaplanuj_zmiane_z_wynikiem(
         # Brak wartości to „bez zmian”: bierze się z profilu, który zmiana zastępuje albo koryguje. Sposób wpłat
         # obowiązuje cały rok (art. 44 ust. 6c PIT, art. 21 ust. 1b ustawy o ryczałcie), więc zmiana urzędu w środku roku
         # nie może go po cichu przestawić na miesięczny.
-        zastepowany_wiersz = otwarty if otwarty is not None else istniejacy
-        if zastepowany_wiersz is not None:
-            zastepowany = _z_wiersza(zastepowany_wiersz)
+        if zastepowany is not None:
             if nip_urzedu is None and not wyczysc_nip:
                 nip_urzedu = zastepowany.nip_urzedu
             if wylaczenia_art113 is None and not wyczysc_wylaczenia_art113:
                 wylaczenia_art113 = zastepowany.wylaczenia_art113
             # Metoda kasowa wymaga profilu kwartalnego czynnego (art. 99 ust. 2 ustawy o VAT), więc „tak” nie przechodzi
-            # na profil miesięczny ani zwolniony: tam przejęta odpowiedź byłaby odmową zmiany.
+            # na profil miesięczny ani zwolniony. Przejęcie po cichu skasowałoby zapisaną odpowiedź, więc zmiana odmawia
+            # i podatnik wpisuje odpowiedź jawnie.
             kwartalny_czynny = czestotliwosc_jpk == "kwartalna" and status_vat == "czynny"
-            if metoda_kasowa is None and (kwartalny_czynny or not zastepowany.metoda_kasowa):
+            if metoda_kasowa is None and zastepowany.metoda_kasowa and not kwartalny_czynny:
+                raise NieprawidloweDaneError(
+                    "Metoda kasowa „tak” z zastępowanego profilu nie przechodzi na ten profil: działa tylko przy "
+                    "czynnym VAT z kwartalnym JPK (art. 21 ust. 1 ustawy o VAT). Wpisz odpowiedź jawnie: "
+                    "`--metoda-kasowa nie`.",
+                    kod="podatki.profil.metoda_kasowa_zapisana",
+                )
+            if metoda_kasowa is None:
                 metoda_kasowa = zastepowany.metoda_kasowa
         if otwarty is not None:
             if wplaty_ryczaltu is None and forma_opodatkowania == otwarty["forma_opodatkowania"]:
@@ -816,18 +888,31 @@ def zaplanuj_zmiane_z_wynikiem(
                 zaliczki_sposob = otwarty["zaliczki_sposob"]
             if posrednik_art2pkt25b is None and otwarty["posrednik_art2pkt25b"] is not None:
                 posrednik_art2pkt25b = bool(otwarty["posrednik_art2pkt25b"])
+            # Odpowiedź o wcześniejszą działalność dotyczy osoby, nie formy, więc brak odpowiedzi w nowym profilu
+            # zostawia tę z otwartego (jak pośrednik), zamiast po cichu wrócić do „brak odpowiedzi”.
+            if wczesniejsza_dzialalnosc is None and otwarty["wczesniejsza_dzialalnosc"] is not None:
+                wczesniejsza_dzialalnosc = bool(otwarty["wczesniejsza_dzialalnosc"])
             przed = otwarty["zaliczki_sposob"] or "miesieczne"
         wymagaj_odpowiedzi_art113(status_vat, wylaczenia_art113)
         if otwarty is not None:
             dzien_domkniecia = obowiazuje_od - timedelta(days=1)
             poczatek_otwartego = date.fromisoformat(otwarty["obowiazuje_od"])
             if dzien_domkniecia < poczatek_otwartego:
+                if obowiazuje_od == poczatek_otwartego:
+                    rada = (
+                        "Zmiana od dnia początku tego profilu poprawia jego dane w miejscu: "
+                        f"{_JAK_POPRAWIC_PROFIL}, z podstawą przejścia, jeśli dotyczy."
+                    )
+                else:
+                    rada = (
+                        "Popraw nie zmienia początku profilu, tylko jego dane, więc błędnej daty "
+                        "nie naprawi: nowy profil zaplanuj od późniejszej daty."
+                    )
                 raise NieprawidloweDaneError(
                     f"Nowy profil od {obowiazuje_od.isoformat()} zaczynałby się przed "
                     f"albo w dniu rozpoczęcia bieżącego profilu "
                     f"({poczatek_otwartego.isoformat()}) — data początku nowego profilu "
-                    f"musi być późniejsza. Popraw nie zmienia początku profilu, tylko jego dane, więc błędnej daty "
-                    "nie naprawi: nowy profil zaplanuj od późniejszej daty.",
+                    f"musi być późniejsza. {rada}",
                     kod="podatki.profil",
                 )
             _sprawdz_zmiane_formy_pit(
@@ -835,10 +920,17 @@ def zaplanuj_zmiane_z_wynikiem(
                 nowa=forma_opodatkowania,
                 obowiazuje_od=obowiazuje_od,
             )
+            _sprawdz_przejscie_na_ryczalt(
+                poprzednia=otwarty["forma_opodatkowania"],
+                nowa=forma_opodatkowania,
+                obowiazuje_od=obowiazuje_od,
+                poczatek_otwartego=poczatek_otwartego,
+                od_dzialalnosci=od_dzialalnosci,
+            )
             if powrot:
                 # Data w środku kwartału nie wchodzi z żadnej podstawy, więc odmowa o granicy kwartału idzie
                 # przed odmową o czterech kwartałach. Pozostałe zmiany sprawdza `_wstaw` z oboma sąsiadami.
-                _sprawdz_granice_zmiany_metody(
+                kartoteka_vat.sprawdz_granice_zmiany_metody(
                     poprzedni_status=otwarty["status_vat"],
                     nowy_status=status_vat,
                     poprzednia=otwarty["czestotliwosc_jpk"],
@@ -895,6 +987,7 @@ def zaplanuj_zmiane_z_wynikiem(
                 wplaty_ryczaltu=wplaty_ryczaltu,
                 zaliczki_sposob=zaliczki_sposob,
                 posrednik_art2pkt25b=posrednik_art2pkt25b,
+                wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
                 podstawa_przejscia=podstawa_przejscia,
             )
             _sprawdz_zaliczki_uproszczone(
@@ -945,6 +1038,7 @@ def zaplanuj_zmiane_z_wynikiem(
                 wplaty_ryczaltu=wplaty_ryczaltu,
                 zaliczki_sposob=zaliczki_sposob,
                 posrednik_art2pkt25b=posrednik_art2pkt25b,
+                wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
             )
             if otwarty is not None:
                 # Nowy profil przejmuje ogon otwartego (albo zamkniętego z poprzedniego roku) od `obowiazuje_od`. Dane
@@ -970,7 +1064,7 @@ def zaplanuj_zmiane_z_wynikiem(
                 forma=forma_opodatkowania,
                 od_dzialalnosci=od_dzialalnosci,
             )
-        po_stan = _stan_profili(conn)
+        po_stan = stan_profili(conn)
     pary = tuple(
         (przed, po_stan[id_])
         for id_, przed in przed_stan.items()
@@ -988,12 +1082,12 @@ def zaplanuj_zmiane(
     conn: sqlite3.Connection,
     *,
     obowiazuje_od: date,
-    forma_opodatkowania: str,
-    status_vat: str,
-    czestotliwosc_jpk: str,
-    kod_urzedu_skarbowego: str,
-    nazwa_urzedu: str,
-    adres_urzedu: str,
+    forma_opodatkowania: str | None,
+    status_vat: str | None,
+    czestotliwosc_jpk: str | None,
+    kod_urzedu_skarbowego: str | None,
+    nazwa_urzedu: str | None,
+    adres_urzedu: str | None,
     nip_urzedu: str | None = None,
     wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,
@@ -1002,6 +1096,7 @@ def zaplanuj_zmiane(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
     podstawa_przejscia: str | None = None,
     od_dzialalnosci: date | None = None,
 ) -> int:
@@ -1024,6 +1119,7 @@ def zaplanuj_zmiane(
         wplaty_ryczaltu=wplaty_ryczaltu,
         zaliczki_sposob=zaliczki_sposob,
         posrednik_art2pkt25b=posrednik_art2pkt25b,
+        wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
         podstawa_przejscia=podstawa_przejscia,
         od_dzialalnosci=od_dzialalnosci,
     ).profil.id
@@ -1139,16 +1235,32 @@ def wymagaj_odpowiedzi_art113(status_vat: str, wylaczenia_art113: tuple[str, ...
         )
 
 
+def _bez_zmian(
+    wartosc: str | None, zapisany: ProfilPodatkowy | None, pole: str, opis: str
+) -> str:
+    """Brak wartości (`None`) w korekcie albo zmianie znaczy „bez zmian”: bierze się ją z zapisanego profilu
+    (`pole`). Bez zapisanego profilu nie ma skąd jej wziąć, więc brak wartości to odmowa, a nie wartość domyślna."""
+    if wartosc is not None:
+        return wartosc
+    if zapisany is None:
+        raise NieprawidloweDaneError(
+            f"Nie podano: {opis}. Nie ma zapisanego profilu, z którego by ją wziąć; załóż profil poleceniem "
+            "`podatki profil zapisz`, który podaje wszystkie pola.",
+            kod="podatki.profil",
+        )
+    return str(getattr(zapisany, pole))
+
+
 def _popraw_wiersz(
     conn: sqlite3.Connection,
     *,
     profil_id: int,
-    forma_opodatkowania: str,
-    status_vat: str,
-    czestotliwosc_jpk: str,
-    kod_urzedu_skarbowego: str,
-    nazwa_urzedu: str,
-    adres_urzedu: str,
+    forma_opodatkowania: str | None,
+    status_vat: str | None,
+    czestotliwosc_jpk: str | None,
+    kod_urzedu_skarbowego: str | None,
+    nazwa_urzedu: str | None,
+    adres_urzedu: str | None,
     nip_urzedu: str | None = None,
     wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,
@@ -1157,26 +1269,37 @@ def _popraw_wiersz(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
     podstawa_przejscia: str | None = None,
 ) -> tuple[ProfilPodatkowy, ProfilPodatkowy]:
     """Korekta błędnie wpisanego profilu W MIEJSCU: ten sam wiersz, ten sam okres obowiązywania.
     Zwraca (przed, po), żeby wołający wpisał oba stany do dziennika.
 
-    Brak wartości zostawia zapisaną: pusty NIP, brak `wylaczenia_art113`, brak `metoda_kasowa` i brak
-    `wplaty_ryczaltu`, `zaliczki_sposob`, `posrednik_art2pkt25b`. Wyczyszczenie NIP i odpowiedzi o wyłączenia
+    Brak wartości (`None`) zostawia zapisaną: forma, status VAT, częstotliwość JPK, dane urzędu, pusty NIP, brak
+    `wylaczenia_art113`, brak `metoda_kasowa` i brak
+    `wplaty_ryczaltu`, `zaliczki_sposob`, `posrednik_art2pkt25b`, `wczesniejsza_dzialalnosc`. Wyczyszczenie NIP i odpowiedzi o wyłączenia
     to osobne, jawne flagi `wyczysc_*`. Metodę kasową przyjmuje się tylko wtedy, gdy zapisanej jeszcze nie ma;
     jej zmianę robi wyłącznie `ustaw_metode_kasowa`. Sprawdza ją razem z nowymi wartościami: zmiana na
     miesięczny JPK przy odpowiedzi „tak” jest odmową.
 
     Odmawia, gdy za okres profilu złożono plik z danymi, które korekta zmienia (`_sprawdz_zlozone_przed_zmiana`):
-    złożony plik zostaje, a jego liczb program nie przelicza po cichu. Zmiana samej formy liniowy↔skala blokuje
-    tylko złożone zeznanie roczne, bo forma nie wchodzi do JPK_V7.
+    złożony plik zostaje, a jego liczb program nie przelicza po cichu. Zmiana samej formy liniowy↔skala albo samego
+    sposobu zaliczek blokuje tylko złożone zeznanie roczne, bo te pola nie wchodzą do JPK_V7. Odpowiedź o wcześniejszej działalności nie wchodzi
+    do żadnego złożonego pliku, więc korekta, która zmienia tylko ją, przechodzi także po złożeniu.
     Nie sprawdza roku jako całości: to robi `popraw` i `zaplanuj_zmiane` po zapisie (`_sprawdz_jedna_forma_roku`).
 
     Zgodność sposobu zaliczek uproszczonych z pozostałymi profilami roku nie odmawia korekty: zapisany stan i tak
     może się z nimi rozjechać, więc wołający pyta `sprzeczne_z_profilem` i ostrzega."""
     with transakcja(conn):
         przed = _wczytaj(conn, profil_id)
+        forma_opodatkowania = _bez_zmian(forma_opodatkowania, przed, "forma_opodatkowania", "formę opodatkowania")
+        status_vat = _bez_zmian(status_vat, przed, "status_vat", "status VAT")
+        czestotliwosc_jpk = _bez_zmian(czestotliwosc_jpk, przed, "czestotliwosc_jpk", "częstotliwość JPK")
+        kod_urzedu_skarbowego = _bez_zmian(
+            kod_urzedu_skarbowego, przed, "kod_urzedu_skarbowego", "kod urzędu skarbowego"
+        )
+        nazwa_urzedu = _bez_zmian(nazwa_urzedu, przed, "nazwa_urzedu", "nazwę urzędu")
+        adres_urzedu = _bez_zmian(adres_urzedu, przed, "adres_urzedu", "adres urzędu")
         nip = (nip_urzedu or "").strip() or None
         if wyczysc_nip and nip is not None:
             raise NieprawidloweDaneError(
@@ -1231,23 +1354,46 @@ def _popraw_wiersz(
                 metoda_kasowa_otwartego=False,
                 podstawa=podstawa_przejscia,
             )
-        wymagaj_odpowiedzi_art113(status_vat, nowe_wylaczenia)
         wplaty = przed.wplaty_ryczaltu if wplaty_ryczaltu is None else wplaty_ryczaltu
         zaliczki = przed.zaliczki_sposob if zaliczki_sposob is None else zaliczki_sposob
         wplaty, zaliczki = _pola_zalezne_od_formy(przed.forma_opodatkowania, forma_opodatkowania, wplaty, zaliczki)
         posrednik = przed.posrednik_art2pkt25b if posrednik_art2pkt25b is None else posrednik_art2pkt25b
-        _sprawdz_pola(
+        wczesniejsza = (
+            przed.wczesniejsza_dzialalnosc if wczesniejsza_dzialalnosc is None else wczesniejsza_dzialalnosc
+        )
+        po_zmianie_pol = replace(
+            przed,
             forma_opodatkowania=forma_opodatkowania,
             status_vat=status_vat,
             czestotliwosc_jpk=czestotliwosc_jpk,
-            kod_urzedu_skarbowego=kod_urzedu_skarbowego,
-            nazwa_urzedu=nazwa_urzedu,
-            adres_urzedu=adres_urzedu,
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego.strip(),
+            nazwa_urzedu=nazwa_urzedu.strip(),
+            adres_urzedu=adres_urzedu.strip(),
+            nip_urzedu=nowy_nip,
+            wylaczenia_art113=None if nowe_wylaczenia is None else tuple(sorted(set(nowe_wylaczenia))),
             metoda_kasowa=nowa_metoda,
-            wylaczenia_art113=nowe_wylaczenia,
             wplaty_ryczaltu=wplaty,
             zaliczki_sposob=zaliczki,
+            posrednik_art2pkt25b=posrednik,
         )
+        # Korekta, która zmienia tylko odpowiedź o wcześniejszej działalności, nie rusza żadnego innego pola. Wiersz
+        # sprzed tej odpowiedzi może mieć puste wyłączenia art. 113 albo metodę kasową, których korekta nie zmienia,
+        # więc ich brak nie blokuje zapisu samej odpowiedzi. Każda inna zmiana sprawdza cały profil jak dotąd.
+        tylko_odpowiedz = wczesniejsza != przed.wczesniejsza_dzialalnosc and po_zmianie_pol == przed
+        if not tylko_odpowiedz:
+            wymagaj_odpowiedzi_art113(status_vat, nowe_wylaczenia)
+            _sprawdz_pola(
+                forma_opodatkowania=forma_opodatkowania,
+                status_vat=status_vat,
+                czestotliwosc_jpk=czestotliwosc_jpk,
+                kod_urzedu_skarbowego=kod_urzedu_skarbowego,
+                nazwa_urzedu=nazwa_urzedu,
+                adres_urzedu=adres_urzedu,
+                metoda_kasowa=nowa_metoda,
+                wylaczenia_art113=nowe_wylaczenia,
+                wplaty_ryczaltu=wplaty,
+                zaliczki_sposob=zaliczki,
+            )
         _sprawdz_granice_sasiadow(
             conn,
             obowiazuje_od=przed.obowiazuje_od,
@@ -1260,8 +1406,8 @@ def _popraw_wiersz(
         conn.execute(
             "UPDATE profil_podatkowy SET forma_opodatkowania = ?, status_vat = ?, czestotliwosc_jpk = ?, "
             "kod_urzedu_skarbowego = ?, nazwa_urzedu = ?, adres_urzedu = ?, nip_urzedu = ?, "
-            "wylaczenia_art113 = ?, metoda_kasowa = ?, wplaty_ryczaltu = ?, zaliczki_sposob = ?, posrednik_art2pkt25b = ? "
-            "WHERE id = ?",
+            "wylaczenia_art113 = ?, metoda_kasowa = ?, wplaty_ryczaltu = ?, zaliczki_sposob = ?, posrednik_art2pkt25b = ?, "
+            "wczesniejsza_dzialalnosc = ? WHERE id = ?",
             (
                 forma_opodatkowania,
                 status_vat,
@@ -1275,6 +1421,7 @@ def _popraw_wiersz(
                 wplaty,
                 zaliczki,
                 None if posrednik is None else int(posrednik),
+                None if wczesniejsza is None else int(wczesniejsza),
                 profil_id,
             ),
         )
@@ -1292,12 +1439,12 @@ def popraw(
     conn: sqlite3.Connection,
     *,
     profil_id: int,
-    forma_opodatkowania: str,
-    status_vat: str,
-    czestotliwosc_jpk: str,
-    kod_urzedu_skarbowego: str,
-    nazwa_urzedu: str,
-    adres_urzedu: str,
+    forma_opodatkowania: str | None,
+    status_vat: str | None,
+    czestotliwosc_jpk: str | None,
+    kod_urzedu_skarbowego: str | None,
+    nazwa_urzedu: str | None,
+    adres_urzedu: str | None,
     nip_urzedu: str | None = None,
     wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,
@@ -1306,6 +1453,7 @@ def popraw(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
     podstawa_przejscia: str | None = None,
     od_dzialalnosci: date | None = None,
 ) -> tuple[ProfilPodatkowy, ProfilPodatkowy]:
@@ -1329,9 +1477,11 @@ def popraw(
             wplaty_ryczaltu=wplaty_ryczaltu,
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
+            wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
             podstawa_przejscia=podstawa_przejscia,
         )
         if przed.forma_opodatkowania != po.forma_opodatkowania:
+            _ustaw_forme_roku_rozpoczecia(conn, po=po, od_dzialalnosci=od_dzialalnosci)
             _sprawdz_jedna_forma_roku(
                 conn,
                 od=po.obowiazuje_od,
@@ -1340,6 +1490,36 @@ def popraw(
                 od_dzialalnosci=od_dzialalnosci,
             )
     return przed, po
+
+
+def _ustaw_forme_roku_rozpoczecia(
+    conn: sqlite3.Connection, *, po: ProfilPodatkowy, od_dzialalnosci: date | None
+) -> None:
+    """Rok, w którym działalność zaczęła się w środku roku, nie zaczyna się 1 stycznia, więc zmiany od 1 stycznia dla niego
+    nie ma. Gdy `popraw` zmienia liniowy na skalę albo odwrotnie w takim roku, forma obowiązuje cały rok: każdy
+    nieryczałtowy profil tego roku dostaje nową formę, jak przy zmianie od 1 stycznia (`_ustaw_forme_roku`). Ten sam lock:
+    złożony plik za okres profilu odmawia i cofa korektę. Ryczałt i kolejne lata zostają bez zmian."""
+    if od_dzialalnosci is None or od_dzialalnosci == date(od_dzialalnosci.year, 1, 1):
+        return
+    if po.forma_opodatkowania not in ("liniowy", "skala"):
+        return
+    rok = od_dzialalnosci.year
+    if po.obowiazuje_od.year > rok or (po.obowiazuje_do is not None and po.obowiazuje_do.year < rok):
+        return
+    _ustaw_forme_roku(conn, rok=rok, forma=po.forma_opodatkowania, pomijany_id=po.id)
+
+
+def zmienione_profile(
+    conn: sqlite3.Connection, przed_stan: dict[int, ProfilPodatkowy], *, pomijany_id: int
+) -> tuple[tuple[ProfilPodatkowy, ProfilPodatkowy], ...]:
+    """Pary (przed, po) profili, które korekta przestawiła poza wskazanym `pomijany_id` (np. forma całego roku przez
+    `_ustaw_forme_roku`). Stan przed bierze się z `stan_profili` sprzed korekty."""
+    po_stan = stan_profili(conn)
+    return tuple(
+        (przed, po_stan[id_])
+        for id_, przed in przed_stan.items()
+        if id_ != pomijany_id and id_ in po_stan and po_stan[id_] != przed
+    )
 
 
 def _tylko_forma(przed: ProfilPodatkowy, po: ProfilPodatkowy) -> bool:
@@ -1358,14 +1538,28 @@ def _tylko_forma(przed: ProfilPodatkowy, po: ProfilPodatkowy) -> bool:
     return zalezne == po
 
 
+def _tylko_zaliczki(przed: ProfilPodatkowy, po: ProfilPodatkowy) -> bool:
+    """Czy zmiana rusza tylko sposób zaliczek PIT (art. 44 ustawy o PIT). Ten sposób nie wchodzi do JPK_V7, więc
+    blokuje go wyłącznie złożone zeznanie roczne za lata profilu, tak jak formę. Każde inne pole wraca do pełnego
+    sprawdzenia."""
+    if przed.zaliczki_sposob == po.zaliczki_sposob:
+        return False
+    return replace(przed, id=po.id, zaliczki_sposob=po.zaliczki_sposob) == po
+
+
 def _sprawdz_zlozone_przed_zmiana(
     conn: sqlite3.Connection, *, przed: ProfilPodatkowy, po: ProfilPodatkowy, przejscie_od: date | None = None
 ) -> None:
-    """Odmowa zmiany profilu, za którego okres złożono już plik z jego danymi. Zmiana samej formy blokuje tylko
-    złożone zeznanie roczne; każda inna zmiana (status VAT, częstotliwość, urząd, pozostałe dane) blokuje też JPK.
+    """Odmowa zmiany profilu, za którego okres złożono już plik z jego danymi. Zmiana samej formy albo samego sposobu
+    zaliczek blokuje tylko złożone zeznanie roczne; każda inna zmiana (status VAT, częstotliwość, urząd, pozostałe
+    dane) blokuje też JPK.
     `przejscie_od` to obowiązkowe przejście na miesięczne: JPK_V7K za kwartał tego dnia wtedy nie odmawia (`zlozony_okres_profilu`).
+    Odpowiedź o wcześniejszej działalności nie wchodzi do żadnego złożonego pliku, więc jej zmiana się nie liczy.
     Wołający sprawdza to po zapisie, więc odmowa cofa zmianę."""
-    if _tylko_forma(przed, po):
+    po = replace(po, wczesniejsza_dzialalnosc=przed.wczesniejsza_dzialalnosc)
+    if po == przed:
+        return
+    if _tylko_forma(przed, po) or _tylko_zaliczki(przed, po):
         zlozony = zlozone_zeznanie_rocznego(conn, przed)
     else:
         zlozony = zlozony_okres_profilu(conn, przed, przejscie_od=przejscie_od)
@@ -1499,6 +1693,7 @@ def pola_do_dziennika(profil: ProfilPodatkowy) -> dict[str, object]:
         "wplaty_ryczaltu": profil.wplaty_ryczaltu,
         "zaliczki_sposob": profil.zaliczki_sposob,
         "posrednik_art2pkt25b": profil.posrednik_art2pkt25b,
+        "wczesniejsza_dzialalnosc": profil.wczesniejsza_dzialalnosc,
     }
 
 
@@ -1538,10 +1733,19 @@ def etykieta_metody_kasowej(metoda: bool | None) -> str:
     return "tak" if metoda else "nie"
 
 
-def komunikat_metody_kasowej(metoda: bool | None) -> str | None:
-    """Zdanie odmowy dla `metoda_kasowa_w_dniach`; `None`, gdy metoda nie blokuje."""
+def komunikat_metody_kasowej(conn: sqlite3.Connection, metoda: bool | None) -> str | None:
+    """Zdanie odmowy dla `metoda_kasowa_w_dniach`; `None`, gdy metoda nie blokuje. Brak odpowiedzi z kartoteki
+    spółki wskazuje wpis `vat-spolki popraw` i ekran „VAT i JPK”, bo spółka nie ma profilu podatkowego."""
     if metoda is True:
         return TEKST_METODA_KASOWA_TAK
+    if metoda is None and kartoteka_vat.z_kartoteki_spolki(conn):
+        return (
+            "Nie wiadomo, czy podatnik rozlicza się metodą kasową (art. 21 ust. 1 ustawy o VAT): "
+            "kartoteka statusu VAT spółki nie ma tej odpowiedzi. Wpisz ją poleceniem "
+            "`vat-spolki popraw --od <początek wpisu> --status-vat czynny --podstawa <podstawa> "
+            "--czestotliwosc-jpk miesieczna|kwartalna --metoda-kasowa tak|nie --powod <powód>` "
+            "albo na ekranie „VAT i JPK”."
+        )
     if metoda is None:
         return (
             "Nie wiadomo, czy podatnik rozlicza się metodą kasową (art. 21 ust. 1 ustawy o VAT): "
@@ -2038,6 +2242,16 @@ def jpk_kwartalny(
         # Miesiąc bez dnia czynnego bierze metodę z kwartału: deklaracja kwartalna składa się
         # w jego 3. miesiącu (art. 99 ust. 2 i 3 ustawy o VAT).
         metody = _metody_czynnych_dni(conn, _dni_kwartalu_jpk(okres, od_dzialalnosci))
+    if metody is None or len(metody) != 1:
+        return None
+    return metody == {"kwartalna"}
+
+
+def jpk_kwartalny_na_dzien(conn: sqlite3.Connection, dzien: date) -> bool | None:
+    """Metoda JPK z profilu czynnego w `dzien`: `True` — kwartalna, `False` — miesięczna, `None` — brak profilu
+    albo dzień nieczynny. Po zakończeniu działalności profil kończy się jej datą, więc za miesiąc 3 kwartału metodę
+    bierze się z ostatniego dnia działalności (`zaleglosci`), a nie z miesiąca, którego już nie obejmuje."""
+    metody = _metody_czynnych_dni(conn, (dzien,))
     if metody is None or len(metody) != 1:
         return None
     return metody == {"kwartalna"}

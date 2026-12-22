@@ -97,7 +97,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.maly_podatnik import KursMalego
-from eliczydlo.podatki.zaliczki_sposob import PodstawaUproszczona
+from eliczydlo.podatki.zaliczki_sposob import PYTANIE_WCZESNIEJSZA_DZIALALNOSC, PodstawaUproszczona
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.podatki.urzedy import WpisUrzedu
 from eliczydlo.uslugi.maly_podatnik import zdanie_kursu
@@ -123,6 +123,8 @@ _POL_KURS = "profile_podatkowe_kurs_malego"
 _POL_PODSTAWA = "profile_podatkowe_podstawa_uproszczona"
 _POL_KURS_ODCZYT = "profile_podatkowe_kurs_odczyt"
 _POL_PODSTAWA_ODCZYT = "profile_podatkowe_podstawa_odczyt"
+_POL_PRZYCHOD = "profile_podatkowe_przychod_malego"
+_POL_PRZYCHOD_ODCZYT = "profile_podatkowe_przychod_odczyt"
 _POL_ZEROWA = "profile_podatkowe_zerowa_sprzedaz"
 _POL_ZEROWA_COFNIJ = "profile_podatkowe_zerowa_sprzedaz_cofnij"
 _POL_KASOWE_ZAWIESZENIA = "profile_podatkowe_kasowe_zawieszenia"
@@ -186,6 +188,16 @@ def _wypelnij_combo(combo: QComboBox, wartosci: tuple[tuple[str, str], ...]) -> 
         combo.addItem(etykieta, userData=wartosc)
 
 
+def _ustaw_wybor_startowy(combo: QComboBox, *, bez_zmian: bool) -> None:
+    """Start bez wyboru. Przy zmianie profilu pierwsza pozycja to „bez zmian” z pustą wartością: usługa bierze wtedy
+    wartość z zastępowanego profilu. Program nie zgaduje wartości, której człowiek nie wybrał."""
+    if bez_zmian:
+        combo.insertItem(0, "— bez zmian —", userData="")
+        combo.setCurrentIndex(0)
+    else:
+        combo.setCurrentIndex(-1)
+
+
 class _ProfilDialog(QDialog):
     """Formularz siedmiu pól obowiązkowych plus opcjonalny `nip_urzedu` i
     odpowiedź o wyłączenia z art. 113 ust. 13 (tylko przy zwolnieniu) — WSPÓLNY dla „+ Dodaj profil" i „Zaplanuj zmianę
@@ -208,6 +220,8 @@ class _ProfilDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(tytul)
         self._korekta = korekta
+        # Zaplanowanie zmiany: forma, status VAT, JPK, urząd i jego dane mogą zostać „bez zmian”.
+        self._bez_zmian = zmiana and korekta is None
 
         # Początek profilu nie ma daty domyślnej: dzisiejsza data zmieniłaby skutek profilu bez wpisu człowieka.
         self._obowiazuje_od = QLineEdit()
@@ -217,15 +231,15 @@ class _ProfilDialog(QDialog):
         # (zaliczka PIT i składka zdrowotna zależą od nich). Ten sam kształt co w CLI, gdzie są wymagane.
         self._forma = QComboBox()
         _wypelnij_combo(self._forma, _formy_opodatkowania(date.today()))
-        self._forma.setCurrentIndex(-1)
+        _ustaw_wybor_startowy(self._forma, bez_zmian=self._bez_zmian)
 
         self._status_vat = QComboBox()
         _wypelnij_combo(self._status_vat, _STATUSY_VAT)
-        self._status_vat.setCurrentIndex(-1)
+        _ustaw_wybor_startowy(self._status_vat, bez_zmian=self._bez_zmian)
 
         self._czestotliwosc_jpk = QComboBox()
         _wypelnij_combo(self._czestotliwosc_jpk, _CZESTOTLIWOSCI_JPK)
-        self._czestotliwosc_jpk.setCurrentIndex(-1)
+        _ustaw_wybor_startowy(self._czestotliwosc_jpk, bez_zmian=self._bez_zmian)
         self._wplaty_ryczaltu = QComboBox()
         _wypelnij_combo(self._wplaty_ryczaltu, _WPLATY_RYCZALTU)
 
@@ -239,6 +253,9 @@ class _ProfilDialog(QDialog):
         self._posrednik = QComboBox()
         _wypelnij_combo(self._posrednik, _TAK_NIE)
         self._posrednik.setCurrentIndex(-1)
+        self._wczesniejsza_dzialalnosc = QComboBox()
+        _wypelnij_combo(self._wczesniejsza_dzialalnosc, _TAK_NIE)
+        self._wczesniejsza_dzialalnosc.setCurrentIndex(-1)
         # Podstawa powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–5 ustawy o VAT). Pole ma sens tylko
         # przy zaplanowaniu zmiany; w „Dodaj profil” zostaje puste i nie trafia do zapisu.
         self._podstawa_przejscia = QComboBox()
@@ -248,7 +265,12 @@ class _ProfilDialog(QDialog):
         if zmiana:
             # Przy zmianie profilu brak wyboru zostawia obecną odpowiedź.
             self._wplaty_ryczaltu.setCurrentIndex(-1)
-            for pole in (self._wplaty_ryczaltu, self._zaliczki_sposob, self._posrednik):
+            for pole in (
+                self._wplaty_ryczaltu,
+                self._zaliczki_sposob,
+                self._posrednik,
+                self._wczesniejsza_dzialalnosc,
+            ):
                 pole.setPlaceholderText("bez zmian")
 
         # Kod wybierany z WYKAZU (lista zamiast wpisywania), początkowo bez
@@ -259,7 +281,7 @@ class _ProfilDialog(QDialog):
         for wpis in wykaz_urzedow:
             self._kod_urzedu.addItem(f"{wpis.kod} — {wpis.nazwa}", userData=wpis.kod)
             self._nazwy_urzedow[wpis.kod] = wpis.nazwa
-        self._kod_urzedu.setCurrentIndex(-1)
+        _ustaw_wybor_startowy(self._kod_urzedu, bez_zmian=self._bez_zmian)
         self._kod_urzedu.currentIndexChanged.connect(self._kod_urzedu_zmieniony)
         self._nazwa_urzedu = QLineEdit()
         self._adres_urzedu = QLineEdit()
@@ -285,6 +307,10 @@ class _ProfilDialog(QDialog):
         uklad_formularza.addRow(
             "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, 45 000 euro):", self._posrednik
         )
+        # Pytanie ma ok. 260 znaków: etykieta zawija się w szerokości okna, zamiast rozciągać okno poza ekran.
+        etykieta_wczesniejsza = QLabel(f"{PYTANIE_WCZESNIEJSZA_DZIALALNOSC}:")
+        etykieta_wczesniejsza.setWordWrap(True)
+        uklad_formularza.addRow(etykieta_wczesniejsza, self._wczesniejsza_dzialalnosc)
         if zmiana or korekta is not None:
             uklad_formularza.addRow("Podstawa przejścia (powrót z kwartalnych na miesięczne):", self._podstawa_przejscia)
         uklad_formularza.addRow("Kod urzędu skarbowego:", self._kod_urzedu)
@@ -343,10 +369,16 @@ class _ProfilDialog(QDialog):
             self._metoda_kasowa,
             None if profil.metoda_kasowa is None else ("tak" if profil.metoda_kasowa else "nie"),
         )
+        ustaw(
+            self._wczesniejsza_dzialalnosc,
+            None
+            if profil.wczesniejsza_dzialalnosc is None
+            else ("tak" if profil.wczesniejsza_dzialalnosc else "nie"),
+        )
 
     def _sprobuj_zaakceptowac(self) -> None:
-        # Trzy pola wolnotekstowe urzędu są obowiązkowe (CLI je wymusza
-        # jako `required=True`); walidacja tutaj jest
+        # Dane urzędu są obowiązkowe przy zakładaniu profilu; przy zmianie pusty wybór to „bez zmian” (pusta wartość).
+        # Walidacja tutaj jest
         # WYŁĄCZNIE „niepuste", ta sama reguła co po stronie CLI —
         # `uslugi.podatki.zapisz_profil_podatkowy` i tak by odmówiła
         # pustego napisu w bazie w sposób mniej czytelny niż komunikat
@@ -361,11 +393,11 @@ class _ProfilDialog(QDialog):
             brakujace.append("status VAT")
         if self._czestotliwosc_jpk.currentData() is None:
             brakujace.append("częstotliwość JPK")
-        if not self.kod_urzedu_skarbowego():
+        if not self.kod_urzedu_skarbowego() and not self._bez_zmian:
             brakujace.append("kod urzędu skarbowego")
-        if not self._nazwa_urzedu.text().strip():
+        if not self._nazwa_urzedu.text().strip() and not self._bez_zmian:
             brakujace.append("nazwa urzędu")
-        if not self._adres_urzedu.text().strip():
+        if not self._adres_urzedu.text().strip() and not self._bez_zmian:
             brakujace.append("adres urzędu")
         if self._korekta is None and self._czestotliwosc_jpk.currentData() == "kwartalna" and self._metoda_kasowa.currentData() is None:
             brakujace.append("metoda kasowa (art. 21, przy kwartalnym JPK)")
@@ -413,6 +445,11 @@ class _ProfilDialog(QDialog):
     def posrednik(self) -> bool | None:
         # `None` = brak odpowiedzi; limit 2 000 000 euro obowiązuje jak dotychczas.
         wybor = self._posrednik.currentData()
+        return None if wybor is None else wybor == "tak"
+
+    def wczesniejsza_dzialalnosc(self) -> bool | None:
+        # `None` = brak odpowiedzi; bez niej zaliczki kwartalne w roku startu nie przysługują (poza małym podatnikiem).
+        wybor = self._wczesniejsza_dzialalnosc.currentData()
         return None if wybor is None else wybor == "tak"
 
     def metoda_kasowa(self) -> bool | None:
@@ -651,6 +688,10 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_kurs_odczyt.clicked.connect(self._pokaz_kurs)
         self._przycisk_podstawa_odczyt = QPushButton("Pokaż podstawę zaliczek…")
         self._przycisk_podstawa_odczyt.clicked.connect(self._pokaz_podstawe)
+        self._przycisk_przychod = QPushButton("Przychód małego podatnika…")
+        self._przycisk_przychod.clicked.connect(self._zapisz_przychod)
+        self._przycisk_przychod_odczyt = QPushButton("Pokaż przychód małego podatnika…")
+        self._przycisk_przychod_odczyt.clicked.connect(self._pokaz_przychod)
         self._przycisk_kasowe_zawieszenia = QPushButton("Metoda kasowa okresu…")
         self._przycisk_kasowe_zawieszenia.clicked.connect(self._ustaw_kasowe_zawieszenia)
         self._przycisk_podmiot_powiazany = QPushButton("Podmiot powiązany kontrahenta…")
@@ -671,6 +712,8 @@ class EkranProfilePodatkowe(QWidget):
         pasek_akcji.addWidget(self._przycisk_podstawa)
         pasek_akcji.addWidget(self._przycisk_kurs_odczyt)
         pasek_akcji.addWidget(self._przycisk_podstawa_odczyt)
+        pasek_akcji.addWidget(self._przycisk_przychod)
+        pasek_akcji.addWidget(self._przycisk_przychod_odczyt)
         pasek_akcji.addWidget(self._przycisk_podmiot_powiazany)
         pasek_akcji.addWidget(self._przycisk_zerowa)
         pasek_akcji.addWidget(self._przycisk_zerowa_cofnij)
@@ -752,6 +795,8 @@ class EkranProfilePodatkowe(QWidget):
             _POL_PODSTAWA_ODCZYT,
             _POL_KURS,
             _POL_PODSTAWA,
+            _POL_PRZYCHOD,
+            _POL_PRZYCHOD_ODCZYT,
             _POL_PODMIOT_POWIAZANY,
             _POL_ZEROWA,
             _POL_ZEROWA_COFNIJ,
@@ -814,7 +859,7 @@ class EkranProfilePodatkowe(QWidget):
             self._pokaz_dane(wynik)  # type: ignore[arg-type]
         elif id_polecenia in (_POL_DODAJ, _POL_ZAPLANUJ, _POL_POPRAW):
             self._ustaw_zajety(False)
-            # Zmiany wylicza usługa i niesie je tylko zaplanowanie; okno pokazuje je razem z ostrzeżeniami.
+            # Zmiany wylicza usługa: niesie je zaplanowanie i korekta, gdy przestawia formę roku. Okno pokazuje je razem z ostrzeżeniami.
             if wynik.ostrzezenia:  # type: ignore[attr-defined]
                 QMessageBox.warning(
                     self,
@@ -874,6 +919,21 @@ class EkranProfilePodatkowe(QWidget):
                 "Podstawa zaliczek uproszczonych",
                 f"Zapisano podstawę zaliczek uproszczonych za {wynik.rok_podatkowy} r.",
             )
+        elif id_polecenia == _POL_PRZYCHOD:
+            self._ustaw_zajety(False)
+            assert wynik is not None
+            # Ten sam tekst co `maly-podatnik przychod zapisz` w CLI: do limitu wchodzi większa z kwot.
+            kwota = format(wynik, "f").replace(".", ",")
+            QMessageBox.information(
+                self,
+                "Przychód małego podatnika",
+                f"Zapisano przychód wraz z należnym VAT: {kwota} zł (przy zwolnieniu z VAT bez VAT). "
+                "Do limitu małego podatnika liczy się większa z kwot: ta i ewidencja.",
+            )
+        elif id_polecenia == _POL_PRZYCHOD_ODCZYT:
+            self._ustaw_zajety(False)
+            assert isinstance(wynik, str)
+            QMessageBox.information(self, "Przychód małego podatnika", wynik)
         elif id_polecenia == _POL_KURS_ODCZYT:
             self._ustaw_zajety(False)
             assert self._rok_odczytu is not None and (wynik is None or isinstance(wynik, KursMalego))
@@ -1049,6 +1109,8 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_podstawa.setEnabled(not zajety)
         self._przycisk_kurs_odczyt.setEnabled(not zajety)
         self._przycisk_podstawa_odczyt.setEnabled(not zajety)
+        self._przycisk_przychod.setEnabled(not zajety)
+        self._przycisk_przychod_odczyt.setEnabled(not zajety)
         self._przycisk_zerowa.setEnabled(not zajety)
         self._przycisk_zerowa_cofnij.setEnabled(not zajety)
         self._przycisk_kasowe_zawieszenia.setEnabled(
@@ -1096,6 +1158,7 @@ class EkranProfilePodatkowe(QWidget):
             wplaty_ryczaltu=dialog.wplaty_ryczaltu() or "miesieczna",
             zaliczki_sposob=dialog.zaliczki_sposob(),
             posrednik_art2pkt25b=dialog.posrednik(),
+            wczesniejsza_dzialalnosc=dialog.wczesniejsza_dzialalnosc(),
         )
 
     def _zawies_dzialalnosc(self) -> None:
@@ -1258,12 +1321,12 @@ class EkranProfilePodatkowe(QWidget):
             polecenia.zaplanuj_zmiane_profilu_podatkowego,
             opis=f"Zaplanowanie zmiany profilu podatkowego od {dialog.obowiazuje_od_tekst()}.",
             obowiazuje_od_tekst=dialog.obowiazuje_od_tekst(),
-            forma_opodatkowania=dialog.forma_opodatkowania(),
-            status_vat=dialog.status_vat(),
-            czestotliwosc_jpk=dialog.czestotliwosc_jpk(),
-            kod_urzedu_skarbowego=dialog.kod_urzedu_skarbowego(),
-            nazwa_urzedu=dialog.nazwa_urzedu(),
-            adres_urzedu=dialog.adres_urzedu(),
+            forma_opodatkowania=dialog.forma_opodatkowania() or None,
+            status_vat=dialog.status_vat() or None,
+            czestotliwosc_jpk=dialog.czestotliwosc_jpk() or None,
+            kod_urzedu_skarbowego=dialog.kod_urzedu_skarbowego() or None,
+            nazwa_urzedu=dialog.nazwa_urzedu() or None,
+            adres_urzedu=dialog.adres_urzedu() or None,
             nip_urzedu=dialog.nip_urzedu(),
             wyczysc_nip=dialog.wyczysc_nip(),
             wylaczenia_art113=dialog.wylaczenia_art113(),
@@ -1272,6 +1335,7 @@ class EkranProfilePodatkowe(QWidget):
             wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
             zaliczki_sposob=dialog.zaliczki_sposob(),
             posrednik_art2pkt25b=dialog.posrednik(),
+            wczesniejsza_dzialalnosc=dialog.wczesniejsza_dzialalnosc(),
             podstawa_przejscia=dialog.podstawa_przejscia(),
         )
 
@@ -1283,7 +1347,8 @@ class EkranProfilePodatkowe(QWidget):
         dialog = _ProfilDialog(
             f"Popraw profil podatkowy nr {profil.id}",
             "Korekta zmienia zapisany profil w miejscu: ten sam numer i ten sam okres. Odmowa, gdy za okres "
-            "profilu jest już złożony JPK albo zeznanie PIT. Zmiana od nowej daty to „Zaplanuj zmianę profilu”.",
+            "profilu jest już złożony JPK albo zeznanie PIT. Sama odpowiedź o wcześniejszej działalności "
+            "przechodzi także po złożeniu, bo nie zmienia złożonego pliku. Zmiana od nowej daty to „Zaplanuj zmianę profilu”.",
             podatki_urzedy.wykaz_dla(self._cfg),
             parent=self,
             zmiana=True,
@@ -1298,12 +1363,12 @@ class EkranProfilePodatkowe(QWidget):
             polecenia.popraw_profil_podatkowy,
             opis=f"Poprawienie profilu podatkowego nr {profil.id}.",
             profil_id=profil.id,
-            forma_opodatkowania=dialog.forma_opodatkowania(),
-            status_vat=dialog.status_vat(),
-            czestotliwosc_jpk=dialog.czestotliwosc_jpk(),
-            kod_urzedu_skarbowego=dialog.kod_urzedu_skarbowego(),
-            nazwa_urzedu=dialog.nazwa_urzedu(),
-            adres_urzedu=dialog.adres_urzedu(),
+            forma_opodatkowania=dialog.forma_opodatkowania() or None,
+            status_vat=dialog.status_vat() or None,
+            czestotliwosc_jpk=dialog.czestotliwosc_jpk() or None,
+            kod_urzedu_skarbowego=dialog.kod_urzedu_skarbowego() or None,
+            nazwa_urzedu=dialog.nazwa_urzedu() or None,
+            adres_urzedu=dialog.adres_urzedu() or None,
             nip_urzedu=dialog.nip_urzedu(),
             wyczysc_nip=dialog.wyczysc_nip(),
             wylaczenia_art113=dialog.wylaczenia_art113(),
@@ -1312,6 +1377,7 @@ class EkranProfilePodatkowe(QWidget):
             wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
             zaliczki_sposob=dialog.zaliczki_sposob(),
             posrednik_art2pkt25b=dialog.posrednik(),
+            wczesniejsza_dzialalnosc=dialog.wczesniejsza_dzialalnosc(),
             podstawa_przejscia=dialog.podstawa_przejscia(),
         )
 
@@ -1382,6 +1448,52 @@ class EkranProfilePodatkowe(QWidget):
             rok=rok,
             dochod_r1=dochod_r1 or None,
             dochod_r2=dochod_r2 or None,
+        )
+
+    def _pokaz_przychod(self) -> None:
+        # Odczyt przychodu roku do limitu: kwota, jej źródło i obie wartości; ta sama funkcja co CLI i strona.
+        rok, zatwierdzono = QInputDialog.getInt(
+            self,
+            "Przychód małego podatnika",
+            "Rok przychodu (rok przed rokiem zaliczek):",
+            date.today().year - 1,
+            2000,
+            2100,
+        )
+        if not zatwierdzono:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek, _POL_PRZYCHOD_ODCZYT, polecenia.przychod_malego_podatnika_zdaniem, rok=rok
+        )
+
+    def _zapisz_przychod(self) -> None:
+        # Przychód roku poprzedniego wpisuje człowiek, gdy program nie ma ewidencji za ten rok; ta sama funkcja co CLI i strona.
+        rok, zatwierdzono = QInputDialog.getInt(
+            self,
+            "Przychód małego podatnika",
+            "Rok przychodu (rok przed rokiem zaliczek):",
+            date.today().year - 1,
+            2000,
+            2100,
+        )
+        if not zatwierdzono:
+            return
+        kwota, ok = QInputDialog.getText(
+            self,
+            "Przychód małego podatnika",
+            f"Przychód za {rok} r. wraz z należnym VAT (zł; przy zwolnieniu z VAT bez VAT):",
+        )
+        if not ok:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZYCHOD,
+            polecenia.zapisz_przychod_roku_malego_podatnika,
+            opis=f"Przychód za {rok} r. dla małego podatnika.",
+            rok=rok,
+            kwota=kwota,
         )
 
     def _potwierdz_zerowa_sprzedaz(self) -> None:

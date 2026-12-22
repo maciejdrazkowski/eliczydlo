@@ -19,9 +19,12 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
+from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie_okresu
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -352,14 +355,11 @@ def _sprawdz_mozna_cofnac_zaplate_bez_rachunku(
             "wstecz: cofnięcie zapłaty gotówką wymagałoby zmiany zamkniętych ksiąg.",
             kod="podatki.vat_kasowy_miesiac_zamkniety",
         )
-    if conn.execute(
-        "SELECT 1 FROM faktura_rr WHERE faktura_zakupu_id = ? LIMIT 1", (zaplata.faktura_id,)
-    ).fetchone():
-        raise NieprawidloweDaneError(
-            f"Zapłata z {zaplata.data_zaplaty} za {zaplata.numer_faktury} to zapłata faktury VAT RR. Jej zapis rozstrzygnął "
-            "też zwrot podatku w rejestrze VAT i w KPiR, więc samej gotówki program nie cofa.",
-            kod="podatki.vat_kasowy_zaplata_rr",
-        )
+    # Odmowa z tej samej funkcji co w cofnięciu gotówki w `kontrahenci`: wskazuje `rr cofnij-zaplate`, a zapis RR
+    # obejmuje też wystawienie i rozliczenie korekty, nie tylko zapłatę faktury.
+    odmowa_rr = uslugi_kontrahenci.komunikat_cofniecia_zaplaty_rr(conn, zaplata.faktura_id)
+    if odmowa_rr is not None:
+        raise NieprawidloweDaneError(odmowa_rr, kod="podatki.vat_kasowy_zaplata_rr")
     if ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, zaplata.faktura_id):
         raise NieprawidloweDaneError(
             f"Zakup {zaplata.numer_faktury} ma czynny dekret w księgach. Program nie przepisuje dekretu, więc zapłaty "
@@ -421,3 +421,129 @@ def cofnij_zaplate(
             },
         )
     return zaplata
+
+
+@dataclass(frozen=True)
+class ZakupBezMk:
+    """Zakup od dostawcy na metodzie kasowej (`P_16` = 1 w XML), którego wiersz rejestru nie niesie DokumentZakupu MK.
+    `powod`: dlaczego program nie uzupełni go poleceniem; `None`, gdy uzupełni."""
+
+    faktura_zakupu_id: int
+    numer: str
+    okres: str
+    kasowa: bool
+    powod: str | None
+
+
+def zakupy_bez_mk(conn: sqlite3.Connection) -> tuple[ZakupBezMk, ...]:
+    """Wiersze zakupu z `P_16` = 1 w XML i bez DokumentZakupu, z powodem, gdy naprawa poleceniem się nie da.
+    Czyta XML tylko tych faktur, których wiersz nie ma MK. Odczyt, nic nie zapisuje."""
+    wynik: list[ZakupBezMk] = []
+    kandydaci = conn.execute(
+        "SELECT z.faktura_zakupu_id, z.okres, z.kasowa, f.numer_faktury FROM rejestr_vat_zakup z "
+        "JOIN faktura_zakupu f ON f.id = z.faktura_zakupu_id "
+        "WHERE z.dokument_zakupu IS NULL AND z.prawo_do_odliczenia != 'brak' ORDER BY z.okres, z.faktura_zakupu_id"
+    ).fetchall()
+    for faktura_id, okres, kasowa, numer in kandydaci:
+        if faktury_odtworz.odpowiedz_p16_zakupu(conn, faktura_id) is not True:
+            continue
+        wynik.append(
+            ZakupBezMk(
+                faktura_zakupu_id=faktura_id,
+                numer=str(numer),
+                okres=str(okres),
+                kasowa=bool(kasowa),
+                powod=rv_model.powod_braku_naprawy_mk(conn, faktura_id, str(okres)),
+            )
+        )
+    return tuple(wynik)
+
+
+ZDANIE_BRAK_ZAKUPOW_BEZ_MK = "Nie ma zakupów od dostawców na metodzie kasowej bez DokumentZakupu MK."
+
+
+def zdania_zakupow_bez_mk(conn: sqlite3.Connection) -> tuple[str, ...]:
+    """Lista zakupów bez MK jako zdania, z poleceniem naprawy albo powodem, dlaczego naprawy nie ma."""
+    zakupy = zakupy_bez_mk(conn)
+    if not zakupy:
+        return (ZDANIE_BRAK_ZAKUPOW_BEZ_MK,)
+    zdania: list[str] = []
+    for zakup in zakupy:
+        opis = (
+            f"Zakup {zakup.numer} (faktura #{zakup.faktura_zakupu_id}), okres {zakup.okres}: dostawca na metodzie "
+            "kasowej (P_16 = 1), wiersz bez MK."
+        )
+        if zakup.powod is None:
+            zdania.append(f"{opis} Naprawa: `korekty-vat mk uzupelnij --faktura-zakup {zakup.faktura_zakupu_id}`.")
+        else:
+            zdania.append(f"{opis} Poleceniem się nie naprawi: {zakup.powod}.")
+    return tuple(zdania)
+
+
+def uzupelnij_mk_zakupu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+) -> str:
+    """Wpisuje `kasowa = 1` i `DokumentZakupu` = MK do wiersza zakupu, którego dostawca jest na metodzie kasowej
+    (`P_16` = 1 w XML). Zmienia tylko te dwa pola: kwoty, prawo do odliczenia i wpis KPiR zostają. Bez storna, także
+    dla JDG z wpisem KPiR. Odmowa, gdy XML nie mówi P_16 = 1, wiersz ma już inny DokumentZakupu, zakup nie ma
+    odliczenia albo `rejestr_vat.powod_braku_naprawy_mk` znajdzie przeszkodę (wycofanie, waluta, okres w JPK)."""
+    wiersz = conn.execute(
+        "SELECT z.id, z.okres, z.kasowa, z.prawo_do_odliczenia, z.dokument_zakupu, f.numer_faktury "
+        "FROM rejestr_vat_zakup z JOIN faktura_zakupu f ON f.id = z.faktura_zakupu_id "
+        "WHERE z.faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Zakup id={faktura_zakupu_id} nie ma wiersza rejestru VAT zakupu. Nic nie zapisano.",
+            kod="rejestr_vat.brak_wiersza",
+        )
+    rv_id, okres, kasowa, prawo, dokument, numer = wiersz
+    if dokument == "MK" and kasowa == 1:
+        return f"Zakup {numer} (#{faktura_zakupu_id}) ma już MK i metodę kasową w wierszu {okres}. Nic nie zmieniono."
+    if dokument is not None:
+        raise NieprawidloweDaneError(
+            f"Zakup {numer} (#{faktura_zakupu_id}) ma w wierszu DokumentZakupu {dokument}. Program nie nadpisuje "
+            "cudzego dowodu, więc nic nie zapisano.",
+            kod="rejestr_vat.mk_inny_dokument",
+        )
+    if prawo == "brak":
+        raise NieprawidloweDaneError(
+            f"Zakup {numer} (#{faktura_zakupu_id}) nie ma prawa do odliczenia, więc nie wchodzi do JPK i nie ma czego "
+            "uzupełniać. Nic nie zapisano.",
+            kod="rejestr_vat.mk_bez_odliczenia",
+        )
+    if faktury_odtworz.odpowiedz_p16_zakupu(conn, faktura_zakupu_id) is not True:
+        raise NieprawidloweDaneError(
+            f"XML zakupu {numer} (#{faktura_zakupu_id}) nie mówi, że dostawca jest na metodzie kasowej (P_16 = 1): "
+            "brak pliku, nieczytelny XML albo inna wartość. Program nie zgaduje MK. Nic nie zapisano.",
+            kod="rejestr_vat.mk_bez_p16",
+        )
+    powod = rv_model.powod_braku_naprawy_mk(conn, faktura_zakupu_id, str(okres))
+    if powod is not None:
+        raise NieprawidloweDaneError(
+            f"Zakupu {numer} (#{faktura_zakupu_id}) nie da się uzupełnić: {powod}. Nic nie zapisano.",
+            kod="rejestr_vat.mk_nienaprawialne",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        conn.execute(
+            "UPDATE rejestr_vat_zakup SET kasowa = 1, dokument_zakupu = 'MK' WHERE id = ?",
+            (rv_id,),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_zakup_mk_uzupelnij",
+            encja="rejestr_vat_zakup",
+            encja_id=rv_id,
+            dane_przed={"kasowa": bool(kasowa), "dokument_zakupu": None},
+            dane_po={"kasowa": True, "dokument_zakupu": "MK"},
+        )
+    return (
+        f"Zakup {numer} (#{faktura_zakupu_id}) ma DokumentZakupu MK i odliczenie z zapłat w wierszu {okres}. "
+        "Kwoty, prawo do odliczenia i wpis KPiR zostają. Bez wpisanej zapłaty ten zakup nie wejdzie do JPK: "
+        "zapłaty wpisz `podatki vat-kasowy zaplata-zakup --faktura NR`."
+    )

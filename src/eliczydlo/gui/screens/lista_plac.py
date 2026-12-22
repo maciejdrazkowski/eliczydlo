@@ -79,6 +79,7 @@ _POL_USUN_LISTE = "lista_plac_usun_liste"
 _POL_USUN_POZYCJE = "lista_plac_usun_pozycje"
 _POL_RODZAJ_POZYCJI = "lista_plac_rodzaj_pozycji"
 _POL_AUTORSKIE_POZYCJI = "lista_plac_autorskie_pozycji"
+_POL_PODSTAWA_CHOROBOWA = "lista_plac_podstawa_chorobowa"
 
 _KOLUMNY_LIST = (
     "Numer",
@@ -595,6 +596,8 @@ class EkranListaPlac(QWidget):
         self._przycisk_rodzaj_pozycji.clicked.connect(self._rodzaj_pozycji)
         self._przycisk_autorskie_pozycji = QPushButton("Brutto z praw autorskich…")
         self._przycisk_autorskie_pozycji.clicked.connect(self._autorskie_pozycji)
+        self._przycisk_podstawa_chorobowa = QPushButton("Podstawa chorobowa pozycji…")
+        self._przycisk_podstawa_chorobowa.clicked.connect(self._podstawa_chorobowa)
 
         pasek_list = QHBoxLayout()
         pasek_list.addWidget(self._przycisk_nowa)
@@ -610,6 +613,7 @@ class EkranListaPlac(QWidget):
         pasek_pozycji.addWidget(self._przycisk_usun_pozycje)
         pasek_pozycji.addWidget(self._przycisk_rodzaj_pozycji)
         pasek_pozycji.addWidget(self._przycisk_autorskie_pozycji)
+        pasek_pozycji.addWidget(self._przycisk_podstawa_chorobowa)
         pasek_pozycji.addWidget(self._przycisk_nieobecnosc)
         pasek_pozycji.addWidget(self._przycisk_ekwiwalent)
         pasek_pozycji.addStretch()
@@ -669,6 +673,8 @@ class EkranListaPlac(QWidget):
             _POL_USUN_LISTE,
             _POL_USUN_POZYCJE,
             _POL_RODZAJ_POZYCJI,
+            _POL_AUTORSKIE_POZYCJI,
+            _POL_PODSTAWA_CHOROBOWA,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -767,6 +773,8 @@ class EkranListaPlac(QWidget):
             _POL_USUN_LISTE,
             _POL_USUN_POZYCJE,
             _POL_RODZAJ_POZYCJI,
+            _POL_AUTORSKIE_POZYCJI,
+            _POL_PODSTAWA_CHOROBOWA,
         ):
             # Zapis przeładowuje listy, umowy i wybraną listę; zasłona zdejmie się po nich.
             if id_polecenia == _POL_DODAJ_POZYCJE:
@@ -918,6 +926,7 @@ class EkranListaPlac(QWidget):
         self._przycisk_usun_pozycje.setEnabled(wolne and robocza and pozycja is not None)
         self._przycisk_rodzaj_pozycji.setEnabled(wolne and pozycja is not None)
         self._przycisk_autorskie_pozycji.setEnabled(wolne and pozycja is not None)
+        self._przycisk_podstawa_chorobowa.setEnabled(wolne and zatwierdzona and pozycja is not None)
         self._przycisk_przekazanie_ppk.setEnabled(wolne and zatwierdzona and lista is not None)
         # „Zaksięguj” tylko dla zatwierdzonej listy bez wpisu: drugie księgowanie jest odmową.
         self._przycisk_zaksieguj.setEnabled(
@@ -1140,6 +1149,31 @@ class EkranListaPlac(QWidget):
             opis=f"Brutto z praw autorskich pozycji nr {pozycja.id} na liście płac nr {lista.numer or lista.id}.",
             pozycja_id=pozycja.id,
             kwota_tekst=kwota,
+        )
+
+    def _podstawa_chorobowa(self) -> None:
+        """Wpisuje podstawę chorobową pozycji zatwierdzonej listy, która jej nie ma (sprzed migracji 0476). Odmowę (ponad
+        limit, niezgodna ze składką) mówi usługa, ta sama co CLI i strona."""
+        lista = self._zaznaczona_lista()
+        pozycja = self._zaznaczona_pozycja()
+        if lista is None or pozycja is None:
+            return
+        podstawa, zatwierdzono = QInputDialog.getText(
+            self,
+            "Podstawa chorobowa pozycji",
+            f"Podstawa chorobowa pozycji nr {pozycja.id} z dokumentów płatnika (zł, z groszami). Program sprawdzi ją "
+            "z podstawą społeczną, limitem 250 % i składką zapisaną przy pozycji; kwot listy nie zmienia.",
+        )
+        if not zatwierdzono:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PODSTAWA_CHOROBOWA,
+            polecenia.ustaw_podstawe_chorobowej_pozycji,
+            opis=f"Podstawa chorobowa pozycji nr {pozycja.id} na liście płac nr {lista.numer or lista.id}.",
+            pozycja_id=pozycja.id,
+            podstawa_tekst=podstawa,
         )
 
     def _przekazanie_ppk(self) -> None:

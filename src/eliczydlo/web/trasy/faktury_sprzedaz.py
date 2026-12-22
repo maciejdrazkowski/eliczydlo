@@ -703,8 +703,11 @@ def odrzuc_numer_zajety(
                 )
             }
 
+        # Zapis jest lokalny i idzie w jednej transakcji, a każda odmowa pada przed jej zatwierdzeniem. Odmowa zależy od
+        # stanu próby, który może się zmienić (dosyłka dostaje 440), więc to samo wysłanie ma się wtedy wykonać.
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, "ksef_odrzuc_numer_zajety", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
     return odpowiedz_operacji(request, "Odrzucenie numeru zajętego", wynik, stan_operacji)
 
@@ -738,6 +741,8 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
         "id": str(plan.id),
         "zrodlo": _zrodlo_planu(plan),
         "nabywca": f"{plan.pola['nabywca_nazwa']} (NIP {plan.nabywca_nip})",
+        "jst": podglad.jst.opis(),
+        "gv": podglad.gv.opis(),
         "data_wystawienia": plan.pola["data_wystawienia"],
         "data_sprzedazy": plan.pola["data_sprzedazy"],
         "termin": (
@@ -826,8 +831,8 @@ def plany_faktur(request: Request) -> Response:
                 "stan": "aktywny" if s.aktywny else "zatrzymany",
                 "token": operacje.nowy_token(),
                 "token_znaczniki": operacje.nowy_token(),
-                "jst": s.jst,
-                "gv": s.gv,
+                "jst": polecenia.opis_odpowiedzi(s.jst, s.jst_nip, s.jst_nazwa),
+                "gv": polecenia.opis_odpowiedzi(s.gv, s.gv_nip, s.gv_nazwa),
             }
             for s in polecenia.lista_szablonow_cyklicznych(kon.cfg, kon.conn, kontekst=kon.kontekst("plany: szablony"))
         ]
@@ -871,6 +876,10 @@ def wystaw_plan(
     data_wystawienia: str = Form(""),
     data_sprzedazy: str = Form(""),
     potwierdzam_9a: str = Form(""),
+    potwierdzam_przesuniecie_oss: str = Form(""),
+    okres_od: str = Form(""),
+    okres_do: str = Form(""),
+    potwierdzenie_wywozu: str = Form(""),
 ) -> Response:
     """Zatwierdzenie planu: zlecenie workerowi (rodzaj `faktura_wystaw_z_planu`),
     ta sama droga wystawienia co kreator. Odmowy (stan planu; potwierdzenie,
@@ -894,10 +903,21 @@ def wystaw_plan(
         parametry: dict[str, Any] = {"plan_id": plan_id, "srodowisko": srodowisko}
         if podglad.ostrzezenie_9a:
             parametry["potwierdzono_9a"] = True
+        # Pole pojawia się przy każdym planie, bo podgląd planu nie liczy progu OSS: bez zaznaczenia odmowa idzie z adaptera.
+        if potwierdzam_przesuniecie_oss == "tak":
+            parametry["potwierdzono_przesuniecie_progu_oss"] = True
         if data_wystawienia.strip():
             parametry["data_wystawienia_nadpisana"] = data_wystawienia.strip()
         if data_sprzedazy.strip():
             parametry["data_sprzedazy_nadpisana"] = data_sprzedazy.strip()
+        # Okres z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 podaje się przy zatwierdzeniu: plan „podobnej” go nie niesie.
+        if okres_od.strip():
+            parametry["okres_od"] = okres_od.strip()
+        if okres_do.strip():
+            parametry["okres_do"] = okres_do.strip()
+        # Potwierdzenie wywozu idzie tylko z tego zatwierdzenia: plan go nie niesie (nowa dostawa, nowy wywóz).
+        if potwierdzenie_wywozu == "tak":
+            parametry["potwierdzenie_wywozu"] = True
         # Skutek w KSeF: bez skrótu danych. Token idzie do kolejki (UNIQUE token_operacji), więc ten sam token
         # z innymi danymi to konflikt, a nie drugie zlecenie wystawienia.
         try:
@@ -2289,7 +2309,7 @@ def ustaw_znaczniki_szablonu_cyklicznego(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            szablon = polecenia.ustaw_znaczniki_szablonu_cyklicznego(
+            wynik_zapisu = polecenia.ustaw_znaczniki_szablonu_cyklicznego(
                 kon.cfg,
                 kon.conn,
                 identyfikator,
@@ -2301,7 +2321,7 @@ def ustaw_znaczniki_szablonu_cyklicznego(
                 gv_nip=gv_nip.strip(),
                 gv_nazwa=gv_nazwa.strip(),
             )
-            return {"wynik": f"Zapisano odpowiedzi JST i GV szablonu nr {szablon.id} ({szablon.nazwa})."}
+            return {"wynik": polecenia.opis_zapisu_znacznikow(wynik_zapisu)}
 
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, f"szablon_znaczniki:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True,

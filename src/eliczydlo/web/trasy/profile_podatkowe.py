@@ -71,9 +71,14 @@ def _opcja_profilu_popraw(profil: ProfilPodatkowy) -> str:
     nip = profil.nip_urzedu or "brak"
     wylaczenia = "nie podano" if profil.wylaczenia_art113 is None else ",".join(profil.wylaczenia_art113) or "brak"
     metoda = "nie podano" if profil.metoda_kasowa is None else ("tak" if profil.metoda_kasowa else "nie")
+    wczesniejsza = (
+        "nie podano"
+        if profil.wczesniejsza_dzialalnosc is None
+        else ("tak" if profil.wczesniejsza_dzialalnosc else "nie")
+    )
     return (
         f"{profil.obowiazuje_od.isoformat()} — {profil.etykieta_formy}; NIP urzędu: {nip}; "
-        f"wyłączenia art. 113: {wylaczenia}; metoda kasowa: {metoda}"
+        f"wyłączenia art. 113: {wylaczenia}; metoda kasowa: {metoda}; wcześniejsza działalność: {wczesniejsza}"
     )
 
 KOLUMNY_ZAWIESZEN = (
@@ -156,6 +161,7 @@ def profile_podatkowe(request: Request) -> Response:
             "kafelki": kafelki,
             "ostrzezenie": ostrzezenie,
             "na_dzien": na_dzien.isoformat(),
+            "rok_przychodu_domyslny": str(na_dzien.year - 1),
             "dzisiaj": dzisiaj.isoformat(),
             "profile_do_historii": profile_do_historii,
             "profile_do_popraw": profile_do_popraw,
@@ -182,6 +188,7 @@ def profile_podatkowe(request: Request) -> Response:
             "token_zerowa": operacje.nowy_token(),
             "token_zerowa_cofnij": operacje.nowy_token(),
             "token_podstawa": operacje.nowy_token(),
+            "token_przychod": operacje.nowy_token(),
             "sposoby_zaliczek": SPOSOBY_ZALICZEK,
             "tak_nie": TAK_NIE,
             "podstawy_przejscia": PODSTAWY_PRZEJSCIA,
@@ -220,6 +227,23 @@ def kurs_odczyt(request: Request, rok: str = "") -> Response:
     )
 
 
+@router.get(f"{EKRAN.sciezka}/przychod-odczyt")
+def przychod_odczyt(request: Request, rok: str = "") -> Response:
+    """Przychód roku do limitu, czyli kwota, jej źródło i obie wartości: czysty odczyt, ta sama funkcja co okno i CLI."""
+    try:
+        rok_podatkowy = _rok_z_napisu(rok)
+    except NieprawidloweDaneError as blad:
+        return fragment_zadania(request, None, blad=str(blad), status=400)
+    with otworz(request, EKRAN) as kon:
+        tekst = polecenia.przychod_malego_podatnika_zdaniem(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: odczyt przychodu malego podatnika za {rok_podatkowy}"),
+            rok=rok_podatkowy,
+        )
+    return _fragment_odczytu(request, "Przychód małego podatnika", tekst)
+
+
 @router.get(f"{EKRAN.sciezka}/podstawa-odczyt")
 def podstawa_odczyt(request: Request, rok: str = "") -> Response:
     """Wpisana podstawa zaliczek uproszczonych za rok: czysty odczyt, ta sama funkcja co okno."""
@@ -256,6 +280,7 @@ def dodaj(
     wplaty_ryczaltu: str = Form("miesieczna"),
     zaliczki_sposob: str = Form(""),
     posrednik: str = Form(""),
+    wczesniejsza_dzialalnosc: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         uzupelnij(
@@ -282,6 +307,7 @@ def dodaj(
             wplaty_ryczaltu=wplaty_ryczaltu,
             zaliczki_sposob=zaliczki_sposob.strip() or None,
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
+            wczesniejsza_dzialalnosc=_metoda_z_formularza(wczesniejsza_dzialalnosc),
         )
         return Wynik(
             (f"Zapisano profil podatkowy nr {wynik.profil_id}.", *wynik.ostrzezenia),
@@ -436,6 +462,37 @@ def zaliczka_uproszczona(
     )
 
 
+@router.post(f"{EKRAN.sciezka}/przychod-malego")
+def przychod_malego(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    """Przychód roku wpisany przez podatnika, gdy program nie zna go z ewidencji: ta sama funkcja co okno i CLI."""
+
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        rok_podatkowy = _rok_z_napisu(rok)
+        polecenia.zapisz_przychod_roku_malego_podatnika(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: przychód malego podatnika za {rok_podatkowy}"),
+            rok=rok_podatkowy,
+            kwota=kwota,
+        )
+        return [f"Zapisano przychód za {rok_podatkowy} r. dla małego podatnika."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="maly_podatnik_przychod",
+        tytul="Przychód małego podatnika",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
+    )
+
+
 @router.post(f"{EKRAN.sciezka}/metoda-kasowa")
 def metoda_kasowa(
     request: Request,
@@ -487,6 +544,7 @@ def zaplanuj(
     wplaty_ryczaltu: str = Form(""),
     zaliczki_sposob: str = Form(""),
     posrednik: str = Form(""),
+    wczesniejsza_dzialalnosc: str = Form(""),
     podstawa_przejscia: str = Form(""),
     wyczysc_nip: str = Form(""),
     wyczysc_wylaczenia_art113: str = Form(""),
@@ -504,12 +562,12 @@ def zaplanuj(
             kon.conn,
             kontekst=kon.kontekst(f"strona: zaplanowanie zmiany profilu podatkowego od {obowiazuje_od.strip()}"),
             obowiazuje_od_tekst=obowiazuje_od,
-            forma_opodatkowania=forma_opodatkowania,
-            status_vat=status_vat,
-            czestotliwosc_jpk=czestotliwosc_jpk,
-            kod_urzedu_skarbowego=kod_urzedu_skarbowego.strip(),
-            nazwa_urzedu=nazwa_urzedu.strip(),
-            adres_urzedu=adres_urzedu.strip(),
+            forma_opodatkowania=forma_opodatkowania.strip() or None,
+            status_vat=status_vat.strip() or None,
+            czestotliwosc_jpk=czestotliwosc_jpk.strip() or None,
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego.strip() or None,
+            nazwa_urzedu=nazwa_urzedu.strip() or None,
+            adres_urzedu=adres_urzedu.strip() or None,
             nip_urzedu=nip_urzedu.strip() or None,
             wyczysc_nip=wyczysc_nip == "tak",
             wylaczenia_art113=wylaczenia_art113_z_tekstu(wylaczenia_art113),
@@ -518,11 +576,13 @@ def zaplanuj(
             wplaty_ryczaltu=wplaty_ryczaltu.strip() or None,
             zaliczki_sposob=zaliczki_sposob.strip() or None,
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
+            wczesniejsza_dzialalnosc=_metoda_z_formularza(wczesniejsza_dzialalnosc),
             podstawa_przejscia=podstawa_przejscia.strip() or None,
         )
         return Wynik(
             ("Zaplanowano zmianę profilu.", *wynik.zmiany, *wynik.ostrzezenia),
-            ostrzezenia=bool(wynik.ostrzezenia),
+            # Zmiany wymieniają profile, które zostały przestawione; bez tego HX-Refresh skasowałby je przed odczytem.
+            ostrzezenia=bool(wynik.ostrzezenia or wynik.zmiany),
         )
 
     return uruchom(
@@ -556,6 +616,7 @@ def popraw(
     metoda_kasowa: str = Form(""),
     wyczysc_nip: str = Form(""),
     wyczysc_wylaczenia_art113: str = Form(""),
+    wczesniejsza_dzialalnosc: str = Form(""),
     podstawa_przejscia: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
@@ -572,12 +633,12 @@ def popraw(
             kon.conn,
             kontekst=kon.kontekst(f"strona: poprawienie profilu podatkowego nr {profil_id}"),
             profil_id=profil_id,
-            forma_opodatkowania=forma_opodatkowania,
-            status_vat=status_vat,
-            czestotliwosc_jpk=czestotliwosc_jpk,
-            kod_urzedu_skarbowego=kod_urzedu_skarbowego.strip(),
-            nazwa_urzedu=nazwa_urzedu.strip(),
-            adres_urzedu=adres_urzedu.strip(),
+            forma_opodatkowania=forma_opodatkowania.strip() or None,
+            status_vat=status_vat.strip() or None,
+            czestotliwosc_jpk=czestotliwosc_jpk.strip() or None,
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego.strip() or None,
+            nazwa_urzedu=nazwa_urzedu.strip() or None,
+            adres_urzedu=adres_urzedu.strip() or None,
             nip_urzedu=nip_urzedu.strip() or None,
             wyczysc_nip=wyczysc_nip == "tak",
             wylaczenia_art113=wylaczenia_art113_z_tekstu(wylaczenia_art113),
@@ -586,11 +647,12 @@ def popraw(
             wplaty_ryczaltu=wplaty_ryczaltu.strip() or None,
             zaliczki_sposob=zaliczki_sposob.strip() or None,
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
+            wczesniejsza_dzialalnosc=_metoda_z_formularza(wczesniejsza_dzialalnosc),
             podstawa_przejscia=podstawa_przejscia.strip() or None,
         )
         return Wynik(
-            (f"Poprawiono profil nr {wynik.profil_id}. Okres bez zmian.", *wynik.ostrzezenia),
-            ostrzezenia=bool(wynik.ostrzezenia),
+            (f"Poprawiono profil nr {wynik.profil_id}. Okres bez zmian.", *wynik.zmiany, *wynik.ostrzezenia),
+            ostrzezenia=bool(wynik.ostrzezenia or wynik.zmiany),
         )
 
     return uruchom(

@@ -155,7 +155,7 @@ def test_cli_koryguj_zal_spolki_sukces_wypisuje_dekrety(spolka_pliki, monkeypatc
 
 def test_cli_koryguj_podwyzke_z_przyczyna_z_miesiaca_obowiazku_odmawia_bez_wysylki(spolka_pliki, monkeypatch, capsys):
     """`--data-przyczyny` dociera do adaptera: przyczyna z marca (miesiąc obowiązku ZAL, dostawa 20.03.2027),
-    a korekta z 10.04.2027 podnosi zaliczkę, więc program odmawia (`ODMOWA:`) i wskazuje TypKorekty=1 przed
+    a korekta z 10.04.2027 podnosi zaliczkę, więc program odmawia (`BŁĄD:`, bo to FakturyError sprzed numeru) i wskazuje TypKorekty=1 przed
     rezerwacją numeru. Bez przekazania flagi komunikat byłby inny (`Podaj datę`).
     Ręcznie: ZAL 1230,00 zł, korekta do 2460,00 zł (podwyżka 1230,00 zł netto i VAT), inny miesiąc niż obowiązek."""
     plik, sciezka_bazy = spolka_pliki
@@ -174,6 +174,7 @@ def test_cli_koryguj_podwyzke_z_przyczyna_z_miesiaca_obowiazku_odmawia_bez_wysyl
             termin=None,
             tryb="online",
             seria="ZAL",
+            konta={"srodki_pieniezne": "130"},
             http=client,
         )
     numer_zal = zal.wystawienie.numer
@@ -211,7 +212,8 @@ def test_cli_koryguj_podwyzke_z_przyczyna_z_miesiaca_obowiazku_odmawia_bez_wysyl
     )
     wyjscie = capsys.readouterr().out
     assert kod == 1, wyjscie
-    assert "ODMOWA: " in wyjscie
+    # Odmowa z korekty przed numerem to FakturyError, a CLI podaje ją jako BŁĄD (C157#3), nie ODMOWA.
+    assert "BŁĄD: " in wyjscie
     assert "TypKorekty=1" in wyjscie
     assert "Podaj datę" not in wyjscie
     assert "Wystawiono" not in wyjscie

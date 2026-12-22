@@ -518,11 +518,14 @@ def test_dziennik_idzie_za_wskazanym_okresem_a_nie_ostatnim(dwa_podmioty_jdg_i_s
 # --- zestawienie roczne: lista okresów BEZ wartości początkowej --------
 
 
-def _ustal_kartoteke(sciezka_bazy: Path, nip: str, dzialalnosc_38ae: str | None = None) -> None:
+def _ustal_kartoteke(
+    sciezka_bazy: Path, nip: str, dzialalnosc_38ae: str | None = None, *, od: date = date(2026, 1, 1)
+) -> None:
     """Kartoteka podatkowa spółki — bez niej `uslugi.cit.ewidencja_roczna`
     odmawia, bo nie wiadomo, czy stawka to 9% czy 19%.
 
-    Obowiązuje od 2026-01-01, żeby była w mocy w dniu biegu testu (zegar CI bywa przed 2027).
+    Domyślnie obowiązuje od 2026-01-01, żeby była w mocy w dniu biegu testu (zegar CI bywa przed 2027).
+    Stawka 9 % za rok 2027 wymaga osobnej kartoteki z początkiem w tym roku (`od`).
     `dzialalnosc_38ae` to odpowiedź o działalność z art. 38ae; bez niej społka istniejąca przed
     rokiem bez ksiąg roku poprzedniego odmawia z poleceniem."""
     from eliczydlo.uslugi import cit as uslugi_cit
@@ -533,7 +536,7 @@ def _ustal_kartoteke(sciezka_bazy: Path, nip: str, dzialalnosc_38ae: str | None 
         karta_id = uslugi_cit.ustal_profil(
             conn,
             kontekst=kontekst,
-            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_od=od,
             status_podatnika="maly",
             czestotliwosc_zaliczek="miesieczna",
             podstawa="przychód 2026 poniżej limitu — protokół ZW nr 1/2027",
@@ -570,6 +573,10 @@ def test_zestawienie_roczne_czeka_na_wybor_okresu(
     # Spółka z 2026-01-01 bez ksiąg 2026 musi odpowiedzieć o działalność z art. 38ae; „nie”
     # zostawia zestawienie liczone jak dotąd.
     _ustal_kartoteke(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id, dzialalnosc_38ae="nie")
+    # Status małego podatnika potwierdza się na każdy rok podatkowy: bez kartoteki od 2027 zestawienie odmawia.
+    _ustal_kartoteke(
+        dwa.spolka.sciezka_bazy, dwa.spolka.entity_id, dzialalnosc_38ae="nie", od=date(2027, 1, 1)
+    )
 
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
@@ -1117,12 +1124,26 @@ def test_zmiana_podmiotu_czysci_pola_ulgi_art_18f(
 ):
     """Numer rozrachunku, potwierdzenie, koszt i dzień zeznania należą do podmiotu. Po przełączeniu
     na inną firmę nie mogą zostać w formularzu art. 18f."""
+    from PySide6.QtGui import QShowEvent
+
     dwa = dwa_podmioty_jdg_i_spolka
     _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
         ekran = okno._ekran_cit
         assert ekran is not None
+        # Pola wpisuje się tylko na pokazanym ekranie. Pokazanie czyta kartotekę (`showEvent`), a to pierwsze
+        # zlecenie wiąże ekran z podmiotem okna, więc zmiana podmiotu ma do niego dotrzeć. Bez tego kroku
+        # test wpisywał pola na ekranie, który nigdy nie został pokazany, czego użytkownik zrobić nie może.
+        with pomost_zadan.czekaj_na(
+            qtbot,
+            cit_modul._POL_PROFIL,
+            cit_modul._POL_OKRESY,
+            cit_modul._POL_ROZNICE,
+            cit_modul._POL_ZLE_DLUGI_LISTA,
+            timeout=10000,
+        ):
+            ekran.showEvent(QShowEvent())
         ekran._pole_zle_dlugi.setText("3")
         ekran._potwierdzenie_zle_dlugi.setChecked(True)
         ekran._pole_koszt_zle_dlugi.setText("1000,00")

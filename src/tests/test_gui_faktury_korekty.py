@@ -378,6 +378,9 @@ def test_zapis_niepelny_po_wysylce_blokuje_ponowne_wyslanie(qtbot, watek_gotowy,
         SimpleNamespace(warning=lambda _rodzic, tytul, tresc: okna.append((tytul, tresc))),
     )
     assert ekran._przycisk_koryguj.isEnabled() is True
+    # Stan po wysłaniu korekty FV/2026/2: blokada dotyczy numeru, który poszedł do KSeF.
+    ekran._numer.setText("FV/2026/2")
+    ekran._numer_w_locie = "FV/2026/2"
 
     watek.wynik_gotowy.emit(
         ekran_modul._POL_KORYGUJ,
@@ -392,6 +395,31 @@ def test_zapis_niepelny_po_wysylce_blokuje_ponowne_wyslanie(qtbot, watek_gotowy,
             "Rejestr VAT zapisany, PDF korekty nie powstał.",
         )
     ]
+
+
+def test_udana_korekta_innej_faktury_nie_zdejmuje_blokady_z_poprzedniej(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Korekta FV/2026/2 jest w KSeF z niepełnym zapisem, a potem korekta FV/2026/3 udaje się w całości. Powrót do
+    FV/2026/2 dalej blokuje przycisk, bo jej druga korekta byłaby duplikatem."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek, srodowisko="prod")
+    _wypelnij(ekran)
+    _wybierz_typ(ekran, 1)
+    monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *a, **k: True)
+    monkeypatch.setattr(ekran_modul, "QMessageBox", SimpleNamespace(warning=lambda *a: None))
+    wyniki = [_wynik(nie_dokonczono="Eksport PDF nie powiódł się."), _wynik(_wystawienie(numer="FK/2026/2"))]
+    monkeypatch.setattr(polecenia, "koryguj_fakture_z_formularza", lambda *a, **k: wyniki.pop(0))
+
+    ekran._przycisk_koryguj.click()
+    qtbot.waitUntil(lambda: "Korekta jest w KSeF" in ekran._komunikat.text(), timeout=5000)
+    ekran._numer.setText("FV/2026/3")
+    ekran._przycisk_koryguj.click()
+    qtbot.waitUntil(lambda: "FK/2026/2" in ekran._komunikat.text(), timeout=5000)
+
+    assert ekran._przycisk_koryguj.isEnabled() is True
+    ekran._numer.setText("FV/2026/2")
+    assert ekran._przycisk_koryguj.isEnabled() is False
 
 
 def test_wynik_korekty_pokazuje_ostrzezenie_pliku_upo(qtbot, watek_gotowy, monkeypatch):

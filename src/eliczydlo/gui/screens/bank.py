@@ -61,6 +61,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -394,10 +395,17 @@ class _DialogRozstrzygniecia(QDialog):
         self._pole_data_zlecenia = QLineEdit()
         self._pole_data_zlecenia.setPlaceholderText("RRRR-MM-DD")
         self._pole_kwota_waluty.setPlaceholderText("np. 90,00")
+        # Bez zaznaczenia: nadpłata ponad resztę to decyzja człowieka, nie domyślna wartość.
+        self._pole_zgoda_nadplata = QCheckBox(
+            "Zgoda na nadpłatę: płatność większa niż reszta zostaje przypisana, a raport rozrachunków pokaże kwotę do zwrotu"
+        )
 
         # Bez wstępnego zaznaczenia: odpowiedź o MPP to decyzja człowieka, nie domyślna wartość.
         self._rb_mpp_tak = QRadioButton("Tak, w MPP")
         self._rb_mpp_nie = QRadioButton("Nie, zwykłym przelewem")
+        self._pole_srodek = QCheckBox(
+            "Zapłata za środek trwały przed jego przyjęciem do używania: różnica koryguje cenę nabycia i nie idzie do KPiR"
+        )
         grupa_mpp = QButtonGroup(self)
         grupa_mpp.addButton(self._rb_mpp_tak)
         grupa_mpp.addButton(self._rb_mpp_nie)
@@ -462,6 +470,8 @@ class _DialogRozstrzygniecia(QDialog):
         uklad.addLayout(wiersz_kwota)
         uklad.addLayout(wiersz_zlecenie)
         uklad.addLayout(wiersz_mpp)
+        uklad.addWidget(self._pole_zgoda_nadplata)
+        uklad.addWidget(self._pole_srodek)
         uklad.addWidget(self._rb_brak)
         uklad.addWidget(przyciski)
 
@@ -495,12 +505,14 @@ class _DialogRozstrzygniecia(QDialog):
             None if self._rb_brak.isChecked() else (self._pole_kwota_waluty.text().strip() or None)
         )
         self._data_zlecenia = None if self._rb_brak.isChecked() else (self._pole_data_zlecenia.text().strip() or None)
+        self._potwierdz_srodek = self._pole_srodek.isChecked()
         if self._wybor[0] == "zakup" and self._rb_mpp_tak.isChecked():
             self._mpp = True
         elif self._wybor[0] == "zakup" and self._rb_mpp_nie.isChecked():
             self._mpp = False
         else:
             self._mpp = None
+        self._zgoda_na_nadplate = not self._rb_brak.isChecked() and self._pole_zgoda_nadplata.isChecked()
         self.accept()
 
     def wybor(self) -> tuple[str, int | None]:
@@ -510,6 +522,9 @@ class _DialogRozstrzygniecia(QDialog):
     def kurs(self) -> str | None:
         return self._kurs
 
+    def potwierdz_srodek(self) -> bool:
+        return self._potwierdz_srodek
+
     def kwota_waluty(self) -> str | None:
         return self._kwota_waluty
 
@@ -518,6 +533,9 @@ class _DialogRozstrzygniecia(QDialog):
 
     def mpp(self) -> bool | None:
         return self._mpp
+
+    def zgoda_na_nadplate(self) -> bool:
+        return self._zgoda_na_nadplate
 
 
 class _ImportCsvDialog(QDialog):
@@ -566,7 +584,9 @@ class EkranBank(QWidget):
         self._do_przejrzenia: tuple[WierszDoPrzejrzenia, ...] = ()
         self._pozycja_w_trakcie_rozstrzygania: int | None = None
         # Rozdział zapłaty zakupu wysłany albo czekający na odpowiedź o MPP: (id pozycji, przydziały). Pusty, gdy nic nie trwa.
-        self._rozdzial_czeka: tuple[int, list[tuple[int, str]]] | None = None
+        self._rozdzial_czeka: tuple[int, list[tuple[int, str]], bool] | None = None
+        # Uzupełnienie różnicy, które odmowa `bank.roznica_srodek_trwaly` zatrzymała: ponawiane po zgodzie.
+        self._uzupelnienie_czeka: dict[str, object] | None = None
         self._propozycje: tuple[PropozycjaWpisu, ...] = ()
         self._pominiete: tuple[PominietaPozycja, ...] = ()
         self._decyzje: tuple[DecyzjaPropozycji, ...] = ()
@@ -1201,6 +1221,10 @@ class EkranBank(QWidget):
                     "Bez zmiany",
                     "Kwota w walucie faktury, część NBP i wartość płatności są już takie. Nic nie zapisano.",
                 )
+            elif isinstance(wynik, WynikPoprawyRoznicy):
+                # Ostrzeżenie o kwocie do doliczenia do ceny nabycia z nową kwotą pokazujemy przed odświeżeniem widoku.
+                for ostrzezenie in wynik.ostrzezenia:
+                    QMessageBox.information(self, "Zapłata za środek trwały", ostrzezenie)
             self._pokaz()
         elif id_polecenia == _POL_SALDA:
             self._ustaw_zajety(False)
@@ -1222,6 +1246,10 @@ class EkranBank(QWidget):
             self._pokaz()
         elif id_polecenia == _POL_UZUPELNIJ_ROZNICE:
             self._ustaw_zajety(False)
+            self._uzupelnienie_czeka = None
+            # Ostrzeżenie o kwocie do doliczenia do ceny nabycia pokazujemy, zanim widok się odświeży.
+            for ostrzezenie in wynik.ostrzezenia:  # type: ignore[union-attr]
+                QMessageBox.information(self, "Zapłata za środek trwały", ostrzezenie)
             self._pokaz()
         elif id_polecenia == _POL_REGULY:
             self._ustaw_zajety(False)
@@ -1246,9 +1274,12 @@ class EkranBank(QWidget):
         elif id_polecenia == _POL_COFNIJ_BRAK:
             self._ustaw_zajety(False)
             self._po_cofnieciu_brak()
-        elif id_polecenia in (_POL_ROZDZIEL_ZAKUPU, _POL_COFNIJ_ROZDZIAL_ZAKUPU):
+        elif id_polecenia == _POL_ROZDZIEL_ZAKUPU:
             self._ustaw_zajety(False)
             self._po_rozdziale_zakupu()
+        elif id_polecenia == _POL_COFNIJ_ROZDZIAL_ZAKUPU:
+            self._ustaw_zajety(False)
+            self._po_cofnieciu_rozdzialu_zakupu()
         elif id_polecenia == _POL_REGULA_DODAJ:
             self._ustaw_zajety(False)
             self._po_decyzji_reguly("Reguła tytułu dodana.")
@@ -1328,6 +1359,8 @@ class EkranBank(QWidget):
             f"Zostało do ręcznego rozstrzygnięcia: {len(wynik.do_przejrzenia)} "
             "— lista niżej, na ekranie.",
         )
+        if wynik.ostrzezenia:
+            QMessageBox.warning(self, "Wypłaty z rachunku walutowego", "\n".join(wynik.ostrzezenia))
 
     def _ustaw_do_przejrzenia(self, wiersze: tuple[WierszDoPrzejrzenia, ...]) -> None:
         self._do_przejrzenia = wiersze
@@ -1681,15 +1714,28 @@ class EkranBank(QWidget):
             )
             return
         rachunek_w_zlotych = para.rachunek_waluta == "PLN"
+        self._wyslij_uzupelnienie(
+            {
+                "pozycja_id": para.pozycja_id,
+                "kurs_platnosci": None if rachunek_w_zlotych else wpisane,
+                "kwota_waluty": wpisane if rachunek_w_zlotych else None,
+            }
+        )
+
+    def _wyslij_uzupelnienie(self, argumenty: dict[str, object], *, potwierdz_srodek: bool = False) -> None:
+        """Wysyła uzupełnienie różnicy. Argumenty zostają zapamiętane, bo odmowa `bank.roznica_srodek_trwaly`
+        ma je ponowić z potwierdzeniem, bez ponownego wpisywania kursu."""
+        self._uzupelnienie_czeka = argumenty
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_UZUPELNIJ_ROZNICE,
             polecenia.uzupelnij_roznice_kursowa,
-            para.pozycja_id,
-            opis=f"Uzupełnienie różnicy kursowej dla pozycji wyciągu #{para.pozycja_id}.",
-            kurs_platnosci=None if rachunek_w_zlotych else wpisane,
-            kwota_waluty=wpisane if rachunek_w_zlotych else None,
+            argumenty["pozycja_id"],
+            opis=f"Uzupełnienie różnicy kursowej dla pozycji wyciągu #{argumenty['pozycja_id']}.",
+            kurs_platnosci=argumenty["kurs_platnosci"],
+            kwota_waluty=argumenty["kwota_waluty"],
+            potwierdz_srodek_trwaly=potwierdz_srodek,
         )
 
     def _zatwierdz(self) -> None:
@@ -1800,14 +1846,26 @@ class EkranBank(QWidget):
                 self, "Rozdziel zapłatę zakupu", "Podaj przynajmniej jedną fakturę i kwotę, np. 12:1000,00."
             )
             return
-        self._rozdzial_czeka = (wiersz.pozycja_id, przydzialy)
+        # Nadpłata to decyzja człowieka, jak przy wpłacie: bez zgody usługa odmawia i mówi, co zrobić.
+        zgoda = (
+            QMessageBox.question(
+                self,
+                "Zgoda na nadpłatę",
+                "Czy przydziały mają zostać przypisane, nawet gdy któryś jest większy niż reszta faktury? "
+                "Raport rozrachunków pokaże wtedy kwotę do zwrotu. Bez zgody program odmówi.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            == QMessageBox.StandardButton.Yes
+        )
+        self._rozdzial_czeka = (wiersz.pozycja_id, przydzialy, zgoda)
         self._wyslij_rozdzial(None)
 
     def _wyslij_rozdzial(self, zaplata_mpp: bool | None) -> None:
         # Odpowiedź o MPP idzie tylko z odpowiedzi właściciela; `None` znaczy, że usługa sama odmówi, gdy jest potrzebna.
         if self._rozdzial_czeka is None:
             return
-        pozycja_id, przydzialy = self._rozdzial_czeka
+        pozycja_id, przydzialy, zgoda = self._rozdzial_czeka
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -1817,6 +1875,7 @@ class EkranBank(QWidget):
             opis=f"Rozdział wydatku #{pozycja_id} na {len(przydzialy)} faktur zakupu.",
             przydzialy=przydzialy,
             zaplata_mpp=zaplata_mpp,
+            zgoda_na_nadplate=zgoda,
         )
 
     def _cofnij_rozdzial_zakupu(self) -> None:
@@ -1876,13 +1935,21 @@ class EkranBank(QWidget):
     def _po_rozdziale_zakupu(self) -> None:
         # Rozdzielona pozycja znika z lokalnej listy „do przejrzenia”: odświeżenie z bazy tej listy nie zmienia.
         if self._rozdzial_czeka is not None:
-            pozycja_id, _ = self._rozdzial_czeka
+            pozycja_id, _, _ = self._rozdzial_czeka
             self._rozdzial_czeka = None
             self._ustaw_do_przejrzenia(tuple(w for w in self._do_przejrzenia if w.pozycja_id != pozycja_id))
         QMessageBox.information(
             self,
             "Rozdział zapłaty zakupu",
             "Zmiana zapisana. Rozdzielony wydatek znika z listy „do przejrzenia”, a po cofnięciu na nią wraca.",
+        )
+        self._pokaz()
+
+    def _po_cofnieciu_rozdzialu_zakupu(self) -> None:
+        QMessageBox.information(
+            self,
+            "Cofnięcie rozdziału zakupu",
+            "Rozdział cofnięty — wydatek wróci do przejrzenia. Uruchom „Dopasuj automatycznie”, żeby go zobaczyć na liście.",
         )
         self._pokaz()
 
@@ -1910,6 +1977,7 @@ class EkranBank(QWidget):
                     f"pozycja #{wynik.pozycja_id}: "
                     f"{'dowiązano istniejącą wpłatę' if w.dowiazana else 'wpłata'} id={w.wplata_id} "
                     f"({w.rodzaj}, {formatuj_kwote(w.kwota)} zł, okres {wynik.okres})."
+                    + ("" if w.zdanie is None else f" {w.zdanie}")
                     for w in wynik.wplaty
                 )
             else:
@@ -2001,6 +2069,13 @@ class EkranBank(QWidget):
         # który nie jest już na ekranie.
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia == _POL_UZUPELNIJ_ROZNICE and self._uzupelnienie_czeka is not None:
+            czekajace, self._uzupelnienie_czeka = self._uzupelnienie_czeka, None
+            if isinstance(wyjatek, BankError) and wyjatek.kod == "bank.roznica_srodek_trwaly":
+                # Program nie zgaduje, czy zapłata była za środek przed przyjęciem: pokazuje odmowę i pyta właściciela.
+                if self._zapytaj_o_srodek_roznicy(str(wyjatek)):
+                    self._wyslij_uzupelnienie(czekajace, potwierdz_srodek=True)
+                    return
         if id_polecenia == _POL_ROZDZIEL_ZAKUPU and self._rozdzial_czeka is not None:
             if isinstance(wyjatek, BankError) and wyjatek.kod == "bank.mpp_brak_odpowiedzi":
                 # Program nie zgaduje MPP: pytamy właściciela i ponawiamy ten sam rozdział z jego odpowiedzią.
@@ -2015,14 +2090,28 @@ class EkranBank(QWidget):
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
 
+    def _zapytaj_o_srodek_roznicy(self, tekst: str) -> bool:
+        """Pytanie o zgodę po odmowie `bank.roznica_srodek_trwaly`. „Nie” zostawia odmowę bez zapisu, a
+        domyślny przycisk to „Nie”, więc Enter nie zgadza się za właściciela."""
+        pytanie = QMessageBox(self)
+        pytanie.setWindowTitle("Zapłata za środek trwały")
+        pytanie.setText(
+            f"{tekst}\n\nCzy ta zapłata była przed przyjęciem środka trwałego do używania? Jeśli tak, zapisz ją bez wpisu KPiR."
+        )
+        przycisk_tak = pytanie.addButton("Tak, zapisz bez KPiR", QMessageBox.ButtonRole.YesRole)
+        przycisk_nie = pytanie.addButton("Nie", QMessageBox.ButtonRole.NoRole)
+        pytanie.setDefaultButton(przycisk_nie)
+        pytanie.exec()
+        return pytanie.clickedButton() is przycisk_tak
+
     def _zapytaj_o_mpp_rozdzialu(self, tekst: str) -> bool | None:
         """Pytanie o MPP po odmowie `bank.mpp_brak_odpowiedzi`. `None`, gdy właściciel anuluje: bez wybranej odpowiedzi
         rozdział się nie zapisuje, a przycisk „Anuluj” jest domyślny, więc Enter nie wybiera MPP za niego."""
         pytanie = QMessageBox(self)
         pytanie.setWindowTitle("Rozdział zapłaty zakupu")
         pytanie.setText(
-            f"{tekst}\n\nCzy zapłacono w MPP? Odpowiedź dotyczy całego przelewu i stosuje się ją tylko do faktur, "
-            "które jej wymagają."
+            f"{tekst}\n\nCzy zapłacono w MPP? Odpowiedź dotyczy całego przelewu: „tak” zapisuje się przy każdej "
+            "fakturze przelewu, „nie” tylko przy tych, które jej wymagają."
         )
         przycisk_tak = pytanie.addButton("Tak, w MPP", QMessageBox.ButtonRole.YesRole)
         przycisk_nie = pytanie.addButton("Nie, zwykłym przelewem", QMessageBox.ButtonRole.NoRole)
@@ -2236,8 +2325,9 @@ class EkranBank(QWidget):
         QMessageBox.information(self, "Domknięcie rozrachunków", tresc)
 
     def _rozdziel(self) -> None:
-        """Rozdział wybranej wpłaty na kilka faktur sprzedaży w złotych. Kwoty wpisuje człowiek jako `ID:KWOTA;...`,
-        jak w `bank rozdziel` i na stronie. Sumę i resztę sprawdza usługa, okno tylko zbiera tekst."""
+        """Rozdział wybranej wpłaty na kilka faktur sprzedaży w złotych; wypłatę rozdziela `_rozdziel_zakupu`.
+        Kwoty wpisuje człowiek jako `ID:KWOTA;...`, jak w `bank rozdziel` i na stronie. Sumę i resztę sprawdza
+        usługa, okno zbiera tekst i zgodę na nadpłatę."""
         indeksy = self._tabela_do_przejrzenia.selectionModel().selectedRows()
         if not indeksy or indeksy[0].row() >= len(self._do_przejrzenia):
             return
@@ -2258,6 +2348,18 @@ class EkranBank(QWidget):
             przydzialy.append((int(id_txt), kwota.strip()))
         if not przydzialy:
             return
+        # Nadpłata to decyzja człowieka: bez tej zgody usługa odmawia i mówi, co zrobić.
+        zgoda = (
+            QMessageBox.question(
+                self,
+                "Zgoda na nadpłatę",
+                "Czy przydziały mają zostać przypisane, nawet gdy któryś jest większy niż reszta faktury? "
+                "Raport rozrachunków pokaże wtedy kwotę do zwrotu. Bez zgody program odmówi.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            == QMessageBox.StandardButton.Yes
+        )
         self._pozycja_w_trakcie_rozstrzygania = wiersz.pozycja_id
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -2267,6 +2369,7 @@ class EkranBank(QWidget):
             wiersz.pozycja_id,
             opis=f"Rozdział wpłaty #{wiersz.pozycja_id} na {len(przydzialy)} faktur sprzedaży.",
             przydzialy=przydzialy,
+            zgoda_na_nadplate=zgoda,
         )
 
     def _cofnij_przypisanie(self) -> None:
@@ -2311,6 +2414,16 @@ class EkranBank(QWidget):
         )
         if not ok:
             return
+        # Pozycja wyciągu to dowód zapłaty z banku: bez niej domknięcie z wyciągu zaksięguje tę wpłatę drugi raz.
+        pozycja, ok = QInputDialog.getText(
+            self, "Rozlicz rozrachunek", "Id pozycji wyciągu (puste: zapłata nie szła przez bank):"
+        )
+        if not ok:
+            return
+        pozycja_tekst = pozycja.strip()
+        if pozycja_tekst and (not pozycja_tekst.isdecimal() or int(pozycja_tekst) <= 0):
+            QMessageBox.warning(self, "Rozlicz rozrachunek", "Id pozycji wyciągu to dodatnia liczba albo puste pole.")
+            return
         kwota, ok = QInputDialog.getText(
             self, "Rozlicz rozrachunek", "Kwota (puste: ile się da):"
         )
@@ -2325,6 +2438,7 @@ class EkranBank(QWidget):
             rozrachunek_id=rozrachunek,
             zapis_id=zapis,
             kwota=kwota.strip() or None,
+            wyciag_pozycja_id=int(pozycja_tekst) if pozycja_tekst else None,
         )
 
     def _cofnij_rozliczenie(self) -> None:
@@ -2381,4 +2495,6 @@ class EkranBank(QWidget):
                 zaplata_mpp=dialog.mpp(),
                 kwota_waluty=dialog.kwota_waluty(),
                 data_zlecenia=dialog.data_zlecenia(),
+                zgoda_na_nadplate=dialog.zgoda_na_nadplate(),
+                potwierdz_srodek_trwaly=dialog.potwierdz_srodek(),
             )

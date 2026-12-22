@@ -7,7 +7,7 @@ nazwa = "kowalski.example Jan Kowalski"
 nip = "1122003017"
 regon = "112200301"
 pkd = "62.01.Z"
-# Forma prawna podmiotu — "jdg" albo "sp_zoo".
+# Forma prawna podmiotu: "jdg", "sp_zoo" albo "sp_cywilna" (`core.config.FORMY_PRAWNE`).
 # Od niej zależy, czy podmiot prowadzi KPiR czy pełne księgi rachunkowe.
 # Wartość jest tożsamością podmiotu, nie ustawieniem: nowa forma prawna to
 # nowy podmiot, nowa baza i nowy wpis w rejestrze. Brak wartości to odmowa
@@ -142,8 +142,8 @@ base_url = "https://api-demo.ksef.mf.gov.pl/api/v2"
 [backup]
 # Backup, trzy zasady nienegocjowalne:
 # 1. Żywy plik dane/eliczydlo.db NIGDY nie jest synchronizowany bezpośrednio przez klienta chmury.
-#    Do celu idą wyłącznie zrzuty zrobione `VACUUM INTO`/`.backup` (core/backup.py) oraz eksporty
-#    tekstowe z dane/eksport/ — nigdy plik otwarty przez program.
+#    Do celu idą wyłącznie zrzuty zrobione `VACUUM INTO`/`.backup` (core/backup.py), eksporty
+#    tekstowe z dane/eksport/ i załączniki z dane/zalaczniki/ — nigdy plik otwarty przez program.
 # 2. Zrzut jest szyfrowany po stronie klienta PRZED wysłaniem do celu (dane finansowe i osobowe).
 #    Transport: rclone. Szyfrowanie: `sciezka` celu to korzeń remote'u rclone typu `crypt` (ten sam,
 #    co `rclone_remote_crypt`); program odmawia każdej innej ścieżki. Remote
@@ -212,7 +212,8 @@ kwota_przychodu_2024 = ""
 # Kod właściwego urzędu skarbowego (Naglowek/KodUrzedu w JPK_V7M); lista w KodyUrzedowSkarbowych_v8-0E.xsd.
 # core.config odmawia zwrócić wartość, dopóki pole jest puste.
 kod_urzedu_skarbowego = ""
-# Bramka MF, na którą idzie wysyłka JPK_V7M bez jawnego --srodowisko: "test" albo "prod".
+# Środowisko bramki MF, na które idą wysyłki JPK_V7M (`jpk wyslij`) i JPK_V7K (`jpk wyslij-v7k`) bez jawnego
+# --srodowisko: "test" albo "prod". Wysyłka z programu jest tylko dla JDG; spółka dostaje odmowę.
 # Osobno od [ksef]: JPK nie dziedziczy środowiska KSeF. Brak klucza to odmowa programu.
 srodowisko_domyslne = "test"
 

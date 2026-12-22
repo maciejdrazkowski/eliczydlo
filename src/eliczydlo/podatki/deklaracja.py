@@ -50,6 +50,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.core.kwoty import formatuj_kwote
 
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import obliczenia, rejestr_regul, straty, stawki, wplaty
@@ -232,10 +233,13 @@ def _suma_kosztow_miesiaca(conn: sqlite3.Connection, miesiac: str) -> Decimal:
         "WHERE k.miesiac = ?",
         (miesiac,),
     ).fetchall()
-    return sum(
+    koszty = sum(
         (Decimal(r[0]) + Decimal(r[1]) + Decimal(r[2]) - Decimal(r[3]) for r in rows),
         Decimal("0"),
     )
+    # Zmiana kosztu z korekty błędu rachunkowego do zamkniętego miesiąca wchodzi tu, bo zaliczka liczy
+    # narastająco koszty miesięcy (migracja 0473).
+    return koszty + kpir_model.suma_poprawy_kosztu(conn, miesiac, miesiac)
 
 
 def dochod_miesiaca(
@@ -551,6 +555,16 @@ def _miesiac_zawieszony(conn: sqlite3.Connection, miesiac: str) -> bool:
     return podatki_profil.zawieszony_caly_okres(conn, pierwszy, ostatni)
 
 
+def kwartal_zawieszony(conn: sqlite3.Connection, miesiac: str) -> bool:
+    """Czy cały kwartał, w którym leży `miesiac`, leży w zawieszeniu działalności. Zaliczka kwartalna
+    znika tylko przy zawieszeniu całego kwartału (art. 44 ust. 10 ustawy o PIT), a nie przy jednym miesiącu."""
+    rok, nr = int(miesiac[:4]), int(miesiac[5:7])
+    pierwszy_nr = (nr - 1) // 3 * 3 + 1
+    pierwszy, _ = podatki_profil.dni_okresu(f"{rok:04d}-{pierwszy_nr:02d}", date.min)
+    _, ostatni = podatki_profil.dni_okresu(f"{rok:04d}-{pierwszy_nr + 2:02d}", date.min)
+    return podatki_profil.zawieszony_caly_okres(conn, pierwszy, ostatni)
+
+
 def skladka_za_miesiac_wg_profilu(
     conn: sqlite3.Connection,
     miesiac: str,
@@ -618,38 +632,49 @@ def odliczenie_skladki_6j(modul, skladka_zaplacona_narastajaco: Decimal) -> Deci
     )
 
 
-def _przychod_kpir_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
-    return sum(
-        (_suma_przychodu_miesiaca(conn, f"{rok:04d}-{m:02d}") for m in range(1, 13)),
-        Decimal("0"),
-    )
+def _przychod_roku_do_progu(conn: sqlite3.Connection, rok: int) -> Decimal | None:
+    """Przychód roku `rok` wchodzący do limitu małego podatnika PIT (art. 5a pkt 20 ustawy o PIT): większa
+    z kwot, ewidencja albo potwierdzenie człowieka (`maly-podatnik przychod zapisz`). Bez obu `None`: wołający
+    odmawia z tym brakiem, bo program nie zgaduje progu. Ewidencję i odczyt liczy `podatki.maly_podatnik.przychod_roku`."""
+    return podatki_maly.przychod_roku(conn, rok).kwota
 
 
-def _przychod_roku_do_progu(conn: sqlite3.Connection, rok: int) -> Decimal:
-    """Przychód roku `rok` wchodzący do limitu małego podatnika PIT (art. 5a pkt 20 ustawy o PIT):
-    wartość sprzedaży wraz z należnym podatkiem VAT. Podatnik zwolniony z VAT ma ją w KPiR (bez VAT).
-    Podatnik czynny w VAT ma sprzedaż brutto w rejestrze sprzedaży i raportach kasy; KPiR jest w tym
-    przypadku netto. Brutto z rejestru jest dokładne, gdy rejestr obejmuje cały rok, a gdy go brakuje,
-    netto z KPiR daje dolną granicę, więc bierze się większą z tych dwóch kwot. Brak jakichkolwiek
-    danych za `rok` to odmowa: program nie zgaduje progu."""
-    dane_za_rok = conn.execute(
-        "SELECT 1 FROM kpir_wpis WHERE rok = ? "
-        "UNION ALL SELECT 1 FROM zamkniecie_roku WHERE rok = ? "
-        "UNION ALL SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres LIKE ? "
-        "UNION ALL SELECT 1 FROM rejestr_vat_raport_kasy WHERE okres LIKE ? LIMIT 1",
-        (rok, rok, f"{rok:04d}-%", f"{rok:04d}-%"),
-    ).fetchone()
-    if dane_za_rok is None:
+def sposob_zaliczek_za_okres(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date | None) -> str:
+    """Sposób wpłacania zaliczek PIT za `okres` (RRRR-MM) z profilu obowiązującego dzień rozstrzygnięcia okresu.
+
+    To jedyne miejsce, które stosuje bramkę art. 22k ust. 11 dla zaliczek kwartalnych (`kwartalne_dopuszczone`).
+    Silnik zaliczek, terminarz, zaległości, skrzynka, tytuł przelewu i zeznania PIT-36 oraz PIT-36L wołają tę
+    funkcję, więc żadne z nich nie pokaże kwartalnego terminu ani kwoty bez odpowiedzi o wcześniejszej działalności.
+    Odmowa to `PodatkiError` z powodem, a wołający pokazuje ją zamiast terminu. Sposób miesięczny nie wymaga roku
+    rozpoczęcia działalności."""
+    od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
+    dzien = podatki_profil.dzien_profilu_w_okresie(okres, od)
+    sposob = zaliczki_sposob.sposob_na_dzien(conn, dzien)
+    if sposob == zaliczki_sposob.SPOSOB_MIESIECZNE:
+        return sposob
+    if od_dzialalnosci is None:
+        # Kwartalne i uproszczone zależą od roku rozpoczęcia działalności (art. 44 ust. 3h, 6e).
+        # Program nie zgaduje go z przebiegu: brak daty to odmowa, a wołający podaje ją z konfiguracji.
         raise PodatkiError(
-            f"Program nie ma przychodu za {rok} r. (brak KPiR, zamknięcia roku i rejestru VAT za ten rok), "
-            "więc nie zna limitu małego podatnika na bieżący rok. CO ZROBIĆ: wpisz księgę za "
-            f"{rok} r. albo zamknij ten rok w programie.",
-            kod="podatki.przychod_roku_nieznany",
+            "Zaliczki " + sposob + " wymagają roku rozpoczęcia działalności, a ten przebieg go nie podaje. "
+            "Podaj go z konfiguracji podmiotu.",
+            kod="podatki.zaliczki_brak_roku_startu",
         )
-    profil = podatki_profil.obowiazujacy(conn, date(rok, 12, 31))
-    if profil.status_vat == "zwolniony":
-        return _przychod_kpir_roku(conn, rok)
-    return max(podatki_maly.obrot_sprzedazy_vat_roku(conn, rok), _przychod_kpir_roku(conn, rok))
+    if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
+        rok = int(okres[:4])
+        wczesniejsza = zaliczki_sposob.wczesniejsza_dzialalnosc_na_dzien(conn, dzien)
+        # Nowy przedsiębiorca w roku startu ma kwartalne bez badania limitu, więc brak danych za rok
+        # przed startem nie jest dla niego odmową.
+        if od_dzialalnosci.year != rok or wczesniejsza is not False:
+            zaliczki_sposob.kwartalne_dopuszczone(
+                conn,
+                rok=rok,
+                rok_startu=od_dzialalnosci.year,
+                przychod_roku_poprzedniego=_przychod_roku_do_progu(conn, rok - 1),
+                wczesniejsza_dzialalnosc=wczesniejsza,
+                profil=podatki_profil.na_dzien_albo_brak(conn, dzien),
+            )
+    return sposob
 
 
 def wylicz_narastajaco(
@@ -805,39 +830,16 @@ def wylicz_narastajaco(
     # Rok, w którym profile mają sprzeczne sposoby zaliczek, nie ma zaliczek ani za ten przebieg, ani za inne
     # miesiące tego roku: program odmawia, dopóki profile nie będą zgodne (`podatki.profil.wymagaj_zgodnego_sposobu_zaliczek`).
     podatki_profil.wymagaj_zgodnego_sposobu_zaliczek(conn, int(miesiac_docelowy[:4]))
-    sposob = zaliczki_sposob.sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(miesiac_docelowy, od))
+    sposob = sposob_zaliczek_za_okres(conn, miesiac_docelowy, od_dzialalnosci)
     rok_startu = od_dzialalnosci.year if od_dzialalnosci is not None else None
-    if sposob != zaliczki_sposob.SPOSOB_MIESIECZNE and rok_startu is None:
-        # Kwartalne i uproszczone zależą od roku rozpoczęcia działalności (art. 44 ust. 3h, 6e).
-        # Program nie zgaduje go z przebiegu: brak daty to odmowa, a wołający podaje ją z konfiguracji.
-        raise PodatkiError(
-            "Zaliczki " + sposob + " wymagają roku rozpoczęcia działalności, a ten przebieg go nie podaje. "
-            "Podaj go z konfiguracji podmiotu.",
-            kod="podatki.zaliczki_brak_roku_startu",
-        )
-    # Brak roku przy sposobie innym niż miesięczny odrzuca się wyżej, więc warunek poniżej
-    # tylko zawęża typ `rok_startu` do `int`.
-    if sposob == zaliczki_sposob.SPOSOB_KWARTALNE and rok_startu is not None:
-        # Limit czyta przychód roku poprzedniego tylko poza pierwszym rokiem działalności: tam
-        # `kwartalne_dopuszczone` przepuszcza bez niego, więc brak danych za rok przed startem nie jest odmową.
-        przychod_poprzedni = (
-            Decimal("0")
-            if rok_startu == rok_efektywny
-            else _przychod_roku_do_progu(conn, rok_efektywny - 1)
-        )
-        zaliczki_sposob.kwartalne_dopuszczone(
-            conn,
-            rok=rok_efektywny,
-            rok_startu=rok_startu,
-            przychod_roku_poprzedniego=przychod_poprzedni,
-        )
     roczna_uproszczona = Decimal("0")
     if sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE and rok_startu is not None:
         if rok_startu >= rok_efektywny - 1:
             raise PodatkiError(
                 f"Zaliczki uproszczone nie przysługują podatnikowi, który podjął działalność w "
-                f"{rok_startu} (art. 44 ust. 6e ustawy o PIT). Ustaw zaliczki miesięczne "
-                "poleceniem `podatki profil zapisz --zaliczki miesieczne`.",
+                f"{rok_startu} (art. 44 ust. 6e ustawy o PIT). Za rok {rok_efektywny} wybór poprawia "
+                "`podatki profil popraw --id N --zaliczki miesieczne` (N z `podatki profil pokaz`). "
+                "`podatki profil zaplanuj-zmiane --od RRRR-01-01 --zaliczki miesieczne` dotyczy dopiero następnego roku.",
                 kod="podatki.zaliczki_uproszczone_niedozwolone",
             )
         dochod_uproszczony = zaliczki_sposob.dochod_podstawy_uproszczonej(conn, rok_efektywny)
@@ -998,10 +1000,15 @@ def wylicz_narastajaco(
                 if not kwartal_zamkniety:
                     # Zaliczka kwartalna płatna jest po kwartale, nie w każdym miesiącu (art. 44 ust. 6).
                     zaliczka_biezaca = Decimal("0")
+                # Zawieszenie zeruje zaliczkę kwartalną tylko, gdy obejmuje cały kwartał (art. 44 ust. 10). Zawieszony
+                # sam ostatni miesiąc nie kasuje kwartału: jego zaliczka się należy, a jej zerowanie zostawiłoby kwotę
+                # poza sumą należnych, którą zaliczka następnego kwartału doliczyłaby drugi raz.
+                if kwartal_zawieszony(conn, miesiac):
+                    zaliczka_biezaca = Decimal("0")
                 # Skala (art. 44 ust. 3g): obowiązek zaczyna się od kwartału, w którym dochód przekroczył kwotę
                 # wolną, a pierwsza zaliczka to podatek od tego dochodu, narastająco od początku roku. Podatek
                 # narastająco poniżej tej kwoty jest zerem, więc różnica narastająca daje to samo.
-            if zawieszony:
+            elif zawieszony:
                 zaliczka_biezaca = Decimal("0")
 
         if miesiac == miesiac_docelowy:

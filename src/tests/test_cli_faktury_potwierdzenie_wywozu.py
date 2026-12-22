@@ -9,6 +9,7 @@ Dowody czytane z bazy SELECT-em, nie z komunikatu.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from eliczydlo.__main__ import main
@@ -66,3 +67,46 @@ def test_eksport_0_ex_do_nabywcy_z_ue_bez_flagi_odmawia_przed_numerem(jdg, capsy
     capsys.readouterr()
 
     assert _liczba_faktur(jdg) == 0
+
+
+def test_plan_podobnej_nie_niesie_potwierdzenia_wywozu_i_zatwierdzenie_go_wymaga(jdg, capsys):
+    """Plan „podobnej” z eksportu 0 EX do nabywcy z UE nie dziedziczy potwierdzenia wywozu: zatwierdzenie bez
+    `--potwierdzenie-wywozu` odmawia przed numerem i nie zostawia faktury, a z flagą wystawia FV/2026/2 z potwierdzeniem.
+    Ręcznie: 1000,00 zł netto, 0 EX, VAT 0,00 zł, brutto 1000,00 zł."""
+    assert _wystaw_eksport(jdg, "--potwierdzenie-wywozu") == 0
+    capsys.readouterr()
+    assert main([
+        "--config", str(jdg), "faktury", "podobna", "--faktura", "FV/2026/1",
+        "--data", "2026-10-02", "--jst", "nie", "--gv", "nie",
+    ]) == 0
+    capsys.readouterr()
+
+    conn = db.polacz(jdg.parent / "dane" / "k.db")
+    try:
+        pola, status = conn.execute("SELECT pola, status FROM plan_faktury").fetchone()
+    finally:
+        conn.close()
+    assert json.loads(pola)["potwierdzenie_wywozu"] is False
+    assert status == "czeka"
+
+    assert main([
+        "--config", str(jdg), "faktury", "wystaw-z-planu", "--plan", "1",
+        "--data-wystawienia", "2026-10-02", "--tryb", "offline",
+    ]) != 0
+    capsys.readouterr()
+    assert _liczba_faktur(jdg) == 1
+
+    assert main([
+        "--config", str(jdg), "faktury", "wystaw-z-planu", "--plan", "1",
+        "--data-wystawienia", "2026-10-02", "--tryb", "offline", "--potwierdzenie-wywozu",
+    ]) == 0
+    capsys.readouterr()
+
+    conn = db.polacz(jdg.parent / "dane" / "k.db")
+    try:
+        wiersz = conn.execute(
+            "SELECT numer, potwierdzenie_wywozu FROM faktura_sprzedazy WHERE numer = 'FV/2026/2'"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert tuple(wiersz) == ("FV/2026/2", 1)

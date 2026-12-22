@@ -127,10 +127,12 @@ def test_bez_formy_opodatkowania_odmowa_bez_zapisu(klient, konto, csrf_sesji, us
 def test_przelaczniki_wyboru_sa_wymagane_zeby_brak_wyboru_nie_wyslal_nic(klient, konto, csrf_sesji):
     """Radio bez `required` i bez zaznaczenia nie wysyła pola wcale; każdy
     przełącznik segmentowy formularza kartotek ma więc `required`. Pusta kartoteka nie ma zapisanej
-    odpowiedzi, więc żaden przycisk nie jest zaznaczony: pierwsza pozycja nie jest wyborem."""
+    odpowiedzi, więc żaden przycisk nie jest zaznaczony: pierwsza pozycja nie jest wyborem. Wyjątek to wpłaty
+    ryczałtu w nowym profilu: miesięczne są regułą (art. 21 ust. 1), a kwartalne wyborem podatnika (ust. 1a)."""
     radia = re.findall(r'<input type="radio"[^>]*>', klient.get("/profile-podatkowe").text)
     assert radia and all(" required" in r for r in radia)
-    assert not any(" checked" in r for r in radia)
+    zaznaczone = [r for r in radia if " checked" in r]
+    assert all('name="wplaty_ryczaltu" value="miesieczna"' in r for r in zaznaczone), zaznaczone
 
 
 def test_widok_zgodny_z_adapterem_i_historia(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -457,6 +459,42 @@ def test_podstawa_uproszczona_zapisuje_dochod_i_odmawia_nieczytelnej_kwoty(
         "SELECT dochod_r1, dochod_r2 FROM zaliczka_uproszczona_podstawa WHERE rok_podatkowy = 2027",
     )
     assert [(Decimal(str(r1)), r2) for r1, r2 in wiersz] == [(Decimal("120000.00"), None)]
+
+
+@pokrywa_mutacje("zapisz_przychod_roku_malego_podatnika")
+def test_przychod_malego_ze_strony_zapisuje_kwote_i_odmawia_pustej(klient, konto, csrf_sesji, ustawienia):
+    # Strona ma formularz z polem przychodu za rok poprzedni; ta sama funkcja co okno i CLI.
+    assert 'id="wynik-przychod" aria-live="polite"' in klient.get("/profile-podatkowe").text
+
+    odp = klient.post(
+        "/profile-podatkowe/przychod-malego",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "p", "rok": "2025", "kwota": "5000000,00"},
+    )
+    assert odp.status_code == 200
+    assert "Zapisano przychód za 2025 r. dla małego podatnika" in odp.text
+
+    odp_pusta = klient.post(
+        "/profile-podatkowe/przychod-malego",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "q", "rok": "2025", "kwota": ""},
+    )
+    assert "Zapisano przychód" not in odp_pusta.text
+    # Skutek w bazie: jeden wiersz za 2025 z kwotą pierwszego zapisu; pusta kwota niczego nie nadpisuje.
+    assert wiersze(ustawienia, "SELECT rok, kwota FROM maly_podatnik_przychod") == [(2025, "5000000.00")]
+
+
+def test_przychod_odczyt_ze_strony_pokazuje_kwote_i_zrodlo(klient, konto, csrf_sesji, ustawienia):
+    # Odczyt przychodu do limitu: ta sama funkcja co okno i CLI, czyli kwota, jej źródło i obie wartości.
+    assert 'id="wynik-przychod-odczyt" aria-live="polite"' in klient.get("/profile-podatkowe").text
+    assert "Nie ma przychodu za 2025 r." in klient.get("/profile-podatkowe/przychod-odczyt", params={"rok": "2025"}).text
+
+    klient.post(
+        "/profile-podatkowe/przychod-malego",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "r", "rok": "2025", "kwota": "5000000,00"},
+    )
+    odp = klient.get("/profile-podatkowe/przychod-odczyt", params={"rok": "2025"})
+    assert odp.status_code == 200
+    assert "5000000,00 zł, pochodzi z wpisu ręcznego" in odp.text
+    assert klient.get("/profile-podatkowe/przychod-odczyt", params={"rok": "dwa"}).status_code == 400
 
 
 @pokrywa_mutacje("ustaw_przychody_kasowe_zawieszenia")
@@ -893,6 +931,43 @@ def test_popraw_zmienia_profil_w_miejscu_i_zapisuje_dziennik(klient, konto, csrf
     assert liczba_dziennika(ustawienia, "profil_podatkowy_poprawiony") == 1
 
 
+@pokrywa_mutacje("popraw_profil_podatkowy")
+def test_popraw_ze_strony_zapisuje_wczesniejsza_dzialalnosc_i_pokazuje_ja(klient, konto, csrf_sesji, ustawienia):
+    """Korekta ze strony wpisuje odpowiedź o wcześniejszej działalności, a wybór profilu ją pokazuje.
+    Zapisany profil ma NULL, więc etykieta mówi „nie podano”; puste pole w korekcie zostawia już zapisaną odpowiedź."""
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", czestotliwosc_jpk="kwartalna", metoda_kasowa="nie")
+    (pid,) = wiersze(ustawienia, "SELECT id FROM profil_podatkowy")[0]
+    assert "wcześniejsza działalność: nie podano" in klient.get("/profile-podatkowe").text
+
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        profil_id=str(pid), status_vat="czynny", czestotliwosc_jpk="kwartalna", wczesniejsza_dzialalnosc="nie",
+    )
+    assert "Poprawiono profil nr" in odp.text
+    assert wiersze(ustawienia, "SELECT wczesniejsza_dzialalnosc FROM profil_podatkowy") == [(0,)]
+    strona = klient.get("/profile-podatkowe").text
+    assert "wcześniejsza działalność: nie" in strona
+    assert "wcześniejsza działalność: nie podano" not in strona
+
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        profil_id=str(pid), status_vat="czynny", czestotliwosc_jpk="kwartalna", wczesniejsza_dzialalnosc="",
+    )
+    assert "Poprawiono profil nr" in odp.text
+    assert wiersze(ustawienia, "SELECT wczesniejsza_dzialalnosc FROM profil_podatkowy") == [(0,)]
+    strona = klient.get("/profile-podatkowe").text
+    assert "wcześniejsza działalność: nie podano" not in strona
+
+
+def test_strona_pyta_o_wczesniejsza_dzialalnosc_w_jednym_brzmieniu(klient, konto):
+    strona = klient.get("/profile-podatkowe").text
+    assert (
+        "Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził inną, "
+        "wcześniejszą niż rozpoczynana, działalność gospodarczą samodzielnie albo jako wspólnik spółki "
+        "niebędącej osobą prawną, także małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT)"
+    ) in strona
+
+
 def test_daty_o_skutku_prawnym_sa_puste_i_wymagane(klient, konto, csrf_sesji, ustawienia):
     """Data doręczenia, wszczęcia i zakończenia, początek zawieszenia i początek profilu startują puste.
     Wstępnie wpisany dzisiejszy dzień liczyłby 14-dniowy termin korekty od dziś, a nie od doręczenia."""
@@ -1031,6 +1106,9 @@ def test_strona_ma_wyczyszczenie_i_podstawe_w_zmianie_i_korekcie(klient, konto, 
     """Wyczyszczenie NIP i odpowiedzi o wyłączeniach to jawne zaznaczenia w formularzu zmiany i w korekcie, a podstawa
     przejścia jest w obu. Formularz dodania ich nie ma, bo nie zmienia zapisanego profilu."""
     tekst = klient.get("/profile-podatkowe").text
+    # Zmiana nie ma „brak odpowiedzi”: pusty wybór metody kasowej znaczy „bez zmian”, a nie miesięczny JPK.
+    zmiana = tekst.split("Zaplanuj zmianę profilu</summary>")[1].split("</details>")[0]
+    assert "brak odpowiedzi (miesięczny JPK)" not in zmiana
     assert tekst.count('name="wyczysc_nip"') == 2
     assert tekst.count('name="wyczysc_wylaczenia_art113"') == 2
     assert tekst.count("Podstawa przejścia (powrót z kwartalnych na miesięczne") == 2
@@ -1043,6 +1121,9 @@ def test_zaplanuj_ze_strony_dziedziczy_nip_a_wyczyszczenie_idzie_flaga(klient, k
         klient, csrf_sesji, "/profile-podatkowe/zaplanuj", token=operacje.nowy_token(), obowiazuje_od="2026-07-01",
     )
     assert "Zaplanowano zmianę profilu" in odp.text
+    # Zdania o domkniętym profilu niesie wynik bez ostrzeżeń: strona ma je pokazać, a nie odświeżać widoku.
+    assert "HX-Refresh" not in odp.headers
+    assert "wcześniej okres od 2026-01-01 bez końca" in odp.text
     assert wiersze(ustawienia, "SELECT obowiazuje_od, nip_urzedu FROM profil_podatkowy ORDER BY obowiazuje_od") == [
         ("2026-01-01", "1234567890"), ("2026-07-01", "1234567890"),
     ]
@@ -1093,6 +1174,67 @@ def test_formularz_dodania_profilu_ma_wplaty_ryczaltu_miesieczne_zaznaczone(klie
     strona = klient.get("/profile-podatkowe").text
     zaznaczone = re.findall(r'name="wplaty_ryczaltu" value="(\w+)"[^>]* checked', strona)
     assert zaznaczone == ["miesieczna"]
+
+
+def _formularz_bez_zmian(csrf, token, **odpowiedz):
+    """Dane, jakie przeglądarka wysyła z formularza korekty albo zmiany, gdy podatnik wpisuje tylko jedno pole: reszta
+    to pusta opcja „bez zmian” albo pusty tekst (niezaznaczonego przełącznika przeglądarka nie wysyła wcale)."""
+    pola = {
+        "csrf": csrf, "token_operacji": token, "forma_opodatkowania": "", "status_vat": "", "czestotliwosc_jpk": "",
+        "kod_urzedu_skarbowego": "", "nazwa_urzedu": "", "adres_urzedu": "", "nip_urzedu": "",
+        "wylaczenia_art113": "", "wplaty_ryczaltu": "", "zaliczki_sposob": "", "posrednik": "",
+        "metoda_kasowa": "", "podstawa_przejscia": "",
+    }
+    return {**pola, **odpowiedz}
+
+
+def test_korekta_samej_odpowiedzi_nie_zmienia_formy_ani_statusu(klient, konto, csrf_sesji, ustawienia):
+    """Uwaga 1 na stronie: profil na skali i zwolniony. Podatnik wpisuje tylko odpowiedź o wcześniejszej działalności,
+    reszta formularza zostaje na „bez zmian”. Forma i status zostają, bo usługa bierze je z profilu.
+    Liczby: przed korektą jeden wiersz (skala, zwolniony, wcześniejsza NULL), po korekcie ten sam wiersz z wcześniejsza 1.
+
+    MUTACJA-DOWOD: przywrócenie wymaganych przełączników albo `forma_opodatkowania` bez `or None` w trasie daje
+    odmowę albo zmianę na liniowy i czynny: test czerwieni się."""
+    _post(
+        klient, csrf_sesji, "/profile-podatkowe/dodaj",
+        forma_opodatkowania="skala", status_vat="zwolniony", wylaczenia_art113="brak",
+    )
+    (pid,) = wiersze(ustawienia, "SELECT id FROM profil_podatkowy")[0]
+    zapytanie = "SELECT forma_opodatkowania, status_vat, wczesniejsza_dzialalnosc FROM profil_podatkowy"
+    assert wiersze(ustawienia, zapytanie) == [("skala", "zwolniony", None)]
+
+    odp = klient.post(
+        "/profile-podatkowe/popraw",
+        data=_formularz_bez_zmian(
+            csrf_sesji, operacje.nowy_token(), profil_id=str(pid), wczesniejsza_dzialalnosc="tak",
+        ),
+    )
+
+    assert odp.status_code == 200 and "Poprawiono profil nr" in odp.text
+    assert wiersze(ustawienia, zapytanie) == [("skala", "zwolniony", 1)]
+
+
+def test_zmiana_samego_sposobu_zaliczek_nie_zmienia_formy_ani_statusu(klient, konto, csrf_sesji, ustawienia):
+    """Uwaga 1 przy zaplanowaniu: zmiana od 1.01.2027 tylko sposobu zaliczek. Forma i status przechodzą z zastępowanego
+    profilu. Liczby: stary wiersz do 31.12.2026 na skali i zwolniony, nowy od 1.01.2027 z tym samym i zaliczkami kwartalnymi."""
+    _post(
+        klient, csrf_sesji, "/profile-podatkowe/dodaj",
+        forma_opodatkowania="skala", status_vat="zwolniony", wylaczenia_art113="brak",
+    )
+
+    odp = klient.post(
+        "/profile-podatkowe/zaplanuj",
+        data=_formularz_bez_zmian(
+            csrf_sesji, operacje.nowy_token(), obowiazuje_od="2027-01-01", zaliczki_sposob="kwartalne",
+        ),
+    )
+
+    assert odp.status_code == 200 and "Zaplanowano zmianę profilu" in odp.text
+    assert wiersze(ustawienia, "SELECT obowiazuje_od, obowiazuje_do, forma_opodatkowania, status_vat, zaliczki_sposob "
+                   "FROM profil_podatkowy ORDER BY obowiazuje_od") == [
+        ("2026-01-01", "2026-12-31", "skala", "zwolniony", None),
+        ("2027-01-01", None, "skala", "zwolniony", "kwartalne"),
+    ]
 
 
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])

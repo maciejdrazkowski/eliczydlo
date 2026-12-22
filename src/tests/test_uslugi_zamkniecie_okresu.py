@@ -39,6 +39,7 @@ from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zamkniecie_okresu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, potwierdz_stawke_cit_testowo
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -197,10 +198,6 @@ def test_spolka_miekkie_domkniecie_miesiaca_nie_zamyka_go(spolka: Spolka):
     )
 
 
-def _okres_po_nazwie(conn: sqlite3.Connection, nazwa: str):
-    return next(o for o in uslugi_ksiegi.okresy(conn) if o.nazwa == nazwa)
-
-
 def test_spolka_miesiac_przeciety_granica_okresow_nalezy_do_okresu_konczacego(spolka: Spolka):
     """Okres I kończy się 15 czerwca, okres II zaczyna się 16 czerwca. Czerwiec
     należy do okresu, w którym się KOŃCZY (II, otwartego), nie do I (zamkniętego).
@@ -219,7 +216,7 @@ def test_spolka_miesiac_przeciety_granica_okresow_nalezy_do_okresu_konczacego(sp
     uslugi_ksiegi.zamknij_okres(
         spolka.conn,
         kontekst=kontekst_testowy("zamknięcie okresu I"),
-        okres_id=_okres_po_nazwie(spolka.conn, "2027-I").id,
+        okres_id=_okres_po_nazwie(spolka, "2027-I").id,
     )
     uslugi_ksiegi.otworz_okres_obrotowy(
         spolka.conn,
@@ -559,7 +556,7 @@ def test_po_zaksiegowaniu_w_biezacym_okresie_zamkniecie_2027_nie_odmawia(spolka,
         "SELECT id FROM faktura_zakupu WHERE numer_faktury = ?", ("FZ/2027/11",)
     ).fetchone()[0]
     _dowod_zakupu(spolka.conn, numer="FZ/2027/11", faktura_id=faktura_id)
-    wynik = uslugi_ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+    uslugi_ksiegi_dokumenty.zadekretuj_fakture_zakupu(
         spolka.cfg,
         spolka.conn,
         kontekst=kontekst_testowy("zakup w bieżącym okresie"),
@@ -571,12 +568,6 @@ def test_po_zaksiegowaniu_w_biezacym_okresie_zamkniecie_2027_nie_odmawia(spolka,
         proporcja=None,
         srodek_trwaly=False,
         w_biezacym_okresie=True,
-    )
-    uslugi_ksiegi.zatwierdz_dekret(
-        spolka.cfg,
-        spolka.conn,
-        kontekst=kontekst_testowy("zatwierdzenie dekretu zakupu"),
-        dekret_id=wynik.dekret_id,
     )
     monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2028, 1, 2))
     _zamknij_okres_2027(spolka)
@@ -626,12 +617,18 @@ def _zakup_w_walucie(
              data_nadania_numeru, data_trwalego_zapisu, data_wykonania, netto, vat, brutto,
              waluta, sciezka_xml, status_walidacji_xsd, status_ksiegowania,
              sprzedawca_nip, sprzedawca_nazwa, rodzaj_faktury)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 1000.0, 230.0, 1230.0, 'EUR', 'x.xml', 'ok',
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1000.0, 230.0, 1230.0, 'EUR', '', 'ok',
                 'niezaksiegowana', '9999999999', 'Dostawca Testowy', ?)
         """,
         (f"KSEF-{numer}", numer, wystawienie, wystawienie, wystawienie, wystawienie, wykonanie, rodzaj),
     )
     faktura_id = int(cur.lastrowid or 0)
+    # Zakup z KSeF ma plik XML: bez niego zasilanie odmawia odliczenia. P_16 = 2, więc zakup nie jest kasowy.
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (plik_xml_zakupu(conn, f"zakup-{numer.replace('/', '_')}"), faktura_id),
+    )
+    conn.commit()
     _dowod_zakupu(conn, numer=numer, faktura_id=faktura_id)
     return faktura_id
 

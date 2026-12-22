@@ -72,7 +72,7 @@
   {% for p in plany %}
   <section id="plan-{{ p.id }}">
     <h3>Plan nr {{ p.id }} — {{ p.zrodlo }} (stan: {{ p.status }})</h3>
-    <p>{{ p.nabywca }}. Data wystawienia: {{ p.data_wystawienia }}, data
+    <p>{{ p.nabywca }}. JST: {{ p.jst }}. GV: {{ p.gv }}. Data wystawienia: {{ p.data_wystawienia }}, data
     sprzedaży: {{ p.data_sprzedazy }}, termin płatności: {{ p.termin }}.
     GTU: {{ p.gtu }}, TP: {{ p.tp }}, usługa budowlana: {{ p.budowlana }}, usługa z art. 19a ust. 5 pkt 4: {{ p.art19a }}, usługa z art. 19a ust. 3 i 4: {{ p.art19a34 }}, usługa okresowa: {{ p.okresowa }}.</p>
     <div class="tabela-przewijana">
@@ -114,10 +114,16 @@
       <input type="text" id="data-wystawienia-{{ p.id }}" name="data_wystawienia" autocomplete="off" placeholder="{{ p.data_wystawienia }}">
       <label for="data-sprzedazy-{{ p.id }}">Data sprzedaży: RRRR-MM-DD; puste = data z planu. Ta data decyduje o przychodzie PIT i okresie VAT.</label>
       <input type="text" id="data-sprzedazy-{{ p.id }}" name="data_sprzedazy" autocomplete="off">
+      <label for="okres-od-{{ p.id }}">Okres rozliczeniowy od (RRRR-MM-DD; wymagany, gdy usługa z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 nie ma okresu w planie)</label>
+      <input type="text" id="okres-od-{{ p.id }}" name="okres_od" autocomplete="off">
+      <label for="okres-do-{{ p.id }}">Okres rozliczeniowy do (RRRR-MM-DD; równy dacie sprzedaży)</label>
+      <input type="text" id="okres-do-{{ p.id }}" name="okres_do" autocomplete="off">
+      <label><input type="checkbox" name="potwierdzenie_wywozu" value="tak"> Potwierdzam wywóz towaru poza UE (0 EX do nabywcy z UE); plan tego nie niesie, więc bez zaznaczenia odmowa.</label>
       {% if p.ostrzezenie_9a %}
       <p class="komunikat komunikat-blad" role="alert" id="ostrzezenie-9a-{{ p.id }}">{{ p.ostrzezenie_9a }}</p>
       <label><input type="checkbox" name="potwierdzam_9a" value="on" required> Rozumiem ryzyko utraty podatku liniowego (art. 9a ust. 3 ustawy o PIT) i świadomie wystawiam fakturę.</label>
       {% endif %}
+      <label><input type="checkbox" name="potwierdzam_przesuniecie_oss" value="tak"> Potwierdzam wystawienie; wcześniej wystawione faktury o późniejszej dacie wymagają korekty.</label>
       <label for="potwierdzenie-{{ p.id }}">Aby potwierdzić, wpisz: <code>{{ p.fraza }}</code></label>
       <input type="text" id="potwierdzenie-{{ p.id }}" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -327,7 +333,7 @@
           <td data-label="Stan">{{ s.stan }}</td>
           <td data-label="Akcja">
             <details>
-              <summary>Znaczniki JST i GV: JST {% if s.jst is none %}brak odpowiedzi{% elif s.jst %}tak{% else %}nie{% endif %}, GV {% if s.gv is none %}brak odpowiedzi{% elif s.gv %}tak{% else %}nie{% endif %}</summary>
+              <summary>Znaczniki JST i GV: JST {{ s.jst }}; GV {{ s.gv }}</summary>
               <form method="post" action="/faktury-sprzedaz/szablony/{{ s.id }}/znaczniki" hx-post="/faktury-sprzedaz/szablony/{{ s.id }}/znaczniki" hx-target="#szablon-wynik-{{ s.id }}">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="token_operacji" value="{{ s.token_znaczniki }}">

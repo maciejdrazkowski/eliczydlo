@@ -134,9 +134,10 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import do_bajtow
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.rejestr_vat.import_uslug import klasyfikuj_dostawce
+from eliczydlo.rejestr_vat.import_uslug import BEZ_NUMERU, klasyfikuj_dostawce, kol5_bez_numeru
 
 #: targetNamespace `JPK_PKPiR(3).xsd` — INNY niż `JPK_V7M(3)_schemat.xsd`
 #: (v7m: "http://crd.gov.pl/wzor/2025/12/19/14090/"). Nie kopiować stałej
@@ -345,8 +346,8 @@ def _zakup_poza_ksef(
     if rekord is None or rekord[0] != "poza_ksef" or rekord[1] == "PL":
         return None
     # Usługodawca zapisany z wpisem BRAK nie ma numeru: kol. 5 to sam kod kraju, więc K_4A/K_4B się nie wypisują.
-    if rekord[2] == "BRAK":
-        kol5 = rekord[1]
+    if rekord[2] == BEZ_NUMERU:
+        kol5 = kol5_bez_numeru(rekord[1])
     else:
         # Kod kraju ISO (GR dla Grecji), a nie prefiks VAT UE (EL): K_4A przyjmuje tylko słownik kodów kraju.
         dostawca = klasyfikuj_dostawce(rekord[1], rekord[2])
@@ -460,10 +461,13 @@ def zbierz(conn: sqlite3.Connection, cfg: Konfiguracja, rok: int) -> DaneRokuPKP
     # plus wydatki z kolumny 16, pomniejszone o wynagrodzenia w naturze. `suma_kosztow_rok` już ma
     # wydatki bez spisów i natury, więc spisy dokładamy tu: początkowy plus, końcowy minus, czyli
     # minus różnica remanentów.
-    koszty_razem = kpir_zamkniecie_roku.suma_kosztow_rok(conn, rok) - (
+    # JPK_PKPiR opisuje księgę, więc sumy P_3 i P_4 idą z wpisów. Zmiany kosztu z korekt błędu rachunkowego
+    # (migracja 0473) są w kosztach roku podatkowego, a nie w tej księdze, więc zdejmuje się je stąd.
+    poprawa = kpir_model.suma_poprawy_kosztu(conn, f"{rok:04d}-01", f"{rok:04d}-12")
+    koszty_razem = kpir_zamkniecie_roku.suma_kosztow_rok(conn, rok) - poprawa - (
         remanent_koncowy - remanent_poczatkowy
     )
-    dochod = kpir_zamkniecie_roku.dochod_roczny(conn, rok)
+    dochod = kpir_zamkniecie_roku.dochod_roczny(conn, rok) + poprawa
 
     rows = conn.execute(
         "SELECT * FROM kpir_wpis WHERE rok = ? ORDER BY lp", (rok,)

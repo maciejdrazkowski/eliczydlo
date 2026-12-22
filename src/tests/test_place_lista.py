@@ -1485,7 +1485,7 @@ def test_prog_fp_obnizony_o_dni_choroby_przez_usluge_wchodzi_fp(tmp_path, conn, 
     _gotowa_choroba(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-01", do="2026-11-05")
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="4806,00",
-    )
+    ).id
     kwoty = _kwoty(conn, pozycja_id)
     assert Decimal(kwoty["podstawa_spoeczna"]) == Decimal("4006.00")
     assert kwoty["fp_fs"] == "98.15"
@@ -1797,6 +1797,7 @@ def test_zlecenie_obok_etatu_nie_wchodzi_do_progu_umow_o_prace(tmp_path, conn, k
     )
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=zlecenie, brutto_tekst="100000",
+        godziny_tekst="160",
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
     assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] == "zatwierdzona"

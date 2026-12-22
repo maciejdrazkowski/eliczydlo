@@ -979,12 +979,12 @@ def _certyfikat_kod_ii(cfg: Konfiguracja, srodowisko: str, *, offline: bool) -> 
     return wczytaj_certyfikat_offline_ksef(cfg, srodowisko)
 
 
-def _certyfikat_kod_ii_przy_wystawieniu(
+def certyfikat_kod_ii_przy_wystawieniu(
     cfg: Konfiguracja, srodowisko: str, *, offline: bool
 ) -> CertyfikatOffline | None:
     """Przy wystawieniu brak albo błąd certyfikatu nie zatrzymuje faktury: PDF
-    po prostu nie powstaje (`pdf_bez_kodu_ii`), a przyczynę pokazuje oddążenie
-    PDF-u przed dosyłką (`odswiez_wizualizacje`)."""
+    po prostu nie powstaje (`pdf_bez_kodu_ii`), a powstaje po dosłaniu faktury
+    do KSeF; przyczynę odmowy niesie wynik `ksef dosylka` (`wizualizacja.powod_odmowy`). Wołają ją oba tory ksiąg, JDG i spółka."""
     try:
         return _certyfikat_kod_ii(cfg, srodowisko, offline=offline)
     except (KonfiguracjaError, SekretyError):
@@ -1663,7 +1663,7 @@ def wystaw_i_zaksieguj(
             )
 
             srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
-            kod_ii = _certyfikat_kod_ii_przy_wystawieniu(cfg, srodowisko_pdf, offline=tryb == "offline")
+            kod_ii = certyfikat_kod_ii_przy_wystawieniu(cfg, srodowisko_pdf, offline=tryb == "offline")
             sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
             bez_pdf = wizualizacja.pdf_bez_kodu_ii(
                 offline=tryb == "offline", nr_ksef=wynik.nr_ksef, kod_ii=kod_ii
@@ -2059,7 +2059,7 @@ def _przygotuj_korekte(
     conn.row_factory = sqlite3.Row
     f = conn.execute(
         "SELECT id, seria, status, nr_ksef, data_wystawienia, potwierdzono_9a, "
-        "waluta, nabywca_kod_kraju, faktura_do_paragonu FROM faktura_sprzedazy WHERE numer = ?",
+        "waluta, faktura_do_paragonu FROM faktura_sprzedazy WHERE numer = ?",
         (numer_korygowanej,),
     ).fetchone()
     if f is None:
@@ -2100,15 +2100,14 @@ def _przygotuj_korekte(
             f"a korekta szłaby do {docelowe!r}. Korekta idzie tam, gdzie faktura korygowana: podaj "
             f"--srodowisko {przyjeta_w['srodowisko']}.",
             kod="faktury.korekta_niedozwolona")
-    # Odtworzenie treści z XML nie czyta waluty ani identyfikatora nabywcy
-    # zagranicznego, więc stan „przed” byłby zbudowany z PLN i polskiego NIP-u.
-    # Odmowa przed rezerwacją numeru, nie błąd po wysyłce.
-    if f["waluta"] != "PLN" or f["nabywca_kod_kraju"] != "PL":
+    # Korekta nie niesie waluty ani kursu NBP faktury korygowanej (`faktury.korekta` nie przenosi ich z korygowanej),
+    # a `DaneFaktury` odmawia korekty w walucie obcej. Odmowa przed rezerwacją numeru, nie błąd po wysyłce.
+    # Nabywca spoza Polski odtwarza się z XML (`odtworz_z_bazy`), więc nie jest powodem odmowy.
+    if f["waluta"] != "PLN":
         raise FakturyError(
-            f"Korekta faktury {numer_korygowanej} w walucie {f['waluta']!r} albo dla "
-            f"nabywcy spoza Polski ({f['nabywca_kod_kraju']!r}) nie jest jeszcze "
-            "obsługiwana: program nie odtwarza z XML waluty ani identyfikatora nabywcy "
-            "zagranicznego. Nic nie zostało wysłane ani zarezerwowane.",
+            f"Korekta faktury {numer_korygowanej} w walucie {f['waluta']!r} nie jest jeszcze obsługiwana: "
+            "korekta nie niesie waluty ani kursu NBP faktury korygowanej. "
+            "Nic nie zostało wysłane ani zarezerwowane.",
             kod="faktury.korekta_niedozwolona")
     # Korekta idzie do KSeF w tym samym wywołaniu, więc jej data wystawienia to dzień wysyłki. Data z innego dnia
     # wsteczna albo przyszła: wysyłka i rozliczenie w okresie VAT (art. 29a ust. 13c ustawy o VAT) by się rozjechały.

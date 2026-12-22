@@ -61,6 +61,7 @@ from eliczydlo.dokumenty import model
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksef.numer import WZOR_NUMERU_KSEF
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -99,11 +100,11 @@ def _sprawdz_zapis_daty(data: str) -> None:
 
 
 def _nip_w_zapisie(nip: str | None) -> str | None:
-    """NIP bez spacji, myślników i przedrostka PL. Ten sam kontrahent z KSeF
+    """NIP bez spacji, myślników, kropek i przedrostka PL, ta sama postać co klucz konta rozrachunku (`ksiegi.rozrachunki._klucz_kontrahenta`). Ten sam kontrahent z KSeF
     (same cyfry) i z maila (z myślnikami) ma wpaść do jednego porównania duplikatu."""
     if nip is None:
         return None
-    czysty = re.sub(r"[\s-]", "", nip).upper()
+    czysty = re.sub(r"[^0-9A-Z]", "", nip.upper())
     if czysty.startswith("PL"):
         czysty = czysty[2:]
     return czysty or None
@@ -484,24 +485,28 @@ class EncjaDoPowiazania:
     kontrahent: str
     data: str
     kwota: Decimal | None
+    #: Kod waluty, w jakiej jest `kwota` (ISO, `PLN` dla złotych). `None`, gdy zapytanie waluty nie zna,
+    #: np. dla pozycji wyciągu, bo waluta leży na rachunku; wtedy okno i strona pokazują samą liczbę.
+    waluta: str | None = None
 
 
-#: Zapytania listy encji: id, numer, kontrahent, data, kwota — w tej kolejności, jak `EncjaDoPowiazania`.
+#: Zapytania listy encji: id, numer, kontrahent, data, kwota, waluta — w tej kolejności, jak `EncjaDoPowiazania`.
 _ZAPYTANIA_ENCJI: dict[str, str] = {
     "faktura_sprzedazy": (
-        "SELECT id, numer, COALESCE(nabywca_nazwa, ''), COALESCE(data_wystawienia, ''), brutto "
+        "SELECT id, numer, COALESCE(nabywca_nazwa, ''), COALESCE(data_wystawienia, ''), brutto, waluta "
         "FROM faktura_sprzedazy ORDER BY COALESCE(data_wystawienia, '') DESC, id DESC"
     ),
     "faktura_zakupu": (
         "SELECT id, COALESCE(numer_faktury, 'id ' || id), COALESCE(sprzedawca_nazwa, ''), "
-        "data_wystawienia, brutto FROM faktura_zakupu ORDER BY data_wystawienia DESC, id DESC"
+        "data_wystawienia, brutto, waluta FROM faktura_zakupu ORDER BY data_wystawienia DESC, id DESC"
     ),
     "wyciag_bankowy": (
-        "SELECT id, 'poz. ' || id, COALESCE(opis, ''), data_waluty, kwota "
+        "SELECT id, 'poz. ' || id, COALESCE(opis, ''), data_waluty, kwota, NULL "
         "FROM wyciag_pozycja ORDER BY data_waluty DESC, id DESC"
     ),
+    # Środek trwały nie ma waluty w schemacie: jego wartość początkowa to kwota w złotych (ewidencja KPiR).
     "srodek_trwaly": (
-        "SELECT id, nazwa, '', data_przyjecia, wartosc_poczatkowa "
+        "SELECT id, nazwa, '', data_przyjecia, wartosc_poczatkowa, 'PLN' "
         "FROM srodek_trwaly ORDER BY data_przyjecia DESC, id DESC"
     ),
 }
@@ -546,6 +551,7 @@ def encje_do_powiazania(
             kontrahent=str(w[2]),
             data=str(w[3] or ""),
             kwota=None if w[4] is None else Decimal(str(w[4])),
+            waluta=None if w[5] is None else str(w[5]),
         )
         for w in wiersze
     )
@@ -743,13 +749,16 @@ def _powod_zapisu_na_dokumencie(conn: sqlite3.Connection, dokument: Dokument) ->
     return None
 
 
-def _kroki_storna(conn: sqlite3.Connection, dokument: Dokument) -> str:
+def _kroki_storna(cfg: Konfiguracja, conn: sqlite3.Connection, dokument: Dokument) -> str:
     """Dosłowne polecenia zdjęcia zapisu przed odwiązaniem, wyprowadzone z tego, co faktycznie stoi w bazie.
 
     Storno jest krokiem tylko wtedy, gdy został czynny dekret. Wycofanie wiersza VAT zakupu jest krokiem, gdy wiersz
     został po stornie (JPK mógł już pójść), bo sam storno go nie zdejmuje. Zapis w KPiR albo na środku
     trwałym nie jest dekretem ani wierszem rejestru, więc program nie podaje dla niego polecenia, tylko mówi,
-    gdzie go zdjąć."""
+    gdzie go zdjąć. W JDG (tor KPiR) dekretów nie ma, więc polecenie dekretowe nie da się wykonać: program mówi
+    tylko, gdzie zapis stoi i że go nie zdejmuje."""
+    if not prowadzi_ksiegi_handlowe(cfg):
+        return "Zapis stoi w KPiR i w rejestrze VAT, a program go nie zdejmuje."
     if dokument.encja_typ != "faktura_zakupu" or dokument.encja_id is None:
         return (
             "najpierw storno dekretu: `python -m eliczydlo ksiegi dekret storno --dekret <id dekretu> "
@@ -785,12 +794,13 @@ def _kroki_storna(conn: sqlite3.Connection, dokument: Dokument) -> str:
     )
 
 
-def odwiaz(conn: sqlite3.Connection, dokument_id: int, *, kontekst: Kontekst) -> None:
+def odwiaz(cfg: Konfiguracja, conn: sqlite3.Connection, dokument_id: int, *, kontekst: Kontekst) -> None:
     """Zdejmuje błędne powiązanie dokumentu z encją (ten sam wpis, którego `powiaz_z_encja` nie może przepiąć).
 
     Gdy encja ma zapis w księgach, odmowa tylko wtedy, gdy zapis stoi na TYM dokumencie (`_powod_zapisu_na_dokumencie`):
     czynny dekret z niego, dokument źródłowy faktury albo jedyny dokument encji. Skan dopięty do zaksięgowanej
-    faktury odpina się i wraca do leżących. Odmowa mówi, jakie dosłowne polecenia zdejmą zapis.
+    faktury odpina się i wraca do leżących. Odmowa mówi, jakie dosłowne polecenia zdejmą zapis w spółce, a w JDG,
+    gdzie program nie ma dekretów, tylko gdzie zapis stoi i że go nie zdejmuje.
     Odmowa też, gdy dokument jest przypięty do wpłaty lub umowy, bo wtedy wpis zna dokument i zdjęcie zostawiłoby
     wpis bez dowodu. Dziennik zapisuje wartości przed i po, żeby dało się odtworzyć, co było powiązane."""
     with operacja(conn, kontekst), transakcja(conn):
@@ -811,7 +821,7 @@ def odwiaz(conn: sqlite3.Connection, dokument_id: int, *, kontekst: Kontekst) ->
         if zapisany_w_ksiegach(conn, dokument) and (powod := _powod_zapisu_na_dokumencie(conn, dokument)):
             raise DokumentyError(
                 f"{dokument.encja_typ} nr {dokument.encja_id} ma zapis w księgach oparty na dokumencie "
-                f"#{dokument_id} ({powod}). {_kroki_storna(conn, dokument)}",
+                f"#{dokument_id} ({powod}). {_kroki_storna(cfg, conn, dokument)}",
                 kod="dokumenty.zapis_w_ksiegach",
             )
         model.odwiaz(conn, dokument_id)

@@ -81,11 +81,9 @@ class OpisZapisu:
 
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
-        "rozrachunki_lista",
-        "rozliczenia_rozrachunku",
-        "wiekowanie_rozrachunkow",
         "dzien_dokumentacji_polityki",
         # Okno „Rozrachunki…” czyta obie listy jednym odczytem: zdalnie wołany jest adapter, nie funkcja ekranu.
+        # Pojedynczych odczytów rozrachunków (lista, rozliczenia, wiekowanie) okno nie woła, więc nie stoją na liście.
         "rozrachunki_i_zapisy",
         "wyceny_zobowiazan",
         "dzien_obowiazku_importu",
@@ -177,6 +175,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "lista_zawieszen",
         "lista_zaliczek_bez_przychodu",
         "kurs_malego_podatnika",
+        "przychod_malego_podatnika_zdaniem",
         "podstawa_zaliczek_uproszczonych",
         "lista_zaplat_kasowych",
         "pobierz_dane_profili_ubezpieczeniowych",
@@ -289,6 +288,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
 
 ODCZYTY_SERWERA: frozenset[str] = frozenset(
     {
+        # Czyta P_16 z XML zakupów, których plików może nie być na laptopie, więc idzie przez serwer.
+        "zdania_zakupow_bez_mk_vat",
         "stan_metody_jpk",
         "pobierz_dane_firmy",
         # Stan i wykaz przekształcenia oraz zestawienie ryczałtu od dochodów spółek czytają stan z serwera, nie z kopii okna, tak jak dane firmy.
@@ -476,6 +477,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "odnotuj_zlozenie",
     "odnotuj_zlozenie_dra_kedu",
     "odnotuj_zlozenie_dra_rca_kedu",
+    "potwierdz_brak_wyplat_zus",
     "odnotuj_zlozenie_vat_ue",
     "zmien_status_zlozenia",
     "odrzuc_propozycje_bankowa",
@@ -544,6 +546,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "usun_pozycje_listy_plac",
     "ustaw_rodzaj_pozycji_listy_plac",
     "ustaw_autorskie_pozycji_listy_plac",
+    "ustaw_podstawe_chorobowej_pozycji",
     "usun_liste_plac",
     "usun_nieobecnosc_zus_rsa",
     "usun_regule_zakupu",
@@ -645,12 +648,14 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_mdr_stosowanie",
     "zapisz_przekazanie_mdr",
     "zapisz_podstawe_zaliczek_uproszczonych",
+    "zapisz_przychod_roku_malego_podatnika",
     "ustaw_przychody_kasowe_zawieszenia",
     "ustaw_podmiot_powiazany_kontrahenta",
     "ustal_kartoteke_vat_spolki",
     "popraw_kartoteke_vat_spolki",
     "wpisz_pojazd_vat",
     "uzupelnij_zrodlo_proporcji_vat",
+    "uzupelnij_mk_zakupu_vat",
     "zapisz_dane_srodka_vat",
     "zapisz_dane_srodka_nabycia_vat",
     "zmiana_przeznaczenia_vat",

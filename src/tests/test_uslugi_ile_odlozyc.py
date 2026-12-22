@@ -43,6 +43,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
@@ -65,7 +66,7 @@ from tests.conftest import (
     zasiej_zbieg_tytulow,
     zasiej_zus_wlasciciela,
 )
-from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu, plik_xml_zakupu
 from tests.test_ryczalt_kwartalne import _wpis as _wpis_ryczaltu
 from tests.test_vat_utrata_cd import _sprzedaz, cfg_conn  # noqa: F401 (fixture)
 from tests.pomocnicze_ile_odlozyc import (
@@ -206,6 +207,94 @@ def test_rezerwa_pit_liniowy_odlicza_zaplacona_skladke(tmp_path, conn):
     assert dane.pit.status == "kwota" and dane.pit.kwota == Decimal("108")
     assert dane.zdrowotna.kwota == Decimal("432.54")
     assert dane.razem.kwota == Decimal("770.54")
+
+
+@pytest.mark.parametrize(
+    ("wczesniejsza", "przychod_2025", "fragment_powodu"),
+    [
+        # Brak odpowiedzi o wcześniejszej działalności w roku startu 2026.
+        (None, None, "wymagają odpowiedzi na pytanie"),
+        # Prowadził wcześniej, a programu nie zna przychodu 2025.
+        (True, None, "wymagają przychodu za 2025"),
+        # Limit 2 000 000 euro × 4,2500 = 8 500 000 zł, przychód 10 000 000 zł go przekracza.
+        (True, Decimal("10000000"), "nie przysługują"),
+    ],
+)
+def test_rezerwa_przy_odmowie_zaliczek_kwartalnych_pokazuje_powod(
+    tmp_path, conn, wczesniejsza, przychod_2025, fragment_powodu
+):
+    """Zaliczki kwartalne, start 01.01.2026. Bramka art. 22k ust. 11 odmawia, więc PIT jest „nieznana” z powodem
+    z silnika. Składka zdrowotna liczy się osobno, od własnej podstawy: podstawa to dochód lutego (0 zł), więc
+    minimum od lutego 2026, 432,54 zł. VAT z faktury (1000 × 23 % = 230,00 zł) zostaje policzony. Razem nie udaje sumy."""
+    cfg = _cfg(tmp_path)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        zaliczki_sposob="kwartalne",
+        wczesniejsza_dzialalnosc=wczesniejsza,
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Jagiellońska 15, 03-719 Warszawa",
+    )
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=1)
+    if przychod_2025 is not None:
+        podatki_maly.zapisz_kurs(
+            conn, rok=2026, kurs=Decimal("4.2500"), tabela="193/A/NBP/2025", data_publikacji=date(2025, 10, 1)
+        )
+        podatki_maly.zapisz_przychod(conn, rok=2025, kwota=przychod_2025)
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.vat.kwota == Decimal("230.00")
+    assert dane.pit.status == "nieznana" and fragment_powodu in dane.pit.powod, dane.pit.powod
+    assert dane.zdrowotna.status == "kwota" and dane.zdrowotna.kwota == Decimal("432.54")
+    assert dane.razem.status == "nieznana"
+
+    # Zestawienie roku: PIT „nieznana”, a składka to suma tych samych trzech miesięcy co w rezerwie.
+    wiersze = {w.nazwa: w for w in uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ).wiersze}
+    miesieczne = [
+        uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, okres, dzisiaj=_DZISIAJ).zdrowotna.kwota
+        for okres in ("2026-01", "2026-02", "2026-03")
+    ]
+    assert wiersze["PIT — zaliczki"].nalezne.status == "nieznana"
+    assert None not in miesieczne
+    assert wiersze["Składka zdrowotna"].nalezne.kwota == sum(miesieczne)
+
+
+def test_profil_od_nowego_roku_bez_profilu_za_poprzedni_daje_powod_pit_a_vat_liczy_sie(tmp_path, conn):
+    """Profil od 1.01.2027 z zaliczkami kwartalnymi, a KPiR za 2026 bez profilu na 31.12.2026. Limit za 2026 nie da
+    się rozstrzygnąć (VAT czy bez VAT), więc PIT za marzec 2027 jest „nieznana” z powodem, a nie wyjątkiem. VAT za
+    marzec 2027 zostaje policzony: bez wpłat w tym miesiącu to 0,00 zł znane z wyciągów.
+
+    Ręcznie: przychód 2026 z KPiR to 1000 zł netto, więc gdyby profil był, limit by go nie zmienił. Liczby nie ma,
+    bo program nie wie, którą miarę wziąć."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn, od=date(2027, 1, 1), zaliczki_sposob="kwartalne")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-03",
+        data_zdarzenia=date(2026, 3, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura 1",
+        kwota_netto=Decimal("1000"),
+        nip_pracodawcow=[],
+    )
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2027-03", dzisiaj=date(2027, 3, 25))
+
+    assert dane.pit.status == "nieznana"
+    assert "31.12.2026" in dane.pit.powod, dane.pit.powod
+    assert dane.vat.status == "kwota" and dane.vat.kwota == Decimal("0")
+    assert dane.razem.status == "nieznana"
 
 
 def test_rezerwa_ryczalt_to_nieznana_z_powodem(tmp_path, conn):
@@ -592,11 +681,17 @@ def _zakup_styczniowy_vat_230(conn) -> None:
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
         ) VALUES ('KSEF-ZAKUP-STY', 'FZ/STY/2026', '1112223344', 'Dostawca Testowy', '1122003017',
                   '2026-01-15', '2026-01-15', '2026-01-15', '2026-01-15', '1000.00', '230.00',
-                  '1230.00', 'PLN', 'x.xml')
+                  '1230.00', 'PLN', '')
         """
     )
+    faktura_id = int(cur.lastrowid)
+    # Zakup z KSeF ma plik XML: bez niego zasilanie odmawia odliczenia. P_16 = 2, więc zakup nie jest kasowy.
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (plik_xml_zakupu(conn, "zakup-sty"), faktura_id),
+    )
     conn.commit()
-    rv.zasilanie_zakup(conn, int(cur.lastrowid))
+    rv.zasilanie_zakup(conn, faktura_id)
 
 
 def test_zestawienie_kwartalnika_liczy_vat_z_deklaracji_kwartalnej(tmp_path, conn):

@@ -234,11 +234,12 @@ def test_wystaw_z_adresem_zapisuje_plik_i_rejestr_bez_pesel(tmp_path, conn, kont
     zapis = " ".join(str(v) for v in conn.execute("SELECT * FROM informacja_pit11_wydana").fetchone())
     assert PESEL_PRACOWNIK not in zapis
 
-    # Zbiorcze wystawienie pomija osobę z wydaną informacją i nie zapisuje jej drugi raz; odmowa „już wydany”
-    # zostaje dla osoby wskazanej po PESEL-u.
-    ponownie = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
-    assert ponownie.wyniki == ()
-    assert [w.nazwisko for w in ponownie.pominiete] == ["Testowa"]
+    # Zbiorcze wystawienie bez nowej informacji (jedyna osoba już wydana, nikt nie zablokowany) odmawia z nazwiskiem
+    # i powodem, a nie zwraca zera plików. Odmowa „już wydany” zostaje dla osoby wskazanej po PESEL-u.
+    with pytest.raises(NieprawidloweDaneError, match="już wydana") as zbiorcze:
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+    assert zbiorcze.value.kod == "place.pit11"
+    assert "Testowa: informacja za 2026 r. już wydana" in str(zbiorcze.value)
     assert _liczba(conn, "SELECT COUNT(*) FROM informacja_pit11_wydana") == 1
     with pytest.raises(NieprawidloweDaneError, match="już wydany") as blad:
         uslugi_place.wystaw_pit11(
@@ -1161,11 +1162,15 @@ def test_zlecenie_z_kup_tworcy_wystawia_pit11_bez_p_34(tmp_path, conn, kontekst)
     # nich. Przychód 8000,00 idzie do P_58, a KUP (w tym KUP twórcy) do P_59. Odmowa była błędem (uwaga 17).
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
-    umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca")
+    # Należność 8000,00 z umowy: powyżej progu ryczałtu, więc pozycja idzie skalą (art. 30 ust. 1 pkt 5a).
+    umowa = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca",
+        naleznosc_umowy_tekst="8000,00",
+    )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa,
-        brutto_tekst="8000,00", autorskie_tekst="2000,00",
+        brutto_tekst="8000,00", autorskie_tekst="2000,00", godziny_tekst="160",
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
     _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ)
@@ -1289,9 +1294,10 @@ def test_p_34_przy_wyczerpanym_limicie_kup_nie_obejmuje_nowej_pozycji(tmp_path, 
 
 
 def test_zmiana_karty_po_zatwierdzeniu_nie_przenosi_pozycji_do_innego_wiersza_pit11(tmp_path, conn, kontekst):
-    # Umowa o pracę, lista za listopad 2026 zatwierdzona (8000,00 brutto). Potem karta zmieniona na zlecenie (od 2027-01-01).
-    # Rodzaj z chwili naliczenia zostaje na pozycji, więc PIT-11 za 2026 wykazuje 8000,00 w wierszu 1 (P_29), a wiersza 6
-    # (P_58) nie ma. Przed poprawką PIT-11 czytał rodzaj z karty i wpisywał tę kwotę do wiersza 6.
+    # Umowa o pracę, lista za listopad 2026 zatwierdzona (8000,00 brutto). Potem karta zmieniona na zlecenie bez zmiany dat:
+    # zmiana dat wycinająca zatwierdzony miesiąc jest odmową (`_sprawdz_zatwierdzone_poza_okresem`), więc korekta idzie tylko
+    # rodzajem. Rodzaj z chwili naliczenia zostaje na pozycji, więc PIT-11 za 2026 wykazuje 8000,00 w wierszu 1 (P_29),
+    # a wiersza 6 (P_58) nie ma. Przed poprawką PIT-11 czytał rodzaj z karty i wpisywał tę kwotę do wiersza 6.
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
     umowa = _umowa(cfg, conn, kontekst)
@@ -1302,10 +1308,11 @@ def test_zmiana_karty_po_zatwierdzeniu_nie_przenosi_pozycji_do_innego_wiersza_pi
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
     uslugi_place.skoryguj_umowe_placowa(
         cfg, conn, kontekst=kontekst, umowa_id=umowa, rodzaj="umowa_zlecenia",
-        obowiazuje_od_tekst="2027-01-01", obowiazuje_do_tekst=None, wynagradzany=True,
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None, wynagradzany=True,
         kod_tytulu="041100", kup="procent20", pit2=False, ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False, pit2_platnikow=1, wniosek_31c=False, wymiar_etatu=None,
     )
+    assert kartoteka.pobierz_umowe(conn, umowa).rodzaj == "umowa_zlecenia"
     _adres_pracownika(cfg, conn, kontekst)
 
     wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
@@ -1320,7 +1327,9 @@ def test_dzielo_z_prawami_autorskimi_odmawia_pit11_tej_osoby_z_wzorem_wiersza_9(
     # po cichu wpisu do wiersza 6 (dawniej wpisywał tam przychód z praw autorskich bez P_34).
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
-    umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_dzielo", kup="tworca")
+    umowa = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_dzielo", kup="tworca", naleznosc_nieokreslona=True,
+    )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa,
@@ -1427,14 +1436,17 @@ def test_pozycja_bez_rodzaju_w_partii_pomija_tylko_te_osobe_z_poleceniem(tmp_pat
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
     _pracownik = _umowa(cfg, conn, kontekst)
-    zlecenie = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca")
+    zlecenie = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca",
+        naleznosc_umowy_tekst="8000,00",
+    )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=_pracownik, brutto_tekst="6000,00"
     )
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=zlecenie,
-        brutto_tekst="8000,00", autorskie_tekst="2000,00",
+        brutto_tekst="8000,00", autorskie_tekst="2000,00", godziny_tekst="160",
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
     _adres_pracownika(cfg, conn, kontekst)
@@ -1462,6 +1474,7 @@ def test_druga_partia_pomija_wydana_i_wystawia_druga_osobie(tmp_path, conn, kont
     pracownik = _umowa(cfg, conn, kontekst)
     zleceniobiorca = _umowa(
         cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", imie="Jan", nazwisko="Przykladowy",
+        naleznosc_umowy_tekst="3000,00",
     )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10", numer="11/2026")
     uslugi_place.dodaj_pozycje_listy_plac(
@@ -1641,11 +1654,12 @@ def test_zbiorcze_wystawienie_blokuje_osobe_ze_starym_ekwiwalentem_tylko_jej(tmp
 # ustawia na zero. Pozycja ma więc `kup_autorski` > 0 i `autorskie` = 0; PIT-11 nie wolno wystawić z P_35 bez P_34.
 
 
-def _pozycja_sprzed_0343(cfg, conn, kontekst, umowa, lista) -> int:
-    """Pozycja 8000,00 z 2000,00 z praw autorskich, potem `autorskie` ustawione na zero jak po migracji 0343."""
+def _pozycja_sprzed_0343(cfg, conn, kontekst, umowa, lista, *, godziny: str | None = None) -> int:
+    """Pozycja 8000,00 z 2000,00 z praw autorskich, potem `autorskie` ustawione na zero jak po migracji 0343.
+    `godziny` podaje tylko zlecenie: wymaga ich art. 8a ustawy o minimalnym wynagrodzeniu, a inne umowy ich nie mają."""
     pozycja = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa,
-        brutto_tekst="8000,00", autorskie_tekst="2000,00",
+        brutto_tekst="8000,00", autorskie_tekst="2000,00", godziny_tekst=godziny,
     ).id
     conn.execute("UPDATE pozycja_listy_plac SET autorskie = '0' WHERE id = ?", (pozycja,))
     assert Decimal(conn.execute("SELECT kup_autorski FROM pozycja_listy_plac WHERE id = ?", (pozycja,)).fetchone()[0]) > 0
@@ -1676,6 +1690,70 @@ def test_pozycja_sprzed_0343_bez_brutta_blokuje_pit11_tej_osoby_z_numerem_pozycj
     assert blokada.pesel_zamaskowany != PESEL_ZLECENIUSZ
     assert f"nr {pozycja} (lista za 2026-11)" in blokada.powod
     assert f"`place lista pozycja-autorskie --id {pozycja} --kwota K`" in blokada.powod
+
+
+def test_pozycja_autorskie_odmawia_kwoty_ponizej_dwoch_kup(tmp_path, conn, kontekst):
+    """KUP 50 % zapisany przy naliczeniu to 800,00 zł, więc przychód z praw musi być co najmniej 1600,00 zł.
+    200,00 zł to literówka zamiast 2000,00: odmowa bez zmiany pozycji. 2000,00 zł przechodzi."""
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    tworca = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_prace", kup="tworca")
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    pozycja = _pozycja_sprzed_0343(cfg, conn, kontekst, tworca, lista)
+    conn.execute("UPDATE pozycja_listy_plac SET kup_autorski = '800.00' WHERE id = ?", (pozycja,))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.ustaw_autorskie_pozycji_listy_plac(
+            cfg, conn, kontekst=kontekst, pozycja_id=pozycja, kwota_tekst="200,00"
+        )
+    assert blad.value.kod == "place.autorskie"
+    assert conn.execute("SELECT autorskie FROM pozycja_listy_plac WHERE id = ?", (pozycja,)).fetchone()[0] == "0"
+
+    uslugi_place.ustaw_autorskie_pozycji_listy_plac(
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja, kwota_tekst="2000,00"
+    )
+    assert conn.execute("SELECT autorskie FROM pozycja_listy_plac WHERE id = ?", (pozycja,)).fetchone()[0] == "2000.00"
+
+
+def test_zlecenie_z_kup_bez_kwoty_autorskiej_nie_blokuje_pit11(tmp_path, conn, kontekst):
+    """Zlecenie z KUP twórcy idzie do wiersza 6 bez P_34 i P_35, więc brak brutta z praw autorskich nie blokuje PIT-11.
+    Blokada dotyczy tylko umowy o pracę, której KUP idzie do wiersza 1."""
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    zleceniobiorca = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca",
+        naleznosc_umowy_tekst="8000,00",
+    )
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    _pozycja_sprzed_0343(cfg, conn, kontekst, zleceniobiorca, lista, godziny="160")
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+
+    blokady = uslugi_place._blokady_pit11(conn, 2026, dzis=_PO_ROKU)
+    assert not any("pozycja-autorskie" in blokada.powod for _kod, blokada in blokady.values())
+
+
+def test_zlecenie_sprzed_0343_bez_brutta_nie_blokuje_pit11(tmp_path, conn, kontekst):
+    # Zlecenie 8000,00 z KUP twórcy sprzed 0343 (brutto z praw autorskich zerowane). Kwota z praw autorskich idzie tylko do
+    # wiersza 1, więc zlecenie nie wymaga jej do PIT-11: wiersz 6 nie ma P_34 ani P_35, a przychód 8000,00 idzie do P_58.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca",
+        naleznosc_umowy_tekst="8000,00",
+    )
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    _pozycja_sprzed_0343(cfg, conn, kontekst, umowa, lista, godziny="160")
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ)
+
+    wynik = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+
+    assert not wynik.zablokowane
+    assert len(wynik.wyniki) == 1
+    xml = wynik.wyniki[0].sciezka.read_bytes()
+    assert _wartosc(xml, "P_58") == "8000.00"
+    assert _wartosc(xml, "P_34") is None
+    assert _wartosc(xml, "P_35") is None
 
 
 def test_wpisane_brutto_z_praw_autorskich_daje_p34_rowny_kwocie(tmp_path, conn, kontekst):
@@ -1738,7 +1816,9 @@ def test_brutto_z_praw_autorskich_wieksze_od_brutta_odmawia_i_zostawia_slad(tmp_
 def test_dzielo_z_kup_autorskim_bez_brutta_odmawia_pit11_i_nie_przyjmuje_kwoty(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
-    dzielo = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_dzielo", kup="tworca")
+    dzielo = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_dzielo", kup="tworca", naleznosc_nieokreslona=True,
+    )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
     pozycja = _pozycja_sprzed_0343(cfg, conn, kontekst, dzielo, lista)
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)

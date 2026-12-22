@@ -321,6 +321,28 @@ def test_zatwierdzenie_planu_przekazuje_date_sprzedazy(klient, csrf_sesji, ustaw
 
 
 @pokrywa_mutacje("wystaw_fakture_z_planu")
+def test_okres_art19a_przy_zatwierdzeniu_idzie_do_kolejki_jako_daty(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Okres z art. 19a ust. 3 i 4 oraz potwierdzenie wywozu wpisane przy zatwierdzeniu planu idą do zlecenia tak jak
+    w CLI i oknie. Bez zaznaczenia wywozu parametr nie istnieje, więc plan nie dziedziczy potwierdzenia."""
+    _wstaw_plan(baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/wystaw",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "potwierdzenie": FRAZA,
+            "okres_od": "2026-06-01",
+            "okres_do": "2026-06-30",
+            "potwierdzenie_wywozu": "tak",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    parametry = json.loads(wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")[0][0])
+    assert (parametry["okres_od"], parametry["okres_do"]) == ("2026-06-01", "2026-06-30")
+    assert parametry["potwierdzenie_wywozu"] is True
+
+
+@pokrywa_mutacje("wystaw_fakture_z_planu")
 def test_zatwierdzenie_planu_wymaga_pisemnego_potwierdzenia(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):
@@ -1014,3 +1036,48 @@ def test_formularz_planu_podobnej_na_stronie_startuje_od_wybierz(klient, csrf_se
     html = odp.text
     assert 'id="podobna-jst"' in html and 'id="podobna-gv"' in html
     assert html.count('<option value="">(wybierz)</option>') >= 2
+
+
+def test_karta_planu_i_lista_szablonow_niosa_nip_jednostki_jak_wystawienie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Karta planu i podsumowanie szablonu pokazują „tak” z NIP i nazwą jednostki: te same zdania co CLI i okno.
+    Ręcznie: NIP 1234563218 i „Gmina Testowa”, GV bez zmian na „nie”."""
+    _wstaw_plan(baza_ksiegowa, pola={"jst": True, "jst_nip": "1234563218", "jst_nazwa": "Gmina Testowa"})
+    szablon_id = _szablon_w_bazie(baza_ksiegowa)
+    klient.post(
+        f"/faktury-sprzedaz/szablony/{szablon_id}/znaczniki",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "zl",
+            "jst": "tak", "jst_nip": "1234563218", "jst_nazwa": "Gmina Testowa",
+            "gv": "nie", "gv_nip": "", "gv_nazwa": "",
+        },
+    )
+
+    odp = klient.get("/faktury-sprzedaz/plany")
+    assert odp.status_code == 200, odp.text
+    widoczny = tekst_widoczny(odp.text)
+    assert "JST: tak (NIP 1234563218, nazwa Gmina Testowa). GV: nie." in widoczny
+    assert "Znaczniki JST i GV: JST tak (NIP 1234563218, nazwa Gmina Testowa); GV nie" in widoczny
+
+
+def test_zmiana_znacznikow_szablonu_na_stronie_wymienia_plany_czekajace(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Wynik zapisu znaczników na stronie wymienia plany, które dostały nowy NIP; plan z tego szablonu czeka."""
+    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+    from tests.conftest import kontekst_testowy
+
+    szablon_id = _szablon_w_bazie(baza_ksiegowa)
+    uslugi_kartoteka.przygotuj_plany_cykliczne(
+        baza_ksiegowa, do_dnia=date(2026, 1, 5), kontekst=kontekst_testowy("plan na stronie")
+    )
+    odp = klient.post(
+        f"/faktury-sprzedaz/szablony/{szablon_id}/znaczniki",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "zm",
+            "jst": "tak", "jst_nip": "1234563218", "jst_nazwa": "Gmina Testowa",
+            "gv": "nie", "gv_nip": "", "gv_nazwa": "",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Plany czekające z tego szablonu dostały te odpowiedzi: nr 1." in tekst_widoczny(odp.text)
+    pola_planu = json.loads(baza_ksiegowa.execute("SELECT pola FROM plan_faktury WHERE id = 1").fetchone()[0])
+    assert pola_planu["jst_nip"] == "1234563218"

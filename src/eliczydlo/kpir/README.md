@@ -10,7 +10,7 @@ Odliczenie `brak` daje VAT cały w kosztach, `częściowe` (proporcja, np. 50% d
 pojazdu z art. 86a ustawy o VAT) daje resztę po proporcji, `pełne` nic.
 
 Gdy użytkownik nie podał prawa, zakup KSeF dostaje je z dnia wpływu
-(`uslugi.zwolnienie_vat.prawo_domyslne_zakupu`): czynny podatnik `pełne`, zwolniony
+(`uslugi.zwolnienie_vat.prawo_domyslne_zakupu`): czynny podatnik `pełne`; zwolniony, niezarejestrowany
 i utrata zwolnienia przed dniem utraty `brak`, więc cały VAT idzie do kosztu. Zakup
 z dnia utraty i późniejszy dostaje `pełne`. Nieustalony status to odmowa. Jawny
 wybór zostaje bez zmian.
@@ -42,9 +42,9 @@ VAT nieodliczony, art. 22g ust. 3):
 - powyżej progu koszt w KPiR wynosi zero, a koszt liczą odpisy z ewidencji
   środków trwałych; wynik niesie wartość początkową i zdanie o przyjęciu środka.
 
-Zakup spoza KSeF nie ma VAT nieodliczonego w tej regule; jego polski VAT wchodzi
-do kosztu tylko przez `vat_obcy_do_kosztow` (odmowa kodem
-`kpir.vat_obcy_do_kosztow`, gdy podano inną kwotę).
+Zakup spoza KSeF bez importu VAT nie ma VAT nieodliczonego; zapis z takim VAT
+odmawia kodem `kpir.brak_importu_vat`. Jego polski VAT wchodzi do kosztu tylko, gdy przy dodawaniu faktury wybrano
+`vat_obcy_do_kosztow`; ten wybór jest wymagany, gdy na fakturze jest kwota VAT.
 
 Korekta zakupu bez flagi środka ma ujemny VAT nieodliczony i zmniejsza koszt
 razem z netto. Korekta oznaczona jako środek trwały jest odmawiana przed zapisem.
@@ -60,13 +60,22 @@ nie obejmuje). Zwykła faktura z przyczyną jest odmawiana kodem `kpir.przyczyna
 - `pozostale`: korekta wchodzi do KPiR w miesiącu, w którym ją otrzymano. Dzień nadania numeru KSeF,
   liczony w dniu polskim, to ten sam okres, który rejestr VAT bierze do prawa do odliczenia (art. 106na
   ust. 3 ustawy o VAT). Inny miesiąc jest odmawiany kodem `kpir.korekta_poza_miesiacem_otrzymania`.
-  Wpis korekty ma rok miesiąca otrzymania, nie rok jej wystawienia.
+  Wpis korekty ma rok miesiąca otrzymania, nie rok jej wystawienia. Gdy korektę otrzymano po zakończeniu działalności,
+  wchodzi ona do ostatniego miesiąca działalności (art. 22 ust. 7f ustawy o PIT), a inny miesiąc jest odmawiany.
 - `blad_rachunkowy`: błąd rachunkowy albo oczywista omyłka. Program czyta numer KSeF faktury korygowanej
   z XML korekty i miesiąc z wpisu KPiR tej faktury. Inny miesiąc jest odmawiany kodem
   `kpir.korekta_bledu_poza_miesiacem_pierwotnym`. Rejestr VAT zostaje przy dniu otrzymania, bo to odrębny podatek.
-  Gdy miesiąc kosztu pierwotnego jest zamknięty, program go nie zmienia: odmowa kodem
-  `kpir.korekta_bledu_pierwotny_zamkniety` wskazuje miesiąc otrzymania, w którym korekta wchodzi z kosztem zero,
-  a zmiana kosztu wraca w opisie wpisu jako krótki ogon (miesiąc i kwota do poprawy w PIT) i w wyniku jako pełne zdanie. Opis wpisu nie przekracza 256 znaków (`MAKS_OPIS_KPIR`, limit pola K_6); gdy same dopiski się nie mieszczą, odmowa kodem `kpir.opis_za_dlugi` przed zapisem. Korekta błędu
+  Gdy miesiąc kosztu pierwotnego jest zamknięty, program go nie zmienia: korekta wchodzi w miesiąc otrzymania
+  z kosztem zero, a inny podany miesiąc odmawia kodem `kpir.korekta_bledu_pierwotny_zamkniety`, który wskazuje miesiąc
+  otrzymania. Zmiana kosztu trafia do tabeli `poprawa_kosztu_zakupu` (migracja 0473), przypisanej do miesiąca pierwotnego.
+  Ta kwota wchodzi do kosztów miesiąca pierwotnego w zaliczkach narastająco i do dochodu roku pierwotnego, dokładnie raz.
+  Opis wpisu dostaje krótki ogon (miesiąc i kwota do poprawy w PIT), a wynik pełne zdanie; przy złożonym zeznaniu za rok
+  pierwotny mówi, że potrzebna jest korekta zeznania. Korekta zakupu z limitem samochodu (pkt 46, 46a, 47) bierze rodzaj
+  limitu z wpisu faktury pierwotnej (`kpir_wpis.samochod_rodzaj`) i stosuje ten sam ułamek na jej miesiąc. Wpis bez
+  zapisanego rodzaju to odmowa `kpir.samochod_pierwotnej_nie_zapisany`; z wyborem podanym przy korekcie koszt liczy się na
+  miesiąc pierwotny. Przy podstawie pojazd_86a bez rodzaju obowiązuje ta sama odmowa co przy zakupie (zob. „Koszt zakupu
+  i VAT nieodliczony”). Opis wpisu nie przekracza 256 znaków (`MAKS_OPIS_KPIR`, limit pola K_6); gdy same dopiski się nie mieszczą,
+  odmowa kodem `kpir.opis_za_dlugi` przed zapisem. Korekta błędu
   nie daje przychodu z art. 22 ust. 7d. Gdy zamknięte są oba miesiące, odmowa kodem `kpir.korekta_bledu_oba_zamkniete` mówi, że korekty nie da się zapisać, i nie wskazuje żadnego zamkniętego miesiąca.
 
 ### Oryginał korekty zmniejszającej
@@ -124,11 +133,11 @@ zapisu. Termin przypadający na sobotę, niedzielę albo święto przechodzi na 
 roboczy (art. 12 § 5 Ordynacji podatkowej): za 11.2026 to 21.12.2026, bo 20.12.2026
 to niedziela.
 
-Ręczny przychód bez faktury (`kpir zaksieguj przychod --nip --nazwa --opis --kwota --data --rok --miesiac`, opcjonalnie `--dowod`) to ta sama usługa co okno i strona. Okno i strona wymagają numeru dowodu i nie podpowiadają żadnej wartości. Numer dowodu trafia do kolumny 4 KPiR i do pliku JPK_PKPIR.
+Ręczny przychód bez faktury (`kpir zaksieguj przychod --opis --kwota --data --rok --miesiac --dowod`; `--dowod` można pominąć tylko przy `--faktura-id`, a `--nip` i `--nazwa` są opcjonalne) to ta sama usługa co okno i strona. Okno i strona wymagają numeru dowodu i nie podpowiadają żadnej wartości. Numer dowodu trafia do kolumny 4 KPiR i do pliku JPK_PKPIR.
 
 Ta sama reguła działa przy wystawieniu faktury (`faktury wystaw`): wpis przychodu dostaje
 ostrzeżenie, gdy dzień zapisu jest po terminie. CLI wypisuje je jako `OSTRZEŻENIE`. Okno
-i strona wystawiania faktur tego zdania jeszcze nie pokazują.
+i strona wystawiania faktur pokazują je po wystawieniu: okno w osobnym oknie dialogowym, strona w podsumowaniu zadania.
 
 ## Korekta kosztu o VAT po utracie zwolnienia (art. 113 ust. 5 VAT, objaśnienie 15)
 
@@ -166,9 +175,10 @@ Druga data przy ustawionej już dacie to odmowa.
 Skutki w KPiR:
 
 - Wpis KPiR z datą po dniu zakończenia nie powstaje. Odmowa ma kod `kpir.po_zakonczeniu`.
-  Bramka `uslugi.kpir.wymagaj_przed_zakonczeniem` stoi przed każdym zapisem wpisu: przychód,
+  Bramka `uslugi.kpir.wymagaj_przed_zakonczeniem` stoi przed zapisem wpisu: przychód,
   zakup z faktury (data wystawienia), korekta, remanent początkowy, wynagrodzenia i składki z list
-  płac, składki z DRA oraz różnica kursowa z przypisania płatności (data zapłaty, art. 24c PIT).
+  płac, składki z DRA oraz różnica kursowa z przypisania płatności (data zapłaty, art. 24c PIT). Wyjątek: korekta zakupu
+  z KSeF otrzymana po zakończeniu nie przechodzi przez bramkę, wchodzi do ostatniego miesiąca (patrz wyżej).
   Dzień zakończenia sam jest dopuszczalny.
 - Spis z natury na dzień zakończenia nie jest wpisem KPiR, więc bramka go nie dotyczy. Zapisuje się
   w tabeli remanentów: `python -m eliczydlo dzialalnosc spis --pozycja NAZWA:ILOSC:JM:CENA:STAWKA_VAT:ZBIOR`.
@@ -179,7 +189,7 @@ Skutki w KPiR:
   albo `oba`; podatek od spisu (P_33) to VAT ze wszystkich pozycji ze stawką. Gdy działalność kończy się
   31.12, spis tego dnia to spis zakończenia.
 - `python -m eliczydlo dzialalnosc wykaz` wypisuje wykaz składników majątku na dzień zakończenia
-  (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt. Tylko JDG. Składnik bez daty
+  (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt. Dla JDG i spółki cywilnej; spółka podaje środki wypłacone wspólnikom: `--wyplacone-wspolnikom KWOTA` (0,00, gdy nic nie wypłacono). Składnik bez daty
   nabycia odmawia całego wykazu (`kpir.wykaz_brak_daty_nabycia`), bo data przyjęcia nie jest datą nabycia.
   Wydatki na nabycie to osobna dana (`srodki-trwale uzupelnij --wydatki-nabycia`, 0 dla darowizny), nie wartość
   początkowa; składnik bez nich odmawia wykazu (`kpir.wykaz_brak_wydatkow_nabycia`).
@@ -187,8 +197,9 @@ Skutki w KPiR:
 ## Przekształcenie JDG w spółkę (`przeksztalcenie`)
 
 Data wpisu do KRS zapisuje się w tabeli `przeksztalcenie` (migracja 0199) przez
-`python -m eliczydlo przeksztalcenie zapisz --data RRRR-MM-DD`; druga data to odmowa. Ten sam wpis czyta
-baza JDG i baza spółki, a rodzaj ksiąg bazy wybiera skutki:
+`python -m eliczydlo przeksztalcenie zapisz --data RRRR-MM-DD`; druga data to odmowa. Datę wpisu zapisuje się
+osobno w każdej bazie, której dotyczy: w bazie JDG i w bazie spółki (każda ma własny wiersz, więc jeden wpis
+nie przechodzi do drugiej). Rodzaj ksiąg bazy wybiera skutki:
 
 - W bazie JDG ostatni dzień KPiR to dzień przed wpisem. Bramka `uslugi.kpir.wymagaj_przed_zakonczeniem`
   odmawia wpisu z datą po tym dniu (kod `kpir.po_zakonczeniu`), a dzień wpisu sam jest już zamknięty.
@@ -203,7 +214,8 @@ baza JDG i baza spółki, a rodzaj ksiąg bazy wybiera skutki:
 - Sukcesja praw i obowiązków (art. 93a § 4 Ordynacji podatkowej) i tytuł wspólnika to komunikat;
   program nie przenosi zobowiązań i nie ustala tytułu ubezpieczenia.
 
-Okno i strona zapisują wpis tą samą funkcją co CLI (`klienci.polecenia.zapisz_przeksztalcenia`). W bazie
+Okno, strona i CLI zapisują wpis tą samą usługą (`uslugi.przeksztalcenie.zapisz`); okno i strona wołają ją przez
+`klienci.polecenia.zapisz_przeksztalcenia`. W bazie
 JDG sekcja jest na ekranie Remanenty, razem z wykazem i spisem; w bazie spółki na Skrzynce pracy, w sekcji
 „Przekształcenie w spółkę”. Druga data to odmowa w każdym kliencie.
 
@@ -246,8 +258,9 @@ Część netto po kursie NBP to różnica między częścią pokrytą łącznie 
 więc po pełnym pokryciu suma części równa się netto_pln co do grosza. Zapłata, której różnica
 wyszła zero, nie daje wpisu w KPiR, ale wiersz zostaje, bo zajmuje część faktury.
 
-Automat `bank dopasuj` różnic nie liczy, a zapisuje parę bez wiersza `roznica_kursowa`, więc jej kwota
-w walucie nie jest znana. Przypisanie kolejnej zapłaty tej faktury, gdy inna pozycja tej faktury nie ma
+Automat `bank dopasuj` w KPiR nie przypisuje sam faktury w walucie obcej: zostawia ją jako niepewną, do
+`bank rozstrzygnij` z kursem. Pary zapisane wcześniej przez automat bez różnicy pokazuje `bank roznica-kursowa pary`,
+a domyka je `bank roznica-kursowa uzupelnij` (także okno i strona). Przypisanie kolejnej zapłaty tej faktury, gdy inna pozycja tej faktury nie ma
 wiersza, jest odmową (`bank.roznica_inna_pozycja_bez_wiersza`). Tak samo przy parze sprzed tej zmiany,
 której różnica wyszła zero.
 
@@ -272,20 +285,22 @@ kodem `konfiguracja.forma_prawna_bez_pit_spolki`.
 Spis z natury na dzień rozwiązania spółki (art. 14 ust. 5 ustawy o VAT) sporządza się przez
 `dzialalnosc spis`, okno Remanenty albo stronę, tak samo jak u JDG. Datę rozwiązania wpisuje człowiek do
 configu `[dzialalnosc] data_zakonczenia`: zapis daty przez `dzialalnosc zakonczenie` jest tylko dla JDG. Wykaz
-składników (art. 24 ust. 3a ustawy o PIT) i `dzialalnosc stan` są tylko dla JDG, więc okno i strona
-społce wykazu nie pokazują.
+składników (art. 24 ust. 3a ustawy o PIT) robi także spółka cywilna: w oknie (Remanenty, sekcja
+„Zakończenie działalności”) i na stronie program pyta o środki wypłacone wspólnikom. Polecenie
+`dzialalnosc stan` działa dla obu form (tylko odczyt).
 
 Wspólników i udziały wpisuje człowiek: `spolka wspolnik dodaj --nazwa N --udzial 1/2 --forma liniowy --od-dnia RRRR-MM-DD`. Każdy udział ma początek okresu (`--od-dnia`) i może mieć koniec (`spolka wspolnik zakoncz --id N --do-dnia RRRR-MM-DD`); poprawka wpisu to `spolka wspolnik popraw`. Zaliczek nie liczy się, gdy zestaw wspólników zmienia się w roku przed końcem miesiąca albo gdy wspólnik nie ma początku okresu: art. 8 ust. 1 ustawy o PIT nie mówi, który udział obowiązuje w takiej zmianie.
 (udział jako ułamek, suma wszystkich musi dać 1). `spolka zaliczki policz --miesiac RRRR-MM`
 liczy zaliczkę każdego wspólnika: dochód narastająco z KPiR, udział, 19 % narastająco,
-minus zaliczki zapisane wcześniej w roku. Zaliczka jest zapisana, więc drugi zapis za ten
+minus składki społeczne i zdrowotną wspólnika (zdrowotna do limitu rocznego, art. 30c ust. 2 pkt 2 ustawy o PIT)
+i zaliczki zapisane wcześniej w roku. Składki wpisuje człowiek za każdy miesiąc od stycznia, także zero:
+`spolka skladki zapisz --id N --miesiac RRRR-MM --spoleczne KWOTA --zdrowotna KWOTA` (okno i strona: ekran
+„Wspólnicy spółki cywilnej”). Listę za rok pokazuje `spolka skladki lista --id N --rok RRRR`. Gdy brakuje składki
+któregoś miesiąca od stycznia, zaliczki nie są liczone. Zaliczka jest zapisana, więc drugi zapis za ten
 sam miesiąc odmawia. Wspólnik na skali odmawia: jego zaliczka łączy dochód ze spółki z
 innymi dochodami, a program ich nie zna.
 `spolka zaliczki cofnij --miesiac RRRR-MM` usuwa zaliczki ostatniego policzonego miesiąca roku
 (po zmianie w KPiR), żeby policzyć je jeszcze raz; to samo robi przycisk w oknie i na stronie.
-
-Zaliczka liniowa nie odlicza składki zdrowotnej wspólnika, bo program nie prowadzi składek
-wspólników. Wspólnik płacący zdrowotną dostaje zaliczkę wyższą o 19 % tej składki.
 
 Okno i strona: ekran „Wspólnicy spółki cywilnej” (okno w grupie Kartoteki, strona `/wspolnicy-spolki`)
 widzi tylko spółka cywilna. Pokazuje wspólników, dopisuje ich i liczy zaliczki za miesiąc przez te same
@@ -308,15 +323,17 @@ składek za siebie spółka nie płaci.
 
 Limit 75% kosztów używania samochodu osobowego w użytku mieszanym (art. 23 ust. 1
 pkt 46a ustawy o PIT: 25% wydatków wyłączone, gdy samochód służy też do celów
-niezwiązanych z działalnością) jest po stronie użytkownika: program go nie modeluje,
-a do kosztu w 100% wchodzi także VAT nieodliczony z art. 86a: połowa VAT przy proporcji 100 %, a przy niższej proporcji z art. 90 więcej.
+niezwiązanych z działalnością) program liczy, gdy przy księgowaniu zakupu wybrano
+`--samochod uzywanie_mieszane` (także w oknie i na stronie). Limit obejmuje wtedy netto razem
+z VAT nieodliczonym. Bez wybranego ograniczenia do kosztu wchodzi w całości także VAT nieodliczony
+z art. 86a: połowa VAT przy proporcji 100 %, a przy niższej proporcji z art. 90 więcej.
 
 ## Samochód osobowy (KŚT 741)
 
 Samochód osobowy o wartości początkowej powyżej najniższego limitu z art. 23 ust. 1 pkt 4 wymaga
 kategorii lit. a–c (`kategoria_samochodu`). Najniższy limit to 100 000 zł, a dla samochodu wprowadzonego
-do ewidencji przed 1.01.2026 — 150 000 zł (lit. c sprzed 2026). Bez kategorii odpis miesięczny jest odmawiany
-(`kpir.samochod_bez_kategorii`); odpis w ewidencji zostaje pełny, a do KPiR idzie koszt po
+do ewidencji przed 1.01.2026 — 150 000 zł (lit. c sprzed 2026). Bez kategorii program odmawia przyjęcia takiego samochodu do ewidencji,
+a dla składnika zapisanego wcześniej bez kategorii odmawia odpisu miesięcznego (`kpir.samochod_bez_kategorii`); odpis w ewidencji zostaje pełny, a do KPiR idzie koszt po
 limicie: kwota razy limit / wartość samochodu (`srodki_trwale.koszt_samochodu`). Limity
 (225 000, 150 000 i 100 000 zł) i udziały są w rejestrze reguł z podstawą w art. 23.
 Samochód wprowadzony do ewidencji przed 1.01.2026 ma w lit. c dotychczasowe 150 000 zł (art. 30 ustawy
@@ -329,10 +346,9 @@ Funkcje publiczne z kluczami rejestru, używane przez inne tory (CIT podaje wła
 - `koszt_leasingu_samochodu` (pkt 47a, leasing, najem, dzierżawa): część opłaty objęta limitem razy (1 − udział) nie wchodzi do kosztu. Program nie zna harmonogramu leasingu ani czasu najmu, więc spłatę wartości samochodu (leasing, ust. 5c) albo całą opłatę (najem) i wartość samochodu podaje człowiek: `kpir zaksieguj zakup --leasing-wartosc-samochodu --leasing-kategoria --leasing-czesc-objeta-limitem` (wszystkie trzy albo żadne), okno księgowania faktury zakupu i strona faktury. Obie kwoty wpisuje się razem z VAT nieodliczonym (art. 23 ust. 5a): ten VAT wchodzi do wartości samochodu i do części objętej limitem;
 - `koszt_uzywania_samochodu_mieszany`: pkt 46a, 25 % wyłączone, koszt 75 %,
 - `koszt_samochodu_poza_majatkiem`: pkt 46, 20 %.
-- `koszt_samochodu_zakupu` (pkt 46, 46a i 47 przy zakupie): rodzaj wybiera człowiek w `kpir zaksieguj zakup --samochod` (`ubezpieczenie` z `--wartosc-samochodu-ubezpieczenia`, `uzywanie_mieszane`, `poza_majatkiem`), w oknie księgowania faktury zakupu i na stronie. Program nie wie z faktury, czy samochód jest w majątku firmy i czy służy też prywatnie, więc bez wyboru koszt idzie w całości. Jeden zakup ma jeden limit: z leasingiem (pkt 47a) odmowa.
+- `koszt_samochodu_zakupu` (pkt 46, 46a i 47 przy zakupie): rodzaj wybiera człowiek w `kpir zaksieguj zakup --samochod` (`ubezpieczenie` z `--wartosc-samochodu-ubezpieczenia`, `uzywanie_mieszane`, `poza_majatkiem`), w oknie księgowania faktury zakupu i na stronie. Program nie wie z faktury, czy samochód jest w majątku firmy i czy służy też prywatnie, więc bez wyboru koszt idzie w całości. Przy podstawie pojazd_86a (odliczenie częściowe z art. 86a) bez wyboru program odmawia, bo bez rodzaju nie zna limitu, a odmowa zapada, gdy koszt wchodzi do KPiR. Środek trwały powyżej progu 10 000 zł ma koszt zero (odpisy z ewidencji), więc rodzaju nie wymaga; podany wprost inny niż `bez_limitu` odmawia (`kpir.samochod_srodek_powyzej_progu`). Jeden zakup ma jeden limit: z leasingiem (pkt 47a) odmowa.
 
-Do kosztu w 100% wchodzi też VAT nieodliczony z art. 86a, jeśli odliczenie jest częściowe (przy proporcji 100 % to
-połowa VAT).
+Przy wybranym ograniczeniu VAT nieodliczony z art. 86a podlega mu razem z netto (zob. wyżej).
 
 ## Wykaz stawek i metody amortyzacji
 

@@ -311,52 +311,10 @@ def _okres_z_daty(dzien: date) -> str:
     return f"{dzien.year:04d}-{dzien.month:02d}"
 
 
-def _koniec_podmiotu(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
-    """Ostatni dzień, w którym podmiot jeszcze istnieje, albo `None`, gdy nie ma takiej daty.
-
-    Spółka: wykreślenie z KRS wpisane jako zdarzenie `wykreslenie`. JDG: `data_zakonczenia`
-    z configu, bo program nie zna osobnej daty wykreślenia z CEIDG. Okresy i pozycje po tym
-    dniu nie powstają; to, co przypada do tego dnia włącznie, zostaje."""
-    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return max((z.data for z in uslugi_zdarzenia.odczytaj(conn, "wykreslenie")), default=None)
-    return cfg.data_zakonczenia
-
-
-def _okres_po_koncu(okres: str, koniec: date | None) -> bool:
-    """Czy miesiąc `RRRR-MM` zaczyna się po dniu `koniec`. Miesiąc, w którym podmiot jeszcze
-    istniał (także ostatni, niepełny), po koniec nie wypada."""
-    return koniec is not None and okres > _okres_z_daty(koniec)
-
-
 def _miesiac_wstecz(okres: str, miesiace: int) -> str:
     """`RRRR-MM` cofnięty o `miesiace` miesięcy."""
     indeks = int(okres[:4]) * 12 + int(okres[5:7]) - 1 - miesiace
     return f"{indeks // 12:04d}-{indeks % 12 + 1:02d}"
-
-
-#: Nazwy zaliczki PIT i kwartalnego ryczałtu właściciela w zaległościach (`zaleglosci`); bez „Zaliczka PIT-4” płatnika.
-_NAZWY_ZALICZKI_WLASCICIELA: frozenset[str] = frozenset(
-    {
-        "Zaliczka PIT",
-        *(terminarz_model.opis_formy(f).zaliczka for f in ("liniowy", "skala")),
-        f"{terminarz_model.opis_formy('ryczalt').zaliczka} (kwartał)",
-    }
-)
-
-
-def _zaliczka_kwartalu_po_koncu(okres: str, obowiazek: str, koniec: date | None) -> bool:
-    """Czy pozycja zaległości to zaliczka PIT albo ryczałtu za kwartał, w którym działalność się skończyła: jej
-    okres to miesiąc 3 kwartału, więc bywa późniejszy niż `koniec`, a zobowiązanie istnieje (art. 44 ust. 3g-3h
-    ustawy o PIT, art. 21 ust. 1a ustawy o ryczałcie). Zaległości dają pozycję za taki miesiąc tylko przy
-    wpłatach kwartalnych."""
-    return (
-        koniec is not None
-        and okres == zaliczki_sposob.miesiac_3_kwartalu(koniec)
-        and (
-            obowiazek in _NAZWY_ZALICZKI_WLASCICIELA
-            or obowiazek in ("składka zdrowotna i zaliczka PIT", "zaliczka ryczałtu")
-        )
-    )
 
 
 def _okresy_do_konca(
@@ -403,7 +361,7 @@ def _pozycje_rozliczenia(
     mówi, czy program ma odmówić"). Nieuzgodniona pozycja wyciągu ma
     priorytet wysoki i blokady nie ma; wpadnie więc na górę listy w
     kategorii `Do decyzji`, nie do `Zablokowane`."""
-    if _okres_po_koncu(okres, _koniec_podmiotu(cfg, conn)):
+    if uslugi_zaleglosci.okres_po_koncu(okres, uslugi_zaleglosci.koniec_podmiotu(cfg, conn)):
         return ()
     stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, okres)
     if stan.poza_zakresem_ksiegi:
@@ -527,7 +485,7 @@ def _pozycje_domkniec_spolki(
     czytania."""
     # Wszystkie otwarte okresy, nie tylko ten z 1. dniem bieżącego miesiąca: po zmianie roku obrotowego
     # miesiące poprzedniego, jeszcze niezapieczętowanego okresu nie mogą znikać ze skrzynki.
-    koniec = _koniec_podmiotu(cfg, conn)
+    koniec = uslugi_zaleglosci.koniec_podmiotu(cfg, conn)
     kandydaci = [
         (miesiac, okres_obrotowy)
         for okres_obrotowy in ksiegi_model.okresy(conn)
@@ -537,7 +495,7 @@ def _pozycje_domkniec_spolki(
     pozycje: list[PozycjaSkrzynki] = []
     widziane: set[str] = set()
     for miesiac, okres_obrotowy in kandydaci:
-        if miesiac in widziane or miesiac >= okres_biezacy or _okres_po_koncu(miesiac, koniec):
+        if miesiac in widziane or miesiac >= okres_biezacy or uslugi_zaleglosci.okres_po_koncu(miesiac, koniec):
             continue
         widziane.add(miesiac)
         stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, miesiac)
@@ -667,10 +625,10 @@ def _pozycje_zamkniec(
     # Poprzedni rok też: grudzień niezamkniętego roku nie może zniknąć 1 stycznia.
     wiersze = [w for r in (rok - 1, rok) for w in uslugi_kpir.dane_zamkniec(cfg, conn, r).miesiace]
     miesiace_z_wpisami = {m.miesiac for r in (rok - 1, rok) for m in stan_ksiegi(conn, r).miesiace}
-    koniec = _koniec_podmiotu(cfg, conn)
+    koniec = uslugi_zaleglosci.koniec_podmiotu(cfg, conn)
     pozycje: list[PozycjaSkrzynki] = []
     for wiersz in wiersze:
-        if wiersz.zamkniety or wiersz.okres >= okres_biezacy or _okres_po_koncu(wiersz.okres, koniec):
+        if wiersz.zamkniety or wiersz.okres >= okres_biezacy or uslugi_zaleglosci.okres_po_koncu(wiersz.okres, koniec):
             continue
         if wiersz.okres not in miesiace_z_wpisami:
             continue
@@ -1248,7 +1206,7 @@ def _termin_zaliczki_okresu(
     opis = terminarz_model.REGULA_ZALICZKA_CIT[1]
     for miesiac in miesiace:
         # Zaliczka, której okres zaczyna się po wykreśleniu, nie powstaje, więc nie ma ani terminu, ani braku.
-        if _okres_po_koncu(_miesiac_wstecz(miesiac, wstecz), koniec):
+        if uslugi_zaleglosci.okres_po_koncu(_miesiac_wstecz(miesiac, wstecz), koniec):
             return None, None
         rok_m, numer_m = int(miesiac[:4]), int(miesiac[5:7])
         rok_t, numer_t = (rok_m + 1, 1) if numer_m == 12 else (rok_m, numer_m + 1)
@@ -1550,7 +1508,7 @@ def _terminy_spolki(
     liczą się wcale i wraca powód. Pusta lista bez powodu byłaby tu
     gorsza od ostrzeżenia, bo wygląda dokładnie jak „nic nie czeka"
     ."""
-    koniec = _koniec_podmiotu(cfg, conn)
+    koniec = uslugi_zaleglosci.koniec_podmiotu(cfg, conn)
     okresy = _okresy_do_konca(ksiegi_model.okresy(conn), koniec)
     braki: list[_BrakTerminu] = []
     zaliczka, brak_zaliczki = _termin_zaliczki_cit(cfg, conn, dzisiaj, koniec)
@@ -2154,7 +2112,7 @@ def terminy_podmiotu(
     # `terminarz.model.roczne_kpir` (zeznanie wg formy na 1.01 roku zeznania); JPK_PKPiR wchodzi
     # tylko za rok, którego obowiązek profil rozstrzyga; JPK_ST dochodzi do tego terminu, gdy za
     # ten rok zwolnienie nie obowiązuje.
-    koniec = cfg.data_zakonczenia
+    koniec = uslugi_zaleglosci.koniec_podmiotu(cfg, conn)
     jpk_kpir, _brak = _termin_jpk_kpir(cfg, conn, dzisiaj)
     jpk_za_rok, jpk_uwaga = jpk_kpir if jpk_kpir is not None else (None, "")
     przesuwane, nieprzesuwane_roczne = terminarz_model.roczne_kpir(
@@ -2270,13 +2228,26 @@ def _wplata_za_okres(
         if profil_kwartalu.wplaty_ryczaltu != "kwartalna":
             return None
         return "kwartalna", f"{zaliczka} za {terminarz_model.opis_kwartalu(okres)}"
-    # Sposob z tego samego profilu co forma (`profil` z `_profil_okresu`), nie z 1. dnia miesiąca.
-    sposob = profil.zaliczki_sposob or zaliczki_sposob.SPOSOB_MIESIECZNE
+    # Sposób z bramką art. 22k ust. 11, tą samą funkcją co silnik zaliczek. Odmowa nie daje terminu ani kwoty.
+    try:
+        sposob = podatki_deklaracja.sposob_zaliczek_za_okres(conn, okres, cfg.data_rozpoczecia)
+    except PodatkiError as blad:
+        raise _OdmowaSposobu(blad, profil) from blad
     if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
         if not zaliczki_sposob.koniec_kwartalu(okres):
             return None
-        return "kwartalna", f"{zaliczka} za kwartał"
+        return "kwartalna", f"{zaliczka} za {terminarz_model.opis_kwartalu(okres)}"
     return "miesieczna", f"{zaliczka} za poprzedni miesiąc"
+
+
+class _OdmowaSposobu(Exception):
+    """Sposob zaliczek PIT nie przysługuje albo brak odpowiedzi o wcześniejszej działalności: wpłata nie ma
+    terminu ani kwoty, jest powod odmowy z silnika. `profil` to profil okresu, z którego wzięto odpowiedź."""
+
+    def __init__(self, blad: PodatkiError, profil: podatki_profil.ProfilPodatkowy) -> None:
+        super().__init__(str(blad))
+        self.blad = blad
+        self.profil = profil
 
 
 class _BrakProfiluWplaty(Exception):
@@ -2289,7 +2260,7 @@ class _BrakProfiluWplaty(Exception):
 
 def _wplaty_pit_i_ryczaltu(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
-) -> tuple[list[terminarz_model.Termin], date | None]:
+) -> tuple[list[terminarz_model.Termin], date | None, _OdmowaSposobu | None]:
     """Najbliższa wpłata miesięczna i najbliższa kwartalna zaliczki PIT albo ryczałtu osoby fizycznej
     (art. 44 ust. 6 ustawy o PIT, art. 21 ust. 1 i 1a ustawy o ryczałcie); każda z nich wg formy z
     profilu na pierwszy dzień swojego okresu. Zmiana formy albo sposobu wpłat od 1 stycznia zmienia
@@ -2304,13 +2275,14 @@ def _wplaty_pit_i_ryczaltu(
         koniec = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia)
     except KpirError:
         # Rozjazd daty końca pokazuje `_brak_konca_dzialalnosci`; bez końca nie wiadomo, które miesiące są płatne.
-        return [], None
+        return [], None, None
     # Bez końca oba progi leżą poza każdym miesiącem, więc żadnego nie odcinają.
     koniec_m = "9999-12" if koniec is None else _okres_z_daty(koniec)
     ostatni_m = "9999-12" if koniec is None else zaliczki_sposob.miesiac_3_kwartalu(koniec)
     od = (dzisiaj.replace(day=1) - timedelta(days=1)).replace(day=1)
     wynik: dict[str, terminarz_model.Termin] = {}
     brak: date | None = None
+    odmowa: _OdmowaSposobu | None = None
     for okres, termin in terminarz_model.wystapienia(
         od, dzisiaj + timedelta(days=400), terminarz_model.REGULA_ZALICZKA_PIT
     ):
@@ -2333,6 +2305,12 @@ def _wplaty_pit_i_ryczaltu(
         except _BrakProfiluWplaty as blad:
             brak = brak or blad.dzien
             continue
+        except _OdmowaSposobu as blad:
+            # Odmowa dotyczy wpłaty kwartalnej i liczy się tylko, dopóki jej najbliższy termin nie jest znany.
+            # Odmowa za późniejszy okres (np. rok następny bez kursu) nie zasłania już ustalonego terminu.
+            if "kwartalna" not in wynik:
+                odmowa = odmowa or blad
+            continue
         if wplata is None or wplata[0] in wynik:
             continue
         if okres > koniec_m and wplata[0] != "kwartalna":
@@ -2343,7 +2321,29 @@ def _wplaty_pit_i_ryczaltu(
         )
         if len(wynik) == 2:
             break
-    return list(wynik.values()), brak
+    return list(wynik.values()), brak, odmowa
+
+
+def _brak_sposobu_zaliczek(odmowa: _OdmowaSposobu) -> _BrakTerminu:
+    """Zaliczka PIT kwartalna, której sposób odmawia (art. 22k ust. 11): program nie podaje terminu ani kwoty
+    kwartalnej, tylko powód z silnika, np. brak odpowiedzi o wcześniejszej działalności w roku startu.
+
+    Brak odpowiedzi o wcześniejszą działalność naprawia `popraw --id N --wczesniejsza-dzialalnosc` dla konkretnego profilu,
+    bo `profil zapisz` nie nakłada się na istniejący profil. Pozostałe odmowy (przychód, rok bez kursu) mają naprawę
+    w tekście silnika, więc tu zostaje naprawa zwykłego profilu."""
+    if odmowa.blad.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi":
+        naprawa = (
+            f"python -m eliczydlo podatki profil popraw --id {odmowa.profil.id} --wczesniejsza-dzialalnosc <tak|nie>"
+        )
+    else:
+        naprawa = _NAPRAWA_PROFILU
+    return _BrakTerminu(
+        identyfikator="termin:wplata-sposob-zaliczek",
+        tytul="Wpłata zaliczki PIT kwartalnej: program nie wie, czy sposób przysługuje",
+        zdanie=str(odmowa.blad),
+        cel_nawigacji="Podatki i deklaracje",
+        naprawa=naprawa,
+    )
 
 
 def _brak_wplaty(dzien: date) -> _BrakTerminu:
@@ -3223,7 +3223,7 @@ def _pozycje_wyrejestrowania_vat(cfg: Konfiguracja, conn: sqlite3.Connection) ->
 
     Ustawa nie podaje terminu zgłoszenia, więc pozycja nie ma daty i nie wynika z niej żadna data. Znika,
     gdy w rejestrze złożeń jest odnotowane złożenie tego dokumentu od dnia zakończenia."""
-    koniec = cfg.data_zakonczenia
+    koniec = uslugi_zaleglosci.koniec_podmiotu(cfg, conn)
     if koniec is None or uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
     if koniec.year >= uslugi_zakonczenie.ROK_WNIOSEK_CEIDG_ZAMIAST_VAT_Z:
@@ -3331,13 +3331,14 @@ def _braki_toru_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date)
     """Terminy toru KPiR, których program nie umie policzyć: brak JPK_PKPiR za rok, brak statusu VAT dla JPK_V7,
     brak profilu na zeznanie roczne, brak profilu na wpłatę zaliczki albo ryczałtu i rozjazd daty końca
     działalności."""
-    brak_wplaty = _wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[1]
+    brak_wplaty, odmowa_wplaty = _wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[1:]
     braki = [
         _brak_konca_dzialalnosci(cfg, conn),
         _termin_jpk_kpir(cfg, conn, dzisiaj)[1],
-        _brak_jpk_vat(cfg, conn, dzisiaj, cfg.data_zakonczenia),
-        _brak_zeznania(cfg, conn, dzisiaj, cfg.data_zakonczenia),
+        _brak_jpk_vat(cfg, conn, dzisiaj, uslugi_zaleglosci.koniec_podmiotu(cfg, conn)),
+        _brak_zeznania(cfg, conn, dzisiaj, uslugi_zaleglosci.koniec_podmiotu(cfg, conn)),
         None if brak_wplaty is None else _brak_wplaty(brak_wplaty),
+        None if odmowa_wplaty is None else _brak_sposobu_zaliczek(odmowa_wplaty),
     ]
     return [b for b in braki if b is not None]
 
@@ -3443,7 +3444,7 @@ def _pozycje_zaleglosci(
     istnieje (`nie_sprawdzono`), idzie jako pozycja `Do decyzji` BEZ
     daty — milczenie wyglądałoby jak „nic nie zalega” (reguła 5)."""
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj, z_kopii=z_kopii)
-    koniec = _koniec_podmiotu(cfg, conn)
+    # Bez filtra końca działalności: zaleglosci sam zostawia po zakończeniu obowiązki płatnika (DRA, PIT-4, PIT-8AR).
     pozycje = [
         PozycjaSkrzynki(
             identyfikator=f"zalegle:{z.obowiazek}:{z.okres}:{z.czego_brak}",
@@ -3460,7 +3461,7 @@ def _pozycje_zaleglosci(
             naprawa=z.naprawa,
         )
         for z in wynik.pozycje
-        if not _okres_po_koncu(z.okres, koniec) or _zaliczka_kwartalu_po_koncu(z.okres, z.obowiazek, koniec)
+
     ]
     pozycje.extend(
         PozycjaSkrzynki(
@@ -3478,7 +3479,7 @@ def _pozycje_zaleglosci(
             naprawa="Uzupełnij brakujące dane okresu (profil podatkowy, ewidencje).",
         )
         for n in wynik.nie_sprawdzono
-        if not _okres_po_koncu(n.okres, koniec) or _zaliczka_kwartalu_po_koncu(n.okres, n.obowiazek, koniec)
+
     )
     return tuple(pozycje)
 
@@ -3531,7 +3532,7 @@ def _naprawa_kwoty_korekty(nadplata: uslugi_nadplaty.Nadplata) -> str:
     if nadplata.kwota_sprzeczna:
         return (
             f"Złożenia korekty z {nadplata.korekta_zlozona:%d.%m.%Y} podają różne kwoty P_51: sprawdź je poleceniem "
-            f"python -m eliczydlo zlozenia lista --okres {nadplata.okres}, a błędny wpis odrzuć: "
+            f"python -m eliczydlo zlozenia lista --okres {nadplata.okres}, a błędny wpis ręczny odrzuć: "
             "python -m eliczydlo zlozenia status --id <id> --status odrzucone."
         )
     if len(nadplata.okres) != 7:
@@ -4021,6 +4022,27 @@ def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: 
                     naprawa=(
                         "Wygeneruj JPK za ten okres ponownie albo złóż korektę deklaracji; po tym program policzy udział."
                     ),
+                )
+            )
+            continue
+        if udzial.procent is None and udzial.powod_braku is not None:
+            # Zaległość za okres zostaje, a program nie orzeka o progu. Dotąd ten okres znikał z listy bez słowa.
+            # Pozycja podaje powód z silnika i drogę naprawy; kwoty nie zgaduje, więc nie pokazuje żadnej.
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"rachunek-vat-108c-brak:{okres}",
+                    kategoria="Do decyzji",
+                    waga="Średni",
+                    tytul=f"VAT za {okres}: nie da się ocenić progu 95 %",
+                    zdanie=(
+                        f"Zaległość VAT za {okres} zostaje, a o wyłączeniu z art. 56b Ordynacji podatkowej (próg 95 %, art. 108c "
+                        f"ust. 2 ustawy o VAT) program nie orzeka. Powód: {udzial.powod_braku}"
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="VAT",
+                    cel_nawigacji="VAT i JPK",
+                    naprawa=uslugi_rachunek_vat.naprawa_braku_udzialu(udzial),
                 )
             )
             continue
@@ -6445,7 +6467,7 @@ def _pozycje_progu_skali(
             dzisiaj=dzisiaj,
             miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia),
             od_dzialalnosci=cfg.data_rozpoczecia,
-            data_zakonczenia=cfg.data_zakonczenia,
+            data_zakonczenia=uslugi_zaleglosci.koniec_podmiotu(cfg, conn),
         )
     except PodatkiError as blad:
         if blad.kod != "podatki.brak_profilu":

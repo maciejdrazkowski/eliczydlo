@@ -236,7 +236,7 @@
     <p>Wpłata #{{ z.id }} z {{ z.data }}, za {{ z.okres }}, {{ z.kwota }} zł</p>
     <div class="pole"><label for="okres-zaliczki-{{ z.id }}">Okres obrotowy</label>
     <select id="okres-zaliczki-{{ z.id }}" name="okres_obrotowy" required>
-      {% for o in z.okresy %}<option value="{{ o.id }}">nr {{ o.id }}: {{ o.etykieta }}</option>{% endfor %}
+      <option value="" selected>— wybierz okres —</option>{% for o in z.okresy %}<option value="{{ o.id }}">nr {{ o.id }}: {{ o.etykieta }}</option>{% endfor %}
     </select></div>
     <button type="submit">Wskaż okres</button>
   </form>

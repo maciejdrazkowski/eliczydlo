@@ -506,6 +506,7 @@ def test_wystawienie_zleca_zadanie_z_napisami_formularza_jeden_raz_na_token(
         "cena_netto": "500,00",
         "stawka_vat": "zw",
         "zalacznik_15": False,
+        "towar_zal15": "",
         "oss_rodzaj": "",
         "oss_stawka_panstwa": "",
         "oss_zrodlo_stawki": "",

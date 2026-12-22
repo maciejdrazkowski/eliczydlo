@@ -28,9 +28,9 @@ Jednoosobowa działalność prowadzi KPiR i tego modułu nie używa.
 ## Kto zmienia plan kont
 
 - Zasianie wzorca, dodanie konta, zamknięcie datą i znacznik JPK_KR: okno (`gui/screens/ksiegi_plan_kont.py`),
-  strona (`web/trasy/ksiegi_plan_kont.py`) i wiersz poleceń (`ksiegi konto zasiej|dodaj|zamknij|znacznik|sprawozdanie`)
+  strona (`web/trasy/ksiegi_plan_kont.py`)
   wołają `klienci/polecenia.py` (`zasiej_plan_kont`, `dodaj_konto`, `zamknij_konto`,
-  `ustaw_znacznik_jpk_kr`, `ustaw_konto_sprawozdania`), a te przechodzą przez `uslugi/ksiegi.py`.
+  `ustaw_znacznik_jpk_kr`, `ustaw_konto_sprawozdania`), a te przechodzą przez `uslugi/ksiegi.py`. Wiersz poleceń (`ksiegi konto zasiej|dodaj|zamknij|znacznik|sprawozdanie`) woła `uslugi/ksiegi.py` wprost.
 - Konto syntetyczne spoza wzorca wchodzi do bilansu i RZiS po wskazaniu konta wzorcowego, z którym dzieli pozycje
   (`konto.sprawozdanie_jak`). Bez wskazania sprawozdanie z saldem na takim koncie odmawia. Konto własne o numerze
   wzorcowym (246, 821) wskazuje się tym samym numerem (`--jak N`): wtedy `sprawozdanie_jak` pokazuje N, a znacznik
@@ -67,8 +67,10 @@ Różnicę liczy `uslugi.ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu`, czyli 
 sama droga co zwykłe domknięcie z wyciągu. Warunki, przy których pozycja zostaje
 pominięta z komunikatem zamiast zapisu:
 
-- rachunek, z którego przyszła zapłata, nie jest w złotych (waluta z kartoteki
-  `rachunek_bankowy`); program nie zna kursu zapłaty w walucie obcej;
+- rachunek, z którego przyszła zapłata, jest w walucie innej niż PLN (waluta z kartoteki
+  `rachunek_bankowy`); dotyczy to każdej faktury, także złotowej. Program nie przelicza kursu,
+  więc kwota z wyciągu nie idzie do dekretu. Zapłatę dekretuje się ręcznie i rozlicza
+  `ksiegi rozrachunki rozlicz --pozycja`. Rachunek bez waluty w kartotece nie jest odmawiany z tego powodu;
 - zobowiązanie było już częściowo zapłacone (`rozliczono` różne od zera);
 - kwota z wyciągu jest mniejsza od zobowiązania po kursie z dnia powstania.
 
@@ -134,6 +136,9 @@ Rozrachunek niesie termin płatności (`rozrachunek.termin`). Program liczy z ni
 pokazuje rozrachunki po terminie w Skrzynce pracy. Zapłata rozlicza rozrachunek
 przez `rozliczenie_rozrachunku`, który wskazuje dowód (pozycję wyciągu albo dekret).
 
+Zapis dekretu storna nie wchodzi na listę zapisów do rozliczenia i ręczne rozliczenie nim odmawia (`ksiegi.zapis_storna`).
+Dług zdejmuje go tylko domknięcie w `stornuj_dekret`, które robi się razem ze stornem dekretu faktury.
+
 Rozdzielona wpłata (`wyciag_pozycja_przypisanie`) jest robotą osobno dla każdej faktury: jej przydział
 zdejmuje rozrachunek tej faktury. Domknięcie zapamiętuje dekret wpłaty w `wyciag_pozycja_dekret_wplaty`,
 więc po `ksiegi rozrachunki cofnij` ponowne domknięcie zdejmuje dług tym samym zapisem i nie księguje
@@ -150,8 +155,8 @@ polecenie storna tego dekretu.
 ## Kto księguje dekret i bilans
 
 - Dekret, storno, bilans otwarcia i stawka amortyzacji bilansowej: okno (`gui/screens/ksiegi_dziennik.py`),
-  strona (`web/trasy/ksiegi_dziennik.py`) i wiersz poleceń (`ksiegi dekret ksieguj|storno`, `ksiegi bilans-otwarcia`,
-  `ksiegi amortyzacja stawka`) wołają `klienci/polecenia.py`, a te przechodzą przez `uslugi/ksiegi.py`.
+  strona (`web/trasy/ksiegi_dziennik.py`) wołają `klienci/polecenia.py`, a te przechodzą przez `uslugi/ksiegi.py`. Wiersz poleceń (`ksiegi dekret ksieguj|storno`, `ksiegi bilans-otwarcia`,
+  `ksiegi amortyzacja stawka`) woła `uslugi/ksiegi.py` wprost.
 - Storno nie edytuje dekretu: zapisuje nowy dekret z kwotami ujemnymi po tych samych stronach. Dekret
   niezbilansowany dostaje odmowę przed zapisem. Storno zostawia też wiersz rejestru VAT zakupu, a
   ponowne zadekretowanie po stornie może go poprawić (`rejestr_vat/README.md`). Bilans otwarcia przyjmuje

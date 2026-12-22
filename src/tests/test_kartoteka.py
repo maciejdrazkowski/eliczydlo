@@ -18,6 +18,8 @@ szablonu 1-28, netto i VAT w sumach oraz zamkniętego miesiąca przychodu.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
@@ -208,7 +210,7 @@ def test_uzywcie_pozycji_z_kartoteki_to_migawka_ceny(conn):
     # Cena idzie w formacie formularza z przecinkiem: str(Decimal("50.00")) = "50.00", po zamianie kropki na przecinek "50,00".
     assert wiersz == {
         "nazwa": "Hosting", "ilosc": "3", "jm": "mies",
-        "cena_netto": "50,00", "stawka_vat": "23", "zalacznik_15": False,
+        "cena_netto": "50,00", "stawka_vat": "23", "zalacznik_15": False, "towar_zal15": None,
     }
     # Nowe odczytanie bierze cenę z kartoteki. Migawkę w szablonie i w planie sprawdza
     # `test_szablon_z_kartoteki_wozi_cene_z_chwili_zapisu`.
@@ -693,6 +695,59 @@ def test_plan_z_faktury_art19a_nie_przenosi_okresu_i_odmawia_przed_numerem(repo,
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "czeka"
 
 
+def test_plan_z_faktury_art19a_ust3_4_wystawia_sie_z_okresem_podanym_przy_zatwierdzeniu(repo, capsys):
+    """Plan „podobnej” z usługi z art. 19a ust. 3 i 4 nie niesie okresu. Bez okresu zatwierdzenie odmawia przed numerem
+    i mówi, gdzie go podać (`--okres-od`, `--okres-do`), a plan zostaje `czeka`. Z okresem przechodzi: okres 01.06.2026
+    do 30.06.2026 idzie na fakturę FV/2026/2 razem z flagą, a koniec okresu jest datą sprzedaży podaną przy zatwierdzeniu."""
+    assert _uruchom(
+        repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa",
+        "--iban", IBAN_WLASNY, "--domyslny",
+    ) == 0
+    assert _uruchom(
+        repo, "kpir", "remanent", "--rok", "2026", "--data", "2026-01-01",
+        "--wartosc", "0", "--spis-pusty",
+    ) == 0
+    assert _uruchom(
+        repo, "faktury", "wystaw", "--rok", "2026", "--data", "2026-06-01", "--data-sprzedazy", "2026-06-30",
+        "--miejsce", "Warszawa", "--sprzedawca-adres-l1", "ul. Własna 1",
+        "--sprzedawca-adres-l2", "00-001 Warszawa",
+        "--nip", NIP_NABYWCY, "--nazwa", "Najemca Sp. z o.o.",
+        "--adres-l1", "ul. Najemcy 2", "--adres-l2", "00-002 Warszawa",
+        "--pozycja", "Najem biura:1:mies:3000.00:23",
+        "--tryb-vat", "vat", "--usluga-art19a-ust3-4",
+        "--okres-od", "2026-06-01", "--okres-do", "2026-06-30",
+        "--termin", "2026-06-15", "--tryb", "offline",
+    ) == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    capsys.readouterr()
+    (plan,) = _zapytaj(repo, "SELECT pola FROM plan_faktury")
+    assert json.loads(plan["pola"])["usluga_art19a_ust3_4"] is True
+
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1",
+        "--data-wystawienia", "2026-07-01", "--tryb", "offline",
+    ) == 1
+    wydruk = capsys.readouterr().out
+    assert "--okres-od" in wydruk and "--okres-do" in wydruk
+    assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "czeka"
+    assert len(_zapytaj(repo, "SELECT id FROM faktura_sprzedazy")) == 1
+
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1",
+        "--data-wystawienia", "2026-07-01", "--data-sprzedazy", "2026-06-30",
+        "--okres-od", "2026-06-01", "--okres-do", "2026-06-30", "--tryb", "offline",
+    ) == 0
+    capsys.readouterr()
+    (faktura,) = _zapytaj(
+        repo, "SELECT numer, okres_od, okres_do, usluga_art19a_ust3_4 FROM faktura_sprzedazy WHERE numer = 'FV/2026/2'"
+    )
+    assert (faktura["okres_od"], faktura["okres_do"], faktura["usluga_art19a_ust3_4"]) == ("2026-06-01", "2026-06-30", 1)
+    (plan_po,) = _zapytaj(repo, "SELECT status, numer FROM plan_faktury")
+    assert (plan_po["status"], plan_po["numer"]) == ("wystawiona", "FV/2026/2")
+
+
 def _baza_do_wystawienia(repo: Path, capsys) -> None:
     """Rachunek domyślny + pusty remanent + faktura źródłowa offline:
     warunek wstępny księgowania przez CLI w świeżej bazie (wzorzec
@@ -1067,9 +1122,9 @@ def test_podobna_przygotowuje_plan_a_wystaw_z_planu_wystawia_i_ksieguje(repo, ca
     assert pola["sprzedawca_adres_l1"] == "ul. Własna 1"
     assert json.loads(plany[0]["pozycje"]) == [
         {"nazwa": "Najem biura", "ilosc": "2", "jm": "mies",
-         "cena_netto": "3000.00", "stawka_vat": "23", "zalacznik_15": False},
+         "cena_netto": "3000.00", "stawka_vat": "23", "zalacznik_15": False, "towar_zal15": None},
         {"nazwa": "Media", "ilosc": "1", "jm": "mies",
-         "cena_netto": "150.00", "stawka_vat": "8", "zalacznik_15": False},
+         "cena_netto": "150.00", "stawka_vat": "8", "zalacznik_15": False, "towar_zal15": None},
     ]
     assert len(_zapytaj(repo, "SELECT id FROM faktura_sprzedazy")) == 1
 
@@ -1330,12 +1385,12 @@ def test_cykliczne_dodaj_uruchom_wysyla_tylko_przez_plan(repo, capsys):
     plany = _zapytaj(repo, "SELECT * FROM plan_faktury ORDER BY id")
     assert [w["termin"] for w in plany] == ["2026-02-05", "2026-03-05"]
     # Pozycja podana wprost, potem migawka z kartoteki z chwili zapisu
-    # szablonu; GTU z szablonu przechodzi do planu.
+    # szablonu; GTU z szablonu przechodzi do planu. Ceny mają przecinek, jak w formularzu.
     assert json.loads(plany[0]["pozycje"]) == [
         {"nazwa": "Najem biura", "ilosc": "1", "jm": "mies",
-         "cena_netto": "3000.00", "stawka_vat": "23", "zalacznik_15": False},
+         "cena_netto": "3000,00", "stawka_vat": "23", "zalacznik_15": False, "towar_zal15": None},
         {"nazwa": "Media wspólne", "ilosc": "1", "jm": "mies",
-         "cena_netto": "120.00", "stawka_vat": "23", "zalacznik_15": False},
+         "cena_netto": "120,00", "stawka_vat": "23", "zalacznik_15": False, "towar_zal15": None},
     ]
     assert plany[0]["gtu"] == "01,12" and plany[0]["tp"] == 1
 
@@ -1499,7 +1554,8 @@ def test_wystaw_z_planu_drukuje_kazde_ostrzezenie_dokladnie_raz(repo, capsys, mo
         numer="FV/2026/2",
         status="wystawiona",
         nr_ksef=None,
-        faktura_id=0,
+        # Wydruk czyta z bazy termin dosyłki, więc id musi wskazywać istniejącą fakturę (tu FV/2026/1).
+        faktura_id=1,
         sciezka_upo=None,
         ostrzezenia_bialej_listy=("BIALA-LISTA-1",),
         ostrzezenia_bezpieczenstwa=("SEKRET-1",),
@@ -1593,6 +1649,21 @@ def _przerwana_wysylka_planu(
     assert len(_zapytaj(repo, "SELECT id FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL")) == 1
     _postarz_otwarta_probe(repo)
     capsys.readouterr()
+
+
+def _metadane_naszej_faktury(repo: Path) -> list[dict]:
+    """Odpowiedź KSeF o FV/2026/2 ze skrótem naszego XML (`invoiceHash`, base64 z SHA-256). Bez zgodnego skrótu
+    program nie uznaje faktury za naszą i zostawia próbę nierozstrzygniętą."""
+    faktura = _zapytaj(repo, "SELECT sciezka_xml FROM faktura_sprzedazy WHERE numer = ?", "FV/2026/2")[0]
+    skrot = base64.b64encode(hashlib.sha256(Path(faktura["sciezka_xml"]).read_bytes()).digest()).decode("ascii")
+    return [
+        {
+            "invoiceNumber": "FV/2026/2",
+            "ksefNumber": _KSEF_NUMBER,
+            "seller": {"nip": NIP_TESTOWY},
+            "invoiceHash": skrot,
+        }
+    ]
 
 
 def test_wznow_odmawia_planu_spoza_wystawiana(repo, capsys):
@@ -1722,10 +1793,7 @@ def test_wznow_doszla_domyka_ksiegi_bez_wysylki(repo, capsys, monkeypatch):
     from eliczydlo.ksef import wyslij as ksef_wyslij
 
     _przerwana_wysylka_planu(repo, capsys, monkeypatch)
-    _mock_metadanych(
-        monkeypatch,
-        [{"invoiceNumber": "FV/2026/2", "ksefNumber": _KSEF_NUMBER, "seller": {"nip": NIP_TESTOWY}}],
-    )
+    _mock_metadanych(monkeypatch, _metadane_naszej_faktury(repo))
     wyslano: list[object] = []
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
     assert _wznow(repo) == 0
@@ -1753,10 +1821,7 @@ def test_wznow_domyka_przychod_w_miesiacu_sprzedazy_nie_wystawienia(repo, capsys
     _przerwana_wysylka_planu(
         repo, capsys, monkeypatch, data_sprzedazy="2026-11-30", data_wystawienia="2026-12-02"
     )
-    _mock_metadanych(
-        monkeypatch,
-        [{"invoiceNumber": "FV/2026/2", "ksefNumber": _KSEF_NUMBER, "seller": {"nip": NIP_TESTOWY}}],
-    )
+    _mock_metadanych(monkeypatch, _metadane_naszej_faktury(repo))
     wyslano: list[object] = []
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
     assert _wznow(repo) == 0
@@ -1782,10 +1847,7 @@ def test_wznow_odmowa_ksiegowania_po_ksef_wraca_wynikiem_bez_wysylki(repo, capsy
     _przerwana_wysylka_planu(
         repo, capsys, monkeypatch, data_sprzedazy="2026-07-01", data_wystawienia="2026-07-01"
     )
-    _mock_metadanych(
-        monkeypatch,
-        [{"invoiceNumber": "FV/2026/2", "ksefNumber": _KSEF_NUMBER, "seller": {"nip": NIP_TESTOWY}}],
-    )
+    _mock_metadanych(monkeypatch, _metadane_naszej_faktury(repo))
     polaczenie = db.polacz(repo / "dane" / "k.db")
     try:
         kpir_zamkniecie.zamknij_miesiac(polaczenie, "2026-07")
@@ -2248,7 +2310,7 @@ def test_plan_podobnej_z_faktury_w_walucie_albo_oss_odmawia_zapisu(repo, capsys)
 def test_szablon_z_kartoteki_wozi_cene_z_chwili_zapisu(repo, capsys):
     """Migawka ceny: szablon z `--z-kartoteki` zapisuje cenę z chwili zapisu. Zmiana ceny w kartotece
     po zapisie nie wchodzi do planu z `cykliczne uruchom`, a na fakturę idzie cena z planu.
-    Oczekiwane liczone ręcznie: pozycja z kartoteki 120,00 netto, ilość 1, plan ma 120.00, a nie 99.00."""
+    Oczekiwane liczone ręcznie: pozycja z kartoteki 120,00 netto, ilość 1, plan ma 120,00, a nie 99,00."""
     assert _uruchom(
         repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa",
         "--iban", IBAN_WLASNY, "--domyslny",
@@ -2280,7 +2342,7 @@ def test_szablon_z_kartoteki_wozi_cene_z_chwili_zapisu(repo, capsys):
     assert len(plany) == 2
     pozycje = json.loads(plany[0]["pozycje"])
     assert pozycje[1]["nazwa"] == "Media wspólne"
-    assert pozycje[1]["cena_netto"] == "120.00"
+    assert pozycje[1]["cena_netto"] == "120,00"
 
 
 def test_plan_spolki_bez_okresu_odmawia_przed_numerem(spolka):

@@ -59,8 +59,15 @@ def podstawa_chorobowa_po_limicie(podstawa: Decimal, skladka: Decimal, limit: De
     (250 % prognozy z miesiąca wypłaty, tak jak przy zapisie). Stawka idzie z miesiąca należności (`pierwszy`), tak jak
     składka. Zapisana składka musi się z niej zgadzać do grosza; inaczej None, bo policzono ją od innej kwoty."""
     przycieta = min(podstawa, limit)
+    return przycieta if podstawa_chorobowa_zgodna_ze_skladka(przycieta, skladka, pierwszy) else None
+
+
+def podstawa_chorobowa_zgodna_ze_skladka(podstawa: Decimal, skladka: Decimal, pierwszy: date) -> bool:
+    """Czy podstawa chorobowa daje zapisaną składkę do grosza. Stawka z miesiąca należności (`pierwszy`), tak jak przy
+    zapisie składki. Zgodność z groszem to jedyne sprawdzenie: kilka podstaw w tym samym groszu składki daje tę samą
+    kwotę, więc program między nimi nie rozstrzyga."""
     stawka = rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_CHOROBOWA, pierwszy)
-    return przycieta if _grosz(przycieta * stawka) == skladka else None
+    return _grosz(podstawa * stawka) == skladka
 
 
 def zaliczka_ryczaltu_nierezydenta(przychod: Decimal, stawki: Stawki) -> Decimal:
@@ -379,6 +386,8 @@ class WynikPozycji:
     #: Zlecenie, dzieło albo powołanie idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a). Zapisywane przy pozycji, bo
     #: późniejsza kartoteka nie może przenieść pobranego podatku z PIT-8AR do PIT-4R.
     ryczalt_zlecenia: bool
+    #: Zwolnienie z FP i FGŚP (wiekowe albo czasowe) działało w miesiącu pozycji. Zapisywane przy pozycji (migracja 0482).
+    zwolniony_fp_fgsp: bool
 
 
 #: Silniki samochodu służbowego z art. 12 ust. 2a: do 60 kW i elektryczny (albo wodorowy) wchodzą w
@@ -596,6 +605,7 @@ def wylicz(
     art_41: bool = False,
     kup_staly_przed: Decimal = ZERO,
     pomniejszenie_przed: Decimal = ZERO,
+    podstawa_przed_calosc: Decimal = ZERO,
     fp_podstawa_przed: Decimal = ZERO,
     fp_przed: Decimal = ZERO,
     obnizenie_art_83: bool = False,
@@ -658,7 +668,7 @@ def wylicz(
 
     Kolejne listy tej samej osoby w tym samym miesiącu wypłaty dostają sumy wcześniejszych pozycji: `kup_staly_przed`
     to stały KUP już wykorzystany w miesiącu przez pozycje tego samego tytułu (umowa o pracę osobno, powołanie osobno), `pomniejszenie_przed` to pomniejszenie z art. 31b już zapisane przy
-    tych pozycjach, a `fp_podstawa_przed` i `fp_przed` to podstawa FP i składka FP tych pozycji. Pozycja liczy
+    tych pozycjach, a `podstawa_przed_calosc` to cała podstawa tych pozycji, `fp_podstawa_przed` ich podstawa FP bez pozycji zwolnionych z FP, a `fp_przed` ich składka FP. Pozycja liczy
     przyrost: KUP i pomniejszenie z reszty miesięcznej kwoty, FP od sumy miesiąca minus składka już naliczona.
 
     `zwolnienie_fp` i `zwolnienie_fp_data` to zwolnienie umowy z FP i FGŚP (kartoteka: kolumny umowy). Bez rodzaju
@@ -945,14 +955,14 @@ def wylicz(
     # składek ... wynosi co najmniej minimalne wynagrodzenie za pracę”),
     # jedną kwotą sumy stóp; po progu wiekowym nie nalicza się (art. 261).
     prog_fp = stawki.minimalne_wynagrodzenie if minimum_za_okres is None else minimum_za_okres
-    # Próg i podstawę liczy się od sumy miesiąca osoby. Składka pozycji to przyrost składki od tej sumy, więc suma
-    # składek pozycji tej osoby w miesiącu równa się składce od całej podstawy miesiąca (jak przy jednej liście).
-    podstawa_miesiaca = fp_podstawa_przed + podstawa
-    if podstawa_miesiaca >= prog_fp and not zwolniony_fp_fgsp:
+    # Próg liczy całą podstawę miesiąca osoby, także zwolnioną z FP. Składkę liczy się od podstawy bez pozycji zwolnionych z FP:
+    # zwolniona podstawa nie podnosi składki następnej pozycji, więc wynik nie zależy od kolejności dodania pozycji.
+    podstawa_calosc_miesiaca = podstawa_przed_calosc + podstawa
+    if podstawa_calosc_miesiaca >= prog_fp and not zwolniony_fp_fgsp:
         stawka_fp_fs = _wymagana_stawka_budzetowa(
             stawki.stawka_fp_fs, (rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA), pierwszy_dzien
         )
-        fp_fs = _grosz(podstawa_miesiaca * stawka_fp_fs) - fp_przed
+        fp_fs = _grosz((fp_podstawa_przed + podstawa) * stawka_fp_fs) - fp_przed
     else:
         fp_fs = ZERO
 
@@ -1011,5 +1021,6 @@ def wylicz(
         ppk_przychod=ppk_przychod,
         kup_staly=kup_staly,
         pomniejszenie_pit2=pomniejszenie_pit2,
+        zwolniony_fp_fgsp=zwolniony_fp_fgsp,
         ryczalt_zlecenia=ryczalt,
     )

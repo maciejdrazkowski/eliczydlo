@@ -133,6 +133,8 @@ from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
 from eliczydlo.faktury.model import (
+    ROLA_PODMIOT3_GV,
+    ROLA_PODMIOT3_JST,
     DaneFaktury,
     PodgladZaliczki,
     PozycjaFaktury,
@@ -1180,6 +1182,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     forma_zaplaty: str | None = None,
     potwierdzono_9a: bool = False,
     potwierdzono_zmiane_daty: bool = False,
+    potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
     http: httpx.Client | None = None,
@@ -1220,6 +1223,7 @@ def wystaw_zaliczke_lub_rozliczenie(
             zaliczki_ids=zaliczki_ids,
             zastepuje_fakture_id=zastepuje_fakture_id,
             potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             konta=konta,
             schemat_wplaty=schemat_wplaty,
             offline_przypadek=offline_przypadek,
@@ -1241,6 +1245,7 @@ def wystaw_zaliczke_lub_rozliczenie(
         zaliczki_ids=zaliczki_ids,
         zastepuje_fakture_id=zastepuje_fakture_id,
         potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
+        potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         offline_przypadek=offline_przypadek,
         http=http,
     )
@@ -1468,6 +1473,7 @@ def wystaw_zaliczke_z_formularza(
     tp: bool = False,
     forma_zaplaty: str | None = None,
     potwierdzono_9a: bool = False,
+    potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
@@ -1505,6 +1511,7 @@ def wystaw_zaliczke_z_formularza(
         tp=tp,
         forma_zaplaty=forma_zaplaty,
         potwierdzono_9a=potwierdzono_9a,
+        potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         tryb=tryb,
         http=http,
     )
@@ -1783,10 +1790,14 @@ def wystaw_fakture_z_planu(
     plan_id: int,
     srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
+    potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
     data_wystawienia_nadpisana: date | None = None,
     data_sprzedazy_nadpisana: date | None = None,
+    okres_od: date | None = None,
+    okres_do: date | None = None,
+    potwierdzenie_wywozu: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """Zatwierdzenie planu (`plan_faktury`, stan `czeka`) — JEDYNA droga
@@ -1807,7 +1818,10 @@ def wystaw_fakture_z_planu(
        na księgach handlowych pyta `uslugi.zamkniecie_okresu
        .czy_miesiac_zamkniety`, kod `kartoteka.plan_okres_zamkniety`,
        na torze KPiR dochodzi brak remanentu roku przychodu);
-    4. cały formularz i GTU (`_przygotuj_dane_z_formularza`), art. 9a
+    4. okres rozliczeniowy usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 (`okres_od`, `okres_do` przy zatwierdzeniu,
+       albo okres z planu cyklicznego): bez niego odmowa przed numerem, z miejscem, gdzie go podać; tak samo
+       potwierdzenie wywozu poza UE (`potwierdzenie_wywozu`) przy 0 EX do nabywcy z UE, bo plan go nie niesie;
+    5. cały formularz i GTU (`_przygotuj_dane_z_formularza`), art. 9a
        i rachunek własny — w `wystaw_fakture`.
 
     Przed numerem biegnie też wspólne sprawdzenie przedstartowe
@@ -1863,20 +1877,53 @@ def wystaw_fakture_z_planu(
     if data_sprzedazy_nadpisana is not None:
         pola["data_sprzedazy"] = data_sprzedazy_nadpisana.isoformat()
     if plan.szablon_id is not None:
-        # Plan cykliczny bierze odpowiedzi JST i GV z szablonu, gdy plan ich nie ma. Brak w obu miejscach to
-        # odmowa PRZED numerem, z miejscem, gdzie odpowiedź wpisać (szablon nie zgaduje, plan też nie).
+        # Plan cykliczny bierze odpowiedzi JST i GV z szablonu, gdy plan ich nie ma.
         pola = uslugi_kartoteka.znaczniki_planu(conn, plan.szablon_id, pola)
-        brak = [znacznik for znacznik in ("JST", "GV") if pola.get(znacznik.lower()) is None]
-        if brak:
-            raise BladFormularzaFakturyError(
-                "znaczniki JST i GV",
-                f"szablon cykliczny nr {plan.szablon_id} nie ma odpowiedzi na pytanie o {' i '.join(brak)}, "
-                "a program tego nie zgaduje. Uzupełnij odpowiedzi w szablonie: `faktury cykliczne znaczniki "
-                f"--id {plan.szablon_id} --jst tak|nie --gv tak|nie` (dla „tak” podaj NIP i nazwę podmiotu: "
-                "--jst-nip, --jst-nazwa, --gv-nip, --gv-nazwa). W oknie: Szablony cykliczne, przycisk „Znaczniki JST i GV”. "
-                "Na stronie: szablon nr "
-                f"{plan.szablon_id}, „Znaczniki JST i GV”. Potem wystaw plan ponownie; plan nie zostaje zablokowany.",
-            )
+    brak = [znacznik for znacznik in ("JST", "GV") if pola.get(znacznik.lower()) is None]
+    if brak and plan.szablon_id is not None:
+        # Brak w obu miejscach to odmowa PRZED numerem, z miejscem, gdzie odpowiedź wpisać (szablon nie zgaduje).
+        raise BladFormularzaFakturyError(
+            "znaczniki JST i GV",
+            f"szablon cykliczny nr {plan.szablon_id} nie ma odpowiedzi na pytanie o {' i '.join(brak)}, "
+            "a program tego nie zgaduje. Uzupełnij odpowiedzi w szablonie: `faktury cykliczne znaczniki "
+            f"--id {plan.szablon_id} --jst tak|nie --gv tak|nie` (dla „tak” podaj NIP i nazwę podmiotu: "
+            "--jst-nip, --jst-nazwa, --gv-nip, --gv-nazwa). W oknie: szablony cykliczne, przycisk „Znaczniki JST i GV…”. "
+            "Na stronie: szablon nr "
+            f"{plan.szablon_id}, „Znaczniki JST i GV”. Potem wystaw plan ponownie; plan nie zostaje zablokowany.",
+        )
+    if brak:
+        # Plan „podobna” nie ma szablonu, do którego dałoby się wrócić po odpowiedzi: brak JST albo GV w jego
+        # nagłówku (plan sprzed zapisu tych odpowiedzi) to odmowa z drogą naprawy: odrzucić i przygotować ponownie.
+        raise BladFormularzaFakturyError(
+            "znaczniki JST i GV",
+            f"plan „podobna” nr {plan_id} nie ma odpowiedzi na pytanie o {' i '.join(brak)}, a program tego nie "
+            "zgaduje. Plan nie ma formularza, w którym dałoby się je uzupełnić, więc go odrzuć: "
+            f"`faktury plan odrzuc --id {plan_id}`, a potem przygotuj „podobną” ponownie z odpowiedziami na JST "
+            f"i GV: `faktury podobna --faktura {plan.numer_zrodlowy} --jst tak|nie --gv tak|nie` (przy „tak” "
+            "także --jst-nip i --jst-nazwa albo --gv-nip i --gv-nazwa). W oknie: Plany faktur, „Odrzuć plan”, "
+            "potem „Przygotuj plan podobnej” z odpowiedziami JST i GV. Na stronie: Plany faktur, odrzucenie planu, "
+            "potem formularz „Przygotuj plan” z odpowiedziami JST i GV. Plan nie zostaje zablokowany.",
+        )
+    if okres_od is not None:
+        pola["okres_od"] = okres_od.isoformat()
+    if okres_do is not None:
+        pola["okres_do"] = okres_do.isoformat()
+    # Potwierdzenie wywozu podaje człowiek przy zatwierdzeniu, nie z planu: plan nowej dostawy go nie niesie, a 0 EX bez
+    # niego dla nabywcy z UE odmawia przed numerem.
+    pola["potwierdzenie_wywozu"] = potwierdzenie_wywozu
+    okresowa = _wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)) or _wartosc_logiczna(
+        "usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)
+    )
+    if okresowa and not (pola.get("okres_od") and pola.get("okres_do")):
+        raise BladFormularzaFakturyError(
+            "okres rozliczeniowy",
+            f"usługa z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 wymaga okresu rozliczeniowego, a plan nr {plan_id} go nie ma. "
+            "Program nie zgaduje okresu z daty sprzedaży. Podaj go przy zatwierdzeniu: "
+            f"`faktury wystaw-z-planu --plan {plan_id} --okres-od RRRR-MM-DD --okres-do RRRR-MM-DD` "
+            "(koniec okresu równy dacie sprzedaży, także po `--data-sprzedazy`); w oknie: Plany faktur, pola "
+            "„Okres od” i „Okres do” przy wystawieniu; na stronie: plan nr "
+            f"{plan_id}, pola „Okres od” i „Okres do” przy „Wystaw i wyślij”. Plan nie zostaje zablokowany.",
+        )
     termin = uslugi_kartoteka.termin_z_planu(plan, data_planu)
     try:
         kody_gtu = rv_model.kody_gtu(plan.gtu or "")
@@ -1947,6 +1994,7 @@ def wystaw_fakture_z_planu(
             nabywca_nip=plan.nabywca_nip,
             srodowisko=srodowisko,
             potwierdzono_9a=potwierdzono_9a,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             tryb=tryb,
             offline_przypadek=offline_przypadek,
             termin=termin,
@@ -1974,16 +2022,45 @@ def wystaw_fakture_z_planu(
     return wynik
 
 
+def opis_odpowiedzi(tak: bool | None, nip: str | None, nazwa: str | None) -> str:
+    """Odpowiedź JST albo GV jednym zdaniem dla człowieka. Okno, strona i CLI biorą je stąd, więc listy
+    szablonów i podglądy planów mówią to samo."""
+    if tak is None:
+        return "brak odpowiedzi"
+    if not tak:
+        return "nie"
+    return f"tak (NIP {nip}, nazwa {nazwa})"
+
+
+@dataclass(frozen=True)
+class ZnacznikPlanu:
+    """Odpowiedź JST albo GV planu tak, jak pójdzie na fakturę: wybór i Podmiot3 wyznacza ta sama funkcja co
+    wystawienie (`formularze_faktury._znacznik_podmiotu`). `blad` to powód, dla którego ten plan nie da się wystawić."""
+
+    znacznik: str
+    tak: bool | None
+    nip: str | None = None
+    nazwa: str | None = None
+    blad: str | None = None
+
+    def opis(self) -> str:
+        if self.blad is not None:
+            return f"nie do wystawienia: {self.blad}"
+        return opis_odpowiedzi(self.tak, self.nip, self.nazwa)
+
+
 @dataclass(frozen=True)
 class PodgladPlanu:
     """Podgląd treści planu (`plan_faktury`) dla okna i strony: treść
-    planu plus sumy policzone tym samym licznikiem co XML faktury.
-    Czysty odczyt."""
+    planu plus sumy policzone tym samym licznikiem co XML faktury oraz odpowiedzi JST i GV
+    tak, jak pójdą na fakturę. Czysty odczyt."""
 
     plan: fak_kartoteka.PlanFaktury
     netto: Decimal
     vat: Decimal
     brutto: Decimal
+    jst: ZnacznikPlanu
+    gv: ZnacznikPlanu
     #: Ostrzeżenie art. 9a dla nabywcy z listy pracodawców; `None`, gdy go nie ma.
     ostrzezenie_9a: str | None = None
 
@@ -2349,13 +2426,64 @@ def pobierz_plan_faktury(
     netto, vat, brutto = uslugi_kartoteka.suma_planu(
         plan.pozycje, date.fromisoformat(str(plan.pola["data_sprzedazy"]))
     )
+    pola = plan.pola
+    if plan.szablon_id is not None:
+        # Te same odpowiedzi co przy wystawieniu: gdy plan ich nie niesie, biorą się z szablonu.
+        pola = uslugi_kartoteka.znaczniki_planu(conn, plan.szablon_id, pola)
 
     return PodgladPlanu(
         plan=plan,
         netto=netto,
         vat=vat,
         brutto=brutto,
+        jst=_znacznik_planu("JST", pola, ROLA_PODMIOT3_JST, "jednostki podrzędnej JST", plan.nabywca_nip),
+        gv=_znacznik_planu("GV", pola, ROLA_PODMIOT3_GV, "członka grupy VAT", plan.nabywca_nip),
         ostrzezenie_9a=_ostrzezenie_9a(cfg, plan.nabywca_nip),
+    )
+
+
+def _znacznik_planu(
+    znacznik: str, pola: dict[str, Any], rola: int, opis: str, nabywca_nip: str
+) -> ZnacznikPlanu:
+    """Odpowiedź z nagłówka planu przez taką samą regułę co wystawienie (`_przygotuj_dane_z_formularza` idzie
+    przez `formularze_faktury._znacznik_podmiotu`). Brak odpowiedzi albo podmiotu zapisuje się jako `blad`, nie jako „nie”."""
+    klucz = znacznik.lower()
+    try:
+        tak, podmioty = formularze_faktury._znacznik_podmiotu(
+            znacznik, pola.get(klucz), pola.get(f"{klucz}_nip"), pola.get(f"{klucz}_nazwa"), rola, opis
+        )
+    except BladFormularzaFakturyError as blad:
+        return ZnacznikPlanu(znacznik=znacznik, tak=None, blad=str(blad))
+    if not podmioty:
+        return ZnacznikPlanu(znacznik=znacznik, tak=False)
+    if rola == ROLA_PODMIOT3_GV and podmioty[0].nip == nabywca_nip:
+        # Ta sama reguła co `DaneFaktury`: przy GV nabywcą jest grupa VAT, więc jej członek nie ma NIP nabywcy.
+        return ZnacznikPlanu(
+            znacznik=znacznik,
+            tak=None,
+            blad="przy GV nabywcą jest grupa VAT, a członek nie może mieć NIP nabywcy.",
+        )
+    return ZnacznikPlanu(znacznik=znacznik, tak=True, nip=podmioty[0].nip, nazwa=podmioty[0].nazwa)
+
+
+def opis_zapisu_znacznikow(wynik: uslugi_kartoteka.WynikZnacznikow) -> str:
+    """Zdanie o zapisie odpowiedzi JST i GV szablonu z listą planów, które je dostały. CLI, okno i strona wypisują
+    to samo, a plany wystawione, w toku wystawiania i odrzucone wprost zostają bez zmian."""
+    szablon = wynik.szablon
+    zdanie = (
+        f"Zapisano odpowiedzi JST i GV szablonu nr {szablon.id} ({szablon.nazwa}): "
+        f"JST {opis_odpowiedzi(szablon.jst, szablon.jst_nip, szablon.jst_nazwa)}, "
+        f"GV {opis_odpowiedzi(szablon.gv, szablon.gv_nip, szablon.gv_nazwa)}."
+    )
+    if wynik.plany:
+        numery = ", ".join(str(plan_id) for plan_id in wynik.plany)
+        return (
+            f"{zdanie} Plany czekające z tego szablonu dostały te odpowiedzi: nr {numery}. "
+            "Plany w toku wystawiania, wystawione i odrzucone nie zmieniły się."
+        )
+    return (
+        f"{zdanie} Nie ma planu czekającego z tego szablonu; plany w toku wystawiania, wystawione "
+        "i odrzucone nie zmieniły się."
     )
 
 
@@ -2984,6 +3112,8 @@ def dodaj_zakup_zagraniczny(
     zaplata_calosc: bool | None = None,
     adres_dostawcy: str | None = None,
     potwierdzam_art_28b: bool = False,
+    samochod_rodzaj: str | None = None,
+    samochod_wartosc_ubezpieczenia: Decimal | None = None,
 ) -> uslugi_zakupy_zagraniczne.WynikZakupuZagranicznego:
     """Faktura zakupu spoza KSeF od zagranicznego usługodawcy: ta sama
     funkcja usługowa, którą woła `kpir zaksieguj zakup-zagraniczny` (reguła 4).
@@ -2991,7 +3121,9 @@ def dodaj_zakup_zagraniczny(
     `srodek_trwaly`: zakup dotyczy środka (K_40/K_41, próg art. 22d), jak przy KSeF.
     `odliczenie`: prawo do odliczenia VAT z importu (pelne, pojazd-50, proporcja-art90, brak).
     `towar_art17`: dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT
-    (art. 17 ust. 1 pkt 5); wtedy `stawka_vat` i `oswiadczenie_art17` są wymagane."""
+    (art. 17 ust. 1 pkt 5); wtedy `stawka_vat` i `oswiadczenie_art17` są wymagane.
+    `samochod_rodzaj`: limit samochodu (pkt 46, 46a, 47), wymagany przy `pojazd-50` bez leasingu; `bez_limitu` to zakup,
+    którego limit nie dotyczy."""
     return uslugi_zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
         cfg,
         conn,
@@ -3023,6 +3155,7 @@ def dodaj_zakup_zagraniczny(
         oswiadczenie_art17=oswiadczenie_art17,
         zaplata_calosc=zaplata_calosc,
         potwierdzam_art_28b=potwierdzam_art_28b,
+        samochod=uslugi_kpir.samochod_zakupu_z_pol(samochod_rodzaj, samochod_wartosc_ubezpieczenia),
     )
 
 
@@ -4090,6 +4223,7 @@ def zapisz_profil_podatkowy(
     wplaty_ryczaltu: str = "miesieczna",
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
 ) -> WynikZapisuProfilu:
     """„+ Dodaj profil" — zakłada profil OTWARTY;
     baza odmówi (`podatki.nakladanie_okresow_profilu`), gdy
@@ -4114,6 +4248,7 @@ def zapisz_profil_podatkowy(
         wplaty_ryczaltu=wplaty_ryczaltu,
         zaliczki_sposob=zaliczki_sposob,
         posrednik_art2pkt25b=posrednik_art2pkt25b,
+        wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
     )
 
 
@@ -4123,12 +4258,12 @@ def zaplanuj_zmiane_profilu_podatkowego(
     *,
     kontekst: Kontekst,
     obowiazuje_od_tekst: str,
-    forma_opodatkowania: str,
-    status_vat: str,
-    czestotliwosc_jpk: str,
-    kod_urzedu_skarbowego: str,
-    nazwa_urzedu: str,
-    adres_urzedu: str,
+    forma_opodatkowania: str | None,
+    status_vat: str | None,
+    czestotliwosc_jpk: str | None,
+    kod_urzedu_skarbowego: str | None,
+    nazwa_urzedu: str | None,
+    adres_urzedu: str | None,
     nip_urzedu: str | None = None,
     wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,
@@ -4137,6 +4272,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
     podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """„Zaplanuj zmianę profilu" — CZYNNOŚĆ ODDZIELNA
@@ -4164,6 +4300,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
         wplaty_ryczaltu=wplaty_ryczaltu,
         zaliczki_sposob=zaliczki_sposob,
         posrednik_art2pkt25b=posrednik_art2pkt25b,
+        wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
         podstawa_przejscia=podstawa_przejscia,
     )
 
@@ -4235,6 +4372,28 @@ def podstawa_zaliczek_uproszczonych(
 ) -> PodstawaUproszczona | None:
     """Wpisana podstawa zaliczek uproszczonych roku `rok` albo `None`. Czysty odczyt."""
     return uslugi_zaliczki_sposob.podstawa_uproszczona(conn, rok=rok)
+
+
+def zapisz_przychod_roku_malego_podatnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    kwota: str | None,
+) -> Decimal:
+    """Przychód roku `rok` wraz z należnym VAT, wpisany przez podatnika, gdy program nie zna go z ewidencji
+    (art. 5a pkt 20 PIT). Ten sam zapis co `maly-podatnik przychod zapisz` w CLI. `cfg` jest pierwszy, jak u każdego
+    adaptera: okno, strona i CLI wołają go tak samo."""
+    return uslugi_maly_podatnik.zapisz_przychod(conn, kontekst=kontekst, rok=rok, kwota=kwota)
+
+
+def przychod_malego_podatnika_zdaniem(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> str:
+    """Przychód roku `rok` do limitu zdaniem: kwota, jej źródło i obie wartości. Ten sam odczyt co
+    `maly-podatnik przychod pokaz` w CLI, okno i strona. Czysty odczyt."""
+    return uslugi_maly_podatnik.przychod_zdaniem(conn, rok=rok)
 
 
 def zaplac_fakture_kasowo(
@@ -4339,12 +4498,12 @@ def popraw_profil_podatkowy(
     *,
     kontekst: Kontekst,
     profil_id: int,
-    forma_opodatkowania: str,
-    status_vat: str,
-    czestotliwosc_jpk: str,
-    kod_urzedu_skarbowego: str,
-    nazwa_urzedu: str,
-    adres_urzedu: str,
+    forma_opodatkowania: str | None,
+    status_vat: str | None,
+    czestotliwosc_jpk: str | None,
+    kod_urzedu_skarbowego: str | None,
+    nazwa_urzedu: str | None,
+    adres_urzedu: str | None,
     nip_urzedu: str | None = None,
     wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,
@@ -4353,6 +4512,7 @@ def popraw_profil_podatkowy(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
     podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """„Popraw profil” — korekta błędnie wpisanego profilu w miejscu. Osobna czynność od
@@ -4377,6 +4537,7 @@ def popraw_profil_podatkowy(
         wplaty_ryczaltu=wplaty_ryczaltu,
         zaliczki_sposob=zaliczki_sposob,
         posrednik_art2pkt25b=posrednik_art2pkt25b,
+        wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
         podstawa_przejscia=podstawa_przejscia,
     )
 
@@ -5362,6 +5523,30 @@ def uzupelnij_zrodlo_proporcji_vat(
     )
 
 
+def zdania_zakupow_bez_mk_vat(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[str, ...]:
+    """Zakupy od dostawców na metodzie kasowej bez DokumentZakupu MK, jako zdania. Odczyt, ta sama usługa co CLI
+    `korekty-vat mk uzupelnij` bez `--faktura-zakup`, okno i strona. Czyta XML zakupów, więc idzie przez serwer."""
+    return uslugi_vat_kasowy.zdania_zakupow_bez_mk(conn)
+
+
+def uzupelnij_mk_zakupu_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int | str,
+    kontekst: Kontekst,
+) -> str:
+    """Dopisuje DokumentZakupu MK i metodę kasową zakupowi od dostawcy na metodzie kasowej (P_16 = 1 w XML), którego
+    wiersz tego nie niesie. Ta sama usługa co CLI `korekty-vat mk uzupelnij`, okno i strona. Napis z formularza to
+    numer z faktury albo numer w programie; liczba (CLI, strona) to numer w programie. Zwraca zdanie o zapisie."""
+    return uslugi_vat_kasowy.uzupelnij_mk_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
+    )
+
+
 def _rok_oddania_z_tekstu(tekst: str) -> int | None:
     """Rok oddania z formularza: pusty to None (rok bierze się z ewidencji), liczba przechodzi, reszta to odmowa."""
     if not tekst.strip():
@@ -5741,6 +5926,12 @@ def sciezka_zapisanego_jpk(
     """Ścieżka pliku JPK (`rodzaj` „JPK_V7M” albo „JPK_V7K”) zapisanego przez program za `okres`. Strona oddaje
     ten plik po odmowie generatora, bo wynik odmowy niesie tylko ścieżkę na dysku serwera."""
     return uslugi_jpk.sciezka_zapisanego_pliku(conn, okres, rodzaj)
+
+
+def sciezka_zapisanego_jpk_st(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst) -> Path:
+    """Ścieżka JPK_ST(1) zapisanego przez program za `rok`. Strona oddaje ten plik po ostrzeżeniu generatora, bo wynik
+    generacji niesie tylko ścieżkę na dysku serwera."""
+    return uslugi_jpk.sciezka_zapisanego_st(cfg, conn, rok)
 
 
 def generuj_jpk_kr_pd(
@@ -6703,7 +6894,7 @@ def odwiaz_dokument_z_encja(
 ) -> None:
     """Zdejmuje błędne powiązanie dokumentu (`dokumenty odwiaz`, przycisk w oknie, POST na stronie). Odmowa, gdy
     zapis w księgach jest oparty na tym dokumencie, zanim cokolwiek zmieni."""
-    uslugi_dokumenty.odwiaz(conn, dokument_id, kontekst=kontekst)
+    uslugi_dokumenty.odwiaz(cfg, conn, dokument_id, kontekst=kontekst)
 
 
 # --- Bank ---
@@ -6757,6 +6948,8 @@ def zatwierdz_dopasowanie(
     zaplata_mpp: bool | None = None,
     kwota_waluty: str | None = None,
     data_zlecenia: str | None = None,
+    zgoda_na_nadplate: bool = False,
+    potwierdz_srodek_trwaly: bool = False,
 ) -> WynikRozstrzygniecia:
     """Druga mutacja kroku: rozstrzyga JEDNĄ
     niepewną pozycję (`WierszDoPrzejrzenia`) do KONKRETNEGO kandydata
@@ -6782,7 +6975,18 @@ def zatwierdz_dopasowanie(
         zaplata_mpp=zaplata_mpp,
         kwota_waluty=None if kwota_waluty is None else parsuj_kwote(kwota_waluty),
         data_zlecenia=None if data_zlecenia is None else _data_zlecenia(data_zlecenia),
+        zgoda_na_nadplate=zgoda_na_nadplate,
+        potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
     )
+
+
+def rozstrzygniecie_wymaga_kursu_nbp(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, typ: str, faktura_id: int, kontekst: Kontekst
+) -> bool:
+    """Czy `zatwierdz_dopasowanie` z tym typem i fakturą pobierze kurs NBP. Strona tak zleca zapis workerowi
+    (rodzaj `bank_rozstrzygnij`), a okno i CLI wołają `zatwierdz_dopasowanie` wprost. Czysty odczyt."""
+    del kontekst
+    return uslugi_bank.rozstrzygniecie_wymaga_kursu_nbp(cfg, conn, pozycja_id, typ=typ, faktura_id=faktura_id)
 
 
 def _data_zlecenia(tekst: str) -> date:
@@ -6841,6 +7045,15 @@ def pobierz_zaplaty_bez_znacznika_mpp(
     return uslugi_bank.zaplaty_bez_znacznika_mpp(conn)
 
 
+def uzupelnienie_wymaga_kursu_nbp(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> bool:
+    """Czy `uzupelnij_roznice_kursowa` dla tej pozycji pobierze kurs NBP. Strona zleca wtedy rodzajem
+    `bank_roznica_uzupelnij`. Czysty odczyt."""
+    del kontekst
+    return uslugi_bank.uzupelnienie_wymaga_kursu_nbp(cfg, conn, pozycja_id)
+
+
 def uzupelnij_roznice_kursowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -6849,6 +7062,7 @@ def uzupelnij_roznice_kursowa(
     kurs_platnosci: str | None = None,
     kwota_waluty: str | None = None,
     kontekst: Kontekst,
+    potwierdz_srodek_trwaly: bool = False,
 ) -> WynikRozstrzygniecia:
     """Księguje różnicę kursową dla pary z automatu bez wpisu: CLI `bank roznica-kursowa uzupelnij`, okno i
     strona wołają tę samą usługę `uslugi.bank.uzupelnij_roznice_kursowa`. Kurs i kwota w walucie przechodzą przez
@@ -6860,6 +7074,7 @@ def uzupelnij_roznice_kursowa(
         kurs_platnosci=None if kurs_platnosci is None else parsuj_kwote(kurs_platnosci),
         kwota_waluty=None if kwota_waluty is None else parsuj_kwote(kwota_waluty),
         kontekst=kontekst,
+        potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
     )
 
 
@@ -6888,6 +7103,7 @@ def rozdziel_zaplate_zakupu(
     przydzialy: list[tuple[int, str]],
     kontekst: Kontekst,
     zaplata_mpp: bool | None = None,
+    zgoda_na_nadplate: bool = False,
 ) -> None:
     """Rozdział wydatku z wyciągu na kilka faktur zakupu w złotych (`bank rozdziel-zakupu`, okno i strona). Kwoty idą
     jako tekst, jak w `zatwierdz_dopasowanie`. `zaplata_mpp` to odpowiedź na przelew (`None` = brak odpowiedzi, bez
@@ -6899,6 +7115,7 @@ def rozdziel_zaplate_zakupu(
         przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],
         kontekst=kontekst,
         zaplata_mpp=zaplata_mpp,
+        zgoda_na_nadplate=zgoda_na_nadplate,
     )
 
 
@@ -6952,6 +7169,7 @@ def rozdziel_wplate(
     *,
     przydzialy: list[tuple[int, str]],
     kontekst: Kontekst,
+    zgoda_na_nadplate: bool = False,
 ) -> None:
     """Rozdział wpłaty z wyciągu na kilka faktur sprzedaży w złotych (`bank rozdziel`, okno i strona). Kwoty idą
     jako tekst, jak w `zatwierdz_dopasowanie`. Cienki wrapper na `uslugi.bank.rozdziel_wplate`; `cfg` nieużywane
@@ -6961,6 +7179,7 @@ def rozdziel_wplate(
         pozycja_id,
         przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],
         kontekst=kontekst,
+        zgoda_na_nadplate=zgoda_na_nadplate,
     )
 
 
@@ -6985,8 +7204,10 @@ def domknij_rozrachunki_z_wyciagu(
 
 
 def rozrachunki_lista(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
+    kontekst: Kontekst,
     na_dzien: date | None = None,
     nip: str | None = None,
     rodzaj: Literal["naleznosc", "zobowiazanie"] | None = None,
@@ -7006,7 +7227,11 @@ def rozrachunki_lista(
 
 
 def rozliczenia_rozrachunku(
-    conn: sqlite3.Connection, rozrachunek_id: int
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rozrachunek_id: int,
+    *,
+    kontekst: Kontekst,
 ) -> list[uslugi_ksiegi.Rozliczenie]:
     """Rozliczenia jednego rozrachunku: wskazują id, które podaje `cofnij`.
     Czysty odczyt."""
@@ -7014,8 +7239,10 @@ def rozliczenia_rozrachunku(
 
 
 def wiekowanie_rozrachunkow(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
+    kontekst: Kontekst,
     na_dzien: date,
     rodzaj: Literal["naleznosc", "zobowiazanie"],
     konto_syntetyczne: str | None = None,
@@ -7295,10 +7522,10 @@ def skoryguj_umowe_placowa(
     naleznosc_nieokreslona: bool = False,
     zwolnienie_fp: str | None = None,
     zwolnienie_fp_data: str | None = None,
-) -> None:
-    """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa,
-    gdy zmiana dotyka okresu rozliczonego w DRA."""
-    uslugi_place.skoryguj_umowe_placowa(
+) -> uslugi_place.WynikKorektyUmowy:
+    """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa, gdy zmiana dotyka
+    okresu rozliczonego w DRA; zmiana zwolnienia z FP i FGŚP takiej odmowy nie ma, a miesiące z DRA wraca w `uwagi`."""
+    return uslugi_place.skoryguj_umowe_placowa(
         cfg,
         conn,
         kontekst=kontekst,
@@ -7817,6 +8044,20 @@ def ustaw_autorskie_pozycji_listy_plac(
     """Wpisuje brutto z praw autorskich pozycji: ta sama funkcja co CLI `place lista pozycja-autorskie`, okno i strona."""
     uslugi_place.ustaw_autorskie_pozycji_listy_plac(
         cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id, kwota_tekst=kwota_tekst
+    )
+
+
+def ustaw_podstawe_chorobowej_pozycji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+    podstawa_tekst: str,
+) -> None:
+    """Podstawa chorobowa pozycji sprzed migracji 0476: ta sama funkcja co CLI `place lista podstawa-chorobowa`, okno i strona."""
+    uslugi_place.ustaw_podstawe_chorobowej_pozycji(
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id, podstawa_tekst=podstawa_tekst
     )
 
 
@@ -9572,7 +9813,7 @@ def pobierz_gotowosc_roku(
         except KpirError as blad:
             powod_niekompletnosci = str(blad)
 
-    powod_niegotowosci = "" if zamkniety else uslugi_kpir.powod_trwania_roku(cfg, rok)
+    powod_niegotowosci = "" if zamkniety else uslugi_kpir.powod_trwania_roku(cfg, conn, rok)
     if not zamkniety and not powod_niekompletnosci and not powod_niegotowosci:
         try:
             uslugi_rozliczenie.waliduj_gotowosc_roku(cfg, conn, rok)
@@ -10233,8 +10474,9 @@ def ustaw_znaczniki_szablonu_cyklicznego(
     gv: str | bool | None,
     gv_nip: str | None,
     gv_nazwa: str | None,
-) -> fak_kartoteka.SzablonCykliczny:
-    """`faktury cykliczne znaczniki`: odpowiedzi JST i GV szablonu (CLI, okno i strona). Zakres i odmowy robi usluga."""
+) -> uslugi_kartoteka.WynikZnacznikow:
+    """`faktury cykliczne znaczniki`: odpowiedzi JST i GV szablonu (CLI, okno i strona) oraz plany czekające, które
+    je dostały. Zakres i odmowy robi usluga."""
     del cfg
     return uslugi_kartoteka.ustaw_znaczniki_szablonu(
         conn,
@@ -11018,10 +11260,10 @@ def lista_rozrachunkow(
                     kwota=str(z.kwota),
                     wyciag_pozycja_id="" if z.wyciag_pozycja_id is None else str(z.wyciag_pozycja_id),
                 )
-                for z in rozliczenia_rozrachunku(conn, r.id)
+                for z in rozliczenia_rozrachunku(cfg, conn, r.id, kontekst=kontekst)
             ),
         )
-        for r in rozrachunki_lista(conn)
+        for r in rozrachunki_lista(cfg, conn, kontekst=kontekst)
     )
 
 
@@ -13426,6 +13668,15 @@ def zapisz_dra_rca_kedu(
     return uslugi_zus.dra_rca_kedu_platnika(
         cfg, conn, okres, dzis=date.today(), stanowiska_fep_tekst=stanowiska_fep_tekst
     )
+
+
+def potwierdz_brak_wyplat_zus(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> None:
+    """Potwierdzenie płatnika, że za `okres` nie było wypłat: ta sama funkcja co CLI
+    `zus potwierdz-brak-wyplat --okres`. Zapis to wpis w dzienniku zdarzeń; bez niego DRA płatnika z umową
+    w tym miesiącu odmawia. Odmowa wychodzi wyjątkiem i nie zostawia wpisu."""
+    uslugi_zus.potwierdz_brak_wyplat(cfg, conn, okres, kontekst=kontekst)
 
 
 def wydruk_kontrolny_dra_rca_kedu(wynik: uslugi_zus.PlikDraRcaKedu) -> str:

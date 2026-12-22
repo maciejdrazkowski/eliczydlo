@@ -323,6 +323,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0357_ulga_liczona_od",
         "0358_dokument_zaplaty_rr",
         "0360_wspolnik_tytul_od_miesiaca_i_wynagrodzenie_reczne",
+        "0362_wczesniejsza_dzialalnosc",
         "0367_zwolnienie_sme_daty",
         "0368_anulowanie_przemieszczen_call_off",
         "0369_kod_nfz_i_rezydencja_na_wyplacie",
@@ -358,11 +359,16 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0438_wycena_zobowiazan_walutowych",
         "0439_naleznosc_od_uczestnika_ppk",
         "0452_udzial_pojazdu_nabycia",
+        "0462_maly_podatnik_przychod",
         "0468_dowod_wywozu_i_wycofanie_dostawy_art17",
         "0471_status_roku_poprzedniego",
         "0472_srodek_nabycia_korekty",
+        "0473_poprawa_kosztu_i_rodzaj_samochodu",
+        "0474_srodek_bez_rejestru_z_dziennika",
         "0476_nabycie_wiele_stawek_i_korekty",
         "0480_vat_spolki_czestotliwosc_jpk",
+        "0481_nabycie_nota_do_kilku_nabyc",
+        "0482_zwolniona_fp_pozycji",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -384,7 +390,7 @@ def test_migracja_0426_dodaje_znaczniki_jst_gv_do_istniejacego_szablonu(tmp_path
         "gtu, tp, usluga_budowlana, usluga_art19a_5pkt4, usluga_okresowa, co_ile_miesiecy, dzien_wystawienia, od) "
         "VALUES ('Najem biura', '1234563218', 'Nabywca Testowy', 'ul. Testowa 1', 'lok. 3', "
         "'vat', 'Testowo', 'ul. Sprzedawcy 2', 'lok. 4', 14, '[]', "
-        "NULL, 0, 0, 0, 0, 1, 5, '2027-01-05')"
+        "'', 0, 0, 0, 0, 1, 5, '2027-01-05')"
     )
     conn.commit()
 
@@ -1196,6 +1202,63 @@ def test_migracja_0435_dodaje_kolumny_bazie_z_0335_scal08(tmp_path):
     assert conn.execute("SELECT data_zlozenia_vat26 FROM rejestr_vat_zmiana_przeznaczenia").fetchall() == [
         (None,)
     ]
+
+
+def test_migracja_0474_uzupelnia_flage_srodka_z_dziennika_tylko_bez_wiersza_rejestru(tmp_path):
+    """0474 ustawia `srodek_trwaly_bez_rejestru` = 1 dla faktury bez wiersza rejestru VAT, której wpis dziennika
+    `ksiegowanie_faktury_zakupu` ma `srodek_trwaly` prawdziwe. Ręcznie: trzy faktury przed migracją, flagi 0.
+    Trafiona (środek w dzienniku, bez rejestru) dostaje 1. Faktura bez środka w dzienniku zostaje 0, a faktura bez
+    wpisu w dzienniku też 0. Wpis dziennika dotyczący innej faktury nie wpływa na żadną."""
+    katalog = tmp_path / "przed0474"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0474_srodek_bez_rejestru_z_dziennika":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0474.db")
+    db.migruj(conn, katalog=katalog)
+
+    def wstaw(nr_ksef: str) -> int:
+        cur = conn.execute(
+            "INSERT INTO faktura_zakupu ("
+            "    nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,"
+            "    data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,"
+            "    data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, rodzaj_faktury, status_walidacji_xsd"
+            ") VALUES (?, ?, '1112223344', 'Dostawca Testowy', '1122003017',"
+            "          '2026-06-15', '2026-06-15', '2026-06-15', '2026-06-15',"
+            "          '1000.00', '230.00', '1230.00', 'PLN', 'x.xml', NULL, 'ok')",
+            (nr_ksef, f"FV/{nr_ksef}"),
+        )
+        return cur.lastrowid
+
+    trafiona = wstaw("KSEF-0474-A")
+    bez_srodka = wstaw("KSEF-0474-B")
+    bez_wpisu = wstaw("KSEF-0474-C")
+    dziennik.zapisz(
+        conn,
+        operacja="ksiegowanie_faktury_zakupu",
+        encja="kpir_wpis",
+        dane_po={"kpir_wpis_id": 1, "faktura_zakupu_id": trafiona, "srodek_trwaly": True},
+    )
+    dziennik.zapisz(
+        conn,
+        operacja="ksiegowanie_faktury_zakupu",
+        encja="kpir_wpis",
+        dane_po={"kpir_wpis_id": 2, "faktura_zakupu_id": bez_srodka, "srodek_trwaly": False},
+    )
+    conn.commit()
+    assert conn.execute("SELECT id, srodek_trwaly_bez_rejestru FROM faktura_zakupu ORDER BY id").fetchall() == [
+        (trafiona, 0),
+        (bez_srodka, 0),
+        (bez_wpisu, 0),
+    ]
+
+    db.migruj(conn)
+
+    assert dict(conn.execute("SELECT id, srodek_trwaly_bez_rejestru FROM faktura_zakupu").fetchall()) == {
+        trafiona: 1,
+        bez_srodka: 0,
+        bez_wpisu: 0,
+    }
 
 
 def test_migracja_0344_nie_oddaje_id_usunietej_informacji_pit(tmp_path):

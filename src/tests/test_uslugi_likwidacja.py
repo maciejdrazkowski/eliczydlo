@@ -904,6 +904,32 @@ def test_okres_konczacy_sie_po_dniu_przed_otwarciem_odrzuca_inny_koniec_roku(zal
     assert uslugi_likwidacja.stan(conn) is None
 
 
+def test_koniec_roku_wpisany_recznie_bez_konca_miesiaca_odmawia_bez_zapisu(zaloz_spolke):
+    """Okres 15.03.2027 do 30.06.2027 nie ma zapisanego początku roku, więc koniec roku podaje człowiek. Koniec
+    30.03.2028 to literówka w 31.03.2028: obejmuje dzień otwarcia 1.07.2027, więc dotąd przechodził i zostawiał
+    likwidację do 30.03.2028. Program odmawia przed zapisem: ręczny koniec roku musi być ostatnim dniem miesiąca."""
+    cfg, conn = zaloz_spolke([("2027/I", date(2027, 3, 15), date(2027, 6, 30))])
+    okresy_przed = _okresy(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_likwidacja.otworz(
+            cfg, conn, _kontekst(), data_tekst="2027-07-01", podstawa=_PODSTAWA,
+            koniec_roku_tekst="2028-03-30", dzis=_DZIS_TESTU,
+        )
+    assert blad.value.kod == "likwidacja.koniec_roku_nie_koniec_miesiaca"
+    assert _okresy(conn) == okresy_przed
+    assert uslugi_likwidacja.stan(conn) is None
+
+    wynik = uslugi_likwidacja.otworz(
+        cfg, conn, _kontekst(), data_tekst="2027-07-01", podstawa=_PODSTAWA,
+        koniec_roku_tekst="2028-03-31", dzis=_DZIS_TESTU,
+    )
+    assert wynik.koniec_okresu_likwidacji == date(2028, 3, 31)
+    assert _okresy(conn) == [
+        ("2027/I", "2027-03-15", "2027-06-30", "otwarty"),
+        ("Likwidacja od 01.07.2027 do 31.03.2028", "2027-07-01", "2028-03-31", "otwarty"),
+    ]
+
+
 def test_numeracja_dziennika_po_podziale_okresu_jest_ciagla_w_obu_okresach(spolka):
     """Dekrety A (nr 1, 10.09), B (nr 2, 5.10, po otwarciu) i C (nr 3, 20.09). Otwarcie 30.09 przenosi B do
     likwidacji. Zapisane numery zostają (1, 2, 3). Numer w dzienniku liczy się chronologicznie od 1 w każdym okresie:

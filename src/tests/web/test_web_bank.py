@@ -27,12 +27,15 @@ import pytest
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import polecenia
+from eliczydlo.kursy import nbp
 from eliczydlo.podatki import mikrorachunek
+from eliczydlo.uslugi import kolejka
+from eliczydlo.worker import petla as worker_petla
 from eliczydlo.web.ekrany import LIMIT_MT940
 from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_108g_status import NIP_A, _zakup
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
-from tests.test_bank_roznice_kursowe import _faktura_sprzedazy_zagraniczna
+from tests.test_bank_roznice_kursowe import _faktura_sprzedazy_zagraniczna, _faktura_zakupu_zagraniczna, _srodek_przyjety
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import OKRES, TOKEN, kontekst, tekst_strony
 
@@ -164,6 +167,109 @@ def test_rozstrzygniecie_pozycji_zapisuje_dopasowanie_albo_brak(klient, csrf_ses
     ).fetchone()[0] == 1
 
 
+@pokrywa_mutacje("zatwierdz_dopasowanie")
+def test_rozstrzygniecie_z_rachunku_walutowego_zleca_kurs_workerowi(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Strona nie ma sieci: zapłata z rachunku w euro idzie do kolejki (`bank_rozstrzygnij`), a `nbp.pobierz` nie jest
+    wołany w procesie strony. Worker z atrapą NBP zapisuje przypisanie raz."""
+    _rachunek_wlasny(baza_ksiegowa, "PL1", "EUR")
+    faktura_id = _faktura_sprzedazy_zagraniczna(baza_ksiegowa)
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, rachunek_wlasny="PL1", kwota=Decimal("1000.00"), data_waluty="2026-09-20", opis="FV/2026/1"
+    )
+
+    def nie_w_procesie_strony(*_args, **_kwargs):
+        raise AssertionError("proces strony nie pyta NBP")
+
+    monkeypatch.setattr(nbp, "pobierz", nie_w_procesie_strony)
+    odp = klient.post(
+        "/bank/rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "pozycja_id": str(pozycja_id),
+            "wybor": "sprzedaz",
+            "faktura_id": str(faktura_id),
+        },
+    )
+    assert odp.status_code == 200
+    zadanie = kolejka.stan(baza_ksiegowa, TOKEN)
+    assert zadanie is not None and zadanie.rodzaj == "bank_rozstrzygnij" and zadanie.stan == "oczekuje"
+    assert baza_ksiegowa.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+
+    def atrapa_nbp(waluta: str, dzien: date, client=None) -> nbp.WynikKursu:
+        return nbp.WynikKursu(
+            waluta=waluta,
+            na_dzien=dzien,
+            kurs=Decimal("4.2500"),
+            tabela="200/A/NBP/2026",
+            data_publikacji=date(2026, 9, 18),
+        )
+
+    monkeypatch.setattr(nbp, "pobierz", atrapa_nbp)
+    worker_petla.wykonaj(ustawienia.cfg, baza_ksiegowa, zadanie)
+    assert baza_ksiegowa.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == faktura_id
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == 1
+
+
+@pokrywa_mutacje("uzupelnij_roznice_kursowa")
+def test_roznica_za_srodek_zlotowa_bez_zgody_odmawia_a_po_zgodzie_zostawia_ostrzezenie(
+    klient, csrf_sesji, baza_ksiegowa
+):
+    """Zapłata z rachunku w złotych 783,00 zł za 180,00 EUR, środek przyjęty 12.10, zapłata też 12.10. Różnica
+    783,00 - 775,80 = 7,20 zł koryguje cenę nabycia (art. 22g ust. 5), więc bez zgody strona odmawia, a po zgodzie
+    wiersz powstaje bez wpisu KPiR, a ostrzeżenie z kwotą 7,20 zł zostaje na ekranie (bez przeładowania, które by je zgubiło).
+    Rachunek PL0 jest w złotych, więc kurs NBP nie jest potrzebny i zlecenie idzie od razu, bez kolejki."""
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura_id = _faktura_zakupu_zagraniczna(baza_ksiegowa)
+    _srodek_przyjety(baza_ksiegowa, faktura_id, "2026-10-12")
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-783.00"), data_waluty="2026-10-12", opis="Zaplata DA-0001")
+    baza_ksiegowa.execute(
+        "UPDATE wyciag_pozycja SET faktura_zakupu_id = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
+        (faktura_id, pozycja_id),
+    )
+    dane = {"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "kwota_waluty": "180,00"}
+
+    bez_zgody = klient.post("/bank/roznica-uzupelnij", data={**dane, "token_operacji": TOKEN})
+    assert bez_zgody.status_code == 200
+    assert "--potwierdz-srodek" in bez_zgody.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == 0
+
+    po_zgodzie = klient.post(
+        "/bank/roznica-uzupelnij", data={**dane, "token_operacji": TOKEN + "b", "potwierdz_srodek": "tak"}
+    )
+    assert po_zgodzie.status_code == 200
+    assert "OSTRZEŻENIE" in po_zgodzie.text and "7,20" in po_zgodzie.text
+    assert "HX-Refresh" not in po_zgodzie.headers
+    wiersz = baza_ksiegowa.execute(
+        "SELECT wartosc_nbp_pln, wartosc_platnosci_pln, kpir_wpis_id FROM roznica_kursowa WHERE pozycja_id = ?",
+        (pozycja_id,),
+    ).fetchall()
+    assert [tuple(w) for w in wiersz] == [("775.80", "783.00", None)]
+
+
+@pokrywa_mutacje("zatwierdz_dopasowanie")
+def test_rozstrzygniecie_z_nieistniejaca_faktura_odmawia_bez_zlecenia_i_bez_500(klient, csrf_sesji, baza_ksiegowa):
+    """Id faktury, której nie ma, odmawia jak każda odmowa tej trasy: komunikat z tym id na ekranie, bez zadania w kolejce,
+    bez zapisu i bez zużycia tokenu. Sprawdzenie kursu przed zapisem nie może rzucić wyjątku, który strona zamieniłaby w 500."""
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="wplata bez faktury")
+    odp = klient.post(
+        "/bank/rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "pozycja_id": str(pozycja_id),
+            "wybor": "sprzedaz",
+            "faktura_id": "999999",
+        },
+    )
+    assert odp.status_code == 200
+    assert "999999" in odp.text
+    assert kolejka.stan(baza_ksiegowa, TOKEN) is None
+    assert baza_ksiegowa.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+
+
 _ADRES_BANKU = f"https://testserver/bank?okres={OKRES}"
 
 
@@ -214,30 +320,37 @@ def test_dopasowanie_bez_pozycji_do_przejrzenia_przeladowuje_widok(klient, csrf_
 
 
 @pokrywa_mutacje("zatwierdz_dopasowanie")
-def test_rozstrzygniecie_z_ostrzezeniem_zostaje_na_ekranie_z_odsylaczem(
-    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
-):
-    """Dopisek kontroli zakupu (art. 108g, 105a) jest w odpowiedzi i nie przeładowuje strony: bez `HX-Refresh`
-    zostaje na ekranie, z odsyłaczem „Odśwież widok” do tego samego okresu."""
-    uwagi = "Numer KSeF w tytule przelewu (art. 108g) i solidarna odpowiedzialność nieustalona (art. 105a)."
-    monkeypatch.setattr(
-        polecenia, "zatwierdz_dopasowanie", lambda cfg, conn, pozycja_id, **kwargs: SimpleNamespace(uwagi=uwagi)
+def test_rozstrzygniecie_z_ostrzezeniem_zostaje_na_ekranie_z_odsylaczem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Dopisek kontroli zakupu (art. 108g) jest w odpowiedzi i nie przeładowuje strony: bez `HX-Refresh`
+    zostaje na ekranie, z odsyłaczem „Odśwież widok” do tego samego okresu. Usługa jest prawdziwa, więc test
+    sprawdza też skutek w bazie: faktura zakupu jest przypisana do pozycji wyciągu."""
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura_id = _zakup(baza_ksiegowa, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    kontrahenci_cache.zapisz_status_na_dzien(
+        baza_ksiegowa, nip=NIP_A, dzien=date(2027, 1, 4), status_vat="Czynny", request_id="REQ-WEB-ROZSTRZYG"
+    )
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, kwota=Decimal("-24600.00"), opis="Przelew bez numeru", data_waluty="2027-01-04"
     )
     odp = klient.post(
         "/bank/rozstrzygnij",
         data={
             "csrf": csrf_sesji,
             "token_operacji": TOKEN,
-            "pozycja_id": "1",
+            "pozycja_id": str(pozycja_id),
             "wybor": "zakup",
-            "faktura_id": "7",
+            "faktura_id": str(faktura_id),
         },
         headers={"HX-Current-URL": _ADRES_BANKU},
     )
     assert odp.status_code == 200, odp.text
-    assert "art. 108g" in odp.text and "art. 105a" in odp.text
+    assert "art. 108g" in odp.text
     assert "HX-Refresh" not in odp.headers
     assert f'href="/bank?okres={OKRES}"' in odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+    ).fetchone()[0] == faktura_id
 
 
 @pokrywa_mutacje("zatwierdz_dopasowanie")
@@ -881,6 +994,22 @@ def test_cofniecie_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji,
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
 
 
+@pokrywa_mutacje("cofnij_decyzje_propozycji_bankowa")
+def test_cofniecie_ze_zdaniem_o_nkup_zostaje_na_ekranie(klient, csrf_sesji, ustawienia, monkeypatch):
+    """Zdanie z usunięcia wpłaty (nkup przywrócony albo korekta CIT-8) idzie w odpowiedzi i nie przeładowuje strony,
+    bo `HX-Refresh` zgubiłby je. Cofnięcie bez zdania przeładowuje widok jak dotąd."""
+    zdania = iter(["Za 2026 złożono CIT-8, więc potrzebna jest korekta CIT-8.", None])
+    monkeypatch.setattr(polecenia, "cofnij_decyzje_propozycji_bankowa", lambda *_args, **_kwargs: next(zdania))
+    dane = {"csrf": csrf_sesji, "pozycja_id": "1"}
+
+    z_zdaniem = klient.post("/bank/propozycja-cofnij", data={**dane, "token_operacji": TOKEN + "nk"})
+    assert "korekta CIT-8" in z_zdaniem.text
+    assert "HX-Refresh" not in z_zdaniem.headers
+
+    bez_zdania = klient.post("/bank/propozycja-cofnij", data={**dane, "token_operacji": TOKEN + "nb"})
+    assert bez_zdania.headers.get("HX-Refresh") == "true"
+
+
 @pokrywa_mutacje("dodaj_regule_bankowa")
 def test_dodanie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Pusty wzorzec odmawia bez zapisu, a poprawione pole wysyła się tym samym tokenem."""
@@ -1007,6 +1136,42 @@ def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_se
     assert odp.status_code == 200 and "Okres wpłaty" in odp.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 0
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zatwierdz_propozycje_bankowa")
+def test_zatwierdzenie_skladek_platnika_pokazuje_zdanie_i_zostaje_na_ekranie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Zdanie z zapisu wpłaty składek płatnika (nkup, korekta CIT-8) jest na stronie i nie przeładowuje widoku, bo
+    `HX-Refresh` zgubiłby je. Zapis wpłaty idzie prawdziwą usługą, zdanie podstawiam, bo nkup wymaga pełnej DRA."""
+    from dataclasses import replace
+
+    from eliczydlo.bank import reguly as bank_reguly
+    from eliczydlo.uslugi import place as uslugi_place
+
+    prawdziwa = uslugi_place.zaplac_skladki_platnika
+    zdanie = "Nkup za DRA 2026-11 nie został ujęty: test."
+    monkeypatch.setattr(
+        uslugi_place, "zaplac_skladki_platnika", lambda *args, **kwargs: replace(prawdziwa(*args, **kwargs), komunikat=zdanie)
+    )
+    bank_reguly.wstaw_regule(baza_ksiegowa, wzorzec="dra 11.2026", rodzaj="zus", etykieta="")
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, kwota=Decimal("-2000.00"), opis="dra 11.2026 składki płatnika", data_waluty="2026-12-07"
+    )
+    odp = klient.post(
+        "/bank/propozycja-zatwierdz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "pozycja_id": str(pozycja_id),
+            "okres": "2026-11",
+            "data_wplaty": "",
+            "kwota_skladki_zus_platnika": "2000,00",
+        },
+    )
+    assert odp.status_code == 200 and zdanie in odp.text
+    assert "HX-Refresh" not in odp.headers
 
 
 @pokrywa_mutacje("zatwierdz_propozycje_bankowa")
@@ -1447,6 +1612,43 @@ def test_rozlicz_rozrachunek_zapisem_wplaty_po_cofnieciu(
     assert [r.zapis_id for r in nowe] == [stare.zapis_id]
     assert nowe[0].wyciag_pozycja_id is None
     assert ksiegi_rozrachunki.rozrachunek(baza_ksiegowa, rozrachunek_id).rozliczony
+
+
+@pokrywa_mutacje("rozlicz_rozrachunek")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_rozlicz_rozrachunek_na_stronie_zostaje_z_numerem_rozliczenia(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Udane rozliczenie zostaje na ekranie z numerem rozliczenia, bo bez niego nie da się go cofnąć. Strona się nie
+    przeładowuje (brak `HX-Refresh`, który zgubiłby ten tekst), a obok jest odsyłacz „Odśwież widok”."""
+    from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+
+    faktura_id, rozrachunek_id = _zadekretowany_zakup_eur(ustawienia.cfg, baza_ksiegowa)
+    _wstaw_zaplate_eur(baza_ksiegowa, faktura_id=faktura_id, kwota="-5350.00")
+    klient.post("/bank/domknij-rozrachunki", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    stare = ksiegi_rozrachunki.rozliczenia(baza_ksiegowa, rozrachunek_id)[0]
+    klient.post(
+        "/bank/cofnij-rozliczenie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rozliczenie_id": str(stare.id)},
+    )
+
+    odp = klient.post(
+        "/bank/rozlicz-rozrachunek",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "rozrachunek_id": str(rozrachunek_id),
+            "zapis_id": str(stare.zapis_id),
+            "kwota": "",
+            "pozycja_id": "",
+        },
+    )
+
+    nowe = ksiegi_rozrachunki.rozliczenia(baza_ksiegowa, rozrachunek_id)
+    assert odp.status_code == 200, odp.text
+    assert f"Rozliczenie #{nowe[0].id} zapisane" in odp.text
+    assert "Odśwież widok" in odp.text
+    assert "HX-Refresh" not in odp.headers
 
 
 @pokrywa_mutacje("popraw_kwote_roznicy")
