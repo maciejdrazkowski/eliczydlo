@@ -454,6 +454,45 @@ def test_opis_przed_terminem_cytuje_art_77_paragraf_2_pkt_3(conn):
     assert "pkt 6 lit. a" not in pozycja.opis
 
 
+def _zloz_jpk_v7k(conn, okres: str, dzien: str, kwota: str | None = None) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo, kwota) "
+        "VALUES ('inny', 'JPK_V7K', ?, ?, 'przyjete', 'recznie', ?)",
+        (okres, dzien, kwota),
+    )
+
+
+def test_nadplata_kwartalna_z_korekty_jpk_v7k(conn):
+    # Deklaracja kwartalna za 1/2027 jest w pliku za marzec. Pierwotna 10.04.2027, korekta 20.04.2027,
+    # przed terminem 25.04.2027 (niedziela, więc 26.04). Art. 77 § 2 pkt 3: 3 miesiące od korekty = 20.07.2027.
+    # Wpłacono 2000 zł za kwartał, P_51 korekty 800 zł: nadpłata 2000 - 800 = 1200 zł.
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-10")
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-20", kwota="800")
+    _wplata_vat(conn, "2000", okres="2027-03")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.rodzaj == "JPK_V7K"
+    assert pozycja.kwota == Decimal("1200")
+    assert pozycja.termin == date(2027, 7, 20)
+    assert "kwartał do 2027-03" in pozycja.opis
+
+
+def test_jpk_v7k_korekta_bez_kwoty_to_pozycja_bez_kwoty(conn):
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-10")
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-20")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.rodzaj == "JPK_V7K"
+    assert pozycja.kwota is None
+    assert "nie wiadomo" in pozycja.opis
+
+
+def test_jpk_v7k_plik_za_miesiac_bez_deklaracji_nie_daje_nadplaty(conn):
+    # Plik za styczeń kwartału niesie tylko ewidencję, więc jego korekta nie zmienia deklaracji.
+    _zloz_jpk_v7k(conn, "2027-01", "2027-02-10")
+    _zloz_jpk_v7k(conn, "2027-01", "2027-02-20", kwota="800")
+    _wplata_vat(conn, "2000", okres="2027-01")
+    assert nadplaty.pozycje(conn) == ()
+
+
 def test_rozbij_rate_czyta_termin_i_kwote_z_wpisu():
     assert decyzje_organu.rozbij_rate(["2027-03-20:2000", " 2027-04-20 : 2000,50 "]) == [
         ("2027-03-20", "2000"),
