@@ -516,11 +516,12 @@ def sumy_miesiaca_osoby(
 def obciazenie_limitu_kup_roku(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:
     """Suma z zatwierdzonych list roku wypłaty, która zajmuje roczny limit art. 22 ust. 9a: KUP z ust. 9
     pkt 1–3 i przychód zwolniony ze stosunku pracy (ust. 9aa, pkt 148 lit. a i pkt 152–154 w części
-    ze stosunku pracy). KUP pracownika jest w kolumnie `kup` razem z częścią autorską, więc część
-    autorską liczy się tylko raz. Zlecenie i dzieło z KUP 20% (pkt 4) i powołanie (pkt 5) limitu nie
-    zajmują; zwolnienie z zlecenia (pkt 148 lit. b) też nie."""
+    ze stosunku pracy). Stały KUP pracownika z ust. 2 (250 zł albo 300 zł) nie jest w ust. 9 pkt 1–3,
+    więc do limitu wchodzi tylko część autorska: kolumna `kup_autorski`, a nie `kup`, która zawiera oba.
+    Zlecenie i dzieło z KUP 20% (pkt 4) i powołanie (pkt 5) limitu nie zajmują; zwolnienie z zlecenia
+    (pkt 148 lit. b) też nie, a ich część autorska już jest w `kup_autorski`."""
     wiersze = conn.execute(
-        "SELECT p.kup, p.kup_autorski, p.zwolniony_art21, p.zwolniony_152_154, u.rodzaj "
+        "SELECT p.kup_autorski, p.zwolniony_art21, p.zwolniony_152_154, u.rodzaj "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
         "WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? "
@@ -528,9 +529,9 @@ def obciazenie_limitu_kup_roku(conn: sqlite3.Connection, ubezpieczony_id: int, *
         (str(rok), ubezpieczony_id),
     ).fetchall()
     suma = Decimal(0)
-    for kup, kup_autorski, zwolniony, zwolniony_152, rodzaj in wiersze:
+    for kup_autorski, zwolniony, zwolniony_152, rodzaj in wiersze:
         if rodzaj == "umowa_o_prace":
-            suma += Decimal(kup) + Decimal(zwolniony) + Decimal(zwolniony_152)
+            suma += Decimal(kup_autorski) + Decimal(zwolniony) + Decimal(zwolniony_152)
         else:
             suma += Decimal(kup_autorski)
     return suma

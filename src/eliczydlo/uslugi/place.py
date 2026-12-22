@@ -2176,16 +2176,14 @@ def _licz_pozycje(
         zajete = lista_plac.obciazenie_limitu_kup_roku(
             conn, umowa.ubezpieczony_id, rok=data_wyplaty.year
         )
-        stala_pracy = Decimal("0")
-        if umowa.rodzaj == "umowa_o_prace" and przychod - autorskie > Decimal("0"):
-            stala_pracy = stawki.kup_podwyzszone if kup_bazowe == "podwyzszone" else stawki.kup_podstawowe
+        # Stały KUP pracownika (art. 22 ust. 2) nie jest w ust. 9 pkt 1–3, więc limitu z ust. 9a nie zajmuje.
         # Zasiłek macierzyński nie jest przychodem ze stosunku pracy, więc jego zwolnienie tu nie wchodzi.
         zwolniony_pracy = (
             zwolniony + zwolniony_152 - zasilek_zw_148 - zasilek_zw_152
             if umowa.rodzaj == "umowa_o_prace"
             else Decimal("0")
         )
-        limit_kup = max(Decimal("0"), stawki.prog_skali - zajete - stala_pracy - zwolniony_pracy)
+        limit_kup = max(Decimal("0"), stawki.prog_skali - zajete - zwolniony_pracy)
 
     # Znacznik FEP z kartoteki osoby (art. 35 ust. 2 ustawy o emeryturach pomostowych): brak wpisu to brak składki.
     fep_aktywny = _fep_za_miesiac(
