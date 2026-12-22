@@ -109,9 +109,9 @@ def rejestracja_na(conn: sqlite3.Connection, dzien: date) -> date | None:
     return None
 
 
-def _pierwsza_dostawa_w_procedurze(conn: sqlite3.Connection) -> date | None:
-    """Dzień pierwszej dostawy, którą procedura przeniosła do kraju konsumenta. Od niej wybór miejsca wiąże
-    (art. 22a ust. 5 i art. 28k ust. 5 ustawy o VAT). Liczy się tylko dostawa z dnia w rejestracji OSS."""
+def _dostawy_w_procedurze(conn: sqlite3.Connection) -> list[date]:
+    """Dni dostaw, które procedura przeniosła do kraju konsumenta, od najstarszego. Liczy się tylko dostawa z dnia
+    w rejestracji OSS."""
     wiersze = conn.execute(
         "SELECT f.data_sprzedazy FROM pozycja_faktury_sprzedazy AS p "
         "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
@@ -120,11 +120,21 @@ def _pierwsza_dostawa_w_procedurze(conn: sqlite3.Connection) -> date | None:
         "ORDER BY f.data_sprzedazy",
         [*RODZAJE_PROGOWE, *STATUSY_WYSTAWIONE],
     ).fetchall()
-    for (data,) in wiersze:
-        dzien = date.fromisoformat(data)
-        if rejestracja_na(conn, dzien) is not None:
-            return dzien
-    return None
+    dni = [date.fromisoformat(data) for (data,) in wiersze]
+    return [dzien for dzien in dni if rejestracja_na(conn, dzien) is not None]
+
+
+def _wiazace_wybory(conn: sqlite3.Connection) -> list[tuple[date, date]]:
+    """Wiążące wybory miejsca w kraju konsumenta jako (pierwsza dostawa, pierwszy dzień bez wiązania), od najstarszego.
+    Wybór zaczyna się od pierwszej dostawy w procedurze i wiąże dwa lata (art. 22a ust. 5 i art. 28k ust. 5 ustawy o VAT).
+    Dostawa w czasie trwającego wiązania go nie zaczyna. Po jego upływie pierwsza dostawa w rejestracji zaczyna
+    następny wybór, więc liczy się od niej, a nie od pierwszej dostawy w historii."""
+    wybory: list[tuple[date, date]] = []
+    for dzien in _dostawy_w_procedurze(conn):
+        if wybory and dzien < wybory[-1][1]:
+            continue
+        wybory.append((dzien, _koniec_wiazania(dzien)))
+    return wybory
 
 
 def _koniec_wiazania(poczatek: date) -> date:
@@ -143,10 +153,10 @@ def _wybor_wiazacy(conn: sqlite3.Connection, dzien: date) -> date | None:
     w rejestracji. Zakończenie rejestracji nie kasuje wyboru: przez dwa lata od pierwszej dostawy miejsca nie
     zmienia się (art. 22a ust. 5, art. 28k ust. 5), więc sprzedaż w tym czasie idzie w kraju konsumenta, także
     poniżej progu."""
-    poczatek = _pierwsza_dostawa_w_procedurze(conn)
-    if poczatek is None or not poczatek <= dzien < _koniec_wiazania(poczatek):
-        return None
-    return poczatek
+    for poczatek, koniec in _wiazace_wybory(conn):
+        if poczatek <= dzien < koniec:
+            return poczatek
+    return None
 
 
 def _poczatek_procedury(conn: sqlite3.Connection, dzien: date) -> date | None:

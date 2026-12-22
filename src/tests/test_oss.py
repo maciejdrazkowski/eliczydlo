@@ -903,6 +903,35 @@ def test_koniec_wiazania_dwa_lata_a_29_lutego_na_28():
     assert sprzedaz._koniec_wiazania(date(2028, 2, 29)) == date(2030, 3, 1)
 
 
+def test_drugi_wybor_po_uplywie_pierwszego_wiaze_od_swojej_pierwszej_dostawy(cfg_i_baza):
+    """Pierwszy wybór: rejestracja od 1.01.2027, pierwsza dostawa 10.02.2027, zakończenie 1.03.2027. Wiąże do
+    10.02.2029 (ostatni dzień), pierwszy wolny 11.02.2029. Przerwa, nowa rejestracja od 1.05.2029 z pierwszą dostawą
+    10.05.2029 i zakończeniem 1.06.2029. Drugi wybór wiąże do 10.05.2031 (ostatni dzień), pierwszy wolny 11.05.2031.
+    Sprzedaż do DE z stawką państwa 19 %, 1000 zł netto, pod progiem: z stawką przechodzi, bez niej odmowa
+    z kodem sprzedaży krajowej. Stara reguła liczyła wiążanie od 10.02.2027 na zawsze i 2.06.2029 odmawiała."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    _sprzedaz(conn, 1, data="2027-02-10", netto="1000.00")
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 3, 1))
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2029, 5, 1))
+    _sprzedaz(conn, 2, data="2029-05-10", netto="1000.00")
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2029, 6, 1))
+    stawka = OssPozycja("wsto", Decimal("19"), "test: DE 19 %")
+
+    def dane(data: date) -> DaneFaktury:
+        return _dane(pozycje=(_pozycja("np I", oss=stawka),), nabywca_kod="DE", data=data)
+
+    sprzedaz.sprawdz_sprzedaz(conn, dane(date(2029, 2, 10)))
+    with pytest.raises(OssError) as pierwsza_przerwa:
+        sprzedaz.sprawdz_sprzedaz(conn, dane(date(2029, 2, 11)))
+    assert pierwsza_przerwa.value.kod == "oss.stawka_przy_sprzedazy_krajowej"
+    sprzedaz.sprawdz_sprzedaz(conn, dane(date(2029, 6, 2)))
+    sprzedaz.sprawdz_sprzedaz(conn, dane(date(2031, 5, 10)))
+    with pytest.raises(OssError) as drugi_wolny:
+        sprzedaz.sprawdz_sprzedaz(conn, dane(date(2031, 5, 11)))
+    assert drugi_wolny.value.kod == "oss.stawka_przy_sprzedazy_krajowej"
+
+
 def test_zakonczenie_przed_rejestracja_to_odmowa_bez_zapisu(cfg_i_baza):
     cfg, conn = cfg_i_baza
     uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
