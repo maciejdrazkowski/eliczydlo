@@ -418,7 +418,7 @@ def test_powrot_po_dwoch_kwartalach_z_podstawa_obowiazkowa_przechodzi(conn, pods
         podstawa_przejscia=podstawa,
     )
 
-    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["kwartalna", "miesieczna"]
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["miesieczna", "kwartalna"]
     assert profil.jpk_kwartalny(conn, "2026-06", _OD_DZIALALNOSCI) is True
     assert profil.jpk_kwartalny(conn, "2026-08", _OD_DZIALALNOSCI) is False
 
@@ -440,7 +440,7 @@ def test_powrot_po_czterech_kwartalach_dobrowolnie_przechodzi(conn):
         podstawa_przejscia="dobrowolny",
     )
 
-    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["kwartalna", "miesieczna"]
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["miesieczna", "kwartalna"]
 
 
 def test_rezygnacja_z_metody_kasowej_nie_podlega_ust_4(conn):
@@ -460,7 +460,7 @@ def test_rezygnacja_z_metody_kasowej_nie_podlega_ust_4(conn):
         metoda_kasowa=False,
     )
 
-    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["kwartalna", "miesieczna"]
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["miesieczna", "kwartalna"]
 
 
 def test_rezygnacja_z_kasowej_z_podstawa_dobrowolny_odmawia(conn):
