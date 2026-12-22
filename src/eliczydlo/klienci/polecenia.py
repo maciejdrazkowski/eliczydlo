@@ -6978,9 +6978,9 @@ def wystaw_pit11(
     korekta: bool = False,
 ) -> uslugi_place.WynikWystawieniaPit11:
     """„Wystaw PIT-11”: pliki informacji za rok z zatwierdzonych list (jedna osoba
-    po `pesel`, albo wszyscy) w `biezace/<rok>/pit11/`. Osoba, której pozycji nie da się wykazać, trafia
-    z powodem do `zablokowane` i nie zatrzymuje pozostałych. Partia jest odrzucana w całości,
-    gdy któraś osoba nie ma adresu, urzędu, wydanej już informacji albo wzorem nie
+    po `pesel`, albo wszyscy) w `biezace/<rok>/pit11/`. Osoba z wydaną informacją trafia do `pominiete`.
+    Osoba, której pozycji nie da się wykazać, trafia z powodem do `zablokowane`. Żadna nie zatrzymuje pozostałych. Partia jest odrzucana w całości,
+    gdy któraś osoba nie ma adresu ani urzędu, albo wzorem nie
     przechodzi XSD. `korekta` wystawia korektę jednej osobie (`pesel`) po zmianie danych. Katalog wybiera
     serwer, bo okno nie zna ścieżek serwera."""
     return uslugi_place.wystaw_pit11(

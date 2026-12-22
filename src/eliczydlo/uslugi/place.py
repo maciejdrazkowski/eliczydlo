@@ -6573,10 +6573,11 @@ def wystaw_pit11(
 ) -> WynikWystawieniaPit11:
     """PIT-11 za `rok`: jeden plik na osobę z zatwierdzonymi wypłatami w roku
     (albo jedna osoba po `pesel`). Wszystko sprawdzane przed pierwszym zapisem:
-    brak adresu, urzędu, już wydana informacja, istniejący plik albo wzór
-    niezgodny z XSD to odmowa całej partii, bez częściowego wyjścia.
+    brak adresu, urzędu, istniejący plik albo wzór niezgodny z XSD to odmowa całej partii, bez częściowego wyjścia.
+    Osoba z już wydaną informacją jest w zbiorczym wystawieniu pomijana i wymieniona w `pominiete`; po PESEL-u to odmowa.
     Osoba z pozycją bez rodzaju umowy albo z dziełem z prawami autorskimi (art. 18 ustawy o PIT) nie wychodzi
-    w zbiorczym wystawieniu: jest w `zablokowane` z powodem, a reszta wystawia się normalnie. Po PESEL-u to odmowa.
+    w zbiorczym wystawieniu: jest w `zablokowane` z powodem, a reszta wystawia się normalnie. Gdy nie wystawiono
+    żadnej nowej informacji (wszyscy pominięci albo zablokowani), to odmowa z nazwiskami i powodami, nie wynik z zerem plików.
     Za rok, który jeszcze trwa, informacja powstaje tylko na wniosek osoby (art. 39 ust. 2 ustawy o PIT) albo
     po zakończeniu działalności płatnika. `korekta` składa korektę (cel złożenia 2) informacji już wystawionej
     jednej osobie: osobny plik z kolejnym numerem, poprzednie zostają. Korekta bez zmiany danych to odmowa.
@@ -6609,9 +6610,13 @@ def wystaw_pit11(
     koniec = cfg.data_zakonczenia
     rok_trwa = (dzis or date.today()) <= date(rok, 12, 31) and (koniec is None or koniec.year != rok)
     planowane: list[tuple[int, Path, bytes]] = []
+    pominiete_ids: list[int] = []
     numery: dict[int, int] = {}
     for osoba_id, grupa in sorted(grupy.items()):
         wydane = place_pit11.skroty_wydanych(conn, rok, osoba_id)
+        if wydane and not korekta and pesel is None:
+            pominiete_ids.append(osoba_id)
+            continue
         if wydane and not korekta:
             raise NieprawidloweDaneError(
                 f"PIT-11 za {rok} dla tej osoby jest już wydany (rejestr informacji). "
@@ -6650,11 +6655,13 @@ def wystaw_pit11(
             )
         planowane.append((osoba_id, sciezka, xml))
 
-    if not planowane and zablokowane:
-        # Bez nowej informacji wynik z zerem plików wygląda na sukces: odmowa z nazwiskami i powodami.
+    if not planowane:
+        # Bez nowej informacji wynik z zerem plików wygląda na sukces: odmowa z osobami i powodami.
+        wydane_osoby = [w for w in wiersze_pit11(conn, rok) if w.ubezpieczony_id in pominiete_ids]
+        czesci = [f"{w.imie} {w.nazwisko}: informacja za {rok} r. już wydana" for w in wydane_osoby]
+        czesci += [f"{z.imie} {z.nazwisko} (PESEL {z.pesel_zamaskowany}): {z.powod}" for z in zablokowane]
         raise NieprawidloweDaneError(
-            f"Nie wystawiono PIT-11 za {rok} r. żadnej osobie. "
-            + " ".join(f"{z.imie} {z.nazwisko} (PESEL {z.pesel_zamaskowany}): {z.powod}" for z in zablokowane),
+            f"Nie wystawiono PIT-11 za {rok} r. żadnej osobie. " + " ".join(czesci),
             kod="place.pit11",
         )
 
@@ -6691,7 +6698,8 @@ def wystaw_pit11(
             with contextlib.suppress(OSError):
                 sciezka.unlink(missing_ok=True)
         raise
-    return WynikWystawieniaPit11(wyniki=tuple(wyniki), zablokowane=zablokowane)
+    pominiete = tuple(w for w in wiersze_pit11(conn, rok) if w.ubezpieczony_id in pominiete_ids) if pominiete_ids else ()
+    return WynikWystawieniaPit11(wyniki=tuple(wyniki), pominiete=pominiete, zablokowane=zablokowane)
 
 
 def zapisz_wniosek_pit11(
@@ -7140,10 +7148,13 @@ class WierszPit11:
 
 @dataclass(frozen=True)
 class WynikWystawieniaPit11:
-    """Wynik „wystaw PIT-11”. `zablokowane` to osoby, którym zbiorcze wystawienie nie wystawiło informacji, bo ich
-    pozycje nie dają się wykazać (pozycja bez rodzaju umowy, dzieło z prawami autorskimi); z powodem, bez PESEL-u."""
+    """Wynik „wystaw PIT-11”. `pominiete` to osoby z już wydaną informacją, które zbiorcze wystawienie (bez PESEL-u)
+    pominęło i wymieniło w wyniku, zamiast odmawiać całej partii. `zablokowane` to osoby, którym zbiorcze wystawienie nie
+    wystawiło informacji, bo ich pozycje nie dają się wykazać (pozycja bez rodzaju umowy, dzieło z prawami autorskimi);
+    z powodem, bez PESEL-u."""
 
     wyniki: tuple[WynikPit11, ...]
+    pominiete: tuple[WierszPit11, ...]
     zablokowane: tuple[ZablokowanaPit11, ...]
 
 
@@ -7206,7 +7217,7 @@ def _powod_dziela(rok: int, pozycje: list[place_pit11.PozycjaRoku]) -> str:
     return (
         f"PIT-11 za {rok} r. dla tej osoby nie powstaje: dzieło z przeniesieniem praw autorskich ({wykaz}) idzie do "
         "wiersza 9 (prawa z art. 18 ustawy o PIT), a program nie dzieli zaliczki ani KUP między wiersz 6 i wiersz 9. "
-        "Ten wiersz rozliczenie tej osoby trzeba przygotować ręcznie."
+        "Rozliczenie tej osoby trzeba przygotować ręcznie."
     )
 
 

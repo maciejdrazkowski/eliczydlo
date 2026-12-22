@@ -1417,3 +1417,45 @@ def test_pozycja_bez_rodzaju_w_partii_pomija_tylko_te_osobe_z_poleceniem(tmp_pat
     (pominiety,) = wynik.zablokowane
     assert f"place lista pozycja-rodzaj --id {pozycja} --rodzaj R" in pominiety.powod
     assert pominiety.pesel_zamaskowany != PESEL_ZLECENIUSZ
+
+
+def test_druga_partia_pomija_wydana_i_wystawia_druga_osobie(tmp_path, conn, kontekst):
+    """Uwaga 12. Pracownik dostaje PIT-11 pojedynczo (po PESEL-u). Zbiorcza partia bez PESEL-u nie odmawia z powodu
+    jego wydanej informacji: pracownik jest w `pominiete` z tym samym wierszem co na liście, a zleceniobiorca z tej
+    samej listy dostaje plik. Ręcznie: lista za 11.2026, pracownik 6000,00, zleceniobiorca 3000,00 (90 godzin)."""
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    pracownik = _umowa(cfg, conn, kontekst)
+    zleceniobiorca = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", imie="Jan", nazwisko="Przykladowy",
+    )
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10", numer="11/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=pracownik, brutto_tekst="6000,00"
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=zleceniobiorca, brutto_tekst="3000,00", godziny_tekst="90"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _adres_pracownika(cfg, conn, kontekst)
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ)
+    katalog = tmp_path / "pit11"
+    id_pracownika = kartoteka.znajdz_osobe(conn, PESEL_PRACOWNIK)[0]
+    id_zleceniobiorcy = kartoteka.znajdz_osobe(conn, PESEL_ZLECENIUSZ)[0]
+
+    pierwsza = uslugi_place.wystaw_pit11(
+        cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, pesel=PESEL_PRACOWNIK, dzis=_PO_ROKU
+    )
+    assert [w.ubezpieczony_id for w in pierwsza.wyniki] == [id_pracownika]
+    assert pierwsza.pominiete == ()
+
+    druga = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+    assert [w.ubezpieczony_id for w in druga.wyniki] == [id_zleceniobiorcy]
+    assert [w.ubezpieczony_id for w in druga.pominiete] == [id_pracownika]
+    assert druga.pominiete[0].pesel_zamaskowany != PESEL_PRACOWNIK
+    assert druga.pominiete[0].wydana is True
+    assert len(list(katalog.glob("*.xml"))) == 2
+
+    with pytest.raises(NieprawidloweDaneError, match="już wydana") as blad:
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+    assert blad.value.kod == "place.pit11"

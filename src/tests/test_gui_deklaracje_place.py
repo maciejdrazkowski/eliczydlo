@@ -29,7 +29,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import pcc, pit4r
-from eliczydlo.uslugi.place import WynikPit11, WynikWystawieniaPit11, ZablokowanaPit11
+from eliczydlo.uslugi.place import WierszPit11, WynikPit11, WynikWystawieniaPit11, ZablokowanaPit11
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -213,6 +213,17 @@ def test_pokaz_wystawione_wymienia_pominiete_osoby_z_powodem(qtbot, watek):
     ekran._pokaz_wystawione(
         WynikWystawieniaPit11(
             wyniki=(WynikPit11(ubezpieczony_id=1, sciezka=Path("PIT-11.xml"), sha256="abc"),),
+            pominiete=(
+                WierszPit11(
+                    ubezpieczony_id=3,
+                    imie="Ola",
+                    nazwisko="Próbna",
+                    pesel_zamaskowany="900******",
+                    adres_wpisany=True,
+                    kod_urzedu="1001",
+                    wydana=True,
+                ),
+            ),
             zablokowane=(
                 ZablokowanaPit11(
                     ubezpieczony_id=2,
@@ -227,6 +238,7 @@ def test_pokaz_wystawione_wymienia_pominiete_osoby_z_powodem(qtbot, watek):
     tekst = ekran._werdykt_wyniku.text()
     assert "Wystawiono PIT-11: 1 plik(ów)." in tekst
     assert "PIT-11.xml, SHA-256 abc" in tekst
+    assert "Pominięto Ola Próbna (PESEL 900******): informacja już wydana." in tekst
     assert "Nie wystawiono PIT-11 dla Ewa Testowa (PESEL 850******): PIT-11 za 2026 r. dla tej osoby" in tekst
 
 

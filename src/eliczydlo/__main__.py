@@ -14698,6 +14698,11 @@ def _polecenie_place_pit11(args: argparse.Namespace) -> int:
     nazwa = "Korekta PIT-11" if args.korekta else "PIT-11"
     for wynik in wystawienie.wyniki:
         print(f"{nazwa} za {args.rok}: {wynik.sciezka} (SHA-256 {wynik.sha256})")
+    for pominieta in wystawienie.pominiete:
+        print(
+            f"Pominięto {pominieta.imie} {pominieta.nazwisko} (PESEL {pominieta.pesel_zamaskowany}): "
+            f"informacja za {args.rok} już wydana, nie wystawiono jej ponownie."
+        )
     for zablokowana in wystawienie.zablokowane:
         print(
             f"Nie wystawiono PIT-11 dla {zablokowana.imie} {zablokowana.nazwisko} "

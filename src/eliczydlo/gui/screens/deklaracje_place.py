@@ -491,6 +491,10 @@ class EkranDeklaracjePlace(QWidget):
         linie = [f"Wystawiono PIT-11: {len(wynik.wyniki)} plik(ów)."]
         linie.extend(f"{w.sciezka.name}, SHA-256 {w.sha256}" for w in wynik.wyniki)
         linie.extend(
+            f"Pominięto {p.imie} {p.nazwisko} (PESEL {p.pesel_zamaskowany}): informacja już wydana."
+            for p in wynik.pominiete
+        )
+        linie.extend(
             f"Nie wystawiono PIT-11 dla {z.imie} {z.nazwisko} (PESEL {z.pesel_zamaskowany}): {z.powod}"
             for z in wynik.zablokowane
         )
