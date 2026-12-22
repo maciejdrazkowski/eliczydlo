@@ -305,3 +305,46 @@ def test_okno_wypelnia_pola_okresem_i_zdejmuje_bledna_flage(
         watek.zatrzymaj()
         watek.wait()
     assert len(zapadka_okien_bledu) == 0
+
+
+def test_okno_zaklada_okres_do_polowy_miesiaca_z_podstawa_i_wypelnia_ja_przy_wyborze(
+    qtbot, tmp_path, pomost_zadan, zapadka_okien_bledu, monkeypatch
+):
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA)
+    nazwa = f"{ROK + 1} do przekształcenia"
+    monkeypatch.setattr(ekran_modul.QMessageBox, "question", lambda *a, **k: ekran_modul.QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: None)
+    try:
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        qtbot.addWidget(ekran)
+        ekran._pole_nazwa_okresu.setText(nazwa)
+        ekran._pole_od.setDate(QDate(ROK + 1, 1, 1))
+        ekran._pole_do.setDate(QDate(ROK + 1, 6, 14))
+        ekran._combo_podstawa_zamkniecia.setCurrentIndex(ekran._combo_podstawa_zamkniecia.findData("przeksztalcenie"))
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_OTWORZ_OKRES, timeout=5000):
+            ekran._przycisk_otworz_okres.click()
+        qtbot.waitUntil(
+            lambda: _z_dysku(
+                sciezka_bazy,
+                lambda c: c.execute(
+                    "SELECT podstawa_zamkniecia FROM okres_obrotowy WHERE nazwa = ?", (nazwa,)
+                ).fetchone(),
+            ) == ("przeksztalcenie",),
+            timeout=5000,
+        )
+        with pomost_zadan.czekaj_na(
+            qtbot,
+            ekran_modul._POL_MIESIACE_ROKU,
+            ekran_modul._POL_GOTOWOSC_ROKU,
+            ekran_modul._POL_OKRESY,
+            timeout=5000,
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._combo_okres.count() == 2, timeout=5000)
+        _wybierz_okres(ekran, nazwa)
+        # Wybór okresu w liście wypełnia pole podstawy zamknięcia tym, co zapisano.
+        assert ekran._combo_podstawa_zamkniecia.currentData() == "przeksztalcenie"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+    assert len(zapadka_okien_bledu) == 0

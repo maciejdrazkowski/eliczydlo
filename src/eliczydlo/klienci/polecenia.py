@@ -10355,6 +10355,7 @@ class WierszOkresuObrotowego:
     data_do: date
     pierwszy_po_zmianie_roku: bool
     poczatek_roku_obrotowego: date | None
+    podstawa_zamkniecia: str | None
 
 
 def pobierz_okresy_obrotowe(
@@ -10379,12 +10380,17 @@ def pobierz_okresy_obrotowe(
             data_do=o.data_do,
             pierwszy_po_zmianie_roku=o.pierwszy_po_zmianie_roku,
             poczatek_roku_obrotowego=o.poczatek_roku_obrotowego,
+            podstawa_zamkniecia=o.podstawa_zamkniecia,
         )
         for o in sorted(uslugi_ksiegi.okresy(conn), key=lambda o: (o.data_od, o.id), reverse=True)
     )
 
 
 # --- Okres obrotowy spółki: okno, strona i CLI wołają te same funkcje ---
+
+#: Podstawy zamknięcia ksiąg w połowie miesiąca (art. 12 ust. 2 pkt 2–6 UoR). Okno, strona i CLI biorą listę stąd,
+#: żeby mieć te same nazwy i opisy.
+PODSTAWY_ZAMKNIECIA_OKRESU: dict[str, str] = ksiegi_model.PODSTAWY_ZAMKNIECIA
 
 
 def liczba_miesiecy_okresu(data_od: date, data_do: date) -> int:
@@ -10403,6 +10409,7 @@ def otworz_okres_obrotowy(
     podstawa: str | None = None,
     pierwszy_po_zmianie_roku: bool = False,
     poczatek_roku_obrotowego: date | None = None,
+    podstawa_zamkniecia: str | None = None,
 ) -> int:
     """„Otwórz okres obrotowy” (okno, strona, CLI): ta sama funkcja co `ksiegi okres otworz`,
     `uslugi.ksiegi.otworz_okres_obrotowy`. Zwraca identyfikator nowego okresu; odmowa jest
@@ -10416,6 +10423,7 @@ def otworz_okres_obrotowy(
         podstawa=podstawa,
         pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku,
         poczatek_roku_obrotowego=poczatek_roku_obrotowego,
+        podstawa_zamkniecia=podstawa_zamkniecia,
         cfg=cfg,
     )
 
@@ -10433,6 +10441,8 @@ def popraw_okres_obrotowy(
     pierwszy_po_zmianie_roku: bool | None = None,
     poczatek_roku_obrotowego: date | None = None,
     bez_poczatku_roku_obrotowego: bool = False,
+    podstawa_zamkniecia: str | None = None,
+    bez_podstawy_zamkniecia: bool = False,
 ) -> None:
     """„Popraw okres obrotowy” (okno, strona, CLI): ta sama funkcja co `ksiegi okres popraw`,
     `uslugi.ksiegi.popraw_okres_obrotowy`. Dotyczy tylko okresu bez dekretów i powiązań. Pola roku obrotowego
@@ -10448,6 +10458,8 @@ def popraw_okres_obrotowy(
         pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku,
         poczatek_roku_obrotowego=poczatek_roku_obrotowego,
         bez_poczatku_roku_obrotowego=bez_poczatku_roku_obrotowego,
+        podstawa_zamkniecia=podstawa_zamkniecia,
+        bez_podstawy_zamkniecia=bez_podstawy_zamkniecia,
         cfg=cfg,
     )
 

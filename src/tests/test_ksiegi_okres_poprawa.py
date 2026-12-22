@@ -238,3 +238,167 @@ def test_cli_zdejmuje_bledna_flage_razem_z_koncem(tmp_path: Path):
         assert _okres(conn, okres_id) == ("2027", date(2027, 1, 1), date(2027, 12, 31), False)
     finally:
         conn.close()
+
+
+def test_poprawa_do_polowy_miesiaca_bez_podstawy_odmawia_bez_zapisu(tmp_path: Path):
+    _, conn = _spolka(tmp_path, date(2027, 1, 1))
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="2027",
+        data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
+    )
+    poprawek_przed = _liczba_poprawek(conn)
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.popraw_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres_id,
+            nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 6, 14),
+        )
+    assert blad.value.kod == "ksiegi.okres_koniec_nie_na_koncu_miesiaca"
+    assert _okres(conn, okres_id) == ("2027", date(2027, 1, 1), date(2027, 12, 31), False)
+    assert model.okres_po_id(conn, okres_id).podstawa_zamkniecia is None
+    assert _liczba_poprawek(conn) == poprawek_przed
+
+
+def test_poprawa_z_podstawa_zapisuje_ja_w_dzienniku_zostaje_przy_zmianie_dnia_i_zdejmuje_ja(tmp_path: Path):
+    _, conn = _spolka(tmp_path, date(2027, 1, 1))
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="2027",
+        data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
+    )
+    uslugi_ksiegi.popraw_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres_id,
+        nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 6, 14),
+        podstawa_zamkniecia="przeksztalcenie",
+    )
+    assert _okres(conn, okres_id) == ("2027", date(2027, 1, 1), date(2027, 6, 14), False)
+    assert model.okres_po_id(conn, okres_id).podstawa_zamkniecia == "przeksztalcenie"
+    wpisy = [
+        w for w in core_dziennik.wpisy_encji(conn, encja="okres_obrotowy", encja_id=okres_id)
+        if w["operacja"] == "poprawa_okresu_obrotowego"
+    ]
+    assert '"podstawa_zamkniecia": null' in wpisy[0]["dane_przed"]
+    assert '"podstawa_zamkniecia": "przeksztalcenie"' in wpisy[0]["dane_po"]
+
+    # Zdjęcie podstawy przy końcu 14.06 odmawia, mimo że koniec zostaje ten sam: bez przyczyny koniec w połowie
+    # miesiąca nie przechodzi, a ulgę zachowania końca dostaje tylko okres z likwidacji.
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.popraw_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres_id,
+            nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 6, 14), bez_podstawy_zamkniecia=True,
+        )
+    assert blad.value.kod == "ksiegi.okres_koniec_nie_na_koncu_miesiaca"
+    assert model.okres_po_id(conn, okres_id).podstawa_zamkniecia == "przeksztalcenie"
+
+    # Poprawa bez wyboru podstawy zostawia ją, a zmiana końca na ostatni dzień miesiąca jej nie wymaga.
+    uslugi_ksiegi.popraw_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres_id,
+        nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 6, 30),
+    )
+    assert model.okres_po_id(conn, okres_id).podstawa_zamkniecia == "przeksztalcenie"
+    uslugi_ksiegi.popraw_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres_id,
+        nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31), bez_podstawy_zamkniecia=True,
+    )
+    assert model.okres_po_id(conn, okres_id).podstawa_zamkniecia is None
+
+
+def test_poprawa_podstawy_i_jej_zdjecie_naraz_odmawia(tmp_path: Path):
+    _, conn = _spolka(tmp_path, date(2027, 1, 1))
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="2027",
+        data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.popraw_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres_id,
+            nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 6, 14),
+            podstawa_zamkniecia="przeksztalcenie", bez_podstawy_zamkniecia=True,
+        )
+    assert blad.value.kod == "ksiegi.okres_podstawa_sprzeczna"
+    assert model.okres_po_id(conn, okres_id).podstawa_zamkniecia is None
+
+
+def test_pierwszy_okres_bez_zmiany_roku_w_drugiej_polowie_z_podstawa_mozna_skrocic(tmp_path: Path):
+    """Przekształcenie 15.12.2027 skraca pierwszy okres spółki z 1.07.2026. W poprawie to samo co przy zakładaniu:
+    bez podstawy odmawia, z podstawą przechodzi, a dziennik niesie obie wartości."""
+    _, conn = _spolka(tmp_path, date(2026, 7, 1))
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="pierwszy",
+        data_od=date(2026, 7, 1), data_do=date(2027, 12, 31),
+        podstawa="pierwszy okres spółki od 1.07.2026",
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.popraw_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres_id,
+            nazwa="pierwszy", data_od=date(2026, 7, 1), data_do=date(2027, 12, 15),
+            podstawa="pierwszy okres spółki od 1.07.2026",
+        )
+    assert blad.value.kod == "ksiegi.okres_dlugi_nie_pierwszy_od_polowy_roku"
+    uslugi_ksiegi.popraw_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres_id,
+        nazwa="pierwszy", data_od=date(2026, 7, 1), data_do=date(2027, 12, 15),
+        podstawa="pierwszy okres spółki od 1.07.2026", podstawa_zamkniecia="przeksztalcenie",
+    )
+    assert _okres(conn, okres_id) == ("pierwszy", date(2026, 7, 1), date(2027, 12, 15), False)
+    assert model.okres_po_id(conn, okres_id).podstawa_zamkniecia == "przeksztalcenie"
+
+
+def test_cli_zaklada_okres_z_podstawa_zamkniecia_i_zdejmuje_ja_przy_poprawie(tmp_path: Path):
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=date(2027, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    kod = main([
+        "--config", str(wynik.plik_config), "ksiegi", "okres", "otworz",
+        "--nazwa", "2027 do przekształcenia", "--od", "2027-01-01", "--do", "2027-06-14",
+        "--podstawa-zamkniecia", "przeksztalcenie",
+    ])
+    assert kod == 0
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        okres = model.okres_dla_daty(conn, date(2027, 3, 1))
+        assert okres.podstawa_zamkniecia == "przeksztalcenie"
+        okres_id = okres.id
+    finally:
+        conn.close()
+    kod = main([
+        "--config", str(wynik.plik_config), "ksiegi", "okres", "popraw", str(okres_id),
+        "--nazwa", "2027 do przekształcenia", "--od", "2027-01-01", "--do", "2027-06-14",
+        "--bez-podstawy-zamkniecia",
+    ])
+    assert kod == 1
+    kod = main([
+        "--config", str(wynik.plik_config), "ksiegi", "okres", "popraw", str(okres_id),
+        "--nazwa", "2027", "--od", "2027-01-01", "--do", "2027-12-31", "--bez-podstawy-zamkniecia",
+    ])
+    assert kod == 0
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        assert model.okres_po_id(conn, okres_id).podstawa_zamkniecia is None
+    finally:
+        conn.close()
+
+
+def test_cli_odrzuca_podstawe_spoza_listy(tmp_path: Path):
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=date(2027, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    with pytest.raises(SystemExit):
+        main([
+            "--config", str(wynik.plik_config), "ksiegi", "okres", "otworz",
+            "--nazwa", "2027", "--od", "2027-01-01", "--do", "2027-06-14",
+            "--podstawa-zamkniecia", "fuzja_z_wiatrem",
+        ])
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        assert model.okresy(conn) == []
+    finally:
+        conn.close()

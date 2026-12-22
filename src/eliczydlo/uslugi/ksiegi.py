@@ -194,6 +194,7 @@ def otworz_okres_obrotowy(
     podstawa: str | None = None,
     pierwszy_po_zmianie_roku: bool = False,
     poczatek_roku_obrotowego: date | None = None,
+    podstawa_zamkniecia: str | None = None,
     cfg: Konfiguracja | None = None,
 ) -> int:
     """Zakłada okres obrotowy jako parę dat.
@@ -209,8 +210,12 @@ def otworz_okres_obrotowy(
     program nie sprawdza, więc podstawa idzie do dziennika zdarzeń jako deklaracja człowieka.
 
     `cfg` daje datę powstania spółki (`zdarzenia_podmiotu.poczatek_spolki`). Bez `cfg` reguła pierwszego okresu
-    nie zna tej daty i sprawdza jak dotychczas; adaptery, CLI i strona zawsze podają `cfg`."""
+    nie zna tej daty i sprawdza jak dotychczas; adaptery, CLI i strona zawsze podają `cfg`.
+
+    `podstawa_zamkniecia` (z `ksiegi.model.PODSTAWY_ZAMKNIECIA`) pozwala zakończyć okres w połowie miesiąca i zwalnia z
+    wymogu końca z końcem roku następnego dla pierwszego okresu ponad 12 miesięcy."""
     podstawa_tekst = podstawa.strip() if podstawa is not None else None
+    ksiegi_model.wymagaj_znanej_podstawy(podstawa_zamkniecia)
     _wymagaj_dlugosc_okresu(
         conn,
         nazwa=nazwa,
@@ -220,6 +225,7 @@ def otworz_okres_obrotowy(
         okres_id=None,
         pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku,
         poczatek_roku_obrotowego=poczatek_roku_obrotowego,
+        podstawa_zamkniecia=podstawa_zamkniecia,
         poczatek_spolki=_poczatek_spolki_dla_okresu(cfg, conn),
     )
     with operacja(conn, kontekst):
@@ -231,6 +237,7 @@ def otworz_okres_obrotowy(
             podstawa=podstawa_tekst or None,
             pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku,
             poczatek_roku_obrotowego=poczatek_roku_obrotowego,
+            podstawa_zamkniecia=podstawa_zamkniecia,
         )
 
 
@@ -254,6 +261,7 @@ def _wymagaj_dlugosc_okresu(
     okres_id: int | None,
     pierwszy_po_zmianie_roku: bool,
     poczatek_roku_obrotowego: date | None,
+    podstawa_zamkniecia: str | None,
     poczatek_spolki: date | None,
 ) -> None:
     """Odmowa przed zapisem, ta sama przy zakładaniu i przy poprawie: okres ponad `_NAJDLUZEJ_OKRES_MIESIECY`
@@ -284,6 +292,7 @@ def _wymagaj_dlugosc_okresu(
             okres_id=okres_id,
             poczatek_roku_obrotowego=poczatek_roku_obrotowego,
             poczatek_spolki=poczatek_spolki,
+            skrocony_podstawa=podstawa_zamkniecia is not None,
         )
 
 
@@ -296,10 +305,14 @@ def _wymagaj_pierwszy_okres_od_polowy_roku(
     okres_id: int | None,
     poczatek_roku_obrotowego: date | None,
     poczatek_spolki: date | None,
+    skrocony_podstawa: bool,
 ) -> None:
     """Okres ponad 12 miesięcy bez zmiany roku obrotowego wolno tylko jako PIERWSZY okres spółki, który zaczyna się
-    w drugiej połowie przyjętego roku obrotowego i kończy się dokładnie z końcem roku następnego: taki pierwszy rok
-    łączy się z następnym (art. 3 ust. 1 pkt 9 UoR). Każdy późniejszy okres ma najwyżej 12 miesięcy."""
+    w drugiej połowie przyjętego roku obrotowego i kończy się z końcem roku następnego: taki pierwszy rok łączy się
+    z następnym (art. 3 ust. 1 pkt 9 UoR). Każdy późniejszy okres ma najwyżej 12 miesięcy.
+
+    `skrocony_podstawa`: okres ma podstawę zamknięcia ksiąg (art. 12 ust. 2 pkt 2–6 UoR), więc zamyka się
+    wcześniej niż z końcem roku następnego i wtedy wystarczy, że nie wykracza poza ten koniec."""
     rok_start = _start_roku_obrotowego(data_od, poczatek_roku_obrotowego)
     druga_polowa = ksiegi_model.dodaj_miesiace(rok_start, 6)
     najpozniej = ksiegi_model.koniec_okresu_miesiecy(rok_start, 24)
@@ -313,12 +326,14 @@ def _wymagaj_pierwszy_okres_od_polowy_roku(
             kod="ksiegi.okres_dlugi_spolka_wczesniej",
         )
     wczesniejsze = [o for o in ksiegi_model.okresy(conn) if o.id != okres_id and o.data_od < data_od]
-    if not wczesniejsze and druga_polowa <= data_od and data_do == najpozniej:
+    koniec_ok = data_do <= najpozniej if skrocony_podstawa else data_do == najpozniej
+    if not wczesniejsze and druga_polowa <= data_od and koniec_ok:
         return
+    koniec = f"najpóźniej {najpozniej.isoformat()}" if skrocony_podstawa else f"dokładnie {najpozniej.isoformat()}"
     raise NieprawidloweDaneError(
         f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) trwa ponad 12 miesięcy bez zmiany roku "
         "obrotowego. Program przyjmuje taki okres tylko jako pierwszy okres spółki, który zaczyna się w drugiej "
-        f"połowie roku obrotowego (od {druga_polowa.isoformat()}) i kończy się dokładnie {najpozniej.isoformat()} "
+        f"połowie roku obrotowego (od {druga_polowa.isoformat()}) i kończy się {koniec} "
         "(art. 3 ust. 1 pkt 9 UoR). Późniejszy okres ma najwyżej 12 miesięcy.",
         kod="ksiegi.okres_dlugi_nie_pierwszy_od_polowy_roku",
     )
@@ -346,6 +361,8 @@ def popraw_okres_obrotowy(
     pierwszy_po_zmianie_roku: bool | None = None,
     poczatek_roku_obrotowego: date | None = None,
     bez_poczatku_roku_obrotowego: bool = False,
+    podstawa_zamkniecia: str | None = None,
+    bez_podstawy_zamkniecia: bool = False,
     cfg: Konfiguracja | None = None,
 ) -> None:
     """Poprawia nazwę i daty okresu bez dekretów i powiązań (zamknięty albo z wierszami odmawia).
@@ -354,8 +371,17 @@ def popraw_okres_obrotowy(
     `poczatek_roku_obrotowego=None` z `bez_poczatku_roku_obrotowego=False` nie rusza początku, a
     `bez_poczatku_roku_obrotowego=True` wraca do 1 stycznia. Walidacja długości jak przy zakładaniu (z tą samą regułą
     początku spółki, `cfg`); reszta (nakładanie, dziura, zamknięcie, powiązania) w modelu.
-    Podstawa dłuższego okresu idzie do dziennika poprawy jako deklaracja człowieka."""
+    Podstawa dłuższego okresu idzie do dziennika poprawy jako deklaracja człowieka.
+
+    `podstawa_zamkniecia` ustawia przyczynę zamknięcia ksiąg, `bez_podstawy_zamkniecia=True` ją zdejmuje, a oba
+    naraz odmawiają. Bez wyboru przyczyna zostaje zapisana."""
     podstawa_tekst = podstawa.strip() if podstawa is not None else None
+    if podstawa_zamkniecia is not None and bez_podstawy_zamkniecia:
+        raise NieprawidloweDaneError(
+            "Podaj albo podstawę zamknięcia ksiąg, albo jej zdjęcie, nie oba naraz.",
+            kod="ksiegi.okres_podstawa_sprzeczna",
+        )
+    ksiegi_model.wymagaj_znanej_podstawy(podstawa_zamkniecia)
     if poczatek_roku_obrotowego is not None and bez_poczatku_roku_obrotowego:
         raise NieprawidloweDaneError(
             "Podaj albo nowy początek roku obrotowego, albo jego wyczyszczenie, nie oba naraz.",
@@ -369,6 +395,12 @@ def popraw_okres_obrotowy(
         poczatek = poczatek_roku_obrotowego
     else:
         poczatek = okres.poczatek_roku_obrotowego
+    if bez_podstawy_zamkniecia:
+        podstawa_zam = None
+    elif podstawa_zamkniecia is not None:
+        podstawa_zam = podstawa_zamkniecia
+    else:
+        podstawa_zam = okres.podstawa_zamkniecia
     _wymagaj_dlugosc_okresu(
         conn,
         nazwa=nazwa,
@@ -378,6 +410,7 @@ def popraw_okres_obrotowy(
         okres_id=okres_id,
         pierwszy_po_zmianie_roku=flaga,
         poczatek_roku_obrotowego=poczatek,
+        podstawa_zamkniecia=podstawa_zam,
         poczatek_spolki=_poczatek_spolki_dla_okresu(cfg, conn),
     )
     with operacja(conn, kontekst):
@@ -390,6 +423,7 @@ def popraw_okres_obrotowy(
             podstawa=podstawa_tekst or None,
             pierwszy_po_zmianie_roku=flaga,
             poczatek_roku_obrotowego=poczatek,
+            podstawa_zamkniecia=podstawa_zam,
         )
 
 

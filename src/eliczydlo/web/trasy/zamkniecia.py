@@ -103,6 +103,7 @@ def _widok(
         "kolumny_okresow": _KOLUMNY_OKRESOW,
         "okresy": [],
         "konta_podzialu": _KONTA_PODZIALU,
+        "podstawy_zamkniecia": [{"kod": kod, "opis": opis} for kod, opis in polecenia.PODSTAWY_ZAMKNIECIA_OKRESU.items()],
         "token_otworz": operacje.nowy_token(),
         "token_zamknij_okres": operacje.nowy_token(),
         "token_rozlicz": operacje.nowy_token(),
@@ -314,6 +315,7 @@ def otworz_okres(
     podstawa: str = Form(""),
     pierwszy_po_zmianie_roku: str = Form(""),
     poczatek_roku_obrotowego: str = Form(""),
+    podstawa_zamkniecia: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
         _tylko_ksiegi_handlowe(kon)
@@ -339,6 +341,7 @@ def otworz_okres(
                 podstawa=podstawa.strip() or None,
                 pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku == "1",
                 poczatek_roku_obrotowego=poczatek_roku,
+                podstawa_zamkniecia=podstawa_zamkniecia.strip() or None,
             )
             return {"tekst": f"Okres „{nazwa_okresu}” (id {okres_id}) otwarty od {data_od.isoformat()} do {data_do.isoformat()}."}
 
@@ -359,6 +362,8 @@ def popraw_okres(
     pierwszy_po_zmianie_roku: str = Form(""),
     poczatek_roku_obrotowego: str = Form(""),
     bez_poczatku_roku_obrotowego: str = Form(""),
+    podstawa_zamkniecia: str = Form(""),
+    bez_podstawy_zamkniecia: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
         _tylko_ksiegi_handlowe(kon)
@@ -393,6 +398,8 @@ def popraw_okres(
                 pierwszy_po_zmianie_roku=flaga,
                 poczatek_roku_obrotowego=poczatek_roku,
                 bez_poczatku_roku_obrotowego=bez_poczatku_roku_obrotowego == "1",
+                podstawa_zamkniecia=podstawa_zamkniecia.strip() or None,
+                bez_podstawy_zamkniecia=bez_podstawy_zamkniecia == "1",
             )
             return {"tekst": f"Okres {id_okresu} poprawiony: „{nazwa_okresu}”, od {data_od.isoformat()} do {data_do.isoformat()}."}
 

@@ -302,6 +302,7 @@ def test_popraw_i_usun_odmawiaja_okresu_z_dekretami(conn: sqlite3.Connection):
         model.popraw_okres(
             conn, okres_id, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 6, 30),
             pierwszy_po_zmianie_roku=False, poczatek_roku_obrotowego=None,
+            podstawa_zamkniecia=None,
         )
     assert poprawa.value.kod == "ksiegi.okres_ma_powiazania"
     assert "dekret (1)" in str(poprawa.value)
@@ -319,6 +320,7 @@ def test_popraw_odmawia_zmiany_zostawiajacej_dziure_przy_sasiedzie(conn: sqlite3
         model.popraw_okres(
             conn, okres_2027, nazwa="2027", data_od=date(2027, 1, 5), data_do=date(2027, 12, 31),
             pierwszy_po_zmianie_roku=False, poczatek_roku_obrotowego=None,
+            podstawa_zamkniecia=None,
         )
     assert blad.value.kod == "ksiegi.okres_dziura"
     assert model.okres_po_id(conn, okres_2027).data_od == date(2027, 1, 1)
@@ -332,6 +334,7 @@ def test_popraw_odmawia_nachodzenia_na_sasiedni_okres(conn: sqlite3.Connection):
         model.popraw_okres(
             conn, okres_2026, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2027, 6, 30),
             pierwszy_po_zmianie_roku=False, poczatek_roku_obrotowego=None,
+            podstawa_zamkniecia=None,
         )
     assert blad.value.kod == "ksiegi.okres_nachodzi"
 
@@ -344,6 +347,7 @@ def test_zamkniety_okres_nie_do_poprawy_ani_usuniecia(conn: sqlite3.Connection):
         model.popraw_okres(
             conn, okres_id, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 6, 30),
             pierwszy_po_zmianie_roku=False, poczatek_roku_obrotowego=None,
+            podstawa_zamkniecia=None,
         )
     assert poprawa.value.kod == "ksiegi.okres_zamkniety_nie_do_zmiany"
     with pytest.raises(KsiegiError) as usuniecie:
@@ -367,3 +371,136 @@ def test_usun_odmawia_okresu_miedzy_dwoma_i_usuwa_krawedzowy(conn: sqlite3.Conne
         if w["operacja"] == "usuniecie_okresu_obrotowego"
     ]
     assert '"data_do": "2028-12-31"' in wpis["dane_przed"]
+
+
+def test_koniec_w_polowie_miesiaca_z_podstawa_przeksztalcenia_zapisuje_podstawe_w_bazie_i_dzienniku(
+    conn: sqlite3.Connection,
+):
+    """1.01.2027–14.06.2027 z podstawą przekształcenia (art. 12 ust. 2 pkt 3 UoR). Podstawa idzie do kolumny okresu
+    i do dziennika otwarcia, a koniec w połowie miesiąca przechodzi, bo przyczyna jest podana."""
+    oznacz_podmiot(conn)
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="do przekształcenia",
+        data_od=date(2027, 1, 1), data_do=date(2027, 6, 14), podstawa_zamkniecia="przeksztalcenie",
+    )
+    okres = model.okres_po_id(conn, okres_id)
+    assert (okres.data_do, okres.podstawa_zamkniecia) == (date(2027, 6, 14), "przeksztalcenie")
+    (wpis,) = [
+        w for w in core_dziennik.wpisy_encji(conn, encja="okres_obrotowy", encja_id=okres_id)
+        if w["operacja"] == "otwarcie_okresu_obrotowego"
+    ]
+    assert '"podstawa_zamkniecia": "przeksztalcenie"' in wpis["dane_po"]
+
+
+def test_koniec_w_polowie_miesiaca_bez_podstawy_odmawia_bez_zapisu_i_nie_powoluje_zmiany_roku(
+    conn: sqlite3.Connection,
+):
+    """Bez przyczyny zamknięcia odmowa zostaje. Tekst podaje drogę (art. 12 ust. 2 pkt 2–6 UoR, pole podstawy)
+    i nie powołuje art. 8 ust. 3 CIT, bo tu nie chodzi o zmianę roku obrotowego."""
+    oznacz_podmiot(conn)
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres"), nazwa="bez podstawy",
+            data_od=date(2027, 1, 1), data_do=date(2027, 6, 14),
+        )
+    assert blad.value.kod == "ksiegi.okres_koniec_nie_na_koncu_miesiaca"
+    assert "art. 8 ust. 3" not in str(blad.value)
+    assert "art. 12 ust. 2 pkt 2–6 UoR" in str(blad.value)
+    assert "--podstawa-zamkniecia" in str(blad.value)
+    assert model.okresy(conn) == []
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'otwarcie_okresu_obrotowego'").fetchone()[0] == 0
+
+
+def test_nieznana_podstawa_zamkniecia_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    """Podstawa spoza listy odmawia, także przy końcu w ostatnim dniu miesiąca, gdzie przyczyna nie jest potrzebna."""
+    oznacz_podmiot(conn)
+    for koniec in (date(2027, 6, 14), date(2027, 6, 30)):
+        with pytest.raises(KsiegiError) as blad:
+            uslugi_ksiegi.otworz_okres_obrotowy(
+                conn, kontekst=kontekst_testowy("okres"), nazwa="zła podstawa",
+                data_od=date(2027, 1, 1), data_do=koniec, podstawa_zamkniecia="fuzja_z_wiatrem",
+            )
+        assert blad.value.kod == "ksiegi.okres_podstawa_zamkniecia_nieznana"
+    assert model.okresy(conn) == []
+
+
+def test_ostatni_dzien_miesiaca_z_podstawa_przechodzi(conn: sqlite3.Connection):
+    """Podstawa podana przy końcu w ostatnim dniu miesiąca jest dozwolona i zostaje w kolumnie."""
+    oznacz_podmiot(conn)
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="do końca czerwca",
+        data_od=date(2027, 1, 1), data_do=date(2027, 6, 30), podstawa_zamkniecia="zakonczenie_dzialalnosci",
+    )
+    assert model.okres_po_id(conn, okres_id).podstawa_zamkniecia == "zakonczenie_dzialalnosci"
+
+
+def test_kolejny_okres_od_15_czerwca_przylega_do_okresu_z_podstawa(conn: sqlite3.Connection):
+    """Po okresie do 14.06.2027 z podstawą kolejny zaczyna się 15.06 i przylega: dzień 14.06 i 15.06 należą do
+    różnych okresów, a poprawa początku drugiego okresu na 16.06 zostawiłaby dzień 15.06 bez okresu."""
+    oznacz_podmiot(conn)
+    pierwszy = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="do przekształcenia",
+        data_od=date(2027, 1, 1), data_do=date(2027, 6, 14), podstawa_zamkniecia="przeksztalcenie",
+    )
+    drugi = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="po przekształceniu",
+        data_od=date(2027, 6, 15), data_do=date(2027, 12, 31),
+    )
+    assert model.okres_dla_daty(conn, date(2027, 6, 14)).id == pierwszy
+    assert model.okres_dla_daty(conn, date(2027, 6, 15)).id == drugi
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.popraw_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("poprawa"), okres_id=drugi, nazwa="po przekształceniu",
+            data_od=date(2027, 6, 16), data_do=date(2027, 12, 31),
+        )
+    assert blad.value.kod == "ksiegi.okres_dziura"
+    assert model.okres_po_id(conn, drugi).data_od == date(2027, 6, 15)
+
+
+def test_pierwszy_okres_skrocony_podstawa_nie_musi_konczyc_sie_z_koncem_nastepnego_roku(
+    conn: sqlite3.Connection,
+):
+    """Spółka od 1.07.2026 kończy pierwszy okres 15.12.2027 (18 miesięcy) z podstawą przekształcenia. Przed końcem
+    roku następnego jest dozwolony, bo przyczyna zamknięcia go uzasadnia. Bez podstawy ten sam koniec odmawia."""
+    oznacz_podmiot(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres"), nazwa="pierwszy skrócony",
+            data_od=date(2026, 7, 1), data_do=date(2027, 12, 15),
+            podstawa="pierwszy okres spółki od 1.07.2026",
+        )
+    assert blad.value.kod == "ksiegi.okres_dlugi_nie_pierwszy_od_polowy_roku"
+    assert model.okresy(conn) == []
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="pierwszy skrócony",
+        data_od=date(2026, 7, 1), data_do=date(2027, 12, 15),
+        podstawa="pierwszy okres spółki od 1.07.2026", podstawa_zamkniecia="przeksztalcenie",
+    )
+    assert model.okres_po_id(conn, okres_id).data_do == date(2027, 12, 15)
+
+
+def test_model_odmawia_nieznanej_podstawy_przy_zakladaniu_i_poprawie(conn: sqlite3.Connection):
+    """Model sam pilnuje listy: wołający spoza usługi (likwidacja, testy) nie obejdzie jej."""
+    okres_id = model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
+    with pytest.raises(KsiegiError) as blad:
+        model.otworz_okres(
+            conn, nazwa="zła", data_od=date(2027, 1, 1), data_do=date(2027, 6, 14), podstawa_zamkniecia="zla",
+        )
+    assert blad.value.kod == "ksiegi.okres_podstawa_zamkniecia_nieznana"
+    with pytest.raises(KsiegiError) as poprawa:
+        model.popraw_okres(
+            conn, okres_id, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
+            pierwszy_po_zmianie_roku=False, poczatek_roku_obrotowego=None, podstawa_zamkniecia="zla",
+        )
+    assert poprawa.value.kod == "ksiegi.okres_podstawa_zamkniecia_nieznana"
+    assert [o.nazwa for o in model.okresy(conn)] == ["2027"]
+
+
+def test_check_migracji_0438_przyjmuje_kazdy_kod_z_listy_i_nic_spoza_niej(conn: sqlite3.Connection):
+    """Lista w `PODSTAWY_ZAMKNIECIA` i CHECK migracji 0438 mają być jedną listą: każdy kod z programu zapisuje się,
+    a kod spoza listy odrzuca baza, nie tylko program."""
+    okres_id = model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
+    for kod in model.PODSTAWY_ZAMKNIECIA:
+        conn.execute("UPDATE okres_obrotowy SET podstawa_zamkniecia = ? WHERE id = ?", (kod, okres_id))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE okres_obrotowy SET podstawa_zamkniecia = 'zla' WHERE id = ?", (okres_id,))

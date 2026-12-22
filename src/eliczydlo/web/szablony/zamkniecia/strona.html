@@ -29,6 +29,11 @@
     <input type="date" id="okres-do" name="do" required>
     <label for="okres-podstawa">Podstawa (wymagana, gdy okres ma ponad 12 miesięcy)</label>
     <input type="text" id="okres-podstawa" name="podstawa" maxlength="200" autocomplete="off" placeholder="np. pierwszy okres spółki od 1.07.2026">
+    <label for="okres-zamkniecie">Podstawa zamknięcia ksiąg (wymagana, gdy okres kończy się w połowie miesiąca)</label>
+    <select id="okres-zamkniecie" name="podstawa_zamkniecia">
+      <option value="">— brak (koniec ostatniego dnia miesiąca) —</option>
+      {% for p in podstawy_zamkniecia %}<option value="{{ p.kod }}">{{ p.opis }}</option>{% endfor %}
+    </select>
     <label><input type="checkbox" name="pierwszy_po_zmianie_roku" value="1"> Pierwszy okres po zmianie roku obrotowego (dłuższy niż 12 miesięcy, najwyżej 23; wymaga podstawy)</label>
     <label for="okres-poczatek">Początek przyjętego roku obrotowego (gdy nie 1 stycznia)</label>
     <input type="date" id="okres-poczatek" name="poczatek_roku_obrotowego">
@@ -68,6 +73,12 @@
     <input type="date" id="okres-poprawa-do" name="do" required>
     <label for="okres-poprawa-podstawa">Podstawa (wymagana, gdy okres ma ponad 12 miesięcy)</label>
     <input type="text" id="okres-poprawa-podstawa" name="podstawa" maxlength="200" autocomplete="off">
+    <label for="okres-poprawa-zamkniecie">Podstawa zamknięcia ksiąg (bez zmiany: zostaje zapisana)</label>
+    <select id="okres-poprawa-zamkniecie" name="podstawa_zamkniecia">
+      <option value="">bez zmiany</option>
+      {% for p in podstawy_zamkniecia %}<option value="{{ p.kod }}">{{ p.opis }}</option>{% endfor %}
+    </select>
+    <label><input type="checkbox" name="bez_podstawy_zamkniecia" value="1"> Zdejmij podstawę zamknięcia ksiąg</label>
     <label for="okres-poprawa-flaga">Pierwszy okres po zmianie roku obrotowego</label>
     <select id="okres-poprawa-flaga" name="pierwszy_po_zmianie_roku">
       <option value="">bez zmiany</option>

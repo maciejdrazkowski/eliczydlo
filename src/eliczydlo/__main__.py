@@ -1116,6 +1116,7 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
         poczatek_roku_obrotowego=(
             None if args.poczatek_roku_obrotowego is None else date.fromisoformat(args.poczatek_roku_obrotowego)
         ),
+        podstawa_zamkniecia=args.podstawa_zamkniecia,
         cfg=cfg,
     )
     dni = (date.fromisoformat(args.do) - date.fromisoformat(args.od)).days + 1
@@ -1125,6 +1126,8 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
             f"  Podstawa zapisana w dzienniku: {args.podstawa_dluzszego_okresu.strip()}. "
             "Pozostałych warunków z art. 3 ust. 1 pkt 9 UoR program nie sprawdza."
         )
+    if args.podstawa_zamkniecia is not None:
+        print(f"  Podstawa zamknięcia ksiąg zapisana w dzienniku: {args.podstawa_zamkniecia}.")
     conn.close()
     return 0
 
@@ -1147,6 +1150,8 @@ def _polecenie_ksiegi_okres_popraw(args: argparse.Namespace) -> int:
                 None if args.poczatek_roku_obrotowego is None else date.fromisoformat(args.poczatek_roku_obrotowego)
             ),
             bez_poczatku_roku_obrotowego=args.bez_poczatku_roku_obrotowego,
+            podstawa_zamkniecia=args.podstawa_zamkniecia,
+            bez_podstawy_zamkniecia=args.bez_podstawy_zamkniecia,
             cfg=cfg,
         )
     except (NieprawidloweDaneError, KsiegiError) as e:
@@ -1244,9 +1249,10 @@ def _polecenie_ksiegi_okres_lista(args: argparse.Namespace) -> int:
     if not okresy:
         print("Nie ma ani jednego okresu obrotowego.")
     for okres in okresy:
+        zamkniecie = "" if okres.podstawa_zamkniecia is None else f"  zamknięcie: {okres.podstawa_zamkniecia}"
         print(
             f"{okres.id:>4}  {okres.nazwa:<24} "
-            f"{okres.data_od.isoformat()} — {okres.data_do.isoformat()}  {okres.status}"
+            f"{okres.data_od.isoformat()} — {okres.data_do.isoformat()}  {okres.status}{zamkniecie}"
         )
     conn.close()
     return 0
@@ -17224,6 +17230,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    from eliczydlo.ksiegi.model import PODSTAWY_ZAMKNIECIA
+
+    opisy_podstaw_zamkniecia = "; ".join(f"{kod}: {opis}" for kod, opis in PODSTAWY_ZAMKNIECIA.items())
+    ksiegi_okres_otworz.add_argument(
+        "--podstawa-zamkniecia", default=None, metavar="KOD", choices=list(PODSTAWY_ZAMKNIECIA),
+        help=(
+            "przyczyna zamknięcia ksiąg, gdy okres kończy się w połowie miesiąca (art. 12 ust. 2 pkt 2–6 UoR): "
+            f"{opisy_podstaw_zamkniecia}"
+        ),
+    )
+
     ksiegi_okres_popraw = ksiegi_okres_sub.add_parser(
         "popraw",
         help="popraw nazwę, daty i pola roku obrotowego okresu bez dekretów i powiązań (stan przed i po idzie do dziennika)",
@@ -17235,6 +17252,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_okres_popraw.add_argument(
         "--podstawa-dluzszego-okresu", default=None, metavar="TEKST",
         help="wymagane, gdy okres po poprawie ma więcej niż 12 miesięcy (jak przy `otworz`)",
+    )
+    zamkniecie_ksiag = ksiegi_okres_popraw.add_mutually_exclusive_group()
+    zamkniecie_ksiag.add_argument(
+        "--podstawa-zamkniecia", default=None, metavar="KOD", choices=list(PODSTAWY_ZAMKNIECIA),
+        help=f"przyczyna zamknięcia ksiąg w połowie miesiąca (jak przy `otworz`): {opisy_podstaw_zamkniecia}",
+    )
+    zamkniecie_ksiag.add_argument(
+        "--bez-podstawy-zamkniecia", action="store_true",
+        help="zdejmij przyczynę zamknięcia ksiąg; okres musi wtedy kończyć się ostatniego dnia miesiąca",
     )
     # Bez opcji pole zostaje zapisane; opcje wzajemnie się wykluczają, żeby jedna komenda nie ustawiła i zdjęła to samo.
     flaga_zmiany_roku = ksiegi_okres_popraw.add_mutually_exclusive_group()

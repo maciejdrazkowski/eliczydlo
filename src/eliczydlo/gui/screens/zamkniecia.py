@@ -1296,6 +1296,14 @@ class EkranZamkniecia(QWidget):
         self._pole_do = PoleDatyBezWartosciPoczatkowej()
         self._pole_podstawa_okresu = QLineEdit()
         self._pole_podstawa_okresu.setPlaceholderText("podstawa, gdy okres > 12 miesięcy")
+        self._combo_podstawa_zamkniecia = QComboBox()
+        self._combo_podstawa_zamkniecia.addItem("— brak —", None)
+        for kod, opis in polecenia.PODSTAWY_ZAMKNIECIA_OKRESU.items():
+            self._combo_podstawa_zamkniecia.addItem(opis, kod)
+        self._combo_podstawa_zamkniecia.setToolTip(
+            "Koniec w połowie miesiąca wymaga przyczyny zamknięcia ksiąg (art. 12 ust. 2 pkt 2–6 UoR). "
+            "Bez niej okres kończy się ostatniego dnia miesiąca."
+        )
         self._pole_pierwszy_po_zmianie = QCheckBox("pierwszy po zmianie roku obrotowego (do 23 miesięcy)")
         self._pole_poczatek_roku = PoleDatyBezWartosciPoczatkowej()
         self._przycisk_otworz_okres = QPushButton("Otwórz okres")
@@ -1309,6 +1317,8 @@ class EkranZamkniecia(QWidget):
         pasek_otwarcia.addWidget(self._pole_do)
         pasek_otwarcia.addWidget(QLabel("Podstawa:"))
         pasek_otwarcia.addWidget(self._pole_podstawa_okresu)
+        pasek_otwarcia.addWidget(QLabel("Podstawa zamknięcia ksiąg:"))
+        pasek_otwarcia.addWidget(self._combo_podstawa_zamkniecia)
         pasek_otwarcia.addWidget(self._pole_pierwszy_po_zmianie)
         pasek_otwarcia.addWidget(QLabel("Początek roku obrotowego:"))
         pasek_otwarcia.addWidget(self._pole_poczatek_roku)
@@ -1378,6 +1388,9 @@ class EkranZamkniecia(QWidget):
         self._pole_od.setDate(QDate(okres.data_od.year, okres.data_od.month, okres.data_od.day))
         self._pole_do.setDate(QDate(okres.data_do.year, okres.data_do.month, okres.data_do.day))
         self._pole_pierwszy_po_zmianie.setChecked(okres.pierwszy_po_zmianie_roku)
+        self._combo_podstawa_zamkniecia.setCurrentIndex(
+            0 if okres.podstawa_zamkniecia is None else self._combo_podstawa_zamkniecia.findData(okres.podstawa_zamkniecia)
+        )
         if okres.poczatek_roku_obrotowego is None:
             self._pole_poczatek_roku.wyczysc()
         else:
@@ -1444,6 +1457,7 @@ class EkranZamkniecia(QWidget):
             podstawa=self._pole_podstawa_okresu.text().strip() or None,
             pierwszy_po_zmianie_roku=self._pole_pierwszy_po_zmianie.isChecked(),
             poczatek_roku_obrotowego=self._pole_poczatek_roku.wartosc(),
+            podstawa_zamkniecia=self._combo_podstawa_zamkniecia.currentData(),
             opis=f"Otwarcie okresu {nazwa}.",
         )
 
@@ -1457,8 +1471,9 @@ class EkranZamkniecia(QWidget):
                 self, "Popraw okres", "Wybierz okres z listy, a w polach Otwórz okres podaj jego nazwę i obie daty."
             )
             return
-        # Pola wypełnione z okresu są pełnym wyborem: zdjęta flaga albo wyczyszczony początek idą jako zmiana.
+        # Pola wypełnione z okresu są pełnym wyborem: zdjęta flaga, wyczyszczony początek i „brak” podstawy zamknięcia idą jako zmiana.
         poczatek = self._pole_poczatek_roku.wartosc()
+        podstawa_zamkniecia = self._combo_podstawa_zamkniecia.currentData()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -1472,6 +1487,8 @@ class EkranZamkniecia(QWidget):
             pierwszy_po_zmianie_roku=self._pole_pierwszy_po_zmianie.isChecked(),
             poczatek_roku_obrotowego=poczatek,
             bez_poczatku_roku_obrotowego=poczatek is None,
+            podstawa_zamkniecia=podstawa_zamkniecia,
+            bez_podstawy_zamkniecia=podstawa_zamkniecia is None,
             opis=f"Poprawa okresu {okres_id}.",
         )
 

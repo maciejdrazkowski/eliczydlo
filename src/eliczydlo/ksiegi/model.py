@@ -142,6 +142,38 @@ def konto_syntetyczne(numer: str) -> str:
 #: Najdłuższy pierwszy okres po zmianie roku obrotowego: art. 8 ust. 3 CIT (dwadzieścia trzy miesiące).
 MAKS_MIESIECY_PO_ZMIANIE_ROKU = 23
 
+#: Podstawy zamknięcia ksiąg w połowie miesiąca: art. 12 ust. 2 pkt 2–6 UoR. Zamknięta lista, ta sama w CLI, oknie
+#: i na stronie, i ta sama, co CHECK w migracji 0438. Nowa podstawa to nowa migracja, nie wpis tylko tutaj.
+#: Otwarcie likwidacji tu nie wchodzi: zamyka księgi przez `zamkniecie_znane` (`uslugi.likwidacja`).
+PODSTAWY_ZAMKNIECIA: dict[str, str] = {
+    "zakonczenie_dzialalnosci": (
+        "zakończenie działalności, w tym sprzedaż, koniec likwidacji albo postępowania upadłościowego "
+        "(art. 12 ust. 2 pkt 2 UoR)"
+    ),
+    "przeksztalcenie": (
+        "zmiana formy prawnej: dzień przed zmianą (art. 12 ust. 2 pkt 3 UoR); przekształcenie w spółkę tego "
+        "samego rodzaju nie zamyka ksiąg (art. 12 ust. 3 pkt 1 UoR)"
+    ),
+    "przejecie_jednostki": (
+        "jednostka przejmowana w połączeniu: dzień wpisu połączenia do rejestru (art. 12 ust. 2 pkt 4 UoR)"
+    ),
+    "podzial_lub_polaczenie": (
+        "podział albo połączenie, w wyniku których powstaje nowa jednostka: dzień przed wpisem "
+        "(art. 12 ust. 2 pkt 5 UoR)"
+    ),
+    "ogloszenie_upadlosci": "dzień przed ogłoszeniem upadłości (art. 12 ust. 2 pkt 6 UoR)",
+}
+
+
+def wymagaj_znanej_podstawy(podstawa: str | None) -> None:
+    """Podstawa spoza listy `PODSTAWY_ZAMKNIECIA` odmawia. `None` (brak podstawy) przechodzi."""
+    if podstawa is not None and podstawa not in PODSTAWY_ZAMKNIECIA:
+        raise KsiegiError(
+            f"Podstawa zamknięcia ksiąg „{podstawa}” nie jest na liście. Dopuszczalne: "
+            f"{', '.join(PODSTAWY_ZAMKNIECIA)}.",
+            kod="ksiegi.okres_podstawa_zamkniecia_nieznana",
+        )
+
 
 def dodaj_miesiace(dzien: date, miesiace: int) -> date:
     """Ta sama data `miesiace` miesięcy dalej; dzień obcinany do długości miesiąca (31.01 + 1 = 28.02)."""
@@ -168,6 +200,9 @@ class OkresObrotowy:
     #: Początek przyjętego roku obrotowego. Od niego liczy się „drugą połowę roku” pierwszego okresu.
     #: None = 1 stycznia.
     poczatek_roku_obrotowego: date | None = None
+    #: Przyczyna zamknięcia ksiąg w połowie miesiąca (`PODSTAWY_ZAMKNIECIA`). None = brak; okres kończący się
+    #: ostatniego dnia miesiąca może ją mieć, ale nie musi.
+    podstawa_zamkniecia: str | None = None
 
 
 def _ustaw_row_factory(conn: sqlite3.Connection) -> None:
@@ -188,6 +223,7 @@ def _z_wiersza(wiersz: sqlite3.Row) -> OkresObrotowy:
             if wiersz["poczatek_roku_obrotowego"] is None
             else date.fromisoformat(str(wiersz["poczatek_roku_obrotowego"]))
         ),
+        podstawa_zamkniecia=None if wiersz["podstawa_zamkniecia"] is None else str(wiersz["podstawa_zamkniecia"]),
     )
 
 
@@ -198,8 +234,10 @@ def _dane_otwarcia_okresu(
     podstawa: str | None,
     pierwszy_po_zmianie_roku: bool,
     poczatek_roku_obrotowego: date | None,
+    podstawa_zamkniecia: str | None,
 ) -> dict[str, object]:
-    """Dziennik otwarcia okresu. Podstawa okresu dłuższego niż 12 miesięcy zostaje w nim jako deklaracja człowieka."""
+    """Dziennik otwarcia okresu. Podstawa okresu dłuższego niż 12 miesięcy zostaje w nim jako deklaracja człowieka,
+    a podstawa zamknięcia ksiąg jako przyczyna końca w połowie miesiąca."""
     dane: dict[str, object] = {
         "nazwa": nazwa,
         "data_od": data_od.isoformat(),
@@ -212,6 +250,8 @@ def _dane_otwarcia_okresu(
         dane["pierwszy_po_zmianie_roku"] = True
     if poczatek_roku_obrotowego is not None:
         dane["poczatek_roku_obrotowego"] = poczatek_roku_obrotowego.isoformat()
+    if podstawa_zamkniecia is not None:
+        dane["podstawa_zamkniecia"] = podstawa_zamkniecia
     return dane
 
 
@@ -226,18 +266,24 @@ def _wymagaj_granice_okresu(
     pierwszy_po_zmianie_roku: bool,
     poczatek_roku_obrotowego: date | None,
     zamkniecie_znane: bool,
+    podstawa_zamkniecia: str | None,
 ) -> None:
-    """Granice, które model sprawdza przy zakładaniu i przy poprawie okresu: koniec na ostatni dzień miesiąca,
+    """Granice, które model sprawdza przy zakładaniu i przy poprawie okresu: koniec, podstawa zamknięcia ksiąg,
     długość pierwszego okresu po zmianie roku obrotowego oraz początek przyjętego roku obrotowego.
 
-    Rok obrotowy to pełne miesiące kalendarzowe (art. 3 ust. 1 pkt 9 UoR, art. 8 ust. 3 CIT). Koniec w połowie miesiąca
-    przechodzi tylko przy `zamkniecie_znane`: otwarcie likwidacji zna dzień zamknięcia ksiąg, od którego liczy się rok."""
-    if not zamkniecie_znane and data_do != _ostatni_dzien_miesiaca(data_do):
+    Rok obrotowy to pełne miesiące kalendarzowe (art. 3 ust. 1 pkt 9 UoR). Koniec w połowie miesiąca przechodzi tylko
+    z przyczyną z `PODSTAWY_ZAMKNIECIA` (art. 12 ust. 2 pkt 2–6 UoR, art. 8 ust. 6 CIT) albo przy `zamkniecie_znane`:
+    otwarcie likwidacji zna dzień zamknięcia ksiąg, od którego liczy się rok."""
+    wymagaj_znanej_podstawy(podstawa_zamkniecia)
+    if not zamkniecie_znane and podstawa_zamkniecia is None and data_do != _ostatni_dzien_miesiaca(data_do):
         raise KsiegiError(
             f"Okres „{nazwa}” kończy się {data_do.isoformat()}, a nie ostatniego dnia miesiąca. Rok obrotowy to pełne "
-            "miesiące kalendarzowe (art. 3 ust. 1 pkt 9 UoR, art. 8 ust. 3 CIT). Najbliższy taki koniec to "
-            f"{_ostatni_dzien_miesiaca(data_do).isoformat()}. Okres kończący się w połowie miesiąca powstaje tylko "
-            "przy otwarciu likwidacji, która zamyka księgi tego dnia.",
+            "miesiące kalendarzowe (art. 3 ust. 1 pkt 9 UoR), więc koniec w połowie miesiąca wymaga przyczyny zamknięcia "
+            "ksiąg: zdarzenia z art. 12 ust. 2 pkt 2–6 UoR, z którego wynika dzień zamknięcia (art. 8 ust. 6 CIT). "
+            "Podaj tę przyczynę jako podstawę zamknięcia ksiąg (CLI: --podstawa-zamkniecia, w oknie i na stronie "
+            "pole „Podstawa zamknięcia ksiąg”). Dopuszczalne: "
+            f"{', '.join(PODSTAWY_ZAMKNIECIA)}. Bez takiej przyczyny koniec ma wypaść na "
+            f"{_ostatni_dzien_miesiaca(data_do).isoformat()}. Otwarcie likwidacji zamyka księgi osobną drogą.",
             kod="ksiegi.okres_koniec_nie_na_koncu_miesiaca",
         )
     if pierwszy_po_zmianie_roku:
@@ -268,6 +314,7 @@ def otworz_okres(
     pierwszy_po_zmianie_roku: bool = False,
     poczatek_roku_obrotowego: date | None = None,
     zamkniecie_znane: bool = False,
+    podstawa_zamkniecia: str | None = None,
 ) -> int:
     """Zakłada okres obrotowy jako PARĘ DAT.
 
@@ -278,7 +325,8 @@ def otworz_okres(
     insert` (migracja 0033).
 
     `zamkniecie_znane` ustawia tylko `uslugi.likwidacja`: okres kończy się wtedy w połowie miesiąca, bo
-    dzień zamknięcia ksiąg jest znany. Bez niego koniec ma wypaść na ostatni dzień miesiąca.
+    dzień zamknięcia ksiąg jest znany. Bez niego koniec w połowie miesiąca wymaga `podstawa_zamkniecia`
+    z `PODSTAWY_ZAMKNIECIA`; bez obu koniec ma wypaść na ostatni dzień miesiąca.
     """
     if data_do < data_od:
         raise ValueError(
@@ -286,15 +334,22 @@ def otworz_okres(
             f"początkiem ({data_od})."
         )
     _wymagaj_granice_okresu(
-        nazwa, data_od, data_do, pierwszy_po_zmianie_roku, poczatek_roku_obrotowego, zamkniecie_znane
+        nazwa,
+        data_od,
+        data_do,
+        pierwszy_po_zmianie_roku,
+        poczatek_roku_obrotowego,
+        zamkniecie_znane,
+        podstawa_zamkniecia,
     )
     with transakcja(conn):
         _wymagaj_przed_okresami_zamknietymi_i_bo(conn, nazwa=nazwa, data_od=data_od)
         cur = conn.execute(
             """
             INSERT INTO okres_obrotowy (
-                nazwa, data_od, data_do, status, pierwszy_po_zmianie_roku, poczatek_roku_obrotowego
-            ) VALUES (?, ?, ?, 'otwarty', ?, ?)
+                nazwa, data_od, data_do, status, pierwszy_po_zmianie_roku, poczatek_roku_obrotowego,
+                podstawa_zamkniecia
+            ) VALUES (?, ?, ?, 'otwarty', ?, ?, ?)
             """,
             (
                 nazwa,
@@ -302,6 +357,7 @@ def otworz_okres(
                 data_do.isoformat(),
                 1 if pierwszy_po_zmianie_roku else 0,
                 None if poczatek_roku_obrotowego is None else poczatek_roku_obrotowego.isoformat(),
+                podstawa_zamkniecia,
             ),
         )
         okres_id = db.wymagany_lastrowid(cur)
@@ -311,7 +367,13 @@ def otworz_okres(
             encja="okres_obrotowy",
             encja_id=okres_id,
             dane_po=_dane_otwarcia_okresu(
-                nazwa, data_od, data_do, podstawa, pierwszy_po_zmianie_roku, poczatek_roku_obrotowego
+                nazwa,
+                data_od,
+                data_do,
+                podstawa,
+                pierwszy_po_zmianie_roku,
+                poczatek_roku_obrotowego,
+                podstawa_zamkniecia,
             ),
         )
     return okres_id
@@ -360,10 +422,15 @@ def _wymagaj_przed_okresami_zamknietymi_i_bo(
 
 
 def _dane_okresu(
-    nazwa: str, data_od: date, data_do: date, pierwszy_po_zmianie_roku: bool, poczatek_roku_obrotowego: date | None
+    nazwa: str,
+    data_od: date,
+    data_do: date,
+    pierwszy_po_zmianie_roku: bool,
+    poczatek_roku_obrotowego: date | None,
+    podstawa_zamkniecia: str | None,
 ) -> dict[str, object]:
-    """Stan okresu w dzienniku poprawy lub usunięcia: przed i po zmianie. Pola roku obrotowego są w nim zawsze,
-    bo poprawa może je zmienić, a sam dziennik ma pokazać, co było przed i co po."""
+    """Stan okresu w dzienniku poprawy lub usunięcia: przed i po zmianie. Pola roku obrotowego i podstawa zamknięcia
+    są w nim zawsze, bo poprawa może je zmienić, a sam dziennik ma pokazać, co było przed i co po."""
     return {
         "nazwa": nazwa,
         "data_od": data_od.isoformat(),
@@ -371,6 +438,7 @@ def _dane_okresu(
         "dni": (data_do - data_od).days + 1,
         "pierwszy_po_zmianie_roku": pierwszy_po_zmianie_roku,
         "poczatek_roku_obrotowego": None if poczatek_roku_obrotowego is None else poczatek_roku_obrotowego.isoformat(),
+        "podstawa_zamkniecia": podstawa_zamkniecia,
     }
 
 
@@ -475,16 +543,17 @@ def popraw_okres(
     podstawa: str | None = None,
     pierwszy_po_zmianie_roku: bool,
     poczatek_roku_obrotowego: date | None,
+    podstawa_zamkniecia: str | None,
 ) -> None:
     """Poprawia nazwę i daty okresu bez dekretów i powiązań. Dziennik dostaje stan przed i po.
 
-    `pierwszy_po_zmianie_roku` i `poczatek_roku_obrotowego` to wartości po poprawie (uslugi wybiera
-    zapisane, gdy nie podano innych). Odmawia (przed zapisem), gdy okres jest zamknięty albo ma powiązane wiersze,
-    gdy nowe daty nachodzą na inny okres, gdy któraś z nowych granic nie przylega do sąsiada, albo gdy długość
-    i początek roku przechodzą tę samą walidację co przy zakładaniu.
+    `pierwszy_po_zmianie_roku`, `poczatek_roku_obrotowego` i `podstawa_zamkniecia` to wartości po poprawie
+    (uslugi wybiera zapisane, gdy nie podano innych). Odmawia (przed zapisem), gdy okres jest zamknięty albo ma
+    powiązane wiersze, gdy nowe daty nachodzą na inny okres, gdy któraś z nowych granic nie przylega do sąsiada,
+    albo gdy długość i początek roku przechodzą tę samą walidację co przy zakładaniu.
 
-    Koniec w połowie miesiąca przechodzi tylko wtedy, gdy zostaje taki jak był, bo taki koniec może pochodzić
-    jedynie z zamknięcia przez likwidację (`zamkniecie_znane`)."""
+    Koniec w połowie miesiąca przechodzi tylko z przyczyną zamknięcia ksiąg po poprawie, albo gdy okres z
+    likwidacji zachowuje swój koniec (`zamkniecie_znane`)."""
     if data_do < data_od:
         raise KsiegiError(
             f"Okres „{nazwa}” kończy się ({data_do}) przed swoim początkiem ({data_od}).",
@@ -493,13 +562,16 @@ def popraw_okres(
     with transakcja(conn):
         okres = okres_po_id(conn, okres_id)
         _wymagaj_okres_bez_powiazan(conn, okres, "poprawić")
+        # Okres z likwidacji nie ma przyczyny zamknięcia, ale zachowuje koniec w połowie miesiąca. Okres, któremu
+        # przyczynę właśnie zdjęto, takiej ulgi nie dostaje.
         _wymagaj_granice_okresu(
             nazwa,
             data_od,
             data_do,
             pierwszy_po_zmianie_roku,
             poczatek_roku_obrotowego,
-            zamkniecie_znane=data_do == okres.data_do,
+            zamkniecie_znane=data_do == okres.data_do and okres.podstawa_zamkniecia is None,
+            podstawa_zamkniecia=podstawa_zamkniecia,
         )
         if conn.execute(
             "SELECT 1 FROM okres_obrotowy WHERE nazwa = ? AND id <> ?", (nazwa, okres_id)
@@ -519,17 +591,20 @@ def popraw_okres(
         _wymagaj_przed_okresami_zamknietymi_i_bo(conn, nazwa=nazwa, data_od=data_od)
         conn.execute(
             "UPDATE okres_obrotowy SET nazwa = ?, data_od = ?, data_do = ?, pierwszy_po_zmianie_roku = ?, "
-            "poczatek_roku_obrotowego = ? WHERE id = ?",
+            "poczatek_roku_obrotowego = ?, podstawa_zamkniecia = ? WHERE id = ?",
             (
                 nazwa,
                 data_od.isoformat(),
                 data_do.isoformat(),
                 1 if pierwszy_po_zmianie_roku else 0,
                 None if poczatek_roku_obrotowego is None else poczatek_roku_obrotowego.isoformat(),
+                podstawa_zamkniecia,
                 okres_id,
             ),
         )
-        dane_po = _dane_okresu(nazwa, data_od, data_do, pierwszy_po_zmianie_roku, poczatek_roku_obrotowego)
+        dane_po = _dane_okresu(
+            nazwa, data_od, data_do, pierwszy_po_zmianie_roku, poczatek_roku_obrotowego, podstawa_zamkniecia
+        )
         if podstawa is not None:
             dane_po["podstawa_dluzszego_okresu"] = podstawa
         core_dziennik.zapisz(
@@ -543,6 +618,7 @@ def popraw_okres(
                 okres.data_do,
                 okres.pierwszy_po_zmianie_roku,
                 okres.poczatek_roku_obrotowego,
+                okres.podstawa_zamkniecia,
             ),
             dane_po=dane_po,
         )
@@ -575,6 +651,7 @@ def usun_okres(conn: sqlite3.Connection, okres_id: int) -> None:
                 okres.data_do,
                 okres.pierwszy_po_zmianie_roku,
                 okres.poczatek_roku_obrotowego,
+                okres.podstawa_zamkniecia,
             ),
         )
         conn.execute("DELETE FROM okres_obrotowy WHERE id = ?", (okres_id,))
