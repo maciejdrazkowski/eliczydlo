@@ -17,6 +17,7 @@ from eliczydlo.jpk import uzgodnienie
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.rejestr_vat import nabycie
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, zapisz_xml_sme
 
 _OKRES = "2026-10"
@@ -67,6 +68,10 @@ def _wdt_w_eur(conn: sqlite3.Connection, *, kwota_kpir: str, netto_pln_kpir: str
     )
     conn.commit()
     rv.zasilanie_sprzedaz(conn, faktura_id)
+    # Dowód wywozu z 20.10 jest przed terminem deklaracji za październik (25.11): WDT wchodzi do JPK 0 % w tym miesiącu.
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura_id, rodzaj="WDT", data_otrzymania=date(2026, 10, 20), dokument="CMR 1/2026"
+    )
     _zaksieguj_przychod_z_faktury(conn, faktura_id, kwota_kpir)
     return faktura_id
 
@@ -321,6 +326,15 @@ def _faktura_w_rejestrze(
         conn.commit()
     if z_rejestrem:
         rv.zasilanie_sprzedaz(conn, faktura_id)
+    if eur and z_rejestrem:
+        # Dowód wywozu z 20. dnia miesiąca faktury jest przed terminem deklaracji za ten miesiąc: WDT 0 % w nim.
+        nabycie.zapisz_dowod(
+            conn,
+            faktura_sprzedazy_id=faktura_id,
+            rodzaj="WDT",
+            data_otrzymania=date.fromisoformat(data[:8] + "20"),
+            dokument=f"CMR {nr}/2026",
+        )
     conn.execute(
         "UPDATE faktura_sprzedazy SET seria = ?, numer = ? WHERE id = ?",
         (seria, f"{seria}/2026/{nr}", faktura_id),
@@ -412,4 +426,94 @@ def test_rozliczenie_zaliczki_w_eur_roznica_kursowa_bez_zaliczki(conn):
     assert listopad.suma_jpk_netto_sprzedaz == Decimal("8500.00")
     assert any("różnica kursowa 30.00" in linia for linia in listopad.wyjasnienia)
     assert listopad.roznica_niewyjasniona == Decimal("0")
+    assert listopad.zgodne is True
+
+
+def _faktura_kasowa(conn: sqlite3.Connection, *, nr: int) -> int:
+    """Faktura 23 % na metodzie kasowej, wystawiona 5.10.2026. Rejestr niesie całą fakturę z `kasowa = 1`
+    (migracja 0231), a JPK bierze z niej części z dni zapłaty przez `podatki.vat_kasowy`."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer=f"FV/2026/{nr}", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    conn.execute("UPDATE rejestr_vat_sprzedaz SET kasowa = 1 WHERE faktura_sprzedazy_id = ?", (faktura_id,))
+    conn.commit()
+    return faktura_id
+
+
+def test_kasowa_bez_zaplaty_w_okresie_nie_wchodzi_do_jpk_a_kpir_wyjasniony(conn):
+    """Ręcznie: faktura 1000,00 zł netto wykonana w październiku, bez zapłaty. JPK za październik nie ma ani
+    grosza (VAT idzie z zapłaty, art. 21 ust. 1 ustawy o VAT), KPiR ma 1000,00 zł, różnica 1000,00 zł wyjaśniona
+    metodą kasową. Przed poprawką wiersz z `kasowa = 1` wchodził do sumy JPK: 1000,00 zł zamiast 0,00 zł."""
+    faktura_id = _faktura_kasowa(conn, nr=1)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("0.00")
+    assert raport.suma_kpir_kol9 == Decimal("1000.00")
+    assert any("metoda kasowa" in linia for linia in raport.wyjasnienia)
+    assert raport.zgodne is True
+
+
+def test_kasowa_zaplata_w_listopadzie_wyjasniona_przychodem_z_pazdziernika(conn):
+    """Ręcznie: faktura z października (1000,00 zł netto, 230,00 zł VAT) zapłacona 5.11.2026 w całości (1230,00 zł).
+    Listopad: JPK ma część z zapłaty 1000,00 zł netto, KPiR listopad 0,00 zł. Różnica -1000,00 zł wyjaśniona
+    przychodem w KPiR za październik. Przed poprawką listopad w JPK był 0,00 zł (rejestr czytany z jego okresu)."""
+    faktura_id = _faktura_kasowa(conn, nr=1)
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) VALUES (?, ?, ?)",
+        (faktura_id, "2026-11-05", "1230.00"),
+    )
+    conn.commit()
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00")
+
+    listopad = uzgodnienie.uzgodnij(conn, "2026-11")
+    assert listopad.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert listopad.suma_kpir_kol9 == Decimal("0")
+    assert any("metoda kasowa" in linia for linia in listopad.wyjasnienia)
+    assert listopad.zgodne is True
+
+
+def test_faktura_do_paragonu_poza_suma_jpk_a_kpir_wyjasniony(conn):
+    """Ręcznie: faktura do paragonu 1000,00 zł netto (230,00 zł VAT) w październiku. Sprzedaż jest w raporcie kasy RO,
+    więc FP nie wchodzi do sum JPK (jak w deklaracji): JPK 0,00 zł, KPiR 1000,00 zł, różnica wyjaśniona jako FP.
+    Przed poprawką wiersz z typem FP szedł do sumy: 1000,00 zł zamiast 0,00 zł."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/3", data="2026-10-12", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET faktura_do_paragonu = 1 WHERE id = ?", (faktura_id,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("0")
+    assert any("paragonu" in linia for linia in raport.wyjasnienia)
+    assert raport.zgodne is True
+
+
+def test_wdt_bez_dowodu_wykazane_w_pozniejszym_okresie_wyjasnione_w_obu_miesiacach(conn):
+    """Ręcznie: WDT 1000,00 zł netto z 15.09.2026, stawka krajowa 23 %, bez dowodu wywozu przed terminem. Wrzesień:
+    KPiR 1000,00 zł, JPK 0,00 zł (dostawa wykazana w późniejszym okresie), różnica wyjaśniona WDT. Listopad, gdzie
+    JPK ją wykazuje (K_19 1000,00 zł), KPiR 0,00 zł, różnica -1000,00 zł wyjaśniona przychodem z września.
+    Przed poprawką wrzesień dostawał 1000,00 zł z rejestru zamiast 0,00 zł."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/4", data="2026-09-15", pozycje=(("0 WDT", "1000.00", "0.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_kod_kraju = 'DE', nabywca_rodzaj_id = 'vat_ue' WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura_id, stawka_vat="23")
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00", miesiac="2026-09")
+
+    wrzesien = uzgodnienie.uzgodnij(conn, "2026-09")
+    assert wrzesien.suma_jpk_netto_sprzedaz == Decimal("0")
+    assert wrzesien.zgodne is True
+    assert any("WDT" in linia for linia in wrzesien.wyjasnienia)
+
+    listopad = uzgodnienie.uzgodnij(conn, "2026-11")
+    assert listopad.suma_jpk_netto_sprzedaz == Decimal("1000.00")
     assert listopad.zgodne is True
