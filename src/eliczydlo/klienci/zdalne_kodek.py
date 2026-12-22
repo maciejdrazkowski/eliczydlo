@@ -274,6 +274,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.ryczalt:PrzychodRyczaltu",
     "eliczydlo.uslugi.ryczalt:WynikJpkEwp",
     "eliczydlo.uslugi.ryczalt:ZeznaniePit28Xml",
+    "eliczydlo.uslugi.skrzynka:PozycjaSkrzynki",
+    "eliczydlo.uslugi.skrzynka:Skrzynka",
     "eliczydlo.uslugi.sme:Zwolnienie",
     "eliczydlo.uslugi.teka:WynikTeki",
     "eliczydlo.uslugi.ustawienia:DaneFirmy",

@@ -219,7 +219,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_remanenty_roku",
         "pobierz_roznice_cit",
         "pobierz_rozjazdy_sald",
-        "pobierz_skrzynke_pracy",
         "pobierz_slowniki_historii",
         "pobierz_sprawozdanie",
         "pobierz_srodki_trwale",
@@ -293,6 +292,9 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "zdarzenia_podmiotu_z_id",
         # Próba wysyłki leży w bazie serwera; w kopii okna mogłoby jej jeszcze nie być.
         "otwarte_proby_wysylki_jpk",
+        # Skrzynka czyta certyfikat KSeF z katalogu sekretów serwera; kopia laptopa sekretów nie ma,
+        # więc policzona lokalnie skrzynka ukrywałaby wygasający certyfikat zamiast go pokazać.
+        "pobierz_skrzynke_pracy",
     }
 )
 
