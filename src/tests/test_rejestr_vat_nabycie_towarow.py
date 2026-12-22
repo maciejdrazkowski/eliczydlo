@@ -801,6 +801,32 @@ def test_stawka_do_potwierdzenia_eksportu_odmawia_jpk_i_nie_wchodzi_do_vat_ue(cf
     assert not [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "potwierdzenie_stawki"]
 
 
+def test_potwierdzenie_roznych_stawek_podaje_pozycje_i_jego_wykonanie_zostawia_stawki(cfg_i_baza):
+    # Dwie pozycje 0 WDT tej samej dostawy: 1000,00 zł ze stawką krajową 23 % i 500,00 zł ze stawką 8 %. Po migracji 0341
+    # obie czekają na potwierdzenie, bo stawki wpisano bez pytania o cenę. Podpowiedź ma wymienić każdą pozycję z jej
+    # stawką. `--stawka 23` zmieniłoby drugą pozycję na 23 %, więc wykonanie podpowiedzi ma zostawić 23 % i 8 %.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 11, data="2026-09-15", pozycje=(("0 WDT", "1000.00"), ("0 WDT", "500.00")))
+    a, b = _pozycje_id(conn, faktura)
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji={a: "23", b: "8"}, cena="netto")
+    conn.execute("UPDATE stawka_krajowa_pozycji SET do_potwierdzenia = 1")
+    conn.commit()
+
+    oczekuje = [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "potwierdzenie_stawki"]
+    assert len(oczekuje) == 1
+    assert "bez pytania o cenę" in oczekuje[0].komunikat
+    assert "przeniesion" not in oczekuje[0].komunikat
+    assert f"--pozycja {a}=23 --pozycja {b}=8 --cena netto|brutto" in oczekuje[0].naprawa
+    assert "--stawka" not in oczekuje[0].naprawa
+
+    # Podpowiedź czytana jak przez człowieka: pary ID=STAWKA z tokenów, cena netto z wyboru.
+    podpowiedz = {int(k): v for k, v in (token.split("=") for token in oczekuje[0].naprawa.split() if "=" in token)}
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji=podpowiedz, cena="netto")
+    stawki = dict(conn.execute("SELECT pozycja_faktury_id, stawka_vat FROM stawka_krajowa_pozycji").fetchall())
+    assert stawki == {a: "23", b: "8"}
+    assert not [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "potwierdzenie_stawki"]
+
+
 def test_stawka_do_potwierdzenia_wdt_zostaje_uwaga_w_vat_ue_bez_slowa_o_jpk(cfg_i_baza):
     # WDT 1000 zł z 15.09.2026 bez dowodu wchodzi ze stawką krajową za listopad (art. 42 ust. 12 pkt 2). Stawka
     # przeniesiona migracją 0285 nie jest potwierdzona: JPK za listopad ma odmowę z poleceniem potwierdzenia, a VAT-UE

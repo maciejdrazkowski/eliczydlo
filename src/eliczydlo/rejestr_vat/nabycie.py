@@ -1730,7 +1730,7 @@ def _krajowe_ogniwa(
     if bez_stawki or do_potwierdzenia:
         return {}, (
             f"{_zdanie_stawki(numer_korzenia, rodzaj, okres, bez_stawki, do_potwierdzenia)} "
-            f"Wpisz: {_KOMENDA_STAWKI.format(faktura=lancuch.korzen_id)}."
+            f"Wpisz: {_wskazowka_stawek(lancuch.korzen_id, pozycje_korzenia)}."
         )
     wagi: dict[tuple[str, bool], Decimal] = {}
     if fid == lancuch.korzen_id:
@@ -1790,7 +1790,7 @@ class _PozycjaWywozu:
     stawka_krajowa: str | None
     #: Cena pozycji jest brutto (zawiera podatek krajowy), a nie netto. Art. 29a ust. 1 i 6 pkt 1 ustawy o VAT.
     cena_brutto: bool
-    #: Stawka przeniesiona z jednej stawki faktury na kilka pozycji wywozu (migracja 0285), jeszcze niepotwierdzona.
+    #: Stawka wpisana bez pytania o cenę netto albo brutto (migracja 0341 oznacza takie wiersze), jeszcze niepotwierdzona.
     do_potwierdzenia: bool
 
 
@@ -1801,6 +1801,22 @@ _KOMENDA_STAWKI = (
     "rejestr-vat stawka-krajowa --faktura {faktura} --cena netto|brutto "
     "(--stawka 23|8|5 dla całej faktury albo --pozycja ID=23|8|5 dla każdej pozycji z listy)"
 )
+
+
+def _wskazowka_stawek(faktura_id: int, pozycje: list[_PozycjaWywozu]) -> str:
+    """Polecenie, które potwierdza stawki podanych pozycji. Gdy wszystkie mają jedną stawkę, to `--stawka`. Gdy
+    stawki się różnią, `--stawka` zapisałby jedną wszystkim pozycjom, więc każda dostaje `--pozycja ID=STAWKA` ze
+    stawką, którą ma teraz. Gdy któraś pozycja nie ma stawki, wybór zależy od człowieka i podaje się ogólną komendę."""
+    stawki = [poz.stawka_krajowa for poz in pozycje]
+    if any(stawka is None for stawka in stawki):
+        return _KOMENDA_STAWKI.format(faktura=faktura_id)
+    if len(set(stawki)) == 1:
+        wybor = f"--stawka {stawki[0]}"
+        zakres = "potwierdza stawkę dla wszystkich pozycji faktury"
+    else:
+        wybor = " ".join(f"--pozycja {poz.id}={poz.stawka_krajowa}" for poz in pozycje)
+        zakres = "potwierdza stawkę każdej pozycji z listy"
+    return f"rejestr-vat stawka-krajowa --faktura {faktura_id} {wybor} --cena netto|brutto ({zakres})"
 
 
 def rodzaj_wywozu(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> RodzajDowodu:
@@ -1937,8 +1953,10 @@ def _zdanie_brak_stawki_vat_ue(numer: str, rodzaj: str, okres: str, bez_stawki: 
 def _zdanie_potwierdzenia(
     numer: str, rodzaj: str, okres: str, do_potwierdzenia: list[_PozycjaWywozu]
 ) -> str:
+    # Flaga z migracji 0341 wraca na każdy wiersz stawki wpisany przed pytaniem o cenę. Dotyczy też wierszy wpisanych
+    # osobno dla każdej pozycji, więc powód to brak ceny, nie liczba pozycji.
     return (
-        f"Faktura {numer} ({rodzaj}) ma stawkę krajową przeniesioną z jednej stawki faktury na kilka pozycji: "
+        f"Faktura {numer} ({rodzaj}) ma stawkę krajową wpisaną bez pytania o cenę pozycji (netto albo brutto): "
         f"{_lista_pozycji(do_potwierdzenia)}. Dostawa nie wchodzi do JPK za {okres}, dopóki jej nie potwierdzisz."
     )
 
@@ -1962,9 +1980,9 @@ def _zdanie_potwierdzenia_vat_ue(
     """Uwaga VAT-UE o dostawie z niepotwierdzoną stawką. VAT-UE nie niesie stawki krajowej, więc samo potwierdzenie
     nie zmienia tej informacji i zdanie o niej nie może obiecywać wpisu."""
     return (
-        f"Faktura {numer} ({rodzaj}) za {okres} ma stawkę krajową przeniesioną z jednej stawki faktury na kilka "
-        f"pozycji, która czeka na potwierdzenie: {_lista_pozycji(do_potwierdzenia)}. Dostawa nie wchodzi do informacji "
-        f"VAT-UE za {okres}, bo VAT-UE nie niesie stawki krajowej."
+        f"Faktura {numer} ({rodzaj}) za {okres} ma stawkę krajową wpisaną bez pytania o cenę pozycji, która czeka na "
+        f"potwierdzenie: {_lista_pozycji(do_potwierdzenia)}. Dostawa nie wchodzi do informacji VAT-UE za {okres}, "
+        "bo VAT-UE nie niesie stawki krajowej."
     )
 
 
@@ -1975,8 +1993,8 @@ class BrakWywozu:
     #: None dla WDT z przemieszczenia; wtedy `numer_przemieszczenia` wskazuje dokument WEW.
     faktura_sprzedazy_id: int | None
     #: 'brak_dowodu' (0 % jeszcze możliwe do terminu), 'korekta' (dowód po terminie),
-    #: 'brak_stawki' (JPK wykazuje ze stawką krajową, a stawki nie ma), 'potwierdzenie_stawki' (stawka
-    #: przeniesiona przez migrację 0285 z jednej stawki faktury na kilka pozycji, jeszcze niepotwierdzona).
+    #: 'brak_stawki' (JPK wykazuje ze stawką krajową, a stawki nie ma), 'potwierdzenie_stawki' (stawka wpisana
+    #: bez pytania o cenę, jeszcze niepotwierdzona).
     rodzaj_pozycji: str
     termin: date | None
     komunikat: str
@@ -2113,16 +2131,14 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                     )
                 )
             elif do_potwierdzenia:
-                # Migracja 0285 przeniosła jedną stawkę na kilka pozycji; zapis skrótem `--stawka` zdejmuje flagę
-                # ze wszystkich pozycji faktury, więc to jedno polecenie potwierdza całą dostawę.
+                # Polecenie idzie z obecnymi stawkami pozycji: przy różnych stawkach `--stawka` zmieniłby je wszystkie.
                 pozycje.append(
                     BrakWywozu(
                         fid,
                         "potwierdzenie_stawki",
                         termin_deklaracji(wyk.okres),
                         _zdanie_potwierdzenia(numer, rodzaj, wyk.okres, do_potwierdzenia),
-                        f"rejestr-vat stawka-krajowa --faktura {lancuch.korzen_id} --stawka {do_potwierdzenia[0].stawka_krajowa} "
-                        "--cena netto|brutto (potwierdza stawkę dla wszystkich pozycji faktury)",
+                        _wskazowka_stawek(lancuch.korzen_id, pozycje_stawki),
                     )
                 )
     return tuple(pozycje)
