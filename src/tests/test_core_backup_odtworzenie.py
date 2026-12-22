@@ -138,8 +138,9 @@ def test_pusta_tabela_dekret_w_zrzucie_jest_rozbieznoscia(cfg, baza_z_ksiega, tm
         osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
         conn.execute(
             """
-            INSERT INTO dekret (okres_id, numer, data_operacji, data_zaksiegowania, opis, status)
-            VALUES (?, 1, '2026-07-14', '2026-07-14', 'ręczny', 'roboczy')
+            INSERT INTO dekret (okres_id, numer, data_operacji, data_zaksiegowania, opis, status,
+                                osoba_odpowiedzialna)
+            VALUES (?, 1, '2026-07-14', '2026-07-14', 'ręczny', 'roboczy', 'Anna Testowa')
             """,
             (okres_id,),
         )
