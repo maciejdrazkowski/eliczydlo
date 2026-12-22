@@ -278,6 +278,9 @@ def _wypelnij_kreator(kreator: KreatorFakturyDialog, cfg: core_config.Konfigurac
     ulica, kod_miasto = adres_klienta.split(", ", 1)
     adres_firmy_ulica, adres_firmy_miasto = cfg.firma_adres.split(", ", 1)
     kreator._combo_tryb_vat.setCurrentText("vat")
+    # Znaczniki JST i GV nie startują z domyślnej odpowiedzi; zrzut pokazuje fakturę bez Podmiot3.
+    kreator._combo_jst.setCurrentText("nie")
+    kreator._combo_gv.setCurrentText("nie")
     kreator._pole_nip.setText(nip_klienta)
     kreator._pole_nazwa.setText(nazwa_klienta)
     kreator._pole_adres_l1.setText(ulica)

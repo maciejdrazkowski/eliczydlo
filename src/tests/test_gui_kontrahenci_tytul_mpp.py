@@ -29,9 +29,23 @@ def _kolumna(tabela, tytul: str) -> int:
     return naglowki.index(tytul)
 
 
-def test_do_zaplaty_pokazuje_tytul_przelewu_z_numerem_ksef_i_kolumne_mpp(qtbot, watek_gotowy, pomost_zadan):
+def test_do_zaplaty_pokazuje_tytul_przelewu_z_numerem_ksef_i_kolumne_mpp(
+    qtbot, watek_gotowy, pomost_zadan, tmp_path
+):
     cfg, watek = watek_gotowy
-    _zasiej_fakture_zakupu(watek.conn, brutto="18450.00", numer="FZ/1")
+    id_faktury = _zasiej_fakture_zakupu(watek.conn, brutto="18450.00", numer="FZ/1")
+    # P_18A = 1 czytany z XML faktury: netto 15 000,00 + VAT 23 % 3 450,00 = brutto 18 450,00.
+    sciezka = tmp_path / "fz1.xml"
+    sciezka.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">'
+        "<Fa><Adnotacje><P_18A>1</P_18A></Adnotacje></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    watek.conn.execute(
+        "UPDATE faktura_zakupu SET netto = '15000.00', vat = '3450.00', sciezka_xml = ? WHERE id = ?",
+        (str(sciezka), id_faktury),
+    )
+    watek.conn.commit()
     ekran = EkranKontrahenci(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
@@ -44,8 +58,14 @@ def test_do_zaplaty_pokazuje_tytul_przelewu_z_numerem_ksef_i_kolumne_mpp(qtbot, 
     # napisem na sztywno: wynik zależy od zegara (przed 1.01.2027 przepis „nie obowiązuje”).
     zdanie = tabela.item(0, _kolumna(tabela, "Art. 108g")).text()
     assert zdanie == uslugi_kontrahenci.do_zaplaty(watek.conn, date.today())[0].obowiazek_108g.zdanie
-    # Treść komunikatu MPP zależy od P_18A faktury; tu sprawdzamy, że kolumna jest w tabeli.
-    assert tabela.item(0, _kolumna(tabela, "Komunikat MPP")) is not None
+    # Komunikat MPP (art. 108a ust. 3) z kwotą podatku, brutto, numerem NIP dostawcy. Od 1.01.2027 numer KSeF
+    # zastępuje numer faktury, więc oczekiwany napis zależy od daty biegu.
+    numer = "numer KSeF KSEF-FZ/1" if date.today() >= date(2027, 1, 1) else "numer faktury FZ/1"
+    komunikat = tabela.item(0, _kolumna(tabela, "Komunikat MPP")).text()
+    assert komunikat == (
+        "komunikat MPP (art. 108a ust. 3 ustawy o VAT): kwota podatku 3450,00 zł; kwota brutto 18450,00 zł; "
+        f"{numer}; NIP dostawcy 1111111111"
+    )
 
 
 def test_zaplata_nieustalona_nie_pisze_o_braku_numeru_ksef(qtbot, watek_gotowy, pomost_zadan):

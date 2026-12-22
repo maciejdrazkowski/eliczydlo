@@ -1367,6 +1367,7 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         cfg,
         conn,
         2027,
+        kontekst=kontekst_testowy("zeznanie PIT-36 w teście"),
         wojewodztwo="mazowieckie",
         powiat="Warszawa",
         gmina="Warszawa",
@@ -4400,6 +4401,7 @@ _WSPOLNIK_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], obje
         kwota=Decimal("5000"),
         data_wyplaty=date(2027, 3, 10),
     ),
+    "dywidenda.wpis_dywidendy": lambda cfg, conn: uslugi_dywidenda.wpis_dywidendy(cfg, conn, 1),
     "dywidenda.stan_ryczaltu": lambda cfg, conn: uslugi_dywidenda.stan_ryczaltu(
         cfg, conn, na_dzien=date(2027, 7, 15), rok=2027
     ),

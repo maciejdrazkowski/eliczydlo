@@ -813,6 +813,9 @@ def plany_faktur(request: Request) -> Response:
                 "nazwa": s.nazwa,
                 "stan": "aktywny" if s.aktywny else "zatrzymany",
                 "token": operacje.nowy_token(),
+                "token_znaczniki": operacje.nowy_token(),
+                "jst": s.jst,
+                "gv": s.gv,
             }
             for s in polecenia.lista_szablonow_cyklicznych(kon.cfg, kon.conn, kontekst=kon.kontekst("plany: szablony"))
         ]
@@ -985,10 +988,17 @@ def zaplanuj_podobna_plan(
     data_sprzedazy: str = Form(""),
     gtu: str = Form(""),
     tp: bool = Form(False),
+    jst: str = Form(""),
+    jst_nip: str = Form(""),
+    jst_nazwa: str = Form(""),
+    gv: str = Form(""),
+    gv_nip: str = Form(""),
+    gv_nazwa: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Plan „wystaw podobną” z faktury źródłowej: ta sama usługa co
-    `faktury podobna`. Szkic w stanie czeka, bez numeru i bez wysyłki."""
+    `faktury podobna`. Szkic w stanie czeka, bez numeru i bez wysyłki. Puste wybory JST i GV przechodzą
+    do usługi jako brak odpowiedzi, a usługa odmawia z komunikatem."""
     with otworz(request, EKRAN) as kon:
         wystawienie = _data_formularza(data_wystawienia, kon.teraz.date())
         sprzedaz = _data_formularza(data_sprzedazy, wystawienie)
@@ -1002,6 +1012,12 @@ def zaplanuj_podobna_plan(
                 data_sprzedazy=sprzedaz,
                 gtu=gtu.strip(),
                 tp=tp,
+                jst=jst.strip(),
+                jst_nip=jst_nip.strip(),
+                jst_nazwa=jst_nazwa.strip(),
+                gv=gv.strip(),
+                gv_nip=gv_nip.strip(),
+                gv_nazwa=gv_nazwa.strip(),
                 kontekst=kon.kontekst(f"strona: plan podobnej do {numer_zrodlowy.strip()}"),
             )
             return {"wynik": f"Plan nr {plan_id} zapisany (stan: czeka). Nic nie wysłano, numer nie został zarezerwowany."}
@@ -1155,6 +1171,13 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "nabywca_rozlicza_podatek": "",
         "vat_ue_posrednik": "",
         "vat_ue_ostatni": "",
+        # Pusto: znacznik JST i GV wybiera człowiek (bez domyślnej wartości), Podmiot3 wpisuje się przy „tak”.
+        "jst": "",
+        "jst_nip": "",
+        "jst_nazwa": "",
+        "gv": "",
+        "gv_nip": "",
+        "gv_nazwa": "",
         # Pusto: państwo zwolnienia SME wpisuje człowiek, a brak pola to zwykła faktura.
         "zwolnienie_sme_kraj": "",
         "kurs_vat": "",
@@ -1339,6 +1362,12 @@ def fraza_wysylki(srodowisko: str, nip: str) -> str:
     po stronie serwera (wysyłka na produkcję jest nieodwracalna). Nabywca bez NIP (BrakID)
     daje frazę bez końcowego członu: pusty człon z końcową spacją nie dałby się wpisać dokładnie."""
     return f"WYSLIJ {srodowisko.upper()} {nip}".rstrip()
+
+
+def fraza_ponowienia(srodowisko: str, numer: str) -> str:
+    """Pisemne potwierdzenie ponowienia wysyłki szkicu: środowisko próby i numer faktury, budowane po stronie
+    serwera. Ponowienie idzie w to samo środowisko, więc napis musi je nazywać (produkcja jest nieodwracalna)."""
+    return f"PONOW {srodowisko.upper()} {numer}"
 
 
 def _termin_formularza(f: FormularzFaktury, tor_ksiegi: bool) -> date | None:
@@ -1544,6 +1573,7 @@ def _strona_szczegolow(
         "offline": w.status == "offline",
         "bez_kursu": w.potrzebuje_kursu,
         "srodowisko_offline": w.srodowisko_offline,
+        "ponowienie": w.ponowienie_mozliwe,
     }
     tor_ksiegi = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
     rok_widoku = str(rok) if rok is not None else str(kon.rok_biezacy)
@@ -1573,6 +1603,8 @@ def _strona_szczegolow(
             "token_przypadek": operacje.nowy_token(),
             "token_srodowisko": operacje.nowy_token(),
             "token_rodzaj_zal15": operacje.nowy_token(),
+            "token_ponow": operacje.nowy_token(),
+            "fraza_ponowienia": fraza_ponowienia(w.srodowisko_proby or "", w.numer),
         },
         status=status,
     )
@@ -1730,6 +1762,41 @@ def rodzaj_zal15(
         )
         opis, kod = widok_wyniku(wynik, stan, f"Rodzaj z załącznika nr 15, faktura {w.numer}")
         return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
+
+
+@router.post("/faktury-sprzedaz/{faktura_id}/ponow-wysylke")
+def ponow_wysylke(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Ponowienie wysyłki szkicu, którego próba została zamknięta jako nie doszła: ta sama treść XML, bez formularza,
+    ta sama funkcja co `faktury ponow-wysylke` i okno. Wysyłka idzie ZLECENIEM workerowi (rodzaj `ksef_ponow_wysylke`), jak
+    dosyłka. Dostępność i potwierdzenie sprawdza PRZED kolejką: odmowa nic nie zleca."""
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        w = _wiersz_faktury(kon, faktura_id)
+        if not w.ponowienie_mozliwe:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Faktura {w.numer} nie ma zamkniętej próby wysyłki do ponowienia. Akcja działa tylko dla "
+                "szkicu, którego próba została zamknięta jako nie doszła.",
+            )
+        srodowisko_proby = w.srodowisko_proby or ""
+        sprawdz_potwierdzenie(potwierdzenie, fraza_ponowienia(srodowisko_proby, w.numer))
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "ksef_ponow_wysylke",
+                {"faktura_id": faktura_id},
+                kontekst=kon.kontekst(f"strona: ponowienie wysyłki faktury {w.numer} ({srodowisko_proby})"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
 
 
 @router.get("/faktury-sprzedaz/{faktura_id}/pdf")
@@ -2133,6 +2200,45 @@ def wznow_szablon_cykliczny(
     return odpowiedz_operacji(request, "Wznowienie szablonu", wynik, stan_operacji)
 
 
+@router.post("/faktury-sprzedaz/szablony/{szablon_id}/znaczniki")
+def ustaw_znaczniki_szablonu_cyklicznego(
+    request: Request,
+    szablon_id: str,
+    token_operacji: str = Form(""),
+    jst: str = Form(""),
+    jst_nip: str = Form(""),
+    jst_nazwa: str = Form(""),
+    gv: str = Form(""),
+    gv_nip: str = Form(""),
+    gv_nazwa: str = Form(""),
+) -> Response:
+    """Odpowiedzi JST i GV szablonu cyklicznego (Podmiot3): ta sama usluga co `faktury cykliczne znaczniki` i okno.
+    Puste wybory tak/nie przechodza do uslugi jako brak odpowiedzi, a usluga odmawia z komunikatem."""
+    identyfikator = liczba_calkowita(szablon_id, "szablon")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            szablon = polecenia.ustaw_znaczniki_szablonu_cyklicznego(
+                kon.cfg,
+                kon.conn,
+                identyfikator,
+                kontekst=kon.kontekst(f"strona: znaczniki szablonu cyklicznego nr {identyfikator}"),
+                jst=jst.strip(),
+                jst_nip=jst_nip.strip(),
+                jst_nazwa=jst_nazwa.strip(),
+                gv=gv.strip(),
+                gv_nip=gv_nip.strip(),
+                gv_nazwa=gv_nazwa.strip(),
+            )
+            return {"wynik": f"Zapisano odpowiedzi JST i GV szablonu nr {szablon.id} ({szablon.nazwa})."}
+
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, f"szablon_znaczniki:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return odpowiedz_operacji(request, "Znaczniki szablonu", wynik, stan_operacji)
+
+
 @router.post("/faktury-sprzedaz/nowa/odepnij-zastepowana")
 def odepnij_zastepowana_od_szkicu(
     request: Request, token_operacji: str = Form(""), rok: str = Form("")
@@ -2281,6 +2387,12 @@ def dodaj_szablon_cykliczny(
     usluga_budowlana: str = Form(""),
     usluga_art19a_5pkt4: str = Form(""),
     usluga_okresowa: str = Form(""),
+    jst: str = Form(""),
+    jst_nip: str = Form(""),
+    jst_nazwa: str = Form(""),
+    gv: str = Form(""),
+    gv_nip: str = Form(""),
+    gv_nazwa: str = Form(""),
     pozycja_nazwa: str = Form(""),
     pozycja_ilosc: str = Form(""),
     pozycja_jm: str = Form(""),
@@ -2338,6 +2450,12 @@ def dodaj_szablon_cykliczny(
                 usluga_budowlana=usluga_wybor,
                 usluga_art19a_5pkt4=art19a_wybor,
                 usluga_okresowa=okresowa_wybor,
+                jst=jst.strip(),
+                jst_nip=jst_nip.strip(),
+                jst_nazwa=jst_nazwa.strip(),
+                gv=gv.strip(),
+                gv_nip=gv_nip.strip(),
+                gv_nazwa=gv_nazwa.strip(),
             )
             return {"wynik": f"Zapisano szablon cykliczny nr {szablon_id}: {nazwa.strip()}."}
 

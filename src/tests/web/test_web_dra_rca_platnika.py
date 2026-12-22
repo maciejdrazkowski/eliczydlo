@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -230,6 +231,27 @@ def test_wplata_w_terminie_daje_kol15_w_miesiacu_naleznosci_raz_na_token(
         "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE miesiac = '2026-11'"
     ).fetchall()
     assert [Decimal(k[0]) for k in kol15] == [Decimal("1228.80")]
+
+
+@pokrywa_mutacje("zaplac_skladki_platnika")
+def test_wplata_tym_samym_tokenem_z_inna_kwota_to_druga_wplata_a_nie_wynik_pierwszej(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Ta sama wpłata (ten sam token i dane) to powtórka. Tym samym tokenem z INNĄ kwotą to nowa wpłata, bo klucz
+    operacji obejmuje dane formularza. Po udanej wpłacie nie ma przeładowania strony."""
+    _przygotuj(ustawienia, baza_ksiegowa)
+    pola = {"okres": OKRES, "data_wplaty": "2027-01-20", "kwota_wplaty": "4876,67"}
+
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/wplata", token=TOKEN_2, **pola)
+    inna = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/wplata", token=TOKEN_2, **{**pola, "kwota_wplaty": "1000,00"}
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert inna.status_code == 200, inna.text
+    assert "nic nie zapisano drugi raz" not in inna.text
+    assert _liczba_wplat_platnika(baza_ksiegowa) == 2
 
 
 @pokrywa_mutacje("zaplac_skladki_platnika_z_bajtow")
@@ -849,6 +871,54 @@ def test_jdg_mzp_rok_2026_otwarty_odmawia_w_cli_i_na_stronie(
     assert "Plik DRA i RCA płatnika nie powstał" in tekst_strony(odp)
     assert "kpir zamknij-rok" in tekst_strony(odp)
     assert not uslugi_zus.sciezka_pliku_platnika(ustawienia.cfg, OKRES_MZP).exists()
+
+
+@pokrywa_mutacje("zaplac_skladki_platnika")
+def test_wplata_przy_zamknietym_miesiacu_komunikat_w_odpowiedzi_bez_przeladowania(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Miesiąc należności 2026-11 zamknięty: wpłata wchodzi do rejestru, a kol. 15 trzeba ująć ręcznie. Komunikat
+    wraca w odpowiedzi bez HX-Refresh (przeładowanie zgubiłoby go)."""
+    _przygotuj(ustawienia, baza_ksiegowa)
+    kpir_zamkniecie.zamknij_miesiac(baza_ksiegowa, "2026-11")
+    baza_ksiegowa.commit()
+    kpir_przed = baza_ksiegowa.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0]
+
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dra-rca-platnika/wplata",
+        token=TOKEN_2,
+        okres=OKRES,
+        data_wplaty="2027-01-20",
+        kwota_wplaty="4876,67",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert "miesiąc 2026-11 jest zamknięty, wpis trzeba ująć ręcznie" in tekst_strony(odp)
+    assert _liczba_wplat_platnika(baza_ksiegowa) == 1
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == kpir_przed
+
+
+@pokrywa_mutacje("zaplac_skladki_platnika")
+def test_odmowa_wplaty_zwalnia_token_a_poprawiony_formularz_zapisuje_sie_tym_samym_tokenem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Kwota 0,00 to odmowa przed zapisem: token wraca do puli, więc poprawiony formularz wysłany tym samym tokenem
+    się zapisuje. Bez zwolnienia poprawka dostałaby blokadę zmienionych danych (409)."""
+    _przygotuj(ustawienia, baza_ksiegowa)
+    pola = {"okres": OKRES, "data_wplaty": "2027-01-20"}
+
+    odmowa = _post(klient, csrf_sesji, "/dra-rca-platnika/wplata", token=TOKEN_2, kwota_wplaty="0,00", **pola)
+    assert odmowa.status_code == 200, odmowa.text
+    assert 'class="blad"' in odmowa.text
+    assert _liczba_wplat_platnika(baza_ksiegowa) == 0
+
+    poprawka = _post(klient, csrf_sesji, "/dra-rca-platnika/wplata", token=TOKEN_2, kwota_wplaty="4876,67", **pola)
+    assert poprawka.status_code == 200, poprawka.text
+    assert "zapisana" in tekst_strony(poprawka)
+    assert _liczba_wplat_platnika(baza_ksiegowa) == 1
 
 
 # --- C225#4 (r5): oznaczenie ręczne wynagrodzenia płatnika na stronie DRA i RCA ---

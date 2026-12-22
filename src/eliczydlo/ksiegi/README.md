@@ -44,6 +44,14 @@ Jednoosobowa działalność prowadzi KPiR i tego modułu nie używa.
   Wiersz poleceń `ksiegi okres otworz`, `ksiegi zamknij` i `ksiegi wynik-rozlicz` woła te same funkcje.
 - Zamknięcie okresu jest na liście potwierdzeń `klienci/zdalne.py`, bo pieczęć i blokada są nieodwracalne.
 
+## Koniec okresu w połowie miesiąca
+
+Rok obrotowy kończy się ostatnim dniem miesiąca. Okres, który kończy się wcześniej, wymaga przyczyny
+zamknięcia ksiąg z `PODSTAWY_ZAMKNIECIA` (art. 12 ust. 2 pkt 2–6 UoR, art. 8 ust. 6 CIT): kolumna
+`okres_obrotowy.podstawa_zamkniecia` (migracja 0338), zapisana też w dzienniku zdarzeń. Bez niej odmawia
+`ksiegi.okres_koniec_nie_na_koncu_miesiaca`. Otwarcie likwidacji zamyka księgi osobną drogą
+(`zamkniecie_znane`, `uslugi/likwidacja.py`).
+
 ## Różnica kursowa przy zapłacie zobowiązania (art. 15a CIT)
 
 Faktura zakupu w walucie obcej wchodzi do ksiąg w złotych po kursie NBP z dnia

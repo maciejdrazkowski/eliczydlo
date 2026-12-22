@@ -31,8 +31,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import decyzje_organu
 from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
@@ -380,6 +382,52 @@ def test_brak_pola_config_daje_pozycje_zablokowana(
     assert braki
     assert all(p.kategoria == "Zablokowane" for p in braki)
     assert all(p.zrodlo == "JPK" for p in braki)
+
+
+def _cfg_od(cfg: Konfiguracja, tmp_path: Path, poczatek: date) -> Konfiguracja:
+    """Ta sama konfiguracja z innym początkiem działalności, żeby miesiące sprzed pierwszego profilu weszły w zakres."""
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={**cfg.dane_surowe, "dzialalnosc": {"data_rozpoczecia": poczatek}},
+    )
+
+
+def test_miesiac_sprzed_pierwszego_profilu_daje_blokade_z_trescia_odmowy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, tmp_path: Path
+):
+    """Działalność od 1.06.2025, pierwszy profil od 1.01.2026 (fixture `conn`). Grudzień 2025 nie ma profilu, więc
+    odmowa `podatki.brak_profilu` staje się blokadą tego miesiąca z treścią odmowy. Pozostałe pozycje skrzynki
+    zostają, a źródło „Rozliczenie miesiąca” nie zgłasza błędu."""
+    wczesny = _cfg_od(cfg, tmp_path, date(2025, 6, 1))
+
+    wynik = skrzynka.skrzynka_pracy(wczesny, conn, dzisiaj=DZISIAJ, okres="2025-12")
+
+    assert wynik.bledy_zrodel == ()
+    blokady = [
+        p for p in wynik.pozycje if p.identyfikator.startswith("problem:2025-12:rozliczenie.brak_profilu")
+    ]
+    assert len(blokady) == 1
+    assert blokady[0].kategoria == "Zablokowane"
+    assert "Żaden profil podatkowy nie obejmuje dnia 2025-12-01" in blokady[0].naprawa
+    assert any(p.identyfikator == "automat:ksef-pull" for p in wynik.pozycje)
+    assert any(p.kategoria == "Terminy" for p in wynik.pozycje)
+
+
+def test_inny_podatki_error_nie_jest_polykany_przez_blokade_profilu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, tmp_path: Path, monkeypatch
+):
+    """Tylko odmowa `podatki.brak_profilu` zamienia się w blokadę. Każdy inny błąd profilu zostaje błędem źródła."""
+    wczesny = _cfg_od(cfg, tmp_path, date(2025, 6, 1))
+
+    def uszkodzony_profil(*_args, **_kwargs):
+        raise PodatkiError("Wiersz profilu jest uszkodzony.", kod="podatki.uszkodzony_profil")
+
+    monkeypatch.setattr(podatki_profil, "kod_urzedu_dla_okresu", uszkodzony_profil)
+
+    wynik = skrzynka.skrzynka_pracy(wczesny, conn, dzisiaj=DZISIAJ, okres="2025-12")
+
+    assert ("Rozliczenie miesiąca", "Wiersz profilu jest uszkodzony.") in wynik.bledy_zrodel
+    assert not [p for p in wynik.pozycje if "rozliczenie.brak_profilu" in p.identyfikator]
 
 
 def test_milczacy_automat_ksef_daje_pozycje(cfg: Konfiguracja, conn: sqlite3.Connection):
@@ -1237,3 +1285,36 @@ def test_bez_certyfikatu_zrodlo_zglasza_niesprawdzone_i_nie_czyta_sekretow(cfg: 
 
     (powod,) = [powod for nazwa, powod in wynik.bledy_zrodel if nazwa == "Certyfikat KSeF"]
     assert powod == skrzynka.POWOD_CERTYFIKAT_NIESPRAWDZONY
+
+
+def test_na_kopii_korekta_89b_zglasza_niepoliczona_zamiast_zniknac(cfg: Konfiguracja, conn):
+    """Kopia nie ma XML faktur zakupu, z których bierze się termin korekty art. 89b. Skrzynka czytana z kopii
+    nie liczy tej korekty i mówi to w `bledy_zrodel`, a nie milczy jak przy braku pliku na laptopie."""
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ, certyfikat_sprawdzony=False)
+
+    (powod,) = [powod for nazwa, powod in wynik.bledy_zrodel if nazwa == "Korekta art. 89b"]
+    assert powod == skrzynka.POWOD_KOREKTA_NIESPRAWDZONA
+    assert not [p for p in wynik.pozycje if p.identyfikator.startswith("korekta-89b:")]
+
+
+def test_zakup_bez_xml_na_kopii_nie_kladzie_skrzynki_a_pozostale_zrodla_sie_licza(cfg: Konfiguracja, conn, tmp_path):
+    """Reguła dla skrzynki z kopii: zakup, którego XML wpisany w bazie nie istnieje (tak jest na laptopie), nie
+    przerywa skrzynki. Źródło, które czyta XML, trafia do `bledy_zrodel` z nazwą i powodem, a pozostałe źródła
+    dalej zwracają wynik. Wynik to obiekt `Skrzynka`, a nie wyjątek."""
+    from eliczydlo.rejestr_vat import model as rv  # noqa: PLC0415 — test potrzebuje wpisu rejestru zakupu
+    from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu  # noqa: PLC0415
+
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(tmp_path / "brak.xml"), faktura))
+    conn.commit()
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 4, 15), certyfikat_sprawdzony=False)
+
+    assert isinstance(wynik, skrzynka.Skrzynka)
+    nazwy_bledow = {nazwa for nazwa, _ in wynik.bledy_zrodel}
+    assert "Certyfikat KSeF" in nazwy_bledow
+    assert "Korekta art. 89b" in nazwy_bledow
+    assert not [p for p in wynik.pozycje if p.identyfikator.startswith("korekta-89b:")]
+    assert wynik.liczniki[0][0] == "Wszystkie"

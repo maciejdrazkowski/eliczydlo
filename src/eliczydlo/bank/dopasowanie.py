@@ -1863,7 +1863,7 @@ def zaplaty_bez_daty_zlecenia(conn: sqlite3.Connection) -> tuple[ZaplataBezDatyZ
     ocena od tej daty zależy. Dopasowanie automatyczne i wpisy sprzed migracji 0319 zostawiają ją pustą, a bez niej
     zapłata nie jest oceniana (rachunek w wykazie, status VAT dostawcy, koszt), więc właściciel musi ją widzieć
     i uzupełnić (`ustaw_date_zlecenia`). Zwroty, zapłaty MPP i zapłaty, przy których data nie zmienia oceny, na liście
-    nie są (`_data_zlecenia_zmienia_ocene`). Nic nie zapisuje."""
+    nie są (`data_zlecenia_zmienia_ocene`). Nic nie zapisuje."""
     wiersze = conn.execute(
         "SELECT w.id, w.data_waluty, w.kwota, w.opis, w.faktura_zakupu_id, w.zaplata_mpp, "
         "f.data_wystawienia, f.art17_dostawa, f.kraj_dostawcy "
@@ -1879,7 +1879,7 @@ def zaplaty_bez_daty_zlecenia(conn: sqlite3.Connection) -> tuple[ZaplataBezDatyZ
             faktura_zakupu_id=w[4],
         )
         for w in wiersze
-        if _data_zlecenia_zmienia_ocene(
+        if data_zlecenia_zmienia_ocene(
             conn,
             kwota=_dec(w[2]),
             zaplata_mpp=w[5],
@@ -1891,7 +1891,7 @@ def zaplaty_bez_daty_zlecenia(conn: sqlite3.Connection) -> tuple[ZaplataBezDatyZ
     )
 
 
-def _data_zlecenia_zmienia_ocene(
+def data_zlecenia_zmienia_ocene(
     conn: sqlite3.Connection,
     *,
     kwota: Decimal,

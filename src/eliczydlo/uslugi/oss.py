@@ -150,8 +150,8 @@ def _iso_lub_brak(dzien: date | None) -> str | None:
 @dataclass(frozen=True)
 class ZmianaWiersza:
     """Wiersz rejestru VAT sprzedaży, którego zapisany stan nie zgadza się z tym, co zasilenie zapisze dla bieżących dat
-    rejestracji (kwoty K_xx, flagi, okres, netto OSS). `zamkniety` to powód, dla którego program go nie rusza (złożony JPK
-    albo VIU-DO, wysyłka bez wyniku); `None` znaczy, że przeliczy."""
+    rejestracji (kwoty K_xx, flagi, okres, netto OSS). `zamkniety` to powód, dla którego program go nie rusza (złożony JPK,
+    wysyłka bez wyniku, a przy zmianie dat także złożony VIU-DO); `None` znaczy, że przeliczy."""
 
     faktura_id: int
     numer: str
@@ -181,14 +181,19 @@ def _powod_viu_do(conn: sqlite3.Connection, dzien: date) -> str | None:
     return None
 
 
-def _powod_zamkniecia(conn: sqlite3.Connection, wiersz: sqlite3.Row) -> str | None:
-    """Dlaczego wiersz nie przelicza się sam: złożono JPK, który go niesie, albo złożono VIU-DO za kwartał sprzedaży.
+def _powod_zamkniecia(conn: sqlite3.Connection, wiersz: sqlite3.Row, *, z_viu_do: bool) -> str | None:
+    """Dlaczego wiersz nie przelicza się sam: złożono JPK, który go niesie, albo wysyłka JPK nie ma wyniku. Przy zmianie
+    dat rejestracji dochodzi jeszcze VIU-DO za kwartał sprzedaży: zmiana dat zmienia procedurę, a VIU-DO liczy się z
+    faktur, więc zmiana wiersza rejestru zmieniłaby złożoną deklarację. Przeliczenie wiersza VIU-DO nie rusza.
     Daty sprzedaży są w fakturze, nie w wierszu rejestru."""
+    powod = rv_model.powod_zamkniecia_okresu(conn, wiersz["okres"])
+    if powod is not None or not z_viu_do:
+        return powod
     daty = conn.execute(
         "SELECT data_sprzedazy, data_wystawienia FROM faktura_sprzedazy WHERE id = ?", (wiersz["faktura_sprzedazy_id"],)
     ).fetchone()
     dzien = date.fromisoformat(daty[0] or daty[1])
-    return rv_model.powod_zamkniecia_okresu(conn, wiersz["okres"]) or _powod_viu_do(conn, dzien)
+    return _powod_viu_do(conn, dzien)
 
 
 #: Kolumny rozliczenia wiersza poza K_xx, po których porównuje się zapisany wiersz z zasileniem.
@@ -249,7 +254,9 @@ def _snapshot(conn: sqlite3.Connection) -> dict[int, tuple[sqlite3.Row, dict[str
     }
 
 
-def _zmiana(conn: sqlite3.Connection, wiersz: sqlite3.Row, wynik: dict[str, object] | None) -> ZmianaWiersza:
+def _zmiana(
+    conn: sqlite3.Connection, wiersz: sqlite3.Row, wynik: dict[str, object] | None, *, z_viu_do: bool
+) -> ZmianaWiersza:
     """Zmiana wiersza: flagi przed i po oraz powód zamknięcia. Gdy zasilenie po zmianie nie wychodzi, flaga po zostaje
     z wiersza, a takiego wiersza nie przelicza się wcale (wołający odmawia)."""
     return ZmianaWiersza(
@@ -258,7 +265,7 @@ def _zmiana(conn: sqlite3.Connection, wiersz: sqlite3.Row, wynik: dict[str, obje
         okres=wiersz["okres"],
         oss_procedura_przed=bool(wiersz["oss_procedura"]),
         oss_procedura_po=bool(wynik["oss_procedura"]) if wynik is not None else bool(wiersz["oss_procedura"]),
-        zamkniety=_powod_zamkniecia(conn, wiersz),
+        zamkniety=_powod_zamkniecia(conn, wiersz, z_viu_do=z_viu_do),
     )
 
 
@@ -275,7 +282,7 @@ def plan_przeliczenia(conn: sqlite3.Connection) -> tuple[ZmianaWiersza, ...]:
         wynik, blad = _wynik_wiersza(conn, wiersz)
         if blad is None and wynik is not None and not _rozni_sie(wiersz, wynik):
             continue
-        zmiana = _zmiana(conn, wiersz, wynik)
+        zmiana = _zmiana(conn, wiersz, wynik, z_viu_do=False)
         zmiany.append(
             zmiana if blad is None else replace(zmiana, zamkniety=f"nie da się przeliczyć: {blad}")
         )
@@ -331,7 +338,7 @@ def _przelicz_po_zmianie_dat(
             + "; ".join(niezasilalne),
             kod="oss.wiersz_nie_do_przeliczenia",
         )
-    zmiany = [(_zmiana(conn, wiersz, wynik), wiersz) for wiersz, wynik, _ in zmienione]
+    zmiany = [(_zmiana(conn, wiersz, wynik, z_viu_do=True), wiersz) for wiersz, wynik, _ in zmienione]
     zamkniete = [zmiana for zmiana, _ in zmiany if zmiana.zamkniety is not None]
     if zamkniete and not potwierdzone:
         opisy = "; ".join(f"{z.numer} ({z.zamkniety})" for z in zamkniete)

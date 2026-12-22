@@ -62,6 +62,8 @@ _KURS_PIT_30_12 = KursNbp(
 
 def _abonament(*, kurs_pit: KursNbp | None) -> DaneFaktury:
     return DaneFaktury(
+        jst=False,
+        gv=False,
         numer="FV/2026/9",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 12, 31),
@@ -88,6 +90,8 @@ def test_abonament_bez_kursu_kpir_po_koncu_okresu_to_odmowa():
     # Ten sam abonament, ale wystawiony już po dniu przychodu: kurs KPiR musi być od razu.
     with pytest.raises(ValueError, match="dwóch kursów"):
         DaneFaktury(
+            jst=False,
+            gv=False,
             numer="FV/2026/10",
             data_wystawienia=date(2027, 1, 5),
             data_sprzedazy=date(2026, 12, 31),
@@ -106,6 +110,8 @@ def test_abonament_bez_kursu_kpir_po_koncu_okresu_to_odmowa():
 def test_kurs_pit_z_innej_tabeli_niz_dzien_przychodu_to_odmowa():
     with pytest.raises(ValueError, match="30.12.2026"):
         DaneFaktury(
+            jst=False,
+            gv=False,
             numer="FV/2026/11",
             data_wystawienia=date(2026, 8, 25),
             data_sprzedazy=date(2026, 12, 31),

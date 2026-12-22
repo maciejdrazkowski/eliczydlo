@@ -48,7 +48,10 @@ _IBAN = "PL61109010140000071219812874"
 _KLUCZ_IBAN = "61109010140000071219812874"
 _BILANS = _KONIEC
 _ODWROCENIE = date(2028, 1, 1)
-_KONTO_DOSTAWCY = ksiegi_rozrachunki.numer_analityczny("210", NIP_TESTOWY)
+# Dostawca to sprzedawca z faktury (`_faktura_zakupu_eur`), nie nabywca. Zakup i zapłata księgują
+# rozrachunek na koncie dostawcy, więc NIP-em konta jest NIP sprzedawcy, a nie NIP spółki.
+_NIP_DOSTAWCY = "1111111111"
+_KONTO_DOSTAWCY = ksiegi_rozrachunki.numer_analityczny("210", _NIP_DOSTAWCY)
 
 
 def _kurs(kurs: str) -> WynikKursu:
@@ -292,7 +295,7 @@ def test_zaplata_czesciowa_wyceniana_tylko_od_reszty(spolka) -> None:
         data_operacji=date(2027, 6, 1),
         data_zaksiegowania=date(2027, 6, 1),
         opis="Częściowa zapłata FZ WYC/2027",
-        nip=NIP_TESTOWY,
+        nip=_NIP_DOSTAWCY,
     )
     ksiegi_rozrachunki.rozlicz(
         conn,
@@ -323,7 +326,7 @@ def test_kwota_otwarta_w_walucie_przy_zaplacie_czesciowej() -> None:
         dekret_id=1,
         numer_dekretu=1,
         konto_numer=_KONTO_DOSTAWCY,
-        kontrahent_nip=NIP_TESTOWY,
+        kontrahent_nip=_NIP_DOSTAWCY,
         rodzaj="zobowiazanie",
         data_operacji=_WYSTAWIENIE,
         termin=_TERMIN,
@@ -418,7 +421,7 @@ def test_zaplata_po_wycenie_z_data_przed_bilansem_zmienia_reszte_i_zamkniecie_od
         data_operacji=date(2027, 6, 1),
         data_zaksiegowania=date(2027, 6, 1),
         opis="Zapłata częściowa FZ WYC/2027 po wycenie",
-        nip=NIP_TESTOWY,
+        nip=_NIP_DOSTAWCY,
     )
     ksiegi_rozrachunki.rozlicz(
         conn,
@@ -563,6 +566,44 @@ def test_brak_okresu_od_dnia_po_bilansie_odmawia_przed_zapisem(spolka) -> None:
 
     assert blad.value.kod == "ksiegi.wycena_brak_okresu_nastepnego"
     assert _wyceny(conn) == []
+
+
+def test_okresu_z_wycena_bez_roznicy_nie_da_sie_poprawic_ani_usunac(spolka) -> None:
+    """Wycena bez różnicy nie ma dekretów ani klucza do okresu, a należy do niego przez dzień bilansowy. Kurs 4,30 to
+    kurs faktury, więc 1000 EUR to 4300,00 zł i różnica 0. Okres 2028 nie ma żadnego dekretu: bez liczenia wyceny
+    dałby się usunąć albo skrócić, a wycena zostałaby na dzień 31.12.2028 bez okresu."""
+    cfg, conn = spolka
+    _zadekretuj(cfg, conn)
+    _dodaj_okres_2028(conn)
+    okres_2029 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres 2029"), nazwa="2029",
+        data_od=date(2029, 1, 1), data_do=date(2029, 12, 31),
+    )
+    okres = ksiegi_model.okres_dla_daty(conn, date(2028, 12, 31))
+    assert okres is not None
+    wycena = uslugi_ksiegi.wycen_zobowiazania_walutowe(
+        conn, kontekst=kontekst_testowy("wycena 2028"), okres_id=okres.id, pobierz_kurs=_pobierz("4.30")
+    ).wyceny[0]
+    assert (wycena.roznica, wycena.dekret_wyceny_id) == (Decimal("0.00"), None)
+    # 2029 nie ma żadnych wierszy, więc znika i 2028 zostaje ostatnim okresem.
+    uslugi_ksiegi.usun_okres_obrotowy(conn, kontekst=kontekst_testowy("usunięcie 2029"), okres_id=okres_2029)
+
+    with pytest.raises(KsiegiError) as poprawa:
+        uslugi_ksiegi.popraw_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres.id,
+            nazwa="2028", data_od=date(2028, 1, 1), data_do=date(2028, 11, 30),
+        )
+    with pytest.raises(KsiegiError) as usuniecie:
+        uslugi_ksiegi.usun_okres_obrotowy(conn, kontekst=kontekst_testowy("usunięcie"), okres_id=okres.id)
+
+    for blad in (poprawa, usuniecie):
+        assert blad.value.kod == "ksiegi.okres_ma_powiazania"
+        assert "wycena_zobowiazania (1)" in str(blad.value)
+    assert ksiegi_model.okres_po_id(conn, okres.id).data_do == date(2028, 12, 31)
+    # Po cofnięciu wyceny okres nie ma już wierszy i daje się usunąć.
+    uslugi_ksiegi.cofnij_wycene_zobowiazania(conn, kontekst=kontekst_testowy("cofnięcie"), wycena_id=wycena.id)
+    uslugi_ksiegi.usun_okres_obrotowy(conn, kontekst=kontekst_testowy("usunięcie"), okres_id=okres.id)
+    assert ksiegi_model.okres_dla_daty(conn, date(2028, 12, 31)) is None
 
 
 def test_kurs_obowiazujacy_w_niedziele_bierze_ostatnia_wczesniejsza_tabele(monkeypatch) -> None:

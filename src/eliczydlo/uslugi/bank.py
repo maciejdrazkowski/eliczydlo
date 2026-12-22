@@ -328,8 +328,8 @@ def zatwierdz_dopasowanie(
             kurs_platnosci=kurs_platnosci,
             zaplata_mpp=zaplata_mpp,
             kwota_waluty=kwota_waluty,
-            data_zlecenia=data_zlecenia,
             roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
+            data_zlecenia=data_zlecenia,
         )
         uwagi = (
             bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, pozycja_id, faktura_id)

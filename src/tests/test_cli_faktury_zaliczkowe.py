@@ -28,6 +28,7 @@ _WSPOLNE = (
     "--adres-l1", "ul. Nabywcy 5",
     "--adres-l2", "00-002 Testowo",
     "--pozycja", "Projekt:1:szt:3000.00:23",
+    "--jst", "nie", "--gv", "nie",
     "--tryb-vat", "vat",
 )
 
@@ -153,6 +154,7 @@ def test_zaliczka_z_usluga_art19a_odmawia_przed_numerem(spolka, capsys, termin):
 
 
 _JDG_WSPOLNE = (
+    "--jst", "nie", "--gv", "nie",
     "--nip", "1111111111",
     "--nazwa", "Nabywca Testowy",
     "--adres-l1", "ul. Nabywcy 5",

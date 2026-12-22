@@ -306,3 +306,24 @@ def test_wiersze_kontrahentow_nie_miesza_rachunkow_roznych_kontrahentow(conn):
     wiersze = {w.nip: w for w in uslugi_kontrahenci.wiersze_kontrahentow(conn)}
     assert len(wiersze[_NIP_A].rachunki) == 1
     assert wiersze[_NIP_B].rachunki == ()
+
+
+def test_wiersze_kontrahentow_pokazuja_rachunek_sprawdzony_spoza_kartoteki(conn):
+    """Rachunek sprawdzony przy fakturze, której NIP nie ma w kartotece, dostaje wiersz bez nazwy. Bez tego
+    potwierdzony rachunek znika z ekranu, a w tej samej sekcji nie ma wiersza, z którego da się otworzyć historię."""
+    conn.execute(
+        "INSERT INTO weryfikacja_rachunku (nip, rachunek, rachunek_znormalizowany, data_sprawdzenia, przypisany, "
+        "request_id) VALUES ('1111111111', '61 1090 1014 0000 0712 1981 2874', '61109010140000071219812874', "
+        "'2026-08-20', 1, 'MF-SPOZA-KARTOTEKI')"
+    )
+    conn.commit()
+
+    (wiersz,) = uslugi_kontrahenci.wiersze_kontrahentow(conn)
+    (rachunek,) = wiersz.rachunki
+
+    assert (wiersz.nip, wiersz.nazwa) == ("1111111111", None)
+    assert (rachunek.rachunek, rachunek.stan, rachunek.data_sprawdzenia) == (
+        "61 1090 1014 0000 0712 1981 2874",
+        "zweryfikowany",
+        "2026-08-20",
+    )

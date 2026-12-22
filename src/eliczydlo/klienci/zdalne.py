@@ -85,10 +85,15 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "rozliczenia_rozrachunku",
         "wiekowanie_rozrachunkow",
         "dzien_dokumentacji_polityki",
+        # Okno „Rozrachunki…” czyta obie listy jednym odczytem: zdalnie wołany jest adapter, nie funkcja ekranu.
+        "rozrachunki_i_zapisy",
         "wyceny_zobowiazan",
         "dzien_obowiazku_importu",
         # Skrzynka bez połączenia z serwerem: te same pozycje z kopii, bez certyfikatu KSeF (leży na serwerze).
         "pobierz_skrzynke_pracy_z_kopii",
+        # Pulpit bez połączenia: ten sam ekran z kopii laptopa. Zaległości VAT bez XML zakupu są zgłoszone z powodem.
+        "pobierz_dane_pulpitu_z_kopii",
+        "pobierz_zalegle_terminy",
         "liczba_miesiecy_okresu",
         "podsumuj_zaliczkowa_z_formularza",
         "lista_stop_wypadkowych",
@@ -111,8 +116,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "nieobecnosci_miesiaca_dra",
         "lista_list_plac_ze_stanem",
         "lista_pit11",
-        "plik_pit11",
         "stan_ryczaltu_dywidendy",
+        "wpis_dywidendy",
         "wpisy_wspolnikow",
         "zestawienie_ift1r",
         "lista_rezydencji_odbiorcow",
@@ -123,7 +128,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "faktury_zakupu_do_przyjecia_srodka",
         "opisz_danine",
         "pobierz_dane_danina_solidarnosciowa",
-        "pobierz_dane_okresu_jpk",
         "pobierz_zakupy_przed_utrata",
         "terminy_vat26_pojazdow",
         "lista_faktur_rr",
@@ -153,9 +157,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pokaz_ulgi_pit36",
         "lista_decyzji_organu",
         "lista_wnioskow_rachunek_vat",
-        "lista_obnizen_zobowiazania_vat",
         "stan_zer_jpk_kr_pd",
-        "pobierz_dane_platnosci",
         "pobierz_progi",
         "pit28_ryczalt_roku",
         "zaliczka_ryczalt_miesiaca",
@@ -175,9 +177,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "podstawa_zaliczek_uproszczonych",
         "lista_zaplat_kasowych",
         "pobierz_dane_profili_ubezpieczeniowych",
-        "pobierz_dane_pulpitu",
         "pobierz_dane_rozliczenia_rocznego",
-        "pobierz_dane_kwartalu_v7k",
         "pobierz_dane_skladki_zdrowotnej",
         "pobierz_skladke_zdrowotnej_wspolnika",
         "lista_okresow_wspolnika",
@@ -193,14 +193,14 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_ewidencje_ryczalt",
         "pobierz_ewidencje_wplat",
         "pobierz_faktury_do_sprawdzenia_rachunku",
+        # Lista zapłat bez rachunku do cofnięcia (okno i strona) czyta kopię bazy; cofnięcie to zapis w `ZAPISY`.
+        "pobierz_faktury_z_zaplata_bez_rachunku",
         "pobierz_faktury_sprzedazy",
         "pobierz_faktury_zakupu",
-        "pobierz_gotowosc_roku",
         "pobierz_historie_cit",
         "pobierz_historie_profilu_podatkowego",
         "pobierz_historie_ubezpieczenia",
         "pobierz_historie_weryfikacji_rachunku",
-        "pobierz_ile_odlozyc",
         "pobierz_import_historii",
         "pobierz_informacje_pit11",
         "komunikat_kosztu_faktury",
@@ -223,13 +223,10 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_plan_faktury",
         "pobierz_plany_faktur",
         "pobierz_polityke_rachunkowosci",
-        "pobierz_zalegle_terminy",
-        "pobierz_platnosci_miesiaca",
         "pobierz_podpowiedz_reguly_zakupu",
         "pobierz_podsumowanie",
         "pobierz_pozycje_remanentu",
         "pobierz_prog_uzasadnienia_korekty",
-        "pobierz_prognoze_gotowki",
         "pobierz_potwierdzenie_stawki_cit",
         "pobierz_profil_cit",
         "pobierz_propozycje_bankowe",
@@ -246,8 +243,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_sprawozdanie",
         "pobierz_srodki_trwale",
         "pobierz_wpisy_faktur_do_zbycia",
-        "pobierz_stan_rozliczenia_miesiaca",
-        "pobierz_stan_sme",
         "pobierz_status_vat_biezacy",
         "pobierz_kartoteke_vat_spolki",
         "pobierz_strone_historii",
@@ -257,9 +252,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_zrodla_wyliczen",
         "pobierz_wiersze_rachunkow",
         "pobierz_wpis_historii",
-        "pobierz_wyliczenia_miesiaca",
-        "pobierz_wysylki_miesiaca",
-        "pobierz_zestawienie_nalezne_wplacone",
         "pobierz_zwolnienie_sme",
         "pobierz_zlozenia_miesiaca",
         "miesiac_naleznosci_dla_dra",
@@ -268,7 +260,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "podglad_jpk_z_bajtow",
         "podglad_upo_z_bajtow",
         "porownaj_duplikat_dokumentow",
-        "przygotuj_wezwanie_do_zaplaty",
         "rok_kwoty_autoryzujacej_edeklaracji",
         "uzgodnij_kpir_jpk",
         "wydruk_kontrolny_dra_kedu",
@@ -309,6 +300,14 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
         "podglad_upo_wysylki",
+        # PIT-11 leży w `biezace/<rok>/pit11` na serwerze; kopia laptopa tego katalogu nie ma.
+        "plik_pit11",
+        # Wezwanie czyta dane faktury z jej XML, a ten plik leży na serwerze; kopia laptopa go nie ma.
+        "przygotuj_wezwanie_do_zaplaty",
+        # Korekta nabywcy (art. 89b) bierze termin z XML faktury zakupu, a ten plik leży pod ścieżką serwera.
+        # Na kopii laptopa korekta by znikała po cichu, więc dane JPK czyta serwer, tak jak sam plik JPK.
+        "pobierz_dane_okresu_jpk",
+        "pobierz_dane_kwartalu_v7k",
         # Podsumowanie zamknięcia niesie artefakty (JPK, eksport KPiR), a `gotowy` sprawdza dysk serwera,
         # gdzie te pliki leżą; kopia laptopa ich nie ma, więc odczyt idzie na serwer.
         "pobierz_podsumowanie_zamkniecia",
@@ -320,6 +319,20 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         # więc policzona lokalnie skrzynka ukrywałaby wygasający certyfikat zamiast go pokazać.
         # Bez połączenia okno woła `pobierz_skrzynke_pracy_z_kopii`, który to źródło zgłasza jako niesprawdzone.
         "pobierz_skrzynke_pracy",
+        # Odczyty, które przez `zbierz` i korekty art. 89b czytają XML faktur. Na kopii laptopa tych plików nie ma,
+        # więc odczyt tam odmawia albo po cichu gubi kwotę. Liczy je serwer.
+        "pobierz_wyliczenia_miesiaca",
+        "pobierz_platnosci_miesiaca",
+        "pobierz_stan_rozliczenia_miesiaca",
+        "pobierz_wysylki_miesiaca",
+        "pobierz_gotowosc_roku",
+        "pobierz_prognoze_gotowki",
+        "pobierz_ile_odlozyc",
+        "pobierz_zestawienie_nalezne_wplacone",
+        "pobierz_dane_platnosci",
+        "pobierz_dane_pulpitu",
+        "pobierz_stan_sme",
+        "lista_obnizen_zobowiazania_vat",
     }
 )
 
@@ -333,6 +346,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "stornuj_dekret",
     "uzupelnij_dowod_dekretu",
     "wprowadz_bilans_otwarcia",
+    "otworz_rozrachunek",
     "ustal_stawke_amortyzacji_bilansowej",
     "zasiej_plan_kont",
     "potwierdz_zerowa_sprzedaz_vat",
@@ -355,6 +369,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "cit8e_estonski",
     "dodaj_podstawe_estonski",
     "usun_podstawe_estonski",
+    "cofnij_dywidende",
     "zapisz_dywidende",
     "zapisz_odsetki_wspolnika",
     "usun_wpis_wspolnika",
@@ -552,6 +567,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_szablon_cykliczny",
     "zatrzymaj_szablon_cykliczny",
     "wznow_szablon_cykliczny",
+    "ustaw_znaczniki_szablonu_cyklicznego",
     "odepnij_zastepowana_od_szkicu",
     "dodaj_wyposazenie",
     "dodaj_umowe",
@@ -629,6 +645,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustal_osobe_odpowiedzialna",
     "ustal_polityke_rachunkowosci",
     "otworz_okres_obrotowy",
+    "popraw_okres_obrotowy",
+    "usun_okres_obrotowy",
     "rozlicz_wynik_finansowy",
     "zamknij_okres",
     "wycen_zobowiazania_walutowe",
@@ -674,6 +692,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "potwierdz_brak_sprzedazy_ioss",
     "cofnij_brak_sprzedazy_ioss",
     "zapisz_zaplate_bez_rachunku",
+    "cofnij_zaplate_bez_rachunku",
     "zapisz_zawiadomienie_zaw_nr",
     "zapisz_wnt_ue",
     "zapisz_import_ue",
@@ -745,6 +764,7 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "wykonaj_ksef_pull": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     # Dosyłka faktur offline: klienta KSeF dokłada serwer, tak jak przy wystawieniu; wysyłka jest nieodwracalna (lista niżej).
     "wykonaj_ksef_dosylke": OpisZapisu(dokladane_na_serwerze=("http",)),
+    "ponow_wysylke_zapisanej": OpisZapisu(dokladane_na_serwerze=("http",)),
     # Identyfikator zbiorczy KSeF: wysyłka do KSeF, więc klienta HTTP dokłada serwer (jak przy dosyłce).
     "wykonaj_ksef_identyfikator_zbiorczy": OpisZapisu(dokladane_na_serwerze=("http",)),
     # Wniosek o certyfikat KSeF: siec jak pull i wysylka wychodzi z serwera,
@@ -835,7 +855,7 @@ ZAPISY: Mapping[str, OpisZapisu] = MappingProxyType(
 #: Zapisy o skutku nieodwracalnym albo wychodzącym poza księgę: wysyłka
 #: dokumentu do KSeF (wystawienie z wysyłką, dosyłka, korekta), wznowienie planu
 #: (księgi dokanczane po wysyłce), wysyłka JPK do
-#: bramki, zamknięcie miesiąca, roku i okresu obrotowego spółki, ręczne rozstrzygnięcie próby KSeF,
+#: bramki, zamknięcie miesiąca, roku i okresu obrotowego spółki, usunięcie okresu obrotowego, ręczne rozstrzygnięcie próby KSeF,
 #: wysyłka faktury e-mailem do kontrahenta i podsumowania miesiąca mailem.
 #: Potwierdzenia tych kroków żyją w dialogach okna, więc wykonawca przyjmie je
 #: tylko z jawnym potwierdzeniem w żądaniu.
@@ -845,6 +865,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "wystaw_fakture_z_planu",
         "wznow_plan_faktury",
         "wykonaj_ksef_dosylke",
+        "ponow_wysylke_zapisanej",
         "wykonaj_ksef_identyfikator_zbiorczy",
         "wyslij_jpk_v7k",
         "wystaw_zaliczke_z_formularza",
@@ -853,6 +874,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zamknij_miesiac",
         "zamknij_rok",
         "zamknij_okres",
+        "usun_okres_obrotowy",
         "wycen_zobowiazania_walutowe",
         "cofnij_wycene_zobowiazania",
         "rozstrzygnij_probe_ksef_recznie",
@@ -880,6 +902,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "storno_raportu_kasy",
         # Cofnięcie zapłaty kasowej usuwa wiersz VAT z kwotą, od której liczy się JPK, więc potwierdza się je przed zapisem.
         "cofnij_zaplate_kasowa",
+        # Cofnięcie zapłaty gotówką zmienia koszt w KPiR i zapis dziennika, więc potwierdza się je przed zapisem.
+        "cofnij_zaplate_bez_rachunku",
         # Wycofanie czynności PCC usuwa wpis z rejestru i pozycję w skrzynce, więc potwierdza się je przed zapisem.
         "wycofaj_czynnosc_cywilnoprawna",
         # Wycofanie remanentu miesięcznego usuwa stan z łańcucha różnic roku, więc potwierdza się je przed zapisem.

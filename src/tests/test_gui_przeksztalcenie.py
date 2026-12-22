@@ -219,13 +219,13 @@ def test_wykaz_ze_skladnikiem_pokazuje_pozycje_i_przyciski_wracaja(
 def test_po_odmowie_spisu_przeksztalcenia_dialog_wraca_z_pozycjami(
     qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
 ):
-    # Jak w sekcji zakończenia (C120#4): usługa odrzuca pozycję z przecinkiem w ilości. Kolejne otwarcie dialogu ma
-    # wpisane wiersze, a po przyjęciu spisu następne otwarcie jest puste.
+    # Jak w sekcji zakończenia (C120#4): usługa odrzuca pozycję z ilością, która nie jest liczbą.
+    # Kolejne otwarcie dialogu ma wpisane wiersze, a po przyjęciu spisu następne otwarcie jest puste.
     cfg, watek = uruchom_watek(z_wpisem=True, z_remanentem_poczatkowym=True)
     ekran = _ekran(qtbot, cfg, watek)
     _czekaj_na_stan(qtbot, pomost_zadan, ekran)
     sekcja = ekran._przeksztalcenie
-    wpisane = "Towar:2,5:kg:4:23:oba"
+    wpisane = "Towar:dwa:kg:4:23:oba"
     otwarte: list[ekran_zakonczenia._DialogSpisu] = []
     odpowiedzi = iter([QDialog.DialogCode.Accepted, QDialog.DialogCode.Accepted, QDialog.DialogCode.Rejected])
 

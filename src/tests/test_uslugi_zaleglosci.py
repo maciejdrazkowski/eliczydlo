@@ -1996,3 +1996,32 @@ def test_vat_kwartalny_za_marzec_jest_raz_po_koncu(tmp_path, baza, monkeypatch):
 
     vat = [(z.okres, z.brakuje) for z in wynik.pozycje if z.obowiazek == "VAT (kwartał)"]
     assert vat == [("2026-03", Decimal("500"))]
+
+
+def _zakup_z_vat_bez_xml(conn, sciezka: str) -> int:
+    """Zakup 1000 + VAT 230 w 01.2027 z pełnym prawem do odliczenia i ścieżką XML, której plik nie istnieje.
+    Taki zakup na kopii laptopa nie ma terminu, więc `korekty_vat` daje mu pozycję `brak_xml`."""
+    from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu  # noqa: PLC0415 — ta sama fabryka co w korektach
+    from eliczydlo.rejestr_vat import model as rv  # noqa: PLC0415
+
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (sciezka, faktura))
+    conn.commit()
+    return faktura
+
+
+def test_zaleglosci_z_kopii_nie_licza_wplaty_vat_gdy_brak_xml_zakupu(tmp_path, conn):
+    """Na kopii laptopa (`z_kopii=True`) zakup bez XML daje zaniżony P_51: K_46 nie jest policzony. Wpłata VAT okresu
+    idzie więc do `nie_sprawdzono` z powodem (obowiązek „wpłata VAT”, zdanie o K_46), a nie do kwoty do zapłaty.
+    Liczby ręcznie: zakup 230 zł VAT w 01.2027 z pełnym prawem do odliczenia, XML wpisany w bazie, pliku nie ma."""
+    cfg = _cfg(tmp_path, status_vat="czynny")
+    _profil_vat(conn, od=date(2026, 7, 14), do=None, status_vat="czynny")
+    _zakup_z_vat_bez_xml(conn, str(tmp_path / "brak-faktury.xml"))
+
+    z_kopii = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 26), z_kopii=True)
+
+    wplata_vat = [n for n in z_kopii.nie_sprawdzono if n.obowiazek == "wpłata VAT" and n.okres == "2027-01"]
+    assert wplata_vat, "wpłata VAT okresu z brakującym XML zakupu ma być w nie_sprawdzono"
+    assert "K_46" in wplata_vat[0].powod
+    assert not [p for p in z_kopii.pozycje if p.obowiazek == "VAT" and p.okres == "2027-01"]

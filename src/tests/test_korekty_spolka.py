@@ -123,6 +123,8 @@ def _wystaw_zal(cfg, conn, ksef, kwota: str):
 
 def _fv_spolki(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False,
+        gv=False,
         numer=numer,
         data_wystawienia=date(2027, 3, 10),
         data_sprzedazy=date(2027, 3, 10),

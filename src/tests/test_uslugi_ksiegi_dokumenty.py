@@ -1692,6 +1692,7 @@ def _zbuduj_dane(
     numer: str, *, data_sprzedazy: date = _SPRZEDAZ, data_wystawienia: date = _SPRZEDAZ
 ) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=data_wystawienia,
         data_sprzedazy=data_sprzedazy,
@@ -3261,9 +3262,12 @@ def test_reczny_dekret_korekty_odmawia_zamiast_sprzedazy_na_pelne_kwoty(
     Bez poprawki dekret powstaje, więc test jest czerwony."""
     cfg, conn = spolka
     pierwotna_id = _wstaw_fakture_sprzedazy(conn)
-    korekta_id = _wstaw_fakture_sprzedazy(conn, numer="FK/2027/1")
+    # FV/2027/1 zajmuje pierwotna (UNIQUE seria, rok, nr_w_roku), więc korekta wchodzi jako FV/2027/2,
+    # a UPDATE nadaje jej seryjny numer FK/2027/1.
+    korekta_id = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/2")
     conn.execute(
-        "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1 WHERE id = ?",
+        "UPDATE faktura_sprzedazy SET seria = 'FK', numer = 'FK/2027/1', nr_w_roku = 1, "
+        "koryguje_fakture_id = ?, typ_korekty = 1 WHERE id = ?",
         (pierwotna_id, korekta_id),
     )
     conn.commit()

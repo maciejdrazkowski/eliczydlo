@@ -59,7 +59,7 @@ def _wystaw_offline24(plik: Path, data: str, *dodatkowe: str) -> int:
         "--adres-l2", "00-002 Kraków",
         "--nip", "1111111111",
         "--pozycja", "Usługa:1:szt:1000,00:23",
-        "--tryb-vat", "vat",
+        "--jst", "nie", "--gv", "nie", "--tryb-vat", "vat",
         "--tryb", "offline",
         "--termin", "2027-03-19",
         *dodatkowe,

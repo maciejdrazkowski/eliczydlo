@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
@@ -35,6 +35,7 @@ from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_spolki_wspolnika
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zlozenia import model as zlozenia_model
 
 
 @dataclass(frozen=True)
@@ -202,6 +203,7 @@ def _pomniejszenie_estonskie(
     rodzaj: str,
     kwota_grosze: int,
     uchwala: date,
+    rok_obrotowy: int,
     data_wyplaty: date,
     podzial_id: int | None,
     udzial: Decimal | None,
@@ -267,7 +269,8 @@ def _pomniejszenie_estonskie(
             kod="dywidenda.podzial_udzial_razem",
         )
     wiersz = conn.execute(
-        "SELECT rodzaj, data, kwota_grosze, ryczalt_grosze FROM estonski_podstawa WHERE id = ?", (podzial_id,)
+        "SELECT rodzaj, data, kwota_grosze, ryczalt_grosze, rok_zysku FROM estonski_podstawa WHERE id = ?",
+        (podzial_id,),
     ).fetchone()
     if wiersz is None or wiersz[0] != "podzielony_zysk":
         raise NieprawidloweDaneError(f"Nie ma podziału zysku nr {podzial_id}.", kod="dywidenda.podzial")
@@ -276,6 +279,13 @@ def _pomniejszenie_estonskie(
         raise NieprawidloweDaneError(
             f"Uchwała z {uchwala.isoformat()} nie jest uchwałą podziału nr {podzial_id} z {data_uchwaly}.",
             kod="dywidenda.podzial_uchwala",
+        )
+    # Dywidenda wypłaca zysk roku obrotowego, z którego uchwalono podział: inny rok to inny zysk i inny limit.
+    if int(wiersz[4]) != rok_obrotowy:
+        raise NieprawidloweDaneError(
+            f"Dywidenda za rok obrotowy {rok_obrotowy} nie może pochodzić z podziału nr {podzial_id}, "
+            f"który dzieli zysk roku {wiersz[4]}.",
+            kod="dywidenda.podzial_rok",
         )
     wyplacone = int(conn.execute(
         "SELECT COALESCE(SUM(kwota_grosze), 0) FROM dywidenda WHERE podzial_id = ?", (podzial_id,)
@@ -510,6 +520,7 @@ def zapisz_dywidende(
         rodzaj=rodzaj,
         kwota_grosze=kwota_g,
         uchwala=uchwala,
+        rok_obrotowy=rok_obrotowy,
         data_wyplaty=dzien_wyplaty,
         podzial_id=podzial_id,
         udzial=udzial,
@@ -591,6 +602,12 @@ def zapisz_dywidende(
         pomniejszenie=Decimal(pomniejszenie_g) / 100,
         okres_opis=_zdanie_o_okresie(okres),
     )
+
+
+def wpis_dywidendy(cfg: Konfiguracja, conn: sqlite3.Connection, dywidenda_id: int) -> WpisWspolnika:
+    """Czysty odczyt wpisu o numerze z zapisu, żeby okno pokazało, co cofa. Brak wpisu to odmowa."""
+    wymagaj_spolki_wspolnika(cfg)
+    return _wpis(conn, "dywidenda", dywidenda_id)
 
 
 def zapisz_odsetki_wspolnika(
@@ -819,6 +836,18 @@ def wplaty_do_terminu(cfg: Konfiguracja, conn: sqlite3.Connection, *, od: date) 
     return _wpisy(conn, warunek="termin_wplaty >= ?", parametry=(od.isoformat(),))
 
 
+def _wpis(conn: sqlite3.Connection, tabela: str, wpis_id: int) -> WpisWspolnika:
+    """Wpis o numerze z rejestru `tabela` (klucz `_TABELE_WPISOW`). Brak to odmowa."""
+    znalezione = [w for w in _wpisy(conn, warunek="id = ?", parametry=(wpis_id,)) if w.tabela == tabela]
+    if not znalezione:
+        nazwa = "dywidendy" if tabela == "dywidenda" else "odsetek"
+        raise NieprawidloweDaneError(
+            f"Brak {nazwa} nr {wpis_id}. Listę wpisów pokazuje `place wyplaty-lista --rok RRRR`.",
+            kod="dywidenda.wpis_brak",
+        )
+    return znalezione[0]
+
+
 def usun_wpis(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -827,57 +856,74 @@ def usun_wpis(
     tabela: str,
     wpis_id: int,
 ) -> WpisWspolnika:
-    """Usuwa wpis wypłaty wspólnikowi i zapisuje w dzienniku dane, które były przed usunięciem.
+    """Usuwa (cofa) błędnie wpisaną dywidendę, zaliczkę albo odsetki (zły wspólnik, kwota albo dzień): kasuje
+    wiersz, a z nim jego podatek, pomniejszenie i udział w PIT-8AR i IFT-1R. Pełny stan wiersza zostaje w dzienniku.
+    Jedna droga dla `place cofnij-dywidende`, `place wyplata-usun`, okna i strony. Poprawienie wpisu to usunięcie
+    i zapisanie na nowo, bo zmiana kwoty przepisałaby podatek i pomniejszenie.
 
-    Odmowa, gdy wypłata przypada w zamkniętym miesiącu (usunięcie zmieniłoby podatek już rozliczony), i gdy
-    późniejszy wpis z tego samego podziału zysku liczy pomniejszenie od tego wpisu: najpierw usuwa się późniejsze.
-    Poprawienie wpisu to usunięcie i zapisanie na nowo, bo zmiana kwoty przepisałaby podatek i pomniejszenie."""
+    Odmowa, gdy wypłata przypada w zamkniętym miesiącu (usunięcie zmieniłoby podatek już rozliczony).
+
+    Odmowa, gdy wypłata weszła do złożonego PIT-8AR albo IFT-1R za rok wypłaty: program nie koryguje złożonej
+    deklaracji, a usunięcie wiersza przepisałoby ją po fakcie. Złożenie za inny rok tej wypłaty nie dotyczy.
+
+    Odmowa, gdy z tego samego podziału są późniejsze wpisy: ich pomniejszenie liczy się z tego wpisu (limit
+    od całego podziału sumuje wszystkich wspólników), więc usunięcie zostawiłoby je obcięte. Najpierw usuwa się
+    późniejsze, od ostatniego."""
     wymagaj_spolki_wspolnika(cfg)
     if tabela not in _TABELE_WPISOW:
         raise NieprawidloweDaneError(
             f"Nie ma wpisów w tabeli {tabela!r}: podaj dywidenda (także zaliczkę) albo odsetki.",
             kod="dywidenda.tabela",
         )
-    znalezione = [w for w in _wpisy(conn, warunek="id = ?", parametry=(wpis_id,)) if w.tabela == tabela]
-    if not znalezione:
-        raise NieprawidloweDaneError(
-            f"Nie ma wpisu {wpis_id} w rejestrze {tabela}. Listę pokazuje `place wyplaty-lista --rok RRRR`.",
-            kod="dywidenda.wpis_brak",
-        )
-    wpis = znalezione[0]
-    miesiac = wpis.data_wyplaty.strftime("%Y-%m")
-    if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac):
-        raise NieprawidloweDaneError(
-            f"Wypłata {wpis.wspolnik} z {wpis.data_wyplaty:%d.%m.%Y} przypada w zamkniętym miesiącu {miesiac}. "
-            "Usunięcie zmieniłoby podatek już rozliczony, więc wpis zostaje.\n"
-            "CO ZROBIĆ: cofnięcie możliwe po otwarciu okresu.",
-            kod="dywidenda.okres_zamkniety",
-        )
-    if wpis.podzial_id is not None:
-        pozniejsze = conn.execute(
-            "SELECT COUNT(*) FROM dywidenda WHERE podzial_id = ? AND id > ?", (wpis.podzial_id, wpis.id)
-        ).fetchone()[0]
-        if pozniejsze:
-            raise NieprawidloweDaneError(
-                f"Późniejsze wypłaty z podziału nr {wpis.podzial_id} liczą pomniejszenie od tego wpisu: "
-                f"usuń najpierw {pozniejsze} późniejszych wpisów z tego podziału.",
-                kod="dywidenda.podzial_uzyty",
-            )
     with operacja(conn, kontekst), transakcja(conn):
-        conn.execute(f"DELETE FROM {_TABELE_WPISOW[tabela]} WHERE id = ?", (wpis.id,))
+        wpis = _wpis(conn, tabela, wpis_id)
+        miesiac = wpis.data_wyplaty.strftime("%Y-%m")
+        if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac):
+            raise NieprawidloweDaneError(
+                f"Wypłata {wpis.wspolnik} z {wpis.data_wyplaty:%d.%m.%Y} przypada w zamkniętym miesiącu {miesiac}. "
+                "Usunięcie zmieniłoby podatek już rozliczony, więc wpis zostaje.\n"
+                "CO ZROBIĆ: cofnięcie możliwe po otwarciu okresu.",
+                kod="dywidenda.okres_zamkniety",
+            )
+        rok_wyplaty = str(wpis.data_wyplaty.year)
+        for warunek, nazwa in (
+            (zlozenia_model.WARUNEK_PIT8AR, "PIT-8AR"),
+            (zlozenia_model.WARUNEK_IFT1R, "IFT-1R"),
+        ):
+            if zlozenia_model.zlozono_warunkiem(conn, warunek, rok_wyplaty):
+                raise PodatkiError(
+                    f"Wpis nr {wpis.id} ({wpis.rodzaj}) wszedł do złożonego {nazwa} za {rok_wyplaty} r. "
+                    "Program nie koryguje złożonej deklaracji, więc wpisu nie cofa.",
+                    kod="dywidenda.zlozona_deklaracja",
+                )
+        if wpis.podzial_id is not None:
+            pozniejsze = [
+                int(r[0])
+                for r in conn.execute(
+                    "SELECT id FROM dywidenda WHERE podzial_id = ? AND id > ? ORDER BY id DESC",
+                    (wpis.podzial_id, wpis.id),
+                ).fetchall()
+            ]
+            if pozniejsze:
+                numery = ", ".join(str(n) for n in pozniejsze)
+                raise NieprawidloweDaneError(
+                    f"Dywidenda nr {wpis.id} z podziału nr {wpis.podzial_id} ma późniejsze wpisy z tego podziału: "
+                    f"nr {numery}. Ich pomniejszenie PIT liczy się od tego wpisu, więc cofnięcie zostawiłoby je "
+                    f"obcięte. Najpierw cofnij wpisy nr {numery}, od ostatniego, a potem nr {wpis.id}.",
+                    kod="dywidenda.podzial_uzyty",
+                )
+        nazwa_tabeli = _TABELE_WPISOW[tabela]
+        kursor = conn.execute(f"SELECT * FROM {nazwa_tabeli} WHERE id = ?", (wpis.id,))
+        # Cały wiersz sprzed usunięcia, a obok niego rodzaj i kwoty w złotych, jednakowo dla obu tabel.
+        dane_przed = dict(zip((k[0] for k in kursor.description), kursor.fetchone()))
+        dane_przed |= {"rodzaj": wpis.rodzaj, "kwota": str(wpis.kwota), "pit": str(wpis.pit)}
+        conn.execute(f"DELETE FROM {nazwa_tabeli} WHERE id = ?", (wpis.id,))
         dziennik.zapisz(
             conn,
             operacja="wyplata_wspolnika_usuniecie",
-            encja=_TABELE_WPISOW[tabela],
+            encja=nazwa_tabeli,
             encja_id=wpis.id,
-            dane_przed={
-                "rodzaj": wpis.rodzaj,
-                "wspolnik": wpis.wspolnik,
-                "data_wyplaty": wpis.data_wyplaty.isoformat(),
-                "kwota": str(wpis.kwota),
-                "pit": str(wpis.pit),
-                "termin_wplaty": wpis.termin_wplaty.isoformat(),
-                "podzial_id": wpis.podzial_id,
-            },
+            dane_przed=dane_przed,
+            dane_po=None,
         )
     return wpis

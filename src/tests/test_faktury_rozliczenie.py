@@ -80,6 +80,7 @@ def _podmiot(nip: str, nazwa: str) -> Podmiot:
 
 def _zal() -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer="ZAL/2026/1",
         data_wystawienia=date(2026, 3, 10),
         data_sprzedazy=_ZALICZKA.data_otrzymania,
@@ -112,6 +113,7 @@ def _roz(
             ZaliczkaRozliczana(numer="ZAL/2026/1", nr_ksef=_NR_KSEF_ZAL, zaliczka=_ZALICZKA),
         )
     return DaneFaktury(
+        jst=False, gv=False,
         numer="ROZ/2026/1",
         data_wystawienia=date(2026, 4, 30),
         data_sprzedazy=date(2026, 4, 30),
@@ -319,6 +321,7 @@ def _wystawiona_zaliczka(
         tmp_path,
         szkic.id,
         DaneFaktury(
+            jst=False, gv=False,
             numer=szkic.numer,
             data_wystawienia=date.fromisoformat(data_wystawienia),
             data_sprzedazy=zaliczka.data_otrzymania,
@@ -449,6 +452,7 @@ def test_roz_odejmuje_zaliczke_netto_i_vat_w_jej_stawce():
     8%: netto 307500,00 − 27777,78 = 279722,22, VAT 24600,00 − 2222,22 = 22377,78, brutto 302100,00.
     Razem brutto ROZ 307635,00, VAT ROZ 23412,78 = 25635,00 − 2222,22, czyli to, co ustawa każe odjąć."""
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="ROZ/2026/1",
         data_wystawienia=date(2026, 4, 30),
         data_sprzedazy=date(2026, 4, 30),
@@ -560,6 +564,7 @@ def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
     # Po korekcie rozliczenie jest dozwolone (odmowa z poprzednich wersji została zdjęta).
     faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zal_id,), nabywca_nip="5260250274")
     roz = DaneFaktury(
+        jst=False, gv=False,
         numer="ROZ/2026/1",
         data_wystawienia=date(2026, 4, 30),
         data_sprzedazy=date(2026, 4, 30),
@@ -802,6 +807,8 @@ def _roz_starej_reguly(conn, tmp_path: Path) -> int:
         "INSERT INTO rozliczenie_zaliczki (rozliczenie_id, zaliczka_id) VALUES (?, ?)", (roz.id, zal_id)
     )
     dane = DaneFaktury(
+        jst=False,
+        gv=False,
         numer=roz.numer,
         data_wystawienia=date(2026, 4, 30),
         data_sprzedazy=date(2026, 4, 30),

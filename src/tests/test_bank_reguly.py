@@ -1668,7 +1668,10 @@ def test_usuniecie_wplaty_za_miesiac_granicy_sprawdza_zeznanie_jej_okresu(cfg, c
     odmawia usunięcia. Wpłata wskazana okresowi 2026/2027 należy do roku 2026 i usuwa się bez względu na to zeznanie."""
     from eliczydlo.ksiegi import model as ksiegi_model
 
-    przed = ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 2, 14))
+    # Okres kończy się dniem przed otwarciem likwidacji, więc koniec w połowie miesiąca jest znany (zamknięcie ksiąg).
+    przed = ksiegi_model.otworz_okres(
+        conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 2, 14), zamkniecie_znane=True
+    )
     likwidacja = ksiegi_model.otworz_okres(
         conn, nazwa="likwidacja", data_od=date(2027, 2, 15), data_do=date(2027, 6, 30)
     )

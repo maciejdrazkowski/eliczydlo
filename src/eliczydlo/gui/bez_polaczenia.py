@@ -21,9 +21,11 @@ from PySide6.QtWidgets import QWidget
 from eliczydlo.bledy import OknoError
 from eliczydlo.gui.powloka import STAN_WYMAGA_UWAGI, Banner
 
-__all__ = ["BannerBezPolaczenia", "TYTUL_BEZ_POLACZENIA"]
+__all__ = ["BannerBezPolaczenia", "KOD_BRAK_POLACZENIA", "TYTUL_BEZ_POLACZENIA"]
 
 TYTUL_BEZ_POLACZENIA = "Wymaga połączenia z serwerem"
+#: Kod, jaki klient łącza niesie przy braku połączenia; inne błędy okna mają własne kody i zostają oknem błędu.
+KOD_BRAK_POLACZENIA = "okno.brak_polaczenia"
 
 _TRESC = "Te dane są tylko na serwerze, a okno pracuje bez połączenia, tylko do odczytu na zapisanej kopii."
 
@@ -41,7 +43,7 @@ class BannerBezPolaczenia(Banner):
         """Pokazuje banner, gdy odczyt ekranu padł na braku połączenia z
         serwerem, i zwraca `True` (ekran nie pokazuje wtedy okna błędu).
         Inny wyjątek zostawia banner bez zmian i zwraca `False`."""
-        if not isinstance(wyjatek, OknoError):
+        if not isinstance(wyjatek, OknoError) or wyjatek.kod != KOD_BRAK_POLACZENIA:
             return False
         self.show()
         return True

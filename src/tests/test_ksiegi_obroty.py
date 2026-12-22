@@ -194,9 +194,9 @@ def test_saldo_narastajace_jest_ciagiem_a_nie_zbiorem(
     conn: sqlite3.Connection, okres: model.OkresObrotowy
 ):
     """Każdy wiersz księgi ma saldo poprzedniego wiersza powiększone o
-    własną kwotę ze znakiem strony. To sprawdza PORZĄDEK, a nie tylko
-    wynik: przestawienie dwóch zapisów nie zmienia salda końcowego, ale
-    zmienia każdą liczbę pośrednią."""
+    owną kwotą ze znakiem strony. To sprawdza ciągłość salda, a nie porządek: oczekiwane
+    wylicza się z tych samych wierszy, więc przechodzi dla każdej kolejności. Porządek pilnuje
+    `test_zapisy_wchodza_w_ksiege_chronologicznie_a_nie_wedlug_numeru`."""
     _miesiac_obrotu(conn)
     ksiega = ksiega_glowna.ksiega_konta(conn, konto_numer="200", okres=okres)
 
@@ -208,6 +208,52 @@ def test_saldo_narastajace_jest_ciagiem_a_nie_zbiorem(
         assert wiersz.saldo_narastajaco == oczekiwane
         poprzednie = wiersz.saldo_narastajaco
     assert ksiega.saldo_koncowe == poprzednie
+
+
+def test_zapisy_wchodza_w_ksiege_chronologicznie_a_nie_wedlug_numeru(
+    conn: sqlite3.Connection, okres: model.OkresObrotowy
+):
+    """Zapisy na koncie idą w kolejności chronologicznej (UoR art. 15 ust. 2), nie w kolejności numerów
+    dekretów. Dekret z kwietnia zaksięgowany pierwszy dostaje numer 1, ale w księdze stoi po dwóch
+    marcowych. Ręcznie: 200 Wn 200,00 (5 marca, nr 2), 200 Ma 150,00 (20 marca, nr 3), 200 Wn 500,00
+    (10 kwietnia, nr 1). Salda narastające 200,00, 50,00 i 550,00. Wg numerów byłoby 500,00, 700,00, 550,00."""
+    _ksieguj(
+        conn,
+        date(2027, 4, 10),
+        "FV 2/2027 po terminie",
+        [
+            PozycjaDekretu("200", "Wn", Decimal("500.00")),
+            PozycjaDekretu("700", "Ma", Decimal("500.00")),
+        ],
+    )
+    _ksieguj(
+        conn,
+        date(2027, 3, 5),
+        "FZ 1/2027",
+        [
+            PozycjaDekretu("200", "Wn", Decimal("200.00")),
+            PozycjaDekretu("210", "Ma", Decimal("200.00")),
+        ],
+    )
+    _ksieguj(
+        conn,
+        date(2027, 3, 20),
+        "wpłata odbiorcy",
+        [
+            PozycjaDekretu("130", "Wn", Decimal("150.00")),
+            PozycjaDekretu("200", "Ma", Decimal("150.00")),
+        ],
+    )
+    ksiega = ksiega_glowna.ksiega_konta(conn, konto_numer="200", okres=okres)
+
+    assert [
+        (w.data_operacji, w.numer_dekretu, w.strona, w.saldo_narastajaco) for w in ksiega.wiersze
+    ] == [
+        (date(2027, 3, 5), 2, "Wn", Decimal("200.00")),
+        (date(2027, 3, 20), 3, "Ma", Decimal("50.00")),
+        (date(2027, 4, 10), 1, "Wn", Decimal("550.00")),
+    ]
+    assert ksiega.saldo_koncowe == Decimal("550.00")
 
 
 # --- kotwica 4: storno czerwone ZDEJMUJE obroty -----------------------

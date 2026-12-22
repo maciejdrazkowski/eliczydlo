@@ -201,12 +201,15 @@ def test_dopasowanie_z_pozycja_do_przejrzenia_zostaje_na_ekranie(klient, csrf_se
 @pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
 def test_dopasowanie_bez_pozycji_do_przejrzenia_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _rachunek_pl0(baza_ksiegowa)
-    _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/4")
-    _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/4 dziekuje")
+    faktura_id = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/4")
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/4 dziekuje")
     odp = klient.post("/bank/dopasuj", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
     assert odp.status_code == 200, odp.text
     assert "Dopasowano automatycznie: 1. Do ręcznego rozstrzygnięcia: 0." in tekst_strony(odp)
     assert odp.headers.get("HX-Refresh") == "true"
+    assert baza_ksiegowa.execute(
+        "SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+    ).fetchone()[0] == faktura_id
 
 
 @pokrywa_mutacje("zatwierdz_dopasowanie")
@@ -736,9 +739,9 @@ def test_zatwierdzenie_propozycji_tworzy_wplate_i_decyzje(klient, csrf_sesji, us
             (pozycja_id,),
         ).fetchone()
     ) == ("zatwierdzona", "podatek", "2026-11")
-    assert baza_ksiegowa.execute(
+    assert [tuple(r) for r in baza_ksiegowa.execute(
         "SELECT wplata_id FROM bank_propozycja_wplata WHERE pozycja_id = ?", (pozycja_id,)
-    ).fetchall() == [(wiersz[0].id,)]
+    ).fetchall()] == [(wiersz[0].id,)]
     # Ten sam token drugi raz: jeden skutek.
     powtorka = klient.post("/bank/propozycja-zatwierdz", data=dane)
     assert "nic nie zapisano drugi raz" in powtorka.text

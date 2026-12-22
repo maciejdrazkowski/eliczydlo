@@ -13,6 +13,7 @@ Po cofnięciu zielono."""
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -267,6 +268,20 @@ def test_wysylka_plikow_bez_potwierdzenia_nie_woła_adaptera(
         assert "WYSLIJ PLIKI" in odp.text
     assert wiersze(ustawienia, KOLEJKA) == []
     assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is None and wolania == []
+
+
+@pytest.mark.parametrize("ustawienia", ["cel_z_szyfrowaniem"], indirect=True)
+def test_formularze_wysylki_odnawiaja_token_tylko_po_konflikcie(klient, konto, csrf_sesji, ustawienia):
+    """Wysyłka kopii i plików idzie kolejką, więc jej formularz dostaje nowy token dopiero po odpowiedzi 409
+    (`data-nowy-token-po-konflikcie`, `ui.js`). Po przyjętej albo nieudanej wysyłce token zostaje: ponowne kliknięcie
+    nie zleca tej samej wysyłki drugi raz."""
+    _kopia(klient, csrf_sesji)
+    strona = klient.get(URL).text
+    for akcja in ("/centrum/backup/wyslij", "/centrum/backup/pliki"):
+        tag = re.search(r'<form[^>]*action="' + re.escape(akcja) + r'"[^>]*>', strona)
+        assert tag is not None, akcja
+        assert "data-nowy-token-po-konflikcie" in tag.group(0), akcja
+        assert not re.search(r"\sdata-nowy-token[\s>]", tag.group(0)), akcja
 
 
 # Nazwa kopii, SHA-256, wynik PRAGMA i komunikat odtworzenia są tylko w odpowiedzi. Bez przeładowania
