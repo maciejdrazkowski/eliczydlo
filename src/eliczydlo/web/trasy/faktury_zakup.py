@@ -806,18 +806,16 @@ def wycofaj_dostawe_art17(
     faktura_id: str = Form(""),
     data_storna: str = Form(""),
     powod: str = Form(""),
+    potwierdzenie: str = Form(""),
 ) -> Response:
     """Wycofanie dostawy z art. 17 po id faktury zakupu: ta sama funkcja co `rejestr-vat dostawa-art17-anuluj`
-    i okno. Storno kosztu w KPiR wchodzi w miesiąc podanej daty."""
+    i okno. Storno kosztu w KPiR wchodzi w miesiąc podanej daty. Cofnięcia nie ma, więc wymaga potwierdzenia
+    `ANULUJ DOSTAWĘ ART17 <id>`, które trasa sprawdza przed zapisem."""
+    id_faktury = _id_faktury_zakupu(faktura_id)
     with otworz(request, EKRAN) as kon:
+        sprawdz_potwierdzenie(potwierdzenie, f"ANULUJ DOSTAWĘ ART17 {id_faktury}")
 
         def wykonaj() -> dict[str, Any]:
-            try:
-                id_faktury = int(faktura_id.strip())
-            except ValueError:
-                raise NieprawidloweDaneError(
-                    "Podaj id faktury zakupu z zapisu dostawy (liczba).", kod="rejestr_vat.dostawa_art17_anulowanie"
-                ) from None
             komunikat = polecenia.wycofaj_dostawe_art17(
                 kon.cfg,
                 kon.conn,
@@ -1183,6 +1181,13 @@ def rozlicz_call_off(
             kon.ust, "call_off_rozlicz", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
         )
     return odpowiedz_operacji(request, "Magazyn call-off (rozliczenie)", wynik, stan)
+
+
+def _id_faktury_zakupu(tekst: str) -> int:
+    napis = tekst.strip()
+    if not napis.isdigit():
+        raise HTTPException(status_code=400, detail="Podaj id faktury zakupu z zapisu dostawy (liczba).")
+    return int(napis)
 
 
 def _id_call_off(tekst: str) -> int:

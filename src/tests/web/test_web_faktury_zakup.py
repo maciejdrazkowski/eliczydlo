@@ -2387,6 +2387,7 @@ def test_wycofanie_dostawy_art17_na_stronie_bez_dostawy_to_odmowa_bez_zapisu(
             "faktura_id": "999",
             "data_storna": "2026-11-03",
             "powod": "pomyłka",
+            "potwierdzenie": "ANULUJ DOSTAWĘ ART17 999",
         },
     )
 
@@ -2407,10 +2408,12 @@ def test_wycofanie_dostawy_art17_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem
         "faktura_id": "999",
         "data_storna": "2026-11-03",
         "powod": "pomyłka",
+        "potwierdzenie": "ANULUJ DOSTAWĘ ART17 999",
     }
 
     pierwsza = klient.post("/faktury-zakup/dostawa-art17/wycofaj", data=dane)
-    druga = klient.post("/faktury-zakup/dostawa-art17/wycofaj", data={**dane, "faktura_id": "998"})
+    poprawione = {**dane, "faktura_id": "998", "potwierdzenie": "ANULUJ DOSTAWĘ ART17 998"}
+    druga = klient.post("/faktury-zakup/dostawa-art17/wycofaj", data=poprawione)
 
     assert pierwsza.status_code == 400, pierwsza.text
     assert druga.status_code == 400, druga.text
@@ -2419,11 +2422,8 @@ def test_wycofanie_dostawy_art17_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem
 
 @pokrywa_mutacje("wycofaj_dostawe_art17")
 @JDG
-def test_wycofanie_dostawy_art17_wyslane_dwa_razy_stornuje_raz(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
-):
-    """Podwójne kliknięcie: drugie wysłanie tych samych danych z tym samym tokenem to powtórka wyniku pierwszego.
-    Ręcznie: netto 10 000,00 zł, więc w KPiR zostaje wpis kosztu i jedno storno."""
+def _zapisz_dostawe_art17_zagraniczna(klient, csrf_sesji, ustawienia, baza_ksiegowa) -> None:
+    """Zakup z art. 17 od dostawcy z Niemiec, netto 10 000,00 zł, jako faktura id 1, z zasianym KPiR."""
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
     podatki_profil.zapisz(
         baza_ksiegowa,
@@ -2456,24 +2456,66 @@ def test_wycofanie_dostawy_art17_wyslane_dwa_razy_stornuje_raz(
         oswiadczenie_art17="tak",
     )
     assert klient.post("/faktury-zakup/zagraniczna", data=dostawa).status_code == 200
+
+
+@pokrywa_mutacje("wycofaj_dostawe_art17")
+@JDG
+def test_wycofanie_dostawy_art17_bez_potwierdzenia_nic_nie_zapisuje(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Brak albo zła fraza `ANULUJ DOSTAWĘ ART17 <id>` to odmowa przed zapisem: wiersz rejestru VAT i KPiR zostają
+    bez zmian, a token nie jest zużyty."""
+    _zapisz_dostawe_art17_zagraniczna(klient, csrf_sesji, ustawienia, baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+
+    for proba, potwierdzenie in enumerate(("", "ANULUJ DOSTAWĘ ART17 2", "ANULUJ 1"), start=1):
+        odp = klient.post(
+            "/faktury-zakup/dostawa-art17/wycofaj",
+            data={
+                **_podstawa(csrf_sesji, f"token-wycofaj-bez-potwierdzenia-{proba}"),
+                "faktura_id": "1",
+                "data_storna": "2026-11-03",
+                "powod": "pomyłka",
+                "potwierdzenie": potwierdzenie,
+            },
+        )
+        assert odp.status_code == 400, odp.text
+
+    assert wiersz(ustawienia, "SELECT anulowany_powod, anulowano_data FROM rejestr_vat_dostawa_art17") == (None, None)
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
+
+
+@pokrywa_mutacje("wycofaj_dostawe_art17")
+@JDG
+def test_wycofanie_dostawy_art17_wyslane_dwa_razy_stornuje_raz(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Podwójne kliknięcie: drugie wysłanie tych samych danych z tym samym tokenem to powtórka wyniku pierwszego,
+    bez nowego zapisu. Zmiana danych to nowy klucz zapisu: ten sam token idzie do usługi, która odmawia, bo dostawa jest
+    już wycofana. Ile wpisów KPiR dokłada storno, liczymy przed wycofaniem, a nie z góry."""
+    _zapisz_dostawe_art17_zagraniczna(klient, csrf_sesji, ustawienia, baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
     dane = {
         **_podstawa(csrf_sesji, "token-wycofaj-dostawe-art17-0003"),
         "faktura_id": "1",
         "data_storna": "2026-11-03",
         "powod": "pomyłka",
+        "potwierdzenie": "ANULUJ DOSTAWĘ ART17 1",
     }
 
     pierwsze = klient.post("/faktury-zakup/dostawa-art17/wycofaj", data=dane)
     drugie = klient.post("/faktury-zakup/dostawa-art17/wycofaj", data=dane)
+    zmienione = klient.post("/faktury-zakup/dostawa-art17/wycofaj", data={**dane, "powod": "inny powód"})
 
     assert pierwsze.status_code == 200, pierwsze.text
     assert drugie.status_code == 200, drugie.text
     assert "nic nie zapisano drugi raz" in drugie.text
+    assert "jest już wycofana" in zmienione.text, zmienione.text
     assert wiersz(ustawienia, "SELECT anulowany_powod, anulowano_data FROM rejestr_vat_dostawa_art17") == (
         "pomyłka",
         "2026-11-03",
     )
-    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == 2
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed + 1
 
 
 # --- wyłączenie z art. 13 ust. 4: powrót i ustanie (ta sama droga co okno i CLI) ----------------

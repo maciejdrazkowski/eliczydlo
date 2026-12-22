@@ -864,6 +864,9 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         # Korekta daty wpisu przekształcenia zmienia datę, od której liczą się księgi, skutki CIT i wykaz, więc
         # potwierdza się ją przed zapisem, jak cofnięcie zapłaty.
         "korekta_przeksztalcenia",
+        # Wycofanie dostawy z art. 17 zostawia wiersze rejestru VAT ze znacznikiem, wypada z JPK i stornuje koszt w KPiR,
+        # a cofnięcia nie ma, więc potwierdza się je przed zapisem.
+        "wycofaj_dostawe_art17",
     }
 )
 

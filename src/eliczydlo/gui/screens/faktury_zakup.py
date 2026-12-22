@@ -2073,15 +2073,27 @@ class EkranFakturyZakupu(QWidget):
         powod, ok = QInputDialog.getText(self, tytul, "Powód wycofania (trafi do rejestru VAT i dziennika):")
         if not ok or not powod.strip():
             return
+        # Wycofanie nie ma cofnięcia, więc pyta tak/nie z numerem faktury i datą, jak `_anuluj_wpis`.
+        odpowiedz = QMessageBox.question(
+            self,
+            tytul,
+            f"Wycofać dostawę z faktury {wiersz.numer_faktury} ze storno kosztu w miesiącu {tekst_daty.strip()}? "
+            "Oba wiersze rejestru VAT dostają znacznik anulowania i wypadają z JPK. Cofnięcia nie ma.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_WYCOFAJ_DOSTAWE_ART17,
-            partial(
-                polecenia.wycofaj_dostawe_art17,
-                faktura_zakupu_id=wiersz.id,
-                data_storna=tekst_daty.strip(),
-                powod=powod.strip(),
+            potwierdzone_w_dialogu(
+                self._watek,
+                partial(
+                    polecenia.wycofaj_dostawe_art17,
+                    faktura_zakupu_id=wiersz.id,
+                    data_storna=tekst_daty.strip(),
+                    powod=powod.strip(),
+                ),
             ),
             opis=f"{tytul} (id {wiersz.id})",
         )

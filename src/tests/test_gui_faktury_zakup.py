@@ -826,3 +826,50 @@ def test_okno_zadekretowania_w_walucie_pokazuje_kurs_i_zasilony_rejestr(monkeypa
         "Kurs EUR 4,3100 (tabela 051/A/NBP/2026, dzień kursu 2026-03-10, z NBP dla dnia operacji).\n"
         "Zasilono rejestr VAT (zakup): id=7."
     ]
+
+
+def _ekran_z_wycofaniem(qtbot, watek_gotowy, monkeypatch, odpowiedz_tak_nie):
+    """Zaznaczona faktura DE-0001, data storna i powód podane w dialogach; pytanie tak/nie dostaje `odpowiedz_tak_nie`.
+    Zwraca teksty pytań i id poleceń, które ekran zlecił."""
+    from types import SimpleNamespace
+
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(id=7, numer_faktury="DE-0001"))
+    odpowiedzi_tekstowe = iter(["2026-11-03", "pomyłka"])
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getText", lambda *_args: (next(odpowiedzi_tekstowe), True))
+    pytania: list[str] = []
+
+    def _pytanie(_rodzic, _tytul, tresc, *_reszta):
+        pytania.append(tresc)
+        return odpowiedz_tak_nie
+
+    monkeypatch.setattr(ekran_modul.QMessageBox, "question", _pytanie)
+    wyslane: list[str] = []
+    monkeypatch.setattr(
+        ekran._kontekst, "wyslij", lambda _watek, id_polecenia, *_args, **_kwargs: wyslane.append(id_polecenia)
+    )
+    ekran._wycofaj_dostawe_art17()
+    return pytania, wyslane
+
+
+def test_wycofanie_dostawy_w_oknie_nie_zleca_polecenia_bez_tak(qtbot, watek_gotowy, monkeypatch):
+    """Okno pyta tak/nie z numerem faktury i datą storna, jak `_anuluj_wpis`. Odpowiedź „nie” nie zleca niczego."""
+    pytania, wyslane = _ekran_z_wycofaniem(
+        qtbot, watek_gotowy, monkeypatch, ekran_modul.QMessageBox.StandardButton.No
+    )
+
+    assert len(pytania) == 1
+    assert "DE-0001" in pytania[0] and "2026-11-03" in pytania[0]
+    assert wyslane == []
+
+
+def test_wycofanie_dostawy_w_oknie_po_tak_zleca_polecenie(qtbot, watek_gotowy, monkeypatch):
+    pytania, wyslane = _ekran_z_wycofaniem(
+        qtbot, watek_gotowy, monkeypatch, ekran_modul.QMessageBox.StandardButton.Yes
+    )
+
+    assert len(pytania) == 1
+    assert wyslane == [ekran_modul._POL_WYCOFAJ_DOSTAWE_ART17]
