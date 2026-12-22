@@ -3489,10 +3489,6 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.SAMOCHOD_LIMIT_UBEZPIECZENIE,
         rejestr_regul.SAMOCHOD_UDZIAL_WYLACZONY_46A,
         rejestr_regul.SAMOCHOD_UDZIAL_POZA_MAJATKIEM,
-        rejestr_regul.PIT_SKALA_STAWKA_I,
-        rejestr_regul.PIT_SKALA_STAWKA_II,
-        rejestr_regul.PIT_SKALA_PROG,
-        rejestr_regul.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA,
         rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_PROG,
         rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_STAWKA,
         # Strata z lat ubiegłych (art. 9 ust. 3 ustawy o PIT) dotyczy wyłącznie
@@ -3516,11 +3512,9 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.PIT_INTERNET_LIMIT,
         rejestr_regul.PIT_DAROWIZNA_PROCENT,
         rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA,
-        rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
         rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM,
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
-        rejestr_regul.MINIMALNE_WYNAGRODZENIE,
         # Minimalna stawka godzinowa (art. 8a ust. 1 ustawy o minimalnym wynagrodzeniu) z tego samego
         # corocznego rozporządzenia RM co minimalne wynagrodzenie; braki zamykają pozycję stawek.
         rejestr_regul.MINIMALNA_STAWKA_GODZINOWA,
@@ -3533,21 +3527,6 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.RYCZALT_STAWKA_PKT_2,
         # Kwoty PIT dla osoby fizycznej z przychodów pracowniczych i cywilnoprawnych: ryczałt zlecenia,
         # zwolnienie młodych, samochód służbowy, KUP twórcy, PIT-2 dla wielu płatników i wniosek 31c.
-        rejestr_regul.RYCZALT_ZLECENIA_STAWKA,
-        rejestr_regul.RYCZALT_ZLECENIA_PROG,
-        rejestr_regul.ZWOLNIENIE_MLODYCH_LIMIT,
-        rejestr_regul.ZWOLNIENIE_MLODYCH_WIEK,
-        rejestr_regul.ZWOLNIENIE_POWROT_LAT,
-        rejestr_regul.ZWOLNIENIE_RODZINA_DZIECI,
-        rejestr_regul.ZWOLNIENIE_EMERYT_WIEK_KOBIETA,
-        rejestr_regul.ZWOLNIENIE_EMERYT_WIEK_MEZCZYZNA,
-        rejestr_regul.SAMOCHOD_PRYWATNY_DO_60KW,
-        rejestr_regul.SAMOCHOD_PRYWATNY_POZOSTALE,
-        rejestr_regul.KUP_PROCENT_TWORCA,
-        rejestr_regul.PIT2_DZIELNIK_1,
-        rejestr_regul.PIT2_DZIELNIK_2,
-        rejestr_regul.PIT2_DZIELNIK_3,
-        rejestr_regul.WNIOSEK_31C_PROG_DOCHODU,
         rejestr_regul.RYCZALT_STAWKA_PKT_2A,
         rejestr_regul.RYCZALT_STAWKA_PKT_2B,
         rejestr_regul.RYCZALT_STAWKA_PKT_3,
@@ -3571,31 +3550,19 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         # które są bezterminowe.
         rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW,
         rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE,
-        rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
         rejestr_regul.ZUS_STAWKA_EMERYTALNA,
         rejestr_regul.ZUS_STAWKA_RENTOWA,
-        rejestr_regul.ZUS_STAWKA_CHOROBOWA,
         rejestr_regul.ZUS_NAJWYZSZA_STOPA_WYPADKOWA,
         rejestr_regul.ZUS_STOPA_WYPADKOWA_MIN,
         rejestr_regul.ZUS_STOPA_WYPADKOWA_MAX,
         rejestr_regul.ZUS_PREFERENCYJNE_MINIMUM_UDZIAL,
         rejestr_regul.ZUS_MZP_LIMIT_ROCZNEJ_BAZY,
-        rejestr_regul.FP_STAWKA,
-        rejestr_regul.FS_STAWKA,
         # Płace E2a: listy płac liczą z tych kluczy `place.obliczenia` —
         # udziały w składkach (art. 16 ust. 1 (część wspólna po pkt 12) i ust. 1b u.s.u.s.), KUP
         # (art. 22 ustawy o PIT) i stawka FGŚP z ustawy budżetowej (art. 27
         # na podstawie art. 29 ust. 2 ustawy o ochronie roszczeń
         # pracowniczych), więc jej brak na rok następny też musi zajść na
         # grudniową kartę gotowości JDG.
-        rejestr_regul.ZUS_UDZIAL_EMERYTALNY_UBEZPIECZONEGO,
-        rejestr_regul.ZUS_UDZIAL_EMERYTALNY_PLATNIKA,
-        rejestr_regul.ZUS_UDZIAL_RENTOWY_UBEZPIECZONEGO,
-        rejestr_regul.ZUS_UDZIAL_RENTOWY_PLATNIKA,
-        rejestr_regul.KUP_PODSTAWOWE,
-        rejestr_regul.KUP_PODWYZSZONE,
-        rejestr_regul.KUP_PROCENT_ZLECENIA,
-        rejestr_regul.FGSP_STAWKA,
         rejestr_regul.MALY_PODATNIK_PIT_EURO,
     }
 )
@@ -3665,6 +3632,42 @@ _KLUCZE_SPOLKI = frozenset(
 _KLUCZE_WSPOLNE = frozenset(
     {
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
+        # Lista płac każdego płatnika (spółka też, gdy ma pracowników) czyta FP, FS, FGŚP, minimalne wynagrodzenie,
+        # KUP, skalę i PIT-2 oraz składki ZUS i zdrowotną z `place/obliczenia.py` i `zus/`. Brak któregoś
+        # zamyka listę dla obu form, więc klucze są wspólne, a nie tylko osoby fizycznej.
+        rejestr_regul.FGSP_STAWKA,
+        rejestr_regul.FP_STAWKA,
+        rejestr_regul.FS_STAWKA,
+        rejestr_regul.KUP_PODSTAWOWE,
+        rejestr_regul.KUP_PODWYZSZONE,
+        rejestr_regul.KUP_PROCENT_TWORCA,
+        rejestr_regul.KUP_PROCENT_ZLECENIA,
+        rejestr_regul.MINIMALNE_WYNAGRODZENIE,
+        rejestr_regul.PIT2_DZIELNIK_1,
+        rejestr_regul.PIT2_DZIELNIK_2,
+        rejestr_regul.PIT2_DZIELNIK_3,
+        rejestr_regul.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA,
+        rejestr_regul.PIT_SKALA_PROG,
+        rejestr_regul.PIT_SKALA_STAWKA_I,
+        rejestr_regul.PIT_SKALA_STAWKA_II,
+        rejestr_regul.RYCZALT_ZLECENIA_PROG,
+        rejestr_regul.RYCZALT_ZLECENIA_STAWKA,
+        rejestr_regul.SAMOCHOD_PRYWATNY_DO_60KW,
+        rejestr_regul.SAMOCHOD_PRYWATNY_POZOSTALE,
+        rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
+        rejestr_regul.WNIOSEK_31C_PROG_DOCHODU,
+        rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
+        rejestr_regul.ZUS_STAWKA_CHOROBOWA,
+        rejestr_regul.ZUS_UDZIAL_EMERYTALNY_PLATNIKA,
+        rejestr_regul.ZUS_UDZIAL_EMERYTALNY_UBEZPIECZONEGO,
+        rejestr_regul.ZUS_UDZIAL_RENTOWY_PLATNIKA,
+        rejestr_regul.ZUS_UDZIAL_RENTOWY_UBEZPIECZONEGO,
+        rejestr_regul.ZWOLNIENIE_EMERYT_WIEK_KOBIETA,
+        rejestr_regul.ZWOLNIENIE_EMERYT_WIEK_MEZCZYZNA,
+        rejestr_regul.ZWOLNIENIE_MLODYCH_LIMIT,
+        rejestr_regul.ZWOLNIENIE_MLODYCH_WIEK,
+        rejestr_regul.ZWOLNIENIE_POWROT_LAT,
+        rejestr_regul.ZWOLNIENIE_RODZINA_DZIECI,
         # Zwolnienie SME (art. 113a i 113b): limit UE i termin informacji po przekroczeniu dotyczą JDG i spółki tak samo.
         rejestr_regul.SME_LIMIT_OBROTU_UE,
         rejestr_regul.SME_DNI_INFORMACJI_PO_PRZEKROCZENIU,
@@ -3887,7 +3890,7 @@ def _stawki_spolki(rok: int, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     )
     naprawa = (
         f"Zaktualizuj program do wersji z wartościami na {rok} r. (rejestr reguł "
-        f"podatki/rejestr_regul.py: CIT, limit zwolnienia z VAT, kwota świadczenia rodzicielskiego); stan reguł "
+        f"podatki/rejestr_regul.py: CIT, limit zwolnienia z VAT, kwota świadczenia rodzicielskiego, FP, FS i klucze listy płac); stan reguł "
         f"sprawdź: python -m eliczydlo podatki gotowosc --na-dzien {rok}-01-01"
     )
     return (_pozycja_stawek(rok, dzisiaj, tytul, zdanie, naprawa),)
