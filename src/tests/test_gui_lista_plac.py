@@ -512,3 +512,41 @@ def test_ekwiwalent_z_okna_zapisuje_wiersz_listy(qtbot, tmp_path, pomost_zadan, 
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_pokazanie_ekranu_doczytuje_umowe_dopisana_po_starcie(qtbot, watek_z_lista):
+    """Umowa dopisana w kartotece płacowej po zbudowaniu ekranu ma być na liście „+ Dodaj pozycję” przy
+    kolejnym pokazaniu ekranu, bez restartu. Przed poprawką ekran czytał umowy tylko przy starcie, zmianie
+    podmiotu i po własnym zapisie, więc po `show()` zostawała jedna umowa (wynik: 1, a ma być 2)."""
+    cfg, watek, sciezka_bazy, _lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    assert len(ekran._umowy) == 1
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_place.zapisz_umowe_placowa(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("nowa umowa"),
+            imie="Bartosz",
+            nazwisko="Nowy",
+            pesel="85020212343",
+            rodzaj="umowa_o_prace",
+            obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst=None,
+            wynagradzany=True,
+            kod_tytulu="011000",
+            kup="podstawowe",
+            pit2=False,
+            ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False,
+            wymiar_etatu="1/1",
+        )
+    finally:
+        conn.close()
+
+    ekran.show()
+    _czekaj_na_odczyt(qtbot, ekran)
+    assert len(ekran._umowy) == 2

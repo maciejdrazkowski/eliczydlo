@@ -100,6 +100,14 @@ Source: "{#SourcePath}licencje\*"; DestDir: "{app}\licencje"; Flags: ignoreversi
 ; podmiotu musi być pusty. Nie jest wczytywany przez program.
 Source: "{#SourcePath}config.przyklad.toml"; DestDir: "{app}"; Flags: ignoreversion
 
+[InstallDelete]
+; Instalacja na wierzch poprzedniej albo nowszej wersji nie może zostawić w {app}\_internal
+; plików tej, którą zastępuje. Zostawione migracje SQL (eliczydlo\core\migrations) zmieniają
+; wynik sprawdzenia `zapewnij_baze_nie_wyprzedzila_programu`: starszy program uznałby bazę za
+; znaną i zapisał do schematu, którego nie rozumie. Dane, config i kopie leżą poza {app},
+; więc ten krok nie dotyka danych użytkownika.
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Registry]
 Root: HKCU; Subkey: "Environment"; ValueType: string; ValueName: "{#ZmiennaConfig}"; ValueData: "{localappdata}\{#NazwaAplikacji}\config.toml"; Flags: createvalueifdoesntexist
 

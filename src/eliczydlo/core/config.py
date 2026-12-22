@@ -153,6 +153,15 @@ class Konfiguracja:
         return regon
 
     @property
+    def bank_csv_sekcja(self) -> dict[str, Any] | None:
+        """Sekcja `[bank_csv]` config.toml: nazwy kolumn własnego profilu wyciągu CSV.
+
+        Brak sekcji to `None` i wtedy wyciąg idzie profilem domyślnym. Nazwy pól i ich
+        walidację zna `bank.csv_import.profil_z_sekcji`, nie ta właściwość."""
+        sekcja = self.dane_surowe.get("bank_csv")
+        return None if sekcja is None else dict(sekcja)
+
+    @property
     def firma_nazwa(self) -> str:
         """Pełna nazwa podmiotu — `Podmiot1/OsobaNiefizyczna/PelnaNazwa`
         w JPK_V7M spółki (schema: `TIdentyfikatorOsobyNiefizycznej`,
@@ -485,6 +494,25 @@ class Konfiguracja:
         ustawy o PIT (`core.stop_9a`). Pusta lista domyślnie (DO UZUPEŁNIENIA),
         patrz config.toml [podatki]."""
         return list(self.dane_surowe.get("podatki", {}).get("nip_pracodawcow", []))
+
+    @property
+    def brak_pracodawcow(self) -> bool:
+        """Jawna deklaracja `[podatki] brak_pracodawcow = true`: podatnik nigdy nie miał pracodawcy.
+        Pusta lista `nip_pracodawcow` tego nie mówi, bo znaczy też „nie wpisano”, a program nie zgaduje,
+        które z tego jest prawdą. Deklaracja razem z wpisanym NIP-em się wyklucza i odmawia."""
+        wartosc = self.dane_surowe.get("podatki", {}).get("brak_pracodawcow", False)
+        if not isinstance(wartosc, bool):
+            raise KonfiguracjaError(
+                "config.toml [podatki] brak_pracodawcow ma być true albo false.",
+                kod="konfiguracja.brak_pracodawcow_format",
+            )
+        if wartosc and self.nip_pracodawcow:
+            raise KonfiguracjaError(
+                "config.toml [podatki] brak_pracodawcow = true, a nip_pracodawcow ma wpisy. Te dwie rzeczy "
+                "się wykluczają: usuń jedną z nich.",
+                kod="konfiguracja.brak_pracodawcow_sprzeczne",
+            )
+        return wartosc
 
     @property
     def zus_rachunek_skladkowy(self) -> str:
@@ -891,6 +919,14 @@ class Konfiguracja:
                 kod="konfiguracja.prog_reguly_zakupu_wartosc",
             )
         return wartosc
+
+
+def ucieczka_toml(wartosc: str) -> str:
+    """Treść napisu TOML do wstawienia między cudzysłowy: odwrotny ukośnik
+    i cudzysłów dostają ucieczkę. Znaku nowej linii ta funkcja nie zmienia —
+    napis z nową linią nie jest poprawnym napisem podstawowym TOML, więc
+    wołający sprawdza gotowy tekst `tomllib` przed zapisem."""
+    return wartosc.replace("\\", "\\\\").replace('"', '\\"')
 
 
 def wczytaj(
