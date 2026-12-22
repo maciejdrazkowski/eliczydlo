@@ -1408,13 +1408,14 @@ def test_dodanie_zasilku_po_wygenerowaniu_dra_oznacza_plik_nieaktualny(tmp_path,
 
 
 def test_dodanie_zasilku_po_zlozeniu_dra_odmawia_bez_wiersza(tmp_path, conn, kontekst):
-    # DRA za grudzień złożona 15.01.2027 niesie zasiłek za listopad. Nowy zasiłek Anny za listopad nie trafi do niej
-    # po cichu: odmowa z kodem `place.zasilek`, bez wiersza i z plikiem złożonej DRA bez zmian.
+    # DRA za grudzień złożona 15.01.2027 niesie zasiłek Jana za listopad i pozycję Anny z listy listopada (wypłata
+    # 10.12.2026). Nowy zasiłek Anny za listopad nie trafi do niej po cichu: odmowa z kodem `place.zasilek`, bez wiersza
+    # i z plikiem złożonej DRA bez zmian. Anna musi być na liście albo cała na zasiłku, inaczej DRA się nie złoży
+    # (`_sprawdz_umowy_bez_pozycji`); lista z wypłatą w grudniu daje DRA za grudzień zatwierdzoną listę.
     cfg = _cfg(tmp_path)
     _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
-    # Anna jest w kartotece przed złożeniem DRA. Umowa od 1.01.2026 zapisana po złożeniu nachodzi na złożony okres
-    # i odmawia zapisu (`_sprawdz_dra`), a ten test ma sprawdzać odmowę zasiłku, nie zapisu osoby.
     anna = _osoba(cfg, conn, kontekst, 2, imie="Anna", nazwisko="Zasilkowa", obowiazuje_od_tekst="2026-01-01")
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(anna, "5000.00")])
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     polecenia.odnotuj_zlozenie_dra_rca_kedu(
         cfg,
@@ -1425,7 +1426,7 @@ def test_dodanie_zasilku_po_zlozeniu_dra_odmawia_bez_wiersza(tmp_path, conn, kon
         identyfikator=None,
         oczekiwany_sha256=wynik.sha256,
     )
-    with pytest.raises(NieprawidloweDaneError) as blad:
+    with pytest.raises(NieprawidloweDaneError, match="jest już złożona") as blad:
         uslugi_place.dodaj_nieobecnosc_zus_rsa(
             cfg, conn, kontekst=kontekst, **_zasilek(anna, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30")
         )
