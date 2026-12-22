@@ -361,8 +361,19 @@ def kurs(request: Request, token_operacji: str = Form(""), rok: str = Form("")) 
                 kontekst=kon.kontekst(f"strona: kurs euro dla małego podatnika na {rok_podatkowy}"),
             )
         except KolejkaError as blad:
-            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
-            return fragment_zadania(request, None, blad=str(blad), status=status)
+            if blad.kod == "kolejka.konflikt_tokenu":
+                # Ten sam token z innym rokiem nie zleca nic. Odpowiedź niesie nowy token (hx-swap-oob), więc
+                # poprawione wysłanie zleca nowe zadanie, a formularz nie zostaje na tym konflikcie.
+                return SZABLONY.TemplateResponse(
+                    request,
+                    "kartoteki/_wynik.html",
+                    {
+                        "tytul": "Kurs euro", "linie": [], "blok": "", "blad": str(blad), "powtorka": False,
+                        "odswiez": "", "odnow": {"id": "tok-wynik-kurs", "token": operacje.nowy_token()},
+                    },
+                    status_code=409,
+                )
+            return fragment_zadania(request, None, blad=str(blad), status=400)
     return fragment_zadania(request, zadanie)
 
 

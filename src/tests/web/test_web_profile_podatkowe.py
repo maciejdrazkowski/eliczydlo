@@ -707,3 +707,24 @@ def test_daty_o_skutku_prawnym_sa_puste_i_wymagane(klient, konto, csrf_sesji, us
         "obowiazuje_od", "od", "data_wszczecia", "data_zakonczenia", "data_doreczenia",
     }
     assert all('value=""' in tag and " required" in tag for tag in daty)
+
+
+def test_konflikt_tokenu_kursu_daje_nowy_token_i_poprawione_wyslanie_zleca(klient, konto, csrf_sesji, ustawienia):
+    """Ten sam token z innym rokiem to konflikt kolejki (409). Odpowiedź niesie nowy token (hx-swap-oob), więc
+    poprawione wysłanie zleca drugie zadanie. Przed poprawką formularz został z tym samym tokenem i każde
+    kolejne wysłanie wracało ten sam konflikt."""
+    token = TOKEN + "k"
+    odp = klient.post("/profile-podatkowe/kurs", data={"csrf": csrf_sesji, "token_operacji": token, "rok": "2027"})
+    assert odp.status_code == 200
+    odp = klient.post("/profile-podatkowe/kurs", data={"csrf": csrf_sesji, "token_operacji": token, "rok": "2026"})
+    assert odp.status_code == 409
+    nowy = re.search(r'id="tok-wynik-kurs" name="token_operacji" value="([^"]+)" hx-swap-oob', odp.text)
+    assert nowy is not None and nowy.group(1) != token
+
+    odp = klient.post(
+        "/profile-podatkowe/kurs", data={"csrf": csrf_sesji, "token_operacji": nowy.group(1), "rok": "2026"}
+    )
+    assert odp.status_code == 200
+    assert [json.loads(p) for (p,) in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan ORDER BY id")] == [
+        {"rok": 2027}, {"rok": 2026},
+    ]
