@@ -787,7 +787,11 @@ class PlikDraRcaKedu:
     fep_do_przepisania: Decimal
     #: V.05: suma wypłaconych przez płatnika zasiłków do potrącenia (0 bez zasiłków).
     zasilki_do_potracenia: Decimal
-    #: IX.02: do zapłaty = IV.37 + VI.07 + VII.03 − V.05 (`kedu_platnika.kwota_do_zaplaty`).
+    #: IX.02 z pliku KEDU: IV.37 + VI.07 + VII.03 − V.05 (`kedu_platnika.kwota_do_zaplaty`).
+    ix02: Decimal
+    #: Składka zdrowotna właściciela JDG, która jest w VI.07 i w IX.02, ale ma własną pozycję i wpłatę.
+    zdrowotna_wlasciciela: Decimal
+    #: Kwota do wpłaty z DRA: IX.02 bez `zdrowotna_wlasciciela` (`kwota_dra_do_zaplaty`), ta sama co pozycja DRA.
     do_zaplaty: Decimal
     #: Dopłata z rocznego rozliczenia właściciela (III.F p19), już zawarta w VI.07 i IX.02; 0 poza kwietniem.
     doplata_roczna: Decimal = _ZERO
@@ -1360,6 +1364,8 @@ def dra_rca_kedu_platnika(
         raise
     skladki = sum((o.skladki_spoleczne() for o in dane.osoby), _ZERO)
     fp_fgsp = dane.fp_fs + dane.fgsp
+    ix02 = kedu_platnika.kwota_do_zaplaty(dane)
+    zdrowotna_wlasciciela = _zdrowotna_wlasciciela_w_dra(dane)
     return PlikDraRcaKedu(
         okres=okres,
         sciezka=sciezka,
@@ -1371,7 +1377,9 @@ def dra_rca_kedu_platnika(
         zdrowotna=kedu_platnika.zdrowotna_do_przekazania(dane),
         fp_fs_fgsp=fp_fgsp,
         zasilki_do_potracenia=kedu_platnika.suma_v05(dane),
-        do_zaplaty=kedu_platnika.kwota_do_zaplaty(dane),
+        ix02=ix02,
+        zdrowotna_wlasciciela=zdrowotna_wlasciciela,
+        do_zaplaty=ix02 - zdrowotna_wlasciciela,
         doplata_roczna=sum(
             (o.roczna.doplata for o in dane.osoby if o.roczna is not None), _ZERO
         ),
@@ -1396,7 +1404,14 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
             f"FP, FS i FGŚP (VII.03): {wynik.fp_fs_fgsp:.2f} zł",
             f"FEP do przepisania do DRA (schemat nie ma pola, poza IX.02): {wynik.fep_do_przepisania:.2f} zł",
             f"Zasiłki do potrącenia (V.05): {wynik.zasilki_do_potracenia:.2f} zł",
-            f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł",
+            f"IX.02 w pliku KEDU: {wynik.ix02:.2f} zł",
+            f"Do zapłaty z DRA: {wynik.do_zaplaty:.2f} zł"
+            + (
+                f" (IX.02 bez składki zdrowotnej właściciela {wynik.zdrowotna_wlasciciela:.2f} zł, "
+                "która ma własną pozycję i wpłatę)"
+                if wynik.zdrowotna_wlasciciela
+                else ""
+            ),
             *_wiersz_cz2(wynik.cz2, wynik.okres, dokument="RCA", pkt=1),
             f"Zapisano: {wynik.sciezka}",
             f"SHA-256: {wynik.sha256}",

@@ -122,7 +122,12 @@ def test_wymog_i_plik_z_osobami_pokazuja_sumy_i_sha256_bez_peselu(
     assert "Składki społeczne (IV.37): 3686.69 zł" in wydruk
     assert "Składka zdrowotna (VI.07): 898.51 zł" in wydruk
     assert "FP, FS i FGŚP (VII.03): 291.47 zł" in wydruk
-    assert "Do zapłaty (IX.02): 4876.67 zł" in wydruk
+    # Plik niesie pełne IX.02, a kwota do wpłaty z DRA bez zdrowotnej właściciela (432,54 zł), która ma własną wpłatę.
+    assert "IX.02 w pliku KEDU: 4876.67 zł" in wydruk
+    assert (
+        "Do zapłaty z DRA: 4444.13 zł (IX.02 bez składki zdrowotnej właściciela 432.54 zł, "
+        "która ma własną pozycję i wpłatę)"
+    ) in wydruk
     assert PESEL_WLASCICIEL not in wydruk and PESEL_WLASCICIEL not in panel._komunikat.text()
     assert panel._przycisk_odnotuj.isEnabled()
 
