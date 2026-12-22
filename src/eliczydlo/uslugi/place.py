@@ -6033,12 +6033,22 @@ def wydruk_listy_plac(
                 f"  przychód zwolniony z art. 21 ust. 1 pkt 152–154 "
                 f"{_kwota_tekst(pozycja.zwolniony_152_154)}"
             )
-        if pozycja.zwolniony_art21 or pozycja.zwolniony_152_154:
-            przychod = pozycja.brutto + pozycja.ppk_przychod
+        if pozycja.zwolniony_art21 or pozycja.zwolniony_152_154 or pozycja.zasilek_platnika:
+            # Zasiłek płatnika jest w netto i w zwolnieniu, ale nie w brutto: bez niego przychód wychodzi ujemny.
+            przychod = pozycja.brutto + pozycja.ppk_przychod + pozycja.zasilek_platnika
             linie.append(
                 f"  przychód opodatkowany "
                 f"{_kwota_tekst(przychod - pozycja.zwolniony_art21 - pozycja.zwolniony_152_154)}"
             )
+        for kwota, nazwa in (
+            (pozycja.zasilek_platnika, "zasiłek płatnika"),
+            (pozycja.natura, "natura"),
+            (pozycja.ppk_pracodawcy, "PPK pracodawcy"),
+            (pozycja.ppk_uczestnika, "PPK uczestnika"),
+            (pozycja.fep, "FEP"),
+        ):
+            if kwota:
+                linie.append(f"  {nazwa} {_kwota_tekst(kwota)}")
         linie.append(
             f"  netto {_kwota_tekst(pozycja.netto)} | składki płatnika: emerytalne "
             f"{_kwota_tekst(pozycja.emerytalne_platnika)}, rentowe "
@@ -6051,6 +6061,17 @@ def wydruk_listy_plac(
         def suma(pole: str) -> str:
             return _kwota_tekst(sum((getattr(p, pole) for p in pozycje), Decimal(0)))
 
+        dodatki = "".join(
+            f", {nazwa} {suma(pole)}"
+            for pole, nazwa in (
+                ("zasilek_platnika", "zasiłek płatnika"),
+                ("natura", "natura"),
+                ("ppk_pracodawcy", "PPK pracodawcy"),
+                ("ppk_uczestnika", "PPK uczestnika"),
+                ("fep", "FEP"),
+            )
+            if any(getattr(p, pole) for p in pozycje)
+        )
         linie += [
             "",
             f"SUMA brutto {suma('brutto')}, netto {suma('netto')}, "
@@ -6059,7 +6080,7 @@ def wydruk_listy_plac(
             f"{suma('chorobowe_ubezpieczonego')}+{suma('zdrowotna')}, "
             f"składki płatnika {suma('emerytalne_platnika')}+{suma('rentowe_platnika')}"
             f"+{suma('wypadkowe_platnika')}+{suma('fp_fs')}+{suma('fgsp')}, "
-            f"koszt pracodawcy {suma('koszt_pracodawcy')}",
+            f"koszt pracodawcy {suma('koszt_pracodawcy')}" + dodatki,
         ]
     return "\n".join(linie)
 

@@ -419,3 +419,24 @@ def test_przekazanie_z_literowka_w_roku_odmowa(jdg, rejestr_2027):
         _przekaz(cfg, conn, grudzien, "2036-01-15")
     assert blad.value.kod == "place.ppk"
     assert conn.execute("SELECT data_przekazania_ppk FROM lista_plac WHERE id = ?", (grudzien,)).fetchone() == (None,)
+
+
+def test_wydruk_pokazuje_nature_i_wlacza_ja_do_sumy(jdg, rejestr_2027):
+    """Natura 300 zł na pozycji pracownika: wydruk ma wiersz „natura 300,00”, a ta kwota jest w SUMIE. Przed
+    poprawką wydruk tych składników nie pokazywał, więc suma nie zgadzała się z listą (netto i koszt je mają)."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, _bez_ppk = _umowy(cfg, conn)
+    lista = _lista(cfg, conn, miesiac="2026-12", data_wyplaty="2026-12-31", numer="12/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("pozycja"),
+        lista_id=lista,
+        umowa_id=uczestnik,
+        brutto_tekst="6000",
+        natura_tekst="300",
+    )
+    wydruk = uslugi_place.wydruk_listy_plac(cfg, conn, lista)
+    assert "\n  natura 300,00\n" in wydruk
+    assert ", natura 300,00" in wydruk.split("SUMA")[1]
