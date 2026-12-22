@@ -52,7 +52,8 @@ class PozycjaWyplaty:
 
     miesiac_naleznosci: str
     data_wyplaty: date
-    rodzaj: str
+    #: Rodzaj umowy z chwili naliczenia (migracja 0343); `None` w pozycji sprzed migracji, bez zgadywania z karty.
+    rodzaj: str | None
     brutto: Decimal
     ubezpieczony_id: int
     #: Umowa pozycji.
@@ -63,7 +64,7 @@ class PozycjaWyplaty:
 
 def _pozycje(conn: sqlite3.Connection, rok: int, warunek: str) -> list[PozycjaWyplaty]:
     wiersze = conn.execute(
-        "SELECT l.miesiac_naleznosci, l.data_wyplaty, u.rodzaj, p.brutto, u.ubezpieczony_id, p.zaliczka, u.id "
+        "SELECT l.miesiac_naleznosci, l.data_wyplaty, p.rodzaj_umowy, p.brutto, u.ubezpieczony_id, p.zaliczka, u.id "
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "

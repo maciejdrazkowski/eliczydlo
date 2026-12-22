@@ -348,6 +348,9 @@ def wiersz_sprzedazy(parent: etree._Element, wiersz: WierszSprzedazy) -> None:
         element(w, "TypDokumentu", wiersz.typ_dokumentu)
     for kod in wiersz.gtu:
         element(w, f"GTU_{kod}", "1")
+    # Sekwencja procedur w schemie: WSTO_EE przed TP.
+    if wiersz.wsto_ee:
+        element(w, "WSTO_EE", "1")
     if wiersz.tp:
         element(w, "TP", "1")
     # Korekta art. 89a: znacznik, po nim termin (ulga) albo dzień zapłaty (zwrot). Kolejność jak w schemie,

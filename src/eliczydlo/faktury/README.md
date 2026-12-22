@@ -10,9 +10,15 @@ Model faktury sprzedaży, numeracja ciągła, generator FA(3) XML, wizualizacja 
   `FV/{rok}/{nn}` — nie trzeba nią obejmować żadnej wcześniejszej, ręcznie wystawionej faktury.
 - Parametry `data_rozpoczecia` i `pierwsza_sprzedaz_wystawiona` są w `config.toml`
   (`[dzialalnosc]`), nie jako stałe w kodzie.
-- Gdy `pierwsza_sprzedaz_wystawiona = true`, wystawianie (każda seria, przed rezerwacją numeru) odmawia
-  z kodem `faktury.numeracja_przed_programem`: program nie zna ostatniego numeru faktury z poprzedniego
-  programu i numerowałby od 1, czyli powtórzyłby numery w KSeF.
+- Gdy `pierwsza_sprzedaz_wystawiona = true`, wystawianie odmawia przed rezerwacją numeru z kodem
+  `faktury.numeracja_przed_programem`, dopóki baza programu nie ma żadnej faktury tej serii i roku. Wtedy
+  program nie zna ostatniego numeru faktur sprzed programu i numerowałby od 1, czyli powtórzyłby numery w KSeF.
+  Gdy faktura tej serii i roku już jest, program zna ostatni numer i numeruje dalej, więc klucz nie blokuje.
+  Każdy rok liczy się osobno. Po przejściu na nowy rok klucz `true` odrzuci pierwszą fakturę tego roku; jeśli
+  w nowym roku nie wystawiano faktur poza programem, ustaw `false`, a program numeruje od 1.
+- Wznowienie szkicu zastępczej bierze wskazanie zapisane w szkicu. Gdy nowa treść ma innego nabywcę niż faktura
+  odrzucona, program odmawia przed numerem: zastępczą wystawia się z `--zastepuje` (jawne zastąpienie) albo
+  odpina wskazanie poleceniem `faktury odepnij-zastepowana --rok RRRR` (ślad w dzienniku zdarzeń).
 
 ## Adnotacje i wybory przy wystawieniu
 
@@ -51,6 +57,8 @@ modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w 
   deklaracji. W zwolnieniu (`zwolniony_113`) FP niesie `zw`: zwolniony nie składa JPK_V7M, więc kwota nie ginie
   w deklaracji. Raport kasy zw nie niesie, a FP nie idzie do KPiR, więc przychód z takiej sprzedaży nie wchodzi
   do KPiR automatycznie.
+  FP z terminem płatności nie jest zapłacona przy kasie: PDF pokazuje termin i rachunek tak jak XML, a kafel mówi
+  „DO ZAPŁATY”. Bez terminu PDF mówi „ZAPŁACONO” i „Zapłata: paragonem”.
 - **Kasa fiskalna:** program nie prowadzi ewidencji kasy. Dobowy raport z kasy (RO) wpisuje człowiek,
   `rejestr-vat raport-kasy`; szczegóły w `rejestr_vat/README.md`.
 - **Zwolnienie z obowiązku kas** (DU/2024/1902 § 3 ust. 1 pkt 1, 20 000 zł) program tylko
