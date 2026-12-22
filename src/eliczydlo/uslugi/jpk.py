@@ -444,14 +444,15 @@ def _wymagaj_zastapienia_odrzuconych(conn: sqlite3.Connection, okres_od: str, ok
     Okres to miesiąc, w którym zasilanie wpisałoby fakturę do rejestru (`rv_model.okres_sprzedazy`). Dla V7M
     `okres_od == okres_do`, dla V7K kwartał, bo kwartalny plik obejmuje wszystkie trzy miesiące.
 
-    Zastępstwo: faktura nieodrzucona i nie robocza, której `zastepuje_fakture_id` wskazuje odrzuconą. Łańcuch idzie
+    Zastępstwo: faktura przyjęta przez KSeF (`przyjeta`), której `zastepuje_fakture_id` wskazuje odrzuconą. Wysłana,
+    czekająca na odpowiedź i offline bez numeru nie zastępują, bo nie wiadomo, czy wejdą do obrotu. Łańcuch idzie
     w górę jak w `faktury.wystaw.lancuch_odrzuconych`: zastępcza, którą też odrzucono, nie zastępuje, a zastępstwo
     przyjęte na końcu łańcucha zastępuje wszystkie jego ogniwa. Odmowa podaje numery i polecenie
     `faktury wystaw --zastepuje NUMER`, bez zgadywania skutku."""
     zastapione: set[int] = set()
     for (zastepuje_id,) in conn.execute(
         "SELECT zastepuje_fakture_id FROM faktura_sprzedazy "
-        "WHERE status NOT IN ('odrzucona', 'robocza') AND zastepuje_fakture_id IS NOT NULL"
+        "WHERE status = 'przyjeta' AND zastepuje_fakture_id IS NOT NULL"
     ).fetchall():
         zastapione.update(faktury_wystaw.lancuch_odrzuconych(conn, zastepuje_id))
 

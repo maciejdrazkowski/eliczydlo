@@ -502,6 +502,24 @@ def test_v7m_przechodzi_gdy_lancuch_konczy_sie_przyjeta(tmp_path, conn, kontekst
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
 
 
+def test_v7m_odmawia_gdy_zastepstwo_tylko_wyslane_nie_przyjete(tmp_path, conn, kontekst):
+    """Offline odrzucona FV/2026/31 ma zastępczą FV/2026/32 wysłaną do KSeF, bez odpowiedzi. Zastępstwo
+    zalicza się dopiero po przyjęciu, więc bramka odmawia z numerem FV/2026/31. Przed poprawką każdy status
+    spoza odrzuconej i roboczej (także `wyslana`) zdejmował ją z bramki."""
+    cfg = _cfg(tmp_path)
+    odrzucona = _faktura_odrzucona(conn, numer="FV/2026/31", nr_w_roku=31, tryb="offline", offline_przypadek="awaria")
+    _wstaw_fakture(
+        conn, numer="FV/2026/32", nr_w_roku=32, status="wyslana", tryb="online", zastepuje=odrzucona,
+    )
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.odrzucona_bez_zastepstwa"
+    assert "FV/2026/31" in str(info.value)
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+
+
 def test_v7m_okres_bramki_z_obowiazku_vat_a_nie_z_daty_sprzedazy(tmp_path, conn, kontekst):
     """Budowlana offline odrzucona FV/2026/41: sprzedaż 31.07, wystawienie 3.08. Okres VAT to sierpień
     (art. 19a ust. 5 pkt 3 lit. a z wystawienia, reguła jak w `zasilanie_sprzedaz`), więc lipcowy JPK nie jest
