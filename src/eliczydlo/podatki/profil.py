@@ -388,13 +388,19 @@ def _sprawdz_granice_zmiany_metody(
         )
 
 
+#: Gdzie poprawia się zapisany profil, w trzech klientach. Nowy profil nie może zacząć się w dniu początku otwartego.
+_JAK_POPRAWIC_PROFIL = (
+    "poleceniem `podatki profil popraw` (w oknie „Popraw zaznaczony profil…”, na stronie „Popraw profil”)"
+)
+
+
 def _sprawdz_zmiane_formy_pit(
     *, poprzednia: str, nowa: str, obowiazuje_od: date
 ) -> None:
     """Zmiana między liniowym a skalą wchodzi tylko od 1 stycznia. Wybór liniowego składa się
     w terminie do 20. dnia miesiąca po pierwszym przychodzie w roku, a rezygnacja działa w kolejnym
-    roku (art. 9a ustawy o PIT). Zmiana w środku roku dałaby rok z dwiema formami, a program nie ma
-    usunięcia ani poprawy formy w istniejącym profilu, więc odmawiamy przy zapisie."""
+    roku (art. 9a ustawy o PIT). Zmiana w środku roku dałaby rok z dwiema formami, więc odmawiamy przy
+    zapisie. Formę profilu, który ma obowiązywać od początku inaczej, poprawia `popraw`, a nie nowy profil."""
     if {poprzednia, nowa} != {"liniowy", "skala"}:
         return
     if obowiazuje_od.month != 1 or obowiazuje_od.day != 1:
@@ -403,7 +409,9 @@ def _sprawdz_zmiane_formy_pit(
             "1 stycznia. Wybór liniowego obejmuje cały rok, w którym przypada pierwszy przychód, a rezygnacja "
             "działa od następnego roku (art. 9a ust. 2–2b ustawy o PIT). Utrata prawa do liniowego w roku z usług dla "
             "byłego pracodawcy (art. 9a ust. 3) daje skalę od początku roku, czyli od 1 stycznia tego roku. "
-            "Program nie zmienia formy w trakcie roku: zaplanuj zmianę na 1 stycznia właściwego roku.", kod="podatki.profil"
+            "Profil, który w tym roku zaczyna się 1 stycznia albo później, popraw w miejscu "
+            f"{_JAK_POPRAWIC_PROFIL}. Gdy profil zaczął się wcześniej, zaplanuj zmianę na 1 stycznia.",
+            kod="podatki.profil",
         )
 
 
@@ -718,7 +726,8 @@ def zaplanuj_zmiane(
                     f"Nowy profil od {obowiazuje_od.isoformat()} zaczynałby się przed "
                     f"albo w dniu rozpoczęcia bieżącego profilu "
                     f"({poczatek_otwartego.isoformat()}) — data początku nowego profilu "
-                    "musi być późniejsza.", kod="podatki.profil"
+                    f"musi być późniejsza. Błędnie wpisany profil zmienisz {_JAK_POPRAWIC_PROFIL}.",
+                    kod="podatki.profil",
                 )
             _sprawdz_zmiane_formy_pit(
                 poprzednia=otwarty["forma_opodatkowania"],
