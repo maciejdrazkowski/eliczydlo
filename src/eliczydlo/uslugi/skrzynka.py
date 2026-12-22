@@ -3781,6 +3781,9 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.PRZEDAWNIENIE_SKLADEK_LAT,
         rejestr_regul.ZWROT_NADPLATY_MIESIECY_KOREKTA,
         rejestr_regul.ZWROT_NADPLATY_MIESIECY_ZLOZENIA,
+        # Zwrot nadpłaty z wniosku RZS-R jest zwrotem jak dwa klucze wyżej, więc dostaje ich formę wspólną;
+        # test parytetu form wymaga, żeby każdy klucz rejestru miał formę.
+        rejestr_regul.ZWROT_NADPLATY_SKLADKI_WNIOSEK_RZS_R,
         rejestr_regul.ZAPLATA_DNI_OD_DORECZENIA,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
         rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
