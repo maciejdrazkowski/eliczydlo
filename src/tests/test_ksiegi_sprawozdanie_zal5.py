@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -374,13 +375,23 @@ def test_konto_201_zaliczki_ma_pozycje_w_pasywach(spolka, tmp_path: Path) -> Non
 
 
 def test_konto_wzorcowe_ma_pozycje_w_mapowaniu() -> None:
-    """Każde konto bilansowe i wynikowe z planu wzorcowego ma pozycję w pliku mapowania (zał. 5),
-    bo konto bez pozycji zatrzymuje sprawozdanie. Konta pozabilansowe z tej kontroli są wyłączone."""
+    """Każde konto bilansowe i wynikowe z planu wzorcowego i z migracji (INSERT INTO konto) ma pozycję
+    w pliku mapowania (zał. 5), bo konto bez pozycji zatrzymuje sprawozdanie. Konta pozabilansowe
+    z tej kontroli są wyłączone."""
     from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
 
     plan = Path(__file__).parents[1] / "eliczydlo" / "ksiegi" / "plan_kont_wzorcowy.csv"
     with plan.open(encoding="utf-8", newline="") as f:
         rodzaj = {w["numer"]: w["rodzaj"] for w in csv.DictReader(f)}
+    # Migracja dopisuje konto jako `SELECT 'numer', 'nazwa', zespol, 'rodzaj', ...` (np. 0092: konto 201).
+    z_migracji: dict[str, str] = {}
+    for sql in (Path(__file__).parents[1] / "eliczydlo" / "core" / "migrations").glob("*.sql"):
+        tekst = sql.read_text(encoding="utf-8")
+        if "INSERT INTO konto" in tekst:
+            z_migracji.update(re.findall(r"SELECT '(\d+)', '[^']*', \d+, '(\w+)'", tekst))
+    assert z_migracji, "skaner nie znalazł kont w migracjach"
+    for numer, rodzaj_migracji in z_migracji.items():
+        rodzaj.setdefault(numer, rodzaj_migracji)
     w_mapowaniu = {k for r in ksiegi_sprawozdanie.wczytaj_mapowanie() for k in r.konta}
     brak = sorted(k for k, r in rodzaj.items() if r in ("bilansowe", "wynikowe") and k not in w_mapowaniu)
     assert brak == []
