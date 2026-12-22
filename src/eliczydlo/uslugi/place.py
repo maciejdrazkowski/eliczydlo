@@ -746,8 +746,8 @@ _POLA_POZA_DRA: frozenset[str] = frozenset(
 )
 
 
-#: Pola zwolnienia z FP i FGŚP. Ich zmiana rusza DRA od pierwszego miesiąca, w którym zwolnienie daje inny wynik
-#: (`_czesci_od_zmiany_zwolnienia_fp`), bo miesiące wcześniejsze liczą się tak samo.
+#: Pola zwolnienia z FP i FGŚP. Ich zmiana nie wchodzi do `_zmienione_czesci`: od pierwszego miesiąca bez złożonej DRA
+#: zwolnienie działa, a miesiące z DRA zostają bez zmian (`_uwagi_zmiany_zwolnienia_fp`).
 _POLA_ZWOLNIENIA_FP: frozenset[str] = frozenset({"zwolnienie_fp", "zwolnienie_fp_data"})
 
 
@@ -771,38 +771,65 @@ def _zwolniony_fp(rodzaj: str | None, zdarzenie: date | None, urodzenie: date, m
     return obliczenia.zwolnienie_fp_w_miesiacu(rodzaj, zdarzenie, urodzenie, miesiac)
 
 
-def _pierwszy_miesiac_zmiany_zwolnienia_fp(pesel: str, stara: kartoteka.UmowaPlacowa, pola: _Pola) -> date | None:
-    """Pierwszy miesiąc, w którym zwolnienie z FP i FGŚP przed korektą i po niej daje inny wynik, albo None.
-    Zwolnienie działa od miesiąca po zdarzeniu przez 12 albo 36 miesięcy, więc sprawdzamy miesiące od pierwszego
-    po najwcześniejszym zdarzeniu do końca najpóźniejszego okresu."""
+def _miesiace_zmiany_zwolnienia_fp(pesel: str, stara: kartoteka.UmowaPlacowa, pola: _Pola) -> list[date]:
+    """Pierwsze dni miesięcy w okresie umowy przed korektą albo po niej, w których zwolnienie z FP i FGŚP przed
+    korektą i po niej daje inny wynik. Zwolnienie działa od miesiąca po zdarzeniu przez 12 albo 36 miesięcy, więc
+    sprawdzamy miesiące od pierwszego po najwcześniejszym zdarzeniu do końca najpóźniejszego okresu."""
     zdarzenia = [d for d in (stara.zwolnienie_fp_data, pola.zwolnienie_fp_data) if d is not None]
     if not zdarzenia:
-        return None
+        return []
     urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
+    okresy = ((stara.obowiazuje_od, stara.obowiazuje_do), (pola.od, pola.do))
+    wynik: list[date] = []
     miesiac = _miesiac_po(min(zdarzenia))
     ostatni = date(max(zdarzenia).year + 4, 1, 1)
     while miesiac <= ostatni:
         przed = _zwolniony_fp(stara.zwolnienie_fp, stara.zwolnienie_fp_data, urodzenie, miesiac)
         po = _zwolniony_fp(pola.zwolnienie_fp, pola.zwolnienie_fp_data, urodzenie, miesiac)
-        if przed != po:
-            return miesiac
+        koniec = _miesiac_po(miesiac) - timedelta(days=1)
+        if przed != po and any(_nachodzi(od, do, miesiac, koniec) for od, do in okresy):
+            wynik.append(miesiac)
         miesiac = _miesiac_po(miesiac)
-    return None
+    return wynik
 
 
-def _czesci_od_zmiany_zwolnienia_fp(
-    pesel: str, stara: kartoteka.UmowaPlacowa, pola: _Pola
-) -> list[tuple[date, date | None]]:
-    """Części okresu umowy, które zmiana zwolnienia rusza: od pierwszego miesiąca różnicy, w każdym okresie,
-    który umowa miała przed korektą albo ma po niej. Pusta lista, gdy żaden miesiąc się nie zmienia."""
-    pierwszy = _pierwszy_miesiac_zmiany_zwolnienia_fp(pesel, stara, pola)
-    if pierwszy is None:
-        return []
-    czesci: list[tuple[date, date | None]] = []
-    for od, do in ((stara.obowiazuje_od, stara.obowiazuje_do), (pola.od, pola.do)):
-        if do is None or do >= pierwszy:
-            czesci.append((max(od, pierwszy), do))
-    return czesci
+def _uwagi_zmiany_zwolnienia_fp(
+    conn: sqlite3.Connection, umowa_id: int, pesel: str, stara: kartoteka.UmowaPlacowa, pola: _Pola
+) -> list[str]:
+    """Zwolnienie z FP i FGŚP działa od pierwszego miesiąca bez złożonej DRA. Miesiąc, za który DRA jest złożona,
+    zostaje bez zmian: program go nie przelicza, więc wynik go wymienia i mówi o korekcie DRA. Zatwierdzona lista bez
+    złożonej DRA też zostaje ze składkami zapisanymi przy niej, bo zatwierdzonej listy program nie zmienia. Robocza
+    lista nie wchodzi tu: jej pozycja odmówi przy zatwierdzeniu, zanim trafi do DRA."""
+    zatwierdzone = lista_plac.zatwierdzone_miesiace_umowy(conn, umowa_id)
+    zlozone_dra: set[str] = set()
+    bez_dra: set[str] = set()
+    for miesiac in _miesiace_zmiany_zwolnienia_fp(pesel, stara, pola):
+        klucz = miesiac.strftime("%Y-%m")
+        for miesiac_zatwierdzonej, lista_id in zatwierdzone:
+            if miesiac_zatwierdzonej != klucz:
+                continue
+            lista = lista_plac.odczytaj_liste(conn, lista_id)
+            if lista is None:
+                continue
+            wyplata = lista.data_wyplaty.strftime("%Y-%m")
+            if uslugi_zlozenia.czy_zlozono(conn, kanal=KANAL_DRA, rodzaj=RODZAJ_DRA, okres=wyplata):
+                zlozone_dra.add(klucz)
+            else:
+                bez_dra.add(klucz)
+    uwagi: list[str] = []
+    if zlozone_dra:
+        uwagi.append(
+            "Zwolnienie z FP i FGŚP działa od pierwszego miesiąca bez złożonej DRA. DRA za "
+            f"{', '.join(sorted(zlozone_dra))} jest złożona, więc te miesiące zostają bez zmian. "
+            "Korekta DRA za nie jest poza zakresem programu."
+        )
+    if bez_dra:
+        uwagi.append(
+            f"Zatwierdzone listy za {', '.join(sorted(bez_dra))} nie mają jeszcze złożonej DRA, a zatwierdzonej "
+            "listy program nie zmienia: ich składki zostają zapisane tak, jak były policzone. Korekta tych list "
+            "jest poza zakresem programu."
+        )
+    return uwagi
 
 
 def _uzupelnia_wymiar_1_1(
@@ -1092,6 +1119,14 @@ def zapisz_umowe_placowa(
         return id_nowy
 
 
+@dataclass(frozen=True)
+class WynikKorektyUmowy:
+    """Korekta umowy zapisana. `uwagi` wymieniają miesiące, których zmiana zwolnienia z FP i FGŚP nie dotknęła,
+    bo złożona DRA albo zatwierdzona lista je niesie. Okno, strona i CLI pokazują je tak samo."""
+
+    uwagi: tuple[str, ...] = ()
+
+
 def skoryguj_umowe_placowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1119,7 +1154,7 @@ def skoryguj_umowe_placowa(
     naleznosc_nieokreslona: bool = False,
     zwolnienie_fp: str | None = None,
     zwolnienie_fp_data: str | None = None,
-) -> None:
+) -> WynikKorektyUmowy:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
     Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem.
     Zawieszenie (art. 22 ustawy Prawo przedsiębiorców) blokuje tylko dni, które umowa o pracę dopiero
@@ -1214,6 +1249,7 @@ def skoryguj_umowe_placowa(
         zwolnienie_fp=pola.zwolnienie_fp,
         zwolnienie_fp_data=pola.zwolnienie_fp_data,
     )
+    uwagi_zwolnienia: tuple[str, ...] = ()
     if _uzupelnia_wymiar_1_1(
         stara,
         pola,
@@ -1238,9 +1274,9 @@ def skoryguj_umowe_placowa(
         czesci = _zmienione_czesci(
             (stara.obowiazuje_od, stara.obowiazuje_do), (pola.od, pola.do), zmiana_pol=zmiana_pol
         )
-        if not zmiana_pol and any(dane_przed[k] != dane_po[k] for k in _POLA_ZWOLNIENIA_FP):
-            czesci += _czesci_od_zmiany_zwolnienia_fp(pesel, stara, pola)
         _sprawdz_dra(conn, czesci)
+        if not zmiana_pol and any(dane_przed[k] != dane_po[k] for k in _POLA_ZWOLNIENIA_FP):
+            uwagi_zwolnienia = tuple(_uwagi_zmiany_zwolnienia_fp(conn, umowa_id, pesel, stara, pola))
     _sprawdz_zatwierdzone_poza_okresem(
         conn, umowa_id, (stara.obowiazuje_od, stara.obowiazuje_do), pola.od, pola.do
     )
@@ -1282,6 +1318,7 @@ def skoryguj_umowe_placowa(
             dane_przed=dane_przed,
             dane_po=dane_po,
         )
+    return WynikKorektyUmowy(uwagi=uwagi_zwolnienia)
 
 
 def zakoncz_umowe_placowa(

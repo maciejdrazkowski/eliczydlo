@@ -56,6 +56,7 @@ from eliczydlo.uslugi.place import (
     PODPOWIEDZ_ZRODLA_STOPY,
     StanStopWypadkowych,
     StopaWypadkowa,
+    WynikKorektyUmowy,
     UmowaPlacowa,
     WplataPfron,
     ZestawienieZfss,
@@ -1405,6 +1406,9 @@ class EkranKartotekaPlacowa(QWidget):
         ):
             # Zapis przeładowuje oba odczyty; zasłona zdejmie się po nich.
             self._pokaz()
+            if id_polecenia == _POL_SKORYGUJ_UMOWE and isinstance(wynik, WynikKorektyUmowy) and wynik.uwagi:
+                # Zmiana zwolnienia z FP i FGŚP wymienia miesiące z DRA albo zatwierdzoną listą, które zostają bez zmian.
+                QMessageBox.information(self, "Zapisano", "\n".join(wynik.uwagi))
             if id_polecenia in (_POL_ZNACZNIK, _POL_ZNACZNIK_ZAMKNIJ, _POL_ZNACZNIK_USUN, _POL_ZFSS_DOBROWOLNY):
                 QMessageBox.information(
                     self, "Zapisano", _potwierdzenie_zapisu(id_polecenia, wynik, self._dane_zapisu)

@@ -7373,10 +7373,10 @@ def skoryguj_umowe_placowa(
     naleznosc_nieokreslona: bool = False,
     zwolnienie_fp: str | None = None,
     zwolnienie_fp_data: str | None = None,
-) -> None:
-    """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa,
-    gdy zmiana dotyka okresu rozliczonego w DRA."""
-    uslugi_place.skoryguj_umowe_placowa(
+) -> uslugi_place.WynikKorektyUmowy:
+    """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa, gdy zmiana dotyka
+    okresu rozliczonego w DRA; zmiana zwolnienia z FP i FGŚP takiej odmowy nie ma, a miesiące z DRA wraca w `uwagi`."""
+    return uslugi_place.skoryguj_umowe_placowa(
         cfg,
         conn,
         kontekst=kontekst,

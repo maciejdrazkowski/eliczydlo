@@ -17596,7 +17596,7 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
         ppk = args.ppk or umowa.ppk
         oswiadczenie = args.oswiadczenie or (umowa.oswiadczenie if ten_sam else None)
         oswiadczenie = None if oswiadczenie == "brak" else oswiadczenie
-        polecenia.skoryguj_umowe_placowa(
+        wynik = polecenia.skoryguj_umowe_placowa(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place umowa skoryguj"),
@@ -17648,6 +17648,8 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Skorygowano umowę nr {args.id}.")
+    for uwaga in wynik.uwagi:
+        print(f"UWAGA: {uwaga}")
     return 0
 
 
