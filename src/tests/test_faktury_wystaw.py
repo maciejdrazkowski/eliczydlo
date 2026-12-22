@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
@@ -615,21 +616,40 @@ def test_wystawiona_faktura_trafia_do_rejestru_dokumentow(conn, cfg, mock_ksef_c
         "którym jedynie da się go zestawić z tym, co ma Ministerstwo"
     )
 
-def test_wznowiony_szkic_nie_mnozy_wpisow_w_rejestrze(conn, cfg, mock_ksef_client):
-    """Przerwane wystawianie zostawia szkic z już przydzielonym numerem, a
-    wznowienie buduje XML od nowa. Rejestr ma po tym pokazywać JEDEN
-    dokument, bo jedna faktura to jeden dokument — niezależnie od tego,
-    ile razy program do niej wracał.
+def test_wznowiony_szkic_nie_mnozy_wpisow_w_rejestrze(conn, cfg, mock_ksef_client, monkeypatch):
+    """Logowanie do KSeF pada po zapisie XML i wiersza w `dokument`, więc szkic zostaje z już przydzielonym
+    numerem i wpisem w rejestrze. Ponowne wystawienie tego samego szkicu buduje XML od nowa. Rejestr ma po tym
+    pokazywać JEDEN dokument, bo jedna faktura to jeden dokument, a jego skrót ma opisywać plik z dysku.
 
-    Sam `zapomnij_o_encji` w `faktury/wystaw.py` jest tu zabezpieczeniem
-    z wyprzedzeniem: dziś żadna znana ścieżka nie zapisuje XML-a dwa razy
-    dla tego samego szkicu (przerwana wysyłka kończy się odmową, nie
-    ponowieniem). Ten test pilnuje wyniku, nie mechanizmu."""
+    Bez `zapomnij_o_encji` w `faktury/wystaw.py` ponowienie zostawiłoby dwa wiersze dla jednej faktury.
+    Ręcznie: jedna faktura, jeden szkic, jeden wpis rejestru po obu próbach."""
+    from eliczydlo.dokumenty import model as dokumenty_model
     from eliczydlo.faktury.numeracja import zarezerwuj_numer
 
     zarezerwuj_numer(conn, rok=2026)
 
-    wystaw.wystaw(
+    def nie_dziala(*a, **k):
+        raise httpx.ConnectError("KSeF nie odpowiada")
+
+    monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", nie_dziala)
+    with pytest.raises(KsefError) as blad:
+        wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=mock_ksef_client,
+        )
+    assert blad.value.kod == "ksef.logowanie_bez_lacza"
+    assert conn.execute(
+        "SELECT count(*) FROM dokument WHERE encja_typ = 'faktura_sprzedazy'"
+    ).fetchone()[0] == 1, "po nieudanym logowaniu wiersz z pierwszym XML-em już istnieje"
+
+    monkeypatch.undo()
+    wynik = wystaw.wystaw(
         cfg,
         conn,
         zbuduj_dane=_zbuduj_dane,
@@ -640,10 +660,14 @@ def test_wznowiony_szkic_nie_mnozy_wpisow_w_rejestrze(conn, cfg, mock_ksef_clien
         http=mock_ksef_client,
     )
 
-    ile = conn.execute(
-        "SELECT count(*) FROM dokument WHERE encja_typ = 'faktura_sprzedazy'"
-    ).fetchone()[0]
-    assert ile == 1
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT numer_dokumentu, hash_sha256, nr_ksef FROM dokument WHERE encja_typ = 'faktura_sprzedazy'"
+    ).fetchall()
+    assert len(wiersze) == 1
+    assert wiersze[0]["numer_dokumentu"] == wynik.numer == "FV/2026/1"
+    assert wiersze[0]["hash_sha256"] == dokumenty_model.skrot(wynik.sciezka_xml.read_bytes())
+    assert wiersze[0]["nr_ksef"] == _KSEF_NUMBER
 
 def _mock_handler_bl_status_zwolniony(request: httpx.Request) -> httpx.Response:
     """Jak `_mock_handler`, ale biała lista odpowiada realnym statusem
@@ -889,9 +913,11 @@ def test_nieudane_logowanie_do_ksef_nie_zamyka_drogi_offline(conn, cfg, mock_kse
     wspolne = dict(
         zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", srodowisko="test", http=mock_ksef_client
     )
+    # Błąd połączenia z logowaniem wychodzi jako KsefError z własnym kodem, a httpx.ConnectError zostaje przyczyną.
     with pytest.raises(KsefError) as blad:
         wystaw.wystaw(cfg, conn, tryb="online", **wspolne)
     assert blad.value.kod == "ksef.logowanie_bez_lacza"
+    assert isinstance(blad.value.__cause__, httpx.ConnectError)
     assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
 
     wynik = wystaw.wystaw(cfg, conn, tryb="offline", offline_przypadek="niedostepnosc", **wspolne)
@@ -932,6 +958,44 @@ def test_zwykla_faktura_nie_zastepuje_odrzuconej_korekty(conn, cfg, mock_ksef_cl
         )
     assert blad.value.kod == "faktury.zastepcza_innej_serii"
     assert "faktury koryguj" in str(blad.value)
+
+
+def test_brak_certyfikatu_odmawia_przed_numerem_i_bez_proby(conn, cfg, mock_ksef_client):
+    """Wysyłka na środowisko demo bez pliku ksef-demo.p12 ma dostać odmowę przed rezerwacją numeru (reguła twarda 8).
+    Przed poprawką numer był już zarezerwowany, a odmowa przychodziła dopiero z logowania, więc zostawał szkic.
+    Cała faktura ma zostać nietknięta: zero szkiców, zero faktur w bazie, zero prób wysyłki."""
+    with pytest.raises(KsefError) as blad:
+        wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="online",
+            srodowisko="demo", http=mock_ksef_client,
+        )
+    assert blad.value.kod == "ksef.auth"
+    assert numeracja.niedokonczony_szkic(conn, rok=2026) is None
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
+
+
+def test_blad_zapisu_upo_po_przyjeciu_nie_przerywa_wystawienia(conn, cfg, mock_ksef_client, monkeypatch):
+    """Faktura przyjęta przez KSeF zostaje przyjęta, nawet gdy UPO nie zapisze się na dysk (pełny dysk symulowany
+    na `os.replace` tylko dla pliku UPO). Wyjątek nie wychodzi z `wystaw`: wynik niesie ostrzeżenie, a bajty UPO
+    czekają w `plik_oczekujacy`. Ręcznie: jedna faktura, zero wierszy dla UPO na dysku, jeden oczekujący zapis."""
+    prawdziwy_replace = os.replace
+
+    def pelny_dysk(zrodlo, cel, *args, **kwargs):
+        if str(cel).endswith("-UPO.xml"):
+            raise OSError(28, "No space left on device")
+        return prawdziwy_replace(zrodlo, cel, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", pelny_dysk)
+    wynik = wystaw.wystaw(
+        cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="online",
+        srodowisko="test", http=mock_ksef_client,
+    )
+    assert wynik.status == "przyjeta"
+    assert wynik.nr_ksef == _KSEF_NUMBER
+    assert wynik.sciezka_upo is None
+    assert wynik.ostrzezenie_pliku_upo is not None
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone()[0] == 1
 
 
 def test_spolka_z_wpisem_pracodawcy_wystawia_bez_potwierdzenia_9a(conn, cfg):

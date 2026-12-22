@@ -181,6 +181,14 @@
         </div>
         <details class="dlaczego"><summary>Dlaczego?</summary><p>Znacznik TP w JPK_V7M: powiązania z nabywcą z art. 32 ust. 2 pkt 1 ustawy o VAT, w tym rodzinne do drugiego stopnia. Brak znacznika przy takim powiązaniu to błąd w ewidencji.</p></details>
       </fieldset>
+      <fieldset>
+        <legend>Zbycie własnego środka trwałego albo wyposażenia w zawieszeniu działalności</legend>
+        <div class="segmenty-radio">
+          <label><input type="radio" name="zbycie_srodka_trwalego" value="nie"{% if z.zbycie_srodka_trwalego != "tak" %} checked{% endif %}><span>Nie</span></label>
+          <label><input type="radio" name="zbycie_srodka_trwalego" value="tak"{% if z.zbycie_srodka_trwalego == "tak" %} checked{% endif %}><span>Tak</span></label>
+        </div>
+        <details class="dlaczego"><summary>Dlaczego?</summary><p>W okresie zawieszenia działalności wolno zbywać tylko własne środki trwałe i wyposażenie (art. 25 ust. 2 pkt 3 ustawy Prawo przedsiębiorców). Zaznacz „Tak” tylko przy takiej sprzedaży; program nie rozpoznaje jej z pozycji faktury.</p></details>
+      </fieldset>
       <fieldset class="pole">
         <legend>Kody GTU (zaznacz tylko te, które dotyczą faktury)</legend>
         {% for g in kody_gtu %}<label class="zaznacz"><input type="checkbox" name="gtu" value="{{ g.kod }}"{% if g.kod in z.gtu %} checked{% endif %}> GTU_{{ g.kod }}: {{ g.opis }}</label>{% endfor %}

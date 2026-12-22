@@ -563,3 +563,47 @@ def test_zaliczka_pit_decyzja_za_miesiac_obejmuje_czesc_rocznej_pozycji(conn, ko
     assert rata.brakuje == Decimal("5000")
     assert rata.termin == date(2027, 4, 20)
     assert rata.odsetki == Decimal("60")
+
+
+def _nieaktualne_obnizenie_2026_12(conn) -> None:
+    """Wpis obniżenia za 2026-12 z Z = 700 zł, a P_51 w deklaracji po korekcie to 800 zł: wpis jest nieaktualny."""
+    _nadplata_vat(conn, okres="2026-12", pierwotna="2027-01-25", korekta="2027-02-10", wplacono="2000", nalezne="800")
+    _nadplata_vat(
+        conn,
+        okres="2027-01",
+        pierwotna="2027-02-15",
+        korekta="2027-03-10",
+        wplacono="2000",
+        nalezne="800",
+        data_wplaty=date(2027, 2, 20),
+    )
+    conn.execute(
+        "INSERT INTO obnizenie_zobowiazania_vat (okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, "
+        "zrodlo_stopy, obnizenie) VALUES ('2026-12', '700', '2027-01-20', '2027-01-25', 5, '5,75', 'komunikat NBP', '100')"
+    )
+
+
+def test_nieaktualne_obnizenie_jednego_okresu_nie_chowa_nadplaty_z_innego(conn):
+    # 2026-12: wpis nieaktualny, więc pozycja bez kwoty. 2027-01: bez obniżenia, wpłacono 2000 zł przy
+    # należności 800 zł, nadpłata 2000 - 800 = 1200 zł. Bez poprawki wyjątek z 2026-12 przerywa całość.
+    _nieaktualne_obnizenie_2026_12(conn)
+    stara, nowa = nadplaty.pozycje(conn)
+    assert (stara.okres, stara.kwota, stara.termin) == ("2026-12", None, None)
+    assert stara.obnizenie_nieaktualne
+    assert "obnizenie-usun" in stara.opis
+    assert (nowa.okres, nowa.kwota) == ("2027-01", Decimal("1200"))
+    assert not nowa.obnizenie_nieaktualne
+
+
+def test_naprawa_nieaktualnego_obnizenia_mowi_o_usunieciu_wpisu(conn):
+    # Deklaracja jest zapisana, więc naprawa to usunięcie wpisu obniżenia, a nie zapis deklaracji po korekcie.
+    from eliczydlo.uslugi import skrzynka
+
+    _nieaktualne_obnizenie_2026_12(conn)
+    (pozycja,) = [
+        p
+        for p in skrzynka._pozycje_nadplat(conn, date(2027, 4, 1))
+        if p.identyfikator == "nadplata-nieustalona:2026-12"
+    ]
+    assert "obnizenie-usun --id" in pozycja.naprawa
+    assert "jpk v7m" not in pozycja.naprawa

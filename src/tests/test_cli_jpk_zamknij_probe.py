@@ -154,3 +154,10 @@ def test_dopytanie_przy_bledzie_sieci_pisze_czytelny_komunikat_bez_sladu(repo: P
     assert "nie udało się połączyć z bramką" in wyjscie
     assert "zostaje otwarta" in wyjscie
     assert "Traceback" not in wyjscie
+
+
+def test_dopytanie_bez_otwartej_proby_odmawia_z_komunikatem(repo: Path, capsys):
+    kod = _uruchom(repo, "jpk", "dopytaj-status", "--okres", "2026-08", "--srodowisko", "test")
+
+    assert kod == 1
+    assert "Nie ma nierozstrzygniętej próby" in capsys.readouterr().out

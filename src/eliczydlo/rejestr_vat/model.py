@@ -23,7 +23,7 @@ from typing import Literal, get_args
 
 from eliczydlo.core import dziennik
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.faktury.model import przelicz_na_pln
+from eliczydlo.faktury.model import metoda_kasowa_dotyczy, nabywca_sprawdzany_w_wykazie, przelicz_na_pln
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
 from eliczydlo.podatki import profil as podatki_profil
@@ -326,7 +326,12 @@ def zasilanie_sprzedaz(
         # WDT (stawka 0 WDT) ma obowiązek z art. 20 ust. 1: okres to miesiąc wystawienia
         # albo 15. dzień następnego miesiąca, a nie miesiąc dostawy.
         wdt = any(p["stawka_vat"] == "0 WDT" for p in pozycje)
-        kasowa = podatki_profil.metoda_kasowa_w_dniach(conn, [data_wykonania]) is True
+        # Ta sama funkcja, którą pyta wystawienie: WDT nie idzie na metodzie kasowej, więc nie dostaje
+        # wiersza kasowego, nawet gdy profil ma metodę kasową.
+        kasowa = (
+            metoda_kasowa_dotyczy(p["stawka_vat"] for p in pozycje)
+            and podatki_profil.metoda_kasowa_w_dniach(conn, [data_wykonania]) is True
+        )
         nabywca_czynny: int | None = None
         if kasowa:
             # Metoda kasowa: obowiązek idzie z zapłat (`podatki.vat_kasowy`), a wiersz niesie kwoty
@@ -337,7 +342,7 @@ def zasilanie_sprzedaz(
                     "nie ma jeszcze rozliczenia kasowego. Rejestr VAT jej nie przyjmuje.",
                     kod="rejestr_vat.kasowa_seria",
                 )
-            if faktura["nabywca_rodzaj_id"] == "brak_id":
+            if not nabywca_sprawdzany_w_wykazie(faktura["nabywca_rodzaj_id"]):
                 nabywca_czynny = 0
             else:
                 czynny = vat_kasowy.czynny_nabywca_z_wykazu(conn, faktura["nabywca_nip"], data_wykonania)
@@ -870,7 +875,8 @@ def _popraw_wiersz_po_stornie(
     Storno zostawia wiersz, bo JPK może już pójść, więc jedyną drogą jest ponowne zadekretowanie:
     ta sama faktura, z poprawnym prawem. Okres, data wpływu i metoda kasowa wiersza zostają. Pary
     K_40/K_41 i K_42/K_43 są wzajemnie wyłączne, więc druga para idzie na puste, inaczej VAT był by
-    w K_41 i K_43 naraz. Zmiana zostawia ślad w dzienniku z wartościami przed i po."""
+    w K_41 i K_43 naraz. Udział pojazdu z poprzedniego wyboru (`udzial_pojazdu`) znika, bo należał do
+    poprzedniego prawa, a dekret go nie podaje. Zmiana zostawia ślad w dzienniku z wartościami przed i po."""
     _odmow_jesli_wiersz_zamkniety(conn, faktura, wiersz["okres"])
     netto, vat = _kwoty_pln_wiersza(conn, faktura, kwoty_pln)
     k_netto, k_vat = _kolumny_kwot(netto, vat, prawo_do_odliczenia, proporcja)
@@ -883,6 +889,7 @@ def _popraw_wiersz_po_stornie(
         "prawo_do_odliczenia": wiersz["prawo_do_odliczenia"],
         "proporcja_odliczenia": wiersz["proporcja_odliczenia"],
         "podstawa_czesciowego": wiersz["podstawa_czesciowego"],
+        "udzial_pojazdu": wiersz["udzial_pojazdu"],
         "srodek_trwaly": bool(wiersz["srodek_trwaly"]),
         "k_40": wiersz["k_40"],
         "k_41": wiersz["k_41"],
@@ -891,7 +898,8 @@ def _popraw_wiersz_po_stornie(
     }
     conn.execute(
         "UPDATE rejestr_vat_zakup SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, "
-        "podstawa_czesciowego = ?, srodek_trwaly = ?, k_40 = ?, k_41 = ?, k_42 = ?, k_43 = ? WHERE id = ?",
+        "podstawa_czesciowego = ?, udzial_pojazdu = NULL, srodek_trwaly = ?, k_40 = ?, k_41 = ?, k_42 = ?, k_43 = ? "
+        "WHERE id = ?",
         (
             prawo_do_odliczenia,
             proporcja_tekst,
@@ -914,6 +922,7 @@ def _popraw_wiersz_po_stornie(
             "prawo_do_odliczenia": prawo_do_odliczenia,
             "proporcja_odliczenia": proporcja_tekst,
             "podstawa_czesciowego": podstawa_czesciowego,
+            "udzial_pojazdu": None,
             "srodek_trwaly": srodek_trwaly,
             "k_40": kolumny["k_40"],
             "k_41": kolumny["k_41"],
@@ -953,7 +962,7 @@ OPISY_PODSTAW_CZESCIOWEGO: dict[str, str] = {
 }
 
 
-def waliduj_podstawe(prawo_do_odliczenia: str, podstawa: str | None) -> None:
+def waliduj_podstawe(prawo_do_odliczenia: str | None, podstawa: str | None) -> None:
     """Źródło proporcji: przy `czesciowe` wymagane, przy każdym innym prawie zabronione. Program nie zgaduje
     źródła, więc brak to odmowa z podaniem, co wybrać."""
     if prawo_do_odliczenia == "czesciowe":
@@ -981,11 +990,13 @@ def waliduj_podstawe(prawo_do_odliczenia: str, podstawa: str | None) -> None:
 def uzupelnij_podstawe_czesciowego(conn: sqlite3.Connection, faktura_zakupu_id: int, podstawa: str) -> None:
     """Dopisuje źródło proporcji wierszowi z częściowym prawem do odliczenia, który go nie ma (wiersze sprzed
     migracji 0407). Zmienia tylko pole podstawy: proporcja i kwoty zostają. Wiersz z podstawą to odmowa, bo
-    źródła nie wolno nadpisać po cichu."""
+    źródła nie wolno nadpisać po cichu. Źródło z art. 90 znaczy, że proporcja nie jest udziałem pojazdu, więc
+    udział `nieznany` (migracja 0452) znika i korekta roczna liczy wiersz."""
     waliduj_podstawe("czesciowe", podstawa)
     with transakcja(conn):
         wiersz = conn.execute(
-            "SELECT id, prawo_do_odliczenia, podstawa_czesciowego FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+            "SELECT id, prawo_do_odliczenia, podstawa_czesciowego, udzial_pojazdu FROM rejestr_vat_zakup "
+            "WHERE faktura_zakupu_id = ?",
             (faktura_zakupu_id,),
         ).fetchone()
         if wiersz is None:
@@ -1001,17 +1012,22 @@ def uzupelnij_podstawe_czesciowego(conn: sqlite3.Connection, faktura_zakupu_id: 
                 f"Wiersz ma już podstawę {wiersz[2]!r}; nie nadpisuje się jej po cichu.",
                 kod="rejestr_vat.podstawa_juz_jest",
             )
+        przed: dict[str, str | None] = {"podstawa_czesciowego": None}
+        po: dict[str, str | None] = {"podstawa_czesciowego": podstawa}
+        udzial = wiersz[3]
+        if udzial == "nieznany" and podstawa in ("art90", "szacunek_ust8"):
+            przed["udzial_pojazdu"], po["udzial_pojazdu"], udzial = udzial, None, None
         conn.execute(
-            "UPDATE rejestr_vat_zakup SET podstawa_czesciowego = ? WHERE faktura_zakupu_id = ?",
-            (podstawa, faktura_zakupu_id),
+            "UPDATE rejestr_vat_zakup SET podstawa_czesciowego = ?, udzial_pojazdu = ? WHERE faktura_zakupu_id = ?",
+            (podstawa, udzial, faktura_zakupu_id),
         )
         dziennik.zapisz(
             conn,
             operacja="rejestr_vat_zakup_uzupelnij_podstawe",
             encja="rejestr_vat_zakup",
             encja_id=wiersz[0],
-            dane_przed={"podstawa_czesciowego": None},
-            dane_po={"podstawa_czesciowego": podstawa},
+            dane_przed=przed,
+            dane_po=po,
         )
 
 

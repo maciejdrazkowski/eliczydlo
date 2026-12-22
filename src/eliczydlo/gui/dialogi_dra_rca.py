@@ -13,6 +13,7 @@ wymagana, i podaje powód z usługi; przyciski pliku są wtedy wyłączone."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
@@ -44,7 +45,7 @@ from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.uslugi.place import WpisNieobecnosci, WynikWplatyPlatnika
+from eliczydlo.uslugi.place import WpisNieobecnosci, WynikWnioskuWyrownania, WynikWplatyPlatnika
 from eliczydlo.uslugi.przelew_qr import KodPrzelewu
 from eliczydlo.uslugi.wynagrodzenie_platnika import WynikZlozeniaDra
 from eliczydlo.uslugi.zus import PlikDraRcaKedu, WymogDraRca
@@ -52,6 +53,7 @@ from eliczydlo.uslugi.zus import PlikDraRcaKedu, WymogDraRca
 _POL_WYMOG = "dra_rca_wymog"
 _POL_PLIK = "dra_rca_plik"
 _POL_ODNOTUJ = "dra_rca_odnotuj"
+_POL_UJETO_RECZNIE = "dra_rca_ujeto_recznie"
 _POL_WPLATA = "dra_rca_wplata"
 _POL_NKUP = "dra_rca_nkup"
 _POL_QR = "dra_rca_qr"
@@ -64,6 +66,7 @@ _POLECENIA = (
     _POL_WYMOG,
     _POL_PLIK,
     _POL_ODNOTUJ,
+    _POL_UJETO_RECZNIE,
     _POL_WPLATA,
     _POL_NKUP,
     _POL_QR,
@@ -174,8 +177,19 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_odnotowania.addWidget(self._przycisk_odnotuj)
         uklad_odnotowania.addStretch()
 
+        # Ujęcie ręczne nie zależy od pliku w tej sesji: wynagrodzenie z wcześniejszej sesji czeka w Skrzynce,
+        # a pasek odnotowania ukrywa się bez pliku, więc przycisk stoi poza nim.
+        self._przycisk_ujeto = QPushButton("Oznacz wynagrodzenie jako ujęte ręcznie")
+        self._przycisk_ujeto.setObjectName("dra_ujeto_recznie_przycisk")
+        self._wynik_ujeto = QLabel()
+        self._wynik_ujeto.setWordWrap(True)
+        uklad_ujeto = QHBoxLayout()
+        uklad_ujeto.addWidget(self._przycisk_ujeto)
+        uklad_ujeto.addWidget(self._wynik_ujeto)
+        uklad_ujeto.addStretch()
+
         # --- wpłata składek płatnika ---
-        self._pole_data_wplaty = QLineEdit(date.today().isoformat())
+        self._pole_data_wplaty = QLineEdit()
         self._pole_data_wplaty.setObjectName("dra_rca_data_wplaty")
         self._pole_data_wplaty.setToolTip("Data wpłaty (RRRR-MM-DD).")
         self._pole_kwota_wplaty = QLineEdit()
@@ -374,6 +388,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad.addLayout(uklad_okresu)
         uklad.addWidget(self._wymog)
         uklad.addLayout(uklad_pliku)
+        uklad.addLayout(uklad_ujeto)
         uklad.addWidget(self._komunikat)
         uklad.addWidget(self._sciezka)
         uklad.addWidget(self._sha256)
@@ -404,6 +419,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_wymogu.clicked.connect(self._sprawdz_wymog)
         self._przycisk.clicked.connect(self._zapisz_plik)
         self._przycisk_odnotuj.clicked.connect(self._odnotuj)
+        self._przycisk_ujeto.clicked.connect(self._ujmij_reczne)
         self._przycisk_wplaty.clicked.connect(self._zaplac)
         self._przycisk_plik_wplaty.clicked.connect(self._wybierz_plik_wplaty)
         self._przycisk_zasilku.clicked.connect(self._dopisz_zasilek)
@@ -424,6 +440,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wymog.clear()
         self._komunikat.setText(_ZDANIE_PUSTE)
         self._wynik_odnotowania.clear()
+        self._wynik_ujeto.clear()
+        self._przycisk_ujeto.setEnabled(True)
         self._wynik_wplaty.clear()
         self._wynik_zasilku.clear()
         self._wynik_wniosku.clear()
@@ -543,16 +561,19 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._usuwany = wpis
         self._przycisk_usun_nieobecnosc.setEnabled(False)
         self._wynik_nieobecnosci.clear()
-        if wpis.zrodlo == "lista":
-            adapter = polecenia.usun_nieobecnosc_listy_plac
+        adapter: Callable[..., None]
+        if wpis.zrodlo == "wniosek":
+            adapter, argument = polecenia.usun_wniosek_wyrownania, {"wniosek_id": wpis.id}
+        elif wpis.zrodlo == "lista":
+            adapter, argument = polecenia.usun_nieobecnosc_listy_plac, {"nieobecnosc_id": wpis.id}
         else:
-            adapter = polecenia.usun_nieobecnosc_zus_rsa
+            adapter, argument = polecenia.usun_nieobecnosc_zus_rsa, {"nieobecnosc_id": wpis.id}
         self._kontekst.wyslij(
             self._watek,
             self._id(_POL_USUN_NIEOBECNOSC),
             adapter,
             opis=f"Usunięcie nieobecności: {wpis.osoba}, {wpis.opis}",
-            nieobecnosc_id=wpis.id,
+            **argument,
         )
 
     def _zapisz_plik(self) -> None:
@@ -569,6 +590,16 @@ class PanelDraRcaPlatnika(QGroupBox):
             okres,
             stanowiska_fep_tekst=self._pole_stanowisk.text(),
             opis=f"Plik DRA i RCA płatnika za {okres}",
+        )
+
+    def _ujmij_reczne(self) -> None:
+        self._przycisk_ujeto.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_UJETO_RECZNIE),
+            polecenia.oznacz_wynagrodzenie_ujete_recznie,
+            okres=self._okres(),
+            opis=f"Oznaczenie wynagrodzenia za {self._okres()} jako ujętego ręcznie",
         )
 
     def _odnotuj(self) -> None:
@@ -715,10 +746,16 @@ class PanelDraRcaPlatnika(QGroupBox):
         elif pole == _POL_ODNOTUJ:
             assert isinstance(wynik, WynikZlozeniaDra)
             self._wynik_odnotowania.setText(wynik.zdanie)
+        elif pole == _POL_UJETO_RECZNIE:
+            assert isinstance(wynik, str)
+            self._przycisk_ujeto.setEnabled(True)
+            self._wynik_ujeto.setText(wynik)
         elif pole == _POL_WPLATA:
             assert isinstance(wynik, WynikWplatyPlatnika)
             self._przycisk_wplaty.setEnabled(True)
             self._wynik_wplaty.setText(wynik.komunikat)
+            # Zapamiętana kwota zostawiona w polu dałaby drugi zapis przy kolejnym kliknięciu.
+            self._pole_kwota_wplaty.clear()
             self._pole_uwagi_wplaty.clear()
             self._pole_plik_wplaty.clear()
         elif pole == _POL_NKUP:
@@ -730,9 +767,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         elif pole == _POL_USUN_NIEOBECNOSC:
             usuniety, self._usuwany = self._usuwany, None
             if usuniety is not None:
-                self._wynik_nieobecnosci.setText(
-                    f"Usunięto nieobecność: {usuniety.osoba}, {usuniety.opis}."
-                )
+                zdanie = "Cofnięto wniosek" if usuniety.zrodlo == "wniosek" else "Usunięto nieobecność"
+                self._wynik_nieobecnosci.setText(f"{zdanie}: {usuniety.osoba}, {usuniety.opis}.")
             self._odswiez_nieobecnosci()
         elif pole == _POL_UMOWY:
             assert isinstance(wynik, list)
@@ -741,9 +777,10 @@ class PanelDraRcaPlatnika(QGroupBox):
             for umowa in wynik:
                 self._zasilek_umowa.addItem(f"{umowa.imie} {umowa.nazwisko} — {umowa.pesel_zamaskowany}", umowa.id)
         elif pole == _POL_WNIOSEK:
-            assert isinstance(wynik, int)
+            assert isinstance(wynik, WynikWnioskuWyrownania)
             self._przycisk_wniosku.setEnabled(True)
-            self._wynik_wniosku.setText(f"Złożono wniosek o wyrównanie nr {wynik}.")
+            self._wynik_wniosku.setText(wynik.komunikat)
+            self._odswiez_nieobecnosci()
         elif pole == _POL_ZASILEK:
             assert isinstance(wynik, int)
             self._przycisk_zasilku.setEnabled(True)
@@ -772,6 +809,9 @@ class PanelDraRcaPlatnika(QGroupBox):
         elif pole == _POL_ODNOTUJ:
             self._przycisk_odnotuj.setEnabled(self.ostatni_plik is not None)
             self._wynik_odnotowania.setText(f"Wpis nie powstał. {tekst}")
+        elif pole == _POL_UJETO_RECZNIE:
+            self._przycisk_ujeto.setEnabled(True)
+            self._wynik_ujeto.setText(f"Oznaczenie nie zapisane. {tekst}")
         elif pole == _POL_WPLATA:
             self._przycisk_wplaty.setEnabled(True)
             self._wynik_wplaty.setText(f"Wpłata nie zapisana. {tekst}")

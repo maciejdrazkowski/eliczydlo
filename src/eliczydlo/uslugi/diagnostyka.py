@@ -361,31 +361,35 @@ CERTYFIKAT_PROD_CO_ZROBIC = (
 )
 
 
-def _zdanie_o_terminie_certyfikatu(sekrety_stan: StanSekretow) -> str:
-    srodowisko = sekrety_stan.certyfikat_srodowisko
-    wygasa = sekrety_stan.certyfikat_wygasa_tekst
+def certyfikat_waznosc_tekst(sekrety_stan: StanSekretow) -> str:
+    """Fraza o ważności certyfikatu KSeF dla okna, strony i pozycji: "wygasa 2026-12-01 (za 10 dni)",
+    a po terminie "wygasł 2026-11-01 (30 dni temu)". Dni liczy ta funkcja, nie wołający."""
     dni = sekrety_stan.certyfikat_dni_do_wygasniecia
     if dni is None:
-        return f"Certyfikat KSeF ({srodowisko}) jest, ale termin jego ważności nie został odczytany."
+        return "jest, ale termin jego ważności nie został odczytany"
     if dni < 0:
+        return f"wygasł {sekrety_stan.certyfikat_wygasa_tekst} ({-dni} dni temu)"
+    return f"wygasa {sekrety_stan.certyfikat_wygasa_tekst} (za {dni} dni)"
+
+
+def _zdanie_o_terminie_certyfikatu(sekrety_stan: StanSekretow) -> str:
+    """Zdanie pozycji diagnostyki: termin, a w oknie `DNI_OSTRZEZENIA_CERTYFIKATU_KSEF` i po nim także co zrobić."""
+    srodowisko = sekrety_stan.certyfikat_srodowisko
+    dni = sekrety_stan.certyfikat_dni_do_wygasniecia
+    zdanie = f"Certyfikat KSeF ({srodowisko}) {certyfikat_waznosc_tekst(sekrety_stan)}."
+    if dni is None or dni > DNI_OSTRZEZENIA_CERTYFIKATU_KSEF:
+        return zdanie
+    if dni < 0:
+        zdanie += " Wysyłki i pobrania KSeF nie przejdą, dopóki nie będzie nowego certyfikatu"
         if srodowisko == "prod":
-            return (
-                f"Certyfikat KSeF (prod) wygasł {wygasa}. Wysyłki i pobrania KSeF nie przejdą, "
-                f"dopóki nie będzie nowego certyfikatu. {CERTYFIKAT_PROD_CO_ZROBIC}"
-            )
-        return (
-            f"Certyfikat KSeF ({srodowisko}) wygasł {wygasa}. Wysyłki i pobrania KSeF nie przejdą, "
-            "dopóki nie będzie nowego certyfikatu: python -m eliczydlo ksef certyfikat-wniosek."
-        )
+            return f"{zdanie}. {CERTYFIKAT_PROD_CO_ZROBIC}"
+        return f"{zdanie}: python -m eliczydlo ksef certyfikat-wniosek."
     if srodowisko == "prod":
         return (
-            f"Certyfikat KSeF (prod) wygasa {wygasa} (za {dni} dni). Nowy certyfikat dla prod trzeba złożyć "
-            f"w aplikacji KSeF przed tym dniem. {CERTYFIKAT_PROD_CO_ZROBIC}"
+            f"{zdanie} Nowy certyfikat dla prod trzeba złożyć w aplikacji KSeF przed tym dniem. "
+            f"{CERTYFIKAT_PROD_CO_ZROBIC}"
         )
-    return (
-        f"Certyfikat KSeF ({srodowisko}) wygasa {wygasa} (za {dni} dni). "
-        "Wniosek o nowy certyfikat trzeba złożyć przed tym dniem."
-    )
+    return f"{zdanie} Wniosek o nowy certyfikat trzeba złożyć przed tym dniem."
 
 
 def _policz_pozycja_certyfikat(
@@ -413,16 +417,9 @@ def _policz_pozycja_certyfikat(
             sprawdzono_tekst=sprawdzono_tekst,
         )
     dni = sekrety_stan.certyfikat_dni_do_wygasniecia
-    if dni is None or dni <= DNI_OSTRZEZENIA_CERTYFIKATU_KSEF:
-        return PozycjaDiagnostyki(
-            obszar="Certyfikat",
-            status="uwaga",
-            szczegoly=_zdanie_o_terminie_certyfikatu(sekrety_stan),
-            sprawdzono_tekst=sprawdzono_tekst,
-        )
     return PozycjaDiagnostyki(
         obszar="Certyfikat",
-        status="ok",
+        status="uwaga" if dni is None or dni <= DNI_OSTRZEZENIA_CERTYFIKATU_KSEF else "ok",
         szczegoly=_zdanie_o_terminie_certyfikatu(sekrety_stan),
         sprawdzono_tekst=sprawdzono_tekst,
     )

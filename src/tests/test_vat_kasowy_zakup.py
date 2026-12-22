@@ -42,6 +42,14 @@ def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    # Limit VAT roku wymaga potwierdzonego kursu (art. 2 pkt 25 ustawy o VAT): 2 000 000 euro × 4,3000 = 8 600 000 zł.
+    for rok in (2026, 2027):
+        polaczenie.execute(
+            "INSERT INTO maly_podatnik_kurs (rok, dzien_kursu, kurs, tabela, data_publikacji) "
+            "VALUES (?, ?, '4.3000', '193/A/NBP/2025', ?)",
+            (rok, f"{rok - 1}-10-01", f"{rok - 1}-10-01"),
+        )
+    polaczenie.commit()
     yield polaczenie
     polaczenie.close()
 

@@ -33,7 +33,7 @@ from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 
 def _wygeneruj_p12(
-    *, not_valid_after: datetime, haslo: bytes | None = None, od: datetime | None = None
+    *, not_valid_after: datetime, not_valid_before: datetime | None = None, haslo: bytes | None = None
 ) -> bytes:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test KSeF")])
@@ -43,7 +43,7 @@ def _wygeneruj_p12(
         .issuer_name(name)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(od if od is not None else datetime.now(UTC) - timedelta(days=1))
+        .not_valid_before(not_valid_before or datetime.now(UTC) - timedelta(days=1))
         .not_valid_after(not_valid_after)
         .sign(key, hashes.SHA256())
     )
@@ -165,6 +165,38 @@ def test_stan_sekretow_liczy_dni_do_wygasniecia(cfg: Konfiguracja):
     assert stan.certyfikat_obecny is True
     assert stan.certyfikat_dni_do_wygasniecia == 45
     assert stan.certyfikat_wygasa_tekst == za_45_dni.strftime("%Y-%m-%d")
+
+
+def test_certyfikat_po_terminie_jest_uwaga_i_pisze_wygasl(cfg: Konfiguracja):
+    """Certyfikat wygasł 30 dni temu (dni do wygaśnięcia = -30). Pozycja diagnostyki ma status "uwaga", a nie
+    "ok", a szczegóły piszą "wygasł" z 30 dniami wstecz, nie "za -30 dni", i mówią, co zrobić."""
+    wygasl = datetime.combine(date.today() - timedelta(days=30), time(12, 0), tzinfo=UTC)
+    (cfg.sekrety_katalog / "ksef-test.p12").write_bytes(
+        _wygeneruj_p12(not_valid_after=wygasl, not_valid_before=wygasl - timedelta(days=365))
+    )
+
+    stan = diagnostyka.stan_sekretow(cfg, "test")
+    pozycja = diagnostyka._policz_pozycja_certyfikat(stan, sprawdzono_tekst="dziś")
+
+    assert stan.certyfikat_dni_do_wygasniecia == -30
+    assert pozycja.status == "uwaga"
+    assert pozycja.szczegoly == (
+        f"Certyfikat KSeF (test) wygasł {wygasl.strftime('%Y-%m-%d')} (30 dni temu). "
+        "Wysyłki i pobrania KSeF nie przejdą, dopóki nie będzie nowego certyfikatu: "
+        "python -m eliczydlo ksef certyfikat-wniosek."
+    )
+
+
+def test_certyfikat_w_terminie_jest_ok_i_pisze_wygasa(cfg: Konfiguracja):
+    """Certyfikat wygasa za 45 dni: pozycja "ok" i tekst "wygasa ... (za 45 dni)" jak dotychczas."""
+    za_45_dni = datetime.combine(date.today() + timedelta(days=45), time(12, 0), tzinfo=UTC)
+    (cfg.sekrety_katalog / "ksef-test.p12").write_bytes(_wygeneruj_p12(not_valid_after=za_45_dni))
+
+    stan = diagnostyka.stan_sekretow(cfg, "test")
+    pozycja = diagnostyka._policz_pozycja_certyfikat(stan, sprawdzono_tekst="dziś")
+
+    assert pozycja.status == "ok"
+    assert pozycja.szczegoly == f"Certyfikat KSeF (test) wygasa {za_45_dni.strftime('%Y-%m-%d')} (za 45 dni)."
 
 
 def test_stan_sekretow_haslo_dpapi_daje_true(cfg: Konfiguracja):
@@ -565,7 +597,7 @@ def _zapisz_certyfikat_za(cfg: Konfiguracja, dni: int) -> None:
     """Certyfikat KSeF środowiska test, którego termin wypada `dni` dni od dziś (ujemne: już po terminie)."""
     wygasa = datetime.combine(date.today() + timedelta(days=dni), time(12, 0), tzinfo=UTC)
     (cfg.sekrety_katalog / "ksef-test.p12").write_bytes(
-        _wygeneruj_p12(not_valid_after=wygasa, od=wygasa - timedelta(days=365))
+        _wygeneruj_p12(not_valid_after=wygasa, not_valid_before=wygasa - timedelta(days=365))
     )
 
 

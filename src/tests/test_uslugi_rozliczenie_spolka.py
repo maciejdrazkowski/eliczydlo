@@ -339,6 +339,9 @@ def test_wyliczenia_spolki_nie_maja_pit_ani_skladki_zdrowotnej(spolka) -> None:
     assert "PIT-36L" in wszystkie
     assert "art. 66 ust. 1" in wszystkie
 
+    # Źródłami spółki są dekrety, nie wpisy KPiR, więc ekran nie może obiecywać „Pokaż źródła” z KPiR.
+    assert wyliczenia.zrodla_kpir is False
+
 def test_brak_kartoteki_cit_nie_daje_zera(tmp_path: Path) -> None:
     """Reguła twarda 5 w miejscu, w którym najłatwiej ją złamać.
 
