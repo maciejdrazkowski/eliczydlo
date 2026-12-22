@@ -1436,7 +1436,8 @@ def nalezny_vat_po_obnizeniu(conn: sqlite3.Connection, okres: str, p_51: Decimal
     if zobowiazanie is not None and Decimal(zobowiazanie[0]) != p_51:
         raise NieprawidloweDaneError(
             f"Obniżenie za {okres} liczy się z Z = {zobowiazanie[0]} zł, a P_51 wynosi {p_51} zł: wpis jest do "
-            "przeliczenia. Usuń go poleceniem obnizenie-usun i wpisz ponownie z bieżącą kwotą.",
+            "przeliczenia. Najpierw wygeneruj JPK za ten okres ponownie, bo zapisany P_51 może pochodzić z wcześniejszych "
+            "danych. Jeśli Z nadal się nie zgadza, usuń wpis poleceniem obnizenie-usun i wpisz go ponownie z bieżącą kwotą.",
             kod=KOD_OBNIZENIE_NIEAKTUALNE,
         )
     return max(p_51 - zapisane_obnizenie(conn, okres), _ZERO)

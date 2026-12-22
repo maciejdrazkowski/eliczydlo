@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Obniżenie z art. 108d, którego Z nie zgadza się już z P_51: odmowa każe najpierw wygenerować JPK za ten okres ponownie, a dopiero potem usuwać wpis i wpisywać go od nowa.
 - Skrzynka VAT (art. 108e): aktywny rachunek własny bez waluty w kartotece nie daje już zdania, że rachunku nie ma. Program prosi o uzupełnienie waluty rachunku, bo nie zgaduje, że to złotowki.
 - Wniosek o rachunek VAT: drugie postanowienie do tego samego wniosku jest odmawiane także wtedy, gdy zapisuje się w tej samej chwili co pierwsze; pierwsze postanowienie zostaje.
 - Pożyczka spółki wspólnikowi z datą sprzed 1.01.2026 zapisuje się z komunikatem, że zwolnienie z PCC dla tej daty program nie rozstrzyga, zamiast odmawiać zapisu. Wpis nie tworzy kwoty PCC ani terminu, a rozstrzygnięcie zostaje dla człowieka.
