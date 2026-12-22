@@ -3388,6 +3388,31 @@ def ksieguj_ruch_zaliczki_z_wyciagu(
                 dokument_id=None,
                 konta=konta_zapisu,
             )
+            # Wiersz, którego dekret jest stornowany, nie blokuje pozycji, ale zajmuje jej klucz główny. Zdejmuje się
+            # go przed zapisem nowego ruchu, a jego treść idzie do dziennika, żeby ślad poprzedniego ruchu został.
+            stary = conn.execute(
+                """
+                SELECT z.dekret_id, z.faktura_id, z.rodzaj, z.kwota_grosze
+                  FROM zaliczka_ruch_wyciagu AS z
+                  JOIN dekret AS d ON d.id = z.dekret_id
+                 WHERE z.pozycja_id = ? AND d.status = 'stornowany'
+                """,
+                (pozycja_id,),
+            ).fetchone()
+            if stary is not None:
+                conn.execute("DELETE FROM zaliczka_ruch_wyciagu WHERE pozycja_id = ?", (pozycja_id,))
+                core_dziennik.zapisz(
+                    conn,
+                    operacja="zaliczka_ruch_wyciagu_zastapienie",
+                    encja="wyciag_pozycja",
+                    encja_id=pozycja_id,
+                    dane_przed={
+                        "dekret_id": int(stary[0]),
+                        "faktura_id": int(stary[1]),
+                        "rodzaj": str(stary[2]),
+                        "kwota": str((Decimal(int(stary[3])) / 100).quantize(Decimal("0.01"))),
+                    },
+                )
             conn.execute(
                 "INSERT INTO zaliczka_ruch_wyciagu (pozycja_id, dekret_id, faktura_id, rodzaj, kwota_grosze) "
                 "VALUES (?, ?, ?, ?, ?)",
