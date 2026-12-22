@@ -116,10 +116,11 @@ wołający:
   Bez prawa: K_10 (zw). „np I” to K_11 bez K_12: dawałoby prawo tylko przy
   czynności opodatkowanej w kraju (art. 86 ust. 8 pkt 1), a tego program nie wie.
   Bez zwolnień w roku wlicza się z prawem; przy zwolnieniach proporcji nie liczy
-  i odmawia z komunikatem. Sprzedaż SME (zwolnienie w innym państwie UE, art. 113b) nie ma żadnej kolumny K:
+  i odmawia z komunikatem. Gdy nie ma zwolnień ani w roku poprzednim, ani w bieżącym, proporcja to 100 %
+  z danych (art. 90 ust. 3), a nie szacunek z ust. 8: zwolnienie pojawiające się później w roku wyrówna korekta roczna. Sprzedaż SME (zwolnienie w innym państwie UE, art. 113b) nie ma żadnej kolumny K:
   wiersz zostaje bez kwot. Zw do nabywcy spoza Polski bez zapisanego XML odmawia zasilenia, bo nie wiadomo,
   czy to SME. Obrót poniżej
-  30 000 zł albo brak obrotu to prewspółczynnik szacunkowy z ust. 8 (zawiadomienie
+  30 000 zł albo brak obrotu to proporcja wyliczona szacunkowo z ust. 8 (zawiadomienie
   do 25. dnia następnego miesiąca): program go nie wylicza, a `korekty-vat proporcja`
   tylko to mówi. Wyłączenia z ust. 5 i 6 program nie zna, więc wchodzą do obrotu
   w pełnej wysokości. Ust. 10 pkt 1 (100 %: proporcja powyżej 98 %, nieodliczony
@@ -203,10 +204,15 @@ Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (
 - `pelne`: cały VAT do K_43.
 - `pojazd-50`: udział z rejestru stawek (dziś połowa VAT, bo pojazd przy użyciu mieszanym, art. 86a ust. 1) razy
   proporcja z art. 90 roku odliczenia. Liczy to ta sama funkcja co wpis pojazdu (`uslugi.korekty_vat.odliczenie_pojazdu`).
-  Bez proporcji odmowa, jak przy `proporcja-art90`. Przy proporcji 80 % i VAT 230,00 zł odliczone jest 92,00 zł.
+  Przy proporcji 80 % i VAT 230,00 zł odliczone jest 92,00 zł. Bez proporcji, czyli przy sprzedaży zwolnionej
+  i braku obrotu w roku poprzednim, odmowa. Bez sprzedaży zwolnionej w obu latach proporcja to 100 %, więc
+  odlicza się sam udział: VAT 230,00 zł daje 115,00 zł.
+  Udział zapisuje się przy wierszu (`udzial_pojazdu` w `rejestr_vat_zakup` i `rejestr_vat_nabycie_towarow`,
+  migracja 0352), a korekta roczna art. 91 ust. 1 liczy od niego. Wiersz sprzed migracji z częściowym prawem bez
+  zapisanego udziału dostaje `nieznany`: korekta go nie liczy, tylko pokazuje przy korekcie jako pozycję do wyjaśnienia.
 - `proporcja-art90`: proporcja z art. 90 ust. 3 i 4, czyli obrót roku poprzedniego. Gdy
-  obrotu nie ma albo jest poniżej 30 000 zł, prewspółczynnik szacunkowy podaje podatnik
-  (art. 90 ust. 8), więc program odmawia i wskazuje pozostałe wybory. Profil podatkowy nie
+  obrotu nie ma albo jest poniżej 30 000 zł i nie ma danych na 100 %, proporcję wylicza się szacunkowo
+  (art. 90 ust. 8). Program jej nie zgaduje, więc odmawia i wskazuje `brak`. Profil podatkowy nie
   przechowuje proporcji, więc jedyne źródło to ten obrót.
 - `brak`: nic do K_43 (art. 88).
 
