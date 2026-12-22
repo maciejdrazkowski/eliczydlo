@@ -239,7 +239,7 @@ def odnotuj_zlozenie_dra_rca(
     )
 
 
-def oznacz_ujęte_recznie(conn: sqlite3.Connection, *, kontekst: Kontekst, okres: str) -> str:
+def oznacz_ujete_recznie(conn: sqlite3.Connection, *, kontekst: Kontekst, okres: str) -> str:
     """Zaznacza, że wynagrodzenie płatnika za DRA `okres`, którego nie ma w księgach (`przyczyna_braku`),
     ujęto ręcznie w księdze. Program niczego nie dopisuje do KPiR: znacznik zamyka pozycję w Skrzynce i trafia do
     dziennika. Odmawia, gdy DRA nie odnotowano, gdy ujęcie już jest w księgach i gdy oznaczono je wcześniej."""

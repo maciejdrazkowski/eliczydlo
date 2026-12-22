@@ -4119,6 +4119,13 @@ def lista_okresow_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection) -> tupl
     return uslugi_podatki.lista_okresow_wspolnika(cfg, conn)
 
 
+def oznacz_wynagrodzenie_ujete_recznie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres: str) -> str:
+    """Okno i strona: wynagrodzenie płatnika bez ujęcia w księgach oznaczone jako ujęte ręcznie
+    (`uslugi.wynagrodzenie_platnika.oznacz_ujete_recznie`), ta sama usługa co CLI `zus dra-rca-kedu-ujeto-recznie`."""
+    del cfg
+    return uslugi_wynagrodzenie.oznacz_ujete_recznie(conn, kontekst=kontekst, okres=okres)
+
+
 def pobierz_skladke_zdrowotnej_wspolnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str, *, kontekst: Kontekst
 ) -> str:

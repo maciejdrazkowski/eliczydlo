@@ -526,6 +526,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zamknij_okres_wspolnika",
     "popraw_okres_wspolnika",
     "usun_okres_wspolnika",
+    "oznacz_wynagrodzenie_ujete_recznie",
     "ustaw_tytul_skladek_wspolnika",
     "ustaw_chorobowa_wspolnika",
     "zapisz_podstawe_etatu",
