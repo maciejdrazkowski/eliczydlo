@@ -959,3 +959,32 @@ def test_procedura_dostepu_okna_ma_odcisk_odbior_i_wycofanie():
         "INSTALACJA-SERWERA.md",
     ):
         assert fraza in windows, fraza
+
+
+# --- instalacja venv bramki z commita (uwaga C272#5) ------------------------------------------------
+
+
+def _wlasciwosci_instalacji_bramki() -> dict[str, str]:
+    """Pary `-p Klucz=Wartość` z tablicy `instalacja=(systemd-run ...)` w `bramka_serwer.sh`."""
+    tekst = (DEPLOY / "bramka_serwer.sh").read_bytes().decode("utf-8")
+    blok = re.search(r"instalacja=\((.*?)\)\n", tekst, re.S)
+    assert blok, "bramka_serwer.sh: brak tablicy instalacja=(systemd-run ...)"
+    slowa = shlex.split(blok.group(1))
+    pary = [slowa[i + 1].split("=", 1) for i, s in enumerate(slowa) if s == "-p"]
+    return {klucz: wartosc for klucz, wartosc in pary}
+
+
+def test_instalacja_venv_bramki_biegnie_jako_eliczydlo_w_izolacji():
+    """`pip install -e` uruchamia backend budowania z commita, więc ten krok idzie jak bieg: jako
+    eliczydlo, z tymi samymi ukryciami (`InaccessiblePaths`), nie jako root. Sieć zostaje tylko na czas
+    instalacji, a bieg ma `PrivateNetwork`. Tablica `instalacja` to jedna definicja dla wszystkich kroków."""
+    skrypt = DEPLOY / "bramka_serwer.sh"
+    wiersz_edytowalny = next(
+        linia for linia in skrypt.read_bytes().decode("utf-8").splitlines() if '--no-deps -e "$repo/src"' in linia
+    )
+    assert wiersz_edytowalny.lstrip().startswith('"${instalacja[@]}"'), wiersz_edytowalny
+    instalacja = _wlasciwosci_instalacji_bramki()
+    bieg = dict(_wlasciwosci_z_bloku(skrypt, "\nsystemd-run "))
+    assert instalacja["User"] == "eliczydlo" and instalacja["Group"] == "eliczydlo"
+    assert instalacja["InaccessiblePaths"] == bieg["InaccessiblePaths"]
+    assert "PrivateNetwork" not in instalacja
