@@ -762,12 +762,18 @@ def test_korekta_z_okna_przekazuje_numer_dekretu_odpisu(
         monkeypatch.setattr(polecenia, "dodaj_roznice_cit", _spy_adapter)
 
         ekran._pole_dekret_odpisu.setText("123")
-        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICA_DODAJ, timeout=10000):
+        with pomost_zadan.czekaj_na(
+            qtbot, cit_modul._POL_ROZNICA_DODAJ, cit_modul._POL_ROZNICE, timeout=10000
+        ):
             ekran._ujmij_korekte()
         assert wolania[-1]["dekret_id"] == 123
 
+        # Po udanym zapisie okno czyści formularz, więc drugi zapis wymaga ponownego wypełnienia; pole dekretu zostaje puste.
+        _wypelnij_nkup(ekran, data="2027-01-15", dra="")
         ekran._pole_dekret_odpisu.clear()
-        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICA_DODAJ, timeout=10000):
+        with pomost_zadan.czekaj_na(
+            qtbot, cit_modul._POL_ROZNICA_DODAJ, cit_modul._POL_ROZNICE, timeout=10000
+        ):
             ekran._ujmij_korekte()
         assert wolania[-1]["dekret_id"] is None
     finally:
@@ -861,6 +867,8 @@ def test_przycisk_nkupu_przekazuje_napisy_do_adaptera(
             # Pola z formularza korekty (charakter przychodu, rok ujęcia K_6) bez wyboru są puste.
             "charakter": None,
             "rok_ujecia_w_ksiegach": None,
+            # Pole numeru dekretu odpisu jest puste, więc adapter dostaje None.
+            "dekret_id": None,
         }
         assert "nr 42" in ekran._etykieta_roznica_stan.text()
         assert ekran._pole_roznica_data.text() == ""
