@@ -61,6 +61,8 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QRadioButton,
+    QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -77,6 +79,7 @@ from eliczydlo.core.kwoty import (
 from eliczydlo.faktury.wystaw import PodsumowaniePonowienia
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
+from eliczydlo.gui.uklady import PoleWyboruZawijane, napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia
 from eliczydlo.ksef.pull import WynikPull
@@ -324,13 +327,13 @@ class ZaksiegujZakupDialog(QDialog):
         self._combo_podstawa.setEnabled(False)
 
         self._checkbox_srodek_trwaly = QCheckBox("Faktura dotyczy środka trwałego")
-        self._checkbox_oryginal_spoza = QCheckBox(
+        self._checkbox_oryginal_spoza = PoleWyboruZawijane(
             "Oryginał spoza programu: korekta zmniejsza koszt faktury spoza KSeF albo ujętej przed programem, koszt był "
             "ujęty w KPiR (przy błędzie rachunkowym w miesiącu podaj miesiąc pierwotnego kosztu)"
         )
 
         # Opłata za samochód osobowy: leasing, najem lub dzierżawa (art. 23 ust. 1 pkt 47a).
-        self._checkbox_leasing = QCheckBox("Opłata za samochód osobowy: leasing, najem lub dzierżawa (pkt 47a)")
+        self._checkbox_leasing = PoleWyboruZawijane("Opłata za samochód osobowy: leasing, najem lub dzierżawa (pkt 47a)")
         self._pole_leasing_wartosc = QLineEdit()
         self._pole_leasing_wartosc.setPlaceholderText("wartość samochodu z VAT nieodliczonym w zł, np. 200000")
         self._combo_leasing_kategoria = QComboBox()
@@ -358,7 +361,10 @@ class ZaksiegujZakupDialog(QDialog):
         self._pole_samochod_wartosc = QLineEdit()
         self._pole_samochod_wartosc.setPlaceholderText("tylko przy składce: wartość samochodu do ubezpieczenia w zł")
 
+        # Najdłuższa pozycja ma ~170 znaków: bez tego ustawienia szerokość listy rośnie do długości zdania.
         self._combo_przyczyna = QComboBox()
+        self._combo_przyczyna.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._combo_przyczyna.setMinimumContentsLength(40)
         for kod_przyczyny, etykieta in _PRZYCZYNY_KOREKTY:
             self._combo_przyczyna.addItem(etykieta, kod_przyczyny)
 
@@ -412,15 +418,29 @@ class ZaksiegujZakupDialog(QDialog):
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
 
-        uklad = QVBoxLayout(self)
-        uklad.addWidget(
-            QLabel(
+        # Pola w przewijaniu, przyciski zawsze na dole (wzór kreatora faktury). Okno startuje w 900 x 700 px,
+        # więc mieści się na ekranie 1180 x 820 px, a dłuższa treść przewija się w pionie.
+        wnetrze = QWidget()
+        uklad_wnetrza = QVBoxLayout(wnetrze)
+        uklad_wnetrza.setContentsMargins(0, 0, 0, 0)
+        uklad_wnetrza.addWidget(
+            napis_zawijany(
                 f"Sprzedawca: {wiersz.sprzedawca_nazwa or '(brak)'} — "
                 f"brutto {formatuj_kwote(wiersz.brutto)} zł"
             )
         )
-        uklad.addLayout(formularz)
+        uklad_wnetrza.addLayout(formularz)
+        przewijanie = QScrollArea()
+        przewijanie.setWidgetResizable(True)
+        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
+        # `Ignored` w pionie: wysokość treści nie ma ciągnąć za sobą wysokości dialogu.
+        przewijanie.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
+        przewijanie.setWidget(wnetrze)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(przewijanie)
         uklad.addWidget(przyciski)
+        self.resize(900, 700)
 
     def _odliczenie_zmienione(self, indeks: int) -> None:
         self._pole_proporcja.setEnabled(self._combo_odliczenie.currentData() == "czesciowe")
@@ -1107,7 +1127,7 @@ class PrzemieszczenieDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Wysyłka do innego państwa UE (WDT, art. 13 ust. 3), powrót (WNT, art. 11 ust. 1) "
                 "albo przemieszczenie bez WDT (art. 13 ust. 4). Dokument dostaje numer WEW."
             )
@@ -1194,7 +1214,7 @@ class PrzemieszczenieDowodDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Dowód wywozu WDT z przemieszczenia (art. 42 ust. 14 ustawy o VAT). Przed terminem deklaracji daje "
                 "0 %, po terminie program wykazuje go korektą."
             )
@@ -1238,7 +1258,7 @@ class PrzemieszczenieStawkaDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Stawka krajowa dla WDT z przemieszczenia, gdy dowodu wywozu nie ma (art. 42 ust. 12 ustawy o VAT). "
                 "Stawkę wpisuje się przy dokumencie, program jej nie zgaduje."
             )
@@ -1274,7 +1294,7 @@ class CallOffZdarzenieDialog(QDialog):
         self.setWindowTitle("Zdarzenie wysyłki call-off")
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Numer wysyłki podaje lista otwartych wysyłek. Przejęcie, powrót i ustanie mogą dotyczyć "
                 "części wartości; reszta wysyłki zostaje otwarta."
             )
@@ -1335,7 +1355,7 @@ class CallOffDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Wysyłka do magazynu w innym państwie UE. Termin przejęcia to 12 miesięcy od "
                 "wprowadzenia do magazynu (art. 13i). Wysyłka dostaje numer ewidencji call-off."
             )
@@ -1574,17 +1594,17 @@ class ZakupZagranicznyDialog(QDialog):
         self._pole_samochod_wartosc = QLineEdit()
         self._pole_samochod_wartosc.setPlaceholderText("tylko przy składce: wartość samochodu do ubezpieczenia w zł")
         self._opis = QLineEdit()
-        self._towar_art17 = QCheckBox("Dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT (art. 17 ust. 1 pkt 5)")
+        self._towar_art17 = PoleWyboruZawijane("Dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT (art. 17 ust. 1 pkt 5)")
         self._stawka = QComboBox()
         self._stawka.addItem("— wybierz —", None)
         for stawka in ("23", "8", "5"):
             self._stawka.addItem(f"{stawka} %", stawka)
-        self._oswiadczenie = QCheckBox(
+        self._oswiadczenie = PoleWyboruZawijane(
             "Dostawca ma oświadczenie: bez siedziby w Polsce (albo stałe miejsce nie uczestniczy, art. 17 ust. 1a), "
             "bez rejestracji VAT w Polsce, dostawa nie jest WDT ani sprzedażą na odległość, towar nie jest "
             "gazem, energią ani bonem"
         )
-        self._zaplata_calosc = QCheckBox(
+        self._zaplata_calosc = PoleWyboruZawijane(
             "Zapłacono całą fakturę przed dniem dostawy (art. 19a ust. 8); bez tego program nie przyjmie daty zapłaty przed dostawą"
         )
         formularz.addRow("Numer faktury:", self._numer)

@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
+from eliczydlo.gui.uklady import napis_zawijany
 from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR, etykieta_rolnika, rachunek_do_zapisu
 
 
@@ -173,9 +174,9 @@ class ZaplataRRDialog(QDialog):
         self._dokument = QLineEdit()
         self._dokument.setPlaceholderText("np. numer przelewu z wyciągu, tylko przy przelewie")
         podpowiedz = faktura.tytul_przelewu_podpowiedz
-        self._podpowiedz = QLabel(f"Do przepisania z wyciągu: {podpowiedz}" if podpowiedz else "")
+        self._podpowiedz = napis_zawijany(f"Do przepisania z wyciągu: {podpowiedz}" if podpowiedz else "")
         self._forma.currentIndexChanged.connect(self._odswiez_pola_formy)
-        self._ostrzezenie = QLabel(
+        self._ostrzezenie = napis_zawijany(
             "Gotówka nie spełnia art. 116 ust. 6 pkt 2: zwrot nie wejdzie do odliczenia, a zwrot pójdzie w koszt KPiR "
             "w miesiącu wystawienia. Przelew bez tytułu z numerem i datą faktury (pkt 3) też nie daje odliczenia."
         )
