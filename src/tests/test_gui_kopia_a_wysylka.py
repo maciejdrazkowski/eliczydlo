@@ -36,6 +36,7 @@ from eliczydlo.gui.screens import vat_jpk as vat_modul
 from eliczydlo.gui.screens.podatki import _POL_EDEKLARACJE_WYSLIJ, EkranPodatki
 from eliczydlo.gui.screens.vat_jpk import (
     _POL_GENERUJ_V7M,
+    _POL_STAN_PROB,
     _POL_STATUS_VAT,
     _POL_WYSLIJ,
     EkranVatJpk,
@@ -181,8 +182,18 @@ def test_kopia_w_trakcie_wysylki_jpk_zostawia_stan_a_blad_daje_wysylke_bez_rozst
 
     ekran._blad(_POL_WYSLIJ, httpx.ConnectError("bramka nie odpowiedziała"))
 
+    # Błąd bez kodu `KOD_WYNIK_NIEZNANY` nie rozstrzyga stanu sam: okno pyta bazę o wiszące próby za okres.
+    assert zlecone == [_POL_STATUS_VAT, _POL_STAN_PROB]
     assert pokazane == [], (
         "błąd wysyłki w toku pokazał się jako zwykłe okno zamiast stanu bez rozstrzygnięcia"
+    )
+
+    # Odpowiedź bazy: próba V7M za okres wisi. Zdanie trwałe i wysyłka zablokowana.
+    ekran._pole_okres.setText(OKRES_VAT)
+    ekran._pokaz_stan_prob(("JPK_V7M",))
+
+    assert pokazane == [], (
+        "wisząca próba pokazała się jako zwykłe okno zamiast stanu bez rozstrzygnięcia"
     )
     assert "Wysyłka JPK_V7M za 2026-11 nie ma rozstrzygnięcia" in ekran._etykieta_stan_wysylki.text(), (
         "po błędzie wysyłki w toku ekran nie pokazuje komunikatu o braku rozstrzygnięcia"

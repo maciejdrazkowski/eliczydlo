@@ -4489,7 +4489,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
     print(
         f"Zaplanowano zmianę profilu: {args.forma_opodatkowania}, "
         f"VAT {args.status_vat}, JPK {args.czestotliwosc_jpk}, obowiązuje od {args.od}. "
-        "Rozliczenia zakończonych miesięcy się nie zmieniają."
+        "Zakończone miesiące nie są przeliczane wstecz; zmiana formy od 1 stycznia przestawia też profile tego roku."
     )
     for zdanie in wynik.zmiany:
         print(f"  {zdanie}")
@@ -4538,6 +4538,8 @@ def _polecenie_podatki_profil_popraw(args: argparse.Namespace) -> int:
         f"Poprawiono profil nr {wynik.profil_id}: {args.forma_opodatkowania}, VAT {args.status_vat}, "
         f"JPK {args.czestotliwosc_jpk}. Okres profilu bez zmian; zapisano stan przed i po w dzienniku."
     )
+    for zdanie in wynik.zmiany:
+        print(f"  {zdanie}")
     for ostrzezenie in wynik.ostrzezenia:
         print(f"OSTRZEŻENIE: {ostrzezenie}")
     conn.close()
@@ -8448,7 +8450,8 @@ def _polecenie_dokumenty_encje(args: argparse.Namespace) -> int:
         conn.close()
 
     for encja in lista.pozycje:
-        kwota = "" if encja.kwota is None else str(encja.kwota)
+        waluta = "" if encja.waluta is None else f" {encja.waluta}"
+        kwota = "" if encja.kwota is None else f"{encja.kwota}{waluta}"
         print(f"{encja.encja_id}\t{encja.numer}\t{encja.kontrahent}\t{encja.data}\t{kwota}")
     if lista.ucieta:
         print(f"Pokazano {len(lista.pozycje)} z {lista.razem} encji tego rodzaju: lista jest ucięta.")
@@ -10990,6 +10993,8 @@ def _polecenie_bank_roznica_popraw(args: argparse.Namespace) -> int:
         )
     else:
         print(f"Wiersz {args.wiersz}: kwota w walucie faktury ustawiona na {args.kwota_waluty}; KPiR przeliczony.")
+        for ostrzezenie in wynik.ostrzezenia:
+            print(f"OSTRZEŻENIE: {ostrzezenie}")
         _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0
@@ -11083,6 +11088,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
             kwota_waluty=None if args.kwota_waluty is None else parsuj_kwote(args.kwota_waluty),
             data_zlecenia=args.data_zlecenia,
             zgoda_na_nadplate=args.zgoda_na_nadplate,
+            potwierdz_srodek_trwaly=args.potwierdz_srodek,
         )
     except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
@@ -11193,6 +11199,7 @@ def _polecenie_bank_roznica_uzupelnij(args: argparse.Namespace) -> int:
             kurs_platnosci=args.kurs,
             kwota_waluty=args.kwota_waluty,
             kontekst=_kontekst(cfg, f"bank roznica-kursowa uzupelnij --pozycja {args.pozycja}"),
+            potwierdz_srodek_trwaly=args.potwierdz_srodek,
         )
     except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
@@ -11200,6 +11207,8 @@ def _polecenie_bank_roznica_uzupelnij(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Pozycja {args.pozycja}: różnica kursowa zaksięgowana, KPiR przeliczony.")
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
     _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0
@@ -24288,6 +24297,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "rachunek w wykazie i status VAT dostawcy; nie może być późniejsza niż data waluty; bez wartości domyślnej"
         ),
     )
+    bank_rozstrzygnij_parser.add_argument(
+        "--potwierdz-srodek",
+        action="store_true",
+        help=(
+            "zgoda na zapłatę za środek trwały przed jego przyjęciem do używania: różnica kursowa koryguje "
+            "cenę nabycia (art. 22g ust. 5 ustawy o PIT) i wiersz powstaje bez wpisu KPiR; bez zgody różnica niezerowa to odmowa"
+        ),
+    )
 
     bank_rozstrzygnij_parser.add_argument(
         "--zgoda-na-nadplate",
@@ -24405,6 +24422,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     bank_roznica_uzupelnij.add_argument(
         "--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu z „bank roznica-kursowa pary”"
+    )
+    bank_roznica_uzupelnij.add_argument(
+        "--potwierdz-srodek",
+        action="store_true",
+        help="zgoda na zapłatę za środek trwały przed jego przyjęciem: różnica koryguje cenę nabycia, bez wpisu KPiR",
     )
     bank_roznica_uzupelnij.add_argument(
         "--kurs",

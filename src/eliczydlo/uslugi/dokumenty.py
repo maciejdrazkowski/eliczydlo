@@ -485,24 +485,28 @@ class EncjaDoPowiazania:
     kontrahent: str
     data: str
     kwota: Decimal | None
+    #: Kod waluty, w jakiej jest `kwota` (ISO, `PLN` dla złotych). `None`, gdy zapytanie waluty nie zna,
+    #: np. dla pozycji wyciągu, bo waluta leży na rachunku; wtedy okno i strona pokazują samą liczbę.
+    waluta: str | None = None
 
 
-#: Zapytania listy encji: id, numer, kontrahent, data, kwota — w tej kolejności, jak `EncjaDoPowiazania`.
+#: Zapytania listy encji: id, numer, kontrahent, data, kwota, waluta — w tej kolejności, jak `EncjaDoPowiazania`.
 _ZAPYTANIA_ENCJI: dict[str, str] = {
     "faktura_sprzedazy": (
-        "SELECT id, numer, COALESCE(nabywca_nazwa, ''), COALESCE(data_wystawienia, ''), brutto "
+        "SELECT id, numer, COALESCE(nabywca_nazwa, ''), COALESCE(data_wystawienia, ''), brutto, waluta "
         "FROM faktura_sprzedazy ORDER BY COALESCE(data_wystawienia, '') DESC, id DESC"
     ),
     "faktura_zakupu": (
         "SELECT id, COALESCE(numer_faktury, 'id ' || id), COALESCE(sprzedawca_nazwa, ''), "
-        "data_wystawienia, brutto FROM faktura_zakupu ORDER BY data_wystawienia DESC, id DESC"
+        "data_wystawienia, brutto, waluta FROM faktura_zakupu ORDER BY data_wystawienia DESC, id DESC"
     ),
     "wyciag_bankowy": (
-        "SELECT id, 'poz. ' || id, COALESCE(opis, ''), data_waluty, kwota "
+        "SELECT id, 'poz. ' || id, COALESCE(opis, ''), data_waluty, kwota, NULL "
         "FROM wyciag_pozycja ORDER BY data_waluty DESC, id DESC"
     ),
+    # Środek trwały nie ma waluty w schemacie: jego wartość początkowa to kwota w złotych (ewidencja KPiR).
     "srodek_trwaly": (
-        "SELECT id, nazwa, '', data_przyjecia, wartosc_poczatkowa "
+        "SELECT id, nazwa, '', data_przyjecia, wartosc_poczatkowa, 'PLN' "
         "FROM srodek_trwaly ORDER BY data_przyjecia DESC, id DESC"
     ),
 }
@@ -547,6 +551,7 @@ def encje_do_powiazania(
             kontrahent=str(w[2]),
             data=str(w[3] or ""),
             kwota=None if w[4] is None else Decimal(str(w[4])),
+            waluta=None if w[5] is None else str(w[5]),
         )
         for w in wiersze
     )

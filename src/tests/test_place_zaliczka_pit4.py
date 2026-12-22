@@ -46,7 +46,7 @@ from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat, potwierdz_stawke_cit_testowo
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -456,8 +456,9 @@ def test_krok6_pozycje_platnika_maja_kwoty_terminy_z_listy(spolka):
 
 def test_krok6_razem_rosnie_o_zobowiazania_platnika_a_zostaje_liczy_je_jak_inne(spolka):
     cfg, conn = spolka
-    # Nadwyżka VAT za grudzień wpisana przez człowieka (zero). Bez niej kwota VAT jest nieznana, a z nią
-    # „razem” i „zostaje” są liczone.
+    # Profil VAT i nadwyżka za grudzień wpisana przez człowieka (zero). Bez któregokolwiek kwota VAT jest nieznana,
+    # a z obojgiem „razem” i „zostaje” są liczone.
+    oznacz_profil_vat(conn)
     uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst_testowy("krok 6 razem"))
     przed = _krok6(cfg, conn, date(2027, 1, 15))
     _lista_grudniowa(cfg, conn)
@@ -469,7 +470,8 @@ def test_krok6_razem_rosnie_o_zobowiazania_platnika_a_zostaje_liczy_je_jak_inne(
 
 def test_krok6_wplata_pit4_zmniejsza_zostalo_o_zaplacona_kwote(spolka):
     cfg, conn = spolka
-    # Nadwyżka VAT za grudzień wpisana przez człowieka (zero), jak w kroku 6 z kwotą VAT.
+    # Profil VAT i nadwyżka za grudzień wpisana przez człowieka (zero), jak w kroku 6 z kwotą VAT.
+    oznacz_profil_vat(conn)
     uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst_testowy("krok 6 wplata"))
     _lista_grudniowa(cfg, conn)
     przed = _krok6(cfg, conn, date(2027, 1, 19))
@@ -893,4 +895,4 @@ def test_umowa_o_prace_na_pozycji_z_ryczaltem_odmawia_wpisu_rodzaju(spolka):
             cfg, conn, kontekst=kontekst_testowy("rodzaj"), pozycja_id=pozycja, rodzaj="umowa_o_prace"
         )
     assert blad.value.kod == "place.rodzaj"
-    assert conn.execute("SELECT rodzaj_umowy FROM pozycja_listy_plac WHERE id = ?", (pozycja,)).fetchone() == (None,)
+    assert conn.execute("SELECT rodzaj_umowy FROM pozycja_listy_plac WHERE id = ?", (pozycja,)).fetchone()[0] is None

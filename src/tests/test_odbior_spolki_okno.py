@@ -121,7 +121,8 @@ def test_okno_spolki_po_obiegu_pokazuje_zaliczke_cit_bez_okna_bledu(
       230,00 zł jest mniejszy od nadwyżki, więc do zapłaty 0,00 zł, a nadwyżka 2 530,00 zł idzie dalej;
       styczeń: P_39 = 0, naliczony 2 760,00 zł, należny 230,00 zł, do zapłaty 0,00 zł.
 
-    Razem = CIT + VAT: 63,00 zł od lutego, 90,00 zł w styczniu."""
+    Próg z art. 25 ust. 18 ustawy o CIT: podatek narastająco (63,00 zł od lutego, 90,00 zł w styczniu) nie
+    przekracza 1000 zł i nie został wcześniej wpłacony, więc zaliczki nie ma: CIT 0,00 zł. Razem = CIT + VAT = 0,00 zł."""
     watek = _watek(spolka_po_obiegu)
     pomost_zadan.sledz(watek)
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
@@ -161,8 +162,9 @@ def test_okno_spolki_po_obiegu_pokazuje_zaliczke_cit_bez_okna_bledu(
         assert [p.nazwa for p in wyliczenia.pozycje] == ["Zaliczka CIT", "VAT"]
         assert [k.title() for k in ekran._karty[:2]] == ["Zaliczka CIT", "VAT"]
         assert all(k.isVisibleTo(ekran) for k in ekran._karty[:2])
-        # Oczekiwane kwoty z ręcznego rachunku w docstringu testu, nie z usługi CIT ani z wydruku CLI.
-        oczekiwany_cit = Decimal("90.00") if spolka_po_obiegu.okres.endswith("-01") else Decimal("63.00")
+        # Oczekiwane kwoty z ręcznego rachunku w docstringu testu, nie z usługi CIT ani z wydruku CLI. Podatek
+        # narastająco (63,00 zł, a w styczniu 90,00 zł) jest pod progiem 1000 zł z art. 25 ust. 18, więc zaliczka 0.
+        oczekiwany_cit = Decimal("0.00")
         oczekiwany_vat = Decimal("0.00")
         cit, vat = wyliczenia.pozycje
         assert cit.kwota_tekst == f"{formatuj_kwote(oczekiwany_cit)} zł"

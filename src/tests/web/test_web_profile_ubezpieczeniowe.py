@@ -1000,18 +1000,25 @@ def test_zla_podstawa_okresu_zwalnia_token_i_poprawiona_zapisuje_kwote(klient, k
 def test_skrot_danych_pole_wielokrotne_zmienia_klucz_a_csrf_i_token_nie(klient, konto, csrf_sesji, ustawienia):
     """Skrót danych w kluczu operacji: zmiana jednej wartości pola wielokrotnego (`zakres_skladek`) to nowy zapis,
     a ten sam zestaw z innym tokenem CSRF (i tym samym tokenem operacji) to powtórka wyniku. Ręcznie: pierwszy okres
-    ma dwa rodzaje składek, drugi (inny zestaw) jeden; w bazie ma być 2 okresy, a nie 3. Trzecie wysłanie to te same
-    dane co drugie z tym samym tokenem: powtórka wyniku drugiego zapisu, nie trzeci wiersz."""
+    ma dwa rodzaje składek i kończy się 30.06, drugi (inny zestaw) jeden i zaczyna się 1.07, bo okresy tej osoby
+    nie mogą się nakładać (trigger okresów ubezpieczenia). W bazie ma być 2 okresy, a nie 3. Trzecie wysłanie to te
+    same dane co drugie z tym samym tokenem: powtórka wyniku drugiego zapisu, nie trzeci wiersz."""
     _osoba(klient, csrf_sesji)
     osoba = _id_osoby(ustawienia)
-    pierwsze = _okres(klient, csrf_sesji, osoba, token=TOKEN + "sk")
+    pierwsze = _okres(
+        klient, csrf_sesji, osoba, token=TOKEN + "sk", obowiazuje_do="2026-06-30", bez_konca=""
+    )
     assert "Zapisano okres ubezpieczenia" in pierwsze.text, pierwsze.text
 
-    drugie = _okres(klient, csrf_sesji, osoba, token=TOKEN + "sk", zakres_skladek=["emerytalne"])
+    drugie = _okres(
+        klient, csrf_sesji, osoba, token=TOKEN + "sk", obowiazuje_od="2026-07-01", zakres_skladek=["emerytalne"]
+    )
     assert "Zapisano okres ubezpieczenia" in drugie.text, drugie.text
     assert len(wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia")) == 2
 
-    powtorka = _okres(klient, csrf_sesji, osoba, token=TOKEN + "sk", zakres_skladek=["emerytalne"])
+    powtorka = _okres(
+        klient, csrf_sesji, osoba, token=TOKEN + "sk", obowiazuje_od="2026-07-01", zakres_skladek=["emerytalne"]
+    )
     assert powtorka.status_code == 200
     assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia")) == 2

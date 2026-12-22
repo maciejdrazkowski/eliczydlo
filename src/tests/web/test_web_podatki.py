@@ -72,6 +72,9 @@ def test_liczby_widoku_zgodne_z_adapterem(klient, csrf_sesji, ustawienia, baza_k
     odp = klient.get(f"/podatki?okres={OKRES}&rok=2026")
     assert odp.status_code == 200
     tekst = tekst_strony(odp)
+    # Nagłówek zaliczki nie zakłada formy: PIT-36L jest tylko dla liniowego, a na skali zaliczka idzie na PIT-36.
+    assert "Zaliczka PIT narastająco" in tekst
+    assert "Zaliczka PIT-36L narastająco" not in tekst
     w = zaliczka.wynik
     assert w.przychod_narastajaco and kwota(w.przychod_narastajaco) in tekst
     assert w.zaliczka_biezaca != w.zaliczka_narastajaco, "dane testu muszą rozróżniać oba pola"
