@@ -518,6 +518,21 @@ def test_zlecenie_powyzej_200_zl_nie_idzie_do_wiersza_6(tmp_path, conn):
     assert blad.value.kod == "place.pit8ar"
 
 
+def test_raty_po_200_zl_z_umowy_na_1200_zl_nie_daja_wiersza_6(tmp_path, conn):
+    # Art. 30 ust. 1 pkt 5a PIT: o ryczalełcie decyduje kwota należności z umowy (1200 zł), a nie kwota raty. Sześć
+    # zatwierdzonych list po 200 zł nie daje przychodu do wiersza 6, więc PIT-8AR za rok nie ma czego wykazać i odmawia.
+    cfg = _cfg(tmp_path)
+    kontekst = kontekst_testowy()
+    umowa_id = _zlecenie(cfg, conn, kontekst, kwota_naleznosci_tekst="1200,00")
+    for miesiac in range(1, 7):
+        _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,00", data_wyplaty=f"2026-{miesiac + 1:02d}-10",
+                            numer=f"{miesiac}/2026", miesiac=f"2026-{miesiac:02d}")
+
+    with pytest.raises(NieprawidloweDaneError, match="nie ma czego wykazać") as blad:
+        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    assert blad.value.kod == "place.pit8ar"
+
+
 def test_czy_ryczalt_zlecenia_granica_progu_i_rodzaj():
     prog = Decimal("200.00")
     # Kwota należności z umowy (art. 30 ust. 1 pkt 5a): do progu włącznie ryczałt, powyżej albo „nie określa” zasady ogólne.
