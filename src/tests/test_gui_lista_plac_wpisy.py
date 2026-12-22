@@ -252,3 +252,30 @@ def test_rodzaj_pozycji_jest_w_routerze_bledow_okna(qtbot):
 
     assert ekran_lista._POL_RODZAJ_POZYCJI in zarejestrowane
     assert zarejestrowane[ekran_lista._POL_RODZAJ_POZYCJI] == ekran._blad
+
+
+def test_autorskie_pozycji_jest_w_routerze_bledow_okna(qtbot):
+    """Brutto z praw autorskich bez rejestracji w routerze zostawia zasłonę „Wczytywanie danych” po odmowie,
+    bo błąd nie trafia do ekranu. Polecenie ma własną obsługę jak rodzaj pozycji."""
+    zarejestrowane: dict = {}
+    watek = SimpleNamespace(
+        router_bledow=SimpleNamespace(zarejestruj=lambda id_polecenia, obsluga: zarejestrowane.setdefault(id_polecenia, obsluga)),
+        wynik_gotowy=SimpleNamespace(connect=lambda *_: None),
+    )
+    ekran = ekran_lista.EkranListaPlac(SimpleNamespace(firma_nip="1234567890"), watek)
+    qtbot.addWidget(ekran)
+
+    assert zarejestrowane[ekran_lista._POL_AUTORSKIE_POZYCJI] == ekran._blad
+
+
+def test_autorskie_pozycji_po_sukcesie_odswieza_liste(qtbot, monkeypatch):
+    """Zapis brutto z praw autorskich ma przeładować listy. Bez wpisu w krotce zapis kończyłby się
+    bez odświeżenia i bez zdjęcia zasłony."""
+    ekran = _ekran_z_pozycja(qtbot, _pozycja_listy())
+    odswiezenia: list = []
+    monkeypatch.setattr(ekran, "_pokaz", lambda: odswiezenia.append(1))
+    ekran._kontekst = SimpleNamespace(przyjmij=lambda _id: True)
+
+    ekran._wynik_gotowy(ekran_lista._POL_AUTORSKIE_POZYCJI, None)
+
+    assert odswiezenia == [1]
