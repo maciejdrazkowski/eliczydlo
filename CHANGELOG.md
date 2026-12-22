@@ -6,7 +6,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 - Bank: faktura w walucie obcej w KPiR nie przypisuje się automatycznie jako pewna. Pozycja idzie do rozstrzygnięcia z kursem NBP, a para zapisana wcześniej dostaje różnicę kursową poleceniem `bank roznica-kursowa uzupelnij`, raz.
-- Bank: znacznik MPP ustawia się poleceniem `bank mpp --tak` albo `bank mpp --nie`.
+- Bank: znacznik MPP ustawia się w oknie i na stronie (lista zapłat za faktury zakupu bez znacznika) albo poleceniem `bank mpp --tak` albo `bank mpp --nie`; wypisuje je `bank bez-znacznika-mpp`.
 - Bank: druga częściowa płatność za korektę z ujemnym brutto przechodzi, zarówno przy sprzedaży, jak i przy zakupie.
 - Bank: ręczne przypisanie odmawia, gdy waluta rachunku jest nieznana, i wskazuje dodanie rachunku albo ustawienie waluty.
 - Bank: profil CSV z konfiguracji wymaga w nagłówku każdej nazwanej kolumny, a separator ma jeden znak.
