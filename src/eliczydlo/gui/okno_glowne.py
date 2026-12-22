@@ -452,7 +452,9 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Faktury zakupu": "faktury_zakup",
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
     "Historia": "historia",
+    "Kartoteka płacowa": "kartoteka_placowa",
     "Osoby i umowy": "kartoteka_placowa",
+    "Wypłaty wspólników i z umów": "deklaracje_place",
     "Podatki i deklaracje": "podatki",
     "Podatki lokalne": "podatki_lokalne",
     "Rozliczenie miesiąca": "zamkniecie_krok7",
@@ -462,6 +464,7 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Środki trwałe": "srodki_trwale",
     "Ustawienia firmy": "centrum_ustawienia_firmy",
     "Wysyłki": "wysylki",
+    "Wypłaty wspólników i z umów": "deklaracje_place",
     "Zamknięcia": "zamkniecia",
 }
 
@@ -1677,6 +1680,7 @@ class OknoGlowne(QMainWindow):
         zostało odmówione. Bez tego kontekst został już podbity na nowy NIP
         (patrz `_podmiot_wybrany_w_naglowku`), a zlecenia szły na bazę starej
         firmy z pieczęcią nowej i były odrzucane jako niezgodny podmiot.
+        Powrót powłoki na otwartą firmę odświeża okno.
 
         Lista w nagłówku przestawiana jest bez emisji `podmiot_wybrany`, bo
         inaczej cofnięcie uruchomiłoby ponowną próbę przełączenia."""

@@ -1615,10 +1615,22 @@ class Zaliczka:
     #: Tylko informacja dla człowieka: taki miesiąc nie zmienia dochodu, dopóki nie zostanie
     #: zaksięgowany.
     miesiace_do_zaksiegowania: tuple[str, ...] = ()
+    #: Podatek narastająco do końca miesiąca poprzedzającego `miesiac` w tym okresie, `0` w pierwszym
+    #: miesiącu okresu. Potrzebny tylko do `naleznosc_za_miesiac`.
+    podatek_narastajaco_poprzedni: Decimal = Decimal("0")
 
     @property
     def podstawa(self) -> Decimal:
         return podstawa_opodatkowania(self.dochod.dochod)
+
+    @property
+    def naleznosc_za_miesiac(self) -> Decimal:
+        """Zaliczka należna za sam `miesiac`, bez odjęcia wpłat: podatek narastająco za ten miesiąc minus
+        podatek narastająco do miesiąca poprzedniego, nie mniej niż zero. `do_zaplaty` odejmuje wpłaty, więc
+        po zapłaceniu zaliczki wynosi zero; szacunek miesiąca otwartego potrzebuje kwoty należnej, nie reszty."""
+        if self.zwolniona_z_zaliczek:
+            return Decimal("0")
+        return max(self.podatek_narastajaco - self.podatek_narastajaco_poprzedni, Decimal("0"))
 
     @property
     def do_zaplaty(self) -> Decimal:
@@ -1677,6 +1689,20 @@ def _wymagaj_okresu_wplat_na_granicy(
         )
 
 
+def _podatek_narastajaco_przed_miesiacem(
+    conn: sqlite3.Connection, *, okres: OkresObrotowy, miesiac: str, stawka: Decimal
+) -> Decimal:
+    """Podatek narastająco do końca miesiąca poprzedzającego `miesiac` w tym samym okresie. W pierwszym
+    miesiącu okresu zero: narastanie zaczyna się od początku okresu, więc nie ma czego odejmować."""
+    if _rrrr_mm(okres.data_od) == miesiac:
+        return Decimal("0")
+    rok, mies = int(miesiac[:4]), int(miesiac[5:7])
+    poprzedni = _ostatni_dzien_miesiaca(rok - 1, 12) if mies == 1 else _ostatni_dzien_miesiaca(rok, mies - 1)
+    dochod = dochod_podatkowy(conn, okres=okres, na_dzien=poprzedni)
+    dochod.sprawdz()
+    return podatek(podstawa_opodatkowania(dochod.dochod), stawka=stawka)
+
+
 def zaliczka(
     conn: sqlite3.Connection,
     *,
@@ -1722,6 +1748,9 @@ def zaliczka(
         status_podatnika=karta.status_podatnika,
         podatek_narastajaco=podatek(
             podstawa_opodatkowania(dochod.dochod), stawka=stawka
+        ),
+        podatek_narastajaco_poprzedni=_podatek_narastajaco_przed_miesiacem(
+            conn, okres=okres, miesiac=miesiac, stawka=stawka
         ),
         zaplacono=wplaty.suma_zaplacona_za_okresy_do(
             conn,
