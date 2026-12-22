@@ -816,6 +816,30 @@ def test_zasilek_zus_widny_na_dra_i_usuwa_sie_przed_zlozeniem(klient, csrf_sesji
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
 
 
+@pokrywa_mutacje("potwierdz_brak_wyplat_zus")
+def test_brak_wyplat_potwierdzony_na_stronie_odblokowuje_dra_z_blokiem_wlasciciela(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    # JDG, Anna od 1.12.2026 bez listy: strona pokazuje potwierdzenie, a po nim zapis w dzienniku (ta sama usługa co CLI).
+    _przygotuj(ustawienia, baza_ksiegowa, z_osobami=False)
+    _umowa(
+        ustawienia.cfg, baza_ksiegowa, kontekst_testowy("DRA: umowa od 1.12 bez wypłaty"),
+        imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-12-01",
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.get(f"/dra-rca-platnika?okres={OKRES}")
+    assert "Potwierdź: w tym miesiącu nie było wypłat" in tekst_strony(odp)
+
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/brak-wyplat", token=TOKEN_2, okres=OKRES)
+    assert odp.status_code == 200, odp.text
+    assert "Za 2026-12 zapisano w dzienniku, że nie było wypłat." in tekst_strony(odp)
+    assert odp.headers.get("HX-Refresh") == "true"
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = 'zus_brak_wyplat'"
+    ).fetchone()[0] == 1
+
+
 def test_zle_wejscie_i_tylko_post(klient, csrf_sesji):
     assert _post(klient, csrf_sesji, "/dra-rca-platnika/plik", okres="").status_code == 400
     assert _post(klient, csrf_sesji, "/dra-rca-platnika/plik", token="krotki", okres=OKRES).status_code == 400
