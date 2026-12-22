@@ -1174,6 +1174,29 @@ def test_kurs_vat_liczy_dzien_obowiazku_z_wykonania_i_zaplaty(
     assert json.loads(zadania[0][0]) == {"waluta": "EUR", "na_dzien": "2026-11-30"}
 
 
+def test_podsumowanie_pull_pokazuje_bledy_identyfikatorow_zbiorczych():
+    """C104#4. Strona pokazuje błąd sprawdzania identyfikatorów zbiorczych z pobrania z KSeF."""
+    from eliczydlo.web.podsumowania_zadan import podsumuj
+
+    wynik = {
+        "wynik": {
+            "srodowisko": "test",
+            "okno_od": "2026-08-01",
+            "okno_do": "2026-08-20",
+            "nowe": [],
+            "kwarantanna": [],
+            "juz_znane_pominiete": 0,
+            "bez_zmian": True,
+            "zbiorcze_bledy": ["KSeF odrzucił sprawdzenie: HTTP 403"],
+            "ostrzezenia_bezpieczenstwa": [],
+        }
+    }
+
+    linie = podsumuj("ksef_pull", wynik)
+
+    assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie: HTTP 403" in linie
+
+
 @pokrywa_mutacje("pobierz_kurs_nbp")
 def test_pobranie_kursu_zleca_zadanie_do_kolejki_i_jest_jednorazowe(
     klient, csrf_sesji, baza_ksiegowa, ustawienia
