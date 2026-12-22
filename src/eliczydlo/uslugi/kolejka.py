@@ -182,6 +182,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "typ_korekty": "int",
         "data_wystawienia": "str",
         "termin": "str?",
+        "przyczyna_od_wystawienia": "bool?",
     },
     "ksef_rozstrzygnij_probe": {"proba_id": "int"},
     "jpk_wyslij_v7m": {"okres": "str", "srodowisko": "str", "tryb_autoryzacji": "str?"},
