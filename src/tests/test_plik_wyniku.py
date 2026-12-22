@@ -130,6 +130,8 @@ def test_nowszy_zapis_tej_samej_sciezki_kasuje_starszy_oczekujacy(conn, tmp_path
 
     zapisz_wpis_z_plikiem(conn, operacja="test", encja="test_plik", sciezka=cel, bajty=b"nowa tresc")
     assert ponow_oczekujace(conn) == ([], [])
+    # Bez usunięcia starszego wiersza `ponow_oczekujace` nadpisałby nową treść bajtami sprzed awarii.
+    assert cel.read_bytes() == b"nowa tresc"
 
 
 def test_zalegly_zapis_widac_do_chwili_ponowienia(conn, tmp_path, monkeypatch):

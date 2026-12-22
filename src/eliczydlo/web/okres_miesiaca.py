@@ -267,12 +267,21 @@ def okres_formularza(okres: str) -> str:
 
 
 def odpowiedz_wyniku(
-    request: Request, tytul: str, wynik: dict[str, Any], stan: str, *, odswiez_widok: bool = False
+    request: Request,
+    tytul: str,
+    wynik: dict[str, Any],
+    stan: str,
+    *,
+    odswiez_widok: bool = False,
+    odswiez: str = "",
 ) -> Response:
     """Fragment `_wynik.html` dla operacji lokalnej z tokenem:
     odmowa (`blad` w wyniku) ma status 200 jak w pulpicie, a trwająca
-    operacja (`w_toku`) 409. `odswiez_widok` po udanej zmianie przeładowuje
-    widok przez `HX-Refresh`, żeby lista na nim nie czekała na kliknięcie."""
+    operacja (`w_toku`) 409. `odswiez_widok` (domyślnie wyłączone) po udanej
+    zmianie przeładowuje widok przez `HX-Refresh`; włącza go tylko trasa, której wynik jest samym potwierdzeniem,
+    bez kwoty, pliku, skrótu i ostrzeżenia. `odswiez` to adres widoku dla odsyłacza „Odśwież widok”, gdy wynik
+    ma zostać na ekranie (przeładowanie zgubiłoby jego treść); bez tego adresu odsyłacza nie ma.
+    Formularz zostaje z tym samym tokenem; o nowym zapisie decyduje skrót danych (`web.operacje.jednorazowo`)."""
     odpowiedz = SZABLONY.TemplateResponse(
         request,
         "_wynik.html",
@@ -281,6 +290,7 @@ def odpowiedz_wyniku(
             "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
             "blad": "blad" in wynik,
             "powtorka": stan == "powtorka",
+            "odswiez": odswiez if "blad" not in wynik else "",
         },
         status_code=409 if stan == "w_toku" else 200,
     )

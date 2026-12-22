@@ -89,6 +89,7 @@ from eliczydlo.ksef import auth, ponawianie
 from eliczydlo.ksef import zbiorcze as ksef_zbiorcze
 from eliczydlo.ksef.auth import SesjaKSeF
 from eliczydlo.podatki.momenty import dzien_w_polsce
+from eliczydlo.rejestr_vat import model as rv_model
 
 _HTTP_TIMEOUT_S = 60.0
 _STRONA_ROZMIAR = 100
@@ -663,7 +664,7 @@ def csv_faktur_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection) -> bytes:
         """
         SELECT f.nr_ksef, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa,
                f.data_wystawienia, f.data_nadania_numeru, f.data_trwalego_zapisu,
-               f.netto, f.vat, f.brutto, f.waluta, f.status_walidacji_xsd,
+               f.id AS faktura_id, f.netto, f.vat, f.brutto, f.waluta, f.status_walidacji_xsd,
                f.status_ksiegowania, f.sciezka_xml,
                CASE WHEN p.id IS NULL THEN 'nie' ELSE 'tak' END AS pominieta,
                COALESCE(p.powod, '') AS powod_pominiecia,
@@ -688,8 +689,13 @@ def csv_faktur_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection) -> bytes:
         )
         for w in wiersze:
             wiersz = dict(w)
+            faktura_id = wiersz.pop("faktura_id")
             wiersz["sciezka_xml"] = _sciezka_wzgledna(cfg, wiersz["sciezka_xml"])
-            pisarz.writerow([wiersz[k] for k in w.keys()])
+            # Ta sama reguła co lista zakupów: wiersz VAT RR po korektach, bez korekt z własnym wierszem VATRRK.
+            stan = rv_model.stan_rr_zakupu(conn, faktura_id)
+            if stan is not None:
+                wiersz.update(netto=str(stan.netto), vat=str(stan.zwrot), brutto=str(stan.brutto))
+            pisarz.writerow([wiersz[k] for k in wiersz])
         return f.getvalue().encode("utf-8")
 
 

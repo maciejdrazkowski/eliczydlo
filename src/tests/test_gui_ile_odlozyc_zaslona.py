@@ -27,6 +27,10 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.screens.ile_odlozyc import (
+    _INDEKS_NALEZNE,
+    _INDEKS_NAZWA,
+    _INDEKS_ROZNICA,
+    _INDEKS_WPLACONE,
     _POL_WPLATY,
     _POL_ZESTAWIENIE,
     EkranIleOdlozyc,
@@ -141,18 +145,40 @@ def _dane_wplat_marzec() -> DaneIleOdlozyc:
 
 
 def _dane_zestawienia() -> DaneZestawieniaRocznego:
-    nie = Skladnik.nie_dotyczy("spółka nie płaci zaliczek PIT")
-    wiersz = WierszZestawienia(
+    """Cztery wiersze o różnych kwotach: VAT 1180,04 zł przy wpłatach 0, PIT 190,00 zł przy wpłatach
+    50,00 zł, składka wyrównana, CIT nie dotyczy. Dzięki temu zamiana kolumn daje inny tekst."""
+    vat = WierszZestawienia(
         nazwa="VAT",
         nalezne=Skladnik.kwota_z(Decimal("1180.04")),
         wplacone=Decimal("0"),
         roznica_tekst="brakuje 1180,04 zł",
         roznica=Decimal("1180.04"),
     )
+    pit = WierszZestawienia(
+        nazwa="PIT — zaliczki",
+        nalezne=Skladnik.kwota_z(Decimal("190.00")),
+        wplacone=Decimal("50.00"),
+        roznica_tekst="brakuje 140,00 zł",
+        roznica=Decimal("140.00"),
+    )
+    zdrowotna = WierszZestawienia(
+        nazwa="Składka zdrowotna",
+        nalezne=Skladnik.kwota_z(Decimal("432.54")),
+        wplacone=Decimal("432.54"),
+        roznica_tekst="wyrównane",
+        roznica=Decimal("0"),
+    )
+    cit = WierszZestawienia(
+        nazwa="CIT — zaliczki",
+        nalezne=Skladnik.nie_dotyczy("spółka nie płaci zaliczek PIT"),
+        wplacone=Decimal("0"),
+        roznica_tekst="nie dotyczy",
+        roznica=None,
+    )
     return DaneZestawieniaRocznego(
         rok=2026,
         do_miesiaca="2026-03",
-        wiersze=(wiersz, wiersz, wiersz, wiersz),
+        wiersze=(vat, pit, zdrowotna, cit),
         uwagi=(),
     )
 
@@ -195,3 +221,25 @@ def test_zly_okres_nie_zaklada_zaslony_i_pokazuje_powod(ekran, okna):
     assert ekran._przycisk_pokaz.isEnabled()
     assert ekran._pole_okres.isEnabled()
     assert ekran._zajetosc.isHidden(), "zły okres założył zasłonę"
+
+
+def test_wynik_zestawienia_wypelnia_tabele_w_kolumnach_naleznych_i_wplaconych(ekran, okna):
+    """Wynik zestawienia trafia do tabeli „Należne a wpłacone” w swoich kolumnach. Wiersz VAT:
+    należne 1180,04 zł, wpłacone 0,00 zł, różnica „brakuje 1180,04 zł”. Wiersz PIT: należne 190,00 zł,
+    wpłacone 50,00 zł, różnica 190 − 50 = „brakuje 140,00 zł”. Zamiana kolumn albo brak wypełnienia
+    daje inny tekst albo zero wierszy."""
+    ekran._pole_okres.setText("2026-03")
+    ekran._pokaz()
+
+    ekran._wynik_gotowy(_POL_ZESTAWIENIE, _dane_zestawienia())
+
+    tabela = ekran._tabela_zestawienia
+    assert tabela.rowCount() == 4
+    assert tabela.item(0, _INDEKS_NAZWA).text() == "VAT"
+    assert tabela.item(0, _INDEKS_NALEZNE).text() == "1180,04 zł"
+    assert tabela.item(0, _INDEKS_WPLACONE).text() == "0,00 zł"
+    assert tabela.item(0, _INDEKS_ROZNICA).text() == "brakuje 1180,04 zł"
+    assert tabela.item(1, _INDEKS_NAZWA).text() == "PIT — zaliczki"
+    assert tabela.item(1, _INDEKS_NALEZNE).text() == "190,00 zł"
+    assert tabela.item(1, _INDEKS_WPLACONE).text() == "50,00 zł"
+    assert tabela.item(1, _INDEKS_ROZNICA).text() == "brakuje 140,00 zł"

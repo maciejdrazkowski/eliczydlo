@@ -22,6 +22,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.rejestr_vat.nabycie import okres_kwartalny, termin_deklaracji
+from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import rachunek_vat as podatki_rachunek_vat
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -31,6 +32,7 @@ __all__ = [
     "ObnizenieVat",
     "WniosekRachunekVat",
     "brak_wlasnego_rachunku",
+    "wlasny_rachunek_bez_waluty",
     "dodaj_obnizenie",
     "dodaj_wniosek",
     "obnizenia",
@@ -75,10 +77,21 @@ class ObnizenieVat:
     obnizenie: Decimal
     #: P_51 deklaracji za okres, gdy jest w bazie. Po korekcie zmieniającej P_51 wpis przestaje pasować do Z.
     p_51_deklaracji: Decimal | None
+    #: P_51 liczony z ewidencji tak jak przy wyliczaniu należności (`jpk.dane.zbierz`). `None`, gdy go nie da się policzyć
+    #: (brak P_39). Dopisane faktury zmieniają go bez deklaracji w bazie, więc sam `p_51_deklaracji` tego nie łapie.
+    p_51_z_danych: Decimal | None
+
+    @property
+    def p_51_niezgodny(self) -> Decimal | None:
+        """P_51, z którym Z się nie zgadza: najpierw z zapisanej deklaracji, potem z danych. `None`, gdy oba zgodne albo nieznane."""
+        for p_51 in (self.p_51_deklaracji, self.p_51_z_danych):
+            if p_51 is not None and p_51 != self.zobowiazanie:
+                return p_51
+        return None
 
     @property
     def nieaktualne(self) -> bool:
-        return self.p_51_deklaracji is not None and self.p_51_deklaracji != self.zobowiazanie
+        return self.p_51_niezgodny is not None
 
 
 def _data(tekst: str, pole: str) -> date:
@@ -213,8 +226,9 @@ def zapisz_postanowienie(
     elif kwota_przekazana is not None:
         raise NieprawidloweDaneError("Odmowa nie ma kwoty przekazania.", kod="rachunek_vat.kwota")
     with operacja(conn, kontekst), transakcja(conn):
-        conn.execute(
-            "UPDATE wniosek_rachunek_vat SET data_postanowienia = ?, wynik = ?, kwota_przekazana = ? WHERE id = ?",
+        cur = conn.execute(
+            "UPDATE wniosek_rachunek_vat SET data_postanowienia = ?, wynik = ?, kwota_przekazana = ? "
+            "WHERE id = ? AND wynik IS NULL",
             (
                 data_dec.isoformat(),
                 wynik,
@@ -222,6 +236,12 @@ def zapisz_postanowienie(
                 wniosek_id,
             ),
         )
+        if cur.rowcount == 0:
+            # Sprawdzenie wyżej stoi przed transakcją, więc drugi zapis mógł wejść między nimi. Wtedy
+            # pierwsze postanowienie zostaje, a ten zapis nic nie nadpisuje.
+            raise NieprawidloweDaneError(
+                f"Wniosek {wniosek_id} ma już postanowienie.", kod="rachunek_vat.wniosek_zamkniety"
+            )
         dziennik.zapisz(
             conn,
             operacja="wniosek_rachunek_vat_postanowienie",
@@ -315,8 +335,12 @@ def dodaj_obnizenie(
     if stopa >= 100:
         raise NieprawidloweDaneError("Stopa r podana w procentach, np. 5,75.", kod="rachunek_vat.kwota")
     if not zrodlo_stopy.strip():
+        # Stopa r obowiązuje na dwa dni robocze przed dniem zapłaty (art. 108d ust. 1 ustawy o VAT), więc
+        # ta data idzie do komunikatu: wiadomo, za który dzień szukać stopy w komunikacie NBP.
+        data_stopy = ostatni_dzien_roboczy_przed(ostatni_dzien_roboczy_przed(data_dec))
         raise NieprawidloweDaneError(
-            "Podaj źródło stopy r (np. komunikat NBP z datą), bez niego wpis nie zostaje zapisany.",
+            "Podaj źródło stopy r: stopa referencyjna NBP obowiązuje na dwa dni robocze przed zapłatą, "
+            f"czyli na {data_stopy:%d.%m.%Y}. Wpisz komunikat NBP z tą datą, bez źródła wpis nie zostaje zapisany.",
             kod="rachunek_vat.zrodlo",
         )
     dni = podatki_rachunek_vat.dni_do_terminu(data_dec, termin_dec)
@@ -377,7 +401,7 @@ def _p51_deklaracji(conn: sqlite3.Connection, klucz: str, kwartalny: bool) -> De
 
 def usun_obnizenie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obnizenie_id: int) -> None:
     """Usuwa wpis obniżenia z art. 108d, np. przy pomyłce w okresie, stopie albo kwocie. Dawna treść zostaje
-    w dzienniku (`dane_przed`). Plik JPK_V7M z P_67 trzeba wygenerować ponownie: wysłanego pliku ten krok nie zmienia."""
+    w dzienniku (`dane_przed`). Plik JPK z P_67 za ten okres trzeba wygenerować ponownie: wysłanego pliku ten krok nie zmienia."""
     with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
             "SELECT okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie "
@@ -408,33 +432,57 @@ def usun_obnizenie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kon
         )
 
 
-def obnizenia(conn: sqlite3.Connection) -> tuple[ObnizenieVat, ...]:
+def _p51_z_danych(cfg: Konfiguracja, conn: sqlite3.Connection, klucz: str, kwartalny: bool) -> Decimal | None:
+    """P_51 z ewidencji, tak jak trafia do należności po obniżeniu (te same wejścia co `uslugi.rozliczenie`).
+    `None`, gdy ewidencji nie da się zebrać do pliku (brak P_39 albo zakup, którego JPK nie przyjmuje): wtedy nie ma
+    z czym porównać Z. Rejestr pokazuje wpis mimo to, a odmowa tego samego powodu przychodzi przy wyliczaniu należności."""
+    try:
+        if kwartalny:
+            return jpk_dane.zbierz_kwartal(
+                conn,
+                klucz,
+                cfg=cfg,
+                korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, klucz),
+            ).kwartal_dane.p_51_do_zaplaty
+        return jpk_dane.zbierz(
+            conn, klucz, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, klucz)
+        ).p_51_do_zaplaty
+    except NieprawidloweDaneError:
+        return None
+
+
+def obnizenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[ObnizenieVat, ...]:
     wiersze = conn.execute(
         "SELECT id, okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie "
         "FROM obnizenie_zobowiazania_vat ORDER BY okres, id"
     ).fetchall()
-    return tuple(
-        ObnizenieVat(
-            id=id_,
-            okres=okres,
-            zobowiazanie=Decimal(zobowiazanie),
-            data_zaplaty=date.fromisoformat(data_zaplaty),
-            termin=date.fromisoformat(termin),
-            dni=dni,
-            stopa_procent=Decimal(stopa_procent),
-            zrodlo_stopy=zrodlo_stopy,
-            obnizenie=Decimal(obnizenie),
-            p_51_deklaracji=_p51_deklaracji(conn, okres, okres_kwartalny(conn, okres)),
+    wpisy = []
+    for id_, okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie in wiersze:
+        kwartalny = okres_kwartalny(conn, okres)
+        wpisy.append(
+            ObnizenieVat(
+                id=id_,
+                okres=okres,
+                zobowiazanie=Decimal(zobowiazanie),
+                data_zaplaty=date.fromisoformat(data_zaplaty),
+                termin=date.fromisoformat(termin),
+                dni=dni,
+                stopa_procent=Decimal(stopa_procent),
+                zrodlo_stopy=zrodlo_stopy,
+                obnizenie=Decimal(obnizenie),
+                p_51_deklaracji=_p51_deklaracji(conn, okres, kwartalny),
+                p_51_z_danych=_p51_z_danych(cfg, conn, okres, kwartalny),
+            )
         )
-        for (id_, okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie) in wiersze
-    )
+    return tuple(wpisy)
 
 
 @dataclass(frozen=True)
 class UdzialMpp:
     okres: str
     #: Podatek naliczony (P_48) z tego samego zbioru faktur co licznik: z deklaracji okresu, a bez niej z danych.
-    naliczony: Decimal
+    #: `None`, gdy P_39 okresu nie jest znane: wtedy P_48 nie ma wartości i `powod_braku` mówi, czego brakuje.
+    naliczony: Decimal | None
     #: Część podatku naliczonego z faktur zapłaconych w MPP (VAT z `/VAT/` tych zapłat, w części K_41 i K_43 faktury).
     z_mpp: Decimal
     #: Największy możliwy licznik: zapłaty bez rozstrzygnięcia liczone jak MPP. Równy `z_mpp`, gdy ich nie ma.
@@ -456,7 +504,7 @@ class UdzialMpp:
     def procent_najwyzej(self) -> Decimal | None:
         """Udział przy najwyższym liczniku (wszystkie zapłaty bez rozstrzygnięcia jako MPP). `None` bez naliczonego
         albo gdy deklaracja nie zgadza się z danymi."""
-        if self.p48_z_danych is not None:
+        if self.p48_z_danych is not None or self.naliczony is None:
             return None
         return podatki_rachunek_vat.udzial_mpp_procent(self.naliczony, self.z_mpp_najwyzej)
 
@@ -466,7 +514,8 @@ def udzial_mpp_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -
     deklaracji, nie tylko zwrotu: okres miesięczny liczy się z JPK_V7M, kwartalny z JPK_V7K za ostatni miesiąc
     kwartału. Licznik i mianownik idą z tych samych danych i korekt co generator. Mianownik to P_48 deklaracji za
     okres, a gdy jej nie ma, podatek z danych. Gdy P_48 deklaracji różni się od danych, udziału się nie liczy
-    (`p48_z_danych`). `None`, gdy okres nie ma danych do JPK."""
+    (`p48_z_danych`). `None`, gdy okres nie ma danych do JPK. Gdy P_39 okresu nie jest znane, zwraca `UdzialMpp`
+    z `powod_braku` (nie cichy `None`): odmowę niesie opis, a skrzynka i podgląd pokazują ten sam powód."""
     kwartalny = okres_kwartalny(conn, okres)
     klucz = _ostatni_miesiac_kwartalu(okres) if kwartalny else okres
     try:
@@ -478,6 +527,17 @@ def udzial_mpp_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -
             dane = jpk_dane.zbierz(conn, klucz, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, klucz))
     except NieprawidloweDaneError:
         return None
+    if dane.p_39_powod:
+        return UdzialMpp(
+            okres=okres,
+            naliczony=None,
+            z_mpp=dane.vat_naliczony_zaplacony_mpp,
+            z_mpp_najwyzej=dane.vat_naliczony_zaplacony_mpp_najwyzej,
+            procent=None,
+            spelniony=None,
+            nierozstrzygniete=dane.faktury_mpp_nierozstrzygniete,
+            powod_braku=dane.p_39_powod,
+        )
     # Podstawa mianownika, art. 108c ust. 2 ustawy o VAT: „Do zaległości w podatku powstałej za okres rozliczeniowy, za
     # który podatnik w złożonej deklaracji podatkowej wykazał kwotę podatku naliczonego, której co najmniej 95 % wynika
     # z otrzymanych przez podatnika faktur, które zostały zapłacone z zastosowaniem mechanizmu podzielonej płatności,
@@ -563,6 +623,8 @@ def opis_udzialu_108c(udzial: UdzialMpp | None) -> str:
     prefiks = "Udział zapłat MPP (art. 108c ust. 2 ustawy o VAT)"
     if udzial is None:
         return f"{prefiks}: z danych okresu nie da się policzyć udziału zapłat MPP."
+    if udzial.naliczony is None:
+        return f"{prefiks}: {udzial.powod_braku or 'podatku naliczonego nie da się ustalić.'}"
     if udzial.p48_z_danych is not None:
         return (
             f"{prefiks}: dane okresu dają podatek naliczony {formatuj_kwote(udzial.p48_z_danych)} zł, a deklaracja za "
@@ -585,10 +647,28 @@ def opis_udzialu_108c(udzial: UdzialMpp | None) -> str:
             "walucie obcej; uzupełnij to, zanim uznasz wyłączenie z art. 56b za pewne."
         )
     if udzial.spelniony is True:
-        wynik = "próg 95 % spełniony, wyłączenie z art. 56b Ordynacji podatkowej działa za ten okres"
+        # Art. 108c ust. 4 ogranicza wyłączenie do zaległości nieprzekraczającej dwukrotności podatku naliczonego
+        # z deklaracji, a ust. 3 wyłącza je, gdy podatnik wiedział o wadliwości faktury; program podaje oba warunki.
+        wynik = (
+            "próg 95 % spełniony, wyłączenie z art. 56b Ordynacji podatkowej działa za ten okres, "
+            f"ale tylko do zaległości {formatuj_kwote(udzial.naliczony * 2)} zł (dwukrotność podatku naliczonego, "
+            "art. 108c ust. 4 ustawy o VAT); wyłączenia nie stosuje się też, gdy podatnik wiedział, że faktura "
+            "zapłacona w MPP wystawiona jest przez podmiot nieistniejący, stwierdza czynności niedokonane, podaje kwoty "
+            "niezgodne z rzeczywistością albo potwierdza nadużycie prawa (art. 108c ust. 3)"
+        )
     else:
         wynik = "próg 95 % nie spełniony, wyłączenie z art. 56b Ordynacji podatkowej nie działa za ten okres"
     return f"{prefiks}: zapłaty MPP to {procent} % podatku naliczonego ({naliczony} zł), {wynik}."
+
+
+def wlasny_rachunek_bez_waluty(conn: sqlite3.Connection) -> bool:
+    """Czy w kartotece jest aktywny rachunek własny bez waluty (migracja 0026 zasiewa takie wiersze). Program nie
+    zgaduje, że to złotówkowy rachunek, więc o takim rachunku mówi komunikat z prośbą o uzupełnienie waluty."""
+    wiersz = conn.execute(
+        "SELECT 1 FROM rachunek_bankowy WHERE wlasciciel_typ = 'wlasny' AND aktywny = 1 "
+        "AND (waluta IS NULL OR waluta = '') LIMIT 1"
+    ).fetchone()
+    return wiersz is not None
 
 
 def brak_wlasnego_rachunku(conn: sqlite3.Connection) -> bool:

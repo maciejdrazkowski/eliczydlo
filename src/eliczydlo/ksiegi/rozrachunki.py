@@ -64,7 +64,7 @@ from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import plan_kont
 from eliczydlo.ksiegi.ksiega_glowna import saldo_konta
-from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, na_grosze, z_groszy
+from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, na_grosze, nr_w_dzienniku_sql, z_groszy
 
 # Konta rozrachunkowe seeda wzorcowego. Stałe są tu po to,
 #: żeby wołający nie wklejał numeru w każdym miejscu osobno — a NIE po
@@ -222,7 +222,8 @@ class Rozrachunek:
     id: int
     zapis_id: int
     dekret_id: int
-    numer_dekretu: int
+    #: Ciągły numer w dzienniku okresu; `None` dla bilansu otwarcia.
+    numer_dekretu: int | None
     konto_numer: str
     kontrahent_nip: str
     rodzaj: RodzajRozrachunku
@@ -357,7 +358,7 @@ _SQL_ROZRACHUNKI = f"""
         z.kwota_grosze      AS kwota_grosze,
         z.opis              AS opis_zapisu,
         d.id                AS dekret_id,
-        d.numer             AS numer_dekretu,
+        {nr_w_dzienniku_sql('d')} AS numer_dekretu,
         d.data_operacji     AS data_operacji,
         d.opis              AS opis_dekretu,
         COALESCE((
@@ -384,7 +385,7 @@ def _rozrachunek_z_wiersza(wiersz: sqlite3.Row) -> Rozrachunek:
         id=int(wiersz["id"]),
         zapis_id=int(wiersz["zapis_id"]),
         dekret_id=int(wiersz["dekret_id"]),
-        numer_dekretu=int(wiersz["numer_dekretu"]),
+        numer_dekretu=None if wiersz["numer_dekretu"] is None else int(wiersz["numer_dekretu"]),
         konto_numer=str(wiersz["konto_numer"]),
         kontrahent_nip=str(wiersz["konto_numer"]).rpartition(".")[2],
         rodzaj=rodzaj,

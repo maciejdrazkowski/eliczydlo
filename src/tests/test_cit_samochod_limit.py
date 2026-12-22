@@ -394,3 +394,37 @@ def test_leasing_w_limicie_bez_nkup(spolka) -> None:
         )
     assert blad.value.kod == "cit.samochod_bez_nkup"
     assert _nkupy(conn, okres_id) == []
+
+
+def test_dochod_po_odpisie_ponad_limit_przy_roznych_stawkach(spolka) -> None:
+    """Samochod 200 000 zł, 120 g/km (kat. c, limit 100 000 zł, udział 0,5), stawka podatkowa 20 %,
+    bilansowa 10 %, odpis za luty 2027 zaksięgowany. Ręcznie:
+    * rata bilansowa 200 000 × 0,10 / 12 = 1 666,67 zł, to koszt w księgach;
+    * rata podatkowa 200 000 × 0,20 / 12 = 3 333,33 zł; po limicie koszt 3 333,33 × 0,5 = 1 666,665, zaokrąglone
+      do grosza w górę: 1 666,67 zł; nkup 3 333,33 − 1 666,67 = 1 666,66 zł;
+    * korekta amortyzacji (bilansowa − podatkowa) = 1 666,67 − 3 333,33 = −1 666,66 zł; nkup +1 666,66 zł
+      i ta korekta znoszą się, więc w dochodzie zostaje koszt bilansowy;
+    * przychód 10 000,00 zł, dochód = 10 000,00 − 1 666,67 = 8 333,33 zł (koszt podatkowy to odpis po limicie).
+    Gdyby korekta brała koszt po limicie zamiast raty podatkowej, korekta wynosiłaby 0 i dochód wyszedłby 9 999,99 zł
+    (+1 666,66 zł): tego test pilnuje, bo samo `_przyjmij` z równymi stawkami tego nie pokazuje."""
+    conn, okres_id = spolka
+    srodek_id = _samochod(conn, wartosc="200000", stawka="0.20", naped="spalinowy", co2=120)
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn, kontekst=kontekst_testowy("stawka bilansowa"), srodek_trwaly_id=srodek_id, stawka=Decimal("0.10")
+    )
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn, kontekst=kontekst_testowy("odpis"), srodek_trwaly_id=srodek_id, miesiac=_MIESIAC
+    )
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("sprzedaz"),
+        data_operacji=date(2027, 3, 10),
+        data_zaksiegowania=date(2027, 3, 10),
+        opis="Sprzedaż testowa",
+        pozycje=[
+            uslugi_ksiegi.PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("10000.00")),
+            uslugi_ksiegi.PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("10000.00")),
+        ],
+    )
+    dochod = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id, na_dzien=_KONIEC)
+    assert dochod.dochod == Decimal("8333.33")

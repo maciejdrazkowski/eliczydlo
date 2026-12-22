@@ -17,6 +17,7 @@ from eliczydlo.bank import model as bank_model
 from eliczydlo.bank import rozrachunki
 from eliczydlo.bledy import BankError
 from eliczydlo.core import db
+from eliczydlo.uslugi import prognoza_gotowki
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _faktura_i_korekta
 
 _SZABLON_XML = (
@@ -328,6 +329,66 @@ def test_wplata_za_fakture_z_korekta_zamyka_oba_dokumenty(conn):
     assert rozrachunki.zbuduj_raport(conn, date(2026, 9, 30)).nieoplacone_faktury == ()
 
 
+def test_nadplata_po_korekcie_zmniejszajacej_pokazuje_kwote_do_zwrotu(conn):
+    """FV 1000,00 zł, wpłata 900,00 zł, korekta -300,00 zł: nabywcy należy się 200,00 zł.
+    Ręcznie: 1000 - 300 = 700, 700 - 900 = -200, czyli do zwrotu 200,00. Korekty nie ma na liście osobno."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("0 WDT", "1000.00", "0.00"),)
+    )
+    pozycja = _dodaj_pozycje(conn, kwota=Decimal("900.00"), opis="rata")
+    dop.zatwierdz_dopasowanie(conn, pozycja, faktura_id=faktura_id, typ="sprzedaz")
+    _dodaj_fakture_sprzedazy(
+        conn, numer="FK/2026/1", data="2026-09-03", pozycje=(("0 WDT", "-300.00", "0.00"),), koryguje=faktura_id
+    )
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+
+    assert [(f.numer, f.brutto, f.do_zaplaty) for f in raport.nieoplacone_faktury] == [
+        ("FV/2026/1", Decimal("1000.00"), Decimal("-200.00"))
+    ]
+    assert "200.00 zł do zwrotu" in rozrachunki.sformatuj_tekstowo(raport)
+
+
+def test_nadplata_po_korekcie_idzie_do_prognozy_jako_kwota_do_zwrotu(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("0 WDT", "1000.00", "0.00"),)
+    )
+    pozycja = _dodaj_pozycje(conn, kwota=Decimal("900.00"), opis="rata")
+    dop.zatwierdz_dopasowanie(conn, pozycja, faktura_id=faktura_id, typ="sprzedaz")
+    _dodaj_fakture_sprzedazy(
+        conn, numer="FK/2026/1", data="2026-09-03", pozycje=(("0 WDT", "-300.00", "0.00"),), koryguje=faktura_id
+    )
+
+    # Ta sama kwota co w raporcie: prognoza czyta `zbuduj_raport`, a nie drugie zapytanie. Ręcznie: -200,00.
+    naleznosci = prognoza_gotowki._naleznosci_prognozy(conn, date(2026, 9, 30))
+
+    assert [(n.numer, n.brutto) for n in naleznosci] == [("FV/2026/1", Decimal("-200.00"))]
+
+
+def test_korekta_walutowa_po_zaplacie_w_innej_walucie_zostaje_osobna_pozycja(conn):
+    """FV 1000 EUR zapłacona na rachunek w PLN bez kwoty w walucie faktury nie jest rozliczona w tej walucie:
+    faktura zostaje w swojej kwocie 1000 EUR z uwagą, a korekta +200 EUR nie jest w jej należności i stoi
+    na liście jako 200 EUR."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("0 WDT", "1000.00", "0.00"),), waluta="EUR"
+    )
+    pozycja = _dodaj_pozycje(conn, kwota=Decimal("1000.00"), opis="wplata na konto PLN")
+    conn.execute("UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ? WHERE id = ?", (faktura_id, pozycja))
+    conn.commit()
+    _dodaj_fakture_sprzedazy(
+        conn, numer="FK/2026/1", data="2026-09-03", pozycje=(("0 WDT", "200.00", "0.00"),),
+        koryguje=faktura_id, waluta="EUR",
+    )
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+
+    assert [(f.numer, f.do_zaplaty, f.waluta) for f in raport.nieoplacone_faktury] == [
+        ("FV/2026/1", Decimal("1000.00"), "EUR"),
+        ("FK/2026/1", Decimal("200.00"), "EUR"),
+    ]
+    assert raport.nieoplacone_faktury[0].uwaga_pokrycia is not None
+
+
 def test_wplata_czesciowa_za_fakture_z_korekta_nie_liczy_korekty_drugi_raz(conn):
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
     _dodaj_fakture_sprzedazy(
@@ -431,12 +492,12 @@ def test_cofniecie_rozdzielonej_wplaty_przywraca_obie_faktury(conn):
     assert [(w.pozycja_id, w.kwota) for w in raport.wplaty_bez_faktury] == [(wplata, Decimal("1330.00"))]
 
 
-def test_faktura_nadplacona_przydzialem_nie_stoi_na_liscie_z_ujemna_kwota(conn):
+def test_faktura_nadplacona_przydzialem_stoi_jako_kwota_do_zwrotu(conn):
     """FV/2026/1 brutto 1230,00 zł, korekta FK/2026/1 brutto -123,00 zł, wpłata 1230,00 zł rozdzielona
     przydziałem 1230,00 zł na FV/2026/1, bez żadnej wpłaty bezpośrednio z wyciągu.
     Należność po korekcie: 1230,00 - 123,00 = 1107,00 zł. Pokryte: 1230,00 zł. Reszta: 1107,00 - 1230,00 = -123,00 zł,
-    to nadpłata, więc FV/2026/1 nie stoi na liście nieopłaconych. Korekta zostaje osobno jako zwrot (jak przy
-    wpłacie bezpośrednio), bo nie jest częścią należności przy nadpłacie."""
+    to nadpłata: przydział liczy się jak wpłata bezpośrednia, więc na liście stoi FV/2026/1 z kwotą 123,00 zł do
+    zwrotu, a korekta wchodzi w tę kwotę i nie jest osobną pozycją."""
     fv1 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
     _dodaj_fakture_sprzedazy(
         conn, numer="FK/2026/1", data="2026-09-03", koryguje=fv1, pozycje=(("23", "-100.00", "-23.00"),)
@@ -450,4 +511,4 @@ def test_faktura_nadplacona_przydzialem_nie_stoi_na_liscie_z_ujemna_kwota(conn):
 
     raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
 
-    assert [(f.numer, f.do_zaplaty) for f in raport.nieoplacone_faktury] == [("FK/2026/1", Decimal("-123.00"))]
+    assert [(f.numer, f.do_zaplaty) for f in raport.nieoplacone_faktury] == [("FV/2026/1", Decimal("-123.00"))]

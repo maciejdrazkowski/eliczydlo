@@ -7,18 +7,22 @@ kasowej nabywcy (`zaplac_zakup`). Zapłaty z dopasowanego wyciągu czyta `podatk
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu
+from eliczydlo.bledy import BankError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
+from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie_okresu
 from eliczydlo.uslugi.wejscie import operacja
 
 
@@ -39,7 +43,8 @@ def _sprawdz_brak_wplaty_na_wyciagu(conn: sqlite3.Connection, data_zaplaty: date
     for pozycja_id, kwota_wyciagu in conn.execute(
         "SELECT id, kwota FROM wyciag_pozycja WHERE data_waluty = ? AND faktura_sprzedazy_id IS NULL "
         "AND faktura_zakupu_id IS NULL AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_bez_dopasowania) "
-        "AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie)",
+        "AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie) "
+        "AND id NOT IN (SELECT pozycja_id FROM bank_propozycja_decyzja)",
         (data_zaplaty.isoformat(),),
     ).fetchall():
         if Decimal(kwota_wyciagu) == (kwota if sprzedaz else -kwota):
@@ -169,10 +174,109 @@ def zaplac_zakup(
             dane_po={"data_zaplaty": data_zaplaty.isoformat(), "kwota_brutto": str(kwota_zl)},
         )
 
-RodzajZaplaty = Literal["sprzedaz", "zakup"]
-_TABELE: dict[RodzajZaplaty, tuple[str, str, str, str]] = {
-    "sprzedaz": ("vat_kasowy_zaplata", "faktura_sprzedazy_id", "faktura_sprzedazy", "numer"),
-    "zakup": ("vat_kasowy_zaplata_zakup", "faktura_zakupu_id", "faktura_zakupu", "numer_faktury"),
+
+def _czesci_z_tekstu(tekst: str) -> dict[int, Decimal]:
+    """Części podziału z tekstu `ID=KWOTA;ID=KWOTA` (id faktury pierwotnej, kwota brutto z groszami). Zły zapis to odmowa."""
+    czesci: dict[int, Decimal] = {}
+    for para in tekst.split(";"):
+        if not para.strip():
+            continue
+        id_tekst, znak, kwota_tekst = para.partition("=")
+        if not znak or not id_tekst.strip().isdigit():
+            raise NieprawidloweDaneError(
+                f"Część {para.strip()!r} nie ma postaci ID=KWOTA, np. 12=615,00.", kod="podatki.vat_kasowy_podzial"
+            )
+        id_ = int(id_tekst)
+        if id_ in czesci:
+            raise NieprawidloweDaneError(
+                f"Faktura id={id_} jest w podziale dwa razy.", kod="podatki.vat_kasowy_podzial"
+            )
+        czesci[id_] = _kwota(kwota_tekst)
+    if not czesci:
+        raise NieprawidloweDaneError(
+            "Podział jest pusty: podaj ID=KWOTA dla każdej faktury pierwotnej.", kod="podatki.vat_kasowy_podzial"
+        )
+    return czesci
+
+
+def podziel_korekte_zakupu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    korekta_id: int,
+    czesci: str,
+) -> None:
+    """Wpisuje, jaka część kwoty zbiorczej korekty zakupu przypada na każdą fakturę pierwotną, gdy XML korekty nie
+    dzieli kwoty (`czesci`: `ID=KWOTA;ID=KWOTA`). Każda część to faktura pierwotna tej korekty, kwota dodatnia z
+    groszami, nie większa niż brutto tej faktury, a wszystkie razem równe kwocie korekty. Nowy podział zastępuje
+    poprzedni. Okno, strona i CLI `podatki vat-kasowy podziel-korekte` wołają tę samą funkcję."""
+    parsowane = _czesci_z_tekstu(czesci)
+    wiersz = conn.execute("SELECT brutto, numer_faktury FROM faktura_zakupu WHERE id = ?", (korekta_id,)).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma faktury zakupu id={korekta_id}.", kod="podatki.vat_kasowy_zakup_brak")
+    kwota_korekty = -Decimal(wiersz[0])
+    if kwota_korekty <= 0:
+        raise NieprawidloweDaneError(
+            f"Faktura {wiersz[1]} nie jest korektą z ujemnym brutto, więc nie ma czego dzielić.",
+            kod="podatki.vat_kasowy_podzial",
+        )
+    pierwotne = {
+        id_: brutto for id_, brutto, _ in podatki_vat_kasowy.pierwotne_korekty_zakupu(conn, korekta_id)
+    }
+    if len(pierwotne) < 2:
+        raise NieprawidloweDaneError(
+            f"Korekta {wiersz[1]} koryguje jedną fakturę, więc cała jej kwota przypada na nią. Podział nie jest potrzebny.",
+            kod="podatki.vat_kasowy_podzial",
+        )
+    for id_, kwota in parsowane.items():
+        if id_ not in pierwotne:
+            raise NieprawidloweDaneError(
+                f"Faktura id={id_} nie jest fakturą pierwotną korekty {wiersz[1]}.", kod="podatki.vat_kasowy_podzial"
+            )
+        if kwota <= 0 or kwota != kwota.quantize(Decimal("0.01")):
+            raise NieprawidloweDaneError(
+                f"Część dla faktury id={id_} musi być dodatnia i podana z groszami.", kod="podatki.vat_kasowy_podzial"
+            )
+        if kwota > pierwotne[id_]:
+            raise NieprawidloweDaneError(
+                f"Część {kwota} zł dla faktury id={id_} przekracza jej brutto {pierwotne[id_]} zł.",
+                kod="podatki.vat_kasowy_podzial",
+            )
+    suma = sum(parsowane.values(), Decimal("0"))
+    if suma != kwota_korekty:
+        raise NieprawidloweDaneError(
+            f"Części dają {suma} zł, a korekta {wiersz[1]} ma {kwota_korekty} zł. Suma ma się zgadzać co do grosza.",
+            kod="podatki.vat_kasowy_podzial",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        conn.execute("DELETE FROM podzial_korekty_zakupu WHERE korekta_faktura_zakupu_id = ?", (korekta_id,))
+        for id_, kwota in sorted(parsowane.items()):
+            conn.execute(
+                "INSERT INTO podzial_korekty_zakupu (korekta_faktura_zakupu_id, faktura_zakupu_id, kwota_brutto) "
+                "VALUES (?, ?, ?)",
+                (korekta_id, id_, f"{kwota:.2f}"),
+            )
+        dziennik.zapisz(
+            conn,
+            operacja="podzial_korekty_zakupu",
+            encja="faktura_zakupu",
+            encja_id=korekta_id,
+            dane_po={str(id_): f"{kwota:.2f}" for id_, kwota in sorted(parsowane.items())},
+        )
+
+
+# `bez_rachunku` to zapłata gotówką za zakup (`kontrahenci zaplata-bez-rachunku`): ta sama lista i to samo cofnięcie,
+# bo to też zapłata spoza wyciągu, którą JPK liczy w okresie zapłaty.
+RodzajZaplaty = Literal["sprzedaz", "zakup", "bez_rachunku"]
+_TABELE: dict[RodzajZaplaty, tuple[str, str, str, str, str, str]] = {
+    "sprzedaz": (
+        "vat_kasowy_zaplata", "faktura_sprzedazy_id", "faktura_sprzedazy", "numer", "data_zaplaty", "kwota_brutto",
+    ),
+    "zakup": (
+        "vat_kasowy_zaplata_zakup", "faktura_zakupu_id", "faktura_zakupu", "numer_faktury", "data_zaplaty", "kwota_brutto",
+    ),
+    "bez_rachunku": ("zaplata_bez_rachunku", "faktura_zakupu_id", "faktura_zakupu", "numer_faktury", "data", "kwota"),
 }
 
 
@@ -186,20 +290,77 @@ class ZaplataReczna:
     numer_faktury: str
     data_zaplaty: str
     kwota_brutto: Decimal
+    #: Po cofnięciu: co człowiek ma jeszcze sprawdzić w KPiR. Pusta, gdy nic.
+    uwaga: str = ""
 
 
 def lista_zaplat(conn: sqlite3.Connection) -> tuple[ZaplataReczna, ...]:
     """Zapłaty wpisane ręcznie, sprzedaż i zakup, od najstarszej. Czysty odczyt."""
     wynik: list[ZaplataReczna] = []
-    for rodzaj, (tabela, klucz, faktury, numer) in _TABELE.items():
+    for rodzaj, (tabela, klucz, faktury, numer, kol_data, kol_kwota) in _TABELE.items():
         wynik += [
             ZaplataReczna(rodzaj, int(w[0]), int(w[1]), str(w[2]), str(w[3]), Decimal(str(w[4])))
             for w in conn.execute(
-                f"SELECT z.id, z.{klucz}, COALESCE(f.{numer}, 'id ' || f.id), z.data_zaplaty, z.kwota_brutto "
+                f"SELECT z.id, z.{klucz}, COALESCE(f.{numer}, 'id ' || f.id), z.{kol_data}, z.{kol_kwota} "
                 f"FROM {tabela} AS z JOIN {faktury} AS f ON f.id = z.{klucz}"
             ).fetchall()
         ]
     return tuple(sorted(wynik, key=lambda z: (z.data_zaplaty, z.rodzaj, z.id)))
+
+
+def _sprawdz_mozna_cofnac_zaplate_bez_rachunku(
+    cfg: Konfiguracja, conn: sqlite3.Connection, zaplata: ZaplataReczna
+) -> None:
+    """Zapłata gotówką już zasiliła zapisy: miesiąc zamknięty ma pieczęć, a zakup z dekretem w księgach ma zapis,
+    którego program nie przepisuje. Wpis KPiR zakupu nie blokuje cofnięcia: zwykły koszt wchodzi w dniu wystawienia
+    (art. 22 ust. 6b PIT), a program nie zapisuje w KPiR żadnej zapłaty. Korektę z art. 22p ust. 2 człowiek zapisał
+    sam, więc po cofnięciu sprawdza ją w KPiR. Metoda kasowa PIT (art. 22 ust. 4a) przesuwa koszt na zapłatę; program
+    tej metody dla działalności nie zna, więc tej odmowy nie ma."""
+    if uslugi_zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, zaplata.data_zaplaty[:7]):
+        raise NieprawidloweDaneError(
+            f"Zapłata z {zaplata.data_zaplaty} przypada w zamkniętym miesiącu. Zamkniętego miesiąca nie zmienia się "
+            "wstecz: cofnięcie zapłaty gotówką wymagałoby zmiany zamkniętych ksiąg.",
+            kod="podatki.vat_kasowy_miesiac_zamkniety",
+        )
+    if conn.execute(
+        "SELECT 1 FROM faktura_rr WHERE faktura_zakupu_id = ? LIMIT 1", (zaplata.faktura_id,)
+    ).fetchone():
+        raise NieprawidloweDaneError(
+            f"Zapłata z {zaplata.data_zaplaty} za {zaplata.numer_faktury} to zapłata faktury VAT RR. Jej zapis rozstrzygnął "
+            "też zwrot podatku w rejestrze VAT i w KPiR, więc samej gotówki program nie cofa.",
+            kod="podatki.vat_kasowy_zaplata_rr",
+        )
+    if ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, zaplata.faktura_id):
+        raise NieprawidloweDaneError(
+            f"Zakup {zaplata.numer_faktury} ma czynny dekret w księgach. Program nie przepisuje dekretu, więc zapłaty "
+            f"z {zaplata.data_zaplaty} nie cofa; najpierw wystornuj dekret.",
+            kod="podatki.vat_kasowy_zaplata_w_ksiegach",
+        )
+
+
+def _uwaga_o_korekcie_kosztu(conn: sqlite3.Connection, zaplata: ZaplataReczna) -> str:
+    """Zapłata gotówką za transakcję ponad próg zmniejsza koszt w miesiącu zapłaty (art. 22p ust. 2 ustawy o PIT).
+    Tę korektę człowiek wpisuje w KPiR sam, więc po cofnięciu zapłaty sam ją też wycofuje. Zakup bez wpisu KPiR
+    nie ma czego korygować. Bez kursu nie wiadomo, czy próg przekroczono, więc uwaga zostaje."""
+    if not conn.execute(
+        "SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ? LIMIT 1", (zaplata.faktura_id,)
+    ).fetchone():
+        return ""
+    (wystawiona,) = conn.execute(
+        "SELECT data_wystawienia FROM faktura_zakupu WHERE id = ?", (zaplata.faktura_id,)
+    ).fetchone()
+    try:
+        _, brutto_pln = kwoty_pln_zakupu(conn, zaplata.faktura_id)
+    except BankError:
+        pass
+    else:
+        prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.fromisoformat(wystawiona))
+        if brutto_pln <= prog:
+            return ""
+    return (
+        f"Jeśli w KPiR za {zaplata.data_zaplaty[:7]} jest wpisana korekta kosztu od tej zapłaty (art. 22p ust. 2 ustawy "
+        "o PIT), wycofaj ją: program nie zmienia jej sam."
+    )
 
 
 def cofnij_zaplate(
@@ -214,12 +375,19 @@ def cofnij_zaplate(
                 f"Nie ma ręcznej zapłaty nr {zaplata_id} ({rodzaj}). Numery pokazuje `podatki vat-kasowy lista`.",
                 kod="podatki.vat_kasowy_nieznana_zaplata",
             )
+        if rodzaj == "bez_rachunku":
+            _sprawdz_mozna_cofnac_zaplate_bez_rachunku(cfg, conn, zaplata)
+            zaplata = replace(zaplata, uwaga=_uwaga_o_korekcie_kosztu(conn, zaplata))
         conn.execute(f"DELETE FROM {_TABELE[rodzaj][0]} WHERE id = ?", (zaplata_id,))
         dziennik.zapisz(
             conn,
             operacja="vat_kasowy_zaplata_cofnieta",
             encja=_TABELE[rodzaj][2],
             encja_id=zaplata.faktura_id,
-            dane_przed={"data_zaplaty": zaplata.data_zaplaty, "kwota_brutto": str(zaplata.kwota_brutto)},
+            dane_przed={
+                "rodzaj": rodzaj,
+                "data_zaplaty": zaplata.data_zaplaty,
+                "kwota_brutto": str(zaplata.kwota_brutto),
+            },
         )
     return zaplata

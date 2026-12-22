@@ -45,7 +45,7 @@ class FakturaNieoplacona:
     nabywca_nazwa: str
     brutto: Decimal
     #: Brutto pomniejszone o wpłaty częściowe z wyciągu.
-    do_zaplaty: Decimal
+    do_zaplaty: Decimal  # ujemne = nadpłata do zwrotu
     #: Waluta faktury (kod ISO); suma w zł bierze tylko "PLN".
     waluta: str
     data_wystawienia: date
@@ -91,7 +91,7 @@ def reszta_do_zaplaty(
     że nie ma czego płacić (faktura opłacona, skorygowana do zera albo nadpłacona). `dzien=None` liczy wszystkie
     wpłaty i korekty, bez granicy daty. `korekty_do` ogranicza tylko korekty do daty wystawienia, zostawiając wpłaty
     bez granicy: limit nadpłaty przy nowej wpłacie liczy korekty wystawione do jej daty waluty, a nie późniejsze."""
-    reszta, _, uwaga = _naleznosc_faktury(conn, faktura, dzien, korekty_do)
+    reszta, _, _, uwaga = _naleznosc_faktury(conn, faktura, dzien, korekty_do)
     return reszta, uwaga
 
 
@@ -100,15 +100,20 @@ def _naleznosc_faktury(
     faktura: sqlite3.Row,
     dzien: date | None,
     korekty_do: date | None = None,
-) -> tuple[Decimal | None, bool, str | None]:
-    """Kwota i uwaga z `reszta_do_zaplaty` oraz czy korekty bez własnej płatności są już w tej należności.
+) -> tuple[Decimal | None, bool, Decimal | None, str | None]:
+    """Cztery wyniki: kwota z `reszta_do_zaplaty`, czy korekty bez własnej płatności są już w tej należności,
+    kwota nadpłaty do zwrotu (albo `None`) i uwaga z `reszta_do_zaplaty`.
 
     Należność to brutto faktury z jej korektami bez własnej płatności, bo jedna wpłata zamyka je razem,
     a przed wpłatą korekta wchodzi w tę kwotę zamiast dodawać się drugi raz jako osobna pozycja. Każda wpłata
     liczy się w walucie faktury: z rachunku w tej samej walucie kwotą wyciągu, z rachunku w złotych za fakturę
     w walucie obcej częścią zapisaną przy różnicy kursowej (`roznica_kursowa.kwota_waluty`). Gdy takiej części
-    nie ma w bazie albo rachunek jest w innej walucie, program nie wie, ile wpłata pokryła: wtedy pełna
-    należność zostaje na liście z uwagą, a nie znika."""
+    nie ma w bazie albo rachunek jest w innej walucie, program nie wie, ile wpłata pokryła: wtedy faktura
+    zostaje na liście w swojej kwocie z uwagą, a korekty są osobnymi pozycjami. Gdy taką zapłatę zamknęły
+    księgi handlowe, faktura znika z listy, a korekty zostają osobnymi pozycjami.
+
+    Nadpłata to wpłaty (z przydziałami rozdzielonej wpłaty) ponad należność po korektach zmniejszających.
+    Korekty wchodzą w nią, więc nie są osobnymi pozycjami, a na liście pojawia się kwota do zwrotu."""
     brutto = _dec(faktura["brutto"])
     # Stan na `dzien`: wpłata z późniejszej daty waluty jeszcze nie zapłaciła, a korekta
     # wystawiona później jeszcze nie należy do tej należności.
@@ -152,7 +157,8 @@ def _naleznosc_faktury(
         if waluta_rachunku == "PLN" and _rozliczona_w_ksiegach(conn, faktura["id"], w["id"], granica):
             # Księgi handlowe zamykają rozrachunek kwotą w złotych, a różnicę kursową liczą przy domknięciu.
             # Rozrachunek zamknięty w całości to dowód zapłaty tej faktury, nie kwota, której bank nie zna.
-            return None, True, None
+            # Korekty nie są częścią tego rozrachunku, więc zostają osobnymi pozycjami.
+            return None, False, None, None
         if waluta_rachunku == "PLN":
             uwaga = (
                 f"zapłata z rachunku w złotych (pozycja {w['id']}) bez kwoty w walucie faktury: "
@@ -163,14 +169,16 @@ def _naleznosc_faktury(
                 f"zapłata z rachunku w walucie {waluta_rachunku} (pozycja {w['id']}), a faktura w {waluta}: "
                 "program nie przelicza między walutami, więc nie wie, ile pokryła"
             )
-        return naleznosc, True, uwaga
+        return naleznosc, False, None, uwaga
     reszta = naleznosc - pokryte
     if reszta == 0:
-        return None, True, None
+        return None, True, None, None
     if (wplaty or przydzialy) and (reszta > 0) != (brutto > 0):
-        # Nadpłata: korekta zostaje osobno, bo jest zwrotem, a nie częścią należności.
-        return None, False, None
-    return reszta, True, None
+        # Nadpłata: korekty wchodzą w nią, więc nie są osobnymi pozycjami, a na liście stoi kwota do zwrotu.
+        if brutto > 0 and reszta < 0:
+            return None, True, -reszta, None
+        return None, False, None, None
+    return reszta, True, None, None
 
 
 def _rozliczona_w_ksiegach(conn: sqlite3.Connection, faktura_id: int, pozycja_id: int, granica: str) -> bool:
@@ -199,7 +207,7 @@ def _rozliczona_w_ksiegach(conn: sqlite3.Connection, faktura_id: int, pozycja_id
 def _korekta_w_naleznosci(
     conn: sqlite3.Connection,
     korekta: sqlite3.Row,
-    naleznosci: dict[int, tuple[Decimal | None, bool, str | None]],
+    naleznosci: dict[int, tuple[Decimal | None, bool, Decimal | None, str | None]],
     dzien: date,
 ) -> bool:
     """Czy korekta bez własnej płatności na `dzien` jest już wliczona w należność faktury, którą koryguje.
@@ -236,8 +244,15 @@ def zbuduj_raport(
     naleznosci = {int(f["id"]): _naleznosc_faktury(conn, f, dzien_kontrolny) for f in faktury}
     nieoplacone: list[FakturaNieoplacona] = []
     for f in faktury:
-        reszta, _, uwaga = naleznosci[int(f["id"])]
-        if reszta is None or _korekta_w_naleznosci(conn, f, naleznosci, dzien_kontrolny):
+        reszta, _, nadplata, uwaga = naleznosci[int(f["id"])]
+        if _korekta_w_naleznosci(conn, f, naleznosci, dzien_kontrolny):
+            continue
+        # Zapłata o nieznanym pokryciu: faktura stoi w swojej kwocie, a jej korekty są osobnymi pozycjami.
+        if uwaga is not None:
+            kwota_pozycji = _dec(f["brutto"])
+        else:
+            kwota_pozycji = reszta if nadplata is None else -nadplata
+        if kwota_pozycji is None:
             continue
         data_wyst = date.fromisoformat(f["data_wystawienia"])
         try:
@@ -258,7 +273,7 @@ def zbuduj_raport(
                 numer=f["numer"],
                 nabywca_nazwa=f["nabywca_nazwa"] or "",
                 brutto=_dec(f["brutto"]),
-                do_zaplaty=reszta,
+                do_zaplaty=kwota_pozycji,
                 waluta=str(f["waluta"]),
                 data_wystawienia=data_wyst,
                 termin_platnosci=termin,
@@ -306,7 +321,10 @@ def sformatuj_tekstowo(raport: RaportRozrachunkow) -> str:
         linie.append("  (brak)")
     for f in raport.nieoplacone_faktury:
         waluta = "zł" if f.waluta == "PLN" else f.waluta
-        kwota = f"{f.do_zaplaty:>12} {waluta}"
+        if f.do_zaplaty < 0:
+            kwota = f"{-f.do_zaplaty:>12} {waluta} do zwrotu"
+        else:
+            kwota = f"{f.do_zaplaty:>12} {waluta}"
         if f.do_zaplaty != f.brutto:
             kwota += f" (reszta z {f.brutto})"
         # Para (termin, dni) jest pełna albo pusta z konstrukcji w

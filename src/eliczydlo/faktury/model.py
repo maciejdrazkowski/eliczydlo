@@ -11,7 +11,8 @@ przełącznik to `tryb_vat="vat"`, bez zmiany kodu.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, replace
+from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal, get_args
@@ -62,6 +63,9 @@ RodzajKorygowanej = Literal["VAT", "ZAL", "ROZ"]
 #: więc są jedynymi dopuszczonymi w fakturze w walucie obcej.
 STAWKI_ZAGRANICZNE: tuple[str, ...] = ("0 WDT", "0 EX", "np I", "np II")
 STAWKI_DOPUSZCZONE = ("23", "8", "5", "0", "zw", *STAWKI_ZAGRANICZNE)
+#: Stawki, które niesie raport kasy RO (`rejestr_vat.raport_kasy`). Faktura do paragonu w trybie `vat` z inną
+#: stawką nie ma w raporcie swojej sprzedaży, a jej wiersz nie wchodzi do sum deklaracji, więc kwota by zginęła.
+STAWKI_RAPORTU_KASY: tuple[str, ...] = ("23", "8", "5")
 
 #: Stawki, których procent czyta się z rejestru reguł na dzień (art. 146ef ust. 1
 #: ustawy o VAT): kod stawki -> klucz rejestru. Stawki bez klucza nie mają wartości
@@ -71,6 +75,23 @@ KLUCZE_STAWEK_VAT: dict[str, str] = {
     "8": rejestr_regul.VAT_STAWKA_OBNIZONA_8,
     "5": rejestr_regul.VAT_STAWKA_OBNIZONA_5,
 }
+
+
+def metoda_kasowa_dotyczy(stawki: Iterable[str]) -> bool:
+    """Czy faktura o tych stawkach może iść na metodzie kasowej (art. 21 ust. 1 ustawy o VAT).
+
+    WDT jest poza metodą kasową (art. 21 ust. 6 pkt 2 lit. b, który wyłącza art. 20 ust. 1-4): faktura idzie
+    zwykłą drogą, bez P_16 i bez kasowego wiersza w rejestrze. Wystawienie i rejestr VAT pytają tę samą funkcję,
+    więc odmowa przed numerem i wpis w rejestrze nie mogą się rozjechać."""
+    return not any(stawka == "0 WDT" for stawka in stawki)
+
+
+def nabywca_sprawdzany_w_wykazie(rodzaj_id: str) -> bool:
+    """Czy stan nabywcy na metodzie kasowej bierze się z wykazu podatników VAT (art. 21 ust. 1 pkt 1 ustawy o VAT).
+
+    Wykaz zna tylko polskie NIP. Nabywca z numerem VAT UE, nr_id albo bez identyfikatora nie ma w nim wpisu,
+    więc stosuje się pkt 2 (180 dni od wykonania), a program nie zgaduje jego statusu."""
+    return rodzaj_id == "nip"
 
 
 def procent_stawki(stawka: str, na_dzien: date) -> Decimal:
@@ -185,17 +206,24 @@ class PozycjaFaktury:
 
 
 def _czy_mpp_obowiazkowy(
-    pozycje: tuple["PozycjaFaktury", ...], brutto: Decimal, na_dzien: date, kurs: Decimal | None = None
+    pozycje: tuple["PozycjaFaktury", ...],
+    brutto: Decimal,
+    na_dzien: date,
+    *,
+    nabywca_podatnik: bool,
+    kurs: Decimal | None = None,
 ) -> bool:
     """Jedyne miejsce liczące regułę obowiązkowego MPP (art. 106e ust. 1
-    pkt 18a ustawy o VAT). Próg z art. 108a ust. 1a ustawy o VAT czyta się z rejestru
+    pkt 18a ustawy o VAT). P_18A dotyczy dostawy na rzecz podatnika, więc dla nabywcy bez
+    identyfikatora (konsumenta, `brak_id`) wynik to zawsze „nie”: `nabywca_podatnik=False`.
+    Próg z art. 108a ust. 1a ustawy o VAT czyta się z rejestru
     reguł na dzień P_6 — `DaneFaktury.czy_mpp_obowiazkowy` i `podsumuj_pozycje` wołają
     WYŁĄCZNIE tę funkcję („nie duplikuj reguły
     MPP"), żeby próg nie miał dwóch niezależnych implementacji. `kurs` przelicza brutto faktury w walucie
     obcej: próg 15 000 zł dotyczy też równowartości w walucie, liczonej jak podstawa opodatkowania."""
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, na_dzien)
     brutto_pln = brutto if kurs is None else przelicz_na_pln(brutto, kurs)
-    return any(p.zalacznik_15 for p in pozycje) and brutto_pln > prog
+    return nabywca_podatnik and any(p.zalacznik_15 for p in pozycje) and brutto_pln > prog
 
 
 @dataclass(frozen=True)
@@ -236,14 +264,20 @@ class PodgladZaliczki:
 
 
 def podsumuj_pozycje(
-    pozycje: tuple["PozycjaFaktury", ...], na_dzien: date, *, kurs: Decimal | None = None
+    pozycje: tuple["PozycjaFaktury", ...],
+    na_dzien: date,
+    *,
+    nabywca_podatnik: bool,
+    kurs: Decimal | None = None,
 ) -> Sumy:
     """Sumuje pozycje faktury per stawka VAT oraz łącznie, wraz z P_18A
     słownie. Przyjmuje SAME pozycje (bez reszty nagłówka
     faktury), bo w kreatorze GUI wywoływana jest PRZED zarezerwowaniem
     numeru przez `faktury.wystaw` (patrz `faktury/wystaw.py`), więc
     pełny `DaneFaktury` jeszcze nie istnieje. `na_dzien` to P_6: od niego
-    zależy procent stawki z rejestru. `kurs` (VAT) podaje się przy walucie obcej, tylko do progu MPP."""
+    zależy procent stawki z rejestru. `kurs` (VAT) podaje się przy walucie obcej, tylko do progu MPP.
+    `nabywca_podatnik` jest wymagany, nawet gdy wołający czyta tylko netto albo brutto: nie ma
+    wartości domyślnej, żeby żaden wołający nie zgadywał P_18A."""
     if not pozycje:
         raise ValueError("Nie można podsumować pustej listy pozycji faktury.")
 
@@ -270,7 +304,9 @@ def podsumuj_pozycje(
     vat_panstwa = sum((p.vat_panstwa for p in pozycje), Decimal("0.00"))
     brutto = netto + vat + vat_panstwa
 
-    mpp_obowiazkowy = _czy_mpp_obowiazkowy(pozycje, brutto, na_dzien, kurs)
+    mpp_obowiazkowy = _czy_mpp_obowiazkowy(
+        pozycje, brutto, na_dzien, nabywca_podatnik=nabywca_podatnik, kurs=kurs
+    )
     mpp_obowiazkowy_opis = (
         "obowiązkowy mechanizm podzielonej płatności (MPP)"
         if mpp_obowiazkowy
@@ -415,8 +451,8 @@ class DaneZaliczki:
                 f"Stawka zaliczki {self.stawka!r} nie ma wartości S_P — dopuszczone: "
                 f"{STAWKI_ZALICZKI}."
             )
-        if self.kwota_zaplaty <= 0:
-            raise ValueError("Kwota otrzymanej zapłaty (zaliczki) musi być dodatnia.")
+        if self.kwota_zaplaty < 0:
+            raise ValueError("Kwota otrzymanej zapłaty (zaliczki) nie może być ujemna.")
 
     @property
     def kwota_podatku(self) -> Decimal:
@@ -461,14 +497,23 @@ def _sumy_z_stawek(per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]]) -> S
 def podsumuj_rozliczenie(
     pozycje: tuple["PozycjaFaktury", ...], zaliczki: tuple[ZaliczkaRozliczana, ...], na_dzien: date
 ) -> Sumy:
-    """Sumy faktury rozliczeniowej (ROZ, art. 106f ust. 3 ustawy o VAT). Suma wartości
-    zamówienia pomniejsza się o wartość otrzymanych części zapłaty, a kwota podatku o sumę
-    kwot podatku wykazanego w fakturach zaliczkowych. Ustawa mówi o sumach, ale każda zaliczka
-    ma jedną stawkę S_P, więc odejmuje się ją w tej stawce: netto zaliczki od netto stawki
-    zamówienia, VAT zaliczki od VAT tej samej stawki. Dzięki temu suma VAT ROZ i zaliczek daje
-    VAT zamówienia co do grosza, a każda stawka zamówienia niesie własny podatek. Program nie
-    przesuwa kwoty między stawkami: zaliczka większa niż zamówienie w swojej stawce to odmowa."""
-    zamowienie = podsumuj_pozycje(pozycje, na_dzien)
+    """Sumy faktury rozliczeniowej (ROZ, art. 106f ust. 3 ustawy o VAT): kwota pozostała do zapłaty.
+
+    Reguła odejmowania zaliczek liczy się w BRUTTO każdej stawki zamówienia:
+    1. `brutto_rem` stawki = brutto zamówienia w tej stawce minus brutto zaliczek w tej stawce.
+    2. `brutto_rem < 0`: zaliczki przekraczają zamówienie w tej stawce. To prawdziwe przekroczenie, odmowa.
+    3. `brutto_rem == 0`: stawka jest wyczerpana. Jej netto i VAT w ROZ są zerem. Różnica netto i VAT
+       między zamówieniem a zaliczkami wynika z zaokrągleń (K_P liczy się z brutto zaliczki, a VAT
+       zamówienia z każdej pozycji osobno), więc nie przechodzi do ROZ. Może być co najwyżej po
+       jednym groszu na każdą pozycję i zaliczkę tej stawki; większa różnica to odmowa.
+    4. `brutto_rem > 0`: netto i VAT zaliczek odejmuje się od netto i VAT zamówienia w tej stawce.
+       Gdy któraś z tych różnic wyjdzie ujemna, odmowa: resztka brutto nie rozdziela się na netto i VAT.
+
+    Tak P_15 ROZ równa się sumie brutto stawek z resztą, a P_13_x i P_14_x sumują się do P_15 co do grosza,
+    zgodnie z sumami dokumentu. Zaliczki nie przesuwają kwoty między stawkami: każda stawka rozlicza się
+    swoją zaliczką."""
+    # Tylko kwota brutto zamówienia: P_18A tej sumy nie trafia do dokumentu, więc nabywca nie ma tu znaczenia.
+    zamowienie = podsumuj_pozycje(pozycje, na_dzien, nabywca_podatnik=True)
     pozostalo = zamowienie.brutto - sum(
         (z.zaliczka.kwota_zaplaty for z in zaliczki), Decimal("0.00")
     )
@@ -489,29 +534,34 @@ def podsumuj_rozliczenie(
     for stawka in sorted(set(zamowienie.per_stawka) | set(zaliczki_per_stawka)):
         netto_zam, vat_zam, brutto_zam = zamowienie.per_stawka.get(stawka, _ZERO3)
         netto_zal, vat_zal, brutto_zal = zaliczki_per_stawka.get(stawka, _ZERO3)
-        if netto_zam - netto_zal < 0 or vat_zam - vat_zal < 0:
+        brutto_rem = brutto_zam - brutto_zal
+        if brutto_rem < 0:
             raise ValueError(
-                f"Zaliczki w stawce {stawka} są większe niż zamówienie w tej stawce. Faktura "
-                "rozliczeniowa nie może mieć ujemnej kwoty netto ani VAT w stawce: wybierz zaliczki "
-                "z tej stawki, które mieszczą się w zamówieniu."
+                f"Zaliczki w stawce {stawka} są większe niż zamówienie w tej stawce (brutto): "
+                f"zamówienie {brutto_zam} zł, zaliczki {brutto_zal} zł. Faktura rozliczeniowa nie może "
+                "mieć ujemnej kwoty w stawce: wybierz zaliczki z tej stawki, które mieszczą się w zamówieniu."
             )
-        wynik = (netto_zam - netto_zal, vat_zam - vat_zal, brutto_zam - brutto_zal)
-        if any(wynik):
-            per_stawka[stawka] = wynik
-    return _sumy_z_stawek(per_stawka)
-
-
-def podsumuj_roznice_rozliczenia(po: Sumy, przed: Sumy) -> Sumy:
-    """Sumy KOR_ROZ: różnica sum faktury rozliczeniowej po i przed korektą, per stawka.
-    Zaliczki się nie zmieniają, więc różnica wynika wyłącznie z zamówienia. Stawka bez
-    zmiany nie trafia do sum."""
-    per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]] = {}
-    for stawka in sorted(set(po.per_stawka) | set(przed.per_stawka)):
-        n1, v1, b1 = po.per_stawka.get(stawka, _ZERO3)
-        n0, v0, b0 = przed.per_stawka.get(stawka, _ZERO3)
-        roznica = (n1 - n0, v1 - v0, b1 - b0)
-        if any(roznica):
-            per_stawka[stawka] = roznica
+        if brutto_rem == 0:
+            # Stawka wyczerpana: groszowa różnica netto i VAT z zaokrągleń nie wchodzi do ROZ (patrz docstring, p. 3).
+            liczba_elementow = sum(1 for p in pozycje if p.stawka_vat == stawka) + sum(
+                1 for z in zaliczki if z.zaliczka.stawka == stawka
+            )
+            tolerancja = _GROSZ * liczba_elementow
+            if abs(netto_zam - netto_zal) > tolerancja or abs(vat_zam - vat_zal) > tolerancja:
+                raise ValueError(
+                    f"Zaliczki w stawce {stawka} wyczerpują zamówienie w brutto, ale netto albo VAT "
+                    f"różnią się o więcej niż zaokrąglenia (netto {netto_zam - netto_zal} zł, VAT "
+                    f"{vat_zam - vat_zal} zł). Sprawdź kwoty zaliczek i pozycji tej stawki."
+                )
+            continue
+        wynik = (netto_zam - netto_zal, vat_zam - vat_zal, brutto_rem)
+        if wynik[0] < 0 or wynik[1] < 0:
+            raise ValueError(
+                f"Zaliczki w stawce {stawka} są większe niż zamówienie w tej stawce: reszta "
+                f"{brutto_rem} zł brutto nie rozdziela się na netto {wynik[0]} zł i VAT {wynik[1]} zł. "
+                "Wybierz zaliczki z tej stawki, które mieszczą się w zamówieniu."
+            )
+        per_stawka[stawka] = wynik
     return _sumy_z_stawek(per_stawka)
 
 
@@ -601,6 +651,12 @@ class Podmiot:
                     f"Numer VAT UE podaje się bez prefiksu kraju, a {self.nip!r} zaczyna się od {prefiks!r}."
                 )
 
+    @property
+    def czy_podatnik(self) -> bool:
+        """Czy nabywca może być podatnikiem VAT, czyli dostawa jest „na rzecz podatnika” (art. 106e
+        ust. 1 pkt 18a ustawy o VAT). Nabywca bez identyfikatora (`brak_id`) nie ma NIP ani numeru VAT UE."""
+        return self.rodzaj_id != "brak_id"
+
 
 @dataclass(frozen=True)
 class DaneKorekty:
@@ -618,6 +674,9 @@ class DaneKorekty:
     rodzaj_korygowanej: RodzajKorygowanej = "VAT"
     #: KOR_ZAL: stan zaliczki PRZED korektą (`P_15ZK` i podatek z wzoru). Inne korekty: None.
     zaliczka_przed: DaneZaliczki | None = None
+    #: KOR_ROZ: kwota pozostała do zapłaty przed korektą, czyli brutto całej faktury rozliczeniowej (`P_15ZK`).
+    #: Korekta niesie tylko zmienione wiersze, więc kwotę bierze wołający z dokumentu korygowanego. Inne korekty: None.
+    kwota_przed: Decimal | None = None
 
     def __post_init__(self) -> None:
         if not self.przyczyna.strip():
@@ -629,6 +688,10 @@ class DaneKorekty:
         if (self.rodzaj_korygowanej == "ZAL") != (self.zaliczka_przed is not None):
             raise ValueError(
                 "Korekta zaliczki (KOR_ZAL) niesie stan zaliczki przed korektą, a inna korekta nie."
+            )
+        if (self.rodzaj_korygowanej == "ROZ") != (self.kwota_przed is not None):
+            raise ValueError(
+                "Korekta rozliczenia (KOR_ROZ) niesie kwotę pozostałą przed korektą, a inna korekta nie."
             )
 
 
@@ -647,6 +710,26 @@ def sprawdz_tryb_stawek(tryb_vat: str, stawki: list[str]) -> None:
         raise ValueError(
             "Faktura w trybie 'vat' nie może mieć pozycji ze stawką 'zw' — "
             "użyj tryb_vat='zwolniony_113', jeśli sprzedaż jest zwolniona."
+        )
+
+
+def sprawdz_fakture_do_paragonu(faktura_do_paragonu: bool, tryb_vat: str, stawki: Iterable[str]) -> None:
+    """Faktura do paragonu w trybie `vat` niesie tylko stawki raportu kasy (23, 8 i 5 %).
+
+    Wiersz FP nie wchodzi do sum deklaracji (`jpk.dane`), a kwotę niesie raport kasy RO, który przyjmuje
+    `STAWKI_RAPORTU_KASY`. Inna stawka zgubiłaby sprzedaż w obu miejscach. W zwolnieniu (`zwolniony_113`) FP
+    niesie `zw`: zwolniony nie składa JPK_V7M, więc kwota nie ginie w deklaracji. Regułę wywołuje przygotowanie
+    danych z formularza przed numerem, a nie `DaneFaktury`: faktura zapisana wcześniej musi się dać odtworzyć
+    i skorygować."""
+    if not faktura_do_paragonu or tryb_vat == "zwolniony_113":
+        return
+    zle = sorted(set(stawki) - set(STAWKI_RAPORTU_KASY))
+    if zle:
+        raise ValueError(
+            f"Faktura do paragonu ze stawką {', '.join(zle)}: raport kasy nie niesie takiej sprzedaży "
+            f"(przyjmuje stawki {', '.join(STAWKI_RAPORTU_KASY)} %), więc jej kwota nie trafi do deklaracji "
+            "JPK_V7M. Odznacz fakturę do paragonu (FP) i wystaw zwykłą fakturę. Sprzedaży z tej faktury nie "
+            "wpisuje się drugi raz z raportu fiskalnego do KPiR (w spółce do ksiąg)."
         )
 
 
@@ -752,8 +835,15 @@ class DaneFaktury:
     #: Numer identyfikacyjny EX z profilu SME. Wypełnia go `uslugi.sme.zastosuj_zwolnienie`.
     zwolnienie_sme_ex: str | None = None
     #: Faktura do paragonu (oznaczenie FP w JPK_V7M): sprzedaż jest już w raporcie kasy (RO),
-    #: więc faktura nie zwiększa sum deklaracji. Firma dostaje ją tylko z NIP na paragonie, konsument bez.
+    #: więc faktura nie zwiększa sum deklaracji. Paragon niesie numer nabywcy (NIP, VAT UE albo identyfikator spoza UE),
+    #: a konsument bez identyfikatora; program tego na paragonie nie sprawdza. W trybie `vat` stawka tylko z
+    #: `STAWKI_RAPORTU_KASY` (23, 8, 5 %), w `zwolniony_113` zw. Odmowę wydaje `sprawdz_fakture_do_paragonu`
+    #: przy przygotowaniu formularza, nie tutaj, bo stara faktura z bazy też ma się odtworzyć.
     faktura_do_paragonu: bool = False
+    #: Sumy zapisane w XML dokumentu wystawionego przed migracją 0433 (`faktura_sprzedazy.regula_sum = 1`). Kwoty
+    #: stawek i P_15 czyta się z dokumentu, a nie liczy na nowo, bo bieżąca reguła dałaby inne kwoty (ROZ
+    #: proporcją brutto, OSS bez podatku państwa w P_15). `None` dla dokumentu wystawionego bieżącą regułą.
+    sumy_zapisane: Sumy | None = None
 
     def __post_init__(self) -> None:
         if not self.pozycje:
@@ -780,7 +870,6 @@ class DaneFaktury:
             )
         self._sprawdz_walute()
         self._sprawdz_nabywce_wzgledem_stawek()
-        self._sprawdz_fakture_do_paragonu()
         self._sprawdz_adnotacje()
         if self.rozliczone_zaliczki:
             kor_roz = self.korekta is not None and self.korekta.rodzaj_korygowanej == "ROZ"
@@ -797,19 +886,19 @@ class DaneFaktury:
                     "Faktura rozliczeniowa z pozycją z załącznika nr 15 wymaga obsługi MPP, "
                     "której program jeszcze nie prowadzi."
                 )
-            # Odmowa (zaliczki przekraczają zamówienie, nic nie zostaje) pada tu,
-            # a nie przy pierwszym odczycie sum. Dla KOR_ROZ liczy się stan PO korekcie.
-            if kor_roz:
-                podsumuj_rozliczenie(
-                    tuple(p for p in self.pozycje if not p.stan_przed),
-                    self.rozliczone_zaliczki,
-                    self.data_sprzedazy,
-                )
-            else:
+            # Odmowa (zaliczki przekraczają zamówienie, nic nie zostaje) pada przy budowie treści ROZ, a nie przy
+            # pierwszym odczycie sum. KOR_ROZ niesie tylko zmienione wiersze, więc jej sumy są różnicą wierszy, a stan
+            # po korekcie na pełnym zamówieniu sprawdza `faktury.korekta`. Dokument z zapisanymi sumami nie liczy się od nowa.
+            if not kor_roz and self.sumy_zapisane is None:
                 _ = self._sumy
         if self.zaliczka is not None:
             if self.korekta is not None and self.korekta.rodzaj_korygowanej != "ZAL":
                 raise ValueError("Faktura zaliczkowa może być korektą wyłącznie zaliczki (KOR_ZAL).")
+            if self.korekta is None and self.zaliczka.kwota_zaplaty == 0:
+                raise ValueError(
+                    "Faktura zaliczkowa musi mieć dodatnią kwotę zapłaty. Zerową zaliczkę niesie tylko korekta "
+                    "KOR_ZAL, która zwraca całość."
+                )
             if self.data_sprzedazy != self.zaliczka.data_otrzymania:
                 raise ValueError(
                     "Faktura zaliczkowa ma datę sprzedaży (P_6) równą dacie otrzymania "
@@ -846,13 +935,6 @@ class DaneFaktury:
                 "Faktura korygująca musi mieć co najmniej jeden wiersz stanu przed korektą."
             )
         sprawdz_tryb_stawek(self.tryb_vat, [p.stawka_vat for p in self.pozycje])
-
-    def _pozycje_kor_roz(self) -> tuple[tuple["PozycjaFaktury", ...], tuple["PozycjaFaktury", ...]]:
-        """KOR_ROZ: pozycje PO korekcie (bez wierszy stan_przed) i PRZED korektą (wiersze
-        stan_przed, bez znacznika). Każda pozycja zamówienia ma oba wiersze."""
-        po = tuple(p for p in self.pozycje if not p.stan_przed)
-        przed = tuple(replace(p, stan_przed=False) for p in self.pozycje if p.stan_przed)
-        return po, przed
 
     @property
     def czy_wdt(self) -> bool:
@@ -987,12 +1069,17 @@ class DaneFaktury:
             if self.kurs is not None or self.kurs_pit is not None:
                 raise ValueError("Faktura w PLN nie ma kursów NBP.")
             return
-        if self.kurs is None or self.kurs_pit is None:
+        # Kurs KPiR usługi okresowej (art. 14 ust. 1e PIT) bierze się z tabeli dnia przed końcem okresu. Gdy ta
+        # tabela jeszcze nie istnieje w dniu wystawienia, faktura idzie bez kursu KPiR, a kurs dopisuje się przy księgowaniu
+        # po końcu okresu (`kurs uzupelnij --sprzedaz`). Kurs VAT zostaje wymagany zawsze.
+        oczekiwany_pit = dzien_kursu_pit(self.data_sprzedazy, self.data_wystawienia, okresowa=self.usluga_okresowa)
+        kurs_pit_odlozony = self.usluga_okresowa and oczekiwany_pit > self.data_wystawienia
+        if self.kurs is None or (self.kurs_pit is None and not kurs_pit_odlozony):
             raise ValueError(
                 f"Faktura w walucie {self.waluta} wymaga dwóch kursów NBP: do VAT "
                 "(art. 31a ustawy o VAT) i do KPiR (art. 11a ustawy o PIT)."
             )
-        for kurs in (self.kurs, self.kurs_pit):
+        for kurs in (k for k in (self.kurs, self.kurs_pit) if k is not None):
             if kurs.waluta != self.waluta:
                 raise ValueError(
                     f"Kurs dotyczy waluty {kurs.waluta}, a faktura jest w {self.waluta}."
@@ -1025,10 +1112,7 @@ class DaneFaktury:
             )
         # Kurs KPiR: tabela z ostatniego dnia roboczego przed dniem uzyskania
         # przychodu (art. 11a ust. 1 ustawy o PIT).
-        oczekiwany_pit = dzien_kursu_pit(
-            self.data_sprzedazy, self.data_wystawienia, okresowa=self.usluga_okresowa
-        )
-        if self.kurs_pit.data_publikacji != oczekiwany_pit:
+        if self.kurs_pit is not None and self.kurs_pit.data_publikacji != oczekiwany_pit:
             raise ValueError(
                 f"Kurs KPiR musi pochodzić z tabeli NBP z dnia {oczekiwany_pit.isoformat()} "
                 "(ostatni dzień roboczy przed dniem uzyskania przychodu, art. 11a ust. 1 "
@@ -1048,15 +1132,6 @@ class DaneFaktury:
             raise ValueError(
                 "Załącznik nr 15 w fakturze w walucie obcej nie jest obsługiwany "
                 "(próg MPP liczy się w złotych)."
-            )
-
-    def _sprawdz_fakture_do_paragonu(self) -> None:
-        # Konsument (nabywca bez identyfikatora) dostaje fakturę do każdego paragonu, a art. 109 ust. 3d ustawy
-        # o VAT nie pozwala jej zwiększyć sprzedaży z raportu kasy. Art. 106b ust. 5 dotyczy tylko podatników.
-        if self.faktura_do_paragonu and self.nabywca.rodzaj_id not in ("nip", "brak_id"):
-            raise ValueError(
-                "Fakturę do paragonu wystawia się nabywcy z polskim NIP-em na paragonie albo konsumentowi bez "
-                "identyfikatora (art. 106b ust. 5 ustawy o VAT). Wystaw zwykłą fakturę bez oznaczenia FP."
             )
 
     def _sprawdz_nabywce_wzgledem_stawek(self) -> None:
@@ -1116,14 +1191,19 @@ class DaneFaktury:
         return sum(self.vat_pln_per_stawka().values(), Decimal("0.00"))
 
     @property
-    def netto_pln_kpir(self) -> Decimal:
+    def netto_pln_kpir(self) -> Decimal | None:
         """Przychód do KPiR w złotych, po kursie KPiR (art. 11a ustawy o PIT).
         Dla ROZ to pełne netto zamówienia, nie pozostała część z sum faktury:
         zaliczka nie jest przychodem (art. 14 ust. 3 pkt 1 ustawy o PIT), a
         przychód powstaje przy wykonaniu usługi — suma faktury ROZ jest już
-        pomniejszona o zaliczki i ta idzie do VAT (art. 106f ust. 3)."""
+        pomniejszona o zaliczki i ta idzie do VAT (art. 106f ust. 3).
+
+        `None`, gdy faktura w walucie nie ma jeszcze kursu KPiR (usługa okresowa wystawiona przed końcem okresu):
+        netto w walucie obcej nie jest kwotą KPiR, więc nie wolno go tu zwracać."""
         if self.rozliczone_zaliczki:
             return self.netto_do_przychodu
+        if self.kurs_pit is None and self.waluta != "PLN":
+            return None
         return sum(self._netto_w_zlotych(self.kurs_pit).values(), Decimal("0.00"))
 
     @property
@@ -1138,22 +1218,26 @@ class DaneFaktury:
         liczące sumy i regułę MPP, żeby ścieżka `wystaw`/`fa3` (poniższe
         właściwości) i szew „przygotuj / wyślij" w GUI nie miały dwóch
         niezależnych implementacji tej samej arytmetyki."""
+        if self.sumy_zapisane is not None:
+            return self.sumy_zapisane
         if self.korekta is not None and self.korekta.rodzaj_korygowanej == "ZAL":
             assert self.zaliczka is not None and self.korekta.zaliczka_przed is not None
             return podsumuj_korekte_zaliczki(self.zaliczka, self.korekta.zaliczka_przed)
         if self.rozliczone_zaliczki:
             if self.korekta is not None:
-                # KOR_ROZ: zaliczki są takie same przed i po, więc sumy to różnica dwóch rozliczeń.
-                po, przed = self._pozycje_kor_roz()
-                return podsumuj_roznice_rozliczenia(
-                    podsumuj_rozliczenie(po, self.rozliczone_zaliczki, self.data_sprzedazy),
-                    podsumuj_rozliczenie(przed, self.rozliczone_zaliczki, self.data_sprzedazy),
+                # KOR_ROZ: zaliczki są te same przed i po, więc ich różnica to zero. Sumy to różnica zmienionych
+                # wierszy (po minus przed, `stan_przed`), bez przeliczania zaliczek, które zmieniają tylko część wierszy.
+                return podsumuj_pozycje(
+                    self.pozycje, self.data_sprzedazy, nabywca_podatnik=self.nabywca.czy_podatnik
                 )
             return podsumuj_rozliczenie(self.pozycje, self.rozliczone_zaliczki, self.data_sprzedazy)
         if self.zaliczka is not None:
             return podsumuj_zaliczke(self.zaliczka)
         return podsumuj_pozycje(
-            self.pozycje, self.data_sprzedazy, kurs=None if self.kurs is None else self.kurs.kurs
+            self.pozycje,
+            self.data_sprzedazy,
+            nabywca_podatnik=self.nabywca.czy_podatnik,
+            kurs=None if self.kurs is None else self.kurs.kurs,
         )
 
     @property
@@ -1167,7 +1251,9 @@ class DaneFaktury:
         wartość wykonanej usługi, czyli dla ROZ pełne netto zamówienia, a nie
         pozostała część z sum faktury (ta idzie do VAT)."""
         if self.rozliczone_zaliczki:
-            return podsumuj_pozycje(self.pozycje, self.data_sprzedazy).netto
+            return podsumuj_pozycje(
+                self.pozycje, self.data_sprzedazy, nabywca_podatnik=self.nabywca.czy_podatnik
+            ).netto
         return self.netto
 
     @property
@@ -1210,8 +1296,8 @@ class DaneFaktury:
             assert self.korekta.zaliczka_przed is not None
             return self.korekta.zaliczka_przed.kwota_zaplaty
         if self.korekta.rodzaj_korygowanej == "ROZ":
-            _po, przed = self._pozycje_kor_roz()
-            return podsumuj_rozliczenie(przed, self.rozliczone_zaliczki, self.data_sprzedazy).brutto
+            assert self.korekta.kwota_przed is not None
+            return self.korekta.kwota_przed
         return None
 
     def sumy_per_stawka(self) -> dict[str, tuple[Decimal, Decimal]]:

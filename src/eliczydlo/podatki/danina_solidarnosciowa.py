@@ -131,19 +131,25 @@ ROK_PIERWSZEJ_DANINY_ZE_STRATA = 2027
 
 
 def wylicz(
-    conn: sqlite3.Connection, rok: int, *, od_dzialalnosci: date | None = None
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    od_dzialalnosci: date | None = None,
+    data_zakonczenia: date | None = None,
 ) -> DaninaSolidarnosciowa:
     """Liczy daninę solidarnościową za `rok`. Kolejność odmów w docstringu
     modułu, sekcja „Odmowy”."""
     stawki.pobierz_modul_stawek(rok)
     kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok)
 
-    formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok)
+    formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok, od_dzialalnosci=od_dzialalnosci)
     pit: pit36_roczny.DaneRoczneP36 | pit36l_roczny.DaneRoczneP36L
     podstawa_skali: Decimal | None = None
     if formy == {"skala"}:
         forma = "skala"
-        pit = pit36_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
+        pit = pit36_roczny.wylicz(
+            conn, rok, od_dzialalnosci=od_dzialalnosci, data_zakonczenia=data_zakonczenia
+        )
         # Skala: składki i strata odejmują się od SUMY z działalności i PIT-11, więc podstawę
         # daje PIT-36 w całości (art. 30h ust. 2 pkt 1 w zw. z art. 9 ust. 1a ustawy o PIT).
         # Za 2026 strata nie pomniejsza podstawy daniny, więc bierze się podstawę przed stratą.
@@ -153,7 +159,9 @@ def wylicz(
         podstawa_dzialalnosci = pit.dochod_dzialalnosci  # nadpisywane niżej, od podstawy skali minus PIT-11
     elif formy == {"liniowy"}:
         forma = "liniowy"
-        pit = pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
+        pit = pit36l_roczny.wylicz(
+            conn, rok, od_dzialalnosci=od_dzialalnosci, data_zakonczenia=data_zakonczenia
+        )
         podstawa_dzialalnosci = pit.dochod_po_odliczeniu
     else:
         raise PodatkiError(
@@ -283,8 +291,9 @@ def zastrzezenia(dane: DaninaSolidarnosciowa) -> tuple[str, ...]:
         "z podstawą liczy składki z tego tytułu z kartoteki.",
         wspolne,
         "Wpisy PIT-40A (roczne obliczenie podatku organu rentowego), PIT-11A i PIT-11 wchodzą do "
-        "sumy każdy osobno, także od tego samego płatnika. Program nie sprawdza, czy ten sam "
-        "przychód nie jest w dwóch dokumentach ani warunku z art. 30h ust. 3 pkt 1 (dochody z "
+        "sumy każdy osobno, także od tego samego płatnika. Program odmawia drugiego wpisu o tym "
+        "samym rodzaju, płatniku i źródle, ale nie sprawdza, czy ten sam przychód nie jest w dwóch "
+        "dokumentach o innym rodzaju lub źródle, ani warunku z art. 30h ust. 3 pkt 1 (dochody z "
         "rocznego obliczenia podatku liczą się, gdy podatek z niego wynikający jest należny). "
         "Przed złożeniem zeznania porównaj wpisy z dokumentami płatnika.",
     ]

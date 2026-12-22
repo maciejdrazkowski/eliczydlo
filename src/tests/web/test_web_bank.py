@@ -6,7 +6,7 @@ POST z tym samym tokenem to jeden skutek, upload MT940 ma limit
 niczego na dysku.
 
 MUTACJA-DOWOD: w `web/trasy/bank.py` limit w
-`EKRAN.limity_wgrywania` podniesiony ponad `LIMIT_MT940` oraz usunięte
+`EKRAN.limity_wgrywania` podniesiony o ponad 136 KiB (200 KiB ponad limit minus narzut 64 KiB) oraz usunięte
 `rozszerzenia=ROZSZERZENIA_MT940` → czerwone
 `test_upload_za_duzego_pliku_to_413_i_nic_w_bazie` i
 `test_upload_obcego_rozszerzenia_to_415`; po cofnięciu zielone. Trzecia
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -68,6 +69,20 @@ def test_widok_banku_zgodny_z_adapterem(klient, csrf_sesji, ustawienia, baza_ksi
     assert (odmowa.status_code == 404) == (forma_prawna == "jdg")
 
 
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_formularz_zaliczki_z_wyciagu_tylko_dla_ksiag_handlowych(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Zwrot albo dopłata zaliczki na stronie ma pola jak w oknie. Tor ksiąg handlowych: formularz jest tylko dla
+    spółki, a dla KPiR trasa odmawia 404, tak jak przycisk w oknie."""
+    odp = klient.get(f"/bank?okres={OKRES}")
+    assert odp.status_code == 200
+    assert ('action="/bank/zaliczka-z-wyciagu"' in odp.text) == (forma_prawna == "sp_zoo")
+    if forma_prawna == "sp_zoo":
+        assert 'id="zal-pozycja_id"' in odp.text and 'id="zal-faktura_id"' in odp.text
+        assert 'id="wynik-zaliczki"' in odp.text
+
+
 @pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
 def test_dopasowanie_automatyczne_zapisuje_dopasowanie_i_eksport(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     # Rachunek własny "PL0" w PLN: dopasowanie porownuje kwoty tylko w walucie rachunku.
@@ -85,7 +100,7 @@ def test_dopasowanie_automatyczne_zapisuje_dopasowanie_i_eksport(klient, csrf_se
     drugi = klient.post("/bank/dopasuj", data=dane)
     assert pierwszy.status_code == drugi.status_code == 200
     assert "Dopasowano automatycznie: 1" in tekst_strony(pierwszy)
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     wiersz = baza_ksiegowa.execute(
         "SELECT faktura_sprzedazy_id, pewnosc_dopasowania FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
     ).fetchone()
@@ -147,6 +162,111 @@ def test_rozstrzygniecie_pozycji_zapisuje_dopasowanie_albo_brak(klient, csrf_ses
     ).fetchone()[0] == 1
 
 
+_ADRES_BANKU = f"https://testserver/bank?okres={OKRES}"
+
+
+def _rachunek_pl0(baza_ksiegowa) -> None:
+    """Rachunek własny "PL0" w PLN: dopasowanie porównuje kwoty tylko w walucie rachunku."""
+    baza_ksiegowa.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL0', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    baza_ksiegowa.commit()
+
+
+@pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
+def test_dopasowanie_z_pozycja_do_przejrzenia_zostaje_na_ekranie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Pozycja bez propozycji idzie do ręcznego rozstrzygnięcia. Jej wykaz jest w odpowiedzi, a widok się nie
+    przeładowuje (`HX-Refresh` zgubiłby wykaz), tylko zostaje odsyłacz „Odśwież widok” do tego okresu."""
+    _rachunek_pl0(baza_ksiegowa)
+    _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("77.00"), opis="nikt nie wie za co fala4")
+    odp = klient.post(
+        "/bank/dopasuj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN},
+        headers={"HX-Current-URL": _ADRES_BANKU},
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Do ręcznego rozstrzygnięcia: 1." in odp.text
+    assert "nikt nie wie za co fala4" in odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert f'href="/bank?okres={OKRES}"' in odp.text
+
+
+@pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
+def test_dopasowanie_bez_pozycji_do_przejrzenia_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _rachunek_pl0(baza_ksiegowa)
+    _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/4")
+    _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/4 dziekuje")
+    odp = klient.post("/bank/dopasuj", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    assert odp.status_code == 200, odp.text
+    assert "Dopasowano automatycznie: 1. Do ręcznego rozstrzygnięcia: 0." in tekst_strony(odp)
+    assert odp.headers.get("HX-Refresh") == "true"
+
+
+@pokrywa_mutacje("zatwierdz_dopasowanie")
+def test_rozstrzygniecie_z_ostrzezeniem_zostaje_na_ekranie_z_odsylaczem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Dopisek kontroli zakupu (art. 108g, 105a) jest w odpowiedzi i nie przeładowuje strony: bez `HX-Refresh`
+    zostaje na ekranie, z odsyłaczem „Odśwież widok” do tego samego okresu."""
+    uwagi = "Numer KSeF w tytule przelewu (art. 108g) i solidarna odpowiedzialność nieustalona (art. 105a)."
+    monkeypatch.setattr(
+        polecenia, "zatwierdz_dopasowanie", lambda cfg, conn, pozycja_id, **kwargs: SimpleNamespace(uwagi=uwagi)
+    )
+    odp = klient.post(
+        "/bank/rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "pozycja_id": "1",
+            "wybor": "zakup",
+            "faktura_id": "7",
+        },
+        headers={"HX-Current-URL": _ADRES_BANKU},
+    )
+    assert odp.status_code == 200, odp.text
+    assert "art. 108g" in odp.text and "art. 105a" in odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert f'href="/bank?okres={OKRES}"' in odp.text
+
+
+@pokrywa_mutacje("zatwierdz_dopasowanie")
+def test_rozstrzygniecie_bez_uwag_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Samo potwierdzenie bez uwag przeładowuje widok (`HX-Refresh`), jak dotąd."""
+    faktura_id = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/3")
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="wplata bez uwag fala3")
+    odp = klient.post(
+        "/bank/rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "pozycja_id": str(pozycja_id),
+            "wybor": "sprzedaz",
+            "faktura_id": str(faktura_id),
+        },
+    )
+    assert odp.status_code == 200 and "dopasowana do faktury sprzedaz" in odp.text
+    assert odp.headers.get("HX-Refresh") == "true"
+
+
+@pokrywa_mutacje("ustaw_date_zlecenia")
+def test_data_zlecenia_dla_pozycji_bez_faktury_zakupu_to_odmowa_bez_zapisu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona ma tę samą usługę co CLI: pozycja bez faktury zakupu nie dostaje daty zlecenia, a odmowa
+    domeny wraca jako zdanie po polsku."""
+    bez_faktury = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("12.34"), opis="oplata bankowa data-zlecenia")
+
+    odp = klient.post(
+        "/bank/data-zlecenia",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "pozycja_id": str(bez_faktury), "data_zlecenia": "2026-12-10"},
+    )
+
+    assert odp.status_code == 200 and "dotyczy tylko zapłaty za fakturę zakupu" in odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT data_zlecenia FROM wyciag_pozycja WHERE id = ?", (bez_faktury,)
+    ).fetchone()[0] is None
+
+
 def test_rozstrzygniecie_ze_zlym_ksztaltem_pol_to_400_przed_zuzyciem_tokenu(klient, csrf_sesji):
     baza = {"csrf": csrf_sesji, "token_operacji": TOKEN, "pozycja_id": "1"}
     assert klient.post("/bank/rozstrzygnij", data={**baza, "wybor": "sprzedaz"}).status_code == 400
@@ -178,13 +298,51 @@ def test_domkniecie_rozrachunkow_zapisuje_dekret_wplaty(klient, csrf_sesji, usta
     drugi = klient.post("/bank/domknij-rozrachunki", data=dane)
     assert pierwszy.status_code == drugi.status_code == 200
     assert "Domknięto rozrachunków: 1" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     wiersze = baza_ksiegowa.execute(
         "SELECT rozrachunek_id, wyciag_pozycja_id FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ?",
         (pozycja_id,),
     ).fetchall()
     assert [tuple(w) for w in wiersze] == [(zadekretowana.rozrachunek_id, pozycja_id)]
     assert baza_ksiegowa.execute("SELECT count(*) FROM rozliczenie_rozrachunku").fetchone()[0] == przed + 1
+
+
+@pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_domkniecie_z_pominieta_pozycja_zostaje_na_ekranie_z_powodem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Pozycja pominięta z powodem jest w odpowiedzi i nie przeładowuje strony: bez `HX-Refresh` powód
+    zostaje na ekranie, z odsyłaczem „Odśwież widok” do tego okresu."""
+    pominieta = SimpleNamespace(pozycja_id=14, powod="brak rozrachunku do zamknięcia")
+    monkeypatch.setattr(
+        polecenia,
+        "domknij_rozrachunki_z_wyciagu",
+        lambda cfg, conn, **kwargs: SimpleNamespace(domkniete=(1, 2), pominiete=(pominieta,)),
+    )
+    odp = klient.post(
+        "/bank/domknij-rozrachunki",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN},
+        headers={"HX-Current-URL": _ADRES_BANKU},
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Domknięto rozrachunków: 2. Pozycja 14 pominięta: brak rozrachunku do zamknięcia" in odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert f'href="/bank?okres={OKRES}"' in odp.text
+
+
+@pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_domkniecie_bez_pominietych_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    monkeypatch.setattr(
+        polecenia,
+        "domknij_rozrachunki_z_wyciagu",
+        lambda cfg, conn, **kwargs: SimpleNamespace(domkniete=(1,), pominiete=()),
+    )
+    odp = klient.post("/bank/domknij-rozrachunki", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    assert odp.status_code == 200, odp.text
+    assert "Domknięto rozrachunków: 1." in odp.text
+    assert odp.headers.get("HX-Refresh") == "true"
 
 
 @pokrywa_mutacje("ksieguj_ruch_zaliczki_z_wyciagu")
@@ -408,10 +566,16 @@ def test_upload_pustego_pliku_to_400(klient, csrf_sesji):
 def test_upload_za_duzego_pliku_to_413_i_nic_w_bazie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     # Tuż ponad limit aplikacji (narzut multipart mieści się jeszcze w limicie treści):
     # odmawia `wczytaj_plik`. Wyraźnie ponad (plik + narzut): odcina middleware, zanim formularz zostanie rozebrany.
+    # Ten sam kod 413 wraca z dwóch miejsc, więc asercja sprawdza treść: middleware pisze „Treść żądania za duża.”,
+    # `wczytaj_plik` pisze „Plik większy niż …”. Bez tego podniesienie limitu o ponad 136 KiB nie czerwieni testu.
     tuz_ponad = b"A" * (LIMIT_MT940 + 1)
-    assert _wgraj(klient, csrf_sesji, "duzy.sta", tuz_ponad).status_code == 413
+    odp = _wgraj(klient, csrf_sesji, "duzy.sta", tuz_ponad)
+    assert odp.status_code == 413
+    assert "Plik większy niż" in odp.text
     wyraznie_ponad = b"A" * (LIMIT_MT940 + 200 * 1024)
-    assert _wgraj(klient, csrf_sesji, "duzy2.sta", wyraznie_ponad, token=TOKEN + "z").status_code == 413
+    odp = _wgraj(klient, csrf_sesji, "duzy2.sta", wyraznie_ponad, token=TOKEN + "z")
+    assert odp.status_code == 413
+    assert "Treść żądania za duża." in odp.text
     # Limit nie rusza poprawnych plików: dokładnie na granicy dochodzi do parsera (odmowa domeny, nie 413).
     na_granicy = _wgraj(klient, csrf_sesji, "granica.sta", b"A" * LIMIT_MT940, token=TOKEN + "g")
     assert na_granicy.status_code == 200
@@ -442,6 +606,7 @@ def test_widok_pokazuje_propozycje_rozjazdy_i_puste_reguly(klient, csrf_sesji, u
     from eliczydlo.bank import model as bank_model
 
     opis = "PPL 26M11 / NIP 1122003017"
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-1073.00"),
@@ -533,13 +698,16 @@ def test_zatwierdzenie_propozycji_tworzy_wplate_i_decyzje(klient, csrf_sesji, us
     assert len(wiersz) == 1 and wiersz[0].okres == "2026-11"
     assert tuple(
         baza_ksiegowa.execute(
-            "SELECT decyzja, rodzaj, rodzaj_wplaty, okres, wplata_id FROM bank_propozycja_decyzja WHERE pozycja_id = ?",
+            "SELECT decyzja, rodzaj, okres FROM bank_propozycja_decyzja WHERE pozycja_id = ?",
             (pozycja_id,),
         ).fetchone()
-    ) == ("zatwierdzona", "podatek", "zaliczka_pit", "2026-11", wiersz[0].id)
+    ) == ("zatwierdzona", "podatek", "2026-11")
+    assert baza_ksiegowa.execute(
+        "SELECT wplata_id FROM bank_propozycja_wplata WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchall() == [(wiersz[0].id,)]
     # Ten sam token drugi raz: jeden skutek.
     powtorka = klient.post("/bank/propozycja-zatwierdz", data=dane)
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wplaty.lista(baza_ksiegowa, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)) == 1
     # Pozycja po decyzji nie wraca na listę propozycji (sama pozycja
     # zostaje w tabeli „do wyjaśnienia", dopóki nie ma dopasowania).
@@ -552,6 +720,7 @@ def test_odrzucenie_propozycji_zdejmuje_pozycje_z_listy(klient, csrf_sesji, usta
     """Propozycja z reguły tytułu (bez rachunku odbiorcy) po odrzuceniu
     znika z listy i nigdy nie wraca, dopóki decyzja leży w bazie."""
     opis = "DRA 26M09 bez rachunku"
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-15.00"), opis=opis)
     klient.post(
         "/bank/regula-dodaj",
@@ -631,6 +800,8 @@ def test_regula_dodanie_i_usuniecie_zapisuje_w_bazie(klient, csrf_sesji, ustawie
 def test_odrzucenie_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Odmowa „brak propozycji” nic nie zapisuje, więc token zostaje otwarty: gdy pojawi się reguła
     tytułu, poprawione wysłanie tym samym tokenem odrzuca propozycję."""
+    # Rachunek w kartotece z walutą: bez niego odmowa mówi o rachunku, a nie o braku propozycji.
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-15.00"), opis="DRA 26M10 bez rachunku")
     dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "od", "pozycja_id": str(pozycja_id)}
 
@@ -687,9 +858,8 @@ def test_dodanie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_s
 
 
 @pokrywa_mutacje("dodaj_regule_bankowa")
-def test_udany_zapis_reguly_przeladowuje_widok_i_daje_nowy_token(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Po udanym dodaniu reguły odpowiedź przeładowuje stronę (HX-Refresh), więc formularz dostaje
-    nowy token. Bez tego drugi wzorzec wysłany tym samym tokenem dostawał „powtórkę” i nie powstawał."""
+def test_udany_zapis_reguly_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Po udanym dodaniu reguły odpowiedź przeładowuje stronę (HX-Refresh). Formularz zostaje przy tym samym tokenie."""
     dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "rh", "rodzaj": "prowizja", "etykieta": "Prowizja bankowa"}
     pierwsza = klient.post("/bank/regula-dodaj", data={**dane, "wzorzec": "Prowizja za prowadzenie"})
     assert pierwsza.headers.get("HX-Refresh") == "true"
@@ -717,6 +887,60 @@ def test_usuniecie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf
     odp = klient.post("/bank/regula-usun", data=dane)
     assert odp.status_code == 200 and "Reguła #1 usunięta" in odp.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_regula").fetchone()[0] == 0
+
+
+def test_odmowa_dopasowania_zwalnia_token_do_ponowienia(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Odmowa domeny przed zapisem zwalnia token: ten sam formularz wysłany drugi raz wykonuje się,
+    a nie wraca stara odmowa z „powtórki”. Pierwsze wywołanie odmawia, drugie daje pusty wynik."""
+    from types import SimpleNamespace
+
+    from eliczydlo.bledy import BankError
+
+    wywolania: list[int] = []
+
+    def raz_odmowa(*_args, **_kwargs):
+        wywolania.append(1)
+        if len(wywolania) == 1:
+            raise BankError("Dopasowanie odmówione w teście.", kod="bank.test_dopasuj")
+        return SimpleNamespace(dopasowane_automatycznie=[], do_przejrzenia=[], eksport=[])
+
+    monkeypatch.setattr(polecenia, "dopasuj_wyciag_i_eksportuj", raz_odmowa)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "dp"}
+
+    pierwsza = klient.post("/bank/dopasuj", data=dane)
+    assert "Dopasowanie odmówione w teście." in tekst_strony(pierwsza)
+
+    druga = klient.post("/bank/dopasuj", data=dane)
+    assert len(wywolania) == 2
+    assert "Do ręcznego rozstrzygnięcia: 0" in tekst_strony(druga)
+    assert "nic nie zapisano drugi raz" not in druga.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_domkniecia_zwalnia_token_do_ponowienia(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Odmowa domknięcia przed zapisem zwalnia token: ponowione wysłanie tym samym tokenem wykonuje domknięcie."""
+    from types import SimpleNamespace
+
+    from eliczydlo.bledy import BankError
+
+    wywolania: list[int] = []
+
+    def raz_odmowa(*_args, **_kwargs):
+        wywolania.append(1)
+        if len(wywolania) == 1:
+            raise BankError("Domknięcie odmówione w teście.", kod="bank.test_domknij")
+        return SimpleNamespace(domkniete=[], pominiete=[])
+
+    monkeypatch.setattr(polecenia, "domknij_rozrachunki_z_wyciagu", raz_odmowa)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "dk"}
+
+    pierwsza = klient.post("/bank/domknij-rozrachunki", data=dane)
+    assert "Domknięcie odmówione w teście." in tekst_strony(pierwsza)
+
+    druga = klient.post("/bank/domknij-rozrachunki", data=dane)
+    assert len(wywolania) == 2
+    assert "Domknięto rozrachunków: 0." in tekst_strony(druga)
+    assert "nic nie zapisano drugi raz" not in druga.text
 
 
 def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -749,8 +973,9 @@ def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_se
 
 @pokrywa_mutacje("zatwierdz_propozycje_bankowa")
 def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Przelew 200,00 zł na ZUS bez kwoty składki to odmowa bez zapisu; z kwotą równą przelewowi wpłata
-    ma tę kwotę. Rodzaj ZUS daje reguła tytułu, bo konfiguracja testowa nie ma rachunku składkowego."""
+    """Przelew 200,00 zł na ZUS bez podziału składek to odmowa bez zapisu; z podziałem, którego suma jest
+    równa przelewowi, wpłata ma tę kwotę dla wskazanego rodzaju. Rodzaj ZUS daje reguła tytułu, bo konfiguracja testowa nie ma
+    rachunku składkowego. Pola formularza `kwota_skladka_*` idą do usługi jako podział."""
     from eliczydlo.bank import reguly as bank_reguly
     from eliczydlo.podatki import wplaty
 
@@ -765,12 +990,11 @@ def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klie
     dane = {
         "csrf": csrf_sesji,
         "pozycja_id": str(pozycja_id),
-        "rodzaj_wplaty": "skladka_zdrowotna",
         "okres": "2026-11",
         "data_wplaty": "",
     }
     odmowa = klient.post("/bank/propozycja-zatwierdz", data={**dane, "token_operacji": TOKEN})
-    assert odmowa.status_code == 200 and "Podaj kwotę składki" in odmowa.text
+    assert odmowa.status_code == 200 and "Podaj, z jakich składek" in odmowa.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 0
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
 
@@ -778,16 +1002,16 @@ def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klie
     # zwalnia token. Trzecie wysłanie po sukcesie to powtórka, a nie druga wpłata.
     odp = klient.post(
         "/bank/propozycja-zatwierdz",
-        data={**dane, "token_operacji": TOKEN, "kwota_zdrowotnej": "200,00"},
+        data={**dane, "token_operacji": TOKEN, "kwota_skladka_zdrowotna": "200,00"},
     )
     assert odp.status_code == 200 and "wpłata id=" in odp.text
     wiersze = wplaty.lista(baza_ksiegowa, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
     assert len(wiersze) == 1 and wiersze[0].kwota == Decimal("200.00")
     powtorka = klient.post(
         "/bank/propozycja-zatwierdz",
-        data={**dane, "token_operacji": TOKEN, "kwota_zdrowotnej": "200,00"},
+        data={**dane, "token_operacji": TOKEN, "kwota_skladka_zdrowotna": "200,00"},
     )
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 1
 
 
@@ -1187,6 +1411,65 @@ def test_rozlicz_rozrachunek_zapisem_wplaty_po_cofnieciu(
     assert ksiegi_rozrachunki.rozrachunek(baza_ksiegowa, rozrachunek_id).rozliczony
 
 
+@pokrywa_mutacje("popraw_kwote_roznicy")
+def test_poprawka_roznicy_kursowej_na_stronie_zmienia_wiersz_i_kpir(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """POST `/bank/roznica/popraw` woła tę samą usługę co CLI. Zapłata 2100,00 zł z konta w złotych za fakturę
+    1000,00 EUR zapisana z kwotą 1000,00 EUR (jak wiersz po migracji 0280). Poprawka na 500,00 EUR: storno
+    2210,00 zł i nowy wpis 55,00 zł, suma kol. 10 to 55,00 zł. Kwota 1000,01 EUR to odmowa bez zmiany."""
+    from eliczydlo.bank import dopasowanie as dop
+    from eliczydlo.bank import model as bank_model
+    from eliczydlo.kpir import model as kpir_model
+    from tests.test_bank_roznice_kursowe import _faktura_zakupu_zagraniczna
+
+    baza_ksiegowa.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL9', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    if not kpir_model.czy_remanent_istnieje(baza_ksiegowa, 2026):
+        kpir_model.zapisz_remanent_poczatkowy(
+            baza_ksiegowa, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+        )
+    faktura_id = _faktura_zakupu_zagraniczna(baza_ksiegowa, netto="1000.00", netto_pln="4310.00")
+    pozycja_id = bank_model.importuj(
+        baza_ksiegowa,
+        [
+            bank_model.PozycjaWyciagu(
+                rachunek_wlasny="PL9",
+                data_waluty="2026-10-12",
+                kwota=Decimal("-2100.00"),
+                opis="zaplata DA-0001",
+                zrodlo_pliku="test.sta",
+                typ_zrodla="mt940",
+            )
+        ],
+    ).zaimportowane[0]
+    dop.zatwierdz_dopasowanie(
+        baza_ksiegowa, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("1000.00")
+    )
+    roznica_id = baza_ksiegowa.execute(
+        "SELECT id FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0]
+    dane = {"csrf": csrf_sesji, "roznica_id": str(roznica_id)}
+
+    odmowa = klient.post("/bank/roznica/popraw", data={**dane, "kwota_waluty": "1000,01", "token_operacji": TOKEN + "r1"})
+
+    assert "nie mieści się" in odmowa.text
+    assert baza_ksiegowa.execute("SELECT kwota_waluty FROM roznica_kursowa WHERE id = ?", (roznica_id,)).fetchone()[0] == "1000.00"
+
+    ok = klient.post("/bank/roznica/popraw", data={**dane, "kwota_waluty": "500,00", "token_operacji": TOKEN + "r2"})
+
+    assert ok.status_code == 200 and "ustawiona na 500,00" in ok.text
+    assert baza_ksiegowa.execute("SELECT kwota_waluty FROM roznica_kursowa WHERE id = ?", (roznica_id,)).fetchone()[0] == "500.00"
+    suma_kol10 = baza_ksiegowa.execute(
+        "SELECT SUM(CAST(kol10_pozostale_przychody AS REAL)) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'"
+    ).fetchone()[0]
+    assert round(suma_kol10, 2) == 55.00
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'roznica_kursowa_popraw_kwote_waluty'"
+    ).fetchone()[0] == 1
+
+
 def test_odmowa_odczytu_pozycji_nie_pokazuje_stanu_rozliczonego(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
     """Odmowa odczytu pozycji wyciągu: strona mówi „stan nieznany”, a nie „wszystko dopasowane” ani
     „Wszystkie pozycje są rozliczone”. Odmowa nie znaczy, że pozycji nie ma."""
@@ -1207,12 +1490,12 @@ def test_odmowa_odczytu_pozycji_nie_pokazuje_stanu_rozliczonego(klient, csrf_ses
 
 
 def test_formularz_rozstrzygniecia_pokazuje_odmowy_i_wymaga_wyboru(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Cele HTMX mają data-pokaz-odmowe, więc odpowiedź 400 albo 409 wraca na ekran zamiast zniknąć.
+    """Cele HTMX to div z aria-live, do którego ui.js wstawia odmowę z odpowiedzi 400 albo 409 (test_ui_js_odmowy).
     Radio „wybor” ma required, więc pusty wybór nie wychodzi z przeglądarki."""
     pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-12.34"), opis="oplata c238 required")
     tekst = klient.get(f"/bank?okres={OKRES}").text
 
-    assert f'id="wynik-pozycji-{pozycja_id}" aria-live="polite" data-pokaz-odmowe></div>' in tekst
+    assert f'id="wynik-pozycji-{pozycja_id}" aria-live="polite"></div>' in tekst
     assert 'name="wybor" value="sprzedaz" required>' in tekst
     assert 'name="wybor" value="zakup" required>' in tekst
     assert 'name="wybor" value="brak" required>' in tekst
@@ -1349,3 +1632,35 @@ def test_odmowa_cofniecia_rozliczenia_zwalnia_token_i_poprawka_przechodzi(klient
 
     assert poprawka.status_code == 200 and "cofnięte" in poprawka.text
     assert ksiegi_rozrachunki.rozliczenia(baza_ksiegowa, rozrachunek_id) == []
+
+
+def test_strona_pokazuje_zaplate_bez_daty_zlecenia_i_zapisuje_date(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: zapłata dopasowana do faktury zakupu bez daty zlecenia jest w sekcji z formularzem. Wysłanie daty
+    zapisuje ją w pozycji (ta sama usługa co CLI i okno) i zdejmuje zapłatę z listy."""
+    faktura_id = _zakup(baza_ksiegowa, nr_ksef="KSEF-WEB-ZL", numer="FZ/WEB-ZL", nip=NIP_A)
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, kwota=Decimal("-24600.00"), data_waluty="2027-01-05", opis="przelew za FZ/WEB-ZL"
+    )
+    baza_ksiegowa.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = ? WHERE id = ?", (faktura_id, pozycja_id))
+    baza_ksiegowa.commit()
+
+    strona = klient.get("/bank")
+
+    assert strona.status_code == 200
+    assert 'id="zaplaty-bez-daty"' in strona.text
+    assert "przelew za FZ/WEB-ZL" in strona.text
+    assert f'name="pozycja_id" value="{pozycja_id}"' in strona.text
+
+    odp = klient.post(
+        "/bank/data-zlecenia",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "zl",
+            "pozycja_id": str(pozycja_id),
+            "data_zlecenia": "2027-01-04",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert baza_ksiegowa.execute("SELECT data_zlecenia FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == "2027-01-04"
+    assert 'id="zaplaty-bez-daty"' not in klient.get("/bank").text

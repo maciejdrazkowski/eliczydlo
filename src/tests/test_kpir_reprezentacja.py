@@ -59,9 +59,9 @@ def _faktura(conn: sqlite3.Connection, *, nr: str, netto: str, vat: str) -> int:
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
-            netto, vat, brutto, waluta, sciezka_xml, zrodlo
+            netto, vat, brutto, waluta, sciezka_xml, zrodlo, status_walidacji_xsd
         ) VALUES (?, ?, ?, 'Restauracja Testowa', '1122003017', '2026-08-05', '2026-08-05',
-                  '2026-08-05', '2026-08-05', ?, ?, ?, 'PLN', 'zakup.xml', 'ksef')
+                  '2026-08-05', '2026-08-05', ?, ?, ?, 'PLN', 'zakup.xml', 'ksef', 'ok')
         """,
         (nr, f"FV/{nr}", NIP_DOSTAWCY, netto, vat, str(Decimal(netto) + Decimal(vat))),
     )

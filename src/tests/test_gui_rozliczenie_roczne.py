@@ -812,6 +812,7 @@ def _rok_i_strata_dla_okna(conn: sqlite3.Connection) -> None:
         kwota=Decimal("100000"),
         pochodzenie="reczne",
         odliczono_przed_programem=Decimal("0"),
+        jednorazowe_przed_programem=False,
         uwagi=None,
     )
 

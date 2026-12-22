@@ -64,6 +64,10 @@ def _kontrahent_gus_sprawdz(wynik: dict[str, Any]) -> list[str]:
             f"REGON: {tekst(wynik.get('regon'))}",
             f"Adres: {tekst(wynik.get('adres'))}",
         ]
+    if wynik.get("zakonczona_dnia"):
+        linie.append(
+            f"DZIAŁALNOŚĆ ZAKOŃCZONA {tekst(wynik.get('zakonczona_dnia'))}: nic nie zapisano do cache kontrahentów."
+        )
     # Dane testowe nie trafiają do cache; użytkownik ma to przeczytać, nie domyślać się.
     if wynik.get("srodowisko") == "test":
         linie.append("DANE TESTOWE GUS: nic nie zapisano do cache kontrahentów.")
@@ -231,13 +235,34 @@ NIE_JEST_ZLOZENIEM = (
 def _edeklaracje_status_test(wynik: dict[str, Any]) -> list[str]:
     ref = tekst(wynik.get("ref_id"))
     kod = f"{tekst(wynik.get('status'))} — {tekst(wynik.get('status_opis'))}"
-    if wynik.get("przyjete"):
+    stan = wynik.get("stan")
+    if stan == "przyjete":
         linie = [f"Bramka testowa przyjęła dokument (numer referencyjny {ref}).", f"UPO testowe zapisane: {tekst(wynik.get('sciezka_upo'))}"]
-    elif wynik.get("odrzucone"):
+    elif stan == "blad_zapisu_upo":
+        linie = [
+            f"Bramka testowa przyjęła dokument (numer referencyjny {ref}), ale pliku UPO nie zapisano: {tekst(wynik.get('blad_zapisu_upo'))}.",
+            "Pobierz UPO ponownie poleceniem `edeklaracje status` z wiersza poleceń.",
+        ]
+    elif stan == "odrzucone":
         linie = [f"Bramka testowa ODRZUCIŁA dokument: kod {kod}.", f"Numer referencyjny: {ref}."]
-    else:
+    elif stan == "blad_zadania":
+        linie = [
+            f"Bramka zgłosiła błąd komunikatu albo serwera (kod {kod}); to nie jest odrzucenie dokumentu.",
+            f"Numer referencyjny: {ref}. Sprawdź status ponownie za chwilę.",
+        ]
+    elif stan == "upo_niedostepne":
+        linie = [
+            f"Przetwarzanie zakończone, ale UPO jeszcze niedostępne: kod {kod}.",
+            f"Numer referencyjny: {ref}. Sprawdź status później.",
+        ]
+    elif stan == "w_trakcie":
         linie = [
             f"Dokument jest jeszcze przetwarzany: kod {kod}.",
+            f"Numer referencyjny: {ref}. Sprawdź status ponownie za chwilę.",
+        ]
+    else:
+        linie = [
+            f"Bramka zwróciła status {kod}, którego program nie obsługuje.",
             f"Numer referencyjny: {ref}. Sprawdź status ponownie za chwilę.",
         ]
     return [*linie, NIE_JEST_ZLOZENIEM]
@@ -267,12 +292,27 @@ def _faktura_kurs_uzupelnij(wynik: dict[str, Any]) -> list[str]:
     return linie
 
 
+def _faktura_sprzedazy_kurs_uzupelnij(wynik: dict[str, Any]) -> list[str]:
+    return [
+        f"Uzupełniono kurs KPiR faktury sprzedaży {tekst(wynik.get('numer_faktury'))}: {tekst(wynik.get('kurs'))} "
+        f"(z NBP, tabela {tekst(wynik.get('tabela'))} z dnia {tekst(wynik.get('data_publikacji'))}).",
+        f"Netto w złotych dla KPiR: {tekst(wynik.get('netto_pln_kpir'))} zł.",
+        "Wpis do KPiR dopisuje „Dokończ księgowanie” w szczegółach faktury.",
+    ]
+
+
 def _faktura_zakup_zadekretuj(wynik: dict[str, Any]) -> list[str]:
     linie = [f"Zadekretowano: dekret {tekst(wynik.get('dekret_id'))}."]
-    if wynik.get("rejestr_vat_id") is not None:
-        linie.append(f"Zasilono rejestr VAT (zakup): id={tekst(wynik.get('rejestr_vat_id'))}.")
-    else:
-        linie.append("Rejestr VAT NIE zasilony — sprzedawca testowy (api-test.ksef.mf.gov.pl).")
+    kurs = wynik.get("kurs")
+    if kurs is not None:
+        # Ten sam zapis co CLI: waluta, kurs z przecinkiem, tabela, dzień kursu i skąd jest kurs.
+        zrodlo = "z faktury" if kurs.get("zrodlo") == "faktura" else "z NBP dla dnia operacji"
+        linie.append(
+            f"Kurs {tekst(kurs.get('waluta'))} {tekst(kurs.get('kurs')).replace('.', ',')} "
+            f"(tabela {tekst(kurs.get('tabela'))}, dzień kursu {tekst(kurs.get('data_kursu'))}, {zrodlo})."
+        )
+    # Dekretacja zakupu zawsze zasila rejestr VAT: odmowa sprzedawcy testowego wraca wcześniej, jako odmowa.
+    linie.append(f"Zasilono rejestr VAT (zakup): id={tekst(wynik.get('rejestr_vat_id'))}.")
     return linie
 
 
@@ -365,8 +405,14 @@ def _ksef_dosylka(wynik: Any) -> list[str]:
                 f"NIE DOMKNIĘTO księgowania faktury {numer}: {tekst(pozycja.get('blad_domkniecia'))}. "
                 "Ponowi się przy następnym biegu dosyłki."
             )
+        elif pozycja.get("blad_eksportu"):
+            # Kolumna 3 jest zapisana, więc dosyłka jej nie ponowi; eksport odtwarza `faktury dokoncz-ksiegowanie`.
+            linie.append(f"NIE DOMKNIĘTO eksportu KPiR faktury {numer}: {tekst(pozycja.get('blad_eksportu'))}")
         elif _brak_w_ksiegach(pozycja):
             linie.append(_DOKONCZ_KSIEGOWANIE)
+        odmowa_pdf = (pozycja.get("wizualizacja") or {}).get("powod_odmowy")
+        if odmowa_pdf:
+            linie.append(f"PDF faktury {numer} NIE ZOSTAŁ ODŚWIEŻONY: {tekst(odmowa_pdf)}")
         linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(d.get("ostrzezenia_bezpieczenstwa"))]
     return linie
 
@@ -376,6 +422,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "edeklaracje_wyslij_test_z_konfiguracji": _edeklaracje_status_test,
     "kurs_nbp_pobierz": _kurs_nbp_pobierz,
     "faktura_kurs_uzupelnij": _faktura_kurs_uzupelnij,
+    "faktura_sprzedazy_kurs_uzupelnij": _faktura_sprzedazy_kurs_uzupelnij,
     "faktura_zakup_zadekretuj": _faktura_zakup_zadekretuj,
     "maly_podatnik_kurs": _maly_podatnik_kurs,
     "cit_stawka_potwierdz": _cit_stawka_potwierdz,

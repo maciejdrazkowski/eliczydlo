@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from eliczydlo.web import operacje
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import token_formularza, wiersze
 
@@ -194,3 +195,126 @@ def test_usuniecie_nieistniejacego_okresu_to_409(klient, csrf_sesji, ustawienia:
 
     assert odp.status_code == 409
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM okres_zawieszenia") == [(1,)]
+
+
+def _umowa_o_prace_w_kartotece() -> Any:
+    from datetime import date
+
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    return place_kartoteka.UmowaPlacowa(
+        id=1,
+        ubezpieczony_id=1,
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel_zamaskowany="*******0009",
+        rodzaj="umowa_o_prace",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="nie",
+        oswiadczenie=None,
+        oswiadczenie_data=None,
+        zarzad_inny_platnik=None,
+        wymiar_etatu="1/1",
+        ppk_rezygnacja=None,
+        zakres=(),
+    )
+
+
+@pokrywa_mutacje("zapisz_zawieszenie")
+def test_pracownica_na_urlopie_wychowawczym_przechodzi_z_potwierdzeniem_z_formularza(
+    klient, csrf_sesji, ustawienia: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pole „Urlopy pracowników” idzie do tej samej usługi co okno i CLI: pracownica na urlopie
+    wychowawczym (art. 22 ust. 2) nie blokuje zawieszenia JDG, a okres trafia do wiersza z rejestrem ceidg."""
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(place_kartoteka, "lista_umow", lambda _conn: [_umowa_o_prace_w_kartotece()])
+    odp = klient.post(
+        _AKCJA_ZAWIESZENIE,
+        data={"csrf": csrf_sesji, "token_operacji": _token_zawieszenia(klient), "od": "2027-02-01", "do": "2027-03-31", "podstawa": "wniosek CEIDG 1/2027", "urlopy": "1=wychowawczy"},
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 303
+    assert wiersze(ustawienia, "SELECT od, do, rejestr FROM okres_zawieszenia") == [
+        ("2027-02-01", "2027-03-31", "ceidg")
+    ]
+
+
+@pokrywa_mutacje("zapisz_zawieszenie")
+def test_pracownik_bez_potwierdzenia_z_formularza_to_409_bez_wpisu(
+    klient, csrf_sesji, ustawienia: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bez pola „Urlopy” odmowa nazywa pracownika z numerem umowy, a zero wierszy zostaje."""
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(place_kartoteka, "lista_umow", lambda _conn: [_umowa_o_prace_w_kartotece()])
+    odp = klient.post(
+        _AKCJA_ZAWIESZENIE,
+        data={"csrf": csrf_sesji, "token_operacji": _token_zawieszenia(klient), "od": "2027-02-01", "do": "2027-03-31", "podstawa": "wniosek CEIDG 1/2027"},
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 409
+    assert "nr 1 Anna Testowa" in odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM okres_zawieszenia") == [(0,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("wznow_zawieszenie")
+def test_skrzynka_wznawia_zawieszenie_dniem_przed_wznowieniem(klient, csrf_sesji, ustawienia: Any) -> None:
+    """„Wznów” na Skrzynce woła tę samą usługę co CLI. Okres 1.02-30.06.2027 wznowiony 1.04.2027 kończy się
+    31.03.2027 (59 dni, ponad minimum 30), więc wiersz dostaje nowy koniec."""
+    odp = klient.post(
+        _AKCJA_ZAWIESZENIE,
+        data={"csrf": csrf_sesji, "token_operacji": _token_zawieszenia(klient), "od": "2027-02-01", "do": "2027-06-30", "podstawa": "wpis KRS 1/2027"},
+        follow_redirects=False,
+    )
+    assert odp.status_code == 303
+    numer = wiersze(ustawienia, "SELECT id FROM okres_zawieszenia")[0][0]
+
+    odp = klient.post(
+        f"{_AKCJA_ZAWIESZENIE}/wznow",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "zawieszenie_id": str(numer),
+            "data_wznowienia": "2027-04-01",
+        },
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 303
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-03-31")]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("wznow_zawieszenie")
+def test_skrzynka_wznowienie_za_krotkiego_okresu_to_409_bez_zmiany(klient, csrf_sesji, ustawienia: Any) -> None:
+    """Wznowienie 20.02.2027 skróciłoby okres do 19 dni (1.02-19.02), poniżej minimum 30: odmowa 409, wiersz zostaje."""
+    odp = klient.post(
+        _AKCJA_ZAWIESZENIE,
+        data={"csrf": csrf_sesji, "token_operacji": _token_zawieszenia(klient), "od": "2027-02-01", "do": "2027-06-30", "podstawa": "wpis KRS 1/2027"},
+        follow_redirects=False,
+    )
+    assert odp.status_code == 303
+    numer = wiersze(ustawienia, "SELECT id FROM okres_zawieszenia")[0][0]
+
+    odp = klient.post(
+        f"{_AKCJA_ZAWIESZENIE}/wznow",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "zawieszenie_id": str(numer),
+            "data_wznowienia": "2027-02-20",
+        },
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 409
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-06-30")]

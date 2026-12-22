@@ -60,16 +60,28 @@ def test_kurs_reczny_zapisuje_od_razu_i_raz_na_token(klient, csrf_sesji, baza_ks
     )
 
 
-def test_kurs_reczny_z_bledem_to_400_i_nic_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+def test_kurs_reczny_z_bledem_to_400_z_powodem_i_nic_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    # Tokeny poprawne jak z formularza, więc 400 pochodzi z walidacji kursu (uslugi/kursy.py), a nie z kontroli tokenu.
     wstaw_fakture_zakupu(baza_ksiegowa, waluta="EUR")
-    for zmiana in ({"kurs": "0", "tabela": "173/A/NBP/2026"}, {"kurs": "4,31", "tabela": ""}):
+    przypadki = (
+        ({"kurs": "0", "tabela": "173/A/NBP/2026"}, "Kurs musi być dodatni."),
+        ({"kurs": "4,31", "tabela": ""}, "Podaj numer tabeli NBP"),
+    )
+    for numer, (zmiana, powod) in enumerate(przypadki):
         odp = klient.post(
             "/faktury-zakup/1/kurs",
-            data={**_podstawa(csrf_sesji, token=f"token-zly-{zmiana['kurs']}-{zmiana['tabela']}-0123"),
-                  "tryb": "reczny", **zmiana},
+            data={**_podstawa(csrf_sesji, token=f"{TOKEN}-{numer}"), "tryb": "reczny", **zmiana},
         )
         assert odp.status_code == 400, odp.text
+        assert powod in odp.text
     assert wiersz(ustawienia, "SELECT kurs_nbp FROM faktura_zakupu WHERE id = 1") == (None,)
+    assert (
+        liczba(
+            ustawienia,
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_zakupu_kurs_uzupelniony'",
+        )
+        == 0
+    )
 
 
 def test_kurs_nbp_zleca_zadanie_w_kolejce_bez_zapisu_od_razu(klient, csrf_sesji, baza_ksiegowa, ustawienia):
@@ -135,3 +147,38 @@ def test_kurs_reczny_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem(klient, csr
     assert odmowa.status_code == 400, odmowa.text
     assert poprawka.status_code == 200, poprawka.text
     assert wiersz(ustawienia, "SELECT kurs_nbp, netto_pln FROM faktura_zakupu WHERE id = 1") == ("4,31", "4310.00")
+
+
+def test_kurs_vat_bez_daty_zaplaty_i_bez_znacznika_to_400_i_nic_nie_zlecane(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    # Ta sama kontrola co przy zapisie faktury: pusta data bez „niezapłacona” to odmowa, bo dzień obowiązku VAT
+    # zależy od tej decyzji. Bez tej kontroli trasa liczyła pustą datę jak niezapłaconą i zlecała kurs.
+    dane = {**_dane_kursu_nbp(csrf_sesji), "cel": "vat", "data_zaplaty": ""}
+
+    odp = klient.post("/faktury-zakup/kurs-nbp", data=dane)
+
+    assert odp.status_code == 400, odp.text
+    assert "niezapłacona" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+def test_kurs_vat_z_data_zaplaty_i_znacznikiem_naraz_to_400_i_nic_nie_zlecane(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    dane = {**_dane_kursu_nbp(csrf_sesji), "cel": "vat", "niezaplacona": "tak"}
+
+    odp = klient.post("/faktury-zakup/kurs-nbp", data=dane)
+
+    assert odp.status_code == 400, odp.text
+    assert "nie oba naraz" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+def test_kurs_vat_niezaplaconej_zleca_kurs_z_dnia_wykonania(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    # Bez zapłaty obowiązek VAT przypada z wykonaniem usługi (art. 19a ust. 1): 30.07.2026, nie 5.08.2026.
+    dane = {**_dane_kursu_nbp(csrf_sesji), "cel": "vat", "data_zaplaty": "", "niezaplacona": "tak"}
+
+    odp = klient.post("/faktury-zakup/kurs-nbp", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert json.loads(wiersz(ustawienia, "SELECT parametry FROM kolejka_zadan")[0]) == {
+        "waluta": "EUR",
+        "na_dzien": "2026-07-30",
+    }

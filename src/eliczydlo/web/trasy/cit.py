@@ -21,7 +21,6 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.bledy import KolejkaError, KsiegiError
-from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
@@ -166,7 +165,7 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
             {
                 "id": str(k.rozrachunek_id),
                 "opis": f"rozrachunek {k.rozrachunek_id}, NIP {k.kontrahent_nip}, {k.opis or 'bez opisu'}",
-                "kwota": formatuj_kwote(k.pozostalo),
+                "kwota": polecenia.kwota_zlego_dlugu_tekst(k),
                 "etap": k.etap,
             }
             for k in polecenia.pobierz_kandydatow_zlych_dlugow(
@@ -263,13 +262,22 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
     return widok, status
 
 
-def _odpowiedz_zapisu(request: Request, tytul: str, wynik: dict[str, Any], stan: str) -> Response:
+def _odpowiedz_zapisu(
+    request: Request, tytul: str, wynik: dict[str, Any], stan: str, *, okres_id: int | None = None
+) -> Response:
     """Wynik zapisu z formularza tej strony. Odmowa usługi to 409 bez zapisu: fragment `_wynik.html`
     pokazuje ją pod formularzem, a `htmx:beforeSwap` w `ui.js` podmienia takie odpowiedzi. Sukces
-    odświeża widok, żeby lista pokazała nowy stan bez klikania."""
-    odpowiedz = odpowiedz_wyniku(request, tytul, wynik, stan, odswiez_widok=True)
+    odświeża widok, żeby lista pokazała nowy stan bez klikania.
+
+    `okres_id` to okres, do którego zapisano wiersz. Gdy formularz wskazał inny okres niż adres
+    strony, sukces przenosi na `/cit?okres_id=` tego okresu, bo odświeżenie zostawiłoby stary okres
+    i nowy wiersz nie byłby widoczny."""
+    sukces = "blad" not in wynik and stan == "wykonano"
+    odpowiedz = odpowiedz_wyniku(request, tytul, wynik, stan, odswiez_widok=okres_id is None)
     if "blad" in wynik and stan == "wykonano":
         odpowiedz.status_code = 409
+    if okres_id is not None and sukces:
+        odpowiedz.headers["HX-Redirect"] = f"/cit?okres_id={okres_id}"
     return odpowiedz
 
 
@@ -359,7 +367,7 @@ def dodaj_roznice(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "cit_roznica_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan)
+    return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan, okres_id=int(okres_id))
 
 
 @router.post("/cit/roznica/usun")
@@ -414,6 +422,9 @@ def ujmij_zly_dlug(
     napisem; liczy ją usługa."""
     if not rozrachunek.strip().isdigit():
         raise HTTPException(status_code=400, detail="Wskaż numer rozrachunku.")
+    # Zła data to odmowa przed rezerwacją tokenu. Wyjątek wewnątrz `wykonaj` byłby błędem programu
+    # i zamykałby token.
+    zlozenie_zeznania = _data_zlozenia(zlozenie)
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
@@ -425,7 +436,7 @@ def ujmij_zly_dlug(
                 rozrachunek_id=int(rozrachunek),
                 potwierdzam_warunki=potwierdzam == "tak",
                 koszt_tekst=koszt,
-                zlozenie_zeznania=_data_zlozenia(zlozenie),
+                zlozenie_zeznania=zlozenie_zeznania,
             )
             return {"tekst": f"Ujęto korektę z art. 18f CIT (różnica nr {id_roznicy})."}
 
@@ -477,7 +488,7 @@ def dodaj_nkup_samochodu(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "cit_nkup_samochodu", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan)
+    return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan, okres_id=int(okres_id))
 
 
 _ODPOWIEDZI_TAK_NIE = ("tak", "nie")
@@ -552,7 +563,7 @@ def potwierdz_stawke(
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
-    return fragment_zadania(request, zadanie)
+    return fragment_zadania(request, zadanie, odnow_token="tok-stawka")
 
 
 @router.post("/cit/art38ae/odpowiedz")
@@ -605,7 +616,7 @@ def kurs_art38ae(request: Request, token_operacji: str = Form(""), okres_id: str
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
-    return fragment_zadania(request, zadanie)
+    return fragment_zadania(request, zadanie, odnow_token="tok-kurs-progu")
 
 
 @router.get(EKRAN.sciezka)

@@ -51,7 +51,7 @@ def test_dodaj_profil_zapisuje_wiersz_i_wpis_dziennika(klient, konto, csrf_sesji
     assert liczba_dziennika(ustawienia, "profil_podatkowy_zapisany") == przed + 1
     #: ten sam token = ten sam wynik, jeden wiersz.
     powtorka = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, PROFILE)) == 1
 
 
@@ -323,6 +323,55 @@ def test_kurs_malego_podatnika_zleca_kolejke_a_worker_zapisuje_kurs(
     assert liczba_dziennika(ustawienia, OPERACJA_KURS_MALEGO) == przed + 1
 
 
+@pokrywa_mutacje("potwierdz_zerowa_sprzedaz_vat")
+def test_zerowa_sprzedaz_ze_strony_zapisuje_potwierdzenie_i_dziennik(klient, konto, csrf_sesji, ustawienia):
+    """Przycisk na stronie zapisuje zerową sprzedaż za rok bez sieci. Dowodem są wiersz i wpis dziennika."""
+    przed = liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_potwierdzona")
+    odp = klient.post(
+        "/profile-podatkowe/zerowa-sprzedaz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "z", "rok": "2026"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT rok FROM zerowa_sprzedaz_vat") == [(2026,)]
+    assert liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_potwierdzona") == przed + 1
+
+
+@pokrywa_mutacje("potwierdz_zerowa_sprzedaz_vat")
+def test_zerowa_sprzedaz_z_wpisem_sprzedazy_odmawia_bez_zapisu(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Raport kasy za 2026 r. (brutto 1230,00 zł) to wpis sprzedaży, więc zero za ten rok nie zostaje potwierdzone."""
+    baza_ksiegowa.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2026-05', 'RO/2026/0001', '2026-05-31', '23', '1230.00', '1000.00', "
+        "'230.00', '1000.00', '230.00')"
+    )
+    baza_ksiegowa.commit()
+    odp = klient.post(
+        "/profile-podatkowe/zerowa-sprzedaz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "o", "rok": "2026"},
+    )
+    assert "komunikat-blad" in odp.text
+    assert "wpisy sprzedaży" in odp.text
+    assert wiersze(ustawienia, "SELECT rok FROM zerowa_sprzedaz_vat") == []
+
+
+@pokrywa_mutacje("cofnij_zerowa_sprzedaz_vat")
+def test_cofnij_zerowa_sprzedaz_ze_strony_usuwa_wiersz_i_zostawia_wpis(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        "/profile-podatkowe/zerowa-sprzedaz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "z", "rok": "2026"},
+    )
+    przed = liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_cofnieta")
+    odp = klient.post(
+        "/profile-podatkowe/zerowa-sprzedaz/cofnij",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "c", "rok": "2026"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT rok FROM zerowa_sprzedaz_vat") == []
+    assert liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_cofnieta") == przed + 1
+
+
 def test_kurs_z_nieczytelnym_rokiem_to_400_i_nic_nie_jest_zlecane(klient, konto, csrf_sesji, ustawienia):
     odp = klient.post(
         "/profile-podatkowe/kurs",
@@ -348,6 +397,7 @@ def test_odczyt_podstawy_i_kursu_na_stronie(klient, konto, csrf_sesji, ustawieni
 
     podstawa = klient.get("/profile-podatkowe/podstawa-odczyt", params={"rok": "2027"})
     assert podstawa.status_code == 200
+    # Ręcznie: wpisane 120000,00 to zeznanie złożone w 2026 (za 2025), a zeznania złożonego w 2025 (za 2024) brak.
     assert (
         "Podstawa za 2027 r.: dochód z zeznania złożonego w 2026 r. (za 2025 r.) 120000.00 zł; dochód z zeznania złożonego w 2025 r. (za 2024 r.) brak wpisu." in podstawa.text
     )
@@ -447,15 +497,28 @@ def test_metoda_kasowa_nieistniejacego_okresu_ze_strony_to_odmowa(klient, konto,
     assert liczba_dziennika(ustawienia, "zawieszenie_przychody_kasowe") == 0
 
 
+def _formularz_powiazania_kontrahenta(klient):
+    """Token i opcje podmiotu powiązanego z HTML strony, nie z listy zapisanej w teście: wartości
+    wybierane przez użytkownika muszą być tymi, które strona faktycznie oferuje."""
+    strona = klient.get("/profile-podatkowe").text
+    akcja = "/profile-podatkowe/kontrahent-powiazany"
+    poczatek = strona.index(f'action="{akcja}"')
+    forma = strona[poczatek : strona.index("</form>", poczatek)]
+    opcje = [wartosc for wartosc in re.findall(r'<option value="([^"]*)"', forma) if wartosc]
+    return token_formularza(strona, akcja), opcje
+
+
 @pokrywa_mutacje("ustaw_podmiot_powiazany_kontrahenta")
 def test_podmiot_powiazany_kontrahenta_ze_strony_zapisuje_odpowiedz_i_dziennik(
     klient, konto, csrf_sesji, ustawienia
 ):
     """Art. 23m ust. 1 pkt 4 PIT: odpowiedź o powiązaniu kontrahenta trafia do tabeli pod kodem
     kraju i NIP jak w KPiR i do dziennika. Powtórka tym samym tokenem nie dubluje zapisu."""
+    token, opcje = _formularz_powiazania_kontrahenta(klient)
+    assert "tak" in opcje and "nie" in opcje
     dane = {
         "csrf": csrf_sesji,
-        "token_operacji": operacje.nowy_token(),
+        "token_operacji": token,
         "identyfikator": "pl1234567890",
         "podmiot_powiazany": "tak",
     }
@@ -475,11 +538,12 @@ def test_podmiot_powiazany_kontrahenta_ze_strony_zapisuje_odpowiedz_i_dziennik(
 def test_podmiot_powiazany_bez_tak_albo_nie_to_odmowa(
     klient, konto, csrf_sesji, ustawienia, podmiot_powiazany, komunikat
 ):
+    token, _ = _formularz_powiazania_kontrahenta(klient)
     odp = klient.post(
         "/profile-podatkowe/kontrahent-powiazany",
         data={
             "csrf": csrf_sesji,
-            "token_operacji": operacje.nowy_token(),
+            "token_operacji": token,
             "identyfikator": "PL1234567890",
             "podmiot_powiazany": podmiot_powiazany,
         },
@@ -503,7 +567,7 @@ _POSTEPOWANIE = {
 def test_kontrola_ze_strony_zapisuje_wiersz_slad_i_pokazuje_ja_na_stronie(klient, konto, csrf_sesji, ustawienia):
     """Art. 81b § 1 pkt 1 Ordynacji: wpis kontroli zostaje w tabeli i w dzienniku, a strona go pokazuje."""
     odp = klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE},
     )
     assert odp.status_code == 200 and "Zapisano kontrolę albo postępowanie nr 1." in odp.text
@@ -512,14 +576,14 @@ def test_kontrola_ze_strony_zapisuje_wiersz_slad_i_pokazuje_ja_na_stronie(klient
         "SELECT rodzaj, podatek, okres_od, okres_do, data_wszczecia FROM postepowanie_podatkowe",
     ) == [("kontrola", "VAT", "2026-09", "2026-09", "2027-03-01")]
     assert liczba_dziennika(ustawienia, "postepowanie_dodane") == 1
-    assert "Urząd Skarbowy testowy" in klient.get("/profile-podatkowe").text
+    assert "Urząd Skarbowy testowy" in klient.get("/postepowania-podatkowe").text
 
 
 @pokrywa_mutacje("zapisz_postepowanie_podatkowe")
 def test_postepowanie_z_zlym_formatem_daty_odmawia_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
     dane = {**_POSTEPOWANIE, "data_wszczecia": "1.03.2027"}
     odp = klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), **dane},
     )
     assert odp.status_code == 200 and "komunikat-blad" in odp.text
@@ -529,11 +593,11 @@ def test_postepowanie_z_zlym_formatem_daty_odmawia_bez_wiersza(klient, konto, cs
 @pokrywa_mutacje("zakoncz_postepowanie_podatkowe")
 def test_zakonczenie_ze_strony_zapisuje_date_i_slad(klient, konto, csrf_sesji, ustawienia):
     klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE},
     )
     odp = klient.post(
-        "/profile-podatkowe/postepowanie/zakoncz",
+        "/postepowania-podatkowe/zakoncz",
         data={
             "csrf": csrf_sesji,
             "token_operacji": operacje.nowy_token(),
@@ -547,14 +611,44 @@ def test_zakonczenie_ze_strony_zapisuje_date_i_slad(klient, konto, csrf_sesji, u
     assert liczba_dziennika(ustawienia, "postepowanie_zakonczone") == 1
 
 
+@pokrywa_mutacje("anuluj_zakonczenie_postepowania")
+def test_anulowanie_zakonczenia_ze_strony_cofa_date_i_zapisuje_slad(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        "/postepowania-podatkowe/dodaj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE, "rodzaj": "postepowanie"},
+    )
+    klient.post(
+        "/postepowania-podatkowe/zakoncz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "wpis_id": "1",
+            "data_zakonczenia": "2027-04-30",
+            "decyzja": "tak",
+        },
+    )
+    odp = klient.post(
+        "/postepowania-podatkowe/anuluj-zakonczenie",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "wpis_id": "1",
+            "powod": "zaznaczona decyzja, a postępowanie umorzono",
+        },
+    )
+    assert odp.status_code == 200 and "Anulowano zakończenie wpisu nr 1. Wpis znów trwa." in odp.text
+    assert wiersze(ustawienia, "SELECT data_zakonczenia, decyzja FROM postepowanie_podatkowe") == [(None, 0)]
+    assert liczba_dziennika(ustawienia, "postepowanie_zakonczenie_anulowane") == 1
+
+
 @pokrywa_mutacje("zakoncz_postepowanie_podatkowe")
 def test_zakonczenie_bez_odpowiedzi_o_decyzji_odmawia_bez_zmiany(klient, konto, csrf_sesji, ustawienia):
     klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE},
     )
     odp = klient.post(
-        "/profile-podatkowe/postepowanie/zakoncz",
+        "/postepowania-podatkowe/zakoncz",
         data={
             "csrf": csrf_sesji,
             "token_operacji": operacje.nowy_token(),
@@ -589,11 +683,11 @@ def test_zawieszenie_najkrotsze_dni_na_stronie_z_rejestru(klient, konto, csrf_se
 def test_doreczenie_119g_ze_strony_zapisuje_date_i_slad(klient, konto, csrf_sesji, ustawienia):
     """Art. 81b § 1a: data doręczenia zawiadomienia z art. 200 § 3 zapisuje się na stronie i w dzienniku."""
     klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE, "rodzaj": "postepowanie_119g"},
     )
     odp = klient.post(
-        "/profile-podatkowe/postepowanie/doreczenie",
+        "/postepowania-podatkowe/doreczenie",
         data={
             "csrf": csrf_sesji,
             "token_operacji": operacje.nowy_token(),
@@ -610,27 +704,347 @@ def test_doreczenie_119g_ze_strony_zapisuje_date_i_slad(klient, konto, csrf_sesj
 def test_formularz_doreczenia_pokazuje_sie_tylko_dla_119g_bez_daty(klient, konto, csrf_sesji, ustawienia):
     etykieta = "Wpis z art. 119g bez daty doręczenia"
     klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE},
     )
-    assert etykieta not in klient.get("/profile-podatkowe").text
+    assert etykieta not in klient.get("/postepowania-podatkowe").text
     klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), **_POSTEPOWANIE, "rodzaj": "postepowanie_119g"},
     )
-    strona = klient.get("/profile-podatkowe").text
+    strona = klient.get("/postepowania-podatkowe").text
     assert etykieta in strona
 
 
 @pokrywa_mutacje("zapisz_doreczenie_postepowania")
 def test_doreczenie_z_zlym_formatem_daty_odmawia_bez_zapisu(klient, konto, csrf_sesji, ustawienia):
     klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE, "rodzaj": "postepowanie_119g"},
     )
     odp = klient.post(
-        "/profile-podatkowe/postepowanie/doreczenie",
+        "/postepowania-podatkowe/doreczenie",
         data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1", "data_doreczenia": "10.03.2027"},
     )
     assert odp.status_code == 200 and "komunikat-blad" in odp.text
     assert wiersze(ustawienia, "SELECT data_doreczenia_zawiadomienia FROM postepowanie_podatkowe") == [(None,)]
+
+
+@pokrywa_mutacje("zapisz_zawieszenie")
+def test_strona_profili_przyjmuje_urlop_pracownika_w_zawieszeniu(klient, csrf_sesji, ustawienia, monkeypatch):
+    """Drugi formularz zawieszenia na stronie profili ma pole „Urlopy pracowników”, jak okno Skrzynki i CLI.
+    Pracownica na urlopie wychowawczym (art. 22 ust. 2 Prawa przedsiębiorców) nie blokuje zawieszenia JDG.
+    Bez pola ta sama wartość kończyła się odmową z numerem umowy. Umowa z kartoteki to fikcyjna."""
+    from datetime import date
+    from types import SimpleNamespace
+
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    umowa = SimpleNamespace(
+        id=1,
+        imie="Anna",
+        nazwisko="Testowa",
+        rodzaj="umowa_o_prace",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+    )
+    monkeypatch.setattr(place_kartoteka, "lista_umow", lambda _conn: [umowa])
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "od": "2027-02-01",
+        "do": "2027-03-31",
+        "podstawa": "wniosek testowy",
+        "urlopy": "1=wychowawczy",
+    }
+    odp = klient.post("/profile-podatkowe/zawieszenie", data=dane)
+    assert odp.status_code == 200 and "Zapisano zawieszenie" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-03-31")]
+
+
+@pokrywa_mutacje("zapisz_zawieszenie")
+def test_strona_profili_bez_urlopu_pracownika_odmawia_z_numerem_umowy(klient, csrf_sesji, ustawienia, monkeypatch):
+    from datetime import date
+    from types import SimpleNamespace
+
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    umowa = SimpleNamespace(
+        id=1,
+        imie="Anna",
+        nazwisko="Testowa",
+        rodzaj="umowa_o_prace",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+    )
+    monkeypatch.setattr(place_kartoteka, "lista_umow", lambda _conn: [umowa])
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "od": "2027-02-01",
+        "do": "2027-03-31",
+        "podstawa": "wniosek testowy",
+    }
+    odp = klient.post("/profile-podatkowe/zawieszenie", data=dane)
+    assert "nr 1 Anna Testowa" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == []
+
+
+@pokrywa_mutacje("wznow_zawieszenie")
+def test_strona_profili_wznawia_zawieszenie_dniem_przed_wznowieniem(klient, csrf_sesji, ustawienia):
+    """„Wznów wybrany okres” na stronie profili woła tę samą usługę co CLI `podatki zawieszenie wznow`. Okres
+    1.02-30.06.2027 wznowiony 1.04.2027 kończy się 31.03.2027 (59 dni, ponad minimum 30). Odpowiedź o odmowie
+    z tej samej usługi zostaje w komunikacie, a tu jej nie ma, więc wiersz ma nowy koniec."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "od": "2027-02-01", "do": "2027-06-30", "podstawa": "wniosek testowy"}
+    assert klient.post("/profile-podatkowe/zawieszenie", data=dane).status_code == 200
+    numer = wiersze(ustawienia, "SELECT id FROM okres_zawieszenia")[0][0]
+    odp = klient.post(
+        "/profile-podatkowe/zawieszenie/wznow",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "zawieszenie_id": str(numer),
+            "data_wznowienia": "2027-04-01",
+        },
+    )
+    assert odp.status_code == 200 and "Wznowiono działalność" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-03-31")]
+
+
+@pokrywa_mutacje("wznow_zawieszenie")
+def test_odmowa_wznowienia_zwalnia_token_do_poprawionej_daty(klient, csrf_sesji, ustawienia):
+    """Wznowienie 10.02.2027 skróciłoby zawieszenie od 1.02.2027 do 9 dni (minimum 30), więc jest odmową bez zmiany.
+    Poprawiona data z tym samym tokenem zapisuje koniec, a nie oddaje starej odmowy."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "od": "2027-02-01", "do": "2027-06-30", "podstawa": "wniosek testowy"}
+    assert klient.post("/profile-podatkowe/zawieszenie", data=dane).status_code == 200
+    numer = wiersze(ustawienia, "SELECT id FROM okres_zawieszenia")[0][0]
+    dane = {"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "zawieszenie_id": str(numer)}
+
+    odp = klient.post("/profile-podatkowe/zawieszenie/wznow", data={**dane, "data_wznowienia": "2027-02-10"})
+    assert "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-06-30")]
+
+    odp = klient.post("/profile-podatkowe/zawieszenie/wznow", data={**dane, "data_wznowienia": "2027-04-01"})
+    assert "Wznowiono działalność" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-03-31")]
+
+
+@pokrywa_mutacje("zapisz_profil_podatkowy")
+def test_odmowa_dodania_zwalnia_token_do_poprawionego_zapisu(klient, konto, csrf_sesji, ustawienia):
+    """Zwolniony bez odpowiedzi o art. 113 ust. 13 jest odmową bez zapisu, więc token wraca do użycia:
+    poprawiony formularz z tym samym tokenem zapisuje profil. Przed poprawką ten sam token dawał tę
+    samą odmowę ("nic nie zapisano drugi raz"), a dane się nie zapisywały."""
+    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", status_vat="zwolniony")
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, PROFILE) == []
+
+    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", status_vat="niezarejestrowany")
+    assert "Zapisano profil podatkowy" in odp.text
+    assert wiersze(ustawienia, PROFILE) == [("2026-01-01", None, "liniowy")]
+
+
+@pokrywa_mutacje("zapisz_profil_podatkowy")
+def test_sukces_dodania_przeladowuje_strone(klient, konto, csrf_sesji, ustawienia):
+    """Po udanym zapisie strona się przeładowuje (HX-Refresh). Kolejne wysłanie z innymi danymi tym samym
+    tokenem jest nowym zapisem (skrót danych w kluczu operacji)."""
+    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
+    assert odp.status_code == 200 and odp.headers.get("HX-Refresh") == "true"
+    assert wiersze(ustawienia, PROFILE) == [("2026-01-01", None, "liniowy")]
+
+
+@pokrywa_mutacje("zaplanuj_zmiane_profilu_podatkowego")
+def test_wybor_profilu_do_metody_kasowej_nie_zaznacza_najnowszego(klient, konto, csrf_sesji, ustawienia):
+    """Siedem profili to lista na select, nie na przełączniki. Bez pustej opcji przeglądarka
+    wybierze pierwszy wiersz, czyli najnowszy (może przyszły) profil. Pusta opcja zostaje zaznaczona
+    w formularzu metody kasowej, w formularzu historii i w formularzu korekty."""
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
+    for dzien in ("2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01", "2026-07-01"):
+        odp = _post(
+            klient, csrf_sesji, "/profile-podatkowe/zaplanuj", token=operacje.nowy_token(),
+            obowiazuje_od=dzien, forma_opodatkowania="skala",
+        )
+        assert "Zaplanowano zmianę profilu" in odp.text
+    strona = klient.get("/profile-podatkowe").text
+    # Każdy z trzech formularzy z listą profili ma własną pustą opcję. Sprawdzamy je osobno, bo liczba
+    # na całej stronie rośnie wraz z każdym nowym formularzem z listą profili.
+    for akcja in ("/profile-podatkowe/historia", "/profile-podatkowe/popraw", "/profile-podatkowe/metoda-kasowa"):
+        formularz = re.search(rf'<form[^>]*action="{re.escape(akcja)}"[^>]*>(.*?)</form>', strona, re.S)
+        assert formularz is not None, akcja
+        assert formularz.group(1).count('value="" selected>— wybierz profil —</option>') == 1, akcja
+
+
+@pokrywa_mutacje("popraw_profil_podatkowy")
+def test_popraw_zmienia_profil_w_miejscu_i_zapisuje_dziennik(klient, konto, csrf_sesji, ustawienia):
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
+    (pid,) = wiersze(ustawienia, "SELECT id FROM profil_podatkowy")[0]
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/profile-podatkowe/popraw",
+        token=TOKEN + "p",
+        profil_id=str(pid),
+        forma_opodatkowania="skala",
+    )
+    assert odp.status_code == 200 and "Poprawiono profil nr" in odp.text
+    # Jeden wiersz, ten sam okres (od 2026-01-01, otwarty), zmieniona tylko forma.
+    assert wiersze(ustawienia, PROFILE) == [("2026-01-01", None, "skala")]
+    assert liczba_dziennika(ustawienia, "profil_podatkowy_poprawiony") == 1
+
+
+def test_daty_o_skutku_prawnym_sa_puste_i_wymagane(klient, konto, csrf_sesji, ustawienia):
+    """Data doręczenia, wszczęcia i zakończenia, początek zawieszenia i początek profilu startują puste.
+    Wstępnie wpisany dzisiejszy dzień liczyłby 14-dniowy termin korekty od dziś, a nie od doręczenia."""
+    klient.post(
+        "/postepowania-podatkowe/dodaj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE, "rodzaj": "postepowanie_119g"},
+    )
+    strony = klient.get("/profile-podatkowe").text + klient.get("/postepowania-podatkowe").text
+    # Tylko formularze POST: pole „Widok na dzień” jest w filtrze GET i ma wpisaną dzisiejszą datę z zapytania.
+    formularze = re.findall(r'<form method="post".*?</form>', strony, re.S)
+    daty = [
+        tag
+        for formularz in formularze
+        for tag in re.findall(r'<input type="date"[^>]*>', formularz)
+        if 'name="do"' not in tag
+    ]
+    assert {re.search(r'name="(\w+)"', tag).group(1) for tag in daty} == {
+        "obowiazuje_od", "od", "data_wszczecia", "data_zakonczenia", "data_doreczenia",
+    }
+    assert all('value=""' in tag and " required" in tag for tag in daty)
+
+
+def test_konflikt_tokenu_kursu_daje_nowy_token_i_poprawione_wyslanie_zleca(klient, konto, csrf_sesji, ustawienia):
+    """Ten sam token z innym rokiem to konflikt kolejki (409). Odpowiedź niesie nowy token (hx-swap-oob), więc
+    poprawione wysłanie zleca drugie zadanie. Przed poprawką formularz został z tym samym tokenem i każde
+    kolejne wysłanie wracało ten sam konflikt."""
+    token = TOKEN + "k"
+    odp = klient.post("/profile-podatkowe/kurs", data={"csrf": csrf_sesji, "token_operacji": token, "rok": "2027"})
+    assert odp.status_code == 200
+    odp = klient.post("/profile-podatkowe/kurs", data={"csrf": csrf_sesji, "token_operacji": token, "rok": "2026"})
+    assert odp.status_code == 409
+    nowy = re.search(r'id="tok-wynik-kurs" name="token_operacji" value="([^"]+)" hx-swap-oob', odp.text)
+    assert nowy is not None and nowy.group(1) != token
+
+    odp = klient.post(
+        "/profile-podatkowe/kurs", data={"csrf": csrf_sesji, "token_operacji": nowy.group(1), "rok": "2026"}
+    )
+    assert odp.status_code == 200
+    assert [json.loads(p) for (p,) in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan ORDER BY id")] == [
+        {"rok": 2027}, {"rok": 2026},
+    ]
+
+
+@pokrywa_mutacje("zapisz_profil_podatkowy")
+def test_ostrzezenie_z_dodania_nie_przeladowuje_strony_i_zostaje_na_ekranie(klient, konto, csrf_sesji, ustawienia):
+    """Ostrzeżenie z zapisu (nazwa urzędu niezgodna z wykazem) idzie w odpowiedzi i zostaje na ekranie.
+    `HX-Refresh` przprzeładowałby stronę, zanim ktokolwiek je przeczyta, więc go nie ma. Formularz zostaje przy
+    tym samym tokenie, a link „Odśwież widok” zostaje."""
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/dodaj", obowiazuje_od="2026-09-01", nazwa_urzedu="Nie ten urząd"
+    )
+    assert odp.status_code == 200 and "Zapisano profil podatkowy" in odp.text
+    assert "jest w wykazie jako" in odp.text
+    assert odp.headers.get("HX-Refresh") is None
+    assert 'name="token_operacji"' not in odp.text
+    assert "Odśwież widok" in odp.text
+
+
+@pokrywa_mutacje("zaplanuj_zmiane_profilu_podatkowego")
+def test_ostrzezenie_z_zaplanowania_nie_przeladowuje_strony(klient, konto, csrf_sesji, ustawienia):
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/zaplanuj", token=operacje.nowy_token(),
+        obowiazuje_od="2026-09-01", nazwa_urzedu="Nie ten urząd",
+    )
+    assert "Zaplanowano zmianę profilu" in odp.text and "jest w wykazie jako" in odp.text
+    assert odp.headers.get("HX-Refresh") is None
+
+
+@pokrywa_mutacje("popraw_profil_podatkowy")
+def test_ostrzezenie_z_poprawienia_nie_przeladowuje_strony(klient, konto, csrf_sesji, ustawienia):
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", obowiazuje_od="2026-09-01")
+    (pid,) = wiersze(ustawienia, "SELECT id FROM profil_podatkowy")[0]
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        profil_id=str(pid), forma_opodatkowania="skala", nazwa_urzedu="Nie ten urząd",
+    )
+    assert "Poprawiono profil nr" in odp.text and "jest w wykazie jako" in odp.text
+    assert odp.headers.get("HX-Refresh") is None
+
+
+@pokrywa_mutacje("popraw_profil_podatkowy")
+def test_popraw_na_inny_sposob_niz_sasiad_pokazuje_ostrzezenie_i_znika_po_poprawieniu_drugiego(klient, konto, csrf_sesji, ustawienia):
+    """Dwa profile roku 2026 na „uproszczone”: korekta drugiego na miesięczne przechodzi z ostrzeżeniem, które nazywa
+    pierwszy profil, a korekta pierwszego już nie ma ostrzeżenia. Przed poprawką korekta drugiego była odmową."""
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", zaliczki_sposob="uproszczone")
+    _post(
+        klient, csrf_sesji, "/profile-podatkowe/zaplanuj", token=operacje.nowy_token(),
+        obowiazuje_od="2026-07-01", zaliczki_sposob="uproszczone",
+    )
+    pierwszy, drugi = [r[0] for r in wiersze(ustawienia, "SELECT id FROM profil_podatkowy ORDER BY obowiazuje_od")]
+
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        profil_id=str(drugi), zaliczki_sposob="miesieczne",
+    )
+    assert "Poprawiono profil nr" in odp.text
+    assert "profil nr 1 od 2026-01-01 do 2026-06-30" in odp.text
+    assert "program odmówi zaliczek i PIT-36L za ten rok" in odp.text
+
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        profil_id=str(pierwszy), zaliczki_sposob="miesieczne",
+    )
+    assert "Poprawiono profil nr" in odp.text
+    assert "program odmówi" not in odp.text
+
+
+@pokrywa_mutacje("popraw_profil_podatkowy")
+def test_popraw_ze_strony_pokazuje_zapisane_wartosci_i_czysci_nip_tylko_jawnie(klient, konto, csrf_sesji, ustawienia):
+    """Na stronie wybór profilu pokazuje zapisane NIP i metodę kasową, pusta metoda w korekcie
+    zostawia zapisaną odpowiedź, a NIP znika dopiero po zaznaczeniu „Wyczyść NIP urzędu”."""
+    _post(
+        klient, csrf_sesji, "/profile-podatkowe/dodaj", czestotliwosc_jpk="kwartalna",
+        status_vat="niezarejestrowany", metoda_kasowa="", nip_urzedu="1234567890",
+    )
+    (pid,) = wiersze(ustawienia, "SELECT id FROM profil_podatkowy")[0]
+    assert "NIP urzędu: 1234567890" in klient.get("/profile-podatkowe").text
+
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        profil_id=str(pid), status_vat="czynny", czestotliwosc_jpk="kwartalna", metoda_kasowa="tak",
+    )
+    assert "Poprawiono profil nr" in odp.text
+    assert wiersze(ustawienia, "SELECT nip_urzedu, metoda_kasowa FROM profil_podatkowy") == [("1234567890", 1)]
+
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        profil_id=str(pid), status_vat="czynny", czestotliwosc_jpk="kwartalna", metoda_kasowa="", wyczysc_nip="tak",
+    )
+    assert "Poprawiono profil nr" in odp.text
+    assert wiersze(ustawienia, "SELECT nip_urzedu, metoda_kasowa FROM profil_podatkowy") == [(None, 1)]
+
+
+def test_formularz_dodania_profilu_ma_wplaty_ryczaltu_miesieczne_zaznaczone(klient, konto, csrf_sesji, ustawienia):
+    """Wpłaty ryczałtu w formularzu dodania profilu mają zaznaczone „miesięcznie” (art. 21 ust. 1 ustawy o PIT),
+    tak jak okno i CLI. To jedyne zaznaczenie tego pola na stronie: formularze zmiany i korekty mają pustą
+    opcję „bez zmian”, a pozostałe wybory dodania nie mają domyślnej odpowiedzi."""
+    strona = klient.get("/profile-podatkowe").text
+    zaznaczone = re.findall(r'name="wplaty_ryczaltu" value="(\w+)"[^>]* checked', strona)
+    assert zaznaczone == ["miesieczna"]
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_postepowanie_na_obu_torach_zapisuje_wiersz_i_pokazuje_go(klient, konto, csrf_sesji, ustawienia, forma_prawna):
+    """Art. 81b Ordynacji dotyczy każdej formy: spółka z o.o. wpisuje kontrolę VAT na ekranie postępowań.
+    Przed poprawką ekran był tylko na torze KPiR, więc spółka dostawała 404 i nie miała skąd wpisać kontroli."""
+    assert klient.get("/postepowania-podatkowe").status_code == 200
+    odp = klient.post(
+        "/postepowania-podatkowe/dodaj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE},
+    )
+    assert odp.status_code == 200 and "Zapisano kontrolę albo postępowanie nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT podatek, organ FROM postepowanie_podatkowe") == [
+        ("VAT", "Urząd Skarbowy testowy")
+    ]
+    assert "Urząd Skarbowy testowy" in klient.get("/postepowania-podatkowe").text

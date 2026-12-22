@@ -34,6 +34,15 @@ TOKEN_2 = "b" * 32
 
 
 @pytest.fixture(autouse=True)
+def _nazwa_skrocona_jdg(podmiot_web: Path) -> None:
+    """II.p6 DRA właściciela bierze nazwę skróconą z `[zus]` (poradnik ZUS DRA). Bez niej DRA nie powstaje."""
+    tekst = podmiot_web.read_bytes().decode("utf-8")
+    if "nazwa_skrocona_platnika" not in tekst:
+        tekst += '\n[zus]\nnazwa_skrocona_platnika = "Testowa JDG"\n'
+    podmiot_web.write_bytes(tekst.encode("utf-8"))
+
+
+@pytest.fixture(autouse=True)
 def _data_urodzenia_z_peselu(podmiot_web: Path) -> None:
     """Data urodzenia zgodna z PESEL-em testowym (generator sprawdza je razem).
     Osobna nazwa zamiast nadpisania `podmiot_web`: drugie nadpisanie w module
@@ -44,7 +53,9 @@ def _data_urodzenia_z_peselu(podmiot_web: Path) -> None:
     podmiot_web.write_bytes(tekst.encode("utf-8"))
 
 
-def _platnik(conn, *, kod_tytulu: str = "05 10 00", od: date = date(2026, 1, 1)) -> None:
+def _platnik(
+    conn, *, kod_tytulu: str = "05 10 00", od: date = date(2026, 1, 1), zakres: tuple[str, ...] = ("zdrowotne",)
+) -> None:
     """Okres od rozpoczęcia działalności z configu: składka zdrowotna liczy dochód narastająco od tego dnia,
     więc miesiąc bez tytułu ubezpieczenia odmawia."""
     oznacz_profil_vat(conn)
@@ -58,7 +69,7 @@ def _platnik(conn, *, kod_tytulu: str = "05 10 00", od: date = date(2026, 1, 1))
         obowiazuje_od=od,
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
-        zakres_skladek=("zdrowotne",),
+        zakres_skladek=zakres,
         podstawa_deklarowana=None,
     )
     podatki_ubezpieczenie.zapisz_podstawe_etatu(
@@ -375,7 +386,7 @@ def test_korekta_bez_zlozonej_deklaracji_to_409_bez_pliku(klient, csrf_sesji, us
 
 
 def test_korekta_zlozonej_dra_numer_02_i_zmiana_bez_korekty_odmowa(
-    podmiot_web, baza_ksiegowa, ustawienia, capsys, tmp_path
+    podmiot_web, baza_ksiegowa, ustawienia, capsys
 ):
     from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
     from eliczydlo.zus import kedu
@@ -383,10 +394,11 @@ def test_korekta_zlozonej_dra_numer_02_i_zmiana_bez_korekty_odmowa(
     _platnik(baza_ksiegowa)
     kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "dra-kedu", "--okres", OKRES)
     assert kod == 0, wyjscie
-    # Rejestr dostaje kopię pierwszej deklaracji z dopisanym komentarzem po korzeniu: skrót zgodny z tym, co
-    # złożono, nie z dzisiejszym wygenerowaniem, czyli dane zmieniły się po złożeniu.
-    zlozona = tmp_path / "zlozona-01.xml"
-    zlozona.write_bytes(_plik_numer(ustawienia.cfg, 1).read_bytes() + b"<!-- kopia zlozona -->")
+    # Program czyta datę wypełnienia (XIII p1) tylko z pliku na dysku, którego SHA-256 jest w rejestrze, więc złożona
+    # kopia pierwszej deklaracji zostaje na dysku pod numerem 01. Ma dopisany komentarz po korzeniu: skrót zgodny z tym,
+    # co złożono, nie z dzisiejszym wygenerowaniem, czyli dane zmieniły się po złożeniu.
+    zlozona = _plik_numer(ustawienia.cfg, 1)
+    zlozona.write_bytes(zlozona.read_bytes() + b"<!-- kopia zlozona -->")
     kod, wyjscie = uruchom_cli(
         podmiot_web, capsys, "zlozenia", "dodaj", "--kanal", "zus_dra", "--rodzaj", "ZUS DRA",
         "--okres", OKRES, "--zlozono", "2026-10-15", "--plik-zlozony", str(zlozona),
@@ -421,11 +433,12 @@ def test_korekta_zlozonej_dra_numer_02_i_zmiana_bez_korekty_odmowa(
     assert not _plik_numer(ustawienia.cfg, 3).exists()
 
 
-# --- zgłoszenia ZUS z kartoteki (ZUA, ZWUA, ZPA) jako pliki KEDU w dane/eksport ---
+# --- zgłoszenia ZUS z kartoteki (ZUA, ZWUA) jako pliki KEDU w dane/eksport ---
 
 
 def test_zgloszenie_zua_wlasciciela_z_okresu_i_termin_7_dni(podmiot_web, baza_ksiegowa, ustawienia, capsys):
-    _platnik(baza_ksiegowa, od=date(2026, 7, 14))
+    # Właściciel ze składkami społecznymi zgłasza się ZUA; sama zdrowotna dałaby ZZA.
+    _platnik(baza_ksiegowa, od=date(2026, 7, 14), zakres=("emerytalne", "rentowe", "wypadkowe", "zdrowotne"))
     baza_ksiegowa.execute(SQL_DANE_OSOBY)
     baza_ksiegowa.commit()
 
@@ -435,7 +448,7 @@ def test_zgloszenie_zua_wlasciciela_z_okresu_i_termin_7_dni(podmiot_web, baza_ks
     # Okres od 14.07.2026: termin 7 dni bez przesunięcia na dzień roboczy (21.07.2026 to wtorek).
     assert "ZUA (KEDU 5.7)" in wyjscie and "kod tytułu 05 10 00" in wyjscie
     assert "termin zgłoszenia: 2026-07-21" in wyjscie
-    plik = ustawienia.cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14.xml"
+    plik = ustawienia.cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14-051000.xml"
     assert plik.is_file() and f"SHA-256: {hashlib.sha256(plik.read_bytes()).hexdigest()}" in wyjscie
     _bez_danych_osobowych(wyjscie)
 
@@ -459,13 +472,10 @@ def test_wyrejestrowanie_zwua_z_ostatniego_dnia_tytulu_i_termin(podmiot_web, baz
     # Wyrejestrowanie z 1.01.2027; ostatni dzień tytułu 31.12.2026 plus 7 dni.
     assert kod == 0, wyjscie
     assert "data: 2027-01-01" in wyjscie and "termin zgłoszenia: 2027-01-07" in wyjscie
-    assert (ustawienia.cfg.sciezka("eksport") / "ZWUA-wlasciciel-2027-01-01.xml").is_file()
+    assert (ustawienia.cfg.sciezka("eksport") / "ZWUA-wlasciciel-2027-01-01-051000.xml").is_file()
 
 
 def test_zgloszenie_platnika_zpa_odmawia_wskazaniem_nip8(podmiot_web, capsys):
-    kod, wyjscie = uruchom_cli(
-        podmiot_web, capsys, "zus", "zgloszenie-platnika", "--data-wpisu", "2027-03-01",
-        "--organ", "Sąd Rejonowy", "--data-skladek", "2027-03-01",
-    )
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "zgloszenie-platnika")
 
     assert kod == 1 and "NIP-8" in wyjscie and "Plik ZPA NIE powstał" in wyjscie

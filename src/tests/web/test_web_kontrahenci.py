@@ -31,6 +31,7 @@ from eliczydlo.worker import petla
 from tests.conftest import kontekst_testowy
 from tests.web.dane_faktur import TOKEN, liczba, wiersz, wiersze, wstaw_fakture_zakupu
 from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import bez_nowego_tokenu
 
 DWA_TORY = pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
 
@@ -136,6 +137,31 @@ def test_sprawdz_nip_zleca_zadanie_jeden_raz_na_token(klient, csrf_sesji, ustawi
     assert [(t, r, s) for t, r, s, _ in zadania] == [(TOKEN, "kontrahent_sprawdz", "oczekuje")]
     assert json.loads(zadania[0][3]) == {"nip": "1122003046", "na_dzien": "2026-10-01"}
     assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kolejka_zlecono'") == przed + 1
+
+
+@pokrywa_mutacje("sprawdz_kontrahenta")
+@DWA_TORY
+def test_sprawdz_nip_z_kreatora_idzie_na_date_sprzedazy(klient, csrf_sesji, ustawienia, forma_prawna):
+    """E068: kreator faktury wysyła datę sprzedaży, a status nabywcy liczy się na ten dzień (art. 21 ust. 1
+    ustawy o VAT). Przed poprawką strona zawsze pytała o dziś (2026-10-01), więc wczorajszy status nie trafiał pod swój dzień."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "nip": "1122003046", "data_sprzedazy": "2026-09-30"}
+
+    odp = klient.post("/kontrahenci/sprawdz-nip", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    assert [json.loads(p) for (p,) in zadania] == [{"nip": "1122003046", "na_dzien": "2026-09-30"}]
+
+
+def test_sprawdz_nip_z_kreatora_z_data_przyszla_odmawia_bez_zadania(klient, csrf_sesji, ustawienia):
+    """E068: wykaz nie podaje stanu na dzień przyszły, więc strona nie zleca zadania i mówi, kiedy sprawdzić."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "nip": "1122003046", "data_sprzedazy": "2026-10-02"}
+
+    odp = klient.post("/kontrahenci/sprawdz-nip", data=dane)
+
+    assert odp.status_code == 400
+    assert "w przyszłości" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
 def test_sprawdz_nip_bez_nip_to_400_i_nic_w_kolejce(klient, csrf_sesji, ustawienia):
@@ -454,6 +480,45 @@ def test_komunikat_kosztu_na_stronie_to_tekst_adaptera(klient, csrf_sesji, baza_
     )
     assert koszt.tekst.splitlines()[0] in odp.text
     assert klient.get("/kontrahenci/komunikat-kosztu", params={"faktura_zakupu_id": "999"}).status_code == 404
+
+
+@pokrywa_mutacje("zapisz_zaplate_bez_rachunku")
+@DWA_TORY
+def test_zaplata_bez_rachunku_bez_przeladowania_daje_komunikat_bez_nowego_tokenu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    # Komunikat kosztu jest tylko w tej odpowiedzi, więc widok się nie przeładuje. Formularz zostaje przy tym
+    # samym tokenie: kolejny zapis z innym wyborem faktury to nowy zapis (skrót danych).
+    _zasiej(baza_ksiegowa)
+
+    odp = klient.post(
+        "/kontrahenci/zaplata-bez-rachunku",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu_id": "7",
+            "data_zaplaty": "2026-10-05",
+            "kwota": "24600,00",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert _KOMUNIKAT_ZAPLATY in odp.text
+    bez_nowego_tokenu(odp.text)
+
+
+def test_komunikat_kosztu_bez_przeladowania_na_stronie(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    _zasiej(baza_ksiegowa)
+
+    odp = klient.get("/kontrahenci/komunikat-kosztu", params={"faktura_zakupu_id": "7"})
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    koszt = polecenia.komunikat_kosztu_faktury(
+        ustawienia.cfg, baza_ksiegowa, 7, kontekst=kontekst_testowy("komunikat kosztu bez przeładowania")
+    )
+    assert koszt.tekst.splitlines()[0] in odp.text
 
 
 def test_zapisy_zaplaty_poza_lista_albo_z_zlym_polem_to_odmowa_bez_wiersza(klient, csrf_sesji, baza_ksiegowa, ustawienia):

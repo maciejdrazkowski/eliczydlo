@@ -17,7 +17,7 @@
   <p>Import usług od zagranicznego usługodawcy (dostawa towaru bez siedziby w Polsce, z odwrotnym obciążeniem, idzie tym samym formularzem po zaznaczeniu art. 17): koszt w KPiR w złotych po kursie NBP, podatek należny i naliczony po stawce podstawowej z rejestru reguł (na dzień obowiązku) w rejestrze VAT i JPK_V7M. Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty: od niego zależy miesiąc JPK i kurs VAT, a kurs kosztu PIT bierze się z dnia przed wystawieniem. Żadne pole nie ma wartości domyślnej poza kolumną kosztu.</p>
   <form method="post" action="/faktury-zakup/zagraniczna" hx-post="/faktury-zakup/zagraniczna" hx-target="#wynik-zagraniczna">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-zagraniczna" name="token_operacji" value="{{ token_zagraniczna }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zagraniczna }}">
     <input type="hidden" name="token_kurs_nbp" value="{{ token_kurs_nbp }}">
     <label for="z_numer">Numer faktury</label>
     <input type="text" id="z_numer" name="numer_faktury" required>
@@ -27,12 +27,13 @@
     <input type="text" id="z_kraj" name="kraj_dostawcy" required>
     <label for="z_nr_vat">Numer VAT usługodawcy</label>
     <input type="text" id="z_nr_vat" name="nr_vat_dostawcy" placeholder="np. IE1234567T" required>
-    <label for="z_adres">Adres usługodawcy (K_5B w JPK_PKPiR; bez niego JPK odmówi wiersza)</label>
+    <label for="z_adres">Adres usługodawcy (K_5B w JPK_PKPiR; przy imporcie usług bez niego JPK odmówi wiersza, przy art. 17 idzie do faktury)</label>
     <input type="text" id="z_adres" name="adres_dostawcy" placeholder="ulica, kod i miejscowość">
     <label for="z_wystawienia">Data wystawienia</label>
     <input type="date" id="z_wystawienia" name="data_wystawienia" required>
-    <label for="z_zaplaty">Data zapłaty (przy dostawie towaru art. 17 puste, gdy jeszcze nie zapłacono)</label>
+    <label for="z_zaplaty">Data zapłaty</label>
     <input type="date" id="z_zaplaty" name="data_zaplaty">
+    <label><input type="checkbox" name="niezaplacona" value="tak"> Faktura jeszcze niezapłacona (obowiązek VAT przypada z wykonaniem usługi)</label>
     <label for="z_wykonania">Data wykonania usługi</label>
     <input type="date" id="z_wykonania" name="data_wykonania" required>
     <label for="z_waluta">Waluta</label>
@@ -62,7 +63,8 @@
     </select>
     <label><input type="checkbox" name="potwierdzam_art_28b" value="tak"> Potwierdzam: usługa ma miejsce świadczenia w Polsce (art. 28b); bez tego program odmówi</label>
     <label><input type="checkbox" name="oswiadczenie_art17" value="tak"> Dostawca ma oświadczenie: bez siedziby w Polsce (albo stałe miejsce nie uczestniczy, art. 17 ust. 1a), bez rejestracji VAT w Polsce, dostawa nie jest WDT ani sprzedażą na odległość, towar nie jest gazem, energią ani bonem (wymagane przy art. 17)</label>
-    <label for="z_zwolniona">Usługa zwolniona u usługodawcy (art. 43 ust. 1, 113a; od obowiązku z 1.01.2027 wymagane, art. 17 ust. 1k)</label>
+    <label><input type="checkbox" name="zaplata_calosc" value="tak"> Zapłacono całą fakturę przed dniem dostawy (art. 19a ust. 8); bez tego program nie przyjmie daty zapłaty przed dostawą</label>
+    <label for="z_zwolniona">Usługa zwolniona u usługodawcy (art. 43 ust. 1, 113a albo przepisy z art. 82 ust. 3; od obowiązku z 1.01.2027 wymagane, art. 17 ust. 1k)</label>
     <select id="z_zwolniona" name="usluga_zwolniona">
       <option value="" selected>— wybierz —</option>
       <option value="tak">Tak</option>
@@ -82,6 +84,8 @@
       <option value="proporcja-art90">proporcja z art. 90</option>
       <option value="brak">brak prawa (art. 88)</option>
     </select>
+    <label for="z_proporcja">Proporcja szacunkowa (art. 90 ust. 8), ułamek; tylko przy „proporcja z art. 90” albo „pojazd”, gdy program nie zna proporcji</label>
+    <input type="text" id="z_proporcja" name="proporcja_szacunkowa" inputmode="decimal" placeholder="np. 0,6">
     {{ wybor_segmentow("kolumna_kosztu", "Kolumna kosztu", kolumny_kosztu, "15") }}
     <label><input type="checkbox" name="srodek_trwaly" value="tak"> Faktura dotyczy środka trwałego (powyżej 10 000 zł koszt odpisami)</label>
     <label for="z_opis">Opis (opcjonalnie)</label>
@@ -94,7 +98,7 @@
   <p class="przytlumiony">Faktura spoza KSeF dodana przed wyborem prawa do odliczenia blokuje JPK za swój okres. Id faktury podaje komunikat odmowy.</p>
   <form method="post" action="/faktury-zakup/zagraniczna-odliczenie" hx-post="/faktury-zakup/zagraniczna-odliczenie" hx-target="#wynik-odliczenie-importu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-odliczenie-importu" name="token_operacji" value="{{ token_odliczenie_importu }}">
+    <input type="hidden" name="token_operacji" value="{{ token_odliczenie_importu }}">
     <label for="oi-faktura">Id faktury zakupu</label>
     <input type="text" id="oi-faktura" name="faktura_id" inputmode="numeric" required>
     <label for="oi-odliczenie">Prawo do odliczenia VAT z importu</label>
@@ -105,10 +109,12 @@
       <option value="proporcja-art90">proporcja z art. 90</option>
       <option value="brak">brak prawa (art. 88)</option>
     </select>
+    <label for="oi-proporcja">Proporcja szacunkowa (art. 90 ust. 8), ułamek; tylko przy „proporcja z art. 90” albo „pojazd”, gdy program nie zna proporcji</label>
+    <input type="text" id="oi-proporcja" name="proporcja_szacunkowa" inputmode="decimal" placeholder="np. 0,6">
     <label for="oi-rodzaj">Rodzaj zmiany (tylko gdy zmiana jest w innym miesiącu niż import)</label>
     <select id="oi-rodzaj" name="rodzaj">
       <option value="">nie dotyczy (ten sam miesiąc)</option>
-      <option value="poprawa-bledu">poprawa błędu (rejestr i KPiR w miesiącu importu)</option>
+      <option value="poprawa-bledu">poprawa błędu (rejestr VAT w miesiącu importu, KPiR w miesiącu kosztu)</option>
       <option value="zmiana-przeznaczenia">zmiana przeznaczenia (art. 91, program odmawia)</option>
     </select>
     <label for="oi-vat-zaksiegowany">VAT w koszcie KPiR, zł (puste, chyba że program o to poprosi)</label>
@@ -120,7 +126,7 @@
   <p class="przytlumiony">Faktura spoza KSeF bez adresu dostawcy (K_5B) blokuje JPK_PKPiR za swój okres. Id faktury podaje komunikat odmowy.</p>
   <form method="post" action="/faktury-zakup/zagraniczna-adres" hx-post="/faktury-zakup/zagraniczna-adres" hx-target="#wynik-adres-dostawcy">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-adres-dostawcy" name="token_operacji" value="{{ token_adres_dostawcy }}">
+    <input type="hidden" name="token_operacji" value="{{ token_adres_dostawcy }}">
     <label for="ad-faktura">Id faktury zakupu</label>
     <input type="text" id="ad-faktura" name="faktura_id" inputmode="numeric" required>
     <label for="ad-adres">Adres dostawcy (K_5B): ulica, kod i miejscowość</label>
@@ -180,6 +186,7 @@
                 <input type="hidden" name="kolumna_kosztu" value="{{ p.kolumna }}">
                 <input type="hidden" name="odliczenie" value="{{ p.odliczenie }}">
                 <input type="hidden" name="proporcja" value="{{ p.proporcja }}">
+                <input type="hidden" name="podstawa_czesciowego" value="{{ p.podstawa }}">
                 <input type="hidden" name="srodek_trwaly" value="{{ p.srodek_trwaly }}">
                 <button type="submit">Zapisz regułę</button>
               </form>
@@ -207,6 +214,14 @@
       {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia, "") }}
       <label for="r_proporcja">Proporcja odliczenia jako ułamek (50% to 0,5) — tylko dla odliczenia częściowego</label>
       <input type="text" id="r_proporcja" name="proporcja" inputmode="decimal" placeholder="np. 0,5">
+      <label for="r_podstawa">Źródło proporcji (tylko dla odliczenia częściowego, wymagane przy nim)</label>
+      <select id="r_podstawa" name="podstawa_czesciowego">
+        <option value="" selected>— wybierz —</option>
+        <option value="art90">art. 90 ust. 4 (proporcja roku poprzedniego)</option>
+        <option value="szacunek_ust8">szacunek z art. 90 ust. 8 (podaje podatnik)</option>
+        <option value="pojazd_86a">pojazd, połowa VAT (art. 86a)</option>
+        <option value="prewspolczynnik_86_2a">prewspółczynnik z art. 86 ust. 2a</option>
+      </select>
       {{ wybor_segmentow("srodek_trwaly", "Środek trwały", tak_nie, "nie") }}
       <button type="submit">Zapisz regułę</button>
     </form>
@@ -232,7 +247,7 @@
   <p>Nieodpłatne przekazanie towaru, użycie towaru z firmy albo nieodpłatna usługa rodzą VAT należny bez faktury (art. 7 ust. 2 i art. 8 ust. 2 ustawy o VAT). Żadne pole nie ma wartości domyślnej: brak odliczenia, ewidencji albo stawki to odmowa.</p>
   <form method="post" action="/faktury-zakup/dokument-wewnetrzny" hx-post="/faktury-zakup/dokument-wewnetrzny" hx-target="#wynik-wewnetrzny">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-wewnetrzny" name="token_operacji" value="{{ token_wewnetrzny }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wewnetrzny }}">
     <label for="w_rodzaj">Rodzaj zdarzenia</label>
     <select id="w_rodzaj" name="rodzaj" required>
       <option value="" selected>— wybierz —</option>
@@ -290,6 +305,35 @@
 </section>
 
 <section>
+  <h2>Dowód wywozu i stawka krajowa przemieszczenia WDT</h2>
+  <p>Dowód wywozu z dnia, w którym przyszedł, przed terminem deklaracji daje 0 %, po terminie program wykazuje go korektą. Bez dowodu WDT idzie ze stawką krajową w okresie z art. 42 ust. 12, a stawkę wpisuje się tutaj.</p>
+  <form method="post" action="/faktury-zakup/przemieszczenie/dowod" hx-post="/faktury-zakup/przemieszczenie/dowod" hx-target="#wynik-dowod-przemieszczenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_dowod_przemieszczenia }}">
+    <label for="dp_numer">Numer przemieszczenia (WEW/RRRR/NNNN)</label>
+    <input type="text" id="dp_numer" name="numer" placeholder="WEW/2027/0001" required>
+    <label for="dp_data">Dzień otrzymania dowodu (RRRR-MM-DD)</label>
+    <input type="text" id="dp_data" name="data_otrzymania" required>
+    <label for="dp_dokument">Opis dowodu (np. numer CMR, MRN)</label>
+    <input type="text" id="dp_dokument" name="dokument" required>
+    <button type="submit">Zapisz dowód wywozu</button>
+  </form>
+  <form method="post" action="/faktury-zakup/przemieszczenie/stawka" hx-post="/faktury-zakup/przemieszczenie/stawka" hx-target="#wynik-dowod-przemieszczenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_stawka_przemieszczenia }}">
+    <label for="sp_numer">Numer przemieszczenia (WEW/RRRR/NNNN)</label>
+    <input type="text" id="sp_numer" name="numer" placeholder="WEW/2027/0001" required>
+    <label for="sp_stawka">Stawka krajowa</label>
+    <select id="sp_stawka" name="stawka_vat" required>
+      <option value="">— wybierz —</option>
+      {% for s in stawki_vat %}<option value="{{ s.wartosc }}">{{ s.procent }}%</option>{% endfor %}
+    </select>
+    <button type="submit">Zapisz stawkę krajową</button>
+  </form>
+  <div id="wynik-dowod-przemieszczenia" aria-live="polite"></div>
+</section>
+
+<section>
   <h2>Anulowanie przemieszczenia i magazynu call-off</h2>
   <p>Anulowany wpis zostaje z numerem i kwotami, ale nie wchodzi do JPK_V7M, VAT-UE ani do limitu zwolnienia. Cofnięcia nie ma: poprawny wpis wystaw od nowa. Wysyłkę anuluj dopiero po anulowaniu jej przejęć, powrotów i WDT.</p>
   <form method="post" action="/faktury-zakup/przemieszczenie/anuluj" hx-post="/faktury-zakup/przemieszczenie/anuluj" hx-target="#wynik-anulowanie-wysylki">
@@ -340,7 +384,7 @@
       <tr>
         <td>{{ f.numer }}</td><td>{{ f.data_wystawienia }}</td><td>{{ f.rolnik_nazwa }}</td>
         <td>{{ f.wartosc_netto }}</td><td>{{ f.kwota_zwrotu }}</td><td>{{ f.wartosc_brutto }}</td>
-        <td>{{ f.data_zaplaty or "nieopłacona" }}</td>
+        <td>{% if f.rodzaj == "korekta" %}korekta faktury {{ f.numer_korygowanej }}{% if f.do_rozliczenia %}, zwrot albo dopłata do rozliczenia{% elif f.data_przeplywu %}, rozliczona {{ f.data_przeplywu }}{% endif %}{% else %}{{ f.data_zaplaty or "nieopłacona" }}{% endif %}</td>
         <td>{% if f.ma_prawo_odliczenia is none %}—{% elif f.ma_prawo_odliczenia %}tak{% else %}nie: {{ f.powod_odliczenia }}{% endif %}</td>
         <td>
           <form method="post" action="/faktury-zakup/rr/pdf">
@@ -350,7 +394,7 @@
           </form>
         </td>
       </tr>
-      {% if not f.data_zaplaty %}
+      {% if f.rodzaj == "faktura" and not f.data_zaplaty %}
       <tr>
         <td colspan="9">
           <details class="sekcja">
@@ -371,8 +415,80 @@
               <input type="text" id="zap-{{ f.id }}-rachunek" name="rachunek">
               <label for="zap-{{ f.id }}-tytul">Tytuł przelewu (numer i data faktury)</label>
               <input type="text" id="zap-{{ f.id }}-tytul" name="tytul_przelewu">
-              <p class="przytlumiony">Do przepisania z wyciągu: {{ f.tytul_przelewu_podpowiedz }}. Przelew bez tytułu z numerem i datą faktury nie daje odliczenia (art. 116 ust. 6 pkt 3). Gotówka nie spełnia pkt 2: zwrot idzie w koszt KPiR, a tytułu nie wpisuj.</p>
+              <label for="zap-{{ f.id }}-dokument">Identyfikator dokumentu zapłaty (na fakturze, bez tytułu z numerem faktury)</label>
+              <input type="text" id="zap-{{ f.id }}-dokument" name="dokument_zaplaty">
+              <p class="przytlumiony">Do przepisania z wyciągu: {{ f.tytul_przelewu_podpowiedz }}. Przelew bez tytułu z numerem i datą faktury nie daje odliczenia (art. 116 ust. 6 pkt 3), chyba że podasz identyfikator dokumentu zapłaty (drukowany na fakturze). Gotówka nie spełnia pkt 2: zwrot idzie w koszt KPiR, a tytułu nie wpisuj.</p>
               <button type="submit">Zapłać fakturę</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+      {% endif %}
+      {% if f.rodzaj == "faktura" %}
+      <tr>
+        <td colspan="9">
+          <details class="sekcja">
+            <summary>Korekta faktury {{ f.numer }}</summary>
+            <form method="post" action="/faktury-zakup/rr/korekta" hx-post="/faktury-zakup/rr/korekta" hx-target="#wynik-rr-korekta">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ f.token_korekta }}">
+              <input type="hidden" name="faktura_rr_id" value="{{ f.id }}">
+              <label for="kor-{{ f.id }}-dzien">Dzień wystawienia korekty</label>
+              <input type="date" id="kor-{{ f.id }}-dzien" name="data_korekty" required>
+              <label for="kor-{{ f.id }}-ilosc">Ilość po korekcie</label>
+              <input type="text" id="kor-{{ f.id }}-ilosc" name="ilosc" required>
+              <label for="kor-{{ f.id }}-cena">Cena jednostkowa netto po korekcie</label>
+              <input type="text" id="kor-{{ f.id }}-cena" name="cena" required>
+              <label for="kor-{{ f.id }}-omylka">Oczywista omyłka (wymagane)</label>
+              <select id="kor-{{ f.id }}-omylka" name="oczywista_omylka" required>
+                <option value="" selected>wybierz</option>
+                <option value="tak">tak: różnica w miesiącu pierwotnego kosztu</option>
+                <option value="nie">nie: różnica w miesiącu otrzymania korekty</option>
+              </select>
+              <label for="kor-{{ f.id }}-przyczyna">Przyczyna korekty (drukowana)</label>
+              <input type="text" id="kor-{{ f.id }}-przyczyna" name="przyczyna">
+              <button type="submit">Wystaw korektę</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+      {% endif %}
+      {% if f.rodzaj == "korekta" and f.do_rozliczenia %}
+      <tr>
+        <td colspan="9">
+          <details class="sekcja">
+            <summary>Rozlicz korektę {{ f.numer }}</summary>
+            <form method="post" action="/faktury-zakup/rr/rozlicz-korekte" hx-post="/faktury-zakup/rr/rozlicz-korekte" hx-target="#wynik-rr-rozlicz">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ f.token_rozlicz }}">
+              <input type="hidden" name="korekta_rr_id" value="{{ f.id }}">
+              <label for="roz-{{ f.id }}-dzien">Dzień zwrotu przez rolnika albo dopłaty</label>
+              <input type="date" id="roz-{{ f.id }}-dzien" name="data_przeplywu" required>
+              <label for="roz-{{ f.id }}-rachunek">Rachunek rolnika, na który poszła dopłata (bez niego dopłata nie daje odliczenia)</label>
+              <input type="text" id="roz-{{ f.id }}-rachunek" name="rachunek">
+              <label for="roz-{{ f.id }}-tytul">Tytuł przelewu (numer i data korekty)</label>
+              <input type="text" id="roz-{{ f.id }}-tytul" name="tytul_przelewu">
+              <label for="roz-{{ f.id }}-dokument">Identyfikator dokumentu zwrotu albo dopłaty (z numerem i datą korekty)</label>
+              <input type="text" id="roz-{{ f.id }}-dokument" name="dokument_zaplaty">
+              <label><input type="checkbox" id="roz-{{ f.id }}-ma-numer" name="dokument_ma_numer_korekty" value="tak"> Dokument zapłaty zawiera numer i datę korekty (art. 116 ust. 6c ustawy o VAT)</label>
+              <p class="przytlumiony">Do przepisania z wyciagu: {{ f.tytul_przelewu_podpowiedz }}. Zwrot przez rolnika zmniejsza odliczenie, a dopłata daje odliczenie tylko na jego rachunek (art. 116 ust. 6a–6c).</p>
+              <button type="submit">Rozlicz korektę</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+      {% endif %}
+      {% if f.rodzaj == "faktura" and f.data_zaplaty %}
+      <tr>
+        <td colspan="9">
+          <details class="sekcja">
+            <summary>Cofnij zapłatę faktury {{ f.numer }}</summary>
+            <form method="post" action="/faktury-zakup/rr/cofnij-zaplate" hx-post="/faktury-zakup/rr/cofnij-zaplate" hx-target="#wynik-rr-cofnij-zaplate">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ f.token_cofnij }}">
+              <input type="hidden" name="faktura_rr_id" value="{{ f.id }}">
+              <p class="przytlumiony">Zapłata zniknie z faktury i rejestru VAT zakupu, a zwrot wpisany w KPiR zostanie stornowany w miesiącu wystawienia.</p>
+              <button type="submit">Cofnij zapłatę</button>
             </form>
           </details>
         </td>
@@ -382,6 +498,9 @@
     </tbody>
   </table>
   <div id="wynik-rr-zaplac" aria-live="polite"></div>
+  <div id="wynik-rr-korekta" aria-live="polite"></div>
+  <div id="wynik-rr-rozlicz" aria-live="polite"></div>
+  <div id="wynik-rr-cofnij-zaplate" aria-live="polite"></div>
   {% else %}
   <p class="pusty-stan">Brak faktur VAT RR w tym roku.</p>
   {% endif %}
@@ -454,6 +573,30 @@
     <button type="submit">Zapisz rolnika</button>
   </form>
   <div id="wynik-rr-rolnik" aria-live="polite"></div>
+
+  <h3>Zmień dane rolnika ryczałtowego</h3>
+  <p class="przytlumiony">Zmienia się adres, rachunek i wskazanie w KSeF. Nazwa i PESEL albo NIP zostają. Zmiana idzie do dziennika zdarzeń.</p>
+  <form method="post" action="/faktury-zakup/rr/rolnik/zmien" hx-post="/faktury-zakup/rr/rolnik/zmien" hx-target="#wynik-rr-zmien-rolnika">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_rr_zmien_rolnika }}">
+    <label for="rr_z_rolnik">Rolnik (z listy)</label>
+    <select id="rr_z_rolnik" name="rolnik_id" required>
+      <option value="" selected>wybierz rolnika</option>
+      {% for r in rr_rolnicy %}<option value="{{ r.id }}">{{ r.etykieta }}</option>{% endfor %}
+    </select>
+    <label for="rr_z_adres">Adres zamieszkania rolnika</label>
+    <input type="text" id="rr_z_adres" name="adres" required>
+    <label for="rr_z_rachunek">Numer NRB rolnika (26 cyfr; pusty usuwa rachunek, wtedy zwrot nie wchodzi do odliczenia)</label>
+    <input type="text" id="rr_z_rachunek" name="rachunek">
+    <label for="rr_z_ksef">Rolnik wskazał nabywcę w KSeF</label>
+    <select id="rr_z_ksef" name="wskazany_w_ksef" required>
+      <option value="" selected>wybierz</option>
+      <option value="tak">Tak</option>
+      <option value="nie">Nie</option>
+    </select>
+    <button type="submit">Zmień dane rolnika</button>
+  </form>
+  <div id="wynik-rr-zmien-rolnika" aria-live="polite"></div>
 </section>
 {% endif %}
 
@@ -547,8 +690,8 @@
     <input type="text" id="c_nabywca" name="nazwa_nabywcy" required>
     <label for="c_nr_nabywcy">Numer VAT UE nabywcy (z prefiksem kraju)</label>
     <input type="text" id="c_nr_nabywcy" name="nr_vat_nabywcy" required>
-    <label for="c_nr_wlasny">Numer VAT UE podatnika w kraju magazynu</label>
-    <input type="text" id="c_nr_wlasny" name="nr_vat_wlasny" required>
+    <label for="c_nr_wlasny">Numer VAT UE podatnika w kraju magazynu (nieobowiązkowy przy wysyłce)</label>
+    <input type="text" id="c_nr_wlasny" name="nr_vat_wlasny">
     <label for="c_data_wysylki">Dzień wysyłki</label>
     <input type="date" id="c_data_wysylki" name="data_wysylki" required>
     <label for="c_data_wprowadzenia">Dzień wprowadzenia do magazynu (start terminu)</label>
@@ -586,6 +729,25 @@
   <p>Brak otwartych wysyłek call-off.</p>
   {% endif %}
 
+  <h3>Zdarzenia wysyłek (przejęcia i powroty, z numerami do anulowania)</h3>
+  {% if zdarzenia_call_off %}
+  <table class="tabela" id="tabela-zdarzen-call-off">
+    <thead><tr><th scope="col">Numer zdarzenia</th><th scope="col">Wysyłka</th><th scope="col">Rodzaj</th><th scope="col">Dzień</th><th scope="col" class="liczba">Wartość w zł</th></tr></thead>
+    <tbody>
+    {% for z in zdarzenia_call_off %}
+      <tr>
+        <td data-label="Numer zdarzenia">{{ z.id }}</td>
+        <td data-label="Wysyłka">{{ z.call_off_id }}</td>
+        <td data-label="Rodzaj">{{ z.rodzaj }}</td>
+        <td data-label="Dzień">{{ z.data.isoformat() }}</td>
+        <td data-label="Wartość w zł" class="liczba">{{ z.wartosc }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Brak przejęć i powrotów.</p>
+  {% endif %}
   <h3>Przejęcie albo rozliczenie wysyłki</h3>
   <form method="post" action="/faktury-zakup/call-off/przejecie" hx-post="/faktury-zakup/call-off/przejecie" hx-target="#wynik-call-off-akcja">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -620,6 +782,8 @@
     <input type="text" id="cu_powod" name="powod" required>
     <label for="cu_wartosc">Część towaru, której dotyczy, w zł (puste: cała pozostała wartość)</label>
     <input type="text" id="cu_wartosc" name="wartosc" inputmode="decimal">
+    <label for="cu_nr_wlasny">Numer VAT UE podatnika w kraju magazynu (gdy wysyłka go nie ma)</label>
+    <input type="text" id="cu_nr_wlasny" name="nr_vat_wlasny">
     <button type="submit">Zapisz ustanie warunków (WDT)</button>
   </form>
   <form method="post" action="/faktury-zakup/call-off/rozlicz" hx-post="/faktury-zakup/call-off/rozlicz" hx-target="#wynik-call-off-akcja">
@@ -629,6 +793,8 @@
     <input type="text" id="cr_id" name="call_off_id" inputmode="numeric" required>
     <label for="cr_dzien">Dzień rozliczenia (po terminie)</label>
     <input type="date" id="cr_dzien" name="na_dzien" required>
+    <label for="cr_nr_wlasny">Numer VAT UE podatnika w kraju magazynu (gdy wysyłka go nie ma)</label>
+    <input type="text" id="cr_nr_wlasny" name="nr_vat_wlasny">
     <button type="submit">Rozlicz wysyłkę</button>
   </form>
   <div id="wynik-call-off-akcja" aria-live="polite"></div>

@@ -630,6 +630,7 @@ def _dialogi() -> None:
             ),
         ),
         date.fromisoformat(kreator._data_sprzedazy.date().toString("yyyy-MM-dd")),
+        nabywca_podatnik=True,  # zrzut pokazuje dialog z NIP nabywcy (`nip_klienta`)
     )
     # Adnotacja na PIERWSZYM przypisaniu: ta zmienna dalej w funkcji jest
     # wielokrotnie nadpisywana innymi podklasami QDialog (Modal9aDialog,

@@ -9,6 +9,7 @@ o VAT, wartość z rejestru reguł dla roku 2026.
 from __future__ import annotations
 
 import json
+import re
 
 from eliczydlo.klienci import polecenia
 from tests.conftest import kontekst_testowy
@@ -24,7 +25,8 @@ from tests.web.test_web_faktury_sprzedaz_kreator import (
 ADRES = "/sme"
 NUMER_EX = "PL123456EX"
 # Nabywca z DE z numerem VAT UE: usługa i WDT są opodatkowane w DE, więc zwolnienie SME w DE dotyczy tej sprzedaży.
-_NABYWCA_DE = {"nabywca_kod_kraju": "DE", "nabywca_rodzaj_id": "vat_ue", "vat_ue_posrednik": "nie", "nabywca_nip": "123456789"}
+# Bez `vat_ue_posrednik`: pole dotyczy wyłącznie faktury WDT (stawka „0 WDT”), a ta faktura ma stawkę `zw`.
+_NABYWCA_DE = {"nabywca_kod_kraju": "DE", "nabywca_rodzaj_id": "vat_ue", "nabywca_nip": "123456789"}
 
 
 def _zasiej_zwolnienie(ustawienia, baza_ksiegowa) -> None:
@@ -60,7 +62,8 @@ def test_ekran_pokazuje_profil_brak_kursu_i_limit(klient, konto, csrf_sesji, ust
     strona = klient.get(ADRES)
     assert strona.status_code == 200
     assert NUMER_EX in strona.text
-    assert "CZ, DE" in strona.text
+    assert "CZ: zwolnienie bez końca" in strona.text
+    assert "DE: zwolnienie bez końca" in strona.text
     assert "Brak kursu euro EBC na ten rok" in strona.text
     # Limit obrotu UE z rejestru reguł: 100 000 euro (art. 113a ust. 1 pkt 1), z separatorem jak na stronie.
     assert "100\u202f000,00 euro" in strona.text
@@ -187,6 +190,7 @@ def test_informacja_kwartalna_dwa_pobrania_tym_samym_tokenem_oddaja_wlasciwy_kwa
 
 
 def test_strona_sme_oddaje_formularz_informacji_z_data_nowy_token(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Formularz SME z `data-nowy-token` (wydruk oddaje plik) dostaje nowy token po wysłaniu w `ui.js`.
     _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
     strona = klient.get(ADRES)
     assert strona.status_code == 200
@@ -250,6 +254,17 @@ def test_formularz_kwartalu_nie_zaznacza_zadnego_kwartalu(klient, konto, csrf_se
     assert strona.text.count('<option value="" selected>— wybierz —</option>') == 2
 
 
+def test_formularze_sme_maja_wlasne_identyfikatory_pol(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Każdy formularz SME ma własny prefiks pól. Dawniej trzy formularze kursów dzieliły id `kurs`, więc etykieta
+    korekty kursu wskazywała pole kursu z innego formularza. Teraz etykieta wskazuje swoje pole i żadne id się nie powtarza."""
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    strona = klient.get(ADRES).text
+    assert '<label for="pop-kurs">Poprawny kurs EBC waluty za 1 euro</label>' in strona
+    assert 'id="pop-kurs"' in strona
+    ids = re.findall(r' id="([^"]+)"', strona)
+    assert sorted({i for i in ids if ids.count(i) > 1}) == []
+
+
 @pokrywa_mutacje("rezygnuj_zwolnienie_sme")
 def test_rezygnacja_z_jednego_panstwa_zapisuje_koniec_i_dziennik(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     # Zgłoszone 10.05.2026 w DE: skuteczne od 1.07.2026, więc DE działa do 30.06.2026 włącznie. CZ zostaje.
@@ -262,6 +277,23 @@ def test_rezygnacja_z_jednego_panstwa_zapisuje_koniec_i_dziennik(klient, konto, 
     ]
     assert wiersze(ustawienia, "SELECT numer_do FROM zwolnienie_sme") == [(None,)]
     assert liczba_dziennika(ustawienia, "zwolnienie_sme_rezygnacja") == przed + 1
+
+
+def test_rezygnacja_pokazuje_ostatni_dzien_zwolnienia_w_komunikacie_i_profilu(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Zgłoszone 15.02.2026 w DE: skuteczne od 1.04.2026, więc DE działa do 31.03.2026 włącznie (ta sama reguła co
+    `skutecznosc_rezygnacji`). Komunikat i profil podają ten dzień jak CLI; CZ zostaje bez końca."""
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    odp = _post(klient, csrf_sesji, f"{ADRES}/rezygnacja", TOKEN + "r", panstwa="DE", zlozono="2026-02-15")
+    assert odp.status_code == 200
+    assert "Państwo DE: zwolnienie do 31.03.2026 włącznie." in odp.text
+
+    profil = klient.get(ADRES)
+
+    assert profil.status_code == 200
+    assert "DE: zwolnienie do 31.03.2026 włącznie" in profil.text
+    assert "CZ: zwolnienie bez końca" in profil.text
 
 
 @pokrywa_mutacje("popraw_kurs_waluty_sme")
@@ -328,3 +360,67 @@ def test_faktura_z_panstwem_z_listy_trafia_do_kolejki(klient, konto, csrf_sesji,
     (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
     assert parametry["pola"]["zwolnienie_sme_kraj"] == "DE"
     assert wiersze(ustawienia, "SELECT count(*) FROM kolejka_zadan") == [(1,)]
+
+
+@pokrywa_mutacje("zapisz_zwolnienie_sme")
+def test_zapis_numeru_ex_po_odmowie_zapisuje_sie_z_innymi_danymi(klient, konto, csrf_sesji, ustawienia):
+    """Odmowa (państwo PL) nie zużywa tokenu formularza: ten sam token z poprawnymi danymi zapisuje się. Data
+    uprzedniego powiadomienia (art. 113b ust. 16) trafia do wiersza razem z numerem."""
+    odp = _post(
+        klient, csrf_sesji, f"{ADRES}/zwolnienie", TOKEN,
+        numer_ex=NUMER_EX, panstwa="PL", od="2026-01-01", uprzednie="",
+    )
+    assert "PL to kraj podatnika" in odp.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM zwolnienie_sme") == [(0,)]
+
+    odp = _post(
+        klient, csrf_sesji, f"{ADRES}/zwolnienie", TOKEN,
+        numer_ex=NUMER_EX, panstwa="DE,CZ", od="2026-01-01", uprzednie="2025-12-01",
+    )
+    assert odp.status_code == 200 and "Zapisano numer EX PL123456EX dla państw DE,CZ od 2026-01-01" in odp.text
+    assert wiersze(ustawienia, "SELECT numer_ex, uprzednie_powiadomienie FROM zwolnienie_sme") == [
+        (NUMER_EX, "2025-12-01")
+    ]
+
+
+@pokrywa_mutacje("popraw_kurs_euro_sme")
+def test_korekta_kursu_euro_na_stronie_zmienia_wiersz_i_zapisuje_dziennik(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Błąd wpisu: 42,5000 zamiast 4,2500. Korekta z powodem zapisuje stary i nowy kurs w dzienniku.
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    odp = _post(
+        klient, csrf_sesji, f"{ADRES}/kurs", TOKEN,
+        rok="2026", dzien_kursu="2026-01-02", kurs="42,5000", zrodlo="kurs EBC EUR/PLN z 2.01.2026",
+    )
+    assert odp.status_code == 200
+    odp = _post(
+        klient, csrf_sesji, f"{ADRES}/kurs-popraw", TOKEN + "p",
+        rok="2026", dzien_kursu="2026-01-02", kurs="4,2500", zrodlo="kurs EBC EUR/PLN z 2.01.2026",
+        powod="literówka w kursie",
+    )
+    assert odp.status_code == 200 and "Skorygowano kurs euro EBC na rok 2026: 4,2500" in odp.text
+    assert wiersze(ustawienia, "SELECT kurs FROM kurs_euro_sme WHERE rok = 2026") == [("4.2500",)]
+    assert liczba_dziennika(ustawienia, "kurs_euro_sme_skorygowany") == 1
+
+
+@pokrywa_mutacje("ustaw_uprzednie_powiadomienie_sme")
+@pokrywa_mutacje("dezaktywuj_numer_ex_sme")
+def test_dezaktywacja_i_uprzednie_na_stronie_zapisuja_wiersz(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Numer od 1.01.2026 bez daty uprzedniego (stary profil). Data 1.12.2025 wpisana na stronie, potem postanowienie
+    # z 1.05.2026: okresy kończą się 30.04.2026 włącznie.
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    odp = _post(klient, csrf_sesji, f"{ADRES}/uprzednie", TOKEN, data="2025-12-01")
+    assert odp.status_code == 200 and "Zapisano datę uprzedniego powiadomienia 2025-12-01" in odp.text
+
+    odp = _post(
+        klient, csrf_sesji, f"{ADRES}/dezaktywacja", TOKEN + "d",
+        dzien="2026-05-01", podstawa="art. 113b ust. 12 pkt 1",
+    )
+
+    assert odp.status_code == 200
+    assert "Numer EX PL123456EX dezaktywowany: ostatni dzień ważności 2026-04-30" in odp.text
+    assert wiersze(ustawienia, "SELECT numer_do, uprzednie_powiadomienie FROM zwolnienie_sme") == [
+        ("2026-04-30", "2025-12-01")
+    ]
+    assert wiersze(ustawienia, "SELECT panstwo, do FROM zwolnienie_sme_panstwo ORDER BY panstwo") == [
+        ("CZ", "2026-04-30"), ("DE", "2026-04-30")
+    ]
