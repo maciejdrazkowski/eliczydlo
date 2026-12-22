@@ -5,6 +5,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Zaległości na ryczałcie: składka zdrowotna i zaliczka ryczałtu są sprawdzane za każdy miesiąc (przy wpłatach kwartalnych za kwartał, z terminem po kwartale), a nie są już zbywane jednym zdaniem „nie sprawdzono”. Kwoty idą z ewidencji ryczałtu, a wpłaty z zapisanych wpłat.
+- Zaliczki PIT kwartalne w roku rozpoczęcia działalności nie mają już terminu, kwoty ani tytułu przelewu, dopóki nie ma odpowiedzi o wcześniejszej działalności. Terminarz, skrzynka, zaległości, tytuł przelewu i zeznania PIT-36 oraz PIT-36L pokazują ten sam powód odmowy.
 - Korekta PIT-36 (CelZlozenia 2) kończyła się błędem zamiast zeznania; teraz program składa ją obok złożonego pliku, a blokadę z kontroli albo postępowania sprawdza tak samo jak przy PIT-36L (art. 81b Ordynacji).
 - Okno: dokończenie księgowania faktury sprzedaży, gdy faktura nie ma zapisanych GTU albo TP, nie wysyłało się do serwera; zbiór kodów GTU przechodzi łączem.
 - Strona skrzynki: ekran z listą zdarzeń podmiotu do wycofania nie otwierał się po błędzie bazy (zamknięte połączenie).
