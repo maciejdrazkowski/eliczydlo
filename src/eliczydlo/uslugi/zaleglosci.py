@@ -913,7 +913,11 @@ def zaleglosci(
             zawieszony_miesiac = podatki_profil.zawieszony_caly_okres(
                 conn, *place_kartoteka.granice_miesiaca(okres)
             )
-            koniec_dzialalnosci = uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, okres)
+            try:
+                koniec_dzialalnosci = uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, conn, okres)
+            except KpirError:
+                # Rozjazd daty końca: DRA zostaje jak dla trwającej działalności, a powód trafia niżej do `nie_sprawdzono`.
+                koniec_dzialalnosci = None
             # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości albo za miesiąc po końcu działalności (nie ma
             # wtedy składek) właściciel za siebie DRA nie składa. Płatnik z osobami zgłoszonymi składa DRA za te osoby,
             # więc ani zawieszenie, ani koniec działalności go nie zwalnia.
@@ -931,16 +935,6 @@ def zaleglosci(
                         _polecenie_zlozenia_dra(cfg, conn, okres),
                     )
                 )
-            kwartal_pit = (
-                uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres)
-                if koniec_dzialalnosci is not None
-                else None
-            )
-            if koniec_dzialalnosci is not None and kwartal_pit is None:
-                # Po końcu działalności nie ma zaliczki ani składki do policzenia, oprócz miesiąca 3 kwartału przy
-                # wpłatach kwartalnych (art. 44 ust. 3g-3h). Odmowa z wyliczenia za miesiąc po końcu zerowałaby stan
-                # roku, czyli zaległość z miesięcy przed końcem. Pomijamy sam miesiąc.
-                continue
             # Miesiąc zawieszony w całości nie daje składki zdrowotnej, a zaliczka odpada tylko wtedy, gdy cały okres,
             # za który jest płatna, leży w zawieszeniu. Przy kwartalnych zawieszenie jednego miesiąca kwartału nie zdejmuje zaliczki za kwartał.
             if zawieszony_miesiac and (
@@ -949,7 +943,16 @@ def zaleglosci(
             ):
                 continue
             try:
-                # Za miesiąc 3 kwartału po końcu silnik odmawia, więc zaliczka jest narastająco do miesiąca zakończenia.
+                # Rozjazd daty końca (`KpirError`) trafia do `nie_sprawdzono` jak każda inna odmowa wyliczenia.
+                koniec_dzialalnosci = uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, conn, okres)
+                if koniec_dzialalnosci is not None and (
+                    uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) is None
+                ):
+                    # Po końcu działalności nie ma zaliczki ani składki do policzenia, oprócz miesiąca 3 kwartału przy
+                    # wpłatach kwartalnych (art. 44 ust. 3g-3h). Odmowa z wyliczenia za miesiąc po końcu zerowałaby
+                    # stan roku, czyli zaległość z miesięcy przed końcem. Pomijamy sam miesiąc.
+                    continue
+                # Zaliczka za miesiąc 3 kwartału po końcu to podatek narastająco do miesiąca zakończenia.
                 wynik = uslugi_podatki.dane_zaliczki(
                     cfg,
                     conn,
@@ -1176,9 +1179,10 @@ def zaleglosci(
             if not _ryczalt_kwartalny(conn, okres, start) or okres < f"{start:%Y-%m}":
                 continue
             rok, kwartal = int(okres[:4]), int(okres[5:7]) // 3
-            if uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, f"{rok}-{kwartal * 3 - 2:02d}") is not None:
-                continue
             try:
+                pierwszy = f"{rok}-{kwartal * 3 - 2:02d}"
+                if uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, conn, pierwszy) is not None:
+                    continue
                 kwartalna = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=rok, kwartal=kwartal, kurs_euro=None)
             except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
                 nie_sprawdzono.append(

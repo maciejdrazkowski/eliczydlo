@@ -3564,6 +3564,7 @@ def zapisz_wydruk_zaliczki(
         miesiac_docelowy=miesiac,
         od_dzialalnosci=cfg.data_rozpoczecia,
         nip_firmy=cfg.firma_nip,
+        koniec_dzialalnosci=kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia),
     )
     rok = int(miesiac[:4])
     katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"
@@ -4773,6 +4774,7 @@ def zapisz_informacje_pit11(
     zaliczka_tekst: str,
     skladki_tekst: str,
     uwagi: str | None = None,
+    osobna_za_inny_okres: bool = False,
 ) -> int:
     """Zapisuje informację od płatnika przepisaną z dokumentu. Kwoty idą
     napisami, bo parsuje je usługa: każdy klient odmawia tym samym
@@ -4792,6 +4794,7 @@ def zapisz_informacje_pit11(
         zaliczka_tekst=zaliczka_tekst,
         skladki_tekst=skladki_tekst,
         uwagi=uwagi,
+        osobna_za_inny_okres=osobna_za_inny_okres,
     )
 
 
@@ -11823,7 +11826,7 @@ def zapisz_dane_pit36(
     malzonek_osobno_skladki_spoleczne: str = "",
     usun_malzonka_osobno: str = "",
 ) -> None:
-    """Adres i małżonek do zeznania PIT-36 za `rok` z napisów formularza (okno, strona
+    """Adres, stan cywilny i małżonek do zeznania PIT-36 za `rok` z napisów formularza (okno, strona
     i CLI `podatki pit36-dane ustaw`). Liczby przychodzą jako napisy, parsuje je usługa."""
     uslugi_podatki.zapisz_dane_pit36_z_napisow(
         cfg,

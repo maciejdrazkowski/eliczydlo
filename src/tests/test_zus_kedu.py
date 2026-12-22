@@ -263,6 +263,43 @@ def test_cli_kod_inny_niz_0510_odmowa_zdaniem_o_zakresie(tmp_path: Path, capsys)
     assert not _sciezka(cfg, "2026-09").exists()
 
 
+def _wpis_przeksztalcenia_zus(conn: sqlite3.Connection, wpis: date) -> None:
+    """Wpis przekształcenia do KRS w bazie, jak zapisuje go `przeksztalcenie zapisz` (migracja 0199)."""
+    conn.execute("INSERT INTO przeksztalcenie (id, data_wpisu_krs) VALUES (1, ?)", (wpis.isoformat(),))
+    conn.commit()
+
+
+def test_wpis_1_lipca_koniec_30_czerwca_rok_2026_nie_jest_bez_rozliczenia_rocznego(tmp_path: Path):
+    """Wpis przekształcenia 1.07.2026, config bez daty końca: ostatni dzień JDG to 30.06.2026. Rok składkowy 2026
+    ma działalność od 1.01.2026 do 30.06.2026 (sześć miesięcy podlegania), więc rozliczenie roczne idzie do bloku XII
+    DRA za kwiecień 2027 i nie jest brakiem obowiązku. Lipiec–grudzień 2026 do tego rozliczenia nie wchodzą: ich
+    liczbę pilnuje `test_podatki_skladka_roczna.py` (wpis 1.07.2026 daje minimum za sześć miesięcy).
+    Ręcznie: forma liniowa z profilu od 1.01.2025, nie ryczałt ani karta, więc `_brak_rocznego_rozliczenia` daje False."""
+    _plik_config, cfg, conn = _baza(tmp_path, od=date(2026, 1, 1))
+    _wpis_przeksztalcenia_zus(conn, date(2026, 7, 1))
+    try:
+        brak = uslugi_zus._brak_rocznego_rozliczenia(cfg, conn, 2026)
+    finally:
+        conn.close()
+    assert brak is False
+
+
+def test_rozjazd_daty_konca_w_rocznym_rozliczeniu_odmawia_z_kodem_i_obiema_datami(tmp_path: Path):
+    """Config podaje koniec 15.06.2026, wpis przekształcenia 1.07.2026 daje koniec 30.06.2026. Rozliczenie roczne nie
+    wybiera jednej z dat: odmowa `zus.dra_rca_roczne_koniec` (pozycja nie powstaje), z obiema datami w komunikacie."""
+    _plik_config, cfg, conn = _baza(tmp_path, od=date(2026, 1, 1))
+    cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 6, 15)
+    _wpis_przeksztalcenia_zus(conn, date(2026, 7, 1))
+    try:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_zus._brak_rocznego_rozliczenia(cfg, conn, 2026)
+    finally:
+        conn.close()
+    assert blad.value.kod == "zus.dra_rca_roczne_koniec"
+    assert "2026-06-15" in str(blad.value)
+    assert "2026-06-30" in str(blad.value)
+
+
 def test_kwiecien_jdg_bez_pracownikow_zwrot_w_bloku_xii_z_ksiegi_2025(tmp_path: Path):
     # Księga 2025 z `zasiej_ksiege_2025_z_nadplata`: minimum 12 miesięcy podlegania w 2025 (kartoteka od 2020)
     # × 3 499,50 = 41 994,00, większe od 4,9% z 60 000 (2 940,00), więc składka roczna 3 779,46 (9%). Suma

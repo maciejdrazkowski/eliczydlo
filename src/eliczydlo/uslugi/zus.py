@@ -17,7 +17,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo import __version__
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
@@ -1295,7 +1295,12 @@ def _formy_roku_skladkowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok_skl
     końca działalności z configu). Słownik pusty, gdy działalności w tym roku nie było; `None`, gdy któryś miesiąc nie ma
     profilu, bo wtedy program nie wie, czy rozliczenie jest."""
     poczatek = cfg.data_rozpoczecia.strftime("%Y-%m")
-    koniec = cfg.data_zakonczenia.strftime("%Y-%m") if cfg.data_zakonczenia is not None else "9999-12"
+    try:
+        koniec_dzialalnosci = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia)
+    except KpirError as blad:
+        # Rozjazd daty końca to odmowa tej pozycji, z kodem jak pozostałe odmowy DRA w tym pliku (plik nie powstaje).
+        raise NieprawidloweDaneError(str(blad), kod="zus.dra_rca_roczne_koniec") from blad
+    koniec = koniec_dzialalnosci.strftime("%Y-%m") if koniec_dzialalnosci is not None else "9999-12"
     miesiace = [m for m in skladka_roczna.miesiace_roku_skladkowego(rok_skladkowy) if poczatek <= m <= koniec]
     formy: dict[str, str] = {}
     for miesiac in miesiace:
