@@ -456,3 +456,42 @@ def test_zamkniecie_w_trakcie_wysylki_jest_zablokowane(dialog):
     dialog.reject()
 
     assert zamkniecia == [0]
+
+
+def test_odrzucenie_planu_cyklicznego_pyta_i_bez_zgody_nic_nie_zleca(dialog, zlecenia, monkeypatch):
+    """Odrzucenie planu cyklicznego jest nieodwracalne: pytanie niesie numer, nabywcę
+    i informację, że termin nie wróci. Bez zgody zlecenie nie idzie."""
+    plan = _plan(id=5, zrodlo="cykliczna", szablon_id=2, termin=date(2026, 7, 31))
+    dialog._zaznaczony_plan = lambda: plan
+    potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [False])
+
+    dialog._odrzuc()
+
+    assert zlecenia == []
+    tytul, skutki = potwierdzenia[0]
+    assert tytul == "Odrzucić plan?"
+    assert "Plan nr 5" in skutki
+    assert "Najemca Sp. z o.o." in skutki
+    assert "Odrzucony termin nie wróci" in skutki
+
+
+def test_odrzucenie_planu_po_zgodzie_zleca_porzucenie_po_id(dialog, zlecenia, monkeypatch):
+    plan = _plan(id=5, zrodlo="podobna")
+    dialog._zaznaczony_plan = lambda: plan
+    _potwierdzenia_nieodwracalne(monkeypatch, [True])
+
+    dialog._odrzuc()
+
+    assert [z[0] for z in zlecenia] == ["plany_faktur_odrzuc"]
+    assert zlecenia[0][2] == (5,)
+
+
+def test_odswiezenie_listy_zachowuje_zaznaczenie_po_id_planu(dialog):
+    """Zaznaczony był plan nr 5 (wiersz 0). Po odświeżeniu wiersz 0 zajmuje nowy plan nr 6,
+    a zaznaczenie wraca do planu nr 5 w wierszu 1."""
+    dialog._ustaw_wiersze([_plan(id=5), _plan(id=7)])
+    dialog._tabela.selectRow(0)
+
+    dialog._ustaw_wiersze([_plan(id=6), _plan(id=5)])
+
+    assert dialog._zaznaczony_plan().id == 5

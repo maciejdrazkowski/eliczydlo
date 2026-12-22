@@ -226,6 +226,10 @@ class PlanyFakturDialog(QDialog):
         self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.pobierz_plany_faktur)
 
     def _ustaw_wiersze(self, plany) -> None:
+        # Zaznaczenie idzie za planem po id, nie za numerem wiersza: po odświeżeniu nowy plan
+        # nie może przejąć wiersza, na którym stał właściciel.
+        zaznaczony = self._zaznaczony_plan()
+        self._tabela.clearSelection()
         self._plany = list(plany)
         self._tabela.setRowCount(len(self._plany))
         for wiersz, plan in enumerate(self._plany):
@@ -243,6 +247,11 @@ class PlanyFakturDialog(QDialog):
                 ),
             )
             self._tabela.setItem(wiersz, 5, QTableWidgetItem(str(plan.status)))
+        if zaznaczony is not None:
+            for wiersz, plan in enumerate(self._plany):
+                if plan.id == zaznaczony.id:
+                    self._tabela.selectRow(wiersz)
+                    break
         self._selekcja_zmieniona()
 
     def _zaznaczony_plan(self):
@@ -460,6 +469,22 @@ class PlanyFakturDialog(QDialog):
     def _odrzuc(self) -> None:
         plan = self._zaznaczony_plan()
         if plan is None:
+            return
+        skutki = (
+            f"Plan nr {plan.id} ({_zrodlo_planu(plan)}) dla {plan.pola['nabywca_nazwa']} "
+            f"(NIP {plan.nabywca_nip}) przestanie być do zatwierdzenia. Treść zostaje w bazie do wglądu."
+        )
+        if plan.zrodlo == "cykliczna":
+            skutki += (
+                "\nOdrzucony termin nie wróci: przy kolejnym przygotowaniu planów cyklicznych "
+                "program go nie utworzy."
+            )
+        if not potwierdz_nieodwracalne(
+            self,
+            "Odrzucić plan?",
+            skutki=skutki,
+            napis_potwierdzenia="Odrzuć plan",
+        ):
             return
         self._ustaw_zajety(True, f"Odrzucanie planu nr {plan.id}…")
         self._kontekst.wyslij(
