@@ -3623,7 +3623,7 @@ def _pozycja_pit36l(
     fakcie (stan 9: „Nigdy status ✓Gotowe przy braku reguły”) — tak samo
     jak `dane_zaliczki` rozstrzyga stawki przed jakimkolwiek liczeniem."""
     try:
-        formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok)
+        formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok, od_dzialalnosci=od_dzialalnosci)
     except (KpirError, PodatkiError) as blad:
         return PozycjaListyKontrolnej(
             nazwa=POZYCJA_PIT36L,
