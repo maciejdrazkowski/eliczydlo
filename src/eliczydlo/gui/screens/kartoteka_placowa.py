@@ -1002,8 +1002,12 @@ class _ZwolnienieArt21Dialog(QDialog):
         super().accept()
 
     def dane(self) -> dict[str, object]:
+        rodzaj = self._rodzaj.currentData()
+        if rodzaj is None:
+            # Kasowanie nie przyjmuje danych: pola z zapisanego stanu nie mogą zostać w zapytaniu.
+            return {"rodzaj": None, "data_tekst": "", "rok_od_tekst": "", "dzieci_tekst": ""}
         return {
-            "rodzaj": self._rodzaj.currentData(),
+            "rodzaj": rodzaj,
             "data_tekst": self._data.text().strip(),
             "rok_od_tekst": self._rok_od.text().strip(),
             "dzieci_tekst": self._dzieci.text().strip(),
