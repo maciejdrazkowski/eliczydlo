@@ -191,18 +191,10 @@ def test_odmawia_dla_roku_liniowego(conn: sqlite3.Connection):
 
 
 def test_odmawia_dla_roku_o_formie_mieszanej(conn: sqlite3.Connection):
+    # Stan mieszany wstawiony wprost do bazy: program nie zmienia formy w trakcie roku (art. 9a PIT).
     rok = 2026
-    _profil_skala(conn, obowiazuje_od=date(rok, 1, 1))
-    podatki_profil.zaplanuj_zmiane(
-        conn,
-        obowiazuje_od=date(rok, 7, 1),
-        forma_opodatkowania="liniowy",
-        status_vat="czynny",
-        czestotliwosc_jpk="miesieczna",
-        kod_urzedu_skarbowego="1435",
-        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
-        adres_urzedu="ul. Marszałkowska 100/102",
-    )
+    _profil_skala(conn, obowiazuje_od=date(rok, 1, 1), obowiazuje_do=date(rok, 6, 30))
+    _profil_skala(conn, obowiazuje_od=date(rok, 7, 1), forma_opodatkowania="liniowy")
     _remanent_poczatkowy(conn, rok)
     _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
     _zamknij_rok(conn, rok)

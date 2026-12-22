@@ -219,13 +219,30 @@ def test_rok_2025_bez_odliczenia_bez_zmian(conn):
     assert blad.value.kod == "podatki.strata_poza_okresem"
 
 def test_odliczenie_ponad_dochod_roku_odmowa_w_zaliczce_nie_blokuje_a_w_zeznaniu_tak(conn):
-    # Odliczenie za rok 2026 większe niż dochód roku 2026 (80 000 zł): zaliczka miesięczna
-    # ogranicza je do dochodu narastająco i nie rzuca. Zeznanie roczne odmawia, bo suma
-    # odliczeń przekracza dochód roku (art. 9 ust. 3).
+    # Odliczenie 90 000 zł za 2026 przy dochodzie roku 80 000 zł, dochód rozłożony na miesiące:
+    # 30 000 zł (styczeń), 30 000 zł (luty), 20 000 zł (marzec). W pierwszych miesiącach dochód
+    # narastająco jest mniejszy od odliczenia, więc zaliczka odlicza tylko tyle, ile go jest, i nie rzuca.
+    # Ręcznie: podstawa w każdym miesiącu to dochód − min(90 000; dochód) = 0 zł, zaliczka 19 % × 0 = 0 zł.
+    # Zeznanie roczne odmawia, bo suma odliczeń przekracza dochód roku (art. 9 ust. 3).
     rok = 2026
-    _rok_z_dochodem(conn, rok, "liniowy", "80000.00")
+    _profil(conn, forma_opodatkowania="liniowy")
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "30000.00", 1)
+    _zaksieguj_przychod(conn, f"{rok}-02", "30000.00", 2)
+    _zaksieguj_przychod(conn, f"{rok}-03", "20000.00", 3)
+    _zamknij_rok(conn, rok)
     strata = _strata_2025(conn)
     straty.wstaw_odliczenie(conn, strata_id=strata, rok=rok, kwota=D("90000"), jednorazowe=True)
+
+    narastajaco = {m: deklaracja.wylicz_narastajaco(conn, f"{rok}-01", f"{rok}-{m:02d}") for m in range(1, 13)}
+    assert [narastajaco[m].dochod_narastajaco for m in (1, 2, 3, 12)] == [
+        D("30000"),
+        D("60000"),
+        D("80000"),
+        D("80000"),
+    ]
+    assert all(wynik.zaliczka_narastajaco == D("0") for wynik in narastajaco.values())
+
     with pytest.raises(PodatkiError, match="przekraczają dochód") as blad:
         pit36l_roczny.wylicz(conn, rok)
     assert blad.value.kod == "podatki.strata_przekracza_dochod"

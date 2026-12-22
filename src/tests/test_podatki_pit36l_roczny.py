@@ -395,26 +395,17 @@ def test_pit36l_nie_laczy_dochodu_z_pracy(conn: sqlite3.Connection):
 
 
 def test_odmawia_dla_roku_o_formie_mieszanej(conn: sqlite3.Connection):
-    """Rok mieszany jest osiągalny przez PRAWDZIWY mechanizm profilu —
+    """Rok mieszany (stan wstawiony wprost do bazy) —
     bez tej bramki `wylicz` policzyłby CAŁY rok płaską stawką 19%,
     także miesiące, które faktycznie były na skali. Ten sam wzorzec
     bramki co `pit36_roczny.wylicz`/`skladka_roczna.wylicz`/`danina_
     solidarnosciowa.wylicz` (te trzy już odmawiają dla roku niejednolitego,
     test mirror `test_odmawia_dla_roku_o_formie_mieszanej` w
     `test_podatki_pit36_roczny.py`) — ten moduł był jedynym z czterech
-    bez niej."""
+    bez niej. Stan mieszany wstawiony wprost do bazy, bo program nie zmienia formy w trakcie roku."""
     rok = 2026
-    _profil_liniowy(conn, obowiazuje_od=date(rok, 1, 1))
-    podatki_profil.zaplanuj_zmiane(
-        conn,
-        obowiazuje_od=date(rok, 7, 1),
-        forma_opodatkowania="skala",
-        status_vat="czynny",
-        czestotliwosc_jpk="miesieczna",
-        kod_urzedu_skarbowego="1435",
-        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
-        adres_urzedu="ul. Marszałkowska 100/102",
-    )
+    _profil_liniowy(conn, obowiazuje_od=date(rok, 1, 1), obowiazuje_do=date(rok, 6, 30))
+    _profil_liniowy(conn, obowiazuje_od=date(rok, 7, 1), forma_opodatkowania="skala")
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0")
     )
