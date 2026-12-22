@@ -2063,7 +2063,7 @@ def _wyslij_na_prod(rodzaj: str, cfg, conn, kontekst, client):
 
 @pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
 def test_prod_nie_wysyla_drugi_raz_przyjetego_zlozenia_bez_upo(tmp_path, conn, kontekst, rodzaj):
-    """C205#9: złożenie przyjęte przez bramkę prod bez UPO (wiersz `wyslane`) nie idzie drugi raz. Odmawia
+    """Złożenie przyjęte przez bramkę prod bez UPO (wiersz `wyslane`) nie idzie drugi raz. Odmawia
     reguła przyjęcia przed wierszem próby i bez żądania do bramki. Bez niej druga wysyłka przeszłaby
     i w rejestrze złożeń powstałby drugi wiersz za ten sam okres."""
     okres, tabela_proby, tabela_wysylki, _ = _DROGI_DOPYTANIA[rodzaj]
@@ -2083,7 +2083,7 @@ def test_prod_nie_wysyla_drugi_raz_przyjetego_zlozenia_bez_upo(tmp_path, conn, k
 
 
 def test_prod_nie_wysyla_ponownie_tej_samej_korekty(tmp_path, conn, kontekst):
-    """C205#9: korekta przyjęta przez prod, której wiersz rejestru zginął, nie idzie drugi raz tym samym plikiem.
+    """Korekta przyjęta przez prod, której wiersz rejestru zginął, nie idzie drugi raz tym samym plikiem.
     Przyjęcie zna tylko próba (`wynik='wyslane'` i `sha256_pliku`), bo wiersza `jpk_v7m_wysylka` nie ma. Odmawia
     skrót z próby, zanim cokolwiek wyjdzie. Rejestr złożeń nie może być jedynym źródłem skrótów."""
     cfg = _cfg(tmp_path)
@@ -2105,7 +2105,7 @@ def test_prod_nie_wysyla_ponownie_tej_samej_korekty(tmp_path, conn, kontekst):
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 1
 
 
-# --- dane próby, przyjęcie bez UPO, zamknięcie z rodzajem, dopytanie z próby (C205#2, #3, #9, #11, #12) ---
+# --- dane próby, przyjęcie bez UPO, zamknięcie z rodzajem, dopytanie z próby ---
 
 
 def _ksieguj_i_zasil_sprzedaz(conn, numer: str, data: date, netto: str, vat: str, nr_ksef: str | None) -> None:
