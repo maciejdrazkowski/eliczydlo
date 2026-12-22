@@ -456,10 +456,12 @@ def odliczenie_importu(
     faktura_id: str = Form(""),
     odliczenie: str = Form(""),
     rodzaj: str = Form(""),
+    vat_zaksiegowany: str = Form(""),
 ) -> Response:
     """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216).
     Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i okno. `rodzaj` idzie tylko przy zmianie
-    w innym miesiącu niż import (poprawa błędu albo zmiana przeznaczenia)."""
+    w innym miesiącu niż import (poprawa błędu albo zmiana przeznaczenia). `vat_zaksiegowany` idzie,
+    gdy usługa o nią poprosiła (wpis KPiR sprzed zapisu tej kwoty)."""
     if not faktura_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Podaj id faktury zakupu z komunikatu odmowy JPK.")
     odliczenie_napis = _odliczenie_importu(odliczenie)
@@ -478,6 +480,7 @@ def odliczenie_importu(
                 odliczenie_napis,
                 kontekst=kon.kontekst(f"strona: prawo do odliczenia importu {faktura_id.strip()}"),
                 rodzaj_zmiany=rodzaj_zmiany,
+                vat_zaksiegowany=vat_zaksiegowany.strip() or None,
             )
             return {"wynik": f"Prawo do odliczenia importu zapisane dla faktury zakupu id={faktura_id.strip()}."}
 

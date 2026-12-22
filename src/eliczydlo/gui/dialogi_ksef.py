@@ -1176,6 +1176,11 @@ class OdliczenieImportuDialog(QDialog):
         self._rodzaj.addItem("poprawa błędu (rejestr i KPiR w miesiącu importu)", "poprawa_bledu")
         self._rodzaj.addItem("zmiana przeznaczenia (art. 91, program odmawia)", "zmiana_przeznaczenia")
         formularz.addRow("Rodzaj zmiany:", self._rodzaj)
+        # VAT w koszcie KPiR przy księgowaniu: pole jest potrzebne tylko wtedy, gdy program o nie poprosi. Pusty
+        # tekst to brak odpowiedzi; kwotę czyta usługa, a okno jej nie liczy.
+        self._vat_zaksiegowany = QLineEdit()
+        self._vat_zaksiegowany.setPlaceholderText("puste, chyba że program poprosi")
+        formularz.addRow("VAT w koszcie KPiR (zł):", self._vat_zaksiegowany)
         uklad.addLayout(formularz)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -1189,6 +1194,9 @@ class OdliczenieImportuDialog(QDialog):
 
     def rodzaj_zmiany(self) -> str | None:
         return self._rodzaj.currentData()
+
+    def vat_zaksiegowany(self) -> str | None:
+        return self._vat_zaksiegowany.text().strip() or None
 
 class ZadekretujFaktureZakupuDialog(QDialog):
     """Zbiera parametry dekretacji (konto kosztu, prawo do odliczenia

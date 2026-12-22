@@ -8502,6 +8502,7 @@ def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> 
             faktura_zakupu_id=args.faktura,
             odliczenie=args.odliczenie,
             rodzaj_zmiany=args.rodzaj.replace("-", "_") if args.rodzaj else None,
+            vat_zaksiegowany=args.vat_zaksiegowany,
         )
         print(f"Prawo do odliczenia importu usług zapisane dla faktury zakupu id={args.faktura}: {args.odliczenie}.")
     finally:
@@ -17692,6 +17693,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         help="tylko gdy zmiana jest w innym miesiącu niż import: poprawa błędu (rejestr i KPiR w miesiącu "
         "importu) albo zmiana przeznaczenia (art. 91, program jej nie obsługuje i odmawia)",
+    )
+    import_uslug_odliczenie_parser.add_argument(
+        "--vat-zaksiegowany",
+        default=None,
+        metavar="KWOTA",
+        help="VAT nieodliczony, który przy księgowaniu wszedł do kosztu KPiR (0 albo kwota do VAT importu); "
+        "podaj tylko wtedy, gdy polecenie o to poprosi",
     )
     dowod_wdt_parser = rejestr_vat_sub.add_parser(
         "dowod-wdt",

@@ -974,6 +974,7 @@ class EkranFakturyZakupu(QWidget):
                 faktura_zakupu_id=wiersz.id,
                 odliczenie=dialog.odliczenie(),
                 rodzaj_zmiany=dialog.rodzaj_zmiany(),
+                vat_zaksiegowany=dialog.vat_zaksiegowany(),
             ),
             opis=f"Prawo do odliczenia importu, faktura {wiersz.numer_faktury}",
         )

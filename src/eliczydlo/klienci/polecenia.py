@@ -2188,17 +2188,20 @@ def ustaw_odliczenie_zakupu_zagranicznego(
     *,
     kontekst: Kontekst,
     rodzaj_zmiany: str | None = None,
+    vat_zaksiegowany: str | None = None,
 ) -> None:
     """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216)
     albo jego zmiana. Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i strona.
     `rodzaj_zmiany` (`poprawa_bledu` albo `zmiana_przeznaczenia`) wybiera użytkownik, gdy zmiana jest
-    w innym miesiącu niż import; bez niego usługa pyta odmową."""
+    w innym miesiącu niż import; bez niego usługa pyta odmową. `vat_zaksiegowany` to kwota VAT w koszcie
+    KPiR przy księgowaniu, o którą usługa prosi, gdy wpis sprzed zapisu tej kwoty nie daje się odtworzyć."""
     uslugi_zakupy_zagraniczne.ustaw_odliczenie(
         conn,
         kontekst=kontekst,
         faktura_zakupu_id=faktura_zakupu_id,
         odliczenie=odliczenie,
         rodzaj_zmiany=rodzaj_zmiany,
+        vat_zaksiegowany=vat_zaksiegowany,
     )
 
 

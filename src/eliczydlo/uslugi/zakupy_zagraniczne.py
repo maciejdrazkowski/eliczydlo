@@ -205,22 +205,95 @@ def _vat_nieodliczony_wg_prawa(podatek: Decimal, prawo: str | None, proporcja: s
     return podatek - (podatek * Decimal(proporcja)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def _vat_zaksiegowany(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
+_KOLUMNY_KOSZTU_KPIR: tuple[str, ...] = ("12", "13", "14", "15")
+
+
+def _vat_nieodliczony_z_wierszy(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, wpis_id: int, kolumna: str, podatek: Decimal
+) -> Decimal | None:
+    """VAT nieodliczony, który przy księgowaniu wszedł do kosztu, odtworzony z wiersza KPiR i wiersza rejestru.
+
+    Wpis sprzed zapisu `vat_nieodliczony` w dzienniku ma w kolumnie kosztu samo netto (koszt = netto, tak jak
+    księgował go `kpir.model`), więc różnica kolumna minus netto to VAT w koszcie. Netto to netto z faktury, z
+    kursem PIT i ewentualnym VAT obcym, tak jak przy księgowaniu. Wiersz rejestru z K_43 potwierdza wynik: VAT
+    nieodliczony to podatek minus K_43. Gdy różnica wypada poza przedział 0..podatek, albo wiersze się nie
+    zgadzają (np. koszt zerowy przy reprezentacji), zwraca `None`: program nie zgaduje."""
+    kpir = conn.execute(
+        "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia, kol15_pozostale_wydatki "
+        "FROM kpir_wpis WHERE id = ?",
+        (wpis_id,),
+    ).fetchone()
+    faktura = conn.execute(
+        "SELECT netto_pln, vat_obcy_pln, vat_obcy_do_kosztow FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if kpir is None or faktura is None or faktura[0] is None or kolumna not in _KOLUMNY_KOSZTU_KPIR:
+        return None
+    koszt_kolumny = kpir[_KOLUMNY_KOSZTU_KPIR.index(kolumna)]
+    if koszt_kolumny is None:
+        return None
+    netto = Decimal(str(faktura[0]))
+    if faktura[2]:
+        netto += Decimal(str(faktura[1]))
+    nieodliczony = Decimal(str(koszt_kolumny)) - netto
+    if not Decimal("0") <= nieodliczony <= podatek:
+        return None
+    zakup = conn.execute(
+        "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if zakup is not None and zakup[0] is not None and podatek - Decimal(str(zakup[0])) != nieodliczony:
+        return None
+    return nieodliczony
+
+
+def _vat_zaksiegowany(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, podatek: Decimal, vat_podany: Decimal | None
+) -> Decimal:
     """VAT nieodliczony, który jest w koszcie KPiR tej faktury: kwota zapisana przy księgowaniu
     (dziennik, `vat_nieodliczony`) minus korekty tej faktury po zmianie prawa do odliczenia.
     Faktura zaksięgowana przed tą zmianą ma 0, bo wtedy VAT nie wchodził do kosztu. Program czyta więc
-    to, co faktycznie zaksięgowano, a nie to, co wynikałoby z dzisiejszego prawa do odliczenia."""
+    to, co faktycznie zaksięgowano, a nie to, co wynikałoby z dzisiejszego prawa do odliczenia.
+
+    Wpis bez klucza `vat_nieodliczony` (sprzed tego zapisu) odtwarza się z wierszy KPiR i rejestru. Gdy się nie da,
+    program odmawia i prosi o kwotę, a podaną przyjmuje. Podana kwota, sprzeczna z zapisem albo wierszami, to odmowa."""
     zapis = conn.execute(
-        "SELECT json_extract(dane_po, '$.vat_nieodliczony') FROM dziennik_zdarzen "
+        "SELECT json_extract(dane_po, '$.vat_nieodliczony'), json_extract(dane_po, '$.kpir_wpis_id'), "
+        "json_extract(dane_po, '$.kolumna_kosztu') FROM dziennik_zdarzen "
         "WHERE operacja = 'ksiegowanie_faktury_zakupu' AND encja = 'kpir_wpis' "
         "AND json_extract(dane_po, '$.faktura_zakupu_id') = ?",
         (faktura_zakupu_id,),
     ).fetchone()
-    if zapis is None or zapis[0] is None:
+    if zapis is None:
         raise NieprawidloweDaneError(
-            f"Brak zapisu księgowania faktury id={faktura_zakupu_id} z kwotą VAT nieodliczonego, więc nie wiadomo, "
-            "ile VAT jest w koszcie KPiR. Program tego nie zgaduje.",
+            f"Brak zapisu księgowania faktury id={faktura_zakupu_id}, więc nie wiadomo, ile VAT jest w koszcie KPiR. "
+            "Program tego nie zgaduje.",
             kod="kpir.brak_zapisu_vat",
+        )
+    if vat_podany is not None and not Decimal("0") <= vat_podany <= podatek:
+        raise NieprawidloweDaneError(
+            f"Podana kwota VAT w koszcie KPiR ({vat_podany} zł) jest poza zakresem od 0,00 do {podatek} zł "
+            f"(VAT importu faktury id={faktura_zakupu_id}).",
+            kod="kpir.vat_zaksiegowany_zly",
+        )
+    if zapis[0] is not None:
+        wpis: Decimal | None = Decimal(str(zapis[0]))
+    else:
+        wpis = _vat_nieodliczony_z_wierszy(conn, faktura_zakupu_id, zapis[1], zapis[2], podatek)
+    if wpis is None:
+        if vat_podany is None:
+            raise NieprawidloweDaneError(
+                f"Wpis KPiR faktury id={faktura_zakupu_id} sprzed zapisu tej kwoty nie mówi, ile VAT nieodliczonego "
+                "weszło do kosztu, a wierszy KPiR i rejestru nie da się z tym pogodzić. Podaj tę kwotę w zł, od 0,00 do "
+                f"{podatek} zł: 0,00, jeśli VAT nie wszedł do kosztu, {podatek} zł, jeśli wszedł w całości. "
+                "Program przyjmie podaną kwotę.",
+                kod="kpir.vat_zaksiegowany_wymagany",
+            )
+        wpis = vat_podany
+    elif vat_podany is not None and vat_podany != wpis:
+        raise NieprawidloweDaneError(
+            f"Podana kwota VAT w koszcie KPiR ({vat_podany} zł) nie zgadza się z zapisem księgowania faktury "
+            f"id={faktura_zakupu_id} ({wpis} zł). Podaj kwotę zgodną z zapisem albo ją pomiń.",
+            kod="kpir.vat_zaksiegowany_zly",
         )
     korekty = conn.execute(
         "SELECT json_extract(dane_po, '$.kwota_vat') FROM dziennik_zdarzen "
@@ -228,7 +301,7 @@ def _vat_zaksiegowany(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decim
         "AND json_extract(dane_po, '$.faktura_zakupu_id') = ?",
         (faktura_zakupu_id,),
     ).fetchall()
-    return Decimal(zapis[0]) - sum((Decimal(kwota[0]) for kwota in korekty), Decimal("0"))
+    return wpis - sum((Decimal(kwota[0]) for kwota in korekty), Decimal("0"))
 
 
 def _rozstrzygnij_zmiane_w_innym_okresie(okres_importu: str, biezacy: str, rodzaj: str | None) -> None:
@@ -257,7 +330,13 @@ def _rozstrzygnij_zmiane_w_innym_okresie(okres_importu: str, biezacy: str, rodza
 
 
 def _korekta_kosztu_po_zmianie(
-    conn: sqlite3.Connection, faktura_zakupu_id: int, prawo: str, proporcja: Decimal | None, *, miesiac: str
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    prawo: str,
+    proporcja: Decimal | None,
+    *,
+    miesiac: str,
+    vat_podany: Decimal | None,
 ) -> None:
     """Zmiana prawa do odliczenia zaksięgowanego importu przelicza koszt KPiR jawnym wpisem korygującym
     (`kpir.model.zaksieguj_korekte_kosztu_vat`, ten sam mechanizm co korekta po utracie zwolnienia).
@@ -281,7 +360,7 @@ def _korekta_kosztu_po_zmianie(
             kod="kpir.korekta_srodka_trwalego",
         )
     podatek = Decimal(wiersz[1])
-    v_przed = _vat_zaksiegowany(conn, faktura_zakupu_id)
+    v_przed = _vat_zaksiegowany(conn, faktura_zakupu_id, podatek, vat_podany)
     v_po = _vat_nieodliczony_wg_prawa(podatek, prawo, None if proporcja is None else str(proporcja))
     # Dodatnia kwota zmniejsza koszt (VAT znów odliczony), ujemna go zwiększa (VAT przestał być odliczony).
     zmiana = v_przed - v_po
@@ -311,9 +390,13 @@ def ustaw_odliczenie(
     faktura_zakupu_id: int,
     odliczenie: str | None,
     rodzaj_zmiany: str | None = None,
+    vat_zaksiegowany: str | None = None,
 ) -> None:
     """Prawo do odliczenia importu usług dla faktury zapisanej bez niego (sprzed migracji 0216)
     albo jego zmiana. Ta sama funkcja dla CLI, okna i strony (reguła 4 `AGENTS.md`).
+
+    `vat_zaksiegowany`: VAT nieodliczony, który przy księgowaniu wszedł do kosztu KPiR. Potrzebny tylko,
+    gdy wpis KPiR sprzed zapisu tej kwoty nie daje się odtworzyć z wierszy; wtedy odmowa o niego prosi.
 
     Zmiana prawa zapisanego na imporcie w innym miesiącu niż miesiąc importu to albo poprawa błędu
     (`poprawa_bledu`: rejestr i KPiR w miesiącu importu), albo zmiana przeznaczenia z art. 91 ust. 7c-7d
@@ -354,7 +437,14 @@ def ustaw_odliczenie(
         biezacy = okres_miesieczny(date.today())
         if zapisane is not None and zapisane != prawo and okres_importu != biezacy:
             _rozstrzygnij_zmiane_w_innym_okresie(okres_importu, biezacy, rodzaj_zmiany)
-        _korekta_kosztu_po_zmianie(conn, faktura_zakupu_id, prawo, proporcja, miesiac=okres_importu)
+        _korekta_kosztu_po_zmianie(
+            conn,
+            faktura_zakupu_id,
+            prawo,
+            proporcja,
+            miesiac=okres_importu,
+            vat_podany=_opcjonalna_kwota(vat_zaksiegowany),
+        )
         import_uslug.ustaw_odliczenie(
             conn, faktura_zakupu_id=faktura_zakupu_id, prawo_do_odliczenia=prawo, proporcja=proporcja
         )
