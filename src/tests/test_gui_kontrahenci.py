@@ -486,7 +486,7 @@ _RACHUNEK = "61 1090 1014 0000 0712 1981 2874"
 _REQUEST_ID = "MF-GUI-0001"
 
 
-def _zasiej_fakture_zakupu(conn, brutto: str = "18450.00", numer: str = "FZ/1") -> int:
+def _zasiej_fakture_zakupu(conn, brutto: str = "18450.00", numer: str = "FZ/1", nip: str = _NIP_DOSTAWCY) -> int:
     # Faktura datowana na DZIŚ, nie na zaszyty dzień sierpnia 2026.
     # `liczniki_bialej_listy` liczy WYŁĄCZNIE faktury z bieżącego
     # miesiąca (ekran wysyła `date.today` jako okres), więc stała data
@@ -509,7 +509,7 @@ def _zasiej_fakture_zakupu(conn, brutto: str = "18450.00", numer: str = "FZ/1") 
         (
             f"KSEF-{numer}",
             numer,
-            _NIP_DOSTAWCY,
+            nip,
             NIP_TESTOWY,
             data,
             f"{data}T10:00:00Z",
@@ -680,6 +680,45 @@ def test_odmowa_pokazuje_caly_komunikat_i_nie_zdejmuje_faktury(
     assert ekran._tabela_do_zaplaty.rowCount() == 1, (
         "odmowa jest powodem, żeby o fakturze pamiętać, a nie żeby ją odhaczyć"
     )
+
+
+def test_dowod_rachunku_trafia_do_zaznaczonej_faktury_a_nie_do_pierwszej(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Dwie faktury od progu: FZ/1 za 18 450,00 zł od 1111111111 (pierwszy wiersz) i FZ/2 za 21 000,00 zł od
+    2222222222 (drugi wiersz). Zaznaczona jest FZ/2, więc dowód ma nieść jej id i kwotę 21000.00, a FZ/1 zostaje na liście."""
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    _zasiej_fakture_zakupu(watek.conn, brutto="18450.00", numer="FZ/1")
+    id_drugiej = _zasiej_fakture_zakupu(watek.conn, brutto="21000.00", numer="FZ/2", nip="2222222222")
+    ekran = EkranKontrahenci(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    numery = [ekran._tabela_do_zaplaty.item(i, 0).text() for i in range(ekran._tabela_do_zaplaty.rowCount())]
+    # Warunek wstępny testu: zaznaczona faktura nie jest pierwszym wierszem, inaczej wybór „pierwszego” przechodzi.
+    assert numery == ["FZ/1", "FZ/2"]
+    monkeypatch.setattr("eliczydlo.gui.screens.kontrahenci.QMessageBox.information", lambda *a, **k: None)
+    ekran._tabela_do_zaplaty.selectRow(numery.index("FZ/2"))
+    with httpx.Client(transport=_transport_mf("TAK")) as mock_client:
+        _sprawdzenie_z_mockiem(monkeypatch, mock_client)
+        ekran._pole_rachunek.setText(_RACHUNEK)
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=5000,
+            check_params_cb=lambda id_p, _w: id_p == "kontrahenci_do_zaplaty",
+        ):
+            ekran._przycisk_sprawdz_rachunek.click()
+
+    def _odczyt(c):
+        c.row_factory = None
+        return c.execute(
+            "SELECT faktura_zakupu_id, kwota_transakcji, request_id FROM weryfikacja_rachunku"
+        ).fetchone()
+
+    assert _z_dysku(sciezka_bazy, _odczyt) == (id_drugiej, "21000.00", _REQUEST_ID)
+    assert ekran._tabela_do_zaplaty.rowCount() == 1
+    assert ekran._tabela_do_zaplaty.item(0, 0).text() == "FZ/1"
 
 
 def test_potwierdzenie_zdejmuje_fakture_z_listy_do_zaplaty(
