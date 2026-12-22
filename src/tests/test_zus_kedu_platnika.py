@@ -614,7 +614,7 @@ def test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra(tmp_path, conn, kontekst)
 
     xml = etree.fromstring(wynik.xml)
     # II płatnika JDG to osoba fizyczna (PESEL, nazwisko, imię, data urodzenia) i nazwa skrócona z configu w p6:
-    # poradnik ZUS DRA wpisuje ją także dla JDG (commit 507c0b9e6, C086#8).
+    # poradnik ZUS DRA wpisuje ją także dla JDG.
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p3") == PESEL_WLASCICIEL
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p6") == NAZWA
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p7") == "TESTOWY"
@@ -2060,8 +2060,8 @@ def test_jdg_kwiecien_z_pracownica_iii_f_w_dra_platnika(tmp_path, conn, kontekst
     # VI.07 miesięczne = 432,54 + 465,97 = 898,51; VII.03 = 138,47 + 147,00 + 6,00 = 291,47.
     # Dopłata z rocznego rozliczenia 779,46 wchodzi do VI.02, VI.07 i IX.02: VI.07 = 898,51 + 779,46 = 1677,97;
     # IX.02 = 3686,69 + 1677,97 + 291,47 = 5656,13.
-    # Scena: JDG od 1.01.2025, bo roczne rozliczenie za 2025 istnieje tylko dla działalności w tym roku (guard w
-    # `_roczne_rozliczenie_wlasciciela`, commit 2dce3cee3); start 1.01.2026 dawał brak dopłaty, a nie błąd programu.
+    # Scena: JDG od 1.01.2025, bo roczne rozliczenie za 2025 istnieje tylko dla działalności w tym roku
+    # (warunek w `_roczne_rozliczenie_wlasciciela`); przy starcie 1.01.2026 dopłaty nie ma.
     cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
     _wlasciciel_jdg(conn, od=date(2025, 1, 1))
     _stopa(cfg, conn, kontekst)
@@ -2293,7 +2293,7 @@ def test_roczne_rozliczenie_przy_zbiegu_ze_wspolnikiem_liczy_z_okresu_jdg(tmp_pa
 
 def test_roczne_rozliczenie_bez_okresu_jdg_w_roku_odmawia(tmp_path, conn):
     # Właściciel działa od 1.01.2025 (rok składkowy 2025/2026 ma działalność), ale nie ma żadnego okresu ubezpieczenia:
-    # nie wiadomo, który kod tytułu wpisać, więc program odmawia. Start 1.01.2026 nie testuje tej odmowy, bo guard
+    # nie wiadomo, który kod tytułu wpisać, więc program odmawia. Start 1.01.2026 nie testuje tej odmowy, bo
     # `_roczne_rozliczenie_wlasciciela` uznaje, że za 2025 nie było działalności.
     cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
     _profil_liniowy(conn)
