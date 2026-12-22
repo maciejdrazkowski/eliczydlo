@@ -35,7 +35,7 @@ nie dotyczy w inny sposób niż reszty modułu.
 | `csv_import.py` | Parser CSV z parametryzowalnym mapowaniem kolumn (`ProfilCSV`) |
 | `dopasowanie.py` | Dopasowanie pozycji wyciągu do faktur — program proponuje, nie rozstrzyga; od 1.01.2027 r. kontrola tytułu przelewu (art. 108g: numer KSeF, gdy nabywca i dostawca są czynni na dzień płatności, status dostawcy z `status_vat_dostawcy_na_dzien`; jeden przelew za kilka faktur; ostrzeżenie o art. 105a przy zapłacie za zakup poza MPP od 1.01.2027 r., z wyjątkiem faktury z P_18A = 1 o kwocie ponad próg MPP (art. 105a ust. 3 pkt 5) i zapłaty w MPP) |
 | `przelew_mpp.py` | Komunikat przelewu MPP (art. 108a ust. 3) dla zakupu z P_18A = 1: kwota podatku, brutto, numer faktury albo KSeF (od 1.01.2027 r.), NIP dostawcy; P_18A czytany z dokumentu XML, a brak pewnego P_18A to odmowa |
-| `przelew_zbiorczy.py` | Tytuł przelewu za kilka faktur jednego dostawcy (art. 108g ust. 1 ustawy o VAT): identyfikator zbiorczy z KSeF tylko wtedy, gdy obejmuje dokładnie te faktury; inaczej numery KSeF i wskazanie polecenia `ksef pull` albo `ksef identyfikator-zbiorczy` (generuje identyfikator z KSeF). Faktury od różnych dostawców to odmowa |
+| `przelew_zbiorczy.py` | Tytuł przelewu za kilka faktur jednego dostawcy (art. 108g ust. 1 ustawy o VAT): identyfikator zbiorczy z KSeF tylko wtedy, gdy obejmuje dokładnie te faktury; inaczej numery KSeF i wskazanie polecenia `ksef pull` albo `ksef identyfikator-zbiorczy` (generuje identyfikator z KSeF); gdy numery nie mieszczą się w tytule, tytułu nie ma i trzeba podzielić przelew albo wygenerować identyfikator. Faktury od różnych dostawców to odmowa |
 | `eksport.py` | `dane/eksport/wyciagi-{rok}.csv`, deterministyczny, wzorowany na `rejestr_vat/eksport.py` |
 | `rozrachunki.py` | Raport: nieopłacone faktury + wpłaty bez faktury |
 | `reguly.py` | Propozycje wpisów dla pozycji bez faktury (mikrorachunek, rachunek ZUS, reguły tytułów); odczyt propozycji, zapis reguł tytułów i decyzji o propozycjach |
@@ -88,12 +88,12 @@ ręcznego, jak każde niepewne dopasowanie.
 Automatyczny zapis dopasowania następuje WYŁĄCZNIE przy `'pewne'`, co
 wymaga **podwójnego potwierdzenia jednocześnie**:
 
-- **Sprzedaż** (wpłata, `kwota > 0`): numer faktury (`FV/{rok}/{nr}`,
+- **Sprzedaż** (wpłata, `kwota > 0`): numer faktury (`FV/{rok}/{nr}` albo korekty `FK/{rok}/{nr}`,
   tolerancyjny na separator — kontrahent wpisuje go ręcznie w tytule
   przelewu) w opisie **ORAZ** kwota zgodna co do grosza z `brutto`
   dokładnie jednej takiej faktury.
-- **Zakup** (zapłata dostawcy, `kwota < 0`): numer faktury dostawcy LUB
-  jego NIP w opisie **ORAZ** kwota zgodna co do grosza z `brutto`
+- **Zakup** (zapłata dostawcy, `kwota < 0`): numer faktury dostawcy (do 3 znaków tylko
+  razem z NIP) LUB NIP dostawcy LUB numer KSeF w opisie **ORAZ** kwota zgodna co do grosza z `brutto`
   dokładnie jednej takiej faktury.
 
 Rachunek kontrahenta (IBAN) **nie jest** samodzielnym kryterium — obecny
@@ -113,8 +113,8 @@ dopasowanie jest gorsze niż jego brak, bo znika z pola widzenia.
 
 ## Odczyt nierozliczonych pozycji bez mutacji
 
-`dopasuj_wszystkie()` jest jedyną funkcją, która kiedykolwiek zapisuje
-dopasowanie — i robi to jako efekt uboczny liczenia zbioru
+`dopasuj_wszystkie()` jest jedynym automatycznym zapisem dopasowania (ręczne robi
+`zatwierdz_dopasowanie`) — i robi to jako efekt uboczny liczenia zbioru
 nierozliczonych pozycji. Ekran, który ma tylko POKAZAĆ ile pozycji
 czeka na rozliczenie (np. krok procesu rozliczenia miesiąca), **nie
 wolno mu wołać `dopasuj_wszystkie()`** — otwarcie takiego ekranu
@@ -122,7 +122,7 @@ zmieniałoby księgi.
 
 Do tego służy `dopasowanie.pozycje_nierozliczone(conn, okres=None)`:
 czysty odczyt, zwraca `PozycjaNierozliczona` dla każdej pozycji
-wyciągu bez przypisanej faktury (obie FK `NULL`), opcjonalnie
+wyciągu bez faktury i bez decyzji („brak dopasowania” albo decyzja o propozycji), opcjonalnie
 ograniczony do miesiąca (`okres`, format `'RRRR-MM'`). Nic nie
 zapisuje. Współdzieli z `dopasuj_wszystkie()` sam SELECT "co jest
 nierozliczone" (`_wiersze_nierozliczone()`), żeby obie ścieżki liczyły
@@ -167,11 +167,12 @@ pozycje z wpisem w `wyciag_pozycja_bez_dopasowania` — dlatego ponowne
 dopasowania".
 
 Różnice kursowe z art. 24c PIT (`kpir/roznice_kursowe.py`): przypisanie
-pozycji do faktury w walucie obcej liczy różnicę w tej samej transakcji.
+pozycji do faktury w walucie obcej liczy różnicę w tej samej transakcji przy KPiR. W księgach handlowych
+różnicę liczy domknięcie rozrachunków, a `--kurs` i `--kwota-waluty` są odmową (`bank.roznica_w_ksiegach`).
 Część netto faktury po kursie NBP z dnia powstania (`netto_pln` z
 migracji 0050 dla zakupu, `netto_pln_kpir` dla sprzedaży) porównana z tą
 samą częścią po kursie dnia zapłaty albo wpływu. Zapłata w złotych daje
-kurs z kwoty (złote podzielone przez brutto faktury w walucie). Rachunek w
+kurs z kwoty (złote podzielone przez część faktury w walucie, którą pokrywa przelew). Rachunek w
 walucie faktury wymaga kursu NBP z ostatniego dnia roboczego przed dniem
 zapłaty, który podaje człowiek (`--kurs`, pole w oknie i na stronie):
 program nie zna kursu, po którym bank przeliczył wpływ. Dodatnia różnica
@@ -185,7 +186,7 @@ korekta w walucie, zapłata częściowa z rachunku w walucie faktury, taka zapł
 po zapłatach w złotych (`bank.roznica_czesci_juz_zaplacone`), kwota z rachunku w złotych
 ponad to, co zostało z faktury (`bank.roznica_kwota_waluty_poza_zakresem`), faktura bez
 kursu w bazie, rachunek bez waluty w kartotece, rachunek w innej walucie niż faktura,
-zapłata w walucie faktury niepokrywająca całej faktury, przypisanie kolejnej zapłaty, gdy inna pozycja tej faktury nie ma wiersza różnicy (`bank.roznica_inna_pozycja_bez_wiersza`; automat zapisuje taką parę bez wiersza). Faktura w złotych nie ma
+zapłata w walucie faktury niepokrywająca całej faktury, przypisanie kolejnej zapłaty, gdy inna pozycja tej faktury nie ma wiersza różnicy (`bank.roznica_inna_pozycja_bez_wiersza`; para zapisana przez automat bez wiersza, czyli przed tą zmianą w KPiR albo w spółce). Faktura w złotych nie ma
 różnicy: przypisuje się jak dawniej, a kwota w walucie faktury przy niej jest odmową. Automat (`dopasuj_wszystkie`) nie liczy różnic: para
 dopasowana automatycznie nie dostaje wpisu, bo automat go nie liczy. Przy KPiR i fakturze spoza PLN automat nie zapisuje takiej pary jako pewnej: odsyła ją do rozstrzygnięcia z kursem (`bank rozstrzygnij --kurs`). Par zapisanych przed tą zmianą uzupełnia się poleceniem `bank roznica-kursowa uzupelnij --pozycja ID` (`--kurs` albo `--kwota-waluty`), raz; powtórka odmawia, bo różnica już jest w KPiR.
 
@@ -225,7 +226,7 @@ bardziej przewidywalny jest własny, świadomie ograniczony parser
 
 Propozycja wpisu powstaje dla pozycji bez faktury, rozpoznanej po twardej
 cesze: mikrorachunek podatkowy wyliczony z NIP firmy (podatek), rachunek
-składkowy ZUS z configu `[zus]` (składka zdrowotna) albo reguła tytułu.
+składkowy ZUS z configu `[zus]` (składki ZUS) albo reguła tytułu.
 Propozycja niczego nie księguje.
 
 - Podatek: rodzaj wpłaty i okres z tytułu, tylko gdy odczyt jest jednoznaczny
@@ -240,9 +241,10 @@ Propozycja niczego nie księguje.
   kwartału (art. 103 ust. 2 ustawy o VAT), zaliczki PIT i ryczałtu też. Zaliczka CIT dostaje miesiąc 3 kwartału, gdy cały kwartał leży w jednym okresie obrotowym (art. 25 ust. 1b i 1c CIT). Kwartał przecinający granicę okresów obrotowych (łamany rok) nie ma okresu: tytuł nie wskazuje, którego okresu zaliczka to dotyczy, więc program okresu nie podaje i pokazuje to zdanie w propozycji. `PIT-4R` i
   `CIT 6R` to inne formularze.
 - ZUS: rodzaju składki nie daje tytuł. Zatwierdzenie wymaga rodzaju (JDG: składka zdrowotna,
-  składki społeczne właściciela albo składki płatnika DRA; spółka tylko składki płatnika DRA), kwoty
-  równej całemu przelewowi i okresu podanego przy zatwierdzeniu. Składki płatnika zapisuje
-  usługa ekranu DRA (`uslugi.place`). Tytuł ZUS nie daje okresu.
+  składki społeczne właściciela albo składki płatnika DRA; spółka tylko składki płatnika DRA), sumy
+  podziału równej całemu przelewowi (`--skladka` raz na każdy rodzaj) i okresu podanego przy zatwierdzeniu.
+  Składki płatnika zapisuje usługa DRA (`uslugi.place`): w JDG może dodać wpis KPiR kolumny 15, w spółce
+  dekret. Tytuł ZUS nie daje okresu.
 - Prowizja: zatwierdzenie zapisuje tylko klasyfikację. Nie tworzy wpłaty ani wpisu
   w KPiR, dlatego pola okresu, rodzaju, daty i kwoty muszą być puste.
 - Wpłata: istniejąca niepowiązana wpłata o tym samym rodzaju, okresie, kwocie i dacie
@@ -297,7 +299,7 @@ python -m eliczydlo bank import-csv <plik.csv> [--rachunek IBAN]
     rachunku własnego, bo eksporty z bankowości internetowej zwykle nie mają go w kolumnie.
     Sekcja `[bank_csv]` nazywa kolumny własnego banku (klucze jak pola `ProfilCSV`, bez `nazwa`:
     `kolumna_data_waluty`, `kolumna_opis` i jedna z `kolumna_kwota` albo para `kolumna_kwota_wplyw`
-    i `kolumna_kwota_wyplyw`; opcjonalnie `separator`, `format_daty`, `format_kwoty_przecinek`).
+    i `kolumna_kwota_wyplyw`; opcjonalnie pozostałe pola `ProfilCSV`, m.in. `kolumna_data_ksiegowania`, `kolumna_saldo_po` (ważna dla wykrywania duplikatów), `kolumna_kontrahent_nazwa`, `kolumna_kontrahent_rachunek`, `kolumna_referencja`, `separator`, `format_daty`, `format_kwoty_przecinek`).
     Nieznany klucz albo zły układ to odmowa z nazwą klucza (`bank.csv_profil`), a brak sekcji
     oznacza profil domyślny. Okno i strona czytają ten sam config, więc działają tak samo.
     To samo robi okno Bank („Importuj wyciąg CSV…”) i strona Bank („Wgraj wyciąg CSV”):
@@ -329,7 +331,7 @@ python -m eliczydlo bank roznica-kursowa popraw --wiersz ID --kwota-waluty KWOTA
     Zamknięty miesiąc odmawia bez zmiany. Gdy kwota, część NBP i wartość płatności zostają takie same,
     nic nie zapisuje i mówi, że zmiany nie ma.
 
-python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --faktura-zakup ID | --brak-dopasowania) [--kurs KURS] [--kwota-waluty KWOTA] [--mpp tak|nie]
+python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --faktura-zakup ID | --brak-dopasowania) [--kurs KURS] [--kwota-waluty KWOTA] [--mpp tak|nie] [--data-zlecenia RRRR-MM-DD]
     Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
     opcje wzajemnie wykluczające się. `--faktura-sprzedaz`/`--faktura-zakup`
     łączy pozycję z konkretną fakturą (`uslugi.bank.zatwierdz_dopasowanie`,
@@ -340,7 +342,7 @@ python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --fa
     regeneruje — nic w nim się nie zmienia).
     `--mpp` (tylko przy `--faktura-zakup`) zapisuje, czy zapłacono w mechanizmie
     podzielonej płatności, w kolumnie `wyciag_pozycja.zaplata_mpp` (migracja 0232). `--data-zlecenia RRRR-MM-DD` (tylko przy `--faktura-zakup`, nie później niż data waluty) zapisuje datę zlecenia przelewu w `wyciag_pozycja.data_zlecenia` (migracja 0319): rachunek w wykazie i status VAT dostawcy ocenia się na tę datę. Bez niej zapłata nie wyłącza kosztu ani nie rodzi ostrzeżenia, tylko trafia do komunikatu jako „nie ustalono”. Zapłaty za fakturę zakupu bez tej daty wypisuje `bank bez-daty-zlecenia` (`dopasowanie.zaplaty_bez_daty_zlecenia`, czysty odczyt); ta sama lista jest w oknie Bank i na stronie Bank, a `bank zlecenie --pozycja N --data RRRR-MM-DD` (okno i strona wołają tę samą usługę) uzupełnia datę później.
-    Przy fakturze z P_18A = 1 i kwotą powyżej progu bez podpola `/VAT/` w opisie
+    Przy fakturze z P_18A = 1 i kwotą powyżej progu bez podpola `/VAT/` z kwotą VAT tej faktury w opisie
     wyciągu odpowiedź jest wymagana, bez wartości domyślnej. Zapłata poza MPP
     trafia do skrzynki z ryzykiem do 30 % podatku od pozycji z załącznika nr 15 (art. 108a ust. 7 ustawy o VAT).
 
@@ -369,8 +371,8 @@ python -m eliczydlo bank propozycje zatwierdz --pozycja ID [--okres RRRR-MM] [--
     Zatwierdza propozycję: wpłata (podatek) albo klasyfikacja prowizji. Przelew na rachunek składkowy ZUS
     wymaga podziału: `--skladka` raz na każdy rodzaj składki z przelewu (np. `--skladka skladki_spoleczne_wlasciciela=1500,00
     --skladka skladka_zdrowotna=500,00`). Suma kwot musi równać się całemu przelewowi co do grosza, inaczej odmowa bez zapisu.
-    Każdy rodzaj daje osobną wpłatę w ewidencji, a wszystkie należą do jednej decyzji. Odmowa podaje podpowiedź
-    z DRA za okres, jeśli DRA za ten miesiąc jest złożona. Wpłata
+    Każdy rodzaj daje osobną wpłatę w ewidencji, a wszystkie należą do jednej decyzji. Odmowa przy braku
+    `--skladka` podaje podpowiedź z DRA za okres (składki płatnika i zdrowotną, bez społecznych właściciela), jeśli DRA za ten miesiąc jest złożona. Wpłata
     ręczna o tym samym rodzaju, kwocie, dacie i okresie zostaje dowiązana, nie
     dublowana. Odmowę `bank.wplata_bliska` daje wpłata tego samego rodzaju, która
     zgadza się kwotą i datą naraz przy innym okresie, albo ma ten sam okres i zgadza
@@ -410,7 +412,7 @@ python -m eliczydlo bank cofnij-przypisanie --pozycja ID
 
 python -m eliczydlo bank mpp --pozycja ID --tak|--nie
     Ustawia znacznik MPP zapłaty już dopasowanej do faktury zakupu (`uslugi.bank.ustaw_znacznik_mpp`),
-    gdy automat go nie ustawił. Opis wyciągu z podpolem /VAT/ odmawia odpowiedzi „nie”.
+    gdy automat go nie ustawił. Podpole /VAT/ z kwotą VAT tej faktury w opisie wyciągu odmawia odpowiedzi „nie”.
 
 python -m eliczydlo bank roznica-kursowa pary
     Pary z automatu w walucie obcej bez wiersza różnicy kursowej (czysty odczyt).
