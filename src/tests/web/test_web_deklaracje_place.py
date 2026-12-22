@@ -542,48 +542,6 @@ def test_usuniecie_pozyczki_ze_strony_znika_z_listy_i_zostawia_slad(klient, kont
 
 @pokrywa_mutacje("zapisz_pozyczke_wspolnika")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_pozyczka_dla_wspolnika_bez_oprocentowania_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
-    odp = _post(
-        klient,
-        csrf_sesji,
-        "/pozyczka/zapisz",
-        kierunek="dla_wspolnika",
-        wspolnik="Wspólnik Pierwszy",
-        data="2027-03-10",
-        kwota="50000,50",
-    )
-
-    assert "komunikat-blad" in odp.text, odp.text
-    assert "Podaj, czy pożyczka dla wspólnika jest oprocentowana" in tekst_widoczny(odp.text)
-    assert wiersze(ustawienia, "SELECT count(*) FROM pozyczka_wspolnika") == [(0,)]
-
-
-@pokrywa_mutacje("usun_pozyczke_wspolnika")
-@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_usuniecie_pozyczki_ze_strony_znika_z_listy_i_zostawia_slad(klient, konto, csrf_sesji, ustawienia):
-    _post(
-        klient,
-        csrf_sesji,
-        "/pozyczka/zapisz",
-        kierunek="od_wspolnika",
-        wspolnik="Wspólnik Pierwszy",
-        data="2027-03-10",
-        kwota="20000",
-    )
-    assert "nr 1: od_wspolnika, wspólnik Wspólnik Pierwszy, z 10.03.2027, 20000.00 zł" in tekst_widoczny(
-        klient.get(URL).text
-    )
-
-    odp = _post(klient, csrf_sesji, "/pozyczka/usun", wpis_id="1")
-
-    assert odp.status_code == 200, odp.text
-    assert "Usunięto pożyczkę nr 1." in tekst_widoczny(odp.text)
-    assert wiersze(ustawienia, "SELECT count(*) FROM pozyczka_wspolnika") == [(0,)]
-    assert wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'pozyczka_wspolnika_usuniecie'") == [(1,)]
-
-
-@pokrywa_mutacje("zapisz_pozyczke_wspolnika")
-@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_pozyczka_nieznany_kierunek_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
     odp = _post(
         klient,

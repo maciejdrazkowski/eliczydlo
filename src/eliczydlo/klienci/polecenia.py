@@ -3819,42 +3819,6 @@ def anuluj_zakonczenie_postepowania(
     )
 
 
-def anuluj_zakonczenie_postepowania(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    kontekst: Kontekst,
-    wpis_id: int,
-    powod: str,
-) -> None:
-    """„Anuluj zakończenie” (ekran profili podatkowych, strona): ta sama funkcja co CLI
-    `podatki postepowanie anuluj-zakonczenie`, `uslugi.postepowania.anuluj_zakonczenie`."""
-    uslugi_postepowania.anuluj_zakonczenie(
-        conn,
-        kontekst,
-        wpis_id=wpis_id,
-        powod=powod,
-    )
-
-
-def anuluj_zakonczenie_postepowania(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    kontekst: Kontekst,
-    wpis_id: int,
-    powod: str,
-) -> None:
-    """„Anuluj zakończenie” (ekran profili podatkowych, strona): ta sama funkcja co CLI
-    `podatki postepowanie anuluj-zakonczenie`, `uslugi.postepowania.anuluj_zakonczenie`."""
-    uslugi_postepowania.anuluj_zakonczenie(
-        conn,
-        kontekst,
-        wpis_id=wpis_id,
-        powod=powod,
-    )
-
-
 def zapisz_doreczenie_postepowania(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -7260,7 +7224,6 @@ def zestawienie_estonski(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst
 ) -> uslugi_estonski.Zestawienie:
     uslugi_cit.wymagaj_cit(cfg)
-    oprocentowana: bool | None = None,
     return uslugi_estonski.zestawienie(conn, rok=rok)
 
 
@@ -7273,30 +7236,9 @@ def cit8e_estonski(
     imie: str,
     nazwisko: str,
     data_wypelnienia: date,
-        oprocentowana=oprocentowana,
     nadpisz: bool = False,
 ) -> uslugi_estonski.WynikCit8E:
     """Deklaracja CIT-8E za rok, zwalidowana schematem MF przed zapisem pliku."""
-def lista_pozyczek_wspolnika(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
-) -> tuple[uslugi_pozyczka.WpisPozyczki, ...]:
-    """Rejestr pożyczek między spółką a wspólnikami (okno, strona i CLI `place pozyczka-wspolnika lista`):
-    czysty odczyt. `kontekst` przychodzi od wątku roboczego razem z każdym poleceniem."""
-    return tuple(uslugi_pozyczka.lista(cfg, conn))
-
-
-def usun_pozyczke_wspolnika(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    kontekst: Kontekst,
-    wpis_id: int,
-) -> None:
-    """„Usuń pożyczkę” (okno i strona): ta sama funkcja co CLI `place pozyczka-wspolnika usun`,
-    `uslugi.pozyczka_wspolnika.usun`."""
-    uslugi_pozyczka.usun(cfg, conn, kontekst=kontekst, wpis_id=wpis_id)
-
-
     return uslugi_estonski.cit8e(
         cfg,
         conn,
@@ -7315,6 +7257,26 @@ def zapisz_pozyczke_wspolnika(
     *,
     kontekst: Kontekst,
     kierunek: str,
+    wspolnik: str,
+    data: date,
+    kwota: Decimal,
+    oprocentowana: bool | None = None,
+) -> uslugi_pozyczka.WynikPozyczkiWspolnika:
+    """„Pożyczka między spółką a wspólnikiem”: wpis pożyczki z komunikatem PCC (zwolnienie od
+    pożyczki wspólnika, art. 9 pkt 10 lit. i, albo 0,5 % płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
+    `cfg` jak przy dywidendzie."""
+    return uslugi_pozyczka.zapisz_pozyczke_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        kierunek=kierunek,
+        wspolnik=wspolnik,
+        data=data,
+        kwota=kwota,
+        oprocentowana=oprocentowana,
+    )
+
+
 def lista_pozyczek_wspolnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[uslugi_pozyczka.WpisPozyczki, ...]:
@@ -7333,24 +7295,6 @@ def usun_pozyczke_wspolnika(
     """„Usuń pożyczkę” (okno i strona): ta sama funkcja co CLI `place pozyczka-wspolnika usun`,
     `uslugi.pozyczka_wspolnika.usun`."""
     uslugi_pozyczka.usun(cfg, conn, kontekst=kontekst, wpis_id=wpis_id)
-
-
-    wspolnik: str,
-    data: date,
-    kwota: Decimal,
-) -> uslugi_pozyczka.WynikPozyczkiWspolnika:
-    """„Pożyczka między spółką a wspólnikiem”: wpis pożyczki z komunikatem PCC (zwolnienie od
-    pożyczki wspólnika, art. 9 pkt 10 lit. i, albo 0,5 % płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
-    `cfg` jak przy dywidendzie."""
-    return uslugi_pozyczka.zapisz_pozyczke_wspolnika(
-        cfg,
-        conn,
-        kontekst=kontekst,
-        kierunek=kierunek,
-        wspolnik=wspolnik,
-        data=data,
-        kwota=kwota,
-    )
 
 
 # --- Rachunki bankowe ---

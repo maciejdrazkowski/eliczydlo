@@ -175,13 +175,6 @@
     {{ pole("wpis_id", "Numer pożyczki z listy", podpowiedz="np. 1", prefiks="pozyczka-usun-") }}
   {% endcall %}
   {% endif %}
-  {% if pozyczki_linie %}
-  <h4>Zapisane pożyczki z wspólnikiem</h4>
-  <ul>{% for linia in pozyczki_linie %}<li>{{ linia }}</li>{% endfor %}</ul>
-  {% call formularz("/deklaracje-place/pozyczka/usun", "wynik-pozyczka-usun", token_pozyczka_usun, "Usuń pożyczkę") %}
-    {{ pole("wpis_id", "Numer pożyczki z listy", podpowiedz="np. 1", prefiks="pozyczka-usun-") }}
-  {% endcall %}
-  {% endif %}
 </section>
 {% endif %}
 {% endblock %}

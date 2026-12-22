@@ -137,16 +137,6 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             if spolka
             else []
         )
-        pozyczki_linie = (
-            [
-                f"nr {w.id}: {w.kierunek}, wspólnik {w.wspolnik}, z {w.data.strftime('%d.%m.%Y')}, {w.kwota:.2f} zł"
-                for w in polecenia.lista_pozyczek_wspolnika(
-                    kon.cfg, kon.conn, kontekst=kon.kontekst("strona: lista pożyczek z wspólnikiem")
-                )
-            ]
-            if spolka
-            else []
-        )
         wiersze_pit11 = [
             {
                 "osoba": f"{w.imie} {w.nazwisko}",
@@ -200,8 +190,6 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "token_usun_pit8ar": operacje.nowy_token(),
             "token_zapisz_pit8ar": operacje.nowy_token(),
             "token_pobierz_pit8ar": operacje.nowy_token(),
-            "token_pozyczka_usun": operacje.nowy_token(),
-            "pozyczki_linie": pozyczki_linie,
             "token_pobierz": operacje.nowy_token(),
             "token_odnotuj": operacje.nowy_token(),
             "token_adres": operacje.nowy_token(),
@@ -627,6 +615,18 @@ def zapisz_dywidende(
             f"{wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
             + "".join(f" UWAGA: {tekst}" for tekst in wynik.ostrzezenia)
         )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_dywidenda_zapisz",
+        tytul="Dywidenda",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
 def _tak_nie(tekst: str) -> bool | None:
     """Odpowiedź „oprocentowana” z formularza: pusta to brak odpowiedzi (program odmówi przy spółce
     pożyczającej wspólnikowi), tak albo nie; cudzy napis to odmowa."""
@@ -638,19 +638,6 @@ def _tak_nie(tekst: str) -> bool | None:
     return odpowiedz == "tak"
 
 
-
-    return uruchom(
-        request,
-        EKRAN,
-        operacja="deklaracje_dywidenda_zapisz",
-        tytul="Dywidenda",
-        token=token_operacji,
-        wykonaj=wykonaj,
-    oprocentowana: str = Form(""),
-        odswiez=EKRAN.sciezka,
-    )
-        uzupelnij({"wspólnik": wspolnik, "data": data, "kwota": kwota, "oprocentowana": oprocentowana})
-
 @router.post(f"{EKRAN.sciezka}/pozyczka/zapisz")
 def zapisz_pozyczke_wspolnika(
     request: Request,
@@ -658,11 +645,11 @@ def zapisz_pozyczke_wspolnika(
     kierunek: str = Form(""),
     wspolnik: str = Form(""),
     data: str = Form(""),
-            oprocentowana=_tak_nie(oprocentowana),
     kwota: str = Form(""),
+    oprocentowana: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"wspólnik": wspolnik, "data": data, "kwota": kwota})
+        uzupelnij({"wspólnik": wspolnik, "data": data, "kwota": kwota, "oprocentowana": oprocentowana})
         wynik = polecenia.zapisz_pozyczke_wspolnika(
             kon.cfg,
             kon.conn,
@@ -671,39 +658,12 @@ def zapisz_pozyczke_wspolnika(
             wspolnik=wspolnik,
             data=_data_wymagana(data, "data umowy"),
             kwota=parsuj_kwote(kwota),
+            oprocentowana=_tak_nie(oprocentowana),
         )
         return (
             f"Zapisano pożyczkę z {wynik.data.strftime('%d.%m.%Y')}, {wynik.kwota:.2f} zł. "
             f"{wynik.komunikat}"
         )
-@router.post(f"{EKRAN.sciezka}/pozyczka/usun")
-def usun_pozyczke_wspolnika(
-    request: Request,
-    token_operacji: str = Form(""),
-    wpis_id: str = Form(""),
-) -> Response:
-    def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"numer pożyczki": wpis_id})
-        numer = _liczba(wpis_id, "numer pożyczki")
-        polecenia.usun_pozyczke_wspolnika(
-            kon.cfg,
-            kon.conn,
-            kontekst=kon.kontekst(f"strona: usunięcie pożyczki nr {numer}"),
-            wpis_id=numer,
-        )
-        return f"Usunięto pożyczkę nr {numer}. Stan sprzed usunięcia zostaje w dzienniku zdarzeń."
-
-    return uruchom(
-        request,
-        EKRAN,
-        operacja="deklaracje_pozyczka_usun",
-        tytul="Usunięcie pożyczki z wspólnikiem",
-        token=token_operacji,
-        wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
-    )
-
-
 
     return uruchom(
         request,

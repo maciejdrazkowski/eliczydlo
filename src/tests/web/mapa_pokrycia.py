@@ -323,7 +323,6 @@ MAPA: dict[str, Wpis] = {
     "zapisz_postepowanie_podatkowe": Wpis("profile_podatkowe", "5"),
     "zakoncz_postepowanie_podatkowe": Wpis("profile_podatkowe", "5"),
     "anuluj_zakonczenie_postepowania": Wpis("profile_podatkowe", "5"),
-    "anuluj_zakonczenie_postepowania": Wpis("profile_podatkowe", "5"),
     "zapisz_doreczenie_postepowania": Wpis("profile_podatkowe", "5"),
     # Korespondencja z urzędem (Ordynacja): strona i okno wołają te same funkcje co CLI `ordynacja`.
     "zapisz_pelnomocnictwo": Wpis("korespondencja_urzedu", "5"),
@@ -396,8 +395,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_odsetki_wspolnika": Wpis("deklaracje_place", "5d"),
     "zapisz_rezydencje_odbiorcy": Wpis("deklaracje_place", "5d"),
     # Pożyczka między spółką a wspólnikiem (PCC art. 9 pkt 10 lit. i, art. 4 pkt 7): ten sam ekran płatnika.
-    "usun_pozyczke_wspolnika": Wpis("deklaracje_place", "5d"),
     "zapisz_pozyczke_wspolnika": Wpis("deklaracje_place", "5d"),
+    "usun_pozyczke_wspolnika": Wpis("deklaracje_place", "5d"),
     # PIT-8AR płatnika (E5d, ta sama strona co PIT-4R): testy w `test_web_deklaracje_pit8ar.py`.
     "wpisz_przychod_pit8ar": Wpis("deklaracje_place", "5d"),
     "zapisz_pit8ar": Wpis("deklaracje_place", "5d"),
