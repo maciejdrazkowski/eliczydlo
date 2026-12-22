@@ -13,3 +13,8 @@ ALTER TABLE szablon_cykliczny ADD COLUMN okresowa_ust5_pkt4 INTEGER NOT NULL DEF
     CHECK (okresowa_ust5_pkt4 IN (0, 1));
 ALTER TABLE plan_faktury ADD COLUMN okresowa_ust5_pkt4 INTEGER NOT NULL DEFAULT 0
     CHECK (okresowa_ust5_pkt4 IN (0, 1));
+
+-- Potwierdzenie wywozu poza UE (art. 2 pkt 8 lit. a ustawy o VAT) dla eksportu 0 EX do nabywcy z UE. Program nie zgaduje
+-- miejsca wysyłki, więc bez tej flagi taka faktura się nie wystawi. Stare wiersze dostają 0: zasada ogólna.
+ALTER TABLE faktura_sprzedazy ADD COLUMN potwierdzenie_wywozu INTEGER NOT NULL DEFAULT 0
+    CHECK (potwierdzenie_wywozu IN (0, 1));

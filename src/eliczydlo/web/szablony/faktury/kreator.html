@@ -172,6 +172,14 @@
         </div>
         <details class="dlaczego"><summary>Dlaczego?</summary><p>Przychód w KPiR powstaje na koniec okresu, czyli w dacie sprzedaży (nie z wystawienia). Data sprzedaży jest wymagana.</p></details>
       </fieldset>
+      <fieldset>
+        <legend>Eksport 0 EX do nabywcy z UE: towar wysyłany poza UE (art. 2 pkt 8 lit. a ustawy o VAT)</legend>
+        <div class="segmenty-radio">
+          <label><input type="radio" name="potwierdzenie_wywozu" value="nie"{% if p.potwierdzenie_wywozu != "tak" %} checked{% endif %}><span>Nie</span></label>
+          <label><input type="radio" name="potwierdzenie_wywozu" value="tak"{% if p.potwierdzenie_wywozu == "tak" %} checked{% endif %}><span>Tak</span></label>
+        </div>
+        <details class="dlaczego"><summary>Dlaczego?</summary><p>Program nie zgaduje miejsca wysyłki: eksport do nabywcy z UE (z numerem VAT UE) wymaga potwierdzenia, że towar wyjechał poza UE. Bez niego faktura 0 EX się nie wystawi. Stawka 0 EX musi być wybrana.</p></details>
+      </fieldset>
       <fieldset class="pole wybor-segmenty">
         <legend>Nabywca to podmiot powiązany (TP)</legend>
         <div class="segmenty-radio">

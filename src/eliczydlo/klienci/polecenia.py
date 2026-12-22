@@ -913,6 +913,7 @@ def _przygotuj_dane_z_formularza(
             tryb_vat=str(pola["tryb_vat"]),
             usluga_budowlana=_wartosc_logiczna("usluga_budowlana", pola.get("usluga_budowlana", False)),
             usluga_art19a_5pkt4=_wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)),
+            potwierdzenie_wywozu=_wartosc_logiczna("potwierdzenie_wywozu", pola.get("potwierdzenie_wywozu", False)),
             usluga_okresowa=_wartosc_logiczna("usluga_okresowa", pola.get("usluga_okresowa", False)),
             termin_platnosci=termin,
             waluta=str(pola["waluta"]),

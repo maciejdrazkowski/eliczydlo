@@ -466,12 +466,19 @@ class KreatorFakturyDialog(QDialog):
             "Wymaga terminu płatności; zaliczka nie rodzi obowiązku (ust. 8 pkt 2)."
         )
         self._checkbox_okresowa = QCheckBox("Usługa rozliczana w okresach (art. 14 ust. 1e PIT)")
+        self._checkbox_potwierdzenie_wywozu = QCheckBox(
+            "Eksport 0 EX do nabywcy z UE: towar wysłany poza UE (art. 2 pkt 8 lit. a ustawy o VAT)"
+        )
+        self._checkbox_potwierdzenie_wywozu.setToolTip(
+            "Program nie zgaduje miejsca wysyłki. Bez tego potwierdzenia 0 EX dla nabywcy z UE się nie wystawi."
+        )
         self._checkbox_okresowa.setToolTip(
             "Przychód w KPiR powstaje na koniec okresu, czyli w dacie sprzedaży (nie z wystawienia)."
         )
         formularz_naglowek.addRow("", self._checkbox_usluga_budowlana)
         formularz_naglowek.addRow("", self._checkbox_art19a_5pkt4)
         formularz_naglowek.addRow("", self._checkbox_okresowa)
+        formularz_naglowek.addRow("", self._checkbox_potwierdzenie_wywozu)
         formularz_naglowek.addRow("Waluta faktury:", self._pole_waluta)
         formularz_naglowek.addRow("Kurs VAT (art. 31a ustawy o VAT):", pasek_kurs_vat)
         formularz_naglowek.addRow("Kurs KPiR (art. 11a ustawy o PIT):", pasek_kurs_pit)
@@ -797,6 +804,7 @@ class KreatorFakturyDialog(QDialog):
                 usluga_budowlana=self._checkbox_usluga_budowlana.isChecked(),
                 usluga_art19a_5pkt4=self._checkbox_art19a_5pkt4.isChecked(),
                 usluga_okresowa=self._checkbox_okresowa.isChecked(),
+                potwierdzenie_wywozu=self._checkbox_potwierdzenie_wywozu.isChecked(),
                 termin_platnosci=self._termin_wybrany(),
                 waluta=self._pole_waluta.text().strip(),
                 nabywca_kod_kraju=self._pole_kraj_nabywcy.text().strip(),

@@ -538,3 +538,24 @@ def test_prog_mpp_liczy_rownowartosc_faktury_w_euro(cena: str, obowiazkowy: bool
     assert (
         _czy_mpp_obowiazkowy((pozycja,), Decimal(cena), date(2026, 8, 25), kurs=Decimal("4.2500")) is obowiazkowy
     )
+
+
+def test_eksport_do_nabywcy_z_ue_bez_potwierdzenia_wywozu_to_odmowa():
+    """Eksport 0 EX do nabywcy z UE (numer VAT UE) wymaga potwierdzenia wywozu poza UE (art. 2 pkt 8 lit. a
+    ustawy o VAT). Bez flagi program odmawia: sam nie zgaduje, gdzie towar wyjechał."""
+    with pytest.raises(ValueError, match="potwierdzeniem wywozu"):
+        _faktura(pozycje=(_poz("0 EX", "1000.00"),), nabywca=_NABYWCA_UE)
+
+
+def test_eksport_do_nabywcy_z_ue_z_potwierdzeniem_wywozu_przechodzi():
+    """Z flagą ta sama faktura przechodzi: podstawa 0 EX to 1000,00 EUR (1 x 1000,00), VAT 0,00."""
+    dane = replace(_faktura(pozycje=(_poz("0 EX", "1000.00"),), nabywca=_NABYWCA_UE), potwierdzenie_wywozu=True)
+
+    assert dane.potwierdzenie_wywozu is True
+    assert dane.sumy_per_stawka()["0 EX"] == (Decimal("1000.00"), Decimal("0.00"))
+
+
+def test_potwierdzenie_wywozu_bez_stawki_0_ex_to_odmowa():
+    """Flaga wywozu bez stawki 0 EX nie ma czego potwierdzać, więc zostaje odrzucona zamiast cicho ignorowana."""
+    with pytest.raises(ValueError, match="tylko stawki 0 EX"):
+        replace(_faktura(pozycje=(_poz("0 WDT", "1000.00"),)), potwierdzenie_wywozu=True)

@@ -4685,6 +4685,14 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="usługa budowlana lub budowlano-montażowa (termin wystawienia z art. 106i ust. 3 pkt 1 ustawy o VAT)",
     )
+    parser.add_argument(
+        "--potwierdzenie-wywozu",
+        action="store_true",
+        help=(
+            "eksport 0 EX do nabywcy z UE (numer VAT UE): towar wysyłany poza UE, potwierdzony przez wywóz "
+            "(art. 2 pkt 8 lit. a ustawy o VAT)"
+        ),
+    )
 
 
 def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
@@ -4748,6 +4756,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 nabywca_adres_l2=args.adres_l2,
                 tryb_vat=args.tryb_vat,
                 usluga_budowlana=args.usluga_budowlana,
+                potwierdzenie_wywozu=args.potwierdzenie_wywozu,
                 termin_platnosci=termin,
             ),
             pozycje,

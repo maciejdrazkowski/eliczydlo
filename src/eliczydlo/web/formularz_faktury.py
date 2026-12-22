@@ -171,7 +171,7 @@ class FormularzFaktury:
 
     @property
     def pola_widoku(self) -> dict[str, str]:
-        flagi = ("usluga_budowlana", "usluga_art19a_5pkt4", "usluga_okresowa")
+        flagi = ("usluga_budowlana", "usluga_art19a_5pkt4", "usluga_okresowa", "potwierdzenie_wywozu")
         widok = {k: str(v) for k, v in self.pola.items() if k not in flagi}
         for flaga in flagi:
             widok[flaga] = "tak" if self.pola.get(flaga) else "nie"
@@ -216,6 +216,7 @@ async def formularz_faktury(
     usluga_budowlana: str = Form("nie"),
     usluga_art19a_5pkt4: str = Form("nie"),
     usluga_okresowa: str = Form("nie"),
+    potwierdzenie_wywozu: str = Form("nie"),
     tp: str = Form("nie"),
     gtu: list[str] = Form([]),
     tryb: str = Form(""),
@@ -307,6 +308,7 @@ async def formularz_faktury(
         "usluga_budowlana": _tak_nie(usluga_budowlana, "usługa budowlana"),
         "usluga_art19a_5pkt4": _tak_nie(usluga_art19a_5pkt4, "usluga z art. 19a ust. 5 pkt 4"),
         "usluga_okresowa": _tak_nie(usluga_okresowa, "usluga rozliczana w okresach"),
+        "potwierdzenie_wywozu": _tak_nie(potwierdzenie_wywozu, "potwierdzenie wywozu poza UE"),
     }
     pozycje = [
         {

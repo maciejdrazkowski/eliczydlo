@@ -124,6 +124,8 @@ class PolaFaktury:
     usluga_art19a_5pkt4: bool = False
     #: Usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e PIT): przychód na koniec okresu.
     usluga_okresowa: bool = False
+    #: Potwierdzenie wywozu poza UE dla eksportu 0 EX do nabywcy z UE (art. 2 pkt 8 lit. a ustawy o VAT).
+    potwierdzenie_wywozu: bool = False
     termin_platnosci: str | date | None = None
     #: Waluta faktury (`Fa/KodWaluty`). "PLN" = faktura krajowa, bez kursów.
     waluta: str = "PLN"
@@ -495,6 +497,7 @@ def przygotuj_dane_faktury(
             usluga_budowlana=bool(pola.usluga_budowlana),
             usluga_art19a_5pkt4=bool(pola.usluga_art19a_5pkt4),
             usluga_okresowa=bool(pola.usluga_okresowa),
+            potwierdzenie_wywozu=bool(pola.potwierdzenie_wywozu),
             pozycje=pozycje,
             termin_platnosci=termin,
             waluta=pola.waluta,

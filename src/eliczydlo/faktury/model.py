@@ -711,6 +711,9 @@ class DaneFaktury:
     #: Metoda kasowa (art. 21 ust. 1 ustawy o VAT): `P_16` = 1 w FA(3). Ustala ją
     #: `faktury.wystaw` z profilu, a nie wpisuje wołający.
     metoda_kasowa: bool = False
+    #: Potwierdzenie wywozu towaru poza UE dla nabywcy z UE (art. 2 pkt 8 lit. a ustawy o VAT): eksport 0 EX
+    #: do takiego nabywcy wymaga go, bo program nie zgaduje miejsca wysyłki. Dla innych stawek musi być `False`.
+    potwierdzenie_wywozu: bool = False
     # Rachunek bankowy do zapłaty — SNAPSHOT z kartoteki
     #: `rachunek_bankowy` (migracja 0026) wzięty w chwili wystawienia
     #: przez `faktury.wystaw.wystaw`, nie żywe wskazanie na kartotekę
@@ -1104,13 +1107,24 @@ class DaneFaktury:
             raise ValueError(
                 "WDT (stawka 0 WDT, art. 42 ustawy o VAT) wymaga nabywcy z numerem VAT UE."
             )
-        if "0 EX" in stawki and (
-            nabywca.kod_kraju in KRAJE_UE or nabywca.rodzaj_id != "nr_id"
-        ):
+        if self.potwierdzenie_wywozu and "0 EX" not in stawki:
             raise ValueError(
-                "Eksport (stawka 0 EX, art. 41 ust. 4 ustawy o VAT) wymaga nabywcy spoza UE "
-                "z identyfikatorem podatkowym (NrID)."
+                "Potwierdzenie wywozu dotyczy tylko stawki 0 EX (eksport poza UE). Bez niej flaga nie ma "
+                "czego potwierdzać, więc zostaje odrzucona."
             )
+        if "0 EX" in stawki:
+            # Eksport to dostawa wysyłana poza UE przez dostawcę albo na jego rzecz (art. 2 pkt 8 lit. a ustawy
+            # o VAT), więc nabywca z UE też może go mieć. Program nie zgaduje wywozu: bez flagi odmawia.
+            if nabywca.kod_kraju not in KRAJE_UE:
+                poprawny = nabywca.rodzaj_id == "nr_id"
+            else:
+                poprawny = self.potwierdzenie_wywozu and nabywca.rodzaj_id == "vat_ue"
+            if not poprawny:
+                raise ValueError(
+                    "Eksport (stawka 0 EX, art. 41 ust. 4 ustawy o VAT) wymaga nabywcy spoza UE "
+                    "z identyfikatorem podatkowym (NrID) albo nabywcy z UE z numerem VAT UE i potwierdzeniem "
+                    "wywozu poza UE (art. 2 pkt 8 lit. a ustawy o VAT)."
+                )
         if {"np I", "np II"} & stawki and nabywca.kod_kraju == "PL":
             raise ValueError("Stawki np I i np II dotyczą nabywcy spoza Polski.")
         if "np II" in stawki and (nabywca.rodzaj_id != "vat_ue" or nabywca.kod_kraju not in KRAJE_UE):

@@ -279,6 +279,7 @@ def dane_z_fa3(
     usluga_budowlana: bool,
     usluga_art19a_5pkt4: bool = False,
     usluga_okresowa: bool = False,
+    potwierdzenie_wywozu: bool = False,
     rachunek_iban: str | None = None,
     rachunek_bank: str | None = None,
     faktura_do_paragonu: bool = False,
@@ -391,6 +392,7 @@ def dane_z_fa3(
         usluga_budowlana=usluga_budowlana,
         usluga_art19a_5pkt4=usluga_art19a_5pkt4 or okres is not None,
         usluga_okresowa=usluga_okresowa,
+        potwierdzenie_wywozu=potwierdzenie_wywozu,
         rachunek_iban=rachunek_iban,
         rachunek_bank=rachunek_bank,
         korekta=_korekta_z_fa(fa),
@@ -477,7 +479,7 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     — migracja 0017, znacznik FP `faktura_do_paragonu` — migracja 0141) z bazy."""
     conn.row_factory = sqlite3.Row
     naglowek = conn.execute(
-        "SELECT sciezka_xml, usluga_budowlana, usluga_art19a_5pkt4, usluga_okresowa, faktura_do_paragonu, "
+        "SELECT sciezka_xml, usluga_budowlana, usluga_art19a_5pkt4, usluga_okresowa, potwierdzenie_wywozu, faktura_do_paragonu, "
         "rachunek_bankowy_iban, "
         "rachunek_bankowy_bank FROM faktura_sprzedazy WHERE id = ?",
         (faktura_id,),
@@ -523,6 +525,7 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
         usluga_budowlana=bool(naglowek["usluga_budowlana"]),
         usluga_art19a_5pkt4=bool(naglowek["usluga_art19a_5pkt4"]),
         usluga_okresowa=bool(naglowek["usluga_okresowa"]),
+        potwierdzenie_wywozu=bool(naglowek["potwierdzenie_wywozu"]),
         oss_wierszy=oss_wierszy,
         rachunek_iban=naglowek["rachunek_bankowy_iban"],
         rachunek_bank=naglowek["rachunek_bankowy_bank"],
