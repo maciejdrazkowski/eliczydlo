@@ -201,10 +201,13 @@ def dzien_obowiazku(data_wykonania: str, data_wystawienia: str, data_zaplaty: st
     Reguła zakłada, że importu nie dotyczy usługa budowlana: art. 19a ust. 5 pkt 3
     lit. a (obowiązek z chwilą wystawienia faktury) wymagałby osobnego znacznika,
     którego program dziś nie ma. Taka faktura wymaga ręcznego sprawdzenia."""
+    # Nabywca importu to nasza firma, podatnik z NIP. Import nie jest budowlany, więc rodzaj nabywcy nie
+    # zmienia wyniku; wartość jest tu wymagana przez `data_obowiazku_vat`.
     return data_obowiazku_vat(
         _data_wykonania(data_wykonania),
         _data("Data wystawienia", data_wystawienia),
         usluga_budowlana=False,
+        nabywca_rodzaj_id="nip",
         data_zaplaty=_data_zaplaty(data_zaplaty),
     )
 
@@ -248,7 +251,7 @@ class ZakupPozaKSeF:
     proporcja_odliczenia: Decimal | None
     #: VAT wchodzący do K_43 po prawie do odliczenia; `None` przy zwolnieniu i przy 'brak'.
     vat_do_odliczenia_pln: Decimal | None
-    #: Adres dostawcy z faktury (K_5B w JPK_PKPiR); `None`, gdy użytkownik go nie podał.
+    #: Adres dostawcy z faktury (K_5B w JPK_PKPiR); `None`, gdy go nie podano. Usługa wymaga go dla kraju innego niż PL.
     adres_dostawcy: str | None = None
 
     @property
@@ -291,6 +294,7 @@ def przygotuj(
     nazwa_dostawcy: str,
     kraj_dostawcy: str,
     nr_vat_dostawcy: str,
+    adres_dostawcy: str | None = None,
     data_wystawienia: str,
     data_wykonania: str,
     data_zaplaty: str,
@@ -306,7 +310,6 @@ def przygotuj(
     opis: str | None = None,
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None = None,
     proporcja_odliczenia: Decimal | None = None,
-    adres_dostawcy: str | None = None,
     stawka: str | None = None,
     potwierdzenie_art_28b: bool = False,
 ) -> ZakupPozaKSeF:

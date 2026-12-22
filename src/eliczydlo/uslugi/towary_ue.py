@@ -20,7 +20,6 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki.momenty import obowiazek_wdt
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
-from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi.prawo_odliczenia import prawo_do_odliczenia
 from eliczydlo.uslugi.wejscie import operacja
@@ -60,6 +59,24 @@ def _srodek(tekst: str | None) -> bool | None:
     return wartosc == "tak"
 
 
+def _opcjonalna_data(nazwa: str, tekst: str | None) -> date | None:
+    if tekst is None or not tekst.strip():
+        return None
+    return _data(nazwa, tekst)
+
+
+def _przyczyna_od_wystawienia(tekst: str | None) -> bool | None:
+    """Odpowiedź `tak` albo `nie` z formularza. None, gdy nie podano: korekta odmawia z kodem, bo okres zależy od niej."""
+    if tekst is None or not tekst.strip():
+        return None
+    wartosc = tekst.strip().lower()
+    if wartosc not in ("tak", "nie"):
+        raise NieprawidloweDaneError(
+            f"przyczyna od wystawienia {tekst!r}: wpisz tak albo nie.", kod="rejestr_vat.nabycie_korekta_przyczyna"
+        )
+    return wartosc == "tak"
+
+
 def _wymagany_srodek(tekst: str | None) -> bool:
     """Przy zapisie nabycia wybór jest obowiązkowy: bez niego nie wiadomo, czy K_40/K_41 czy K_42/K_43."""
     wybor = _srodek(tekst)
@@ -89,6 +106,7 @@ def zapisz_wnt(
     tabela_nbp: str | None = None,
     proporcja_szacunkowa: str | None = None,
     srodek_trwaly: str | None = None,
+    potwierdzono_korekte_jpk: bool = False,
 ) -> rv_nabycie.WynikNabycia:
     """WNT: faktura dostawcy z państwa UE trafia do rejestru VAT po obu stronach
     (K_23/K_24 i K_42/K_43 wg prawa do odliczenia) oraz do informacji VAT-UE (grupa 2)."""
@@ -118,6 +136,7 @@ def zapisz_wnt(
             kurs=_opcjonalna_kwota(kurs),
             tabela_nbp=tabela_nbp,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
+            potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
         )
 
 
@@ -133,6 +152,7 @@ def zapisz_import(
     odliczenie: str | None,
     proporcja_szacunkowa: str | None = None,
     srodek_trwaly: str | None = None,
+    potwierdzono_korekte_jpk: bool = False,
 ) -> rv_nabycie.WynikNabycia:
     """Import towarów rozliczany w deklaracji, w złotych z dokumentu celnego: K_25/K_26 i K_42/K_43 wg prawa do odliczenia."""
     with operacja(conn, kontekst):
@@ -154,6 +174,7 @@ def zapisz_import(
             proporcja=wybor.proporcja,
             udzial_pojazdu=wybor.udzial,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
+            potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
         )
 
 
@@ -165,9 +186,9 @@ def ustaw_odliczenie(
     odliczenie: str | None,
     proporcja_szacunkowa: str | None = None,
     srodek_trwaly: str | None = None,
-) -> None:
+) -> str:
     """Prawo do odliczenia dla nabycia zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana.
-    Ta sama funkcja dla CLI, okna i strony."""
+    Zwraca zdanie o złożonym JPK, który zmiana obejmuje, albo pusty tekst. Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
         wybor = prawo_do_odliczenia(
             conn,
@@ -177,7 +198,7 @@ def ustaw_odliczenie(
         )
         # Wycofane nabycie odmawia przed wymogiem wyboru środka trwałego, więc użytkownik dostaje prawdziwy powód.
         rv_nabycie.sprawdz_aktywne(conn, nabycie_id=nabycie_id)
-        rv_nabycie.ustaw_odliczenie(
+        okresy = rv_nabycie.ustaw_odliczenie(
             conn,
             nabycie_id=nabycie_id,
             prawo_do_odliczenia=wybor.prawo,
@@ -185,6 +206,13 @@ def ustaw_odliczenie(
             udzial_pojazdu=wybor.udzial,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
         )
+        zlozone = [okres for okres in okresy if rv_model.jpk_blokuje_wiersz(conn, okres)]
+    if not zlozone:
+        return ""
+    return (
+        f" JPK za {', '.join(zlozone)} jest już złożony albo wysłany: zmiana dotrze do niego dopiero korektą, którą składa "
+        "się ręcznie."
+    )
 
 
 def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: int) -> str:
@@ -206,29 +234,30 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
                 kod="rejestr_vat.wycofane_juz",
             )
         # VAT-UE obejmuje tylko WNT. Import (IMP) do informacji nie wchodzi, więc jego złożenie nie blokuje usunięcia.
-        if rodzaj == "WNT" and uslugi_vat_ue.zlozona(conn, okres):
+        okres_informacji = rv_nabycie.okres_vat_ue(conn, nabycie_id)
+        if rodzaj == "WNT" and uslugi_vat_ue.zlozona(conn, okres_informacji):
             raise NieprawidloweDaneError(
-                f"Informacja VAT-UE za {okres} jest już złożona, więc WNT {nabycie_id} nie da się usunąć. Wycofaj je "
+                f"Informacja VAT-UE za {okres_informacji} jest już złożona, więc WNT {nabycie_id} nie da się usunąć. Wycofaj je "
                 f"z uzasadnieniem (`rejestr-vat nabycie-wycofaj --id {nabycie_id} --uzasadnienie TEKST`, w oknie i na "
                 "stronie „Wycofaj nabycie”), a potem złóż korektę.",
                 kod="rejestr_vat.nabycie_po_zlozeniu",
             )
         # Ta sama reguła co przy poprawie wiersza po stornie i wycofaniu sprzedaży: JPK_V7M i JPK_V7K
         # (kwartalny niesie wiersz w pliku za ostatni miesiąc kwartału), a także wysyłka bez wyniku.
-        if rv_model.okres_zamkniety_jpk(conn, okres) or uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, okres):
+        if rv_model.jpk_blokuje_wiersz(conn, okres):
             raise NieprawidloweDaneError(
                 f"JPK obejmujący {okres} jest już złożony albo wysłany bez wyniku, więc nabycia {nabycie_id} nie da się "
                 f"usunąć. Wycofaj je z uzasadnieniem (`rejestr-vat nabycie-wycofaj --id {nabycie_id} --uzasadnienie "
                 "TEKST`, w oknie i na stronie „Wycofaj nabycie”), a potem złóż korektę.",
                 kod="rejestr_vat.nabycie_po_zlozeniu",
             )
-        rv_nabycie.usun(conn, nabycie_id=nabycie_id)
+        rv_nabycie.usun_nabycie(conn, nabycie_id=nabycie_id)
         return okres
 
 
 def _zlozono(conn: sqlite3.Connection, okres: str) -> bool:
     """Czy za `okres` złożono VAT-UE albo JPK: V7M za ten miesiąc albo V7K z tym miesiącem pliku."""
-    return uslugi_vat_ue.zlozona(conn, okres) or uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, okres)
+    return uslugi_vat_ue.zlozona(conn, okres) or rv_model.jpk_zlozony_za_okres(conn, okres)
 
 
 def wycofaj_nabycie(
@@ -243,11 +272,14 @@ def wycofaj_nabycie(
     korektę składa się ręcznie, bo nic nie wysyła. Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
         okres = rv_nabycie.wycofaj_nabycie(conn, nabycie_id=nabycie_id, uzasadnienie=uzasadnienie)
-        zlozone = _zlozono(conn, okres)
+        # Korekta zmienia VAT-UE za okres nabycia pierwotnego, a JPK za swój okres.
+        zlozone = [
+            o for o in dict.fromkeys((okres, rv_nabycie.okres_vat_ue(conn, nabycie_id))) if _zlozono(conn, o)
+        ]
     tekst = f"Wycofano nabycie id={nabycie_id} za {okres}."
     if zlozone:
         tekst += (
-            f" Za {okres} złożono już VAT-UE albo JPK: wpis zniknie z pliku dopiero korektą, "
+            f" Za {', '.join(zlozone)} złożono już VAT-UE albo JPK: wpis zniknie z pliku dopiero korektą, "
             "którą składa się ręcznie; program jej nie wysyła."
         )
     return tekst
@@ -269,8 +301,15 @@ def wycofaj_dowod(
         rodzaj = rv_nabycie.wycofaj_dowod(
             conn, faktura_sprzedazy_id=faktura_sprzedazy_id, uzasadnienie=uzasadnienie
         )
+        inna = rv_nabycie.faktura_z_dowodem_lancucha(
+            conn, faktura_sprzedazy_id=faktura_sprzedazy_id, rodzaj=rodzaj
+        )
         zlozone = [okres for okres in okresy if _zlozono(conn, okres)]
     tekst = (
+        f"Wycofano dowód {rodzaj} faktury id={faktura_sprzedazy_id}. Ta sama dostawa ma jeszcze aktywny dowód na fakturze "
+        f"id={inna}, więc dalej liczy się według niego. Jeśli i on jest błędny, wycofaj go osobno."
+        if inna is not None
+        else
         f"Wycofano dowód {rodzaj} faktury id={faktura_sprzedazy_id}. Bez dowodu dostawa nie wejdzie jako 0 %, "
         "tylko ze stawką krajową (bez stawki program wskaże brak). Brak dowodu program pokazuje tylko do terminu "
         "deklaracji, w której dowód jeszcze daje 0 %; potem już go nie wskazuje."
@@ -291,8 +330,10 @@ def zapisz_dowod(
     rodzaj: str,
     data_otrzymania: str,
     dokument: str,
+    dzisiaj: date | None = None,
 ) -> int:
-    """Dowód wywozu dla faktury WDT (`rodzaj='WDT'`) albo eksportu (`'EKS'`)."""
+    """Dowód wywozu dla faktury WDT (`rodzaj='WDT'`) albo eksportu (`'EKS'`). Data otrzymania nie może być
+    z przyszłości: `dzisiaj` to zegar wstrzykiwany do testów, bez niego wzięta jest dzisiejsza data."""
     if rodzaj not in ("WDT", "EKS"):
         raise NieprawidloweDaneError(
             f"Rodzaj dowodu {rodzaj!r}: wpisz WDT albo EKS.", kod="rejestr_vat.dowod_dane"
@@ -305,6 +346,37 @@ def zapisz_dowod(
             rodzaj=typ,
             data_otrzymania=_data("Data otrzymania dowodu", data_otrzymania),
             dokument=dokument,
+            dzisiaj=dzisiaj,
+        )
+
+
+def zapisz_korekte(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nabycie_id: int,
+    dowod: str,
+    data_wystawienia: str,
+    kwota: str,
+    przyczyna_od_wystawienia: str | None,
+    data_przyczyny: str | None,
+    potwierdzono_korekte_jpk: bool = False,
+    dzisiaj: date | None = None,
+) -> rv_nabycie.WynikNabycia:
+    """Korekta nabycia z UE (zmniejszenie podstawy). Okres korekty wyznacza dzień przyczyny: `tak` (przyczyna od
+    wystawienia nabycia) zostawia ją w okresie nabycia, `nie` wymaga `data_przyczyny`. Kurs i tabelę bierze z nabycia
+    pierwotnego, więc korekta ich nie przyjmuje. Ta sama funkcja dla CLI, okna i strony. `dzisiaj` to zegar testu."""
+    with operacja(conn, kontekst):
+        return rv_nabycie.zapisz_korekte(
+            conn,
+            nabycie_id=nabycie_id,
+            dowod=dowod,
+            data_wystawienia=_data("Data wystawienia korekty", data_wystawienia),
+            kwota=parsuj_kwote(kwota),
+            przyczyna_od_wystawienia=_przyczyna_od_wystawienia(przyczyna_od_wystawienia),
+            data_przyczyny=_opcjonalna_data("Data przyczyny", data_przyczyny),
+            potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
+            dzisiaj=dzisiaj,
         )
 
 
@@ -314,15 +386,26 @@ def lista_pozycji_wywozu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int)
     return rv_nabycie.opis_pozycji_wywozu(conn, faktura_sprzedazy_id)
 
 
+def opis_nabycia_do_potwierdzenia(conn: sqlite3.Connection, *, nabycie_id: int) -> str:
+    """Opis nabycia przed skasowaniem, o który okno pyta. Tylko odczyt; odmowy i zapis robi `usun_nabycie`."""
+    return rv_nabycie.opis_nabycia_do_potwierdzenia(conn, nabycie_id=nabycie_id)
+
+
+def opis_dowodu_do_potwierdzenia(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> str:
+    """Opis dowodu wywozu przed wycofaniem, o który okno pyta. Tylko odczyt; zapis robi `wycofaj_dowod`."""
+    return rv_nabycie.opis_dowodu_do_potwierdzenia(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
+
+
 def zapisz_stawke_krajowa(
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
     faktura_sprzedazy_id: int,
+    cena: str | None,
     stawka_vat: str | None = None,
     stawki_pozycji: str | None = None,
 ) -> None:
-    """Stawka krajowa dla dostawy WDT albo eksportu, osobno dla każdej pozycji `0 WDT` / `0 EX`.
+    """Stawka krajowa dla dostawy WDT albo eksportu, osobno dla każdej pozycji `0 WDT` / `0 EX`. `cena`: netto albo brutto.
     Ta sama funkcja dla CLI, okna i strony. Jedno z dwóch: `stawka_vat` (skrót na całą fakturę) albo
     `stawki_pozycji` (tekst `ID=STAWKA`, np. `12=23 13=5`). Program nie zgaduje stawki towaru."""
     tekst_pozycji = (stawki_pozycji or "").strip()
@@ -330,6 +413,7 @@ def zapisz_stawke_krajowa(
         rv_nabycie.zapisz_stawke_krajowa(
             conn,
             faktura_sprzedazy_id=faktura_sprzedazy_id,
+            cena=cena,
             stawka_vat=stawka_vat or None,
             stawki_pozycji=rv_nabycie.parsuj_stawki_pozycji(tekst_pozycji) if tekst_pozycji else None,
         )

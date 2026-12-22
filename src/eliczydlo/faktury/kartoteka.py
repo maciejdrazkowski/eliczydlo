@@ -46,11 +46,17 @@ from eliczydlo.faktury.model import (
 #: Klucze jednego wiersza pozycji w kształcie formularza (`klienci
 #: .formularze_faktury.WierszPozycji`); taka lista idzie do JSON-a
 #: szablonu i planu.
-KLUCZE_POZYCJI = ("nazwa", "ilosc", "jm", "cena_netto", "stawka_vat", "zalacznik_15")
+KLUCZE_POZYCJI = ("nazwa", "ilosc", "jm", "cena_netto", "stawka_vat", "zalacznik_15", "towar_zal15")
+
+#: Rodzaj pozycji z załącznika nr 15 w kartotece, szablonie i planie: napis `towar` albo `usluga`,
+#: brak (`None`) to „nie podano”. Program nie zgaduje rodzaju, więc inna wartość to odmowa.
+_RODZAJE_ZAL15 = {"towar": True, "usluga": False}
 
 #: Stany planu (`plan_faktury.status`). `wystawiana` bez wyniku BLOKUJE
 #: ponowne wystawienie do jawnego rozstrzygnięcia (`porzucona`), wzorem
 #: otwartej próby KSeF — nigdy druga taka sama faktura.
+#: Reguły okresu szablonu z usługą z art. 19a ust. 5 pkt 4. Użytkownik wybiera jedną; program nie zgaduje.
+OKRESY_SZABLONU: tuple[str, ...] = ("miesiac_sprzedazy",)
 STANY_PLANU = ("czeka", "wystawiana", "wystawiona", "odrzucona", "porzucona")
 
 
@@ -64,6 +70,8 @@ class PozycjaKartoteki:
     cena_netto: Decimal
     stawka_vat: str
     zalacznik_15: bool
+    #: `towar`, `usluga` albo `None` (nie podano); tylko dla pozycji z załącznikiem nr 15.
+    towar_zal15: str | None
     aktywna: bool
     utworzono_ts: str
     zaktualizowano_ts: str
@@ -101,6 +109,10 @@ class SzablonCykliczny:
     usluga_budowlana: bool
     usluga_art19a_5pkt4: bool
     usluga_okresowa: bool
+    #: Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami; plan i faktura z szablonu nie gubią flagi.
+    usluga_art19a_ust3_4: bool
+    #: Jawna reguła okresu usługi z art. 19a ust. 5 pkt 4 albo ust. 3 i 4 (`miesiac_sprzedazy`); `None` poza tym.
+    okres_regula: str | None
     #: Odpowiedzi na znaczniki JST i GV (FA(3) `Podmiot2`) i ich Podmiot3, tak jak w formularzu faktury.
     #: `None` = brak odpowiedzi: szablon sprzed migracji 0426 albo odpowiedź do uzupełnienia; wystawienie
     #: z takiego szablonu odmawia. NIP i nazwa są tylko przy „tak”, rola Podmiot3 wynika ze znacznika.
@@ -148,8 +160,28 @@ class PlanFaktury:
     zaktualizowano_ts: str
 
 
+def _rodzaj_zal15(wartosc: object, *, pole: str = "towar/usługa") -> bool | None:
+    """`towar` -> `True`, `usluga` -> `False`, `None` albo pusty napis -> `None` (nie podano).
+    Inna wartość to odmowa, a nie zgadywanie rodzaju."""
+    if wartosc is None or wartosc == "":
+        return None
+    if isinstance(wartosc, str) and wartosc in _RODZAJE_ZAL15:
+        return _RODZAJE_ZAL15[wartosc]
+    raise NieprawidloweDaneError(
+        f"Pole „{pole}” ma być „towar”, „usluga” albo puste, otrzymano {wartosc!r}.",
+        kod="kartoteka.zle_dane",
+    )
+
+
 def _pozycja_probna(
-    *, nazwa: str, ilosc: Decimal, jm: str, cena_netto: Decimal, stawka_vat: str, zalacznik_15: bool
+    *,
+    nazwa: str,
+    ilosc: Decimal,
+    jm: str,
+    cena_netto: Decimal,
+    stawka_vat: str,
+    zalacznik_15: bool,
+    towar_zal15: bool | None,
 ) -> PozycjaFaktury:
     """Definicja pozycji przepuszczona przez konstruktor pozycji faktury:
     te same granice schematu FA(3) (dopuszczone stawki, ilość dodatnia,
@@ -164,6 +196,7 @@ def _pozycja_probna(
             cena_netto=cena_netto,
             stawka_vat=stawka_vat,
             zalacznik_15=zalacznik_15,
+            towar_zal15=towar_zal15,
         )
     except ValueError as e:
         raise NieprawidloweDaneError(str(e), kod="kartoteka.zle_dane") from e
@@ -222,6 +255,7 @@ def _pozycja_z_wiersza(wiersz: sqlite3.Row) -> PozycjaKartoteki:
         cena_netto=Decimal(wiersz["cena_netto"]),
         stawka_vat=wiersz["stawka_vat"],
         zalacznik_15=bool(wiersz["zalacznik_15"]),
+        towar_zal15=None if wiersz["towar_zal15"] is None else ("towar" if wiersz["towar_zal15"] else "usluga"),
         aktywna=bool(wiersz["aktywna"]),
         utworzono_ts=wiersz["utworzono_ts"],
         zaktualizowano_ts=wiersz["zaktualizowano_ts"],
@@ -236,13 +270,16 @@ def dodaj_pozycje(
     cena_netto: str,
     stawka_vat: str,
     zalacznik_15: bool,
+    towar_zal15: str | None = None,
 ) -> int:
     """Zapisuje definicję pozycji po sprawdzeniu granic schematu FA(3).
     Zwraca id wiersza. Odzaistniała stawka, pusta nazwa albo cena, która
-    nie jest liczbą, to odmowa bez zapisu."""
+    nie jest liczbą, to odmowa bez zapisu. `towar_zal15` (`towar`, `usluga`, brak)
+    tylko przy załączniku nr 15; rodzaj bez załącznika to odmowa."""
     nazwa_wzor = _napis("nazwa", nazwa, maks=512)
     jm_wzor = _napis("jednostka miary", jm, maks=256)
     cena = _kwota("cena netto", cena_netto)
+    rodzaj = _rodzaj_zal15(towar_zal15)
     # Kartoteka pozycji nie ma ilości; 1 to tylko próbka do sprawdzenia ceny i stawki.
     _pozycja_probna(
         nazwa=nazwa_wzor,
@@ -251,13 +288,21 @@ def dodaj_pozycje(
         cena_netto=cena,
         stawka_vat=stawka_vat,
         zalacznik_15=zalacznik_15,
+        towar_zal15=rodzaj,
     )
     cur = conn.execute(
         """
-        INSERT INTO pozycja_kartoteki (nazwa, jm, cena_netto, stawka_vat, zalacznik_15)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO pozycja_kartoteki (nazwa, jm, cena_netto, stawka_vat, zalacznik_15, towar_zal15)
+        VALUES (?, ?, ?, ?, ?, ?)
         """,
-        (nazwa_wzor, jm_wzor, str(cena), stawka_vat, 1 if zalacznik_15 else 0),
+        (
+            nazwa_wzor,
+            jm_wzor,
+            str(cena),
+            stawka_vat,
+            1 if zalacznik_15 else 0,
+            None if rodzaj is None else (1 if rodzaj else 0),
+        ),
     )
     return wymagany_lastrowid(cur)
 
@@ -298,6 +343,7 @@ def ustaw_cene_pozycji(conn: sqlite3.Connection, pozycja: PozycjaKartoteki, cena
         cena_netto=cena,
         stawka_vat=pozycja.stawka_vat,
         zalacznik_15=pozycja.zalacznik_15,
+        towar_zal15=_rodzaj_zal15(pozycja.towar_zal15),
     )
     conn.execute(
         """
@@ -334,6 +380,7 @@ def wiersz_pozycji(pozycja: PozycjaKartoteki, ilosc: str) -> dict[str, Any]:
         "cena_netto": str(pozycja.cena_netto).replace(".", ","),
         "stawka_vat": pozycja.stawka_vat,
         "zalacznik_15": pozycja.zalacznik_15,
+        "towar_zal15": pozycja.towar_zal15,
     }
 
 
@@ -373,6 +420,10 @@ def _pozycja_z_wiersza_formularza(wiersz: dict[str, Any], numer: int) -> Pozycja
     te kwoty, które potem pójdą do XML. `numer` (od 1) trafia do
     komunikatu odmowy, żeby wskazać wiersz."""
     try:
+        rodzaj = _rodzaj_zal15(wiersz.get("towar_zal15"))
+    except NieprawidloweDaneError as e:
+        raise NieprawidloweDaneError(f"Pozycja {numer}: {e}", kod="kartoteka.zle_dane") from e
+    try:
         return PozycjaFaktury(
             nazwa=_napis("nazwa", wiersz.get("nazwa"), maks=512),
             ilosc=_liczba_zapisana(wiersz.get("ilosc")),
@@ -380,6 +431,7 @@ def _pozycja_z_wiersza_formularza(wiersz: dict[str, Any], numer: int) -> Pozycja
             cena_netto=_liczba_zapisana(wiersz.get("cena_netto")),
             stawka_vat=str(wiersz.get("stawka_vat", "")),
             zalacznik_15=bool(wiersz.get("zalacznik_15", False)),
+            towar_zal15=rodzaj,
         )
     except ValueError as e:
         # `parsuj_kwote` daje `NieprawidloweDaneError`, konstruktor
@@ -471,6 +523,7 @@ def _pozycje_szablonu_do_tekstu(pozycje: tuple[dict[str, Any], ...] | list[dict[
                 cena_netto=cena,
                 stawka_vat=str(wiersz.get("stawka_vat", "")),
                 zalacznik_15=bool(wiersz.get("zalacznik_15", False)),
+                towar_zal15=_rodzaj_zal15(wiersz.get("towar_zal15")),
             )
         except NieprawidloweDaneError as e:
             # Numer wiersza mówi, którą pozycję szablonu poprawić, gdy szablon ma ich kilka.
@@ -547,6 +600,8 @@ def _szablon_z_wiersza(wiersz: sqlite3.Row) -> SzablonCykliczny:
         usluga_budowlana=bool(wiersz["usluga_budowlana"]),
         usluga_art19a_5pkt4=bool(wiersz["usluga_art19a_5pkt4"]),
         usluga_okresowa=bool(wiersz["usluga_okresowa"]),
+        usluga_art19a_ust3_4=bool(wiersz["usluga_art19a_ust3_4"]),
+        okres_regula=wiersz["okres_regula"],
         jst=_odpowiedz_z_wiersza(wiersz["jst"]),
         jst_nip=wiersz["jst_nip"],
         jst_nazwa=wiersz["jst_nazwa"],
@@ -581,6 +636,8 @@ def dodaj_szablon(
     usluga_budowlana: bool,
     usluga_art19a_5pkt4: bool,
     usluga_okresowa: bool,
+    usluga_art19a_ust3_4: bool = False,
+    okres_regula: str | None = None,
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
     od: date,
@@ -638,10 +695,37 @@ def dodaj_szablon(
             "Usługa budowlana i usługa z art. 19a ust. 5 pkt 4 to różne rodzaje: wybierz jeden znacznik.",
             kod="kartoteka.zle_dane",
         )
+    if usluga_art19a_ust3_4 and usluga_art19a_5pkt4:
+        raise NieprawidloweDaneError(
+            "Usługa z art. 19a ust. 3 i 4 i usługa z art. 19a ust. 5 pkt 4 to różne podstawy: wybierz jedną flagę.",
+            kod="kartoteka.zle_dane",
+        )
     if usluga_art19a_5pkt4 and termin_platnosci_dni is None:
         raise NieprawidloweDaneError(
             "Usługa z art. 19a ust. 5 pkt 4 wymaga terminu płatności: od niego zależy obowiązek VAT, "
             "a program nie zgaduje daty. Podaj termin płatności w dniach.",
+            kod="kartoteka.zle_dane",
+        )
+    if okres_regula is not None and okres_regula not in OKRESY_SZABLONU:
+        raise NieprawidloweDaneError(
+            f"Reguła okresu {okres_regula!r} nie istnieje. Dostępna: {', '.join(OKRESY_SZABLONU)}.",
+            kod="kartoteka.zle_dane",
+        )
+    if usluga_art19a_ust3_4 and okres_regula is None:
+        raise NieprawidloweDaneError(
+            "Szablon z usługą z art. 19a ust. 3 i 4 wymaga reguły okresu: wybierz `miesiac_sprzedazy` "
+            "(okres od 1. dnia miesiąca daty sprzedaży do tej daty). Program nie zgaduje okresu.",
+            kod="kartoteka.okres_brak",
+        )
+    if usluga_art19a_5pkt4 and okres_regula is None:
+        raise NieprawidloweDaneError(
+            "Szablon z usługą z art. 19a ust. 5 pkt 4 wymaga reguły okresu: wybierz `miesiac_sprzedazy` "
+            "(okres od 1. dnia miesiąca daty sprzedaży do tej daty). Program nie zgaduje okresu.",
+            kod="kartoteka.okres_brak",
+        )
+    if okres_regula is not None and not (usluga_art19a_5pkt4 or usluga_art19a_ust3_4):
+        raise NieprawidloweDaneError(
+            "Reguła okresu dotyczy wyłącznie usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 ustawy o VAT.",
             kod="kartoteka.zle_dane",
         )
     znaczniki = _znaczniki_szablonu(
@@ -659,11 +743,11 @@ def dodaj_szablon(
             nazwa, nabywca_nip, nabywca_nazwa, nabywca_adres_l1, nabywca_adres_l2,
             tryb_vat, miejsce_wystawienia, sprzedawca_adres_l1, sprzedawca_adres_l2,
             termin_platnosci_dni, pozycje, gtu, tp, usluga_budowlana,
-            usluga_art19a_5pkt4, usluga_okresowa,
+            usluga_art19a_5pkt4, usluga_okresowa, usluga_art19a_ust3_4, okres_regula,
             co_ile_miesiecy, dzien_wystawienia, od,
             jst, jst_nip, jst_nazwa, gv, gv_nip, gv_nazwa
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             nazwa_wzor,
@@ -682,6 +766,8 @@ def dodaj_szablon(
             1 if usluga_budowlana else 0,
             1 if usluga_art19a_5pkt4 else 0,
             1 if usluga_okresowa else 0,
+            1 if usluga_art19a_ust3_4 else 0,
+            okres_regula,
             co_ile_miesiecy,
             dzien_wystawienia,
             od.isoformat(),

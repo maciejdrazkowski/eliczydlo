@@ -74,7 +74,7 @@
     <h3>Plan nr {{ p.id }} — {{ p.zrodlo }} (stan: {{ p.status }})</h3>
     <p>{{ p.nabywca }}. JST: {{ p.jst }}. GV: {{ p.gv }}. Data wystawienia: {{ p.data_wystawienia }}, data
     sprzedaży: {{ p.data_sprzedazy }}, termin płatności: {{ p.termin }}.
-    GTU: {{ p.gtu }}, TP: {{ p.tp }}, usługa budowlana: {{ p.budowlana }}, usługa z art. 19a ust. 5 pkt 4: {{ p.art19a }}, usługa okresowa: {{ p.okresowa }}.</p>
+    GTU: {{ p.gtu }}, TP: {{ p.tp }}, usługa budowlana: {{ p.budowlana }}, usługa z art. 19a ust. 5 pkt 4: {{ p.art19a }}, usługa z art. 19a ust. 3 i 4: {{ p.art19a34 }}, usługa okresowa: {{ p.okresowa }}.</p>
     <div class="tabela-przewijana">
       <table class="tabela" id="pozycje-plan-{{ p.id }}">
         <thead><tr><th scope="col">Lp.</th><th scope="col">Nazwa</th><th scope="col">Ilość</th><th scope="col">J.m.</th><th scope="col">Cena netto</th><th scope="col">Stawka VAT</th><th scope="col">Załącznik 15</th></tr></thead>
@@ -118,6 +118,7 @@
       <p class="komunikat komunikat-blad" role="alert" id="ostrzezenie-9a-{{ p.id }}">{{ p.ostrzezenie_9a }}</p>
       <label><input type="checkbox" name="potwierdzam_9a" value="on" required> Rozumiem ryzyko utraty podatku liniowego (art. 9a ust. 3 ustawy o PIT) i świadomie wystawiam fakturę.</label>
       {% endif %}
+      <label><input type="checkbox" name="potwierdzam_przesuniecie_oss" value="tak"> Potwierdzam wystawienie; wcześniej wystawione faktury o późniejszej dacie wymagają korekty.</label>
       <label for="potwierdzenie-{{ p.id }}">Aby potwierdzić, wpisz: <code>{{ p.fraza }}</code></label>
       <input type="text" id="potwierdzenie-{{ p.id }}" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -193,6 +194,13 @@
     <label for="poz-vat">Stawka VAT</label>
     <input type="text" id="poz-vat" name="stawka_vat" autocomplete="off" required>
     <label><input type="checkbox" name="zalacznik_15" value="1"> Pozycja z załącznika nr 15</label>
+    <label>Rodzaj z załącznika nr 15 (dla kwartalnego JPK_V7K)
+      <select name="towar_zal15">
+        <option value="">nie podano</option>
+        <option value="towar">towar</option>
+        <option value="usluga">usługa</option>
+      </select>
+    </label>
     <button type="submit">Dodaj pozycję</button>
   </form>
   <div id="pozycja-dodana" aria-live="polite"></div>
@@ -236,11 +244,22 @@
       <option value="tak">tak</option>
       <option value="nie">nie</option>
     </select>
+    <label for="sz-art19a34">Usługa z art. 19a ust. 3 i 4 (rozliczana okresami, wymaga reguły okresu)</label>
+    <select id="sz-art19a34" name="usluga_art19a_ust3_4" required>
+      <option value="">wybierz</option>
+      <option value="tak">tak</option>
+      <option value="nie">nie</option>
+    </select>
     <label for="sz-okresowa">Usługa rozliczana w okresach (art. 14 ust. 1e PIT)</label>
     <select id="sz-okresowa" name="usluga_okresowa" required>
       <option value="">wybierz</option>
       <option value="tak">tak</option>
       <option value="nie">nie</option>
+    </select>
+    <label for="sz-okres">Reguła okresu dla usługi z art. 19a ust. 5 pkt 4 (wymagana przy tej usłudze)</label>
+    <select id="sz-okres" name="okres">
+      <option value="">brak (dla innych usług)</option>
+      <option value="miesiac-sprzedazy">od 1. dnia miesiąca daty sprzedaży do tej daty</option>
     </select>
     <label for="sz-jst">Jednostka podrzędna JST (wymagane: tak albo nie; program nie zgaduje)</label>
     <select id="sz-jst" name="jst" required>
@@ -287,6 +306,13 @@
     <label for="sz-pvat">Pozycja: stawka VAT</label>
     <input type="text" id="sz-pvat" name="pozycja_stawka_vat" autocomplete="off" required>
     <label><input type="checkbox" name="pozycja_zalacznik_15" value="1"> Pozycja z załącznika nr 15</label>
+    <label>Rodzaj z załącznika nr 15 (dla kwartalnego JPK_V7K)
+      <select name="pozycja_towar_zal15">
+        <option value="">nie podano</option>
+        <option value="towar">towar</option>
+        <option value="usluga">usługa</option>
+      </select>
+    </label>
     <button type="submit">Dodaj szablon</button>
   </form>
   <div id="szablon-dodany" aria-live="polite"></div>

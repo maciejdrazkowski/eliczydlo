@@ -34,12 +34,12 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import raport_kasy, towar_art17, wewnetrzny
+from eliczydlo.rejestr_vat.model import jpk_zlozony_za_okres
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
@@ -322,22 +322,6 @@ def _zdanie_zamknietego_miesiaca(okres: str, jpk_zlozony: bool) -> str:
         f"{poza_programem} Jeśli ten raport zastępuje błędny raport z tego samego dnia, najpierw stornuj błędny "
         "(`rejestr-vat raport-kasy-storno`): po stornie program przyjmie raport z tego dnia także w zamkniętym miesiącu."
     )
-
-
-def jpk_zlozony_za_okres(conn: sqlite3.Connection, miesiac: str) -> bool:
-    """Czy urząd przyjął JPK obejmujący `miesiac`. Plik JPK_V7M obejmuje tylko swój miesiąc. Plik JPK_V7K
-    wysłany przez program niesie ewidencję tylko swojego miesiąca, a plik za ostatni miesiąc kwartału niesie też
-    deklarację kwartalną, więc obejmuje cały kwartał. Wpis ręczny (kanał inny) nie mówi, za który miesiąc jest,
-    więc obejmuje cały kwartał."""
-    pierwszy, ostatni = podatki_postepowania.okres_kwartalu(miesiac)
-    wiersz = conn.execute(
-        "SELECT 1 FROM v_zlozenie WHERE status = 'przyjete' AND ("
-        "((kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M') AND okres = :miesiac) "
-        "OR (kanal = 'jpk_v7k' AND okres IN (:miesiac, :ostatni)) "
-        "OR (kanal <> 'jpk_v7k' AND rodzaj = 'JPK_V7K' AND okres BETWEEN :pierwszy AND :ostatni)) LIMIT 1",
-        {"miesiac": miesiac, "ostatni": ostatni, "pierwszy": pierwszy},
-    ).fetchone()
-    return wiersz is not None
 
 
 def anuluj_dokument_wewnetrzny(

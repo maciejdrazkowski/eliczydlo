@@ -77,6 +77,7 @@ _POL_DOSYLKA = "faktury_sprzedazy_dosylka"
 _POL_PONOW = "faktury_sprzedazy_ponow_wysylke"
 _POL_PRZYPADEK = "faktury_sprzedazy_przypadek_offline"
 _POL_SRODOWISKO = "faktury_sprzedazy_srodowisko_offline"
+_POL_RODZAJ_ZAL15 = "faktury_sprzedazy_rodzaj_zal15"
 _POL_ZAPLATA_KASOWA = "faktury_sprzedazy_zaplata_kasowa"
 _POL_LISTA_ZAPLAT = "faktury_sprzedazy_lista_zaplat_kasowych"
 _POL_COFNIJ_ZAPLATE = "faktury_sprzedazy_cofnij_zaplate_kasowa"
@@ -186,6 +187,11 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_zaplaty_kasowe.setToolTip(
             "Lista zapłat spoza wyciągu wpisanych ręcznie (sprzedaż i zakup) z cofnięciem błędnej zapłaty."
         )
+        self._przycisk_rodzaj_zal15 = QPushButton("Rodzaj z załącznika 15…")
+        self._przycisk_rodzaj_zal15.setToolTip(
+            "Dla zaznaczonej faktury wystawionej: wskazujesz numer pozycji z załącznikiem nr 15 i czy to towar, czy usługa. "
+            "Bez tego rodzaju kwartalny JPK_V7K nie rozstrzygnie progu 50 000 zł. Zmienia tylko ten rodzaj, nie XML faktury."
+        )
         self._przycisk_zaplata_kasowa = QPushButton("Zapłata kasowa…")
         self._przycisk_zaplata_kasowa.setEnabled(False)
         self._przycisk_zaplata_kasowa.setToolTip(
@@ -283,6 +289,7 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_ponow)
         pasek.addWidget(self._przycisk_przypadek)
         pasek.addWidget(self._przycisk_srodowisko)
+        pasek.addWidget(self._przycisk_rodzaj_zal15)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
         pasek.addWidget(self._przycisk_zaplaty_kasowe)
         pasek.addStretch()
@@ -344,6 +351,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_ponow.clicked.connect(self._ponow_wysylke)
         self._przycisk_przypadek.clicked.connect(self._przypadek_offline)
         self._przycisk_srodowisko.clicked.connect(self._srodowisko_offline)
+        self._przycisk_rodzaj_zal15.clicked.connect(self._rodzaj_zal15)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
         self._przycisk_zaplaty_kasowe.clicked.connect(self._lista_zaplat_kasowych)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
@@ -372,6 +380,7 @@ class EkranFakturySprzedazy(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_USUN_RAPORT_KASY, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_STORNO_RAPORT_KASY, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_SRODOWISKO, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_RODZAJ_ZAL15, self._blad)
 
     @property
     def przycisk_nowa(self) -> QPushButton:
@@ -587,6 +596,8 @@ class EkranFakturySprzedazy(QWidget):
                 zdanie += f", numer KSeF {wynik.nr_ksef}"
             if wynik.powod_odrzucenia:
                 zdanie += f" (odrzucona przez KSeF: {wynik.powod_odrzucenia})"
+            if wynik.storno_nieudane:
+                zdanie += f"; NIE UDAŁO SIĘ zdjąć ujęcia: {wynik.storno_nieudane}"
             linie.append(zdanie)
             if pozycja.blad_domkniecia:
                 linie.append(
@@ -688,6 +699,51 @@ class EkranFakturySprzedazy(QWidget):
             opis=f"Środowisko offline faktury {wiersz.numer}",
             srodowisko=srodowisko,
             potwierdzono_zmiane=zmiana,
+        )
+
+    def _rodzaj_zal15(self) -> None:
+        """Rodzaj (towar albo usługa) pozycji z załącznikiem nr 15 zaznaczonej faktury wystawionej: ta sama funkcja co
+        `faktury rodzaj-zal15`. Numer pozycji i rodzaj wpisuje człowiek, bez wartości domyślnych; anulowanie nic nie
+        zapisuje, a odmowę (pozycja bez załącznika nr 15, faktura niewystawiona) pokazuje usługa."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        lp, ok = QInputDialog.getInt(
+            self,
+            "Rodzaj z załącznika nr 15",
+            f"Numer pozycji (lp) na fakturze {wiersz.numer}:",
+            0,
+            0,
+            9999,
+        )
+        if not ok:
+            return
+        if lp == 0:
+            QMessageBox.information(self, "Rodzaj z załącznika nr 15", "Nic nie zapisano. Podaj numer pozycji.")
+            return
+        rodzaj, ok = QInputDialog.getItem(
+            self,
+            "Rodzaj z załącznika nr 15",
+            f"Czy pozycja {lp} faktury {wiersz.numer} to towar, czy usługa? Program nie zgaduje.",
+            ["(wybierz rodzaj)", "towar", "usluga"],
+            0,
+            False,
+        )
+        if not ok:
+            return
+        if rodzaj not in ("towar", "usluga"):
+            QMessageBox.information(self, "Rodzaj z załącznika nr 15", "Nic nie zapisano. Wybierz towar albo usługę.")
+            return
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RODZAJ_ZAL15,
+            polecenia.ustaw_rodzaj_zal15_faktury,
+            faktura_id=wiersz.id,
+            opis=f"Rodzaj pozycji {lp} z załącznika nr 15, faktura {wiersz.numer}",
+            lp=lp,
+            rodzaj=rodzaj,
         )
 
     def _pokaz_wynik_przypadku(self, wynik) -> None:
@@ -931,6 +987,9 @@ class EkranFakturySprzedazy(QWidget):
         )
         self._przycisk_srodowisko.setEnabled(
             not self._zajety and wiersz is not None and wiersz.status == "offline"
+        )
+        self._przycisk_rodzaj_zal15.setEnabled(
+            not self._zajety and wiersz is not None and wiersz.status in ("wyslana", "przyjeta", "offline")
         )
         self._przycisk_zaplata_kasowa.setEnabled(not self._zajety and wiersz is not None)
 

@@ -657,7 +657,7 @@ def _sprawdz_metode_kasowa_faktury(
     dzien = probe.data_sprzedazy
     metoda = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien])
     if metoda is not True:
-        zdanie = podatki_profil.komunikat_metody_kasowej(metoda)
+        zdanie = podatki_profil.komunikat_metody_kasowej(conn, metoda)
         if zdanie is not None:
             raise FakturyError(f"Faktury nie wystawiono. {zdanie}", kod="faktury.metoda_kasowa")
         return False
@@ -673,7 +673,7 @@ def _sprawdz_metode_kasowa_faktury(
     # podaje ją jako funkcję czytaną dopiero tutaj: firma bez metody kasowej nie musi mieć jej w configu.
     try:
         podatki_vat_kasowy.wymagaj_metody_kasowej(
-            conn, dzien=dzien, od_dzialalnosci=None if od_dzialalnosci is None else od_dzialalnosci()
+            conn, dni=(dzien, dzien), od_dzialalnosci=None if od_dzialalnosci is None else od_dzialalnosci()
         )
     except PodatkiError as blad:
         raise FakturyError(f"Faktury nie wystawiono. {blad}", kod="faktury.metoda_kasowa") from blad
@@ -1020,6 +1020,8 @@ def wystaw(
     # Numer z bazy nadal ustala rezerwacja, a właściwa treść powstaje niżej.
     sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids, nabywca_nip=nabywca_nip)
     probe = zbuduj_dane(f"{seria}/{rok}/0")
+    # Art. 106i ust. 7 przy wystawianiu, przed rezerwacją numeru (nie przy odtwarzaniu z XML).
+    probe.sprawdz_wyprzedzenie_wystawienia()
     # Wznowienie przerwanego szkicu bez flagi bierze jego zapisane wskazanie (`zastepowana_wystawienia`).
     # Musi biec po `probe`, bo porównuje nabywcę nowej treści z nabywcą odrzuconej faktury.
     szkic_przed_numerem = numeracja.niedokonczony_szkic(conn, rok, seria)
@@ -1169,7 +1171,8 @@ def wystaw(
                 kurs_pit_nbp = ?, tabela_pit_nbp = ?, data_publikacji_pit_kursu = ?,
                 nabywca_kod_kraju = ?, nabywca_rodzaj_id = ?,
                 weryfikacja_bialej_listy = ?, tryb_wystawienia = ?,
-                potwierdzono_9a = ?, usluga_budowlana = ?, usluga_art19a_5pkt4 = ?, usluga_okresowa = ?,
+                potwierdzono_9a = ?, usluga_budowlana = ?, usluga_art19a_5pkt4 = ?, usluga_okresowa = ?, potwierdzenie_wywozu = ?,
+                okres_od = ?, okres_do = ?, usluga_art19a_ust3_4 = ?,
                 vat_ue_posrednik = ?,
                 faktura_do_paragonu = ?,
                 zastepuje_fakture_id = ?,
@@ -1211,6 +1214,10 @@ def wystaw(
                 1 if dane.usluga_budowlana else 0,
                 1 if dane.usluga_art19a_5pkt4 else 0,
                 1 if dane.usluga_okresowa else 0,
+                1 if dane.potwierdzenie_wywozu else 0,
+                dane.okres_od.isoformat() if dane.okres_od is not None else None,
+                dane.okres_do.isoformat() if dane.okres_do is not None else None,
+                1 if dane.usluga_art19a_ust3_4 else 0,
                 1 if dane.vat_ue_posrednik else 0,
                 1 if dane.faktura_do_paragonu else 0,
                 zastepuje_fakture_id,
@@ -1301,9 +1308,9 @@ def wystaw(
                 """
                 INSERT INTO pozycja_faktury_sprzedazy (
                     faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
-                    stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15, stan_przed,
+                    stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15, towar_zal15, stan_przed,
                     oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     szkic.id,
@@ -1317,6 +1324,7 @@ def wystaw(
                     str(pozycja.kwota_vat(dane.data_sprzedazy)),
                     str(pozycja.wartosc_brutto(dane.data_sprzedazy)),
                     1 if pozycja.zalacznik_15 else 0,
+                    None if pozycja.towar_zal15 is None else (1 if pozycja.towar_zal15 else 0),
                     1 if pozycja.stan_przed else 0,
                     None if pozycja.oss is None else pozycja.oss.rodzaj,
                     None

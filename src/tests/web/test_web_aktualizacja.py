@@ -137,7 +137,7 @@ def test_kopia_przed_aktualizacja_wiaze_zrzut_z_wersja_z_formularza(
 
     powtorka = klient.post(
         f"{URL}/aktualizacja-kopia",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "wersja": "v9.9.9"},
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "wersja": " v9.9.9 "},
     )
     assert "nic nie zapisano drugi raz" in powtorka.text
     assert _zrzuty(ustawienia) == zrzuty

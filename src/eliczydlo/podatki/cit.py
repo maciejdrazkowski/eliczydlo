@@ -1913,7 +1913,7 @@ class Zaliczka:
         """Zaliczka należna za ten miesiąc, gdy przed nią wpłacono `zaplacono_przed`
         (wpłaty za miesiące okresu wcześniejsze niż `miesiac`). Nigdy ujemna — nadpłata
         rozlicza się w kolejnych miesiącach albo w zeznaniu rocznym, a nie ujemną zaliczką
-        (wzorzec `obliczenia.zaliczka_pit_narastajaco`).
+        (wzorzec `podatki.deklaracja.wylicz_narastajaco`).
 
         Różnica do progu z art. 25 ust. 18 nie jest wpłacana, gdy nie przekracza progu.
         Porównanie idzie do różnicy NARASTAJĄCO, więc niewpłacona kwota wraca w następnym

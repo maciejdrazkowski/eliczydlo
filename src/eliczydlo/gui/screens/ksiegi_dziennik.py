@@ -80,6 +80,7 @@ _POL_OSOBA = "ksiegi_dziennik_osoba"
 _POL_WYDRUK = "ksiegi_dziennik_wydruk"
 _POL_ZAKSIEGUJ = "ksiegi_dziennik_zaksieguj"
 _POL_STORNO = "ksiegi_dziennik_storno"
+_POL_WYCOFAJ_VAT = "ksiegi_dziennik_wycofaj_vat"
 _POL_BILANS = "ksiegi_dziennik_bilans"
 _POL_STAWKA = "ksiegi_dziennik_stawka"
 _POL_ROZRACHUNKI = "ksiegi_dziennik_rozrachunki"
@@ -88,7 +89,8 @@ _POL_ROZLICZ = "ksiegi_dziennik_rozrachunek_rozlicz"
 _POL_COFNIJ = "ksiegi_dziennik_rozrachunek_cofnij"
 _POL_DOWOD = "ksiegi_dziennik_dowod"
 _ZAPISY_DZIENNIKA = (
-    _POL_ZAKSIEGUJ, _POL_STORNO, _POL_BILANS, _POL_STAWKA, _POL_DOWOD, _POL_OTWORZ, _POL_ROZLICZ, _POL_COFNIJ
+    _POL_ZAKSIEGUJ, _POL_STORNO, _POL_WYCOFAJ_VAT, _POL_BILANS, _POL_STAWKA, _POL_DOWOD, _POL_OTWORZ, _POL_ROZLICZ,
+    _POL_COFNIJ,
 )
 #: Zapisy wpisywane przez formularz dekretu: po odmowie usługi formularz wraca z wartościami.
 _FORMULARZE_DEKRETU = (_POL_ZAKSIEGUJ, _POL_BILANS)
@@ -96,6 +98,7 @@ _FORMULARZE_DEKRETU = (_POL_ZAKSIEGUJ, _POL_BILANS)
 _KOMUNIKATY_DZIENNIKA: dict[str, str] = {
     _POL_ZAKSIEGUJ: "Dekret zaksięgowany.",
     _POL_STORNO: "Storno zapisane jako osobny dekret; kwoty dekretu zostały zdjęte z kont.",
+    _POL_WYCOFAJ_VAT: "Wiersz rejestru VAT zakupu wycofany; jego treść została w dzienniku.",
     _POL_BILANS: "Bilans otwarcia zaksięgowany.",
     _POL_STAWKA: "Stawka amortyzacji bilansowej zapisana.",
     _POL_OTWORZ: "Rozrachunek otwarty.",
@@ -300,6 +303,8 @@ class EkranDziennik(QWidget):
         self._przycisk_zaksieguj.clicked.connect(self.zaksieguj)
         self._przycisk_storno = QPushButton("Storno zaznaczonego…")
         self._przycisk_storno.clicked.connect(self.storno)
+        self._przycisk_wycofaj_vat = QPushButton("Wycofaj wiersz VAT…")
+        self._przycisk_wycofaj_vat.clicked.connect(self.wycofaj_vat)
         self._przycisk_bilans = QPushButton("Bilans otwarcia…")
         self._przycisk_bilans.clicked.connect(self.bilans)
         self._przycisk_stawka = QPushButton("Stawka amortyzacji…")
@@ -323,6 +328,7 @@ class EkranDziennik(QWidget):
         for przycisk in (
             self._przycisk_zaksieguj,
             self._przycisk_storno,
+            self._przycisk_wycofaj_vat,
             self._przycisk_dowod,
             self._przycisk_bilans,
             self._przycisk_stawka,
@@ -531,6 +537,7 @@ class EkranDziennik(QWidget):
         # Bilans otwarcia wpisuje się tylko do pierwszego okresu; usługa tak samo odmawia innego.
         self._przycisk_bilans.setEnabled(aktywne and okres and self._okres_pierwszy)
         self._przycisk_storno.setEnabled(aktywne and okres and self._zaznaczony_dekret() is not None)
+        self._przycisk_wycofaj_vat.setEnabled(aktywne and okres and self._zaznaczony_dekret() is not None)
         self._przycisk_dowod.setEnabled(aktywne and okres and self._zaznaczony_dekret() is not None)
         self._przycisk_stawka.setEnabled(aktywne)
         self._przycisk_rozrachunki.setEnabled(aktywne)
@@ -640,6 +647,31 @@ class EkranDziennik(QWidget):
             f"Storno dekretu nr {dekret.numer}.",
             dekret_id_tekst=str(dekret.id),
             **dialog.wartosci(),
+        )
+
+    def wycofaj_vat(self) -> None:
+        """Wycofanie wiersza rejestru VAT zakupu po stornie zaznaczonego dekretu; identyfikator idzie z wiersza.
+
+        Odmowy (dekret nie stornowany, faktura z czynnym dekretem, okres rozliczony) przychodzą z usługi, nie z okna."""
+        dekret = self._zaznaczony_dekret()
+        if dekret is None:
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Wycofać wiersz VAT?",
+            f"Wiersz rejestru VAT zakupu za dekret nr {dekret.numer} zostanie usunięty z rejestru, z którego "
+            "liczy się JPK. Jego treść zostanie w dzienniku. Dekret musi być już stornowany, a faktura nie może mieć "
+            "czynnego dekretu.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._wyslij_akcje(
+            _POL_WYCOFAJ_VAT,
+            potwierdzone_w_dialogu(self._watek, polecenia.wycofaj_wiersz_vat_zakupu),
+            f"Wycofanie wiersza VAT po stornie dekretu nr {dekret.numer}.",
+            dekret_id_tekst=str(dekret.id),
         )
 
     def uzupelnij_dowod(self) -> None:

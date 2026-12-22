@@ -278,6 +278,9 @@ class WatekZdalny(WatekBazy):
         self._fabryka_lacza = fabryka_lacza
         self._lacze: _Lacze | None = None
         self._kopia: sesja.KopiaDoOdczytu | None = None
+        # Znacznik trzymany osobno: pobieranie nowej kopii zeruje `_kopia`, a zlecenie zapisu musi wiedzieć,
+        # na jakiej wersji ekran pracuje, także w chwili, gdy kopia się odświeża.
+        self._znacznik_kopii: str | None = None
         self._podmioty: tuple[PodmiotRejestru, ...] | None = None
         self._stan_kopii = StanKopii(pobrano=None)
 
@@ -308,7 +311,7 @@ class WatekZdalny(WatekBazy):
         wątku UI w `wykonaj`). Zapis idzie z tym znacznikiem, a nie z kopii z chwili
         wykonania: między kliknięciem a wykonaniem kopia może się odświeżyć, a
         użytkownik nie widział tej nowej."""
-        return str(self._kopia.metadane.znacznik_swiezosci) if self._kopia is not None else None
+        return self._znacznik_kopii
 
     def odswiez_kopie(self) -> None:
         """Wołane z wątku UI: wkłada do kolejki pobranie kopii od nowa."""
@@ -379,6 +382,7 @@ class WatekZdalny(WatekBazy):
         self, kopia: sesja.KopiaDoOdczytu, *, bez_polaczenia: bool, przyczyna: str = ""
     ) -> None:
         self._kopia = kopia
+        self._znacznik_kopii = str(kopia.metadane.znacznik_swiezosci)
         self.conn = kopia.conn
         pobrano = datetime.fromisoformat(kopia.metadane.pobrano)
         if pobrano.tzinfo is None:
@@ -418,8 +422,10 @@ class WatekZdalny(WatekBazy):
             kopia = sesja.otworz_zapisana_kopie(self._cfg, entity_id=self._podmiot, check_same_thread=False)
         except OknoError as blad:
             log.error("zdalny: nie otwarto zapisanej kopii po nieudanym pobraniu: %s", blad)
+            self._znacznik_kopii = None
             return
         self._kopia = kopia
+        self._znacznik_kopii = str(kopia.metadane.znacznik_swiezosci)
         self.conn = kopia.conn
 
     def _kopia_lub_blad(self) -> sesja.KopiaDoOdczytu:
@@ -516,11 +522,11 @@ class WatekZdalny(WatekBazy):
                     "dane są tylko na serwerze. Nic nie zostało wysłane.\nCO ZROBIĆ: przywróć połączenie i "
                     "użyj „Odśwież kopię”.", kod="okno.brak_polaczenia"
                 )
-            return self._wykonaj_na_serwerze(wywolanie, zadanie, wersja_kopii=None)
+            return self._wykonaj_na_serwerze(wywolanie, zadanie, wersja_kopii=None, command_id=zadanie.command_id)
         return self._zapisz(wywolanie, zadanie)
 
     def _wykonaj_na_serwerze(
-        self, wywolanie: _Wywolanie, zadanie: _Zadanie, *, wersja_kopii: str | None
+        self, wywolanie: _Wywolanie, zadanie: _Zadanie, *, wersja_kopii: str | None, command_id: str | None
     ) -> Any:
         assert self._lacze is not None
         nazwane = _bez_argumentow_serwera(wywolanie)
@@ -533,7 +539,7 @@ class WatekZdalny(WatekBazy):
                 powod=_powod(zadanie.opis, zadanie.id),
                 wersja_kopii=wersja_kopii,
                 potwierdzenie=wywolanie.potwierdzone and wywolanie.nazwa in zdalne.WYMAGAJA_POTWIERDZENIA,
-                command_id=zadanie.command_id,
+                command_id=command_id,
             )
         except WynikNierozstrzygniety as blad:
             self._ustaw_stan(
@@ -559,16 +565,23 @@ class WatekZdalny(WatekBazy):
                 "Okno nie ma połączenia z serwerem i pracuje tylko do odczytu na zapisanej kopii. Nic nie "
                 "zostało wysłane.\nCO ZROBIĆ: przywróć połączenie i użyj „Odśwież kopię”.", kod="okno.tylko_do_odczytu"
             )
-        wywolanie = self._wgraj_pliki_z_laptopa(wywolanie, zadanie)
         self._kopia_lub_blad()
         if zadanie.wersja_kopii is None:
             raise OknoError(
-                "Okno nie miało kopii księg w chwili zlecenia, więc nie wie, na czym użytkownik zdecydował. "
+                "Okno nie miało kopii ksiąg w chwili zlecenia, więc nie wie, na czym użytkownik zdecydował. "
                 "Nic nie zostało wysłane.\nCO ZROBIĆ: użyj „Odśwież kopię” i powtórz operację.",
                 kod="okno.brak_kopii",
             )
+        wywolanie, wersja_kopii = self._wgraj_pliki_z_laptopa(wywolanie, zadanie)
+        wynik = self._wykonaj_zapis(wywolanie, zadanie, wersja_kopii=wersja_kopii, command_id=zadanie.command_id)
+        self._odswiez_po_zapisie()
+        return wynik
+
+    def _wykonaj_zapis(
+        self, wywolanie: _Wywolanie, zadanie: _Zadanie, *, wersja_kopii: str | None, command_id: str | None
+    ) -> Any:
         try:
-            wynik = self._wykonaj_na_serwerze(wywolanie, zadanie, wersja_kopii=zadanie.wersja_kopii)
+            return self._wykonaj_na_serwerze(wywolanie, zadanie, wersja_kopii=wersja_kopii, command_id=command_id)
         except OknoError:
             # Serwer nie odpowiedział (stan kopii ustawia `_wykonaj_na_serwerze`), więc jego dziennik się nie zmienił.
             raise
@@ -577,18 +590,20 @@ class WatekZdalny(WatekBazy):
             # zakończenie, więc jego kopia jest już nieaktualna: odświeżamy ją przed oddaniem błędu ekranowi.
             self._odswiez_po_odmowie()
             raise
-        self._odswiez_po_zapisie()
-        return wynik
 
-    def _wgraj_pliki_z_laptopa(self, wywolanie: _Wywolanie, zadanie: _Zadanie) -> _Wywolanie:
+    def _wgraj_pliki_z_laptopa(
+        self, wywolanie: _Wywolanie, zadanie: _Zadanie
+    ) -> tuple[_Wywolanie, str | None]:
         """Zamienia `PlikZLaptopa` w argumentach plikowych zapisu na to, co
         przejdzie przez łącze (patrz `PlikZLaptopa`). Argument plikowy, który
         wymaga bajtów, a dostał zwykłą ścieżkę, to odmowa przed
         połączeniem: ścieżka laptopa nie ma jak dojść do serwera, a ścieżkę
         serwera wolno podać tylko tam, gdzie wykonawca przyjmuje ścieżkę
-        serwera."""
+        serwera. Zwraca zapis bez plików z laptopa i znacznik kopii, na którym
+        ten zapis ma pójść (po każdym wgraniu jest to kopia pobrana po nim)."""
         opis = zdalne.ZAPISY[wywolanie.nazwa]
         wiazanie = inspect.signature(wywolanie.funkcja).bind_partial(None, None, *wywolanie.args, **wywolanie.kwargs)
+        wersja_kopii = zadanie.wersja_kopii
         for plik in opis.pliki:
             wartosc = wiazanie.arguments.get(plik.parametr)
             if plik.rodzaj == zdalne.LOKALNY_TYLKO:
@@ -606,7 +621,7 @@ class WatekZdalny(WatekBazy):
                         "laptopa trzeba przekazać jako PlikZLaptopa (bajty idą na serwer). Nic nie zostało wysłane.", kod="okno.nieobslugiwane_zdalnie"
                     )
                 bajty = self._wczytaj_plik_laptopa(wartosc.sciezka)
-                return self._zastepca_z_bajtami(wywolanie, plik, wiazanie, wartosc, bajty)
+                return self._zastepca_z_bajtami(wywolanie, plik, wiazanie, wartosc, bajty), wersja_kopii
             if plik.rodzaj == zdalne.BAJTY_PRZEZ_ZAPIS and isinstance(wartosc, PlikZLaptopa):
                 assert plik.zastepca is not None
                 bajty = self._wczytaj_plik_laptopa(wartosc.sciezka)
@@ -617,7 +632,8 @@ class WatekZdalny(WatekBazy):
                     {},
                     False,
                 )
-                wiazanie.arguments[plik.parametr] = self._zapisz(wgranie, zadanie)
+                wynik, wersja_kopii = self._wgraj_na_serwer(wgranie, zadanie, wersja_kopii)
+                wiazanie.arguments[plik.parametr] = wynik
         argumenty = wiazanie.args[2:]
         nazwane = dict(wiazanie.kwargs)
         for wartosc in (*argumenty, *nazwane.values()):
@@ -626,7 +642,34 @@ class WatekZdalny(WatekBazy):
                     f"Zapis „{wywolanie.nazwa}” dostał plik z laptopa w argumencie, który nie jest plikowy. "
                     "Nic nie zostało wysłane.", kod="okno.nieobslugiwane_zdalnie"
                 )
-        return replace(wywolanie, args=argumenty, kwargs=nazwane)
+        return replace(wywolanie, args=argumenty, kwargs=nazwane), wersja_kopii
+
+    def _wgraj_na_serwer(
+        self, wgranie: _Wywolanie, zadanie: _Zadanie, wersja_kopii: str | None
+    ) -> tuple[Any, str | None]:
+        """Wgranie pliku z laptopa jest osobnym poleceniem bez `command_id`, bo nie jest tym samym zapisem.
+        Zmienia bazę serwera, więc zwraca znacznik kopii pobranej PO wgraniu: zapis, który pójdzie z
+        poprzednim znacznikiem, serwer odrzuci jako nieaktualny. Gdy kopii nie da się odświeżyć, zapis się nie
+        wykona, a okno mówi to wprost."""
+        wynik = self._wykonaj_zapis(wgranie, zadanie, wersja_kopii=wersja_kopii, command_id=None)
+        try:
+            self._przeladuj_kopie()
+        except Exception as blad:  # noqa: BLE001 — plik jest na serwerze, zapis bez świeżej kopii nie pójdzie
+            przyczyna = _pierwsze_zdanie(str(blad))
+            self._ustaw_stan(
+                replace(
+                    self._stan_kopii,
+                    nieaktualna=True,
+                    przyczyna=f"Plik wgrano, ale kopii nie udało się odświeżyć: {przyczyna}",
+                )
+            )
+            raise OknoError(
+                "Plik z laptopa jest już na serwerze, ale kopii nie udało się odświeżyć, więc zapis nie został "
+                f"wykonany. Nic więcej nie zostało wysłane.\nCO ZROBIĆ: użyj „Odśwież kopię” i powtórz operację. ({przyczyna})",
+                kod="okno.kopia_po_wgraniu",
+            ) from blad
+        self.kopia_odswiezona.emit()
+        return wynik, self._wersja_kopii_zlecenia()
 
     @staticmethod
     def _zastepca_z_bajtami(

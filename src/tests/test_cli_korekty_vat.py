@@ -327,5 +327,5 @@ def test_pojazd_z_szacunkiem_wypisuje_zrodlo_proporcji(jdg, capsys):
     ) == 0
 
     wyjscie = capsys.readouterr().out
-    assert "proporcja 40 %" in wyjscie
+    assert "odliczenie 40 % (udział × proporcja art. 90 80 %)" in wyjscie
     assert "szacunek z art. 90 ust. 8" in wyjscie

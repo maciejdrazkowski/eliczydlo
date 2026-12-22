@@ -139,7 +139,10 @@ def wystaw(
     zalacznik_15: str = Form(""),
     usluga_budowlana: str = Form(""),
     usluga_art19a_5pkt4: str = Form(""),
+    usluga_art19a_ust3_4: str = Form(""),
     usluga_okresowa: str = Form(""),
+    okres_od: str = Form(""),
+    okres_do: str = Form(""),
     jst: str = Form(""),
     jst_nip: str = Form(""),
     jst_nazwa: str = Form(""),
@@ -147,6 +150,7 @@ def wystaw(
     gv_nip: str = Form(""),
     gv_nazwa: str = Form(""),
     potwierdzam_9a: str = Form(""),
+    potwierdzam_przesuniecie_oss: str = Form(""),
 ) -> Response:
     """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Odmowa rodzaju, potwierdzenia i danych
     formularza wychodzi PRZED kolejką, z kodem 400, i nie zużywa tokenu. Błąd, który pada dopiero po tym
@@ -173,7 +177,10 @@ def wystaw(
             "tryb_vat": tryb_vat,
             "usluga_budowlana": usluga_budowlana == "tak",
             "usluga_art19a_5pkt4": usluga_art19a_5pkt4 == "tak",
+            "usluga_art19a_ust3_4": usluga_art19a_ust3_4 == "tak",
             "usluga_okresowa": usluga_okresowa == "tak",
+            "okres_od": okres_od.strip(),
+            "okres_do": okres_do.strip(),
             "jst": jst.strip(),
             "jst_nip": jst_nip.strip(),
             "jst_nazwa": jst_nazwa.strip(),
@@ -202,6 +209,9 @@ def wystaw(
             # Potwierdzenie art. 9a z formularza; bez zaznaczenia usługa odmawia dla pracodawcy przed numerem.
             "potwierdzono_9a": potwierdzam_9a == "tak",
         }
+        # Bez zaznaczenia przesunięcie progu OSS odmawia z adaptera; pole nie trafia do zadania, dopóki nie jest "tak".
+        if potwierdzam_przesuniecie_oss == "tak":
+            parametry["potwierdzono_przesuniecie_progu_oss"] = True
         if gtu.strip():
             parametry["gtu"] = gtu.strip()
         # Forma zapłaty wybiera konto wpłaty w księgach spółki; pusta idzie bez wartości, a adapter odmawia.

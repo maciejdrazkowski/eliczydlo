@@ -110,7 +110,8 @@ def test_danina_2027_odlicza_straty_podstawa_po_odliczeniu(conn):
 def test_wydruk_pit36_przy_odliczeniu_straty_mowi_o_zaliczkach(conn):
     rok = 2026
     _rok_z_dochodem(conn, rok, "skala", "80000.00")
-    assert "bez odliczenia straty z lat ubiegłych" not in pit36_roczny.formatuj_wydruk(
+    # Przed odliczeniem wydruk nie ma zastrzeżenia o zaliczkach liczonych od dochodu po stracie.
+    assert straty.ZASTRZEZENIE_ZALICZKI_PRZY_STRACIE not in pit36_roczny.formatuj_wydruk(
         pit36_roczny.wylicz(conn, rok)
     )
 
@@ -119,7 +120,7 @@ def test_wydruk_pit36_przy_odliczeniu_straty_mowi_o_zaliczkach(conn):
 
     wydruk = pit36_roczny.formatuj_wydruk(pit36_roczny.wylicz(conn, rok))
     assert "| Strata z lat ubiegłych odliczona (art. 9 ust. 3) | 50000.00 zł |" in wydruk
-    assert "bez odliczenia straty" not in wydruk
+    assert straty.ZASTRZEZENIE_ZALICZKI_PRZY_STRACIE in wydruk
     assert "narastająco od dochodu pomniejszonego o odliczoną stratę" in wydruk
 
 
@@ -127,13 +128,17 @@ def test_wydruk_pit36l_przy_odliczeniu_straty_mowi_o_zaliczkach(conn):
     rok = 2026
     _rok_z_dochodem(conn, rok, "liniowy", "80000.00")
     _wplac_zdrowotna(conn, rok, "1500.00")
+    # Przed odliczeniem wydruk nie ma zastrzeżenia o zaliczkach liczonych od dochodu po stracie.
+    assert straty.ZASTRZEZENIE_ZALICZKI_PRZY_STRACIE not in pit36l_roczny.formatuj_wydruk(
+        pit36l_roczny.wylicz(conn, rok)
+    )
 
     strata = _strata_2025(conn)
     straty.wstaw_odliczenie(conn, strata_id=strata, rok=rok, kwota=D("50000"), jednorazowe=False)
 
     wydruk = pit36l_roczny.formatuj_wydruk(pit36l_roczny.wylicz(conn, rok))
     assert "| Strata z lat ubiegłych odliczona (art. 9 ust. 3) | 50000.00 zł |" in wydruk
-    assert "bez odliczenia straty" not in wydruk
+    assert straty.ZASTRZEZENIE_ZALICZKI_PRZY_STRACIE in wydruk
     assert "narastająco od dochodu pomniejszonego o odliczoną stratę" in wydruk
 
 
@@ -193,25 +198,59 @@ def _rok_ze_strata(conn, rok: int, koszt: str, *, forma: str = "liniowy") -> Non
     _zamknij_rok(conn, rok)
 
 
-def test_rok_2025_bez_odliczenia_bez_zmian(conn):
-    # Rok 2025 nie dostaje odliczenia z ewidencji: okres odliczenia zaczyna się od roku
-    # po roku powstania (2026), więc suma odliczeń 2025 jest zerem, a PIT-36L 2025 nie
-    # ma odliczonej straty. Zaliczki 2025 nie liczymy: program nie ma stawek tego roku
-    # (`stawki_2025` nie istnieje) i nie zgaduje ich.
-    rok = 2025
-    _rok_z_dochodem(conn, rok, "liniowy", "80000.00")
-    _strata_2025(conn)
-    assert straty.suma_odliczen_roku(conn, rok) == D("0")
-    assert straty.odliczone_w_roku(conn, rok) == D("0")
-
-def test_odliczenie_ponad_dochod_roku_odmowa_w_zaliczce_nie_blokuje_a_w_zeznaniu_tak(conn):
-    # Odliczenie za rok 2026 większe niż dochód roku 2026 (80 000 zł): zaliczka miesięczna
-    # ogranicza je do dochodu narastająco i nie rzuca. Zeznanie roczne odmawia, bo suma
-    # odliczeń przekracza dochód roku (art. 9 ust. 3).
+def test_rok_powstania_bez_odliczenia_bez_zmian(conn):
+    # Rok powstania straty nie dostaje odliczenia z ewidencji: okres odliczenia zaczyna się od roku po roku
+    # powstania, więc suma odliczeń roku 2026 dla straty z 2026 jest zerem, a PIT-36L 2026 nie ma odliczonej straty.
+    # Test liczy to w roku 2026, bo tylko dla niego są w bazie reguły PIT_STRATA_* (dla 2025 ich nie ma).
     rok = 2026
     _rok_z_dochodem(conn, rok, "liniowy", "80000.00")
+    strata_id = straty.wstaw_strate(
+        conn,
+        rok_powstania=rok,
+        kwota=D("100000"),
+        pochodzenie="reczne",
+        odliczono_przed_programem=D("0"),
+        jednorazowe_przed_programem=False,
+        uwagi=None,
+    )
+    assert straty.suma_odliczen_roku(conn, rok) == D("0")
+    assert straty.odliczone_w_roku(conn, rok) == D("0")
+    # Dolna granica okna (art. 9 ust. 3 ustawy o PIT: rok_powstania < rok <= rok_powstania + lata): rok powstania
+    # 2026 nie przyjmuje odliczenia. Maksimum dla tego roku to 0 (dochod 80 000 zł nie ma tu znaczenia), a zestaw
+    # z jednym odliczeniem odmawia kodem strata_poza_okresem. Bez dolnej granicy (`rok_powstania <= rok`) test pada.
+    strata = straty.wczytaj_strate(conn, strata_id)
+    assert strata is not None
+    assert straty.maks_odliczenie(strata, [], rok, jednorazowe=False, dochod_roku=D("80000")) == D("0")
+    odliczenie = straty.Odliczenie(id=1, strata_id=strata_id, rok=rok, kwota=D("1"), jednorazowe=False)
+    with pytest.raises(PodatkiError) as blad:
+        straty.sprawdz_odliczenia(strata, [odliczenie])
+    assert blad.value.kod == "podatki.strata_poza_okresem"
+
+def test_odliczenie_ponad_dochod_roku_odmowa_w_zaliczce_nie_blokuje_a_w_zeznaniu_tak(conn):
+    # Odliczenie 90 000 zł za 2026 przy dochodzie roku 80 000 zł, dochód rozłożony na miesiące:
+    # 30 000 zł (styczeń), 30 000 zł (luty), 20 000 zł (marzec). W pierwszych miesiącach dochód
+    # narastająco jest mniejszy od odliczenia, więc zaliczka odlicza tylko tyle, ile go jest, i nie rzuca.
+    # Ręcznie: podstawa w każdym miesiącu to dochód − min(90 000; dochód) = 0 zł, zaliczka 19 % × 0 = 0 zł.
+    # Zeznanie roczne odmawia, bo suma odliczeń przekracza dochód roku (art. 9 ust. 3).
+    rok = 2026
+    _profil(conn, forma_opodatkowania="liniowy")
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "30000.00", 1)
+    _zaksieguj_przychod(conn, f"{rok}-02", "30000.00", 2)
+    _zaksieguj_przychod(conn, f"{rok}-03", "20000.00", 3)
+    _zamknij_rok(conn, rok)
     strata = _strata_2025(conn)
     straty.wstaw_odliczenie(conn, strata_id=strata, rok=rok, kwota=D("90000"), jednorazowe=True)
+
+    narastajaco = {m: deklaracja.wylicz_narastajaco(conn, f"{rok}-01", f"{rok}-{m:02d}") for m in range(1, 13)}
+    assert [narastajaco[m].dochod_narastajaco for m in (1, 2, 3, 12)] == [
+        D("30000"),
+        D("60000"),
+        D("80000"),
+        D("80000"),
+    ]
+    assert all(wynik.zaliczka_narastajaco == D("0") for wynik in narastajaco.values())
+
     with pytest.raises(PodatkiError, match="przekraczają dochód") as blad:
         pit36l_roczny.wylicz(conn, rok)
     assert blad.value.kod == "podatki.strata_przekracza_dochod"

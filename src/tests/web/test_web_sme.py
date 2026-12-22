@@ -201,7 +201,7 @@ def test_informacja_po_odmowie_poprawiony_rok_z_tym_samym_tokenem_oddaje_plik(
     plik = ustawienia.cfg.sciezka("eksport") / "sme-informacja-2026-kw1.txt"
 
     odmowa = _post(klient, csrf_sesji, f"{ADRES}/informacja", token, rok="", kwartal="1")
-    assert odmowa.status_code == 400 and "komunikat-blad" in odmowa.text, odmowa.text
+    assert odmowa.status_code == 400 and 'class="blad"' in odmowa.text and "Uzupełnij: rok" in odmowa.text, odmowa.text
     assert not plik.exists()
 
     poprawka = _post(klient, csrf_sesji, f"{ADRES}/informacja", token, rok="2026", kwartal="1")

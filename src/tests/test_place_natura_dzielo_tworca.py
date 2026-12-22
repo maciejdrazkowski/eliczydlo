@@ -227,7 +227,7 @@ def test_umowa_o_dzielo_kup_20_bez_skladek(jdg, rejestr_2027):
 
 
 def test_umowa_o_dzielo_ryczalt_do_200(jdg, rejestr_2027):
-    """Dzieło 150 zł: ryczałt 12% bez KUP, zaliczka 18, netto 132."""
+    """Dzieło 150 zł: ryczałt 12% bez KUP, zaliczka 18, netto 132. Należność umowy 150 zł (art. 30 ust. 1 pkt 5a)."""
     cfg, conn = jdg
     umowa = _umowa(
         cfg, conn, pesel=PESEL_DZIELO, rodzaj="umowa_o_dzielo", kup="procent20", kod=None,

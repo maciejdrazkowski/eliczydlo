@@ -38,11 +38,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import OssError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.faktury.model import STAWKI_DOPUSZCZONE
 from eliczydlo.gui import polecenia, powloka
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
+from eliczydlo.gui.dialogi_faktury import ModalProguOssDialog
 from eliczydlo.gui.formularz_zapisu import FormularzZapisu, Pole
 from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -102,6 +104,8 @@ class PlanyFakturDialog(QDialog):
         self._plany: list = []
         # Dane kroku pośredniego, zanim plan dostanie wynik z wątku roboczego.
         self._oczekujace_wystawienie: tuple[Any, date | None, date | None] | None = None
+        # Argumenty ostatniego zlecenia wystawienia: ponowienie po modalu progu OSS idzie tymi samymi danymi.
+        self._zlecenie_wystawienia: dict[str, Any] | None = None
         self._oczekujace_cykliczne: date | None = None
         # Wysyłka albo wznowienie czeka na odpowiedź wątku: wtedy okno nie może się zamknąć.
         self._zajety = False
@@ -344,6 +348,7 @@ class PlanyFakturDialog(QDialog):
             + f"\nGTU: {plan.gtu or 'brak'}, TP: {'tak' if plan.tp else 'nie'}, "
             f"usługa budowlana: {'tak' if plan.usluga_budowlana else 'nie'}, "
             f"usługa z art. 19a ust. 5 pkt 4: {'tak' if plan.pola.get('usluga_art19a_5pkt4') else 'nie'}, "
+            f"usługa z art. 19a ust. 3 i 4: {'tak' if plan.pola.get('usluga_art19a_ust3_4') else 'nie'}, "
             f"usługa okresowa: {'tak' if plan.pola.get('usluga_okresowa') else 'nie'}\n\n"
             f"Pozycje:\n{pozycje}\n\n"
             f"netto {podglad.netto}, VAT {podglad.vat}, brutto {podglad.brutto}",
@@ -441,17 +446,38 @@ class PlanyFakturDialog(QDialog):
         ):
             return
         self._ustaw_zajety(True, f"Wystawianie faktury z planu nr {plan.id}…")
+        self._zlecenie_wystawienia = {
+            "opis": f"Zatwierdzenie planu nr {plan.id}",
+            "plan_id": plan.id,
+            "srodowisko": self._stan.ksef_srodowisko,
+            "potwierdzono_9a": potwierdzono_9a,
+            "data_wystawienia_nadpisana": nadpisana,
+            "data_sprzedazy_nadpisana": nadpisana_sprzedazy,
+        }
+        self._wyslij_wystawienie()
+
+    def _wyslij_wystawienie(self, *, potwierdzono_przesuniecie_progu_oss: bool = False) -> None:
+        """Zleca wystawienie tymi argumentami, które właściciel widział w potwierdzeniu. Ponowienie po modalu progu OSS
+        idzie tym samym zleceniem z flagą: odmowa pada przed rezerwacją numeru, więc nic się nie dubluje."""
+        zlecenie = self._zlecenie_wystawienia
+        assert zlecenie is not None
         self._kontekst.wyslij(
             self._watek,
             _POL_WYSTAW,
             potwierdzone_w_dialogu(self._watek, polecenia.wystaw_fakture_z_planu),
-            opis=f"Zatwierdzenie planu nr {plan.id}",
-            plan_id=plan.id,
-            srodowisko=self._stan.ksef_srodowisko,
-            potwierdzono_9a=potwierdzono_9a,
-            data_wystawienia_nadpisana=nadpisana,
-            data_sprzedazy_nadpisana=nadpisana_sprzedazy,
+            **zlecenie,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         )
+
+    def _potwierdz_prog_oss(self, wyjatek: OssError) -> None:
+        """Odmowa progu: pokazuje treść odmowy w `ModalProguOssDialog`. Po zaznaczeniu zleca to samo wystawienie
+        z flagą. Anulowanie zostawia plan w stanie czekającym."""
+        self._ustaw_zajety(False)
+        modal = ModalProguOssDialog(str(wyjatek), parent=self)
+        if modal.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True, "Wystawianie faktury z planu po potwierdzeniu progu OSS…")
+        self._wyslij_wystawienie(potwierdzono_przesuniecie_progu_oss=True)
 
     def _pokaz_wznowienie(self, wynik) -> None:
         QMessageBox.information(self, "Wznowienie planu", wynik.opis)
@@ -693,6 +719,11 @@ class PlanyFakturDialog(QDialog):
         if id_polecenia == _POL_PRZED_WYSTAWIENIEM:
             self._oczekujace_wystawienie = None
         self._ustaw_zajety(False)
+        # Odmowa progu OSS pada przed numerem, więc plan został czeka: zamiast błędu pytamy o potwierdzenie
+        # i ponawiamy zlecenie tymi samymi danymi z flagą. Lista i sygnał nie są potrzebne, plan nie zmienił stanu.
+        if id_polecenia == _POL_WYSTAW and isinstance(wyjatek, OssError) and wyjatek.kod == "oss.prog_przesuniety":
+            self._potwierdz_prog_oss(wyjatek)
+            return
         # Przy wystawianiu i wznawianiu plan może zostać w stanie `wystawiana`, więc lista ma
         # pokazać stan z bazy, a ekran sygnalizuje rozstrzygnięcie tak samo jak po sukcesie.
         if id_polecenia in (_POL_WYSTAW, _POL_WZNOW):
@@ -731,6 +762,7 @@ _POLECENIA_SZABLONOW = (
 _WYBORY_TAK_NIE: tuple[tuple[str, str], ...] = (("tak", "tak"), ("nie", "nie"))
 _WYBORY_STAWEK: tuple[tuple[str, str], ...] = tuple((stawka, stawka) for stawka in STAWKI_DOPUSZCZONE)
 _WYBORY_TRYBU_VAT: tuple[tuple[str, str], ...] = (("vat", "vat"), ("zwolniony_113", "zwolniony_113"))
+_WYBORY_ROD_ZAL15: tuple[tuple[str, str], ...] = (("towar", "towar"), ("usluga", "usługa"))
 
 _NAGLOWKI_KARTOTEKI = ("Nr", "Nazwa", "JM", "Cena netto", "Stawka VAT", "Załącznik 15", "Stan")
 _POLA_POZYCJI_KARTOTEKI = (
@@ -739,6 +771,7 @@ _POLA_POZYCJI_KARTOTEKI = (
     Pole("cena_netto", "Cena netto", "np. 150,00"),
     Pole("stawka_vat", "Stawka VAT", wybory=_WYBORY_STAWEK),
     Pole("zalacznik_15", "Załącznik 15", wybory=_WYBORY_TAK_NIE),
+    Pole("towar_zal15", "Rodzaj z załącznika 15", "puste: nie podano", wybory=_WYBORY_ROD_ZAL15, opcjonalne=True),
 )
 _POLA_CENY_POZYCJI = (Pole("cena_netto", "Nowa cena netto", "np. 150,00"),)
 
@@ -772,7 +805,14 @@ _POLA_SZABLONU_CYKLICZNEGO = (
         "Usługa z art. 19a ust. 5 pkt 4 (najem, dzierżawa, obsługa prawna i biurowa, telekomunikacja)",
         wybory=_WYBORY_TAK_NIE,
     ),
+    Pole(
+        "usluga_art19a_ust3_4",
+        "Usługa z art. 19a ust. 3 i 4 (rozliczana okresami, wymaga reguły okresu)",
+        wybory=_WYBORY_TAK_NIE,
+    ),
     Pole("usluga_okresowa", "Usługa rozliczana w okresach (art. 14 ust. 1e PIT)", wybory=_WYBORY_TAK_NIE),
+    # Reguła okresu jest wymagana przy usłudze z art. 19a ust. 5 pkt 4 albo ust. 3 i 4; bez niej szablon odmawia (program nie zgaduje).
+    Pole("okres_regula", "Reguła okresu (art. 19a ust. 5 pkt 4 albo ust. 3 i 4)", "miesiac-sprzedazy albo puste", opcjonalne=True),
     *_POLA_ZNACZNIKOW_PODMIOTU,
     Pole("miejsce_wystawienia", "Miejsce wystawienia"),
     Pole("sprzedawca_adres_l1", "Adres sprzedawcy, linia 1"),
@@ -787,6 +827,7 @@ _POLA_SZABLONU_CYKLICZNEGO = (
     Pole("pozycja_cena_netto", "Pozycja: cena netto", "np. 500,00"),
     Pole("pozycja_stawka_vat", "Pozycja: stawka VAT", wybory=_WYBORY_STAWEK),
     Pole("pozycja_zalacznik_15", "Pozycja: załącznik 15", wybory=_WYBORY_TAK_NIE),
+    Pole("pozycja_towar_zal15", "Pozycja: rodzaj z załącznika 15", "puste: nie podano", wybory=_WYBORY_ROD_ZAL15, opcjonalne=True),
 )
 
 
@@ -886,7 +927,7 @@ class KartotekaPozycjiDialog(QDialog):
                 pozycja.jm,
                 formatuj_kwote(pozycja.cena_netto),
                 pozycja.stawka_vat,
-                "tak" if pozycja.zalacznik_15 else "nie",
+                "nie" if not pozycja.zalacznik_15 else ("tak" if pozycja.towar_zal15 is None else f"tak, {pozycja.towar_zal15}"),
                 "aktywna" if pozycja.aktywna else "wycofana",
             )
             for kolumna, tekst in enumerate(wartosci):
@@ -942,6 +983,7 @@ class KartotekaPozycjiDialog(QDialog):
             cena_netto=wartosci["cena_netto"],
             stawka_vat=wartosci["stawka_vat"],
             zalacznik_15=wartosci["zalacznik_15"] == "tak",
+            towar_zal15=wartosci["towar_zal15"] or None,
         )
 
     def _zmien_cene(self) -> None:
@@ -1145,6 +1187,7 @@ class SzablonyCykliczneDialog(QDialog):
             "cena_netto": w["pozycja_cena_netto"],
             "stawka_vat": w["pozycja_stawka_vat"],
             "zalacznik_15": w["pozycja_zalacznik_15"] == "tak",
+            "towar_zal15": w["pozycja_towar_zal15"] or None,
         }
         self._wyslij(
             _POL_SZABLONY_DODAJ,
@@ -1168,7 +1211,9 @@ class SzablonyCykliczneDialog(QDialog):
             tp=w["tp"] == "tak",
             usluga_budowlana=w["usluga_budowlana"] == "tak",
             usluga_art19a_5pkt4=w["usluga_art19a_5pkt4"] == "tak",
+            usluga_art19a_ust3_4=w["usluga_art19a_ust3_4"] == "tak",
             usluga_okresowa=w["usluga_okresowa"] == "tak",
+            okres_regula=w["okres_regula"].strip().replace("-", "_") or None,
             jst=w["jst"],
             jst_nip=w["jst_nip"],
             jst_nazwa=w["jst_nazwa"],
