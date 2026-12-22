@@ -174,7 +174,7 @@ def test_przycisk_nieobecnosci_wysyla_liste_i_chorobe_zgodnie_z_podpisem_polecen
 
 def _pozycja_listy(**pola):
     dane = dict(
-        id=21, umowa_id=1, rodzaj_umowy=None, kod_tytulu="011000", brutto=Decimal("6000.00"),
+        id=21, lista_plac_id=7, umowa_id=1, rodzaj_umowy=None, kod_tytulu="011000", brutto=Decimal("6000.00"),
         zdrowotna=Decimal("0"), zaliczka=Decimal("0"), netto=Decimal("0"), koszt_pracodawcy=Decimal("0"),
         data_rachunku=None, naleznosc_od_uczestnika=Decimal("0"),
     )
@@ -197,10 +197,11 @@ def test_kolumna_rodzaj_pokazuje_rodzaj_pozycji_a_brak_z_numerem(qtbot):
     rodzaju (sprzed migracji 0343) pokazuje „brak (wpisz)” z numerem, żeby wiadomo było, którą wpisać.
     Karta osoby to umowa o pracę, a pozycja z umową zlecenia: w kolumnie ma być zlecenie."""
     ekran = _ekran_z_pozycja(qtbot, _pozycja_listy(rodzaj_umowy="umowa_zlecenia"))
-    assert ekran._tabela_pozycji.item(0, 1).text() == "Umowa zlecenia"
+    # Kolumna 0 to „Nr”, 1 to osoba, 2 to rodzaj.
+    assert ekran._tabela_pozycji.item(0, 2).text() == "Umowa zlecenia"
 
     ekran = _ekran_z_pozycja(qtbot, _pozycja_listy(id=22, rodzaj_umowy=None))
-    assert ekran._tabela_pozycji.item(0, 1).text() == "brak (wpisz), pozycja nr 22"
+    assert ekran._tabela_pozycji.item(0, 2).text() == "brak (wpisz), pozycja nr 22"
 
 
 def test_dialog_rodzaju_bez_wyboru_odmawia_i_nic_nie_wysyla(qtbot, monkeypatch):

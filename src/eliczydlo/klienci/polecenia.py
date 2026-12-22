@@ -128,7 +128,7 @@ from eliczydlo.core.kwoty import (
     parsuj_proporcje_procent,
     parsuj_proporcje_ulamek,
 )
-from eliczydlo.bledy import BankError, BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
+from eliczydlo.bledy import BankError, BladFormularzaFakturyError, FakturyError, OssError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
@@ -339,6 +339,7 @@ from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.oss import sprzedaz as oss_sprzedaz
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.terminarz import model as terminarz_model
@@ -745,6 +746,7 @@ def wystaw_fakture(
     nabywca_nip: str,
     srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
+    potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
     termin: date | None = None,
@@ -788,6 +790,7 @@ def wystaw_fakture(
             offline_przypadek=offline_przypadek,
             srodowisko=srodowisko,
             potwierdzono_9a=potwierdzono_9a,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             gtu=gtu,
             tp=tp,
             zbycie_srodka_trwalego=zbycie_srodka_trwalego,
@@ -808,6 +811,7 @@ def wystaw_fakture(
         tryb=tryb,
         offline_przypadek=offline_przypadek,
         srodowisko=srodowisko,
+        potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         gtu=gtu,
         tp=tp,
         zbycie_srodka_trwalego=zbycie_srodka_trwalego,
@@ -1622,6 +1626,7 @@ def wystaw_fakture_z_formularza(
     pola: dict[str, Any],
     pozycje: list[dict[str, Any]],
     potwierdzono_9a: bool = False,
+    potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
     termin: date | None = None,
@@ -1657,6 +1662,7 @@ def wystaw_fakture_z_formularza(
         nabywca_nip=nabywca_nip,
         srodowisko=srodowisko,
         potwierdzono_9a=potwierdzono_9a,
+        potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         tryb=tryb,
         offline_przypadek=offline_przypadek,
         termin=termin,
@@ -2158,6 +2164,17 @@ def _ostrzezenie_9a(cfg: Konfiguracja, nabywca_nip: str) -> str | None:
     return None
 
 
+def _ostrzezenie_przesuniecia_oss(conn: sqlite3.Connection, zbuduj_dane: Callable[[str], DaneFaktury]) -> str | None:
+    """Ostrzeżenie podsumowania, że dostawa przesunie próg OSS na wystawione wcześniej faktury (art. 22a ust. 2).
+    Tylko ta odmowa ma potwierdzenie, więc tylko ona jest ostrzeżeniem. Pozostałe odmowy OSS (np. brak stawki
+    państwa) nie są ostrzeżeniem: podsumowanie ich nie pokazuje, a odmawia wystawienie przed numerem."""
+    try:
+        oss_sprzedaz.sprawdz_sprzedaz(conn, zbuduj_dane("(przed numeracją)"))
+    except OssError as blad:
+        return str(blad) if blad.kod == "oss.prog_przesuniety" else None
+    return None
+
+
 def pobierz_plany_faktur(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2185,6 +2202,7 @@ def pobierz_plan_faktury(
     netto, vat, brutto = uslugi_kartoteka.suma_planu(
         plan.pozycje, date.fromisoformat(str(plan.pola["data_sprzedazy"]))
     )
+
     return PodgladPlanu(
         plan=plan,
         netto=netto,
@@ -2271,6 +2289,8 @@ class PodsumowanieFaktury:
     #: Treść ostrzeżenia art. 9a (kod `podatki.ryzyko_utraty_liniowego`) albo `None`, gdy nabywca nie jest
     #: na liście pracodawców. To samo sprawdzenie robi wystawienie.
     ostrzezenie_9a: str | None
+    #: Odmowa przesunięcia progu OSS (art. 22a ust. 2), która wymaga potwierdzenia przed wystawieniem.
+    ostrzezenie_oss: str | None
     #: Podatek państwa konsumenta (OSS, IOSS), zawarty w `brutto`.
     vat_panstwa: Decimal
     #: Równowartość w złotych po kursie VAT (gdy waluta nie jest PLN), liczona jak w rejestrze VAT.
@@ -2314,6 +2334,7 @@ def podsumuj_fakture_z_formularza(
         kurs=None if kurs is None else kurs.kurs,
     )
     ostrzezenie_9a = _ostrzezenie_9a(cfg, nabywca_nip)
+    ostrzezenie_oss = _ostrzezenie_przesuniecia_oss(conn, zbuduj_dane)
     return PodsumowanieFaktury(
         per_stawka=tuple(
             (stawka, netto, vat, brutto)
@@ -2324,6 +2345,7 @@ def podsumuj_fakture_z_formularza(
         brutto=sumy.brutto,
         mpp_obowiazkowy_opis=sumy.mpp_obowiazkowy_opis,
         ostrzezenie_9a=ostrzezenie_9a,
+        ostrzezenie_oss=ostrzezenie_oss,
         vat_panstwa=sumy.vat_panstwa,
         netto_pln=None if dane_waluty is None else dane_waluty.netto_pln,
         vat_pln=None if dane_waluty is None else dane_waluty.vat_pln,
@@ -10637,15 +10659,15 @@ def eksportuj_sprawozdanie(
 
 
 def ustal_osobe_odpowiedzialna(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, nazwa: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, nazwa: str, okres_id: int | None = None
 ) -> str:
-    """Osoba odpowiedzialna za zapisy od początku ostatniego okresu obrotowego
-    (UoR art. 14 ust. 4). To ten sam skutek co `ksiegi osoba ustal` z datą
-    początku okresu.
+    """Osoba odpowiedzialna za zapisy od początku okresu obrotowego wskazanego na ekranie albo na stronie
+    (UoR art. 14 ust. 4). Bez wskazania okresu bierze ostatni. To ten sam skutek co `ksiegi osoba ustal`
+    z datą początku okresu.
 
     Ekran nie wybiera dnia sam: zmiana osoby w tym samym okresie to decyzja
     z innym dniem obowiązywania, a ta wymaga polecenia CLI."""
-    okres = _okres_ostatni(conn)
+    okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         raise RuntimeError(
             "Nie ma żadnego okresu obrotowego, więc nie ma komu przypisać zapisów. "

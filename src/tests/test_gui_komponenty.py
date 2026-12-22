@@ -459,6 +459,28 @@ def test_dolna_granica_roku_obejmuje_rok_startu_i_nie_schodzi_pod_2020():
     assert dolna_granica_roku(2026) == 2020
 
 
+def test_dolna_granica_roku_bierze_rok_rozpoczecia_firmy():
+    # Firma od 2018 r. z zapamiętanym 2026: zakres sięga 2018, a nie tylko do 2020, bo inaczej wybór roku z
+    # dawnego okresu chowa lata przed 2020.
+    assert dolna_granica_roku(2026, 2018) == 2018
+    assert dolna_granica_roku(2015, 2018) == 2015
+    assert dolna_granica_roku(2026, 2022) == 2020
+
+
+def test_pasek_roku_pozwala_wybrac_rok_rozpoczecia_firmy(qtbot):
+    naglowek = powloka.NaglowekAplikacji(
+        "Firma testowa",
+        (("1122003017", "NIP 1122003017 — Firma testowa"),),
+        "test",
+        2026,
+        rok_rozpoczecia=2018,
+    )
+    qtbot.addWidget(naglowek)
+    assert naglowek.wybor_roku.minimum() == 2018
+    naglowek.wybor_roku.setValue(2018)
+    assert naglowek.wybor_roku.value() == 2018
+
+
 def _naglowek_testowy(nazwa: str = "kowalski.example Jan Kowalski"):
     return powloka.NaglowekAplikacji(
         nazwa,

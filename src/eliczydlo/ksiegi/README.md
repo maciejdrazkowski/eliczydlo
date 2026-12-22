@@ -32,7 +32,9 @@ Jednoosobowa działalność prowadzi KPiR i tego modułu nie używa.
   wołają `klienci/polecenia.py` (`zasiej_plan_kont`, `dodaj_konto`, `zamknij_konto`,
   `ustaw_znacznik_jpk_kr`, `ustaw_konto_sprawozdania`), a te przechodzą przez `uslugi/ksiegi.py`.
 - Konto syntetyczne spoza wzorca wchodzi do bilansu i RZiS po wskazaniu konta wzorcowego, z którym dzieli pozycje
-  (`konto.sprawozdanie_jak`). Bez wskazania sprawozdanie z saldem na takim koncie odmawia.
+  (`konto.sprawozdanie_jak`). Bez wskazania sprawozdanie z saldem na takim koncie odmawia. Konto własne o numerze
+  wzorcowym (246, 821) wskazuje się tym samym numerem (`--jak N`): wtedy `sprawozdanie_jak` pokazuje N, a znacznik
+  `sprawozdanie_wzorcowe` (migracja 0355) mówi, że to konto idzie do swojej pozycji.
 - Zasianie działa tylko na pustym planie. Konto z zapisami nie znika: zamknięcie ustawia datę
   ostatniego dnia użycia, a późniejszy dekret na nim odmawia.
 ## Kto wywołuje okres obrotowy

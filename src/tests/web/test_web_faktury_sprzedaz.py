@@ -264,6 +264,37 @@ def test_dokonczenie_w_ksiegach_wymaga_terminu_i_zaklada_dekret(
 
 
 @pokrywa_mutacje("dokoncz_ksiegowanie")
+@SPOLKA
+def test_dokonczenie_bez_gtu_z_pustym_polem_kodow_domyka_ksiegi(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Faktura bez zapisanych GTU i TP. Przeglądarka wysyła `gtu=""` i `bez_gtu=1`: pusty napis w kodach to
+    „bez GTU”, więc dokończenie zapisuje rejestr VAT i zamyka braki. Przed poprawką FastAPI zamieniał pusty `gtu`
+    na brak pola i trasa odmawiała 400 z komunikatem o niekompletnym formularzu, zanim doszła do `bez_gtu`."""
+    przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET gtu = NULL, tp = NULL WHERE id = ?", (przyjeta,))
+    baza_ksiegowa.commit()
+    dane = {**_podstawa(csrf_sesji), "termin": "2026-09-04", "gtu": "", "bez_gtu": "1"}
+
+    # Bez TP formularz jest niekompletny: odmowa przed zapisem, bez wiersza w rejestrze.
+    bez_tp = klient.post(f"/faktury-sprzedaz/{przyjeta}/dokoncz", data=dane)
+    assert bez_tp.status_code == 400 and "niekompletny" in bez_tp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (przyjeta,)) == 0
+
+    odp = klient.post(f"/faktury-sprzedaz/{przyjeta}/dokoncz", data={**dane, "tp": "nie"})
+
+    assert odp.status_code == 200, odp.text
+    assert wiersz(ustawienia, "SELECT gtu, tp FROM faktura_sprzedazy WHERE id = ?", (przyjeta,)) == ("", 0)
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (przyjeta,)) == 1
+    zostaly = [
+        w.braki_ksiegowania
+        for w in polecenia.pobierz_faktury_sprzedazy(ustawienia.cfg, baza_ksiegowa, 2026, kontekst=kontekst_testowy())
+        if w.id == przyjeta
+    ]
+    assert zostaly == [""]
+
+
+@pokrywa_mutacje("dokoncz_ksiegowanie")
 @JDG
 def test_odmowa_dokonczenia_zwalnia_token(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
     """Szkic nie ma niedokończonego księgowania, więc dokończenie odmawia przed zapisem. Odmowa zwalnia token:

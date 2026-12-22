@@ -1102,12 +1102,6 @@ def _wymagaj_braku_otwartych_zaliczek(conn: sqlite3.Connection, *, faktura: sqli
         )
 
 
-def _okres_dnia_zamkniety(conn: sqlite3.Connection, dzien: date) -> bool:
-    """Czy dzień leży w okresie obrotowym już zamkniętym. Dzień spoza żadnego okresu nie jest zamknięty."""
-    okres = ksiegi_model.okres_dla_daty(conn, dzien)
-    return okres is not None and okres.status == "zamkniety"
-
-
 def _zaliczka_do_rozliczenia(
     conn: sqlite3.Connection,
     *,
@@ -1480,10 +1474,8 @@ def zadekretuj_fakture_zakupu(
         data_wystawienia,
         None if faktura["data_wykonania"] is None else _data(faktura["data_wykonania"]),
     )
-    if (
-        str(faktura["waluta"]) == "PLN"
-        and data_operacji != data_wystawienia
-        and _okres_dnia_zamkniety(conn, data_operacji)
+    if ksef_widok.przesuwa_na_wystawienie(
+        conn, data_wystawienia=data_wystawienia, data_operacji=data_operacji, waluta=str(faktura["waluta"])
     ):
         if not w_biezacym_okresie:
             raise KsiegiError(
@@ -2006,6 +1998,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     srodowisko: str | None = None,
     zastepuje_fakture_id: int | None = None,
     potwierdzono_zmiane_daty: bool = False,
+    potwierdzono_przesuniecie_progu_oss: bool = False,
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
     konta: Mapping[str, str] | None = None,
@@ -2081,6 +2074,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
             potwierdzono_9a=False,
             zastepuje_fakture_id=zastepuje_fakture_id,
             potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             seria=seria,
             gtu=gtu,
             tp=tp,

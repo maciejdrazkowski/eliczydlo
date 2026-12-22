@@ -925,14 +925,37 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_RR_ZAPLAC:
             self._ustaw_zajety(False)
             assert isinstance(wynik, WynikZaplatyRR)
-            QMessageBox.information(self, "Faktura VAT RR zapłacona", f"Zapłacono fakturę VAT RR {wynik.numer}.")
+            # Prawo do odliczenia i zwrot w KPiR zmieniają skutek zapłaty, więc okno podaje je wprost.
+            prawo = (
+                f"Prawo do odliczenia: tak, w okresie {wynik.okres_vat}."
+                if wynik.ma_prawo_odliczenia
+                else "Prawo do odliczenia: nie."
+            )
+            zwrot = (
+                f"Zwrot {wynik.zwrot_w_kpir} zł wpisany do KPiR w miesiącu wystawienia."
+                if wynik.zwrot_w_kpir is not None
+                else "Bez wpisu zwrotu w KPiR."
+            )
+            QMessageBox.information(
+                self,
+                "Faktura VAT RR zapłacona",
+                f"Zapłacono fakturę VAT RR {wynik.numer}.\n{prawo}\nPowód: {wynik.powod}.\n{zwrot}",
+            )
             self.odswiez()
         elif id_polecenia == _POL_RR_KOREKTA:
             self._ustaw_zajety(False)
             assert isinstance(wynik, WynikKorektyRR)
-            QMessageBox.information(
-                self, "Faktura VAT RR KOREKTA", f"Wystawiono fakturę VAT RR KOREKTA {wynik.numer} do faktury pierwotnej."
-            )
+            linie = [
+                f"Wystawiono fakturę VAT RR KOREKTA {wynik.numer} do faktury pierwotnej.",
+                f"Netto {wynik.netto_przed} zł → {wynik.netto_po} zł, zwrot {wynik.zwrot_przed} zł → {wynik.zwrot_po} zł.",
+                f"KPiR: wpis {wynik.kpir_wpis_id} w miesiącu {wynik.kpir_miesiac}.",
+            ]
+            if wynik.do_rozliczenia:
+                linie.append(
+                    "Faktura zapłacona z odliczeniem: różnica zwrotu czeka na rozliczenie "
+                    "przyciskiem „Rozlicz korektę VAT RR”."
+                )
+            QMessageBox.information(self, "Faktura VAT RR KOREKTA", "\n".join(linie))
             self.odswiez()
         elif id_polecenia == _POL_RR_COFNIJ_ZAPLATE:
             self._ustaw_zajety(False)
