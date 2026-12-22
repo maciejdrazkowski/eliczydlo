@@ -5137,6 +5137,8 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
             data_wystawienia=data_wystawienia,
             termin_platnosci=args.termin,
             srodowisko=args.srodowisko,
+            przyczyna_od_wystawienia={"tak": True, "nie": False}.get(args.przyczyna_od_wystawienia),
+            data_przyczyny=args.data_przyczyny,
         )
     except KonfiguracjaError as e:
         return _odmowa_po_otwarciu_bazy(conn, e)
@@ -8994,9 +8996,6 @@ def _polecenie_zus_zgloszenie(args: argparse.Namespace) -> int:
             rodzaj=args.rodzaj,
             umowa_id=args.umowa,
             kod_przyczyny="",
-            data_wpisu_tekst="",
-            organ="",
-            data_skladek_tekst="",
             dzis=date.today(),
             kontekst=_kontekst(cfg, f"zus zgloszenie {args.rodzaj}"),
         )
@@ -9026,9 +9025,6 @@ def _polecenie_zus_wyrejestrowanie(args: argparse.Namespace) -> int:
             rodzaj="ZWUA",
             umowa_id=args.umowa,
             kod_przyczyny=args.przyczyna,
-            data_wpisu_tekst="",
-            organ="",
-            data_skladek_tekst="",
             dzis=date.today(),
             kontekst=_kontekst(cfg, "zus wyrejestrowanie"),
             okres_id=args.okres,
@@ -9058,9 +9054,6 @@ def _polecenie_zus_zgloszenie_wspolnika(args: argparse.Namespace) -> int:
             rodzaj=args.rodzaj,
             umowa_id=None,
             kod_przyczyny=args.przyczyna,
-            data_wpisu_tekst="",
-            organ="",
-            data_skladek_tekst="",
             dzis=date.today(),
             kontekst=_kontekst(cfg, f"zus zgloszenie-wspolnika {args.rodzaj}"),
             wspolnik=True,
@@ -9078,7 +9071,8 @@ def _polecenie_zus_zgloszenie_wspolnika(args: argparse.Namespace) -> int:
 
 
 def _polecenie_zus_zgloszenie_platnika(args: argparse.Namespace) -> int:
-    """`zus zgloszenie-platnika --data-wpisu --organ --data-skladek`: odmowa, spółka z KRS nie składa ZPA (NIP-8 idzie do US).
+    """`zus zgloszenie-platnika`: odmowa, spółka z KRS nie składa ZPA (NIP-8 idzie do US). Polecenie nie ma
+    argumentów: dane uzupełniające zgłasza się do urzędu skarbowego poza programem.
     Ta sama funkcja co w oknie i na stronie (`uslugi.zus.zgloszenie_zus`)."""
     from eliczydlo.uslugi import zus as uslugi_zus
 
@@ -9090,9 +9084,6 @@ def _polecenie_zus_zgloszenie_platnika(args: argparse.Namespace) -> int:
             rodzaj="ZPA",
             umowa_id=None,
             kod_przyczyny="",
-            data_wpisu_tekst=args.data_wpisu,
-            organ=args.organ,
-            data_skladek_tekst=args.data_skladek,
             dzis=date.today(),
             kontekst=_kontekst(cfg, "zus zgloszenie-platnika"),
         )
@@ -21268,6 +21259,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "korygowanej; bez flagi korekta go nie podaje"
         ),
     )
+    koryguj_parser.add_argument(
+        "--przyczyna-od-wystawienia",
+        dest="przyczyna_od_wystawienia",
+        choices=["tak", "nie"],
+        default=None,
+        help=(
+            "przy podwyżce w innym miesiącu niż faktura korygowana (TypKorekty=2) wymagane: "
+            "`tak`, gdy przyczyna istniała przy wystawieniu (odmowa z TypKorekty=1), `nie`, gdy powstała później"
+        ),
+    )
+    koryguj_parser.add_argument(
+        "--data-przyczyny",
+        dest="data_przyczyny",
+        type=date.fromisoformat,
+        default=None,
+        metavar="YYYY-MM-DD",
+        help=(
+            "przy `--przyczyna-od-wystawienia nie` w miesiącu innym niż korekta: dzień, w którym przyczyna "
+            "powstała; program nie zgaduje okresu, a inny miesiąc niż korekty odmawia z instrukcją"
+        ),
+    )
     koryguj_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
     koryguj_parser.add_argument(
         "--potwierdzam-srodowisko",
@@ -23189,14 +23201,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="ID",
         help="identyfikator okresu właściciela z kartoteki zamiast najnowszego zakończonego tytułu; odmowa wymienia kandydatów",
     )
-    zus_platnik_parser = zus_sub.add_parser(
+    zus_sub.add_parser(
         "zgloszenie-platnika",
         help="spółka z KRS nie składa ZPA: program odmawia, dane uzupełniające idą do US (NIP-8)",
-    )
-    zus_platnik_parser.add_argument("--data-wpisu", required=True, metavar="RRRR-MM-DD", help="data wpisu do KRS")
-    zus_platnik_parser.add_argument("--organ", required=True, help="sąd rejestrowy z postanowienia o wpisie")
-    zus_platnik_parser.add_argument(
-        "--data-skladek", required=True, metavar="RRRR-MM-DD", help="data powstania obowiązku opłacania składek"
     )
     zus_wspolnik_parser = zus_sub.add_parser(
         "zgloszenie-wspolnika",

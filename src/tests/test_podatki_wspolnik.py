@@ -129,8 +129,7 @@ def test_wpis_1_marca_2027_daje_zua_z_kodem_wspolnika_i_terminem_8_marca(tmp_pat
     conn.commit()
 
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
+        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", dzis=date(2027, 3, 1), wspolnik=True,
     )
 
     assert wynik.rodzaj == "ZUA" and wynik.kod_tytulu == "054300"
@@ -159,8 +158,7 @@ def test_zua_wspolnika_przy_zbiegu_z_jdg_bez_tytulu_odmawia_bez_pliku(tmp_path, 
 
     with pytest.raises(NieprawidloweDaneError) as odmowa:
         uslugi_zus.zgloszenie_zus(
-            cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
-            data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
+            cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", dzis=date(2027, 3, 1), wspolnik=True,
         )
 
     assert odmowa.value.kod == podatki_wspolnik.KOD_TYTUL_NIEUSTALONY
@@ -180,8 +178,7 @@ def test_zza_wspolnika_zapisuje_zgloszenie_i_blokuje_poprawke_okresu(tmp_path, c
     conn.commit()
 
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, kontekst=kontekst, rodzaj="ZZA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
+        cfg, conn, kontekst=kontekst, rodzaj="ZZA", umowa_id=None, kod_przyczyny="", dzis=date(2027, 3, 1), wspolnik=True,
     )
 
     assert wynik.sciezka.name == "ZZA-wspolnik-2027-03-01-054300.xml"
@@ -200,8 +197,7 @@ def test_zwua_po_wykresleniu_z_terminem_7_lipca(tmp_path, conn, kontekst):
     conn.commit()
 
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, kontekst=kontekst, rodzaj="ZWUA", umowa_id=None, kod_przyczyny="100", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2027, 7, 1), wspolnik=True,
+        cfg, conn, kontekst=kontekst, rodzaj="ZWUA", umowa_id=None, kod_przyczyny="100", dzis=date(2027, 7, 1), wspolnik=True,
     )
 
     assert wynik.rodzaj == "ZWUA" and wynik.kod_tytulu == "054300"
@@ -219,8 +215,7 @@ def test_zwua_przy_trwajacym_okresie_odmawia(tmp_path, conn, kontekst):
 
     with pytest.raises(NieprawidloweDaneError) as odmowa:
         uslugi_zus.zgloszenie_zus(
-            cfg, conn, kontekst=kontekst, rodzaj="ZWUA", umowa_id=None, kod_przyczyny="100", data_wpisu_tekst="", organ="",
-            data_skladek_tekst="", dzis=date(2027, 7, 1), wspolnik=True,
+            cfg, conn, kontekst=kontekst, rodzaj="ZWUA", umowa_id=None, kod_przyczyny="100", dzis=date(2027, 7, 1), wspolnik=True,
         )
     assert odmowa.value.kod == "zus.zgloszenie_tytul_trwa"
     assert not any(cfg.sciezka("eksport").glob("ZWUA-*"))
@@ -282,15 +277,13 @@ def test_zgloszenie_wspolnika_odmawia_zza_i_osoby_z_umowa(tmp_path, conn, kontek
 
     with pytest.raises(NieprawidloweDaneError) as zza:
         uslugi_zus.zgloszenie_zus(
-            cfg, conn, kontekst=kontekst, rodzaj="ZZA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
-            data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
+            cfg, conn, kontekst=kontekst, rodzaj="ZZA", umowa_id=None, kod_przyczyny="", dzis=date(2027, 3, 1), wspolnik=True,
         )
     assert zza.value.kod == "zus.zgloszenie_dane"
 
     with pytest.raises(NieprawidloweDaneError) as dwie_osoby:
         uslugi_zus.zgloszenie_zus(
-            cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=7, kod_przyczyny="", data_wpisu_tekst="", organ="",
-            data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
+            cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=7, kod_przyczyny="", dzis=date(2027, 3, 1), wspolnik=True,
         )
     assert dwie_osoby.value.kod == "zus.zgloszenie_dane"
 

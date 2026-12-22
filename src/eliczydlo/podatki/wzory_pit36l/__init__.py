@@ -38,6 +38,10 @@ class WzorPit36L:
     pitb_kod_systemowy: str
     pitb_wariant: str
     pitb_wersja_schemy: str
+    #: Załącznik „Uzasadnienie przyczyn korekty” (ORD-ZU) importowany przez schemat tego roku.
+    #: Przestrzeń nazw i wersja zmieniają się między schematami, więc są tu, a nie w generatorze.
+    ordzu_przestrzen_nazw: str
+    ordzu_wersja_schemy: str
     #: Adres wzoru w CRD — skąd jest schemat i objaśnienia (`styl.xsl`).
     zrodlo: str
     #: Czy pozycje straty z lat ubiegłych (poz. 38 i 39) są sprawdzone na tym

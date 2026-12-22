@@ -143,7 +143,7 @@ W obu przypadkach składka zdrowotna wspólnika (100 % przeciętnego wynagrodzen
 Zgłoszenia z kartoteki mają trzy wejścia, każde z tą samą usługą:
 
 - CLI: `zus zgloszenie --rodzaj ZUA|ZZA [--umowa ID]`, `zus wyrejestrowanie --przyczyna KOD [--umowa ID] [--okres ID]`,
-  `zus zgloszenie-platnika --data-wpisu --organ --data-skladek` (odmowa: spółka z KRS), `zus zgloszenie-wspolnika --rodzaj ZUA|ZZA|ZWUA [--przyczyna KOD]`;
+  `zus zgloszenie-platnika` (odmowa: spółka z KRS), `zus zgloszenie-wspolnika --rodzaj ZUA|ZZA|ZWUA [--przyczyna KOD]`;
 - okno: panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie „Osoby i umowy”, w sekcji pod kartą stopy wypadkowej
   (`gui/dialogi_zgloszenia_zus.py`), z wyborem osoby „Wspólnik jednoosobowej spółki z o.o.”; na ekranie Podatki
   zostaje panel „Wspólnik jednoosobowej spółki z o.o.” (`gui/dialogi_wspolnik.py`): wpis i wykreślenie w KRS oraz
