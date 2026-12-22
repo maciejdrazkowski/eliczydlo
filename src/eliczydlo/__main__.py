@@ -8082,6 +8082,12 @@ def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
             )
             print(f"Usunięto wpis ({args.rodzaj}) za {args.rok}.")
             return 0
+        if args.rodzaj == "dziecko" and args.odlicza is None:
+            print("BŁĄD: dla dziecka wymagany --odlicza (podatnik albo malzonek). Program nie zgaduje, czyja to ulga.")
+            return 1
+        if args.rodzaj == "darowizna" and args.kraj is None:
+            print("BŁĄD: dla darowizny wymagany --kraj (kod kraju obdarowanego, np. PL). Program nie zgaduje kraju.")
+            return 1
         if args.rodzaj == "dziecko":
             dane = {
                 "imie": args.imie,
@@ -18088,7 +18094,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_ulgi_parser.add_argument("--data-urodzenia", default=None, help="RRRR-MM-DD")
     pit36_ulgi_parser.add_argument("--pesel", default=None, help="gdy dziecko ma PESEL")
     pit36_ulgi_parser.add_argument("--miesiace", type=int, default=None, help="miesiące ulgi w roku, 1-12")
-    pit36_ulgi_parser.add_argument("--odlicza", choices=["podatnik", "malzonek"], default="podatnik")
+    pit36_ulgi_parser.add_argument(
+        "--odlicza", choices=["podatnik", "malzonek"], default=None,
+        help="dziecko: czyja jest ulga, podatnik albo malzonek (wymagane; art. 27f ust. 4 PIT, bez zgadywania)",
+    )
     pit36_ulgi_parser.add_argument(
         "--samotnie-wychowuje", choices=["tak", "nie"], default=None,
         help="dziecko: podatnik samotnie wychowuje dziecko (art. 6 ust. 4c); bez wpisu program nie zgaduje",
@@ -18102,7 +18111,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_ulgi_parser.add_argument("--rodzaj-darowizny", choices=["pozytku", "kultu", "krwiodawstwa", "ksztalcenia", "odbudowy", "odrebna"], default=None)
     pit36_ulgi_parser.add_argument("--nazwa", default=None, help="nazwa obdarowanego")
     pit36_ulgi_parser.add_argument("--identyfikator", default=None, help="KRS albo NIP obdarowanego")
-    pit36_ulgi_parser.add_argument("--kraj", default="PL", help="kod kraju obdarowanego")
+    pit36_ulgi_parser.add_argument("--kraj", default=None, help="darowizna: kod kraju obdarowanego, np. PL (wymagany)")
     pit36_ulgi_parser.add_argument("--wydatki", default=None, help="wydatki na internet za rok, zł")
     pit36_ulgi_parser.add_argument("--rok-pierwszego", type=int, default=None, help="rok pierwszego odliczenia ulgi internetowej")
 
