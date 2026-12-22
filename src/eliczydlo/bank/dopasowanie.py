@@ -967,7 +967,7 @@ def _sprawdz_fakture_dopasowania(
     """Faktura wskazana ręcznie: istnieje, jest wystawiona, a wpływ i wypłata zgadzają się z jej kierunkiem.
     Korekta zmniejszająca ma brutto ujemne, więc jej zwrot idzie w drugą stronę. Faktura w złotych
     nie zamyka się płatnością z rachunku w innej walucie (automat wymaga tej samej waluty) i nie
-    przyjmuje drugiej płatności: program uznaje taką fakturę za opłaconą, a nie sumuje wpłat."""
+    przyjmuje kolejną płatność tylko do wysokości reszty do zapłaty (wpłata częściowa), a nadpłatę odmawia."""
     if typ == "sprzedaz":
         faktura = conn.execute(
             "SELECT numer, brutto, status, waluta FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
@@ -1004,11 +1004,35 @@ def _sprawdz_fakture_dopasowania(
         (faktura_id, pozycja_id),
     ).fetchone()
     if faktura["waluta"] == "PLN" and oplacona is not None:
-        raise BankError(
-            f"Faktura {faktura['numer']} w złotych ma już przypisaną pozycję wyciągu id={oplacona[0]}. "
-            "Druga płatność za nią nie jest modelowana, więc przypisanie nie zostało zapisane.",
-            kod="bank.faktura_juz_oplacona",
-        )
+        # Wpłata częściowa jest modelowana: rozrachunki odejmują każdą płatność od należności.
+        # Odmowa jest tam, gdzie reszty już nie ma, albo płatność by ją przekroczyła.
+        reszta = _reszta_przed_platnoscia(conn, typ, faktura_id)
+        if reszta is None:
+            raise BankError(
+                f"Faktura {faktura['numer']} w złotych jest już opłacona (pozycja wyciągu id={oplacona[0]}). "
+                "Przypisanie nie zostało zapisane.",
+                kod="bank.faktura_juz_oplacona",
+            )
+        if abs(kwota) > reszta:
+            raise BankError(
+                f"Płatność {abs(kwota)} zł przekracza resztę do zapłaty {reszta} zł za fakturę {faktura['numer']}. "
+                "Przypisanie nie zostało zapisane.",
+                kod="bank.nadplata_faktury",
+            )
+
+
+def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int) -> Decimal | None:
+    """Reszta do zapłaty za fakturę w złotych przed nową płatnością, albo `None`, gdy nic nie zostało.
+    Sprzedaż liczy `rozrachunki.reszta_do_zaplaty` (z korektami). Zakup odejmuje wpłaty od brutto."""
+    if typ == "sprzedaz":
+        from eliczydlo.bank import rozrachunki  # lokalnie: rozrachunki importuje ten moduł
+
+        wiersz = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+        return rozrachunki.reszta_do_zaplaty(conn, wiersz)
+    brutto = _dec(conn.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0])
+    wplacone = conn.execute("SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_id,)).fetchall()
+    reszta = brutto - sum((abs(_dec(w["kwota"])) for w in wplacone), Decimal("0"))
+    return reszta if reszta > 0 else None
 
 
 def zatwierdz_dopasowanie(

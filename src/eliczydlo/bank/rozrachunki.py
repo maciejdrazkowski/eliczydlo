@@ -72,7 +72,7 @@ class RaportRozrachunkow:
     wplaty_bez_faktury: tuple[WplataBezFaktury, ...]
 
 
-def _reszta_do_zaplaty(conn: sqlite3.Connection, faktura: sqlite3.Row) -> Decimal | None:
+def reszta_do_zaplaty(conn: sqlite3.Connection, faktura: sqlite3.Row) -> Decimal | None:
     """Kwota, której na fakturę jeszcze nie wpłacono, albo `None`, gdy jest opłacona. Należność to brutto
     faktury z jej korektami bez własnej płatności, bo jedna wpłata zamyka je razem. Wpłata na rachunek w innej
     walucie niż faktura ją zamyka: ile waluty pokryła, zapisano przy różnicy kursowej, a nie tutaj."""
@@ -130,7 +130,7 @@ def zbuduj_raport(
     for f in faktury:
         if _zlozona_w_fakturze_podstawowej(conn, f):
             continue
-        reszta = _reszta_do_zaplaty(conn, f)
+        reszta = reszta_do_zaplaty(conn, f)
         if reszta is None:
             continue
         data_wyst = date.fromisoformat(f["data_wystawienia"])
