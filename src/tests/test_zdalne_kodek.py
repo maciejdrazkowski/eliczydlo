@@ -73,7 +73,7 @@ ADAPTERY_ZDALNE = (
     "dodaj_rachunek", "ustaw_rachunek_domyslny", "dezaktywuj_rachunek",
     "eksportuj_remanenty", "zapisz_remanent_poczatkowy", "zapisz_remanent_koncowy",
     "zamknij_rok", "zarejestruj_zalacznik_roczny", "zarejestruj_zalacznik_roczny_z_bajtow",
-    "eksportuj_sprawozdanie", "przyjmij_srodek_trwaly", "zaksieguj_odpis",
+    "eksportuj_sprawozdanie", "przyjmij_srodek_trwaly", "zaksieguj_odpis", "stornuj_odpis",
     "uzupelnij_dane_jpk_st", "zamknij_miesiac", "domknij_miesiac",
     "wystaw_wezwanie_do_zaplaty",
     "pobierz_stan_kopii", "pobierz_diagnostyke", "pobierz_opis_srodowiska",
