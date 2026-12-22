@@ -57,6 +57,7 @@ _OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 #: Pisemne potwierdzenia zapisu wpisu przekształcenia i usunięcia zawieszenia. Frazy podaje trasa.
 FRAZA_PRZEKSZTALCENIA = "ZAPISZ WPIS PRZEKSZTAŁCENIA"
 FRAZA_USUNIECIA_ZAWIESZENIA = "USUŃ ZAWIESZENIE"
+FRAZA_LIKWIDACJI = "OTWORZ LIKWIDACJE"
 KOLUMNY_ZAWIESZEN = (
     Kolumna("nr", "Nr"),
     Kolumna("od", "Od"),
@@ -82,6 +83,7 @@ CELE_SKRZYNKI: dict[str, str] = {
     "Rozliczenie miesiąca": "zamkniecie_krok7",
     "VAT i JPK": "vat_jpk",
     "Rozliczenie roczne": "rozliczenie_roczne",
+    "Księgi rachunkowe": "zamkniecia",
     "Środki trwałe": "srodki_trwale",
     "Ustawienia firmy": "centrum_ustawienia_firmy",
     "Wysyłki": "wysylki_miesiaca",
@@ -93,9 +95,9 @@ CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
-    "Księgi": "ksiegi_obroty_salda",
     "Dziennik": "ksiegi_dziennik",
-    "Księgi rachunkowe": "ksiegi_plan_kont",
+    "Księgi": "ksiegi_obroty_salda",
+    "Podatek CIT": "cit",
     "Podatki lokalne": None,
 }
 
@@ -540,16 +542,19 @@ def likwidacja_otworz(
     token_operacji: str = Form(""),
     data: str = Form(""),
     podstawa: str = Form(""),
+    potwierdzenie: str = Form(""),
 ) -> Response:
     """Otwiera likwidację spółki: TA SAMA usługa co okno i CLI
     (`klienci.polecenia.otworz_likwidacje`). Zły napis daty to 400, odmowa przepisu
     (okres, zapisy po dniu przed otwarciem, druga likwidacja) to 409 bez zapisu i zwalnia
-    token, żeby poprawiony formularz mógł wykonać się ponownie."""
+    token, żeby poprawiony formularz mógł wykonać się ponownie. Otwarcie zamyka okres obrotowy
+    nieodwracalnie, więc wymaga pisemnego potwierdzenia z datą: brak albo zły napis to 400 bez zapisu."""
     operacje.sprawdz_token(token_operacji)
     try:
         date.fromisoformat(data)
     except ValueError as blad:
         raise HTTPException(status_code=400, detail="Data musi mieć postać RRRR-MM-DD.") from blad
+    sprawdz_potwierdzenie(potwierdzenie, f"{FRAZA_LIKWIDACJI} {data}")
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
