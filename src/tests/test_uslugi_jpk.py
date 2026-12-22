@@ -2751,6 +2751,7 @@ def test_dopytanie_po_zmianie_kwoty_zostawia_kwote_i_upo_wyslanego_pliku(tmp_pat
     Sprzedaż 1000,00 zł netto i 230,00 zł VAT daje P_51 = 230,00 (bez zakupów, P_48 = 0). Po dopisaniu sprzedaży
     100,00 zł netto i 23,00 zł VAT bieżące P_51 to 253,00. Dopytanie zapisuje 230,00 z wysłanego pliku i nazwę UPO
     wysłanego pliku, a nie 253,00 z bieżącego wiersza."""
+    _przygotuj_kpir(conn)
     _ksieguj_i_zasil_sprzedaz(conn, "FV/2026/1", date(2026, 8, 5), "1000.00", "230.00", "NR-KSEF-1")
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
     _wyslij_przerwana("v7m", _cfg(tmp_path), conn, kontekst, monkeypatch)

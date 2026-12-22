@@ -612,6 +612,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "uzupelnij_zrodlo_proporcji_vat",
     "zapisz_dane_srodka_vat",
     "zmiana_przeznaczenia_vat",
+    "popraw_oddanie_korekty_vat",
     "zastosuj_ulge_zle_dlugi_vat",
     "ustal_osobe_odpowiedzialna",
     "ustal_polityke_rachunkowosci",

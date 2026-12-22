@@ -47,7 +47,7 @@ def cfg(tmp_path) -> Konfiguracja:
     )
 
 
-def _faktura_leasingu(conn: sqlite3.Connection, netto: str) -> int:
+def _faktura_leasingu(conn: sqlite3.Connection, netto: str, vat: str = "0.00") -> int:
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -55,15 +55,15 @@ def _faktura_leasingu(conn: sqlite3.Connection, netto: str) -> int:
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
             netto, vat, brutto, waluta, sciezka_xml, zrodlo, status_walidacji_xsd
         ) VALUES (?, ?, ?, 'Leasing Testowy', '1122003017', '2026-08-05', '2026-08-05',
-                  '2026-08-05', '2026-08-05', ?, '0.00', ?, 'PLN', 'leasing.xml', 'ksef', 'ok')
+                  '2026-08-05', '2026-08-05', ?, ?, ?, 'PLN', 'leasing.xml', 'ksef', 'ok')
         """,
-        ("LEASING-1", "LS/1/2026", NIP_SPRZEDAWCY, netto, netto),
+        ("LEASING-1", "LS/1/2026", NIP_SPRZEDAWCY, netto, vat, str(Decimal(netto) + Decimal(vat))),
     )
     conn.commit()
     return db.wymagany_lastrowid(cur)
 
 
-def _ksieguj_leasing(conn, cfg, faktura_id: int, leasing):
+def _ksieguj_leasing(conn, cfg, faktura_id: int, leasing, *, odliczenie="brak", proporcja=None):
     return uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg,
         conn,
@@ -71,7 +71,8 @@ def _ksieguj_leasing(conn, cfg, faktura_id: int, leasing):
         kontekst=kontekst_testowy(),
         miesiac="2026-08",
         kolumna_kosztu="15",
-        odliczenie="brak",
+        odliczenie=odliczenie,
+        proporcja=proporcja,
         leasing_samochodu=leasing,
     )
 
@@ -89,6 +90,29 @@ def test_leasing_zmniejsza_koszt_wpisu_kpir(conn: sqlite3.Connection, cfg: Konfi
     wynik = _ksieguj_leasing(conn, cfg, faktura_id, leasing)
     assert wynik.koszt_w_kpir == Decimal("3250.00")
     assert _kol15(conn, wynik.wpis_id) == Decimal("3250.00")
+
+
+def test_leasing_z_vat_nieodliczonym_w_limicie_przy_odliczeniu_brak(conn: sqlite3.Connection, cfg: Konfiguracja):
+    # Art. 23 ust. 5a PIT: kwoty z pkt 47a obejmują VAT, którego nie odlicza się. Faktura 4 000 zł netto i VAT 920 zł,
+    # odliczenie brak: koszt 4 000 + 920 = 4 920 zł. Spłata z harmonogramu 3 000 zł netto ma VAT 690 zł, więc w limicie
+    # jest 3 690 zł. Udział 150 000 / 200 000 = 0,75, poza kosztem 3 690 × 0,25 = 922,50 zł, w KPiR 4 920 − 922,50 = 3 997,50 zł.
+    # Wpisanie samej spłaty netto 3 000 zł dałoby poza kosztem 750 zł i koszt 4 170 zł.
+    faktura_id = _faktura_leasingu(conn, "4000.00", "920.00")
+    leasing = kpir_srodki_trwale.LeasingSamochodu(Decimal("200000"), "b", Decimal("3690"))
+    wynik = _ksieguj_leasing(conn, cfg, faktura_id, leasing)
+    assert wynik.koszt_w_kpir == Decimal("3997.50")
+    assert _kol15(conn, wynik.wpis_id) == Decimal("3997.50")
+
+
+def test_leasing_z_vat_nieodliczonym_w_limicie_przy_odliczeniu_czesciowym(conn: sqlite3.Connection, cfg: Konfiguracja):
+    # Ta sama faktura, odliczenie 50 %: VAT nieodliczony 920 × 0,5 = 460 zł, koszt 4 000 + 460 = 4 460 zł.
+    # Spłata 3 000 zł netto ma VAT 690 zł, z tego nieodliczone połowa, 345 zł: w limicie 3 000 + 345 = 3 345 zł.
+    # Poza kosztem 3 345 × 0,25 = 836,25 zł, w KPiR 4 460 − 836,25 = 3 623,75 zł.
+    faktura_id = _faktura_leasingu(conn, "4000.00", "920.00")
+    leasing = kpir_srodki_trwale.LeasingSamochodu(Decimal("200000"), "b", Decimal("3345"))
+    wynik = _ksieguj_leasing(conn, cfg, faktura_id, leasing, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+    assert wynik.koszt_w_kpir == Decimal("3623.75")
+    assert _kol15(conn, wynik.wpis_id) == Decimal("3623.75")
 
 
 def test_bez_leasingu_koszt_faktury_pelny(conn: sqlite3.Connection, cfg: Konfiguracja):
@@ -113,6 +137,79 @@ def test_leasing_samochodu_z_pol_wszystkie_albo_zadne():
     assert blad.value.kod == "kpir.leasing_dane_niepelne"
 
 
+def _ksieguj_samochod(conn, cfg, faktura_id: int, samochod):
+    return uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy(),
+        miesiac="2026-08",
+        kolumna_kosztu="15",
+        odliczenie="brak",
+        samochod=samochod,
+    )
+
+
+def test_skladka_ubezpieczenia_ponad_150_tys_obcieta_w_kpir(conn: sqlite3.Connection, cfg: Konfiguracja):
+    # Art. 23 ust. 1 pkt 47: składka 3 000 zł, wartość samochodu przyjęta dla ubezpieczenia 200 000 zł.
+    # Udział limitu 150 000 / 200 000 = 0,75, koszt 3 000 × 0,75 = 2 250 zł (a nie 3 000 zł).
+    faktura_id = _faktura_leasingu(conn, "3000.00")
+    samochod = kpir_srodki_trwale.SamochodZakupu("ubezpieczenie", Decimal("200000"))
+    wynik = _ksieguj_samochod(conn, cfg, faktura_id, samochod)
+    assert wynik.koszt_w_kpir == Decimal("2250.00")
+    assert _kol15(conn, wynik.wpis_id) == Decimal("2250.00")
+
+
+def test_skladka_ubezpieczenia_do_limitu_bez_obciecia(conn: sqlite3.Connection, cfg: Konfiguracja):
+    # Wartość 100 000 zł jest poniżej 150 000 zł: udział 1, cała składka 3 000 zł idzie do kosztu.
+    faktura_id = _faktura_leasingu(conn, "3000.00")
+    samochod = kpir_srodki_trwale.SamochodZakupu("ubezpieczenie", Decimal("100000"))
+    wynik = _ksieguj_samochod(conn, cfg, faktura_id, samochod)
+    assert _kol15(conn, wynik.wpis_id) == Decimal("3000.00")
+
+
+def test_uzywanie_mieszane_pkt_46a_wylacza_25_proc(conn: sqlite3.Connection, cfg: Konfiguracja):
+    # Art. 23 ust. 1 pkt 46a: koszt używania w użytku mieszanym, 25 % nie jest kosztem. 1 000 zł × 0,75 = 750 zł.
+    faktura_id = _faktura_leasingu(conn, "1000.00")
+    samochod = kpir_srodki_trwale.SamochodZakupu("uzywanie_mieszane")
+    wynik = _ksieguj_samochod(conn, cfg, faktura_id, samochod)
+    assert _kol15(conn, wynik.wpis_id) == Decimal("750.00")
+
+
+def test_poza_majatkiem_pkt_46_koszt_w_20_proc(conn: sqlite3.Connection, cfg: Konfiguracja):
+    # Art. 23 ust. 1 pkt 46: samochód spoza majątku firmy, koszty i składki w 20 %. 1 000 zł × 0,20 = 200 zł.
+    faktura_id = _faktura_leasingu(conn, "1000.00")
+    samochod = kpir_srodki_trwale.SamochodZakupu("poza_majatkiem")
+    wynik = _ksieguj_samochod(conn, cfg, faktura_id, samochod)
+    assert _kol15(conn, wynik.wpis_id) == Decimal("200.00")
+
+
+def test_samochod_razem_z_leasingiem_to_odmowa(conn: sqlite3.Connection, cfg: Konfiguracja):
+    faktura_id = _faktura_leasingu(conn, "4000.00")
+    leasing = kpir_srodki_trwale.LeasingSamochodu(Decimal("200000"), "b", Decimal("3000"))
+    samochod = kpir_srodki_trwale.SamochodZakupu("poza_majatkiem")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn, faktura_id, kontekst=kontekst_testowy(), miesiac="2026-08", kolumna_kosztu="15",
+            odliczenie="brak", leasing_samochodu=leasing, samochod=samochod,
+        )
+    assert blad.value.kod == "kpir.samochod_z_leasingiem"
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == 0
+
+
+def test_samochod_z_pol_wymaga_wartosci_przy_skladce(conn):
+    with pytest.raises(NieprawidloweDaneError) as brak:
+        uslugi_kpir.samochod_zakupu_z_pol("ubezpieczenie", None)
+    assert brak.value.kod == "kpir.samochod_wartosc_brak"
+    with pytest.raises(NieprawidloweDaneError) as zbedna:
+        uslugi_kpir.samochod_zakupu_z_pol("poza_majatkiem", Decimal("200000"))
+    assert zbedna.value.kod == "kpir.samochod_wartosc_zbedna"
+    with pytest.raises(NieprawidloweDaneError) as zly:
+        uslugi_kpir.samochod_zakupu_z_pol("leasing", None)
+    assert zly.value.kod == "kpir.samochod_rodzaj_zly"
+    assert uslugi_kpir.samochod_zakupu_z_pol(None, None) is None
+
+
 def test_kurs_jednorazowego_z_pierwszego_dnia_roboczego_pazdziernika(monkeypatch):
     # Art. 22k ust. 12: kurs z pierwszego dnia roboczego października roku poprzedzającego rok
     # odpisu. 1 października 2025 to środa, nie święto, więc dzień to 1.10.2025.
@@ -125,6 +222,29 @@ def test_kurs_jednorazowego_z_pierwszego_dnia_roboczego_pazdziernika(monkeypatch
     monkeypatch.setattr(nbp, "kurs_dnia", falszywy_kurs)
     assert uslugi_kpir._kurs_euro_jednorazowego(2026) == Decimal("4.3770")
     assert pytane == [date(2025, 10, 1)]
+
+
+@pytest.mark.parametrize(
+    ("rok", "oczekiwany_dzien"),
+    [
+        # 1.10.2023 to niedziela: pierwszy dzień roboczy to poniedziałek 2.10.2023.
+        (2024, date(2023, 10, 2)),
+        # 1.10.2028 to niedziela: pierwszy dzień roboczy to poniedziałek 2.10.2028.
+        (2029, date(2028, 10, 2)),
+    ],
+)
+def test_kurs_jednorazowego_gdy_1_pazdziernika_wypada_w_weekend(monkeypatch, rok, oczekiwany_dzien):
+    # Art. 22k ust. 12: kurs z pierwszego dnia roboczego października. Gdy 1 października jest w weekend,
+    # kurs bierze się z najbliższego dnia roboczego po nim, a nie z 1 października.
+    pytane: list[date] = []
+
+    def falszywy_kurs(waluta: str, dzien: date, client=None) -> nbp.WynikKursu:
+        pytane.append(dzien)
+        return nbp.WynikKursu(waluta=waluta, na_dzien=dzien, kurs=Decimal("4.3770"), tabela="x", data_publikacji=dzien)
+
+    monkeypatch.setattr(nbp, "kurs_dnia", falszywy_kurs)
+    assert uslugi_kpir._kurs_euro_jednorazowego(rok) == Decimal("4.3770")
+    assert pytane == [oczekiwany_dzien]
 
 
 def test_kurs_jednorazowego_bez_kursu_odmowa(monkeypatch):

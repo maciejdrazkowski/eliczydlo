@@ -304,6 +304,7 @@ MAPA: dict[str, Wpis] = {
     "uzupelnij_zrodlo_proporcji_vat": Wpis("vat_jpk", "4"),
     "zapisz_dane_srodka_vat": Wpis("vat_jpk", "4"),
     "zmiana_przeznaczenia_vat": Wpis("vat_jpk", "4"),
+    "popraw_oddanie_korekty_vat": Wpis("vat_jpk", "4"),
     "zastosuj_ulge_zle_dlugi_vat": Wpis("vat_jpk", "4"),
     "generuj_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),
     "potwierdz_zera_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),

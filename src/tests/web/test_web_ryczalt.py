@@ -395,6 +395,7 @@ def test_zeznanie_pit28_xml_zapisuje_plik_z_pozycjami_i_dziennikiem(klient, csrf
 def test_strona_pokazuje_do_zaplaty_po_wplacie_zaliczki_ryczaltu(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     # Ta sama ewidencja co wyżej: ryczałt 9 425 zł. Wpłacone 6 000 zł za marzec, do zapłaty 9 425 − 6 000 = 3 425 zł.
     uslugi_ryczalt.dodaj_przychod(
+        ustawienia.cfg,
         baza_ksiegowa,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 3, 1),

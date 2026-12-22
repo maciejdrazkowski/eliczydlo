@@ -59,6 +59,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
+from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji
 from tests.conftest import (
 
     NIP_TESTOWY,
@@ -401,7 +402,7 @@ def test_dekret_z_innym_prawem_niz_wiersz_rejestru_odmawia_bez_dekretu(
         )
 
     # Komunikat składa się z wartości: bez `f` przed `{...}` zostawał w tekście kod Pythona.
-    assert "Podano: prawo 'brak', proporcja brak, środek trwały nie." in str(odmowa.value)
+    assert "Podano: prawo 'brak', proporcja brak, środek trwały nie, źródło brak." in str(odmowa.value)
     assert "{" not in str(odmowa.value)
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
     conn.row_factory = sqlite3.Row
@@ -1905,7 +1906,9 @@ def test_dokonczenie_zasila_rejestr_gtu_i_tp_zapisane_przy_wystawieniu(
     conn.execute("UPDATE faktura_sprzedazy SET gtu = '12', tp = 1 WHERE id = ?", (faktura_id,))
     conn.commit()
     monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", lambda *a, **k: None)
-    monkeypatch.setattr("eliczydlo.uslugi.faktury.odswiez_pdf_po_zatwierdzeniu", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "eliczydlo.uslugi.faktury.odswiez_pdf_po_zatwierdzeniu", lambda *a, **k: OdswiezenieWizualizacji()
+    )
 
     wynik = ksiegi_dokumenty.dokoncz_dekretacje(
         cfg, conn, faktura_id, kontekst=kontekst_testowy("dokonczenie dekretacji"), termin=date(2027, 4, 10)
@@ -1926,8 +1929,6 @@ def test_dokonczenie_dekretacji_z_odmowa_pdf_wynikiem_zostaje_niedokonczone(
     """Dekret zapisany, PDF odmówiony wynikiem (zła sekcja, brak certyfikatu). Dokończenie spółki ma to odnotować
     jak wyjątek: `nie_dokonczono` niepuste, więc CLI kończy kodem 1 zamiast „Domknięto”. Bez poprawki pole zostaje
     `None`, bo odmowa wraca tylko w `wizualizacja.powod_odmowy`, a to pole sprawdza tylko wyjątek."""
-    from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji
-
     cfg, conn = spolka
     faktura_id = _wstaw_fakture_sprzedazy(conn)
     monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", lambda *a, **k: None)
@@ -1936,8 +1937,15 @@ def test_dokonczenie_dekretacji_z_odmowa_pdf_wynikiem_zostaje_niedokonczone(
         lambda *a, **k: OdswiezenieWizualizacji(powod_odmowy="ZDANIE O PDF-ie"),
     )
 
+    # Bez oznaczeń na fakturze program nie zgaduje GTU i TP (odmowa), więc scena podaje je jawnie.
     wynik = ksiegi_dokumenty.dokoncz_dekretacje(
-        cfg, conn, faktura_id, kontekst=kontekst_testowy("dokonczenie dekretacji"), termin=date(2027, 4, 10)
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy("dokonczenie dekretacji"),
+        termin=date(2027, 4, 10),
+        gtu=frozenset(),
+        tp=False,
     )
 
     assert wynik.nie_dokonczono == "ZDANIE O PDF-ie"
@@ -1953,7 +1961,9 @@ def test_dokonczenie_z_podanymi_oznaczeniami_zapisuje_je_przy_fakturze_i_zasila_
     cfg, conn = spolka
     faktura_id = _wstaw_fakture_sprzedazy(conn)
     monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", lambda *a, **k: None)
-    monkeypatch.setattr("eliczydlo.uslugi.faktury.odswiez_pdf_po_zatwierdzeniu", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "eliczydlo.uslugi.faktury.odswiez_pdf_po_zatwierdzeniu", lambda *a, **k: OdswiezenieWizualizacji()
+    )
 
     wynik = ksiegi_dokumenty.dokoncz_dekretacje(
         cfg,

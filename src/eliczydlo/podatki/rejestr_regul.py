@@ -2813,7 +2813,8 @@ REGULY: tuple[Regula, ...] = (
             "6.12.2024 (Dz.U. 2024 poz. 1863, art. 1 pkt 2 lit. a; tekst z ELI DU/2024/1863): suma aktywów "
             "bilansu jednostki mikro, 2 000 000 zł na koniec roku obrotowego. Od roku obrotowego "
             "rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 tej ustawy). Dla wcześniejszych lat reguly "
-            "nie ma, program odmawia."
+            "nie ma, program odmawia. "
+            "Próg sprawdzony 22.12.2026 w tekście jednolitym z ELI DU/2026/522."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1a lit. a"),),
@@ -2827,7 +2828,8 @@ REGULY: tuple[Regula, ...] = (
             "ustawa o rachunkowości, art. 3 ust. 1 pkt 1a lit. b w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
             "poz. 1863, art. 1 pkt 2 lit. a): przychody netto ze sprzedaży towarów i produktów jednostki mikro, "
             "4 000 000 zł za rok obrotowy. Od roku obrotowego rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 "
-            "tej ustawy). Dla wcześniejszych lat reguły nie ma, program odmawia."
+            "tej ustawy). Dla wcześniejszych lat reguły nie ma, program odmawia. "
+            "Próg sprawdzony 22.12.2026 w tekście jednolitym z ELI DU/2026/522."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1a lit. b"),),
@@ -2841,7 +2843,8 @@ REGULY: tuple[Regula, ...] = (
             "ustawa o rachunkowości, art. 3 ust. 1 pkt 1a lit. c w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
             "poz. 1863, art. 1 pkt 2 lit. a): średnioroczne zatrudnienie w przeliczeniu na pełne etaty jednostki "
             "mikro, 10 osób. Od roku obrotowego rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 tej ustawy). "
-            "Dla wcześniejszych lat reguły nie ma, program odmawia."
+            "Dla wcześniejszych lat reguły nie ma, program odmawia. "
+            "Próg sprawdzony 22.12.2026 w tekście jednolitym z ELI DU/2026/522."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1a lit. c"),),
@@ -2855,7 +2858,8 @@ REGULY: tuple[Regula, ...] = (
             "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. a w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
             "poz. 1863, art. 1 pkt 2 lit. a): suma aktywów bilansu jednostki małej, 33 000 000 zł na koniec roku "
             "obrotowego. Od roku obrotowego rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 tej ustawy). Dla "
-            "wcześniejszych lat reguły nie ma, program odmawia."
+            "wcześniejszych lat reguły nie ma, program odmawia. "
+            "Próg sprawdzony 22.12.2026 w tekście jednolitym z ELI DU/2026/522."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1b lit. a"),),
@@ -2869,7 +2873,8 @@ REGULY: tuple[Regula, ...] = (
             "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. b w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
             "poz. 1863, art. 1 pkt 2 lit. a): przychody netto ze sprzedaży towarów i produktów jednostki małej, "
             "66 000 000 zł za rok obrotowy. Od roku obrotowego rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 "
-            "tej ustawy). Dla wcześniejszych lat reguły nie ma, program odmawia."
+            "tej ustawy). Dla wcześniejszych lat reguły nie ma, program odmawia. "
+            "Próg sprawdzony 22.12.2026 w tekście jednolitym z ELI DU/2026/522."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1b lit. b"),),
@@ -2883,7 +2888,8 @@ REGULY: tuple[Regula, ...] = (
             "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. c w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
             "poz. 1863, art. 1 pkt 2 lit. a): średnioroczne zatrudnienie w przeliczeniu na pełne etaty jednostki "
             "małej, 50 osób. Od roku obrotowego rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 tej ustawy). "
-            "Dla wcześniejszych lat reguły nie ma, program odmawia."
+            "Dla wcześniejszych lat reguły nie ma, program odmawia. "
+            "Próg sprawdzony 22.12.2026 w tekście jednolitym z ELI DU/2026/522."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1b lit. c"),),
@@ -2897,7 +2903,8 @@ REGULY: tuple[Regula, ...] = (
             "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. b w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
             "poz. 1863, art. 1): suma aktywów bilansu równowartość co najmniej 3 125 000 euro, przeliczona kursem "
             "NBP z dnia bilansowego (art. 3 ust. 2). Stosuje się od roku obrotowego rozpoczynającego się po "
-            "31.12.2024 (art. 14 ust. 2 tej ustawy). Wcześniejsze lata: brak reguły, program odmawia."
+            "31.12.2024 (art. 14 ust. 2 tej ustawy). Wcześniejsze lata: brak reguły, program odmawia. "
+            "Próg sprawdzony 22.12.2026 w tekście jednolitym z ELI DU/2026/522."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 64 ust. 1 pkt 4 lit. b"),),
@@ -2911,7 +2918,8 @@ REGULY: tuple[Regula, ...] = (
             "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. c w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
             "poz. 1863, art. 1): przychody netto ze sprzedaży towarów i produktów co najmniej 6 250 000 euro, "
             "przeliczone kursem NBP z dnia bilansowego (art. 3 ust. 2). Stosuje się od roku obrotowego rozpoczynającego "
-            "się po 31.12.2024 (art. 14 ust. 2 tej ustawy). Wcześniejsze lata: brak reguły, program odmawia."
+            "się po 31.12.2024 (art. 14 ust. 2 tej ustawy). Wcześniejsze lata: brak reguły, program odmawia. "
+            "Próg sprawdzony 22.12.2026 w tekście jednolitym z ELI DU/2026/522."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 64 ust. 1 pkt 4 lit. c"),),
@@ -3419,7 +3427,8 @@ REGULY: tuple[Regula, ...] = (
             "art. 90 ust. 10 pkt 1 ustawy o VAT w brzmieniu sprzed Dz.U. 2023 poz. 1059: nieodliczony "
             "VAT w skali roku poniżej 500 zł warunkuje uznanie proporcji powyżej 98 % za 100 %. "
             "Kwotę 500 zł zastąpiła 10 000 zł ustawa z Dz.U. 2023 poz. 1059 (zmiana art. 90 "
-            "ust. 10 pkt 1). Początek 2004 r. z pierwotnego brzmienia, tekstu sprzed 2023 r. nie sprawdzono."
+            "ust. 10 pkt 1). Kwotę 10 000 zł sprawdzono 22.12.2026 "
+            "w tekście jednolitym z ELI DU/2026/1263. Początek 2004 r. z pierwotnego brzmienia, tekstu sprzed 2023 r. nie sprawdzono."
         ),
         zakres=ZAKRES_VAT,
         podstawy=(

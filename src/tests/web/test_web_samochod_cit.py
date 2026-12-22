@@ -79,12 +79,12 @@ def _zasiej_skladnik(conn, *, kst: str) -> int:
             nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna, rodzaj_skladnika
         ) VALUES (?, ?, ?, ?, ?, 'srodek_trwaly')
         """,
-        ("Składnik testowy", kst, f"{ROK}-03-01", "100000", "20"),
+        ("Składnik testowy", kst, f"{ROK}-03-01", "100000", "0.20"),
     )
     conn.commit()
     srodek_id = int(cur.lastrowid or 0)
     uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
-        conn, kontekst=kontekst_testowy("stawka bilansowa"), srodek_trwaly_id=srodek_id, stawka=Decimal("20")
+        conn, kontekst=kontekst_testowy("stawka bilansowa"), srodek_trwaly_id=srodek_id, stawka=Decimal("0.20")
     )
     return srodek_id
 
