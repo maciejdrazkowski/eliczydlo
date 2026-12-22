@@ -802,6 +802,34 @@ def test_pojazd_zmiana_na_pelne_daje_jedna_korekte_90b_w_miesiacu_zmiany(conn):
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-06": Decimal("8241.67")}
 
 
+def test_pojazd_w_walucie_obcej_koryguje_vat_w_zlotych_nie_w_eur(conn):
+    # Zakup 20.01.2025 za 5 000 EUR netto, VAT 1 150 EUR, kurs NBP 4,5000 (ten sam dzień dla VAT i PIT).
+    # VAT w złotych: 1 150 * 4,5 = 5 175 zł. Odliczone 50 % = 2 587,50 zł. Zmiana na 100 % w 06.2026:
+    # od nabycia minęło 17 miesięcy, zostaje 43 z 60 (art. 90b ust. 1 pkt 1 i ust. 4):
+    # 2 587,50 * 43 / 60 = 1 854,375, czyli 1 854,38 zł. Gdyby brano VAT w EUR, wyszłoby 412,08 zł.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="5000.00", vat="1150.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.5000', netto_pln = '22500.00' WHERE id = ?",
+        (faktura,),
+    )
+    conn.commit()
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=True,
+        kontekst=kontekst_testowy(),
+    )
+
+    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne")
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-06": Decimal("1854.38")}
+
+
 def test_pojazd_do_15000_zl_zmieniony_w_12_miesiacach_daje_korekte_90b_ust6(conn):
     # Pojazd 10 000 zł netto, VAT 2 300 zł, 50 % odliczone (1 150 zł). Wartość początkowa to
     # 10 000 + 1 150 nieodliczone = 11 150 zł, czyli do 15 000 zł (art. 90b ust. 6). Zmiana w 12.2025,

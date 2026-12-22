@@ -125,9 +125,7 @@ def _waliduj_prawo(prawo: str, proporcja: Decimal | None) -> None:
 def _zakup_z_rejestru(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sqlite3.Row:
     conn.row_factory = sqlite3.Row
     wiersz: sqlite3.Row | None = conn.execute(
-        "SELECT r.*, f.netto AS netto_faktury, f.vat AS vat_faktury "
-        "FROM rejestr_vat_zakup r JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
-        "WHERE r.faktura_zakupu_id = ?",
+        "SELECT r.* FROM rejestr_vat_zakup r WHERE r.faktura_zakupu_id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None:
@@ -1058,7 +1056,7 @@ def _korekty_pojazdu(conn: sqlite3.Connection, zakup: sqlite3.Row) -> dict[str, 
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_POJAZDU_UST6, m0)
     okres_ust6 = rejestr_regul.wartosc(rejestr_regul.VAT_MIESIECY_POJAZDU_UST6, m0)
     maly = _wartosc_poczatkowa(conn, zakup) <= prog
-    vat = _zaokr(_dec(zakup["vat_faktury"]))
+    vat = _zaokr(_vat_zakupu_pln(conn, zakup))
     udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
     zmiany = conn.execute(
         "SELECT data_zmiany, prawo_do_odliczenia, proporcja_odliczenia "
