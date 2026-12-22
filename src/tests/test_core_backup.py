@@ -241,6 +241,21 @@ def test_wyslij_do_celow_zly_drugi_cel_nie_zostawia_kopii_w_pierwszym(cfg, tmp_p
     assert wywolania == []
 
 
+def test_wyslij_do_celow_nieistniejacy_zrzut_odmawia_przed_rclone(cfg, tmp_path, monkeypatch):
+    """Zrzut usunięty przez retencję (wiersz listy jest nieaktualny): odmowa z kodem `backup.brak_zrzutu`
+    przed jakimkolwiek procesem rclone. Przed poprawką wysyłka wołała rclone, a `--include` przy braku
+    pliku dawało kod 0, czyli fałszywe „wysłano”."""
+    cfg.dane_surowe["backup"]["cele"][0]["aktywny"] = True
+
+    wywolania = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: wywolania.append(a) or None)
+
+    with pytest.raises(BackupError) as exc:
+        backup.wyslij_do_celow(cfg, tmp_path / "eliczydlo-usuniety.db")
+    assert exc.value.kod == "backup.brak_zrzutu"
+    assert wywolania == []
+
+
 def test_domyslny_config_toml_przechodzi_kontrole_celu():
     """Domyślna konfiguracja w repo (sciezka pod remote crypt 'gdrive-crypt') jest
     poprawna: poprawka nie może jej odrzucać."""
