@@ -478,13 +478,13 @@ def _zois(
     aktywne = [w for w in zestawienie.wiersze if _ma_ruch(w) or w.konto_numer in zapisane]
     numery = {w.konto_numer for w in aktywne}
 
-    # Konto syntetyczne, które ma własne zapisy i jednocześnie analitykę z
-    # zapisami, nie jest ani kontem ostatecznym, ani czystym nadrzędnym.
-    # ZOiS nie rozstrzyga tego sam, więc program odmawia zamiast zgadywać.
-    rodzice = {
-        str(konta[n]["numer_nadrzedny"]) for n in numery if n in konta and konta[n]["numer_nadrzedny"]
-    }
-    mieszane = sorted(numery & rodzice)
+    # Konto syntetyczne, które ma własny ruch i jednocześnie analitykę z ruchem, nie jest ani kontem
+    # ostatecznym, ani czystym nadrzędnym. ZOiS nie rozstrzyga tego sam, więc program odmawia zamiast zgadywać.
+    # Konto z samymi zapisami, których kwoty zeszły do zera (storno), nie ma salda do przeniesienia, więc
+    # wchodzi do ZOiS bez tej odmowy.
+    ruch = {w.konto_numer for w in zestawienie.wiersze if _ma_ruch(w)}
+    rodzice = {str(konta[n]["numer_nadrzedny"]) for n in ruch if n in konta and konta[n]["numer_nadrzedny"]}
+    mieszane = sorted(ruch & rodzice)
     if mieszane:
         raise _odmow(
             "Konta syntetyczne mają jednocześnie własne zapisy i zapisy na "

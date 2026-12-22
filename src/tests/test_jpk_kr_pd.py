@@ -1162,6 +1162,8 @@ def test_konto_syntetyczne_bez_ruchu_w_okresie_nie_blokuje_zois(monkeypatch):
     monkeypatch.setattr(
         kr_pd.obroty_salda, "zestawienie", lambda conn, *, okres, syntetycznie: _Zestawienie()
     )
+    # W tym okresie 201 nie ma zapisów (premisa testu), więc nie wchodzi też z zapisów.
+    monkeypatch.setattr(kr_pd, "_konta_z_zapisami", lambda conn, okres: frozenset())
     konta = {
         "201": {"numer_nadrzedny": None, "znacznik_jpk_kr": None},
         "201.1": {"numer_nadrzedny": "201", "znacznik_jpk_kr": "RPBVII"},
@@ -1173,6 +1175,75 @@ def test_konto_syntetyczne_bez_ruchu_w_okresie_nie_blokuje_zois(monkeypatch):
     assert zois[0].nadrzedne == "201"
     assert zois[0].obroty_wn_grosze == 12300
     assert zois[0].saldo_wn_grosze == 12300
+
+
+def _zestawienie_storna_na_analityce(
+    *, obroty_syntetyki: Decimal, zapisane: frozenset[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Konto 402 (syntetyka) i 402.1 (analityka). Koszt 123,00 zł zaksięgowano omyłkowo na 402, wystornowano
+    (Wn 402 -123,00 zł, więc obroty 402 zeszły do zera) i zaksięgowano na 402.1. `obroty_syntetyki` to
+    obroty 402 przed storno-zerowaniem: zero, gdy storno zeszło do zera, 123,00 zł, gdy 402 ma własny ruch."""
+    zero = Decimal("0")
+    wn_402 = Decimal("123.00") if obroty_syntetyki else zero
+
+    class _Zestawienie:
+        wiersze = (
+            obroty_salda.WierszZestawienia(
+                konto_numer="402", konto_nazwa="Koszty", bo_wn=zero, bo_ma=zero,
+                obroty_wn=wn_402, obroty_ma=wn_402 if wn_402 else zero,
+                saldo_wn=zero, saldo_ma=zero,
+                obroty_wn_okres=wn_402, obroty_ma_okres=wn_402 if wn_402 else zero,
+            ),
+            obroty_salda.WierszZestawienia(
+                konto_numer="402.1", konto_nazwa="Analityka", bo_wn=zero, bo_ma=zero,
+                obroty_wn=Decimal("123.00"), obroty_ma=zero,
+                saldo_wn=Decimal("123.00"), saldo_ma=zero,
+                obroty_wn_okres=Decimal("123.00"), obroty_ma_okres=zero,
+            ),
+        )
+
+        def sprawdz(self) -> None:
+            return None
+
+    monkeypatch.setattr(
+        kr_pd.obroty_salda, "zestawienie", lambda conn, *, okres, syntetycznie: _Zestawienie()
+    )
+    monkeypatch.setattr(kr_pd, "_konta_z_zapisami", lambda conn, okres: zapisane)
+
+
+def test_storno_na_syntetyce_z_analityka_nie_blokuje_zois(monkeypatch):
+    """Syntetyka 402 ma tylko dekret i jego storno (obroty zeszły do zera), a analityka 402.1 ma zapis.
+    ZOiS odmawiał przez `konto_syntetyczne_z_zapisami`, choć nic nie zostało do przeniesienia. Teraz 402 wchodzi
+    do ZOiS z zerami (Z_3 zapisu musi go wskazać), a 402.1 niesie saldo 123,00 zł = 12300 gr. Oba konta mają znacznik."""
+    _zestawienie_storna_na_analityce(
+        obroty_syntetyki=Decimal("0"), zapisane=frozenset({"402", "402.1"}), monkeypatch=monkeypatch
+    )
+    konta = {
+        "402": {"numer_nadrzedny": None, "znacznik_jpk_kr": "RPBVII"},
+        "402.1": {"numer_nadrzedny": "402", "znacznik_jpk_kr": None},
+    }
+
+    zois = kr_pd._zois(None, None, konta, frozenset({"RPBVII"}))
+
+    assert [w.konto for w in zois] == ["402", "402.1"]
+    assert [w.saldo_wn_grosze for w in zois] == [0, 12300]
+    assert zois[1].nadrzedne == "402"
+
+
+def test_syntetyka_z_wlasnym_ruchem_i_analityka_z_ruchem_nadal_odmawia(monkeypatch):
+    """Ten sam układ, ale 402 ma własny ruch 123,00 zł. Zapisy na syntetyce i analityce naraz to nadal
+    odmowa: ZOiS nie wie, na którym koncie zostaje saldo."""
+    _zestawienie_storna_na_analityce(
+        obroty_syntetyki=Decimal("123.00"), zapisane=frozenset({"402", "402.1"}), monkeypatch=monkeypatch
+    )
+    konta = {
+        "402": {"numer_nadrzedny": None, "znacznik_jpk_kr": "RPBVII"},
+        "402.1": {"numer_nadrzedny": "402", "znacznik_jpk_kr": None},
+    }
+
+    with pytest.raises(KsiegiError) as blad:
+        kr_pd._zois(None, None, konta, frozenset({"RPBVII"}))
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_konto_syntetyczne_z_zapisami"
 
 
 def test_przychod_niepodatkowy_i_koszt_spoza_ksiag_maja_ostrzezenie_w_rpd(monkeypatch):
