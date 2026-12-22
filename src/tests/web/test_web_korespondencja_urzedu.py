@@ -5,6 +5,8 @@ Skutek sprawdzany w bazie. Terminy w odpowiedzi liczone ręcznie z przepisu (kom
 
 from __future__ import annotations
 
+import re
+
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web import operacje
@@ -33,6 +35,43 @@ def test_ekran_renderuje_wszystkie_cztery_rejestry(klient, konto, csrf_sesji):
         "Schematy podatkowe MDR (art. 86b, 86c, 86j Ordynacji)",
     ):
         assert tekst in odp.text
+
+
+def test_formularze_na_stronie_nie_powtarzaja_identyfikatorow_pol(klient, konto, csrf_sesji):
+    """Pola każdego formularza mają id z prefiksem tego formularza. Bez prefiksu `wpis_id`, `organ`, `znak`
+    i `data_uniewaznienia` powtarzały się w kilku formularzach, a etykieta wskazywała pole z innego formularza.
+    Test zapisuje po jednym wpisie każdego rodzaju, żeby formularze warunkowe też się pokazały."""
+    klient.post(
+        f"{EKRAN}/pelnomocnictwo",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "rodzaj": "ksef",
+            "pelnomocnik": "Anna Testowa", "zakres": "KSeF", "data_od": "2027-01-01", "data_do": "",
+            "numer_crpo": "",
+        },
+    )
+    _wniosek_15_01_2027(klient, csrf_sesji)
+    _wezwanie_z_terminem(klient, csrf_sesji)
+    klient.post(
+        f"{EKRAN}/mdr/schemat",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "rola": "promotor",
+            "zdarzenie": "2026-09-01", "podstawa": "",
+        },
+    )
+    klient.post(
+        f"{EKRAN}/mdr/stosowanie",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "koniec_okresu": "2026-12-31",
+            "nsp": "NSP-1", "korzysc": "",
+        },
+    )
+
+    strona = klient.get(EKRAN).text
+
+    identyfikatory = re.findall(r'<(?:input|select|textarea)\b[^>]*\sid="([^"]+)"', strona)
+    assert sorted({i for i in identyfikatory if identyfikatory.count(i) > 1}) == []
+    for id_pola in ("pismo-organ", "odpowiedz-organ", "interpretacja-znak", "zmiana-interpretacji-wpis_id", "mdr-stosowanie-nsp"):
+        assert f'id="{id_pola}"' in strona, id_pola
 
 
 @pokrywa_mutacje("zapisz_pelnomocnictwo")
