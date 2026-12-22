@@ -1125,3 +1125,43 @@ def test_utrata_zwolnienia_z_vat_nie_jest_vat_nie_dotyczy(spolka, monkeypatch) -
     jpk = uslugi_rozliczenie._pozycja_jpk(spolka.conn, spolka.cfg, "2026-08")
     assert jpk.podpis == "VAT należny: utrata zwolnienia"
     assert jpk.powod_odmowy == uslugi_rozliczenie.TEKST_VAT_UTRATA
+
+
+def test_zamkniecie_okresu_odmawia_przy_otwartej_probie_ksef(spolka) -> None:
+    """Spółka ma w sierpniu 2026 fakturę wysłaną do KSeF, bez zakończonej próby (`proba_wysylki_ksef`).
+    `ksiegi zamknij`, okno i strona idą jedną drogą (`polecenia.zamknij_okres`), więc odmowa bramki
+    okresu obrotowego musi zapaść przed pieczecią: kod `rozliczenie.rok_niegotowy`, a w komunikacie
+    miesiąc 2026-08.
+
+    Dawniej `uslugi.ksiegi.zamknij_okres` pytał tylko o faktury bez dekretu i raty, więc próba KSeF
+    nie blokowała zamknięcia. Okres 2026 nie jest jeszcze zakończony według daty testu, więc bez bramki
+    odmowa byłaby `ksiegi.okres_trwa`, nie `rozliczenie.rok_niegotowy`.
+
+    MUTACJA-DOWOD: usunięcie wywołania `waliduj_gotowosc_okresu_obrotowego` z `polecenia.zamknij_okres`
+    daje `KsiegiError` zamiast `RozliczenieError`: test czerwony."""
+    from eliczydlo.klienci import polecenia
+    from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+    conn = spolka.conn
+    conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status
+        ) VALUES ('FV/2026/8/1', 2026, 81, '2026-08-05', '2026-08-05', ?, '1112223344',
+                  'Odbiorca Testowy', 'ul. Testowa 1', 'vat', '1000', '230', '1230', 'wyslana')
+        """,
+        (NIP_TESTOWY,),
+    )
+    faktura_id = conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/8/1'").fetchone()[0]
+    conn.execute("INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko) VALUES (?, 'test')", (faktura_id,))
+    conn.commit()
+    okres_id = uslugi_ksiegi.okresy(conn)[0].id
+
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as blad:
+        polecenia.zamknij_okres(
+            spolka.cfg, conn, okres_id, kontekst=kontekst_testowy("zamknięcie okresu")
+        )
+    assert blad.value.kod == "rozliczenie.rok_niegotowy"
+    assert "2026-08" in str(blad.value)

@@ -9805,10 +9805,19 @@ def otworz_okres_obrotowy(
 def zamknij_okres(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
 ) -> WynikZamknieciaOkresu:
-    """„Zamknij okres” (okno, strona, CLI): ta sama funkcja co `ksiegi zamknij`,
-    `uslugi.ksiegi.zamknij_okres`. NIEODWRACALNE: wynik idzie na 860, okres dostaje pieczęć
-    i przestaje przyjmować dekrety. Wynik niesie pieczęć, żeby ekran mógł ją pokazać."""
-    return uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    """„Zamknij okres” (okno, strona, CLI): ta sama funkcja co `ksiegi zamknij`.
+    NIEODWRACALNE: wynik idzie na 860, okres dostaje pieczęć i przestaje przyjmować dekrety.
+    Wynik niesie pieczęć, żeby ekran mógł ją pokazać.
+
+    Bramka `uslugi.rozliczenie.waliduj_gotowosc_okresu_obrotowego` idzie tu, a nie w
+    `uslugi.ksiegi`, bo `rozliczenie` importuje `ksiegi` (cykl importu) i bramka potrzebuje `cfg`.
+    Obie kroki w jednej transakcji: odmowa bramki nie zostawia częściowego zamknięcia."""
+    from eliczydlo.core.transakcja import transakcja
+
+    with transakcja(conn):
+        okres = ksiegi_model.okres_po_id(conn, okres_id)
+        uslugi_rozliczenie.waliduj_gotowosc_okresu_obrotowego(cfg, conn, okres)
+        return uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
 
 
 def rozlicz_wynik_finansowy(

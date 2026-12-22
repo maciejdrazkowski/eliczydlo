@@ -370,11 +370,11 @@ def _komunikat_wysylka_zablokowana(okres: str, problemy: tuple[Problem, ...]) ->
     )
 
 
-def _komunikat_rok_niegotowy(rok: int, wg_miesiaca: dict[str, tuple[Problem, ...]]) -> str:
-    """Treść odmowy zamknięcia roku (kod `rozliczenie.rok_niegotowy`)."""
+def _komunikat_rok_niegotowy(etykieta: str, wg_miesiaca: dict[str, tuple[Problem, ...]]) -> str:
+    """Treść odmowy zamknięcia roku albo okresu obrotowego (kod `rozliczenie.rok_niegotowy`)."""
     ile = sum(len(p) for p in wg_miesiaca.values())
     czesci = [
-        f"Nie można zamknąć roku {rok} — "
+        f"Nie można zamknąć {etykieta} — "
         f"{liczebnik(ile, 'warunek', 'warunki', 'warunków')} "
         f"niespełnion{'y' if ile == 1 else 'e'} w zamkniętych już "
         "miesiącach:"
@@ -383,7 +383,7 @@ def _komunikat_rok_niegotowy(rok: int, wg_miesiaca: dict[str, tuple[Problem, ...
         czesci.append(f"  {okres}:")
         czesci.append(_wypunktowanie(problemy))
     czesci.append(
-        "Zamknięcia roku NIE DA SIĘ COFNĄĆ. Zamknięty miesiąc nie znaczy "
+        "Zamknięcia NIE DA SIĘ COFNĄĆ. Zamknięty miesiąc nie znaczy "
         "„sprawdzony na zawsze” — próba wysyłki mogła się otworzyć po "
         "zapieczętowaniu miesiąca i wtedy nikt jej już nie pyta."
     )
@@ -1749,6 +1749,31 @@ def waliduj_gotowosc_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int)
     else:
         miesiace = [f"{rok}-{numer:02d}" for numer in range(1, 13)]
 
+    _odmow_gdy_miesiace_niegotowe(cfg, conn, miesiace, f"roku {rok}")
+
+
+def waliduj_gotowosc_okresu_obrotowego(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_obrotowy: ksiegi_model.OkresObrotowy
+) -> None:
+    """Bramka pieczęci okresu obrotowego (`ksiegi zamknij`, okno, strona).
+
+    Te same blokady co `waliduj_gotowosc_roku`, ale po miesiącach TEGO okresu: spółka z okresem
+    innym niż rok kalendarzowy nie może zapieczętować okresu, w którym została otwarta próba wysyłki
+    do KSeF albo JPK i faktura bez dekretu. Pieczęć jest nieodwracalna,
+    a po niej wyzwalacze migracji 0036 nie wpuszczają już żadnego dekretu do okresu.
+
+    Wołana w `klienci.polecenia.zamknij_okres` w tej samej transakcji co pieczęć."""
+    _odmow_gdy_miesiace_niegotowe(
+        cfg,
+        conn,
+        _miesiace_okresu_obrotowego(okres_obrotowy),
+        f"okresu obrotowego „{okres_obrotowy.nazwa}”",
+    )
+
+
+def _odmow_gdy_miesiace_niegotowe(
+    cfg: Konfiguracja, conn: sqlite3.Connection, miesiace: list[str], etykieta: str
+) -> None:
     wg_miesiaca: dict[str, tuple[Problem, ...]] = {}
     for okres in miesiace:
         stan = stan_miesiaca(cfg, conn, okres)
@@ -1762,7 +1787,7 @@ def waliduj_gotowosc_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int)
 
     if wg_miesiaca:
         raise RozliczenieError(
-            _komunikat_rok_niegotowy(rok, wg_miesiaca), kod="rozliczenie.rok_niegotowy"
+            _komunikat_rok_niegotowy(etykieta, wg_miesiaca), kod="rozliczenie.rok_niegotowy"
         )
 
 
