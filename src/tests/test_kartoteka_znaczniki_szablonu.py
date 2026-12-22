@@ -274,8 +274,8 @@ def test_cli_znaczniki_bez_odpowiedzi_odmawia(repo, capsys):
     assert _zapytaj(repo, "SELECT jst FROM szablon_cykliczny")[0]["jst"] == 0
 
 
-# NIP 5260250274 ma poprawną sumę kontrolną (5·6+2·5+6·7+0·2+2·3+5·4+0·5+2·6+7·7 = 169, 169 mod 11 = 4); dane fikcyjne.
-_NIP_JST_NOWY = "5260250274"
+# NIP 1111111111 ma poprawną sumę kontrolną (1·6+1·5+1·7+1·2+1·3+1·4+1·5+1·6+1·7 = 45, 45 mod 11 = 1); dane fikcyjne.
+_NIP_JST_NOWY = "1111111111"
 
 
 def _nip_jst_planu(conn, plan_id: int) -> str:
@@ -285,7 +285,7 @@ def _nip_jst_planu(conn, plan_id: int) -> str:
 def test_poprawka_nip_w_szablonie_zmienia_czekajacy_plan_i_jego_xml(tmp_path, conn):
     """NIP JST poprawiony w szablonie dociera do planu, który już czeka: faktura z niego idzie z nowym NIP.
     Ręcznie: plan na 5.01.2026, netto 3000,00 zł, zwolnienie z art. 113; nagłówek niósł NIP 1234563218, po poprawce
-    niesie 5260250274. Wynik zmiany wymienia numer planu, a dziennik ma ten numer."""
+    niesie 1111111111. Wynik zmiany wymienia numer planu, a dziennik ma ten numer."""
     cfg = _cfg(tmp_path)
     szablon_id = _szablon(conn, jst=True, jst_nip="1234563218", jst_nazwa="Gmina Testowa")
     plan_id = _plan_z_szablonu(conn, szablon_id)
@@ -424,10 +424,10 @@ def test_cli_lista_szablonow_i_zapis_znacznikow_pokazuja_nip_jednostki(repo, cap
     assert "Plany czekające z tego szablonu dostały te odpowiedzi: nr 1." in zapis
 
     assert _uruchom(repo, "faktury", "cykliczne", "lista") == 0
-    assert "JST tak (NIP 5260250274, nazwa Gmina Testowa), GV nie" in capsys.readouterr().out
+    assert "JST tak (NIP 1111111111, nazwa Gmina Testowa), GV nie" in capsys.readouterr().out
 
     assert _uruchom(repo, "faktury", "plan", "podgląd", "--id", "1") == 0
     podglad = capsys.readouterr().out
-    assert "JST: tak (NIP 5260250274, nazwa Gmina Testowa)" in podglad
+    assert "JST: tak (NIP 1111111111, nazwa Gmina Testowa)" in podglad
     assert "GV: nie" in podglad
 

@@ -194,6 +194,13 @@ def test_plan_cykliczny_w_wystawianie_zglasza_wznowienie_i_wznowienie_nie_wysyla
         co_ile_miesiecy=1,
         dzien_wystawienia=25,
         od=date(2026, 8, 25),
+        # Odpowiedzi JST i GV są wymagane: „nie” bez podmiotu to odpowiedź, a brak odpowiedzi to odmowa.
+        jst=False,
+        jst_nip=None,
+        jst_nazwa=None,
+        gv=False,
+        gv_nip=None,
+        gv_nazwa=None,
     )
     plan_id = fak_kartoteka.wstaw_plan(
         conn,

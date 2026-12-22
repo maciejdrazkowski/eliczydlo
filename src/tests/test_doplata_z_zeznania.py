@@ -157,3 +157,30 @@ def test_cli_wplata_dodaj_przyjmuje_doplate_i_odrzuca_zly_okres(tmp_path, capsys
     wyjscie = capsys.readouterr().out
     assert kod == 1
     assert "BŁĄD" in wyjscie and "RRRR-12" in wyjscie
+
+
+def test_cli_wplata_odsetek_od_zaliczek_zapisuje_i_jest_w_ewidencji_z_nazwa(tmp_path, capsys):
+    """Odsetki od zaliczek po zeznaniu: 100,00 zł za rok 2026, wpłacone 20.04.2027. CLI nazywa rodzaj, ewidencja roku wpłaty
+    ma wiersz z nazwą, a formularz okna i strony (ta sama lista `rodzaje`) go podaje. Okres inny niż RRRR-12 to odmowa."""
+    from tests.test_przelew_qr import _config, _uruchom
+
+    cfg, conn = _config(tmp_path)
+    conn.close()
+
+    wspolne = ["podatki", "wplata", "dodaj", "--rodzaj", "odsetki_zaliczek_pit", "--data", "2027-04-20", "--kwota", "100,00"]
+    assert _uruchom(tmp_path, *wspolne, "--okres", "2026-12") == 0
+    assert "odsetki od zaliczek PIT" in capsys.readouterr().out
+
+    assert _uruchom(tmp_path, *wspolne, "--okres", "2026-08") == 1
+    assert "RRRR-12" in capsys.readouterr().out
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert [(w.rodzaj, w.okres, w.kwota) for w in wplaty.lista(conn)] == [
+            ("odsetki_zaliczek_pit", "2026-12", Decimal("100.00"))
+        ]
+        dane = uslugi_podatki.dane_ewidencji_wplat(cfg, conn, 2027)
+    finally:
+        conn.close()
+    assert len(dane.pozycje) == 1
+    assert "odsetki_zaliczek_pit" in dict(dane.rodzaje)

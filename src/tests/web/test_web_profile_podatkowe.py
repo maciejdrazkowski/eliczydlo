@@ -959,7 +959,7 @@ def test_popraw_ze_strony_zapisuje_wczesniejsza_dzialalnosc_i_pokazuje_ja(klient
     assert "wcześniejsza działalność: nie podano" not in strona
 
 
-def test_strona_pyta_o_wczesniejsza_dzialalnosc_w_jednym_brzmieniu(klient, konto):
+def test_strona_pyta_o_wczesniejsza_dzialalnosc_w_jednym_brzmieniu(klient, konto, csrf_sesji):
     strona = klient.get("/profile-podatkowe").text
     assert (
         "Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził inną, "

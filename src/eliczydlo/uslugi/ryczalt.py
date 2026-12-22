@@ -1439,6 +1439,13 @@ def przychod_do_progu(conn: sqlite3.Connection, *, do_miesiaca: str) -> Decimal:
     return max(Decimal("0"), _suma_kwot(dzialalnosc) - skladki)
 
 
+def przychod_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> Decimal:
+    """Przychody ewidencji za sam `miesiac` (RRRR-MM), bez narastania. Czyta go zaległości dla miesięcy zawieszenia,
+    bo za taki okres zaliczki nie ma, a przychód i tak do niej wchodzi (art. 21 ust. 1g ustawy o ryczałcie). Czysty odczyt."""
+    rok, nr = _rok_i_miesiac(miesiac)
+    return _suma_kwot(_wiersze(conn, date(rok, nr, 1), _ostatni_dzien_miesiaca(rok, nr)))
+
+
 def skladka_zdrowotna_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> SkladkaZdrowotnaRyczaltu:
     """Składka zdrowotna ryczałtu należna za `miesiac` (RRRR-MM), liczona od podstawy progu
     (`przychod_do_progu`) narastająco od stycznia do końca tego miesiąca (art. 81 ust. 2f). Czysty odczyt."""

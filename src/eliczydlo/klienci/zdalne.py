@@ -137,6 +137,9 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "wydruk_kontrolny_vat_ue",
         # Czysta funkcja: zamienia pole GTU z formularza faktury na kody, bez bazy i bez zapisu.
         "kody_gtu_z_formularza",
+        # Czyste funkcje tekstu: odpowiedź JST albo GV i zdanie o zapisie znaczników z wyniku zapisu, bez bazy i bez zapisu.
+        "opis_odpowiedzi",
+        "opis_zapisu_znacznikow",
         "pozycje_wywozu_ue",
         # Opis przed skasowaniem nabycia albo wycofaniem dowodu: tylko odczyt, okno pyta przed zapisem.
         "opis_nabycia_do_potwierdzenia_ue",

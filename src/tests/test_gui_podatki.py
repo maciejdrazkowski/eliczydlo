@@ -236,6 +236,7 @@ def test_ekran_zapisuje_wplate_i_pokazuje_ja_w_ewidencji(qtbot, watek_gotowy, po
         "skladki_spoleczne_wlasciciela",
         "doplata_z_zeznania",
         "zaliczka_pit8ar",
+        "odsetki_zaliczek_pit",
     }
 
     ekran._wybor_rodzaju_wplaty.setCurrentIndex(ekran._wybor_rodzaju_wplaty.findData("skladka_zdrowotna"))

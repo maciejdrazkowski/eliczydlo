@@ -22,8 +22,14 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Wznowienie szkicu po próbie odmawia przed numerem, gdy nowe wystawienie ma inną korygowaną fakturę, typ korekty, zastępowaną fakturę albo zaliczki niż szkic.
 - Za wysłaną treść bierze się zapis zbudowania sprzed ostatniej próby, a nie najnowszy, także z nieudanego wznowienia.
 - `faktury ponow-wysylke` pokazuje numer, środowisko próby i datę wystawienia i dla środowiska `prod` wymaga `--potwierdzam-srodowisko`. Pokazuje też ostrzeżenia o pliku UPO i sekretach.
-- Szkic po próbie bez wyniku, którego nie da się ponowić, zamyka się jako odrzucona poleceniem `faktury zamknij-szkic` po ponownym zapytaniu KSeF, z powodem i potwierdzeniem. Bez pewnej odpowiedzi KSeF nic się nie zamyka.
 - Podpowiedzi po odmowie i po odrzuceniu numeru podają polecenie zastępcze właściwe dla serii (korekta i rozliczenie nie wystawiają się zwykłym `--zastepuje`).
+- Należność z zeznania rocznego odejmuje zaliczki pobrane przez płatników z PIT-11 i zaliczkę małżonka. Plik zeznania zapisuje tę sumę (migracja 0483), a plik sprzed zmiany bez niej trafia do „nie sprawdzono”. Wyliczenie programu bez pliku zeznania jest opisane jako bez ulg i małżonka; gdy takie dane są w programie, program odmawia zamiast podawać kwotę.
+- Gdy program nie umie policzyć podatku z zeznania, zaliczki niezapłacone w terminie zostają na liście zaległości z zastrzeżeniem, zamiast znikać.
+- Odsetki od zaliczek PIT po złożeniu zeznania opłaca się rodzajem `odsetki_zaliczek_pit` (migracja 0483). Ta wpłata nie wchodzi do zeznania ani do sumy zaliczek. Wpłata zaliczki po złożeniu zeznania dzieli się proporcjonalnie na zaległość i odsetki (art. 55 § 2 Ordynacji podatkowej).
+- Zeznanie złożone przed 15 lutego liczy odsetki od zaliczek od 15 lutego (art. 45 ust. 1 ustawy o PIT).
+- Przychód z miesiąca zawieszonego w ryczałcie, za który nie ma zaliczki, trafia do „nie sprawdzono” z art. 21 ust. 1g zamiast znikać.
+- Przy rozjeździe daty końca działalności lista „nie sprawdzono” mówi też, że wyrejestrowanie właściciela (ZWUA) nie jest sprawdzane.
+- Wyliczenie roczne PIT-36L i PIT-36 dostaje datę zakończenia działalności z konfiguracji.
 - Okno korekty faktury pamięta każdą fakturę, której korekta jest albo może być w KSeF bez pełnego zapisu. Wcześniej udana korekta innej faktury zdejmowała tę blokadę i tę samą korektę dało się wysłać drugi raz.
 - Brak profilu podatkowego w rozliczeniu miesiąca: „Przejdź do ekranu” prowadzi do „Profile podatkowe” w oknie i na stronie. Wcześniej cel nie miał ekranu.
 - Zwolnienie z FP i FGŚP wpisane do umowy, za którą część miesięcy ma złożoną DRA: zwolnienie działa od pierwszego miesiąca bez złożonej DRA. Wcześniej korekta odmawiała. Miesiące z DRA zostają bez zmian, a wynik korekty je wymienia, razem z zatwierdzonymi listami bez DRA, których składki zostają. Okno, strona i CLI pokazują to samo.

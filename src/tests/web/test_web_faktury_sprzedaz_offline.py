@@ -528,12 +528,26 @@ def test_odmowa_przypadku_wraca_409_i_nic_nie_zapisuje(klient, csrf_sesji, ustaw
 def test_srodowisko_offline_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Środowisko spoza test/prod to odmowa przed zapisem: poprawione środowisko tym samym tokenem zapisuje się."""
     faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    numer = wiersze(baza_ksiegowa, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", faktura_id)[0][0]
     adres = f"/faktury-sprzedaz/{faktura_id}/srodowisko-offline"
     token = "srodowisko-zwolnienie-0001"
 
-    klient.post(adres, data={"csrf": csrf_sesji, "token_operacji": token, "srodowisko": "staging"})
+    # Zmiana zapisanego środowiska 'test' wymaga napisu, więc strona podaje go także przy błędnym środowisku.
+    klient.post(
+        adres,
+        data={
+            "csrf": csrf_sesji, "token_operacji": token, "srodowisko": "staging",
+            "potwierdzenie": f"ZMIEN ŚRODOWISKO {numer} Z test NA staging",
+        },
+    )
 
-    poprawna = klient.post(adres, data={"csrf": csrf_sesji, "token_operacji": token, "srodowisko": "prod"})
+    poprawna = klient.post(
+        adres,
+        data={
+            "csrf": csrf_sesji, "token_operacji": token, "srodowisko": "prod",
+            "potwierdzenie": f"ZMIEN ŚRODOWISKO {numer} Z test NA prod",
+        },
+    )
     assert poprawna.status_code == 200, poprawna.text
     assert wiersze(baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [
         ("prod",)
@@ -641,12 +655,17 @@ def test_karta_offline_pokazuje_zapisane_srodowisko_nad_wyborem(klient, csrf_ses
 def test_srodowisko_offline_strona_odmawia_po_wyslaniu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Po wysyłce (status 'przyjeta') środowiska nie zmienia się: odmowa wraca 409 z przyczyną i nic nie zapisuje."""
     faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    numer = wiersze(baza_ksiegowa, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", faktura_id)[0][0]
     baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET status = 'przyjeta' WHERE id = ?", (faktura_id,))
     baza_ksiegowa.commit()
 
+    # Zmiana z 'test' na 'prod' niesie napis potwierdzenia, więc trasa przepuszcza ją do usługi, która odmawia po stanie.
     odp = klient.post(
         f"/faktury-sprzedaz/{faktura_id}/srodowisko-offline",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN_SRODOWISKO_ODMOWA, "srodowisko": "prod"},
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN_SRODOWISKO_ODMOWA, "srodowisko": "prod",
+            "potwierdzenie": f"ZMIEN ŚRODOWISKO {numer} Z test NA prod",
+        },
     )
     assert odp.status_code == 409
     assert "czekających na dosyłkę" in tekst_widoczny(odp.text)
