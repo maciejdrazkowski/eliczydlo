@@ -17534,7 +17534,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         type=int,
         required=True,
         metavar="ID",
-        help="id faktury offline bez zapisanego środowiska (podaje go `ksef dosylka` przy pominiętej fakturze)",
+        help="id faktury offline, z zapisanym środowiskiem albo bez (podaje go `ksef dosylka` przy pominiętej fakturze)",
     )
     srodowisko_offline_parser.add_argument(
         "--srodowisko",
@@ -17546,8 +17546,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--potwierdzam",
         action="store_true",
         help=(
-            "wymagane przy ZMIANIE już zapisanego środowiska: program pokazuje stare i nowe środowisko, "
-            "a bez tej flagi nic nie zmienia; po próbie wysyłki zmiana jest odmawiana zawsze"
+            "wymagane przy ZMIANIE już zapisanego środowiska: bez tej flagi program poda stare i nowe środowisko "
+            "i nic nie zmieni; po próbie wysyłki zmiana jest odmawiana zawsze"
         ),
     )
 

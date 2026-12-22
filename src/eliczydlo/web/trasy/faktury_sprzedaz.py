@@ -1478,6 +1478,7 @@ def _strona_szczegolow(
         "braki": bool(w.braki_ksiegowania),
         "oznaczenia_brak": w.oznaczenia_brak,
         "offline": w.status == "offline",
+        "srodowisko_offline": w.srodowisko_offline or "brak zapisu",
     }
     tor_ksiegi = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
     rok_widoku = str(rok) if rok is not None else str(kon.rok_biezacy)
@@ -1565,26 +1566,48 @@ def przypadek_offline(
         return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
 
 
+def fraza_zmiany_srodowiska(numer: str, stare: str, nowe: str) -> str:
+    """Pisemne potwierdzenie zmiany już zapisanego środowiska offline (stare i nowe środowisko w napisie)."""
+    return f"ZMIEN ŚRODOWISKO {numer} Z {stare} NA {nowe}"
+
+
 @router.post("/faktury-sprzedaz/{faktura_id}/srodowisko-offline")
 def srodowisko_offline(
     request: Request,
     faktura_id: int,
     token_operacji: str = Form(""),
     srodowisko: str = Form(""),
+    potwierdzenie: str = Form(""),
 ) -> Response:
     """Zapis środowiska KSeF faktury offline, której go brakuje (wiersz sprzed migracji 0277), ta sama
     funkcja co `ksef srodowisko-offline`. Pole bez wartości domyślnej: program nie zgaduje środowiska.
     Odmowa usługi (np. zapisane środowisko) wraca pełną stroną z kodem 409 i nic nie zapisuje."""
+    nowe = srodowisko.strip()
     with otworz(request, EKRAN) as kon:
         w = _wiersz_faktury(kon, faktura_id)
+        zmiana = w.srodowisko_offline is not None and w.srodowisko_offline != nowe
+        if zmiana:
+            # Zmiana zapisanego środowiska: napis potwierdzenia buduje serwer z numeru i obu środowisk, a odmowa
+            # pokazuje stare i nowe środowisko, zanim cokolwiek zostanie zapisane.
+            wymagane = fraza_zmiany_srodowiska(w.numer, w.srodowisko_offline, nowe)
+            if potwierdzenie.strip() != wymagane:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Faktura {w.numer} ma już zapisane środowisko {w.srodowisko_offline}. Zmiana na {nowe} "
+                        f"wymaga potwierdzenia: stare {w.srodowisko_offline}, nowe {nowe}. Wpisz dokładnie: "
+                        f"{wymagane}. Nic nie zapisano."
+                    ),
+                )
 
         def wykonaj() -> dict[str, Any]:
             zapisane = polecenia.ustaw_srodowisko_offline(
                 kon.cfg,
                 kon.conn,
                 faktura_id=faktura_id,
-                srodowisko=srodowisko.strip(),
+                srodowisko=nowe,
                 kontekst=kon.kontekst(f"strona: środowisko offline faktury {w.numer}"),
+                potwierdzono_zmiane=zmiana,
             )
             return {"tekst": f"Faktura {w.numer}: zapisano środowisko {zapisane}. Dosyłka wyśle ją tylko tam."}
 

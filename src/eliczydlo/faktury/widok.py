@@ -67,6 +67,9 @@ class WierszFaktury:
     #: Czy przy fakturze nie zapisano GTU albo TP (NULL: wystawiona przed migracją 0316). Okno i strona
     #: pytają o oznaczenia przy dokończeniu tylko wtedy, bez podsuwania wartości domyślnej.
     oznaczenia_brak: bool = False
+    #: Zapisane środowisko KSeF faktury offline (`test`/`prod`), `None` gdy go nie ma. Okno i strona pokazują je
+    #: przed zmianą, żeby człowiek widział stare i nowe środowisko.
+    srodowisko_offline: str | None = None
 
 
 def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...]:
@@ -92,6 +95,7 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
             sciezka_pdf=w["sciezka_pdf"],
             waluta=w["waluta"],
             oznaczenia_brak=w["gtu"] is None or w["tp"] is None,
+            srodowisko_offline=w["srodowisko_offline"],
         )
         for w in wiersze
     )

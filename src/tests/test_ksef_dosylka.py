@@ -829,7 +829,9 @@ def test_ustaw_srodowisko_offline_poprawia_zapis_dopoki_offline(conn, cfg):
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_srodowisko_offline_ustawione'"
     ).fetchone()[0]
 
-    assert ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "prod") == "prod"
+    with pytest.raises(KsefError, match="stare środowisko 'test' -> nowe 'prod'"):
+        ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "prod")
+    assert ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "prod", potwierdzono_zmiane=True) == "prod"
 
     assert conn.execute(
         "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
@@ -864,6 +866,42 @@ def test_ustaw_srodowisko_offline_odmawia_przy_otwartej_probie(conn, cfg):
     with pytest.raises(KsefError) as blad:
         ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "prod")
     assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"
+    assert conn.execute(
+        "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()[0] == "test"
+
+
+def test_zmiana_zapisanego_srodowiska_bez_potwierdzenia_nic_nie_zmienia(conn, cfg):
+    """Zmiana zapisanego 'test' na 'prod' bez potwierdzenia jest odmową z kodem i obu środowiskami w komunikacie.
+    Ręcznie: zapisane 'test', żądane 'prod', potwierdzenie False -> wyjątek, kolumna 'test', wpis w dzienniku tylko
+    z pierwszego zapisu (jeden)."""
+    faktura_id = _offline_w_srodowisku_test(conn, cfg)
+    with pytest.raises(KsefError) as blad:
+        ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "prod")
+    assert blad.value.kod == "ksef.srodowisko_zmiana_bez_potwierdzenia"
+    assert "'test'" in str(blad.value) and "'prod'" in str(blad.value)
+    assert conn.execute(
+        "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()[0] == "test"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_srodowisko_offline_ustawione'"
+    ).fetchone()[0] == 0
+
+
+def test_zmiana_srodowiska_po_zamknietej_probie_odmawia_nawet_z_potwierdzeniem(conn, cfg):
+    """Próba zamknięta (np. rozstrzygnięta jako 'nie doszła') też mogła dojść do KSeF w zapisanym środowisku, więc
+    zmiana jest odmawiana również z potwierdzeniem. Ręcznie: jedna próba z zakończeniem, żądane 'prod'."""
+    faktura_id = _offline_w_srodowisku_test(conn, cfg)
+    numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    with transakcja(conn):
+        proba = ksef_proba.otworz_probe(conn, faktura_id, numer, "test")
+        conn.execute(
+            "UPDATE proba_wysylki_ksef SET zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'blad' WHERE id = ?",
+            (proba,),
+        )
+    with pytest.raises(KsefError) as blad:
+        ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "prod", potwierdzono_zmiane=True)
+    assert blad.value.kod == "ksef.srodowisko_po_probie"
     assert conn.execute(
         "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
     ).fetchone()[0] == "test"
