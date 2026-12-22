@@ -6877,7 +6877,7 @@ def _polecenie_faktury_wykonanie_zaliczki(args: argparse.Namespace) -> int:
             data_wykonania=data_wykonania,
             kontekst=_kontekst(cfg, "faktury wykonanie zaliczki"),
         )
-    except (FakturyError, KpirError) as e:
+    except (FakturyError, KpirError, KsefError) as e:
         print(str(e))
         return 1
     finally:
