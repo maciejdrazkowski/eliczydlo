@@ -395,7 +395,8 @@ def test_zaleglosc_vat_za_sierpien_po_utracie_zwolnienia_liczy_zakup_przed_utrat
                           status="przyjete", zrodlo="recznie", okres="2026-08")
 
     def zaleglosc_vat() -> Decimal:
-        wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 9, 25))
+        # Termin VAT za sierpień to 25.09; zakres zaległości sięga do wczoraj, więc dzisiaj musi być 26.09.
+        wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 9, 26))
         return [z.brakuje for z in wynik.pozycje if z.obowiazek == "VAT" and z.okres == "2026-08"][0]
 
     assert zaleglosc_vat() == Decimal("10810")
