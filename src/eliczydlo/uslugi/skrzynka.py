@@ -93,8 +93,8 @@ from decimal import Decimal
 from typing import Literal
 
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
-from eliczydlo.bank.przelew_mpp import obowiazek_mpp
-from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
+from eliczydlo.bledy import BankError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
@@ -2913,7 +2913,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     korekty kosztu sam, więc pozycja mówi, ile zmniejszyć i w którym miesiącu."""
     pozycje: list[PozycjaSkrzynki] = []
     wiersze = conn.execute(
-        "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, f.vat, "
+        "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, "
         "f.brutto, f.waluta, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja, p.rachunek_wlasny "
         "FROM wyciag_pozycja AS p "
         "JOIN faktura_zakupu AS f ON f.id = p.faktura_zakupu_id "
@@ -2921,13 +2921,34 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     ).fetchall()
     for wiersz in wiersze:
         platnosc = date.fromisoformat(wiersz["data_waluty"])
-        if obowiazek_mpp(Decimal(wiersz["brutto"]), wiersz["sciezka_xml"], platnosc) is not True:
-            continue
         numer = wiersz["numer_faktury"] or f"id {wiersz['id']}"
-        vat = Decimal(wiersz["vat"])
+        try:
+            podlega = obowiazek_mpp(conn, wiersz["faktura_id"], platnosc)
+        except BankError as blad:
+            if blad.kod != "bank.mpp_brak_kursu":
+                raise
+            # Bez kursu program nie zna kwoty sankcji, więc pozycja mówi, co uzupełnić, zamiast milczeć.
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"zaplata-poza-mpp-kurs:{wiersz['id']}",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul=f"Zapłata poza MPP za fakturę {numer}: nie wiadomo, czy jest sankcja",
+                    zdanie=str(blad),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="Bank",
+                    cel_nawigacji="Bank",
+                    naprawa="Uzupełnij kurs tej faktury; wtedy program policzy próg i sankcję w złotych.",
+                )
+            )
+            continue
+        if podlega is not True:
+            continue
+        vat_pln, _brutto_pln = kwoty_pln_zakupu(conn, wiersz["faktura_id"])
         zaplata = abs(Decimal(wiersz["kwota"]))
         if rejestr_regul.obowiazuje_klucz(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc):
-            sankcja = (vat * rejestr_regul.wartosc(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc)).quantize(
+            sankcja = (vat_pln * rejestr_regul.wartosc(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc)).quantize(
                 Decimal("0.01")
             )
             pozycje.append(

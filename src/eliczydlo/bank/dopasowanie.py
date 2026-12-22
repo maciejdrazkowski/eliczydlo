@@ -59,6 +59,7 @@ from eliczydlo.bank.przelew_mpp import (
     kwota_vat_w_opisie,
     numer_ksef_w_komunikacie,
     obowiazek_mpp,
+    vat_pln_zakupu_lub_none,
 )
 from eliczydlo.bledy import BankError
 from eliczydlo.core import dziennik
@@ -896,14 +897,15 @@ def _ustal_zaplate_mpp(
     przyjmuje odpowiedzi domyślnej: gdy faktura podlega MPP, brak i odpowiedzi, i opisu to odmowa.
     Opis z kwotą innej faktury nie świadczy o tej, więc się go nie bierze."""
     faktura = conn.execute(
-        "SELECT numer_faktury, brutto, vat, sciezka_xml FROM faktura_zakupu WHERE id = ?",
+        "SELECT numer_faktury FROM faktura_zakupu WHERE id = ?",
         (faktura_id,),
     ).fetchone()
     if faktura is None:
         raise BankError(f"Brak faktury zakupu id={faktura_id}", kod="bank.nieznana_faktura")
     data_platnosci = date.fromisoformat(pozycja["data_waluty"])
     kwota_z_opisu = kwota_vat_w_opisie(pozycja["opis"] or "")
-    if kwota_z_opisu is not None and kwota_z_opisu == _dec(faktura["vat"]):
+    vat_pln = vat_pln_zakupu_lub_none(conn, faktura_id)
+    if kwota_z_opisu is not None and vat_pln is not None and kwota_z_opisu == vat_pln:
         if odpowiedz is False:
             raise BankError(
                 "Opis wyciągu niesie podpole /VAT/ z kwotą podatku tej faktury, czyli zapłatę w MPP, "
@@ -912,7 +914,17 @@ def _ustal_zaplate_mpp(
             )
         return 1
     if odpowiedz is None:
-        if obowiazek_mpp(_dec(faktura["brutto"]), faktura["sciezka_xml"], data_platnosci):
+        try:
+            podlega = obowiazek_mpp(conn, faktura_id, data_platnosci)
+        except BankError as blad:
+            if blad.kod != "bank.mpp_brak_kursu":
+                raise
+            raise BankError(
+                f"Faktura {faktura['numer_faktury'] or faktura_id} jest w walucie bez kursu, więc nie wiadomo, "
+                f"czy przekracza próg MPP. {blad} Bez tego wskaż: `--mpp tak` albo `--mpp nie`.",
+                kod="bank.mpp_brak_odpowiedzi",
+            ) from blad
+        if podlega:
             raise BankError(
                 f"Faktura {faktura['numer_faktury'] or faktura_id} podlega MPP (P_18A = 1, kwota "
                 "powyżej progu), a opis wyciągu nie mówi, jak zapłacono. Wskaż: `--mpp tak` albo `--mpp nie`.",
@@ -1052,9 +1064,8 @@ def zatwierdz_dopasowanie(
 def _znacznik_mpp_z_opisu(conn: sqlite3.Connection, opis: str, faktura_id: int) -> int | None:
     """Znacznik MPP wynikający z samego opisu: podpole /VAT/ z kwotą VAT tej faktury. Gdy opis nie rozstrzyga,
     zostaje NULL (nie wiadomo), a nie 0: program nie orzeka, że zapłata była zwykła."""
-    faktura = conn.execute("SELECT vat FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
     kwota_z_opisu = kwota_vat_w_opisie(opis)
-    if faktura is not None and kwota_z_opisu is not None and kwota_z_opisu == _dec(faktura[0]):
+    if kwota_z_opisu is not None and kwota_z_opisu == vat_pln_zakupu_lub_none(conn, faktura_id):
         return 1
     return None
 
