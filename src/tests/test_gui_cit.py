@@ -1306,3 +1306,37 @@ def test_zmiana_okresu_i_podmiotu_czysci_odpowiedzi_stawki_i_kurs(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_pokazanie_ekranu_czyta_kartoteke_okresy_i_ewidencje_od_nowa(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan
+):
+    """Wejście na ekran CIT czyta kartotekę, listę okresów i ewidencję (C110#5). Okres otwarty w Księgach
+    po pierwszym pokazaniu ma się pojawić na liście przy następnym, a zakładka Różnice bez wybranego okresu
+    mówi, że trzeba go wybrać, zamiast zostawiać pustą tabelę bez zdania."""
+    from PySide6.QtGui import QShowEvent
+
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        with pomost_zadan.czekaj_na(
+            qtbot, cit_modul._POL_PROFIL, cit_modul._POL_OKRESY, cit_modul._POL_ROZNICE, timeout=10000
+        ):
+            ekran.showEvent(QShowEvent())
+        assert ekran._lista_okresow.count() == 2
+        assert ekran._lista_okresow_roznice.count() == 2
+        assert ekran._stos_roznice.currentWidget() is ekran._pusty_roznice
+        assert ekran._pusty_roznice._naglowek.text() == "Nie wybrano okresu obrotowego"
+
+        _otworz_drugi_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+        with pomost_zadan.czekaj_na(
+            qtbot, cit_modul._POL_PROFIL, cit_modul._POL_OKRESY, cit_modul._POL_ROZNICE, timeout=10000
+        ):
+            ekran.showEvent(QShowEvent())
+        assert ekran._lista_okresow.count() == 3
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
