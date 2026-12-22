@@ -57,10 +57,11 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne, wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import place as uslugi_place
 from tests.test_place_lista import wpis_choroby_na_liscie
 from tests.test_uslugi_ryczalt import _dodaj
-from tests.test_zus_kedu import _wpis_kpir
+from tests.test_zus_kedu import _baza, _sciezka, _wpis_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -2823,3 +2824,133 @@ def test_zwykly_miesiac_bez_przekroczenia_nie_niesie_p2_a_p4_to_pelna_podstawa(t
     assert blok.xpath("k:B/k:p2", namespaces=NS) == []
     assert _pole(blok, "k:B/k:p4") == "4694.40"
     assert _pole(blok, "k:B/k:p29") == "1485.31"
+
+
+# --- Wakacje składkowe a DRA właściciela (uwagi 1, 2, 5, 8) ---
+
+
+def _budzet_wakacje_wlasciciela() -> skladki_spoleczne.SkladkiSpoleczne:
+    """Miesiąc wakacji składkowych właściciela na pełnym ZUS: składki za wszystkie ubezpieczenia finansuje budżet.
+    Ta sama kwota co w `test_dra_wakacje_skladkowe_bez_pracownikow_daje_plik_z_dwoma_rca`."""
+    return skladki_spoleczne.SkladkiSpoleczne(
+        kod_tytulu="051000",
+        podstawa=Decimal("5652.00"),
+        podstawa_chorobowej=Decimal("5652.00"),
+        emerytalne=Decimal("1103.27"),
+        rentowe=Decimal("452.16"),
+        chorobowe=Decimal("138.47"),
+        wypadkowe=Decimal("94.39"),
+        budzet_emerytalne=Decimal("1103.27"),
+        budzet_rentowe=Decimal("452.16"),
+        budzet_chorobowe=Decimal("138.47"),
+        budzet_wypadkowe=Decimal("94.39"),
+    )
+
+
+def test_dra_sprawdza_okres_i_platnika_zanim_rozpozna_wakacje(tmp_path, monkeypatch):
+    """Uwaga 2: wakacje rozpoznaje się dopiero po sprawdzeniach z `_zbuduj_dra`. Spy na `wakacje_wlasciciela` wybucha,
+    więc test pada, gdyby wakacje liczono przed okresem, regułami i danymi płatnika. Wtedy odmowa szłaby przez tryb
+    składek: innym wyjątkiem i innym komunikatem. Bez poprawki ten test jest czerwony."""
+    _plik_config, cfg, conn = _baza(tmp_path, platnik=False)
+
+    def _nie_wolno(*_args, **_kwargs):
+        raise AssertionError("wakacje rozpoznane przed sprawdzeniami DRA")
+
+    monkeypatch.setattr(uslugi_zus, "wakacje_wlasciciela", _nie_wolno)
+    try:
+        with pytest.raises(KonfiguracjaError):
+            uslugi_zus.dra_kedu(cfg, conn, "2026-06", dzis=DZIS)
+        with pytest.raises(NieprawidloweDaneError, match="PESEL"):
+            uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+        with pytest.raises(NieprawidloweDaneError, match="PESEL"):
+            uslugi_zus.skladki_zus_wlasciciela_do_zaplaty(cfg, conn, "2026-09", DZIS)
+    finally:
+        conn.close()
+    assert not _sciezka(cfg, "2026-09").exists()
+
+
+def test_odnotowanie_dra_wakacji_idzie_droga_platnika(tmp_path, monkeypatch):
+    """Uwaga 1: w miesiącu wakacji plik DRA to komplet płatnika (dwa RCA), więc odnotowanie idzie przez
+    `odnotuj_zlozenie_dra_rca` z SHA-256 z wydruku i wpisuje się do rejestru. Bez poprawki odmawia zawsze
+    (`zus.dra_platnika_inna_droga`), bo plik płatnika już leży na dysku, i nie zostawia wpisu."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    _ustaw_tryb_wakacji(monkeypatch, _budzet_wakacje_wlasciciela())
+    try:
+        wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-12", dzis=DZIS)
+        oznacz_podmiot(conn)
+        id_wpisu = polecenia.odnotuj_zlozenie_dra_kedu(
+            cfg, conn, "2026-12", kontekst=kontekst_testowy(), zlozono="2027-01-15",
+            identyfikator=None, oczekiwany_sha256=wynik.sha256,
+        )
+        skroty = {z.sha256_pliku for z in uslugi_zlozenia.lista(conn, kanal="zus_dra", okres="2026-12")}
+    finally:
+        conn.close()
+    assert isinstance(wynik, uslugi_zus.PlikDraRcaKedu)
+    assert isinstance(id_wpisu, int)
+    assert wynik.sha256 in skroty
+
+
+def test_usuniecie_wakacji_po_komplecie_platnika_chowa_jego_plik(tmp_path):
+    """Uwaga 5, usunięcie ulgi po komplecie: niezłożony plik płatnika za ten miesiąc dostaje `.nieaktualny` po zapisie
+    DRA właściciela. Stary komplet nie może zostać pod swoją nazwą i wyglądać jak bieżący."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    komplet = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-09")
+    komplet.parent.mkdir(parents=True, exist_ok=True)
+    komplet.write_bytes(b"komplet platnika z wakacjami")
+    try:
+        wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    finally:
+        conn.close()
+    assert isinstance(wynik, uslugi_zus.PlikDraKedu)
+    assert not komplet.exists()
+    assert komplet.with_name(komplet.name + ".nieaktualny").read_bytes() == b"komplet platnika z wakacjami"
+
+
+def test_wakacje_wpisane_po_dra_wlasciciela_chowaja_jej_plik(tmp_path, monkeypatch):
+    """Uwaga 5, wpisanie wakacji po DRA: plik właściciela za ten miesiąc, zapisany bez budżetu, dostaje `.nieaktualny`
+    po zapisie kompletu płatnika (dwa RCA)."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    wlasciciel = _sciezka(cfg, "2026-12")
+    wlasciciel.parent.mkdir(parents=True, exist_ok=True)
+    wlasciciel.write_bytes(b"dra wlasciciela bez wakacji")
+    _ustaw_tryb_wakacji(monkeypatch, _budzet_wakacje_wlasciciela())
+    try:
+        wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-12", dzis=DZIS)
+    finally:
+        conn.close()
+    assert isinstance(wynik, uslugi_zus.PlikDraRcaKedu)
+    assert not wlasciciel.exists()
+    assert wlasciciel.with_name(wlasciciel.name + ".nieaktualny").read_bytes() == b"dra wlasciciela bez wakacji"
+    assert wynik.sciezka.exists()
+
+
+def test_zlozony_plik_drugiej_drogi_zostaje_pod_swoja_nazwa(tmp_path):
+    """Uwaga 5: złożony komplet płatnika nie dostaje `.nieaktualny` po porządkowaniu drugiej drogi. Porządkowanie
+    wołane wprost, bo przy złożonym komplecie sam zapis DRA właściciela odmawia wcześniej (`już złożona`)."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    komplet = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-09")
+    komplet.parent.mkdir(parents=True, exist_ok=True)
+    komplet.write_bytes(b"zlozony komplet")
+    try:
+        uslugi_zlozenia.odnotuj(
+            conn, kontekst=kontekst_testowy(), kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-09",
+            zlozono="2026-10-20 10:00", plik_zlozony=komplet,
+        )
+        uslugi_zus._przenies_druga_droge_nieaktualny(cfg, conn, "2026-09", zapisano_platnika=False)
+    finally:
+        conn.close()
+    assert komplet.read_bytes() == b"zlozony komplet"
+    assert not komplet.with_name(komplet.name + ".nieaktualny").exists()
+
+
+def test_jdg_z_lista_tylko_bez_tytulu_nie_odmawia_dra_wlasciciela(tmp_path, conn, kontekst):
+    """Uwaga 8: w JDG zatwierdzona lista z samą umową o dzieło bez tytułu nie zamyka DRA płatnika, bo blok właściciela
+    dokłada się niżej. Odmowa `zus.dra_rca_bez_tytulu` zostaje tylko dla spółki. Test pilnuje braku tej odmowy;
+    składanie nie jest tu sprawdzane do końca, bo brak okresu właściciela w tym configu może zatrzymać DRA innym komunikatem."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst)
+    try:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as blad:
+        assert getattr(blad, "kod", None) != "zus.dra_rca_bez_tytulu", str(blad)
