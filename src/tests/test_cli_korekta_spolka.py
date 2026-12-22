@@ -17,6 +17,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from eliczydlo.klienci import polecenia
 from eliczydlo.ksiegi import osoba
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
@@ -34,6 +35,18 @@ _KSEF_NUMERY = [
     "1122003017-20270320-1A2B3C400001-11",
     "1122003017-20270410-1A2B3C400002-12",
 ]
+
+
+class _DzienKorekty(date):
+    """Dzień wysyłki korekty: adapter bierze go z zegara (`date.today()`), a korekta online ma datę dzisiejszą."""
+
+    @classmethod
+    def today(cls) -> date:
+        return date(2027, 4, 10)
+
+    @classmethod
+    def fromisoformat(cls, napis: str) -> date:
+        return date.fromisoformat(napis)
 
 
 @pytest.fixture
@@ -94,6 +107,8 @@ def test_cli_koryguj_zal_spolki_sukces_wypisuje_dekrety(spolka_pliki, monkeypatc
         return oryginalny(*args, **kwargs)
 
     monkeypatch.setattr(httpx, "Client", fabryka)
+    # Korekta online ma datę wystawienia równą dzisiejszej (dzień wysyłki): zegar adaptera ustawiony na 2027-04-10.
+    monkeypatch.setattr(polecenia, "date", _DzienKorekty)
     kod = main(
         [
             "--config",

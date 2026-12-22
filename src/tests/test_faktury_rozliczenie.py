@@ -469,6 +469,8 @@ def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
         typ_korekty=2,
         data_wystawienia=date(2026, 4, 2),
         termin_platnosci=None,
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=date(2026, 4, 2),
     )
     kor = zarezerwuj_numer(conn, 2026, "FK", koryguje_fakture_id=zal_id, typ_korekty=2)
     conn.execute(

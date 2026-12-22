@@ -541,6 +541,8 @@ def test_doplata_do_zaliczki_z_wyciagu_po_podwyzszeniu_korekta(spolka, ksef) -> 
         typ_korekty=2,
         data_wystawienia=_DATA_KOREKTY,
         dzisiaj=_DATA_KOREKTY,
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=_DATA_KOREKTY,
         http=ksef,
     )
     assert _saldo(conn, "130") == Decimal("615.00")
