@@ -402,6 +402,18 @@ class DaneEwidencjiWplat:
     okresy: tuple[tuple[int, str], ...] = ()
 
 
+def _ryczalt_ma_wpisy(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy `rok` ma przychód w ewidencji ryczałtu. Rok na ryczałcie nie prowadzi KPiR, więc jego przychody
+    są tylko tutaj i rok bez KPiR nie jest pusty, dopóki ta ewidencja ma wpis."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM ryczalt_przychod WHERE korygowany_id IS NULL AND data_uzyskania BETWEEN ? AND ? LIMIT 1",
+            (date(rok, 1, 1).isoformat(), date(rok, 12, 31).isoformat()),
+        ).fetchone()
+        is not None
+    )
+
+
 def _ryczalt_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
     """Czy w `rok` obowiązywał profil z formą ryczałtu (choćby część roku)."""
     poczatek, koniec = date(rok, 1, 1), date(rok, 12, 31)
@@ -4055,7 +4067,7 @@ def dane_rozliczenia_rocznego(
         # podstawienie różnicy bez korekty mówiłoby „tyle wynosi”.
         dochod = ""
 
-    pusty = not kpir_stan.stan_ksiegi(conn, rok).miesiace
+    pusty = not kpir_stan.stan_ksiegi(conn, rok).miesiace and not _ryczalt_ma_wpisy(conn, rok)
     if pusty:
         powod_pusty = (
             f"Za rok {rok} nie ma jeszcze żadnych wpisów w księdze — "
