@@ -1891,11 +1891,19 @@ def _sprawdz_zbieg(umowa: UmowaPlacowa, podstawa_etatu: Decimal | None, pierwszy
 
 
 def _sprawdz_stawke_godzinowa(
-    umowa: UmowaPlacowa, brutto: Decimal, godziny: Decimal | None, pierwszy: date
+    umowa: UmowaPlacowa,
+    brutto: Decimal,
+    godziny: Decimal | None,
+    pierwszy: date,
+    *,
+    zasilek_platnika: Decimal,
 ) -> None:
     """Art. 8a ust. 1 ustawy o minimalnym wynagrodzeniu za pracę: wynagrodzenie za każdą godzinę
     zlecenia nie może być niższe od minimalnej stawki godzinowej. Program porównuje brutto z
-    liczbą godzin wpisaną do pozycji, bo bez godzin nie ma czego porównać."""
+    liczbą godzin wpisaną do pozycji, bo bez godzin nie ma czego porównywać. Pozycja z samym zasiłkiem
+    płatnika (brutto 0) nie ma wynagrodzenia za pracę, więc stawki nie ma czego sprawdzać i godziny nie są potrzebne."""
+    if brutto == 0 and zasilek_platnika > 0 and umowa.rodzaj == "umowa_zlecenia":
+        return
     if umowa.rodzaj != "umowa_zlecenia":
         if godziny is not None:
             raise NieprawidloweDaneError(
@@ -2087,7 +2095,7 @@ def _licz_pozycje(
         )
     _sprawdz_dni_przepracowane(umowa, dni_przepracowane, pierwszy, ostatni)
     _sprawdz_zbieg(umowa, podstawa_etatu, pierwszy)
-    _sprawdz_stawke_godzinowa(umowa, brutto, godziny, pierwszy)
+    _sprawdz_stawke_godzinowa(umowa, brutto, godziny, pierwszy, zasilek_platnika=zasilek_platnika)
 
     stopa: Decimal | None = None
     if "wypadkowe" in umowa.zakres:
