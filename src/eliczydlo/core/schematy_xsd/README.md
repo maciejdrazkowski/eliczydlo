@@ -422,6 +422,13 @@ Główny schemat i trzy załączniki skali (`PIT_B(23)_Z36`, `PIT_BR(7)_Z36`, `P
 | `SSE_A(2)_Z_v11-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSEA/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSEA/SSE_A(2)_Z_v11-0E.xsd` | `0307ff7e66353ae1ef3b2ad0814789a9437e217a69190e5b81ed99d24c3fecdd` |
 | `SSE-R_A(3)_Z_v11-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSERA/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSERA/SSE-R_A(3)_Z_v11-0E.xsd` | `4cf729ffdd4abe2d5a6fd9a857318073eb98bf6ae696e91402932a7418c788a8` |
 
+## PIT-36L(21) — zeznanie roczne, podatek liniowy
+
+Wzór po roku wybiera `podatki/wzory_pit36l/`, XML waliduje `podatki/pit36l_xml.py`.
+
+- Rok 2026: `PIT-36L(21)_v2-0E_schemat.xsd` (`http://crd.gov.pl/wzor/2026/09/17/14379/`). Załączniki: `PIT_B(23)_Z36X_v1-0E`, `PIT_IP(5)_Z36X_v2-0E`, `PIT_ZG(8)_Z36LX_v2-0E`, `PIT_BR(7)_Z36X_v2-0E`, `PIT_DS(6)_Z36L_v3-0E`, `PIT_Z(11)_Z36LX_v3-0E`, `PIT_PM(1)_Z36X_v6-0E`, `PIT_O(31)_Z36LX_v1-0E`, `PIT_NZI(1)_Z36X_v6-0E`, `PIT_MIT(2)_Z36X_v6-0E`, `PIT_SE(5)_Z36X_v1-0E`, `PIT_WOT(1)_Z_v2-0E`. Schemat główny importuje też `ORD-ZU(3)_v12-0E` i `KodyUrzedowSkarbowychExWUS_v8-0E`.
+- Rok 2025 (wzór z `podatki/wzory_pit36l/pit36l_21_v1_0e.py`): `PIT-36L(21)_v1-0E_schemat.xsd` (`http://crd.gov.pl/wzor/2025/09/25/13874/`). Załączniki: `PIT_B(22)_Z36X_v1-0E`, `PIT_IP(5)_Z36X_v1-0E`, `PIT_ZG(8)_Z36LX_v1-0E`, `PIT_BR(7)_Z36X_v1-0E`, `PIT_DS(6)_Z36L_v2-0E`, `PIT_Z(11)_Z36LX_v2-0E`, `PIT_PM(1)_Z36X_v5-0E`, `PIT_O(30)_Z36LX_v1-0E`, `PIT_NZI(1)_Z36X_v5-0E`, `PIT_MIT(2)_Z36X_v5-0E`, `PIT_SE(4)_Z36X_v1-0E`, `PIT_WOT(1)_Z_v1-0E`. Schemat główny importuje też `ORD-ZU(3)_v10-0E` i `KodyUrzedowSkarbowychExWUS_v8-0E`.
+
 ## PIT-28(28) — ryczałt od przychodów ewidencjonowanych, wzór 1-1E (od 2026)
 
 Wzór z crd.gov.pl (`http://crd.gov.pl/wzor/2026/09/14/14369/`, `schemat.xsd` i `wyr.xml` pobrane 16.12.2026). Wybór za właściciela: wzór 14369 z 14.09.2026, nie 14364 z 10.09.2026 (ten sam formularz, późniejsza wersja; 14364 nie jest w repo). Wyróżnik `wyr.xml` podaje `WaznoscWzoru` od 2026-06-10 i opis „PIT-28(28) ZEZNANIE O WYSOKOŚCI UZYSKANEGO PRZYCHODU, WYSOKOŚCI DOKONANYCH ODLICZEŃ I NALEŻNEGO RYCZAŁTU OD PRZYCHODÓW EWIDENCJONOWANYCH”, podstawa prawna: ustawa o zryczałtowanym podatku (Dz.U. 2025 poz. 843, z 2026 poz. 779). `kodSystemowy="PIT-28 (28)"`, `wersjaSchemy="1-1E"`, `Rok` z `minInclusive` 2026, więc za 2027 r. wzoru w programie nie ma i XML odmawia.
