@@ -1030,7 +1030,7 @@ def test_dekretacja_zleca_zadanie_i_worker_zapisuje_dekret_jeden_raz_na_token(
     drugi = klient.post("/faktury-zakup/1/zadekretuj", data=dane)
 
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'faktura_zakup_zadekretuj'") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'faktura_zakup_zadekretuj'") == 1
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 0
     zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
     assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
@@ -1061,7 +1061,7 @@ def test_dekretacja_zaliczkowa_zlecana_bez_konta_kosztu(
     assert odpowiedz.status_code == 200, odpowiedz.text
     parametry = json.loads(
         wiersz(
-            baza_ksiegowa,
+            ustawienia,
             "SELECT parametry FROM kolejka_zadan WHERE rodzaj = 'faktura_zakup_zadekretuj'",
         )[0]
     )
@@ -1084,7 +1084,7 @@ def test_dekretacja_odmawia_zlych_zaliczek_i_braku_kont_przed_zadaniem(
 
     assert zla_zaliczka.status_code == 400 and "Zaliczki do rozliczenia" in zla_zaliczka.text, zla_zaliczka.text
     assert bez_kont.status_code == 400, bez_kont.text
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'faktura_zakup_zadekretuj'") == 0
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'faktura_zakup_zadekretuj'") == 0
 
 
 @SPOLKA
@@ -1178,7 +1178,7 @@ def test_dekretacja_czesciowa_zleca_proporcje_z_formularza_i_zadanie_zapisuje_ul
     )
 
     assert odp.status_code == 200, odp.text
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE parametry LIKE '%\"proporcja\": \"0,5\"%'") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan WHERE parametry LIKE '%\"proporcja\": \"0,5\"%'") == 1
     zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
     assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
     proporcja, prawo = baza_ksiegowa.execute(
