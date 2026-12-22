@@ -913,7 +913,7 @@ def rozlicz_rozrachunek(
         if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
             raise HTTPException(status_code=404, detail="Rozliczenie rozrachunku dotyczy ksiąg handlowych.")
 
-        def wykonaj() -> dict[str, str]:
+        def wykonaj() -> dict[str, str | bool]:
             rozliczenie = polecenia.rozlicz_rozrachunek(
                 kon.cfg,
                 kon.conn,
