@@ -14105,11 +14105,13 @@ def _polecenie_place_dywidenda(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_wyplaty_lista(args: argparse.Namespace) -> int:
-    from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        wpisy = uslugi_dywidenda.wpisy_wspolnikow(cfg, conn, rok=args.rok)
+        wpisy = klienci_polecenia.wpisy_wspolnikow(
+            cfg, conn, kontekst=_kontekst(cfg, "place wyplaty-lista"), rok=args.rok
+        )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
         return 1
@@ -14127,11 +14129,11 @@ def _polecenie_place_wyplaty_lista(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_wyplata_usun(args: argparse.Namespace) -> int:
-    from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        wpis = uslugi_dywidenda.usun_wpis(
+        wpis = klienci_polecenia.usun_wpis_wspolnika(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place wyplata-usun"),
