@@ -521,6 +521,7 @@ def test_rozliczenie_z_przyszla_data_jest_odmowa(cfg_i_baza, monkeypatch):
     monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2028, 1, 11))
     uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
     # WDT 15 000 zł dnia 11.01.2028, obowiązek 15.02.2028, więc JPK za luty.
+    _dowod(conn, "WEW/2028/0001")
     assert dane.zbierz(conn, "2028-02").k_21 == Decimal("15000.00")
 
 
@@ -541,6 +542,7 @@ def test_czesciowy_powrot_zostawia_reszte_wysylki_otwarta(cfg_i_baza):
     assert [w.id for w in rv_przemieszczenia.otwarte(conn)] == [id_wysylki]
     # Reszta 11 000 zł po terminie jest WDT z art. 13 ust. 3, a nie cała wysyłka 15 000 zł.
     uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
+    _dowod(conn, "WEW/2028/0001")
     assert dane.zbierz(conn, "2028-02").k_21 == Decimal("11000.00")
 
 
@@ -632,6 +634,7 @@ def test_ustanie_warunkow_daje_wdt_dnia_zdarzenia_i_zamyka_wysylke(cfg_i_baza):
         "15000.00",
         id_wysylki,
     )
+    _dowod(conn, "WEW/2027/0001")
     assert dane.zbierz(conn, "2027-10").k_21 == Decimal("15000.00")
     assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).zamknieta
     with pytest.raises(NieprawidloweDaneError, match="zamknięta"):
@@ -670,6 +673,7 @@ def test_czesciowe_przejecie_zmniejsza_wartosc_do_rozliczenia(cfg_i_baza):
         conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11"
     )
     assert dowod == "WEW/2028/0001"
+    _dowod(conn, "WEW/2028/0001")
     assert dane.zbierz(conn, "2028-02").k_21 == Decimal("11000.00")
 
 
@@ -713,6 +717,7 @@ def test_call_off_termin_12_miesiecy_i_wdt_dnia_nastepnego(cfg_i_baza):
         "15000.00",
         id_wysylki,
     )
+    _dowod(conn, "WEW/2028/0001")
     assert dane.zbierz(conn, "2028-02").k_21 == Decimal("15000.00")
     assert vat_dane.zbierz(conn, "2028-02").pozycje == {("WDT", "DE", "123456789", 1): 15000}
 
