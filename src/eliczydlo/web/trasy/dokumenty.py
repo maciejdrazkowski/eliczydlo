@@ -32,7 +32,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import Wynik, uruchom
 from eliczydlo.web.ekrany import LIMIT_MT940, Ekran, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
-from eliczydlo.web.formaty import ODMOWY_DOMENOWE, kwota, opis_odmowy
+from eliczydlo.web.formaty import ODMOWY_DOMENOWE, kwota_encji, opis_odmowy
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.strony import SZABLONY
 from eliczydlo.web.wgrywanie import wczytaj_plik
@@ -208,7 +208,10 @@ def encje_do_powiazania(request: Request, dokument_id: str = Query(""), encja_ty
                     "id": str(encja.encja_id),
                     "opis": ", ".join(
                         czesc
-                        for czesc in (f"nr {encja.encja_id}", encja.numer, encja.kontrahent, encja.data, kwota(encja.kwota))
+                        for czesc in (
+                            f"nr {encja.encja_id}", encja.numer, encja.kontrahent, encja.data,
+                            kwota_encji(encja.kwota, encja.waluta),
+                        )
                         if czesc
                     ),
                 }

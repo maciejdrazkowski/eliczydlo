@@ -736,6 +736,78 @@ def test_powiaz_bez_domyslnego_wyboru_i_z_zaznaczeniem_wlacza_przycisk(qtbot):
     assert dialog.encja_id() == 7
 
 
+def test_lista_encji_pokazuje_kwote_z_jej_waluty_pod_naglowkiem_kwota(qtbot):
+    """Kwota na liście do powiązania ma walutę tej encji, a nie zawsze złote, i nagłówek „Kwota” bez „(zł)”. Faktura
+    w EUR pokazuje `EUR`, wyciąg bez znanej waluty tylko liczbę. Ręcznie: 1230,00 EUR i 1230,00 bez waluty."""
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi.dokumenty import EncjaDoPowiazania, ListaEncjiDoPowiazania
+
+    dokument = SimpleNamespace(id=5, rodzaj="faktura_zakupu", numer_dokumentu="FZ/9", data_dokumentu="2026-09-03")
+    dialog = ekran_modul._PowiazDialog(dokument, zadaj_liste=lambda typ, rodzaj: None)
+    qtbot.addWidget(dialog)
+    assert dialog._tabela.horizontalHeaderItem(4).text() == "Kwota"
+
+    dialog.ustaw_encje(
+        ListaEncjiDoPowiazania(
+            encja_typ="faktura_zakupu",
+            rodzaj_dokumentu="faktura_zakupu",
+            pozycje=(
+                EncjaDoPowiazania(
+                    encja_id=7, numer="FZ/7", kontrahent="D", data="2026-09-01",
+                    kwota=Decimal("1230.00"), waluta="EUR",
+                ),
+                EncjaDoPowiazania(
+                    encja_id=8, numer="poz. 8", kontrahent="", data="2026-09-02",
+                    kwota=Decimal("1230.00"), waluta=None,
+                ),
+            ),
+            razem=2,
+        )
+    )
+    assert dialog._tabela.item(0, 4).text() == "1230,00 EUR"
+    assert dialog._tabela.item(1, 4).text() == "1230,00"
+
+
+def test_pytanie_przed_powiazaniem_mowi_o_odwiazaniu_a_nie_o_braku_cofniecia(qtbot, monkeypatch):
+    """Pytanie przed zapisem „Powiąż…” nie twierdzi, że powiązania nie da się cofnąć: cofa je „Odwiąż…” w sekcji
+    „Powiązane”, o ile zapis w księgach nie stoi na dokumencie. Test zatrzymuje dialog przed `exec()` i czyta tekst."""
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi.dokumenty import EncjaDoPowiazania, ListaEncjiDoPowiazania
+
+    dokument = SimpleNamespace(id=5, rodzaj="faktura_zakupu", numer_dokumentu="FZ/9", data_dokumentu="2026-09-03")
+    dialog = ekran_modul._PowiazDialog(dokument, zadaj_liste=lambda typ, rodzaj: None)
+    qtbot.addWidget(dialog)
+    dialog._typ.setCurrentIndex(dialog._typ.findData("faktura_zakupu"))
+    dialog.ustaw_encje(
+        ListaEncjiDoPowiazania(
+            encja_typ="faktura_zakupu",
+            rodzaj_dokumentu="faktura_zakupu",
+            pozycje=(
+                EncjaDoPowiazania(
+                    encja_id=7, numer="FZ/7", kontrahent="D", data="2026-09-01", kwota=Decimal("1230.00"),
+                ),
+            ),
+            razem=1,
+        )
+    )
+    dialog._tabela.selectRow(0)
+
+    pytania: list[str] = []
+
+    def _exec(self) -> int:
+        pytania.append(self.text())
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(QMessageBox, "exec", _exec)
+    dialog._potwierdz()
+
+    assert len(pytania) == 1
+    assert "nie ma cofnięcia" not in pytania[0]
+    assert "Odwiąż" in pytania[0]
+
+
 def test_lista_encji_starego_rodzaju_nie_trafia_pod_nowy_wybor(qtbot):
     """Wynik listy wysłany przed zmianą rodzaju encji nie wolno pokazać pod nowym wyborem: po wyborze
     `srodek_trwaly` odpowiedź na `faktura_zakupu` jest odrzucana, a lista zostaje pusta."""

@@ -33,7 +33,7 @@ from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.fa3 import buduj_fa3
 
-from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, Podmiot, PodmiotTrzeci, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, Podmiot, PodmiotTrzeci, PozycjaFaktury, Sumy
 from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -281,6 +281,8 @@ def _dane_korekty(numer: str = "FK/2026/1") -> DaneFaktury:
             data_wystawienia_korygowanej=date(2026, 10, 10),
             numer_korygowanej="FV/2026/2",
             nr_ksef_korygowanej=_KSEF_FV2,
+            # Brutto korygowanej 600,00 zł netto w 23 % (138,00 zł VAT): należność przed korektą do progu MPP.
+            kwota_przed=Decimal("738.00"),
         ),
     )
 
@@ -479,6 +481,114 @@ def test_korekta_faktury_z_zalacznikiem_15_rozstrzyga_mpp_po_korekcie():
     assert b"<P_18A>2</P_18A>" in buduj_fa3(na_10000)
 
 
+def _fv_dwie_pozycje(druga_zalacznik_15: bool) -> DaneFaktury:
+    """Faktura FV/2027/4: dwie pozycje po 8000,00 zł netto, stawka 23 %, brutto 9840,00 zł każda, razem 19680,00 zł.
+    Pierwsza z załącznika nr 15, druga według argumentu. Nabywca to podatnik, więc próg MPP 15000,00 zł działa."""
+    return DaneFaktury(
+        numer="FV/2027/4",
+        data_wystawienia=date(2027, 3, 10),
+        jst=False,
+        gv=False,
+        data_sprzedazy=date(2027, 3, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_POWIAZANY,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Maszyna", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("8000.00"), stawka_vat="23",
+                zalacznik_15=True,
+            ),
+            PozycjaFaktury(
+                nazwa="Usługa", ilosc=Decimal("1"), jm="usł.", cena_netto=Decimal("8000.00"), stawka_vat="23",
+                zalacznik_15=druga_zalacznik_15,
+            ),
+        ),
+    )
+
+
+def _przygotuj_korekte_fv(korygowana: DaneFaktury, nowe_netto: dict[int, Decimal], numer: str) -> DaneFaktury:
+    zbuduj = faktury_korekta.przygotuj_korekte(
+        korygowana,
+        nr_ksef_korygowanej="1122003017-20270310-8B7671800000-23",
+        nowe_netto=nowe_netto,
+        przyczyna=_PRZYCZYNA,
+        typ_korekty=2,
+        data_wystawienia=date(2027, 3, 19),
+        termin_platnosci=date(2027, 3, 23),
+    )
+    return zbuduj(numer)
+
+
+def test_korekta_fv_p18a_liczy_cala_fakture_po_korekcie():
+    # Ręcznie: dwie pozycje z załącznika 15 po 8000,00 zł netto, 23 %: razem 19680,00 zł brutto (ponad 15000,00 zł).
+    # Korekta pierwszej do 7000,00 zł netto: (7000 + 8000) × 1,23 = 18450,00 zł, nadal MPP, więc P_18A = 1.
+    # Liczenie z samej zmienionej pozycji dałoby 8610,00 zł i P_18A = 2.
+    korygowana = _fv_dwie_pozycje(druga_zalacznik_15=True)
+    korekta = _przygotuj_korekte_fv(korygowana, {1: Decimal("7000.00")}, "FK/2027/4")
+    assert korekta.korekta.kwota_przed == Decimal("19680.00")
+    assert korekta.korekta.zalacznik_15_zamowienia is True
+    assert korekta.czy_mpp_obowiazkowy is True
+    assert b"<P_18A>1</P_18A>" in buduj_fa3(korekta)
+
+
+def test_korekta_fv_p18a_zbija_cala_fakture_ponizej_progu():
+    # Ręcznie: korekta pierwszej pozycji do 4000,00 zł netto: (4000 + 8000) × 1,23 = 14760,00 zł, poniżej progu, P_18A = 2.
+    korygowana = _fv_dwie_pozycje(druga_zalacznik_15=True)
+    korekta = _przygotuj_korekte_fv(korygowana, {1: Decimal("4000.00")}, "FK/2027/5")
+    assert korekta.czy_mpp_obowiazkowy is False
+    assert b"<P_18A>2</P_18A>" in buduj_fa3(korekta)
+
+
+def test_korekta_fv_pozycji_spoza_zalacznika_na_fakturze_mpp_p18a_1():
+    # Ręcznie: pierwsza pozycja z załącznika 15 (9840,00 zł brutto), druga spoza (9840,00 zł). Razem 19680,00 zł.
+    # Korekta drugiej do 7000,00 zł netto: 9840,00 + 8610,00 = 18450,00 zł, nadal MPP, P_18A = 1.
+    korygowana = _fv_dwie_pozycje(druga_zalacznik_15=False)
+    korekta = _przygotuj_korekte_fv(korygowana, {2: Decimal("7000.00")}, "FK/2027/6")
+    assert korekta.korekta.zalacznik_15_zamowienia is True
+    assert korekta.czy_mpp_obowiazkowy is True
+    assert b"<P_18A>1</P_18A>" in buduj_fa3(korekta)
+
+
+def test_stan_po_korekcie_bierze_sumy_sprzed_plus_roznica_gdy_zapisane():
+    # Ręcznie: faktura z sumami zapisanymi w XML (`regula_sum = 1`): 1000,00 zł netto, 23 % (VAT 230,00 zł, brutto 1230,00 zł).
+    # Korekta obniża pozycję do 900,00 zł netto: różnica −100,00 zł netto, −23,00 zł VAT, −123,00 zł brutto.
+    # Stan po korekcie to 900,00 / 207,00 / 1107,00 zł. Dekret bierze kwoty stąd, więc suma sprzed korekty byłaby błędem.
+    sprzed = Sumy(
+        per_stawka={"23": (Decimal("1000.00"), Decimal("230.00"), Decimal("1230.00"))},
+        netto=Decimal("1000.00"),
+        vat=Decimal("230.00"),
+        brutto=Decimal("1230.00"),
+        mpp_obowiazkowy=False,
+        mpp_obowiazkowy_opis="mechanizm podzielonej płatności nieobowiązkowy",
+    )
+    korygowana = replace(
+        _fv("FV/2027/7", nabywca=_POWIAZANY, netto="1000.00", dzien=date(2027, 3, 10), termin=date(2027, 3, 23)),
+        sumy_zapisane=sprzed,
+    )
+    korekta = _przygotuj_korekte_fv(korygowana, {1: Decimal("900.00")}, "FK/2027/7")
+    stan = faktury_korekta.stan_po_korekcie(korygowana, korekta, (1,))
+    assert (stan.netto, stan.vat, stan.brutto) == (Decimal("900.00"), Decimal("207.00"), Decimal("1107.00"))
+
+
+def test_odtworzenie_korekty_p18a_z_naleznosci_i_flagi_faktury_korygowanej():
+    # Ręcznie: korekta drugiej pozycji spoza załącznika 15 do 7000,00 zł netto, P_18A = 1 (18450,00 zł). Należność
+    # faktury korygowanej (19680,00 zł) i flaga załącznika 15 idą z faktury korygowanej, nie z XML korekty.
+    korygowana = _fv_dwie_pozycje(druga_zalacznik_15=False)
+    dane = _przygotuj_korekte_fv(korygowana, {2: Decimal("7000.00")}, "FK/2027/8")
+    xml = buduj_fa3(dane)
+    assert b"<P_18A>1</P_18A>" in xml
+    odtworzone = faktury_odtworz.dane_z_fa3(
+        xml,
+        zalacznik_15_wierszy=(False, False),
+        usluga_budowlana=False,
+        naleznosc_korygowanej=korygowana.brutto,
+        zalacznik_15_korygowanej=True,
+    )
+    assert odtworzone.korekta == dane.korekta
+    faktury_odtworz.sprawdz_odtworzenie(odtworzone, xml)
+
+
 def test_odtworzenie_xml_korekty_bajt_w_bajt():
     dane = _dane_korekty()
     xml = buduj_fa3(dane)
@@ -488,6 +598,7 @@ def test_odtworzenie_xml_korekty_bajt_w_bajt():
         usluga_budowlana=False,
         rachunek_iban=dane.rachunek_iban,
         rachunek_bank=dane.rachunek_bank,
+        naleznosc_korygowanej=Decimal("738.00"),
     )
     assert odtworzone.korekta == dane.korekta
     assert [p.stan_przed for p in odtworzone.pozycje] == [True, False]
@@ -602,6 +713,15 @@ def test_korekta_fv_2026_2_pierwsze_uzycie(cfg, conn, ksef, fv2, monkeypatch):
 
     # Faktura i korekta nie zostały na liście niezaksięgowanych.
     assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
+
+def test_korekta_fv_odtwarza_sie_z_bazy_bajt_w_bajt(cfg, conn, ksef, fv2):
+    # Ręcznie: FV/2026/2 na 600,00 zł netto, brutto 738,00 zł. Korekta do 900,00 zł netto: P_18A = 2 (1107,00 zł brutto).
+    # Odtworzenie z bazy bierze należność 738,00 zł z FV/2026/2 i musi dać XML bajt w bajt.
+    wynik = _koryguj(cfg, conn, ksef)
+    dane = faktury_odtworz.odtworz_z_bazy(conn, wynik.wystawienie.faktura_id)
+    assert dane.korekta.kwota_przed == Decimal("738.00")
+    faktury_odtworz.sprawdz_odtworzenie(dane, wynik.wystawienie.sciezka_xml.read_bytes())
+
 
 def test_korekta_pozycji_2_zmienia_tylko_pozycje_2_stawki_8_procent():
     # Ręcznie: FV/2026/2 ma dwie pozycje. Poz. 1: 1000,00 zł netto, 23 % (VAT 230,00 zł). Poz. 2: 500,00 zł netto,
