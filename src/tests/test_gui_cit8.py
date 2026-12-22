@@ -15,7 +15,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi_cit8 import _POL_ODLICZENIE, _POL_ODPOWIEDZ, _POL_STRATA, PanelCit8
+from eliczydlo.gui.dialogi_cit8 import _POL_ODLICZENIE, _POL_ODPOWIEDZ, _POL_PLIK, _POL_STRATA, PanelCit8
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import inicjacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
@@ -292,3 +292,42 @@ def test_komunikat_odmowy_zawija_sie_i_daje_sie_zaznaczyc(qtbot, tmp_path, pomos
     _cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
     assert panel._komunikat.wordWrap() is True
     assert panel._komunikat.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse
+
+
+def test_eksport_zapisujacy_strate_odswieza_tabele_strat(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    # Eksport zamkniętego roku zapisuje stratę (uslugi.cit8, `zamkniety_rok`). Tabela strat firmy ma ją pokazać
+    # od razu, bez zamykania i otwierania okna. Plik i wynik są atrapami: test sprawdza tabelę, nie XML.
+    from datetime import date as data_kalendarzowa
+    from decimal import Decimal
+
+    from eliczydlo.uslugi.cit8 import Cit8Wynik
+
+    _cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    assert panel._tabela_strat.rowCount() == 0
+
+    def falszywy_eksport(cfg_, conn, rok, *, kontekst):
+        conn.execute("INSERT INTO cit_strata (rok_powstania, kwota_grosze, zrodlo) VALUES (2025, 10000000, 'zamkniety_rok')")
+        conn.commit()
+        return Cit8Wynik(
+            rok=rok,
+            sciezka=tmp_path / "cit8.xml",
+            sha256="0" * 64,
+            zalacznik_cit8o=False,
+            termin=data_kalendarzowa(2026, 3, 31),
+            dochod=Decimal(0),
+            odliczenie_straty=Decimal(0),
+            podstawa=Decimal(0),
+            podatek=Decimal(0),
+            zaliczki=Decimal(0),
+            do_zaplaty=Decimal(0),
+            nadplata=Decimal(0),
+            wiersze=(),
+        )
+
+    monkeypatch.setattr(polecenia, "zapisz_xml_cit8", falszywy_eksport)
+    panel._rok.setValue(2025)
+    with pomost_zadan.czekaj_na(qtbot, _POL_PLIK, timeout=10000):
+        panel._zapisz_plik()
+
+    qtbot.waitUntil(lambda: panel._tabela_strat.rowCount() == 1, timeout=10000)
+    assert panel._tabela_strat.item(0, 0).text() == "2025"

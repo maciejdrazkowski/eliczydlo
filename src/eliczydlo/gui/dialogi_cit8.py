@@ -384,6 +384,9 @@ class PanelCit8(QGroupBox):
             self._wydruk.setPlainText(polecenia.wydruk_kontrolny_cit8(wynik))
             self._komunikat.setToolTip(opis_pliku(wynik.sciezka, tryb_zdalny=self._watek.tryb_zdalny))
             self._otworz_plik.ustaw_plik(wynik.sciezka)
+            # Eksport zapisuje stratę zamkniętego roku (uslugi.cit8, `_uzgodnij_strate_zamknietego_roku`),
+            # więc tabela strat firmy musi być czytana od nowa po każdym eksporcie.
+            self._odswiez_straty()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
