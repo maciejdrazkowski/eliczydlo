@@ -270,8 +270,9 @@ def zastrzezenia(dane: DaninaSolidarnosciowa) -> tuple[str, ...]:
         "ubezpieczenia program odmawia obliczenia i nie podaje kwoty.",
         wspolne,
         "Wpisy PIT-40A (roczne obliczenie podatku organu rentowego), PIT-11A i PIT-11 wchodzą do "
-        "sumy każdy osobno, także od tego samego płatnika. Program nie sprawdza, czy ten sam "
-        "przychód nie jest w dwóch dokumentach ani warunku z art. 30h ust. 3 pkt 1 (dochody z "
+        "sumy każdy osobno, także od tego samego płatnika. Program odmawia drugiego wpisu o tym "
+        "samym rodzaju, płatniku i źródle, ale nie sprawdza, czy ten sam przychód nie jest w dwóch "
+        "dokumentach o innym rodzaju lub źródle, ani warunku z art. 30h ust. 3 pkt 1 (dochody z "
         "rocznego obliczenia podatku liczą się, gdy podatek z niego wynikający jest należny). "
         "Przed złożeniem zeznania porównaj wpisy z dokumentami płatnika.",
     ]

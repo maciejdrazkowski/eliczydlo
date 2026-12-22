@@ -211,6 +211,22 @@ def zapisz(
         )
 
     with transakcja(conn):
+        # Drugi wpis tego samego płatnika, rodzaju i źródła za ten rok zsumowałby dochód dwa razy
+        # w `skladnik_skali` i w PIT-37. Korekta informacji zastępuje starą, więc program odmawia
+        # i każe usunąć starą, zamiast zgadywać, który wpis jest aktualny.
+        duplikat = conn.execute(
+            "SELECT id FROM informacja_pit WHERE rok = ? AND platnik_nip = ? "
+            "AND rodzaj_informacji = ? AND zrodlo = ?",
+            (rok, nip, rodzaj_informacji, zrodlo),
+        ).fetchone()
+        if duplikat is not None:
+            raise NieprawidloweDaneError(
+                f"Za {rok} jest już informacja {rodzaj_informacji} od płatnika {nip} "
+                f"w źródle „{NAZWY_ZRODEL[zrodlo]}” (nr {duplikat[0]}). Drugi taki wpis "
+                "zsumowałby dochód dwa razy. Jeśli to korekta, usuń starą informację "
+                f"(`pit37 informacja-usun --id {duplikat[0]}`) i wpisz nową.",
+                kod="podatki.pit37_informacja",
+            )
         kursor = conn.execute(
             "INSERT INTO informacja_pit (rok, rodzaj_informacji, platnik_nazwa, "
             "platnik_nip, zrodlo, przychod, koszty_uzyskania, dochod, zaliczka, "

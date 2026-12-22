@@ -100,7 +100,9 @@ def test_zestawienie_sumuje_per_zrodlo(cfg, conn):
         zaliczka_tekst="120,00",
         skladki_tekst="0",
     )
-    _dodaj(cfg, conn, przychod_tekst="1 000,00", koszty_tekst="250,00",
+    # Drugi pracodawca w tym samym źródle: inny NIP, więc to nie powtórzenie tej samej informacji.
+    _dodaj(cfg, conn, platnik_nazwa="Drugi pracodawca", platnik_nip="2222222222",
+           przychod_tekst="1 000,00", koszty_tekst="250,00",
            dochod_tekst="750,00", zaliczka_tekst="50,00", skladki_tekst="137,10")
     # Inny rok nie wchodzi.
     _dodaj(cfg, conn, rok=2025)
@@ -443,3 +445,22 @@ def test_cli_spolka_dostaje_odmowe(dwa_podmioty_jdg_i_spolka, capsys):
     )
     assert kod == 1
     assert "BŁĄD" in capsys.readouterr().out
+
+
+def test_drugi_taki_sam_wpis_odmawia_i_nie_dubluje_dochodu(cfg, conn):
+    """Drugi PIT-11 od tego samego płatnika, w tym samym źródle, za ten sam rok zsumowałby dochód
+    dwa razy. Ręcznie: pierwszy wpis dochód 57 000,00 zł; drugi odmowa, zestawienie 57 000,00 zł
+    (nie 114 000,00 zł). Po usunięciu starego wpisu (korekta) nowy przechodzi."""
+    id_pierwszego = _dodaj(cfg, conn)
+    with pytest.raises(NieprawidloweDaneError, match="już informacja PIT-11") as blad:
+        _dodaj(
+            cfg, conn, przychod_tekst="1 000,00", koszty_tekst="250,00", dochod_tekst="750,00",
+            zaliczka_tekst="50,00", skladki_tekst="137,10",
+        )
+    assert f"nr {id_pierwszego})" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM informacja_pit").fetchone()[0] == 1
+    assert uslugi_pit37.zestawienie(cfg, conn, 2026, dzisiaj=_DZIS).razem_dochody == Decimal("57000.00")
+
+    pit37.usun(conn, id_pierwszego)
+    _dodaj(cfg, conn)
+    assert uslugi_pit37.zestawienie(cfg, conn, 2026, dzisiaj=_DZIS).razem_dochody == Decimal("57000.00")
