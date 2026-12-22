@@ -109,8 +109,9 @@ def test_cli_pit11_wniosek_zapisuje_date_i_podaje_termin(tmp_path: Path, capsys,
     assert [tuple(w) for w in wiersze] == [(2026, "2026-11-20")]
 
 
-def test_cli_pit11_wniosek_po_koncu_roku_to_odmowa_bez_wiersza(tmp_path: Path, capsys, monkeypatch) -> None:
-    # Wniosek z 3.03.2027 za 2026: 14 dni z art. 39 ust. 2 nie wyznacza terminu za rok, który się skończył.
+def test_cli_pit11_wniosek_z_przyszlosci_to_odmowa_bez_wiersza(tmp_path: Path, capsys, monkeypatch) -> None:
+    # Wniosek z 2099 r. jest z przyszłości niezależnie od daty uruchomienia: odmowa bez wiersza. Po końcu roku
+    # wniosek jest przyjmowany (art. 39 ust. 2), więc odmowa wynika wyłącznie z daty z przyszłości.
     _config_jdg(tmp_path)
     _zasiej_jdg(tmp_path, z_adresem=False)
     monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_PRACOWNIK + "\n"))
@@ -118,14 +119,13 @@ def test_cli_pit11_wniosek_po_koncu_roku_to_odmowa_bez_wiersza(tmp_path: Path, c
     kod = main(
         [
             "--config", str(tmp_path / "config.toml"), "place", "pit11-wniosek",
-            "--rok", "2026", "--data", "2027-03-03",
+            "--rok", "2026", "--data", "2099-03-03",
         ]
     )
 
     wyjscie = capsys.readouterr().out
     assert kod == 1, wyjscie
     assert "ODMOWA" in wyjscie
-    assert "17.03.2027" not in wyjscie
     conn = db.polacz(tmp_path / "dane" / "k.db")
     try:
         liczba = conn.execute("SELECT COUNT(*) FROM wniosek_pit11").fetchone()[0]

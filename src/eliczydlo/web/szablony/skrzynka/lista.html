@@ -91,6 +91,13 @@
   {% if przeksztalcenie.data %}
   <p>Wpis do KRS: {{ przeksztalcenie.data }}. Z tej daty wynika:</p>
   <ul>{% for zdanie in przeksztalcenie.konsekwencje %}<li>{{ zdanie }}</li>{% endfor %}</ul>
+  <form method="post" action="/skrzynka/przeksztalcenie/korekta" class="przeksztalcenie-korekta">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ przeksztalcenie.token_korekty }}">
+    <label>Poprawna data wpisu do KRS (błędny wpis zostaje w dzienniku) <input type="date" name="data" required></label>
+    <label>Aby potwierdzić, wpisz: <code>{{ przeksztalcenie.fraza_korekty }}</code> <input type="text" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <button class="przycisk" type="submit">Popraw datę wpisu</button>
+  </form>
   {% else %}
   <p>Brak wpisu przekształcenia w bazie. Zapis daty wpisuje ją do dziennika zdarzeń; od tej daty księgi prowadzi spółka.</p>
   <form method="post" action="/skrzynka/przeksztalcenie/data" class="formularz-zdarzenia">

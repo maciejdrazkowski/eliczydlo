@@ -1053,7 +1053,7 @@ def zastosuj_zwolnienie(conn: sqlite3.Connection, dane: DaneFaktury, numer: str)
             "`sme kurs-waluty` i wystaw fakturę ponownie.",
             kod="sme.brak_kursu_ebc_waluty",
         )
-    netto = podsumuj_pozycje(dane.pozycje, dzien).netto
+    netto = podsumuj_pozycje(dane.pozycje, dzien, nabywca_podatnik=dane.nabywca.czy_podatnik).netto
     wartosc = _eur(conn, numer=numer, dzien=dzien, waluta=dane.waluta, netto=netto)
     przed = _suma(s for s in _rok(conn, dzien.year) if s.dzien <= dzien)
     if przed + wartosc > limit:

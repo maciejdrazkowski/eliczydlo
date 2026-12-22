@@ -544,14 +544,16 @@ def zloz_i_zapisz(
     plik_p12 = sekrety.sciezka_sekretu(cfg, nazwa_pliku_p12(srodowisko, typ))
     sciezka_klucza = _sciezka_klucza_oczekujacego(cfg, srodowisko, typ)
     klucz: EllipticCurvePrivateKey
+    # Plik .p12 sprawdzany przed siecią w obu gałęziach: kontynuacja zapisuje ten sam plik, więc bez
+    # sprawdzenia nadpisałaby sekret, który pojawił się w międzyczasie (np. wgrany z aplikacji).
+    if plik_p12.exists():
+        raise KsefError(
+            f"{plik_p12} już istnieje. Program nie nadpisuje sekretów — "
+            "przenieś albo usuń stary plik i uruchom ponownie.",
+            kod="ksef.certyfikat_plik_istnieje",
+        )
     if numer_referencyjny is None:
         sprawdz_nazwe_wlasna(nazwa)
-        if plik_p12.exists():
-            raise KsefError(
-                f"{plik_p12} już istnieje. Program nie nadpisuje sekretów — "
-                "przenieś albo usuń stary plik i uruchom ponownie.",
-                kod="ksef.certyfikat_plik_istnieje",
-            )
         if sciezka_klucza.exists():
             # Poprzedni wniosek czeka na wystawienie (przerwany bieg). Nowy wniosek nadpisałby jego klucz
             # i zużył kolejny limit, więc odmowa przed siecią.

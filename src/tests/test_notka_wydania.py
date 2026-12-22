@@ -222,3 +222,12 @@ def test_skrypt_z_wiersza_polecen_drukuje_notke(tmp_path: Path) -> None:
 
     assert wynik.returncode == 0, wynik.stderr
     assert wynik.stdout == notka.zloz_notke(PRZYKLAD, "v0.2.0", SHA)
+
+
+def test_wersja_pyproject_zgadza_sie_z_wersja_programu() -> None:
+    # Wersja jest zapisana dwa razy: w pyproject (instalator, tag, paczka Linuksa) i jako `__version__`
+    # (`--version`, O programie, aktualizacje, pliki KEDU ZUS). Rozjazd to program raportujący starą wersję
+    # po wydaniu nowej, więc test go odmawia (C270#5).
+    from eliczydlo import __version__
+
+    assert notka.wersja_z_pyproject(PYPROJECT.read_text(encoding="utf-8")) == __version__
