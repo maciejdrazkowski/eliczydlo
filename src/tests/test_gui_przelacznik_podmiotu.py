@@ -538,3 +538,42 @@ def test_przycisk_dodaj_podmiot_jest_czynny_i_pokazuje_procedure(
     okno = zapadka_okien_bledu.statyczne[0]
     assert "eliczydlo podmiot zaloz" in okno.tekst
     assert "--nip" in okno.tekst
+
+
+def test_polecenie_z_procedury_podmiotu_przechodzi_parser_cli(monkeypatch):
+    """Wklejone z okna polecenie po podstawieniu wartości ma przejść parser CLI z kompletą opcji.
+
+    Sprawdza sam tekst, nie tylko obecność `--nip`: bez `--forma` polecenie dociera do adaptera
+    z `forma=None` i odmawia (`inicjacja.forma_prawna_brak`). Podstawione wartości: katalog /tmp/nowa,
+    NIP 1122003017 (suma kontrolna poprawna), nazwa "Firma Testowa", forma jdg, data 2026-01-01."""
+    import shlex
+
+    from eliczydlo import __main__ as cli
+    from eliczydlo.gui.screens import centrum_podmioty
+
+    linia = next(
+        wiersz.strip()
+        for wiersz in centrum_podmioty._PROCEDURA_DODAJ_PODMIOT.splitlines()
+        if wiersz.strip().startswith("eliczydlo podmiot zaloz")
+    )
+    podstawione = (
+        linia.replace("<pusty katalog>", "/tmp/nowa")
+        .replace("<NIP>", "1122003017")
+        .replace('"<nazwa firmy>"', '"Firma Testowa"')
+        .replace("<jdg|sp_zoo|sp_cywilna>", "jdg")
+        .replace("RRRR-MM-DD", "2026-01-01")
+    )
+    assert "<" not in podstawione
+
+    przechwycone: list[object] = []
+    monkeypatch.setattr(cli, "_polecenie_podmiot_zaloz", lambda args: przechwycone.append(args) or 0)
+    assert cli._uruchom(shlex.split(podstawione)[1:]) == 0
+
+    args = przechwycone[0]
+    assert (args.katalog, args.nip, args.nazwa, args.forma, args.data_rozpoczecia) == (
+        "/tmp/nowa",
+        "1122003017",
+        "Firma Testowa",
+        "jdg",
+        "2026-01-01",
+    )
