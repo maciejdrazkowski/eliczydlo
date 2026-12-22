@@ -14,10 +14,13 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from datetime import date
+from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QMessageBox, QWidget
 
 from eliczydlo.core.config import Konfiguracja
@@ -95,6 +98,31 @@ def _pytania(monkeypatch, odpowiedzi) -> list[str]:
 
     monkeypatch.setattr(QMessageBox, "question", pytanie)
     return zadane
+
+
+def _potwierdzenia_nieodwracalne(monkeypatch, odpowiedzi) -> list[tuple[str, str]]:
+    """Podmienia `potwierdz_nieodwracalne` (czerwone potwierdzenie wysyłki do KSeF):
+    zwraca (tytuł, skutki) każdego pytania, a odpowiedzi to kolejka `True`/`False`."""
+    zadane: list[tuple[str, str]] = []
+    kolejka = list(odpowiedzi)
+
+    def potwierdzenie(_rodzic, tytul, **kwargs):
+        zadane.append((tytul, kwargs.get("skutki", "")))
+        return kolejka.pop(0)
+
+    monkeypatch.setattr(okno_planow, "potwierdz_nieodwracalne", potwierdzenie)
+    return zadane
+
+
+def _podglad(ostrzezenie: str | None) -> SimpleNamespace:
+    """Podgląd jak z adaptera z sumami `Decimal`. Ręcznie: 2 × 500,00 zł netto = 1000,00,
+    VAT 23 % = 230,00, brutto 1230,00."""
+    return SimpleNamespace(
+        ostrzezenie_9a=ostrzezenie,
+        netto=Decimal("1000.00"),
+        vat=Decimal("230.00"),
+        brutto=Decimal("1230.00"),
+    )
 
 
 def _plan(**zmiany) -> SimpleNamespace:
@@ -178,12 +206,14 @@ def test_art_9a_bez_zgody_nie_zleca_wystawienia(dialog, zlecenia, monkeypatch):
 def test_art_9a_ze_zgoda_zleca_wystawienie_z_potwierdzeniem_i_data_sprzedazy(
     dialog, zlecenia, monkeypatch
 ):
-    pytania = _pytania(monkeypatch, [TAK, TAK])
+    pytania = _pytania(monkeypatch, [TAK])
+    potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [True])
     dialog._oczekujace_wystawienie = (_plan(), None, date(2026, 7, 3))
 
-    dialog._dokoncz_wystawienie(SimpleNamespace(ostrzezenie_9a="Nabywca jest na liście pracodawców."))
+    dialog._dokoncz_wystawienie(_podglad("Nabywca jest na liście pracodawców."))
 
-    assert len(pytania) == 2
+    assert pytania == ["Art. 9a: kontrahent z listy pracodawców"]
+    assert len(potwierdzenia) == 1
     (id_polecenia, _funkcja, _args, kwargs) = zlecenia[0]
     assert id_polecenia == "plany_faktur_wystaw"
     assert kwargs["plan_id"] == 1
@@ -192,13 +222,40 @@ def test_art_9a_ze_zgoda_zleca_wystawienie_z_potwierdzeniem_i_data_sprzedazy(
 
 
 def test_plan_bez_ostrzezenia_9a_nie_pyta_o_9a(dialog, zlecenia, monkeypatch):
-    pytania = _pytania(monkeypatch, [TAK])
+    pytania = _pytania(monkeypatch, [])
+    potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [True])
     dialog._oczekujace_wystawienie = (_plan(), None, None)
 
-    dialog._dokoncz_wystawienie(SimpleNamespace(ostrzezenie_9a=None))
+    dialog._dokoncz_wystawienie(_podglad(None))
 
-    assert pytania == ["Wystawić fakturę z planu?"]
+    assert pytania == []
+    assert len(potwierdzenia) == 1
     assert zlecenia[0][3]["potwierdzono_9a"] is False
+
+
+def test_wysylka_pokazuje_w_potwierdzeniu_sumy_i_daty_z_faktury(dialog, zlecenia, monkeypatch):
+    """Potwierdzenie wysyłki niesie sumy z podglądu i daty, które pójdą na fakturę.
+    Ręcznie: 2 × 500,00 zł netto = 1000,00; VAT 23 % = 230,00; brutto 1230,00.
+    Data wystawienia nadpisana na 2026-07-03, sprzedaż na 2026-07-02."""
+    pytania = _pytania(monkeypatch, [])
+    potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [True])
+    dialog._oczekujace_wystawienie = (_plan(), date(2026, 7, 3), date(2026, 7, 2))
+    podglad = SimpleNamespace(
+        ostrzezenie_9a=None,
+        netto=Decimal("1000.00"),
+        vat=Decimal("230.00"),
+        brutto=Decimal("1230.00"),
+    )
+
+    dialog._dokoncz_wystawienie(podglad)
+
+    assert pytania == []
+    assert len(potwierdzenia) == 1
+    tytul, skutki = potwierdzenia[0]
+    assert tytul == "Wystawić fakturę z planu i wysłać do KSeF?"
+    assert "Data wystawienia: 2026-07-03, data sprzedaży: 2026-07-02." in skutki
+    assert "Netto 1000,00 zł, VAT 230,00 zł, brutto 1230,00 zł." in skutki
+    assert zlecenia[0][3]["data_wystawienia_nadpisana"] == date(2026, 7, 3)
 
 
 def test_zalegle_terminy_bez_zgody_nie_zleca_planow(dialog, zlecenia, monkeypatch):
@@ -268,3 +325,215 @@ def test_wznow_bez_zgody_nic_nie_zleca(dialog, zlecenia, monkeypatch):
     dialog._wznow()
 
     assert zlecenia == []
+
+
+def test_odmowa_na_pytaniu_o_wysylke_bez_art_9a_nie_zleca_wystawienia(dialog, zlecenia, monkeypatch):
+    """Plan bez ostrzeżenia art. 9a: jedyna zgoda przed KSeF to pytanie o wysyłkę.
+    Odmowa na nim nie zleca nic, mimo że okno już wie, że plan jest czysty."""
+    pytania = _pytania(monkeypatch, [])
+    potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [False])
+    dialog._oczekujace_wystawienie = (_plan(), None, None)
+
+    dialog._dokoncz_wystawienie(_podglad(None))
+
+    assert pytania == []
+    assert len(potwierdzenia) == 1
+    assert zlecenia == []
+
+
+def test_odmowa_na_pytaniu_o_wysylke_po_zgodzie_na_9a_nie_zleca_wystawienia(
+    dialog, zlecenia, monkeypatch
+):
+    """Zgoda na art. 9a nie zastępuje ostatniej zgody: odmowa przy wysyłce też nic nie zleca."""
+    pytania = _pytania(monkeypatch, [TAK])
+    potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [False])
+    dialog._oczekujace_wystawienie = (_plan(), None, None)
+
+    dialog._dokoncz_wystawienie(_podglad("Nabywca jest na liście pracodawców."))
+
+    assert len(pytania) == 1
+    assert len(potwierdzenia) == 1
+    assert zlecenia == []
+
+
+def test_wystawienie_zleca_srodowisko_z_paska_i_pokazuje_je_w_potwierdzeniu(
+    dialog, zlecenia, monkeypatch
+):
+    """Zlecenie niesie środowisko z paska (`StanAplikacji`), nie na sztywno. Sesja
+    z `srodowisko_tylko_w_sesji` omija QSettings, więc wynik nie zależy od maszyny."""
+    dialog._stan = StanAplikacji(
+        rok_domyslny=2026, srodowisko_domyslne="test", srodowisko_tylko_w_sesji=True
+    )
+    _pytania(monkeypatch, [])
+    potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [True])
+    dialog._oczekujace_wystawienie = (_plan(), None, None)
+
+    dialog._dokoncz_wystawienie(_podglad(None))
+
+    assert zlecenia[0][3]["srodowisko"] == "test"
+    assert "w środowisku TEST" in potwierdzenia[0][1]
+
+
+def _plan_wsteczny() -> SimpleNamespace:
+    """Plan z datą wystawienia i sprzedaży wczorajszą, czyli inną niż dzisiejsza."""
+    wczoraj = (date.today() - timedelta(days=1)).isoformat()
+    return _plan(
+        pola={
+            "nabywca_nazwa": "Najemca Sp. z o.o.",
+            "data_wystawienia": wczoraj,
+            "data_sprzedazy": wczoraj,
+        }
+    )
+
+
+def test_plan_wsteczny_anulowana_data_nic_nie_zleca(dialog, zlecenia, monkeypatch):
+    dialog._zaznaczony_plan = lambda: _plan_wsteczny()
+    monkeypatch.setattr(okno_planow.QInputDialog, "getText", lambda *a, **k: ("", False))
+
+    dialog._wystaw()
+
+    assert zlecenia == []
+    assert dialog._oczekujace_wystawienie is None
+
+
+def test_plan_wsteczny_zla_data_nic_nie_zleca(dialog, zlecenia, monkeypatch):
+    dialog._zaznaczony_plan = lambda: _plan_wsteczny()
+    monkeypatch.setattr(okno_planow.QInputDialog, "getText", lambda *a, **k: ("2026-02-30", True))
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[1]))
+
+    dialog._wystaw()
+
+    assert ostrzezenia == ["Zła data"]
+    assert zlecenia == []
+
+
+def test_plan_wsteczny_jawna_data_trafia_do_zlecenia(dialog, zlecenia, monkeypatch):
+    """Jawna data wystawienia wchodzi do zlecenia jako `data_wystawienia_nadpisana`,
+    a data sprzedaży zostaje pusta, bo pole sprzedaży jest puste."""
+    dialog._zaznaczony_plan = lambda: _plan_wsteczny()
+    nadpisana = date.today() - timedelta(days=2)
+    monkeypatch.setattr(
+        okno_planow.QInputDialog, "getText", lambda *a, **k: (nadpisana.isoformat(), True)
+    )
+    dialog._wystaw()
+    _pytania(monkeypatch, [])
+    _potwierdzenia_nieodwracalne(monkeypatch, [True])
+
+    dialog._dokoncz_wystawienie(_podglad(None))
+
+    assert [z[0] for z in zlecenia] == ["plany_faktur_przed_wystawieniem", "plany_faktur_wystaw"]
+    assert zlecenia[1][3]["data_wystawienia_nadpisana"] == nadpisana
+    assert zlecenia[1][3]["data_sprzedazy_nadpisana"] is None
+
+
+def test_przycisk_plany_cykliczne_zaczyna_od_zaleglych_terminow(dialog, zlecenia):
+    """Klik „Przygotuj plany cykliczne” najpierw czyta zaległe terminy i nie zapisuje planów:
+    jedyne zlecenie to `plany_faktur_zalegle` z dniem 2026-07-31 wpisanym w polu."""
+    dialog._pole_do_dnia.setText("2026-07-31")
+
+    dialog._przycisk_cykliczne.click()
+
+    assert [z[0] for z in zlecenia] == ["plany_faktur_zalegle"]
+    assert zlecenia[0][3]["do_dnia"] == date(2026, 7, 31)
+
+
+def test_zamkniecie_w_trakcie_wysylki_jest_zablokowane(dialog):
+    """Wysyłka czeka na odpowiedź wątku: Zamknij, Esc i zamknięcie okna nie kończą dialogu.
+    Po odpowiedzi (`_ustaw_zajety(False)`) okno znowu zamyka się normalnie."""
+    zamkniecia: list[int] = []
+    dialog.finished.connect(lambda kod: zamkniecia.append(kod))
+    dialog._ustaw_zajety(True, "Wystawianie faktury z planu nr 1…")
+
+    dialog.reject()
+    zdarzenie = QCloseEvent()
+    dialog.closeEvent(zdarzenie)
+
+    assert zamkniecia == []
+    assert not zdarzenie.isAccepted()
+    assert not dialog._przycisk_zamknij.isEnabled()
+
+    dialog._ustaw_zajety(False)
+    dialog.reject()
+
+    assert zamkniecia == [0]
+
+
+def test_odrzucenie_planu_cyklicznego_pyta_i_bez_zgody_nic_nie_zleca(dialog, zlecenia, monkeypatch):
+    """Odrzucenie planu cyklicznego jest nieodwracalne: pytanie niesie numer, nabywcę
+    i informację, że termin nie wróci. Bez zgody zlecenie nie idzie."""
+    plan = _plan(id=5, zrodlo="cykliczna", szablon_id=2, termin=date(2026, 7, 31))
+    dialog._zaznaczony_plan = lambda: plan
+    potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [False])
+
+    dialog._odrzuc()
+
+    assert zlecenia == []
+    tytul, skutki = potwierdzenia[0]
+    assert tytul == "Odrzucić plan?"
+    assert "Plan nr 5" in skutki
+    assert "Najemca Sp. z o.o." in skutki
+    assert "Odrzucony termin nie wróci" in skutki
+
+
+def test_odrzucenie_planu_po_zgodzie_zleca_porzucenie_po_id(dialog, zlecenia, monkeypatch):
+    plan = _plan(id=5, zrodlo="podobna")
+    dialog._zaznaczony_plan = lambda: plan
+    _potwierdzenia_nieodwracalne(monkeypatch, [True])
+
+    dialog._odrzuc()
+
+    assert [z[0] for z in zlecenia] == ["plany_faktur_odrzuc"]
+    assert zlecenia[0][2] == (5,)
+
+
+def test_odswiezenie_listy_zachowuje_zaznaczenie_po_id_planu(dialog):
+    """Zaznaczony był plan nr 5 (wiersz 0). Po odświeżeniu wiersz 0 zajmuje nowy plan nr 6,
+    a zaznaczenie wraca do planu nr 5 w wierszu 1."""
+    dialog._ustaw_wiersze([_plan(id=5), _plan(id=7)])
+    dialog._tabela.selectRow(0)
+
+    dialog._ustaw_wiersze([_plan(id=6), _plan(id=5)])
+
+    assert dialog._zaznaczony_plan().id == 5
+
+
+def test_zerwana_wysylka_odswieza_liste_i_mowi_nie_wiadomo(dialog, zlecenia, monkeypatch):
+    """Zerwane połączenie po wysyłce: plan może być w stanie `wystawiana`, więc lista się odwieża,
+    sygnał idzie jak po sukcesie, a zdanie mówi, że NIE WIADOMO, czy KSeF przyjął fakturę.
+    Zwykły błąd domenowy idzie dalej do `pokaz_blad_domenowy`."""
+    monkeypatch.setattr(dialog._kontekst, "przyjmij", lambda _id: True)
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[2]))
+    bledy_domenowe: list[BaseException] = []
+    monkeypatch.setattr(
+        okno_planow, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy_domenowe.append(wyjatek)
+    )
+    emitowane: list[int] = []
+    dialog.plan_rozstrzygniety.connect(lambda: emitowane.append(1))
+
+    dialog._blad("plany_faktur_wystaw", httpx.ConnectError("zerwane"))
+
+    assert bledy_domenowe == []
+    assert len(ostrzezenia) == 1
+    assert "NIE WIADOMO, czy faktura została przyjęta" in ostrzezenia[0]
+    assert "Nie wystawiaj tego planu drugi raz" in ostrzezenia[0]
+    assert emitowane == [1]
+    assert [z[0] for z in zlecenia] == ["plany_faktur_lista"]
+
+
+def test_blad_domenowy_wznowienia_odswieza_liste_i_pokazuje_komunikat(dialog, zlecenia, monkeypatch):
+    monkeypatch.setattr(dialog._kontekst, "przyjmij", lambda _id: True)
+    bledy_domenowe: list[BaseException] = []
+    monkeypatch.setattr(
+        okno_planow, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy_domenowe.append(wyjatek)
+    )
+    emitowane: list[int] = []
+    dialog.plan_rozstrzygniety.connect(lambda: emitowane.append(1))
+    odmowa = RuntimeError("KSeF odmówił wznowienia")
+
+    dialog._blad("plany_faktur_wznow", odmowa)
+
+    assert bledy_domenowe == [odmowa]
+    assert emitowane == [1]
+    assert [z[0] for z in zlecenia] == ["plany_faktur_lista"]

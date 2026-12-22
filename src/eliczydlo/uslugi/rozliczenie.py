@@ -80,6 +80,7 @@ Import `uslugi.kpir` jest tu świadomie NIEOBECNY, mimo że kusi
 from __future__ import annotations
 
 import calendar
+import re
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date
@@ -2729,6 +2730,21 @@ class ZobowiazanieDoZaplaty:
     powod_braku_kwoty: str = ""
     #: Dopisek do nieopłaconej pozycji (np. nadpłata PIT-4 z wpłaty sprzed poprawki), `""`, gdy go nie ma.
     uwaga: str = ""
+    #: `True`, gdy `kwota` jest już resztą po wpłatach (zaliczka CIT). Wtedy `zaplacono` nie wchodzi
+    #: drugi raz do `pozostalo`.
+    reszta_po_wplatach: bool = False
+
+    @property
+    def pozostalo(self) -> Decimal | None:
+        """Reszta do zapłaty po wpłatach: to, co kolumna „Kwota do zapłaty” i kod QR mają przelać.
+        `None`, gdy kwoty nie znamy. Ten sam wynik dla okna, strony i kodu QR, bo liczy go tu."""
+        if self.kwota is None:
+            return None
+        if self.reszta_po_wplatach:
+            return self.kwota
+        if self.zaplacono is None:
+            return None
+        return max(self.kwota - self.zaplacono, Decimal("0"))
 
 
 @dataclass(frozen=True)
@@ -2961,6 +2977,7 @@ def _zobowiazanie_cit(
         kwota=nalezna,
         zaplacono=wplacono,
         kwota_za_miesiac=zaliczka_cit.naleznosc_za_miesiac,
+        reszta_po_wplatach=True,
     )
 
 
@@ -3598,6 +3615,10 @@ def okres_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> bool:
     ) is not None
 
 
+#: Okres ekranu płatności: `RRRR-MM` z miesiącem 01-12. `2026-3` nie wchodzi, bo
+#: wyliczenie narastające buduje `2026-03` i nie znajduje wpisu o takim kluczu.
+_OKRES_PLATNOSCI = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+
 #: Nazwa pozycji składek społecznych właściciela JDG poza DRA: płatnik na rachunek składkowy ZUS, bez listy płac.
 NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA = "Składki społeczne właściciela"
 
@@ -3722,6 +3743,12 @@ def platnosci_miesiaca(
     zaliczki PIT-4 ani PIT-8AR, a DRA spółki bez takiej listy też nie. Kod QR, podsumowanie, prognoza i zaległości biorą je z
     tej samej funkcji albo z tych samych reguł (`uslugi.zus.dra_za_okres`,
     `terminarz.model.termin_pit4`)."""
+    # Odmowa przed wszystkim: okno, strona i CLI wołają tę funkcję, więc mówią to samo zdanie.
+    if _OKRES_PLATNOSCI.fullmatch(okres) is None:
+        raise NieprawidloweDaneError(
+            f"Okres „{okres}” nie jest okresem RRRR-MM z miesiącem 01-12, np. 2026-03.",
+            kod="rozliczenie.okres",
+        )
     zobowiazania = _zobowiazania_miesiaca(cfg, conn, okres, dzisiaj)
     krok5 = stan_miesiaca(cfg, conn, okres).kroki[4]
     return replace(
