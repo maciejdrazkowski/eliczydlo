@@ -690,3 +690,35 @@ def test_wyliczenia_vat_z_zasiewu_ma_trzy_rozne_pola_z_recznie_policzonych_kwot(
     assert vat.podstawa_tekst == "1000,00 zł"
     assert vat.odliczenia_tekst == "230,00 zł"
     assert vat.kwota_tekst == "207,00 zł"
+
+
+def test_wyliczenia_razem_dodaje_vat_z_rejestru(cfg_conn):
+    """R170#1: `razem` kroku 4 musi dodawać VAT. Przy pustym rejestrze stałe 0 w sumie przechodzi, więc suma idzie
+    na zasiewie: PIT i składka z `dane_zaliczki`, VAT 207,00 (230,00 - 23,00, policzone ręcznie)."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = cfg_conn
+    _zasiej_sprzedaz_i_zakup_sierpnia(conn)
+    dane = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
+
+    wynik = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-08")
+
+    razem = dane.wynik.zaliczka_biezaca + dane.wynik.skladka_zdrowotna + Decimal("207.00")
+    assert wynik.razem_tekst == formatuj_kwote(razem) + " zł"
+
+
+def test_platnosci_razem_dodaje_vat_z_rejestru(cfg_conn):
+    """R170#1, krok 6: `razem` (Razem do zapłaty) i kwota VAT z rejestru 207,00 (230,00 - 23,00, ręcznie).
+    Bez DRA i składek społecznych poza DRA suma to PIT + składka zdrowotna + VAT."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = cfg_conn
+    _zasiej_sprzedaz_i_zakup_sierpnia(conn)
+    dane = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
+
+    wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
+    pit, skladka, vat = wynik.pozycje
+
+    assert vat.kwota_tekst == "207,00 zł"
+    razem = dane.wynik.zaliczka_biezaca + dane.wynik.skladka_zdrowotna + Decimal("207.00")
+    assert wynik.razem_tekst == formatuj_kwote(razem) + " zł"
