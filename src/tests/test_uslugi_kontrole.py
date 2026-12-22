@@ -601,6 +601,58 @@ def test_profil_cit_wygasajacy_w_pol_roku_daje_brak_pokrycia(conn: sqlite3.Conne
 # --- przełożenie na pozycje skrzynki -----------------------------------------
 
 
+def test_status_malego_z_roku_poprzedniego_nie_pokrywa_roku_nastepnego(conn: sqlite3.Connection):
+    """Kartoteka od 2026-01-01 ze statusem małego podatnika jest kompletna, ale status nie jest
+    potwierdzony na 2027: program nie wie, czy spółka nadal mieści się w progu. Kontrola pokazuje
+    pierwszy dzień roku, w którym status z poprzedniego roku przestaje wystarczać."""
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+
+    pokrywa, powod = kontrole.profil_cit_pokrywa_rok(conn, rok=2027)
+
+    assert pokrywa is False
+    assert powod == "status „mały podatnik” z kartoteki od 2026-01-01 nie jest potwierdzony na rok 2027"
+
+
+def test_status_potwierdzony_nowa_kartoteka_na_rok_pokrywa_rok(conn: sqlite3.Connection):
+    """Ten sam status, ale zapisany od 2027-01-01: kartoteka z 2026 zamyka się dzień wcześniej,
+    a nowa potwierdza status na 2027, więc rok jest pokryty."""
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2026 wg sprawozdania",
+    )
+
+    assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)
+
+
+def test_pozostaly_nie_wymaga_potwierdzenia_na_rok(conn: sqlite3.Connection):
+    """Status poza 9% (pozostały) nie zależy od roku, więc kartoteka z 2026 pokrywa 2027."""
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        status_podatnika="pozostaly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="społka poza progiem",
+    )
+
+    assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)
+
+
 def _identyfikatory(wynik: skrzynka.Skrzynka) -> set[str]:
     return {p.identyfikator for p in wynik.pozycje}
 

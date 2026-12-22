@@ -56,7 +56,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
 | Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali; bez profilu podatkowego pozycja „Zablokowane” |
 | Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | miesiąc pierwszego przychodu z ksiąg wyznacza termin oświadczenia o formie (art. 9a ust. 2 ustawy o PIT: 20. dzień miesiąca następnego, pierwszy przychód w grudniu — koniec roku) |
-| CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego |
+| CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego albo status małego podatnika lub rozpoczynającego nie jest potwierdzony na ten rok |
 | Kalendarz publikacji | `uslugi.monitoring.braki` | roczna publikacja przepisowa (minimalne wynagrodzenie, obwieszczenie o kwocie zdrowotnej) nie nadeszła, a rejestr reguł nie zna jej wartości: od 1 grudnia ostrzeżenie, po oknie brak; pozycja znika po regule w rejestrze albo po potwierdzeniu przeglądu, które działa do dnia odmowy; tylko tor osoby fizycznej (rozstrzyga usługa) |
 
 Awaria JEDNEGO źródła nie gasi skrzynki — każde jest w osobnym
@@ -5407,7 +5407,8 @@ def _pozycje_profilu_cit(
     przyjmuje go od człowieka, bo próg z art. 4a pkt 10 ustawy o CIT
     jest w euro i przeliczany kursem NBP z października, którego program
     nie pobiera (ta sama decyzja, co brak limitu w rejestrze reguł).
-    Kontrola pyta więc tylko o kompletność kartoteki na rok następny."""
+    Kontrola pyta o kompletność kartoteki na rok następny i o potwierdzenie statusu na ten rok:
+    status z poprzedniego roku nie wystarcza (`uslugi.kontrole.profil_cit_pokrywa_rok`)."""
     if dzisiaj.month != 12:
         return ()
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):

@@ -416,8 +416,11 @@ def profil_cit_pokrywa_rok(
     przeliczanych po średnim kursie NBP z pierwszego dnia roboczego
     października poprzedniego roku podatkowego, w zaokrągleniu do
     1000 zł) jest w euro, a przychodu za rok poprzedni ta baza nie musi
-    znać (księgi mogły być prowadzone gdzie indziej). Kontrola pyta więc
-    tylko o kompletność kartoteki, nie o prawdziwość statusu.
+    znać (księgi mogły być prowadzone gdzie indziej). Kontrola więc nie
+    sprawdza prawdziwości statusu. Pyta o dwie rzeczy: czy kartoteka jest
+    kompletna i czy status małego podatnika albo rozpoczynającego jest
+    potwierdzony na ten rok (`ProfilCit.status_potwierdzony_na`). Kartoteka
+    założona w roku poprzednim nie wystarcza.
 
     Sprawdzany jest każdy pierwszy dzień miesiąca ORAZ 31 grudnia. Luka
     w środku roku jest osiągalna ręczną edycją bazy (serwis `cit profil
@@ -426,14 +429,28 @@ def profil_cit_pokrywa_rok(
     zdanie skrzynki dokłada ją samo."""
     for miesiac in range(1, 13):
         dzien = date(rok, miesiac, 1)
-        if podatki_cit.profil_lub_brak(conn, dzien) is None:
+        karta = podatki_cit.profil_lub_brak(conn, dzien)
+        if karta is None:
             return False, (
                 f"brak kartoteki obowiązującej od {dzien.day} "
                 f"{MIESIAC_DOPELNIK[dzien.month - 1]} {rok}"
             )
-    if podatki_cit.profil_lub_brak(conn, date(rok, 12, 31)) is None:
+        if not karta.status_potwierdzony_na(dzien):
+            return False, _powod_statusu(karta, rok)
+    karta = podatki_cit.profil_lub_brak(conn, date(rok, 12, 31))
+    if karta is None:
         return False, (
             f"brak kartoteki obowiązującej 31 grudnia {rok} — obecna kończy "
             "się w ciągu roku"
         )
+    if not karta.status_potwierdzony_na(date(rok, 12, 31)):
+        return False, _powod_statusu(karta, rok)
     return True, None
+
+
+def _powod_statusu(karta: podatki_cit.ProfilCit, rok: int) -> str:
+    nazwa = podatki_cit.NAZWY_STATUSU_OBNIZONEJ_STAWKI[karta.status_podatnika]
+    return (
+        f"status „{nazwa}” z kartoteki od {karta.obowiazuje_od.isoformat()} "
+        f"nie jest potwierdzony na rok {rok}"
+    )

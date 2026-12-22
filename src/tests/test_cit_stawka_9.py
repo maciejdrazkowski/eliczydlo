@@ -108,6 +108,18 @@ def test_potwierdzony_maly_podatnik_ma_9_procent_w_zaliczce(spolka):
     assert zaliczka.stawka == Decimal("0.09")
 
 
+def test_status_z_roku_poprzedniego_nie_daje_9_procent_w_zaliczce(spolka):
+    """Scenariusz z uwagi C184#3: kartoteka od 2026-01-01 ze statusem małego podatnika, a okres 2027
+    potwierdzony bez pytania o status. Zaliczka za marzec 2027 nie idzie 9%, bo status nie jest
+    potwierdzony na 2027 (program nie zgaduje). Kod odmowy: podatki.cit_status_niepotwierdzony_na_rok."""
+    cfg, conn, okres_id, _ = spolka
+    conn.execute("UPDATE profil_cit SET obowiazuje_od = '2026-01-01'")
+    conn.commit()
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
+    assert blad.value.kod == "podatki.cit_status_niepotwierdzony_na_rok"
+
+
 def test_wylaczenie_z_ust_1a_daje_19_procent(spolka):
     cfg, conn, okres_id, _ = spolka
     potwierdz_stawke_cit_testowo(conn, okres_id, ust_1a=True)
