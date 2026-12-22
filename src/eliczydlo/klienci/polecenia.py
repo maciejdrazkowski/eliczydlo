@@ -1997,6 +1997,10 @@ class PodsumowanieFaktury:
     ostrzezenie_9a: str | None
     #: Podatek państwa konsumenta (OSS, IOSS), zawarty w `brutto`.
     vat_panstwa: Decimal
+    #: Równowartość w złotych po kursie VAT (gdy waluta nie jest PLN), liczona jak w rejestrze VAT.
+    netto_pln: Decimal | None = None
+    vat_pln: Decimal | None = None
+    brutto_pln: Decimal | None = None
 
 
 def podsumuj_fakture_z_formularza(
@@ -2024,7 +2028,8 @@ def podsumuj_fakture_z_formularza(
         zbuduj_z_limitem, _ostrzezenia = uslugi_zwolnienie_vat.z_ostrzezeniami_limitu(cfg, conn, zbuduj_dane)
         zbuduj_z_limitem("(przed numeracją)")
     waluta = str(pola.get("waluta") or "PLN").strip().upper()
-    kurs = None if waluta == "PLN" else zbuduj_dane("(przed numeracją)").kurs
+    dane_waluty = None if waluta == "PLN" else zbuduj_dane("(przed numeracją)")
+    kurs = None if dane_waluty is None else dane_waluty.kurs
     sumy = podsumuj_pozycje(
         pozycje_faktury,
         date.fromisoformat(str(pola["data_sprzedazy"])),
@@ -2042,6 +2047,9 @@ def podsumuj_fakture_z_formularza(
         mpp_obowiazkowy_opis=sumy.mpp_obowiazkowy_opis,
         ostrzezenie_9a=ostrzezenie_9a,
         vat_panstwa=sumy.vat_panstwa,
+        netto_pln=None if dane_waluty is None else dane_waluty.netto_pln,
+        vat_pln=None if dane_waluty is None else dane_waluty.vat_pln,
+        brutto_pln=None if dane_waluty is None else dane_waluty.brutto_pln,
     )
 
 

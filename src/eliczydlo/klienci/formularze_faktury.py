@@ -128,7 +128,7 @@ class PolaFaktury:
     nabywca_kod_kraju: str = "PL"
     nabywca_rodzaj_id: str = "nip"
     #: Faktura do paragonu (oznaczenie FP): sprzedaż jest już w raporcie kasy, więc nie wchodzi
-    #: do sum deklaracji. Wymaga NIP nabywcy; odmowa przy `brak_id`.
+    #: do sum deklaracji. Dla nabywcy z NIP albo konsumenta (`brak_id`); nabywca zagraniczny to odmowa.
     faktura_do_paragonu: bool = False
     #: Kod państwa, w którym sprzedaż jest zwolniona w procedurze SME (art. 113b ust. 1). Pusty to
     #: zwykła faktura. Numer EX i zgodność z profilem sprawdza `uslugi.sme` przed numerem.
@@ -248,8 +248,8 @@ def _zalacznik_15(wartosc: bool | str | None, *, pozycja: int) -> bool:
 
 def _wiersz_pusty(wiersz: WierszPozycji) -> bool:
     """Wiersz formularza, którego nikt nie ruszył: bez nazwy i bez ceny
-    (puste albo zero). Ilość, jednostka i stawka mają wartości startowe,
-    więc o pustości nie rozstrzygają. Oznaczenie OSS też nie: wiersz z rodzajem
+    (puste albo zero). Ilość i jednostka mają wartości startowe, stawki VAT
+    nie ma (program jej nie zgaduje), więc o pustości nie rozstrzygają. Oznaczenie OSS też nie: wiersz z rodzajem
     sprzedaży bez nazwy i ceny to odmowa, a nie pominięcie."""
     if wiersz.nazwa.strip():
         return False

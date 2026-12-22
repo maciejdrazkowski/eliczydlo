@@ -612,16 +612,9 @@ class KreatorFakturyDialog(QDialog):
 
         combo_stawka = QComboBox()
         combo_stawka.addItems(list(STAWKI_DOPUSZCZONE))
-        # Domyślna stawka nowego wiersza to "zw" — zgodna z domyślnym
-        # trybem VAT kreatora (`_combo_tryb_vat`, "zwolniony_113") i z
-        # RZECZYWISTYM trybem firmy na dziś (`faktury.model` docstring:
-        # niezarejestrowana jako VAT czynny). Bez tego pierwszy wiersz
-        # miałby "23" (pierwszy element `STAWKI_DOPUSZCZONE`), co
-        # `DaneFaktury.__post_init__` odrzuca dla trybu zwolnionego —
-        # użytkownik musiałby zgadnąć, że trzeba zmienić stawkę zanim w
-        # ogóle wpisze nazwę pozycji.
-        if "zw" in STAWKI_DOPUSZCZONE:
-            combo_stawka.setCurrentText("zw")
+        # Brak stawki z góry: stawka VAT trafia do KSeF, a program jej nie zgaduje. Pusty wybór odmawia
+        # przy podsumowaniu (`DaneFaktury.__post_init__`), a wiersz niedotknięty jest pomijany.
+        combo_stawka.setCurrentIndex(-1)
         self._tabela_pozycji.setCellWidget(wiersz, _INDEKS_STAWKA, combo_stawka)
         self._poszerz_kolumne_stawki(combo_stawka)
 
@@ -952,9 +945,13 @@ class KreatorFakturyDialog(QDialog):
 
         try:
             waluta = self._pole_waluta.text().strip().upper() or "PLN"
-            kurs = None if waluta == "PLN" else zbuduj_dane("(przed numeracją)").kurs
+            dane_waluty = None if waluta == "PLN" else zbuduj_dane("(przed numeracją)")
+            kurs = None if dane_waluty is None else dane_waluty.kurs
             sumy = podsumuj_pozycje(
                 pozycje, _data_z_pola(self._data_sprzedazy), kurs=None if kurs is None else kurs.kurs
+            )
+            rownowartosc = (
+                None if dane_waluty is None else (dane_waluty.netto_pln, dane_waluty.vat_pln, dane_waluty.brutto_pln)
             )
         except (ValueError, PodatkiError) as e:
             QMessageBox.warning(self, "Błąd pozycji", str(e))
@@ -968,7 +965,9 @@ class KreatorFakturyDialog(QDialog):
             srodowisko,
             parent=self,
             waluta=waluta,
+            tryb_vat=self._combo_tryb_vat.currentText(),
             tryb=self._tryb_wystawienia(),
+            rownowartosc_zl=rownowartosc,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
