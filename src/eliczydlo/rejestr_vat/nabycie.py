@@ -901,16 +901,38 @@ _KOLUMNY_KRAJOWE: dict[str, tuple[str, str]] = {
 
 #: Wiersze rejestru z dostaw WDT albo eksportu (k_21 albo k_22), z dowodem wywozu. Stawki krajowe są na
 #: pozycjach faktury (`_pozycje_wywozu`), nie na wierszu.
-_SQL_WYWOZY = """
+_SELECT_WYWOZU = """
 SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.kurs_nbp AS kurs_faktury,
        f.nr_ksef AS nr_ksef_faktury, f.offline_przypadek,
        d.rodzaj AS rodzaj_dowodu, d.data_otrzymania
 FROM rejestr_vat_sprzedaz w
 LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id
 LEFT JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = w.faktura_sprzedazy_id
+"""
+
+_SQL_WYWOZY = _SELECT_WYWOZU + """
 WHERE w.okres BETWEEN ? AND ? AND (w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL)
   AND f.koryguje_fakture_id IS NULL
 ORDER BY w.faktura_sprzedazy_id
+"""
+
+#: Zwykła sprzedaż w korekcie WDT albo eksportu TypKorekty 1 (okres korekty to okres faktury pierwotnej). Jej kolumny K
+#: zostają w okresie wiersza, a kwoty wywozu z tej korekty idą z fakturą pierwotną (`wywoz_do_okresu`).
+_SQL_KOREKTY_ZWYKLEJ = _SELECT_WYWOZU + """
+WHERE w.okres = ? AND w.kasowa = 0 AND f.typ_korekty = 1
+  AND (w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL)
+ORDER BY w.faktura_sprzedazy_id
+"""
+
+#: Kwoty K (k_21, k_22) korekt TypKorekty 1 do faktury pierwotnej, łańcuchem korekt (korekta korekty też).
+_SQL_KOREKTY_WYWOZU = """
+WITH RECURSIVE lancuch(id) AS (
+    SELECT id FROM faktura_sprzedazy WHERE koryguje_fakture_id = ? AND typ_korekty = 1
+    UNION
+    SELECT f.id FROM faktura_sprzedazy f JOIN lancuch l ON f.koryguje_fakture_id = l.id
+    WHERE f.typ_korekty = 1
+)
+SELECT w.k_21, w.k_22 FROM rejestr_vat_sprzedaz w JOIN lancuch l ON l.id = w.faktura_sprzedazy_id
 """
 
 
@@ -922,6 +944,13 @@ def okres_kwartalny(conn: sqlite3.Connection, okres: str) -> bool:
 def _wywozy(conn: sqlite3.Connection, od: str, do: str) -> list[sqlite3.Row]:
     conn.row_factory = sqlite3.Row
     return conn.execute(_SQL_WYWOZY, (od, do)).fetchall()
+
+
+def _korekty_wywozu(conn: sqlite3.Connection, faktura_id: int, kolumna: str) -> Decimal:
+    """Suma kwot `kolumna` (k_21 albo k_22) korekt TypKorekty 1 do faktury pierwotnej, ze znakiem z rejestru."""
+    indeks = 0 if kolumna == "k_21" else 1
+    wiersze = conn.execute(_SQL_KOREKTY_WYWOZU, (faktura_id,)).fetchall()
+    return sum((Decimal(w[indeks]) for w in wiersze if w[indeks] is not None), Decimal("0"))
 
 
 def _rodzaj_wiersza(w: sqlite3.Row) -> RodzajDowodu:
@@ -969,19 +998,25 @@ def wywoz_do_okresu(
     wiersz tylko przez tę funkcję, bo zwykłe odczytanie pomija wiersze z k_21 albo k_22. Gdy oba
     wypadają w `okres`, idą jednym wierszem ewidencji; gdy część wywozowa idzie gdzie indziej,
     zwykła sprzedaż zostaje w miesiącu powstania obowiązku osobno.
+
+    Korekta WDT albo eksportu TypKorekty 1 nie ma własnego okresu ani stawki: jej kwota K dolicza się do faktury
+    pierwotnej przed wyznaczeniem okresu (`wykazania`) i stawki krajowej (`_kwoty_krajowe`), tak jak dowód wywozu.
+    Bez tego kwota korekty zostałaby w miesiącu korekty, a dostawa w innym, z inną stawką.
     """
     wiersze: list[tuple[sqlite3.Row, dict[str, Decimal]]] = []
     odmowy: list[str] = []
     for w in _wywozy(conn, _przesun_okres(okres, -5), okres):
         rodzaj = _rodzaj_wiersza(w)
         kolumna = "k_21" if rodzaj == "WDT" else "k_22"
+        # Korekta TypKorekty 1 idzie z dostawą: jej kwota zmienia wywóz w okresie i stawce faktury pierwotnej.
+        kwota_wywozu = Decimal(w[kolumna]) + _korekty_wywozu(conn, w["faktura_sprzedazy_id"], kolumna)
         czesc_wywozu: dict[str, Decimal] | None = None
         kwartalny = okres_kwartalny(conn, w["okres"])
         for wyk in wykazania(rodzaj, w["okres"], kwartalny=kwartalny, dowod=_dowod_z_wiersza(w, rodzaj)):
             if wyk.okres != okres:
                 continue
             if wyk.zerowa:
-                czesc_wywozu = {kolumna: Decimal(w[kolumna])}
+                czesc_wywozu = {kolumna: kwota_wywozu}
                 continue
             pozycje = _pozycje_wywozu(conn, w["faktura_sprzedazy_id"], rodzaj)
             bez_stawki = [poz for poz in pozycje if poz.stawka_krajowa is None]
@@ -992,11 +1027,15 @@ def wywoz_do_okresu(
                     f"Wpisz: {_KOMENDA_STAWKI.format(faktura=w['faktura_sprzedazy_id'])}."
                 )
                 continue
-            czesc_wywozu = _kwoty_krajowe(pozycje, Decimal(w[kolumna]))
+            czesc_wywozu = _kwoty_krajowe(pozycje, kwota_wywozu)
         # Wiersz kasowy (kasowa = 1) należy do vat_kasowy, tak jak w zwykłym odczycie JPK.
         zwykla = _zwykla_sprzedaz(w) if w["okres"] == okres and w["kasowa"] == 0 else {}
         if czesc_wywozu is not None or zwykla:
             wiersze.append((w, _scal(zwykla, czesc_wywozu or {})))
+    for korekta in conn.execute(_SQL_KOREKTY_ZWYKLEJ, (okres,)).fetchall():
+        zwykla = _zwykla_sprzedaz(korekta)
+        if zwykla:
+            wiersze.append((korekta, zwykla))
     return tuple(wiersze), tuple(odmowy)
 
 

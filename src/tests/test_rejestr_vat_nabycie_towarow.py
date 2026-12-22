@@ -1037,6 +1037,25 @@ def test_wiersz_sprzed_wyboru_prawa_odmawia_jpk_tylko_za_swoj_okres(cfg_i_baza):
     assert v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO).xml_bytes
 
 
+def test_korekta_wdt_bez_dowodu_wchodzi_za_okres_i_stawke_faktury_pierwotnej(cfg_i_baza):
+    # WDT 1000 zł z 15.09.2026 bez dowodu: wypada w listopadzie ze stawką krajową 23 % (230 zł VAT).
+    # Korekta TypKorekty 1 -400 zł ma okres wrzesień, ale idzie za fakturą pierwotną: w listopadzie zostaje
+    # 1000 - 400 = 600 zł netto i VAT 600 x 23 % = 138 zł, a we wrześniu nie ma -400 zł bez dostawy.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
+    korekta = _faktura(conn, 2, data="2026-09-20", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "-400.00"),))
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET koryguje_fakture_id = ?, typ_korekty = 1 WHERE id = ?", (faktura, korekta)
+    )
+    conn.commit()
+
+    listopad = jpk_dane.zbierz(conn, "2026-11")
+    assert listopad.k_19 == Decimal("600.00")
+    assert listopad.k_20 == Decimal("138.00")
+    assert jpk_dane.zbierz(conn, "2026-09").k_21 == Decimal("0")
+
+
 def _mieszana_eksport_i_usluga(conn) -> int:
     """Faktura PLN z 15.09.2026: eksport 0 EX 10 000,00 zł i usługa 23 % 1000,00 zł na jednym wierszu rejestru."""
     return _faktura(
