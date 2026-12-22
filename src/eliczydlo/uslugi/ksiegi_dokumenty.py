@@ -707,6 +707,13 @@ def dokoncz_dekretacje(
         wizualizacja = uslugi_faktury.odswiez_pdf_po_zatwierdzeniu(
             cfg, conn, faktura_id, slad="faktura_dokonczenie_dekretacji"
         )
+        # Odmowa PDF-u wynikiem to niedokończony zapis, tak jak wyjątek: kod wyjścia dokończenia to odnotowuje.
+        if wizualizacja.powod_odmowy is not None:
+            nie_dokonczono = (
+                wizualizacja.powod_odmowy
+                if nie_dokonczono is None
+                else f"{nie_dokonczono}\n{wizualizacja.powod_odmowy}"
+            )
 
     return WynikDokonczeniaDekretacji(
         faktura=faktura,
