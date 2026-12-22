@@ -769,6 +769,40 @@ def test_prognoza_danina_liniowa_nie_ekstrapoluje_odliczenia_ponad_limit(tmp_pat
     assert danina.prognoza_konca_roku == Decimal("11985900.00")
 
 
+def test_skladka_za_grudzien_zaplacona_w_styczniu_odlicza_sie_w_roku_zaplaty(tmp_path, conn):
+    # Składka za grudzień 2025 zapłacona 25 stycznia 2026 odlicza się w 2026 (art. 30c ust. 2 pkt 2
+    # ustawy o PIT: składka zapłacona w roku podatkowym), tak samo jak składka za luty 2026 zapłacona
+    # 20 lutego. Razem 300 + 300 = 600 zł. Tempo z zamkniętych styczeń–marzec: (300 + 300 + 0) / 3 = 200 zł.
+    # Liczenie po okresie (grudzień 2025 poza rokiem 2026) dałoby 300 zł i tempo 100 zł.
+    # Grudzień 2025 potrzebuje formy: zamknięty profil liniowy na 2025 r. (bez niego wpłata za okres bez profilu odmawia).
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=date(2025, 12, 31),
+        forma_opodatkowania="liniowy",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+    )
+    _profil(conn, forma="liniowy", status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
+    for numer in (1, 2, 3):
+        _wpis(conn, miesiac=f"{ROK}-{numer:02d}", przychod="0.00", koszty="0.00")
+    _zamknij_trzy_miesiace(conn)
+    _wplata_zdrowotnej(conn, data="2026-01-25", kwota="300.00", okres="2025-12")
+    _wplata_zdrowotnej(conn, data="2026-02-20", kwota="300.00")
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path, forma="liniowy"), conn, ROK, dzisiaj=DZISIAJ)
+    zdrowotna = _pozycja(dane, "zdrowotnej")
+
+    assert zdrowotna.uzycie == Decimal("600.00")
+    assert zdrowotna.tempo == Decimal("200.00")
+
+
 def test_luka_w_zamknietych_miesiacach_nie_zaniza_tempa_wplat(tmp_path, conn):
     # Zamknięte styczeń i marzec, luty otwarty z wpłatą 900 zł. Tempo to wpłaty
     # z zamkniętych miesięcy / ich liczba: (300 + 300) / 2 = 300. Kumulacja do marca
