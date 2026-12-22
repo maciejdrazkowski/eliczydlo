@@ -83,7 +83,7 @@ art. 106nh ust. 1), a art. 106nha przenosi tylko na awarię i komunikat. Bez dat
 zakończenia (art. 106nf ust. 4), niedostępność i offline24 — następny dzień roboczy (art. 106nh
 ust. 2, art. 106nda ust. 2). `dosylka` tej daty nie wymaga — wysyłka przed terminem jest legalna.
 Skrzynka pracy pokazuje awarię i niedostępność bez daty jako pozycję bez terminu („Do decyzji"),
-a po wpisaniu daty — jako „po terminie" dla wszystkich przypadków.
+a po wpisaniu daty — skrzynka liczy termin: do jego upływu pokazuje „czeka na wysłanie”, a po nim „po terminie”.
 
 Po udanej dosyłce CLI (`eliczydlo.__main__._polecenie_ksef_dosylka`) uzupełnia kolumnę 3 (nr KSeF)
 odpowiadającego wpisu KPIR przez `kpir.zamkniecie.uzupelnij_nr_ksef` — działa niezależnie od tego,
