@@ -873,7 +873,8 @@ def _rachunki_poprzedniej_platnosci(
 ) -> frozenset[str]:
     """Zestaw rachunków, na które program WIE, że płacono temu sprzedawcy: rachunek z każdej pozycji wyciągu
     z ujemną kwotą przypiętej do jego faktury (przelew wyszedł tam, gdzie wskazuje wyciąg) oraz rachunki z
-    dokumentów wszystkich jego opłaconych faktur (`wyciag_pozycja.faktura_zakupu_id`). Dostawca z kilkoma
+    dokumentów opłaconych faktur, których pozycje wyciągu nie niosą rachunku kontrahenta (`wyciag_pozycja.faktura_zakupu_id`).
+    Dostawca z kilkoma
     rachunkami (np. zwykłym i VAT) ma wszystkie w zestawie, więc nowy rachunek jest „inny" tylko wtedy, gdy nie należy
     do żadnego ze starych. Faktura bez dokumentu XML wnosi tylko rachunek z wyciągu;
     pusty zestaw znaczy brak wiedzy, nie zgadywanie."""
@@ -890,12 +891,18 @@ def _rachunki_poprzedniej_platnosci(
         conn.row_factory = poprzednie
     znane: set[str] = set()
     faktury: set[int] = set()
+    # Faktura z rachunkiem kontrahenta w pozycjach wyciągu zna go z wyciągu, czyli z miejsca, gdzie poszły pieniądze.
+    # Jej rachunek z XML bywa podstawiony, więc nie wolno go uczyć: zapłata na inny rachunek zdjęłaby ostrzeżenie.
+    z_rachunkiem_z_wyciagu: set[int] = set()
     for w in pozycje:
-        faktury.add(int(w["faktura_zakupu_id"]))
+        faktura_id = int(w["faktura_zakupu_id"])
+        faktury.add(faktura_id)
+        if _znormalizuj(w["kontrahent_rachunek"] or ""):
+            z_rachunkiem_z_wyciagu.add(faktura_id)
         if Decimal(w["kwota"]) < 0:
             znane.add(_znormalizuj(w["kontrahent_rachunek"] or ""))
     znane.discard("")
-    for faktura_id in sorted(faktury):
+    for faktura_id in sorted(faktury - z_rachunkiem_z_wyciagu):
         znane.update(rachunki_faktury_zakupu(conn, faktura_id))
     return frozenset(znane)
 
