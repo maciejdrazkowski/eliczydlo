@@ -5433,15 +5433,21 @@ _DANE_OSOB_W_PIT36 = frozenset(
     {"malzonek_nip", "malzonek_imie", "malzonek_nazwisko", "malzonek_data_urodzenia"}
 )
 
+#: Pola adresu zamieszkania w zeznaniu PIT-36. Dziennik ich nie bierze: adres zostaje w tabeli zeznania, a ślad mówi
+#: tylko, czy się zmienił (`adres_zmieniony`), tak jak przy małżonku.
+_POLA_ADRESU_PIT36 = frozenset(
+    {"wojewodztwo", "powiat", "gmina", "miejscowosc", "kod_pocztowy", "ulica", "nr_domu", "nr_lokalu"}
+)
+
 
 def _do_dziennika_pit36(pola: dict[str, str]) -> dict[str, str]:
-    """Pola zeznania do dziennika: bez danych osób (zob. `_DANE_OSOB_W_PIT36`). Znacznik `malzonek`
-    (`jest` albo `brak`) mówi, czy małżonek jest wpisany; pusty stan to pusty wpis."""
+    """Pola zeznania do dziennika: bez danych osób i bez adresu (zob. `_DANE_OSOB_W_PIT36`, `_POLA_ADRESU_PIT36`).
+    Znacznik `malzonek` (`jest` albo `brak`) mówi, czy małżonek jest wpisany; pusty stan to pusty wpis."""
     if not pola:
         return {}
-    bez_osob = {k: v for k, v in pola.items() if k not in _DANE_OSOB_W_PIT36}
-    bez_osob["malzonek"] = "jest" if "malzonek_przychod" in pola else "brak"
-    return bez_osob
+    bez_danych = {k: v for k, v in pola.items() if k not in _DANE_OSOB_W_PIT36 | _POLA_ADRESU_PIT36}
+    bez_danych["malzonek"] = "jest" if "malzonek_przychod" in pola else "brak"
+    return bez_danych
 
 
 def _zapisz_dziennik_pit36(
@@ -5455,6 +5461,11 @@ def _zapisz_dziennik_pit36(
     dane_po = _do_dziennika_pit36(po)
     if zmieniony:
         dane_po["malzonek_zmieniony"] = "tak"
+    # Adres jest w zeznaniu, nie w dzienniku: ślad mówi tylko, czy się zmienił. Przy pierwszym zapisie nie ma czego
+    # porównywać, więc znacznika nie ma.
+    if przed:
+        adres_zmieniony = any(przed.get(k) != po.get(k) for k in _POLA_ADRESU_PIT36)
+        dane_po["adres_zmieniony"] = "tak" if adres_zmieniony else "nie"
     dziennik.zapisz(
         conn,
         operacja="dane_pit36_zapisane",
@@ -5497,6 +5508,7 @@ def zapisz_dane_pit36_z_napisow(
     conn: sqlite3.Connection,
     rok: int,
     *,
+    kontekst: Kontekst,
     wojewodztwo: str,
     powiat: str,
     gmina: str,
@@ -5611,7 +5623,9 @@ def zapisz_dane_pit36_z_napisow(
         malzonek_osobno_skladki_spoleczne=malzonek_osobno_skladki_spoleczne,
         usun_malzonka_osobno=usun_malzonka_osobno,
     )
-    with transakcja(conn):
+    # Zapis idzie w jednej operacji z kopertą polecenia: wpis w dzienniku dostaje `command_id`, `source` i `reason`,
+    # a kontrola zgodności podmiotu działa tak samo jak przy innych zapisach.
+    with operacja(conn, kontekst), transakcja(conn):
         przed = _pola_zapisanych_pit36(conn, rok)
         zapisz_dane_pit36(cfg, conn, rok, adres=adres, malzonek=malzonek)
         pit36_dane.zapisz_rozliczenie(conn, rok, stan_cywilny=stan, malzonek_osobno=osobno)
