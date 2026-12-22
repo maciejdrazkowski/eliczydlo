@@ -14,8 +14,10 @@ import pytest
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from tests.conftest import kontekst_testowy, zasiej_zus_wlasciciela
+from tests.test_uslugi_ryczalt_pit28_xml import _ADRES, _pozycje
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import liczba_dziennika
 
@@ -297,3 +299,35 @@ def test_zaliczka_pit_za_miesiac_ryczaltu_zmienia_rodzaj_dopiero_po_potwierdzeni
     assert odp.status_code == 200, odp.text
     assert [tuple(w) for w in baza_ksiegowa.execute(rodzaj)] == [("zaliczka_ryczaltu", "1000", "2026-03")]
     assert _liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'wplata_przeklasyfikowana'") == 1
+
+
+def test_zeznanie_pit28_xml_zapisuje_plik_z_pozycjami_i_dziennikiem(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    # Bez podmiany usługi: przychód 100 000 zł w pkt 2b (12 %), składki społeczne z kartoteki 12 × 1 788,29 zł
+    # = 21 459,48 zł. (100 000 − 21 459,48) × 12 % = 9 424,86 zł, poz. 232 w pełnych złotych = 9 425 zł.
+    uslugi_ryczalt.dodaj_przychod(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 3, 1),
+        kwota=Decimal("100000"),
+        punkt="2b",
+        numer_dowodu="FV/1",
+        data_wpisu=date(2026, 3, 1),
+        dzisiaj=date(2027, 1, 10),
+    )
+    zasiej_zus_wlasciciela(baza_ksiegowa, rok=2026)
+    uslugi_podatki.zapisz_dane_pit36(ustawienia.cfg, baza_ksiegowa, 2026, adres=_ADRES, malzonek=None)
+
+    odp = klient.post(
+        "/ryczalt/pit28-xml",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rok": "2026"},
+    )
+    plik = ustawienia.cfg.sciezka("eksport") / "2026-pit28.xml"
+    assert plik.is_file()
+    assert odp.status_code == 200
+    assert odp.headers["content-disposition"] == 'attachment; filename="2026-pit28.xml"'
+    assert odp.content == plik.read_bytes()
+    poz = _pozycje(plik)
+    assert Decimal(poz["P_30"]) == Decimal("100000")
+    assert Decimal(poz["P_232"]) == Decimal("9425")
+    assert Decimal(poz["P_237"]) == Decimal("9425")
+    assert liczba_dziennika(ustawienia, "ryczalt_pit28_xml_zapisz") == 1
