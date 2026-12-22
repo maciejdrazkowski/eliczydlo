@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Wspólnicy spółki cywilnej na stronie: miesiąc w złym formacie (np. `01-2027`) pokazuje komunikat zamiast błędu 500. Formularz poprawki zapisuje wspólnika, którego dane są na ekranie; zmiana wspólnika idzie tylko przez „Pokaż dane wspólnika”.
 - Harmonogram K_44 na stronie: nieznany albo niejednoznaczny numer faktury zakupu pokazuje treść odmowy (z listą pasujących faktur), zamiast błędu 500.
 - Ekran okresu JPK_V7M i podgląd JPK_V7K, także w oknie i w `jpk podglad`: wiersz deklaracji, którego plik zniknął z dysku, daje odmowę z poleceniem ponownej generacji zamiast błędu 500 albo wyjątku w konsoli. Reszta ekranu działa.
 - Lista „Do zapłaty” liczy zapłaty w walucie faktury. Zapłata bez kwoty w tej walucie (rachunek w innej walucie bez wiersza różnicy kursowej, gotówka za fakturę walutową) nie oznacza faktury jako zapłaconej: lista mówi, że tego nie ustalono, i nie podaje tytułu przelewu ani komunikatu MPP. Komunikat kosztu liczy zapłaty faktury walutowej w złotych po kursie NBP faktury, a zapłaty, której kwoty nie zna (rachunek bez waluty w kartotece, trzecia waluta, przelew w złotych bez wiersza różnicy kursowej), nie wlicza i mówi dlaczego. Brutto na liście ma walutę faktury.
