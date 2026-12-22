@@ -291,6 +291,30 @@ def test_faktura_mieszana_eur_czesc_oss_odjeta_przed_roznica_kursowa(conn):
     assert any("różnica kursowa 6.00 zł" in linia for linia in raport.wyjasnienia)
 
 
+def test_stary_wiersz_bez_oss_netto_nie_daje_falszywej_rozbieznosci(conn):
+    """Ręcznie: faktura 8000,00 zł netto = 5000,00 zł 23 % + 3000,00 zł WSTO w procedurze OSS (rejestracja od 1.01.2026).
+    Wiersz sprzed migracji 0343 ma `oss_netto` 0 i całe 8000,00 zł w K (3000,00 zł OSS nie zostało wyjęte z K).
+    KPiR 8000,00 zł, JPK 8000,00 zł: zgodne, bez linii OSS. Gdyby część OSS liczyła się z dat rejestracji,
+    3000,00 zł byłoby odjęte od KPiR i 3000,00 zł zostałoby niewyjaśnione."""
+    faktura_id = _faktura_mieszana_oss(
+        conn, pozycje=(("23", "5000.00", "1150.00"), ("np I", "3000.00", "0.00"))
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET oss_procedura = 0, k_11 = '3000.00', oss_netto = '0' "
+        "WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "8000.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("8000.00")
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert raport.zgodne is True
+    assert not any("procedurze OSS" in linia for linia in raport.wyjasnienia)
+
+
 def test_faktura_wystawiona_przed_wykonaniem_wyjasniona_przesunieciem_okresu(conn):
     """Faktura 1000,00 netto wystawiona 30.09, usługa wykonana 02.10. KPiR ma przychód we wrześniu (art. 14 ust. 1c
     PIT: nie później niż wystawienie), rejestr VAT w październiku (art. 19a ust. 1 VAT: wykonanie).

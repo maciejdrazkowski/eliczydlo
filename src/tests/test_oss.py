@@ -1255,6 +1255,25 @@ def test_stary_wiersz_bez_flagi_oss_przelicza_sie_do_procedury(cfg_i_baza):
     assert oss == 1
 
 
+def test_viu_do_zamyka_wiersz_wedlug_daty_sprzedazy_a_nie_okresu_wiersza(cfg_i_baza):
+    """Sprzedaż 31.03.2027 (I kwartał), a wiersz rejestru ma okres 2027-04 (II kwartał). VIU-DO za I kwartał złożono,
+    za II nie. VIU-DO liczy się po dacie sprzedaży, więc wiersz jest zamknięty: przeliczenie go nie rusza i wypisuje
+    z powodem VIU-DO. Kwartał z okresu wiersza dałby otwarty II kwartał i wiersz przeliczyłby się (K_11 puste, flaga OSS 1)."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    faktura_id = _sprzedaz_z_wierszem(conn, data="2027-03-31")
+    conn.execute("UPDATE rejestr_vat_sprzedaz SET okres = '2027-04' WHERE faktura_sprzedazy_id = ?", (faktura_id,))
+    uslugi_oss.zloz_deklaracje(
+        conn, kontekst=_kontekst(), rok=2027, kwartal=1, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 25)
+    )
+    przeliczone, pominiete = uslugi_oss.przelicz_wiersze(conn, kontekst=_kontekst())
+    assert przeliczone == ()
+    assert [zmiana.numer for zmiana in pominiete] == ["FV/2027/1"]
+    assert "VIU-DO" in pominiete[0].zamkniety
+    okres = conn.execute("SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,))
+    assert okres.fetchone()[0] == "2027-04"
+
+
 def test_stary_wiersz_w_zlozonym_viu_do_zostaje_na_liscie(cfg_i_baza):
     """Ten sam stary wiersz, ale VIU-DO za I kwartał złożono. Przeliczenie go nie rusza: zostaje z K_11 = 1000,00 zł
     i trafia na listę do korekty poza programem."""
