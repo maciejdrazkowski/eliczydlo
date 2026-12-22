@@ -3091,6 +3091,23 @@ def test_opis_dowodu_na_korekcie_podaje_netto_po_korekcie(cfg_i_baza):
     assert opis.endswith("netto 900.00 PLN")
 
 
+def test_korekta_wdt_bez_dowodu_zmniejszajaca_mowi_o_zmniejszeniu(cfg_i_baza):
+    # WDT 1000,00 zł z 15.09.2026 bez dowodu, skorygowany na 900,00 zł: korekta k_21 = 900,00 - 1000,00 = -100,00 zł w tym
+    # samym wrześniu. Bez dowodu w terminie zmniejszenie idzie ze stawką krajową, a VAT-UE ma napisać to słowo, nie „zwiększenie”.
+    _cfg, conn = cfg_i_baza
+    korzen = _wdt_wrzesien(conn)
+    _korekta_pary(
+        conn, 2, data="2026-09-20", korygowana=korzen,
+        zmiany=((_pierwsza_pozycja(conn, korzen), "0 WDT", "900.00"),), typ=2,
+    )
+
+    korekty = [t for t in vat_dane.zbierz(conn, _OKRES).wykluczone if t.startswith("Korekta ")]
+    assert len(korekty) == 1
+    assert "(-100.00 zł)" in korekty[0]
+    assert "więc zmniejszenie idzie ze stawką krajową" in korekty[0]
+    assert "zwiększenie" not in korekty[0]
+
+
 def test_wycofanie_dowodu_po_zlozeniu_jpk_mowi_o_korekcie(cfg_i_baza):
     # WDT 1000 z 15.09.2026, dowod 20.10.2026 przed terminem za wrzesien (26.10): 0 % w JPK za wrzesien.
     # JPK za wrzesien zlozony z 0 %. Wycofanie dowodu zmienia ten plik, wiec komunikat ma to powiedziec.
