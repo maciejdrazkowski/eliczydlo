@@ -1,7 +1,7 @@
 # Schemy XSD — źródła i daty pobrania
 
  Pobranie i zapisanie aktualnych schem z datą i źródłem:
-zmiana schem w trakcie roku. Wszystkie cztery poniżej **skompilowały się bez błędu** przez
+zmiana schem w trakcie roku. Sześć schematów z tej tabeli (FA(3), UPO, JPK_V7M, JPK_V7K, JPK_PKPiR i JPK_ST, te same co w teście) **skompilowały się bez błędu** przez
 `xmlschema.XMLSchema(...)` w dniu pobrania (test: `src/tests/test_core_xsd_realne.py`,
 uruchamiane ręcznie — patrz uwaga na końcu).
 
@@ -161,8 +161,8 @@ fixture'owej schemy** (`src/tests/fixtures/test_schema.xsd`), nie tych czterech 
 świadomy wybór: kryterium akceptacji ("walidator XSD odrzuca celowo zepsuty XML i
 przyjmuje przykładowy poprawny") ma być deterministyczne i niezależne od tego, czy akurat mamy
 pod ręką poprawny/niepoprawny przykładowy dokument FA(3)/JPK — te przyjdą jako złote pliki.
-Kompilowalność tych czterech plików sama w sobie jest zweryfikowana ręcznie (patrz
-tabela wyżej — wszystkie cztery `xmlschema.XMLSchema(...)` bez wyjątku w dniu pobrania) i
+Kompilowalność tych sześciu plików sama w sobie jest zweryfikowana ręcznie (patrz
+tabela wyżej — wszystkie sześć `xmlschema.XMLSchema(...)` bez wyjątku w dniu pobrania) i
 automatycznie w `test_core_xsd_realne.py`.
 
 ## Importy i include'y schem nie idą przez sieć
