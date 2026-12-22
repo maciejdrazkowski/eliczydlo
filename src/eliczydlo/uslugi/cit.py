@@ -40,7 +40,6 @@ pozostałe, a robi to samo.
 
 from __future__ import annotations
 
-import csv
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -53,6 +52,7 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiEr
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.kursy import nbp
@@ -1099,7 +1099,7 @@ def eksportuj_ewidencje_roczna(
     sciezka = katalog / nazwa
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        writer = pisarz_csv(f, lineterminator="\n")
         writer.writerow(podatki_cit.POLA_EWIDENCJI)
         for wiersz in podatki_cit.wiersze_ewidencji(ewidencja):
             writer.writerow(wiersz)

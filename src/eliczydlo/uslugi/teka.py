@@ -15,7 +15,6 @@ pominięcia.
 
 from __future__ import annotations
 
-import csv
 import hashlib
 import io
 import sqlite3
@@ -28,6 +27,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import eksport as rv_eksport
@@ -145,7 +145,7 @@ def _wpis_jpk(conn: sqlite3.Connection, okres: str) -> tuple[_Wpis | None, list[
 
 def _spis(wpisy: list[_Wpis]) -> str:
     bufor = io.StringIO()
-    writer = csv.writer(bufor, lineterminator="\n")
+    writer = pisarz_csv(bufor, lineterminator="\n")
     writer.writerow(("plik", "rodzaj", "sha256"))
     for wpis in wpisy:
         suma = hashlib.sha256(wpis.zrodlo.read_bytes()).hexdigest()

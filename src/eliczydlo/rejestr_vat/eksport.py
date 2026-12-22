@@ -5,9 +5,10 @@ generacji w treści)."""
 
 from __future__ import annotations
 
-import csv
 import sqlite3
 from pathlib import Path
+
+from eliczydlo.core.pliki import pisarz_csv
 
 _POLA_SPRZEDAZ: tuple[str, ...] = (
     "okres", "faktura_sprzedazy_id", "nr_kontrahenta", "nazwa_kontrahenta",
@@ -36,7 +37,7 @@ def _eksportuj(
 ) -> Path:
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        writer = pisarz_csv(f, lineterminator="\n")
         writer.writerow(pola)
         for w in wiersze:
             writer.writerow([_pusty_gdy_none(w[pole]) for pole in pola])

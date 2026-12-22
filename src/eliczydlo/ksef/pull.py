@@ -53,7 +53,6 @@ KSeF blokowałoby pisarza na dziesiątki sekund. Układ jest więc taki:
 
 from __future__ import annotations
 
-import csv
 import io
 import sqlite3
 import time
@@ -72,6 +71,7 @@ from eliczydlo.bledy import KsefError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
@@ -507,7 +507,7 @@ def csv_faktur_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection) -> bytes:
     ).fetchall()
 
     with io.StringIO(newline="") as f:
-        pisarz = csv.writer(f)
+        pisarz = pisarz_csv(f)
         pisarz.writerow(
             [
                 "nr_ksef", "numer_faktury", "sprzedawca_nip", "sprzedawca_nazwa",

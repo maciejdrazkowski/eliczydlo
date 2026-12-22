@@ -34,7 +34,6 @@ zaczyna się cyfrą).
 
 from __future__ import annotations
 
-import csv
 import io
 import sqlite3
 from dataclasses import dataclass
@@ -42,6 +41,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.ksiegi.ksiega_glowna import KsiegaKonta
 from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, OkresObrotowy, Strona, z_groszy
 from eliczydlo.ksiegi.obroty_salda import ZestawienieObrotowISald
@@ -130,7 +130,7 @@ def eksportuj_zestawienie(
     niezgodności, odbiera tę drugą możliwość."""
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        writer = pisarz_csv(f, lineterminator="\n")
         writer.writerows(wiersze_naglowka(naglowek))
         writer.writerow(_POLA_ZESTAWIENIA)
         for w in zestawienie.wiersze:
@@ -176,7 +176,7 @@ def eksportuj_ksiege_konta(ksiega: KsiegaKonta, sciezka: Path, naglowek: Naglowe
     kwot a ostatnim saldem."""
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        writer = pisarz_csv(f, lineterminator="\n")
         writer.writerows(wiersze_naglowka(naglowek))
         writer.writerow(_POLA_KSIEGI)
         writer.writerow(
@@ -243,7 +243,7 @@ def sprawozdanie_csv(sprawozdanie: Sprawozdanie) -> bytes:
     Sprawozdanie NIE jest tu sprawdzane: `sprawdz` należy do
     wołającego, dokładnie jak przy zestawieniu obrotów i sald."""
     with io.StringIO(newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        writer = pisarz_csv(f, lineterminator="\n")
         writer.writerow(_POLA_SPRAWOZDANIA)
         for w in sprawozdanie.aktywa:
             writer.writerow(["aktywa", w.pozycja, w.tytul, _kwota(w.kwota), _kwota_poprzednia(w.kwota_poprzedni)])
