@@ -734,6 +734,39 @@ def test_student_zatwierdzona_lista_bez_kodu_i_poza_dra_i_rca(tmp_path, conn, ko
     assert zbiory == {}
 
 
+def test_zatwierdzona_pozycja_studenta_ze_starym_kodem_odmawia_dra_i_rca(tmp_path, conn, kontekst):
+    # Stan po migracji 0268 dla listy zatwierdzonej przed nią: pozycja studenta ma kod 041100 i zdrowotną 135,00,
+    # a umowa już kodu nie ma. Ręcznie: 9 % z 1500 zł = 135 zł. Zatwierdzonej listy nie przelicza się, więc DRA
+    # i RCA nie wpisują tej pozycji po cichu: odmowa wymienia osobę, listę i pozycję.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_STUDENTKA, rodzaj="umowa_zlecenia",
+        od="2026-10-01", do="2031-06-14", kup="procent20", kod_tytulu=None,
+        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01",
+    )
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="1500", godziny_tekst="40",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    conn.execute(
+        "UPDATE pozycja_listy_plac SET kod_tytulu = '041100', zdrowotna = '135.00' WHERE id = ?", (pozycja_id,)
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus._zbierz_osoby(conn, [place_lista.odczytaj_liste(conn, lista_id)])
+    assert blad.value.kod == "zus.dra_rca_student"
+    tekst = str(blad.value)
+    assert f"pozycja nr {pozycja_id} (zdrowotna 135.00 zł)" in tekst
+    assert "lista nr 11/2026" in tekst
+    # Odmowa nie zmienia zatwierdzonej pozycji: kod i składka zostają tak, jak były.
+    assert conn.execute(
+        "SELECT kod_tytulu, zdrowotna FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)
+    ).fetchone() == ("041100", "135.00")
+
+
 def test_wydruk_ma_kwoty_identyczne_z_baza(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst)
