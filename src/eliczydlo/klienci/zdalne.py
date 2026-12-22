@@ -119,6 +119,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "wydruk_kontrolny_vat_ue",
         # Czysta funkcja: zamienia pole GTU z formularza faktury na kody, bez bazy i bez zapisu.
         "kody_gtu_z_formularza",
+        "pozycje_wywozu_ue",
         # Odczyty OSS: stan progu i wydruk VIU-DO czytają kopię bazy, bez zapisu.
         "stan_oss",
         "wydruk_viu_do",

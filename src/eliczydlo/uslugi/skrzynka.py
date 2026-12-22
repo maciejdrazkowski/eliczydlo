@@ -4231,6 +4231,7 @@ _TYTUL_WYWOZU = {
     "brak_dowodu": "Brak dowodu wywozu",
     "korekta": "Dowód wywozu po terminie",
     "brak_stawki": "Brak stawki krajowej",
+    "potwierdzenie_stawki": "Stawka krajowa do potwierdzenia",
 }
 
 

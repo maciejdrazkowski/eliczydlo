@@ -198,14 +198,24 @@
 
 <section aria-labelledby="naglowek-stawka-krajowa">
   <div class="karta-naglowek"><h2 id="naglowek-stawka-krajowa">Stawka krajowa (dostawa bez dowodu w terminie)</h2></div>
-  <p class="podtytul">Gdy dowód wywozu nie przyszedł w terminie, dostawa idzie do JPK ze stawką krajową towaru. Program jej nie zna: wpisz stawkę dla faktury, a bez niej pozycja nie wejdzie do JPK.</p>
+  <p class="podtytul">Gdy dowód wywozu nie przyszedł w terminie, dostawa idzie do JPK ze stawką krajową towaru. Program jej nie zna: wpisz stawkę dla każdej pozycji 0 WDT albo 0 EX, albo jedną dla całej faktury. Bez stawki dla każdej pozycji dostawa nie wejdzie do JPK.</p>
+  <form method="get" action="/vat-ue">
+    <input type="hidden" name="okres" value="{{ okres }}">
+    <label for="pozycje-faktura">Id faktury, której pozycje pokazać</label>
+    <input type="text" id="pozycje-faktura" name="faktura" inputmode="numeric" value="{{ faktura_pozycje }}">
+    <button type="submit">Pokaż pozycje</button>
+  </form>
+  {% if pozycje_wywozu %}<pre>{{ pozycje_wywozu|join("\n") }}</pre>{% endif %}
   <form method="post" action="/vat-ue/stawka-krajowa">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_stawka_krajowa }}">
     <label for="stawka-faktura">Id faktury</label>
     <input type="text" id="stawka-faktura" name="faktura_id" inputmode="numeric" required>
-    <label for="stawka-wartosc">Stawka krajowa (%)</label>
+    <label for="stawka-pozycje">Stawki pozycji (ID=stawka, np. 12=23 13=5)</label>
+    <input type="text" id="stawka-pozycje" name="stawki_pozycji" autocomplete="off">
+    <label for="stawka-wartosc">Stawka krajowa dla całej faktury (%), gdy pole pozycji puste</label>
     <select id="stawka-wartosc" name="stawka">
+      <option value="" selected>— wybierz —</option>
       {% for s in stawki_vat %}<option value="{{ s.wartosc }}">{{ s.procent }}</option>{% endfor %}
     </select>
     <button type="submit">Zapisz stawkę</button>

@@ -24,7 +24,7 @@ from eliczydlo.gui.screens.vat_ue import (  # noqa: E402
     _POL_WNT,
     EkranVatUe,
 )
-from eliczydlo.gui.screens.vat_ue import _POL_ODLICZENIE, _POL_STAN, _POL_WNT, EkranVatUe  # noqa: E402
+from eliczydlo.gui.screens.vat_ue import _POL_ODLICZENIE, _POL_POZYCJE, _POL_STAN, _POL_WNT, EkranVatUe  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
 from tests.test_rejestr_vat_nabycie_towarow import _faktura  # noqa: E402
@@ -169,6 +169,24 @@ def test_stawka_krajowa_bez_numeru_faktury_nie_idzie_do_bazy(qtbot, watek_gotowy
     assert ekran._przycisk_stawka.isEnabled()
 
 
+def test_pozycje_wywozu_z_okna_pokazuja_id_nazwe_i_netto(qtbot, tmp_path, watek_gotowy, pomost_zadan):
+    """Przycisk „Pokaż pozycje faktury” idzie przez `pozycje_wywozu_ue` i pokazuje id, nazwę i netto każdej pozycji."""
+    cfg, watek = watek_gotowy
+    faktura_id = _faktura_w_bazie(
+        tmp_path / "test.db", nr=1, kod="US", pozycje=(("0 EX", "1000.00"), ("0 EX", "500.00"))
+    )
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._stawka_krajowa.pola["faktura"].setText(str(faktura_id))
+    with pomost_zadan.czekaj_na(qtbot, _POL_POZYCJE, timeout=5000):
+        ekran.pokaz_pozycje_wywozu()
+
+    tekst = ekran._wynik.toPlainText()
+    assert "| Dostawa | netto 1000.00 PLN | brak stawki" in tekst
+    assert "| Dostawa | netto 500.00 PLN | brak stawki" in tekst
+
+
 def _faktura_w_bazie(sciezka_bazy, *, nr: int, kod: str, pozycje) -> int:
     """Faktura sprzedaży zasilająca rejestr VAT, tak jak w produkcji. Okno pracuje na tej samej bazie."""
     conn = db.polacz(sciezka_bazy)
@@ -255,5 +273,7 @@ def test_stawka_krajowa_z_okna_zapisuje_wiersz(qtbot, tmp_path, watek_gotowy, po
 
     assert "Stawka krajowa zapisana" in ekran._wynik.toPlainText()
     assert _wiersze(
-        tmp_path / "test.db", "SELECT faktura_sprzedazy_id, stawka_vat FROM stawka_krajowa_wywozu"
+        tmp_path / "test.db",
+        "SELECT p.faktura_id, s.stawka_vat FROM stawka_krajowa_pozycji s "
+        "JOIN pozycja_faktury_sprzedazy p ON p.id = s.pozycja_faktury_id",
     ) == [(faktura_id, "8")]

@@ -77,6 +77,7 @@ def test_wystawienie_rr_zapisuje_fakture_w_serii_rr(klient, csrf_sesji, ustawien
             "data_nabycia": "2027-04-15",
             "data_wystawienia": "2027-04-15",
             "produkt": "Pszenica konsumpcyjna",
+            "klasa_jakosc": "klasa I",
             "jednostka": "t",
             "ilosc": "10",
             "cena": "1000,00",

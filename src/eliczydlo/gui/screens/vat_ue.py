@@ -51,6 +51,7 @@ _POL_WNT = "vat_ue_wnt"
 _POL_IMPORT = "vat_ue_import"
 _POL_DOWOD = "vat_ue_dowod"
 _POL_STAWKA = "vat_ue_stawka_krajowa"
+_POL_POZYCJE = "vat_ue_pozycje_wywozu"
 _POL_ODLICZENIE = "vat_ue_odliczenie_nabycia"
 
 RODZAJE = ("VAT-UE", "VAT-UEK")
@@ -271,10 +272,19 @@ class EkranVatUe(QWidget):
         self._karta_dowod = Karta("Dowód wywozu (stawka 0 %)")
         self._karta_dowod.dodaj(self._dowod.widget)
 
-        self._stawka_krajowa = _formularz((("Id faktury sprzedaży", "faktura"),), stawka=True)
+        self._stawka_krajowa = _formularz(
+            (
+                ("Id faktury sprzedaży", "faktura"),
+                ("Stawki pozycji (ID=stawka, np. 12=23 13=5)", "stawki_pozycji"),
+            ),
+            stawka=True,
+        )
         self._przycisk_stawka = QPushButton("Zapisz stawkę")
         self._przycisk_stawka.clicked.connect(self.zapisz_stawke_krajowa)
         self._stawka_krajowa.uklad.addRow(self._przycisk_stawka)
+        self._przycisk_pozycje = QPushButton("Pokaż pozycje faktury")
+        self._przycisk_pozycje.clicked.connect(self.pokaz_pozycje_wywozu)
+        self._stawka_krajowa.uklad.addRow(self._przycisk_pozycje)
         self._karta_stawka = Karta("Stawka krajowa (dostawa bez dowodu w terminie)")
         self._karta_stawka.dodaj(self._stawka_krajowa.widget)
 
@@ -318,6 +328,7 @@ class EkranVatUe(QWidget):
             _POL_IMPORT,
             _POL_DOWOD,
             _POL_STAWKA,
+            _POL_POZYCJE,
             _POL_ODLICZENIE,
         ):
             router.zarejestruj(pol, self._blad)
@@ -431,14 +442,31 @@ class EkranVatUe(QWidget):
         if not tekst.isdigit():
             self._wynik.setPlainText("Podaj numer id faktury sprzedaży (liczbę) przed zapisem stawki krajowej.")
             return
+        # Pole pozycji ma pierwszeństwo; puste pole znaczy skrót: jedna stawka z listy dla całej faktury.
+        stawki_pozycji = self._stawka_krajowa.pola["stawki_pozycji"].text().strip()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_STAWKA,
             polecenia.zapisz_stawke_krajowa_ue,
             int(tekst),
-            self._stawka_krajowa.stawka.currentText(),
+            None if stawki_pozycji else self._stawka_krajowa.stawka.currentText(),
+            stawki_pozycji=stawki_pozycji or None,
             opis="Stawka krajowa",
+        )
+
+    def pokaz_pozycje_wywozu(self) -> None:
+        tekst = self._stawka_krajowa.pola["faktura"].text().strip()
+        if not tekst.isdigit():
+            self._wynik.setPlainText("Podaj numer id faktury sprzedaży (liczbę), żeby pokazać jej pozycje.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_POZYCJE,
+            polecenia.pozycje_wywozu_ue,
+            int(tekst),
+            opis="Pozycje faktury",
         )
 
     # --- wyniki ---
@@ -473,6 +501,8 @@ class EkranVatUe(QWidget):
             self._wynik.setPlainText(f"Dowód wywozu zapisany (id {wynik}).")
         elif id_polecenia == _POL_STAWKA:
             self._wynik.setPlainText("Stawka krajowa zapisana.")
+        elif id_polecenia == _POL_POZYCJE:
+            self._wynik.setPlainText(cast(str, wynik))
         elif id_polecenia == _POL_ODLICZENIE:
             self._wynik.setPlainText("Prawo do odliczenia zapisane.")
 
@@ -524,6 +554,7 @@ class EkranVatUe(QWidget):
         self._przycisk_import.setEnabled(not zajety)
         self._przycisk_dowod.setEnabled(not zajety)
         self._przycisk_stawka.setEnabled(not zajety)
+        self._przycisk_pozycje.setEnabled(not zajety)
         self._przycisk_odliczenie.setEnabled(not zajety)
         if zajety:
             self._zajetosc.pokaz("Przetwarzanie…")

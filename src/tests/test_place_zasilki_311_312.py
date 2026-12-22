@@ -666,18 +666,34 @@ def test_pytanie_o_zasilek_dla_bezrobotnych_tylko_przy_macierzynskim(tmp_path, c
     assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone() == (0,)
 
 
+def _bez_migracji_od_0101(_katalog, nazwy):
+    # 0274 przebudowuje tabelę z kolumną `data_porodu`, którą dodaje dopiero 0101, więc kopia "sprzed 0101"
+    # nie może zawierać też migracji późniejszych.
+    return [nazwa for nazwa in nazwy if nazwa[:4].isdigit() and int(nazwa[:4]) >= 101]
+
+
 def test_migracja_0101_przenosi_stary_rodzaj_na_2b_i_przyjmuje_nowe(tmp_path):
-    # Baza w stanie sprzed 0101: kopia katalogu migracji bez 0101. Wiersz ze starym rodzajem przechodzi na pkt 2b.
+    # Baza w stanie sprzed 0101: kopia katalogu migracji bez 0101 i późniejszych. Wiersz ze starym rodzajem
+    # przechodzi na pkt 2b, gdy 0101 i kolejne migracje zostaną zastosowane.
     katalog = tmp_path / "migracje"
-    shutil.copytree(db.MIGRACJE_DIR, katalog, ignore=shutil.ignore_patterns("0101_*"))
+    shutil.copytree(db.MIGRACJE_DIR, katalog, ignore=_bez_migracji_od_0101)
     polaczenie = db.polacz(tmp_path / "stara.db")
     try:
         db.migruj(polaczenie, katalog)
-        polaczenie.execute("PRAGMA foreign_keys = OFF")
+        # Wiersz nieobecności wskazuje na umowę, więc umowa (z osobą) musi istnieć przy kluczach obcych włączonych.
+        osoba_id = polaczenie.execute(
+            "INSERT INTO ubezpieczony (imie, nazwisko, pesel, rola) VALUES ('Anna', 'Testowa', '90010112332', 'pracownik')"
+        ).lastrowid
+        umowa_id = polaczenie.execute(
+            "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, kod_tytulu, kup, pit2, ppk) "
+            "VALUES (?, 'umowa_o_prace', '2026-01-01', '011000', 'podstawowe', 0, 'nie_uczestniczy')",
+            (osoba_id,),
+        ).lastrowid
         polaczenie.execute(
             "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, "
             "okres_od, okres_do, rodzaj_opieki) "
-            "VALUES (1, '2026-11', '312', '2026-11-02', '2026-11-04', 'dziecko_niepelnosprawne')"
+            "VALUES (?, '2026-11', '312', '2026-11-02', '2026-11-04', 'dziecko_niepelnosprawne')",
+            (umowa_id,),
         )
         db.migruj(polaczenie)
         assert polaczenie.execute("SELECT rodzaj_opieki FROM nieobecnosc_zus_rsa").fetchone() == (
@@ -785,6 +801,32 @@ def test_313_przyczyna_brak_80_procent(tmp_path, conn, kontekst):
         **_zasilek(umowy[0], przyczyna_100="brak", okres_od_tekst="2026-11-02", okres_do_tekst="2026-11-11"),
     )
     assert conn.execute("SELECT kwota, przyczyna_100 FROM nieobecnosc_zus_rsa").fetchone() == ("1150.53", "brak")
+
+
+def test_313_za_pelny_miesiac_31_dni_zapisuje_sie_do_bazy(tmp_path, conn, kontekst):
+    # Grudzień 2026 ma 31 dni. Podstawa z art. 36: 12 miesięcy przed grudniem, czyli listopad 2026 włącznie,
+    # więc listopadowa lista wchodzi przed zasiłkiem. Płatnik 21 osób, ciąża, 100 %.
+    # 4314,50 × 31 × 1,00 / 30 = 4458,3166… → 4458,32. Wiersz w bazie ma 31 dni, nie odmowę CHECK.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa, "5000.00") for umowa in umowy])
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            miesiac_naleznosci="2026-12",
+            przyczyna_100="ciaza",
+            okres_od_tekst="2026-12-01",
+            okres_do_tekst="2026-12-31",
+        ),
+    )
+    assert conn.execute("SELECT liczba_dni, kwota, przyczyna_100 FROM nieobecnosc_zus_rsa").fetchone() == (
+        31,
+        "4458.32",
+        "ciaza",
+    )
 
 
 def test_brak_odpowiedzi_o_czasie_pracy_odmawia_zasilku_platnika(tmp_path, conn, kontekst):

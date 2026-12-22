@@ -212,16 +212,30 @@ Stawka 23, 8 albo 5 % wynika z rodzaju towaru i wpisuje ją użytkownik; inne
 stawki są odmową. Kurs i numer tabeli A podaje użytkownik (program nie ma dostępu
 do NBP); bez nich dla waluty innej niż PLN odmowa.
 
-Dowód wywozu (`dowod_wdt_eksportu`) i stawka krajowa (`stawka_krajowa_wywozu`, migracja
-0146). Dostawa WDT albo eksportu (`0 WDT`, `0 EX`) wykazuje się ze stawką 0 % w okresie,
+Dowód wywozu (`dowod_wdt_eksportu`) i stawka krajowa (`stawka_krajowa_pozycji`, migracja
+0285; wcześniej jedna stawka na fakturę w `stawka_krajowa_wywozu`, migracja 0146). Dostawa WDT albo
+eksportu (`0 WDT`, `0 EX`) wykazuje się ze stawką 0 % w okresie,
 w którym dowód przyszedł przed terminem deklaracji za ten okres (`nabycie.termin_deklaracji`:
 25. dzień następnego miesiąca, przesunięty na dzień roboczy). WDT i eksport wykazują się w miesiącu powstania obowiązku także przy kwartalnym rozliczeniu (objaśnienia do JPK, część II pkt 13), a termin dowodu zostaje terminem deklaracji za kwartał. Bez takiego dowodu dostawa
 idzie do okresu następnego: WDT przy okresie miesięcznym do kolejnego po następnym (art. 42
 ust. 12 pkt 2 ustawy o VAT), WDT przy okresie kwartalnym i eksport do następnego (art. 42 ust.
 12 pkt 1, art. 41 ust. 7). Tam dowód przed terminem tego okresu daje 0 %, a brak dowodu
 stawkę krajową (art. 41 ust. 7a). Stawki krajowej program nie zna, więc wpisuje ją człowiek
-(`rejestr-vat stawka-krajowa`). Bez wpisu pozycja nie wchodzi do JPK, a odmowa dotyczy tylko
-tej pozycji. JPK za okres powstaje zawsze.
+(`rejestr-vat stawka-krajowa`). Stawka jest na każdej pozycji `0 WDT` albo `0 EX` z osobna, bo zależy od
+towaru (art. 42 ust. 12 pkt 1 i 2 ustawy o VAT); pozycje innych stawek w tej samej fakturze jej nie dostają.
+Jedna stawka na całą fakturę (`--stawka`) to skrót, który wpisuje tę stawkę przy każdej takiej pozycji;
+`--pozycja ID=STAWKA` podaje stawkę dla każdej pozycji osobno. Brak stawki dla którejś pozycji wywozu
+odmawia zapisu całej faktury, a dostawa nie wchodzi do JPK, dopóki nie ma stawki dla każdej pozycji.
+Bez stawki i bez `--stawka` albo `--pozycja` polecenie tylko pokazuje listę pozycji faktury (id, nazwa,
+netto, stan stawki), tę samą co okno i strona; nic nie zapisuje.
+Stara stawka faktury z kilkoma pozycjami wywozu przechodzi na każdą z nich z flagą `do_potwierdzenia`
+(migracja 0285). Taka dostawa nie wchodzi do JPK i stoi w skrzynce jako „Stawka krajowa do potwierdzenia”,
+dopóki stawki nie wpiszesz; skrót `--stawka` z tą samą stawką ją potwierdza.
+Kwoty krajowe liczą się z kwoty wiersza rejestru (`k_21` albo `k_22`), nie z pełnych wartości pozycji. Dla faktury
+rozliczeniowej (ROZ) wiersz niesie resztę po zaliczkach (art. 106f ust. 3 ustawy o VAT). Przy kilku stawkach
+kwota dzieli się proporcją netto pozycji w walucie faktury, reszta groszowa idzie do ostatniej stawki, a VAT
+liczy się raz na stawkę, do K_15-K_20. Przykład: ROZ 600 zł po zaliczce 400 zł przy eksporcie 1000 zł, stawka 23 %:
+K_19 = 600,00, K_20 = 138,00.
 
 WDT z dowodem przychodzącym po terminie okresu powstania obowiązku (art. 42 ust. 12a):
 

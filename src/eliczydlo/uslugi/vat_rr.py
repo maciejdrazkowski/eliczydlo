@@ -204,6 +204,7 @@ def wystaw_fakture(
     data_nabycia: date,
     data_wystawienia: date,
     produkt: str,
+    klasa_jakosc: str,
     jednostka: str,
     ilosc: str,
     cena: str,
@@ -215,7 +216,8 @@ def wystaw_fakture(
     Odmowy, zanim cokolwiek zapisze się w bazie: rolnik wskazał nabywcę w KSeF (art. 116
     ust. 3i), data wystawienia poza 7 dniem od nabycia (ust. 5b), brak stawki zwrotu na
     dzień nabycia (program nie zgaduje stawki), miesiąc wystawienia zamknięty w KPiR (koszt nie ma
-    gdzie wejść)."""
+    gdzie wejść). Klasa lub jakość produktu jest obowiązkowa (art. 116 ust. 2 pkt 6 ustawy o VAT);
+    bez niej program odmawia, nie wpisuje domyślnej."""
     wymagaj_ksiege_podatkowej(cfg)
     rolnik = _rolnik(conn, rolnik_id)
     if rolnik[5] == 1:
@@ -243,6 +245,7 @@ def wystaw_fakture(
     ilosc_dec = _dziesietna(ilosc, "ilość")
     cena_dec = _dziesietna(cena, "cena jednostkowa")
     produkt_czysty = _wymagany_tekst(produkt, "produkt")
+    klasa_czysta = _wymagany_tekst(klasa_jakosc, "klasa lub jakość produktu")
     jednostka_czysta = _wymagany_tekst(jednostka, "jednostka miary")
     netto = (ilosc_dec * cena_dec).quantize(dom.GROSZ, rounding=ROUND_HALF_UP)
     zwrot = dom.zwrot(netto, stawka)
@@ -260,9 +263,9 @@ def wystaw_fakture(
             """
             INSERT INTO faktura_rr (
                 rolnik_id, rok, numer_kolejny, numer, data_nabycia, data_wystawienia,
-                zwiazane_z_dostawa, produkt, jednostka, ilosc, cena_jednostkowa, wartosc_netto,
+                zwiazane_z_dostawa, produkt, klasa_jakosc, jednostka, ilosc, cena_jednostkowa, wartosc_netto,
                 stawka_zwrotu, kwota_zwrotu, wartosc_brutto
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 rolnik_id,
@@ -273,6 +276,7 @@ def wystaw_fakture(
                 data_wystawienia.isoformat(),
                 1 if zwiazane_z_dostawa else 0,
                 produkt_czysty,
+                klasa_czysta,
                 jednostka_czysta,
                 str(ilosc_dec),
                 str(cena_dec),
@@ -634,7 +638,7 @@ def pdf(cfg: Konfiguracja, conn: sqlite3.Connection, *, faktura_rr_id: int) -> P
     wiersz = conn.execute(
         "SELECT f.numer, f.rok, f.data_nabycia, f.data_wystawienia, f.produkt, f.jednostka, f.ilosc, "
         "f.cena_jednostkowa, f.wartosc_netto, f.stawka_zwrotu, f.kwota_zwrotu, f.wartosc_brutto, "
-        "f.data_zaplaty, f.forma_zaplaty, f.rachunek_zaplaty, f.rolnik_id FROM faktura_rr f WHERE f.id = ?",
+        "f.data_zaplaty, f.forma_zaplaty, f.rachunek_zaplaty, f.rolnik_id, f.klasa_jakosc FROM faktura_rr f WHERE f.id = ?",
         (faktura_rr_id,),
     ).fetchone()
     if wiersz is None:
@@ -663,6 +667,7 @@ def pdf(cfg: Konfiguracja, conn: sqlite3.Connection, *, faktura_rr_id: int) -> P
         dostawca_adres=str(rolnik[1]),
         dostawca_identyfikator=identyfikator,
         produkt=str(wiersz[4]),
+        klasa_jakosc=wiersz[16],
         jednostka=str(wiersz[5]),
         ilosc=str(wiersz[6]),
         cena_jednostkowa=str(wiersz[7]),

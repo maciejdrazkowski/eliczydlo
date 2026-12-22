@@ -20,6 +20,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.faktury import rr_pdf
 from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import vat_rr as dom
@@ -86,6 +87,7 @@ def _wystaw(cfg, conn, rolnik_id: int, **zmiany):
         data_nabycia=date(2027, 4, 15),
         data_wystawienia=date(2027, 4, 15),
         produkt="Pszenica konsumpcyjna",
+        klasa_jakosc="klasa I",
         jednostka="t",
         ilosc="10",
         cena="1000",
@@ -93,6 +95,25 @@ def _wystaw(cfg, conn, rolnik_id: int, **zmiany):
     )
     dane.update(zmiany)
     return vat_rr.wystaw_fakture(cfg, conn, kontekst=_kontekst(), **dane)
+
+
+def test_wystaw_bez_klasy_lub_jakosci_odmawia_przed_numerem(cfg, conn):
+    # Art. 116 ust. 2 pkt 6 ustawy o VAT: oznaczenie klasy albo jakości jest elementem faktury RR.
+    # Pusta klasa to odmowa przed rezerwacją numeru, bez wiersza w serii RR.
+    rolnik_id = _rolnik(conn)
+    with pytest.raises(NieprawidloweDaneError, match="klasa lub jakość produktu"):
+        _wystaw(cfg, conn, rolnik_id, klasa_jakosc="   ")
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0
+
+
+def test_wydruk_rr_niesie_klase_zapisana_przy_wystawieniu(cfg, conn, monkeypatch):
+    # Klasa z wiersza faktury trafia na wydruk (DaneRR), a nie zostaje w bazie bez śladu na papierze.
+    rolnik_id = _rolnik(conn)
+    wystawiona = _wystaw(cfg, conn, rolnik_id, klasa_jakosc="klasa I")
+    zapisane = []
+    monkeypatch.setattr(rr_pdf, "zbuduj_pdf", lambda dane, sciezka: zapisane.append(dane) or sciezka)
+    vat_rr.pdf(cfg, conn, faktura_rr_id=wystawiona.id)
+    assert zapisane[0].klasa_jakosc == "klasa I"
 
 
 def _zaplac(cfg, conn, faktura_rr_id: int, **zmiany):

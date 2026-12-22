@@ -910,6 +910,20 @@ def test_wakacje_zapis_tylko_na_caly_miesiac(tmp_path: Path):
     conn.close()
 
 
+def test_wakacje_drugi_miesiac_tego_samego_roku_odmawia(tmp_path: Path):
+    # Zwolnienie przysługuje za jeden miesiąc kalendarzowy w roku. Marzec 2027 zapisany: lipiec 2027 odmawia
+    # i nie trafia do ulga_skladkowa (DRA liczy wtedy zaniżone składki). Lipiec 2028 to inny rok i przechodzi.
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2025, 1, 1))
+    _ulga(conn, okres, "wakacje_skladkowe", od=date(2027, 3, 1), do=date(2027, 3, 31))
+    with pytest.raises(NieprawidloweDaneError, match="2027-03"):
+        _ulga(conn, okres, "wakacje_skladkowe", od=date(2027, 7, 1), do=date(2027, 7, 31))
+    assert conn.execute("SELECT COUNT(*) FROM ulga_skladkowa WHERE rodzaj = 'wakacje_skladkowe'").fetchone() == (1,)
+    _ulga(conn, okres, "wakacje_skladkowe", od=date(2028, 7, 1), do=date(2028, 7, 31))
+    assert conn.execute("SELECT COUNT(*) FROM ulga_skladkowa WHERE rodzaj = 'wakacje_skladkowe'").fetchone() == (2,)
+    conn.close()
+
+
 def test_wspolpracujacy_0511_odmowa(tmp_path: Path):
     conn, uid = _baza(tmp_path)
     _okres(conn, uid, "05 11 00", od=date(2026, 1, 1))

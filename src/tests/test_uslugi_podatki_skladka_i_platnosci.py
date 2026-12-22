@@ -288,7 +288,7 @@ def test_dane_platnosci_trzy_zobowiazania_w_kolejnosci_pit_skladka_vat(tmp_path,
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
 
     assert [z.nazwa for z in dane.zobowiazania] == ["PIT-36L", "Składka zdrowotna", "VAT"]
-    assert dane.liczba_uzgodnionych_w_banku == "niedostępne"
+    assert dane.liczba_uzgodnionych_w_banku == "brak wpłat za okres"
 
 
 def test_dane_platnosci_vat_zero_pokazuje_nie_dotyczy(tmp_path, conn):
@@ -454,6 +454,7 @@ def test_dane_platnosci_wplata_vat_widoczna_i_zmniejsza_do_zaplaty(tmp_path, con
     rv.zasilanie_sprzedaz(conn, faktura_id)
 
     dane_przed = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+    assert dane_przed.liczba_uzgodnionych_w_banku == "brak wpłat za okres"
     vat_przed = dane_przed.zobowiazania[2]
     assert vat_przed.kwota == "230,00 zł"
     assert vat_przed.wplacono == "0,00 zł"
@@ -471,6 +472,8 @@ def test_dane_platnosci_wplata_vat_widoczna_i_zmniejsza_do_zaplaty(tmp_path, con
     )
 
     dane_po = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+    # Wpłata wpisana bez wyciągu: jest jedna wpłata za okres, żaden przelew z banku jeszcze jej nie uzgodnił.
+    assert dane_po.liczba_uzgodnionych_w_banku == "0 z 1"
     vat_po = dane_po.zobowiazania[2]
     assert vat_po.wplacono == "230,00 zł"
     assert vat_po.status == "Opłacone"

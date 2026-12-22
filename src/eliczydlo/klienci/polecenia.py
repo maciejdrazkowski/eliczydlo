@@ -10435,17 +10435,29 @@ def zapisz_dowod_wdt_ue(
     )
 
 
+def pozycje_wywozu_ue(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int, *, kontekst: Kontekst
+) -> str:
+    """Lista pozycji 0 WDT albo 0 EX faktury do wpisu stawki krajowej. Tylko odczyt."""
+    return uslugi_towary_ue.lista_pozycji_wywozu(conn, faktura_sprzedazy_id=faktura_id)
+
+
 def zapisz_stawke_krajowa_ue(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     faktura_id: int,
-    stawka_vat: str,
+    stawka_vat: str | None = None,
     *,
+    stawki_pozycji: str | None = None,
     kontekst: Kontekst,
 ) -> None:
-    """Stawka krajowa dla dostawy WDT albo eksportu, która wypada ze stawką krajową."""
+    """Stawka krajowa dla dostawy WDT albo eksportu: skrót na całą fakturę albo `ID=STAWKA` na każdą pozycję."""
     uslugi_towary_ue.zapisz_stawke_krajowa(
-        conn, kontekst=kontekst, faktura_sprzedazy_id=faktura_id, stawka_vat=stawka_vat
+        conn,
+        kontekst=kontekst,
+        faktura_sprzedazy_id=faktura_id,
+        stawka_vat=stawka_vat,
+        stawki_pozycji=stawki_pozycji,
     )
 
 
@@ -10778,6 +10790,7 @@ def wystaw_fakture_rr(
     data_nabycia: date,
     data_wystawienia: date,
     produkt: str,
+    klasa_jakosc: str,
     jednostka: str,
     ilosc: str,
     cena: str,
@@ -10794,6 +10807,7 @@ def wystaw_fakture_rr(
         data_nabycia=data_nabycia,
         data_wystawienia=data_wystawienia,
         produkt=produkt,
+        klasa_jakosc=klasa_jakosc,
         jednostka=jednostka,
         ilosc=ilosc,
         cena=cena,

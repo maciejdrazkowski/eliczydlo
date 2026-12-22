@@ -155,16 +155,28 @@ def zapisz_dowod(
         )
 
 
+def lista_pozycji_wywozu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> str:
+    """Pozycje `0 WDT` albo `0 EX` faktury z id, nazwą, netto i stanem stawki krajowej. Tylko odczyt; ta sama
+    lista w wierszu poleceń, oknie i na stronie, bo stawkę wpisuje się przy konkretnej pozycji."""
+    return rv_nabycie.opis_pozycji_wywozu(conn, faktura_sprzedazy_id)
+
+
 def zapisz_stawke_krajowa(
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
     faktura_sprzedazy_id: int,
-    stawka_vat: str,
+    stawka_vat: str | None = None,
+    stawki_pozycji: str | None = None,
 ) -> None:
-    """Stawka krajowa dla dostawy WDT albo eksportu, która wypada ze stawką krajową.
-    Ta sama funkcja dla CLI, okna i strony; program nie zgaduje stawki towaru."""
+    """Stawka krajowa dla dostawy WDT albo eksportu, osobno dla każdej pozycji `0 WDT` / `0 EX`.
+    Ta sama funkcja dla CLI, okna i strony. Jedno z dwóch: `stawka_vat` (skrót na całą fakturę) albo
+    `stawki_pozycji` (tekst `ID=STAWKA`, np. `12=23 13=5`). Program nie zgaduje stawki towaru."""
+    tekst_pozycji = (stawki_pozycji or "").strip()
     with operacja(conn, kontekst):
         rv_nabycie.zapisz_stawke_krajowa(
-            conn, faktura_sprzedazy_id=faktura_sprzedazy_id, stawka_vat=stawka_vat
+            conn,
+            faktura_sprzedazy_id=faktura_sprzedazy_id,
+            stawka_vat=stawka_vat or None,
+            stawki_pozycji=rv_nabycie.parsuj_stawki_pozycji(tekst_pozycji) if tekst_pozycji else None,
         )
