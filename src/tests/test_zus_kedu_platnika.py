@@ -746,6 +746,20 @@ def _reczny_wpis_zus_dra() -> dict:
     )
 
 
+def test_odnotowanie_dra_kedu_bez_daty_zlozenia_odmawia_bez_wpisu(tmp_path, conn, kontekst):
+    """Data złożenia jest wymagana (AGENTS.md, reguła 5): pusty tekst z okna to odmowa z kodem
+    `ksiegi.zla_data`, a nie data domyślna. Odmowa przychodzi przed sprawdzeniem pliku i zostawia zero
+    wierszy w rejestrze złożeń."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        polecenia.odnotuj_zlozenie_dra_kedu(
+            cfg, conn, "2026-12", kontekst=kontekst, zlozono="",
+            identyfikator=None, oczekiwany_sha256="0" * 64,
+        )
+    assert blad.value.kod == "ksiegi.zla_data"
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
+
+
 def test_jdg_z_pracownikiem_dra_wlasciciela_odmawia_obiema_drogami(tmp_path, conn, kontekst):
     _profil_liniowy(conn)
     # Właściciel z pracownicą w grudniu jest blokiem III w DRA płatnika. Odnotowanie jego DRA
