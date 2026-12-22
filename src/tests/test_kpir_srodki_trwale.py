@@ -294,7 +294,23 @@ def test_budynek_lub_lokal_mieszkalny_nie_przyjmuje_sie_do_ewidencji(conn: sqlit
     assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
 
 
-def test_lokal_niemieszkalny_nadal_przyjmuje_sie_z_podana_stawka(conn: sqlite3.Connection):
+def test_lokal_niemieszkalny_bez_potwierdzenia_jest_odmowa(conn: sqlite3.Connection):
+    # KŚT 121 to lokal niemieszkalny z Wykazu, ale symbol nie mówi, czy lokal nie jest mieszkalny,
+    # więc bez potwierdzenia (art. 22c pkt 2) program odmawia i nic nie zapisuje.
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn,
+            nazwa="Lokal biurowy",
+            kst="121",
+            data_przyjecia=date(2026, 7, 15),
+            wartosc_poczatkowa=Decimal("500000"),
+            stawka_amortyzacji_roczna=Decimal("0.025"),
+        )
+    assert blad.value.kod == "kpir.budynek_bez_potwierdzenia"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_lokal_niemieszkalny_z_potwierdzeniem_przyjmuje_sie_z_podana_stawka(conn: sqlite3.Connection):
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Lokal biurowy",
@@ -302,6 +318,7 @@ def test_lokal_niemieszkalny_nadal_przyjmuje_sie_z_podana_stawka(conn: sqlite3.C
         data_przyjecia=date(2026, 7, 15),
         wartosc_poczatkowa=Decimal("500000"),
         stawka_amortyzacji_roczna=Decimal("0.025"),
+        potwierdzam_niemieszkalny=True,
     )
     assert srodek_id > 0
 

@@ -1005,18 +1005,18 @@ def test_degresywna_od_stawki_spoza_wykazu_jest_odmowa(conn: sqlite3.Connection)
 
 
 def test_budynek_grupy_1_bez_potwierdzenia_niemieszkalnego_jest_odmowa(conn: sqlite3.Connection):
-    # Symbol 122 nie mówi, czy lokal jest mieszkalny, a art. 22c pkt 2 wyłącza mieszkalne z amortyzacji.
-    # Stawka 2,5 % podana wprost nie zmienia tego, że program nie wie, czy wolno amortyzować.
+    # Lokal niemieszkalny (KŚT 121) przyjmuje się tylko z potwierdzeniem, że nie jest mieszkalny (art. 22c pkt 2).
+    # Ręcznie: 300 000 zł × 2,5 % = 7 500 zł rocznie, to odpis, którego bez potwierdzenia program nie liczy.
     with pytest.raises(KpirError) as blad:
         srodki_trwale.przyjmij_srodek_trwaly(
-            conn, "Lokal", "122", date(2026, 7, 15), Decimal("300000"), Decimal("0.025")
+            conn, "Lokal", "121", date(2026, 7, 15), Decimal("300000"), Decimal("0.025")
         )
     assert blad.value.kod == "kpir.budynek_bez_potwierdzenia"
     assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         "Lokal",
-        "122",
+        "121",
         date(2026, 7, 15),
         Decimal("300000"),
         Decimal("0.025"),
@@ -1024,6 +1024,19 @@ def test_budynek_grupy_1_bez_potwierdzenia_niemieszkalnego_jest_odmowa(conn: sql
     )
     wiersz = conn.execute("SELECT stawka_amortyzacji_roczna FROM srodek_trwaly WHERE id = ?", (srodek_id,))
     assert Decimal(wiersz.fetchone()[0]) == Decimal("0.025")
+
+
+def test_lokal_mieszkalny_122_odmawia_takze_z_potwierdzeniem(conn: sqlite3.Connection):
+    # Symbol 122 mówi, że to lokal mieszkalny, więc odmowa idzie z `kst_nieamortyzowany`, a potwierdzenie
+    # niemieszkalności tego nie zmienia (art. 22c pkt 2 wyłącza mieszkalne z amortyzacji).
+    for potwierdzenie in (False, True):
+        with pytest.raises(KpirError) as blad:
+            srodki_trwale.przyjmij_srodek_trwaly(
+                conn, "Lokal", "122", date(2026, 7, 15), Decimal("300000"), Decimal("0.025"),
+                potwierdzam_niemieszkalny=potwierdzenie,
+            )
+        assert blad.value.kod == "kpir.kst_nieamortyzowany"
+    assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
 
 
 def test_uzupelnienie_nie_ustawia_wnip_bez_przyjecia_z_okresem(conn: sqlite3.Connection):
