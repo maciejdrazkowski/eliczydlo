@@ -350,20 +350,15 @@ def test_wysylka_pokazuje_w_potwierdzeniu_sumy_i_daty_z_faktury(dialog, zlecenia
     pytania = _pytania(monkeypatch, [])
     potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [True])
     dialog._oczekujace_wystawienie = (_plan(), date(2026, 7, 3), date(2026, 7, 2))
-    podglad = SimpleNamespace(
-        ostrzezenie_9a=None,
-        netto=Decimal("1000.00"),
-        vat=Decimal("230.00"),
-        brutto=Decimal("1230.00"),
-    )
 
-    dialog._dokoncz_wystawienie(podglad)
+    dialog._dokoncz_wystawienie(_podglad(None))
 
     assert pytania == []
     assert len(potwierdzenia) == 1
     tytul, skutki = potwierdzenia[0]
     assert tytul == "Wystawić fakturę z planu i wysłać do KSeF?"
     assert "Data wystawienia: 2026-07-03, data sprzedaży: 2026-07-02." in skutki
+    assert "JST: nie; GV: nie." in skutki
     assert "Netto 1000,00 zł, VAT 230,00 zł, brutto 1230,00 zł." in skutki
     assert zlecenia[0][3]["data_wystawienia_nadpisana"] == date(2026, 7, 3)
 

@@ -225,7 +225,8 @@ def test_ekran_zapisuje_wplate_i_pokazuje_ja_w_ewidencji(qtbot, watek_gotowy, po
     # rocznym, ale wpłacane z tego samego ekranu, więc są na liście toru PIT.
     # Piąta: dopłata z zeznania, okres roczny, poza podsumowaniem miesiąca.
     # Szósta: zryczałtowany podatek od zleceń (PIT-8AR), osobne zobowiązanie płatnika.
-    assert ekran._wybor_rodzaju_wplaty.count() == 6
+    # Siódma: odsetki od zaliczek PIT po złożeniu zeznania (art. 53a OP), zobowiązanie tego samego podatnika PIT.
+    assert ekran._wybor_rodzaju_wplaty.count() == 7
     # Lista nie ma wyboru domyślnego: zatwierdzenie bez wskazania rodzaju nie może przejść cicho.
     assert ekran._wybor_rodzaju_wplaty.currentIndex() == -1
     kody_wyboru = {ekran._wybor_rodzaju_wplaty.itemData(i) for i in range(ekran._wybor_rodzaju_wplaty.count())}

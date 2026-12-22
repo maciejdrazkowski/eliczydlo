@@ -628,21 +628,39 @@ def test_zmiana_okresu_czysci_kurs_tabele_i_wynik(qtbot, dwie_formy, pomost_zada
     MUTACJA-DOWOD: usunięcie `self._kurs_eur.clear()` albo `self._wyczysc_wynik()` z `_okres_zmieniony` czerwieni
     asercje po `setCurrentIndex`."""
     _jdg, spolka = dwie_formy
-    # Okres 2026 musi powstać PRZED zasiewem: okres 2027 dostaje bilans otwarcia, a od takiego okresu nie
-    # wolno otworzyć wcześniejszego (`ksiegi.okres_przed_bilansem_otwarcia`). Ekran po pierwszym odczycie
-    # wybiera najnowszy okres, więc 2027 zostaje wybrany, a 2026 jest drugim okresem na liście.
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+    # Drugi okres (2028) dopisujemy PO zasiewie. Bilans otwarcia jest tylko w okresie pierwszym (2027), a okres
+    # wcześniejszy po bilansie jest odmową (`ksiegi.okres_przed_bilansem_otwarcia`), więc 2026 przed 2027 się nie
+    # da. Okres 2028 dostaje własne zatrudnienie i sprzedaż: RZiS bez ruchów jest pusty (zera się odfiltrowują),
+    # a ekran po pierwszym odczycie wybiera najnowszy okres, więc 2028 zostaje wybrany z danymi, 2027 jest drugi.
     conn = db.polacz(spolka.sciezka_bazy)
     try:
-        uslugi_ksiegi.otworz_okres_obrotowy(
+        kontekst = kontekst_testowy(reason="drugi okres", nip=NIP_SPOLKA)
+        okres_2028 = uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst, nazwa="2028", data_od=date(2028, 1, 1), data_do=date(2028, 12, 31)
+        )
+        uslugi_ksiegi.zapisz_zatrudnienie(
             conn,
-            kontekst=kontekst_testowy(reason="drugi okres", nip=NIP_SPOLKA),
-            nazwa="2026",
-            data_od=date(2026, 1, 1),
-            data_do=date(2026, 12, 31),
+            kontekst=kontekst,
+            okres_id=okres_2028,
+            zatrudnienie=Decimal("3"),
+            oswiadczyl="Testowy Kierownik",
+            dzien=date(2028, 1, 20),
+        )
+        uslugi_ksiegi.zaksieguj_dekret(
+            conn,
+            kontekst=kontekst,
+            data_operacji=date(2028, 3, 10),
+            data_zaksiegowania=date(2028, 3, 10),
+            opis="Faktura sprzedaży 2028",
+            pozycje=[
+                PozycjaDekretu(konto_numer="200", strona="Wn", kwota=_SPRZEDAZ_BRUTTO),
+                PozycjaDekretu(konto_numer="700", strona="Ma", kwota=_SPRZEDAZ_NETTO),
+                PozycjaDekretu(konto_numer="221", strona="Ma", kwota=_SPRZEDAZ_VAT),
+            ],
         )
     finally:
         conn.close()
-    _zasiej_sprawozdanie(spolka.sciezka_bazy)
 
     okno, watek = _okno(qtbot, pomost_zadan, spolka)
     try:
