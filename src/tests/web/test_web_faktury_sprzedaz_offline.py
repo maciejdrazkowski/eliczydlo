@@ -397,10 +397,12 @@ def test_blad_kolumny_3_nadrabia_nastepna_dosylka(baza_ksiegowa, ustawienia, mon
     assert wiersze(baza_ksiegowa, "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_id = ?", faktura_id) == [(None,)]
 
     monkeypatch.setattr(kpir_zamkniecie, "uzupelnij_nr_ksef", oryginalny)
-    (nadrobiona,) = uslugi_ksef.dosylka_i_eksportuj(
-        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    # Udane nadrobienie nie daje pozycji wyniku: wynik niesie tylko błędy nadrabiania, a CLI wypisuje
+    # pozycję z `nadrobienie` jako BŁĄD. Dowodem nadrobienia jest kolumna 3 niżej.
+    assert (
+        uslugi_ksef.dosylka_i_eksportuj(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test")
+        == []
     )
-    assert nadrobiona.nadrobienie and nadrobiona.blad_domkniecia is None
     assert wiersze(baza_ksiegowa, "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_id = ?", faktura_id) == [(_NR_KSEF,)]
 
 
