@@ -1175,8 +1175,10 @@ def test_zamkniecie_probe_po_nierozstrzygnietej_wysylce_wola_adapter_po_potwierd
 
     wolania: list[dict] = []
 
-    def _spy_adapter(cfg_, conn, *, kontekst, okres, srodowisko, numer_referencyjny):
-        wolania.append({"okres": okres, "srodowisko": srodowisko, "numer_referencyjny": numer_referencyjny})
+    def _spy_adapter(cfg_, conn, *, kontekst, okres, srodowisko, numer_referencyjny, rodzaj=None):
+        wolania.append(
+            {"okres": okres, "srodowisko": srodowisko, "numer_referencyjny": numer_referencyjny, "rodzaj": rodzaj}
+        )
         return 5
 
     monkeypatch.setattr(polecenia, "zamknij_probe_jpk", _spy_adapter)
@@ -1187,7 +1189,9 @@ def test_zamkniecie_probe_po_nierozstrzygnietej_wysylce_wola_adapter_po_potwierd
     ekran._przycisk_zamknij_probe.click()
     qtbot.waitUntil(lambda: ekran._przycisk_zamknij_probe.isEnabled() and bool(wolania), timeout=10000)
 
-    assert wolania == [{"okres": "2026-08", "srodowisko": srodowisko_wysylki_jpk(cfg), "numer_referencyjny": ""}]
+    assert wolania == [
+        {"okres": "2026-08", "srodowisko": srodowisko_wysylki_jpk(cfg), "numer_referencyjny": "", "rodzaj": None}
+    ]
 
 
 def test_blad_decyzji_o_zakupie_i_listy_zakupow_idzie_do_okna(qtbot, watek_z_profilem, monkeypatch):
@@ -1391,3 +1395,80 @@ def test_komunikat_po_generacji_pokazuje_p54_z_terminem(qtbot, watek_z_profilem,
         ekran._przycisk_generuj_v7m.click()
 
     assert any("Zwrot nadwyżki (P_54): 230,00 zł, wskazany w polu P_56" in tekst for tekst in komunikaty)
+
+
+def test_dwie_probe_za_okres_pytaja_o_rodzaj_i_przekazuja_go_do_zamkniecia(qtbot, watek_gotowy, monkeypatch):
+    """Za okres wiszą próby V7M i V7K naraz. Program nie zgaduje, którą zamknąć: okno pyta o rodzaj przed
+    potwierdzeniem i przekazuje wybór do adaptera. Ta sama funkcja co `jpk zamknij-probe --rodzaj`.
+    Przed poprawką okno nie miało pytania i zawsze zamykało V7M."""
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+    from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
+
+    cfg, watek = watek_gotowy
+    _wstaw_wiszaca_probe(watek, "2026-08")
+    watek.conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-08', 1, 'JPK_V7K.xml')"
+    )
+    watek.conn.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) "
+        "VALUES ('2026-08', 'test', 'dane_autoryzujace')"
+    )
+    watek.conn.commit()
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    ekran._pole_okres.setText("2026-08")
+    ekran._okres_zapytania_stanu = "2026-08"
+    ekran._pokaz_stan_prob(("JPK_V7M", "JPK_V7K"))
+
+    wolania: list[dict] = []
+
+    def _spy_adapter(cfg_, conn, *, kontekst, okres, srodowisko, numer_referencyjny, rodzaj=None):
+        wolania.append({"okres": okres, "numer_referencyjny": numer_referencyjny, "rodzaj": rodzaj})
+        return 5
+
+    monkeypatch.setattr(polecenia, "zamknij_probe_jpk", _spy_adapter)
+    monkeypatch.setattr(vat_modul.QInputDialog, "getItem", staticmethod(lambda *_a, **_k: ("JPK_V7K", True)))
+    monkeypatch.setattr(vat_modul.QInputDialog, "getText", staticmethod(lambda *_a, **_k: ("", True)))
+    monkeypatch.setattr(vat_modul.QMessageBox, "question", staticmethod(lambda *_a, **_k: QMessageBox.StandardButton.Yes))
+    monkeypatch.setattr(vat_modul.QMessageBox, "information", staticmethod(lambda *_a, **_k: None))
+
+    ekran._przycisk_zamknij_probe.click()
+    qtbot.waitUntil(lambda: ekran._przycisk_zamknij_probe.isEnabled() and bool(wolania), timeout=10000)
+
+    assert wolania == [{"okres": "2026-08", "numer_referencyjny": "", "rodzaj": "JPK_V7K"}]
+    assert srodowisko_wysylki_jpk(cfg) == "test"
+
+
+def test_odrzucenie_przy_dopytaniu_odswieza_stan_z_bazy(qtbot, watek_gotowy, monkeypatch):
+    """Dopytanie zwraca odrzucenie: bramka zamyka próbę w bazie. Okno dalej pokazywało „nie ma rozstrzygnięcia”
+    i blokowało wysyłkę. Po błędzie okno czyta stan z bazy, tak jak po błędzie wysyłki, a wyjątek idzie na ekran."""
+    from eliczydlo.bledy import VatJpkError
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+
+    cfg, watek = watek_gotowy
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    ekran._pokaz_wysylke_nierozstrzygnieta(
+        RuntimeError("bramka nie odpowiedziała"), okres="2026-08", rodzaj="JPK_V7M"
+    )
+    zapytania: list[str | None] = []
+    monkeypatch.setattr(ekran, "_zapytaj_o_stan_prob", lambda okres=None: zapytania.append(okres))
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+    odrzucenie = VatJpkError("Bramka odrzuciła deklarację.", kod="jpk.bramka.odrzucenie")
+
+    ekran._blad_dopytania_status(vat_modul._POL_DOPYTAJ_STATUS, odrzucenie)
+
+    assert zapytania == ["2026-08"]
+    assert ekran._blad_wysylki_oczekujacy is odrzucenie
+    assert ekran._przycisk_dopytaj_status.isEnabled()
+
+    # Próba jest już zamknięta w bazie: odczyt stanu nie pokazuje nic, zdejmuje zdanie i pokazuje odrzucenie.
+    pokazane: list[tuple] = []
+    monkeypatch.setattr(vat_modul, "pokaz_blad_domenowy", lambda *a, **k: pokazane.append(a))
+    ekran._pole_okres.setText("2026-08")
+    ekran._okres_zapytania_stanu = "2026-08"
+    ekran._pokaz_stan_prob(())
+
+    assert pokazane == [(ekran, odrzucenie)]
+    assert ekran._etykieta_stan_wysylki.isHidden()
+    assert ekran._przycisk_wyslij.isEnabled()
