@@ -59,6 +59,8 @@ Config i dane leżą poza programem, w `~/.local/share/eliczydlo`: `config.toml`
 
 Ponowne uruchomienie skryptu na nowszym commicie podmienia program. Config i dane zostają bez zmian. Gdy commit się nie zmienił, skrypt nie buduje środowiska od nowa.
 
+Przed instalacją 0.2.0 nad 0.1.0 zrób kopię w starym programie, zanim uruchomisz skrypt: `eliczydlo backup zrzut`. Polecenie `aktualizacja kopia` jest dopiero od 0.2.0, 0.1.0 go nie ma.
+
 ## Pierwsze uruchomienie
 
 Przy pierwszym uruchomieniu configu jeszcze nie ma. Okno pokazuje wtedy ekran z dwiema drogami:

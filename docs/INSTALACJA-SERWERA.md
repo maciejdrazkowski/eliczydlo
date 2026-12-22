@@ -336,6 +336,8 @@ po stronie proxy, czyli zmiany poza tym wdrożeniem.
 
 ## Aktualizacja
 
+Z wydania 0.1.0 zacznij od kopii w starym programie, zanim przestawisz checkout: `eliczydlo backup zrzut` (polecenie `aktualizacja kopia` jest dopiero od 0.2.0, 0.1.0 go nie ma).
+
 `instaluj.sh` buduje nową wersję obok działającej i zatrzymuje usługi tylko na czas przełączenia;
 wypisuje, które zatrzymał. Po migracji bazy uruchom je ponownie:
 
