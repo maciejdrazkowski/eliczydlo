@@ -92,22 +92,24 @@ def _kurs_ebc_z_dnia(conn: sqlite3.Connection, dzien: date) -> Decimal | None:
 def kurs_ebc_na_koniec(conn: sqlite3.Connection, koniec: date) -> tuple[date, Decimal]:
     """Kurs EBC z ostatniego dnia okresu (kwartału dla VIU-DO, miesiąca dla IOSS), a gdy wtedy nie
     publikowano, z pierwszego dnia publikacji po nim, także po weekendzie i dniu wolnym TARGET
-    (art. 130c ust. 7 i art. 138g ust. 7 ustawy o VAT). Zwraca dzień kursu i kurs. Dzień bez publikacji
-    nie jest kandydatem, więc wpis kursu w sobotę nie zastępuje kursu z poniedziałku. Brak kursu to
-    odmowa: program nie zgaduje."""
-    nastepny = pierwszy_dzien_publikacji_ebc_po(koniec)
-    kandydaci = [koniec, nastepny] if dzien_publikacji_ebc(koniec) else [nastepny]
-    for dzien in kandydaci:
-        kurs = _kurs_ebc_z_dnia(conn, dzien)
-        if kurs is not None:
-            return dzien, kurs
-    wymagany = " ani ".join(f"z {dzien.isoformat()}" for dzien in kandydaci)
-    raise OssError(
-        f"Brak kursu EBC {wymagany}: ostatni dzień okresu to {koniec.isoformat()}, a kurs EBC bez publikacji "
-        f"tego dnia przechodzi na pierwszy dzień publikacji po nim, {nastepny.isoformat()}. Wpisz kurs "
-        "poleceniem `oss kurs-ebc --dzien RRRR-MM-DD --kurs K --zrodlo Z`.",
-        kod="oss.brak_kursu_ebc",
-    )
+    (art. 130c ust. 7 i art. 138g ust. 7 ustawy o VAT). Zwraca dzień kursu i kurs.
+
+    Jedynym kandydatem jest ostatni dzień okresu, gdy EBC wtedy publikuje kurs. Kurs z następnego dnia
+    zastępuje go tylko wtedy, gdy ostatniego dnia publikacji nie było. Brak kursu to odmowa: program nie zgaduje."""
+    if dzien_publikacji_ebc(koniec):
+        dzien = koniec
+        opis = f"EBC publikuje kurs {koniec.isoformat()}, a wpis z późniejszego dnia go nie zastępuje"
+    else:
+        dzien = pierwszy_dzien_publikacji_ebc_po(koniec)
+        opis = f"{koniec.isoformat()} nie jest dniem publikacji EBC, więc liczy się pierwszy dzień publikacji po nim"
+    kurs = _kurs_ebc_z_dnia(conn, dzien)
+    if kurs is None:
+        raise OssError(
+            f"Brak kursu EBC z {dzien.isoformat()}: {opis} (art. 130c ust. 7 ustawy o VAT). Wpisz kurs "
+            "poleceniem `oss kurs-ebc --dzien RRRR-MM-DD --kurs K --zrodlo Z`.",
+            kod="oss.brak_kursu_ebc",
+        )
+    return dzien, kurs
 
 
 def _suma_progowa_pln(conn: sqlite3.Connection, rok: int, *, do: date | None = None) -> Decimal:
