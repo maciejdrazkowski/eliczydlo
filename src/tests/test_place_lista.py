@@ -170,7 +170,7 @@ def test_pracownik_6000_od_utworzenia_do_zatwierdzenia(tmp_path, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="6000,00",
-    )
+    ).id
     # E2a.1: E 585,60; R 90,00; C 147,00; zdrowotna 465,97; KUP 250;
     # podstawa PIT 4927 (6000 − 822,60 − 250 = 4927,40); zaliczka 291
     # (12% × 4927 = 591,24 − 300 PIT-2); netto 4420,43; płatnik: E 585,60,
@@ -231,13 +231,15 @@ def test_zlecenie_3000_fp_zero_i_koszt_3540_90(tmp_path, conn, kontekst):
     # pracowniczych, art. 10, t.j. Dz.U. 2026 poz. 186), koszt pracodawcy
     # 3000 + 292,80 + 195,00 + 50,10 + 3,00 = 3540,90.
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia")
+    umowa_id = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", naleznosc_umowy_tekst="3000,00",
+    )
     _stopa(cfg, conn, kontekst)
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="3000.00", godziny_tekst="90",
-    )
+    ).id
     kwoty = _kwoty(conn, pozycja_id)
     assert kwoty["fp_fs"] == "0.00"
     assert kwoty["fgsp"] == "3.00"
@@ -265,7 +267,7 @@ def test_zarzad_2000_zaliczka_zero_koszt_same_brutto(tmp_path, conn, kontekst):
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="2000",
-    )
+    ).id
     kwoty = _kwoty(conn, pozycja_id)
     assert kwoty["podstawa_spoeczna"] == "0.00"
     assert kwoty["zdrowotna"] == "180.00"
@@ -291,7 +293,7 @@ def test_zarzad_5000_kup_250_zaliczka_12_procent(tmp_path, conn, kontekst, pit2,
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="5000,00",
-    )
+    ).id
     kwoty = _kwoty(conn, pozycja_id)
     assert Decimal(kwoty["kup"]) == Decimal("250")
     assert Decimal(kwoty["podstawa_pit"]) == Decimal("4750")
@@ -388,14 +390,14 @@ def test_student_zlecenie_bez_er_fgsp_zero(tmp_path, conn, kontekst):
     umowa_id = _umowa(
         cfg, conn, kontekst, pesel=PESEL_STUDENTKA, rodzaj="umowa_zlecenia",
         od="2026-10-01", do="2031-06-14", kup="procent20", kod_tytulu=None,
-        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01",
+        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01", naleznosc_umowy_tekst="1500,00",
     )
     _stopa(cfg, conn, kontekst)
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="1500", godziny_tekst="40",
-    )
+    ).id
     kwoty = _kwoty(conn, pozycja_id)
     assert kwoty["podstawa_spoeczna"] == "0.00"
     assert (kwoty["fp_fs"], kwoty["fgsp"]) == ("0.00", "0.00")
@@ -416,12 +418,12 @@ def test_druga_lista_tego_samego_miesiaca_nie_powtarza_kup(tmp_path, conn, konte
     pensja = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_pensji,
         umowa_id=umowa_id, brutto_tekst="6000",
-    )
+    ).id
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_pensji)
     premia = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=_lista(cfg, conn, kontekst, numer="11b/2026"),
         umowa_id=umowa_id, brutto_tekst="2000",
-    )
+    ).id
     kwoty_pensji = _kwoty(conn, pensja)
     kwoty_premii = _kwoty(conn, premia)
     assert Decimal(kwoty_pensji["kup"]) == Decimal("250")
@@ -446,12 +448,12 @@ def test_pomniejszenie_art_31b_raz_w_miesiacu_przy_dwoch_listach(tmp_path, conn,
     pensja = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_pensji,
         umowa_id=umowa_id, brutto_tekst="6000",
-    )
+    ).id
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_pensji)
     premia = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=_lista(cfg, conn, kontekst, numer="11b/2026"),
         umowa_id=umowa_id, brutto_tekst="2000",
-    )
+    ).id
     pom = dict(conn.execute(
         "SELECT id, pomniejszenie_pit2 FROM pozycja_listy_plac WHERE id IN (?, ?)", (pensja, premia)
     ).fetchall())
@@ -473,12 +475,12 @@ def test_fp_od_sumy_miesiaca_dolicza_tylko_przyrost(tmp_path, conn, kontekst):
     pensja = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_pensji,
         umowa_id=umowa_id, brutto_tekst="4806",
-    )
+    ).id
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_pensji)
     premia = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=_lista(cfg, conn, kontekst, numer="11b/2026"),
         umowa_id=umowa_id, brutto_tekst="1000",
-    )
+    ).id
     assert _kwoty(conn, pensja)["fp_fs"] == "117.75"
     assert _kwoty(conn, premia)["fp_fs"] == "24.50"
 
@@ -497,7 +499,7 @@ def test_inny_miesiac_wyplaty_nie_dostaje_sum_poprzedniego(tmp_path, conn, konte
         cfg, conn, kontekst=kontekst,
         lista_id=_lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2027-01-10", numer="11c/2026"),
         umowa_id=umowa_id, brutto_tekst="2000",
-    )
+    ).id
     assert Decimal(_kwoty(conn, pozniej)["kup"]) == Decimal("250")
 
 
@@ -510,7 +512,7 @@ def test_pozycja_sprzed_0268_z_pit2_blokuje_kolejna_liste_tego_miesiaca(tmp_path
     lista_pensji = _lista(cfg, conn, kontekst, numer="11a/2026")
     pensja = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_pensji, umowa_id=umowa_id, brutto_tekst="6000",
-    )
+    ).id
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_pensji)
     conn.execute(
         "UPDATE pozycja_listy_plac SET kup_staly = NULL, pomniejszenie_pit2 = NULL WHERE id = ?", (pensja,)
@@ -537,7 +539,7 @@ def test_pozycja_sprzed_0268_bez_pit2_nie_blokuje_a_kup_wyprowadza_z_kolumn(tmp_
     lista_pensji = _lista(cfg, conn, kontekst, numer="11a/2026")
     pensja = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_pensji, umowa_id=umowa_id, brutto_tekst="6000",
-    )
+    ).id
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_pensji)
     conn.execute(
         "UPDATE pozycja_listy_plac SET kup_staly = NULL, pomniejszenie_pit2 = NULL WHERE id = ?", (pensja,)
@@ -545,7 +547,7 @@ def test_pozycja_sprzed_0268_bez_pit2_nie_blokuje_a_kup_wyprowadza_z_kolumn(tmp_
     premia = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=_lista(cfg, conn, kontekst, numer="11b/2026"),
         umowa_id=umowa_id, brutto_tekst="2000",
-    )
+    ).id
     assert Decimal(_kwoty(conn, premia)["kup"]) == Decimal("0")
     assert Decimal(_kwoty(conn, premia)["zaliczka"]) == Decimal("207")
 
@@ -573,7 +575,7 @@ def test_etat_i_powolanie_maja_kazdy_swoj_kup_250(tmp_path, conn, kontekst, kole
     for umowa_id, brutto in kolejnosc_dodania:
         pozycje[umowa_id] = uslugi_place.dodaj_pozycje_listy_plac(
             cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst=brutto,
-        )
+        ).id
     ke = _kwoty(conn, pozycje[etat])
     kp = _kwoty(conn, pozycje[powolanie])
     assert Decimal(ke["kup"]) == Decimal("250")
@@ -598,7 +600,7 @@ def test_porzucona_robocza_lista_nie_zabiera_kup_ani_pomniejszenia(tmp_path, con
     pozycja_b = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=_lista(cfg, conn, kontekst, numer="11b/2026"),
         umowa_id=umowa_id, brutto_tekst="6000",
-    )
+    ).id
     kwoty = _kwoty(conn, pozycja_b)
     assert Decimal(kwoty["kup"]) == Decimal("250")
     assert Decimal(kwoty["zaliczka"]) == Decimal("291")
@@ -638,7 +640,7 @@ def test_usuniecie_pozycji_i_listy_zdejmuje_je_z_sum(tmp_path, conn, kontekst):
     lista_a = _lista(cfg, conn, kontekst, numer="11a/2026")
     pozycja_a = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_a, umowa_id=umowa_id, brutto_tekst="6000",
-    )
+    ).id
     uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_a)
     assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac WHERE id = ?", (pozycja_a,)).fetchone()[0] == 0
     uslugi_place.usun_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_a)
@@ -646,7 +648,7 @@ def test_usuniecie_pozycji_i_listy_zdejmuje_je_z_sum(tmp_path, conn, kontekst):
     pozycja_b = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=_lista(cfg, conn, kontekst, numer="11b/2026"),
         umowa_id=umowa_id, brutto_tekst="6000",
-    )
+    ).id
     kwoty = _kwoty(conn, pozycja_b)
     assert Decimal(kwoty["kup"]) == Decimal("250")
     assert Decimal(kwoty["zaliczka"]) == Decimal("291")
@@ -661,7 +663,7 @@ def test_delete_nie_rusza_zatwierdzonej_listy_nawet_bez_sprawdzenia_statusu(tmp_
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000",
-    )
+    ).id
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
     assert place_lista.usun_pozycje(conn, pozycja_id) == 0
@@ -681,7 +683,7 @@ def test_usuniecie_po_zatwierdzeniu_z_innego_polaczenia_odmawia_bez_zmiany(tmp_p
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000",
-    )
+    ).id
     robocza = place_lista.odczytaj_liste(conn, lista_id)
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
     monkeypatch.setattr(place_lista, "odczytaj_liste", lambda _conn, _id: robocza)
@@ -710,10 +712,10 @@ def test_usuniecie_odmawia_pozycji_z_pozniejsza_pozycja_osoby_i_zatwierdzonej_li
     lista_id = _lista(cfg, conn, kontekst)
     p_etat = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=etat, brutto_tekst="6000",
-    )
+    ).id
     p_pow = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=powolanie, brutto_tekst="2000",
-    )
+    ).id
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=p_etat)
     assert blad.value.kod == "place.lista"
@@ -721,7 +723,7 @@ def test_usuniecie_odmawia_pozycji_z_pozniejsza_pozycja_osoby_i_zatwierdzonej_li
     uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=p_etat)
     p_etat = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=etat, brutto_tekst="6000",
-    )
+    ).id
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=p_etat)
@@ -739,14 +741,14 @@ def test_zatwierdzenie_odmawia_pozycji_studenta_policzonej_przed_0268(tmp_path, 
     umowa_id = _umowa(
         cfg, conn, kontekst, pesel=PESEL_STUDENTKA, rodzaj="umowa_zlecenia",
         od="2026-10-01", do="2031-06-14", kup="procent20", kod_tytulu=None,
-        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01",
+        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01", naleznosc_umowy_tekst="1500,00",
     )
     _stopa(cfg, conn, kontekst)
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="1500", godziny_tekst="40",
-    )
+    ).id
     conn.execute("UPDATE pozycja_listy_plac SET zdrowotna = '135.00' WHERE id = ?", (pozycja_id,))
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
@@ -755,7 +757,7 @@ def test_zatwierdzenie_odmawia_pozycji_studenta_policzonej_przed_0268(tmp_path, 
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="1500", godziny_tekst="40",
-    )
+    ).id
     assert _kwoty(conn, pozycja_id)["zdrowotna"] == "0.00"
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
     assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] == "zatwierdzona"
@@ -768,14 +770,14 @@ def test_student_zatwierdzona_lista_bez_kodu_i_poza_dra_i_rca(tmp_path, conn, ko
     umowa_id = _umowa(
         cfg, conn, kontekst, pesel=PESEL_STUDENTKA, rodzaj="umowa_zlecenia",
         od="2026-10-01", do="2031-06-14", kup="procent20", kod_tytulu=None,
-        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01",
+        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01", naleznosc_umowy_tekst="1500,00",
     )
     _stopa(cfg, conn, kontekst)
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="1500", godziny_tekst="40",
-    )
+    ).id
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
     assert conn.execute("SELECT kod_tytulu FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
     zbiory, _fp, _fgsp = uslugi_zus._zbierz_osoby(conn, [place_lista.odczytaj_liste(conn, lista_id)])
@@ -790,14 +792,14 @@ def test_zatwierdzona_pozycja_studenta_ze_starym_kodem_odmawia_dra_i_rca(tmp_pat
     umowa_id = _umowa(
         cfg, conn, kontekst, pesel=PESEL_STUDENTKA, rodzaj="umowa_zlecenia",
         od="2026-10-01", do="2031-06-14", kup="procent20", kod_tytulu=None,
-        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01",
+        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01", naleznosc_umowy_tekst="1500,00",
     )
     _stopa(cfg, conn, kontekst)
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="1500", godziny_tekst="40",
-    )
+    ).id
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
     conn.execute(
         "UPDATE pozycja_listy_plac SET kod_tytulu = '041100', zdrowotna = '135.00' WHERE id = ?", (pozycja_id,)
@@ -899,24 +901,32 @@ def test_odmowa_nieobecnosci_inne_niz_brak(tmp_path, conn, kontekst):
     assert conn.execute("SELECT COUNT(*) FROM lista_plac").fetchone()[0] == 0
 
 
-def test_zlecenie_do_200_zl_ryczalt_12_procent(tmp_path, conn, kontekst):
+def test_zlecenie_do_200_zl_idzie_ryczaltem_12_procent(tmp_path, conn, kontekst):
     # Należność zlecenia do 200 zł od osoby niebędącej pracownikiem płatnika: zaliczka
     # 12% przychodu (art. 30 ust. 1 pkt 5a ustawy o PIT), bez KUP i bez pomniejszenia.
     # Ręcznie: 200 zł × 12% = 24 zł; 150 zł × 12% = 18 zł; podstawa PIT to całe 200 zł.
-    # Powyżej progu (200,01 zł) wchodzi zwykłe liczenie z KUP 20%, więc KUP jest wyższy od zera.
+    # Umowa na 200,01 zł jest powyżej progu: zwykłe liczenie z KUP 20%, więc KUP jest wyższy od zera.
     # Zlecenie wymaga godzin (art. 8a ust. 1): 4 godziny daje 50 zł za godzinę przy 200 zł i 37,50 zł
     # przy 150 zł, czyli powyżej minimalnej stawki godzinowej 31,40 zł.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia")
     _stopa(cfg, conn, kontekst)
     wyniki = {}
-    for numer, brutto in enumerate(("200", "150", "200,01"), start=1):
+    for numer, (brutto, naleznosc) in enumerate((("200", "200,00"), ("150", "200,00"), ("200,01", "200,01")), start=1):
+        # Próg liczy się z kwoty należności z umowy, nie z raty, więc przed każdą listą umowa niesie swoją kwotę.
+        uslugi_place.skoryguj_umowe_placowa(
+            cfg, conn, kontekst=kontekst, umowa_id=umowa_id, rodzaj="umowa_zlecenia",
+            obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None, wynagradzany=True,
+            kod_tytulu="041100", kup="procent20", pit2=False, ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False, pit2_platnikow=1, wniosek_31c=False,
+            naleznosc_umowy_tekst=naleznosc,
+        )
         # Jedna umowa ma jedną pozycję na liście, więc każdy przypadek ma własną listę.
         lista_id = _lista(cfg, conn, kontekst, numer=f"{numer}/2026")
         pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
             cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
             brutto_tekst=brutto, godziny_tekst="4",
-        )
+        ).id
         wyniki[brutto] = _kwoty(conn, pozycja_id)
     assert Decimal(wyniki["200"]["zaliczka"]) == Decimal("24")
     assert Decimal(wyniki["200"]["kup"]) == Decimal("0")
@@ -935,7 +945,7 @@ def test_do_9_ubezpieczonych_stopa_z_rozporzadzenia_bez_wpisu(tmp_path, conn, ko
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="6000",
-    )
+    ).id
     assert _kwoty(conn, pozycja_id)["wypadkowe_platnika"] == "100.20"
 
 
@@ -967,12 +977,12 @@ def test_zaliczka_nad_progiem_skali_liczy_32_proc_od_nadwyzki(tmp_path, conn, ko
     lista_1 = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10", numer="10/2026")
     pozycja_1 = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_1, umowa_id=umowa_id, brutto_tekst="119000",
-    )
+    ).id
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_1)
     lista_2 = _lista(cfg, conn, kontekst)
     pozycja_2 = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_2, umowa_id=umowa_id, brutto_tekst="30000",
-    )
+    ).id
     dochod_przed = Decimal(_kwoty(conn, pozycja_1)["podstawa_pit"])
     podstawa = Decimal(_kwoty(conn, pozycja_2)["podstawa_pit"])
     zaliczka = Decimal(_kwoty(conn, pozycja_2)["zaliczka"])
@@ -1042,7 +1052,7 @@ def test_podstawa_er_i_limit_wedlug_roku_wyplaty_nie_naleznosci(tmp_path, conn, 
     lista_id = _lista(cfg, conn, kontekst, miesiac="2026-12", data_wyplaty="2027-01-10", numer="12/2026")
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="30000",
-    )
+    ).id
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
     kwoty = _kwoty(conn, pozycja_id)
     assert Decimal(kwoty["emerytalne_ubezpieczonego"]) == Decimal("2928.00")
@@ -1246,7 +1256,7 @@ def test_nieobecnosc_chorobowa_zmniejsza_podstawe_w_pozycji(tmp_path, conn, kont
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="6000,00",
-    )
+    ).id
     kwoty = _kwoty(conn, pozycja_id)
     assert Decimal(kwoty["podstawa_spoeczna"]) == Decimal("5520.00")
     assert Decimal(kwoty["emerytalne_ubezpieczonego"]) == Decimal("538.75")
@@ -1502,7 +1512,7 @@ def test_zatwierdzenie_odmawia_pozycji_liczonej_przed_zatwierdzeniem_innej_listy
     )
     pozycja_lut = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_lut, umowa_id=umowa_id, brutto_tekst="6000",
-    )
+    ).id
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_sty, dzisiaj=date(2026, 3, 10))
 
     with pytest.raises(NieprawidloweDaneError) as blad:

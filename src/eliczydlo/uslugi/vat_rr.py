@@ -666,7 +666,7 @@ def zaplac_fakture(
         )
         if forma == "gotowka":
             # Gotówka nie przechodzi przez wyciąg, więc bez tego zapisu faktura wyglądałaby na nieopłaconą.
-            uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+            uslugi_kontrahenci.zapisz_gotowke_rr(
                 conn,
                 faktura_zakupu_id=fz_id,
                 data=data_zaplaty,
@@ -796,7 +796,7 @@ def cofnij_zaplate(
             )
         gotowka_przed: list[int] = []
         if forma == "gotowka":
-            # Zapis gotówki wpisuje się z kwotą brutto faktury (`zapisz_zaplate_bez_rachunku`), więc szukamy po tej kwocie.
+            # Zapis gotówki wpisuje się z kwotą brutto faktury (`zapisz_gotowke_rr`), więc szukamy po tej kwocie.
             for zapis_id, kwota in conn.execute(
                 "SELECT id, kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ? AND data = ?",
                 (fz_id, data_zaplaty_txt),

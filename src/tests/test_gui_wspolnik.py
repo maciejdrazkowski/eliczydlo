@@ -72,7 +72,7 @@ def test_wpis_wspolnika_w_panelu_zapisuje_okres_i_zua_z_kodem_wspolnika(
     zgloszenia._przycisk.click()
     qtbot.waitUntil(lambda: zgloszenia.ostatni_plik is not None, timeout=10000)
 
-    assert zgloszenia.ostatni_plik.sciezka.name == "ZUA-wspolnik-2027-03-01.xml"
+    assert zgloszenia.ostatni_plik.sciezka.name == "ZUA-wspolnik-2027-03-01-054300.xml"
     assert zgloszenia.ostatni_plik.kod_tytulu == "054300"
     assert "termin zgłoszenia: 2027-03-08" in zgloszenia._wydruk.toPlainText()
 

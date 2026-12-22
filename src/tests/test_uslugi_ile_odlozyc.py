@@ -301,6 +301,56 @@ def test_zestawienie_wplacone_odejmuje_od_naleznych(tmp_path, conn):
     assert zdrowotna.roznica == Decimal("747.50")
 
 
+def test_zestawienie_bez_wpisu_p39_za_luty_daje_nieznany_wiersz_vat(tmp_path, conn):
+    """Brak wpisu P_39 za luty to jeden nieznany miesiąc: wiersz VAT jest „nieznany” z powodem, a zestawienie
+    nie wywraca się w całości. Wiersze pozostałe (PIT, składka, CIT) zostają w odpowiedzi."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    conn.execute("DELETE FROM jpk_nadwyzka_otwarcia WHERE okres = '2026-02'")
+    conn.commit()
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    assert len(dane.wiersze) == 4
+    vat = dane.wiersze[0]
+    assert vat.nalezne.status == "nieznana"
+    assert "za 2026-02" in vat.nalezne.powod
+    assert vat.nalezne.napis() == "—"
+
+
+def test_zestawienie_obnizenie_nieaktualne_daje_nieznany_wiersz_vat_a_reszta_zostaje(tmp_path, conn, monkeypatch):
+    """Obniżenie art. 108d liczone z innego P_51 odmawia (`jpk.obnizenie_nieaktualne`). Przy marcu P_51 to 230 zł
+    (jak w teście wpłat), więc wpis z Z = 100 zł jest nieaktualny. Odmowa idzie do wiersza VAT jako „nieznana” z powodem,
+    a PIT zostaje policzony: zestawienie nie pada w całości."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 4, 15),
+        okres="2026-03",
+        kwota=Decimal("190.00"),
+    )
+
+    def obnizenie_nieaktualne(*_a, **_k):
+        raise NieprawidloweDaneError(
+            "Obniżenie za 2026-03 liczy się z Z = 100 zł, a P_51 wynosi 230 zł.",
+            kod="jpk.obnizenie_nieaktualne",
+        )
+
+    monkeypatch.setattr(jpk_dane, "nalezny_vat_po_obnizeniu", obnizenie_nieaktualne)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    vat, pit, _zdrowotna, _cit = dane.wiersze
+    assert vat.nalezne.status == "nieznana"
+    assert "Z = 100 zł" in vat.nalezne.powod
+    assert vat.roznica is None
+    assert pit.roznica_tekst == "wyrównane"
+
+
 def test_zestawienie_miesiace_przyszle_nie_sa_wliczane(tmp_path, conn):
     """Na 2026-03-25 należne liczone są do marca, choć rejestr VAT ma
     kwoty tylko w marcu; uwaga mówi do kiedy liczono."""
@@ -350,6 +400,7 @@ def _profil_kwartalny(conn, *, od: date) -> None:
         forma_opodatkowania="liniowy",
         status_vat="czynny",
         czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
         adres_urzedu="ul. Jagiellońska 15, 03-719 Warszawa",
@@ -733,10 +784,40 @@ def test_spolka_na_ryczalcie_nie_ma_zaliczek_cit(tmp_path, spolka):
     )
     (okres_id,) = [int(w[0]) for w in spolka.execute("SELECT id FROM okres_obrotowy")]
 
-    assert uslugi_cit.miesiace_zaliczek(spolka, okres_id=okres_id) == ()
+    assert uslugi_cit.miesiace_zaliczek(cfg, spolka, okres_id=okres_id) == ()
     wynik = uslugi_zaleglosci.zaleglosci(cfg, spolka, dzisiaj=date(2027, 6, 1))
     assert not [z for z in wynik.pozycje if z.obowiazek == "Zaliczka CIT"]
     assert not [n for n in wynik.nie_sprawdzono if n.obowiazek == "zaliczka CIT"]
+
+
+@pytest.mark.parametrize(
+    ("start", "oczekiwane"),
+    [
+        # Rok rozpoczęcia to 2027 (okres 1.01-31.12.2027): kwartały kalendarzowe, granice w marcu, czerwcu,
+        # wrześniu i grudniu (art. 25 ust. 1b).
+        (date(2027, 1, 1), ("2027-03", "2027-06", "2027-09", "2027-12")),
+        # Spółka zaczęła w 2026, więc 2027 to rok poza rozpoczęciem: kwartały nie przysługują, zaliczki
+        # miesięczne, czyli 12 miesięcy (art. 25 ust. 1a).
+        (date(2026, 6, 1), tuple(f"2027-{m:02d}" for m in range(1, 13))),
+    ],
+)
+def test_rozpoczynajacy_kwartalne_zaliczki_tylko_w_roku_rozpoczecia(tmp_path, spolka, start, oczekiwane):
+    """C062#6: kartoteka „rozpoczynający” z zaliczkami kwartalnymi dawała kwartały także w drugim roku. Lista
+    miesięcy (`uslugi.cit.miesiace_zaliczek`) teraz zależy od daty rozpoczęcia z configu. Dla 2027 ręcznie:
+    kwartały kalendarzowe kończą się w marcu, czerwcu, wrześniu i grudniu, czyli 4 miesiące. Dla roku poza
+    rozpoczęciem 12 miesięcy. Bez poprawki drugi przypadek dostawał 4 miesiące i test jest czerwony."""
+    cfg = _cfg_spolki(tmp_path / "spolka", start=start)
+    uslugi_cit.ustal_profil(
+        spolka,
+        kontekst=kontekst_testowy("kartoteka CIT"),
+        obowiazuje_od=START_SPOLKI,
+        status_podatnika="rozpoczynajacy",
+        czestotliwosc_zaliczek="kwartalna",
+        podstawa="Rozpoczęcie działalności, art. 25 ust. 1b ustawy o CIT",
+    )
+    (okres_id,) = [int(w[0]) for w in spolka.execute("SELECT id FROM okres_obrotowy")]
+
+    assert uslugi_cit.miesiace_zaliczek(cfg, spolka, okres_id=okres_id) == oczekiwane
 
 
 def test_cit_okres_dluzszy_niz_rok_wplaty_z_tego_samego_okresu_odejmuja_sie(tmp_path):

@@ -43,6 +43,75 @@ def test_wykaz_ma_wiersze_z_podstawa_i_bez_zdublowanych_pozycji():
     assert all(w.podstawa.jednostka == "zał. 1" for w in wiersze)
 
 
+# C055#3: stawki spisane z tekstu załącznika nr 1 (DU/1991/350, t.j. Dz.U. 2026 poz. 592) dla symboli, których
+# przyporządkowanie do stawki w tekście jest jednoznaczne (np. "14 41 Obrabiarki do metali", "20 8 Narzędzia").
+# Każdy symbol ma w tabeli jeden wiersz, więc zmiana jego stawki w kodzie wywala test. Reszta tabeli nie jest tu
+# sprawdzona: w wyciągu tekstowym załącznika stawki scalone dla wielu symboli nie dają się przypisać bez PDF.
+_STAWKI_Z_ZALACZNIKA = {
+    "2": Decimal("0.045"),
+    "3": Decimal("0.07"),
+    "4": Decimal("0.10"),
+    "6": Decimal("0.10"),
+    "8": Decimal("0.20"),
+    "10": Decimal("0.025"),
+    "41": Decimal("0.14"),
+    "200": Decimal("0.20"),
+    "202": Decimal("0.14"),
+    "487": Decimal("0.30"),
+    "741": Decimal("0.20"),
+}
+
+
+@pytest.mark.parametrize("symbol, stawka", sorted(_STAWKI_Z_ZALACZNIKA.items()))
+def test_stawka_wiersza_zgodna_z_zalacznikiem(symbol, stawka):
+    wiersze = [w for w in rejestr_regul.WYKAZ_STAWEK_AMORTYZACYJNYCH if w.symbol_kst == symbol]
+    assert [w.stawka for w in wiersze] == [stawka]
+
+
+# C055#3: pełny wykaz z załącznika nr 1 (DU 2026 poz. 592), spisany z tekstu aneksu. Stawki w procentach jak w aneksie,
+# każdy symbol to jedna para (symbol, stawka). W aneksie jest 143 pary, tyle samo wierszy ma wykaz.
+_ZALACZNIK_1_STAWKI: dict[str, tuple[str, ...]] = {
+    "2,5": ("10", "110", "121", "224", "225", "226", "21", "290", "291"),
+    "4,5": ("2", "102", "104", "600", "601", "623", "641", "648", "656", "660"),
+    "7": (
+        "3", "70", "71", "72", "73", "77", "431", "450", "451", "454", "473", "475",
+        "506", "507", "548", "583",
+    ),
+    "10": (
+        "4", "6", "56", "103", "109", "010", "211", "221", "512", "513", "514", "520",
+        "523", "525", "529", "582", "805", "806",
+    ),
+    "14": (
+        "41", "44", "46", "47", "50", "52", "53", "54", "55", "57", "59", "202", "322", "323",
+        "324", "325", "343", "344", "349", "517", "561", "568", "700", "710", "743", "745",
+        "746", "747", "76", "770", "773", "780", "781", "803",
+    ),
+    "18": (
+        "51", "58", "61", "79", "449", "461", "469", "472", "479", "481", "482", "484",
+        "486", "488", "489", "505", "641", "662", "681", "745", "783", "789",
+    ),
+    "20": (
+        "8", "200", "434", "461", "506", "510", "511", "518", "535", "579", "580", "581",
+        "582", "629", "633", "644", "662", "664", "669", "740", "741", "742", "744", "782",
+    ),
+    "25": ("501", "511", "524", "571", "581", "644", "801", "802", "804"),
+    "30": ("487",),
+}
+
+
+def test_caly_wykaz_zgodny_z_zalacznikiem_nr_1():
+    oczekiwane = sorted(
+        (symbol, Decimal(stawka.replace(",", ".")) / 100)
+        for stawka, symbole in _ZALACZNIK_1_STAWKI.items()
+        for symbol in symbole
+    )
+    assert len(oczekiwane) == 143
+    faktyczne = sorted(
+        (w.symbol_kst, w.stawka) for w in rejestr_regul.WYKAZ_STAWEK_AMORTYZACYJNYCH
+    )
+    assert faktyczne == oczekiwane
+
+
 def test_komputer_kst_491_dostaje_30_procent_po_przekodowaniu():
     # 491 w ewidencji to zespoły komputerowe, w Wykazie 2026 pod symbolem 487: 30 %.
     assert kst_slownik.stawka_z_wykazu("491", DZIEN) == Decimal("0.30")
@@ -935,18 +1004,18 @@ def test_degresywna_od_stawki_spoza_wykazu_jest_odmowa(conn: sqlite3.Connection)
 
 
 def test_budynek_grupy_1_bez_potwierdzenia_niemieszkalnego_jest_odmowa(conn: sqlite3.Connection):
-    # Symbol 122 nie mówi, czy lokal jest mieszkalny, a art. 22c pkt 2 wyłącza mieszkalne z amortyzacji.
-    # Stawka 2,5 % podana wprost nie zmienia tego, że program nie wie, czy wolno amortyzować.
+    # Lokal niemieszkalny (KŚT 121) przyjmuje się tylko z potwierdzeniem, że nie jest mieszkalny (art. 22c pkt 2).
+    # Ręcznie: 300 000 zł × 2,5 % = 7 500 zł rocznie, to odpis, którego bez potwierdzenia program nie liczy.
     with pytest.raises(KpirError) as blad:
         srodki_trwale.przyjmij_srodek_trwaly(
-            conn, "Lokal", "122", date(2026, 7, 15), Decimal("300000"), Decimal("0.025")
+            conn, "Lokal", "121", date(2026, 7, 15), Decimal("300000"), Decimal("0.025")
         )
     assert blad.value.kod == "kpir.budynek_bez_potwierdzenia"
     assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         "Lokal",
-        "122",
+        "121",
         date(2026, 7, 15),
         Decimal("300000"),
         Decimal("0.025"),
@@ -954,6 +1023,56 @@ def test_budynek_grupy_1_bez_potwierdzenia_niemieszkalnego_jest_odmowa(conn: sql
     )
     wiersz = conn.execute("SELECT stawka_amortyzacji_roczna FROM srodek_trwaly WHERE id = ?", (srodek_id,))
     assert Decimal(wiersz.fetchone()[0]) == Decimal("0.025")
+
+
+def test_lokal_mieszkalny_122_odmawia_takze_z_potwierdzeniem(conn: sqlite3.Connection):
+    # Symbol 122 mówi, że to lokal mieszkalny, więc odmowa idzie z `kst_nieamortyzowany`, a potwierdzenie
+    # niemieszkalności tego nie zmienia (art. 22c pkt 2 wyłącza mieszkalne z amortyzacji).
+    for potwierdzenie in (False, True):
+        with pytest.raises(KpirError) as blad:
+            srodki_trwale.przyjmij_srodek_trwaly(
+                conn, "Lokal", "122", date(2026, 7, 15), Decimal("300000"), Decimal("0.025"),
+                potwierdzam_niemieszkalny=potwierdzenie,
+            )
+        assert blad.value.kod == "kpir.kst_nieamortyzowany"
+    assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_kst_110_placowka_jest_amortyzowana_a_11x_i_122_nie(conn: sqlite3.Connection):
+    # KST 110 (placówka opiekuńczo-wychowawcza, Wykaz 2,5 %) nie jest mieszkalny; 111 i 122 są mieszkalne.
+    assert srodki_trwale.kst_nieamortyzowany("110") is False
+    assert srodki_trwale.kst_nieamortyzowany("111") is True
+    assert srodki_trwale.kst_nieamortyzowany("122") is True
+
+
+def test_placowka_110_przyjmuje_sie_ze_stawka_25_i_potwierdzeniem(conn: sqlite3.Connection):
+    # Ręcznie: 300 000 zł × 2,5 % = 7 500 zł rocznie. Bez potwierdzenia odmowa i zero wierszy.
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Placówka", "110", date(2026, 7, 15), Decimal("300000"), Decimal("0.025")
+        )
+    assert blad.value.kod == "kpir.placowka_bez_potwierdzenia"
+    assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Placówka", "110", date(2026, 7, 15), Decimal("300000"), Decimal("0.025"),
+        potwierdzam_placowke=True,
+    )
+    wiersz = conn.execute("SELECT stawka_amortyzacji_roczna FROM srodek_trwaly WHERE id = ?", (srodek_id,))
+    assert Decimal(wiersz.fetchone()[0]) == Decimal("0.025")
+
+
+def test_placowka_110_ze_stawka_innej_niz_wykaz_jest_odmowa(conn: sqlite3.Connection):
+    # Stawka 2 % przy potwierdzeniu nie jest stawką z pozycji 110 (2,5 %), więc program nie przyjmuje składnika.
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Placówka", "110", date(2026, 7, 15), Decimal("300000"), Decimal("0.02"),
+            potwierdzam_placowke=True,
+        )
+    assert blad.value.kod == "kpir.placowka_stawka"
+    # Komunikat podaje stawkę tak, jak ją przyjmują okno i strona (w procentach), a w wierszu poleceń 0.025.
+    assert "Podaj 2,5 % (w wierszu poleceń `--stawka 0.025`)" in str(blad.value)
+    assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
 
 
 def test_uzupelnienie_nie_ustawia_wnip_bez_przyjecia_z_okresem(conn: sqlite3.Connection):

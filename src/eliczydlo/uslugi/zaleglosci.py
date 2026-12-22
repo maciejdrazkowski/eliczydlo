@@ -121,6 +121,7 @@ from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+from eliczydlo.zus import kedu
 from eliczydlo.zlozenia.model import (
     WARUNEK_CIT8,
     WARUNEK_DRA,
@@ -335,20 +336,49 @@ def _naprawa_wplaty(rodzaj: str, okres: str) -> str:
     )
 
 
-def _suma_stawek_za_dni(termin: date, dzisiaj: date) -> Decimal:
-    """Suma stawek za każdy dzień od dnia po `termin` do `dzisiaj` włącznie.
+def _okna_za_dni(termin: date, dzisiaj: date) -> list[tuple[rejestr_regul.Regula, int]]:
+    """Okna stawki przecięte przez dni od dnia po `termin` do `dzisiaj` włącznie, z liczbą dni w każdym.
 
-    Stawka jest stała w oknie reguły, więc sumuje się okna, nie dni: rejestr czyta się
+    Stawka jest stała w oknie reguły, więc liczy się okna, nie dni: rejestr czyta się
     kilka razy na pozycję, a nie raz na dzień. Dzień bez reguły to odmowa z
     `obowiazujaca` (brak okna w rejestrze), nie zero."""
-    suma = Decimal("0")
+    okna: list[tuple[rejestr_regul.Regula, int]] = []
     dzien = termin + timedelta(days=1)
     while dzien <= dzisiaj:
         regula = rejestr_regul.obowiazujaca(rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA, dzien)
         koniec = dzisiaj if regula.obowiazuje_do is None else min(regula.obowiazuje_do, dzisiaj)
-        suma += regula.wartosc * ((koniec - dzien).days + 1)
+        okna.append((regula, (koniec - dzien).days + 1))
         dzien = koniec + timedelta(days=1)
-    return suma
+    return okna
+
+
+def _suma_stawek_za_dni(termin: date, dzisiaj: date) -> Decimal:
+    """Suma stawka razy dni po każdym oknie od dnia po `termin` do `dzisiaj` włącznie. Naliczanie
+    przechodzące przez zmianę stopy dostaje dni z obu okien, każde po swojej stawce."""
+    return sum((regula.wartosc * dni for regula, dni in _okna_za_dni(termin, dzisiaj)), Decimal("0"))
+
+
+def _okna_naliczania(zaleglosc: Zaleglosc, dzisiaj: date) -> list[rejestr_regul.Regula]:
+    """Okna stawki, które naliczanie przecina we wszystkich transzach, od najstarszego wejścia."""
+    terminy = [termin for termin, _kwota in zaleglosc.transze] if zaleglosc.transze else [zaleglosc.termin]
+    okna: dict[date, rejestr_regul.Regula] = {}
+    for termin in terminy:
+        for regula, _dni in _okna_za_dni(termin, dzisiaj):
+            okna.setdefault(regula.obowiazuje_od, regula)
+    return [okna[dzien] for dzien in sorted(okna)]
+
+
+def _stawka_tekst(regula: rejestr_regul.Regula) -> str:
+    return f"{regula.wartosc * 100:.2f}".replace(".", ",")
+
+
+def _opis_stawek(okna: list[rejestr_regul.Regula]) -> str:
+    """Stawki, przez które przechodzi naliczanie, z dniem wejścia każdej. Jedno okno to zdanie z obwieszczenia;
+    przejście przez zmianę wymienia wszystkie, bo kwota liczy się z każdego okna osobno."""
+    if len(okna) == 1:
+        return f"Stawka {_stawka_tekst(okna[0])} % od {okna[0].obowiazuje_od:%d.%m.%Y} (obwieszczenie MF)."
+    czesci = "; ".join(f"{_stawka_tekst(r)} % od {r.obowiazuje_od:%d.%m.%Y}" for r in okna)
+    return f"Stawki za kolejne okresy (obwieszczenia MF): {czesci}."
 
 
 def _zdejmij_najstarsze(
@@ -413,12 +443,17 @@ def _z_odsetkami(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
         )
     if odsetki == 0:
         return replace(zaleglosc, odsetki=odsetki)
+    # Każde okno stawki, przez które przechodzi naliczanie, z dniem wejścia: zmiana stopy lombardowej NBP działa
+    # od dnia zmiany (art. 56c OP), a kwota jest sumą dni z każdego okna, więc komunikat wymienia wszystkie okna.
+    okna = _okna_naliczania(zaleglosc, do_dnia)
     return replace(
         zaleglosc,
         odsetki=odsetki,
         zdanie=(
-            f"{zaleglosc.zdanie} Odsetki za zwłokę do {do_dnia:%d.%m.%Y}: "
-            f"{formatuj_kwote(odsetki)} zł."
+            f"{zaleglosc.zdanie} {_opis_stawek(okna)} "
+            "Stopa lombardowa NBP zmienia stawkę od dnia swojej zmiany; "
+            "program jej nie zna, dopóki nie ma nowego obwieszczenia. "
+            f"Odsetki za zwłokę do {do_dnia:%d.%m.%Y}: {formatuj_kwote(odsetki)} zł."
         ),
     )
 
@@ -630,7 +665,7 @@ def _zalegle_zaliczki_cit(
         zalegly: tuple[str, terminarz_model.Termin] | None = None
         niewplacone = Decimal("0")
         try:
-            for miesiac in uslugi_cit.miesiace_zaliczek(conn, okres_id=okres.id):
+            for miesiac in uslugi_cit.miesiace_zaliczek(cfg, conn, okres_id=okres.id):
                 if miesiac not in terminy:
                     break
                 zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres.id, miesiac=miesiac)
@@ -694,6 +729,70 @@ def _zalegle_dra_platnika(
             )
         )
     return pozycje
+
+
+def _zalegle_zgloszenia_zus(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, *, wlasciciel: bool
+) -> list[Zaleglosc]:
+    """ZUA albo ZZA z umów płacowych (rodzaj z zakresu umowy, `uslugi.zus.rodzaj_zgloszenia_umowy`) i ZWUA
+    właściciela, których termin minął bez odnotowanego złożenia.
+
+    Termin liczy się jak w Skrzynce: ustawowy (7 dni), przesunięty na dzień roboczy. Złożenie to wpis w rejestrze
+    złożeń z identyfikatorem zgłoszenia albo plik wytworzony przez program (`uslugi.zus.zgloszenie_zlozone`).
+    Umowy sprzed `cfg.data_rozpoczecia` (data rozpoczęcia działalności) odpadają: ich zgłoszenia były poza programem, zanim działalność się zaczęła.
+    Zgłoszenie złożone poza programem zostaje na liście, dopóki nie zostanie odnotowane, więc pozycja nie znika
+    przez sam upływ czasu. Okres pozycji to `RRRR-MM` miesiąca, w którym przypada obowiązek."""
+    wynik: list[Zaleglosc] = []
+    for umowa in place_kartoteka.lista_umow(conn):
+        if umowa.kod_tytulu is None or umowa.obowiazuje_od < cfg.data_rozpoczecia:
+            continue
+        rodzaj = uslugi_zus.rodzaj_zgloszenia_umowy(umowa)
+        ustawowy, _opis = kedu.termin_zgloszenia(umowa.obowiazuje_od, rodzaj)
+        termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
+        identyfikator = uslugi_zus.identyfikator_zgloszenia(
+            conn, osoba_id=umowa.ubezpieczony_id, klucz=f"umowa-{umowa.id}", data=umowa.obowiazuje_od,
+            kod_umowy=umowa.kod_tytulu,
+        )
+        if termin >= dzisiaj or uslugi_zus.zgloszenie_zlozone(cfg, conn, rodzaj=rodzaj, identyfikator=identyfikator):
+            continue
+        wynik.append(
+            _pozycja(
+                f"ZUS {rodzaj}, umowa nr {umowa.id}",
+                "złożenie",
+                umowa.obowiazuje_od.strftime("%Y-%m"),
+                terminarz_model.Termin(data=termin, opis=rodzaj, data_ustawowa=ustawowy),
+                dzisiaj,
+                f"Zgłoś: python -m eliczydlo zus zgloszenie --rodzaj {rodzaj} --umowa {umowa.id}; złożone poza programem "
+                f"odnotuj: `zlozenia dodaj --kanal inny --rodzaj {rodzaj} --identyfikator {identyfikator} --zlozono <data>`.",
+            )
+        )
+    koniec = cfg.data_zakonczenia
+    if wlasciciel and koniec is not None:
+        ustawowy, opis = kedu.termin_wyrejestrowania(koniec, "ZWUA")
+        termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
+        identyfikator_zwua = uslugi_zus.identyfikator_zwua_wlasciciela(conn, koniec=koniec)
+        zlozone = identyfikator_zwua is not None and uslugi_zus.zgloszenie_zlozone(
+            cfg, conn, rodzaj="ZWUA", identyfikator=identyfikator_zwua
+        )
+        if termin < dzisiaj and not zlozone:
+            wynik.append(
+                _pozycja(
+                    "ZUS ZWUA właściciela",
+                    "złożenie",
+                    koniec.strftime("%Y-%m"),
+                    terminarz_model.Termin(data=termin, opis=opis, data_ustawowa=ustawowy),
+                    dzisiaj,
+                    "Zgłoś: python -m eliczydlo zus wyrejestrowanie --przyczyna <kod z załącznika nr 24>; złożone poza "
+                    + (
+                        f"programem odnotuj: `zlozenia dodaj --kanal inny --rodzaj ZWUA --identyfikator {identyfikator_zwua} "
+                        "--zlozono <data>`."
+                        if identyfikator_zwua is not None
+                        else "programem odnotuj po dodaniu właściciela z okresem ubezpieczenia: bez niego program nie zna "
+                        "kodu tytułu."
+                    ),
+                )
+            )
+    return wynik
 
 
 def zaleglosci(
@@ -962,17 +1061,18 @@ def zaleglosci(
             continue
         try:
             if uslugi_zus.dra_za_okres(cfg, conn, okres):
-                nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzisiaj)
+                naleznosc = uslugi_zus.naleznosc_dra(cfg, conn, okres, dzisiaj)
             elif not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(
                 cfg
             ) and uslugi_rozliczenie.okres_wspolnika_w_miesiacu(conn, okres):
-                nalezne = uslugi_zus.skladki_zus_wlasciciela_do_zaplaty(cfg, conn, okres, dzisiaj)
+                naleznosc = uslugi_zus.naleznosc_skladek_wlasciciela(cfg, conn, okres, dzisiaj)
             else:
                 # Bez DRA za ten miesiąc (spółka bez listy z wypłatą, JDG bez osób) nie ma składek do zapłaty: zero, nie „nie sprawdzono”.
                 continue
         except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
             nie_sprawdzono.append(Nieustalone(okres, "ZUS DRA wpłata", f"ZUS DRA wpłata: {blad}"))
             continue
+        nalezne = naleznosc.kwota
         brakuje = nalezne - _wplacono(conn, wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, okres)
         if brakuje <= 0:
             continue
@@ -985,6 +1085,7 @@ def zaleglosci(
                 dzisiaj,
                 f"python -m eliczydlo place wplata --okres {okres} --data <data wpłaty> --kwota <kwota z przelewu>",
                 brakuje=brakuje,
+                dopisek=naleznosc.uwaga,
             )
         )
 
@@ -1201,6 +1302,10 @@ def zaleglosci(
     pozycje = [_z_odsetkami(z, dzisiaj) for z in pozycje]
     pozycje = _przez_decyzje_organu(conn, pozycje, dzisiaj)
     pozycje = [_z_przedawnieniem(z, dzisiaj) for z in pozycje]
+    # Zgłoszenia ZUS nie podlegają przedawnieniu z art. 70 OP, więc dokładane są po nim.
+    pozycje.extend(
+        _zalegle_zgloszenia_zus(cfg, conn, dzisiaj, wlasciciel=not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg))
+    )
     pozycje.sort(key=lambda z: (z.termin, z.obowiazek, z.okres))
     return Zaleglosci(
         na_dzien=dzisiaj, pozycje=tuple(pozycje), nie_sprawdzono=tuple(nie_sprawdzono)

@@ -55,6 +55,10 @@ _KOLUMNY_REMANENTOW = (
     Kolumna("pozycje", "Pozycje", liczba=True),
     Kolumna("wartosc", "Wartość", liczba=True),
 )
+_KOLUMNY_MIESIECZNE = (
+    Kolumna("miesiac", "Miesiąc"),
+    Kolumna("wartosc", "Wartość spisu", liczba=True),
+)
 _KOLUMNY_POZYCJI = (
     Kolumna("lp", "Lp", liczba=True),
     Kolumna("nazwa", "Towar"),
@@ -226,6 +230,8 @@ def _widok(
         "kolumny_pozycji": _KOLUMNY_POZYCJI,
         "pozycje": pozycje,
         "brak_eksportu": dane.brak_eksportu,
+        "kolumny_miesieczne": _KOLUMNY_MIESIECZNE,
+        "miesieczne": [{"miesiac": m, "wartosc": f"{w} zł"} for m, w in dane.miesieczne],
         "token_eksportu": operacje.nowy_token(),
         "formularze": [
             {
@@ -425,6 +431,70 @@ def zapisz(
         wynik, stan = operacje.jednorazowo(kon.ust, f"remanent_{rodzaj}", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Remanent {_RODZAJE[rodzaj]} {rok_i}")
         return _strona(request, kon, "remanenty/strona.html", _widok(kon, rok_i, wynik=opis), status=kod)
+
+
+@router.post("/remanenty/miesieczny")
+def zapisz_miesieczny(
+    request: Request,
+    rok: str = Form(""),
+    miesiac: str = Form(""),
+    wartosc: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Remanent na koniec miesiąca (art. 44 ust. 2 PIT): ta sama usługa co CLI i okno. Odmowy
+    domeny (zamknięty miesiąc, grudzień, brak początkowego, drugi zapis) wracają jako 400 z komunikatem."""
+    from eliczydlo.bledy import KpirError
+
+    with otworz(request, EKRAN) as kon:
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        sprawdz_potwierdzenie(potwierdzenie, "ZAPISZ REMANENT MIESIECZNY")
+        miesiac = miesiac.strip()
+        try:
+            polecenia.zapisz_remanent_miesieczny(
+                kon.cfg,
+                kon.conn,
+                miesiac,
+                wartosc,
+                kontekst=kon.kontekst(f"strona: remanent miesięczny {miesiac}"),
+            )
+        except (KpirError, NieprawidloweDaneError) as blad:
+            raise HTTPException(status_code=400, detail=str(blad)) from blad
+        opis, _kod = widok_wyniku(
+            {"tekst": f"Remanent na koniec {miesiac} zapisany."}, "wykonano", "Remanent miesięczny"
+        )
+        return _strona(request, kon, "remanenty/strona.html", _widok(kon, rok_i, wynik=opis))
+
+
+@router.post("/remanenty/miesieczny/wycofanie")
+def wycofaj_miesieczny(
+    request: Request,
+    rok: str = Form(""),
+    miesiac: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Wycofanie błędnie zapisanego remanentu miesięcznego: ta sama usługa co CLI i okno. Frazę
+    `WYCOFAJ REMANENT <RRRR-MM>` buduje trasa z miesiąca z formularza, więc potwierdzenie musi wskazywać ten sam miesiąc."""
+    from eliczydlo.bledy import KpirError
+
+    with otworz(request, EKRAN) as kon:
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        miesiac = miesiac.strip()
+        sprawdz_potwierdzenie(potwierdzenie, f"WYCOFAJ REMANENT {miesiac}")
+        try:
+            polecenia.wycofaj_remanent_miesieczny(
+                kon.cfg,
+                kon.conn,
+                miesiac,
+                kontekst=kon.kontekst(f"strona: wycofanie remanentu miesięcznego {miesiac}"),
+            )
+        except KpirError as blad:
+            raise HTTPException(status_code=400, detail=str(blad)) from blad
+        opis, _kod = widok_wyniku(
+            {"tekst": f"Remanent na koniec {miesiac} wycofany. Ślad zostaje w dzienniku zdarzeń."},
+            "wykonano",
+            "Wycofanie remanentu miesięcznego",
+        )
+        return _strona(request, kon, "remanenty/strona.html", _widok(kon, rok_i, wynik=opis))
 
 
 @router.post("/remanenty/zakonczenie/data")

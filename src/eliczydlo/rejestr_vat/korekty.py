@@ -201,10 +201,13 @@ def zasilanie_zakup_pojazdu(
         return rv.zasilanie_zakup(
             conn, faktura_zakupu_id, prawo_do_odliczenia="pelne", srodek_trwaly=srodek_trwaly
         )
+    # Połowa VAT z pojazdu (art. 86a ust. 1) nie jest proporcją z art. 90: źródło zapisuje się jawnie (migracja 0407),
+    # żeby korekta roczna art. 91 ust. 1 go nie liczyła jak proporcji roku.
     return rv.zasilanie_zakup(
         conn,
         faktura_zakupu_id,
         prawo_do_odliczenia="czesciowe",
         proporcja=udzial,
         srodek_trwaly=srodek_trwaly,
+        podstawa_czesciowego="pojazd_86a",
     )

@@ -338,17 +338,17 @@ def test_zaliczka_nie_rozlicza_sie_dwa_razy(conn, tmp_path):
     )
     # Druga faktura rozliczająca tę samą zaliczkę zliczyłaby VAT dwa razy.
     with pytest.raises(FakturyError, match="już rozliczona"):
-        faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="5260250274")
+        faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="5260250274")
 
 
 def test_zaliczka_innego_nabywcy_jest_odmowa(conn, tmp_path):
     zaliczka_id = _wystawiona_zaliczka(
         conn, tmp_path, data_otrzymania="2026-03-10", data_wystawienia="2026-03-10"
     )
-    faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="5260250274")
+    faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="5260250274")
 
     with pytest.raises(FakturyError) as blad:
-        faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="1234563218")
+        faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="1234563218")
 
     assert blad.value.kod == "faktury.zaliczka_innego_nabywcy"
 
@@ -385,9 +385,9 @@ def test_zaliczka_innego_nabywcy_bez_nip_i_innej_waluty_jest_odmowa(conn, tmp_pa
 
 def test_roz_bez_zaliczek_i_zaliczka_w_serii_fv_sa_odmowa(conn):
     with pytest.raises(FakturyError):
-        faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (), nabywca_nip="")
+        faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (), nabywca_nip="")
     with pytest.raises(FakturyError):
-        faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "FV", (1,), nabywca_nip="")
+        faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "FV", (1,), nabywca_nip="")
 
 
 # --- ROZ: zaliczka odejmowana netto i VAT w swojej stawce (art. 106f ust. 3) -----------------
@@ -505,7 +505,7 @@ def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
     assert zaliczka.zaliczka.kwota_zaplaty == Decimal("30000.00")
     assert zaliczka.zaliczka.stawka == "8"
     # Po korekcie rozliczenie jest dozwolone (odmowa z poprzednich wersji została zdjęta).
-    faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zal_id,), nabywca_nip="5260250274")
+    faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zal_id,), nabywca_nip="5260250274")
     roz = DaneFaktury(
         numer="ROZ/2026/1",
         data_wystawienia=date(2026, 4, 30),

@@ -80,6 +80,40 @@ def test_zaliczka_offline_z_awaria_przekazuje_przypadek_do_uslugi(spolka, monkey
     assert wolania[0]["offline_przypadek"] == "komunikat"
 
 
+@pytest.mark.parametrize("flaga, oczekiwane", [([], False), (["--potwierdz-9a"], True)], ids=["bez-flagi", "z-flaga"])
+def test_zaliczka_przekazuje_potwierdzenie_9a_do_adaptera(spolka, monkeypatch, flaga, oczekiwane):
+    """Art. 9a ust. 3 PIT: `--potwierdz-9a` idzie do adaptera jako `potwierdzono_9a=True`, bez flagi jako False.
+    Szpieg kończy wołanie wyjątkiem, bo do zapisu w tym teście nie dochodzi."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    wolania: list[dict] = []
+
+    def szpieg(*_args, **kwargs):
+        wolania.append(kwargs)
+        raise RuntimeError("szpieg")
+
+    monkeypatch.setattr(klienci_polecenia, "wystaw_zaliczke_lub_rozliczenie", szpieg)
+    with pytest.raises(RuntimeError, match="szpieg"):
+        main([
+            "--config", str(spolka), "faktury", "zaliczka", *_WSPOLNE,
+            "--kwota-zaplaty", "1230.00", "--stawka", "23", "--data-otrzymania", "2027-03-10",
+            *flaga,
+        ])
+    assert wolania[0]["potwierdzono_9a"] is oczekiwane
+
+
+def test_zaliczka_z_potwierdzeniem_9a_na_spolce_odmawia_przed_numerem(spolka, capsys):
+    """Potwierdzenie art. 9a dotyczy JDG. Spółka dostaje odmowę z adaptera, zanim powstanie numer faktury."""
+    kod = main([
+        "--config", str(spolka), "faktury", "zaliczka", *_WSPOLNE,
+        "--kwota-zaplaty", "1230.00", "--stawka", "23", "--data-otrzymania", "2027-03-10",
+        "--potwierdz-9a",
+    ])
+    assert kod == 1
+    assert "Potwierdzenie art. 9a ust. 3 ustawy o PIT dotyczy JDG" in capsys.readouterr().out
+    assert _ile(spolka, "faktura_sprzedazy") == 0
+
+
 def test_rozliczenie_okresowe_bez_data_sprzedazy_odmawia_przed_numerem(spolka, capsys):
     """Usługa okresowa na ROZ bez jawnej --data-sprzedazy to odmowa przed numerem: koniec okresu (art. 14 ust. 1e
     PIT) nie jest data wystawienia, a program nie zgaduje jej. Bez poprawki argparse nie zna flagi (kod 2)."""

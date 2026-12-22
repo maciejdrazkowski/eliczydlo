@@ -79,12 +79,20 @@ _ULGI_Z_ODPOWIEDZIA_O_PRACODAWCE: tuple[str, ...] = ("ulga_na_start", "preferenc
 #: faktyczny, nie kod; program rozpoznaje go po zakresie składek okresu.
 KOD_ZBIEGU_TYTULOW = "0510"
 
+#: Składki preferencyjne przysługują przez 24 miesiące kalendarzowe od rozpoczęcia działalności (art. 18a ust. 1
+#: u.s.u.s.). Stałą czyta zapis ulgi (limit łączny) i tryb składek w `skladki_spoleczne`.
+PREFERENCJA_MIESIECY = 24
+
 #: Kody Małego ZUS Plus (art. 18c u.s.u.s.). Podstawa dla nich jest na ROK kalendarzowy
 #: (tabela `podstawa_mzp_roku`, migracja 0251), nie na okres, więc okres jej nie niesie.
 KODY_MZP: tuple[str, ...] = ("0590", "0592")
 
 #: Składki preferencyjne (art. 18a u.s.u.s.): 05 70 i 05 72. Jedno źródło dla składek i dla odmów okresu.
 KODY_PREFERENCYJNE: tuple[str, ...] = ("0570", "0572")
+
+#: Okresy ulgowe: ulga na start (05 40) i składki preferencyjne (05 70, 05 72). Tylko one przedłużają jedną
+#: działalność. Przylegający okres 05 10 albo 05 90 to działalność prowadzona, więc przerywa ciągłość.
+KODY_ULGOWE: tuple[str, ...] = ("0540", "0570", "0572")
 
 #: Zakres programu w składkach ZUS, jednym zdaniem dla użytkownika. Ten sam
 #: tekst stoi w odmowie zaliczki i DRA, w oknie, na stronie i w konsoli.
@@ -159,6 +167,14 @@ class UlgaSkladkowa:
     #: Odpowiedź właściciela: czy działalność jest wykonywana na rzecz byłego pracodawcy. `None` przy
     #: ulgach zapisanych przed migracją 0123 i przy Małym ZUS Plus, gdzie pola nie ma.
     byly_pracodawca: bool | None
+    #: Początek liczenia składek preferencyjnych, gdy działalność zaczęła się przed ulgą (migracja 0357). `None`
+    #: znaczy od `obowiazuje_od`. Ulga na start go nie ma.
+    liczona_od: date | None
+
+    @property
+    def poczatek_liczenia(self) -> date:
+        """Od tego dnia liczy się limit ulgi i licznik miesięcy składek preferencyjnych w DRA."""
+        return self.obowiazuje_od if self.liczona_od is None else self.liczona_od
 
 
 def maskuj_pesel(pesel: str) -> str:
@@ -388,16 +404,16 @@ def okres_o_id(conn: sqlite3.Connection, okres_id: int) -> OkresUbezpieczenia:
 def zamknij_okres(
     conn: sqlite3.Connection, *, okres_id: int, obowiazuje_do: date, potwierdzam_korekte_dra: bool = False
 ) -> tuple[OkresUbezpieczenia, OkresUbezpieczenia]:
-    """Zamyka okres, który trwa (art. 36a ust. 2 u.s.u.s.: ustanie obowiązku od dnia zawieszenia
-    albo wykreślenia). Zwraca (przed, po). Nakładanie na następny okres pilnuje baza.
+    """Ustawia ostatni dzień okresu (art. 36a ust. 2 u.s.u.s.: ustanie obowiązku od dnia zawieszenia albo
+    wykreślenia). Okres, który trwa, się zamyka. Okres z już ustawionym końcem dostaje poprawioną datę, bo
+    błędnej daty nie można zostawić. Zwraca (przed, po). Nakładanie na następny okres pilnuje baza.
 
-    Miesiąc rozliczony w całości poza okresem odmawia (`miesiace_do_korekty_zamkniecia`). Miesiąc
-    rozliczony, który wypada częściowo, zmienia się tylko z `potwierdzam_korekte_dra`."""
+    Miesiąc rozliczony (wpłata albo złożona DRA), który wypada po nowym końcu albo na zmienionym zakresie, zmienia się
+    tylko z `potwierdzam_korekte_dra`: to korekta DRA za ten miesiąc (`miesiace_do_korekty_zamkniecia`)."""
     przed = okres_o_id(conn, okres_id)
-    if przed.obowiazuje_do is not None:
+    if przed.obowiazuje_do == obowiazuje_do:
         raise NieprawidloweDaneError(
-            f"Okres ubezpieczenia nr {okres_id} ma już datę końca "
-            f"{przed.obowiazuje_do.isoformat()}. Tę datę poprawia się, a nie zamyka.",
+            f"Okres ubezpieczenia nr {okres_id} ma już datę końca {obowiazuje_do.isoformat()}, więc nie ma czego zmieniać.",
             kod="podatki.okres_ubezpieczenia",
         )
     if obowiazuje_do < przed.obowiazuje_od:
@@ -407,7 +423,7 @@ def zamknij_okres(
         )
     do_korekty = miesiace_do_korekty_zamkniecia(conn, okres_id=okres_id, obowiazuje_do=obowiazuje_do)
     if do_korekty and not potwierdzam_korekte_dra:
-        raise _odmowa_bez_potwierdzenia_korekty(do_korekty, f"Zamknięcie na {obowiazuje_do.isoformat()} zmienia")
+        raise _odmowa_bez_potwierdzenia_korekty(do_korekty, f"Ustawienie końca na {obowiazuje_do.isoformat()} zmienia")
     with transakcja(conn):
         try:
             conn.execute(
@@ -483,23 +499,21 @@ def _odmowa_bez_potwierdzenia_korekty(miesiace: tuple[str, ...], zmiana: str) ->
 def miesiace_do_korekty_zamkniecia(
     conn: sqlite3.Connection, *, okres_id: int, obowiazuje_do: date
 ) -> tuple[str, ...]:
-    """Rozliczone miesiące, które zamknięcie okresu datą `obowiazuje_do` przelicza, bo wypadają częściowo
-    w okresie. Miesiąc rozliczony w całości poza okresem odmawia zawsze, bez względu na potwierdzenie:
-    ustanie wypada wtedy przed miesiącem, który już został zapłacony albo zgłoszony."""
+    """Rozliczone miesiące, które ustawienie końca okresu na `obowiazuje_do` przelicza: te, które wypadają po
+    nowym końcu, i te w zakresie zmienianym przy poprawie już ustawionego końca (między starym a nowym). Miesiąc
+    rozliczony w całości po nowym końcu też wymaga potwierdzenia korekty DRA: program nie cofa złożonej DRA, a
+    zmiana końca zostaje, więc korektę składa się w ZUS."""
     przed = okres_o_id(conn, okres_id)
-    rozliczone = miesiace_rozliczone(conn, okres=przed)
-    poza = tuple(m for m in rozliczone if _pierwszy_dzien(m) > obowiazuje_do)
-    if poza:
-        raise NieprawidloweDaneError(
-            f"Okres ubezpieczenia nr {okres_id} ma miesiąc rozliczony {poza[0]} (wpłacona składka albo złożona "
-            f"DRA), który wypadłby w całości poza okresem kończącym się {obowiazuje_do.isoformat()}. "
-            "Jeśli okres trwał do tego miesiąca, zamknij na faktyczny dzień ustania, nie wcześniej niż "
-            f"{_pierwszy_dzien(rozliczone[-1]).isoformat()}. "
-            f"Jeśli tytuł ustał wcześniej, usuń wpłatę za {poza[0]} i skoryguj DRA w ZUS: program nie cofnie "
-            "złożonej DRA.",
-            kod="podatki.okres_rozliczony",
-        )
-    return tuple(m for m in rozliczone if _ostatni_dzien(m) > obowiazuje_do)
+    stary = przed.obowiazuje_do
+    granica = obowiazuje_do if stary is None else min(stary, obowiazuje_do)
+    koniec_zakresu = None if stary is None else max(stary, obowiazuje_do)
+    rozliczone = _rozliczone_osoby(
+        conn,
+        ubezpieczony_id=przed.ubezpieczony_id,
+        od=przed.obowiazuje_od.strftime("%Y-%m"),
+        do=None if koniec_zakresu is None else koniec_zakresu.strftime("%Y-%m"),
+    )
+    return tuple(m for m in rozliczone if _ostatni_dzien(m) > granica)
 
 
 def miesiace_do_korekty_poprawy(conn: sqlite3.Connection, *, okres_id: int) -> tuple[str, ...]:
@@ -710,7 +724,7 @@ def zbieg_tytulow_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
     informacji PIT-11 z tej umowy (art. 30h ust. 2 ustawy o PIT).
 
     Nie odmawia: brak właściciela albo okresu daje `False`. Odmowy za braki
-    w okresach daje `wymagaj_zbiegu_tytulow` i `obowiazujacy_okres`.
+    w okresach daje `obowiazujacy_okres`.
     Czyta bazę bez zmiany `conn.row_factory`."""
     wiersze = conn.execute(
         "SELECT o.ubezpieczony_id, o.kod_tytulu, o.obowiazuje_od, o.obowiazuje_do, "
@@ -751,103 +765,6 @@ def _ma_podstawe_etatu_w_okresie(okna, uid: int, od: object, do: object, rok: in
     )
 
 
-def _miesiace(miesiac_od: str, miesiac_do: str) -> list[tuple[date, date]]:
-    """Pierwszy i ostatni dzień każdego miesiąca od `miesiac_od` do
-    `miesiac_do` włącznie (oba 'RRRR-MM')."""
-    rok, mies = int(miesiac_od[:4]), int(miesiac_od[5:7])
-    rok_do, mies_do = int(miesiac_do[:4]), int(miesiac_do[5:7])
-    wynik: list[tuple[date, date]] = []
-    while (rok, mies) <= (rok_do, mies_do):
-        wynik.append(
-            (date(rok, mies, 1), date(rok, mies, calendar.monthrange(rok, mies)[1]))
-        )
-        rok, mies = (rok, mies + 1) if mies < 12 else (rok + 1, 1)
-    return wynik
-
-
-def wymagaj_zbiegu_tytulow(
-    conn: sqlite3.Connection, miesiac_od: str, miesiac_do: str
-) -> None:
-    """Odmowa, gdy w którymkolwiek miesiącu od `miesiac_od` do `miesiac_do`
-    (oba 'RRRR-MM', włącznie) właściciel nie podlega ubezpieczeniu z kodem
-    tytułu 05 10 xx.
-
-    Zaliczka PIT i DRA liczą składki społeczne z działalności jako zero.
-    To jest prawdą tylko przy zbiegu tytułów (`ZAKRES_SKLADEK`), więc każdy
-    miesiąc, za który ta kwota wchodzi do wyliczenia, musi to potwierdzać
-    zapisanym okresem ubezpieczenia. W miesiącu wszystkie okresy
-    właściciela muszą mieć kod 05 10 xx i ciągle pokrywać dni od początku
-    pierwszego z nich w tym miesiącu do końca miesiąca: okres kończący się
-    w środku miesiąca bez następnego oznacza, że od kolejnego dnia
-    działalność podlega pełnym składkom. Początek okresu w środku miesiąca
-    jest dopuszczony, bo tak wygląda miesiąc rozpoczęcia działalności, a
-    ta funkcja nie zna jej daty.
-
-    Odmowy: `podatki.brak_okresu_ubezpieczenia` (brak właściciela w kartotece
-    albo okresu w miesiącu, z tym, co uzupełnić),
-    `podatki.zakres_skladek_nieobslugiwany` (inny kod tytułu),
-    `podatki.ubezpieczony` (więcej niż jeden aktywny
-    właściciel). Czyta bazę bez zmiany `conn.row_factory`, bo woła ją
-    silnik zaliczki w środku własnych odczytów."""
-    wlasciciele = conn.execute(
-        "SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel' AND aktywny = 1"
-    ).fetchall()
-    if not wlasciciele:
-        raise PodatkiError(
-            "Kartoteka ubezpieczonych nie ma aktywnej osoby w roli właściciela, "
-            f"więc program nie zna tytułu ubezpieczenia od {miesiac_od} do "
-            f"{miesiac_do} i nie policzy zaliczki PIT ani DRA. "
-            f"{ZAKRES_SKLADEK} {CO_UZUPELNIC}", kod="podatki.brak_okresu_ubezpieczenia"
-        )
-    if len(wlasciciele) > 1:
-        raise NieprawidloweDaneError(
-            "Kartoteka ubezpieczonych ma więcej niż jedną aktywną osobę w roli "
-            "właściciela, więc program nie wie, czyj okres ubezpieczenia "
-            "rozstrzyga o składkach. Zostaw aktywną jedną osobę w tej roli.", kod="podatki.ubezpieczony"
-        )
-    okresy = [
-        (
-            str(kod),
-            date.fromisoformat(str(od)),
-            date.fromisoformat(str(do)) if do else None,
-        )
-        for kod, od, do in conn.execute(
-            "SELECT kod_tytulu, obowiazuje_od, obowiazuje_do "
-            "FROM okres_ubezpieczenia WHERE ubezpieczony_id = ? "
-            "ORDER BY obowiazuje_od",
-            (int(wlasciciele[0][0]),),
-        ).fetchall()
-    ]
-    for poczatek, koniec in _miesiace(miesiac_od, miesiac_do):
-        miesiac = poczatek.strftime("%Y-%m")
-        w_miesiacu = [
-            (kod, od, do)
-            for kod, od, do in okresy
-            if od <= koniec and (do is None or do >= poczatek)
-        ]
-        inne = [kod for kod, _, _ in w_miesiacu if kod[:4] != KOD_ZBIEGU_TYTULOW]
-        if inne:
-            raise PodatkiError(
-                f"Okres ubezpieczenia właściciela obowiązujący w {miesiac} ma "
-                f"kod tytułu {sformatuj_do_czytania(inne[0])}, a nie 05 10 xx. "
-                f"{ZAKRES_SKLADEK} Zaliczki PIT i DRA za ten miesiąc program "
-                "nie policzy.", kod="podatki.zakres_skladek_nieobslugiwany"
-            )
-        pokryte_do: date | None = None
-        for _, od, do in w_miesiacu:
-            if pokryte_do is not None and od > pokryte_do + timedelta(days=1):
-                break
-            koniec_okresu = koniec if do is None else min(do, koniec)
-            pokryte_do = koniec_okresu if pokryte_do is None else max(pokryte_do, koniec_okresu)
-        if pokryte_do is None or pokryte_do < koniec:
-            raise PodatkiError(
-                f"Okresy ubezpieczenia właściciela nie obejmują całego {miesiac}, "
-                "więc program nie wie, czy w tym miesiącu zachodzi zbieg "
-                f"tytułów, i nie policzy zaliczki PIT ani DRA. {ZAKRES_SKLADEK} "
-                f"{CO_UZUPELNIC}", kod="podatki.brak_okresu_ubezpieczenia"
-            )
-
-
 def _z_wiersza_ulgi(r: sqlite3.Row) -> UlgaSkladkowa:
     return UlgaSkladkowa(
         id=int(r["id"]),
@@ -857,6 +774,7 @@ def _z_wiersza_ulgi(r: sqlite3.Row) -> UlgaSkladkowa:
         obowiazuje_do=date.fromisoformat(r["obowiazuje_do"]) if r["obowiazuje_do"] else None,
         podstawa_prawna=r["podstawa_prawna"],
         byly_pracodawca=None if r["byly_pracodawca"] is None else bool(r["byly_pracodawca"]),
+        liczona_od=None if r["liczona_od"] is None else date.fromisoformat(r["liczona_od"]),
     )
 
 
@@ -869,10 +787,16 @@ def zapisz_ulge(
     obowiazuje_do: date | None,
     podstawa_prawna: str,
     byly_pracodawca: bool | None = None,
+    data_rozpoczecia: date | None = None,
 ) -> int:
     """Zapisuje ulgę składkową i zwraca jej `id`.
 
     `byly_pracodawca=None` to brak odpowiedzi: dla ulg z tym pytaniem odmawia, a dla pozostałych jest bez znaczenia.
+
+    `data_rozpoczecia` to początek działalności z configu. Okres, który trwał w tym dniu albo później, jest tą samą
+    działalnością, więc 60 miesięcy przerwy liczy się przed tym dniem, a składki preferencyjne liczą 24 miesiące od
+    niego (`liczona_od`), gdy działalność zaczęła się przed nimi. `None` znaczy brak daty: program nie zgaduje, czy
+    przylegający okres to ta sama działalność, więc odmawia tak jak dotąd, z komunikatem o braku daty.
 
     Dla `rodzaj='ulga_na_start'` wymaga podanej daty końca i odmawia,
     gdy okres przekracza limit z `rejestr_regul.ULGA_NA_START_LIMIT
@@ -918,7 +842,7 @@ def zapisz_ulge(
             )
         if rodzaj == "preferencyjne_skladki":
             _wymagaj_ciaglosci_preferencji(conn, okres_ubezpieczenia_id, obowiazuje_od)
-        _wymagaj_przerwy_60_miesiecy(conn, okres_ubezpieczenia_id, obowiazuje_od, rodzaj)
+        _wymagaj_przerwy_60_miesiecy(conn, okres_ubezpieczenia_id, rodzaj, obowiazuje_od, data_rozpoczecia)
     elif byly_pracodawca is not None:
         raise NieprawidloweDaneError(
             f"Odpowiedź o byłego pracodawcę dotyczy ulgi na start i składek preferencyjnych, a ulga "
@@ -976,7 +900,7 @@ def zapisz_ulge(
                 "działalności (art. 18 ust. 1 ustawy — Prawo przedsiębiorców); "
                 "podaj datę końca.", kod="podatki.ulga_przekracza_limit"
             )
-        granica = _dodaj_miesiace(obowiazuje_od, limit_miesiecy) - timedelta(days=1)
+        granica = _koniec_ulgi_na_start(obowiazuje_od, limit_miesiecy)
         if obowiazuje_do > granica:
             raise NieprawidloweDaneError(
                 f"„Ulga na start” od {obowiazuje_od.isoformat()} do "
@@ -986,11 +910,18 @@ def zapisz_ulge(
                 f"{granica.isoformat()}.", kod="podatki.ulga_przekracza_limit"
             )
 
+    liczona_od = None
+    if rodzaj == "preferencyjne_skladki":
+        liczona_od = _liczona_od_preferencji(conn, okres_ubezpieczenia_id, obowiazuje_od, data_rozpoczecia)
+    if rodzaj in ("ulga_na_start", "preferencyjne_skladki"):
+        _wymagaj_limitu_ulgi(
+            conn, okres_ubezpieczenia_id, rodzaj, obowiazuje_od, liczona_od or obowiazuje_od, obowiazuje_do
+        )
     with transakcja(conn):
         kursor = conn.execute(
             "INSERT INTO ulga_skladkowa "
             "(okres_ubezpieczenia_id, rodzaj, obowiazuje_od, obowiazuje_do, "
-            "podstawa_prawna, byly_pracodawca) VALUES (?, ?, ?, ?, ?, ?)",
+            "podstawa_prawna, byly_pracodawca, liczona_od) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 okres_ubezpieczenia_id,
                 rodzaj,
@@ -998,6 +929,7 @@ def zapisz_ulge(
                 obowiazuje_do.isoformat() if obowiazuje_do else None,
                 podstawa_prawna.strip(),
                 None if byly_pracodawca is None else int(byly_pracodawca),
+                liczona_od.isoformat() if liczona_od else None,
             ),
         )
         return wymagany_lastrowid(kursor)
@@ -1035,13 +967,23 @@ def _wymagaj_ciaglosci_preferencji(conn: sqlite3.Connection, okres_ubezpieczenia
     )
 
 
-def _wymagaj_przerwy_60_miesiecy(
-    conn: sqlite3.Connection, okres_ubezpieczenia_id: int, od: date, rodzaj: str
-) -> None:
-    """Ulga na start i składki preferencyjne nie przysługują, gdy poprzedni okres ubezpieczenia tej
-    osoby skończył się mniej niż 60 miesięcy przed `od`: art. 18 ust. 1 ustawy Prawo przedsiębiorców
-    (ponownie po upływie co najmniej 60 miesięcy od ostatniego zawieszenia lub zakończenia) i art. 18a
-    ust. 2 pkt 1 u.s.u.s. (w ostatnich 60 miesiącach przed rozpoczęciem)."""
+def _koniec_ulgi_na_start(obowiazuje_od: date, limit_miesiecy: int) -> date:
+    """Ostatni dzień ulgi na start. Liczy się od pierwszego pełnego miesiąca: od 1. dnia miesiąca albo,
+    gdy działalność zaczęła się w trakcie miesiąca, od kolejnego (ZUS, „Ulga na start, preferencyjna
+    podstawa”: „okres ulgi liczysz od kolejnego miesiąca kalendarzowego”; start 7.05.2022 daje koniec
+    30.11.2022)."""
+    pierwszy = obowiazuje_od if obowiazuje_od.day == 1 else _dodaj_miesiace(obowiazuje_od.replace(day=1), 1)
+    return _dodaj_miesiace(pierwszy, limit_miesiecy) - timedelta(days=1)
+
+
+def ciagla_dzialalnosc(conn: sqlite3.Connection, okres_ubezpieczenia_id: int) -> tuple[int, date, frozenset[int]]:
+    """Osoba, początek ciągłej działalności i id jej okresów, do której należy okres `okres_ubezpieczenia_id`.
+
+    Poprzedni okres przylega, gdy kończy się nie wcześniej niż dzień przed początkiem albo nachodzi.
+    Okres 05 40, potem 05 70 bez przerwy to jedna działalność: art. 18a ust. 2 pkt 1 u.s.u.s. liczy 60
+    miesięcy przed dniem rozpoczęcia wykonywania działalności, a nie przed początkiem kolejnego okresu.
+    Łańcuch idzie tylko przez okresy ulgowe (`KODY_ULGOWE`). Przylegający 05 10 albo 05 90 to działalność
+    prowadzona: nie przedłuża ulgi, więc kontrola 60 miesięcy liczy od niego."""
     wiersz = conn.execute(
         "SELECT ubezpieczony_id FROM okres_ubezpieczenia WHERE id = ?", (okres_ubezpieczenia_id,)
     ).fetchone()
@@ -1049,17 +991,170 @@ def _wymagaj_przerwy_60_miesiecy(
         raise NieprawidloweDaneError(
             f"Okres ubezpieczenia nr {okres_ubezpieczenia_id} nie istnieje.", kod="podatki.ulga"
         )
-    granica = _dodaj_miesiace(od, -60)
-    for poprzedni in okresy_osoby(conn, wiersz[0]):
-        if poprzedni.id == okres_ubezpieczenia_id or poprzedni.obowiazuje_do is None:
+    ubezpieczony_id = int(wiersz[0])
+    okresy = okresy_osoby(conn, ubezpieczony_id)
+    poczatek = next(o.obowiazuje_od for o in okresy if o.id == okres_ubezpieczenia_id)
+    ids = {okres_ubezpieczenia_id}
+    zmiana = True
+    while zmiana:
+        zmiana = False
+        for o in okresy:
+            if o.id in ids or o.obowiazuje_od >= poczatek:
+                continue
+            if o.kod_tytulu[:4] not in KODY_ULGOWE:
+                continue
+            if o.obowiazuje_do is None or o.obowiazuje_do >= poczatek - timedelta(days=1):
+                poczatek = o.obowiazuje_od
+                ids.add(o.id)
+                zmiana = True
+    return ubezpieczony_id, poczatek, frozenset(ids)
+
+
+def _liczona_od_preferencji(
+    conn: sqlite3.Connection, okres_ubezpieczenia_id: int, obowiazuje_od: date, data_rozpoczecia: date | None
+) -> date | None:
+    """Początek liczenia 24 miesięcy składek preferencyjnych (art. 18a ust. 1 u.s.u.s.), gdy działalność zaczęła się
+    przed nimi: `data_rozpoczecia`, jeśli jest wcześniej niż `obowiazuje_od`. Gdy wcześniej była ulga na start tej
+    działalności, licznik idzie od jej `obowiazuje_od` (art. 18aa ust. 1 i 3 u.s.u.s.), więc NULL. Bez daty NULL."""
+    if data_rozpoczecia is None or data_rozpoczecia >= obowiazuje_od:
+        return None
+    ubezpieczony = conn.execute(
+        "SELECT ubezpieczony_id FROM okres_ubezpieczenia WHERE id = ?", (okres_ubezpieczenia_id,)
+    ).fetchone()
+    ulga_na_start = conn.execute(
+        "SELECT 1 FROM ulga_skladkowa u JOIN okres_ubezpieczenia o ON o.id = u.okres_ubezpieczenia_id "
+        "WHERE o.ubezpieczony_id = ? AND u.rodzaj = 'ulga_na_start' "
+        "AND u.obowiazuje_od >= ? AND u.obowiazuje_od < ? LIMIT 1",
+        (ubezpieczony[0], data_rozpoczecia.isoformat(), obowiazuje_od.isoformat()),
+    ).fetchone()
+    return None if ulga_na_start is not None else data_rozpoczecia
+
+
+def _wymagaj_przerwy_60_miesiecy(
+    conn: sqlite3.Connection,
+    okres_ubezpieczenia_id: int,
+    rodzaj: str,
+    obowiazuje_od: date,
+    data_rozpoczecia: date | None,
+) -> None:
+    """Ulga na start i składki preferencyjne nie przysługują, gdy poprzedni okres ubezpieczenia tej
+    osoby spoza ciągłej działalności skończył się mniej niż 60 miesięcy przed jej rozpoczęciem:
+    art. 18 ust. 1 ustawy Prawo przedsiębiorców (ponownie po upływie co najmniej 60 miesięcy od
+    ostatniego zawieszenia lub zakończenia) i art. 18a ust. 2 pkt 1 u.s.u.s. (w ostatnich 60 miesiącach
+    przed dniem rozpoczęcia). Okresy tej samej działalności (np. 05 40, potem 05 70) nie są poprzednią
+    działalnością."""
+    ubezpieczony_id, poczatek_ciagly, dzialalnosc = ciagla_dzialalnosc(conn, okres_ubezpieczenia_id)
+    # Z datą rozpoczęcia działalności liczy się od niej. Bez niej od początku ciągłej działalności, jak dotąd.
+    poczatek = poczatek_ciagly if data_rozpoczecia is None else data_rozpoczecia
+    dopisek = (
+        "" if data_rozpoczecia is not None else
+        " Program nie zna daty rozpoczęcia działalności (config.toml [dzialalnosc] data_rozpoczecia), więc nie wie, "
+        "czy ten okres to ta sama działalność."
+    )
+    # Składki preferencyjne: 60 miesięcy liczy się pełnymi miesiącami kalendarzowymi (art. 18a ust. 2 pkt 1
+    # u.s.u.s.), od pierwszego dnia miesiąca sprzed 60 miesięcy. Okres, który kończy się w tym miesiącu, był
+    # prowadzony w jednym z tych 60 miesięcy, więc odmawia.
+    granica = _dodaj_miesiace(poczatek.replace(day=1), -60)
+    okresy = okresy_osoby(conn, ubezpieczony_id)
+    if data_rozpoczecia is not None and rodzaj == "ulga_na_start":
+        # Ulga na start przysługuje na początku działalności: okres prowadzonej działalności (np. 05 10) tej samej
+        # działalności przed nią odmawia, choć nie jest „poprzednią” działalnością.
+        for o in okresy:
+            if (
+                o.id != okres_ubezpieczenia_id
+                and o.kod_tytulu[:4] not in KODY_ULGOWE
+                and o.obowiazuje_od < obowiazuje_od
+                and (o.obowiazuje_do is None or o.obowiazuje_do >= data_rozpoczecia)
+            ):
+                raise NieprawidloweDaneError(
+                    f"Ulga na start od {obowiazuje_od.isoformat()} nie przysługuje: przed nią w tej działalności "
+                    f"(od {data_rozpoczecia.isoformat()}) był okres od {o.obowiazuje_od.isoformat()} bez ulgi na start, "
+                    "czyli działalność prowadzona. Ulga na start przysługuje na początku działalności (art. 18 ust. 1 "
+                    "ustawy Prawo przedsiębiorców).",
+                    kod="podatki.ulga_po_dzialalnosci",
+                )
+    for poprzedni in okresy:
+        if poprzedni.obowiazuje_do is None:
             continue
-        if granica < poprzedni.obowiazuje_do < od:
+        if data_rozpoczecia is None:
+            if poprzedni.id in dzialalnosc:
+                continue
+        elif poprzedni.obowiazuje_do >= data_rozpoczecia:
+            continue  # ta sama działalność, nie „poprzednia”
+        if rodzaj == "ulga_na_start":
+            # Ulga na start liczy 60 miesięcy od dnia zakończenia poprzedniego okresu, a nie od pierwszego dnia miesiąca
+            # (art. 18 ust. 1 ustawy Prawo przedsiębiorców): po upływie co najmniej 60 miesięcy od tego dnia odmowy nie ma.
+            przerwa = poprzedni.obowiazuje_do < poczatek < _dodaj_miesiace(poprzedni.obowiazuje_do, 60)
+        else:
+            przerwa = granica <= poprzedni.obowiazuje_do < poczatek
+        if przerwa:
             raise NieprawidloweDaneError(
-                f"Ulga „{rodzaj}” od {od.isoformat()} nie przysługuje: poprzedni okres ubezpieczenia tej "
-                f"osoby skończył się {poprzedni.obowiazuje_do.isoformat()}, mniej niż 60 miesięcy wcześniej "
-                "(art. 18 ust. 1 ustawy Prawo przedsiębiorców, art. 18a ust. 2 pkt 1 u.s.u.s.).",
+                f"Ulga „{rodzaj}” od {obowiazuje_od.isoformat()} nie przysługuje: poprzedni okres ubezpieczenia tej "
+                f"osoby skończył się {poprzedni.obowiazuje_do.isoformat()}, mniej niż 60 miesięcy przed "
+                "rozpoczęciem działalności (art. 18 ust. 1 ustawy Prawo przedsiębiorców, art. 18a ust. 2 pkt 1 "
+                "u.s.u.s.)." + dopisek,
                 kod="podatki.ulga_przerwa_60_miesiecy",
             )
+
+
+def _pierwszy_miesiac_ulgi(od: date) -> int:
+    """Numer (`rok * 12 + miesiąc - 1`) pierwszego pełnego miesiąca ulgi: od 1. dnia albo od następnego miesiąca."""
+    return od.year * 12 + od.month - 1 + (0 if od.day == 1 else 1)
+
+
+def _miesiace_ulgi(od: date, poczatek: date, do: date | None, limit: int) -> set[int]:
+    """Miesiące objęte ulgą, jako numery `rok * 12 + miesiąc - 1`. Ulga zaczyna się od `od` (pierwszy pełny
+    miesiąc, jak `_koniec_ulgi_na_start` i `skladki_spoleczne._miesiac_preferencji`), a licznik limitu od `poczatek`.
+    Ulga z końcem obejmuje miesiące do niego. Ulga bez końca zajmuje resztę limitu liczonego od `poczatek`; gdy
+    zaczyna się dopiero poza tym oknem, obejmuje swój pierwszy miesiąc, więc odmowa."""
+    pierwszy_ulgi = _pierwszy_miesiac_ulgi(od)
+    if do is None:
+        ostatni = max(pierwszy_ulgi, _pierwszy_miesiac_ulgi(poczatek) + limit - 1)
+    else:
+        ostatni = do.year * 12 + do.month - 1
+    return set(range(pierwszy_ulgi, ostatni + 1))
+
+
+def _wymagaj_limitu_ulgi(
+    conn: sqlite3.Connection,
+    okres_ubezpieczenia_id: int,
+    rodzaj: str,
+    obowiazuje_od: date,
+    poczatek_liczenia: date,
+    obowiazuje_do: date | None,
+) -> None:
+    """Ulgi tego rodzaju w ciągłej działalności mieszczą się w `limit` kolejnych miesiącach od pierwszej z nich:
+    ulga na start 6 miesięcy (art. 18 ust. 1 ustawy Prawo przedsiębiorców), składki preferencyjne 24 miesiące
+    (art. 18a ust. 1 u.s.u.s.). Druga ulga nie zaczyna licznika od nowa: `skladki_spoleczne` liczy od najwcześniejszej
+    ulgi nakładającej się na miesiąc. Ulgi liczy się jako zbiór miesięcy, więc nakładanie się nie podwaja czasu.
+    `poczatek_liczenia` to `obowiazuje_od` ulgi albo, dla składek preferencyjnych po dacie rozpoczęcia działalności, `liczona_od`."""
+    if rodzaj == "ulga_na_start":
+        limit = int(rejestr_regul.wartosc(rejestr_regul.ULGA_NA_START_LIMIT_MIESIECY, poczatek_liczenia))
+        kod = "podatki.ulga_przekracza_limit"
+        podstawa = "art. 18 ust. 1 ustawy Prawo przedsiębiorców"
+    else:
+        limit = PREFERENCJA_MIESIECY
+        kod = "podatki.preferencja_24_miesiace"
+        podstawa = "art. 18a ust. 1 u.s.u.s."
+    _, _, dzialalnosc = ciagla_dzialalnosc(conn, okres_ubezpieczenia_id)
+    odcinki = [(obowiazuje_od, poczatek_liczenia, obowiazuje_do)]
+    for okres_id in dzialalnosc:
+        for ulga in ulgi_okresu(conn, okres_id):
+            if ulga.rodzaj == rodzaj:
+                odcinki.append((ulga.obowiazuje_od, ulga.poczatek_liczenia, ulga.obowiazuje_do))
+    # Okno liczy się od pierwszego miesiąca pierwszej ulgi tego rodzaju w działalności, a nie z sumy miesięcy:
+    # dwie ulgi po 12 miesięcy z przerwą nie mieszczą się w 24 miesiącach, gdy druga wychodzi poza okno.
+    pierwszy = min(_pierwszy_miesiac_ulgi(poczatek) for _, poczatek, _ in odcinki)
+    miesiace: set[int] = set()
+    for od, poczatek, do in odcinki:
+        miesiace |= _miesiace_ulgi(od, poczatek, do, limit)
+    if any(m >= pierwszy + limit for m in miesiace):
+        raise NieprawidloweDaneError(
+            f"Ulga „{rodzaj}” razem z już zapisanymi ulgami tej działalności wychodzi poza {limit} kolejnych "
+            f"miesięcy od pierwszej ulgi tego rodzaju ({pierwszy // 12:04d}-{pierwszy % 12 + 1:02d}, {podstawa}). "
+            "Ulgi tego rodzaju nie sumują się ponad limit: zapisz tylko pozostały czas.",
+            kod=kod,
+        )
 
 
 def skladka_reczna(

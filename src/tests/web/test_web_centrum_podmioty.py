@@ -143,6 +143,20 @@ def test_przelaczenie_dotyczy_tylko_jednej_sesji(klient, konto, csrf_sesji, dwa_
     assert sorted(wynik.values()) == sorted([NIP_TESTOWY, NIP_TESTOWY_SPOLKA])
 
 
+def test_formularz_z_przed_przelaczenia_nie_zapisuje_w_nowym_podmiocie(klient, konto, csrf_sesji, dwa_podmioty_jdg_i_spolka):
+    """Formularz narysowany pod JDG (np. w drugiej karcie) niesie jego podmiot. Po przełączeniu
+    sesji na spółkę ten formularz jest odrzucany przed trasą, więc nic nie trafia do ksiąg spółki."""
+    import re
+
+    dwa = dwa_podmioty_jdg_i_spolka
+    token_jdg = re.search(r'name="csrf" value="([^"]+)"', klient.get(URL).text).group(1)
+    spolka_przed = _rachunki(dwa, "spolka")
+    _przelacz(klient, csrf_sesji, NIP_TESTOWY_SPOLKA)
+    odp = _dodaj_rachunek(klient, token_jdg, TOKEN)
+    assert odp.status_code == 403
+    assert _rachunki(dwa, "spolka") == spolka_przed
+
+
 def test_srodowisko_ksef_jest_osobne_dla_kazdego_podmiotu(klient, konto, csrf_sesji, dwa_podmioty_jdg_i_spolka, ustawienia):
     domyslne = ustawienia.cfg.ksef_srodowisko_domyslne
     inne = "prod" if domyslne == "test" else "test"

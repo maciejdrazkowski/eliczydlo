@@ -329,6 +329,35 @@ def test_wystawienie_pokazuje_numer_ksef_i_ostrzezenia_i_czysci_dane(qtbot, wate
     assert ekran._tryb_vat.currentText() == ""
 
 
+def test_po_wystawieniu_zaliczki_lista_bez_przychodu_sie_odswieza(
+    qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch
+):
+    """N4: po udanym wystawieniu ZAL ekran czyta listę zaliczek bez przychodu od nowa, więc nowa zaliczka
+    pojawia się na niej bez zamykania okna. Przed poprawką odświeżenie nie było zlecane ani po sukcesie,
+    ani po zastrzeżeniu KSeF, więc lista pokazywała stan sprzed wystawienia."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._tryb_vat.setCurrentText("vat")
+    wywolania: list[None] = []
+    monkeypatch.setattr(ekran, "_odswiez_zaliczki", lambda: wywolania.append(None))
+    wystawienie = SimpleNamespace(
+        numer="ZAL/2026/2",
+        status="Przyjęta",
+        nr_ksef="7777777777-20260825-0000000000BB",
+        ostrzezenia_bialej_listy=[],
+        ostrzezenia_vat_ue=[],
+        ostrzezenia_bezpieczenstwa=[],
+        ostrzezenia_limitu_vat=[],
+        ostrzezenia_terminu=[],
+    )
+    wynik = SimpleNamespace(wystawienie=wystawienie, odmowa_kpir=None, nie_dokonczono=None, ostrzezenie_zapisu=None)
+
+    ekran._wynik_gotowy(ekran_modul._POL_WYSTAW, wynik)
+
+    assert len(wywolania) == 1
+
+
 def test_wynik_cudzego_ekranu_nie_ogasza_wystawienia(qtbot, watek_gotowy, zapadka_okien_bledu):
     """Wynik innego ekranu, który dociera przez wspólny sygnał, nie wpisuje „Dokument wystawiony.” i nie
     odblokowuje przycisku wystawienia."""
@@ -546,3 +575,31 @@ def test_rozliczenie_z_art19a_i_terminem_dochodzi_do_dialogu_potwierdzenia(
     )
     qtbot.waitUntil(lambda: ekran._przycisk_wystaw.isEnabled(), timeout=5000)
     assert watek.conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'ROZ'").fetchone()[0] == 0
+
+
+def test_wystaw_w_trybie_zdalnym_wysyla_potwierdzone_z_ekranu(qtbot, watek_gotowy, monkeypatch):
+    """R058#5: sprawdza to, co ekran zaliczek faktycznie zleca wątkowi, a nie pomocnika `potwierdzone_w_dialogu`.
+    Ekran owija wystawienie w `Potwierdzone` dopiero w `_pokaz_potwierdzenie`. Bez tego okno zdalne odmawia
+    każdego wystawienia ZAL, więc wysłane polecenie musi być owinięte. Podgląd i wystawienie idą do rejestratora,
+    a nie do wątku, więc wynik jest synchroniczny."""
+    from eliczydlo.gui.watek_zdalny import Potwierdzone
+
+    cfg, watek = watek_gotowy
+    monkeypatch.setattr(watek, "tryb_zdalny", True)
+    ekran = _ekran(qtbot, cfg, watek, srodowisko="prod")
+    _wypelnij_zaliczke(ekran)
+    ekran._tryb_vat.setCurrentText("vat")
+    _zgoda_w_dialogu(monkeypatch, zgoda=True)
+
+    wyslane: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
+
+    ekran._przycisk_wystaw.click()
+    assert len(wyslane) == 1 and wyslane[0][1] == ekran_modul._POL_PODGLAD
+    ekran._pokaz_potwierdzenie(SimpleNamespace(ostrzezenie_9a=None))
+
+    assert len(wyslane) == 2
+    _watek, id_polecenia, polecenie = wyslane[1]
+    assert id_polecenia == ekran_modul._POL_WYSTAW
+    assert isinstance(polecenie, Potwierdzone)
+    assert polecenie.polecenie is polecenia.wystaw_zaliczke_z_formularza

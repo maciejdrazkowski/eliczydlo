@@ -161,7 +161,8 @@ def _skoryguj(
     data_wpisu=date(2026, 3, 5),
     dzisiaj=DZISIAJ,
 ):
-    return uslugi_ryczalt.skoryguj_przychod(
+    # Te testy korygują wpis bez podziału punktu 4, więc korekta to dokładnie jeden wiersz.
+    (wiersz,) = uslugi_ryczalt.skoryguj_przychod(
         conn,
         kontekst=kontekst_testowy(),
         id_wpisu=id_wpisu,
@@ -171,6 +172,7 @@ def _skoryguj(
         data_wpisu=data_wpisu,
         dzisiaj=dzisiaj,
     )
+    return wiersz
 
 
 def _cel_w_pliku(sciezka) -> str:
@@ -1168,6 +1170,62 @@ def test_krok_6_kwartalnika_pokazuje_kwote_kwartalu_tylko_w_miesiacu_3(tmp_path)
         conn.close()
 
 
+def test_krok_6_kwartalnika_wplata_na_styczen_liczy_sie_w_marcu(tmp_path):
+    # Ryczałt kwartalny, 2026 r. (działalność z 2026 r., bez kursu NBP). Pkt 1 = 17 %, po 1 000 zł w każdym miesiącu
+    # I kwartału: 3 × 170,00 zł = 510,00 zł. Wpłata 300 zł zapisana na styczeń (jeden wpis na dowolny miesiąc kwartału).
+    # W marcu pozycja ma zapłacone 300 zł, a kod QR niesie resztkę 510 - 300 = 210 zł.
+    from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+    from eliczydlo.uslugi import rozliczenie
+
+    cfg, conn = _zbuduj_baze(tmp_path, wplaty_ryczaltu="kwartalna")
+    try:
+        for m in (1, 2, 3):
+            _dodaj(conn, kwota="1000", punkt="1", dowod=f"FV/{m}", data_uzyskania=date(2026, m, 10))
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            data_wplaty=date(2026, 2, 15),
+            okres="2026-01",
+            kwota=Decimal("300"),
+        )
+        marzec = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
+        pozycja = next(p for p in marzec.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
+        assert pozycja.kwota == Decimal("510")
+        assert pozycja.zaplacono == Decimal("300")
+        kod = uslugi_przelew_qr.generuj(
+            cfg,
+            conn,
+            "2026-03",
+            wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            kontekst=kontekst_testowy("kod QR ryczaltu kwartalnego, wplata na styczen"),
+            dzisiaj=date(2026, 4, 10),
+        )
+        assert kod.kwota == Decimal("210")
+    finally:
+        conn.close()
+
+
+def test_kod_qr_zaliczki_ryczaltu_miesiecznej_niesie_symbol_ppe_i_kwote_kroku_6(baza):
+    # Ta sama baza co krok 6: 10 000 zł z pkt 2b (12 %) w sierpniu 2026 r. daje zaliczkę 1 200 zł. Symbol
+    # zaliczki ryczałtu w mikrorachunku to PPE (wykaz MF), więc tytuł kodu to „PPE 26M08 / NIP nip”, a kwota ta
+    # sama co w kroku 6, bo kod bierze kwotę z tej samej pozycji.
+    from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+
+    cfg, conn = baza
+    zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=(8,))
+    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/8", data_uzyskania=date(2026, 8, 1))
+    kod = uslugi_przelew_qr.generuj(
+        cfg,
+        conn,
+        "2026-08",
+        wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        kontekst=kontekst_testowy("kod QR ryczaltu miesiecznego"),
+        dzisiaj=date(2026, 9, 10),
+    )
+    assert kod.kwota == Decimal("1200")
+    assert kod.tytul == f"PPE 26M08 / NIP {cfg.firma_nip}"
+
+
 def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
     # Ryczałt, VAT miesięczny czynny. Jedna faktura sierpniowa 1000,00 zł netto i 230,00 zł VAT, więc
     # P_51 za 2026-08 to 230,00 zł. Zaliczka PIT i składka nie mają wyliczenia dla ryczałtu: zostają
@@ -1184,7 +1242,10 @@ def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
     assert "'ryczalt'" in pit.instrukcja_rachunku
     assert "'ryczalt'" in skladka.instrukcja_rachunku
     assert vat.kwota_dec == Decimal("230.00")
-    assert dane.do_zaplaty_razem_dec == Decimal("230.00")
+    # Suma bez PIT i składki nie jest pełna: program nazywa brakujące kwoty zamiast pokazać sam VAT.
+    assert dane.do_zaplaty_razem_dec is None
+    assert "suma niepełna" in dane.do_zaplaty_razem
+    assert "PIT, składka zdrowotna" in dane.do_zaplaty_razem
 
 
 def _zaplacona_skladka_lipca(conn) -> None:
@@ -1334,6 +1395,7 @@ def test_wpis_punktu_4_sprzed_migracji_blokuje_liczenie_do_ustalenia_cechy(baza)
         punkt="4",
         stawka_procent="8.5",
         korygowany_id=None,
+        zdjeto_z_id=None,
         podmiot_powiazany=False,
         najem_prywatny=None,
         dane_kontrahenta=uslugi_ryczalt.DaneKontrahenta(None, None, None, None),

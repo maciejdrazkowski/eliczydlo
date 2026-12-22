@@ -101,6 +101,8 @@ class WierszFakturyZakupu:
     #: Czynny dekret w księgach handlowych (`ksiegi.dekretacja.dekret_dokumentu`). Dekretacja nie zmienia
     #: `status_ksiegowania` (to pole należy do KPiR), więc bez tej flagi ekran oferowałby zadekretowaną fakturę ponownie.
     ujeta_w_ksiegach: bool = False
+    #: Faktura spoza KSeF bez adresu dostawcy (K_5B). Przycisk „Adres dostawcy” ekranu jest aktywny tylko wtedy.
+    adres_dostawcy_brak: bool = False
 
     @property
     def mozna_pominac(self) -> bool:
@@ -172,7 +174,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
                f.netto, f.vat, f.brutto, f.status_walidacji_xsd,
                f.status_ksiegowania, f.sciezka_xml,
                f.zrodlo, f.waluta, f.kurs_nbp, f.kurs_vat, f.data_wykonania, f.data_zaplaty,
-               f.data_obowiazku, p.powod AS powod_pominiecia,
+               f.data_obowiazku, f.sprzedawca_adres, p.powod AS powod_pominiecia,
                EXISTS (
                    SELECT 1
                      FROM dokument AS dok
@@ -226,6 +228,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
             kurs_nbp=w["kurs_nbp"],
             potrzebuje_kursu=_potrzebuje_kursu(w),
             ujeta_w_ksiegach=w["id"] in ujete,
+            adres_dostawcy_brak=w["zrodlo"] == "poza_ksef" and not (w["sprzedawca_adres"] or "").strip(),
         )
         for w in wiersze
     )

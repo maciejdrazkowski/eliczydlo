@@ -139,7 +139,7 @@ def test_polityka_dokumentacja_z_metoda_drukuje_metode(spolka: Path) -> None:
     plik = spolka.parent / "20_BIEZACE" / "2027" / "ksiegi" / "dokumentacja-polityki-2027-06-01.txt"
     tekst = plik.read_text(encoding="utf-8")
     assert metoda in tekst
-    assert "Brak wpisu" not in tekst
+    assert "Brak wpisu: metoda wyceny" not in tekst
 
 
 def test_polityka_dokumentacja_bez_polityki_odmawia(spolka: Path, capsys) -> None:

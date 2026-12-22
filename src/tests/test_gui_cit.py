@@ -1151,6 +1151,50 @@ def test_przycisk_zle_dlugi_wola_usluge_z_potwierdzeniem(
         watek.wait()
 
 
+def test_ujecie_ulgi_odswieza_roznice_gdy_okres_wybrany(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch):
+    """N5: po ujęciu korekty z art. 18f przy wybranym okresie ewidencja różnic czyta się od nowa, więc korekta jest
+    na niej widoczna, a ponowne kliknięcie nie wpisze jej drugi raz. Bez poprawki ekran odświeżał tylko karty ulg,
+    a ewidencja pokazywała stan sprzed ujęcia."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        _wybierz_okres_roznice(qtbot, pomost_zadan, ekran)
+        odswiezenia: list[str] = []
+        monkeypatch.setattr(ekran, "odswiez_roznice", lambda: odswiezenia.append("roznice"))
+        monkeypatch.setattr(ekran, "odswiez_zle_dlugi", lambda: odswiezenia.append("zle_dlugi"))
+
+        ekran._wynik_gotowy(cit_modul._POL_ZLE_DLUGI, 58)
+
+        assert odswiezenia == ["roznice"]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_ujecie_ulgi_bez_okresu_odswieza_tylko_karty_ulg(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch):
+    """N5: bez wybranego okresu nie ma ewidencji do odczytu, więc po ujęciu odświeżają się tylko karty z art. 18f."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        assert ekran._okres_roznice_id is None
+        odswiezenia: list[str] = []
+        monkeypatch.setattr(ekran, "odswiez_roznice", lambda: odswiezenia.append("roznice"))
+        monkeypatch.setattr(ekran, "odswiez_zle_dlugi", lambda: odswiezenia.append("zle_dlugi"))
+
+        ekran._wynik_gotowy(cit_modul._POL_ZLE_DLUGI, 58)
+
+        assert odswiezenia == ["zle_dlugi"]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_odmowa_zle_dlugi_wraca_do_okna_bez_wiersza(
     qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
 ):
@@ -1337,13 +1381,57 @@ def test_usuniecie_korekty_bez_potwierdzenia_nie_wola_adaptera(
         ekran._tabela_roznice.setCurrentCell(0, 0)
         ekran._ustaw_stan_usuwania()
         assert ekran._przycisk_usun_roznice.isEnabled()
-        monkeypatch.setattr(
-            cit_modul.QMessageBox, "question", staticmethod(lambda *_a, **_k: cit_modul.QMessageBox.StandardButton.No)
-        )
+        pytania: list[tuple] = []
+
+        def pytanie(*args, **_k):
+            pytania.append(args)
+            return cit_modul.QMessageBox.StandardButton.No
+
+        monkeypatch.setattr(cit_modul.QMessageBox, "question", staticmethod(pytanie))
 
         ekran._usun_roznice()
+        # Wątek bazy wykonuje zadania po kolei: wynik odświeżenia wraca dopiero po ewentualnym usunięciu.
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
+            ekran.odswiez_roznice()
 
+        assert len(pytania) == 1
+        # Argumenty QMessageBox.question: rodzic, tytuł, tekst, przyciski, przycisk domyślny.
+        assert pytania[0][4] == cit_modul.QMessageBox.StandardButton.No
         assert wolania == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_usuniecie_korekty_po_tak_wola_adapter_z_numerem_zaznaczonego_wiersza(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Odpowiedź „Tak” zleca usunięcie korekty z numerem zaznaczonego wiersza (tu nr 5) przez prawdziwy
+    `WatekBazy` i ten sam adapter co CLI `cit roznica usun`."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    wolania: list[dict] = []
+    monkeypatch.setattr(polecenia, "usun_roznice_cit", lambda *_a, **kw: wolania.append(kw))
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        ekran._wiersze_roznic = (
+            polecenia.WierszRoznicyCit(
+                id=5, data_ujecia="2027-05-12", kwota="500,00", kierunek="zmniejsza",
+                rodzaj="przychod_niepodatkowy", opis="Dywidenda", podstawa_prawna="art. 12 ust. 1",
+            ),
+        )
+        ekran._tabela_roznice.setRowCount(1)
+        ekran._tabela_roznice.setCurrentCell(0, 0)
+        ekran._ustaw_stan_usuwania()
+        monkeypatch.setattr(
+            cit_modul.QMessageBox, "question", staticmethod(lambda *_a, **_k: cit_modul.QMessageBox.StandardButton.Yes)
+        )
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICA_USUN, timeout=10000):
+            ekran._usun_roznice()
+
+        assert [w["roznica_id"] for w in wolania] == [5]
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -1372,6 +1460,128 @@ def test_wydruk_zestawienia_rocznego_wola_adapter_z_okresem_z_listy(
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_WYDRUK_ROCZNE, timeout=10000):
             ekran._zapisz_wydruk_roczne()
         assert wolania == [7]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _odpowiedz_nie_i_kurs(ekran) -> None:
+    """Stan po potwierdzeniu w jednym okresie: trzy „nie” i napis kursu z tego roku."""
+    for pole in ekran._wybory_stawki.values():
+        pole.setCurrentIndex(pole.findData(False))
+    ekran._etykieta_kurs_38ae.setText("Kurs EUR 4,2 z dnia 2027-01-04 (tabela 1/A/NBP/2027).")
+
+
+def test_zmiana_okresu_i_podmiotu_czysci_odpowiedzi_stawki_i_kurs(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan
+):
+    """Odpowiedzi o warunkach stawki 9% i napis kursu art. 38ae należą do okresu, który je potwierdził.
+    Po przełączeniu listy na 2028 trzy pytania wracają na „— wybierz —” i napis kursu znika, więc
+    „Potwierdź warunki” nie zapisze odpowiedzi roku 2027 dla roku 2028. Zmiana podmiotu czyści to samo."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    _otworz_drugi_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_OKRESY, timeout=10000):
+            ekran.odswiez_okresy()
+        lista = ekran._lista_okresow
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_STAWKA, timeout=10000):
+            lista.setCurrentIndex(lista.findData(_id_okresu(dwa.spolka.sciezka_bazy, "2027")))
+
+        _odpowiedz_nie_i_kurs(ekran)
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_STAWKA, timeout=10000):
+            lista.setCurrentIndex(lista.findData(_id_okresu(dwa.spolka.sciezka_bazy, "2028")))
+        assert [pole.currentData() for pole in ekran._wybory_stawki.values()] == [None, None, None]
+        assert ekran._etykieta_kurs_38ae.text() == ""
+        assert not ekran._przycisk_stawka.isEnabled()
+
+        _odpowiedz_nie_i_kurs(ekran)
+        ekran._podmiot_zmieniony(dwa.spolka.entity_id)
+        assert [pole.currentData() for pole in ekran._wybory_stawki.values()] == [None, None, None]
+        assert ekran._etykieta_kurs_38ae.text() == ""
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_pokazanie_ekranu_czyta_kartoteke_okresy_i_ewidencje_od_nowa(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan
+):
+    """Wejście na ekran CIT czyta kartotekę, listę okresów i ewidencję (C110#5). Okres otwarty w Księgach
+    po pierwszym pokazaniu ma się pojawić na liście przy następnym, a zakładka Różnice bez wybranego okresu
+    mówi, że trzeba go wybrać, zamiast zostawiać pustą tabelę bez zdania."""
+    from PySide6.QtGui import QShowEvent
+
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        with pomost_zadan.czekaj_na(
+            qtbot, cit_modul._POL_PROFIL, cit_modul._POL_OKRESY, cit_modul._POL_ROZNICE, timeout=10000
+        ):
+            ekran.showEvent(QShowEvent())
+        assert ekran._lista_okresow.count() == 2
+        assert ekran._lista_okresow_roznice.count() == 2
+        assert ekran._stos_roznice.currentWidget() is ekran._pusty_roznice
+        assert ekran._pusty_roznice._naglowek.text() == "Nie wybrano okresu obrotowego"
+
+        _otworz_drugi_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+        with pomost_zadan.czekaj_na(
+            qtbot, cit_modul._POL_PROFIL, cit_modul._POL_OKRESY, cit_modul._POL_ROZNICE, timeout=10000
+        ):
+            ekran.showEvent(QShowEvent())
+        assert ekran._lista_okresow.count() == 3
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zestawienie_roczne_pokazuje_kwoty_w_swoich_polach(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    """Panel i tabela zestawienia rocznego (dane do CIT-8, C111#8) pokazują każdą kwotę przy własnej
+    etykiecie. Kwoty są wpisane w teście ręcznie, a ekran ich nie liczy: dopłata 400,00 zł, nadpłata 0,00 zł.
+    Zamiana pól w `_pokaz_roczne` albo brak tabeli czerwieni test."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        dane = polecenia.DaneEwidencjiRocznejCit(
+            okres_nazwa="2027",
+            status_podatnika="podatnik pozostały",
+            czestotliwosc_zaliczek="miesięczna",
+            podstawa_statusu="kartoteka",
+            stawka="9%",
+            dochod="10 000,00 zł",
+            podstawa_opodatkowania="10 000,00 zł",
+            podatek_nalezny="900,00 zł",
+            zaliczki_zaplacone="500,00 zł",
+            do_zaplaty="400,00 zł",
+            nadplata="0,00 zł",
+            strata_podatkowa="0,00 zł",
+            wersja_regul="2027-01",
+            wiersze=(
+                polecenia.WierszEwidencjiCit("A", "Dopłata", "400,00 zł"),
+                polecenia.WierszEwidencjiCit("B", "Nadpłata", "0,00 zł"),
+            ),
+        )
+        ekran._pokaz_roczne(dane)
+
+        panel = {etykieta.text(): wartosc.text() for etykieta, wartosc in ekran._panel_roczne._wiersze}
+        assert panel["Dopłata"] == "400,00 zł"
+        assert panel["Nadpłata"] == "0,00 zł"
+        assert panel["Podatek należy"] == "900,00 zł"
+        assert panel["Dochód podatkowy"] == "10 000,00 zł"
+        tabela = [
+            [ekran._tabela_roczne.item(wiersz, kolumna).text() for kolumna in range(3)]
+            for wiersz in range(ekran._tabela_roczne.rowCount())
+        ]
+        assert tabela == [["A", "Dopłata", "400,00 zł"], ["B", "Nadpłata", "0,00 zł"]]
     finally:
         watek.zatrzymaj()
         watek.wait()
