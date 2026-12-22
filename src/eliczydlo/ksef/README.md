@@ -94,7 +94,7 @@ zamkniętym miesiącem). Testy: `tests/test_ksef_dosylka.py` (mock).
 (`faktura_sprzedazy.srodowisko_offline`, migracja 0277). Wiersz bez środowiska albo z innym niż wybrane
 jest pomijany z powodem (`status == 'pominieta'`), a reszta partii idzie dalej. Środowisko wiersza sprzed
 migracji ustawia człowiek: `python -m eliczydlo ksef srodowisko-offline --faktura-id ID --srodowisko test|prod`
-(`klienci.polecenia.ustaw_srodowisko_offline`, to samo w oknie i na stronie). Zapisanego środowiska nie zmienia.
+(`klienci.polecenia.ustaw_srodowisko_offline`, to samo w oknie i na stronie). Zapisane środowisko można poprawić, dopóki faktura czeka na dosyłkę i nie ma otwartej próby wysyłki. Każda zmiana idzie do dziennika z poprzednią wartością.
 
 ## Przerwana wysyłka: otwarta próba i wyjście z niej (`proba.py`, `rozstrzygnij.py`)
 

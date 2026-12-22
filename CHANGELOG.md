@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Faktury sprzedaży, środowisko offline: dialog pokazuje środowisko zapisane przy fakturze przed wyborem, a podpowiedź mówi, że zapis można poprawić, dopóki faktura czeka na dosyłkę. Wcześniej podpowiedź twierdziła, że zapisanego nie zmienia, a dialog go nie pokazywał, więc wybór „prod” nadpisywał „test” w ciemno.
 - Faktury zakupu, call-off: lista otwartych wysyłek pokazuje też numery zdarzeń wysyłek zamkniętych, czyli tych, które przejęcie całej wartości zamknęło. Numer jest potrzebny do anulowania przejęcia, a CLI i strona podawały go już wcześniej. Okno zdalne czyta te zdarzenia z kopii bazy.
 - Faktura VAT RR w oknie: po zapłacie komunikat podaje prawo do odliczenia, powód i zwrot wpisany do KPiR, jak CLI. Po korekcie podaje kwoty przed i po oraz, gdy faktura zapłacona z odliczeniem, zdanie, że różnica czeka na rozliczenie. Wcześniej komunikaty mówiły tylko numer faktury.
 - Faktura zaliczkowa, korekta i `faktury koryguj`: gdy faktura jest już w KSeF, a zapis pliku UPO na dysk nie wyszedł, okno i wydruk pokazują ostrzeżenie o UPO, tak jak przy wystawieniu faktury. Wcześniej zaliczka i korekta przyjmowały to bez słowa.

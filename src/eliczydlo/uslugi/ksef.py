@@ -613,8 +613,9 @@ def ustaw_srodowisko_offline(
     faktura_id: int,
     srodowisko: str,
 ) -> str:
-    """Jedno wejście dla CLI, okna i strony (reguła 4) do zapisu środowiska faktury offline,
-    której go brakuje (wiersz sprzed migracji 0277). Zasada w `ksef.dosylka.ustaw_srodowisko_offline`."""
+    """Jedno wejście dla CLI, okna i strony (reguła 4) do zapisu albo poprawki środowiska faktury offline.
+    Wiersz sprzed migracji 0277 go nie ma, a późniejszy można poprawić, dopóki czeka na dosyłkę.
+    Zasada w `ksef.dosylka.ustaw_srodowisko_offline`."""
     with operacja(conn, kontekst):
         return ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, srodowisko)
 

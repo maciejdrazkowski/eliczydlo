@@ -165,8 +165,9 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_przypadek = QPushButton("Przypadek offline…")
         self._przycisk_srodowisko = QPushButton("Środowisko offline…")
         self._przycisk_srodowisko.setToolTip(
-            "Dla zaznaczonej faktury offline bez zapisanego środowiska KSeF (sprzed migracji 0277): "
-            "wybierasz, w którym środowisku ją wystawiono. Program nie zgaduje, a zapisanego nie zmienia."
+            "Dla zaznaczonej faktury offline: wybierasz, w którym środowisku KSeF ją wystawiono, a dosyłka wysyła "
+            "ją tylko tam. Program nie zgaduje. Zapisane środowisko okno pokazuje przed wyborem i można je poprawić, "
+            "dopóki faktura czeka na dosyłkę i nie ma otwartej próby wysyłki."
         )
         self._przycisk_przypadek.setEnabled(False)
         self._przycisk_przypadek.setToolTip(
@@ -589,15 +590,17 @@ class EkranFakturySprzedazy(QWidget):
     def _srodowisko_offline(self) -> None:
         """Środowisko KSeF zaznaczonej faktury offline: ta sama funkcja co `ksef srodowisko-offline`.
         Pierwsza pozycja to „wybierz”, nie środowisko, więc Enter bez wyboru nic nie zapisuje. Anulowanie
-        też nic nie zapisuje. Zapis można poprawić, dopóki faktura nie została wysłana."""
+        też nic nie zapisuje. Zapisane środowisko pokazuje etykieta, a poprawić można je, dopóki faktura czeka na
+        dosyłkę i nie ma otwartej próby wysyłki (reguła w `ksef.dosylka.ustaw_srodowisko_offline`)."""
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None or wiersz.status != "offline":
             return
+        zapisane = wiersz.srodowisko_offline or "brak"
         srodowisko, ok = QInputDialog.getItem(
             self,
             "Środowisko offline",
-            f"W jakim środowisku KSeF wystawiono fakturę {wiersz.numer}? Zapis można poprawić, "
-            "dopóki faktura nie została wysłana.",
+            f"W jakim środowisku KSeF wystawiono fakturę {wiersz.numer}? Obecnie zapisane środowisko: {zapisane}. "
+            "Zapis można poprawić, dopóki faktura czeka na dosyłkę i nie ma otwartej próby wysyłki.",
             ["(wybierz środowisko)", "test", "prod"],
             0,
             False,
