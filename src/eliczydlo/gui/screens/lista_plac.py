@@ -73,6 +73,8 @@ _POL_DODAJ_EKWIWALENT = "lista_plac_dodaj_ekwiwalent"
 _POL_ZATWIERDZ = "lista_plac_zatwierdz"
 _POL_PRZEKAZANIE_PPK = "lista_plac_przekazanie_ppk"
 _POL_ZAKSIEGUJ = "lista_plac_zaksieguj"
+_POL_USUN_LISTE = "lista_plac_usun_liste"
+_POL_USUN_POZYCJE = "lista_plac_usun_pozycje"
 
 _KOLUMNY_LIST = (
     "Numer",
@@ -512,17 +514,23 @@ class EkranListaPlac(QWidget):
         self._przycisk_ewidencja.clicked.connect(self._dodaj_ewidencje)
         self._przycisk_ekwiwalent = QPushButton("+ Ekwiwalent za urlop…")
         self._przycisk_ekwiwalent.clicked.connect(self._dodaj_ekwiwalent)
+        self._przycisk_usun_liste = QPushButton("Usuń roboczą listę…")
+        self._przycisk_usun_liste.clicked.connect(self._usun_liste)
+        self._przycisk_usun_pozycje = QPushButton("Usuń pozycję…")
+        self._przycisk_usun_pozycje.clicked.connect(self._usun_pozycje)
 
         pasek_list = QHBoxLayout()
         pasek_list.addWidget(self._przycisk_nowa)
         pasek_list.addWidget(self._przycisk_zatwierdz)
         pasek_list.addWidget(self._przycisk_przekazanie_ppk)
         pasek_list.addWidget(self._przycisk_zaksieguj)
+        pasek_list.addWidget(self._przycisk_usun_liste)
         pasek_list.addStretch()
 
         pasek_pozycji = QHBoxLayout()
         pasek_pozycji.addWidget(self._przycisk_pozycja)
         pasek_pozycji.addWidget(self._przycisk_ewidencja)
+        pasek_pozycji.addWidget(self._przycisk_usun_pozycje)
         pasek_pozycji.addWidget(self._przycisk_nieobecnosc)
         pasek_pozycji.addWidget(self._przycisk_ekwiwalent)
         pasek_pozycji.addStretch()
@@ -579,6 +587,8 @@ class EkranListaPlac(QWidget):
             _POL_ZATWIERDZ,
             _POL_PRZEKAZANIE_PPK,
             _POL_ZAKSIEGUJ,
+            _POL_USUN_LISTE,
+            _POL_USUN_POZYCJE,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -665,6 +675,8 @@ class EkranListaPlac(QWidget):
             _POL_ZATWIERDZ,
             _POL_PRZEKAZANIE_PPK,
             _POL_ZAKSIEGUJ,
+            _POL_USUN_LISTE,
+            _POL_USUN_POZYCJE,
         ):
             # Zapis przeładowuje listy, umowy i wybraną listę; zasłona zdejmie się po nich.
             if id_polecenia == _POL_DODAJ_NIEOBECNOSC:
@@ -771,6 +783,8 @@ class EkranListaPlac(QWidget):
         self._przycisk_ewidencja.setEnabled(wolne and robocza)
         self._przycisk_ekwiwalent.setEnabled(wolne and robocza)
         self._przycisk_zatwierdz.setEnabled(wolne and robocza)
+        self._przycisk_usun_liste.setEnabled(wolne and robocza)
+        self._przycisk_usun_pozycje.setEnabled(wolne and robocza)
         self._przycisk_przekazanie_ppk.setEnabled(wolne and zatwierdzona and lista is not None)
         # „Zaksięguj” tylko dla zatwierdzonej listy bez wpisu: drugie księgowanie jest odmową.
         self._przycisk_zaksieguj.setEnabled(
@@ -890,6 +904,50 @@ class EkranListaPlac(QWidget):
             polecenia.zatwierdz_liste_plac,
             opis=f"Zatwierdzenie listy płac nr {lista.numer or lista.id}.",
             lista_id=lista.id,
+        )
+
+    def _usun_liste(self) -> None:
+        lista = self._zaznaczona_lista()
+        if lista is None or lista.status != STATUS_ROBOCZY:
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Usunięcie roboczej listy",
+            f"Usunąć roboczą listę nr {lista.numer or lista.id} za {lista.miesiac_naleznosci} razem z pozycjami? "
+            "Tego nie cofnie program. Zatwierdzonej listy program nie usuwa.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_LISTE,
+            polecenia.usun_liste_plac,
+            opis=f"Usunięcie roboczej listy płac nr {lista.numer or lista.id}.",
+            lista_id=lista.id,
+        )
+
+    def _usun_pozycje(self) -> None:
+        lista = self._zaznaczona_lista()
+        wiersz = self._tabela_pozycji.currentRow()
+        if lista is None or lista.status != STATUS_ROBOCZY or not 0 <= wiersz < len(self._pozycje):
+            return
+        pozycja = self._pozycje[wiersz]
+        odpowiedz = QMessageBox.question(
+            self,
+            "Usunięcie pozycji",
+            f"Usunąć pozycję nr {pozycja.id} z listy nr {lista.numer or lista.id}? Późniejsza pozycja tej osoby "
+            "na tej liście musi zniknąć pierwsza, bo jej KUP i pomniejszenie liczono z tej pozycji.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_POZYCJE,
+            polecenia.usun_pozycje_listy_plac,
+            opis=f"Usunięcie pozycji nr {pozycja.id} z listy płac nr {lista.numer or lista.id}.",
+            pozycja_id=pozycja.id,
         )
 
     def _przekazanie_ppk(self) -> None:

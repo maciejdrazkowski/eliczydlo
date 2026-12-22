@@ -325,13 +325,13 @@ def _sprawdz_pola_umowy(
             "Dobrowolne chorobowe dotyczy wyłącznie umowy zlecenia.", kod="place.zakres"
         )
 
-    oczekiwany_kod = kartoteka.kod_tytulu_dla(rodzaj, wynagradzany=wynagradzany)
+    oczekiwany_kod = kartoteka.kod_tytulu_dla(rodzaj, wynagradzany=wynagradzany, oswiadczenie=oswiadczenie)
     kod_zapisany: str | None
     if oczekiwany_kod is None:
         if kod_tytulu is not None and kod_tytulu.strip():
             raise NieprawidloweDaneError(
-                "Nieodpłatne powołanie nie ma kodu tytułu: taka osoba nie podlega "
-                "składkom u tego płatnika. Zostaw kod pusty.",
+                "Ta umowa nie ma kodu tytułu: nieodpłatne powołanie nie podlega składkom u tego płatnika, "
+                "a zlecenie studenta do 26 lat nie podlega ubezpieczeniom. Zostaw kod pusty.",
                 kod="place.kod",
             )
         kod_zapisany = None
@@ -400,8 +400,8 @@ def _sprawdz_oswiadczenie(
     oswiadczenie_data_tekst: str | None,
 ) -> date | None:
     """Oświadczenie o innym tytule. Bez oświadczenia zakres jest pełny. Student do 26 lat
-    wyłącza emerytalne, rentowe i wypadkowe tylko w całym okresie przed jego 26. urodzinami,
-    więc umowa bez daty końca albo sięgająca tych urodzin to odmowa, a nie zgadywanie."""
+    wyłącza wszystkie składki z tytułu zlecenia (bez kodu tytułu) tylko w całym okresie przed jego
+    26. urodzinami, więc umowa bez daty końca albo sięgająca tych urodzin to odmowa, a nie zgadywanie."""
     if oswiadczenie is None:
         if oswiadczenie_data_tekst is not None and oswiadczenie_data_tekst.strip():
             raise NieprawidloweDaneError(
@@ -1512,19 +1512,22 @@ def _sprawdz_dni_przepracowane(
         )
 
 
-def _narastajaco(
-    conn: sqlite3.Connection, umowa: UmowaPlacowa, *, rok_wyplaty: int, rok_naleznosci: int
-) -> tuple[Decimal, Decimal]:
-    """(podstawa E+R, dochód PIT) osoby z ZATWIERDZONYCH list. Podstawa E+R według roku
-    MIESIĄCA NALEŻNOŚCI (składka jest za miesiąc należności), dochód PIT według roku WYPŁATY
-    (zaliczka narasta od początku roku podatkowego, art. 32 ust. 2 ustawy o PIT)."""
+def _narastajaco(conn: sqlite3.Connection, umowa: UmowaPlacowa, *, rok_wyplaty: int) -> tuple[Decimal, Decimal]:
+    """(podstawa E+R, dochod PIT) osoby z ZATWIERDZONYCH list, oba według roku WYPŁATY. Przychód, od którego
+    liczy się podstawę E+R, powstaje w dniu wypłaty (art. 4 pkt 9 u.s.u.s. odsyła do PIT), a limit z art. 19
+    ust. 1 u.s.u.s. dotyczy "w danym roku kalendarzowym". Dochod PIT do progu art. 32 ust. 2 ma też rok wypłaty."""
     _, podstawa = lista_plac.narastajaco_osoby(
-        conn, umowa.ubezpieczony_id, rok=rok_naleznosci, wedlug="miesiac_naleznosci"
+        conn, umowa.ubezpieczony_id, rok=rok_wyplaty, wedlug="data_wyplaty"
     )
     dochod = lista_plac.dochod_pit_narastajaco_osoby(
         conn, umowa.ubezpieczony_id, rok=rok_wyplaty
     )
     return podstawa, dochod
+
+
+def _ograniczenie_roczne(data_wyplaty: date) -> Decimal:
+    """Roczne ograniczenie podstawy E+R (30-krotność) z roku wypłaty, bo podstawa narasta według tego roku."""
+    return rejestr_regul.wartosc(rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ, date(data_wyplaty.year, 1, 1))
 
 
 def _sprawdz_progi(*, podstawa_er: Decimal, ograniczenie_roczne: Decimal, rok: int) -> None:
@@ -1729,6 +1732,7 @@ def _licz_pozycje(
     conn: sqlite3.Connection,
     *,
     umowa: UmowaPlacowa,
+    lista_id: int,
     brutto: Decimal,
     wynagrodzenie_chorobowe: Decimal,
     zasilek_platnika: Decimal,
@@ -1840,13 +1844,18 @@ def _licz_pozycje(
     # Narastanie roku ze zatwierdzonych list: przychód według roku wypłaty podaje wołający.
     # Podstawa emerytalna i rentowa dostaje tylko resztę rocznego limitu, a nadwyżka nie idzie
     # do składek emerytalnej i rentowej (art. 19 ust. 1 u.s.u.s.).
-    podstawa_zatw, dochod_zatw = _narastajaco(
-        conn, umowa, rok_wyplaty=data_wyplaty.year, rok_naleznosci=pierwszy.year
-    )
+    podstawa_zatw, dochod_zatw = _narastajaco(conn, umowa, rok_wyplaty=data_wyplaty.year)
+    ograniczenie_roczne = _ograniczenie_roczne(data_wyplaty)
     urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
     # Zlecenie i dzieło do progu z rejestru (art. 30 ust. 1 pkt 5a) idą ryczałtem 12%, bez KUP
     # i bez pomniejszenia. Ryczałt nie łączy się z zasiłkiem ani z KUP twórcy w tej samej pozycji.
-    ryczalt = obliczenia.czy_ryczalt_zlecenia(umowa.rodzaj, przychod, stawki.ryczalt_zlecenia_prog)
+    ryczalt = kartoteka.pozycja_idzie_ryczaltem(
+        conn,
+        ubezpieczony_id=umowa.ubezpieczony_id,
+        rodzaj=umowa.rodzaj,
+        miesiac_naleznosci=pierwszy.strftime("%Y-%m"),
+        przychod=przychod,
+    )
     if ryczalt and zasilek_platnika:
         raise NieprawidloweDaneError(
             f"Zlecenie z należnością {przychod} zł idzie ryczałtem 12%, a w tej samej "
@@ -1949,6 +1958,22 @@ def _licz_pozycje(
     # Znacznik FEP z kartoteki osoby (art. 36 ust. 1 ustawy o emeryturach pomostowych): brak wpisu to brak składki.
     fep_aktywny = place_fep.aktywny_w_miesiacu(place_fep.odczytaj(conn, umowa.ubezpieczony_id), ostatni)
 
+    # Kolejna pozycja tej samej osoby w tym samym miesiącu wypłaty dostaje sumy pozycji z list zatwierdzonych
+    # i tej listy: stały KUP tego samego tytułu, pomniejszenie z art. 31b, podstawę i składkę FP. Pozycja sprzed
+    # migracji 0268 z PIT-2 nie ma zapisanego pomniejszenia, więc jej wykorzystania nie da się odtworzyć: program
+    # zatrzymuje się, zamiast zgadywać. Bez PIT-2 pomniejszenia nie ma i ta blokada nie dotyczy.
+    suma_miesiaca = lista_plac.sumy_miesiaca_osoby(
+        conn, umowa.ubezpieczony_id, miesiac=data_wyplaty.strftime("%Y-%m"),
+        rodzaj=umowa.rodzaj, lista_id=lista_id,
+    )
+    if suma_miesiaca.pomniejszenie_nieznane and umowa.pit2:
+        raise NieprawidloweDaneError(
+            f"Osoba ma w {data_wyplaty:%Y-%m} pozycję z PIT-2 sprzed migracji 0268, bez zapisanego pomniejszenia "
+            "z art. 31b. Program nie zgaduje, ile z niego już wykorzystano, więc nowej pozycji z PIT-2 za ten "
+            "miesiąc nie policzy. Rozlicz ten miesiąc poza programem albo zgłoś to właścicielowi.",
+            kod="place.miesiac",
+        )
+
     def wylicz(*, pit2: bool, bez_zaliczki: bool) -> obliczenia.WynikPozycji:
         return obliczenia.wylicz(
             brutto=przychod,
@@ -1972,10 +1997,15 @@ def _licz_pozycje(
             limit_kup_autorski=limit_kup,
             pit2_platnikow=umowa.pit2_platnikow,
             bez_zaliczki=bez_zaliczki,
-            limit_er=max(Decimal(0), stawki.ograniczenie_roczne - podstawa_zatw),
+            limit_er=max(Decimal(0), ograniczenie_roczne - podstawa_zatw),
             dochod_narastajaco_przed=dochod_zatw,
             minimum_za_okres=minimum,
             fep_aktywny=fep_aktywny,
+            art_41=umowa.rodzaj != "umowa_o_prace",
+            kup_staly_przed=suma_miesiaca.kup_staly,
+            pomniejszenie_przed=suma_miesiaca.pomniejszenie_pit2,
+            fp_podstawa_przed=suma_miesiaca.podstawa,
+            fp_przed=suma_miesiaca.fp_fs,
         )
 
     wynik = wylicz(pit2=umowa.pit2, bez_zaliczki=False)
@@ -2007,8 +2037,8 @@ def _licz_pozycje(
 
     _sprawdz_progi(
         podstawa_er=podstawa_zatw + wynik.podstawa_er,
-        ograniczenie_roczne=stawki.ograniczenie_roczne,
-        rok=pierwszy.year,
+        ograniczenie_roczne=ograniczenie_roczne,
+        rok=data_wyplaty.year,
     )
     return wynik
 
@@ -2173,6 +2203,7 @@ def dodaj_pozycje_listy_plac(
     wynik = _licz_pozycje(
         conn,
         umowa=umowa,
+        lista_id=lista_id,
         brutto=brutto,
         wynagrodzenie_chorobowe=_wynagrodzenie_chorobowe(conn, lista_id, umowa_id),
         zasilek_platnika=zasilek_platnika,
@@ -2191,7 +2222,7 @@ def dodaj_pozycje_listy_plac(
         samochod_odplatnosc=samochod_odplatnosc,
         ppk_przychod=ppk_przychod,
     )
-    kwoty = {pole: getattr(wynik, pole) for pole in lista_plac.KWOTY_POZYCJI}
+    kwoty = {pole: getattr(wynik, pole) for pole in (*lista_plac.KWOTY_POZYCJI, *lista_plac.KWOTY_MIESIECZNE)}
     with operacja(conn, kontekst), transakcja(conn):
         try:
             id_nowy = lista_plac.wstaw_pozycje(
@@ -2978,7 +3009,8 @@ def _powod_usuniecia_nieobecnosci_listy(
     if any(p.umowa_id == nieobecnosc.umowa_id for p in lista_plac.pozycje_listy(conn, lista.id)):
         return (
             f"Umowa nr {nieobecnosc.umowa_id} ma już pozycję na liście nr {lista.numer or lista.id}, "
-            "policzoną z tą nieobecnością. Pozycji program nie usuwa, więc nieobecności też nie."
+            "policzoną z tą nieobecnością. Najpierw usuń tę pozycję (`place lista pozycja-usun`), "
+            "potem nieobecność (`place lista nieobecnosc-usun`)."
         )
     return ""
 
@@ -3079,6 +3111,102 @@ def usun_nieobecnosc_listy_plac(
                 "okres_do": nieobecnosc.okres_do.isoformat(),
                 "liczba_dni": nieobecnosc.liczba_dni,
                 "kwota": str(nieobecnosc.kwota),
+            },
+        )
+
+
+def usun_pozycje_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+) -> None:
+    """Usuwa pozycję z ROBOCZEJ listy. Późniejsza pozycja tej osoby na tej liście liczyła KUP i pomniejszenie
+    z tej pozycji, więc najpierw usuwa się ją. Zatwierdzona lista to odmowa bez zmiany w bazie."""
+    # Odczyt i sprawdzenia są w tej samej transakcji co DELETE: zatwierdzenie z innego połączenia nie wejdzie
+    # między nimi. DELETE i tak wymaga statusu roboczego, a zero usuniętych wierszy wycofuje transakcję.
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT p.lista_plac_id, u.ubezpieczony_id, p.umowa_placowa_id "
+            "FROM pozycja_listy_plac AS p JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+            "WHERE p.id = ?",
+            (pozycja_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Nie ma pozycji listy nr {pozycja_id}.", kod="place.lista")
+        lista_id, ubezpieczony_id, umowa_id = (int(x) for x in wiersz)
+        lista = lista_plac.odczytaj_liste(conn, lista_id)
+        if lista is None or lista.status != STATUS_ROBOCZY:
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} jest zatwierdzona: jej pozycji nie usuwa się. Zmiany wymagałyby "
+                "korekty DRA, która jest poza zakresem programu.",
+                kod="place.lista",
+            )
+        pozniejsza = lista_plac.pozniejsza_pozycja_osoby(conn, lista_id, ubezpieczony_id, pozycja_id)
+        if pozniejsza is not None:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} nie jest ostatnią pozycją tej osoby na liście nr {lista_id} "
+                f"(późniejsza: nr {pozniejsza}). KUP i pomniejszenie późniejszej pozycji liczono z tej, więc "
+                "najpierw usuń późniejszą.",
+                kod="place.lista",
+            )
+        if lista_plac.usun_pozycje(conn, pozycja_id) != 1:
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} została zatwierdzona w trakcie usuwania: jej pozycji nie usuwa się.",
+                kod="place.lista",
+            )
+        dziennik.zapisz(
+            conn,
+            operacja="pozycja_listy_plac_usunieta",
+            encja="pozycja_listy_plac",
+            encja_id=pozycja_id,
+            dane_przed={"lista_plac_id": lista_id, "umowa_placowa_id": umowa_id},
+        )
+
+
+def usun_liste_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+) -> None:
+    """Usuwa ROBOCZĄ listę razem z pozycjami i ewidencją. Zatwierdzona lista nie liczyła roboczej w swoich sumach,
+    więc usunięcie nie zmienia żadnej zatwierdzonej kwoty. Lista z nieobecnościami to odmowa: wpisy RSA najpierw
+    usuwa się poleceniem `nieobecnosc-usun`. Zatwierdzona lista to odmowa bez zmiany w bazie."""
+    # Odczyt i sprawdzenia są w transakcji z DELETE (jak w `usun_pozycje_listy_plac`). DELETE ma warunek na status,
+    # więc zero usuniętych wierszy znaczy zmianę statusu w trakcie i wyjątek wycofuje całość.
+    with operacja(conn, kontekst), transakcja(conn):
+        lista = lista_plac.odczytaj_liste(conn, lista_id)
+        if lista is None:
+            raise NieprawidloweDaneError(f"Nie ma listy płac nr {lista_id}.", kod="place.lista")
+        if lista.status != STATUS_ROBOCZY:
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} jest zatwierdzona i nie znika z bazy: zmiany wymagałyby korekty DRA, "
+                "która jest poza zakresem programu.",
+                kod="place.lista",
+            )
+        if lista_plac.liczba_nieobecnosci_listy(conn, lista_id):
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} ma nieobecności. Usuń je najpierw (`place lista nieobecnosc-usun`), "
+                "potem usuń listę.",
+                kod="place.lista",
+            )
+        if lista_plac.usun_liste(conn, lista_id) != 1:
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} została zatwierdzona w trakcie usuwania i nie znika z bazy.",
+                kod="place.lista",
+            )
+        dziennik.zapisz(
+            conn,
+            operacja="lista_plac_usunieta",
+            encja="lista_plac",
+            encja_id=lista_id,
+            dane_przed={
+                "numer": lista.numer,
+                "miesiac_naleznosci": lista.miesiac_naleznosci,
+                "data_wyplaty": lista.data_wyplaty.isoformat(),
             },
         )
 
@@ -3519,11 +3647,15 @@ def _sprawdz_nieobecnosci_przed_zatwierdzeniem(
 
 
 def _bez_ubezpieczen(umowa: UmowaPlacowa) -> bool:
-    """Umowa o dzieło nie ma tytułu ubezpieczenia (art. 6 ust. 1 u.s.u.s. jej nie wymienia). Art. 8 ust. 2a
-    robi wyjątek dla dzieła z własnym pracodawcą: kartoteka odmawia go przy zapisie, gdy osoba ma u tego
+    """Umowa bez kodu tytułu, bo nie ma tytułu ubezpieczenia: umowa o dzieło (art. 6 ust. 1 u.s.u.s. jej nie
+    wymienia) i zlecenie studenta do 26 lat (art. 6 ust. 4 u.s.u.s.: bez emerytalnego, rentowego i wypadkowego,
+    a zdrowotne tylko przy spełnionych warunkach z art. 66 ust. 1 pkt 1 lit. e ustawy o świadczeniach).
+    Art. 8 ust. 2a robi wyjątek dla dzieła z własnym pracodawcą: kartoteka odmawia go przy zapisie, gdy osoba ma u tego
     płatnika umowę o pracę, a lista odmawia, gdy wykonawca wskazał własnego pracodawcę
-    (`dzielo_na_rzecz_pracodawcy`). Jej pozycja idzie do PIT-4R i PIT-11, nie do DRA ani RCA. Każdy inny
+    (`dzielo_na_rzecz_pracodawcy`). Ich pozycje idą do PIT-4R i PIT-11, nie do DRA ani RCA. Każdy inny
     rodzaj bez kodu to odmowa."""
+    if umowa.rodzaj == "umowa_zlecenia":
+        return umowa.oswiadczenie == "student_do_26"
     return umowa.rodzaj == "umowa_o_dzielo"
 
 
@@ -3564,6 +3696,39 @@ def _sprawdz_przychod_ppk_przed_zatwierdzeniem(
         )
 
 
+def _sprawdz_skladki_studenta(umowa: kartoteka.UmowaPlacowa, pozycja: lista_plac.PozycjaListy) -> None:
+    """Student do 26 lat na zleceniu nie podlega ubezpieczeniom (art. 6 ust. 4 u.s.u.s.), więc od migracji 0268 jego
+    pozycja nie ma składek. Pozycja policzona PRZED tą zmianą ma składki ze starego zakresu i nie może pójść do DRA
+    ani PIT: zatwierdzenie odmawia i każe ją przeliczyć."""
+    if umowa.rodzaj != "umowa_zlecenia" or umowa.oswiadczenie != "student_do_26":
+        return
+    skladki = (
+        pozycja.zdrowotna, pozycja.emerytalne_ubezpieczonego, pozycja.rentowe_ubezpieczonego,
+        pozycja.chorobowe_ubezpieczonego, pozycja.emerytalne_platnika, pozycja.rentowe_platnika,
+        pozycja.wypadkowe_platnika, pozycja.fp_fs, pozycja.fgsp,
+    )
+    if any(kwota != 0 for kwota in skladki):
+        raise NieprawidloweDaneError(
+            f"Pozycja nr {pozycja.id} studenta do 26 lat na zleceniu ma składki policzone przed zmianą z migracji "
+            "0268. Student nie podlega ubezpieczeniom, a zdrowotna też nie. Usuń tę pozycję "
+            "(`place lista pozycja-usun`) i dodaj ją ponownie, żeby policzyła się od nowa.",
+            kod="place.student",
+        )
+
+
+def _sprawdz_inna_robocza_tej_osoby(conn: sqlite3.Connection, lista: lista_plac.ListaPlac) -> None:
+    """Sumy KUP i pomniejszenia liczono tylko z list zatwierdzonych i z tej listy. Gdy inna robocza lista tego
+    miesiąca ma pozycję tej samej osoby, obie liczyły KUP bez siebie: zatwierdzenie obu dałoby podwójny KUP."""
+    inna = lista_plac.inna_robocza_lista_osoby(conn, lista.id, lista.data_wyplaty.strftime("%Y-%m"))
+    if inna is not None:
+        raise NieprawidloweDaneError(
+            f"Robocza lista nr {inna} z wypłatą w {lista.data_wyplaty:%Y-%m} ma pozycję tej samej osoby. "
+            "KUP i pomniejszenie każdej z tych list liczono bez drugiej, więc obu nie można zatwierdzić. "
+            "Usuń jedną z nich (`place lista usun`), zanim zatwierdzisz drugą.",
+            kod="place.lista",
+        )
+
+
 def zatwierdz_liste_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3601,6 +3766,8 @@ def zatwierdz_liste_plac(
         if umowa_pozycji is not None:
             _sprawdz_zarzad_u_innego_platnika(umowa_pozycji)
             _sprawdz_dzielo_na_rzecz_pracodawcy(umowa_pozycji)
+            _sprawdz_skladki_studenta(umowa_pozycji, pozycja)
+    _sprawdz_inna_robocza_tej_osoby(conn, lista)
     _sprawdz_przychod_ppk_przed_zatwierdzeniem(conn, lista, pozycje)
 
     # Miesiąc DRA i PIT to miesiąc wypłaty (przychód powstaje w dniu wypłaty; przychód PPK z przekazań idzie do listy miesiąca przekazania);
@@ -3650,12 +3817,12 @@ def zatwierdz_liste_plac(
         )
     for ubezpieczony_id, podstawa in po_osobie.items():
         _, podstawa_zatw = lista_plac.narastajaco_osoby(
-            conn, ubezpieczony_id, rok=pierwszy.year, wedlug="miesiac_naleznosci"
+            conn, ubezpieczony_id, rok=lista.data_wyplaty.year, wedlug="data_wyplaty"
         )
         _sprawdz_progi(
             podstawa_er=podstawa_zatw + podstawa,
-            ograniczenie_roczne=stawki.ograniczenie_roczne,
-            rok=pierwszy.year,
+            ograniczenie_roczne=_ograniczenie_roczne(lista.data_wyplaty),
+            rok=lista.data_wyplaty.year,
         )
     for ubezpieczony_id, zwolnione in zwolnione_po_osobie.items():
         # Zwolnienie liczy pozycja przy dodaniu z zatwierdzonych list; dwie listy robocze
@@ -4692,7 +4859,13 @@ def zbuduj_pit4r(
             if umowa.rodzaj == "umowa_o_prace":
                 etat[miesiac] += pozycja.zaliczka
                 osoby[miesiac].add(umowa.ubezpieczony_id)
-            elif not lista_plac.czy_ryczalt(umowa.rodzaj, pozycja.brutto, lista.miesiac_naleznosci):
+            elif not kartoteka.pozycja_idzie_ryczaltem(
+                conn,
+                ubezpieczony_id=umowa.ubezpieczony_id,
+                rodzaj=umowa.rodzaj,
+                miesiac_naleznosci=lista.miesiac_naleznosci,
+                przychod=pozycja.brutto,
+            ):
                 # Zlecenie z ryczałtem 12 % wykazuje się w PIT-8AR (art. 42 ust. 1a), nie w PIT-4R.
                 zlecenia[miesiac] += pozycja.zaliczka
 
@@ -5271,10 +5444,13 @@ def _ryczalt_zlecen_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[int, De
     a próg bierze się z rejestru na dzień miesiąca należności, jak przy zapisie pozycji."""
     sumy: dict[int, Decimal] = {}
     for poz in place_pit8ar.pozycje_zatwierdzone_roku(conn, rok):
-        prog = rejestr_regul.wartosc(
-            rejestr_regul.RYCZALT_ZLECENIA_PROG, date.fromisoformat(poz.miesiac_naleznosci + "-01")
-        )
-        if obliczenia.czy_ryczalt_zlecenia(poz.rodzaj, poz.brutto, prog):
+        if kartoteka.pozycja_idzie_ryczaltem(
+            conn,
+            ubezpieczony_id=poz.ubezpieczony_id,
+            rodzaj=poz.rodzaj,
+            miesiac_naleznosci=poz.miesiac_naleznosci,
+            przychod=poz.brutto,
+        ):
             miesiac = poz.data_wyplaty.month
             sumy[miesiac] = sumy.get(miesiac, Decimal(0)) + poz.brutto
     return sumy

@@ -261,10 +261,10 @@ def test_osoba_powyzej_26_lat_bez_zwolnienia(jdg, rejestr_2027):
     assert zwolniony == Decimal("0")
 
 
-def test_dwie_listy_robocze_na_jeden_limit_odmowa_przy_zatwierdzeniu(jdg, rejestr_2027):
-    """Dwie listy listopadowe robocze, dodane przed zatwierdzeniem: każda liczy zwolnione
-    5528 zł od tych samych 80 000 zł. Zatwierdzenie drugiej przekroczyłoby limit 85 528 zł,
-    więc program odmawia i nie zapisuje zatwierdzenia."""
+def test_dwie_listy_robocze_tej_osoby_nie_zatwierdzaja_sie_obie(jdg, rejestr_2027):
+    """Dwie listy listopadowe robocze tej samej osoby: każda liczyła zwolnienie i KUP bez drugiej, więc
+    żadnej nie wolno zatwierdzić, dopóki druga istnieje (kod place.lista). Dawny test zatwierdzał pierwszą z nich
+    i odmawiał drugiej z powodu limitu: utrwalał zatwierdzenie listy liczonej bez drugiej, więc został zmieniony."""
     cfg, conn = jdg
     _stopa(cfg, conn)
     umowa_1 = _umowa(cfg, conn, pesel=PESEL_MLODY)
@@ -275,13 +275,40 @@ def test_dwie_listy_robocze_na_jeden_limit_odmowa_przy_zatwierdzeniu(jdg, rejest
     _pozycja(cfg, conn, lista_id=lista_a, umowa_id=umowa_1, brutto="8000")
     _pozycja(cfg, conn, lista_id=lista_b, umowa_id=umowa_1, brutto="8000")
 
-    _zatwierdz(cfg, conn, lista_a, date(2027, 12, 10))
+    for lista in (lista_a, lista_b):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            _zatwierdz(cfg, conn, lista, date(2027, 12, 10))
+        assert blad.value.kod == "place.lista"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM lista_plac WHERE id IN (?, ?) AND status = 'roboczy'", (lista_a, lista_b)
+    ).fetchone()[0] == 2
+
+
+def test_zatwierdzenie_po_limicie_roku_odmawia_gdy_wyplata_w_innym_miesiacu(jdg, rejestr_2027):
+    """Dziewięć zatwierdzonych wypłat po 8000 zł to 72 000 zł. Listy robocze za 10 i 11/2027 mają różne miesiące
+    wypłaty, więc żadeną nie jest „inną roboczą” tej osoby. Zatwierdzenie pierwszej daje 80 000 zł zwolnienia
+    (80 000 ≤ 85 528), drugiej 88 000 zł (ponad limit): odmowa `place.zwolnienie`, a lista zostaje robocza.
+    Ręcznie: 80 000 + 8000 = 88 000 > 85 528 (art. 21 ust. 44 ustawy o PIT)."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_MLODY)
+    _zaplac_miesiace_2027(cfg, conn, umowa, range(1, 10), "8000")
+
+    lista_a = _lista(cfg, conn, miesiac="2027-10", data_wyplaty="2027-11-10", numer="10/2027")
+    lista_b = _lista(cfg, conn, miesiac="2027-11", data_wyplaty="2027-12-10", numer="11/2027")
+    _pozycja(cfg, conn, lista_id=lista_a, umowa_id=umowa, brutto="8000")
+    _pozycja(cfg, conn, lista_id=lista_b, umowa_id=umowa, brutto="8000")
+
+    _zatwierdz(cfg, conn, lista_a, date(2027, 11, 10))
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zatwierdz(cfg, conn, lista_b, date(2027, 12, 10))
     assert blad.value.kod == "place.zwolnienie"
     assert conn.execute(
         "SELECT status FROM lista_plac WHERE id = ?", (lista_b,)
     ).fetchone()[0] == "roboczy"
+    assert conn.execute(
+        "SELECT status FROM lista_plac WHERE id = ?", (lista_a,)
+    ).fetchone()[0] == "zatwierdzona"
 
 
 def test_wyplata_stycznia_2027_po_terminie_kol14_w_lutym(jdg, rejestr_2027):

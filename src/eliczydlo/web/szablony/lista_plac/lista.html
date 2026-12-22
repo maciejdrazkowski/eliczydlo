@@ -135,6 +135,21 @@
   </details>
 
   <details class="sekcja">
+    <summary>Usuń pozycję z roboczej listy</summary>
+    <p class="przytlumiony">Numer pozycji z pierwszej kolumny tabeli. Późniejsza pozycja tej osoby na tej liście musi zniknąć pierwsza, bo jej KUP i pomniejszenie liczono z tej pozycji.</p>
+    {% call formularz("/lista-plac/pozycja-usun", "wynik-pozycja-usun", token_pozycja_usun, "Usuń pozycję") %}
+      {{ pole("pozycja_id", "Numer pozycji", podpowiedz="np. 12") }}
+    {% endcall %}
+  </details>
+  <details class="sekcja">
+    <summary>Usuń roboczą listę</summary>
+    <p class="przytlumiony">Usuwa listę razem z jej pozycjami. Lista z nieobecnościami najpierw usuwa nieobecności. Zatwierdzonej listy program nie usuwa.</p>
+    {% call formularz("/lista-plac/usun", "wynik-usun", token_usun, "Usuń roboczą listę") %}
+      <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
+    {% endcall %}
+  </details>
+
+  <details class="sekcja">
     <summary>Zatwierdź listę</summary>
     <p class="przytlumiony">Po zatwierdzeniu pozycje się nie zmieniają, a kod tytułu każdej umowy zostaje przybity z kartoteki na dzień zatwierdzenia.</p>
     {% call formularz("/lista-plac/zatwierdz", "wynik-zatwierdz", token_zatwierdz, "Zatwierdź listę") %}

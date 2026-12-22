@@ -49,6 +49,24 @@ def _wylicz(**zmiany):
     return obliczenia.wylicz(**argumenty)
 
 
+def test_powolanie_art_41_idzie_12_procent_nad_progiem_art_32():
+    # Art. 41 ust. 1 PIT: powołanie z wynagrodzeniem idzie najniższą stawką skali bez progu z art. 32 ust. 2,
+    # nawet gdy dochod z umów o pracę przekroczył 120 000 zł. Ręcznie: 20 000 − KUP 250 = 19 750, 12 % = 2370.
+    # Ta sama pozycja liczona jak etat (art. 32, dochod 140 000 już nad progiem) dawałaby 32 % = 6320.
+    zmiany = {
+        "brutto": Decimal("20000"),
+        "zakres": ("zdrowotne",),
+        "pit2": False,
+        "kup": "podstawowe",
+        "dochod_narastajaco_przed": Decimal("140000"),
+    }
+    art_41 = _wylicz(**zmiany, art_41=True)
+    assert art_41.podstawa_pit == Decimal("19750")
+    assert art_41.zaliczka == Decimal("2370")
+    art_32 = _wylicz(**zmiany, art_41=False)
+    assert art_32.zaliczka == Decimal("6320")
+
+
 def test_zwolniony_przychod_zmniejsza_podstawe_w_czesci_opodatkowanej():
     # Brutto 8000 zł, zwolnione 5528 zł z art. 21 ust. 1 pkt 148: część opodatkowana 2472 zł.
     # Składki społeczne 1096,80 (9,76% + 1,5% + 2,45% z 8000) i KUP 250 odliczają się w

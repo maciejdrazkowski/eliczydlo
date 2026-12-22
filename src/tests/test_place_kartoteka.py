@@ -457,7 +457,7 @@ def test_granice_lutego_zalezne_od_roku_przestepnego():
     assert kartoteka.granice_miesiaca("2028-02") == (date(2028, 2, 1), date(2028, 2, 29))
 
 
-def test_student_do_26_zakres_zdrowotne_gdy_umowa_konczy_sie_przed_urodzinami(conn, kontekst, tmp_path):
+def test_student_do_26_bez_kodu_i_zakresu_gdy_umowa_konczy_sie_przed_urodzinami(conn, kontekst, tmp_path):
     cfg = _cfg(tmp_path)
     _umowa(
         cfg,
@@ -467,11 +467,13 @@ def test_student_do_26_zakres_zdrowotne_gdy_umowa_konczy_sie_przed_urodzinami(co
         rodzaj="umowa_zlecenia",
         od="2026-01-01",
         do="2026-06-30",
-        oswiadczenie="student_do_26",
+        kod_tytulu=None, oswiadczenie="student_do_26",
         oswiadczenie_data_tekst="2026-01-01",
     )
     umowa = uslugi_place.lista_umow_placowych(conn)[0]
-    assert umowa.zakres == ("zdrowotne",)
+    # Student do 26 lat nie podlega ubezpieczeniom z tytułu zlecenia: bez kodu i bez składek, zdrowotne też.
+    assert umowa.kod_tytulu is None
+    assert umowa.zakres == ()
     assert umowa.oswiadczenie == "student_do_26"
 
 
@@ -487,7 +489,7 @@ def test_student_bez_daty_konca_to_odmowa_bo_zakres_nie_jest_jednoznaczny(conn, 
             rodzaj="umowa_zlecenia",
             od="2026-01-01",
             do=None,
-            oswiadczenie="student_do_26",
+            kod_tytulu=None, oswiadczenie="student_do_26",
             oswiadczenie_data_tekst="2026-01-01",
         )
     assert _stan(conn) == przed
@@ -527,7 +529,7 @@ def test_oswiadczenie_bez_daty_to_odmowa(conn, kontekst, tmp_path):
             kontekst,
             rodzaj="umowa_zlecenia",
             kup="procent20",
-            oswiadczenie="student_do_26",
+            kod_tytulu=None, oswiadczenie="student_do_26",
             oswiadczenie_data_tekst=None,
         )
     assert _stan(conn) == przed
@@ -704,13 +706,13 @@ def test_student_konczy_sie_w_dniu_26_urodzin_to_odmowa(conn, kontekst, tmp_path
             rodzaj="umowa_zlecenia",
             od="2026-01-01",
             do=_data_iso(2031, 6, 15),
-            oswiadczenie="student_do_26",
+            kod_tytulu=None, oswiadczenie="student_do_26",
             oswiadczenie_data_tekst="2026-01-01",
         )
     assert _stan(conn) == przed
 
 
-def test_student_konczy_sie_dzien_przed_26_urodzinami_zapisuje_zakres(conn, kontekst, tmp_path):
+def test_student_konczy_sie_dzien_przed_26_urodzinami_zapisuje_brak_zakresu(conn, kontekst, tmp_path):
     cfg = _cfg(tmp_path)
     _umowa(
         cfg,
@@ -720,10 +722,10 @@ def test_student_konczy_sie_dzien_przed_26_urodzinami_zapisuje_zakres(conn, kont
         rodzaj="umowa_zlecenia",
         od="2026-01-01",
         do=_data_iso(2031, 6, 14),
-        oswiadczenie="student_do_26",
+        kod_tytulu=None, oswiadczenie="student_do_26",
         oswiadczenie_data_tekst="2026-01-01",
     )
-    assert uslugi_place.lista_umow_placowych(conn)[0].zakres == ("zdrowotne",)
+    assert uslugi_place.lista_umow_placowych(conn)[0].zakres == ()
 
 
 def test_student_od_dnia_26_urodzin_to_odmowa(conn, kontekst, tmp_path):
@@ -738,7 +740,7 @@ def test_student_od_dnia_26_urodzin_to_odmowa(conn, kontekst, tmp_path):
             rodzaj="umowa_zlecenia",
             od=_data_iso(2031, 6, 15),
             do=_data_iso(2031, 12, 31),
-            oswiadczenie="student_do_26",
+            kod_tytulu=None, oswiadczenie="student_do_26",
             oswiadczenie_data_tekst=_data_iso(2031, 6, 15),
         )
     assert _stan(conn) == przed
@@ -804,7 +806,7 @@ def test_student_urodzony_29_lutego_bez_granicy_w_roku_zwyklym_odmawia(conn, kon
             rodzaj="umowa_zlecenia",
             od="2026-01-01",
             do="2026-06-30",
-            oswiadczenie="student_do_26",
+            kod_tytulu=None, oswiadczenie="student_do_26",
             oswiadczenie_data_tekst="2026-01-01",
         )
     assert _stan(conn) == przed

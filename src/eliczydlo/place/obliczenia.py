@@ -290,6 +290,12 @@ class WynikPozycji:
     #: Przychód PPK tej listy: wpłaty pracodawcy z przekazań, które przypadają na miesiąc wypłaty tej
     #: listy (art. 11 ust. 1 i art. 12 ust. 1 ustawy o PIT). Wchodzi do podstawy zaliczki i limitu zwolnienia.
     ppk_przychod: Decimal
+    #: Stały KUP tej pozycji (podstawowy albo podwyższony, art. 22 ust. 2 pkt 1 i 3 ustawy o PIT): część miesięcznego
+    #: KUP, której nie wykorzystały wcześniejsze pozycje tej osoby w miesiącu wypłaty. Zapisywany przy pozycji.
+    kup_staly: Decimal
+    #: Pomniejszenie zaliczki z art. 31b ust. 1 wykorzystane w tej pozycji (najwyżej jej zaliczka i reszta
+    #: miesięcznego pomniejszenia po poprzednich pozycjach tej osoby). Zapisywany przy pozycji.
+    pomniejszenie_pit2: Decimal
 
 
 #: Silniki samochodu służbowego z art. 12 ust. 2a: do 60 kW i elektryczny (albo wodorowy) wchodzą w
@@ -297,11 +303,13 @@ class WynikPozycji:
 SILNIKI_SAMOCHODU: tuple[str, ...] = ("do_60kw", "powyzej_60kw", "elektryczny")
 
 
-def czy_ryczalt_zlecenia(rodzaj: str, przychod: Decimal, prog: Decimal) -> bool:
+def czy_ryczalt_zlecenia(rodzaj: str, przychod: Decimal, prog: Decimal, *, pracownik_platnika: bool) -> bool:
     """Pozycja idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT): zlecenie albo dzieło, którego
-    należność nie przekracza progu z rejestru. Tę regułę czyta liczenie pozycji i wiersz 6 PIT-8AR z
-    zapisanych kwot, więc zmiana progu działa w obu miejscach tak samo."""
-    return rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and przychod <= prog
+    należność nie przekracza progu z rejestru, wypłacone osobie NIEBĘDĄCEJ pracownikiem płatnika.
+    Osoba będąca pracownikiem płatnika (umowa o pracę u tego płatnika) ryczałtu nie dostaje: przepis to
+    wyłącza wprost, więc jej zlecenie idzie skalą. Tę regułę czyta liczenie pozycji i wiersz 6 PIT-8AR z
+    zapisanych kwot, więc zmiana progu i warunku działa w obu miejscach tak samo."""
+    return rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and przychod <= prog and not pracownik_platnika
 
 
 def natura_samochodu(
@@ -353,6 +361,11 @@ def wylicz(
     ppk_uczestniczy: bool,
     ppk_przychod: Decimal,
     fep_aktywny: bool = False,
+    art_41: bool = False,
+    kup_staly_przed: Decimal = ZERO,
+    pomniejszenie_przed: Decimal = ZERO,
+    fp_podstawa_przed: Decimal = ZERO,
+    fp_przed: Decimal = ZERO,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
     `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
@@ -380,6 +393,9 @@ def wylicz(
     `ppk_przychod` to przychód PPK tego miesiąca wypłaty: wpłaty pracodawcy z przekazań. Wchodzi do
     podstawy zaliczki i do limitu zwolnienia, a wpłata pracodawcy tej pozycji idzie tylko do kosztu.
     `ryczalt` wybiera zaliczkę 12% z art. 30 ust. 1 pkt 5a zamiast skali.
+    `art_41` to zlecenie, dzieło albo powołanie (art. 41 ust. 1 ustawy o PIT): cała podstawa idzie najniższą
+    stawką skali (12%), bez progu z art. 32 ust. 2 i bez `dochod_narastajaco_przed`. Art. 32 dotyczy tylko
+    umów o pracę.
 
     `brutto` to cały przychód pozycji, w tym `natura` (świadczenie w naturze: wchodzi do składek
     i zaliczki, nie do gotówki). `autorskie` to część brutto z praw autorskich (KUP 50%);
@@ -387,6 +403,11 @@ def wylicz(
     (1-3) wybiera dzielnik pomniejszenia z art. 31b. `bez_zaliczki` to wniosek z art. 31c.
     `minimum_za_okres` to minimalne wynagrodzenie za okres pozycji (proporcjonalne, gdy pracownik
     pracował część miesiąca); `None` to pełny miesiąc. Od niego zależy próg podstawy FP.
+
+    Kolejne listy tej samej osoby w tym samym miesiącu wypłaty dostają sumy wcześniejszych pozycji: `kup_staly_przed`
+    to stały KUP już wykorzystany w miesiącu przez pozycje tego samego tytułu (umowa o pracę osobno, powołanie osobno), `pomniejszenie_przed` to pomniejszenie z art. 31b już zapisane przy
+    tych pozycjach, a `fp_podstawa_przed` i `fp_przed` to podstawa FP i składka FP tych pozycji. Pozycja liczy
+    przyrost: KUP i pomniejszenie z reszty miesięcznej kwoty, FP od sumy miesiąca minus składka już naliczona.
     """
     skladki_spoeczne = (
         "emerytalne" in zakres
@@ -469,7 +490,7 @@ def wylicz(
         # autorskich reszta jest zero i KUP reszty też.
         # Stały KUP to koszt przychodu ze stosunku pracy: bez takiego przychodu (zasiłek bez wynagrodzenia)
         # nie ma czego odliczać.
-        kup_reszty = stala if reszta > ZERO else ZERO
+        kup_reszty = max(ZERO, stala - kup_staly_przed) if reszta > ZERO else ZERO
     elif kup == "procent20":
         # Art. 22 ust. 9 pkt 4 ustawy o PIT: 20% przychodu POMNIESZONEGO
         # o potrącone składki emerytalne, rentowe i chorobowe.
@@ -486,6 +507,7 @@ def wylicz(
         kup_autorski = _grosz((autorskie - spoleczne_autorskie) * stawki.kup_procent_tworca)
         if limit_kup_autorski is not None:
             kup_autorski = min(kup_autorski, max(ZERO, limit_kup_autorski))
+    kup_staly = kup_reszty if kup in ("podstawowe", "podwyzszone") else ZERO
     kwota_kup = kup_reszty + kup_autorski
 
     zwolniony_razem = zwolniony + zwolniony_152_154
@@ -516,6 +538,8 @@ def wylicz(
         # 35 ust. 1 pkt 1–4 i 7–9 oraz art. 41 ust. 1.
         kwota_kup = ZERO
         kup_autorski = ZERO
+        kup_staly = ZERO
+        pomniejszenie_pit2 = ZERO
         podstawa_pit = _zlote(przychod_opodatkowany)
         zaliczka = _zlote(przychod_opodatkowany * stawki.ryczalt_zlecenia_stawka)
     else:
@@ -528,6 +552,7 @@ def wylicz(
             spoleczne_pit = skladki_od_czesci_opodatkowanej(spoleczne_u, brutto=brutto, zwolniony=zwolniony_razem)
             kwota_kup = _grosz(kwota_kup * udzial)
             kup_autorski = _grosz(kup_autorski * udzial)
+            kup_staly = _grosz(kup_staly * udzial)
         else:
             spoleczne_pit = spoleczne_u
         # Podstawa PIT: świadczenie pomniejszone o KUP i o składki społeczne
@@ -542,19 +567,29 @@ def wylicz(
         # nadwyżka nad progiem w miesiącu przekroczenia i w kolejnych miesiącach 32 %. Pomniejszenie
         # z art. 31b ust. 1 dotyczy zaliczek z art. 32 bez wyjątku, więc odejmuje się je także
         # w miesiącu przekroczenia progu i po nim.
-        w_pierwszym_przedziale = max(ZERO, min(podstawa_pit, stawki.prog_skali - dochod_narastajaco_przed))
+        if art_41:
+            w_pierwszym_przedziale = max(ZERO, podstawa_pit)
+        else:
+            w_pierwszym_przedziale = max(
+                ZERO, min(podstawa_pit, stawki.prog_skali - dochod_narastajaco_przed)
+            )
         nadwyzka_ponad_prog = podstawa_pit - w_pierwszym_przedziale
-        pomniejszenie = stawki.pomniejszenie_miesieczne(pit2_platnikow) if pit2 else ZERO
-        zaliczka = max(
-            ZERO,
-            _zlote(
-                w_pierwszym_przedziale * stawki.stawka_pit
-                + nadwyzka_ponad_prog * stawki.stawka_pit_ii
-                - pomniejszenie
-            ),
+        # Pomniejszenie z art. 31b ust. 1 jest miesięczne dla osoby, nie dla pozycji: przy kilku listach w miesiącu
+        # pierwsza pozycja zużywa je z zaliczki, a kolejna dostaje resztę (`pomniejszenie_przed`). Zużycie idzie
+        # najwyżej do zaliczki tej pozycji i zapisuje się przy niej.
+        pomniejszenie_miesieczne = stawki.pomniejszenie_miesieczne(pit2_platnikow) if pit2 else ZERO
+        pomniejszenie_dostepne = max(ZERO, pomniejszenie_miesieczne - pomniejszenie_przed)
+        zaliczka_przed = _zlote(
+            w_pierwszym_przedziale * stawki.stawka_pit + nadwyzka_ponad_prog * stawki.stawka_pit_ii
         )
         if bez_zaliczki:
-            zaliczka = ZERO
+            pomniejszenie_pit2 = ZERO
+            zaliczka = _zlote(ZERO)
+        else:
+            pomniejszenie_pit2 = min(pomniejszenie_dostepne, max(ZERO, zaliczka_przed))
+            # Zaliczka idzie w pełnych złotych (art. 63 § 1 OP). Odjęcie pomniejszenia z kwotą w groszach
+            # zostawiłoby wykładnik groszy w zapisie (`291.00`), więc zaokrąglenie idzie po odjęciu.
+            zaliczka = _zlote(zaliczka_przed - pomniejszenie_pit2)
     # Netto to gotówka: natura nie jest wypłacana, więc odejmuje się ją od brutto. Wpłata PPK
     # uczestnika potrącana jest z wynagrodzenia po opodatkowaniu (art. 27 ust. 9 ustawy o PPK).
     netto = brutto - natura + zasilek_platnika - spoleczne_u - zdrowotna - zaliczka - ppk_uczestnika
@@ -583,11 +618,14 @@ def wylicz(
     # składek ... wynosi co najmniej minimalne wynagrodzenie za pracę”),
     # jedną kwotą sumy stóp; po progu wiekowym nie nalicza się (art. 261).
     prog_fp = stawki.minimalne_wynagrodzenie if minimum_za_okres is None else minimum_za_okres
-    if podstawa >= prog_fp and not zwolnienie_wiekowe:
+    # Próg i podstawę liczy się od sumy miesiąca osoby. Składka pozycji to przyrost składki od tej sumy, więc suma
+    # składek pozycji tej osoby w miesiącu równa się składce od całej podstawy miesiąca (jak przy jednej liście).
+    podstawa_miesiaca = fp_podstawa_przed + podstawa
+    if podstawa_miesiaca >= prog_fp and not zwolnienie_wiekowe:
         stawka_fp_fs = _wymagana_stawka_budzetowa(
             stawki.stawka_fp_fs, (rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA), pierwszy_dzien
         )
-        fp_fs = _grosz(podstawa * stawka_fp_fs)
+        fp_fs = _grosz(podstawa_miesiaca * stawka_fp_fs) - fp_przed
     else:
         fp_fs = ZERO
 
@@ -640,4 +678,6 @@ def wylicz(
         ppk_pracodawcy=ppk_pracodawcy,
         ppk_uczestnika=ppk_uczestnika,
         ppk_przychod=ppk_przychod,
+        kup_staly=kup_staly,
+        pomniejszenie_pit2=pomniejszenie_pit2,
     )

@@ -889,6 +889,7 @@ def _zbierz_osoby(
     zbiory: dict[tuple[str, str], _ZbiorOsoby] = {}
     fp_fs = _ZERO
     fgsp = _ZERO
+    przed_0268: list[str] = []
     for lista in zatwierdzone:
         for pozycja in place_lista.pozycje_listy(conn, lista.id):
             umowa = place_kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
@@ -897,8 +898,17 @@ def _zbierz_osoby(
                     f"Pozycja {pozycja.id} wskazuje nieistniejącą umowę.",
                     kod="zus.dra_rca_brak_umowy",
                 )
+            if pozycja.kod_tytulu is not None and umowa.kod_tytulu is None:
+                # Student do 26 lat: od migracji 0268 jego umowa nie ma kodu, a pozycja zatwierdzona wcześniej
+                # niesie składki ze starego zakresu. Zatwierdzonej listy program nie przelicza, więc takiej pozycji
+                # nie wpisuje po cichu: zbiera je wszystkie i odmawia, wymieniając każdą.
+                przed_0268.append(
+                    f"{umowa.imie} {umowa.nazwisko}, lista nr {lista.numer or lista.id}, "
+                    f"pozycja nr {pozycja.id} (zdrowotna {pozycja.zdrowotna} zł)"
+                )
+                continue
             if pozycja.kod_tytulu is None and umowa.kod_tytulu is None:
-                # Umowa o dzieło bez tytułu ubezpieczenia: jej pozycja jest tylko w PIT-4R i PIT-11, nie w DRA ani RCA.
+                # Umowa bez tytułu ubezpieczenia (dzieło, zlecenie studenta do 26 lat): jej pozycja jest tylko w PIT-4R i PIT-11, nie w DRA ani RCA.
                 continue
             if pozycja.kod_tytulu is None:
                 raise NieprawidloweDaneError(
@@ -928,6 +938,15 @@ def _zbierz_osoby(
             _dodaj_pozycje(zbior, pozycja, umowa.zakres)
             fp_fs += pozycja.fp_fs
             fgsp += pozycja.fgsp
+    if przed_0268:
+        raise NieprawidloweDaneError(
+            "Zatwierdzona lista ma pozycje studenta do 26 lat policzone przed migracją 0268, ze składkami "
+            "ze starego zakresu: " + "; ".join(przed_0268) + ". Student do 26 lat na zleceniu nie podlega "
+            "ubezpieczeniom, więc DRA i RCA nie wpisują tych składek. Zatwierdzonej listy program nie przelicza. "
+            "Co zrobić: ustal z płatnikiem, czy składki są błędem; jeśli tak, skoryguj listę i deklaracje poza "
+            "programem. Do tego czasu DRA i RCA za ten miesiąc się nie przygotują.",
+            kod="zus.dra_rca_student",
+        )
     return zbiory, fp_fs, fgsp
 
 
@@ -1251,7 +1270,7 @@ def _dane_platnika(
         # wypłaty bez kodu tytułu, więc zbiór pusty znaczy: same wypłaty bez tytułu.
         raise NieprawidloweDaneError(
             f"Zatwierdzone listy z wypłatą w {okres} mają tylko wypłaty bez tytułu do ubezpieczeń "
-            "(umowa o dzieło: art. 6 ust. 1 ustawy o systemie ubezpieczeń społecznych jej nie wymienia), "
+            "(umowa o dzieło: art. 6 ust. 1, a zlecenie studenta do 26 lat: art. 6 ust. 4 ustawy o systemie ubezpieczeń społecznych), "
             "więc DRA z tych list nie powstaje.",
             kod="zus.dra_rca_bez_tytulu",
         )

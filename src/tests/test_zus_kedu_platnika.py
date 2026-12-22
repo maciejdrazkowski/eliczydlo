@@ -300,7 +300,8 @@ def test_dzielo_bez_tytulu_na_liscie_odmawia_dra_z_komunikatem(tmp_path, conn, k
         "Zatwierdzone listy z wypłatą w 2026-12 mają tylko wypłaty bez tytułu do ubezpieczeń"
         in str(blad.value)
     )
-    assert "art. 6 ust. 1 ustawy o systemie ubezpieczeń społecznych" in str(blad.value)
+    assert "umowa o dzieło: art. 6 ust. 1," in str(blad.value)
+    assert "ustawy o systemie ubezpieczeń społecznych" in str(blad.value)
     assert "DRA z tych list nie powstaje." in str(blad.value)
     assert "nie ma żadnej pozycji" not in str(blad.value)
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
