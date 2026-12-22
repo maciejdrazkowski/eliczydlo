@@ -850,14 +850,20 @@ def dni_dzialalnosci_wlasciciela(
     """Dni działalności właściciela w roku kalendarzowym z kartoteki
     okresów ubezpieczenia (część roku przy okresach brzegowych; okresy
     rozłączne) — ta sama miara służy warunkowi 60 dni (ust. 11 pkt 3)
-    i mianownikowi wzoru art. 18c ust. 4."""
+    i mianownikowi wzoru art. 18c ust. 4. Dni zawieszenia działalności
+    nie są dniami jej prowadzenia, więc odejmuje się je od każdego okresu,
+    który zawieszenie nachodzi (zawieszenie poza okresem nic nie odejmuje)."""
     dni = 0
     for o in podatki_ubezpieczenie.okresy_osoby(conn, wlasciciel):
         start = max(o.obowiazuje_od, date(rok, 1, 1))
         stop = min(o.obowiazuje_do or date(rok, 12, 31), date(rok, 12, 31))
         if stop < start:
             continue
-        dni += (stop - start).days + 1
+        zawieszone = sum(
+            (min(do, stop) - max(od, start)).days + 1
+            for od, do in _zawieszenia_nachodzace(conn, start, stop)
+        )
+        dni += (stop - start).days + 1 - zawieszone
     return dni
 
 

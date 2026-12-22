@@ -1937,6 +1937,44 @@ def test_poprawa_podstawy_z_potwierdzeniem_przelicza_oplacony_miesiac(tmp_path: 
     assert styczen.emerytalne == Decimal("1175.06")
 
 
+def test_dni_dzialalnosci_odejmuja_zawieszenie(tmp_path: Path):
+    """C064#6: okres otwarty od 1.01.2025, zawieszenie 1.07-31.12.2025. Działalność prowadzona
+    1.01-30.06: 31 + 28 + 31 + 30 + 31 + 30 = 181 dni. Mianownik art. 18c ust. 4 to 181, a nie 365
+    dni kartoteki."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2025, 1, 1))
+    _zawieszenie(conn, date(2025, 7, 1), date(2025, 12, 31))
+
+    dni = skladki_spoleczne.dni_dzialalnosci_w_roku(conn, 2025)
+    conn.close()
+    assert dni == 181
+
+
+def test_zawieszenie_poza_okresem_nie_odejmuje_dni(tmp_path: Path):
+    """Strażnik C064#6: okres zamknięty 1.01-30.06.2025, zawieszenie od 1.07.2025 leży poza okresem,
+    więc nic nie odejmuje: 181 dni. Odejmowanie całego zawieszenia roku (184 dni) dałoby -3."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), do=date(2025, 6, 30))
+    _zawieszenie(conn, date(2025, 7, 1), date(2025, 12, 31))
+
+    dni = skladki_spoleczne.dni_dzialalnosci_w_roku(conn, 2025)
+    conn.close()
+    assert dni == 181
+
+
+def test_zawieszenie_zjada_60_dni_warunku_mzp(tmp_path: Path):
+    """C064#6: w 2025 okres 1.01 otwarty, zawieszenie 1.02-31.12.2025. Działalność trwa tylko
+    1-31.01, czyli 31 dni z 365 kalendarzowych. Warunek art. 18c ust. 11 pkt 3 (60 dni) odmawia.
+    Przed poprawką 365 dni przechodziło i odmowy nie było."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2025, 1, 1))
+    _zawieszenie(conn, date(2025, 2, 1), date(2025, 12, 31))
+
+    with pytest.raises(PodatkiError, match="co najmniej 60 dni"):
+        skladki_spoleczne._warunki_mzp_ust11(conn, uid, 2025, date(2026, 1, 1))
+    conn.close()
+
+
 def test_wakacje_przy_skladkach_preferencyjnych_z_budzetu(tmp_path: Path):
     """Wakacje 12.2026 przy składkach preferencyjnych (art. 18d w zw. z art. 18a): podstawa 30% z 4806 zł
     = 1441,80 zł, choć zadeklarowano 2000 zł. Emerytalna 1441,80 × 19,52% = 281,44 zł, rentowa × 8% = 115,34 zł.
