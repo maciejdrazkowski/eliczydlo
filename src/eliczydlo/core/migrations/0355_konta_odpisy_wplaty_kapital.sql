@@ -17,3 +17,9 @@ SELECT '246', 'Należne wpłaty na kapitał (fundusz) podstawowy', 2, 'bilansowe
   FROM (SELECT MIN(obowiazuje_od) AS od FROM konto) AS m
  WHERE m.od IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM konto WHERE numer = '246');
+
+-- Konto własne, które jednostka zakłada pod numerem wzorcowym (np. 246 „Pożyczki dla pracowników”), wskazane
+-- jako to samo konto wzorcowe („jak 246”). `sprawozdanie_jak` nie przyjmuje własnego numeru (CHECK z migracji
+-- 0295), więc wskazanie niesie ten znacznik: konto idzie do swojej pozycji po numerze. 0 to brak znacznika.
+ALTER TABLE konto ADD COLUMN sprawozdanie_wzorcowe INTEGER NOT NULL DEFAULT 0
+    CHECK (sprawozdanie_wzorcowe IN (0, 1));

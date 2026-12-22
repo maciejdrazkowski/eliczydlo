@@ -486,7 +486,16 @@ def przypisz_konto(conn: sqlite3.Connection, *, numer: str, jak: str) -> None:
                 f"{'rachunku zysków i strat' if 'rzis' in czesci else 'bilansu'}. Wskaż konto tego samego rodzaju.",
                 kod="ksiegi.mapowanie_niepoprawne",
             )
-        conn.execute("UPDATE konto SET sprawozdanie_jak = ? WHERE numer = ?", (jak, numer))
+        if jak == numer:
+            # Konto własne o numerze wzorcowym jest samą swoją pozycją. CHECK z migracji 0295 nie przyjmuje własnego
+            # numeru w `sprawozdanie_jak`, więc wskazanie niesie znacznik `sprawozdanie_wzorcowe` (migracja 0355).
+            conn.execute(
+                "UPDATE konto SET sprawozdanie_jak = NULL, sprawozdanie_wzorcowe = 1 WHERE numer = ?", (numer,)
+            )
+        else:
+            conn.execute(
+                "UPDATE konto SET sprawozdanie_jak = ?, sprawozdanie_wzorcowe = 0 WHERE numer = ?", (jak, numer)
+            )
         core_dziennik.zapisz(
             conn,
             operacja="konto_w_sprawozdaniu",
@@ -511,7 +520,7 @@ def _z_kontami_jednostki(
     dopisywane: dict[str, list[str]] = {}
     for konto in plan_kont.konta(conn):
         if konto.sprawozdanie_jak is not None:
-            if konto.numer in znane:
+            if konto.numer in znane and konto.sprawozdanie_jak != konto.numer:
                 odebrane.add(konto.numer)
             dopisywane.setdefault(konto.sprawozdanie_jak, []).append(konto.numer)
         elif not konto.analityczne and konto.numer in znane and not _jest_wzorcowe(konto):
@@ -519,7 +528,8 @@ def _z_kontami_jednostki(
                 f"Konto {konto.numer} („{konto.nazwa}”) ma numer, który plan mapuje na "
                 f"„{wzorcowe.get(konto.numer, '?')}” w zał. 5. Program nie przejmuje go po cichu. Wskaż pozycję: "
                 f"`ksiegi konto sprawozdanie --numer {konto.numer} --jak <konto wzorcowe tej pozycji>`. "
-                f"Gdy to konto ma być {wzorcowe.get(konto.numer, '?')}, wpisz `--jak {konto.numer}`.",
+                f"Gdy to konto ma być wzorcowym kontem {konto.numer} („{wzorcowe.get(konto.numer, '?')}”), "
+                f"wpisz `--jak {konto.numer}`.",
                 kod="ksiegi.numer_zajety",
             )
     wynik: list[ReguleMapowania] = []
