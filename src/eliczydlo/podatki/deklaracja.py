@@ -1159,6 +1159,11 @@ def generuj_wydruk(
         )
     )
 
+    # Składki wspólnika dobrowolne przy etacie: to samo wyjaśnienie co na ekranie i na stronie zaliczki.
+    wyjasnienie_wspolnika = podatki_skladki_spoleczne.zdanie_o_dobrowolnych_skladkach_wspolnika(
+        conn, w.miesiac, w.kod_tytulu_skladek
+    ).strip()
+    akapit_wspolnika = f"{wyjasnienie_wspolnika}\n\n" if wyjasnienie_wspolnika else ""
     return f"""# Zaliczka PIT-36L i dane do DRA — {w.miesiac}
 
 Dokument roboczy wygenerowany programem. Program NIE wysyła niczego do
@@ -1181,7 +1186,7 @@ wypełnienia deklaracji.
 | Zaliczki ZAPŁACONE za okresy do {w.miesiac} (ewidencja wpłat) | {w.zaliczki_zaplacone_narastajaco} zł |
 | **Zaliczka do zapłaty za {w.miesiac}** | **{w.zaliczka_biezaca} zł** |
 
-Wpłata: przelew na **mikrorachunek podatkowy** (generowany na
+{akapit_wspolnika}Wpłata: przelew na **mikrorachunek podatkowy** (generowany na
 podatki.gov.pl z NIP {nip_firmy}) — **bez żadnej deklaracji** (PIT-5/PIT-5L
 zniesione w 2007 r., zaliczkę się tylko wylicza i wpłaca).
 

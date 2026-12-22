@@ -305,10 +305,13 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
     zdanie_zerowe = _zdanie_o_zerowych_skladkach(
         wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac, wynik.skladki_wakacje
     )
+    zdanie_wspolnika = skladki_spoleczne.zdanie_o_dobrowolnych_skladkach_wspolnika(
+        conn, wynik.miesiac, wynik.kod_tytulu_skladek
+    )
     return DaneZaliczki(
         wynik=wynik,
         skladki_spoleczne_miesiac=wynik.skladki_spoleczne_miesiac,
-        skladki_spoleczne_wyjasnienie=_tekst_skladek_zaliczki(wynik) + zdanie_zerowe,
+        skladki_spoleczne_wyjasnienie=_tekst_skladek_zaliczki(wynik) + zdanie_zerowe + zdanie_wspolnika,
         odliczenie_skladki_zdrowotnej=odliczenie,
         kod_tytulu_ubezpieczenia_dra=podatki_kody_tytulu.sformatuj_do_czytania(
             wynik.kod_tytulu_skladek
@@ -1453,6 +1456,9 @@ def dane_skladki_zdrowotnej(
         wyjasnienie_skladek_spolecznych=_tekst_skladek_karty(wynik)
         + _zdanie_o_zerowych_skladkach(
             wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac, wynik.skladki_wakacje
+        )
+        + skladki_spoleczne.zdanie_o_dobrowolnych_skladkach_wspolnika(
+            conn, wynik.miesiac, wynik.kod_tytulu_skladek
         ),
         zastrzezenie_skladka_zdrowotna=(
             deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA if liniowiec else ""
