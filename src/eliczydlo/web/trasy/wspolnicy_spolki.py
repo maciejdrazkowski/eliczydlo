@@ -119,7 +119,7 @@ def wspolnicy_spolki(request: Request, miesiac: str = "", wybrany: str = "") -> 
                     "od": "" if pokazany.obowiazuje_od is None else pokazany.obowiazuje_od.isoformat(),
                 }
                 if pokazany is not None
-                else {"id": 0, "nazwa": "", "udzial": "", "forma": "", "od": ""},
+                else {"id": 0, "nazwa": "", "udzial": "", "forma": "", "od": ""}
             ),
             "zaliczki": [
                 {
