@@ -128,6 +128,13 @@ def sformatuj_do_czytania(kod_kanoniczny: str) -> str:
     return f"{kod_kanoniczny[0:2]} {kod_kanoniczny[2:4]} {kod_kanoniczny[4:6]}"
 
 
+def do_czytania_albo_brak(kod_kanoniczny: str) -> str:
+    """Kod tytułu do pokazania. Pusty napis to miesiąc bez tytułu do składek z działalności (zawieszenie w całości,
+    art. 36a ust. 2 u.s.u.s.), więc pokazuje „—”. Bez tego ekran zaliczki za taki miesiąc nie powstaje, a zaliczka
+    kwartalna płatna w zawieszonym miesiącu ginie z zaległości."""
+    return sformatuj_do_czytania(kod_kanoniczny) if kod_kanoniczny else "—"
+
+
 def znormalizuj(kod: str) -> str:
     """Dowolny zapis (`'05 11 00'`, `'05-11-00'`, `'051100'`) -> postać
     KANONICZNA, jakiej wymaga `okres_ubezpieczenia.kod_tytulu` (CHECK w

@@ -73,6 +73,7 @@ from eliczydlo.gui.powloka import (
     podtytul_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.uklady import RzadZawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 
@@ -346,11 +347,12 @@ class EkranDziennik(QWidget):
         self._przycisk_dowod = QPushButton("Uzupełnij dowód…")
         self._przycisk_dowod.clicked.connect(self.uzupelnij_dowod)
 
-        naglowek_karty = QHBoxLayout()
+        # Pasek przycisków zawija się do następnej linii: kilkanaście przycisków z napisami nie mieści się obok tabeli
+        # w oknie 1180 px, a rozciągnięty QHBoxLayout rozpychałby cały ekran.
+        naglowek_karty = RzadZawijany()
         tytul_karty = QLabel("Dziennik")
         tytul_karty.setProperty("rola", "naglowek-karty")
         naglowek_karty.addWidget(tytul_karty)
-        naglowek_karty.addStretch(1)
         for przycisk in (
             self._przycisk_zaksieguj,
             self._przycisk_storno,

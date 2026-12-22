@@ -327,7 +327,7 @@ def test_e089_status_nieznany_zal4_odmawia_bez_pliku(tmp_path: Path, monkeypatch
 def test_brak_statusu_roku_poprzedniego_odmawia_xml_bez_pliku(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Księgi nie mają roku, w którym społka zaczęła działać (poczatek 1.03.2025, a księgi od 1.01.2026), więc status
+    """Księgi nie mają roku, w którym spółka zaczęła działać (poczatek 1.03.2025, a księgi od 1.01.2026), więc status
     roku 2026 trzeba podać (`ksiegi status-roku`). Bez niego program nie zgaduje: zal. 5 odmawia.
     Rok 2027: aktywa 40 mln zł (ponad 33 mln) i przychody 70 mln zł (ponad 66 mln), czyli dwa progi małej.
     Rok 2026: 1 mln, 1 mln, 8 etatów, bez przekroczeń. Mała przekroczona w roku bieżącym, więc jej pewność to `False`."""

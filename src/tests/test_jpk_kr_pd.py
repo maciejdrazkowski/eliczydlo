@@ -1541,7 +1541,7 @@ _KOLUMNY_DEKRETU: dict[str, object] = {
 
 
 def _wiersze_dekretu(*zapisy: dict[str, object], **wspolne: object) -> list[sqlite3.Row]:
-    """Wiersze zapytania `_dzienniki` z literałów (`SELECT ? AS kolumna`), bez bazy społki.
+    """Wiersze zapytania `_dzienniki` z literałów (`SELECT ? AS kolumna`), bez bazy spółki.
     `_dekret_kr` czyta wiersze po nazwach kolumn, więc test podaje dokładnie to, co zwróciłoby zapytanie."""
     polaczenie = sqlite3.connect(":memory:")
     polaczenie.row_factory = sqlite3.Row

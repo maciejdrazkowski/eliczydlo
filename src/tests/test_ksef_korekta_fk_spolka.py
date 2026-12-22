@@ -3,8 +3,9 @@
 Dekretacja spółki nie księguje FK, więc ponowienie wysłałoby korektę do KSeF bez storna. Przycisk znika z listy
 (`ponowienie_mozliwe = False`), a usługa odmawia PRZED wysyłką: atrapa KSeF ma jedno żądanie (pierwsza, zerwana próba).
 
-Stan korekty tworzy się przez przepisanie serii szkicu po próbie na FK z wskazaniem na siebie. Pełne wystawienie
-korekty wysłałoby drugą fakturę do atrapy, a tu liczy się tylko odczyt flagi i odmowa usługi.
+Stan korekty tworzy się przez przepisanie serii szkicu po próbie na FK, który wskazuje fakturę przyjętą w księgach
+spółki. Ta faktura ma wiersz rejestru VAT zapisany dokończeniem dekretacji, tak jak robi to program, bo jej okres czyta
+każda ścieżka korekty. Szkic po zerwanej próbie nie dostaje żadnego nowego żądania do atrapy.
 """
 
 from __future__ import annotations
@@ -21,12 +22,12 @@ from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny, zegar_fa3
 from tests.test_ksef_ponowienie_ksiegowanie import (  # noqa: F401  (fixtury pytest)
     _ProcesZabityWTrakcieZadania,
     wysylki,
 )
-from tests.test_uslugi_ksiegi_dokumenty import spolka  # noqa: F401  (fixtura pytest)
+from tests.test_uslugi_ksiegi_dokumenty import _TERMIN, spolka  # noqa: F401  (fixtura pytest)
 from tests.test_ksef_tresc_po_probie import _biala_lista_bez_sieci  # noqa: F401  (fixtura autouse)
 
 
@@ -50,14 +51,7 @@ def szkic_fk(spolka, monkeypatch, wysylki) -> tuple:
     """Szkic po próbie bez wyniku (zamkniętej jako „nie doszła”), przepisany na serię FK w spółce."""
     cfg, conn = spolka
     wstaw_rachunek_wlasny_domyslny(conn)
-    rzeczywisty = datetime
-
-    class _Zegar(type):
-        @classmethod
-        def now(cls, tz=None):
-            return rzeczywisty(2027, 3, 1, 10, 0, 0, tzinfo=timezone.utc)
-
-    monkeypatch.setattr(faktury_fa3, "datetime", _Zegar)
+    monkeypatch.setattr(faktury_fa3, "datetime", zegar_fa3(datetime(2027, 3, 1, 10, 0, 0, tzinfo=timezone.utc)))
     with pytest.raises(_ProcesZabityWTrakcieZadania):
         faktury_wystaw.wystaw(cfg, conn, _dane_spolka, rok=2027, nabywca_nip="1111111111", tryb="online", srodowisko="test")
     proba_id = conn.execute("SELECT id FROM proba_wysylki_ksef ORDER BY id DESC LIMIT 1").fetchone()[0]
@@ -65,9 +59,17 @@ def szkic_fk(spolka, monkeypatch, wysylki) -> tuple:
         conn, proba_id, doszla=False, uzasadnienie="sprawdzono w aplikacji KSeF", potwierdzono=True
     )
     faktura_id = int(conn.execute("SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()[0])
+    # Korygowana jest osobną fakturą przyjętą przez KSeF (druga wysyłka atrapy). Dokończenie dekretacji zapisuje jej
+    # wiersz rejestru VAT, czyli to samo, co zrobiłby program po wysyłce.
+    korygowana_id = faktury_wystaw.wystaw(
+        cfg, conn, _dane_spolka, rok=2027, nabywca_nip="1111111111", tryb="online", srodowisko="test"
+    ).faktura_id
+    ksiegi_dokumenty.dokoncz_dekretacje(
+        cfg, conn, korygowana_id, kontekst=kontekst_testowy("księgowanie korygowanej"), termin=_TERMIN
+    )
     conn.execute(
         "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1 WHERE id = ?",
-        (faktura_id, faktura_id),
+        (korygowana_id, faktura_id),
     )
     conn.commit()
     return cfg, conn, faktura_id
@@ -85,11 +87,12 @@ def test_lista_spolki_nie_pokazuje_ponowienia_dla_fk(szkic_fk):
 
 def test_ponowienie_fk_w_spolce_odmawia_przed_wysylka(szkic_fk, wysylki):
     cfg, conn, faktura_id = szkic_fk
+    liczba_zadan_przed = len(wysylki)
 
     with pytest.raises(FakturyError) as odmowa:
         uslugi_faktury.ponow_wysylke_zapisanej(cfg, conn, faktura_id, kontekst=kontekst_testowy())
 
     assert odmowa.value.kod == "faktury.ponow_fk_w_spolce"
     assert "faktury koryguj" in str(odmowa.value)
-    assert len(wysylki) == 1, "odmowa stoi przed wysyłką: atrapa KSeF ma tylko pierwszą, zerwaną próbę"
+    assert len(wysylki) == liczba_zadan_przed, "odmowa stoi przed wysyłką: żadne nowe żądanie do atrapy KSeF"
     assert conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0] == "robocza"

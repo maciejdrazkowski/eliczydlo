@@ -57,7 +57,10 @@ def _biala_lista(request: httpx.Request) -> httpx.Response:
 
 
 def _zbuduj_dane(numer: str) -> DaneFaktury:
+    # JST i GV bez odpowiedzi to odmowa przed numerem (reguła 5), więc scena odpowiada „nie” jak pozostałe testy FA(3).
     return DaneFaktury(
+        jst=False,
+        gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),

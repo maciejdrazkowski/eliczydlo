@@ -66,8 +66,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
-    QCheckBox,
-    QMessageBox,
     QPushButton,
     QStackedWidget,
     QTableWidget,
@@ -101,6 +99,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.uklady import PoleWyboruZawijane, RzadZawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.podatki import ZaliczkaCitBezOkresu
@@ -286,7 +285,8 @@ class EkranCit(QWidget):
         self._widok_zaliczka = self._zbuduj_zaliczka()
         self._zakladki.addTab(self._widok_zaliczka, "Zaliczka")
 
-        uklad = QVBoxLayout(self)
+        # Ekran jest wyższy niż okno, więc przewija się w pionie; treść zawija rzędy, zamiast je rozciągać.
+        uklad = uklad_przewijany(self)
         self._panel_cit8 = PanelCit8(cfg, watek)
         uklad.addWidget(self._panel_cit8)
         uklad.setContentsMargins(
@@ -545,7 +545,7 @@ class EkranCit(QWidget):
         self._pole_zle_dlugi = QLineEdit()
         self._pole_zle_dlugi.setPlaceholderText("numer rozrachunku")
         self._pole_zle_dlugi.textChanged.connect(self._ustaw_stan_zle_dlugi)
-        self._potwierdzenie_zle_dlugi = QCheckBox(
+        self._potwierdzenie_zle_dlugi = PoleWyboruZawijane(
             "Potwierdzam warunki z art. 18f ust. 9, 10 i 18 ustawy o CIT"
         )
         self._potwierdzenie_zle_dlugi.toggled.connect(self._ustaw_stan_zle_dlugi)
@@ -680,7 +680,7 @@ class EkranCit(QWidget):
             wiersz_dane.addWidget(QLabel(etykieta))
             wiersz_dane.addWidget(pole, 1)
 
-        wiersz_opis = QHBoxLayout()
+        wiersz_opis = RzadZawijany()
         for etykieta, kontrolka in (
             ("Opis:", self._pole_roznica_opis),
             ("Podstawa prawna:", self._pole_roznica_podstawa),
@@ -958,11 +958,10 @@ class EkranCit(QWidget):
         self._panel_roczne = PanelSzczegolow()
         self._tabela_roczne = _nowa_tabela(_NAGLOWKI_ROCZNE, kolumna_rozciagliwa=1)
 
-        naglowek_roczne = QHBoxLayout()
+        naglowek_roczne = RzadZawijany()
         tytul_roczne = QLabel("Zestawienie roczne (dane do CIT-8)")
         tytul_roczne.setProperty("rola", "naglowek-karty")
         naglowek_roczne.addWidget(tytul_roczne)
-        naglowek_roczne.addStretch(1)
         naglowek_roczne.addWidget(QLabel("Okres obrotowy:"))
         naglowek_roczne.addWidget(self._lista_okresow, 1)
         naglowek_roczne.addWidget(self._przycisk_roczne)
@@ -995,7 +994,7 @@ class EkranCit(QWidget):
         """Warunki stawki 9%. Program nie zgaduje odpowiedzi: dopóki któreś z trzech
         pytań nie ma wyboru albo nie wybrano okresu, przycisk nie działa."""
         self._wybory_stawki: dict[str, QComboBox] = {}
-        wiersz_pytania = QHBoxLayout()
+        wiersz_pytania = RzadZawijany()
         for klucz, etykieta in _PYTANIA_STAWKI:
             pole = QComboBox()
             pole.addItem("— wybierz —", None)

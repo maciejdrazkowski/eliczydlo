@@ -359,7 +359,7 @@ def potwierdz_zakres(
     *,
     kontekst: Kontekst,
 ) -> None:
-    """Zapisuje w dzienniku, że właściciel potwierdza zakres społki, którego program
+    """Zapisuje w dzienniku, że właściciel potwierdza zakres spółki, którego program
     nie wykrywa (Załącznik nr 3). Potwierdzenie jest jawne: bez niego
     `generuj` odmawia. Nieznana nazwa to odmowa, nie cicha akceptacja."""
     _wymagaj_ksiag_handlowych(cfg)

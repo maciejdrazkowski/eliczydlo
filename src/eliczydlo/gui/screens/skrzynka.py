@@ -103,6 +103,7 @@ from eliczydlo.gui.powloka import (
     separator,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.uklady import uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.zakonczenie_dzialalnosci import SekcjaPrzeksztalcenia
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
@@ -151,18 +152,17 @@ _KOLUMNY = ("Termin", "Zadanie", "Źródło", "Kategoria", "Waga")
 #:
 #: 1. **`Stretch` na „Zadanie" + `ResizeToContents` na Terminie/Źródle**:
 #:    zmierzone na GOŁYM widżecie (pełne 1180 px)
-#:    wychodzi dobrze, ale w REALNYM oknie tabela żyje w lewej
-#:    kolumnie „3 z 5" obok panelu szczegółów, w środku obok nawigacji
-#:    bocznej (`styl.SZEROKOSC_NAWIGACJI`) — realna szerokość jest o
-#:    kilkaset pikseli węższa. Tam `ResizeToContents` rozpycha Źródło
+#:    wychodzi dobrze, ale w REALNYM oknie tabela ma szerokość treści
+#:    ekranu bez nawigacji bocznej (`styl.SZEROKOSC_NAWIGACJI`) — realna
+#:    szerokość jest o kilkaset pikseli węższa. Tam `ResizeToContents` rozpycha Źródło
 #:    do ~137 px pod nagłówek + dopełnienie sortowania, zostawiając dla
 #:    „Zadanie" (Stretch, bierze WYŁĄCZNIE resztę) ~75 px: „Skład…”.
 #: 2. **`Stretch` + `QHeaderView.setMinimumSectionSize`**:
 #:    `setMinimumSectionSize` jest WSPÓLNY dla CAŁEGO
 #:    nagłówka — podbija też CIASNE stałe szerokości kolumn 0/2/3/4
 #:    w górę do tej samej wartości, `_tabela` żąda nierealnie
-#:    szerokiego minimum, które przez `_lewa` psuje podział 3:2 w
-#:    `srodek` (zmierzone: `_lewa`/`_prawa` PO RÓWNO, 640/640,
+#:    szerokiego minimum, które przez `_lewa` psuje poziomy podział 3:2
+#:    na listę i szczegóły (zmierzone: `_lewa`/`_prawa` PO RÓWNO, 640/640,
 #:    zamiast 3:2) — i mimo to „Zadanie" dostaje tylko 100 px,
 #:    bo po wyczerpaniu miejsca przez podbite kolumny stałe Qt przydziela
 #:    Stretch to, co zostało, ignorując WŁASNY globalny próg.
@@ -377,6 +377,8 @@ class EkranSkrzynka(QWidget):
         # kolumn jawnymi, stałymi szerokościami (patrz
         # `_SZEROKOSC_KOLUMNY`).
         zastosuj_wyglad_tabeli(self._tabela)
+        # Ekran przewija się w pionie, więc tabela nie może się ścisnąć do paska; kilka wierszy zostaje widoczne.
+        self._tabela.setMinimumHeight(200)
         naglowek_tabeli = self._tabela.horizontalHeader()
         # WSZYSTKIE pięć kolumn dostają szerokość STAŁĄ —
         # ani `ResizeToContents`, ani `Stretch` — patrz uzasadnienie i
@@ -528,11 +530,6 @@ class EkranSkrzynka(QWidget):
         self._prawa.setFrameShape(QScrollArea.Shape.NoFrame)
         self._prawa.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
 
-        srodek = QHBoxLayout()
-        srodek.setSpacing(styl.ODSTEP_L)
-        srodek.addWidget(self._lewa, 3)
-        srodek.addWidget(self._prawa, 2)
-
         # Stan 3: SIEDEM źródeł
         # policzonych, ŻADNE nic nie zgłasza — jedyne z „czterech zer"
         # docstringu modułu, które dostaje pełny `PustyStan` (ilustracja +
@@ -551,7 +548,7 @@ class EkranSkrzynka(QWidget):
         # WIDOCZNY stan" i tak trzyma, bo nigdy nie są widoczne razem.
         self._pusty_stan.dodaj_przycisk(przycisk_pusty_cta, glowny=True)
 
-        uklad = QVBoxLayout(self)
+        uklad = uklad_przewijany(self)
         uklad.setContentsMargins(
             styl.ODSTEP_XL, styl.ODSTEP_XL, styl.ODSTEP_XL, styl.ODSTEP_XL
         )
@@ -568,25 +565,20 @@ class EkranSkrzynka(QWidget):
         uklad.addWidget(self._zakladki)
         uklad.addWidget(self._pas_zrodel)
         uklad.addWidget(self._pusty_stan)
-        uklad.addLayout(srodek, 1)
+        # Lista i szczegóły jedna pod drugą: tabela ma stałe kolumny 710 px, a obok szczegółów zmieściłyby się
+        # tylko trzy z pięciu, więc lista dostaje pełną szerokość, a szczegóły idą pod nią.
+        uklad.addWidget(self._lewa, 3)
+        uklad.addWidget(self._prawa, 2)
         # Formularze zdarzeń, likwidacji i ogłoszenia poza `_lewa`: ta chowa się przy pustej skrzynce,
-        # a żadne inne okno nie ma tych czynności (patrz `_zbuduj_zdarzenia`).
-        formularze = QHBoxLayout()
-        formularze.setSpacing(styl.ODSTEP_L)
-        formularze.addWidget(self._zdarzenia, 1)
-        kolumna_spolki = QVBoxLayout()
-        kolumna_spolki.addWidget(self._likwidacja)
-        kolumna_spolki.addWidget(self._ogloszenie)
-        kolumna_spolki.addStretch(1)
-        formularze.addLayout(kolumna_spolki, 1)
-        uklad.addLayout(formularze)
+        # a żadne inne okno nie ma tych czynności (patrz `_zbuduj_zdarzenia`). Jedna kolumna, bo dwa
+        # formularze obok siebie nie mieszczą się w 928 px szerokości treści okna 1180 x 820 px.
+        uklad.addWidget(self._zdarzenia)
+        uklad.addWidget(self._likwidacja)
+        uklad.addWidget(self._ogloszenie)
         # Sekcje czynności poza `_lewa`: ta chowa się przy pustej skrzynce, a zapis przekształcenia
         # i usunięcie błędnego zawieszenia nie zależą od tego, czy coś czeka na decyzję.
-        czynnosci = QHBoxLayout()
-        czynnosci.setSpacing(styl.ODSTEP_L)
-        czynnosci.addWidget(self._przeksztalcenie, 1)
-        czynnosci.addWidget(self._zawieszenie, 1)
-        uklad.addLayout(czynnosci)
+        uklad.addWidget(self._przeksztalcenie)
+        uklad.addWidget(self._zawieszenie)
 
     def _pokazano_wyniki(self, pokazano: bool) -> None:
         self._pusty_stan.setVisible(not pokazano)
@@ -998,6 +990,9 @@ class EkranSkrzynka(QWidget):
         formularz = QFormLayout(grupa)
         # Ani rodzaj, ani data nie są zgadywane: start z pustą pozycją, a zapis bez obu odmawia.
         self._zdarzenie_rodzaj = QComboBox()
+        # Opisy rodzajów są długie; minimum liczone z 20 znakami nie pozwala im rozpychać formularza.
+        self._zdarzenie_rodzaj.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._zdarzenie_rodzaj.setMinimumContentsLength(20)
         self._zdarzenie_rodzaj.addItem("— wybierz rodzaj —", "")
         for kod, opis in uslugi_zdarzenia.RODZAJE.items():
             self._zdarzenie_rodzaj.addItem(opis, kod)

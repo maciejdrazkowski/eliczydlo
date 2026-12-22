@@ -19,7 +19,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QGroupBox,
-    QHBoxLayout,
     QLabel,
     QPlainTextEdit,
     QPushButton,
@@ -32,6 +31,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
+from eliczydlo.gui.uklady import RzadZawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.place import UmowaPlacowa
 from eliczydlo.uslugi.zus import PlikZgloszeniaKedu
@@ -59,12 +59,18 @@ class PanelZgloszeniaZus(QGroupBox):
 
         self._wybor_rodzaju = QComboBox()
         self._wybor_rodzaju.setObjectName("zgloszenie_zus_rodzaj")
+        # Najdłuższa pozycja nie rozpycha panelu: pole ma szerokość 20 znaków, a napis się przycina.
+        self._wybor_rodzaju.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._wybor_rodzaju.setMinimumContentsLength(20)
         self._wybor_rodzaju.addItem("ZUA (ubezpieczenia społeczne i zdrowotne)", "ZUA")
         self._wybor_rodzaju.addItem("ZZA (tylko ubezpieczenie zdrowotne)", "ZZA")
         self._wybor_rodzaju.addItem("ZWUA (wyrejestrowanie)", "ZWUA")
 
         self._wybor_osoby = QComboBox()
         self._wybor_osoby.setObjectName("zgloszenie_zus_osoba")
+        # Imię, nazwisko i numer umowy w jednej pozycji: pole nie rośnie za nimi ponad 20 znaków.
+        self._wybor_osoby.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._wybor_osoby.setMinimumContentsLength(20)
         self._wybor_osoby.setToolTip("Właściciel z okresu ubezpieczenia albo osoba z umowy z kartoteki płacowej.")
 
         self._wybor_przyczyny = QComboBox()
@@ -109,7 +115,8 @@ class PanelZgloszeniaZus(QGroupBox):
         self._otworz_plik = PrzyciskPlikuSerwera(watek, self, nazwa_rodzaju="plik zgłoszenia ZUS")
         self._otworz_plik.setObjectName("zgloszenie_zus_otworz_plik")
 
-        uklad_wyboru = QHBoxLayout()
+        # Zawijany: w wąskim oknie pola przechodzą do następnej linii zamiast rozpychać ekran.
+        uklad_wyboru = RzadZawijany()
         uklad_wyboru.addWidget(QLabel("Rodzaj:"))
         uklad_wyboru.addWidget(self._wybor_rodzaju)
         uklad_wyboru.addWidget(QLabel("Osoba:"))
@@ -118,7 +125,6 @@ class PanelZgloszeniaZus(QGroupBox):
         uklad_wyboru.addWidget(self._wybor_przyczyny)
         uklad_wyboru.addWidget(QLabel("Okres (ZWUA):"))
         uklad_wyboru.addWidget(self._okres_id)
-        uklad_wyboru.addStretch()
 
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_wyboru)

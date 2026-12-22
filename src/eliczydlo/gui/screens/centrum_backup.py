@@ -52,6 +52,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.uklady import RzadZawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.backup import StanKopii, WynikProbnegoOdtworzenia, ZrzutLokalny
 
@@ -176,7 +177,8 @@ class EkranCentrumBackup(QWidget):
         self._przycisk_pliki.setEnabled(False)
         self._przycisk_odswiez = QPushButton("Odśwież")
 
-        pasek = QHBoxLayout()
+        # Sześć przycisków z długimi napisami zawija się zamiast rozpychać szerokość treści ekranu.
+        pasek = RzadZawijany()
         pasek.addWidget(self._przycisk_kopia)
         pasek.addWidget(self._przycisk_integralnosc)
         pasek.addWidget(self._przycisk_odtworzenie)

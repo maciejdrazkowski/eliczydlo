@@ -62,8 +62,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QScrollArea,
-    QSizePolicy,
     QSpinBox,
     QStackedWidget,
     QTableWidget,
@@ -96,6 +94,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji, dolna_granica_roku
+from eliczydlo.gui.uklady import uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
@@ -282,30 +281,9 @@ class EkranPodatki(QWidget):
         # Ten ekran ma najwięcej treści ze wszystkich: zaliczka, dwa
         # zastrzeżenia prawne, ewidencja wpłat z tabelą i PIT-36L roczny.
         # Bez przewijania `QFormLayout` zgniata rubryki do nieczytelnej
-        # kaszy, gdy okno jest niższe niż suma sekcji — sprawdzone zrzutem
-        # przy 1180x980. Zawartość idzie więc w `QScrollArea`, a nie wprost
-        # w widget.
-        uklad_zewnetrzny = QVBoxLayout(self)
-        uklad_zewnetrzny.setContentsMargins(0, 0, 0, 0)
-        przewijanie = QScrollArea()
-        przewijanie.setWidgetResizable(True)
-        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
-        # Naprawa: `QScrollArea` z `widgetResizable=True` bierze swój
-        # `sizeHint` z zawartości (ten sam efekt co komentarz w
-        # `ksiegi_dziennik.py`/`ksiegi_plan_kont.py` — naprawa /, tam
-        # w poziomie). Tu w pionie: gdy treść po „Przelicz” urosła (rubryki
-        # ewidencji wpłat/PIT-36L wypełnione tekstem), ten sizeHint rósł
-        # razem z nią i ciągnął za sobą minimalny rozmiar całego okna przez
-        # `QStackedWidget` — mierzone 1180x868 zamiast budżetu 1180x820,
-        # mimo że treść i tak miała już przewijanie. `Ignored` w pionie każe
-        # layoutowi liczyć rozmiar wg `minimumSizeHint` (mały, stały —
-        # przewijanie ma sens tylko wtedy), nie wg zawartości.
-        przewijanie.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
-        wnetrze = QWidget()
-        przewijanie.setWidget(wnetrze)
-        uklad_zewnetrzny.addWidget(przewijanie)
-
-        uklad = QVBoxLayout(wnetrze)
+        # kaszy, gdy okno jest niższe niż suma sekcji. Zawartość idzie więc
+        # w przewijaniu ekranu, a nie wprost w widget.
+        uklad = uklad_przewijany(self)
         uklad.addWidget(naglowek_ekranu("Podatki"))
 
         # --- Zaliczka PIT narastająco ---

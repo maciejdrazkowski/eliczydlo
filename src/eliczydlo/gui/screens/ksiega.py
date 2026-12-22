@@ -63,7 +63,6 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QInputDialog, QMessageBox
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -92,6 +91,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.bledy import nazwa_bledu
+from eliczydlo.gui.uklady import PoleWyboruZawijane, RzadZawijany
 from eliczydlo.kpir.widok import WierszKpir
 
 _WSZYSTKIE_MIESIACE = "(wszystkie miesiące)"
@@ -177,7 +177,7 @@ class _PrzychodDialog(QDialog):
         self._kwota = QLineEdit()
         self._kwota.setPlaceholderText("1234,56")
         self._dowod = QLineEdit()
-        self._potwierdz_9a = QCheckBox(
+        self._potwierdz_9a = PoleWyboruZawijane(
             "Zakres usług nie pokrywa się z obowiązkami pracowniczymi (art. 9a ust. 3 ustawy o PIT)"
         )
 
@@ -326,7 +326,8 @@ class EkranKsiega(QWidget):
         self._etykieta_stan.setWordWrap(True)
         self._etykieta_stan.setVisible(False)
 
-        pasek = QHBoxLayout()
+        # Osiem elementów z długimi napisami nie mieści się w jednej linii, więc rząd zawija się.
+        pasek = RzadZawijany()
         pasek.addWidget(QLabel("Miesiąc:"))
         pasek.addWidget(self._filtr_miesiaca)
         pasek.addStretch()
@@ -426,7 +427,12 @@ class EkranKsiega(QWidget):
         """Dokłada widget przed przyciskiem eksportu. Ekran nie zna
         `WatekBazy`, więc panel pobierania pliku eksportu z serwera
         buduje `okno_glowne` i podaje go tutaj."""
-        self._pasek_akcji.insertWidget(self._pasek_akcji.count() - 1, widget)
+        # `RzadZawijany` nie ma `insertWidget`: przycisk eksportu jest ostatni, więc zdejmujemy go,
+        # dokładamy widget i wracamy z przyciskiem na koniec.
+        eksport = self._pasek_akcji.takeAt(self._pasek_akcji.count() - 1)
+        assert eksport is not None
+        self._pasek_akcji.addWidget(widget)
+        self._pasek_akcji.addItem(eksport)
 
     def ustaw_wiersze(self, rok: int, wiersze: tuple[WierszKpir, ...]) -> None:
         self._wszystkie_wiersze = wiersze

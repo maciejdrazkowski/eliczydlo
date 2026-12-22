@@ -43,7 +43,6 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -61,6 +60,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.uklady import uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 _POL_OBROTY = "ksiegi_obroty_salda"
@@ -125,15 +125,9 @@ _SZEROKOSCI_KOLUMN: dict[int, int] = {
 #: komentarz w `ksiegi_plan_kont.py` (naprawa).
 _MINIMALNA_SZEROKOSC_NAZWY = 100
 
-#: Szerokość MAKSYMALNA panelu szczegółów, nie stretch factor — patrz
-#: identyczny komentarz w `ksiegi_plan_kont.py` (naprawa, weryfikacja
-#: bram): stretch 3:2 na korzyść tabeli dawał na zrzucie odwrotny wynik,
-#: bo `QScrollArea` prawego panelu bierze `sizeHint` od zawartości, a nie
-#: od stretch factora. Twardy limit gwarantuje tabeli resztę miejsca.
-#:
-#: Naprawa: zmniejszone z 380 — patrz identyczny komentarz w
-#: `ksiegi_plan_kont.py`.
-_SZEROKOSC_PANELU_SZCZEGOLOW = 140
+#: Tabela ma dziewięć kolumn o ustalonej szerokości (suma ok. 737 px) i kolumnę „Nazwa” o minimum 100 px. Obok siebie
+#: z panelem szczegółów (140 px) nie mieściłyby się w 928 px szerokości ekranu bez poziomego przewijania, więc panel
+#: idzie POD tabelę i tabela dostaje całą szerokość.
 
 
 class EkranObrotySalda(QWidget):
@@ -167,6 +161,8 @@ class EkranObrotySalda(QWidget):
         naglowek_tabeli.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         for kolumna, szerokosc in _SZEROKOSCI_KOLUMN.items():
             self._tabela.setColumnWidth(kolumna, szerokosc)
+        # Bez tego progu ekran pod przewijaniem mógłby ścisnąć tabelę do kilku wierszy.
+        self._tabela.setMinimumHeight(200)
         self._tabela.itemSelectionChanged.connect(self._zaznaczenie_zmienione)
 
         self._pusty_stan = PustyStan(stan=STAN_INFORMACJA, ilustracja="pusty-dokumenty")
@@ -253,20 +249,17 @@ class EkranObrotySalda(QWidget):
         panel_szczegolow.setSizePolicy(
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred
         )
-        panel_szczegolow.setMaximumWidth(_SZEROKOSC_PANELU_SZCZEGOLOW)
 
-        srodek = QHBoxLayout()
-        srodek.setSpacing(styl.ODSTEP_L)
-        srodek.addWidget(karta_tabeli, 1)
-        srodek.addWidget(panel_szczegolow)
-
-        uklad = QVBoxLayout(self)
+        # Ekran jest wyższy niż okno (tabela, eksport i panel pod spodem), więc przewija się w pionie.
+        uklad = uklad_przewijany(self)
+        # Węższy margines boczny: dziesięć kolumn i pasek przewijania ekranu zostawiają „Nazwie” co najmniej 100 px.
         uklad.setContentsMargins(
-            styl.ODSTEP_XL, styl.ODSTEP_XL, styl.ODSTEP_XL, styl.ODSTEP_XL
+            styl.ODSTEP_L, styl.ODSTEP_XL, styl.ODSTEP_L, styl.ODSTEP_XL
         )
         uklad.setSpacing(styl.ODSTEP_M)
         uklad.addWidget(self._naglowek)
-        uklad.addLayout(srodek, 1)
+        uklad.addWidget(karta_tabeli, 1)
+        uklad.addWidget(panel_szczegolow)
 
         self._zaslona = NakladkaZajetosci(self)
 

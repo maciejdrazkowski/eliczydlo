@@ -15,13 +15,11 @@ import sqlite3
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QHBoxLayout,
     QHeaderView,
     QInputDialog,
     QMessageBox,
     QPushButton,
     QTableView,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -58,6 +56,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.uklady import RzadZawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
@@ -123,6 +122,8 @@ class EkranFakturySprzedazy(QWidget):
         self._model = ModelFaktur()
         self._tabela = QTableView()
         self._tabela.setModel(self._model)
+        # Ekran przewija się w całości (`uklad_przewijany`), więc tabela trzyma wysokość do czytania.
+        self._tabela.setMinimumHeight(200)
         # Wygląd wspólny dla KAŻDEJ tabeli programu — patrz
         # `powloka.zastosuj_wyglad_tabeli`. Wołane PRZED nadaniem trybów
         # zmiany szerokości poszczególnym kolumnom, bo ustawia domyślny
@@ -282,7 +283,9 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_zadekretuj.setEnabled(False)
         self._przycisk_zadekretuj.setVisible(self._ksiegi_handlowe)
 
-        pasek = QHBoxLayout()
+        # Pasek przycisków w jednym wierszu rozpychał okno. `RzadZawijany` przenosi przyciski do następnej linii,
+        # gdy nie mieszczą się w szerokości ekranu.
+        pasek = RzadZawijany()
         pasek.addWidget(self._przycisk_nowa)
         pasek.addWidget(self._przycisk_pdf)
         pasek.addWidget(self._przycisk_email)
@@ -334,7 +337,8 @@ class EkranFakturySprzedazy(QWidget):
         #: `_ustaw_przycisk_przerwane_wysylki`.
         self._otwarte_proby: list[sqlite3.Row] = []
 
-        uklad = QVBoxLayout(self)
+        # Ekran wyższy niż okno przewija się w pionie, dzięki temu okno zostaje 1180 x 820 px.
+        uklad = uklad_przewijany(self)
         uklad.addWidget(self._naglowek)
         uklad.addLayout(pasek)
         uklad.addWidget(self._pusty_stan)

@@ -15,14 +15,12 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -30,6 +28,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import Karta, naglowek_ekranu, zastosuj_wyglad_tabeli
+from eliczydlo.gui.uklady import RzadZawijany, napis_zawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import ordynacja as podatki_ordynacja
 
@@ -75,6 +74,14 @@ _TERMINY = (("", "bez terminu"), ("dni", "Dni"), ("miesiace", "Miesiące"))
 _ZAMKNIECIA = tuple(podatki_ordynacja.ZAMKNIECIA_OPIS.items())
 
 
+#: Etykieta dłuższa niż ten próg zawija się w `QLabel`: `QFormLayout` nie zawija napisu i rozpycha okno dialogu.
+_DLUGOSC_ZAWIJANEJ_ETYKIETY = 60
+
+
+def _etykieta_pola(tekst: str) -> str | QLabel:
+    return napis_zawijany(tekst) if len(tekst) > _DLUGOSC_ZAWIJANEJ_ETYKIETY else tekst
+
+
 class _FormularzDialog(QDialog):
     """Pola jednego zapisu. Lista opcji zaczyna się od pozycji „wybierz”, więc nic nie jest wybrane z góry,
     a OK nie przechodzi, dopóki nie wybrano. Pole tekstowe musi być wypełnione, chyba że jest w `opcjonalne`.
@@ -94,19 +101,23 @@ class _FormularzDialog(QDialog):
         self._etykiety: dict[str, str] = {}
         self._opcjonalne = frozenset(opcjonalne)
         uklad = QFormLayout(self)
+        uklad.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         for nazwa, etykieta, opcje, domyslna in pola:
             self._etykiety[nazwa] = etykieta
             if opcje is None:
                 tekst = QLineEdit(domyslna)
                 self._pola[nazwa] = tekst
-                uklad.addRow(etykieta, tekst)
+                uklad.addRow(_etykieta_pola(etykieta), tekst)
             else:
                 wybor = QComboBox()
+                # Długie opisy opcji nie mogą rozpychać dialogu: pole ma minimum liczone z długością 20 znaków.
+                wybor.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+                wybor.setMinimumContentsLength(20)
                 wybor.addItem("wybierz", None)  # pozycja 0: nic nie jest wybrane z góry
                 for wartosc, opis in opcje:
                     wybor.addItem(opis, wartosc)
                 self._pola[nazwa] = wybor
-                uklad.addRow(etykieta, wybor)
+                uklad.addRow(_etykieta_pola(etykieta), wybor)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -146,6 +157,8 @@ def _tabela(kolumny: Sequence[str]) -> QTableWidget:
     tabela = QTableWidget(0, len(kolumny))
     tabela.setHorizontalHeaderLabels(list(kolumny))
     zastosuj_wyglad_tabeli(tabela)
+    # Ekran przewija się w pionie, więc tabela nie może się ścisnąć do paska.
+    tabela.setMinimumHeight(200)
     return tabela
 
 
@@ -186,9 +199,9 @@ class EkranKorespondencjiUrzedu(QWidget):
         self._pisma: tuple[podatki_ordynacja.Pismo, ...] = ()
         self._mdr: tuple[podatki_ordynacja.Mdr, ...] = ()
 
-        glowny = QVBoxLayout(self)
+        glowny = uklad_przewijany(self)
         glowny.addWidget(naglowek_ekranu("Korespondencja z urzędem"))
-        glowny.addWidget(QLabel(
+        glowny.addWidget(napis_zawijany(
             "Pełnomocnictwa, interpretacje indywidualne, pisma z terminami i informacje MDR. "
             "Terminy liczy program z przepisów Ordynacji podatkowej (art. 12, 14d, 14o, 144a, 150)."
         ))
@@ -258,14 +271,13 @@ class EkranKorespondencjiUrzedu(QWidget):
     def _sekcja(self, tytul: str, tabela: QTableWidget, przyciski: list[tuple[str, object]]) -> Karta:
         karta = Karta(tytul)
         karta.dodaj(tabela)
-        pasek = QHBoxLayout()
+        pojemnik = QWidget()
+        # Przyciski przechodzą do następnej linii, zamiast rozpychać ekran szerokością wszystkich naraz.
+        pasek = RzadZawijany(pojemnik)
         for etykieta, akcja in przyciski:
             przycisk = QPushButton(etykieta)
             przycisk.clicked.connect(akcja)
             pasek.addWidget(przycisk)
-        pasek.addStretch()
-        pojemnik = QWidget()
-        pojemnik.setLayout(pasek)
         karta.dodaj(pojemnik)
         return karta
 
