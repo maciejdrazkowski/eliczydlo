@@ -475,9 +475,10 @@ def _wymagaj_miesiaca_korekty(
     """Korekta zakupu z KSeF wchodzi do KPiR w miesiącu, w którym ją otrzymano
     (art. 22 ust. 7c ustawy o PIT), a nie w miesiącu zakupu. Okres otrzymania
     wyznacza ten sam dzień w Polsce, który rejestr VAT bierze do prawa do
-    odliczenia (data przyjęcia w KSeF), więc KPiR i rejestr VAT nie rozjadą się."""
+    odliczenia (dzień nadania numeru KSeF, art. 106na ust. 3 ustawy o VAT), więc KPiR i rejestr VAT
+    nie rozjadą się. Data przyjęcia w KSeF bywa w innym miesiącu i nie wyznacza okresu."""
     wiersz = conn.execute(
-        "SELECT rodzaj_faktury, zrodlo, data_przyjecia_ksef, numer_faktury "
+        "SELECT rodzaj_faktury, zrodlo, data_nadania_numeru, numer_faktury "
         "FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
@@ -485,9 +486,9 @@ def _wymagaj_miesiaca_korekty(
         return
     if not wiersz[2]:
         raise KpirError(
-            f"Faktura korygująca {wiersz[3]} nie ma daty przyjęcia w KSeF, a z niej liczy się "
+            f"Faktura korygująca {wiersz[3]} nie ma daty nadania numeru KSeF, a z niej liczy się "
             "miesiąc otrzymania korekty. Bez tej daty korekta nie zostanie zaksięgowana.",
-            kod="kpir.korekta_bez_daty_przyjecia",
+            kod="kpir.korekta_bez_daty_nadania",
         )
     otrzymano = okres_miesieczny(dzien_w_polsce(wiersz[2]))
     if miesiac != otrzymano:
@@ -670,6 +671,8 @@ def zaksieguj_zakup_i_eksportuj(
                 kod="kpir.zakup_spoza_ksef_inna_droga",
             )
         wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(wiersz_faktury[0]))
+    # Wpis z miesiącem po zakończeniu odmawia, nawet gdy faktura jest sprzed zakończenia.
+    wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
     with operacja(conn, kontekst):
         with transakcja(conn):
             _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac)
@@ -1050,6 +1053,9 @@ def zaksieguj_korekte_vat_po_utracie_i_eksportuj(
             kod="kpir.brak_vat_do_korekty",
         )
     miesiac = _miesiac_nastepny(korekta.miesiac_utraty)
+    # Bramka zakończenia działalności stoi przed każdym wpisem, także przed korektą VAT: wpis w miesiącu
+    # po zakończeniu nie ma podstawy (pierwszy dzień miesiąca wpisu porównuje się z końcem KPiR).
+    wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
     if conn.execute(
         "SELECT 1 FROM kpir_wpis WHERE miesiac = ? AND zrodlo_typ = 'dowod_wewnetrzny' "
         "AND kol8_opis LIKE 'Korekta kosztu o VAT po utracie zwolnienia%'",
@@ -1190,6 +1196,7 @@ def zaksieguj_odpis_i_eksportuj(
     wymuszone WEWNĄTRZ `srodki_trwale.zaksieguj_odpis` — ta funkcja
     dokłada wyłącznie brakujący eksport."""
     wymagaj_ksiege_podatkowej(cfg)
+    wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
     with operacja(conn, kontekst):
         wpis_id = kpir_srodki_trwale.zaksieguj_odpis(conn, srodek_trwaly_id, miesiac)
         eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
@@ -1363,6 +1370,7 @@ def zbadz_skladnik_i_eksportuj(
     wzorzec co `zaksieguj_odpis_i_eksportuj` wyżej. Zbycie dopisuje wiersz
     do księgi, więc nie wolno mu ominąć eksportu."""
     wymagaj_ksiege_podatkowej(cfg)
+    wymagaj_przed_zakonczeniem(cfg, conn, data_zbycia)
     with operacja(conn, kontekst):
         wynik = kpir_srodki_trwale.zbadz_skladnik(
             conn,
