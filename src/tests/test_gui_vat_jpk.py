@@ -31,6 +31,7 @@ from eliczydlo.gui.dialogi_jpk import PodgladJPKDialog, PotwierdzenieWysylkiJPKD
 from eliczydlo.gui.screens.vat_jpk import EkranVatJpk
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from tests.conftest import REPO_ROOT, XSD_DIR, oznacz_profil_vat
@@ -326,6 +327,9 @@ def test_timeout_bramki_przy_wiszacej_probie_pokazuje_zdanie_bez_okna_bledu(qtbo
     monkeypatch.setattr(vat_modul, "pokaz_blad_domenowy", lambda *a, **k: okna.append(a))
     monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
 
+    # Klik „Wyślij” zleca wysyłkę za okres i wyłącza przycisk, zanim wróci błąd bramki.
+    ekran._zlecona_wysylka = ("2026-10", "JPK_V7M")
+    ekran._przycisk_wyslij.setEnabled(False)
     ekran._blad(vat_modul._POL_WYSLIJ, TimeoutError("bramka nie zwróciła statusu"))
     qtbot.waitUntil(lambda: not ekran._etykieta_stan_wysylki.isHidden(), timeout=5000)
 
@@ -345,6 +349,9 @@ def test_blad_bez_wiszacej_proby_wraca_do_okna_i_odblokowuje_wysylke(qtbot, wate
     monkeypatch.setattr(vat_modul, "pokaz_blad_domenowy", lambda *a, **k: okna.append(a))
     monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
 
+    # Klik „Wyślij” zleca wysyłkę za okres, więc błąd trafia na sprawdzenie stanu prób.
+    ekran._zlecona_wysylka = ("2026-10", "JPK_V7M")
+    ekran._przycisk_wyslij.setEnabled(False)
     ekran._blad(vat_modul._POL_WYSLIJ, RuntimeError("przed sesją"))
     qtbot.waitUntil(lambda: len(okna) == 1, timeout=5000)
 
@@ -1339,6 +1346,7 @@ def test_komunikat_po_generacji_pokazuje_p54_z_terminem(qtbot, watek_z_profilem,
     cfg, watek = watek_z_profilem
     f_zakup = _dodaj_fakture_zakupu(watek.conn, netto="1000.00", vat="230.00", data="2026-10-10")
     rv.zasilanie_zakup(watek.conn, f_zakup, prawo_do_odliczenia="pelne")
+    _zapisz_nadwyzke_otwarcia_testu(watek.conn, "2026-10", Decimal("0"))
 
     ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)

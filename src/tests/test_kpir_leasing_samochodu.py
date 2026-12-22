@@ -208,7 +208,7 @@ def test_cli_zaksieguj_zakup_z_limitem_leasingu(tmp_path, capsys):
 
     kod = main(
         ["--config", konfiguracja, "kpir", "zaksieguj", "zakup", "--faktura-id", str(faktura_id),
-         "--miesiac", "2026-08", "--odliczenie", "brak",
+         "--miesiac", "2026-08", "--kolumna", "15", "--odliczenie", "brak",
          "--leasing-wartosc-samochodu", "200000", "--leasing-kategoria", "b",
          "--leasing-czesc-objeta-limitem", "3000"]
     )
@@ -222,3 +222,47 @@ def test_cli_zaksieguj_zakup_z_limitem_leasingu(tmp_path, capsys):
     ).fetchone()[0]
     polaczenie.close()
     assert Decimal(koszt) == Decimal("3250.00")
+
+
+def test_cli_zakup_bez_kolumny_albo_odliczenia_odmawia_bez_wpisu(tmp_path, capsys):
+    """C250#10: bez `--kolumna` albo `--odliczenie` CLI nie wybiera wartości za człowieka (dawniej: kolumna 15
+    i prawo z przepisu). Faktura netto 1000,00 zł, VAT 230,00 zł: bez wyboru nic nie trafia do KPiR."""
+    from eliczydlo.__main__ import main
+
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        '[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\n'
+        'nip = "1122003017"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n[dzialalnosc]\n'
+        "data_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\nbiezace = "biezace"\n',
+        encoding="utf-8",
+    )
+    konfiguracja = str(tmp_path / "config.toml")
+    assert main(
+        ["--config", konfiguracja, "kpir", "remanent", "--rok", "2026", "--data", "2026-07-14",
+         "--wartosc", "0", "--spis-pusty"]
+    ) == 0
+    polaczenie = db.polacz(tmp_path / "dane" / "k.db")
+    faktura_id = _faktura_leasingu(polaczenie, "1000.00")
+    polaczenie.close()
+    capsys.readouterr()
+
+    bez_odliczenia = main(
+        ["--config", konfiguracja, "kpir", "zaksieguj", "zakup", "--faktura-id", str(faktura_id),
+         "--miesiac", "2026-08", "--kolumna", "15"]
+    )
+    wyjscie_odliczenia = capsys.readouterr().out
+    bez_kolumny = main(
+        ["--config", konfiguracja, "kpir", "zaksieguj", "zakup", "--faktura-id", str(faktura_id),
+         "--miesiac", "2026-08", "--odliczenie", "pelne"]
+    )
+    wyjscie_kolumny = capsys.readouterr().out
+
+    assert bez_odliczenia == 1 and "--odliczenie" in wyjscie_odliczenia
+    assert bez_kolumny == 1 and "--kolumna" in wyjscie_kolumny
+    polaczenie = db.polacz(tmp_path / "dane" / "k.db")
+    wpisy = polaczenie.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'"
+    ).fetchone()[0]
+    polaczenie.close()
+    assert wpisy == 0

@@ -127,6 +127,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pozycje_wywozu_ue",
         # Lista otwartych wysyłek czyta kopię bazy; okno i strona pokazują ją przed przejęciem, powrotem albo ustaniem.
         "otwarte_call_off",
+        # Lista wyłączeń bez powrotu i ustania tylko czyta rejestr.
+        "otwarte_wylaczenia",
         # Odczyty OSS: stan progu i wydruk VIU-DO czytają kopię bazy, bez zapisu.
         "stan_oss",
         "wydruk_viu_do",
@@ -371,11 +373,15 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_dokument_wewnetrzny",
     "anuluj_dokument_wewnetrzny",
     "zapisz_przemieszczenie",
+    "zamknij_wylaczenie",
     "zapisz_call_off",
     "przejecie_call_off",
     "powrot_call_off",
     "ustanie_call_off",
     "rozlicz_call_off",
+    "anuluj_przemieszczenie",
+    "anuluj_call_off",
+    "anuluj_zdarzenie_call_off",
     "zapisz_kontrahenta",
     "dodaj_pozycje_listy_plac",
     "dokoncz_ksiegowanie",
@@ -580,6 +586,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_status_osoby",
     "zapisz_dane_zgloszenia_osoby",
     "zapisz_znacznik_niepelnosprawnosci",
+    "zamknij_znacznik_niepelnosprawnosci",
+    "usun_znacznik_niepelnosprawnosci",
     "ustaw_zfss_dobrowolny",
     "zapisz_ustawienia_firmy",
     "zapisz_wplate",
@@ -608,6 +616,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_zestawienie_obrotow_csv",
     "zapisz_ksiege_glowna_csv",
     "zamknij_probe_jpk",
+    "ustaw_nadwyzke_otwarcia_jpk",
     "zapisz_wydruk_pit36l",
     "zapisz_wydruk_skladki",
     "zapisz_wydruk_zaliczki",
@@ -769,6 +778,12 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "usun_strate",
         # Anulowanie WEW zostaje w rejestrze i wychodzi z JPK, a cofnięcia nie ma.
         "anuluj_dokument_wewnetrzny",
+        # Anulowanie przemieszczenia, wysyłki i zdarzenia call-off wychodzi z JPK_V7M i VAT-UE, a cofnięcia nie ma.
+        "anuluj_przemieszczenie",
+        "anuluj_call_off",
+        "anuluj_zdarzenie_call_off",
+        # Ustanie wyłączenia dodaje WDT do JPK_V7M i VAT-UE, a cofnięcia nie ma.
+        "ustanie_wylaczenia",
         # Usunięcie raportu kasy zmienia rejestr VAT (RO wchodzi do JPK_V7M), więc potwierdza się je przed zapisem.
         "usun_raport_kasy",
         # Storno wpisuje do rejestru VAT ujemny RO (wchodzi do JPK_V7M), więc potwierdza się je przed zapisem.

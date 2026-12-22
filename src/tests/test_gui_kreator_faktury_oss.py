@@ -61,6 +61,10 @@ def test_pusty_rodzaj_oss_to_pozycja_poza_oss_a_nie_zgadniete_wsto(qtbot, watek_
     wiersz = tabela.rowCount() - 1
     tabela.item(wiersz, kreator_modul._INDEKS_NAZWA).setText("Usługa doradcza")
     tabela.item(wiersz, kreator_modul._INDEKS_CENA).setText("100,00")
+    # Stawka VAT nie ma wartości z góry (program jej nie zgaduje), więc pozycję wybiera człowiek.
+    stawka = tabela.cellWidget(wiersz, kreator_modul._INDEKS_STAWKA)
+    assert isinstance(stawka, QComboBox)
+    stawka.setCurrentIndex(stawka.findText("23"))
     combo = tabela.cellWidget(wiersz, kreator_modul._INDEKS_OSS_RODZAJ)
     assert combo.currentData() == ""
 

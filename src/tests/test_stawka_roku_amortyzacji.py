@@ -207,14 +207,31 @@ def test_zmiana_za_2027_konczy_sie_terminem_zeznania_pit(conn, cfg_jdg, dzis, do
         assert "2028-05-02" in str(blad.value)
 
 
-def test_zlozone_zeznanie_za_rok_blokuje_zmiane(conn, cfg_jdg):
+@pytest.mark.parametrize(
+    ("cfg_nazwa", "rodzaj"),
+    [("cfg_jdg", "PIT-36L"), ("cfg_jdg", "PIT-36"), ("cfg_spolka", "CIT-8")],
+    ids=["pit36l_liniowy", "pit36_skala", "cit8_spolka"],
+)
+def test_zlozone_zeznanie_za_rok_blokuje_zmiane(conn, request, cfg_nazwa, rodzaj):
+    # Każdy warunek z `uslugi.kpir.zmien_stawke_roku` osobno: usunięcie któregokolwiek z nich czerwieni
+    # test. Okres '2027' to rok, za który złożono zeznanie (PIT-36L, PIT-36 i CIT-8 są roczne).
+    cfg = request.getfixturevalue(cfg_nazwa)
+    if cfg_nazwa == "cfg_spolka":
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn,
+            kontekst=kontekst_testowy("okres obrotowy 2027"),
+            nazwa="2027",
+            data_od=date(2027, 1, 1),
+            data_do=date(2027, 12, 31),
+        )
     srodek_id = _maszyna(conn)
     zlozenia_model.zapisz(
-        conn, kanal="inny", rodzaj="PIT-36L", zlozono="2028-04-20", okres="2027"
+        conn, kanal="inny", rodzaj=rodzaj, zlozono="2028-04-20", okres="2027"
     )
     with pytest.raises(PodatkiError) as blad:
-        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep")
+        _zmien(cfg, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep")
     assert blad.value.kod == "podatki.zmiana_stawki_zlozone_zeznanie"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_stawka_roku").fetchone()[0] == 0
 
 
 def test_odpis_zaksiegowany_w_kpir_za_rok_blokuje_zmiane(conn, cfg_jdg):

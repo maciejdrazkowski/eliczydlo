@@ -93,6 +93,33 @@ def test_dochod_roczny_wymaga_obu_remanentow(conn: sqlite3.Connection):
     with pytest.raises(KpirError):
         zamkniecie_roku.dochod_roczny(conn, 2026)
 
+def test_zapisz_remanent_koncowy_odmawia_daty_przyszlej(conn: sqlite3.Connection):
+    """Spis na 31.12.2026, gdy dziś jest 22.12.2026, to spis z przyszłości: domena go nie przyjmuje i nie
+    zostawia wiersza. Daty podane wprost, bez zegara. Ten sam spis po upływie dnia przechodzi.
+    """
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
+    )
+    with pytest.raises(ValueError, match="jeszcze nie nadszedł"):
+        zamkniecie_roku.zapisz_remanent_koncowy(
+            conn,
+            rok=2026,
+            data_spisu=date(2026, 12, 31),
+            wartosc=Decimal("100"),
+            dzis=date(2026, 12, 22),
+        )
+    assert conn.execute("SELECT COUNT(*) FROM remanent WHERE rok = 2026 AND typ = 'koncowy'").fetchone()[0] == 0
+
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn,
+        rok=2026,
+        data_spisu=date(2026, 12, 31),
+        wartosc=Decimal("100"),
+        dzis=date(2027, 1, 5),
+    )
+    assert conn.execute("SELECT COUNT(*) FROM remanent WHERE rok = 2026 AND typ = 'koncowy'").fetchone()[0] == 1
+
+
 def test_dochod_roczny_remanent_koncowy_wiekszy_zwieksza_dochod(conn: sqlite3.Connection):
     # Przychód 0, koszty 100 (jeden wpis kosztowy), remanent 0 -> 500.
     # Dochód bez korekty = -100. Korekta = +500 -> dochód = 400.

@@ -205,6 +205,8 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
     ("KursNbp", "waluta"): "EUR",
     ("KursNbp", "tabela"): "172/A/NBP/2026",
     ("DaneFaktury", "waluta"): "PLN",
+    # Usługa budowlana i usługa z art. 19a ust. 5 pkt 4 wykluczają się (`__post_init__`): fikcja ma jedną z nich.
+    ("DaneFaktury", "usluga_budowlana"): False,
     ("OssPozycja", "rodzaj"): "wsto",
     ("PozycjaRemanentu", "zbior"): "remanent",
     ("PozycjaRemanentu", "stawka_vat"): None,

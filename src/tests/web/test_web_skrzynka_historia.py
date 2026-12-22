@@ -157,10 +157,11 @@ def test_odczyt_skrzynki_i_historii_nie_zostawia_wpisu_w_dzienniku(klient, csrf_
 # --- historia -----------------------------------------------------------------
 
 
-def _wstaw_nieudana(baza) -> None:
+def _wstaw_nieudana(baza, command_id: str | None = None) -> None:
     baza.execute(
-        "INSERT INTO dziennik_zdarzen (operacja, encja, encja_id, dane_przed, dane_po, source, reason) "
-        "VALUES ('kpir.zaksieguj.nieudana', 'kpir_wpis', NULL, '{\"a\": 1}', '{\"blad\": \"zly NIP\"}', 'web', 'test nieudanej')"
+        "INSERT INTO dziennik_zdarzen (operacja, encja, encja_id, dane_przed, dane_po, source, reason, command_id) "
+        "VALUES ('kpir.zaksieguj.nieudana', 'kpir_wpis', NULL, '{\"a\": 1}', '{\"blad\": \"zly NIP\"}', 'web', 'test nieudanej', ?)",
+        (command_id,),
     )
     baza.commit()
 
@@ -235,7 +236,7 @@ def test_historia_stronicowanie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
 
 
 def test_historia_szczegoly_wpisu_rownaja_sie_adapterowi(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    _wstaw_nieudana(baza_ksiegowa)
+    _wstaw_nieudana(baza_ksiegowa, command_id="cmd-test-nieudanej")
     k = kontekst_testowy()
     strona = polecenia.pobierz_strone_historii(
         ustawienia.cfg, baza_ksiegowa, FiltrHistorii(operacja="kpir.zaksieguj.nieudana"), 1, kontekst=k
@@ -249,7 +250,10 @@ def test_historia_szczegoly_wpisu_rownaja_sie_adapterowi(klient, csrf_sesji, ust
     assert odp.status_code == 200
     tekst = tekst_widoczny(odp.text)
     assert f"{sam.operacja} — {sam.encja}" in tekst and "NIEUDANA" in tekst
-    assert sam.powod in tekst and sam.command_id in tekst or sam.command_id == ""
+    assert sam.powod == "test nieudanej"
+    assert sam.command_id == "cmd-test-nieudanej"
+    assert sam.powod in tekst
+    assert sam.command_id in tekst
     assert sam.dane_przed in tekst and sam.dane_po in tekst
     assert klient.get("/historia/999999").status_code == 404
     assert klient.get("/historia/abc").status_code == 422
