@@ -312,7 +312,7 @@ class WatekZdalny(WatekBazy):
 
     def odswiez_kopie(self) -> None:
         """Wołane z wątku UI: wkłada do kolejki pobranie kopii od nowa."""
-        self._kolejka.put(_OdswiezKopie())
+        self._wloz(_OdswiezKopie())
 
     def pobierz_plik(self, token: object, sciezka_serwera: str | Path) -> None:
         """Wołane z wątku UI: wkłada do kolejki pobranie pliku serwera
@@ -321,14 +321,14 @@ class WatekZdalny(WatekBazy):
         wyjątek)`. Plik jest pobierany za każdym razem od nowa: serwer
         generuje pod tą samą nazwą nową zawartość (QR z kwotą po wpłacie,
         PDF po dosłaniu), więc kopia z poprzedniego pobrania bywa nieaktualna."""
-        self._kolejka.put(_PobierzPlik(token, str(sciezka_serwera)))
+        self._wloz(_PobierzPlik(token, str(sciezka_serwera)))
 
     def sprawdz_stan_polecenia(self, token: object, command_id: str) -> None:
         """Wołane z wątku UI po `WynikNierozstrzygniety`: wkłada do kolejki
         pytanie serwera o stan polecenia o tym `command_id`. Wynik wraca
         sygnałem `stan_polecenia` albo `stan_polecenia_blad`. To odczyt:
         niczego nie wysyła ponownie."""
-        self._kolejka.put(_SprawdzStanPolecenia(token, command_id))
+        self._wloz(_SprawdzStanPolecenia(token, command_id))
 
     def katalog_podreczny_pliku(self, sciezka_serwera: str | Path) -> Path:
         """Katalog podręczny jednego pliku serwera: osobny dla każdej ścieżki

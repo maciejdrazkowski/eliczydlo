@@ -14,7 +14,7 @@ pasywa,A.IV,Pozostałe kapitały rezerwowe,802,Ma,-1,
 pasywa,A.V,Zysk (strata) z lat ubiegłych,820;860,obie,-1,
 pasywa,B.I,Rezerwy na zobowiązania,840,Ma,-1,
 pasywa,B.II,Zobowiązania długoterminowe,139,Ma,-1,
-pasywa,B.III,Zobowiązania krótkoterminowe,100;130;131;138;149;200;210;220;221;222;223;224;225;230;240;245;300,Ma,-1,
+pasywa,B.III,Zobowiązania krótkoterminowe,100;130;131;138;149;200;201;210;220;221;222;223;224;225;230;240;245;300,Ma,-1,
 pasywa,B.IV,Rozliczenia międzyokresowe,645,Ma,-1,
 rzis,A.I,Przychody netto ze sprzedaży,700;701,obie,-1,przychod
 rzis,B.I,Amortyzacja,400,obie,1,koszt

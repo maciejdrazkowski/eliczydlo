@@ -76,6 +76,7 @@ def test_pojazd_z_panelu_zaklada_ten_sam_wiersz_co_usluga(qtbot, tmp_path, pomos
     qtbot.addWidget(panel)
 
     panel._pojazd_faktura.setText(str(faktura))
+    panel._pojazd_numer.setText("WA00001")
     panel._pojazd_udzial.setCurrentIndex(panel._pojazd_udzial.findData(50))
     panel._przycisk_pojazd.click()
     qtbot.waitUntil(lambda: panel._wynik.text().startswith("Pojazd zapisany"), timeout=5000)
@@ -377,7 +378,7 @@ def test_terminy_vat26_pokazuje_termin_wpisanego_pojazdu(qtbot, tmp_path, pomost
         korekty_vat.wejscie_pojazdu(
             conn,
             faktura_zakupu_id=faktura,
-            udzial_procent=100,
+            numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
             ewidencja_przebiegu=True,
             przewoz_10_osob=False,
             srodek_trwaly=False,

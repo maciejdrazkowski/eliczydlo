@@ -83,7 +83,8 @@ Pozycja zerowa w obu kolumnach znika (art. 50 ust. 3). Brak roku
 poprzedniego liczy się przy tym jak zero.
 
 Wiersze „w tym" są częścią pozycji nadrzędnej, nie osobną pozycją: nie
-wchodzą do sumy i nie mają kont w pliku mapowania. Część emerytalną
+wchodzą do sumy. Ich konta są w `_wtym_dla`, nie w pliku mapowania (ta sama kwota,
+tylko z podziału konta). Część emerytalną
 konta 405 wskazuje polityka rachunkowości, bo to spółka wybiera
 analitykę składki; bez takiego wskazania przy kwocie na koncie 405
 sprawozdanie odmawia.
@@ -128,6 +129,11 @@ ZALACZNIKI_MAPOWANE: tuple[str, ...] = ("4", "5")
 #: o rachunkowości) i kredyty dłuższe. Konto wybiera jednostka, bo terminu spłaty nie ma w zapisach.
 KONTO_KREDYTY_KROTKOTERMINOWE = "138"
 KONTO_KREDYTY_DLUGOTERMINOWE = "139"
+#: Należności z tytułu dostaw i usług (B.II.A aktywów) i zobowiązania wobec dostawców (B.III.B pasywów).
+KONTO_NALEZNOSCI_DOSTAWY = "200"
+KONTO_ZOBOWIAZANIA_DOSTAWY = "210"
+#: Kasa, rachunki i środki w drodze (B.III aktywów): to, co zał. 5 nazywa środkami pieniężnymi.
+KONTA_SRODKI_PIENIEZNE = ("100", "130", "131", "149")
 
 #: Oznaczenie i tytuł pozycji wyniku netto w pasywach. Jedyna pozycja
 #: bilansu spoza pliku mapowania — uzasadnienie w nagłówku modułu.
@@ -141,6 +147,20 @@ KONTO_UBEZPIECZEN = "405"
 KONTO_WARTOSC_SPRZEDANYCH = "730"
 
 _ZERO = Decimal("0")
+#: Konta syntetyczne, których kwota ma wiersz „w tym”. Nowe konto wzorcowe mapowane jak
+#: jedno z nich zostałoby poza wierszem „w tym”, więc przypisanie odmawia (wskazuje analitykę).
+_KONTA_Z_WTYM: tuple[str, ...] = (
+    KONTO_UBEZPIECZEN,
+    KONTO_WARTOSC_SPRZEDANYCH,
+    KONTO_KREDYTY_KROTKOTERMINOWE,
+    KONTO_KREDYTY_DLUGOTERMINOWE,
+    KONTO_NALEZNOSCI_DOSTAWY,
+    KONTO_ZOBOWIAZANIA_DOSTAWY,
+    "010",
+    "070",
+    "080",
+    *KONTA_SRODKI_PIENIEZNE,
+)
 #: Końcówka oznaczenia wiersza, który jest częścią pozycji nadrzędnej.
 _W_TYM = " w tym"
 _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
@@ -239,7 +259,8 @@ class Sprawozdanie:
 
     @property
     def suma_aktywow(self) -> Decimal:
-        return sum((w.kwota for w in self.aktywa), start=_ZERO)
+        # Wiersz „w tym” jest częścią swojej pozycji, więc do sumy nie wchodzi drugi raz.
+        return sum((w.kwota for w in self.aktywa if not w.pozycja.endswith(_W_TYM)), start=_ZERO)
 
     @property
     def suma_pasywow(self) -> Decimal:
@@ -423,7 +444,7 @@ def przypisz_konto(conn: sqlite3.Connection, *, numer: str, jak: str) -> None:
                 f"Konto {numer} ma już pozycję w sprawozdaniu, bo należy do planu wzorcowego.",
                 kod="ksiegi.mapowanie_niepoprawne",
             )
-        if jak in (KONTO_UBEZPIECZEN, KONTO_WARTOSC_SPRZEDANYCH, KONTO_KREDYTY_KROTKOTERMINOWE):
+        if jak in _KONTA_Z_WTYM:
             raise KsiegiError(
                 f"Konto {jak} ma w sprawozdaniu osobny wiersz „w tym”, liczony z jego analityki. "
                 f"Zamiast nowego konta syntetycznego załóż analitykę „{jak}.<nazwa>”.",
@@ -477,13 +498,14 @@ class _SaldoKonta:
 @dataclass(frozen=True)
 class _WTym:
     """Wiersz „w tym": część kwoty pozycji nadrzędnej, po tej analityce
-    albo koncie, które ta część jest."""
+    albo koncie, które ta część jest. Konto syntetyczne obejmuje też swoją
+    analitykę; kilka kont to kilka składników (np. środki trwałe to 010 bez 070)."""
 
     czesc: CzescSprawozdania
     pozycja: str
     oznaczenie: str
     tytul: str
-    konto: str
+    konta: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -603,18 +625,67 @@ def _obejmuje(numer: str, konto: str) -> bool:
 def _wtym_dla(polityka_okresu: polityka.PolitykaRachunkowosci) -> tuple[_WTym, ...]:
     wynik = [
         _WTym(
+            czesc="aktywa",
+            pozycja="A.II",
+            oznaczenie="A.II.1 w tym",
+            tytul="– środki trwałe",
+            konta=("010", "070"),
+        ),
+        _WTym(
+            czesc="aktywa",
+            pozycja="A.II",
+            oznaczenie="A.II.2 w tym",
+            tytul="– środki trwałe w budowie",
+            konta=("080",),
+        ),
+        _WTym(
+            czesc="aktywa",
+            pozycja="B.II",
+            oznaczenie="B.II.A w tym",
+            tytul="a) z tytułu dostaw i usług",
+            konta=(KONTO_NALEZNOSCI_DOSTAWY,),
+        ),
+        _WTym(
+            czesc="aktywa",
+            pozycja="B.III",
+            oznaczenie="B.III.A w tym",
+            tytul="a) krótkoterminowe aktywa finansowe",
+            konta=KONTA_SRODKI_PIENIEZNE,
+        ),
+        _WTym(
+            czesc="aktywa",
+            pozycja="B.III",
+            oznaczenie="B.III.A.1 w tym",
+            tytul="– środki pieniężne w kasie i na rachunkach",
+            konta=KONTA_SRODKI_PIENIEZNE,
+        ),
+        _WTym(
+            czesc="pasywa",
+            pozycja="B.II",
+            oznaczenie="B.II w tym",
+            tytul="w tym: z tytułu kredytów i pożyczek",
+            konta=(KONTO_KREDYTY_DLUGOTERMINOWE,),
+        ),
+        _WTym(
             czesc="pasywa",
             pozycja="B.III",
             oznaczenie="B.III w tym",
             tytul="w tym: z tytułu kredytów i pożyczek",
-            konto=KONTO_KREDYTY_KROTKOTERMINOWE,
+            konta=(KONTO_KREDYTY_KROTKOTERMINOWE,),
+        ),
+        _WTym(
+            czesc="pasywa",
+            pozycja="B.III",
+            oznaczenie="B.III.B w tym",
+            tytul="b) z tytułu dostaw i usług",
+            konta=(KONTO_ZOBOWIAZANIA_DOSTAWY,),
         ),
         _WTym(
             czesc="rzis",
             pozycja="B.VI",
             oznaczenie="B.VI w tym",
             tytul="w tym: wartość sprzedanych towarów",
-            konto=KONTO_WARTOSC_SPRZEDANYCH,
+            konta=(KONTO_WARTOSC_SPRZEDANYCH,),
         ),
     ]
     if polityka_okresu.konto_emerytalne is not None:
@@ -625,7 +696,7 @@ def _wtym_dla(polityka_okresu: polityka.PolitykaRachunkowosci) -> tuple[_WTym, .
                 pozycja="B.V",
                 oznaczenie="B.V w tym",
                 tytul="w tym: emerytalne",
-                konto=polityka_okresu.konto_emerytalne,
+                konta=(polityka_okresu.konto_emerytalne,),
             ),
         )
     return tuple(wynik)
@@ -691,8 +762,21 @@ def _kolumna(
             else:
                 koszty_groszy += regula.znak * wartosc
         for w in wtym:
-            if (w.czesc, w.pozycja) == klucz and _obejmuje(saldo.numer, w.konto):
+            if (w.czesc, w.pozycja) == klucz and any(_obejmuje(saldo.numer, k) for k in w.konta):
                 w_tym[w.oznaczenie] = w_tym.get(w.oznaczenie, 0) + regula.znak * wartosc
+
+    # Składka emerytalna jest w „w tym” tylko z analityki z polityki. Gdy B.V ma kwotę, a tej
+    # analityki nie ma, program nie pokazuje zera: odmawia (program nie zgaduje podziału).
+    if polityka_okresu.konto_emerytalne is not None:
+        b_v = pozycje.get(("rzis", "B.V"), 0)
+        if b_v != 0 and w_tym.get("B.V w tym", 0) == 0:
+            raise KsiegiError(
+                f"Pozycja B.V (ubezpieczenia społeczne) ma kwotę {z_groszy(b_v)}, a na analityce "
+                f"emerytalnej {polityka_okresu.konto_emerytalne} nie ma nic. Wiersz „w tym: emerytalne” "
+                "nie może wyjść zerowy, gdy składka leży na 405 bez analityki. Składki listy płac "
+                "zaksięgowane przed tą zmianą przeksięguj z 405 na analitykę z polityki.",
+                kod="ksiegi.sprawozdanie_niepelne",
+            )
 
     return _Kolumna(
         pozycje=pozycje,
@@ -791,6 +875,30 @@ def _bez_zer(wiersze: list[WierszSprawozdania]) -> tuple[WierszSprawozdania, ...
     )
 
 
+def _wymagaj_wyniku_poprzedniego_zamknietego(
+    conn: sqlite3.Connection, poprzedni: OkresObrotowy, *, reguly: tuple[ReguleMapowania, ...]
+) -> None:
+    """Okres wcześniejszy bez pieczęci nie ma wyniku przeksięgowanego na 860. Bilans okresu
+    następnego wtedy nie wykazuje tego wyniku i nie domyka się o jego kwotę, więc program
+    odmawia zamiast wydać bilans, który wygląda na uszkodzony."""
+    wynik = _kolumna(
+        conn,
+        okres=poprzedni,
+        koniec=poprzedni.data_do,
+        reguly=reguly,
+        polityka_okresu=_polityka_sprawozdania(conn, poprzedni.data_do),
+    ).wynik_netto
+    if wynik == 0:
+        return
+    raise KsiegiError(
+        f"Wynik okresu „{poprzedni.nazwa}” ({wynik} zł) nie jest jeszcze przeniesiony "
+        "na konto 860, bo ten okres nie jest zamknięty. Bilans okresu następnego bez tego wyniku "
+        "nie domyka się o tę kwotę, więc sprawozdania nie wydaję. Zamknij poprzedni okres "
+        f"(`ksiegi zamknij --okres {poprzedni.id}`), a potem sporządź sprawozdanie.",
+        kod="ksiegi.poprzedni_okres_niezamkniety",
+    )
+
+
 def sporzadz(
     conn: sqlite3.Connection,
     *,
@@ -816,6 +924,9 @@ def sporzadz(
         )
     polityka_okresu = _polityka_sprawozdania(conn, koniec)
     reguly = _z_kontami_jednostki(conn, wczytaj_mapowanie(sciezka_mapowania))
+    poprzedni = okres_dla_daty(conn, okres.data_od - timedelta(days=1))
+    if poprzedni is not None and not zamkniecie.czy_zamkniety(conn, poprzedni.id):
+        _wymagaj_wyniku_poprzedniego_zamknietego(conn, poprzedni, reguly=reguly)
     biezaca = _kolumna(
         conn,
         okres=okres,
@@ -827,7 +938,7 @@ def sporzadz(
     okres_poprzedni: OkresObrotowy | None = None
     poprzednia: _Kolumna | None = None
     if koniec == okres.data_do:
-        okres_poprzedni = okres_dla_daty(conn, okres.data_od - timedelta(days=1))
+        okres_poprzedni = poprzedni
     polityka_poprzednia: polityka.PolitykaRachunkowosci | None = None
     if okres_poprzedni is not None:
         polityka_poprzednia = _polityka_sprawozdania(conn, okres_poprzedni.data_do)
@@ -957,7 +1068,7 @@ class Progi:
     zatrudnienie: Decimal
 
 
-KategoriaJednostki = Literal["mikro", "mala", "inna"]
+KategoriaJednostki = Literal["mikro", "mala", "inna", "nieustalona"]
 
 _POZYCJA_PRZYCHODOW_NETTO = "A.I"
 
@@ -971,7 +1082,9 @@ def aktywa_i_przychody(sprawozdanie: Sprawozdanie, *, poprzedni: bool) -> tuple[
         wartosc = w.kwota_poprzedni if poprzedni else w.kwota
         return _ZERO if wartosc is None else wartosc
 
-    aktywa = sum((kwota(w) for w in sprawozdanie.aktywa), start=_ZERO)
+    aktywa = sum(
+        (kwota(w) for w in sprawozdanie.aktywa if not w.pozycja.endswith(_W_TYM)), start=_ZERO
+    )
     przychody = sum(
         (kwota(w) for w in sprawozdanie.rzis if w.pozycja == _POZYCJA_PRZYCHODOW_NETTO),
         start=_ZERO,
@@ -997,6 +1110,19 @@ def spelnienia(dane: DaneProgow, progi: Progi) -> int:
     )
 
 
+def _status_progu(lata: tuple[DaneProgow, ...], progi: Progi) -> Literal["spelnia", "traci", "mieszany"]:
+    """Status z progu. Utrzymany, gdy w każdym roku przekroczono najwyżej jedną wielkość;
+    utracony tylko wtedy, gdy w KAŻDYM roku przekroczono co najmniej dwie. Wynik mieszany
+    (w jednym roku tak, w drugim nie) nie mówi, czy status się utrzymał: zależy od roku
+    wcześniejszego, którego program nie ma w danych."""
+    przekroczone = [przekroczenia(d, progi) >= 2 for d in lata]
+    if not any(przekroczone):
+        return "spelnia"
+    if all(przekroczone):
+        return "traci"
+    return "mieszany"
+
+
 def kategoria_jednostki(
     biezacy: DaneProgow,
     poprzedni: DaneProgow | None,
@@ -1004,15 +1130,22 @@ def kategoria_jednostki(
     mikro: Progi,
     mala: Progi,
 ) -> KategoriaJednostki:
-    """Status z art. 3 ust. 1 pkt 1a i 1b: jednostka mikro (odpowiednio mała),
-    jeżeli w roku bieżącym ORAZ w poprzedzającym nie przekroczyła co najmniej
-    dwóch z trzech wielkości. Jednostka rozpoczynająca działalność (brak roku
+    """Status z art. 3 ust. 1 pkt 1a i 1b. Jednostka traci status mikro (odpowiednio małej),
+    gdy w roku bieżącym ORAZ w poprzedzającym przekroczyła co najmniej dwie z trzech wielkości.
+    Gdy tylko jeden z tych lat przekracza, wynik to „nieustalona”: program nie zna statusu
+    z roku wcześniejszego i nie zgaduje. Jednostka rozpoczynająca działalność (brak roku
     poprzedniego) ocenia się tylko według roku, w którym ją rozpoczęła."""
     lata = (biezacy,) if poprzedni is None else (biezacy, poprzedni)
-    if all(przekroczenia(d, mikro) <= 1 for d in lata):
+    st_mikro = _status_progu(lata, mikro)
+    if st_mikro == "spelnia":
         return "mikro"
-    if all(przekroczenia(d, mala) <= 1 for d in lata):
+    if st_mikro == "mieszany":
+        return "nieustalona"
+    st_mala = _status_progu(lata, mala)
+    if st_mala == "spelnia":
         return "mala"
+    if st_mala == "mieszany":
+        return "nieustalona"
     return "inna"
 
 
