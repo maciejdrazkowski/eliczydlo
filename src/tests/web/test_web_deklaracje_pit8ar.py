@@ -153,9 +153,9 @@ def test_powtorka_pobrania_pit8ar_z_tym_samym_tokenem_oddaje_plik_z_nowymi_kwota
 
     assert pierwszy.status_code == 200, pierwszy.text
     assert drugi.status_code == 200, drugi.text
-    assert _pola(pierwszy.content)[168] == "190"
-    assert _pola(drugi.content)[168] == "190"  # wiersz 14, marzec
-    assert _pola(drugi.content)[169] == "95"  # wiersz 14, kwiecień
+    assert _pola(pierwszy.content)[168] == "190.00"
+    assert _pola(drugi.content)[168] == "190.00"  # wiersz 14, marzec
+    assert _pola(drugi.content)[169] == "95.00"  # wiersz 14, kwiecień
     assert drugi.content != pierwszy.content
     assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(2,)]
     assert liczba_dziennika(ustawienia, "pit8ar_zapisany") == 2

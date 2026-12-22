@@ -165,7 +165,7 @@ def test_zapisz_i_usun_wplate_tez_wracaja_do_zycia(ekran, okno_z_powloka, okna):
     przygotowania (wybór rodzaju wpłaty / zaznaczony wiersz) zanim
     kliknięcie w ogóle coś zleci."""
     ekran._pokaz_ewidencje_wplat(
-        type("D", (), {"rodzaje": (("zaliczka_pit", "Zaliczka PIT"),), "pozycje": ()})()
+        type("D", (), {"rodzaje": (("zaliczka_pit", "Zaliczka PIT"),), "pozycje": (), "okresy": ()})()
     )
     ekran._pole_kwota_wplaty.setText("100,00")
     ekran._przycisk_zapisz_wplate.click()

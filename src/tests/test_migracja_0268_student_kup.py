@@ -17,10 +17,14 @@ from eliczydlo.core import db
 
 
 def _katalog_do_0267(tmp_path):
-    katalog = tmp_path / "migracje_do_0267"
+    return _katalog_przed(tmp_path, "0268")
+
+
+def _katalog_przed(tmp_path, numer):
+    katalog = tmp_path / f"migracje_przed_{numer}"
     katalog.mkdir()
     for plik in db.dostepne_migracje():
-        if plik.stem < "0268":
+        if plik.stem < numer:
             shutil.copy(plik, katalog / plik.name)
     return katalog
 
@@ -113,7 +117,7 @@ def test_przebudowa_zachowuje_wszystkie_wiersze_i_kolumny(baza, tmp_path):
     ).fetchall()
     assert len(przed) == 5
 
-    assert db.migruj(baza) == ["0268_student_bez_tytulu_kup_pomniejszenie"]
+    assert db.migruj(baza, katalog=_katalog_przed(tmp_path, "0269")) == ["0268_student_bez_tytulu_kup_pomniejszenie"]
 
     # Ta sama lista kolumn: przebudowa nie gubi żadnej (ppk_rezygnacja zgubiła 0149 i przywróciła 0156).
     assert _kolumny(baza) == kolumny
