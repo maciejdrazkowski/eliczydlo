@@ -14,7 +14,7 @@ def _cfg() -> SimpleNamespace:
 
 
 def _podstaw_stan(monkeypatch, wygasa: str) -> None:
-    stan = SimpleNamespace(certyfikat_srodowisko="test", certyfikat_wygasa_tekst=wygasa)
+    stan = SimpleNamespace(certyfikat_srodowisko="test", certyfikat_wygasa_tekst=wygasa, offline_wygasa_tekst="")
     monkeypatch.setattr(skrzynka.uslugi_diagnostyka, "stan_sekretow", lambda cfg, srodowisko: stan)
 
 
