@@ -9,6 +9,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Księgi spółki: kontrahent z kropką albo literą w NIP-ie (np. `CHE-123.456.789`) dostaje konto `200.CHE123456789`, więc faktura przechodzi dekretację i rejestr VAT. Wpłata z wyciągu domyka rozrachunek na koncie, na którym ten rozrachunek powstał, także gdy konto założono przed zmianą (same cyfry); konta z dawnym kluczem nie są przenumerowywane. Pozabilansowe konto o numerze z pliku sprawozdania (np. 246) nie blokuje bilansu.
 - Statusy VAT firm spółek: pole „wybierz” jest pierwsze, a poprawka wpisu nie zapisuje się bez wybranego statusu. Po zapisie i po zmianie firmy pola poprawki są puste.
 - Wspólnik spółki: odpowiedź o chorobowej nie ma domyślnej pozycji, usunięcie okresu wymaga potwierdzenia, a wybór okresu wypełnia jego daty w poprawce.
 - VAT RR: zmiana rolnika pokazuje zapisany rachunek i pusty zapis go nie kasuje. Usunięcie wymaga osobnego zaznaczenia.
