@@ -18,6 +18,10 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.odtworz import buduj_fa3, odtworz_z_bazy
+from eliczydlo.ksiegi import dziennik, osoba, plan_kont
+from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import rozrachunki as rozr
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import wezwania
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -243,6 +247,67 @@ def test_przygotuj_odmawia_gdy_zaplata_jest_poza_wyciagiem(conn, cfg, tmp_path):
     assert blad.value.kod == "wezwanie.oplacona"
 
 
+def test_przygotuj_odmawia_gdy_zaplata_rozliczona_w_ksiegach_spolki(conn, cfg, tmp_path):
+    """Spółka: faktura zadekretowana, a zapłata gotówką rozliczona w księgach (rozliczenie_rozrachunku).
+    Nie ma wiersza w wyciągu ani metody kasowej, więc tylko ta gałąź UNION odmawia. Ręcznie: faktura
+    1000,00 zł, zapłata 1000,00 zł gotówką, rozrachunek zdjęty do zera. Wezwanie na 1000,00 zł byłoby nieprawdziwe."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, kwota_brutto, sciezka, "
+        "zrodlo, encja_typ, encja_id) VALUES ('faktura_sprzedazy', 'FV/2026/7/1', '1111111111', '2026-06-10', "
+        "'1000.00', 'faktury/FV_2026_7_1.xml', 'wystawienie', 'faktura_sprzedazy', ?)",
+        (faktura_id,),
+    )
+    conn.commit()
+    plan_kont.zasiej_plan_kont(conn, obowiazuje_od=date(2026, 1, 1))
+    ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
+    konto = rozr.zapewnij_konto_rozrachunkowe(
+        conn, nip="1111111111", obowiazuje_od=date(2026, 1, 1), konto_syntetyczne="200"
+    )
+    dokument_id = conn.execute(
+        "SELECT id FROM dokument WHERE encja_typ = 'faktura_sprzedazy' AND encja_id = ?", (faktura_id,)
+    ).fetchone()[0]
+    sprzedaz_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2026, 6, 10),
+        data_zaksiegowania=date(2026, 6, 10),
+        opis="Sprzedaż FV/2026/7/1",
+        pozycje=[
+            PozycjaDekretu(konto, "Wn", Decimal("1000.00")),
+            PozycjaDekretu("700", "Ma", Decimal("1000.00")),
+        ],
+        dokument_id=dokument_id,
+    )
+    zapis_faktury = conn.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?", (sprzedaz_id, konto)
+    ).fetchone()[0]
+    rozrachunek_id = rozr.otworz_rozrachunek(conn, zapis_id=zapis_faktury, termin=TERMIN)
+    wplata_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2026, 6, 30),
+        data_zaksiegowania=date(2026, 6, 30),
+        opis="Zapłata gotówką",
+        pozycje=[
+            PozycjaDekretu("100", "Wn", Decimal("1000.00")),
+            PozycjaDekretu(konto, "Ma", Decimal("1000.00")),
+        ],
+    )
+    zapis_wplaty = conn.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?", (wplata_id, konto)
+    ).fetchone()[0]
+    rozr.rozlicz(conn, rozrachunek_id=rozrachunek_id, zapis_id=zapis_wplaty)
+    conn.commit()
+
+    with pytest.raises(FakturyError) as blad:
+        wezwania.przygotuj(cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy())
+    assert blad.value.kod == "wezwanie.oplacona"
+
+    with pytest.raises(FakturyError) as blad_wystaw:
+        _wystaw(cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN, kontekst=kontekst_testowy())
+    assert blad_wystaw.value.kod == "wezwanie.oplacona"
+
+
 def test_przygotuj_odmawia_bez_terminu_w_dokumencie(conn, cfg, tmp_path):
     faktura_id = _zasiej_fakture(conn, tmp_path, z_terminem=False)
 
@@ -265,15 +330,8 @@ def test_rachunek_z_faktury_a_bez_niej_z_kartoteki(conn, cfg, tmp_path):
     """Snapshot faktury wygrywa z kartoteką; faktura bez zapisanego
     rachunku bierze rachunek domyślny z kartoteki (wezwanie jest nowym
     dokumentem wierzyciela, nie przedrukiem)."""
-    z_faktury = _zasiej_fakture(conn, tmp_path, iban="PL11111111111111111111111111")
-    propozycja = wezwania.przygotuj(
-        cfg, conn, z_faktury, NA_DZIEN, kontekst=kontekst_testowy()
-    )
-    assert propozycja.rachunek == "PL11111111111111111111111111"
-
-    z_kartoteki = _zasiej_fakture(
-        conn, tmp_path, numer="FV/2026/7/2", iban=None
-    )
+    # Rachunek domyślny w kartotece istnieje już przed pierwszym `przygotuj`: test sprawdza pierwszeństwo
+    # snapshotu nad kartoteką, a nie samo to, że kartoteka jest pusta.
     conn.execute(
         """
         INSERT INTO rachunek_bankowy (
@@ -285,6 +343,15 @@ def test_rachunek_z_faktury_a_bez_niej_z_kartoteki(conn, cfg, tmp_path):
         (NIP_TESTOWY,),
     )
     conn.commit()
+    z_faktury = _zasiej_fakture(conn, tmp_path, iban="PL11111111111111111111111111")
+    propozycja = wezwania.przygotuj(
+        cfg, conn, z_faktury, NA_DZIEN, kontekst=kontekst_testowy()
+    )
+    assert propozycja.rachunek == "PL11111111111111111111111111"
+
+    z_kartoteki = _zasiej_fakture(
+        conn, tmp_path, numer="FV/2026/7/2", iban=None
+    )
     propozycja2 = wezwania.przygotuj(
         cfg, conn, z_kartoteki, NA_DZIEN, kontekst=kontekst_testowy()
     )
