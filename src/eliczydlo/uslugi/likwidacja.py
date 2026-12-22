@@ -276,8 +276,8 @@ def otworz(
     nie zamyka: przeksięgowanie wyniku i pieczęć to osobne polecenie `ksiegi zamknij`.
 
     `koniec_roku_tekst` (RRRR-MM-DD) jest potrzebny tylko wtedy, gdy zapisy nie wskazują, kiedy zaczyna się
-    przyjęty rok obrotowy; bez niego takie otwarcie jest odmową. Data nie może być późniejsza niż `dzis` (bez niego dzisiejsza). Odmowy przychodzą
-    przed jakimkolwiek zapisem, a cała operacja idzie w jednej transakcji."""
+    przyjęty rok obrotowy; bez niego takie otwarcie jest odmową. Data nie może być późniejsza niż `dzis`
+    (bez niego dzisiejsza). Odmowy przychodzą przed jakimkolwiek zapisem, a cała operacja idzie w jednej transakcji."""
     _wymagaj_spolki(cfg)
     data = _parsuj_date(data_tekst)
     koniec_roku = None
