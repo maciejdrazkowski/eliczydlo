@@ -81,7 +81,7 @@ SELECT r.faktura_sprzedazy_id, r.okres, r.dowod_sprzedazy, r.k_21, r.k_12,
        f.koryguje_fakture_id
 FROM rejestr_vat_sprzedaz r
 JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id
-WHERE r.k_21 IS NOT NULL OR r.k_12 IS NOT NULL
+WHERE (r.k_21 IS NOT NULL OR r.k_12 IS NOT NULL) AND (f.status IS NULL OR f.status <> 'odrzucona')
 ORDER BY r.id
 """
 

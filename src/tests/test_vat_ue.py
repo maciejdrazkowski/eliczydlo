@@ -482,3 +482,14 @@ def test_plik_i_wpis_informacji_opisuja_ten_sam_stan(cfg_i_baza):
     ).fetchone()[0]
     assert suma_w_bazie == 9001
     assert sum(kwota for _klucz, kwota in wynik.stan) == 9001
+
+
+def test_odrzucona_w_dosylce_wdt_nie_wchodzi_do_informacji_vat_ue(cfg_i_baza):
+    # WDT 1000 zł z dowodem wywozu w okresie 2026-09. KSeF odrzuca fakturę w dosyłce, więc status to 'odrzucona',
+    # a wiersz rejestru zostaje do zastępczej. Ręcznie: informacja za wrzesień nie może wykazać 1000 zł.
+    _cfg, conn = cfg_i_baza
+    faktura_id = _faktura(conn, 9, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'odrzucona' WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    assert vat_dane.zbierz(conn, _OKRES).pozycje == {}
