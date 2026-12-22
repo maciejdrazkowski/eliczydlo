@@ -1052,7 +1052,7 @@ class EkranSkrzynka(QWidget):
             self,
             "Zapis zdarzenia podmiotu",
             f"Zapisać zdarzenie „{self._zdarzenie_rodzaj.currentText()}” z datą {data.isoformat()}? "
-            "Z tego okna nie da się go cofnąć.",
+            "Datę da się potem wycofać: „Pokaż zapisane daty”, a następnie „Wycofaj wybraną datę”.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )

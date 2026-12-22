@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Skrzynka: pytanie przed zapisem zdarzenia podmiotu mówi, jak wycofać datę (przyciski „Pokaż zapisane daty” i „Wycofaj wybraną datę”), zamiast twierdzić, że z okna się jej nie cofnie.
 - Skrzynka: po „Pokaż zapisane daty” napis nad tabelą dalej opisuje bieżącą skrzynkę, a nie zostaje na „Ładowanie…”.
 - Etykieta adresu usługodawcy na formularzu zakupu zagranicznego mówi, że bez adresu JPK odmawia wiersza przy imporcie usług, a przy dostawie z art. 17 adres idzie do faktury.
 - Szczegóły faktury zakupu pokazują „Nie”, a nie „Tak”, dla reguły bez środka trwałego. Wcześniej zaznaczenie zamieniało napis „nie” na prawdę, więc wiersz idzie do K_40/K_41 zamiast K_42/K_43.

@@ -760,6 +760,31 @@ def test_blad_odczytu_zapisanych_dat_wraca_do_zdania_skrzynki(
     assert ekran._zdanie_stanu.text() == zdanie
 
 
+def test_pytanie_przed_zapisem_zdarzenia_mowi_jak_wycofac_date(qtbot, watek_gotowy, monkeypatch):
+    """Pytanie przed zapisem nie twierdzi, że z okna nie da się cofnąć daty: ta sama sekcja ma „Wycofaj wybraną datę”.
+
+    MUTACJA-DOWÓD: przywrócenie zdania „Z tego okna nie da się go cofnąć.” czerwieni asercję o tekście."""
+    from PySide6.QtCore import QDate
+
+    cfg, watek, _ = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    pytania: list[str] = []
+
+    def _nie(_rodzic, _tytul, tekst, *_a, **_k):
+        pytania.append(tekst)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(QMessageBox, "question", _nie)
+    ekran._zdarzenie_rodzaj.setCurrentIndex(1)
+    ekran._zdarzenie_data.setDate(QDate(2027, 7, 1))
+    ekran._zapisz_zdarzenie()
+
+    assert len(pytania) == 1
+    assert "nie da się" not in pytania[0]
+    assert "Wycofaj wybraną datę" in pytania[0]
+
+
 # --- prowadzenie do ekranu naprawy --------------------------------------
 
 
