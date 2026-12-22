@@ -1810,8 +1810,8 @@ class Zaliczka:
     #: Tylko informacja dla człowieka: taki miesiąc nie zmienia dochodu, dopóki nie zostanie
     #: zaksięgowany.
     miesiace_do_zaksiegowania: tuple[str, ...] = ()
-    #: Podatek narastająco do końca miesiąca poprzedzającego `miesiac` w tym okresie, `0` w pierwszym
-    #: miesiącu okresu. Potrzebny tylko do `naleznosc_za_miesiac`.
+    #: Podatek narastająco do końca poprzedniej zaliczki tego okresu (miesiąca przy zaliczkach miesięcznych,
+    #: końca kwartału przy kwartalnych), `0` przed pierwszą zaliczką okresu. Potrzebny tylko do `naleznosc_za_miesiac`.
     podatek_narastajaco_poprzedni: Decimal = Decimal("0")
 
     @property
@@ -1891,16 +1891,16 @@ def _wymagaj_okresu_wplat_na_granicy(
         )
 
 
-def _podatek_narastajaco_przed_miesiacem(
-    conn: sqlite3.Connection, *, okres: OkresObrotowy, miesiac: str, stawka: Decimal
+def _podatek_narastajaco_do_miesiaca(
+    conn: sqlite3.Connection, *, okres: OkresObrotowy, miesiac: str | None, stawka: Decimal
 ) -> Decimal:
-    """Podatek narastająco do końca miesiąca poprzedzającego `miesiac` w tym samym okresie. W pierwszym
-    miesiącu okresu zero: narastanie zaczyna się od początku okresu, więc nie ma czego odejmować."""
-    if _rrrr_mm(okres.data_od) == miesiac:
+    """Podatek narastająco do końca `miesiac` w tym samym okresie. `None`, gdy przed bieżącą zaliczką nie ma
+    wcześniejszego miesiąca zaliczkowego: narastanie zaczyna się od początku okresu, więc zero."""
+    if miesiac is None:
         return Decimal("0")
     rok, mies = int(miesiac[:4]), int(miesiac[5:7])
-    poprzedni = _ostatni_dzien_miesiaca(rok - 1, 12) if mies == 1 else _ostatni_dzien_miesiaca(rok, mies - 1)
-    dochod = dochod_podatkowy(conn, okres=okres, na_dzien=poprzedni)
+    koniec = _ostatni_dzien_miesiaca(rok, mies)
+    dochod = dochod_podatkowy(conn, okres=okres, na_dzien=koniec)
     dochod.sprawdz()
     return podatek(podstawa_opodatkowania(dochod.dochod), stawka=stawka)
 
@@ -1911,6 +1911,7 @@ def zaliczka(
     okres: OkresObrotowy,
     miesiac: str,
     poczatek_dzialalnosci: date | None,
+    poprzedni_miesiac: str | None,
 ) -> Zaliczka:
     """Zaliczka CIT narastająco za miesiące od początku okresu do
     `miesiac` ('YYYY-MM') włącznie.
@@ -1952,8 +1953,8 @@ def zaliczka(
         podatek_narastajaco=podatek(
             podstawa_opodatkowania(dochod.dochod), stawka=stawka
         ),
-        podatek_narastajaco_poprzedni=_podatek_narastajaco_przed_miesiacem(
-            conn, okres=okres, miesiac=miesiac, stawka=stawka
+        podatek_narastajaco_poprzedni=_podatek_narastajaco_do_miesiaca(
+            conn, okres=okres, miesiac=poprzedni_miesiac, stawka=stawka
         ),
         zaplacono=wplaty.suma_zaplacona_za_okresy_do(
             conn,

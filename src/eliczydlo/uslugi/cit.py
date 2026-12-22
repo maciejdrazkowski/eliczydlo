@@ -1130,11 +1130,15 @@ def zaliczka(
 ) -> Zaliczka:
     """Zaliczka CIT narastająco do wskazanego miesiąca włącznie."""
     okres = ksiegi_model.okres_po_id(conn, okres_id)
+    # Od podatku narastająco odejmuje się podatek do końca poprzedniej zaliczki okresu: poprzedniego miesiąca
+    # przy zaliczkach miesięcznych, a przy kwartalnych końca poprzedniego kwartału (art. 25 ust. 1a i 1c).
+    poprzednie = [m for m in miesiace_zaliczek(cfg, conn, okres_id=okres_id) if m < miesiac]
     return podatki_cit.zaliczka(
         conn,
         okres=okres,
         miesiac=miesiac,
         poczatek_dzialalnosci=zdarzenia_podmiotu.poczatek_spolki(cfg, conn),
+        poprzedni_miesiac=poprzednie[-1] if poprzednie else None,
     )
 
 

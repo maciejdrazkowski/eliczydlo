@@ -350,7 +350,9 @@ def test_zaliczka_limit_nie_skaluje_sie_do_dlugosci_okresu(spolka):
     _dopisz_przychod(conn, date(2027, 3, 15), Decimal("5000000"))
     okres = dataclasses.replace(ksiegi_model.okres_po_id(conn, okres_id), data_do=date(2027, 6, 30))
 
-    zaliczka = podatki_cit.zaliczka(conn, okres=okres, miesiac="2027-03", poczatek_dzialalnosci=date(2027, 1, 1))
+    zaliczka = podatki_cit.zaliczka(
+        conn, okres=okres, miesiac="2027-03", poczatek_dzialalnosci=date(2027, 1, 1), poprzedni_miesiac="2027-02"
+    )
     assert zaliczka.stawka == Decimal("0.09")
 
     karta = podatki_cit.profil(conn, date(2027, 6, 30))
@@ -473,16 +475,61 @@ def test_zwolnienie_z_zaliczek_czyta_odpowiedz_pod_rokiem_konca_okresu(spolka):
     )
     conn.execute("INSERT INTO cit8_odpowiedz (rok, pole, wartosc) VALUES (2027, 'P_26_korzysta', '1')")
     zaliczka = podatki_cit.zaliczka(
-        conn, okres=okres, miesiac="2027-03", poczatek_dzialalnosci=date(2026, 7, 1)
+        conn,
+        okres=okres,
+        miesiac="2027-03",
+        poczatek_dzialalnosci=date(2026, 7, 1),
+        poprzedni_miesiac="2027-02",
     )
     assert zaliczka.zwolniona_z_zaliczek is True
 
     conn.execute("DELETE FROM cit8_odpowiedz")
     conn.execute("INSERT INTO cit8_odpowiedz (rok, pole, wartosc) VALUES (2026, 'P_26_korzysta', '1')")
     zaliczka = podatki_cit.zaliczka(
-        conn, okres=okres, miesiac="2027-03", poczatek_dzialalnosci=date(2026, 7, 1)
+        conn,
+        okres=okres,
+        miesiac="2027-03",
+        poczatek_dzialalnosci=date(2026, 7, 1),
+        poprzedni_miesiac="2027-02",
     )
     assert zaliczka.zwolniona_z_zaliczek is False
+
+
+def test_zaliczka_kwartalna_odejmuje_podatek_do_konca_poprzedniego_kwartalu(spolka, monkeypatch):
+    """Spółka na zaliczkach kwartalnych (art. 25 ust. 1c). Dochód narastająco na koniec miesiąca: styczeń 10 000 zł,
+    luty 20 000 zł, marzec 30 000 zł, kwiecień 40 000 zł, maj 50 000 zł, czerwiec 60 000 zł. Podatek 9 % narastająco
+    z każdego końca miesiąca: 900, 1800, 2700, 3600, 4500 i 5400 zł (ręcznie: 9 % z tych kwot).
+    Zaliczka za marzec to 2700 zł − 0 zł, bo to pierwszy kwartał. Zaliczka za czerwiec to 5400 zł − 2700 zł
+    (koniec marca, poprzedniego kwartału), a nie 5400 zł − 4500 zł (koniec maja, poprzedniego miesiąca).
+    Dochód podstawiany przez `dochod_podatkowy`, bo test sprawdza odejmowanie, a nie rachunek dochodu."""
+    cfg, conn, okres_id, _ = spolka
+    conn.execute("UPDATE profil_cit SET czestotliwosc_zaliczek = 'kwartalna' WHERE obowiazuje_do IS NULL")
+    conn.commit()
+    dochod_narastajaco = {
+        date(2027, 1, 31): Decimal("10000"),
+        date(2027, 2, 28): Decimal("20000"),
+        date(2027, 3, 31): Decimal("30000"),
+        date(2027, 4, 30): Decimal("40000"),
+        date(2027, 5, 31): Decimal("50000"),
+        date(2027, 6, 30): Decimal("60000"),
+    }
+
+    class _Dochod:
+        def __init__(self, dochod: Decimal) -> None:
+            self.dochod = dochod
+
+        def sprawdz(self) -> None:
+            return None
+
+    monkeypatch.setattr(
+        podatki_cit,
+        "dochod_podatkowy",
+        lambda conn, *, okres, na_dzien: _Dochod(dochod_narastajaco[na_dzien]),
+    )
+    marzec = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
+    assert marzec.naleznosc_za_miesiac == Decimal("2700")
+    czerwiec = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-06")
+    assert czerwiec.naleznosc_za_miesiac == Decimal("2700")
 
 
 def test_pozostaly_nie_dostaje_zaliczek_kwartalnych(spolka):
