@@ -370,9 +370,6 @@ def niezaksiegowane(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Faktura
 
     Status `robocza` jest tu POZA zakresem celowo: szkic bez wysyłki to
     tryb 1 i 3 (`ksef proby`, `ksef rozstrzygnij`), nie ten."""
-    # Import leniwy: `uslugi.ksiegi_dokumenty` (przez predykat) importuje ten moduł.
-    from eliczydlo.uslugi import zamkniecie_okresu
-
     poprzednie_row_factory = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
@@ -385,6 +382,9 @@ def niezaksiegowane(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Faktura
 def _faktury_z_wierszy(
     cfg: Konfiguracja, conn: sqlite3.Connection, wiersze: list[sqlite3.Row]
 ) -> list[FakturaNiezaksiegowana]:
+    # Import leniwy: `uslugi.ksiegi_dokumenty` (przez predykat) importuje ten moduł.
+    from eliczydlo.uslugi import zamkniecie_okresu
+
     wynik = []
     for w in wiersze:
         # `faktura_sprzedazy.data_wystawienia` jest NULLowalna (migracja 0004,
