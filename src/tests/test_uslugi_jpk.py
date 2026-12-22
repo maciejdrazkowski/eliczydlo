@@ -26,6 +26,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.jpk import v7k as jpk_v7k
 from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.kpir import model as kpir_model
@@ -2804,3 +2805,64 @@ def test_jpk_odmawia_gdy_wiersz_oss_czeka_na_przeliczenie(tmp_path, conn, kontek
     assert jpk_dane.zbierz(conn, "2026-10", cfg=cfg).k_11 == Decimal("0")
     uslugi_jpk.generuj_v7m(cfg, conn, "2026-10", kontekst=kontekst)
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
+
+
+def _nieprzeliczony_wiersz_oss(conn: sqlite3.Connection, kontekst, *, data: str, nr: int) -> int:
+    """Sprzedaż DE 19 % w procedurze OSS zasilona przed migracją 0343: flaga OSS 0 i cała kwota w K_11. Wiersz
+    czeka na `oss przelicz-wiersze`, więc jego okres nie może wyjść w JPK bez przeliczenia."""
+    uslugi_oss.zarejestruj(conn, kontekst=kontekst, data_rejestracji=date(2026, 1, 1))
+    faktura_id = _sprzedaz(conn, nr, data=data, netto="1000.00", kod="DE", stawka_panstwa="19", zrodlo="DE: 19 %")
+    conn.execute("UPDATE faktura_sprzedazy SET gtu = '', tp = 0 WHERE id = ?", (faktura_id,))
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET oss_procedura = 0, k_11 = '1000.00' WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+    return faktura_id
+
+
+def test_wysylka_v7m_odmawia_przy_nieprzeliczonym_wierszu_oss_bez_proby(tmp_path, conn, kontekst):
+    """Plik JPK_V7M z K_11 = 1000,00 zł wygenerowany przed przeliczeniem wiersza OSS. Odbudowa XML z tych samych wierszy
+    da te same bajty, więc sama kontrola zgodności go przepuści. Wysyłka odmawia przed wierszem próby i przed bramką.
+    Ręcznie: 1000,00 zł netto w K_11 za październik 2026, wiersz do przeliczenia."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    faktura_id = _nieprzeliczony_wiersz_oss(conn, kontekst, data="2026-10-10", nr=1)
+    _ksieguj_sprzedaz(conn, faktura_id, data=date(2026, 10, 10), netto="1000.00")
+    _wstaw_deklaracje(conn, tmp_path, "2026-10")
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(VatJpkError) as blad:
+            uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg, conn, "2026-10", srodowisko="test", client=client, kontekst=kontekst
+            )
+
+    assert blad.value.kod == "jpk.wiersze_oss_do_przeliczenia"
+    assert _proby(conn) == []
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
+
+
+def test_wysylka_v7k_odmawia_przy_nieprzeliczonym_wierszu_oss_z_pierwszego_miesiaca_kwartalu(
+    tmp_path, conn, kontekst
+):
+    """JPK_V7K za grudzień niesie cały kwartał, więc wiersz OSS z października (K_11 1000,00 zł, flaga 0) zatrzymuje
+    także jego wysyłkę. Plik wygenerowany przed przeliczeniem odbudowałby te same bajty, więc odmowa stoi przed
+    wierszem próby i przed bramką."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _przygotuj_kpir(conn)
+    faktura_id = _nieprzeliczony_wiersz_oss(conn, kontekst, data="2026-10-10", nr=1)
+    _ksieguj_sprzedaz(conn, faktura_id, data=date(2026, 10, 10), netto="1000.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
+    jpk_v7k.generuj(conn, cfg, "2026-12")
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(VatJpkError) as blad:
+            uslugi_jpk.wyslij_v7k_i_zapisz(
+                cfg, conn, "2026-12", srodowisko="test", client=client, kontekst=kontekst
+            )
+
+    assert blad.value.kod == "jpk.wiersze_oss_do_przeliczenia"
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_wysylka").fetchone()[0] == 0

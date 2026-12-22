@@ -490,10 +490,11 @@ def _wymagaj_metody_miesiecznej(
 
 
 def _wymagaj_przeliczonych_wierszy_oss(conn: sqlite3.Connection, okres: str, miesiace: tuple[str, ...]) -> None:
-    """Odmowa budowy JPK, gdy wiersze OSS za `miesiace` czekają na `oss przelicz-wiersze` (sprzed migracji 0343 albo
-    po zmianie dat bez przeliczenia). Taki wiersz niesie w K_11 sprzedaż z procedury OSS, więc plik byłby zły bez
-    ostrzeżenia. Wiersz za okres z już złożonym JPK albo z wysyłką bez wyniku nie czeka na przeliczenie: zostaje na liście
-    korekty poza programem, więc nie blokuje. Lista jest ta sama co w `oss przelicz-wiersze` (`uslugi.oss.plan_przeliczenia`)."""
+    """Odmowa budowy i wysyłki JPK, gdy wiersze OSS za `miesiace` czekają na `oss przelicz-wiersze`
+    (sprzed migracji 0343 albo po zmianie dat bez przeliczenia). Taki wiersz niesie w K_11 sprzedaż z procedury
+    OSS, więc plik byłby zły bez ostrzeżenia. Wiersz za okres z już złożonym JPK albo z wysyłką bez
+    wyniku nie czeka na przeliczenie: zostaje na liście korekty poza programem, więc nie blokuje. Lista jest ta sama
+    co w `oss przelicz-wiersze` (`uslugi.oss.plan_przeliczenia`)."""
     zaleglosci = [
         zmiana
         for zmiana in uslugi_oss.plan_przeliczenia(conn)
@@ -645,6 +646,9 @@ def _wymagaj_zgodnosci_pliku_v7m(
     generowaniu wyszłaby do urzędu w starej deklaracji (C119#1). Odmowa stoi PRZED wierszem próby:
     nic nie wyszło, więc nie zostaje ślad blokujący kolejne podejście. Dostawa bez stawki krajowej
     też odmawia: plik bez niej zgadza się z rejestrami, ale zaniża podatek."""
+    # Kontrola zgodności odbudowuje XML z tych samych wierszy, więc nieprzeliczony wiersz OSS przechodzi ją bez zmian.
+    # Odmowa stoi tu też, przed wierszem próby.
+    _wymagaj_przeliczonych_wierszy_oss(conn, okres, (okres,))
     korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
     _wymagaj_stawek_krajowych(
         jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty).odmowy_pozycji, okres, skutek="Nic nie wysłano"
@@ -669,6 +673,7 @@ def _wymagaj_zgodnosci_pliku_v7k(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, xml_bytes: bytes
 ) -> None:
     """Odpowiednik `_wymagaj_zgodnosci_pliku_v7m` dla JPK_V7K (kwartalna deklaracja, ten sam powód)."""
+    _wymagaj_przeliczonych_wierszy_oss(conn, okres, jpk_dane._miesiace_kwartalu(okres))
     korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
     _wymagaj_stawek_krajowych(
         jpk_dane.zbierz_kwartal(conn, okres, cfg=cfg, korekty=korekty).odmowy_pliku, okres, skutek="Nic nie wysłano"
