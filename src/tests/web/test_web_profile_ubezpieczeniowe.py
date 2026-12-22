@@ -173,7 +173,9 @@ def test_okno_podstawy_z_etatu_nie_zaznacza_trwa_z_gory(klient, konto, csrf_sesj
     """C252#1: „Okno trwa (bez końca)” nie jest zaznaczone z góry. Zaznaczone z góry psuje wpis miesiąca końca,
     który użytkownik wpisuje, nie ruszając pola. Przed poprawką strona miała `checked` i ten test był czerwony."""
     _osoba(klient, csrf_sesji)
-    assert 'name="bez_konca" value="1" checked' not in klient.get(URL).text
+    strona = klient.get(URL).text
+    assert "/profile-ubezpieczeniowe/podstawa-etatu" in strona, "formularz podstawy z etatu nie jest na stronie"
+    assert 'name="bez_konca" value="1" checked' not in strona
 
 
 def test_podstawa_z_etatu_bez_konca_bez_zaznaczenia_to_odmowa(klient, konto, csrf_sesji, ustawienia):

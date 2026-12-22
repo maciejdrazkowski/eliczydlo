@@ -1035,7 +1035,9 @@ def test_kartoteka_okno_podstawy_z_etatu_nie_zaznacza_trwa_z_gory(klient, konto,
     """C252#1 w kartotece: „Okno trwa (bez końca)” nie jest zaznaczone z góry, tak jak w profilach. Zaznaczone
     z góry zmusza do odznaczenia przy każdym wpisie miesiąca końca. Przed poprawką strona miała `checked`."""
     _umowa(klient, csrf_sesji)
-    assert 'name="bez_konca" value="1" checked' not in klient.get(URL).text
+    strona = klient.get(URL).text
+    assert "/kartoteka-placowa/podstawa-etatu" in strona, "formularz podstawy z etatu nie jest na stronie"
+    assert 'name="bez_konca" value="1" checked' not in strona
 
 
 @pokrywa_mutacje("zapisz_podstawe_etatu")
