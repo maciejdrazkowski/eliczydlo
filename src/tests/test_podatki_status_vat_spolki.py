@@ -7,6 +7,7 @@ configiem `status_vat = "niezarejestrowany"` dostaje kartotekę `czynny` od
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -233,3 +234,121 @@ def test_dane_pusta_kartoteka_nie_ma_wierszy(spolka):
 
     assert dane.wiersze == ()
     assert dane.status_na_dzien == "niezarejestrowany"
+
+
+def _ustal_czynny(cfg, conn) -> None:
+    uslugi_vat_spolki.ustal(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("kartoteka statusu VAT: przed korektą"),
+        obowiazuje_od=_START,
+        status_vat="czynny",
+        podstawa="zgłoszenie VAT-R",
+    )
+
+
+def _popraw_na_zwolniony(cfg, conn, *, powod: str = "wpisano czynny zamiast zwolnionego"):
+    return uslugi_vat_spolki.popraw(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("kartoteka statusu VAT: korekta"),
+        obowiazuje_od=_START,
+        status_vat="zwolniony",
+        podstawa="zwolnienie z art. 113",
+        powod=powod,
+    )
+
+
+def test_popraw_zmienia_status_wpisu_bez_zmiany_dat(spolka):
+    cfg, conn = spolka
+    _ustal_czynny(cfg, conn)
+
+    _popraw_na_zwolniony(cfg, conn)
+
+    dane = uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 3, 10))
+    assert dane.wiersze == (("2027-01-01", "nadal", "zwolniony"),)
+    assert dane.status_na_dzien == "zwolniony"
+
+
+def test_popraw_zapisuje_dziennik_z_wartoscia_przed_i_po(spolka):
+    cfg, conn = spolka
+    _ustal_czynny(cfg, conn)
+
+    _popraw_na_zwolniony(cfg, conn)
+
+    wpis = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'korekta_statusu_vat_spolki'"
+    ).fetchone()
+    assert wpis is not None
+    assert json.loads(wpis[0]) == {"status_vat": "czynny", "podstawa": "zgłoszenie VAT-R"}
+    assert json.loads(wpis[1]) == {
+        "status_vat": "zwolniony",
+        "podstawa": "zwolnienie z art. 113",
+        "powod": "wpisano czynny zamiast zwolnionego",
+    }
+
+
+def test_popraw_bez_powodu_odmawia_i_nie_rusza_wpisu(spolka):
+    cfg, conn = spolka
+    _ustal_czynny(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _popraw_na_zwolniony(cfg, conn, powod="   ")
+
+    assert blad.value.kod == "podatki.status_vat_spolki"
+    assert uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 3, 10)).wiersze == (
+        ("2027-01-01", "nadal", "czynny"),
+    )
+
+
+def test_popraw_okresu_ktorego_nie_ma_odmawia(spolka):
+    cfg, conn = spolka
+    _ustal_czynny(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_spolki.popraw(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("kartoteka statusu VAT: korekta bez okresu"),
+            obowiazuje_od=date(2027, 6, 1),
+            status_vat="zwolniony",
+            podstawa="zwolnienie z art. 113",
+            powod="brak okresu",
+        )
+
+    assert blad.value.kod == "podatki.status_vat_spolki"
+
+
+def test_popraw_okresu_z_zlozonym_jpk_odmawia(spolka):
+    cfg, conn = spolka
+    _ustal_czynny(cfg, conn)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2027-02', '2027-03-25', 'przyjete', 'recznie')"
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        _popraw_na_zwolniony(cfg, conn)
+
+    assert blad.value.kod == "podatki.status_vat_spolki_rozliczony"
+    assert uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 3, 10)).wiersze == (
+        ("2027-01-01", "nadal", "czynny"),
+    )
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'korekta_statusu_vat_spolki'"
+    ).fetchone()[0] == 0
+
+
+def test_popraw_nie_blokuje_jpk_sprzed_poczatku_okresu(spolka):
+    cfg, conn = spolka
+    _ustal_czynny(cfg, conn)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2026-12', '2027-01-25', 'przyjete', 'recznie')"
+    )
+
+    _popraw_na_zwolniony(cfg, conn)
+
+    assert uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 3, 10)).wiersze == (
+        ("2027-01-01", "nadal", "zwolniony"),
+    )

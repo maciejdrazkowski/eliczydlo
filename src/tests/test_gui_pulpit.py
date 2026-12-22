@@ -503,6 +503,40 @@ def test_pusty_rok_dzialajacej_firmy_pokazuje_zaleglosci_a_stopka_ich_nie_przecz
     assert ekran.pigulka_stopki.tekst() == "1 do sprawdzenia"
 
 
+def test_rok_inny_niz_biezacy_z_wpisami_nie_pokazuje_kompletnosci_ani_braku_luk(qtbot):
+    """Rok 2025 z wpisami za dwa miesiące: okno nie liczy luk, więc kafelek może mieć NIE WIADOMO, a lista luk
+    także. Nie „2 z 2” i nie „Brak luk do dziś.”, bo to byłoby twierdzenie o kompletności, której nie liczono."""
+    from eliczydlo.kpir.stan import StanKsiegi, StanMiesiaca
+    from eliczydlo.uslugi.pulpit import NAPIS_LUK_NIE_LICZONYCH, DanePulpitu
+
+    ekran = EkranPulpit()
+    qtbot.addWidget(ekran)
+
+    ekran.pokaz_dane(
+        DanePulpitu(
+            rok=2025,
+            stan=StanKsiegi(
+                rok=2025,
+                remanent_istnieje=True,
+                miesiace=(
+                    StanMiesiaca("2025-03", True, Decimal("1000"), Decimal("0")),
+                    StanMiesiaca("2025-04", True, Decimal("0"), Decimal("0")),
+                ),
+            ),
+            terminy=(),
+            miesiace_bez_wpisow=(),
+            blokady=(),
+            automat_pobierania=None,
+            rodzaj_ksiegi="kpir",
+            miesiace_liczone=False,
+        )
+    )
+
+    assert ekran._kafelki["miesiace"]._wartosc.text() == "NIE WIADOMO"
+    assert ekran._lista_luki.count() == 1
+    assert ekran._lista_luki.item(0).text() == NAPIS_LUK_NIE_LICZONYCH
+
+
 def test_kazdy_krok_procesu_prowadzi_do_istniejacego_ekranu(qtbot, tmp_path):
     """Siedem kroków to siedem ekranów, które program ma. Klucz jest
     zwykłym stringiem, więc literówka daje krok, który po kliknięciu nic

@@ -12,6 +12,9 @@ Próg zwolnienia z obowiązku kas (`rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENT
 się tutaj z sumy sprzedaży konsumentom w roku: raportów RO oraz faktur do nabywców bez
 NIP (`brak_id`), obu brutto. Program nie zna sprzedaży bez paragonu i faktury, więc suma
 jest dolną granicą; ocena mówi wyłącznie o tym, co wpisano.
+
+Błędny raport z zamkniętego miesiąca nie znika z rejestru: `storno` wpisuje wiersz z kwotami ze znakiem
+minus w miesiącu storna. `usun` działa tylko w otwartym miesiącu i odmawia, gdy raport ma storno.
 """
 
 from __future__ import annotations
@@ -115,24 +118,7 @@ def zapisz(
                         "druga kasa z tą samą kwotą, potwierdź to (`--potwierdzam-druga-kase`, w oknie pole "
                         "potwierdzenia, na stronie zaznaczenie)."
                     )
-        # Numer z maksimum z tabeli i z dziennika usunięć: numer usuniętego raportu nie wraca, bo
-        # raport mógł już trafić do deklaracji i kolejny raport nie może dostać jego numeru.
-        numery = [
-            int(dowod.rsplit("/", 1)[1])
-            for (dowod,) in conn.execute(
-                "SELECT dowod_sprzedazy FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy LIKE ?",
-                (f"RO/{rok:04d}/%",),
-            ).fetchall()
-        ]
-        numery += [
-            int(json.loads(dane)["dowod"].rsplit("/", 1)[1])
-            for (dane,) in conn.execute(
-                "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'usuniecie_raportu_kasy' "
-                "AND dane_przed LIKE ?",
-                (f'%"dowod": "RO/{rok:04d}/%',),
-            ).fetchall()
-        ]
-        dowod = f"RO/{rok:04d}/{max(numery, default=0) + 1:04d}"
+        dowod = _nastepny_dowod(conn, rok)
         kolumny_k = {k: str(v) for k, v in raport.kwoty.items()}
         cur = conn.execute(
             """
@@ -157,7 +143,114 @@ def zapisz(
                 kolumny_k.get("k_20"),
             ),
         )
-        return wymagany_lastrowid(cur), dowod
+        rejestr_id = wymagany_lastrowid(cur)
+        # Zapis raportu to wiersz, którego nic nie poprawia; bez śladu nie da się ustalić, kto i kiedy
+        # wpisał sprzedaż do JPK. Wpis idzie w tej samej transakcji co INSERT.
+        core_dziennik.zapisz(
+            conn,
+            operacja="zapis_raportu_kasy",
+            encja="rejestr_vat_raport_kasy",
+            encja_id=rejestr_id,
+            dane_po={
+                "dowod": dowod,
+                "okres": raport.okres,
+                "data_raportu": raport.data_raportu.isoformat(),
+                "stawka": raport.stawka,
+                "brutto": str(raport.brutto),
+                "netto": str(raport.netto),
+                "podatek": str(raport.podatek),
+                **kolumny_k,
+            },
+        )
+        return rejestr_id, dowod
+
+
+def _nastepny_dowod(conn: sqlite3.Connection, rok: int) -> str:
+    """Następny numer `RO/RRRR/NNNN` w roku: najwyższy z tabeli i z dziennika usunięć. Numer usuniętego
+    raportu nie wraca, bo raport mógł już trafić do deklaracji i kolejny raport nie może dostać jego numeru."""
+    numery = [
+        int(dowod.rsplit("/", 1)[1])
+        for (dowod,) in conn.execute(
+            "SELECT dowod_sprzedazy FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy LIKE ?",
+            (f"RO/{rok:04d}/%",),
+        ).fetchall()
+    ]
+    numery += [
+        int(json.loads(dane)["dowod"].rsplit("/", 1)[1])
+        for (dane,) in conn.execute(
+            "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'usuniecie_raportu_kasy' "
+            "AND dane_przed LIKE ?",
+            (f'%"dowod": "RO/{rok:04d}/%',),
+        ).fetchall()
+    ]
+    return f"RO/{rok:04d}/{max(numery, default=0) + 1:04d}"
+
+
+def storno(conn: sqlite3.Connection, dowod: str, data_storna: date) -> tuple[int, str]:
+    """Wpisuje storno raportu `dowod`: nowy wiersz RO z kwotami ze znakiem minus, na tę samą stawkę, z datą
+    storna. Okres wiersza to miesiąc storna, nie miesiąc raportu, więc zamknięty rejestr zostaje nietknięty.
+    Oryginał zostaje w tabeli, bo jego JPK mógł już pójść do urzędu; storno równoważy go w okresie zapisu.
+    Raport można stornować raz, a storno nie stornuje się. Zwraca (id wiersza, numer storna `RO/RRRR/NNNN`)."""
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT data_raportu, stawka, brutto, netto, podatek, koryguje_dowod, "
+            "k_15, k_16, k_17, k_18, k_19, k_20 FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy = ?",
+            (dowod,),
+        ).fetchone()
+        if wiersz is None:
+            raise _odmowa(f"Nie ma raportu kasy o numerze {dowod}. Nic nie stornowano.")
+        data_raportu, stawka, brutto, netto, podatek, koryguje, *kolumny_k = wiersz
+        if koryguje is not None:
+            raise _odmowa(
+                f"{dowod} jest storno raportu {koryguje}, a storna storna nie wpisuje się. Nic nie stornowano."
+            )
+        if data_storna < date.fromisoformat(data_raportu):
+            raise _odmowa(
+                f"Data storna {data_storna.isoformat()} jest wcześniejsza niż dzień raportu {data_raportu}."
+            )
+        stornujacy = conn.execute(
+            "SELECT dowod_sprzedazy FROM rejestr_vat_raport_kasy WHERE koryguje_dowod = ?", (dowod,)
+        ).fetchone()
+        if stornujacy is not None:
+            raise _odmowa(f"Raport {dowod} jest już stornowany ({stornujacy[0]}). Drugiego storna nie wpisuje się.")
+        numer = _nastepny_dowod(conn, data_storna.year)
+        cur = conn.execute(
+            """
+            INSERT INTO rejestr_vat_raport_kasy (
+                okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, podatek,
+                k_15, k_16, k_17, k_18, k_19, k_20, koryguje_dowod
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                okres_miesieczny(data_storna),
+                numer,
+                data_storna.isoformat(),
+                stawka,
+                str(Decimal("0") - Decimal(brutto)),
+                str(Decimal("0") - Decimal(netto)),
+                str(Decimal("0") - Decimal(podatek)),
+                *(None if k is None else str(Decimal("0") - Decimal(k)) for k in kolumny_k),
+                dowod,
+            ),
+        )
+        rejestr_id = wymagany_lastrowid(cur)
+        core_dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat.raport_kasy.storno",
+            encja="rejestr_vat_raport_kasy",
+            encja_id=rejestr_id,
+            dane_po={
+                "dowod": numer,
+                "koryguje": dowod,
+                "okres": okres_miesieczny(data_storna),
+                "data_raportu": data_storna.isoformat(),
+                "stawka": stawka,
+                "brutto": str(Decimal("0") - Decimal(brutto)),
+                "netto": str(Decimal("0") - Decimal(netto)),
+                "podatek": str(Decimal("0") - Decimal(podatek)),
+            },
+        )
+    return rejestr_id, numer
 
 
 def sprzedaz_konsumentom(conn: sqlite3.Connection, rok: int) -> Decimal:
@@ -217,6 +310,8 @@ def usun(conn: sqlite3.Connection, dowod: str) -> None:
         if wiersz is None:
             raise _odmowa(f"Nie ma raportu kasy o numerze {dowod}. Nic nie usunięto.")
         rejestr_id, okres, data_raportu, stawka, brutto, netto, podatek = wiersz
+        if conn.execute("SELECT 1 FROM rejestr_vat_raport_kasy WHERE koryguje_dowod = ?", (dowod,)).fetchone():
+            raise _odmowa(f"Raport {dowod} ma storno. Najpierw usuń storno, potem raport.")
         conn.execute("DELETE FROM rejestr_vat_raport_kasy WHERE id = ?", (rejestr_id,))
         core_dziennik.zapisz(
             conn,

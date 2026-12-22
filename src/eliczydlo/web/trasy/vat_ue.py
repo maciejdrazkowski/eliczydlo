@@ -74,9 +74,9 @@ def vat_ue(request: Request, okres: str = "", faktura: str = "") -> Response:
             "csrf": kon.csrf,
             "token_generuj": operacje.nowy_token(),
             "token_odnotuj": operacje.nowy_token(),
-            "token_posrednik": operacje.nowy_token(),
             "token_wnt": operacje.nowy_token(),
             "token_odliczenie": operacje.nowy_token(),
+            "token_usun": operacje.nowy_token(),
             "token_import": operacje.nowy_token(),
             "token_dowod": operacje.nowy_token(),
             "token_stawka_krajowa": operacje.nowy_token(),
@@ -140,39 +140,6 @@ def odnotuj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={napis}",
-    )
-
-
-@router.post(f"{EKRAN.sciezka}/posrednik")
-def posrednik(
-    request: Request, token_operacji: str = Form(""), faktura_id: str = Form(""), posrednik: str = Form("0")
-) -> Response:
-    def wykonaj(kon: KontekstEkranu) -> list[str]:
-        if not faktura_id.strip().isdigit():
-            raise VatUeError(
-                "Podaj numer id faktury sprzedaży (liczbę) przed zmianą flagi pośrednika.",
-                kod="vat_ue.faktura_id",
-            )
-        if posrednik not in ("0", "1"):
-            raise VatUeError("Flaga pośrednika: 1 albo 0.", kod="vat_ue.posrednik")
-        polecenia.ustaw_posrednika_vat_ue(
-            kon.cfg,
-            kon.conn,
-            int(faktura_id),
-            posrednik == "1",
-            kontekst=kon.kontekst("vat-ue: flaga pośrednika"),
-        )
-        stan = "ustawiona" if posrednik == "1" else "zdjęta"
-        return [f"Flaga pośrednika na fakturze {faktura_id.strip()} {stan}."]
-
-    return uruchom(
-        request,
-        EKRAN,
-        operacja="vat_ue_posrednik",
-        tytul="Flaga pośrednika (WDT)",
-        token=token_operacji,
-        wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
     )
 
 
@@ -300,6 +267,39 @@ def stawka_krajowa(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/nabycie-usun")
+def nabycie_usun(
+    request: Request,
+    token_operacji: str = Form(""),
+    nabycie_id: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        if not nabycie_id.strip().isdigit():
+            raise VatUeError(
+                "Podaj id nabycia (liczbę) z komunikatu odmowy przed usunięciem.",
+                kod="vat_ue.nabycie_id",
+            )
+        okres = polecenia.usun_nabycie_ue(
+            kon.cfg,
+            kon.conn,
+            int(nabycie_id),
+            kontekst=kon.kontekst("vat-ue: usunięcie nabycia"),
+        )
+        return [f"Usunięto nabycie {nabycie_id.strip()} za {okres}."]
+
+    # Odmowa przed usunięciem (złożona informacja albo JPK) nic nie zmienia, więc token wraca do poprawki.
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_usun_nabycie",
+        tytul="Usunięcie nabycia",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 

@@ -92,8 +92,10 @@ def test_nieznany_tryb_to_400_i_nic_nie_jest_zlecane(klient, csrf_sesji, baza_ks
 
 def _dane_kursu_nbp(csrf: str) -> dict[str, str]:
     # Wystawienie 5.08, wykonanie 30.07, zapłata 10.08: kurs PIT z 5.08, kurs VAT z 30.07 (wcześniejsza data).
+    # Trasa `kurs-nbp` czyta osobny token `token_kurs_nbp` (nie `token_operacji` z formularza księgowania).
     return {
-        **_podstawa(csrf, TOKEN_NBP),
+        "csrf": csrf,
+        "token_kurs_nbp": TOKEN_NBP,
         "waluta": "EUR",
         "data_wystawienia": "2026-08-05",
         "data_wykonania": "2026-07-30",

@@ -16,6 +16,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.web import ekrany, ekrany_gui
 from eliczydlo.web.formaty import kwota
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.uslugi.pulpit import NAPIS_LUK_NIE_LICZONYCH
 from eliczydlo.uslugi.zaleglosci import Nieustalone, Zaleglosc, Zaleglosci
 from eliczydlo.web.trasy import centrum_diagnostyka, pulpit
 from tests.conftest import kontekst_testowy
@@ -169,10 +170,43 @@ def test_pulpit_pokazuje_odsetki_i_odmowe_odsetek(klient, csrf_sesji, ustawienia
 def test_pulpit_inny_rok_nie_liczy_luk_do_dzis(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     dane = polecenia.pobierz_dane_pulpitu(ustawienia.cfg, baza_ksiegowa, 2025, kontekst=kontekst_testowy())
     odp = klient.get("/?rok=2025")
-    assert f"Pulpit — rok {dane.rok}" in tekst_widoczny(odp.text)
+    tekst = tekst_widoczny(odp.text)
+    assert f"Pulpit — rok {dane.rok}" in tekst
     assert dane.miesiace_bez_wpisow == ()
-    assert "Brak luk do dziś." in tekst_widoczny(odp.text)
+    assert dane.miesiace_liczone is False
+    # Pusta lista luk znaczy tu „nie liczono”, nie „brak luk”.
+    assert NAPIS_LUK_NIE_LICZONYCH in tekst
+    assert "Brak luk do dziś." not in tekst
     assert klient.get("/?rok=dwa").status_code == 400
+
+
+def test_pulpit_inny_rok_z_wpisami_nie_pokazuje_kompletnosci(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Rok 2025 z wpisami za dwa miesiące: strona nie liczy luk, więc zamiast „2 z 2” i „Brak luk do dziś.”
+    pokazuje NIE WIADOMO. Dwa miesiące z wpisami i zero luk to tu tylko dane, nie kompletność."""
+    from eliczydlo.kpir.stan import StanKsiegi, StanMiesiaca
+
+    oryginal = polecenia.dane_pulpitu
+
+    def podstawiony(cfg, conn, rok, *, dzisiaj=None):
+        return dataclasses.replace(
+            oryginal(cfg, conn, rok, dzisiaj=dzisiaj),
+            stan=StanKsiegi(
+                rok=2025,
+                remanent_istnieje=True,
+                miesiace=(
+                    StanMiesiaca("2025-03", True, Decimal("1000"), Decimal("0")),
+                    StanMiesiaca("2025-04", True, Decimal("0"), Decimal("0")),
+                ),
+            ),
+        )
+
+    monkeypatch.setattr(polecenia, "dane_pulpitu", podstawiony)
+
+    tekst = tekst_widoczny(klient.get("/?rok=2025").text)
+
+    assert "2 z 2" not in tekst
+    assert "Brak luk do dziś." not in tekst
+    assert NAPIS_LUK_NIE_LICZONYCH in tekst
 
 
 def test_pulpit_liczy_terminy_z_dnia_zegara_strony_a_nie_z_zegara_komputera(

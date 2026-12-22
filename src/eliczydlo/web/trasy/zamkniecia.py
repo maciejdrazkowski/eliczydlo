@@ -309,6 +309,7 @@ def otworz_okres(
     nazwa: str = Form(""),
     od: str = Form(""),
     do: str = Form(""),
+    podstawa: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
         _tylko_ksiegi_handlowe(kon)
@@ -326,6 +327,7 @@ def otworz_okres(
                 nazwa=nazwa_okresu,
                 data_od=data_od,
                 data_do=data_do,
+                podstawa=podstawa.strip() or None,
             )
             return {"tekst": f"Okres „{nazwa_okresu}” (id {okres_id}) otwarty od {data_od.isoformat()} do {data_do.isoformat()}."}
 

@@ -344,7 +344,7 @@ def test_cli_okres_dluzszy_niz_rok_jest_dopuszczalny(repo: Path, capsys):
     _uruchom(repo, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2026-07-14")
     wyjscie = capsys.readouterr().out
     assert "536 dni" in wyjscie
-    assert "dopuszczalne" in wyjscie
+    assert "dopuszczalny" in wyjscie
 
 
 # ---------------------------------------------------------------------
@@ -549,7 +549,8 @@ def test_okres_dluzszy_niz_23_miesiace_odmawia_bez_zapisu(conn: sqlite3.Connecti
     kontekst = kontekst_testowy("okres długi")
     if data_do == date(2028, 11, 30):
         uslugi_ksiegi.otworz_okres_obrotowy(
-            conn, kontekst=kontekst, nazwa="2027-2028", data_od=_START, data_do=data_do
+            conn, kontekst=kontekst, nazwa="2027-2028", data_od=_START, data_do=data_do,
+            podstawa="okres po zmianie roku obrotowego (test)",
         )
         assert conn.execute("SELECT COUNT(*) FROM okres_obrotowy").fetchone()[0] == 1
         return
