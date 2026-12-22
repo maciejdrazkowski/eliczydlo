@@ -535,6 +535,9 @@ def test_v7k_za_kwartal_z_wnt_bez_daty_przed_metoda_kasowa_podaje_numer_i_pisze_
     _wnt(conn)
     _metoda_kasowa(conn, True)
     jpk_dane.zapisz_nadwyzke_otwarcia(conn, "2027-03", Decimal("0"))
+    # Firma działa od 14.07.2026 bez sprzedaży w 2026 r.: limit małego podatnika na 2027 r. wymaga potwierdzonego zera.
+    # Wpis wprost do tabeli, jak robi to usługa, bo wynik nie ma zależeć od dzisiejszej daty.
+    conn.execute("INSERT INTO zerowa_sprzedaz_vat (rok) VALUES (2026)")
 
     wynik = v7k.generuj(conn, cfg, "2027-03", data_wytworzenia=datetime(2027, 4, 10, 8, 0, 0))
 
