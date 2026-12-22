@@ -18,6 +18,7 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
+from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import zakupy_zagraniczne
 from tests.conftest import oznacz_profil_vat
@@ -314,6 +315,42 @@ def test_srodek_bez_prawa_z_wpisu_sprzed_migracji_dostaje_pierwszy_wybor_bez_kor
         "SELECT srodek_trwaly, k_41 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (wynik.faktura_zakupu_id,)
     ).fetchone() == (1, "230.00")
     assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == 0
+
+
+def test_import_bez_wiersza_po_zmianie_statusu_dostaje_wiersz_przy_wyborze_prawa(cfg, conn):
+    """Import z dnia dzisiejszego zapisany, gdy podatnik był zwolniony: bez wiersza rejestru. Potem status na czynny
+    (rejestracja z datą wsteczną). Wybór „pelne” zakłada wiersz. Ręcznie: 1000,00 zł netto, VAT 23 % = 230,00 zł,
+    więc K_29 = 1000,00, K_30 = 230,00 i K_43 = 230,00 zł. Przed poprawką odmowa „nie ma wiersza zakupu”."""
+    oznacz_profil_vat(conn, status_vat="zwolniony")
+    wynik = _dodaj(cfg, conn, _REKLAMA_BIEZACA, odliczenie=None)
+    assert wynik.rejestr_import_id is None
+    conn.execute("UPDATE profil_podatkowy SET status_vat = 'czynny'")
+    conn.commit()
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+    )
+
+    _krotki(conn)
+    assert conn.execute("SELECT k_29, k_30 FROM rejestr_vat_import_uslug").fetchall() == [("1000.00", "230.00")]
+    assert conn.execute(
+        "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (wynik.faktura_zakupu_id,),
+    ).fetchone() == ("pelne", "230.00")
+
+
+def test_jpk_odmawia_importu_bez_wiersza_gdy_podatnik_jest_czynny(cfg, conn):
+    """Ten sam import po zmianie statusu na czynny, zanim ktoś ustawił prawo: JPK za wrzesień odmawia z poleceniem,
+    zamiast wygenerować plik bez importu, który do rejestru po cichu nie wszedł."""
+    oznacz_profil_vat(conn, status_vat="zwolniony")
+    _dodaj(cfg, conn, _REKLAMA, odliczenie=None)
+    conn.execute("UPDATE profil_podatkowy SET status_vat = 'czynny'")
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError, match="import-uslug-odliczenie") as blad:
+        jpk_dane.zbierz(conn, "2026-09", cfg=cfg)
+
+    assert blad.value.kod == "rejestr_vat.import_uslug_bez_wiersza"
 
 
 def _zasiej_wpis_sprzed_klucza(conn, faktura_zakupu_id: int, *, kol15: str | None = None) -> None:

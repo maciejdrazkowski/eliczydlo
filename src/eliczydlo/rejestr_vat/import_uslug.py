@@ -727,6 +727,23 @@ def _stan_zakupu_importu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sq
     ).fetchone()
 
 
+def _srodek_zaksiegowany(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
+    """Czy faktura weszła do KPiR jako środek trwały: flaga z dziennika księgowania. Wiersz rejestru jeszcze
+    nie istnieje, gdy import zapisano przy nieczynnym podatniku, więc flagi nie ma skd wziąć inaczej."""
+    wiersz = conn.execute(
+        "SELECT json_extract(dane_po, '$.srodek_trwaly') FROM dziennik_zdarzen "
+        "WHERE operacja = 'ksiegowanie_faktury_zakupu' AND encja = 'kpir_wpis' "
+        "AND json_extract(dane_po, '$.faktura_zakupu_id') = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Brak zapisu księgowania faktury zakupu id={faktura_zakupu_id}, więc nie wiadomo, czy to środek trwały.",
+            kod="rejestr_vat.import_uslug_odliczenie",
+        )
+    return bool(wiersz[0])
+
+
 def ustaw_odliczenie(
     conn: sqlite3.Connection,
     *,
@@ -762,10 +779,21 @@ def ustaw_odliczenie(
         rv.waliduj_podstawe(prawo_do_odliczenia, podstawa_czesciowego)
         zakup = _stan_zakupu_importu(conn, faktura_zakupu_id)
         if zakup is None:
-            raise NieprawidloweDaneError(
-                f"Faktura zakupu id={faktura_zakupu_id} nie ma wiersza zakupu w rejestrze VAT.",
-                kod="rejestr_vat.import_uslug_odliczenie",
+            # Import zapisany, gdy podatnik był nieczynny, nie ma wierszy rejestru. Skoro status na dzień obowiązku jest
+            # już czynny, wiersze powstają tym samym zasileniem co przy zapisie. Prawo idzie na fakturę przed zasileniem,
+            # bo zasilanie czyta je z faktury.
+            conn.execute(
+                "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = ?, proporcja_odliczenia_importu = ? WHERE id = ?",
+                (prawo_do_odliczenia, None if proporcja is None else str(proporcja), faktura_zakupu_id),
             )
+            zasilanie_import_uslug(
+                conn,
+                faktura_zakupu_id,
+                srodek_trwaly=_srodek_zaksiegowany(conn, faktura_zakupu_id),
+                podstawa_czesciowego=podstawa_czesciowego,
+                udzial_pojazdu=udzial_pojazdu,
+            )
+            return
         przed = {
             **{k: zakup[k] for k in _KOLUMNY_DZIENNIKA_ZAKUPU},
             "prawo_do_odliczenia_importu": f["prawo_do_odliczenia_importu"],
