@@ -1088,51 +1088,56 @@ def zaksieguj_zakup_i_eksportuj(
                     "UPDATE faktura_zakupu SET status_ksiegowania = 'zaksiegowana' WHERE id = ?",
                     (faktura_zakupu_id,),
                 )
-                return WynikZaksiegowaniaZakupu(
-                    wpis_id=None,
-                    faktura_zakupu_id=faktura_zakupu_id,
-                    rejestr_vat_id=rv_id,
-                    eksport=[],
-                    koszt_w_kpir=None,
-                    wartosc_poczatkowa=None,
-                    wartosc_powyzej_progu=False,
-                    opis_kosztu=OPIS_KOREKTY_TYLKO_VAT,
+            else:
+                korekta_bledu, miesiac_zamkniety = decyzja
+                vat_nieodliczony = _vat_nieodliczony_z_faktury(
+                    conn,
+                    faktura_zakupu_id,
+                    srodek_trwaly=srodek_trwaly,
+                    odliczenie=odliczenie,
+                    proporcja=proporcja,
                 )
-            korekta_bledu, miesiac_zamkniety = decyzja
-            vat_nieodliczony = _vat_nieodliczony_z_faktury(
-                conn,
-                faktura_zakupu_id,
-                srodek_trwaly=srodek_trwaly,
-                odliczenie=odliczenie,
-                proporcja=proporcja,
-            )
-            ksiegowanie = kpir_model.zaksieguj_fakture_zakupu(
-                conn,
-                faktura_zakupu_id,
-                miesiac=miesiac,
-                kolumna_kosztu=kolumna_kosztu,
-                srodek_trwaly=srodek_trwaly,
-                vat_nieodliczony=vat_nieodliczony,
-                ograniczenie_kosztu=_ograniczenie_kosztu_zakupu(leasing_samochodu, samochod, miesiac),
-                korekta_bledu=korekta_bledu,
-                miesiac_pierwotny_zamkniety=miesiac_zamkniety,
-            )
-            if ksiegowanie is None:
-                return WynikZaksiegowaniaZakupu(
-                    wpis_id=None,
-                    faktura_zakupu_id=faktura_zakupu_id,
-                    rejestr_vat_id=None,
-                    eksport=[],
-                    koszt_w_kpir=None,
-                    wartosc_poczatkowa=None,
-                    wartosc_powyzej_progu=False,
-                    opis_kosztu=None,
+                ksiegowanie = kpir_model.zaksieguj_fakture_zakupu(
+                    conn,
+                    faktura_zakupu_id,
+                    miesiac=miesiac,
+                    kolumna_kosztu=kolumna_kosztu,
+                    srodek_trwaly=srodek_trwaly,
+                    vat_nieodliczony=vat_nieodliczony,
+                    ograniczenie_kosztu=_ograniczenie_kosztu_zakupu(leasing_samochodu, samochod, miesiac),
+                    korekta_bledu=korekta_bledu,
+                    miesiac_pierwotny_zamkniety=miesiac_zamkniety,
+                )
+                if ksiegowanie is None:
+                    return WynikZaksiegowaniaZakupu(
+                        wpis_id=None,
+                        faktura_zakupu_id=faktura_zakupu_id,
+                        rejestr_vat_id=None,
+                        eksport=[],
+                        koszt_w_kpir=None,
+                        wartosc_poczatkowa=None,
+                        wartosc_powyzej_progu=False,
+                        opis_kosztu=None,
+                    )
+
+                rv_id = _zasil_rejestr_vat(
+                    conn, faktura_zakupu_id, odliczenie, proporcja, srodek_trwaly, podstawa_czesciowego
                 )
 
-            rv_id = _zasil_rejestr_vat(
-                conn, faktura_zakupu_id, odliczenie, proporcja, srodek_trwaly, podstawa_czesciowego
+        if decyzja is None:
+            # Wpisu KPiR nie ma, ale rejestr VAT się zmienił: eksport idzie za rokiem okresu nowego wiersza.
+            # Bez wiersza (`rv_id` puste) rejestr się nie zmienił, więc nie ma czego odświeżać.
+            wiersz_vat = conn.execute("SELECT okres FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)).fetchone()
+            return WynikZaksiegowaniaZakupu(
+                wpis_id=None,
+                faktura_zakupu_id=faktura_zakupu_id,
+                rejestr_vat_id=rv_id,
+                eksport=[] if wiersz_vat is None else eksportuj_po_zmianie(cfg, conn, int(str(wiersz_vat[0])[:4])),
+                koszt_w_kpir=None,
+                wartosc_poczatkowa=None,
+                wartosc_powyzej_progu=False,
+                opis_kosztu=OPIS_KOREKTY_TYLKO_VAT,
             )
-
         eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
         # Korekta wchodzi do rejestru VAT w roku otrzymania, a do KPiR w roku miesiąca. Przy błędzie z poprzedniego
         # roku to dwa różne lata, więc eksport obu się odświeża: plik roku otrzymania nie zostaje stary.

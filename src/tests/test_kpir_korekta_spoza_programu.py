@@ -284,6 +284,9 @@ def test_oryginal_nie_byl_kosztem_daje_sam_vat(conn_uslugi, cfg, kontekst, tmp_p
     assert wynik.wpis_id is None and wynik.rejestr_vat_id is not None
     assert _wpis_korekty(conn_uslugi, korekta) is None
     assert conn_uslugi.execute("SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (korekta,)).fetchone()[0] == 1
+    # Rejestr VAT się zmienił, więc jego plik eksportu za rok otrzymania niesie wiersz korekty.
+    (plik,) = [p for p in wynik.eksport if p.name == "rejestr-vat-zakup-2027.csv"]
+    assert "FV/KOR-REPR" in plik.read_text(encoding="utf-8-sig")
     assert conn_uslugi.execute("SELECT status_ksiegowania FROM faktura_zakupu WHERE id = ?", (korekta,)).fetchone()[0] == "zaksiegowana"
 
 
