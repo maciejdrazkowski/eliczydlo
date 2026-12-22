@@ -44,6 +44,8 @@ from eliczydlo.jpk import st as jpk_st
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.bramka import TrybAutoryzacji, WynikWysylkiJPK
+from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -485,6 +487,27 @@ def _wymagaj_metody_miesiecznej(
             "„Wygeneruj JPK_V7K”.",
             kod="jpk.v7m_metoda_kwartalna",
         )
+
+
+def _wymagaj_przeliczonych_wierszy_oss(conn: sqlite3.Connection, okres: str, miesiace: tuple[str, ...]) -> None:
+    """Odmowa budowy JPK, gdy wiersze OSS za `miesiace` czekają na `oss przelicz-wiersze` (sprzed migracji 0343 albo
+    po zmianie dat bez przeliczenia). Taki wiersz niesie w K_11 sprzedaż z procedury OSS, więc plik byłby zły bez
+    ostrzeżenia. Wiersz za okres z już złożonym JPK albo z wysyłką bez wyniku nie czeka na przeliczenie: zostaje na liście
+    korekty poza programem, więc nie blokuje. Lista jest ta sama co w `oss przelicz-wiersze` (`uslugi.oss.plan_przeliczenia`)."""
+    zaleglosci = [
+        zmiana
+        for zmiana in uslugi_oss.plan_przeliczenia(conn)
+        if zmiana.okres in miesiace and rv_model.powod_zamkniecia_okresu(conn, zmiana.okres) is None
+    ]
+    if not zaleglosci:
+        return
+    opis = "; ".join(f"{z.numer} ({z.okres}: {z.zamkniety or 'do przeliczenia'})" for z in zaleglosci)
+    raise VatJpkError(
+        f"Za okres {okres} są wiersze rejestru VAT OSS do przeliczenia: {opis}. "
+        "Bez przeliczenia JPK wykazałby sprzedaż z procedury OSS w K_11. Uruchom `oss przelicz-wiersze`, "
+        "potem wygeneruj JPK ponownie. Wiersz, którego nie da się zasilić, pokazuje powód.",
+        kod="jpk.wiersze_oss_do_przeliczenia",
+    )
 
 
 #: Tabela próby wysyłki: jedna dla JPK_V7M, druga dla JPK_V7K. Nazwa trafia
@@ -1473,6 +1496,7 @@ def generuj_v7m(
     """
     with operacja(conn, kontekst):
         _wymagaj_metody_miesiecznej(conn, cfg, okres)
+        _wymagaj_przeliczonych_wierszy_oss(conn, okres, (okres,))
         korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
         # Przed generacją, bo ona zapisuje plik i wiersz deklaracji.
         _wymagaj_stawek_krajowych(
@@ -1510,6 +1534,7 @@ def generuj_v7k(
     da — generator nie miałby czego składać."""
     with operacja(conn, kontekst):
         _wymagaj_metody_kwartalnej(conn, cfg, okres)
+        _wymagaj_przeliczonych_wierszy_oss(conn, okres, jpk_dane._miesiace_kwartalu(okres))
         korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
         # Przed generacją, bo ona zapisuje plik i wiersz deklaracji.
         _wymagaj_stawek_krajowych(

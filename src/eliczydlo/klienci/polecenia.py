@@ -12626,6 +12626,7 @@ def zapisz_dane_pit36(
         cfg,
         conn,
         rok,
+        kontekst=kontekst,
         wojewodztwo=wojewodztwo,
         powiat=powiat,
         gmina=gmina,

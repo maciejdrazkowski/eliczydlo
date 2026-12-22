@@ -1367,6 +1367,7 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         cfg,
         conn,
         2027,
+        kontekst=kontekst_testowy("zeznanie PIT-36 w teście"),
         wojewodztwo="mazowieckie",
         powiat="Warszawa",
         gmina="Warszawa",

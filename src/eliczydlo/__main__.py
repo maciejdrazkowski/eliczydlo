@@ -9519,6 +9519,7 @@ def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
             cfg,
             conn,
             args.rok,
+            kontekst=_kontekst(cfg, "podatki pit36-dane ustaw"),
             wojewodztwo=args.wojewodztwo or "",
             powiat=args.powiat or "",
             gmina=args.gmina or "",
