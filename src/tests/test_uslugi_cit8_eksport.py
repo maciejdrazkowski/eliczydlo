@@ -19,7 +19,7 @@ from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.ksiegi import osoba
-from eliczydlo.podatki import cit8_odpowiedzi
+from eliczydlo.podatki import cit8_odpowiedzi, wplaty
 from eliczydlo.podatki.wzory_cit8 import wzor_dla_roku
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import cit8 as uslugi_cit8
@@ -52,8 +52,7 @@ def _cfg(katalog: Path, *, adres: dict[str, str] | None = None):
     return dataclasses.replace(cfg, dane_surowe={**cfg.dane_surowe, "firma": firma, "jpk": jpk})
 
 
-@pytest.fixture
-def spolka_2026(tmp_path: Path):
+def _zaloz_spolke_2026(tmp_path: Path, status_podatnika: str):
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",
         kontekst=kontekst_testowy("założenie spółki"),
@@ -119,7 +118,7 @@ def spolka_2026(tmp_path: Path):
         conn,
         kontekst=kontekst_testowy("kartoteka CIT"),
         obowiazuje_od=_START,
-        status_podatnika="maly",
+        status_podatnika=status_podatnika,
         czestotliwosc_zaliczek="miesieczna",
         podstawa="przychód 2026 poniżej limitu — protokół ZW nr 3/2026",
     )
@@ -133,7 +132,13 @@ def spolka_2026(tmp_path: Path):
             pole=pole,
             wartosc=wartosc,
         )
-    yield conn, tmp_path / "spolka"
+    return conn, tmp_path / "spolka"
+
+
+@pytest.fixture
+def spolka_2026(tmp_path: Path):
+    conn, katalog = _zaloz_spolke_2026(tmp_path, "maly")
+    yield conn, katalog
     conn.close()
 
 
@@ -269,3 +274,167 @@ def test_eksport_po_koncu_roku_zapisuje_strate_w_tabeli_strat(spolka_2026, monke
     # `fetchall()` zwraca `sqlite3.Row`, które nie są równe krotkom: wiersze zamieniamy na krotki.
     wiersze = conn.execute("SELECT rok_powstania, kwota_grosze, zrodlo FROM cit_strata").fetchall()
     assert [tuple(w) for w in wiersze] == [(2026, 6000000, "zamkniety_rok")]
+    # Dochód ujemny idzie w pozycje straty 81, 87, 115 i 132 (po 60 000 zł), a pozycji 79 (dochód) nie ma.
+    xml = wynik.sciezka.read_bytes()
+    assert _pozycja(xml, "P_79") is None
+    assert _pozycja(xml, "P_81") == "60000.00"
+    assert _pozycja(xml, "P_87") == "60000.00"
+    assert _pozycja(xml, "P_115") == "60000.00"
+    assert _pozycja(xml, "P_132") == "60000.00"
+
+
+def _zalacznik(xml: bytes, nazwa: str) -> str | None:
+    root = etree.fromstring(xml)
+    ns = {"c": wzor_dla_roku(2026).przestrzen_nazw_cit8o}
+    wynik = root.xpath(f"//c:Zalacznik_CIT-8_O/c:PozycjeSzczegolowe/c:{nazwa}", namespaces=ns)
+    return wynik[0].text if wynik else None
+
+
+def test_zalacznik_cit8o_niesie_kazda_kolumne_straty_wlasna_kwota(spolka_2026):
+    # Liczby ręcznie: strata z 2024 r. 30 000 zł. W 2025 r. odliczono 15 000 zł (50%, art. 7 ust. 5 pkt 1),
+    # w 2026 r. kolejne 10 000 zł (50% straty to 15 000 zł, zostaje 15 000 zł). Dochód 2026 r. 40 000 zł,
+    # podstawa 40 000 - 10 000 = 30 000 zł, podatek 9% = 2 700 zł.
+    # Załącznik CIT-8/O w 2026 r.: rok 2024 (poz. 120), poniesiona 30 000,00 (poz. 121), odliczona w latach
+    # wcześniejszych 15 000,00 (poz. 122), do odliczenia 10 000,00 (poz. 123); poz. 140 i 159 po 10 000,00.
+    conn, katalog = spolka_2026
+    cfg = _cfg(katalog)
+    uslugi_cit8.zapisz_strate(
+        cfg, conn, kontekst=kontekst_testowy("strata CIT z 2024"), rok_powstania=2024, kwota_tekst="30000,00"
+    )
+    uslugi_cit8.odlicz_strate(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("odliczenie straty CIT"),
+        rok_powstania=2024,
+        rok=2025,
+        kwota_tekst="15000,00",
+        jednorazowe=False,
+    )
+    uslugi_cit8.odlicz_strate(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("odliczenie straty CIT"),
+        rok_powstania=2024,
+        rok=2026,
+        kwota_tekst="10000,00",
+        jednorazowe=False,
+    )
+    wynik = uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+
+    xml = wynik.sciezka.read_bytes()
+    assert wynik.zalacznik_cit8o
+    assert etree.fromstring(xml).xpath("//c:Zalacznik_CIT-8_O", namespaces={"c": wzor_dla_roku(2026).przestrzen_nazw_cit8o})
+    assert wynik.odliczenie_straty == Decimal("10000.00")
+    assert wynik.podatek == Decimal("2700.00")
+    assert _pozycja(xml, "P_109") == "10000.00"
+    assert _pozycja(xml, "P_146") == "2700.00"
+    assert _zalacznik(xml, "P_120") == "2024"
+    assert _zalacznik(xml, "P_121") == "30000.00"
+    assert _zalacznik(xml, "P_122") == "15000.00"
+    assert _zalacznik(xml, "P_123") == "10000.00"
+    assert _zalacznik(xml, "P_140") == "10000.00"
+    assert _zalacznik(xml, "P_159") == "10000.00"
+
+
+def _zaliczka_cit(conn, *, okres: str, kwota: str) -> None:
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+        data_wplaty=date(2026, 4, 20),
+        okres=okres,
+        kwota=Decimal(kwota),
+    )
+
+
+def test_zaliczka_cit_nizsza_od_podatku_zostaje_do_zaplaty(spolka_2026):
+    # Liczby ręcznie: podatek 9% z 40 000 zł = 3 600 zł. Zaliczka za marzec 2026 r. 3 000 zł: do zapłaty
+    # 3 600 - 3 000 = 600 zł (poz. 259), nadpłaty nie ma. Poz. 250 (suma wpłat) = 3 000 zł.
+    conn, katalog = spolka_2026
+    _zaliczka_cit(conn, okres="2026-03", kwota="3000.00")
+    wynik = uslugi_cit8.eksport(_cfg(katalog), conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+
+    xml = wynik.sciezka.read_bytes()
+    assert wynik.zaliczki == Decimal("3000.00")
+    assert wynik.do_zaplaty == Decimal("600.00")
+    assert wynik.nadplata == Decimal("0")
+    assert _pozycja(xml, "P_250") == "3000"
+    assert _pozycja(xml, "P_259") == "600"
+    assert _pozycja(xml, "P_260") is None
+    zestawienie = {pozycja: kwota for pozycja, _tytul, kwota in wynik.wiersze}
+    assert zestawienie["ZALICZKI"] == "3000.00"
+    assert zestawienie["DO_ZAPLATY"] == "600.00"
+    assert zestawienie["NADPLATA"] == "0.00"
+
+
+def test_zaliczka_cit_wyzsza_od_podatku_daje_nadplate(spolka_2026):
+    # Liczby ręcznie: podatek 3 600 zł, zaliczki wpłacone 5 000 zł: nadpłata 5 000 - 3 600 = 1 400 zł (poz. 260),
+    # do zapłaty zero, poz. 259 pusta. Poz. 250 = 5 000 zł.
+    conn, katalog = spolka_2026
+    _zaliczka_cit(conn, okres="2026-03", kwota="5000.00")
+    wynik = uslugi_cit8.eksport(_cfg(katalog), conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+
+    xml = wynik.sciezka.read_bytes()
+    assert wynik.do_zaplaty == Decimal("0")
+    assert wynik.nadplata == Decimal("1400.00")
+    assert _pozycja(xml, "P_250") == "5000"
+    assert _pozycja(xml, "P_259") is None
+    assert _pozycja(xml, "P_260") == "1400"
+    zestawienie = {pozycja: kwota for pozycja, _tytul, kwota in wynik.wiersze}
+    assert zestawienie["ZALICZKI"] == "5000.00"
+    assert zestawienie["DO_ZAPLATY"] == "0.00"
+    assert zestawienie["NADPLATA"] == "1400.00"
+
+
+def test_odmowa_strata_niezgodna_z_ksiegami_nie_zostawia_pliku_ani_wpisu(spolka_2026, monkeypatch):
+    # Liczby ręcznie: sprzedaż netto 100 000 zł, koszty 60 000 zł + 100 000 zł, dochód -60 000 zł.
+    # Strata wpisana ręcznie 100 000 zł (10 000 000 gr) nie zgadza się z księgami (60 000 zł), więc
+    # `_uzgodnij_strate_zamknietego_roku` odmawia w transakcji eksportu: nie ma pliku CIT-8, nie ma wpisu
+    # `cit8_eksport`, a wiersz straty zostaje jak był.
+    conn, katalog = spolka_2026
+    cfg = _cfg(katalog)
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("koszt dodatkowy"),
+        data_operacji=date(2026, 5, 5),
+        data_zaksiegowania=date(2026, 5, 5),
+        opis="Koszt usługi obcej netto 100 000 zł",
+        pozycje=[
+            PozycjaDekretu(konto_numer="402", strona="Wn", kwota=Decimal("100000.00")),
+            PozycjaDekretu(konto_numer="210", strona="Ma", kwota=Decimal("100000.00")),
+        ],
+    )
+    uslugi_cit8.zapisz_strate(
+        cfg, conn, kontekst=kontekst_testowy("strata CIT wpisana ręcznie"), rok_powstania=2026, kwota_tekst="100000,00"
+    )
+    monkeypatch.setattr(uslugi_cit8, "date", _DzisPoKoncuRoku)
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+
+    assert blad.value.kod == "podatki.cit_strata_niezgodna"
+    assert not (katalog / "dane" / "eksport" / "2026-cit8.xml").exists()
+    wpisy = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'cit8_eksport'").fetchone()[0]
+    assert wpisy == 0
+    wiersze = conn.execute("SELECT rok_powstania, kwota_grosze, zrodlo FROM cit_strata").fetchall()
+    assert [tuple(w) for w in wiersze] == [(2026, 10000000, "wpis_czlowieka")]
+
+
+def test_eksport_stawka_19_proc_wpisuje_pozycje_139_142_143(tmp_path):
+    # Liczby ręcznie: ten sam dochód 40 000 zł, ale spółka „pozostała” płaci 19% (art. 19 ust. 1 pkt 1).
+    # Podstawa 40 000 zł idzie do poz. 139, wybór 19% do poz. 142.1, podatek 40 000 × 19% = 7 600 zł do poz. 143.
+    conn, katalog = _zaloz_spolke_2026(tmp_path, "pozostaly")
+    try:
+        wynik = uslugi_cit8.eksport(_cfg(katalog), conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+    finally:
+        conn.close()
+
+    xml = wynik.sciezka.read_bytes()
+    assert wynik.podatek == Decimal("7600.00")
+    assert _pozycja(xml, "P_139") == "40000"
+    assert _pozycja(xml, "P_142_1") == "1"
+    assert _pozycja(xml, "P_143") == "7600.00"
+    assert _pozycja(xml, "P_140") is None
+    assert _pozycja(xml, "P_142_2") is None
+    assert _pozycja(xml, "P_144") is None
+    assert _pozycja(xml, "P_146") == "7600.00"
+    assert _pozycja(xml, "P_259") == "7600"
