@@ -119,7 +119,7 @@ def ustaw_cene(
     to odmowa, nie ciche powodzenie."""
     with operacja(conn, kontekst), transakcja(conn):
         pozycja = _pozycja_lub_odmowa(conn, pozycja_id)
-        fak_kartoteka.ustaw_cene_pozycji(conn, pozycja_id, cena_netto)
+        fak_kartoteka.ustaw_cene_pozycji(conn, pozycja, cena_netto)
         wynik = fak_kartoteka.pozycja_po_id(conn, pozycja_id)
         if wynik is None:
             raise FakturyError(

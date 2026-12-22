@@ -254,17 +254,27 @@ def pozycje_kartoteki(
     return tuple(_pozycja_z_wiersza(w) for w in wiersze)
 
 
-def ustaw_cene_pozycji(conn: sqlite3.Connection, pozycja_id: int, cena_netto: str) -> None:
-    """Zmienia cenę netto definicji. Historia cen to dziennik zdarzeń
-    (wołający dopisuje wpis), nie drugi wiersz w tej tabeli."""
+def ustaw_cene_pozycji(conn: sqlite3.Connection, pozycja: PozycjaKartoteki, cena_netto: str) -> None:
+    """Zmienia cenę netto definicji. Cenę sprawdza ta sama granica co dodanie pozycji
+    (`_pozycja_probna`: liczba, nieujemna), więc ujemna cena nie trafia do kartoteki ani do szablonów.
+    Historia cen to dziennik zdarzeń (wołający dopisuje wpis), nie drugi wiersz w tej tabeli."""
     cena = _kwota("cena netto", cena_netto)
+    # Ilość 1 to tylko próbka, jak przy `dodaj_pozycje`; nazwa, jednostka i stawka idą z istniejącej definicji.
+    _pozycja_probna(
+        nazwa=pozycja.nazwa,
+        ilosc=Decimal("1"),
+        jm=pozycja.jm,
+        cena_netto=cena,
+        stawka_vat=pozycja.stawka_vat,
+        zalacznik_15=pozycja.zalacznik_15,
+    )
     conn.execute(
         """
         UPDATE pozycja_kartoteki
         SET cena_netto = ?, zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
         WHERE id = ?
         """,
-        (str(cena), pozycja_id),
+        (str(cena), pozycja.id),
     )
 
 

@@ -1942,3 +1942,18 @@ def test_plan_podobnej_niesie_odpowiedzi_wymagane_przez_formularz(stawka, rozlic
 
     assert pola["nabywca_rozlicza_podatek"] is rozlicza
     assert pola["vat_ue_posrednik"] is posrednik
+
+
+def test_cena_ujemna_pozycji_odmowa_bez_zmiany_kartoteki_i_dziennika(conn):
+    """Ujemna cena z `pozycje cena` nie wchodzi do kartoteki: ta sama granica co przy dodaniu pozycji.
+    Cena 50,00 zostaje, a w dzienniku nie ma wpisu zmiany ceny."""
+    pozycja_id = uslugi_kartoteka.dodaj_pozycje(
+        conn, nazwa="Hosting", jm="mies", cena_netto="50.00", stawka_vat="23",
+        zalacznik_15=False, kontekst=kontekst_testowy("dodaj"),
+    )
+    with pytest.raises(ValueError, match="Cena netto nie może być ujemna"):
+        uslugi_kartoteka.ustaw_cene(conn, pozycja_id, "-50", kontekst=kontekst_testowy("cena"))
+    assert fak_kartoteka.pozycja_po_id(conn, pozycja_id).cena_netto == Decimal("50.00")
+    assert conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'pozycja_kartoteki_cena'"
+    ).fetchone()[0] == 0
