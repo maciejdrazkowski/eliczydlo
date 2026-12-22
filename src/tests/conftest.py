@@ -475,6 +475,15 @@ def _remanent_koncowy_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date.max)
 
+
+@pytest.fixture(autouse=True)
+def _miesiac_zaliczek_zamkniety_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zaliczki wspólników liczą się po końcu miesiąca, a testy liczą miesiące 2027 r., które dla zegara CI
+    jeszcze trwają. Odmowę za trwający miesiąc sprawdza `test_miesiac_jeszcze_trwajacy_nie_dostaje_zaliczki`."""
+    from eliczydlo.uslugi import spolka_cywilna
+
+    monkeypatch.setattr(spolka_cywilna, "_dzis", lambda: date.max)
+
 @pytest.fixture(autouse=True)
 def _rejestr_podmiotow_pod_tmp(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Rejestr podmiotow wskazany na katalog tymczasowy w KAZDYM tescie.
@@ -541,7 +550,7 @@ _UZUPELNIENIA_KONFIGURACJI: dict[str, str] = {
     "email": "eliczydlo@example.test",
 }
 
-def uzupelnij_braki_konfiguracji(plik_config: Path) -> None:
+def uzupelnij_braki_konfiguracji(plik_config: Path, *, koniec_roku_obrotowego: str | None = None) -> None:
     """Wypelnia w `config.toml` pola, ktore procedura startu zostawia
     puste jako „DO UZUPELNIENIA".
 
@@ -561,6 +570,10 @@ def uzupelnij_braki_konfiguracji(plik_config: Path) -> None:
         **_UZUPELNIENIA_KONFIGURACJI,
         f"kwota_przychodu_{inicjacja._rok_skladania_biezacy() - 2}": "12345.67",
     }
+    if koniec_roku_obrotowego is not None:
+        # Okres otwarty przez test ma inną datę końca niż domyślna z szablonu; koniec pierwszego roku
+        # musi być tą samą datą, którą dostaje `ksiegi okres otworz --do`.
+        wypelnienia["koniec"] = koniec_roku_obrotowego
     for klucz, wartosc in wypelnienia.items():
         tekst = tekst.replace(f'{klucz} = ""', f'{klucz} = "{wartosc}"')
     plik_config.write_text(tekst, encoding="utf-8")

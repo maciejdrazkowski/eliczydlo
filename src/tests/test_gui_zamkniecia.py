@@ -1321,7 +1321,7 @@ def test_nowy_wiersz_spisu_bez_ceny_nie_zapisuje_zera(qtbot):
     okno._tabela_pozycji.item(0, ekran_modul._INDEKS_REM_NAZWA).setText("Materiały biurowe")
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        ekran_modul._zbierz_pozycje_remanentu(okno._tabela_pozycji, spis_pusty=False)
+        ekran_modul._zbierz_spis_remanentu(okno._tabela_pozycji, spis_pusty=False)
     assert blad.value.kod == "kwoty.nieprawidlowa_kwota"
 
 

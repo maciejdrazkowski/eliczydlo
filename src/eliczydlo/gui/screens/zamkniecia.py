@@ -88,6 +88,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.klienci.formularze_remanentu import (
+    SpisRemanentu,
     zbierz_spis,
 )
 from eliczydlo.kpir.model import CiaglaoscRemanentow, PozycjaRemanentu
@@ -332,7 +333,7 @@ def _odswiez_wartosc_obliczona(tabela: QTableWidget, wiersz: int) -> None:
     (obliczona)”, żeby właściciel widział obie liczby (obliczoną i tę
     przepisaną z arkusza) obok siebie PRZED kliknięciem zapisz, nie
     dopiero po odmowie. Czysty podgląd — walidacja przy zapisie
-    (`_zbierz_pozycje_remanentu`) i tak liczy niezależnie."""
+    (`_zbierz_spis_remanentu`) i tak liczy niezależnie."""
     item_wartosc = tabela.item(wiersz, _INDEKS_REM_WARTOSC_OBLICZONA)
     item_ilosc = tabela.item(wiersz, _INDEKS_REM_ILOSC)
     item_cena = tabela.item(wiersz, _INDEKS_REM_CENA)
@@ -347,7 +348,7 @@ def _odswiez_wartosc_obliczona(tabela: QTableWidget, wiersz: int) -> None:
     item_wartosc.setText(f"{formatuj_kwote(ilosc * cena)} zł")
 
 
-def _zbierz_pozycje_remanentu(tabela: QTableWidget, *, spis_pusty: bool) -> list[PozycjaRemanentu]:
+def _zbierz_spis_remanentu(tabela: QTableWidget, *, spis_pusty: bool) -> SpisRemanentu:
     """Czyta wiersze tabeli i oddaje je wraz ze stanem pola „spis pusty” do
     `klienci.formularze_remanentu.zbierz_spis` (parsowanie przez `core.kwoty.parsuj_kwote`,
     sprawdzenie „wartości z arkusza”, odmowa wiersza bez nazwy i pozycji przy zaznaczonym
@@ -366,7 +367,7 @@ def _zbierz_pozycje_remanentu(tabela: QTableWidget, *, spis_pusty: bool) -> list
             assert item is not None
             teksty.append(item.text())
         wiersze.append((teksty[0], teksty[1], teksty[2], teksty[3], teksty[4]))
-    return zbierz_spis(wiersze, spis_pusty=spis_pusty).pozycje
+    return zbierz_spis(wiersze, spis_pusty=spis_pusty)
 
 
 def _tytul_odmowy_spisu(blad: NieprawidloweDaneError) -> str:
@@ -459,6 +460,7 @@ class _RemanentPoczatkowyDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(f"Remanent początkowy {rok}")
         self._pozycje_wynik: list[PozycjaRemanentu] = []
+        self._wartosc_wynik = parsuj_kwote("0")
 
         self._data_spisu = QDateEdit(QDate(rok, 1, 1))
         self._data_spisu.setCalendarPopup(True)
@@ -529,12 +531,14 @@ class _RemanentPoczatkowyDialog(QDialog):
 
     def _sprobuj_zatwierdzic(self) -> None:
         try:
-            self._pozycje_wynik = _zbierz_pozycje_remanentu(
+            spis = _zbierz_spis_remanentu(
                 self._tabela_pozycji, spis_pusty=self._pole_spis_pusty.isChecked()
             )
         except NieprawidloweDaneError as e:
             QMessageBox.warning(self, _tytul_odmowy_spisu(e), str(e))
             return
+        self._pozycje_wynik = spis.pozycje
+        self._wartosc_wynik = spis.wartosc
         self.accept()
 
     def data_spisu(self):
@@ -548,13 +552,11 @@ class _RemanentPoczatkowyDialog(QDialog):
         return self._pozycje_wynik
 
     def wartosc(self):
-        """Suma `PozycjaRemanentu.wartosc` (policzona w dataclassie —
-        patrz jej docstring) dla spisu z pozycjami; `parsuj_kwote("0")`
-        dla „spis pusty” (ten sam parser co reszta ekranu, bez
-        konstruowania `Decimal` wprost — reguła 3)."""
+        """Wartość spisu z `zbierz_spis` (ta sama suma co `kpir.model.wartosc_spisu`,
+        liczona raz w adapterze); `parsuj_kwote("0")` dla „spis pusty”."""
         if self._pole_spis_pusty.isChecked():
             return parsuj_kwote("0")
-        return sum(pozycja.wartosc for pozycja in self._pozycje_wynik)
+        return self._wartosc_wynik
 
 
 class _RemanentKoncowyDialog(QDialog):
@@ -574,6 +576,7 @@ class _RemanentKoncowyDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(f"Remanent końcowy {rok}")
         self._pozycje_wynik: list[PozycjaRemanentu] = []
+        self._wartosc_wynik = parsuj_kwote("0")
 
         formularz = QFormLayout()
         formularz.addRow("Data spisu:", QLabel(f"31.12.{rok} (jedyna dopuszczalna)"))
@@ -637,12 +640,14 @@ class _RemanentKoncowyDialog(QDialog):
 
     def _sprobuj_zatwierdzic(self) -> None:
         try:
-            self._pozycje_wynik = _zbierz_pozycje_remanentu(
+            spis = _zbierz_spis_remanentu(
                 self._tabela_pozycji, spis_pusty=self._pole_spis_pusty.isChecked()
             )
         except NieprawidloweDaneError as e:
             QMessageBox.warning(self, _tytul_odmowy_spisu(e), str(e))
             return
+        self._pozycje_wynik = spis.pozycje
+        self._wartosc_wynik = spis.wartosc
         self.accept()
 
     def pozycje(self) -> list[PozycjaRemanentu]:
@@ -653,7 +658,7 @@ class _RemanentKoncowyDialog(QDialog):
         """Patrz `_RemanentPoczatkowyDialog.wartosc` — ten sam wzorzec."""
         if self._pole_spis_pusty.isChecked():
             return parsuj_kwote("0")
-        return sum(pozycja.wartosc for pozycja in self._pozycje_wynik)
+        return self._wartosc_wynik
 
 
 def _dopisek_ciaglosci(ciaglosc: CiaglaoscRemanentow) -> str:
@@ -1276,6 +1281,8 @@ class EkranZamkniecia(QWidget):
         self._pole_do = PoleDatyBezWartosciPoczatkowej()
         self._pole_podstawa_okresu = QLineEdit()
         self._pole_podstawa_okresu.setPlaceholderText("podstawa, gdy okres > 12 miesięcy")
+        self._pole_pierwszy_po_zmianie = QCheckBox("pierwszy po zmianie roku obrotowego (do 23 miesięcy)")
+        self._pole_poczatek_roku = PoleDatyBezWartosciPoczatkowej()
         self._przycisk_otworz_okres = QPushButton("Otwórz okres")
         self._przycisk_otworz_okres.clicked.connect(self._otworz_okres)
         pasek_otwarcia = QHBoxLayout()
@@ -1287,6 +1294,9 @@ class EkranZamkniecia(QWidget):
         pasek_otwarcia.addWidget(self._pole_do)
         pasek_otwarcia.addWidget(QLabel("Podstawa:"))
         pasek_otwarcia.addWidget(self._pole_podstawa_okresu)
+        pasek_otwarcia.addWidget(self._pole_pierwszy_po_zmianie)
+        pasek_otwarcia.addWidget(QLabel("Początek roku obrotowego:"))
+        pasek_otwarcia.addWidget(self._pole_poczatek_roku)
         pasek_otwarcia.addStretch()
         pasek_otwarcia.addWidget(self._przycisk_otworz_okres)
 
@@ -1373,6 +1383,8 @@ class EkranZamkniecia(QWidget):
             data_od,
             data_do,
             podstawa=self._pole_podstawa_okresu.text().strip() or None,
+            pierwszy_po_zmianie_roku=self._pole_pierwszy_po_zmianie.isChecked(),
+            poczatek_roku_obrotowego=self._pole_poczatek_roku.wartosc(),
             opis=f"Otwarcie okresu {nazwa}.",
         )
 

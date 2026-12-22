@@ -621,11 +621,12 @@ def test_korekta_po_zaplacie_nie_ma_limitu_dwoch_lat(spolka) -> None:
     assert kandydat.etap == "rozliczenie"
 
     # Odwrotna korekta po upływie limitu jest ujmowana: 1000,00 zł w okresie wpłaty (2027).
+    # Dzisiaj w tym wywołaniu to dzień wpisu (2030), bo program odmawia wpisu z datą z przyszłości.
     uslugi_cit.ujmij_zly_dlug(
         conn,
         kontekst=kontekst_testowy("ulga po terminie, zapłata"),
         rozrachunek_id=rozrachunek_id,
-        dzisiaj=_DZISIAJ,
+        dzisiaj=po_limicie,
         na_dzien=po_limicie,
         potwierdzam_warunki=True,
     )

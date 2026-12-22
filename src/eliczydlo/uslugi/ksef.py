@@ -103,7 +103,6 @@ def _uzupelnij_kolumne3(
     conn: sqlite3.Connection,
     *,
     faktura_id: int,
-    numer: str,
     nr_ksef: str | None,
 ) -> UzupelnienieKolumny3:
     """Wspólny dla dosyłki i rozstrzygania krok „faktura ma już numer
@@ -123,7 +122,7 @@ def _uzupelnij_kolumne3(
 
     conn.row_factory = sqlite3.Row
     wpis = conn.execute(
-        "SELECT id, kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' "
+        "SELECT id, rok, kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' "
         "AND zrodlo_id = ?",
         (faktura_id,),
     ).fetchone()
@@ -135,10 +134,12 @@ def _uzupelnij_kolumne3(
         )
 
     kpir_zamkniecie.uzupelnij_nr_ksef(conn, wpis["id"], nr_ksef)
+    # Eksport idzie za rokiem wpisu KPiR, nie za rokiem z numeru faktury: usługa z 31.12 i faktura z 4.01
+    # nosi numer następnego roku, a wpis KPiR leży w roku usługi (C218#4).
     return UzupelnienieKolumny3(
         kpir_wpis_id=wpis["id"],
         uzupelniono_teraz=True,
-        eksport=eksportuj_po_zmianie(cfg, conn, int(numer.split("/")[1])),
+        eksport=eksportuj_po_zmianie(cfg, conn, int(wpis["rok"])),
     )
 
 
@@ -147,7 +148,6 @@ def _domknij_po_numerze_ksef(
     conn: sqlite3.Connection,
     *,
     faktura_id: int,
-    numer: str,
     nr_ksef: str | None,
 ) -> tuple[UzupelnienieKolumny3, OdswiezenieWizualizacji]:
     """Domyka księgę (kolumnę 3 KPiR i eksport) oraz PDF faktury, która ma numer KSeF.
@@ -156,7 +156,7 @@ def _domknij_po_numerze_ksef(
     KSeF bez wyniku w pamięci wołającego. Nieudane domknięcie ponawia się przy następnym biegu
     (`_nadrob_kolumne3_przyjetych`) albo przy wznowieniu planu."""
     try:
-        kpir = _uzupelnij_kolumne3(cfg, conn, faktura_id=faktura_id, numer=numer, nr_ksef=nr_ksef)
+        kpir = _uzupelnij_kolumne3(cfg, conn, faktura_id=faktura_id, nr_ksef=nr_ksef)
         wizualizacja = (
             odswiez_wizualizacje(cfg, conn, faktura_id) if nr_ksef else OdswiezenieWizualizacji()
         )
@@ -217,7 +217,7 @@ def _nadrob_kolumne3_przyjetych(
     bledy: list[WynikDosylkiPozycji] = []
     for wiersz in wiersze:
         kpir, _ = _domknij_po_numerze_ksef(
-            cfg, conn, faktura_id=wiersz["id"], numer=wiersz["numer"], nr_ksef=wiersz["nr_ksef"]
+            cfg, conn, faktura_id=wiersz["id"], nr_ksef=wiersz["nr_ksef"]
         )
         if kpir.blad is not None:
             bledy.append(
@@ -271,7 +271,7 @@ def dosylka_i_eksportuj(
             # Po KAŻDEJ fakturze partii, a nie po całej: wynik przyjęty przed błędem kolejnej
             # nie może zostać bez kolumny 3 KPiR, eksportu i PDF.
             kpir, wizualizacja = _domknij_po_numerze_ksef(
-                cfg, conn, faktura_id=wynik.faktura_id, numer=wynik.numer, nr_ksef=wynik.nr_ksef
+                cfg, conn, faktura_id=wynik.faktura_id, nr_ksef=wynik.nr_ksef
             )
             pozycje.append(
                 WynikDosylkiPozycji(
@@ -354,7 +354,6 @@ def rozstrzygnij_probe(
                 cfg,
                 conn,
                 faktura_id=wynik.faktura_id,
-                numer=wynik.numer,
                 nr_ksef=wynik.nr_ksef if wynik.wynik == "doszla" else None,
             ),
             wizualizacja=(
@@ -394,12 +393,12 @@ def domknij_ksiegi_po_numerze(
     with operacja(conn, kontekst):
         conn.row_factory = sqlite3.Row
         wiersz = conn.execute(
-            "SELECT numer, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+            "SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
         ).fetchone()
         if wiersz is None:
             return UzupelnienieKolumny3()
         kpir, _ = _domknij_po_numerze_ksef(
-            cfg, conn, faktura_id=faktura_id, numer=wiersz["numer"], nr_ksef=wiersz["nr_ksef"]
+            cfg, conn, faktura_id=faktura_id, nr_ksef=wiersz["nr_ksef"]
         )
         return kpir
 
@@ -432,7 +431,6 @@ def rozstrzygnij_probe_recznie(
                 cfg,
                 conn,
                 faktura_id=wynik.faktura_id,
-                numer=wynik.numer,
                 nr_ksef=wynik.nr_ksef if wynik.wynik == "doszla" else None,
             ),
             wizualizacja=(
