@@ -24,7 +24,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import pit36_roczny, pit36l_roczny, profil as podatki_profil
+from eliczydlo.podatki import danina_solidarnosciowa, pit36_roczny, pit36l_roczny, pit37, profil as podatki_profil
 from eliczydlo.podatki import skladki_spoleczne, ubezpieczenie, wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.zlozenia import model as zlozenia_model
@@ -186,6 +186,53 @@ def test_pit36_skala_odejmuje_zaplacone_skladki_od_dochodu_dzialalnosci(tmp_path
     assert dane.odliczenie_skladek_spolecznych == Decimal("21459.48")
     assert dane.dochod_dzialalnosci == Decimal("78541")
     assert dane.podstawa_opodatkowania == Decimal("78541")
+
+
+def test_skladki_odejmowane_od_sumy_z_pit11_nie_tylko_od_dzialalnosci(tmp_path: Path):
+    """Dochód z działalności 20 000 zł, składki zapłacone za cały 2026: 21 459,48 zł. PIT-11 z umowy:
+    dochód 60 000 zł, bez składek. Ręcznie: nadwyżka składek nad działalnością (1 459,48 zł) obniża PIT-11.
+    Suma 20 000 + 60 000 − 21 459,48 = 58 540,52 zł, podstawa zaokrąglona raz do 58 541 zł (art. 63 § 1
+    Ordynacji). Przed poprawką składki odejmowały się od samej działalności (max(20 000 − 21 459,48; 0) = 0),
+    więc podstawa wychodziła 60 000 zł. Danina za 2026 bierze tę samą podstawę 58 541 zł (prog nie przekroczony)."""
+    conn = _baza(tmp_path)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+    rok = 2026
+    pit37.zapisz(
+        conn,
+        rok=rok,
+        rodzaj_informacji="PIT-11",
+        platnik_nazwa="Pracodawca testowy",
+        platnik_nip="5252248481",
+        zrodlo=pit37.ZRODLO_STOSUNEK_PRACY,
+        przychod=Decimal("60000"),
+        koszty_uzyskania=Decimal("0"),
+        dochod=Decimal("60000"),
+        zaliczka=Decimal("0"),
+        skladki_spoleczne=Decimal("0"),
+        dzisiaj=date(2030, 1, 1),
+    )
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, f"{rok}-01", "20000.00", 1)
+    _zaplac_caly_rok(conn, rok)
+    for miesiac in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"{rok}-{miesiac:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0"))
+
+    dane = pit36_roczny.wylicz(conn, rok)
+    danina = danina_solidarnosciowa.wylicz(conn, rok)
+    conn.close()
+    assert dane.odliczenie_skladek_spolecznych == Decimal("21459.48")
+    assert dane.podstawa_opodatkowania == Decimal("58541")
+    assert danina.podstawa_zrodlowa == Decimal("58541")
 
 
 # --- ewidencja i wybór w oknie/CLI ----------------------------------------------

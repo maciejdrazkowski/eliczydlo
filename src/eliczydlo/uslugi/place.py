@@ -802,8 +802,8 @@ def skoryguj_umowe_placowa(
     oswiadczenie_data_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
     wymiar_etatu: str | None = None,
-    pit2_platnikow: int = 1,
-    wniosek_31c: bool = False,
+    pit2_platnikow: int,
+    wniosek_31c: bool,
     ppk_rezygnacja_tekst: str | None = None,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
 ) -> None:
@@ -1266,9 +1266,11 @@ def ustaw_zwolnienie_art21(
     data_tekst: str | None = None,
     rok_od_tekst: str | None = None,
     dzieci_tekst: str | None = None,
+    skasuj: bool = False,
 ) -> None:
     """Zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie, na podstawie oświadczenia pracownika
-    (art. 31a ust. 1 ustawy o PIT). `rodzaj` None kasuje zwolnienie. Pkt 152: `rok_od_tekst` to
+    (art. 31a ust. 1 ustawy o PIT). Kasowanie to `rodzaj` None z `skasuj` i bez danych; bez `skasuj`
+    brak rodzaju to odmowa, a nie cichy skutek. Pkt 152: `rok_od_tekst` to
     pierwszy z czterech lat (rok przeniesienia miejsca zamieszkania albo rok następny). Pkt 153:
     `dzieci_tekst` to liczba dzieci, co najmniej czworo. Pkt 154 nie ma dodatkowych danych: wiek
     bierze program z PESEL, a podleganie ubezpieczeniu emerytalnemu z zakresu umowy.
@@ -1279,8 +1281,28 @@ def ustaw_zwolnienie_art21(
     przed = (umowa.zwolnienie_art21, umowa.zwolnienie_data, umowa.zwolnienie_rok_od, umowa.zwolnienie_dzieci)
     dane: tuple[str | None, date | None, int | None, int | None]
     if rodzaj is None:
+        if not skasuj:
+            raise NieprawidloweDaneError(
+                "Brak rodzaju zwolnienia. Kasowanie wymaga jawnej flagi `--skasuj`, a bez niej program nic nie kasuje.",
+                kod="place.zwolnienie_kasowanie",
+            )
+        if data_tekst or rok_od_tekst or dzieci_tekst:
+            raise NieprawidloweDaneError(
+                "Kasowanie zwolnienia nie przyjmuje daty, roku ani liczby dzieci: podaj same `--skasuj`.",
+                kod="place.zwolnienie_kasowanie",
+            )
+        if umowa.zwolnienie_art21 is None:
+            raise NieprawidloweDaneError(
+                f"Umowa nr {umowa_id} nie ma zwolnienia z art. 21 ust. 1 pkt 152–154, nie ma czego kasować.",
+                kod="place.zwolnienie_kasowanie",
+            )
         dane = (None, None, None, None)
     else:
+        if skasuj:
+            raise NieprawidloweDaneError(
+                "Podano rodzaj zwolnienia i `--skasuj` naraz: albo zapisujesz zwolnienie, albo je kasujesz.",
+                kod="place.zwolnienie_kasowanie",
+            )
         if rodzaj not in kartoteka.ZWOLNIENIA_ART21:
             raise NieprawidloweDaneError(
                 f"Zwolnienie „{rodzaj}” nie jest znane. Dopuszczalne: "
@@ -1947,6 +1969,20 @@ def _zwolnienie_152_154(
     return min(brutto, pozostalo)
 
 
+def _minimum_przy_wymiarze(umowa: UmowaPlacowa, minimum: Decimal) -> Decimal:
+    """Minimum za okres razy wymiar etatu umowy o pracę (art. 8 ust. 1 ustawy o minimalnym wynagrodzeniu).
+    Brak wymiaru to odmowa z prośbą o uzupełnienie: program nie zakłada pełnego etatu."""
+    if umowa.wymiar_etatu is None:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id} nie ma wymiaru etatu, a minimum za część miesiąca zależy od niego. "
+            "Uzupełnij wymiar (np. 1/1 albo 1/2) w kartotece.",
+            kod="place.wymiar",
+        )
+    licznik, _, mianownik = umowa.wymiar_etatu.partition("/")
+    wymiar = Decimal(licznik) / Decimal(mianownik)
+    return (minimum * wymiar).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def _licz_pozycje(
     conn: sqlite3.Connection,
     *,
@@ -2024,14 +2060,18 @@ def _licz_pozycje(
         Decimal("0"),
         minimum - (stawki.minimalne_wynagrodzenie * dni_choroby / 30).quantize(Decimal("0.01"), rounding=ROUND_UP),
     )
-    if dni_przepracowane is not None and brutto < minimum:
-        raise NieprawidloweDaneError(
-            f"Wynagrodzenie {_kwota_tekst(brutto)} zł za {dni_przepracowane} dni przepracowanych "
-            f"jest poniżej minimalnego wynagrodzenia proporcjonalnego {_kwota_tekst(minimum)} zł "
-            "(minimalne wynagrodzenie za pracę, proporcjonalnie do przepracowanego czasu). "
-            "Pozycja nie zostanie zapisana.",
-            kod="place.minimalne",
-        )
+    if dni_przepracowane is not None:
+        # Art. 8 ust. 1 ustawy o minimalnym wynagrodzeniu: w niepełnym wymiarze minimum jest proporcjonalne do
+        # wymiaru etatu. Próg FP wyżej tego wymiaru nie zależy, więc zostaje bez mnożenia.
+        minimum_odmowy = _minimum_przy_wymiarze(umowa, minimum)
+        if brutto < minimum_odmowy:
+            raise NieprawidloweDaneError(
+                f"Wynagrodzenie {_kwota_tekst(brutto)} zł za {dni_przepracowane} dni przepracowanych "
+                f"jest poniżej minimalnego wynagrodzenia proporcjonalnego {_kwota_tekst(minimum_odmowy)} zł "
+                f"(minimum za okres razy wymiar etatu {umowa.wymiar_etatu}). "
+                "Pozycja nie zostanie zapisana.",
+                kod="place.minimalne",
+            )
 
     # Samochód służbowy do celów prywatnych (art. 12 ust. 2a) to natura pracownika.
     natura_samochodu = Decimal("0")
@@ -2117,6 +2157,14 @@ def _licz_pozycje(
             ppk_uczestniczy=umowa.ppk == "uczestniczy",
         )
     )
+    if (ryczalt or nierezydent) and przychod_ppk:
+        # Ryczałt nie łączy się z przychodem PPK w tej samej pozycji. Bez tej odmowy `wylicz` rzuciłoby
+        # ValueError, którego lista nie łapie.
+        raise NieprawidloweDaneError(
+            f"Zlecenie z należnością {przychod} zł idzie ryczałtem, a w tej samej pozycji jest przychód PPK "
+            f"{przychod_ppk} zł. Ryczałt nie łączy się z PPK: program nie rozdzieli tej pozycji.",
+            kod="place.ryczalt",
+        )
     przychod_zwolnienia = przychod + przychod_ppk
     # Przychodu opodatkowanego ryczałtem 12 % i 20 % nie zwalnia się z pkt 148 ani 152–154 (art. 21 ust. 39
     # i art. 30 ust. 10 ustawy o PIT). Zero idzie też do limitu roku, więc ryczałt nie zabiera limitu następnym pozycjom tej osoby.
@@ -2176,16 +2224,14 @@ def _licz_pozycje(
         zajete = lista_plac.obciazenie_limitu_kup_roku(
             conn, umowa.ubezpieczony_id, rok=data_wyplaty.year
         )
-        stala_pracy = Decimal("0")
-        if umowa.rodzaj == "umowa_o_prace" and przychod - autorskie > Decimal("0"):
-            stala_pracy = stawki.kup_podwyzszone if kup_bazowe == "podwyzszone" else stawki.kup_podstawowe
+        # Stały KUP pracownika (art. 22 ust. 2) nie jest w ust. 9 pkt 1–3, więc limitu z ust. 9a nie zajmuje.
         # Zasiłek macierzyński nie jest przychodem ze stosunku pracy, więc jego zwolnienie tu nie wchodzi.
         zwolniony_pracy = (
             zwolniony + zwolniony_152 - zasilek_zw_148 - zasilek_zw_152
             if umowa.rodzaj == "umowa_o_prace"
             else Decimal("0")
         )
-        limit_kup = max(Decimal("0"), stawki.prog_skali - zajete - stala_pracy - zwolniony_pracy)
+        limit_kup = max(Decimal("0"), stawki.prog_skali - zajete - zwolniony_pracy)
 
     # Znacznik FEP z kartoteki osoby (art. 35 ust. 2 ustawy o emeryturach pomostowych): brak wpisu to brak składki.
     fep_aktywny = _fep_za_miesiac(
@@ -3085,6 +3131,12 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
                 f"({istniejacy.okres_od.isoformat()}–{istniejacy.okres_do.isoformat()}).",
                 kod="place.okres",
             )
+    if place_zasilek_zus.liczba_w_okresie_osoby(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+        raise NieprawidloweDaneError(
+            f"Zasiłek {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na wynagrodzenie za czas choroby tej "
+            "osoby na liście płac (art. 92 KP). Ten sam dzień nie może być płatny dwa razy: zostaw jeden z wpisów.",
+            kod="place.okres",
+        )
     if kwota is not None and lista_plac.umowa_ma_pozycje_w_miesiacu(conn, umowa_id, miesiac_naleznosci):
         raise NieprawidloweDaneError(
             f"Umowa nr {umowa_id} ma już pozycję na liście za {miesiac_naleznosci}, policzoną bez tego "
@@ -3937,6 +3989,13 @@ def dodaj_nieobecnosc_listy_plac(
                 f"({istniejaca.okres_od.isoformat()}–{istniejaca.okres_do.isoformat()}).",
                 kod="place.okres",
             )
+    if lista_plac.liczba_nieobecnosci_osoby_w_okresie(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+        raise NieprawidloweDaneError(
+            f"Wynagrodzenie za czas choroby {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na zasiłek ZUS "
+            "tej osoby (art. 92 KP i art. 11 ustawy zasiłkowej). Ten sam dzień nie może być płatny dwa razy: "
+            "zostaw jeden z wpisów.",
+            kod="place.okres",
+        )
     if _pozycja_umowy_na_liscie(conn, lista_id, umowa_id):
         raise NieprawidloweDaneError(
             f"Umowa nr {umowa_id} ma już pozycję na tej liście policzoną bez tej "

@@ -11,10 +11,10 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from decimal import ROUND_HALF_UP, Decimal
 
-from eliczydlo.bledy import KpirError
+from eliczydlo.bledy import KpirError, PodatkiError
 
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.transakcja import transakcja
@@ -222,6 +222,8 @@ def przyjmij_srodek_trwaly(
             kod="kpir.metoda_niedozwolona",
         )
     _sprawdz_metode(metoda, kst, samochod, uprawnienie_jednorazowe)
+    if metoda == "degresywna":
+        _sprawdz_wspolczynnik_degresywny(data_przyjecia)
     if metoda == "jednorazowa":
         _sprawdz_limit_jednorazowy(conn, data_przyjecia.year, wartosc_poczatkowa, kurs_euro)
     # Okres z art. 22m dotyczy każdej WNiP, także używanej, więc WNiP idzie tą drogą zamiast
@@ -455,6 +457,23 @@ def koszt_leasingu_samochodu(
         _GROSZ, rounding=ROUND_HALF_UP
     )
     return kwota - poza_kosztem
+
+
+def _sprawdz_wspolczynnik_degresywny(data_przyjecia: date) -> None:
+    """Współczynnik degresywny z art. 22k ust. 1 (rejestr: 2,0 od 1.01.2026) musi istnieć dla roku
+    pierwszego odpisu. Bez niego plan rzuca `podatki.brak_reguly`, a składnik już zapisany psuje
+    listę wszystkich środków, więc odmowa idzie przed INSERT-em. Program nie zgaduje współczynnika."""
+    rok = int(miesiac_pierwszego_odpisu(data_przyjecia)[:4])
+    klucz = rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK
+    try:
+        rejestr_regul.wartosc(klucz, date(rok, 1, 1))
+    except PodatkiError as blad:
+        raise KpirError(
+            f"Odpis degresywny za {rok} rok wymaga współczynnika z art. 22k ust. 1 ustawy o PIT, "
+            f"a program zna go od {rejestr_regul.poczatek(klucz).isoformat()}, więc za ten rok nie zgaduje go. "
+            "Przy tej dacie przyjęcia wybierz metodę liniową.",
+            kod="kpir.degresywna_brak_wspolczynnika",
+        ) from blad
 
 
 def _sprawdz_limit_jednorazowy(
@@ -1363,6 +1382,24 @@ class PozycjaPlanuOdpisow:
     kpir_wpis_id: int | None
 
 
+def _miesiace_planu(
+    conn: sqlite3.Connection, rok: int, miesiac: int, zaksiegowane: Iterable[str]
+) -> Iterator[str]:
+    """Kolejne miesiące, za które plan ma ratę: pomija te, za które odpis jest zakazany przez
+    zawieszenie (art. 22c pkt 5 ustawy o PIT), chyba że odpis już jest w księdze. Rata z pominiętego
+    miesiąca przechodzi na następny, więc suma planu nadal zrównuje się z wartością początkową
+    (art. 22h ust. 1 pkt 1). Zawieszenie bez końca nie daje nieskończonego planu: po
+    `MAKS_MIESIECY_PLANU` miesiącach kalendarzowych generator się kończy, a reszta rat wraca,
+    gdy zawieszenie dostanie koniec."""
+    zaksiegowane_zbior = set(zaksiegowane)
+    r, m = rok, miesiac
+    for _ in range(amortyzacja_stawki.MAKS_MIESIECY_PLANU):
+        miesiac_str = f"{r:04d}-{m:02d}"
+        if miesiac_str in zaksiegowane_zbior or not podatki_profil.odpis_zawieszony(conn, date(r, m, 1)):
+            yield miesiac_str
+        r, m = _nastepny_miesiac(r, m)
+
+
 def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[PozycjaPlanuOdpisow, ...]:
     """Pełny harmonogram odpisów miesięcznych od miesiąca przyjęcia do
     pełnego zamortyzowania środka `srodek_trwaly_id`, z oznaczeniem,
@@ -1408,8 +1445,10 @@ def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[Pozyc
         rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK,
     )
 
+    miesiace = _miesiace_planu(conn, rok, miesiac_nr, juz_zaksiegowane)
     pozycje: list[PozycjaPlanuOdpisow] = []
-    for miesiac_str, kwota_planowana in rozklad:
+    # Miesiąc z rozkładu niesie tylko kolejność kwot; właściwy miesiąc daje `_miesiace_planu`.
+    for miesiac_str, (_, kwota_planowana) in zip(miesiace, rozklad):
 
         wpis = juz_zaksiegowane.get(miesiac_str)
         if wpis is not None:
@@ -1475,10 +1514,12 @@ class WierszWykazu:
 def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[WierszWykazu, ...]:
     """Wykaz składników majątku na dzień `dzien` (zakończenie działalności): środki trwałe
     przyjęte do tego dnia i nie zbyte przed nim ani w tym dniu, z sumą odpisów zaksięgowanych do końca miesiąca `dzien`.
-    Składniki liczone z ewidencji środków trwałych, a nie z tekstu; kolejność po dacie przyjęcia.
+    Składniki liczone z ewidencji środków trwałych, a nie z tekstu; kolejność po dacie nabycia.
 
     Wyposażenie (ewidencja, art. 24 ust. 3a) też wchodzi: przyjęte do dnia wykazu i nieskreślone
-    przed tym dniem. Koszt poszedł w koszty, więc odpisów nie ma, a metoda to napis wprost."""
+    przed tym dniem. Koszt poszedł w koszty, więc odpisów nie ma, a metoda to napis wprost.
+
+    Składnik ewidencji bez daty nabycia odmawia całym wykazem (`kpir.wykaz_brak_daty_nabycia`)."""
     odpisy: dict[int, Decimal] = {}
     koszty: dict[int, Decimal] = {}
     for srodek_id, kwota, koszt in conn.execute(
@@ -1488,20 +1529,31 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
     ).fetchall():
         odpisy[srodek_id] = odpisy.get(srodek_id, Decimal("0")) + Decimal(kwota)
         koszty[srodek_id] = koszty.get(srodek_id, Decimal("0")) + Decimal(koszt)
-    # (data przyjęcia, nazwa, wartość, metoda, suma odpisów, koszty podatkowe); sortowanie po dacie przyjęcia.
+    # (data nabycia, nazwa, wartość, metoda, suma odpisów, koszty podatkowe); sortowanie po dacie nabycia.
     pozycje: list[tuple[str, str, Decimal, str, Decimal, Decimal]] = []
-    # Data nabycia bywa wcześniejsza niż przyjęcie do ewidencji. Składnik sprzed migracji 0022 jej nie ma,
-    # a wtedy zostaje dzień przyjęcia, jedyna data, którą program zna.
-    for srodek_id, nazwa, data_przyjecia, wartosc, metoda in conn.execute(
-        "SELECT id, nazwa, COALESCE(data_nabycia, data_przyjecia), wartosc_poczatkowa, metoda_amortyzacji "
+    # Data nabycia bywa wcześniejsza niż przyjęcie do ewidencji. Składnik bez niej (np. sprzed migracji
+    # 0022) nie wchodzi do wykazu: data przyjęcia to nie data nabycia, więc program nie zgaduje.
+    bez_daty: list[str] = []
+    for srodek_id, nazwa, data_nabycia, wartosc, metoda in conn.execute(
+        "SELECT id, nazwa, data_nabycia, wartosc_poczatkowa, metoda_amortyzacji "
         "FROM srodek_trwaly WHERE data_przyjecia <= ? AND (data_zbycia IS NULL OR data_zbycia > ?)",
         (dzien.isoformat(), dzien.isoformat()),
     ).fetchall():
+        if data_nabycia is None:
+            bez_daty.append(nazwa)
+            continue
         pozycje.append(
             (
-                data_przyjecia, nazwa, Decimal(wartosc), metoda,
+                data_nabycia, nazwa, Decimal(wartosc), metoda,
                 odpisy.get(srodek_id, Decimal("0")), koszty.get(srodek_id, Decimal("0")),
             )
+        )
+    if bez_daty:
+        raise KpirError(
+            "Wykaz nie może podać daty nabycia dla składników: "
+            f"{', '.join(repr(n) for n in bez_daty)}. Podaj ją poleceniem `srodki-trwale uzupelnij --data-nabycia` "
+            "(art. 24 ust. 3a ustawy o PIT wymaga daty nabycia, a nie daty przyjęcia do ewidencji).",
+            kod="kpir.wykaz_brak_daty_nabycia",
         )
     for nazwa, data_przyjecia, cena in conn.execute(
         "SELECT nazwa, COALESCE(data_nabycia, data_przyjecia), cena_nabycia FROM wyposazenie "
