@@ -347,6 +347,8 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
             "token_status_osoby": operacje.nowy_token(),
             "token_dane_osoby": operacje.nowy_token(),
             "token_znacznik": operacje.nowy_token(),
+            "token_znacznik_zamknij": operacje.nowy_token(),
+            "token_znacznik_wycofaj": operacje.nowy_token(),
             "token_zfss": operacje.nowy_token(),
             "token_zestawienie_pfron": operacje.nowy_token(),
             "token_zestawienie_zfss": operacje.nowy_token(),
@@ -896,6 +898,68 @@ def zapisz_znacznik_strona(
         EKRAN,
         operacja="znacznik_zapisz",
         tytul="Znacznik niepełnosprawności",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/znacznik-zamknij")
+def zamknij_znacznik_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    pesel: str = Form(""),
+    od: str = Form(""),
+    do_dnia: str = Form("", alias="do"),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"PESEL": pesel, "od kiedy": od, "do kiedy": do_dnia})
+        polecenia.zamknij_znacznik_niepelnosprawnosci(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: zamknięcie znacznika niepełnosprawności"),
+            pesel_tekst=pesel.strip(),
+            od_tekst=od.strip(),
+            do_tekst=do_dnia.strip(),
+        )
+        return f"Zamknięto znacznik niepełnosprawności od {od.strip()} do {do_dnia.strip()}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="znacznik_zamknij",
+        tytul="Zamknięcie znacznika niepełnosprawności",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/znacznik-wycofaj")
+def wycofaj_znacznik_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    pesel: str = Form(""),
+    od: str = Form(""),
+    powod: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"PESEL": pesel, "od kiedy": od, "powód wycofania": powod})
+        polecenia.wycofaj_znacznik_niepelnosprawnosci(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: wycofanie znacznika niepełnosprawności"),
+            pesel_tekst=pesel.strip(),
+            od_tekst=od.strip(),
+            powod=powod,
+        )
+        return f"Wycofano znacznik niepełnosprawności od {od.strip()}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="znacznik_wycofaj",
+        tytul="Wycofanie znacznika niepełnosprawności",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

@@ -5987,6 +5987,48 @@ def zapisz_znacznik_niepelnosprawnosci(
     )
 
 
+def zamknij_znacznik_niepelnosprawnosci(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel_tekst: str,
+    od_tekst: str,
+    do_tekst: str,
+) -> None:
+    """Zamknięcie znacznika niepełnosprawności datą końca: ta sama funkcja co CLI `place znacznik zamknij`. Okno
+    i strona przekazują napisy z formularza. Odmowa bez zapisu, gdy znacznika nie ma albo data wypada źle."""
+    uslugi_place.zamknij_znacznik_niepelnosprawnosci(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel_tekst=pesel_tekst,
+        od_tekst=od_tekst,
+        do_tekst=do_tekst,
+    )
+
+
+def wycofaj_znacznik_niepelnosprawnosci(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel_tekst: str,
+    od_tekst: str,
+    powod: str,
+) -> None:
+    """Wycofanie błędnego znacznika niepełnosprawności: ta sama funkcja co CLI `place znacznik wycofaj`.
+    Bez powodu odmowa; wpis trafia do dziennika razem z tym, co wycofano."""
+    uslugi_place.wycofaj_znacznik_niepelnosprawnosci(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel_tekst=pesel_tekst,
+        od_tekst=od_tekst,
+        powod=powod,
+    )
+
+
 def ustaw_zfss_dobrowolny(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wlaczony: bool
 ) -> None:

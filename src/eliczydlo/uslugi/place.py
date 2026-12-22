@@ -6802,6 +6802,94 @@ def zapisz_znacznik_niepelnosprawnosci(
     return id_nowy
 
 
+def _znacznik_osoby_od(conn: sqlite3.Connection, pesel_tekst: str, od_tekst: str) -> kartoteka.ZnacznikNiepelnosprawnosci:
+    """Znacznik wskazany parą: PESEL osoby i dzień początku okna. Para jest jednoznaczna, bo nakładanie odrzuca
+    wyzwalacz, więc dwa znaczniki jednej osoby nie zaczynają się tego samego dnia."""
+    pesel = kartoteka.sprawdz_pesel(pesel_tekst)
+    od = _data(od_tekst, "Od kiedy")
+    osoba = kartoteka.znajdz_osobe(conn, pesel)
+    if osoba is None:
+        raise NieprawidloweDaneError("Nie ma takiej osoby w kartotece.", kod="place.osoba")
+    znacznik = kartoteka.znacznik_osoby_od(conn, osoba[0], od)
+    if znacznik is None:
+        raise NieprawidloweDaneError(
+            f"Ta osoba nie ma znacznika od {od.isoformat()}. Podaj dzień początku wpisanego znacznika.",
+            kod="place.znacznik",
+        )
+    return znacznik
+
+
+def zamknij_znacznik_niepelnosprawnosci(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel_tekst: str,
+    od_tekst: str,
+    do_tekst: str,
+) -> None:
+    """Zamknięcie znacznika niepełnosprawności datą końca. Znacznik wskazuje PESEL osoby i dzień początku okna.
+    Odmowa bez zapisu, gdy znacznika nie ma, gdy data końca wypada przed jego początkiem albo gdy okno nachodzi
+    na inny znacznik tej osoby. Ta sama funkcja w CLI, oknie i na stronie."""
+    znacznik = _znacznik_osoby_od(conn, pesel_tekst, od_tekst)
+    do = _data(do_tekst, "Do kiedy")
+    if do < znacznik.od:
+        raise NieprawidloweDaneError(
+            f"Data końca {do.isoformat()} wypada przed początkiem znacznika ({znacznik.od.isoformat()}).",
+            kod="place.okres",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        try:
+            kartoteka.ustaw_do_znacznika(conn, znacznik.id, do)
+        except sqlite3.IntegrityError as blad:
+            raise NieprawidloweDaneError(
+                f"Baza odrzuciła zamknięcie znacznika: {blad}", kod="place.znacznik"
+            ) from blad
+        dziennik.zapisz(
+            conn,
+            operacja="znacznik_niepelnosprawnosci_zamkniety",
+            encja="znacznik_niepelnosprawnosci",
+            encja_id=znacznik.id,
+            dane_przed={"do": None if znacznik.do is None else znacznik.do.isoformat()},
+            dane_po={"do": do.isoformat()},
+        )
+
+
+def wycofaj_znacznik_niepelnosprawnosci(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel_tekst: str,
+    od_tekst: str,
+    powod: str,
+) -> None:
+    """Wycofanie błędnego znacznika: wiersz znika, a dziennik zapisuje, co było wpisane, i powód. Powód jest
+    obowiązkowy, bo wskaźnik PFRON liczy się z wpisów w chwili wyliczenia, więc zniknięcie wpisu bez śladu
+    zmieniłoby wynik bez wyjaśnienia."""
+    if not powod.strip():
+        raise NieprawidloweDaneError(
+            "Podaj powód wycofania znacznika: program zapisuje go w dzienniku.", kod="place.znacznik"
+        )
+    znacznik = _znacznik_osoby_od(conn, pesel_tekst, od_tekst)
+    with operacja(conn, kontekst), transakcja(conn):
+        kartoteka.usun_znacznik(conn, znacznik.id)
+        dziennik.zapisz(
+            conn,
+            operacja="znacznik_niepelnosprawnosci_wycofany",
+            encja="znacznik_niepelnosprawnosci",
+            encja_id=znacznik.id,
+            dane_przed={
+                "osoba": f"{znacznik.imie} {znacznik.nazwisko}",
+                "stopien": znacznik.stopien,
+                "od": znacznik.od.isoformat(),
+                "do": None if znacznik.do is None else znacznik.do.isoformat(),
+                "podstawa": znacznik.podstawa,
+            },
+            dane_po={"powod": powod.strip()},
+        )
+
+
 def ustaw_zfss_dobrowolny(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wlaczony: bool
 ) -> None:

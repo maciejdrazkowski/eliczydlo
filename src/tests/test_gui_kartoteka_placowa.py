@@ -913,3 +913,59 @@ def test_tabela_podstaw_wraca_do_osoby_po_zapisie_i_znika_po_zmianie_podmiotu(
     assert ekran._tabela_podstaw.rowCount() == 0
     assert ekran._osoba_podstaw is None
     assert ekran._werdykt_podstaw.text() == modul_ekranu._ZDANIE_PODSTAWY_BEZ_OSOBY
+
+
+def test_zamknij_i_wycofaj_znacznik_z_okna(qtbot, watek_z_umowa, monkeypatch):
+    """Zamknięcie i wycofanie znacznika z okna idą przez te same usługi co CLI: wiersz dostaje datę końca,
+    a po wycofaniu znika. Okna zastępują klik, `dane()` zostaje prawdziwe."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _znacznik_w_oknie(
+        monkeypatch,
+        pesel=PESEL_PRACOWNIKA,
+        stopien="umiarkowany",
+        od="2026-01-01",
+        do="",
+        podstawa="orzeczenie testowe",
+    )
+    ekran._znacznik()
+
+    def zapytaj(zapytanie: str) -> list[tuple[object, ...]]:
+        baza = db.polacz(sciezka_bazy)
+        try:
+            return baza.execute(zapytanie).fetchall()
+        finally:
+            baza.close()
+
+    qtbot.waitUntil(
+        lambda: zapytaj("SELECT COUNT(*) FROM znacznik_niepelnosprawnosci") == [(1,)],
+        timeout=5000,
+    )
+
+    def zamknij_w_oknie(self):
+        self._pesel.setText(PESEL_PRACOWNIKA)
+        self._od.setText("2026-01-01")
+        self._do.setText("2026-09-30")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._ZamknijZnacznikDialog, "exec", zamknij_w_oknie)
+    ekran._zamknij_znacznik()
+    qtbot.waitUntil(
+        lambda: zapytaj("SELECT do FROM znacznik_niepelnosprawnosci") == [("2026-09-30",)],
+        timeout=5000,
+    )
+
+    def wycofaj_w_oknie(self):
+        self._pesel.setText(PESEL_PRACOWNIKA)
+        self._od.setText("2026-01-01")
+        self._powod.setText("wpisano z pomyłki")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._WycofajZnacznikDialog, "exec", wycofaj_w_oknie)
+    ekran._wycofaj_znacznik()
+    qtbot.waitUntil(
+        lambda: zapytaj("SELECT COUNT(*) FROM znacznik_niepelnosprawnosci") == [(0,)],
+        timeout=5000,
+    )

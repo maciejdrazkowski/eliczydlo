@@ -76,6 +76,8 @@ _POL_ZAKONCZ_STOPE = "kartoteka_placowa_zakoncz_stope"
 _POL_STATUS_OSOBY = "kartoteka_placowa_status_osoby"
 _POL_DANE_OSOBY = "kartoteka_placowa_dane_osoby"
 _POL_ZNACZNIK = "kartoteka_placowa_znacznik"
+_POL_ZAMKNIJ_ZNACZNIK = "kartoteka_placowa_zamknij_znacznik"
+_POL_WYCOFAJ_ZNACZNIK = "kartoteka_placowa_wycofaj_znacznik"
 _POL_ZFSS_DOBROWOLNY = "kartoteka_placowa_zfss_dobrowolny"
 _POL_ZESTAWIENIE_PFRON = "kartoteka_placowa_zestawienie_pfron"
 _POL_ZESTAWIENIE_ZFSS = "kartoteka_placowa_zestawienie_zfss"
@@ -567,6 +569,70 @@ class _ZnacznikDialog(QDialog):
         }
 
 
+class _ZamknijZnacznikDialog(QDialog):
+    """„Zamknij znacznik niepełnosprawności”: PESEL osoby, dzień początku wpisanego znacznika i ostatni dzień
+    orzeczenia. Znacznik wskazuje ta sama para co w CLI; pusta data to odmowa usługi, nie wartość domyślna."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zamknij znacznik niepełnosprawności")
+        self._pesel = QLineEdit()
+        self._pesel.setPlaceholderText("PESEL osoby z umową w kartotece")
+        self._od = QLineEdit()
+        self._od.setPlaceholderText("RRRR-MM-DD, dzień początku znacznika")
+        self._do = QLineEdit()
+        self._do.setPlaceholderText("RRRR-MM-DD, ostatni dzień orzeczenia")
+        formularz = QFormLayout(self)
+        formularz.addRow("PESEL:", self._pesel)
+        formularz.addRow("Początek znacznika (Od):", self._od)
+        formularz.addRow("Koniec (Do):", self._do)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        formularz.addRow(przyciski)
+
+    def dane(self) -> dict[str, str]:
+        return {
+            "pesel_tekst": self._pesel.text().strip(),
+            "od_tekst": self._od.text().strip(),
+            "do_tekst": self._do.text().strip(),
+        }
+
+
+class _WycofajZnacznikDialog(QDialog):
+    """„Wycofaj znacznik niepełnosprawności”: usuwa błędny wpis. Powód idzie do dziennika zdarzeń; pusty powód
+    to odmowa usługi."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Wycofaj znacznik niepełnosprawności")
+        self._pesel = QLineEdit()
+        self._pesel.setPlaceholderText("PESEL osoby z umową w kartotece")
+        self._od = QLineEdit()
+        self._od.setPlaceholderText("RRRR-MM-DD, dzień początku znacznika")
+        self._powod = QLineEdit()
+        self._powod.setPlaceholderText("dlaczego wpis był błędny")
+        formularz = QFormLayout(self)
+        formularz.addRow("PESEL:", self._pesel)
+        formularz.addRow("Początek znacznika (Od):", self._od)
+        formularz.addRow("Powód wycofania:", self._powod)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        formularz.addRow(przyciski)
+
+    def dane(self) -> dict[str, str]:
+        return {
+            "pesel_tekst": self._pesel.text().strip(),
+            "od_tekst": self._od.text().strip(),
+            "powod": self._powod.text(),
+        }
+
+
 class _ZfssDialog(QDialog):
     """ZFŚS na wniosek pracodawcy poniżej progu 50 etatów (art. 3 ust. 1 ustawy o ZFŚS)."""
 
@@ -1032,6 +1098,10 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_dane_osoby.clicked.connect(self._dane_osoby)
         self._przycisk_znacznik = QPushButton("Znacznik niepełnosprawności…")
         self._przycisk_znacznik.clicked.connect(self._znacznik)
+        self._przycisk_zamknij_znacznik = QPushButton("Zamknij znacznik…")
+        self._przycisk_zamknij_znacznik.clicked.connect(self._zamknij_znacznik)
+        self._przycisk_wycofaj_znacznik = QPushButton("Wycofaj znacznik…")
+        self._przycisk_wycofaj_znacznik.clicked.connect(self._wycofaj_znacznik)
         self._przycisk_zfss = QPushButton("ZFŚS na wniosek…")
         self._przycisk_zfss.clicked.connect(self._zfss_dobrowolny)
         self._przycisk_zestawienie_pfron = QPushButton("Wpłata PFRON za miesiąc…")
@@ -1061,6 +1131,8 @@ class EkranKartotekaPlacowa(QWidget):
         pasek_umow.addWidget(self._przycisk_status_osoby)
         pasek_umow.addWidget(self._przycisk_dane_osoby)
         pasek_umow.addWidget(self._przycisk_znacznik)
+        pasek_umow.addWidget(self._przycisk_zamknij_znacznik)
+        pasek_umow.addWidget(self._przycisk_wycofaj_znacznik)
         pasek_umow.addWidget(self._przycisk_zfss)
         pasek_umow.addWidget(self._przycisk_zestawienie_pfron)
         pasek_umow.addWidget(self._przycisk_zestawienie_zfss)
@@ -1129,6 +1201,8 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
             _POL_ZNACZNIK,
+            _POL_ZAMKNIJ_ZNACZNIK,
+            _POL_WYCOFAJ_ZNACZNIK,
             _POL_ZFSS_DOBROWOLNY,
             _POL_ZESTAWIENIE_PFRON,
             _POL_ZESTAWIENIE_ZFSS,
@@ -1338,6 +1412,8 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_status_osoby.setEnabled(not zajety)
         self._przycisk_dane_osoby.setEnabled(not zajety)
         self._przycisk_znacznik.setEnabled(not zajety)
+        self._przycisk_zamknij_znacznik.setEnabled(not zajety)
+        self._przycisk_wycofaj_znacznik.setEnabled(not zajety)
         self._przycisk_zfss.setEnabled(not zajety)
         self._przycisk_zestawienie_pfron.setEnabled(not zajety)
         self._przycisk_zestawienie_zfss.setEnabled(not zajety)
@@ -1518,6 +1594,32 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZNACZNIK,
             polecenia.zapisz_znacznik_niepelnosprawnosci,
             opis="Zapis znacznika niepełnosprawności z podstawą.",
+            **dialog.dane(),
+        )
+
+    def _zamknij_znacznik(self) -> None:
+        dialog = _ZamknijZnacznikDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAMKNIJ_ZNACZNIK,
+            polecenia.zamknij_znacznik_niepelnosprawnosci,
+            opis="Zamknięcie znacznika niepełnosprawności datą końca.",
+            **dialog.dane(),
+        )
+
+    def _wycofaj_znacznik(self) -> None:
+        dialog = _WycofajZnacznikDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYCOFAJ_ZNACZNIK,
+            polecenia.wycofaj_znacznik_niepelnosprawnosci,
+            opis="Wycofanie błędnego znacznika niepełnosprawności.",
             **dialog.dane(),
         )
 

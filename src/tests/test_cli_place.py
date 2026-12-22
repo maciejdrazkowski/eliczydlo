@@ -861,3 +861,26 @@ def test_rezydencja_z_numerem_kartoteki_przez_cli(repo, monkeypatch, capsys):
     assert "powiązana z osobą nr 1" in capsys.readouterr().out
     assert _uruchom(repo, "place", "rezydencja", "lista") == 0
     assert "kartoteka nr 1" in capsys.readouterr().out
+
+
+def test_znacznik_zamknij_i_wycofaj_przez_cli(repo, monkeypatch, capsys):
+    """`place znacznik zamknij` ucina okres (30.06.2026), a `place znacznik wycofaj` usuwa wpis z powodem w dzienniku."""
+    _pracownicy(repo, monkeypatch, 1)
+    assert _uruchom(
+        repo, "place", "znacznik", "ustaw", "--pesel", _pesel_nr_pierwszego(),
+        "--stopien", "umiarkowany", "--od", "2026-01-01", "--podstawa", "orzeczenie testowe nr 1",
+    ) == 0
+    capsys.readouterr()
+    assert _uruchom(
+        repo, "place", "znacznik", "zamknij", "--pesel", _pesel_nr_pierwszego(),
+        "--od", "2026-01-01", "--do", "2026-06-30",
+    ) == 0
+    assert "Zamknięto znacznik niepełnosprawności od 2026-01-01 do 2026-06-30." in capsys.readouterr().out
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT do FROM znacznik_niepelnosprawnosci")] == [("2026-06-30",)]
+    assert _uruchom(
+        repo, "place", "znacznik", "wycofaj", "--pesel", _pesel_nr_pierwszego(),
+        "--od", "2026-01-01", "--powod", "pomyłka w dacie",
+    ) == 0
+    assert "Wycofano znacznik niepełnosprawności od 2026-01-01." in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM znacznik_niepelnosprawnosci")[0][0] == 0
+    assert len(_dziennik(repo, "znacznik_niepelnosprawnosci_wycofany")) == 1

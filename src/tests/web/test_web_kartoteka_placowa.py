@@ -1047,3 +1047,82 @@ def test_podstawa_z_etatu_nakladajaca_sie_to_odmowa_bez_zapisu(klient, konto, cs
     odp = _podstawa(klient, csrf_sesji, osoba, token=TOKEN + "pe4", miesiac_od="2026-10")
     assert "komunikat-blad" in odp.text and "nachodzi" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT miesiac_od, miesiac_do FROM podstawa_etatu") == [("2026-07", "2026-12")]
+
+
+@pokrywa_mutacje("zamknij_znacznik_niepelnosprawnosci")
+def test_zamknij_znacznik_ze_strony_zapisuje_koniec(klient, konto, csrf_sesji, ustawienia):
+    """Zamknięcie znacznika z formularza zapisuje datę końca i wpis w dzienniku; ta sama usługa co CLI
+    `place znacznik zamknij`."""
+    _umowa(klient, csrf_sesji)
+    odp = klient.post(
+        f"{URL}/znacznik",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "znacznik-start",
+            "pesel": PESEL,
+            "stopien": "umiarkowany",
+            "od": "2026-01-01",
+            "do": "",
+            "podstawa": "orzeczenie testowe",
+        },
+    )
+    assert "Zapisano znacznik niepełnosprawności" in odp.text, odp.text
+    odp = klient.post(
+        f"{URL}/znacznik-zamknij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "znacznik-zamknij",
+            "pesel": PESEL,
+            "od": "2026-01-01",
+            "do": "2026-09-30",
+        },
+    )
+    assert "Zamknięto znacznik niepełnosprawności od 2026-01-01 do 2026-09-30." in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT do FROM znacznik_niepelnosprawnosci") == [("2026-09-30",)]
+    assert liczba_dziennika(ustawienia, "znacznik_niepelnosprawnosci_zamkniety") == 1
+
+
+@pokrywa_mutacje("wycofaj_znacznik_niepelnosprawnosci")
+def test_wycofaj_znacznik_ze_strony_odmawia_bez_powodu_i_usuwa_z_powodem(klient, konto, csrf_sesji, ustawienia):
+    """Wycofanie znacznika z formularza: bez powodu odmowa, wiersz zostaje; z powodem wiersz znika i dziennik
+    zapisuje powód. Ta sama usługa co CLI `place znacznik wycofaj`."""
+    _umowa(klient, csrf_sesji)
+    odp = klient.post(
+        f"{URL}/znacznik",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "znacznik-start-wycofanie",
+            "pesel": PESEL,
+            "stopien": "lekki",
+            "od": "2026-01-01",
+            "do": "",
+            "podstawa": "orzeczenie testowe",
+        },
+    )
+    assert "Zapisano znacznik niepełnosprawności" in odp.text, odp.text
+    odp = klient.post(
+        f"{URL}/znacznik-wycofaj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "wycofaj-bez-powodu",
+            "pesel": PESEL,
+            "od": "2026-01-01",
+            "powod": "",
+        },
+    )
+    assert "Uzupełnij: powód wycofania." in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM znacznik_niepelnosprawnosci") == [(1,)]
+
+    odp = klient.post(
+        f"{URL}/znacznik-wycofaj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "wycofaj-z-powodem",
+            "pesel": PESEL,
+            "od": "2026-01-01",
+            "powod": "wpisano z pomyłki",
+        },
+    )
+    assert "Wycofano znacznik niepełnosprawności od 2026-01-01." in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM znacznik_niepelnosprawnosci") == [(0,)]
+    assert liczba_dziennika(ustawienia, "znacznik_niepelnosprawnosci_wycofany") == 1

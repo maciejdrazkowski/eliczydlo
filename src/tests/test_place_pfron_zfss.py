@@ -709,3 +709,131 @@ def test_zestawienie_pfron_osoba_w_stopniu_znacznym_zastrzega_schorzenia(tmp_pat
     wynik = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0", etaty_wylaczone_z_orzeczeniem=None)
     assert wynik.kwota == Decimal("3030")
     assert "schorzeń szczególnych" in wynik.zastrzezenie
+
+
+# --- zamknięcie i wycofanie znacznika niepełnosprawności -------------------
+
+
+def _znacznik_osoby_1(cfg, conn, kontekst, *, od: str, do: str | None = None) -> None:
+    uslugi_place.zapisz_znacznik_niepelnosprawnosci(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel_tekst=_pesel_nr(1),
+        stopien_tekst="umiarkowany",
+        od_tekst=od,
+        do_tekst=do,
+        podstawa="orzeczenie testowe nr 1",
+    )
+
+
+def test_zamkniecie_znacznika_ucina_okres_we_wskazniku(tmp_path, conn, kontekst):
+    """Orzeczenie bez terminu od 1.01.2026 zamknięte 30.06.2026: w czerwcu osoba liczy się we wskaźniku (1),
+    w lipcu już nie (0). Dziennik zapisuje poprzedni koniec (NULL) i nowy (30.06.2026)."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _pracownik(cfg, conn, kontekst, 1)
+    _znacznik_osoby_1(cfg, conn, kontekst, od="2026-01-01")
+    uslugi_place.zamknij_znacznik_niepelnosprawnosci(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel_tekst=_pesel_nr(1),
+        od_tekst="2026-01-01",
+        do_tekst="2026-06-30",
+    )
+    assert conn.execute("SELECT od, do FROM znacznik_niepelnosprawnosci").fetchall() == [
+        ("2026-01-01", "2026-06-30")
+    ]
+    assert place_kartoteka.niepelnosprawni_ze_stopniem_w_okresie(conn, date(2026, 6, 1), date(2026, 6, 30)) == 1
+    assert place_kartoteka.niepelnosprawni_ze_stopniem_w_okresie(conn, date(2026, 7, 1), date(2026, 7, 31)) == 0
+    wpisy = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'znacznik_niepelnosprawnosci_zamkniety'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    assert "2026-06-30" in wpisy[0][1]
+
+
+def test_zamkniecie_nachodzacego_okna_odrzuca_bez_zmiany(tmp_path, conn, kontekst):
+    """Orzeczenie od 1.01.2026 do 28.02.2026 i drugie od 1.03.2026 bez terminu. Zamknięcie pierwszego
+    15.03.2026 nachodziłoby na drugie: wyzwalacz odrzuca, a pierwszy wiersz zostaje z 28.02.2026."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _pracownik(cfg, conn, kontekst, 1)
+    _znacznik_osoby_1(cfg, conn, kontekst, od="2026-01-01", do="2026-02-28")
+    _znacznik_osoby_1(cfg, conn, kontekst, od="2026-03-01")
+    with pytest.raises(NieprawidloweDaneError, match="nachodzi"):
+        uslugi_place.zamknij_znacznik_niepelnosprawnosci(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            pesel_tekst=_pesel_nr(1),
+            od_tekst="2026-01-01",
+            do_tekst="2026-03-15",
+        )
+    assert conn.execute("SELECT do FROM znacznik_niepelnosprawnosci WHERE od = '2026-01-01'").fetchall() == [
+        ("2026-02-28",)
+    ]
+
+
+def test_zamkniecie_przed_poczatkiem_i_bez_znacznika_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _pracownik(cfg, conn, kontekst, 1)
+    with pytest.raises(NieprawidloweDaneError, match="nie ma znacznika"):
+        uslugi_place.zamknij_znacznik_niepelnosprawnosci(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            pesel_tekst=_pesel_nr(1),
+            od_tekst="2026-01-01",
+            do_tekst="2026-06-30",
+        )
+    _znacznik_osoby_1(cfg, conn, kontekst, od="2026-01-01")
+    with pytest.raises(NieprawidloweDaneError, match="przed początkiem"):
+        uslugi_place.zamknij_znacznik_niepelnosprawnosci(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            pesel_tekst=_pesel_nr(1),
+            od_tekst="2026-01-01",
+            do_tekst="2025-12-31",
+        )
+    assert conn.execute("SELECT do FROM znacznik_niepelnosprawnosci").fetchall() == [(None,)]
+
+
+def test_wycofanie_usuwa_wpis_i_zapisuje_powod_w_dzienniku(tmp_path, conn, kontekst):
+    """Wpis z 1.01.2026 wpisany przez pomyłkę znika z kartoteki, więc czerwiec nie liczy osoby. Dziennik
+    niesie powód i to, co wycofano."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _pracownik(cfg, conn, kontekst, 1)
+    _znacznik_osoby_1(cfg, conn, kontekst, od="2026-01-01")
+    uslugi_place.wycofaj_znacznik_niepelnosprawnosci(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel_tekst=_pesel_nr(1),
+        od_tekst="2026-01-01",
+        powod="wpisano orzeczenie innej osoby",
+    )
+    assert conn.execute("SELECT COUNT(*) FROM znacznik_niepelnosprawnosci").fetchone()[0] == 0
+    assert place_kartoteka.niepelnosprawni_ze_stopniem_w_okresie(conn, date(2026, 6, 1), date(2026, 6, 30)) == 0
+    wpisy = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'znacznik_niepelnosprawnosci_wycofany'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    assert "wpisano orzeczenie innej osoby" in wpisy[0][1]
+    assert "umiarkowany" in wpisy[0][0]
+
+
+def test_wycofanie_bez_powodu_odmawia_bez_usuniecia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _pracownik(cfg, conn, kontekst, 1)
+    _znacznik_osoby_1(cfg, conn, kontekst, od="2026-01-01")
+    with pytest.raises(NieprawidloweDaneError, match="powód"):
+        uslugi_place.wycofaj_znacznik_niepelnosprawnosci(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            pesel_tekst=_pesel_nr(1),
+            od_tekst="2026-01-01",
+            powod="   ",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM znacznik_niepelnosprawnosci").fetchone()[0] == 1
