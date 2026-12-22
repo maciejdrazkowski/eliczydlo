@@ -12,6 +12,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Faktura offline spółki bez numeru KSeF dostaje PDF z KOD II, tak jak w KPiR. Bez certyfikatu offline PDF nie powstaje, a przyczynę pokazuje odświeżenie PDF-u przed dosyłką. Wcześniej PDF spółki wychodził bez drugiego kodu.
 - Okno pobierania z KSeF pokazuje nieudaną naprawę wiersza (liczbę i pozycję na liście), tak jak CLI i strona. Dotychczas błąd naprawy był widoczny tylko w CLI i na stronie.
 - Odmowa zwolnienia z art. 21 ust. 1 pkt 152–154 przy powołaniu członka zarządu cytuje przepis bez dzieła, bo przepis go nie wymienia. Obliczenie zwolnienia już pomijało dzieło i powołanie, więc wynik się nie zmienia.
+- Strona Podatki: usunięcie okresu wspólnika pyta o potwierdzenie, tak jak okno. Dotychczas strona usuwała okres jednym kliknięciem.
 - README zgodne z kodem: wysyłka JPK_V7M i JPK_V7K do bramki na środowisku testowym i produkcyjnym, zeznanie PIT-28 w XML, zakup w walucie obcej w księgach handlowych, zwolnienie SME, ulga na złe długi, zawieszenie VAT, prognoza spółki, konfiguracja serwera i formy prawne.
 - Okno zdalne: PIT-11, dane JPK (VAT i JPK, kwartalny V7K) i podgląd wezwania do zapłaty czytają pliki z serwera, więc idą przez serwer. Dotychczas PIT-11 odmawiał w oknie zdalnym, a korekta art. 89b znikała z JPK na kopii laptopa po cichu.
 - Korekta art. 89b: faktura zakupu, której XML wpisany w bazie nie istnieje, daje odmowę z podaniem pliku, a nie brak korekty. Skrzynka z kopii mówi, że tej korekty nie policzyła.
