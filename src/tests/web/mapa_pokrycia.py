@@ -116,6 +116,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
     "anuluj_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
+    # Usunięcie błędnego raportu kasy (RO): okno, strona i CLI wołają tę samą funkcję.
+    "usun_raport_kasy": Wpis("faktury_sprzedaz", "2"),
     # Zapłata spoza wyciągu za fakturę sprzedaży na metodzie kasowej: okno, strona i CLI wołają tę samą funkcję.
     "zaplac_fakture_kasowo": Wpis("faktury_sprzedaz", "2"),
     # Ta sama zapłata po stronie zakupu (art. 86 ust. 10e): okno, strona i CLI wołają tę samą funkcję.
@@ -449,6 +451,7 @@ MAPA: dict[str, Wpis] = {
     "zloz_zawiadomienie_estonski": Wpis("estonski", "5e"),
     "dodaj_podstawe_estonski": Wpis("estonski", "5e"),
     "zaplac_podstawe_estonski": Wpis("estonski", "5e"),
+    "usun_podstawe_estonski": Wpis("estonski", "5e"),
     "cit8e_estonski": Wpis("estonski", "5e"),
     # Wspólnicy spółki cywilnej: dopisanie wspólnika i policzenie zaliczek za miesiąc (okno, strona, CLI).
     "dodaj_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),

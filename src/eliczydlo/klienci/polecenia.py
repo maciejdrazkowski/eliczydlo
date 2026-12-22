@@ -2391,6 +2391,7 @@ def zapisz_raport_kasy(
     data_raportu: str,
     brutto: str,
     stawka: str,
+    potwierdz_druga_kase: bool = False,
 ) -> uslugi_rejestr_vat.WynikRaportuKasy:
     """Raport dobowy z kasy (RO): ta sama funkcja co `rejestr-vat raport-kasy`, okno i strona.
     `cfg` stoi pierwszy jak przy pozostałych zleceniach okna; usluga go nie potrzebuje.
@@ -2401,7 +2402,16 @@ def zapisz_raport_kasy(
         data_raportu=data_raportu,
         brutto=brutto,
         stawka=stawka,
+        potwierdz_druga_kase=potwierdz_druga_kase,
     )
+
+
+def usun_raport_kasy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str
+) -> str:
+    """Usunięcie błędnego raportu kasy (RO): ta sama funkcja co `rejestr-vat raport-kasy-usun`, okno i strona.
+    Zwraca numer usuniętego raportu."""
+    return uslugi_rejestr_vat.usun_raport_kasy(cfg, conn, kontekst=kontekst, dowod=dowod)
 
 
 def pomin_fakture_zakupu(
@@ -4050,7 +4060,7 @@ def generuj_jpk_v7m(
     zwrot_termin: str | None = None,
     uzasadnienie: str | None = None,
 ) -> WynikGeneracji:
-    """JPK_V7M za `okres`. `zwrot_termin` (`rozliczeniowy-25`, `vat-25`, `rozliczeniowy-180`)
+    """JPK_V7M za `okres`. `zwrot_termin` (`rozliczeniowy-40`, `rozliczeniowy-25`, `vat-25`, `rozliczeniowy-180`)
     wybiera, gdzie idzie nadwyżka z P_53: zwrot na rachunek zamiast przeniesienia (P_62).
     `uzasadnienie` jest wymagane przy nadpłacie ponad próg z art. 81 § 2b OP, gdy JPK za
     okres jest już złożony. Okno, strona i CLI `jpk v7m` wołają tę samą funkcję."""
@@ -6500,6 +6510,14 @@ def zaplac_podstawe_estonski(
     """Wpłata ryczałtu od pozycji, w pełnych złotych."""
     uslugi_cit.wymagaj_cit(cfg)
     return uslugi_estonski.zaplac(conn, kontekst=kontekst, podstawa_id=podstawa_id, kwota_zl=kwota_zl)
+
+
+def usun_podstawe_estonski(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int
+) -> uslugi_estonski.Podstawa:
+    """Usunięcie błędnie wpisanej pozycji podstawy ryczałtu: CLI `estonski podstawa usun`, okno i strona."""
+    uslugi_cit.wymagaj_cit(cfg)
+    return uslugi_estonski.usun_podstawe(conn, kontekst=kontekst, podstawa_id=podstawa_id)
 
 
 def zestawienie_estonski(
@@ -9042,6 +9060,8 @@ class DaneZaliczkiCit:
     podatek_narastajaco: str
     zaplacono: str
     do_zaplaty: str
+    #: Miesiące z planem bez odpisu w księgach, po przecinku, albo „brak”.
+    miesiace_do_zaksiegowania: str
     wersja_regul: str
 
 
@@ -9308,6 +9328,7 @@ def policz_zaliczke_cit(
         podatek_narastajaco=formatuj_kwote(wynik.podatek_narastajaco),
         zaplacono=formatuj_kwote(wynik.zaplacono),
         do_zaplaty=formatuj_kwote(wynik.do_zaplaty),
+        miesiace_do_zaksiegowania=", ".join(wynik.miesiace_do_zaksiegowania) or "brak",
         wersja_regul=wynik.wersja_regul,
     )
 

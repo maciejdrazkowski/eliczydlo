@@ -245,6 +245,40 @@ def test_scenariusz_nadwyzka_naliczonego_do_przeniesienia(conn, cfg, walidator):
     assert b"<P_62>2070</P_62>" in wynik.xml_bytes
 
 
+def test_zwrot_nadwyzki_40_dni_idzie_do_p54_i_p560(conn, cfg, walidator):
+    # Ten sam zakup co w scenariuszu przeniesienia (P_53 = 2070 zł), ale z wyborem zwrotu
+    # na rachunek rozliczeniowy w 40 dni (art. 87 ust. 2 ustawy o VAT): cała nadwyżka idzie
+    # do P_54 i oznaczona jest P_560, a P_62 zostaje zerem.
+    f_sprzedaz = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    f_zakup = _dodaj_fakture_zakupu(conn, netto="10000.00", vat="2300.00", data="2026-10-10")
+    rv.zasilanie_sprzedaz(conn, f_sprzedaz)
+    rv.zasilanie_zakup(conn, f_zakup, prawo_do_odliczenia="pelne")
+
+    wynik = v7m.generuj(
+        conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0), zwrot_termin="rozliczeniowy-40"
+    )
+    assert walidator.waliduj(wynik.xml_bytes).ok is True
+
+    assert wynik.dane.p_53_nadwyzka_naliczonego == Decimal("2070.00")
+    assert wynik.dane.p_54_zwrot == Decimal("2070.00")
+    assert wynik.dane.p_62_do_przeniesienia == Decimal("0")
+    assert b"<P_54>2070</P_54>" in wynik.xml_bytes
+    assert b"<P_560>1</P_560>" in wynik.xml_bytes
+    assert b"<P_62>" not in wynik.xml_bytes
+
+
+def test_baza_odrzuca_zwrot_spoza_listy_art_87(conn):
+    # Termin 15 dni (art. 87 ust. 6d) wymaga warunków, których program nie sprawdza, więc nie
+    # jest dopuszczony do zapisu; 40 dni jest dopuszczone.
+    kolumny = "okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia"
+    wartosci = "'2026-10', 'x.xml', '0', '0', '0', '0', '0', '0'"
+    conn.execute(f"INSERT INTO jpk_v7m_deklaracja ({kolumny}, zwrot_termin) VALUES ({wartosci}, 'rozliczeniowy-40')")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(f"INSERT INTO jpk_v7m_deklaracja ({kolumny}, zwrot_termin) VALUES ('2026-11', 'x.xml', '0', '0', '0', '0', '0', '0', 'rozliczeniowy-15')")
+
+
 def test_narastajaca_nadwyzka_przechodzi_do_kolejnego_okresu_jako_p39(conn, cfg, walidator):
     f_zakup = _dodaj_fakture_zakupu(conn, netto="10000.00", vat="2300.00", data="2026-10-10")
     rv.zasilanie_zakup(conn, f_zakup, prawo_do_odliczenia="pelne")

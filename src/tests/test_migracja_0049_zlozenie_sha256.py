@@ -119,7 +119,7 @@ def test_widok_oddaje_skrot_z_rejestru_a_w_jpk_i_ksef_null(conn: sqlite3.Connect
     faktura_id = conn.execute("SELECT id FROM faktura_sprzedazy").fetchone()[0]
     conn.execute(
         "INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko, zakonczono_ts, "
-        "wynik, nr_ksef) VALUES (?, 'test', '2026-08-10 12:00', 'przyjeta', 'KSEF-1')",
+        "wynik, nr_ksef) VALUES (?, 'prod', '2026-08-10 12:00', 'przyjeta', 'KSEF-1')",
         (faktura_id,),
     )
 
@@ -127,3 +127,21 @@ def test_widok_oddaje_skrot_z_rejestru_a_w_jpk_i_ksef_null(conn: sqlite3.Connect
         conn.execute("SELECT zrodlo_wiersza, sha256_pliku FROM v_zlozenie").fetchall()
     )
     assert wiersze == {"zus_i_inne": _SHA_ABC, "jpk": None, "ksef": None}
+
+
+def test_proba_ksef_na_testowy_nie_wchodzi_do_rejestru_zlozen(conn: sqlite3.Connection):
+    # Próbna wysyłka na KSeF testowy nie jest złożeniem: urząd niczego nie dostał (migracja 0276).
+    conn.execute("INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku) VALUES ('FS/1/2026', 2026, 1)")
+    faktura_id = conn.execute("SELECT id FROM faktura_sprzedazy").fetchone()[0]
+    for srodowisko in ("test", "prod"):
+        conn.execute(
+            "INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko, zakonczono_ts, wynik, nr_ksef) "
+            "VALUES (?, ?, '2026-08-10 12:00', 'przyjeta', ?)",
+            (faktura_id, srodowisko, f"KSEF-{srodowisko}"),
+        )
+
+    ksef = conn.execute(
+        "SELECT identyfikator FROM v_zlozenie WHERE zrodlo_wiersza = 'ksef'"
+    ).fetchall()
+
+    assert [w[0] for w in ksef] == ["KSEF-prod"]

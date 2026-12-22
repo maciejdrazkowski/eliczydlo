@@ -1122,6 +1122,7 @@ class EkranCit(QWidget):
                 ("Podatek narastająco", dane.podatek_narastajaco),
                 ("Zaliczki zapłacone", dane.zaplacono),
                 ("DO ZAPŁATY", dane.do_zaplaty),
+                ("Miesiące bez odpisu w księgach", dane.miesiace_do_zaksiegowania),
                 ("Wersja reguł CIT", dane.wersja_regul),
             ]
         )

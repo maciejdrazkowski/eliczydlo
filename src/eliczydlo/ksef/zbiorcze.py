@@ -52,12 +52,13 @@ def do_sprawdzenia(conn: sqlite3.Connection, dzisiaj: date) -> list[str]:
         """
         SELECT f.nr_ksef
           FROM faktura_zakupu AS f
-         WHERE f.zbiorcze_sprawdzono IS NULL
+         WHERE f.zrodlo = 'ksef'
+           AND (f.zbiorcze_sprawdzono IS NULL
             OR (f.zbiorcze_sprawdzono < ?
                 AND f.data_wystawienia >= ?
                 AND NOT EXISTS (
                     SELECT 1 FROM ksef_identyfikator_zbiorczy AS z
-                     WHERE z.nr_ksef = f.nr_ksef))
+                     WHERE z.nr_ksef = f.nr_ksef)))
          ORDER BY f.data_wystawienia, f.nr_ksef
         """,
         (dzis, swieze_od),
@@ -209,15 +210,15 @@ def _numery_ksef_zestawu(conn: sqlite3.Connection, faktury_zakupu_ids: Sequence[
         )
     znaki = ", ".join("?" for _ in ids)
     wiersze = conn.execute(
-        f"SELECT id, nr_ksef, sprzedawca_nip FROM faktura_zakupu WHERE id IN ({znaki})", ids
+        f"SELECT id, nr_ksef, sprzedawca_nip, zrodlo FROM faktura_zakupu WHERE id IN ({znaki})", ids
     ).fetchall()
-    po_id = {int(w[0]): (w[1], w[2]) for w in wiersze}
+    po_id = {int(w[0]): (w[1], w[2], w[3]) for w in wiersze}
     brakujace = [str(i) for i in ids if i not in po_id]
     if brakujace:
         raise NieprawidloweDaneError(
             f"Faktur zakupu o id {', '.join(brakujace)} nie ma w bazie.", kod="ksef.zbiorcze_brak_faktury"
         )
-    spoza_ksef = [str(i) for i in ids if po_id[i][0] is None]
+    spoza_ksef = [str(i) for i in ids if po_id[i][2] != "ksef"]
     if spoza_ksef:
         raise NieprawidloweDaneError(
             f"Faktury zakupu o id {', '.join(spoza_ksef)} są spoza KSeF, nie mają numeru KSeF i nie wejdą do identyfikatora.",

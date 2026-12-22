@@ -211,7 +211,7 @@ def test_zestawienie_pomija_nierozstrzygnieta_probe_ksef(
     # złożenie ani za brak złożenia — widok po prostu jej nie pokazuje.
     conn.execute(
         "INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko) "
-        "VALUES (?, 'test')",
+        "VALUES (?, 'prod')",
         (faktura_id,),
     )
 

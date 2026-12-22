@@ -247,6 +247,54 @@ def test_wplata_zapisuje_zaplacone_i_odmawia_nadplaty(klient, csrf_sesji, ustawi
 
 
 @SPOLKA
+@pokrywa_mutacje("usun_podstawe_estonski")
+def test_usuniecie_pozycji_bez_wplaty_zostaje_w_dzienniku_a_z_wplata_odmawia(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+    _zloz_zawiadomienie(klient, csrf_sesji)
+    klient.post(
+        "/estonski/podstawa",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "poz", "rodzaj": "ukryte_zyski",
+            "data": "2026-03-15", "kwota": "5000", "rok_zysku": "", "opis": "Pomyłka",
+        },
+    )
+
+    odp = klient.post(
+        "/estonski/podstawa/usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "u", "podstawa_id": "1"},
+    )
+
+    assert "Pozycja nr 1 usunięta" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_podstawa") == 0
+    assert liczba(
+        baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", "estonski.podstawa_usunieta"
+    ) == 1
+
+    # Pozycja z wpłatą (10 zł z 500 zł ryczałtu) nie znika: odmowa przed usunięciem.
+    klient.post(
+        "/estonski/podstawa",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "poz2", "rodzaj": "ukryte_zyski",
+            "data": "2026-03-16", "kwota": "5000", "rok_zysku": "", "opis": "x",
+        },
+    )
+    klient.post(
+        "/estonski/zaplata",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "z2", "podstawa_id": "2", "kwota": "10"},
+    )
+    odmowa = klient.post(
+        "/estonski/podstawa/usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "u2", "podstawa_id": "2"},
+    )
+
+    assert "wpłacono już" in odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_podstawa WHERE id = 2") == 1
+
+
+@SPOLKA
 @pokrywa_mutacje("cit8e_estonski")
 def test_cit8e_zapisuje_plik_i_wpis_w_dzienniku(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
     _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)

@@ -18,6 +18,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -341,6 +342,100 @@ def test_dywidenda_na_ryczalcie_pomniejsza_pit_o_90_procent_ryczaltu(conn, cfg):
     assert wynik.pomniejszenie == Decimal("9000")
     assert wynik.pit == Decimal("10000")
     assert _liczba(conn, "SELECT pomniejszenie_grosze FROM dywidenda") == 900000
+
+
+def _podzial(conn, *, data=date(2027, 6, 30), kwota=Decimal("100000"), opis="Uchwała nr 1/2027"):
+    return uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=data,
+        kwota=kwota, rok_zysku=2026, opis=opis,
+    ).podstawa
+
+
+def test_ta_sama_uchwala_drugi_raz_odmawia_bez_drugiego_wiersza(conn):
+    _ryczalt(conn)
+    _podzial(conn)
+
+    with pytest.raises(PodatkiError) as blad:
+        _podzial(conn)
+
+    assert blad.value.kod == "podatki.estonski_duplikat"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 1
+
+
+def test_suma_podzialow_roku_ogranicza_limit_zysku(conn, monkeypatch):
+    # Zysk netto roku 2026 z księg (podmieniony w teście): 150 000 zł. Pierwszy podział 100 000 zł,
+    # drugi 60 000 zł: razem 160 000 zł > 150 000 zł, więc odmowa. Sam drugi podział (60 000 zł)
+    # byłby w limicie, ale limit dotyczy sumy podziałów roku zysku.
+    _ryczalt(conn)
+    monkeypatch.setattr(
+        uslugi_estonski.ksiegi_model, "okres_dla_daty", lambda _conn, _dzien: SimpleNamespace(id=1)
+    )
+    monkeypatch.setattr(
+        uslugi_estonski.ksiegi_sprawozdanie, "sporzadz",
+        lambda _conn, *, okres: SimpleNamespace(wynik_netto=Decimal("150000")),
+    )
+    _podzial(conn, kwota=Decimal("100000"))
+
+    with pytest.raises(PodatkiError) as blad:
+        _podzial(conn, data=date(2027, 7, 30), kwota=Decimal("60000"), opis="Uchwała nr 2/2027")
+
+    assert blad.value.kod == "podatki.estonski_ponad_zysk"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 1
+
+
+def test_usuniecie_pozycji_bez_wplaty_zostawia_slad_w_dzienniku(conn):
+    _ryczalt(conn)
+    poz = uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2027, 3, 15),
+        kwota=Decimal("5000"), rok_zysku=None, opis="Pomyłka w kwocie",
+    ).podstawa
+
+    uslugi_estonski.usun_podstawe(conn, kontekst=kontekst_testowy("usunięcie"), podstawa_id=poz.id)
+
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 0
+    assert _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", "estonski.podstawa_usunieta"
+    ) == 1
+
+
+def test_usuniecie_pozycji_z_wplata_odmawia(conn):
+    # Ukryte zyski 5 000 zł dają ryczałt 500 zł (stawka 10 %); wpłata 10 zł blokuje usunięcie.
+    _ryczalt(conn)
+    poz = uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2027, 3, 15),
+        kwota=Decimal("5000"), rok_zysku=None, opis="x",
+    ).podstawa
+    uslugi_estonski.zaplac(conn, kontekst=kontekst_testowy("wpłata"), podstawa_id=poz.id, kwota_zl=10)
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.usun_podstawe(conn, kontekst=kontekst_testowy("usunięcie"), podstawa_id=poz.id)
+
+    assert blad.value.kod == "podatki.estonski_podstawa_zaplacona"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 1
+
+
+def test_usuniecie_podzialu_z_dywidenda_odmawia(conn, cfg):
+    _ryczalt(conn)
+    podzial = _podzial(conn)
+    uslugi_dywidenda.zapisz_dywidende(
+        cfg, conn,
+        kontekst=kontekst_testowy("dywidenda"),
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy=2026,
+        uchwala=date(2027, 6, 30),
+        dzien_dywidendy=date(2027, 7, 1),
+        kwota=Decimal("100000"),
+        data_wyplaty=date(2027, 7, 15),
+        podzial_id=podzial.id,
+        udzial=Decimal("100"),
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.usun_podstawe(conn, kontekst=kontekst_testowy("usunięcie"), podstawa_id=podzial.id)
+
+    assert blad.value.kod == "podatki.estonski_podstawa_dywidenda"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 1
 
 
 def test_przyklad_z_planu_b9_mały_podatnik_wyplata_90_tys_pit_8_100(conn, cfg):

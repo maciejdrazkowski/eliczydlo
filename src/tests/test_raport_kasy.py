@@ -235,3 +235,23 @@ def test_po_wygasnieciu_zwolnienia_raport_kasy_zapisuje_sie_bez_progu(conn):
 
     assert wynik.uwaga is None
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 2
+
+
+def test_ten_sam_raport_wpisany_drugi_raz_odmawia_bez_drugiego_wiersza(conn):
+    # Ta sama data, stawka 23 i kwota 1230,00 w obu zapisach: drugi wpis podwoiłby sprzedaż w JPK_V7M.
+    _zapisz(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(conn)
+
+    assert blad.value.kod == "rejestr_vat.raport_kasy"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 1
+
+
+def test_inna_kwota_tego_samego_dnia_to_druga_kasa_z_kolejnym_numerem(conn):
+    _zapisz(conn)
+
+    wynik = _zapisz(conn, brutto="615,00")
+
+    assert wynik.dowod == "RO/2026/0002"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 2

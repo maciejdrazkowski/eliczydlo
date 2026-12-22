@@ -234,6 +234,7 @@ def test_klikniecie_policz_zaliczke_wola_usluge_cit(
             do_zaplaty=Decimal("0.00"),
             podstawa=Decimal("0.00"),
             wersja_regul="v-test",
+            miesiace_do_zaksiegowania=(),
         )
 
         def _spy_usluga(cfg, conn, *, okres_id, miesiac):
@@ -323,6 +324,7 @@ def test_zaliczka_bierze_okres_miesiaca_a_nie_ostatni(
                 do_zaplaty=Decimal("0.00"),
                 podstawa=Decimal("0.00"),
                 wersja_regul="v-test",
+                miesiace_do_zaksiegowania=(),
             )
 
         monkeypatch.setattr(polecenia.uslugi_cit, "zaliczka", _spy_usluga)

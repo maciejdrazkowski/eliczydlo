@@ -423,6 +423,54 @@ def test_rata_niezaksiegowana_nie_daje_korekty(spolka) -> None:
     assert korekty[0].kwota == _ROZNICA_AMORTYZACJI
 
 
+def test_zaksiegowanie_miesiaca_zmienia_dochod_o_podatkowa_a_storno_wraca(spolka) -> None:
+    """Miesiąc bez odpisu w księgach nie zmienia dochodu. Zaksięgowanie lipca dokłada
+    koszt bilansowy 300,00 zł do wyniku i korektę 300 − 200 = +100,00 zł, więc dochód
+    spada o podatkową ratę 200,00 zł. Liczby ręczne: wynik 6 900 − 300 = 6 600; suma korekt
+    500 + 100 = 600 (cztery zaksięgowane miesiące po +100 zamiast trzech); dochód 6 600 + 600 = 7 200,
+    czyli o 200 zł mniej niż 7 400. Storno lipca wraca do 7 400."""
+    cfg, conn, okres_id, srodek_id = spolka
+    _wpisz_roznice(conn, okres_id)
+    przed = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id)
+    assert przed.dochod == _DOCHOD_PODATKOWY
+
+    wpis = uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn,
+        kontekst=kontekst_testowy("odpis lipca"),
+        srodek_trwaly_id=srodek_id,
+        miesiac="2027-07",
+    )
+    po_ksiegowaniu = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id)
+    assert po_ksiegowaniu.wynik_rachunkowy == przed.wynik_rachunkowy - Decimal("300.00")
+    assert po_ksiegowaniu.dochod == _DOCHOD_PODATKOWY - Decimal("200.00")
+
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno odpisu lipca"),
+        dekret_id=wpis.dekret_id,
+        data_zaksiegowania=date(2027, 7, 31),
+        opis="storno odpisu lipca",
+    )
+    po_stornie = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id)
+    assert po_stornie.wynik_rachunkowy == przed.wynik_rachunkowy
+    assert po_stornie.dochod == _DOCHOD_PODATKOWY
+
+
+def test_zaliczka_wymienia_miesiace_z_planem_bez_odpisu_w_ksiegach(spolka) -> None:
+    """Informacja, nie korekta: zaliczka za lipiec wymienia miesiące, które plan ma, a księgi nie.
+    Odpisy w fixture są za kwiecień, maj i czerwiec, więc na liście są luty, marzec i lipiec
+    (a styczeń, jeśli plan zaczyna się od niego), a kwiecień–czerwiec nie. Lista jest posortowana
+    i kończy się na miesiącu zaliczki."""
+    cfg, conn, okres_id, _ = spolka
+    wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-07")
+
+    miesiace = wynik.miesiace_do_zaksiegowania
+    assert miesiace == tuple(sorted(set(miesiace)))
+    assert {"2027-02", "2027-03", "2027-07"} <= set(miesiace)
+    assert not {"2027-04", "2027-05", "2027-06"} & set(miesiace)
+    assert all("2027-01" <= m <= "2027-07" for m in miesiace)
+
+
 # ---------------------------------------------------------------------
 # Zaokrąglenia i odmowy
 # ---------------------------------------------------------------------

@@ -40,7 +40,15 @@ from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import model, osoba, plan_kont
-from eliczydlo.ksiegi.model import TYPY_DOWODU, RodzajDekretu, Strona, TypDowodu, na_grosze, z_groszy
+from eliczydlo.ksiegi.model import (
+    PODSTAWA_NKUP_LIMIT_ODPISU,
+    TYPY_DOWODU,
+    RodzajDekretu,
+    Strona,
+    TypDowodu,
+    na_grosze,
+    z_groszy,
+)
 
 
 @dataclass(frozen=True)
@@ -353,6 +361,70 @@ def zaksieguj(
     return dekret_id
 
 
+def _zwolnij_miesiac_odpisu(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Storno dekretu odpisu zwalnia jego miesiąc w `odpis_amortyzacyjny`, w tej samej transakcji.
+
+    Wiersz odpisu wskazuje dekret (migracja 0035). Po stornie odpis nie jest w księgach, więc
+    wiersz ma zniknąć: UNIQUE (srodek_trwaly_id, miesiac) nie pozwoliłby zaksięgować miesiąca
+    ponownie, a plan, ewidencja i CIT czytają tę tabelę jako to, co weszło do ksiąg. Ślad
+    zostaje w dzienniku zdarzeń.
+    """
+    odpisy = conn.execute(
+        "SELECT id, srodek_trwaly_id, miesiac, kwota FROM odpis_amortyzacyjny WHERE dekret_id = ?",
+        (dekret_id,),
+    ).fetchall()
+    for odpis_id, srodek_trwaly_id, miesiac, kwota in odpisy:
+        conn.execute("DELETE FROM odpis_amortyzacyjny WHERE id = ?", (odpis_id,))
+        core_dziennik.zapisz(
+            conn,
+            operacja="odpis_amortyzacyjny_storno",
+            encja="srodek_trwaly",
+            encja_id=srodek_trwaly_id,
+            dane_przed={
+                "odpis_id": odpis_id,
+                "dekret_id": dekret_id,
+                "miesiac": miesiac,
+                "kwota": str(kwota),
+            },
+        )
+
+
+def _zwolnij_nkup_z_limitu(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Storno dekretu odpisu zdejmuje nkup z limitu samochodu, który ten dekret wywołał.
+
+    Nkup z limitu (`uslugi.ksiegi._ujmij_nkup_z_limitu_odpisu`) wskazuje dekret odpisu i ma
+    podstawę `PODSTAWA_NKUP_LIMIT_ODPISU`. Po stornie nie ma odpisu, który by go uzasadniał,
+    a zostawiony wiersz dopisałby drugi nkup przy ponownym zaksięgowaniu miesiąca. Wiersz
+    znika w tej samej transakcji, ślad zostaje w dzienniku zdarzeń. Nkup wpisany RĘCZNIE
+    na ten sam dekret (`cit roznica dodaj --dekret`) ma własną podstawę i zostaje: storno
+    nie zna jego podstawy, więc go nie rusza. Zamknięty okres nie dojdzie tu do DELETE:
+    wyzwalacz migracji 0037 i wyzwalacz dekretu odmawiają wcześniej.
+    """
+    wiersze = conn.execute(
+        "SELECT id, okres_id, data_ujecia, kwota_grosze, opis, podstawa_prawna "
+        "FROM roznica_podatkowa "
+        "WHERE dekret_id = ? AND rodzaj = 'nkup' AND podstawa_prawna = ?",
+        (dekret_id, PODSTAWA_NKUP_LIMIT_ODPISU),
+    ).fetchall()
+    for roznica_id, okres_id, data_ujecia, kwota_grosze, opis, podstawa_prawna in wiersze:
+        conn.execute("DELETE FROM roznica_podatkowa WHERE id = ?", (roznica_id,))
+        core_dziennik.zapisz(
+            conn,
+            operacja="usuniecie_roznicy_podatkowej",
+            encja="roznica_podatkowa",
+            encja_id=roznica_id,
+            dane_przed={
+                "okres_id": okres_id,
+                "data_ujecia": data_ujecia,
+                "rodzaj": "nkup",
+                "kwota": str((Decimal(kwota_grosze) / 100).quantize(Decimal("0.01"))),
+                "opis": opis,
+                "podstawa_prawna": podstawa_prawna,
+                "dekret_id": dekret_id,
+            },
+        )
+
+
 def stornuj_czerwonym(
     conn: sqlite3.Connection,
     *,
@@ -421,6 +493,8 @@ def stornuj_czerwonym(
         conn.execute(
             "UPDATE dekret SET status = 'stornowany' WHERE id = ?", (dekret_id,)
         )
+        _zwolnij_miesiac_odpisu(conn, dekret_id)
+        _zwolnij_nkup_z_limitu(conn, dekret_id)
         core_dziennik.zapisz(
             conn,
             operacja="storno_czerwone",

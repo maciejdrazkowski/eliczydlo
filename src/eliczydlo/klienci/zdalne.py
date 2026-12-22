@@ -294,6 +294,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_wspolnika_spolki",
     "cit8e_estonski",
     "dodaj_podstawe_estonski",
+    "usun_podstawe_estonski",
     "zapisz_dywidende",
     "zapisz_odsetki_wspolnika",
     "zapisz_pozyczke_wspolnika",
@@ -384,6 +385,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "eksportuj_sprawozdanie_xml",
     "zapisz_podpis",
     "zapisz_raport_kasy",
+    "usun_raport_kasy",
     "zapisz_teksty_sprawozdania",
     "zapisz_zatrudnienie",
     "zapisz_zdarzenie_podmiotu",
@@ -706,6 +708,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "usun_strate",
         # Anulowanie WEW zostaje w rejestrze i wychodzi z JPK, a cofnięcia nie ma.
         "anuluj_dokument_wewnetrzny",
+        # Usunięcie raportu kasy zmienia rejestr VAT (RO wchodzi do JPK_V7M), więc potwierdza się je przed zapisem.
+        "usun_raport_kasy",
         # Zasianie planu kont zakłada wszystkie konta spółki naraz, więc potwierdza się je jak zamknięcie roku.
         "zasiej_plan_kont",
         # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.

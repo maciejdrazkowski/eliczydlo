@@ -563,6 +563,17 @@ def usun_roznice(conn: sqlite3.Connection, roznica_id: int) -> None:
     Brak wiersza o tym `id` jest błędem, nie cichym powodzeniem —
     inaczej literówka w numerze wyglądałaby jak udane usunięcie."""
     with transakcja(conn):
+        # Nkup z odwróceniem nie usuwa się: klucz obcy `odwrocenie_nkup.nkup_roznica_id` blokuje
+        # DELETE. Odmowa wskazuje korektę odwracającą, którą trzeba usunąć najpierw.
+        odwrocenie = conn.execute(
+            "SELECT roznica_id FROM odwrocenie_nkup WHERE nkup_roznica_id = ?", (roznica_id,)
+        ).fetchone()
+        if odwrocenie is not None:
+            raise PodatkiError(
+                f"Korekta {roznica_id} ma odwrócenie: korekta odwracająca nr {odwrocenie[0]}. "
+                f"Najpierw usuń korektę nr {odwrocenie[0]}, potem tę — nic nie usunięto.",
+                kod="podatki.roznica_ma_odwrocenie",
+            )
         kursor = conn.execute(
             "DELETE FROM roznica_podatkowa WHERE id = ?", (roznica_id,)
         )
@@ -1588,6 +1599,10 @@ class Zaliczka:
     #: Zwolnienie z zaliczek na starcie (art. 25 ust. 11–16): odpowiedź człowieka
     #: „korzysta” za rok okresu. Zaliczki tego roku są zerem.
     zwolniona_z_zaliczek: bool = False
+    #: Miesiące okresu do `miesiac` włącznie, w których plan ma ratę bilansową, a księgi jej nie mają.
+    #: Tylko informacja dla człowieka: taki miesiąc nie zmienia dochodu, dopóki nie zostanie
+    #: zaksięgowany.
+    miesiace_do_zaksiegowania: tuple[str, ...] = ()
 
     @property
     def podstawa(self) -> Decimal:
@@ -1707,7 +1722,25 @@ def zaliczka(
         wersja_regul=rejestr_regul.wersja_regul_cit(na_dzien),
         prog_nie_wplacania=_prog_nie_wplacania(na_dzien),
         zwolniona_z_zaliczek=cit8_odpowiedzi.zwolnienie_z_zaliczek(conn, rok=okres.data_od.year),
+        miesiace_do_zaksiegowania=_miesiace_do_zaksiegowania(conn, okres=okres, na_dzien=na_dzien),
     )
+
+
+def _miesiace_do_zaksiegowania(
+    conn: sqlite3.Connection, *, okres: OkresObrotowy, na_dzien: date
+) -> tuple[str, ...]:
+    """Miesiące od początku okresu do `na_dzien` włącznie, w których składnik ma ratę bilansową
+    (czyli odpis da się jeszcze zaksięgować), a odpisu nie ma w księgach. Miesiąc po końcu planu
+    bilansowego nie jest na liście: nie ma czego zaksięgować, więc jego koszt podatkowy wchodzi do
+    korekty już teraz (patrz `korekty_amortyzacji`)."""
+    od = f"{okres.data_od.year:04d}-{okres.data_od.month:02d}"
+    granica = f"{na_dzien.year:04d}-{na_dzien.month:02d}"
+    miesiace: set[str] = set()
+    for (skladnik_id,) in conn.execute("SELECT id FROM srodek_trwaly").fetchall():
+        for rata in ksiegi_amortyzacja.plan_amortyzacji(conn, int(skladnik_id)):
+            if od <= rata.miesiac <= granica and not rata.zaksiegowany and rata.kwota_bilansowa != 0:
+                miesiace.add(rata.miesiac)
+    return tuple(sorted(miesiace))
 
 
 def _prog_nie_wplacania(na_dzien: date) -> Decimal | None:

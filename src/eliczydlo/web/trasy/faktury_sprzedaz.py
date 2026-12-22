@@ -189,6 +189,7 @@ def faktury_sprzedaz(request: Request) -> Response:
             "liczba_planow": str(len(plany)),
             "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
             "token_raport_kasy": operacje.nowy_token(),
+            "token_usun_raport_kasy": operacje.nowy_token(),
             "token_zaplata_kasowa": operacje.nowy_token(),
             "token_dosylka": operacje.nowy_token(),
             "srodowisko": srodowisko.upper(),
@@ -231,9 +232,11 @@ def dodaj_raport_kasy(
     data_raportu: str = Form(""),
     brutto: str = Form(""),
     stawka: str = Form(""),
+    potwierdz_druga_kase: str = Form(""),
 ) -> Response:
     """Raport dobowy z kasy (RO): ta sama funkcja co `rejestr-vat raport-kasy` i okno (reguła 4).
-    Pola idą jako napisy; pusty wybór zostaje pusty, a usługa odmawia zamiast zgadywać (reguła 5)."""
+    Pola idą jako napisy; pusty wybór zostaje pusty, a usługa odmawia zamiast zgadywać (reguła 5).
+    `potwierdz_druga_kase` to zaznaczenie „to druga kasa z tą samą kwotą”; bez niego powtórka odmawia."""
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
@@ -244,11 +247,37 @@ def dodaj_raport_kasy(
                 data_raportu=data_raportu.strip(),
                 brutto=brutto,
                 stawka=stawka.strip(),
+                potwierdz_druga_kase=potwierdz_druga_kase.strip() == "tak",
             )
             return {"wynik": wynik.opis}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "raport_kasy", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Raport kasy (RO)", wynik, stan)
+
+
+@router.post("/faktury-sprzedaz/raport-kasy/usun")
+def usun_raport_kasy(
+    request: Request,
+    token_operacji: str = Form(""),
+    numer: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Usunięcie błędnego raportu kasy (RO): ta sama funkcja co `rejestr-vat raport-kasy-usun` i okno.
+    Numer trzeba wpisać ponownie jako potwierdzenie; zgodność sprawdza się PRZED usunięciem."""
+    with otworz(request, EKRAN) as kon:
+        sprawdz_potwierdzenie(potwierdzenie, numer.strip())
+
+        def wykonaj() -> dict[str, Any]:
+            usuniety = polecenia.usun_raport_kasy(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: usunięcie raportu kasy (RO)"),
+                dowod=numer.strip(),
+            )
+            return {"wynik": f"Usunięto raport {usuniety}. Ślad zostaje w dzienniku zdarzeń."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "raport_kasy_usun", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Usunięcie raportu kasy (RO)", wynik, stan)
 
 
 @router.post("/faktury-sprzedaz/zaplata-kasowa")

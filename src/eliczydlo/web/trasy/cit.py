@@ -207,6 +207,7 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
                 ("Podatek narastająco", z.podatek_narastajaco),
                 ("Zaliczki zapłacone", z.zaplacono),
                 ("DO ZAPŁATY", z.do_zaplaty),
+                ("Miesiące bez odpisu w księgach", z.miesiace_do_zaksiegowania),
                 ("Wersja reguł CIT", z.wersja_regul),
             ]
         if okres_id is not None:

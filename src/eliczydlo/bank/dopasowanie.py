@@ -405,7 +405,8 @@ def uwagi_zakupu_przy_rozstrzygnieciu(conn: sqlite3.Connection, pozycja_id: int,
             "SELECT data_waluty, opis FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
         ).fetchone()
         faktura = conn.execute(
-            "SELECT id, numer_faktury, sprzedawca_nip, nr_ksef, sciezka_xml "
+            "SELECT id, numer_faktury, sprzedawca_nip, "
+            "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, sciezka_xml "
             "FROM faktura_zakupu WHERE id = ?",
             (faktura_zakupu_id,),
         ).fetchone()
@@ -476,7 +477,7 @@ def _wiele_faktur_ksef_w_przelewie(
         w
         for w in conn.execute(
             "SELECT id, numer_faktury, sprzedawca_nip, brutto, nr_ksef, sciezka_xml "
-            "FROM faktura_zakupu WHERE nr_ksef IS NOT NULL AND nr_ksef <> '' "
+            "FROM faktura_zakupu WHERE zrodlo = 'ksef' AND nr_ksef IS NOT NULL AND nr_ksef <> '' "
             "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja "
             "WHERE faktura_zakupu_id IS NOT NULL) ORDER BY id"
         ).fetchall()
@@ -526,7 +527,8 @@ def _dopasuj_zakup(
     # `_dopasuj_sprzedaz` (druga zapłata o tej samej kwocie/opisie ma
     # trafić do ręcznego przejrzenia, nie zaklaimować tę samą fakturę ponownie).
     surowi = conn.execute(
-        "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto, nr_ksef, sciezka_xml "
+        "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto, "
+        "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, sciezka_xml "
         "FROM faktura_zakupu WHERE ABS(CAST(brutto AS REAL) - ?) < 0.005 AND waluta = ? "
         "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE faktura_zakupu_id IS NOT NULL)",
         (float(kwota_abs), waluta),

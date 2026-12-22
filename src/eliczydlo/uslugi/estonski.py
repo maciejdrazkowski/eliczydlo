@@ -425,11 +425,22 @@ def _ostrzezenie_zysku(conn: sqlite3.Connection, rok_zysku: int, kwota_grosze: i
         )
     wynik = ksiegi_sprawozdanie.sporzadz(conn, okres=okres).wynik_netto
     wynik_grosze = int(wynik * 100)
-    if kwota_grosze > wynik_grosze:
+    # Limit dotyczy SUMY podziałów roku zysku, nie pojedynczej uchwały: drugi podział tego
+    # samego zysku ma być liczony razem z pierwszym (art. 28m ust. 1 pkt 1 ustawy o CIT).
+    podzielone_grosze = int(
+        conn.execute(
+            "SELECT COALESCE(SUM(kwota_grosze), 0) FROM estonski_podstawa "
+            "WHERE rodzaj = 'podzielony_zysk' AND rok_zysku = ?",
+            (rok_zysku,),
+        ).fetchone()[0]
+    )
+    razem_grosze = podzielone_grosze + kwota_grosze
+    if razem_grosze > wynik_grosze:
         raise PodatkiError(
-            f"Podział {kwota_grosze / 100:.2f} zł przekracza zysk netto roku {rok_zysku} z ksiąg "
-            f"({wynik:.2f} zł). Podział zysku wypracowanego w okresie ryczałtu jest ograniczony tym zyskiem "
-            "(art. 28m ust. 1 pkt 1 ustawy o CIT).",
+            f"Podziały zysku roku {rok_zysku} po tej pozycji wyniosłyby {razem_grosze / 100:.2f} zł "
+            f"(już wpisane: {podzielone_grosze / 100:.2f} zł), a zysk netto roku z księg to "
+            f"{wynik:.2f} zł. Podział zysku wypracowanego w okresie ryczałtu jest ograniczony tym zyskiem "
+            "(art. 28m ust. 1 pkt 1 ustawy o CIT). Odpowiedni wpis usuń poleceniem `estonski podstawa usun`.",
             kod="podatki.estonski_ponad_zysk",
         )
     return ()
@@ -499,6 +510,17 @@ def dodaj_podstawe(
         termin = podatki_estonski.termin_ukrytych_zyskow(data)
 
     with operacja(conn, kontekst), transakcja(conn):
+        # Ta sama uchwała wpisana drugi raz to podwójna podstawa, a nie druga pozycja (ryczałt liczy się podwójnie).
+        duplikat = conn.execute(
+            "SELECT id FROM estonski_podstawa WHERE rodzaj = ? AND data = ? AND rok_zysku IS ? AND kwota_grosze = ?",
+            (rodzaj, _data_iso(data), rok_zysku, kwota_grosze),
+        ).fetchone()
+        if duplikat is not None:
+            raise PodatkiError(
+                f"Pozycja {rodzaj} z datą {_data_iso(data)} i tą kwotą już jest w ryczałcie (nr {duplikat[0]}). "
+                "Drugi wpis tej samej uchwały podwoiłby podstawę; jeśli to błąd, usuń pozycję poleceniem `estonski podstawa usun`.",
+                kod="podatki.estonski_duplikat",
+            )
         cur = conn.execute(
             "INSERT INTO estonski_podstawa (rodzaj, data, rok_zysku, kwota_grosze, ryczalt_grosze, "
             "termin_wplaty, opis) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -561,6 +583,57 @@ def zaplac(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int, kw
             f"SELECT {_KOLUMNY_PODSTAWY} FROM estonski_podstawa WHERE id = ?", (podstawa_id,)
         ).fetchone()
     return _podstawa_z_wiersza(wiersz)
+
+
+def usun_podstawe(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int) -> Podstawa:
+    """Usuwa pozycję podstawy wpisaną błędnie (literówka w kwocie, podwójny wpis).
+
+    Odmowa, gdy od pozycji wpłacono ryczałt (nadpłata i zwrot idą przez CIT-8E, nie przez usunięcie)
+    albo gdy pozycja jest źródłem dywidendy: dywidenda wskazuje podział kwotą uchwały, więc
+    usunięcie zmieniłoby limit już wypłaconej dywidendy. Każda usunięta pozycja zostaje w dzienniku z
+    pełnym stanem sprzed usunięcia."""
+    conn.row_factory = sqlite3.Row
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            f"SELECT {_KOLUMNY_PODSTAWY} FROM estonski_podstawa WHERE id = ?", (podstawa_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma pozycji ryczałtu nr {podstawa_id}.", kod="podatki.estonski_brak_pozycji"
+            )
+        pozycja = _podstawa_z_wiersza(wiersz)
+        if pozycja.zaplacono_grosze > 0:
+            raise PodatkiError(
+                f"Od pozycji nr {podstawa_id} wpłacono już {pozycja.zaplacono_grosze / 100:.2f} zł ryczałtu. "
+                "Pozycji z wpłatą nie usuwa się; nadpłatę rozlicza CIT-8E.",
+                kod="podatki.estonski_podstawa_zaplacona",
+            )
+        dywidendy = conn.execute(
+            "SELECT id FROM dywidenda WHERE podzial_id = ?", (podstawa_id,)
+        ).fetchall()
+        if dywidendy:
+            numery = ", ".join(str(w[0]) for w in dywidendy)
+            raise PodatkiError(
+                f"Pozycja nr {podstawa_id} jest podstawą wypłaconej dywidendy (nr {numery}). "
+                "Usunięcie zmieniłoby limit podziału; najpierw cofnij dywidendę.",
+                kod="podatki.estonski_podstawa_dywidenda",
+            )
+        conn.execute("DELETE FROM estonski_podstawa WHERE id = ?", (podstawa_id,))
+        dziennik.zapisz(
+            conn,
+            "estonski.podstawa_usunieta",
+            ENCJA_PODSTAWY,
+            dane_przed={
+                "rodzaj": pozycja.rodzaj,
+                "data": _data_iso(pozycja.data),
+                "rok_zysku": pozycja.rok_zysku,
+                "kwota": str(Decimal(pozycja.kwota_grosze) / 100),
+                "ryczalt": str(Decimal(pozycja.ryczalt_grosze) / 100),
+                "opis": pozycja.opis,
+            },
+            encja_id=podstawa_id,
+        )
+    return pozycja
 
 
 def pozycje(conn: sqlite3.Connection, *, rok: int) -> tuple[Podstawa, ...]:

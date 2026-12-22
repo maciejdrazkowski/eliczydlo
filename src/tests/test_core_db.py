@@ -262,6 +262,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0268_student_bez_tytulu_kup_pomniejszenie",
         "0274_poprawki_core_h01",
         "0275_poprawki_recenzji_h02",
+        "0276_zwrot_40_dni_jpk",
         "0277_srodowisko_offline",
         "0278_faktura_import_nabywca_bez_nip",
         "0280_roznica_kursowa_zaplaty_czesciowe",
