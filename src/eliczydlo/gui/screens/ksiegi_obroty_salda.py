@@ -252,8 +252,9 @@ class EkranObrotySalda(QWidget):
 
         # Ekran jest wyższy niż okno (tabela, eksport i panel pod spodem), więc przewija się w pionie.
         uklad = uklad_przewijany(self)
+        # Węższy margines boczny: dziesięć kolumn i pasek przewijania ekranu zostawiają „Nazwie” co najmniej 100 px.
         uklad.setContentsMargins(
-            styl.ODSTEP_XL, styl.ODSTEP_XL, styl.ODSTEP_XL, styl.ODSTEP_XL
+            styl.ODSTEP_L, styl.ODSTEP_XL, styl.ODSTEP_L, styl.ODSTEP_XL
         )
         uklad.setSpacing(styl.ODSTEP_M)
         uklad.addWidget(self._naglowek)

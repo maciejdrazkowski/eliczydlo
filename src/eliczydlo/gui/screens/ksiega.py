@@ -430,6 +430,7 @@ class EkranKsiega(QWidget):
         # `RzadZawijany` nie ma `insertWidget`: przycisk eksportu jest ostatni, więc zdejmujemy go,
         # dokładamy widget i wracamy z przyciskiem na koniec.
         eksport = self._pasek_akcji.takeAt(self._pasek_akcji.count() - 1)
+        assert eksport is not None
         self._pasek_akcji.addWidget(widget)
         self._pasek_akcji.addItem(eksport)
 

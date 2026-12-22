@@ -45,7 +45,7 @@ class RzadZawijany(QLayout):
 
     # --- to, co wołają ekrany (nazwy z `QBoxLayout`) ---
 
-    def addWidget(self, w: QWidget, rozciagliwosc: int = 0, wyrownanie: object = None) -> None:  # type: ignore[override]  # noqa: N802
+    def addWidget(self, w: QWidget, rozciagliwosc: int = 0, wyrownanie: object = None) -> None:  # noqa: N802
         del rozciagliwosc, wyrownanie
         self.addChildWidget(w)
         self.addItem(QWidgetItem(w))
@@ -70,10 +70,10 @@ class RzadZawijany(QLayout):
     def count(self) -> int:
         return len(self._elementy)
 
-    def itemAt(self, indeks: int) -> QLayoutItem | None:  # type: ignore[override]  # noqa: N802
+    def itemAt(self, indeks: int) -> QLayoutItem | None:  # noqa: N802
         return self._elementy[indeks] if 0 <= indeks < len(self._elementy) else None
 
-    def takeAt(self, indeks: int) -> QLayoutItem | None:  # type: ignore[override]  # noqa: N802
+    def takeAt(self, indeks: int) -> QLayoutItem | None:  # noqa: N802
         return self._elementy.pop(indeks) if 0 <= indeks < len(self._elementy) else None
 
     def expandingDirections(self) -> Qt.Orientation:  # noqa: N802
@@ -140,7 +140,7 @@ class PoleWyboruZawijane(QCheckBox):
         """Miejsce na znacznik i odstęp za nim, z arkusza stylów."""
         opcja = QStyleOptionButton()
         self.initStyleOption(opcja)
-        opcja.rect = QRect(0, 0, 1000, self._wysokosc_wiersza())  # type: ignore[attr-defined]
+        opcja.rect = QRect(0, 0, 1000, self._wysokosc_wiersza())
         return self.style().subElementRect(QStyle.SubElement.SE_CheckBoxContents, opcja, self).left()
 
     def _flagi(self) -> int:
@@ -169,8 +169,8 @@ class PoleWyboruZawijane(QCheckBox):
         opcja = QStyleOptionButton()
         self.initStyleOption(opcja)
         wiersz = self._wysokosc_wiersza()
-        opcja.rect = QRect(0, 0, self.width(), wiersz)  # type: ignore[attr-defined]
-        opcja.text = ""  # type: ignore[attr-defined]
+        opcja.rect = QRect(0, 0, self.width(), wiersz)
+        opcja.text = ""
         malarz.drawControl(QStyle.ControlElement.CE_CheckBox, opcja)
         wciecie = self._wciecie()
         gora = max((wiersz - self.fontMetrics().height()) // 2, 0)
