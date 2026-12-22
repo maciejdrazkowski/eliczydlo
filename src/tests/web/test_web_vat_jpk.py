@@ -603,16 +603,28 @@ def test_podglad_pliku_nie_xml_to_odmowa(klient, konto, zegar, ustawienia, baza_
 
 
 def test_podglad_pliku_wymaga_csrf_i_tokenu(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Pusty token odmawia 400, zanim trasa przeczyta plik. Wgrany plik ma strukturę JPK, którą parser
+    czyta (ten sam szablon co w `test_podglad_pliku_z_strony_pokazuje_rozbieznosc`). `<JPK/>` bez
+    Ewidencji dostaje 409 z parsera, więc przy nim zielony test nie zauważyłby usuniętego sprawdzenia tokenu."""
     csrf = zaloguj(klient, zegar)
     pliki = {"plik": ("cudzy.xml", b"<JPK/>", "application/xml")}
     assert (
         klient.post("/vat-jpk/podglad-plik", data={"token_operacji": TOKEN, "typ": "jpk"}, files=pliki).status_code
         == 403
     )
-    odp = klient.post(
-        "/vat-jpk/podglad-plik", data={"csrf": csrf, "token_operacji": "", "typ": "jpk"}, files=pliki
+    poprawny = _jpk_reczny(
+        pola=_pola_rekeczne(),
+        sprzedaz=[_SPRZEDAZ_23, _SPRZEDAZ_ZW],
+        zakup=[_ZAKUP],
+        podatek_nalezny="2300.00",
+        podatek_naliczony="230.00",
     )
-    assert odp.status_code in (400, 409, 422)
+    odp = klient.post(
+        "/vat-jpk/podglad-plik",
+        data={"csrf": csrf, "token_operacji": "", "typ": "jpk"},
+        files={"plik": ("cudzy.xml", poprawny, "application/xml")},
+    )
+    assert odp.status_code == 400
 
 
 def _zasiej_sprzedaz_23(conn, nr_w_roku: int, data: str, netto: str, vat: str) -> None:
