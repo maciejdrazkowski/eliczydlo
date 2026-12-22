@@ -459,12 +459,12 @@ def test_wycofanie_przepisuje_eksport_zakupu_za_rok_dostawy_i_storna(cfg, conn):
     assert "DE-0001" not in (katalog / "rejestr-vat-zakup-2027.csv").read_text(encoding="utf-8")
 
 
-def _zaplata_z_wyciagu(conn, faktura_id: int, *, kwota: str = "-12300.00") -> int:
+def _zaplata_z_wyciagu(conn, faktura_id: int, *, kwota: str = "-12300.00", data: str = "2026-10-20") -> int:
     cur = conn.execute(
         "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
-        "hash_pozycji, faktura_zakupu_id, pewnosc_dopasowania) VALUES ('PL61109010140000071219812874', '2026-10-20', ?, "
+        "hash_pozycji, faktura_zakupu_id, pewnosc_dopasowania) VALUES ('PL61109010140000071219812874', ?, ?, "
         "'Zapłata DE-0001', 'wyciag.mt940', 'mt940', 'hash-zaplata-dostawy', ?, 'pewne')",
-        (kwota, faktura_id),
+        (data, kwota, faktura_id),
     )
     return cur.lastrowid
 
@@ -485,7 +485,9 @@ def test_wycofanie_stornuje_roznice_kursowa_zaplaty_w_kpir(cfg, conn):
     """Zapłata 10 015,00 zł za dostawę wyceną netto 10 000,00 zł po kursie NBP: różnica 15,00 zł kosztu. Wiersz
     `roznica_kursowa` wpisano wprost (zapłata w walucie obcej wymagałaby innej faktury), a wpis KPiR różnicy zapisano
     funkcją programu. Po wycofaniu w listopadzie idzie storno -15,00 zł w kol. 15, więc suma różnicy po obu wpisach to zero,
-    wiersz różnicy znika, a pozycja wyciągu wraca do nierozliczonych."""
+    wiersz różnicy znika, a pozycja wyciągu wraca do nierozliczonych. Koszty listopada to wtedy tylko storno różnicy
+    (-15,00 zł), czyli nic do zmniejszenia. Całe 10 000,00 zł storna idzie do kol. 10, a kol. 15 storna to 0 (art. 22 ust. 7c
+    i 7d ustawy o PIT)."""
     wynik = _dodaj(cfg, conn)
     pozycja = _zaplata_z_wyciagu(conn, wynik.faktura_zakupu_id, kwota="-10015.00")
     kursowy = kpir_model.zaksieguj_roznice_kursowa(
@@ -514,8 +516,13 @@ def test_wycofanie_stornuje_roznice_kursowa_zaplaty_w_kpir(cfg, conn):
         ("10000.00", "2026-10"),
         ("15.00", "2026-10"),
         ("-15.00", "2026-11"),
-        ("-10000.00", "2026-11"),
+        ("0", "2026-11"),
     ]
+    assert _rzad(
+        conn,
+        "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis "
+        "WHERE storno_faktury_zakupu_id IS NOT NULL",
+    ) == [("10000.00", "0")]
 
 
 def test_ta_sama_faktura_po_wycofaniu_wchodzi_ponownie(cfg, conn):
@@ -779,6 +786,63 @@ def test_wycofanie_przepisuje_wyciagi_po_rozpieciu_zaplaty(cfg, conn):
     wiersz = _wiersz_wyciagu(plik, pozycja)
     assert wiersz["faktura_zakupu_id"] == ""
     assert wiersz["pewnosc_dopasowania"] == ""
+
+
+def _roznica_kursowa_15_zl(conn, faktura_id: int, pozycja: int, *, data_platnosci: str, dzien: date) -> None:
+    """Różnica 15,00 zł kosztu z zapłaty `pozycja`: wpis KPiR w miesiącu zapłaty i wiersz `roznica_kursowa`."""
+    kursowy = kpir_model.zaksieguj_roznice_kursowa(
+        conn,
+        rok=dzien.year,
+        miesiac=dzien.strftime("%Y-%m"),
+        data_zdarzenia=dzien,
+        numer_dowodu="DE-0001",
+        opis="Różnica kursowa art. 24c do faktury DE-0001",
+        kol10=Decimal("0"),
+        kol15=Decimal("15.00"),
+    )
+    conn.execute(
+        "INSERT INTO roznica_kursowa (pozycja_id, faktura_zakupu_id, faktura_sprzedazy_id, data_platnosci, "
+        "kwota_waluty, wartosc_nbp_pln, wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id) "
+        "VALUES (?, ?, NULL, ?, '10000.00', '10000.00', '10015.00', NULL, ?)",
+        (pozycja, faktura_id, data_platnosci, kursowy),
+    )
+
+
+def test_storno_roznicy_idzie_w_miesiacu_zaplaty_gdy_zaplata_jest_pozniej_niz_wycofanie(cfg, conn):
+    """Zapłata 20.11.2026, wycofanie 15.10.2026. Różnica 15,00 zł powstała przy zapłacie, więc jej storno -15,00 zł
+    idzie w 2026-11, a nie w miesiącu wycofania. Storno faktury zostaje w 2026-10, gdzie jest koszt 10 000,00 zł."""
+    wynik = _dodaj(cfg, conn)
+    pozycja = _zaplata_z_wyciagu(conn, wynik.faktura_zakupu_id, data="2026-11-20")
+    _roznica_kursowa_15_zl(conn, wynik.faktura_zakupu_id, pozycja, data_platnosci="2026-11-20", dzien=date(2026, 11, 20))
+
+    komunikat = _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2026-10-15")
+
+    assert "stornowana w KPiR: 1 wpis(y)" in komunikat
+    assert _rzad(conn, "SELECT kol15_pozostale_wydatki, miesiac FROM kpir_wpis ORDER BY id") == [
+        ("10000.00", "2026-10"),
+        ("15.00", "2026-11"),
+        ("-15.00", "2026-11"),
+        ("-10000.00", "2026-10"),
+    ]
+    assert _rzad(conn, "SELECT count(*) FROM roznica_kursowa") == [(0,)]
+
+
+def test_storno_roznicy_w_zamknietym_miesiacu_odmawia_calego_wycofania(cfg, conn):
+    """Zapłata 20.11.2026 w zamkniętym listopadzie: storno różnicy miałoby tam pójść, więc wycofanie odmawia całości.
+    Nie zostaje ani storno faktury w październiku, ani rozpięta zapłata."""
+    wynik = _dodaj(cfg, conn)
+    pozycja = _zaplata_z_wyciagu(conn, wynik.faktura_zakupu_id, data="2026-11-20")
+    _roznica_kursowa_15_zl(conn, wynik.faktura_zakupu_id, pozycja, data_platnosci="2026-11-20", dzien=date(2026, 11, 20))
+    zamkniecie.zamknij_miesiac(conn, "2026-11")
+
+    with pytest.raises(NieprawidloweDaneError, match="stornuje się w miesiącu 2026-11") as blad:
+        _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2026-10-15")
+
+    assert blad.value.kod == "kpir.miesiac_zamkniety"
+    assert _rzad(conn, "SELECT anulowany_powod FROM rejestr_vat_dostawa_art17") == [(None,)]
+    assert _rzad(conn, "SELECT count(*) FROM kpir_wpis") == [(2,)]
+    assert _rzad(conn, "SELECT count(*) FROM roznica_kursowa") == [(1,)]
+    assert _rzad(conn, "SELECT faktura_zakupu_id FROM wyciag_pozycja") == [(wynik.faktura_zakupu_id,)]
 
 
 
