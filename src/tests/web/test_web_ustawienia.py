@@ -93,7 +93,7 @@ def test_zmiana_firmy_zostawia_slad_zwraca_tekst_i_nie_dotyka_config_toml(klient
     assert "firma.nazwa" in dane_po and "Nowa Nazwa" in dane_po
     #
     powtorka = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Nowa Nazwa Sp. z o.o."})
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 1
 
 
@@ -264,7 +264,7 @@ def test_zmiana_srodowiska_z_potwierdzeniem_zapisuje_slad_i_wybor_sesji(klient, 
     assert f"<strong>{inne.upper()}</strong>" in klient.get("/ustawienia").text
     #: ten sam token = jeden skutek.
     powtorka = _zmien(klient, csrf_sesji, inne, f"ZMIEN NA {inne.upper()}")
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert liczba_dziennika(ustawienia, "ksef_zmiana_srodowiska") == 1
 
 
@@ -318,7 +318,7 @@ def test_poprawiona_fraza_z_tym_samym_tokenem_zmienia_srodowisko(klient, konto, 
 
     dobra = _zmien(klient, csrf_sesji, inne, f"ZMIEN NA {inne.upper()}", token=TOKEN + "p")
     assert f"{domyslne.upper()} → {inne.upper()}" in dobra.text
-    assert "nie została wykonana drugi raz" not in dobra.text
+    assert "nic nie zapisano drugi raz" not in dobra.text
     assert liczba_dziennika(ustawienia, "ksef_zmiana_srodowiska") == 1
     assert _env_sesji(web_db, ustawienia) == inne
 

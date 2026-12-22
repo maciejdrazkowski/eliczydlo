@@ -142,7 +142,8 @@ def test_w_toku_nie_daje_nowego_tokenu_i_powtorka_nie_zapisuje(klient, csrf_sesj
     """Operacja z tym tokenem jeszcze trwa (rezerwacja bez zakończenia). Odpowiedź 409 „w_toku” nie niesie nowego
     tokenu: formularz zostaje przy starym, więc ponowne wysłanie też trafia w rezerwację i nie zapisuje drugiego
     wiersza. Ręcznie: rezerwacja nie ma wyniku, więc liczba czynności przed i po jest taka sama."""
-    magazyn.zarezerwuj_token(web_db, f"czynnosc_cywilnoprawna_zapisz:{TOKEN}")
+    klucz = f"czynnosc_cywilnoprawna_zapisz:{TOKEN}"
+    magazyn.zarezerwuj_token(web_db, klucz, klucz)
     przed = liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna")
 
     odp = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")

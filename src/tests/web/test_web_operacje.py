@@ -48,7 +48,7 @@ def test_operacja_lokalna_jeden_skutek(klient, konto, zegar, ustawienia):
     drugi = klient.post("/pulpit/integralnosc", data={"csrf": csrf, "token_operacji": TOKEN})
     assert pierwszy.status_code == drugi.status_code == 200
     assert "ok" in pierwszy.text and "ok" in drugi.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     assert _dziennik(ustawienia, "backup_sprawdz_integralnosc") == przed + 1
     # Nowy token = nowa operacja.
     klient.post("/pulpit/integralnosc", data={"csrf": csrf, "token_operacji": TOKEN + "x"})

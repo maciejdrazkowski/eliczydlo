@@ -257,7 +257,7 @@ def test_zaksiegowanie_zostawia_wpis_kpir_status_i_dziennik_jeden_raz_na_token(
     assert wiersz(ustawienia, "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = 1") == ("zaksiegowana",)
     assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja LIKE '%zakup%' OR operacja LIKE '%kpir%'") > 0
     assert "Zaksięgowano jako kpir_wpis" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
 
 
 @JDG
@@ -1198,7 +1198,7 @@ def test_pominiecie_i_cofniecie_zapisuja_decyzje_z_powodem_w_bazie_i_dzienniku(
     assert wiersze(ustawienia, "SELECT faktura_zakupu_id, powod FROM pominiecie_faktury_zakupu") == [
         (1, "wydatek prywatny")
     ]
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     szczegoly = tekst_widoczny(klient.get("/faktury-zakup/1?rok=2026").text)
     assert "Jednak księguję" in szczegoly and "Zaksięguj do KPiR" not in szczegoly and "Zadekretuj" not in szczegoly
 

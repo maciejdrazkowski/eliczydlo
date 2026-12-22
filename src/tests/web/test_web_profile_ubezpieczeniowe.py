@@ -82,7 +82,7 @@ def test_dodaj_osobe_wiersz_dziennik_i_pesel_poza_wynikiem(klient, konto, csrf_s
     assert PESEL not in strona.text
     #
     powtorka = _osoba(klient, csrf_sesji)
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, "SELECT id FROM ubezpieczony")) == 1
 
 
@@ -384,7 +384,7 @@ def test_skladka_reczna_za_pierwszy_miesiac_zapisuje_wiersz(
     assert liczba_dziennika(ustawienia, "skladka_reczna_zapisana") == 1
 
     powtorka = klient.post(f"{URL}/skladka-reczna", data=dane)
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, "SELECT id FROM skladka_reczna_miesiaca")) == 1
 
 

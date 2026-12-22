@@ -56,7 +56,7 @@ def test_dodaj_informacje_zapisuje_wiersz_i_wpis_dziennika(klient, konto, csrf_s
 def test_powtorka_dodania_z_tym_samym_tokenem_nie_zapisuje_drugi_raz(klient, konto, csrf_sesji, ustawienia):
     _dodaj(klient, csrf_sesji)
     powtorka = _dodaj(klient, csrf_sesji)
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, INFORMACJE)) == 1
     assert liczba_dziennika(ustawienia, "informacja_pit_zapisana") == 1
 

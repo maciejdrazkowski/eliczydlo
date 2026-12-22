@@ -51,7 +51,7 @@ def test_dodaj_profil_zapisuje_wiersz_i_wpis_dziennika(klient, konto, csrf_sesji
     assert liczba_dziennika(ustawienia, "profil_podatkowy_zapisany") == przed + 1
     #: ten sam token = ten sam wynik, jeden wiersz.
     powtorka = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, PROFILE)) == 1
 
 
@@ -655,7 +655,7 @@ def test_doreczenie_z_zlym_formatem_daty_odmawia_bez_zapisu(klient, konto, csrf_
 def test_odmowa_dodania_zwalnia_token_do_poprawionego_zapisu(klient, konto, csrf_sesji, ustawienia):
     """Zwolniony bez odpowiedzi o art. 113 ust. 13 jest odmową bez zapisu, więc token wraca do użycia:
     poprawiony formularz z tym samym tokenem zapisuje profil. Przed poprawką ten sam token dawał tę
-    samą odmowę ("nie została wykonana drugi raz"), a dane się nie zapisywały."""
+    samą odmowę ("nic nie zapisano drugi raz"), a dane się nie zapisywały."""
     odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", status_vat="zwolniony")
     assert odp.status_code == 200 and "komunikat-blad" in odp.text
     assert wiersze(ustawienia, PROFILE) == []

@@ -133,7 +133,7 @@ def test_kopia_tworzy_plik_wpis_dziennika_i_jeden_skutek_na_token(klient, konto,
     assert len(nazwy) == 1 and nazwy[0] in odp.text
     assert liczba_dziennika(ustawienia, "backup_zrzut") == 1
     powtorka = _post(klient, csrf_sesji, "kopia")
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert _nazwy_zrzutow(ustawienia) == nazwy and liczba_dziennika(ustawienia, "backup_zrzut") == 1
     strona = klient.get(URL)
     assert nazwy[0] in strona.text and 'value="' + nazwy[0] + '"' in strona.text

@@ -159,7 +159,7 @@ def test_dokonczenie_ksiegowania_w_kpir_dopisuje_wpis_i_zamyka_braki_jeden_raz_n
         if w.id == przyjeta
     ]
     assert zostaly == [""]
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
 
 
 @pokrywa_mutacje("dokoncz_ksiegowanie")
@@ -197,7 +197,7 @@ def test_odmowa_dokonczenia_zwalnia_token(klient, csrf_sesji, ustawienia, baza_k
 
     assert "nie ma niedokończonego księgowania" in pierwsza.text
     assert "nie ma niedokończonego księgowania" in druga.text
-    assert "nie została wykonana drugi raz" not in druga.text
+    assert "nic nie zapisano drugi raz" not in druga.text
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == kpir_przed
 
 
@@ -222,7 +222,7 @@ def test_dekretacja_sprzedazy_zostawia_dekret_jeden_raz_na_token(
     assert liczba(ustawienia, "SELECT count(*) FROM zapis WHERE konto_numer = '700'") == 0
     assert wiersze(ustawienia, "SELECT termin FROM rozrachunek") == [("2026-09-04",)]
     assert "Zadekretowano: dekret" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
 
 
 @SPOLKA
@@ -264,7 +264,7 @@ def test_odmowa_dekretacji_zwalnia_token_i_poprawiony_termin_wykonuje_sie_tym_sa
     poprawiony = {**_podstawa(csrf_sesji), "konto_przychodu": "700", "termin": "2026-09-04"}
     odp = klient.post(adres, data=poprawiony)
     assert "Zadekretowano: dekret" in odp.text
-    assert "nie została wykonana drugi raz" not in odp.text
+    assert "nic nie zapisano drugi raz" not in odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
 
 
@@ -378,7 +378,7 @@ def test_zapis_reczny_zamyka_probe_i_zostawia_slad_w_dzienniku_jeden_raz_na_toke
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
     assert liczba(ustawienia, "SELECT count(*) FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL") == 0
     assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_proba_rozstrzygnieta_recznie'") == 1
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
 
 
 @DWA_TORY
@@ -621,7 +621,7 @@ def test_raport_kasy_po_zapisie_daje_nowy_token_i_drugi_raport_sie_zapisuje(
     )
     assert drugi.status_code == 200, drugi.text
     assert "RO/2026/0002" in drugi.text
-    assert "nie została wykonana drugi raz" not in drugi.text
+    assert "nic nie zapisano drugi raz" not in drugi.text
     assert wiersze(
         ustawienia, "SELECT k_19, k_20 FROM rejestr_vat_raport_kasy ORDER BY CAST(k_19 AS REAL)"
     ) == [("500.00", "115.00"), ("1000.00", "230.00")]
