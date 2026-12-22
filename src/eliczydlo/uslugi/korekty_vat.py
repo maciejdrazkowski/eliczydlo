@@ -601,6 +601,7 @@ class WyjasnienieKorekty:
         "korekta_po_uldze",
         "zaplata_po_uldze",
         "podstawa_nieznana",
+        "zmiana_przeznaczenia",
     ]
     strona: Literal["sprzedaz", "zakup"]
     faktura_id: int
@@ -2383,6 +2384,7 @@ class _PlanKorektySrodka:
     rok_wyjasnienia: int
     kwoty: dict[int, Decimal]
     powod: str | None
+    rodzaj: Literal["podstawa_nieznana", "zmiana_przeznaczenia"] = "podstawa_nieznana"
 
 
 def _pierwszy_okres_roku(conn: sqlite3.Connection, rok: int) -> str:
@@ -2434,6 +2436,7 @@ def _plan_korekty_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int) -> _P
             {},
             "Środek ze zmianą przeznaczenia: korekty z proporcji nie liczy się obok zmiany, bo obie dotyczą tego "
             "samego odliczenia i liczyłyby je dwa razy. Rozlicz ją ręcznie.",
+            rodzaj="zmiana_przeznaczenia",
         )
     z_prawem, calkowity = _obroty_roku(conn, rok_y)
     if calkowity <= _ZERO:
@@ -2456,12 +2459,22 @@ def _plan_korekty_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int) -> _P
     if wartosc <= prog:
         kwoty = {rok_y + 1: roznica}
     else:
+        try:
+            lata = _lata_korekty(dane)
+        except NieprawidloweDaneError as blad:
+            # Brak rodzaju środka albo reguły okresu to brak danych, a nie błąd całego JPK: pozycja do wyjaśnień.
+            return _PlanKorektySrodka(
+                faktura_zakupu_id,
+                rok_y + 1,
+                {},
+                f"Brak danych do korekty z proporcji (okres 5 albo 10 lat): {blad}",
+            )
         znak = _JEDEN if roznica >= _ZERO else -_JEDEN
         harmonogram = rv_korekty.korekty_art91_ust7a(
             wartosc_poczatkowa=wartosc,
             vat=abs(roznica),
             rok_oddania=rok_y,
-            lata=_lata_korekty(dane),
+            lata=lata,
             rok_zmiany=rok_y,
         )
         kwoty = {int(okres[:4]): znak * kwota for okres, kwota in harmonogram.items()}
@@ -2500,7 +2513,7 @@ def _korekty_proporcji_srodkow(
             wyjasnienia.append(
                 WyjasnienieKorekty(
                     okres=okres,
-                    rodzaj="podstawa_nieznana",
+                    rodzaj=plan.rodzaj,
                     strona="zakup",
                     faktura_id=plan.faktura_id,
                     dowod=_dowod(conn, "zakup", plan.faktura_id),

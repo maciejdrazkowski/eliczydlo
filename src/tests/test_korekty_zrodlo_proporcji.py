@@ -377,6 +377,23 @@ def test_srodek_bez_danych_oddania_to_pozycja_do_wyjasnien_a_nie_zero(conn):
     assert "Brak danych środka" in wyjasnienia[0].powod
 
 
+def test_srodek_powyzej_15000_bez_rodzaju_to_pozycja_do_wyjasnien_a_nie_blad_jpk(conn):
+    # Rok oddania 2026 jest, ale rodzaju (nieruchomość czy nie) nie ma: przy 50 000 zł okres korekty to 5 albo 10 lat,
+    # więc program nie zgaduje. Zamiast błędu całego JPK jest pozycja do wyjaśnień z kwotą VAT 11 500 zł i bez K_44.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_z_proporcja(conn, netto="50000.00", vat="11500.00")
+    conn.execute("UPDATE rejestr_vat_srodek_korekty SET nieruchomosc = NULL WHERE faktura_zakupu_id = ?", (faktura,))
+    conn.commit()
+    _sprzedaz_2026_proporcja_80(conn)
+
+    assert _k44_w_okresie(conn, "2027-01") == []
+    wyjasnienia = list(korekty_vat.wyjasnienia_okresu(conn, "2027-01"))
+    assert [(w.rodzaj, w.faktura_id, w.kwota) for w in wyjasnienia] == [
+        ("podstawa_nieznana", faktura, Decimal("11500.00"))
+    ]
+    assert "Brak danych do korekty z proporcji" in wyjasnienia[0].powod
+
+
 def test_srodek_ze_zmiana_przeznaczenia_nie_dostaje_korekty_z_proporcji_drugi_raz(conn):
     oznacz_profil_vat(conn)
     faktura = _srodek_z_proporcja(conn, netto="50000.00", vat="11500.00", rok_oddania=None)
@@ -398,7 +415,8 @@ def test_srodek_ze_zmiana_przeznaczenia_nie_dostaje_korekty_z_proporcji_drugi_ra
 
     assert _k44_w_okresie(conn, "2027-01") == []
     wyjasnienia = list(korekty_vat.wyjasnienia_okresu(conn, "2027-01"))
-    assert len(wyjasnienia) == 1 and "ze zmianą przeznaczenia" in wyjasnienia[0].powod
+    assert [(w.rodzaj, w.faktura_id) for w in wyjasnienia] == [("zmiana_przeznaczenia", faktura)]
+    assert "ze zmianą przeznaczenia" in wyjasnienia[0].powod
     # K_44 w pozostałych okresach to dokładnie kwoty ze zmiany, bez dublowania z proporcji.
     for okres, kwota in korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura).items():
         assert _k44_w_okresie(conn, okres) == [kwota]
