@@ -64,13 +64,14 @@ _DLUGOSC_MAX_ISO13616 = 34
 def kanoniczny_iban(iban: str) -> str:
     """Postać numeru zapisywana w kartotece: same wielkie litery i cyfry. Spacje (także niełamliwe),
     myślniki i kropki znikają; każdy inny znak to odmowa, a nie cicha zamiana."""
-    znaki = re.sub(r"[\s.\-]", "", iban).upper()
-    if not re.fullmatch(r"[A-Z0-9]*", znaki):
+    znaki = re.sub(r"[\s.\-]", "", iban)
+    # Sprawdzane PRZED `upper()`: znaki nie-ASCII potrafią zamienić się w ASCII (`ß` w `SS`), a to byłaby cicha zamiana.
+    if not re.fullmatch(r"[A-Za-z0-9]*", znaki):
         raise BankError(
             f"Numer rachunku {iban!r} zawiera znak spoza liter i cyfr. Dopuszczalne są tylko spacje i myślniki.",
             kod="bank.rachunek_bankowy",
         )
-    return znaki
+    return znaki.upper()
 
 
 def znormalizuj_rachunek_wlasny(tekst: str) -> str:

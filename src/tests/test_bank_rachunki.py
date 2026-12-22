@@ -449,3 +449,9 @@ def test_wstaw_rachunek_odrzuca_znak_spoza_liter_i_cyfr_bez_zapisu(conn):
             waluta="PLN", zrodlo="recznie", domyslny=False,
         )
     assert conn.execute("SELECT COUNT(*) FROM rachunek_bankowy").fetchone()[0] == 0
+
+
+def test_kanoniczny_iban_odrzuca_znak_ktory_upper_zamienia_w_ascii():
+    """`ß`.upper() daje `SS`, więc walidacja musi iść przed `upper()`, inaczej znak przepisałby się po cichu (C003#6)."""
+    with pytest.raises(BankError, match="spoza liter i cyfr"):
+        rachunki.kanoniczny_iban("PLß1090101400000712198128")
