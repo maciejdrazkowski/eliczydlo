@@ -1241,18 +1241,22 @@ def test_zakup_metody_kasowej_nie_ma_k46(conn, monkeypatch):
 _NR_KSEF_PIERWOTNEJ = "9999999999-20260905-ABCDEF123456-A1"
 
 
-def _kor_zakupu_z_xml(conn, tmp_path, *, data, korygowana_ksef):
+def _kor_zakupu_z_xml(conn, tmp_path, *, data, korygowana_ksef, druga_ksef=None):
     # Faktura korygująca na minus: netto -100, VAT -23, brutto -123. XML FA(3) z RodzajFaktury KOR i numerem KSeF
     # faktury pierwotnej w DaneFaKorygowanej: po tym numerze program łączy korektę z fakturą zakupu.
     faktura = _dodaj_fakture_zakupu(
         conn, nr_ksef="KOR-89B-1", netto="-100.00", vat="-23.00", data=data, przyjecie_ksef=data
     )
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    korygowane = "".join(
+        f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{numer}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        for numer in (korygowana_ksef, druga_ksef)
+        if numer is not None
+    )
     sciezka = tmp_path / f"kor-{faktura}.xml"
     sciezka.write_text(
         f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NS_MAIN}"><Fa>'
-        "<RodzajFaktury>KOR</RodzajFaktury>"
-        f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{korygowana_ksef}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        f"<RodzajFaktury>KOR</RodzajFaktury>{korygowane}"
         "</Fa></Faktura>",
         encoding="utf-8",
     )
@@ -1320,6 +1324,25 @@ def test_zakup_kor_na_minus_zmniejsza_brutto_i_vat_przed_koncem_okresu_90(conn, 
 
     assert [w.kwoty for w in zakup_kwiecien] == [{"k_46": Decimal("-207.00")}]
     assert korekty_vat.wyjasnienia_okresu(conn, "2027-04") == ()
+
+
+def test_zakup_kor_zbiorcza_nie_zatrzymuje_jpk_i_idzie_do_wyjasnien(conn, monkeypatch, tmp_path):
+    # Rabat za okres: jedna korekta na minus (VAT -23) wskazuje dwie faktury. Program nie dzieli jej między nie,
+    # więc K_46 zostaje od kwot przed korektą (-230 zł w 04.2027), a korekta idzie do wyjaśnienia w 02.2027.
+    oznacz_profil_vat(conn)
+    _zakup_z_xml(conn, tmp_path, "")
+    _kor_zakupu_z_xml(
+        conn, tmp_path, data="2027-02-10", korygowana_ksef=_NR_KSEF_PIERWOTNEJ,
+        druga_ksef="9999999999-20260906-ABCDEF123457-B2",
+    )
+    _termin_zakupu_stub(monkeypatch)
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+    (wyjasnienie,) = korekty_vat.wyjasnienia_okresu(conn, "2027-02")
+
+    assert [w.kwoty for w in zakup_kwiecien] == [{"k_46": Decimal("-230.00")}]
+    assert (wyjasnienie.rodzaj, wyjasnienie.kwota) == ("korekta_na_minus", Decimal("-23.00"))
+    assert "wskazuje 2 faktury" in wyjasnienie.powod
 
 
 def test_zakup_kor_po_koncu_okresu_90_dnia_to_pytanie(conn, monkeypatch, tmp_path):

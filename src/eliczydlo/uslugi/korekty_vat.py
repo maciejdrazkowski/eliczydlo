@@ -1640,7 +1640,7 @@ def _korekty_zakupu_na_minus(
     """Faktury korygujące na minus z oknem `poczatek`..`koniec`, pogrupowane po id faktury, którą korygują.
     Powiązanie to `DaneFaKorygowanej/NrKSeFFaKorygowanej` z XML korekty i `faktura_zakupu.nr_ksef`. Korekta bez
     powiązania (brak XML, numer spoza KSeF, faktury nie ma w rejestrze) idzie do wyjaśnień w miesiącu wpisu:
-    program nie zgaduje, której faktury dotyczy. Więcej niż jedna faktura korygowana to odmowa."""
+    program nie zgaduje, której faktury dotyczy. Tak samo korekta zbiorcza, która wskazuje kilka faktur."""
     conn.row_factory = sqlite3.Row
     korekty: dict[int, list[sqlite3.Row]] = {}
     kandydaci = conn.execute(
@@ -1661,14 +1661,17 @@ def _korekty_zakupu_na_minus(
                 "której faktury korekta dotyczy (art. 89b), a program nie zgaduje.",
                 kod="korekty.korekta_xml_nieczytelna",
             ) from blad
-        if len(numery) > 1:
-            raise NieprawidloweDaneError(
-                f"Korekta #{kor_id} wskazuje {len(numery)} faktury korygowane. Program rozdziela kwoty tylko przy "
-                "jednej faktury, a przy kilku nie wie, jak je podzielić.",
-                kod="korekty.korekta_wielu_faktur",
-            )
+        # Korekta zbiorcza (np. rabat za okres) nie podaje podziału na faktury w sposób, który program umie przypisać.
+        # Jest zgodna z prawem, więc nie zatrzymuje JPK: idzie do wyjaśnień jak korekta bez powiązania.
+        powod = (
+            f"faktura korygująca na minus wskazuje {len(numery)} faktury: program nie wie, jak rozdzielić między nie "
+            "kwoty, więc nie zmniejsza ich korekty art. 89b"
+            if len(numery) > 1
+            else "faktura korygująca na minus bez powiązania z fakturą zakupu (brak XML albo numer KSeF "
+            "faktury korygowanej spoza rejestru): program nie wie, której faktury dotyczy"
+        )
         cel: int | None = None
-        if numery:
+        if len(numery) == 1:
             wiersz = conn.execute("SELECT id FROM faktura_zakupu WHERE nr_ksef = ?", (numery[0],)).fetchone()
             if wiersz is not None:
                 cel = int(wiersz[0])
@@ -1682,10 +1685,7 @@ def _korekty_zakupu_na_minus(
                         faktura_id=kor_id,
                         dowod=_dowod(conn, "zakup", kor_id),
                         kwota=_vat_wiersza(kor),
-                        powod=(
-                            "faktura korygująca na minus bez powiązania z fakturą zakupu (brak XML albo numer KSeF "
-                            "faktury korygowanej spoza rejestru): program nie wie, której faktury dotyczy"
-                        ),
+                        powod=powod,
                     )
                 )
             continue
