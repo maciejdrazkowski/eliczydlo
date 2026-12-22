@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from eliczydlo.bledy import OssError
@@ -130,12 +130,14 @@ def _pierwsza_dostawa_w_procedurze(conn: sqlite3.Connection) -> date | None:
 
 
 def _koniec_wiazania(poczatek: date) -> date:
-    """Pierwszy dzień bez wiązania: dwa lata od pierwszej dostawy (art. 22a ust. 5 ustawy o VAT). Wiązanie trwa
-    do dnia przed tą datą. 29 lutego przechodzi na 28 lutego, bo w roku docelowym go nie ma."""
+    """Pierwszy dzień bez wiązania: następny po upływie dwóch lat od pierwszej dostawy (art. 22a ust. 5 ustawy o VAT).
+    Termin w latach kończy się z upływem dnia, który odpowiada dniowi początkowemu, a gdy takiego dnia nie ma,
+    z upływem dnia poprzedniego (art. 12 § 4 Ordynacji podatkowej): 29 lutego przechodzi na 28 lutego."""
     try:
-        return poczatek.replace(year=poczatek.year + 2)
+        ostatni = poczatek.replace(year=poczatek.year + 2)
     except ValueError:
-        return date(poczatek.year + 2, 2, 28)
+        ostatni = date(poczatek.year + 2, 2, 28)
+    return ostatni + timedelta(days=1)
 
 
 def _wybor_wiazacy(conn: sqlite3.Connection, dzien: date) -> date | None:

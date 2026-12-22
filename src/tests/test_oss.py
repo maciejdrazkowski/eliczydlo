@@ -863,25 +863,25 @@ def test_zakonczenie_wylacza_procedure_od_swojego_dnia(cfg_i_baza):
 
 def test_wybor_po_zakonczeniu_wiaze_do_dnia_przed_druga_rocznica_pierwszej_dostawy(cfg_i_baza):
     """Pierwsza dostawa w procedurze 10.02.2027, rejestracja zakończona 1.03.2027. Wybór wiąże dwa lata od
-    10.02.2027 (art. 22a ust. 5, art. 28k ust. 5 ustawy o VAT): ostatni dzień wiązania 9.02.2029, pierwszy wolny
-    10.02.2029. Sprzedaż 1000 zł netto, pod progiem, po zakończeniu: 9.02.2029 idzie w kraju konsumenta (stawka
-    państwa przechodzi), 10.02.2029 jest krajowa, więc stawka państwa to odmowa."""
+    10.02.2027 (art. 22a ust. 5, art. 28k ust. 5 ustawy o VAT, art. 12 § 4 Ordynacji): ostatni dzień wiązania
+    10.02.2029, pierwszy wolny 11.02.2029. Sprzedaż 1000 zł netto, pod progiem, po zakończeniu: 10.02.2029 idzie
+    w kraju konsumenta (stawka państwa przechodzi), 11.02.2029 jest krajowa, więc stawka państwa to odmowa."""
     cfg, conn = cfg_i_baza
     uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
     _sprzedaz(conn, 1, data="2027-02-10", netto="1000.00", waluta="EUR", kurs_nbp="4.25")
     uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 3, 1))
     stawka = OssPozycja("wsto", Decimal("19"), "test: DE 19 %")
-    ostatni_dzien = _dane(pozycje=(_pozycja("np I", oss=stawka),), nabywca_kod="DE", data=date(2029, 2, 9))
+    ostatni_dzien = _dane(pozycje=(_pozycja("np I", oss=stawka),), nabywca_kod="DE", data=date(2029, 2, 10))
     sprzedaz.sprawdz_sprzedaz(conn, ostatni_dzien)
-    pierwszy_wolny = _dane(pozycje=(_pozycja("np I", oss=stawka),), nabywca_kod="DE", data=date(2029, 2, 10))
+    pierwszy_wolny = _dane(pozycje=(_pozycja("np I", oss=stawka),), nabywca_kod="DE", data=date(2029, 2, 11))
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, pierwszy_wolny)
     assert blad.value.kod == "oss.stawka_przy_sprzedazy_krajowej"
 
 
 def test_koniec_wiazania_dwa_lata_a_29_lutego_na_28():
-    assert sprzedaz._koniec_wiazania(date(2027, 2, 10)) == date(2029, 2, 10)
-    assert sprzedaz._koniec_wiazania(date(2028, 2, 29)) == date(2030, 2, 28)
+    assert sprzedaz._koniec_wiazania(date(2027, 2, 10)) == date(2029, 2, 11)
+    assert sprzedaz._koniec_wiazania(date(2028, 2, 29)) == date(2030, 3, 1)
 
 
 def test_zakonczenie_przed_rejestracja_to_odmowa_bez_zapisu(cfg_i_baza):
