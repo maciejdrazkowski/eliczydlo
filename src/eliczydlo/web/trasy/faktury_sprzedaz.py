@@ -1008,7 +1008,8 @@ def zaplanuj_podobna_plan(
             return {"wynik": f"Plan nr {plan_id} zapisany (stan: czeka). Nic nie wysłano, numer nie został zarezerwowany."}
 
         wynik, stan_operacji = operacje.jednorazowo(
-            kon.ust, "plany_podobna", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "plany_podobna", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Plan z faktury podobnej", wynik, stan_operacji)
 
