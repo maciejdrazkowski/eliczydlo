@@ -19,6 +19,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import threading
 import uuid
 from datetime import date
 from pathlib import Path
@@ -339,7 +340,7 @@ def test_kopia_odmawia_przy_rozjezdzie_wersji_i_nieznanym_podmiocie(repo: Path) 
     _odmowa(naglowek, KOD_PODMIOT)
 
 
-def test_kopia_podmiotu_z_rejestru_niesie_jego_config(dwa_podmioty_jdg_i_spolka: Any) -> None:
+def test_kopia_podmiotu_z_rejestru_niesie_jego_config(dwa_podmioty_jdg_i_spolka: Any, tmp_path: Path) -> None:
     jdg, spolka = dwa_podmioty_jdg_i_spolka.jdg, dwa_podmioty_jdg_i_spolka.spolka
     we = io.BytesIO(kodek.do_json({"op": "kopia", "podmiot": spolka.entity_id, **_zgodnosc()}).encode("utf-8"))
     wy = io.BytesIO()
@@ -349,6 +350,14 @@ def test_kopia_podmiotu_z_rejestru_niesie_jego_config(dwa_podmioty_jdg_i_spolka:
     assert naglowek["config_toml"] == spolka.plik_config.read_text(encoding="utf-8")
     assert naglowek["config_toml"] != jdg.plik_config.read_text(encoding="utf-8")
     assert hashlib.sha256(bajty).hexdigest() == naglowek["sha256"]
+    # Bajty to baza spółki, a nie JDG: tabela `podmiot` ma jeden wiersz, a jego identyfikatorem jest NIP.
+    kopia = tmp_path / "kopia.db"
+    kopia.write_bytes(bajty)
+    conn = sqlite3.connect(kopia)
+    try:
+        assert conn.execute("SELECT entity_id FROM podmiot").fetchall() == [(spolka.entity_id,)]
+    finally:
+        conn.close()
 
 
 # --- idempotencja i świeżość -----------------------------------------------
@@ -1301,25 +1310,44 @@ def test_nieudany_adapter_zostawia_polecenie_zakonczone_a_command_id_zajety(
 def test_rownolegle_zadanie_z_tym_samym_command_id_nie_wykonuje_adaptera_drugi_raz(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Oba żądania przeszły kontrolę wstępną (tu: obie wyłączone), zanim którekolwiek
-    zarezerwowało `command_id`; adapter wykona się mimo to najwyżej raz."""
+    """Dwa równoległe żądania z tym samym `command_id` przechodzą kontrolę wstępną
+    (`_sprawdz_swiezosc`), zanim którekolwiek zarezerwuje `command_id`: bariera trzyma je między tymi
+    krokami, a potem każde idzie do rezerwacji naraz. Rezerwacja w transakcji z blokadą zapisu musi
+    odrzucić drugie, więc adapter wykonuje się raz. Gdyby sprawdzenie przenieśić przed transakcję, oba
+    żądania wstawią rezerwację i adapter pójdzie dwa razy."""
     command_id = str(uuid.uuid4())
+    znacznik = _znacznik(repo)
     wywolania: list[int] = []
-    drugie: list[dict[str, Any]] = []
+    wyniki: list[dict[str, Any]] = []
+    bariera = threading.Barrier(2, timeout=10)
+    prawdziwe_zarezerwuj = wykonawca_zdalny._zarezerwuj
+
+    def czekaj_i_zarezerwuj(conn, kontekst, nazwa):  # noqa: ANN001
+        bariera.wait()
+        prawdziwe_zarezerwuj(conn, kontekst, nazwa)
 
     def adapter(cfg, conn, *, kontekst):  # noqa: ANN001
         wywolania.append(1)
-        if len(wywolania) == 1:
-            _, odpowiedz = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id, wersja_kopii="X")
-            drugie.append(odpowiedz)
         return "ok"
 
+    def zadanie() -> None:
+        _, odpowiedz = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id, wersja_kopii=znacznik)
+        wyniki.append(odpowiedz)
+
+    monkeypatch.setattr(wykonawca_zdalny, "_zarezerwuj", czekaj_i_zarezerwuj)
     monkeypatch.setattr(polecenia, "sprawdz_integralnosc_bazy", adapter)
-    monkeypatch.setattr(wykonawca_zdalny, "_sprawdz_swiezosc", lambda *a, **k: None)
-    _, pierwsze = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id, wersja_kopii="X")
-    assert pierwsze["ok"] is True, pierwsze
+    watki = [threading.Thread(target=zadanie) for _ in range(2)]
+    for watek in watki:
+        watek.start()
+    for watek in watki:
+        watek.join(timeout=60)
+    assert len(wyniki) == 2, wyniki
+    zwyciezca = [w for w in wyniki if w["ok"] is True]
+    odrzucone = [w for w in wyniki if w["ok"] is False]
+    assert len(zwyciezca) == 1, wyniki
+    assert len(odrzucone) == 1, wyniki
+    _odmowa(odrzucone[0], KOD_COMMAND_ID_ZREALIZOWANY)
     assert len(wywolania) == 1
-    _odmowa(drugie[0], KOD_COMMAND_ID_ZREALIZOWANY)
 
 
 def test_wyjatek_systemowy_oddaje_na_laptop_sam_typ_a_tresc_idzie_do_logu(
@@ -1466,3 +1494,57 @@ def test_stan_czyta_baze_tylko_do_odczytu(repo: Path, monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(sesja, "otworz_baze", zakazane)
     assert _stan(repo, str(uuid.uuid4()))["stan"] == "brak"
+
+
+def _wywolaj_z_configu(plik_config: Path, zadanie: dict[str, Any]) -> tuple[int, dict[str, Any], bytes]:
+    """Wykonawca uruchomiony z configu podanego podmiotu, czyli tak jak działa laptop tego podmiotu."""
+    we = io.BytesIO(kodek.do_json(zadanie).encode("utf-8"))
+    wy = io.BytesIO()
+    kod = wykonawca_zdalny.uruchom(sciezka_config=plik_config, wejscie=we, wyjscie=wy)
+    naglowek, bajty = _naglowek_i_bajty(wy.getvalue())
+    return kod, naglowek, bajty
+
+
+def _wpisy_dziennika(baza: Path, command_id: str | None = None) -> int:
+    conn = sqlite3.connect(baza)
+    try:
+        if command_id is None:
+            return int(conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0])
+        return int(
+            conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE command_id = ?", (command_id,)).fetchone()[0]
+        )
+    finally:
+        conn.close()
+
+
+def test_wykonaj_na_spolce_zapisuje_do_jej_bazy_a_baza_jdg_sie_nie_rusza(dwa_podmioty_jdg_i_spolka: Any) -> None:
+    from eliczydlo.core import config as core_config
+
+    jdg, spolka = dwa_podmioty_jdg_i_spolka.jdg, dwa_podmioty_jdg_i_spolka.spolka
+    baza_jdg = core_config.wczytaj(sciezka_config=jdg.plik_config).sciezka("baza_danych")
+    baza_spolki = core_config.wczytaj(sciezka_config=spolka.plik_config).sciezka("baza_danych")
+    # Żądanie idzie przez wykonawcę z configu JDG, a podmiot w żądaniu to spółka: zapis ma trafić do bazy
+    # spółki, a baza JDG ma zostać nietknięta.
+    kod, kopia, _ = _wywolaj_z_configu(jdg.plik_config, {"op": "kopia", "podmiot": spolka.entity_id, **_zgodnosc()})
+    assert kod == 0 and kopia["ok"] is True, kopia
+    wpisy_jdg = _wpisy_dziennika(baza_jdg)
+    command_id = str(uuid.uuid4())
+    kod, naglowek, _ = _wywolaj_z_configu(
+        jdg.plik_config,
+        {
+            "op": "wykonaj",
+            "podmiot": spolka.entity_id,
+            "nazwa": "sprawdz_integralnosc_bazy",
+            "argumenty": [],
+            "nazwane": {},
+            "command_id": command_id,
+            "wersja_kopii": kopia["znacznik"],
+            "powod": "test",
+            "potwierdzenie": False,
+            **_zgodnosc(),
+        },
+    )
+    assert kod == 0 and naglowek["ok"] is True, naglowek
+    assert _wpisy_dziennika(baza_spolki, command_id) >= 1
+    assert _wpisy_dziennika(baza_jdg, command_id) == 0
+    assert _wpisy_dziennika(baza_jdg) == wpisy_jdg
