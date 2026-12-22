@@ -349,14 +349,12 @@ def test_ustawienie_daty_z_ekranu_mutuje_i_odswieza(
         assert not ekran._przycisk_powiaz.isEnabled()
 
         nowa_data = f"{OKRES}-20"
-        monkeypatch.setattr(
-            ekran_modul._UstawDateDialog,
-            "exec",
-            lambda self: QDialog.DialogCode.Accepted,
-        )
-        monkeypatch.setattr(
-            ekran_modul._UstawDateDialog, "data_dokumentu", lambda self: nowa_data
-        )
+        def _ustaw_nowa_date(self):
+            # Prawdziwy `data_dokumentu()` czyta widżet, który tu ustawiamy; podmieniony jest tylko przebieg okna.
+            self._data.setDate(QDate.fromString(nowa_data, "yyyy-MM-dd"))
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(ekran_modul._UstawDateDialog, "exec", _ustaw_nowa_date)
 
         ekran._ustaw_date()
         qtbot.waitUntil(
@@ -491,8 +489,11 @@ def test_porownaj_z_ekranu_pokazuje_okno_z_roznicami(
         ekran._porownaj()
         qtbot.waitUntil(lambda: len(okna) == 1, timeout=5000)
         tabela = okna[0]._tabela
-        wiersze = [tabela.item(w, 0).text() for w in range(tabela.rowCount())]
-        assert "Kwota brutto (zł)" in wiersze
+        # Kolumna „Zgodne” mówi, czy pole jest w „Różne pola” (nie) czy w „Zgodne pola” (tak). Kwota różni się
+        # między fakturami, więc jej wiersz ma „nie”, a numer, który jest ten sam, ma „tak”.
+        zgodne = {tabela.item(w, 0).text(): tabela.item(w, 3).text() for w in range(tabela.rowCount())}
+        assert zgodne[ekran_modul._ETYKIETY_POL_DUPLIKATU["kwota_brutto"]] == "nie"
+        assert zgodne[ekran_modul._ETYKIETY_POL_DUPLIKATU["numer_dokumentu"]] == "tak"
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -666,13 +667,15 @@ def test_powiazanie_z_ekranu_mutuje_i_odswieza(
         # „Ustaw datę…":
         assert not ekran._przycisk_ustaw_date.isEnabled()
 
-        monkeypatch.setattr(
-            ekran_modul._PowiazDialog, "exec", lambda self: QDialog.DialogCode.Accepted
-        )
-        monkeypatch.setattr(
-            ekran_modul._PowiazDialog, "encja_typ", lambda self: "srodek_trwaly"
-        )
-        monkeypatch.setattr(ekran_modul._PowiazDialog, "encja_id", lambda self: srodek_id)
+        def _wybierz_srodek(self):
+            # Prawdziwe widżety: rodzaj z listy, potem wiersz z odczytu encji. `encja_typ()` i `encja_id()` działają
+            # tak jak w oknie, więc zapis w bazie dowodzi, że okno wiąże właściwy rodzaj i id.
+            self._typ.setCurrentIndex(self._typ.findData("srodek_trwaly"))
+            qtbot.waitUntil(lambda: self._tabela.rowCount() == 1, timeout=5000)
+            self._tabela.selectRow(0)
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(ekran_modul._PowiazDialog, "exec", _wybierz_srodek)
 
         ekran._powiaz()
         qtbot.waitUntil(lambda: ekran._tabela_lezace.rowCount() == 0, timeout=5000)
