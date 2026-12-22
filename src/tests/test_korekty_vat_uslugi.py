@@ -20,6 +20,7 @@ from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.test_uslugi_skrzynka import cfg  # noqa: F401 (fikstura konfiguracji dla skrzynki pracy)
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
 
@@ -799,7 +800,7 @@ def test_zle_dlugi_zaplata_po_90_dniach_koryguje_w_okresie_minus_i_plus(conn, mo
     assert korekty_vat.korekty_nabywcy_okresu(conn, "2027-05") == tuple(zakup_maj)
 
 
-def test_skrzynka_pokazuje_korekte_89b_w_okresie_jpk(conn, monkeypatch):
+def test_skrzynka_pokazuje_korekte_89b_w_okresie_jpk(conn, monkeypatch, cfg):
     oznacz_profil_vat(conn)
     # Ten sam scenariusz co zap\u0142ata 3.05.2027: K_46 w 04.2027 trafia do skrzynki jako pozycja
     # z terminem JPK_V7M za 04.2027 (25.05.2027, wtorek). Test pilnuje \u015bcie\u017cki kodu skrzynki.
@@ -814,12 +815,33 @@ def test_skrzynka_pokazuje_korekte_89b_w_okresie_jpk(conn, monkeypatch):
     )
     monkeypatch.setattr(faktury_odtworz, "zaplaty_zakupu_z_xml", lambda _conn, _id, _brutto: [])
 
-    pozycje = skrzynka._pozycje_korekt_nabywcy(conn, "2027-04", date(2027, 4, 20))
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 4, 20), okres="2027-04")
 
+    assert not [blad for blad in wynik.bledy_zrodel if blad[0] == "Korekta art. 89b"]
+    pozycje = [p for p in wynik.pozycje if p.identyfikator.startswith("korekta-89b:2027-04:")]
     assert len(pozycje) == 1
     assert pozycje[0].termin == date(2027, 5, 25)
-    assert pozycje[0].identyfikator.startswith("korekta-89b:2027-04:")
+    assert pozycje[0].kategoria == "Do zatwierdzenia"
     assert "-230.00" in pozycje[0].zdanie
+
+
+def test_skrzynka_pokazuje_wyjasnienie_korekty_po_koncu_okresu_90_dnia(conn, monkeypatch, tmp_path, cfg):
+    # Korekta na minus z 10.05.2027 nie zmienia K_46 w 04 i idzie do wyjaśnienia w 05.2027. Skrzynka czytana
+    # publicznie (skrzynka_pracy, ta sama droga co ekran) musi pokazać ją jako pozycję „Do decyzji”.
+    from eliczydlo.uslugi import skrzynka
+
+    oznacz_profil_vat(conn)
+    _zakup_z_xml(conn, tmp_path, "")
+    _kor_zakupu_z_xml(conn, tmp_path, data="2027-05-10", korygowana_ksef=_NR_KSEF_PIERWOTNEJ)
+    _termin_zakupu_stub(monkeypatch)
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 5, 20), okres="2027-05")
+
+    assert not [blad for blad in wynik.bledy_zrodel if blad[0] == "Wyjaśnienia korekt VAT"]
+    pozycje = [p for p in wynik.pozycje if p.identyfikator.startswith("korekta-wyjasnienie:2027-05:")]
+    assert len(pozycje) == 1
+    assert pozycje[0].kategoria == "Do decyzji"
+    assert "-23.00" in pozycje[0].zdanie
 
 
 def test_proporcja_roku_liczy_nieodliczony_vat_z_zakupow_i_zdania(conn):
@@ -1394,6 +1416,83 @@ def test_zakup_zaplata_gotowka_w_terminie_znosi_k46(conn, monkeypatch):
     _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
 
     assert zakup_kwiecien == ()
+
+
+def test_zakup_termin_z_xml_bez_stubu_daje_k46_w_kwietniu(conn, tmp_path):
+    # Zakup 1230 zł brutto (VAT 230, pełne), termin 10.01.2027 czytany z FA(3) Platnosc/TerminPlatnosci/Termin,
+    # bez stubu. 90 dni od 10.01.2027 to 10.04.2027, okres kończy się 30.04.2027, a bez zapłaty K_46 = -230 zł
+    # w 04.2027. Gdyby odczyt terminu zwracał None, K_46 znikałby bez żadnego błędu.
+    oznacz_profil_vat(conn)
+    _zakup_z_xml(
+        conn,
+        tmp_path,
+        "<Platnosc><TerminPlatnosci><Termin>2027-01-10</Termin></TerminPlatnosci></Platnosc>",
+    )
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+
+    assert [w.kwoty for w in zakup_kwiecien] == [{"k_46": Decimal("-230.00")}]
+
+
+def test_zakup_zaplata_w_ostatnim_dniu_okresu_90_dnia_nie_daje_k46_ani_k47(conn, monkeypatch, tmp_path):
+    # Art. 89b ust. 1a: zapłata najpóźniej w ostatnim dniu okresu, w którym upłynął 90. dzień, zamyka sprawę.
+    # Termin 10.01.2027, 90. dzień 10.04.2027, okres to kwiecień, więc granica to 30.04.2027. Zapłata 1230 zł
+    # 30.04.2027: brak K_46 w 04 i brak K_47 w 05.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_z_xml(conn, tmp_path, "")
+    _termin_zakupu_stub(monkeypatch)
+    _wyplata_zakupu(conn, faktura, "2027-04-30", "-1230.00")
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+    _, zakup_maj = korekty_vat.wiersze_okresu(conn, "2027-05")
+
+    assert zakup_kwiecien == ()
+    assert zakup_maj == ()
+
+
+def test_zakup_zaplata_dzien_po_granicy_90_dnia_daje_k46_i_k47(conn, monkeypatch, tmp_path):
+    # Ta sama faktura 1230 zł, zapłata 1.05.2027, dzień po granicy: K_46 = -230 zł w 04.2027 (VAT nieopłacony na
+    # koniec kwietnia) i K_47 = +230 zł w 05.2027 (art. 89b ust. 1 i 4).
+    oznacz_profil_vat(conn)
+    faktura = _zakup_z_xml(conn, tmp_path, "")
+    _termin_zakupu_stub(monkeypatch)
+    _wyplata_zakupu(conn, faktura, "2027-05-01", "-1230.00")
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+    _, zakup_maj = korekty_vat.wiersze_okresu(conn, "2027-05")
+
+    assert [w.kwoty for w in zakup_kwiecien] == [{"k_46": Decimal("-230.00")}]
+    assert [w.kwoty for w in zakup_maj] == [{"k_47": Decimal("230.00")}]
+
+
+def test_zakup_kwartalny_zaplata_30_06_nie_daje_k46_ani_k47(conn, monkeypatch, tmp_path):
+    # Podatnik kwartalny: 90. dzień 10.04.2027 przypada w II kwartale, granica to 30.06.2027 (art. 89b ust. 1a).
+    # Zapłata 30.06.2027 zamyka sprawę: brak K_46 w 06 i brak K_47 w 07.
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    faktura = _zakup_z_xml(conn, tmp_path, "")
+    _termin_zakupu_stub(monkeypatch)
+    _wyplata_zakupu(conn, faktura, "2027-06-30", "-1230.00")
+
+    _, zakup_czerwiec = korekty_vat.wiersze_okresu(conn, "2027-06")
+    _, zakup_lipiec = korekty_vat.wiersze_okresu(conn, "2027-07")
+
+    assert zakup_czerwiec == ()
+    assert zakup_lipiec == ()
+
+
+def test_zakup_kwartalny_zaplata_1_07_daje_k46_w_czerwcu_i_k47_w_lipcu(conn, monkeypatch, tmp_path):
+    # Ta sama granica, zapłata 1.07.2027 dzień po końcu kwartału: K_46 = -230 zł w 06.2027 (ostatni miesiąc
+    # kwartału), K_47 = +230 zł w 07.2027 (art. 89b ust. 1 i 4).
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    faktura = _zakup_z_xml(conn, tmp_path, "")
+    _termin_zakupu_stub(monkeypatch)
+    _wyplata_zakupu(conn, faktura, "2027-07-01", "-1230.00")
+
+    _, zakup_czerwiec = korekty_vat.wiersze_okresu(conn, "2027-06")
+    _, zakup_lipiec = korekty_vat.wiersze_okresu(conn, "2027-07")
+
+    assert [w.kwoty for w in zakup_czerwiec] == [{"k_46": Decimal("-230.00")}]
+    assert [w.kwoty for w in zakup_lipiec] == [{"k_47": Decimal("230.00")}]
 
 
 def test_zakup_zaplata_czesciowa_w_terminie_zmniejsza_k46_a_reszta_daje_k47(conn, monkeypatch):
