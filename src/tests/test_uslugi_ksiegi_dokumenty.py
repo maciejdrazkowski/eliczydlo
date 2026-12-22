@@ -1631,7 +1631,7 @@ def test_zamkniety_okres_spolki_odmawia_przed_numerem(
 def test_termin_wczesniejszy_niz_sprzedaz_odmawia_przed_numerem(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """Sprzedaż 10.03.2027, termin 09.03.2027: dwór dostaje odmowę przed numerem. Bez tej kontroli
+    """Sprzedaż 10.03.2027, termin 09.03.2027: program odmawia przed numerem. Bez tej kontroli
     numer był zużyty, a rozrachunek odmówił dopiero po zapisie."""
     cfg, conn = spolka
     with pytest.raises(KsiegiError) as exc:
