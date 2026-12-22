@@ -904,6 +904,17 @@ def zaksieguj_zakup_i_eksportuj(
                 raise NieprawidloweDaneError(str(e), kod="kpir.blad_rejestru_vat") from e
 
         eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        # Korekta wchodzi do rejestru VAT w roku otrzymania, a do KPiR w roku miesiąca. Przy błędzie z poprzedniego
+        # roku to dwa różne lata, więc eksport obu się odświeża: plik roku otrzymania nie zostaje stary.
+        if przyczyna_korekty is not None:
+            wiersz_korekty = conn.execute(
+                "SELECT data_nadania_numeru, numer_faktury FROM faktura_zakupu WHERE id = ?",
+                (faktura_zakupu_id,),
+            ).fetchone()
+            if wiersz_korekty[0]:
+                rok_otrzymania = int(_miesiac_otrzymania_korekty(wiersz_korekty[0], wiersz_korekty[1])[:4])
+                if rok_otrzymania != int(miesiac[:4]):
+                    eksport = [*eksport, *eksportuj_po_zmianie(cfg, conn, rok_otrzymania)]
         # VAT nieodliczony przy środku powyżej progu idzie do wartości początkowej,
         # nie do kosztu: użytkownik dostaje o tym zdanie po księgowaniu.
         informacja = (

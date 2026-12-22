@@ -456,6 +456,24 @@ def test_korekta_bledu_przy_zamknietym_miesiacu_pierwotnym_wchodzi_w_otrzymania_
     assert "zmniejsza koszt za 2026-12 o 300,00 zł" in wynik.opis_kosztu
 
 
+def test_korekta_bledu_z_poprzedniego_roku_odswieza_eksport_roku_otrzymania(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path
+):
+    # Zakup 12.2026 zaksięgowany, korekta błędu -300 zł przyjęta 10.03.2027 i wpisana w 12.2026 (miesiąc otwarty).
+    # Rejestr VAT korekty leży w 2027 (dzień otrzymania), więc eksport 2027 ma się odświeżyć razem z 2026.
+    _pierwotna_w_kpir(conn_uslugi, cfg, kontekst)
+    kpir_model.zapisz_remanent_poczatkowy(conn_uslugi, rok=2027, data_spisu=date(2027, 1, 1), wartosc=ZERO)
+    korekta = _korekta_z_xml(conn_uslugi, tmp_path, nr_ksef="KOR-BLAD", korygowana="ZAK-PIER")
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+        przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+    )
+
+    assert any(p.name.endswith("2026.csv") for p in wynik.eksport)
+    assert any("2027" in p.name for p in wynik.eksport)
+
+
 def test_korekta_bez_przyczyny_odmowa_bez_wpisu(
     conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path
 ):
