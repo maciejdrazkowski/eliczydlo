@@ -9,6 +9,8 @@ liczone są RĘCZNIE w komentarzach, niezależnie od `jpk.dane`."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import sqlite3
 from datetime import date, datetime
 from decimal import Decimal
@@ -348,6 +350,27 @@ def test_korekta_po_przyjetym_jpk_v7k(conn, cfg, walidator):
     assert wynik.sciezka_xml.name == "JPK_V7K_2026-12_korekta.xml"
     root = etree.fromstring(wynik.xml_bytes)
     assert _dziecko(root, "Naglowek").findtext(f"{_NS}CelZlozenia") == "2"
+
+
+def test_generacja_v7k_zapisuje_plik_przez_dziennik(conn, cfg, walidator):
+    """Plik JPK_V7K idzie jak V7M przez `core.plik_wyniku`: wpis `generacja_jpk_v7k` z SHA-256 i rozmiarem
+    bajtów, a plik na dysku to dokładnie te bajty. Przed poprawką plik szedł przez zwykłe `write_bytes`
+    i w dzienniku nie było po nim śladu, więc ten test jest czerwony bez poprawki (zero wierszy zamiast jednego)."""
+    f = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-12-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f)
+
+    wynik = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
+
+    wiersze = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'generacja_jpk_v7k'"
+    ).fetchall()
+    assert len(wiersze) == 1
+    plik = json.loads(wiersze[0][0])["plik_wynikowy"]
+    assert plik["sha256"] == hashlib.sha256(wynik.xml_bytes).hexdigest()
+    assert plik["bajtow"] == len(wynik.xml_bytes)
+    assert wynik.sciezka_xml.read_bytes() == wynik.xml_bytes
 
 
 # --- podgląd plików V7K ---

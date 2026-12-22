@@ -22,7 +22,7 @@ Determinizm i transakcja jak w `jpk.v7m.generuj`: `data_wytworzenia` jest
 PARAMETREM (dwa wywołania z tymi samymi danymi dają bajt w bajt ten sam
 XML), a odczyt rejestrów, budowa XML, walidacja XSD i zapis wiersza
 `jpk_v7k_deklaracja` biegną w JEDNEJ transakcji — plik na dysk idzie
-przez `po_zatwierdzeniu`, czyli dopiero po commicie."""
+przez `core.plik_wyniku.zapisz_wpis_z_plikiem`, czyli dopiero po commicie."""
 
 from __future__ import annotations
 
@@ -39,7 +39,8 @@ from lxml import etree
 from eliczydlo.bledy import PodatkiError, VatJpkError
 from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import do_bajtow
@@ -397,11 +398,16 @@ def generuj(
                 uzasadnienie=tekst_uzasadnienia,
             )
 
-        def zapisz_plik() -> None:
-            katalog.mkdir(parents=True, exist_ok=True)
-            sciezka_xml.write_bytes(xml_bytes)
-
-        po_zatwierdzeniu(conn, zapisz_plik)
+        # Plik idzie przez `core.plik_wyniku` jak w V7M: wpis dziennika i bajty w jednej transakcji,
+        # zapis na dysk po commicie, a przy awarii zapisu wpis zostaje do ponowienia.
+        zapisz_wpis_z_plikiem(
+            conn,
+            operacja="generacja_jpk_v7k",
+            encja="jpk_v7k",
+            sciezka=sciezka_xml,
+            bajty=xml_bytes,
+            dane_po={"okres": okres, "cel_zlozenia": dane.cel_zlozenia, "z_deklaracja": dane.z_deklaracja},
+        )
 
         # Kwoty zapisują się TYLKO dla pliku z deklaracją: tabela ma pokazywać,
         # co naprawdę poszło w plik za ten okres, a plik za miesiąc 1 lub 2
