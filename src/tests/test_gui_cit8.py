@@ -255,3 +255,31 @@ def test_usuniecie_straty_przyciskiem_zdejmuje_wpis(qtbot, tmp_path, pomost_zada
         assert conn.execute("SELECT COUNT(*) FROM cit_strata").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+def test_zmiana_roku_czysci_odczyt_i_wydruk(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Odczyt i wydruk z 2026 nie mogą zostać pod numerem 2027: przed zmianą roku są tam tekstowe
+    # ślady, a po zmianie mają być puste.
+    _cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    panel._rok.setValue(2026)
+    panel._odczyt.setPlainText("stare odpowiedzi")
+    panel._wydruk.setPlainText("stary wydruk")
+    panel._rok.setValue(2027)
+    assert panel._odczyt.toPlainText() == ""
+    assert panel._wydruk.toPlainText() == ""
+
+
+def test_odczyt_po_zapisie_pokazuje_rok_pytanie_i_nowa_odpowiedz(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    # Pierwsze pytanie w liście dostaje „nie”; odczyt ma pokazać rok, etykietę pytania i ten właśnie zapis.
+    _cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    pole = panel._pole.itemData(0)
+    etykieta = polecenia.ETYKIETY_ODPOWIEDZI_CIT8[pole]
+    panel._rok.setValue(2026)
+    panel._pole.setCurrentIndex(0)
+    panel._wartosc.setCurrentIndex(2)  # nie
+    with pomost_zadan.czekaj_na(qtbot, _POL_ODPOWIEDZ, timeout=10000):
+        panel._zapisz_odpowiedz()
+    qtbot.waitUntil(lambda: "Odpowiedzi CIT-8 za 2026:" in panel._odczyt.toPlainText(), timeout=10000)
+    assert f"{etykieta}: nie" in panel._odczyt.toPlainText()
