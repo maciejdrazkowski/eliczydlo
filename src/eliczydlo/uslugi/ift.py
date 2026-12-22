@@ -2,6 +2,7 @@
 bez wpisanej rezydencji i rozbieżności zaliczek z list. Jedna usługa dla CLI, okna i strony; skrzynka czyta ten sam podział.
 
 Wypłaty to dywidendy, zaliczki i odsetki wspólników oraz zlecenie, dzieło i powołanie z zatwierdzonych list płac.
+Płatności dla kontrahentów spoza list (art. 21 ust. 1 CIT) zestawienie nie obejmuje: sprawdza je osobno.
 Podział idzie po rezydencji z kartoteki (`uslugi.rezydencja`): osoba fizyczna nierezydent to IFT-1R
 (art. 42 ust. 2 pkt 2 PIT), osoba prawna nierezydent to IFT-2R (CIT), rezydent Polski nie wchodzi nigdzie.
 Wypłata bez rezydencji nie jest zgadywana, tylko trafia do pytania.
@@ -164,7 +165,9 @@ def linie_zestawienia(zestawienie: ZestawienieIft) -> tuple[str, ...]:
     rok = zestawienie.rok
     if not (zestawienie.ift1r or zestawienie.ift2r or zestawienie.bez_rezydencji or zestawienie.rozbiezne):
         return (
-            f"W {rok} r. nie ma wypłat nierezydentom ani wypłat bez wpisanej rezydencji: IFT nie dotyczą tych wypłat.",
+            f"W {rok} r. zestawienie nie znalazło wypłat wspólników ani z list płac, które wchodzą do IFT. Zestawienie nie czyta "
+            "płatności dla kontrahentów (np. reklama, doradztwo: art. 21 ust. 1 CIT), więc sprawdź je osobno, zanim uznasz, "
+            "że IFT ich nie dotyczą.",
         )
     linie: list[str] = []
     if zestawienie.ift1r:
