@@ -1990,6 +1990,11 @@ def _nip_faktury(
     return "" if wiersz is None else str(wiersz["nip"] or "")
 
 
+#: Największa nadwyżka złotych nad zobowiązaniem, którą program uznaje za różnicę kursową (10%).
+#: Większa może być tylko zapłatą innej faktury w tym samym przelewie, więc program jej nie zalicza.
+_GRANICA_NADWYZKI_KURSOWEJ = Decimal("0.10")
+
+
 def _roznica_kursowa_zaplaty(
     conn: sqlite3.Connection,
     *,
@@ -2030,6 +2035,13 @@ def _roznica_kursowa_zaplaty(
             f"Zapłata w złotych ({abs(pozycja.kwota)} zł) jest mniejsza niż zobowiązanie po kursie "
             f"z dnia powstania ({rozrachunek.pozostalo} zł). Może to być część faktury albo przychód "
             "kursowy, a z kwoty nie da się tego odróżnić, więc program nie zamknie faktury sam."
+        )
+    if roznica > rozrachunek.pozostalo * _GRANICA_NADWYZKI_KURSOWEJ:
+        return (
+            f"Zapłata w złotych ({abs(pozycja.kwota)} zł) jest większa od zobowiązania po kursie "
+            f"z dnia powstania ({rozrachunek.pozostalo} zł) o {roznica} zł, czyli o więcej niż 10%. "
+            "Kurs waluty tak nie przesuwa, więc nadwyżka to najpewniej zapłata innej faktury. "
+            "Program jej nie zalicza do różnic kursowych; zadekretuj zapłatę ręcznie."
         )
     return roznica
 
