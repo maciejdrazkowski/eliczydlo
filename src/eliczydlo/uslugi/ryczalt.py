@@ -334,17 +334,18 @@ def dodaj_przychod(
     _sprawdz_cechy_najmu(punkt_znormalny, najem_prywatny)
     kwota, numer = _sprawdz_wpis(kwota, numer_dowodu, "przychodu")
     _sprawdz_daty(data_uzyskania=data_uzyskania, data_wpisu=data_wpisu, dzisiaj=dzisiaj)
-    stawka = _stawka_wpisu_z_bazy(
-        conn,
-        punkt=punkt_znormalny,
-        kwota=kwota,
-        data_uzyskania=data_uzyskania,
-        podmiot_powiazany=podmiot_powiazany,
-    )
-    stawka_tekst = podatki_ryczalt.stawka_procent_tekst(stawka)
-
     with operacja(conn, kontekst):
         with transakcja(conn):
+            # Stawka czytana w tej samej transakcji co zapis: suma punktu 4 odczytana przed
+            # BEGIN IMMEDIATE pozwalała dwóm równoległym wpisom dostać tę samą stawkę.
+            stawka = _stawka_wpisu_z_bazy(
+                conn,
+                punkt=punkt_znormalny,
+                kwota=kwota,
+                data_uzyskania=data_uzyskania,
+                podmiot_powiazany=podmiot_powiazany,
+            )
+            stawka_tekst = podatki_ryczalt.stawka_procent_tekst(stawka)
             _wymaga_formy_ryczalt(conn, data_uzyskania)
             id_wiersza = _wstaw_wiersz(
                 conn,
@@ -396,6 +397,58 @@ def _suma_korekt(conn: sqlite3.Connection, id_wpisu: int) -> Decimal:
     return sum((Decimal(str(r[0])) for r in rows), Decimal("0"))
 
 
+def _podzial_korekty_pkt_4(
+    conn: sqlite3.Connection, *, wpis: PrzychodRyczaltu, kwota: Decimal, data_uzyskania: date
+) -> list[tuple[PrzychodRyczaltu, Decimal]]:
+    """Kwota korekty punktu 4 schodzi z wierszy stawki, którą faktycznie płacono. Wyższą stawkę płaci tylko
+    przychód ponad próg w roku (art. 12 ust. 1 pkt 4), więc korekta schodząca pod próg zdejmuje część z wierszy
+    wyższej stawki, a nie z wpisu niższej. Zdjęcie idzie najpierw z wpisu korygowanego (gdy ma wyższej stawki),
+    potem od najpóźniejszych wpisów wyższej stawki; resztę zdejmuje wpis korygowany. Zwraca pary
+    (wpis pierwotny, kwota dodatnia do zdjęcia)."""
+    rok = data_uzyskania.year
+    prog = podatki_ryczalt.prog_pkt_4(data_uzyskania)
+    niska = podatki_ryczalt.stawka_niska_pkt_4(data_uzyskania)
+    suma = _suma_pkt_4_roku(conn, rok, date(rok, 12, 31))
+    ponad_przed = max(suma - prog, Decimal("0"))
+    ponad_po = max(suma - kwota - prog, Decimal("0"))
+    z_wyzszej = ponad_przed - ponad_po
+    pierwotne = [
+        w
+        for w in _wiersze(conn, date(rok, 1, 1), date(rok, 12, 31))
+        if w.punkt == podatki_ryczalt.PUNKT_PROGOWY
+        and w.korygowany_id is None
+        and Decimal(w.stawka_procent) != niska
+    ]
+    pierwotne.sort(key=lambda w: (w.data_uzyskania, w.id), reverse=True)
+    # Sortowanie stabilne: wpis korygowany (klucz False) idzie przed najpóźniejszymi.
+    pierwotne.sort(key=lambda w: w.id != wpis.id)
+    podzial: list[tuple[PrzychodRyczaltu, Decimal]] = []
+    do_zdjecia = z_wyzszej
+    for w in pierwotne:
+        if do_zdjecia <= 0:
+            break
+        czesc = min(w.kwota + _suma_korekt(conn, w.id), do_zdjecia)
+        if czesc > 0:
+            podzial.append((w, czesc))
+            do_zdjecia -= czesc
+    if do_zdjecia > 0:
+        raise NieprawidloweDaneError(
+            "Wiersze wyższej stawki punktu 4 nie pokrywają nadwyżki ponad próg: ewidencja jest niespójna. "
+            "Program nie zgaduje podziału korekty; sprawdź wiersze punktu 4 roku.",
+            kod="ryczalt.pkt_4_podzial_niespojny",
+        )
+    reszta = kwota - z_wyzszej
+    if reszta > 0:
+        if Decimal(wpis.stawka_procent) != niska:
+            raise NieprawidloweDaneError(
+                "Korekta wpisu wyższej stawki przekracza nadwyżkę ponad próg punktu 4. "
+                "Program nie zgaduje podziału; sprawdź wiersze punktu 4 roku.",
+                kod="ryczalt.pkt_4_podzial_niespojny",
+            )
+        podzial.append((wpis, reszta))
+    return podzial
+
+
 def skoryguj_przychod(
     conn: sqlite3.Connection,
     *,
@@ -444,51 +497,56 @@ def skoryguj_przychod(
                     kod="ryczalt.korekta_ponad_wpis",
                 )
             _wymaga_formy_ryczalt(conn, data_uzyskania)
-            kwota_zapisu = -kwota
             # Poza blokiem `with` mypy nie zawęża `wpis` do wartości (menedżer kontekstu może
-            # połknąć wyjątek), więc pola wpisu bierzemy tu, gdzie `wpis` jest pewny.
-            punkt = wpis.punkt
-            stawka = wpis.stawka_procent
-            powiazany = wpis.podmiot_powiazany
-            najem = wpis.najem_prywatny
-            if punkt == podatki_ryczalt.PUNKT_PROGOWY:
+            # połknąć wyjątek), więc wpis czytamy tu, gdzie jest pewny.
+            if wpis.punkt == podatki_ryczalt.PUNKT_PROGOWY:
                 _sprawdz_kolejnosc_pkt_4(conn, data_uzyskania)
-            id_korekty = _wstaw_wiersz(
-                conn,
-                data_wpisu=data_wpisu,
-                data_uzyskania=data_uzyskania,
-                numer_dowodu=numer,
-                kwota=kwota_zapisu,
-                punkt=punkt,
-                stawka_procent=stawka,
-                korygowany_id=id_wpisu,
-                podmiot_powiazany=powiazany,
-                najem_prywatny=najem,
-            )
-            dziennik.zapisz(
-                conn,
-                operacja="ryczalt_przychod_skoryguj",
-                encja="ryczalt_przychod",
-                encja_id=id_korekty,
-                dane_po={
-                    "korygowany_id": id_wpisu,
-                    "data_uzyskania": data_uzyskania.isoformat(),
-                    "kwota": format(kwota_zapisu, "f"),
-                    "stawka_procent": stawka,
-                },
-            )
-    return PrzychodRyczaltu(
-        id=id_korekty,
-        data_wpisu=data_wpisu,
-        data_uzyskania=data_uzyskania,
-        numer_dowodu=numer,
-        kwota=kwota_zapisu,
-        punkt=punkt,
-        stawka_procent=stawka,
-        korygowany_id=id_wpisu,
-        podmiot_powiazany=powiazany,
-        najem_prywatny=najem,
-    )
+                czesci = _podzial_korekty_pkt_4(conn, wpis=wpis, kwota=kwota, data_uzyskania=data_uzyskania)
+            else:
+                czesci = [(wpis, kwota)]
+            zapisane: list[PrzychodRyczaltu] = []
+            for pierwotny, czesc in czesci:
+                id_korekty = _wstaw_wiersz(
+                    conn,
+                    data_wpisu=data_wpisu,
+                    data_uzyskania=data_uzyskania,
+                    numer_dowodu=numer,
+                    kwota=-czesc,
+                    punkt=pierwotny.punkt,
+                    stawka_procent=pierwotny.stawka_procent,
+                    korygowany_id=pierwotny.id,
+                    podmiot_powiazany=pierwotny.podmiot_powiazany,
+                    najem_prywatny=pierwotny.najem_prywatny,
+                )
+                dziennik.zapisz(
+                    conn,
+                    operacja="ryczalt_przychod_skoryguj",
+                    encja="ryczalt_przychod",
+                    encja_id=id_korekty,
+                    dane_po={
+                        "korygowany_id": pierwotny.id,
+                        "data_uzyskania": data_uzyskania.isoformat(),
+                        "kwota": format(-czesc, "f"),
+                        "stawka_procent": pierwotny.stawka_procent,
+                    },
+                )
+                zapisane.append(
+                    PrzychodRyczaltu(
+                        id=id_korekty,
+                        data_wpisu=data_wpisu,
+                        data_uzyskania=data_uzyskania,
+                        numer_dowodu=numer,
+                        kwota=-czesc,
+                        punkt=pierwotny.punkt,
+                        stawka_procent=pierwotny.stawka_procent,
+                        korygowany_id=pierwotny.id,
+                        podmiot_powiazany=pierwotny.podmiot_powiazany,
+                        najem_prywatny=pierwotny.najem_prywatny,
+                    )
+                )
+    # Zwraca wiersz korygujący wpis wskazany przez użytkownika, a gdy korekta cała przypadła
+    # na wiersze wyższej stawki, pierwszy wiersz podziału. Pozostałe są w ewidencji i w dzienniku.
+    return next((w for w in zapisane if w.korygowany_id == id_wpisu), zapisane[0])
 
 
 def etykieta_najmu(wpis: PrzychodRyczaltu) -> str:
@@ -805,6 +863,14 @@ def zapisz_jpk_ewp(
         sha256=skrot,
         cel_zlozenia=cel,
     )
+
+
+#: Zdanie przy każdej zaliczce miesięcznej i kwartalnej: program nie odlicza składek społecznych w miesiącu,
+#: bo art. 11 ust. 1 nie podaje miesiąca odliczenia; odlicza je zeznanie roczne, które rozlicza nadpłatę.
+TEKST_SKLADKI_SPOLECZNE_W_ZALICZCE = (
+    "Składki na ubezpieczenie społeczne nie pomniejszają tej zaliczki; odlicza je zeznanie PIT-28 za rok "
+    "(art. 11 ust. 1), które rozlicza ewentualną nadpłatę."
+)
 
 
 @dataclass(frozen=True)
@@ -1401,7 +1467,8 @@ def _zeznanie_pit28_xml_zapisz(
             "Złóż zeznanie z wydruku `ryczalt pit28`.",
             kod=KOD_PIT28_XML_NAJEM,
         )
-    sposoby = {_sposob_wplat(conn, rok, nr) for nr in range(1, 13)}
+    # Miesiące przed rozpoczęciem działalności nie mają profilu, więc nie mają sposobu wpłat.
+    sposoby = {_sposob_wplat(conn, rok, nr) for nr in range(1, 13) if not _przed_startem(conn, rok, nr)}
     if len(sposoby) != 1:
         raise PodatkiError(
             f"Profil w {rok} r. zmienia sposób wpłat ryczałtu (miesięczne i kwartalne). Zeznanie XML "

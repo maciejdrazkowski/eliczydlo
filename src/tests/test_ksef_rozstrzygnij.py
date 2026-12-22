@@ -378,6 +378,49 @@ def test_ksef_niedostepny_nie_zamyka_proby(cfg, conn, monkeypatch):
             srodowisko="test",
         )
 
+@pytest.mark.parametrize("kod", [401, 500])
+def test_odpowiedz_4xx_5xx_na_metadane_zostawia_probe_otwarta(cfg, conn, monkeypatch, kod):
+    """C322#1. HTTP 4xx albo 5xx na zapytanie o metadane to KSeF, który odpowiedział nierozstrzygająco.
+    Strażnik `status_code >= 400` musi zostawić próbę otwartą. Bez niego lista wychodzi pusta, a po 30 minutach
+    próba stałaby się `nie_doszla` i faktura poszłaby do KSeF drugi raz. Liczby: próba cofnięta o 2 godziny,
+    jedno zapytanie (401 i 500 nie są ponawiane), zero wpisów rozstrzygnięcia."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    _cofnij_probe(conn, proba_id, godzin=2)
+    monkeypatch.setattr(ksef_rozstrzygnij.auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+    zapytania: list[str] = []
+
+    def odpowiada_bledem(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/invoices/query/metadata")
+        zapytania.append(request.url.path)
+        return httpx.Response(kod, json={"status": {"code": kod, "description": "blad"}})
+
+    with httpx.Client(transport=httpx.MockTransport(odpowiada_bledem)) as klient:
+        wynik = ksef_rozstrzygnij.rozstrzygnij(cfg, conn, proba_id, http=klient)
+
+    assert wynik.wynik == "nierozstrzygniete"
+    assert wynik.zamknieta is False
+    assert str(kod) in wynik.powod
+    assert len(zapytania) == 1
+    proba = conn.execute("SELECT zakonczono_ts FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()
+    assert proba[0] is None
+    assert (
+        conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja LIKE 'faktura_proba_rozstrzygnieta%'"
+        ).fetchone()[0]
+        == 0
+    )
+    with pytest.raises(KsefError):
+        faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+        )
+
+
 def test_swieza_proba_nie_zostaje_uznana_za_niedoszla(cfg, conn, monkeypatch):
     """Karencja: brak faktury w metadanych minutę po wysyłce znaczy
     „jeszcze nie widać", nie „nie ma"."""
@@ -957,6 +1000,56 @@ def test_brama_uslug_domyka_ksiege_tak_samo_jak_dosylka(cfg, conn, monkeypatch, 
     assert wynik.kpir.brak_wpisu_kpir is True
     assert wynik.kpir.uzupelniono_teraz is False
     assert uslugi_ksef.otwarte_proby(conn) == []
+
+def test_opis_ksiegi_po_doszlej_mowi_co_zostalo_w_ksiedze():
+    """Okno i strona dostają ten sam opis stanu księgi po „doszła”.
+
+    Ręcznie: wpis KPiR bez kolumny 3 daje „NIE MA w KPiR”; brak dekretu daje „NIE MA w księgach”;
+    wpis z uzupełnioną kolumną 3 daje zdanie o uzupełnieniu bez „NIE MA”; stan pusty to napis pusty.
+    Bez tej funkcji nie ma wspólnego tekstu dla okna i strony (test czerwony)."""
+    from eliczydlo.uslugi.ksef import UzupelnienieKolumny3, opis_ksiegi_po_doszlej
+
+    assert "NIE MA w KPiR" in opis_ksiegi_po_doszlej(UzupelnienieKolumny3(brak_wpisu_kpir=True))
+    assert "NIE MA w księgach" in opis_ksiegi_po_doszlej(UzupelnienieKolumny3(brak_dekretu=True))
+    uzupelniona = opis_ksiegi_po_doszlej(
+        UzupelnienieKolumny3(kpir_wpis_id=7, uzupelniono_teraz=True)
+    )
+    assert "uzupełniona numerem KSeF" in uzupelniona
+    assert "NIE MA" not in uzupelniona
+    assert opis_ksiegi_po_doszlej(UzupelnienieKolumny3()) == ""
+
+
+def test_rozstrzygniecie_doszlej_faktury_w_spolce_wskazuje_brak_dekretu(cfg, conn, monkeypatch, kontekst):
+    """Spółka nie prowadzi KPiR, więc brak wpisu KPiR nie jest jej brakiem: brakuje dekretu.
+
+    Ten sam przypadek co wyżej (faktura doszła, księgowanie nie dobiegło końca), ale wynik
+    niesie `brak_dekretu`, a `brak_wpisu_kpir` zostaje `False`. Przed poprawką spółka dostawała
+    `brak_wpisu_kpir=True`, czyli komunikat o KPiR, którego spółka nie ma.
+
+    Ręcznie: jedna faktura z numerem KSeF i zero dekretów w księdze, więc
+    `niezaksiegowane_w_ksiegach` zwraca tę fakturę."""
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+    from eliczydlo.uslugi import ksiegi_dokumenty
+
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    monkeypatch.setattr(ksiegi_dokumenty, "prowadzi_ksiegi_handlowe", lambda _cfg: True)
+
+    with _klient_metadanych(
+        [
+            {
+                "invoiceNumber": "FV/2026/1",
+                "ksefNumber": _KSEF_NUMBER,
+                "seller": {"nip": _NASZ_NIP},
+            }
+        ]
+    ) as klient:
+        wynik = uslugi_ksef.rozstrzygnij_probe(cfg, conn, proba_id, http=klient, kontekst=kontekst)
+
+    assert wynik.rozstrzygniecie.wynik == "doszla"
+    assert wynik.kpir.brak_wpisu_kpir is False
+    assert wynik.kpir.brak_dekretu is True
+    assert wynik.kpir.uzupelniono_teraz is False
+
 
 def test_rozstrzygnij_po_wyczerpaniu_prob_na_429_zostaje_nierozstrzygniete(cfg, conn, monkeypatch):
     """KSeF przeciążony ponad limit: zapytanie o metadane czeka wg

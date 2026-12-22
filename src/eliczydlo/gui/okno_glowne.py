@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo import __version__
 from eliczydlo.core.config import FORMY_PRAWNE, Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.logowanie import znajdz_katalog_logow
@@ -407,11 +408,16 @@ _GRUPY: tuple[Grupa, ...] = (
 #: `rozliczenie.Problem.cel_nawigacji` od dawna („Dokumenty", „Wysyłki"),
 #: i nie ma prawa wiedzieć, że strona nazywa się `faktury_zakup`.
 #:
-#: Zupełność pilnuje asercja przy budowie okna — pozycja skrzynki
-#: wskazująca cel, którego nie ma w tym słowniku, ma wywrócić start
-#: programu, a nie dać przycisk „Przejdź do ekranu: …", który po
-#: kliknięciu nie robi nic. To ta sama zapadka, co przy krokach procesu
-#: na Pulpicie i przy menu pod awatarem.
+#: Asercja przy budowie okna pilnuje tylko tego, że klucze istnieją. Że każda
+#: etykieta, którą wpisują usługi, ma tu wpis, pilnuje
+#: `test_etykiety_celow_z_uslug_maja_klucz` (test_gui_smoke). Brakujący wpis daje
+#: przycisk „Przejdź do ekranu: …”, który po kliknięciu nic nie robi.
+#:
+#: Etykiety „Dziennik” i „Księgi” wychodzą tylko z problemów ksiąg handlowych
+#: (`rozliczenie._problemy_ksiag`), więc żyją we wpisach dla tej formy. „Księgi”
+#: to „Otwórz okres” i „Pokaż obroty”; ekran „Obroty i salda” pokazuje brak okresu
+#: i obroty. „Księgi rachunkowe” (przekształcenie, otwarcie okresu) prowadzi na
+#: „Zamknięcia”, gdzie stoi przycisk „Otwórz okres”.
 #:
 #: Dwa wpisy wymagają zdania osobno:
 #:
@@ -433,8 +439,8 @@ _GRUPY: tuple[Grupa, ...] = (
 #: ._pozycje_roczne`), liczy rozliczenie PIT osoby fizycznej, a na
 #: spółce degraduje się jawnie do pasa z powodem nad tabelą Skrzynki.
 #: `Podatki i deklaracje` (terminy skarbowe z terminarza — te SĄ wspólne
-#: dla obu form) przesuwa się na `VAT i JPK`: to jedyny ekran deklaracji,
-#: który spółka dziś ma, a przycisk „Przejdź do ekranu", który po
+#: dla obu form) przesuwa się na `VAT i JPK`, bo to ekran VAT, który spółka ma;
+#: pozycje CIT idą na `Podatek CIT`, a przycisk „Przejdź do ekranu”, który po
 #: naciśnięciu nic nie robi, jest dokładnie tym defektem, przed którym
 #: broni asercja niżej.
 _CELE_SKRZYNKI: dict[str, str] = {
@@ -446,15 +452,18 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Faktury zakupu": "faktury_zakup",
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
     "Historia": "historia",
+    "Kartoteka płacowa": "kartoteka_placowa",
     "Osoby i umowy": "kartoteka_placowa",
     "Podatki i deklaracje": "podatki",
     "Podatki lokalne": "podatki_lokalne",
     "Rozliczenie miesiąca": "zamkniecie_krok7",
     "VAT i JPK": "vat_jpk",
     "Rozliczenie roczne": "rozliczenie_roczne",
+    "Księgi rachunkowe": "zamkniecia",
     "Środki trwałe": "srodki_trwale",
     "Ustawienia firmy": "centrum_ustawienia_firmy",
     "Wysyłki": "wysylki",
+    "Wypłaty wspólników i z umów": "deklaracje_place",
     "Zamknięcia": "zamkniecia",
 }
 
@@ -466,9 +475,9 @@ _CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
-    "Księgi": "obroty_salda",
     "Dziennik": "dziennik",
-    "Księgi rachunkowe": "plan_kont",
+    "Księgi": "obroty_salda",
+    "Podatek CIT": "cit",
     "Podatki lokalne": None,
 }
 
@@ -1058,7 +1067,7 @@ class OknoGlowne(QMainWindow):
         router.zarejestruj(_POL_KOREKTA_VAT, self._blad)
         router.zarejestruj(_POL_AKTUALIZACJA, self._blad)
         router.zarejestruj(_POL_AKTUALIZACJA_KOPIA, self._blad)
-        router.zarejestruj(_POL_AKTUALIZACJA_START, self._blad)
+        router.zarejestruj(_POL_AKTUALIZACJA_START, self._blad_sprawdzenia_startowego)
         # `OknoGlowne` żyje przez cały czas działania aplikacji — jest
         # naturalnym odbiorcą ostatniej instancji dla `id_polecenia` bez
         # zarejestrowanego właściciela (patrz `router_bledow.py`,
@@ -1358,8 +1367,16 @@ class OknoGlowne(QMainWindow):
             self._watek,
             id_polecenia,
             polecenia.sprawdz_aktualizacje_programu,
+            wersja_okna=__version__,
             opis="Sprawdzenie nowej wersji programu (GitHub Releases)",
         )
+
+    def _wersja_do_komunikatu(self, lokalna: str) -> str:
+        """Czyja wersja jest w komunikacie. W trybie zdalnym zlecenie wykonuje serwer, ale
+        porównuje się wersję tego okna, więc komunikat mówi to wprost."""
+        if self._watek.tryb_zdalny:
+            return f"okna na tym komputerze: {lokalna}"
+        return lokalna
 
     def _pokaz_wynik_aktualizacji(
         self, wynik: WynikSprawdzenia, *, przy_starcie: bool
@@ -1386,13 +1403,13 @@ class OknoGlowne(QMainWindow):
             return
         if not wynik.jest_nowa:
             self._naglowek.status.gotowe(
-                f"Program jest aktualny ({wynik.lokalna})."
+                f"Program jest aktualny (wersja {self._wersja_do_komunikatu(wynik.lokalna)})."
             )
             if not przy_starcie:
                 QMessageBox.information(
                     self,
                     "Sprawdzanie nowej wersji",
-                    f"Program jest aktualny (wersja {wynik.lokalna}).",
+                    f"Program jest aktualny (wersja {self._wersja_do_komunikatu(wynik.lokalna)}).",
                 )
             return
         if przy_starcie:
@@ -1407,7 +1424,7 @@ class OknoGlowne(QMainWindow):
         okno = QMessageBox(self)
         okno.setWindowTitle("Nowa wersja programu")
         okno.setText(
-            f"Dostępna nowa wersja: {wynik.najnowsza} (bieżąca: {wynik.lokalna}).\n\n"
+            f"Dostępna nowa wersja: {wynik.najnowsza} (bieżąca: {self._wersja_do_komunikatu(wynik.lokalna)}).\n\n"
             "Zanim zainstalujesz nową wersję, zrób kopię bazy.\n"
             f"{wynik.adres or ''}"
         )
@@ -1507,6 +1524,16 @@ class OknoGlowne(QMainWindow):
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
             )
         elif id_polecenia == _POL_KOREKTA_VAT:
+            if isinstance(wynik, uslugi_kpir.WynikKorektyVatPoUtracie):
+                # Wpis korekty idzie do miesiąca po utracie zwolnienia, a przy utracie w grudniu
+                # do stycznia następnego roku, więc księga roku bieżącego go nie pokaże. Miesiąc
+                # i kwoty muszą być więc widoczne od razu, jak przy przychodzie ręcznym.
+                QMessageBox.information(
+                    self,
+                    "Korekta kosztu o VAT zapisana",
+                    f"Korekta kosztu o VAT zapisana za {wynik.miesiac}: VAT {formatuj_kwote(wynik.kwota_vat)} zł, "
+                    f"koszty zmniejszone o {formatuj_kwote(wynik.redukcja)} zł, przychód {formatuj_kwote(wynik.przychod)} zł.",
+                )
             self._naglowek.status.gotowe("Korekta kosztu o VAT zapisana w KPiR.")
             self.kontekst_powloki.wyslij(
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
@@ -1566,6 +1593,15 @@ class OknoGlowne(QMainWindow):
                 self._ekran_ksiega.pokaz_blad(wyjatek)
         self._naglowek.status.blad("Błąd — patrz okno komunikatu.")
         pokaz_blad_domenowy(self, wyjatek)
+
+    def _blad_sprawdzenia_startowego(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        """Błąd sprawdzenia wersji przy starcie nie otwiera okna błędu: program dopiero się
+        otwiera (patrz `_pokaz_wynik_aktualizacji`). Brak połączenia z serwerem w trybie zdalnym
+        kończy się tak samo i zostaje w pasku statusu, z pierwszą linią powodu."""
+        if not self.kontekst_powloki.przyjmij(id_polecenia):
+            return
+        powod = str(wyjatek).strip().split("\n", 1)[0] or type(wyjatek).__name__
+        self._naglowek.status.blad(f"Sprawdzenie nowej wersji się nie powiodło: {powod}")
 
     # --- reakcja na zmiany w Ustawieniach ---
 
@@ -1635,6 +1671,20 @@ class OknoGlowne(QMainWindow):
         (`gui.przelaczanie.PrzelacznikPodmiotu`)."""
         if self.kontekst_powloki.przelacz_podmiot(entity_id):
             self.zadano_przelaczenie_podmiotu.emit(entity_id)
+
+    def przywroc_podmiot(self, entity_id: str) -> None:
+        """Cofa nagłówek i kontekst powłoki do firmy, którą okno otworzyło.
+
+        Wołane przez `gui.przelaczanie.PrzelacznikPodmiotu`, gdy przełączenie
+        zostało odmówione. Bez tego kontekst został już podbity na nowy NIP
+        (patrz `_podmiot_wybrany_w_naglowku`), a zlecenia szły na bazę starej
+        firmy z pieczęcią nowej i były odrzucane jako niezgodny podmiot.
+        Powrót powłoki na otwartą firmę odświeża okno.
+
+        Lista w nagłówku przestawiana jest bez emisji `podmiot_wybrany`, bo
+        inaczej cofnięcie uruchomiłoby ponowną próbę przełączenia."""
+        self._naglowek.wybor_podmiotu.ustaw_podmiot(entity_id)
+        self.kontekst_powloki.przelacz_podmiot(entity_id)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         """Wywoływane PO podbiciu rewizji przez `KontekstPowloki`, więc w

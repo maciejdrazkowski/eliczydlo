@@ -253,6 +253,52 @@ def test_skladki_odejmowane_od_sumy_z_pit11_nie_tylko_od_dzialalnosci(tmp_path: 
     assert danina.podstawa_zrodlowa == Decimal("58541")
 
 
+def test_danina_2027_skladki_odejmowane_od_sumy_z_pit11_nie_tylko_od_dzialalnosci(tmp_path: Path):
+    """Ten sam układ co w teście za 2026, ale za rok 2027 (art. 30h ust. 2 pkt 1 lit. b w zw. z
+    Dz.U. 2026 poz. 1585). Działalność 20 000 zł, składki 21 459,48 zł, PIT-11 60 000 zł. Ręcznie:
+    20 000 + 60 000 − 21 459,48 = 58 540,52 zł, podstawa zaokrąglona raz do 58 541 zł. Część z działalności
+    to 58 541 − 60 000 = −1 459 zł (składki przewyższają działalność). Przed poprawką składki odejmowały się od
+    samej działalności (max(20 000 − 21 459,48; 0) = 0), więc podstawa wychodziła 60 000 zł."""
+    rok = 2027
+    conn = _baza(tmp_path, rok=rok)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(rok, 1, 1),
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+    pit37.zapisz(
+        conn,
+        rok=rok,
+        rodzaj_informacji="PIT-11",
+        platnik_nazwa="Pracodawca testowy",
+        platnik_nip="5252248481",
+        zrodlo=pit37.ZRODLO_STOSUNEK_PRACY,
+        przychod=Decimal("60000"),
+        koszty_uzyskania=Decimal("0"),
+        dochod=Decimal("60000"),
+        zaliczka=Decimal("0"),
+        skladki_spoleczne=Decimal("0"),
+        dzisiaj=date(2030, 1, 1),
+    )
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, f"{rok}-01", "20000.00", 1)
+    _zaplac_caly_rok(conn, rok)
+    for miesiac in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"{rok}-{miesiac:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0"))
+
+    danina = danina_solidarnosciowa.wylicz(conn, rok)
+    conn.close()
+    assert danina.forma == "skala"
+    assert danina.podstawa_zrodlowa == Decimal("58541")
+    assert danina.podstawa_dzialalnosci == Decimal("-1459")
+
+
 # --- ewidencja i wybór w oknie/CLI ----------------------------------------------
 
 

@@ -69,7 +69,7 @@ class BazaError(BladProgramuError):
 
 class BackupError(BladProgramuError):
     """Kopie zapasowe i ich cele: rclone niedostępny, remote crypt
-    nieskonfigurowany, albo `rclone check` wykrył niezgodność."""
+    nieskonfigurowany, albo `rclone cryptcheck` wykrył niezgodność."""
 
 
 class SekretyError(BladProgramuError):

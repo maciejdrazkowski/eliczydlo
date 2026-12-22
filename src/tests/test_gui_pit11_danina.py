@@ -28,7 +28,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.danina_solidarnosciowa import DaninaSolidarnosciowa
-from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
+from tests.conftest import kontekst_testowy, zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
 
 
 def _cfg(tmp_path):
@@ -419,9 +419,7 @@ def test_wydruk_daniny_z_ekranu_zapisuje_plik_deklaracji(
     assert "4000 zł" in tresc
 
 
-def test_ponowne_pokazanie_wczytuje_zmiany_zrobione_na_innym_ekranie(
-    qtbot, watek_pelny_rok, pomost_zadan, monkeypatch
-):
+def test_ponowne_pokazanie_wczytuje_zmiany_zrobione_na_innym_ekranie(qtbot, watek_pelny_rok, pomost_zadan):
     """Druga informacja od płatnika dodana na INNYM ekranie: po ponownym pokazaniu ekran
     „PIT-11 i danina” pokazuje nową listę i nową daninę, a nie stary wynik. Liczby policzone
     ręcznie: 12 000 zł dochodu z dodanej informacji podnosi nadwyżkę z 100 000 zł do 112 000 zł,
@@ -433,23 +431,28 @@ def test_ponowne_pokazanie_wczytuje_zmiany_zrobione_na_innym_ekranie(
     _wczytaj_rok(qtbot, ekran, wierszy=1)
     assert "Danina należna: 4000 zł." in ekran._danina_tresc.text()
 
-    inny = EkranPit11Danina(cfg, watek)
-    qtbot.addWidget(inny)
-    inny._rok.setValue(ROK)
-
-    def _exec_wypelniony(self):
-        self._platnik.setText("Pracodawca Testowy Sp. z o.o.")
-        self._nip.setText("5252248481")
-        self._przychod.setText("15000,00")
-        self._koszty.setText("3000,00")
-        self._dochod.setText("12000,00")
-        self._zaliczka.setText("1500,00")
-        self._skladki.setText("1800,00")
-        return QDialog.DialogCode.Accepted
-
-    monkeypatch.setattr(ekran_modul._DodajInformacjeDialog, "exec", _exec_wypelniony)
-    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_DODAJ):
-        inny._dodaj()
+    # Drugi ekran tego samego wątku nie może zarejestrować tych samych id w `RouterBledow`, więc
+    # zmianę robi ta sama usługa, którą woła okno (`zapisz_informacje_pit11`), na osobnym połączeniu.
+    # Wartości jak domyślne pola okna: pierwszy rodzaj i pierwsze źródło z listy.
+    conn = db.polacz(sciezka_bazy)
+    try:
+        polecenia.zapisz_informacje_pit11(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(nip=cfg.firma_nip),
+            rok=ROK,
+            rodzaj_informacji=polecenia.RODZAJE_INFORMACJI_PIT11[0],
+            platnik_nazwa="Pracodawca Testowy Sp. z o.o.",
+            platnik_nip="5252248481",
+            zrodlo=polecenia.ZRODLA_PIT11[0],
+            przychod_tekst="12000,00",
+            koszty_tekst="0,00",
+            dochod_tekst="12000,00",
+            zaliczka_tekst="0,00",
+            skladki_tekst="0,00",
+        )
+    finally:
+        conn.close()
     liczba = _z_dysku(sciezka_bazy, lambda c: c.execute("SELECT COUNT(*) FROM informacja_pit").fetchone()[0])
     assert liczba == 2
 

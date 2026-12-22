@@ -17,12 +17,13 @@ Projekt — trzy zasady:
 3. Cele są listą w konfiguracji (`[[backup.cele]]`) — dodanie drugiego
    celu to zmiana config.toml, nie tego modułu.
 
-Po każdej wysyłce wynik jest weryfikowany `rclone check` — niezgodność
+Po każdej wysyłce wynik jest weryfikowany `rclone cryptcheck` — niezgodność
 (albo błąd samego rclone) to `BackupError`, nie cichy sukces.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import sqlite3
@@ -122,7 +123,7 @@ def segment_podmiotu(cfg: Konfiguracja) -> str:
     kopiuje się razem z resztą pliku, a `{root}/db` nie ma segmentu
     podmiotu i nazwa zrzutu to sam czas UTC. Dwa podmioty wskazujące ten
     sam remote crypt mieszały tam swoje zrzuty i eksporty,
-    nierozróżnialne po nazwie — a `rclone check` pokazywał drugiemu
+    nierozróżnialne po nazwie — a `rclone cryptcheck` pokazywał drugiemu
     niezgodność, której nie spowodował.
 
     Brak NIP-u to odmowa z instrukcją, nie zrzut bez segmentu: kopia,
@@ -170,11 +171,26 @@ def zrob_snapshot(cfg: Konfiguracja, sciezka_bazy: Path | None = None) -> Path:
         cel = katalog_zrzutow / f"eliczydlo-{nip}-{znacznik}-{numer}.db"
         numer += 1
 
-    conn = sqlite3.connect(zrodlo)
+    # Zrzut powstaje pod nazwą roboczą spoza wzorca `eliczydlo-*.db` i dopiero po pełnym
+    # zapisie dostaje nazwę właściwą. Przerwany VACUUM (brak miejsca, zabicie procesu) zostawia
+    # więc tylko plik roboczy, który sprząta poniższy `except`.
+    roboczy = katalog_zrzutow / f".{cel.name}.tmp"
+    roboczy.unlink(missing_ok=True)
     try:
-        conn.execute(f"VACUUM INTO '{cel.as_posix()}'")
-    finally:
-        conn.close()
+        try:
+            conn = sqlite3.connect(zrodlo)
+            try:
+                conn.execute("VACUUM INTO ?", (str(roboczy),))
+            finally:
+                conn.close()
+        except sqlite3.Error as blad:
+            raise BackupError(
+                f"Zrzut bazy nie powiódł się: {blad}", kod="backup.zrzut_nieudany"
+            ) from blad
+        os.replace(roboczy, cel)
+    except BaseException:
+        roboczy.unlink(missing_ok=True)
+        raise
     return cel
 
 
@@ -216,11 +232,10 @@ def _rclone_uruchom(cfg: Konfiguracja, argumenty: list[str]) -> subprocess.Compl
 
 
 def _blad_rclone(kod: int, komunikat: str) -> BackupError:
-    """Wybiera KLASĘ wyjątku po kodzie wyjścia rclone — treść komunikatu
-    zostaje ta sama, żeby zmiana była czysto typowa i nie ruszała ani
-    jednego zdania, które właściciel już zna z ekranu."""
+    """Wybiera kod powodu po kodzie wyjścia rclone; treść komunikatu zostaje ta sama.
+    Kod 5 to awaria przejściowa, więc dostaje `backup.cel_niedostepny` jak timeout."""
     if kod == _RCLONE_KOD_BLAD_PRZEJSCIOWY:
-        return BackupError(komunikat)
+        return BackupError(komunikat, kod="backup.cel_niedostepny")
     return BackupError(komunikat)
 
 
@@ -310,7 +325,7 @@ def _rclone_wyslij_i_zweryfikuj(
 ) -> None:
     """Kopiuje `lokalny_katalog` (opcjonalnie tylko plik `include`) do
     `zdalna_sciezka` przez `rclone copy`, po czym weryfikuje wynik
-    `rclone check`. Niezgodność albo błąd rclone = `BackupError` — cicha
+    `rclone cryptcheck`. Niezgodność albo błąd rclone = `BackupError` — cicha
     "wysyłka" bez weryfikacji nie jest backupem."""
     filtr = ["--include", include] if include else []
 
@@ -329,8 +344,10 @@ def _rclone_wyslij_i_zweryfikuj(
     # zapasowa ma zatrzymać plik usunięty lokalnie;
     # bez tej flagi jeden skasowany
     # skan w 20_BIEZACE czerwieniłby każdy kolejny `backup pliki`.
+    # Zwykły `check` na remote crypt nie ma skąd wziąć sum (crypt ich nie zwraca), więc
+    # porównuje tylko rozmiary. `cryptcheck` odszyfrowuje nonce i sprawdza sumy podkładu.
     sprawdz = _rclone_uruchom(
-        cfg, ["check", "--one-way", str(lokalny_katalog), zdalna_sciezka, *filtr]
+        cfg, ["cryptcheck", "--one-way", str(lokalny_katalog), zdalna_sciezka, *filtr]
     )
     if sprawdz.returncode == _RCLONE_KOD_BLAD_PRZEJSCIOWY:
         # Osobne zdanie, nie tylko osobna klasa: kod 5 znaczy, że
@@ -342,14 +359,14 @@ def _rclone_wyslij_i_zweryfikuj(
         # niepotwierdzonego jako spełniony. Oba wnioski są fałszywe, więc
         # zdanie mówi dokładnie tyle, ile wiadomo.
         raise BackupError(
-            f"rclone check dla '{zdalna_sciezka}' nie doszedł do skutku "
+            f"rclone cryptcheck dla '{zdalna_sciezka}' nie doszło do skutku "
             f"(kod {sprawdz.returncode}, błąd przejściowy) — kopia mogła zostać "
             "wysłana, ale NIE jest zweryfikowana: "
             f"{sprawdz.stderr.strip() or sprawdz.stdout.strip()}", kod="backup.cel_niedostepny"
         )
     if sprawdz.returncode != 0:
         raise BackupError(
-            f"rclone check dla '{zdalna_sciezka}' wykrył niezgodność "
+            f"rclone cryptcheck dla '{zdalna_sciezka}' wykrył niezgodność "
             f"(kod {sprawdz.returncode}) — backup NIE jest zweryfikowany: "
             f"{sprawdz.stderr.strip() or sprawdz.stdout.strip()}", kod="backup.rclone_check_niezgodnosc"
         )
@@ -362,7 +379,7 @@ def wyslij_do_celow(
 ) -> list[str]:
     """Wysyła zrzut bazy (`zrzut`), eksporty tekstowe (`dane/eksport/`
     domyślnie) i kopie załączników (`dane/zalaczniki/`, gdy są) do aktywnych celów z config.toml przez rclone, z
-    weryfikacją `rclone check` po każdej wysyłce.
+    weryfikacją `rclone cryptcheck` po każdej wysyłce.
 
     Cel z `szyfrowanie_wymagane = true` (domyślne i jedyne obsługiwane
     ustawienie na razie) odmawia wysyłki, dopóki remote rclone typu
@@ -383,6 +400,13 @@ def wyslij_do_celow(
     wyslane: list[str] = []
 
     aktywne = [cel for cel in cele_backupu(cfg) if cel.aktywny]
+    # Pusta lista znaczyłaby „nic nie wysłano”, a wołający zapisałby to jako
+    # udaną wysyłkę. Brak aktywnego celu to odmowa, nie wynik.
+    if not aktywne:
+        raise BackupError(
+            "Brak aktywnych celów backupu w config.toml, więc nie ma dokąd wysłać kopii.",
+            kod="backup.brak_aktywnego_celu",
+        )
     # Wszystkie aktywne cele sprawdzone PRZED pierwszą wysyłką: odmowa dla drugiego
     # celu nie może zostawić kopii w pierwszym.
     for cel in aktywne:
@@ -397,7 +421,7 @@ def wyslij_do_celow(
         root = cel.sciezka.rstrip("/")
         # Segment podmiotu MIĘDZY korzeniem celu a `db`/`eksport`:
         # `[[backup.cele]] sciezka` kopiuje się razem z resztą config.toml,
-        # więc bez tego dwa podmioty piszą w jeden katalog. `rclone check`
+        # więc bez tego dwa podmioty piszą w jeden katalog. `rclone cryptcheck`
         # niżej dostaje tę samą ścieżkę, więc weryfikacja też jest per
         # podmiot — inaczej drugi podmiot zbierałby niezgodności, których
         # nie spowodował.
@@ -502,13 +526,21 @@ class WynikProbnegoOdtworzenia:
 #: odtworzeniu znaczyłby utratę księgi, a nie utratę danych roboczych.
 _TABELE_KONTROLNE = (
     "kpir_wpis",
+    "ryczalt_przychod",
+    "okres_obrotowy",
+    "konto",
+    "dekret",
+    "zapis",
+    "zamkniecie_okresu",
     "faktura_sprzedazy",
     "faktura_zakupu",
     "rejestr_vat_sprzedaz",
     "rejestr_vat_zakup",
     "srodek_trwaly",
+    "odpis_amortyzacyjny",
     "wplata",
     "zamkniecie_miesiaca",
+    "zamkniecie_roku",
 )
 
 

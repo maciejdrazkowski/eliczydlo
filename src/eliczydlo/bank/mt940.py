@@ -56,7 +56,8 @@ Odporność na warianty banków:
   SWIFT wymaga zawsze: data waluty (6 cyfr), znak C/D/RC/RD, kwota
   (liczba z przecinkiem dziesiętnym).
 - **układ pola `:86:`** — traktowany jako wolny tekst (opis), złączony
-  z ewentualnych linii kontynuacji, ze znormalizowanym białym znakiem;
+  z ewentualnych linii kontynuacji bez dodawania znaku (bank łamie pole co 65
+  znaków, także w środku słowa), ze znormalizowanym białym znakiem;
   program nie próbuje dekomponować podpól strukturalnych (`~00~20...`),
   bo różne banki używają ich różnie i błędne założenie o strukturze
   byłoby gorsze niż brak dekompozycji.
@@ -220,6 +221,8 @@ class _ParserMT940:
         self._start_wyciagu = 0
         self._saldo_biezace: Decimal | None = None
         self._waluta: str | None = None
+        # Ustawiane po zamknięciu wyciągu (:62F:/:62M:, linia `-`), zerowane przez :25: i :60F:.
+        self._po_zamknieciu = False
 
     def _blad(self, nr_linii: int, tresc_linii: str, kontekst: str) -> NieprawidloweDaneError:
         return NieprawidloweDaneError(
@@ -272,6 +275,7 @@ class _ParserMT940:
                 )
             )
         self._resetuj_wyciag()
+        self._po_zamknieciu = True
 
     def _pole_saldo(
         self, tresc: str, nr_linii: int, tresc_linii: str, nazwa_pola: str
@@ -292,11 +296,13 @@ class _ParserMT940:
             if rachunek is None:
                 raise self._blad(nr_linii, tresc_linii, "rachunek własny :25:")
             self._rachunek = rachunek
+            self._po_zamknieciu = False
             return
         if tag in ("60F", "60M"):
             saldo, data, waluta = self._pole_saldo(tresc, nr_linii, tresc_linii, ":60F:/:60M: (saldo otwarcia)")
             self._saldo_otwarcia = saldo
             self._saldo_biezace = saldo
+            self._po_zamknieciu = False
             self._data_otwarcia = data
             self._waluta = waluta
             return
@@ -327,7 +333,9 @@ class _ParserMT940:
         )
 
     def _przetworz_61(self, tresc: str, nr_linii: int, tresc_linii: str) -> None:
-        m = _RE_61.match(tresc.strip())
+        # Druga linia pola :61: (podpole 9, [34x]) to opis dodatkowy, nie część wzorca pierwszej linii.
+        pierwsza, _, dodatek = tresc.partition("\n")
+        m = _RE_61.match(pierwsza.strip())
         if not m:
             raise self._blad(nr_linii, tresc_linii, "pozycja transakcji :61:")
         if self._rachunek is None or self._saldo_biezace is None:
@@ -357,7 +365,7 @@ class _ParserMT940:
                 data_ksiegowania=data_ksiegowania,
                 kwota=kwota,
                 saldo_po=self._saldo_biezace,
-                opis="",
+                opis=_normalizuj_opis(dodatek),
                 nr_referencyjny_banku=referencja,
                 zrodlo_pliku=self._zrodlo_pliku,
                 typ_zrodla="mt940",
@@ -365,6 +373,9 @@ class _ParserMT940:
         )
 
     def _przetworz_86(self, tresc: str, nr_linii: int, tresc_linii: str) -> None:
+        if self._po_zamknieciu:
+            # :86: po :62F:/:62M:, :64: albo :65: opisuje cały wyciąg, a nie pozycję. Model nie ma na to pola.
+            return
         # :86: dowiązuje się wyłącznie do pozycji OTWARTEGO wyciągu —
         # po :62F:/:62M: wyciąg jest zamknięty, a ostatnia pozycja listy
         # należałaby już do POPRZEDNIEGO wyciągu.
@@ -373,9 +384,10 @@ class _ParserMT940:
                 f"Pole :86: w linii {nr_linii} bez poprzedzającej pozycji :61: — treść: {tresc_linii!r}",
                 kod="bank.mt940_parsing",
             )
-        opis = _normalizuj_opis(tresc)
-        kandydaci = _rachunki_kontrahenta(opis, self._rachunek)
         ostatnia = self._pozycje[-1]
+        # Opis z drugiej linii :61: (podpole 9) idzie przed treścią :86:; razem tworzą jeden opis pozycji.
+        opis = " ".join(czesc for czesc in (ostatnia.opis, _normalizuj_opis(tresc)) if czesc)
+        kandydaci = _rachunki_kontrahenta(opis, self._rachunek)
         # Jeden numer poza rachunkiem własnym to kontrahent. Kilka to brak rozstrzygnięcia: program żadnego nie wybiera.
         kontrahent = next(iter(kandydaci)) if len(kandydaci) == 1 else ostatnia.kontrahent_rachunek
         self._pozycje[-1] = replace(ostatnia, opis=opis, kontrahent_rachunek=kontrahent)
@@ -395,7 +407,10 @@ class _ParserMT940:
         def zamknij_pole() -> None:
             if biezacy_tag is None:
                 return
-            self._przetworz_pole(biezacy_tag, "\n".join(biezaca_tresc), biezacy_nr_linii, biezaca_linia_tekst)
+            # Bank łamie :86: co 65 znaków, także w środku słowa, więc jego linie sklejamy bez znaku.
+            # Pozostałe pola to linie oddzielone znakiem nowej linii.
+            tresc = "".join(biezaca_tresc) if biezacy_tag == "86" else "\n".join(biezaca_tresc)
+            self._przetworz_pole(biezacy_tag, tresc, biezacy_nr_linii, biezaca_linia_tekst)
 
         for i, linia in enumerate(self._linie, start=1):
             oczyszczona = linia.strip()

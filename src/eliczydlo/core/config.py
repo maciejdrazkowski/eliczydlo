@@ -153,6 +153,15 @@ class Konfiguracja:
         return regon
 
     @property
+    def bank_csv_sekcja(self) -> dict[str, Any] | None:
+        """Sekcja `[bank_csv]` config.toml: nazwy kolumn własnego profilu wyciągu CSV.
+
+        Brak sekcji to `None` i wtedy wyciąg idzie profilem domyślnym. Nazwy pól i ich
+        walidację zna `bank.csv_import.profil_z_sekcji`, nie ta właściwość."""
+        sekcja = self.dane_surowe.get("bank_csv")
+        return None if sekcja is None else dict(sekcja)
+
+    @property
     def firma_nazwa(self) -> str:
         """Pełna nazwa podmiotu — `Podmiot1/OsobaNiefizyczna/PelnaNazwa`
         w JPK_V7M spółki (schema: `TIdentyfikatorOsobyNiefizycznej`,
@@ -361,7 +370,17 @@ class Konfiguracja:
         data_rozpoczecia — tomllib parsuje literał TOML `YYYY-MM-DD`
         wprost do `datetime.date`. Wyznacza miesiąc startowy do liczenia
         zaliczki PIT narastająco (podatki.deklaracja)."""
-        wartosc: date = self.dane_surowe["dzialalnosc"]["data_rozpoczecia"]
+        wartosc = self.dane_surowe["dzialalnosc"]["data_rozpoczecia"]
+        # Wzór serwera zostawia datę pustą do uzupełnienia: pusta albo nie-data to odmowa, nie data domyślna.
+        if isinstance(wartosc, str):
+            try:
+                return date.fromisoformat(wartosc.strip())
+            except ValueError as exc:
+                raise KonfiguracjaError(
+                    "config.toml [dzialalnosc] data_rozpoczecia nie jest ustawiona albo nie jest datą RRRR-MM-DD. "
+                    "Wpisz datę rozpoczęcia działalności (z CEIDG albo KRS); program jej nie zgaduje.",
+                    kod="konfiguracja.data_rozpoczecia",
+                ) from exc
         return wartosc
 
     @property
@@ -477,6 +496,25 @@ class Konfiguracja:
         return list(self.dane_surowe.get("podatki", {}).get("nip_pracodawcow", []))
 
     @property
+    def brak_pracodawcow(self) -> bool:
+        """Jawna deklaracja `[podatki] brak_pracodawcow = true`: podatnik nigdy nie miał pracodawcy.
+        Pusta lista `nip_pracodawcow` tego nie mówi, bo znaczy też „nie wpisano”, a program nie zgaduje,
+        które z tego jest prawdą. Deklaracja razem z wpisanym NIP-em się wyklucza i odmawia."""
+        wartosc = self.dane_surowe.get("podatki", {}).get("brak_pracodawcow", False)
+        if not isinstance(wartosc, bool):
+            raise KonfiguracjaError(
+                "config.toml [podatki] brak_pracodawcow ma być true albo false.",
+                kod="konfiguracja.brak_pracodawcow_format",
+            )
+        if wartosc and self.nip_pracodawcow:
+            raise KonfiguracjaError(
+                "config.toml [podatki] brak_pracodawcow = true, a nip_pracodawcow ma wpisy. Te dwie rzeczy "
+                "się wykluczają: usuń jedną z nich.",
+                kod="konfiguracja.brak_pracodawcow_sprzeczne",
+            )
+        return wartosc
+
+    @property
     def zus_rachunek_skladkowy(self) -> str:
         """Numer rachunku składkowego (NRS) płatnika w ZUS — jeden rachunek
         na wszystkie składki (społeczne, zdrowotną, FP, FGŚP, FS i FEP),
@@ -573,16 +611,12 @@ class Konfiguracja:
 
     @property
     def podatnik_imie(self) -> str:
-        """Warunkiem odmowy jest BRAK KLUCZA, nie pusta wartość.
-
-        Pole obecne i puste zwraca `""` dokładnie tak, jak przed tą
-        zmianą — i to jest celowe. `jpk/v7m.py` czyta pola w ustalonej
-        kolejności i ma zapisane wprost, że przy kilku brakach naraz
-        pierwsza zgłasza się `data_urodzenia`
-        (`test_gui_vat_jpk.py`). Odmowa na pustym `imie` odwróciłaby tę
-        kolejność po cichu. Dotyczy to wyłącznie configu BEZ sekcji `[podatnik]`."""
+        """Odmowa przy braku klucza albo pustym imieniu: wzór serwera zostawia imię do
+        uzupełnienia, a JPK_V7M z pustym imieniem nie ma powstać. Imię jest czytane przed
+        datą urodzenia; kolejność zgłaszania przy kilku brakach ustala `jpk/v7m.py` (`test_gui_vat_jpk.py`).
+        Dotyczy też configu BEZ sekcji `[podatnik]` (komunikat dla spółki)."""
         sekcja = self.dane_surowe.get("podatnik")
-        if sekcja is None or "imie" not in sekcja:
+        if sekcja is None or "imie" not in sekcja or not str(sekcja["imie"]).strip():
             raise self._odmowa_podatnik("imie")
         imie: str = sekcja["imie"]
         return imie
@@ -591,7 +625,7 @@ class Konfiguracja:
     def podatnik_nazwisko(self) -> str:
         """Odmowa przy braku klucza — reszta jak w `podatnik_imie`."""
         sekcja = self.dane_surowe.get("podatnik")
-        if sekcja is None or "nazwisko" not in sekcja:
+        if sekcja is None or "nazwisko" not in sekcja or not str(sekcja["nazwisko"]).strip():
             raise self._odmowa_podatnik("nazwisko")
         nazwisko: str = sekcja["nazwisko"]
         return nazwisko
@@ -885,6 +919,14 @@ class Konfiguracja:
                 kod="konfiguracja.prog_reguly_zakupu_wartosc",
             )
         return wartosc
+
+
+def ucieczka_toml(wartosc: str) -> str:
+    """Treść napisu TOML do wstawienia między cudzysłowy: odwrotny ukośnik
+    i cudzysłów dostają ucieczkę. Znaku nowej linii ta funkcja nie zmienia —
+    napis z nową linią nie jest poprawnym napisem podstawowym TOML, więc
+    wołający sprawdza gotowy tekst `tomllib` przed zapisem."""
+    return wartosc.replace("\\", "\\\\").replace('"', '\\"')
 
 
 def wczytaj(

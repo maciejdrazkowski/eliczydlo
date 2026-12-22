@@ -654,9 +654,9 @@ def test_zasilek_macierzynski_311_idzie_do_wiersza_12_nie_15(tmp_path, conn, kon
     assert _wartosc(xml, "P_29") == "60000.00"
 
 
-def _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst) -> None:
-    """Pracownica poniżej 26 lat (PESEL z 2005 r.), zasiłek 311 za 11.2026 na 3000,00 wpisany przed listą, lista z brutto
-    0,00. Zwolnienie z pkt 148 idzie w całości na zasiłek, bo wynagrodzenia nie ma (art. 21 ust. 1 pkt 148 lit. e)."""
+def _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst, *, brutto: str = "0,00", kwota: str = "3000") -> None:
+    """Pracownica poniżej 26 lat (PESEL z 2005 r.), zasiłek 311 za 11.2026 na `kwota` wpisany przed listą, lista z brutto
+    `brutto`. Domyślnie brutto 0,00: zwolnienie z pkt 148 idzie w całości na zasiłek, bo wynagrodzenia nie ma (art. 21 ust. 1 pkt 148 lit. e)."""
     _stopa(cfg, conn, kontekst)
     umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_STUDENTKA, pit2=True)
     place_zasilek_zus.wstaw(
@@ -667,7 +667,7 @@ def _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst) -> None:
         okres_od=date(2026, 11, 1),
         okres_do=date(2026, 11, 30),
         liczba_dni=30,
-        kwota=Decimal("3000"),
+        kwota=Decimal(kwota),
         pobiera_wynagrodzenie=False,
         rodzaj_opieki=None,
         wariant_wniosku="standard",
@@ -686,7 +686,7 @@ def _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst) -> None:
     )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
     uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="0,00"
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst=brutto
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
 
@@ -1121,3 +1121,37 @@ def test_zlecenie_z_kup_tworcy_odmawia_pit11_zamiast_chowac_kwoty(tmp_path, conn
         uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
     assert blad.value.kod == "place.pit11"
     assert not (tmp_path / "pit11").exists() or not any((tmp_path / "pit11").iterdir())
+
+
+def test_robocza_lista_roku_odmawia_pit11_zamiast_pominac_wyplate(tmp_path, conn, kontekst):
+    # Lista za 12.2026 z wypłatą 31.12.2026 jest robocza. PIT-11 bez niej powstałby jako wydany, a po
+    # zatwierdzeniu listy nie dałoby się go wystawić ponownie. Odmowa: bez pliku i bez wpisu w rejestrze.
+    cfg = _cfg(tmp_path)
+    _zatwierdzona_lista_pracownika(cfg, conn, kontekst)
+    _lista(cfg, conn, kontekst, miesiac="2026-12", data_wyplaty="2026-12-31", numer="12/2026")
+    _adres_pracownika(cfg, conn, kontekst)
+    katalog = tmp_path / "pit11"
+    with pytest.raises(NieprawidloweDaneError, match="jest robocza") as blad:
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+    assert blad.value.kod == "place.pit11"
+    assert not katalog.exists()
+    assert conn.execute("SELECT COUNT(*) FROM informacja_pit11_wydana").fetchone()[0] == 0
+
+
+def test_zasilek_311_mlodej_z_pensja_zwolniona_odejmuje_sie_od_wiersza_12(tmp_path, conn, kontekst):
+    # Pracownica do 26 lat (PESEL z 2005 r.), pensja 60 000,00 i zasiłek 311 4 000,00, oba w limicie rocznym
+    # 85 528 zł (art. 21 ust. 44). Ręcznie: pensja zwolniona 60 000 (w limicie zostaje 25 528), zasiłek zwolniony
+    # 4 000 z tego, co zostało. Wiersz 1 = 60 000 − 60 000 = 0, wiersz 12 = 4 000 − 4 000 = 0, P_109 = 64 000,
+    # P_110 = 60 000 (stosunek pracy), P_113 = 4 000 (zasiłek). Zwolniony zasiłek nie zostaje przychodem wiersza 12.
+    cfg = _cfg(tmp_path)
+    _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst, brutto="60000,00", kwota="4000")
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_STUDENTKA)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    assert len(wyniki) == 1
+    xml = wyniki[0].sciezka.read_bytes()
+    assert _wartosc(xml, "P_109") == "64000.00"
+    assert _wartosc(xml, "P_110") == "60000.00"
+    assert _wartosc(xml, "P_113") == "4000.00"
+    assert _wartosc(xml, "P_114") is None
+    assert Decimal(_wartosc(xml, "P_29") or "0") == 0
+    assert Decimal(_wartosc(xml, "P_81") or "0") == 0

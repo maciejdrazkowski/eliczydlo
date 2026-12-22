@@ -171,14 +171,19 @@ def _zapisz_stan(conn: sqlite3.Connection, srodowisko: str, data_do: datetime) -
         )
 
 
-def _punkt_startowy(cfg: Konfiguracja, conn: sqlite3.Connection, srodowisko: str, od_daty: date | None) -> datetime:
-    if od_daty is not None:
-        return datetime.combine(od_daty, datetime.min.time(), tzinfo=timezone.utc)
+def _punkt_ciaglosci(cfg: Konfiguracja, conn: sqlite3.Connection, srodowisko: str) -> datetime:
+    """Zapisany punkt ciągłości, a przed pierwszym pobraniem początek działalności."""
     zapisany = _pobierz_stan(conn, srodowisko)
     if zapisany is not None:
         return zapisany
     start_dzialalnosci: date = cfg.dane_surowe["dzialalnosc"]["data_rozpoczecia"]
     return datetime.combine(start_dzialalnosci, datetime.min.time(), tzinfo=timezone.utc)
+
+
+def _punkt_startowy(cfg: Konfiguracja, conn: sqlite3.Connection, srodowisko: str, od_daty: date | None) -> datetime:
+    if od_daty is not None:
+        return datetime.combine(od_daty, datetime.min.time(), tzinfo=timezone.utc)
+    return _punkt_ciaglosci(cfg, conn, srodowisko)
 
 
 def _data_trwalego_zapisu(meta: dict) -> datetime:
@@ -552,6 +557,10 @@ def pull(
     base_url = cfg.ksef_base_url(srodowisko)
 
     start = _punkt_startowy(cfg, conn, srodowisko, od_daty)
+    # Punkt ciągłości idzie w górę tylko wtedy, gdy okno nie zostawia luki. Ręczny start późniejszy
+    # niż zapisany punkt pomija faktury między nimi; przesunięty punkt nie pozwoliłby kolejnym
+    # zwykłym pobraniom ich zobaczyć.
+    przesuwa_punkt = start <= _punkt_ciaglosci(cfg, conn, srodowisko)
     teraz = datetime.now(timezone.utc)
     wynik = WynikPull(srodowisko=srodowisko, okno_od=start, okno_do=teraz)
 
@@ -650,7 +659,8 @@ def pull(
                 nowy_punkt = min(hwm, okno_do)
             if najwczesniejszy_konflikt is not None:
                 nowy_punkt = min(nowy_punkt, najwczesniejszy_konflikt)
-            _zapisz_stan(conn, srodowisko, nowy_punkt)
+            if przesuwa_punkt:
+                _zapisz_stan(conn, srodowisko, nowy_punkt)
 
         sesja, zbiorcze = ksef_zbiorcze.uzupelnij(
             cfg, conn, http=http, base_url=base_url, sesja=sesja,
