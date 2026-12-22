@@ -155,6 +155,17 @@ def zaplac_zakup(
         )
     brutto = Decimal(wiersz[1])
     with operacja(conn, kontekst), transakcja(conn):
+        # Ta sama zapłata zapisana już gotówką liczy się w `zaplaty_zakupu` drugi raz, więc odmowa stoi przed wierszem,
+        # w tej samej transakcji co INSERT (BEGIN IMMEDIATE). Sprawdza tylko drugą tabelę; powtórka we własnej tabeli zostaje bez zmian.
+        gotowka = _gotowka_ta_sama(conn, faktura_zakupu_id, data_zaplaty, kwota_zl)
+        if gotowka is not None:
+            raise NieprawidloweDaneError(
+                f"Zapłata {kwota_zl} zł z {data_zaplaty.isoformat()} za zakup {wiersz[2]} jest już zapisana gotówką bez "
+                f"rachunku, wpis nr {gotowka}. Liczy się raz, więc nic nie zapisano. Jeśli wpis nr {gotowka} jest błędny, "
+                f"usuń go: `podatki vat-kasowy cofnij --rodzaj bez_rachunku --id {gotowka}`. Jeśli to naprawdę druga "
+                f"taka sama rata, cofnij wpis nr {gotowka} tym samym poleceniem i wpisz obie jedną kwotą łączną.",
+                kod="podatki.vat_kasowy_juz_zapisana_gotowka",
+            )
         # Suma i jej sprawdzenie idą w tej samej transakcji co INSERT (BEGIN IMMEDIATE), jak przy sprzedaży.
         zaplacone = sum(
             (kwota for _, kwota in podatki_vat_kasowy.zaplaty_zakupu(conn, faktura_zakupu_id)), Decimal("0")
@@ -178,6 +189,19 @@ def zaplac_zakup(
             encja_id=faktura_zakupu_id,
             dane_po={"data_zaplaty": data_zaplaty.isoformat(), "kwota_brutto": str(kwota_zl)},
         )
+
+
+def _gotowka_ta_sama(conn: sqlite3.Connection, faktura_zakupu_id: int, data: date, kwota: Decimal) -> int | None:
+    """Id wpisu `zaplata_bez_rachunku` z tą samą fakturą, dniem i kwotą, albo `None`. Kwota jest zapisana napisem,
+    więc porównanie idzie liczbowo, a znak wchodzi do porównania: ręczny zwrot z kwotą ujemną nie jest
+    powtórką dodatniej zapłaty."""
+    for zapis_id, kwota_gotowki in conn.execute(
+        "SELECT id, kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ? AND data = ? ORDER BY id",
+        (faktura_zakupu_id, data.isoformat()),
+    ).fetchall():
+        if Decimal(str(kwota_gotowki)) == kwota:
+            return int(zapis_id)
+    return None
 
 
 def _czesci_z_tekstu(tekst: str) -> dict[int, Decimal]:
