@@ -60,7 +60,7 @@ nie obejmuje). Zwykła faktura z przyczyną jest odmawiana kodem `kpir.przyczyna
   liczony w dniu polskim, to ten sam okres, który rejestr VAT bierze do prawa do odliczenia (art. 106na
   ust. 3 ustawy o VAT). Inny miesiąc jest odmawiany kodem `kpir.korekta_poza_miesiacem_otrzymania`.
   Wpis korekty ma rok miesiąca otrzymania, nie rok jej wystawienia. Gdy korektę otrzymano po zakończeniu działalności,
-wchodzi ona do ostatniego miesiąca działalności (art. 22 ust. 7f ustawy o PIT), a inny miesiąc jest odmawiany.
+  wchodzi ona do ostatniego miesiąca działalności (art. 22 ust. 7f ustawy o PIT), a inny miesiąc jest odmawiany.
 - `blad_rachunkowy`: błąd rachunkowy albo oczywista omyłka. Program czyta numer KSeF faktury korygowanej
   z XML korekty i miesiąc z wpisu KPiR tej faktury. Inny miesiąc jest odmawiany kodem
   `kpir.korekta_bledu_poza_miesiacem_pierwotnym`. Odmowa też, gdy faktura pierwotna nie jest w KPiR
