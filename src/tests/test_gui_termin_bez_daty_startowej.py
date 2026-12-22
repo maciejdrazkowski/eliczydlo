@@ -46,8 +46,9 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QDateEdit, QDialogButtonBox
+from PySide6.QtCore import QDate, QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
+from PySide6.QtWidgets import QApplication, QDateEdit, QDialogButtonBox
 
 from eliczydlo.core import config as core_config
 from eliczydlo.gui.dialogi_ksef import (
@@ -90,6 +91,37 @@ def test_pole_daty_startuje_puste_i_zwraca_none(qapp):
     pole.setDate(QDate(ROK, 3, 24))
     assert pole.wybrano() is True
     assert pole.wartosc() == _WYBRANY
+
+
+def test_puste_pole_nie_przesuwa_sie_strzalka_ani_kolkiem(qtbot):
+    """Krok z pustego pola dawał 02.01.1900, czyli `wybrano()` zwracało True, a usługa dostawała datę,
+    której właściciel nie podał. Ani klawisz, ani kółko nie mogą ruszyć pustego pola."""
+    pole = PoleDatyBezWartosciPoczatkowej()
+    qtbot.addWidget(pole)
+
+    qtbot.keyClick(pole, Qt.Key.Key_Up)
+    assert pole.wybrano() is False
+    assert pole.wartosc() is None
+
+    kolko = QWheelEvent(
+        QPointF(3, 3), QPointF(3, 3), QPoint(0, 0), QPoint(0, 120),
+        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase, False,
+    )
+    QApplication.sendEvent(pole, kolko)
+    assert pole.wybrano() is False
+    assert pole.wartosc() is None
+
+
+def test_wybrana_data_dalej_reaguje_na_krok(qtbot):
+    """Blokada dotyczy tylko pustego pola: po wyborze krok nadal zmienia datę."""
+    pole = PoleDatyBezWartosciPoczatkowej()
+    qtbot.addWidget(pole)
+    pole.setDate(QDate(ROK, 3, 24))
+
+    qtbot.keyClick(pole, Qt.Key.Key_Up)
+    assert pole.wybrano() is True
+    assert pole.wartosc() != _WYBRANY
 
 
 # --- dialogi dekretacji ------------------------------------------------
@@ -142,6 +174,42 @@ def test_dialog_dekretacji_zakupu_startuje_bez_terminu(qapp):
     dialog._data_termin.setDate(QDate(ROK, 3, 24))
     assert _ok(dialog)
     assert dialog.termin() == _WYBRANY
+
+
+def test_dialog_dekretacji_zakupu_nie_zgaduje_odliczenia_ani_srodka(qapp):
+    """C105#2. Program nie zgaduje (reguła 5): prawo do odliczenia i środek trwały startują bez wyboru, a każde
+    z tych pól blokuje przycisk osobno, nawet gdy konto i termin są podane. Liczby: dwa pola bez wyboru,
+    przycisk wyłączony; po wyborze samego odliczenia nadal wyłączony; dopiero po obu wybranych włącza się."""
+    wiersz = WierszFakturyZakupu(
+        id=1,
+        nr_ksef="KSEF-1",
+        numer_faktury="FZ 7/2027",
+        sprzedawca_nip="1111111111",
+        sprzedawca_nazwa="Dostawca sp. j.",
+        data_wystawienia=_START.isoformat(),
+        data_trwalego_zapisu=_START.isoformat(),
+        netto=Decimal("1000.00"),
+        vat=Decimal("230.00"),
+        brutto=Decimal("1230.00"),
+        status_walidacji_xsd="ok",
+        status_ksiegowania="niezaksiegowana",
+        status_opis="do zaksięgowania",
+        sciezka_xml="zakup.xml",
+        mozna_zaksiegowac=True,
+    )
+    dialog = ZadekretujFaktureZakupuDialog(wiersz)
+    dialog._pole_konto_kosztu.setText("402")
+    dialog._data_termin.setDate(QDate(ROK, 3, 24))
+
+    assert dialog._combo_odliczenie.currentData() is None
+    assert dialog._combo_srodek_trwaly.currentData() is None
+    assert not _ok(dialog)
+
+    dialog._combo_odliczenie.setCurrentIndex(1)
+    assert not _ok(dialog), "bez środka trwałego przycisk nadal wyłączony"
+
+    dialog._combo_srodek_trwaly.setCurrentIndex(2)
+    assert _ok(dialog)
 
 
 def test_dialog_dokonczenia_dekretacji_startuje_bez_terminu(qapp):

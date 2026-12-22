@@ -255,6 +255,29 @@ def ustaw_dekret(conn: sqlite3.Connection, lista_id: int, dekret_id: int) -> Non
     conn.execute("UPDATE lista_plac SET dekret_id = ? WHERE id = ?", (dekret_id, lista_id))
 
 
+def stan_zatwierdzonych_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, *, lata: tuple[int, int]) -> str:
+    """Id pozycji ZATWIERDZONYCH list tej osoby z wypłatą albo należnością w `lata`, rosnąco, po przecinku.
+
+    Pozycja liczy narastanie (przychód, podstawę, zwolnienie, KUP, 30-krotność) z tych pozycji w chwili dodania.
+    Zatwierdzona pozycja się nie zmienia, więc sam zbiór jej id opisuje stan, na którym liczono. `wstaw_pozycje`
+    zapisuje ten zbiór, a zatwierdzenie porównuje go z obecnym."""
+    wiersze = conn.execute(
+        "SELECT p.id FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.status = 'zatwierdzona' "
+        "AND (substr(l.data_wyplaty, 1, 4) IN (?, ?) OR substr(l.miesiac_naleznosci, 1, 4) IN (?, ?)) "
+        "AND p.umowa_placowa_id IN (SELECT id FROM umowa_placowa WHERE ubezpieczony_id = ?) "
+        "ORDER BY p.id",
+        (str(lata[0]), str(lata[1]), str(lata[0]), str(lata[1]), ubezpieczony_id),
+    ).fetchall()
+    return ",".join(str(w[0]) for w in wiersze)
+
+
+def stan_pozycji(conn: sqlite3.Connection, pozycja_id: int) -> str | None:
+    """Zapisany przy dodaniu stan zatwierdzonych list osoby albo `None` dla pozycji sprzed migracji 0339."""
+    w = conn.execute("SELECT stan_zatwierdzonych FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)).fetchone()
+    return None if w is None else w[0]
+
+
 def wstaw_pozycje(
     conn: sqlite3.Connection,
     *,
@@ -265,6 +288,7 @@ def wstaw_pozycje(
     godziny: Decimal | None,
     dni_przepracowane: int | None,
     podstawa_zaliczki: str,
+    stan_zatwierdzonych: str,
 ) -> int:
     """Zapisuje pozycję z kwotami `place.obliczenia.WynikPozycji` jako słownikiem
     po nazwach z `KWOTY_POZYCJI`. Kod tytułu wstawia dopiero zatwierdzenie.
@@ -277,7 +301,8 @@ def wstaw_pozycje(
     wartosci = [str(kwoty[nazwa]) for nazwa in nazwy]
     kursor = conn.execute(
         f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
-        f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki) VALUES (?, ?, {placeholdery}, ?, ?, ?, ?)",
+        f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki, stan_zatwierdzonych) "
+        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?)",
         (
             lista_plac_id,
             umowa_id,
@@ -286,6 +311,7 @@ def wstaw_pozycje(
             None if godziny is None else f"{godziny:05.2f}",
             dni_przepracowane,
             podstawa_zaliczki,
+            stan_zatwierdzonych,
         ),
     )
     return wymagany_lastrowid(kursor)
@@ -799,6 +825,16 @@ def _z_wiersza_nieobecnosci(w: tuple) -> NieobecnoscListy:
     )
 
 
+def okresy_choroby_wynagrodzenia_umowy(conn: sqlite3.Connection, umowa_id: int) -> list[tuple[date, date]]:
+    """Dni niezdolności opłacone przez płatnika (331) we wszystkich listach umowy. Wchodzą do okresu zasiłkowego
+    tak samo jak zasiłki ZUS (art. 9 ust. 1 ustawy zasiłkowej)."""
+    wiersze = conn.execute(
+        "SELECT okres_od, okres_do FROM nieobecnosc_listy_plac WHERE umowa_placowa_id = ? AND kod_swiadczenia = ? ORDER BY id",
+        (umowa_id, KOD_SWIADCZENIA_CHOROBA),
+    ).fetchall()
+    return [(date.fromisoformat(od), date.fromisoformat(do)) for od, do in wiersze]
+
+
 def nieobecnosci_listy(conn: sqlite3.Connection, lista_id: int) -> list[NieobecnoscListy]:
     wiersze = conn.execute(
         f"SELECT {_KOLUMNY_NIEOBECNOSCI} FROM nieobecnosc_listy_plac WHERE lista_plac_id = ? ORDER BY id",
@@ -1036,9 +1072,10 @@ def aktualizuj_ekwiwalent(
 
 
 def dni_chorobowe_w_roku(conn: sqlite3.Connection, umowa_id: int, rok: int) -> int:
-    """Dni wynagrodzenia za czas choroby, które płatnik wpisał na listach w `rok` dla osoby tej umowy
-    (art. 92 § 1 pkt 1 KP: 33 dni w roku kalendarzowym dla pracownika, nie dla umowy). Sumuje się po ubezpieczonym,
-    więc dni na poprzedniej umowie tej osoby też się liczą. Liczy się wpisy na wszystkich listach, także roboczych."""
+    """Dni wynagrodzenia za czas choroby, które płatnik wpisał na listach w `rok` dla osoby tej umowy, ze
+    WSZYSTKICH jej umów u tego płatnika (art. 92 § 1 pkt 1 KP: limit 33/14 dni jest na pracownika w roku
+    kalendarzowym, nie na umowę). Sumuje się po ubezpieczonym, więc nowa umowa tej samej osoby nie zeruje
+    licznika. Liczy się wpisy na wszystkich listach, także roboczych."""
     w = conn.execute(
         "SELECT COALESCE(SUM(n.liczba_dni), 0) FROM nieobecnosc_listy_plac AS n "
         "JOIN umowa_placowa AS u ON u.id = n.umowa_placowa_id "

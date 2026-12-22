@@ -12,12 +12,14 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import httpx
+import pytest
 
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.worker import petla
 from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -160,6 +162,118 @@ def test_dosylka_przez_kolejke_nadaje_numer_ksef_i_uzupelnia_kolumne_3(
         "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
         faktura_id,
     ) == [(_NR_KSEF,)]
+
+
+def test_przyjeta_faktura_bez_kolumny_3_zostaje_nadrobiona_przy_dosylce(baza_ksiegowa, ustawienia):
+    """C218#1, drugi człon. KSeF przyjął fakturę, ale proces przerwano między zapisem wyniku dosyłki
+    a domknięciem księgi: faktura jest 'przyjeta' z numerem KSeF, a kolumna 3 KPiR pusta. Dosyłka bierze tylko
+    'offline', więc bez nadrabiania taka faktura zostaje bez numeru w księdze. Bieg dosyłki z pustą partią ma ją
+    domknąć. Dane fikcyjne, numer KSeF z zestawu testów."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET status = 'przyjeta', nr_ksef = ? WHERE id = ?", (_NR_KSEF, faktura_id)
+    )
+    baza_ksiegowa.commit()
+    zapytanie = (
+        "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?"
+    )
+    assert wiersze(baza_ksiegowa, zapytanie, faktura_id) == [(None,)]
+
+    uslugi_ksef.dosylka_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    )
+
+    assert wiersze(baza_ksiegowa, zapytanie, faktura_id) == [(_NR_KSEF,)]
+
+
+def _kolejna_faktura_offline(conn, cfg) -> int:
+    """Druga faktura offline w bazie, w ktorej rachunek i remanent juz sa (`_faktura_offline` ich zakłada)."""
+    with httpx.Client(transport=httpx.MockTransport(_biala_lista)) as klient_bl:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            kontekst=kontekst_testowy(),
+            rok=2026,
+            nabywca_nip=_NABYWCA_NIP,
+            tryb="offline",
+            http=klient_bl,
+        )
+    return int(wynik.wystawienie.faktura_id)
+
+
+def test_blad_domkniecia_nie_przerywa_partii_i_wraca_w_wyniku(baza_ksiegowa, ustawienia, monkeypatch):
+    """C218#1. KSeF przyjmuje obie faktury po 1230,00 zl (netto 1000,00 + VAT 230,00). Zapis eksportu po pierwszej
+    rzuca OSError: druga faktura musi zostac wyslana i domknieta, a pierwsza wraca w wyniku z bledem domkniecia,
+    zamiast przerywac partie wyjatkiem. Dane fikcyjne."""
+    pierwsza = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    druga = _kolejna_faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    _podstaw_ksef(monkeypatch)
+    wywolania: list[int] = []
+
+    def eksport_z_bledem_przy_pierwszym(*args, **kwargs):
+        wywolania.append(1)
+        if len(wywolania) == 1:
+            raise OSError("dysk pelny")
+        return []
+
+    monkeypatch.setattr(uslugi_ksef, "eksportuj_po_zmianie", eksport_z_bledem_przy_pierwszym)
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    )
+
+    assert [p.dosylka.faktura_id for p in pozycje] == [pierwsza, druga]
+    assert pozycje[0].blad_domkniecia is not None and "OSError" in pozycje[0].blad_domkniecia
+    assert pozycje[1].blad_domkniecia is None and pozycje[1].uzupelniono_teraz
+    assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", druga) == [("przyjeta",)]
+
+
+def test_wyjatek_wysylki_w_srodku_partii_oddaje_zapisane_pozycje(baza_ksiegowa, ustawienia, monkeypatch):
+    """C218#1. Druga wysylka rzuca blad sieci. Pierwsza faktura jest juz przyjeta i domknieta, wiec wyjatek musi
+    niesc jej pozycje (z kpir_wpis_id), a nie zgubic ja. Dane fikcyjne."""
+    pierwsza = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    _kolejna_faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    _podstaw_ksef(monkeypatch)
+    wyslane: list[int] = []
+
+    def wyslij_druga_pada(*args, **kwargs):
+        wyslane.append(1)
+        if len(wyslane) == 2:
+            raise httpx.ConnectError("brak polaczenia")
+        return _WynikPrzyjety()
+
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", wyslij_druga_pada)
+
+    with pytest.raises(uslugi_ksef.DosylkaPrzerwanaError) as blad:
+        uslugi_ksef.dosylka_i_eksportuj(
+            ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+        )
+
+    assert [p.dosylka.faktura_id for p in blad.value.pozycje] == [pierwsza]
+    assert blad.value.pozycje[0].kpir_wpis_id is not None
+    assert wiersze(baza_ksiegowa, "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_id = ?", pierwsza) == [(_NR_KSEF,)]
+
+
+def test_domkniecie_po_numerze_z_sesji_uzupelnia_kolumne_3(baza_ksiegowa, ustawienia):
+    """C218#3. Wysyłka dała status 'wyslana' bez numeru, a numer dojechał z sesji. Wpis KPiR już istnieje, więc
+    kolumnę 3 uzupełnia dopiero `domknij_ksiegi_po_numerze`, bez ponownej wysyłki. Dane fikcyjne, numer z zestawu testów."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET status = 'wyslana', nr_ksef = ? WHERE id = ?", (_NR_KSEF, faktura_id)
+    )
+    baza_ksiegowa.commit()
+    zapytanie = (
+        "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?"
+    )
+    assert wiersze(baza_ksiegowa, zapytanie, faktura_id) == [(None,)]
+
+    wynik = uslugi_ksef.domknij_ksiegi_po_numerze(
+        ustawienia.cfg, baza_ksiegowa, faktura_id, kontekst=kontekst_testowy()
+    )
+
+    assert wynik.blad is None and wynik.uzupelniono_teraz
+    assert wiersze(baza_ksiegowa, zapytanie, faktura_id) == [(_NR_KSEF,)]
 
 
 @pokrywa_mutacje("zadeklaruj_przypadek_offline")
