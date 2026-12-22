@@ -28,16 +28,16 @@
     <summary>Rezygnacja ze zwolnienia w państwach (art. 113b ust. 10 ustawy o VAT)</summary>
     <p class="przytlumiony">Program liczy dzień skuteczności z daty zgłoszenia: od pierwszego miesiąca następnego kwartału, a gdy zgłoszono w ostatnim miesiącu kwartału, od drugiego. Gdy rezygnujesz ze wszystkich państw, numer EX zostaje dezaktywowany.</p>
     {% call formularz("/sme/rezygnacja", "wynik-rezygnacja", token_rezygnacja, "Zapisz rezygnację") %}
-      {{ pole("panstwa", "Państwa, z których rezygnujesz, po przecinku", podpowiedz="np. DE") }}
-      {{ pole("zlozono", "Dzień zgłoszenia rezygnacji w urzędzie", typ="date") }}
+      {{ pole("panstwa", "Państwa, z których rezygnujesz, po przecinku", podpowiedz="np. DE", prefiks="rez-") }}
+      {{ pole("zlozono", "Dzień zgłoszenia rezygnacji w urzędzie", typ="date", prefiks="rez-") }}
     {% endcall %}
   </details>
   <details class="sekcja"{% if not profil %} open{% endif %}>
     <summary>Wpisz numer EX z decyzji naczelnika urzędu skarbowego</summary>
     {% call formularz("/sme/zwolnienie", "wynik-zwolnienie", token_zwolnienie, "Zapisz numer EX") %}
-      {{ pole("numer_ex", "Numer EX", podpowiedz="PLxxxxEX, np. PL123456EX") }}
-      {{ pole("panstwa", "Państwa UE bez Polski, po przecinku", podpowiedz="np. DE,CZ") }}
-      {{ pole("od", "Obowiązuje od", typ="date") }}
+      {{ pole("numer_ex", "Numer EX", podpowiedz="PLxxxxEX, np. PL123456EX", prefiks="zwo-") }}
+      {{ pole("panstwa", "Państwa UE bez Polski, po przecinku", podpowiedz="np. DE,CZ", prefiks="zwo-") }}
+      {{ pole("od", "Obowiązuje od", typ="date", prefiks="zwo-") }}
     {% endcall %}
   </details>
 </section>
@@ -58,9 +58,9 @@
     <p class="przytlumiony">Kurs roku jest niezmienny, bo wpływa na przeliczone faktury. Dzień kursu to pierwszy dzień roku albo najbliższy, w którym EBC go opublikował.</p>
     {% call formularz("/sme/kurs", "wynik-kurs", token_kurs, "Zapisz kurs") %}
       <input type="hidden" name="rok" value="{{ rok }}">
-      {{ pole("dzien_kursu", "Dzień ogłoszenia kursu", typ="date") }}
-      {{ pole("kurs", "Kurs EUR/PLN EBC", podpowiedz="np. 4,2500", tryb="decimal") }}
-      {{ pole("zrodlo", "Źródło kursu", podpowiedz="np. kurs EBC EUR/PLN z 4.01.2027") }}
+      {{ pole("dzien_kursu", "Dzień ogłoszenia kursu", typ="date", prefiks="kur-") }}
+      {{ pole("kurs", "Kurs EUR/PLN EBC", podpowiedz="np. 4,2500", tryb="decimal", prefiks="kur-") }}
+      {{ pole("zrodlo", "Źródło kursu", podpowiedz="np. kurs EBC EUR/PLN z 4.01.2027", prefiks="kur-") }}
     {% endcall %}
   </details>
   <details class="sekcja">
@@ -68,10 +68,10 @@
     <p class="przytlumiony">Faktury w tej walucie przelicza się na euro tym kursem (art. 113a ust. 8 ustawy o VAT). Bez niego ta jedna faktura nie wchodzi do obrotu SME, a obrót roku pokazuje brak.</p>
     {% call formularz("/sme/kurs-waluty", "wynik-kurs-waluty", token_kurs_waluty, "Zapisz kurs waluty") %}
       <input type="hidden" name="rok" value="{{ rok }}">
-      {{ pole("waluta", "Kod waluty", podpowiedz="np. SEK") }}
-      {{ pole("dzien_kursu", "Dzień ogłoszenia kursu", typ="date") }}
-      {{ pole("kurs", "Kurs EBC waluty za 1 euro", podpowiedz="np. 11,2345", tryb="decimal") }}
-      {{ pole("zrodlo", "Źródło kursu", podpowiedz="np. kurs EBC SEK z 2.01.2027") }}
+      {{ pole("waluta", "Kod waluty", podpowiedz="np. SEK", prefiks="kuw-") }}
+      {{ pole("dzien_kursu", "Dzień ogłoszenia kursu", typ="date", prefiks="kuw-") }}
+      {{ pole("kurs", "Kurs EBC waluty za 1 euro", podpowiedz="np. 11,2345", tryb="decimal", prefiks="kuw-") }}
+      {{ pole("zrodlo", "Źródło kursu", podpowiedz="np. kurs EBC SEK z 2.01.2027", prefiks="kuw-") }}
     {% endcall %}
   </details>
 </section>
@@ -81,11 +81,11 @@
   <p class="przytlumiony">Korekta zapisuje stary i nowy kurs w dzienniku wraz z powodem. Program wskaże faktury tej waluty z roku, które mogły dostać numer ze zwolnieniem przy starym kursie.</p>
   {% call formularz("/sme/kurs-waluty-popraw", "wynik-popraw-kurs-waluty", token_popraw_kurs_waluty, "Popraw kurs waluty") %}
     <input type="hidden" name="rok" value="{{ rok }}">
-    {{ pole("waluta", "Kod waluty", podpowiedz="np. SEK") }}
-    {{ pole("dzien_kursu", "Dzień ogłoszenia kursu", typ="date") }}
-    {{ pole("kurs", "Poprawny kurs EBC waluty za 1 euro", podpowiedz="np. 11,2345", tryb="decimal") }}
-    {{ pole("zrodlo", "Źródło kursu", podpowiedz="np. kurs EBC SEK z 2.01.2027") }}
-    {{ pole("powod", "Powód korekty", podpowiedz="np. literówka w kursie") }}
+    {{ pole("waluta", "Kod waluty", podpowiedz="np. SEK", prefiks="pop-") }}
+    {{ pole("dzien_kursu", "Dzień ogłoszenia kursu", typ="date", prefiks="pop-") }}
+    {{ pole("kurs", "Poprawny kurs EBC waluty za 1 euro", podpowiedz="np. 11,2345", tryb="decimal", prefiks="pop-") }}
+    {{ pole("zrodlo", "Źródło kursu", podpowiedz="np. kurs EBC SEK z 2.01.2027", prefiks="pop-") }}
+    {{ pole("powod", "Powód korekty", podpowiedz="np. literówka w kursie", prefiks="pop-") }}
   {% endcall %}
 </section>
 
@@ -107,7 +107,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_informacja }}">
     <input type="hidden" name="rok" value="{{ rok }}">
-    {{ wybor("kwartal", "Kwartał", kwartaly, radio_do=0, pusta="— wybierz —") }}
+    {{ wybor("kwartal", "Kwartał", kwartaly, radio_do=0, pusta="— wybierz —", prefiks="inf-") }}
     <button type="submit">Pobierz informację kwartalną</button>
   </form>
 </section>
@@ -117,8 +117,8 @@
   <p class="przytlumiony">Program nie wysyła informacji. Gdy złożysz ją w e-Urzędzie Skarbowym, zapisz dzień złożenia: pozycja kwartału znika ze Skrzynki.</p>
   {% call formularz("/sme/zlozenie", "wynik-zlozenie", token_zlozenie, "Odnotuj złożenie") %}
     <input type="hidden" name="rok" value="{{ rok }}">
-    {{ wybor("kwartal", "Kwartał", kwartaly, radio_do=0, pusta="— wybierz —") }}
-    {{ pole("data", "Dzień złożenia", typ="date") }}
+    {{ wybor("kwartal", "Kwartał", kwartaly, radio_do=0, pusta="— wybierz —", prefiks="zlo-") }}
+    {{ pole("data", "Dzień złożenia", typ="date", prefiks="zlo-") }}
   {% endcall %}
 </section>
 {% endblock %}
