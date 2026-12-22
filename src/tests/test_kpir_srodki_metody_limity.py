@@ -55,10 +55,92 @@ def test_samochod_osobowy_741_ma_20_procent_i_jest_rozpoznawany():
     assert not kst_slownik.jest_samochod_osobowy("491")
 
 
-def test_najdluzszy_symbol_wygrywa_z_grupa():
-    # 103 (kioski, 10 %) ma pierwszeństwo przed grupą 10 (budynki, 2,5 %).
-    assert kst_slownik.stawka_z_wykazu("103", DZIEN) == Decimal("0.10")
-    assert kst_slownik.stawka_z_wykazu("110", DZIEN) == Decimal("0.025")
+def test_symbol_bez_wezszego_wiersza_bierze_stawke_grupy():
+    # 101 (budynki przemysłowe) nie ma węższego wiersza: grupa 10 daje 2,5 %.
+    assert kst_slownik.stawka_z_wykazu("101", DZIEN) == Decimal("0.025")
+
+
+@pytest.mark.parametrize(
+    ("kst", "stawka_grupy"),
+    [
+        ("103", "2.5 %"),
+        ("102", "2.5 %"),
+        ("104", "2.5 %"),
+        ("109", "2.5 %"),
+        ("110", "2.5 %"),
+        ("202", "4.5 %"),
+        ("221", "4.5 %"),
+    ],
+)
+def test_wezszy_wiersz_nie_daje_stawki_calemu_rodzajowi(kst, stawka_grupy):
+    # Kioski w 103 (10 %) to nie cały rodzaj 103 (budynki handlowo-usługowe): bez stawki wprost
+    # program odmawia i podaje obie stawki, nie wybiera jednej.
+    with pytest.raises(KpirError) as blad:
+        kst_slownik.stawka_z_wykazu(kst, DZIEN)
+    assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
+    assert "wiersz węższy" in str(blad.value)
+    assert stawka_grupy in str(blad.value)
+
+
+def test_kiosk_103_bez_stawki_odmawia_a_stawka_grupy_daje_odpis_1250(conn: sqlite3.Connection):
+    # Werdykt C055#1: 600 000 zł przy 10 % dawałoby 5 000 zł miesięcznie; przy 2,5 % jest 1 250 zł.
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Budynek handlowo-usługowy", "103", date(2026, 7, 15), Decimal("600000")
+        )
+    assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Budynek handlowo-usługowy",
+        "103",
+        date(2026, 7, 15),
+        Decimal("600000"),
+        stawka_amortyzacji_roczna=Decimal("0.025"),
+    )
+    stawka = conn.execute(
+        "SELECT stawka_amortyzacji_roczna FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+    ).fetchone()[0]
+    assert Decimal(stawka) == Decimal("0.025")
+    assert srodki_trwale.odpis_miesieczny(Decimal("600000"), Decimal("0.025")) == Decimal("1250")
+
+
+@pytest.mark.parametrize("kst", ["802", "669", "211", "291", "548", "2", "325", "561", "644"])
+def test_wiersz_wezszy_albo_niepewny_nie_daje_stawki_calemu_rodzajowi(kst):
+    # Werdykt G-F11-1 (KST-1, KST-2): wiersz węższy oraz wiersz z pewnością „niepewne” nie mogą
+    # dać stawki całemu rodzajowi. Przyjęcie bez stawki pyta użytkownika.
+    with pytest.raises(KpirError) as blad:
+        kst_slownik.stawka_z_wykazu(kst, DZIEN)
+    assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
+
+
+@pytest.mark.parametrize(("kst", "stawka"), [("101", "0.025"), ("121", "0.025"), ("741", "0.20")])
+def test_wiersz_pelny_przypisuje_stawke_bez_pytania(kst, stawka):
+    # Symbol bez wiersza węższego ma jedną stawkę w Wykazie: program przypisuje ją sam.
+    assert kst_slownik.stawka_z_wykazu(kst, DZIEN) == Decimal(stawka)
+
+
+@pytest.mark.parametrize(
+    ("kst", "stawka_skladnika"),
+    [("103", "0.10"), ("103", "0.025"), ("802", "0.25"), ("802", "0.20")],
+)
+def test_zmiana_na_rok_dla_wezszego_liczy_od_stawki_skladnika(kst, stawka_skladnika):
+    # Punkt odniesienia zmiany na rok to stawka zapisana przy składniku, jeśli jest jedną z dwóch
+    # stawek Wykazu dla symbolu: wąskiej albo ogólnej.
+    punkt = kst_slownik.stawka_do_zmiany_na_rok(kst, Decimal(stawka_skladnika), DZIEN)
+    assert punkt == Decimal(stawka_skladnika)
+
+
+def test_zmiana_na_rok_dla_wezszego_odmawia_stawki_spoza_wykazu():
+    with pytest.raises(KpirError) as blad:
+        kst_slownik.stawka_do_zmiany_na_rok("103", Decimal("0.20"), DZIEN)
+    assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
+
+
+def test_zmiana_na_rok_dla_pelnego_symbolu_bierze_stawke_z_wykazu():
+    # Pełny symbol nie ma wiersza węższego: punktem jest stawka z Wykazu, nie stawka składnika.
+    assert kst_slownik.stawka_do_zmiany_na_rok("101", Decimal("0.20"), DZIEN) == Decimal("0.025")
 
 
 def test_symbol_z_dwiema_stawkami_jest_odmowa():
@@ -66,6 +148,104 @@ def test_symbol_z_dwiema_stawkami_jest_odmowa():
     with pytest.raises(KpirError) as blad:
         kst_slownik.stawka_z_wykazu("745", DZIEN)
     assert blad.value.kod == "kpir.kst_niejednoznaczny"
+
+
+def test_pary_pokrywajace_rodzaj_nie_dopuszczaja_stawki_z_wiersza_nadrzednego():
+    # 511: obudowy zmechanizowane 20 % i maszyny górnicze bez obudów 25 % pokrywają cały rodzaj.
+    # 18 % z wiersza 51 do 511 nie dociera, więc komunikat i zbiór nie mogą go zawierać.
+    with pytest.raises(KpirError) as blad:
+        kst_slownik.stawka_z_wykazu("511", DZIEN)
+    assert blad.value.kod == "kpir.kst_niejednoznaczny"
+    assert "20 %" in str(blad.value) and "25 %" in str(blad.value)
+    assert "18 %" not in str(blad.value)
+    with pytest.raises(KpirError) as blad_zmiany:
+        kst_slownik.stawka_do_zmiany_na_rok("511", Decimal("0.18"), DZIEN)
+    assert blad_zmiany.value.kod == "kpir.kst_niejednoznaczny"
+    # Zmiana na rok liczy się od stawki składnika, który ma jedną z dwóch stawek pary (20 % albo 25 %).
+    assert kst_slownik.stawka_do_zmiany_na_rok("511", Decimal("0.20"), DZIEN) == Decimal("0.20")
+    assert kst_slownik.stawka_do_zmiany_na_rok("511", Decimal("0.25"), DZIEN) == Decimal("0.25")
+
+
+@pytest.mark.parametrize(("stawka", "oczekiwana"), [("0.14", "0.14"), ("0.18", "0.18")])
+def test_symbol_z_dwiema_stawkami_zmiana_na_rok_liczy_od_stawki_skladnika(stawka, oczekiwana):
+    # 745: trolejbusy i ciężarówki elektryczne 14 %, pozostałe elektryczne 18 %. Składnik z jedną z
+    # tych stawek (wprowadzony wprost) to punkt zmiany na rok; program nie wybiera stawki za niego.
+    assert kst_slownik.stawka_do_zmiany_na_rok("745", Decimal(stawka), DZIEN) == Decimal(oczekiwana)
+
+
+def test_symbol_z_dwiema_stawkami_zmiana_na_rok_odmawia_stawki_spoza_pary():
+    with pytest.raises(KpirError) as blad:
+        kst_slownik.stawka_do_zmiany_na_rok("745", Decimal("0.10"), DZIEN)
+    assert blad.value.kod == "kpir.kst_niejednoznaczny"
+
+    # 581: wibratory 25 % są węższe; reszta rodzaju to 20 %, a 18 % z wiersza 58 odpada.
+    with pytest.raises(KpirError) as blad_581:
+        kst_slownik.stawka_z_wykazu("581", DZIEN)
+    assert blad_581.value.kod == "kpir.kst_wezszy_wyjatek"
+    assert "20 %" in str(blad_581.value) and "18 %" not in str(blad_581.value)
+    assert kst_slownik.stawka_do_zmiany_na_rok("581", Decimal("0.20"), DZIEN) == Decimal("0.20")
+    assert kst_slownik.stawka_do_zmiany_na_rok("581", Decimal("0.25"), DZIEN) == Decimal("0.25")
+    with pytest.raises(KpirError) as blad_581_18:
+        kst_slownik.stawka_do_zmiany_na_rok("581", Decimal("0.18"), DZIEN)
+    assert blad_581_18.value.kod == "kpir.kst_wezszy_wyjatek"
+
+
+def test_symbol_pod_wierszem_z_wyjatkami_dostaje_jego_stawke():
+    # 470 nie ma własnego wiersza. Rodzaj 47 (14 %) obejmuje go, bo wyjątki 47 mają własne
+    # wiersze, a 470 wśród nich nie ma.
+    assert kst_slownik.stawka_z_wykazu("470", DZIEN) == Decimal("0.14")
+    assert kst_slownik.stawka_do_zmiany_na_rok("470", Decimal("0.14"), DZIEN) == Decimal("0.14")
+    # Sam symbol 2, 46 albo 47 to rodzaj z wyjątkami: bez stawki wprost odmowa.
+    with pytest.raises(KpirError) as blad_47:
+        kst_slownik.stawka_z_wykazu("47", DZIEN)
+    assert blad_47.value.kod == "kpir.kst_wezszy_wyjatek"
+
+
+@pytest.mark.parametrize(("kst", "stawka_wezsza"), [("469", "0.18"), ("475", "0.07"), ("479", "0.18")])
+def test_wyjatek_w_czesci_rodzaju_zostaje_w_rodzaju_ogolnym(kst, stawka_wezsza):
+    # 469 (chłodnice odmulin), 475 (suszarki z półkami obrotowymi poza komorowymi) i 479 (odbieralnice)
+    # są wyłączone z 46 albo 47 tylko w części. Pozostałe aparaty tego symbolu to rodzaj ogólny
+    # 46 albo 47: 14 %. Wiersz węższy i rodzaj ogólny to dwie stawki, więc stawkę podaje się wprost.
+    with pytest.raises(KpirError) as blad:
+        kst_slownik.stawka_z_wykazu(kst, DZIEN)
+    assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
+    assert "14 %" in str(blad.value)
+    assert "10 %" not in str(blad.value)
+    assert kst_slownik.stawka_do_zmiany_na_rok(kst, Decimal("0.14"), DZIEN) == Decimal("0.14")
+    assert kst_slownik.stawka_do_zmiany_na_rok(kst, Decimal(stawka_wezsza), DZIEN) == Decimal(stawka_wezsza)
+    with pytest.raises(KpirError) as blad_10:
+        kst_slownik.stawka_do_zmiany_na_rok(kst, Decimal("0.10"), DZIEN)
+    assert blad_10.value.kod == "kpir.kst_wezszy_wyjatek"
+
+
+def test_wyjatek_w_calosci_dostaje_reszte_z_wiersza_4():
+    # 472 (kolumny nitracyjne) jest w całości wyłączony z 47, więc 14 % z 47 do niego nie należy.
+    # Reszta to wiersz 4: 10 %. Zbiór dopuszczalny: 18 % (472) i 10 % (4).
+    with pytest.raises(KpirError) as blad:
+        kst_slownik.stawka_z_wykazu("472", DZIEN)
+    assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
+    assert "10 %" in str(blad.value) and "14 %" not in str(blad.value)
+    assert kst_slownik.stawka_do_zmiany_na_rok("472", Decimal("0.10"), DZIEN) == Decimal("0.10")
+    assert kst_slownik.stawka_do_zmiany_na_rok("472", Decimal("0.18"), DZIEN) == Decimal("0.18")
+    with pytest.raises(KpirError) as blad_14:
+        kst_slownik.stawka_do_zmiany_na_rok("472", Decimal("0.14"), DZIEN)
+    assert blad_14.value.kod == "kpir.kst_wezszy_wyjatek"
+
+
+@pytest.mark.parametrize(("kst", "stawka"), [("221", "0.045"), ("202", "0.045")])
+def test_wiersz_nadrzedny_2_dopuszcza_4_5_procent_w_zmianie_na_rok(kst, stawka):
+    # Wykaz wyłącza z 2 tylko ogrody i parki, więc 4,5 % obejmuje 202 i 221 jako punkt zmiany.
+    assert kst_slownik.stawka_do_zmiany_na_rok(kst, Decimal(stawka), DZIEN) == Decimal(stawka)
+
+
+def test_803_wezszy_dopuszcza_20_procent_z_wiersza_8_jako_punkt():
+    # Decyzja do potwierdzenia przez właściciela: 803 to wiersz węższy, a 20 % z wiersza 8 jest
+    # dla niego dopuszczalnym punktem (ten sam mechanizm co 103 z 2,5 %). Wiersz 803 zostaje węższy.
+    assert kst_slownik.stawka_do_zmiany_na_rok("803", Decimal("0.14"), DZIEN) == Decimal("0.14")
+    assert kst_slownik.stawka_do_zmiany_na_rok("803", Decimal("0.20"), DZIEN) == Decimal("0.20")
+    with pytest.raises(KpirError) as blad:
+        kst_slownik.stawka_do_zmiany_na_rok("803", Decimal("0.10"), DZIEN)
+    assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
 
 
 def test_symbol_bez_stawki_w_wykazie_jest_odmowa():

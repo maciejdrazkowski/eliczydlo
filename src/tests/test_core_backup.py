@@ -179,6 +179,58 @@ def test_wyslij_do_celow_bez_nazwy_remote_crypt_w_configu_odmawia(cfg, tmp_path,
     assert wywolane == []  # nie doszło nawet do zapytania rclone o remote'y
 
 
+@pytest.mark.parametrize(
+    ("zmiana_celu", "kod"),
+    [
+        ({"sciezka": "dropbox:kopie"}, "backup.cel_poza_remote_crypt"),
+        ({"sciezka": ""}, "backup.cel_poza_remote_crypt"),
+        ({"szyfrowanie_wymagane": False}, "backup.cel_bez_szyfrowania"),
+    ],
+    ids=["remote_spoza_crypt", "sciezka_pusta", "bez_szyfrowania"],
+)
+def test_wyslij_do_celow_cel_bez_remote_crypt_odmawia_przed_rclone(
+    cfg, tmp_path, monkeypatch, zmiana_celu, kod
+):
+    """Remote crypt 'gdrive-crypt' istnieje, a cel wskazuje gdzie indziej: bez tej
+    odmowy kopia szła do `sciezka` niezaszyfrowana, bo sprawdzany był tylko remote.
+    Odmowa pada z configu, zanim wystartuje jakikolwiek proces rclone."""
+    cfg.dane_surowe["backup"]["cele"][0]["aktywny"] = True
+    cfg.dane_surowe["backup"]["cele"][0].update(zmiana_celu)
+
+    wywolania = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: wywolania.append(a) or None)
+
+    with pytest.raises(BackupError) as exc:
+        backup.wyslij_do_celow(cfg, _zrzut_do_wyslania(tmp_path))
+    assert exc.value.kod == kod
+    assert wywolania == []
+
+
+def test_wyslij_do_celow_zly_drugi_cel_nie_zostawia_kopii_w_pierwszym(cfg, tmp_path, monkeypatch):
+    """Wszystkie aktywne cele są sprawdzane przed pierwszą wysyłką, więc odmowa
+    drugiego celu nie zostawia kopii w pierwszym."""
+    cele = cfg.dane_surowe["backup"]["cele"]
+    cele[0]["aktywny"] = True
+    cele.append({**cele[0], "nazwa": "dropbox", "sciezka": "dropbox:kopie"})
+
+    wywolania = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: wywolania.append(a) or None)
+
+    with pytest.raises(BackupError, match="dropbox:kopie"):
+        backup.wyslij_do_celow(cfg, _zrzut_do_wyslania(tmp_path))
+    assert wywolania == []
+
+
+def test_domyslny_config_toml_przechodzi_kontrole_celu():
+    """Domyślna konfiguracja w repo (sciezka pod remote crypt 'gdrive-crypt') jest
+    poprawna: poprawka nie może jej odrzucać."""
+    cfg_repo = config.wczytaj(REPO_ROOT)
+    aktywne = [cel for cel in backup.cele_backupu(cfg_repo) if cel.aktywny]
+    assert aktywne
+    for cel in aktywne:
+        assert backup.odmowa_celu(cfg_repo, cel) is None
+
+
 def test_wyslij_do_celow_rclone_niedostepny_daje_czytelny_blad(cfg, tmp_path, monkeypatch):
     cfg.dane_surowe["backup"]["cele"][0]["aktywny"] = True
 

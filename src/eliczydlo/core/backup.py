@@ -265,6 +265,33 @@ def _upewnij_remote_crypt_gotowy(cfg: Konfiguracja) -> str:
     return remote
 
 
+def odmowa_celu(cfg: Konfiguracja, cel: CelBackupu) -> BackupError | None:
+    """Odmowa dla aktywnego celu, sprawdzana z configu, bez uruchamiania rclone.
+
+    Cel bez `szyfrowanie_wymagane` odpada od razu. Cel, którego `sciezka` nie leży
+    w remote crypt z `rclone_remote_crypt`, też: sam `_upewnij_remote_crypt_gotowy`
+    sprawdza tylko, że remote istnieje, więc bez tej reguły zwykły remote w `sciezka`
+    dostałby niezaszyfrowaną kopię. Brak `rclone_remote_crypt` zostawia `None`,
+    bo wtedy odmawia `_upewnij_remote_crypt_gotowy` z własnym komunikatem."""
+    if not cel.szyfrowanie_wymagane:
+        return BackupError(
+            f"Cel '{cel.nazwa}' nie wymaga szyfrowania — zrzut i pliki z danymi osobowymi "
+            "i finansowymi jadą wyłącznie do celu z szyfrowaniem po stronie klienta "
+            "(remote crypt).",
+            kod="backup.cel_bez_szyfrowania",
+        )
+    remote = _rclone_remote_crypt(cfg)
+    if remote and not cel.sciezka.startswith(f"{remote}:"):
+        return BackupError(
+            f"Cel '{cel.nazwa}' ma sciezka '{cel.sciezka}', a nie zaczyna się od "
+            f"'{remote}:' (rclone_remote_crypt z config.toml [backup]). Wysyłka odmówiona, "
+            "bo kopia poszłaby poza szyfrowany remote. CO ZROBIĆ: ustaw sciezka celu na "
+            f"'{remote}:' albo zmień rclone_remote_crypt, tak żeby wskazywały ten sam remote.",
+            kod="backup.cel_poza_remote_crypt",
+        )
+    return None
+
+
 def _rclone_wyslij_i_zweryfikuj(
     cfg: Konfiguracja,
     lokalny_katalog: Path,
@@ -330,6 +357,8 @@ def wyslij_do_celow(
     Cel z `szyfrowanie_wymagane = true` (domyślne i jedyne obsługiwane
     ustawienie na razie) odmawia wysyłki, dopóki remote rclone typu
     crypt nie jest skonfigurowany — patrz `_upewnij_remote_crypt_gotowy`.
+    Aktywny cel bez szyfrowania albo z `sciezka` spoza remote crypt odmawia
+    jeszcze przed pierwszym wywołaniem rclone (`odmowa_celu`).
 
     Ścieżka zdalna niesie segment podmiotu: `{cel}/{NIP}/db` i
     `{cel}/{NIP}/eksport`. Wariant „osobny remote crypt
@@ -343,9 +372,15 @@ def wyslij_do_celow(
     eksport = katalog_eksportu or cfg.sciezka("eksport")
     wyslane: list[str] = []
 
-    for cel in cele_backupu(cfg):
-        if not cel.aktywny:
-            continue
+    aktywne = [cel for cel in cele_backupu(cfg) if cel.aktywny]
+    # Wszystkie aktywne cele sprawdzone PRZED pierwszą wysyłką: odmowa dla drugiego
+    # celu nie może zostawić kopii w pierwszym.
+    for cel in aktywne:
+        odmowa = odmowa_celu(cfg, cel)
+        if odmowa is not None:
+            raise odmowa
+
+    for cel in aktywne:
         if cel.szyfrowanie_wymagane:
             _upewnij_remote_crypt_gotowy(cfg)
 

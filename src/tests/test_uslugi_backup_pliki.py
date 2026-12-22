@@ -155,6 +155,24 @@ def test_cel_bez_szyfrowania_odmawia_bez_rclone(repo, monkeypatch):
     assert "szyfrowania" in _dziennik(repo, "backup_pliki.nieudana")[0]["dane_po"]
 
 
+def test_cel_spoza_remote_crypt_odmawia_bez_rclone(repo, monkeypatch):
+    """Remote crypt 'gdrive-crypt' jest w configu, ale `sciezka` celu wskazuje inny
+    remote: pliki z 20_BIEZACE nie mogą pójść tam niezaszyfrowane."""
+    wywolania: list[list[str]] = []
+    monkeypatch.setattr(subprocess, "run", _falszywe_rclone(wywolania))
+    _config(repo)
+    konfig = repo / "config.toml"
+    konfig.write_text(
+        konfig.read_text(encoding="utf-8").replace('sciezka = "gdrive-crypt:"', 'sciezka = "dropbox:kopie"'),
+        encoding="utf-8",
+    )
+
+    assert _uruchom(repo, "backup", "pliki") == 1
+
+    assert wywolania == []
+    assert "dropbox:kopie" in _dziennik(repo, "backup_pliki.nieudana")[0]["dane_po"]
+
+
 def test_brak_klucza_biezace_to_odmowa(repo, monkeypatch, capsys):
     wywolania: list[list[str]] = []
     monkeypatch.setattr(subprocess, "run", _falszywe_rclone(wywolania))

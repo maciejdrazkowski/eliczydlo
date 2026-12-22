@@ -259,8 +259,10 @@ def test_intensywne_granica_1_4_dla_grupy_4(conn, cfg_jdg):
 
 
 def test_stawka_skladnika_spoza_wykazu_blokuje_zmiane(conn, cfg_jdg):
-    # Stawka indywidualna (0,20 przy Wykazie 0,14) nie jest stawką, którą art. 22i ust. 2–5 zmienia.
-    srodek_id = _maszyna(conn, stawka="0.20")
+    # Stawka indywidualna (0,40 przy Wykazie 0,30 dla 491, czyli 487) nie jest stawką, którą art. 22i
+    # ust. 2–5 zmienia. Symbolu 803 nie używamy: wiersz 803 jest węższy, więc 20 % z wiersza 8 jest
+    # dla niego dopuszczalnym punktem (test_kpir_srodki_metody_limity pilnuje tej reguły).
+    srodek_id = _maszyna(conn, stawka="0.40", kst="491")
     with pytest.raises(PodatkiError) as blad:
         _zmien(cfg_jdg, conn, srodek_id, 2027, "0.25", podstawa="szybki_postep")
     assert blad.value.kod == "podatki.zmiana_stawki_nie_z_wykazu"
@@ -314,6 +316,29 @@ def test_spolka_bez_okresu_obrotowego_za_rok_jest_odmowa(conn, cfg_spolka):
     with pytest.raises(PodatkiError) as blad:
         _zmien(cfg_spolka, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep")
     assert blad.value.kod == "podatki.zmiana_stawki_brak_okresu"
+
+
+# --- symbol węższy niż rodzaj: punkt odniesienia to stawka składnika (obie stawki Wykazu) ---
+
+
+@pytest.mark.parametrize(
+    ("kst", "stawka_skladnika"),
+    [("103", "0.10"), ("103", "0.025"), ("101", "0.025")],
+)
+def test_obnizenie_na_2027_wezszy_i_pelny_symbol(conn, cfg_jdg, kst, stawka_skladnika):
+    # 103 (kiosk, 10 %) i 103 z 2,5 % to dwa punkty odniesienia tego samego symbolu; 101 jest
+    # pełnym symbolem i startuje z Wykazu. Obniżenie do 2 % daje 100 000 × 2 % = 2 000,00 zł.
+    srodek_id = _maszyna(conn, stawka=stawka_skladnika, kst=kst)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.02")
+    assert sum(k for _, k in _plan_roku(conn, srodek_id, 2027)) == Decimal("2000.00")
+
+
+def test_zmiana_na_rok_wezszego_ze_stawka_spoza_wykazu_odmawia(conn, cfg_jdg):
+    srodek_id = _maszyna(conn, stawka="0.20", kst="103")
+    with pytest.raises(KpirError) as blad:
+        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.02")
+    assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_stawka_roku").fetchone()[0] == 0
 
 
 # --- reguły zmiany bez bazy (plan liniowy i walidator) ---

@@ -9444,8 +9444,9 @@ def pobierz_stan_kopii_lokalny(
     """Stan kopii dla STRONY: jak `pobierz_stan_kopii`, ale bez uruchamiania
     `rclone listremotes` (proces strony nie wykonuje programów z configu;
     gotowość szyfrowania celu sprawdza worker przy wysyłce). `crypt_gotowy`
-    i `powod_blokady_wysylki` są tu więc NIEZBADANE i nie wolno ich pokazywać
-    jako werdyktu."""
+    i `powod_blokady_wysylki` są tu węc NIEZBADANE co do remote'u i nie wolno ich pokazywać
+    jako werdyktu. Odmowa z configu (cel bez szyfrowania, `sciezka` spoza remote crypt)
+    jest w `powod_blokady_wysylki` i jest zbadana."""
     return uslugi_backup.stan_kopii(cfg, conn, sprawdz_crypt=lambda _cfg: "")
 
 

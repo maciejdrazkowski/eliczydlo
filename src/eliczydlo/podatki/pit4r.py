@@ -19,8 +19,9 @@ Wiersze formularza, numerowane tak jak pola XSD (`P_n`):
   P_134–P_145. Liczy je `uslugi.place` ze stawki z rejestru reguł i podaje w polu
   `wynagrodzenie_platnika`;
 - wiersz 12, podatek do przekazania: P_146–P_157 (wymagane przez schemat przy każdym
-  miesiącu), równy wierszowi 10 minus wierszowi 11 (adnotacja schematu przy P_146), a w części E
-  P_171–P_182 (grosze, bez pomniejszeń z części D);
+  miesiącu), równy wierszowi 10 minus wierszowi 11 (adnotacja schematu przy P_146); część E
+  P_171–P_182 w groszach to ta sama kwota co wiersz 12, bez pomniejszeń z części D, której
+  program nie wypełnia;
 - P_158, pomniejszenie zaliczek z art. 26eb: wartość 2 (nie). Program tej ulgi nie stosuje.
 """
 
@@ -119,7 +120,7 @@ def wiersze_formularza(miesiace: Sequence[MiesiacPit4R]) -> dict[int, str]:
 
     Suma wierszy 1–4 to pracownicy plus zlecenia i zarząd. Wiersz 10 równa się sumie, bo
     wiersze 6–9 są zerowe. Wiersz 12 to wiersz 10 pomniejszony o wiersz 11 za ten sam miesiąc.
-    Część E jest w groszach (`TKwota2`)."""
+    Część E to wiersz 12 w groszach (`TKwota2`), bez części D, której program nie wypełnia."""
     if len(miesiace) != MIESIECY:
         raise PodatkiError(
             f"PIT-4R wymaga 12 miesięcy, podano {len(miesiace)}.", kod="podatki.pit4r_miesiace"
@@ -134,7 +135,7 @@ def wiersze_formularza(miesiace: Sequence[MiesiacPit4R]) -> dict[int, str]:
         pola[_pole_wiersza_10(numer)] = str(suma)
         pola[_pole_wynagrodzenia(numer)] = str(miesiac.wynagrodzenie_platnika)
         pola[_pole_wiersza_12(numer)] = str(suma - miesiac.wynagrodzenie_platnika)
-        pola[_pole_czesci_e(numer)] = f"{suma:.2f}"
+        pola[_pole_czesci_e(numer)] = f"{suma - miesiac.wynagrodzenie_platnika:.2f}"
     pola[158] = "2"
     return pola
 

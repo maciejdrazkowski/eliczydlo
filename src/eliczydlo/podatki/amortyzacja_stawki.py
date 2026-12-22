@@ -242,8 +242,9 @@ def sprawdz_zmiane(
 ) -> None:
     """Odmawia zmiany, która nie mieści się w art. 22i ust. 2–5 i ust. 9.
 
-    `stawka_wykazu` to stawka z Wykazu dla KST na 1 stycznia roku; to ona jest punktem
-    odniesienia podwyższenia i obniżenia. `stawka_skladnika` to stawka zapisana przy
+    `stawka_wykazu` to punkt odniesienia podwyższenia i obniżenia: stawka z Wykazu dla KST
+    na 1 stycznia roku, a dla wiersza węższego niż rodzaj stawka składnika, jeśli jest jedną ze
+    stawek Wykazu dla tego symbolu (`kst_slownik.stawka_do_zmiany_na_rok`). `stawka_skladnika` to stawka zapisana przy
     składniku: musi być równa stawce z Wykazu, bo inaczej składnik nie ma stawki,
     którą ustawa pozwala zmieniać (stawka indywidualna, art. 22j, albo WNiP, art. 22m).
     Rok sprawdza `sprawdz_rok`.

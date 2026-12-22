@@ -87,6 +87,10 @@ Odpowiedzi w kreatorze:
 Po tym `rclone listremotes` pokaże `gdrive-crypt:` obok `gdrive:` i program przestanie odmawiać
 wysyłki.
 
+Aktywny cel musi mieć `szyfrowanie_wymagane = true` i `sciezka` zaczynającą się od nazwy z
+`rclone_remote_crypt` (np. `sciezka = "gdrive-crypt:"`). Cel bez szyfrowania albo wskazujący
+inny remote program odrzuca przed uruchomieniem rclone, także gdy sam remote crypt istnieje.
+
 ### ⚠️ Utrata hasła crypt = utrata wszystkich backupów
 
 Hasło crypt istnieje wyłącznie w `rclone.conf` (obscured, nie plaintext, ale odwracalne przez

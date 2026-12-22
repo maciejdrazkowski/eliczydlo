@@ -317,9 +317,19 @@ def stan_kopii(
     """Stan kopii zapasowych do kafli i tabeli ekranu „Backup" — czysty
     odczyt, nic nie mutuje."""
     cele = tuple(core_backup.cele_backupu(cfg))
-    wymaga_szyfrowania = any(c.aktywny and c.szyfrowanie_wymagane for c in cele)
     pytanie = sprawdz_crypt if sprawdz_crypt is not None else _sprawdz_crypt_domyslnie
-    powod_blokady = pytanie(cfg) if wymaga_szyfrowania else ""
+    # Cel, który wysyłka by odrzuciła, musi być blokadą także na ekranie statusu,
+    # inaczej status pokazywałby gotowość, której wysyłka nie dotrzyma.
+    powod_blokady = next(
+        (
+            str(odmowa)
+            for odmowa in (core_backup.odmowa_celu(cfg, c) for c in cele if c.aktywny)
+            if odmowa is not None
+        ),
+        "",
+    )
+    if not powod_blokady and any(c.aktywny and c.szyfrowanie_wymagane for c in cele):
+        powod_blokady = pytanie(cfg)
 
     return StanKopii(
         zrzuty=lista_zrzutow(cfg),
@@ -706,13 +716,9 @@ def _odmowa_wysylki_plikow(cfg: Konfiguracja) -> BackupError | None:
             kod="backup.brak_aktywnego_celu",
         )
     for cel in aktywne:
-        if not cel.szyfrowanie_wymagane:
-            return BackupError(
-                f"Cel '{cel.nazwa}' nie wymaga szyfrowania — pliki z "
-                "20_BIEZACE (dane osobowe i finansowe) jadą wyłącznie do "
-                "celu z szyfrowaniem po stronie klienta (remote crypt).",
-                kod="backup.cel_bez_szyfrowania",
-            )
+        odmowa = core_backup.odmowa_celu(cfg, cel)
+        if odmowa is not None:
+            return odmowa
     return None
 
 
