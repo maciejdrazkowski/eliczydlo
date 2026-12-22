@@ -56,7 +56,7 @@ def cfg(tmp_path: Path) -> Konfiguracja:
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa", "forma_prawna": "jdg"},
             "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
             "sciezki": {"biezace": "biezace", "eksport": "eksport"},
             "zus": {"rachunek_skladkowy": NRS_TESTOWY},
