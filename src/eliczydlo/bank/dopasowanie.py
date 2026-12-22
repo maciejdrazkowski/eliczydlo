@@ -67,6 +67,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kpir import roznice_kursowe
+from eliczydlo.kursy import nbp
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
@@ -164,10 +165,21 @@ def _faktura_z_korekta(conn: sqlite3.Connection, faktura_id: int) -> list[sqlite
         f"SELECT id, numer, brutto FROM faktura_sprzedazy "
         f"WHERE (id = ? OR koryguje_fakture_id = ?) AND status IN ({placeholders}) "
         f"AND id NOT IN (SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE faktura_sprzedazy_id IS NOT NULL) "
+        f"AND id NOT IN (SELECT faktura_sprzedazy_id FROM wyciag_pozycja_przypisanie) "
         f"ORDER BY koryguje_fakture_id IS NOT NULL, id",
         (podstawowa_id, podstawowa_id, *_STATUSY_FAKTURY_WYSTAWIONEJ),
     ).fetchall()
     return grupa if len(grupa) > 1 else []
+
+
+def _pozycja_oplacajaca(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> int | None:
+    """Id pozycji wyciągu, która opłaca fakturę sprzedaży: przypisaniem albo przydziałem rozdzielonej wpłaty."""
+    wiersz = conn.execute(
+        "SELECT id FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ? "
+        "UNION ALL SELECT pozycja_id FROM wyciag_pozycja_przypisanie WHERE faktura_sprzedazy_id = ? LIMIT 1",
+        (faktura_sprzedazy_id, faktura_sprzedazy_id),
+    ).fetchone()
+    return None if wiersz is None else int(wiersz[0])
 
 
 def _podpowiedz_z_numeru(
@@ -197,14 +209,12 @@ def _podpowiedz_z_numeru(
         ).fetchone()
         if wiersz is None:
             continue
-        juz_przypisana = conn.execute(
-            "SELECT id FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ?", (wiersz["id"],)
-        ).fetchone()
+        juz_przypisana = _pozycja_oplacajaca(conn, wiersz["id"])
         grupa = _faktura_z_korekta(conn, wiersz["id"])
         if juz_przypisana is not None:
             powod = (
                 f"numer {numer} znaleziony w opisie, ale ta faktura jest już przypisana "
-                f"do innej pozycji wyciągu (id={juz_przypisana['id']}) — możliwa podwójna zapłata"
+                f"do innej pozycji wyciągu (id={juz_przypisana}) — możliwa podwójna zapłata"
             )
         elif grupa and _zaokr(sum((_dec(g["brutto"]) for g in grupa), Decimal("0"))) == _zaokr(kwota_abs):
             # Jedna wpłata za fakturę i jej korektę. Pozycja wyciągu
@@ -242,7 +252,8 @@ def _dopasuj_sprzedaz(
     kandydaci_kwota = conn.execute(
         f"SELECT id, numer, brutto FROM faktura_sprzedazy "
         f"WHERE status IN ({placeholders}) AND brutto = ? AND waluta = ? "
-        f"AND id NOT IN (SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE faktura_sprzedazy_id IS NOT NULL)",
+        f"AND id NOT IN (SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE faktura_sprzedazy_id IS NOT NULL) "
+        f"AND id NOT IN (SELECT faktura_sprzedazy_id FROM wyciag_pozycja_przypisanie)",
         (*_STATUSY_FAKTURY_WYSTAWIONEJ, str(_zaokr(kwota_abs)), waluta),
     ).fetchall()
 
@@ -274,10 +285,7 @@ def _dopasuj_sprzedaz(
     if numery_w_opisie:
         z_numeru = _podpowiedz_z_numeru(conn, kwota_abs, numery_w_opisie, waluta)
         if z_numeru is not None:
-            przypisana = conn.execute(
-                "SELECT 1 FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ?", (z_numeru.faktura_id,)
-            ).fetchone()
-            if przypisana is None or not kandydaci_kwota:
+            if _pozycja_oplacajaca(conn, z_numeru.faktura_id) is None or not kandydaci_kwota:
                 return z_numeru
             # Faktura z tytułu jest już opłacona, a czeka inna o tej samej kwocie (stały abonament z tytułem
             # z poprzedniego miesiąca): kandydatem jest ta czekająca, a ostrzeżenie idzie do powodu.
@@ -828,6 +836,10 @@ def _wiersze_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None
         "faktura_zakupu_id IS NULL",
         "id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_bez_dopasowania)",
         "id NOT IN (SELECT pozycja_id FROM bank_propozycja_decyzja)",
+        "id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie)",
+        # Ruch zaliczki zablokowuje pozycję tylko, dopóki jego dekret jest czynny: storno zwalnia wpłatę.
+        "id NOT IN (SELECT z.pozycja_id FROM zaliczka_ruch_wyciagu AS z JOIN dekret AS d ON d.id = z.dekret_id "
+        "WHERE d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL)",
     ]
     parametry: list[object] = []
     if okres is not None:
@@ -908,6 +920,13 @@ def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) 
                     pewnosc="niepewne",
                     powod=f"{kandydat.powod}; faktura podlega MPP, a opis wyciągu nie mówi, jak zapłacono",
                 )
+            if kandydat is not None and kandydat.pewnosc == "pewne" and _para_cofnieta(conn, p["id"], kandydat):
+                # Właściciel cofnął tę parę: zostaje do przejrzenia, a nie wraca sama jako pewna.
+                kandydat = replace(
+                    kandydat,
+                    pewnosc="niepewne",
+                    powod=f"{kandydat.powod}; ta para była cofnięta, zatwierdź ją ręcznie",
+                )
             if (
                 kandydat is not None
                 and kandydat.pewnosc == "pewne"
@@ -976,6 +995,32 @@ def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) 
     return RaportDopasowania(dopasowane_automatycznie=tuple(dopasowane), do_przejrzenia=tuple(do_przejrzenia))
 
 
+def sprawdz_niezajeta(conn: sqlite3.Connection, pozycja_id: int) -> None:
+    """Pozycja, której kwota już poszła gdzie indziej, nie jest do rozstrzygnięcia. Dotyczy to rozdzielonej
+    wpłaty (`rozdziel_wplate`, przydziały w `wyciag_pozycja_przypisanie`) i pozycji zaksięgowanej jako ruch zaliczki
+    (`zaliczka_ruch_wyciagu`). Oba przypadki mają FK na pozycji równe NULL, więc sama kolumna faktury tego nie pokazuje.
+    Każda droga rozstrzygnięcia (zatwierdzenie, brak dopasowania, propozycja wpisu, ponowny rozdział) odmawia tu,
+    zanim cokolwiek zapisze, inaczej ta sama wpłata pokrywałaby kilka pozycji naraz."""
+    if conn.execute(
+        "SELECT 1 FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ? LIMIT 1", (pozycja_id,)
+    ).fetchone() is not None:
+        raise BankError(
+            f"Pozycja wyciągu id={pozycja_id} jest rozdzielona na faktury. Najpierw cofnij rozdział poleceniem "
+            f"`bank cofnij-przypisanie --pozycja {pozycja_id}`, a potem rozstrzygnij pozycję od nowa.",
+            kod="bank.pozycja_juz_rozstrzygnieta",
+        )
+    if conn.execute(
+        "SELECT 1 FROM zaliczka_ruch_wyciagu AS z JOIN dekret AS d ON d.id = z.dekret_id "
+        "WHERE z.pozycja_id = ? AND d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL LIMIT 1",
+        (pozycja_id,),
+    ).fetchone() is not None:
+        raise BankError(
+            f"Pozycja wyciągu id={pozycja_id} jest już zaksięgowana jako ruch zaliczki w księgach. Nie rozstrzyga się jej "
+            "drugi raz; najpierw cofnij zapis zaliczki w księgach (storno).",
+            kod="bank.pozycja_juz_rozstrzygnieta",
+        )
+
+
 def _pobierz_pozycje_do_rozstrzygniecia(conn: sqlite3.Connection, pozycja_id: int) -> sqlite3.Row:
     """Wspólna walidacja `zatwierdz_dopasowanie`/`oznacz_bez_dopasowania`
     pozycja musi istnieć I musi być NADAL do przejrzenia
@@ -1004,6 +1049,7 @@ def _pobierz_pozycje_do_rozstrzygniecia(conn: sqlite3.Connection, pozycja_id: in
             f"Pozycja wyciągu id={pozycja_id} ma już zapisane rozstrzygnięcie „brak dopasowania”.",
             kod="bank.pozycja_juz_rozstrzygnieta",
         )
+    sprawdz_niezajeta(conn, pozycja_id)
     z_propozycja = conn.execute(
         "SELECT 1 FROM bank_propozycja_decyzja WHERE pozycja_id = ?", (pozycja_id,)
     ).fetchone()
@@ -1136,39 +1182,64 @@ def _sprawdz_fakture_dopasowania(
         f"SELECT id FROM wyciag_pozycja WHERE {kolumna} = ? AND id <> ? LIMIT 1",
         (faktura_id, pozycja_id),
     ).fetchone()
-    if faktura["waluta"] == "PLN" and oplacona is not None:
+    if oplacona is None and typ == "sprzedaz":
+        # Wpłata rozdzielona (`rozdziel_wplate`) też opłaca fakturę; zakup takich przydziałów nie ma.
+        oplacona = conn.execute(
+            "SELECT pozycja_id AS id FROM wyciag_pozycja_przypisanie WHERE faktura_sprzedazy_id = ? AND pozycja_id <> ? LIMIT 1",
+            (faktura_id, pozycja_id),
+        ).fetchone()
+    if faktura["waluta"] == "PLN":
         # Wpłata częściowa jest modelowana: rozrachunki odejmują każdą płatność od należności.
-        # Odmowa jest tam, gdzie reszty już nie ma, albo płatność by ją przekroczyła.
-        reszta = _reszta_przed_platnoscia(conn, typ, faktura_id)
-        if reszta is None:
+        # Odmowa jest tam, gdzie reszty już nie ma (faktura opłacona), albo płatność by ją przekroczyła. Nadpłatę
+        # odmawia też pierwsza płatność, bo reszta liczy wpłaty z wyciągu, przydziały i zapłaty ręczne. Brak reszty bez
+        # wcześniejszej płatności nie odmawia tu: zapłata ręczna VAT kasowego ma własny komunikat o przekroczeniu brutto.
+        # Korekty liczy się do daty waluty tej pozycji: korekta wystawiona później nie pomniejsza jeszcze należności.
+        data_waluty = date.fromisoformat(
+            str(conn.execute("SELECT data_waluty FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0])
+        )
+        reszta = _reszta_przed_platnoscia(conn, typ, faktura_id, data_waluty)
+        if reszta is None and oplacona is not None:
             raise BankError(
                 f"Faktura {faktura['numer']} w złotych jest już opłacona (pozycja wyciągu id={oplacona[0]}). "
                 "Przypisanie nie zostało zapisane.",
                 kod="bank.faktura_juz_oplacona",
             )
-        if abs(kwota) > reszta:  # `reszta` jest dodatnia, patrz `_reszta_przed_platnoscia`
+        if reszta is not None and abs(kwota) > abs(reszta):
             raise BankError(
-                f"Płatność {abs(kwota)} zł przekracza resztę do zapłaty {reszta} zł za fakturę {faktura['numer']}. "
+                f"Płatność {abs(kwota)} zł przekracza resztę do zapłaty {abs(reszta)} zł za fakturę {faktura['numer']}. "
                 "Przypisanie nie zostało zapisane.",
                 kod="bank.nadplata_faktury",
             )
 
 
-def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int) -> Decimal | None:
+def _suma_kwot(conn: sqlite3.Connection, sql: str, faktura_id: int) -> Decimal:
+    """Suma kolumny kwot (Decimal jako TEXT) z zapytania po jednej fakturze. Pusta suma to zero."""
+    return sum((_dec(wiersz[0]) for wiersz in conn.execute(sql, (faktura_id,)).fetchall()), Decimal("0"))
+
+
+def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int, data_waluty: date) -> Decimal | None:
     """Reszta do zapłaty za fakturę w złotych przed nową płatnością, albo `None`, gdy nic nie zostało.
-    Sprzedaż liczy `rozrachunki.reszta_do_zaplaty` (z korektami). Zakup odejmuje wpłaty od brutto."""
+    Pomniejszają ją wszystkie wcześniejsze zapłaty: wpłaty z wyciągu, przydziały rozdzielonej wpłaty oraz zapłaty
+    ręczne (ewidencja VAT kasowego, a przy zakupie także zapłata bez rachunku). Sprzedaż liczy
+    `rozrachunki.reszta_do_zaplaty` (z korektami), zakup odejmuje od brutto."""
     if typ == "sprzedaz":
         from eliczydlo.bank import rozrachunki  # lokalnie: rozrachunki importuje ten moduł
 
         wiersz = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
-        reszta = rozrachunki.reszta_do_zaplaty(conn, wiersz)
-        # Korekta z ujemnym brutto ma resztę ujemną (zwrot do zapłaty): porównuje się wielkości bez znaku.
-        return None if reszta is None else abs(reszta)
+        reszta_sprzedazy, _uwaga = rozrachunki.reszta_do_zaplaty(conn, wiersz, korekty_do=data_waluty)
+        if reszta_sprzedazy is None:
+            return None
+        reczne = _suma_kwot(conn, "SELECT kwota_brutto FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?", faktura_id)
+        # Korekta zmniejszająca ma ujemną należność, więc jej reszta też jest ujemna: zerem jest tylko zapłacona.
+        reszta = reszta_sprzedazy - reczne
+        return reszta if reszta != 0 else None
     # Kwota wiersza, a nie stan bieżący: korekta RR po zapłacie zmienia resztę dopiero przez wiersz VATRRK.
     # Korekta zakupu ma brutto ujemne, więc wielkości porównuje się bez znaku, tak jak przy sprzedaży.
     brutto = abs(rv_model.kwota_wiersza_zakupu(conn, faktura_id))
     wplacone = conn.execute("SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_id,)).fetchall()
-    reszta = brutto - sum((abs(_dec(w["kwota"])) for w in wplacone), Decimal("0"))
+    reczne = _suma_kwot(conn, "SELECT kwota_brutto FROM vat_kasowy_zaplata_zakup WHERE faktura_zakupu_id = ?", faktura_id)
+    reczne += _suma_kwot(conn, "SELECT kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", faktura_id)
+    reszta = brutto - reczne - sum((abs(_dec(w["kwota"])) for w in wplacone), Decimal("0"))
     return reszta if reszta > 0 else None
 
 
@@ -1183,7 +1254,7 @@ def zatwierdz_dopasowanie(
     kwota_waluty: Decimal | None = None,
     roznica_w_kpir: bool = True,
     data_zlecenia: date | None = None,
-) -> None:
+) -> tuple[str, ...]:
     """Pierwsza z dwóch czynności rozstrzygnięcia NIEPEWNEJ pozycji
     właściciel
     wskazuje KONKRETNEGO kandydata. Niekoniecznie tego samego, którego
@@ -1211,8 +1282,40 @@ def zatwierdz_dopasowanie(
     if typ not in ("sprzedaz", "zakup"):
         raise ValueError(f"typ musi być 'sprzedaz' albo 'zakup', dostano {typ!r}")
 
+    # Kurs NBP idzie przez sieć, więc pobiera się go PRZED `BEGIN IMMEDIATE` (jak w `uslugi.kursy.pobierz_kurs_nbp`):
+    # blokada pisarza nie może czekać na NBP. Odczyt pozycji tu jest tylko do wyboru kursu; w transakcji
+    # wszystko jest sprawdzane ponownie.
+    wynik_nbp: nbp.WynikKursu | None = None
+    if roznica_w_kpir:
+        wiersz_pozycji = conn.execute(
+            "SELECT data_waluty, rachunek_wlasny FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+        ).fetchone()
+        if wiersz_pozycji is not None:
+            wynik_nbp = roznice_kursowe.kurs_nbp_do_zaplaty(
+                conn,
+                typ=typ,
+                faktura_id=faktura_id,
+                data_platnosci=date.fromisoformat(str(wiersz_pozycji[0])),
+                waluta_rachunku=waluta_wyciagu(conn, wiersz_pozycji[1]),
+            )
+
     with transakcja(conn):
         pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
+        # Wypłata z rachunku walutowego zjada środki własne w tej walucie, a ich różnicy program nie liczy (C038#9).
+        ostrzezenia: list[str] = []
+        waluta_rachunku_pozycji = waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
+        if _dec(pozycja["kwota"]) < 0 and waluta_rachunku_pozycji not in (None, "PLN"):
+            # Podstawa zależy od ksiąg: KPiR liczy się wg PIT, księgi handlowe wg CIT (art. 15a), jak w `roznica_w_kpir`.
+            podstawa = (
+                "art. 24c ust. 3 pkt 3 oraz ust. 2 pkt 3 ustawy o PIT"
+                if roznica_w_kpir
+                else "art. 15a ust. 3 pkt 3 oraz ust. 2 pkt 3 ustawy o CIT"
+            )
+            ostrzezenia.append(
+                f"Wypłata z rachunku w walucie {waluta_rachunku_pozycji} zmniejsza środki własne w tej walucie. "
+                f"Program nie liczy różnicy kursowej od tych środków ({podstawa}); "
+                "tę różnicę rozlicz poza programem."
+            )
         _sprawdz_fakture_dopasowania(
             conn,
             typ,
@@ -1273,6 +1376,7 @@ def zatwierdz_dopasowanie(
                 waluta_rachunku=waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
                 kurs_platnosci=kurs_platnosci,
                 kwota_waluty=kwota_waluty,
+                wynik_nbp=wynik_nbp,
             )
         elif kurs_platnosci is not None or kwota_waluty is not None:
             raise BankError(
@@ -1292,6 +1396,219 @@ def zatwierdz_dopasowanie(
                 "recznie": True,
                 "zaplata_mpp": znacznik_mpp,
                 "data_zlecenia": None if data_zlecenia is None else data_zlecenia.isoformat(),
+            },
+        )
+    return tuple(ostrzezenia)
+
+
+def _zapamietaj_cofnieta_pare(conn: sqlite3.Connection, pozycja_id: int, typ: str, faktura_id: int) -> None:
+    conn.execute(
+        "INSERT OR IGNORE INTO wyciag_pozycja_cofnieta_para (pozycja_id, typ, faktura_id) VALUES (?, ?, ?)",
+        (pozycja_id, typ, faktura_id),
+    )
+
+
+def _para_cofnieta(conn: sqlite3.Connection, pozycja_id: int, kandydat: Kandydat) -> bool:
+    """Czy właściciel cofnął już tę parę pozycja-faktura. Automat takiej pary nie zatwierdza jako pewnej."""
+    return conn.execute(
+        "SELECT 1 FROM wyciag_pozycja_cofnieta_para WHERE pozycja_id = ? AND typ = ? AND faktura_id = ?",
+        (pozycja_id, kandydat.typ, kandydat.faktura_id),
+    ).fetchone() is not None
+
+
+def cofnij_przypisanie(conn: sqlite3.Connection, pozycja_id: int) -> None:
+    """Cofa przypisanie pozycji wyciągu do faktury, ręczne albo automatyczne (C038#8, C002#5). Zdejmuje FK faktury,
+    przydziały rozdzielonej wpłaty i różnicę kursową (storno w KPiR, patrz `roznice_kursowe.cofnij_pare`). Pewność
+    wraca na `niepewne`, żeby automat nie przypiął tej samej pary z powrotem bez decyzji człowieka.
+
+    Odmawia przed jakimkolwiek zapisem, gdy przypisanie jest już w księgach: pozycja ma rozliczenie rozrachunku
+    (`bank.cofniecie_rozliczone`, z poleceniem `ksiegi rozrachunki cofnij`), a jej faktura ma późniejszą płatność
+    przy pozycji z różnicą kursową (`bank.cofniecie_inna_zaplata`). Cofnięcie zdejmuje tylko przypisanie w wyciągu,
+    nie zapis w księgach. Odmawia też, gdy pozycja ma czynny dekret wpłaty (`bank.cofniecie_dekret_czynny`): najpierw
+    storno tego dekretu, bo księgi już zdjęły dług tą wpłatą."""
+    conn.row_factory = sqlite3.Row
+    with transakcja(conn):
+        pozycja = conn.execute(
+            "SELECT id, faktura_sprzedazy_id, faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+        ).fetchone()
+        if pozycja is None:
+            raise BankError(f"Brak pozycji wyciągu o numerze {pozycja_id}.", kod="bank.nieznana_pozycja_wyciagu")
+        ma_przydzialy = (
+            conn.execute("SELECT 1 FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?", (pozycja_id,)).fetchone()
+            is not None
+        )
+        if pozycja["faktura_sprzedazy_id"] is None and pozycja["faktura_zakupu_id"] is None and not ma_przydzialy:
+            raise BankError(
+                f"Pozycja wyciągu id={pozycja_id} nie ma przypisania do cofnięcia.", kod="bank.brak_przypisania"
+            )
+        if pozycja["faktura_sprzedazy_id"] is not None or pozycja["faktura_zakupu_id"] is not None:
+            kolumna = "faktura_sprzedazy_id" if pozycja["faktura_sprzedazy_id"] is not None else "faktura_zakupu_id"
+            # Różnica kursowa tej pozycji liczy się od wcześniejszej zapłaty, więc późniejsza zapłata tej samej faktury
+            # musi zniknąć pierwsza. Bez różnicy (raty w złotych) kolejność cofania jest dowolna.
+            ma_roznice = conn.execute("SELECT 1 FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()
+            inna = None
+            if ma_roznice is not None:
+                inna = conn.execute(
+                    f"SELECT id FROM wyciag_pozycja WHERE {kolumna} = ? AND id > ? LIMIT 1",
+                    (pozycja[kolumna], pozycja_id),
+                ).fetchone()
+            if inna is None and ma_roznice is not None and kolumna == "faktura_sprzedazy_id":
+                inna = conn.execute(
+                    "SELECT pozycja_id AS id FROM wyciag_pozycja_przypisanie "
+                    "WHERE faktura_sprzedazy_id = ? AND pozycja_id > ? LIMIT 1",
+                    (pozycja[kolumna], pozycja_id),
+                ).fetchone()
+            if inna is not None:
+                raise BankError(
+                    f"Ta faktura ma późniejszą zapłatę w pozycji wyciągu id={inna['id']}. Różnica kursowa tej pozycji "
+                    "liczy się od wcześniejszej zapłaty, więc najpierw cofnij późniejszą, a potem tę pozycję.",
+                    kod="bank.cofniecie_inna_zaplata",
+                )
+        rozliczenie = conn.execute(
+            "SELECT id FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ? LIMIT 1", (pozycja_id,)
+        ).fetchone()
+        if rozliczenie is not None:
+            raise BankError(
+                f"Pozycja wyciągu id={pozycja_id} jest już rozliczona w księgach (rozliczenie id={rozliczenie['id']}). "
+                "Cofnięcie przypisania nie zdejmuje tego rozliczenia, więc nie zostało wykonane. Najpierw cofnij "
+                f"rozliczenie poleceniem `ksiegi rozrachunki cofnij --rozliczenie {rozliczenie['id']}` (zapisów nie rusza) "
+                "i storno wpłaty w księgach, potem cofnij przypisanie.",
+                kod="bank.cofniecie_rozliczone",
+            )
+        # Czynny dekret wpłaty (albo jego różnica kursowa) znaczy, że księgi już zdjęły dług tą wpłatą.
+        # Przypisanie zdjęte teraz i ponowne domknięcie pod inną fakturą zaksięgowałoby wpłatę drugi raz.
+        dekret = conn.execute(
+            "SELECT d.id AS id FROM wyciag_pozycja_dekret_wplaty AS l "
+            "JOIN dekret AS d ON d.id IN (l.dekret_id, l.dekret_roznicy_id) "
+            "WHERE l.pozycja_id = ? AND d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL "
+            "ORDER BY d.id LIMIT 1",
+            (pozycja_id,),
+        ).fetchone()
+        if dekret is not None:
+            raise BankError(
+                f"Pozycja wyciągu id={pozycja_id} ma czynny dekret wpłaty {dekret['id']}, więc księgi już zdjęły "
+                "dług tą wpłatą i przypisania nie cofa się. Najpierw storno dekretu "
+                f"{dekret['id']} (`ksiegi dekret storno --dekret {dekret['id']}`), potem cofnij przypisanie.",
+                kod="bank.cofniecie_dekret_czynny",
+            )
+        roznice_kursowe.cofnij_pare(conn, pozycja_id)
+        # Cofnięta para zostaje trwale zapamiętana, żeby automat jej ponownie nie zatwierdził (migracja 0353).
+        if pozycja["faktura_sprzedazy_id"] is not None:
+            _zapamietaj_cofnieta_pare(conn, pozycja_id, "sprzedaz", pozycja["faktura_sprzedazy_id"])
+        if pozycja["faktura_zakupu_id"] is not None:
+            _zapamietaj_cofnieta_pare(conn, pozycja_id, "zakup", pozycja["faktura_zakupu_id"])
+        for przydzial in conn.execute(
+            "SELECT faktura_sprzedazy_id FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?", (pozycja_id,)
+        ).fetchall():
+            _zapamietaj_cofnieta_pare(conn, pozycja_id, "sprzedaz", przydzial["faktura_sprzedazy_id"])
+        conn.execute("DELETE FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?", (pozycja_id,))
+        conn.execute(
+            "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = NULL, faktura_zakupu_id = NULL, "
+            "pewnosc_dopasowania = 'niepewne', zaplata_mpp = NULL WHERE id = ?",
+            (pozycja_id,),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="dopasowanie_platnosci_cofniete",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_przed={
+                "id": pozycja_id,
+                "faktura_sprzedazy_id": pozycja["faktura_sprzedazy_id"],
+                "faktura_zakupu_id": pozycja["faktura_zakupu_id"],
+                "przydzialy": ma_przydzialy,
+            },
+        )
+
+
+def rozdziel_wplate(
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    przydzialy: list[tuple[int, Decimal]],
+) -> None:
+    """Rozdziela JEDNĄ wpłatę z wyciągu na kilka faktur sprzedaży, każdą z własną kwotą (C002#5).
+
+    Suma przydziałów musi być równa kwocie wpłaty: resztę program nie przypisuje sam, bo nie wie, do której faktury
+    należy. Rozdział działa tylko dla wpłaty z rachunku w złotych na faktury w złotych. Różnica kursowa liczy się dla
+    pary pozycja–faktura w `zatwierdz_dopasowanie`, a przy rozdziale jednej pary nie ma. Każda faktura przechodzi te
+    same sprawdzenia co pojedyncze przypisanie (status, kierunek, już opłacona, nadpłata), a VAT kasowy sprawdza
+    przekroczenie brutto i ręczną zapłatę o tej samej kwocie i dniu.
+
+    Zapis to wiersze `wyciag_pozycja_przypisanie`. FK na pozycji zostaje NULL, więc pozycja nie wraca do automatu
+    ani do listy nierozliczonych; odczyt należności i VAT kasowy czyta te wiersze. Zmiana nie wpływa na eksport CSV
+    (kolumny `faktura_*_id` zostają puste), więc wyciągów nie regeneruje."""
+    if not przydzialy:
+        raise BankError("Rozdział wpłaty wymaga przynajmniej jednej faktury.", kod="bank.rozdzial_pusty")
+    identyfikatory = [faktura_id for faktura_id, _ in przydzialy]
+    if len(set(identyfikatory)) != len(identyfikatory):
+        raise BankError(
+            "Ta sama faktura jest w rozdziale więcej niż raz. Połącz jej kwoty w jeden przydział.",
+            kod="bank.rozdzial_powtorzona_faktura",
+        )
+    with transakcja(conn):
+        pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
+        kwota = _dec(pozycja["kwota"])
+        if kwota <= 0:
+            raise BankError(
+                f"Pozycja wyciągu na {kwota} to wypłata. Rozdzielić można tylko wpłatę (wpływ).",
+                kod="bank.rozdzial_nie_wplata",
+            )
+        waluta_rachunku = waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
+        if waluta_rachunku != "PLN":
+            # Brak waluty w kartotece to nie waluta obca: odmowa mówi, co uzupełnić, zamiast zgadywać PLN.
+            powod = (
+                powod_braku_waluty(conn, pozycja["rachunek_wlasny"])
+                if waluta_rachunku is None
+                else "Rozdział działa tylko dla wpłaty z rachunku w złotych. Dla rachunku w walucie obcej przypisz jedną fakturę."
+            )
+            raise BankError(powod, kod="bank.rozdzial_waluta_rachunku")
+        suma = Decimal("0")
+        for faktura_id, kwota_przydzialu in przydzialy:
+            if kwota_przydzialu <= 0 or kwota_przydzialu != kwota_przydzialu.quantize(Decimal("0.01")):
+                raise BankError(
+                    f"Przydział {kwota_przydzialu} dla faktury id={faktura_id} musi być dodatni i mieć "
+                    "co najwyżej dwa miejsca po przecinku.",
+                    kod="bank.rozdzial_kwota",
+                )
+            suma += kwota_przydzialu
+        if suma != kwota:
+            raise BankError(
+                f"Przydziały dają {suma} zł, a wpłata to {kwota} zł. Reszty program nie przypisuje sam: "
+                "dopisz ją do właściwej faktury albo popraw kwoty.",
+                kod="bank.rozdzial_suma",
+            )
+        data_wplywu = date.fromisoformat(pozycja["data_waluty"])
+        for faktura_id, kwota_przydzialu in przydzialy:
+            _sprawdz_fakture_dopasowania(conn, "sprzedaz", faktura_id, kwota_przydzialu, pozycja_id, "PLN")
+            waluta = conn.execute("SELECT waluta FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+            if waluta != "PLN":
+                raise BankError(
+                    f"Faktura id={faktura_id} jest w walucie {waluta}. Rozdział obsługuje tylko faktury w złotych; "
+                    "taką fakturę przypisz pojedynczo.",
+                    kod="bank.rozdzial_waluta_faktury",
+                )
+            przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(conn, "sprzedaz", faktura_id, kwota_przydzialu)
+            if przekroczenie is not None:
+                raise BankError(przekroczenie, kod="bank.kasowa_przekroczenie_brutto")
+            duplikat = podatki_vat_kasowy.reczna_ta_sama_wplata(
+                conn, "sprzedaz", faktura_id, data_wplywu, kwota_przydzialu
+            )
+            if duplikat is not None:
+                raise BankError(duplikat, kod="bank.kasowa_reczna_ta_sama_wplata")
+            conn.execute(
+                "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) "
+                "VALUES (?, ?, ?)",
+                (pozycja_id, faktura_id, int(kwota_przydzialu.scaleb(2))),
+            )
+        dziennik.zapisz(
+            conn,
+            operacja="wplata_rozdzielona",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_po={
+                "id": pozycja_id,
+                "przydzialy": [{"faktura_id": f, "kwota": str(k)} for f, k in przydzialy],
             },
         )
 
@@ -1391,6 +1708,24 @@ def uzupelnij_roznice_kursowa(
     (`roznice_kursowe.zaksieguj_pare`), w tej samej transakcji. Gdy wiersz różnicy już jest, odmawia: druga
     różnica za tę samą zapłatę zaksięgowałaby ją podwójnie."""
     conn.row_factory = sqlite3.Row
+    # Jak w `zatwierdz_dopasowanie`: kurs NBP pobiera się przed `BEGIN IMMEDIATE`, a w transakcji wszystko jest
+    # sprawdzane ponownie. Pozycja, która i tak dostanie odmowę (brak pary, różnica już jest), nie pyta NBP.
+    wynik_nbp: nbp.WynikKursu | None = None
+    para = conn.execute(
+        "SELECT data_waluty, rachunek_wlasny, faktura_sprzedazy_id, faktura_zakupu_id FROM wyciag_pozycja w "
+        "WHERE id = ? AND (faktura_sprzedazy_id IS NOT NULL OR faktura_zakupu_id IS NOT NULL) "
+        "AND NOT EXISTS (SELECT 1 FROM roznica_kursowa r WHERE r.pozycja_id = w.id)",
+        (pozycja_id,),
+    ).fetchone()
+    if para is not None:
+        sprzedaz = para["faktura_sprzedazy_id"] is not None
+        wynik_nbp = roznice_kursowe.kurs_nbp_do_zaplaty(
+            conn,
+            typ="sprzedaz" if sprzedaz else "zakup",
+            faktura_id=para["faktura_sprzedazy_id"] if sprzedaz else para["faktura_zakupu_id"],
+            data_platnosci=date.fromisoformat(para["data_waluty"]),
+            waluta_rachunku=waluta_wyciagu(conn, para["rachunek_wlasny"]),
+        )
     with transakcja(conn):
         pozycja = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
         if pozycja is None:
@@ -1426,6 +1761,7 @@ def uzupelnij_roznice_kursowa(
             waluta_rachunku=waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
             kurs_platnosci=kurs_platnosci,
             kwota_waluty=kwota_waluty,
+            wynik_nbp=wynik_nbp,
         )
         dziennik.zapisz(
             conn,

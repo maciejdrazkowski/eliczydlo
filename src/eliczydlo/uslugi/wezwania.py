@@ -185,9 +185,12 @@ def _propozycja(
             "offline, czyli takiej, która wyszła do dłużnika.",
             kod="wezwanie.status",
         )
+    # Wpłata rozdzielona na kilka faktur (`wyciag_pozycja_przypisanie`) też jest zapłatą tej faktury,
+    # choć FK na pozycji wyciągu zostaje NULL.
     wplata = conn.execute(
-        "SELECT 1 FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ? LIMIT 1",
-        (faktura_id,),
+        "SELECT 1 FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ? "
+        "UNION ALL SELECT 1 FROM wyciag_pozycja_przypisanie WHERE faktura_sprzedazy_id = ? LIMIT 1",
+        (faktura_id, faktura_id),
     ).fetchone()
     if wplata is not None:
         raise FakturyError(

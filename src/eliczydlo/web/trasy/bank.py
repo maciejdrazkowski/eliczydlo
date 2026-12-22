@@ -251,6 +251,10 @@ def _strona(
         "ksiegi_handlowe": dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg),
         "token_dopasuj": operacje.nowy_token(),
         "token_domknij": operacje.nowy_token(),
+        "token_rozdziel": operacje.nowy_token(),
+        "token_cofnij_przypisanie": operacje.nowy_token(),
+        "token_rozlicz": operacje.nowy_token(),
+        "token_cofnij_rozliczenie": operacje.nowy_token(),
         "token_zaliczka": operacje.nowy_token(),
         "token_mt940": operacje.nowy_token(),
         "token_csv": operacje.nowy_token(),
@@ -481,9 +485,13 @@ def rozstrzygnij(
                 data_zlecenia=data_zlecenia.strip() or None,
             )
             tekst = f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."
+            if rozstrzygniecie.uwagi:
+                tekst += f" {rozstrzygniecie.uwagi}"
+            for ostrzezenie in rozstrzygniecie.ostrzezenia:
+                tekst += f" OSTRZEŻENIE: {ostrzezenie}"
             return {
-                "tekst": f"{tekst} {rozstrzygniecie.uwagi}" if rozstrzygniecie.uwagi else tekst,
-                "zostaje_na_ekranie": bool(rozstrzygniecie.uwagi),
+                "tekst": tekst,
+                "zostaje_na_ekranie": bool(rozstrzygniecie.uwagi or rozstrzygniecie.ostrzezenia),
             }
 
         # Odmowa domeny nic nie zapisuje (usługa jest w jednej transakcji), więc token zostaje otwarty:
@@ -654,6 +662,79 @@ def popraw_roznice(
     return odpowiedz_wyniku(request, "Poprawka różnicy kursowej", wynik, stan, odswiez_widok=True)
 
 
+@router.post("/bank/rozdziel")
+def rozdziel(
+    request: Request,
+    pozycja_id: str = Form(""),
+    przydzialy: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Rozdział JEDNEJ wpłaty z wyciągu na kilka faktur sprzedaży w złotych (jak CLI `bank rozdziel`). Pole
+    `przydzialy` to pary `ID:KWOTA` rozdzielone średnikiem. Zły kształt to 400 przed zużyciem tokenu."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    pary = [czesc.strip() for czesc in przydzialy.split(";") if czesc.strip()]
+    try:
+        podzial = [(int(id_faktury.strip()), kwota.strip()) for id_faktury, _, kwota in (p.partition(":") for p in pary)]
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Podaj przydziały jako ID:KWOTA, np. 12:1230,00; 13:100,00.")
+    if not podzial:
+        raise HTTPException(status_code=400, detail="Podaj przynajmniej jeden przydział ID:KWOTA.")
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.rozdziel_wplate(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                przydzialy=podzial,
+                kontekst=kon.kontekst(f"strona: rozdział wpłaty #{pozycja} na faktury sprzedaży"),
+            )
+            return {"tekst": f"Pozycja #{pozycja}: wpłata rozdzielona na {len(podzial)} faktur."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_rozdziel:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Rozdział wpłaty", wynik, stan, odswiez_widok=True)
+
+
+@router.post("/bank/cofnij-przypisanie")
+def cofnij_przypisanie(
+    request: Request,
+    pozycja_id: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Cofnięcie przypisania pozycji wyciągu do faktury (jak CLI `bank cofnij-przypisanie`): zdejmuje FK, przydziały
+    i różnicę kursową (storno w KPiR). Zamknięty miesiąc to odmowa z komunikatem."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.cofnij_przypisanie(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                kontekst=kon.kontekst(f"strona: cofnięcie przypisania pozycji wyciągu #{pozycja}"),
+            )
+            return {"tekst": f"Pozycja #{pozycja}: przypisanie cofnięte, pozycja wróciła do nierozliczonych."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_cofnij_przypisanie:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Cofnięcie przypisania", wynik, stan, odswiez_widok=True)
+
+
 @router.post("/bank/domknij-rozrachunki")
 def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Response:
     """Tor ksiąg handlowych: dekrety wpłat i rozliczenia rozrachunków z
@@ -676,6 +757,74 @@ def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Res
             kon.ust, "bank_domknij_rozrachunki", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return _odpowiedz_akcji(request, "Domknięcie rozrachunków", wynik, stan)
+
+
+@router.post("/bank/rozlicz-rozrachunek")
+def rozlicz_rozrachunek(
+    request: Request,
+    rozrachunek_id: str = Form(""),
+    zapis_id: str = Form(""),
+    kwota: str = Form(""),
+    pozycja_id: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Ręczne rozliczenie rozrachunku zapisem wpłaty, bez domknięcia z wyciągu (jak CLI
+    `ksiegi rozrachunki rozlicz`). Tor ksiąg handlowych: dla KPiR 404."""
+    if not rozrachunek_id.strip().isdigit() or not zapis_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator rozrachunku albo zapisu.")
+    if pozycja_id.strip() and not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    rozrachunek = int(rozrachunek_id)
+    with otworz(request, EKRAN) as kon:
+        if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
+            raise HTTPException(status_code=404, detail="Rozliczenie rozrachunku dotyczy ksiąg handlowych.")
+
+        def wykonaj() -> dict[str, str]:
+            rozliczenie = polecenia.rozlicz_rozrachunek(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: ręczne rozliczenie rozrachunku #{rozrachunek}"),
+                rozrachunek_id=rozrachunek,
+                zapis_id=int(zapis_id),
+                kwota=kwota.strip() or None,
+                wyciag_pozycja_id=int(pozycja_id) if pozycja_id.strip() else None,
+            )
+            return {"tekst": f"Rozliczenie #{rozliczenie} zapisane: rozrachunek {rozrachunek}, zapis {zapis_id}."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_rozlicz_rozrachunek", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_wyniku(request, "Rozliczenie rozrachunku", wynik, stan, odswiez_widok=True)
+
+
+@router.post("/bank/cofnij-rozliczenie")
+def cofnij_rozliczenie(
+    request: Request,
+    rozliczenie_id: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Cofnięcie powiązania rozliczenia; zapisy zostają (jak CLI `ksiegi rozrachunki cofnij`).
+    Tor ksiąg handlowych: dla KPiR 404."""
+    if not rozliczenie_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator rozliczenia.")
+    rozliczenie = int(rozliczenie_id)
+    with otworz(request, EKRAN) as kon:
+        if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
+            raise HTTPException(status_code=404, detail="Cofnięcie rozliczenia dotyczy ksiąg handlowych.")
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.cofnij_rozliczenie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: cofnięcie rozliczenia #{rozliczenie}"),
+                rozliczenie_id=rozliczenie,
+            )
+            return {"tekst": f"Rozliczenie #{rozliczenie} cofnięte; zapisy bez zmian."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_cofnij_rozliczenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_wyniku(request, "Cofnięcie rozliczenia", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/zaliczka-z-wyciagu")
