@@ -225,12 +225,14 @@ def test_zaksieguj_do_kpir_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan,
     ekran._tabela.selectRow(0)
     assert ekran._przycisk_zaksieguj.isEnabled()
 
-    # Dialog parametrów zaksięgowania zaakceptowany z domyślnymi polami
-    # (miesiąc wypełniony z data_wystawienia, kolumna '15', pełne
-    # odliczenie) — bez otwierania prawdziwego okna modalnego.
-    monkeypatch.setattr(
-        dialogi_ksef_modul.ZaksiegujZakupDialog, "exec", lambda self: QDialog.DialogCode.Accepted
-    )
+    # Dialog parametrów zaksięgowania zaakceptowany z wyborem użytkownika: start
+    # jest na „— wybierz —”, więc test sam wybiera „pełne” (miesiąc z data_wystawienia,
+    # kolumna '15') — bez otwierania prawdziwego okna modalnego.
+    def _wybierz_pelne_i_zatwierdz(self):
+        self._combo_odliczenie.setCurrentIndex(self._combo_odliczenie.findData("pelne"))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_ksef_modul.ZaksiegujZakupDialog, "exec", _wybierz_pelne_i_zatwierdz)
     monkeypatch.setattr(
         "eliczydlo.gui.screens.faktury_zakup.QMessageBox.information", lambda *a, **k: None
     )
