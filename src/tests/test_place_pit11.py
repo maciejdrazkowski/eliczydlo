@@ -340,10 +340,11 @@ def test_dwa_miesiace_pracownika_i_zleceniobiorca_przez_usluge(tmp_path, conn, k
 
 
 def test_wplata_pracodawcy_ppk_nie_wchodzi_do_pit11_roku_wyplaty(tmp_path, conn, kontekst):
-    """Wpłata pracodawcy PPK 1,5% × 6000 = 90,00 zł (art. 26 ust. 1 ustawy o PPK) jest przychodem
-    pracownika (art. 12 ust. 1 ustawy o PIT): wiersz 1 ma przychód 6000 + 90 = 6090,00 zł i KUP 250 zł
-    (art. 22 ust. 2 pkt 1). Podstawa zaliczki to 6090 − 822,60 − 250 = 5017,40 → 5017; 12% = 602,04
-    − 300 = 302,04 → 302 zł (art. 27 ust. 1 PIT). Wpłata uczestnika 120,00 zł nie jest przychodem."""
+    """Wpłata pracodawcy PPK 1,5% × 6000 = 90,00 zł (art. 26 ust. 1 ustawy o PPK) z listy za listopad, wypłaconej
+    10.12.2026, przypada na przekazanie w 2027 r., więc jest przychodem pracownika roku 2027 (art. 12 ust. 1 ustawy
+    o PIT). Wiersz 1 PIT-11 za 2026 ma przychód 6000,00 zł i KUP 250 zł (art. 22 ust. 2 pkt 1). Podstawa zaliczki
+    6000 − 822,60 − 250 = 4927,40 → 4927; 12% × 4927 = 591,24 − 300 = 291,24 → 291 zł (art. 27 ust. 1 PIT).
+    Wpłata uczestnika 120,00 zł nie jest przychodem."""
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
     umowa = _umowa(cfg, conn, kontekst, pit2=True, ppk="uczestniczy")
@@ -379,6 +380,62 @@ def test_wplata_pracodawcy_ppk_nie_wchodzi_do_pit11_roku_wyplaty(tmp_path, conn,
     assert _wartosc(xml, "P_30") == "250.00"
     assert _wartosc(xml, "P_31") == "5750.00"
     assert _wartosc(xml, "P_33") == "291"
+
+
+def test_wplata_ppk_przekazana_w_roku_wchodzi_do_p29_pit11(tmp_path, conn, kontekst):
+    """Wpłata PPK pracodawcy przekazana w tym samym roku wchodzi do PIT-11 tego roku jako przychód
+    (art. 12 ust. 1 ustawy o PIT, art. 28 ust. 4 ustawy o PPK): przychód przypada na listę miesiąca
+    przekazania. Liczby policzone ręcznie, stawki 2026, KUP podstawowe 250 zł miesięcznie, bez PIT-2.
+    - lista 09/2026, wypłata 10.10.2026, brutto 6000,00: wpłata pracodawcy 1,5% × 6000 = 90,00 zł.
+      Podstawa zaliczki 6000 − 822,60 (9,76% + 1,5% + 2,45%) − 250 = 4927,40 → 4927; zaliczka
+      12% × 4927 = 591,24 → 591 zł.
+    - przekazanie 05.11.2026: przychód 90,00 zł wchodzi do listy 10/2026 (wypłata 10.11.2026).
+    - lista 10/2026, brutto 1000,00: składki 13,71% × 1000 = 137,10. Podstawa 1000 + 90 − 137,10 − 250
+      = 702,90 → 703; zaliczka 12% × 703 = 84,36 → 84 zł.
+    PIT-11 za 2026, wiersz 1: P_29 przychód 6000 + 1000 + 90 = 7090,00; P_30 KUP 2 × 250 = 500,00;
+    P_31 = 7090 − 500 = 6590,00; P_33 zaliczka 591 + 84 = 675 zł.
+    """
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, pit2=False, ppk="uczestniczy")
+    wrzesien = _lista(cfg, conn, kontekst, miesiac="2026-09", data_wyplaty="2026-10-10", numer="09/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=wrzesien, umowa_id=umowa, brutto_tekst="6000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=wrzesien)
+    uslugi_place.ustaw_przekazanie_ppk_listy(
+        cfg, conn, kontekst=kontekst, lista_id=wrzesien, data_tekst="2026-11-05"
+    )
+    pazdziernik = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10", numer="10/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=pazdziernik, umowa_id=umowa, brutto_tekst="1000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=pazdziernik)
+
+    dzis = date.today()
+    przyjmowane = podatki_pit11.kody_urzedow(KATALOG_XSD)
+    kod = next(
+        w.kod
+        for w in urzedy.wczytaj_wykaz(KATALOG_XSD)
+        if w.obowiazuje(dzis) and w.kod in przyjmowane
+    )
+    uslugi_place.ustaw_adres_podatnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_PRACOWNIK,
+        miejscowosc="Warszawa",
+        kod_pocztowy="00-950",
+        kod_urzedu=kod,
+        ulica="Testowa",
+        nr_domu="1",
+    )
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    xml = wyniki[0].sciezka.read_bytes()
+    assert _wartosc(xml, "P_29") == "7090.00"
+    assert _wartosc(xml, "P_30") == "500.00"
+    assert _wartosc(xml, "P_31") == "6590.00"
+    assert _wartosc(xml, "P_33") == "675"
 
 
 def test_wplata_ppk_i_przychod_zwolniony_w_tym_samym_roku_pit11(tmp_path, conn, kontekst):

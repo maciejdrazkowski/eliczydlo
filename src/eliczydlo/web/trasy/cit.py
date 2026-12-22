@@ -65,6 +65,11 @@ _BRAK_OKRESU_ROZNICE = (
     "Nie ma żadnego okresu obrotowego, więc nie ma ewidencji różnic do pokazania. "
     "Okres zakłada polecenie `ksiegi okres otworz`."
 )
+#: Okresy są, ale żaden nie jest wybrany w adresie strony: program nie wybiera go sam.
+_WYBIERZ_OKRES_ROZNICE = (
+    "Wybierz okres obrotowy, żeby zobaczyć jego ewidencję różnic. "
+    "Korekta zapisze się w wybranym okresie."
+)
 _ROZNICE_PUSTE = (
     "Ewidencja różnic tego okresu jest pusta — dochód podatkowy równa się wynikowi rachunkowemu "
     "(poza różnicą amortyzacyjną, liczoną z kartotek środków trwałych)."
@@ -75,8 +80,10 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
     kontekst = kon.kontekst("CIT: odczyt")
     profil = polecenia.pobierz_profil_cit(kon.cfg, kon.conn, kontekst=kontekst)
     historia = polecenia.pobierz_historie_cit(kon.cfg, kon.conn, kontekst=kontekst)
-    roznice = polecenia.pobierz_roznice_cit(kon.cfg, kon.conn, kontekst=kontekst)
     okresy = polecenia.pobierz_okresy_obrotowe(kon.cfg, kon.conn, kontekst=kontekst)
+    roznice = polecenia.pobierz_roznice_cit(
+        kon.cfg, kon.conn, kontekst=kontekst, okres_obrotowy_id=okres_id
+    )
     widok: dict[str, Any] = {
         "brak_profilu": _brak_profilu(kon.teraz.date()),
         "stawka_obnizona": rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, kon.teraz.date()),
@@ -107,7 +114,7 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         ],
         "stawka": None,
         "okres_roznic": roznice.okres_nazwa,
-        "brak_okresu": _BRAK_OKRESU_ROZNICE,
+        "brak_okresu": _WYBIERZ_OKRES_ROZNICE if okresy else _BRAK_OKRESU_ROZNICE,
         "roznice_puste": _ROZNICE_PUSTE,
         "kolumny_roznic": _KOLUMNY_ROZNIC,
         "roznice": [
@@ -707,6 +714,35 @@ def usun_odliczenie_straty_cit8_strona(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "cit8_usun_odliczenie", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Odliczenie straty CIT za {rok_zeznania}")
+        return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
+
+
+@router.post("/cit/cit8/usun")
+def usun_strate_cit8_strona(
+    request: Request,
+    rok_powstania: str = Form(""),
+    rok: str = Form(""),
+    potwierdzenie: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Usuwa stratę CIT z lat ubiegłych. Ta sama funkcja co `cit cit8 strata usun`."""
+    rok_zeznania = _rok_cit8(rok)
+    rok_straty = _rok_cit8(rok_powstania)
+    sprawdz_potwierdzenie(potwierdzenie, f"USUŃ STRATĘ CIT Z {rok_straty}")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.usun_strate_cit8(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: usunięcie straty CIT z {rok_straty}"),
+                rok_powstania=rok_straty,
+            )
+            return {"tekst": f"Usunięto stratę z {rok_straty} roku."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_usun_strate", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Strata CIT z {rok_straty}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 
 

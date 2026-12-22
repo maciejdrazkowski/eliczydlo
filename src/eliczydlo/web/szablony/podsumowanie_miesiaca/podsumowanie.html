@@ -16,7 +16,7 @@
   <p class="przytlumiony">{{ dane.baner }}</p>
   <div class="podsumowanie-tekst">{{ dane.tekst }}</div>
   <div class="podsumowanie-akcje">
-    <form method="post" action="/podsumowanie/pdf" hx-post="/podsumowanie/pdf" hx-target="#wynik-pdf" class="form-w-linii">
+    <form method="post" action="/podsumowanie/pdf" class="form-w-linii">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="okres" value="{{ okres }}">
       <input type="hidden" name="token_operacji" value="{{ token_pdf }}">
@@ -35,7 +35,6 @@
       <textarea id="dopisek-podsumowania" name="tresc" rows="3"></textarea>
       <button type="submit">Wyślij e-mailem</button>
     </form>
-    <div id="wynik-pdf" aria-live="polite"></div>
     <div id="wynik-email" aria-live="polite"></div>
   </div>
 </section>

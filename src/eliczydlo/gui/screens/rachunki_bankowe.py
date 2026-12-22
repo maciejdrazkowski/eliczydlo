@@ -170,7 +170,8 @@ class _DodajRachunekDialog(QDialog):
         self._iban.setPlaceholderText("PL00000000000000000000000000")
         self._bank = QLineEdit()
         self._bank.setPlaceholderText("opcjonalnie")
-        self._waluta = QLineEdit("PLN")
+        self._waluta = QLineEdit()
+        self._waluta.setPlaceholderText("kod ISO 4217, np. PLN albo EUR")
         self._domyslny = QCheckBox("Ustaw od razu jako rachunek domyślny")
 
         uklad_formularza = QFormLayout()
@@ -219,7 +220,7 @@ class _DodajRachunekDialog(QDialog):
         return tekst or None
 
     def waluta(self) -> str:
-        return self._waluta.text().strip() or "PLN"
+        return self._waluta.text().strip()
 
     def domyslny(self) -> bool:
         return self._domyslny.isChecked()

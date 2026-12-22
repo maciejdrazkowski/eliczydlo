@@ -976,3 +976,28 @@ def test_szablon_wybiera_harmonogram_i_sekrety_wedlug_platformy(
     cfg = core_config.wczytaj(sciezka_config=plik)
     assert harmonogram.system_harmonogramu(cfg) == system
     assert sekrety.zrodlo_sekretow(cfg) == zrodlo
+
+
+def test_nazwa_z_cudzyslowem_i_ukosnikiem_daje_config_ktory_sie_czyta(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Cudzysłów i ukośnik wsteczny w nazwie są ucieczkami TOML. Przed poprawką
+    szablon wstawiał nazwę surowo, `config.toml` nie dawał się wczytać
+    (TOMLDecodeError), a katalog z uszkodzonym configiem blokował następne próby."""
+    nazwa = 'Firma "Alfa" \\ sp. z o.o.'
+    wynik = _zaloz(tmp_path, rejestr, nazwa=nazwa)
+
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    assert cfg.firma_nazwa == 'Firma "Alfa" \\ sp. z o.o.'
+
+
+def test_nazwa_ktorej_toml_nie_przyjmie_odmawia_przed_katalogiem(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Znak DEL (U+007F) TOML odrzuca w napisie. Odmowa ma paść przed `mkdir`,
+    bo podmiot bez configu to stan pośredni, którego procedura nie zostawia."""
+    with pytest.raises(InicjacjaError) as e:
+        _zaloz(tmp_path, rejestr, nazwa="Firma\x7f")
+
+    assert "config.toml" in str(e.value)
+    assert not (tmp_path / "podmioty").exists()

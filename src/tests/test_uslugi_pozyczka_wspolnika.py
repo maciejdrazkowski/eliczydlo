@@ -88,6 +88,20 @@ def test_spolka_pozycza_wspolnikowi_komunikat_mowi_ze_podatek_placi_wspolnik(spo
     ]
 
 
+@pytest.mark.parametrize(
+    ("kwota", "zwolniona"),
+    [(Decimal("500.00"), True), (Decimal("1000.00"), True), (Decimal("1000.01"), False)],
+)
+def test_spolka_pozycza_wspolnikowi_do_1000_zl_jest_zwolniona(spolka, kwota, zwolniona):
+    # Art. 9 pkt 10 lit. d ustawy o PCC: 1000,00 zł jeszcze się mieści (nie przekracza), 1000,01 zł już nie.
+    cfg, conn = spolka
+    wynik = _pozyczka(cfg, conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA, kwota=kwota)
+
+    assert wynik.rozstrzygniecie.zwolniona is zwolniona
+    assert (wynik.rozstrzygniecie.platnik is None) is zwolniona
+    assert ("Stawka" in wynik.komunikat) is (not zwolniona)
+
+
 def test_wpis_trafia_do_dziennika_z_kierunkiem_i_kwota(spolka):
     cfg, conn = spolka
     wynik = _pozyczka(cfg, conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA)

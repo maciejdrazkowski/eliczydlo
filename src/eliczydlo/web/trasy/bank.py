@@ -330,7 +330,15 @@ def rozstrzygnij(
             )
             return {"tekst": f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, f"bank_rozstrzygnij:{pozycja}", token_operacji, wykonaj)
+        # Odmowa domeny nic nie zapisuje (usługa jest w jednej transakcji), więc token zostaje otwarty:
+        # poprawione pole wysyła się tym samym tokenem, bo formularz HTMX nie dostaje nowego.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_rozstrzygnij:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Rozstrzygnięcie pozycji", wynik, stan)
 
 
@@ -378,12 +386,13 @@ async def wgraj_mt940(
                 tresc,
                 kontekst=kon.kontekst(f"strona: import wyciągu MT940 {nazwa}"),
             )
-            return {
-                "tekst": (
-                    f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
-                    f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
-                )
-            }
+            tekst = (
+                f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
+                f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
+            )
+            if wynik.ostrzezenie_eksportu:
+                tekst += f" OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}"
+            return {"tekst": tekst}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "bank_mt940", token_operacji, wykonaj)
         wynik_importu = {
@@ -420,12 +429,13 @@ async def wgraj_csv(
                 kontekst=kon.kontekst(f"strona: import wyciągu CSV {nazwa}"),
                 rachunek_wlasny=rachunek.strip() or None,
             )
-            return {
-                "tekst": (
-                    f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
-                    f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
-                )
-            }
+            tekst = (
+                f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
+                f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
+            )
+            if wynik.ostrzezenie_eksportu:
+                tekst += f" OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}"
+            return {"tekst": tekst}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "bank_csv", token_operacji, wykonaj)
         wynik_importu = {
@@ -519,7 +529,11 @@ def odrzuc_propozycje(
             return {"tekst": f"pozycja #{pozycja}: propozycja odrzucona — nie wróci na listę."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"bank_propozycja_odrzuc:{pozycja}", token_operacji, wykonaj
+            kon.ust,
+            f"bank_propozycja_odrzuc:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
         )
     return odpowiedz_wyniku(request, "Odrzucenie propozycji wpisu", wynik, stan)
 
@@ -548,7 +562,11 @@ def cofnij_decyzje_propozycji(
             return {"tekst": f"pozycja #{pozycja}: decyzja cofnięta — pozycja wróciła do nierozliczonych."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"bank_propozycja_cofnij:{pozycja}", token_operacji, wykonaj
+            kon.ust,
+            f"bank_propozycja_cofnij:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
         )
     return odpowiedz_wyniku(request, "Cofnięcie decyzji o propozycji", wynik, stan)
 
@@ -579,7 +597,11 @@ def rozstrzygnij_salde(
             return {"tekst": f"wyciąg #{wyciag}: rozjazd rozstrzygnięty — pozycje nie zostały przepięte."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"bank_salda_rozstrzygnij:{wyciag}", token_operacji, wykonaj
+            kon.ust,
+            f"bank_salda_rozstrzygnij:{wyciag}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
         )
     return odpowiedz_wyniku(request, "Rozstrzygnięcie rozjazdu sald", wynik, stan)
 
@@ -607,7 +629,9 @@ def dodaj_regule(
             )
             return {"tekst": f"Reguła #{regula_id} dodana."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "bank_regula_dodaj", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_regula_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Dodanie reguły tytułu", wynik, stan)
 
 
@@ -634,6 +658,10 @@ def usun_regule(
             return {"tekst": f"Reguła #{identyfikator} usunięta."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"bank_regula_usun:{identyfikator}", token_operacji, wykonaj
+            kon.ust,
+            f"bank_regula_usun:{identyfikator}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
         )
     return odpowiedz_wyniku(request, "Usunięcie reguły tytułu", wynik, stan)

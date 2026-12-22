@@ -38,6 +38,18 @@ _KLUCZ_SRODOWISKO = "ksef_srodowisko"
 #: dwie nazwy sekcji `config.toml [ksef.srodowiska.*]`.
 SRODOWISKA = ("test", "prod")
 
+#: Najstarszy rok, do którego sięga selektor roku przy firmie, która zaczęła działalność
+#: w 2020 r. lub później. Starsza firma dostaje niższą dolną granicę (`dolna_granica_roku`).
+ROK_NAJSTARSZY_SELEKTORA = 2020
+
+
+def dolna_granica_roku(rok: int) -> int:
+    """Dolna granica selektora roku, który ma pokazać `rok`.
+
+    Sztywne 2020 przycinało rok firmy zaczętej wcześniej (np. 2015) przy `setValue`,
+    więc pasek pokazywał inny rok niż ten, z którego program liczy."""
+    return min(ROK_NAJSTARSZY_SELEKTORA, rok)
+
 
 class StanAplikacji:
     """Cienka otoczka na `QSettings` — żadnej logiki domenowej, tylko

@@ -58,7 +58,7 @@ odpowiedzią.
 Storno czerwone zeruje saldo konta rozrachunkowego, ale samo z siebie
 nie zamyka rozrachunku otwartego przez dekret pierwotny — a wtedy
 `rozrachunki.zgodnosc_z_ksiega` pokazuje różnicę: rozrachunek otwarty
-na kwotę, której na koncie już nie ma. Dlatego `stornuj_dokument`
+na kwotę, której na koncie już nie ma. Dlatego `stornuj_dekret`
 domyka rozrachunki zapisem storna. Jest to rozliczenie w pełni
 prawidłowe: kwota ujemna po tej samej stronie ma przeciwny wkład, czego
 pilnuje `trg_rozliczenie_konto_i_kierunek` (migracja 0034).
@@ -88,6 +88,8 @@ Rola = Literal[
     "koszt",
     "vat_nalezny",
     "vat_naliczony",
+    # Podatek państwa konsumenta z procedury OSS albo IOSS (konto 225), nie polski VAT należny.
+    "vat_panstwa_konsumenta",
     "srodki_pieniezne",
     # `koszt` by tu nie wystarczył i to nie jest
     # rozdrabnianie nazw: konto kosztowe faktury zakupu wskazuje
@@ -689,10 +691,10 @@ def stornuj_dokument(
     data_zaksiegowania: date,
     opis: str,
 ) -> int:
-    """Storno czerwone dekretu tego dokumentu wraz z domknięciem
-    rozrachunków, które ten dekret otworzył.
+    """Storno czerwone dekretu tego dokumentu razem z jego skutkami w
+    rozrachunkach.
 
-    Zwraca identyfikator dekretu storna. Domknięcie rozrachunku: `stornuj_dekret_domykajac`.
+    Zwraca identyfikator dekretu storna. Skutki w rozrachunkach: `stornuj_dekret`.
     """
     with transakcja(conn):
         pierwotny = dekret_dokumentu(conn, dokument_id)
@@ -702,7 +704,7 @@ def stornuj_dokument(
                 "stornować. Dokument, którego dekret już stornowano, wolno "
                 "zadekretować od nowa.", kod="ksiegi.dokument_bez_dekretu"
             )
-        return stornuj_dekret_domykajac(
+        return stornuj_dekret(
             conn,
             dekret_id=int(pierwotny["id"]),
             data_zaksiegowania=data_zaksiegowania,
@@ -710,35 +712,43 @@ def stornuj_dokument(
         )
 
 
-def stornuj_dekret_domykajac(
+def stornuj_dekret(
     conn: sqlite3.Connection,
     *,
     dekret_id: int,
     data_zaksiegowania: date,
     opis: str,
 ) -> int:
-    """Storno czerwone dekretu wraz z domknięciem rozrachunków, które ten dekret otworzył.
+    """Storno czerwone dekretu razem z jego skutkami w rozrachunkach.
 
-    Zwraca identyfikator dekretu storna. To jedyna droga storna w programie: CLI, okno i strona
-    idą przez `uslugi.ksiegi.stornuj_dekret`, które tu trafia.
+    Jedna droga dla polecenia `ksiegi dekret storno` (CLI, okno, strona) i dla
+    `stornuj_dokument`, więc klienty nie rozjeżdżają się w tym, co zostaje w
+    rozrachunkach. Dwa skutki są częścią storna:
 
-    Domknięcie rozrachunku jest CZĘŚCIĄ storna, a nie osobną uprzejmością: bez niego rozrachunek
-    zostaje otwarty na kwotę, której na koncie już nie ma, i `rozrachunki.zgodnosc_z_ksiega` —
-    jedyna kontrola rozrachunków — zaczyna pokazywać różnicę bez błędu w księgach.
+    * rozliczenia, których zapisem jest zapis tego dekretu (wpłata), zdejmuje
+      się — wpłata przestaje istnieć, więc faktura wraca do otwartych;
+    * rozrachunki, które ten dekret OTWORZYŁ, domyka zapis storna — bez tego
+      zostają otwarte na kwotę, której na koncie już nie ma, a
+      `rozrachunki.zgodnosc_z_ksiega` pokazuje różnicę.
 
-    Rozrachunek już rozliczony w całości (wpłatą albo zapłatą) nie ma gdzie wrócić: program nie
-    przenosi wpłat i nie zgaduje alokacji, więc storno odmawia PRZED zapisem.
+    Rozrachunek z tego dekretu rozliczony w całości zapisem spoza niego (wpłatą
+    albo zapłatą) nie ma gdzie wrócić: program nie przenosi wpłat i nie zgaduje
+    alokacji, więc storno odmawia i cała operacja się cofa.
+
+    Zwraca identyfikator dekretu storna.
     """
-    otwarte = _rozrachunki_dekretu(conn, dekret_id)
-    for rozrachunek_id, _konto_numer in otwarte:
-        if rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony:
-            raise KsiegiError(
-                f"Rozrachunek {rozrachunek_id} z dekretu {dekret_id} jest już rozliczony wpłatą albo "
-                "zapłatą, więc storno nie ma jak go domknąć i zostawiłoby rozbieżność z kontem. "
-                "Zdejmij rozliczenie przed stornem. Program nie zgaduje alokacji wpłat.",
-                kod="ksiegi.rozrachunek_rozliczony",
-            )
     with transakcja(conn):
+        otwarte = _rozrachunki_dekretu(conn, dekret_id)
+        for rozliczenie_id in _rozliczenia_zapisow_dekretu(conn, dekret_id):
+            rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_id)
+        for rozrachunek_id, _konto_numer in otwarte:
+            if rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony:
+                raise KsiegiError(
+                    f"Rozrachunek {rozrachunek_id} z dekretu {dekret_id} jest już rozliczony wpłatą albo "
+                    "zapłatą, więc storno nie ma jak go domknąć i zostawiłoby rozbieżność z kontem. "
+                    "Zdejmij rozliczenie przed stornem. Program nie zgaduje alokacji wpłat.",
+                    kod="ksiegi.rozrachunek_rozliczony",
+                )
         storno_id = dziennik.stornuj_czerwonym(
             conn,
             dekret_id=dekret_id,
@@ -753,6 +763,27 @@ def stornuj_dekret_domykajac(
                 conn, rozrachunek_id=rozrachunek_id, zapis_id=zapis_storna, kwota=None
             )
     return storno_id
+
+
+def _rozliczenia_zapisow_dekretu(conn: sqlite3.Connection, dekret_id: int) -> list[int]:
+    """Identyfikatory rozliczeń, których zapisem jest zapis tego dekretu.
+
+    Wpłata zdejmuje rozrachunek swoim zapisem; po stornie wpłaty to powiązanie
+    nie ma już podstawy i zostaje usunięte w tej samej transakcji."""
+    conn.row_factory = sqlite3.Row
+    return [
+        int(w["id"])
+        for w in conn.execute(
+            """
+            SELECT rr.id
+              FROM rozliczenie_rozrachunku AS rr
+              JOIN zapis AS z ON z.id = rr.zapis_id
+             WHERE z.dekret_id = ?
+             ORDER BY rr.id
+            """,
+            (dekret_id,),
+        ).fetchall()
+    ]
 
 
 def _rozrachunki_dekretu(

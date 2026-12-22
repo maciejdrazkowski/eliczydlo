@@ -362,17 +362,6 @@ def jpk_wyslany_za_okres(conn: sqlite3.Connection, faktura_sprzedazy_id: int) ->
     return None if jpk is None else (str(wiersz[0]), str(jpk[0]))
 
 
-def jpk_wyslany_za_miesiac(conn: sqlite3.Connection, miesiac: str) -> str | None:
-    """Status wysłanego JPK_V7M za `miesiac` (RRRR-MM), albo `None`. Zastępcza z nową datą sprzedaży
-    wchodzi w ten okres, więc jego JPK nie może być już wysłany."""
-    jpk = conn.execute(
-        "SELECT status FROM jpk_v7m_wysylka WHERE okres = ? "
-        "AND srodowisko = 'prod' AND status IN ('wyslane', 'przetworzone') LIMIT 1",
-        (miesiac,),
-    ).fetchone()
-    return None if jpk is None else str(jpk[0])
-
-
 def wycofaj_sprzedaz(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> int | None:
     """Usuwa wiersz rejestru VAT sprzedaży faktury, którą KSeF odrzucił po wystawieniu offline.
 
@@ -714,7 +703,7 @@ def _kolumny_kwot(
     return netto, _zaokr(vat * proporcja)
 
 
-def _jpk_zlozony_od(conn: sqlite3.Connection, okres: str) -> bool:
+def jpk_zlozony_od(conn: sqlite3.Connection, okres: str) -> bool:
     """Czy złożono JPK, który już zawiera ten wiersz: JPK_V7M za jego miesiąc albo późniejszy
     (późniejszy ważny przy metodzie kasowej, bo zapłata idzie w jego okresie), albo JPK_V7K, który niesie
     wiersz według `_V7K_NIESIE_WIERSZ`. Odrzucone złożenie nie liczy się (dokument wrócił)."""
@@ -769,7 +758,7 @@ def _odmow_jesli_wiersz_zamkniety(conn: sqlite3.Connection, faktura: sqlite3.Row
     id_faktury = faktura["id"]
     numer = faktura["numer_faktury"]
     dalej = _OSOBNY_ZAPIS_KORYGUJE
-    if _jpk_zlozony_od(conn, okres):
+    if jpk_zlozony_od(conn, okres):
         powod = f"za okres {okres} (albo jego kwartał) złożono już JPK"
         dalej = "Program nie zmienia wiersza, który jest już w złożonym pliku. Korekta idzie poza programem."
     elif _wysylka_w_drodze_od(conn, okres):

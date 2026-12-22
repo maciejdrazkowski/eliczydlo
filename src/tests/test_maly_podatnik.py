@@ -247,3 +247,18 @@ def test_sprzedaz_z_kasy_wchodzi_do_limitu_vat(conn):
     )
     assert podatki_maly.obrot_sprzedazy_vat_roku(conn, 2026) == Decimal("1230.00")
     assert podatki_maly.obrot_sprzedazy_vat_roku(conn, 2027) == Decimal("0")
+
+
+def test_sama_sprzedaz_z_kasy_ponad_limit_odmawia_v7k(conn):
+    # Sprzedaż tylko z kasy, bez faktur: 8 600 001,00 zł brutto. Netto 8 600 001 / 1,23 = 6 991 870,73 zł,
+    # VAT 1 608 130,27 zł (suma 8 600 001,00). Limit 2 000 000 euro przy kursie 4,30 to 8 600 000 zł, więc
+    # JPK_V7K nie zostaje wygenerowany.
+    _potwierdz(conn, "4.30")
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2026-05', 'RO/2026/0001', '2026-05-31', '23', '8600001.00', "
+        "'6991870.73', '1608130.27', '6991870.73', '1608130.27')"
+    )
+    with pytest.raises(PodatkiError) as blad:
+        podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
+    assert blad.value.kod == "jpk.v7k_nie_maly_podatnik"
