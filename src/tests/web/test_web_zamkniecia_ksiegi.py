@@ -61,6 +61,9 @@ def test_otwarcie_okresu_zapisuje_wiersz_raz(klient, konto, zegar, ustawienia, b
     # Ponowne wysłanie tym samym tokenem to powtórka wyniku, nie drugi okres.
     powtorka = klient.post("/zamkniecia/okres-otworz", data=dane)
     assert powtorka.status_code == 200
+    assert f"Okres „{ROK + 1}” (id 2) otwarty" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy") == 2
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -130,10 +133,6 @@ def test_ten_sam_token_z_innymi_datami_otwiera_kolejny_okres(klient, konto, zega
     assert pierwszy.status_code == 200, pierwszy.text
     assert drugi.status_code == 200, drugi.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa IN ('2030', '2031')") == 2
-
-    assert f"Okres „{ROK + 1}” (id 2) otwarty" in powtorka.text
-    assert "wykonana drugi raz" in powtorka.text
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy") == 2
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])

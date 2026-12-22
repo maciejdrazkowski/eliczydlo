@@ -170,7 +170,9 @@ def test_zla_odpowiedz_czlonka_odmawia_zapisu_z_komunikatem(
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_powtorka_tokenu_nie_zapisuje_drugi_raz(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+def test_zmiana_etatow_pod_tym_samym_tokenem_nadpisuje_a_powtorka_nie_zapisuje(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+    # Skrót danych wiąże wynik z formularzem: inne etaty pod tym samym tokenem to nowy zapis, który w tym
+    # samym okresie nadpisuje zatrudnienie (upsert po okresie). Ten sam formularz ponownie to powtórka bez zmiany.
     dane = {
         "csrf": csrf_sesji,
         "token_operacji": TOKEN,
@@ -179,13 +181,20 @@ def test_powtorka_tokenu_nie_zapisuje_drugi_raz(klient, konto, csrf_sesji, spolk
         "oswiadczyl": "Testowy Kierownik",
         "dzien": "2027-01-20",
     }
-    klient.post("/sprawozdanie/zatrudnienie", data=dane)
-    klient.post("/sprawozdanie/zatrudnienie", data={**dane, "etaty": "7"})
-    assert _wiersze(
-        spolka_z_okresem,
-        "SELECT zatrudnienie FROM sprawozdanie_zatrudnienie WHERE okres_id = ?",
-        (_okres_id(spolka_z_okresem),),
-    ) == [("3",)]
+    zapytanie = "SELECT zatrudnienie FROM sprawozdanie_zatrudnienie WHERE okres_id = ?"
+    okres_id = _okres_id(spolka_z_okresem)
+
+    pierwszy = klient.post("/sprawozdanie/zatrudnienie", data=dane)
+    assert pierwszy.status_code == 200, pierwszy.text
+    assert _wiersze(spolka_z_okresem, zapytanie, (okres_id,)) == [("3",)]
+
+    drugi = klient.post("/sprawozdanie/zatrudnienie", data={**dane, "etaty": "7"})
+    assert drugi.status_code == 200, drugi.text
+    assert _wiersze(spolka_z_okresem, zapytanie, (okres_id,)) == [("7",)]
+
+    powtorka = klient.post("/sprawozdanie/zatrudnienie", data=dane)
+    assert powtorka.status_code == 200, powtorka.text
+    assert _wiersze(spolka_z_okresem, zapytanie, (okres_id,)) == [("7",)]
 
 
 
@@ -356,6 +365,7 @@ def test_ten_sam_token_z_innym_tekstem_zapisuje_nowa_wersje_tekstow(klient, kont
     assert pierwszy.status_code == drugi.status_code == 200
     assert "Teksty e-Sprawozdania zapisany." in drugi.text
     assert _wiersze(spolka_z_okresem, "SELECT count(*) FROM sprawozdanie_teksty") == [(1,)]
+    assert _wiersze(spolka_z_okresem, "SELECT informacja_dodatkowa FROM sprawozdanie_teksty") == [("Zdarzenie po dniu bilansowym.",)]
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])

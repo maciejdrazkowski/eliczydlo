@@ -119,17 +119,23 @@ def test_ustal_zapisuje_wiersz_domyka_poprzednia_i_wpisuje_dziennik(
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_ten_sam_token_z_inna_metoda_wyceny_zapisuje_nowa_polityke(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+def test_ten_sam_token_z_inna_metoda_wyceny_zastepuje_polityke_tej_samej_daty(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     # Skrót danych wiąże wynik z formularzem: inna metoda wyceny pod tym samym tokenem to nowy zapis, a nie powtórka.
+    # Ta sama data obowiązywania trafia w istniejący wiersz (UPDATE, nie INSERT), więc wierszy nadal są dwa.
     _zasiej_spolke(ustawienia, baza_ksiegowa)
     _post(klient, csrf_sesji, token=TOKEN + "w")
     assert len(wiersze(ustawienia, POLITYKI)) == 2
+    przed = liczba_dziennika(ustawienia, "zastapienie_polityki_rachunkowosci")
 
     odp = _post(klient, csrf_sesji, token=TOKEN + "w", metoda_wyceny="Ceny nabycia, FIFO")
 
     assert odp.status_code == 200, odp.text
     assert "Zapisano politykę rachunkowości nr" in odp.text
-    assert len(wiersze(ustawienia, POLITYKI)) == 3
+    assert len(wiersze(ustawienia, POLITYKI)) == 2
+    assert wiersze(
+        ustawienia, "SELECT metoda_wyceny FROM polityka_rachunkowosci WHERE obowiazuje_od = '2027-01-01'"
+    ) == [("Ceny nabycia, FIFO",)]
+    assert liczba_dziennika(ustawienia, "zastapienie_polityki_rachunkowosci") == przed + 1
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])

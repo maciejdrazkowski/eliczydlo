@@ -113,21 +113,33 @@ def test_zamkniecie_miesiaca_kpir_zostawia_wiersz_i_zamkniecia_csv(klient, csrf_
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca") == [(1,)]
 
 
-def test_odmowa_miesiaca_przed_startem_zwalnia_token_i_poprawiony_okres_sie_zamyka(
-    klient, csrf_sesji, ustawienia, baza_ksiegowa
+@pokrywa_mutacje("domknij_miesiac")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_domkniecia_bez_okresu_zwalnia_token_i_ten_sam_formularz_sie_domyka(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, podmiot_web, capsys
 ):
-    # Miesiąc przed początkiem księgi odmawia bramką przed pieczięcią: poprawiony okres z tym samym tokenem ma się zamknąć.
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    # Społka bez otwartego okresu obrotowego: domknięcie odmawia przed zapisem i zwalnia token. Ten sam formularz
+    # (ten sam miesiąc, ta sama fraza, ten sam token) ma się domknąć po otwarciu okresu, a nie oddać zapamiętaną odmowę.
+    przed = liczba_dziennika(baza_ksiegowa, "rozliczenie_miesiac_domkniety")
 
-    odmowa = _zamknij(klient, csrf_sesji, "ZAMKNIJ 2025-06", token=TOKEN, okres="2025-06")
+    odmowa = _zamknij(klient, csrf_sesji, f"DOMKNIJ {OKRES}")
 
-    assert "przed początkiem prowadzonej księgi" in odmowa.text
+    assert odmowa.status_code == 200
+    assert "Nie można zamknąć miesiąca" in odmowa.text and "RozliczenieError" not in odmowa.text
+    assert liczba_dziennika(baza_ksiegowa, "rozliczenie_miesiac_domkniety") == przed
+
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "ksiegi", "okres", "otworz", "--nazwa", "2026", "--od", "2026-01-01", "--do", "2026-12-31"
+    )
+    uruchom_cli(podmiot_web, capsys, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2026-01-01")
+    assert kod == 0, wyjscie
+
+    poprawione = _zamknij(klient, csrf_sesji, f"DOMKNIJ {OKRES}")
+
+    assert poprawione.status_code == 200
+    assert "To NIE jest pieczęć" in tekst_strony(poprawione)
+    assert liczba_dziennika(baza_ksiegowa, "rozliczenie_miesiac_domkniety") == przed + 1
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca") == [(0,)]
-
-    poprawiony = _zamknij(klient, csrf_sesji, f"ZAMKNIJ {OKRES}", token=TOKEN, okres=OKRES)
-
-    assert f"Miesiąc {OKRES} został zamknięty" in tekst_strony(poprawiony)
-    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca") == [(1,)]
 
 @pokrywa_mutacje("domknij_miesiac")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
