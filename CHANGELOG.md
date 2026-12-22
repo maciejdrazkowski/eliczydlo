@@ -5,6 +5,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Bank, rozrachunki: korekta faktury walutowej zapłaconej na rachunek w innej walucie zostaje osobną pozycją w swojej walucie, a faktura znika z listy. Wcześniej korekta znikała z listy i z prognozy gotówki.
+- Bank, rozrachunki: wpłata ponad należność po korekcie zmniejszającej pokazuje kwotę do zwrotu (np. FV 1000 zł, wpłata 900 zł, korekta -300 zł daje 200 zł do zwrotu), a nie całą korektę. Ta sama kwota idzie do prognozy gotowki.
 - Bank: walutę rachunku można zmienić (okno, strona, `bank rachunek ustaw-walute`), gdy rachunek nie ma jeszcze pozycji ani wyciągu. Z pozycjami albo wyciągiem odmowa mówi, dlaczego. Ta sama usługa obsługuje reaktywację nieaktywnego rachunku w innej walucie.
 - Bank: dwie identyczne operacje bez salda w jednym pliku nie giną przez wspólny klucz, także gdy mają tę samą referencję banku. Druga dostaje numer kolejny, a ponowny import nic nie dopisuje.
 - Bank: ponowny import wyciągu zapisanego starszym parserem nie dubluje pozycji. Rozpoznawane są wiersze z rachunkiem z ukośnikiem albo walutą, opisem z łamaniem linii `:86:` i pustym kontrahentem. Dwie identyczne operacje z jednego pliku nadal dają dwie pozycje.
