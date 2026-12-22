@@ -14,6 +14,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.bledy import NieprawidloweDaneError
@@ -2077,3 +2078,39 @@ def _cfg_od_do(tmp_path, start: date, koniec: date) -> Konfiguracja:
             "jpk": {},
         },
     )
+
+
+def test_pit4_po_zakonczeniu_zostaje_a_zaliczka_wlasciciela_nie(tmp_path, conn, monkeypatch):
+    # Art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT: płatnik składa PIT-4 za miesiąc wypłaty, także po zakończeniu
+    # działalności. Koniec 30.09.2026, wypłata wynagrodzeń 10.10.2026: zaliczka PIT-4 za październik (termin 20.11.2026, piątek)
+    # zostaje na liście. Lista płac jest tu zastąpiona stubem `zaliczki_pit4_po_miesiacu_wyplaty`, bo test sprawdza regułę
+    # zaległości, a nie listę. Zaliczka ryczałtu właściciela za październik nie wchodzi: działalność się skończyła.
+    monkeypatch.setattr(place_lista, "zaliczki_pit4_po_miesiacu_wyplaty", lambda _conn: {"2026-10": Decimal("291")})
+    _profil_ryczaltu(conn, "miesieczna")
+    cfg = _cfg_od_do(tmp_path, date(2026, 7, 14), date(2026, 9, 30))
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 11, 25))
+
+    po_koncu = [(p.obowiazek, p.okres, p.termin, p.brakuje) for p in wynik.pozycje if p.okres > "2026-09"]
+    assert po_koncu == [("Zaliczka PIT-4", "2026-10", date(2026, 11, 20), Decimal("291"))]
+
+
+def test_zawieszony_miesiac_ryczaltu_bez_zaliczki_miesiecznej(tmp_path, conn):
+    # Art. 21 ust. 1d ustawy o ryczałcie: za miesiąc zawieszenia w całości zaliczki miesięcznej nie ma. Przychód 1 000 zł
+    # w lipcu, sierpniu i wrześniu 2026, sierpień w całości zawieszony. Zaliczka 17 % = 170 zł za lipiec (termin 20.08.2026)
+    # i za wrzesień (termin 20.10.2026). Za sierpień (termin 20.09.2026) zaliczki nie ma.
+    _profil_ryczaltu(conn, "miesieczna")
+    _ewidencja(conn, range(7, 10))
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2026-08-01", "2026-08-31", "wniosek testowy"),
+    )
+    cfg = _cfg_od_startu(tmp_path, date(2026, 7, 14))
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 10, 21))
+
+    zaliczka = terminarz_model.opis_formy("ryczalt").zaliczka
+    assert [(p.okres, p.termin, p.brakuje) for p in wynik.pozycje if p.obowiazek == zaliczka] == [
+        ("2026-07", date(2026, 8, 20), Decimal("170")),
+        ("2026-09", date(2026, 10, 20), Decimal("170")),
+    ]

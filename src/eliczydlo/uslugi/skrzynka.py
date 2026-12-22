@@ -2994,7 +2994,7 @@ def _pozycje_zaleglosci(
     istnieje (`nie_sprawdzono`), idzie jako pozycja `Do decyzji` BEZ
     daty — milczenie wyglądałoby jak „nic nie zalega” (reguła 5)."""
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj)
-    koniec = _koniec_podmiotu(cfg, conn)
+    # Bez filtra końca działalności: zaleglosci sam zostawia po zakończeniu obowiązki płatnika (DRA, PIT-4, PIT-8AR).
     pozycje = [
         PozycjaSkrzynki(
             identyfikator=f"zalegle:{z.obowiazek}:{z.okres}:{z.czego_brak}",
@@ -3009,7 +3009,6 @@ def _pozycje_zaleglosci(
             naprawa=z.naprawa,
         )
         for z in wynik.pozycje
-        if not _okres_po_koncu(z.okres, koniec)
     ]
     pozycje.extend(
         PozycjaSkrzynki(
@@ -3027,7 +3026,6 @@ def _pozycje_zaleglosci(
             naprawa="Uzupełnij brakujące dane okresu (profil podatkowy, ewidencje).",
         )
         for n in wynik.nie_sprawdzono
-        if not _okres_po_koncu(n.okres, koniec)
     )
     return tuple(pozycje)
 

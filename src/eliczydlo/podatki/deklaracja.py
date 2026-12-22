@@ -490,7 +490,7 @@ def _miesiac_zawieszony(conn: sqlite3.Connection, miesiac: str) -> bool:
     return podatki_profil.zawieszony_caly_okres(conn, pierwszy, ostatni)
 
 
-def _kwartal_zawieszony(conn: sqlite3.Connection, miesiac: str) -> bool:
+def kwartal_zawieszony(conn: sqlite3.Connection, miesiac: str) -> bool:
     """Czy cały kwartał, w którym leży `miesiac`, leży w zawieszeniu działalności. Zaliczka kwartalna
     znika tylko przy zawieszeniu całego kwartału (art. 44 ust. 10 ustawy o PIT), a nie przy jednym miesiącu."""
     rok, nr = int(miesiac[:4]), int(miesiac[5:7])
@@ -936,7 +936,7 @@ def wylicz_narastajaco(
                 # Zawieszenie zeruje zaliczkę kwartalną tylko, gdy obejmuje cały kwartał (art. 44 ust. 10). Zawieszony
                 # sam ostatni miesiąc nie kasuje kwartału: jego zaliczka się należy, a jej zerowanie zostawiłoby kwotę
                 # poza sumą należnych, którą zaliczka następnego kwartału doliczyłaby drugi raz.
-                if _kwartal_zawieszony(conn, miesiac):
+                if kwartal_zawieszony(conn, miesiac):
                     zaliczka_biezaca = Decimal("0")
                 # Skala (art. 44 ust. 3g): obowiązek zaczyna się od kwartału, w którym dochód przekroczył kwotę
                 # wolną, a pierwsza zaliczka to podatek od tego dochodu, narastająco od początku roku. Podatek

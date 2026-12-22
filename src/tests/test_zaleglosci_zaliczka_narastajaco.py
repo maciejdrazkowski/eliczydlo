@@ -127,7 +127,12 @@ def _przygotuj_rok(
 
 
 def _zaliczki(wynik: uslugi_zaleglosci.Zaleglosci) -> list[uslugi_zaleglosci.Zaleglosc]:
-    return [p for p in wynik.pozycje if p.obowiazek.startswith("Zaliczka PIT")]
+    # Zaliczka PIT (w tym odsetki od niej) i należność z zeznania, która jest dopłatą.
+    return [
+        p
+        for p in wynik.pozycje
+        if p.obowiazek.startswith("Zaliczka PIT") or p.obowiazek == "Dopłata z zeznania"
+    ]
 
 
 def test_zaliczka_po_stracie_w_lutym_zostaje_wymagalna(tmp_path, conn):
@@ -231,7 +236,7 @@ def test_odsetki_zaliczki_stoja_do_zlozenia_zeznania_a_doplata_zdejmuje_najstars
 
     assert [(p.okres, p.brakuje, p.odsetki) for p in _zaliczki(wynik)] == [
         ("2027-01", Decimal("0"), Decimal("777")),
-        ("2027-01", Decimal("14000"), Decimal("121")),
+        ("2027-12", Decimal("14000"), Decimal("121")),
     ]
 
 
@@ -326,3 +331,70 @@ def test_okres_po_zakonczeniu_nie_zdejmuje_zaliczki_roku(tmp_path, conn):
 
     assert [(p.okres, p.brakuje) for p in _zaliczki(wynik)] == [("2027-01", Decimal("1900"))]
     assert [n for n in wynik.nie_sprawdzono if n.okres > "2027-09"] == []
+
+
+def test_kwartalna_zaliczka_z_zawieszonym_marcem_zostaje_w_calosci(tmp_path, conn):
+    # Art. 44 ust. 10 ustawy o PIT: zawieszony jest tylko marzec, a kwartał nie jest zawieszony w całości, więc zaliczka
+    # kwartalna za I kwartał zostaje. Dochód stycznia 10 000 zł, podatek narastająco 10 000 × 19 % = 1 900 zł, bez wpłat,
+    # termin 20.04.2027 (wtorek). Wcześniej `if zawieszony: continue` na miesiącu gubiło całą zaliczkę kwartału.
+    _przygotuj_rok(conn, koszt_lutego=None, zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=False)
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2027-03-01", "2027-03-31", "wniosek testowy"),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2027, 4, 21))
+
+    assert [(p.okres, p.termin, p.brakuje) for p in _zaliczki(wynik)] == [
+        ("2027-03", date(2027, 4, 20), Decimal("1900"))
+    ]
+
+
+def test_zaliczki_zaplacone_a_podatek_z_zeznania_wyzszy_daja_doplate(tmp_path, conn):
+    # Art. 45 ust. 4 pkt 1 ustawy o PIT. Dochód stycznia 100 000 zł: zaliczka 19 000 zł, termin 22.02.2027, zapłacona
+    # w terminie (10.02.2027). Zeznanie złożone 02.05.2028 (30.04 to niedziela, 1.05 święto) z podatkiem 25 000 zł.
+    # Dopłata 25 000 − 19 000 = 6 000 zł, termin 02.05.2028. Nie ma przekroczonego progu, więc odsetek od zaliczki nie ma.
+    # Wcześniej rok bez przekroczonego progu nie dawał należności wcale.
+    _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="100000")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2027, 2, 10),
+        okres="2027-01",
+        kwota=Decimal("19000"),
+    )
+    _zeznanie_zlozone(conn, "25000", "2028-05-02 10:00")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 5, 3))
+
+    doplaty = [p for p in wynik.pozycje if p.obowiazek == "Dopłata z zeznania"]
+    assert [(p.okres, p.brakuje, p.termin) for p in doplaty] == [("2027-12", Decimal("6000"), date(2028, 5, 2))]
+    # Wpłata dopłaty zapisywana jest jako dopłata z zeznania (RODZAJ_DOPLATA_Z_ZEZNANIA), a nie jako zaliczka.
+    assert doplaty[0].naprawa == (
+        "python -m eliczydlo podatki wplata dodaj --rodzaj doplata_z_zeznania --okres 2027-12 "
+        "--data <dzień obciążenia rachunku> --kwota <kwota>"
+    )
+    assert [p for p in wynik.pozycje if p.czego_brak == "odsetki"] == []
+
+
+def test_odsetki_od_dwoch_transz_po_wplacie_czesciowej_wynosza_658_zl(tmp_path, conn):
+    # Zaliczka 1 900 zł za styczeń (termin 22.02.2027). Wpłata 1 000 zł 10.03.2027 jest po terminie, więc nie zmniejsza
+    # wymagalności; przy zeznaniu zdejmuje najstarszą transzę: zostaje 900 zł od 22.02.2027. Listopad: dochód narastająco
+    # 100 000 zł, podatek 19 000 zł, transza 17 100 zł od 20.12.2027. Zeznanie złożone 10.04.2028 (podatek 19 000 zł).
+    # Dni do 10.04.2028: 413 od 22.02.2027 i 112 od 20.12.2027. Odsetki: (900 × 413 + 17 100 × 112) × 10,50 % / 365
+    # = 2 286 900 × 0,105 / 365 = 657,87 zł, czyli 658 zł. Należność 18 000 zł ma termin 02.05.2028, jeszcze nieminiony.
+    _przygotuj_rok(conn, koszt_lutego=None)
+    _zaksieguj_listopad(conn, "90000")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2027, 3, 10),
+        okres="2027-01",
+        kwota=Decimal("1000"),
+    )
+    _zeznanie_zlozone(conn, "19000", "2028-04-10 10:00")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 4, 11))
+
+    odsetki = [p for p in wynik.pozycje if p.czego_brak == "odsetki"]
+    assert [(p.okres, p.odsetki) for p in odsetki] == [("2027-01", Decimal("658"))]
