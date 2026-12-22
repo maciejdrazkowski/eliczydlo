@@ -581,3 +581,20 @@ def test_uniewaznienie_informacji_mdr_zostaje_w_bazie(klient, konto, csrf_sesji,
     ]
     assert liczba_dziennika(ustawienia, "mdr_uniewazniono") == 1
     assert "unieważniono 2027-03-01: zły NSP" in klient.get(EKRAN).text
+
+
+@pokrywa_mutacje("zapisz_pismo_organu")
+def test_poprawione_pismo_tym_samym_tokenem_sie_zapisuje(klient, konto, csrf_sesji, ustawienia):
+    # Termin „7 dni” to odmowa (liczba terminu musi być liczbą całkowitą), bez wiersza. Poprawka „7” wysłana
+    # z tym samym tokenem zapisuje pismo: odmowa domeny zwalnia token, a nie zamyka go wynikiem.
+    token = operacje.nowy_token()
+    odp = klient.post(
+        f"{EKRAN}/pismo",
+        data={"csrf": csrf_sesji, "token_operacji": token, **{**_PISMO, "termin_liczba": "7 dni"}},
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM pismo_organu") == [(0,)]
+
+    odp = klient.post(f"{EKRAN}/pismo", data={"csrf": csrf_sesji, "token_operacji": token, **_PISMO})
+    assert odp.status_code == 200 and "Zapisano pismo od organu nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT termin_rodzaj, termin_liczba FROM pismo_organu") == [("dni", 7)]
