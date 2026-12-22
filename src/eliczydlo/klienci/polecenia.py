@@ -5342,6 +5342,39 @@ def zapisz_dane_srodka_vat(
     )
 
 
+def zapisz_dane_srodka_nabycia_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    nabycie_id: int | str,
+    rok_oddania_tekst: str,
+    miesiac_oddania_tekst: str,
+    nieruchomosc_tekst: str,
+    kontekst: Kontekst,
+) -> None:
+    """Rok oddania, miesiąc i rodzaj środka z WNT albo importu towarów (art. 91 ust. 1-3). Okno, strona i CLI
+    `korekty-vat dane-srodka-nabycia` podają napisy z formularza i wołają tę funkcję, tak jak przy zakupie."""
+    uslugi_korekty_vat.zapisz_dane_srodka_nabycia(
+        conn,
+        nabycie_id=_id_nabycia_z_wartosci(nabycie_id),
+        rok_oddania=_rok_oddania_z_tekstu(rok_oddania_tekst),
+        miesiac_oddania=_miesiac_oddania_z_tekstu(miesiac_oddania_tekst),
+        nieruchomosc=_nieruchomosc_z_tekstu(nieruchomosc_tekst),
+        kontekst=kontekst,
+    )
+
+
+def _id_nabycia_z_wartosci(wartosc: int | str) -> int:
+    """Id wiersza nabycia (`rejestr_vat_nabycie_towarow.id`) z liczby albo z napisu z formularza. Inny napis to odmowa."""
+    tekst = str(wartosc).strip()
+    if not tekst.isdigit():
+        raise NieprawidloweDaneError(
+            f"Numer nabycia {tekst!r} musi być liczbą: id wiersza WNT albo importu towarów z rejestru VAT.",
+            kod="korekty.nabycie_numer",
+        )
+    return int(tekst)
+
+
 def zmiana_przeznaczenia_vat(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

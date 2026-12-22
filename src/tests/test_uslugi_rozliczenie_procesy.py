@@ -471,7 +471,7 @@ def test_kwartalnik_w_sierpniu_bez_pozycji_vat_i_z_wierszem_o_wplacie_kwartalnej
         "kwota w deklaracji za wrzesień 2026.",
     )
     assert len(wynik.informacje) == 2
-    assert wynik.informacje[1].startswith("UWAGA: wiersz profilu czynnego")
+    assert wynik.informacje[1].startswith("UWAGA: wiersz kartoteki czynnego podatnika")
     # Wiersz informacyjny nie wchodzi do sum: razem to PIT i składka.
     assert wynik.razem == pit.kwota + skladka.kwota
 
@@ -508,7 +508,7 @@ def test_kwartalnik_we_wrzesniu_pozycja_vat_z_terminem_i_tytulem_v7k(cfg_conn_kw
     assert vat.kwota == Decimal("230.00")
     # W miesiącu 3 zostaje tylko ostrzeżenie o 12 miesiącach (wpłata to już pozycja).
     assert len(wynik.informacje) == 1
-    assert wynik.informacje[0].startswith("UWAGA: wiersz profilu czynnego")
+    assert wynik.informacje[0].startswith("UWAGA: wiersz kartoteki czynnego podatnika")
 
 
 def test_platnosci_tytuly_przelewu_to_symbol_okres_i_nip(cfg_conn):

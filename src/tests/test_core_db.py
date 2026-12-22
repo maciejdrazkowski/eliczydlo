@@ -360,6 +360,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0452_udzial_pojazdu_nabycia",
         "0468_dowod_wywozu_i_wycofanie_dostawy_art17",
         "0471_status_roku_poprzedniego",
+        "0472_srodek_nabycia_korekty",
         "0476_nabycie_wiele_stawek_i_korekty",
         "0480_vat_spolki_czestotliwosc_jpk",
     ]

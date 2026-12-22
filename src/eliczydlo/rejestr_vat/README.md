@@ -115,11 +115,19 @@ wołający:
   przez `uslugi.korekty_vat.udzial_pojazdu_mieszanego`. Wpis pojazdu i wybór „pojazd-50” liczą odliczenie
   jako udział razy proporcja art. 90 (`uslugi.korekty_vat.odliczenie_pojazdu`); wybór z formularza zapisuje
   źródło `pojazd_86a` i udział przy wierszu (`udzial_pojazdu`, migracja 0452), więc korekta roczna go liczy.
+  Zmiana wykorzystania pojazdu (art. 90b ust. 1 pkt 1 i 2) zapisuje odliczenie po zmianie razy proporcję z chwili
+  nabycia (ust. 5), więc działa także przy proporcji poniżej 100 %, a sprzedaż zwolniona w roku zmiany jej nie blokuje.
+  Korekta idzie w deklaracji za miesiąc zmiany, a przy JPK kwartalnym za ostatni miesiąc kwartału. Bez metody JPK
+  w profilu program odmawia. Zmiana na brak odliczenia idzie torem art. 91 ust. 7 i odmawia, bo tej korekty dla pojazdu
+  program jeszcze nie liczy.
   Szacunek proporcji z art. 90 ust. 8 podaje człowiek (`korekty-vat pojazd --szacunek`, przy wyborze z formularza
   `--proporcja-szacunkowa`), tylko gdy program proporcji nie zna: obrotu roku poprzedniego nie ma albo jest
   poniżej 30 000 zł, albo w roku poprzednim jest „np I” obok zwolnionej. Zakup z częściowym odliczeniem sprzed migracji 0407 bez źródła
   dostaje je przez `korekty-vat zrodlo uzupelnij` (`uslugi.korekty_vat.uzupelnij_zrodlo_proporcji`), która zmienia
   pole źródła (i zdejmuje udział `nieznany`): kwoty, proporcja i prawo zostają, a zapis idzie do dziennika zdarzeń.
+  Program nie ma wyboru „pojazd tylko do sprzedaży opodatkowanej” (art. 90 ust. 1): każdy pojazd liczy się z proporcji art. 90,
+  więc przy pojeździe używanym tylko do sprzedaży opodatkowanej K_44 na minus może wyjść za duża i trzeba ją sprawdzić ręcznie. Wpis pojazdu z prawem `brak` (proporcja 0 %) daje korektę
+  na plus, a wiersz zakupu bez wpisu pojazdu z prawem `brak` to zakup bez prawa i korekty nie ma.
 - **Proporcja** (art. 90 ust. 3 i 4): `proporcja_art90` dzieli obrót z prawem
   do odliczenia przez obrót ogółem i zaokrągla w górę do pełnego procenta.
   `uslugi.korekty_vat.proporcja_roku` liczy ją z rejestru sprzedaży roku
@@ -164,11 +172,26 @@ wołający:
   i 3): za każdy rok k od roku oddania Y do Y+4 (do Y+9 dla nieruchomości) liczy się różnicę odliczenia tego roku, czyli
   nieodliczony VAT przy proporcji roku k minus przy proporcji zakupu, a w pierwszym okresie roku k+1 wchodzi jej jedna
   piąta (dziesiąta). Ostatni rok bierze resztę zaokrągleń, więc przy stałej proporcji suma części równa się całości co do
-  grosza. Rok bez obrotu nie ma proporcji: jego część to pozycja do wyjaśnień w okresie, w którym by weszła. Samochód będący środkiem trwałym
-  (wpis pojazdu w `rejestr_vat_pojazd` albo źródło `pojazd_86a` z zapisanym udziałem) liczy się z udziałem: proporcja roku razy
-  udział z art. 86a ust. 1, także przy prawie pełnym 100 %. Art. 90b tu nie wchodzi, bo dotyczy zmiany wykorzystania, a nie
-  proporcji. Środek z udziałem pojazdu `nieznany` (migracja 0452) albo `pojazd_86a` bez zapisanego udziału nie dostaje kwoty,
-  tylko pozycję do wyjaśnień w pierwszym okresie roku po zakupie.
+  grosza. Rok bez obrotu nie ma proporcji: jego część to pozycja do wyjaśnień w okresie, w którym by weszła. Samochód będący
+  środkiem trwałym (wpis pojazdu w `rejestr_vat_pojazd` albo udział zapisany przy wierszu) liczy się z udziałem z art. 86a
+  ust. 1: proporcja roku razy udział, także przy prawie pełnym. Art. 90b tu nie wchodzi, bo dotyczy zmiany wykorzystania,
+  a nie proporcji. Środek z udziałem pojazdu `nieznany` (migracja 0452) albo ze źródłem `pojazd_86a` bez zapisanego udziału
+  nie dostaje kwoty, tylko jedną pozycję do wyjaśnień w pierwszym okresie roku po zakupie. Zakup z połową VAT
+  i zapisanym udziałem 50 % (bez wpisu pojazdu) liczy się w K_45 jak każdy wiersz z udziałem. Pozycja do wyjaśnień dla korekty
+  z proporcji (udział nieznany, brak danych środka, zmiana przeznaczenia, zbycie) powstaje tylko wtedy, gdy korekta może być
+  różna od zera: różnica proporcji albo rok bez obrotu. Gdy proporcja roku równa się wstępnej, pozycji nie ma. Brak danych
+  środka (rok oddania albo rodzaj) daje pozycję w pierwszym okresie każdego roku od roku po zakupie, gdy różnica za rok
+  poprzedni jest niezerowa albo nieznana: bez rodzaju przez najdłuższe 10 lat (art. 91 ust. 2), z rodzajem przez okres z
+  tego rodzaju. Uzupełnienie danych zastępuje pozycje wyliczoną kwotą. Zbyty środek po roku zbycia pozycji nie daje. Przy udziale
+  nieznanym zera nie da się stwierdzić (zapisana proporcja to już kwota po udziale), więc pozycja zostaje.
+  Środek z WNT albo importu towarów z częściowym prawem liczy się tym samym wzorem z danych wpisanych poleceniem
+  `korekty-vat dane-srodka-nabycia` (rok oddania, miesiąc, rodzaj); bez nich albo przy udziale `nieznany` idzie do wyjaśnień
+  (rodzaj `srodek_nabycia`) bez kwoty K_44.
+  Zbycie środka z ewidencji z częściowym odliczeniem, a samochodu z wpisem pojazdu także z pełnym, idzie do wyjaśnień w
+  miesiącu zbycia (rodzaj `zbycie_w_okresie_korekty`), bez kwoty. Po sprzedaży (przyczyna `S` albo wkład niepieniężny `N`)
+  wszystkich środków z faktury o wartości początkowej powyżej 15 000 zł program nie nalicza części rocznych za rok
+  sprzedaży i lata następne: korekta za ten okres jest jednorazowa (art. 91 ust. 4 i 5), a program jej nie liczy. Przy
+  innej przyczynie zbycia części roczne liczą się dalej.
   Korekta roczna K_45 bierze wyłącznie zakupy bez środków trwałych, a ta wyłącznie środki trwałe. Poprawka
   danych (`korekty-vat dane-srodka` przy wpisanych danych) przechodzi, dopóki JPK od tego okresu nie jest złożony, nie
   ma wysyłki bez wyniku i faktura nie ma zmiany przeznaczenia; ślad w dzienniku ma dane przed i po.

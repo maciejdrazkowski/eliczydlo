@@ -717,6 +717,14 @@ def usun_nabycie(conn: sqlite3.Connection, *, nabycie_id: int) -> str:
                 "jest wycofana, wycofaj też nabycie zamiast je usuwać.",
                 kod="rejestr_vat.nabycie_korekty",
             )
+        # Dane środka do korekty z proporcji należą do nabycia (klucz obcy), więc znikają razem z nim, a dziennik je trzyma.
+        srodek = conn.execute(
+            "SELECT rok_oddania, miesiac_oddania, nieruchomosc FROM rejestr_vat_srodek_nabycia WHERE nabycie_id = ?",
+            (nabycie_id,),
+        ).fetchone()
+        if srodek is not None:
+            dane["srodek_nabycia"] = dict(zip(("rok_oddania", "miesiac_oddania", "nieruchomosc"), srodek))
+            conn.execute("DELETE FROM rejestr_vat_srodek_nabycia WHERE nabycie_id = ?", (nabycie_id,))
         core_dziennik.zapisz(
             conn,
             operacja="rejestr_vat_nabycie_usuniete",
