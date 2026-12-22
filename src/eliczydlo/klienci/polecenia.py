@@ -13090,6 +13090,7 @@ def zapisz_wnt_ue(
     srodek_trwaly: str | None,
     kontekst: Kontekst,
     proporcja_szacunkowa: str | None = None,
+    potwierdzono_korekte_jpk: bool = False,
 ) -> rv_nabycie.WynikNabycia:
     """WNT z faktury dostawcy z UE: rejestr VAT (K_23/K_24, K_42/K_43 wg prawa do odliczenia) i VAT-UE grupa 2."""
     return uslugi_towary_ue.zapisz_wnt(
@@ -13109,6 +13110,7 @@ def zapisz_wnt_ue(
         tabela_nbp=tabela_nbp,
         proporcja_szacunkowa=proporcja_szacunkowa,
         srodek_trwaly=srodek_trwaly,
+        potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
     )
 
 
@@ -13125,6 +13127,7 @@ def zapisz_import_ue(
     srodek_trwaly: str | None,
     kontekst: Kontekst,
     proporcja_szacunkowa: str | None = None,
+    potwierdzono_korekte_jpk: bool = False,
 ) -> rv_nabycie.WynikNabycia:
     """Import towarów z art. 33a: rejestr VAT (K_25/K_26, K_42/K_43 wg prawa do odliczenia)."""
     return uslugi_towary_ue.zapisz_import(
@@ -13138,6 +13141,7 @@ def zapisz_import_ue(
         odliczenie=odliczenie,
         proporcja_szacunkowa=proporcja_szacunkowa,
         srodek_trwaly=srodek_trwaly,
+        potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
     )
 
 
@@ -13232,6 +13236,7 @@ def zapisz_korekte_nabycia_ue(
     *,
     przyczyna_od_wystawienia: str | None,
     data_przyczyny: str | None,
+    potwierdzono_korekte_jpk: bool = False,
     kontekst: Kontekst,
 ) -> rv_nabycie.WynikNabycia:
     """Korekta nabycia z UE: zmniejszenie podstawy w okresie przyczyny (CLI, okno i strona)."""
@@ -13244,6 +13249,7 @@ def zapisz_korekte_nabycia_ue(
         kwota=kwota,
         przyczyna_od_wystawienia=przyczyna_od_wystawienia,
         data_przyczyny=data_przyczyny,
+        potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
     )
 
 

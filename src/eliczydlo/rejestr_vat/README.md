@@ -287,7 +287,11 @@ noty. Okres korekty wyznacza dzień powstania przyczyny obniżenia (art. 30a ust
 `nie` wymaga `--data-przyczyny` między obowiązkiem nabycia a datą noty. Brak odpowiedzi to odmowa
 (`rejestr_vat.nabycie_korekta_przyczyna`). Korekta w walucie obcej idzie po kursie i tabeli nabycia pierwotnego
 (art. 31b ust. 1), a limit liczy się w złotych: kursu korekta nie przyjmuje. Korekta do okresu z złożonym JPK
-wymaga potwierdzenia korekty ewidencji (zob. wpis nabycia poniżej).
+wymaga `--potwierdzam-korekte-jpk` (zob. niżej). Okres ze złożonym JPK, albo wysłany bez wyniku, odmawia wpisu
+wszelkiego nowego wiersza nabycia (WNT, import, korekta) z kodem `rejestr_vat.nabycie_okres_zlozony`. Potwierdzenie
+(`--potwierdzam-korekte-jpk`, pole w oknie i na stronie) przepuszcza wiersz, a wynik mówi, że korektę ewidencji składa się
+poza programem w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT). Błędne nabycie z takiego okresu wycofuje się bez potwierdzenia
+(`rejestr-vat nabycie-wycofaj`), a poprawne wpisuje się potem z potwierdzeniem.
 Usunięcie nabycia zapisanego po błędzie (`rejestr-vat nabycie-usun --id N`) działa tylko wtedy, gdy za okres
 nie złożono JPK ani (przy WNT) informacji VAT-UE i nie ma wysyłki bez wyniku (`rejestr_vat.nabycie_po_zlozeniu`).
 Wpisu wycofanego ani nabycia z korektami (także wycofanymi, bo wskazują jego `id`) usunąć się nie da. Pełny

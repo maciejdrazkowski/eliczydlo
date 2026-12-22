@@ -14,6 +14,7 @@ from typing import cast
 
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -89,6 +90,8 @@ class _Formularz:
     srodek: QComboBox
     #: Przy korekcie nabycia: czy przyczyna istniała od wystawienia (okres korekty zależy od tego).
     przyczyna: QComboBox | None = None
+    #: Potwierdzenie korekty JPK dla okresu, który ma złożony JPK (wpis z niego odmawia bez tego).
+    potwierdzenie: QCheckBox | None = None
     #: Proporcja szacunkowa (art. 90 ust. 8), tylko przy formularzu z prawem do odliczenia.
     proporcja_szacunkowa: QLineEdit | None = None
 
@@ -107,6 +110,7 @@ def _formularz(
     odliczenie: bool = False,
     srodek: bool = False,
     przyczyna: bool = False,
+    potwierdzenie_jpk: bool = False,
 ) -> _Formularz:
     """Wiersze formularza; wybór stawki albo rodzaju dowodu dokładany tylko, gdy formularz go potrzebuje."""
     widget = QWidget()
@@ -157,7 +161,12 @@ def _formularz(
     wybor_przyczyny.addItem("nie: przyczyna powstała później (podaj jej datę)", "nie")
     if przyczyna:
         uklad.addRow(QLabel("Przyczyna obniżenia od wystawienia"), wybor_przyczyny)
+    # Wpis do okresu ze złożonym JPK przechodzi tylko po tym potwierdzeniu (odmowa z kodem bez niego).
+    potwierdzenie = QCheckBox("Za okres złożono JPK: potwierdzam korektę ewidencji poza programem (art. 109 ust. 3e)")
+    if potwierdzenie_jpk:
+        uklad.addRow(potwierdzenie)
     return _Formularz(
+        potwierdzenie=potwierdzenie,
         przyczyna=wybor_przyczyny,
         srodek=wybor_srodka,
         widget=widget,
@@ -260,6 +269,7 @@ class EkranVatUe(QWidget):
             stawka=True,
             odliczenie=True,
             srodek=True,
+            potwierdzenie_jpk=True,
         )
         self._przycisk_wnt = QPushButton("Zapisz WNT")
         self._przycisk_wnt.clicked.connect(self.zapisz_wnt)
@@ -277,6 +287,7 @@ class EkranVatUe(QWidget):
             stawka=True,
             odliczenie=True,
             srodek=True,
+            potwierdzenie_jpk=True,
         )
         self._przycisk_import = QPushButton("Zapisz import")
         self._przycisk_import.clicked.connect(self.zapisz_import)
@@ -334,6 +345,7 @@ class EkranVatUe(QWidget):
                 ("Data przyczyny (RRRR-MM-DD, przy „nie”)", "data_przyczyny"),
             ),
             przyczyna=True,
+            potwierdzenie_jpk=True,
         )
         self._przycisk_korekta = QPushButton("Zapisz korektę nabycia")
         self._przycisk_korekta.clicked.connect(self.zapisz_korekte_nabycia)
@@ -471,6 +483,7 @@ class EkranVatUe(QWidget):
             self._wnt.odliczenie.currentData(),
             proporcja_szacunkowa=self._wnt.tekst_proporcji(),
             srodek_trwaly=self._wnt.srodek.currentData(),
+            potwierdzono_korekte_jpk=self._wnt.potwierdzenie.isChecked(),
             opis="Nabycie WNT",
         )
 
@@ -489,6 +502,7 @@ class EkranVatUe(QWidget):
             self._import.odliczenie.currentData(),
             proporcja_szacunkowa=self._import.tekst_proporcji(),
             srodek_trwaly=self._import.srodek.currentData(),
+            potwierdzono_korekte_jpk=self._import.potwierdzenie.isChecked(),
             opis="Import towarów",
         )
 
@@ -561,13 +575,13 @@ class EkranVatUe(QWidget):
             w = cast(WynikNabycia, wynik)
             self._wynik.setPlainText(
                 f"WNT zapisany w okresie {w.okres}: podstawa {w.netto_pln} zł, VAT {w.podatek_pln} zł, "
-                f"{w.opis_odliczenia}."
+                f"{w.opis_odliczenia}.{w.uwaga_jpk}"
             )
         elif id_polecenia == _POL_IMPORT:
             w = cast(WynikNabycia, wynik)
             self._wynik.setPlainText(
                 f"Import zapisany w okresie {w.okres}: podstawa {w.netto_pln} zł, VAT {w.podatek_pln} zł, "
-                f"{w.opis_odliczenia}."
+                f"{w.opis_odliczenia}.{w.uwaga_jpk}"
             )
         elif id_polecenia == _POL_DOWOD:
             self._wynik.setPlainText(f"Dowód wywozu zapisany (id {wynik}).")
@@ -581,7 +595,7 @@ class EkranVatUe(QWidget):
             w = cast(WynikNabycia, wynik)
             self._wynik.setPlainText(
                 f"Korekta zapisana w okresie {w.okres}: netto {w.netto_pln} zł, VAT {w.podatek_pln} zł, "
-                f"{w.opis_odliczenia}."
+                f"{w.opis_odliczenia}.{w.uwaga_jpk}"
             )
         elif id_polecenia in (_POL_WYCOFANIE_NABYCIA, _POL_WYCOFANIE_DOWODU):
             self._wynik.setPlainText(cast(str, wynik))
@@ -638,6 +652,7 @@ class EkranVatUe(QWidget):
             f["kwota"].text().strip(),
             przyczyna_od_wystawienia=self._korekta_nabycia.przyczyna.currentData(),
             data_przyczyny=f["data_przyczyny"].text().strip() or None,
+            potwierdzono_korekte_jpk=self._korekta_nabycia.potwierdzenie.isChecked(),
             opis="Korekta nabycia z UE",
         )
 

@@ -10678,6 +10678,16 @@ def _polecenie_rejestr_vat_call_off_lista(args: argparse.Namespace) -> int:
     return 0
 
 
+def _dodaj_potwierdzenie_korekty_jpk(parser: argparse.ArgumentParser) -> None:
+    """Potwierdzenie, że za okres ze złożonym JPK korektę ewidencji składa się poza programem. Bez niego zapis
+    do takiego okresu odmawia (`rejestr_vat.nabycie_okres_zlozony`)."""
+    parser.add_argument(
+        "--potwierdzam-korekte-jpk",
+        action="store_true",
+        help="za okres złożonym JPK potwierdź, że korektę ewidencji składasz poza programem (art. 109 ust. 3e ustawy o VAT)",
+    )
+
+
 def _polecenie_rejestr_vat_nabycie_wnt(args: argparse.Namespace) -> int:
     """`rejestr-vat nabycie-wnt`: WNT z faktury dostawcy z UE. Ta sama funkcja co
     okno i strona (`uslugi.towary_ue`)."""
@@ -10702,10 +10712,11 @@ def _polecenie_rejestr_vat_nabycie_wnt(args: argparse.Namespace) -> int:
             tabela_nbp=args.tabela,
             proporcja_szacunkowa=args.proporcja_szacunkowa,
             srodek_trwaly=args.srodek_trwaly,
+            potwierdzono_korekte_jpk=args.potwierdzam_korekte_jpk,
         )
         print(
             f"WNT zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
-            f"(K_23, K_42), VAT {wynik.podatek_pln} zł (K_24), {wynik.opis_odliczenia}."
+            f"(K_23, K_42), VAT {wynik.podatek_pln} zł (K_24), {wynik.opis_odliczenia}.{wynik.uwaga_jpk}"
         )
     finally:
         conn.close()
@@ -10730,10 +10741,11 @@ def _polecenie_rejestr_vat_nabycie_import(args: argparse.Namespace) -> int:
             odliczenie=args.odliczenie,
             proporcja_szacunkowa=args.proporcja_szacunkowa,
             srodek_trwaly=args.srodek_trwaly,
+            potwierdzono_korekte_jpk=args.potwierdzam_korekte_jpk,
         )
         print(
             f"Import zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
-            f"(K_25, K_42), VAT {wynik.podatek_pln} zł (K_26), {wynik.opis_odliczenia}."
+            f"(K_25, K_42), VAT {wynik.podatek_pln} zł (K_26), {wynik.opis_odliczenia}.{wynik.uwaga_jpk}"
         )
     finally:
         conn.close()
@@ -10777,10 +10789,11 @@ def _polecenie_rejestr_vat_nabycie_korekta(args: argparse.Namespace) -> int:
             kwota=args.kwota,
             przyczyna_od_wystawienia=args.przyczyna_od_wystawienia,
             data_przyczyny=args.data_przyczyny,
+            potwierdzono_korekte_jpk=args.potwierdzam_korekte_jpk,
         )
         print(
             f"Korekta nabycia id={args.id} zapisana jako wiersz id={wynik.id} w okresie {wynik.okres}: "
-            f"netto {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, {wynik.opis_odliczenia}."
+            f"netto {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, {wynik.opis_odliczenia}.{wynik.uwaga_jpk}"
         )
     finally:
         conn.close()
@@ -23127,6 +23140,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--srodek-trwaly", required=True, choices=["tak", "nie"],
         help="czy nabycie jest środkiem trwałym: tak wchodzi do K_40/K_41, nie do K_42/K_43",
     )
+    _dodaj_potwierdzenie_korekty_jpk(nabycie_wnt_parser)
     nabycie_import_parser = rejestr_vat_sub.add_parser(
         "nabycie-import",
         help="import towarów rozliczany w deklaracji (art. 33a): K_25/K_26, K_42/K_43",
@@ -23151,6 +23165,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--srodek-trwaly", required=True, choices=["tak", "nie"],
         help="czy towar jest środkiem trwałym: tak wchodzi do K_40/K_41, nie do K_42/K_43",
     )
+    _dodaj_potwierdzenie_korekty_jpk(nabycie_import_parser)
     nabycie_odliczenie_parser = rejestr_vat_sub.add_parser(
         "nabycie-odliczenie",
         help="prawo do odliczenia dla nabycia z UE zapisanego bez niego: bez tego JPK za jego okres odmawia",
@@ -23257,6 +23272,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="RRRR-MM-DD",
         help="dzień, w którym powstała przyczyna obniżenia (przy --przyczyna-od-wystawienia nie); jej miesiąc wyznacza okres korekty",
     )
+    _dodaj_potwierdzenie_korekty_jpk(nabycie_korekta_parser)
     nabycie_korekta_parser.add_argument("--kwota", required=True, help="wielkość zmniejszenia netto w walucie nabycia (dodatnia); kurs jak w nabyciu pierwotnym")
     stawka_krajowa_parser = rejestr_vat_sub.add_parser(
         "stawka-krajowa",

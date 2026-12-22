@@ -68,6 +68,18 @@ class WynikNabycia:
     podatek_pln: Decimal
     vat_do_odliczenia_pln: Decimal | None
     srodek_trwaly: bool | None = None
+    #: Okres wiersza ma złożony JPK: wpis dotrze do pliku dopiero korektą ewidencji.
+    zlozony_okres: bool = False
+
+    @property
+    def uwaga_jpk(self) -> str:
+        """Zdanie za okresem ze złożonym JPK (pusty, gdy okres otwarty). Ten sam tekst w wierszu poleceń, oknie i na stronie."""
+        if not self.zlozony_okres:
+            return ""
+        return (
+            f" Za {self.okres} złożono JPK: wpis dotrze do pliku dopiero korektą ewidencji, którą składa się poza "
+            "programem w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT); program jej nie wysyła."
+        )
 
     @property
     def kolumna_vat(self) -> str:
@@ -266,9 +278,23 @@ def _zapisz(
     koryguje_id: int | None = None,
     srodek_trwaly: bool | None,
     udzial_pojazdu: Decimal | str | None = None,
+    potwierdzono_korekte_jpk: bool = False,
 ) -> WynikNabycia:
     """Wiersz nabycia. Z `koryguje_id` to korekta: kwota dodatnia to wielkość zmniejszenia, wiersz niesie
-    kwoty ujemne tej samej stawki, prawa i znacznika środka trwałego co nabycie pierwotne."""
+    kwoty ujemne tej samej stawki, prawa i znacznika środka trwałego co nabycie pierwotne.
+
+    Okres ze złożonym JPK (albo wysyłką bez wyniku) nie przyjmie nowego wiersza, bo urząd ma już plik bez niego.
+    Wpis przechodzi dopiero po jawnym potwierdzeniu korekty ewidencji; wtedy wynik niesie `zlozony_okres`."""
+    zamkniety = rv.okres_zamkniety_jpk(conn, okres_miesieczny(data_obowiazku))
+    if zamkniety and not potwierdzono_korekte_jpk:
+        okres = okres_miesieczny(data_obowiazku)
+        raise NieprawidloweDaneError(
+            f"Za okres {okres} złożono JPK (albo wysłano go bez wyniku), a nowy wiersz nabycia nie wejdzie do złożonego "
+            "pliku. Nic nie zapisano. CO ZROBIĆ: potwierdź korektę ewidencji (`--potwierdzam-korekte-jpk` w wierszu "
+            "poleceń, pole w oknie i na stronie) albo, jeśli nabycie jest błędne, wycofaj wpis i wpisz poprawnie. "
+            "Korektę JPK za ten okres składa się poza programem w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT).",
+            kod="rejestr_vat.nabycie_okres_zlozony",
+        )
     nazwa = (nazwa_kontrahenta or "").strip()
     if not nazwa:
         raise NieprawidloweDaneError("Podaj nazwę kontrahenta.", kod="rejestr_vat.nabycie_dane")
@@ -354,6 +380,7 @@ def _zapisz(
         podatek_pln=podatek,
         vat_do_odliczenia_pln=vat_do_odliczenia,
         srodek_trwaly=srodek_trwaly,
+        zlozony_okres=zamkniety,
     )
 
 
@@ -384,6 +411,7 @@ def zapisz_wnt(
     tabela_nbp: str | None = None,
     srodek_trwaly: bool | None = None,
     udzial_pojazdu: Decimal | None = None,
+    potwierdzono_korekte_jpk: bool = False,
 ) -> WynikNabycia:
     """WNT: nabycie towaru od dostawcy z innego państwa UE (art. 9 ust. 1 i art. 10
     ustawy o VAT). Obowiązek podatkowy: z chwilą wystawienia faktury, najpóźniej
@@ -423,6 +451,7 @@ def zapisz_wnt(
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
         udzial_pojazdu=udzial_pojazdu,
+        potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
     )
 
 
@@ -438,6 +467,7 @@ def zapisz_import(
     proporcja: Decimal | None = None,
     srodek_trwaly: bool | None = None,
     udzial_pojazdu: Decimal | None = None,
+    potwierdzono_korekte_jpk: bool = False,
 ) -> WynikNabycia:
     """Import towarów rozliczany w deklaracji (art. 33a ust. 1 ustawy o VAT).
 
@@ -463,6 +493,7 @@ def zapisz_import(
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
         udzial_pojazdu=udzial_pojazdu,
+        potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
     )
 
 
@@ -900,6 +931,7 @@ def zapisz_korekte(
     kwota: Decimal,
     przyczyna_od_wystawienia: bool | None = None,
     data_przyczyny: date | None = None,
+    potwierdzono_korekte_jpk: bool = False,
 ) -> WynikNabycia:
     """Korekta nabycia (zmniejszenie podstawy, np. zwrot towaru): wiersz z kwotami ujemnymi tej samej
     stawki, kontrahenta i prawa do odliczenia co nabycie pierwotne. Kwota to wielkość zmniejszenia w walucie
@@ -933,13 +965,6 @@ def zapisz_korekte(
                 f"Nabycie id={nabycie_id} jest wycofane z {pierwotne['wycofane_dnia']}: korektę wpisuje się do "
                 "wpisu aktywnego.",
                 kod="rejestr_vat.wycofane_juz",
-            )
-        okres_korekty = okres_miesieczny(data_obowiazku_korekty)
-        if rv.okres_zamkniety_jpk(conn, okres_korekty):
-            raise NieprawidloweDaneError(
-                f"Za okres {okres_korekty} (albo późniejszy) złożono JPK, który niesie ten okres. "
-                "Korekta idzie poza programem.",
-                kod="rejestr_vat.nabycie_okres_zlozony",
             )
         netto_korekt = sum(
             (Decimal(w[0]) for w in conn.execute(
@@ -980,6 +1005,7 @@ def zapisz_korekte(
             koryguje_id=nabycie_id,
             srodek_trwaly=None if pierwotne["srodek_trwaly"] is None else bool(pierwotne["srodek_trwaly"]),
             udzial_pojazdu=pierwotne["udzial_pojazdu"],
+            potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
         )
 
 

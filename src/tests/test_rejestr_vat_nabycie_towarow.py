@@ -53,7 +53,14 @@ def cfg_i_baza(tmp_path):
     conn.close()
 
 
-def _wnt(conn, *, dowod: str = "DE-FV/2026/9", nr_vat: str = "DE123456789", kwota: str = "1000"):
+def _wnt(
+    conn,
+    *,
+    dowod: str = "DE-FV/2026/9",
+    nr_vat: str = "DE123456789",
+    kwota: str = "1000",
+    potwierdzono_korekte_jpk: bool = False,
+):
     """WNT 1000 EUR z 10.09.2026, kurs 4,30 (fikstura NBP, bez sieci)."""
     return nabycie.zapisz_wnt(
         conn,
@@ -70,6 +77,7 @@ def _wnt(conn, *, dowod: str = "DE-FV/2026/9", nr_vat: str = "DE123456789", kwot
         kurs=Decimal("4.30"),
         tabela_nbp="173/A/NBP/2026",
         srodek_trwaly=False,
+        potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
     )
 
 
@@ -1667,6 +1675,79 @@ def test_korekta_z_przyczyna_w_miesiacu_bez_nabycia_nie_wchodzi_ujemna_pozycja_v
     with pytest.raises(VatUeError) as blad:
         vat_dane.zbierz(conn, "2026-10")
     assert blad.value.kod == "vat_ue.ujemna_pozycja"
+
+
+def _zloz_jpk_v7m(conn, okres: str) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) VALUES "
+        "('inny', 'JPK_V7M', ?, '2026-10-20', 'przyjete', 'recznie')",
+        (okres,),
+    )
+    conn.commit()
+
+
+def test_nowe_nabycie_w_zlozonym_okresie_odmawia_bez_potwierdzenia(cfg_i_baza):
+    # JPK_V7M za wrzesień złożony: wpis z 10.09 nie wejdzie do pliku, więc odmowa z kodem i bez zapisu.
+    _cfg, conn = cfg_i_baza
+    _zloz_jpk_v7m(conn, _OKRES)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wnt(conn)
+    assert blad.value.kod == "rejestr_vat.nabycie_okres_zlozony"
+    assert "--potwierdzam-korekte-jpk" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+
+
+def test_bledne_nabycie_po_zlozeniu_wycofuje_sie_i_wpisuje_sie_poprawnie(cfg_i_baza):
+    # Błędne WNT 1000 EUR (4 300,00 zł) przed złożeniem. Po JPK za wrzesień wycofanie działa, a poprawne
+    # 1100 EUR x 4,30 = 4 730,00 zł, VAT 23 % = 1 087,90 zł, wchodzi tylko z potwierdzeniem korekty ewidencji.
+    _cfg, conn = cfg_i_baza
+    bledne = _wnt(conn)
+    _zloz_jpk_v7m(conn, _OKRES)
+    komunikat = uslugi_towary_ue.wycofaj_nabycie(
+        conn, kontekst=kontekst_testowy(), nabycie_id=bledne.id, uzasadnienie="zła kwota"
+    )
+    assert "złożono już VAT-UE albo JPK" in komunikat
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wnt(conn, kwota="1100")
+    assert blad.value.kod == "rejestr_vat.nabycie_okres_zlozony"
+    poprawne = _wnt(conn, kwota="1100", potwierdzono_korekte_jpk=True)
+    assert poprawne.zlozony_okres is True
+    assert poprawne.netto_pln == Decimal("4730.00")
+    assert poprawne.podatek_pln == Decimal("1087.90")
+    aktywne = conn.execute(
+        "SELECT netto_pln FROM rejestr_vat_nabycie_towarow WHERE wycofane_dnia IS NULL"
+    ).fetchall()
+    assert [tuple(w) for w in aktywne] == [("4730.00",)]
+    assert "art. 109 ust. 3e" in poprawne.uwaga_jpk
+
+
+def test_korekta_do_zlozonego_okresu_wymaga_potwierdzenia(cfg_i_baza):
+    # Nabycie 1000 EUR w otwartym wrześniu, JPK za wrzesień złożony. Korekta z przyczyną od wystawienia (okres
+    # nabycia) to nowy wiersz w złożonym okresie: bez potwierdzenia odmowa, z potwierdzeniem zapis.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    _zloz_jpk_v7m(conn, _OKRES)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.zapisz_korekte(
+            conn,
+            nabycie_id=pierwotne.id,
+            dowod="DE-KOR/2026/5",
+            data_wystawienia=date(2026, 10, 5),
+            kwota=Decimal("200"),
+            przyczyna_od_wystawienia=True,
+        )
+    assert blad.value.kod == "rejestr_vat.nabycie_okres_zlozony"
+    korekta = nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2026/5",
+        data_wystawienia=date(2026, 10, 5),
+        kwota=Decimal("200"),
+        przyczyna_od_wystawienia=True,
+        potwierdzono_korekte_jpk=True,
+    )
+    assert korekta.okres == _OKRES
+    assert korekta.zlozony_okres is True
 
 
 def test_usun_nabycie_w_otwartym_okresie_zostawia_slad_w_dzienniku(cfg_i_baza):

@@ -107,6 +107,7 @@ def zapisz_wnt(
     tabela_nbp: str | None = None,
     proporcja_szacunkowa: str | None = None,
     srodek_trwaly: str | None = None,
+    potwierdzono_korekte_jpk: bool = False,
 ) -> rv_nabycie.WynikNabycia:
     """WNT: faktura dostawcy z państwa UE trafia do rejestru VAT po obu stronach
     (K_23/K_24 i K_42/K_43 wg prawa do odliczenia) oraz do informacji VAT-UE (grupa 2)."""
@@ -136,6 +137,7 @@ def zapisz_wnt(
             kurs=_opcjonalna_kwota(kurs),
             tabela_nbp=tabela_nbp,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
+            potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
         )
 
 
@@ -151,6 +153,7 @@ def zapisz_import(
     odliczenie: str | None,
     proporcja_szacunkowa: str | None = None,
     srodek_trwaly: str | None = None,
+    potwierdzono_korekte_jpk: bool = False,
 ) -> rv_nabycie.WynikNabycia:
     """Import towarów rozliczany w deklaracji, w złotych z dokumentu celnego: K_25/K_26 i K_42/K_43 wg prawa do odliczenia."""
     with operacja(conn, kontekst):
@@ -172,6 +175,7 @@ def zapisz_import(
             proporcja=wybor.proporcja,
             udzial_pojazdu=wybor.udzial,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
+            potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
         )
 
 
@@ -339,6 +343,7 @@ def zapisz_korekte(
     kwota: str,
     przyczyna_od_wystawienia: str | None,
     data_przyczyny: str | None,
+    potwierdzono_korekte_jpk: bool = False,
 ) -> rv_nabycie.WynikNabycia:
     """Korekta nabycia z UE (zmniejszenie podstawy). Okres korekty wyznacza dzień przyczyny: `tak` (przyczyna od
     wystawienia nabycia) zostawia ją w okresie nabycia, `nie` wymaga `data_przyczyny`. Kurs i tabelę bierze z nabycia
@@ -352,6 +357,7 @@ def zapisz_korekte(
             kwota=parsuj_kwote(kwota),
             przyczyna_od_wystawienia=_przyczyna_od_wystawienia(przyczyna_od_wystawienia),
             data_przyczyny=_opcjonalna_data("Data przyczyny", data_przyczyny),
+            potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
         )
 
 

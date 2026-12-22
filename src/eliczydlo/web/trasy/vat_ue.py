@@ -164,6 +164,7 @@ def nabycie_wnt(
     tabela: str = Form(""),
     proporcja_szacunkowa: str = Form(""),
     srodek_trwaly: str = Form(""),
+    potwierdzam_korekte_jpk: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         wynik = polecenia.zapisz_wnt_ue(
@@ -184,10 +185,11 @@ def nabycie_wnt(
             srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: WNT"),
             proporcja_szacunkowa=proporcja_szacunkowa or None,
+            potwierdzono_korekte_jpk=potwierdzam_korekte_jpk == "tak",
         )
         return [
             f"WNT zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
-            f"{wynik.opis_odliczenia}."
+            f"{wynik.opis_odliczenia}.{wynik.uwaga_jpk}"
         ]
 
     return uruchom(
@@ -213,6 +215,7 @@ def nabycie_import(
     odliczenie: str = Form(""),
     proporcja_szacunkowa: str = Form(""),
     srodek_trwaly: str = Form(""),
+    potwierdzam_korekte_jpk: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         wynik = polecenia.zapisz_import_ue(
@@ -227,10 +230,11 @@ def nabycie_import(
             srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: import art. 33a"),
             proporcja_szacunkowa=proporcja_szacunkowa or None,
+            potwierdzono_korekte_jpk=potwierdzam_korekte_jpk == "tak",
         )
         return [
             f"Import zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
-            f"{wynik.opis_odliczenia}."
+            f"{wynik.opis_odliczenia}.{wynik.uwaga_jpk}"
         ]
 
     return uruchom(
@@ -434,6 +438,7 @@ def korekta_nabycia(
     kwota: str = Form(""),
     przyczyna_od_wystawienia: str = Form(""),
     data_przyczyny: str = Form(""),
+    potwierdzam_korekte_jpk: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         if not nabycie_id.strip().isdigit():
@@ -450,9 +455,10 @@ def korekta_nabycia(
             kwota,
             przyczyna_od_wystawienia=przyczyna_od_wystawienia or None,
             data_przyczyny=data_przyczyny or None,
+            potwierdzono_korekte_jpk=potwierdzam_korekte_jpk == "tak",
             kontekst=kon.kontekst("vat-ue: korekta nabycia"),
         )
-        return [f"Korekta zapisana w okresie {wynik.okres} (wiersz id {wynik.id})."]
+        return [f"Korekta zapisana w okresie {wynik.okres} (wiersz id {wynik.id}).{wynik.uwaga_jpk}"]
 
     return uruchom(
         request,
