@@ -371,6 +371,7 @@ MAPA: dict[str, Wpis] = {
     "potwierdz_zerowa_sprzedaz_vat": Wpis("profile_podatkowe", "5"),
     "cofnij_zerowa_sprzedaz_vat": Wpis("profile_podatkowe", "5"),
     "zapisz_podstawe_zaliczek_uproszczonych": Wpis("profile_podatkowe", "5"),
+    "zapisz_przychod_roku_malego_podatnika": Wpis("profile_podatkowe", "5"),
     "zaplanuj_zmiane_profilu_podatkowego": Wpis("profile_podatkowe", "5"),
     "popraw_profil_podatkowy": Wpis("profile_podatkowe", "5"),
     "ustaw_metode_kasowa_profilu": Wpis("profile_podatkowe", "5"),

@@ -1305,6 +1305,21 @@ def okres_kwartalny(conn: sqlite3.Connection, okres: str) -> bool:
     return podatki_profil.jpk_kwartalny(conn, okres, date.min) is True
 
 
+def _metoda_okresu_wiersza(conn: sqlite3.Connection, okres: str) -> bool | None:
+    """Metoda JPK za miesiąc obowiązku wiersza: `True` kwartalna, `False` miesięczna, `None`, gdy profil jej nie
+    rozstrzyga (brak kartoteki na ten miesiąc albo dzień czynny bez częstotliwości). `okres_kwartalny` zamienia `None`
+    na miesięczną, więc ustalanie pliku czyta metodę tutaj i odmawia przy `None`."""
+    return podatki_profil.jpk_kwartalny(conn, okres, date.min)
+
+
+def _zdanie_nieznanej_metody(dokument: str, rodzaj: str, okres_obowiazku: str, okres: str) -> str:
+    return (
+        f"Dokument {dokument} ({rodzaj}, obowiązek w {okres_obowiazku}) może wypaść w {okres}, a program nie zna "
+        f"metody JPK za {okres_obowiazku}: brak wpisu częstotliwości JPK w kartotece VAT na ten miesiąc. "
+        "Uzupełnij profil podatkowy albo kartotekę statusu VAT spółki (`vat-spolki popraw`), potem wygeneruj plik ponownie."
+    )
+
+
 def _zapytanie(conn: sqlite3.Connection, sql: str, parametry: tuple[object, ...] = ()) -> list[sqlite3.Row]:
     """Wiersze jako `sqlite3.Row`, bez zmiany `row_factory` połączenia wołającego."""
     kursor = conn.cursor()
@@ -1600,7 +1615,21 @@ def wywoz_do_okresu(
             # Wiersz kasowy (kasowa = 1) należy do vat_kasowy, tak jak w zwykłym odczycie JPK.
             if ogniwo["okres"] == okres and ogniwo["kasowa"] == 0:
                 czesci.append(_zwykla_sprzedaz(ogniwo))
-            for wykazany_okres, zerowa in _umiejscowienia(conn, lancuch, ogniwo, lancuch.dowody.get(rodzaj)):
+            dowod = lancuch.dowody.get(rodzaj)
+            metoda = _metoda_okresu_wiersza(conn, lancuch.okres)
+            umiejscowienia: tuple[tuple[str, bool], ...] = ()
+            if metoda is None:
+                # Metody nie znamy, a ogniwo może wypaść w `okres` przy jednej z dwóch. Plik odmawia wtedy z numerem
+                # dokumentu. Zwykła sprzedaż ogniwa (wyżej) zależy tylko od jego okresu, więc zostaje.
+                if any(
+                    mozliwy == okres
+                    for kwartalna in (False, True)
+                    for mozliwy, _ in _umiejscowienia(conn, lancuch, ogniwo, dowod, kwartalny=kwartalna)
+                ):
+                    odmowy.append(_zdanie_nieznanej_metody(ogniwo["dowod_sprzedazy"], rodzaj, lancuch.okres, okres))
+            else:
+                umiejscowienia = _umiejscowienia(conn, lancuch, ogniwo, dowod, kwartalny=metoda)
+            for wykazany_okres, zerowa in umiejscowienia:
                 if wykazany_okres != okres:
                     continue
                 kwota = Decimal(ogniwo[kolumna])
@@ -1653,7 +1682,12 @@ def czlonkowie_wywozu_zerowe(conn: sqlite3.Connection) -> frozenset[int]:
 
 
 def _umiejscowienia(
-    conn: sqlite3.Connection, lancuch: _Lancuch, ogniwo: sqlite3.Row, dowod: date | None
+    conn: sqlite3.Connection,
+    lancuch: _Lancuch,
+    ogniwo: sqlite3.Row,
+    dowod: date | None,
+    *,
+    kwartalny: bool | None = None,
 ) -> tuple[tuple[str, bool], ...]:
     """Okres, w którym ogniwo wchodzi do JPK, i czy ze stawką 0 % (True) czy krajową (False), przy dowodzie `dowod`
     tego rodzaju (najwcześniejszym w łańcuchu albo None).
@@ -1665,7 +1699,9 @@ def _umiejscowienia(
     korzeń wykazuje się bez dowodu (art. 29a ust. 17 ustawy o VAT; wykładnia, do potwierdzenia przez księgowego)."""
     rodzaj = _rodzaj_wiersza(ogniwo)
     okres_korzenia = lancuch.okres
-    kwartalny = okres_kwartalny(conn, okres_korzenia)
+    # Wołający, który sam rozstrzygnął metodę (albo próbuje obu), podaje ją; inaczej czyta ją profil.
+    if kwartalny is None:
+        kwartalny = okres_kwartalny(conn, okres_korzenia)
     wykazanie = wykazania(rodzaj, okres_korzenia, kwartalny=kwartalny, dowod=dowod)
     if lancuch.typy.get(int(ogniwo["faktura_sprzedazy_id"])) != 2:
         return tuple((w.okres, w.zerowa) for w in wykazanie)

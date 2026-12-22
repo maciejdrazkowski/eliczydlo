@@ -81,11 +81,9 @@ class OpisZapisu:
 
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
-        "rozrachunki_lista",
-        "rozliczenia_rozrachunku",
-        "wiekowanie_rozrachunkow",
         "dzien_dokumentacji_polityki",
         # Okno „Rozrachunki…” czyta obie listy jednym odczytem: zdalnie wołany jest adapter, nie funkcja ekranu.
+        # Pojedynczych odczytów rozrachunków (lista, rozliczenia, wiekowanie) okno nie woła, więc nie stoją na liście.
         "rozrachunki_i_zapisy",
         "wyceny_zobowiazan",
         "dzien_obowiazku_importu",
@@ -177,6 +175,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "lista_zawieszen",
         "lista_zaliczek_bez_przychodu",
         "kurs_malego_podatnika",
+        "przychod_malego_podatnika_zdaniem",
         "podstawa_zaliczek_uproszczonych",
         "lista_zaplat_kasowych",
         "pobierz_dane_profili_ubezpieczeniowych",
@@ -645,6 +644,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_mdr_stosowanie",
     "zapisz_przekazanie_mdr",
     "zapisz_podstawe_zaliczek_uproszczonych",
+    "zapisz_przychod_roku_malego_podatnika",
     "ustaw_przychody_kasowe_zawieszenia",
     "ustaw_podmiot_powiazany_kontrahenta",
     "ustal_kartoteke_vat_spolki",

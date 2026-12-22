@@ -79,6 +79,9 @@
                   <label for="dz-{{ p.id }}">Przy fakturze zakupu: data zlecenia przelewu (dzień z potwierdzenia banku; puste, gdy nieznana). Bez niej program nie ocenia rachunku w wykazie ani statusu VAT dostawcy i nie wylicza kosztu</label>
                   <input type="date" id="dz-{{ p.id }}" name="data_zlecenia">
                 </div>
+                <div class="pole">
+                  <label><input type="checkbox" name="zgoda_na_nadplate" value="tak"> Zgoda na nadpłatę: płatność większa niż reszta do zapłaty zostaje przypisana, a raport rozrachunków pokaże kwotę do zwrotu</label>
+                </div>
                 <button type="submit">Rozstrzygnij</button>
               </form>
               <p class="przypis">„Brak dopasowania” znaczy: żadna faktura nie pasuje do tej pozycji.</p>
@@ -573,7 +576,7 @@
 
   <section aria-labelledby="naglowek-przypisan">
     <div class="karta-naglowek"><h2 id="naglowek-przypisan">Rozdział i cofnięcie przypisania</h2></div>
-    <p>Rozdział jednej wpłaty z wyciągu na kilka faktur sprzedaży w złotych. Przydziały to pary ID:KWOTA oddzielone średnikiem; ich suma musi równać się kwocie pozycji.</p>
+    <p>Rozdział jednej wpłaty z wyciągu na kilka faktur sprzedaży w złotych. Wypłatę rozdziela formularz rozdziału zapłaty zakupu. Przydziały to pary ID:KWOTA oddzielone średnikiem; ich suma musi równać się kwocie pozycji.</p>
     <form method="post" action="/bank/rozdziel" hx-post="/bank/rozdziel" hx-target="#wynik-rozdzialu">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_rozdziel }}">
@@ -581,6 +584,7 @@
       <input type="text" id="rozdziel-pozycja" name="pozycja_id" inputmode="numeric" autocomplete="off" required>
       <label for="rozdziel-przydzialy">Przydziały (ID:KWOTA;…), np. 12:1230,00; 13:100,00</label>
       <input type="text" id="rozdziel-przydzialy" name="przydzialy" autocomplete="off" required>
+      <label><input type="checkbox" name="zgoda_na_nadplate" value="tak"> Zgoda na nadpłatę: przydział większy niż reszta faktury zostaje przypisany, a raport rozrachunków pokaże kwotę do zwrotu</label>
       <button type="submit">Rozdziel wpłatę</button>
     </form>
     <div id="wynik-rozdzialu" aria-live="polite"></div>
@@ -651,6 +655,9 @@
           <label><input type="radio" id="rozdziel-mpp-nie" name="mpp" value="nie"><span>Nie, zwykłym przelewem</span></label>
         </div>
       </fieldset>
+      <div class="pole">
+        <label><input type="checkbox" name="zgoda_na_nadplate" value="tak"> Zgoda na nadpłatę: przydział większy niż reszta faktury zostaje przypisany, a raport rozrachunków pokaże kwotę do zwrotu</label>
+      </div>
       <button type="submit">Rozdziel zapłatę</button>
     </form>
     <div id="wynik-rozdzialu-zakupu" aria-live="polite"></div>
