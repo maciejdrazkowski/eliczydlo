@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives.serialization import Encoding
 from cryptography.x509.oid import NameOID
 
 from eliczydlo.core import db, stop_9a
-from eliczydlo.bledy import KsefError
+from eliczydlo.bledy import KsefError, SekretyError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja, wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
@@ -771,6 +771,51 @@ def test_przypadek_awarii_przy_trybie_online_odmawia_i_nie_rezerwuje_numeru(conn
     assert numeracja.niedokonczony_szkic(conn, rok=2026) is None
     conn.row_factory = sqlite3.Row
     assert conn.execute("SELECT COUNT(*) AS n FROM faktura_sprzedazy").fetchone()["n"] == 0
+
+def _plaski_certyfikat_ksef(cfg) -> None:
+    """Certyfikat testowy w starym, płaskim układzie: wprost w katalogu wspólnym, bez katalogu NIP-u."""
+    cfg.sekrety_katalog_wspolny.mkdir(parents=True, exist_ok=True)
+    (cfg.sekrety_katalog_wspolny / "ksef-test.p12").write_bytes(b"stary-plik")
+
+
+def test_plaski_certyfikat_odmawia_przed_numerem_i_wysylka_nie_zaczyna_sie(conn, cfg):
+    """Wystawienie online z certyfikatem w płaskim układzie odmawia PRZED rezerwacją numeru
+    (reguła twarda 8). Wcześniej rezerwowało numer, pisało XML i otwierało próbę KSeF, która
+    zostawała otwarta, choć do sieci nic nie poszło. Baza zostaje bez szkicu, próby i wiersza."""
+    _plaski_certyfikat_ksef(cfg)
+    with pytest.raises(SekretyError, match="starym, wspólnym katalogu") as blad:
+        wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=httpx.Client(transport=httpx.MockTransport(_mock_handler)),
+        )
+    assert blad.value.kod == "sekrety.uklad_plaski"
+    assert numeracja.niedokonczony_szkic(conn, rok=2026) is None
+    conn.row_factory = sqlite3.Row
+    assert conn.execute("SELECT COUNT(*) AS n FROM faktura_sprzedazy").fetchone()["n"] == 0
+    assert conn.execute("SELECT COUNT(*) AS n FROM proba_wysylki_ksef").fetchone()["n"] == 0
+
+
+def test_plaski_certyfikat_nie_odmawia_wystawienia_offline(conn, cfg):
+    """Offline nie łączy się z KSeF, więc płaski plik certyfikatu go nie dotyczy."""
+    _plaski_certyfikat_ksef(cfg)
+    with _klient_offline_bez_sesji_ksef() as klient:
+        wynik = wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=klient,
+        )
+    assert wynik.status == "offline"
+
 
 def test_nieznany_przypadek_offline_odmawia_i_nie_rezerwuje_numeru(conn, cfg):
     """Wartości spoza 'awaria'/'niedostepnosc'/'komunikat' są odmawiane,

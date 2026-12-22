@@ -1324,6 +1324,8 @@ def wystaw_fakture_z_planu(
             rok=data_planu.year,
             nabywca_nip=plan.nabywca_nip,
             potwierdzono_9a=potwierdzono_9a,
+            tryb=tryb,
+            srodowisko=srodowisko,
         )
     else:
         uslugi_faktury.sprawdz_przed_numerem(
@@ -1332,6 +1334,8 @@ def wystaw_fakture_z_planu(
             rok=data_planu.year,
             nabywca_nip=plan.nabywca_nip,
             potwierdzono_9a=potwierdzono_9a,
+            tryb=tryb,
+            srodowisko=srodowisko,
         )
     def zbuduj_dane_planu(numer: str) -> DaneFaktury:
         # `wystaw` woła to PO rezerwacji numeru, a PRZED otwarciem próby KSeF:

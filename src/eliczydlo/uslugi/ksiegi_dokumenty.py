@@ -185,6 +185,8 @@ def sprawdz_przed_numerem(
     rok: int,
     nabywca_nip: str,
     potwierdzono_9a: bool,
+    tryb: TrybWystawienia,
+    srodowisko: str | None,
 ) -> None:
     """Odmowy toru ksiąg PRZED rezerwacją numeru — lustro
     `uslugi.faktury.sprawdz_przed_numerem` (kompozycja toru KPiR, spółkę
@@ -203,6 +205,8 @@ def sprawdz_przed_numerem(
         seria="FV",
         nabywca_nip=nabywca_nip,
         potwierdzono_9a=potwierdzono_9a,
+        tryb=tryb,
+        srodowisko=srodowisko,
     )
 
 def prowadzi_ksiegi_handlowe(cfg: Konfiguracja) -> bool:

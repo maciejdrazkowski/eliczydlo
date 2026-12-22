@@ -656,6 +656,8 @@ def sprawdz_przed_numerem(
     rok: int,
     nabywca_nip: str,
     potwierdzono_9a: bool,
+    tryb: TrybWystawienia,
+    srodowisko: str | None,
 ) -> None:
     """Odmowy `wystaw_i_zaksieguj`, które padają PRZED rezerwacją numeru:
     tor KPiR, zły wpis `[faktura]` w configu (wizualizacja PDF czytana przed
@@ -674,6 +676,8 @@ def sprawdz_przed_numerem(
         seria="FV",
         nabywca_nip=nabywca_nip,
         potwierdzono_9a=potwierdzono_9a,
+        tryb=tryb,
+        srodowisko=srodowisko,
     )
 
 
