@@ -5,8 +5,8 @@ Odczyt: `polecenia.lista_umow_placowych`, `polecenia.stan_stop_wypadkowych` i `p
 Czynności jak w oknie: dodanie osoby z umową, korekta umowy, zakończenie umowy
 otwartej, dodanie stopy, zakończenie stopy i korekta stopy, podstawa z etatu (zapis i zamknięcie) i zgłoszenia ZUS w KEDU
 5.7 (ZUA, ZZA, ZWUA, ZPA). Strona niczego nie liczy; odmowy usługi (w tym odmowa zmiany okresu
-rozliczonego w DRA) wracają jako komunikat. PESEL przychodzi w formularzach w treści żądania, nigdy w adresie strony. Na stronie wraca zamaskowany,
-a pełny tylko w polu danych zgłoszenia po wczytaniu tej osoby.
+rozliczonego w DRA) wracają jako komunikat. PESEL przychodzi w formularzach w treści żądania, nigdy w adresie
+strony. Na stronie wraca zamaskowany, a pełny tylko w polu danych zgłoszenia po wczytaniu tej osoby.
 
 Wybór kodu tytułu i rodzaju idzie z zamkniętej listy: „brak" przy kodzie
 znaczy nieodpłatne powołanie (kod pusty), a zgodność kodu z rodzajem pilnuje
