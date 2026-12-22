@@ -286,6 +286,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         # Podsumowanie zamknięcia niesie artefakty (JPK, eksport KPiR), a `gotowy` sprawdza dysk serwera,
         # gdzie te pliki leżą; kopia laptopa ich nie ma, więc odczyt idzie na serwer.
         "pobierz_podsumowanie_zamkniecia",
+        # Lista dat zdarzeń z numerami wpisów do wycofania: numer ma być ten sam, który widzi serwer.
+        "zdarzenia_podmiotu_z_id",
     }
 )
 
@@ -415,6 +417,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_teksty_sprawozdania",
     "zapisz_zatrudnienie",
     "zapisz_zdarzenie_podmiotu",
+    "wycofaj_zdarzenie",
     "przyjmij_srodek_trwaly",
     "rozstrzygnij_probe_ksef_recznie",
     "zadeklaruj_przypadek_offline",

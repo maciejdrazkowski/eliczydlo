@@ -4537,6 +4537,21 @@ def potwierdz_pkd(
     return uslugi_zdarzenia.potwierdz_pkd(cfg, conn, kontekst=kontekst)
 
 
+def wycofaj_zdarzenie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, wpis_id: int, kontekst: Kontekst
+) -> None:
+    """Wycofuje zapisaną datę zdarzenia podmiotu: to samo z okna, strony i CLI (`zdarzenia wycofaj`).
+    `cfg` dokłada wątek bazy albo serwer; wycofanie go nie czyta."""
+    uslugi_zdarzenia.wycofaj(conn, wpis_id=wpis_id, kontekst=kontekst)
+
+
+def zdarzenia_podmiotu_z_id(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+) -> tuple[tuple[int, uslugi_zdarzenia.Zdarzenie], ...]:
+    """Zapisane daty zdarzeń z numerem wpisu, do wycofania (okno, strona i CLI `zdarzenia lista`)."""
+    return uslugi_zdarzenia.odczytaj_z_id(conn)
+
+
 def potwierdz_zera_jpk_kr_pd(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, pola: Sequence[str], *, kontekst: Kontekst
 ) -> StanZer:

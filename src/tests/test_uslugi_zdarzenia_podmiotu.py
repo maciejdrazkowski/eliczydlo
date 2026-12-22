@@ -332,6 +332,42 @@ def test_zmiana_kodu_pkd_po_potwierdzeniu_wraca_na_liste(spolka, monkeypatch):
     assert _ID_PKD in pozycje
 
 
+def test_wycofanie_pomylki_zdejmuje_termin_i_zostawia_slad(spolka):
+    """Wpis KRS z rokiem 2028 zamiast 2027: termin NIP to 1.03.2028 + 21 dni = 22.03.2028. Wycofanie zdejmuje go
+    z terminów, a w dzienniku zostają oba wpisy: zdarzenie i wycofanie."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wpis_krs", data=date(2028, 3, 1), kontekst=_kontekst())
+    [(wpis_id, _)] = uslugi_zdarzenia.odczytaj_z_id(conn, "wpis_krs")
+    assert (date(2028, 3, 22), "NIP i REGON po wpisie do KRS z 2028-03-01") in _terminy(cfg, conn, date(2028, 2, 1))
+    uslugi_zdarzenia.wycofaj(conn, wpis_id=wpis_id, kontekst=_kontekst())
+    assert uslugi_zdarzenia.odczytaj(conn, "wpis_krs") == ()
+    assert not any("2028-03-01" in opis for _, opis in _terminy(cfg, conn, date(2028, 2, 1)))
+    assert len(dziennik.wpisy(conn, uslugi_zdarzenia.ENCJA)) == 2
+
+
+def test_wycofanie_dwa_razy_i_nieistniejacego_numeru_odmawia(spolka):
+    _, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wpis_krs", data=date(2027, 3, 1), kontekst=_kontekst())
+    [(wpis_id, _)] = uslugi_zdarzenia.odczytaj_z_id(conn, "wpis_krs")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.wycofaj(conn, wpis_id=wpis_id + 100, kontekst=_kontekst())
+    assert blad.value.kod == "podmiot.zdarzenie_nie_ma"
+    uslugi_zdarzenia.wycofaj(conn, wpis_id=wpis_id, kontekst=_kontekst())
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.wycofaj(conn, wpis_id=wpis_id, kontekst=_kontekst())
+    assert blad.value.kod == "podmiot.zdarzenie_wycofane"
+    assert len(dziennik.wpisy(conn, uslugi_zdarzenia.ENCJA)) == 2
+
+
+def test_wycofanie_w_cudzym_podmiocie_odmawia(spolka):
+    _, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wpis_krs", data=date(2027, 3, 1), kontekst=_kontekst())
+    [(wpis_id, _)] = uslugi_zdarzenia.odczytaj_z_id(conn, "wpis_krs")
+    with pytest.raises(BazaError):
+        uslugi_zdarzenia.wycofaj(conn, wpis_id=wpis_id, kontekst=kontekst_testowy("wycofanie", nip=NIP_TESTOWY))
+    assert len(uslugi_zdarzenia.odczytaj(conn, "wpis_krs")) == 1
+
+
 def test_pcc_zaokragla_polowe_w_gore():
     """Podstawa 10 100 zł × 0,5 % = 50,50 zł → 51 zł (OP art. 63 § 1: 50 groszy i więcej w górę)."""
     assert podatki_pcc.podatek_od_umowy_spolki(1_010_000, 0, date(2027, 2, 20)) == 51

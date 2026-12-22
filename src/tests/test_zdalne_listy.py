@@ -264,6 +264,7 @@ def test_odczyty_serwera_to_znany_zbior():
         "podglad_upo_wysylki",
         # Patrz klienci/zdalne.py: podsumowanie zamknięcia czyta artefakty z dysku serwera.
         "pobierz_podsumowanie_zamkniecia",
+        "zdarzenia_podmiotu_z_id",
     }
 
 

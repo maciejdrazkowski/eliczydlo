@@ -305,6 +305,11 @@ def skrzynka(request: Request) -> Response:
             "token_kalendarz": operacje.nowy_token(),
             "token_pkd": operacje.nowy_token(),
             "token_zdarzenie": operacje.nowy_token(),
+            "token_wycofanie": operacje.nowy_token(),
+            "zdarzenia_do_wycofania": [
+                {"id": str(wpis_id), "tekst": f"{zdarzenie.rodzaj} z {zdarzenie.data.isoformat()}"}
+                for wpis_id, zdarzenie in polecenia.zdarzenia_podmiotu_z_id(kon.cfg, kon.conn)
+            ],
             "token_likwidacja": operacje.nowy_token(),
             "token_zawieszenie": operacje.nowy_token(),
             "token_ogloszenie": operacje.nowy_token(),
@@ -524,6 +529,36 @@ def zdarzenie_dodaj(
 
         wynik, _stan = operacje.jednorazowo(
             kon.ust, "skrzynka_zdarzenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
+
+
+@router.post(f"{EKRAN.sciezka}/zdarzenie/wycofanie")
+def zdarzenie_wycofaj(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis: str = Form(""),
+) -> Response:
+    """Wycofuje zapisaną datę zdarzenia podmiotu: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.wycofaj_zdarzenie`). Numer, który nie jest liczbą, to 400; odmowa
+    (nie ma takiego zdarzenia, już wycofane) to 409 bez wpisu."""
+    operacje.sprawdz_token(token_operacji)
+    if not wpis.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Numer zdarzenia musi być liczbą.")
+    wpis_id = int(wpis)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.wycofaj_zdarzenie(
+                kon.cfg,
+                kon.conn,
+                wpis_id=wpis_id,
+                kontekst=kon.kontekst("strona: wycofanie zdarzenia podmiotu"),
+            )
+            return {"tekst": f"Zdarzenie nr {wpis_id} wycofane."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_zdarzenie_wycofanie", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return _przekierowanie_albo_409(wynik)
 

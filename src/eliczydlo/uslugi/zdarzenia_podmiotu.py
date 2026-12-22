@@ -30,6 +30,8 @@ from eliczydlo.uslugi.wejscie import operacja
 
 ENCJA = "zdarzenie_podmiotu"
 ENCJA_PKD = "pkd_potwierdzenie"
+#: Wycofanie wpisu daty. Jest kolejnym wpisem w dzienniku, który wskazuje wycofany wpis; odczyt go pomija.
+OPERACJA_WYCOFANIA = "podmiot.zdarzenie.wycofanie"
 
 #: Rodzaje dat, które człowiek wpisuje. Opis idzie do pomocy CLI.
 RODZAJE: dict[str, str] = {
@@ -204,25 +206,75 @@ def _na_slownik(zdarzenie: Zdarzenie) -> dict[str, object]:
     }
 
 
-def odczytaj(conn: sqlite3.Connection, rodzaj: str | None = None) -> tuple[Zdarzenie, ...]:
-    """Wszystkie zapisane daty zdarzeń od najstarszej, opcjonalnie jednego rodzaju."""
-    wynik: list[Zdarzenie] = []
-    for wpis in dziennik.wpisy(conn, ENCJA):
+def _wycofane(wpisy: list[sqlite3.Row]) -> set[int]:
+    """Id wpisów dziennika, które któreś wycofanie wskazuje."""
+    return {
+        json.loads(str(wpis["dane_po"]))["wycofuje"]
+        for wpis in wpisy
+        if wpis["operacja"] == OPERACJA_WYCOFANIA
+    }
+
+
+def odczytaj_z_id(
+    conn: sqlite3.Connection, rodzaj: str | None = None
+) -> tuple[tuple[int, Zdarzenie], ...]:
+    """Zapisane daty zdarzeń od najstarszej, z id wpisu dziennika (do wycofania), opcjonalnie jednego
+    rodzaju. Wycofane wpisy i same wycofania nie wchodzą do wyniku."""
+    wpisy = dziennik.wpisy(conn, ENCJA)
+    wycofane = _wycofane(wpisy)
+    wynik: list[tuple[int, Zdarzenie]] = []
+    for wpis in wpisy:
+        if wpis["operacja"] == OPERACJA_WYCOFANIA or wpis["id"] in wycofane:
+            continue
         dane = json.loads(str(wpis["dane_po"]))
         if rodzaj is not None and dane["rodzaj"] != rodzaj:
             continue
         wynik.append(
-            Zdarzenie(
-                rodzaj=dane["rodzaj"],
-                data=date.fromisoformat(dane["data"]),
-                forma=dane["forma"],
-                kapital_grosze=dane["kapital_grosze"],
-                udzial_grosze=dane["udzial_grosze"],
-                oplaty_grosze=dane["oplaty_grosze"],
-                bilans=date.fromisoformat(dane["bilans"]) if dane["bilans"] else None,
+            (
+                wpis["id"],
+                Zdarzenie(
+                    rodzaj=dane["rodzaj"],
+                    data=date.fromisoformat(dane["data"]),
+                    forma=dane["forma"],
+                    kapital_grosze=dane["kapital_grosze"],
+                    udzial_grosze=dane["udzial_grosze"],
+                    oplaty_grosze=dane["oplaty_grosze"],
+                    bilans=date.fromisoformat(dane["bilans"]) if dane["bilans"] else None,
+                ),
             )
         )
     return tuple(wynik)
+
+
+def odczytaj(conn: sqlite3.Connection, rodzaj: str | None = None) -> tuple[Zdarzenie, ...]:
+    """Wszystkie zapisane daty zdarzeń od najstarszej, opcjonalnie jednego rodzaju, bez wycofanych."""
+    return tuple(zdarzenie for _, zdarzenie in odczytaj_z_id(conn, rodzaj))
+
+
+def wycofaj(conn: sqlite3.Connection, *, wpis_id: int, kontekst: Kontekst) -> None:
+    """Wycofuje zapisaną datę zdarzenia podmiotu. Pomyłka (np. rok 2028 zamiast 2027) przestaje liczyć
+    terminy, a wpis zostaje w dzienniku jako ślad. Wycofać można tylko zdarzenie, które nie jest już
+    wycofane; `wpis_id` to id wpisu z `odczytaj_z_id`."""
+    wpisy = dziennik.wpisy(conn, ENCJA)
+    wiersz = next((w for w in wpisy if w["id"] == wpis_id and w["operacja"] != OPERACJA_WYCOFANIA), None)
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma zapisanej daty zdarzenia nr {wpis_id}. Numery pokazuje `zdarzenia lista`.",
+            kod="podmiot.zdarzenie_nie_ma",
+        )
+    if wpis_id in _wycofane(wpisy):
+        raise NieprawidloweDaneError(
+            f"Zdarzenie nr {wpis_id} jest już wycofane.", kod="podmiot.zdarzenie_wycofane"
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            OPERACJA_WYCOFANIA,
+            ENCJA,
+            dane_przed=json.loads(str(wiersz["dane_po"])),
+            dane_po={"wycofuje": wpis_id},
+            encja_id=wpis_id,
+        )
 
 
 def potwierdz_pkd(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> PotwierdzeniePkd:
