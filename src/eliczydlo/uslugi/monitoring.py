@@ -72,6 +72,9 @@ class KluczPublikacji:
     klucz: str
     odmowa: tuple[int, int]
     co: str
+    #: Czy klucz czyta też lista płac spółki (wspólny tor, `skrzynka._KLUCZE_WSPOLNE`).
+    #: Spółka dostaje w kalendarzu tylko takie klucze; reszta jest torem osoby fizycznej.
+    wspolny: bool = False
 
 
 @dataclass(frozen=True)
@@ -120,7 +123,8 @@ KALENDARZ: tuple[Publikacja, ...] = (
             KluczPublikacji(
                 klucz=rejestr_regul.MINIMALNE_WYNAGRODZENIE,
                 odmowa=(1, 1),
-                co="progu odsetek za zwłokę w ZUS",
+                co="progu odsetek za zwłokę w ZUS oraz liczenia list płac",
+                wspolny=True,
             ),
             KluczPublikacji(
                 klucz=rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
@@ -256,15 +260,18 @@ def stan_kalendarza(
 ) -> tuple[StanPublikacji, ...]:
     """Stan CAŁEGO kalendarza: każda publikacja z jednym ze stanów.
 
-    Spółka kalendarza nie dostaje, więc pusty wynik znaczy „nie dotyczy", a nie
-    „wszystko w porządku". Publikacje "ok" i "potwierdzony" nie dają pozycji
-    skrzynki, ale wydruk stanu bez nich udawałby, że kalendarz jest krótszy."""
+    Spółka dostaje tylko publikacje z kluczami wspólnymi z listą płac (`KluczPublikacji.wspolny`);
+    reszta nie dotyczy jej toru, więc publikacja bez takiego klucza nie ma u niej stanu. Publikacje
+    "ok" i "potwierdzony" nie dają pozycji skrzynki, ale wydruk stanu bez nich udawałby, że
+    kalendarz jest krótszy."""
     dzisiaj = _dzis() if dzisiaj is None else dzisiaj
-    if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return ()
+    spolka = ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
     potwierdzone = _potwierdzone(conn)
     wynik: list[StanPublikacji] = []
     for pub in KALENDARZ:
+        klucze = tuple(k for k in pub.klucze if k.wspolny or not spolka)
+        if not klucze:
+            continue
         rok = _rok_graniczny(dzisiaj, pub.alarm)
         identyfikator = f"{PREFIKS_POZYCJI}{pub.identyfikator}:{rok}"
         # Każdy klucz sprawdzany w swój dzień odmowy: publikacja może zasilać
@@ -274,7 +281,7 @@ def stan_kalendarza(
             BrakujacyKlucz(
                 klucz=k.klucz, odmowa=date(rok + 1, *k.odmowa), co=k.co
             )
-            for k in pub.klucze
+            for k in klucze
             if k.klucz not in _znane_klucze(date(rok + 1, *k.odmowa))
         )
         if not brakujace:
@@ -393,7 +400,7 @@ def potwierdz(
     """Potwierdzenie przeglądu JEDNEJ pozycji kalendarza.
 
     Odmowa, gdy pozycja dziś nie jest w skrzynce: rok bez okna, rok z regułami w
-    rejestrze, spółka, przegląd już potwierdzony albo dzień odmowy, od którego
+    rejestrze, publikacja poza torem tej formy, przegląd już potwierdzony albo dzień odmowy, od którego
     potwierdzenie nie działa. Bez tej odmowy `potwierdz` z dowolnym napisem
     uciszałby przyszłe lata, których nikt jeszcze nie przejrzał. Ślad przeglądu
     zostaje w dzienniku zdarzeń."""
@@ -417,8 +424,8 @@ def potwierdz(
         ):
             raise NieprawidloweDaneError(
                 f"Pozycja {identyfikator} nie jest dziś w skrzynce: rok bez okna, "
-                "rok już znany rejestrowi, spółka, przegląd już potwierdzony "
-                "albo dzień odmowy.",
+                "rok już znany rejestrowi, publikacja poza torem tej formy, "
+                "przegląd już potwierdzony albo dzień odmowy.",
                 kod="monitoring.pozycja_nieaktualna",
             )
         kursor = conn.execute(
@@ -445,10 +452,9 @@ def raport_kalendarza(
     wiersze = [f"Kalendarz publikacji na dzień {dzisiaj.isoformat()}"]
     if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         wiersze.append(
-            "Kalendarz nie dotyczy spółki: publikacje zasilają klucze toru "
-            "osoby fizycznej."
+            "Spółka: w kalendarzu tylko publikacje, które czyta lista płac; "
+            "obwieszczenie o kwocie zdrowotnej dotyczy osoby fizycznej."
         )
-        return tuple(wiersze)
     for s in stan_kalendarza(conn, cfg=cfg, dzisiaj=dzisiaj):
         granica = date(s.rok_graniczny, *s.publikacja.do)
         okno = (

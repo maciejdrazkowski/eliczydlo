@@ -319,12 +319,13 @@ def test_zrzut_nie_nowszy_gdy_instalacja_zna_wszystko(cfg, baza_z_ksiega, tmp_pa
     assert "NOWSZY NIŻ TA INSTALACJA" not in wynik.komunikat
 
 
-def test_zrzut_nowszy_niz_program_niezalezne_od_uszkodzenia(
+def test_uszkodzony_zrzut_nie_pokazuje_nowszosci_bo_wersji_nie_ma(
     cfg, baza_z_ksiega, tmp_path, katalog_starej_instalacji
 ):
-    """Ostrzeżenie o wersji ma się pojawić w komunikacie TAKŻE dla zrzutu,
-    który sam w sobie się nie odtwarza — właściciel ma wiedzieć oba fakty
-    naraz, nie tylko ten, który akurat trafił w pierwszą gałąź `if`."""
+    """Zrzut ucięty w pół nie daje się otworzyć, więc nie ma z niego wersji
+    `schema_migrations`: nowość jest NIEZNANA, nie potwierdzona. Ostrzeżenie
+    o wersji pojawia się tylko wtedy, gdy wersję da się odczytać (patrz
+    `test_ostrzezenie_o_wersji_jest_takze_przy_nieudanym_odtworzeniu`)."""
     zrzut = backup.zrob_snapshot(cfg, baza_z_ksiega)
     bajty = zrzut.read_bytes()
     zrzut.write_bytes(bajty[: len(bajty) // 2])
@@ -341,5 +342,42 @@ def test_zrzut_nowszy_niz_program_niezalezne_od_uszkodzenia(
     # Plik uszkodzony -> nawet `SELECT wersja FROM schema_migrations` nie
     # wykonuje się (patrz gałąź `except sqlite3.DatabaseError` w
     # `probne_odtworzenie`) — nie ma z czego wyczytać wersji zrzutu, więc
-    # nowszość jest tu NIEZNANA, nie potwierdzona ani zaprzeczona.
+    # nowość jest tu NIEZNANA, nie potwierdzona ani zaprzeczona.
     assert wynik.zrzut_nowszy_niz_program is False
+    assert "NOWSZY NIŻ TA INSTALACJA" not in wynik.komunikat
+
+
+def test_ostrzezenie_o_wersji_jest_takze_przy_nieudanym_odtworzeniu(
+    cfg, baza_z_ksiega, tmp_path, katalog_starej_instalacji
+):
+    """Ostrzeżenie o wersji ma się pojawić w komunikacie TAKŻE dla zrzutu,
+    który sam w sobie się nie odtwarza — właściciel ma wiedzieć oba fakty
+    naraz, nie tylko ten, który akurat trafił w pierwszą gałąź `if`.
+
+    Zrzut z pustą tabelą `kpir_wpis` otwiera się normalnie, więc wersja jest
+    czytelna i nowość jest potwierdzona (migracje 0006 i dalsze). Odtworzenie
+    nie przechodzi przez rozbieżność wierszy, a komunikat łączy oba fakty.
+    """
+    zrzut = backup.zrob_snapshot(cfg, baza_z_ksiega)
+    okaleczony = sqlite3.connect(zrzut)
+    try:
+        okaleczony.execute("DELETE FROM kpir_wpis")
+        okaleczony.commit()
+    finally:
+        okaleczony.close()
+
+    wynik = backup.probne_odtworzenie(
+        cfg,
+        zrzut,
+        tmp_path / "probne",
+        sciezka_bazy=baza_z_ksiega,
+        katalog_migracji_znanych=katalog_starej_instalacji,
+    )
+
+    assert wynik.integralnosc == "ok"
+    assert wynik.udane is False
+    assert any("kpir_wpis" in r for r in wynik.rozbieznosci)
+    assert wynik.zrzut_nowszy_niz_program is True
+    assert "PRÓBNE ODTWORZENIE NIEUDANE" in wynik.komunikat
+    assert "NOWSZY NIŻ TA INSTALACJA" in wynik.komunikat
+    assert "0006_" in wynik.komunikat

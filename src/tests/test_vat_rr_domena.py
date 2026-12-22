@@ -35,7 +35,7 @@ def test_zwrot_ponizej_polowy_grosza_pomija_koncowke():
 
 def test_wystawienie_najpozniej_7_dnia_od_nabycia():
     """Nabycie 15.04.2027, art. 116 ust. 5b: najpóźniej 22.04.2027."""
-    assert vat_rr.najpozniej_wystawiona(date(2027, 4, 15)) == date(2027, 4, 22)
+    assert vat_rr.najpozniej_wystawiona(date(2027, 4, 15), dostawa_ciagla=False) == date(2027, 4, 22)
 
 
 def test_numer_w_osobnej_serii_rr():
@@ -95,6 +95,7 @@ def test_przelew_na_rachunek_rolnika_z_tytulem_daje_prawo():
     nabycie związane z dostawą."""
     d = vat_rr.decyzja_odliczenia(
         zwiazane_z_dostawa=True,
+        nabywca_vat_czynny=True,
         forma="przelew",
         rachunek_zaplaty=RACHUNEK_ROLNIKA,
         rachunek_rolnika=RACHUNEK_ROLNIKA,
@@ -110,6 +111,7 @@ def test_przelew_bez_tytulu_z_numerem_i_data_odbiera_prawo_z_przepisem():
     odliczenia, a nie odmowa, więc decyzja jest zwykłym wynikiem."""
     d = vat_rr.decyzja_odliczenia(
         zwiazane_z_dostawa=True,
+        nabywca_vat_czynny=True,
         forma="przelew",
         rachunek_zaplaty=RACHUNEK_ROLNIKA,
         rachunek_rolnika=RACHUNEK_ROLNIKA,
@@ -123,6 +125,7 @@ def test_gotowka_odbiera_prawo_z_przepisem():
     """Art. 116 ust. 6 pkt 2: zapłata gotówką nie idzie na rachunek rolnika, więc zwrot nie wchodzi do odliczenia."""
     d = vat_rr.decyzja_odliczenia(
         zwiazane_z_dostawa=True,
+        nabywca_vat_czynny=True,
         forma="gotowka",
         rachunek_zaplaty=None,
         rachunek_rolnika=RACHUNEK_ROLNIKA,
@@ -135,6 +138,7 @@ def test_gotowka_odbiera_prawo_z_przepisem():
 def test_przelew_na_obcy_rachunek_odbiera_prawo():
     d = vat_rr.decyzja_odliczenia(
         zwiazane_z_dostawa=True,
+        nabywca_vat_czynny=True,
         forma="przelew",
         rachunek_zaplaty=INNY_RACHUNEK,
         rachunek_rolnika=RACHUNEK_ROLNIKA,
@@ -147,6 +151,7 @@ def test_brak_rachunku_rolnika_odbiera_prawo():
     """Bez rachunku w rejestrze program nie wie, czy zapłata trafiła na rachunek rolnika: odmowa."""
     d = vat_rr.decyzja_odliczenia(
         zwiazane_z_dostawa=True,
+        nabywca_vat_czynny=True,
         forma="przelew",
         rachunek_zaplaty=RACHUNEK_ROLNIKA,
         rachunek_rolnika=None,
@@ -159,6 +164,7 @@ def test_nabycie_niezwiazane_z_dostawa_odbiera_prawo():
     """Art. 116 ust. 6 pkt 1: nabycie musi być związane z dostawą opodatkowaną."""
     d = vat_rr.decyzja_odliczenia(
         zwiazane_z_dostawa=False,
+        nabywca_vat_czynny=True,
         forma="przelew",
         rachunek_zaplaty=RACHUNEK_ROLNIKA,
         rachunek_rolnika=RACHUNEK_ROLNIKA,
@@ -166,3 +172,26 @@ def test_nabycie_niezwiazane_z_dostawa_odbiera_prawo():
     )
     assert not d.ma_prawo
     assert "pkt 1" in d.powod
+
+
+def test_nabywca_nie_czynny_odbiera_prawo_z_przepisem():
+    """Art. 88 ust. 4 ustawy o VAT: obniżenia i zwrotu nie stosuje się do podatnika, który nie jest VAT czynnym.
+    Reszta warunków jest spełniona (przelew na rachunek rolnika z tytułem), więc tylko status odbiera prawo."""
+    d = vat_rr.decyzja_odliczenia(
+        zwiazane_z_dostawa=True,
+        nabywca_vat_czynny=False,
+        forma="przelew",
+        rachunek_zaplaty=RACHUNEK_ROLNIKA,
+        rachunek_rolnika=RACHUNEK_ROLNIKA,
+        tytul_wskazuje_fakture=True,
+    )
+    assert not d.ma_prawo
+    assert "art. 88 ust. 4" in d.powod
+
+
+def test_dostawa_ciagla_ma_termin_7_dnia_miesiaca_nastepnego():
+    """Art. 116 ust. 5c: dostawy z marca, faktura do 7. kwietnia, a nie do 8. marca jak przy ust. 5b.
+    Z grudnia termin wypada w styczniu następnego roku."""
+    assert vat_rr.najpozniej_wystawiona(date(2027, 3, 1), dostawa_ciagla=True) == date(2027, 4, 7)
+    assert vat_rr.najpozniej_wystawiona(date(2027, 3, 1), dostawa_ciagla=False) == date(2027, 3, 8)
+    assert vat_rr.najpozniej_wystawiona(date(2026, 12, 3), dostawa_ciagla=True) == date(2027, 1, 7)
