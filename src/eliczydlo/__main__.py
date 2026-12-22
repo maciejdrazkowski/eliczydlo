@@ -269,16 +269,9 @@ _KPIR_EKSPORTUJ_POZA_BRAMA: frozenset[str] = frozenset({"srodki-trwale"})
 #:   prawnej: zleceniobiorca w zbiegu z etatem ma tę samą podstawę w obu formach,
 #:   a pozycja listy płac czyta ją z kartoteki. Brama odmawiałaby spółce wpisania
 #:   podstawy, a zbieg bez niej nie przechodzi.
-_POMOC_PESEL = (
-    "bez tej opcji program czyta PESEL z wejścia standardowego: argument zostaje w historii powłoki "
-    "i jest widoczny na liście procesów"
-)
-
-
-def _pesel_z_wejscia(podany: str | None) -> str:
-    """PESEL z argumentu, a bez niego z jednej linii wejścia standardowego (jak `place umowa dodaj`)."""
-    if podany is not None:
-        return podany
+def _pesel_z_wejscia() -> str:
+    """PESEL z jednej linii wejścia standardowego (jak `place umowa dodaj`). Argument zostaje w historii
+    powłoki i na liście procesów, a na serwerze w dzienniku `systemd-run`, więc PESEL nie idzie argumentem."""
     pesel = sys.stdin.readline().strip()
     if not pesel:
         raise NieprawidloweDaneError("Podaj PESEL na wejściu standardowym (jedna linia).", kod="place.pesel")
@@ -8285,7 +8278,7 @@ def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
                 "imie": args.imie,
                 "nazwisko": args.nazwisko,
                 "data_urodzenia": args.data_urodzenia,
-                "pesel": args.pesel,
+                "pesel": _pesel_z_wejscia() if args.pesel else None,
                 "miesiace": args.miesiace,
                 "odlicza": args.odlicza,
                 "samotnie_wychowuje": pit36_ulgi.flaga_z_tekstu(args.samotnie_wychowuje, "samotne wychowywanie dziecka"),
@@ -12872,7 +12865,7 @@ def _polecenie_rr_rolnik(args: argparse.Namespace) -> int:
         print(f"BŁĄD: --data-oswiadczenia {args.data_oswiadczenia!r} nie jest datą w zapisie RRRR-MM-DD.")
         return 1
     # PESEL nie idzie argumentem: zostaje w historii powłoki i w dzienniku systemd-run (jak w `place`).
-    pesel = None if args.nip else _pesel_z_wejscia(None)
+    pesel = None if args.nip else _pesel_z_wejscia()
     cfg, conn = _otworz_baze(args)
     try:
         rolnik_id = uslugi_vat_rr.dodaj_rolnika(
@@ -14242,7 +14235,7 @@ def _polecenie_place_osoba_status(args: argparse.Namespace) -> int:
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place osoba status"),
-            pesel_tekst=_pesel_z_wejscia(args.pesel),
+            pesel_tekst=_pesel_z_wejscia(),
             prawo_emerytury_renty=args.prawo,
             stopien_tekst=args.stopien,
         )
@@ -14264,7 +14257,7 @@ def _polecenie_place_osoba_dane(args: argparse.Namespace) -> int:
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place osoba dane"),
-            pesel_tekst=_pesel_z_wejscia(args.pesel),
+            pesel_tekst=_pesel_z_wejscia(),
             nazwisko_rodowe=args.nazwisko_rodowe,
             obywatelstwo=args.obywatelstwo,
             kod_zawodu=args.kod_zawodu,
@@ -14331,7 +14324,7 @@ def _polecenie_place_pit11_adres(args: argparse.Namespace) -> int:
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place pit11-adres"),
-            pesel=_pesel_z_wejscia(args.osoba),
+            pesel=_pesel_z_wejscia(),
             miejscowosc=args.miejscowosc,
             kod_pocztowy=args.kod_pocztowy,
             kod_urzedu=args.kod_urzedu,
@@ -14364,7 +14357,7 @@ def _polecenie_place_pit11(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "place pit11"),
             rok=args.rok,
             katalog=Path(args.katalog),
-            pesel=_pesel_z_wejscia(None) if args.osoba == "-" else args.osoba,
+            pesel=_pesel_z_wejscia() if args.osoba else None,
             korekta=args.korekta,
         )
     except NieprawidloweDaneError as e:
@@ -14388,7 +14381,7 @@ def _polecenie_place_pit11_wniosek(args: argparse.Namespace) -> int:
             conn,
             kontekst=_kontekst(cfg, "place pit11-wniosek"),
             rok=args.rok,
-            pesel=_pesel_z_wejscia(args.osoba),
+            pesel=_pesel_z_wejscia(),
             data_wniosku=args.data,
         )
     except NieprawidloweDaneError as e:
@@ -14411,7 +14404,7 @@ def _polecenie_place_pit11_pobierz(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        osoba = place_kartoteka.znajdz_osobe(conn, _pesel_z_wejscia(args.osoba))
+        osoba = place_kartoteka.znajdz_osobe(conn, _pesel_z_wejscia())
         if osoba is None:
             raise NieprawidloweDaneError("Nie ma osoby o tym PESEL-u w kartotece.", kod="place.osoba")
         plik = klienci_polecenia.plik_pit11(
@@ -15237,7 +15230,7 @@ def _polecenie_place_znacznik_ustaw(args: argparse.Namespace) -> int:
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place znacznik ustaw"),
-            pesel_tekst=_pesel_z_wejscia(args.pesel),
+            pesel_tekst=_pesel_z_wejscia(),
             stopien_tekst=args.stopien,
             od_tekst=args.od,
             do_tekst=args.do,
@@ -18684,7 +18677,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_ulgi_parser.add_argument("--imie", default=None)
     pit36_ulgi_parser.add_argument("--nazwisko", default=None)
     pit36_ulgi_parser.add_argument("--data-urodzenia", default=None, help="RRRR-MM-DD")
-    pit36_ulgi_parser.add_argument("--pesel", default=None, help="gdy dziecko ma PESEL")
+    pit36_ulgi_parser.add_argument(
+        "--pesel", action="store_true", help="dziecko ma PESEL: czyta się go z wejścia standardowego"
+    )
     pit36_ulgi_parser.add_argument("--miesiace", type=int, default=None, help="miesiące ulgi w roku, 1-12")
     pit36_ulgi_parser.add_argument(
         "--odlicza", choices=["podatnik", "malzonek"], default=None,
@@ -21603,7 +21598,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     mzp_parser.add_argument(
         "--skladki-w-kup", default=None, metavar="KWOTA",
         help="składki na ubezpieczenia społeczne zaliczone w KUP za rok poprzedni, "
-        "dodawane do dochodu (art. 18c ust. 4a); bez tego 0 zł",
+        "dodawane do dochodu (art. 18c ust. 4a); przy skali i podatku liniowym wymagane, także 0",
     )
     mzp_parser.add_argument(
         "--przychod", default=None, metavar="KWOTA",
@@ -21964,7 +21959,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_osoba_status = place_osoba_sub.add_parser(
         "status", help="ustaw status osoby z kartoteki (idzie do kodu tytułu w DRA i RCA)"
     )
-    place_osoba_status.add_argument("--pesel", default=None, metavar="PESEL", help=_POMOC_PESEL)
     place_osoba_status.add_argument(
         "--prawo",
         required=True,
@@ -21981,7 +21975,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "dane",
         help="dane do zgłoszenia ZUA i ZZA z karty osoby: nazwisko rodowe, obywatelstwo, kody i adresy (blok IV)",
     )
-    place_osoba_dane.add_argument("--pesel", default=None, metavar="PESEL", help=_POMOC_PESEL)
     place_osoba_dane.add_argument("--nazwisko-rodowe", required=True, metavar="NAZWISKO")
     place_osoba_dane.add_argument(
         "--obywatelstwo", required=True, metavar="OBYWATELSTWO", help="tekst do 22 znaków, np. POLSKIE"
@@ -22018,7 +22011,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_znacznik_sub = place_znacznik_parser.add_subparsers(dest="place_znacznik_polecenie")
     place_znacznik_ustaw = place_znacznik_sub.add_parser("ustaw", help="wpisz znacznik z oknem dat i podstawą")
-    place_znacznik_ustaw.add_argument("--pesel", default=None, metavar="PESEL", help=_POMOC_PESEL)
     place_znacznik_ustaw.add_argument(
         "--stopien", required=True, choices=["lekki", "umiarkowany", "znaczny"], help="stopień z orzeczenia"
     )
@@ -22469,7 +22461,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_pit11_adres = place_sub.add_parser(
         "pit11-adres", help="adres zamieszkania i kod urzędu skarbowego osoby do PIT-11"
     )
-    place_pit11_adres.add_argument("--osoba", default=None, metavar="PESEL", help=_POMOC_PESEL)
     place_pit11_adres.add_argument("--miejscowosc", required=True)
     place_pit11_adres.add_argument("--kod-pocztowy", required=True, metavar="00-000")
     place_pit11_adres.add_argument(
@@ -22487,7 +22478,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_pit11_parser.add_argument("--rok", type=int, required=True)
     place_pit11_parser.add_argument(
-        "--osoba", default=None, metavar="PESEL", help="tylko ta osoba; brak = wszyscy; `-` czyta PESEL z wejścia standardowego"
+        "--osoba", action="store_true",
+        help="tylko jedna osoba, jej PESEL czyta się z wejścia standardowego; brak = wszyscy",
     )
     place_pit11_parser.add_argument("--katalog", required=True, metavar="KATALOG")
     place_pit11_parser.add_argument(
@@ -22498,7 +22490,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="wniosek pracownika o PIT-11 (art. 39 ust. 2): informacja w 14 dni od daty wniosku",
     )
     place_pit11_wniosek.add_argument("--rok", type=int, required=True)
-    place_pit11_wniosek.add_argument("--osoba", default=None, metavar="PESEL", help=_POMOC_PESEL)
     place_pit11_wniosek.add_argument(
         "--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD",
         help="dzień, w którym pracownik złożył wniosek na piśmie",
@@ -22506,10 +22497,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     from eliczydlo.core.kwoty import parsuj_kwote
 
     place_pit11_pobierz = place_sub.add_parser(
-        "pit11-pobierz", help="kopia wystawionego pliku PIT-11 osoby za rok do wskazanego pliku"
+        "pit11-pobierz",
+        help="kopia wystawionego pliku PIT-11 osoby za rok do wskazanego pliku; PESEL osoby z wejścia standardowego"
     )
     place_pit11_pobierz.add_argument("--rok", type=int, required=True)
-    place_pit11_pobierz.add_argument("--osoba", required=True, metavar="PESEL", help=_POMOC_PESEL)
     place_pit11_pobierz.add_argument("--do", required=True, metavar="PLIK", help="plik docelowy, np. PIT-11.xml")
     place_dywidenda = place_sub.add_parser(
         "dywidenda",
@@ -22815,7 +22806,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="rolnik wskazał nabywcę w KSeF: faktura RR idzie wtedy wyłącznie przez KSeF",
     )
     rr_rolnik_sub.add_parser("lista", help="rolnicy ryczałtowi z numerami do `rr wystaw --rolnik`")
-    rr_wystaw = rr_sub.add_parser("wystaw", help="wystaw fakturę VAT RR poza KSeF (bez księgowania)")
+    rr_wystaw = rr_sub.add_parser("wystaw", help="wystaw fakturę VAT RR poza KSeF i księguje koszt netto w KPiR w miesiącu wystawienia; zwrot VAT rozstrzyga `rr zaplac`")
     rr_wystaw.add_argument("--rolnik", required=True, type=int, help="numer rolnika (`rr rolnik dodaj`)")
     rr_wystaw.add_argument("--data-nabycia", required=True, metavar="YYYY-MM-DD", help="dzień nabycia produktów")
     rr_wystaw.add_argument(

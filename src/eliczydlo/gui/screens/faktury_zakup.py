@@ -821,7 +821,7 @@ class EkranFakturyZakupu(QWidget):
             QMessageBox.information(
                 self,
                 "Faktura VAT RR wystawiona",
-                f"Wystawiono fakturę VAT RR {wynik.numer} (id {wynik.id}). Bez zapłaty nie ma księgowania.",
+                f"Wystawiono fakturę VAT RR {wynik.numer} (id {wynik.id}). Koszt netto wpisany do KPiR w miesiącu wystawienia; zwrot VAT rozstrzyga zapłata.",
             )
             self.odswiez()
         elif id_polecenia == _POL_RR_ZAPLAC:
@@ -1201,7 +1201,7 @@ class EkranFakturyZakupu(QWidget):
 
     def _wystaw_rr(self) -> None:
         """Faktura VAT RR (art. 116 ustawy o VAT): wystawienie poza KSeF przez
-        `polecenia.wystaw_fakture_rr`. Bez zapłaty nie ma księgowania; ono idzie z `_zaplac_rr`."""
+        `polecenia.wystaw_fakture_rr`. Koszt netto księguje się już przy wystawieniu; zwrot VAT idzie z `_zaplac_rr`."""
         from eliczydlo.gui.dialogi_vat_rr import WystawRRDialog
 
         dialog = WystawRRDialog(self._rolnicy, parent=self)

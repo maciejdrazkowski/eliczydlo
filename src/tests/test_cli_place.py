@@ -545,9 +545,10 @@ def test_status_osoby_przez_cli_zapisuje_karte(repo, monkeypatch, capsys):
         "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
     ) == 0
+    monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_ANNA + "\n"))
     assert _uruchom(
         repo, "place", "osoba", "status",
-        "--pesel", PESEL_ANNA, "--prawo", "renta", "--stopien", "1",
+        "--prawo", "renta", "--stopien", "1",
     ) == 0
     assert "Zapisano status osoby" in capsys.readouterr().out
     assert _zapytaj(repo, "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony")[0][:] == ("2", "1")
@@ -561,20 +562,23 @@ def test_dane_osoby_przez_cli_zapisuja_nazwisko_rodowe_i_obywatelstwo(repo, monk
         "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
     ) == 0
-    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(PESEL_ANNA)) == 0
+    monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_ANNA + "\n"))
+    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli()) == 0
     assert "Zapisano dane do zgłoszenia ZUA i ZZA" in capsys.readouterr().out
     assert _zapytaj(repo, "SELECT nazwisko_rodowe, obywatelstwo FROM ubezpieczony")[0][:] == ("Testowa", "polskie")
     assert _zapytaj(
         repo, "SELECT kod_zawodu, kod_oddzialu_nfz, zameldowanie_kod FROM ubezpieczony"
     )[0][:] == ("214301", "07R", "00001")
 
+    monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_ANNA + "\n"))
     assert _uruchom(
         repo, "place", "osoba", "dane",
-        "--pesel", PESEL_ANNA, "--nazwisko-rodowe", " ", "--obywatelstwo", "polskie",
+        "--nazwisko-rodowe", " ", "--obywatelstwo", "polskie",
     ) == 1
     assert "ODMOWA" in capsys.readouterr().out
 
-    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(PESEL_ANNA, bez=("kod_zawodu",))) == 1
+    monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_ANNA + "\n"))
+    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(bez=("kod_zawodu",))) == 1
     wyjscie = capsys.readouterr().out
     assert "Brak: Kod wykonywanego zawodu" in wyjscie
     assert "place osoba dane" in wyjscie
@@ -589,13 +593,15 @@ def test_kod_nfz_przez_cli_odmawia_kodu_spoza_listy_bez_zapisu(repo, monkeypatch
         "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
     ) == 0
-    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(PESEL_ANNA), "--kod-oddzialu-nfz", "101") == 1
+    monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_ANNA + "\n"))
+    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(), "--kod-oddzialu-nfz", "101") == 1
     wyjscie = capsys.readouterr().out
     assert "ODMOWA" in wyjscie
     assert "Kod oddziału NFZ '101'" in wyjscie
     assert _zapytaj(repo, "SELECT kod_oddzialu_nfz FROM ubezpieczony")[0][0] is None
 
-    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(PESEL_ANNA), "--kod-oddzialu-nfz", "16R") == 0
+    monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_ANNA + "\n"))
+    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(), "--kod-oddzialu-nfz", "16R") == 0
     assert _zapytaj(repo, "SELECT kod_oddzialu_nfz FROM ubezpieczony")[0][0] == "16R"
 
 
@@ -726,8 +732,9 @@ def _pracownicy(repo, monkeypatch, liczba: int) -> None:
 def test_znacznik_przez_cli_zapisuje_wiersz(repo, monkeypatch, capsys):
     """`place znacznik ustaw` zapisuje orzeczenie z oknem i podstawą; wiersz trafia do tabeli i do dziennika."""
     _pracownicy(repo, monkeypatch, 1)
+    monkeypatch.setattr("sys.stdin", io.StringIO(_pesel_nr_pierwszego() + "\n"))
     assert _uruchom(
-        repo, "place", "znacznik", "ustaw", "--pesel", _pesel_nr_pierwszego(),
+        repo, "place", "znacznik", "ustaw",
         "--stopien", "umiarkowany", "--od", "2026-01-01", "--podstawa", "orzeczenie testowe nr 1",
     ) == 0
     assert "Zapisano znacznik niepełnosprawności" in capsys.readouterr().out
@@ -739,8 +746,9 @@ def test_znacznik_przez_cli_zapisuje_wiersz(repo, monkeypatch, capsys):
 def test_znacznik_bez_podstawy_przez_cli_odmawia(repo, monkeypatch, capsys):
     """Znacznik bez podstawy nie trafia do wskaźnika: CLI zwraca kod 2 i nie zapisuje wiersza."""
     _pracownicy(repo, monkeypatch, 1)
+    monkeypatch.setattr("sys.stdin", io.StringIO(_pesel_nr_pierwszego() + "\n"))
     assert _uruchom(
-        repo, "place", "znacznik", "ustaw", "--pesel", _pesel_nr_pierwszego(),
+        repo, "place", "znacznik", "ustaw",
         "--stopien", "lekki", "--od", "2026-01-01", "--podstawa", "   ",
     ) == 2
     assert "podstawę" in capsys.readouterr().err
@@ -750,8 +758,9 @@ def test_znacznik_bez_podstawy_przez_cli_odmawia(repo, monkeypatch, capsys):
 def test_pfron_zestawienie_przez_cli_30_etatow(repo, monkeypatch, capsys):
     """30 etatów, jeden niepełnosprawny: brakuje 0,8 etatu, wpłata 9317,01 x 40,65 % x 0,8 = 3029,89 zł (grudzień 2026)."""
     _pracownicy(repo, monkeypatch, 30)
+    monkeypatch.setattr("sys.stdin", io.StringIO(_pesel_nr_pierwszego() + "\n"))
     assert _uruchom(
-        repo, "place", "znacznik", "ustaw", "--pesel", _pesel_nr_pierwszego(),
+        repo, "place", "znacznik", "ustaw",
         "--stopien", "umiarkowany", "--od", "2026-01-01", "--podstawa", "orzeczenie testowe nr 1",
     ) == 0
     capsys.readouterr()
