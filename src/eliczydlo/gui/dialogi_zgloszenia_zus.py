@@ -8,7 +8,8 @@ nie liczy i nie składa XML: pokazuje ścieżkę pliku, SHA-256 i wydruk kontrol
 i nazwiska. Odmowa wraca wyjątkiem domenowym: router błędów pokazuje okno, a panel zostawia ten sam
 komunikat pod przyciskiem.
 
-Spółka z KRS nie zgłasza ZPA: dane uzupełniające idą do US (NIP-8), więc panel tego rodzaju nie oferuje."""
+Spółka z KRS nie zgłasza ZPA: dane uzupełniające idą do US (NIP-8), więc panel tego rodzaju nie oferuje.
+Wysyłkę robi człowiek."""
 
 from __future__ import annotations
 
@@ -176,7 +177,7 @@ class PanelZgloszeniaZus(QGroupBox):
             umowa_id=None if osoba in (None, _OSOBA_WLASCICIEL, _OSOBA_WSPOLNIK) else int(osoba),
             wspolnik=osoba == _OSOBA_WSPOLNIK,
             kod_przyczyny=str(self._wybor_przyczyny.currentData() or ""),
-            # Pole jest ukryte poza ZWUA, więc numer wpisany wcześniej nie może iść z ZUA, ZZA ani ZPA.
+            # Pole jest ukryte poza ZWUA, więc numer wpisany wcześniej nie może iść z ZUA ani ZZA.
             okres_id=(self._okres_id.value() or None) if rodzaj == "ZWUA" else None,
             opis=f"Zgłoszenie ZUS {rodzaj}",
         )

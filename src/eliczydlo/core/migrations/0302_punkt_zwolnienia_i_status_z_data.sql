@@ -32,4 +32,11 @@ CREATE TABLE IF NOT EXISTS ubezpieczony_status_historia (
 INSERT INTO ubezpieczony_status_historia (ubezpieczony_id, od_dnia, prawo_emerytury_renty, stopien_niepelnosprawnosci)
 SELECT id, '0001-01-01', prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony;
 
+-- Nowa osoba dostaje wpis startowy z tymi samymi polami co karta, obowiązujący od zawsze.
+CREATE TRIGGER IF NOT EXISTS trg_ubezpieczony_status_poczatkowy AFTER INSERT ON ubezpieczony
+BEGIN
+    INSERT INTO ubezpieczony_status_historia (ubezpieczony_id, od_dnia, prawo_emerytury_renty, stopien_niepelnosprawnosci)
+    VALUES (NEW.id, '0001-01-01', NEW.prawo_emerytury_renty, NEW.stopien_niepelnosprawnosci);
+END;
+
 COMMIT;

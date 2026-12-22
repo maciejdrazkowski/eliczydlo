@@ -80,6 +80,7 @@ from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki import zaliczki_sposob
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
@@ -324,20 +325,76 @@ def _klucz_rachunku(rachunek: str) -> str:
     return klucz[2:] if klucz.startswith("PL") else klucz
 
 
-def _ostatnia_operacja(pozycje: list[sqlite3.Row]) -> sqlite3.Row:
-    """Ostatnia operacja ostatniego dnia wyciągu jednego rachunku.
+def _otwarcie(p: sqlite3.Row) -> Decimal:
+    """Saldo przed operacją: saldo po niej pomniejszone o jej kwotę."""
+    return _dec(p["saldo_po"]) - _dec(p["kwota"])
 
-    Kolejność w pliku nie wystarcza, bo bank eksportuje CSV od najnowszej albo od najstarszej operacji.
-    Ostatnią jest ta, od której salda nie zaczyna się żadna inna operacja tego dnia (saldo przed operacją
-    to saldo po niej pomniejszone o jej kwotę). Gdy łańcuch sald tego nie rozstrzyga, zostaje ostatnia w bazie."""
-    dzien = max(str(p["data_sort"]) for p in pozycje)
-    dnia = [p for p in pozycje if str(p["data_sort"]) == dzien]
-    otwarcia = {p["id"]: _dec(p["saldo_po"]) - _dec(p["kwota"]) for p in dnia}
-    koncowe = [
-        p for p in dnia
-        if all(_dec(p["saldo_po"]) != otwarcie for id_, otwarcie in otwarcia.items() if id_ != p["id"])
-    ]
-    return koncowe[0] if len(koncowe) == 1 else max(dnia, key=lambda p: int(p["id"]))
+
+def _lancuch_od_salda(dnia: list[sqlite3.Row], saldo_przed: Decimal) -> sqlite3.Row | None:
+    """Koniec dnia z łańcucha, który zaczyna się od salda zamknięcia poprzedniego dnia. `None`, gdy
+    żadna operacja od tego salda nie zaczyna, gdy coś się rozgałęzia albo gdy łańcuch nie obejmuje całego dnia."""
+    starty = [p for p in dnia if _otwarcie(p) == saldo_przed]
+    if len(starty) != 1:
+        return None
+    biezacy = starty[0]
+    nieuzyte = [p for p in dnia if p["id"] != biezacy["id"]]
+    while True:
+        nastepne = [p for p in nieuzyte if _otwarcie(p) == _dec(biezacy["saldo_po"])]
+        if not nastepne:
+            break
+        if len(nastepne) > 1:
+            return None
+        biezacy = nastepne[0]
+        nieuzyte = [p for p in nieuzyte if p["id"] != biezacy["id"]]
+    return biezacy if not nieuzyte else None
+
+
+def _koniec_wg_kierunku_pliku(dnia: list[sqlite3.Row]) -> sqlite3.Row | None:
+    """Gdy każda operacja dnia ma zamknięcie równe otwarciu innej (zamknięta pętla), a łańcuch od salda nie daje
+    punktu startu, kierunek pliku z sąsiednich wierszy tego dnia. W pliku rosnącym otwarcie wiersza o wyższym id równa się zamknięciu wiersza
+    o niższym, w malejącym na odwrót. Oba kierunki naraz (dwa wiersze w pętli) albo żaden to nieznany kierunek."""
+    po_id = sorted(dnia, key=lambda p: int(p["id"]))
+    rosnaco = any(_otwarcie(b) == _dec(a["saldo_po"]) for a, b in zip(po_id, po_id[1:]))
+    malejaco = any(_otwarcie(a) == _dec(b["saldo_po"]) for a, b in zip(po_id, po_id[1:]))
+    if rosnaco and not malejaco:
+        return po_id[-1]
+    if malejaco and not rosnaco:
+        return po_id[0]
+    return None
+
+
+def _koniec_dnia(dnia: list[sqlite3.Row], saldo_przed: Decimal | None) -> sqlite3.Row | None:
+    """Ostatnia operacja dnia wyciągu jednego rachunku albo `None`, gdy z pliku i salda nie wiadomo, która.
+
+    Kolejność rozstrzygania: najpierw jedyna operacja dnia, od której salda nie zaczyna się żadna inna operacja
+    tego dnia. Gdy takich operacji nie ma dokładnie jedna, łańcuch od salda zamknięcia poprzedniego dnia
+    (`saldo_przed`), o ile jest znany i da się go przejść. Dopiero przy zamkniętej pętli (każda operacja ma
+    następną) kierunek pliku. Bank eksportuje CSV od najnowszej albo od najstarszej operacji, a id nie mówi
+    o kolejności dnia, więc w pętli nie wybiera się największego id. Reszta to `None`."""
+    koncowe = [p for p in dnia if all(_dec(p["saldo_po"]) != _otwarcie(q) for q in dnia if q["id"] != p["id"])]
+    if len(koncowe) == 1:
+        return koncowe[0]
+    if saldo_przed is not None:
+        wynik = _lancuch_od_salda(dnia, saldo_przed)
+        if wynik is not None:
+            return wynik
+    if not koncowe:
+        return _koniec_wg_kierunku_pliku(dnia)
+    return None
+
+
+def _ostatnia_operacja(pozycje: list[sqlite3.Row]) -> sqlite3.Row | None:
+    """Ostatnia operacja ostatniego dnia wyciągu jednego rachunku, z łańcuchem przez kolejne dni: saldo
+    zamknięcia każdego dnia startuje następny. `None`, gdy saldo zamknięcia dnia nie daje się ustalić."""
+    dni: dict[str, list[sqlite3.Row]] = {}
+    for p in pozycje:
+        dni.setdefault(str(p["data_sort"]), []).append(p)
+    wynik: sqlite3.Row | None = None
+    saldo_przed: Decimal | None = None
+    for dzien in sorted(dni):
+        wynik = _koniec_dnia(dni[dzien], saldo_przed)
+        saldo_przed = None if wynik is None else _dec(wynik["saldo_po"])
+    return wynik
 
 
 def _waluty_rachunkow_wlasnych(conn: sqlite3.Connection) -> dict[str, str | None]:
@@ -384,26 +441,42 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
     grupy: dict[str, list[sqlite3.Row]] = {}
     for wiersz in wiersze:
         grupy.setdefault(_klucz_rachunku(str(wiersz["rachunek_wlasny"])), []).append(wiersz)
-    najnowsze = {str(g[-1]["rachunek_wlasny"]): _ostatnia_operacja(g) for g in grupy.values()}
-    rachunki = list(najnowsze)
+    najnowsze = {
+        str(g[-1]["rachunek_wlasny"]): (g[-1], _ostatnia_operacja(g)) for g in grupy.values()
+    }
     waluty = _waluty_rachunkow_wlasnych(conn)
 
     salda: list[SaldoRachunku] = []
     znane: list[Decimal] = []
-    for rachunek in rachunki:
-        wiersz = najnowsze[rachunek]
+    nieustalone: list[str] = []
+    for rachunek, (ostatni, wiersz) in najnowsze.items():
         waluta = waluty.get(_klucz_rachunku(rachunek))
+        na_dzien = date.fromisoformat(str(ostatni["data_sort"]))
         if waluta is not None and waluta != "PLN":
             salda.append(
                 SaldoRachunku(
                     rachunek=rachunek,
                     saldo=None,
-                    saldo_tekst=_kwota_w_walucie(_dec(wiersz["saldo_po"]), waluta),
-                    na_dzien=date.fromisoformat(str(wiersz["data_sort"])),
+                    saldo_tekst="" if wiersz is None else _kwota_w_walucie(_dec(wiersz["saldo_po"]), waluta),
+                    na_dzien=na_dzien,
                     powod=(
                         f"rachunek w walucie {waluta} — saldo nie wchodzi do "
                         "sumy w zł, program nie przelicza go kursem"
                     ),
+                )
+            )
+            continue
+        if wiersz is None:
+            nieustalone.append(rachunek)
+            salda.append(
+                SaldoRachunku(
+                    rachunek=rachunek,
+                    saldo=None,
+                    saldo_tekst="",
+                    na_dzien=na_dzien,
+                    powod="ostatnia operacja ostatniego dnia nie daje się ustalić: z pliku i z salda zamknięcia dnia "
+                    "poprzedniego nie widać, która była ostatnia",
+                    waluta_nieustalona=waluta is None,
                 )
             )
             continue
@@ -414,10 +487,17 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
                 rachunek=rachunek,
                 saldo=saldo,
                 saldo_tekst=f"{formatuj_kwote(saldo)} zł",
-                na_dzien=date.fromisoformat(str(wiersz["data_sort"])),
+                na_dzien=na_dzien,
                 powod="",
                 waluta_nieustalona=waluta is None,
             )
+        )
+    if nieustalone:
+        return (
+            tuple(salda),
+            None,
+            f"Saldo rachunku {', '.join(nieustalone)} nie daje się ustalić z wyciągów, więc suma gotówki "
+            "nie jest znana: prognoza nie sumuje salda bez tego rachunku.",
         )
     if not znane:
         return (
@@ -581,6 +661,19 @@ def _wplaty_miesiaca(
         # wpłacić: zostaje na liście z kwotą 0,00 zł. Pomijane są tylko opłacone zobowiązania dodatnie.
         if pozycja.status == "oplacone" and (kwota_nalezna or Decimal("0")) > 0:
             continue
+        if (
+            pozycja.rodzaj == podatki_wplaty.RODZAJ_ZALICZKA_CIT
+            and kwota_nalezna is not None
+            and pozycja.kwota_za_miesiac is not None
+        ):
+            # Zaliczka CIT zamkniętego miesiąca niesie kwotę narastająco, czyli z zaległymi zaliczkami poprzednich miesięcy.
+            # Te zaległości są już w `zaleglosci` jako „po terminie”, więc do okna wchodzi tylko rata tego miesiąca,
+            # a nie więcej niż kwota narastająco (nadpłata wcześniejszych miesięcy nadal ją zmniejsza). Zapłacona rata nie
+            # wchodzi do okna, tak jak zobowiązanie „oplacone”.
+            rata = min(kwota_nalezna, pozycja.kwota_za_miesiac)
+            if rata > 0 and rata <= (pozycja.zaplacono or Decimal("0")):
+                continue
+            kwota_nalezna = rata
         pozostalo = (
             max(kwota_nalezna - (pozycja.zaplacono or Decimal("0")), Decimal("0"))
             if kwota_nalezna is not None
@@ -881,7 +974,7 @@ def _zakupy_prognozy(
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         """
-        SELECT id, nr_ksef, numer_faktury, sprzedawca_nazwa, brutto, waluta
+        SELECT id, nr_ksef, numer_faktury, sprzedawca_nazwa, waluta
           FROM faktura_zakupu AS f
          WHERE NOT EXISTS (
                    SELECT 1 FROM wyciag_pozycja AS w
@@ -894,7 +987,9 @@ def _zakupy_prognozy(
          ORDER BY f.data_wystawienia, f.id
         """
     ).fetchall()
-    brutto_po_id = {int(w["id"]): _dec(w["brutto"]) for w in wiersze}
+    # Kwota wiersza (`kwota_wiersza_zakupu`): wiersz RR z kwotą z chwili zapłaty. Rozliczona korekta wchodzi
+    # osobnym wierszem VATRRK, więc kwota nie zawiera jej drugi raz.
+    brutto_po_id = {int(w["id"]): rv_model.kwota_wiersza_zakupu(conn, int(w["id"])) for w in wiersze}
     wlaczone: dict[int, Decimal] = {}
     pominiete: set[int] = set()
     for pierwotna_id, korekty in _korekty_zakupu(conn, wiersze).items():

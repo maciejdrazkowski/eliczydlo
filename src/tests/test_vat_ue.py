@@ -28,12 +28,13 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie
 from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.vat_ue import dane as vat_dane
 from eliczydlo.vat_ue import xml as vat_xml
 from eliczydlo.vat_ue.model import zmiany as roznica_stanow
-from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_podmiot
+from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_parytet_cli_zapisy import _parser as _parser_cli
 
@@ -400,6 +401,42 @@ def test_xml_vat_uek_przechodzi_xsd_i_niesie_byl_jest(cfg_i_baza):
     assert wynik.sciezka_xml.name == "VAT-UEK_2026-09_02.xml"
 
 
+def test_vat_uek_w_czasie_kontroli_odmawia_i_nie_zapisuje_pliku(cfg_i_baza):
+    """Kontrola VAT za 09.2026 trwa na dzień generowania (05.10.2026). Korekta informacji VAT-UE
+    w tym czasie jest bezskuteczna (art. 81b § 1 pkt 1 i § 2 OP), więc program nie buduje
+    VAT-UEK i nie zapisuje wiersza informacji. Bez blokady wygenerowałby ją bez błędu.
+    """
+    from eliczydlo.bledy import PodatkiError
+    from eliczydlo.uslugi import postepowania as uslugi_postepowania
+
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+    wynik_pierwotny = uslugi_vat_ue.generuj(
+        cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO
+    )
+    uslugi_vat_ue.odnotuj(
+        conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik_pierwotny.sha256, zlozono="2026-10-10"
+    )
+    _faktura(conn, 7, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    uslugi_postepowania.dodaj(
+        conn,
+        kontekst_testowy(),
+        rodzaj="kontrola",
+        organ="US Warszawa-Mokotów",
+        podatek="VAT",
+        okres_od=_OKRES,
+        okres_do=_OKRES,
+        data_wszczecia="2026-09-20",
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_vat_ue.generuj(
+            cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO
+        )
+    assert blad.value.kod == "podatki.korekta_zawieszona_postepowaniem"
+    assert conn.execute("SELECT COUNT(*) FROM vat_ue_informacja WHERE rodzaj = 'VAT-UEK'").fetchone()[0] == 0
+
+
 def test_zmiany_bez_roznicy_nie_wchodza(cfg_i_baza):
     _cfg, _conn = cfg_i_baza
     byly = {("WDT", "DE", "123456789", 1): 3500}
@@ -651,6 +688,58 @@ def test_skrzynka_pokazuje_vat_uek_gdy_zlozona_informacja_przestala_sie_zgadzac(
     skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj, okres="2026-10")
     pozycja = next(p for p in skrzynka.pozycje if p.identyfikator == "vat-ue:2026-09")
     assert pozycja.tytul.startswith("VAT-UEK za 2026-09")
+
+
+def _wysylka_call_off(cfg, conn, *, data: str) -> None:
+    """Wysyłka do magazynu (art. 13h) do nabywcy DE987654321, z ewidencją jak w rejestrze call-off."""
+    uslugi_rejestr_vat.zapisz_call_off(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        nazwa_nabywcy="Muster GmbH",
+        nr_vat_nabywcy="DE987654321",
+        nr_vat_wlasny="DE123456789",
+        data_wysylki=data,
+        data_wprowadzenia=data,
+        wartosc="15000,00",
+        adres_magazynu="Lagerstrasse 1, 10115 Berlin",
+        opis="pompy hydrauliczne",
+        ilosc="120 sztuk",
+    )
+
+
+def test_druga_wysylka_call_off_do_tego_samego_nabywcy_nie_daje_korekty(cfg_i_baza):
+    # Ręcznie: dwie wysyłki do DE987654321 w 2026-09 (10.09 i 20.09). Pozycja call-off nie ma kwoty w XML, więc niesie
+    # obecność (1), a nie liczbę wysyłek (2). Po złożeniu VAT-UE druga wysyłka nie zmienia stanu: nie ma VAT-UEK.
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    _zestaw_wrzesniowy(conn)
+    _wysylka_call_off(cfg, conn, data="2026-09-10")
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-10")
+
+    _wysylka_call_off(cfg, conn, data="2026-09-20")
+
+    assert vat_dane.zbierz(conn, _OKRES).pozycje[("CO", "DE", "987654321", 1)] == 1
+    assert not uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+    with pytest.raises(VatUeError) as blad:
+        uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    assert blad.value.kod == "vat_ue.brak_zmian"
+
+
+def test_zlozona_pozycja_call_off_z_liczba_wieksza_niz_1_nie_daje_falszywej_korekty(cfg_i_baza):
+    # Informacja złożona przed zmianą niesie CO z liczbą 2 (dwie wysyłki zsumowane). Plik nie ma kwoty dla CO, więc
+    # złożony stan to obecność (1). Przy jednej wysyłce w rejestrze korekta nie jest potrzebna.
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    _zestaw_wrzesniowy(conn)
+    _wysylka_call_off(cfg, conn, data="2026-09-10")
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-10")
+    conn.execute("UPDATE vat_ue_informacja_pozycja SET kwota = 2 WHERE grupa = 'CO'")
+    conn.commit()
+
+    assert not uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
 
 
 def test_zapis_pliku_padl_zostaje_do_ponowienia_a_wpis_dziennika_jest(cfg_i_baza, monkeypatch):

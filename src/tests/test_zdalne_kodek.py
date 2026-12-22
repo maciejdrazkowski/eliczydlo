@@ -66,6 +66,7 @@ ADAPTERY_ZDALNE = (
     "zapisz_dra_kedu", "odnotuj_zlozenie_dra_kedu", "zapisz_xml_pit36l", "zapisz_kalendarz",
     "rozstrzygnij_probe_ksef", "rozstrzygnij_probe_ksef_recznie",
     "wystaw_fakture_z_formularza", "zapisz_wydruk_zaliczki", "zapisz_wydruk_skladki", "zapisz_zwolnienie_sme", "rezygnuj_zwolnienie_sme", "popraw_kurs_waluty_sme",
+    "popraw_kurs_euro_sme", "ustaw_uprzednie_powiadomienie_sme", "dezaktywuj_numer_ex_sme",
     "zapisz_wplate", "usun_wplate", "zapisz_wydruk_pit36l", "zapisz_kod_qr_przelewu",
     "wyslij_zeznanie_testowo_edeklaracje", "zapisz_plik_zeznania_z_bajtow",
     "zapisz_profil_podatkowy", "zaplanuj_zmiane_profilu_podatkowego",
@@ -394,8 +395,9 @@ def test_skan_okna_znajduje_klasy_wyjatkow_z_ekranow():
         "eliczydlo.bledy.FakturyError",
         "eliczydlo.bledy.DuplikatDokumentuError",
         "httpx.TransportError",
-        "httpx.RequestError",
     } <= nazwy
+    # `httpx.RequestError` okna nie sprawdzają od 8505baddd (łapią `TransportError`), więc nie ma jej w skanie.
+    # Rodzinę RequestError pilnuje `test_wszystkie_klasy_httpx_z_rodziny_request_error_sa_w_rejestrze`.
 
 def test_typy_wynikow_i_argumentow_adapterow_sa_w_rejestrze():
     dataclassy, inne = _osiagalne_typy(_adnotacje_adapterow(ADAPTERY_ZDALNE))

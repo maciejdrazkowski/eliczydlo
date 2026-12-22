@@ -101,7 +101,7 @@ def test_zamkniecie_miesiaca_jeden_skutek(klient, konto, zegar, ustawienia, baza
     pierwszy = klient.post("/zamkniecia/miesiac", data=dane)
     drugi = klient.post("/zamkniecia/miesiac", data=dane)
     assert pierwszy.status_code == 200 and drugi.status_code == 200
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca WHERE okres = ?", f"{ROK}-01") == 1
     # Nowy token na już zamknięty miesiąc: odmowa domeny (409), nic się nie dubluje.
     trzeci = klient.post("/zamkniecia/miesiac", data={**dane, "token_operacji": TOKEN_2})
@@ -186,7 +186,7 @@ def test_zamkniecie_roku_na_piaskownicy_zostawia_wiersz_dziennik_i_eksport(
         "/zamkniecia/rok",
         data={"csrf": csrf, "token_operacji": TOKEN, "rok": str(ROK), "potwierdzenie": f"ZAMKNIJ ROK {ROK}"},
     )
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_roku WHERE rok = ?", ROK) == 1
 
 

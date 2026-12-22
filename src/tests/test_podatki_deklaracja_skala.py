@@ -74,6 +74,7 @@ def test_brak_profilu_odmawia_kodem(conn: sqlite3.Connection):
             miesiac_startowy="2026-07",
             miesiac_docelowy="2026-07",
             nip_firmy="1122003017",
+            koniec_dzialalnosci=None,
         )
     assert blad.value.kod == "podatki.brak_profilu"
 
@@ -223,6 +224,7 @@ def test_generuj_wydruk_odmawia_dla_profilu_skala(conn: sqlite3.Connection):
             miesiac_startowy="2026-07",
             miesiac_docelowy="2026-07",
             nip_firmy="1122003017",
+            koniec_dzialalnosci=None,
         )
 
 
@@ -237,6 +239,7 @@ def test_generuj_wydruk_dziala_dla_profilu_liniowy(conn: sqlite3.Connection):
         miesiac_startowy="2026-07",
         miesiac_docelowy="2026-07",
         nip_firmy="1122003017",
+        koniec_dzialalnosci=None,
     )
     assert "PIT-36L" in tresc
 

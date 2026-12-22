@@ -28,11 +28,11 @@ from tests.test_zus_kedu import DZIS, _baza, _dane_dra, _pole, _profil
 
 
 def test_skladka_ryczaltu_w_dra_liczy_sie_z_ewidencji(tmp_path):
-    _cfg, conn = _zbuduj_baze(tmp_path)
+    cfg, conn = _zbuduj_baze(tmp_path)
     try:
-        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         wynik, podstawa, przychod = uslugi_zus._zdrowotna_wlasciciela(
-            conn, "2026-03", Decimal("3499.50"), _cfg.data_rozpoczecia
+            conn, "2026-03", Decimal("3499.50"), cfg.data_rozpoczecia
         )
     finally:
         conn.close()
@@ -76,9 +76,9 @@ def test_dra_ryczaltu_bez_przychodu_odmawia():
 def test_dra_ryczaltu_odejmuje_skladki_spoleczne_od_przychodu_do_progu(tmp_path):
     # Art. 81 ust. 2g: przychód 65 000 zł minus składki społeczne 10 000 zł zapłacone do czerwca to próg 55 000 zł.
     # Składka z 60 % przeciętnego wynagrodzenia: 5 537,18 zł × 9 % = 498,35 zł. DRA niesie w p13 właśnie 55 000 zł.
-    _cfg, conn = _zbuduj_baze(tmp_path)
+    cfg, conn = _zbuduj_baze(tmp_path)
     try:
-        _dodaj(conn, kwota="65000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
+        _dodaj(cfg, conn, kwota="65000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
         wplaty.zapisz(
             conn,
             rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
@@ -87,7 +87,7 @@ def test_dra_ryczaltu_odejmuje_skladki_spoleczne_od_przychodu_do_progu(tmp_path)
             kwota=Decimal("10000"),
         )
         wynik, podstawa, przychod = uslugi_zus._zdrowotna_wlasciciela(
-            conn, "2026-06", Decimal("3499.50"), _cfg.data_rozpoczecia
+            conn, "2026-06", Decimal("3499.50"), cfg.data_rozpoczecia
         )
     finally:
         conn.close()
@@ -100,9 +100,9 @@ def test_dra_ryczaltu_przy_skladkach_wyzszych_od_przychodu_niesie_zero(tmp_path)
     # Przychód stycznia 1 000 zł, składki społeczne za styczeń 1 926 zł: wynik minus 926 zł. Ujemnej kwoty KEDU nie
     # przyjmuje, więc p13 to 0 zł (jak przy stracie w bloku XI). Próg 60 % daje podstawę 5 537,18 zł i składkę
     # 498,35 zł, jak przy zerowym przychodzie.
-    _cfg, conn = _zbuduj_baze(tmp_path)
+    cfg, conn = _zbuduj_baze(tmp_path)
     try:
-        _dodaj(conn, kwota="1000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
+        _dodaj(cfg, conn, kwota="1000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
         wplaty.zapisz(
             conn,
             rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
@@ -111,7 +111,7 @@ def test_dra_ryczaltu_przy_skladkach_wyzszych_od_przychodu_niesie_zero(tmp_path)
             kwota=Decimal("1926"),
         )
         wynik, podstawa, przychod = uslugi_zus._zdrowotna_wlasciciela(
-            conn, "2026-01", Decimal("3499.50"), _cfg.data_rozpoczecia
+            conn, "2026-01", Decimal("3499.50"), cfg.data_rozpoczecia
         )
     finally:
         conn.close()
@@ -123,10 +123,10 @@ def test_dra_ryczaltu_przy_skladkach_wyzszych_od_przychodu_niesie_zero(tmp_path)
 def test_skladka_ryczaltu_w_dra_przy_braku_przychodu_jest_minimalna_podstawa_zero(tmp_path):
     # Próg niski (60 %) obejmuje także zero przychodów narastająco, więc bez wpisów podstawa
     # to te same 60 % przeciętnego wynagrodzenia.
-    _cfg, conn = _zbuduj_baze(tmp_path)
+    cfg, conn = _zbuduj_baze(tmp_path)
     try:
         wynik, podstawa, _przychod = uslugi_zus._zdrowotna_wlasciciela(
-            conn, "2026-03", Decimal("3499.50"), _cfg.data_rozpoczecia
+            conn, "2026-03", Decimal("3499.50"), cfg.data_rozpoczecia
         )
     finally:
         conn.close()
@@ -139,7 +139,8 @@ def test_kwiecien_ryczaltu_bez_rocznego_rozliczenia_odmawia(tmp_path):
     # Ryczałt ma roczne rozliczenie składki zdrowotnej (art. 81 ust. 2e, 2j i 2ka ustawy o świadczeniach), a program
     # go jeszcze nie liczy. Profil ryczałtu od 1.01.2025 daje rok składkowy 2025/2026 na ryczałcie, więc DRA za
     # kwiecień 2026 odmawia i nie zbiera pliku bez bloku XII, który zaniżałby dopłatę. Bez poprawki zwracało None.
-    cfg, conn = _zbuduj_baze(tmp_path)
+    # Start działalności w configu musi być tym samym dniem co profil, bo rok 2025 liczy się tylko od startu.
+    cfg, conn = _zbuduj_baze(tmp_path, data_rozpoczecia=date(2025, 1, 1))
     try:
         with pytest.raises(NieprawidloweDaneError) as blad:
             uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", date(2026, 5, 10))
@@ -196,11 +197,14 @@ def test_kwiecien_po_zmianie_na_ryczalt_od_stycznia_ma_wlasna_odmowe(tmp_path, m
     assert blad.value.kod == "zus.dra_roczne_zmiana_na_ryczalt"
 
 
-def test_ryczalt_od_1_stycznia_nie_ma_rocznego_i_dra_za_kwiecien_powstaje(tmp_path):
+def test_ryczalt_od_1_stycznia_nie_ma_rocznego_i_dra_za_kwiecien_powstaje(tmp_path, przecietne_iv_kw):
     # Ryczałt od 1.01.2027. Rok składkowy 2026/2027 ma tylko styczeń 2027, a rok kalendarzowy 2026 był poza działalnością,
     # więc nie ma rocznego rozliczenia (art. 81 ust. 2e ustawy o świadczeniach). DRA za kwiecień 2027 powstaje bez bloku XII,
     # z dopłatą roczną 0,00 zł.
     _plik_config, cfg, conn = _baza(tmp_path, forma_profilu=None, od=date(2027, 1, 1))
+    # Kwota przeciętnego wynagrodzenia za 2027 r. nie jest w rejestrze (obwieszczenie GUS), więc scena ją podstawia.
+    # Asercje tego testu (dopłata 0,00 i brak bloku XII) jej nie zależą.
+    przecietne_iv_kw(2027, Decimal("9228.64"))
     try:
         _profil(conn, "ryczalt", od=date(2027, 1, 1))
         assert uslugi_zus._formy_roku_skladkowego(cfg, conn, 2026) == {"2027-01": "ryczalt"}
@@ -225,10 +229,13 @@ def test_ryczalt_od_polowy_stycznia_nie_ma_rocznego(tmp_path):
         conn.close()
 
 
-def test_roczna_na_ryczalcie_zatrzymuje_plik_a_kwota_zostaje_miesieczna(tmp_path):
+def test_roczna_na_ryczalcie_zatrzymuje_plik_a_kwota_zostaje_miesieczna(tmp_path, przecietne_iv_kw):
     # Ryczałt od 14.07.2026: rok kalendarzowy 2026 był na ryczałcie, więc DRA za kwiecień 2027 nie powstaje (odmowa pliku).
     # Kwota złożenia zostaje miesięczna i niesie zdanie, że dopłaty rocznej w niej nie ma, z tą samą drogą co odmowa.
     _plik_config, cfg, conn = _baza(tmp_path, forma_profilu=None)
+    # Kwota przeciętnego wynagrodzenia za 2027 r. nie jest w rejestrze, a kwietniowa DRA 2027 liczy z niej składkę
+    # miesięczną. Scena podstawia kwotę; asercje tego testu jej nie zależą.
+    przecietne_iv_kw(2027, Decimal("9228.64"))
     try:
         _profil(conn, "ryczalt", od=date(2026, 7, 14))
         assert uslugi_zus._formy_roku_skladkowego(cfg, conn, 2026) == {
@@ -261,13 +268,13 @@ def test_dra_kedu_wlasciciela_na_ryczalcie_powyzej_60_tys_niesie_plik_z_kwotami(
     # 60 000 zł, więc 100 % przeciętnego wynagrodzenia: 9 228,64 zł. Składka 9 228,64 × 9 % = 830,5776,
     # po zaokrągleniu 830,58 zł. Plik niesie XI p13 = 65 000,00, p16 = 9228.64, p17 = 830.58 i IX.02 = 830.58
     # (sama zdrowotna, zakres bez składek społecznych).
-    _plik_config, cfg, conn = _baza(
-        tmp_path, forma_profilu="ryczalt", od=date(2026, 1, 1), podstawa_er_z_etatu=None
-    )
+    # Zbieg z etatem (art. 9 ust. 1a): przy zakresie tylko zdrowotnym bez etatu program odmawia, więc scena ma etat
+    # z `_baza` (5 000 zł od startu, ponad minimum 4 806 zł).
+    _plik_config, cfg, conn = _baza(tmp_path, forma_profilu="ryczalt", od=date(2026, 1, 1))
     # Każda operacja usługi wymaga zapisanego właściciela bazy (jak po pierwszym otwarciu programu).
     oznacz_podmiot(conn)
     try:
-        _dodaj(conn, kwota="65000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
+        _dodaj(cfg, conn, kwota="65000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
         wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-03", dzis=DZIS)
     finally:
         conn.close()

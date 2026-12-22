@@ -464,6 +464,33 @@ def test_korekta_wymiaru_1_2_bez_blokady_gdy_okres_nie_jest_rozliczony(tmp_path,
     assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa").fetchone() == ("1/2",)
 
 
+def test_korekta_bez_wymiaru_gdy_plik_dra_zmieniony_po_zlozeniu_odmawia(tmp_path, conn, kontekst):
+    # W rejestrze złożeń jest skrót pliku DRA z chwili złożenia. Plik podmieniony na dysku ma inny skrót, więc nie jest
+    # złożoną deklaracją, nawet gdy jego III.B p3 wykazuje 1/1. Dopisany komentarz po korzeniu XML zmienia tylko
+    # skrót: wymiar w pliku zostaje 1/1, więc bez porównania skrótów korekta NULL -> 1/1 by przeszła.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst, wymiar_w_dra="1/1")
+    sciezka = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12")
+    sciezka.write_bytes(sciezka.read_bytes() + b"<!-- zmiana po zlozeniu -->\n")
+    with pytest.raises(NieprawidloweDaneError, match="Nie ma złożonego pliku DRA") as blad:
+        _skoryguj(cfg, conn, kontekst, umowa_id)
+    assert blad.value.kod == "place.dra_wymiar_brak_pliku"
+    assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa").fetchone() == (None,)
+
+
+def test_korekta_bez_wymiaru_gdy_zlozenie_dra_odrzucone_odmawia(tmp_path, conn, kontekst):
+    # To samo DRA z 1/1 w pliku, ale złożenie odrzucone przez ZUS nie jest złożoną deklaracją: jego skrót jest pomijany,
+    # więc nie ma skąd odczytać wymiaru. Bez filtra statusu korekta przeszłaby na tym samym pliku.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst, wymiar_w_dra="1/1")
+    zlozenie = uslugi_zlozenia.lista(conn, kanal="zus_dra", okres="2026-12")
+    uslugi_zlozenia.zmien_status(conn, kontekst=kontekst, id_wpisu=zlozenie[0].id, status="odrzucone")
+    with pytest.raises(NieprawidloweDaneError, match="Nie ma złożonego pliku DRA") as blad:
+        _skoryguj(cfg, conn, kontekst, umowa_id)
+    assert blad.value.kod == "place.dra_wymiar_brak_pliku"
+    assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa").fetchone() == (None,)
+
+
 def _zlecenie_z_zlozona_dra_za_listopad(cfg, conn, kontekst, *, naleznosc_umowy_tekst: str | None) -> int:
     """Zlecenie od 1.01.2026 (KUP 20 %) i złożona DRA za listopad 2026. Umowa nie ma wpisanego wymiaru."""
     _stopa_od_2025(cfg, conn, kontekst)

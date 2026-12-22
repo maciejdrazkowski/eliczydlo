@@ -605,7 +605,9 @@ def _prawo_zakupu(
                 f"proporcją {proporcja_wpisu} i źródłem {podstawa_wpisu}, a podano {odliczenie}, "
                 f"proporcję {proporcja} i źródło {podstawa_czesciowego}. Prawo ustala się przed księgowaniem, "
                 "a księgowanie go nie zmienia: zostaw wybór pusty albo podaj to samo prawo, proporcję i źródło. "
-                "Wiersz bez źródła (sprzed migracji 0407) dostaje je przez `uzupelnij_podstawe_czesciowego`.",
+                f"Wiersz bez źródła (sprzed migracji 0407) dostaje je poleceniem `korekty-vat zrodlo uzupelnij "
+                f"--faktura-zakup {faktura_zakupu_id} --podstawa ŹRÓDŁO` (źródło: "
+                f"{', '.join(rv_model.PODSTAWY_CZESCIOWEGO)}).",
                 kod="kpir.prawo_rozni_sie_od_rejestru",
             )
     elif podstawa_czesciowego is not None and podstawa_czesciowego != podstawa_wpisu:
@@ -1520,6 +1522,7 @@ def zbadz_skladnik_i_eksportuj(
     przychod: Decimal = Decimal("0"),
     przychod_z_kpir_wpisu_id: int | None = None,
     powod_innego: str | None = None,
+    ubezpieczony_dobrowolnie: bool | None = None,
 ) -> WynikZbyciaSkladnika:
     """Zbycie składnika majątku razem z eksportem audytowym — ten sam
     wzorzec co `zaksieguj_odpis_i_eksportuj` wyżej. Zbycie dopisuje wiersz
@@ -1536,6 +1539,7 @@ def zbadz_skladnik_i_eksportuj(
             przychod=przychod,
             przychod_z_kpir_wpisu_id=przychod_z_kpir_wpisu_id,
             powod_innego=powod_innego,
+            ubezpieczony_dobrowolnie=ubezpieczony_dobrowolnie,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_zbycia.year)
         return WynikZbyciaSkladnika(zbycie=wynik, eksport=eksport)
@@ -1674,11 +1678,15 @@ def wycofaj_remanent_miesieczny(
         return wartosc
 
 
-def zapisane_remanenty_miesieczne(conn: sqlite3.Connection, rok: int) -> list[tuple[str, str]]:
-    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt."""
+def zapisane_remanenty_miesieczne(conn: sqlite3.Connection, rok: int) -> list[tuple[str, Decimal]]:
+    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt. Wartość idzie jako `Decimal`,
+    bo adapter ekranu i strony nie ma czym jej przeliczyć (`klienci` nie importuje `decimal`)."""
     from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 
-    return kpir_remanent_miesieczny.zapisane_miesiace(conn, rok)
+    return [
+        (miesiac, Decimal(wartosc))
+        for miesiac, wartosc in kpir_remanent_miesieczny.zapisane_miesiace(conn, rok)
+    ]
 
 
 def sprawdz_ciaglosc_remanentow(

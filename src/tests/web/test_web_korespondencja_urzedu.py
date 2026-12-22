@@ -5,7 +5,10 @@ Skutek sprawdzany w bazie. Terminy w odpowiedzi liczone ręcznie z przepisu (kom
 
 from __future__ import annotations
 
+import re
+
 from tests.web.mapa_pokrycia import pokrywa_mutacje
+from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web import operacje
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, token_formularza, wiersze  # noqa: F401
 
@@ -32,6 +35,43 @@ def test_ekran_renderuje_wszystkie_cztery_rejestry(klient, konto, csrf_sesji):
         "Schematy podatkowe MDR (art. 86b, 86c, 86j Ordynacji)",
     ):
         assert tekst in odp.text
+
+
+def test_formularze_na_stronie_nie_powtarzaja_identyfikatorow_pol(klient, konto, csrf_sesji):
+    """Pola każdego formularza mają id z prefiksem tego formularza. Bez prefiksu `wpis_id`, `organ`, `znak`
+    i `data_uniewaznienia` powtarzały się w kilku formularzach, a etykieta wskazywała pole z innego formularza.
+    Test zapisuje po jednym wpisie każdego rodzaju, żeby formularze warunkowe też się pokazały."""
+    klient.post(
+        f"{EKRAN}/pelnomocnictwo",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "rodzaj": "ksef",
+            "pelnomocnik": "Anna Testowa", "zakres": "KSeF", "data_od": "2027-01-01", "data_do": "",
+            "numer_crpo": "",
+        },
+    )
+    _wniosek_15_01_2027(klient, csrf_sesji)
+    _wezwanie_z_terminem(klient, csrf_sesji)
+    klient.post(
+        f"{EKRAN}/mdr/schemat",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "rola": "promotor",
+            "zdarzenie": "2026-09-01", "podstawa": "",
+        },
+    )
+    klient.post(
+        f"{EKRAN}/mdr/stosowanie",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "koniec_okresu": "2026-12-31",
+            "nsp": "NSP-1", "korzysc": "",
+        },
+    )
+
+    strona = klient.get(EKRAN).text
+
+    identyfikatory = re.findall(r'<(?:input|select|textarea)\b[^>]*\sid="([^"]+)"', strona)
+    assert sorted({i for i in identyfikatory if identyfikatory.count(i) > 1}) == []
+    for id_pola in ("pismo-organ", "odpowiedz-organ", "interpretacja-znak", "zmiana-interpretacji-wpis_id", "mdr-stosowanie-nsp"):
+        assert f'id="{id_pola}"' in strona, id_pola
 
 
 @pokrywa_mutacje("zapisz_pelnomocnictwo")
@@ -209,6 +249,66 @@ def test_mdr_schemat_zapisuje_promotora(klient, konto, csrf_sesji, ustawienia):
     )
     assert odp.status_code == 200 and "Zapisano schemat podatkowy nr 1." in odp.text
     assert wiersze(ustawienia, "SELECT rola, data_zdarzenia FROM mdr_informacja") == [("promotor", "2026-10-01")]
+
+
+@pokrywa_mutacje("zapisz_mdr_otrzymano")
+def test_mdr_otrzymano_uzupelnia_wpis_bez_daty(klient, konto, csrf_sesji, ustawienia):
+    # Wpis sprzed migracji 0428: poinformowany bez daty. Strona wpisuje datę otrzymania, a termin 14 dni
+    # (art. 86c § 5) pojawia się w tabeli: 10.05.2027 + 14 dni = 24.05.2027.
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        conn.execute(
+            "INSERT INTO mdr_informacja (rodzaj, rola, podstawa, data_zdarzenia) "
+            "VALUES ('schemat', 'korzystajacy', 'poinformowany_o_obowiazku', '2026-10-01')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    odp = klient.post(
+        f"{EKRAN}/mdr/otrzymano",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "data_otrzymania": "2027-05-10",
+        },
+    )
+    assert odp.status_code == 200 and "Zapisano datę otrzymania informacji MDR nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT otrzymano FROM mdr_informacja") == [("2027-05-10",)]
+    assert '<td data-label="Termin">2027-05-24</td>' in klient.get(EKRAN).text
+
+
+@pokrywa_mutacje("zapisz_mdr_otrzymano")
+def test_mdr_otrzymano_dwa_kolejne_zapisy_z_innymi_danymi(klient, konto, csrf_sesji, ustawienia):
+    # Dwa wpisy sprzed migracji 0428, obu brak daty otrzymania. Pierwszy zapis przeładowuje widok (HX-Refresh),
+    # bo pozycja znika z listy braków. Drugi zapis bierze token z ponownie wczytanej strony, jak przeglądarka po
+    # przeładowaniu, więc to nowa operacja, a nie powtórka pierwszego wyniku.
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        for _ in range(2):
+            conn.execute(
+                "INSERT INTO mdr_informacja (rodzaj, rola, podstawa, data_zdarzenia) "
+                "VALUES ('schemat', 'korzystajacy', 'poinformowany_o_obowiazku', '2026-10-01')"
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    token_1 = token_formularza(klient.get(EKRAN).text, f"{EKRAN}/mdr/otrzymano")
+    odp_1 = klient.post(
+        f"{EKRAN}/mdr/otrzymano",
+        data={"csrf": csrf_sesji, "token_operacji": token_1, "wpis_id": "1", "data_otrzymania": "2027-05-10"},
+    )
+    assert odp_1.status_code == 200 and "Zapisano datę otrzymania informacji MDR nr 1." in odp_1.text
+    assert odp_1.headers.get("HX-Refresh") == "true"
+    token_2 = token_formularza(klient.get(EKRAN).text, f"{EKRAN}/mdr/otrzymano")
+    assert token_2 != token_1
+    odp_2 = klient.post(
+        f"{EKRAN}/mdr/otrzymano",
+        data={"csrf": csrf_sesji, "token_operacji": token_2, "wpis_id": "2", "data_otrzymania": "2027-05-12"},
+    )
+    assert odp_2.status_code == 200 and "Zapisano datę otrzymania informacji MDR nr 2." in odp_2.text
+    assert "wcześniejszego wysyłania" not in odp_2.text
+    assert wiersze(ustawienia, "SELECT id, otrzymano FROM mdr_informacja ORDER BY id") == [
+        (1, "2027-05-10"), (2, "2027-05-12"),
+    ]
 
 
 @pokrywa_mutacje("zapisz_mdr_stosowanie")

@@ -46,6 +46,30 @@ CREATE TABLE zly_dlug_cit_0310 (
     CHECK (etap = 'rozliczenie' OR rozliczenie_id IS NULL)
 );
 
+-- Granica i podstawa liczą się w tym samym INSERT ... SELECT, nie w UPDATE po nim. CHECK sprawdza
+-- wiersz od razu przy wstawieniu, więc wiersz 'dzien_90' z NULL w podstawie zostałby odrzucony.
+-- Wartości są te same, które dawał UPDATE: podstawa to saldo po wpłatach do granicy włącznie.
+WITH granica AS (
+    SELECT z.id AS zly_id,
+        CASE
+            WHEN z.etap <> 'dzien_90' THEN NULL
+            WHEN EXISTS (
+                SELECT 1 FROM zly_dlug_cit AS o
+                 WHERE o.rozrachunek_id = z.rozrachunek_id AND o.etap = 'rozliczenie'
+            ) THEN (
+                SELECT COALESCE(MAX(rr.id), 0)
+                  FROM rozliczenie_rozrachunku AS rr
+                 WHERE rr.rozrachunek_id = z.rozrachunek_id
+            )
+            ELSE (
+                SELECT COALESCE(MAX(rr.id), 0)
+                  FROM rozliczenie_rozrachunku AS rr
+                 WHERE rr.rozrachunek_id = z.rozrachunek_id
+                   AND rr.utworzono_ts <= (SELECT rp.utworzono FROM roznica_podatkowa AS rp WHERE rp.id = z.roznica_id)
+            )
+        END AS granica_id
+      FROM zly_dlug_cit AS z
+)
 INSERT INTO zly_dlug_cit_0310 (
     id, rozrachunek_id, etap, roznica_id, data_ujecia, entity_id,
     rozliczenie_id, podstawa_grosze, granica_rozliczenia_id
@@ -53,42 +77,26 @@ INSERT INTO zly_dlug_cit_0310 (
 SELECT
     z.id, z.rozrachunek_id, z.etap, z.roznica_id, z.data_ujecia, z.entity_id,
     NULL,
-    NULL,
     CASE
         WHEN z.etap <> 'dzien_90' THEN NULL
-        WHEN EXISTS (
-            SELECT 1 FROM zly_dlug_cit AS o
-             WHERE o.rozrachunek_id = z.rozrachunek_id AND o.etap = 'rozliczenie'
-        ) THEN (
-            SELECT COALESCE(MAX(rr.id), 0)
-              FROM rozliczenie_rozrachunku AS rr
-             WHERE rr.rozrachunek_id = z.rozrachunek_id
+        ELSE MAX(
+            0,
+            (
+                SELECT ABS(zp.kwota_grosze)
+                  FROM rozrachunek AS r
+                  JOIN zapis AS zp ON zp.id = r.zapis_id
+                 WHERE r.id = z.rozrachunek_id
+            ) - (
+                SELECT COALESCE(SUM(rr.kwota_grosze), 0)
+                  FROM rozliczenie_rozrachunku AS rr
+                 WHERE rr.rozrachunek_id = z.rozrachunek_id
+                   AND rr.id <= g.granica_id
+            )
         )
-        ELSE (
-            SELECT COALESCE(MAX(rr.id), 0)
-              FROM rozliczenie_rozrachunku AS rr
-             WHERE rr.rozrachunek_id = z.rozrachunek_id
-               AND rr.utworzono_ts <= (SELECT rp.utworzono FROM roznica_podatkowa AS rp WHERE rp.id = z.roznica_id)
-        )
-    END
-  FROM zly_dlug_cit AS z;
-
-UPDATE zly_dlug_cit_0310
-   SET podstawa_grosze = MAX(
-        0,
-        (
-            SELECT ABS(zp.kwota_grosze)
-              FROM rozrachunek AS r
-              JOIN zapis AS zp ON zp.id = r.zapis_id
-             WHERE r.id = zly_dlug_cit_0310.rozrachunek_id
-        ) - (
-            SELECT COALESCE(SUM(rr.kwota_grosze), 0)
-              FROM rozliczenie_rozrachunku AS rr
-             WHERE rr.rozrachunek_id = zly_dlug_cit_0310.rozrachunek_id
-               AND rr.id <= zly_dlug_cit_0310.granica_rozliczenia_id
-        )
-    )
- WHERE etap = 'dzien_90';
+    END,
+    g.granica_id
+  FROM zly_dlug_cit AS z
+  JOIN granica AS g ON g.zly_id = z.id;
 
 DROP TABLE zly_dlug_cit;
 
@@ -104,3 +112,6 @@ BEGIN
 END;
 
 COMMIT;
+
+-- Jak w 0047 i 0417: przebudowa wyłączyła klucze obce, więc wracają po zatwierdzeniu.
+PRAGMA foreign_keys = ON;

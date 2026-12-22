@@ -243,6 +243,32 @@ def test_ekran_pokazuje_numer_ex_i_limit_z_uslugi(qtbot, watek_jdg):
     assert "Limit obrotu UE: 100000,00 euro" in ekran._etykieta_obrot.text()
 
 
+def test_ekran_pokazuje_dzien_dezaktywacji_numeru_ex_po_rezygnacji(qtbot, watek_jdg):
+    """Rezygnacja z jedynego państwa zgłoszona 15.02.2026: skuteczna od 1.04.2026, więc zwolnienie w DE trwa do
+    31.03.2026 włącznie i numer EX jest dezaktywowany tym dniem. Profil pokazuje to jak CLI."""
+    cfg, watek, sciezka_bazy = watek_jdg
+    _zasiej_zwolnienie(cfg, sciezka_bazy)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        polecenia.rezygnuj_zwolnienie_sme(
+            cfg,
+            conn,
+            panstwa_tekst="DE",
+            zlozono_tekst="2026-02-15",
+            kontekst=kontekst_testowy("rezygnacja okna SME", nip=NIP_TESTOWY),
+        )
+    finally:
+        conn.close()
+    ekran = EkranSme(cfg, watek)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: NUMER_EX in ekran._etykieta_profil.text(), timeout=5000)
+
+    profil = ekran._etykieta_profil.text()
+
+    assert "Państwo DE po rezygnacji: zwolnienie do 31.03.2026 włącznie." in profil
+    assert "Numer EX dezaktywowany: ostatni dzień ważności 31.03.2026." in profil
+
+
 def test_zapis_numeru_ex_z_ekranu_zapisuje_wiersz(qtbot, watek_jdg, monkeypatch):
     cfg, watek, sciezka_bazy = watek_jdg
     ekran = EkranSme(cfg, watek)
@@ -296,3 +322,50 @@ def test_zlozenie_informacji_z_ekranu_zapisuje_wiersz(qtbot, watek_jdg, monkeypa
     qtbot.waitUntil(lambda: _zlozenia(sciezka_bazy) != [], timeout=5000)
 
     assert _zlozenia(sciezka_bazy) == [(2026, 1, "2026-05-04")]
+
+
+def test_korekta_kursu_euro_z_ekranu_poprawia_wiersz_i_zapisuje_dziennik(qtbot, watek_jdg, monkeypatch):
+    """Kurs wpisany jako 42,5000, korekta w oknie na 4,2500 z powodem: wiersz ma nowy kurs, dziennik stary i nowy."""
+    cfg, watek, sciezka_bazy = watek_jdg
+    _zasiej_zwolnienie(cfg, sciezka_bazy)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        polecenia.zapisz_kurs_euro_sme(
+            cfg,
+            conn,
+            rok=2026,
+            dzien_kursu_tekst="2026-01-02",
+            kurs_tekst="42,5000",
+            zrodlo="kurs EBC EUR/PLN z 2.01.2026",
+            kontekst=kontekst_testowy("zasiew kursu SME", nip=NIP_TESTOWY),
+        )
+    finally:
+        conn.close()
+    ekran = EkranSme(cfg, watek)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: NUMER_EX in ekran._etykieta_profil.text(), timeout=5000)
+
+    ekran._rok.setValue(2026)
+    monkeypatch.setattr(_FormularzDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(
+        _FormularzDialog,
+        "wartosci",
+        lambda self: {
+            "dzien_kursu_tekst": "2026-01-02",
+            "kurs_tekst": "4,2500",
+            "zrodlo": "kurs EBC EUR/PLN z 2.01.2026",
+            "powod": "literówka w kursie",
+        },
+    )
+    monkeypatch.setattr(ekran_sme.QMessageBox, "information", lambda *_a, **_k: None)
+    ekran._popraw_kurs()
+    qtbot.waitUntil(lambda: _kursy_euro(sciezka_bazy) == [(2026, "4.2500", "2026-01-02")], timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        liczba = conn.execute(
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kurs_euro_sme_skorygowany'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 1

@@ -120,9 +120,10 @@ def test_zaliczka_na_sprzedaz_zwolniona_jest_odmowa():
         DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="zw", data_otrzymania=date(2026, 3, 10))
 
 
-def test_zaliczka_bez_dodatniej_kwoty_jest_odmowa():
-    with pytest.raises(ValueError):
-        DaneZaliczki(kwota_zaplaty=Decimal("0"), stawka="23", data_otrzymania=date(2026, 3, 10))
+def test_zerowa_zaliczka_w_zwyklej_fakturze_zaliczkowej_jest_odmowa():
+    """Zero zaliczki dopuszcza tylko KOR_ZAL (zwrot całości). Zwykła faktura ZAL z zerem to błąd."""
+    with pytest.raises(ValueError, match="dodatni"):
+        _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("0"), stawka="23", data_otrzymania=date(2026, 3, 10)))
 
 
 def test_sumy_faktury_zaliczkowej_sa_kwotami_zaliczki_a_nie_zamowienia():

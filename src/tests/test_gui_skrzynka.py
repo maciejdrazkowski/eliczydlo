@@ -1379,8 +1379,8 @@ def test_otwarcie_likwidacji_wola_usluge_po_potwierdzeniu(qtbot, monkeypatch, wa
     wywolania: list[tuple[object, ...]] = []
     pytania: list[tuple[object, ...]] = []
 
-    def otworz(cfg_, conn, *, kontekst, data_tekst, podstawa):
-        wywolania.append((data_tekst, podstawa))
+    def otworz(cfg_, conn, *, kontekst, data_tekst, podstawa, koniec_roku_tekst):
+        wywolania.append((data_tekst, podstawa, koniec_roku_tekst))
         return uslugi_likwidacja.WynikOtwarcia(
             likwidacja_id=1,
             data_otwarcia=date(2027, 9, 30),
@@ -1404,8 +1404,62 @@ def test_otwarcie_likwidacji_wola_usluge_po_potwierdzeniu(qtbot, monkeypatch, wa
     ekran._likwidacja_podstawa.setText("uchwała 1/2027")
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_likwidacja.click()
-    qtbot.waitUntil(lambda: wywolania == [("2027-09-30", "uchwała 1/2027")], timeout=5000)
+    qtbot.waitUntil(lambda: wywolania == [("2027-09-30", "uchwała 1/2027", None)], timeout=5000)
     assert len(pytania) == 1
+
+
+def test_otwarcie_likwidacji_bez_konca_roku_pokazuje_odmowe_a_z_koncem_zapisuje(qtbot, monkeypatch, watek_gotowy):
+    """Okno przekazuje pole „Koniec przyjętego roku obrotowego” do tej samej funkcji co CLI i strona. Pierwsze
+    otwarcie bez pola dostaje odmowę od usługi i okno ją pokazuje; po wpisaniu końca roku drugie przechodzi.
+    Atrapa usługi zgłasza tę samą odmowę co `uslugi.likwidacja` dla okresu kończącego się dniem przed otwarciem;
+    prawdziwą regułę sprawdzają testy strony i usługi."""
+    from PySide6.QtCore import QDate
+    from PySide6.QtWidgets import QMessageBox
+
+    from eliczydlo.bledy import NieprawidloweDaneError
+
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[str | None] = []
+    bledy: list[str] = []
+
+    def otworz(cfg_, conn, *, kontekst, data_tekst, podstawa, koniec_roku_tekst):
+        wywolania.append(koniec_roku_tekst)
+        if koniec_roku_tekst is None:
+            raise NieprawidloweDaneError(
+                "Podaj w polu „Koniec przyjętego roku obrotowego” koniec roku, w którym leży dzień otwarcia.",
+                kod="likwidacja.przyjety_rok_nieznany",
+            )
+        return uslugi_likwidacja.WynikOtwarcia(
+            likwidacja_id=1,
+            data_otwarcia=date(2026, 10, 1),
+            ostatni_dzien_okresu_przed=date(2026, 9, 30),
+            okres_przed_id=1,
+            okres_przed_nazwa="2026/II",
+            okres_przed_zamkniety=False,
+            okres_likwidacji_nazwa="likwidacja 2026",
+            koniec_okresu_likwidacji=date(2026, 12, 31),
+            przeniesione_dekrety=0,
+        )
+
+    monkeypatch.setattr(polecenia, "otworz_likwidacje", otworz)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_k: None)
+    monkeypatch.setattr(modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(str(wyjatek)))
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._likwidacja_data.setDate(QDate(2026, 10, 1))
+    ekran._likwidacja_podstawa.setText("uchwała 2/2026")
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+
+    ekran._przycisk_likwidacja.click()
+    qtbot.waitUntil(lambda: len(bledy) == 1, timeout=5000)
+    assert "Koniec przyjętego roku obrotowego" in bledy[0]
+    assert wywolania == [None]
+
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    ekran._likwidacja_koniec_roku.setText("2026-12-31")
+    ekran._przycisk_likwidacja.click()
+    qtbot.waitUntil(lambda: wywolania == [None, "2026-12-31"], timeout=5000)
+    assert len(bledy) == 1
 
 
 def test_zawieszenie_wola_usluge_z_datami_i_podstawa(qtbot, monkeypatch, watek_gotowy):

@@ -31,7 +31,8 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.bledy import PodatkiError
-from eliczydlo.podatki import deklaracja, rejestr_regul, stawki, stawki_2027, wplaty
+from eliczydlo.podatki import deklaracja, rejestr_regul, skladki_spoleczne, stawki, stawki_2027, wplaty
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from tests.test_uslugi_podatki_skladka_i_platnosci import _cfg, conn  # noqa: F401 — fikstura `conn`
@@ -278,6 +279,100 @@ def test_dra_za_marzec_2027_minimalna_skladka_nowego_roku_skladkowego(tmp_path):
         Decimal("4950.00"),
         Decimal("445.50"),
     )
+
+
+#: Zakres składek z działalności pełnego ZUS: emerytalne, rentowe, chorobowa i wypadkowa.
+ZAKRES_PELNY_2027 = ("emerytalne", "rentowe", "chorobowe", "wypadkowe")
+
+
+def test_dra_styczen_2027_z_nalezna_fp_bez_stawki_odmawia_o_stawce(tmp_path):
+    """Właściciel ur. 1990 z podstawą 6 019,80 zł (dolna granica 2027) ma FP i FS należne, a rejestr nie zna
+    stawki na 2027 r. DRA odmawia przed zapisem pliku, z nazwą reguły i jej źródłem. Ta sama odmowa
+    przychodzi przy kwocie do zapłaty z DRA (`skladki_zus_wlasciciela_do_zaplaty`). Odliczenie do PIT za ten
+    miesiąc nie odmawia (test w test_skladki_spoleczne)."""
+    _plik, cfg, conn = _baza(
+        tmp_path,
+        pesel="90010100016",
+        data_urodzenia="1990-01-01",
+        zakres=ZAKRES_PELNY_2027,
+        podstawa_deklarowana="6019.80",
+        podstawa_er_z_etatu=None,
+        od=date(2027, 1, 1),
+    )
+    try:
+        with pytest.raises(PodatkiError) as wyjatek:
+            uslugi_zus.dra_kedu(cfg, conn, "2027-01", dzis=date(2027, 2, 10))
+        with pytest.raises(PodatkiError, match="fp_stawka"):
+            uslugi_zus.skladki_zus_wlasciciela_do_zaplaty(cfg, conn, "2027-01", date(2027, 2, 10))
+        sciezka = uslugi_zus.sciezka_pliku(cfg, "2027-01")
+    finally:
+        conn.close()
+
+    assert wyjatek.value.kod == "podatki.brak_reguly"
+    assert "fp_stawka" in str(wyjatek.value)
+    assert "ustawy budżetowej" in str(wyjatek.value)
+    assert not sciezka.exists()
+
+
+def test_dra_styczen_2027_preferencja_ponizej_minimum_niesie_fp_zero(tmp_path):
+    """Preferencja 05 70 od stycznia 2027 z podstawą 1 485,00 zł (30 % minimalnego 4 950,00 zł) jest na dolnej
+    granicy i poniżej minimum wynagrodzenia, więc FP i FS są zerem i stawka nie jest potrzebna: DRA powstaje.
+    Ręcznie: emerytalna 1 485 × 19,52 % = 289,87 zł; rentowa 1 485 × 8 % = 118,80 zł; chorobowa 1 485 × 2,45 % =
+    36,38 zł; wypadkowa 1 485 × 1,67 % = 24,80 zł; suma 469,85 zł. Zdrowotna za styczeń przy dochodzie 0 zł:
+    minimum 4 806,00 zł × 9 % = 432,54 zł. Do zapłaty 469,85 + 432,54 = 902,39 zł."""
+    _plik, cfg, conn = _baza(
+        tmp_path,
+        kod_tytulu="05 70 00",
+        zakres=ZAKRES_PELNY_2027,
+        podstawa_deklarowana="1485.00",
+        podstawa_er_z_etatu=None,
+        od=date(2027, 1, 1),
+    )
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    (okres,) = podatki_ubezpieczenie.okresy_osoby(conn, uid)
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres.id,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=date(2027, 12, 31),
+        podstawa_prawna="test",
+        byly_pracodawca=False,
+    )
+    conn.commit()
+    try:
+        tryb = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-01")
+        wynik = uslugi_zus.dra_kedu(cfg, conn, "2027-01", dzis=date(2027, 2, 10))
+    finally:
+        conn.close()
+
+    assert tryb.fp_fs == Decimal("0.00")
+    assert wynik.kod_tytulu == "057000"
+    assert wynik.skladka == Decimal("432.54")
+    assert wynik.do_zaplaty == Decimal("902.39")
+
+
+def test_dra_styczen_2027_wiek_60_lat_nie_ma_fp_wiec_powstaje(tmp_path):
+    """Mężczyzna ur. 14.07.1966 ma w styczniu 2027 dokładnie 60 lat, czyli próg art. 261 ustawy o rynku pracy:
+    FP i FS zero, więc brak stawki nie blokuje DRA. Ręcznie: 1 175,06 + 481,58 + 147,49 + 100,53 = 1 904,66 zł;
+    zdrowotna 432,54 zł; do zapłaty 1 904,66 + 432,54 = 2 337,20 zł."""
+    _plik, cfg, conn = _baza(
+        tmp_path,
+        pesel="66071400017",
+        data_urodzenia="1966-07-14",
+        zakres=ZAKRES_PELNY_2027,
+        podstawa_deklarowana="6019.80",
+        podstawa_er_z_etatu=None,
+        od=date(2027, 1, 1),
+    )
+    try:
+        tryb = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-01")
+        wynik = uslugi_zus.dra_kedu(cfg, conn, "2027-01", dzis=date(2027, 2, 10))
+    finally:
+        conn.close()
+
+    assert tryb.fp_fs == Decimal("0.00")
+    assert wynik.do_zaplaty == Decimal("2337.20")
 
 
 # --- pole nieogłoszone daje odmowę z komunikatem ----------------------------
