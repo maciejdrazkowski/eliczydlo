@@ -5,6 +5,16 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Statusy VAT firm spółek: pole „wybierz” jest pierwsze, a poprawka wpisu nie zapisuje się bez wybranego statusu. Po zapisie i po zmianie firmy pola poprawki są puste.
+- Wspólnik spółki: odpowiedź o chorobowej nie ma domyślnej pozycji, usunięcie okresu wymaga potwierdzenia, a wybór okresu wypełnia jego daty w poprawce.
+- VAT RR: zmiana rolnika pokazuje zapisany rachunek i pusty zapis go nie kasuje. Usunięcie wymaga osobnego zaznaczenia.
+- Zgłoszenia ZUS: zmiana firmy zeruje numer okresu ZWUA i kod przyczyny, więc nie wpisują się w zgłoszenie cudzej firmy.
+- Zwrot albo dopłata zaliczki w banku: numer pozycji i faktury trzeba wpisać. Pusty albo nieliczbowy numer odmawia zamiast brać 1. Wynik importu MT940 nosi tytuł MT940.
+- Bank: błąd odczytu pominiętych propozycji wraca do ekranu Banku, a lista pominiętych zeruje się przy zmianie okresu.
+- Selektor roku w pasku i w Ustawieniach zaczyna się od roku rozpoczęcia firmy. Firma od 2018 r. widzi lata 2018 i 2019.
+- Rezydencja odbiorcy wypłat: osoba nie ma domyślnej pozycji („(bez wyboru)”), a pusta lista mówi to samo co CLI.
+- Tabela PIT-11 w deklaracjach płacowych pozwala zaznaczyć osobę, dla której przycisk zapisu wystawia plik.
+- CIT: po zmianie firmy znikają pola art. 18f (rozrachunek, potwierdzenie, koszt, dzień zeznania). Odmowa kreatora nkupu samochodu zostaje pod przyciskiem.
 - Etykieta adresu usługodawcy na formularzu zakupu zagranicznego mówi, że bez adresu JPK odmawia wiersza przy imporcie usług, a przy dostawie z art. 17 adres idzie do faktury.
 - Szczegóły faktury zakupu pokazują „Nie”, a nie „Tak”, dla reguły bez środka trwałego. Wcześniej zaznaczenie zamieniało napis „nie” na prawdę, więc wiersz idzie do K_40/K_41 zamiast K_42/K_43.
 - Faktura zagraniczna spoza KSeF jeszcze niezapłacona (import usług i dostawa towaru z art. 17) ma znacznik „niezapłacona” w oknie i na stronie oraz `--niezaplacona` w CLI. Obowiązek VAT przypada wtedy z wykonaniem usługi albo dostawą i kurs VAT da się pobrać. Pusta data zapłaty bez znacznika to odmowa. Wcześniej import usług bez zapłaty nie dawał się zapisać.
