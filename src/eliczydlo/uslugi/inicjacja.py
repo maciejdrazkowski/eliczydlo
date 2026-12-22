@@ -939,6 +939,15 @@ def zaloz_podmiot(
                 "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku. "
                 "Jeden NIP to jedna baza.", kod="inicjacja.podmiot_juz_w_rejestrze"
             )
+        # Config na dysku to żywy podmiot, a nie ślad po usuniętym katalogu: wpisu nie wolno radzić usunąć.
+        if wpis.plik_config == plik_config_nowy and plik_config_nowy.is_file():
+            raise InicjacjaError(
+                f"Katalog {katalog} ma już config.toml podmiotu {wpis.entity_id} ({wpis.nazwa}) zapisany "
+                f"w rejestrze {plik_rejestru}. Ten katalog należy do tego podmiotu.\n"
+                "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku. Wskaż inny, pusty katalog; "
+                "wpis tego podmiotu zostaje w rejestrze.",
+                kod="inicjacja.config_juz_w_rejestrze",
+            )
         if wpis.plik_config == plik_config_nowy:
             raise InicjacjaError(
                 f"W rejestrze {plik_rejestru} jest już podmiot {wpis.entity_id} "

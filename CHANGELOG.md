@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Zakładanie podmiotu w katalogu, w którym już stoi `config.toml` innego podmiotu: odmowa mówi, czyj to katalog i że trzeba wskazać inny. Nie radzi już usuwać wpisu tego podmiotu z rejestru.
 - Zestawienie „Należne a wpłacone” (ile odkładasz, rok): obniżenie VAT z art. 108d liczone z innego P_51 (po późnej fakturze) pokazuje VAT jako nieznany z powodem, zamiast odmawiać całego zestawienia. PIT, składka i CIT są liczone, a obniżenie trzeba wpisać ponownie.
 - Import wyciągu CSV: ponowny import pliku, którego pozycje zapisano przed normalizacją numeru rachunku własnego, nie dubluje tych pozycji. Numer rachunku wchodzi do klucza pozycji po normalizacji (spacje, PL przed 26 cyframi), a wiersze ze starym zapisem program rozpoznaje po treści.
 - Kreator faktury, okno i strona: „Sprawdź NIP” sprawdza kontrahenta na datę sprzedaży z pola „Data sprzedaży”, a nie na dzisiaj, więc status potrzebny przy metodzie kasowej trafia pod właściwy dzień. Dla daty z przyszłości program nie pyta wykazu i mówi, w którym dniu sprawdzić.
