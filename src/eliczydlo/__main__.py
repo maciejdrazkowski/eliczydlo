@@ -12807,6 +12807,42 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                 if zaplata.zwrot_w_kpir is not None:
                     print(f"Zwrot {zaplata.zwrot_w_kpir} zł wpisany do KPiR w miesiącu wystawienia (wpis {zaplata.zwrot_kpir_wpis_id}).")
                 return 0
+            if args.rr_polecenie == "cofnij-zaplate":
+                cofniecie = adaptery.cofnij_zaplate_rr(
+                    cfg, conn, kontekst=_kontekst(cfg, f"rr: cofnięcie zapłaty faktury {args.id}"), faktura_rr_id=args.id
+                )
+                storno = (
+                    f"storno zwrotu w KPiR, wpis {cofniecie.storno_kpir_wpis_id}"
+                    if cofniecie.storno_kpir_wpis_id is not None
+                    else "zwrot nie był w koszcie KPiR"
+                )
+                print(f"Cofnięto zapłatę faktury VAT RR {cofniecie.numer}: {storno}.")
+                return 0
+            if args.rr_polecenie == "korekta":
+                try:
+                    data_korekty = date.fromisoformat(args.data)
+                    przeplyw = None if args.przeplyw is None else date.fromisoformat(args.przeplyw)
+                except ValueError:
+                    print("BŁĄD: daty w --data i --przeplyw mają zapis RRRR-MM-DD.")
+                    return 1
+                korekta = adaptery.skoryguj_fakture_rr(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, f"rr: korekta faktury {args.id}"),
+                    faktura_rr_id=args.id,
+                    data_wystawienia_korekty=data_korekty,
+                    ilosc=args.ilosc,
+                    cena=args.cena,
+                    oczywista_omylka={"tak": True, "nie": False}.get(args.oczywista_omylka),
+                    przyczyna=args.przyczyna,
+                    data_przeplywu=przeplyw,
+                )
+                print(f"Wystawiono fakturę VAT RR KOREKTA {korekta.numer} do faktury {args.id}.")
+                print(f"Netto {korekta.netto_przed} zł → {korekta.netto_po} zł, zwrot {korekta.zwrot_przed} zł → {korekta.zwrot_po} zł.")
+                print(f"KPiR: wpis {korekta.kpir_wpis_id} w miesiącu {korekta.kpir_miesiac}.")
+                if korekta.rejestr_zakup_id is not None:
+                    print(f"Rejestr VAT zakupu: okres {korekta.okres_vat}, wiersz {korekta.rejestr_zakup_id}.")
+                return 0
             if args.rr_polecenie == "lista":
                 wiersze = adaptery.lista_faktur_rr(
                     cfg, conn, kontekst=_kontekst(cfg, "rr: lista faktur"), rok=args.rok
@@ -12815,17 +12851,19 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                     print("Brak faktur VAT RR.")
                     return 0
                 for w in wiersze:
-                    odliczenie = (
-                        "niezapłacona" if w.ma_prawo_odliczenia is None
-                        else ("odliczenie" if w.ma_prawo_odliczenia else "bez odliczenia")
-                    )
+                    if w.rodzaj == "korekta":
+                        stan = f"KOREKTA faktury {w.numer_korygowanej}"
+                    elif w.ma_prawo_odliczenia is None:
+                        stan = "niezapłacona"
+                    else:
+                        stan = "odliczenie" if w.ma_prawo_odliczenia else "bez odliczenia"
                     podpowiedz = (
                         "" if w.tytul_przelewu_podpowiedz is None
                         else f"\ttytuł przelewu: {w.tytul_przelewu_podpowiedz}"
                     )
                     print(
                         f"{w.id}\t{w.numer}\t{w.data_wystawienia}\t{w.rolnik_nazwa}\t{w.wartosc_netto}\t"
-                        f"{w.kwota_zwrotu}\t{w.wartosc_brutto}\t{odliczenie}{podpowiedz}"
+                        f"{w.kwota_zwrotu}\t{w.wartosc_brutto}\t{stan}{podpowiedz}"
                     )
                 return 0
             if args.rr_polecenie == "pdf":
@@ -12842,7 +12880,7 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
         return 1
-    print("BŁĄD: podaj podpolecenie: rr rolnik, rr wystaw, rr zaplac, rr lista albo rr pdf.")
+    print("BŁĄD: podaj podpolecenie: rr rolnik, rr wystaw, rr zaplac, rr cofnij-zaplate, rr korekta, rr lista albo rr pdf.")
     return 1
 
 
@@ -22811,7 +22849,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     rr_parser = subparsers.add_parser(
-        "rr", help="faktury VAT RR (art. 116 ustawy o VAT): rolnicy ryczałtowi, wystawienie, zapłata, lista"
+        "rr", help="faktury VAT RR (art. 116 ustawy o VAT): rolnicy ryczałtowi, wystawienie, zapłata, korekta, lista"
     )
     rr_sub = rr_parser.add_subparsers(dest="rr_polecenie")
     rr_rolnik = rr_sub.add_parser("rolnik", help="rolnik ryczałtowy do faktur VAT RR")
@@ -22895,7 +22933,31 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         help="identyfikator dokumentu zapłaty, drukowany na fakturze (drugi wariant art. 116 ust. 6 pkt 3)",
     )
-    rr_lista = rr_sub.add_parser("lista", help="faktury VAT RR i ich zapłata")
+    rr_cofnij = rr_sub.add_parser(
+        "cofnij-zaplate", help="cofnięcie błędnie zapisanej zapłaty faktury VAT RR (storno zwrotu w koszcie KPiR)"
+    )
+    rr_cofnij.add_argument("--id", required=True, type=int, help="numer faktury RR (`rr lista`)")
+    rr_korekta = rr_sub.add_parser(
+        "korekta", help="Faktura VAT RR KOREKTA do faktury pierwotnej: nowa ilość i cena, różnica w KPiR i rejestrze"
+    )
+    rr_korekta.add_argument("--id", required=True, type=int, help="numer faktury pierwotnej RR (`rr lista`)")
+    rr_korekta.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień wystawienia korekty")
+    rr_korekta.add_argument("--ilosc", required=True, help="ilość po korekcie")
+    rr_korekta.add_argument("--cena", required=True, help="cena jednostkowa netto po korekcie")
+    rr_korekta.add_argument(
+        "--oczywista-omylka",
+        default=None,
+        choices=("tak", "nie"),
+        help="tak: oczywista omyłka, różnica w KPiR w miesiącu pierwotnego kosztu; nie: w miesiącu otrzymania korekty (wymagane)",
+    )
+    rr_korekta.add_argument("--przyczyna", default=None, help="przyczyna korekty drukowana na korekcie")
+    rr_korekta.add_argument(
+        "--przeplyw",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="dzień zwrotu albo dopłaty różnicy, gdy faktura jest zapłacona z odliczeniem",
+    )
+    rr_lista = rr_sub.add_parser("lista", help="faktury i korekty VAT RR oraz ich zapłata")
     rr_lista.add_argument("--rok", default=None, type=int, help="rok wystawienia (domyślnie wszystkie)")
     rr_pdf = rr_sub.add_parser("pdf", help="wydruk faktury VAT RR do PDF")
     rr_pdf.add_argument("--id", required=True, type=int, help="numer faktury RR")
@@ -24209,7 +24271,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return odmowa
         if args.rr_polecenie == "rolnik" and args.rr_rolnik_polecenie in ("dodaj", "lista", "zmien"):
             return _polecenie_rr(args)
-        if args.rr_polecenie in ("wystaw", "zaplac", "lista", "pdf"):
+        if args.rr_polecenie in ("wystaw", "zaplac", "cofnij-zaplate", "korekta", "lista", "pdf"):
             return _polecenie_rr(args)
 
     if args.polecenie == "ryczalt":
