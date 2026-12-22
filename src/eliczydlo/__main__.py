@@ -3196,7 +3196,7 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
                     f"źródło stopy: {o.zrodlo_stopy}, obniżenie S = {o.obnizenie} zł"
                 )
                 if o.nieaktualne:
-                    print(f"  do przeliczenia: P_51 deklaracji {o.p_51_deklaracji} zł, wpis ma Z {o.zobowiazanie} zł")
+                    print(f"  do przeliczenia: P_51 {o.p_51_niezgodny} zł, wpis ma Z {o.zobowiazanie} zł")
             return 0
         if args.rachunek_polecenie == "obnizenie-dodaj":
             nowy = uslugi_rachunek_vat.dodaj_obnizenie(

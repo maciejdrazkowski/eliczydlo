@@ -271,7 +271,14 @@ def test_wyslij_woloa_adapter_z_poprawnymi_argumentami(
     pozycje[0].mozna_wyslac` wymuszone przez `dataclasses.replace`, bo
     prawdziwe „wygenerowany JPK" wymagałoby tej samej ścieżki XSD."""
     # R080#3: [jpk] ma "prod", a [ksef] i stan aplikacji zostają na "test". Ekran musi wziąć bramkę z [jpk].
-    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, cfg_kwargs={"srodowisko_jpk": "prod"})
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        cfg_kwargs={"srodowisko_jpk": "prod"},
+        # Wysyłka odmawia bez znanego P_39, więc scena podaje jawne zero (brak nadwyżki).
+        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy()),
+    )
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
         qtbot.addWidget(ekran)
@@ -347,7 +354,13 @@ def test_blad_polaczenia_przy_wysylce_pokazuje_zdanie_nie_dialog(
     wysyłkach poniżej są nadal aktualne; nie dostaje modalnego okna z
     surową nazwą klasy wyjątku (`pokaz_blad_domenowy` NIE jest wołane dla
     tej gałęzi)."""
-    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        # Wysyłka odmawia bez znanego P_39, więc scena podaje jawne zero (brak nadwyżki).
+        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy()),
+    )
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
         qtbot.addWidget(ekran)
@@ -415,7 +428,13 @@ def test_blad_domenowy_przy_wysylce_pokazuje_dialog_i_odswieza(
     stan 5, nie stan 6 — dostaje istniejące okno błędu z treścią
     odrzucenia, nie nową etykietę stanu 6. Ale też ODŚWIEŻA lokalny stan,
     z tego samego powodu co błąd sieciowy: otwarta próba w bazie."""
-    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        # Wysyłka odmawia bez znanego P_39, więc scena podaje jawne zero (brak nadwyżki).
+        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy()),
+    )
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
         qtbot.addWidget(ekran)
@@ -669,28 +688,19 @@ def test_odnotowanie_zlozenia_z_okna_zapisuje_wpis_recznie(
         watek.wait()
 
 
-def _przygotuj_deklaracje_ze_zwrotem(tmp_path):
+def _zasil_fakture_ze_zwrotem(conn: sqlite3.Connection) -> None:
     """Należny 230, naliczony 500: P_53 = 270. Zwrot idzie w P_54, więc P_62 zostaje zerem (C119#1)."""
-    cfg = _cfg(tmp_path)
-
-    def przygotuj(conn: sqlite3.Connection) -> None:
-        rv.zasilanie_sprzedaz(
-            conn,
-            _dodaj_fakture_sprzedazy(
-                conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
-            ),
-        )
-        rv.zasilanie_zakup(
-            conn,
-            _dodaj_fakture_zakupu(conn, netto="2500.00", vat="500.00", data="2026-08-10"),
-            prawo_do_odliczenia="pelne",
-        )
-        _zapisz_nadwyzke_otwarcia_testu(conn, OKRES, Decimal("0"))
-        uslugi_jpk.generuj_v7m(
-            cfg, conn, OKRES, kontekst=kontekst_testowy(), zwrot_termin="rozliczeniowy-25"
-        )
-
-    return przygotuj
+    rv.zasilanie_sprzedaz(
+        conn,
+        _dodaj_fakture_sprzedazy(
+            conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
+        ),
+    )
+    rv.zasilanie_zakup(
+        conn,
+        _dodaj_fakture_zakupu(conn, netto="2500.00", vat="500.00", data="2026-08-10"),
+        prawo_do_odliczenia="pelne",
+    )
 
 
 def test_potwierdzenie_wysylki_pokazuje_p54_zamiast_p62_przy_zwrocie(
@@ -698,9 +708,17 @@ def test_potwierdzenie_wysylki_pokazuje_p54_zamiast_p62_przy_zwrocie(
 ):
     """Plik niesie zwrot w P_54, a P_62 zostaje zerem. Potwierdzenie na ekranie ma pokazywać to samo:
     przeniesienie 270,00 w P_62 byłoby zdaniem o treści pliku, którego w nim nie ma."""
-    cfg, watek, _ = _uruchom_watek(
-        qtbot, pomost_zadan, tmp_path, przygotuj=_przygotuj_deklaracje_ze_zwrotem(tmp_path)
-    )
+    cfg = _cfg(tmp_path)
+
+    def przygotuj(conn: sqlite3.Connection) -> None:
+        # Nadwyżka z poprzedniego okresu jest jawnym zerem: generator bez P_39 odmawia.
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
+        _zasil_fakture_ze_zwrotem(conn)
+        uslugi_jpk.generuj_v7m(
+            cfg, conn, OKRES, kontekst=kontekst_testowy(), zwrot_termin="rozliczeniowy-25"
+        )
+
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=przygotuj)
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
         qtbot.addWidget(ekran)
@@ -726,15 +744,20 @@ def test_potwierdzenie_wysylki_pokazuje_p54_zamiast_p62_przy_zwrocie(
 def test_wyslij_bez_p39_odmawia_powodem_zamiast_okna_potwierdzenia(qtbot, tmp_path, pomost_zadan, monkeypatch):
     """Bez znanej nadwyżki (P_39) generator nie zrobił pliku, a przycisk może być aktywny. Okno potwierdzenia czyta
     P_39, więc bez tej odmowy wyjątek poleciałby w slocie Qt. Wysyłka ma pokazać `p_39_powod` i nie otworzyć okna."""
-    powod = "W programie nie ma deklaracji za 2026-07, więc nadwyżka do przeniesienia za 2026-08 nie jest znana."
-    cfg, watek, _ = _uruchom_watek(
-        qtbot, pomost_zadan, tmp_path, przygotuj=_przygotuj_deklaracje_ze_zwrotem(tmp_path)
+    # Tekst z `dane.py` (`_p39_okresu`), bez wpisu P_39 i bez deklaracji za lipiec.
+    powod = (
+        "W programie nie ma deklaracji za 2026-07, więc nadwyżka do przeniesienia (P_39) za 2026-08 nie jest znana. "
+        "Wpisz ją z deklaracji złożonej poza programem: jpk nadwyzka-otwarcia --okres 2026-08 --kwota KWOTA "
+        "(0, gdy nie ma nadwyżki)."
     )
+    # Bez generowania pliku: scena nie wpisuje P_39, więc odmowa idzie z ekranu, nie z przygotowania sceny.
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=_zasil_fakture_ze_zwrotem)
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
         qtbot.addWidget(ekran)
         _pokaz_i_czekaj(qtbot, ekran)
-        ekran._dane_jpk = replace(ekran._dane_jpk, p_39_nadwyzka_z_poprzedniej=None, p_39_powod=powod)
+        assert ekran._dane_jpk.p_39_nadwyzka_z_poprzedniej is None
+        assert ekran._dane_jpk.p_39_powod == powod
 
         ostrzezenia: list[str] = []
         monkeypatch.setattr(QMessageBox, "warning", lambda _okno, _tytul, tekst, *a, **k: ostrzezenia.append(tekst))
