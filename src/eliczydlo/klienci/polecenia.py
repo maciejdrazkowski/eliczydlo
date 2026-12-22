@@ -384,7 +384,7 @@ def zaksieguj_przychod(
     kontekst: Kontekst,
     data_zdarzenia: date,
     nip_kontrahenta: str,
-    nazwa_kontrahenta: str,
+    nazwa_kontrahenta: str = "",
     opis_wpisu: str,
     kwota: str,
     nr_dowodu: str,
