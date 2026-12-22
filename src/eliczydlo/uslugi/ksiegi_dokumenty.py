@@ -2884,7 +2884,7 @@ def domknij_rozrachunki_z_wyciagu(
                             "wycofany."
                         )
                     if roznica_kursowa != 0:
-                        ksiegi_dekretacja.zadekretuj(
+                        roznica = ksiegi_dekretacja.zadekretuj(
                             conn,
                             wzor=ksiegi_dekretacja.schemat("zaplata_dostawcy_roznica_koszt"),
                             kwoty=KwotyDokumentu(
@@ -2898,6 +2898,12 @@ def domknij_rozrachunki_z_wyciagu(
                             nip=nip,
                             dokument_id=None,
                             konta=konta,
+                        )
+                        # Storno zapłaty musi znaleźć swoją różnicę bez zgadywania po kwocie (migracja 0437).
+                        conn.execute(
+                            "INSERT INTO dekret_roznicy_zaplaty (dekret_roznicy_id, dekret_zaplaty_id) "
+                            "VALUES (?, ?)",
+                            (roznica.dekret_id, wplata.dekret_id),
                         )
                     rozliczenie_id = ksiegi_rozrachunki.rozlicz(
                         conn,
