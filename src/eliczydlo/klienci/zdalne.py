@@ -224,6 +224,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_potwierdzenie_stawki_cit",
         "pobierz_profil_cit",
         "pobierz_propozycje_bankowe",
+        "pobierz_pominiete_propozycje_bankowe",
         "pobierz_propozycje_regul_zakupu",
         "pobierz_reguly_bankowe",
         "pobierz_regule_obowiazujaca",

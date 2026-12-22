@@ -2166,10 +2166,7 @@ def _forma_zeznania(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) 
     początku działalności, gdy ten jest późniejszy). `None`, gdy profilu nie ma: wtedy nie ma pozycji
     zeznania, a `uwaga_terminow` mówi dlaczego."""
     rok = terminarz_model.rok_zeznania_nastepnego(dzisiaj)
-    profil = podatki_profil.na_dzien_albo_brak(
-        conn, podatki_profil.dni_okresu(f"{rok}-01", cfg.data_rozpoczecia)[0]
-    )
-    return profil.forma_opodatkowania if profil is not None else None
+    return podatki_profil.forma_na_1_stycznia(conn, rok, cfg.data_rozpoczecia)
 
 
 #: Naprawa braku profilu podatkowego: zapis profilu z formą. Wspólna dla braku zeznania i wpłat.
@@ -6389,13 +6386,6 @@ def _pozycje_formy_opodatkowania(
     )
 
 
-def _forma_na_1_stycznia(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str | None:
-    """Forma z profilu na 1 stycznia `rok`, a gdy działalność zaczęła się później, na jej dzień
-    rozpoczęcia. `None`, gdy profilu nie ma."""
-    profil = _profil_okresu(cfg, conn, f"{rok}-01")
-    return profil.forma_opodatkowania if profil is not None else None
-
-
 def _forma_na_koniec_roku(conn: sqlite3.Connection, rok: int) -> str | None:
     """Forma z profilu na 31 grudnia `rok` albo `None`, gdy profilu nie ma."""
     profil = podatki_profil.na_dzien_albo_brak(conn, date(rok, 12, 31))
@@ -6407,7 +6397,7 @@ def _wejscie_na_ryczalt(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -
     poprzedniego innej formy albo go nie ma. Wybór z art. 9 ust. 1 ustawy o ryczałcie obowiązuje w
     kolejnych latach (art. 9 ust. 1b), więc w następnych latach na ryczałcie oświadczenia już nie ma."""
     return (
-        _forma_na_1_stycznia(cfg, conn, rok) == "ryczalt"
+        podatki_profil.forma_na_1_stycznia(conn, rok, cfg.data_rozpoczecia) == "ryczalt"
         and _forma_na_koniec_roku(conn, rok - 1) != "ryczalt"
     )
 
@@ -6415,7 +6405,7 @@ def _wejscie_na_ryczalt(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -
 def _wyjscie_z_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> bool:
     """Ryczałt kończy się w `rok`: profil na 1 stycznia to inna forma, a na koniec roku poprzedniego
     był ryczałt. Wtedy rezygnacja z ryczałtu i wybór formy liniowej mają ten sam termin."""
-    forma = _forma_na_1_stycznia(cfg, conn, rok)
+    forma = podatki_profil.forma_na_1_stycznia(conn, rok, cfg.data_rozpoczecia)
     return forma is not None and forma != "ryczalt" and _forma_na_koniec_roku(conn, rok - 1) == "ryczalt"
 
 
