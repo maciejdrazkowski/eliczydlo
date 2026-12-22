@@ -33,6 +33,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import polityka as ksiegi_polityka
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi.model import Strona
 from eliczydlo.place import fep as place_fep
@@ -4648,12 +4649,17 @@ def _zaksieguj_wpis_kpir(
     )
 
 
-def _pozycje_dekretu(pozycje: list[PozycjaListy]) -> list[PozycjaDekretu]:
+def _pozycje_dekretu(
+    pozycje: list[PozycjaListy], konto_emerytalne: str | None = None
+) -> list[PozycjaDekretu]:
     """Dekret listy: Wn 404 brutto, Wn 405 składki płatnika i wpłaty PPK pracodawcy, Ma 230 netto,
     Ma 225 składki ubezpieczonych, zdrowotna i płatnika, Ma 224 zaliczki, Ma 240 wpłaty PPK do
     instytucji (pracodawcy i uczestnika). Netto już jest pomniejszone o wpłatę uczestnika, więc
     dekret się równoważy bez dodatkowego Wn. Zerowe konta pomijane (zapis na zero nie jest operacją)."""
-    platnik = _suma(pozycje, lambda p: p.emerytalne_platnika + p.rentowe_platnika)
+    # Składka emerytalna płatnika idzie na analitykę z polityki (wiersz „w tym: emerytalne”); bez niej
+    # na 405, a sprawozdanie odmawia, gdy ma tam kwotę bez analityki.
+    emerytalne = _suma(pozycje, lambda p: p.emerytalne_platnika)
+    platnik = emerytalne + _suma(pozycje, lambda p: p.rentowe_platnika)
     platnik += _suma(pozycje, lambda p: p.wypadkowe_platnika + p.fp_fs + p.fgsp)
     spoleczne = _suma(
         pozycje,
@@ -4664,7 +4670,8 @@ def _pozycje_dekretu(pozycje: list[PozycjaListy]) -> list[PozycjaDekretu]:
     ppk_razem = ppk_pracodawcy + _suma(pozycje, lambda p: p.ppk_uczestnika)
     kwoty: list[tuple[str, Strona, Decimal, str]] = [
         (KONTO_WYNAGRODZENIA, "Wn", _suma(pozycje, lambda p: p.brutto), "wynagrodzenia brutto"),
-        (KONTO_SKLADKI_PLATNIKA, "Wn", platnik, "składki płatnika"),
+        (konto_emerytalne or KONTO_SKLADKI_PLATNIKA, "Wn", emerytalne, "składka emerytalna płatnika"),
+        (KONTO_SKLADKI_PLATNIKA, "Wn", platnik - emerytalne, "składki płatnika bez emerytalnej"),
         (KONTO_SKLADKI_PLATNIKA, "Wn", ppk_pracodawcy, "wpłaty PPK pracodawcy"),
         (KONTO_ROZRACHUNKI_Z_PRACOWNIKAMI, "Ma", _suma(pozycje, lambda p: p.netto), "netto do wypłaty"),
         (KONTO_ROZRACHUNKI_Z_ZUS, "Ma", zus, "składki ZUS i zdrowotna"),
@@ -4785,7 +4792,11 @@ def zaksieguj_liste_plac(
 
     if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         _odmow_gdy_zamkniety(cfg, conn, lista.miesiac_naleznosci, lista_id)
-        dekret = _pozycje_dekretu(pozycje)
+        # Bez polityki na ten dzień lista księguje się jak dotychczas (składka na 405); odmowę da sprawozdanie.
+        polityka_dnia = ksiegi_polityka.obowiazujaca_lub_brak(conn, ostatni)
+        dekret = _pozycje_dekretu(
+            pozycje, konto_emerytalne=None if polityka_dnia is None else polityka_dnia.konto_emerytalne
+        )
         with operacja(conn, kontekst), transakcja(conn):
             dekret_id = ksiegi_dziennik.zaksieguj(
                 conn,
