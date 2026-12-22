@@ -2049,8 +2049,8 @@ def test_jedna_nota_korygujaca_dwa_nabycia_z_ta_sama_stawka(cfg_i_baza):
 
 def test_proporcja_korekty_liczy_sie_z_roku_nabycia_pierwotnego(cfg_i_baza, monkeypatch):
     # WNT z 10.09.2026 i jego korekta z przyczyną w styczniu 2027. Proporcję art. 90 dostaje cała rodzina nabycia, a prawo
-    # dotyczy towaru z nabycia pierwotnego, więc rok to 2026, nie rok noty. Test podmienia licznik proporcji roku, żeby
-    # zobaczyć rok, z którym program ją pyta.
+    # dotyczy towaru z nabycia pierwotnego, więc rok to 2026, nie rok noty. Test podmienia funkcję proporcji roku, żeby
+    # zobaczyć, z jakim rokiem program o nią pyta.
     _cfg, conn = cfg_i_baza
     pierwotne = _wnt(conn)
     korekta = nabycie.zapisz_korekte(
