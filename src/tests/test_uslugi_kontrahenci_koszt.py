@@ -297,6 +297,71 @@ def test_zaw_nr_poza_terminem_od_pierwszej_zaplaty_nie_przywraca_kosztu(conn):
     assert wynik.wylaczenia == ((2026, 10, Decimal("20000.00")),)
 
 
+def test_zaw_nr_liczy_sie_od_zaplaty_spoza_wykazu_nie_od_dnia_potwierdzenia(conn):
+    """Faktura 1.09.2026 na 20 000 zł, dwie zapłaty po 10 000 zł na ten sam rachunek spoza wykazu. Pierwsza 10.10.2026
+    wykaz potwierdził tego dnia, więc nie zaczyna terminu. Druga 10.11.2026 bez potwierdzenia: ZAW-NR 12.11.2026 (2 dni od
+    zlecenia) jest w terminie. Liczenie od pierwszej zapłaty dałoby 33 dni i wyłączenie 10 000 zł w 11.2026."""
+    faktura = _zasiej_fakture(conn, "20000.00", "2026-09-01", "FZ/P1")
+    _zasiej_status_vat(conn, "2026-10-10")
+    _zasiej_status_vat(conn, "2026-11-10")
+    _zasiej_pozytywne_sprawdzenie(conn, _RACHUNEK_SPOZA, "2026-10-10")
+    _zasiej_zaplate_z_wyciagu(conn, faktura, "10000.00", "2026-10-10", _RACHUNEK_SPOZA, "h-p1a")
+    _zasiej_zaplate_z_wyciagu(conn, faktura, "10000.00", "2026-11-10", _RACHUNEK_SPOZA, "h-p1b")
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek=_RACHUNEK_SPOZA,
+        data_zlozenia=date(2026, 11, 12),
+        kontekst=kontekst_testowy("zaw-nr od drugiej zaplaty"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    assert (wynik.wylaczenia, wynik.ostrzezenia) == ((), ())
+
+
+def test_zaplata_mpp_nie_zaczyna_terminu_zaw_nr(conn):
+    """Faktura 1.09.2026 na 20 000 zł. Pierwsza zapłata 10.10.2026 w MPP nie zaczyna terminu ZAW-NR (art. 22p ust. 4
+    pkt 3 PIT). Druga 10.11.2026 przelewem, ZAW-NR 12.11.2026 w terminie: koszt 20 000 zł zostaje."""
+    faktura = _zasiej_fakture(conn, "20000.00", "2026-09-01", "FZ/P2")
+    _zasiej_status_vat(conn, "2026-10-10")
+    _zasiej_status_vat(conn, "2026-11-10")
+    _zasiej_zaplate_z_wyciagu(conn, faktura, "10000.00", "2026-10-10", _RACHUNEK_SPOZA, "h-p2a")
+    _zasiej_zaplate_z_wyciagu(conn, faktura, "10000.00", "2026-11-10", _RACHUNEK_SPOZA, "h-p2b")
+    conn.execute("UPDATE wyciag_pozycja SET zaplata_mpp = 1 WHERE hash_pozycji = 'h-p2a'")
+    conn.commit()
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek=_RACHUNEK_SPOZA,
+        data_zlozenia=date(2026, 11, 12),
+        kontekst=kontekst_testowy("zaw-nr po mpp"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    assert (wynik.wylaczenia, wynik.ostrzezenia) == ((), ())
+
+
+def test_zaplata_za_fakture_do_progu_nie_zaczyna_terminu_zaw_nr(conn):
+    """Faktura 2 000 zł zapłacona 10.10.2026 na rachunek spoza wykazu nie wymaga zawiadomienia, więc nie zaczyna
+    terminu. Faktura 20 000 zł zapłacona 10.11.2026 na ten sam rachunek ma ZAW-NR 12.11.2026 w terminie: koszt zostaje."""
+    mala = _zasiej_fakture(conn, "2000.00", "2026-09-01", "FZ/P3a")
+    duza = _zasiej_fakture(conn, "20000.00", "2026-09-01", "FZ/P3b")
+    _zasiej_status_vat(conn, "2026-10-10")
+    _zasiej_status_vat(conn, "2026-11-10")
+    _zasiej_zaplate_z_wyciagu(conn, mala, "2000.00", "2026-10-10", _RACHUNEK_SPOZA, "h-p3a")
+    _zasiej_zaplate_z_wyciagu(conn, duza, "20000.00", "2026-11-10", _RACHUNEK_SPOZA, "h-p3b")
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek=_RACHUNEK_SPOZA,
+        data_zlozenia=date(2026, 11, 12),
+        kontekst=kontekst_testowy("zaw-nr po zaplacie do progu"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, duza)
+    assert (wynik.wylaczenia, wynik.ostrzezenia) == ((), ())
+
+
 def test_komunikat_kosztu_nieistniejacej_faktury_to_odmowa(conn):
     with pytest.raises(NieprawidloweDaneError):
         uslugi_kontrahenci.komunikat_kosztu_faktury(conn, 999)

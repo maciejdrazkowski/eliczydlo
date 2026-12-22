@@ -1135,25 +1135,50 @@ def _dostawca_czynny(conn: sqlite3.Connection, nip: str, dzien: date) -> bool | 
     return None if status is None else status.casefold() == "czynny"
 
 
+def _pierwsza_zaplata_do_zaw_nr(conn: sqlite3.Connection, nip: str, rachunek: str) -> date | None:
+    """Dzień zlecenia pierwszej zapłaty, od której biegnie termin ZAW-NR na ten rachunek (art. 22p ust. 4 pkt 1 PIT,
+    art. 117ba § 3 pkt 2 OP). Liczy się tylko zapłata, która bez zawiadomienia wyłączyłaby koszt: przelew na rachunek,
+    którego wykaz tego dnia nie potwierdził, za transakcję powyżej progu i nie w MPP. Zapłata w dniu pozytywnego
+    sprawdzenia, w MPP albo za transakcję do progu nie zaczyna terminu. Zapłata bez dnia zlecenia tu nie wchodzi."""
+    zaplaty = conn.execute(
+        "SELECT w.data_zlecenia, w.kwota, w.kontrahent_rachunek, w.zaplata_mpp, "
+        "f.data_wystawienia, f.brutto, f.waluta, f.kurs_nbp "
+        "FROM wyciag_pozycja AS w JOIN faktura_zakupu AS f ON f.id = w.faktura_zakupu_id "
+        "WHERE f.sprzedawca_nip = ? AND w.data_zlecenia IS NOT NULL",
+        (nip,),
+    ).fetchall()
+    daty: list[date] = []
+    for z in zaplaty:
+        if Decimal(z["kwota"]) >= 0 or _znormalizuj(z["kontrahent_rachunek"] or "") != rachunek:
+            continue
+        if z["zaplata_mpp"]:
+            continue
+        brutto_pln = _brutto_pln(Decimal(str(z["brutto"])), z["waluta"], z["kurs_nbp"])
+        prog = rejestr_regul.wartosc(
+            rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.fromisoformat(z["data_wystawienia"])
+        )
+        if brutto_pln is not None and brutto_pln <= prog:
+            continue
+        dzien = date.fromisoformat(z["data_zlecenia"])
+        potwierdzony = conn.execute(
+            "SELECT 1 FROM weryfikacja_rachunku WHERE nip = ? AND rachunek_znormalizowany = ? "
+            "AND przypisany = 1 AND data_sprawdzenia = ? LIMIT 1",
+            (nip, rachunek, dzien.isoformat()),
+        ).fetchone()
+        if potwierdzony is None:
+            daty.append(dzien)
+    return min(daty, default=None)
+
+
 def _zaw_nr_dla_rachunku(conn: sqlite3.Connection, nip: str, rachunek: str) -> date | None:
     """ZAW-NR obowiązujący dla pary (NIP, rachunek). Składa się go przy PIERWSZEJ zapłacie na ten
     rachunek, w terminie od jej zlecenia (art. 22p ust. 4 pkt 1 PIT, art. 117ba § 3 pkt 2 OP), a
     zwalnia też późniejsze zapłaty na ten rachunek. Zwraca najwcześniejsze zawiadomienie po
-    z pierwszej zapłaty; inaczej `None`. Pierwszą zapłatą jest najwcześniejszy DZIEŃ ZLECENIA z wyciągu
-    (`wyciag_pozycja.data_zlecenia`); zapłaty bez dnia tu nie wchodzą, a komunikat ich nie rozstrzyga."""
-    daty = [
-        date.fromisoformat(w["data_zlecenia"])
-        for w in conn.execute(
-            "SELECT w.data_zlecenia, w.kwota, w.kontrahent_rachunek FROM wyciag_pozycja AS w "
-            "JOIN faktura_zakupu AS f ON f.id = w.faktura_zakupu_id "
-            "WHERE f.sprzedawca_nip = ? AND w.data_zlecenia IS NOT NULL",
-            (nip,),
-        ).fetchall()
-        if Decimal(w["kwota"]) < 0 and _znormalizuj(w["kontrahent_rachunek"] or "") == rachunek
-    ]
-    if not daty:
+    z pierwszej zapłaty; inaczej `None`. Pierwszą zapłatą jest ta, której dzień zlecenia wskazuje
+    `_pierwsza_zaplata_do_zaw_nr`; zapłaty bez dnia tu nie wchodzą, a komunikat ich nie rozstrzyga."""
+    pierwsza = _pierwsza_zaplata_do_zaw_nr(conn, nip, rachunek)
+    if pierwsza is None:
         return None
-    pierwsza = min(daty)
     najwczesniejsze = conn.execute(
         "SELECT MIN(data_zlozenia) AS d FROM zawiadomienie_zaw_nr "
         "WHERE nip = ? AND rachunek_znormalizowany = ? AND data_zlozenia >= ?",
