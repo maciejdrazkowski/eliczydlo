@@ -122,7 +122,7 @@ def eksportuj_sprzedaz_okres(conn: sqlite3.Connection, okres: str, sciezka: Path
 def eksportuj_zakup(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
-        "SELECT * FROM rejestr_vat_zakup WHERE okres LIKE ? "
+        "SELECT * FROM rejestr_vat_zakup WHERE anulowany_powod IS NULL AND okres LIKE ? "
         "ORDER BY okres, faktura_zakupu_id",
         (f"{rok}-%",),
     ).fetchall()
@@ -133,7 +133,7 @@ def eksportuj_zakup_okres(conn: sqlite3.Connection, okres: str, sciezka: Path) -
     """Jeden miesiąc (`okres` = `RRRR-MM`) — teka dla księgowej."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
-        "SELECT * FROM rejestr_vat_zakup WHERE okres = ? "
+        "SELECT * FROM rejestr_vat_zakup WHERE anulowany_powod IS NULL AND okres = ? "
         "ORDER BY okres, faktura_zakupu_id",
         (okres,),
     ).fetchall()

@@ -126,4 +126,23 @@ ALTER TABLE rejestr_vat_przemieszczenie ADD COLUMN dowod_wywozu_data TEXT
 ALTER TABLE rejestr_vat_przemieszczenie ADD COLUMN dowod_wywozu_dokument TEXT
     CHECK (dowod_wywozu_dokument IS NULL OR length(trim(dowod_wywozu_dokument)) > 0);
 
+-- Wycofanie dostawy z art. 17 ust. 1 pkt 5 (uwaga R006#4): wiersze sprzedaży i zakupu rejestru VAT oraz faktura
+-- dostają znacznik anulowania z powodem i datą. Wiersze zostają (nie są kasowane), a JPK i KPiR ich nie liczą.
+-- Storno kosztu w KPiR idzie osobnym wpisem. Faktura dostaje też zwolniony klucz `nr_ksef` (patrz
+-- `rejestr_vat.towar_art17.anuluj_dostawe`), więc ta sama faktura może być wpisana ponownie.
+ALTER TABLE rejestr_vat_dostawa_art17 ADD COLUMN anulowany_powod TEXT
+    CHECK (anulowany_powod IS NULL OR length(trim(anulowany_powod)) > 0);
+ALTER TABLE rejestr_vat_dostawa_art17 ADD COLUMN anulowano_data TEXT
+    CHECK (anulowano_data IS NULL OR length(anulowano_data) = 10);
+
+ALTER TABLE rejestr_vat_zakup ADD COLUMN anulowany_powod TEXT
+    CHECK (anulowany_powod IS NULL OR length(trim(anulowany_powod)) > 0);
+ALTER TABLE rejestr_vat_zakup ADD COLUMN anulowano_data TEXT
+    CHECK (anulowano_data IS NULL OR length(anulowano_data) = 10);
+
+ALTER TABLE faktura_zakupu ADD COLUMN anulowany_powod TEXT
+    CHECK (anulowany_powod IS NULL OR length(trim(anulowany_powod)) > 0);
+ALTER TABLE faktura_zakupu ADD COLUMN anulowano_data TEXT
+    CHECK (anulowano_data IS NULL OR length(anulowano_data) = 10);
+
 COMMIT;

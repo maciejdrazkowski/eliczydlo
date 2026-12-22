@@ -1055,6 +1055,78 @@ def zaksieguj_korekte_kosztu_vat(
     return WynikKorektyKosztuVat(wpis_id=wpis_id, redukcja=redukcja, przychod=przychod)
 
 
+def zaksieguj_storno_zakupu(conn: sqlite3.Connection, *, faktura_zakupu_id: int, data_zdarzenia: date) -> int:
+    """Storno wpisu KPiR zakupu, który został wycofany (np. dostawa z art. 17). Wpis z kwotami kosztów
+    i przychodu ze znakiem minus idzie w miesiącu `data_zdarzenia`, a pierwotny wpis zostaje w księdze,
+    więc suma kosztów po obu wynosi zero. Kwoty i numer dowodu biorą się z pierwotnego wpisu, nie z
+    ponownego liczenia faktury. Zwraca id wpisu storna.
+
+    Odmowy: `KpirError` (brak wpisu zakupu, zamknięty miesiąc, brak remanentu)."""
+    miesiac = data_zdarzenia.strftime("%Y-%m")
+    with transakcja(conn):
+        _ustaw_row_factory(conn)
+        pierwotny = conn.execute(
+            "SELECT * FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        if pierwotny is None:
+            raise KpirError(
+                f"Faktura zakupu id={faktura_zakupu_id} nie ma wpisu w KPiR, więc nie ma czego stornować.",
+                kod="kpir.brak_wpisu_zakupu",
+            )
+        rok = data_zdarzenia.year
+        wymagaj_remanent(conn, rok)
+        wymagaj_miesiac_otwarty(conn, miesiac)
+        zero = Decimal("0")
+        kol = {
+            k: _fmt(zero - _dec(pierwotny[k]))
+            for k in (
+                "kol9_wartosc_sprzedanych_towarow", "kol10_pozostale_przychody", "kol11_razem_przychod",
+                "kol12_zakup_towarow", "kol13_koszty_uboczne_zakupu", "kol14_wynagrodzenia",
+                "kol15_pozostale_wydatki", "kol16_razem_wydatki",
+            )
+        }
+        lp = _nastepny_lp(conn, rok)
+        cur = conn.execute(
+            """
+            INSERT INTO kpir_wpis (
+                rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol5_id_podatkowy_kraj, kol8_opis,
+                kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
+                kol11_razem_przychod, kol12_zakup_towarow,
+                kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia,
+                kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br,
+                zrodlo_typ, zrodlo_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'dowod_wewnetrzny', NULL)
+            """,
+            (
+                rok,
+                lp,
+                miesiac,
+                data_zdarzenia.isoformat(),
+                pierwotny["kol4_nr_dowodu"],
+                pierwotny["kol5_id_podatkowy_kraj"],
+                f"Storno wpisu {pierwotny['id']}: dostawa wycofana",
+                kol["kol9_wartosc_sprzedanych_towarow"],
+                kol["kol10_pozostale_przychody"],
+                kol["kol11_razem_przychod"],
+                kol["kol12_zakup_towarow"],
+                kol["kol13_koszty_uboczne_zakupu"],
+                kol["kol14_wynagrodzenia"],
+                kol["kol15_pozostale_wydatki"],
+                kol["kol16_razem_wydatki"],
+                _fmt(zero),
+            ),
+        )
+        wpis_id = db.wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            operacja="storno_zakupu_kpir",
+            encja="kpir_wpis",
+            encja_id=wpis_id,
+            dane_po={"storno_wpisu_id": pierwotny["id"], "faktura_zakupu_id": faktura_zakupu_id, **kol},
+        )
+    return wpis_id
+
+
 def _nr_dowodu_sprzedazy(conn: sqlite3.Connection, zrodlo_id: int | None, nr_dowodu: str | None) -> str | None:
     """Kol. 4 przychodu z faktury sprzedaży: podany numer, a bez niego numer tej faktury (K_3A). Numer
     wewnętrzny KPiR dostaje tylko wpis bez dokumentu, bo faktura bez numeru KSeF nie może mieć numeru KPiR."""

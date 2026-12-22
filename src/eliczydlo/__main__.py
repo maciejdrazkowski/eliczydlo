@@ -9556,6 +9556,33 @@ def _polecenie_rejestr_vat_przemieszczenie_anuluj(args: argparse.Namespace) -> i
     return 0
 
 
+def _polecenie_rejestr_vat_dostawa_art17_anuluj(args: argparse.Namespace) -> int:
+    """`rejestr-vat dostawa-art17-anuluj`: wycofanie dostawy z art. 17 po id faktury zakupu. Ta sama funkcja co
+    okno i strona (`klienci.polecenia.wycofaj_dostawe_art17`)."""
+    from eliczydlo.bledy import KpirError, NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = polecenia.wycofaj_dostawe_art17(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat dostawa-art17-anuluj"),
+            faktura_zakupu_id=args.id,
+            data_storna=args.data,
+            powod=args.powod,
+        )
+    except (NieprawidloweDaneError, PodatkiError, KpirError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(komunikat)
+    conn.close()
+    return 0
+
+
+
 def _polecenie_rejestr_vat_przemieszczenie_dowod(args: argparse.Namespace) -> int:
     """`rejestr-vat przemieszczenie-dowod`: dowód wywozu do WDT z przemieszczenia po numerze WEW.
     Ta sama funkcja co okno i strona (`klienci.polecenia.zapisz_dowod_przemieszczenia`)."""
@@ -20975,6 +21002,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     przemieszczenie_dowod_parser.add_argument("--data-otrzymania", required=True, metavar="RRRR-MM-DD")
     przemieszczenie_dowod_parser.add_argument("--dokument", required=True, help="np. numer CMR, MRN, potwierdzenie")
+    dostawa_art17_anuluj_parser = rejestr_vat_sub.add_parser(
+        "dostawa-art17-anuluj",
+        help="wycofanie dostawy z art. 17 (towar od podatnika spoza Polski): oba wiersze rejestru VAT i storno w KPiR",
+    )
+    dostawa_art17_anuluj_parser.add_argument(
+        "--id", dest="id", required=True, type=int, metavar="FAKTURA_ID",
+        help="id faktury zakupu z zapisu dostawy (pokazuje okno Faktury zakupu)",
+    )
+    dostawa_art17_anuluj_parser.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD",
+        help="dzień wycofania; storno kosztu w KPiR wchodzi w jego miesiącu, który musi być otwarty",
+    )
+    dostawa_art17_anuluj_parser.add_argument("--powod", required=True, help="dlaczego dostawa jest błędna")
     przemieszczenie_parser = rejestr_vat_sub.add_parser(
         "przemieszczenie",
         help="własny towar przemieszczony do/z UE bez faktury: WDT (art. 13 ust. 3), WNT (art. 11 ust. 1) "
@@ -24335,6 +24375,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_przemieszczenie_anuluj(args)
         if args.rejestr_vat_polecenie == "przemieszczenie-dowod":
             return _polecenie_rejestr_vat_przemieszczenie_dowod(args)
+        if args.rejestr_vat_polecenie == "dostawa-art17-anuluj":
+            return _polecenie_rejestr_vat_dostawa_art17_anuluj(args)
         if args.rejestr_vat_polecenie == "przemieszczenie":
             return _polecenie_rejestr_vat_przemieszczenie(args)
         if args.rejestr_vat_polecenie == "call-off":

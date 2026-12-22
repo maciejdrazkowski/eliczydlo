@@ -11644,6 +11644,27 @@ def anuluj_przemieszczenie(
     return uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=kontekst, dowod=dowod, powod=powod)
 
 
+def wycofaj_dostawe_art17(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    data_storna: str,
+    powod: str,
+) -> str:
+    """Wycofanie dostawy z art. 17 po id faktury zakupu: ta sama funkcja co `rejestr-vat dostawa-art17-anuluj`,
+    okno i strona."""
+    return uslugi_rejestr_vat.wycofaj_dostawe_art17(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_zakupu_id=faktura_zakupu_id,
+        data_storna=data_storna,
+        powod=powod,
+    )
+
+
 def zapisz_dowod_przemieszczenia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

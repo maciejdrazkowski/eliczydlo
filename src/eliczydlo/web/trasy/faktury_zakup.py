@@ -246,6 +246,7 @@ def faktury_zakup(request: Request) -> Response:
             "token_call_off_ustanie": operacje.nowy_token(),
             "token_anulowania_przemieszczenia": operacje.nowy_token(),
             "token_dowod_przemieszczenia": operacje.nowy_token(),
+            "token_wycofaj_dostawe_art17": operacje.nowy_token(),
             "token_anulowania_call_off": operacje.nowy_token(),
             "token_anulowania_zdarzenia": operacje.nowy_token(),
             "token_powrot_wylaczenia": operacje.nowy_token(),
@@ -730,6 +731,39 @@ def dowod_przemieszczenia(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "zapisz_dowod_przemieszczenia", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Dowód wywozu przemieszczenia", wynik, stan)
+
+
+@router.post("/faktury-zakup/dostawa-art17/wycofaj")
+def wycofaj_dostawe_art17(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_id: str = Form(""),
+    data_storna: str = Form(""),
+    powod: str = Form(""),
+) -> Response:
+    """Wycofanie dostawy z art. 17 po id faktury zakupu: ta sama funkcja co `rejestr-vat dostawa-art17-anuluj`
+    i okno. Storno kosztu w KPiR wchodzi w miesiąc podanej daty."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            try:
+                id_faktury = int(faktura_id.strip())
+            except ValueError:
+                raise NieprawidloweDaneError(
+                    "Podaj id faktury zakupu z zapisu dostawy (liczba).", kod="rejestr_vat.dostawa_art17_anulowanie"
+                ) from None
+            komunikat = polecenia.wycofaj_dostawe_art17(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: wycofanie dostawy art. 17 faktury {id_faktury}"),
+                faktura_zakupu_id=id_faktury,
+                data_storna=data_storna,
+                powod=powod,
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "wycofaj_dostawe_art17", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Wycofanie dostawy z art. 17", wynik, stan)
 
 
 @router.get("/faktury-zakup/wylaczenia-otwarte")

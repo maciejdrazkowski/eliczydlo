@@ -1920,3 +1920,24 @@ def test_kazdy_cel_wyniku_na_ekranach_zakupu_ma_aria_live():
         assert cele, nazwa
         for cel in sorted(cele):
             assert re.search(rf'<[^>]*\bid="{cel}"[^>]*aria-live="polite"', szablon), (nazwa, cel)
+
+
+@pokrywa_mutacje("wycofaj_dostawe_art17")
+@JDG
+def test_wycofanie_dostawy_art17_na_stronie_bez_dostawy_to_odmowa_bez_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    oznacz_profil_vat(baza_ksiegowa)
+
+    odp = klient.post(
+        "/faktury-zakup/dostawa-art17/wycofaj",
+        data={
+            **_podstawa(csrf_sesji, "token-wycofaj-dostawe-art17"),
+            "faktura_id": "999",
+            "data_storna": "2026-11-03",
+            "powod": "pomyłka",
+        },
+    )
+
+    assert odp.status_code == 400, odp.text
+    assert "dostawą z art. 17" in odp.text

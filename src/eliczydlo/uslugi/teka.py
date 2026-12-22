@@ -99,7 +99,7 @@ def _faktury_zakupu_okresu(conn: sqlite3.Connection, okres: str) -> list[sqlite3
     return conn.execute(
         "SELECT DISTINCT f.id, f.numer_faktury, f.sciezka_xml FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
-        "WHERE r.okres = ? ORDER BY f.id",
+        "WHERE r.okres = ? AND r.anulowany_powod IS NULL ORDER BY f.id",
         (okres,),
     ).fetchall()
 
@@ -188,7 +188,7 @@ _RODZAJE_POZA_REJESTREM: tuple[tuple[str, str], ...] = (
     ),
     (
         "dostawy z art. 17 ust. 1 pkt 5 ustawy o VAT: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_dostawa_art17 WHERE okres = ?",
+        "SELECT COUNT(*) FROM rejestr_vat_dostawa_art17 WHERE okres = ? AND anulowany_powod IS NULL",
     ),
     (
         "dokumenty wewnętrzne: w CSV rejestru ich nie ma, JPK zbiera je osobno",

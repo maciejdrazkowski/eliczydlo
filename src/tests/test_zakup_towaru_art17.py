@@ -23,8 +23,11 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import zakupy_zagraniczne
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.test_jpk_v7m import _zapisz_config
 
@@ -348,3 +351,136 @@ def test_cli_dostawa_art17_bez_oswiadczenia_to_odmowa(cfg, tmp_path, capsys):
     assert kod == 1
     assert "BŁĄD" in wydruk and "oświadczenie" in wydruk
     assert "Traceback" not in wydruk
+
+
+def _wycofaj(cfg, conn, faktura_id, *, data="2026-11-03", powod="błędna kwota netto"):
+    return uslugi_rejestr_vat.wycofaj_dostawe_art17(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=faktura_id, data_storna=data, powod=powod
+    )
+
+
+def test_wycofanie_dostawy_znakuje_wiersze_i_stornuje_koszt_w_kpir(cfg, conn):
+    wynik = _dodaj(cfg, conn)
+
+    komunikat = _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+
+    assert "Wycofano dostawę" in komunikat
+    znacznik = [("błędna kwota netto", "2026-11-03")]
+    assert _rzad(conn, "SELECT anulowany_powod, anulowano_data FROM rejestr_vat_dostawa_art17") == znacznik
+    assert _rzad(conn, "SELECT anulowany_powod, anulowano_data FROM rejestr_vat_zakup") == znacznik
+    # Pierwotny wpis koszt 10000,00 zostaje w KPiR, storno -10000,00 idzie w miesiącu wycofania:
+    # suma kosztu po obu wpisach to zero.
+    assert _rzad(conn, "SELECT kol15_pozostale_wydatki, zrodlo_typ FROM kpir_wpis ORDER BY id") == [
+        ("10000.00", "faktura_zakupu"),
+        ("-10000.00", "dowod_wewnetrzny"),
+    ]
+    assert _rzad(conn, "SELECT miesiac FROM kpir_wpis ORDER BY id") == [("2026-10",), ("2026-11",)]
+
+
+def test_wycofana_dostawa_nie_wchodzi_do_jpk(cfg, conn):
+    wynik = _dodaj(cfg, conn)
+    assert _wiersze_xml(_jpk(conn, cfg, "2026-10").xml_bytes, "SprzedazWiersz") != []
+
+    _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+
+    assert _wiersze_xml(_jpk(conn, cfg, "2026-10").xml_bytes, "SprzedazWiersz") == []
+    assert _wiersze_xml(_jpk(conn, cfg, "2026-10").xml_bytes, "ZakupWiersz") == []
+
+
+def test_ta_sama_faktura_po_wycofaniu_wchodzi_ponownie(cfg, conn):
+    wynik = _dodaj(cfg, conn)
+    _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+
+    ponownie = _dodaj(cfg, conn)
+
+    assert ponownie.faktura_zakupu_id != wynik.faktura_zakupu_id
+    assert _rzad(conn, "SELECT count(*) FROM rejestr_vat_dostawa_art17") == [(2,)]
+    assert _rzad(conn, "SELECT count(*) FROM rejestr_vat_dostawa_art17 WHERE anulowany_powod IS NULL") == [(1,)]
+
+
+def test_wycofanie_bez_powodu_to_odmowa_bez_zapisu(cfg, conn):
+    wynik = _dodaj(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="Podaj powód"):
+        _wycofaj(cfg, conn, wynik.faktura_zakupu_id, powod="   ")
+
+    assert _rzad(conn, "SELECT anulowany_powod FROM rejestr_vat_zakup") == [(None,)]
+    assert _rzad(conn, "SELECT count(*) FROM kpir_wpis") == [(1,)]
+
+
+def test_druga_proba_wycofania_tej_samej_dostawy_to_odmowa(cfg, conn):
+    wynik = _dodaj(cfg, conn)
+    _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+
+    with pytest.raises(NieprawidloweDaneError, match="już wycofana"):
+        _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+
+    assert _rzad(conn, "SELECT count(*) FROM kpir_wpis") == [(2,)]
+
+
+def test_wycofanie_przed_dniem_wystawienia_to_odmowa(cfg, conn):
+    wynik = _dodaj(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="przed wystawieniem"):
+        _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2026-09-30")
+
+    assert _rzad(conn, "SELECT anulowany_powod FROM faktura_zakupu") == [(None,)]
+
+
+def test_zamkniety_miesiac_kpir_to_odmowa_bez_zapisu(cfg, conn):
+    wynik = _dodaj(cfg, conn)
+    zamkniecie.zamknij_miesiac(conn, "2026-11")
+
+    with pytest.raises(NieprawidloweDaneError, match="zamknięty"):
+        _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2026-11-03")
+
+    assert _rzad(conn, "SELECT anulowany_powod FROM rejestr_vat_dostawa_art17") == [(None,)]
+    assert _rzad(conn, "SELECT count(*) FROM kpir_wpis") == [(1,)]
+
+
+def test_zlozony_jpk_nie_blokuje_wycofania_tylko_mowi_o_korekcie(cfg, conn):
+    wynik = _dodaj(cfg, conn)
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-11-20", status="przyjete", zrodlo="recznie",
+        okres="2026-10",
+    )
+
+    komunikat = _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+
+    assert "korektę ewidencji" in komunikat
+    assert _rzad(conn, "SELECT anulowany_powod FROM rejestr_vat_zakup") == [("błędna kwota netto",)]
+
+
+def test_cli_dostawa_art17_anuluj_stornuje_i_drukuje_komunikat(cfg, tmp_path, capsys):
+    sciezka_bazy = cfg.sciezka("baza_danych")
+    sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
+    baza = db.polacz(sciezka_bazy)
+    db.migruj(baza)
+    zasiej_zbieg_tytulow(baza)
+    oznacz_podmiot(baza)
+    kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    oznacz_profil_vat(baza)
+    baza.close()
+    konfig = ["--config", str(tmp_path / "config.toml")]
+    assert main(konfig + [
+        "kpir", "zaksieguj", "zakup-zagraniczny",
+        "--numer", "DE-0001", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2],
+        "--data-wystawienia", "2026-10-05", "--data-wykonania", "2026-10-05", "--data-zaplaty", "2026-10-20",
+        "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne",
+        "--towar-art17", "--stawka", "23", "--oswiadczenie-art17",
+    ]) == 0
+    capsys.readouterr()
+
+    kod = main(konfig + [
+        "rejestr-vat", "dostawa-art17-anuluj", "--id", "1", "--data", "2026-11-03", "--powod", "błędna kwota",
+    ])
+
+    wydruk = capsys.readouterr().out
+    assert kod == 0, wydruk
+    assert "Wycofano dostawę" in wydruk
+    baza = db.polacz(sciezka_bazy)
+    try:
+        assert _rzad(baza, "SELECT anulowany_powod FROM rejestr_vat_dostawa_art17") == [("błędna kwota",)]
+        assert _rzad(baza, "SELECT count(*) FROM kpir_wpis") == [(2,)]
+    finally:
+        baza.close()

@@ -38,7 +38,8 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
-from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.rejestr_vat import raport_kasy, towar_art17, wewnetrzny
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 
@@ -638,6 +639,87 @@ def anuluj_przemieszczenie(conn: sqlite3.Connection, *, kontekst: Kontekst, dowo
             ).fetchone()[0]
             jpk_zlozony = _jpk_zlozony_za_okres(conn, okres)
     return _komunikat_anulowania(f"Anulowano przemieszczenie {numer}.", jpk_zlozony)
+
+
+def wycofaj_dostawe_art17(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    data_storna: str,
+    powod: str,
+) -> str:
+    """Wycofuje dostawę towaru z art. 17 ust. 1 pkt 5 po zapisie, po id faktury zakupu. Dwa skutki w jednej
+    transakcji: oba wiersze rejestru VAT i faktura dostają znacznik anulowania (z powodem i datą), a KPiR
+    dostaje storno kosztu w miesiącu `data_storna`. Ta sama funkcja co `rejestr-vat dostawa-art17-anuluj`,
+    okno i strona.
+
+    Odmowy, bez zapisu: pusty powód, zła data, faktura, która nie jest dostawą z art. 17, dostawa już wycofana,
+    data przed wystawieniem faktury, zamknięty miesiąc storna w KPiR, faktura w ewidencji środków trwałych.
+    Złożony JPK za okres dostawy nie blokuje wycofania: tak jak przy anulowaniu przemieszczenia komunikat mówi,
+    że trzeba wysłać korektę ewidencji (art. 109 ust. 3e ustawy o VAT)."""
+    powod_tekst = (powod or "").strip()
+    if not powod_tekst:
+        raise NieprawidloweDaneError(
+            "Podaj powód wycofania dostawy: wpis trafi do rejestru VAT i do dziennika zdarzeń.",
+            kod="rejestr_vat.dostawa_art17_anulowanie",
+        )
+    try:
+        dzien = date.fromisoformat(data_storna.strip())
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Data wycofania {data_storna!r} nie ma postaci RRRR-MM-DD.",
+            kod="rejestr_vat.dostawa_art17_anulowanie",
+        ) from None
+    okres_storna = okres_miesieczny(dzien)
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            wiersz = conn.execute(
+                "SELECT numer_faktury, data_wystawienia, data_obowiazku, art17_dostawa, anulowano_data "
+                "FROM faktura_zakupu WHERE id = ?",
+                (faktura_zakupu_id,),
+            ).fetchone()
+            if wiersz is None or wiersz[3] != 1:
+                raise NieprawidloweDaneError(
+                    f"Faktura zakupu id={faktura_zakupu_id} nie jest dostawą z art. 17 ust. 1 pkt 5. Nic nie wycofano.",
+                    kod="rejestr_vat.dostawa_art17_anulowanie",
+                )
+            numer, wystawiona, obowiazek, _, anulowano = wiersz
+            if anulowano is not None:
+                raise NieprawidloweDaneError(
+                    f"Dostawa z faktury {numer} jest już wycofana (od {anulowano}). Nic nie wycofano.",
+                    kod="rejestr_vat.dostawa_art17_anulowanie",
+                )
+            if dzien < date.fromisoformat(wystawiona):
+                raise NieprawidloweDaneError(
+                    f"Data wycofania {dzien.isoformat()} jest przed wystawieniem faktury {numer} ({wystawiona}). "
+                    "Nic nie wycofano.",
+                    kod="rejestr_vat.dostawa_art17_anulowanie",
+                )
+            if czy_miesiac_zamkniety(cfg, conn, okres_storna):
+                raise NieprawidloweDaneError(
+                    f"Miesiąc {okres_storna} w KPiR jest zamknięty, więc storno kosztu nie może się w nim wpisać. "
+                    "Wpisz wycofanie z daty w otwartym miesiącu. Nic nie wycofano.",
+                    kod="kpir.miesiac_zamkniety",
+                )
+            if conn.execute(
+                "SELECT 1 FROM srodek_trwaly WHERE faktura_zakupu_id = ? LIMIT 1", (faktura_zakupu_id,)
+            ).fetchone():
+                raise NieprawidloweDaneError(
+                    f"Faktura {numer} jest w ewidencji środków trwałych, a program nie stornuje odpisów "
+                    "amortyzacyjnych. Nic nie wycofano.",
+                    kod="rejestr_vat.dostawa_art17_anulowanie",
+                )
+            kpir_model.zaksieguj_storno_zakupu(conn, faktura_zakupu_id=faktura_zakupu_id, data_zdarzenia=dzien)
+            towar_art17.anuluj_dostawe(conn, faktura_zakupu_id=faktura_zakupu_id, powod=powod_tekst, data=dzien)
+            okres_vat = obowiazek[:7]
+            jpk_zlozony = _jpk_zlozony_za_okres(conn, okres_vat)
+    return _komunikat_anulowania(
+        f"Wycofano dostawę z faktury {numer}: wiersze rejestru VAT za {okres_vat} oznaczone, "
+        f"storno kosztu w KPiR w {okres_storna}.",
+        jpk_zlozony,
+    )
 
 
 def zapisz_dowod_przemieszczenia(

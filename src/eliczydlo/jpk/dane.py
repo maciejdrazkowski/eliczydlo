@@ -800,7 +800,7 @@ def zbierz(
     # Dostawa towarów, dla której podatnikiem jest nabywca (art. 17 ust. 1 pkt 5 ustawy o VAT):
     # strona sprzedażowa to K_31/K_32 (P_31/P_32). Zakupowa jest w `rejestr_vat_zakup` jak każdy zakup.
     wiersze_art17 = conn.execute(
-        "SELECT * FROM rejestr_vat_dostawa_art17 WHERE okres = ? ORDER BY faktura_zakupu_id",
+        "SELECT * FROM rejestr_vat_dostawa_art17 WHERE okres = ? AND anulowany_powod IS NULL ORDER BY faktura_zakupu_id",
         (okres,),
     ).fetchall()
     for w in wiersze_art17:
@@ -985,7 +985,7 @@ def zbierz(
     wiersze_zakup = conn.execute(
         "SELECT r.*, f.netto AS f_netto, f.vat AS f_vat, f.waluta AS f_waluta FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
-        "WHERE ((r.okres = ? AND r.prawo_do_odliczenia != 'brak') OR r.faktura_zakupu_id IN "
+        "WHERE r.anulowany_powod IS NULL AND ((r.okres = ? AND r.prawo_do_odliczenia != 'brak') OR r.faktura_zakupu_id IN "
         "(SELECT value FROM json_each(?))) AND r.kasowa = 0 "
         "ORDER BY r.faktura_zakupu_id",
         (okres, json.dumps(sorted(korekty.dopisane))),
