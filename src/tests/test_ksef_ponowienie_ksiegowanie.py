@@ -127,6 +127,9 @@ def _dane(numer: str) -> DaneFaktury:
         sprzedawca=Podmiot(nip="1122003017", nazwa="kowalski.example", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"),
         nabywca=Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
         tryb_vat="zwolniony_113",
+        # FA(3) wymaga odpowiedzi na JST i GV przy każdej fakturze: brak odpowiedzi to odmowa, nie domyślne nie.
+        jst=False,
+        gv=False,
         pozycje=(PozycjaFaktury(nazwa="Usługa", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("500.00"), stawka_vat="zw"),),
     )
 
@@ -256,6 +259,8 @@ def test_spolka_po_ponowieniu_dekretacja_zasila_dekret_i_vat_bez_kpir(spolka, mo
             sprzedawca=Podmiot(nip="1122003017", nazwa="Testowa sp. z o.o.", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"),
             nabywca=Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
             tryb_vat="zwolniony_113",
+            jst=False,
+            gv=False,
             pozycje=(PozycjaFaktury(nazwa="Usługa", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("500.00"), stawka_vat="zw"),),
         )
 
