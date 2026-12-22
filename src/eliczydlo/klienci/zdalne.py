@@ -260,6 +260,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "opis_dane_pit36",
         "pola_danych_pit36",
         "pola_podpisu_i_tekstow",
+        "tekst_niezgodnosci_ciaglosci",
         "pobierz_straty_na_rok",
         "wskazowka_strat",
         "przypadki_podwyzszenia_stawki",
@@ -282,6 +283,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
         "podglad_upo_wysylki",
+        # Próba wysyłki leży w bazie serwera; w kopii okna mogłoby jej jeszcze nie być.
+        "otwarte_proby_wysylki_jpk",
     }
 )
 
@@ -319,6 +322,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_przeksztalcenia",
     "zapisz_spis_przeksztalcenia",
     "zaplac_podstawe_estonski",
+    "cofnij_wplate_estonski",
     "zloz_zawiadomienie_estonski",
     "dodaj_nieobecnosc_listy_plac",
     "dodaj_nieobecnosc_zus_rsa",
@@ -498,6 +502,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_okres_wspolnika",
     "zamknij_okres_wspolnika",
     "ustaw_tytul_skladek_wspolnika",
+    "ustaw_chorobowa_wspolnika",
     "zapisz_podstawe_etatu",
     "zapisz_wniosek_pit11",
     "zapisz_pit4r",

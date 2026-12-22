@@ -939,7 +939,16 @@ def wczytaj(
         sciezka = root / "config.toml"
 
     with sciezka.open("rb") as f:
-        dane = tomllib.load(f)
+        try:
+            dane = tomllib.load(f)
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+            # Błąd składni w pliku, który użytkownik sam edytował (cudzysłów, brakujący
+            # nawias): to odmowa z komunikatem o pliku, nie nieoczekiwany wyjątek.
+            raise KonfiguracjaError(
+                f"Nie da się odczytać {sciezka}: plik nie jest poprawnym TOML ({exc}). "
+                "Popraw go w tym miejscu i uruchom program ponownie.",
+                kod="konfiguracja.zly_toml",
+            ) from exc
     return Konfiguracja(katalog_glowny=root, dane_surowe=dane, sciezka_config=sciezka)
 
 

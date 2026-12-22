@@ -27,6 +27,7 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.screens.kontrahenci import _POL_SPRAWDZ, EkranKontrahenci
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 NIP_A = "1111111111"
@@ -69,7 +70,7 @@ def okno_z_powloka(qtbot) -> QWidget:
 
 @pytest.fixture
 def ekran(qtbot, cfg, watek, okno_z_powloka) -> EkranKontrahenci:
-    e = EkranKontrahenci(cfg, watek, parent=okno_z_powloka)
+    e = EkranKontrahenci(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"), parent=okno_z_powloka)
     qtbot.addWidget(e)
     return e
 

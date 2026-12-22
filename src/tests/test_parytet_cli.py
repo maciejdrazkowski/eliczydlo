@@ -71,7 +71,14 @@ _HISTORIA = (
     "przeglądarka dziennika zdarzeń (ekran Historia); dziennik czyta się z "
     "`dane/eksport/dziennik-zdarzen.jsonl` albo z bazy"
 )
+_POLA_FORMULARZA = (
+    "zapisane wartości podstawiane do formularza, żeby ponowny zapis nie skasował pól pustych na ekranie; "
+    "tylko odczyt, CLI nie ma formularza"
+)
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.ksiegi", "pola_podpisu"): _POLA_FORMULARZA,
+    ("eliczydlo.uslugi.ksiegi", "pola_tekstow"): _POLA_FORMULARZA,
+    ("eliczydlo.uslugi.podatki", "pola_danych_pit36"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.place", "plik_pit11"): (
         "wskazanie wystawionego pliku PIT-11 do pobrania przez okno zdalne i stronę; tylko odczyt. "
         "CLI `place pit11 --katalog` zapisuje plik tam, gdzie wskaże użytkownik, więc nie ma czego pobierać."
@@ -95,6 +102,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "odczyt zwrotu nadwyżki zapisanego w deklaracji kwartalnej (SELECT); potwierdzenie wysyłki w oknie "
         "pokazuje z niego P_54 tak jak plik. Zwrot zapisuje `jpk v7k` przy generowaniu, a wysyłka czyta ten "
         "sam zapis w `wyslij_v7k_i_zapisz`"
+    ),
+    ("eliczydlo.uslugi.jpk", "otwarte_proby_wysylki"): (
+        "odczyt nierozstrzygniętych prób wysyłki za okres (SELECT); okno czyta go przy pokazaniu okresu i po "
+        "błędzie wysyłki, żeby nie zgadywać z typu wyjątku. CLI `jpk wyslij` odmawia tej samej próby "
+        "(`jpk.nierozstrzygnieta_wysylka`) i podaje jej id"
     ),
     ("eliczydlo.uslugi.kpir", "wymagaj_ksiege_podatkowej"): (
         "brama tylko do odczytu: `pobierz_wiersze_ksiegi` odmawia spółce, zamiast dać pustą listę, "
