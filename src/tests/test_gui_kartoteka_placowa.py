@@ -751,21 +751,64 @@ def test_zestawienie_zfss_z_okna_pokazuje_odpis(qtbot, watek_z_umowa, monkeypatc
     qtbot.waitUntil(lambda: any("2943.23 zł" in k for k in komunikaty), timeout=5000)
 
 
+def _zestawienie_pfron_w_oknie(monkeypatch, *, wylaczone: str, z_orzeczeniem: str) -> None:
+    """Okno PFRON z wpisanymi polami i „Ok”: `exec` zastępuje klik, a `wylaczone()` i `z_orzeczeniem()`
+    zostają prawdziwe, więc usługa dostaje dokładnie to, co wpisano."""
+
+    def wypelnij_i_zatwierdz(self):
+        self._okres.setText("2026-12")
+        self._wylaczone.setText(wylaczone)
+        self._z_orzeczeniem.setText(z_orzeczeniem)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._PfronZestawienieDialog, "exec", wypelnij_i_zatwierdz)
+
+
 def test_zestawienie_pfron_z_okna_przekazuje_wylaczone_etaty(qtbot, watek_z_umowa, monkeypatch):
-    """Okno PFRON ma dwa pola: miesiąc i etaty osób wyłączonych (art. 21 ust. 5). Jedna osoba to brak obowiązku
-    (art. 21 ust. 1), pisany przez tę samą usługę co w CLI i na stronie."""
+    """Kartoteka ma jeden etat (umowa 1/1), a okno podaje 2 etaty wyłączonych. Usługa odmawia, bo wyłączonych
+    nie może być więcej niż stan 1. Gdyby okno zgubiło pole albo podało 0, odmowy by nie było."""
     cfg, watek, _sciezka_bazy = watek_z_umowa
     ekran = EkranKartotekaPlacowa(cfg, watek)
     qtbot.addWidget(ekran)
     _czekaj_na_odczyt(qtbot, ekran)
+    _zestawienie_pfron_w_oknie(monkeypatch, wylaczone="2", z_orzeczeniem="")
+    odmowy: list[BaseException] = []
+    monkeypatch.setattr(
+        modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek)
+    )
 
-    def wypelnij_i_zatwierdz(self):
-        self._okres.setText("2026-12")
-        self._wylaczone.setText("0")
-        return QDialog.DialogCode.Accepted
+    ekran._zestawienie_pfron()
+    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
 
+    assert "więcej niż stan" in str(odmowy[0]) and "(podano 2)" in str(odmowy[0])
+
+
+def test_zestawienie_pfron_z_orzeczeniem_wieksze_od_wylaczonych_to_odmowa(qtbot, watek_z_umowa, monkeypatch):
+    """Pole „z orzeczeniem” idzie do usługi osobno: przy zero wyłączonych wpisane 1 to odmowa z liczbą 0."""
+    cfg, watek, _sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _zestawienie_pfron_w_oknie(monkeypatch, wylaczone="0", z_orzeczeniem="1")
+    odmowy: list[BaseException] = []
+    monkeypatch.setattr(
+        modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek)
+    )
+
+    ekran._zestawienie_pfron()
+    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+
+    assert "więcej niż wyłączonych 0" in str(odmowy[0]) and "(podano 1)" in str(odmowy[0])
+
+
+def test_zestawienie_pfron_bez_wylaczen_z_okna_pokazuje_brak_obowiazku(qtbot, watek_z_umowa, monkeypatch):
+    """Przy jednym etacie i zerach w obu polach wpłaty nie ma: zestawienie mówi „Brak obowiązku wpłaty”."""
+    cfg, watek, _sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _zestawienie_pfron_w_oknie(monkeypatch, wylaczone="0", z_orzeczeniem="0")
     komunikaty: list[str] = []
-    monkeypatch.setattr(modul_ekranu._PfronZestawienieDialog, "exec", wypelnij_i_zatwierdz)
     monkeypatch.setattr(
         modul_ekranu.QMessageBox,
         "information",
