@@ -17,6 +17,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Odmowa zwolnienia z art. 21 ust. 1 pkt 152–154 przy powołaniu członka zarządu cytuje przepis bez dzieła, bo przepis go nie wymienia. Obliczenie zwolnienia już pomijało dzieło i powołanie, więc wynik się nie zmienia.
 - Strona Podatki: usunięcie okresu wspólnika pyta o potwierdzenie, tak jak okno. Dotychczas strona usuwała okres jednym kliknięciem.
 - Strona CIT: zaliczka zapisana przed podziałem okresów pokazuje pusty wybór „wybierz okres”, jak okno. Dotychczas przeglądarka sama wybierała pierwszy okres.
+- Zapłata rozdzielona na kilka faktur zakupu: domknięcie zapisuje powiązanie każdej faktury z wpłatą. Po `ksiegi rozrachunki cofnij` ponowne domknięcie rozlicza tę samą wpłatę zamiast księgować ją drugi raz. `bank cofnij-rozdzial-zakupu` odmawia przy czynnym dekrecie wpłaty (najpierw storno), a po stornie przechodzi.
+- Zapłata rozdzielona na faktury zakupu: rozliczenie jednej faktury nie ukrywa drugiej. Ponowne domknięcie rozlicza tylko fakturę, która została bez rozliczenia.
+- Rozdzielona zapłata zakupu nie może być jednocześnie zwrotem nadpłaty zaliczki: ruch zaliczki z wyciągu odmawia pozycji rozdzielonej na faktury zakupu, przed zapisem.
+- Propozycje wpisów z reguł nie pokazują pozycji rozdzielonej na faktury zakupu, więc ich przyjęcie nie kończy się odmową rozdziału.
+- Automat nie pyta o MPP przy fakturze, której P_18A nie da się odczytać, gdy brutto w złotych nie przekracza 15 000 zł. Przy nieznanym kursie program dalej pyta.
 - Rozrachunki w oknie dziennika: lista z rozliczeniami otwiera się w przewijanym oknie, więc zapisy do rozliczenia z jej dołu są widoczne i można przepisać ich id. Wcześniej okienko komunikatu obcinało listę za wysokością ekranu.
 - Podział wyniku finansowego: drugi podział z datą wcześniejszą niż poprzedni odmawia przed dekretem. Wcześniej zdejmował ten sam wynik z konta 860 drugi raz.
 - Korekta zaliczki od dostawcy (KOR_ZAL): komunikat podaje id dowodu tej faktury z rejestru dokumentów. Wcześniej odsyłał do listy dokumentów leżących, która tego dokumentu nie pokazuje.
