@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal, get_args
@@ -565,20 +565,6 @@ def podsumuj_rozliczenie(
     return _sumy_z_stawek(per_stawka)
 
 
-def podsumuj_roznice_rozliczenia(po: Sumy, przed: Sumy) -> Sumy:
-    """Sumy KOR_ROZ: różnica sum faktury rozliczeniowej po i przed korektą, per stawka.
-    Zaliczki się nie zmieniają, więc różnica wynika wyłącznie z zamówienia. Stawka bez
-    zmiany nie trafia do sum."""
-    per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]] = {}
-    for stawka in sorted(set(po.per_stawka) | set(przed.per_stawka)):
-        n1, v1, b1 = po.per_stawka.get(stawka, _ZERO3)
-        n0, v0, b0 = przed.per_stawka.get(stawka, _ZERO3)
-        roznica = (n1 - n0, v1 - v0, b1 - b0)
-        if any(roznica):
-            per_stawka[stawka] = roznica
-    return _sumy_z_stawek(per_stawka)
-
-
 def podsumuj_korekte_zaliczki(po: DaneZaliczki, przed: DaneZaliczki) -> Sumy:
     """Sumy korekty zaliczki (KOR_ZAL): różnica sum zaliczki po i przed korektą. Każda strona
     liczy K_P ze wzoru na już zaokrąglonych kwotach, więc P_13 + P_14 = P_15 dokładnie, a VAT po
@@ -688,6 +674,9 @@ class DaneKorekty:
     rodzaj_korygowanej: RodzajKorygowanej = "VAT"
     #: KOR_ZAL: stan zaliczki PRZED korektą (`P_15ZK` i podatek z wzoru). Inne korekty: None.
     zaliczka_przed: DaneZaliczki | None = None
+    #: KOR_ROZ: kwota pozostała do zapłaty przed korektą, czyli brutto całej faktury rozliczeniowej (`P_15ZK`).
+    #: Korekta niesie tylko zmienione wiersze, więc kwotę bierze wołający z dokumentu korygowanego. Inne korekty: None.
+    kwota_przed: Decimal | None = None
 
     def __post_init__(self) -> None:
         if not self.przyczyna.strip():
@@ -699,6 +688,10 @@ class DaneKorekty:
         if (self.rodzaj_korygowanej == "ZAL") != (self.zaliczka_przed is not None):
             raise ValueError(
                 "Korekta zaliczki (KOR_ZAL) niesie stan zaliczki przed korektą, a inna korekta nie."
+            )
+        if (self.rodzaj_korygowanej == "ROZ") != (self.kwota_przed is not None):
+            raise ValueError(
+                "Korekta rozliczenia (KOR_ROZ) niesie kwotę pozostałą przed korektą, a inna korekta nie."
             )
 
 
@@ -847,6 +840,10 @@ class DaneFaktury:
     #: `STAWKI_RAPORTU_KASY` (23, 8, 5 %), w `zwolniony_113` zw. Odmowę wydaje `sprawdz_fakture_do_paragonu`
     #: przy przygotowaniu formularza, nie tutaj, bo stara faktura z bazy też ma się odtworzyć.
     faktura_do_paragonu: bool = False
+    #: Sumy zapisane w XML dokumentu wystawionego przed migracją 0433 (`faktura_sprzedazy.regula_sum = 1`). Kwoty
+    #: stawek i P_15 czyta się z dokumentu, a nie liczy na nowo, bo bieżąca reguła dałaby inne kwoty (ROZ
+    #: proporcją brutto, OSS bez podatku państwa w P_15). `None` dla dokumentu wystawionego bieżącą regułą.
+    sumy_zapisane: Sumy | None = None
 
     def __post_init__(self) -> None:
         if not self.pozycje:
@@ -889,15 +886,10 @@ class DaneFaktury:
                     "Faktura rozliczeniowa z pozycją z załącznika nr 15 wymaga obsługi MPP, "
                     "której program jeszcze nie prowadzi."
                 )
-            # Odmowa (zaliczki przekraczają zamówienie, nic nie zostaje) pada tu,
-            # a nie przy pierwszym odczycie sum. Dla KOR_ROZ liczy się stan PO korekcie.
-            if kor_roz:
-                podsumuj_rozliczenie(
-                    tuple(p for p in self.pozycje if not p.stan_przed),
-                    self.rozliczone_zaliczki,
-                    self.data_sprzedazy,
-                )
-            else:
+            # Odmowa (zaliczki przekraczają zamówienie, nic nie zostaje) pada przy budowie treści ROZ, a nie przy
+            # pierwszym odczycie sum. KOR_ROZ niesie tylko zmienione wiersze, więc jej sumy są różnicą wierszy, a stan
+            # po korekcie na pełnym zamówieniu sprawdza `faktury.korekta`. Dokument z zapisanymi sumami nie liczy się od nowa.
+            if not kor_roz and self.sumy_zapisane is None:
                 _ = self._sumy
         if self.zaliczka is not None:
             if self.korekta is not None and self.korekta.rodzaj_korygowanej != "ZAL":
@@ -938,13 +930,6 @@ class DaneFaktury:
                 "Faktura korygująca musi mieć co najmniej jeden wiersz stanu przed korektą."
             )
         sprawdz_tryb_stawek(self.tryb_vat, [p.stawka_vat for p in self.pozycje])
-
-    def _pozycje_kor_roz(self) -> tuple[tuple["PozycjaFaktury", ...], tuple["PozycjaFaktury", ...]]:
-        """KOR_ROZ: pozycje PO korekcie (bez wierszy stan_przed) i PRZED korektą (wiersze
-        stan_przed, bez znacznika). Każda pozycja zamówienia ma oba wiersze."""
-        po = tuple(p for p in self.pozycje if not p.stan_przed)
-        przed = tuple(replace(p, stan_przed=False) for p in self.pozycje if p.stan_przed)
-        return po, przed
 
     @property
     def czy_wdt(self) -> bool:
@@ -1221,16 +1206,17 @@ class DaneFaktury:
         liczące sumy i regułę MPP, żeby ścieżka `wystaw`/`fa3` (poniższe
         właściwości) i szew „przygotuj / wyślij" w GUI nie miały dwóch
         niezależnych implementacji tej samej arytmetyki."""
+        if self.sumy_zapisane is not None:
+            return self.sumy_zapisane
         if self.korekta is not None and self.korekta.rodzaj_korygowanej == "ZAL":
             assert self.zaliczka is not None and self.korekta.zaliczka_przed is not None
             return podsumuj_korekte_zaliczki(self.zaliczka, self.korekta.zaliczka_przed)
         if self.rozliczone_zaliczki:
             if self.korekta is not None:
-                # KOR_ROZ: zaliczki są takie same przed i po, więc sumy to różnica dwóch rozliczeń.
-                po, przed = self._pozycje_kor_roz()
-                return podsumuj_roznice_rozliczenia(
-                    podsumuj_rozliczenie(po, self.rozliczone_zaliczki, self.data_sprzedazy),
-                    podsumuj_rozliczenie(przed, self.rozliczone_zaliczki, self.data_sprzedazy),
+                # KOR_ROZ: zaliczki są te same przed i po, więc ich różnica to zero. Sumy to różnica zmienionych
+                # wierszy (po minus przed, `stan_przed`), bez przeliczania zaliczek, które zmieniają tylko część wierszy.
+                return podsumuj_pozycje(
+                    self.pozycje, self.data_sprzedazy, nabywca_podatnik=self.nabywca.czy_podatnik
                 )
             return podsumuj_rozliczenie(self.pozycje, self.rozliczone_zaliczki, self.data_sprzedazy)
         if self.zaliczka is not None:
@@ -1298,8 +1284,8 @@ class DaneFaktury:
             assert self.korekta.zaliczka_przed is not None
             return self.korekta.zaliczka_przed.kwota_zaplaty
         if self.korekta.rodzaj_korygowanej == "ROZ":
-            _po, przed = self._pozycje_kor_roz()
-            return podsumuj_rozliczenie(przed, self.rozliczone_zaliczki, self.data_sprzedazy).brutto
+            assert self.korekta.kwota_przed is not None
+            return self.korekta.kwota_przed
         return None
 
     def sumy_per_stawka(self) -> dict[str, tuple[Decimal, Decimal]]:
