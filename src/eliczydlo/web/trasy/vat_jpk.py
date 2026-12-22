@@ -10,8 +10,9 @@ WYSYŁKA: gdy VAT w okresie nie dotyczy firmy (profil zwolniony albo
 niezarejestrowany), wysyłka JPK jej nie dotyczy. Strona pokazuje to wprost,
 jednym tekstem z `podatki.profil.TEKST_VAT_NIE_DOTYCZY` (ten sam co okno), bez formularza;
 trasa wysyłki istnieje wyłącznie jako zlecenie do kolejki workera
-(`jpk_wyslij_v7m`, sieć nie wychodzi z procesu strony) i odmawia (409), dopóki
-status VAT nie jest „czynny”. Wysyłka jest NIEODWRACALNA: pisemne
+(`jpk_wyslij_v7m`, sieć nie wychodzi z procesu strony) i odmawia (409), gdy za
+wybrany okres metoda nie jest miesięczna albo VAT nie dotyczy okresu (dzisiejszy status
+VAT nie decyduje). Wysyłka jest NIEODWRACALNA: pisemne
 potwierdzenie `WYSLIJ JPK RRRR-MM` i jednorazowy token (`UNIQUE` w kolejce).
 Dopóki nie ma decyzji VAT-R, żaden test nie wysyła niczego; test sprawdza
 wyłącznie wiersz zlecenia w kolejce.
