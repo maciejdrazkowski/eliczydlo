@@ -3183,7 +3183,7 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, "podatki rachunek-vat obnizenie-usun"),
                 obnizenie_id=args.id,
             )
-            print(f"Usunięto wpis obniżenia nr {args.id}. Plik JPK_V7M za ten okres trzeba wygenerować ponownie.")
+            print(f"Usunięto wpis obniżenia nr {args.id}. Plik JPK z P_67 za ten okres trzeba wygenerować ponownie.")
             return 0
         print("Podaj polecenie: wniosek-dodaj, wniosek-postanowienie, wniosek-lista, obnizenie-dodaj, obnizenie-usun albo obnizenie-lista.")
         return 1

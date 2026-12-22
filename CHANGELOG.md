@@ -5,6 +5,12 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Zaległości CIT: zaliczka dzieli się na transze z terminem każdego miesiąca, a odsetki liczą się od terminu każdej transzy, nie od pierwszego zaległego miesiąca. Wpłaty zdejmują najstarsze transze. Odnotowanie CIT-8 nie zdejmuje zaległości: odsetki liczą się do złożenia CIT-8, a bez złożenia do końca jego terminu.
+- Zaległości PIT: po złożonym zeznaniu z niższym podatkiem niż suma zaliczek (np. po IKZE) lista żąda najwyżej podatku z zeznania, a zapłacone zeznanie zamyka zaległość. Gdy program nie zna podatku z zeznania, mówi o tym.
+- Zaległości PIT: spóźniona wpłata zaliczki zdejmuje najstarszą transzę, a nowy miesiąc ma własny termin i własne odsetki.
+- Zaległości: zawieszenie za miesiąc nie zdejmuje z listy DRA płatnika z osobami zgłoszonymi ani zaliczki za kwartał, w którym inny miesiąc nie był zawieszony.
+- Zaległości: zaliczka ryczałtu za kwartał z wpłatami kwartalnymi jest na liście po terminie, także za kwartał zakończenia działalności. Po końcu działalności lista nie żąda DRA właściciela za miesiąc, w którym nie ma składek.
+- Zaległości: zdanie o zaległej zaliczce PIT pisze „minął”, nie „minał”.
 - Ordynacja: korzyść w MDR-3 nie przyjmuje już NaN ani Infinity (odmowa przed zapisem). Zmiana interpretacji datowana przed jej wydaniem jest odmawiana, a doręczenie po zmianie odmawia z komunikatem zamiast błędu bazy.
 - IOSS: usunięcie wpisu zestawienia zostawia ślad w dzienniku z pełnymi danymi wpisu. Komunikat usunięcia i wydruk zestawienia mówią, że korektę sprzedaży już zgłoszonej wpisuje się ręcznie w deklaracji za bieżący miesiąc (art. 138g ust. 5 ustawy o VAT).
 - KPiR: komunikat o braku źródła proporcji zakupu wskazuje funkcję `uzupelnij_podstawe_czesciowego` i komendę `korekty-vat zrodlo uzupelnij --faktura-zakup ID --podstawa ŹRÓDŁO` z numerem tej faktury.
@@ -45,6 +51,14 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - CIT, ulga na złe długi na stronie: jest pole dnia złożenia zeznania, potrzebne przy korekcie odwrotnej. Zła data odmawia przed zapisem i nie zużywa tokenu.
 - Lista płac na stronie: pole „Podstawa przejęta od płatnika” nie jest wymagane w przeglądarce, więc zwykła choroba zapisuje się z pustym polem. Wymagana jest tylko przy kontynuacji.
 - Lista płac na stronie: potwierdzenia z numerem listy, kwotą albo podziałem dni zostają na ekranie z odsyłaczem „Odśwież widok”. Przeładowanie gubiło uwagi z zapisu, np. zerowe wpłaty PPK.
+- Wysyłka JPK_V7K na stronie: formularz z danymi autoryzującymi dostaje tylko osoba fizyczna, jak V7M. Spółka czynna dostaje zdanie o podpisie zamiast formularza, którego zlecenie zawsze padałoby w kolejce.
+- Usunięcie wpisu obniżenia (art. 108d) podaje ten sam komunikat na stronie, w oknie i w CLI: plik JPK z P_67 za ten okres trzeba wygenerować ponownie.
+- Formularz ulgi składkowej i dobrowolnej chorobowej wspólnika zaczyna od pustej pozycji, więc nie wysyła pierwszej opcji przez pomyłkę.
+- SME na stronie i w oknie: profil pokazuje każde państwo z datą końca zwolnienia i datę dezaktywacji numeru EX. Komunikat rezygnacji podaje ostatni dzień zwolnienia każdego rezygnującego państwa, tak jak `sme pokaz` w CLI. Wcześniej rezygnacja z jednego państwa nie mówiła, do kiedy zwolnienie w nim trwa.
+- Wydruk PIT-28 na stronie po zapisie zeznania XML pokazuje pozycje 232 do 238 (ryczałt należny, zaliczki zapłacone, do zapłaty, nadpłata), tak jak CLI i okno. Plik pobiera się osobnym przyciskiem. Wcześniej strona oddawała sam plik, bez kwoty do zapłaty.
+- Wspólnicy spółki cywilnej na stronie: miesiąc w złym formacie (np. `01-2027`) pokazuje komunikat zamiast błędu 500. Formularz poprawki zapisuje wspólnika, którego dane są na ekranie; zmiana wspólnika idzie tylko przez „Pokaż dane wspólnika”.
+- Harmonogram K_44 na stronie: nieznany albo niejednoznaczny numer faktury zakupu pokazuje treść odmowy (z listą pasujących faktur), zamiast błędu 500.
+- Ekran okresu JPK_V7M i podgląd JPK_V7K, także w oknie i w `jpk podglad`: wiersz deklaracji, którego plik zniknął z dysku, daje odmowę z poleceniem ponownej generacji zamiast błędu 500 albo wyjątku w konsoli. Reszta ekranu działa.
 - Lista „Do zapłaty” liczy zapłaty w walucie faktury. Zapłata bez kwoty w tej walucie (rachunek w innej walucie bez wiersza różnicy kursowej, gotówka za fakturę walutową) nie oznacza faktury jako zapłaconej: lista mówi, że tego nie ustalono, i nie podaje tytułu przelewu ani komunikatu MPP. Komunikat kosztu liczy zapłaty faktury walutowej w złotych po kursie NBP faktury, a zapłaty, której kwoty nie zna (rachunek bez waluty w kartotece, trzecia waluta, przelew w złotych bez wiersza różnicy kursowej), nie wlicza i mówi dlaczego. Brutto na liście ma walutę faktury.
 - Kafel „Biała lista VAT” liczy te same faktury co lista do sprawdzenia: bez faktur z zagranicznym numerem VAT i bez VAT RR.
 - Dostawa towaru z art. 17 zapisana w rejestrze: program nie anuluje jej ani nie koryguje na minus. Odmowa przy ujemnym netto mówi wprost, że korektę rejestru VAT i kosztu KPiR wykonuje się ręcznie, a opis w README podaje, czego program nie zrobi.
