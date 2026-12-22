@@ -863,10 +863,13 @@ class EkranProfilePodatkowe(QWidget):
         elif id_polecenia == _POL_PRZYCHOD:
             self._ustaw_zajety(False)
             assert wynik is not None
+            # Ten sam tekst co `maly-podatnik przychod zapisz` w CLI: do limitu wchodzi większa z kwot.
+            kwota = format(wynik, "f").replace(".", ",")
             QMessageBox.information(
                 self,
                 "Przychód małego podatnika",
-                f"Zapisano przychód wraz z należnym VAT: {wynik} zł. Limit liczy się z tej kwoty, gdy program nie zna przychodu z ewidencji.",
+                f"Zapisano przychód wraz z należnym VAT: {kwota} zł (przy zwolnieniu z VAT bez VAT). "
+                "Do limitu małego podatnika liczy się większa z kwot: ta i ewidencja.",
             )
         elif id_polecenia == _POL_PRZYCHOD_ODCZYT:
             self._ustaw_zajety(False)

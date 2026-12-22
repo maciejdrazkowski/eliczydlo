@@ -95,6 +95,25 @@ def test_okno_zapisuje_przychod_malego_przez_watek_z_cfg(qtbot, tmp_path, watek_
     assert tuple(wiersz) == (2025, "5000000.00")
 
 
+def test_okno_po_zapisie_przychodu_mowi_to_samo_co_cli(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    # Zapis przez okno pokazuje ten sam tekst co `maly-podatnik przychod zapisz`: kwota z przecinkiem i zdanie, że do
+    # limitu wchodzi większa z kwot (ewidencja albo wpis).
+    ekran = _ekran(qtbot, watek_gotowy, pomost_zadan)
+    pokazane: list[str] = []
+
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getInt", lambda *a, **k: (2025, True))
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getText", lambda *a, **k: ("5000000,00", True))
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: pokazane.append(a[2]))
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_PRZYCHOD, timeout=5000):
+        ekran._zapisz_przychod()
+
+    assert pokazane == [
+        "Zapisano przychód wraz z należnym VAT: 5000000,00 zł (przy zwolnieniu z VAT bez VAT). "
+        "Do limitu małego podatnika liczy się większa z kwot: ta i ewidencja."
+    ]
+
+
 def test_okno_potwierdza_i_cofa_zerowa_sprzedaz_przez_watek(
     qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
 ):
