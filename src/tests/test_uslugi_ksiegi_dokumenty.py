@@ -3784,6 +3784,57 @@ def test_reczne_rozliczenie_wplaty_rozdzielonej_ksieguje_tylko_reszte(
     assert ksiegi_rozrachunki.pozycje_wyciagu_bez_rozliczenia(conn) == []
 
 
+def test_przydzial_zmieniony_po_zaksiegowaniu_odmawia_bez_nowego_dekretu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Wpłata 1000,00 zł rozdzielona przydziałem 1000,00 zł na fakturę 1230,00 zł (brutto),
+    więc na fakturze zostaje 230,00 zł. Pierwsze domknięcie księguje 1000,00 zł (dekret wpłaty), a rozrachunek ma
+    jeszcze 230,00 zł. Przydział zmieniony po zaksięgowaniu na 800,00 zł to już inna kwota niż ta, którą dekret
+    zdjął. Domknięcie odmawia w gałęzi „innej kwoty”: pozycja w `pominiete` z poleceniem storna tego dekretu, zero
+    nowych dekretów, saldo konta 130 bez zmian. Pozycję wstawiam bez `faktura_sprzedazy_id`, bo rozdzielona
+    wpłata ma przydział w `wyciag_pozycja_przypisanie`.
+    """
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+    )
+    cur = conn.execute(
+        """
+        INSERT INTO wyciag_pozycja (
+            rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
+            typ_zrodla, hash_pozycji, pewnosc_dopasowania
+        ) VALUES ('PL61109010140000071219812874', ?, '1000.00', 'Zapłata FV/2027/1',
+                  'wyciag.mt940', 'mt940', 'hash-przydzial-e2', 'pewne')
+        """,
+        (_ZAPLATA.isoformat(),),
+    )
+    pozycja_id = int(cur.lastrowid or 0)
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, ?, 100000)",
+        (pozycja_id, faktura_id),
+    )
+    conn.commit()
+    pierwszy = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy())
+    assert [d.kwota for d in pierwszy.domkniete] == [Decimal("1000.00")]
+    dekret_id = pierwszy.domkniete[0].dekret_id
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+    assert _saldo_konta_grosze(conn, "130") == 100000
+
+    conn.execute(
+        "UPDATE wyciag_pozycja_przypisanie SET kwota_grosze = 80000 WHERE pozycja_id = ?", (pozycja_id,)
+    )
+    conn.commit()
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy())
+
+    assert wynik.domkniete == ()
+    assert [p.pozycja_id for p in wynik.pominiete] == [pozycja_id]
+    assert f"Najpierw storno dekretu {dekret_id}" in wynik.pominiete[0].powod
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja_dekret_wplaty").fetchone()[0] == 1
+    assert _saldo_konta_grosze(conn, "130") == 100000
+
+
 def test_zaliczka_odmawia_pozycji_przypisanej_do_faktury(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
