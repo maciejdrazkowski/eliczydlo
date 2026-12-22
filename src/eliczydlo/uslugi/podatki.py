@@ -3969,7 +3969,7 @@ def _zeznanie_pit36l_xml_zapisz(
         dane,
         zaliczki,
         stawka_pit=stawki.pobierz_modul_stawek(rok).PIT_LINIOWY_STAWKA,
-        sposob_zaliczek=pit36l_xml.sposob_zaliczek_roku(conn, rok),
+        sposob_zaliczek=pit36l_xml.sposob_zaliczek_roku(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia),
     )
     podatnik = pit36l_xml.DanePodatnika(
         nip=nip,

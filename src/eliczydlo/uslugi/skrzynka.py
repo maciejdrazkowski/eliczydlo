@@ -1852,7 +1852,9 @@ def _wplata_za_okres(
         if profil_kwartalu.wplaty_ryczaltu != "kwartalna":
             return None
         return "kwartalna", f"{zaliczka} za {terminarz_model.opis_kwartalu(okres)}"
-    sposob = zaliczki_sposob.sposob_na_dzien(conn, date(int(okres[:4]), int(okres[5:7]), 1))
+    sposob = zaliczki_sposob.sposob_na_dzien(
+        conn, podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
+    )
     if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
         if not zaliczki_sposob.koniec_kwartalu(okres):
             return None
