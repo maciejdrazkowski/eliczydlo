@@ -9394,7 +9394,7 @@ def _polecenie_bank_dopasuj(args: argparse.Namespace) -> int:
     print(f"Do ręcznego przejrzenia:  {len(wynik.do_przejrzenia)}")
     for wiersz in wynik.do_przejrzenia:
         if wiersz.kandydat is None:
-            powod = "brak propozycji"
+            powod = wiersz.powod_braku or "brak propozycji"
         else:
             powod = (
                 f"propozycja: {wiersz.kandydat.typ} {wiersz.kandydat.numer} "
