@@ -898,3 +898,36 @@ def test_zaplanuj_zmiane_w_srodku_roku_odmawia_gdy_ogon_zlozony_bez_zapisu(conn)
             **{**_ZMIANA, "kod_urzedu_skarbowego": "2213"},
         )
     assert _wiersze(conn) == [(otwarty, "2026-01-01", None, "liniowy", "1435")]
+
+
+def test_przejscie_ze_skali_na_ryczalt_od_maja_odmawia_bez_zapisu(conn):
+    # Art. 9 ust. 1 ustawy o zryczałtowanym podatku dochodowym: wybór ryczałtu obejmuje rok podatkowy, a oświadczenie
+    # składa się do 20. dnia miesiąca po pierwszym przychodzie w roku. Przejście od 1.05 dałoby rok z dwiema formami.
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="skala")
+    stan = _wiersze(conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="tylko od 1 stycznia"):
+        profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 5, 1), forma_opodatkowania="ryczalt", **_ZMIANA)
+    assert _wiersze(conn) == stan
+
+
+def test_przejscie_na_ryczalt_w_pierwszym_profilu_roku_rozpoczecia_przechodzi(conn):
+    # Pierwszy profil roku rozpoczęcia działalności (od 15.03.2026) może przejść na ryczałt od 1.06: jego pierwszy przychód
+    # mógł przypaść później niż dzień startu, więc wybór jest jeszcze możliwy.
+    pierwszy = _zapisz(conn, obowiazuje_od=date(2026, 3, 15), forma_opodatkowania="skala")
+
+    nowy = profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2026, 6, 1), forma_opodatkowania="ryczalt",
+        od_dzialalnosci=date(2026, 3, 15), **_ZMIANA,
+    )
+
+    assert [(w[0], w[3]) for w in _wiersze(conn)] == [(pierwszy, "skala"), (nowy, "ryczalt")]
+
+
+def test_przejscie_z_ryczaltu_na_skale_w_trakcie_roku_zostaje(conn):
+    # Kierunek z ryczałtu na skalę w trakcie roku nie jest objęty odmową (art. 9 ust. 1 dotyczy wyboru ryczałtu).
+    pierwszy = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="ryczalt")
+
+    nowy = profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 5, 1), forma_opodatkowania="skala", **_ZMIANA)
+
+    assert [(w[0], w[3]) for w in _wiersze(conn)] == [(pierwszy, "ryczalt"), (nowy, "skala")]

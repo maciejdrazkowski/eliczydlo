@@ -415,6 +415,34 @@ def _sprawdz_zmiane_formy_pit(
         )
 
 
+def _sprawdz_przejscie_na_ryczalt(
+    *,
+    poprzednia: str,
+    nowa: str,
+    obowiazuje_od: date,
+    poczatek_otwartego: date,
+    od_dzialalnosci: date | None,
+) -> None:
+    """Wybór ryczałtu dotyczy roku podatkowego: oświadczenie składa się do 20. dnia miesiąca po miesiącu pierwszego
+    przychodu w roku, a jeśli pierwszy przychód był w grudniu, do końca roku (art. 9 ust. 1 ustawy o zryczałtowanym podatku
+    dochodowym od niektórych przychodów osiąganych przez osoby fizyczne). Przejście ze skali albo liniowego na ryczałt w
+    środku roku dawałoby rok z dwiema formami, więc odmawiamy. Wyjątek: pierwszy profil roku rozpoczęcia działalności,
+    bo jego pierwszy przychód może przypaść później niż dzień startu. Kierunek z ryczałtu na skalę w trakcie roku zostaje."""
+    if poprzednia not in ("liniowy", "skala") or nowa != "ryczalt":
+        return
+    if obowiazuje_od.month == 1 and obowiazuje_od.day == 1:
+        return
+    if od_dzialalnosci is not None and poczatek_otwartego == od_dzialalnosci and obowiazuje_od.year == od_dzialalnosci.year:
+        return
+    raise NieprawidloweDaneError(
+        f"Przejście z {poprzednia} na ryczałt od {obowiazuje_od.isoformat()} jest możliwe tylko od 1 stycznia. "
+        "Wybór ryczałtu obejmuje cały rok podatkowy, a oświadczenie składa się do 20. dnia miesiąca po miesiącu "
+        "pierwszego przychodu w roku (art. 9 ust. 1 ustawy o zryczałtowanym podatku dochodowym od niektórych przychodów "
+        "osiąganych przez osoby fizyczne). Zmianę zaplanuj od 1 stycznia.",
+        kod="podatki.profil.ryczalt_w_trakcie_roku",
+    )
+
+
 def _pierwszy_dzien_kwartalu(dzien: date) -> date:
     return date(dzien.year, (dzien.month - 1) // 3 * 3 + 1, 1)
 
@@ -834,6 +862,13 @@ def zaplanuj_zmiane_z_wynikiem(
                 poprzednia=otwarty["forma_opodatkowania"],
                 nowa=forma_opodatkowania,
                 obowiazuje_od=obowiazuje_od,
+            )
+            _sprawdz_przejscie_na_ryczalt(
+                poprzednia=otwarty["forma_opodatkowania"],
+                nowa=forma_opodatkowania,
+                obowiazuje_od=obowiazuje_od,
+                poczatek_otwartego=poczatek_otwartego,
+                od_dzialalnosci=od_dzialalnosci,
             )
             if powrot:
                 # Data w środku kwartału nie wchodzi z żadnej podstawy, więc odmowa o granicy kwartału idzie
