@@ -94,6 +94,7 @@ def zasiej_przychod(
         opis="Usługa testowa",
         kwota_netto=Decimal(kwota),
         nip_pracodawcow=[],
+        nr_dowodu="FV 1/TEST",
     )
     if rok_kompletny:
         uslugi_kpir.zapisz_remanent_koncowy_i_eksportuj(
