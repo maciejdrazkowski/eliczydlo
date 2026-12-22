@@ -981,3 +981,31 @@ def test_ponowne_przypisanie_po_cofnieciu_liczy_roznice_raz(conn):
     assert sum((koszt for _, _, koszt, _ in wpisy), Decimal("0")) == Decimal("0")
     assert len(_roznice(conn)) == 1
     assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
+
+
+def test_kurs_nbp_pobierany_przed_zapisem_przypisania(conn, monkeypatch):
+    """Uwaga 16 recenzji W53. Ta sama zapłata co w teście o 30.11 (1 000,00 EUR, kurs 4,4732 z poniedziałku 30.11):
+    zapytanie do NBP ma się odbyć PRZED `BEGIN IMMEDIATE`, bo sieć nie może czekać wewnątrz blokady pisarza.
+    W chwili pytania połączenie nie jest w transakcji. Zapytanie idzie o 30.11, a przypisanie zapisuje się jak przy
+    poprzednim teście (1 000,00 x 4,4732 = 4 473,20 zł). Bez poprawki pytanie pada w trakcie transakcji.
+    """
+    zapytania: list[str] = []
+    _atrapa_nbp(monkeypatch, _TABELE_NBP_GRUDZIEN, zapytania)
+    pobierz_atrapa = nbp.pobierz
+    stan_przy_pytaniu: list[bool] = []
+
+    def pobierz_sprawdzajacy(waluta, na_dzien, *args, **kwargs):
+        stan_przy_pytaniu.append(conn.in_transaction)
+        return pobierz_atrapa(waluta, na_dzien, *args, **kwargs)
+
+    monkeypatch.setattr("eliczydlo.kursy.nbp.pobierz", pobierz_sprawdzajacy)
+    faktura_id = _faktura_zakupu_zagraniczna(conn, netto="1000.00", netto_pln="4310.00")
+    pozycja_id = _pozycja(conn, kwota="-1000.00", data="2026-12-01", rachunek="PL1")
+    conn.commit()
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert stan_przy_pytaniu == [False]
+    assert zapytania == ["2026-11-30"]
+    assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
+    assert _kpir(conn) == [("2026-12", Decimal("0"), Decimal("163.20"), "dowod_wewnetrzny")]

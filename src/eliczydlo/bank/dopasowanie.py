@@ -66,6 +66,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kpir import roznice_kursowe
+from eliczydlo.kursy import nbp
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 
@@ -1147,6 +1148,23 @@ def zatwierdz_dopasowanie(
     if typ not in ("sprzedaz", "zakup"):
         raise ValueError(f"typ musi być 'sprzedaz' albo 'zakup', dostano {typ!r}")
 
+    # Kurs NBP idzie przez sieć, więc pobiera się go PRZED `BEGIN IMMEDIATE` (jak w `uslugi.kursy.pobierz_kurs_nbp`):
+    # blokada pisarza nie może czekać na NBP. Odczyt pozycji tu jest tylko do wyboru kursu; w transakcji
+    # wszystko jest sprawdzane ponownie.
+    wynik_nbp: nbp.WynikKursu | None = None
+    if roznica_w_kpir:
+        wiersz_pozycji = conn.execute(
+            "SELECT data_waluty, rachunek_wlasny FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+        ).fetchone()
+        if wiersz_pozycji is not None:
+            wynik_nbp = roznice_kursowe.kurs_nbp_do_zaplaty(
+                conn,
+                typ=typ,
+                faktura_id=faktura_id,
+                data_platnosci=date.fromisoformat(str(wiersz_pozycji[0])),
+                waluta_rachunku=waluta_wyciagu(conn, wiersz_pozycji[1]),
+            )
+
     with transakcja(conn):
         pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
         # Wypłata z rachunku walutowego zjada środki własne w tej walucie, a ich różnicy program nie liczy (C038#9).
@@ -1208,6 +1226,7 @@ def zatwierdz_dopasowanie(
                 waluta_rachunku=waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
                 kurs_platnosci=kurs_platnosci,
                 kwota_waluty=kwota_waluty,
+                wynik_nbp=wynik_nbp,
             )
         elif kurs_platnosci is not None or kwota_waluty is not None:
             raise BankError(

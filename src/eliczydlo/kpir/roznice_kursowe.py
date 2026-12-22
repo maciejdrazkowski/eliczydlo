@@ -133,6 +133,7 @@ def zaksieguj_pare(
     waluta_rachunku: str | None,
     kurs_platnosci: Decimal | None,
     kwota_waluty: Decimal | None,
+    wynik_nbp: nbp.WynikKursu | None,
 ) -> None:
     """Liczy różnicę kursową dla pary i wpisuje ją do KPiR w miesiącu zapłaty albo
     wpływu. Faktura w złotych nie ma różnicy: wtedy nic się nie liczy i nic się nie
@@ -142,6 +143,8 @@ def zaksieguj_pare(
     `waluta_rachunku` to waluta rachunku z kartoteki, `None` gdy jej brak.
     `kurs_platnosci` to kurs NBP z dnia przed zapłatą; podaje się go tylko przy
     rachunku w walucie faktury.
+    `wynik_nbp` to kurs z `kurs_nbp_do_zaplaty`, pobrany przed transakcją. Wymagany, gdy zapłata idzie z rachunku
+    w walucie faktury, i tylko wtedy; funkcja sama NBP nie pyta, bo sieć nie może być w `BEGIN IMMEDIATE`.
     `kwota_waluty` to część faktury w jej walucie, jaką pokrywa przelew z rachunku
     w złotych. Wymagana przy takim rachunku, bo program nie zgaduje, czy przelew
     zamyka całą fakturę. Przy rachunku w walucie faktury podaje się ją zawsze pustą.
@@ -280,7 +283,12 @@ def zaksieguj_pare(
             )
         # Art. 24c ust. 4: kurs NBP z ostatniego dnia roboczego przed zapłatą. Bez podanego kursu bierze go program,
         # a podany musi być równy tabeli, bo literówka w kursie zmienia koszt w KPiR bez żadnego sygnału.
-        wynik_nbp = _nbp_przed_zaplata(faktura.waluta, data_platnosci)
+        if wynik_nbp is None:
+            raise BankError(
+                "Brak kursu NBP dla zapłaty w walucie faktury. Kurs pobiera się przed zapisem "
+                "(`kurs_nbp_do_zaplaty`); przypisanie nie zostało zapisane.",
+                kod="bank.roznica_kurs_nie_pobrany",
+            )
         if kurs_platnosci is None:
             kurs_platnosci = wynik_nbp.kurs
         elif kurs_platnosci != wynik_nbp.kurs:
@@ -349,6 +357,26 @@ def zaksieguj_pare(
             wpis_id,
         ),
     )
+
+
+def kurs_nbp_do_zaplaty(
+    conn: sqlite3.Connection,
+    *,
+    typ: str,
+    faktura_id: int,
+    data_platnosci: date,
+    waluta_rachunku: str | None,
+) -> nbp.WynikKursu | None:
+    """Kurs NBP, którego `zaksieguj_pare` potrzebuje dla tej zapłaty, albo `None`, gdy go nie potrzebuje.
+
+    Kurs jest potrzebny tylko przy fakturze w walucie obcej zapłaconej z rachunku w tej samej walucie. Sieć jest
+    tu, więc wołający pobiera go PRZED `BEGIN IMMEDIATE` (zasada z `uslugi.kursy.pobierz_kurs_nbp`): blokada
+    pisarza nie czeka na NBP. Funkcja niczego nie zapisuje.
+    """
+    faktura = _wczytaj_fakture(conn, typ, faktura_id)
+    if faktura.waluta == _PLN or waluta_rachunku != faktura.waluta:
+        return None
+    return _nbp_przed_zaplata(faktura.waluta, data_platnosci)
 
 
 def _nbp_przed_zaplata(waluta: str, data_platnosci: date) -> nbp.WynikKursu:
