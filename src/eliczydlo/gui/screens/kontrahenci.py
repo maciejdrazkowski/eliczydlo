@@ -631,6 +631,7 @@ class EkranKontrahenci(QWidget):
                 f"{self._faktura_zapisu_zaplaty}.",
             )
             self._wyczysc_pola_faktury()
+            self._komunikat_kosztu()
         elif id_polecenia == _POL_COFNIJ_ZAPLATE_BEZ_RACHUNKU:
             self._ustaw_zajety(False)
             QMessageBox.information(
