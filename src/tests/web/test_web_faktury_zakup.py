@@ -290,6 +290,7 @@ def test_formularz_zaksiegowania_ma_pole_korekty_bledu(klient, csrf_sesji, baza_
     html = klient.get("/faktury-zakup/1?rok=2026").text
     (zaksieguj,) = re.findall(r'action="/faktury-zakup/1/zaksieguj".*?</form>', html, re.S)
     assert 'name="korekta_bledu" value="nie"' in zaksieguj and 'name="korekta_bledu" value="tak"' in zaksieguj
+    assert 'name="oryginal_spoza_programu" value="tak"' in zaksieguj
 
 
 @SPOLKA

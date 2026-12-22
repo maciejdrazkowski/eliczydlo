@@ -627,6 +627,7 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
             proporcja=proporcja,
             srodek_trwaly=args.srodek_trwaly,
             korekta_bledu=args.korekta_bledu,
+            oryginal_spoza_programu=args.oryginal_spoza_programu,
             leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
                 parsuj_kwote(args.leasing_wartosc_samochodu) if args.leasing_wartosc_samochodu else None,
                 args.leasing_kategoria,
@@ -651,11 +652,20 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
         conn.close()
         return 1
 
-    if wynik.wpis_id is None:
+    if wynik.wpis_id is None and wynik.rejestr_vat_id is None:
         print(
             "Faktura odfiltrowana — sprzedawca testowy (api-test), "
             "NIE zaksięgowana w KPIR."
         )
+        conn.close()
+        return 0
+
+    if wynik.wpis_id is None:
+        print(
+            f"Zaksięgowano korektę zakupu id={args.faktura_id} tylko w VAT: rejestr VAT id={wynik.rejestr_vat_id}, "
+            "bez wpisu KPiR."
+        )
+        print(f"  {wynik.opis_kosztu}")
         conn.close()
         return 0
 
@@ -16659,6 +16669,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "korekta poprawia błąd rachunkowy albo oczywistą omyłkę: koszt wchodzi do KPiR w okresie "
             "oryginału (art. 22 ust. 7c ustawy o PIT), a --miesiac musi być miesiącem oryginału"
+        ),
+    )
+    zakup_parser.add_argument(
+        "--oryginal-spoza-programu",
+        action="store_true",
+        help=(
+            "korekta zmniejszająca koszt faktury spoza KSeF (NrKSeFN) albo ujętej przed programem: potwierdzam, "
+            "że jej koszt był ujęty w KPiR. Przy --korekta-bledu --miesiac to miesiąc pierwotnego kosztu"
         ),
     )
     zakup_parser.add_argument(

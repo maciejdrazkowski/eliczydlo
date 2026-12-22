@@ -280,6 +280,9 @@ class ZaksiegujZakupDialog(QDialog):
         self._checkbox_korekta_bledu = QCheckBox(
             "Korekta poprawia błąd rachunkowy albo oczywistą omyłkę (koszt w okresie oryginału, art. 22 ust. 7c PIT)"
         )
+        self._checkbox_oryginal_spoza = QCheckBox(
+            "Oryginał spoza programu: korekta zmniejsza koszt faktury spoza KSeF albo ujętej przed programem, koszt był ujęty w KPiR"
+        )
 
         # Opłata za samochód osobowy: leasing, najem lub dzierżawa (art. 23 ust. 1 pkt 47a).
         self._checkbox_leasing = QCheckBox("Opłata za samochód osobowy: leasing, najem lub dzierżawa (pkt 47a)")
@@ -318,6 +321,7 @@ class ZaksiegujZakupDialog(QDialog):
         formularz.addRow("Proporcja odliczenia:", self._pole_proporcja)
         formularz.addRow("", self._checkbox_srodek_trwaly)
         formularz.addRow("", self._checkbox_korekta_bledu)
+        formularz.addRow("", self._checkbox_oryginal_spoza)
         formularz.addRow("", self._checkbox_leasing)
         formularz.addRow("Wartość samochodu:", self._pole_leasing_wartosc)
         formularz.addRow("Kategoria samochodu:", self._combo_leasing_kategoria)
@@ -383,6 +387,9 @@ class ZaksiegujZakupDialog(QDialog):
 
     def korekta_bledu(self) -> bool:
         return self._checkbox_korekta_bledu.isChecked()
+
+    def oryginal_spoza_programu(self) -> bool:
+        return self._checkbox_oryginal_spoza.isChecked()
 
     def leasing_samochodu(self):
         """Wartość samochodu, kategoria i część objęta limitem z art. 23 ust. 1 pkt 47a, gdy

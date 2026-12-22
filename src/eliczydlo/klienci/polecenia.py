@@ -2350,6 +2350,7 @@ def zaksieguj_fakture_zakupu(
     proporcja: Decimal | None = None,
     srodek_trwaly: bool = False,
     korekta_bledu: bool = False,
+    oryginal_spoza_programu: bool = False,
     # Limit z art. 23 ust. 1 pkt 47a: wszystkie trzy pola albo żadne (`uslugi.kpir.leasing_samochodu_z_pol`).
     leasing_wartosc_samochodu: Decimal | None = None,
     leasing_kategoria: str | None = None,
@@ -2366,6 +2367,7 @@ def zaksieguj_fakture_zakupu(
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
         korekta_bledu=korekta_bledu,
+        oryginal_spoza_programu=oryginal_spoza_programu,
         leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
             leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem
         ),
