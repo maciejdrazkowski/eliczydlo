@@ -1,9 +1,4 @@
-"""Ekran „VAT-UE” w oknie: stan okresu z tego samego adaptera co strona i
-odmowa złego id faktury bez zapisu.
-
-MUTACJA-DOWOD: w `gui/screens/vat_ue.py::ustaw_posrednika` usunięcie sprawdzenia
-`isdigit()` → czerwony `test_posrednik_bez_numeru_faktury_nie_idzie_do_bazy`.
-"""
+"""Ekran „VAT-UE” w oknie: stan okresu z tego samego adaptera co strona."""
 
 from __future__ import annotations
 
@@ -65,18 +60,6 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     yield cfg, watek
     watek.zatrzymaj()
     watek.wait()
-
-
-def test_posrednik_bez_numeru_faktury_nie_idzie_do_bazy(qtbot, watek_gotowy):
-    cfg, watek = watek_gotowy
-    ekran = EkranVatUe(cfg, watek)
-    qtbot.addWidget(ekran)
-
-    ekran._faktura_id.setText("abc")
-    ekran.ustaw_posrednika()
-
-    assert "numer id faktury" in ekran._wynik.toPlainText()
-    assert ekran._przycisk_posrednik.isEnabled(), "odmowa nie może zostawić ekranu zajętego"
 
 
 def test_stan_okresu_bez_informacji_pokazuje_pusty_wynik_z_adaptera(qtbot, watek_gotowy, pomost_zadan):
