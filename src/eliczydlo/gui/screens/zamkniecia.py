@@ -91,7 +91,7 @@ from eliczydlo.klienci.formularze_remanentu import (
     SpisRemanentu,
     zbierz_spis,
 )
-from eliczydlo.kpir.model import PozycjaRemanentu
+from eliczydlo.kpir.model import CiaglaoscRemanentow, PozycjaRemanentu
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.uslugi.kpir import (
 
@@ -313,10 +313,10 @@ def _dodaj_wiersz_pozycji_remanentu(tabela: QTableWidget) -> None:
     wiersz = tabela.rowCount()
     tabela.insertRow(wiersz)
     tabela.setItem(wiersz, _INDEKS_REM_NAZWA, QTableWidgetItem(""))
-    tabela.setItem(wiersz, _INDEKS_REM_ILOSC, QTableWidgetItem("1"))
+    tabela.setItem(wiersz, _INDEKS_REM_ILOSC, QTableWidgetItem(""))
     tabela.setItem(wiersz, _INDEKS_REM_JM, QTableWidgetItem("szt."))
-    tabela.setItem(wiersz, _INDEKS_REM_CENA, QTableWidgetItem("0,00"))
-    item_wartosc = QTableWidgetItem("0,00 zł")
+    tabela.setItem(wiersz, _INDEKS_REM_CENA, QTableWidgetItem(""))
+    item_wartosc = QTableWidgetItem("—")
     item_wartosc.setFlags(item_wartosc.flags() & ~Qt.ItemFlag.ItemIsEditable)
     tabela.setItem(wiersz, _INDEKS_REM_WARTOSC_OBLICZONA, item_wartosc)
     tabela.setItem(wiersz, _INDEKS_REM_WARTOSC_ARKUSZA, QTableWidgetItem(""))
@@ -348,11 +348,11 @@ def _odswiez_wartosc_obliczona(tabela: QTableWidget, wiersz: int) -> None:
     item_wartosc.setText(f"{formatuj_kwote(ilosc * cena)} zł")
 
 
-def _zbierz_spis_remanentu(tabela: QTableWidget) -> SpisRemanentu | None:
-    """Czyta wiersze tabeli i oddaje je `klienci.formularze_remanentu.zbierz_spis`
-    (parsowanie przez `core.kwoty.parsuj_kwote`, sprawdzenie „wartości z
-    arkusza”, pominięcie wierszy bez nazwy). Brak pozycji to `None` —
-    odmowę z komunikatem ma dialog (`_sprobuj_zatwierdzic`)."""
+def _zbierz_spis_remanentu(tabela: QTableWidget, *, spis_pusty: bool) -> SpisRemanentu:
+    """Czyta wiersze tabeli i oddaje je wraz ze stanem pola „spis pusty” do
+    `klienci.formularze_remanentu.zbierz_spis` (parsowanie przez `core.kwoty.parsuj_kwote`,
+    sprawdzenie „wartości z arkusza”, odmowa wiersza bez nazwy i pozycji przy zaznaczonym
+    pustym spisie). Odmowę (`NieprawidloweDaneError`) pokazuje dialog."""
     wiersze: list[tuple[str, str, str, str, str]] = []
     for wiersz in range(tabela.rowCount()):
         teksty = []
@@ -367,14 +367,15 @@ def _zbierz_spis_remanentu(tabela: QTableWidget) -> SpisRemanentu | None:
             assert item is not None
             teksty.append(item.text())
         wiersze.append((teksty[0], teksty[1], teksty[2], teksty[3], teksty[4]))
-    try:
-        return zbierz_spis(wiersze, spis_pusty=False)
-    except NieprawidloweDaneError as blad:
-        # „spis pusty" zaznaczony przy wpisanych pozycjach to jedyna odmowa,
-        # którą ten poziom rozwiązuje sam (`None`); reszta idzie do dialogu
-        if blad.kod == "remanent.brak_pozycji_spisu":
-            return None
-        raise
+    return zbierz_spis(wiersze, spis_pusty=spis_pusty)
+
+
+def _tytul_odmowy_spisu(blad: NieprawidloweDaneError) -> str:
+    return {
+        "remanent.niezgodnosc_z_arkuszem": "Niezgodność z arkuszem",
+        "remanent.brak_pozycji_spisu": "Brak pozycji",
+        "remanent.pozycja_bez_nazwy": "Brak nazwy pozycji",
+    }.get(blad.kod, "Nieprawidłowa wartość")
 
 
 class _PotwierdzRemanentDialog(QDialog):
@@ -521,37 +522,20 @@ class _RemanentPoczatkowyDialog(QDialog):
             _odswiez_wartosc_obliczona(self._tabela_pozycji, item.row())
 
     def _synchronizuj_stan_pozycji(self, zaznaczone: bool) -> None:
-        """Zaznaczenie „spis pusty” wyłącza tabelę pozycji (nie tylko
-        WALIDUJE ich brak, żeby ekran STRUKTURALNIE nie pozwolił na
-        oba stany naraz — sprzeczność, którą CLI musi dopiero
-        odrzucić, tu w ogóle się nie da wpisać)."""
+        """Zaznaczenie „spis pusty” wyłącza tabelę pozycji, ale wiersze w niej zostają:
+        odznaczenie ich nie kasuje. Przy zapisie `zbierz_spis` odmawia, gdy któryś wiersz
+        jest wpisany, więc oba stany naraz nie przechodzą."""
         self._tabela_pozycji.setEnabled(not zaznaczone)
         self._przycisk_dodaj_pozycje.setEnabled(not zaznaczone)
         self._przycisk_usun_pozycje.setEnabled(not zaznaczone)
 
     def _sprobuj_zatwierdzic(self) -> None:
-        if self._pole_spis_pusty.isChecked():
-            self._pozycje_wynik = []
-            self.accept()
-            return
         try:
-            spis = _zbierz_spis_remanentu(self._tabela_pozycji)
-        except NieprawidloweDaneError as e:
-            if e.kod == "remanent.niezgodnosc_z_arkuszem":
-                QMessageBox.warning(self, "Niezgodność z arkuszem", str(e))
-            else:
-                QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
-            return
-        if spis is None:
-            QMessageBox.warning(
-                self,
-                "Brak pozycji",
-                "Podaj co najmniej jedną pozycję spisu albo zaznacz „Spis "
-                "wykonany — nic nie było do wymienienia”. Spis z natury "
-                "wymienia towary, nie samą sumę (§ 21 ust. 2 rozporządzenia "
-                "DU/2025/1299) — remanent bez żadnego z nich nie jest sporządzonym "
-                "spisem.",
+            spis = _zbierz_spis_remanentu(
+                self._tabela_pozycji, spis_pusty=self._pole_spis_pusty.isChecked()
             )
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, _tytul_odmowy_spisu(e), str(e))
             return
         self._pozycje_wynik = spis.pozycje
         self._wartosc_wynik = spis.wartosc
@@ -655,28 +639,12 @@ class _RemanentKoncowyDialog(QDialog):
         self._przycisk_usun_pozycje.setEnabled(not zaznaczone)
 
     def _sprobuj_zatwierdzic(self) -> None:
-        if self._pole_spis_pusty.isChecked():
-            self._pozycje_wynik = []
-            self.accept()
-            return
         try:
-            spis = _zbierz_spis_remanentu(self._tabela_pozycji)
-        except NieprawidloweDaneError as e:
-            if e.kod == "remanent.niezgodnosc_z_arkuszem":
-                QMessageBox.warning(self, "Niezgodność z arkuszem", str(e))
-            else:
-                QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
-            return
-        if spis is None:
-            QMessageBox.warning(
-                self,
-                "Brak pozycji",
-                "Podaj co najmniej jedną pozycję spisu albo zaznacz „Spis "
-                "wykonany — nic nie było do wymienienia”. Spis na 31.12 nie "
-                "da się sporządzić wstecz — remanent bez żadnego z nich nie "
-                "jest spisem sporządzonym na tę datę (§ 21 ust. 2 rozporządzenia "
-                "DU/2025/1299: spis wymienia towary, nie samą sumę).",
+            spis = _zbierz_spis_remanentu(
+                self._tabela_pozycji, spis_pusty=self._pole_spis_pusty.isChecked()
             )
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, _tytul_odmowy_spisu(e), str(e))
             return
         self._pozycje_wynik = spis.pozycje
         self._wartosc_wynik = spis.wartosc
@@ -691,6 +659,23 @@ class _RemanentKoncowyDialog(QDialog):
         if self._pole_spis_pusty.isChecked():
             return parsuj_kwote("0")
         return self._wartosc_wynik
+
+
+def _dopisek_ciaglosci(ciaglosc: CiaglaoscRemanentow) -> str:
+    """Zdanie o ciągłości remanentów po zapisie, tym samym tekstem co wiersz poleceń (`kpir.model`).
+
+    Przy niezgodności obie kwoty i różnica. Zgodność i brak danych też są w komunikacie, żeby okno
+    nie milczało o tym, co wiersz poleceń wypisuje."""
+    if ciaglosc.stan == "niezgodne":
+        return "\n\nUWAGA: " + polecenia.tekst_niezgodnosci_ciaglosci(ciaglosc)
+    if ciaglosc.stan == "zgodne":
+        return f"\n\nCiągłość remanentów {ciaglosc.rok_poprzedni}->{ciaglosc.rok}: zgodna."
+    if ciaglosc.stan == "brak_danych":
+        return (
+            f"\n\nCiągłość remanentów {ciaglosc.rok_poprzedni}->{ciaglosc.rok}: "
+            "nie do sprawdzenia jeszcze (brakuje remanentu po jednej ze stron)."
+        )
+    return ""
 
 
 class EkranZamkniecia(QWidget):
@@ -825,14 +810,23 @@ class EkranZamkniecia(QWidget):
 
         uklad = QVBoxLayout(wnetrze)
         uklad.addWidget(self._naglowek)
-        uklad.addWidget(self._etykieta_miesiac)
-        uklad.addLayout(pasek_miesiac)
-        uklad.addWidget(self._stos_miesiac)
-        uklad.addWidget(self._werdykt_miesiac)
-        uklad.addWidget(self._etykieta_rok)
-        uklad.addWidget(self._tabela_rok)
-        uklad.addWidget(self._werdykt_rok)
-        uklad.addLayout(pasek_rok)
+        # Miesiąc i rok to KPiR (`kpir.model`, `kpir.zamkniecie_roku`). Spółka z o.o. ich nie ma: bez
+        # chowania tych sekcji przycisk remanentu świeci, a odmowa `wymagaj_ksiege_podatkowej` przychodzi
+        # dopiero po wpisaniu spisu i potwierdzeniu. Predykat ten sam co sekcja okresu obrotowego.
+        self._ksiegi_handlowe = prowadzi_ksiegi_handlowe(cfg)
+        self._sekcja_kpir = QWidget()
+        uklad_kpir = QVBoxLayout(self._sekcja_kpir)
+        uklad_kpir.setContentsMargins(0, 0, 0, 0)
+        uklad_kpir.addWidget(self._etykieta_miesiac)
+        uklad_kpir.addLayout(pasek_miesiac)
+        uklad_kpir.addWidget(self._stos_miesiac)
+        uklad_kpir.addWidget(self._werdykt_miesiac)
+        uklad_kpir.addWidget(self._etykieta_rok)
+        uklad_kpir.addWidget(self._tabela_rok)
+        uklad_kpir.addWidget(self._werdykt_rok)
+        uklad_kpir.addLayout(pasek_rok)
+        uklad.addWidget(self._sekcja_kpir)
+        self._sekcja_kpir.setVisible(not self._ksiegi_handlowe)
         uklad.addWidget(self._zbuduj_sekcje_ksiegi())
         # Eksporty zapisane przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
         self._panel_eksportu = PanelPlikowSerwera(watek, self, nazwa_rodzaju="eksport")
@@ -977,7 +971,7 @@ class EkranZamkniecia(QWidget):
             self,
             "Remanent zapisany",
             "Remanent początkowy zapisany jako pozycja nr 1 księgi. "
-            "Wyeksportowano: " + self._opis_plikow(wynik.eksport),
+            "Wyeksportowano: " + self._opis_plikow(wynik.eksport) + _dopisek_ciaglosci(wynik.ciaglosc),
         )
 
     def _pokaz_wynik_remanentu_koncowego(self, wynik: WynikRemanentuKoncowego) -> None:
@@ -985,7 +979,9 @@ class EkranZamkniecia(QWidget):
         QMessageBox.information(
             self,
             "Remanent zapisany",
-            "Remanent końcowy zapisany. Wyeksportowano: " + self._opis_plikow(wynik.eksport),
+            "Remanent końcowy zapisany. Wyeksportowano: "
+            + self._opis_plikow(wynik.eksport)
+            + _dopisek_ciaglosci(wynik.ciaglosc),
         )
 
     def _opis_plikow(self, sciezki: list[Path]) -> str:
@@ -1161,7 +1157,7 @@ class EkranZamkniecia(QWidget):
             if gotowosc.remanent_poczatkowy_obecny:
                 powod_poczatkowy = (
                     f"Remanent początkowy dla roku {gotowosc.rok} już jest zapisany "
-                    "— zmiana wymaga storna, nie edycji."
+                    "— program nie zmienia zapisanego remanentu."
                 )
             else:
                 powod_poczatkowy = gotowosc.remanent_poczatkowy_blokada
@@ -1172,6 +1168,7 @@ class EkranZamkniecia(QWidget):
             and gotowosc is not None
             and gotowosc.remanent_poczatkowy_obecny
             and not gotowosc.remanent_koncowy_obecny
+            and not gotowosc.remanent_koncowy_blokada
         )
         self._przycisk_remanent_koncowy.setEnabled(mozna_koncowy)
         powod_koncowy = ""
@@ -1179,12 +1176,14 @@ class EkranZamkniecia(QWidget):
             if gotowosc.remanent_koncowy_obecny:
                 powod_koncowy = (
                     f"Remanent końcowy dla roku {gotowosc.rok} już jest zapisany "
-                    "— zmiana wymaga storna, nie edycji."
+                    "— program nie zmienia zapisanego remanentu."
                 )
             elif not gotowosc.remanent_poczatkowy_obecny:
                 powod_koncowy = (
                     "Brak remanentu początkowego — musi być wpisany jako pierwszy."
                 )
+            else:
+                powod_koncowy = gotowosc.remanent_koncowy_blokada
         self._przycisk_remanent_koncowy.setToolTip(powod_koncowy)
 
         self._przycisk_odswiez.setEnabled(not zajety)
@@ -1264,7 +1263,6 @@ class EkranZamkniecia(QWidget):
         ekran Polityka rachunkowości pyta o tor. Dla KPiR zostaje schowana, nie zastępowana inną treścią."""
         sekcja = QWidget()
         self._sekcja_ksiegi = sekcja
-        self._ksiegi_handlowe = prowadzi_ksiegi_handlowe(self._cfg)
         sekcja.setVisible(self._ksiegi_handlowe)
 
         self._combo_okres = QComboBox()
@@ -1364,6 +1362,17 @@ class EkranZamkniecia(QWidget):
         data_do = self._pole_do.wartosc()
         if not nazwa or data_od is None or data_do is None:
             QMessageBox.warning(self, "Otwórz okres", "Podaj nazwę okresu i obie jego daty.")
+            return
+        miesiace = polecenia.liczba_miesiecy_okresu(data_od, data_do)
+        # Okresu nie da się potem usunąć ani poprawić, więc literówka w dacie wychodzi dopiero tutaj.
+        odpowiedz = QMessageBox.question(
+            self,
+            "Otwórz okres",
+            f"Okres „{nazwa}” obejmuje od {data_od.isoformat()} do {data_do.isoformat()}, "
+            f"czyli {miesiace} miesięcy.\n\n"
+            "Okresu obrotowego nie da się potem usunąć ani poprawić. Otworzyć?",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
