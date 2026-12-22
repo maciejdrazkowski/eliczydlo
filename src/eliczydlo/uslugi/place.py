@@ -81,7 +81,6 @@ from eliczydlo.zus import kedu_platnika
 from eliczydlo.place import pfron as place_pfron
 from eliczydlo.place.pfron import WplataPfron as WplataPfron
 from eliczydlo.place import zfss as place_zfss
-from eliczydlo.place import ekwiwalent as place_ekwiwalent
 
 #: Kanał złożenia DRA w rejestrze `zlozenie` (ten sam, którego używa `uslugi.zus`).
 KANAL_DRA = "zus_dra"
