@@ -38,6 +38,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -47,6 +48,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from tests.conftest import (
     NIP_TESTOWY,
     NIP_TESTOWY_SPOLKA,
@@ -57,6 +59,7 @@ from tests.conftest import (
     potwierdz_stawke_cit_testowo,
 )
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
+from tests.test_skladki_spoleczne import PESEL_MEZCZYZNA_36, ZAKRES_PELNY
 
 _NA_DZIEN = date(2026, 12, 7)
 _START_SPOLKI = date(2026, 1, 1)
@@ -762,6 +765,50 @@ def test_szacunek_cit_bierze_naleznosc_za_miesiac_nie_reszte_po_wplacie(tmp_path
         if w.nazwa == "Zaliczka CIT" and w.okres == "2026-12"
     ]
     assert cit_grudnia == [("2026-12", Decimal("1800.00"), True, "2026-11")]
+
+
+def test_jdg_bez_listy_placi_skladki_spoleczne_poza_dra(tmp_path):
+    """JDG bez pracowników na pełnym ZUS (05 10 00, bez etatu), podstawa 5 652,00 zł, 2026. Składki za sierpień
+    liczone ręcznie (jak w `test_pelny_zus_2026_kwoty_recznie_i_fp`): emerytalne 1 103,27 zł (19,52 %), rentowe 452,16 zł
+    (8 %), chorobowa 138,47 zł (2,45 %), wypadkowa 94,39 zł (1,67 %): razem 1 788,29 zł, plus FP i FS 138,47 zł
+    (2,45 %, w dół): 1 926,76 zł. Termin 20.09.2026 to niedziela, więc 21.09.2026. Pozycja stoi w płatnościach obok
+    składki zdrowotnej, a bez wpłaty po terminie w zaległościach, nie w DRA (brak listy płac)."""
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "skladki.db")
+    db.migruj(conn)
+    try:
+        oznacz_podmiot(conn)
+        _zapisz_profil(conn)
+        uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+            conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_MEZCZYZNA_36, rola="wlasciciel"
+        )
+        podatki_ubezpieczenie.zapisz_okres(
+            conn,
+            ubezpieczony_id=uid,
+            kod_tytulu="05 10 00",
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=None,
+            podstawa_zdrowotnej="dochod",
+            podstawa_deklarowana="5652.00",
+            zakres_skladek=ZAKRES_PELNY,
+        )
+        platnosci = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 1))
+        zaleglosci = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 9, 22))
+    finally:
+        conn.close()
+
+    skladki = [
+        (p.kwota, p.termin, p.status)
+        for p in platnosci.pozycje
+        if p.rodzaj == wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
+    ]
+    assert skladki == [(Decimal("1926.76"), "2026-09-21", "nieoplacone")]
+    zalegle = [
+        (z.okres, z.brakuje)
+        for z in zaleglosci.pozycje
+        if z.obowiazek == uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA and z.okres == "2026-08"
+    ]
+    assert zalegle == [("2026-08", Decimal("1926.76"))]
 
 
 # --- zakupy i pozycje bez kwoty ------------------------------------------------
