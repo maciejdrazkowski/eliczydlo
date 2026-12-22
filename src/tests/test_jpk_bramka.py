@@ -10,6 +10,7 @@ zero/domyślne, tylko podnosi czytelny `KonfiguracjaError`."""
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -22,6 +23,13 @@ from eliczydlo.jpk import bramka, szyfrowanie
 _BASE_URL = "https://mock-bramka.test"
 _REF = "REF-JPK-0001"
 _UPO_XML = b"<UPO>potwierdzenie-testowe</UPO>"
+
+#: Rok składania przypięty w testach. Bez tego `bramka` bierze `date.today()`,
+#: a kwota za N-2 wymaga wtedy `kwota_przychodu_{rok-2}` w configu testu.
+_ROK_SKLADANIA = 2026
+#: Dzień, w którym certyfikat MF (`mf-test.pem`, notAfter 7.07.2027) jest ważny.
+#: Bez przypięcia testy przepływu padłyby od 8.07.2027.
+_DZIS_TESTU = date(2026, 12, 22)
 
 #: Minimalny plik JPK: nagłówek `KodFormularza` to jedyne, co klient czyta
 #: z deklaracji (FormCode metadanych), reszta idzie szyfrogramem.
@@ -137,9 +145,22 @@ class AtrapaBramki:
         return [(metoda, httpx.URL(url).path) for metoda, url, _, _ in self.wywolania]
 
 
+@pytest.fixture(autouse=True)
+def _certyfikat_mf_w_waznosci(monkeypatch):
+    """Przypina dzień sprawdzania ważności certyfikatu MF. Wygaśnięcie jest testowane
+    osobno w `test_jpk_certyfikat_mf_waznosc.py` z jawną datą."""
+    oryginalny = szyfrowanie.certyfikat_mf
+
+    def z_przypietym_dniem(srodowisko, *, dzisiaj=None):
+        return oryginalny(srodowisko, dzisiaj=dzisiaj or _DZIS_TESTU)
+
+    monkeypatch.setattr(szyfrowanie, "certyfikat_mf", z_przypietym_dniem)
+
+
 def _wyslij(tmp_path: Path, atrapa: AtrapaBramki, cfg: Konfiguracja | None = None, **kwargs):
     sciezka = tmp_path / "JPK_V7M_2026-08.xml"
     sciezka.write_bytes(_XML_JPK)
+    kwargs.setdefault("rok_skladania", _ROK_SKLADANIA)
     with atrapa.klient() as client:
         return bramka.wyslij(
             _BASE_URL,
@@ -409,7 +430,7 @@ def test_brak_kwoty_za_rok_skladania_odmawia_przed_siecia(tmp_path):
     cfg = _cfg(tmp_path, jpk={"kwota_przychodu_2024": ""})
 
     with pytest.raises(KonfiguracjaError, match="kwota_przychodu_2024"):
-        _wyslij(tmp_path, atrapa, cfg=cfg)
+        _wyslij(tmp_path, atrapa, cfg=cfg, rok_skladania=2026)
 
     assert atrapa.wywolania == []
 
@@ -425,6 +446,7 @@ def test_tryb_autoryzacji_domyslny_to_dane_autoryzujace(tmp_path):
         wynik = bramka.wyslij(
             _BASE_URL, _XML_JPK, cfg=_cfg(tmp_path), srodowisko="test",
             sciezka_xml=sciezka, client=client, odstep_pollingu_s=0.0,
+            rok_skladania=_ROK_SKLADANIA,
         )
 
     assert wynik.przetworzone is True
