@@ -302,7 +302,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Faktura zakupu wyzerowana korektą albo zapłacona nie przyjmuje kolejnego przelewu i nie wraca na listę „Do zapłaty”.
 - Kompletna waluta rachunku (trzy wielkie litery) jest wymagana przy jego dodaniu, a „Rozlicz rozrachunek” pyta o pozycję wyciągu, więc wpłata nie księguje się drugi raz.
 - Odmowa na ekranie nie zostawia zablokowanych przycisków.
-- Ekran „VAT i JPK” nie pisze już o braku profilu podatkowego, zanim odczyta metodę JPK przyciskiem „Pokaż rejestry”.
+- Ekran „VAT i JPK” nie pisze już o braku profilu podatkowego, zanim odczyta metodę JPK przyciskiem „Pokaż rejestry”. Spółkę odsyła do kartoteki statusu VAT na tym samym ekranie, bo „Profili podatkowych” nie ma ona w menu.
 - W Historii widać nazwę operacji, a w rozliczeniu rocznym nazwę załącznika także w wąskim oknie.
 - Okno zdalne czyta PIT-11, dane JPK i wezwanie z serwera. Zerwany zapis po zalogowaniu daje wynik nierozstrzygnięty zamiast „nic nie zostało wykonane”.
 - Okno zdalne zapisuje e-Deklaracje testowe z plikiem z laptopa bez odmowy „Kopia nieaktualna”, a na serwerze proxy przepuszcza testową bramkę e-Deklaracji.

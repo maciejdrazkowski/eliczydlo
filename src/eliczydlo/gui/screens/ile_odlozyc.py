@@ -152,8 +152,9 @@ class EkranIleOdlozyc(QWidget):
             "Brak danych na ekranie „Ile odłożyć”.",
             "To nie jest pusta tabela. Wpisz okres (RRRR-MM) powyżej i "
             "naciśnij „Pokaż”, żeby zobaczyć, ile z wpłat klientów odłożyć "
-            "na VAT, zaliczkę PIT i składkę zdrowotną oraz co jest "
-            "należne, a co wpłacone w tym roku.",
+            "na VAT, a w firmie jednoosobowej także na zaliczkę PIT "
+            "i składkę zdrowotną, oraz co jest należne, a co wpłacone "
+            "w tym roku.",
         )
         przycisk_pusty_cta = QPushButton("Wpisz okres, aby zacząć")
         przycisk_pusty_cta.clicked.connect(self._pole_okres.setFocus)

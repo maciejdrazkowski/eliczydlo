@@ -146,6 +146,15 @@ _BRAK_METODY_HTML = (
     + podatki_profil.ZDANIE_O_ZMIANIE_METODY
 )
 
+#: To samo dla spółki: ekranu „Profile podatkowe” nie ma w jej menu, a status VAT i częstotliwość JPK trzyma
+#: kartoteka na tym ekranie (jak `uslugi.jpk._co_uzupelnic`).
+_BRAK_METODY_SPOLKI_HTML = (
+    "<br><b>Program nie może rozstrzygnąć metody JPK</b>: żaden wpis kartoteki statusu VAT spółki obejmujący cały "
+    "wybrany okres nie mówi „czynny” z częstotliwością (miesięczna albo kwartalna, art. 99 ust. 2 i 3 ustawy o VAT). "
+    "Generowanie, podgląd i wysyłka JPK są wyłączone. CO UZUPEŁNIĆ: „Kartoteka statusu VAT spółki” niżej na tym "
+    "ekranie, wpis czynnego podatnika obejmujący ten okres."
+)
+
 #: Metody JPK za wybrany okres jeszcze nie czytano (otwarcie ekranu, zmiana okresu albo firmy). To nie jest
 #: „brak profilu”: o profilu ekran mówi dopiero po odpowiedzi z bazy.
 _METODA_NIESPRAWDZONA = "niesprawdzona"
@@ -724,6 +733,11 @@ class EkranVatJpk(QWidget):
                 "nie była zgłoszona przed tym dniem (art. 96 ust. 5 pkt 2). Od tego dnia "
                 "obowiązuje VAT. Szczegóły są w Skrzynce pracy."
             )
+        elif self._status_vat == "nieustalony" and prowadzi_ksiegi_handlowe(self._cfg):
+            tekst = (
+                "<b>Status VAT spółki jest nieustalony</b>: żaden wpis nie obejmuje dzisiejszego dnia. Uzupełnij "
+                "„Kartotekę statusu VAT spółki” niżej na tym ekranie."
+            )
         elif self._status_vat == "nieustalony":
             tekst = (
                 "<b>Nie wiadomo, czy firma była czynnym podatnikiem VAT w dniu przekroczenia "
@@ -804,8 +818,10 @@ class EkranVatJpk(QWidget):
                 self._dodatek_metody = _NIESPRAWDZONA_HTML
                 tytul = "Rejestry VAT za okres"
             else:
-                powod = "Wyłączony, dopóki profil podatkowy nie rozstrzygnie metody JPK za wybrany okres."
-                self._dodatek_metody = _BRAK_METODY_HTML
+                spolka = prowadzi_ksiegi_handlowe(self._cfg)
+                zrodlo = "kartoteka statusu VAT spółki" if spolka else "profil podatkowy"
+                powod = f"Wyłączony, dopóki {zrodlo} nie rozstrzygnie metody JPK za wybrany okres."
+                self._dodatek_metody = _BRAK_METODY_SPOLKI_HTML if spolka else _BRAK_METODY_HTML
                 tytul = "Rejestry VAT za okres (metoda JPK nieznana)"
             self._przycisk_generuj_v7m.setText("Generuj JPK")
             self._przycisk_podglad_jpk.setText("Podgląd JPK")

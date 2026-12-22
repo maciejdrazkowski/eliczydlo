@@ -224,8 +224,9 @@ class EkranWyliczeniaMiesiaca(QWidget):
             "Pierwsze uruchomienie",
             "Brak danych na ekranie „Wyliczenia”.",
             "To nie są puste karty. Wpisz okres (RRRR-MM) powyżej i "
-            "naciśnij „Pokaż”, żeby zobaczyć policzone kwoty PIT-36L, "
-            "składki zdrowotnej i VAT wraz ze źródłami.",
+            "naciśnij „Pokaż”, żeby zobaczyć policzone kwoty podatku "
+            "dochodowego i VAT, a w firmie jednoosobowej także składki "
+            "zdrowotnej, wraz ze źródłami.",
         )
         przycisk_pusty_cta = QPushButton("Wpisz okres, aby zacząć")
         przycisk_pusty_cta.clicked.connect(self._pole_okres.setFocus)
