@@ -58,6 +58,20 @@ def _kontekst(ustawienia):
     return sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="test")
 
 
+@pytest.fixture(autouse=True)
+def kurs_limitu_vat_2026(request):
+    """Limit VAT roku 2026 wymaga potwierdzonego kursu (art. 2 pkt 25 ustawy o VAT): 2 000 000 euro × 4,2000 = 8 400 000 zł.
+    Bez kursu generacja JPK_V7K z obrotem roku odmawia, więc testy z bazą przez fixture `baza_ksiegowa` mają kurs."""
+    if "baza_ksiegowa" not in request.fixturenames:
+        return
+    conn = request.getfixturevalue("baza_ksiegowa")
+    conn.execute(
+        "INSERT INTO maly_podatnik_kurs (rok, dzien_kursu, kurs, tabela, data_publikacji) "
+        "VALUES (2026, '2025-10-01', '4.2000', '193/A/NBP/2025', '2025-10-01')"
+    )
+    conn.commit()
+
+
 @pytest.fixture
 def zamrozone_wytworzenie(monkeypatch):
     """`DataWytworzeniaJPK` z zegara programu (`core.zegar`) — zamrożona, żeby dwa pliki dały się porównać bajtami."""

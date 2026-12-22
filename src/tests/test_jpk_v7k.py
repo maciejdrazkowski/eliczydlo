@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import KonfiguracjaError, VatJpkError
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError, VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
@@ -105,6 +105,13 @@ def cfg(tmp_path):
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    # Limit VAT roku 2026 liczy się potwierdzonym kursem (art. 2 pkt 25 ustawy o VAT); bez niego generacja z obrotem
+    # odmawia. Kurs 4,2000 z 1.10.2025: 2 000 000 euro × 4,2000 = 8 400 000 zł.
+    polaczenie.execute(
+        "INSERT INTO maly_podatnik_kurs (rok, dzien_kursu, kurs, tabela, data_publikacji) "
+        "VALUES (2026, '2025-10-01', '4.2000', '193/A/NBP/2025', '2025-10-01')"
+    )
+    polaczenie.commit()
     yield polaczenie
     polaczenie.close()
 
@@ -653,3 +660,53 @@ def test_ostrzezenie_przy_profilu_nieczynnym_nie_zwraca_pustego_napisu(conn):
 def test_ostrzezenie_bez_profilu_mowi_o_profilu(conn):
     tekst = v7k.ostrzezenie_kwartalne(conn, "2026-10", date(2025, 1, 1))
     assert "żaden profil" in tekst
+
+
+def _sprzedaz_w_miesiacu(conn, *, numer: str, data: str, brutto: str, netto: str) -> None:
+    """Faktura sprzedaży z jedną pozycją 23 %: brutto (netto + VAT) wchodzi do limitu roku."""
+    vat = str(Decimal(brutto) - Decimal(netto))
+    fid = _dodaj_fakture_sprzedazy(conn, numer=numer, data=data, pozycje=(("23", netto, vat),))
+    rv.zasilanie_sprzedaz(conn, fid)
+
+
+def test_sprzedaz_roku_powyzej_limitu_w_drugim_miesiacu_kwartalu_odmawia_v7k(conn, cfg):
+    """Ręcznie: sprzedaż z VAT od stycznia do listopada 2026 to 9 000 000,00 zł, a limit to 2 000 000 euro × 4,2000
+    = 8 400 000 zł. 9 000 000 > 8 400 000, więc kwartał październik–grudzień jest miesięczny (art. 99 ust. 5 pkt 1).
+    Przed poprawką generacja sz ła dalej, bo odmowa sprawdzała tylko rok poprzedni."""
+    _sprzedaz_w_miesiacu(conn, numer="FV/2026/1", data="2026-11-05", brutto="9000000.00", netto="7317073.17")
+    with pytest.raises(PodatkiError) as blad:
+        v7k.generuj(conn, cfg, "2026-10")
+    assert blad.value.kod == "jpk.v7k_sprzedaz_roku_powyzej_limitu"
+    assert _wiersz(conn, "2026-10") is None
+
+
+def test_sprzedaz_roku_rowna_limitowi_nie_odmawia(conn):
+    """Ręcznie: 8 400 000,00 zł brutto do końca listopada 2026 to dokładnie limit 8 400 000 zł. Przepis mówi
+    „nie przekroczyła”, więc kwartał zostaje kwartalny."""
+    _sprzedaz_w_miesiacu(conn, numer="FV/2026/2", data="2026-11-05", brutto="8400000.00", netto="6829268.29")
+    v7k._wymagaj_sprzedazy_roku_w_limicie(conn, "2026-10")
+
+
+def test_przekroczenie_w_trzecim_miesiacu_kwartalu_przenosi_zmiane_na_nastepny(conn):
+    """Ręcznie: 9 000 000,00 zł we wrześniu 2026 (trzeci miesiąc lipiec–wrzesień). Ust. 5 pkt 2: deklaracje miesięczne
+    zaczynają się od kwartału po przekroczeniu, czyli od października. Lipiec–wrzesień zostaje kwartalny (suma do sierpnia
+    0 zł), a październik–grudzień odmawia (suma do listopada 9 000 000 zł)."""
+    _sprzedaz_w_miesiacu(conn, numer="FV/2026/3", data="2026-09-05", brutto="9000000.00", netto="7317073.17")
+    v7k._wymagaj_sprzedazy_roku_w_limicie(conn, "2026-07")
+    with pytest.raises(PodatkiError) as blad:
+        v7k._wymagaj_sprzedazy_roku_w_limicie(conn, "2026-10")
+    assert blad.value.kod == "jpk.v7k_sprzedaz_roku_powyzej_limitu"
+
+
+def test_sprzedaz_roku_bez_potwierdzonego_kursu_odmawia_nie_zgaduje(conn):
+    """Bez kursu roku 2026 program nie wie, czy 9 000 000 zł przekracza limit, więc odmawia z komunikatem o kursie."""
+    _sprzedaz_w_miesiacu(conn, numer="FV/2026/4", data="2026-11-05", brutto="9000000.00", netto="7317073.17")
+    conn.execute("DELETE FROM maly_podatnik_kurs WHERE rok = 2026")
+    with pytest.raises(PodatkiError) as blad:
+        v7k._wymagaj_sprzedazy_roku_w_limicie(conn, "2026-10")
+    assert blad.value.kod == "podatki.maly_podatnik_brak_kursu"
+
+
+def test_zerowa_sprzedaz_roku_nie_wymaga_kursu(conn):
+    conn.execute("DELETE FROM maly_podatnik_kurs WHERE rok = 2026")
+    v7k._wymagaj_sprzedazy_roku_w_limicie(conn, "2026-10")

@@ -61,19 +61,18 @@ _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/Definicje
 
 _KOD_SYSTEMOWY = "JPK_V7K (3)"
 
-#: Zdanie o wyłączeniach z metody kwartalnej, których program NIE sprawdza
-#: naruszenie obowiązku z art. 19a ustawy Prawo przedsiębiorców, o którym
-#: program nie ma danych, oraz sprzedaż roku powyżej limitu. Dostawy z załącznika nr 15 i import z art. 33a sprawdza
-#: `_wymagaj_miesiecznego_nie_kwartalnego` przed generacją. Pokazuje je ekran VAT i
+#: Zdanie o wyłączeniach z metody kwartalnej, których program NIE sprawdza: naruszenie obowiązku z art. 19a
+#: ustawy Prawo przedsiębiorców (art. 99 ust. 4b), o którym program nie ma danych. Pozostałe wyłączenia sprawdza
+#: przed generacją: dostawy z załącznika nr 15 i import z art. 33a (`_wymagaj_miesiecznego_nie_kwartalnego`) oraz
+#: sprzedaż roku do drugiego miesiąca kwartału (`_wymagaj_sprzedazy_roku_w_limicie`). Zdanie pokazuje ekran VAT i
 #: JPK (okno i strona) przy podatniku kwartalnym. Tekst ustawy: t.j. Dz.U.
-#: 2026 poz. 1263, art. 99 ust. 3a-3e.
+#: 2026 poz. 1263, art. 99 ust. 3a-3e, 4b, 5.
 WYKLUCZENIA_KWARTALNE = (
     "Przed generacją program sprawdza dostawy towarów z załącznika nr 15 powyżej 50 000 zł w miesiącu "
-    "(art. 99 ust. 3a pkt 2 i ust. 3c ustawy o VAT) oraz import na zasadach art. 33a ust. 1 "
-    "(art. 99 ust. 3a pkt 3, 3d i 4a). NIE sprawdza sprzedaży roku powyżej limitu (art. 99 ust. 5, "
-    "wymaga kursu roku, którego program nie zna) ani naruszenia obowiązku umożliwiania zapłaty "
-    "instrumentem płatniczym (art. 99 ust. 3e), bo nie ma o nim danych. Sprawdź te dwa przypadki sam, "
-    "zanim złożysz deklaracje kwartalne."
+    "(art. 99 ust. 3a pkt 2 i ust. 3c ustawy o VAT), import na zasadach art. 33a ust. 1 "
+    "(art. 99 ust. 3a pkt 3, 3d i 4a) oraz sprzedaż roku powyżej limitu do drugiego miesiąca kwartału "
+    "(art. 99 ust. 5). NIE sprawdza naruszenia obowiązku umożliwiania zapłaty instrumentem płatniczym "
+    "(art. 99 ust. 4b), bo nie ma o nim danych. Sprawdź to sam zanim złożysz deklaracje kwartalne."
 )
 
 
@@ -358,8 +357,7 @@ def _wymagaj_miesiecznego_nie_kwartalnego(conn: sqlite3.Connection, okres: str) 
     Zdarzenie w pierwszym albo drugim miesiącu kwartału wyłącza ten kwartał, a w trzecim dopiero następny (art. 99
     ust. 3c i 3d). Dlatego liczą się miesiące od 12 miesięcy przed pierwszym miesiącem kwartału do jego drugiego
     miesiąca włącznie: cztery poprzednie kwartały i kwartał bieżący. Import z art. 33a odsuwa powrót do kwartałów
-    o 12 miesięcy po kwartale importu (art. 99 ust. 4a), więc to samo okno. Sprzedaż roku bieżącego (ust. 5)
-    tego sprawdzenia nie robi: wymaga potwierdzonego kursu roku, więc zostaje w ostrzeżeniu `WYKLUCZENIA_KWARTALNE`.
+    o 12 miesięcy po kwartale importu (art. 99 ust. 4a), więc to samo okno.
     """
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     m1 = ((miesiac - 1) // 3) * 3 + 1
@@ -386,9 +384,20 @@ def _wymagaj_miesiecznego_nie_kwartalnego(conn: sqlite3.Connection, okres: str) 
         raise PodatkiError(
             f"W {import_rok[0]} był import towarów na zasadach art. 33a ust. 1 ustawy o VAT, a w tym kwartale "
             "albo w 4 poprzednich nie wolno rozliczać kwartalnie (art. 99 ust. 3a pkt 3, 3d i 4a ustawy o VAT), "
-            "więc JPK_V7K za ten kwartał nie zostaje wygenerowany. Rozlicz okresy miesięcznie (JPK_V7M).",
+            "o VAT), więc JPK_V7K za ten kwartał nie zostaje wygenerowany. Rozlicz okresy miesięcznie (JPK_V7M).",
             kod="jpk.v7k_import_33a",
         )
+
+
+def _wymagaj_sprzedazy_roku_w_limicie(conn: sqlite3.Connection, okres: str) -> None:
+    """Odmowa, gdy sprzedaż roku do drugiego miesiąca kwartału z `okres` przekracza limit (art. 99 ust. 5 ustawy o VAT).
+
+    Przekroczenie w pierwszym albo drugim miesiącu kwartału przenosi ten kwartał na miesiące, a w trzecim dopiero
+    następny, więc wystarczy suma od stycznia do drugiego miesiąca włącznie. Regułę liczy `maly_podatnik`.
+    """
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    drugi_miesiac = ((miesiac - 1) // 3) * 3 + 2
+    podatki_maly.wymagaj_sprzedazy_roku_w_limicie(conn, rok=rok, do_miesiaca=drugi_miesiac)
 
 
 def generuj(
@@ -415,6 +424,7 @@ def generuj(
     podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=int(okres[:4]), od_dzialalnosci=cfg.data_rozpoczecia)
     # Dostawy z zał. 15 i import z art. 33a z danych programu (art. 99 ust. 3a pkt 2-3).
     _wymagaj_miesiecznego_nie_kwartalnego(conn, okres)
+    _wymagaj_sprzedazy_roku_w_limicie(conn, okres)
     with transakcja(conn):
         dane = jpk_dane.zbierz_kwartal(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin)
         # Zwrot nadwyżki idzie z deklaracji kwartalnej, a ta jest tylko w pliku za ostatni miesiąc kwartału.

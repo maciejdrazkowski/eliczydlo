@@ -165,6 +165,12 @@ def _zbuduj_watek_gotowy(
     sciezka_bazy = tmp_path / "test.db"
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
+    # Limit VAT roku 2026 wymaga potwierdzonego kursu (art. 2 pkt 25 ustawy o VAT): 2 000 000 euro × 4,2000 = 8 400 000 zł.
+    conn_setup.execute(
+        "INSERT INTO maly_podatnik_kurs (rok, dzien_kursu, kurs, tabela, data_publikacji) "
+        "VALUES (2026, '2025-10-01', '4.2000', '193/A/NBP/2025', '2025-10-01')"
+    )
+    conn_setup.commit()
     if z_profilem:
         oznacz_profil_vat(conn_setup, czestotliwosc_jpk=czestotliwosc_jpk)
     conn_setup.close()

@@ -148,9 +148,8 @@ _NIE_DOTYCZY_HTML = (
 
 #: Dodatek na etykietę statusu VAT przy metodyce kwartalnej: wyłączenia z
 #: metody, których program NIE MA JAK sprawdzić (`jpk.v7k
-#: .WYKLUCZENIA_KWARTALNE`) — zdanie zamiast milczenia, bo program nie
-#: trzyma danych o załączniku nr 15, importach art. 33a ani instrumentach
-#: płatniczych.
+#: .WYKLUCZENIA_KWARTALNE`): naruszenie obowiązku z art. 19a ustawy Prawo przedsiębiorców. Zdanie zamiast
+#: milczenia, bo program nie trzyma o tym danych. Pozostałe wyjątki program sprawdza przed generacją.
 _WYKLUCZENIA_HTML = f"<br>{WYKLUCZENIA_KWARTALNE}"
 
 
