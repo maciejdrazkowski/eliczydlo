@@ -699,6 +699,7 @@ def test_zmiana_prawa_importu_zostawia_wpis_w_dzienniku_przed_i_po(cfg, conn):
     oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne")
     zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
         conn,
         kontekst=_kontekst(),
         faktura_zakupu_id=wynik.faktura_zakupu_id,
@@ -801,12 +802,13 @@ def test_faktura_sprzed_migracji_bez_prawa_blokuje_jpk_do_wyboru(cfg, conn):
     assert f"--faktura {wynik.faktura_zakupu_id} --odliczenie" in str(blad.value)
 
     zakupy_zagraniczne.ustaw_odliczenie(
-        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
     )
     assert jpk_dane.zbierz(conn, "2026-09").k_43 == Decimal("0")
 
     # Zmiana z „brak” na „pelne” w innym miesiącu niż import to poprawa błędu (rodzaj wymagany od 362546fe).
     zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
         conn,
         kontekst=_kontekst(),
         faktura_zakupu_id=wynik.faktura_zakupu_id,
@@ -851,6 +853,7 @@ def test_zmiana_prawa_faktury_sprzed_poprawki_nie_zdejmuje_vat_z_kosztu(cfg, con
     assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
 
     zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
         conn,
         kontekst=_kontekst(),
         faktura_zakupu_id=wynik.faktura_zakupu_id,
@@ -873,6 +876,7 @@ def test_zmiana_pojazd_na_brak_dla_faktury_sprzed_poprawki_dopisuje_caly_vat(cfg
     assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
 
     zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
         conn,
         kontekst=_kontekst(),
         faktura_zakupu_id=wynik.faktura_zakupu_id,
@@ -896,6 +900,7 @@ def test_zmiana_samej_proporcji_w_zamknietym_okresie_pyta_o_rodzaj(cfg, conn, mo
 
     with pytest.raises(NieprawidloweDaneError):
         zakupy_zagraniczne.ustaw_odliczenie(
+            cfg,
             conn,
             kontekst=_kontekst(),
             faktura_zakupu_id=wynik.faktura_zakupu_id,
@@ -917,6 +922,7 @@ def test_zmiana_prawa_po_zaksiegowaniu_w_tej_galezi_zdejmuje_i_dopisuje_vat(cfg,
     assert _koszty_kpir(conn, "2026-09") == Decimal("12300.00")
 
     zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
         conn,
         kontekst=_kontekst(),
         faktura_zakupu_id=wynik.faktura_zakupu_id,
@@ -926,6 +932,7 @@ def test_zmiana_prawa_po_zaksiegowaniu_w_tej_galezi_zdejmuje_i_dopisuje_vat(cfg,
     assert _wpisy_korekty_kosztu(conn) == [(Decimal("0"), Decimal("-2300"))]
 
     zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
         conn,
         kontekst=_kontekst(),
         faktura_zakupu_id=wynik.faktura_zakupu_id,
@@ -962,7 +969,7 @@ def test_faktura_sprzed_0144_bez_dnia_obowiazku_odlicza_sie_jak_dawny_wiersz(cfg
     assert f"--faktura {wynik.faktura_zakupu_id} --odliczenie" in str(blad.value)
 
     zakupy_zagraniczne.ustaw_odliczenie(
-        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
     )
     dane = jpk_dane.zbierz(conn, "2026-09")
     assert (dane.k_29, dane.k_30, dane.k_42, dane.k_43) == (
@@ -988,7 +995,7 @@ def test_faktura_sprzed_0144_proporcja_art90_bierze_rok_z_okresu_wiersza(cfg, co
     _zasiej_stan_sprzed_0144(conn, wynik.faktura_zakupu_id)
 
     zakupy_zagraniczne.ustaw_odliczenie(
-        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="proporcja-art90"
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="proporcja-art90"
     )
     assert lata == [2026]
     assert [tuple(w) for w in conn.execute(
@@ -1006,7 +1013,7 @@ def test_faktura_bez_dnia_obowiazku_i_bez_wiersza_importu_to_odmowa_bez_zapisu(c
 
     with pytest.raises(NieprawidloweDaneError, match="z obowiązkiem podatkowym VAT") as blad:
         zakupy_zagraniczne.ustaw_odliczenie(
-            conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+            cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
         )
     assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
     assert conn.execute(

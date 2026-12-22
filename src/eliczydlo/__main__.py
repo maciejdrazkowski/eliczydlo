@@ -10658,6 +10658,7 @@ def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> 
     cfg, conn = _otworz_baze(args)
     try:
         uslugi_zakupy_zagraniczne.ustaw_odliczenie(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, f"rejestr-vat import-uslug-odliczenie {args.faktura}"),
             faktura_zakupu_id=args.faktura,

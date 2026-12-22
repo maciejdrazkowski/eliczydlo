@@ -309,7 +309,7 @@ def test_zmiana_prawa_po_zapisie_to_odmowa(cfg, conn):
 
     with pytest.raises(NieprawidloweDaneError, match="przy zapisie faktury"):
         zakupy_zagraniczne.ustaw_odliczenie(
-            conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
+            cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
         )
     assert conn.execute("SELECT k_43 FROM rejestr_vat_zakup").fetchone()[0] == "2300.00"
 

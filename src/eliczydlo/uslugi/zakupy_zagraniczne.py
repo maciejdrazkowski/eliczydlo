@@ -41,7 +41,6 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import towar_art17
@@ -133,17 +132,18 @@ def _opis_vat(
     )
 
 
-def _nieczynny_na(conn: sqlite3.Connection, dzien: date) -> bool:
-    """Podatnik nieczynny w VAT (zwolniony albo niezarejestrowany) na dzień obowiązku. Brak okresu
-    statusu to odmowa: program nie zgaduje, czy VAT z importu się odlicza."""
-    okres = kartoteka_vat.na_dzien(conn, dzien)
-    if okres is None:
+def _nieczynny_na(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> bool:
+    """Podatnik nieczynny w VAT (zwolniony albo niezarejestrowany) na dzień obowiązku. Status to ta sama funkcja
+    co przy art. 17 i w rejestrze VAT: profil, a gdy go nie ma, zapasowy status z config.toml. `nieustalony` to
+    odmowa: program nie zgaduje, czy VAT z importu się odlicza."""
+    status = podatki_profil.status_vat_biezacy(cfg, conn, dzien)
+    if status == "nieustalony":
         raise NieprawidloweDaneError(
             f"Brak statusu VAT na dzień obowiązku {dzien.isoformat()}. Bez niego nie wiadomo, czy VAT z importu "
             "usługi odlicza się (art. 88 ust. 4 ustawy o VAT). Uzupełnij profil podatkowy dla tego dnia.",
             kod="rejestr_vat.status_vat_brak",
         )
-    return okres.status_vat != "czynny"
+    return status != "czynny"
 
 
 def _odrzuc_odliczenie_nieczynnego(odliczenie: str | None) -> None:
@@ -425,6 +425,7 @@ def _korekta_kosztu_po_zmianie(
 
 
 def ustaw_odliczenie(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -470,7 +471,7 @@ def ustaw_odliczenie(
             rok = dzien.year
             okres_importu = wiersz[0][:7]
             # Status VAT na dzień obowiązku: nieczynny nie odlicza, więc zapisane prawo musi być „brak”.
-            if _nieczynny_na(conn, dzien):
+            if _nieczynny_na(cfg, conn, dzien):
                 _odrzuc_odliczenie_nieczynnego(odliczenie)
                 _wymagaj_zapisu_nieczynnego(conn, faktura_zakupu_id)
                 return
@@ -822,7 +823,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     kurs = _opcjonalna_kwota(kurs_nbp)
     kurs_v = _opcjonalna_kwota(kurs_vat)
     dzien = dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
-    nieczynny = usluga_zwolniona is not True and _nieczynny_na(conn, dzien)
+    nieczynny = usluga_zwolniona is not True and _nieczynny_na(cfg, conn, dzien)
     prawo, proporcja, podstawa_czesciowego, udzial = _prawo_importu(
         conn,
         odliczenie,

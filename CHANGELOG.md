@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Zapis importu usług i ustawienie prawa do odliczenia biorą status VAT tak samo jak art. 17 i rejestr VAT: bez profilu na dzień obowiązku wystarcza zapasowy `status_vat` z config.toml. Odmowa zostaje tylko przy statusie nieustalonym.
 - Korekta kosztu po zmianie prawa do odliczenia importu usług idzie do miesiąca KPiR, w którym stoi koszt faktury (miesiąc wystawienia), a nie do miesiąca obowiązku VAT. Przy przełomie roku korekta nie trafia już w inny rok niż koszt.
 - Faktura IOSS jest odmawiana od razu, bez wcześniejszych kontroli zgłoszenia, progu i stawki państwa, z odsyłaczem do zestawienia miesięcznego (`oss ioss-zestawienie-dodaj`), w którym sprzedaż IOSS się wpisuje.
 - Plany kont, które powstały przed wzorcem, dostają konta 138 Kredyty i pożyczki krótkoterminowe oraz 802 Pozostałe kapitały rezerwowe. Konta już obecne w planie zostają bez zmian.
