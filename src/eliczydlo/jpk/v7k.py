@@ -274,6 +274,44 @@ def budowniczy_xml(cfg: Konfiguracja) -> Callable[..., bytes]:
     )
 
 
+def ostrzezenie_zmiany_po_deklaracji(
+    conn: sqlite3.Connection, okres: str, dane: DaneKwartaluV7K
+) -> str:
+    """Plik za miesiąc 1 lub 2 nie niesie deklaracji, więc kwoty kwartału mogą się zmienić po złożeniu
+    deklaracji, a urząd o tym nie wie. Gdy za ostatni miesiąc kwartału jest przyjęte złożenie, a przeliczone kwoty
+    różnią się od zapisanych, zwraca ostrzeżenie o korekcie pliku za ten ostatni miesiąc, bo tylko tam jest deklaracja."""
+    if dane.z_deklaracja:
+        return ""
+    _, ostatni = podatki_postepowania.okres_kwartalu(okres)
+    zlozono = conn.execute(
+        "SELECT 1 FROM zlozenie WHERE rodzaj = 'JPK_V7K' AND okres = ? AND status = 'przyjete'", (ostatni,)
+    ).fetchone()
+    zapisana = conn.execute(
+        "SELECT p_37_suma_podstaw, p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, "
+        "p_53_nadwyzka_naliczonego, p_62_do_przeniesienia FROM jpk_v7k_deklaracja "
+        "WHERE okres = ? AND z_deklaracja = 1",
+        (ostatni,),
+    ).fetchone()
+    if zlozono is None or zapisana is None or any(v is None for v in zapisana):
+        return ""
+    k = dane.kwartal_dane
+    przeliczona = (
+        k.p_37_suma_podstaw,
+        k.p_38_podatek_nalezny,
+        k.p_48_podatek_naliczony,
+        k.p_51_do_zaplaty,
+        k.p_53_nadwyzka_naliczonego,
+        k.p_62_do_przeniesienia,
+    )
+    if all(Decimal(str(z)) == p for z, p in zip(zapisana, przeliczona, strict=True)):
+        return ""
+    return (
+        f"UWAGA: deklaracja kwartalna za {ostatni} została już złożona z innymi kwotami, niż liczy teraz "
+        f"program. Plik za ten miesiąc nie niesie deklaracji, więc skoryguj też plik za {ostatni} (ostatni miesiąc "
+        "kwartału), inaczej w urzędzie zostanie stara deklaracja."
+    )
+
+
 def xml_kwartalu(
     conn: sqlite3.Connection,
     cfg: Konfiguracja,
@@ -455,5 +493,12 @@ def generuj(
         sciezka_xml=sciezka_xml,
         dane=dane,
         xml_bytes=xml_bytes,
-        ostrzezenie=ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia),
+        ostrzezenie=" ".join(
+            uwaga
+            for uwaga in (
+                ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia),
+                ostrzezenie_zmiany_po_deklaracji(conn, okres, dane),
+            )
+            if uwaga
+        ),
     )

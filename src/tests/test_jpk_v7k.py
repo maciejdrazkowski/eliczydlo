@@ -352,6 +352,34 @@ def test_korekta_po_przyjetym_jpk_v7k(conn, cfg, walidator):
     assert _dziecko(root, "Naglowek").findtext(f"{_NS}CelZlozenia") == "2"
 
 
+def test_plik_za_miesiac_1_po_zlozonej_deklaracji_ostrzega_o_korekcie_miesiaca_3(conn, cfg, walidator):
+    """Deklaracja IV kwartału (2026-12) złożona z P_38 = 230,00 zl (sama faktura z listopada 1000,00 zl + 23 %).
+    Potem dopisano fakturę z października 1000,00 zl i generuje się plik za 2026-10: kwartał ma P_38 = 460,00 zl.
+    Różnica 230,00 zl wobec zapisanej deklaracji musi dać ostrzeżenie o korekcie pliku za 2026-12. Przed poprawką
+    plik za miesiąc 1 szedł bez słowa, więc test jest czerwony."""
+    f_listopad = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/11", data="2026-11-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f_listopad)
+    v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
+    conn.execute(
+        """
+        INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo)
+        VALUES ('inny', 'JPK_V7K', '2026-12', '2026-12-20', 'przyjete', 'program')
+        """
+    )
+    f_pazdziernik = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/10", data="2026-10-05", nr_ksef=None, pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f_pazdziernik)
+
+    wynik = v7k.generuj(conn, cfg, "2026-10", data_wytworzenia=_WYTWORZENIE)
+
+    assert wynik.z_deklaracja is False
+    assert "za 2026-12" in wynik.ostrzezenie
+    assert "skoryguj też plik za 2026-12" in wynik.ostrzezenie
+
+
 def test_generacja_v7k_zapisuje_plik_przez_dziennik(conn, cfg, walidator):
     """Plik JPK_V7K idzie jak V7M przez `core.plik_wyniku`: wpis `generacja_jpk_v7k` z SHA-256 i rozmiarem
     bajtów, a plik na dysku to dokładnie te bajty. Przed poprawką plik szedł przez zwykłe `write_bytes`
