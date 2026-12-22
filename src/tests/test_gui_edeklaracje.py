@@ -316,8 +316,9 @@ def test_blad_odpytywania_upo_zostawia_numer_do_sprawdzenia_statusu(
     monkeypatch.setattr(podatki_modul, "pokaz_blad_domenowy", lambda _r, wyjatek: komunikaty.append(str(wyjatek)))
     ekran = _ekran(qtbot, cfg, watek)
 
-    with pomost_zadan.czekaj_na(qtbot, podatki_modul._POL_EDEKLARACJE_WYSLIJ, timeout=10000):
-        ekran._przycisk_edeklaracje_wyslij.click()
+    # Odpowiedź to błąd (`blad`), a `czekaj_na` czeka tylko na wynik, więc czekamy na komunikat.
+    ekran._przycisk_edeklaracje_wyslij.click()
+    qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=10000)
 
     assert len(komunikaty) == 1
     assert ekran._edeklaracje_w_toku is not None and ekran._edeklaracje_w_toku[0] == _REF
