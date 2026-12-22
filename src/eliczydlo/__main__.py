@@ -4637,6 +4637,15 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="usługa budowlana lub budowlano-montażowa (termin wystawienia z art. 106i ust. 3 pkt 1 ustawy o VAT)",
     )
+    parser.add_argument(
+        "--usluga-art19a-5pkt4",
+        action="store_true",
+        help=(
+            "usługa z art. 19a ust. 5 pkt 4 ustawy o VAT (najem, dzierżawa, leasing, stała obsługa prawna "
+            "i biurowa, telekomunikacja, ochrona, dystrybucja). Faktura ZAL jej nie przyjmuje: zaliczka nie rodzi "
+            "obowiązku (ust. 8 pkt 2), a ZAL nie ma terminu. Znacznik idzie na fakturę podstawową albo ROZ."
+        ),
+    )
 
 
 def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
@@ -4700,6 +4709,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 nabywca_adres_l2=args.adres_l2,
                 tryb_vat=args.tryb_vat,
                 usluga_budowlana=args.usluga_budowlana,
+                usluga_art19a_5pkt4=args.usluga_art19a_5pkt4,
                 termin_platnosci=termin,
             ),
             pozycje,
@@ -13840,7 +13850,9 @@ def _polecenie_faktury_plan_podglad(args: argparse.Namespace) -> int:
     print(
         f"  miejsce: {p['miejsce_wystawienia']}; tryb VAT: {p['tryb_vat']}; "
         f"GTU: {plan.gtu or 'brak'}; TP: {'tak' if plan.tp else 'nie'}; "
-        f"usługa budowlana: {'tak' if plan.usluga_budowlana else 'nie'}"
+        f"usługa budowlana: {'tak' if plan.usluga_budowlana else 'nie'}; "
+        f"usługa z art. 19a ust. 5 pkt 4: {'tak' if p.get('usluga_art19a_5pkt4') else 'nie'}; "
+        f"usługa okresowa: {'tak' if p.get('usluga_okresowa') else 'nie'}"
     )
     print("  pozycje:")
     for numer, w in enumerate(plan.pozycje, start=1):

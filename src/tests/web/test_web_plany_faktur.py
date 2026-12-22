@@ -495,6 +495,8 @@ def _dane_szablonu(csrf: str, token: str, **zmiany) -> dict:
         "gtu": "",
         "tp": "nie",
         "usluga_budowlana": "nie",
+        "usluga_art19a_5pkt4": "nie",
+        "usluga_okresowa": "nie",
         "miejsce_wystawienia": "Warszawa",
         "sprzedawca_adres_l1": "ul. Własna 1",
         "sprzedawca_adres_l2": "00-001 Warszawa",
@@ -559,7 +561,7 @@ def test_szablon_na_stronie_odmawia_ilosci_zero_i_ujemnej_bez_wiersza(
     assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 0
 
 
-@pytest.mark.parametrize("pole", ["tp", "usluga_budowlana"])
+@pytest.mark.parametrize("pole", ["tp", "usluga_budowlana", "usluga_art19a_5pkt4", "usluga_okresowa"])
 def test_szablon_na_stronie_bez_wyboru_tak_nie_to_odmowa_bez_wiersza(klient, csrf_sesji, ustawienia, baza_ksiegowa, pole):
     """Pusty wybór TP albo usługi budowlanej to odmowa, nie cicha wartość „nie”."""
     odp = klient.post(
@@ -574,6 +576,30 @@ def test_szablon_bez_nazwy_to_odmowa_bez_wiersza(klient, csrf_sesji, ustawienia,
     odp = klient.post(
         "/faktury-sprzedaz/szablony",
         data=_dane_szablonu(csrf_sesji, TOKEN + "sn", nazwa=" "),
+    )
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 0
+
+
+@pokrywa_mutacje("dodaj_szablon_cykliczny")
+def test_szablon_na_stronie_zapisuje_znaczniki_art19a_i_okresowej(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Znaczniki usługi z art. 19a ust. 5 pkt 4 i usługi okresowej idą z formularza do szablonu, tak jak
+    z okna i z `faktury cykliczne dodaj`. Oba wybrane „tak”, więc w bazie po jednej jedynce."""
+    odp = klient.post(
+        "/faktury-sprzedaz/szablony",
+        data=_dane_szablonu(csrf_sesji, TOKEN + "sa", usluga_art19a_5pkt4="tak", usluga_okresowa="tak"),
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT usluga_art19a_5pkt4, usluga_okresowa FROM szablon_cykliczny") == [(1, 1)]
+
+
+@pokrywa_mutacje("dodaj_szablon_cykliczny")
+def test_szablon_art19a_bez_terminu_platnosci_to_odmowa_bez_wiersza(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Usługa z art. 19a ust. 5 pkt 4 bez terminu płatności nie ma daty z ust. 7, więc program odmawia
+    przed zapisem i nie zgaduje terminu."""
+    odp = klient.post(
+        "/faktury-sprzedaz/szablony",
+        data=_dane_szablonu(csrf_sesji, TOKEN + "sb", usluga_art19a_5pkt4="tak", termin_platnosci_dni=""),
     )
     assert odp.status_code == 400, odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 0

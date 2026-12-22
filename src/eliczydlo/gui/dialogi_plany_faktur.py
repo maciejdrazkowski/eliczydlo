@@ -302,7 +302,9 @@ class PlanyFakturDialog(QDialog):
                 else f"{plan.termin_platnosci_dni} dni od daty wystawienia"
             )
             + f"\nGTU: {plan.gtu or 'brak'}, TP: {'tak' if plan.tp else 'nie'}, "
-            f"usługa budowlana: {'tak' if plan.usluga_budowlana else 'nie'}\n\n"
+            f"usługa budowlana: {'tak' if plan.usluga_budowlana else 'nie'}, "
+            f"usługa z art. 19a ust. 5 pkt 4: {'tak' if plan.pola.get('usluga_art19a_5pkt4') else 'nie'}, "
+            f"usługa okresowa: {'tak' if plan.pola.get('usluga_okresowa') else 'nie'}\n\n"
             f"Pozycje:\n{pozycje}\n\n"
             f"netto {podglad.netto}, VAT {podglad.vat}, brutto {podglad.brutto}",
         )
@@ -640,11 +642,18 @@ _POLA_SZABLONU_CYKLICZNEGO = (
     Pole("nabywca_adres_l1", "Adres nabywcy, linia 1"),
     Pole("nabywca_adres_l2", "Adres nabywcy, linia 2", "kod i miejscowość"),
     Pole("tryb_vat", "Tryb VAT", wybory=_WYBORY_TRYBU_VAT),
-    # GTU, TP i usługa budowlana idą do planu i do rejestru VAT; nie są wartościami domyślnymi.
+    # GTU, TP i znaczniki usługi (budowlana, art. 19a ust. 5 pkt 4, okresowa) idą do planu i do rejestru VAT;
+    # nie są wartościami domyślnymi.
     # Pola tak/nie bez zaznaczenia są wymagane, więc program nie zakłada „nie” za człowieka.
     Pole("gtu", "Kody GTU", "np. 12 albo 12,13; puste: bez GTU", opcjonalne=True),
     Pole("tp", "Nabywca jest podmiotem powiązanym (TP)", wybory=_WYBORY_TAK_NIE),
     Pole("usluga_budowlana", "Usługa budowlana lub budowlano-montażowa", wybory=_WYBORY_TAK_NIE),
+    Pole(
+        "usluga_art19a_5pkt4",
+        "Usługa z art. 19a ust. 5 pkt 4 (najem, dzierżawa, obsługa prawna i biurowa, telekomunikacja)",
+        wybory=_WYBORY_TAK_NIE,
+    ),
+    Pole("usluga_okresowa", "Usługa rozliczana w okresach (art. 14 ust. 1e PIT)", wybory=_WYBORY_TAK_NIE),
     Pole("miejsce_wystawienia", "Miejsce wystawienia"),
     Pole("sprzedawca_adres_l1", "Adres sprzedawcy, linia 1"),
     Pole("sprzedawca_adres_l2", "Adres sprzedawcy, linia 2", "kod i miejscowość"),
@@ -1038,6 +1047,8 @@ class SzablonyCykliczneDialog(QDialog):
             gtu=w["gtu"],
             tp=w["tp"] == "tak",
             usluga_budowlana=w["usluga_budowlana"] == "tak",
+            usluga_art19a_5pkt4=w["usluga_art19a_5pkt4"] == "tak",
+            usluga_okresowa=w["usluga_okresowa"] == "tak",
         )
 
     def _zatrzymaj(self) -> None:
