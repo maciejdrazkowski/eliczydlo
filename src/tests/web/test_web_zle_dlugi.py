@@ -7,10 +7,15 @@ usługi w `test_cit_zle_dlugi.py`; tutaj mierzymy to, co widzi i zapisuje strona
 
 from __future__ import annotations
 
+import hashlib
 from datetime import date
+from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.faktury.fa3 import buduj_fa3
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import ksiegi_dokumenty
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
@@ -128,9 +133,37 @@ class _DzisiajLipiec2026(date):
         return date(2026, 7, 1)
 
 
-def _zobowiazanie_po_terminie(ustawienia, conn) -> int:
+def _xml_zakupu_od_dostawcy(tmp_path: Path) -> Path:
+    """Prawdziwy plik FA(3) zakupu: netto 1000,00 zł, VAT 23 %, P_16 = 2 (dostawca nie rozlicza się metodą kasową).
+    Zasilanie czyta P_16 z tego pliku (`rejestr_vat.model`), więc sam wpis w bazie nie wystarcza."""
+    dane = DaneFaktury(
+        jst=False,
+        gv=False,
+        numer="FZ R211/2026",
+        data_wystawienia=date(2026, 3, 10),
+        data_sprzedazy=date(2026, 3, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip="1111111111", nazwa="Dostawca sp. j.", adres_l1="ul. A 1", adres_l2="00-001 A"),
+        nabywca=Podmiot(nip=NIP_TESTOWY, nazwa="Testowa Spółka", adres_l1="ul. B 2", adres_l2="00-002 B"),
+        tryb_vat="vat",
+        metoda_kasowa=False,
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("1000.00"), stawka_vat="23"
+            ),
+        ),
+    )
+    xml = tmp_path / "zakup-R211.xml"
+    xml.write_bytes(buduj_fa3(dane))
+    return xml
+
+
+def _zobowiazanie_po_terminie(ustawienia, conn, tmp_path: Path) -> int:
     """Faktura zakupu netto 1000,00 zł i VAT 230,00 zł (brutto 1230,00 zł), wystawiona 10.03.2026 z terminem
-    31.03.2026, zadekretowana w spółce. Zwraca id rozrachunku zobowiązania."""
+    31.03.2026, zadekretowana w spółce, z prawdziwym plikiem XML pod ścieżką w bazie. Zwraca id rozrachunku
+    zobowiązania."""
+    xml = _xml_zakupu_od_dostawcy(tmp_path)
+    xml_bajty = xml.read_bytes()
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -139,17 +172,25 @@ def _zobowiazanie_po_terminie(ustawienia, conn) -> int:
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, hash_sha256_ksef,
             kurs_nbp, tabela_nbp, status_walidacji_xsd
         ) VALUES ('KSEF-R211', 'FZ R211/2026', '1111111111', 'Dostawca sp. j.', ?,
-                  ?, ?, ?, ?, '1000.00', '230.00', '1230.00', 'PLN', 'zakup.xml', 'hash-r211', NULL, NULL, 'ok')
+                  ?, ?, ?, ?, '1000.00', '230.00', '1230.00', 'PLN', ?, ?, NULL, NULL, 'ok')
         """,
-        (NIP_TESTOWY, "2026-03-10", "2026-03-10", "2026-03-10", "2026-03-10"),
+        (
+            NIP_TESTOWY,
+            "2026-03-10",
+            "2026-03-10",
+            "2026-03-10",
+            "2026-03-10",
+            str(xml),
+            hashlib.sha256(xml_bajty).hexdigest(),
+        ),
     )
     faktura_id = int(cur.lastrowid or 0)
     conn.execute(
         """
         INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo, encja_typ, encja_id)
-        VALUES ('faktura_zakupu', 'FZ R211/2026', 'zakup.xml', 'ksef', 'faktura_zakupu', ?)
+        VALUES ('faktura_zakupu', 'FZ R211/2026', ?, 'ksef', 'faktura_zakupu', ?)
         """,
-        (faktura_id,),
+        (str(xml), faktura_id),
     )
     conn.commit()
     wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
@@ -171,14 +212,14 @@ def _zobowiazanie_po_terminie(ustawienia, conn) -> int:
 @SPOLKA
 @pokrywa_mutacje("ujmij_zly_dlug")
 def test_zobowiazanie_z_kosztem_zapisuje_korekte_przez_prawdziwy_adapter(
-    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch, tmp_path
 ):
     """Udana droga zapisu na stronie idzie przez prawdziwy adapter `polecenia.ujmij_zly_dlug`, bez szpiega.
     Kwota kosztowa z formularza dochodzi do usługi i zapisuje nkup na 90. dzień oraz wiersz `zly_dlug_cit`.
     Ręcznie: saldo 1230,00 zł × koszt 1000,00 zł / brutto 1230,00 zł = 1000,00 zł = 100000 gr;
     podstawa to saldo 1230,00 zł = 123000 gr; bez rozliczeń granica 0."""
     _okres_i_kartoteka(ustawienia, baza_ksiegowa)
-    rozrachunek_id = _zobowiazanie_po_terminie(ustawienia, baza_ksiegowa)
+    rozrachunek_id = _zobowiazanie_po_terminie(ustawienia, baza_ksiegowa, tmp_path)
     monkeypatch.setattr(polecenia, "date", _DzisiajLipiec2026)
 
     odp = klient.post(

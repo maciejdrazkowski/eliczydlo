@@ -403,6 +403,14 @@ def test_przycisk_adresu_dostawcy_zapisuje_adres_przez_prawdziwy_adapter(
         lambda: [w[0] for w in pomost_zadan.wyniki].count("faktury_zakupu_lista") >= 2,
         timeout=5000,
     )
+    # Zapis zakupu spoza PL bez adresu to odmowa (`uslugi.zakupy_zagraniczne`), a kolumna `sprzedawca_adres` jest
+    # nullable (migracja 0345). Wiersz bez adresu, który już jest w bazie, uzupełnia przycisk: tak go tu odtwarzam.
+    polaczenie = db.polacz(sciezka_bazy)
+    try:
+        polaczenie.execute("UPDATE faktura_zakupu SET sprzedawca_adres = NULL WHERE numer_faktury = ?", (_NUMER,))
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
     wiersz = _z_dysku(sciezka_bazy, lambda c: ksef_widok.faktury_zakupu_roku(c, 2026)[0])
     assert wiersz.zrodlo == "poza_ksef"
     assert wiersz.adres_dostawcy_brak
