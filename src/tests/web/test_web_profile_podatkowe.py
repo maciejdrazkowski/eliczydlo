@@ -1043,6 +1043,9 @@ def test_zaplanuj_ze_strony_dziedziczy_nip_a_wyczyszczenie_idzie_flaga(klient, k
         klient, csrf_sesji, "/profile-podatkowe/zaplanuj", token=operacje.nowy_token(), obowiazuje_od="2026-07-01",
     )
     assert "Zaplanowano zmianę profilu" in odp.text
+    # Zdania o domkniętym profilu niesie wynik bez ostrzeżeń: strona ma je pokazać, a nie odświeżać widoku.
+    assert "HX-Refresh" not in odp.headers
+    assert "wcześniej okres od 2026-01-01 bez końca" in odp.text
     assert wiersze(ustawienia, "SELECT obowiazuje_od, nip_urzedu FROM profil_podatkowy ORDER BY obowiazuje_od") == [
         ("2026-01-01", "1234567890"), ("2026-07-01", "1234567890"),
     ]
