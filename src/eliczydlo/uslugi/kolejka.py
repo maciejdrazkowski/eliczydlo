@@ -69,7 +69,9 @@ RODZAJE: frozenset[str] = frozenset(
         "kontrahent_vies_sprawdz",
         "rachunek_dostawcy_sprawdz",
         "kurs_nbp_pobierz",
+        "wycena_zobowiazan_walutowych",
         "faktura_kurs_uzupelnij",
+        "faktura_sprzedazy_kurs_uzupelnij",
         "faktura_zakup_zadekretuj",
         "maly_podatnik_kurs",
         "srodek_przyjmij",
@@ -187,6 +189,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "typ_korekty": "int",
         "data_wystawienia": "str",
         "termin": "str?",
+        "przyczyna_od_wystawienia": "bool?",
+        "data_przyczyny": "str?",
     },
     "ksef_rozstrzygnij_probe": {"proba_id": "int"},
     "jpk_wyslij_v7m": {"okres": "str", "srodowisko": "str", "tryb_autoryzacji": "str?"},
@@ -209,6 +213,9 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "kwota": "kwota?",
     },
     "kurs_nbp_pobierz": {"waluta": "str", "na_dzien": "data?"},
+    # Wycena zobowiązań na dzień bilansowy bierze kursy NBP z sieci (`kursy.nbp.kurs_obowiazujacy`), więc strona
+    # tylko zleca. Okres wskazuje tylko identyfikator, a dzień bilansowy adapter bierze z okresu.
+    "wycena_zobowiazan_walutowych": {"okres_id": "int"},
     # Odczyt kursu z NBP idzie przez sieć, więc zapis kursu do faktury też idzie przez kolejkę.
     "faktura_kurs_uzupelnij": {
         "faktura_zakupu_id": "int",
@@ -218,6 +225,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "tabela_vat": "str?",
         "z_nbp": "bool?",
     },
+    # Kurs KPiR faktury sprzedaży bierze się tylko z NBP.
+    "faktura_sprzedazy_kurs_uzupelnij": {"faktura_id": "int", "z_nbp": "bool?"},
     # Kurs euro małego podatnika z NBP idzie z sieci, a strona nie ma sieci, więc tylko zleca.
     # Dekret zakupu w walucie obcej bierze kurs NBP dnia operacji, więc zapis idzie przez kolejkę.
     # Proporcja idzie napisem z formularza (`0,5` albo `50%`), a adapter parsuje ją jak przy odliczeniu.
@@ -233,6 +242,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "srodek_trwaly": "bool",
         "konto_zaliczek": "str?",
         "zaliczki": "lista_int?",
+        "nie_rozlicza_zaliczek": "bool?",
+        "w_biezacym_okresie": "bool?",
     },
     "maly_podatnik_kurs": {"rok": "int"},
     # Metoda jednorazowa liczy limit z kursu euro z NBP (art. 22k ust. 12), więc przyjęcie idzie z sieci.
@@ -251,6 +262,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         # więc WNiP z odpisem jednorazowym zapisałby się jako zwykły składnik.
         "rodzaj_stawki": "str?",
         "potwierdzam_niemieszkalny": "bool?",
+        "potwierdzam_placowke": "bool?",
         "rodzaj_skladnika": "str?",
         "rodzaj_wnip": "str?",
     },

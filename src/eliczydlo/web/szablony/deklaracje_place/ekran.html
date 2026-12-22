@@ -94,7 +94,7 @@
   {% endcall %}
 
   <h3>Wystaw PIT-11</h3>
-  <p class="przypis">Pliki powstają w katalogu danych programu, po jednym na osobę. Pusty PESEL = wszystkie osoby; partia z jednym brakiem nie wychodzi. Za rok, który jeszcze trwa, informacja wychodzi tylko na wniosek osoby. Korekta wymaga PESEL-u i zmienionych danych.</p>
+  <p class="przypis">Pliki powstają w katalogu danych programu, po jednym na osobę. Pusty PESEL = wszystkie osoby; partia z jednym brakiem adresu albo urzędu nie wychodzi. Osoba z pozycją bez rodzaju umowy albo dziełem z prawami autorskimi jest pomijana i wymieniona w wyniku. Za rok, który jeszcze trwa, informacja wychodzi tylko na wniosek osoby. Korekta wymaga PESEL-u i zmienionych danych.</p>
   {% call formularz("/deklaracje-place/pit11/wystaw", "wynik-pit11-wystaw", token_wystaw, "Wystaw PIT-11") %}
     <input type="hidden" name="rok" value="{{ rok }}">
     {{ pole("pesel", "PESEL jednej osoby (pusty = wszystkie)", wymagane=False, prefiks="wystaw-") }}

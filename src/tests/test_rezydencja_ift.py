@@ -1067,6 +1067,41 @@ def test_rozbieznosc_po_terminie_ift1r_zostaje_w_skrzynce(spolka):
     assert "600" in pozycje[0].zdanie
 
 
+def test_pozycja_listy_bez_rodzaju_zostawia_pozostale_terminy_ift(spolka):
+    """Dywidenda 10 000 zł dla nierezydenta osoby fizycznej daje IFT-1R do 1.03.2027 (19 % = 1 900 zł). Zatwierdzona lista
+    za czerwiec 2026 ma pozycję bez rodzaju umowy. Zamiast odmowy, która zabierała całe Terminarz, Skrzynka pokazuje jedną
+    pozycję `ift:bez-rodzaju` z poleceniem `place lista pozycja-rodzaj`, a IFT-1R zostaje."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn)
+    _dywidenda(cfg, conn)
+    umowa_id = _umowa_dzielo(cfg, conn)
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="PL", ubezpieczony_id=_osoba_umowy(conn, umowa_id))
+    _wyplac_z_listy(cfg, conn, umowa_id, "3000.00")
+    pozycja_id = conn.execute("SELECT id FROM pozycja_listy_plac").fetchone()[0]
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, DZIEN_ZESTAWIENIA)
+
+    assert [p.identyfikator for p in pozycje] == ["placowe:ift1r:2026:nierezydent", "ift:bez-rodzaju"]
+    assert pozycje[0].termin == date(2027, 3, 1)
+    assert pozycje[1].kategoria == "Do zatwierdzenia"
+    assert pozycje[1].naprawa == f"python -m eliczydlo place lista pozycja-rodzaj --id {pozycja_id} --rodzaj R"
+
+
+def test_sama_pozycja_bez_rodzaju_w_roku_daje_pozycje_ift_bez_rodzaju(spolka):
+    """Jedyna wypłata 2026 r. to zatwierdzona pozycja bez rodzaju umowy: rok nie wypada ze Skrzynki po cichu."""
+    cfg, conn = spolka
+    umowa_id = _umowa_dzielo(cfg, conn)
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="PL", ubezpieczony_id=_osoba_umowy(conn, umowa_id))
+    _wyplac_z_listy(cfg, conn, umowa_id, "3000.00")
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, DZIEN_ZESTAWIENIA)
+
+    assert [p.identyfikator for p in pozycje] == ["ift:bez-rodzaju"]
+    assert pozycje[0].termin == date(2027, 3, 1)
+
+
 @pytest.fixture
 def spolka_dwa_okresy_z_2026(dwa_podmioty_jdg_i_spolka):
     """Dwa okresy obrotowe zaczynające się w 2026 r.: 01.01–30.06.2026 i 01.07.2026–30.06.2027. Klucz IFT-2R
@@ -1220,3 +1255,90 @@ def test_wpis_ift2r_w_starym_ksztalcie_nie_zamyka_pozycji_i_jest_widoczny(spolka
     ]
     assert pozycje[1].kategoria == "Do decyzji"
     assert "z okresem w starym kształcie: 1." in pozycje[1].zdanie
+
+
+@pytest.fixture
+def spolka_okres_2025_2026(dwa_podmioty_jdg_i_spolka):
+    """Spółka z okresem obrotowym 01.07.2025–30.06.2026, który kończy się w 2026 r. inaczej niż rok kalendarzowy."""
+    wynik = dwa_podmioty_jdg_i_spolka.spolka
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    conn.row_factory = sqlite3.Row
+    ksiegi_model.otworz_okres(conn, nazwa="2025/2026", data_od=date(2025, 7, 1), data_do=date(2026, 6, 30))
+    yield cfg, conn
+    conn.close()
+
+
+def test_osoba_prawna_bez_okresu_dostaje_pozycje_do_decyzji_w_skrzynce(spolka):
+    """Spółka ma okres 2026. Dywidenda 10 000 zł wypłacona 10.02.2027 r. dla spółki z DE nie mieści się w żadnym okresie,
+    podatek 19 % = 1 900 zł. W roku wypłaty pozycji nie ma. Od roku następnego jest pozycja „Do decyzji” bez terminu, bo
+    IFT-2R bez okresu nie ma terminu. Po założeniu okresu 2027 pozycja znika, a pojawia się IFT-2R za ten okres."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
+    _wiersz_osoby_prawnej_sprzed_odmowy(conn, data_wyplaty=date(2027, 2, 10), kwota_zl=10000)
+
+    przed_rokiem = [p.identyfikator for p in uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 12, 31))]
+    assert "placowe:ift2r:2027:bez-okresu" not in przed_rokiem
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2028, 3, 2))
+    assert [p.identyfikator for p in pozycje] == ["placowe:ift2r:2027:bez-okresu"]
+    assert pozycje[0].kategoria == "Do decyzji"
+    assert pozycje[0].termin is None
+    assert "z dnia 10.02.2027" in pozycje[0].zdanie
+    assert "10000" in pozycje[0].zdanie and "1900" in pozycje[0].zdanie
+    assert pozycje[0].cel_nawigacji == "Wypłaty wspólników i z umów"
+
+    ksiegi_model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
+    po_okresie = [p.identyfikator for p in uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2028, 3, 2))]
+    assert "placowe:ift2r:2027:bez-okresu" not in po_okresie
+    assert "placowe:ift2r:2027:nierezydent" in po_okresie
+
+
+def test_pytanie_bez_rezydencji_przy_okresie_obrotowym_podaje_zakres_dat_nie_rok(spolka_okres_2025_2026):
+    """Okres 01.07.2025–30.06.2026. Dywidenda 5 000 zł wypłacona 15.10.2025 r. bez wpisanej rezydencji wchodzi do pytania
+    za 2026 r., bo okres obrotowy kończy się w 2026 r. Zdanie nie może mówić „W 2026 r. było”, bo wypłata jest z 2025 r.
+    Dywidenda za rok obrotowy 2024, uchwała 10.07.2025 r., dzień dywidendy 11.07.2025 r., więc warunki zapisu są
+    spełnione."""
+    cfg, conn = spolka_okres_2025_2026
+    _dywidenda(
+        cfg,
+        conn,
+        wspolnik="Wspólnik Bez Odpowiedzi",
+        rok_obrotowy=2024,
+        uchwala=date(2025, 7, 10),
+        dzien_dywidendy=date(2025, 7, 11),
+        kwota=Decimal("5000"),
+        data_wyplaty=date(2025, 10, 15),
+    )
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 2))
+    bez = [p for p in pozycje if p.identyfikator == "placowe:ift1r:2026:bez-rezydencji"]
+
+    assert len(bez) == 1
+    assert "z dnia 15.10.2025" in bez[0].zdanie
+    assert "W 2026 r." not in bez[0].zdanie
+    assert "5000" in bez[0].zdanie
+
+
+def test_ift1r_po_zmianie_roku_zostaje_do_odnotowania_zlozenia(spolka):
+    """Osoba fizyczna nierezydent, dywidenda 10 000 zł wypłacona 15.07.2026 r. IFT-1R za 2026 r. do 1.03.2027 r.
+    (28.02.2027 r. to niedziela). W roku wypłaty pozycji nie ma: wypłaty są jeszcze niepełne. 1.01.2028 r. pozycja za
+    2026 r. nadal stoi, 306 dni po terminie (mar 31 + kwi 30 + maj 31 + cze 30 + lip 31 + sie 31 + wrz 30 + paź 31 +
+    lis 30 + gru 31 = 306). Po odnotowaniu złożenia IFT-1R za 2026 r. pozycja znika."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn)
+    _dywidenda(cfg, conn)
+
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2026, 12, 31))] == []
+
+    po_roku = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2028, 1, 1))
+    assert [p.identyfikator for p in po_roku] == ["placowe:ift1r:2026:nierezydent"]
+    assert po_roku[0].termin == date(2027, 3, 1)
+    assert po_roku[0].termin_tekst == "Po terminie od 306 dni"
+    assert "IFT-1R" in po_roku[0].zdanie and "--rodzaj IFT-1R --okres 2026" in po_roku[0].zdanie
+
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst_testowy("zlozenie", nip=NIP_TESTOWY_SPOLKA), kanal="inny", rodzaj="IFT-1R",
+        zlozono="2027-02-26", okres="2026",
+    )
+    assert uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2028, 1, 1)) == ()

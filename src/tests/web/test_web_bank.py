@@ -31,6 +31,7 @@ from eliczydlo.web.ekrany import LIMIT_MT940
 from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_108g_status import NIP_A, _zakup
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
+from tests.test_bank_roznice_kursowe import _faktura_sprzedazy_zagraniczna
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import OKRES, TOKEN, kontekst, tekst_strony
 
@@ -100,7 +101,7 @@ def test_dopasowanie_automatyczne_zapisuje_dopasowanie_i_eksport(klient, csrf_se
     drugi = klient.post("/bank/dopasuj", data=dane)
     assert pierwszy.status_code == drugi.status_code == 200
     assert "Dopasowano automatycznie: 1" in tekst_strony(pierwszy)
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     wiersz = baza_ksiegowa.execute(
         "SELECT faktura_sprzedazy_id, pewnosc_dopasowania FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
     ).fetchone()
@@ -298,7 +299,7 @@ def test_domkniecie_rozrachunkow_zapisuje_dekret_wplaty(klient, csrf_sesji, usta
     drugi = klient.post("/bank/domknij-rozrachunki", data=dane)
     assert pierwszy.status_code == drugi.status_code == 200
     assert "Domknięto rozrachunków: 1" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     wiersze = baza_ksiegowa.execute(
         "SELECT rozrachunek_id, wyciag_pozycja_id FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ?",
         (pozycja_id,),
@@ -707,7 +708,7 @@ def test_zatwierdzenie_propozycji_tworzy_wplate_i_decyzje(klient, csrf_sesji, us
     ).fetchall() == [(wiersz[0].id,)]
     # Ten sam token drugi raz: jeden skutek.
     powtorka = klient.post("/bank/propozycja-zatwierdz", data=dane)
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wplaty.lista(baza_ksiegowa, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)) == 1
     # Pozycja po decyzji nie wraca na listę propozycji (sama pozycja
     # zostaje w tabeli „do wyjaśnienia", dopóki nie ma dopasowania).
@@ -800,6 +801,8 @@ def test_regula_dodanie_i_usuniecie_zapisuje_w_bazie(klient, csrf_sesji, ustawie
 def test_odrzucenie_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Odmowa „brak propozycji” nic nie zapisuje, więc token zostaje otwarty: gdy pojawi się reguła
     tytułu, poprawione wysłanie tym samym tokenem odrzuca propozycję."""
+    # Rachunek w kartotece z walutą: bez niego odmowa mówi o rachunku, a nie o braku propozycji.
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-15.00"), opis="DRA 26M10 bez rachunku")
     dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "od", "pozycja_id": str(pozycja_id)}
 
@@ -856,9 +859,8 @@ def test_dodanie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_s
 
 
 @pokrywa_mutacje("dodaj_regule_bankowa")
-def test_udany_zapis_reguly_przeladowuje_widok_i_daje_nowy_token(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Po udanym dodaniu reguły odpowiedź przeładowuje stronę (HX-Refresh), więc formularz dostaje
-    nowy token. Bez tego drugi wzorzec wysłany tym samym tokenem dostawał „powtórkę” i nie powstawał."""
+def test_udany_zapis_reguly_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Po udanym dodaniu reguły odpowiedź przeładowuje stronę (HX-Refresh). Formularz zostaje przy tym samym tokenie."""
     dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "rh", "rodzaj": "prowizja", "etykieta": "Prowizja bankowa"}
     pierwsza = klient.post("/bank/regula-dodaj", data={**dane, "wzorzec": "Prowizja za prowadzenie"})
     assert pierwsza.headers.get("HX-Refresh") == "true"
@@ -912,7 +914,7 @@ def test_odmowa_dopasowania_zwalnia_token_do_ponowienia(klient, csrf_sesji, usta
     druga = klient.post("/bank/dopasuj", data=dane)
     assert len(wywolania) == 2
     assert "Do ręcznego rozstrzygnięcia: 0" in tekst_strony(druga)
-    assert "nie została wykonana drugi raz" not in druga.text
+    assert "nic nie zapisano drugi raz" not in druga.text
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -939,7 +941,7 @@ def test_odmowa_domkniecia_zwalnia_token_do_ponowienia(klient, csrf_sesji, ustaw
     druga = klient.post("/bank/domknij-rozrachunki", data=dane)
     assert len(wywolania) == 2
     assert "Domknięto rozrachunków: 0." in tekst_strony(druga)
-    assert "nie została wykonana drugi raz" not in druga.text
+    assert "nic nie zapisano drugi raz" not in druga.text
 
 
 def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -1010,7 +1012,7 @@ def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klie
         "/bank/propozycja-zatwierdz",
         data={**dane, "token_operacji": TOKEN, "kwota_skladka_zdrowotna": "200,00"},
     )
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 1
 
 
@@ -1343,12 +1345,12 @@ def test_odmowa_odczytu_pozycji_nie_pokazuje_stanu_rozliczonego(klient, csrf_ses
 
 
 def test_formularz_rozstrzygniecia_pokazuje_odmowy_i_wymaga_wyboru(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Cele HTMX mają data-pokaz-odmowe, więc odpowiedź 400 albo 409 wraca na ekran zamiast zniknąć.
+    """Cele HTMX to div z aria-live, do którego ui.js wstawia odmowę z odpowiedzi 400 albo 409 (test_ui_js_odmowy).
     Radio „wybor” ma required, więc pusty wybór nie wychodzi z przeglądarki."""
     pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-12.34"), opis="oplata c238 required")
     tekst = klient.get(f"/bank?okres={OKRES}").text
 
-    assert f'id="wynik-pozycji-{pozycja_id}" aria-live="polite" data-pokaz-odmowe></div>' in tekst
+    assert f'id="wynik-pozycji-{pozycja_id}" aria-live="polite"></div>' in tekst
     assert 'name="wybor" value="sprzedaz" required>' in tekst
     assert 'name="wybor" value="zakup" required>' in tekst
     assert 'name="wybor" value="brak" required>' in tekst
@@ -1436,3 +1438,85 @@ def test_strona_pokazuje_zaplate_bez_daty_zlecenia_i_zapisuje_date(klient, csrf_
     assert odp.status_code == 200
     assert baza_ksiegowa.execute("SELECT data_zlecenia FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == "2027-01-04"
     assert 'id="zaplaty-bez-daty"' not in klient.get("/bank").text
+
+
+@pokrywa_mutacje("ustaw_znacznik_mpp")
+def test_strona_pokazuje_zaplate_bez_znacznika_mpp_i_ustawia_znacznik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: zapłata za fakturę zakupu bez znacznika MPP jest w sekcji z przyciskami tak/nie. Wybór „tak” zapisuje
+    `zaplata_mpp = 1` w pozycji (ta sama usługa co CLI `bank mpp` i okno) i zdejmuje zapłatę z listy. Pusty znacznik
+    po dopasowaniu automatycznym zostaje pusty, dopóki nikt go nie ustawi."""
+    faktura_id = _zakup(baza_ksiegowa, nr_ksef="KSEF-WEB-MPP", numer="FZ/WEB-MPP", nip=NIP_A)
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, kwota=Decimal("-24600.00"), data_waluty="2027-01-05", opis="przelew za FZ/WEB-MPP"
+    )
+    baza_ksiegowa.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = ? WHERE id = ?", (faktura_id, pozycja_id))
+    baza_ksiegowa.commit()
+
+    strona = klient.get("/bank")
+
+    assert strona.status_code == 200
+    assert 'id="zaplaty-bez-mpp"' in strona.text
+    assert f'name="pozycja_id" value="{pozycja_id}"' in strona.text
+    assert baza_ksiegowa.execute("SELECT zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+
+    odp = klient.post(
+        "/bank/znacznik-mpp",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "mpp",
+            "pozycja_id": str(pozycja_id),
+            "zaplata_mpp": "tak",
+        },
+    )
+
+    # Skutek: znacznik w bazie i wpis dziennika, nie sam kod 200.
+    assert odp.status_code == 200
+    assert baza_ksiegowa.execute("SELECT zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == 1
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'znacznik_mpp_ustawiony' AND encja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 1
+    assert 'id="zaplaty-bez-mpp"' not in klient.get("/bank").text
+
+
+@pokrywa_mutacje("uzupelnij_roznice_kursowa")
+def test_strona_uzupelnia_roznice_kursowa_dla_pary_z_automatu_raz(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: para z automatu w walucie obcej bez wpisu różnicy jest w sekcji. Kurs NBP na rachunku w walucie faktury
+    księguje różnicę (jeden wiersz `roznica_kursowa`) i zdejmuje parę z listy. Drugie wysłanie tego samego formularza
+    odmawia, bo różnica za tę zapłatę już jest."""
+    faktura_id = _faktura_sprzedazy_zagraniczna(baza_ksiegowa)
+    # Rachunek w euro: kurs NBP przy zapłacie w walucie faktury (art. 24c), bez tego kartoteka nie zna waluty wyciągu.
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "EUR")
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, kwota=Decimal("1000.00"), data_waluty="2026-10-15", rachunek_wlasny="PL0", opis="Zaplata FV/2026/1"
+    )
+    baza_ksiegowa.execute(
+        "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
+        (faktura_id, pozycja_id),
+    )
+    baza_ksiegowa.commit()
+
+    strona = klient.get("/bank")
+    assert 'id="pary-bez-roznicy"' in strona.text
+    assert f'name="pozycja_id" value="{pozycja_id}"' in strona.text
+
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + "roz",
+        "pozycja_id": str(pozycja_id),
+        "kurs": "4,2500",
+        "kwota_waluty": "",
+    }
+    odp = klient.post("/bank/roznica-uzupelnij", data=dane)
+
+    # Skutek: jeden wiersz różnicy w bazie.
+    assert odp.status_code == 200
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 1
+    assert 'id="pary-bez-roznicy"' not in klient.get("/bank").text
+
+    # Powtórka z nowym tokenem: usługa odmawia, a baza nie dostaje drugiego wiersza.
+    klient.post("/bank/roznica-uzupelnij", data={**dane, "token_operacji": TOKEN + "roz2"})
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 1

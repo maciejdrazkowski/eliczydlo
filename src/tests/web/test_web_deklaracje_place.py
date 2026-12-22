@@ -25,7 +25,7 @@ from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ, _lista, _s
 from tests.test_place_lista import _umowa as _umowa_placowa
 from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem, zasiej_osobe_blokowana_ppk
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, odnowiony_token, tekst_widoczny, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, bez_nowego_tokenu, liczba_dziennika, tekst_widoczny, wiersze
 
 URL = "/deklaracje-place"
 KARTOTEKA = "/kartoteka-placowa"
@@ -316,15 +316,16 @@ def test_wniosek_pit11_zla_data_to_komunikat_bez_wiersza(klient, konto, csrf_ses
 
 
 @pokrywa_mutacje("zapisz_wniosek_pit11")
-def test_wniosek_pit11_po_koncu_roku_to_odmowa_z_regula_roku(
+def test_wniosek_pit11_po_koncu_roku_jest_przyjety_z_terminem_od_daty_wniosku(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
 ):
-    # Wypłata za 2026 jest, więc odmowę daje koniec roku, a nie brak wypłaty. Zegar 4.03.2027:
-    # wniosek z 3.03.2027 nie jest z przyszłości, zostaje tylko reguła roku (art. 42g ust. 1).
+    # Wypłata za 2026 jest. Wniosek z 8.01.2027 jest po końcu roku, ale art. 39 ust. 2 wiąże 14 dni z datą wniosku:
+    # termin 22.01.2027. Odmowa po końcu roku została usunięta w 62f5b1348 (ten sam wzorzec co test_place_pit11.py).
+    # Zegar 10.01.2027, żeby wniosek nie był z przyszłości.
     class _DzisiajPoWniosku(date):
         @classmethod
         def today(cls) -> date:
-            return date(2027, 3, 4)
+            return date(2027, 1, 10)
 
     _wyplata_60000_z_zasilkiem(ustawienia.cfg, baza_ksiegowa, kontekst_testowy(), kod="313")
     monkeypatch.setattr(uslugi_place, "date", _DzisiajPoWniosku)
@@ -335,13 +336,29 @@ def test_wniosek_pit11_po_koncu_roku_to_odmowa_z_regula_roku(
         "/pit11/wniosek",
         rok="2026",
         pesel=PESEL_PRACOWNIK,
-        data_wniosku="2027-03-03",
+        data_wniosku="2027-01-08",
     )
 
-    assert "komunikat-blad" in odp.text, odp.text
-    assert "przychodzi po końcu 2026 r." in tekst_widoczny(odp.text)
-    assert "Informacja do" not in tekst_widoczny(odp.text)
-    assert wiersze(ustawienia, "SELECT count(*) FROM wniosek_pit11") == [(0,)]
+    assert odp.status_code == 200, odp.text
+    assert "Informacja do 22.01.2027" in tekst_widoczny(odp.text)
+    assert "komunikat-blad" not in odp.text
+    assert wiersze(ustawienia, "SELECT rok, data_wniosku FROM wniosek_pit11") == [(2026, "2027-01-08")]
+
+
+@pokrywa_mutacje("wystaw_pit11")
+def test_wystawienie_pit11_bez_rodzaju_pozycji_odmawia_z_poleceniem(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    # Jedyna osoba ma pozycję bez rodzaju umowy, więc nie zostaje nikt do wystawienia: odmowa z poleceniem, bez pliku.
+    _wyplata_60000_z_zasilkiem(ustawienia.cfg, baza_ksiegowa, kontekst_testowy(), kod="313")
+    _adres_pracownika(ustawienia.cfg, baza_ksiegowa, kontekst_testowy())
+    baza_ksiegowa.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
+    baza_ksiegowa.commit()
+
+    odp = _post(klient, csrf_sesji, "/pit11/wystaw", rok="2026", pesel="")
+
+    assert "place lista pozycja-rodzaj --id" in odp.text
+    assert not list(ustawienia.cfg.sciezka("biezace").rglob("*.xml"))
 
 
 @pokrywa_mutacje("wystaw_pit11")
@@ -952,7 +969,7 @@ def test_jdg_lista_przed_rezydencja_pokazuje_pytanie_o_wyplate_z_umowy(
 
 
 # Wynik z wydrukiem, SHA-256 albo podatkiem nie przeładowuje widoku (inaczej ginie w odpowiedzi), a formularz
-# dostaje nowy token przez `odnow_token`, więc kolejne wysłanie z innymi danymi jest nowym zapisem.
+# zostaje przy tym samym tokenie, a kolejne wysłanie z innymi danymi jest nowym zapisem (skrót danych).
 
 
 @pokrywa_mutacje("zapisz_pit4r")
@@ -967,7 +984,7 @@ def test_zapis_pit4r_bez_przeladowania_daje_wydruk_i_nowy_token(
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
     assert "Zapisano PIT-4R za 2026 r." in tekst_widoczny(odp.text)
-    assert odnowiony_token(odp.text, "tok-wynik-pit4r-zapisz") != TOKEN
+    bez_nowego_tokenu(odp.text)
 
 
 @pokrywa_mutacje("wystaw_pit11")
@@ -986,7 +1003,7 @@ def test_wystawienie_pit11_bez_przeladowania_daje_wynik_i_nowy_token(
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
     assert "Wystawiono PIT-11 za 2026 r.: 1 plik(ów)." in tekst_widoczny(odp.text)
-    assert odnowiony_token(odp.text, "tok-wynik-pit11-wystaw") != TOKEN
+    bez_nowego_tokenu(odp.text)
 
 
 @pokrywa_mutacje("zapisz_dywidende")
@@ -1009,7 +1026,7 @@ def test_dywidenda_bez_przeladowania_pokazuje_podatek_i_nowy_token(klient, konto
     assert "HX-Refresh" not in odp.headers
     assert "podatek 19 % 1900 zł" in tekst_widoczny(odp.text)
     assert "wpłata do 20.08.2027" in tekst_widoczny(odp.text)
-    assert odnowiony_token(odp.text, "tok-wynik-dywidenda") != TOKEN
+    bez_nowego_tokenu(odp.text)
 
 
 @pokrywa_mutacje("zapisz_odsetki_wspolnika")
@@ -1027,7 +1044,7 @@ def test_odsetki_bez_przeladowania_pokazuja_podatek_i_nowy_token(klient, konto, 
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
     assert "podatek 19 % 950.00 zł" in tekst_widoczny(odp.text)
-    assert odnowiony_token(odp.text, "tok-wynik-odsetki") != TOKEN
+    bez_nowego_tokenu(odp.text)
 
 
 @pokrywa_mutacje("zapisz_pozyczke_wspolnika")
@@ -1048,7 +1065,7 @@ def test_pozyczka_od_wspolnika_przechodzi_bez_pola_oprocentowana(klient, konto, 
     assert "komunikat-blad" not in odp.text, odp.text
     assert "HX-Refresh" not in odp.headers
     assert "zwolniona z PCC" in tekst_widoczny(odp.text)
-    assert odnowiony_token(odp.text, "tok-wynik-pozyczka") != TOKEN
+    bez_nowego_tokenu(odp.text)
     assert wiersze(ustawienia, "SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika") == [("od_wspolnika", 2000000)]
 
 

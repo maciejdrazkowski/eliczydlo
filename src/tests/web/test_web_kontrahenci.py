@@ -32,7 +32,7 @@ from eliczydlo.worker import petla
 from tests.conftest import kontekst_testowy
 from tests.web.dane_faktur import TOKEN, liczba, wiersz, wiersze, wstaw_fakture_zakupu
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import odnowiony_token
+from tests.web.pomocnicze_ekranow import bez_nowego_tokenu
 
 DWA_TORY = pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
 
@@ -72,7 +72,6 @@ def test_dodaj_kontrahenta_zapisuje_wiersz_i_dziennik(klient, csrf_sesji, ustawi
     )
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
-    assert odnowiony_token(odp.text, "tok-dodaj-kontrahenta") != TOKEN
     assert wiersz(ustawienia, "SELECT nip, nazwa, adres FROM kontrahenci_cache WHERE nip = '1112223344'") == (
         "1112223344",
         "Ręczny",
@@ -416,7 +415,7 @@ def test_formularze_sprawdzen_dostaja_nowy_token_a_zapisy_nie(klient, csrf_sesji
     """Sprawdzenia GUS, VIES i rachunku przy fakturze tylko czytają wykaz, więc ich formularz dostaje nowy token po
     każdej odpowiedzi (`data-nowy-token`, `ui.js`): drugie sprawdzenie z innymi danymi albo ponowne po awarii MF
     idzie jako nowe zadanie, a nie jako stare zadanie albo 409. Zapisy (zapłata, ZAW-NR, dodanie) takiego
-    atrybutu nie mają: nowy token daje im serwer w odpowiedzi (`odnow_token`), po wykonaniu zapisu."""
+    atrybutu nie mają: zostają przy tym samym tokenie, a inne dane to nowy zapis (skrót danych w kluczu operacji)."""
     _zasiej(baza_ksiegowa)
     odp = klient.get("/kontrahenci")
     assert odp.status_code == 200, odp.text
@@ -449,7 +448,6 @@ def test_zaw_nr_z_listy_zapisuje_wiersz_a_powtorka_tym_samym_tokenem_nie_dubluje
 
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
     assert "HX-Refresh" not in pierwszy.headers
-    assert odnowiony_token(pierwszy.text, "tok-zaw-nr") != TOKEN
     assert "Zapisano złożenie ZAW-NR dla rachunku dostawcy faktury FV/ZAKUP/DUZA z dnia 2026-10-05" in pierwszy.text
     # Tokenu użyto dwa razy: drugi POST to powtórka, a nie drugi wpis w rejestrze.
     assert wiersze(ustawienia, "SELECT nip, rachunek_znormalizowany, data_zlozenia FROM zawiadomienie_zaw_nr") == [
@@ -511,7 +509,7 @@ def test_cofnij_zaplate_bez_rachunku_usuwa_wpis_i_pokazuje_kwote(
     )
 
     assert odp.status_code == 200, odp.text
-    assert "Cofnięto zapłatę bez rachunku 24600,00 zł" in odp.text
+    assert "Cofnięto zapłatę bez rachunku 24\u202f600,00 zł" in odp.text
     assert "HX-Refresh" not in odp.headers
     # Po cofnięciu jedynego wpisu blok cofnięcia jest podmieniony i pusty, bez formularza z dawnym tokenem.
     assert 'id="blok-do-cofniecia" hx-swap-oob="true"' in odp.text
@@ -541,7 +539,7 @@ def test_po_zaplacie_odpowiedz_podmienia_liste_i_formularz_cofniecia_z_wpis_id(
 
     assert odp.status_code == 200, odp.text
     assert '<div class="wynik">' in odp.text
-    assert "Zapisano zapłatę bez rachunku 24600,00 zł z dnia 2026-10-05" in odp.text
+    assert "Zapisano zapłatę bez rachunku 24\u202f600,00 zł z dnia 2026-10-05" in odp.text
     assert 'id="blok-do-zaplaty" hx-swap-oob="true"' in odp.text
     assert 'id="blok-do-cofniecia" hx-swap-oob="true"' in odp.text
     wpis = _wpis_zaplaty(ustawienia)
@@ -576,13 +574,13 @@ def test_powtorka_cofniecia_tym_samym_tokenem_oddaje_wynik_po_usunieciu_wpisu(
         "powod": "pomyłka",
     }
     pierwsze = klient.post("/kontrahenci/zaplata-bez-rachunku/cofnij", data=dane)
-    assert "Cofnięto zapłatę bez rachunku 24600,00 zł" in pierwsze.text
+    assert "Cofnięto zapłatę bez rachunku 24\u202f600,00 zł" in pierwsze.text
 
     powtorka = klient.post("/kontrahenci/zaplata-bez-rachunku/cofnij", data=dane)
 
     assert powtorka.status_code == 200, powtorka.text
-    assert "Cofnięto zapłatę bez rachunku 24600,00 zł" in powtorka.text
-    assert "operacja nie została wykonana drugi raz" in powtorka.text
+    assert "Cofnięto zapłatę bez rachunku 24\u202f600,00 zł" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 0
 
 
@@ -603,13 +601,13 @@ def test_powtorka_zaplaty_tym_samym_tokenem_oddaje_wynik_po_zniknieciu_z_listy(
         "kwota": "14999,99",
     }
     pierwsza = klient.post("/kontrahenci/zaplata-bez-rachunku", data=dane)
-    assert "Zapisano zapłatę bez rachunku 14999,99 zł" in pierwsza.text
+    assert "Zapisano zapłatę bez rachunku 14\u202f999,99 zł" in pierwsza.text
 
     powtorka = klient.post("/kontrahenci/zaplata-bez-rachunku", data=dane)
 
     assert powtorka.status_code == 200, powtorka.text
-    assert "Zapisano zapłatę bez rachunku 14999,99 zł" in powtorka.text
-    assert "operacja nie została wykonana drugi raz" in powtorka.text
+    assert "Zapisano zapłatę bez rachunku 14\u202f999,99 zł" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 1
 
 
@@ -658,11 +656,11 @@ def test_komunikat_kosztu_na_stronie_to_tekst_adaptera(klient, csrf_sesji, baza_
 
 @pokrywa_mutacje("zapisz_zaplate_bez_rachunku")
 @DWA_TORY
-def test_zaplata_bez_rachunku_bez_przeladowania_daje_komunikat_i_nowy_token(
+def test_zaplata_bez_rachunku_bez_przeladowania_daje_komunikat_bez_nowego_tokenu(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
-    # Komunikat kosztu jest tylko w tej odpowiedzi, więc widok się nie przeładuje. Formularz dostaje nowy token,
-    # bo bez niego kolejny zapis z innym wyborem faktury wróciłby jako powtórka.
+    # Komunikat kosztu jest tylko w tej odpowiedzi, więc widok się nie przeładuje. Formularz zostaje przy tym
+    # samym tokenie: kolejny zapis z innym wyborem faktury to nowy zapis (skrót danych).
     _zasiej(baza_ksiegowa)
 
     odp = klient.post(
@@ -679,7 +677,7 @@ def test_zaplata_bez_rachunku_bez_przeladowania_daje_komunikat_i_nowy_token(
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
     assert _KOMUNIKAT_ZAPLATY in odp.text
-    assert odnowiony_token(odp.text, "tok-zaplata-bez-rachunku") != TOKEN
+    bez_nowego_tokenu(odp.text)
 
 
 def test_komunikat_kosztu_bez_przeladowania_na_stronie(klient, csrf_sesji, baza_ksiegowa, ustawienia):
@@ -794,12 +792,12 @@ def test_identyfikator_zbiorczy_z_fraza_innego_srodowiska_odmawia_bez_zadania(
 
 
 @DWA_TORY
-def test_zaplata_gotowka_druga_rata_idzie_odnowionym_tokenem_a_powtorka_innymi_danymi_nie_wraca_wyniku(
+def test_zaplata_gotowka_druga_rata_z_tego_samego_formularza_to_nowy_zapis_a_powtorka_nie(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
-    """Faktura 24 600,00 zł, dwie raty po 10 000,00 zł (razem 20 000,00 zł ≤ 24 600,00 zł). Po pierwszym zapisie
-    strona się nie przeładowuje, tylko formularz dostaje nowy token, którym idzie druga rata. Powtórka TYM SAMYM
-    tokenem z inną kwotą to odmowa, a nie wynik pierwszej raty, i nie tworzy drugiego wpisu."""
+    """Faktura 24 600,00 zł, raty 10 000,00 zł i 5 000,00 zł (razem 15 000,00 zł ≤ 24 600,00 zł). Strona się nie
+    przeładowuje, a formularz zostaje przy tym samym tokenie: druga rata z inną kwotą to nowy wpis, a powtórka
+    pierwszej raty oddaje jej wynik i nie tworzy trzeciego wpisu."""
     _zasiej(baza_ksiegowa)
     rata = {
         "csrf": csrf_sesji,
@@ -811,21 +809,15 @@ def test_zaplata_gotowka_druga_rata_idzie_odnowionym_tokenem_a_powtorka_innymi_d
     pierwsza = klient.post("/kontrahenci/zaplata-bez-rachunku", data=rata)
     assert pierwsza.status_code == 200, pierwsza.text
     assert "HX-Refresh" not in pierwsza.headers
-    nowy = odnowiony_token(pierwsza.text, "tok-zaplata-bez-rachunku")
 
-    zmieniona = klient.post("/kontrahenci/zaplata-bez-rachunku", data={**rata, "kwota": "5000,00"})
-    assert zmieniona.status_code == 400, zmieniona.text
-    assert "innymi danymi" in zmieniona.text
-    assert wiersze(ustawienia, "SELECT data, kwota FROM zaplata_bez_rachunku") == [("2026-10-05", "10000.00")]
-
-    druga = klient.post(
-        "/kontrahenci/zaplata-bez-rachunku",
-        data={**rata, "token_operacji": nowy},
-    )
+    druga = klient.post("/kontrahenci/zaplata-bez-rachunku", data={**rata, "kwota": "5000,00"})
     assert druga.status_code == 200, druga.text
+    powtorka = klient.post("/kontrahenci/zaplata-bez-rachunku", data=rata)
+    assert powtorka.status_code == 200, powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert wiersze(ustawienia, "SELECT data, kwota FROM zaplata_bez_rachunku") == [
         ("2026-10-05", "10000.00"),
-        ("2026-10-05", "10000.00"),
+        ("2026-10-05", "5000.00"),
     ]
 
 
@@ -943,7 +935,7 @@ def test_pomylkowa_zaplata_ponizej_progu_cofa_sie_ze_strony(klient, csrf_sesji, 
     strona = klient.get("/kontrahenci")
     assert strona.status_code == 200, strona.text
     wpis = _wpis_zaplaty(ustawienia)
-    assert f'<option value="{wpis}">FV/ZAKUP/MALA, Dostawca Testowy, zapłata 2026-10-05 14999,99 zł</option>' in strona.text
+    assert f'<option value="{wpis}">FV/ZAKUP/MALA, Dostawca Testowy, zapłata 2026-10-05 14\u202f999,99 zł</option>' in strona.text
 
     odp = klient.post(
         "/kontrahenci/zaplata-bez-rachunku/cofnij",
@@ -955,7 +947,7 @@ def test_pomylkowa_zaplata_ponizej_progu_cofa_sie_ze_strony(klient, csrf_sesji, 
         },
     )
     assert odp.status_code == 200, odp.text
-    assert "Cofnięto zapłatę bez rachunku 14999,99 zł" in odp.text
+    assert "Cofnięto zapłatę bez rachunku 14\u202f999,99 zł" in odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 0
     assert 'id="blok-do-cofniecia" hx-swap-oob="true"' in odp.text
 

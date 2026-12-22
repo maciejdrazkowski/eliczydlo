@@ -1,25 +1,15 @@
 """Test — bramka `waliduj_gotowosc_wysylki` odsyła do
-`python -m eliczydlo kpir zaksieguj przychod` przy fakturze sprzedaży
-bez wpisu w KPiR, ale (przed poprawką) ta droga nie umie zapisać
-`zrodlo_id` — wpis powstaje osierocony, JOIN w `uslugi.faktury.
-niezaksiegowane` go nie widzi, bramka odmawia dalej tym samym
-komunikatem. Właściciel wykonuje dokładnie to, co program mu każe, i
-nic się nie zmienia.
+`python -m eliczydlo kpir zaksieguj przychod --faktura-id N` przy fakturze
+sprzedaży bez wpisu w KPiR. Bez przekazania `--faktura-id` do `zrodlo_id`
+wpis powstaje osierocony, JOIN w `uslugi.faktury.niezaksiegowane` go nie
+widzi, a bramka odmawia dalej tym samym komunikatem. Właściciel wykonuje
+dokładnie to, co program mu każe, i nic się nie zmienia.
 
-Test przechodzi CAŁĄ drogę właściciela, nie tylko sygnaturę funkcji:
+Test przechodzi CAŁĄ drogę właściciela przez `main`, nie przez funkcję:
 1. bramka odmawia z komunikatem o braku wpisu w KPiR,
-2. wykonanie DOKŁADNIE tego, do czego komunikat odsyła — przez
-   `uslugi.kpir.zaksieguj_przychod_i_eksportuj` (ta sama funkcja, którą
-   woła `_polecenie_kpir_zaksieguj_przychod` w `__main__.py`), z
-   `zrodlo_id` wskazującym fakturę, bo to jest jedyny sposób, w jaki CLI
-   (po poprawce, z `--faktura-id`) może je przekazać,
-3. bramka przepuszcza.
-
-Przed poprawką krok 2 nie istnieje w ogóle (`zaksieguj_przychod_i_
-eksportuj` nie przyjmuje `zrodlo_id`) — `TypeError` jest tu poprawnym,
-oczekiwanym stanem wyjściowym, nie awarią testu: dokładnie to samo
-mówi, co ten test ma udowodnić — że droga, do której odsyła komunikat,
-nie prowadzi donikąd."""
+2. polecenie z komunikatu, `kpir zaksieguj przychod --faktura-id N`, zapisuje
+   wpis z `zrodlo_id` wskazującym fakturę,
+3. bramka przepuszcza."""
 
 from __future__ import annotations
 
@@ -30,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.__main__ import main
 from eliczydlo.bledy import KpirError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -69,7 +60,7 @@ def cfg(tmp_path: Path) -> Konfiguracja:
         },
     )
 
-def test_droga_z_komunikatu_bramki_faktycznie_odblokowuje_wysylke(cfg, conn, kontekst):
+def test_droga_z_komunikatu_bramki_faktycznie_odblokowuje_wysylke(cfg, conn, tmp_path: Path):
     faktura_id = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/1", status="wyslana", data="2026-08-05"
     )
@@ -92,22 +83,27 @@ def test_droga_z_komunikatu_bramki_faktycznie_odblokowuje_wysylke(cfg, conn, kon
     assert "--faktura-id" in problem.rozwiazanie
     assert str(faktura_id) in problem.rozwiazanie
 
-    # --- 2. dokładnie to, do czego komunikat odsyła: uslugi.kpir, tą samą
-    # funkcją, którą woła CLI `kpir zaksieguj przychod --faktura-id N` ---
-    uslugi_kpir.zaksieguj_przychod_i_eksportuj(
-        cfg,
-        conn,
-        kontekst=kontekst,
-        rok=2026,
-        miesiac=OKRES,
-        data_zdarzenia=date(2026, 8, 5),
-        nip_kontrahenta="1111111111",
-        nazwa_kontrahenta="Gmina Testowa",
-        opis="Faktura FV/2026/1",
-        kwota_netto=Decimal("1000.00"),
-        nip_pracodawcow=[],
-        zrodlo_id=faktura_id,
+    # --- 2. dokładnie to, do czego komunikat odsyła: `kpir zaksieguj przychod --faktura-id N` przez `main` ---
+    (tmp_path / "config.toml").write_text(
+        '[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n'
+        '[firma]\nnip = "1122003017"\nnazwa = "Test"\nforma_prawna = "jdg"\n\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-01-01\n\n"
+        '[sciezki]\nbaza_danych = "test.db"\neksport = "eksport"\nbiezace = "biezace"\n',
+        encoding="utf-8",
     )
+    conn.commit()
+    assert main(
+        [
+            "--config", str(tmp_path / "config.toml"), "kpir", "zaksieguj", "przychod",
+            "--rok", "2026", "--miesiac", OKRES, "--data", "2026-08-05",
+            "--nip", "1111111111", "--nazwa", "Gmina Testowa", "--opis", "Faktura FV/2026/1",
+            "--kwota", "1000.00", "--faktura-id", str(faktura_id),
+        ]
+    ) == 0
+    # Wpis ma wskazywać fakturę: bez `zrodlo_id` byłby osierocony (patrz test niżej).
+    assert conn.execute(
+        "SELECT zrodlo_typ, zrodlo_id FROM kpir_wpis WHERE miesiac = ?", (OKRES,)
+    ).fetchall() == [("faktura_sprzedazy", faktura_id)]
 
     # --- 3. bramka przepuszcza ---
     rozliczenie.waliduj_gotowosc_wysylki(cfg, conn, OKRES)  # cicho — bez wyjątku

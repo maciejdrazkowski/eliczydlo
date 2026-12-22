@@ -5,13 +5,15 @@ Strona woła te same funkcje co CLI `korekty-vat` i okno (`klienci.polecenia`), 
 zapisany z formularza jest wierszem, który zapisałoby polecenie. Zwrot nadwyżki przy JPK_V7M
 przechodzi przez tę samą walidację co CLI: nieznany kod to odmowa przed generacją.
 
-MUTACJA-DOWOD: w `web/trasy/vat_jpk.py::korekty_pojazd` usunięcie `bool(przebieg)` z
-`wpisz_pojazd_vat` → czerwony `test_pojazd_z_formularza_zapisuje_wiersz_rejestru` (wiersz
-`rejestr_vat_pojazd` ma inny udział). Po cofnięciu zielono.
+MUTACJA-DOWOD: w `web/trasy/vat_jpk.py::korekty_pojazd` zamiana `ewidencja_przebiegu=bool(przebieg)` na `False`
+czerwieni `test_pojazd_z_formularza_z_podstawami_zapisuje_kolumny_i_srodek` (formularz wysyła `przebieg`, a wiersz
+`rejestr_vat_pojazd` ma `ewidencja_przebiegu = 1`). `test_pojazd_z_formularza_zapisuje_wiersz_rejestru` nie wysyła
+`przebieg`, więc tej mutacji nie łapie: pilnuje udziału i samego zapisu wiersza.
 """
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -103,6 +105,129 @@ def test_pojazd_z_formularza_zapisuje_wiersz_rejestru(klient, csrf_sesji, baza_k
 
 
 @pokrywa_mutacje("wpisz_pojazd_vat")
+def test_pojazd_z_formularza_z_szacunkiem_zapisuje_zrodlo_szacunku(klient, csrf_sesji, baza_ksiegowa):
+    # Bez obrotu 2026 szacunek 0,8 przy udziale 50 % odlicza 40 %: VAT 230 zł × 0,4 = 92 zł w K_43, źródło
+    # szacunek_ust8. Pole `szacunek` idzie tą samą drogą co w oknie i w CLI.
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+
+    odp = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001",
+            "rodzaj_wiersza": "nabycie",
+            "udzial": "50",
+            "szacunek": "0,8",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "proporcja 40 %" in odp.text
+    assert "szacunek z art. 90 ust. 8" in odp.text
+    k_43, podstawa = baza_ksiegowa.execute(
+        "SELECT k_43, podstawa_czesciowego FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()
+    assert Decimal(str(k_43)) == Decimal("92.00")
+    assert podstawa == "szacunek_ust8"
+
+
+@pokrywa_mutacje("zapisz_dane_srodka_vat")
+def test_dwa_kolejne_zapisy_danych_srodka_z_nowym_tokenem_oba_zapisane(klient, csrf_sesji, baza_ksiegowa):
+    # Dwa środki z dwoma różnymi zestawami danych. Po pierwszym zapisie strona jest wczytywana ponownie i drugi
+    # zapis idzie tokenem z tej strony, nie z odpowiedzi. Stary token został zużyty pierwszym zapisem.
+    # Ręcznie: 100 000 zł netto i 23 000 zł VAT to nieruchomość (tak), a 5 000 zł netto i 1 150 zł VAT poniżej
+    # progu 15 000 zł, bez rodzaju i z samym rokiem.
+    pierwsza = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="100000.00", vat="23000.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    druga = _dodaj_fakture_zakupu(
+        baza_ksiegowa, nr_ksef="KSEF-DRUGI-1", netto="5000.00", vat="1150.00", data="2027-01-05", przyjecie_ksef="2027-01-05"
+    )
+    for faktura in (pierwsza, druga):
+        rv.zasilanie_zakup(
+            baza_ksiegowa, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"),
+            podstawa_czesciowego="art90", srodek_trwaly=True,
+        )
+    baza_ksiegowa.commit()
+
+    pierwszy = klient.post(
+        "/vat-jpk/korekty/dane-srodka",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(pierwsza),
+            "rok_oddania": "2027", "miesiac_oddania": "", "nieruchomosc": "tak",
+        },
+    )
+    assert pierwszy.status_code == 200, pierwszy.text
+    assert "Dane środka zapisane" in pierwszy.text
+    strona = klient.get("/vat-jpk")
+    assert strona.status_code == 200
+    token = re.search(r'hx-post="/vat-jpk/korekty/dane-srodka".*?name="token_operacji" value="([^"]+)"', strona.text, re.DOTALL)
+    # Środek do 15 000 zł zapisuje się bez rodzaju, więc przeglądarka nie może wymagać tego pola.
+    rodzaj = re.search(r'<select id="korekty-dane-nieruchomosc"[^>]*>', strona.text)
+    assert rodzaj is not None
+    assert "required" not in rodzaj.group(0)
+    assert token is not None
+    nowy_token = token.group(1)
+    assert nowy_token != TOKEN
+
+    drugi = klient.post(
+        "/vat-jpk/korekty/dane-srodka",
+        data={
+            "csrf": csrf_sesji, "token_operacji": nowy_token, "faktura_zakupu": str(druga),
+            "rok_oddania": "2027", "miesiac_oddania": "", "nieruchomosc": "",
+        },
+    )
+    assert drugi.status_code == 200, drugi.text
+    assert "Dane środka zapisane" in drugi.text
+
+    wiersze = baza_ksiegowa.execute(
+        "SELECT faktura_zakupu_id, rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty ORDER BY faktura_zakupu_id"
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [(pierwsza, 2027, 1), (druga, 2027, None)]
+
+
+@pokrywa_mutacje("zapisz_dane_srodka_vat")
+def test_dane_srodka_z_formularza_zapisuja_rok_i_rodzaj(klient, csrf_sesji, baza_ksiegowa):
+    # Zakup 2027 za 100 000 zł netto i 23 000 zł VAT z częściowym odliczeniem: wartość powyżej 15 000 zł, więc
+    # formularz podaje rok i rodzaj (tak). Ta sama usługa co CLI i okno.
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="100000.00", vat="23000.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    rv.zasilanie_zakup(
+        baza_ksiegowa,
+        faktura,
+        prawo_do_odliczenia="czesciowe",
+        proporcja=Decimal("0.5"),
+        podstawa_czesciowego="art90",
+        srodek_trwaly=True,
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/vat-jpk/korekty/dane-srodka",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "rok_oddania": "2027",
+            "miesiac_oddania": "",
+            "nieruchomosc": "tak",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "Dane środka zapisane" in odp.text
+    dane = baza_ksiegowa.execute(
+        "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchall()
+    assert [tuple(w) for w in dane] == [(2027, 1)]
+
+
+@pokrywa_mutacje("wpisz_pojazd_vat")
 def test_pojazd_100_procent_z_konstrukcja_z_formularza_zapisuje_podstawe(klient, csrf_sesji, baza_ksiegowa):
     """Zaznaczona „konstrukcja” daje 100 % bez przewozu i ewidencji. Wiersz niesie flagę, a odmowy nie ma."""
     zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2027)
@@ -132,6 +257,7 @@ def test_pojazd_100_procent_z_konstrukcja_z_formularza_zapisuje_podstawe(klient,
 
 
 def test_pojazd_100_procent_bez_podstawy_to_odmowa_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2027)
     faktura = _dodaj_fakture_zakupu(
         baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
     )
@@ -151,7 +277,47 @@ def test_pojazd_100_procent_bez_podstawy_to_odmowa_bez_wiersza(klient, csrf_sesj
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
 
 
+@pokrywa_mutacje("wpisz_pojazd_vat")
+def test_pojazd_z_formularza_z_podstawami_zapisuje_kolumny_i_srodek(klient, csrf_sesji, baza_ksiegowa):
+    # Zaznaczone przebieg, przewóz i środek trwały z formularza: każde pole trafia do wiersza pojazdu i do rejestru
+    # zakupu. Rachunek ręczny: netto 1 000 zł, VAT 230 zł, udział 100 % i proporcja 100 % (obrót 2026 = 100 000 zł),
+    # więc K_40 = 1 000 zł (netto środka), K_41 = 230 zł (cały VAT), prawo pełne.
+    zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2027)
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+
+    odp = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
+            "udzial": "100",
+            "przebieg": "1", "przewoz": "1", "srodek": "1",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text[:300]
+    assert "Pojazd z faktury zakupu" in odp.text
+    pojazd = baza_ksiegowa.execute(
+        "SELECT udzial, przewoz_10_osob, ewidencja_przebiegu, konstrukcja_wyklucza_prywatne, "
+        "odprzedaz_najem_bez_ewidencji FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchall()
+    assert [tuple(w) for w in pojazd] == [("1", 1, 1, 0, 0)]
+    zakup = baza_ksiegowa.execute(
+        "SELECT srodek_trwaly, prawo_do_odliczenia, k_40, k_41 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchall()
+    assert [(w[0], w[1], Decimal(w[2]), Decimal(w[3])) for w in zakup] == [
+        (1, "pelne", Decimal("1000"), Decimal("230"))
+    ]
+
+
 def test_pojazd_z_formularza_bez_rodzaju_to_odmowa_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2027)
     # Formularz bez wybranego rodzaju wiersza (nabycie albo wydatek) trafia do tej samej usługi co CLI, która odmawia.
     faktura = _dodaj_fakture_zakupu(
         baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
@@ -170,9 +336,8 @@ def test_pojazd_z_formularza_bez_rodzaju_to_odmowa_bez_wiersza(klient, csrf_sesj
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
 
 
-def test_zapis_korekty_przeladowuje_widok_zeby_formularz_dostal_nowy_token(klient, csrf_sesji, baza_ksiegowa):
-    """Po udanym zapisie odpowiedź niesie HX-Refresh: strona się przeładowuje i formularz ma nowy token operacji.
-    Bez tego drugie wysłanie z tym samym tokenem i innymi danymi dostałoby wynik pierwszego zapisu."""
+def test_zapis_korekty_przeladowuje_widok(klient, csrf_sesji, baza_ksiegowa):
+    """Po udanym zapisie odpowiedź niesie HX-Refresh: strona się przeładowuje. Formularz zostaje przy tym samym tokenie."""
     zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2027)
     faktura = _dodaj_fakture_zakupu(
         baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
@@ -276,6 +441,30 @@ def test_zmiana_z_formularza_bez_roku_oddania_to_odmowa_bez_wpisu(klient, csrf_s
     assert "komunikat-blad" in odp.text
     assert "roku oddania" in odp.text.lower()
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+
+def test_po_odmowie_poprawiony_formularz_z_tym_samym_tokenem_zapisuje_zmiane(klient, csrf_sesji, baza_ksiegowa):
+    # Zakup 20 000 zł + 4 600 zł VAT nieodliczony = 24 600 zł > 15 000 zł, korekta wieloletnia. Pierwsze wysłanie bez roku
+    # oddania to odmowa przed zapisem i nie zużywa tokenu. Poprawiony formularz z tym samym tokenem ma zapisać zmianę,
+    # a nie wrócić ze starą odmową. Bez `odmowa_zwalnia_token` ta druga wysyłka trafia w zamknięty token.
+    faktura = _zakup_srodka(baza_ksiegowa, netto="20000.00", vat="4600.00", data="2026-12-10")
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "faktura_zakupu": str(faktura),
+        "data_zmiany": "2027-01-01",
+        "prawo": "pelne",
+        "proporcja": "",
+        "rok_oddania": "",
+        "nieruchomosc": "nie",
+    }
+
+    odmowa = klient.post("/vat-jpk/korekty/zmiana", data=dane)
+    assert "roku oddania" in odmowa.text.lower()
+
+    poprawiony = klient.post("/vat-jpk/korekty/zmiana", data={**dane, "rok_oddania": "2026"})
+    assert "komunikat-blad" not in poprawiony.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
 
 
 def test_zmiana_z_zla_data_to_odmowa_bez_wpisu(klient, csrf_sesji, baza_ksiegowa):
@@ -535,9 +724,59 @@ def test_trzy_wpisy_korekt_maja_formularze_na_stronie_vat_i_jpk(klient, csrf_ses
     assert 'action="/vat-jpk/korekty/harmonogram"' in strona
 
 
+@pokrywa_mutacje("popraw_oddanie_korekty_vat")
+def test_oddanie_z_formularza_wyrownuje_zapis_korekty(klient, csrf_sesji, baza_ksiegowa):
+    faktura = _zakup_srodka(baza_ksiegowa, netto="20000.00", vat="4600.00", data="2026-12-10")
+    klient.post(
+        "/vat-jpk/korekty/zmiana",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "data_zmiany": "2027-01-01",
+            "prawo": "pelne",
+            "proporcja": "",
+            "rok_oddania": "2026",
+            "nieruchomosc": "nie",
+        },
+    )
+
+    odp = klient.post(
+        "/vat-jpk/korekty/oddanie",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "rok_oddania": "2027",
+            "miesiac_oddania": "",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "Oddanie korekty faktury zakupu" in odp.text
+    zapis = baza_ksiegowa.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchone()
+    assert tuple(zapis) == (2027, None)
+
+
+def test_wybory_zmiany_przeznaczenia_nie_maja_required_bo_dotycza_tylko_czesci_zmian(klient, csrf_sesji):
+    """Nieruchomość i podstawa pełnego odliczenia są potrzebne tylko przy części zmian. Select z `required`
+    nie wysłałby formularza z pustą opcją „wybierz”, a wtedy zmiana zwykłego środka z pełnego na brak
+    odliczenia nie dałaby się zapisać. O wymaganiu rozstrzyga usługa po wysłaniu."""
+    strona = klient.get("/vat-jpk").text
+
+    for nazwa in ("nieruchomosc", "podstawa_pelnego"):
+        znacznik = re.search(rf'<select id="korekty-zmiana-{nazwa}"[^>]*>', strona)
+        assert znacznik is not None, nazwa
+        assert "required" not in znacznik.group(0), nazwa
+
+
 def test_pojazd_z_faktury_w_kwarantannie_xsd_odmawia_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
     """Faktura z KSeF ze statusem walidacji XSD 'blad' nie dostaje wpisu pojazdu: odliczenie z dokumentu
     o błędnej strukturze trafiłoby do JPK. Odmowa idzie przed zapisem, a komunikat wskazuje wpis dziennika."""
+    zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2027)
     faktura = _dodaj_fakture_zakupu(
         baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
     )

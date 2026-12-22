@@ -110,7 +110,8 @@ def test_pfron_wplata_zawsze_niesie_zastrzezenie_o_obnizeniach():
         dzien=DZIEN_GRUDNIA,
     )
     assert wynik.kwota == Decimal("3030")
-    assert "art. 21 ust. 2b" in wynik.zastrzezenie
+    # Zastrzeżenie wymienia wskaźnik 2 % jednym zdaniem: „art. 21 ust. 2a i 2b” (`place/pfron.py`), więc szukamy tej formy.
+    assert "art. 21 ust. 2a i 2b" in wynik.zastrzezenie
     assert "ust. 8" in wynik.zastrzezenie
     assert "art. 22" in wynik.zastrzezenie
 
@@ -213,6 +214,19 @@ def test_zfss_odpis_2026_50_etatow_podstawa_z_polrocza():
     assert odpis.kwota == Decimal("147161.25")
     assert odpis.pierwsza_rata == Decimal("110370.94")
     assert odpis.druga_rata == Decimal("36790.31")
+
+
+def test_zfss_pierwsza_rata_zaokraglona_w_gore_druga_to_reszta():
+    """Ręcznie: 7848,60 x 37,5 % = 2943,225 zł na etat, x 54 = 158934,15 zł. Pierwsza rata 75 %: 158934,15 x 0,75 =
+    119200,6125, w górę do grosza 119200,62 zł (połówka w górę dałaby 119200,61, czyli poniżej minimum z art. 6 ust. 2).
+    Reszta: 158934,15 - 119200,62 = 39733,53 zł."""
+    odpis = place_zfss.odpis(
+        rok=2026, etaty_przecietne=Decimal("54"), etaty_na_1_stycznia=Decimal("54"), obowiazkowy=True, dobrowolny=False
+    )
+    assert odpis.kwota == Decimal("158934.15")
+    assert odpis.pierwsza_rata == Decimal("119200.62")
+    assert odpis.druga_rata == Decimal("39733.53")
+    assert odpis.pierwsza_rata + odpis.druga_rata == odpis.kwota
 
 
 def test_zfss_49_etatow_bez_wyboru_brak_odpisu():
@@ -539,6 +553,22 @@ def test_skrzynka_zfss_po_30_wrzesnia_pokazuje_korekte_planowanej_kwoty(tmp_path
     assert [p.kategoria for p in korekty] == ["Terminy"]
     assert "147161.25" in korekty[0].tytul
     assert not [p for p in pozycje if p.identyfikator.startswith("placowe:zfss:2026:20")]
+
+
+def test_skrzynka_zfss_korekta_konczy_sie_z_rokiem_i_mowi_o_koncu_roku(tmp_path, conn, kontekst):
+    """Korekta planowanego odpisu za 2026 r. jest do 31.12.2026 r. włącznie, a 1.01.2027 r. znika, bo termin minął. Zdanie
+    mówi „w końcu roku”, bo pozycja nie wskazuje działania po tym dniu, które znika razem z nią."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 50)
+
+    w_roku = uslugi_skrzynka._pozycje_wplat_placowych(conn, date(2026, 12, 31))
+    korekty = [p for p in w_roku if p.identyfikator == "placowe:zfss:2026:korekta"]
+    assert [p.termin for p in korekty] == [date(2026, 12, 31)]
+    assert "W końcu roku zapisz faktyczną" in korekty[0].zdanie
+    assert "Po zakończeniu roku" not in korekty[0].zdanie
+
+    po_roku = uslugi_skrzynka._pozycje_wplat_placowych(conn, date(2027, 1, 1))
+    assert not [p for p in po_roku if p.identyfikator == "placowe:zfss:2026:korekta"]
 
 
 def test_skrzynka_zfss_2027_pokazuje_odmowe_zamiast_kwoty(tmp_path, conn, kontekst):

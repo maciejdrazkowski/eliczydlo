@@ -138,7 +138,7 @@ def test_zaw_nr_siodmy_dzien_w_komunikacie_kosztu():
 
 
 def test_zaw_nr_termin_przesuniety_z_dnia_wolnego_na_nastepny_roboczy():
-    """Zapłata 18.12.2026 (piątek). Siódmy dzień to 25.12 (święto), potem 26.12 (sobota, też święto) i 27.12
+    """Zlecenie przelewu 18.12.2026 (piątek), od niego biegnie 7-dniowy termin ZAW-NR. Siódmy dzień to 25.12 (święto), potem 26.12 (sobota, też święto) i 27.12
     (niedziela). Art. 12 § 5 OP: koniec terminu to 28.12.2026 (poniedziałek), więc ZAW-NR z 28.12 jest w terminie
     i wyłączenia 8000 zł nie ma. ZAW-NR z 29.12 jest po terminie, więc 8000 zł wyłączone."""
     faktura = date(2026, 12, 1)

@@ -103,6 +103,14 @@ ODLICZENIA = (
     ("brak", "brak prawa do odliczenia"),
 )
 _KODY_ODLICZEN = frozenset(k for k, _ in ODLICZENIA)
+#: Przyczyna korekty zakupu z KSeF (art. 22 ust. 7c ustawy o PIT). Pusty wybór to zwykła faktura; przyczyny
+#: nie zgaduje program, a przy korekcie bez wyboru odmawia.
+PRZYCZYNY_KOREKTY = (
+    ("", "nie dotyczy (zwykła faktura)"),
+    ("blad_rachunkowy", "błąd rachunkowy albo oczywista omyłka: koszt w miesiącu faktury pierwotnej (gdy ten miesiąc jest zamknięty: wpis w miesiącu otrzymania, poprawa w PIT)"),
+    ("pozostale", "pozostałe: koszt w miesiącu otrzymania korekty (art. 22 ust. 7c)"),
+)
+_KODY_PRZYCZYN_KOREKTY = frozenset(k for k, _ in PRZYCZYNY_KOREKTY if k)
 _KODY_KOLUMN = frozenset(k for k, _ in KOLUMNY_KOSZTU)
 #: Prawo do odliczenia z importu usług: te same kody co w usłudze (`uslugi.prawo_odliczenia`).
 ODLICZENIA_IMPORTU = ("pelne", "pojazd-50", "proporcja-art90", "brak")
@@ -270,6 +278,7 @@ def faktury_zakup(request: Request) -> Response:
             "rr_faktury": rr_faktury,
             "rr_rolnicy": rr_rolnicy,
             "token_rr_rolnik": operacje.nowy_token(),
+            "token_rr_zmien_rolnika": operacje.nowy_token(),
             "token_rr_wystaw": operacje.nowy_token(),
             "tak_nie": _TAK_NIE,
             "odliczenia": ODLICZENIA,
@@ -311,6 +320,7 @@ def pobierz_kurs_nbp(
     data_wystawienia: str = Form(""),
     data_wykonania: str = Form(""),
     data_zaplaty: str = Form(""),
+    niezaplacona: str = Form(""),
     cel: str = Form("pit"),
 ) -> Response:
     """Kurs NBP do formularza faktury zagranicznej: ZLECENIE workerowi
@@ -333,9 +343,9 @@ def pobierz_kurs_nbp(
         raise HTTPException(status_code=400, detail="Kurs: wybierz cel pit albo vat.")
     try:
         if cel == "vat":
-            dzien = polecenia.dzien_obowiazku_importu(
-                data_wykonania, data_wystawienia, data_zaplaty
-            ).isoformat()
+            # Ta sama kontrola daty zapłaty co przy zapisie: pusta data bez znacznika to odmowa, a nie niezapłacona.
+            zaplata = polecenia.zaplata_zakupu_zagranicznego(data_zaplaty, niezaplacona=niezaplacona.strip() != "")
+            dzien = polecenia.dzien_obowiazku_importu(data_wykonania, data_wystawienia, zaplata).isoformat()
         else:
             dzien = data_wystawienia.strip()
             if not dzien:
@@ -433,7 +443,12 @@ def uzupelnij_kurs(
             return {"wynik": tekst}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"zakup_kurs:{faktura_id}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            f"zakup_kurs:{faktura_id}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Uzupełnienie kursu", wynik, stan)
 
@@ -449,6 +464,7 @@ def dodaj_zagraniczna(
     data_wystawienia: str = Form(""),
     data_wykonania: str = Form(""),
     data_zaplaty: str = Form(""),
+    niezaplacona: str = Form(""),
     waluta: str = Form(""),
     kwota_netto: str = Form(""),
     kwota_vat: str = Form(""),
@@ -483,8 +499,11 @@ def dodaj_zagraniczna(
         raise HTTPException(status_code=400, detail="Pole „obcy VAT do kosztów”: wybierz tak albo nie.")
     wystawiona = data_iso(data_wystawienia, "data wystawienia")
     wykonana = data_iso(data_wykonania, "data wykonania usługi")
-    # Pusta zapłata to zakup jeszcze niezapłacony: dostawa towaru art. 17 może jej nie mieć, a import usług odmawia w usłudze.
-    zaplacona = data_iso(data_zaplaty, "data zapłaty") if data_zaplaty.strip() else ""
+    try:
+        zaplata = polecenia.zaplata_zakupu_zagranicznego(data_zaplaty, niezaplacona=niezaplacona.strip() != "")
+    except NieprawidloweDaneError as blad:
+        raise HTTPException(status_code=400, detail=str(blad)) from None
+    zaplacona = data_iso(zaplata, "data zapłaty") if zaplata else ""
     zwolniona_napis = usluga_zwolniona.strip()
     if zwolniona_napis not in ("", "tak", "nie"):
         raise HTTPException(status_code=400, detail="Pole „usługa zwolniona u dostawcy”: wybierz tak albo nie.")
@@ -536,10 +555,11 @@ def dodaj_zagraniczna(
 
         # Odmowa domeny wycofuje zapis (`transakcja`), więc token zwalniamy: poprawiony formularz tym samym tokenem się wykona.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "zakup_zagraniczny", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "zakup_zagraniczny", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(
-        request, "Faktura zagraniczna (poza KSeF)", wynik, stan, odnow_token="tok-zagraniczna"
+        request, "Faktura zagraniczna (poza KSeF)", wynik, stan
     )
 
 
@@ -581,10 +601,11 @@ def odliczenie_importu(
             return {"wynik": f"Prawo do odliczenia importu zapisane dla faktury zakupu id={faktura_id.strip()}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "zakup_zagraniczny_odliczenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "zakup_zagraniczny_odliczenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(
-        request, "Prawo do odliczenia importu", wynik, stan, odnow_token="tok-odliczenie-importu"
+        request, "Prawo do odliczenia importu", wynik, stan
     )
 
 
@@ -613,9 +634,10 @@ def adres_dostawcy_zakupu(
             return {"wynik": f"Adres dostawcy zapisany dla faktury zakupu id={faktura_id.strip()}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "zakup_zagraniczny_adres", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "zakup_zagraniczny_adres", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(request, "Adres dostawcy (K_5B)", wynik, stan, odnow_token="tok-adres-dostawcy")
+    return odpowiedz_operacji(request, "Adres dostawcy (K_5B)", wynik, stan)
 
 
 def _odliczenie_importu(tekst: str) -> str | None:
@@ -661,10 +683,11 @@ def dodaj_dokument_wewnetrzny(
             return {"wynik": wynik.opis}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "dokument_wewnetrzny", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "dokument_wewnetrzny", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(
-        request, "Dokument wewnętrzny (VAT bez faktury)", wynik, stan, odnow_token="tok-wewnetrzny"
+        request, "Dokument wewnętrzny (VAT bez faktury)", wynik, stan
     )
 
 
@@ -693,7 +716,9 @@ def anuluj_dokument_wewnetrzny(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_dokument_wewnetrzny", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "anuluj_dokument_wewnetrzny", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Anulowanie dokumentu wewnętrznego", wynik, stan)
 
 
@@ -721,7 +746,9 @@ def anuluj_przemieszczenie(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_przemieszczenie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "anuluj_przemieszczenie", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Anulowanie przemieszczenia", wynik, stan)
 
 
@@ -747,7 +774,9 @@ def dowod_przemieszczenia(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dowod_przemieszczenia", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dowod_przemieszczenia", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Dowód wywozu przemieszczenia", wynik, stan)
 
 
@@ -771,7 +800,9 @@ def stawka_przemieszczenia(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "stawka_przemieszczenia", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "stawka_przemieszczenia", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Stawka krajowa przemieszczenia", wynik, stan)
 
 
@@ -808,7 +839,9 @@ def powrot_wylaczenia(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_wylaczenie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zamknij_wylaczenie", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Powrót towaru z wyłączenia", wynik, stan)
 
 
@@ -836,7 +869,9 @@ def ustanie_wylaczenia(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ustanie_wylaczenia", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "ustanie_wylaczenia", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Ustanie wyłączenia (WDT)", wynik, stan)
 
 
@@ -864,7 +899,9 @@ def anuluj_call_off(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_call_off", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "anuluj_call_off", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Anulowanie wysyłki call-off", wynik, stan)
 
 
@@ -892,7 +929,9 @@ def anuluj_zdarzenie_call_off(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_zdarzenie_call_off", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "anuluj_zdarzenie_call_off", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Anulowanie zdarzenia call-off", wynik, stan)
 
 
@@ -938,7 +977,9 @@ def dodaj_przemieszczenie(
             )
             return {"wynik": wynik.opis}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "przemieszczenie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "przemieszczenie", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Przemieszczenie towaru (VAT bez faktury)", wynik, stan)
 
 
@@ -976,7 +1017,9 @@ def dodaj_call_off(
             )
             return {"wynik": f"Zapisano wysyłkę call-off id={id_wysylki}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "call_off_dodaj", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "call_off_dodaj", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Magazyn call-off (wysyłka)", wynik, stan)
 
 
@@ -1005,7 +1048,9 @@ def przejecie_call_off(
                 "wynik": f"Zapisano przejęcie wysyłki call-off id={numer}, numer zdarzenia {zdarzenie} (do anulowania)."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "call_off_przejecie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "call_off_przejecie", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Magazyn call-off (przejęcie)", wynik, stan)
 
 
@@ -1036,7 +1081,9 @@ def powrot_call_off(
                 "(do anulowania)."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "call_off_powrot", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "call_off_powrot", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Magazyn call-off (powrót)", wynik, stan)
 
 
@@ -1068,7 +1115,9 @@ def ustanie_call_off(
             )
             return {"wynik": f"Ustanie warunków wysyłki call-off id={numer}: WDT z art. 13 ust. 3 jako {dowod}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "call_off_ustanie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "call_off_ustanie", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Magazyn call-off (ustanie warunków)", wynik, stan)
 
 
@@ -1096,7 +1145,9 @@ def rozlicz_call_off(
             )
             return {"wynik": f"Rozliczono wysyłkę call-off id={numer}: WDT z art. 13 ust. 3 jako {dowod}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "call_off_rozlicz", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "call_off_rozlicz", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Magazyn call-off (rozliczenie)", wynik, stan)
 
 
@@ -1173,6 +1224,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "limity_samochodu": limity_samochodu_wybor(kon.teraz.date(), ksiegi_handlowe, dopisek_przed_2026=False),
             "kolumny_kosztu": KOLUMNY_KOSZTU,
             "odliczenia": ODLICZENIA,
+            "przyczyny_korekty": PRZYCZYNY_KOREKTY,
             "regula": None
             if regula is None
             else {
@@ -1267,6 +1319,19 @@ def _leasing_samochodu(wartosc: str, kategoria: str, czesc: str) -> tuple[Any, s
         raise HTTPException(status_code=400, detail=f"Limit leasingu samochodu: {blad}") from blad
 
 
+def _samochod_zakupu(rodzaj: str, wartosc_ubezpieczenia: str) -> tuple[str | None, Any]:
+    """Rodzaj zakupu samochodu z art. 23 ust. 1 pkt 46, 46a i 47 oraz wartość do ubezpieczenia, jak w CLI i oknie.
+    Pusty rodzaj i pusta wartość to brak limitu; resztę odrzuca usługa."""
+    rodzaj_tekst = rodzaj.strip() or None
+    wartosc = wartosc_ubezpieczenia.strip()
+    if rodzaj_tekst is None and not wartosc:
+        return None, None
+    try:
+        return rodzaj_tekst, parsuj_kwote(wartosc) if wartosc else None
+    except NieprawidloweDaneError as blad:
+        raise HTTPException(status_code=400, detail=f"Wartość samochodu do ubezpieczenia: {blad}") from blad
+
+
 def _data_formularza(napis: str, pole: str) -> date:
     """Data wymagana z formularza RRRR-MM-DD. Brak albo zły zapis to 400, bez domyślnej daty:
     program nie zgaduje dnia nabycia ani zapłaty."""
@@ -1289,20 +1354,16 @@ def _opis_zaksiegowania(wynik: Any) -> str:
     return f"{zdanie} {wynik.opis_kosztu}"
 
 
-#: Skąd wzięła się proporcja przy częściowym odliczeniu (migracja 0407): te same cztery kody co
-#: `rejestr_vat.model.PODSTAWY_CZESCIOWEGO`. Strona nie importuje modułów z sqlite3, więc lista leży tutaj.
-_ZRODLA_PROPORCJI = ("art90", "szacunek_ust8", "pojazd_86a", "prewspolczynnik_86_2a")
-
 
 def _podstawa(prawo: str, napis: str) -> str | None:
     """Źródło proporcji tylko przy `czesciowe`. Brak albo obca wartość to odmowa przed zapisem: program nie zgaduje."""
     if prawo != "czesciowe":
         return None
     kod = napis.strip()
-    if kod not in _ZRODLA_PROPORCJI:
+    if kod not in polecenia.OPISY_ZRODEL_PROPORCJI:
         raise HTTPException(
             status_code=400,
-            detail="Wybierz źródło proporcji: art90, szacunek_ust8, pojazd_86a albo prewspolczynnik_86_2a.",
+            detail="Wybierz źródło proporcji: " + ", ".join(polecenia.OPISY_ZRODEL_PROPORCJI) + ".",
         )
     return kod
 
@@ -1321,6 +1382,9 @@ def zaksieguj(
     leasing_wartosc_samochodu: str = Form(""),
     leasing_kategoria: str = Form(""),
     leasing_czesc_objeta_limitem: str = Form(""),
+    samochod_rodzaj: str = Form(""),
+    samochod_wartosc_ubezpieczenia: str = Form(""),
+    przyczyna_korekty: str = Form(""),
 ) -> Response:
     okres = okres_z_napisu(miesiac, "")
     if not okres:
@@ -1333,6 +1397,10 @@ def zaksieguj(
     zrodlo = _podstawa(prawo, podstawa_czesciowego)
     trwaly = _tak_nie(srodek_trwaly, "środek trwały")
     leasing = _leasing_samochodu(leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem)
+    samochod = _samochod_zakupu(samochod_rodzaj, samochod_wartosc_ubezpieczenia)
+    przyczyna = przyczyna_korekty.strip() or None
+    if przyczyna is not None and przyczyna not in _KODY_PRZYCZYN_KOREKTY:
+        raise HTTPException(status_code=400, detail="Wybierz przyczynę korekty z listy albo „nie dotyczy”.")
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KPIR, "Księgowanie do KPiR")
 
@@ -1351,11 +1419,19 @@ def zaksieguj(
                 leasing_wartosc_samochodu=leasing[0],
                 leasing_kategoria=leasing[1],
                 leasing_czesc_objeta_limitem=leasing[2],
+                samochod_rodzaj=samochod[0],
+                samochod_wartosc_ubezpieczenia=samochod[1],
+                przyczyna_korekty=przyczyna,
             )
             return {"wynik": _opis_zaksiegowania(wynik)}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "zakup_zaksieguj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "zakup_zaksieguj",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Zaksięgowanie faktury zakupu", wynik, stan)
 
@@ -1379,7 +1455,14 @@ def _rr_faktury(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
             "ma_prawo_odliczenia": faktura.ma_prawo_odliczenia,
             "powod_odliczenia": faktura.powod_odliczenia,
             "tytul_przelewu_podpowiedz": faktura.tytul_przelewu_podpowiedz,
+            "rodzaj": faktura.rodzaj,
+            "numer_korygowanej": faktura.numer_korygowanej,
+            "do_rozliczenia": faktura.do_rozliczenia,
+            "data_przeplywu": faktura.data_przeplywu,
             "token_zaplac": operacje.nowy_token(),
+            "token_korekta": operacje.nowy_token(),
+            "token_cofnij": operacje.nowy_token(),
+            "token_rozlicz": operacje.nowy_token(),
         }
         for faktura in faktury
     ]
@@ -1453,9 +1536,58 @@ def rr_dodaj_rolnika(
             return {"wynik": f"Zapisano rolnika {rolnik_id}: {nazwa}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "rr_rolnik", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "rr_rolnik",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Rolnik VAT RR", wynik, stan)
+
+
+@router.post("/faktury-zakup/rr/rolnik/zmien")
+def rr_zmien_rolnika(
+    request: Request,
+    token_operacji: str = Form(""),
+    rolnik_id: str = Form(""),
+    adres: str = Form(""),
+    rachunek: str = Form(""),
+    wskazany_w_ksef: str = Form(""),
+) -> Response:
+    """Zmiana adresu, rachunku i wskazania KSeF rolnika (art. 116 ust. 3i). Ta sama usługa co CLI `rr rolnik zmien`."""
+    try:
+        id_rolnika = int(rolnik_id)
+    except ValueError:
+        return _odmowa_formularza(request, "Zmiana rolnika VAT RR", "Wybierz rolnika z listy.")
+    try:
+        wskazany = _tak_nie(wskazany_w_ksef, "rolnik wskazał nabywcę w KSeF")
+    except HTTPException as blad:
+        return _odmowa_formularza(request, "Zmiana rolnika VAT RR", str(blad.detail))
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Faktury VAT RR")
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.zmien_rolnika_rr(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: zmiana rolnika VAT RR {id_rolnika}"),
+                rolnik_id=id_rolnika,
+                adres=adres,
+                rachunek=rachunek,
+                wskazany_w_ksef=wskazany,
+            )
+            return {"wynik": f"Zmieniono rolnika {id_rolnika}: adres, rachunek i wskazanie w KSeF."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "rr_zmien_rolnika",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return odpowiedz_operacji(request, "Zmiana rolnika VAT RR", wynik, stan)
 
 
 @router.post("/faktury-zakup/rr/wystaw")
@@ -1507,7 +1639,12 @@ def rr_wystaw(
             return {"wynik": f"Wystawiono fakturę VAT RR {wynik.numer} (id {wynik.id})."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "rr_wystaw", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "rr_wystaw",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Wystawienie faktury VAT RR", wynik, stan)
 
@@ -1521,6 +1658,7 @@ def rr_zaplac(
     forma: str = Form(""),
     rachunek: str = Form(""),
     tytul_przelewu: str = Form(""),
+    dokument_zaplaty: str = Form(""),
 ) -> Response:
     """Zapłata faktury VAT RR: rejestr VAT zakupu i, gdy zwrot nie wchodzi do odliczenia, zwrot w KPiR.
     Ta sama usługa co CLI `rr zaplac`."""
@@ -1545,6 +1683,7 @@ def rr_zaplac(
                 forma=forma,
                 rachunek=rachunek or None,
                 tytul_przelewu=tytul_przelewu or None,
+                dokument_zaplaty=dokument_zaplaty or None,
             )
             zwrot_w_kpir = (
                 f"Zwrot {wynik.zwrot_w_kpir} zł w KPiR." if wynik.zwrot_w_kpir is not None else "Bez wpisu zwrotu w KPiR."
@@ -1552,9 +1691,158 @@ def rr_zaplac(
             return {"wynik": f"Zapłacono fakturę VAT RR {wynik.numer}: {wynik.powod}. {zwrot_w_kpir}"}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "rr_zaplac", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "rr_zaplac",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Zapłata faktury VAT RR", wynik, stan)
+
+
+@router.post("/faktury-zakup/rr/korekta")
+def rr_korekta(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_rr_id: str = Form(""),
+    data_korekty: str = Form(""),
+    ilosc: str = Form(""),
+    cena: str = Form(""),
+    oczywista_omylka: str = Form(""),
+    przyczyna: str = Form(""),
+) -> Response:
+    """Faktura VAT RR KOREKTA do faktury pierwotnej. Wybór oczywistej omyłki jest wymagany, bo od niego zależy miesiąc
+    w KPiR. Ta sama usługa co CLI `rr korekta`."""
+    try:
+        dzien = _data_formularza(data_korekty, "Dzień wystawienia korekty")
+    except HTTPException as blad:
+        return _odmowa_formularza(request, "Korekta faktury VAT RR", str(blad.detail))
+    try:
+        numer_rr = int(faktura_rr_id)
+    except ValueError:
+        return _odmowa_formularza(request, "Korekta faktury VAT RR", "Podaj numer faktury VAT RR.")
+    omylka = {"tak": True, "nie": False}.get(oczywista_omylka)
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Korekta faktury VAT RR")
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.skoryguj_fakture_rr(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: korekta faktury VAT RR id {numer_rr}"),
+                faktura_rr_id=numer_rr,
+                data_wystawienia_korekty=dzien,
+                ilosc=ilosc,
+                cena=cena,
+                oczywista_omylka=omylka,
+                przyczyna=przyczyna or None,
+            )
+            return {
+                "wynik": (
+                    f"Wystawiono fakturę VAT RR KOREKTA {wynik.numer}: netto {wynik.netto_przed} zł → {wynik.netto_po} zł, "
+                    f"zwrot {wynik.zwrot_przed} zł → {wynik.zwrot_po} zł."
+                )
+            }
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "rr_korekta",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return odpowiedz_operacji(request, "Korekta faktury VAT RR", wynik, stan)
+
+
+@router.post("/faktury-zakup/rr/cofnij-zaplate")
+def rr_cofnij_zaplate(request: Request, token_operacji: str = Form(""), faktura_rr_id: str = Form("")) -> Response:
+    """Cofnięcie błędnie zapisanej zapłaty faktury VAT RR. Ta sama usługa co CLI `rr cofnij-zaplate`."""
+    try:
+        numer_rr = int(faktura_rr_id)
+    except ValueError:
+        return _odmowa_formularza(request, "Cofnięcie zapłaty faktury VAT RR", "Podaj numer faktury VAT RR.")
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Cofnięcie zapłaty faktury VAT RR")
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.cofnij_zaplate_rr(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: cofnięcie zapłaty faktury VAT RR id {numer_rr}"),
+                faktura_rr_id=numer_rr,
+            )
+            storno = (
+                f"storno zwrotu w KPiR, wpis {wynik.storno_kpir_wpis_id}."
+                if wynik.storno_kpir_wpis_id is not None
+                else "zwrot nie był w koszcie KPiR."
+            )
+            return {"wynik": f"Cofnięto zapłatę faktury VAT RR {wynik.numer}: {storno}"}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "rr_cofnij_zaplate",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return odpowiedz_operacji(request, "Cofnięcie zapłaty faktury VAT RR", wynik, stan)
+
+
+@router.post("/faktury-zakup/rr/rozlicz-korekte")
+def rr_rozlicz_korekte(
+    request: Request,
+    token_operacji: str = Form(""),
+    korekta_rr_id: str = Form(""),
+    data_przeplywu: str = Form(""),
+    rachunek: str = Form(""),
+    tytul_przelewu: str = Form(""),
+    dokument_zaplaty: str = Form(""),
+    dokument_ma_numer_korekty: str = Form(""),
+) -> Response:
+    """Zwrot albo dopłata różnicy zryczałtowanego zwrotu z korekty po zapłacie. Ta sama usługa co CLI `rr rozlicz-korekte`."""
+    try:
+        dzien = _data_formularza(data_przeplywu, "Dzień zwrotu albo dopłaty")
+    except HTTPException as blad:
+        return _odmowa_formularza(request, "Rozliczenie korekty VAT RR", str(blad.detail))
+    try:
+        numer_korekty = int(korekta_rr_id)
+    except ValueError:
+        return _odmowa_formularza(request, "Rozliczenie korekty VAT RR", "Podaj numer korekty VAT RR.")
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Rozliczenie korekty VAT RR")
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.rozlicz_korekte_rr(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: rozliczenie korekty VAT RR id {numer_korekty}"),
+                korekta_id=numer_korekty,
+                data_przeplywu=dzien,
+                rachunek=rachunek or None,
+                tytul_przelewu=tytul_przelewu or None,
+                dokument_zaplaty=dokument_zaplaty or None,
+                dokument_ma_numer_korekty=dokument_ma_numer_korekty == "tak",
+            )
+            if not wynik.ma_prawo_odliczenia:
+                skutek = "bez odliczenia, koszt w KPiR."
+            elif wynik.rejestr_zakup_id is None:
+                skutek = "korekty po zapłacie znoszą się nawzajem, bez wiersza rejestru."
+            else:
+                skutek = f"odliczenie w okresie {wynik.okres_vat}."
+            return {"wynik": f"Rozliczono korektę VAT RR {wynik.numer} ({wynik.rodzaj}): {skutek}"}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "rr_rozlicz_korekte",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return odpowiedz_operacji(request, "Rozliczenie korekty VAT RR", wynik, stan)
 
 
 @router.post("/faktury-zakup/{faktura_id}/zadekretuj")
@@ -1565,6 +1853,8 @@ def zadekretuj(
     konto_kosztu: str = Form(""),
     konto_zaliczek: str = Form(""),
     zaliczki: str = Form(""),
+    nie_rozlicza_zaliczek: str = Form(""),
+    w_biezacym_okresie: str = Form(""),
     termin: str = Form(""),
     odliczenie: str = Form(""),
     proporcja: str = Form(""),
@@ -1606,6 +1896,10 @@ def zadekretuj(
         parametry["konto_zaliczek"] = konto_zal
     if zaliczki_ids:
         parametry["zaliczki"] = list(zaliczki_ids)
+    if nie_rozlicza_zaliczek.strip() == "tak":
+        parametry["nie_rozlicza_zaliczek"] = True
+    if w_biezacym_okresie.strip() == "tak":
+        parametry["w_biezacym_okresie"] = True
     if prawo == "czesciowe":
         parametry["proporcja"] = proporcja.strip()
         parametry["podstawa_czesciowego"] = zrodlo
@@ -1645,7 +1939,12 @@ def pomin(
             return {"wynik": f"Faktura zakupu id {faktura_id} pominięta. Powód zapisany w dzienniku zdarzeń."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "zakup_pomin", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "zakup_pomin",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Pominięcie faktury zakupu", wynik, stan)
 
@@ -1664,7 +1963,12 @@ def cofnij_pominiecie(request: Request, faktura_id: int, token_operacji: str = F
             return {"wynik": f"Pominięcie faktury zakupu id {faktura_id} cofnięte — faktura wraca do księgowania."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "zakup_cofnij_pominiecie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "zakup_cofnij_pominiecie",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Cofnięcie pominięcia", wynik, stan)
 
@@ -1688,7 +1992,12 @@ def reprezentacja(
             return {"wynik": f"Faktura zakupu id {faktura_id} oznaczona jako reprezentacja. Koszt w KPiR wyniesie zero."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "zakup_reprezentacja", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "zakup_reprezentacja",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Oznaczenie reprezentacji", wynik, stan)
 
@@ -1717,7 +2026,12 @@ def zaplata_kasowa(
             return {"wynik": f"Zapisano zapłatę spoza wyciągu za zakup id {faktura_id}. Dowód: wpis w dzienniku zdarzeń."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "zakup_zaplata_kasowa", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "zakup_zaplata_kasowa",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
 
@@ -1744,7 +2058,12 @@ def podzial_korekty(
             return {"wynik": f"Zapisano podział korekty id {faktura_id}. Dowód: wpis w dzienniku zdarzeń."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "zakup_podzial_korekty", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "zakup_podzial_korekty",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Podział korekty zakupu", wynik, stan)
 
@@ -1809,7 +2128,11 @@ def dodaj_regule(
             return {"tekst": f"Reguła #{regula_id} zapisana — podpowie przy księgowaniu faktur NIP {nip_cyfry}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"zakup_regula_dodaj:{nip_cyfry}", token_operacji, wykonaj
+            kon.ust,
+            f"zakup_regula_dodaj:{nip_cyfry}",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Zapis reguły księgowania zakupu", wynik, stan)
 
@@ -1838,7 +2161,11 @@ def usun_regule(
             return {"tekst": f"Reguła #{identyfikator} usunięta — księgowanie tego sprzedawcy wraca bez podpowiedzi."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"zakup_regula_usun:{identyfikator}", token_operacji, wykonaj
+            kon.ust,
+            f"zakup_regula_usun:{identyfikator}",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Usunięcie reguły księgowania zakupu", wynik, stan)
 
@@ -1866,6 +2193,10 @@ def odrzuc_propozycje(
             return {"tekst": f"Propozycja reguły dla NIP {nip_cyfry} odrzucona — nie wróci, dopóki decyzje wyglądają tak samo."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"zakup_propozycja_odrzuc:{nip_cyfry}", token_operacji, wykonaj
+            kon.ust,
+            f"zakup_propozycja_odrzuc:{nip_cyfry}",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Odrzucenie propozycji reguły", wynik, stan)

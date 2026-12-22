@@ -80,6 +80,7 @@ from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki import zaliczki_sposob
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
@@ -973,7 +974,7 @@ def _zakupy_prognozy(
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         """
-        SELECT id, nr_ksef, numer_faktury, sprzedawca_nazwa, brutto, waluta
+        SELECT id, nr_ksef, numer_faktury, sprzedawca_nazwa, waluta
           FROM faktura_zakupu AS f
          WHERE NOT EXISTS (
                    SELECT 1 FROM wyciag_pozycja AS w
@@ -986,7 +987,9 @@ def _zakupy_prognozy(
          ORDER BY f.data_wystawienia, f.id
         """
     ).fetchall()
-    brutto_po_id = {int(w["id"]): _dec(w["brutto"]) for w in wiersze}
+    # Kwota wiersza (`kwota_wiersza_zakupu`): wiersz RR z kwotą z chwili zapłaty. Rozliczona korekta wchodzi
+    # osobnym wierszem VATRRK, więc kwota nie zawiera jej drugi raz.
+    brutto_po_id = {int(w["id"]): rv_model.kwota_wiersza_zakupu(conn, int(w["id"])) for w in wiersze}
     wlaczone: dict[int, Decimal] = {}
     pominiete: set[int] = set()
     for pierwotna_id, korekty in _korekty_zakupu(conn, wiersze).items():

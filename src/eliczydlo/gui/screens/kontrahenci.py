@@ -830,6 +830,10 @@ class EkranKontrahenci(QWidget):
             )
         else:
             tresc = f"NIP {wynik.nip}: NIEZNALEZIONY w rejestrze REGON (GUS)."
+        if wynik.zakonczona_dnia:
+            tresc += (
+                f"\nDziałalność zakończona {wynik.zakonczona_dnia}: nic nie zapisano do cache kontrahentów."
+            )
         if wynik.srodowisko == SRODOWISKO_TEST:
             tresc += "\nDane testowe: nic nie zapisano do cache kontrahentów."
         QMessageBox.information(
@@ -979,9 +983,9 @@ class EkranKontrahenci(QWidget):
     def _wyczysc_pola_faktury(self) -> None:
         """Pola zapisów dotyczą jednej faktury: po zapisie albo zmianie zaznaczenia nie mogą przejść na inną."""
         self._pole_rachunek.clear()
-        self._data_zaw_nr.wyczysc()
+        self._data_zaw_nr.wyczysc_wybor()
         self._pole_kwota_zaplaty.clear()
-        self._data_zaplaty.wyczysc()
+        self._data_zaplaty.wyczysc_wybor()
 
     def _zapisz_zaw_nr(self) -> None:
         pozycja = self._zaznaczona_pozycja()

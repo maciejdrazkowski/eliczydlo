@@ -28,17 +28,20 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.rejestr_vat.model import OPISY_PODSTAW_CZESCIOWEGO
 from eliczydlo.uslugi.korekty_vat import ZDANIE_BRAKU_TERMINOW_VAT26, TerminVat26, zdanie_terminu_vat26
 
 _MIEJSCE = "korekty_vat"
 _POL_POJAZD = "pojazd"
 _POL_ZMIANA = "zmiana"
+_POL_ODDANIE = "oddanie"
 _POL_ULGA = "ulga"
 _POL_PROPORCJA = "proporcja"
 _POL_HARMONOGRAM = "harmonogram"
 _POL_TERMINY = "terminy"
 _POL_ZRODLO = "zrodlo"
 _POL_ZRODLO_LISTA = "zrodlo_lista"
+_POL_DANE = "dane_srodka"
 
 
 def _udzialy(dzis: date) -> tuple[tuple[int, str], ...]:
@@ -128,6 +131,9 @@ class PanelKorektVat(QGroupBox):
         self._zmiana_miesiac.setObjectName("korekty_zmiana_miesiac_oddania")
         prog_korygowania = rejestr_regul.liczba_tekst(rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.today())
         self._zmiana_miesiac.setPlaceholderText(f"MM, tylko do {prog_korygowania} zł bez ewidencji")
+        self._zmiana_vat26 = QLineEdit()
+        self._zmiana_vat26.setObjectName("korekty_zmiana_data_vat26")
+        self._zmiana_vat26.setPlaceholderText("RRRR-MM-DD, tylko pojazd na pełne z ewidencją")
         self._zmiana_nieruchomosc = QComboBox()
         self._zmiana_nieruchomosc.setObjectName("korekty_zmiana_nieruchomosc")
         self._zmiana_nieruchomosc.addItem("wybierz", "")
@@ -138,6 +144,8 @@ class PanelKorektVat(QGroupBox):
         self._zmiana_nieruchomosc.addItem(f"nie, {lata_srodka} lat", "nie")
         self._przycisk_zmiana = QPushButton("Zapisz zmianę przeznaczenia")
         self._przycisk_zmiana.setObjectName("korekty_zmiana_zapisz")
+        self._przycisk_oddanie = QPushButton("Wyrównaj oddanie do ewidencji")
+        self._przycisk_oddanie.setObjectName("korekty_oddanie_popraw")
 
         # --- źródło proporcji zakupu częściowego (art. 90 ust. 4 i 8; zakupy sprzed migracji 0407) ---
         self._zrodlo_faktura = QLineEdit()
@@ -146,15 +154,34 @@ class PanelKorektVat(QGroupBox):
         self._zrodlo_podstawa = QComboBox()
         self._zrodlo_podstawa.setObjectName("korekty_zrodlo_podstawa")
         self._zrodlo_podstawa.addItem("źródło: wybierz", "")
-        for podstawa, napis in (
-            ("art90", "art. 90 ust. 4 (proporcja roku poprzedniego)"),
-            ("szacunek_ust8", "szacunek z art. 90 ust. 8 (podaje podatnik)"),
-        ):
+        for podstawa, napis in OPISY_PODSTAW_CZESCIOWEGO.items():
             self._zrodlo_podstawa.addItem(napis, podstawa)
         self._przycisk_zrodlo = QPushButton("Uzupełnij źródło")
         self._przycisk_zrodlo.setObjectName("korekty_zrodlo_zapisz")
         self._przycisk_zrodlo_lista = QPushButton("Pokaż zakupy bez źródła")
         self._przycisk_zrodlo_lista.setObjectName("korekty_zrodlo_pokaz")
+
+        # --- dane środka do korekty z proporcji (art. 91 ust. 1-3): ewidencja nie niesie rodzaju, więc wpisuje go człowiek ---
+        self._dane_faktura = QLineEdit()
+        self._dane_faktura.setObjectName("korekty_dane_faktura")
+        self._dane_faktura.setPlaceholderText("numer faktury zakupu")
+        self._dane_rok = QLineEdit()
+        self._dane_rok.setObjectName("korekty_dane_rok_oddania")
+        self._dane_rok.setPlaceholderText("RRRR, tylko gdy środka nie ma w ewidencji")
+        self._dane_miesiac = QLineEdit()
+        self._dane_miesiac.setObjectName("korekty_dane_miesiac_oddania")
+        self._dane_miesiac.setPlaceholderText("MM, tylko przy wartości do progu bez ewidencji")
+        self._dane_nieruchomosc = QComboBox()
+        self._dane_nieruchomosc.setObjectName("korekty_dane_nieruchomosc")
+        self._dane_nieruchomosc.addItem("wybierz", "")
+        self._dane_nieruchomosc.addItem(
+            f"tak, {rejestr_regul.liczba_tekst(rejestr_regul.VAT_LATA_KOREKTY_NIERUCHOMOSCI, date.today())} lat", "tak"
+        )
+        self._dane_nieruchomosc.addItem(
+            f"nie, {rejestr_regul.liczba_tekst(rejestr_regul.VAT_LATA_KOREKTY_SRODKA, date.today())} lat", "nie"
+        )
+        self._przycisk_dane = QPushButton("Zapisz dane środka")
+        self._przycisk_dane.setObjectName("korekty_dane_zapisz")
 
         # --- ulga na złe długi (art. 89a) ---
         self._ulga_faktura = QLineEdit()
@@ -230,10 +257,16 @@ class PanelKorektVat(QGroupBox):
         uklad_zmiana_miesiac.addWidget(self._zmiana_miesiac)
         uklad_zmiana_miesiac.addStretch()
 
+        uklad_zmiana_vat26 = QHBoxLayout()
+        uklad_zmiana_vat26.addWidget(QLabel("Data złożenia VAT-26 (pojazd na pełne z ewidencją):"))
+        uklad_zmiana_vat26.addWidget(self._zmiana_vat26)
+        uklad_zmiana_vat26.addStretch()
+
         uklad_zmiana_proporcja = QHBoxLayout()
         uklad_zmiana_proporcja.addWidget(QLabel("Proporcja (tylko przy częściowym):"))
         uklad_zmiana_proporcja.addWidget(self._zmiana_proporcja)
         uklad_zmiana_proporcja.addWidget(self._przycisk_zmiana)
+        uklad_zmiana_proporcja.addWidget(self._przycisk_oddanie)
 
         uklad_ulga = QHBoxLayout()
         uklad_ulga.addWidget(QLabel("Ulga na złe długi, faktura sprzedaży:"))
@@ -263,6 +296,7 @@ class PanelKorektVat(QGroupBox):
         uklad.addLayout(uklad_zmiana_podstawa)
         uklad.addLayout(uklad_zmiana_srodek)
         uklad.addLayout(uklad_zmiana_miesiac)
+        uklad.addLayout(uklad_zmiana_vat26)
         uklad.addLayout(uklad_zmiana_proporcja)
         uklad.addLayout(uklad_ulga)
         uklad.addLayout(uklad_proporcja)
@@ -279,6 +313,19 @@ class PanelKorektVat(QGroupBox):
         uklad_zrodlo_lista = QHBoxLayout()
         uklad_zrodlo_lista.addWidget(self._przycisk_zrodlo_lista)
         uklad.addLayout(uklad_zrodlo_lista)
+        uklad_dane_faktura = QHBoxLayout()
+        uklad_dane_faktura.addWidget(QLabel("Dane środka, faktura zakupu:"))
+        uklad_dane_faktura.addWidget(self._dane_faktura)
+        uklad_dane_faktura.addWidget(self._przycisk_dane)
+        uklad.addLayout(uklad_dane_faktura)
+        uklad_dane_rodzaj = QHBoxLayout()
+        uklad_dane_rodzaj.addWidget(QLabel("Rok oddania:"))
+        uklad_dane_rodzaj.addWidget(self._dane_rok)
+        uklad_dane_rodzaj.addWidget(QLabel("Miesiąc:"))
+        uklad_dane_rodzaj.addWidget(self._dane_miesiac)
+        uklad_dane_rodzaj.addWidget(QLabel("Nieruchomość:"))
+        uklad_dane_rodzaj.addWidget(self._dane_nieruchomosc)
+        uklad.addLayout(uklad_dane_rodzaj)
         uklad_terminy = QHBoxLayout()
         uklad_terminy.addWidget(self._przycisk_terminy)
         uklad_terminy.addStretch()
@@ -287,15 +334,18 @@ class PanelKorektVat(QGroupBox):
 
         self._przycisk_pojazd.clicked.connect(self._zapisz_pojazd)
         self._przycisk_zmiana.clicked.connect(self._zapisz_zmiane)
+        self._przycisk_oddanie.clicked.connect(self._popraw_oddanie)
         self._przycisk_ulga.clicked.connect(self._zastosuj_ulge)
         self._przycisk_proporcja.clicked.connect(self._pokaz_proporcje)
         self._przycisk_harmonogram.clicked.connect(self._pokaz_harmonogram)
         self._przycisk_terminy.clicked.connect(self._pokaz_terminy)
         self._przycisk_zrodlo.clicked.connect(self._zapisz_zrodlo)
         self._przycisk_zrodlo_lista.clicked.connect(self._pokaz_zrodla)
+        self._przycisk_dane.clicked.connect(self._zapisz_dane_srodka)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         for pole in (
-            _POL_POJAZD, _POL_ZMIANA, _POL_ULGA, _POL_PROPORCJA, _POL_HARMONOGRAM, _POL_TERMINY, _POL_ZRODLO, _POL_ZRODLO_LISTA
+            _POL_POJAZD, _POL_ZMIANA, _POL_ODDANIE, _POL_ULGA, _POL_PROPORCJA, _POL_HARMONOGRAM, _POL_TERMINY,
+            _POL_ZRODLO, _POL_ZRODLO_LISTA, _POL_DANE,
         ):
             self._watek.router_bledow.zarejestruj(self._id(pole), self._blad)
 
@@ -337,6 +387,22 @@ class PanelKorektVat(QGroupBox):
             opis="Źródło proporcji zakupu częściowego",
         )
 
+    def _zapisz_dane_srodka(self) -> None:
+        faktura = self._wskazanie(self._dane_faktura.text(), "Numer faktury zakupu")
+        if faktura is None:
+            return
+        self._przycisk_dane.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_DANE),
+            polecenia.zapisz_dane_srodka_vat,
+            faktura_zakupu_id=faktura,
+            rok_oddania_tekst=self._dane_rok.text(),
+            miesiac_oddania_tekst=self._dane_miesiac.text(),
+            nieruchomosc_tekst=str(self._dane_nieruchomosc.currentData() or ""),
+            opis="Dane środka do korekty z proporcji",
+        )
+
     def _pokaz_zrodla(self) -> None:
         self._przycisk_zrodlo_lista.setEnabled(False)
         self._kontekst.wyslij(
@@ -363,7 +429,23 @@ class PanelKorektVat(QGroupBox):
             miesiac_oddania_tekst=self._zmiana_miesiac.text(),
             nieruchomosc_tekst=str(self._zmiana_nieruchomosc.currentData() or ""),
             podstawa_pelnego_tekst=str(self._zmiana_podstawa.currentData() or ""),
+            data_vat26_tekst=self._zmiana_vat26.text(),
             opis="Zmiana prawa do odliczenia środka trwałego",
+        )
+
+    def _popraw_oddanie(self) -> None:
+        faktura = self._wskazanie(self._zmiana_faktura.text(), "Numer faktury zakupu")
+        if faktura is None:
+            return
+        self._przycisk_oddanie.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_ODDANIE),
+            polecenia.popraw_oddanie_korekty_vat,
+            faktura_zakupu_id=faktura,
+            rok_oddania_tekst=self._zmiana_rok.text(),
+            miesiac_oddania_tekst=self._zmiana_miesiac.text(),
+            opis="Wyrównanie oddania korekty do ewidencji",
         )
 
     def _zastosuj_ulge(self) -> None:
@@ -424,8 +506,14 @@ class PanelKorektVat(QGroupBox):
             self._wynik.setText(f"Pojazd zapisany. {wynik}")
         elif pole == _POL_ZRODLO:
             self._wynik.setText(str(wynik))
+        elif pole == _POL_DANE:
+            self._wynik.setText(
+                "Dane środka zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy."
+            )
         elif pole == _POL_ZMIANA:
             self._wynik.setText(f"Zmiana przeznaczenia zapisana (id {wynik}). Korekta idzie do K_44 w JPK.")
+        elif pole == _POL_ODDANIE:
+            self._wynik.setText("Oddanie korekty wyrównane do ewidencji. Zapisz teraz środek, jeśli jeszcze nie jest w ewidencji.")
         elif pole in (_POL_PROPORCJA, _POL_HARMONOGRAM, _POL_ZRODLO_LISTA):
             assert isinstance(wynik, tuple)
             self._wynik.setText("\n".join(str(zdanie) for zdanie in wynik))
@@ -451,12 +539,16 @@ class PanelKorektVat(QGroupBox):
             self._przycisk_pojazd.setEnabled(True)
         elif pole == _POL_ZMIANA:
             self._przycisk_zmiana.setEnabled(True)
+        elif pole == _POL_ODDANIE:
+            self._przycisk_oddanie.setEnabled(True)
         elif pole == _POL_PROPORCJA:
             self._przycisk_proporcja.setEnabled(True)
         elif pole == _POL_HARMONOGRAM:
             self._przycisk_harmonogram.setEnabled(True)
         elif pole == _POL_TERMINY:
             self._przycisk_terminy.setEnabled(True)
+        elif pole == _POL_DANE:
+            self._przycisk_dane.setEnabled(True)
         elif pole == _POL_ZRODLO:
             self._przycisk_zrodlo.setEnabled(True)
         elif pole == _POL_ZRODLO_LISTA:

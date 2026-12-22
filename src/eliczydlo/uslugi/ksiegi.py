@@ -23,13 +23,15 @@ from __future__ import annotations
 
 import calendar
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
 from eliczydlo import __version__ as wersja_programu
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -49,6 +51,7 @@ from eliczydlo.ksiegi import obroty_salda as ksiegi_obroty_salda
 from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.ksiegi import wycena_zobowiazan as ksiegi_wycena
 from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
 from eliczydlo.ksiegi import sprawozdanie_xml as ksiegi_sprawozdanie_xml
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
@@ -72,7 +75,7 @@ from eliczydlo.ksiegi.sprawozdanie import DaneProgow, Sprawozdanie, WierszSprawo
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.kpir import kst as kpir_kst
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
-from eliczydlo.kursy.nbp import przelicz_euro
+from eliczydlo.kursy.nbp import WynikKursu, przelicz_euro
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul
@@ -145,6 +148,7 @@ __all__ = [
     "uzupelnij_dowod_dekretu_i_eksportuj",
     "zaksieguj_dekret_i_eksportuj",
     "progi_jednostki",
+    "ustaw_status_roku_poprzedniego",
     "ustal_polityke_rachunkowosci",
     "CzlonekZarzadu",
     "czlonek_zarzadu_z_wpisu",
@@ -405,35 +409,112 @@ def stornuj_dekret(
     `ksiegi.dziennik`.
 
     Storno zdejmuje też to, co wisi na dekrecie (domknięcie otwartych rozrachunków,
-    zdjęcie rozliczeń, których zapisem jest ten dekret, odpięcie listy płac), tą samą
+    zdjęcie rozliczeń, których zapisem jest ten dekret, odpięcie listy płac, cofnięcie rozliczenia zaliczek
+    przy stornie faktury końcowej), tą samą
     drogą co storno dokumentu (`ksiegi.dekretacja.stornuj_dekret`), więc CLI, okno
     i strona dają ten sam stan ksiąg. Rozrachunek z tego dekretu zdjęty choćby
     częściowo wpłatą albo zapłatą to odmowa przed zapisem."""
-    # Dekret zaliczki zakupu już rozliczonej albo dekret rozliczenia (lub faktury końcowej) storno zdjąłby
-    # bez cofnięcia rozliczenia zaliczki, więc odmowa przed zapisem.
-    powiazany = conn.execute(
-        """
-        SELECT 1 FROM zaliczka_zakupu
-         WHERE dekret_faktury_koncowej_id = ?
-            OR dekret_rozliczenia_id = ?
-            OR (dekret_id = ? AND rozliczona_przez_faktura_id IS NOT NULL)
-         LIMIT 1
-        """,
-        (dekret_id, dekret_id, dekret_id),
-    ).fetchone()
-    if powiazany is not None:
-        raise KsiegiError(
-            f"Dekret {dekret_id} jest częścią rozliczenia zaliczki od dostawcy. Storno zdjęłoby ten dekret, ale "
-            "nie cofnęłoby rozliczenia zaliczki ani rozrachunków z nim związanych. Dekret NIE został stornowany.",
-            kod="ksiegi.zaliczka_storno_odmowa",
+    # Rozliczenie zaliczki cofa storno dekretu faktury końcowej w tej samej transakcji (`_cofnij_rozliczenia_zaliczek`).
+    # Storno dekretu zaliczki albo jej rozliczenia zdjąłoby dekret bez cofnięcia rozliczenia, więc odmowa wskazuje
+    # tę czynność.
+    _odmow_gdy_zaliczka_wiaze_dekret(conn, dekret_id)
+    opis_storna = opis
+    if _zaplata_waluty_bez_roznicy(conn, dekret_id):
+        opis_storna = f"{opis}. {_OSTRZEZENIE_ZAPLATY_BEZ_ROZNICY}"
+    with operacja(conn, kontekst), transakcja(conn):
+        _cofnij_rozliczenia_zaliczek(
+            conn, koncowa_id=dekret_id, data_zaksiegowania=data_zaksiegowania, opis=opis
         )
-    with operacja(conn, kontekst):
         return ksiegi_dekretacja.stornuj_dekret(
             conn,
             dekret_id=dekret_id,
             data_zaksiegowania=data_zaksiegowania,
-            opis=opis,
+            opis=opis_storna,
         )
+
+
+def _odmow_gdy_zaliczka_wiaze_dekret(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Dekret zaliczki już rozliczonej albo dekret rozliczenia zaliczki stornuje się tylko przez storno faktury końcowej.
+
+    Odmowa przed zapisem wskazuje fakturę końcową, bo jej storno cofa rozliczenie zaliczki w tej samej transakcji.
+    """
+    wiersz = conn.execute(
+        "SELECT dekret_faktury_koncowej_id FROM zaliczka_zakupu "
+        "WHERE (dekret_id = ? AND rozliczona_przez_faktura_id IS NOT NULL) OR dekret_rozliczenia_id = ? LIMIT 1",
+        (dekret_id, dekret_id),
+    ).fetchone()
+    if wiersz is None:
+        return
+    koncowa_id = int(wiersz[0])
+    raise KsiegiError(
+        f"Dekret {dekret_id} jest częścią rozliczenia zaliczki od dostawcy. Stornuj dekret faktury końcowej "
+        f"{koncowa_id} (`ksiegi dekret storno --dekret {koncowa_id} --data-ksiegowania RRRR-MM-DD`): storno tej faktury "
+        "cofa rozliczenie zaliczki i dekrety rozliczeń w tej samej transakcji, a potem zaliczkę można stornować "
+        "i zadekretować ponownie. Dekret NIE został stornowany.",
+        kod="ksiegi.zaliczka_storno_odmowa",
+    )
+
+
+def _cofnij_rozliczenia_zaliczek(
+    conn: sqlite3.Connection, *, koncowa_id: int, data_zaksiegowania: date, opis: str
+) -> None:
+    """Storno dekretu faktury końcowej cofa rozliczenie zaliczek, które ta faktura niesie.
+
+    Każda zaliczka dostaje storno swojego dekretu rozliczenia i wraca do otwartych, a trzy kolumny
+    `zaliczka_zakupu` zerowane są w tej samej transakcji co storno faktury. Dekret zaliczki i jej rozrachunek
+    dostawcy zostają nietknięte, więc zaliczkę można stornować i zadekretować zwykłą drogą.
+    """
+    rozliczenia = conn.execute(
+        "SELECT faktura_zakupu_id, dekret_rozliczenia_id FROM zaliczka_zakupu "
+        "WHERE dekret_faktury_koncowej_id = ? ORDER BY faktura_zakupu_id",
+        (koncowa_id,),
+    ).fetchall()
+    for zaliczka_id, rozliczenie_id in rozliczenia:
+        ksiegi_dekretacja.stornuj_dekret(
+            conn,
+            dekret_id=int(rozliczenie_id),
+            data_zaksiegowania=data_zaksiegowania,
+            opis=f"Cofnięcie rozliczenia zaliczki: {opis}",
+        )
+        conn.execute(
+            "UPDATE zaliczka_zakupu SET rozliczona_przez_faktura_id = NULL, "
+            "dekret_faktury_koncowej_id = NULL, dekret_rozliczenia_id = NULL WHERE faktura_zakupu_id = ?",
+            (zaliczka_id,),
+        )
+
+
+#: Zdanie w opisie storna zapłaty w walucie, która nie ma wiązania z dekretem różnicy (zapłaty sprzed migracji 0437).
+_OSTRZEZENIE_ZAPLATY_BEZ_ROZNICY = (
+    "Zapłata zobowiązania w walucie nie ma zapisanego dekretu różnicy kursowej (zapłaty zaksięgowane przed tą "
+    "zmianą nie mają powiązania). Jeżeli przy niej zaksięgowano różnicę, jej dekret trzeba stornować osobno; "
+    "program nie wskazuje go po kwocie."
+)
+
+
+def _zaplata_waluty_bez_roznicy(conn: sqlite3.Connection, dekret_id: int) -> bool:
+    """Czy dekret jest zapłatą zobowiązania w walucie bez wiązania z dekretem różnicy kursowej.
+
+    Zapłata zdejmuje rozrachunek faktury w walucie (`rozliczenie_rozrachunku`). Brak wiersza
+    `dekret_roznicy_zaplaty` nie znaczy, że różnicy nie było: zapłata sprzed migracji 0437 go nie ma."""
+    if conn.execute(
+        "SELECT 1 FROM dekret_roznicy_zaplaty WHERE dekret_zaplaty_id = ?", (dekret_id,)
+    ).fetchone() is not None:
+        return False
+    rozrachunki_ids = [
+        int(wiersz[0])
+        for wiersz in conn.execute(
+            "SELECT DISTINCT rr.rozrachunek_id FROM rozliczenie_rozrachunku AS rr "
+            "JOIN zapis AS z ON z.id = rr.zapis_id WHERE z.dekret_id = ?",
+            (dekret_id,),
+        ).fetchall()
+    ]
+    return any(
+        ksiegi_rozrachunki.waluta_dekretu(
+            conn, ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).dekret_id
+        )
+        is not None
+        for rozrachunek_id in rozrachunki_ids
+    )
 
 
 def zaksieguj_dekret_i_eksportuj(
@@ -1349,6 +1430,132 @@ def _wymagaj_kompletnych_ksiag(conn: sqlite3.Connection, okres: OkresObrotowy) -
             )
 
 
+def wycen_zobowiazania_walutowe(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    pobierz_kurs: Callable[[str, date], WynikKursu],
+) -> ksiegi_wycena.WynikWyceny:
+    """Wycena zobowiązań w walucie obcej na dzień bilansowy okresu (`ksiegi wycena zobowiazania`).
+
+    Jedna funkcja dla CLI, okna, strony i zadania workera. Kursy NBP idą przez sieć, więc pobiera się je
+    PRZED transakcją zapisu: transakcja nie może czekać na NBP i blokować bazy. Pozycje czyta się ponownie
+    w transakcji (`ksiegi_wycena.wycen`). Dekret odwracający, wiersz wyceny i wpisy ewidencji CIT są w tej
+    samej transakcji: albo wszystkie, albo żadne. Art. 15a ust. 2 i 3 ustawy o CIT uznaje różnicę dopiero
+    przy zapłacie, więc wycena i jej odwrócenie są poza podstawą w obu latach.
+    """
+    with operacja(conn, kontekst):
+        okres = ksiegi_model.okres_po_id(conn, okres_id)
+        if ksiegi_zamkniecie.czy_zamkniety(conn, okres_id):
+            raise KsiegiError(
+                f"Okres „{okres.nazwa}” jest zamknięty, więc wyceny nie da się już wpisać: "
+                "pieczęć zamknięcia odcina dekrety tego okresu.",
+                kod="ksiegi.wycena_okres_zamkniety",
+            )
+        waluty = ksiegi_wycena.waluty_do_wyceny(conn, dzien=okres.data_do)
+        if waluty:
+            ksiegi_wycena.wymagaj_okresu_nastepnego(conn, dzien=okres.data_do)
+        kursy = {waluta: pobierz_kurs(waluta, okres.data_do) for waluta in waluty}
+        with transakcja(conn):
+            wynik = ksiegi_wycena.wycen(conn, dzien=okres.data_do, kursy=kursy)
+            for w in wynik.wyceny:
+                if w.roznica == 0 or w.dekret_wyceny_id is None or w.dekret_odwrocenia_id is None:
+                    continue
+                _ewidencja_cit_wyceny(
+                    conn,
+                    w,
+                    okres_id=okres.id,
+                    okres_odwrocenia_id=_okres_od(conn, w.odwrocenie_dzien),
+                )
+    return wynik
+
+
+def _okres_od(conn: sqlite3.Connection, data_od: date) -> int:
+    """Identyfikator okresu zaczynającego się tego dnia. Wyceń sprawdza jego istnienie przed zapisem."""
+    wiersz = conn.execute("SELECT id FROM okres_obrotowy WHERE data_od = ?", (data_od.isoformat(),)).fetchone()
+    if wiersz is None:
+        raise KsiegiError(
+            f"Brak okresu obrotowego od {data_od.isoformat()}.", kod="ksiegi.wycena_brak_okresu_nastepnego"
+        )
+    return int(wiersz[0])
+
+
+def _ewidencja_cit_wyceny(
+    conn: sqlite3.Connection,
+    w: ksiegi_wycena.Wycena,
+    *,
+    okres_id: int,
+    okres_odwrocenia_id: int,
+) -> None:
+    """Dwa wiersze ewidencji różnic: wycena i jej odwrócenie, z tym samym kierunkiem co w księgach.
+
+    Strata na 755 to koszt, którego podatek nie uznaje, więc dodaje się go do dochodu (nkup), a jej
+    odwrócenie to przychód księgowy, który nie jest przychodem podatkowym (przychód niepodatkowy,
+    charakter przejściowy). Zysk na 750 idzie odwrotnie. Stąd każda para znosi się w podstawie.
+    """
+    kwota = abs(w.roznica)
+    podstawa = "art. 15a ust. 2 i 3 ustawy o CIT"
+    if w.roznica > 0:
+        rodzaj_wyceny: podatki_cit.RodzajRoznicy = "nkup"
+        charakter_wyceny: str | None = None
+        rodzaj_odwrocenia: podatki_cit.RodzajRoznicy = "przychod_niepodatkowy"
+        charakter_odwrocenia: str | None = "przejsciowy"
+    else:
+        rodzaj_wyceny = "przychod_niepodatkowy"
+        charakter_wyceny = "przejsciowy"
+        rodzaj_odwrocenia = "nkup"
+        charakter_odwrocenia = None
+    podatki_cit.zapisz_roznice(
+        conn,
+        okres_id=okres_id,
+        data_ujecia=w.dzien,
+        rodzaj=rodzaj_wyceny,
+        kwota=kwota,
+        opis=f"Wycena zobowiązania w {w.waluta} na dzień bilansowy {w.dzien.isoformat()} "
+        f"(kurs NBP {w.kurs}, tabela {w.tabela_nbp}): różnica niezrealizowana",
+        podstawa_prawna=podstawa,
+        dekret_id=w.dekret_wyceny_id,
+        charakter=charakter_wyceny,
+    )
+    podatki_cit.zapisz_roznice(
+        conn,
+        okres_id=okres_odwrocenia_id,
+        data_ujecia=w.odwrocenie_dzien,
+        rodzaj=rodzaj_odwrocenia,
+        kwota=kwota,
+        opis=f"Odwrócenie wyceny zobowiązania w {w.waluta} z dnia {w.dzien.isoformat()}: różnica niezrealizowana",
+        podstawa_prawna=podstawa,
+        dekret_id=w.dekret_odwrocenia_id,
+        charakter=charakter_odwrocenia,
+    )
+
+
+def cofnij_wycene_zobowiazania(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wycena_id: int,
+) -> ksiegi_wycena.Wycena:
+    """Cofa wycenę stornem (`ksiegi wycena cofnij`): kasuje wpisy ewidencji CIT obu dekretów, potem
+    wiersz wyceny i storno dekretów, w jednej transakcji."""
+    with operacja(conn, kontekst):
+        w = ksiegi_wycena.wycena_po_id(conn, wycena_id)
+        for dekret_id in (w.dekret_wyceny_id, w.dekret_odwrocenia_id):
+            if dekret_id is None:
+                continue
+            for wiersz in conn.execute(
+                "SELECT id FROM roznica_podatkowa WHERE dekret_id = ?", (dekret_id,)
+            ).fetchall():
+                podatki_cit.usun_roznice(conn, int(wiersz[0]))
+        return ksiegi_wycena.cofnij(conn, wycena_id=wycena_id)
+
+
+def wyceny_zobowiazan(conn: sqlite3.Connection, *, okres_id: int) -> list[ksiegi_wycena.Wycena]:
+    """Wyceny zapisane na dzień bilansowy okresu (odczyt dla CLI, okna i strony, bez zapisu)."""
+    return ksiegi_wycena.wyceny_na_dzien(conn, ksiegi_model.okres_po_id(conn, okres_id).data_do)
+
+
 def rozlicz_wynik_finansowy(
     conn: sqlite3.Connection,
     *,
@@ -1414,7 +1621,7 @@ def sprawozdanie(
     _wymagaj_roku_poprzedniego(cfg, conn, spr)
     # Załączniki nr 4 i 5 są uproszczeniem tylko dla jednostki mikro i małej. Spółka
     # ponad progami małej go nie dostaje, więc odmowa jest tu, a nie w kliencie.
-    if _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=None).kategoria == "inna":
+    if _ocena(cfg, conn, okres=okres, sprawozdanie=spr, kurs_eur=None).kategoria == "inna":
         raise KsiegiError(
             f"Załącznik nr {spr.zalacznik} (jednostka mikro albo mała) nie dotyczy spółki ponad progami małej: "
             "według progów z art. 3 ust. 1 pkt 1b ustawy o rachunkowości okres "
@@ -1522,7 +1729,76 @@ def _dane_roku(
     return DaneProgow(aktywa, przychody, zatrudnienie), zrodlo
 
 
+def _poczatek_dzialalnosci(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
+    # Import w ciele funkcji: ten sam powód co w `_wymagaj_roku_poprzedniego`.
+    from eliczydlo.uslugi import zdarzenia_podmiotu
+
+    return zdarzenia_podmiotu.poczatek_spolki(cfg, conn)
+
+
+def _status_roku_poprzedniego(conn: sqlite3.Connection, okres_id: int) -> ksiegi_sprawozdanie.KategoriaJednostki | None:
+    """Status podany przez człowieka dla roku poprzedzającego okres, albo `None`, gdy go nie podano."""
+    wiersz = conn.execute(
+        "SELECT kategoria FROM status_poprzedniego_roku WHERE okres_id = ?", (okres_id,)
+    ).fetchone()
+    if wiersz is None:
+        return None
+    if wiersz[0] == "mikro":
+        return "mikro"
+    if wiersz[0] == "mala":
+        return "mala"
+    return "inna"
+
+
+def _dane_okresu(conn: sqlite3.Connection, okres: OkresObrotowy) -> DaneProgow:
+    """Wielkości progowe okresu z jego sprawozdania na koniec okresu."""
+    spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
+    dane, _zrodlo = _dane_roku(conn, okres, spr, poprzedni=False)
+    return dane
+
+
+def _lata_statusu(
+    conn: sqlite3.Connection,
+    *,
+    okres: OkresObrotowy,
+    sprawozdanie: Sprawozdanie,
+    biezacy: DaneProgow,
+    poprzedni: DaneProgow | None,
+    poczatek: date | None,
+) -> tuple[tuple[DaneProgow, ...] | None, ksiegi_sprawozdanie.KategoriaJednostki | None]:
+    """Lata, na których liczy się status, i status najstarszego z nich, albo `(None, None)`, gdy status jest nieznany.
+
+    Bez roku poprzedniego liczy się sam bieżący rok: jednostka rozpoczynająca działalność ocenia się według
+    roku, w którym ją zaczęła (brak roku poprzedniego z datą powstania odmawia `wymagaj_roku_poprzedniego`).
+    Gdy księgi mają wszystkie lata od początku działalności (ciąg kolejnych okresów zaczynający się w dniu,
+    w którym spółka zaczęła działać), status liczy się kolejno od pierwszego roku, a status pierwszego to `None`.
+    W pozostałych przypadkach liczy się od roku poprzedniego, którego status podaje człowiek. Bez tego statusu: `(None, None)`."""
+    if poprzedni is None:
+        return (biezacy,), None
+    okresy = sorted(
+        (o for o in ksiegi_model.okresy(conn) if o.data_do <= okres.data_do), key=lambda o: o.data_od
+    )
+    ciagle = all(
+        a.data_do + timedelta(days=1) == b.data_od for a, b in zip(okresy, okresy[1:])
+    )
+    if poczatek is not None and ciagle and okresy and okresy[0].data_od <= poczatek <= okresy[0].data_do:
+        lata: list[DaneProgow] = []
+        for o in okresy:
+            if o.id == okres.id:
+                lata.append(biezacy)
+            elif sprawozdanie.okres_poprzedni is not None and o.id == sprawozdanie.okres_poprzedni.id:
+                lata.append(poprzedni if poprzedni is not None else _dane_okresu(conn, o))
+            else:
+                lata.append(_dane_okresu(conn, o))
+        return tuple(lata), None
+    status = _status_roku_poprzedniego(conn, okres.id)
+    if status is None:
+        return None, None
+    return (poprzedni, biezacy), status
+
+
 def _ocena(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     okres: OkresObrotowy,
@@ -1571,7 +1847,25 @@ def _ocena(
                 zatrudnienie=rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_ZATRUDNIENIE, na_dzien),
             )
             obowiazek = ksiegi_sprawozdanie.obowiazek_badania(poprzedni, badanie)
-    kategoria = ksiegi_sprawozdanie.kategoria_jednostki(biezacy, poprzedni, mikro=mikro, mala=mala)
+    lata, status_pierwszego = _lata_statusu(
+        conn,
+        okres=okres,
+        sprawozdanie=sprawozdanie,
+        biezacy=biezacy,
+        poprzedni=poprzedni,
+        poczatek=_poczatek_dzialalnosci(cfg, conn),
+    )
+    kategoria: str
+    if lata is None:
+        kategoria = "nieustalona"
+        pozycje.append(
+            "status jednostki: księgi nie mają wszystkich lat od początku działalności, a status roku "
+            "poprzedniego nie został podany. Podaj go (`ksiegi status-roku`), z datą i osobą."
+        )
+    else:
+        kategoria = ksiegi_sprawozdanie.kategoria_jednostki(
+            lata, mikro=mikro, mala=mala, status_pierwszego=status_pierwszego
+        )
     return OcenaJednostki(
         kategoria=kategoria,
         pewnie_co_najmniej_mala=ksiegi_sprawozdanie.pewnie_co_najmniej_mala(biezacy, poprzedni, mala=mala),
@@ -1598,7 +1892,7 @@ def progi_jednostki(
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
     _wymagaj_roku_poprzedniego(cfg, conn, spr)
-    ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
+    ocena = _ocena(cfg, conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
     pozycje = list(ocena.pozycje)
     podpis = conn.execute(
         "SELECT dzialalnosc_data, badanie_firma, zarzad_jednoosobowy FROM sprawozdanie_podpis "
@@ -1658,6 +1952,57 @@ def zapisz_zatrudnienie(
             "ON CONFLICT(okres_id) DO UPDATE SET zatrudnienie = excluded.zatrudnienie, "
             "oswiadczyl = excluded.oswiadczyl, oswiadczenie_data = excluded.oswiadczenie_data",
             (okres.id, str(zatrudnienie), oswiadczyl, dzien.isoformat()),
+        )
+
+
+def ustaw_status_roku_poprzedniego(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    kategoria: str,
+    osoba: str,
+    dzien: date,
+) -> None:
+    """Status jednostki w roku poprzedzającym okres, podany przez człowieka, gdy księgi nie mają wszystkich lat od
+    początku działalności (art. 3 ust. 1 pkt 1a i 1b ustawy o rachunkowości). Bez wartości domyślnej: `kategoria`
+    to dokładnie `mikro`, `mala` albo `inna`. Wpis zostaje z datą i osobą, a zmiana zostawia ślad w dzienniku."""
+    if kategoria not in ("mikro", "mala", "inna"):
+        raise NieprawidloweDaneError(
+            f"Status jednostki {kategoria!r}: wpisz mikro, mala albo inna.", kod="ksiegi.status_roku_kategoria"
+        )
+    if not osoba.strip():
+        raise NieprawidloweDaneError(
+            "Podaj osobę, która ustaliła status roku poprzedniego.", kod="ksiegi.status_roku_osoba"
+        )
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    if okres.status == "zamkniety":
+        raise KsiegiError(
+            f"Okres „{okres.nazwa}” jest zamknięty, a status roku poprzedniego wchodzi do sprawozdania tego "
+            "okresu. Zmiana zamkniętego sprawozdania nie jest możliwa.",
+            kod="ksiegi.status_roku_zamkniety",
+        )
+    if ksiegi_model.okres_dla_daty(conn, okres.data_od - timedelta(days=1)) is None:
+        raise KsiegiError(
+            f"Okres „{okres.nazwa}” nie ma roku poprzedniego w księgach, więc jego status nie ma czego oprzeć. "
+            "Status rozpoczęcia działalności liczy się z roku, w którym spółka zaczynała.",
+            kod="ksiegi.status_roku_brak_roku",
+        )
+    przed = _status_roku_poprzedniego(conn, okres.id)
+    with operacja(conn, kontekst):
+        conn.execute(
+            "INSERT INTO status_poprzedniego_roku (okres_id, kategoria, osoba, dzien) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(okres_id) DO UPDATE SET kategoria = excluded.kategoria, osoba = excluded.osoba, "
+            "dzien = excluded.dzien",
+            (okres.id, kategoria, osoba.strip(), dzien.isoformat()),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="status_roku_poprzedniego",
+            encja="status_poprzedniego_roku",
+            encja_id=okres.id,
+            dane_przed={"kategoria": przed},
+            dane_po={"kategoria": kategoria, "osoba": osoba.strip(), "dzien": dzien.isoformat()},
         )
 
 
@@ -2003,14 +2348,14 @@ def sprawozdanie_xml(
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
     _wymagaj_roku_poprzedniego(cfg, conn, spr)
     spr.sprawdz()
-    ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
+    ocena = _ocena(cfg, conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
     # Odmowa przy niepewnej małej to zawsze. Niepewna jest też mikro, gdy mała jest pewna: wtedy
     # zał. 5 (dla mikro i małej) powstaje, a zał. 4 (dla mikro) nie ma pewnej podstawy i odmawia.
     if ocena.kategoria == "nieustalona" and not ocena.pewnie_co_najmniej_mala:
         raise KsiegiError(
-            "Nie da się ustalić, czy jednostka jest mikro czy mała: w roku obrotowym i w roku poprzedzającym "
-            "wielkości przekraczają progi w różnym stopniu, a o statusie decyduje rok wcześniejszy, którego "
-            "program nie ma w księgach. Program nie zgaduje, więc e-Sprawozdania XML nie zapisuje.",
+            "Nie da się ustalić, czy jednostka jest mikro czy mała: księgi nie mają wszystkich lat od początku "
+            "działalności, a status roku poprzedniego nie został podany. Podaj go (`ksiegi status-roku`). "
+            "Program nie zgaduje, więc e-Sprawozdania XML nie zapisuje.",
             kod="ksiegi.xml_status_nieustalony",
         )
     if ocena.kategoria == "nieustalona" and spr.zalacznik == "4":

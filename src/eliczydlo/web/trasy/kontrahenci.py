@@ -388,9 +388,9 @@ def dodaj_kontrahenta(
             token,
             wykonaj,
             odmowa_zwalnia_token=True,
-            odcisk=operacje.odcisk_formularza(nip.strip(), nazwa.strip(), adres.strip()),
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(request, "Dodanie kontrahenta", wynik, stan, odnow_token="tok-dodaj-kontrahenta")
+    return odpowiedz_operacji(request, "Dodanie kontrahenta", wynik, stan)
 
 
 @router.post("/kontrahenci/zaw-nr")
@@ -433,9 +433,9 @@ def zapisz_zaw_nr(
             token,
             wykonaj,
             odmowa_zwalnia_token=True,
-            odcisk=operacje.odcisk_formularza(str(faktura_id), rachunek, dzien),
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(request, "Zawiadomienie ZAW-NR", wynik, stan, odnow_token="tok-zaw-nr")
+    return odpowiedz_operacji(request, "Zawiadomienie ZAW-NR", wynik, stan)
 
 
 @router.post("/kontrahenci/zaplata-bez-rachunku")
@@ -465,7 +465,7 @@ def zapisz_zaplate_bez_rachunku(
                 faktura_id,
                 date.fromisoformat(dzien),
                 kwota_zl.strip(),
-                kontekst=kon.kontekst(f"strona: zapłata bez rachunku za fakture {faktura.numer_faktury}"),
+                kontekst=kon.kontekst(f"strona: zapłata bez rachunku za fakturę {faktura.numer_faktury}"),
             )
             koszt = polecenia.komunikat_kosztu_faktury(
                 kon.cfg,
@@ -474,7 +474,7 @@ def zapisz_zaplate_bez_rachunku(
                 kontekst=kon.kontekst(f"strona: komunikat kosztu faktury {faktura.numer_faktury}"),
             )
             return {
-                "wynik": f"Zapisano zapłatę bez rachunku {kwota(zapisana)} zł z dnia {dzien} "
+                "wynik": f"Zapisano zapłatę bez rachunku {kwota(zapisana)} z dnia {dzien} "
                 f"za fakturę {faktura.numer_faktury}.\n{koszt.tekst}"
             }
 
@@ -484,7 +484,7 @@ def zapisz_zaplate_bez_rachunku(
             token,
             wykonaj,
             odmowa_zwalnia_token=True,
-            odcisk=operacje.odcisk_formularza(str(faktura_id), dzien, kwota_zl.strip()),
+            skrot_danych=request.state.skrot_danych,
         )
         # Po udanym zapisie odpowiedź podmienia bloki listy, więc „Do zapłaty” i wybór faktury są aktualne.
         kontekst = None if "blad" in wynik else _kontekst_listy(kon)
@@ -493,7 +493,6 @@ def zapisz_zaplate_bez_rachunku(
         "Zapłata bez rachunku",
         wynik,
         stan,
-        odnow_token="tok-zaplata-bez-rachunku",
         szablon="kontrahenci/_wynik_zaplat.html",
         kontekst=kontekst,
     )
@@ -529,18 +528,18 @@ def cofnij_zaplate_bez_rachunku(
                 ),
             )
             return {
-                "wynik": f"Cofnięto zapłatę bez rachunku {kwota(cofnieta)} zł za fakturę {pozycja.numer_faktury}."
+                "wynik": f"Cofnięto zapłatę bez rachunku {kwota(cofnieta)} za fakturę {pozycja.numer_faktury}."
             }
 
         # Odmowa usługi (brak zapisu, pusty powód) zwalnia token, bo nic nie zostało zmienione. Po udanym cofnięciu
-        # blok cofnięcia dostaje nowy formularz i nowy token, więc osobny odnow tokenu nie jest potrzebny.
+        # blok cofnięcia dostaje nowy formularz i nowy token.
         wynik, stan = operacje.jednorazowo(
             kon.ust,
             f"kontrahenci_zaplata_cofnij:{wpis}",
             token,
             wykonaj,
             odmowa_zwalnia_token=True,
-            odcisk=operacje.odcisk_formularza(str(wpis), powod),
+            skrot_danych=request.state.skrot_danych,
         )
         kontekst = None if "blad" in wynik else _kontekst_listy(kon)
     return odpowiedz_operacji(

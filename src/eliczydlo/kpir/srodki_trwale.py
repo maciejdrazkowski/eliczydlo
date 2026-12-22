@@ -11,12 +11,12 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Mapping
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import KpirError, PodatkiError
 
-from eliczydlo.core import db, dziennik
+from eliczydlo.core import db, dziennik, zegar
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.dokumenty.model import Dokument
@@ -57,6 +57,19 @@ KATEGORIE_SAMOCHODU = {
     "b": rejestr_regul.SAMOCHOD_LIMIT_KAT_B,
     "c": rejestr_regul.SAMOCHOD_LIMIT_KAT_C,
 }
+
+
+#: Symbole KŚT samochodów, przy których likwidacji program pyta o ubezpieczenie dobrowolne (art. 23 ust. 1 pkt 48
+#: ustawy o PIT, art. 16 ust. 1 pkt 50 ustawy o CIT): strata z utraty lub likwidacji samochodu nie jest kosztem,
+#: jeśli samochód nie był objęty ubezpieczeniem dobrowolnym. Obejmuje samochody osobowe, ciężarowe i specjalne oraz
+#: autobusy i samochody elektryczne (744, 745). Czy te dwa są „samochodami” w rozumieniu przepisu, rozstrzyga
+#: podatnik przez odpowiedź, a program o tym nie zgaduje.
+SYMBOLE_SAMOCHODOW_UBEZPIECZENIE = ("741", "742", "743", "744", "745")
+
+
+def samochod_wymaga_ubezpieczenia(kst: str) -> bool:
+    """Czy składnik o tym symbolu KŚT jest samochodem, którego likwidacja wymaga odpowiedzi o ubezpieczeniu."""
+    return kst_slownik.symbol_wykazu(kst).startswith(SYMBOLE_SAMOCHODOW_UBEZPIECZENIE)
 
 
 def klucz_limitu_kategorii(kategoria: str, data_przyjecia: date) -> str:
@@ -171,9 +184,11 @@ def _sprawdz_rodzaj_stawki(
     podana: Decimal | None,
     rodzaj_skladnika: str | None,
     metoda: str,
+    samochod_osobowy: bool,
 ) -> None:
     """Odmawia rodzaju stawki, którego program nie może poprawnie zapisać: bez stawki podanej
-    wprost, przy WNiP albo przy odpisie jednorazowym. Obniżona musi być niższa od Wykazu,
+    wprost, przy WNiP albo przy odpisie jednorazowym. Obniżona musi być niższa od stawki Wykazu, do której
+    należy składnik (przy dwóch stawkach w symbolu: pozycji samochodu osobowego, a bez kategorii niższej z obu),
     bo inaczej nie jest obniżeniem z art. 22i ust. 5."""
     if rodzaj not in RODZAJE_STAWKI:
         raise ValueError(f"Nieznany rodzaj stawki {rodzaj!r}. Dozwolone: {', '.join(RODZAJE_STAWKI)}.")
@@ -184,13 +199,79 @@ def _sprawdz_rodzaj_stawki(
             kod="kpir.rodzaj_stawki_bez_stawki",
         )
     if rodzaj == "obnizona":
-        wykaz = kst_slownik.stawka_z_wykazu(kst, data_przyjecia)
+        wykaz = kst_slownik.stawka_obnizki_odniesienia(kst, data_przyjecia, samochod_osobowy)
         if not stawka < wykaz:
             raise KpirError(
                 f"Stawka obniżona ({stawka}) musi być niższa od stawki z Wykazu ({wykaz}) "
                 "(art. 22i ust. 5 ustawy o PIT).",
                 kod="kpir.stawka_nie_obnizona",
             )
+
+
+def _sprawdz_zgodnosc_z_korekta_vat(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, data_przyjecia: date, wartosc_poczatkowa: Decimal
+) -> None:
+    """Oddanie zapisane w `rejestr_vat_srodek_korekty` musi zgadzać się z datą przyjęcia, którą zapisuje ewidencja.
+    Rozjazd zablokowałby każdy JPK, więc program odmawia przed zapisem środka. Przy zmianie przeznaczenia wyrównanie
+    to `korekty-vat oddanie-popraw` (`uslugi.korekty_vat.popraw_oddanie_korekty`), a bez zmiany, gdy oddanie pochodzi
+    z danych środka, `korekty-vat dane-srodka` (`uslugi.korekty_vat.zapisz_dane_srodka`)."""
+    zapisane = conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if zapisane is None or zapisane[0] is None:
+        return
+    rok, miesiac = zapisane[0], zapisane[1]
+    if rok == data_przyjecia.year and (miesiac is None or miesiac == data_przyjecia.month):
+        return
+    wczesniejsza = conn.execute(
+        "SELECT MIN(data_zmiany) FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()[0]
+    if wczesniejsza is None:
+        raise KpirError(
+            f"Faktura #{faktura_zakupu_id} ma zapisane dane środka z oddaniem {rok}"
+            f"{'' if miesiac is None else f'-{miesiac:02d}'}, a środek ma przyjęcie {data_przyjecia.isoformat()}. "
+            "Nic nie zapisano. Najpierw popraw dane środka: "
+            f"`korekty-vat dane-srodka --faktura-zakup {faktura_zakupu_id} --rok-oddania {data_przyjecia.year}` "
+            f"(dla wartości do 15 000 zł także `--miesiac-oddania {data_przyjecia.month}`, dla wyższej "
+            "`--nieruchomosc tak|nie`), potem przyjmij środek.",
+            kod="kpir.srodek_kolidje_z_korekta_vat",
+        )
+    if date.fromisoformat(wczesniejsza) < _poczatek_okresu_korekty(
+        conn, faktura_zakupu_id, data_przyjecia, wartosc_poczatkowa
+    ):
+        # Zmiana przed początkiem okresu korekty z przyjęcia: `oddanie-popraw` odmawia tak samo, więc polecenia nie
+        # ma. To ust. 7d, której program nie liczy.
+        raise KpirError(
+            f"Zmiana przeznaczenia z {wczesniejsza} jest przed przyjęciem środka do użytkowania "
+            f"({data_przyjecia.isoformat()}). To korekta z art. 91 ust. 7d ustawy o VAT, której program nie liczy. "
+            "Nic nie zapisano.",
+            kod="kpir.srodek_kolidje_z_korekta_vat",
+        )
+    raise KpirError(
+        f"Faktura #{faktura_zakupu_id} ma korektę zmiany przeznaczenia z oddaniem {rok}"
+        f"{'' if miesiac is None else f'-{miesiac:02d}'}, a środek ma przyjęcie {data_przyjecia.isoformat()}. "
+        "Nic nie zapisano. Najpierw wyrównaj oddanie korekty: "
+        f"`korekty-vat oddanie-popraw --faktura-zakup {faktura_zakupu_id} --rok-oddania {data_przyjecia.year} "
+        f"--miesiac-oddania {data_przyjecia.month}`, potem przyjmij środek.",
+        kod="kpir.srodek_kolidje_z_korekta_vat",
+    )
+
+
+def _poczatek_okresu_korekty(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, data_przyjecia: date, wartosc_poczatkowa: Decimal
+) -> date:
+    """Pierwszy dzień okresu korekty z przyjęcia, tak jak liczy go `uslugi.korekty_vat`: dla małego środka (do progu
+    z reguł, art. 91 ust. 7c) miesiąc przyjęcia, dla dużego rok (art. 91 ust. 2). Kpir nie importuje usług, więc to ta sama
+    reguła na tych samych danych: data zakupu z rejestru VAT i wartość przyjmowana do ewidencji."""
+    data_zakupu = conn.execute(
+        "SELECT data_zakupu FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ).fetchone()[0]
+    prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.fromisoformat(data_zakupu))
+    if wartosc_poczatkowa <= prog:
+        return date(data_przyjecia.year, data_przyjecia.month, 1)
+    return date(data_przyjecia.year, 1, 1)
 
 
 def _sprawdz_stawke_wykazu(
@@ -344,8 +425,7 @@ def przyjmij_srodek_trwaly(
             f"{', '.join(KATEGORIE_SAMOCHODU)}."
         )
     elektryczny = kst_slownik.symbol_wykazu(kst).startswith(kst_slownik.SYMBOL_SAMOCHOD_ELEKTRYCZNY)
-    if elektryczny and kategoria_samochodu is None and stawka_amortyzacji_roczna != Decimal("0.14"):
-        # Stawka 14 % należy do trolejbusów i ciężarowych, więc tam pytania nie ma.
+    if elektryczny and kategoria_samochodu is None:
         raise KpirError(
             "KŚT 745 obejmuje także osobowe samochody elektryczne, a dla osobowego koszt odpisów ma limit "
             "(art. 23 ust. 1 pkt 4 ustawy o PIT, art. 16 ust. 1 pkt 4 ustawy o CIT). Podaj kategorię samochodu "
@@ -412,11 +492,15 @@ def przyjmij_srodek_trwaly(
             stawka_amortyzacji_roczna,
             rodzaj_skladnika,
             metoda,
+            samochod,
         )
     if rodzaj_skladnika == "wnip":
         _sprawdz_okres_wnip(rodzaj_wnip, stawka, data_przyjecia)
     elif uzywany:
         _sprawdz_okres_uzywanego(kst, wartosc_poczatkowa, stawka)
+
+    if faktura_zakupu_id is not None:
+        _sprawdz_zgodnosc_z_korekta_vat(conn, faktura_zakupu_id, data_przyjecia, wartosc_poczatkowa)
 
     with transakcja(conn):
         cur = conn.execute(
@@ -610,7 +694,8 @@ class LeasingSamochodu:
     ją człowiek. Przy najmie i dzierżawie to cała opłata bez składek na ubezpieczenie.
     `wartosc_samochodu`: przy najmie krótszym niż 6 miesięcy to wartość przyjęta dla celów
     ubezpieczenia (ust. 5d), co też podaje człowiek.
-    `kategoria`: a, b albo c, jak w pkt 4 (a: 225 000 zł także dla pojazdu elektrycznego, ust. 5e)."""
+    `kategoria`: a, b albo c, jak w pkt 4 (a: 225 000 zł także dla pojazdu elektrycznego, ust. 5e).
+    Obie kwoty obejmują VAT, którego nie odlicza się (art. 23 ust. 5a), więc podaje się je z tym VAT."""
 
     wartosc_samochodu: Decimal
     kategoria: str
@@ -645,6 +730,41 @@ def koszt_leasingu_samochodu(
         _GROSZ, rounding=ROUND_HALF_UP
     )
     return kwota - poza_kosztem
+
+
+#: Rodzaje zakupu z samochodem osobowym, którego koszt liczy ograniczenie z art. 23 ust. 1 pkt 46, 46a i 47 PIT.
+RODZAJE_SAMOCHODU_ZAKUPU = ("ubezpieczenie", "uzywanie_mieszane", "poza_majatkiem")
+
+
+@dataclass(frozen=True)
+class SamochodZakupu:
+    """Zakup związany z samochodem osobowym, w którym program liczy koszt po ograniczeniu.
+
+    `ubezpieczenie`: składka na ubezpieczenie samochodu (pkt 47), koszt tylko w części do 150 000 zł wartości
+    samochodu przyjętej dla celów ubezpieczenia. `wartosc_ubezpieczenia` podaje człowiek, program jej nie zgaduje.
+    `uzywanie_mieszane`: koszt używania samochodu, który służy też celom niezwiązanym z firmą (pkt 46a), 25 % nie
+    jest kosztem. `poza_majatkiem`: samochód niebędący składnikiem majątku firmy, koszty używania i składki w 20 % (pkt 46).
+    """
+
+    rodzaj: str
+    wartosc_ubezpieczenia: Decimal | None = None
+
+
+def koszt_samochodu_zakupu(kwota: Decimal, samochod: SamochodZakupu, na_dzien: date) -> Decimal:
+    """Koszt zakupu po ograniczeniu z art. 23 ust. 1 pkt 46, 46a albo 47 PIT, zależnie od rodzaju."""
+    if samochod.rodzaj == "ubezpieczenie":
+        if samochod.wartosc_ubezpieczenia is None:
+            raise ValueError("Składka z limitem wymaga wartości samochodu przyjętej dla celów ubezpieczenia.")
+        return koszt_samochodu(
+            kwota, samochod.wartosc_ubezpieczenia, rejestr_regul.SAMOCHOD_LIMIT_UBEZPIECZENIE, na_dzien
+        )
+    if samochod.rodzaj == "uzywanie_mieszane":
+        return koszt_uzywania_samochodu_mieszany(kwota, na_dzien, rejestr_regul.SAMOCHOD_UDZIAL_WYLACZONY_46A)
+    if samochod.rodzaj == "poza_majatkiem":
+        return koszt_samochodu_poza_majatkiem(kwota, na_dzien)
+    raise ValueError(
+        f"Nieznany rodzaj zakupu samochodu {samochod.rodzaj!r}. Dozwolone: {', '.join(RODZAJE_SAMOCHODU_ZAKUPU)}."
+    )
 
 
 def _sprawdz_wspolczynnik_degresywny(data_przyjecia: date) -> None:
@@ -992,7 +1112,19 @@ def stornuj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: str)
         pierwotny = conn.execute(
             "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (odpis["kpir_wpis_id"],)
         ).fetchone()
-        srodek = conn.execute("SELECT nazwa FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)).fetchone()
+        srodek = conn.execute(
+            "SELECT nazwa, data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
+        ).fetchone()
+        if srodek["data_zbycia"]:
+            # Koszt zbycia (wartość niezamortyzowana) został policzony z tym odpisem, a ewidencja nie cofa zbycia,
+            # więc storno zmieniłoby koszt bez śladu w zbyciu.
+            raise KpirError(
+                f"Składnik id={srodek_trwaly_id} jest zbyty ({srodek['data_zbycia']}), więc odpisu za {miesiac} "
+                "nie stornuje się: zbycie policzyło z nim wartość niezamortyzowaną (art. 23 ust. 1 pkt 1 ustawy "
+                "o PIT), a program nie cofa zbycia. Odpis zostaje w KPiR. Jeśli jest błędny, błąd poprawiasz "
+                "poza programem w rozliczeniu roku zbycia; zbycia programem nie zmieniasz.",
+                kod="kpir.storno_zbytego_skladnika",
+            )
         rok = int(miesiac[:4])
         kpir_model.wymagaj_remanent(conn, rok)
         kpir_model.wymagaj_miesiac_otwarty(conn, miesiac)
@@ -1239,6 +1371,7 @@ def zbadz_skladnik(
     przychod: Decimal = Decimal("0"),
     przychod_z_kpir_wpisu_id: int | None = None,
     powod_innego: str | None = None,
+    ubezpieczony_dobrowolnie: bool | None = None,
 ) -> WynikZbycia:
     """Zapisuje wyjście składnika majątku z firmy: zatrzymuje
     amortyzację, księguje skutki i wyłącza je z podstawy składki
@@ -1273,6 +1406,11 @@ def zbadz_skladnik(
     poz. 1299). Wpis faktury MUSI być z tego samego miesiąca co zbycie,
     inaczej wyłączenie trafiłoby do innego okresu niż przychód, który
     wyłącza.
+
+    LIKWIDACJA SAMOCHODU wymaga odpowiedzi `ubezpieczony_dobrowolnie` (art. 23 ust. 1 pkt 48 ustawy o PIT):
+    strata z utraty lub likwidacji samochodu nie jest kosztem, jeśli samochód nie był objęty ubezpieczeniem
+    dobrowolnym. Bez odpowiedzi odmowa, a przy `False` koszt wynosi 0 z ostrzeżeniem. Odpowiedź zapisuje się przy
+    zbyciu, bo to fakt o chwili zdarzenia.
 
     Przy `przychod_z_kpir_wpisu_id` wolno podać RÓWNIEŻ `przychod` — jako
     część wpisu przypadającą na ten składnik. Faktura bywa i za sprzedany
@@ -1378,6 +1516,15 @@ def zbadz_skladnik(
         )
         wartosc_niezamortyzowana = Decimal(srodek["wartosc_poczatkowa"]) - suma_odpisow
 
+        czy_samochod = samochod_wymaga_ubezpieczenia(srodek["kst"])
+        likwidacja_samochodu = czy_samochod and powod_innego == POWOD_LIKWIDACJA
+        if likwidacja_samochodu and ubezpieczony_dobrowolnie is None:
+            raise KpirError(
+                "Likwidacja samochodu: podaj, czy samochód był objęty ubezpieczeniem dobrowolnym. Strata z "
+                "likwidacji samochodu nie jest kosztem, jeśli nie był (art. 23 ust. 1 pkt 48 ustawy o PIT), więc "
+                "bez tej odpowiedzi program nie policzy kosztu. Zbycia nie da się cofnąć, więc nic nie zapisano.",
+                kod="kpir.zbycie_bez_ubezpieczenia",
+            )
         if przyczyna == "I" and powod_innego is None and wartosc_niezamortyzowana > 0:
             raise KpirError(
                 f"Składnik ma niezamortyzowane {wartosc_niezamortyzowana} zł. Przy likwidacji to koszt, chyba że "
@@ -1429,7 +1576,16 @@ def zbadz_skladnik(
             przychod_zbycia = przychod
 
         koszt_pominiety_powod: str | None = None
-        if przyczyna == PRZYCZYNA_ODPLATNE_ZBYCIE or powod_innego == POWOD_LIKWIDACJA:
+        if likwidacja_samochodu and ubezpieczony_dobrowolnie is False:
+            koszt = Decimal("0")
+            if wartosc_niezamortyzowana > 0:
+                koszt_pominiety_powod = (
+                    "Samochód nie był objęty ubezpieczeniem dobrowolnym, więc strata z likwidacji nie jest kosztem "
+                    "(art. 23 ust. 1 pkt 48 ustawy o PIT). "
+                    f"Wartość niezamortyzowana {wartosc_niezamortyzowana} zł została zapisana w ewidencji, ale nie "
+                    "trafiła do księgi."
+                )
+        elif przyczyna == PRZYCZYNA_ODPLATNE_ZBYCIE or powod_innego == POWOD_LIKWIDACJA:
             koszt = wartosc_niezamortyzowana
         else:
             koszt = Decimal("0")
@@ -1444,6 +1600,8 @@ def zbadz_skladnik(
                 "trafiła do księgi. Czy przy tej przyczynie jest kosztem, rozstrzyga właściciel."
             )
 
+        # Do podstawy składki wyjmuje się koszt tylko przy odpłatnym zbyciu; koszt likwidacji w niej zostaje.
+        koszt_wylaczany = koszt if przyczyna == PRZYCZYNA_ODPLATNE_ZBYCIE else Decimal("0")
         kwota_do_kol10 = przychod_zbycia if przychod_z_kpir_wpisu_id is None else Decimal("0")
         kpir_wpis_id: int | None = None
         if kwota_do_kol10 > 0 or koszt > 0:
@@ -1484,7 +1642,7 @@ def zbadz_skladnik(
 
         wylaczenie_id: int | None = None
         # Wyłączenie z podstawy składki dotyczy odpłatnego zbycia; koszt likwidacji w niej zostaje.
-        if przychod_zbycia > 0 or (koszt > 0 and przyczyna == PRZYCZYNA_ODPLATNE_ZBYCIE):
+        if przychod_zbycia > 0 or koszt_wylaczany > 0:
             cur_wyl = conn.execute(
                 """
                 INSERT INTO wylaczenie_ze_skladki (
@@ -1496,7 +1654,7 @@ def zbadz_skladnik(
                     data_zbycia.year,
                     miesiac,
                     str(przychod_zbycia),
-                    str(koszt),
+                    str(koszt_wylaczany),
                     "art. 81 ust. 2zd pkt 3 u.ś.o.z.",
                     f"Zbycie składnika majątku — {srodek['nazwa']} ({dokument})",
                     srodek_trwaly_id,
@@ -1548,7 +1706,7 @@ def zbadz_skladnik(
             """
             UPDATE srodek_trwaly SET
                 data_zbycia = ?, przyczyna_zbycia = ?, dokument_zbycia = ?,
-                kpir_wpis_zbycia_id = ?
+                kpir_wpis_zbycia_id = ?, ubezpieczony_przy_zbyciu = ?
             WHERE id = ?
             """,
             (
@@ -1556,6 +1714,7 @@ def zbadz_skladnik(
                 przyczyna,
                 dokument,
                 kpir_wpis_id,
+                None if ubezpieczony_dobrowolnie is None else int(ubezpieczony_dobrowolnie),
                 srodek_trwaly_id,
             ),
         )
@@ -1576,6 +1735,7 @@ def zbadz_skladnik(
                 "kpir_wpis_id": kpir_wpis_id,
                 "wylaczenie_id": wylaczenie_id,
                 "raty_niezaksiegowane_w_zamknietych": luki_w_zamknietych,
+                "ubezpieczony_dobrowolnie": ubezpieczony_dobrowolnie,
             },
         )
 
@@ -1616,14 +1776,28 @@ class WierszSrodkaTrwalego:
     #: podstawę zaksięgowanym już odpisom.
     data_zbycia: str | None = None
     przyczyna_zbycia: str | None = None
+    #: Kategoria samochodu osobowego (lit. a–c) albo `None`. Czyta ją `jest_samochod_osobowy`, bo
+    #: KŚT 745 jest samochodem osobowym tylko z kategorią.
+    kategoria_samochodu: str | None = None
+
+
+def _dzis() -> date:
+    return zegar.teraz().date()
 
 
 def _odpis_miesieczny_wiersza(conn: sqlite3.Connection, srodek_trwaly_id: int) -> Decimal:
-    """Odpis miesięczny pokazywany w ewidencji: pierwszy odpis planu, dla każdej metody. Przy metodzie
-    liniowej plan niesie zmiany stawki na rok (art. 22i ust. 9), więc rata z samej stawki bazowej
-    byłaby w ewidencji inna niż ta, którą księguje się w danym roku."""
+    """Odpis pokazywany w ewidencji: rata bieżącego miesiąca z planu, a gdy jej nie ma (plan jeszcze nie
+    wystartował albo już się skończył), pierwsza niezaksięgowana rata. Plan niesie zmiany stawki na rok
+    (art. 22i ust. 9) i zawieszenie, więc pierwsza rata planu nie jest tym, co księguje się w danym roku."""
     plan = plan_odpisow(conn, srodek_trwaly_id)
-    return plan[0].kwota if plan else Decimal("0")
+    biezacy = _dzis().strftime("%Y-%m")
+    for pozycja in plan:
+        if pozycja.miesiac == biezacy:
+            return pozycja.kwota
+    for pozycja in plan:
+        if not pozycja.zaksiegowany:
+            return pozycja.kwota
+    return Decimal("0")
 
 
 def wszystkie_srodki_trwale(conn: sqlite3.Connection) -> tuple[WierszSrodkaTrwalego, ...]:
@@ -1663,6 +1837,7 @@ def wszystkie_srodki_trwale(conn: sqlite3.Connection) -> tuple[WierszSrodkaTrwal
                 wartosc_netto=wartosc - dotychczasowe,
                 data_zbycia=w["data_zbycia"],
                 przyczyna_zbycia=w["przyczyna_zbycia"],
+                kategoria_samochodu=w["kategoria_samochodu"],
             )
         )
     return tuple(wynik)
@@ -1711,24 +1886,6 @@ class PozycjaPlanuOdpisow:
     kpir_wpis_id: int | None
 
 
-def _miesiace_planu(
-    conn: sqlite3.Connection, rok: int, miesiac: int, zaksiegowane: Iterable[str]
-) -> Iterator[str]:
-    """Kolejne miesiące, za które plan ma ratę: pomija te, za które odpis jest zakazany przez
-    zawieszenie (art. 22c pkt 5 ustawy o PIT), chyba że odpis już jest w księdze. Rata z pominiętego
-    miesiąca przechodzi na następny, więc suma planu nadal zrównuje się z wartością początkową
-    (art. 22h ust. 1 pkt 1). Zawieszenie bez końca nie daje nieskończonego planu: po
-    `MAKS_MIESIECY_PLANU` miesiącach kalendarzowych generator się kończy, a reszta rat wraca,
-    gdy zawieszenie dostanie koniec."""
-    zaksiegowane_zbior = set(zaksiegowane)
-    r, m = rok, miesiac
-    for _ in range(amortyzacja_stawki.MAKS_MIESIECY_PLANU):
-        miesiac_str = f"{r:04d}-{m:02d}"
-        if miesiac_str in zaksiegowane_zbior or not podatki_profil.odpis_zawieszony(conn, date(r, m, 1)):
-            yield miesiac_str
-        r, m = _nastepny_miesiac(r, m)
-
-
 def da_sie_zaksiegowac_odpis(conn: sqlite3.Connection, miesiac: str) -> bool:
     """Czy odpis za `miesiac` ('YYYY-MM') da się jeszcze zaksięgować: rok ma remanent początkowy (jest prowadzony
     w KPiR) i miesiąc jest otwarty. To te same warunki, na których `odpis` odmawia (`wymagaj_remanent`,
@@ -1773,6 +1930,17 @@ def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[Pozyc
     else:
         pierwszy = miesiac_pierwszego_odpisu(data_przyjecia)
     rok, miesiac_nr = int(pierwszy[:4]), int(pierwszy[5:7])
+
+    def pomin(miesiac_str: str) -> bool:
+        # Zawieszenie (art. 22c pkt 5 ustawy o PIT) wyręcza odpis z planu, chyba że odpis za ten miesiąc
+        # już jest w księdze. Pominięty miesiąc nie dostaje raty, więc rok stawki i wyrównanie grudniowe
+        # liczą się po miesiącach, w których odpis faktycznie wypada.
+        if miesiac_str in juz_zaksiegowane:
+            return False
+        return podatki_profil.odpis_zawieszony(
+            conn, date(int(miesiac_str[:4]), int(miesiac_str[5:7]), 1)
+        )
+
     # Stawki zmienione na rok (art. 22i ust. 9) wchodzą w plan tylko przy metodzie liniowej.
     rozklad = amortyzacja_stawki.rozklad_metody(
         metoda,
@@ -1782,13 +1950,11 @@ def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[Pozyc
         rok,
         miesiac_nr,
         rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK,
+        pomin=pomin,
     )
 
-    miesiace = _miesiace_planu(conn, rok, miesiac_nr, juz_zaksiegowane)
     pozycje: list[PozycjaPlanuOdpisow] = []
-    # Miesiąc z rozkładu niesie tylko kolejność kwot; właściwy miesiąc daje `_miesiace_planu`.
-    for miesiac_str, (_, kwota_planowana) in zip(miesiace, rozklad):
-
+    for miesiac_str, kwota_planowana in rozklad:
         wpis = juz_zaksiegowane.get(miesiac_str)
         if wpis is not None:
             pozycje.append(

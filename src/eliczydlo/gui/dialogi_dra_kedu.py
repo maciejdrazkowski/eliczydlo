@@ -37,7 +37,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.zus import PlikDraKedu
+from eliczydlo.uslugi.zus import PlikDraKedu, PlikDraRcaKedu
 
 _POL_DRA_KEDU = "zus_dra_kedu"
 _POL_DRA_ODNOTUJ = "zus_dra_kedu_odnotuj"
@@ -56,7 +56,7 @@ class PanelDraKedu(QGroupBox):
         super().__init__("Plik DRA (KEDU 5.7) do ePłatnika", parent)
         self._watek = watek
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, lambda _entity_id: self.wyczysc())
-        self.ostatni_plik: PlikDraKedu | None = None
+        self.ostatni_plik: PlikDraKedu | PlikDraRcaKedu | None = None
         self._okres_pliku = ""
 
         self._pole_okres = QLineEdit(QDate.currentDate().addMonths(-1).toString("yyyy-MM"))
@@ -210,7 +210,7 @@ class PanelDraKedu(QGroupBox):
                 f"Odnotowano złożenie ZUS DRA za {self._okres_pliku} (wpis #{wynik} w rejestrze złożeń)."
             )
             return
-        assert isinstance(wynik, PlikDraKedu)
+        assert isinstance(wynik, (PlikDraKedu, PlikDraRcaKedu))
         self._przycisk.setEnabled(True)
         self.ostatni_plik = wynik
         self._okres_pliku = wynik.okres

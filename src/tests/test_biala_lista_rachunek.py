@@ -33,8 +33,10 @@ _RACHUNEK_CYFRY = "61109010140000071219812874"
 _REQUEST_ID = "MF-ZAPYTANIE-0001"
 
 
-def _mock(odpowiedz: str):
+def _mock(odpowiedz: str, zapytania: list[httpx.Request] | None = None):
     def handler(request: httpx.Request) -> httpx.Response:
+        if zapytania is not None:
+            zapytania.append(request)
         # Cała ścieżka, nie podciąg: same cyfry rachunku są podciągiem numeru z przedrostkiem PL, więc
         # `in` przepuściłoby wysyłkę z NIP-em albo z przedrostkiem.
         assert request.url.path == f"/api/check/nip/{_NIP_DOSTAWCY}/bank-account/{_RACHUNEK_CYFRY}", (
@@ -90,6 +92,18 @@ def test_prog_to_15000_zlotych():
     """Wartość z ustawy, nie z wyczucia — gdyby ktoś ją kiedyś zmienił
     „na okrągło", ten test o tym powie."""
     assert rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date(2026, 12, 15)) == Decimal("15000")
+
+
+def test_sprawdzenie_rachunku_idzie_na_dzien_wystawienia_w_parametrze_date():
+    # Ręcznie: dzień 27.08.2026. Ścieżka to /api/check/nip/<nip>/bank-account/<26 cyfr rachunku> z parametrem
+    # date=2026-08-27. Zgubiony albo podmieniony parametr daje błąd w tym teście, nie tylko w ścieżce.
+    zapytania: list[httpx.Request] = []
+    with httpx.Client(transport=_mock("TAK", zapytania)) as client:
+        sprawdz_rachunek(_NIP_DOSTAWCY, _RACHUNEK, date(2026, 8, 27), client=client)
+    assert [r.url.path for r in zapytania] == [
+        f"/api/check/nip/{_NIP_DOSTAWCY}/bank-account/{_RACHUNEK_CYFRY}"
+    ]
+    assert zapytania[0].url.params["date"] == "2026-08-27"
 
 
 def test_rachunek_w_wykazie_pozwala_zaplacic():

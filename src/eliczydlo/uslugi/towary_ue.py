@@ -175,6 +175,8 @@ def ustaw_odliczenie(
             rv_nabycie.rok_obowiazku(conn, nabycie_id),
             proporcja_szacunkowa=_opcjonalna_proporcja(proporcja_szacunkowa),
         )
+        # Wycofane nabycie odmawia przed wymogiem wyboru środka trwałego, więc użytkownik dostaje prawdziwy powód.
+        rv_nabycie.sprawdz_aktywne(conn, nabycie_id=nabycie_id)
         rv_nabycie.ustaw_odliczenie(
             conn,
             nabycie_id=nabycie_id,

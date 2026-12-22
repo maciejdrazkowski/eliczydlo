@@ -14,12 +14,13 @@ roku, nie usterką.
 from __future__ import annotations
 
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -41,6 +42,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import (
     Karta,
     NakladkaZajetosci,
@@ -54,6 +56,7 @@ from eliczydlo.uslugi.pit37 import InformacjaPit
 if TYPE_CHECKING:
     # Tylko adnotacje: reguła 3 zakazuje `decimal` w `gui/**` w czasie działania.
     from decimal import Decimal
+    from pathlib import Path
 
 _POL_LISTA = "pit11_danina_lista"
 _POL_DANINA = "pit11_danina_danina"
@@ -100,6 +103,9 @@ class _DodajInformacjeDialog(QDialog):
         self._skladki.setPlaceholderText("składki na ubezpieczenia społeczne")
         self._uwagi = QLineEdit()
         self._uwagi.setPlaceholderText("opcjonalnie")
+        # Osobna informacja za inny okres (np. drugi PIT-11 po ponownym zatrudnieniu) wchodzi do
+        # sumy obok pierwszej; bez tego pola usługa odmawia drugiej informacji tego samego płatnika.
+        self._osobna = QCheckBox("To osobna informacja za inny okres, a nie korekta")
 
         formularz = QFormLayout()
         formularz.addRow("Rodzaj:", self._rodzaj)
@@ -112,6 +118,7 @@ class _DodajInformacjeDialog(QDialog):
         formularz.addRow("Zaliczka pobrana:", self._zaliczka)
         formularz.addRow("Składki społeczne:", self._skladki)
         formularz.addRow("Uwagi:", self._uwagi)
+        formularz.addRow("", self._osobna)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -144,7 +151,7 @@ class _DodajInformacjeDialog(QDialog):
             return
         self.accept()
 
-    def wartosci(self) -> dict[str, str]:
+    def wartosci(self) -> dict[str, Any]:
         return {
             "rodzaj_informacji": str(self._rodzaj.currentData()),
             "platnik_nazwa": self._platnik.text().strip(),
@@ -157,6 +164,7 @@ class _DodajInformacjeDialog(QDialog):
             "skladki_tekst": self._skladki.text().strip(),
             # Pusta uwaga idzie jako napis pusty; usługa zamienia ją na brak (`None`).
             "uwagi": self._uwagi.text().strip(),
+            "osobna_za_inny_okres": self._osobna.isChecked(),
         }
 
 
@@ -219,10 +227,13 @@ class EkranPit11Danina(QWidget):
         self._przycisk_wydruk = QPushButton("Zapisz wydruk daniny")
         self._przycisk_wydruk.setEnabled(False)
         self._przycisk_wydruk.clicked.connect(self._wydruk)
+        # W trybie zdalnym wydruk leży na serwerze: panel pobiera go przyciskiem obok komunikatu.
+        self._panel_wydruku = PanelPlikowSerwera(watek, self, nazwa_rodzaju="wydruk daniny")
 
         karta_danina = Karta("Danina solidarnościowa za rok")
         karta_danina.dodaj(self._danina_tresc)
         karta_danina.dodaj(self._przycisk_wydruk)
+        karta_danina.dodaj(self._panel_wydruku)
 
         wybor_roku = QHBoxLayout()
         wybor_roku.addWidget(QLabel("Rok:"))
@@ -276,6 +287,7 @@ class EkranPit11Danina(QWidget):
         rok = self._rok_wybrany()
         # Dane poprzedniego roku nie mogą zostać pod nowym: wydruk czyta `_danina`.
         self._danina = None
+        self._panel_wydruku.wyczysc()
         self._oczekuje = {_POL_LISTA, _POL_DANINA}
         self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.pobierz_informacje_pit11, rok)
         self._kontekst.wyslij(self._watek, _POL_DANINA, polecenia.pobierz_dane_danina_solidarnosciowa, rok)
@@ -316,7 +328,7 @@ class EkranPit11Danina(QWidget):
             self._pokaz()
         elif id_polecenia == _POL_WYDRUK:
             self._gotowe(id_polecenia)
-            QMessageBox.information(self, "Wydruk zapisany", f"Plik: {wynik}")
+            self._pokaz_wydruk(wynik)  # type: ignore[arg-type]
 
     def _pokaz_informacje(self, informacje: tuple[InformacjaPit, ...]) -> None:
         self._informacje = informacje
@@ -350,6 +362,12 @@ class EkranPit11Danina(QWidget):
         linie += ["", opis.rozstrzygniecie, "", "Czego ta liczba nie obejmuje:"]
         linie += [f"- {punkt}" for punkt in opis.zastrzezenia]
         self._danina_tresc.setText("\n".join(linie))
+
+    def _pokaz_wydruk(self, sciezka: Path) -> None:
+        # Plik wydruku leży na serwerze w trybie zdalnym: komunikat podaje nazwę, a panel ją pobiera.
+        self._panel_wydruku.ustaw_pliki([str(sciezka)])
+        plik = opis_pliku(sciezka, tryb_zdalny=self._watek.tryb_zdalny)
+        QMessageBox.information(self, "Wydruk zapisany", f"Plik: {plik}")
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):

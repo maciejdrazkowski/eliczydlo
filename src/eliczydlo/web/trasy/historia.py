@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi.historia import FiltrHistorii
 from eliczydlo.web.ekrany import Ekran, Kolumna, otworz, strona_ekranu
@@ -78,7 +79,11 @@ def historia(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         kontekst = kon.kontekst("historia")
         slowniki = polecenia.pobierz_slowniki_historii(kon.cfg, kon.conn, kontekst=kontekst)
-        strona = polecenia.pobierz_strone_historii(kon.cfg, kon.conn, filtr, int(numer_tekst), kontekst=kontekst)
+        try:
+            strona = polecenia.pobierz_strone_historii(kon.cfg, kon.conn, filtr, int(numer_tekst), kontekst=kontekst)
+        except NieprawidloweDaneError as blad:
+            # Zły filtr (np. okres inny niż RRRR-MM) to błąd zapytania, nie awaria serwera.
+            raise HTTPException(status_code=400, detail=str(blad)) from blad
     okresy, encje, operacje, zrodla = slowniki
     opcje = {"okres": okresy, "encja": encje, "operacja": operacje, "zrodlo": zrodla}
     wiersze = [

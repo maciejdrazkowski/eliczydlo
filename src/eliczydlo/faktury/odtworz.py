@@ -71,6 +71,7 @@ from eliczydlo.faktury.model import (
     _GRUPA_STAWKI,
     RodzajIdentyfikatora,
     KLUCZ_NR_VAT_UE_OSTATNIEGO,
+    KRAJE_UE,
     PODSTAWA_ZWOLNIENIA_SME,
     PODSTAWA_ZWOLNIENIA_UST_9,
     STAWKI_ZALICZKI,
@@ -82,11 +83,12 @@ from eliczydlo.faktury.model import (
     PozycjaFaktury,
     RodzajKorygowanej,
     StawkaZaliczki,
+    Sumy,
     TrybVAT,
     TypKorekty,
     ZaliczkaRozliczana,
 )
-from eliczydlo.oss.model import OssPozycja
+from eliczydlo.oss.model import STAWKA_VAT_POZA_KRAJEM, OssPozycja, czy_konsument_z_ue
 
 _NS: dict[str, str] = {"f": _NS_MAIN}
 
@@ -155,22 +157,27 @@ def _zwolnienie_sme_z_fa(zwolnienie: etree._Element) -> tuple[str, str] | None:
     return dopasowanie.group("kraj"), dopasowanie.group("ex")
 
 
-def _podmiot(element: etree._Element, nip_opcjonalny: bool = False) -> Podmiot:
+def _podmiot(element: etree._Element, nip_opcjonalny: bool = False, konsument_oss: bool = False) -> Podmiot:
     """Strona dokumentu. `nip_opcjonalny` dotyczy wyłącznie nabywcy: w FA(3)
     nabywca bez NIP ma zamiast elementu `NIP` jeden z wyborów `BrakID`,
     `NrID` albo `KodUE`+`NrVatUE`, więc brak elementu oznacza pusty NIP,
     a nie uszkodzony dokument. Pusty element `<NIP/>` zostaje błędem.
-    Sprzedawca zawsze musi mieć NIP."""
+    Sprzedawca zawsze musi mieć NIP. `konsument_oss` mówi, że faktura niesie sprzedaż OSS, bo wtedy
+    konsument z UE dostaje `BrakID` i kod kraju inny niż PL."""
     dane_id = _wymagany(element.find("f:DaneIdentyfikacyjne", _NS), "DaneIdentyfikacyjne")
     adres = _wymagany(element.find("f:Adres", _NS), "Adres")
     rodzaj_id: RodzajIdentyfikatora = "nip"
     if nip_opcjonalny and dane_id.find("f:NIP", _NS) is None:
-        # Nabywca bez NIP odtwarza się tylko jako krajowy BrakID. Numer VAT UE i NrID nie są
+        # Nabywca bez NIP odtwarza się jako krajowy BrakID albo jako konsument z UE przy sprzedaży OSS (ta
+        # sprzedaż wymaga oznaczenia OSS na każdej pozycji, `oss.sprzedaz`). Numer VAT UE i NrID nie są
         # odtwarzane: XML nie niesie waluty ani kursów, więc PDF byłby fałszywy, a nie tylko niepełny.
-        if dane_id.find("f:BrakID", _NS) is None or _tekst(adres, "f:KodKraju") != "PL":
+        kraj = _tekst(adres, "f:KodKraju")
+        if dane_id.find("f:BrakID", _NS) is None or not (
+            kraj == "PL" or (konsument_oss and czy_konsument_z_ue(kraj, "brak_id", KRAJE_UE))
+        ):
             raise ValueError(
-                "XML FA(3): nabywca bez NIP inny niż krajowy BrakID (numer VAT UE albo NrID). "
-                "Odtworzenie PDF takiej faktury nie jest obsługiwane."
+                "XML FA(3): nabywca bez NIP inny niż krajowy BrakID albo konsument z UE przy sprzedaży OSS "
+                "(numer VAT UE albo NrID). Odtworzenie PDF takiej faktury nie jest obsługiwane."
             )
         nip = ""
         rodzaj_id = "brak_id"
@@ -217,6 +224,7 @@ def _korekta_z_fa(fa: etree._Element) -> DaneKorekty | None:
         nr_ksef_korygowanej=_tekst(dane_kor, "f:NrKSeFFaKorygowanej"),
         rodzaj_korygowanej=_RODZAJ_KOREKTY_Z_XML[rodzaj],
         zaliczka_przed=_zaliczka_przed_z_fa(fa) if rodzaj == "KOR_ZAL" else None,
+        kwota_przed=Decimal(_tekst(fa, "f:P_15ZK")) if rodzaj == "KOR_ROZ" else None,
     )
 
 
@@ -270,6 +278,48 @@ def _stawka_zaliczki_z_fa(fa: etree._Element) -> StawkaZaliczki:
     return stawka
 
 
+def _sumy_zapisane_z_fa(fa: etree._Element) -> Sumy:
+    """Sumy faktury wprost z XML: netto i VAT każdej grupy `P_13_x`/`P_14_x`, podatek państwa z `P_14_5` i brutto z `P_15`.
+
+    Używa się jej dla dokumentów z `regula_sum = 1` (migracja 0433). Bieżąca reguła liczy ROZ i OSS inaczej, więc dla
+    takiego dokumentu źródłem kwot jest sam XML, który poszedł do KSeF. OSS nowej reguły niesie netto w `P_13_5`
+    i podatek państwa w `P_14_5`; stara reguła ma je w `P_13_8` bez podatku państwa. Obie postacie czyta ta sama funkcja."""
+    per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]] = {}
+    for stawka, (grupa, ma_p14) in _GRUPA_STAWKI.items():
+        netto_grupy = _tekst_opcjonalny(fa, f"f:P_13_{grupa}")
+        netto = Decimal(netto_grupy) if netto_grupy is not None else Decimal("0.00")
+        if stawka == STAWKA_VAT_POZA_KRAJEM and _tekst_opcjonalny(fa, "f:P_13_5") is not None:
+            netto += Decimal(_tekst(fa, "f:P_13_5"))
+        if netto_grupy is None and netto == 0:
+            continue
+        vat = Decimal(_tekst(fa, f"f:P_14_{grupa}")) if ma_p14 else Decimal("0.00")
+        per_stawka[stawka] = (netto, vat, netto + vat)
+    panstwa = _tekst_opcjonalny(fa, "f:P_14_5")
+    vat_panstwa = Decimal(panstwa) if panstwa is not None else Decimal("0.00")
+    netto = sum((n for n, _v, _b in per_stawka.values()), Decimal("0.00"))
+    vat = sum((v for _n, v, _b in per_stawka.values()), Decimal("0.00"))
+    brutto = Decimal(_tekst(fa, "f:P_15"))
+    if brutto != netto + vat + vat_panstwa:
+        raise ValueError(
+            f"XML FA(3): P_15 {brutto} nie równa się sumie P_13, P_14 i podatkowi państwa "
+            f"({netto + vat + vat_panstwa})."
+        )
+    mpp = _tekst(fa, "f:Adnotacje/f:P_18A") == "1"
+    return Sumy(
+        per_stawka=per_stawka,
+        netto=netto,
+        vat=vat,
+        brutto=brutto,
+        mpp_obowiazkowy=mpp,
+        mpp_obowiazkowy_opis=(
+            "obowiązkowy mechanizm podzielonej płatności (MPP)"
+            if mpp
+            else "mechanizm podzielonej płatności nieobowiązkowy"
+        ),
+        vat_panstwa=vat_panstwa,
+    )
+
+
 def dane_z_fa3(
     xml_bytes: bytes,
     *,
@@ -282,6 +332,7 @@ def dane_z_fa3(
     faktura_do_paragonu: bool = False,
     rozliczone_zaliczki: tuple[ZaliczkaRozliczana, ...] = (),
     oss_wierszy: Sequence[OssPozycja | None] | None = None,
+    sumy_zapisane_z_xml: bool = False,
 ) -> DaneFaktury:
     """Odtwarza `DaneFaktury` z bajtów XML FA(3) wygenerowanego przez
     `faktury.fa3.buduj_fa3` dla tej samej faktury.
@@ -372,6 +423,15 @@ def dane_z_fa3(
     sme = _zwolnienie_sme_z_fa(zwolnienie)
     metoda_kasowa = _tekst(adnotacje, "f:P_16") == "1"
     podstawa = _tekst(zwolnienie, "f:P_19A") if tryb_vat == "zwolniony_113" and sme is None else None
+    # Sprzedaż OSS (oznaczona w bazie na pozycjach) dla konsumenta z UE: waluta i kurs nie są odtwarzane z XML,
+    # więc faktura walutowa to odmowa, a nie PDF bez kursu.
+    oss_sprzedaz = oss_wierszy is not None and any(oss is not None for oss in oss_wierszy)
+    nabywca = _podmiot(podmiot2, nip_opcjonalny=True, konsument_oss=oss_sprzedaz)
+    if oss_sprzedaz and fa.find("f:FaWiersz/f:KursWaluty", _NS) is not None:
+        raise ValueError(
+            "XML FA(3): sprzedaż OSS w walucie obcej (KursWaluty). Program nie odtwarza waluty ani kursu z XML, "
+            "więc takiej faktury nie odtwarza."
+        )
     return DaneFaktury(
         metoda_kasowa=metoda_kasowa,
         numer=_tekst(fa, "f:P_2"),
@@ -379,7 +439,7 @@ def dane_z_fa3(
         data_sprzedazy=data_sprzedazy,
         miejsce_wystawienia=_tekst(fa, "f:P_1M"),
         sprzedawca=_podmiot(podmiot1),
-        nabywca=_podmiot(podmiot2, nip_opcjonalny=True),
+        nabywca=nabywca,
         tryb_vat=tryb_vat,
         pozycje=pozycje,
         termin_platnosci=termin_platnosci,
@@ -398,6 +458,7 @@ def dane_z_fa3(
         zwolnienie_ust_9=podstawa == PODSTAWA_ZWOLNIENIA_UST_9,
         zwolnienie_sme_kraj=sme[0] if sme is not None else None,
         zwolnienie_sme_ex=sme[1] if sme is not None else None,
+        sumy_zapisane=_sumy_zapisane_z_fa(fa) if sumy_zapisane_z_xml else None,
     )
 
 
@@ -425,6 +486,19 @@ def zaliczka_do_rozliczenia(conn: sqlite3.Connection, zaliczka_id: int) -> Zalic
     return ZaliczkaRozliczana(numer=wiersz[0], nr_ksef=wiersz[1], zaliczka=zaliczka)
 
 
+def zaliczki_rozliczenia_ids(conn: sqlite3.Connection, rozliczenie_id: int) -> tuple[int, ...]:
+    """Id zaliczek rozliczonych fakturą ROZ albo KOR_ROZ, w kolejności wstawienia (`rowid`). Ta kolejność
+    jest kolejnością `FakturaZaliczkowa` w XML tej faktury, z którego odtworzenie paruje wiersze. Korekta ROZ
+    kopiuje zaliczki z tej samej kolejności, bo inaczej jej pary przestawiłyby się względem XML."""
+    return tuple(
+        wiersz[0]
+        for wiersz in conn.execute(
+            "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY rowid",
+            (rozliczenie_id,),
+        ).fetchall()
+    )
+
+
 def _zaliczki_rozliczone(
     conn: sqlite3.Connection, faktura_id: int, root: etree._Element
 ) -> tuple[ZaliczkaRozliczana, ...]:
@@ -437,10 +511,7 @@ def _zaliczki_rozliczone(
     Pary wiążą się po kolejności wstawienia (`rowid`): `faktury.wystaw` zapisuje zaliczki
     w kolejności, w jakiej składa z nich `FakturaZaliczkowa`. Rozjazd liczby albo numeru
     to odmowa, nie zgadywanie."""
-    wiersze = conn.execute(
-        "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY rowid",
-        (faktura_id,),
-    ).fetchall()
+    wiersze = zaliczki_rozliczenia_ids(conn, faktura_id)
     elementy = root.findall("f:Fa/f:FakturaZaliczkowa", _NS)
     if len(wiersze) != len(elementy):
         raise ValueError(
@@ -448,8 +519,8 @@ def _zaliczki_rozliczone(
             f"{len(elementy)} FakturaZaliczkowa. Nie wiadomo, która zaliczka to która."
         )
     wynik: list[ZaliczkaRozliczana] = []
-    for wiersz, element in zip(wiersze, elementy):
-        bazowa = zaliczka_do_rozliczenia(conn, wiersz[0])
+    for zaliczka_id, element in zip(wiersze, elementy):
+        bazowa = zaliczka_do_rozliczenia(conn, zaliczka_id)
         nr_ksef = _tekst_opcjonalny(element, "f:NrKSeFFaZaliczkowej")
         if nr_ksef is None:
             if _tekst(element, "f:NrKSeFZN") != "1":
@@ -474,7 +545,7 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     naglowek = conn.execute(
         "SELECT sciezka_xml, usluga_budowlana, usluga_art19a_5pkt4, usluga_okresowa, faktura_do_paragonu, "
         "rachunek_bankowy_iban, "
-        "rachunek_bankowy_bank FROM faktura_sprzedazy WHERE id = ?",
+        "rachunek_bankowy_bank, regula_sum FROM faktura_sprzedazy WHERE id = ?",
         (faktura_id,),
     ).fetchone()
     if naglowek is None:
@@ -523,6 +594,8 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
         rachunek_bank=naglowek["rachunek_bankowy_bank"],
         faktura_do_paragonu=bool(naglowek["faktura_do_paragonu"]),
         rozliczone_zaliczki=zaliczki_rozliczane,
+        # `regula_sum = 1`: dokument wystawiony przed migracją 0433, jego sumy są w XML.
+        sumy_zapisane_z_xml=naglowek["regula_sum"] == 1,
     )
 
 
@@ -732,7 +805,12 @@ def _fa_z_dokumentu(sciezka: Path, opis: str, cel: str) -> etree._Element:
 
 class WieleTerminowError(ValueError):
     """Dokument FA(3) z kilkoma różnymi terminami płatności (raty). FA(3) nie podaje kwoty każdej raty,
-    więc program nie wybiera jednego terminu i nie liczy 90 dni od pierwszego."""
+    więc program nie wybiera jednego terminu i nie liczy 90 dni od pierwszego. `terminy` to daty rat, gdy da się je
+    odczytać (pusta krotka, gdy nie); z nich wiadomo, w których okresach mija 90 dni od którejś raty."""
+
+    def __init__(self, komunikat: str, terminy: tuple[date, ...] = ()) -> None:
+        super().__init__(komunikat)
+        self.terminy = terminy
 
 
 def _termin_z_dokumentu(sciezka: Path, opis: str) -> date | None:
@@ -743,10 +821,15 @@ def _termin_z_dokumentu(sciezka: Path, opis: str) -> date | None:
     if not daty:
         return None
     if len(daty) > 1:
+        try:
+            terminy = tuple(sorted(date.fromisoformat(d) for d in daty))
+        except ValueError:
+            terminy = ()
         raise WieleTerminowError(
             f"Dokument {opis} ma {len(daty)} różnych terminów płatności "
             f"({', '.join(sorted(daty))}), czyli raty. FA(3) nie podaje kwoty każdej raty, więc program "
-            "nie wybiera jednego terminu. Rozlicz 90 dni ręcznie."
+            "nie wybiera jednego terminu. Rozlicz 90 dni ręcznie.",
+            terminy=terminy,
         )
     return date.fromisoformat(daty.pop())
 
@@ -784,6 +867,10 @@ def sprawdz_odtworzenie(dane: DaneFaktury, xml_bytes: bytes) -> None:
     `Naglowek/DataWytworzeniaFa` oryginału (nie z `datetime.now`) —
     inaczej porównanie nigdy by nie wyszło, bo `buduj_fa3` bez jawnej
     `data_wytworzenia` wstawia bieżący czas."""
+    if dane.sumy_zapisane is not None:
+        # Dokument sprzed migracji 0433 ma sumy w XML. Bieżąca reguła liczy je inaczej (ROZ, OSS), więc bajtowa
+        # zgodność z nią nie jest miarą poprawności: źródłem sum jest sam XML. Straż dalej pilnuje dokumentów nowych.
+        return
     root = etree.fromstring(xml_bytes)
     tekst_wytworzenia = _tekst(root, "f:Naglowek/f:DataWytworzeniaFa")
     data_wytworzenia = datetime.strptime(tekst_wytworzenia, _FORMAT_DATY_WYTWORZENIA)

@@ -83,6 +83,7 @@ from eliczydlo.kpir.reguly import RegulaZakupu
 from eliczydlo.ksef.widok import WierszFakturyZakupu
 from eliczydlo.kursy.nbp import WynikKursu
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.rejestr_vat.model import OPISY_PODSTAW_CZESCIOWEGO
 from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.uslugi.ustawienia import ostrzezenie_zmiany_srodowiska
 
@@ -96,6 +97,14 @@ _KOLUMNY_KOSZTU: tuple[tuple[str, str], ...] = (
     ("13", "13 — koszty uboczne zakupu"),
     ("14", "14 — wynagrodzenia"),
     ("15", "15 — pozostałe wydatki"),
+)
+
+#: (kod przyczyny, etykieta) korekty zakupu z KSeF (art. 22 ust. 7c ustawy o PIT). `None` to zwykła faktura.
+#: Przyczynę wybiera człowiek: program nie zgaduje, czy to błąd rachunkowy, i bez wyboru przy korekcie odmawia.
+_PRZYCZYNY_KOREKTY: tuple[tuple[str | None, str], ...] = (
+    (None, "nie dotyczy (zwykła faktura)"),
+    ("blad_rachunkowy", "błąd rachunkowy albo oczywista omyłka: koszt w miesiącu faktury pierwotnej (gdy ten miesiąc jest zamknięty: wpis w miesiącu otrzymania, poprawa w PIT)"),
+    ("pozostale", "pozostałe: koszt w miesiącu otrzymania korekty (art. 22 ust. 7c)"),
 )
 
 #: (kod, etykieta) — kategorie samochodu z art. 23 ust. 1 pkt 4, których limit stosuje też pkt 47a
@@ -132,13 +141,8 @@ _ODLICZENIA: tuple[tuple[str, str], ...] = (
 _BEZ_WYBORU_ODLICZENIA = "bez-wyboru"
 #: Wartość pierwszej pozycji „— wybierz —” w kolumnie kosztu zakupu. Program nie wybiera kolumny za człowieka.
 _BEZ_WYBORU_KOLUMNA = "bez-wyboru"
-#: Źródła proporcji przy częściowym odliczeniu (migracja 0407): te same kody co `rejestr_vat.model.PODSTAWY_CZESCIOWEGO`.
-_ZRODLA_PROPORCJI: tuple[tuple[str, str], ...] = (
-    ("art90", "art. 90 ust. 4 (proporcja roku poprzedniego)"),
-    ("szacunek_ust8", "szacunek z art. 90 ust. 8 (podaje podatnik)"),
-    ("pojazd_86a", "pojazd, połowa VAT (art. 86a)"),
-    ("prewspolczynnik_86_2a", "prewspółczynnik z art. 86 ust. 2a"),
-)
+#: Źródła proporcji przy częściowym odliczeniu (migracja 0407): kody i opisy z `rejestr_vat.model`, jedno miejsce.
+_ZRODLA_PROPORCJI: tuple[tuple[str, str], ...] = tuple(OPISY_PODSTAW_CZESCIOWEGO.items())
 
 #: Księgowanie zakupu: pusty wybór to prawo z przepisu według dnia wpływu (`uslugi.kpir`), tak jak CLI i strona.
 _ODLICZENIA_ZAKUPU: tuple[tuple[str | None, str], ...] = (
@@ -299,17 +303,34 @@ class ZaksiegujZakupDialog(QDialog):
         # Opłata za samochód osobowy: leasing, najem lub dzierżawa (art. 23 ust. 1 pkt 47a).
         self._checkbox_leasing = QCheckBox("Opłata za samochód osobowy: leasing, najem lub dzierżawa (pkt 47a)")
         self._pole_leasing_wartosc = QLineEdit()
-        self._pole_leasing_wartosc.setPlaceholderText("wartość samochodu w zł, np. 200000")
+        self._pole_leasing_wartosc.setPlaceholderText("wartość samochodu z VAT nieodliczonym w zł, np. 200000")
         self._combo_leasing_kategoria = QComboBox()
         self._combo_leasing_kategoria.addItem("— wybierz —", None)
         for kod, etykieta in _kategorie_leasingu(date.today()):
             self._combo_leasing_kategoria.addItem(etykieta, kod)
         self._pole_leasing_czesc = QLineEdit()
         self._pole_leasing_czesc.setPlaceholderText(
-            "zł z tej faktury: spłata wartości samochodu (leasing) albo cała opłata (najem)"
+            "zł z VAT nieodliczonym z tej faktury: spłata wartości samochodu (leasing) albo cała opłata (najem)"
         )
         self._checkbox_leasing.toggled.connect(self._leasing_zmienione)
         self._leasing_zmienione(False)
+
+        # Samochód osobowy bez leasingu: składka (pkt 47) albo koszt używania (pkt 46a, 46). Program nie zgaduje
+        # użytku ani wartości do ubezpieczenia, więc oba podaje człowiek.
+        self._combo_samochod = QComboBox()
+        self._combo_samochod.addItem("— brak —", None)
+        for kod, etykieta in (
+            ("ubezpieczenie", "składka na ubezpieczenie samochodu (pkt 47)"),
+            ("uzywanie_mieszane", "koszt używania, samochód także do celów prywatnych (pkt 46a)"),
+            ("poza_majatkiem", "samochód spoza majątku firmy, koszty w 20 % (pkt 46)"),
+        ):
+            self._combo_samochod.addItem(etykieta, kod)
+        self._pole_samochod_wartosc = QLineEdit()
+        self._pole_samochod_wartosc.setPlaceholderText("tylko przy składce: wartość samochodu do ubezpieczenia w zł")
+
+        self._combo_przyczyna = QComboBox()
+        for kod_przyczyny, etykieta in _PRZYCZYNY_KOREKTY:
+            self._combo_przyczyna.addItem(etykieta, kod_przyczyny)
 
         # Podpowiedź reguły księgowania (migracja 0061): reguła WSTAWIA
         # swoje wartości do pól zamiast domyślników, ale decyzja zostaje
@@ -341,6 +362,9 @@ class ZaksiegujZakupDialog(QDialog):
         formularz.addRow("Wartość samochodu:", self._pole_leasing_wartosc)
         formularz.addRow("Kategoria samochodu:", self._combo_leasing_kategoria)
         formularz.addRow("Część opłaty objęta limitem:", self._pole_leasing_czesc)
+        formularz.addRow("Samochód osobowy (bez leasingu):", self._combo_samochod)
+        formularz.addRow("Wartość samochodu do ubezpieczenia:", self._pole_samochod_wartosc)
+        formularz.addRow("Przyczyna korekty (KSeF):", self._combo_przyczyna)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -389,6 +413,9 @@ class ZaksiegujZakupDialog(QDialog):
     def odliczenie(self) -> str:
         return self._combo_odliczenie.currentData()
 
+    def przyczyna_korekty(self) -> str | None:
+        return self._combo_przyczyna.currentData()
+
     def podstawa_czesciowego(self) -> str | None:
         """Źródło proporcji przy `czesciowe`, inaczej `None`. Pusty wybór też `None`: usługa odmawia."""
         if self._combo_odliczenie.currentData() != "czesciowe":
@@ -420,6 +447,16 @@ class ZaksiegujZakupDialog(QDialog):
             self._combo_leasing_kategoria.currentData(),
             parsuj_kwote(self._pole_leasing_czesc.text()),
         )
+
+    def samochod_zakupu(self):
+        """Rodzaj zakupu samochodu (`ubezpieczenie`, `uzywanie_mieszane`, `poza_majatkiem`) i wartość samochodu do
+        ubezpieczenia (tylko przy składce) z art. 23 ust. 1 pkt 46, 46a i 47. Bez wyboru dwa `None`. Kwotę parsuje
+        `core.kwoty.parsuj_kwote`; błędny tekst rzuca `NieprawidloweDaneError`."""
+        rodzaj = self._combo_samochod.currentData()
+        wartosc = self._pole_samochod_wartosc.text().strip()
+        if rodzaj is None and not wartosc:
+            return None, None
+        return rodzaj, parsuj_kwote(wartosc) if wartosc else None
 
 
 class RegulaZakupuDialog(QDialog):
@@ -1329,7 +1366,8 @@ class ZakupZagranicznyDialog(QDialog):
         uklad.addWidget(
             QLabel(
                 "Import usług: koszt w KPIR w złotych po kursie NBP, a w rejestrze\n"
-                f"VAT i JPK_V7M podatek należny i naliczony ({rejestr_regul.procent_tekst(rejestr_regul.VAT_STAWKA_PODSTAWOWA, date.today())}%) po obu stronach.\n"
+                "VAT i JPK_V7M podatek należny i naliczony po obu stronach, stawką wybraną niżej\n"
+                "(import usług albo dostawa towaru z art. 17).\n"
                 "Dzień obowiązku to wcześniejsza z dat wykonania i zapłaty: kurs VAT z dnia przed nim,\n"
                 "kurs kosztu PIT z dnia przed wystawieniem."
             )
@@ -1366,6 +1404,8 @@ class ZakupZagranicznyDialog(QDialog):
         for wartosc, etykieta in _TAK_NIE_BEZ_WYBORU:
             self._zwolniona.addItem(etykieta, wartosc)
         self._przycisk_nbp = QPushButton("Pobierz z NBP")
+        # Jawny wybór „niezapłacona”: pusta data zapłaty bez tego znacznika to brak odpowiedzi, a program nie zgaduje.
+        self._niezaplacona = QCheckBox("Faktura jeszcze niezapłacona (obowiązek VAT przypada z wykonaniem usługi)")
         self._potwierdz_art_28b = QCheckBox("Potwierdzam: usługa ma miejsce świadczenia w Polsce (art. 28b); bez tego program odmówi")
         self._przycisk_nbp.setToolTip(
             "Kurs kosztu PIT: średni NBP z ostatniego dnia roboczego przed datą wystawienia "
@@ -1412,6 +1452,7 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Adres dostawcy (K_5B):", self._adres)
         formularz.addRow("Data wystawienia:", self._data_wystawienia)
         formularz.addRow("Data zapłaty:", self._data_zaplaty)
+        formularz.addRow("", self._niezaplacona)
         formularz.addRow("Data wykonania usługi:", self._data_wykonania)
         formularz.addRow("Waluta:", self._waluta)
         formularz.addRow("Netto:", self._netto)
@@ -1452,6 +1493,7 @@ class ZakupZagranicznyDialog(QDialog):
         self._waluta.textEdited.connect(self._wyczysc_kursy)
         for pole_daty in (self._data_wystawienia, self._data_zaplaty, self._data_wykonania):
             pole_daty.userDateChanged.connect(self._wyczysc_kursy)
+        self._niezaplacona.toggled.connect(self._przelacz_niezaplacona)
         self._zapytanie_kursu: tuple[str, date | None] = ("", None)
         self._przycisk_nbp.clicked.connect(lambda: self._pobierz_kurs_nbp("pit"))
         self._przycisk_nbp_vat.clicked.connect(lambda: self._pobierz_kurs_nbp("vat"))
@@ -1470,7 +1512,6 @@ class ZakupZagranicznyDialog(QDialog):
         należy do usługi."""
         wykonania = self._data_wykonania.wartosc()
         wystawienia = self._data_wystawienia.wartosc()
-        zaplaty = self._data_zaplaty.wartosc()
         return {
             "data_wykonania": wykonania.isoformat() if wykonania else "",
             "numer_faktury": self._numer.text().strip(),
@@ -1479,7 +1520,7 @@ class ZakupZagranicznyDialog(QDialog):
             "nr_vat_dostawcy": self._nr_vat.text().strip(),
             "adres_dostawcy": self._adres.text().strip() or None,
             "data_wystawienia": wystawienia.isoformat() if wystawienia else "",
-            "data_zaplaty": zaplaty.isoformat() if zaplaty else "",
+            "data_zaplaty": self._data_zaplaty_formularza(),
             "waluta": self._waluta.text().strip(),
             "kwota_netto": self._netto.text().strip(),
             "kwota_vat": self._vat.text().strip() or None,
@@ -1501,26 +1542,53 @@ class ZakupZagranicznyDialog(QDialog):
             "potwierdzam_art_28b": self._potwierdz_art_28b.isChecked(),
         }
 
+    def accept(self) -> None:
+        """Brak daty zapłaty i znacznika „niezapłacona” zatrzymuje się przed zamknięciem: okno zostaje z wpisanymi
+        danymi, a nie znika razem z formularzem (reguła 5, bez wartości domyślnej)."""
+        try:
+            self.parametry()
+        except NieprawidloweDaneError as blad:
+            QMessageBox.warning(self, "Brak daty zapłaty", str(blad))
+            return
+        super().accept()
+
     def kolumna_kosztu(self) -> str:
         return str(self._kolumna.currentData())
 
     def srodek_trwaly(self) -> bool:
         return self._srodek_trwaly.isChecked()
 
+    def _przelacz_niezaplacona(self, zaznaczona: bool) -> None:
+        """Zaznaczenie „niezapłacona” czyści i blokuje pole daty zapłaty; odznaczenie je odblokowuje."""
+        if zaznaczona:
+            self._data_zaplaty.wyczysc_wybor()
+        self._data_zaplaty.setEnabled(not zaznaczona)
+        self._wyczysc_kursy()
+
+    def _data_zaplaty_formularza(self) -> str:
+        """Data zapłaty z formularza jako tekst. Pusta to tylko jawne „niezapłacona”; pusta bez znacznika to odmowa."""
+        zaplaty = self._data_zaplaty.wartosc()
+        if zaplaty is not None:
+            return zaplaty.isoformat()
+        if self._niezaplacona.isChecked():
+            return ""
+        raise NieprawidloweDaneError(
+            "Podaj datę zapłaty albo zaznacz, że faktura jest niezapłacona: dzień obowiązku VAT zależy od tej "
+            "decyzji (art. 19a ust. 1 i 8 ustawy o VAT)."
+        )
+
     def _dzien_obowiazku_vat(self) -> date:
         """Dzień obowiązku podatkowego z formularza. Liczy go usługa
         (`polecenia.dzien_obowiazku_importu`); okno tylko przekazuje daty."""
         wykonania = self._data_wykonania.wartosc()
         wystawienia = self._data_wystawienia.wartosc()
-        zaplaty = self._data_zaplaty.wartosc()
-        if wykonania is None or wystawienia is None or zaplaty is None:
+        if wykonania is None or wystawienia is None:
             raise NieprawidloweDaneError(
-                "Podaj datę wykonania usługi, wystawienia i zapłaty: dzień obowiązku to "
-                "wcześniejsza z dat wykonania i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT), a od niego "
-                "zależy kurs VAT."
+                "Podaj datę wykonania usługi i wystawienia: dzień obowiązku to wcześniejsza z dat wykonania "
+                "i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT), a od niego zależy kurs VAT."
             )
         return polecenia.dzien_obowiazku_importu(
-            wykonania.isoformat(), wystawienia.isoformat(), zaplaty.isoformat()
+            wykonania.isoformat(), wystawienia.isoformat(), self._data_zaplaty_formularza()
         )
 
     def _biezace_zapytanie(self, cel: str) -> tuple[str, date | None]:
@@ -1670,7 +1738,7 @@ class OdliczenieImportuDialog(QDialog):
         # odpowiedzi, a usługa wtedy pyta odmową.
         self._rodzaj = QComboBox()
         self._rodzaj.addItem("nie dotyczy (ten sam miesiąc)", None)
-        self._rodzaj.addItem("poprawa błędu (rejestr i KPiR w miesiącu importu)", "poprawa_bledu")
+        self._rodzaj.addItem("poprawa błędu (rejestr VAT w miesiącu importu, KPiR w miesiącu kosztu)", "poprawa_bledu")
         self._rodzaj.addItem("zmiana przeznaczenia (art. 91, program odmawia)", "zmiana_przeznaczenia")
         formularz.addRow("Rodzaj zmiany:", self._rodzaj)
         # VAT w koszcie KPiR przy księgowaniu: pole jest potrzebne tylko wtedy, gdy program o nie poprosi. Pusty
@@ -1759,6 +1827,10 @@ class ZadekretujFaktureZakupuDialog(QDialog):
         self._pole_konto_zaliczek.setPlaceholderText("np. 221 (tylko faktura zaliczkowa ZAL)")
         self._pole_zaliczki = QLineEdit()
         self._pole_zaliczki.setPlaceholderText("id zaliczek tego dostawcy, po przecinku (tylko faktura końcowa)")
+        self._checkbox_nie_rozlicza = QCheckBox("Ta faktura nie rozlicza zaliczek tego dostawcy (dotyczy innej dostawy)")
+        self._checkbox_w_biezacym_okresie = QCheckBox(
+            "Dzień wykonania leży w zamkniętym okresie: zaksięguj datą wystawienia w okresie bieżącym (tylko faktura w złotych)"
+        )
 
         self._data_termin = PoleDatyBezWartosciPoczatkowej()
 
@@ -1784,6 +1856,8 @@ class ZadekretujFaktureZakupuDialog(QDialog):
         formularz.addRow("Konto kosztu:", self._pole_konto_kosztu)
         formularz.addRow("Konto zaliczek:", self._pole_konto_zaliczek)
         formularz.addRow("Zaliczki do rozliczenia (id):", self._pole_zaliczki)
+        formularz.addRow("Nie rozlicza zaliczek:", self._checkbox_nie_rozlicza)
+        formularz.addRow("Okres bieżący:", self._checkbox_w_biezacym_okresie)
         formularz.addRow("Termin płatności:", self._data_termin)
         formularz.addRow("Prawo do odliczenia VAT:", self._combo_odliczenie)
         formularz.addRow("Proporcja odliczenia:", self._pole_proporcja)
@@ -1846,6 +1920,14 @@ class ZadekretujFaktureZakupuDialog(QDialog):
     def konto_zaliczek(self) -> str | None:
         return self._pole_konto_zaliczek.text().strip() or None
 
+    def nie_rozlicza_zaliczek(self) -> bool:
+        """Decyzja, że ta faktura nie rozlicza zaliczek. Usługa odmawia, gdy zaliczki są też wskazane."""
+        return self._checkbox_nie_rozlicza.isChecked()
+
+    def w_biezacym_okresie(self) -> bool:
+        """Decyzja, że dzień wykonania w zamkniętym okresie zaksięguje się datą wystawienia w okresie bieżącym."""
+        return self._checkbox_w_biezacym_okresie.isChecked()
+
     def zaliczki(self) -> tuple[int, ...]:
         """Id zaliczek do rozliczenia. Zły zapis to `NieprawidloweDaneError`, jak przy proporcji."""
         return parsuj_liste_id(self._pole_zaliczki.text())
@@ -1892,10 +1974,13 @@ class ZadekretujFaktureSprzedazyDialog(QDialog):
         self._pole_konto_przychodu.setPlaceholderText("np. 700")
 
         self._data_termin = PoleDatyBezWartosciPoczatkowej()
+        self._forma_zaplaty = QComboBox()
+        self._forma_zaplaty.addItems(["", "rachunek", "kasa", "mpp"])
 
         formularz = QFormLayout()
         formularz.addRow("Konto przychodu:", self._pole_konto_przychodu)
         formularz.addRow("Termin płatności:", self._data_termin)
+        formularz.addRow("Forma zapłaty zaliczki (tylko ZAL):", self._forma_zaplaty)
 
         self._przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -1924,6 +2009,10 @@ class ZadekretujFaktureSprzedazyDialog(QDialog):
 
     def konto_przychodu(self) -> str:
         return self._pole_konto_przychodu.text().strip()
+
+    def forma_zaplaty(self) -> str:
+        """Forma zapłaty zaliczki; pusta dla faktur innych niż ZAL. Przy ZAL usługa odmawia pustej."""
+        return self._forma_zaplaty.currentText()
 
     def termin(self) -> date:
         wybrany = self._data_termin.wartosc()
@@ -2025,13 +2114,23 @@ class DokonczenieKsiegowaniaDialog(QDialog):
     def accept(self) -> None:
         """Kody GTU sprawdza się przed zamknięciem, więc zła wartość zostaje w oknie, a nie trafia do usługi."""
         if self._oznaczenia_potrzebne:
-            try:
-                self._wynik_gtu = (
-                    frozenset() if self._bez_gtu.isChecked() else polecenia.kody_gtu_z_formularza(self._gtu.text())
-                )
-            except BladFormularzaFakturyError as blad:
-                QMessageBox.warning(self, "Nieprawidłowe GTU", str(blad))
-                return
+            if self._bez_gtu.isChecked():
+                self._wynik_gtu = frozenset()
+            else:
+                try:
+                    kody = polecenia.kody_gtu_z_formularza(self._gtu.text())
+                except BladFormularzaFakturyError as blad:
+                    QMessageBox.warning(self, "Nieprawidłowe GTU", str(blad))
+                    return
+                # Sam przecinek daje pusty zbiór, a ten to nie odpowiedź „bez GTU”: bez zaznaczenia nic nie wchodzi do rejestru.
+                if not kody:
+                    QMessageBox.warning(
+                        self,
+                        "Nieprawidłowe GTU",
+                        "Pole „Kody GTU” nie zawiera żadnego kodu. Wpisz kody albo zaznacz „Faktura bez GTU”.",
+                    )
+                    return
+                self._wynik_gtu = kody
             self._wynik_tp = self._combo_tp.currentIndex() == 1
         super().accept()
 

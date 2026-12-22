@@ -54,7 +54,8 @@ GUI = PAKIET / "gui"
 #: przesłać, a jego zdalnym odpowiednikiem jest `wystaw_fakture_z_formularza`.
 ADAPTERY_ZDALNE = (
     "eksportuj_ksiege", "dopasuj_wyciag_i_eksportuj", "domknij_rozrachunki_z_wyciagu",
-    "oznacz_bez_dopasowania", "zatwierdz_dopasowanie", "ustaw_date_zlecenia", "zrob_kopie_zapasowa",
+    "oznacz_bez_dopasowania", "zatwierdz_dopasowanie", "ustaw_date_zlecenia", "ustaw_znacznik_mpp", "uzupelnij_roznice_kursowa",
+    "zrob_kopie_zapasowa",
     "sprawdz_integralnosc_bazy", "testuj_odtworzenie_kopii", "wyslij_kopie_do_celow",
     "zapisz_ustawienia_firmy", "zmien_srodowisko_ksef", "ustaw_date_dokumentu",
     "powiaz_dokument_z_encja", "oznacz_dokument_duplikatem", "oznacz_dokumenty_rozne",
@@ -64,15 +65,17 @@ ADAPTERY_ZDALNE = (
     "sprawdz_rachunek_dostawcy", "oznacz_kontrole_zakonczona", "generuj_jpk_v7m",
     "wyslij_jpk_v7m", "generuj_jpk_pkpir", "generuj_jpk_st", "odnotuj_zlozenie",
     "zapisz_dra_kedu", "odnotuj_zlozenie_dra_kedu", "zapisz_xml_pit36l", "zapisz_kalendarz",
-    "rozstrzygnij_probe_ksef", "rozstrzygnij_probe_ksef_recznie",
+    "rozstrzygnij_probe_ksef", "rozstrzygnij_probe_ksef_recznie", "odrzuc_numer_zajety",
     "wystaw_fakture_z_formularza", "zapisz_wydruk_zaliczki", "zapisz_wydruk_skladki", "zapisz_zwolnienie_sme", "rezygnuj_zwolnienie_sme", "popraw_kurs_waluty_sme",
+    "popraw_kurs_euro_sme", "ustaw_uprzednie_powiadomienie_sme", "dezaktywuj_numer_ex_sme",
     "zapisz_wplate", "usun_wplate", "zapisz_wydruk_pit36l", "zapisz_kod_qr_przelewu",
     "wyslij_zeznanie_testowo_edeklaracje", "zapisz_plik_zeznania_z_bajtow",
     "zapisz_profil_podatkowy", "zaplanuj_zmiane_profilu_podatkowego",
     "zapisz_profil_ubezpieczonego", "zapisz_okres_ubezpieczenia", "zapisz_ulge_skladkowa", "usun_ulge_skladkowa", "zapisz_skladke_reczna",
     "dodaj_rachunek", "ustaw_rachunek_domyslny", "dezaktywuj_rachunek",
     "eksportuj_remanenty", "zapisz_remanent_poczatkowy", "zapisz_remanent_koncowy",
-    "zamknij_rok", "zarejestruj_zalacznik_roczny", "zarejestruj_zalacznik_roczny_z_bajtow",
+    "zamknij_rok", "wycen_zobowiazania_walutowe", "cofnij_wycene_zobowiazania",
+    "zarejestruj_zalacznik_roczny", "zarejestruj_zalacznik_roczny_z_bajtow",
     "eksportuj_sprawozdanie", "przyjmij_srodek_trwaly", "zaksieguj_odpis", "stornuj_odpis",
     "uzupelnij_dane_jpk_st", "zamknij_miesiac", "domknij_miesiac",
     "wystaw_wezwanie_do_zaplaty",
@@ -394,8 +397,9 @@ def test_skan_okna_znajduje_klasy_wyjatkow_z_ekranow():
         "eliczydlo.bledy.FakturyError",
         "eliczydlo.bledy.DuplikatDokumentuError",
         "httpx.TransportError",
-        "httpx.RequestError",
     } <= nazwy
+    # `httpx.RequestError` okna nie sprawdzają od 8505baddd (łapią `TransportError`), więc nie ma jej w skanie.
+    # Rodzinę RequestError pilnuje `test_wszystkie_klasy_httpx_z_rodziny_request_error_sa_w_rejestrze`.
 
 def test_typy_wynikow_i_argumentow_adapterow_sa_w_rejestrze():
     dataclassy, inne = _osiagalne_typy(_adnotacje_adapterow(ADAPTERY_ZDALNE))

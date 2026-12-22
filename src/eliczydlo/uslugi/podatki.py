@@ -12,11 +12,11 @@ wyliczenia.
 
 Kryterium przejścia  ("Zaliczka z GUI zgodna co do
 grosza z zaliczką z CLI dla tych samych danych") jest tu spełnione z
-DEFINICJI, nie przez zbieżność: `dane_zaliczki` woła dokładnie
-`podatki.deklaracja.wylicz_narastajaco(conn, miesiac_startowy,
-miesiac_docelowy)` z tym samym `miesiac_startowy` (`cfg.data_rozpoczecia`)
-co `eliczydlo.__main__._polecenie_podatki_zaliczka` — jedna ścieżka
-liczenia dla obu powłok. `wylicz_narastajaco` przycina start do stycznia
+DEFINICJI, nie przez zbieżność: `dane_zaliczki` woła
+`podatki.deklaracja.wylicz_miesiac_zaliczki` (do miesiąca końca działalności
+to dokładnie `wylicz_narastajaco`) z tym samym `miesiac_startowy`
+(`cfg.data_rozpoczecia`) co `eliczydlo.__main__._polecenie_podatki_zaliczka`
+— jedna ścieżka liczenia dla obu powłok. `wylicz_narastajaco` przycina start do stycznia
 roku miesiąca docelowego (art. 44 ust. 3f ustawy o PIT)."""
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.uslugi.okres_dzialalnosci import (
+    koniec_jdg,
     kwartal_po_zakonczeniu,
     sprawdz_okres_nie_po_zakonczeniu,
     sprawdz_okres_w_zakresie_dzialalnosci,
@@ -288,10 +289,17 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
             "więc nie ma dla niego wyliczenia.",
             kod="podatki.przed_rozpoczeciem",
         )
-    sprawdz_okres_nie_po_zakonczeniu(cfg, miesiac_docelowy)
-    wynik = deklaracja.wylicz_narastajaco(
-        conn, miesiac_startowy, miesiac_docelowy, od_dzialalnosci=cfg.data_rozpoczecia
+    # Po końcu działalności zostaje tylko miesiąc 3 kwartału z zaliczką za kwartał (`wylicz_miesiac_zaliczki`);
+    # pozostałe miesiące po końcu to odmowa `podatki.okres_po_zakonczeniu`.
+    koniec = koniec_jdg(cfg, conn)
+    wynik = deklaracja.wylicz_miesiac_zaliczki(
+        conn,
+        miesiac_startowy,
+        miesiac_docelowy,
+        od_dzialalnosci=cfg.data_rozpoczecia,
+        koniec_dzialalnosci=koniec,
     )
+    po_koncu = koniec is not None and miesiac_docelowy > koniec.strftime("%Y-%m")
     # Odliczeniu podlega składka ZAPŁACONA (art. 30c ust. 2 ustawy o PIT),
     # czyli suma z ewidencji wpłat, nie składka należna z księgi — ta sama
     # wielkość, jaką `deklaracja.wylicz_narastajaco` już wzięła do
@@ -310,16 +318,24 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
     zdanie_zerowe = _zdanie_o_zerowych_skladkach(
         wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac, wynik.skladki_wakacje
     )
+    zdanie_wspolnika = skladki_spoleczne.zdanie_o_dobrowolnych_skladkach_wspolnika(
+        conn, wynik.miesiac, wynik.kod_tytulu_skladek
+    )
+    # Miesiąc 3 kwartału po końcu nie ma tytułu do ubezpieczenia: bez kodu DRA i bez składek.
     return DaneZaliczki(
         wynik=wynik,
         skladki_spoleczne_miesiac=wynik.skladki_spoleczne_miesiac,
-        skladki_spoleczne_wyjasnienie=_tekst_skladek_zaliczki(wynik) + zdanie_zerowe,
+        skladki_spoleczne_wyjasnienie=(
+            tekst_skladki_po_zakonczeniu(koniec, miesiac_docelowy)
+            if koniec is not None and po_koncu
+            else _tekst_skladek_zaliczki(wynik) + zdanie_zerowe + zdanie_wspolnika
+        ),
         odliczenie_skladki_zdrowotnej=odliczenie,
-        kod_tytulu_ubezpieczenia_dra=podatki_kody_tytulu.sformatuj_do_czytania(
-            wynik.kod_tytulu_skladek
+        kod_tytulu_ubezpieczenia_dra=(
+            "—" if po_koncu else podatki_kody_tytulu.sformatuj_do_czytania(wynik.kod_tytulu_skladek)
         ),
         zastrzezenie_skladka_zdrowotna=(
-            deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA if liniowiec else ""
+            deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA if liniowiec and not po_koncu else ""
         ),
         zastrzezenie_zaliczki=deklaracja.ZASTRZEZENIE_ZALICZKI_NALEZNE_NIE_ZAPLACONE,
         mikrorachunek_nip=cfg.firma_nip,
@@ -1308,7 +1324,7 @@ def dane_skladki_zdrowotnej(
     liczby dla podatnika na skali."""
     uslugi_kpir.wymagaj_kpir(cfg)
     sprawdz_okres_w_zakresie_dzialalnosci(cfg, miesiac)
-    sprawdz_okres_nie_po_zakonczeniu(cfg, miesiac)
+    sprawdz_okres_nie_po_zakonczeniu(cfg, conn, miesiac)
     dzisiaj = dzisiaj or date.today()
     rok = int(miesiac[:4])
     pierwszy_dzien = date(rok, int(miesiac[5:7]), 1)
@@ -1450,6 +1466,9 @@ def dane_skladki_zdrowotnej(
         wyjasnienie_skladek_spolecznych=_tekst_skladek_karty(wynik)
         + _zdanie_o_zerowych_skladkach(
             wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac, wynik.skladki_wakacje
+        )
+        + skladki_spoleczne.zdanie_o_dobrowolnych_skladkach_wspolnika(
+            conn, wynik.miesiac, wynik.kod_tytulu_skladek
         ),
         zastrzezenie_skladka_zdrowotna=(
             deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA if liniowiec else ""
@@ -1796,8 +1815,12 @@ def podatek_ryczaltu_zlecen_po_miesiacu(conn: sqlite3.Connection) -> dict[str, D
     podatkiem: 12 % z zleceń i dzieł (wiersz 6 PIT-8AR) i 20 % nierezydentów (wiersz 1). To suma podatku
     pobranego na listach (`place.lista`), czyli ta sama kwota co PIT-8AR, płatność i zaległość: nie stawka
     od sumy przychodu zaokrąglona raz. Oba wpłaca się do 20. dnia następnego miesiąca (art. 42 ust. 1)."""
+    bez_rodzaju = place_lista.okresy_bez_rodzaju(conn)
     sumy = place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn)
     for okres, kwota in place_lista.podatek_nierezydentow_po_miesiacu_wyplaty(conn).items():
+        if okres in bez_rodzaju:
+            # Miesiąc z pozycją bez rodzaju nie ma PIT-8AR wcale: sama część nierezydentów byłaby zaniżeniem.
+            continue
         sumy[okres] = sumy.get(okres, Decimal("0")) + kwota
     return sumy
 
@@ -1807,6 +1830,10 @@ def uwaga_nadplaty_pit4_przy_pit8ar(conn: sqlite3.Connection, okres: str) -> str
     list. Wpłata sprzed poprawki mogła zawierać zryczałtowany podatek z zleceń, którego PIT-4 nie wykazuje,
     a ta sama kwota stoi w PIT-8AR jako nieopłacona. Program niczego nie przeksięgowuje, tylko mówi, jak
     poprawić wpisy. Pusty napis, gdy nadpłaty na PIT-4 nie ma."""
+    if okres in place_lista.okresy_bez_rodzaju(conn):
+        # Zaliczka tego miesiąca nieznana (pozycja bez rodzaju): nadpłaty nie da się policzyć.
+        # Komunikat o tej pozycji mówi, co wpisać.
+        return ""
     nalezne_pit4 = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).get(okres, Decimal("0"))
     wplacono_pit4 = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4, rok=int(okres[:4])
@@ -1852,18 +1879,18 @@ def odbiorca_urzedu_skarbowego(
 def pit_kwartal_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
     """Miesiąc zakończenia, gdy `okres` jest miesiącem 3 kwartału po końcu działalności przy kwartalnych zaliczkach
     PIT (skala albo liniowy). Ryczałt ma własne wpłaty w `uslugi.ryczalt`, więc tu nie wchodzi."""
+    uslugi_kpir.wymagaj_kpir(cfg)
     if _miesiac_na_ryczalcie(conn, okres, cfg.data_rozpoczecia):
         return None
     dzien = podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
     kwartalne = podatki_zaliczki_sposob.sposob_na_dzien(conn, dzien) == podatki_zaliczki_sposob.SPOSOB_KWARTALNE
-    return kwartal_po_zakonczeniu(cfg, okres, kwartalne=kwartalne)
+    return kwartal_po_zakonczeniu(cfg, conn, okres, kwartalne=kwartalne)
 
 
 def zaliczka_kwartalu_po_zakonczeniu(wynik: WynikMiesiaca) -> Decimal:
-    """Zaliczka PIT za kwartał, w którego miesiącu 3 działalność się skończyła. Silnik liczy miesiąc 3 kwartału jako
-    podatek narastająco minus zaliczki należne wcześniej (`deklaracja.wylicz_narastajaco`), a za ten miesiąc po końcu
-    działalności odmawia. `wynik` to więc dane za miesiąc zakończenia: bez przychodu po końcu podatek narastająco
-    do miesiąca 3 jest ten sam, co do miesiąca zakończenia."""
+    """Zaliczka PIT za kwartał, w którego miesiącu 3 działalność się skończyła: podatek narastająco do miesiąca
+    zakończenia minus zaliczki należne wcześniej, jak w `deklaracja.wylicz_miesiac_zaliczki`. `wynik` to dane za
+    miesiąc zakończenia albo za ten miesiąc 3: podatek narastająco i należne wcześniej są w obu takie same."""
     return max(wynik.zaliczka_narastajaco - wynik.zaliczki_nalezne_wczesniej, Decimal("0"))
 
 
@@ -1928,13 +1955,38 @@ def dane_platnosci(
     #: w miejscu pozycji, której za ten miesiąc nie ma. Puste, gdy wyliczenie się udało.
     powod_pit = ""
     powod_skladki = ""
-    koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, okres)
+    try:
+        koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, conn, okres)
+    except KpirError:
+        # Rozjazd daty końca: `dane_zaliczki` niżej odmówi PIT i składce z obiema datami, a VAT liczy się dalej.
+        koniec_dzialalnosci = None
     kwartal_pit = (
         pit_kwartal_po_zakonczeniu(cfg, conn, okres)
         if koniec_dzialalnosci is not None and not sp_cywilna
         else None
     )
-    if koniec_dzialalnosci is not None and kwartal_pit is None and not sp_cywilna:
+    # Ryczałt kwartalny za kwartał zakończenia jest należny w jego miesiącu 3, także po końcu działalności.
+    ryczalt_kwartalu = (
+        koniec_dzialalnosci is not None
+        and not sp_cywilna
+        and _miesiac_na_ryczalcie(conn, okres, cfg.data_rozpoczecia)
+        and kwartal_po_zakonczeniu(
+            cfg, conn, okres, kwartalne=uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres)
+        )
+        is not None
+    )
+    termin_pit = termin_us
+    if ryczalt_kwartalu and koniec_dzialalnosci is not None:
+        kwota_skladka = Decimal("0")
+        powod_skladki = tekst_skladki_po_zakonczeniu(koniec_dzialalnosci, okres)
+        try:
+            kwartalna = uslugi_ryczalt.zaliczka_kwartalna(
+                cfg, conn, rok=rok, kwartal=miesiac // 3, kurs_euro=None
+            )
+            kwota_pit, termin_pit = kwartalna.zaliczka, kwartalna.termin
+        except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
+            powod_pit = str(blad)
+    elif koniec_dzialalnosci is not None and kwartal_pit is None and not sp_cywilna:
         # Po końcu działalności nie ma zaliczki PIT ani składki za ten miesiąc: znane zero, które
         # `_pozycja_kwotowa` pokaże jako „Nie dotyczy”, z tekstem w instrukcji. VAT liczy się dalej.
         kwota_pit = Decimal("0")
@@ -1969,9 +2021,17 @@ def dane_platnosci(
             # `rozliczenie._dane_pit_lub_powod`).
             powod_pit = powod_skladki = str(blad)
 
-    wplacono_pit = wplaty.sumy_po_okresach(
-        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok
-    ).get(okres, Decimal("0"))
+    if ryczalt_kwartalu:
+        # Wpłata kwartalna to jeden wpis na dowolny miesiąc kwartału, więc suma idzie po trzech miesiącach.
+        sumy_ryczaltu = wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU, rok=rok)
+        wplacono_pit = sum(
+            (sumy_ryczaltu.get(f"{rok}-{m:02d}", Decimal("0")) for m in range(miesiac - 2, miesiac + 1)),
+            Decimal("0"),
+        )
+    else:
+        wplacono_pit = wplaty.sumy_po_okresach(
+            conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok
+        ).get(okres, Decimal("0"))
     wplacono_skladka = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok
     ).get(okres, Decimal("0"))
@@ -2045,7 +2105,12 @@ def dane_platnosci(
         instrukcja_vat = powod_vat or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)
 
     kwota_pit_str, wplac_pit_str, do_pit_str, termin_pit_str, status_pit = _pozycja_kwotowa(
-        kwota_pit, wplacono_pit, termin_us
+        kwota_pit, wplacono_pit, termin_pit
+    )
+    rodzaj_pit, nazwa_pit, formularz_pit = (
+        (wplaty.RODZAJ_ZALICZKA_RYCZALTU, "Zaliczka ryczałtu za kwartał (PIT-28)", "PIT-28")
+        if ryczalt_kwartalu
+        else (wplaty.RODZAJ_ZALICZKA_PIT, "PIT-36L", "PIT-36L")
     )
     kwota_skl_str, wplac_skl_str, do_skl_str, termin_skl_str, status_skl = _pozycja_kwotowa(
         kwota_skladka, wplacono_skladka, termin_us
@@ -2060,8 +2125,8 @@ def dane_platnosci(
 
     zobowiazania: tuple[Zobowiazanie, ...] = (
         Zobowiazanie(
-            rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
-            nazwa="PIT-36L",
+            rodzaj=rodzaj_pit,
+            nazwa=nazwa_pit,
             kwota=kwota_pit_str,
             wplacono=wplac_pit_str,
             do_zaplaty=do_pit_str,
@@ -2069,7 +2134,7 @@ def dane_platnosci(
             status=status_pit,
             odbiorca=odbiorca_us,
             nip=nip,
-            symbol_formularza="PIT-36L",
+            symbol_formularza=formularz_pit,
             instrukcja_rachunku=powod_pit or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip),
             kwota_dec=dec_pit[0],
             wplacono_dec=dec_pit[1],
@@ -2119,7 +2184,7 @@ def dane_platnosci(
     # z nazwą brakującej kwoty, a nie cichą sumą reszty.
     naleznosci: list[tuple[str, Decimal | None, Decimal, date]] = []
     if not sp_cywilna:
-        naleznosci.append(("PIT", kwota_pit, wplacono_pit, termin_us))
+        naleznosci.append(("ryczałt" if ryczalt_kwartalu else "PIT", kwota_pit, wplacono_pit, termin_pit))
         naleznosci.append(("składka zdrowotna", kwota_skladka, wplacono_skladka, termin_us))
     naleznosci.append(("VAT", kwota_vat, wplacono_vat, termin_vat))
     nieznane = [nazwa for nazwa, kwota, _wplacono, _termin in naleznosci if kwota is None]
@@ -5308,6 +5373,13 @@ def _sprawdz_malzonka_osobno(osobno: pit36_xml.DochodMalzonkaOsobnoP36) -> None:
             )
 
 
+def _rozni_sie(tekst: str, zapisana: Decimal | None) -> bool:
+    """Pole formularza różni się od zapisanej kwoty. Pusty tekst to bez zmiany, więc się nie różni."""
+    if not tekst:
+        return False
+    return zapisana is None or parsuj_kwote(tekst) != zapisana
+
+
 def _rozliczenie_z_napisow(
     conn: sqlite3.Connection,
     rok: int,
@@ -5330,9 +5402,13 @@ def _rozliczenie_z_napisow(
     dochod_tekst = malzonek_osobno_dochod.strip()
     skladki_tekst = malzonek_osobno_skladki_spoleczne.strip()
     if usun_malzonka_osobno.strip():
-        if dochod_tekst or skladki_tekst:
+        # Okno i strona pokazują zapisane kwoty w polach, więc pole równe zapisanej kwocie nie jest nowym wpisem
+        # i nie odmawia. Zmieniona kwota razem z usunięciem to sprzeczność: zostaje odmowa.
+        dochod_zapisany = None if zapisany_osobno is None else zapisany_osobno.dochod
+        skladki_zapisane = None if zapisany_osobno is None else zapisany_osobno.skladki_spoleczne
+        if _rozni_sie(dochod_tekst, dochod_zapisany) or _rozni_sie(skladki_tekst, skladki_zapisane):
             raise NieprawidloweDaneError(
-                "Dochód małżonka osobno wpisano razem z jego usunięciem. Zostaw jedno.",
+                "Dochód małżonka osobno wpisano razem z jego usunięciem, a kwota różni się od zapisanej. Zostaw jedno.",
                 kod="podatki.pit36_malzonek_osobno_niepelny",
             )
         return stan, None
@@ -5351,6 +5427,44 @@ def _rozliczenie_z_napisow(
     return stan, osobno
 
 
+#: Pola zeznania PIT-36, których dziennik nie bierze: identyfikator (PESEL albo NIP), imię, nazwisko i datę
+#: urodzenia małżonka. Zasada jak w `_DANE_OSOB_W_ULGACH`: dane osób zostają w tabelach, dziennik ma adres i kwoty.
+_DANE_OSOB_W_PIT36 = frozenset(
+    {"malzonek_nip", "malzonek_imie", "malzonek_nazwisko", "malzonek_data_urodzenia"}
+)
+
+
+def _do_dziennika_pit36(pola: dict[str, str]) -> dict[str, str]:
+    """Pola zeznania do dziennika: bez danych osób (zob. `_DANE_OSOB_W_PIT36`). Znacznik `malzonek`
+    (`jest` albo `brak`) mówi, czy małżonek jest wpisany; pusty stan to pusty wpis."""
+    if not pola:
+        return {}
+    bez_osob = {k: v for k, v in pola.items() if k not in _DANE_OSOB_W_PIT36}
+    bez_osob["malzonek"] = "jest" if "malzonek_przychod" in pola else "brak"
+    return bez_osob
+
+
+def _zapisz_dziennik_pit36(
+    conn: sqlite3.Connection, rok: int, przed: dict[str, str], po: dict[str, str]
+) -> None:
+    """Ślad zmiany zeznania PIT-36 za `rok`. Wołane po obu zapisach w tej samej transakcji, więc w dzienniku
+    jest stan cywilny i kwoty małżonka osobno. `malzonek_zmieniony` (`tak`) w `dane_po` znaczy, że małżonek
+    był wpisany przed i po zmianie, a jego dane osobowe (bez wpisu do dziennika) się różnią."""
+    obecny = "malzonek_przychod" in przed and "malzonek_przychod" in po
+    zmieniony = obecny and any(przed.get(k) != po.get(k) for k in _DANE_OSOB_W_PIT36)
+    dane_po = _do_dziennika_pit36(po)
+    if zmieniony:
+        dane_po["malzonek_zmieniony"] = "tak"
+    dziennik.zapisz(
+        conn,
+        operacja="dane_pit36_zapisane",
+        encja="zeznanie_pit36_dane",
+        encja_id=rok,
+        dane_przed=_do_dziennika_pit36(przed) or None,
+        dane_po=dane_po or None,
+    )
+
+
 def zapisz_dane_pit36(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -5362,7 +5476,8 @@ def zapisz_dane_pit36(
     """Wpisuje adres i małżonka do zeznania za `rok` (migracja 0120). Kwoty
     małżonka w groszach, zaliczka pobrana w pełnych złotych; grosze w zaliczce to
     odmowa, bo pozycja wzoru jest w pełnych złotych. Dane są zeznania osoby fizycznej,
-    więc spółka dostaje odmowę przed zapisem (`wymagaj_kpir`)."""
+    więc spółka dostaje odmowę przed zapisem (`wymagaj_kpir`). Ślad w dzienniku pisze
+    `zapisz_dane_pit36_z_napisow`, bo to ono zapisuje też stan cywilny i kwoty osobno."""
     uslugi_kpir.wymagaj_kpir(cfg)
     _sprawdz_dane_pit36(adres, malzonek)
     if malzonek is not None and malzonek.zaliczka_pobrana != malzonek.zaliczka_pobrana.quantize(Decimal("1")):
@@ -5497,8 +5612,10 @@ def zapisz_dane_pit36_z_napisow(
         usun_malzonka_osobno=usun_malzonka_osobno,
     )
     with transakcja(conn):
+        przed = _pola_zapisanych_pit36(conn, rok)
         zapisz_dane_pit36(cfg, conn, rok, adres=adres, malzonek=malzonek)
         pit36_dane.zapisz_rozliczenie(conn, rok, stan_cywilny=stan, malzonek_osobno=osobno)
+        _zapisz_dziennik_pit36(conn, rok, przed, _pola_zapisanych_pit36(conn, rok))
 
 
 def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
@@ -5531,8 +5648,13 @@ def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> st
 
 
 def pola_danych_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> dict[str, str]:
-    """Zapisane dane zeznania za `rok` pod nazwami pól `zapisz_dane_pit36_z_napisow`; bez wiersza pusto."""
+    """Zapisane dane zeznania za `rok` pod nazwami pól `zapisz_dane_pit36_z_napisow`; bez wiersza pusto.
+    Okno i strona otwierają formularz z tych wartości, więc zapis samego adresu nie kasuje małżonka."""
     uslugi_kpir.wymagaj_kpir(cfg)
+    return _pola_zapisanych_pit36(conn, rok)
+
+
+def _pola_zapisanych_pit36(conn: sqlite3.Connection, rok: int) -> dict[str, str]:
     if conn.execute("SELECT 1 FROM zeznanie_pit36_dane WHERE rok = ?", (rok,)).fetchone() is None:
         return {}
     dane = pit36_dane.wczytaj(conn, rok)

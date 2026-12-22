@@ -54,7 +54,8 @@ def _dane_platnika_jdg(podmiot_web: Path) -> None:
         tekst, ile = re.subn(rf'(?m)^{pole} = "[^"]*"', f'{pole} = "{wartosc}"', tekst)
         assert ile == 1, pole
     assert "[zus]" not in tekst
-    tekst += f'\n[zus]\nrachunek_skladkowy = "{_RACHUNEK_ZUS}"\n'
+    # II.p6 RCA płatnika JDG z `[zus]` (poradnik ZUS DRA): bez nazwy skróconej program odmawia.
+    tekst += f'\n[zus]\nnazwa_skrocona_platnika = "Testowa JDG"\nrachunek_skladkowy = "{_RACHUNEK_ZUS}"\n'
     podmiot_web.write_bytes(tekst.encode("utf-8"))
 
 
@@ -233,11 +234,11 @@ def test_wplata_w_terminie_daje_kol15_w_miesiacu_naleznosci_raz_na_token(
 
 
 @pokrywa_mutacje("zaplac_skladki_platnika")
-def test_wplata_tym_samym_tokenem_z_inna_kwota_to_odmowa_a_nie_wynik_pierwszej(
+def test_wplata_tym_samym_tokenem_z_inna_kwota_to_druga_wplata_a_nie_wynik_pierwszej(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):
-    """Ta sama wpłata (ten sam token i dane) to powtórka. Tym samym tokenem z INNĄ kwotą to odmowa: wynik
-    pierwszej wpłaty nie odpowiada nowym danym. Po udanej wpłacie nie ma przeładowania: formularz dostaje nowy token."""
+    """Ta sama wpłata (ten sam token i dane) to powtórka. Tym samym tokenem z INNĄ kwotą to nowa wpłata, bo klucz
+    operacji obejmuje dane formularza. Po udanej wpłacie nie ma przeładowania strony."""
     _przygotuj(ustawienia, baza_ksiegowa)
     pola = {"okres": OKRES, "data_wplaty": "2027-01-20", "kwota_wplaty": "4876,67"}
 
@@ -248,8 +249,9 @@ def test_wplata_tym_samym_tokenem_z_inna_kwota_to_odmowa_a_nie_wynik_pierwszej(
 
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
-    assert "innymi danymi" in inna.text
-    assert _liczba_wplat_platnika(baza_ksiegowa) == 1
+    assert inna.status_code == 200, inna.text
+    assert "nic nie zapisano drugi raz" not in inna.text
+    assert _liczba_wplat_platnika(baza_ksiegowa) == 2
 
 
 @pokrywa_mutacje("zaplac_skladki_platnika_z_bajtow")
@@ -300,7 +302,8 @@ def test_nkup_w_jdg_to_odmowa_bez_wpisu(klient, csrf_sesji, ustawienia, baza_ksi
 
 def test_kod_qr_skladek_platnika_to_png_i_wpis_dziennika(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Kwota, rachunek i rodzaj z wpisu dziennika, nie tylko sygnatura PNG. IX.02 DRA 2026-12 dla JDG
-    to 4876,67 zł (2359,30 właściciel + 2517,37 pracownica, `test_zus_kedu_platnika.py`), na rachunek
+    to 4876,67 zł (2359,30 właściciel + 2517,37 pracownica, `test_zus_kedu_platnika.py`), ale należność z DRA
+    to 4444,13 zł: miesięczna zdrowotna właściciela (432,54 zł) płacona jest osobną pozycją (735c3eadc). Rachunek
     składkowy z `[zus]`. PNG, który dostał użytkownik, ma sha256 zapisany w tym samym wpisie."""
     _przygotuj(ustawienia, baza_ksiegowa)
     przed = liczba_dziennika(baza_ksiegowa, "qr_przelew_zapisany")
@@ -315,7 +318,7 @@ def test_kod_qr_skladek_platnika_to_png_i_wpis_dziennika(klient, csrf_sesji, ust
         baza_ksiegowa.execute("SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'qr_przelew_zapisany'").fetchone()[0]
     )
     assert dane_po["rodzaj"] == "skladki_zus_platnika"
-    assert Decimal(dane_po["kwota"]) == Decimal("4876.67")
+    assert Decimal(dane_po["kwota"]) == Decimal("4444.13")
     assert dane_po["rachunek"] == _RACHUNEK_ZUS
     assert "DRA 26M12" in dane_po["tytul"]
     assert dane_po["sha256"] == hashlib.sha256(odp.content).hexdigest()
@@ -610,6 +613,9 @@ def test_wniosek_bez_wpisu_cofa_sie_z_strony_zerujac_wyrownanie_na_311(
             okres_do_tekst="2026-11-10",
             data_porodu_tekst="2025-11-20",
             wniosek_30a_data_tekst="2025-11-25",
+            # Przy 21 osobach zasiłek 311 wypłaca płatnik, a V.02 wymaga decyzji o wynagrodzeniu. Konfiguracja tej
+            # sceny jej nie ma, więc decyzja idzie z zasiłku (program nie zgaduje).
+            pobiera_wynagrodzenie=True,
         ),
     )
     baza_ksiegowa.commit()
@@ -819,7 +825,7 @@ def test_wplata_przy_zamknietym_miesiacu_komunikat_w_odpowiedzi_bez_przeladowani
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):
     """Miesiąc należności 2026-11 zamknięty: wpłata wchodzi do rejestru, a kol. 15 trzeba ująć ręcznie. Komunikat
-    wraca w odpowiedzi bez HX-Refresh (przeładowanie zgubiłoby go), a formularz dostaje nowy token przez `tok-wplata-platnika`."""
+    wraca w odpowiedzi bez HX-Refresh (przeładowanie zgubiłoby go)."""
     _przygotuj(ustawienia, baza_ksiegowa)
     kpir_zamkniecie.zamknij_miesiac(baza_ksiegowa, "2026-11")
     baza_ksiegowa.commit()
@@ -840,8 +846,6 @@ def test_wplata_przy_zamknietym_miesiacu_komunikat_w_odpowiedzi_bez_przeladowani
     assert "miesiąc 2026-11 jest zamknięty, wpis trzeba ująć ręcznie" in tekst_strony(odp)
     assert _liczba_wplat_platnika(baza_ksiegowa) == 1
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == kpir_przed
-    nowy = re.search(r'id="tok-wplata-platnika" name="token_operacji" value="([A-Za-z0-9_-]+)"', odp.text)
-    assert nowy is not None and nowy.group(1) != TOKEN_2
 
 
 @pokrywa_mutacje("zaplac_skladki_platnika")
@@ -849,7 +853,7 @@ def test_odmowa_wplaty_zwalnia_token_a_poprawiony_formularz_zapisuje_sie_tym_sam
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):
     """Kwota 0,00 to odmowa przed zapisem: token wraca do puli, więc poprawiony formularz wysłany tym samym tokenem
-    się zapisuje. Bez zwolnienia odmowa zostałaby przy tokenie i poprawka dostałaby odmowę "innymi danymi"."""
+    się zapisuje. Bez zwolnienia poprawka dostałaby blokadę zmienionych danych (409)."""
     _przygotuj(ustawienia, baza_ksiegowa)
     pola = {"okres": OKRES, "data_wplaty": "2027-01-20"}
 
@@ -860,7 +864,6 @@ def test_odmowa_wplaty_zwalnia_token_a_poprawiony_formularz_zapisuje_sie_tym_sam
 
     poprawka = _post(klient, csrf_sesji, "/dra-rca-platnika/wplata", token=TOKEN_2, kwota_wplaty="4876,67", **pola)
     assert poprawka.status_code == 200, poprawka.text
-    assert "innymi danymi" not in poprawka.text
     assert "zapisana" in tekst_strony(poprawka)
     assert _liczba_wplat_platnika(baza_ksiegowa) == 1
 

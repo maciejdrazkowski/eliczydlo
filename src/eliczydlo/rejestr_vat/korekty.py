@@ -1,9 +1,9 @@
 """Odliczenia i korekty liczone z reguł ustawy o VAT, a nie z kwoty podanej przez człowieka.
 
 Moduł nie czyta i nie pisze do bazy. Funkcje biorą dane zdarzenia i zwracają
-proporcję, okres albo termin. Udział z pojazdu (art. 86a) liczy `uslugi.korekty_vat`,
-bo tam jest jedyna ścieżka zapisu. Brak danych wymaganych przez przepis to wyjątek,
-nie wartość domyślna."""
+kwotę, proporcję, okres albo termin. Udział z pojazdu (art. 86a) i zapis pojazdu do rejestru
+robi `uslugi.korekty_vat.wejscie_pojazdu`, jedna droga dla CLI, okna i strony.
+Brak danych wymaganych przez przepis to wyjątek, nie wartość domyślna."""
 
 from __future__ import annotations
 

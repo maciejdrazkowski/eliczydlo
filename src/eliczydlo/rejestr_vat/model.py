@@ -26,6 +26,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import metoda_kasowa_dotyczy, nabywca_sprawdzany_w_wykazie, przelicz_na_pln
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
+from eliczydlo.oss.sprzedaz import rejestracja_na
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy
 from eliczydlo.podatki.momenty import (
@@ -161,6 +162,12 @@ def gtu_i_tp_faktury(
     return gtu_wynik, tp_wynik
 
 
+def gtu_i_tp_wiersza(wiersz: sqlite3.Row) -> tuple[frozenset[str], bool]:
+    """GTU i TP zapisane na wierszu rejestru VAT sprzedaży (flagi `gtu_NN` i `tp`). Podaje je `gtu_i_tp_faktury` jako
+    `gtu`/`tp` przy przeliczeniu wiersza: faktura sprzed migracji 0316 nie ma ich zapisanych, a wiersz ma."""
+    return frozenset(pole[len("gtu_") :] for pole in _GTU_POLA if wiersz[pole]), bool(wiersz["tp"])
+
+
 def zapisz_gtu_i_tp(conn: sqlite3.Connection, faktura_sprzedazy_id: int, gtu: frozenset[str], tp: bool) -> None:
     """Zapis oznaczeń przy fakturze, której ich brakuje. Zapisane wcześniej zostają (COALESCE).
 
@@ -179,6 +186,63 @@ def _zaokr(wartosc: Decimal) -> Decimal:
     return wartosc.quantize(_GROSZ, rounding=ROUND_HALF_UP)
 
 
+#: Sprzedaż WSTO/TBE w kraju konsumenta w procedurze OSS (dział XII rozdział 6a ustawy o VAT) nie wchodzi
+#: do K_11: § 10 ust. 1 pkt 3 rozporządzenia MF z 19.12.2019 (DU 2019 poz. 1988) w brzmieniu DU 2021 poz. 2382
+#: wyłącza czynności objęte procedurami szczególnymi z rozdziału 6a. Taką pozycję poznaje się po stawce państwa
+#: konsumenta, którą `oss.sprzedaz.sprawdz_sprzedaz` wymaga tylko przy sprzedaży w tej procedurze.
+#: „W procedurze" to też dzień sprzedaży w rejestracji OSS (`oss.sprzedaz.rejestracja_na`), nie sam rodzaj
+#: i stawka: sprzedaż przed rejestracją, po zakończeniu albo bez niej idzie do K_11 jak `np I`.
+_RODZAJE_OSS_WSTO_TBE = ("wsto", "tbe")
+
+
+def _dzien_sprzedazy(data_sprzedazy: str | None, data_wystawienia: str | None) -> date | None:
+    dzien = data_sprzedazy or data_wystawienia
+    return None if dzien is None else date.fromisoformat(dzien)
+
+
+def _w_rejestracji_oss(conn: sqlite3.Connection, data_sprzedazy: str | None, data_wystawienia: str | None) -> bool:
+    """Czy dzień sprzedaży leży w rejestracji OSS. Bez żadnej daty nie ma czego sprawdzić: brak daty
+    wystawienia odmawia niżej, przy okresie obowiązku."""
+    dzien = _dzien_sprzedazy(data_sprzedazy, data_wystawienia)
+    return dzien is not None and rejestracja_na(conn, dzien) is not None
+
+
+def _w_procedurze_oss(pozycja: sqlite3.Row, w_rejestracji: bool) -> bool:
+    return (
+        w_rejestracji
+        and pozycja["oss_rodzaj"] in _RODZAJE_OSS_WSTO_TBE
+        and pozycja["oss_stawka_panstwa"] is not None
+    )
+
+
+def czy_oss_procedura(
+    conn: sqlite3.Connection,
+    data_sprzedazy: str | None,
+    data_wystawienia: str | None,
+    pozycje: list[sqlite3.Row],
+) -> bool:
+    """Czy cała faktura idzie w procedurze OSS: każda pozycja WSTO/TBE ze stawką państwa i dzień sprzedaży w okresie
+    rejestracji (`rejestracja_na`). Flaga `oss_procedura` wiersza i VIU-DO opierają się na tej regule, więc zmiana dat
+    rejestracji zmienia jej wynik i wiersze trzeba przeliczyć (`uslugi.oss.przelicz_wiersze`)."""
+    w_rejestracji = _w_rejestracji_oss(conn, data_sprzedazy, data_wystawienia)
+    return bool(pozycje) and all(_w_procedurze_oss(p, w_rejestracji) for p in pozycje)
+
+
+def netto_oss_w_procedurze_pln(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Netto w złotych sprzedaży w procedurze OSS, której wiersz rejestru VAT leży w roku `rok` (obrót art. 90).
+    Czyta `oss_netto` z wiersza, zapisane przy zasileniu razem z wyjęciem z K: ta sama kwota nie liczy się drugi raz."""
+    return sum(
+        (
+            _dec(wiersz[0])
+            for wiersz in conn.execute(
+                "SELECT oss_netto FROM rejestr_vat_sprzedaz WHERE okres >= ? AND okres <= ?",
+                (f"{rok:04d}-01", f"{rok:04d}-12"),
+            ).fetchall()
+        ),
+        Decimal("0"),
+    )
+
+
 def zasilanie_sprzedaz(
     conn: sqlite3.Connection,
     faktura_sprzedazy_id: int,
@@ -186,7 +250,40 @@ def zasilanie_sprzedaz(
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
 ) -> int:
-    """Zasila `rejestr_vat_sprzedaz` z jednej faktury sprzedaży.
+    """Zasila `rejestr_vat_sprzedaz` z jednej faktury sprzedaży: zapisuje wiersz z `wynik_zasilenia_sprzedaz`.
+
+    Idempotentne: ponowne wywołanie dla tej samej faktury zwraca id już istniejącego wiersza, nie tworzy duplikatu
+    (UNIQUE na faktura_sprzedazy_id). Sprawdzenie idempotencji, odczyt faktury i zapis są w JEDNEJ transakcji."""
+    with transakcja(conn):
+        conn.row_factory = sqlite3.Row
+        istniejacy = conn.execute(
+            "SELECT id FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
+            (faktura_sprzedazy_id,),
+        ).fetchone()
+        if istniejacy is not None:
+            return istniejacy["id"]
+        wartosci = wynik_zasilenia_sprzedaz(conn, faktura_sprzedazy_id, gtu=gtu, tp=tp)
+        cur = conn.execute(
+            f"INSERT INTO rejestr_vat_sprzedaz ({', '.join(wartosci)}) VALUES ({', '.join('?' for _ in wartosci)})",
+            tuple(wartosci.values()),
+        )
+        from eliczydlo.core.db import wymagany_lastrowid
+
+        nowy_id = wymagany_lastrowid(cur)
+    return nowy_id
+
+
+def wynik_zasilenia_sprzedaz(
+    conn: sqlite3.Connection,
+    faktura_sprzedazy_id: int,
+    *,
+    gtu: frozenset[str] = frozenset(),
+    tp: bool = False,
+) -> dict[str, object]:
+    """Wiersz rejestru VAT sprzedaży, który zasilenie zapisze dla faktury: kolumna -> wartość, w kolejności INSERT.
+
+    Nic nie zapisuje i nie sprawdza, czy wiersz już jest. Przeliczenie wierszy porównuje nim zapisany stan, a zasilenie
+    zapisuje ten sam wynik, więc oba widzą te same kwoty.
 
     Faktura do paragonu (`faktura_do_paragonu`) idzie jako TypDokumentu FP: sprzedaż
     jest już w raporcie kasy (RO), więc `jpk` nie dolicza jej do sum deklaracji. Nabywca
@@ -201,23 +298,9 @@ def zasilanie_sprzedaz(
     jako USŁUGA zwykle nie ma żadnego GTU, GTU_10 dotyczy DOSTAWY
     budynków/budowli/gruntów, nie usługi budowlanej, patrz README modułu).
 
-    Idempotentne: ponowne wywołanie dla tej samej faktury zwraca id już
-    istniejącego wiersza, nie tworzy duplikatu (UNIQUE na
-    faktura_sprzedazy_id — analogicznie do idempotencji `ksef pull`).
-
-    Sprawdzenie idempotencji, odczyt faktury z pozycjami i zapis wiersza
-    są w JEDNEJ transakcji. Sprawdzenie przed `BEGIN IMMEDIATE` niczego
-    nie gwarantowało: dwóch równoległych pisarzy mogło je przejść
-    jednocześnie i o duplikat rozbiłby się dopiero UNIQUE."""
+    Odczyt faktury z pozycjami odbywa się w transakcji zapisu, tej samej co zasilenie."""
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
-        istniejacy = conn.execute(
-            "SELECT id FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
-            (faktura_sprzedazy_id,),
-        ).fetchone()
-        if istniejacy is not None:
-            return istniejacy["id"]
-
         faktura = conn.execute(
             "SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_sprzedazy_id,)
         ).fetchone()
@@ -231,10 +314,15 @@ def zasilanie_sprzedaz(
             )
 
         pozycje = conn.execute(
-            "SELECT stawka_vat, wartosc_netto, kwota_vat, stan_przed "
+            "SELECT stawka_vat, wartosc_netto, kwota_vat, stan_przed, oss_rodzaj, oss_stawka_panstwa "
             "FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? ORDER BY lp",
             (faktura_sprzedazy_id,),
         ).fetchall()
+        # Flagi wiersza: `oss_procedura` gdy cała sprzedaż idzie w procedurze OSS (wiersz bez kwot K jest poza JPK),
+        # `wsto_ee` gdy WSTO/TBE zostaje w ewidencji po polskiej stawce (oznaczenie procedury, § 10 ust. 4 pkt 2a).
+        w_rejestracji = _w_rejestracji_oss(conn, faktura["data_sprzedazy"], faktura["data_wystawienia"])
+        oss_procedura = czy_oss_procedura(conn, faktura["data_sprzedazy"], faktura["data_wystawienia"], pozycje)
+        wsto_ee = any(p["oss_rodzaj"] in _RODZAJE_OSS_WSTO_TBE and p["oss_stawka_panstwa"] is None for p in pozycje)
 
         # Rodzaj dokumentu, który niesie kwoty: dla korekty (seria FK) rodzaj korygowanej faktury.
         rodzaj = faktura["seria"]
@@ -260,6 +348,8 @@ def zasilanie_sprzedaz(
             # (`faktury.model.podsumuj_pozycje`), więc rejestr i dokument w KSeF
             # nie mogą się rozjechać. Faktura podstawowa nie ma takich wierszy.
             for p in pozycje:
+                if _w_procedurze_oss(p, w_rejestracji):
+                    continue
                 znak = Decimal("-1") if p["stan_przed"] else Decimal("1")
                 netto, vat = sumy.get(p["stawka_vat"], (Decimal("0"), Decimal("0")))
                 sumy[p["stawka_vat"]] = (
@@ -304,6 +394,18 @@ def zasilanie_sprzedaz(
         wartosci_kolumn: dict[str, str] = {
             kol: str(wartosc) for kol, wartosc in wartosci_kolumn_dec.items()
         }
+
+        # Netto OSS wyjęte z K_xx: ta sama reguła co pominięcie pozycji w `sumy`, w złotych po kursie faktury jak K.
+        # Zapisane na wierszu, żeby uzgodnienie i proporcja art. 90 czytały je z wiersza, a nie z dat rejestracji.
+        # Korekta niesie różnicę (`stan_przed` ze znakiem minus). ZAL i ROZ niesie kwoty z dokumentu, więc nic z nich
+        # nie jest wyjęte z K i ich `oss_netto` jest zerem.
+        oss_netto_wyjete = Decimal("0")
+        if rodzaj not in ("ZAL", "ROZ"):
+            for pozycja in pozycje:
+                if _w_procedurze_oss(pozycja, w_rejestracji):
+                    znak = Decimal("-1") if pozycja["stan_przed"] else Decimal("1")
+                    oss_netto_wyjete += znak * _dec(pozycja["wartosc_netto"])
+        oss_netto = _zaokr(oss_netto_wyjete) if kurs is None else przelicz_na_pln(oss_netto_wyjete, kurs)
 
         # Okres deklaracji wyznacza MOMENT POWSTANIA OBOWIĄZKU
         # PODATKOWEGO, a ten przy usługach budowlanych na rzecz
@@ -380,7 +482,8 @@ def zasilanie_sprzedaz(
         kolumny = [
             "okres", "faktura_sprzedazy_id", "nr_kontrahenta", "nazwa_kontrahenta",
             "dowod_sprzedazy", "data_wystawienia", "data_sprzedazy", "nr_ksef", "off",
-            "typ_dokumentu", "tp", "kasowa", "nabywca_czynny",
+            "typ_dokumentu", "tp", "kasowa", "nabywca_czynny", "oss_procedura", "wsto_ee",
+            "oss_netto",
             *_GTU_POLA,
             *wartosci_kolumn.keys(),
         ]
@@ -398,24 +501,19 @@ def zasilanie_sprzedaz(
             1 if tp else 0,
             1 if kasowa else 0,
             nabywca_czynny,
+            1 if oss_procedura else 0,
+            1 if wsto_ee else 0,
+            str(oss_netto),
             *[gtu_wartosci[pole] for pole in _GTU_POLA],
             *wartosci_kolumn.values(),
         ]
-        znaki_zapytania = ", ".join("?" for _ in wartosci)
-        cur = conn.execute(
-            f"INSERT INTO rejestr_vat_sprzedaz ({', '.join(kolumny)}) VALUES ({znaki_zapytania})",
-            wartosci,
-        )
-        from eliczydlo.core.db import wymagany_lastrowid
-
-        nowy_id = wymagany_lastrowid(cur)
-    return nowy_id
+        return dict(zip(kolumny, wartosci))
 
 
 def okres_zamkniety_jpk(conn: sqlite3.Connection, okres: str) -> bool:
     """Czy JPK za `okres` (albo za późniejszy, który go niesie) jest już złożony albo wysłany bez znanego
     wyniku. Taki okres nie przyjmie zmiany wiersza, bo urząd ma albo może mieć ten plik."""
-    return jpk_zlozony_od(conn, okres) or _wysylka_w_drodze_od(conn, okres)
+    return powod_zamkniecia_okresu(conn, okres) is not None
 
 
 def okres_wiersza_zamkniety_jpk(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> str | None:
@@ -630,11 +728,117 @@ def kurs_vat_zakupu(faktura: dict[str, str | None]) -> Decimal:
     return _kurs_z_tekstu(str(faktura["kurs_vat"]))
 
 
+@dataclass(frozen=True)
+class StanRR:
+    """Wartości faktury VAT RR obowiązujące po korektach: netto, zwrot (VAT) i brutto."""
+
+    netto: Decimal
+    zwrot: Decimal
+    brutto: Decimal
+
+
+def stan_biezacy_rr(conn: sqlite3.Connection, faktura_rr_id: int) -> StanRR:
+    """Stan bieżący faktury RR. Faktura pierwotna nie zmienia się po korekcie (wydruk pokazuje wystawienie),
+    więc wartości po korektach są w ostatniej korekcie (najwyższe id z `korygowana_id`). Bez korekty to sama
+    faktura. Zapłata, kolejna korekta, cofnięcie zapłaty, lista, JPK i VAT nieodliczony biorą stąd, a nie z
+    wiersza `faktura_zakupu`, który powstał przy wystawieniu."""
+    netto, zwrot, brutto = conn.execute(
+        "SELECT wartosc_netto, kwota_zwrotu, wartosc_brutto FROM faktura_rr "
+        "WHERE id = COALESCE((SELECT MAX(id) FROM faktura_rr WHERE korygowana_id = ?), ?)",
+        (faktura_rr_id, faktura_rr_id),
+    ).fetchone()
+    return StanRR(netto=Decimal(str(netto)), zwrot=Decimal(str(zwrot)), brutto=Decimal(str(brutto)))
+
+
+def _stan_biezacy_rr_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> StanRR | None:
+    """Stan bieżący faktury VAT RR (po wszystkich korektach), gdy `faktura_zakupu_id` jest jej wystawieniem; `None`
+    dla zwykłej faktury zakupu."""
+    wiersz = conn.execute(
+        "SELECT id FROM faktura_rr WHERE faktura_zakupu_wystawienia_id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    return None if wiersz is None else stan_biezacy_rr(conn, int(wiersz[0]))
+
+
+def stan_rr_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> StanRR | None:
+    """Wiersz `faktura_zakupu` faktury VAT RR, gdy `faktura_zakupu_id` jest jej wystawieniem; `None` dla zwykłej
+    faktury zakupu.
+
+    Lista zakupów, CSV, JPK i VAT w zwolnieniu czytają ten stan. Różnicę korekty po zapłacie z odliczeniem niesie
+    dopiero wiersz VATRRK, który powstaje przy `rozlicz_korekte` (zwrot albo dopłata w okresie przepływu, art. 116
+    ust. 6a pkt 1 i ust. 6b ustawy o VAT). Dlatego przy zapłacie z odliczeniem wiersz wystawienia odejmuje różnicę
+    każdej korekty po zapłacie, nierozliczonej też, bo jej zwrot jeszcze nie zmniejszył odliczenia. Suma wiersza i
+    VATRRK daje stan bieżący dopiero po rozliczeniu. Korekta przed zapłatą nie jest po zapłacie, więc wchodzi do wiersza wystawienia.
+    Korekta po zapłacie, która nie zmienia kwoty zwrotu, nie ma wiersza VATRRK i nic do rozliczenia, więc nie jest
+    odejmowana: jej różnica zostaje w wierszu wystawienia.
+
+    Bez prawa do odliczenia zwrot idzie w KPiR od razu, więc wiersz wystawienia niesie stan bieżący. Wyjątkiem jest
+    dopłata, która po rozliczeniu daje odliczenie: ma własny wiersz VATRRK (`rozliczenie_zakup_id`), więc tylko jej
+    różnica jest odejmowana."""
+    wiersz = conn.execute(
+        "SELECT id, ma_prawo_odliczenia FROM faktura_rr WHERE faktura_zakupu_wystawienia_id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if wiersz is None:
+        return None
+    rr_id = int(wiersz[0])
+    z_odliczeniem = wiersz[1] == 1
+    biezacy = stan_biezacy_rr(conn, rr_id)
+    netto, zwrot = biezacy.netto, biezacy.zwrot
+    for netto_po, netto_przed, zwrot_po, zwrot_przed, rozliczenie_zakup_id in conn.execute(
+        "SELECT wartosc_netto, wartosc_netto_przed, kwota_zwrotu, kwota_zwrotu_przed, rozliczenie_zakup_id "
+        "FROM faktura_rr WHERE korygowana_id = ? AND rodzaj = 'korekta' AND po_zaplacie = 1",
+        (rr_id,),
+    ).fetchall():
+        if not z_odliczeniem and rozliczenie_zakup_id is None:
+            continue
+        zmiana_zwrotu = Decimal(str(zwrot_po)) - Decimal(str(zwrot_przed))
+        if zmiana_zwrotu == 0:
+            continue
+        netto -= Decimal(str(netto_po)) - Decimal(str(netto_przed))
+        zwrot -= zmiana_zwrotu
+    return StanRR(netto=netto, zwrot=zwrot, brutto=netto + zwrot)
+
+
+def kwoty_nalezne_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[Decimal, Decimal, Decimal]:
+    """(netto, VAT, brutto), które faktura zakupu ma należeć po wszystkich korektach. To czytają bank, prognoza
+    gotówki, próg kontrahentów i próg MPP. Faktura VAT RR daje stan bieżący (ostatnia korekta, także ta bez
+    przepływu), a zwykła faktura zapisane kwoty. Wiersz `faktura_zakupu` RR jest z wystawienia i nie nadaje się do tego."""
+    stan = _stan_biezacy_rr_zakupu(conn, faktura_zakupu_id)
+    if stan is not None:
+        return stan.netto, stan.zwrot, stan.brutto
+    wiersz = conn.execute(
+        "SELECT netto, vat, brutto FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise VatJpkError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="rejestr_vat.faktura_nieznana")
+    return Decimal(str(wiersz[0])), Decimal(str(wiersz[1])), Decimal(str(wiersz[2]))
+
+
+def brutto_nalezne_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
+    """Brutto należne faktury zakupu po korektach, patrz `kwoty_nalezne_zakupu`."""
+    return kwoty_nalezne_zakupu(conn, faktura_zakupu_id)[2]
+
+
+def kwota_wiersza_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
+    """Brutto, które bank i prognoza gotówki czytają jako należność faktury zakupu.
+
+    Wiersz wystawienia faktury VAT RR daje kwotę z chwili zapłaty (`stan_rr_zakupu`): różnice korekt po zapłacie
+    wchodzą do sumy dopiero przez wiersz VATRRK po rozliczeniu, więc nie liczą się dwa razy. Przelew z wyciągu jest
+    płatnością sprzed korekty, więc dopasowanie idzie po tej kwocie. Pozostałe faktury: brutto po korektach."""
+    stan = stan_rr_zakupu(conn, faktura_zakupu_id)
+    if stan is not None:
+        return stan.brutto
+    return brutto_nalezne_zakupu(conn, faktura_zakupu_id)
+
+
 def kwoty_zakupu_pln(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[Decimal, Decimal]:
     """(netto, VAT) faktury zakupu w złotych dla rejestru VAT i dla VAT nieodliczonego w KPiR.
 
     PLN bez przeliczenia. Waluta obca: oba kwoty po kursie VAT (`kurs_vat_zakupu`), także
-    netto, bo art. 31a dotyczy podstawy i podatku. Brak kursu to odmowa przed każdym zapisem."""
+    netto, bo art. 31a dotyczy podstawy i podatku. Brak kursu to odmowa przed każdym zapisem.
+    Faktura VAT RR (zawsze w PLN) daje stan bieżący po korektach."""
+    stan = _stan_biezacy_rr_zakupu(conn, faktura_zakupu_id)
+    if stan is not None:
+        return stan.netto, stan.zwrot
     kursor = conn.execute(
         f"SELECT {', '.join(_KOLUMNY_KURSU_VAT)} FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
@@ -654,14 +858,20 @@ def netto_i_vat_zakupu_pln(conn: sqlite3.Connection, faktura_zakupu_id: int) -> 
     """(netto, VAT) faktury zakupu w złotych dla wartości środka trwałego i progów (art. 22g ust. 3
     PIT, art. 91 ust. 7a ustawy o VAT). Netto idzie po kursie PIT (`netto_pln`), VAT po kursie VAT
     (`kwoty_zakupu_pln`), tak jak koszt KPiR i rejestr. Faktura KSeF w PLN bez przeliczenia.
-    Import usług spoza KSeF: netto i podatek importu już w złotych. Brak kursu PIT to odmowa."""
+    Import usług spoza KSeF: netto i podatek importu już w złotych, a polski VAT sprzedawcy dolicza się do netto,
+    gdy wybrano go do kosztów. Brak kursu PIT to odmowa.
+    Faktura VAT RR (`poza_ksef` bez podatku importu) daje stan bieżący po korektach: netto i zwrot."""
+    stan = _stan_biezacy_rr_zakupu(conn, faktura_zakupu_id)
+    if stan is not None:
+        return stan.netto, stan.zwrot
     wiersz = conn.execute(
-        "SELECT zrodlo, waluta, netto, vat, netto_pln, podatek_import_pln FROM faktura_zakupu WHERE id = ?",
+        "SELECT zrodlo, waluta, netto, vat, netto_pln, podatek_import_pln, vat_obcy_pln, vat_obcy_do_kosztow "
+        "FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None:
         raise VatJpkError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="rejestr_vat.faktura_nieznana")
-    zrodlo, waluta, netto, vat, netto_pln, podatek_importu = wiersz
+    zrodlo, waluta, netto, vat, netto_pln, podatek_importu, vat_obcy, vat_obcy_do_kosztow = wiersz
     if zrodlo == "poza_ksef":
         if netto_pln is None:
             raise VatJpkError(
@@ -669,7 +879,12 @@ def netto_i_vat_zakupu_pln(conn: sqlite3.Connection, faktura_zakupu_id: int) -> 
                 kod="kpir.brak_kursu_nbp",
             )
         podatek = Decimal(str(podatek_importu)) if podatek_importu is not None else Decimal("0")
-        return Decimal(str(netto_pln)), podatek
+        netto_zakupu = Decimal(str(netto_pln))
+        if vat_obcy_do_kosztow:
+            # Polski VAT sprzedawcy wybrany do kosztów jest częścią kwoty należnej zbywcy, czyli ceny nabycia
+            # (art. 22g ust. 3 PIT), tak jak w koszcie KPiR (`kpir.model`).
+            netto_zakupu += Decimal(str(vat_obcy))
+        return netto_zakupu, podatek
     if waluta == "PLN":
         return Decimal(str(netto)), Decimal(str(vat))
     if netto_pln is None:
@@ -727,10 +942,10 @@ def _odmow_przy_sprzecznym_wierszu(
         f"{'tak' if srodek_trwaly else 'nie'}, źródło {podstawa_czesciowego or 'brak'}.{uwaga_o_kwotach} "
         "Program nie nadpisuje wiersza rejestru, więc nie zapisuje ani dekretu, ani wiersza. Gdy chcesz zostawić "
         "wiersz, podaj prawo, proporcję, środek trwały i źródło jak w wierszu. Wiersz bez źródła (sprzed "
-        "migracji 0407) dostaje je przez `uzupelnij_podstawe_czesciowego`. Zmiana prawa albo kwot wymaga storna "
-        "(`ksiegi dekret storno`) i ponownego zadekretowania: wiersz zmieni się wtedy sam, o ile nie ma wpisu KPiR, "
-        "środka trwałego, korekty przeznaczenia, wiersza pojazdu ani złożonego JPK albo nierozstrzygniętej wysyłki "
-        "za okres wiersza.",
+        "migracji 0407) dostaje je poleceniem `korekty-vat zrodlo uzupelnij --faktura-zakup NR --podstawa ŹRÓDŁO`. "
+        "Zmiana prawa albo kwot wymaga storna (`ksiegi dekret storno`) i ponownego zadekretowania: wiersz zmieni się "
+        "wtedy sam, o ile nie ma wpisu KPiR, środka trwałego, korekty przeznaczenia, wiersza pojazdu ani złożonego "
+        "JPK albo nierozstrzygniętej wysyłki za okres wiersza.",
         kod="rejestr_vat.sprzeczny_wiersz",
     )
 
@@ -836,7 +1051,7 @@ def _koniec_kwartalu(okres: str) -> str:
     return f"{rok}-{miesiac + (-miesiac) % 3:02d}"
 
 
-def _wysylka_w_drodze_od(conn: sqlite3.Connection, okres: str) -> bool:
+def wysylka_w_drodze_od(conn: sqlite3.Connection, okres: str) -> bool:
     """Czy wysyłka na bramkę produkcyjną, której wynik nie jest znany, może już być w urzędzie z tym
     wierszem. Próba bez `zakonczono_ts` znaczy „wyszliśmy i nie wiemy, co się stało” (migracje 0015 i
     0057), więc liczy się tak samo jak złożony plik: ta sama reguła okresów."""
@@ -855,6 +1070,16 @@ def _wysylka_w_drodze_od(conn: sqlite3.Connection, okres: str) -> bool:
     return v7k is not None
 
 
+def powod_zamkniecia_okresu(conn: sqlite3.Connection, okres: str) -> str | None:
+    """Dlaczego wiersz za `okres` nie przelicza się sam: złożono JPK, który go niesie, albo wysyłka JPK nie ma wyniku.
+    `None`, gdy okres jest otwarty."""
+    if jpk_zlozony_od(conn, okres):
+        return f"za okres {okres} (albo jego kwartał) złożono już JPK"
+    if wysylka_w_drodze_od(conn, okres):
+        return f"za okres {okres} (albo jego kwartał) wysyłka JPK na bramkę produkcyjną nie ma wyniku"
+    return None
+
+
 def _odmow_jesli_wiersz_zamkniety(conn: sqlite3.Connection, faktura: sqlite3.Row, okres: str) -> None:
     """Wiersz, którego nie wolno poprawić po stornie: JPK już poszedł albo jego wysyłka nie ma wyniku,
     faktura jest w KPiR, ma środek trwały w ewidencji, korektę przeznaczenia albo wiersz pojazdu. Każdy
@@ -866,7 +1091,7 @@ def _odmow_jesli_wiersz_zamkniety(conn: sqlite3.Connection, faktura: sqlite3.Row
     if jpk_zlozony_od(conn, okres):
         powod = f"za okres {okres} (albo jego kwartał) złożono już JPK"
         dalej = "Program nie zmienia wiersza, który jest już w złożonym pliku. Korekta idzie poza programem."
-    elif _wysylka_w_drodze_od(conn, okres):
+    elif wysylka_w_drodze_od(conn, okres):
         powod = f"za okres {okres} (albo jego kwartał) wysyłka JPK na bramkę produkcyjną nie ma wyniku"
         dalej = (
             "Program nie zmienia wiersza, dopóki wysyłka nie ma wyniku. Sprawdź w e-Urzędzie Skarbowym, czy "

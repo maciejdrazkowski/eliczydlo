@@ -324,3 +324,54 @@ def test_przerwa_60_dni_laczy_niezdolnosci_w_okres_zasilkowy_a_61_nie():
         z.sprawdz_okres_zasilkowy(wczesniej, date(2026, 6, 30), date(2026, 8, 31), None)
     assert odmowa.value.kod == "place.okres_zasilkowy"
     z.sprawdz_okres_zasilkowy(wczesniej, date(2026, 7, 1), date(2026, 9, 1), None)
+
+
+def test_okres_zasilkowy_odmowa_podaje_pozostale_dni():
+    # Ręcznie: umowa A 15.04–30.09.2026 to 16 + 31 + 30 + 31 + 31 + 30 = 169 dni zasiłku, limit 182, zostaje 13.
+    # Wpis 1.10–31.10 to 31 dni: 169 + 31 = 200 > 182, odmowa z liczbą pozostałych dni (13). 13 dni daje 182: wolno.
+    wczesniej = [(date(2026, 4, 15), date(2026, 9, 30), None)]
+    with pytest.raises(NieprawidloweDaneError, match="Pozostało 13 dni") as odmowa:
+        z.sprawdz_okres_zasilkowy(wczesniej, date(2026, 10, 1), date(2026, 10, 31), None)
+    assert odmowa.value.kod == "place.okres_zasilkowy"
+    z.sprawdz_okres_zasilkowy(wczesniej, date(2026, 10, 1), date(2026, 10, 13), None)
+
+
+def test_przerwa_60_dni_laczy_okres_a_61_zaczyna_nowy():
+    # Ręcznie: umowa A kończy się 30.09.2026 z 169 dniami zasiłku. Przerwa 1.10–29.11 to 60 dni: wpis 30.11–13.12
+    # (1 + 13 = 14 dni) daje 169 + 14 = 183 > 182, odmowa z pozostałymi 13 dniami. Przerwa 1.10–30.11 to 61 dni:
+    # wpis 1.12–14.12 (14 dni) zaczyna okres od nowa i mieści się.
+    wczesniej = [(date(2026, 4, 15), date(2026, 9, 30), None)]
+    with pytest.raises(NieprawidloweDaneError, match="Pozostało 13 dni"):
+        z.sprawdz_okres_zasilkowy(wczesniej, date(2026, 11, 30), date(2026, 12, 13), None)
+    z.sprawdz_okres_zasilkowy(wczesniej, date(2026, 12, 1), date(2026, 12, 14), None)
+
+
+def test_rownolegle_niezdolnosci_nie_dodaja_tych_samych_dni_dwa_razy():
+    # Ręcznie: ta sama niezdolność 1–31.01.2026 na dwóch umowach to 31 dni, nie 62. Nowy zasiłek 1.02–1.07 to
+    # 28 + 31 + 30 + 31 + 30 + 1 = 151 dni: 31 + 151 = 182, wolno. Przy liczeniu dwa razy 62 + 151 = 213 byłoby odmową.
+    # 1.02–2.07 to 152 dni: 31 + 152 = 183 > 182, odmowa z pozostałymi 151 dniami.
+    wczesniej = [(date(2026, 1, 1), date(2026, 1, 31), None), (date(2026, 1, 1), date(2026, 1, 31), None)]
+    z.sprawdz_okres_zasilkowy(wczesniej, date(2026, 2, 1), date(2026, 7, 1), None)
+    with pytest.raises(NieprawidloweDaneError, match="Pozostało 151 dni"):
+        z.sprawdz_okres_zasilkowy(wczesniej, date(2026, 2, 1), date(2026, 7, 2), None)
+
+
+def test_czesciowo_nakladajace_sie_niezdolnosci_licza_sie_raz():
+    # Ręcznie: 1–20.01 i 15–31.01.2026 to razem 1–31.01 = 31 dni (nie 20 + 17 = 37 i nie samo 17). Tak samo jak wyżej:
+    # 1.02–1.07 (151 dni) mieści się, 1.02–2.07 (152 dni) nie, bo 31 + 152 = 183.
+    wczesniej = [(date(2026, 1, 1), date(2026, 1, 20), None), (date(2026, 1, 15), date(2026, 1, 31), None)]
+    z.sprawdz_okres_zasilkowy(wczesniej, date(2026, 2, 1), date(2026, 7, 1), None)
+    with pytest.raises(NieprawidloweDaneError, match="Pozostało 151 dni"):
+        z.sprawdz_okres_zasilkowy(wczesniej, date(2026, 2, 1), date(2026, 7, 2), None)
+
+
+def test_niezdolnosc_w_ciazy_po_przerwie_odcina_wczesniejsze_okresy():
+    # Art. 9 ust. 2 zd. 2 ustawy zasiłkowej. Ręcznie: 1–31.01.2026 bez ciąży, przerwa 1–28.02 (28 dni), 1–31.03 w ciąży
+    # (31 dni), przerwa 1–30.04 (30 dni), nowy zasiłek od 1.05 bez ciąży. Przerwa 30 dni ≤ 60 i po niej niezdolność
+    # bez ciąży, więc wchodzi marzec. Przed marcem przerwa 28 dni, a po niej niezdolność w ciąży: styczeń nie wchodzi.
+    # Razem 31 dni, a ciąża w okresie daje limit 270. 1.05–25.12.2026 to 239 dni: 31 + 239 = 270 wolno,
+    # 1.05–26.12 to 240 dni: 271, odmowa z pozostałymi 239 dniami.
+    wczesniej = [(date(2026, 1, 1), date(2026, 1, 31), None), (date(2026, 3, 1), date(2026, 3, 31), "ciaza")]
+    z.sprawdz_okres_zasilkowy(wczesniej, date(2026, 5, 1), date(2026, 12, 25), None)
+    with pytest.raises(NieprawidloweDaneError, match="Pozostało 239 dni"):
+        z.sprawdz_okres_zasilkowy(wczesniej, date(2026, 5, 1), date(2026, 12, 26), None)

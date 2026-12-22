@@ -15,7 +15,7 @@ from fastapi.responses import Response
 from eliczydlo.bledy import OssError
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
-from eliczydlo.web.akcje import uruchom
+from eliczydlo.web.akcje import potwierdz, uruchom
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.web.formaty import ODMOWY_DOMENOWE, opis_odmowy
 
@@ -42,7 +42,7 @@ def _rok_ioss(rok: str) -> int:
 
 def _miesiac_ioss(miesiac: str) -> int:
     if miesiac not in MIESIACE:
-        raise OssError("Miesiąc to 1-12.", kod="ioss.miesiac")
+        raise OssError("Wybierz miesiąc (1-12).", kod="ioss.miesiac")
     return int(miesiac)
 
 
@@ -126,8 +126,10 @@ def oss(
             "blad": blad,
             "csrf": kon.csrf,
             "token_rejestracja": operacje.nowy_token(),
+            "token_korekta": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
             "token_zloz": operacje.nowy_token(),
+            "token_przelicz": operacje.nowy_token(),
             "ioss_tekst": ioss_tekst,
             "ioss_dzien": ioss_dzien.strip() or dzien,
             "ioss_rok": ioss_rok,
@@ -145,13 +147,24 @@ def oss(
 
 @router.post(f"{EKRAN.sciezka}/rejestracja")
 def rejestracja(
-    request: Request, token_operacji: str = Form(""), data_rejestracji: str = Form("")
+    request: Request,
+    token_operacji: str = Form(""),
+    data_rejestracji: str = Form(""),
+    potwierdzenie: str = Form(""),
+    potwierdz_zamkniete: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
-        polecenia.zarejestruj_oss(
-            kon.cfg, kon.conn, data_rejestracji=data_rejestracji, kontekst=kon.kontekst("oss: rejestracja")
+        # Data rejestracji decyduje, od kiedy sprzedaż do konsumentów w UE idzie w kraju konsumenta, więc
+        # zapis idzie dopiero po wpisaniu tej daty w potwierdzeniu (tak jak w oknie).
+        potwierdz(potwierdzenie, f"ZAREJESTRUJ OSS OD {data_rejestracji.strip()}")
+        tekst = polecenia.zarejestruj_oss(
+            kon.cfg,
+            kon.conn,
+            data_rejestracji=data_rejestracji,
+            potwierdz_zamkniete=bool(potwierdz_zamkniete),
+            kontekst=kon.kontekst("oss: rejestracja"),
         )
-        return [f"Rejestracja w OSS od {data_rejestracji.strip()} zapisana."]
+        return [f"Rejestracja w OSS od {data_rejestracji.strip()} zapisana.", *tekst.splitlines()]
 
     return uruchom(
         request,
@@ -161,6 +174,61 @@ def rejestracja(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/korekta")
+def korekta(
+    request: Request,
+    token_operacji: str = Form(""),
+    data_rejestracji: str = Form(""),
+    data_zakonczenia: str = Form(""),
+    usun_zakonczenie: str = Form(""),
+    potwierdzenie: str = Form(""),
+    potwierdz_zamkniete: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        # Zmiana dat przelicza wiersze rejestru VAT, więc zapis idzie dopiero po potwierdzeniu (jak w oknie).
+        potwierdz(potwierdzenie, "POPRAW REJESTRACJE OSS")
+        tekst = polecenia.korekta_rejestracji_oss(
+            kon.cfg,
+            kon.conn,
+            data_rejestracji=data_rejestracji,
+            data_zakonczenia=data_zakonczenia,
+            usun_zakonczenie=bool(usun_zakonczenie),
+            potwierdz_zamkniete=bool(potwierdz_zamkniete),
+            kontekst=kon.kontekst("oss: korekta rejestracji"),
+        )
+        return ["Data rejestracji i zakończenia w OSS poprawiona.", *tekst.splitlines()]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="oss_korekta_rejestracji",
+        tytul="Korekta rejestracji w OSS",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/przelicz-wiersze")
+def przelicz_wiersze(request: Request, token_operacji: str = Form("")) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        wynik = polecenia.przelicz_wiersze_oss(kon.cfg, kon.conn, kontekst=kon.kontekst("oss: przelicz wiersze"))
+        return wynik.split("\n")
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="oss_przelicz_wiersze",
+        tytul="Przelicz wiersze rejestru VAT",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -191,6 +259,7 @@ def kurs_ebc(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -212,6 +281,7 @@ def zloz(
             kwartal=kwartal_nr,
             zlozono=zlozono,
             identyfikator=identyfikator.strip() or None,
+            dzisiaj=kon.teraz.date(),
             kontekst=kon.kontekst("oss: złożenie VIU-DO"),
         )
         return [
@@ -226,6 +296,7 @@ def zloz(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -256,6 +327,7 @@ def ioss_zgloszenie(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -264,7 +336,7 @@ def ioss_brak_sprzedazy_cofnij(
     request: Request,
     token_operacji: str = Form(""),
     rok: str = Form(""),
-    miesiac: str = Form("1"),
+    miesiac: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         rok_nr = _rok_ioss(rok)
@@ -286,6 +358,7 @@ def ioss_brak_sprzedazy_cofnij(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -294,7 +367,7 @@ def ioss_zloz(
     request: Request,
     token_operacji: str = Form(""),
     rok: str = Form(""),
-    miesiac: str = Form("1"),
+    miesiac: str = Form(""),
     zlozono: str = Form(""),
     identyfikator: str = Form(""),
 ) -> Response:
@@ -308,8 +381,8 @@ def ioss_zloz(
             miesiac=miesiac_nr,
             zlozono=zlozono,
             identyfikator=identyfikator.strip() or None,
-            kontekst=kon.kontekst("oss: złożenie VIOSS-DO"),
             dzisiaj=kon.teraz.date(),
+            kontekst=kon.kontekst("oss: złożenie VIOSS-DO"),
         )
         return [f"Złożenie VIOSS-DO odnotowane: wpis rejestru złożeń id={wpis_id}."]
 
@@ -321,6 +394,7 @@ def ioss_zloz(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -329,7 +403,7 @@ def ioss_zestawienie_dodaj(
     request: Request,
     token_operacji: str = Form(""),
     rok: str = Form(""),
-    miesiac: str = Form("1"),
+    miesiac: str = Form(""),
     kraj: str = Form(""),
     stawka: str = Form(""),
     netto: str = Form(""),
@@ -361,6 +435,7 @@ def ioss_zestawienie_dodaj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -389,6 +464,7 @@ def ioss_zestawienie_usun(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -397,7 +473,7 @@ def ioss_brak_sprzedazy(
     request: Request,
     token_operacji: str = Form(""),
     rok: str = Form(""),
-    miesiac: str = Form("1"),
+    miesiac: str = Form(""),
     potwierdzono: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
@@ -424,4 +500,5 @@ def ioss_brak_sprzedazy(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )

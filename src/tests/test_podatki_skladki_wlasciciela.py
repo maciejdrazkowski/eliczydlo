@@ -25,6 +25,7 @@ from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import danina_solidarnosciowa, deklaracja, pit36_roczny, pit36l_roczny, pit37, profil as podatki_profil
+from eliczydlo.podatki import pit36_ulgi, pit36_xml, pit36l_xml
 from eliczydlo.podatki import skladki_spoleczne, ubezpieczenie, wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.zlozenia import model as zlozenia_model
@@ -290,6 +291,48 @@ def test_skladki_odejmowane_od_sumy_z_pit11_nie_tylko_od_dzialalnosci(tmp_path: 
     assert dane.odliczenie_skladek_spolecznych == Decimal("21459.48")
     assert dane.podstawa_opodatkowania == Decimal("58541")
     assert danina.podstawa_zrodlowa == Decimal("58541")
+
+
+def test_darowizna_pozytku_limit_6_procent_liczy_sie_od_dochodu_przed_skladkami(tmp_path: Path):
+    """Dochód 100 000,48 zł, składki zapłacone 21 459,48 zł. Limit 6 % liczy się od dochodu z art. 9 ust. 2,
+    czyli przed składkami: 6 % × 100 000,48 = 6 000,03 zł, więc darowizna pożytku 6 000 zł mieści się.
+    Od dochodu po składkach (78 541 zł) limit wyniósłby 4 712,46 zł i zeznanie by odmówiło. Po odliczeniu
+    darowizny podstawa to 78 541 − 6 000 = 72 541 zł."""
+    conn = _baza(tmp_path)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+    zasiej_pit11_bez_wyplat(conn, rok=2026)
+    rok = 2026
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, f"{rok}-01", "100000.48", 1)
+    _zaplac_caly_rok(conn, rok)
+    for miesiac in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"{rok}-{miesiac:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0"))
+    darowizna = pit36_ulgi.Darowizna(
+        id=1,
+        rodzaj="pozytku",
+        nazwa_obdarowanego="Fundacja",
+        identyfikator="1234567890",
+        kraj="PL",
+        kwota=Decimal("6000.00"),
+    )
+    ulgi = pit36_ulgi.UlgiZeznania(dzieci=(), ikze=(), darowizny=(darowizna,), internet=None)
+
+    obl = pit36_xml.wylicz(
+        conn, rok, pit36l_xml.zaliczki_miesieczne(conn, rok), malzonek=None, ulgi=ulgi, stan_cywilny=None
+    )
+    conn.close()
+    assert obl.poz["P_212"] == Decimal("6000")
+    assert obl.poz["P_290"] == Decimal("72541")
 
 
 def test_danina_2027_skladki_odejmowane_od_sumy_z_pit11_nie_tylko_od_dzialalnosci(tmp_path: Path):

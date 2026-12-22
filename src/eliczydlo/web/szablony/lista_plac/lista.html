@@ -124,7 +124,7 @@
 
   <details class="sekcja">
     <summary>Ekwiwalent za niewykorzystany urlop (art. 171 KP)</summary>
-    <p class="przytlumiony">Kwotę liczy program z rozporządzenia urlopowego (§ 18 i 19). Podstawa to kwota za jeden miesiąc: stałe składniki z miesiąca nabycia prawa do urlopu, plus średnia miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16), plus średnia miesięczna składników za okresy dłuższe z 12 poprzednich miesięcy (§ 17). Nie wpisuj sumy wypłat z kilku miesięcy. Nagrody i wynagrodzenia jednorazowe z § 6 wyłącza płatnik (§ 14), program ich nie odróżnia. Ekwiwalent wpisz przed pozycją tej umowy; wchodzi do jej brutto.</p>
+    <p class="przytlumiony">Kwotę liczy program z rozporządzenia urlopowego (§ 18 i 19). Podstawa to kwota za jeden miesiąc: stałe składniki z miesiąca nabycia prawa do ekwiwalentu (miesiąc ustania umowy), plus średnia miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16), plus średnia miesięczna składników za okresy dłuższe z 12 poprzednich miesięcy (§ 17). Nie wpisuj sumy wypłat z kilku miesięcy. Nagrody i wynagrodzenia jednorazowe z § 6 wyłącza płatnik (§ 14), program ich nie odróżnia. Ekwiwalent wpisz przed pozycją tej umowy; wchodzi do jej brutto.</p>
     {% call formularz("/lista-plac/ekwiwalent", "wynik-ekwiwalent", token_ekwiwalent, "Zapisz ekwiwalent") %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
       <p class="pole"><label for="ekwiwalent-umowa">Pracownik i umowa</label>
@@ -157,6 +157,24 @@
     <p class="przytlumiony">Po zatwierdzeniu pozycje się nie zmieniają, a kod tytułu każdej umowy zostaje przybity z kartoteki na dzień zatwierdzenia.</p>
     {% call formularz("/lista-plac/zatwierdz", "wynik-zatwierdz", token_zatwierdz, "Zatwierdź listę nr " ~ (wybrana.numer or wybrana.id) ~ " za " ~ wybrana.miesiac) %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
+    {% endcall %}
+  </details>
+  {% endif %}
+
+  {% if wybrana %}
+  <details class="sekcja">
+    <summary>Wpisz rodzaj umowy pozycji</summary>
+    <p class="przytlumiony">Dla pozycji sprzed migracji 0343, której program nie zna rodzaju z chwili naliczenia, bo rodzaj umowy zmieniono na karcie po naliczeniu. Numer pozycji z pierwszej kolumny tabeli. Kwot pozycji nie zmienia, także na zatwierdzonej liście.</p>
+    {% call formularz("/lista-plac/pozycja-rodzaj", "wynik-pozycja-rodzaj", token_pozycja_rodzaj, "Wpisz rodzaj") %}
+      {{ pole("pozycja_id", "Numer pozycji", podpowiedz="np. 12", prefiks="rodzaj-") }}
+      <p class="pole"><label for="pozycja-rodzaj">Rodzaj umowy</label>
+      <select id="pozycja-rodzaj" name="rodzaj" required>
+        <option value="">— wybierz —</option>
+        <option value="umowa_o_prace">umowa o pracę</option>
+        <option value="umowa_zlecenia">umowa zlecenia</option>
+        <option value="powolanie">powołanie</option>
+        <option value="umowa_o_dzielo">umowa o dzieło</option>
+      </select></p>
     {% endcall %}
   </details>
   {% endif %}

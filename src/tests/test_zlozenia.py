@@ -98,6 +98,20 @@ def test_odrzucone_nie_liczy_sie_jako_zlozenie(conn: sqlite3.Connection) -> None
     )
 
 
+def test_vat_z_z_okresem_to_odmowa_bez_wiersza(conn: sqlite3.Connection) -> None:
+    # VAT-Z nie ma okresu: wpis z miesiącem wpisałby wartość, której na dokumencie nie ma (C119#4).
+    with pytest.raises(NieprawidloweDaneError, match="VAT-Z jest dokumentem bezokresowym") as blad:
+        model.zapisz(
+            conn,
+            kanal="inny",
+            rodzaj="VAT-Z",
+            zlozono="2027-01-05",
+            okres="2027-01",
+        )
+    assert blad.value.kod == "zlozenia.zle_dane"
+    assert conn.execute("SELECT count(*) FROM zlozenie").fetchone()[0] == 0
+
+
 def test_dra_za_rok_odmawia_zapisu(conn: sqlite3.Connection) -> None:
     """Pomyłka `--kanal zus_dra --rodzaj "ZUS DRA" --okres 2026` nie wchodzi do rejestru: DRA składa się za
     miesiąc, a wpis z okresem rocznym blokowałby każdą zmianę umowy i stopy z błędem o formacie okresu."""

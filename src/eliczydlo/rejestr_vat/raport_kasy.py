@@ -443,6 +443,11 @@ def pozycje_limitu(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tup
     miesiac = miesiac_przekroczenia_konsumentom(conn, rok, data_rozpoczecia)
     nastepny = sprzedaz_poza_zwolnieniem(conn, rok + 1, data_rozpoczecia)
     nov_dec = miesiac is not None and miesiac[5:] in ("11", "12")
+    # Listopadowe albo grudniowe przekroczenie z pozycją na rok następny to jedna pozycja z terminem z § 5. Dla
+    # podatnika rozpoczętego w tym roku tę pozycję niesie przypomnienie za rok rozpoczęcia (utrata od tego terminu,
+    # z progiem proporcjonalnym), a pozycja na rok następny jej nie zastępuje.
+    jedna_z_terminem = nastepny is not None and nov_dec
+    startujacy = data_rozpoczecia is not None and data_rozpoczecia.year == rok
     if prev is not None:
         miesiac_poprzedni = miesiac_przekroczenia_konsumentom(conn, rok - 1, data_rozpoczecia)
         zdanie = (
@@ -465,9 +470,9 @@ def pozycje_limitu(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tup
                 f"Od 1 stycznia {rok} r. zapewnij kasę rejestrującą i wpisuj dobowe raporty RO.",
             )
         )
-    elif miesiac is not None and not (nastepny is not None and nov_dec):
+    elif miesiac is not None and (startujacy or not jedna_z_terminem):
         pozycje.append(_pozycja_utraty(rok, miesiac, data_rozpoczecia))
-    if nastepny is not None:
+    if nastepny is not None and not (jedna_z_terminem and startujacy):
         pozycje.append(_pozycja_nastepnego_roku(rok, nastepny, data_rozpoczecia, miesiac))
     return tuple(pozycje)
 

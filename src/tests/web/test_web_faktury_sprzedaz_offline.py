@@ -397,10 +397,12 @@ def test_blad_kolumny_3_nadrabia_nastepna_dosylka(baza_ksiegowa, ustawienia, mon
     assert wiersze(baza_ksiegowa, "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_id = ?", faktura_id) == [(None,)]
 
     monkeypatch.setattr(kpir_zamkniecie, "uzupelnij_nr_ksef", oryginalny)
-    (nadrobiona,) = uslugi_ksef.dosylka_i_eksportuj(
-        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    # Udane nadrobienie nie daje pozycji wyniku: wynik niesie tylko błędy nadrabiania, a CLI wypisuje
+    # pozycję z `nadrobienie` jako BŁĄD. Dowodem nadrobienia jest kolumna 3 niżej.
+    assert (
+        uslugi_ksef.dosylka_i_eksportuj(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test")
+        == []
     )
-    assert nadrobiona.nadrobienie and nadrobiona.blad_domkniecia is None
     assert wiersze(baza_ksiegowa, "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_id = ?", faktura_id) == [(_NR_KSEF,)]
 
 
@@ -511,7 +513,7 @@ def test_odmowa_przypadku_wraca_409_i_nic_nie_zapisuje(klient, csrf_sesji, ustaw
             "zakonczono": "2026-08-25",
         },
     )
-    assert "nie została wykonana drugi raz" not in tekst_widoczny(poprawiony.text)
+    assert "nic nie zapisano drugi raz" not in tekst_widoczny(poprawiony.text)
     assert wiersze(
         baza_ksiegowa,
         "SELECT offline_przypadek, offline_przypadek_zakonczono FROM faktura_sprzedazy WHERE id = ?",
@@ -568,19 +570,52 @@ def test_podsumowanie_dosylki_pokazuje_pominiete_faktury():
 
 @pokrywa_mutacje("ustaw_srodowisko_offline")
 def test_zapisanego_srodowiska_strona_poprawia_dopoki_offline(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Faktura offline ma już środowisko 'test' (zapisane przy wystawieniu), a błąd da się poprawić,
-    dopóki faktura czeka na dosyłkę. Strona zapisuje 'prod' i wpis idzie do dziennika."""
+    """Faktura offline ma już środowisko 'test' (zapisane przy wystawieniu). Zmiana na 'prod' wymaga potwierdzenia:
+    bez napisu strona odmawia 400 i pokazuje stare i nowe środowisko, nic nie zapisuje. Z napisem zapis idzie
+    i wpis idzie do dziennika."""
     faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    numer = wiersze(baza_ksiegowa, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", faktura_id)[0][0]
+
+    bez_napisu = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/srodowisko-offline",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_SRODOWISKO, "srodowisko": "prod"},
+    )
+    assert bez_napisu.status_code == 400
+    assert "stare test, nowe prod" in tekst_widoczny(bez_napisu.text)
+    assert f"ZMIEN ŚRODOWISKO {numer} Z test NA prod" in tekst_widoczny(bez_napisu.text)
+    assert wiersze(
+        baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id
+    ) == [("test",)]
 
     odp = klient.post(
         f"/faktury-sprzedaz/{faktura_id}/srodowisko-offline",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN_SRODOWISKO, "srodowisko": "prod"},
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN_SRODOWISKO, "srodowisko": "prod",
+            "potwierdzenie": f"ZMIEN ŚRODOWISKO {numer} Z test NA prod",
+        },
     )
     assert odp.status_code == 200
     assert "zapisano środowisko prod" in tekst_widoczny(odp.text)
     assert wiersze(
         baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id
     ) == [("prod",)]
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_srodowisko_offline_ustawione'",
+    ) == [(1,)]
+
+
+def test_karta_offline_pokazuje_zapisane_srodowisko_nad_wyborem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Faktura offline ma zapisane środowisko 'test'. Karta pokazuje je nad wyborem i nie mówi, że go brakuje.
+    Bez tego użytkownik wybrałby 'prod', nadpisał zapis, a dosyłka wysłałaby fakturę do produkcyjnego KSeF."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+
+    strona = klient.get(f"/faktury-sprzedaz/{faktura_id}")
+
+    assert strona.status_code == 200
+    assert "Zapisane środowisko tej faktury: test." in strona.text
+    assert "Faktura sprzed migracji 0277" not in strona.text
+    assert f'action="/faktury-sprzedaz/{faktura_id}/srodowisko-offline"' in strona.text
 
 
 @pokrywa_mutacje("ustaw_srodowisko_offline")

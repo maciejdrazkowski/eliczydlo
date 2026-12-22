@@ -67,6 +67,7 @@ from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import dziennik, model, obroty_salda, polityka
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.ksiegi import wycena_zobowiazan as ksiegi_wycena
 from eliczydlo.ksiegi.bilans_otwarcia import (
     KONTO_ROZLICZENIE_WYNIKU,
     KONTO_WYNIK_FINANSOWY,
@@ -329,28 +330,53 @@ def hash_tresci_okresu(
 def _wymagaj_brak_zobowiazan_walutowych(
     conn: sqlite3.Connection, okres: model.OkresObrotowy
 ) -> None:
-    """Odmowa zamknięcia, gdy zostały nierozliczone zobowiązania w walucie obcej.
+    """Odmowa zamknięcia, gdy zobowiązanie w walucie obcej otwarte na dzień bilansowy nie ma wyceny,
+    albo wycena nie zgadza się już z jego resztą na ten dzień.
 
-    UoR art. 30 ust. 1 każe wycenić je na dzień bilansowy po kursie NBP. Program tej wyceny
-    nie prowadzi, więc nie wpisze różnicy za księgowego: zobowiązanie zapłacone przed
-    zamknięciem rozlicza się różnicą kursową przy zapłacie (art. 15a CIT), a nie wyceną.
+    UoR art. 30 ust. 1 każe wycenić zobowiązanie w walucie na dzień bilansowy po kursie NBP. Wycenę
+    wykonuje osobne polecenie (`uslugi.ksiegi.wycen_zobowiazania_walutowe`), a wyceniona pozycja nie
+    blokuje zamknięcia. Zapłata wpisana PO wycenie, z datą do dnia bilansowego, zmienia resztę rozrachunku
+    na ten dzień i wtedy zapisana różnica nie odpowiada zobowiązaniu, więc zamknięcie odmawia. Zapłata
+    z datą po dniu bilansowym reszty na ten dzień nie zmienia. Sprawdzane są też rozrachunki już w pełni
+    rozliczone, bo wycena zapisana przed zapłatą zostaje w księdze.
     """
-    otwarte = [
+    dzien = okres.data_do
+    walutowe = [
         r
-        for r in ksiegi_rozrachunki.rozrachunki(conn, na_dzien=okres.data_do, tylko_otwarte=True)
-        if r.rodzaj == "zobowiazanie"
-        and ksiegi_rozrachunki.waluta_dekretu(conn, r.dekret_id) is not None
+        for r in ksiegi_rozrachunki.rozrachunki(conn, na_dzien=dzien, rodzaj="zobowiazanie")
+        if ksiegi_rozrachunki.waluta_dekretu(conn, r.dekret_id) is not None
     ]
-    if otwarte:
+    niewycenione = [
+        r
+        for r in walutowe
+        if not r.rozliczony
+        and not ksiegi_wycena.wyceniony(conn, rozrachunek_id=r.id, dzien=dzien)
+    ]
+    if niewycenione:
+        numery = ", ".join(str(r.id) for r in niewycenione)
         raise KsiegiError(
-            f"Na dzień bilansowy {okres.data_do.isoformat()} (koniec okresu „{okres.nazwa}”) "
-            f"zostało {len(otwarte)} zobowiązań w walucie obcej, których nie rozliczono do tego dnia. "
-            "Wycena takich zobowiązań na dzień bilansowy (UoR art. 30 ust. 1) nie jest w programie, "
-            "więc zamknięcie odmawia i nie zgaduje różnicy. Zapłata po dniu bilansowym tego nie "
-            "zmienia: stan na ten dzień liczy się bez niej. Okres da się zamknąć dopiero wtedy, gdy na ten "
-            "dzień takich zobowiązań nie ma.",
+            f"Na dzień bilansowy {dzien.isoformat()} (koniec okresu „{okres.nazwa}”) "
+            f"zostało {len(niewycenione)} zobowiązań w walucie obcej bez wyceny (rozrachunki {numery}). "
+            f"Wyceń je poleceniem `ksiegi wycena zobowiazania --okres {okres.id}` "
+            "(okno: ekran Zamknięcie, sekcja „Okres obrotowy (księgi handlowe)”, przycisk „Wyceń zobowiązania walutowe…”; "
+            "strona: „Zamknięcie”, sekcja „Wycena zobowiązań w walucie”), a potem zamknij okres. "
+            "Wycena zapisuje różnicę kursową i jej odwrócenie, więc zamknięcie nie zgaduje kursu.",
             kod="ksiegi.zamkniecie_waluta",
         )
+
+    biezace = {r.id: r for r in walutowe}
+    for w in ksiegi_wycena.wyceny_na_dzien(conn, dzien):
+        r = biezace.get(w.rozrachunek_id)
+        if r is None or r.pozostalo != w.wartosc_ksiegi:
+            reszta = "brak rozrachunku" if r is None else f"{r.pozostalo} zł"
+            raise KsiegiError(
+                f"Rozrachunek {w.rozrachunek_id} zmienił się po wycenie {w.id}: wycena była z "
+                f"{w.wartosc_ksiegi} zł, a na dzień bilansowy {dzien.isoformat()} zostaje {reszta}. "
+                "Zapłata wpisana po wycenie zmieniła resztę, więc zapisana różnica jest stara. "
+                f"Cofnij wycenę poleceniem `ksiegi wycena cofnij --wycena {w.id}` i wyceń ponownie "
+                f"(`ksiegi wycena zobowiazania --okres {okres.id}`), potem zamknij okres.",
+                kod="ksiegi.zamkniecie_wycena_nieaktualna",
+            )
 
 
 def _wymagaj_brak_dekretow_roboczych(

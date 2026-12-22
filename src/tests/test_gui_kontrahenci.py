@@ -1420,6 +1420,8 @@ def test_zaw_nr_bez_zaznaczenia_albo_bez_daty_ostrzega_i_nic_nie_zapisuje(
     assert ostrzezenia == ["Nie wybrano faktury"]
 
     ekran._tabela_do_zaplaty.selectRow(0)
+    # Wybór faktury czyści pole rachunku i datę, więc rachunek wpisuje się po nim.
+    ekran._pole_rachunek.setText(_RACHUNEK)
     ekran._data_zaw_nr.setDate(ekran._data_zaw_nr.minimumDate())
     ekran._przycisk_zaw_nr.click()
     assert ostrzezenia == ["Nie wybrano faktury", "Brak daty"]

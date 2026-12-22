@@ -51,7 +51,7 @@ def test_dodaj_profil_zapisuje_wiersz_i_wpis_dziennika(klient, konto, csrf_sesji
     assert liczba_dziennika(ustawienia, "profil_podatkowy_zapisany") == przed + 1
     #: ten sam token = ten sam wynik, jeden wiersz.
     powtorka = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, PROFILE)) == 1
 
 
@@ -177,9 +177,10 @@ def test_zwolniony_z_wylaczeniem_odmowa_z_komunikatem(klient, konto, csrf_sesji,
 
 def test_pole_wylaczen_jest_przy_zwolnieniu_i_listuje_kody(klient, konto, csrf_sesji):
     strona = klient.get("/profile-podatkowe")
-    for prefiks in ("dodaj", "zaplanuj"):
+    for prefiks in ("dodaj", "zaplanuj", "popraw"):
         assert f'id="{prefiks}-wylaczenia_art113" name="wylaczenia_art113"' in strona.text
-    assert strona.text.count('data-przy-statusie="zwolniony"') == 2
+    # Trzy formularze z polem wyłączeń (dodaj, zaplanuj, popraw) i każdy wiąże je ze zwolnieniem.
+    assert strona.text.count('data-przy-statusie="zwolniony"') == 3
     assert "<code>uslugi_prawnicze</code>" in strona.text
 
 
@@ -833,7 +834,7 @@ def test_odmowa_wznowienia_zwalnia_token_do_poprawionej_daty(klient, csrf_sesji,
 def test_odmowa_dodania_zwalnia_token_do_poprawionego_zapisu(klient, konto, csrf_sesji, ustawienia):
     """Zwolniony bez odpowiedzi o art. 113 ust. 13 jest odmową bez zapisu, więc token wraca do użycia:
     poprawiony formularz z tym samym tokenem zapisuje profil. Przed poprawką ten sam token dawał tę
-    samą odmowę ("nie została wykonana drugi raz"), a dane się nie zapisywały."""
+    samą odmowę ("nic nie zapisano drugi raz"), a dane się nie zapisywały."""
     odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", status_vat="zwolniony")
     assert odp.status_code == 200 and "komunikat-blad" in odp.text
     assert wiersze(ustawienia, PROFILE) == []
@@ -844,10 +845,11 @@ def test_odmowa_dodania_zwalnia_token_do_poprawionego_zapisu(klient, konto, csrf
 
 
 @pokrywa_mutacje("zapisz_profil_podatkowy")
-def test_sukces_dodania_przeladowuje_strone_zeby_formularz_dostal_nowy_token(klient, konto, csrf_sesji, ustawienia):
-    """Po udanym zapisie strona się przeładowuje (HX-Refresh), więc kolejne wysłanie z innymi danymi
-    jest nowym zapisem, a nie powtórką pierwszego wyniku."""
-    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
+def test_sukces_dodania_przeladowuje_strone(klient, konto, csrf_sesji, ustawienia):
+    """Po udanym zapisie strona się przeładowuje (HX-Refresh). Kolejne wysłanie z innymi danymi tym samym
+    tokenem jest nowym zapisem (skrót danych w kluczu operacji)."""
+    # Nazwa z wykazu dla kodu 0202. Inna nazwa daje ostrzeżenie z zapisu, a ostrzeżenie wyłącza HX-Refresh.
+    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", nazwa_urzedu="URZĄD SKARBOWY W BOLESŁAWCU")
     assert odp.status_code == 200 and odp.headers.get("HX-Refresh") == "true"
     assert wiersze(ustawienia, PROFILE) == [("2026-01-01", None, "liniowy")]
 
@@ -937,15 +939,15 @@ def test_konflikt_tokenu_kursu_daje_nowy_token_i_poprawione_wyslanie_zleca(klien
 @pokrywa_mutacje("zapisz_profil_podatkowy")
 def test_ostrzezenie_z_dodania_nie_przeladowuje_strony_i_zostaje_na_ekranie(klient, konto, csrf_sesji, ustawienia):
     """Ostrzeżenie z zapisu (nazwa urzędu niezgodna z wykazem) idzie w odpowiedzi i zostaje na ekranie.
-    `HX-Refresh` przeładowałby stronę, zanim ktokolwiek je przeczyta, więc go nie ma. Formularz dostaje nowy token
-    przez `hx-swap-oob`, a link „Odśwież widok” zostaje."""
+    `HX-Refresh` przprzeładowałby stronę, zanim ktokolwiek je przeczyta, więc go nie ma. Formularz zostaje przy
+    tym samym tokenie, a link „Odśwież widok” zostaje."""
     odp = _post(
         klient, csrf_sesji, "/profile-podatkowe/dodaj", obowiazuje_od="2026-09-01", nazwa_urzedu="Nie ten urząd"
     )
     assert odp.status_code == 200 and "Zapisano profil podatkowy" in odp.text
     assert "jest w wykazie jako" in odp.text
     assert odp.headers.get("HX-Refresh") is None
-    assert 'id="tok-wynik-dodaj" name="token_operacji"' in odp.text
+    assert 'name="token_operacji"' not in odp.text
     assert "Odśwież widok" in odp.text
 
 
@@ -1023,6 +1025,15 @@ def test_popraw_ze_strony_pokazuje_zapisane_wartosci_i_czysci_nip_tylko_jawnie(k
     )
     assert "Poprawiono profil nr" in odp.text
     assert wiersze(ustawienia, "SELECT nip_urzedu, metoda_kasowa FROM profil_podatkowy") == [(None, 1)]
+
+
+def test_formularz_dodania_profilu_ma_wplaty_ryczaltu_miesieczne_zaznaczone(klient, konto, csrf_sesji, ustawienia):
+    """Wpłaty ryczałtu w formularzu dodania profilu mają zaznaczone „miesięcznie” (art. 21 ust. 1 ustawy o PIT),
+    tak jak okno i CLI. To jedyne zaznaczenie tego pola na stronie: formularze zmiany i korekty mają pustą
+    opcję „bez zmian”, a pozostałe wybory dodania nie mają domyślnej odpowiedzi."""
+    strona = klient.get("/profile-podatkowe").text
+    zaznaczone = re.findall(r'name="wplaty_ryczaltu" value="(\w+)"[^>]* checked', strona)
+    assert zaznaczone == ["miesieczna"]
 
 
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])

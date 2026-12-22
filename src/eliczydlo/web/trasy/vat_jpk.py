@@ -26,7 +26,7 @@ from typing import Any, Callable
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
-from eliczydlo.bledy import KolejkaError
+from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
@@ -219,7 +219,10 @@ def _widok(
         "okres_nazwa": nazwa_miesiaca(okres) if okres else "",
         # Zakładki miesięcy: bez wybranego okresu pokazują rok poprzedniego miesiąca, bez zaznaczenia.
         "okres_nawigacji": okres or poprzedni_miesiac(kon.teraz),
-        "nawigacja_miesiaca": nawigacja_okresu(okres or poprzedni_miesiac(kon.teraz), zaznacz=bool(okres)),
+        # Strona wraca też pod adresem POST-a, więc odsyłacze idą od adresu ekranu, nie względnego `?okres=`.
+        "nawigacja_miesiaca": nawigacja_okresu(
+            okres or poprzedni_miesiac(kon.teraz), zaznacz=bool(okres), sciezka=EKRAN.sciezka
+        ),
         "blad": blad,
         "odmowy_pozycji": odmowy,
         "sciezka_zapisu": sciezka_zapisu,
@@ -442,10 +445,13 @@ def _strona(
     widok["przepisy_korekt"] = _przepisy_korekt(kon.teraz.date())
     widok["token_pojazd"] = operacje.nowy_token()
     widok["token_zmiana"] = operacje.nowy_token()
+    widok["token_oddanie"] = operacje.nowy_token()
     widok["token_ulga"] = operacje.nowy_token()
     widok["token_rejestru_sprzedaz"] = operacje.nowy_token()
     widok["token_rejestru_zakup"] = operacje.nowy_token()
     widok["token_zrodlo"] = operacje.nowy_token()
+    widok["token_dane"] = operacje.nowy_token()
+    widok["zrodla_proporcji"] = list(polecenia.OPISY_ZRODEL_PROPORCJI.items())
     widok["zwroty"] = _ZWROTY_WIDOK
     # Tor ksiąg handlowych: jedyny predykat toru strony (`web.ekrany.dostepny`).
     if dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
@@ -732,6 +738,43 @@ def korekty_zrodlo_uzupelnij(
     )
 
 
+@router.post("/vat-jpk/korekty/dane-srodka")
+def korekty_dane_srodka(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu: str = Form(""),
+    rok_oddania: str = Form(""),
+    miesiac_oddania: str = Form(""),
+    nieruchomosc: str = Form(""),
+) -> Response:
+    """Rok oddania, miesiąc i rodzaj środka do korekty z proporcji (art. 91 ust. 1-3). Ta sama usługa co CLI."""
+    faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.zapisz_dane_srodka_vat(
+            kon.cfg,
+            kon.conn,
+            faktura_zakupu_id=faktura,
+            rok_oddania_tekst=rok_oddania,
+            miesiac_oddania_tekst=miesiac_oddania,
+            nieruchomosc_tekst=nieruchomosc,
+            kontekst=kon.kontekst(f"strona: dane środka, faktura zakupu {faktura}"),
+        )
+        return "Dane środka zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="korekty_dane_srodka",
+        tytul="Dane środka do korekty z proporcji",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
 @router.post("/vat-jpk/korekty/zmiana")
 def korekty_zmiana(
     request: Request,
@@ -744,6 +787,7 @@ def korekty_zmiana(
     miesiac_oddania: str = Form(""),
     nieruchomosc: str = Form(""),
     podstawa_pelnego: str = Form(""),
+    data_vat26: str = Form(""),
 ) -> Response:
     """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b). Ta sama usługa co CLI."""
     faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
@@ -760,14 +804,20 @@ def korekty_zmiana(
             miesiac_oddania_tekst=miesiac_oddania,
             nieruchomosc_tekst=nieruchomosc,
             podstawa_pelnego_tekst=podstawa_pelnego,
+            data_vat26_tekst=data_vat26,
             kontekst=kon.kontekst(f"strona: zmiana przeznaczenia, faktura zakupu {faktura}"),
         )
-        zdania = polecenia.zdania_harmonogramu_vat(
-            kon.cfg,
-            kon.conn,
-            faktura,
-            kontekst=kon.kontekst(f"strona: harmonogram zmiany, faktura zakupu {faktura}"),
-        )
+        try:
+            zdania = polecenia.zdania_harmonogramu_vat(
+                kon.cfg,
+                kon.conn,
+                faktura,
+                kontekst=kon.kontekst(f"strona: harmonogram zmiany, faktura zakupu {faktura}"),
+            )
+        except NieprawidloweDaneError as blad:
+            # Zmiana jest już zapisana. Odmowa harmonogramu nie może zwolnić tokenu (`odmowa_zwalnia_token`),
+            # bo poprawiony formularz zapisałby tę zmianę drugi raz, więc harmonogram idzie w komunikacie.
+            zdania = (f"Harmonogramu nie da się policzyć: {blad}",)
         return f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {data_zmiany.strip()}. " + " ".join(zdania)
 
     return uruchom(
@@ -779,6 +829,42 @@ def korekty_zmiana(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post("/vat-jpk/korekty/oddanie")
+def korekty_oddanie(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu: str = Form(""),
+    rok_oddania: str = Form(""),
+    miesiac_oddania: str = Form(""),
+) -> Response:
+    """Wyrównanie oddania środka z korekty do ewidencji (art. 91 ust. 2). Ta sama usługa co CLI."""
+    faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.popraw_oddanie_korekty_vat(
+            kon.cfg,
+            kon.conn,
+            faktura_zakupu_id=faktura,
+            rok_oddania_tekst=rok_oddania,
+            miesiac_oddania_tekst=miesiac_oddania,
+            kontekst=kon.kontekst(f"strona: wyrównanie oddania korekty, faktura zakupu {faktura}"),
+        )
+        return f"Oddanie korekty faktury zakupu {faktura} wyrównane do ewidencji."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="korekty_oddanie",
+        tytul="Wyrównanie oddania korekty",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 

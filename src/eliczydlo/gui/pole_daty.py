@@ -55,8 +55,8 @@ class PoleDatyBezWartosciPoczatkowej(QDateEdit):
     def wybrano(self) -> bool:
         return self.date() != _PUSTA
 
-    def wyczysc(self) -> None:
-        """Wraca do pustego pola, tak jak na starcie ekranu."""
+    def wyczysc_wybor(self) -> None:
+        """Cofa wybór do stanu „— wybierz datę —”, tak jak po utworzeniu pola."""
         self.setDate(_PUSTA)
 
     # Puste pole nie ma kroku. Z „— wybierz datę —” krok dawał 02.01.1900,

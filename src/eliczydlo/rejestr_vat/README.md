@@ -31,8 +31,12 @@ reżimy — ten pierwszy przetrwał zniesienie drugiego. Tabele `rejestr_vat_*`
 - Zakup (`TDowoduZakupu`): `MK`, `VAT_RR`, `WEW`.
 - Procedury sprzedaży w schemie: `WSTO_EE`, `IED`, `TP`, `TT_WNT`, `TT_D`,
   `MR_T`, `MR_UZ`, `I_42`, `I_63`, `B_SPV`, `B_SPV_DOSTAWA`, `B_MPV_PROWIZJA`.
-  Sprzedaż OSS (WSTO, TBE) w kraju konsumenta wpada do K_11 jak `np I` (dostawa poza
-  terytorium kraju); deklaracja VIU-DO jest poza rejestrem, w poleceniu `oss`.
+  `WSTO_EE` niesie wiersz z WSTO/TBE, który zostaje w ewidencji po polskiej stawce (§ 10 ust. 4 pkt 2a
+  rozporządzenia). Sprzedaż OSS (WSTO, TBE) w kraju konsumenta nie wchodzi do K_11 (§ 10 ust. 1 pkt 3
+  rozporządzenia, od 1.01.2022 z wyłączeniem procedur z działu XII rozdziału 6a): wiersz zostaje bez kwot K
+  (`oss_procedura`), a JPK go pomija. „W procedurze" znaczy WSTO/TBE ze stawką państwa z dnia sprzedaży
+  w rejestracji OSS (`oss.sprzedaz.rejestracja_na`); sprzedaż przed rejestracją albo po jej zakończeniu idzie do K_11
+  jak `np I`. Deklaracja VIU-DO jest poza rejestrem, w poleceniu `oss`. Wiersz niesie `oss_netto`: netto w złotych pozycji OSS wyjęte z K przy zasileniu (wiersze sprzed migracji 0343 mają 0). Uzgodnienie KPiR z JPK i proporcja art. 90 czytają ją z wiersza, a nie z dat rejestracji.
   Poza zakresem tej wersji (bez marży i bonów) jest tylko `TP` (powiązania,
   art. 32 ust. 2 pkt 1 ustawy o VAT) — kolumna `tp` istnieje, domyślnie `0`
   (nabywca będący podmiotem powiązanym ze sprzedawcą dostaje fakturę
@@ -106,6 +110,7 @@ wołający:
   jeden na numer pojazdu, od pierwszego wydatku: do 25. dnia miesiąca po nim, a gdy to sobota, niedziela albo
   święto, do najbliższego dnia roboczego (art. 115 Ordynacji); nie później niż
   przesłanie JPK za ten miesiąc. Terminy idą do skrzynki i do `korekty-vat vat26`.
+  Wpis pojazdu (udział 50 albo 100 %) idzie jedną drogą: `uslugi.korekty_vat.wejscie_pojazdu`.
   Ten sam udział biorą wybór „pojazd-50” w formularzach i zmiana przeznaczenia (art. 90b),
   przez `uslugi.korekty_vat.udzial_pojazdu_mieszanego`. Wpis pojazdu i wybór „pojazd-50” liczą odliczenie
   jako udział razy proporcja art. 90 (`uslugi.korekty_vat.odliczenie_pojazdu`); wybór z formularza zapisuje
@@ -150,9 +155,20 @@ wołający:
   piąta (dziesiąta) VAT, każda w pierwszym okresie roku następnego, w K_44 (zmniejszenie
   prawa daje kwoty ze znakiem minus). Rok oddania bierze się z ewidencji środka
   (`data_przyjecia`); bez ewidencji podaje go człowiek (`--rok-oddania`). Rodzaju
-  środka (`--nieruchomosc tak|nie`) program nie zna, więc człowiek podaje go zawsze;
-  dane zapisuje tabela `rejestr_vat_srodek_korekty` (migracja 0204), a kolejne zmiany
-  tej faktury muszą podać te same dane. Bez danych odmowa, nie wartość domyślna.
+  środka (`--nieruchomosc tak|nie`) ewidencja nie niesie, więc człowiek podaje go zawsze,
+  poleceniem `korekty-vat dane-srodka` (okno i strona mają ten sam zapis) albo przy zmianie
+  przeznaczenia. Dane zapisuje tabela `rejestr_vat_srodek_korekty` (migracja 0204). Zmiana
+  przeznaczenia z innymi danymi niż zapisane to odmowa, bo korekty liczą się z jednych danych. Bez danych odmowa,
+  nie wartość domyślna.
+  Korekta z proporcji (zakup z częściowym odliczeniem ze źródłem art. 90 ust. 4 albo 8, środek trwały; art. 91 ust. 1
+  i 3): za każdy rok k od roku oddania Y do Y+4 (do Y+9 dla nieruchomości) liczy się różnicę odliczenia tego roku, czyli
+  nieodliczony VAT przy proporcji roku k minus przy proporcji zakupu, a w pierwszym okresie roku k+1 wchodzi jej jedna
+  piąta (dziesiąta). Ostatni rok bierze resztę zaokrągleń, więc przy stałej proporcji suma części równa się całości co do
+  grosza. Rok bez obrotu nie ma proporcji: jego część to pozycja do wyjaśnień w okresie, w którym by weszła. Środek z udziałem
+  pojazdu `nieznany` (migracja 0452) nie dostaje kwoty, tylko pozycję do wyjaśnień w pierwszym okresie roku po zakupie.
+  Korekta roczna K_45 bierze wyłącznie zakupy bez środków trwałych, a ta wyłącznie środki trwałe. Poprawka
+  danych (`korekty-vat dane-srodka` przy wpisanych danych) przechodzi, dopóki JPK od tego okresu nie jest złożony, nie
+  ma wysyłki bez wyniku i faktura nie ma zmiany przeznaczenia; ślad w dzienniku ma dane przed i po.
   Środek o wartości początkowej do 15 000 zł (netto plus VAT nieodliczony) ma korektę
   jednorazową z ust. 7b i 7c, bez okresu wieloletniego. Liczy się tylko zmiana wyłączna:
   na czynności opodatkowane (`--prawo pelne`) albo na zwolnione lub niepodlegające

@@ -210,11 +210,12 @@ def test_lista_plac_pokazuje_miesiace_podstawy_z_rejestru(klient, konto, csrf_se
     assert "12 miesięcy przed należnością" not in odp.text
 
 
-def test_profil_kontroli_pokazuje_termin_korekty_119g_z_rejestru(klient, konto, zegar, ustawienia, monkeypatch):
+def test_postepowania_pokazuje_termin_korekty_119g_z_rejestru(klient, konto, zegar, ustawienia, monkeypatch):
     # Art. 81b § 1a Ordynacji: korektę po zawiadomieniu z art. 200 § 3 przyjmuje się przez liczbę dni z rejestru.
+    # Termin pokazuje ekran postępowań podatkowych (efa7b0162 przeniósł go z profilu), więc test czyta jego stronę.
     _podmien(monkeypatch, rejestr_regul.KOREKTA_119G_TERMIN_DNI, Decimal("7"))
     zaloguj(klient, zegar)
-    odp = klient.get("/profile-podatkowe")
+    odp = klient.get("/postepowania-podatkowe")
     assert odp.status_code == 200
     assert "korektę przyjmuje się przez 7 dni od doręczenia zawiadomienia z art. 200 § 3" in odp.text
     assert "przez 14 dni od doręczenia" not in odp.text

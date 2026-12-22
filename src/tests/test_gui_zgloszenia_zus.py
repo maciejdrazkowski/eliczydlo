@@ -97,7 +97,10 @@ def _dziennik_zgloszen(sciezka_bazy: Path) -> list[dict]:
 def test_zua_wlasciciela_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_peselu(
     qtbot, tmp_path, pomost_zadan, zamknij_watek
 ):
-    cfg, watek, _podatki, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    # Właściciel ze składkami społecznymi zgłasza się ZUA; sama zdrowotna dałaby ZZA.
+    cfg, watek, _podatki, sciezka_bazy = _ekran(
+        qtbot, tmp_path, pomost_zadan, zakres=("emerytalne", "rentowe", "wypadkowe", "zdrowotne")
+    )
     zamknij_watek.append(watek)
     ekran = EkranKartotekaPlacowa(cfg, watek)
     qtbot.addWidget(ekran)
@@ -111,7 +114,9 @@ def test_zua_wlasciciela_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_pe
     # Zasłona wczytywania wyłącza całą kartotekę: klik wcześniej nic nie zleca.
     qtbot.waitUntil(panel._przycisk.isEnabled, timeout=10000)
     panel._przycisk.click()
-    qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
+    # Przycisk wraca do stanu aktywnego dopiero po wyniku albo odmowie. Asercja niesie tekst okna, więc ślad mówi, czemu zapis nie powstał.
+    qtbot.waitUntil(panel._przycisk.isEnabled, timeout=10000)
+    assert panel.ostatni_plik is not None, panel._komunikat.text()
 
     plik = cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14-051000.xml"
     sha = hashlib.sha256(plik.read_bytes()).hexdigest()

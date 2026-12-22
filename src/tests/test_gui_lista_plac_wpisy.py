@@ -6,6 +6,7 @@ bez umowy ani pustego pola. Zapis i odmowy usługi testują testy usługi i stro
 from __future__ import annotations
 
 import inspect
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -15,7 +16,10 @@ pytestmark = pytest.mark.gui
 
 from PySide6.QtWidgets import QDialog, QMessageBox
 
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens import lista_plac as ekran_lista
+from eliczydlo.gui.watek_bazy import WatekBazy
+from tests.conftest import NIP_TESTOWY
 
 
 def _ostrzezenia(monkeypatch) -> list:
@@ -89,7 +93,7 @@ def test_dialog_ekwiwalentu_podpowiada_skladniki_i_miesiace_podstawy(qtbot):
     qtbot.addWidget(dialog)
     assert dialog._podstawa.placeholderText() == "np. 6000,00"
     tekst = dialog._podpowiedz.text()
-    assert "stałe składniki z miesiąca nabycia prawa" in tekst
+    assert "stałe składniki z miesiąca nabycia prawa do ekwiwalentu (miesiąc ustania umowy)" in tekst
     assert "średnia miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16)" in tekst
     assert "średnia miesięczna składników za okresy dłuższe z 12 poprzednich miesięcy (§ 17)" in tekst
     assert "Nie wpisuj sumy wypłat z kilku miesięcy" in tekst
@@ -107,11 +111,25 @@ def test_dialog_ekwiwalentu_pusta_suma_nie_zamyka_sie(qtbot, monkeypatch):
     assert dialog.result() == 0
 
 
-def test_przycisk_nieobecnosci_wysyla_liste_i_chorobe_zgodnie_z_podpisem_polecenia(qtbot, monkeypatch):
+def test_przycisk_nieobecnosci_wysyla_liste_i_chorobe_zgodnie_z_podpisem_polecenia(qtbot, monkeypatch, tmp_path, pomost_zadan):
     """Okno dokłada do wpisu 331 `lista_id` i rodzaj choroby. Zaakceptowany dialog wysyła kwargi, które muszą
     pasować do podpisu `polecenia.dodaj_nieobecnosc_listy_plac`: zmiana podpisu albo brakujące pole daje błąd
     tutaj, a nie TypeError przy wpisywaniu wynagrodzenia chorobowego. `opis` to opis zlecenia dla powłoki, nie pole usługi."""
-    ekran = ekran_lista.EkranListaPlac(SimpleNamespace(firma_nip="1234567890"), object())
+    # Ekran podłącza sygnały `wynik_gotowy` i `router_bledow` z wątku w konstruktorze, więc wątek to prawdziwy
+    # `WatekBazy` (jak w test_gui_lista_plac.py), a nie atrapa. Wysyłkę zastępuje lambda poniżej, więc baza nie jest czytana.
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "firma": {"nazwa": "Testowa Spółka", "nip": NIP_TESTOWY, "forma_prawna": "sp_zoo"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+        },
+    )
+    watek = WatekBazy(cfg, tmp_path / "test.db")
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    ekran = ekran_lista.EkranListaPlac(cfg, watek)
     qtbot.addWidget(ekran)
     lista = SimpleNamespace(id=7, numer="11/2026", status=ekran_lista.STATUS_ROBOCZY)
     ekran._zaznaczona_lista = lambda: lista
@@ -137,14 +155,99 @@ def test_przycisk_nieobecnosci_wysyla_liste_i_chorobe_zgodnie_z_podpisem_polecen
         lambda watek, nazwa, polecenie, **kwargi: wyslane.append((nazwa, polecenie, kwargi)),
     )
 
-    ekran._dodaj_nieobecnosc()
+    try:
+        ekran._dodaj_nieobecnosc()
 
-    assert len(wyslane) == 1
-    nazwa, polecenie, kwargi = wyslane[0]
-    assert nazwa == "lista_plac_dodaj_nieobecnosc"
-    assert polecenie is ekran_lista.polecenia.dodaj_nieobecnosc_listy_plac
-    assert kwargi["lista_id"] == 7
-    assert kwargi["rodzaj"] == ekran_lista.polecenia.RODZAJ_NIEOBECNOSCI_CHOROBA
-    assert kwargi["umowa_id"] == 3
-    polecenie_kwargi = {k: v for k, v in kwargi.items() if k != "opis"}
-    inspect.signature(polecenie).bind_partial(**polecenie_kwargi)
+        assert len(wyslane) == 1
+        nazwa, polecenie, kwargi = wyslane[0]
+        assert nazwa == "lista_plac_dodaj_nieobecnosc"
+        assert polecenie is ekran_lista.polecenia.dodaj_nieobecnosc_listy_plac
+        assert kwargi["lista_id"] == 7
+        assert kwargi["rodzaj"] == ekran_lista.polecenia.RODZAJ_NIEOBECNOSCI_CHOROBA
+        assert kwargi["umowa_id"] == 3
+        polecenie_kwargi = {k: v for k, v in kwargi.items() if k != "opis"}
+        inspect.signature(polecenie).bind_partial(**polecenie_kwargi)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _pozycja_listy(**pola):
+    dane = dict(
+        id=21, umowa_id=1, rodzaj_umowy=None, kod_tytulu="011000", brutto=Decimal("6000.00"),
+        zdrowotna=Decimal("0"), zaliczka=Decimal("0"), netto=Decimal("0"), koszt_pracodawcy=Decimal("0"),
+        data_rachunku=None, naleznosc_od_uczestnika=Decimal("0"),
+    )
+    dane.update(pola)
+    return SimpleNamespace(**dane)
+
+
+def _ekran_z_pozycja(qtbot, pozycja):
+    ekran = ekran_lista.EkranListaPlac(SimpleNamespace(firma_nip="1234567890"), object())
+    qtbot.addWidget(ekran)
+    ekran._zaznaczona_lista = lambda: SimpleNamespace(id=7, numer="11/2026", status=ekran_lista.STATUS_ROBOCZY)
+    ekran._umowy = (SimpleNamespace(id=1, imie="Anna", nazwisko="Testowa", rodzaj="umowa_o_prace"),)
+    ekran._pozycje = (pozycja,)
+    ekran._pokaz_pozycje()
+    return ekran
+
+
+def test_kolumna_rodzaj_pokazuje_rodzaj_pozycji_a_brak_z_numerem(qtbot):
+    """Uwaga 18. Kolumna „Rodzaj” bierze rodzaj z pozycji (z chwili naliczenia), nie z karty osoby. Pozycja bez
+    rodzaju (sprzed migracji 0343) pokazuje „brak (wpisz)” z numerem, żeby wiadomo było, którą wpisać.
+    Karta osoby to umowa o pracę, a pozycja z umową zlecenia: w kolumnie ma być zlecenie."""
+    ekran = _ekran_z_pozycja(qtbot, _pozycja_listy(rodzaj_umowy="umowa_zlecenia"))
+    assert ekran._tabela_pozycji.item(0, 1).text() == "Umowa zlecenia"
+
+    ekran = _ekran_z_pozycja(qtbot, _pozycja_listy(id=22, rodzaj_umowy=None))
+    assert ekran._tabela_pozycji.item(0, 1).text() == "brak (wpisz), pozycja nr 22"
+
+
+def test_dialog_rodzaju_bez_wyboru_odmawia_i_nic_nie_wysyla(qtbot, monkeypatch):
+    """Uwaga 18. Dialog zaczyna od „— wybierz —”. Zatwierdzenie bez wyboru daje ostrzeżenie i nie wysyła polecenia."""
+    ostrzezenia = _ostrzezenia(monkeypatch)
+    monkeypatch.setattr(
+        ekran_lista.QInputDialog, "getItem", lambda *a, **k: (ekran_lista._WYBIERZ_RODZAJ, True)
+    )
+    wyslane: list = []
+    ekran = _ekran_z_pozycja(qtbot, _pozycja_listy())
+    ekran._tabela_pozycji.setCurrentCell(0, 0)
+    ekran._kontekst = SimpleNamespace(wyslij=lambda *a, **k: wyslane.append(a))
+
+    ekran._rodzaj_pozycji()
+
+    assert len(ostrzezenia) == 1
+    assert wyslane == []
+
+
+def test_dialog_rodzaju_przy_pozycji_z_rodzajem_daje_komunikat(qtbot, monkeypatch):
+    """Uwaga 18. Pozycja z rodzajem nie otwiera dialogu wyboru, tylko mówi, jaki rodzaj już ma i że polecenie go nie zmienia."""
+    komunikaty: list = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: komunikaty.append(a))
+    monkeypatch.setattr(
+        ekran_lista.QInputDialog, "getItem", lambda *a, **k: pytano.append(a) or ("", False)
+    )
+    pytano: list = []
+    ekran = _ekran_z_pozycja(qtbot, _pozycja_listy(rodzaj_umowy="umowa_o_prace"))
+    ekran._tabela_pozycji.setCurrentCell(0, 0)
+
+    ekran._rodzaj_pozycji()
+
+    assert pytano == []
+    assert len(komunikaty) == 1
+    assert "Umowa o pracę" in komunikaty[0][2]
+
+
+def test_rodzaj_pozycji_jest_w_routerze_bledow_okna(qtbot):
+    """Uwaga 16. Polecenie rodzaju pozycji bez obsługi w routerze zostawia zasłonę po odmowie i nie odświeża
+    po sukcesie. Okno rejestruje błąd tego polecenia w routerze, tak jak pozostałe zapisy listy."""
+    zarejestrowane: dict = {}
+    watek = SimpleNamespace(
+        router_bledow=SimpleNamespace(zarejestruj=lambda id_polecenia, obsluga: zarejestrowane.setdefault(id_polecenia, obsluga)),
+        wynik_gotowy=SimpleNamespace(connect=lambda *_: None),
+    )
+    ekran = ekran_lista.EkranListaPlac(SimpleNamespace(firma_nip="1234567890"), watek)
+    qtbot.addWidget(ekran)
+
+    assert ekran_lista._POL_RODZAJ_POZYCJI in zarejestrowane
+    assert zarejestrowane[ekran_lista._POL_RODZAJ_POZYCJI] == ekran._blad

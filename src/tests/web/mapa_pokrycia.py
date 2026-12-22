@@ -60,6 +60,8 @@ MAPA: dict[str, Wpis] = {
     "sprawdz_integralnosc_bazy": Wpis("pulpit", "1e"),
     # --- etap: KSeF i faktury ---
     "dokoncz_ksiegowanie": Wpis("faktury_sprzedaz", "2"),
+    # Kurs KPiR faktury sprzedaży bez kursu: strona zleca przez kolejkę (`faktura_sprzedazy_kurs_uzupelnij`).
+    "uzupelnij_kurs_sprzedazy": Wpis("faktury_sprzedaz", "2"),
     "wystaw_fakture": Wpis("faktury_sprzedaz", "2"),
     # Odpowiednik z napisami formularza (rodzaj kolejki `faktura_wystaw`): woła `wystaw_fakture`.
     "wystaw_fakture_z_formularza": Wpis("faktury_sprzedaz", "2"),
@@ -75,6 +77,7 @@ MAPA: dict[str, Wpis] = {
     "zadekretuj_fakture_sprzedazy": Wpis("faktury_sprzedaz", "2"),
     "rozstrzygnij_probe_ksef": Wpis("faktury_sprzedaz", "2"),
     "rozstrzygnij_probe_ksef_recznie": Wpis("faktury_sprzedaz", "2"),
+    "odrzuc_numer_zajety": Wpis("faktury_sprzedaz", "2"),
     # Dosłanie faktur offline: strona zleca przez kolejkę (rodzaj `ksef_dosylka`), CLI woła tę samą funkcję.
     "wykonaj_ksef_dosylke": Wpis("faktury_sprzedaz", "2"),
     # Identyfikator zbiorczy KSeF dla faktur zakupu z listy „Do zapłaty”: okno, strona i CLI wołają tę samą usługę.
@@ -104,6 +107,8 @@ MAPA: dict[str, Wpis] = {
     # Zatrzymanie i wznowienie szablonu cyklicznego: strona planów i CLI wołają tę samą usługę.
     "zatrzymaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
     "wznow_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
+    # Zdjęcie wskazania zastępowanej faktury ze szkicu: kreator na stronie, okno i `faktury odepnij-zastepowana`.
+    "odepnij_zastepowana_od_szkicu": Wpis("faktury_sprzedaz", "2"),
     "dodaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
     # Kartoteka pozycji na stronie planów: dodanie, zmiana ceny, aktywacja (ta sama usługa co CLI `pozycje`).
     "dodaj_pozycje_kartoteki": Wpis("faktury_sprzedaz", "2"),
@@ -147,8 +152,12 @@ MAPA: dict[str, Wpis] = {
     "uzupelnij_kurs_zakupu": Wpis("faktury_zakup", "2"),
     # Faktury VAT RR (art. 116 ustawy o VAT): rolnik, wystawienie i zapłata na ekranie zakupów.
     "dodaj_rolnika_rr": Wpis("faktury_zakup", "2"),
+    "zmien_rolnika_rr": Wpis("faktury_zakup", "2"),
     "wystaw_fakture_rr": Wpis("faktury_zakup", "2"),
     "zaplac_fakture_rr": Wpis("faktury_zakup", "2"),
+    "cofnij_zaplate_rr": Wpis("faktury_zakup", "2"),
+    "skoryguj_fakture_rr": Wpis("faktury_zakup", "2"),
+    "rozlicz_korekte_rr": Wpis("faktury_zakup", "2"),
     "wystaw_wezwanie_do_zaplaty": Wpis("faktury_sprzedaz", "2"),
     "pomin_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "oznacz_zakup_jako_reprezentacje": Wpis("faktury_zakup", "2"),
@@ -222,7 +231,7 @@ MAPA: dict[str, Wpis] = {
     "usun_ulge_pit36": Wpis("podatki", "3"),
     # --- plik DRA w KEDU 5.7 i odnotowanie jego złożenia ---
     "zapisz_dra_kedu": Wpis("podatki", "3"),
-    # Zgłoszenia ZUS (ZUA, ZZA, ZWUA, ZPA) w kartotece „Osoby i umowy”, dla każdej formy; okno i strona wołają tę samą usługę.
+    # Zgłoszenia ZUS (ZUA, ZZA, ZWUA) w kartotece „Osoby i umowy”, dla każdej formy; okno i strona wołają tę samą usługę.
     "zapisz_zgloszenie_zus": Wpis("kartoteka_placowa", "5"),
     "odnotuj_zlozenie_dra_kedu": Wpis("podatki", "3"),
     "oznacz_kontrole_zakonczona": Wpis("kontrola_miesiaca", "3"),
@@ -237,6 +246,9 @@ MAPA: dict[str, Wpis] = {
     "popraw_kwote_roznicy": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
     "ustaw_date_zlecenia": Wpis("bank", "3"),
+    # Znacznik MPP i uzupełnienie różnicy kursowej: okno, strona i CLI wołają te same usługi.
+    "ustaw_znacznik_mpp": Wpis("bank", "3"),
+    "uzupelnij_roznice_kursowa": Wpis("bank", "3"),
     "domknij_rozrachunki_z_wyciagu": Wpis("bank", "3"),
     "ksieguj_ruch_zaliczki_z_wyciagu": Wpis("bank", "3"),
     "zatwierdz_propozycje_bankowa": Wpis("bank", "3"),
@@ -255,6 +267,8 @@ MAPA: dict[str, Wpis] = {
     "otworz_okres_obrotowy": Wpis("zamkniecia", "4"),
     "zamknij_okres": Wpis("zamkniecia", "4"),
     "rozlicz_wynik_finansowy": Wpis("zamkniecia", "4"),
+    "wycen_zobowiazania_walutowe": Wpis("zamkniecia", "4"),
+    "cofnij_wycene_zobowiazania": Wpis("zamkniecia", "4"),
     "zapisz_remanent_poczatkowy": Wpis("remanenty", "4"),
     "zapisz_remanent_koncowy": Wpis("remanenty", "4"),
     "zapisz_remanent_miesieczny": Wpis("remanenty", "4"),
@@ -291,7 +305,9 @@ MAPA: dict[str, Wpis] = {
     "popraw_kartoteke_vat_spolki": Wpis("vat_jpk", "4"),
     "wpisz_pojazd_vat": Wpis("vat_jpk", "4"),
     "uzupelnij_zrodlo_proporcji_vat": Wpis("vat_jpk", "4"),
+    "zapisz_dane_srodka_vat": Wpis("vat_jpk", "4"),
     "zmiana_przeznaczenia_vat": Wpis("vat_jpk", "4"),
+    "popraw_oddanie_korekty_vat": Wpis("vat_jpk", "4"),
     "zastosuj_ulge_zle_dlugi_vat": Wpis("vat_jpk", "4"),
     "generuj_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),
     "potwierdz_zera_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),
@@ -299,6 +315,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_vat_ue": Wpis("vat_ue", "4"),
     # Procedura OSS (VIU-DO): okno, strona i CLI `oss` wołają te same funkcje; ekran „OSS” w etapie 4.
     "zarejestruj_oss": Wpis("oss", "4"),
+    "korekta_rejestracji_oss": Wpis("oss", "4"),
+    "przelicz_wiersze_oss": Wpis("oss", "4"),
     "ustaw_kurs_ebc_oss": Wpis("oss", "4"),
     "zloz_viu_do": Wpis("oss", "4"),
     "zarejestruj_ioss": Wpis("oss", "4"),
@@ -399,6 +417,8 @@ MAPA: dict[str, Wpis] = {
     "dodaj_pozycje_listy_plac": Wpis("lista_plac", "5b"),
     # Usunięcie pozycji i roboczej listy: okno, strona i CLI (`place lista pozycja-usun`, `place lista usun`) wołają te same usługi.
     "usun_pozycje_listy_plac": Wpis("lista_plac", "5b"),
+    # Wpis rodzaju umowy pozycji sprzed migracji 0343 (okno, strona i CLI `place lista pozycja-rodzaj` wołają tę usługę).
+    "ustaw_rodzaj_pozycji_listy_plac": Wpis("lista_plac", "5b"),
     "usun_liste_plac": Wpis("lista_plac", "5b"),
     # Nieobecność 331 na roboczej liście (okno i strona, ta sama usługa co `place lista nieobecnosc`).
     "dodaj_nieobecnosc_listy_plac": Wpis("lista_plac", "5b"),
@@ -472,6 +492,7 @@ MAPA: dict[str, Wpis] = {
     "eksportuj_sprawozdanie": Wpis("sprawozdanie", "5"),
     "eksportuj_sprawozdanie_xml": Wpis("sprawozdanie", "5"),
     "zapisz_zatrudnienie": Wpis("sprawozdanie", "5"),
+    "ustaw_status_roku_poprzedniego": Wpis("sprawozdanie", "5"),
     "zapisz_podpis": Wpis("sprawozdanie", "5"),
     "zapisz_teksty_sprawozdania": Wpis("sprawozdanie", "5"),
     "wydruk_dokumentacji_polityki": Wpis("sprawozdanie", "5"),
@@ -551,6 +572,9 @@ MAPA: dict[str, Wpis] = {
     "zapisz_kurs_euro_sme": Wpis("sme", "5"),
     "zapisz_kurs_waluty_sme": Wpis("sme", "5"),
     "popraw_kurs_waluty_sme": Wpis("sme", "5"),
+    "popraw_kurs_euro_sme": Wpis("sme", "5"),
+    "ustaw_uprzednie_powiadomienie_sme": Wpis("sme", "5"),
+    "dezaktywuj_numer_ex_sme": Wpis("sme", "5"),
     "wydruk_informacji_sme": Wpis("sme", "5"),
     "zapisz_zlozenie_informacji_sme": Wpis("sme", "5"),
 }
