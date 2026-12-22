@@ -40,11 +40,13 @@
 </fieldset>
 {% endmacro %}
 
-{#- Formularz operacji lokalnej z jednorazowym tokenem; treść pól w {% call %}. -#}
-{% macro formularz(akcja, cel, token, przycisk) %}
-<form method="post" action="{{ akcja }}" hx-post="{{ akcja }}" hx-target="#{{ cel }}">
+{#- Formularz operacji lokalnej z jednorazowym tokenem; treść pól w {% call %}. `id_tokenu` (niepusty) nazywa pole tokenu,
+    żeby odpowiedź z nowym tokenem (`odnow` w `uruchom`) je podmieniła po udanym zapisie; `hx-sync` nie puszcza drugiego
+    wysłania, dopóki pierwsze trwa. -#}
+{% macro formularz(akcja, cel, token, przycisk, id_tokenu="") %}
+<form method="post" action="{{ akcja }}" hx-post="{{ akcja }}" hx-target="#{{ cel }}"{% if id_tokenu %} hx-sync="this:drop"{% endif %}>
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <input type="hidden" name="token_operacji" value="{{ token }}">
+  <input type="hidden" name="token_operacji" value="{{ token }}"{% if id_tokenu %} id="{{ id_tokenu }}"{% endif %}>
   {{ caller() }}
   <button type="submit">{{ przycisk }}</button>
 </form>

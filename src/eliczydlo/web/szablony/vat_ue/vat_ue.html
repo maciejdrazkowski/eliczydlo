@@ -34,7 +34,7 @@
 <section aria-labelledby="naglowek-generuj">
   <div class="karta-naglowek"><h2 id="naglowek-generuj">Generowanie pliku</h2></div>
   <p class="podtytul">Program zapisuje plik XML po walidacji XSD i niczego nie wysyła. Składa go Pan/Pani w e-formularzu MF albo w e-Urzędzie Skarbowym.</p>
-  {% call formularz("/vat-ue/generuj", "vat-ue-generuj-wynik", token_generuj, "Wygeneruj i sprawdź XSD") %}
+  {% call formularz("/vat-ue/generuj", "vat-ue-generuj-wynik", token_generuj, "Wygeneruj i sprawdź XSD", id_tokenu="tok-vat-ue-generuj") %}
     <input type="hidden" name="okres" value="{{ okres }}">
     <label for="rodzaj-vat-ue">Rodzaj</label>
     <select id="rodzaj-vat-ue" name="rodzaj">

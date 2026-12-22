@@ -101,8 +101,9 @@ def generuj(
         )
         return polecenia.wydruk_kontrolny_vat_ue(wynik).splitlines()
 
-    # Bez `odmowa_zwalnia_token`: plik idzie na dysk po commicie wiersza informacji. Gdy zapis pliku padnie,
-    # wiersz już jest, więc poprawka z tym tokenem nie może zrobić drugiej informacji.
+    # Odmowa domeny (brak dowodu WDT, brak zmian, informacja już złożona) pada przed wierszem albo cofa transakcję,
+    # więc token się zwalnia i poprawiony formularz z tym samym tokenem wytwarza plik. Padnięcie zapisu pliku po
+    # commicie to `PlikWynikuError` (BazaError): wiersz już jest, więc flaga go nie zwalnia i token zostaje niepewny.
     return uruchom(
         request,
         EKRAN,
@@ -111,7 +112,9 @@ def generuj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={napis}",
+        odmowa_zwalnia_token=True,
         skrot_danych=True,
+        id_tokenu="tok-vat-ue-generuj",
     )
 
 
