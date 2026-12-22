@@ -19,6 +19,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from PySide6.QtCore import Qt
@@ -36,12 +37,16 @@ from eliczydlo.gui.screens.profile_ubezpieczeniowe import (
     _OkresUbezpieczeniaDialog,
     _ProfilUbezpieczonegoDialog,
     _PodstawaMzpDialog,
+    _PodstawaOkresuDialog,
+    _SkladkaRecznaDialog,
     _UlgaDialog,
     _UsunUlgeDialog,
+    _ZamknijOkresDialog,
 )
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wplaty
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
 
@@ -1010,3 +1015,131 @@ def test_usuniecie_ulgi_z_ekranu_kasuje_wiersz_w_bazie(qtbot, tmp_path, pomost_z
         assert conn.execute("SELECT COUNT(*) FROM ulga_skladkowa").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+@pytest.fixture(params=["watek_gotowy", "watek_zdalny"])
+def watek_okna(request):
+    """R070#2: przyciski okresu i składki sprawdza się w oknie lokalnym i zdalnym (ten sam ekran, dwa wątki)."""
+    return request.getfixturevalue(request.param)
+
+
+def _okres_z_wplata_za_czerwiec(sciezka_bazy) -> int:
+    """Osoba z okresem od 1.01.2026 i zapłaconą składką zdrowotną za czerwiec: miesiąc rozliczony w okresie."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        osoba = _zapisz_osobe_wprost(conn)
+        okres = _zapisz_okres_wprost(conn, ubezpieczony_id=osoba)
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+            data_wplaty=date(2026, 7, 10),
+            okres="2026-06",
+            kwota=Decimal("432.54"),
+        )
+    finally:
+        conn.close()
+    return okres
+
+
+def _wiersze_bazy(sciezka_bazy, sql: str) -> list[tuple]:
+    conn = db.polacz(sciezka_bazy)
+    try:
+        return [tuple(w) for w in conn.execute(sql).fetchall()]
+    finally:
+        conn.close()
+
+
+def _ekran_z_zaznaczonym_okresem(qtbot, cfg, watek) -> EkranProfileUbezpieczeniowe:
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_okresy.rowCount() == 1, timeout=5000)
+    ekran._tabela_okresy.selectRow(0)
+    return ekran
+
+
+def test_przycisk_zamknij_okres_zapisuje_do_po_potwierdzeniu_korekty(qtbot, watek_okna, monkeypatch):
+    """R070#2: „Zamknij okres…” przy miesiącu rozliczonym (czerwiec, składka zapłacona), który wypada częściowo
+    w okresie. Usiłując bez potwierdzenia korekty DRA usługa odmawia i nic nie zmienia. Przycisk z zaznaczonym polem
+    zapisuje `obowiazuje_do` = 2026-06-15, czyli ustanie od 16.06.2026. Ta sama droga co CLI i strona."""
+    cfg, watek, sciezka_bazy = watek_okna
+    okres = _okres_z_wplata_za_czerwiec(sciezka_bazy)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        with pytest.raises(NieprawidloweDaneError, match="korekty DRA"):
+            polecenia.zamknij_okres_ubezpieczenia(
+                cfg, conn, kontekst=kontekst_testowy(), okres_id=okres,
+                obowiazuje_do_tekst="2026-06-15", potwierdzam_korekte_dra=False,
+            )
+    finally:
+        conn.close()
+    assert _wiersze_bazy(sciezka_bazy, "SELECT obowiazuje_do FROM okres_ubezpieczenia") == [(None,)]
+
+    ekran = _ekran_z_zaznaczonym_okresem(qtbot, cfg, watek)
+    _monkeypatch_dialog(
+        monkeypatch, _ZamknijOkresDialog,
+        wynik=QDialog.DialogCode.Accepted,
+        do_tekst="2026-06-15", potwierdzam_korekte_dra=True,
+    )
+    ekran._zamknij_okres()
+
+    qtbot.waitUntil(
+        lambda: _wiersze_bazy(sciezka_bazy, "SELECT obowiazuje_do FROM okres_ubezpieczenia") == [("2026-06-15",)],
+        timeout=5000,
+    )
+
+
+def test_przycisk_popraw_podstawe_okresu_zapisuje_po_potwierdzeniu_korekty(qtbot, watek_okna, monkeypatch):
+    """R070#2: „Popraw podstawę okresu…” przy miesiącu rozliczonym. Bez potwierdzenia usługa odmawia i nic nie
+    zmienia. Z zaznaczonym polem zapisuje 5652,00 zł jako 5652.00 w `podstawa_deklarowana` (ręcznie: ta sama kwota)."""
+    cfg, watek, sciezka_bazy = watek_okna
+    okres = _okres_z_wplata_za_czerwiec(sciezka_bazy)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        with pytest.raises(NieprawidloweDaneError, match="korekty DRA"):
+            polecenia.popraw_podstawe_okresu(
+                cfg, conn, kontekst=kontekst_testowy(), okres_id=okres,
+                podstawa_tekst="5652,00", potwierdzam_korekte_dra=False,
+            )
+    finally:
+        conn.close()
+    assert _wiersze_bazy(sciezka_bazy, "SELECT podstawa_deklarowana FROM okres_ubezpieczenia") == [(None,)]
+
+    ekran = _ekran_z_zaznaczonym_okresem(qtbot, cfg, watek)
+    _monkeypatch_dialog(
+        monkeypatch, _PodstawaOkresuDialog,
+        wynik=QDialog.DialogCode.Accepted,
+        podstawa="5652,00", potwierdzam_korekte_dra=True,
+    )
+    ekran._popraw_podstawe_okresu()
+
+    qtbot.waitUntil(
+        lambda: _wiersze_bazy(sciezka_bazy, "SELECT podstawa_deklarowana FROM okres_ubezpieczenia") == [("5652.00",)],
+        timeout=5000,
+    )
+
+
+def test_przycisk_skladki_za_miesiac_zapisuje_wiersz_skladki_recznej(qtbot, watek_okna, monkeypatch):
+    """R070#2: „+ Składki za miesiąc…” zapisuje wiersz `skladka_reczna_miesiaca` za 2026-07 z kwotą 1234,56 zł
+    (ręcznie: 1234.56, ta sama liczba co w test_adapter_zapisz_skladke_reczna_mutuje)."""
+    cfg, watek, sciezka_bazy = watek_okna
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _zapisz_osobe_wprost(conn)
+    finally:
+        conn.close()
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    _monkeypatch_dialog(
+        monkeypatch, _SkladkaRecznaDialog,
+        wynik=QDialog.DialogCode.Accepted,
+        miesiac="2026-07", kwota="1234,56",
+    )
+    ekran._dodaj_skladke_reczna()
+
+    qtbot.waitUntil(
+        lambda: _wiersze_bazy(sciezka_bazy, "SELECT miesiac, kwota FROM skladka_reczna_miesiaca") == [("2026-07", "1234.56")],
+        timeout=5000,
+    )
