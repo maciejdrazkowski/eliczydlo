@@ -337,33 +337,46 @@ def test_roz_bez_terminu_odmawia_przed_numerem(
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
 
 
+@pytest.mark.parametrize(
+    ("forma", "oczekiwane"),
+    [
+        ("rachunek", [("130", "Wn", Decimal("1230.00")), (_KONTO_ZALICZEK, "Ma", Decimal("1230.00"))]),
+        ("kasa", [("100", "Wn", Decimal("1230.00")), (_KONTO_ZALICZEK, "Ma", Decimal("1230.00"))]),
+        (
+            "mpp",
+            [
+                ("131", "Wn", Decimal("230.00")),
+                ("130", "Wn", Decimal("1000.00")),
+                (_KONTO_ZALICZEK, "Ma", Decimal("1230.00")),
+            ],
+        ),
+    ],
+)
 def test_wplata_zaliczki_ksieguje_konto_wskazanej_formy(
-    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    spolka: tuple[Konfiguracja, sqlite3.Connection], forma: str, oczekiwane: list[tuple[str, str, Decimal]]
 ) -> None:
-    """ZAL na 1230,00 zł brutto wpłacona do kasy: Wn 100 zamiast domyślnego 130.
+    """ZAL na 1230,00 zł brutto (netto 1000,00, VAT 230,00) wpłacona z formą `forma` przez adapter
+    `klienci.polecenia.wystaw_zaliczke_lub_rozliczenie`, tę samą funkcję, co okno, strona i CLI.
 
-    Ręcznie: K_P = 1230 × 23 / 123 = 230,00 zł. Wpłata: Wn 100 1230,00 / Ma 201 1230,00, a rachunek 130 bez ruchu.
-    Bez poprawki wpłata zawsze idzie na 130, więc ten test jest czerwony."""
+    Ręcznie: K_P = 1230 × 23 / 123 = 230,00 zł. rachunek: Wn 130 1230 / Ma 201 1230. kasa: Wn 100 1230 / Ma 201 1230.
+    mpp: VAT na rachunku VAT Wn 131 230 i reszta na rachunku bieżącym Wn 130 1000; Ma 201 1230 (art. 108a ust. 2
+    ustawy o VAT). Bez poprawki adapter przekazuje jedno konto, więc mpp dostaje całe brutto na 131 i test pada."""
     cfg, conn = spolka
-    wynik = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+    wynik = klienci_polecenia.wystaw_zaliczke_lub_rozliczenie(
         cfg,
         conn,
         lambda numer: _zal(numer, "1230.00"),
         kontekst=kontekst_testowy("wystawienie ZAL"),
+        rodzaj="ZAL",
         rok=2027,
         nabywca_nip=_NIP_ODBIORCY,
-        termin=None,
+        zaliczka=_zal("X", "1230.00").zaliczka,
+        forma_zaplaty=forma,
         tryb="offline",
         offline_przypadek="niedostepnosc",
-        seria="ZAL",
-        konta={"srodki_pieniezne": "100"},
     )
 
-    assert _pozycje(conn, wynik.dekrety_dodatkowe[0]) == [
-        ("100", "Wn", Decimal("1230.00")),
-        (_KONTO_ZALICZEK, "Ma", Decimal("1230.00")),
-    ]
-    assert _obroty(conn, "130") == (Decimal("0"), Decimal("0"))
+    assert sorted(_pozycje(conn, wynik.dekrety_dodatkowe[0])) == sorted(oczekiwane)
 
 
 def test_zal_w_spolce_bez_formy_zaplaty_odmawia_przed_numerem(
