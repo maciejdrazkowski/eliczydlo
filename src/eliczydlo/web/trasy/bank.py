@@ -549,26 +549,28 @@ def znacznik_mpp(
         raise HTTPException(status_code=400, detail="Odpowiedz na pytanie o MPP: tak albo nie.")
     pozycja = int(pozycja_id)
     odpowiedz = zaplata_mpp.strip() == "tak"
-    with otworz(request, EKRAN) as kon:
 
-        def wykonaj() -> dict[str, Any]:
-            polecenia.ustaw_znacznik_mpp(
-                kon.cfg,
-                kon.conn,
-                pozycja,
-                zaplata_mpp=odpowiedz,
-                kontekst=kon.kontekst(f"strona: znacznik MPP pozycji wyciągu #{pozycja}"),
-            )
-            return {"tekst": f"Pozycja #{pozycja}: znacznik MPP {'tak' if odpowiedz else 'nie'}."}
-
-        wynik, stan = operacje.jednorazowo(
-            kon.ust,
-            f"bank_znacznik_mpp:{pozycja}",
-            token_operacji,
-            wykonaj,
-            odmowa_zwalnia_token=True,
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.ustaw_znacznik_mpp(
+            kon.cfg,
+            kon.conn,
+            pozycja,
+            zaplata_mpp=odpowiedz,
+            kontekst=kon.kontekst(f"strona: znacznik MPP pozycji wyciągu #{pozycja}"),
         )
-    return _odpowiedz_akcji(request, "Znacznik MPP", wynik, stan)
+        return f"Pozycja #{pozycja}: znacznik MPP {'tak' if odpowiedz else 'nie'}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja=f"bank_znacznik_mpp:{pozycja}",
+        tytul="Znacznik MPP",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
 
 
 @router.post("/bank/roznica-uzupelnij")
@@ -589,27 +591,29 @@ def roznica_uzupelnij(
     if not kurs.strip() and not kwota_waluty.strip():
         raise HTTPException(status_code=400, detail="Podaj kurs NBP albo kwotę w walucie faktury.")
     pozycja = int(pozycja_id)
-    with otworz(request, EKRAN) as kon:
 
-        def wykonaj() -> dict[str, Any]:
-            polecenia.uzupelnij_roznice_kursowa(
-                kon.cfg,
-                kon.conn,
-                pozycja,
-                kurs_platnosci=kurs.strip() or None,
-                kwota_waluty=kwota_waluty.strip() or None,
-                kontekst=kon.kontekst(f"strona: różnica kursowa pozycji wyciągu #{pozycja}"),
-            )
-            return {"tekst": f"Pozycja #{pozycja}: różnica kursowa zaksięgowana, KPiR przeliczony."}
-
-        wynik, stan = operacje.jednorazowo(
-            kon.ust,
-            f"bank_roznica_uzupelnij:{pozycja}",
-            token_operacji,
-            wykonaj,
-            odmowa_zwalnia_token=True,
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.uzupelnij_roznice_kursowa(
+            kon.cfg,
+            kon.conn,
+            pozycja,
+            kurs_platnosci=kurs.strip() or None,
+            kwota_waluty=kwota_waluty.strip() or None,
+            kontekst=kon.kontekst(f"strona: różnica kursowa pozycji wyciągu #{pozycja}"),
         )
-    return _odpowiedz_akcji(request, "Różnica kursowa", wynik, stan)
+        return f"Pozycja #{pozycja}: różnica kursowa zaksięgowana, KPiR przeliczony."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja=f"bank_roznica_uzupelnij:{pozycja}",
+        tytul="Różnica kursowa",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
 
 
 @router.post("/bank/roznica/popraw")
