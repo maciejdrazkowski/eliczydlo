@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -242,10 +243,12 @@ def test_jpk_v7k_wykazuje_zakup_w_okresie_zaplaty_z_oznaczeniem_mk(conn, cfg):
         data_zaplaty=date(2027, 5, 10), kwota="6150,00",
     )
     # Ewidencja pliku to miesiąc pliku: w marcu zakup bez zapłaty nie ma żadnego wiersza z DokumentZakupu.
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2027-03", Decimal("0"))
     marzec = etree.fromstring(v7k.generuj(conn, cfg, "2027-03", data_wytworzenia=_WYTWORZENIE).xml_bytes)
     assert marzec.find(f".//{_NS}DokumentZakupu") is None
 
     # Maj: część z zapłaty 10.05, oznaczona MK, z K_42 i K_43 do odliczenia.
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2027-05", Decimal("0"))
     maj = etree.fromstring(v7k.generuj(conn, cfg, "2027-05", data_wytworzenia=_WYTWORZENIE).xml_bytes)
     wiersze = [w for w in maj.iter(f"{_NS}ZakupWiersz") if w.find(f"{_NS}DokumentZakupu") is not None]
     assert len(wiersze) == 1

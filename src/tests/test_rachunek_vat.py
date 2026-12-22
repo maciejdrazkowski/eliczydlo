@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.__main__ import main
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
@@ -756,7 +757,9 @@ def test_podglad_v7k_niesie_udzial_tylko_za_miesiac_z_deklaracja(conn_czynny, cf
     conn_czynny.commit()
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-02-10", mpp=1)
     _zakup_z_platnoscia(conn_czynny, nr=2, vat="50.00", data="2027-03-04", mpp=0)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
     v7k.generuj(conn_czynny, cfg, "2027-01", data_wytworzenia=datetime(2027, 4, 20, 8, 0, 0))
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-03", Decimal("0"))
     v7k.generuj(conn_czynny, cfg, "2027-03", data_wytworzenia=datetime(2027, 4, 20, 8, 0, 0))
 
     za_marzec = uslugi_jpk.podglad_v7k_wygenerowanego(cfg, conn_czynny, "2027-03")
@@ -850,6 +853,7 @@ def test_podglad_wygenerowanego_v7m_niesie_udzial_bez_zwrotu(conn_czynny, cfg):
     # spełniony.
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
     _zakup_z_platnoscia(conn_czynny, nr=2, vat="50.00", data="2027-01-05", mpp=0)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
     v7m.generuj(conn_czynny, cfg, "2027-01", data_wytworzenia=datetime(2027, 2, 20, 8, 0, 0))
 
     podglad = uslugi_jpk.podglad_v7m_wygenerowanego(cfg, conn_czynny, "2027-01")

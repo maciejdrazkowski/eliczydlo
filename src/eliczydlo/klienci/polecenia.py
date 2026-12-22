@@ -60,6 +60,7 @@ from typing import Any
 import hashlib
 import re
 import sqlite3
+from decimal import Decimal
 import tempfile
 from datetime import UTC, date, datetime
 from glob import escape as glob_escape
@@ -4453,6 +4454,14 @@ def stan_metody_jpk(
     if metoda is None:
         return "nieznana"
     return "kwartalna" if metoda else "miesieczna"
+
+
+def ustaw_nadwyzke_otwarcia_jpk(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres: str, kwota: str
+) -> Decimal | None:
+    """Nadwyżka z deklaracji złożonej poza programem (P_39) za `okres`: ta sama funkcja usługi co CLI
+    `jpk nadwyzka-otwarcia`, okno i strona. Zwraca poprzednio wpisaną kwotę albo None."""
+    return uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, kwota, kontekst=kontekst)
 
 
 def zamknij_probe_jpk(

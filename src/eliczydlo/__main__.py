@@ -5498,6 +5498,33 @@ def _polecenie_jpk_przenies_upo(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_jpk_nadwyzka_otwarcia(args: argparse.Namespace) -> int:
+    """`jpk nadwyzka-otwarcia` — P_39 za okres z deklaracji złożonej poza programem. Program bierze tę kwotę,
+    gdy w programie nie ma deklaracji za miesiąc przed okresem, i nie zgaduje jej: bez wpisu JPK odmawia.
+    Ta sama funkcja usługi co okno i strona."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        poprzednia = polecenia.ustaw_nadwyzke_otwarcia_jpk(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "jpk nadwyzka-otwarcia"),
+            okres=args.okres,
+            kwota=args.kwota,
+        )
+    except (VatJpkError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD (JPK): {e}")
+        return 1
+    finally:
+        conn.close()
+    if poprzednia is not None:
+        print(f"Nadwyżka za {args.okres} była {poprzednia} zł i została zmieniona na {args.kwota} zł.")
+    else:
+        print(f"Zapisano nadwyżkę z poprzedniej deklaracji za {args.okres}: {args.kwota} zł.")
+    return 0
+
+
 def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
     """`jpk zamknij-probe` — zamyka nierozstrzygniętą próbę wysyłki tak, jak rozstrzygnął ją urząd.
     `--przyjeta NUMER`: urząd przyjął deklarację pod tym numerem referencyjnym. `--potwierdzam-odrzucenie`:
@@ -19820,6 +19847,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="bez --przyjeta: sprawdziłeś w e-Urzędzie Skarbowym, że deklaracja nie jest zarejestrowana",
     )
 
+    jpk_nadwyzka_parser = jpk_sub.add_parser(
+        "nadwyzka-otwarcia",
+        help="wpisz P_39 za okres z deklaracji złożonej poza programem (także 0), gdy za miesiąc przed okresem nie ma deklaracji w programie",
+    )
+    jpk_nadwyzka_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_nadwyzka_parser.add_argument(
+        "--kwota", required=True, metavar="ZŁ", help="nadwyżka do przeniesienia z deklaracji poza programem; 0 też"
+    )
+
     jpk_pkpir_parser = jpk_sub.add_parser(
         "pkpir", help="wygeneruj JPK_PKPiR(3) za rok podatkowy z tabeli kpir_wpis"
     )
@@ -23526,6 +23562,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_jpk_przenies_upo(args)
         if args.jpk_polecenie == "zamknij-probe":
             return _polecenie_jpk_zamknij_probe(args)
+        if args.jpk_polecenie == "nadwyzka-otwarcia":
+            return _polecenie_jpk_nadwyzka_otwarcia(args)
         if args.jpk_polecenie == "kr-pd" and args.jpk_kr_pd_polecenie == "generuj":
             return _jpk_kr_pd_generuj(args)
         if args.jpk_polecenie == "kr-pd" and args.jpk_kr_pd_polecenie == "podglad":

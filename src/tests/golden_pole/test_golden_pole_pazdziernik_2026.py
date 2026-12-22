@@ -25,6 +25,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m
@@ -139,6 +140,7 @@ def test_pazdziernik_2026_rejestr_vat_nalezny_345(baza) -> None:
 
 def test_pazdziernik_2026_jpk_v7m_przechodzi_xsd(cfg_pole, baza) -> None:
     _zasil_rejestr(baza)
+    _zapisz_nadwyzke_otwarcia_testu(baza, "2026-10", Decimal("0"))
     wynik = v7m.generuj(baza, cfg_pole, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
     assert WalidatorXSD(XSD_JPK_V7M).waliduj(wynik.xml_bytes).ok is True
     assert wynik.xml_bytes.startswith(b'<?xml version="1.0" encoding="UTF-8"?>')

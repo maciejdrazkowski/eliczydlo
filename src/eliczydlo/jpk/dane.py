@@ -16,6 +16,7 @@ wchodzą do K_15-K_20 jak sprzedaż."""
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -557,22 +558,69 @@ _KOLUMNY_ZAKUP_K = ("k_40", "k_41", "k_42", "k_43")
 _GTU_POLA = tuple(f"gtu_{i:02d}" for i in range(1, 14))
 
 
-def _p62_poprzedniej_deklaracji(conn: sqlite3.Connection, okres: str) -> Decimal:
-    """P_39 miesiąca `okres`: P_62 najnowszej deklaracji przed `okres`, z JPK_V7M albo z deklaracji kwartalnej
-    (JPK_V7K, z_deklaracja = 1). Po przejściu z metody kwartalnej na miesięczną poprzedni miesiąc nie ma wiersza
-    V7M, a nadwyżkę niesie deklaracja kwartalna (art. 99 ust. 4 ustawy o VAT). Po powrocie w trakcie kwartału
-    (art. 99 ust. 5) poprzednia deklaracja to ta sprzed tego kwartału. Brak deklaracji w programie to 0."""
+def _miesiac_przed(okres: str) -> str:
+    """Miesiąc 'YYYY-MM' bezpośrednio przed `okres`."""
+    rok, miesiac = (int(x) for x in okres.split("-"))
+    return f"{rok - 1}-12" if miesiac == 1 else f"{rok}-{miesiac - 1:02d}"
+
+
+_WZOR_OKRESU = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
+
+
+def nadwyzka_otwarcia(conn: sqlite3.Connection, okres: str) -> Decimal | None:
+    """Kwota P_39 wpisana przez człowieka za `okres` (`zapisz_nadwyzke_otwarcia`), albo None."""
+    wiersz = conn.execute("SELECT kwota FROM jpk_nadwyzka_otwarcia WHERE okres = ?", (okres,)).fetchone()
+    return _dec(wiersz[0]) if wiersz is not None else None
+
+
+def zapisz_nadwyzke_otwarcia(conn: sqlite3.Connection, okres: str, kwota: Decimal) -> None:
+    """Zapisuje P_39 za `okres` (miesiąc pliku JPK) z deklaracji złożonej poza programem; zero też jest kwotą.
+    Nadpisuje wcześniejszy wpis. Kwota ujemna i zły okres to odmowa przed zapisem."""
+    if _WZOR_OKRESU.fullmatch(okres) is None:
+        raise NieprawidloweDaneError(
+            f"Okres {okres!r} musi mieć postać RRRR-MM.", kod="jpk.nadwyzka_zly_okres"
+        )
+    if kwota < _ZERO:
+        raise NieprawidloweDaneError(
+            f"Nadwyżka z poprzedniej deklaracji nie może być ujemna, jest {kwota} zł.",
+            kod="jpk.nadwyzka_ujemna",
+        )
+    conn.execute(
+        "INSERT INTO jpk_nadwyzka_otwarcia (okres, kwota) VALUES (?, ?) "
+        "ON CONFLICT(okres) DO UPDATE SET kwota = excluded.kwota",
+        (okres, str(kwota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))),
+    )
+
+
+def _p39_okresu(conn: sqlite3.Connection, okres: str, poprzedni: str) -> Decimal:
+    """P_39 pliku za `okres`: P_62 deklaracji za `poprzedni`, czyli za okres bezpośrednio przed `okres`
+    (miesiąc przed nim w JPK_V7M, ostatni miesiąc poprzedniego kwartału w JPK_V7K). Deklaracja za `poprzedni`
+    może leżeć w `jpk_v7k_deklaracja` (z_deklaracja = 1, po przejściu z metody kwartalnej na miesięczną
+    albo po powrocie w trakcie kwartału, art. 99 ust. 4 i 5 ustawy o VAT) albo w `jpk_v7m_deklaracja`.
+
+    Gdy takiej deklaracji w programie nie ma (nowy podatnik, miesiąc nie wygenerowany w programie), program
+    nie zgaduje nadwyżki z wcześniejszej deklaracji: bierze kwotę wpisaną przez człowieka za `okres`
+    (`zapisz_nadwyzke_otwarcia`, także zero). Bez wpisu odmowa z komunikatem."""
     wiersz = conn.execute(
-        "SELECT okres, p_62 FROM ("
-        "SELECT okres, p_62_do_przeniesienia AS p_62 FROM jpk_v7m_deklaracja "
-        "WHERE okres < ? AND p_62_do_przeniesienia IS NOT NULL "
+        "SELECT p_62 FROM ("
+        "SELECT p_62_do_przeniesienia AS p_62, 0 AS zrodlo FROM jpk_v7k_deklaracja "
+        "WHERE okres = ? AND z_deklaracja = 1 "
         "UNION ALL "
-        "SELECT okres, p_62_do_przeniesienia AS p_62 FROM jpk_v7k_deklaracja "
-        "WHERE okres < ? AND z_deklaracja = 1 AND p_62_do_przeniesienia IS NOT NULL"
-        ") ORDER BY okres DESC LIMIT 1",
-        (okres, okres),
+        "SELECT p_62_do_przeniesienia, 1 FROM jpk_v7m_deklaracja WHERE okres = ?"
+        ") WHERE p_62 IS NOT NULL ORDER BY zrodlo LIMIT 1",
+        (poprzedni, poprzedni),
     ).fetchone()
-    return _dec(wiersz[1]) if wiersz is not None else _ZERO
+    if wiersz is not None:
+        return _dec(wiersz[0])
+    wpisana = nadwyzka_otwarcia(conn, okres)
+    if wpisana is None:
+        raise NieprawidloweDaneError(
+            f"W programie nie ma deklaracji za {poprzedni}, więc nadwyżka do przeniesienia (P_39) za {okres} "
+            "nie jest znana. Wpisz ją z deklaracji złożonej poza programem: "
+            f"jpk nadwyzka-otwarcia --okres {okres} --kwota KWOTA (0, gdy nie ma nadwyżki).",
+            kod="jpk.brak_nadwyzki_otwarcia",
+        )
+    return wpisana
 
 
 def _kod_kraju_tin_sprzedaz(rodzaj_id: str, kod_kraju: str) -> str | None:
@@ -662,11 +710,13 @@ def zbierz(
     *,
     korekty: KorektyZakupu = BRAK_KOREKT,
     zwrot_termin: str | None = None,
+    z_nadwyzka: bool = True,
 ) -> DaneOkresuJPK:
     """Zbiera wszystkie wiersze `rejestr_vat_sprzedaz`/`rejestr_vat_zakup`
     danego okresu ('YYYY-MM') i P_39 (nadwyżka z poprzedniej deklaracji —
-    P_62 najnowszej deklaracji przed okresem, zob. `_p62_poprzedniej_deklaracji`,
-    0 gdy takiej deklaracji w programie nie ma).
+    P_62 deklaracji za miesiąc przed okresem, zob. `_p39_okresu`; bez takiej
+    deklaracji w programie P_39 to wpis `zapisz_nadwyzke_otwarcia`, a bez wpisu odmowa).
+    `z_nadwyzka=False` pomija P_39 (zbiera tylko ewidencję; `zbierz_kwartal` tak zbiera miesiące kwartału).
 
     `korekty` wyłącza z P_48 i ewidencji zakupy okresu i dopisuje zakupy z innych
     okresów (wylicza `uslugi.zwolnienie_vat.korekty_zakupu`). Wywołania spoza warstwy
@@ -1053,7 +1103,7 @@ def zbierz(
             )
         )
 
-    p_39 = _p62_poprzedniej_deklaracji(conn, okres)
+    p_39 = _p39_okresu(conn, okres, _miesiac_przed(okres)) if z_nadwyzka else _ZERO
 
     # Korekta (CelZlozenia 2): za okres istnieje złożenie JPK_V7M przyjęte przez
     # urząd (UPO) — z toru programu (`jpk_v7m_wysylka`, środowisko prod) albo
@@ -1281,7 +1331,7 @@ def zbierz_kwartal(
     miesiace = _miesiace_kwartalu(okres)
     korekty_miesiecy = korekty or {}
     dane_miesiecy = [
-        zbierz(conn, m, korekty=korekty_miesiecy.get(m, BRAK_KOREKT)) for m in miesiace
+        zbierz(conn, m, korekty=korekty_miesiecy.get(m, BRAK_KOREKT), z_nadwyzka=False) for m in miesiace
     ]
     miesiac_dane = dane_miesiecy[miesiace.index(okres)]
 
@@ -1289,26 +1339,9 @@ def zbierz_kwartal(
     kwartal = (miesiac - 1) // 3 + 1
     z_deklaracja = miesiac in _MIESIACE_DEKLARACJI
 
-    p_39 = _ZERO
-    if z_deklaracja:
-        poprzedni = _ostatni_miesiac_poprzedniego_kwartalu(okres)
-        wiersz_v7k = conn.execute(
-            "SELECT p_62_do_przeniesienia FROM jpk_v7k_deklaracja "
-            "WHERE okres = ? AND z_deklaracja = 1",
-            (poprzedni,),
-        ).fetchone()
-        if wiersz_v7k is not None and wiersz_v7k["p_62_do_przeniesienia"] is not None:
-            p_39 = _dec(wiersz_v7k["p_62_do_przeniesienia"])
-        else:
-            # Przejście z metody miesięcznej na kwartalną od początku tego
-            # kwartału (art. 99 ust. 3): poprzednia deklaracja to V7M za
-            # ostatni miesiąc kwartału poprzedniego.
-            wiersz_v7m = conn.execute(
-                "SELECT p_62_do_przeniesienia FROM jpk_v7m_deklaracja WHERE okres = ?",
-                (poprzedni,),
-            ).fetchone()
-            if wiersz_v7m is not None and wiersz_v7m["p_62_do_przeniesienia"] is not None:
-                p_39 = _dec(wiersz_v7m["p_62_do_przeniesienia"])
+    # Deklaracja kwartalna niesie P_39 z poprzedniego kwartału (art. 99 ust. 3 i 4): z V7K z_deklaracja = 1,
+    # a po przejściu z metody miesięcznej z V7M za ostatni miesiąc tego kwartału. Brak obu: wpis, a bez wpisu odmowa.
+    p_39 = _p39_okresu(conn, okres, _ostatni_miesiac_poprzedniego_kwartalu(okres)) if z_deklaracja else _ZERO
 
     # Korekta (CelZlozenia 2) dotyczy PLIKU za okres — także pliku
     # z samą ewidencją (miesiące 1 i 2 kwartału podlegają korekcie

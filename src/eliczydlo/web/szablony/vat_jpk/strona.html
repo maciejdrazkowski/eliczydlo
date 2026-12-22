@@ -102,6 +102,18 @@
     {% endif %}
   </section>
 
+  <section aria-labelledby="naglowek-nadwyzka">
+    <div class="karta-naglowek"><h2 id="naglowek-nadwyzka">Nadwyżka z poprzedniej deklaracji (P_39)</h2></div>
+    <p>Program bierze P_39 z deklaracji za poprzedni miesiąc, gdy jest w programie. Gdy jej tam nie ma (nowy podatnik albo miesiąc nie wygenerowany w programie), wpisz nadwyżkę z deklaracji złożonej poza programem za {{ okres }}, także 0. Bez wpisu JPK za {{ okres }} nie powstanie.</p>
+    <form method="post" action="/vat-jpk/nadwyzka-otwarcia">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_nadwyzka }}">
+      <input type="hidden" name="okres" value="{{ okres }}">
+      <label>Nadwyżka do przeniesienia (zł) <input name="kwota" required autocomplete="off" inputmode="decimal"></label>
+      <button type="submit">Zapisz nadwyżkę</button>
+    </form>
+  </section>
+
   <section aria-labelledby="naglowek-wysylki">
     <div class="karta-naglowek"><h2 id="naglowek-wysylki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#wysylka"/></svg>Wysyłka {% if stan_metody == "kwartalna" %}JPK_V7K{% elif stan_metody == "miesieczna" %}JPK_V7M{% else %}JPK{% endif %} do e-bramki</h2></div>
     {% if stan_metody == "nie_dotyczy" %}

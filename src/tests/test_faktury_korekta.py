@@ -22,6 +22,7 @@ import httpx
 import pytest
 from lxml import etree
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.core import db
 from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, KsefError
 from eliczydlo.core.config import Konfiguracja
@@ -452,6 +453,7 @@ def test_korekta_fv_2026_2_pierwsze_uzycie(cfg, conn, ksef, fv2, monkeypatch):
 
 def test_jpk_v7m_z_korekta_przechodzi_xsd(cfg, conn, ksef, fv2):
     _koryguj(cfg, conn, ksef)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, "2026-10")
     xml = wynik.sciezka_xml.read_bytes()
     WalidatorXSD(_XSD_JPK).waliduj_lub_wyjatek(xml)
@@ -638,6 +640,7 @@ def test_odmowa_gdy_miesiac_korekty_zamkniety(cfg, conn, ksef, fv2):
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
 
 def test_odmowa_gdy_jpk_okresu_wyslany(cfg, conn, ksef, fv2):
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     v7m.generuj(conn, cfg, "2026-10")
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
@@ -648,6 +651,7 @@ def test_odmowa_gdy_jpk_okresu_wyslany(cfg, conn, ksef, fv2):
 
 def test_wysylka_jpk_na_bramke_testowa_nie_blokuje_korekty(cfg, conn, ksef, fv2):
     """Wysyłka testowa nie jest złożeniem (jak w `v_zlozenie`, migracja 0042)."""
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     v7m.generuj(conn, cfg, "2026-10")
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "

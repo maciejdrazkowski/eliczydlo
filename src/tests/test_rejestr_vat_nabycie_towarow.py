@@ -19,6 +19,7 @@ from decimal import Decimal
 import pytest
 from lxml import etree
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.bledy import NieprawidloweDaneError, VatUeError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -168,6 +169,7 @@ def test_wnt_1000_eur_po_430_daje_k23_k24_i_naliczony(cfg_i_baza):
 def test_wnt_w_deklaracji_v7m_przechodzi_xsd(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _wnt(conn)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-09", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO)
     assert WalidatorXSD(_XSD / "JPK_V7M(3)_schemat.xsd").waliduj(wynik.xml_bytes).ok is True
     pola = _pola_xml(wynik.xml_bytes)
@@ -227,6 +229,7 @@ def test_import_33a_k25_k26_i_imp_w_zakupie_przechodzi_xsd(cfg_i_baza):
     assert dane.zakup[0].nr_dostawcy == nabycie.NR_KONTRAHENTA_IMPORTU
     assert dane.sprzedaz[0].nr_kontrahenta == nabycie.NR_KONTRAHENTA_IMPORTU
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-09", Decimal("0"))
     xml = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO).xml_bytes
     assert WalidatorXSD(_XSD / "JPK_V7M(3)_schemat.xsd").waliduj(xml).ok is True
     pola = _pola_xml(xml)
@@ -251,6 +254,7 @@ def test_wdt_dowod_w_terminie_wykazany_w_okresie_powstania(cfg_i_baza):
     )
     assert jpk_dane.zbierz(conn, "2026-09").k_21 == Decimal("1000.00")
     assert jpk_dane.zbierz(conn, "2026-11").k_21 == Decimal("0")
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-09", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO)
     assert _pola_xml(wynik.xml_bytes)["P_21"] == "1000"
 
@@ -344,6 +348,7 @@ def test_wdt_dowod_po_terminie_okresu_powstania_korekta_we_wrzesniu(cfg_i_baza):
     assert jpk_dane.zbierz(conn, "2026-10").k_21 == Decimal("0")
     assert jpk_dane.zbierz(conn, "2026-11").k_21 == Decimal("0")
     assert jpk_dane.zbierz(conn, "2026-11").k_19 == Decimal("0")
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-09", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, "2026-09", data_wytworzenia=_WYTWORZONO)
     assert _pola_xml(wynik.xml_bytes)["P_21"] == "1000"
     korekty = [p for p in nabycie.brakujace_wywozu(conn, date(2026, 11, 20)) if p.rodzaj_pozycji == "korekta"]
@@ -366,6 +371,7 @@ def test_wdt_bez_dowodu_wykazany_ze_stawka_krajowa(cfg_i_baza):
     assert dane.k_21 == Decimal("0")
     assert dane.odmowy_pozycji == ()
     assert jpk_dane.zbierz(conn, "2026-09").k_19 == Decimal("0")
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-11", Decimal("0"))
     pola = _pola_xml(v7m.generuj(conn, cfg, "2026-11", data_wytworzenia=_WYTWORZONO).xml_bytes)
     assert pola["P_19"] == "1000"
     assert pola["P_20"] == "230"
@@ -380,6 +386,7 @@ def test_wdt_bez_stawki_krajowej_odmawia_tylko_pozycji(cfg_i_baza):
     assert dane.k_19 == Decimal("500.00")
     assert len(dane.odmowy_pozycji) == 1
     assert "rejestr-vat stawka-krajowa" in dane.odmowy_pozycji[0]
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-11", Decimal("0"))
     pola = _pola_xml(v7m.generuj(conn, cfg, "2026-11", data_wytworzenia=_WYTWORZONO).xml_bytes)
     assert pola["P_19"] == "500"
 
@@ -830,6 +837,7 @@ def test_wnt_bez_prawa_do_odliczenia_nie_wchodzi_do_k42_k43(cfg_i_baza):
     assert dane.podatek_nalezny == Decimal("23000.00")
     assert (dane.k_42, dane.k_43) == (Decimal("0"), Decimal("0"))
     assert len(dane.zakup) == 0
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-09", Decimal("0"))
     xml = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO).xml_bytes
     assert WalidatorXSD(_XSD / "JPK_V7M(3)_schemat.xsd").waliduj(xml).ok is True
 
@@ -943,6 +951,7 @@ def test_wiersz_sprzed_wyboru_prawa_odmawia_jpk_tylko_za_swoj_okres(cfg_i_baza):
     )
     dane = jpk_dane.zbierz(conn, _OKRES)
     assert dane.k_43 == Decimal("989.00")
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-09", Decimal("0"))
     assert v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO).xml_bytes
 
 

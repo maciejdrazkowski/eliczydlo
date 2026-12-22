@@ -601,6 +601,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_zestawienie_obrotow_csv",
     "zapisz_ksiege_glowna_csv",
     "zamknij_probe_jpk",
+    "ustaw_nadwyzke_otwarcia_jpk",
     "zapisz_wydruk_pit36l",
     "zapisz_wydruk_skladki",
     "zapisz_wydruk_zaliczki",
