@@ -1277,6 +1277,36 @@ def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     ]
 
 
+def _terminy_wyplat_wspolnikow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> list[terminarz_model.Termin]:
+    """Terminy z zapisanych wypłat dla wspólników spółki, od `dzisiaj`: wpłata zryczałtowanego podatku od dywidend
+    i odsetek od pożyczki (art. 30a ust. 1 ustawy o PIT, do 20. dnia następnego miesiąca) i PIT-8AR za rok wypłaty
+    (po przesunięciu na dzień roboczy). Bez zapisanej wypłaty nie ma terminu. Gałąź spółki jest jedynym miejscem,
+    gdzie wypłaty wspólników są wpisywane, więc tę funkcję woła tylko ona."""
+    wyplaty = uslugi_dywidenda.wyplaty_wspolnikow_miedzy(cfg, conn, date.min, date.max)
+    terminy: list[terminarz_model.Termin] = []
+    for rok, miesiac in sorted({(w.data_wyplaty.year, w.data_wyplaty.month) for w in wyplaty}):
+        termin = terminarz_model.termin_zryczaltowanego_podatku(date(rok, miesiac, 1)).data
+        if termin >= dzisiaj:
+            terminy.append(
+                terminarz_model.Termin(
+                    data=termin,
+                    opis=(
+                        f"Wpłata zryczałtowanego podatku od dywidend i odsetek wypłaconych w {miesiac:02d}.{rok} "
+                        "(art. 30a ust. 1 ustawy o PIT)"
+                    ),
+                    data_ustawowa=termin,
+                )
+            )
+    for rok in sorted({w.data_wyplaty.year for w in wyplaty}):
+        ustawowa, opis = terminarz_model.pit8ar_roczny([rok])[0]
+        efektywna = terminarz_model.przesun_na_dzien_roboczy(ustawowa)
+        if efektywna >= dzisiaj:
+            terminy.append(terminarz_model.Termin(data=efektywna, opis=opis, data_ustawowa=ustawowa))
+    return terminy
+
+
 def _terminy_pit8ar(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     """Termin zryczałtowanego podatku z zleceń 12 % (PIT-8AR, art. 42 ust. 1 ustawy o PIT) za każdy miesiąc
     wypłaty, w którym zatwierdzone listy niosą dodatni podatek. Bez zatwierdzonej listy nie ma terminu."""
@@ -1844,6 +1874,7 @@ def terminy_podmiotu(
         return sorted(
             [
                 *_terminy_spolki(cfg, conn, dzisiaj)[0],
+                *_terminy_wyplat_wspolnikow(cfg, conn, dzisiaj),
                 *_terminy_zmian_ksef(dzisiaj),
                 *_terminy_zawiadomienia_kwartalnego(conn, dzisiaj),
                 *najblizsze(
