@@ -199,12 +199,17 @@ def _cofnij_probe(conn: sqlite3.Connection, proba_id: int, godzin: int) -> None:
     """Cofa `rozpoczeto_ts` o podaną liczbę godzin — próba przestaje być
     świeża i wychodzi z karencji chroniącej przed przedwczesnym werdyktem
     „nie doszła"."""
-    znacznik = (datetime.now(timezone.utc) - timedelta(hours=godzin)).strftime(
-        "%Y-%m-%dT%H:%M:%S.%fZ"
-    )
+    # Wpis `faktura_zbudowana` tej faktury cofa się razem z próbą: prawdziwa droga zapisuje treść w tej samej
+    # transakcji co XML, przed wierszem próby, więc cofnięcie samej próby odwróciłoby kolejność zapisów.
+    cofniety = datetime.now(timezone.utc) - timedelta(hours=godzin)
     conn.execute(
         "UPDATE proba_wysylki_ksef SET rozpoczeto_ts = ? WHERE id = ?",
-        (znacznik, proba_id),
+        (cofniety.strftime("%Y-%m-%dT%H:%M:%S.%fZ"), proba_id),
+    )
+    conn.execute(
+        "UPDATE dziennik_zdarzen SET ts = ? WHERE operacja = 'faktura_zbudowana' AND encja = 'faktura_sprzedazy' "
+        "AND json_extract(dane_po, '$.faktura_id') = (SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?)",
+        ((cofniety - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), proba_id),
     )
 
 def test_doszla_zamyka_probe_i_uzupelnia_numer_bez_ponownej_wysylki(
