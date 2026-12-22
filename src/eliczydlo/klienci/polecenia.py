@@ -210,7 +210,7 @@ from eliczydlo.podatki.rejestr_regul import Regula
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
-from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
+from eliczydlo.rejestr_vat.model import PodstawaCzesciowego, PrawoDoOdliczenia
 from eliczydlo.uslugi import backup as uslugi_backup
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -2494,6 +2494,7 @@ def zaksieguj_fakture_zakupu(
     # `Decimal` gotowy z wyniku usługi (ekran go nie liczy); typ tylko
     # w adnotacji — patrz blok `TYPE_CHECKING` na górze modułu.
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: PodstawaCzesciowego | None = None,
     srodek_trwaly: bool = False,
     # Limit z art. 23 ust. 1 pkt 47a: wszystkie trzy pola albo żadne (`uslugi.kpir.leasing_samochodu_z_pol`).
     leasing_wartosc_samochodu: Decimal | None = None,
@@ -2509,6 +2510,7 @@ def zaksieguj_fakture_zakupu(
         kolumna_kosztu=kolumna_kosztu,
         odliczenie=odliczenie,
         proporcja=proporcja,
+        podstawa_czesciowego=podstawa_czesciowego,
         srodek_trwaly=srodek_trwaly,
         leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
             leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem
@@ -2563,6 +2565,7 @@ def dodaj_regule_zakupu(
     kolumna_kosztu: str,
     prawo_do_odliczenia: str,
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: str | None = None,
     srodek_trwaly: bool = False,
 ) -> int:
     """Mutacja — okno/strona/CLI: `uslugi.kpir.dodaj_regule_zakupu` z
@@ -2577,6 +2580,7 @@ def dodaj_regule_zakupu(
         kolumna_kosztu=kolumna_kosztu,
         prawo_do_odliczenia=prawo_do_odliczenia,
         proporcja=proporcja,
+        podstawa_czesciowego=cast(PodstawaCzesciowego | None, podstawa_czesciowego),
         srodek_trwaly=srodek_trwaly,
     )
 
@@ -2839,6 +2843,8 @@ def zadekretuj_fakture_zakupu(
     # BEZ wartości domyślnej.
     proporcja: Decimal | None,
     srodek_trwaly: bool,
+    # Źródło proporcji przy `czesciowe`; przy innym prawie `None`. Brak przy `czesciowe` odmawia usługa.
+    podstawa_czesciowego: PodstawaCzesciowego | None = None,
     konto_zaliczek: str | None = None,
     zaliczki: tuple[int, ...] = (),
 ) -> WynikDekretacjiZakupu:
@@ -2858,6 +2864,7 @@ def zadekretuj_fakture_zakupu(
         termin=termin,
         odliczenie=odliczenie,
         proporcja=proporcja,
+        podstawa_czesciowego=podstawa_czesciowego,
         srodek_trwaly=srodek_trwaly,
         konto_zaliczek=konto_zaliczek,
         zaliczki=zaliczki,
@@ -2874,6 +2881,7 @@ def zadekretuj_fakture_zakupu_z_formularza(
     termin: date,
     odliczenie: str,
     proporcja: str | None = None,
+    podstawa_czesciowego: str | None = None,
     srodek_trwaly: bool,
     konto_zaliczek: str | None = None,
     zaliczki: tuple[int, ...] = (),
@@ -2897,6 +2905,7 @@ def zadekretuj_fakture_zakupu_z_formularza(
         termin=termin,
         odliczenie=cast(PrawoDoOdliczenia, odliczenie),
         proporcja=None if proporcja is None else parsuj_proporcje_ulamek(proporcja),
+        podstawa_czesciowego=cast(PodstawaCzesciowego | None, podstawa_czesciowego),
         srodek_trwaly=srodek_trwaly,
         konto_zaliczek=konto_zaliczek,
         zaliczki=zaliczki,
@@ -4693,12 +4702,16 @@ def wpisz_pojazd_vat(
     kontekst: Kontekst,
     konstrukcja_wyklucza_prywatne: bool = False,
     odprzedaz_najem_bez_ewidencji: bool = False,
-) -> None:
-    """Pojazd z zakupu i udział VAT do odliczenia (art. 86a): ta sama usługa co CLI
-    `korekty-vat pojazd`, okno i strona."""
+    proporcja_szacunkowa_tekst: str = "",
+) -> str:
+    """Pojazd z zakupu i udział VAT do odliczenia (art. 86a): ta sama usługa co CLI `korekty-vat pojazd`, okno
+    i strona. Szacunek z art. 90 ust. 8 podaje się tylko bez obrotu roku poprzedniego (program go nie zgaduje).
+    Zwraca zdanie o zapisanym pojeździe z jego źródłem proporcji, z wiersza rejestru."""
+    faktura = uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id)
+    szacunek = parsuj_proporcje_ulamek(proporcja_szacunkowa_tekst) if proporcja_szacunkowa_tekst.strip() else None
     uslugi_korekty_vat.wejscie_pojazdu(
         conn,
-        faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
+        faktura_zakupu_id=faktura,
         numer_pojazdu=numer_pojazdu,
         udzial_procent=udzial_procent,
         ewidencja_przebiegu=ewidencja_przebiegu,
@@ -4708,6 +4721,31 @@ def wpisz_pojazd_vat(
         kontekst=kontekst,
         konstrukcja_wyklucza_prywatne=konstrukcja_wyklucza_prywatne,
         odprzedaz_najem_bez_ewidencji=odprzedaz_najem_bez_ewidencji,
+        proporcja_szacunkowa=szacunek,
+    )
+    return uslugi_korekty_vat.zdanie_pojazdu_vat(conn, faktura)
+
+
+def zdania_zakupow_bez_zrodla_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[str, ...]:
+    """Zakupy z częściowym odliczeniem bez źródła proporcji, jako zdania. Odczyt, ta sama usługa co CLI
+    `korekty-vat zrodlo lista`, okno i strona."""
+    return uslugi_korekty_vat.zdania_zakupow_bez_zrodla(conn)
+
+
+def uzupelnij_zrodlo_proporcji_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    podstawa: str,
+    kontekst: Kontekst,
+) -> str:
+    """Źródło proporcji (art. 90 ust. 4 albo 8) zakupowi z częściowym odliczeniem sprzed migracji 0407: ta sama
+    usługa co CLI `korekty-vat zrodlo uzupelnij`, okno i strona. Zwraca zdanie o zapisie."""
+    return uslugi_korekty_vat.uzupelnij_zrodlo_proporcji(
+        conn, faktura_zakupu_id=faktura_zakupu_id, podstawa=podstawa, kontekst=kontekst
     )
 
 

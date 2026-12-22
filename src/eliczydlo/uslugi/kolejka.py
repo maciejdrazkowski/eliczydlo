@@ -223,6 +223,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "termin": "data",
         "odliczenie": "str",
         "proporcja": "str?",
+        "podstawa_czesciowego": "str?",
         "srodek_trwaly": "bool",
         # Zaliczki idą do dekretu tak jak w oknie; bez nich zlecenie z kolejki pominęłoby ich rozliczenie.
         "konto_zaliczek": "str?",

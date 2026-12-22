@@ -105,6 +105,10 @@ wołający:
   jeden na numer pojazdu, od pierwszego wydatku: do 25. dnia miesiąca po nim, a gdy to sobota, niedziela albo
   święto, do najbliższego dnia roboczego (art. 115 Ordynacji); nie później niż
   przesłanie JPK za ten miesiąc. Terminy idą do skrzynki i do `korekty-vat vat26`.
+  Szacunek proporcji z art. 90 ust. 8 podaje człowiek (`korekty-vat pojazd --szacunek`), tylko gdy obrotu roku
+  poprzedniego nie ma albo jest poniżej 30 000 zł. Zakup z częściowym odliczeniem sprzed migracji 0407 bez źródła
+  dostaje je przez `korekty-vat zrodlo uzupelnij` (`uslugi.korekty_vat.uzupelnij_zrodlo_proporcji`), która zmienia
+  tylko pole źródła: kwoty, proporcja i prawo zostają, a zapis idzie do dziennika zdarzeń.
   `zasilanie_zakup_pojazdu` to ta sama reguła w postaci funkcji bez zapisu
   pojazdu.
 - **Proporcja** (art. 90 ust. 3 i 4): `proporcja_art90` dzieli obrót z prawem
