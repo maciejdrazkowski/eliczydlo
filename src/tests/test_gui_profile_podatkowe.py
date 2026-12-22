@@ -39,6 +39,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
+from eliczydlo.uslugi.podatki import ProfilPodatkowy
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 ROK = 2026
@@ -667,6 +668,38 @@ def test_usuniecie_okresu_bez_potwierdzenia_nic_nie_wysyla(qtbot, watek_gotowy, 
     assert len(pytania) == 1
     assert "2027-02-01" in pytania[0] and "2027-03-31" in pytania[0]
     assert wyslane == []
+
+
+def test_korekta_profilu_startuje_wartosciami_zapisanego_profilu(qtbot):
+    """C066#4: korekta w oknie startuje wartościami zapisanego profilu, żeby poprawka zmieniała
+    tylko to, co błędne. Wartości ręcznie: forma skala, urząd 1435, posrednik nie, zaliczki kwartalne."""
+    profil = ProfilPodatkowy(
+        id=1,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy testowy",
+        adres_urzedu="ul. Testowa 1",
+        nip_urzedu=None,
+        metoda_kasowa=True,
+        wylaczenia_art113=None,
+        wplaty_ryczaltu="miesieczna",
+        zaliczki_sposob="kwartalne",
+        posrednik_art2pkt25b=False,
+    )
+    dialog = _ProfilDialog("Popraw profil", None, podatki_urzedy.WYKAZ, korekta=profil)
+    qtbot.addWidget(dialog)
+
+    assert dialog.forma_opodatkowania() == "skala"
+    assert dialog.kod_urzedu_skarbowego() == "1435"
+    assert dialog.nazwa_urzedu() == "Urząd Skarbowy testowy"
+    assert dialog.zaliczki_sposob() == "kwartalne"
+    assert dialog.posrednik() is False
+    # Metody kasowej korekta nie zmienia, więc okno nie zbiera jej z powrotem.
+    assert dialog.metoda_kasowa() is None
 
 
 def test_dialog_nowe_wybory_startuja_bez_odpowiedzi(qtbot):
