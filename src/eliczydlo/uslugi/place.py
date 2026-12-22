@@ -1655,7 +1655,8 @@ def _sprawdz_stawke_godzinowa(
 #: Rodzaje umowy, których przychodu nie zwalniają pkt 148 ani pkt 152–154: powołanie (członek zarządu)
 #: i umowa o dzieło. Przepisy wymieniają pracodawcę, pracę nakładczą, zlecenie z art. 13 pkt 8 i zasiłek
 #: macierzyński, a dzieła nie. Zlecenie z art. 13 pkt 8 to każde zlecenie w programie, bo płatnikiem są
-#: tylko podmioty prowadzące działalność (`forma_prawna` jdg albo sp_zoo).
+#: tylko podmioty prowadzące działalność (`forma_prawna` jdg albo sp_zoo). Zlecenie w ryczałcie 12 % to
+#: osobny przypadek: art. 30 ust. 10 ustawy o PIT wyłącza zwolnienie, a `_licz_pozycje` zeruje je przy `ryczalt`.
 _RODZAJE_BEZ_ZWOLNIEN = ("powolanie", "umowa_o_dzielo")
 
 
@@ -1876,22 +1877,32 @@ def _licz_pozycje(
         )
     )
     przychod_zwolnienia = przychod + przychod_ppk
-    zwolniony = _zwolnienie_mlodych(
-        umowa,
-        brutto=przychod_zwolnienia,
-        data_wyplaty=data_wyplaty,
-        urodzenie=urodzenie,
-        stawki=stawki,
-        wykorzystane=wykorzystane,
+    # Przychodu opodatkowanego ryczałtem 12 % nie zwalnia się z pkt 148 ani 152–154 (art. 30 ust. 10 ustawy
+    # o PIT). Zero idzie też do limitu roku, więc ryczałt nie zabiera limitu następnym pozycjom tej osoby.
+    zwolniony = (
+        Decimal("0")
+        if ryczalt
+        else _zwolnienie_mlodych(
+            umowa,
+            brutto=przychod_zwolnienia,
+            data_wyplaty=data_wyplaty,
+            urodzenie=urodzenie,
+            stawki=stawki,
+            wykorzystane=wykorzystane,
+        )
     )
-    zwolniony_152 = _zwolnienie_152_154(
-        umowa,
-        brutto=przychod_zwolnienia - zwolniony,
-        data_wyplaty=data_wyplaty,
-        urodzenie=urodzenie,
-        plec=obliczenia.plec_z_pesel(pesel),
-        stawki=stawki,
-        wykorzystane=wykorzystane + zwolniony,
+    zwolniony_152 = (
+        Decimal("0")
+        if ryczalt
+        else _zwolnienie_152_154(
+            umowa,
+            brutto=przychod_zwolnienia - zwolniony,
+            data_wyplaty=data_wyplaty,
+            urodzenie=urodzenie,
+            plec=obliczenia.plec_z_pesel(pesel),
+            stawki=stawki,
+            wykorzystane=wykorzystane + zwolniony,
+        )
     )
     # Zasiłek macierzyński (art. 21 ust. 1 pkt 148 lit. e i pkt 152–154 lit. d) stoi w tym samym rocznym limicie
     # co wynagrodzenie. Wynagrodzenie i wpłata PPK idą pierwsze, więc zasiłek dostaje resztę limitu.
@@ -4681,7 +4692,8 @@ def zbuduj_pit4r(
             if umowa.rodzaj == "umowa_o_prace":
                 etat[miesiac] += pozycja.zaliczka
                 osoby[miesiac].add(umowa.ubezpieczony_id)
-            else:
+            elif not lista_plac.czy_ryczalt(umowa.rodzaj, pozycja.brutto, lista.miesiac_naleznosci):
+                # Zlecenie z ryczałtem 12 % wykazuje się w PIT-8AR (art. 42 ust. 1a), nie w PIT-4R.
                 zlecenia[miesiac] += pozycja.zaliczka
 
     miesiace: list[pit4r.MiesiacPit4R] = []
@@ -5397,9 +5409,9 @@ def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzis
     """Plik PIT-8AR za `rok`: wiersz 6 z zatwierdzonych list, wiersze 14 i 17 z zapisanych odsetek i dywidend,
     pozostałe wiersze z wpisów.
 
-    Zwraca `(xml, wydruk kontrolny)`. Wiersz 6 bierze przychód z zatwierdzonych list z ryczałtem. Podatek wiersza
-    liczy się z stawki z rejestru reguł obowiązującej w miesiącu wypłaty: wiersze 14–16 zaokrąglają w górę do
-    grosza, pozostałe do złotego. Wynagrodzenie płatnika liczy się z podatku miesiąca w groszach.
+    Zwraca `(xml, wydruk kontrolny)`. Wiersz 6 bierze podatek pobrany na zatwierdzonych listach z ryczałtem. Podatek
+    pozostałych wierszy liczy się z stawki z rejestru reguł obowiązującej w miesiącu wypłaty: wiersze 14–16
+    zaokrąglają w górę do grosza, pozostałe do złotego. Wynagrodzenie płatnika liczy się z podatku miesiąca w groszach.
     Odmowa, gdy rok się nie skończył (deklaracja wykazuje kwoty za cały rok), nie ma żadnego
     wpisu ani listy za rok, wpis wiersza 6 i lista z ryczałtem za ten sam miesiąc się powtarzają, albo
     brakuje danych podmiotu lub kodu urzędu skarbowego."""
@@ -5436,10 +5448,11 @@ def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzis
         podatki[wiersz][miesiac - 1] = podatki_pit8ar.podatek_wiersza_grosze(wiersz, kwota, stawka)
     for (wiersz, miesiac), grosze in zapisane.items():
         podatki[wiersz][miesiac - 1] = grosze
-    for miesiac, przychod in ryczalt.items():
-        stawka = rejestr_regul.wartosc(rejestr_regul.RYCZALT_ZLECENIA_STAWKA, date(rok, miesiac, 1))
-        podatki[podatki_pit8ar.WIERSZ_ZLECEN][miesiac - 1] = podatki_pit8ar.podatek_wiersza_grosze(
-            podatki_pit8ar.WIERSZ_ZLECEN, przychod, stawka
+    podatek_ryczaltu = lista_plac.podatek_ryczaltu_po_miesiacu_wyplaty(conn)
+    for miesiac in ryczalt:
+        # Wiersz 6 to podatek pobrany na listach za miesiąc (suma zaliczek pozycji), nie 12 % od sumy przychodu.
+        podatki[podatki_pit8ar.WIERSZ_ZLECEN][miesiac - 1] = int(
+            podatek_ryczaltu.get(f"{rok}-{miesiac:02d}", Decimal(0)) * 100
         )
     wynagrodzenia = [
         _wynagrodzenie_platnika(

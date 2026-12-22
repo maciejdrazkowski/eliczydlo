@@ -373,7 +373,8 @@ def wylicz(
     miesiącem; od niego zależy, gdzie przebiega próg skali (art. 32 ust. 2 ustawy o PIT).
 
     `zwolniony` to przychód z art. 21 ust. 1 pkt 148, a `zwolniony_152_154` z pkt 152–154; oba liczy usługa
-    z jednego rocznego limitu i oba zmniejszają podstawę zaliczki. Limit obejmuje też wpłatę PPK pracodawcy
+    z jednego rocznego limitu i oba zmniejszają podstawę zaliczki. Przy `ryczalt` oba muszą być zerem
+    (art. 30 ust. 10 ustawy o PIT), inaczej to ValueError. Limit obejmuje też wpłatę PPK pracodawcy
     (przychód pracownika, art. 12 ust. 1 ustawy o PIT): najpierw zwolnienie idzie z wynagrodzenia, reszta z tej wpłaty.
     `ppk_uczestniczy` to umowa z wpłatami PPK (tylko pracownik): wpłata uczestnika idzie tylko do netto.
     `ppk_przychod` to przychód PPK tego miesiąca wypłaty: wpłaty pracodawcy z przekazań. Wchodzi do
@@ -501,6 +502,11 @@ def wylicz(
     ppk_opodatkowany = ppk_przychod - zwolniony_z_ppk
     zasilek_opodatkowany = zasilek_platnika - zwolniony_z_zasilku
     if ryczalt:
+        if zwolniony or zwolniony_152_154:
+            raise ValueError(
+                "Ryczałt 12% nie łączy się ze zwolnieniem z art. 21 ust. 1 pkt 148 i 152–154 "
+                "(art. 30 ust. 10 ustawy o PIT)."
+            )
         if zasilek_platnika:
             raise ValueError("Ryczałt 12% nie łączy się z zasiłkiem płatnika w tej samej pozycji.")
         if ppk_przychod:

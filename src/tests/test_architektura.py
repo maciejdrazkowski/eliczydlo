@@ -1102,6 +1102,15 @@ _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
         cfg, conn, ubezpieczony_id=_osoba_r8(conn)
     ),
     "dane_ewidencji_wplat": lambda cfg, conn: uslugi_podatki.dane_ewidencji_wplat(cfg, conn, 2027),
+    # Ryczałt 12 % z zleceń (art. 30 ust. 1 pkt 5a) płaci płatnik obu form, a funkcja czyta tylko
+    # zatwierdzone listy płac; kwota idzie do płatności, zaległości i skrzynki PIT-8AR tą samą drogą.
+    "podatek_ryczaltu_zlecen_po_miesiacu": lambda cfg, conn: uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(
+        conn
+    ),
+    # Tekst o nadpłacie PIT-4 przy zaległości PIT-8AR: czyta ewidencję i listy, niczego nie zapisuje.
+    "uwaga_nadplaty_pit4_przy_pit8ar": lambda cfg, conn: uslugi_podatki.uwaga_nadplaty_pit4_przy_pit8ar(
+        conn, "2027-03"
+    ),
     "zapisz_wplate": lambda cfg, conn: uslugi_podatki.zapisz_wplate(
         cfg,
         conn,
@@ -1332,8 +1341,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 40 and len(_R8_JAWNIE_WSPOLNE) == 14, (
-        "Zestawienie wylicza 40 funkcji pod bramą i 14 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 40 and len(_R8_JAWNIE_WSPOLNE) == 16, (
+        "Zestawienie wylicza 40 funkcji pod bramą i 16 jawnie wspólnych; "
         "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są wspólne, "
         "bo kartoteka jest o osobie, a zleceniobiorca spółki w zbiegu ją też potrzebuje; "
         "napisowy zapis danych zeznania PIT-36 (`zapisz_dane_pit36_z_napisow`) i jego odczyt "

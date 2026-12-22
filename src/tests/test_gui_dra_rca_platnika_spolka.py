@@ -69,7 +69,10 @@ def test_spolka_z_osoba_zglozona_widzi_wymog_i_dostaje_plik_z_sumami(
     wydruk = panel._wydruk.toPlainText()
     assert "Składki społeczne (IV.37): 1898.40 zł" in wydruk
     assert "Składka zdrowotna (VI.07): 465.97 zł" in wydruk
-    assert "Do zapłaty (IX.02): 2517.37 zł" in wydruk
+    # Spółka nie ma składki zdrowotnej właściciela w DRA, więc kwota do wpłaty jest równa IX.02 bez dopisku.
+    assert "IX.02 w pliku KEDU: 2517.37 zł" in wydruk
+    assert "Do zapłaty z DRA: 2517.37 zł" in wydruk
+    assert "bez składki zdrowotnej właściciela" not in wydruk
     assert panel._przycisk_odnotuj.isEnabled()
 
 

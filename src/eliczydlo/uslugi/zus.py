@@ -803,7 +803,11 @@ class PlikDraRcaKedu:
     liczba_stanowisk_fep: int | None
     #: V.05: suma wypłaconych przez płatnika zasiłków do potrącenia (0 bez zasiłków).
     zasilki_do_potracenia: Decimal
-    #: IX.02: do zapłaty = IV.37 + VI.07 + VII.03 − V.05 (`kedu_platnika.kwota_do_zaplaty`).
+    #: IX.02 z pliku KEDU: IV.37 + VI.07 + VII.03 − V.05 (`kedu_platnika.kwota_do_zaplaty`).
+    ix02: Decimal
+    #: Składka zdrowotna właściciela JDG, która jest w VI.07 i w IX.02, ale ma własną pozycję i wpłatę.
+    zdrowotna_wlasciciela: Decimal
+    #: Kwota do wpłaty z DRA: IX.02 bez `zdrowotna_wlasciciela` (`kwota_dra_do_zaplaty`), ta sama co pozycja DRA.
     do_zaplaty: Decimal
     #: Dopłata z rocznego rozliczenia właściciela (III.F p19), już zawarta w VI.07 i IX.02; 0 poza kwietniem.
     doplata_roczna: Decimal = _ZERO
@@ -1347,10 +1351,32 @@ def _dane_platnika(
 
 
 def kwota_dra_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date) -> Decimal:
-    """IX.02 DRA za `okres` z tych samych danych, co plik KEDU. Odmowa, gdy list nie da
-    się zestawić (`NieprawidloweDaneError`): zaległość wtedy nie jest policzona, a nie
-    zero."""
-    return kedu_platnika.kwota_do_zaplaty(_dane_platnika(cfg, conn, okres, dzis))
+    """Kwota DRA płatnika do wpłaty za `okres`: IX.02 z tych samych danych co plik KEDU, bez składki
+    zdrowotnej właściciela JDG. Ta składka ma własną pozycję w płatnościach i własną wpłatę, więc
+    w sumie należności stoi raz. Plik KEDU niesie pełne IX.02 (`dra_rca_kedu_platnika`). Odmowa, gdy
+    list nie da się zestawić (`NieprawidloweDaneError`): zaległość wtedy nie jest policzona, a nie zero."""
+    dane = _dane_platnika(cfg, conn, okres, dzis)
+    return kedu_platnika.kwota_do_zaplaty(dane) - _zdrowotna_wlasciciela_w_dra(dane)
+
+
+def skladka_zdrowotna_wlasciciela_w_dra(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
+) -> Decimal:
+    """Składka zdrowotna właściciela JDG-płatnika za `okres` w tej samej kwocie, którą DRA odejmuje od
+    IX.02 (`kwota_dra_do_zaplaty`). Pozycja „Składka zdrowotna” w płatnościach bierze ją stąd, a nie z wyliczenia
+    PIT: przy ryczałcie i przy odmowie PIT-36L wyliczenie kwoty nie daje, a DRA tę składkę już odjęła. Odmowa tą
+    samą drogą co DRA (`NieprawidloweDaneError`, `KonfiguracjaError`)."""
+    return _zdrowotna_wlasciciela_w_dra(_dane_platnika(cfg, conn, okres, dzis))
+
+
+def _zdrowotna_wlasciciela_w_dra(dane: kedu_platnika.DaneDraRca) -> Decimal:
+    """Miesięczna składka zdrowotna właściciela JDG w DRA płatnika (VI.02 bez dopłaty rocznej). Dopłata
+    roczna z kwietnia zostaje w DRA, bo ZUS ją wpisuje do IX.02. Bez płatnika osoby fizycznej zero."""
+    if dane.platnik_osoba is None:
+        return _ZERO
+    return sum(
+        (o.zdrowotna for o in dane.osoby if o.pesel == dane.platnik_osoba.pesel), _ZERO
+    )
 
 
 def liczba_stanowisk_fep_z_tekstu(tekst: str) -> int | None:
@@ -1400,6 +1426,8 @@ def dra_rca_kedu_platnika(
         raise
     skladki = sum((o.skladki_spoleczne() for o in dane.osoby), _ZERO)
     fp_fgsp = dane.fp_fs + dane.fgsp
+    ix02 = kedu_platnika.kwota_do_zaplaty(dane)
+    zdrowotna_wlasciciela = _zdrowotna_wlasciciela_w_dra(dane)
     return PlikDraRcaKedu(
         okres=okres,
         sciezka=sciezka,
@@ -1413,7 +1441,9 @@ def dra_rca_kedu_platnika(
         zdrowotna=kedu_platnika.zdrowotna_do_przekazania(dane),
         fp_fs_fgsp=fp_fgsp,
         zasilki_do_potracenia=kedu_platnika.suma_v05(dane),
-        do_zaplaty=kedu_platnika.kwota_do_zaplaty(dane),
+        ix02=ix02,
+        zdrowotna_wlasciciela=zdrowotna_wlasciciela,
+        do_zaplaty=ix02 - zdrowotna_wlasciciela,
         doplata_roczna=sum(
             (o.roczna.doplata for o in dane.osoby if o.roczna is not None), _ZERO
         ),
@@ -1439,7 +1469,14 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
             f"FEP (VIII.01: {wynik.liczba_pracownikow_fep} pracowników; VIII.02, liczba stanowisk: "
             f"{wynik.liczba_stanowisk_fep or 0}; VIII.03, w IX.02): {wynik.fep:.2f} zł",
             f"Zasiłki do potrącenia (V.05): {wynik.zasilki_do_potracenia:.2f} zł",
-            f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł",
+            f"IX.02 w pliku KEDU: {wynik.ix02:.2f} zł",
+            f"Do zapłaty z DRA: {wynik.do_zaplaty:.2f} zł"
+            + (
+                f" (IX.02 bez składki zdrowotnej właściciela {wynik.zdrowotna_wlasciciela:.2f} zł, "
+                "która ma własną pozycję i wpłatę)"
+                if wynik.zdrowotna_wlasciciela
+                else ""
+            ),
             *_wiersz_cz2(wynik.cz2, wynik.okres, dokument="RCA", pkt=1),
             f"Zapisano: {wynik.sciezka}",
             f"SHA-256: {wynik.sha256}",

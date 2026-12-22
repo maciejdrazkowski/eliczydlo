@@ -144,6 +144,12 @@ SYMBOL_VAT_KWARTALNY = "JPK-V7K"
 #: Zaliczki PIT płatnika (art. 42 ust. 1 ustawy o PIT): wykaz MF, część II, Lp. 2, „PIT-4R”
 #: (rozporządzenie z 17.11.2026, Dz.U. 2026 poz. 1510; ten sam symbol w Dz.U. 2025 poz. 1305).
 SYMBOL_PIT4R = "PIT-4R"
+#: Zryczałtowany podatek od zleceń i dzieł do progu 200 zł (wiersz 6 PIT-8AR, art. 30 ust. 1 pkt 5a
+#: ustawy o PIT), wpłacany do 20. dnia miesiąca następującego po wypłacie (art. 42 ust. 1): wykaz MF,
+#: część II, Lp. 4, „PIT-8AR” (rozporządzenie z 17.11.2026, Dz.U. 2026 poz. 1510; ten sam symbol w
+#: Dz.U. 2025 poz. 1305). Wykaz opisuje Lp. 4 przez deklarację roczną; miesięczną wpłatę podatku
+#: pobranego przy wypłacie program księguje pod tym symbolem, jak zaliczkę PIT-4 pod Lp. 2.
+SYMBOL_PIT8AR = "PIT-8AR"
 #: Zeznania roczne z wykazu (część II, Lp. 8, 7 i 5; Dz.U. 2026 poz. 1510): dopłata
 #: z zeznania idzie pod symbolem formularza zależnym od formy opodatkowania.
 SYMBOL_ZEZNANIE_PIT36L = "PIT-36L"

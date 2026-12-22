@@ -1127,6 +1127,16 @@ def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     ]
 
 
+def _terminy_pit8ar(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+    """Termin zryczałtowanego podatku z zleceń 12 % (PIT-8AR, art. 42 ust. 1 ustawy o PIT) za każdy miesiąc
+    wypłaty, w którym zatwierdzone listy niosą dodatni podatek. Bez zatwierdzonej listy nie ma terminu."""
+    okresy = uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn)
+    return [
+        (termin.data_ustawowa, termin.opis)
+        for termin in (terminarz_model.termin_pit8ar_zlecen(okres) for okres in sorted(okresy))
+    ]
+
+
 def _terminy_wplat_ppk(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     """Termin wpłat PPK za każdy miesiąc wypłaty z dodatnią wpłatą (art. 28 ust. 4 ustawy o PPK).
     Data ustawowa, a przesunięcie na dzień roboczy robi `najblizsze`, jak przy PIT-4."""
@@ -1213,6 +1223,7 @@ def _terminy_spolki(
     przesuwane.extend(_terminy_pit11(conn))
     przesuwane.extend(_terminy_pit11_na_wniosek(conn))
     przesuwane.extend(_terminy_pit4(conn))
+    przesuwane.extend(_terminy_pit8ar(conn))
     przesuwane.extend(_terminy_vat26(conn))
     przesuwane.extend(_terminy_wplat_ppk(conn))
 
@@ -1692,6 +1703,7 @@ def terminy_podmiotu(
                     *_terminy_pit11(conn),
                     *_terminy_pit11_na_wniosek(conn),
                     *_terminy_pit4(conn),
+                    *_terminy_pit8ar(conn),
                     *_terminy_vat26(conn),
                     *uslugi_podatki_lokalne.terminy(conn),
                     *_terminy_wplat_ppk(conn),

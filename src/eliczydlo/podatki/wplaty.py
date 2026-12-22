@@ -84,6 +84,11 @@ RODZAJ_SKLADKI_ZUS_PLATNIKA = "skladki_zus_platnika"
 #: zapis wpłaty; rozliczenie zaliczek płatnika jest w osobnym etapie.
 RODZAJ_ZALICZKA_PIT4 = "zaliczka_pit4"
 
+#: Zryczałtowany podatek od zleceń 12 % (wiersz 6 PIT-8AR, art. 30 ust. 1 pkt 5a i art. 42 ust. 1 ustawy
+#: o PIT) na mikrorachunek podatkowy — migracja 0284. Osobne zobowiązanie, nie składnik PIT-4. Okres to
+#: miesiąc wypłaty, jak przy zaliczce PIT-4.
+RODZAJ_ZALICZKA_PIT8AR = "zaliczka_pit8ar"
+
 #: Dopłata z zeznania rocznego (PIT-36L, PIT-36 albo PIT-28, zależnie od formy)
 #: na mikrorachunek (migracja 0112). Okres to rok zeznania zapisany jako
 #: `RRRR-12`: ewidencja liczy okresy po miesiącach, a dopłata nie należy do
@@ -107,6 +112,7 @@ RODZAJE = (
     RODZAJ_ZALICZKA_CIT,
     RODZAJ_SKLADKI_ZUS_PLATNIKA,
     RODZAJ_ZALICZKA_PIT4,
+    RODZAJ_ZALICZKA_PIT8AR,
     RODZAJ_DOPLATA_Z_ZEZNANIA,
     RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
     RODZAJ_ZALICZKA_RYCZALTU,
@@ -151,6 +157,7 @@ NAZWY_RODZAJOW = {
     RODZAJ_SKLADKI_ZUS_PLATNIKA: "składki ZUS płatnika (DRA, rachunek składkowy)",
     RODZAJ_ZALICZKA_PIT4: "zaliczka PIT-4 (mikrorachunek)",
     RODZAJ_ZALICZKA_RYCZALTU: "zaliczka ryczałtu (mikrorachunek)",
+    RODZAJ_ZALICZKA_PIT8AR: "zryczałtowany podatek z zleceń 12 %, PIT-8AR (mikrorachunek)",
     RODZAJ_DOPLATA_Z_ZEZNANIA: "dopłata z zeznania (mikrorachunek)",
     RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA: "składki społeczne właściciela (ZUS, rachunek składkowy)",
 }

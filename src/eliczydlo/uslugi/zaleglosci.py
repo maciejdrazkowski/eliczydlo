@@ -248,6 +248,7 @@ def _pozycja(
     dzisiaj: date,
     naprawa: str,
     brakuje: Decimal | None = None,
+    dopisek: str = "",
 ) -> Zaleglosc:
     dni = (dzisiaj - termin.data).days
     if brakuje is None:
@@ -261,6 +262,8 @@ def _pozycja(
             f"{formatuj_kwote(brakuje)} zł, termin "
             f"{termin.data.strftime('%d.%m.%Y')} minął {dni} dni temu."
         )
+    if dopisek:
+        zdanie = f"{zdanie} {dopisek}"
     return Zaleglosc(
         obowiazek=obowiazek,
         czego_brak=czego_brak,
@@ -784,6 +787,28 @@ def zaleglosci(
                 dzisiaj,
                 _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_PIT4, okres),
                 brakuje=brakuje,
+            )
+        )
+
+    # Zryczałtowany podatek z zleceń 12 % (PIT-8AR) płaci płatnik tym samym terminem co zaliczkę PIT-4
+    # (art. 42 ust. 1 ustawy o PIT). Bez tej pętli nieopłacony ryczałt nie zostawiałby śladu w zaległościach.
+    for okres, podatek in sorted(uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn).items()):
+        termin = terminarz_model.termin_pit8ar_zlecen(okres)
+        if termin.data > wczoraj:
+            continue
+        brakuje = podatek - _wplacono(conn, wplaty.RODZAJ_ZALICZKA_PIT8AR, okres)
+        if brakuje <= 0:
+            continue
+        pozycje.append(
+            _pozycja(
+                "PIT-8AR (zlecenia 12 %)",
+                "wpłata",
+                okres,
+                termin,
+                dzisiaj,
+                _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_PIT8AR, okres),
+                brakuje=brakuje,
+                dopisek=uslugi_podatki.uwaga_nadplaty_pit4_przy_pit8ar(conn, okres),
             )
         )
 

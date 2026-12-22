@@ -48,6 +48,7 @@ from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import (
 
     danina_solidarnosciowa,
@@ -416,9 +417,15 @@ def dane_ewidencji_wplat(
         podsumowanie=f"Razem w {rok} r. — " + " · ".join(czesci),
         # Formularz wpłaty przyjmuje też dopłatę z zeznania. Ma okres roczny, więc nie
         # wchodzi do podsumowania miesiąca (wiersz z zerem pod ewidencją byłby mylący).
+        # Podatek z zleceń (PIT-8AR) płaci się przy wypłacie listy z ryczałtem, więc jest w formularzu,
+        # a nie w podsumowaniu roku, tak jak PIT-4. Okno i strona biorą tę samą listę z tej funkcji.
         rodzaje=tuple(
             (kod, wplaty.NAZWY_RODZAJOW[kod])
-            for kod in (*rodzaje_do_podsumowania, wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA)
+            for kod in (
+                *rodzaje_do_podsumowania,
+                *((wplaty.RODZAJ_ZALICZKA_PIT8AR,) if rodzaj is None else ()),
+                wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA,
+            )
         ),
     )
 
@@ -1503,6 +1510,36 @@ def rozstrzygnij_odbiorce_urzedu_skarbowego(
     if not wynik.znaleziono or wynik.nazwa is None:
         return None, wynik.komunikat
     return wynik.nazwa, ""
+
+
+def podatek_ryczaltu_zlecen_po_miesiacu(conn: sqlite3.Connection) -> dict[str, Decimal]:
+    """Zryczałtowany podatek 12 % z zleceń i dzieł za każdy miesiąc wypłaty ('RRRR-MM'), tylko
+    miesiące z dodatnim podatkiem. To suma podatku pobranego na listach (`place.lista`), czyli ta sama
+    kwota co wiersz 6 PIT-8AR, płatność i zaległość: nie 12 % od sumy przychodu zaokrąglone raz."""
+    return place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn)
+
+
+def uwaga_nadplaty_pit4_przy_pit8ar(conn: sqlite3.Connection, okres: str) -> str:
+    """Dopisek do PIT-8AR za `okres`, gdy na PIT-4 tego okresu wpłacono więcej niż zaliczki z zatwierdzonych
+    list. Wpłata sprzed poprawki mogła zawierać zryczałtowany podatek z zleceń, którego PIT-4 nie wykazuje,
+    a ta sama kwota stoi w PIT-8AR jako nieopłacona. Program niczego nie przeksięgowuje, tylko mówi, jak
+    poprawić wpisy. Pusty napis, gdy nadpłaty na PIT-4 nie ma."""
+    nalezne_pit4 = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).get(okres, Decimal("0"))
+    wplacono_pit4 = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4, rok=int(okres[:4])
+    ).get(okres, Decimal("0"))
+    nadplata = wplacono_pit4 - nalezne_pit4
+    if nadplata <= 0:
+        return ""
+    return (
+        f"Na PIT-4 za {okres} wpłacono {formatuj_kwote(wplacono_pit4)} zł, a zaliczka z list to "
+        f"{formatuj_kwote(nalezne_pit4)} zł, więc nadpłata {formatuj_kwote(nadplata)} zł. Jeśli ta wpłata "
+        "zawierała zryczałtowany podatek z zleceń zapisany przed poprawką, program jej nie przeksięgowuje "
+        "i PIT-8AR jest nieopłacony. Popraw wpisy: usuń wpłatę (`podatki wplata usun --id <numer z ewidencji>`), "
+        f"zapisz PIT-4 na {formatuj_kwote(nalezne_pit4)} zł (`podatki wplata dodaj --rodzaj zaliczka_pit4`) "
+        "i PIT-8AR na kwotę z tej pozycji (`podatki wplata dodaj --rodzaj zaliczka_pit8ar`). "
+        "Wpłata pod symbolem PIT-4 nie zamyka PIT-8AR."
+    )
 
 
 def odbiorca_urzedu_skarbowego(

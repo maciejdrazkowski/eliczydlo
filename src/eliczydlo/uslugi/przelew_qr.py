@@ -75,6 +75,7 @@ _SYMBOLE_RODZAJOW = {
     wplaty.RODZAJ_SKLADKA_ZDROWOTNA: "DRA",
     wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA: "DRA",
     wplaty.RODZAJ_ZALICZKA_PIT4: podatki_mikrorachunek.SYMBOL_PIT4R,
+    wplaty.RODZAJ_ZALICZKA_PIT8AR: podatki_mikrorachunek.SYMBOL_PIT8AR,
 }
 
 

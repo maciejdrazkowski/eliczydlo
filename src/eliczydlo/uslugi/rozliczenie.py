@@ -2451,6 +2451,8 @@ class ZobowiazanieDoZaplaty:
     #: `nazwa` pozycji, bez prefiksu nazwy, żeby komunikat kodu QR mógł go zacytować
     #: bez powtórzenia nazwy zobowiązania.
     powod_braku_kwoty: str = ""
+    #: Dopisek do nieopłaconej pozycji (np. nadpłata PIT-4 z wpłaty sprzed poprawki), `""`, gdy go nie ma.
+    uwaga: str = ""
 
 
 @dataclass(frozen=True)
@@ -3003,11 +3005,13 @@ def _platnosci_miesiaca_spolki_cywilnej(
     )
 
 
-#: Zobowiązania płatnika z wypłat: zaliczka PIT-4 i składki ZUS (DRA). Dochodzą do
-#: krok 6 w każdej księdze, bo wypłata z zatwierdzonej listy to zaliczka pobrana przez
-#: płatnika niezależnie od rodzaju księgi (art. 42 ust. 1 ustawy o PIT).
+#: Zobowiązania płatnika z wypłat: zaliczka PIT-4, zryczałtowany podatek z zleceń (PIT-8AR)
+#: i składki ZUS (DRA). Dochodzą do krok 6 w każdej księdze, bo wypłata z zatwierdzonej listy
+#: to zaliczka albo podatek pobrany przez płatnika niezależnie od rodzaju księgi (art. 42 ust. 1
+#: ustawy o PIT).
 RODZAJE_PLATNIKA: tuple[str, ...] = (
     wplaty.RODZAJ_ZALICZKA_PIT4,
+    wplaty.RODZAJ_ZALICZKA_PIT8AR,
     wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
 )
 
@@ -3055,14 +3059,17 @@ def _z_platnikiem(
         razem=razem,
         zarejestrowano=zarejestrowano,
         pozostalo=pozostalo,
+        # Dopisek o wpłacie sprzed poprawki (nadpłata PIT-4 przy nieopłaconym PIT-8AR) idzie do informacji pod tabelą,
+        # bo okno i strona pokazują tam zdania bez statusu. Pole `uwaga` pozycji żaden ekran nie czyta.
+        informacje=(*bazowe.informacje, *(p.uwaga for p in platnik if p.uwaga)),
     )
 
 
 def _zobowiazania_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzisiaj: date | None
 ) -> tuple[ZobowiazanieDoZaplaty, ...]:
-    """Zaliczka PIT-4 i DRA za `okres` z zatwierdzonych list płac. Firma bez takiej listy
-    nie ma tych pozycji: nie ma wtedy czego płacić."""
+    """Zaliczka PIT-4, zryczałtowany podatek z zleceń (PIT-8AR) i DRA za `okres` z zatwierdzonych
+    list płac. Firma bez takiej listy nie ma tych pozycji: nie ma wtedy czego płacić."""
     # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
     from eliczydlo.uslugi import zus as uslugi_zus
 
@@ -3070,6 +3077,9 @@ def _zobowiazania_platnika(
     zaliczka = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).get(okres)
     if zaliczka is not None:
         pozycje.append(_zobowiazanie_pit4(cfg, conn, okres, zaliczka, dzisiaj))
+    podatek_ryczaltu = uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn).get(okres)
+    if podatek_ryczaltu is not None:
+        pozycje.append(_zobowiazanie_pit8ar(cfg, conn, okres, podatek_ryczaltu, dzisiaj))
     if uslugi_zus.dra_za_okres(conn, okres):
         pozycje.append(_zobowiazanie_dra(cfg, conn, okres, dzisiaj))
     return tuple(pozycje)
@@ -3120,15 +3130,63 @@ def _zobowiazanie_pit4(
     )
 
 
+def _zobowiazanie_pit8ar(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    nalezne: Decimal,
+    dzisiaj: date | None,
+) -> ZobowiazanieDoZaplaty:
+    """Zryczałtowany podatek z zleceń 12 % pobrany przy wypłatach `okres` na mikrorachunek podatkowy
+    (art. 42 ust. 1 ustawy o PIT, symbol PIT-8AR). Kwota: wiersz 6 PIT-8AR z tej samej funkcji co deklaracja
+    (`uslugi.podatki.podatek_ryczaltu_zlecen_po_miesiacu`). Termin: `terminarz.model.termin_pit8ar_zlecen`,
+    ten sam co w skrzynce i zaległościach."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    dzien_wytworzenia = dzisiaj if dzisiaj is not None else date.today()
+    pierwszy_dzien_okresu = podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
+    ostatni_dzien_okresu = _granice_miesiaca(okres)[1]
+    try:
+        rachunek = podatki_mikrorachunek.numer_z_odstepami(cfg.firma_nip)
+    except NieprawidloweDaneError:
+        # Jak przy zaliczce PIT-4: pusty numer zamiast zepsutego, nigdy odwrotnie.
+        rachunek = ""
+    zaplacono = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT8AR, rok=rok
+    ).get(okres, Decimal("0"))
+    uwaga = uslugi_podatki.uwaga_nadplaty_pit4_przy_pit8ar(conn, okres) if zaplacono < nalezne else ""
+    return ZobowiazanieDoZaplaty(
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT8AR,
+        nazwa="Zryczałtowany podatek z zleceń 12 % (PIT-8AR)",
+        uwaga=uwaga,
+        kwota_tekst=f"{formatuj_kwote(nalezne)} zł",
+        termin=terminarz_model.termin_pit8ar_zlecen(okres).data.isoformat(),
+        odbiorca=uslugi_podatki.odbiorca_urzedu_skarbowego(
+            cfg,
+            conn,
+            pierwszy_dzien_okresu=pierwszy_dzien_okresu,
+            ostatni_dzien_okresu=ostatni_dzien_okresu,
+            data_wytworzenia=dzien_wytworzenia,
+        ),
+        rachunek=rachunek,
+        tytul_przelewu=podatki_mikrorachunek.tytul_przelewu(
+            podatki_mikrorachunek.SYMBOL_PIT8AR, rok=rok, miesiac=miesiac, nip=cfg.firma_nip
+        ),
+        zaplacono_tekst=f"{formatuj_kwote(zaplacono)} zł",
+        status=_status_zobowiazania(nalezne, zaplacono),
+        kwota=nalezne,
+        zaplacono=zaplacono,
+    )
+
+
 def _zobowiazanie_dra(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     okres: str,
     dzisiaj: date | None,
 ) -> ZobowiazanieDoZaplaty:
-    """Składki płatnika (DRA) za wypłaty `okres`: należne IX.02 z list, ta sama kwota co
-    plik KEDU i zaległość (`uslugi.zus.kwota_dra_do_zaplaty`), termin z
-    `uslugi.zus.termin_dra`. Gdy listy nie dają się zestawić, kwota jest nieznana, a
+    """Składki płatnika (DRA) za wypłaty `okres`: należne IX.02 z list bez składki zdrowotnej
+    właściciela JDG, która ma własną pozycję (`uslugi.zus.kwota_dra_do_zaplaty`, ta sama kwota co
+    wpłata i zaległość), termin z `uslugi.zus.termin_dra`. Gdy listy nie dają się zestawić, kwota jest nieznana, a
     pozycja nie dostaje terminu ani przelewu: zero byłoby twierdzeniem, że nic nie jest
     należne."""
     # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
@@ -3388,6 +3446,33 @@ def _zaliczka_ryczaltu_kroku6(
     )
 
 
+def _skladka_zdrowotna_jdg(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    dzien: date,
+    skladka_pit: Decimal | None,
+    powod_pit: str,
+) -> tuple[Decimal | None, str]:
+    """Kwota składki zdrowotnej właściciela JDG w płatnościach i powód, gdy kwoty nie ma.
+
+    Gdy w miesiącu jest DRA płatnika, kwota idzie z DRA: ta sama składka jest odejmowana od
+    IX.02 (`uslugi.zus.kwota_dra_do_zaplaty`), więc pozycja i DRA sumują się do IX.02 także przy
+    ryczałcie i przy odmowie PIT-36L. Bez DRA kwota to wyliczenie PIT, jak dotąd; bez wyliczenia
+    kwoty nie ma, a powód to odmowa PIT."""
+    # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    if uslugi_zus.dra_za_okres(conn, okres):
+        try:
+            return uslugi_zus.skladka_zdrowotna_wlasciciela_w_dra(cfg, conn, okres, dzien), ""
+        except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+            return None, str(blad)
+    if skladka_pit is None:
+        return None, powod_pit
+    return skladka_pit, ""
+
+
 def _platnosci_miesiaca_jdg(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3398,8 +3483,9 @@ def _platnosci_miesiaca_jdg(
     """Krok 6 JDG: PIT-36L, składka zdrowotna i VAT. Zobowiązania płatnika dokłada
     `_z_platnikiem` w `platnosci_miesiaca`, tu ich nie ma.
 
-    Odmowa wyliczenia PIT (`_dane_pit_lub_powod`) zostaje przy pozycjach PIT-36L i składki
-    zdrowotnej. VAT liczy się z rejestru i profilu, więc nie przepada razem z nimi."""
+    Odmowa wyliczenia PIT (`_dane_pit_lub_powod`) zostaje przy pozycji PIT-36L. Składka zdrowotna
+    płatnika bierze kwotę z DRA (`_skladka_zdrowotna_jdg`), więc odmowa PIT jej nie zabiera. VAT liczy się
+    z rejestru i profilu, więc nie przepada razem z PIT."""
     rok = int(okres[:4])
     miesiac = int(okres[5:7])
     dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
@@ -3460,22 +3546,30 @@ def _platnosci_miesiaca_jdg(
     wplacono_skladka = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok
     ).get(okres, Decimal("0"))
-    if wynik is None:
+    skladka_kwota, powod_skladki = _skladka_zdrowotna_jdg(
+        cfg,
+        conn,
+        okres,
+        dzien_wytworzenia,
+        wynik.skladka_zdrowotna if wynik is not None else None,
+        powod_pit,
+    )
+    if skladka_kwota is None:
         skladka = _zobowiazanie_bez_kwoty(
-            wplaty.RODZAJ_SKLADKA_ZDROWOTNA, "Składka zdrowotna", powod_pit, wplacono_skladka
+            wplaty.RODZAJ_SKLADKA_ZDROWOTNA, "Składka zdrowotna", powod_skladki, wplacono_skladka
         )
     else:
         skladka = ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
             nazwa="Składka zdrowotna",
-            kwota_tekst=f"{formatuj_kwote(wynik.skladka_zdrowotna)} zł",
+            kwota_tekst=f"{formatuj_kwote(skladka_kwota)} zł",
             termin=termin_pit_zus,
             odbiorca="",
             rachunek="",
             tytul_przelewu=f"Składka zdrowotna {rzymski} {rok}, NIP {nip}",
             zaplacono_tekst=f"{formatuj_kwote(wplacono_skladka)} zł",
-            status=_status_zobowiazania(wynik.skladka_zdrowotna, wplacono_skladka),
-            kwota=wynik.skladka_zdrowotna,
+            status=_status_zobowiazania(skladka_kwota, wplacono_skladka),
+            kwota=skladka_kwota,
             zaplacono=wplacono_skladka,
         )
 
@@ -3510,14 +3604,14 @@ def _platnosci_miesiaca_jdg(
     razem: Decimal | None = None
     pozostalo: Decimal | None = None
     kwota_vat = vat.kwota if vat is not None else Decimal("0")
-    if wynik is None or kwota_vat is None or kwota_zus is None:
+    if wynik is None or skladka_kwota is None or kwota_vat is None or kwota_zus is None:
         razem_tekst = _KWOTA_NIEZNANA
         pozostalo_tekst = _KWOTA_NIEZNANA
     else:
-        razem = wynik.zaliczka_biezaca + wynik.skladka_zdrowotna + kwota_vat + kwota_zus
+        razem = wynik.zaliczka_biezaca + skladka_kwota + kwota_vat + kwota_zus
         pozostalo = (
             max(wynik.zaliczka_biezaca - wplacono_pit, Decimal("0"))
-            + max(wynik.skladka_zdrowotna - wplacono_skladka, Decimal("0"))
+            + max(skladka_kwota - wplacono_skladka, Decimal("0"))
             + max(kwota_vat - wplacono_vat, Decimal("0"))
             + max(kwota_zus - wplacono_zus, Decimal("0"))
         )

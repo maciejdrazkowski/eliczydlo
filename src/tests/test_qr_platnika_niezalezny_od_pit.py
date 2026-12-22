@@ -4,15 +4,17 @@ zależą od odmowy wyliczenia PIT-36L.
 Scenariusz: JDG z jedną pracownicą na liście zatwierdzonej za listopad 2026 (wypłata
 10.12.2026). Właściciel ma okres ubezpieczenia od 14.07.2026, a wyliczenie PIT narastająco
 sięga od stycznia, więc `uslugi.podatki.dane_zaliczki` odmawia (`podatki.brak_okresu_ubezpieczenia`).
-Odmowa dotyczy tylko PIT-36L i składki zdrowotnej, nie DRA ani PIT-4.
+Odmowa dotyczy tylko PIT-36L. Składka zdrowotna płatnika ma kwotę z DRA (ta sama, którą DRA
+odejmuje od IX.02), więc odmowa PIT jej nie zabiera.
 
 Liczby oczekiwane policzone ręcznie. Stawki i składki są te same, co w już zielonych testach
 `test_zus_kedu_platnika.py` (właściciel, pracownica) i `test_place_zaliczka_pit4.py` (PIT-4):
-* DRA za 2026-12, IX.02 = właściciel 2359,30 + pracownica 2517,37 = 4876,67 zł.
+* DRA za 2026-12, IX.02 = właściciel 2359,30 + pracownica 2517,37 = 4876,67 zł (plik KEDU).
   Właściciel (podstawa 5652,00): E 19,52% = 1103,27; R 8% = 452,16; W 1,67% = 94,39;
   chorobowa 2,45% = 138,47; zdrowotna 9% × 4806,00 = 432,54; razem 2359,30 (FP+FS 138,47
   wchodzi do VII.03, nie do IX.02). Pracownica 6000,00: IV.37 1898,40, VI.07 465,97,
   VII.03 153,00 (FP+FS 147,00 i FGŚP 6,00), razem 2517,37.
+  Płatność DRA płatnika bez zdrowotnej właściciela (ma własną pozycję): 4876,67 − 432,54 = 4444,13 zł.
 * Zaliczka PIT-4 za 2026-12: pracownica 6000,00 z PIT-2, KUP 250, podstawa 6000,00 −
   822,60 (składki ubezpieczeniowe) − 250,00 = 4927,40 → 4927; 12% = 591,24; − 300 (kwota
   zmniejszająca z PIT-2) = 291,24 → 291 zł.
@@ -45,7 +47,7 @@ PESEL_PRACOWNICA = "90010100009"  # 1990-01-01, jak w test_place_zaliczka_pit4.p
 #: Fikcyjny rachunek składkowy z poprawną sumą kontrolną, jak w test_place_zaliczka_pit4.py.
 RACHUNEK_ZUS = "74101000712222111111111100"
 #: Kwoty w groszach w ciągu ZBP (format z test_place_zaliczka_pit4.py).
-QR_DRA = "|487667|"
+QR_DRA = "|444413|"
 QR_PIT4 = "|029100|"
 
 
@@ -181,19 +183,22 @@ def test_odmowa_pit_nie_blokuje_qr_dra_ani_zaliczki_pit4(jdg, kontekst):
 
     wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-12", dzisiaj=DZIS)
 
-    # PIT-36L i składka zdrowotna: własna odmowa z powodem, kwota nieznana.
+    # PIT-36L: własna odmowa z powodem, kwota nieznana.
     pit = _pozycja(wynik, podatki_wplaty.RODZAJ_ZALICZKA_PIT)
     assert pit.kwota is None
     assert pit.kwota_tekst == "—"
     assert pit.nazwa.startswith("PIT-36L — ")
+    # Składka zdrowotna płatnika idzie z DRA, więc odmowa PIT jej nie zabiera (432,54 zł).
     skladka = _pozycja(wynik, podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
-    assert skladka.kwota is None
-    # Suma z nieznanym składnikiem nie jest sumą.
+    assert skladka.kwota == Decimal("432.54")
+    # Suma z nieznanym składnikiem (PIT-36L) nie jest sumą.
     assert wynik.razem is None
     assert wynik.razem_tekst == "—"
 
-    # Pozostałe pozycje liczą się z własnych danych, nie z odmowy PIT.
-    assert _pozycja(wynik, podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA).kwota == Decimal("4876.67")
+    # DRA płatnika i składka zdrowotna właściciela dają IX.02 raz, także przy odmowie PIT.
+    dra = _pozycja(wynik, podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA)
+    assert dra.kwota == Decimal("4444.13")
+    assert dra.kwota + skladka.kwota == Decimal("4876.67")
     assert _pozycja(wynik, podatki_wplaty.RODZAJ_ZALICZKA_PIT4).kwota == Decimal("291")
     assert _pozycja(wynik, podatki_wplaty.RODZAJ_VAT).kwota is not None
 
@@ -205,7 +210,7 @@ def test_odmowa_pit_nie_blokuje_qr_dra_ani_zaliczki_pit4(jdg, kontekst):
         kontekst=kontekst,
         dzisiaj=DZIS,
     )
-    assert wynik_dra.kwota == Decimal("4876.67")
+    assert wynik_dra.kwota == Decimal("4444.13")
     assert wynik_dra.rachunek == RACHUNEK_ZUS
     assert QR_DRA in wynik_dra.lancuch
 
