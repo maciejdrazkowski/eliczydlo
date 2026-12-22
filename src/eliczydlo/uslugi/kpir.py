@@ -751,6 +751,26 @@ def _prawo_domyslne(
     return "brak" if prawo == "brak" else "pelne"
 
 
+def _wymagaj_wyboru_pojazdu_z_reguly(conn: sqlite3.Connection, faktura_zakupu_id: int) -> None:
+    """Reguła sprzedawcy z podstawą pojazd_86a mówi, że zakup jest samochodem. Reguła nie księguje sama, więc bez
+    jawnie podanej podstawy program nie zna limitu kosztu i nie zaksięguje zakupu z domyślnym prawem, bo wyszłoby
+    z niego pełne koszty samochodu. Odmowa przed zapisem, z kodem zakupu pojazdu bez rodzaju."""
+    wiersz = conn.execute("SELECT sprzedawca_nip FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()
+    if wiersz is None:
+        return
+    regula = podpowiedz_reguly_zakupu(conn, wiersz[0])
+    if regula is None or regula.podstawa_czesciowego != "pojazd_86a":
+        return
+    raise NieprawidloweDaneError(
+        "Reguła tego sprzedawcy niesie odliczenie z podstawą pojazd_86a (art. 86a ustawy o VAT), czyli zakup jest "
+        "samochodem, a limit kosztu z art. 23 ust. 1 pkt 46, 46a i 47 PIT zależy od jego użytku, którego program nie "
+        "zna. Reguła nie księguje sama: podaj prawo do odliczenia, proporcję, źródło pojazd_86a i rodzaj samochodu "
+        "(w oknie i na stronie pole „Samochód osobowy”, w CLI `--samochod`: ubezpieczenie, uzywanie_mieszane, "
+        "poza_majatkiem albo bez_limitu). Program nie zakłada ani pełnego kosztu, ani limitu.",
+        kod="kpir.pojazd_86a_bez_rodzaju_samochodu",
+    )
+
+
 def _prawo_zakupu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -768,6 +788,8 @@ def _prawo_zakupu(
         (faktura_zakupu_id,),
     ).fetchone()
     if wpis is None:
+        if podstawa_czesciowego is None:
+            _wymagaj_wyboru_pojazdu_z_reguly(conn, faktura_zakupu_id)
         if odliczenie is None:
             return _prawo_domyslne(cfg, conn, faktura_zakupu_id), proporcja, podstawa_czesciowego
         return odliczenie, proporcja, podstawa_czesciowego
