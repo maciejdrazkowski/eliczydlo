@@ -213,7 +213,7 @@ def test_szerokosci_kolumn_ksiag_spolki_na_realnym_oknie(
         # nadal bez scrolla. Sprawdzane wartości to typowe teksty kolumny, nie najszersze dopuszczalne.
         przypadki = (
             ("Plan kont", 1, _MIN_NAZWA_PLAN_KONT, False, ((3, "bilansowe"), (4, "dwustronne"))),
-            ("Dziennik", 3, _MIN_OPIS_DZIENNIK, True, ()),
+            ("Dziennik", 3, _MIN_OPIS_DZIENNIK, True, ((1, "2026-03-15"), (2, "2026-03-15"))),
             ("Obroty i salda", 1, _MIN_NAZWA_OBROTY, True, ()),
         )
         for etykieta, kolumna_tresci, minimum, bez_scrolla, wartosci in przypadki:
