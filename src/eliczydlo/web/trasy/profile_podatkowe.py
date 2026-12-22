@@ -197,6 +197,7 @@ def profile_podatkowe(request: Request) -> Response:
             "kafelki": kafelki,
             "ostrzezenie": ostrzezenie,
             "na_dzien": na_dzien.isoformat(),
+            "rok_przychodu_domyslny": str(na_dzien.year - 1),
             "dzisiaj": dzisiaj.isoformat(),
             "profile_do_historii": profile_do_historii,
             "profile_do_popraw": profile_do_popraw,
@@ -219,6 +220,7 @@ def profile_podatkowe(request: Request) -> Response:
             "token_usun_zawieszenie": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
             "token_podstawa": operacje.nowy_token(),
+            "token_przychod": operacje.nowy_token(),
             "sposoby_zaliczek": SPOSOBY_ZALICZEK,
             "tak_nie": TAK_NIE,
             "token_kasowe_zawieszenie": operacje.nowy_token(),
@@ -428,6 +430,37 @@ def zaliczka_uproszczona(
         EKRAN,
         operacja="zaliczka_uproszczona_podstawa",
         tytul="Podstawa zaliczek uproszczonych",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/przychod-malego")
+def przychod_malego(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    """Przychód roku wpisany przez podatnika, gdy program nie zna go z ewidencji: ta sama funkcja co okno i CLI."""
+
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        rok_podatkowy = _rok_z_napisu(rok)
+        polecenia.zapisz_przychod_roku_malego_podatnika(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: przychód malego podatnika za {rok_podatkowy}"),
+            rok=rok_podatkowy,
+            kwota=kwota,
+        )
+        return [f"Zapisano przychód za {rok_podatkowy} r. dla małego podatnika."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="maly_podatnik_przychod",
+        tytul="Przychód małego podatnika",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,

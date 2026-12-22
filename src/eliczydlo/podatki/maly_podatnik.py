@@ -28,6 +28,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.cit import pierwszy_dzien_roboczy
 
 OPERACJA_KURS_MALEGO = "kurs_maly_podatnik"
+OPERACJA_PRZYCHOD_MALEGO = "przychod_maly_podatnik"
 ENCJA_ROK = "rok_podatkowy"
 
 #: Kolumny rejestru sprzedaży z podstawą netto i kwotą VAT (pary 5 %, 8 %, 23 %) oraz
@@ -126,6 +127,65 @@ def zapisz_kurs(
     zapisany = kurs_potwierdzony(conn, rok)
     assert zapisany is not None
     return zapisany
+
+
+def ma_dane_za_rok(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy baza ma ewidencję przychodu za `rok`: KPiR, zamknięcie roku albo rejestr VAT. Gdy ma, przychód liczy
+    się z niej, a ręcznie potwierdzonej kwoty nie przyjmuje (`zapisz_przychod`)."""
+    wiersz = conn.execute(
+        "SELECT 1 FROM kpir_wpis WHERE rok = ? "
+        "UNION ALL SELECT 1 FROM zamkniecie_roku WHERE rok = ? "
+        "UNION ALL SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres LIKE ? "
+        "UNION ALL SELECT 1 FROM rejestr_vat_raport_kasy WHERE okres LIKE ? LIMIT 1",
+        (rok, rok, f"{rok:04d}-%", f"{rok:04d}-%"),
+    ).fetchone()
+    return wiersz is not None
+
+
+def przychod_potwierdzony(conn: sqlite3.Connection, rok: int) -> Decimal | None:
+    """Przychód roku `rok` potwierdzony przez człowieka albo `None`. Czysty odczyt."""
+    wiersz = conn.execute("SELECT kwota FROM maly_podatnik_przychod WHERE rok = ?", (rok,)).fetchone()
+    return None if wiersz is None else Decimal(wiersz[0])
+
+
+def zapisz_przychod(conn: sqlite3.Connection, *, rok: int, kwota: Decimal) -> Decimal:
+    """Zapisuje przychód roku `rok` potwierdzony przez człowieka, wraz z należnym VAT (art. 5a pkt 20 PIT),
+    i wpis w dzienniku. Odmawia, gdy kwota jest ujemna albo nieskończona, i gdy baza ma ewidencję za `rok`:
+    wtedy limit liczy się z ewidencji, a wpisana kwota byłaby drugą, sprzeczną wersją tego samego przychodu."""
+    if not 2000 <= rok <= 2100:
+        raise NieprawidloweDaneError(
+            f"Rok {rok} nie jest rokiem przychodu do potwierdzenia. Nic nie zostało zapisane.",
+            kod="podatki.maly_podatnik_przychod_rok",
+        )
+    if not kwota.is_finite() or kwota < 0:
+        raise NieprawidloweDaneError(
+            f"Przychód za {rok} r. nie może być ujemny ani nieskończony ({kwota}). Nic nie zostało zapisane.",
+            kod="podatki.maly_podatnik_przychod_nieprawidlowy",
+        )
+    if ma_dane_za_rok(conn, rok):
+        raise PodatkiError(
+            f"Program ma przychód za {rok} r. z ewidencji (KPiR, zamknięcie roku albo rejestr VAT), więc limit "
+            "małego podatnika liczy się z niej, a nie z wpisanej kwoty. Nic nie zostało zapisane.",
+            kod="podatki.maly_podatnik_przychod_zna_rok",
+        )
+    kwota_tekst = format(kwota, "f")
+    with transakcja(conn):
+        conn.execute(
+            "INSERT INTO maly_podatnik_przychod (rok, kwota) VALUES (?, ?) "
+            "ON CONFLICT (rok) DO UPDATE SET kwota = excluded.kwota, "
+            "wpisano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+            (rok, kwota_tekst),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja=OPERACJA_PRZYCHOD_MALEGO,
+            encja=ENCJA_ROK,
+            encja_id=rok,
+            dane_po={"kwota": kwota_tekst},
+        )
+    zapisana = przychod_potwierdzony(conn, rok)
+    assert zapisana is not None
+    return zapisana
 
 
 def limit_zl(conn: sqlite3.Connection, *, klucz: str, rok: int) -> Decimal:

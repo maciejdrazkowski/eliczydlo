@@ -558,6 +558,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_mdr_stosowanie",
     "zapisz_przekazanie_mdr",
     "zapisz_podstawe_zaliczek_uproszczonych",
+    "zapisz_przychod_roku_malego_podatnika",
     "ustaw_przychody_kasowe_zawieszenia",
     "ustaw_podmiot_powiazany_kontrahenta",
     "ustal_kartoteke_vat_spolki",

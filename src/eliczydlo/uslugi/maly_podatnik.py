@@ -9,15 +9,17 @@ kontekstem i sprawdzeniem podmiotu, tak samo jak potwierdzenie stawki CIT.
 from __future__ import annotations
 
 import sqlite3
+from decimal import Decimal
 
 import httpx
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.kursy import nbp
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki.maly_podatnik import KursMalego
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.uslugi.zaliczki_sposob import kwota_z_tekstu
 
 
 def potwierdz_kurs(
@@ -48,6 +50,27 @@ def potwierdz_kurs(
             tabela=wynik.tabela,
             data_publikacji=wynik.data_publikacji,
         )
+
+
+def zapisz_przychod(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    kwota: str | None,
+) -> Decimal:
+    """Przychód roku `rok` (wraz z należnym VAT) wpisany przez człowieka, gdy program nie zna go z ewidencji.
+
+    Kwota przychodzi tekstem z okna, strony albo wiersza poleceń. Pusta to brak wpisu, a nie zero: bez kwoty
+    nic się nie zapisuje. Ujemna, nieczytelna i za rok z ewidencją odmawia w domenie, przed zapisem."""
+    wartosc = kwota_z_tekstu(kwota)
+    if wartosc is None:
+        raise NieprawidloweDaneError(
+            f"Podaj przychód za {rok} r. kwotą wraz z należnym VAT. Bez kwoty nic nie zostało zapisane.",
+            kod="podatki.maly_podatnik_przychod_brak_kwoty",
+        )
+    with operacja(conn, kontekst):
+        return podatki_maly.zapisz_przychod(conn, rok=rok, kwota=wartosc)
 
 
 def kurs_potwierdzony(conn: sqlite3.Connection, *, rok: int) -> KursMalego | None:

@@ -2724,6 +2724,31 @@ def _polecenie_cit_zaliczka(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_maly_podatnik_przychod_zapisz(args: argparse.Namespace) -> int:
+    """`maly-podatnik przychod zapisz` — przychód roku wpisany przez podatnika, gdy program nie zna go z ewidencji.
+    Ten sam zapis co okno i strona (`uslugi.maly_podatnik.zapisz_przychod`)."""
+    from eliczydlo.uslugi import maly_podatnik as uslugi_maly
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        przychod = uslugi_maly.zapisz_przychod(
+            conn,
+            kontekst=_kontekst(cfg, f"maly-podatnik przychod zapisz --rok {args.rok}"),
+            rok=args.rok,
+            kwota=args.kwota,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    conn.close()
+    print(
+        f"Przychód za {args.rok} r.: {format(przychod, 'f').replace('.', ',')} zł, wraz z należnym VAT "
+        "(przy zwolnieniu z VAT bez VAT). Limit małego podatnika jest liczony z tej kwoty, gdy program nie zna przychodu z ewidencji."
+    )
+    return 0
+
+
 def _polecenie_maly_podatnik_kurs_zapisz(args: argparse.Namespace) -> int:
     """`maly-podatnik kurs zapisz` — pobiera kurs NBP z dnia wskazanego przepisem dla roku
     i zapisuje go jako potwierdzony. Bez kursu nie ma limitu małego podatnika, więc nie ma
@@ -17880,7 +17905,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     # przychodzi z bramy `_brama_cit` przy wykonaniu.
     maly_parser = subparsers.add_parser(
         "maly-podatnik",
-        help="status małego podatnika: kurs euro na rok (art. 5a pkt 20 PIT, art. 2 pkt 25 VAT)",
+        help="status małego podatnika: kurs euro i przychód roku (art. 5a pkt 20 PIT, art. 2 pkt 25 VAT)",
     )
     maly_sub = maly_parser.add_subparsers(dest="maly_podatnik_polecenie")
     maly_kurs_parser = maly_sub.add_parser("kurs", help="kurs euro potwierdzający limit na rok")
@@ -17891,6 +17916,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
     maly_kurs_zapisz.add_argument("--rok", type=int, required=True, help="rok podatkowy")
     maly_kurs_pokaz = maly_kurs_sub.add_parser("pokaz", help="ostatni potwierdzony kurs roku")
     maly_kurs_pokaz.add_argument("--rok", type=int, required=True, help="rok podatkowy")
+    maly_przychod_parser = maly_sub.add_parser(
+        "przychod",
+        help="przychód roku, gdy program nie zna go z ewidencji (art. 5a pkt 20 PIT)",
+    )
+    maly_przychod_sub = maly_przychod_parser.add_subparsers(dest="maly_podatnik_przychod_polecenie")
+    maly_przychod_zapisz = maly_przychod_sub.add_parser(
+        "zapisz",
+        help="wpisz przychód roku wraz z należnym VAT (przy zwolnieniu z VAT bez VAT)",
+    )
+    maly_przychod_zapisz.add_argument(
+        "--rok", type=int, required=True, help="rok przychodu, czyli rok przed rokiem zaliczek"
+    )
+    maly_przychod_zapisz.add_argument("--kwota", required=True, metavar="KWOTA", help="przychód w złotych")
 
     cit_parser = subparsers.add_parser(
         "cit",
@@ -24121,6 +24159,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_maly_podatnik_kurs_zapisz(args)
             if args.maly_podatnik_kurs_polecenie == "pokaz":
                 return _polecenie_maly_podatnik_kurs_pokaz(args)
+        if args.maly_podatnik_polecenie == "przychod":
+            if args.maly_podatnik_przychod_polecenie == "zapisz":
+                return _polecenie_maly_podatnik_przychod_zapisz(args)
 
     if args.polecenie == "cit":
         # Cała grupa za bramą, bez wyjątków: nie ma tu ani jednego

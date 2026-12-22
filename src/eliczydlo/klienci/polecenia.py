@@ -3621,6 +3621,20 @@ def podstawa_zaliczek_uproszczonych(
     return uslugi_zaliczki_sposob.podstawa_uproszczona(conn, rok=rok)
 
 
+def zapisz_przychod_roku_malego_podatnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    kwota: str | None,
+) -> Decimal:
+    """Przychód roku `rok` wraz z należnym VAT, wpisany przez podatnika, gdy program nie zna go z ewidencji
+    (art. 5a pkt 20 PIT). Ten sam zapis co `maly-podatnik przychod zapisz` w CLI. `cfg` jest pierwszy, jak u każdego
+    adaptera: okno, strona i CLI wołają go tak samo."""
+    return uslugi_maly_podatnik.zapisz_przychod(conn, kontekst=kontekst, rok=rok, kwota=kwota)
+
+
 def zaplac_fakture_kasowo(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

@@ -176,5 +176,13 @@
     </form>
     <div id="wynik-podstawa-odczyt" aria-live="polite"></div>
   </details>
+  <details class="sekcja">
+    <summary>Przychód roku poprzedniego dla limitu małego podatnika</summary>
+    <p class="przytlumiony">Gdy w programie nie ma ewidencji za rok poprzedni (KPiR, zamknięcia roku ani rejestru VAT), program nie zna przychodu i nie zgaduje limitu. Podatnik wpisuje przychód za ten rok wraz z należnym VAT (art. 5a pkt 20 ustawy o PIT); przy zwolnieniu z VAT przychód bez VAT. Ewidencja za ten rok ma pierwszeństwo: gdy jest, kwota nie zostanie zapisana.</p>
+    {% call formularz("/profile-podatkowe/przychod-malego", "wynik-przychod", token_przychod, "Zapisz przychód") %}
+      {{ pole("rok", "Rok przychodu (rok przed rokiem zaliczek)", rok_przychodu_domyslny, typ="number", prefiks="przychod-") }}
+      {{ pole("kwota", "Przychód wraz z należnym VAT (zł)", wymagane=True, podpowiedz="np. 120000,00", prefiks="przychod-") }}
+    {% endcall %}
+  </details>
 </section>
 {% endblock %}

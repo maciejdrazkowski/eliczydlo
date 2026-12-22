@@ -78,6 +78,23 @@ def test_okno_zapisuje_podstawe_zaliczek_przez_watek_z_cfg(
     assert tuple(wiersz) == (2027, "120000.00", None)
 
 
+def test_okno_zapisuje_przychod_malego_przez_watek_z_cfg(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    ekran = _ekran(qtbot, watek_gotowy, pomost_zadan)
+
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getInt", lambda *a, **k: (2025, True))
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getText", lambda *a, **k: ("5000000,00", True))
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: None)
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_PRZYCHOD, timeout=5000):
+        ekran._zapisz_przychod()
+
+    wiersz = _z_dysku(
+        tmp_path / "test.db",
+        lambda c: c.execute("SELECT rok, kwota FROM maly_podatnik_przychod").fetchone(),
+    )
+    assert tuple(wiersz) == (2025, "5000000.00")
+
+
 def test_okno_pokazuje_zapisany_kurs_i_brak_kursu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     # Odczyt kursu idzie przez wątek tą samą funkcją co CLI `maly-podatnik kurs pokaz`; brak wpisu to zdanie.
     ekran = _ekran(qtbot, watek_gotowy, pomost_zadan)

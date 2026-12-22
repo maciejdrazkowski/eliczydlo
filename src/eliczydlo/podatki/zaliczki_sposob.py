@@ -80,25 +80,53 @@ def wczesniejsza_dzialalnosc_na_dzien(conn: sqlite3.Connection, dzien: date) -> 
     return None if profil is None else profil.wczesniejsza_dzialalnosc
 
 
+def _brak_odpowiedzi(rok: int) -> PodatkiError:
+    return PodatkiError(
+        f"Zaliczki kwartalne za {rok} rok w roku rozpoczęcia działalności wymagają odpowiedzi, czy "
+        "w tym roku albo w dwóch latach przed nim podatnik prowadził działalność gospodarczą samodzielnie "
+        "albo jako wspólnik spółki niebędącej osobą prawną, także małżonek, jeżeli istniała "
+        "wspólność majątkowa (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h). "
+        "Program nie zgaduje tego. Odpowiedz w profilu poleceniem `podatki profil popraw` z "
+        "`--wczesniejsza-dzialalnosc tak|nie`; pozostałe wymagane pola podaj z zapisanego profilu.",
+        kod="podatki.zaliczki_kwartalne_brak_odpowiedzi",
+    )
+
+
 def kwartalne_dopuszczone(
     conn: sqlite3.Connection,
     *,
     rok: int,
     rok_startu: int,
-    przychod_roku_poprzedniego: Decimal,
+    przychod_roku_poprzedniego: Decimal | None,
     wczesniejsza_dzialalnosc: bool | None,
 ) -> None:
     """Odmowa, gdy zaliczki kwartalne nie przysługują za rok `rok`.
 
     Przysługują małemu podatnikowi (limit PIT z rejestru, przeliczony kursem potwierdzonym
     przez człowieka) oraz nowemu przedsiębiorcy z art. 22k ust. 11 w roku rozpoczęcia. Ten nowy
-    przedsiębiorca to ktoś, kto w roku startu ani w dwóch latach przed nim nie prowadził działalności
-    (ani małżonek we wspólności majątkowej). Tę odpowiedź daje tylko człowiek: `None` (brak odpowiedzi)
-    nie przysługuje nowemu przedsiębiorcy, więc program nie zakłada „nie”. Status małego podatnika
-    ustala przychód roku poprzedniego, a brak kursu zatrzymuje liczenie zamiast zgadywać."""
+    przedsiębiorca to ktoś, kto w roku startu ani w dwóch latach przed nim nie prowadził działalności,
+    samodzielnie albo jako wspólnik spółki niebędącej osobą prawną, także małżonek, jeżeli istniała
+    wspólność majątkowa (art. 22k ust. 11 PIT). Tę odpowiedź daje tylko człowiek: `None` (brak odpowiedzi)
+    nie przysługuje nowemu przedsiębiorcy, więc program nie zakłada „nie”.
+
+    `przychod_roku_poprzedniego` to `None`, gdy baza nie zna przychodu za rok `rok - 1` ani nie ma jego
+    potwierdzenia kwotą. Brak odpowiedzi w roku startu jest wtedy pierwszym błędem, zanim program
+    poprosi o przychód. Kurs zatrzymuje liczenie, gdy go nie ma, zamiast zgadywać."""
     nowy_przedsiebiorca = rok_startu == rok and wczesniejsza_dzialalnosc is False
     if nowy_przedsiebiorca:
         return
+    if przychod_roku_poprzedniego is None:
+        if rok_startu == rok and wczesniejsza_dzialalnosc is None:
+            raise _brak_odpowiedzi(rok)
+        raise PodatkiError(
+            f"Zaliczki kwartalne za {rok} rok wymagają przychodu za {rok - 1} r. (limit małego podatnika), a "
+            f"program go nie zna: brak KPiR, zamknięcia roku i rejestru VAT za {rok - 1} r. Program nie zgaduje "
+            "limitu. CO ZROBIĆ: wpisz przychód za "
+            f"{rok - 1} r. kwotą poleceniem `maly-podatnik przychod zapisz --rok {rok - 1} --kwota KWOTA` "
+            "(wartość sprzedaży wraz z należnym VAT, a przy zwolnieniu z VAT bez VAT) albo wpisz księgę za "
+            f"{rok - 1} r.",
+            kod="podatki.przychod_roku_nieznany",
+        )
     if podatki_maly.czy_maly_podatnik(
         conn,
         klucz=rejestr_regul.MALY_PODATNIK_PIT_EURO,
@@ -107,15 +135,7 @@ def kwartalne_dopuszczone(
     ):
         return
     if rok_startu == rok and wczesniejsza_dzialalnosc is None:
-        raise PodatkiError(
-            f"Zaliczki kwartalne za {rok} rok w roku rozpoczęcia działalności wymagają odpowiedzi, czy "
-            "w tym roku albo w dwóch latach przed nim podatnik prowadził działalność gospodarczą samodzielnie "
-            "albo jako wspólnik spółki niebędącej osobą prawną, także małżonek, jeżeli istniała "
-            "wspólność majątkowa (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h). "
-            "Program nie zgaduje tego. Odpowiedz w profilu poleceniem `podatki profil popraw` z "
-            "`--wczesniejsza-dzialalnosc tak|nie`; pozostałe wymagane pola podaj z zapisanego profilu.",
-            kod="podatki.zaliczki_kwartalne_brak_odpowiedzi",
-        )
+        raise _brak_odpowiedzi(rok)
     if rok_startu == rok:
         przyczyna = (
             "W roku rozpoczęcia działalności przysługują tylko małemu podatnikowi albo nowemu przedsiębiorcy, "

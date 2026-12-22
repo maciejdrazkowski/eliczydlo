@@ -217,6 +217,66 @@ def test_cli_zapisuje_kurs_i_pokazuje_go_bez_sieci(tmp_path, monkeypatch, capsys
     assert "Kurs euro na rok 2027: 4,3770 (tabela 193/A/NBP/2026" in capsys.readouterr().out
 
 
+def _przychod_kontekst(opis: str):
+    return kontekst_testowy(f"przychód małego podatnika: {opis}")
+
+
+def _dziennik_przychodu(conn, rok: int) -> int:
+    return conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ? AND encja_id = ?",
+        (podatki_maly.OPERACJA_PRZYCHOD_MALEGO, rok),
+    ).fetchone()[0]
+
+
+def test_uslugi_przychod_bez_kwoty_odmawia_i_nic_nie_zapisuje(conn):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_maly.zapisz_przychod(conn, kontekst=_przychod_kontekst("brak kwoty"), rok=2025, kwota="  ")
+    assert blad.value.kod == "podatki.maly_podatnik_przychod_brak_kwoty"
+    assert podatki_maly.przychod_potwierdzony(conn, 2025) is None
+    assert _dziennik_przychodu(conn, 2025) == 0
+
+
+def test_uslugi_przychod_z_tekstu_z_odstepami_i_przecinkiem_zapisuje_kwote_z_dziennikiem(conn):
+    # „1 234 567,50” to 1 234 567,50 zł: spacje tysięcy i przecinek dziesiętny, jak w formularzu.
+    zapisany = uslugi_maly.zapisz_przychod(
+        conn, kontekst=_przychod_kontekst("tekst z przecinkiem"), rok=2025, kwota="1 234 567,50"
+    )
+    assert zapisany == Decimal("1234567.50")
+    assert podatki_maly.przychod_potwierdzony(conn, 2025) == Decimal("1234567.50")
+    assert _dziennik_przychodu(conn, 2025) == 1
+
+
+def test_uslugi_drugie_potwierdzenie_zastepuje_wiersz_a_dziennik_ma_obie_kwoty(conn):
+    uslugi_maly.zapisz_przychod(conn, kontekst=_przychod_kontekst("pierwsze"), rok=2025, kwota="1000000")
+    uslugi_maly.zapisz_przychod(conn, kontekst=_przychod_kontekst("drugie"), rok=2025, kwota="1200000")
+
+    assert conn.execute("SELECT count(*) FROM maly_podatnik_przychod").fetchone()[0] == 1
+    assert podatki_maly.przychod_potwierdzony(conn, 2025) == Decimal("1200000")
+    assert _dziennik_przychodu(conn, 2025) == 2
+
+
+def test_cli_zapisuje_przychod_i_odmawia_nieczytelnej_kwoty(tmp_path, capsys):
+    from eliczydlo.__main__ import main
+    from eliczydlo.uslugi import inicjacja
+    from tests.conftest import NIP_TESTOWY
+
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "jdg",
+        kontekst=kontekst_testowy("przychod malego: zalozenie podmiotu"),
+        nip=NIP_TESTOWY,
+        nazwa="Przychod malego",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="jdg",
+    )
+    plik = str(wynik.plik_config)
+
+    assert main(["--config", plik, "maly-podatnik", "przychod", "zapisz", "--rok", "2025", "--kwota", "5000000,00"]) == 0
+    assert "Przychód za 2025 r.: 5000000,00 zł" in capsys.readouterr().out
+
+    assert main(["--config", plik, "maly-podatnik", "przychod", "zapisz", "--rok", "2025", "--kwota", "sto"]) == 1
+    assert "BŁĄD" in capsys.readouterr().out
+
+
 def test_v7k_bez_ewidencji_za_rok_poprzedni_odmawia_przy_dzialalnosci_sprzed_roku(conn):
     """C076#9: działalność od 2025 r., rejestr za 2026 r. pusty. Obrót 0,00 zł bez wierszy to brak danych,
     nie zerowa sprzedaż, więc V7K za 2027 r. ma odmówić. Bez poprawki przechodził."""

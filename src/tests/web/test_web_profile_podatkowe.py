@@ -409,6 +409,27 @@ def test_podstawa_uproszczona_zapisuje_dochod_i_odmawia_nieczytelnej_kwoty(
     assert [(Decimal(str(r1)), r2) for r1, r2 in wiersz] == [(Decimal("120000.00"), None)]
 
 
+@pokrywa_mutacje("zapisz_przychod_roku_malego_podatnika")
+def test_przychod_malego_ze_strony_zapisuje_kwote_i_odmawia_pustej(klient, konto, csrf_sesji, ustawienia):
+    # Strona ma formularz z polem przychodu za rok poprzedni; ta sama funkcja co okno i CLI.
+    assert 'id="wynik-przychod" aria-live="polite"' in klient.get("/profile-podatkowe").text
+
+    odp = klient.post(
+        "/profile-podatkowe/przychod-malego",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "p", "rok": "2025", "kwota": "5000000,00"},
+    )
+    assert odp.status_code == 200
+    assert "Zapisano przychód za 2025 r. dla małego podatnika" in odp.text
+
+    odp_pusta = klient.post(
+        "/profile-podatkowe/przychod-malego",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "q", "rok": "2025", "kwota": ""},
+    )
+    assert "Zapisano przychód" not in odp_pusta.text
+    # Skutek w bazie: jeden wiersz za 2025 z kwotą pierwszego zapisu; pusta kwota niczego nie nadpisuje.
+    assert wiersze(ustawienia, "SELECT rok, kwota FROM maly_podatnik_przychod") == [(2025, "5000000.00")]
+
+
 @pokrywa_mutacje("ustaw_przychody_kasowe_zawieszenia")
 def test_metoda_kasowa_okresu_ze_strony_zapisuje_odpowiedz_i_dziennik(klient, konto, csrf_sesji, ustawienia):
     """Art. 81 ust. 2zd pkt 1 ustawy o świadczeniach: odpowiedź o metodzie kasowej (art. 14c PIT) zapisuje się

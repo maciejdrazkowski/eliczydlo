@@ -122,6 +122,7 @@ _POL_KURS = "profile_podatkowe_kurs_malego"
 _POL_PODSTAWA = "profile_podatkowe_podstawa_uproszczona"
 _POL_KURS_ODCZYT = "profile_podatkowe_kurs_odczyt"
 _POL_PODSTAWA_ODCZYT = "profile_podatkowe_podstawa_odczyt"
+_POL_PRZYCHOD = "profile_podatkowe_przychod_malego"
 _POL_KASOWE_ZAWIESZENIA = "profile_podatkowe_kasowe_zawieszenia"
 _POL_POSTEPOWANIA = "profile_podatkowe_postepowania"
 _POL_POSTEPOWANIE = "profile_podatkowe_postepowanie"
@@ -691,6 +692,8 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_kurs_odczyt.clicked.connect(self._pokaz_kurs)
         self._przycisk_podstawa_odczyt = QPushButton("Pokaż podstawę zaliczek…")
         self._przycisk_podstawa_odczyt.clicked.connect(self._pokaz_podstawe)
+        self._przycisk_przychod = QPushButton("Przychód małego podatnika…")
+        self._przycisk_przychod.clicked.connect(self._zapisz_przychod)
         self._przycisk_kasowe_zawieszenia = QPushButton("Metoda kasowa okresu…")
         self._przycisk_kasowe_zawieszenia.clicked.connect(self._ustaw_kasowe_zawieszenia)
         self._przycisk_podmiot_powiazany = QPushButton("Podmiot powiązany kontrahenta…")
@@ -707,6 +710,7 @@ class EkranProfilePodatkowe(QWidget):
         pasek_akcji.addWidget(self._przycisk_podstawa)
         pasek_akcji.addWidget(self._przycisk_kurs_odczyt)
         pasek_akcji.addWidget(self._przycisk_podstawa_odczyt)
+        pasek_akcji.addWidget(self._przycisk_przychod)
         pasek_akcji.addWidget(self._przycisk_podmiot_powiazany)
         pasek_akcji.addStretch()
 
@@ -820,6 +824,7 @@ class EkranProfilePodatkowe(QWidget):
             _POL_PODSTAWA_ODCZYT,
             _POL_KURS,
             _POL_PODSTAWA,
+            _POL_PRZYCHOD,
             _POL_PODMIOT_POWIAZANY,
         ):
             router.zarejestruj(id_polecenia, self._blad)
@@ -920,6 +925,14 @@ class EkranProfilePodatkowe(QWidget):
                 self,
                 "Podstawa zaliczek uproszczonych",
                 f"Zapisano podstawę zaliczek uproszczonych za {wynik.rok_podatkowy} r.",
+            )
+        elif id_polecenia == _POL_PRZYCHOD:
+            self._ustaw_zajety(False)
+            assert wynik is not None
+            QMessageBox.information(
+                self,
+                "Przychód małego podatnika",
+                f"Zapisano przychód wraz z należnym VAT: {wynik} zł. Limit liczy się z tej kwoty, gdy program nie zna przychodu z ewidencji.",
             )
         elif id_polecenia == _POL_KURS_ODCZYT:
             self._ustaw_zajety(False)
@@ -1093,6 +1106,7 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_podstawa.setEnabled(not zajety)
         self._przycisk_kurs_odczyt.setEnabled(not zajety)
         self._przycisk_podstawa_odczyt.setEnabled(not zajety)
+        self._przycisk_przychod.setEnabled(not zajety)
         self._przycisk_kasowe_zawieszenia.setEnabled(
             not zajety and self._zaznaczone_zawieszenie() is not None
         )
@@ -1521,6 +1535,35 @@ class EkranProfilePodatkowe(QWidget):
             rok=rok,
             dochod_r1=dochod_r1 or None,
             dochod_r2=dochod_r2 or None,
+        )
+
+    def _zapisz_przychod(self) -> None:
+        # Przychód roku poprzedniego wpisuje człowiek, gdy program nie ma ewidencji za ten rok; ta sama funkcja co CLI i strona.
+        rok, zatwierdzono = QInputDialog.getInt(
+            self,
+            "Przychód małego podatnika",
+            "Rok przychodu (rok przed rokiem zaliczek):",
+            date.today().year - 1,
+            2000,
+            2100,
+        )
+        if not zatwierdzono:
+            return
+        kwota, ok = QInputDialog.getText(
+            self,
+            "Przychód małego podatnika",
+            f"Przychód za {rok} r. wraz z należnym VAT (zł; przy zwolnieniu z VAT bez VAT):",
+        )
+        if not ok:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZYCHOD,
+            polecenia.zapisz_przychod_roku_malego_podatnika,
+            opis=f"Przychód za {rok} r. dla małego podatnika.",
+            rok=rok,
+            kwota=kwota,
         )
 
     def _ustaw_metode_kasowa(self) -> None:

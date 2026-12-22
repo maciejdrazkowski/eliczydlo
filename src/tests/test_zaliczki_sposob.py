@@ -449,12 +449,88 @@ def test_prog_zwolnionego_z_vat_liczy_przychod_kpir(conn):
     assert podatki_deklaracja._przychod_roku_do_progu(conn, 2025) == Decimal("7000000")
 
 
-def test_brak_danych_za_rok_poprzedni_odmawia_zamiast_zerowego_przychodu(conn):
-    """Pusta baza: brak KPiR, zamknięcia i rejestru za 2025 r. Przychód 0 zł dałby podatnikowi
-    status małego podatnika bez podstawy, więc program odmawia."""
+def test_brak_danych_za_rok_poprzedni_nie_daje_zerowego_przychodu(conn):
+    """Pusta baza: brak KPiR, zamknięcia i rejestru za 2025 r. i brak potwierdzenia kwotą. Przychód 0 zł dałby
+    podatnikowi status małego podatnika bez podstawy, więc jest `None`, a bramka odmawia."""
+    assert podatki_deklaracja._przychod_roku_do_progu(conn, 2025) is None
+
+
+# --- bez ewidencji za rok poprzedni: NULL, „nie”, „tak” z kwotą albo bez niej ---------------------------
+
+
+def test_bez_danych_za_2025_null_daje_brak_odpowiedzi_zanim_program_zapyta_o_przychod(conn):
+    # Start 15.01.2026, baza bez KPiR, zamknięcia i rejestru za 2025, bez potwierdzenia kwotą. Odpowiedzi NULL
+    # kończy się kodem braku odpowiedzi, a nie żądaniem przychodu.
+    _profil(conn, od=date(2026, 1, 15), zaliczki_sposob="kwartalne")
     with pytest.raises(PodatkiError) as blad:
-        podatki_deklaracja._przychod_roku_do_progu(conn, 2025)
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 1, 15))
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
+
+
+def test_bez_danych_za_2025_nie_przepuszcza_bez_pytania_o_przychod(conn):
+    _profil(conn, od=date(2026, 1, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=False)
+    assert podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 1, 15)) == "kwartalne"
+
+
+def test_bez_danych_za_2025_tak_bez_kwoty_odmawia_i_wskazuje_polecenie_zapisu(conn):
+    _profil(conn, od=date(2026, 1, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=True)
+    with pytest.raises(PodatkiError) as blad:
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 1, 15))
     assert blad.value.kod == "podatki.przychod_roku_nieznany"
+    assert "maly-podatnik przychod zapisz --rok 2025 --kwota KWOTA" in str(blad.value)
+    assert "wczesniejsza" not in str(blad.value)
+
+
+def test_w_roku_po_starcie_bez_danych_komunikat_nie_radzi_odpowiedzi_nie(conn):
+    # Start 2025, okres w 2026: odpowiedź „nie” nie zmienia tu niczego, więc komunikat jej nie podaje.
+    _profil(conn, od=date(2025, 1, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=True)
+    with pytest.raises(PodatkiError) as blad:
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2025, 1, 15))
+    assert blad.value.kod == "podatki.przychod_roku_nieznany"
+    assert "wczesniejsza" not in str(blad.value)
+    assert "maly-podatnik przychod zapisz --rok 2025" in str(blad.value)
+
+
+def test_tak_z_kwota_ponizej_limitu_przepuszcza(conn):
+    # Limit 2026 przy kursie 4,2500: 2 000 000 euro × 4,2500 = 8 500 000 zł. Przychód 2025 wpisany 5 000 000 zł.
+    _kurs_2026(conn)
+    _profil(conn, od=date(2026, 1, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=True)
+    podatki_maly.zapisz_przychod(conn, rok=2025, kwota=Decimal("5000000"))
+    assert podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 1, 15)) == "kwartalne"
+
+
+def test_tak_z_kwota_powyzej_limitu_odmawia_z_powodem_limitu(conn):
+    # Start 2025, okres w 2026: limit 2026 to 8 500 000 zł. Przychód 2025 wpisany 9 000 000 zł go przekracza.
+    _kurs_2026(conn)
+    _profil(conn, od=date(2025, 1, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=True)
+    podatki_maly.zapisz_przychod(conn, rok=2025, kwota=Decimal("9000000"))
+    with pytest.raises(PodatkiError) as blad:
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2025, 1, 15))
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
+    assert "przekracza limit" in str(blad.value)
+
+
+@pytest.mark.parametrize("kwota", [Decimal("-1"), Decimal("NaN"), Decimal("Infinity")])
+def test_przychod_ujemny_albo_nieskonczony_odmawia_przed_zapisem(conn, kwota):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_maly.zapisz_przychod(conn, rok=2025, kwota=kwota)
+    assert blad.value.kod == "podatki.maly_podatnik_przychod_nieprawidlowy"
+    assert podatki_maly.przychod_potwierdzony(conn, 2025) is None
+
+
+def test_przychod_za_rok_z_ewidencja_odmawia_zapisu(conn):
+    # Raport kasy za 2025 r. w bazie: przychód liczy się z niego, wpisana kwota nie zostaje.
+    _profil(conn, od=date(2020, 1, 1))
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2025-06', 'RO/2025/0001', '2025-06-10', '23', '8610000.00', "
+        "'7000000.00', '1610000.00', '7000000.00', '1610000.00')"
+    )
+    conn.commit()
+    with pytest.raises(PodatkiError) as blad:
+        podatki_maly.zapisz_przychod(conn, rok=2025, kwota=Decimal("5000000"))
+    assert blad.value.kod == "podatki.maly_podatnik_przychod_zna_rok"
+    assert podatki_maly.przychod_potwierdzony(conn, 2025) is None
 
 
 # --- bramka art. 22k ust. 11 jest w jednym miejscu: silnik, terminarz, zaległości i zeznania czytają ją stąd ---

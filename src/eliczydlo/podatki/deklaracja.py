@@ -564,28 +564,17 @@ def _przychod_kpir_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
     )
 
 
-def _przychod_roku_do_progu(conn: sqlite3.Connection, rok: int) -> Decimal:
+def _przychod_roku_do_progu(conn: sqlite3.Connection, rok: int) -> Decimal | None:
     """Przychód roku `rok` wchodzący do limitu małego podatnika PIT (art. 5a pkt 20 ustawy o PIT):
     wartość sprzedaży wraz z należnym podatkiem VAT. Podatnik zwolniony z VAT ma ją w KPiR (bez VAT).
     Podatnik czynny w VAT ma sprzedaż brutto w rejestrze sprzedaży i raportach kasy; KPiR jest w tym
     przypadku netto. Brutto z rejestru jest dokładne, gdy rejestr obejmuje cały rok, a gdy go brakuje,
-    netto z KPiR daje dolną granicę, więc bierze się większą z tych dwóch kwot. Brak jakichkolwiek
-    danych za `rok` to odmowa: program nie zgaduje progu."""
-    dane_za_rok = conn.execute(
-        "SELECT 1 FROM kpir_wpis WHERE rok = ? "
-        "UNION ALL SELECT 1 FROM zamkniecie_roku WHERE rok = ? "
-        "UNION ALL SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres LIKE ? "
-        "UNION ALL SELECT 1 FROM rejestr_vat_raport_kasy WHERE okres LIKE ? LIMIT 1",
-        (rok, rok, f"{rok:04d}-%", f"{rok:04d}-%"),
-    ).fetchone()
-    if dane_za_rok is None:
-        raise PodatkiError(
-            f"Program nie ma przychodu za {rok} r. (brak KPiR, zamknięcia roku i rejestru VAT za ten rok), "
-            "więc nie zna limitu małego podatnika na bieżący rok. CO ZROBIĆ: wpisz księgę za "
-            f"{rok} r. albo zamknij ten rok w programie. Nowy przedsiębiorca w roku rozpoczęcia działalności "
-            "progu nie potrzebuje: podaje to poleceniem `podatki profil popraw` z `--wczesniejsza-dzialalnosc nie`.",
-            kod="podatki.przychod_roku_nieznany",
-        )
+    netto z KPiR daje dolną granicę, więc bierze się większą z tych dwóch kwot.
+
+    Bez ewidencji za `rok` przychód to kwota potwierdzona przez człowieka (`maly-podatnik przychod zapisz`),
+    a bez niej `None`. Wołający odmawia z tym brakiem: program nie zgaduje progu."""
+    if not podatki_maly.ma_dane_za_rok(conn, rok):
+        return podatki_maly.przychod_potwierdzony(conn, rok)
     profil = podatki_profil.obowiazujacy(conn, date(rok, 12, 31))
     if profil.status_vat == "zwolniony":
         return _przychod_kpir_roku(conn, rok)
