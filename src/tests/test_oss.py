@@ -1250,9 +1250,11 @@ def test_korekta_faktury_w_oss_odmawia_przed_ksef(cfg_i_baza):
     cfg, conn = cfg_i_baza
     uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
     pozycja = _pozycja("23", oss=OssPozycja("wsto", Decimal("19"), "DE: 19 %"))
-    dane = _dane(pozycje=(pozycja, replace(pozycja, stan_przed=True)), nabywca_kod="DE", data=date(2027, 3, 15))
+    dane = _dane(pozycje=(pozycja,), nabywca_kod="DE", data=date(2027, 3, 15))
+    # Wiersz „stan przed korektą” wolno mieć tylko w fakturze korygującej, więc pozycja i korekta idą razem.
     dane = replace(
         dane,
+        pozycje=(pozycja, replace(pozycja, stan_przed=True)),
         korekta=DaneKorekty(
             przyczyna="Obniżenie ceny", typ=1, data_wystawienia_korygowanej=date(2027, 2, 10),
             numer_korygowanej="FV/2027/1", nr_ksef_korygowanej="KSEF-2027-1",
