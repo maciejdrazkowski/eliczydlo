@@ -2357,7 +2357,7 @@ def _polecenie_ksiegi_ksiega(args: argparse.Namespace) -> int:
         znacznik = "  STORNO" if w.storno else ""
         opis = w.opis_dekretu if w.opis_zapisu is None else f"{w.opis_dekretu} / {w.opis_zapisu}"
         print(
-            f"  {w.data_operacji.isoformat()}  nr {w.numer_dekretu:<5} "
+            f"  {w.data_operacji.isoformat()}  nr {'-' if w.numer_dekretu is None else w.numer_dekretu:<5} "
             f"{w.konto_numer:<20} {w.strona:<3} {formatuj_kwote(w.kwota):>15} "
             f"saldo {formatuj_kwote(w.saldo_narastajaco):>15}  {opis}{znacznik}"
         )

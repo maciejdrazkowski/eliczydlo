@@ -171,15 +171,19 @@ def poczatek_przyjetego_roku(od: date, poczatek_roku: date | None) -> date:
 def nr_w_dzienniku_sql(alias: str) -> str:
     """Wyrażenie SQL: ciągła liczba porządkowa dekretu w dzienniku jego okresu, 1, 2, ...
 
-    Numeruje tylko dekrety w księgach (`STATUSY_W_KSIEGACH`) po numerze dekretu w tym samym okresie. Po podziale
-    okresu przez likwidację dekrety przenoszone zachowują swój `numer` (zatwierdzonego zapisu się nie zmienia),
-    a dziennik każdego okresu ma numery od 1 bez luk (UoR art. 14 ust. 2). Dekret roboczy daje NULL: nie ma jeszcze
-    miejsca w dzienniku. Ten jeden wzór czyta dziennik, eksport księgi, księgę główną i rozrachunki."""
+    Liczy się po kolejności chronologicznej dziennika: data zaksięgowania, potem numer dekretu. Ten sam porządek
+    ma eksport JPK_KR_PD (D_1), więc dziennik, eksport księgi i plik JPK nie rozjadą się. Liczy tylko dekrety
+    w księgach, bez bilansu otwarcia (JPK też go pomija). Po podziale okresu przez likwidację zapisany `numer`
+    dekretu zostaje, a każdy okres ma numery od 1 bez luk (UoR art. 14 ust. 2). Dekret, który nie wchodzi do
+    dziennika (roboczy, bilans otwarcia), daje NULL."""
     statusy = ", ".join(f"'{status}'" for status in STATUSY_W_KSIEGACH)
     return (
-        f"CASE WHEN {alias}.status IN ({statusy}) THEN ("
-        f"SELECT COUNT(*) FROM dekret AS nr_k WHERE nr_k.okres_id = {alias}.okres_id "
-        f"AND nr_k.status IN ({statusy}) AND nr_k.numer <= {alias}.numer) END"
+        f"CASE WHEN {alias}.status IN ({statusy}) AND {alias}.rodzaj <> 'bilans_otwarcia' THEN ("
+        f"SELECT COUNT(*) FROM dekret AS nr_k "
+        f"WHERE nr_k.okres_id = {alias}.okres_id "
+        f"AND nr_k.status IN ({statusy}) AND nr_k.rodzaj <> 'bilans_otwarcia' "
+        f"AND (nr_k.data_zaksiegowania < {alias}.data_zaksiegowania "
+        f"OR (nr_k.data_zaksiegowania = {alias}.data_zaksiegowania AND nr_k.numer <= {alias}.numer))) END"
     )
 
 

@@ -854,9 +854,9 @@ def test_koniec_roku_sprzeczny_z_zapisami_odmawia_bez_zapisu(zaloz_spolke):
 
 
 def test_numeracja_dziennika_po_podziale_okresu_jest_ciagla_w_obu_okresach(spolka):
-    """Dekrety A (nr 1, 10.09), B (nr 2, 5.10, po otwarciu) i C (nr 3, 20.09, zaksięgowany później). Otwarcie
-    30.09 przenosi B do likwidacji. Zapisane numery zostają (1, 2, 3), ale numer w dzienniku liczy się od 1 w każdym
-    okresie: 2027 ma A=1, C=2 (bez luki po B), likwidacja ma B=1. Ręcznie: w każdym okresie kolejne dekrety po numerze."""
+    """Dekrety A (nr 1, 10.09), B (nr 2, 5.10, po otwarciu) i C (nr 3, 20.09). Otwarcie 30.09 przenosi B do
+    likwidacji. Zapisane numery zostają (1, 2, 3). Numer w dzienniku liczy się chronologicznie od 1 w każdym okresie:
+    2027 ma A=1, C=2, a likwidacja ma B=1, bez luki po B."""
     cfg, conn = spolka
     with operacja(conn, _kontekst()):
         for dzien, opis in ((date(2027, 9, 10), "A"), (date(2027, 10, 5), "B"), (date(2027, 9, 20), "C")):
@@ -871,6 +871,16 @@ def test_numeracja_dziennika_po_podziale_okresu_jest_ciagla_w_obu_okresach(spolk
                 ],
                 typ_dowodu="wewnetrzny",
             )
+
+    okres_2027 = conn.execute(
+        "SELECT id FROM okres_obrotowy WHERE data_od <= '2027-09-10' AND data_do >= '2027-10-05'"
+    ).fetchone()[0]
+    # Przed podziałem numer liczy się po dacie zaksięgowania, a nie po zapisanym numerze: B (5.10) jest trzeci.
+    assert {w["opis"]: w["nr_w_dzienniku"] for w in ksiegi_dziennik.dekrety_okresu(conn, okres_2027)} == {
+        "A": 1,
+        "C": 2,
+        "B": 3,
+    }
 
     wynik = _otworz(cfg, conn)
 

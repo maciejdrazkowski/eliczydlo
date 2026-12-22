@@ -208,7 +208,8 @@ class Rozrachunek:
     id: int
     zapis_id: int
     dekret_id: int
-    numer_dekretu: int
+    #: Ciągły numer w dzienniku okresu; `None` dla bilansu otwarcia.
+    numer_dekretu: int | None
     konto_numer: str
     kontrahent_nip: str
     rodzaj: RodzajRozrachunku
@@ -370,7 +371,7 @@ def _rozrachunek_z_wiersza(wiersz: sqlite3.Row) -> Rozrachunek:
         id=int(wiersz["id"]),
         zapis_id=int(wiersz["zapis_id"]),
         dekret_id=int(wiersz["dekret_id"]),
-        numer_dekretu=int(wiersz["numer_dekretu"]),
+        numer_dekretu=None if wiersz["numer_dekretu"] is None else int(wiersz["numer_dekretu"]),
         konto_numer=str(wiersz["konto_numer"]),
         kontrahent_nip=str(wiersz["konto_numer"]).rpartition(".")[2],
         rodzaj=rodzaj,
