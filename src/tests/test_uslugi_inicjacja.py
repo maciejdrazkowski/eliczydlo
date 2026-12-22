@@ -297,8 +297,10 @@ def test_czynnosci_na_serwerze_wypisuja_polecenia_systemd_creds(
     assert "systemd-creds encrypt --with-key=host --name=1132988888.ksef-prod.p12" in tekst
     assert "--name=1132988888.haslo_p12_prod" in tekst
     assert "LoadCredentialEncrypted=1132988888.ksef-prod.p12:" in tekst
-    assert "zaszyfruj-haslo-p12" not in tekst
-    assert "DPAPI" not in tekst
+    # Zdanie o tym, czego ta droga NIE używa, może nazwać polecenie DPAPI; zakazana
+    # jest tylko czynność: wywołanie `sekrety zaszyfruj-haslo-p12` z plikiem config.
+    assert re.search(r'eliczydlo --config "[^"]+" sekrety zaszyfruj-haslo-p12', tekst) is None
+    assert str(wynik.sekrety_katalog / "ksef-prod.p12") not in tekst
     assert "secrets.toml" not in tekst
     assert "e-US" not in tekst
 
