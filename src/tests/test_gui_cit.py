@@ -669,6 +669,9 @@ def test_przycisk_nkupu_przekazuje_napisy_do_adaptera(
             "opis": "nkup ręczny: składki płatnika",
             "podstawa_prawna": "art. 15 ust. 4h ustawy o CIT",
             "dra": "2027-01",
+            # Pola z formularza korekty (charakter przychodu, rok ujęcia K_6) bez wyboru są puste.
+            "charakter": None,
+            "rok_ujecia_w_ksiegach": None,
         }
         assert "nr 42" in ekran._etykieta_roznica_stan.text()
         assert ekran._pole_roznica_data.text() == ""
