@@ -137,14 +137,24 @@ def test_faktura_kasowa_zaplata_i_jpk_v7k_za_ii_kwartal_2027(repo, capsys):
     conn = db.polacz(repo / "dane" / "k.db")
     try:
         # Ewidencja pliku to jego miesiąc: sprzedaż z 10.05 wchodzi do pliku maja, pierwszego miesiąca II kwartału.
+        # Marzec to miesiąc wystawienia: zapłaty jeszcze nie ma, więc faktura kasowa nie wchodzi do pliku.
+        marzec = uslugi_jpk.generuj_v7k(cfg, conn, "2027-03", kontekst=kontekst_testowy(), uzasadnienie=None)
         maj = uslugi_jpk.generuj_v7k(cfg, conn, "2027-05", kontekst=kontekst_testowy(), uzasadnienie=None)
         # Plik czerwca zamyka kwartał; reszta 8 300 zł przypada dopiero 11.09.2027, więc nie ma jej tu.
-        uslugi_jpk.generuj_v7k(cfg, conn, "2027-06", kontekst=kontekst_testowy(), uzasadnienie=None)
+        czerwiec = uslugi_jpk.generuj_v7k(cfg, conn, "2027-06", kontekst=kontekst_testowy(), uzasadnienie=None)
     finally:
         conn.close()
+    assert etree.fromstring(marzec.xml_bytes).find(f".//{_NS}K_19") is None
+    assert etree.fromstring(marzec.xml_bytes).find(f".//{_NS}K_20") is None
     jpk = etree.fromstring(maj.xml_bytes)
     assert jpk.find(f".//{_NS}K_19").text == "3252.03"
     assert jpk.find(f".//{_NS}K_20").text == "747.97"
+    # Czerwiec nie ma wierszy sprzedaży. Deklaracja kwartalna P_19 i P_20 to kwoty z samej zapłaty 4 000 zł,
+    # zaokrąglone do pełnych złotych (art. 63 § 1 Ordynacji podatkowej): 3 252,03 zł -> 3252 i 747,97 zł -> 748.
+    czerwiec_jpk = etree.fromstring(czerwiec.xml_bytes)
+    assert czerwiec_jpk.find(f".//{_NS}K_19") is None
+    assert czerwiec_jpk.find(f".//{{*}}P_19").text == "3252"
+    assert czerwiec_jpk.find(f".//{{*}}P_20").text == "748"
 
     # Pomyłka we wpisie ma drogę wycofania: zapłata znika z listy, a kolejna generacja nie ma jej VAT.
     capsys.readouterr()
