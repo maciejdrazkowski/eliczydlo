@@ -647,6 +647,10 @@ def utrata_z_roku_poprzedniego(
         if blad.kod != _KOD_BRAK_STAWEK:
             raise
         return None
+    # Rozstrzyga wartość sprzedaży całego roku, a nie najwyższy stan w ciągu roku: korekta zmniejszająca z tego
+    # samego roku może sprowadzić sumę do limitu i wtedy zwolnienie w `rok` przysługuje (art. 113 ust. 1).
+    if _suma(wiersze) <= limit_poprzedni:
+        return None
     przekroczenie = _pierwsze_przekroczenie(wiersze, limit_poprzedni)
     if przekroczenie is None:
         return None

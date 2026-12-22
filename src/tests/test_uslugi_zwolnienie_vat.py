@@ -1349,6 +1349,18 @@ def _czynny_do_konca_roku(conn: sqlite3.Connection, *, od: date, do: date) -> No
     )
 
 
+def test_korekta_w_tym_samym_roku_ponizej_limitu_nie_odbiera_zwolnienia_od_stycznia(conn, tmp_path: Path):
+    # Ręcznie: 250 000,00 zł w czerwcu i −20 000,00 zł we wrześniu 2026 r. dają za rok 230 000,00 zł, czyli mniej niż
+    # limit 240 000,00 zł. W ciągu roku suma była wyższa od limitu, ale o roku 2027 decyduje wartość całego roku.
+    _czynny_do_konca_roku(conn, od=date(2020, 1, 1), do=date(2026, 12, 31))
+    _profil_zwolniony(conn, od=date(2027, 1, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2026/1", data="2026-06-10")
+    _sprzedaz(conn, "23", "-20000.00", numer="FV/2026/2", data="2026-09-10")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2020, 1, 1))
+
+    assert zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2027) is None
+
+
 def test_sprzedaz_ponad_limit_w_2026_odbiera_zwolnienie_od_2027_mimo_czynnosci_w_2026(conn, tmp_path: Path):
     # Ręcznie: sprzedaż 2026 r. 900 000,00 zł netto (K_19) > limit 2026 z rejestru 240 000,00 zł. Firma czynna
     # do 31.12.2026, od 1.01.2027 zwolniona. Zwolnienia w 2027 r. nie ma: art. 113 ust. 1 wymaga, by sprzedaż
