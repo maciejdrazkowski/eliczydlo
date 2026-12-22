@@ -58,6 +58,9 @@ NAJPOZNIEJSZY_ROK = 2050
 
 GROSZ = Decimal("0.01")
 
+#: Wiersz stosunku pracy. Tylko tu XSD ma P_34 (przychód z praw autorskich) i P_35 (KUP z nich).
+NUMER_WIERSZA_PRACY = 1
+
 #: Numer wiersza części E dla rodzaju umowy (zob. docstring modułu).
 WIERSZ_ZA_RODZAJEM: dict[str, int] = {
     "umowa_o_prace": 1,
@@ -97,6 +100,9 @@ class Wiersz:
     przychod: Decimal
     kup: Decimal
     zaliczka: int
+    #: Brutto z praw autorskich (P_34) i KUP 50% z nich (P_35), tylko w wierszu 1; 0 bez udziału.
+    przychod_autorski: Decimal = Decimal("0")
+    kup_autorski: Decimal = Decimal("0")
 
     @property
     def dochod(self) -> Decimal:
@@ -321,6 +327,15 @@ def buduj_xml(info: InformacjaPit11, *, katalog_xsd: Path) -> bytes:
         if wiersz.zaliczka < 0:
             raise NieprawidloweDaneError(f"Zaliczka w polu {zaliczka} jest ujemna.", kod="pit11.kwota")
         _el(pozycje, zaliczka, str(wiersz.zaliczka))
+        if wiersz.przychod_autorski or wiersz.kup_autorski:
+            if numer != NUMER_WIERSZA_PRACY:
+                raise NieprawidloweDaneError(
+                    f"Udział z praw autorskich w wierszu {numer} nie ma pól w schemacie: P_34 i P_35 są tylko "
+                    "w wierszu 1. Program nie przenosi tej kwoty do innego wiersza.",
+                    kod="pit11.autorskie",
+                )
+            _el(pozycje, "P_34", _grosze(wiersz.przychod_autorski, "P_34"))
+            _el(pozycje, "P_35", _grosze(wiersz.kup_autorski, "P_35"))
     if info.skladki_spoleczne > 0:
         _el(pozycje, "P_95", _grosze(info.skladki_spoleczne, "P_95"))
     zwolnione = info.zwolnione

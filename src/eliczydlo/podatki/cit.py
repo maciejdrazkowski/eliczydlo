@@ -1628,12 +1628,16 @@ def wpis_przeksztalcenia(conn: sqlite3.Connection) -> date | None:
     return None if wiersz is None else date.fromisoformat(str(wiersz[0]))
 
 
-def koniec_kpir(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
+def koniec_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, *, ksiega_kpir: bool) -> date | None:
     """Ostatni dzień prowadzenia KPiR albo `None`, gdy działalność trwa. Koniec to dzień zakończenia z configu
-    albo, w bazie JDG po wpisie przekształcenia w spółkę, dzień przed wpisem do KRS (wcześniejszy z tych dwóch).
-    Ta sama data ogranicza wpisy KPiR i odpisy amortyzacyjne w JPK_ST, więc żadne z nich nie liczy się osobno."""
+    albo, gdy podmiot prowadzi KPiR i ma wpis przekształcenia w spółkę, dzień przed wpisem do KRS (wcześniejszy
+    z tych dwóch). Ta sama data ogranicza wpisy KPiR i odpisy amortyzacyjne w JPK_ST, więc żadne z nich nie liczy
+    się osobno.
+
+    `ksiega_kpir` przychodzi od wołającego z warstwy usług, która rozstrzyga, czy podmiot prowadzi KPiR. Ten moduł
+    nie zna form prawnych ani rodzajów ksiąg, więc nie zgaduje tego sam."""
     koniec = cfg.data_zakonczenia
-    if cfg.rodzaj_ksiegi == "kpir":
+    if ksiega_kpir:
         wpis = wpis_przeksztalcenia(conn)
         if wpis is not None:
             przeksztalcenie = wpis - timedelta(days=1)

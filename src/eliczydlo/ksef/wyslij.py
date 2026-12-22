@@ -26,6 +26,7 @@ from cryptography.x509 import load_der_x509_certificate
 from eliczydlo.bledy import KsefError
 
 from eliczydlo.ksef import ponawianie
+from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef.auth import SesjaKSeF
 
 _HTTP_TIMEOUT_S = 30.0
@@ -374,8 +375,10 @@ def wyslij_fakture(
                                 "była przyjęta: znajdź id próby (`ksef proby`) i zapisz to poleceniem "
                                 f"`ksef rozstrzygnij-recznie --proba ID --doszla --nr-ksef {oryginal} "
                                 "--potwierdzam --uzasadnienie \"...\"`. Jeśli to inna faktura o tym samym "
-                                "numerze, nie rozstrzygaj jej jako doszłej: numer jest zajęty przez cudzy dokument.",
-                                kod="ksef.duplikat_w_ksef")
+                                "numerze, numer jest zajęty przez cudzy dokument: nie rozstrzygaj jej jako doszłej, "
+                                "tylko zamknij próbę poleceniem `ksef odrzuc-numer-zajety --proba ID --potwierdzam "
+                                "--uzasadnienie \"...\"` i wystaw fakturę zastępczą z nowym numerem.",
+                                kod=ksef_proba.KOD_DUPLIKATU_W_KSEF)
                         raise KsefError(
                             f"Sesja KSeF zakończona niepowodzeniem: {dane}", kod="ksef.wyslij")
                     return WynikWysylki(
