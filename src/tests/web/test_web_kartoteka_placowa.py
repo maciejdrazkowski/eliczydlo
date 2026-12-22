@@ -196,6 +196,16 @@ def test_stopa_bez_zrodla_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustaw
     assert wiersze(ustawienia, "SELECT id FROM stopa_wypadkowa_platnika") == []
 
 
+def test_oswiadczenie_nie_wymaga_wyboru_w_formularzu_dodania_i_korekty(klient, konto, csrf_sesji, ustawienia):
+    """Oświadczenie o innym tytule dotyczy tylko zlecenia. Select z `required` nie pozwala przeglądarce wysłać
+    umowy o pracę ani zwykłego zlecenia bez oświadczenia, a usługa brak oświadczenia przyjmuje. Test sprawdza
+    oba formularze (dodania i korekty), bo testy POST omijają walidację przeglądarki."""
+    _umowa(klient, csrf_sesji)
+    umowa_id = _id_umowy(ustawienia)
+    assert " required" not in _blok_select(klient.get(URL).text, "oswiadczenie")
+    assert " required" not in _blok_select(klient.get(f"{URL}?skoryguj={umowa_id}").text, "skoryguj-oswiadczenie")
+
+
 @pokrywa_mutacje("skoryguj_umowe_placowa")
 def test_formularz_korekty_umowy_pokazuje_obecne_wartosci_i_korekta_ich_nie_kasuje(
     klient, konto, csrf_sesji, ustawienia

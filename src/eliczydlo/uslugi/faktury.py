@@ -1059,9 +1059,6 @@ def _sprawdz_przychod_kpir_przed_numerem(cfg: Konfiguracja, conn: sqlite3.Connec
         data_sprzedazy=dane.data_sprzedazy,
         data_wystawienia=dane.data_wystawienia,
     )
-    _wymagaj_przed_zakonczeniem(
-        cfg, conn, data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia)
-    )
 
 
 def wystaw_i_zaksieguj(
