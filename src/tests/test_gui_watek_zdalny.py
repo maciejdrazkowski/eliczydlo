@@ -30,7 +30,7 @@ from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.stan_kopii import StanKopii
 from eliczydlo.gui.watek_zdalny import WatekZdalny, _rozpakuj, potwierdzone, utworz_watek
 from eliczydlo.klienci import zdalne
-from eliczydlo.klienci.wykonawca_zdalny import KOD_KOPIA_NIEAKTUALNA
+from eliczydlo.klienci.wykonawca_zdalny import KOD_KOPIA_NIEAKTUALNA, znacznik_swiezosci
 from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from tests.udawane_lacze_zdalne import UdawaneLacze, config_laptopa
 from tests.conftest import kontekst_testowy
@@ -441,6 +441,38 @@ def test_potwierdzone_polecenie_wykonuje_sie_lokalnie_jak_zwykle():
     owiniete = potwierdzone(adapter)
     assert owiniete("c", "k", kontekst="x") == "ok" and wywolano == [("c", "k", "x")]
     assert owiniete.__name__ == "adapter"
+
+
+# --- znacznik kopii z chwili zlecenia ------------------------------------------
+
+
+def _znacznik_serwera(stanowisko: Stanowisko) -> str:
+    conn = db.polacz(stanowisko.wynik.sciezka_bazy)
+    try:
+        return znacznik_swiezosci(conn)
+    finally:
+        conn.close()
+
+
+def test_zapis_idzie_ze_znacznikiem_z_chwili_zlecenia_nie_z_odswiezonej_kopii(stanowisko: Stanowisko):
+    watek = stanowisko.uruchom()
+    znacznik_okna = _znacznik_serwera(stanowisko)
+    # Inny klient zapisuje na serwerze, a kopia okna zostaje na starym znaczniku.
+    stanowisko.lacze.wykonaj(
+        stanowisko.wynik.entity_id, "sprawdz_integralnosc_bazy", (), {}, powod="inny klient", wersja_kopii=znacznik_okna
+    )
+    assert _znacznik_serwera(stanowisko) != znacznik_okna
+    # Zapis zlecony na kopii sprzed zmiany: wątek odświeży kopię przed wykonaniem, ale zapis niesie stary znacznik.
+    rodzaj, blad = stanowisko.zlec(watek, polecenia.sprawdz_integralnosc_bazy)
+    assert rodzaj == "blad" and isinstance(blad, OdmowaSerweraError)
+    assert blad.kod == KOD_KOPIA_NIEAKTUALNA
+
+
+def test_udany_zapis_sygnalizuje_odswiezona_kopie_ekranom(stanowisko: Stanowisko):
+    watek = stanowisko.uruchom()
+    with stanowisko.qtbot.waitSignal(watek.kopia_odswiezona, timeout=30000):
+        rodzaj, _ = stanowisko.zlec(watek, polecenia.sprawdz_integralnosc_bazy)
+    assert rodzaj == "wynik"
 
 
 # --- bez sieci ---------------------------------------------------------------

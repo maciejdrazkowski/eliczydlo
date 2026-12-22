@@ -66,6 +66,9 @@ class _Zadanie:
     #: akurat jest na wierzchu, gdy kolejka do niego dojdzie.
     #: `None` znaczy „zlecone bez powłoki" — patrz `_entity_id_zlecenia`.
     entity_id: str | None = None
+    #: Znacznik kopii, na której okno zdecydowało o zleceniu (tylko okno
+    #: zdalne, migawka z wątku UI w `wykonaj`); `None` w wątku lokalnym.
+    wersja_kopii: str | None = None
 
 
 class WatekBazy(QThread):
@@ -185,8 +188,14 @@ class WatekBazy(QThread):
                 kwargs=kwargs,
                 opis=opis,
                 entity_id=self._entity_id_zlecenia(),
+                wersja_kopii=self._wersja_kopii_zlecenia(),
             )
         )
+
+    def _wersja_kopii_zlecenia(self) -> str | None:
+        """Znacznik kopii w chwili zlecenia, wołane z wątku UI. Wątek lokalny
+        nie ma kopii, więc `None`; okno zdalne go nadpisuje."""
+        return None
 
     def zatrzymaj(self) -> None:
         self._kolejka.put(_ZATRZYMAJ)
