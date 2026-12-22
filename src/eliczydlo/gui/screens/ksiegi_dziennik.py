@@ -53,7 +53,7 @@ from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.formularz_zapisu import FormularzDekretu, FormularzZapisu, Pole
 from eliczydlo.gui.pliki_zdalne import opis_pliku
-from eliczydlo.gui.polecenia import DziennikOkresu, WierszDziennika
+from eliczydlo.gui.polecenia import DziennikOkresu, WierszDziennika, WierszRozrachunku, WierszZapisuDoRozliczenia
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     Karta,
@@ -74,13 +74,20 @@ _POL_ZAKSIEGUJ = "ksiegi_dziennik_zaksieguj"
 _POL_STORNO = "ksiegi_dziennik_storno"
 _POL_BILANS = "ksiegi_dziennik_bilans"
 _POL_STAWKA = "ksiegi_dziennik_stawka"
-_ZAPISY_DZIENNIKA = (_POL_ZAKSIEGUJ, _POL_STORNO, _POL_BILANS, _POL_STAWKA)
+_POL_ROZRACHUNKI = "ksiegi_dziennik_rozrachunki"
+_POL_OTWORZ = "ksiegi_dziennik_rozrachunek_otworz"
+_POL_ROZLICZ = "ksiegi_dziennik_rozrachunek_rozlicz"
+_POL_COFNIJ = "ksiegi_dziennik_rozrachunek_cofnij"
+_ZAPISY_DZIENNIKA = (_POL_ZAKSIEGUJ, _POL_STORNO, _POL_BILANS, _POL_STAWKA, _POL_OTWORZ, _POL_ROZLICZ, _POL_COFNIJ)
 
 _KOMUNIKATY_DZIENNIKA: dict[str, str] = {
     _POL_ZAKSIEGUJ: "Dekret zaksięgowany.",
     _POL_STORNO: "Storno zapisane jako osobny dekret; kwoty dekretu zostały zdjęte z kont.",
     _POL_BILANS: "Bilans otwarcia zaksięgowany.",
     _POL_STAWKA: "Stawka amortyzacji bilansowej zapisana.",
+    _POL_OTWORZ: "Rozrachunek otwarty.",
+    _POL_ROZLICZ: "Rozrachunek rozliczony.",
+    _POL_COFNIJ: "Rozliczenie cofnięte; zapisy w księgach zostają.",
 }
 
 #: Pola nagłówka dekretu. Żadne nie ma wartości domyślnej; dowód jest opcjonalny, bo pusty
@@ -112,6 +119,17 @@ _POLA_STAWKA = (
     Pole("stawka_tekst", "Stawka roczna", "ułamek: 0,20 znaczy 20 % rocznie"),
 )
 
+_POLA_OTWORZ_ROZRACHUNEK = (
+    Pole("zapis_id_tekst", "ID zapisu na koncie kontrahenta", "z listy zapisów do rozliczenia"),
+    Pole("termin_tekst", "Termin płatności", "RRRR-MM-DD"),
+)
+_POLA_ROZLICZ = (
+    Pole("rozrachunek_id_tekst", "ID rozrachunku", "z listy rozrachunków"),
+    Pole("zapis_id_tekst", "ID zapisu wpłaty", "z listy zapisów do rozliczenia"),
+    Pole("kwota_tekst", "Kwota", "pusta: ile się da", opcjonalne=True),
+)
+_POLA_COFNIJ = (Pole("rozliczenie_id_tekst", "ID rozliczenia", "z listy rozrachunków"),)
+
 _NAGLOWKI = (
     "Nr",
     "Data operacji",
@@ -133,9 +151,10 @@ _PUSTY = "Ten okres nie ma jeszcze ani jednego dekretu."
 #: komentarz przy `_ZAKRES` w `ksiegi_plan_kont.py`: to zdanie stało
 #: kiedyś ze składnią CLI w backtickach.
 _ZAKRES = (
-    "Ten ekran POKAZUJE dziennik i nie księguje w nim dekretów. Tu można "
-    "wskazać osobę odpowiedzialną za zapisy i zrobić wydruk dziennika; "
-    "zaksięgowanie nowego dekretu i jego storno robi się poza tym oknem."
+    "Ten ekran POKAZUJE dziennik i w nim też księguje: nowy dekret, storno "
+    "czerwone i bilans otwarcia robi się przyciskami tego okna, a stawkę "
+    "amortyzacji bilansowej ustala się tu też. Osobę odpowiedzialną za zapisy "
+    "wskazuje się tu, a wydruk dziennika robi się tu."
 )
 
 _SZCZEGOLY_PUSTO = "Wybierz dekret w tabeli, aby zobaczyć jego szczegóły."
@@ -172,6 +191,33 @@ _MINIMALNA_SZEROKOSC_OPISU = 130
 #: Naprawa: zmniejszone z 380 — patrz identyczny komentarz w
 #: `ksiegi_plan_kont.py`.
 _SZEROKOSC_PANELU_SZCZEGOLOW = 140
+
+
+def _rozrachunki_i_zapisy(cfg, conn, *, kontekst):
+    """Odczyt dla okna: rozrachunki i zapisy do rozliczenia w jednym wyniku wątku bazy."""
+    return (
+        polecenia.lista_rozrachunkow(cfg, conn, kontekst=kontekst),
+        polecenia.lista_zapisow_do_rozliczenia(cfg, conn, kontekst=kontekst),
+    )
+
+
+def _tekst_rozrachunkow(
+    wynik: tuple[tuple[WierszRozrachunku, ...], tuple[WierszZapisuDoRozliczenia, ...]],
+) -> str:
+    rozrachunki, zapisy = wynik
+    linie: list[str] = []
+    for r in rozrachunki:
+        linie.append(
+            f"Rozrachunek {r.id}: zapis {r.zapis_id}, konto {r.konto}, termin {r.termin}, "
+            f"pozostało {r.pozostalo} z {r.kwota}."
+        )
+        linie.extend(f"    rozliczenie {z.id}: zapis {z.zapis_id}, kwota {z.kwota}" for z in r.rozliczenia)
+    if not rozrachunki:
+        linie.append("Nie ma rozrachunków.")
+    linie.append("")
+    linie.append("Zapisy do rozliczenia (wpłata, kompensata, gotówka):" if zapisy else "Nie ma zapisów do rozliczenia.")
+    linie.extend(f"Zapis {z.id}: konto {z.konto}, {z.strona}, zostało {z.wolne}, {z.opis}." for z in zapisy)
+    return "\n".join(linie)
 
 
 class EkranDziennik(QWidget):
@@ -231,6 +277,14 @@ class EkranDziennik(QWidget):
         self._przycisk_bilans.clicked.connect(self.bilans)
         self._przycisk_stawka = QPushButton("Stawka amortyzacji…")
         self._przycisk_stawka.clicked.connect(self.stawka)
+        self._przycisk_rozrachunki = QPushButton("Rozrachunki…")
+        self._przycisk_rozrachunki.clicked.connect(self.pokaz_rozrachunki)
+        self._przycisk_otworz = QPushButton("Otwórz rozrachunek…")
+        self._przycisk_otworz.clicked.connect(self.otworz_rozrachunek)
+        self._przycisk_rozlicz = QPushButton("Rozlicz rozrachunek…")
+        self._przycisk_rozlicz.clicked.connect(self.rozlicz)
+        self._przycisk_cofnij = QPushButton("Cofnij rozliczenie…")
+        self._przycisk_cofnij.clicked.connect(self.cofnij_rozliczenie)
 
         naglowek_karty = QHBoxLayout()
         tytul_karty = QLabel("Dziennik")
@@ -244,6 +298,13 @@ class EkranDziennik(QWidget):
             self._przycisk_stawka,
         ):
             naglowek_karty.addWidget(przycisk)
+        for przycisk_rozrachunku in (
+            self._przycisk_rozrachunki,
+            self._przycisk_otworz,
+            self._przycisk_rozlicz,
+            self._przycisk_cofnij,
+        ):
+            naglowek_karty.addWidget(przycisk_rozrachunku)
         naglowek_karty.addWidget(self._przycisk_osoba)
         naglowek_karty.addWidget(self._przycisk_wydruk)
         naglowek_karty.addWidget(self._przycisk_odswiez)
@@ -307,6 +368,7 @@ class EkranDziennik(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_WYDRUK, self._blad_akcji)
         for id_zapisu in _ZAPISY_DZIENNIKA:
             self._watek.router_bledow.zarejestruj(id_zapisu, self._blad_akcji)
+        self._watek.router_bledow.zarejestruj(_POL_ROZRACHUNKI, self._blad_akcji)
         self._ustaw_stan_akcji()
 
     def odswiez(self) -> None:
@@ -362,6 +424,8 @@ class EkranDziennik(QWidget):
             self._odblokuj_akcje()
             QMessageBox.information(self, "Dziennik", _KOMUNIKATY_DZIENNIKA[str(id_polecenia)])
             self.odswiez()
+        elif id_polecenia == _POL_ROZRACHUNKI:
+            QMessageBox.information(self, "Rozrachunki", _tekst_rozrachunkow(wynik))  # type: ignore[arg-type]
         elif id_polecenia == _POL_WYDRUK:
             self._odblokuj_akcje()
             plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
@@ -383,6 +447,10 @@ class EkranDziennik(QWidget):
         self._przycisk_bilans.setEnabled(aktywne and okres)
         self._przycisk_storno.setEnabled(aktywne and okres and self._zaznaczony_dekret() is not None)
         self._przycisk_stawka.setEnabled(aktywne)
+        self._przycisk_rozrachunki.setEnabled(aktywne)
+        self._przycisk_otworz.setEnabled(aktywne)
+        self._przycisk_rozlicz.setEnabled(aktywne)
+        self._przycisk_cofnij.setEnabled(aktywne)
 
     def _zaznaczony_dekret(self) -> WierszDziennika | None:
         numery = sorted({indeks.row() for indeks in self._tabela.selectedIndexes()})
@@ -395,6 +463,42 @@ class EkranDziennik(QWidget):
         self._ustaw_stan_akcji()
         self._zaslona.pokaz("Zapisywanie…")
         self._kontekst.wyslij(self._watek, id_polecenia, polecenie, opis=opis, **wartosci)
+
+    def pokaz_rozrachunki(self) -> None:
+        self._kontekst.wyslij(self._watek, _POL_ROZRACHUNKI, _rozrachunki_i_zapisy)
+
+    def otworz_rozrachunek(self) -> None:
+        dialog = FormularzZapisu("Otwórz rozrachunek", _POLA_OTWORZ_ROZRACHUNEK, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._wyslij_akcje(
+            _POL_OTWORZ,
+            polecenia.otworz_rozrachunek,
+            "Otwarcie rozrachunku.",
+            **dialog.wartosci(),
+        )
+
+    def rozlicz(self) -> None:
+        dialog = FormularzZapisu("Rozlicz rozrachunek", _POLA_ROZLICZ, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._wyslij_akcje(
+            _POL_ROZLICZ,
+            polecenia.rozlicz_rozrachunek,
+            "Rozliczenie rozrachunku.",
+            **dialog.wartosci(),
+        )
+
+    def cofnij_rozliczenie(self) -> None:
+        dialog = FormularzZapisu("Cofnij rozliczenie", _POLA_COFNIJ, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._wyslij_akcje(
+            _POL_COFNIJ,
+            polecenia.cofnij_rozliczenie,
+            "Cofnięcie rozliczenia.",
+            **dialog.wartosci(),
+        )
 
     def zaksieguj(self) -> None:
         dialog = FormularzDekretu("Nowy dekret", _POLA_DEKRET, z_opisem_pozycji=True, parent=self)
@@ -499,7 +603,7 @@ class EkranDziennik(QWidget):
                 STAN_INFORMACJA,
                 "pusty-dokumenty",
                 naglowek="Ten okres nie ma jeszcze żadnego dekretu",
-                opis="Zaksięguj pierwszy dekret w wierszu poleceń programu, poza tym oknem.",
+                opis="Zaksięguj pierwszy dekret przyciskiem „Zaksięguj dekret…”.",
             )
             self._stos.setCurrentWidget(self._pusty_stan)
 
