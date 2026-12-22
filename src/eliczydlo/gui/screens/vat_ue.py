@@ -267,6 +267,10 @@ class EkranVatUe(QWidget):
             ),
             stawka=True,
         )
+        # Pusty wybór odmawia zapisu w `nabycie.zapisz_stawke_krajowa`: program nie zgaduje, czy cena jest netto.
+        self._cena_stawki = QComboBox()
+        self._cena_stawki.addItems(["", "netto", "brutto"])
+        self._stawka_krajowa.uklad.addRow("Cena pozycji", self._cena_stawki)
         self._przycisk_stawka = QPushButton("Zapisz stawkę")
         self._przycisk_stawka.clicked.connect(self.zapisz_stawke_krajowa)
         self._stawka_krajowa.uklad.addRow(self._przycisk_stawka)
@@ -464,6 +468,7 @@ class EkranVatUe(QWidget):
             int(tekst),
             None if stawki_pozycji else self._stawka_krajowa.stawka.currentText(),
             stawki_pozycji=stawki_pozycji or None,
+            cena=self._cena_stawki.currentText() or None,
             opis="Stawka krajowa",
         )
 

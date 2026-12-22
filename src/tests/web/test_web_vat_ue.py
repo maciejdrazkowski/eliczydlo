@@ -237,7 +237,7 @@ def test_stawka_krajowa_zapisuje_stawke_dla_faktury(klient, konto, zegar, ustawi
     faktura_id = _wdt(baza_ksiegowa, 1)
     odp = klient.post(
         "/vat-ue/stawka-krajowa",
-        data={"csrf": csrf, "token_operacji": TOKEN, "faktura_id": str(faktura_id), "stawka": "8"},
+        data={"csrf": csrf, "token_operacji": TOKEN, "faktura_id": str(faktura_id), "stawka": "8", "cena": "netto"},
     )
     assert f"Stawka krajowa 8 zapisana dla faktury {faktura_id}." in odp.text
     wiersz = baza_ksiegowa.execute(
@@ -262,6 +262,7 @@ def test_stawka_krajowa_z_pola_pozycji_zapisuje_stawke_tej_pozycji(klient, konto
             "token_operacji": TOKEN,
             "faktura_id": str(faktura_id),
             "stawka": "",
+            "cena": "brutto",
             "stawki_pozycji": f"{pozycja_id}=5",
         },
     )

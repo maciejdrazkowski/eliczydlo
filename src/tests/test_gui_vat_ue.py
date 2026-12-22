@@ -249,6 +249,7 @@ def test_stawka_krajowa_z_okna_zapisuje_wiersz(qtbot, tmp_path, watek_gotowy, po
 
     ekran._stawka_krajowa.pola["faktura"].setText(str(faktura_id))
     ekran._stawka_krajowa.stawka.setCurrentIndex(ekran._stawka_krajowa.stawka.findText("8"))
+    ekran._cena_stawki.setCurrentIndex(ekran._cena_stawki.findText("netto"))
 
     with pomost_zadan.czekaj_na(qtbot, _POL_STAWKA, timeout=5000):
         ekran.zapisz_stawke_krajowa()

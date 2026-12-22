@@ -177,7 +177,7 @@ def test_dowod_wdt_dla_nieistniejacej_faktury_odmawia(repo, capsys):
 
 def test_stawka_krajowa_na_pozycje_nie_drukuje_none_i_mowi_o_pozycjach(repo, capsys):
     faktura, p1, p2 = _eksport_z_dwiema_pozycjami(repo)
-    argv = ["rejestr-vat", "stawka-krajowa", "--faktura", str(faktura), "--pozycja", f"{p1}=23", "--pozycja", f"{p2}=5"]
+    argv = ["rejestr-vat", "stawka-krajowa", "--faktura", str(faktura), "--cena", "netto", "--pozycja", f"{p1}=23", "--pozycja", f"{p2}=5"]
     assert _uruchom(repo, *argv) == 0
     wyjscie = capsys.readouterr().out
     assert f"Stawki krajowe zapisane dla pozycji faktury id={faktura}." in wyjscie
@@ -199,6 +199,6 @@ def test_stawka_krajowa_bez_stawki_pokazuje_pozycje_i_nic_nie_zapisuje(repo, cap
 
 
 def test_stawka_krajowa_dla_nieistniejacej_faktury_odmawia(repo, capsys):
-    argv = ["rejestr-vat", "stawka-krajowa", "--faktura", "999", "--stawka", "23"]
+    argv = ["rejestr-vat", "stawka-krajowa", "--faktura", "999", "--cena", "netto", "--stawka", "23"]
     assert _uruchom(repo, *argv) == 1
     assert capsys.readouterr().out.startswith("BŁĄD: ")

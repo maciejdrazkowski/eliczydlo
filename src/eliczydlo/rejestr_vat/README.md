@@ -248,7 +248,8 @@ usunięcie i ponowny zapis.
 
 Data otrzymania dowodu nie może być z przyszłości (`uslugi.towary_ue`) ani wcześniejsza niż dostawa z faktury
 (`rejestr_vat.dowod_data`). Dowód wywozu (`dowod_wdt_eksportu`) i stawka krajowa (`stawka_krajowa_pozycji`, migracja
-0285; wcześniej jedna stawka na fakturę w `stawka_krajowa_wywozu`, migracja 0146). Dostawa WDT albo
+0285; wcześniej jedna stawka na fakturę w `stawka_krajowa_wywozu`, migracja 0146). Przy każdym wpisie stawki program pyta o cenę pozycji (`netto` albo `brutto`, migracja 0341): brutto
+wyciąga podstawę z kwoty z podatkiem (1230 zł brutto, 23 %: podstawa 1000 zł, VAT 230 zł). Dostawa WDT albo
 eksportu (`0 WDT`, `0 EX`) wykazuje się ze stawką 0 % w okresie,
 w którym dowód przyszedł przed terminem deklaracji za ten okres (`nabycie.termin_deklaracji`:
 25. dzień następnego miesiąca, przesunięty na dzień roboczy). WDT i eksport wykazują się w miesiącu powstania obowiązku także przy kwartalnym rozliczeniu (objaśnienia do JPK, część II pkt 13), a termin dowodu zostaje terminem deklaracji za kwartał. Bez takiego dowodu dostawa

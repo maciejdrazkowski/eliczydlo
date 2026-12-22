@@ -242,6 +242,7 @@ def stawka_krajowa(
     faktura_id: str = Form(""),
     stawka: str = Form(""),
     stawki_pozycji: str = Form(""),
+    cena: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         if not faktura_id.strip().isdigit():
@@ -254,6 +255,7 @@ def stawka_krajowa(
             kon.conn,
             int(faktura_id),
             stawka or None,
+            cena=cena or None,
             stawki_pozycji=stawki_pozycji,
             kontekst=kon.kontekst("vat-ue: stawka krajowa"),
         )

@@ -64,4 +64,11 @@ BEGIN
      WHERE rowid = NEW.rowid;
 END;
 
+-- Cena pozycji wywozu z ręcznie wpisaną stawką krajową: netto albo brutto (art. 29a ust. 1 i 6 pkt 1 ustawy o VAT).
+-- Stare wiersze z 0285 powstały bez tego pytania (program zakładał netto), więc wracają do potwierdzenia:
+-- dostawa nie wchodzi do JPK, dopóki stawka nie zostanie wpisana ponownie z ceną.
+ALTER TABLE stawka_krajowa_pozycji ADD COLUMN cena_brutto INTEGER NOT NULL DEFAULT 0 CHECK (cena_brutto IN (0, 1));
+
+UPDATE stawka_krajowa_pozycji SET do_potwierdzenia = 1;
+
 COMMIT;

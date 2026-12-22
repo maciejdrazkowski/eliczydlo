@@ -218,10 +218,11 @@ def zapisz_stawke_krajowa(
     *,
     kontekst: Kontekst,
     faktura_sprzedazy_id: int,
+    cena: str | None,
     stawka_vat: str | None = None,
     stawki_pozycji: str | None = None,
 ) -> None:
-    """Stawka krajowa dla dostawy WDT albo eksportu, osobno dla każdej pozycji `0 WDT` / `0 EX`.
+    """Stawka krajowa dla dostawy WDT albo eksportu, osobno dla każdej pozycji `0 WDT` / `0 EX`. `cena`: netto albo brutto.
     Ta sama funkcja dla CLI, okna i strony. Jedno z dwóch: `stawka_vat` (skrót na całą fakturę) albo
     `stawki_pozycji` (tekst `ID=STAWKA`, np. `12=23 13=5`). Program nie zgaduje stawki towaru."""
     tekst_pozycji = (stawki_pozycji or "").strip()
@@ -229,6 +230,7 @@ def zapisz_stawke_krajowa(
         rv_nabycie.zapisz_stawke_krajowa(
             conn,
             faktura_sprzedazy_id=faktura_sprzedazy_id,
+            cena=cena,
             stawka_vat=stawka_vat or None,
             stawki_pozycji=rv_nabycie.parsuj_stawki_pozycji(tekst_pozycji) if tekst_pozycji else None,
         )

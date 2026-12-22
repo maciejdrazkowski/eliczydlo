@@ -9885,6 +9885,7 @@ def _polecenie_rejestr_vat_stawka_krajowa(args: argparse.Namespace) -> int:
             conn,
             kontekst=_kontekst(cfg, f"rejestr-vat stawka-krajowa faktura {args.faktura}"),
             faktura_sprzedazy_id=args.faktura,
+            cena=args.cena,
             stawka_vat=args.stawka,
             stawki_pozycji=" ".join(args.pozycja) if args.pozycja else None,
         )
@@ -20841,6 +20842,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     stawka_krajowa_parser.add_argument(
         "--faktura", required=True, type=int, metavar="ID", help="id faktury sprzedaży"
+    )
+    stawka_krajowa_parser.add_argument(
+        "--cena", choices=["netto", "brutto"], help="czy cena pozycji zawiera podatek (wymagane przy zapisie stawki)"
     )
     # Bez obu opcji polecenie tylko pokazuje pozycje faktury (id, nazwa, netto), zapisu nie ma.
     stawka_grupa = stawka_krajowa_parser.add_mutually_exclusive_group(required=False)

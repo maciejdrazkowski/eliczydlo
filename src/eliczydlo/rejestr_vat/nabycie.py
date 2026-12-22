@@ -976,13 +976,15 @@ class _PozycjaWywozu:
     waluta: str
     #: Stawka krajowa wpisana na pozycji, albo None, gdy jeszcze nie wpisano.
     stawka_krajowa: str | None
+    #: Cena pozycji jest brutto (zawiera podatek krajowy), a nie netto. Art. 29a ust. 1 i 6 pkt 1 ustawy o VAT.
+    cena_brutto: bool
     #: Stawka przeniesiona z jednej stawki faktury na kilka pozycji wywozu (migracja 0285), jeszcze niepotwierdzona.
     do_potwierdzenia: bool
 
 
 #: Komenda, którą program podaje przy braku stawki krajowej; `{faktura}` to id faktury sprzedaży.
 _KOMENDA_STAWKI = (
-    "rejestr-vat stawka-krajowa --faktura {faktura} --stawka 23|8|5 "
+    "rejestr-vat stawka-krajowa --faktura {faktura} --stawka 23|8|5 --cena netto|brutto "
     "(albo --pozycja ID=23|8|5 dla każdej pozycji)"
 )
 
@@ -1012,9 +1014,10 @@ def _pozycje_wywozu(conn: sqlite3.Connection, faktura_sprzedazy_id: int, rodzaj:
             waluta=r[3],
             stawka_krajowa=r[4],
             do_potwierdzenia=bool(r[5]),
+            cena_brutto=bool(r[6]),
         )
         for r in conn.execute(
-            "SELECT p.id, p.nazwa, p.wartosc_netto, f.waluta, s.stawka_vat, s.do_potwierdzenia "
+            "SELECT p.id, p.nazwa, p.wartosc_netto, f.waluta, s.stawka_vat, s.do_potwierdzenia, s.cena_brutto "
             "FROM pozycja_faktury_sprzedazy p "
             "JOIN faktura_sprzedazy f ON f.id = p.faktura_id "
             "LEFT JOIN stawka_krajowa_pozycji s ON s.pozycja_faktury_id = p.id "
@@ -1051,7 +1054,7 @@ def opis_pozycji_wywozu(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> 
         for poz in pozycje
     )
     wiersze.append(
-        f"Wpisz: rejestr-vat stawka-krajowa --faktura {faktura_sprzedazy_id} --stawka 23|8|5 "
+        f"Wpisz: rejestr-vat stawka-krajowa --faktura {faktura_sprzedazy_id} --stawka 23|8|5 --cena netto|brutto "
         "albo --pozycja ID=23|8|5 dla każdej pozycji."
     )
     return "\n".join(wiersze)
@@ -1065,11 +1068,12 @@ def _kwoty_krajowe(pozycje: list[_PozycjaWywozu], kwota_wiersza: Decimal) -> dic
     w walucie faktury; resztę groszową bierze ostatnia stawka. VAT liczy się raz na stawkę. Przy jednej stawce
     podstawa to dokładnie kwota wiersza.
     """
-    netto_na_stawke: dict[str, Decimal] = {}
+    netto_na_grupe: dict[tuple[str, bool], Decimal] = {}
     for poz in pozycje:
         assert poz.stawka_krajowa is not None
-        netto_na_stawke[poz.stawka_krajowa] = netto_na_stawke.get(poz.stawka_krajowa, Decimal("0")) + poz.netto
-    netto_razem = sum(netto_na_stawke.values(), Decimal("0"))
+        klucz = (poz.stawka_krajowa, poz.cena_brutto)
+        netto_na_grupe[klucz] = netto_na_grupe.get(klucz, Decimal("0")) + poz.netto
+    netto_razem = sum(netto_na_grupe.values(), Decimal("0"))
     if netto_razem == 0 and kwota_wiersza != 0:
         raise NieprawidloweDaneError(
             f"Pozycje wywozu mają netto zero, a wiersz rejestru ma kwotę {kwota_wiersza}: nie wiadomo, na które "
@@ -1078,16 +1082,25 @@ def _kwoty_krajowe(pozycje: list[_PozycjaWywozu], kwota_wiersza: Decimal) -> dic
         )
     kwoty: dict[str, Decimal] = {}
     reszta = kwota_wiersza
-    stawki = list(netto_na_stawke)
-    for indeks, stawka in enumerate(stawki):
-        if indeks == len(stawki) - 1:
-            podstawa = reszta
+    grupy = list(netto_na_grupe)
+    for indeks, (stawka, brutto) in enumerate(grupy):
+        if indeks == len(grupy) - 1:
+            kwota_grupy = reszta
         else:
-            podstawa = _zaokr(kwota_wiersza * netto_na_stawke[stawka] / netto_razem) if netto_razem else Decimal("0")
-            reszta -= podstawa
+            kwota_grupy = (
+                _zaokr(kwota_wiersza * netto_na_grupe[(stawka, brutto)] / netto_razem) if netto_razem else Decimal("0")
+            )
+            reszta -= kwota_grupy
+        if brutto:
+            # Cena zawiera podatek: podstawa to brutto x 100 / (100 + stawka), VAT to reszta do brutto.
+            podstawa = _zaokr(kwota_grupy * _STO / (_STO + Decimal(stawka)))
+            podatek = kwota_grupy - podstawa
+        else:
+            podstawa = kwota_grupy
+            podatek = _zaokr(podstawa * Decimal(stawka) / _STO)
         kol_podstawa, kol_podatek = _KOLUMNY_KRAJOWE[stawka]
-        kwoty[kol_podstawa] = podstawa
-        kwoty[kol_podatek] = _zaokr(podstawa * Decimal(stawka) / _STO)
+        kwoty[kol_podstawa] = kwoty.get(kol_podstawa, Decimal("0")) + podstawa
+        kwoty[kol_podatek] = kwoty.get(kol_podatek, Decimal("0")) + podatek
     return kwoty
 
 
@@ -1265,16 +1278,26 @@ def zapisz_stawke_krajowa(
     conn: sqlite3.Connection,
     *,
     faktura_sprzedazy_id: int,
+    cena: str | None,
     stawka_vat: str | None = None,
     stawki_pozycji: Mapping[int, str] | None = None,
 ) -> None:
     """Stawka krajowa dla dostawy WDT albo eksportu, osobno dla każdej pozycji `0 WDT` / `0 EX`.
+
+    `cena` mówi, czy kwota pozycji jest netto, czy brutto (zawiera podatek krajowy). Wpisuje ję użytkownik;
+    bez niej nic nie zapisuje, bo od tego zależy podstawa i VAT.
+
 
     Jedno z wejść, nie oba: `stawka_vat` to skrót, który wpisuje tę samą stawkę przy każdej pozycji
     wywozu faktury; `stawki_pozycji` (id pozycji -> stawka) to stawka dla każdej pozycji z osobna. Stawkę
     wpisuje człowiek, bo zależy od towaru (art. 41 ust. 7a, art. 42 ust. 12 ustawy o VAT). Program jej nie
     zgaduje: brak stawki dla którejś pozycji wywozu odmawia przed zapisem czegokolwiek.
     """
+    if cena not in ("netto", "brutto"):
+        raise NieprawidloweDaneError(
+            f"Podaj, czy cena pozycji jest netto czy brutto (cena {cena!r}). Nic nie zapisano.",
+            kod="rejestr_vat.stawka_krajowa_cena",
+        )
     if stawka_vat is None and stawki_pozycji is None:
         raise NieprawidloweDaneError(
             "Brak stawki krajowej: podaj stawkę dla całej faktury albo stawkę każdej pozycji 0 WDT albo 0 EX.",
@@ -1319,24 +1342,29 @@ def zapisz_stawke_krajowa(
                 kod="rejestr_vat.stawka_krajowa_brak_pozycji",
             )
         wybrane = dict(stawki_pozycji)
+    brutto = int(cena == "brutto")
     with transakcja(conn):
         for poz_id, stawka in wybrane.items():
             przed = conn.execute(
-                "SELECT stawka_vat, do_potwierdzenia FROM stawka_krajowa_pozycji WHERE pozycja_faktury_id = ?",
+                "SELECT stawka_vat, do_potwierdzenia, cena_brutto FROM stawka_krajowa_pozycji "
+                "WHERE pozycja_faktury_id = ?",
                 (poz_id,),
             ).fetchone()
             conn.execute(
-                "INSERT INTO stawka_krajowa_pozycji (pozycja_faktury_id, stawka_vat) VALUES (?, ?) "
-                "ON CONFLICT(pozycja_faktury_id) DO UPDATE SET stawka_vat = excluded.stawka_vat, do_potwierdzenia = 0",
-                (poz_id, stawka),
+                "INSERT INTO stawka_krajowa_pozycji (pozycja_faktury_id, stawka_vat, cena_brutto) VALUES (?, ?, ?) "
+                "ON CONFLICT(pozycja_faktury_id) DO UPDATE SET stawka_vat = excluded.stawka_vat, "
+                "cena_brutto = excluded.cena_brutto, do_potwierdzenia = 0",
+                (poz_id, stawka, brutto),
             )
             core_dziennik.zapisz(
                 conn,
                 operacja="rejestr_vat_stawka_krajowa",
                 encja="stawka_krajowa_pozycji",
                 encja_id=poz_id,
-                dane_przed=None if przed is None else {"stawka_vat": przed[0], "do_potwierdzenia": przed[1]},
-                dane_po={"stawka_vat": stawka, "do_potwierdzenia": 0},
+                dane_przed=None
+                if przed is None
+                else {"stawka_vat": przed[0], "do_potwierdzenia": przed[1], "cena_brutto": przed[2]},
+                dane_po={"stawka_vat": stawka, "do_potwierdzenia": 0, "cena_brutto": brutto},
             )
 
 

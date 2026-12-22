@@ -11862,6 +11862,7 @@ def zapisz_stawke_krajowa_ue(
     faktura_id: int,
     stawka_vat: str | None = None,
     *,
+    cena: str | None,
     stawki_pozycji: str | None = None,
     kontekst: Kontekst,
 ) -> None:
@@ -11870,6 +11871,7 @@ def zapisz_stawke_krajowa_ue(
         conn,
         kontekst=kontekst,
         faktura_sprzedazy_id=faktura_id,
+        cena=cena,
         stawka_vat=stawka_vat,
         stawki_pozycji=stawki_pozycji,
     )

@@ -236,6 +236,12 @@
     <input type="text" id="stawka-faktura" name="faktura_id" inputmode="numeric" required>
     <label for="stawka-pozycje">Stawki pozycji (ID=stawka, np. 12=23 13=5)</label>
     <input type="text" id="stawka-pozycje" name="stawki_pozycji" autocomplete="off">
+    <label for="stawka-cena">Cena pozycji (netto albo brutto)</label>
+    <select id="stawka-cena" name="cena">
+      <option value="" selected>— wybierz —</option>
+      <option value="netto">netto</option>
+      <option value="brutto">brutto</option>
+    </select>
     <label for="stawka-wartosc">Stawka krajowa dla całej faktury (%), gdy pole pozycji puste</label>
     <select id="stawka-wartosc" name="stawka">
       <option value="" selected>— wybierz —</option>

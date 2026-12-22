@@ -286,7 +286,7 @@ def test_wdt_50000_styczen_2027_dowod_po_marcu_korekta_stycznia_i_marca(cfg_i_ba
     # wykazana raz.
     _cfg, conn = cfg_i_baza
     faktura = _faktura(conn, 2, data="2027-01-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "50000.00"),))
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
     assert jpk_dane.zbierz(conn, "2027-03").k_19 == Decimal("50000.00")
     assert jpk_dane.zbierz(conn, "2027-03").k_20 == Decimal("11500.00")
     nabycie.zapisz_dowod(
@@ -359,7 +359,7 @@ def test_wdt_dowod_po_terminie_okresu_powstania_korekta_we_wrzesniu(cfg_i_baza):
 def test_wdt_bez_dowodu_wykazany_ze_stawka_krajowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
     faktura = _wdt_wrzesien(conn)
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
     dane = jpk_dane.zbierz(conn, "2026-11")
     # Dostawa 1000 zł po stawce krajowej 23 %: 1000 x 23 % = 230,00 zł (art. 41 ust. 1 ustawy o VAT).
     assert dane.k_19 == Decimal("1000.00")
@@ -392,7 +392,7 @@ def test_zmiana_z_kwartalnej_na_miesieczna_dostawa_bez_dowodu_wypada_raz_w_czerw
         metoda_kasowa=False,
     )
     faktura = _faktura(conn, 1, data="2027-01-10", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
     assert jpk_dane.zbierz(conn, "2027-06").k_19 == Decimal("1000.00")
     assert jpk_dane.zbierz(conn, "2027-06").k_20 == Decimal("230.00")
     assert jpk_dane.zbierz(conn, "2027-03").k_19 == Decimal("0")
@@ -419,7 +419,7 @@ def test_zmiana_z_miesiecznej_na_kwartalna_dostawa_bez_dowodu_wypada_raz_w_grudn
         metoda_kasowa=False,
     )
     faktura = _faktura(conn, 1, data="2026-10-10", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
     assert jpk_dane.zbierz(conn, "2026-12").k_19 == Decimal("1000.00")
     assert jpk_dane.zbierz(conn, "2026-12").k_20 == Decimal("230.00")
     assert jpk_dane.zbierz(conn, "2026-10").k_19 == Decimal("0")
@@ -442,7 +442,7 @@ def test_wdt_bez_stawki_krajowej_odmawia_tylko_pozycji(cfg_i_baza):
 def test_wdt_dowod_po_terminie_daje_korekte_za_okres_powstania(cfg_i_baza):
     _cfg, conn = cfg_i_baza
     faktura = _wdt_wrzesien(conn)
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
     nabycie.zapisz_dowod(
         conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 1, 12), dokument="CMR 17/2026"
     )
@@ -462,7 +462,7 @@ def test_wdt_dowod_po_terminie_daje_korekte_za_okres_powstania(cfg_i_baza):
 def test_eksport_dowod_po_terminie_korekta_w_okresie_otrzymania(cfg_i_baza):
     _cfg, conn = cfg_i_baza
     faktura = _faktura(conn, 3, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "2000.00"),))
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
     # Eksport idzie do okresu następnego (art. 41 ust. 7), tj. za październik. Bez dowodu do terminu za październik
     # (25.11.2026) idzie ze stawką krajową: 2000 zł x 23 % = 460,00 zł. Dowód 1.12.2026 przyszedł po terminie,
     # więc JPK nie zmienia się sam, a korekta na 0 % wraca do okresu otrzymania (art. 41 ust. 9).
@@ -501,7 +501,7 @@ def test_stawka_krajowa_spoza_23_8_5_odmawia(cfg_i_baza):
     _cfg, conn = cfg_i_baza
     faktura = _wdt_wrzesien(conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
-        nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="0")
+        nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="0", cena="netto")
     assert blad.value.kod == "rejestr_vat.stawka_krajowa"
     assert conn.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
 
@@ -524,7 +524,7 @@ def test_stawka_krajowa_skrot_zapisuje_kazda_pozycje_wywozu(cfg_i_baza):
         kod="DE",
         pozycje=(("0 WDT", "1000.00"), ("0 WDT", "1000.00")),
     )
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
     dane = jpk_dane.zbierz(conn, "2026-11")
     assert dane.k_19 == Decimal("2000.00")
     assert dane.k_20 == Decimal("460.00")
@@ -546,7 +546,7 @@ def test_stawki_pozycji_eksportu_kazda_w_swojej_stawce(cfg_i_baza):
         pozycje=(("0 EX", "1000.00"), ("0 EX", "1000.00")),
     )
     poz = _pozycje_id(conn, faktura)
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji={poz[0]: "5", poz[1]: "23"})
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji={poz[0]: "5", poz[1]: "23"}, cena="netto")
     dane = jpk_dane.zbierz(conn, "2026-10")
     assert (dane.k_15, dane.k_16) == (Decimal("1000.00"), Decimal("50.00"))
     assert (dane.k_19, dane.k_20) == (Decimal("1000.00"), Decimal("230.00"))
@@ -567,7 +567,7 @@ def test_stawka_bez_pelnego_wpisu_odmawia_bez_zapisu(cfg_i_baza):
     )
     poz = _pozycje_id(conn, faktura)
     with pytest.raises(NieprawidloweDaneError) as blad:
-        nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji={poz[0]: "23"})
+        nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji={poz[0]: "23"}, cena="netto")
     assert blad.value.kod == "rejestr_vat.stawka_krajowa_brak_pozycji"
     assert f"id={poz[1]}" in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
@@ -578,11 +578,11 @@ def test_stawka_podana_dwa_razy_albo_wcale_odmawia(cfg_i_baza):
     faktura = _wdt_wrzesien(conn)
     poz = _pozycje_id(conn, faktura)
     with pytest.raises(NieprawidloweDaneError) as bez:
-        nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura)
+        nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, cena="netto")
     assert bez.value.kod == "rejestr_vat.stawka_krajowa_wejscie"
     with pytest.raises(NieprawidloweDaneError) as oba:
         nabycie.zapisz_stawke_krajowa(
-            conn, faktura_sprzedazy_id=faktura, stawka_vat="23", stawki_pozycji={poz[0]: "23"}
+            conn, faktura_sprzedazy_id=faktura, cena="netto", stawka_vat="23", stawki_pozycji={poz[0]: "23"}
         )
     assert oba.value.kod == "rejestr_vat.stawka_krajowa_wejscie"
     assert conn.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
@@ -594,10 +594,29 @@ def test_brak_stawki_krajowej_mowi_co_wpisac_i_nic_nie_zapisuje(cfg_i_baza):
     _cfg, conn = cfg_i_baza
     faktura = _wdt_wrzesien(conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
-        nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura)
+        nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, cena="netto")
     assert blad.value.kod == "rejestr_vat.stawka_krajowa_wejscie"
     assert "Brak stawki krajowej" in str(blad.value)
     assert "nie oba naraz" not in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
+
+
+def test_cena_brutto_wyciaga_podstawe_z_kwoty_z_podatkiem(cfg_i_baza):
+    # Eksport 1230 zł, a nabywca płaci 1230 zł razem z podatkiem 23 %. Podstawa: 1230 x 100 / 123 = 1000 zł,
+    # VAT: 1230 - 1000 = 230 zł (art. 29a ust. 6 pkt 1 ustawy o VAT). Przy cenie netto byłoby 1230 i 282,90 zł.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 1, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "1230.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, cena="brutto", stawka_vat="23")
+    dane = jpk_dane.zbierz(conn, "2026-10")
+    assert (dane.k_19, dane.k_20) == (Decimal("1000.00"), Decimal("230.00"))
+
+
+def test_bez_ceny_netto_albo_brutto_nic_nie_zapisuje(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 1, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "1230.00"),))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, cena=None, stawka_vat="23")
+    assert blad.value.kod == "rejestr_vat.stawka_krajowa_cena"
     assert conn.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
 
 
@@ -615,7 +634,7 @@ def test_roz_eksport_liczy_reszte_po_zaliczce_nie_cala_pozycje(cfg_i_baza):
     _cfg, conn = cfg_i_baza
     faktura = _faktura(conn, 5, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "1000.00"),))
     _ustaw_wiersz_k22(conn, faktura, "600.00")
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
     dane = jpk_dane.zbierz(conn, "2026-10")
     assert (dane.k_19, dane.k_20) == (Decimal("600.00"), Decimal("138.00"))
 
@@ -635,7 +654,7 @@ def test_roz_dwie_stawki_dziela_reszte_proporcja_netto_grosz_w_ostatniej(cfg_i_b
     )
     _ustaw_wiersz_k22(conn, faktura, "100.00")
     poz = _pozycje_id(conn, faktura)
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji={poz[0]: "5", poz[1]: "23"})
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji={poz[0]: "5", poz[1]: "23"}, cena="netto")
     dane = jpk_dane.zbierz(conn, "2026-10")
     assert (dane.k_15, dane.k_16) == (Decimal("33.33"), Decimal("1.67"))
     assert (dane.k_19, dane.k_20) == (Decimal("66.67"), Decimal("15.33"))
@@ -655,7 +674,7 @@ def test_lista_pozycji_wywozu_podaje_id_nazwe_i_netto_i_stan_stawki(cfg_i_baza):
     tekst = nabycie.opis_pozycji_wywozu(conn, faktura)
     assert f"id={poz[0]} | Dostawa | netto 1000.00 PLN | brak stawki" in tekst
     assert f"id={poz[1]} | Dostawa | netto 500.00 PLN | brak stawki" in tekst
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji={poz[0]: "5", poz[1]: "23"})
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji={poz[0]: "5", poz[1]: "23"}, cena="netto")
     tekst = nabycie.opis_pozycji_wywozu(conn, faktura)
     assert f"id={poz[0]} | Dostawa | netto 1000.00 PLN | stawka 5 %" in tekst
     assert f"id={poz[1]} | Dostawa | netto 500.00 PLN | stawka 23 %" in tekst
@@ -683,7 +702,7 @@ def test_stawka_do_potwierdzenia_blokuje_jpk_i_stoi_w_skrzynce_do_wpisu(cfg_i_ba
         kod="US",
         pozycje=(("0 EX", "1000.00"), ("0 EX", "1000.00")),
     )
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
     conn.execute("UPDATE stawka_krajowa_pozycji SET do_potwierdzenia = 1")
     conn.commit()
 
@@ -695,7 +714,7 @@ def test_stawka_do_potwierdzenia_blokuje_jpk_i_stoi_w_skrzynce_do_wpisu(cfg_i_ba
     assert [p.termin for p in oczekuje] == [date(2026, 11, 25)]
     assert "--stawka 23" in oczekuje[0].naprawa
 
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
     dane = jpk_dane.zbierz(conn, "2026-10")
     assert (dane.k_19, dane.k_20) == (Decimal("2000.00"), Decimal("460.00"))
     assert dane.odmowy_pozycji == ()
@@ -1456,9 +1475,9 @@ def test_zmiana_odliczenia_zapisuje_wartosc_przed_i_po(cfg_i_baza):
 def test_stawka_krajowa_nadpisana_zostawia_poprzednia_wartosc(cfg_i_baza):
     _cfg, conn = cfg_i_baza
     faktura = _faktura(conn, 1, data="2026-09-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
 
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="5")
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="5", cena="netto")
 
     wpisy = _dziennik_nabycia(conn, "rejestr_vat_stawka_krajowa")
     assert len(wpisy) == 2
@@ -1500,7 +1519,7 @@ def test_wdt_dwie_stawki_krajowe_na_jednej_fakturze_bez_dowodu(cfg_i_baza):
         pozycje=(("0 WDT", "1000.00"), ("0 WDT", "1000.00")),
     )
     poz = _pozycje_id(conn, faktura)
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji={poz[0]: "5", poz[1]: "23"})
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji={poz[0]: "5", poz[1]: "23"}, cena="netto")
     dane = jpk_dane.zbierz(conn, "2026-11")
     assert (dane.k_15, dane.k_16) == (Decimal("1000.00"), Decimal("50.00"))
     assert (dane.k_19, dane.k_20) == (Decimal("1000.00"), Decimal("230.00"))
