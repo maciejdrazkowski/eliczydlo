@@ -1,0 +1,93 @@
+"""Korekta FK w spółce po nieudanej próbie nie ma ponowienia.
+
+Dekretacja spółki nie księguje FK, więc ponowienie wysłałoby korektę do KSeF bez storna. Przycisk znika z listy
+(`ponowienie_mozliwe = False`), a usługa odmawia PRZED wysyłką: atrapa KSeF ma jedno żądanie (pierwsza, zerwana próba).
+
+Stan korekty tworzy się przez przepisanie serii szkicu po próbie na FK z wskazaniem na siebie. Pełne wystawienie
+korekty wysłałoby drugą fakturę do atrapy, a tu liczy się tylko odczyt flagi i odmowa usługi.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import FakturyError
+from eliczydlo.faktury import fa3 as faktury_fa3
+from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import ksiegi_dokumenty
+from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.test_ksef_ponowienie_ksiegowanie import (  # noqa: F401  (fixtury pytest)
+    _ProcesZabityWTrakcieZadania,
+    wysylki,
+)
+from tests.test_uslugi_ksiegi_dokumenty import spolka  # noqa: F401  (fixtura pytest)
+from tests.test_ksef_tresc_po_probie import _biala_lista_bez_sieci  # noqa: F401  (fixtura autouse)
+
+
+def _dane_spolka(numer: str) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2027, 3, 1),
+        data_sprzedazy=date(2027, 3, 1),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip="1122003017", nazwa="Testowa sp. z o.o.", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"),
+        nabywca=Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
+        tryb_vat="zwolniony_113",
+        pozycje=(PozycjaFaktury(nazwa="Usługa", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("500.00"), stawka_vat="zw"),),
+    )
+
+
+@pytest.fixture
+def szkic_fk(spolka, monkeypatch, wysylki) -> tuple:
+    """Szkic po próbie bez wyniku (zamkniętej jako „nie doszła”), przepisany na serię FK w spółce."""
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(conn)
+    rzeczywisty = datetime
+
+    class _Zegar(type):
+        @classmethod
+        def now(cls, tz=None):
+            return rzeczywisty(2027, 3, 1, 10, 0, 0, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(faktury_fa3, "datetime", _Zegar)
+    with pytest.raises(_ProcesZabityWTrakcieZadania):
+        faktury_wystaw.wystaw(cfg, conn, _dane_spolka, rok=2027, nabywca_nip="1111111111", tryb="online", srodowisko="test")
+    proba_id = conn.execute("SELECT id FROM proba_wysylki_ksef ORDER BY id DESC LIMIT 1").fetchone()[0]
+    ksef_rozstrzygnij.rozstrzygnij_recznie(
+        conn, proba_id, doszla=False, uzasadnienie="sprawdzono w aplikacji KSeF", potwierdzono=True
+    )
+    faktura_id = int(conn.execute("SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()[0])
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1 WHERE id = ?",
+        (faktura_id, faktura_id),
+    )
+    conn.commit()
+    return cfg, conn, faktura_id
+
+
+def test_lista_spolki_nie_pokazuje_ponowienia_dla_fk(szkic_fk):
+    cfg, conn, faktura_id = szkic_fk
+
+    wiersze = ksiegi_dokumenty.wiersze_roku_z_brakami_w_ksiegach(cfg, conn, 2027)
+
+    wiersz = next(w for w in wiersze if w.id == faktura_id)
+    assert wiersz.seria == "FK"
+    assert wiersz.ponowienie_mozliwe is False
+
+
+def test_ponowienie_fk_w_spolce_odmawia_przed_wysylka(szkic_fk, wysylki):
+    cfg, conn, faktura_id = szkic_fk
+
+    with pytest.raises(FakturyError) as odmowa:
+        uslugi_faktury.ponow_wysylke_zapisanej(cfg, conn, faktura_id, kontekst=kontekst_testowy())
+
+    assert odmowa.value.kod == "faktury.ponow_fk_w_spolce"
+    assert "faktury koryguj" in str(odmowa.value)
+    assert len(wysylki) == 1, "odmowa stoi przed wysyłką: atrapa KSeF ma tylko pierwszą, zerwaną próbę"
+    assert conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0] == "robocza"
