@@ -326,7 +326,9 @@ def test_cofniecie_wplaty_z_ekranu_zeruje_zaplacono_pozycji(qtbot, dwa_podmioty_
         ekran._kwota_wplaty.setText("10000")
         with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_ZAPLATA, timeout=10000):
             ekran._przycisk_zaplata.click()
-        # Po zapisie wpłaty ekran czyści pola, więc cofnięcie wpisuje je ponownie.
+        # Po zapisie wpłaty ekran czyści pola, więc cofnięcie wpisuje je ponownie. Zapis od razu czyta stan
+        # roku, a zasłona tego odczytu blokuje przyciski, dopóki nie wróci.
+        qtbot.waitUntil(ekran._przycisk_cofnij.isEnabled, timeout=10000)
         ekran._nr_pozycji.setText(str(pozycja_id))
         ekran._kwota_wplaty.setText("10000")
         with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_COFNIJ, timeout=10000):

@@ -174,7 +174,7 @@ def _widok(
     blad: str = "",
     uzgodnienie: bool = False,
     odmowy: tuple[str, ...] = (),
-    zapisany: str = "",
+    sciezka_zapisu: str = "",
 ) -> dict[str, Any]:
     kontekst = kon.kontekst("VAT i JPK: odczyt")
     status = polecenia.pobierz_status_vat_biezacy(kon.cfg, kon.conn, kontekst=kontekst)
@@ -190,7 +190,7 @@ def _widok(
         "nawigacja_miesiaca": nawigacja_okresu(okres or poprzedni_miesiac(kon.teraz), zaznacz=bool(okres)),
         "blad": blad,
         "odmowy_pozycji": odmowy,
-        "zapisany_plik": zapisany,
+        "sciezka_zapisu": sciezka_zapisu,
         "status_vat": status,
         "baner": _BANER_VAT.get(status, _BANER_VAT_INNY),
         "wysylka_dotyczy": status in STATUSY_WYSYLKI,
@@ -285,15 +285,15 @@ def _widok(
         widok["fraza_wysylki_v7k"] = f"WYSLIJ JPK_V7K {okres}"
         if stan == "miesieczna":
             # Formularz V7M pokazuje plik, który pójdzie do urzędu: datę powstania i kwoty z zapisanego pliku.
-            zapisany, widok["odmowa_zapisu"] = odczyt_lub_odmowa(
+            podglad, widok["odmowa_zapisu"] = odczyt_lub_odmowa(
                 lambda: polecenia.podglad_jpk_wygenerowanego(kon.cfg, kon.conn, okres, kontekst=kontekst)
             )
-            if zapisany is not None:
+            if podglad is not None:
                 widok["zapisany_plik"] = {
-                    "data_wytworzenia": dict(zapisany.naglowek).get("Data wytworzenia JPK", ""),
+                    "data_wytworzenia": dict(podglad.naglowek).get("Data wytworzenia JPK", ""),
                     "sumy": [
                         (pole.kod, pole.wartosc)
-                        for pole in zapisany.deklaracja
+                        for pole in podglad.deklaracja
                         if pole.kod in _POLA_ZAPISANEGO_PLIKU
                     ],
                 }
@@ -374,10 +374,10 @@ def _strona(
     uzgodnienie: bool = False,
     status: int = 200,
     odmowy: tuple[str, ...] = (),
-    zapisany: str = "",
+    sciezka_zapisu: str = "",
 ) -> Response:
     widok = _widok(
-        kon, okres, rok, blad=blad, uzgodnienie=uzgodnienie, odmowy=odmowy, zapisany=zapisany
+        kon, okres, rok, blad=blad, uzgodnienie=uzgodnienie, odmowy=odmowy, sciezka_zapisu=sciezka_zapisu
     )
     # Korekty odliczenia: formularze wpisów (pojazd, zmiana przeznaczenia, ulga) i wybór zwrotu.
     widok["przepisy_korekt"] = _przepisy_korekt(kon.teraz.date())
@@ -433,7 +433,7 @@ def _wynik_albo_blad(
             okres,
             rok,
             odmowy=odmowy,
-            zapisany=str(wynik.sciezka_xml),
+            sciezka_zapisu=str(wynik.sciezka_xml),
         )
     return odpowiedz_plikiem(wynik.sciezka_xml, korzenie=dozwolone_korzenie(kon.cfg))
 

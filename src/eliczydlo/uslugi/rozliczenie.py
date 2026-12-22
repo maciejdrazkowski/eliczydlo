@@ -1492,7 +1492,9 @@ def stan_miesiaca(
     # Zakończony jest, gdy zapłacono należne kwoty tego okresu (`_status_kroku_6`).
     # Sam zbiór rodzajów z toru nie wystarcza: kwartalnik nie płaci VAT w miesiącach 1
     # i 2, a spółka cywilna nie płaci PIT. Pozycje liczy ten sam kod co ekran Płatności.
-    status_6: Status = _status_kroku_6(cfg, conn, okres)
+    # Miesiąc sprzed `cfg.data_rozpoczecia` nie ma zobowiązań do policzenia: ich wyliczenie sięga od początku
+    # roku i na takim zakresie kończy się wyjątkiem zamiast odmową. Krok 6 zostaje „Oczekuje” jak krok 7.
+    status_6: Status = "Oczekuje" if poza_zakresem else _status_kroku_6(cfg, conn, okres)
 
     problemy = tuple(problemy_1 + problemy_2 + problemy_3 + problemy_5)
     blokujace_zamkniecie = tuple(p for p in problemy if p.blokuje_zamkniecie)
@@ -3650,8 +3652,9 @@ def _skladka_zdrowotna_jdg(
 
     Gdy w miesiącu jest DRA płatnika, kwota idzie z DRA: ta sama składka jest odejmowana od
     IX.02 (`uslugi.zus.kwota_dra_do_zaplaty`), więc pozycja i DRA sumują się do IX.02 także przy
-    ryczałcie i przy odmowie PIT-36L. Bez DRA kwota to wyliczenie PIT, jak dotąd; bez wyliczenia
-    kwoty nie ma, a powód to odmowa PIT."""
+    ryczałcie i przy odmowie PIT-36L. Bez DRA na ryczałcie kwota to składka z ewidencji ryczałtu
+    (`uslugi.ryczalt.skladka_zdrowotna_miesiaca`, art. 81 ust. 2f), bo ryczałt nie ma PIT-36L. Bez DRA
+    na skali i liniowym kwota to wyliczenie PIT, jak dotąd; bez wyliczenia kwoty nie ma, a powód to odmowa PIT."""
     # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
     from eliczydlo.uslugi import zus as uslugi_zus
 
@@ -3659,6 +3662,11 @@ def _skladka_zdrowotna_jdg(
         try:
             return uslugi_zus.skladka_zdrowotna_wlasciciela_w_dra(cfg, conn, okres, dzien), ""
         except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+            return None, str(blad)
+    if _forma_ryczalt_okresu(cfg, conn, okres):
+        try:
+            return uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac=okres).skladka, ""
+        except (NieprawidloweDaneError, KpirError, PodatkiError) as blad:
             return None, str(blad)
     if skladka_pit is None:
         return None, powod_pit

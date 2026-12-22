@@ -11697,9 +11697,9 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, f"sme rezygnacja {args.panstwa}"),
             )
             for kod in args.panstwa.split(","):
-                okres = zw.panstwo(kod.strip().upper())
-                if okres is not None and okres.do is not None:
-                    print(f"Rezygnacja z {okres.kod}: zwolnienie do {okres.do.isoformat()} włącznie.")
+                wpis_panstwa = zw.panstwo(kod.strip().upper())
+                if wpis_panstwa is not None and wpis_panstwa.do is not None:
+                    print(f"Rezygnacja z {wpis_panstwa.kod}: zwolnienie do {wpis_panstwa.do.isoformat()} włącznie.")
             if zw.numer_do is not None:
                 print(f"Numer EX {zw.numer_ex} dezaktywowany: ostatni dzień {zw.numer_do.isoformat()}.")
             return 0
