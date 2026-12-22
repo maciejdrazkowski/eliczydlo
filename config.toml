@@ -7,7 +7,7 @@ nazwa = "kowalski.example Jan Kowalski"
 nip = "1122003017"
 regon = "112200301"
 pkd = "62.01.Z"
-# Forma prawna podmiotu — "jdg", "sp_zoo" albo "sp_cywilna" (`core.config.FORMY_PRAWNE`).
+# Forma prawna podmiotu: "jdg", "sp_zoo" albo "sp_cywilna" (`core.config.FORMY_PRAWNE`).
 # Od niej zależy, czy podmiot prowadzi KPiR czy pełne księgi rachunkowe.
 # Wartość jest tożsamością podmiotu, nie ustawieniem: nowa forma prawna to
 # nowy podmiot, nowa baza i nowy wpis w rejestrze. Brak wartości to odmowa
