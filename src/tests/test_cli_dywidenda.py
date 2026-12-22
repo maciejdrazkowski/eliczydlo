@@ -101,6 +101,11 @@ def test_cli_dywidenda_bez_wyplaty_odmawia_i_nic_nie_zapisuje(tmp_path: Path, ca
 
     assert kod == 1
     assert "ODMOWA: Brak daty wypłaty" in capsys.readouterr().out
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 0
+    finally:
+        conn.close()
 
 
 def test_cli_dywidenda_za_rok_ktory_trwa_odmawia_i_nic_nie_zapisuje(tmp_path: Path, capsys) -> None:
@@ -116,11 +121,6 @@ def test_cli_dywidenda_za_rok_ktory_trwa_odmawia_i_nic_nie_zapisuje(tmp_path: Pa
 
     assert kod == 1
     assert "ODMOWA: Dywidenda za rok obrotowy 2027" in capsys.readouterr().out
-    conn = db.polacz(tmp_path / "dane" / "k.db")
-    try:
-        assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 0
-    finally:
-        conn.close()
     conn = db.polacz(tmp_path / "dane" / "k.db")
     try:
         assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 0
