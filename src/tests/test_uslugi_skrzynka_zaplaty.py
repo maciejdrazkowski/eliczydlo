@@ -187,7 +187,7 @@ def test_odmowne_sprawdzenie_wykazu_daje_karte_spoza_wykazu(conn, cfg, tmp_path)
         conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY, przypisany=0
     )
 
-    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn)
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7))
     assert len(ostrzezenia) == 1
     assert ostrzezenia[0].rodzaj == "spoza_wykazu"
     assert ostrzezenia[0].rachunek == RACHUNEK_NOWY
@@ -217,7 +217,7 @@ def test_inny_rachunek_niz_poprzednia_platnosc_daje_karte(conn, cfg, tmp_path):
         conn, tmp_path, numer="FZ/2", nip="7250001018", rachunek=RACHUNEK_NOWY
     )
 
-    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn)
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7))
 
     assert [(o.rodzaj, o.rachunek, o.rachunek_poprzedni) for o in ostrzezenia] == [
         ("inny_rachunek", RACHUNEK_NOWY, RACHUNEK_STARY)
@@ -242,7 +242,7 @@ def test_ten_sam_rachunek_i_dodatnie_sprawdzenie_nie_daja_karty(conn, cfg, tmp_p
         conn, tmp_path, numer="FZ/2", nip="7250001018", rachunek=RACHUNEK_NOWY
     )
 
-    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn) == ()
+    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7)) == ()
     wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 12, 7))
     assert not [p for p in wynik.pozycje if p.identyfikator.startswith("kontrola:zaplata-")]
 
@@ -258,7 +258,7 @@ def test_faktura_oplacona_nie_daje_karty_nawet_ze_zmiana_rachunku(conn, cfg, tmp
         conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY, przypisany=0
     )
 
-    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn) == ()
+    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7)) == ()
 
 
 def test_bez_sprawdzenia_i_bez_poprzedniej_platnosci_nie_ma_karty(conn, cfg, tmp_path):
@@ -269,7 +269,7 @@ def test_bez_sprawdzenia_i_bez_poprzedniej_platnosci_nie_ma_karty(conn, cfg, tmp
         conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_NOWY
     )
 
-    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn) == ()
+    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7)) == ()
 
 
 def test_granica_okna_to_dwanascie_miesiecy_kalendarzowo():
