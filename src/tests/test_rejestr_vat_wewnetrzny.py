@@ -145,18 +145,37 @@ def test_prezent_15_zl_poza_ewidencja_daje_zero(conn):
     assert okres.k_20 == Decimal("0")
 
 
-def test_prezent_w_ewidencji_do_100_zl_w_roku_wyłaczony_a_ponad_opodatkowany(conn):
-    """60 zł + 40 zł = 100 zł: w granicy z art. 7 ust. 4 pkt 1, więc oba wyłączone.
-    Kolejny 1 zł daje 101 zł, więc ten dokument rodzi VAT: 1,00 × 23 % = 0,23 zł."""
+def test_prezent_ponad_roczny_limit_odmawia_i_wskazuje_wczesniejsze(conn):
+    """60 zł + 40 zł = 100 zł: w granicy z art. 7 ust. 4 pkt 1, więc oba wyłączone. Kolejny 1 zł daje 101 zł:
+    przepis nie wyłącza wtedy żadnego z tych prezentów. Dwa wcześniejsze są w rejestrze bez VAT, więc program
+    odmawia i wskazuje je (razem 101,00 zł, nie 1,00 zł × 23 % = 0,23 zł), a nic nie zapisuje."""
     kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
     pierwszy = _zapisz(conn, wartosc="60,00", **kw)
     drugi = _zapisz(conn, wartosc="40,00", **kw)
-    trzeci = _zapisz(conn, wartosc="1,00", **kw)
-
     assert pierwszy.powod_braku_vat is not None
     assert drugi.powod_braku_vat is not None
-    assert trzeci.powod_braku_vat is None
-    assert trzeci.kwoty == {"k_19": Decimal("1.00"), "k_20": Decimal("0.23")}
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(conn, wartosc="1,00", **kw)
+
+    komunikat = str(blad.value)
+    assert f"{pierwszy.dowod} (60.00 zł)" in komunikat
+    assert f"{drugi.dowod} (40.00 zł)" in komunikat
+    assert "razem dadzą 101.00 zł" in komunikat
+    assert _liczba_wierszy(conn) == 2
+
+
+def test_nazwa_osoby_liczy_sie_bez_wzgledu_na_wielkosc_liter_i_odstepy(conn):
+    """„Anna Nowak” 60 zł i „  anna   NOWAK ” 40 zł to jedna osoba: razem 100 zł, oba wyłączone. Kolejny 1 zł
+    dla „ANNA NOWAK” przekracza limit, więc odmowa. Przy porównaniu dokładnym każdy zapis miałby osobny limit."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+    pierwszy = _zapisz(conn, nazwa_odbiorcy="Anna Nowak", wartosc="60,00", **kw)
+    drugi = _zapisz(conn, nazwa_odbiorcy="  anna   NOWAK ", wartosc="40,00", **kw)
+    assert pierwszy.powod_braku_vat is not None
+    assert drugi.powod_braku_vat is not None
+
+    with pytest.raises(NieprawidloweDaneError):
+        _zapisz(conn, nazwa_odbiorcy="ANNA NOWAK", wartosc="1,00", **kw)
 
 
 def _anuluj(conn, dowod: str, powod: str = "pomyłka przy wpisie") -> str:

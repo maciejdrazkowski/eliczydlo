@@ -95,18 +95,28 @@ def _odmowa(tekst: str) -> NieprawidloweDaneError:
     return NieprawidloweDaneError(tekst, kod="rejestr_vat.dokument_wewnetrzny")
 
 
-def _suma_ewidencji_roku(
+def _klucz_nazwy(nazwa: str) -> str:
+    """Ta sama osoba przy innym zapisie nazwy: wielkość liter i odstępy nie dzielą limitu."""
+    return " ".join(nazwa.split()).casefold()
+
+
+def _prezenty_ewidencji_roku(
     conn: sqlite3.Connection, odbiorca: str, rok: int
-) -> Decimal:
-    """Suma wartości prezentów wpisanych w ewidencji tej osoby w roku. Sumuje się
-    w Pythonie, bo kwoty są w TEXT, a SQLite sumuje je jako zmiennoprzecinkowe."""
+) -> list[tuple[str, Decimal]]:
+    """Prezenty w ewidencji tej osoby w roku, bez anulowanych: (numer WEW, wartość). Nazwy porównuje
+    Python przez `_klucz_nazwy`, bo SQL porównuje napisy dokładnie. Kwoty są w TEXT, więc sumuje je Python."""
     wiersze = conn.execute(
-        "SELECT wartosc FROM rejestr_vat_wewnetrzny "
-        "WHERE rodzaj = 'prezent' AND ewidencja = 1 AND nazwa_odbiorcy = ? AND okres LIKE ? "
-        "AND anulowany_powod IS NULL",
-        (odbiorca, f"{rok:04d}-%"),
+        "SELECT dowod_sprzedazy, nazwa_odbiorcy, wartosc FROM rejestr_vat_wewnetrzny "
+        "WHERE rodzaj = 'prezent' AND ewidencja = 1 AND okres LIKE ? AND anulowany_powod IS NULL "
+        "ORDER BY dowod_sprzedazy",
+        (f"{rok:04d}-%",),
     ).fetchall()
-    return sum((Decimal(w[0]) for w in wiersze), Decimal("0"))
+    klucz = _klucz_nazwy(odbiorca)
+    return [
+        (dowod, Decimal(wartosc))
+        for dowod, nazwa, wartosc in wiersze
+        if _klucz_nazwy(nazwa) == klucz
+    ]
 
 
 def _powod_prezentu(
@@ -120,11 +130,22 @@ def _powod_prezentu(
     """Powód wyłączenia prezentu z art. 7 ust. 2 albo `None`, gdy prezent podlega VAT."""
     if ewidencja:
         limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA, dzien)
-        razem = _suma_ewidencji_roku(conn, odbiorca, dzien.year) + wartosc
+        wczesniej = _prezenty_ewidencji_roku(conn, odbiorca, dzien.year)
+        razem = sum((w for _, w in wczesniej), Decimal("0")) + wartosc
         if razem <= limit:
             return (
                 f"Prezent w ewidencji, łącznie {razem} zł w roku, nie więcej niż {limit} zł "
                 "bez podatku (art. 7 ust. 4 pkt 1 ustawy o VAT): nie podlega art. 7 ust. 2."
+            )
+        if wczesniej:
+            # Przekroczenie wyłącza z art. 7 ust. 4 pkt 1 wszystkie prezenty tej osoby, także wcześniejsze, które
+            # już są w rejestrze bez VAT. Program ich nie koryguje w zamkniętych okresach, więc odmawia i je wskazuje.
+            wypisane = ", ".join(f"{dowod} ({w} zł)" for dowod, w in wczesniej)
+            raise _odmowa(
+                f"Prezenty dla tej osoby w roku razem dadzą {razem} zł, ponad {limit} zł bez podatku. "
+                "Wtedy art. 7 ust. 4 pkt 1 ustawy o VAT nie wyłącza z opodatkowania żadnego z nich, a wcześniejsze "
+                f"zostały zapisane bez VAT: {wypisane}. Program ich nie koryguje: rozlicz je w okresach, w których "
+                "je wydano, a ten prezent wpisz jako przekazanie z tą samą wartością i prawem do odliczenia."
             )
         return None
     limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY, dzien)
