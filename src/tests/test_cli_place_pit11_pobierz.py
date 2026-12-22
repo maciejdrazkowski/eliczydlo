@@ -8,6 +8,7 @@ Dane fikcyjne: PESEL pracownika z testów listy płac, PESEL-e z poprawną sumą
 from __future__ import annotations
 
 import hashlib
+import io
 from datetime import date
 from pathlib import Path
 
@@ -64,14 +65,15 @@ def _wystaw_pit11(tmp_path: Path, plik: Path) -> tuple[bytes, str]:
     return wynik.sciezka.read_bytes(), wynik.sha256
 
 
-def test_cli_pit11_pobierz_kopiuje_bajty_wystawionej_informacji(tmp_path: Path, capsys) -> None:
+def test_cli_pit11_pobierz_kopiuje_bajty_wystawionej_informacji(tmp_path: Path, capsys, monkeypatch) -> None:
     plik = _config(tmp_path)
     bajty, sha = _wystaw_pit11(tmp_path, plik)
     cel = tmp_path / "kopia" / "PIT-11.xml"
     cel.parent.mkdir()
+    monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_PRACOWNIK + "\n"))
 
     kod = main(
-        ["--config", str(plik), "place", "pit11-pobierz", "--rok", "2026", "--osoba", PESEL_PRACOWNIK, "--do", str(cel)]
+        ["--config", str(plik), "place", "pit11-pobierz", "--rok", "2026", "--do", str(cel)]
     )
 
     wyjscie = capsys.readouterr().out
@@ -81,13 +83,14 @@ def test_cli_pit11_pobierz_kopiuje_bajty_wystawionej_informacji(tmp_path: Path, 
     assert hashlib.sha256(cel.read_bytes()).hexdigest() == sha
 
 
-def test_cli_pit11_pobierz_odmawia_osoby_spoza_kartoteki(tmp_path: Path, capsys) -> None:
+def test_cli_pit11_pobierz_odmawia_osoby_spoza_kartoteki(tmp_path: Path, capsys, monkeypatch) -> None:
     plik = _config(tmp_path)
     _wystaw_pit11(tmp_path, plik)
     cel = tmp_path / "PIT-11.xml"
+    monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_SPOZA_KARTOTEKI + "\n"))
 
     kod = main(
-        ["--config", str(plik), "place", "pit11-pobierz", "--rok", "2026", "--osoba", PESEL_SPOZA_KARTOTEKI, "--do", str(cel)]
+        ["--config", str(plik), "place", "pit11-pobierz", "--rok", "2026", "--do", str(cel)]
     )
 
     assert kod == 1

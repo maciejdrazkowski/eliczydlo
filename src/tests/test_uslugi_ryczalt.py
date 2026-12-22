@@ -1229,6 +1229,7 @@ def test_wpis_punktu_4_sprzed_migracji_blokuje_liczenie_do_ustalenia_cechy(baza)
         korygowany_id=None,
         podmiot_powiazany=False,
         najem_prywatny=None,
+        dane_kontrahenta=uslugi_ryczalt.DaneKontrahenta(None, None, None, None),
     )
     with pytest.raises(PodatkiError) as blad:
         uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")

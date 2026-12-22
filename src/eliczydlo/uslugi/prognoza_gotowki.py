@@ -539,9 +539,11 @@ def _wplaty_miesiaca(
         okno_terminu = _okno_terminu(termin, na_dzien)
         if okno_terminu in ("po terminie", "dalej"):
             continue
-        if pozycja.status == "oplacone":
-            continue
         kwota_nalezna = pozycja.kwota
+        # Zobowiązanie 0,00 zł dostaje status „oplacone” (`_status_zobowiazania`), ale nie ma czego
+        # wpłacić: zostaje na liście z kwotą 0,00 zł. Pomijane są tylko opłacone zobowiązania dodatnie.
+        if pozycja.status == "oplacone" and (kwota_nalezna or Decimal("0")) > 0:
+            continue
         pozostalo = (
             max(kwota_nalezna - (pozycja.zaplacono or Decimal("0")), Decimal("0"))
             if kwota_nalezna is not None

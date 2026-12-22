@@ -91,6 +91,7 @@ def test_zmiana_przypadku_i_data_wchodza_do_bazy_dziennika_i_terminu(conn, konte
         faktura_id=faktura,
         offline_przypadek="niedostepnosc",
         zakonczono=date(2026, 8, 27),
+        poczatek=date(2026, 8, 24),
         dzisiaj=DZISIAJ,
     )
 
@@ -287,3 +288,69 @@ def test_odmowa_gdy_polecenie_niczego_nie_zmienia(conn, kontekst):
             kontekst=kontekst, faktura_id=faktura, dzisiaj=DZISIAJ
         )
     assert odmowa.value.kod == "ksef.przypadek_offline"
+
+
+def test_niedostepnosc_bez_poczatku_odmawia_i_nie_zmienia_terminu(conn, kontekst):
+    """R164#1. Faktura offline24 z 24.08.2026 (poniedziałek) dostaje 'niedostepnosc' z zakończeniem 27.08.
+    Bez daty początku program nie wie, czy faktura powstała w okresie niedostępności (art. 106nh ust. 1),
+    i odmawia. Liczby: termin offline24 = wtorek 25.08.2026, bez zmian po odmowie. Przed poprawką zapis
+    przechodził i termin wychodził 28.08."""
+    faktura = _dodaj_fakture_offline(
+        conn, numer="FV/2026/1", data_wystawienia="2026-08-24"
+    )
+    with pytest.raises(KsefError, match="--poczatek") as odmowa:
+        uslugi_ksef.zadeklaruj_przypadek_offline(
+            conn,
+            kontekst=kontekst,
+            faktura_id=faktura,
+            offline_przypadek="niedostepnosc",
+            zakonczono=date(2026, 8, 27),
+            dzisiaj=DZISIAJ,
+        )
+    assert odmowa.value.kod == "ksef.przypadek_offline"
+    wiersz = _wiersz(conn, faktura)
+    assert wiersz["offline_przypadek"] is None
+    assert wiersz["offline_przypadek_zakonczono"] is None
+    assert uslugi_ksef.termin_dosylki_faktury(conn, faktura) == date(2026, 8, 25)
+
+
+def test_niedostepnosc_zaczeta_po_wystawieniu_odmawia(conn, kontekst):
+    """R164#1. Początek niedostępności 25.08.2026 jest po wystawieniu 24.08.2026: faktura nie powstała
+    w okresie niedostępności, więc nie wolno jej przejść na 'niedostepnosc'. Art. 106nha przenosi
+    tylko na awarię i komunikat. Liczby: termin offline24 pozostaje wtorek 25.08.2026."""
+    faktura = _dodaj_fakture_offline(
+        conn, numer="FV/2026/1", data_wystawienia="2026-08-24"
+    )
+    with pytest.raises(KsefError, match="okresie niedostępności") as odmowa:
+        uslugi_ksef.zadeklaruj_przypadek_offline(
+            conn,
+            kontekst=kontekst,
+            faktura_id=faktura,
+            offline_przypadek="niedostepnosc",
+            zakonczono=date(2026, 8, 27),
+            poczatek=date(2026, 8, 25),
+            dzisiaj=DZISIAJ,
+        )
+    assert odmowa.value.kod == "ksef.przypadek_offline"
+    assert _wiersz(conn, faktura)["offline_przypadek"] is None
+    assert uslugi_ksef.termin_dosylki_faktury(conn, faktura) == date(2026, 8, 25)
+
+
+def test_poczatek_niedostepnosci_tylko_przy_niedostepnosci(conn, kontekst):
+    """R164#1. `--poczatek` z przypadkiem 'awaria' nie ma sensu (art. 106nh dotyczy niedostępności), więc
+    odmowa, bez zapisu."""
+    faktura = _dodaj_fakture_offline(
+        conn, numer="FV/2026/1", data_wystawienia="2026-08-24"
+    )
+    with pytest.raises(KsefError, match="wyłącznie") as odmowa:
+        uslugi_ksef.zadeklaruj_przypadek_offline(
+            conn,
+            kontekst=kontekst,
+            faktura_id=faktura,
+            offline_przypadek="awaria",
+            zakonczono=date(2026, 8, 27),
+            poczatek=date(2026, 8, 24),
+            dzisiaj=DZISIAJ,
+        )
+    assert odmowa.value.kod == "ksef.przypadek_offline"
+    assert _wiersz(conn, faktura)["offline_przypadek"] is None

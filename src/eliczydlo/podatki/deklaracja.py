@@ -50,6 +50,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.core.kwoty import formatuj_kwote
 
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import obliczenia, rejestr_regul, straty, stawki, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import zaliczki_sposob
@@ -57,13 +58,16 @@ from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 
 #: Składka zdrowotna liczona przez ten moduł jest składką NALEŻNĄ za dany
-#: miesiąc. Program nie ma żadnego źródła danych o faktycznych wpłatach do
-#: ZUS — nie pobiera salda z PUE i nie prowadzi ewidencji przelewów.
+#: miesiąc, ale odliczenie składek społecznych od dochodu idzie z ewidencji
+#: wpłat (`podatki wplata`), nie z kwoty należnej. Program nie pobiera salda
+#: z PUE, więc wpłatę trzeba wpisać ręcznie.
 #:
-#: To ma znaczenie w pieniądzach: od podstawy zaliczki na PIT-36L odlicza
-#: się WYŁĄCZNIE składkę faktycznie zapłaconą (art. 30c ust. 2 ustawy o
-#: PIT). Jeżeli składka nie została zapłacona, a dochód jest dodatni,
-#: odliczenie z tego wydruku jest zawyżone, a zaliczka do wpłaty zaniżona.
+#: To ma znaczenie w pieniądzach: od podstawy zaliczki na PIT-36L i od
+#: podstawy składki zdrowotnej odlicza się WYŁĄCZNIE składkę faktycznie
+#: zapłaconą (art. 30c ust. 2 ustawy o PIT; art. 81 ust. 2c pkt 2 i 4 ustawy
+#: o świadczeniach). Jeżeli składka nie została zapłacona, a dochód jest
+#: dodatni, odliczenie z tego wydruku jest zawyżone, a zaliczka i składka
+#: zaniżone.
 #:
 #: Napis jest wspólny dla wydruku miesięcznego i dla ekranu Podatki
 #: (`uslugi.podatki.DaneZaliczki.zastrzezenie_skladka_zdrowotna`), żeby
@@ -104,6 +108,9 @@ class WynikMiesiaca:
     przychod_narastajaco: Decimal
     koszty_narastajaco: Decimal
     dochod_narastajaco: Decimal
+    #: Dochód narastająco PO odliczeniu straty z lat ubiegłych za ten rok: podstawa zaliczki i próg
+    #: skali (art. 27 ust. 1 ustawy o PIT, art. 9 ust. 3). Mniejszy od `dochod_narastajaco`, gdy strata jest odliczona.
+    dochod_po_stracie_narastajaco: Decimal
     #: Suma składek NALEŻNYCH od `miesiac_startowy` do `miesiac`, nie
     #: suma wpłat — patrz ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA.
     skladka_zdrowotna_narastajaco: Decimal
@@ -158,6 +165,10 @@ class WynikMiesiaca:
     skladki_reczne: bool = False
     #: Wakacje składkowe za `miesiac` (art. 17a): składki z budżetu, odliczenie z działalności to zero.
     skladki_wakacje: bool = False
+    #: Wpłata zaliczki PIT za `miesiac` wg art. 44 ust. 15 ustawy o PIT: należne narastająco minus
+    #: zapłacone za okresy do poprzedniego miesiąca, gdy ta różnica przekracza 1000 zł. Zaległość
+    #: z poprzednich miesięcy jest osobno w `zaleglosc_zaliczek`. Należność `zaliczka_biezaca` zostaje.
+    zaliczka_do_zaplaty: Decimal = Decimal("0")
 
     @property
     def zaliczki_nalezne_narastajaco(self) -> Decimal:
@@ -271,11 +282,12 @@ def dochod_podstawy_skladki(
     `skladka_za_miesiac_wg_profilu`) i DRA.
 
     Dochód jest narastający od początku roku kalendarzowego albo od rozpoczęcia działalności,
-    jeżeli przypada później. Pkt 3 to różnica przychodów i kosztów od początku okresu, pkt 2 i 4
-    odejmują składki społeczne z kartoteki za każdy miesiąc okresu, a pkt 4 odejmuje dochody
-    ustalone za miesiące poprzedzające. Miesiąc, którego wynik wychodzi ujemny, wnosi do sumy
-    dochodów 0: strata nie jest odejmowana drugi raz, bo już siedzi w sumie narastającej.
-    Przed rozpoczęciem działalności wynik to 0."""
+    jeżeli przypada później. Pkt 3 to różnica przychodów i kosztów od początku okresu. Pkt 2 i 4
+    odejmują składki społeczne OPŁACONE, a nie należne za miesiąc: w każdym miesiącu odejmuje się
+    przyrost wpłat zapisanych do jego końca (`odliczenie_zaplacone_do_miesiaca`), więc składka
+    nieopłacona nie zmniejsza podstawy. Pkt 4 odejmuje dochody ustalone za miesiące poprzedzające.
+    Miesiąc, którego wynik wychodzi ujemny, wnosi do sumy dochodów 0: strata nie jest odejmowana
+    drugi raz, bo już siedzi w sumie narastającej. Przed rozpoczęciem działalności wynik to 0."""
     poczatek = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     start = start_w_roku_docelowym(f"{poczatek.year:04d}-{poczatek.month:02d}", miesiac)
     if start > miesiac:
@@ -283,9 +295,17 @@ def dochod_podstawy_skladki(
     narastajaco = Decimal("0")
     suma_dochodow = Decimal("0")
     dochod = Decimal("0")
+    zaplacone_poprzednio = Decimal("0")
     for m in _zakres_miesiecy(start, miesiac):
         wylaczony_przychod, wylaczony_koszt = sumy_wylaczone_ze_skladki(conn, m)
-        skladki = podatki_skladki_spoleczne.odliczenie_miesiaca(conn, m).odliczenie_pit
+        # Odmowa za pierwszy niepełny miesiąc bez ręcznej kwoty zostaje, jak była: sprawdza ją
+        # `odliczenie_miesiaca`. Odejmowana kwota to już wpłaty, nie składka należna.
+        podatki_skladki_spoleczne.odliczenie_miesiaca(conn, m)
+        zaplacone = podatki_skladki_spoleczne.odliczenie_zaplacone_do_miesiaca(
+            conn, rok=int(m[:4]), do_miesiaca=m
+        )
+        skladki = zaplacone - zaplacone_poprzednio
+        zaplacone_poprzednio = zaplacone
         narastajaco += obliczenia.dochod(
             _suma_przychodu_miesiaca(conn, m) - wylaczony_przychod,
             _suma_kosztow_miesiaca(conn, m) - wylaczony_koszt,
@@ -541,19 +561,38 @@ def odliczenie_skladki_6j(modul, skladka_zaplacona_narastajaco: Decimal) -> Deci
     )
 
 
-def _przychod_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
-    """Przychód z KPIR za cały rok, wejście progu małego podatnika (art. 5a pkt 20 ustawy o PIT)."""
+def _przychod_kpir_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
     return sum(
         (_suma_przychodu_miesiaca(conn, f"{rok:04d}-{m:02d}") for m in range(1, 13)),
         Decimal("0"),
     )
 
 
-def dochod_po_stracie(dochod_narastajaco: Decimal, odliczenie_roku: Decimal) -> Decimal:
-    """Dochód narastająco po odliczeniu straty z lat ubiegłych za rok (art. 9 ust. 3 i art. 26 ust. 1 ustawy o PIT).
-    Odliczenie nie wyprowadza podstawy poniżej zera, a rok z przekroczeniem dochodu odmawia zeznanie roczne.
-    Od tej kwoty liczy się zaliczka skali i próg skali (art. 27 ust. 1), więc silnik i kontrola biorą ją stąd."""
-    return dochod_narastajaco - min(odliczenie_roku, max(dochod_narastajaco, Decimal("0")))
+def _przychod_roku_do_progu(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Przychód roku `rok` wchodzący do limitu małego podatnika PIT (art. 5a pkt 20 ustawy o PIT):
+    wartość sprzedaży wraz z należnym podatkiem VAT. Podatnik zwolniony z VAT ma ją w KPiR (bez VAT).
+    Podatnik czynny w VAT ma sprzedaż brutto w rejestrze sprzedaży i raportach kasy; KPiR jest w tym
+    przypadku netto. Brutto z rejestru jest dokładne, gdy rejestr obejmuje cały rok, a gdy go brakuje,
+    netto z KPiR daje dolną granicę, więc bierze się większą z tych dwóch kwot. Brak jakichkolwiek
+    danych za `rok` to odmowa: program nie zgaduje progu."""
+    dane_za_rok = conn.execute(
+        "SELECT 1 FROM kpir_wpis WHERE rok = ? "
+        "UNION ALL SELECT 1 FROM zamkniecie_roku WHERE rok = ? "
+        "UNION ALL SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres LIKE ? "
+        "UNION ALL SELECT 1 FROM rejestr_vat_raport_kasy WHERE okres LIKE ? LIMIT 1",
+        (rok, rok, f"{rok:04d}-%", f"{rok:04d}-%"),
+    ).fetchone()
+    if dane_za_rok is None:
+        raise PodatkiError(
+            f"Program nie ma przychodu za {rok} r. (brak KPiR, zamknięcia roku i rejestru VAT za ten rok), "
+            "więc nie zna limitu małego podatnika na bieżący rok. CO ZROBIĆ: wpisz księgę za "
+            f"{rok} r. albo zamknij ten rok w programie.",
+            kod="podatki.przychod_roku_nieznany",
+        )
+    profil = podatki_profil.obowiazujacy(conn, date(rok, 12, 31))
+    if profil.status_vat == "zwolniony":
+        return _przychod_kpir_roku(conn, rok)
+    return max(podatki_maly.obrot_sprzedazy_vat_roku(conn, rok), _przychod_kpir_roku(conn, rok))
 
 
 def wylicz_narastajaco(
@@ -708,11 +747,18 @@ def wylicz_narastajaco(
     # Brak roku przy sposobie innym niż miesięczny odrzuca się wyżej, więc warunek poniżej
     # tylko zawęża typ `rok_startu` do `int`.
     if sposob == zaliczki_sposob.SPOSOB_KWARTALNE and rok_startu is not None:
+        # Limit czyta przychód roku poprzedniego tylko poza pierwszym rokiem działalności: tam
+        # `kwartalne_dopuszczone` przepuszcza bez niego, więc brak danych za rok przed startem nie jest odmową.
+        przychod_poprzedni = (
+            Decimal("0")
+            if rok_startu == rok_efektywny
+            else _przychod_roku_do_progu(conn, rok_efektywny - 1)
+        )
         zaliczki_sposob.kwartalne_dopuszczone(
             conn,
             rok=rok_efektywny,
             rok_startu=rok_startu,
-            przychod_roku_poprzedniego=_przychod_roku(conn, rok_efektywny - 1),
+            przychod_roku_poprzedniego=przychod_poprzedni,
         )
     roczna_uproszczona = Decimal("0")
     if sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE and rok_startu is not None:
@@ -820,7 +866,10 @@ def wylicz_narastajaco(
             forma=forma,
         )
 
-        dochod_do_zaliczki = dochod_po_stracie(dochod_narastajaco, odliczenie_roku)
+        # Nie więcej niż dochód narastająco do tego miesiąca: odliczenie nie wyprowadza
+        # podstawy poniżej zera, a rok z przekroczeniem dochodu odmawia zeznanie roczne.
+        odliczenie_narastajaco = min(odliczenie_roku, max(dochod_narastajaco, Decimal("0")))
+        dochod_do_zaliczki = dochod_narastajaco - odliczenie_narastajaco
         # Wzór zaliczki zależy od formy: liniowy odlicza składkę
         # zdrowotną zapłaconą w granicach rocznego limitu (art. 30c ust. 2
         # ustawy o PIT), skala nie odlicza jej wcale (Polski Ład, od 2022)
@@ -882,6 +931,17 @@ def wylicz_narastajaco(
             # następnego, więc w chwili liczenia jeszcze nie są zaległe.
             # Pierwszy miesiąc działalności nie ma poprzednika — zaległość
             # jest wtedy z definicji zerowa, a nie „cała należna".
+            # Zapłacone zaliczki za okresy do poprzedniego miesiąca (art. 44 ust. 15 ustawy o PIT).
+            wplacone_zaliczki_poprzednie = (
+                Decimal("0")
+                if miesiac_poprzedni is None
+                else wplaty.suma_zaplacona_za_okresy_do(
+                    conn,
+                    rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+                    rok=rok_efektywny,
+                    do_miesiaca=miesiac_poprzedni,
+                )
+            )
             if miesiac_poprzedni is None:
                 zaleglosc_skladki = Decimal("0")
                 zaleglosc_zaliczek = Decimal("0")
@@ -896,16 +956,35 @@ def wylicz_narastajaco(
                     ),
                     Decimal("0"),
                 )
-                zaleglosc_zaliczek = max(
-                    suma_naleznych_poprzednich
-                    - wplaty.suma_zaplacona_za_okresy_do(
-                        conn,
-                        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
-                        rok=rok_efektywny,
-                        do_miesiaca=miesiac_poprzedni,
-                    ),
-                    Decimal("0"),
+                # Zaległość to niewpłacona reszta poprzednich miesięcy, ale tylko gdy sama przekracza próg
+                # (art. 44 ust. 15). Reszta do progu włącznie nie jest zaległością: wejdzie we wpłatę
+                # tego miesiąca, gdy narastająco przekroczy próg.
+                niewplacone_poprzednie = max(
+                    suma_naleznych_poprzednich - wplacone_zaliczki_poprzednie, Decimal("0")
                 )
+                zaleglosc_zaliczek = (
+                    niewplacone_poprzednie
+                    if obliczenia.podlega_wplacie_zaliczki(niewplacone_poprzednie)
+                    else Decimal("0")
+                )
+
+            # Wpłata za `miesiac` (art. 44 ust. 15): należne narastająco minus zapłacone za okresy do
+            # poprzedniego miesiąca, gdy ta różnica przekracza próg. Zaległość jest już osobno, więc
+            # się ją odejmuje, żeby nie wpisać jej dwa razy. Zaliczka kwartalna płatna tylko po kwartale.
+            do_wplaty_narastajaco = zaliczka_narastajaco_calk - wplacone_zaliczki_poprzednie
+            platna_w_miesiacu = (
+                not zawieszony
+                and not (
+                    sposob == zaliczki_sposob.SPOSOB_KWARTALNE
+                    and not zaliczki_sposob.koniec_kwartalu(miesiac)
+                )
+                and obliczenia.podlega_wplacie_zaliczki(do_wplaty_narastajaco)
+            )
+            zaliczka_do_zaplaty = (
+                max(do_wplaty_narastajaco - zaleglosc_zaliczek, Decimal("0"))
+                if platna_w_miesiacu
+                else Decimal("0")
+            )
 
             wynik_docelowy = WynikMiesiaca(
                 miesiac=miesiac,
@@ -916,9 +995,11 @@ def wylicz_narastajaco(
                 przychod_narastajaco=przychod_narastajaco,
                 koszty_narastajaco=koszty_narastajaco,
                 dochod_narastajaco=dochod_narastajaco,
+                dochod_po_stracie_narastajaco=dochod_do_zaliczki,
                 skladka_zdrowotna_narastajaco=skladka_narastajaco,
                 zaliczka_narastajaco=zaliczka_narastajaco_calk,
                 zaliczka_biezaca=zaliczka_biezaca,
+                zaliczka_do_zaplaty=zaliczka_do_zaplaty,
                 zaliczki_nalezne_wczesniej=suma_naleznych_poprzednich,
                 skladka_zdrowotna_zaplacona_narastajaco=skladka_zaplacona_narastajaco,
                 zaliczki_zaplacone_narastajaco=wplaty.suma_zaplacona_za_okresy_do(
@@ -1114,7 +1195,7 @@ wypełnienia deklaracji.
 | Zaliczka narastająco ({modul.PIT_LINIOWY_STAWKA * 100}%, zaokrąglona do pełnych zł) | {w.zaliczka_narastajaco} zł |
 | Zaliczka należna za poprzednie miesiące | {w.zaliczki_nalezne_wczesniej} zł |
 | Zaliczki ZAPŁACONE za okresy do {w.miesiac} (ewidencja wpłat) | {w.zaliczki_zaplacone_narastajaco} zł |
-| **Zaliczka do zapłaty za {w.miesiac}** | **{w.zaliczka_biezaca} zł** |
+| **Zaliczka do zapłaty za {w.miesiac}** | **{w.zaliczka_do_zaplaty} zł** |
 
 Wpłata: przelew na **mikrorachunek podatkowy** (generowany na
 podatki.gov.pl z NIP {nip_firmy}) — **bez żadnej deklaracji** (PIT-5/PIT-5L

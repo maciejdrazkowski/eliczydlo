@@ -16,6 +16,7 @@ from decimal import Decimal
 import pytest
 from lxml import etree
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -170,6 +171,7 @@ def _zakup_wiersze(xml: bytes) -> list[dict[str, str | None]]:
 
 
 def _jpk(conn, cfg, okres: str) -> bytes:
+    _zapisz_nadwyzke_otwarcia_testu(conn, okres, Decimal("0"))
     return v7m.generuj(conn, cfg, okres, data_wytworzenia=datetime(2027, 5, 25, 8, 0, 0)).xml_bytes
 
 
@@ -537,7 +539,7 @@ def test_zaplata_przez_nie_czynnego_nabywce_idzie_bez_odliczenia(cfg, tmp_path, 
     assert zaplata.ma_prawo_odliczenia is False
     assert "art. 88 ust. 4" in zaplata.powod
     assert zaplata.zwrot_w_kpir == Decimal("700.00")
-    assert conn.execute("SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup").fetchone() == ("brak", None)
+    assert tuple(conn.execute("SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup").fetchone()) == ("brak", None)
 
 
 def test_wystaw_bez_wyboru_zwiazku_z_dostawa_odmawia(cfg, conn):

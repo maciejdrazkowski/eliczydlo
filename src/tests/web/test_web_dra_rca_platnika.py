@@ -571,7 +571,8 @@ def test_zasilek_zus_kwota_zasilku_bezrobotnego_z_formularza(klient, csrf_sesji,
     assert "bez kwoty zasiłku dla bezrobotnych" in tekst_strony(odp)
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
 
-    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN_2, kwota_zasilku_bezrobotnego="350,00", **wspolne)
+    # Poprawka idzie tym samym tokenem: odmowa przed zapisem go zwolniła, więc wykonuje się od razu.
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/zasilek", kwota_zasilku_bezrobotnego="350,00", **wspolne)
     assert odp.status_code == 200, odp.text
     assert "Dopisano zasiłek ZUS nr 1 za należności 2026-11." in tekst_strony(odp)
     assert wiersze(

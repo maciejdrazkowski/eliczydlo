@@ -24,6 +24,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.jpk import v7m as jpk_v7m
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
@@ -99,6 +100,7 @@ def _wstaw_deklaracje(conn: sqlite3.Connection, tmp_path: Path, okres: str) -> P
     """Deklaracja powstaje tak jak w programie: `jpk.v7m.generuj` na pustych rejestrach.
     Wysyłka porównuje plik z bieżącymi danymi (C119#1), więc podstawiony przykład MF
     odmawiałby zgodności; walidację wobec schemy zapewnia generator."""
+    _zapisz_nadwyzke_otwarcia_testu(conn, okres, Decimal("0"))
     jpk_v7m.generuj(conn, _cfg(tmp_path), okres)
     wiersz = conn.execute(
         "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
@@ -509,21 +511,23 @@ def test_udana_wysylka_zamyka_probe(tmp_path, conn, kontekst):
     assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is None
 
 
-def test_ponowna_wysylka_tego_samego_pliku_na_tym_srodowisku_odmawia(tmp_path, conn, kontekst):
-    """Plik przyjęty przez bramkę `test` nie idzie na nią drugi raz: druga wysyłka to druga deklaracja za ten
-    sam okres w urzędzie (C098#8). Odmowa stoi przed wierszem próby, więc próby ani wiersza złożenia nie przybywa.
-    Przed poprawką druga wysyłka poszła do bramki (atrapa przyjęłaby ją), a drugi wiersz próby powstał."""
+def test_ponowna_wysylka_tego_samego_pliku_na_prod_odmawia_przed_bramka(tmp_path, conn, kontekst):
+    """Plik przyjęty przez bramkę produkcyjną nie idzie na nią drugi raz: druga wysyłka to druga deklaracja za
+    ten sam okres w urzędzie (C098#8). Odmowa stoi przed wierszem próby i przed siecią, więc próby ani wiersza
+    złożenia nie przybywa. Na prod odmawia straż UPO (`jpk.upo_istnieje`), bo wiersz pierwszej wysyłki ma ścieżkę UPO.
+    Bramka testowa tego nie odmawia: nie składa deklaracji i numeruje UPO (test_druga_i_trzecia_wysylka_testowa...)."""
     cfg = _cfg(tmp_path)
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>PIERWSZE</UPO>"))) as client:
+        uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst)
 
-    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
-        uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
         with pytest.raises(VatJpkError) as blad:
             uslugi_jpk.wyslij_v7m_i_zapisz(
-                cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
+                cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
             )
 
-    assert blad.value.kod == "jpk.plik_juz_wyslany"
+    assert blad.value.kod == "jpk.upo_istnieje"
     assert len(_proby(conn)) == 1
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 1
 
@@ -1108,6 +1112,7 @@ def test_sprzedaz_dopisana_po_generowaniu_odmawia_przed_proba(tmp_path, conn, ko
     )
     _ksieguj_sprzedaz(conn, f1, data=date(2026, 8, 5), netto="1000.00")
     rv.zasilanie_sprzedaz(conn, f1)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
     jpk_v7m.generuj(conn, cfg, "2026-08")
     f2 = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/2", data="2026-08-06", pozycje=(("23", "2000.00", "460.00"),)

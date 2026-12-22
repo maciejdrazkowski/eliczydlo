@@ -16,6 +16,7 @@ import pytest
 
 from lxml import etree
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -401,6 +402,7 @@ def test_jpk_korekta_z_sama_nadwyzka_naliczonego_przechodzi_bez_uzasadnienia(jdg
     """Złożony plik miał P_51 = 0, korekta też, a nadwyżka 15 000 zł przechodzi dalej: nadpłaty nie ma."""
     cfg, conn = jdg
     _jpk_z_nadplata(conn, monkeypatch, "0", nadwyzka=Decimal("15000"))
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO)
     assert wynik.sciezka_xml.exists()
     assert _wiersze_uzasadnien(conn) == []
@@ -410,6 +412,7 @@ def test_jpk_korekta_przy_nieznanej_kwocie_zlozonego_pliku_wymaga_uzasadnienia(j
     cfg, conn = jdg
     _jpk_z_nadplata(conn, monkeypatch, None)
     with pytest.raises(PodatkiError, match="nie zna kwoty") as blad:
+        _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
         v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO)
     assert blad.value.kod == "podatki.korekta_bez_uzasadnienia"
 
@@ -418,6 +421,7 @@ def test_jpk_korekta_powyzej_progu_bez_uzasadnienia_odmowa(jdg, monkeypatch):
     cfg, conn = jdg
     _jpk_z_nadplata(conn, monkeypatch, "10001")
     with pytest.raises(PodatkiError, match="art. 81 § 2b") as blad:
+        _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
         v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO)
     assert blad.value.kod == "podatki.korekta_bez_uzasadnienia"
     assert conn.execute("SELECT COUNT(*) FROM uzasadnienie_korekty").fetchone()[0] == 0
@@ -427,6 +431,7 @@ def test_jpk_korekta_powyzej_progu_bez_uzasadnienia_odmowa(jdg, monkeypatch):
 def test_jpk_korekta_z_uzasadnieniem_pisze_plik_i_zapisuje_wiersz(jdg, monkeypatch):
     cfg, conn = jdg
     _jpk_z_nadplata(conn, monkeypatch, "10001")
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(
         conn,
         cfg,

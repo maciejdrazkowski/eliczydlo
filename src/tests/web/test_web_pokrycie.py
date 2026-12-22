@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import ast
 import functools
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -51,20 +52,13 @@ PREFIKS_POLECEN = "eliczydlo.klienci.polecenia."
 KOLEJKA_ZLEC = "eliczydlo.uslugi.kolejka.zlec"
 KATALOG_TESTOW = Path(__file__).parent
 
-# Napisy, z których ciało testu musi coś zawierać: dowód skutku
-#: czyta bazę, dziennik, kolejkę albo plik eksportu (testy mogą delegować
-#: do pomocników o takich nazwach). Test tylko na kod odpowiedzi nie
-#: zawiera żadnego z nich.
-ZNACZNIKI_SKUTKU = (
-    "SELECT",
-    "conn.execute",
-    "dziennik",
-    "kolejka",
-    "eksport",
-    "read_bytes",
-    "read_text",
-    "wiersz",
-)
+# Dowód skutku to odczyt bazy, dziennika, kolejki albo pliku w asercji testu.
+#: Liczą się nazwy wołanych funkcji i metod (np. `conn.execute`, `_wiersz_w_bazie`,
+#: `path.read_bytes()`), napisy SELECT w kodzie oraz fikstury dające dostęp do
+#: bazy albo katalogu danych. Nie liczą się nazwa testu, docstring ani adresy
+#: URL, bo one nic nie sprawdzają.
+ZNACZNIKI_SKUTKU = ("execute", "wiersz", "dziennik", "kolejk", "eksport", "read_bytes", "read_text", "exists", "glob")
+ZMIENNE_SKUTKU = ("conn", "baza", "db", "tmp_path", "ustawienia", "podmiot")
 
 
 # --- wyliczanie funkcji adaptera wpiętych w trasy -----------------------------
@@ -140,10 +134,10 @@ def funkcje_wpiete_w_trasy() -> set[str]:
 # Wynik zależy tylko od plików w repo, a test parametryzowany woła obie funkcje
 # ponad sto razy; ponowny skan AST przy każdym parametrze trwał kilkanaście minut.
 @functools.cache
-def pokrycie_mutacji() -> dict[str, list[tuple[str, str]]]:
-    """funkcja adaptera → [(plik::test, tekst ciała testu)] z dekoratorów
+def pokrycie_mutacji() -> dict[str, list[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]]]:
+    """funkcja adaptera → [(plik::test, węzeł funkcji testowej)] z dekoratorów
     `@pokrywa_mutacje` w `tests/web/test_*.py`."""
-    wynik: dict[str, list[tuple[str, str]]] = {}
+    wynik: dict[str, list[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]]] = {}
     for plik in sorted(KATALOG_TESTOW.glob("test_*.py")):
         tekst = plik.read_text(encoding="utf-8")
         for node in ast.walk(ast.parse(tekst)):
@@ -156,13 +150,61 @@ def pokrycie_mutacji() -> dict[str, list[tuple[str, str]]]:
                 nazwa = cel.attr if isinstance(cel, ast.Attribute) else getattr(cel, "id", "")
                 if nazwa != "pokrywa_mutacje":
                     continue
-                cialo = ast.get_source_segment(tekst, node) or ""
                 for arg in dekorator.args:
                     assert isinstance(arg, ast.Constant) and isinstance(arg.value, str), (
                         f"{plik.name}::{node.name}: @pokrywa_mutacje przyjmuje napisy-nazwy funkcji"
                     )
-                    wynik.setdefault(arg.value, []).append((f"{plik.name}::{node.name}", cialo))
+                    wynik.setdefault(arg.value, []).append((f"{plik.name}::{node.name}", node))
     return wynik
+
+
+# --- dowód skutku w tekście testu ----------------------------------------
+
+
+def _czyta_skutek(wyrazenie: ast.AST) -> bool:
+    """Wyrażenie czyta bazę, dziennik, kolejkę albo plik: woła funkcję o nazwie
+    z ZNACZNIKI_SKUTKU, ma napis SELECT albo dotyka fikstury z ZMIENNE_SKUTKU."""
+    for wezel in ast.walk(wyrazenie):
+        if isinstance(wezel, ast.Call):
+            cel = wezel.func
+            nazwa = cel.attr if isinstance(cel, ast.Attribute) else getattr(cel, "id", "")
+            if any(znacznik in nazwa for znacznik in ZNACZNIKI_SKUTKU):
+                return True
+        if isinstance(wezel, ast.Name) and wezel.id.startswith(ZMIENNE_SKUTKU):
+            return True
+        if isinstance(wezel, ast.Constant) and isinstance(wezel.value, str):
+            if wezel.value.lstrip().upper().startswith("SELECT"):
+                return True
+    return False
+
+
+def _nazwy(wyrazenie: ast.AST) -> set[str]:
+    return {wezel.id for wezel in ast.walk(wyrazenie) if isinstance(wezel, ast.Name)}
+
+
+def _dowodzi_skutku(funkcja: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Test dowodzi skutku, gdy jego asercja sprawdza wynik odczytu bazy, dziennika,
+    kolejki albo pliku. Zmienna przypisana z takiego odczytu (także przez kolejne
+    przypisania) liczy się jak odczyt. Sam kod odpowiedzi HTTP i tekst strony
+    nie są dowodem, bo nie pokazują, co zapisano."""
+    skutkowe: set[str] = set()
+    zmieniono = True
+    while zmieniono:
+        zmieniono = False
+        for wezel in ast.walk(funkcja):
+            if not isinstance(wezel, (ast.Assign, ast.AnnAssign)) or wezel.value is None:
+                continue
+            cele = wezel.targets if isinstance(wezel, ast.Assign) else [wezel.target]
+            if _czyta_skutek(wezel.value) or _nazwy(wezel.value) & skutkowe:
+                nowe = set().union(*(_nazwy(cel) for cel in cele)) - skutkowe
+                if nowe:
+                    skutkowe |= nowe
+                    zmieniono = True
+    return any(
+        _czyta_skutek(wezel.test) or bool(_nazwy(wezel.test) & skutkowe)
+        for wezel in ast.walk(funkcja)
+        if isinstance(wezel, ast.Assert)
+    )
 
 
 MUTUJACE = sorted(funkcje_mutujace_adaptera())
@@ -250,10 +292,41 @@ def test_testy_pokrycia_wskazuja_znane_funkcje():
 
 
 def test_testy_pokrycia_sprawdzaja_skutek():
-    """Test zagląda do bazy, dziennika, kolejki albo pliku eksportu
-    (a nie tylko do kodu odpowiedzi)."""
+    """Test zagląda do bazy, dziennika, kolejki albo pliku (a nie tylko do kodu
+    odpowiedzi). Kryterium: `_dowodzi_skutku` na węźle testu z AST."""
     for funkcja, testy in pokrycie_mutacji().items():
-        for nazwa, cialo in testy:
-            assert any(znacznik in cialo for znacznik in ZNACZNIKI_SKUTKU), (
-                f"{nazwa} (@pokrywa_mutacje({funkcja!r})) nie sprawdza skutku: żaden z {ZNACZNIKI_SKUTKU}"
+        for nazwa, wezel in testy:
+            assert _dowodzi_skutku(wezel), (
+                f"{nazwa} (@pokrywa_mutacje({funkcja!r})) nie sprawdza skutku: asercja nie czyta "
+                "bazy, dziennika, kolejki ani pliku"
             )
+
+
+def _funkcja_z_zrodla(zrodlo: str) -> ast.FunctionDef:
+    wezel = ast.parse(textwrap.dedent(zrodlo)).body[0]
+    assert isinstance(wezel, ast.FunctionDef)
+    return wezel
+
+
+def test_dowod_skutku_odrzuca_test_tylko_na_kod_odpowiedzi():
+    """Nazwa z „eksport” i „kolejka”, docstring z „dziennik” i adres URL nie są
+    dowodem: asercja sprawdza tylko status."""
+    funkcja = _funkcja_z_zrodla('''
+        def test_eksport_kolejka_200(klient):
+            """Wiersz w dzienniku, plik w eksporcie."""
+            odp = klient.post("/eksport/kolejka/wiersz")
+            assert odp.status_code == 200
+    ''')
+    assert not _dowodzi_skutku(funkcja)
+
+
+def test_dowod_skutku_widzi_odczyt_bazy_w_asercji_i_przez_zmienna():
+    funkcja = _funkcja_z_zrodla('''
+        def test_zapis(klient, baza_ksiegowa):
+            odp = klient.post("/zapis")
+            assert odp.status_code == 200
+            (zadanie,) = wiersze(baza_ksiegowa, "SELECT parametry FROM kolejka_zadan")
+            parametry = zadanie[0]
+            assert parametry == "x"
+    ''')
+    assert _dowodzi_skutku(funkcja)

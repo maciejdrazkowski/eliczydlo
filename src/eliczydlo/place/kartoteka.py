@@ -25,7 +25,6 @@ from fractions import Fraction
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.place import obliczenia
-from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.ubezpieczenie import maskuj_pesel
 from eliczydlo.zus.kedu import pesel_ma_poprawna_cyfre_kontrolna
@@ -588,12 +587,12 @@ def czy_platnik_skladek(conn: sqlite3.Connection, okres: str) -> bool:
 
     True, gdy umowa z kodem tytułu nachodzi na miesiąc. Nieodpłatne powołanie
     (bez kodu) nie liczy się. Właściciel JDG też się nie liczy: jego tytuł
-    żyje w `okres_ubezpieczenia`, nie tutaj."""
+    żyje w `okres_ubezpieczenia`, nie tutaj.
+
+    Zawieszenie działalności w całym miesiącu nie wpływa na tę odpowiedź: zdejmuje obowiązek
+    właściciela (art. 36a ust. 3 ustawy o systemie ubezpieczeń), a osoby z umową z kodem tytułu
+    dalej są zgłaszane przez płatnika."""
     pierwszy, ostatni = granice_miesiaca(okres)
-    # Zawieszona działalność nie ma płatnika: w miesiącu zawieszenia w całości
-    # DRA za ten miesiąc nie idzie (art. 36a ust. 3 ustawy o systemie ubezpieczeń).
-    if podatki_profil.zawieszony_caly_okres(conn, pierwszy, ostatni):
-        return False
     wiersz = conn.execute(
         "SELECT 1 FROM umowa_placowa WHERE kod_tytulu IS NOT NULL "
         "AND obowiazuje_od <= ? AND COALESCE(obowiazuje_do, ?) >= ? LIMIT 1",
@@ -855,6 +854,19 @@ def _ubezpieczeni_roku(
     return ubezpieczonych, miesiace
 
 
+def _miesiace_wlasciciela_roku(conn: sqlite3.Connection, rok: int) -> frozenset[int]:
+    """Miesiące roku, w których właściciel JDG ma okres ubezpieczenia (`okres_ubezpieczenia`)."""
+    okresy = conn.execute("SELECT obowiazuje_od, obowiazuje_do FROM okres_ubezpieczenia").fetchall()
+    return frozenset(
+        m
+        for m in range(1, 13)
+        if any(
+            str(od)[:7] <= f"{rok:04d}-{m:02d}" and (do is None or str(do)[:7] >= f"{rok:04d}-{m:02d}")
+            for od, do in okresy
+        )
+    )
+
+
 def liczba_ubezpieczonych_do_stopy(
     conn: sqlite3.Connection, dzien: date, *, dolicz_wlasciciela: bool
 ) -> Fraction:
@@ -872,14 +884,7 @@ def liczba_ubezpieczonych_do_stopy(
     if dolicz_wlasciciela:
         okresy = conn.execute("SELECT obowiazuje_od, obowiazuje_do FROM okres_ubezpieczenia").fetchall()
         poczatki += [date.fromisoformat(str(od)) for od, _ in okresy]
-        miesiace_wlasciciela = frozenset(
-            m
-            for m in range(1, 13)
-            if any(
-                str(od)[:7] <= f"{rok:04d}-{m:02d}" and (do is None or str(do)[:7] >= f"{rok:04d}-{m:02d}")
-                for od, do in okresy
-            )
-        )
+        miesiace_wlasciciela = _miesiace_wlasciciela_roku(conn, rok)
     suma, miesiace = _ubezpieczeni_roku(zgloszone, rok, miesiace_wlasciciela)
     if miesiace:
         return Fraction(suma, miesiace) + wlasciciel
@@ -889,7 +894,9 @@ def liczba_ubezpieczonych_do_stopy(
     return Fraction(liczba_zgloszonych_do_wypadkowego(conn, pierwszy, ostatni) + wlasciciel)
 
 
-def lata_z_informacja_iwa(conn: sqlite3.Connection, dzisiaj: date) -> tuple[int, ...]:
+def lata_z_informacja_iwa(
+    conn: sqlite3.Connection, dzisiaj: date, *, dolicz_wlasciciela: bool
+) -> tuple[int, ...]:
     """Lata, za które płatnik przekazuje informację ZUS-IWA (art. 31 ust. 6 ustawy o
     ubezpieczeniach wypadkowych), czyli te, w których średnia liczba ubezpieczonych podlegających
     wypadkowemu wynosi co najmniej 10 (art. 28 ust. 2 i 3).
@@ -898,13 +905,18 @@ def lata_z_informacja_iwa(conn: sqlite3.Connection, dzisiaj: date) -> tuple[int,
     przez liczbę tych miesięcy. Zgłoszenie to umowa z kodem tytułu, a ubezpieczony podlega
     wypadkowemu, gdy jego umowa niesie składkę wypadkową. Nieprzerwanego zgłoszenia od 1 stycznia
     do 31 grudnia (art. 31 ust. 7) kartoteka nie pokazuje, więc program tego nie sprawdza.
-    Rok bieżący liczy się ze stanu na dzisiaj."""
+    Rok bieżący liczy się ze stanu na dzisiaj.
+
+    `dolicz_wlasciciela` (JDG) dodaje właściciela w każdym miesiącu, w którym ma okres ubezpieczenia:
+    jest jedną z osób w średniej, a nie ma go w umowach."""
     zgloszone = [u for u in lista_umow(conn) if u.kod_tytulu is not None]
     if not zgloszone:
         return ()
     wynik: list[int] = []
     for rok in range(min(u.obowiazuje_od.year for u in zgloszone), dzisiaj.year + 1):
-        ubezpieczonych, miesiace = _ubezpieczeni_roku(zgloszone, rok)
+        miesiace_wlasciciela = _miesiace_wlasciciela_roku(conn, rok) if dolicz_wlasciciela else frozenset()
+        ubezpieczonych, miesiace = _ubezpieczeni_roku(zgloszone, rok, miesiace_wlasciciela)
+        ubezpieczonych += len(miesiace_wlasciciela)
         # Próg z art. 28 ust. 2 ustawy wypadkowej: płatnik zgłaszający co najmniej tylu ubezpieczonych ma stopę ustalaną
         # przez ZUS i przekazuje informację ZUS-IWA (art. 31 ust. 6).
         prog = int(rejestr_regul.wartosc(rejestr_regul.WYPADKOWA_PROG_IWA_UBEZPIECZONYCH, date(rok, 1, 1)))
@@ -1081,10 +1093,63 @@ def wstaw_znacznik(
     return wymagany_lastrowid(kursor)
 
 
+def pobierz_znacznik(conn: sqlite3.Connection, znacznik_id: int) -> ZnacznikNiepelnosprawnosci | None:
+    w = conn.execute(
+        "SELECT z.id, z.ubezpieczony_id, p.imie, p.nazwisko, z.stopien, z.od, z.do, z.podstawa "
+        "FROM znacznik_niepelnosprawnosci AS z "
+        "JOIN ubezpieczony AS p ON p.id = z.ubezpieczony_id "
+        "WHERE z.id = ?",
+        (znacznik_id,),
+    ).fetchone()
+    return None if w is None else _z_wiersza_znacznika(w)
+
+
+def ustaw_koniec_znacznika(conn: sqlite3.Connection, znacznik_id: int, do: date) -> None:
+    """Zapisuje ostatni dzień okna. Nakładanie na inny znacznik pilnuje wyzwalacz UPDATE z migracji 0237."""
+    conn.execute(
+        "UPDATE znacznik_niepelnosprawnosci SET do = ? WHERE id = ?",
+        (do.isoformat(), znacznik_id),
+    )
+
+
+def usun_znacznik(conn: sqlite3.Connection, znacznik_id: int) -> None:
+    conn.execute("DELETE FROM znacznik_niepelnosprawnosci WHERE id = ?", (znacznik_id,))
+
+
 def zfss_dobrowolny(conn: sqlite3.Connection) -> bool:
     """Czy pracodawca wybrał Fundusz na wniosek, mimo że nie ma obowiązku. Brak wiersza to „nie”."""
     wiersz = conn.execute("SELECT dobrowolny FROM zfss_fundusz WHERE id = 1").fetchone()
     return wiersz is not None and int(wiersz[0]) == 1
+
+
+def niepelnosprawni_ze_stopniem_w_okresie(conn: sqlite3.Connection, pierwszy: date, ostatni: date) -> int:
+    """Ile osób ze znacznikiem w stopniu znacznym albo umiarkowanym przypada na jakikolwiek dzień okresu."""
+    return int(
+        conn.execute(
+            "SELECT COUNT(DISTINCT ubezpieczony_id) FROM znacznik_niepelnosprawnosci "
+            "WHERE stopien IN ('znaczny', 'umiarkowany') AND od <= ? AND (do IS NULL OR do >= ?)",
+            (ostatni.isoformat(), pierwszy.isoformat()),
+        ).fetchone()[0]
+    )
+
+
+def fep_w_roku(conn: sqlite3.Connection, rok: int) -> int:
+    """Ile osób ma znacznik FEP (prace w szczególnych warunkach), którego okres przecina `rok`, i ma umowę o pracę
+    nakładającą się na tę część wspólną roku i okresu FEP. Były pracownik ze znacznikiem bez końca nie wchodzi do liczby:
+    jego odpis na ZFŚS nie zależy od FEP (art. 5 ust. 3 ustawy o ZFŚS)."""
+    pierwszy_roku = date(rok, 1, 1)
+    ostatni_roku = date(rok, 12, 31)
+    wiersze = conn.execute(
+        "SELECT ubezpieczony_id, od_dnia, do_dnia FROM ubezpieczony_fep WHERE od_dnia <= ? AND (do_dnia IS NULL OR do_dnia >= ?)",
+        (ostatni_roku.isoformat(), pierwszy_roku.isoformat()),
+    ).fetchall()
+    liczba = 0
+    for ubezpieczony_id, od_dnia, do_dnia in wiersze:
+        pierwszy = max(pierwszy_roku, date.fromisoformat(od_dnia))
+        ostatni = ostatni_roku if do_dnia is None else min(ostatni_roku, date.fromisoformat(do_dnia))
+        if any(u.ubezpieczony_id == ubezpieczony_id for u in umowy_o_prace_w_okresie(conn, pierwszy, ostatni)):
+            liczba += 1
+    return liczba
 
 
 def ustaw_zfss_dobrowolny(conn: sqlite3.Connection, wlaczony: bool) -> None:

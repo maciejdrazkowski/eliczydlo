@@ -2,10 +2,11 @@
 
 Umowa z kartoteki płacowej daje osobę, kod tytułu i datę powstania obowiązku; plik przechodzi
 `kedu_5_7.xsd` sprawdzony tu niezależnie od generatora. Termin 7 dni liczy się ręcznie z art. 36 ust. 4
-ustawy o systemie ubezpieczeń społecznych i nie przesuwa się na dzień roboczy:
+ustawy o systemie ubezpieczeń społecznych; koniec przypadający na sobotę albo dzień wolny przechodzi na
+następny dzień roboczy (art. 57 § 4 KPA przez art. 123 u.s.u.s.):
 
 * umowa od 4.01.2027 (poniedziałek): 4.01 + 7 dni = 11.01.2027 (poniedziałek);
-* umowa od 2.01.2027 (sobota): 2.01 + 7 dni = 9.01.2027, sobota, bez przesunięcia na poniedziałek.
+* umowa od 2.01.2027 (sobota): 2.01 + 7 dni = 9.01.2027, sobota, przesunięta na poniedziałek 11.01.2027.
 
 Kod tytułu z umowy: 011000 (01 10 00, pracownik). Osoba: PESEL testowy 90010100009 (ur. 1.01.1990).
 """
@@ -128,14 +129,14 @@ def test_umowa_bez_nazwiska_rodowego_odmawia_z_nazwa_pola_i_bez_pliku(tmp_path, 
     assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
 
 
-def test_umowa_od_2_stycznia_termin_9_stycznia_w_sobote_bez_przesuniecia(tmp_path, conn, kontekst):
+def test_umowa_od_2_stycznia_termin_9_stycznia_w_sobote_przesuwa_sie_na_11_stycznia(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     assert date(2027, 1, 2).weekday() == 5 and date(2027, 1, 9).weekday() == 5
 
     _umowa_id, wynik = _zgloszenie_z_umowy(cfg, conn, kontekst, "2027-01-02", dzis=date(2027, 1, 2))
 
     assert wynik.data == date(2027, 1, 2)
-    assert wynik.termin == date(2027, 1, 9) and wynik.termin.weekday() == 5
+    assert wynik.termin == date(2027, 1, 11) and wynik.termin.weekday() == 0 and not wynik.po_terminie
     _zxsd_ok(cfg, wynik.sciezka)
 
 
@@ -310,10 +311,10 @@ def _zlecenie_w_zbiegu(cfg, conn, kontekst) -> int:
     return umowa_id
 
 
-def _zlecenie_z_chorobowym(cfg, conn, kontekst) -> int:
+def _zlecenie_z_chorobowym(cfg, conn, kontekst, od: str = "2027-01-04") -> int:
     umowa_id = uslugi_place.zapisz_umowe_placowa(
         cfg, conn, kontekst=kontekst, imie="Anna", nazwisko="Testowa", pesel=PESEL_PRACOWNIK,
-        rodzaj="umowa_zlecenia", obowiazuje_od_tekst="2027-01-04", obowiazuje_do_tekst=None,
+        rodzaj="umowa_zlecenia", obowiazuje_od_tekst=od, obowiazuje_do_tekst=None,
         wynagradzany=True, kod_tytulu="041100", kup="procent20", pit2=False, ppk="nie_uczestniczy",
         dobrowolne_chorobowe=True, wymiar_etatu=None,
     )
@@ -526,3 +527,21 @@ def test_zza_umowy_o_prace_odmawia_wskazaniem_zua(tmp_path, conn, kontekst):
 
     assert blad.value.kod == "zus.zgloszenie_dane"
     assert not any(cfg.sciezka("eksport").glob("ZZA-*"))
+
+
+def test_zlecenie_z_chorobowym_od_17_grudnia_termin_przesuniety_za_swieta(tmp_path, conn, kontekst):
+    """Zleceniobiorca z dobrowolnym chorobowym od 17.12.2026. Siódmy dzień to 24.12 (czwartek, Wigilia wolna od 2025 r.),
+    potem 25.12 (piątek, święto), 26.12 (sobota i święto), 27.12 (niedziela): termin to poniedziałek 28.12.2026.
+    ZUA z 28.12 jest w terminie, więc VIII p6 to dzień powstania obowiązku 17.12, a nie dzień złożenia (art. 14 ust. 1a).
+    Przed poprawką termin wypadał 24.12, zgłoszenie 28.12 uchodziło za spóźnione, a p6 dostawało 28.12."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_chorobowym(cfg, conn, kontekst, od="2026-12-17")
+    wynik = uslugi_zus.zgloszenie_zus(
+        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2026, 12, 28), kontekst=kontekst,
+    )
+
+    assert wynik.termin == date(2026, 12, 28) and not wynik.po_terminie
+    _zxsd_ok(cfg, wynik.sciezka)
+    root = etree.fromstring(wynik.sciezka.read_bytes())
+    assert root.findtext("k:ZUSZUA/k:VIII/k:p5", namespaces=NS) == "true"
+    assert root.findtext("k:ZUSZUA/k:VIII/k:p6", namespaces=NS) == "2026-12-17"

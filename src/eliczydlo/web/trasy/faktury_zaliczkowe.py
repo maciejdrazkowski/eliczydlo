@@ -120,6 +120,9 @@ def wystaw(
     tp: str = Form(""),
     zalacznik_15: str = Form(""),
     usluga_budowlana: str = Form(""),
+    usluga_art19a_5pkt4: str = Form(""),
+    usluga_okresowa: str = Form(""),
+    potwierdzam_9a: str = Form(""),
 ) -> Response:
     """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Odmowa rodzaju i potwierdzenia
     wychodzi PRZED kolejką i nie zużywa tokenu. Brak pola zaliczki albo zła data sprzedaży odmawia
@@ -144,6 +147,8 @@ def wystaw(
             "nabywca_adres_l2": nabywca_adres_l2,
             "tryb_vat": tryb_vat,
             "usluga_budowlana": usluga_budowlana == "tak",
+            "usluga_art19a_5pkt4": usluga_art19a_5pkt4 == "tak",
+            "usluga_okresowa": usluga_okresowa == "tak",
         }
         pozycje = [
             {
@@ -163,6 +168,8 @@ def wystaw(
             "pola": pola,
             "pozycje": pozycje,
             "tp": tp == "tak",
+            # Potwierdzenie art. 9a z formularza; bez zaznaczenia usługa odmawia dla pracodawcy przed numerem.
+            "potwierdzono_9a": potwierdzam_9a == "tak",
         }
         if gtu.strip():
             parametry["gtu"] = gtu.strip()
@@ -177,8 +184,8 @@ def wystaw(
             parametry.update({nazwa: wartosc for nazwa, wartosc in pola_zaliczki.items() if wartosc})
         else:
             # Puste pole opcjonalne nie trafia do zadania: kolejka odrzuca pusty napis w polu `str?`.
-            # Brak zaliczek odmawia adapter. Termin płatności dotyczy tylko spółki (rozrachunek z odbiorcą):
-            # u JDG usługa go nie czyta, a u spółki sama odmawia bez terminu.
+            # Brak zaliczek odmawia adapter. Termin płatności idzie tylko z ROZ: spółka i ROZ z art. 19a
+            # odmawiają bez terminu same, a ROZ bez art. 19a wychodzi bez terminu w XML.
             pola_rozliczenia = {"zaliczki": zaliczki, "termin": termin.strip()}
             parametry.update({nazwa: wartosc for nazwa, wartosc in pola_rozliczenia.items() if wartosc.strip()})
         try:

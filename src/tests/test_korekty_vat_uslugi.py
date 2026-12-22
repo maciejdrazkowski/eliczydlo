@@ -34,6 +34,21 @@ def conn(tmp_path):
     polaczenie.close()
 
 
+def _wejscie_pojazdu(conn, **kwargs):
+    """Wpis pojazdu w testach. Proporcja art. 90 roku odliczenia liczy się z obrotu roku poprzedniego, więc gdy go
+    w bazie nie ma, dokłada się jedną fakturę sprzedaży opodatkowanej 100 000 zł netto (proporcja 100 %). Gdy obrót
+    roku poprzedniego test ustawił sam, nic nie dokłada."""
+    faktura = kwargs["faktura_zakupu_id"]
+    if conn.execute("SELECT 1 FROM faktura_zakupu WHERE id = ?", (faktura,)).fetchone() is not None:
+        rok = int(rv.okres_odliczenia_zakupu(conn, faktura)[:4])
+        if conn.execute("SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres LIKE ?", (f"{rok - 1}-%",)).fetchone() is None:
+            sprzedaz = _dodaj_fakture_sprzedazy(
+                conn, numer=f"PROP/{rok - 1}", pozycje=(("23", "100000.00", "23000.00"),), data=f"{rok - 1}-06-10"
+            )
+            rv.zasilanie_sprzedaz(conn, sprzedaz)
+    korekty_vat.wejscie_pojazdu(conn, **kwargs)
+
+
 def _zmien(
     conn,
     faktura,
@@ -450,7 +465,7 @@ def test_paliwo_230_zl_vat_bez_ewidencji_odlicza_115_zl(conn):
         conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
     )
 
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu="WA00001", rodzaj_wiersza="wydatek", udzial_procent=50,
@@ -476,7 +491,7 @@ def test_pelne_100_procent_bez_podstawy_odmowa(conn):
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04")
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        korekty_vat.wejscie_pojazdu(
+        _wejscie_pojazdu(
             conn,
             faktura_zakupu_id=faktura,
             numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
@@ -504,12 +519,12 @@ def test_pojazd_100_procent_z_konstrukcja_i_z_odprzedaza_odlicza_cale_230_zl(con
         conn, nr_ksef="9999999999-20270104-ABCDEF000022-A1", netto="1000.00", vat="230.00", data="2027-01-04",
         przyjecie_ksef="2027-01-04",
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn, faktura_zakupu_id=van, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100, ewidencja_przebiegu=False,
         przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
         konstrukcja_wyklucza_prywatne=True,
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn, faktura_zakupu_id=na_sprzedaz, numer_pojazdu="WA00002", rodzaj_wiersza="nabycie", udzial_procent=100,
         ewidencja_przebiegu=False,
         przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
@@ -602,7 +617,7 @@ def test_pojazd_w_rejestrze_ma_terminarz_vat26(conn):
     faktura = _dodaj_fakture_zakupu(
         conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
@@ -634,7 +649,7 @@ def test_dwie_faktury_tego_samego_pojazdu_daja_jeden_termin_vat26(conn):
         data="2027-02-10", przyjecie_ksef="2027-02-10",
     )
     for faktura, numer in ((paliwo_1, "WX12345"), (inny_pojazd, "WX99999"), (paliwo_2, " wx 12345 ")):
-        korekty_vat.wejscie_pojazdu(
+        _wejscie_pojazdu(
             conn, faktura_zakupu_id=faktura, numer_pojazdu=numer, rodzaj_wiersza="wydatek", udzial_procent=100,
             ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False,
             kontekst=kontekst_testowy(),
@@ -653,7 +668,7 @@ def test_pojazd_bez_numeru_to_odmowa_bez_wpisu(conn):
         conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
     )
     with pytest.raises(NieprawidloweDaneError) as blad:
-        korekty_vat.wejscie_pojazdu(
+        _wejscie_pojazdu(
             conn, faktura_zakupu_id=faktura, numer_pojazdu="  ", rodzaj_wiersza="nabycie", udzial_procent=50,
             ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False,
             kontekst=kontekst_testowy(),
@@ -678,19 +693,19 @@ def test_pojazd_bez_obowiazku_vat26_nie_ma_terminu(conn):
     z_przewozem_i_ewidencja = _dodaj_fakture_zakupu(
         conn, nr_ksef="9999999999-20270104-ABCDEF000004-A1", netto="4000.00", vat="920.00", data="2027-01-04"
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn, faktura_zakupu_id=z_polowa, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50, ewidencja_przebiegu=False,
         przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn, faktura_zakupu_id=z_przewozem, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100, ewidencja_przebiegu=False,
         przewoz_10_osob=True, srodek_trwaly=False, kontekst=kontekst_testowy(),
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn, faktura_zakupu_id=z_ewidencja, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100, ewidencja_przebiegu=True,
         przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn, faktura_zakupu_id=z_przewozem_i_ewidencja, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100, ewidencja_przebiegu=True,
         przewoz_10_osob=True, srodek_trwaly=False, kontekst=kontekst_testowy(),
     )
@@ -960,7 +975,7 @@ def test_pojazd_zmiana_na_pelne_daje_jedna_korekte_90b_w_miesiacu_zmiany(conn):
     faktura = _dodaj_fakture_zakupu(
         conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
@@ -982,7 +997,7 @@ def test_pojazd_zmiana_na_pelne_bez_podstawy_to_odmowa_bez_wpisu(conn):
     faktura = _dodaj_fakture_zakupu(
         conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
@@ -1007,7 +1022,7 @@ def test_pojazd_zmiana_na_pelne_z_ewidencja_ma_termin_vat26_do_konca_miesiaca_zm
     faktura = _dodaj_fakture_zakupu(
         conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
@@ -1031,7 +1046,7 @@ def test_pojazd_zmiana_na_pelne_z_konstrukcja_daje_k44_bez_terminu_vat26(conn):
     faktura = _dodaj_fakture_zakupu(
         conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
@@ -1060,7 +1075,7 @@ def test_pojazd_w_walucie_obcej_koryguje_vat_w_zlotych_nie_w_eur(conn):
         (faktura,),
     )
     conn.commit()
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
@@ -1082,7 +1097,7 @@ def test_pojazd_do_15000_zl_zmieniony_w_12_miesiacach_daje_korekte_90b_ust6(conn
     faktura = _dodaj_fakture_zakupu(
         conn, netto="10000.00", vat="2300.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
@@ -1103,7 +1118,7 @@ def test_pojazd_do_15000_zl_zmieniony_po_12_miesiacach_nie_ma_korekty(conn):
     faktura = _dodaj_fakture_zakupu(
         conn, netto="10000.00", vat="2300.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
@@ -1126,7 +1141,7 @@ def test_pojazd_zmiana_z_pelnego_na_pol_na_pol_daje_k44_z_art_90b(conn):
     faktura = _dodaj_fakture_zakupu(
         conn, netto="100000.00", vat="23000.00", data="2026-01-20", przyjecie_ksef="2026-01-20"
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
@@ -1147,7 +1162,7 @@ def test_pojazd_zmiana_na_inna_proporcje_niz_50_procent_to_odmowa(conn):
     faktura = _dodaj_fakture_zakupu(
         conn, netto="100000.00", vat="23000.00", data="2026-01-20", przyjecie_ksef="2026-01-20"
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
@@ -1962,7 +1977,7 @@ def test_wydatek_na_pojazd_nie_ma_korekty_90b_przy_zmianie(conn):
     faktura = _dodaj_fakture_zakupu(
         conn, netto="1000.00", vat="230.00", data="2026-05-04", przyjecie_ksef="2026-05-04"
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu="WA00001", rodzaj_wiersza="wydatek", udzial_procent=50,
@@ -1987,7 +2002,7 @@ def test_pojazd_bez_rodzaju_to_odmowa_bez_wpisu(conn):
         conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
     )
     with pytest.raises(NieprawidloweDaneError) as blad:
-        korekty_vat.wejscie_pojazdu(
+        _wejscie_pojazdu(
             conn,
             faktura_zakupu_id=faktura,
             numer_pojazdu="WA00001", rodzaj_wiersza="", udzial_procent=50,
@@ -2017,7 +2032,7 @@ def test_pojazd_powyzej_15000_granica_60_miesiecy_od_nabycia(conn, data_zmiany, 
     faktura = _dodaj_fakture_zakupu(
         conn, netto="100000.00", vat="23000.00", data="2021-01-20", przyjecie_ksef="2021-01-20"
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
@@ -2039,7 +2054,7 @@ def test_pojazd_do_15000_zl_zmieniony_w_12_miesiacu_nie_ma_korekty(conn):
     faktura = _dodaj_fakture_zakupu(
         conn, netto="10000.00", vat="2300.00", data="2021-01-20", przyjecie_ksef="2021-01-20"
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
@@ -2055,8 +2070,70 @@ def test_pojazd_do_15000_zl_zmieniony_w_12_miesiacu_nie_ma_korekty(conn):
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
 
 
+def _sprzedaz_2026_proporcja_60(conn):
+    # Rok 2026: 60 000 zł netto z prawem (K_19, VAT 13 800 zł) i 40 000 zł zwolnione (K_10): proporcja roku 60 %.
+    faktura_op = _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "60000.00", "13800.00"),), data="2026-06-10")
+    rv.zasilanie_sprzedaz(conn, faktura_op)
+    faktura_zw = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", pozycje=(("zw", "40000.00", "0.00"),), data="2026-07-10"
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_zw)
+
+
+def test_pojazd_100_proc_odlicza_proporcje_roku_art90(conn):
+    # Zakup w 2027, VAT 230 zł, pojazd 100 % z ewidencją, proporcja roku 2026 = 60 %: odliczone 230 × 0,6 = 138 zł.
+    # Bez proporcji program wpisywał 230 zł, czyli pełne odliczenie.
+    oznacz_profil_vat(conn)
+    _sprzedaz_2026_proporcja_60(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-03-10", przyjecie_ksef="2027-03-10")
+    _wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
+        ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+
+    prawo, proporcja, k_43 = conn.execute(
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchone()
+    assert prawo == "czesciowe"
+    assert Decimal(proporcja) == Decimal("0.6")
+    assert Decimal(k_43) == Decimal("138.00")
+
+
+def test_pojazd_bez_obrotu_roku_poprzedniego_to_odmowa_bez_proporcji(conn):
+    # Obrót 2026 nie istnieje: proporcja art. 90 dla 2027 jest szacunkowa (ust. 8), a program jej nie zgaduje.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-03-10", przyjecie_ksef="2027-03-10")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.wejscie_pojazdu(
+            conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
+            ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+        )
+
+    assert blad.value.kod == "korekty.proporcja_brak"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+
+
+def test_pojazd_z_proporcja_60_nie_zmienia_sie_na_pelne(conn):
+    # Wpis 100 % z ewidencją przy proporcji 60 % odlicza 138 zł. Zmiana na pełne liczyłaby K_44 z 1 zamiast z 0,6,
+    # a program proporcji roku zmiany dla pojazdu nie liczy, więc odmawia.
+    oznacz_profil_vat(conn)
+    _sprzedaz_2026_proporcja_60(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-03-10", przyjecie_ksef="2027-03-10")
+    _wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
+        ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2027, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+
+    assert blad.value.kod == "korekty.pojazd_proporcja_zmiana"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+
 def _wejscie_nabycia(conn, faktura, *, udzial, ewidencja=False, przewoz=False):
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=udzial,
@@ -2307,7 +2384,7 @@ def test_jpk_v7k_wczesniejsza_wysylka_skraca_termin_vat26(conn):
     faktura = _dodaj_fakture_zakupu(
         conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
     )
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
         ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
     )

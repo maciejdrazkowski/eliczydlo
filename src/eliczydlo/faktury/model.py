@@ -231,6 +231,8 @@ class PodgladZaliczki:
     vat: Decimal
     brutto: Decimal
     mpp_obowiazkowy_opis: str
+    #: Treść ostrzeżenia art. 9a dla nabywcy z listy pracodawców; `None`, gdy go nie ma. Okno pyta o zgodę przed zleceniem.
+    ostrzezenie_9a: str | None
 
 
 def podsumuj_pozycje(
@@ -630,6 +632,24 @@ class DaneKorekty:
             )
 
 
+def sprawdz_tryb_stawek(tryb_vat: str, stawki: list[str]) -> None:
+    """Tryb VAT a stawki pozycji: zwolnienie z art. 113 niesie wyłącznie `zw`, a tryb `vat` nie niesie `zw`.
+    Regułę wołają faktura (`DaneFaktury`) i szablon cykliczny, więc szablon nie przyjmie tego, czego faktura
+    by nie wystawiła."""
+    if tryb_vat == "zwolniony_113":
+        zle = [s for s in stawki if s != "zw"]
+        if zle:
+            raise ValueError(
+                "Faktura w trybie 'zwolniony_113' (art. 113 ustawy o VAT) — "
+                f"wszystkie pozycje muszą mieć stawkę 'zw', znaleziono: {zle}"
+            )
+    elif tryb_vat == "vat" and "zw" in stawki:
+        raise ValueError(
+            "Faktura w trybie 'vat' nie może mieć pozycji ze stawką 'zw' — "
+            "użyj tryb_vat='zwolniony_113', jeśli sprzedaż jest zwolniona."
+        )
+
+
 @dataclass(frozen=True)
 class DaneFaktury:
     numer: str
@@ -742,6 +762,17 @@ class DaneFaktury:
             raise ValueError(
                 "Usługa budowlana i usługa z art. 19a ust. 5 pkt 4 to różne rodzaje: wybierz jeden znacznik."
             )
+        if self.zaliczka is not None and self.usluga_art19a_5pkt4:
+            raise ValueError(
+                "Faktura zaliczkowa nie obsługuje znacznika art. 19a ust. 5 pkt 4: zaliczka nie rodzi obowiązku "
+                "dla tych usług (art. 19a ust. 8 pkt 2), a ZAL nie ma terminu płatności, od którego program liczy "
+                "obowiązek przy wystawieniu faktury. Znacznik ustawia się na fakturze podstawowej albo ROZ."
+            )
+        if self.zaliczka is not None and self.usluga_okresowa:
+            raise ValueError(
+                "Faktura zaliczkowa nie obsługuje usługi rozliczanej w okresach (art. 14 ust. 1e PIT): zaliczka nie "
+                "jest przychodem w KPiR (art. 14 ust. 3 pkt 1). Znacznik ustawia się na fakturze rozliczeniowej ROZ."
+            )
         if self.usluga_art19a_5pkt4 and self.termin_platnosci is None:
             raise ValueError(
                 "Usługa z art. 19a ust. 5 pkt 4 wymaga terminu płatności: od niego zależy obowiązek VAT, "
@@ -819,20 +850,7 @@ class DaneFaktury:
             raise ValueError(
                 "Faktura korygująca musi mieć co najmniej jeden wiersz stanu przed korektą."
             )
-        if self.tryb_vat == "zwolniony_113":
-            zle = [p.stawka_vat for p in self.pozycje if p.stawka_vat != "zw"]
-            if zle:
-                raise ValueError(
-                    "Faktura w trybie 'zwolniony_113' (art. 113 ustawy o VAT) — "
-                    f"wszystkie pozycje muszą mieć stawkę 'zw', znaleziono: {zle}"
-                )
-        elif self.tryb_vat == "vat":
-            zle = [p.stawka_vat for p in self.pozycje if p.stawka_vat == "zw"]
-            if zle:
-                raise ValueError(
-                    "Faktura w trybie 'vat' nie może mieć pozycji ze stawką 'zw' — "
-                    "użyj tryb_vat='zwolniony_113', jeśli sprzedaż jest zwolniona."
-                )
+        sprawdz_tryb_stawek(self.tryb_vat, [p.stawka_vat for p in self.pozycje])
 
     def _pozycje_kor_roz(self) -> tuple[tuple["PozycjaFaktury", ...], tuple["PozycjaFaktury", ...]]:
         """KOR_ROZ: pozycje PO korekcie (bez wierszy stan_przed) i PRZED korektą (wiersze

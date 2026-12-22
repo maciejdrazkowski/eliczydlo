@@ -31,7 +31,7 @@ def test_konfiguracja_htmx_w_layoucie():
 
 
 def test_szablony_bez_skryptow_i_stylow_inline():
-    for plik in sorted(KATALOG_SZABLONOW.glob("*.html")):
+    for plik in sorted(KATALOG_SZABLONOW.rglob("*.html")):
         tekst = plik.read_bytes().decode("utf-8")
         for skrypt in re.findall(r"<script\b[^>]*>", tekst):
             assert "src=\"{{ statyka('" in skrypt, (plik.name, skrypt)
@@ -43,8 +43,8 @@ def test_szablony_bez_skryptow_i_stylow_inline():
 
 def test_pliki_tekstowe_strony_bez_crlf():
     for katalog in (KATALOG_STATYKOW, KATALOG_SZABLONOW):
-        for plik in katalog.iterdir():
-            if plik.suffix in {".html", ".js", ".css", ".md"}:
+        for plik in katalog.rglob("*"):
+            if plik.is_file() and plik.suffix in {".html", ".js", ".css", ".md"}:
                 assert b"\r" not in plik.read_bytes(), plik.name
 
 
