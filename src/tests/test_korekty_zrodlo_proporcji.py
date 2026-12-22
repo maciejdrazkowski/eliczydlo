@@ -816,7 +816,9 @@ def test_okno_zrodlo_cyfry_pasujace_do_id_i_do_numeru_odmawiaja_bez_zapisu(cfg, 
 def _samochod_srodek(
     conn, *, netto: str, vat: str, udzial_procent: int, ewidencja: bool = False, rok_oddania: int = 2026
 ) -> int:
-    """Samochód-środek z zakupu 2026 wpisany przez `wejscie_pojazdu` (wiersz `rejestr_vat_pojazd`) z danymi oddania."""
+    """Samochód-środek z zakupu 2026 wpisany przez `wejscie_pojazdu` (wiersz `rejestr_vat_pojazd`) z danymi oddania.
+    Pojazd nie przyjmuje danych przez `zapisz_dane_srodka` (odmawia, bo jego korektę liczy się z udziału), więc rok
+    oddania i rodzaj wpisuje się wprost do `rejestr_vat_srodek_korekty`, tak jak robi to zmiana przeznaczenia."""
     faktura = _dodaj_fakture_zakupu(
         conn, nr_ksef=_NR_KSEF_A, netto=netto, vat=vat, data="2026-06-04", przyjecie_ksef="2026-06-04"
     )
@@ -831,7 +833,15 @@ def _samochod_srodek(
         rodzaj_wiersza="nabycie",
         kontekst=kontekst_testowy(),
     )
-    _zapisz_dane(conn, faktura, rok=rok_oddania, nieruchomosc=False)
+    # Rodzaj (nieruchomość) wpisuje się tylko przy wartości powyżej 15 000 zł (art. 91 ust. 7b i 7c), poniżej progu zostaje NULL.
+    # Używane przypadki mają netto 10 000 zł (wartość poniżej progu) albo 50 000 zł (powyżej), więc próg liczy się z netto.
+    duzy = Decimal(netto) > Decimal("15000")
+    conn.execute(
+        "INSERT INTO rejestr_vat_srodek_korekty (faktura_zakupu_id, rok_oddania, miesiac_oddania, nieruchomosc) "
+        "VALUES (?, ?, NULL, ?)",
+        (faktura, rok_oddania, 0 if duzy else None),
+    )
+    conn.commit()
     return faktura
 
 
@@ -1116,3 +1126,62 @@ def test_srodek_bez_danych_bez_zmiany_proporcji_nie_daje_pozycji(conn):
 
     assert _k44_w_okresie(conn, "2027-01") == []
     assert list(korekty_vat.wyjasnienia_okresu(conn, "2027-01")) == []
+
+
+# --- brak danych środka: pozycja w każdym roku okresu, w którym różnica jest niezerowa (art. 91 ust. 1 i 2) ---
+
+
+def test_srodek_bez_danych_pozycja_wchodzi_w_roku_z_roznica_a_nie_w_pierwszym(conn):
+    # Środek 50 000 zł netto, VAT 11 500 zł, proporcja zakupu 60 %, bez danych oddania (rodzaj nieznany, okres nieznany).
+    # Proporcja 2026 = 60 %: różnica zero (nieodliczony 11 500 × 0,4 przy zakupie i przy roku), więc za 2026 nic nie wchodzi
+    # i 01.2027 jest bez pozycji. Proporcja 2027 = 80 %: nieodliczony przy zakupie 11 500 × 0,4 = 4 600 zł, przy roku
+    # 11 500 × 0,2 = 2 300 zł, różnica +2 300 zł. Ten rok ma pozycję w 01.2028 (za 2027), a nie w 01.2027.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_bez_danych(conn, netto="50000.00", vat="11500.00", proporcja="0.6")
+    _sprzedaz_proporcja(conn, 2026, 60)
+    _sprzedaz_proporcja(conn, 2027, 80)
+
+    assert _k44_w_okresie(conn, "2027-01") == []
+    assert list(korekty_vat.wyjasnienia_okresu(conn, "2027-01")) == []
+    wyjasnienia = list(korekty_vat.wyjasnienia_okresu(conn, "2028-01"))
+    assert [(w.rodzaj, w.faktura_id, w.kwota) for w in wyjasnienia] == [
+        ("podstawa_nieznana", faktura, Decimal("11500.00"))
+    ]
+    assert "Brak danych" in wyjasnienia[0].powod
+    assert list(korekty_vat.wyjasnienia_okresu(conn, "2028-02")) == []
+
+
+def test_srodek_bez_danych_uzupelnienie_zamyka_pozycje_i_liczy_k44(conn):
+    # Ten sam środek, co wyżej. Po uzupełnieniu danych (rok oddania 2026, nie nieruchomość, okres 5 lat) pozycja do
+    # wyjaśnień znika, a część roczna za 2027 to 2 300 / 5 = 460 zł w 01.2028.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_bez_danych(conn, netto="50000.00", vat="11500.00", proporcja="0.6")
+    _sprzedaz_proporcja(conn, 2026, 60)
+    _sprzedaz_proporcja(conn, 2027, 80)
+    assert list(korekty_vat.wyjasnienia_okresu(conn, "2028-01"))
+
+    _zapisz_dane(conn, faktura, rok=2026, nieruchomosc=False)
+
+    assert list(korekty_vat.wyjasnienia_okresu(conn, "2028-01")) == []
+    assert _k44_w_okresie(conn, "2028-01") == [Decimal("460.00")]
+
+
+def test_zbyty_srodek_bez_danych_po_roku_zbycia_nie_daje_pozycji(conn):
+    # Środek przyjęty do ewidencji 2026, bez rodzaju (nieruchomość nieznana), zbyty 15.03.2027 przyczyną `S`. Zbycie wymaga
+    # wpisu w ewidencji, więc rok oddania bierze się z niej, a rodzaj nie. Okres jest nieznany, więc bez zbycia pozycje szłyby
+    # do 2036 (za 2027 różnica +2 300 zł daje pozycję w 01.2028). Zbycie w 2027 kończy części roczne: korekta jednorazowa
+    # z art. 91 ust. 4 i 5 obejmuje pozostały okres (`_zbycia_srodkow_w_okresie`), więc w 01.2028 pozycji nie ma.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_bez_danych(conn, netto="50000.00", vat="11500.00", proporcja="0.6")
+    _sprzedaz_proporcja(conn, 2026, 60)
+    _sprzedaz_proporcja(conn, 2027, 80)
+    conn.execute(
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna, "
+        "faktura_zakupu_id, data_zbycia, przyczyna_zbycia) VALUES ('Maszyna', '491', '2026-06-04', '61500', '0.20', ?, "
+        "'2027-03-15', 'S')",
+        (faktura,),
+    )
+    conn.commit()
+
+    assert list(korekty_vat.wyjasnienia_okresu(conn, "2028-01")) == []
+    assert _k44_w_okresie(conn, "2028-01") == []

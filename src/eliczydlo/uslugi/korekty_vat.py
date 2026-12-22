@@ -1339,6 +1339,15 @@ def _lata_korekty(dane: DaneSrodkaKorekty) -> int:
         ) from blad
 
 
+def _okres_do_pozycji(dane: DaneSrodkaKorekty) -> int:
+    """Ile lat od roku oddania pozycja do wyjaśnień może wejść dla zmiany przeznaczenia albo braku danych. Z rodzajem
+    środka to okres z `_lata_korekty`, a mały środek (ust. 7c) mieści się w pierwszym roku, ale tego nie wiadomo bez
+    wartości, więc przy braku rodzaju przyjmuje się najdłuższy okres."""
+    if dane.nieruchomosc is None:
+        return _NAJDLUZSZY_OKRES_KOREKTY
+    return _lata_korekty(dane)
+
+
 def zmiana_przeznaczenia(
     conn: sqlite3.Connection,
     *,
@@ -3308,6 +3317,9 @@ _POWOD_BRAKU_DANYCH_SRODKA = (
     "Brak danych środka do korekty z proporcji: rok oddania i rodzaj (nieruchomość czy nie). Program ich nie "
     "zgaduje. Wpisz je poleceniem `korekty-vat dane-srodka`."
 )
+#: Najdłuższy okres korekty z proporcji (art. 91 ust. 2: 10 lat dla nieruchomości). Gdy rodzaju środka brak, okres nie jest
+#: znany, więc pozycje idą przez cały najdłuższy okres. Uzupełnienie danych zastępuje je wpisem z właściwym okresem.
+_NAJDLUZSZY_OKRES_KOREKTY = 10
 _POWOD_ZMIANY_PRZEZNACZENIA = (
     "Środek ze zmianą przeznaczenia: korekty z proporcji nie liczy się obok zmiany, bo obie dotyczą tego samego "
     "odliczenia i liczyłyby je dwa razy. Rozlicz ją ręcznie."
@@ -3335,7 +3347,7 @@ class _KorektaSrodkaZaRok:
     kwota: Decimal | None
     powod: str | None
     rodzaj: Literal[
-        "podstawa_nieznana", "udzial_nieznany", "zmiana_przeznaczenia", "proporcja_roku_nieznana"
+        "podstawa_nieznana", "udzial_nieznany", "zmiana_przeznaczenia", "proporcja_roku_nieznana", "srodek_nabycia"
     ] = "podstawa_nieznana"
 
 
@@ -3427,6 +3439,14 @@ def _udzial_srodka(conn: sqlite3.Connection, zakup: sqlite3.Row) -> Decimal | st
     return _udzial_wiersza(None, zakup["udzial_pojazdu"])
 
 
+def _po_sprzedazy(conn: sqlite3.Connection, faktura_zakupu_id: int, rok_korygowany: int) -> bool:
+    """Czy `rok_korygowany` przypada na rok sprzedaży środka albo później. Wtedy część roczna się nie należy: korekta
+    jednorazowa z art. 91 ust. 4 i 5 obejmuje cały pozostały okres (`_zbycia_srodkow_w_okresie`), więc pozycja
+    bez kwoty za ten rok byłaby drugim zgłoszeniem tego samego VAT."""
+    rok_sprzedazy = _rok_sprzedazy_srodka(conn, faktura_zakupu_id)
+    return rok_sprzedazy is not None and rok_korygowany >= rok_sprzedazy
+
+
 def _rok_sprzedazy_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int) -> int | None:
     """Rok, w którym sprzedano wszystkie środki z tej faktury (ewidencja: sprzedaż `S` albo wkład niepieniężny `N`, który
     też jest odpłatną dostawą), albo None. Likwidacja, kradzież, niedobór i darowizna nie są sprzedażą z art. 91 ust. 4."""
@@ -3457,18 +3477,30 @@ def _korekta_srodka_w_roku(
     except NieprawidloweDaneError as blad:
         if blad.kod != "korekty.brak_danych_srodka":
             raise
-        if rok != rok_zakupu + 1:
+        # Rodzaj środka nieznany, więc okres korekty nie jest znany: program nie wie, który rok to ostatni z art. 91 ust. 2.
+        # Pozycja wchodzi w pierwszy okres każdego roku od roku po zakupie do dziesiątego (najdłuższy okres, 10 lat),
+        # gdy różnica za rok poprzedni jest niezerowa albo nie da się jej policzyć. Uzupełnienie danych kończy pozycje.
+        if not rok_zakupu < rok <= rok_zakupu + _NAJDLUZSZY_OKRES_KOREKTY:
             return None
-        if not _moze_byc_niezerowa(lambda rok_roznicy: _roznica_proporcji_za_rok(conn, zakup, udzial, rok_roznicy), rok_zakupu):
+        if not _moze_byc_niezerowa(lambda rok_roznicy: _roznica_proporcji_za_rok(conn, zakup, udzial, rok_roznicy), rok - 1):
             return None
         return _KorektaSrodkaZaRok(faktura_zakupu_id, None, _POWOD_BRAKU_DANYCH_SRODKA)
     rok_y = dane.rok_oddania
     if conn.execute(
         "SELECT 1 FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
     ).fetchone() is not None:
-        if rok != rok_y + 1:
+        # Zmiana przeznaczenia nie zna kwoty K_44 tego środka, więc pozycja idzie w każdym roku okresu korekty, w którym
+        # różnica jest niezerowa albo nieznana. Mały środek (do progu 15 000 zł, ust. 7c) ma jeden rok, duży okres z rodzaju
+        # środka, a bez rodzaju najdłuższy (ust. 2).
+        maly = _wartosc_poczatkowa(conn, zakup) <= rejestr_regul.wartosc(
+            rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date(rok_y, 1, 1)
+        )
+        okres_pozycji = 1 if maly else _okres_do_pozycji(dane)
+        if not rok_y < rok <= rok_y + okres_pozycji:
             return None
-        if not _moze_byc_niezerowa(lambda rok_roznicy: _roznica_proporcji_za_rok(conn, zakup, udzial, rok_roznicy), rok_y):
+        if _po_sprzedazy(conn, faktura_zakupu_id, rok - 1):
+            return None
+        if not _moze_byc_niezerowa(lambda rok_roznicy: _roznica_proporcji_za_rok(conn, zakup, udzial, rok_roznicy), rok - 1):
             return None
         return _KorektaSrodkaZaRok(faktura_zakupu_id, None, _POWOD_ZMIANY_PRZEZNACZENIA, "zmiana_przeznaczenia")
     rok_korygowany = rok - 1
@@ -3486,7 +3518,17 @@ def _korekta_srodka_w_roku(
     try:
         lata = _lata_korekty(dane)
     except NieprawidloweDaneError as blad:
-        # Brak rodzaju środka albo reguły okresu to brak danych, a nie błąd całego JPK: pozycja do wyjaśnień.
+        # Brak rodzaju środka albo reguły okresu to brak danych, a nie błąd całego JPK: pozycja do wyjaśnień. Bez rodzaju
+        # okres nie jest znany, więc pozycje idą w każdym roku do najdłuższego okresu (ust. 2), jak przy braku danych.
+        # Brak reguły okresu przy znanym rodzaju zostaje przy pierwszym roku.
+        if dane.nieruchomosc is None:
+            if not rok_y < rok <= rok_y + _NAJDLUZSZY_OKRES_KOREKTY:
+                return None
+            if _po_sprzedazy(conn, faktura_zakupu_id, rok_korygowany):
+                return None
+            if not _moze_byc_niezerowa(lambda rok_roznicy: _roznica_proporcji_za_rok(conn, zakup, udzial, rok_roznicy), rok_korygowany):
+                return None
+            return _KorektaSrodkaZaRok(faktura_zakupu_id, None, f"Brak danych do korekty z proporcji: {blad}")
         if rok != rok_y + 1:
             return None
         return _KorektaSrodkaZaRok(faktura_zakupu_id, None, f"Brak danych do korekty z proporcji: {blad}")
@@ -3540,7 +3582,14 @@ def _korekta_srodka_nabycia_w_roku(
         (nabycie_id,),
     ).fetchone()
     if dane is None:
-        return None
+        # Brak danych środka nabycia: rok oddania nie jest znany, więc pozycja idzie w każdym roku od roku po nabyciu,
+        # gdy różnica za rok poprzedni jest niezerowa albo nieznana, najdłużej przez 10 lat (ust. 2). Uzupełnienie kończy pozycje.
+        rok_nabycia = int(wiersz["okres"][:4])
+        if not rok_nabycia < rok <= rok_nabycia + _NAJDLUZSZY_OKRES_KOREKTY:
+            return None
+        if not _moze_byc_niezerowa(lambda rok_roznicy: _roznica_nabycia_za_rok(conn, wiersz, udzial, rok_roznicy), rok - 1):
+            return None
+        return _KorektaSrodkaZaRok(nabycie_id, None, _POWOD_SRODKA_NABYCIA_BEZ_DANYCH, "srodek_nabycia")
     rok_y = int(dane["rok_oddania"])
     rok_korygowany = rok - 1
     if rok_korygowany < rok_y:
@@ -3565,6 +3614,13 @@ def _korekta_srodka_nabycia_w_roku(
     try:
         lata = _lata_korekty(dane_srodka)
     except NieprawidloweDaneError as blad:
+        # Bez rodzaju okres nie jest znany: pozycje w każdym roku do najdłuższego okresu, jak dla zakupu (ust. 2).
+        if nieruchomosc is None:
+            if not rok_y < rok <= rok_y + _NAJDLUZSZY_OKRES_KOREKTY:
+                return None
+            if not _moze_byc_niezerowa(roznica, rok_korygowany):
+                return None
+            return _KorektaSrodkaZaRok(nabycie_id, None, f"Brak danych do korekty z proporcji: {blad}")
         if rok != rok_y + 1:
             return None
         return _KorektaSrodkaZaRok(nabycie_id, None, f"Brak danych do korekty z proporcji: {blad}")
@@ -3822,10 +3878,12 @@ def _podstawy_nieznane_k45(conn: sqlite3.Connection, okres: str, wyjasnienia: li
 
 
 _POWOD_SRODKA_NABYCIA = (
-    "Środek trwały z WNT albo importu towarów z częściowym prawem bez danych środka albo z nieznanym udziałem pojazdu: "
-    "korekty z proporcji (art. 91 ust. 1 i 2) program nie liczy i nie zgaduje kwoty. Rok oddania i rodzaj wpisz "
-    "poleceniem `korekty-vat dane-srodka-nabycia`, a przy nieznanym udziale rozlicz ją ręcznie w K_44 za każdy rok "
-    "okresu korekty."
+    "Środek trwały z WNT albo importu towarów z częściowym prawem z nieznanym udziałem pojazdu: korekty z proporcji "
+    "(art. 91 ust. 1 i 2) program nie liczy i nie zgaduje kwoty. Rozlicz ją ręcznie w K_44 za każdy rok okresu korekty."
+)
+_POWOD_SRODKA_NABYCIA_BEZ_DANYCH = (
+    "Środek trwały z WNT albo importu towarów z częściowym prawem bez danych środka: korekty z proporcji (art. 91 ust. 1 "
+    "i 2) program nie liczy i nie zgaduje kwoty. Rok oddania i rodzaj wpisz poleceniem `korekty-vat dane-srodka-nabycia`."
 )
 
 
@@ -3894,19 +3952,17 @@ def _zbycia_srodkow_w_okresie(conn: sqlite3.Connection, okres: str, wyjasnienia:
 
 
 def _srodki_bez_korekty_k44(conn: sqlite3.Connection, okres: str, wyjasnienia: list[WyjasnienieKorekty]) -> None:
-    """Środki trwałe z WNT albo importu towarów z częściowym prawem, których korekty z proporcji (K_44) program nie liczy,
-    bo nie zna kwoty. Idą do wyjaśnień w pierwszym okresie roku następnego po roku nabycia (art. 91 ust. 3), tak samo jak
-    zakup bez źródła. Środki z faktur zakupu, także samochody, obsługuje `_korekty_proporcji_srodkow`."""
+    """Środki trwałe z WNT albo importu towarów z częściowym prawem i nieznanym udziałem pojazdu, których korekty z proporcji
+    (K_44) program nie liczy, bo nie zna kwoty. Idą do wyjaśnień w pierwszym okresie roku następnego po roku nabycia (art. 91
+    ust. 3), tak samo jak zakup z nieznanym udziałem. Brak danych środka nabycia obsługuje `_korekta_srodka_nabycia_w_roku` w każdym
+    roku okresu, a środki z faktur zakupu, także samochody, `_korekty_proporcji_srodkow`."""
     if okres[5:7] not in ("01", "03"):
         return
     rok = int(okres[:4]) - 1
-    # Nabycie z danymi środka i znanym udziałem liczy K_44 (`_korekta_srodka_nabycia_w_roku`), więc tu zostaje tylko to,
-    # czego kwoty program nie zna: brak danych albo udział nieznany. Tak jeden wiersz nie dostaje dwóch pozycji.
     nabycia = conn.execute(
         "SELECT n.id, n.podatek_pln FROM rejestr_vat_nabycie_towarow n "
-        "LEFT JOIN rejestr_vat_srodek_nabycia s ON s.nabycie_id = n.id "
         "WHERE n.okres >= ? AND n.okres <= ? AND n.srodek_trwaly = 1 AND n.prawo_do_odliczenia = 'czesciowe' "
-        "AND n.wycofane_dnia IS NULL AND (s.nabycie_id IS NULL OR n.udzial_pojazdu = 'nieznany') ORDER BY n.id",
+        "AND n.wycofane_dnia IS NULL AND n.udzial_pojazdu = 'nieznany' ORDER BY n.id",
         (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
     if not nabycia:
@@ -3922,12 +3978,6 @@ def _srodki_bez_korekty_k44(conn: sqlite3.Connection, okres: str, wyjasnienia: l
         return
     for nabycie_id, podatek in nabycia:
         nabycie_id = int(nabycie_id)
-        wiersz = _nabycie_srodka(conn, nabycie_id)
-        udzial = _udzial_wiersza(None, wiersz["udzial_pojazdu"])
-        if not isinstance(udzial, str) and not _moze_byc_niezerowa(
-            lambda rok_roznicy: _roznica_nabycia_za_rok(conn, wiersz, udzial, rok_roznicy), rok
-        ):
-            continue
         dowod = conn.execute("SELECT dowod FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)).fetchone()[0]
         wyjasnienia.append(
             WyjasnienieKorekty(
