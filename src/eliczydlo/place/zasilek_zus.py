@@ -330,11 +330,13 @@ def dla_osoby_w_roku(conn: sqlite3.Connection, ubezpieczony_id: int, rok: int) -
     return tuple(_z_wiersza(w) for w in wiersze)
 
 
-def chorobowe_umowy(conn: sqlite3.Connection, umowa_id: int) -> tuple[ZasilekZus, ...]:
-    """Zasiłki chorobowe 313 umowy we wszystkich miesiącach: wchodzą do okresu zasiłkowego (art. 9 ust. 1)."""
+def chorobowe_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[ZasilekZus, ...]:
+    """Zasiłki chorobowe 313 tej osoby na wszystkich jej umowach: okres zasiłkowy liczy się po osobie, a nie po
+    umowie (art. 9 ust. 1 ustawy zasiłkowej: wlicza się wszystkie okresy niezdolności do pracy)."""
     wiersze = conn.execute(
-        f"SELECT {_KOLUMNY} FROM nieobecnosc_zus_rsa WHERE umowa_placowa_id = ? AND kod_swiadczenia = '313' ORDER BY id",
-        (umowa_id,),
+        f"SELECT {_KOLUMNY} FROM nieobecnosc_zus_rsa WHERE kod_swiadczenia = '313' AND umowa_placowa_id IN "
+        "(SELECT id FROM umowa_placowa WHERE ubezpieczony_id = ?) ORDER BY id",
+        (ubezpieczony_id,),
     ).fetchall()
     return tuple(_z_wiersza(w) for w in wiersze)
 

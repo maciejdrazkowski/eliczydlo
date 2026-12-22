@@ -52,14 +52,20 @@
   <p class="przytlumiony">Zawieszenie wpisane do CEIDG: najkrótsze {{ zawieszenie_minimalne_dni }} dni (albo cały luty od 1 do ostatniego dnia lutego), bez nakładania się na inne. Za miesiąc zawieszony w całości program nie liczy składek i zaliczki PIT. JPK za taki miesiąc nie powstaje, chyba że w tym miesiącu jest import usług (art. 99 ust. 7b ustawy o VAT). W okresie zawieszenia nie wystawia sprzedaży.</p>
   {% if not zawieszenia %}{{ komunikat("info", "Brak wpisanych zawieszeń działalności.") }}{% endif %}
   {% if zawieszenia %}{{ tabela(kolumny_zawieszen, zawieszenia, "Brak zawieszeń.") }}{% endif %}
+  <p class="przytlumiony">{{ warunek_art_22 }}</p>
   {% call formularz("/profile-podatkowe/zawieszenie", "wynik-zawieszenie", token_zawieszenie, "Dodaj zawieszenie") %}
     {{ pole("od", "Zawieszenie od", "", typ="date") }}
     {{ pole("do", "Zawieszenie do", "", wymagane=False, typ="date", podpowiedz="puste = bezterminowo") }}
     {{ pole("podstawa", "Podstawa (np. numer wniosku CEIDG)") }}
+    {{ pole("urlopy", "Urlopy pracowników (nr umowy=rodzaj, np. 3=wychowawczy)", "", wymagane=False, podpowiedz="puste, gdy nikogo nie ma w umowie") }}
   {% endcall %}
   {% if opcje_zawieszen %}
   {% call formularz("/profile-podatkowe/zawieszenie/usun", "wynik-usun-zawieszenie", token_usun_zawieszenie, "Usuń wybrany okres") %}
     {{ wybor("zawieszenie_id", "Okres do usunięcia", opcje_zawieszen, pusta="wybierz okres", radio_do=0) }}
+  {% endcall %}
+  {% call formularz("/profile-podatkowe/zawieszenie/wznow", "wynik-wznow-zawieszenie", token_wznow_zawieszenie, "Wznów wybrany okres") %}
+    {{ wybor("zawieszenie_id", "Okres do wznowienia", opcje_zawieszen, pusta="wybierz okres", radio_do=0) }}
+    {{ pole("data_wznowienia", "Pierwszy dzień wykonywania działalności", "", typ="date") }}
   {% endcall %}
   {% call formularz("/profile-podatkowe/zawieszenie/kasowe", "wynik-kasowe-zawieszenie", token_kasowe_zawieszenie, "Zapisz metodę kasową okresu") %}
     {{ wybor("zawieszenie_id", "Okres", opcje_zawieszen, pusta="wybierz okres", radio_do=0) }}

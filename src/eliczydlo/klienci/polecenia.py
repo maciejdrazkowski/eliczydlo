@@ -3978,10 +3978,11 @@ def zapisz_zawieszenie(
     od_tekst: str,
     do_tekst: str | None,
     podstawa: str,
+    urlopy_tekst: str = "",
 ) -> int:
-    """„+ Zawieszenie działalności” (ekran profili podatkowych, strona): ta sama
-    funkcja co CLI `podatki zawieszenie dodaj`, `uslugi.zawieszenie.dodaj`. Zwraca
-    id nowego okresu; odmowa przychodzi jako wyjątek z komunikatem dla użytkownika."""
+    """„+ Zawieszenie działalności” (okno Skrzynka, strona): ta sama funkcja co CLI
+    `podatki zawieszenie dodaj`, `uslugi.zawieszenie.dodaj`. Zwraca id nowego okresu;
+    odmowa przychodzi jako wyjątek z komunikatem dla użytkownika."""
     return uslugi_zawieszenie.dodaj(
         cfg,
         conn,
@@ -3989,6 +3990,7 @@ def zapisz_zawieszenie(
         od_tekst=od_tekst,
         do_tekst=do_tekst,
         podstawa=podstawa,
+        urlopy_tekst=urlopy_tekst,
     )
 
 
@@ -3999,6 +4001,22 @@ def usun_zawieszenie(
     CLI `podatki zawieszenie usun`, `uslugi.zawieszenie.usun`. Odmowa (brak okresu o tym
     numerze) przychodzi jako wyjątek z komunikatem dla użytkownika."""
     uslugi_zawieszenie.usun(cfg, conn, kontekst, zawieszenie_id)
+
+
+def wznow_zawieszenie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    zawieszenie_id: int,
+    data_wznowienia_tekst: str,
+) -> None:
+    """„Wznów działalność” (okno Skrzynka i profili, strona): ta sama funkcja co CLI
+    `podatki zawieszenie wznow`, `uslugi.zawieszenie.wznow`. Okres kończy się dzień przed wznowieniem.
+    Odmowa (wznowienie przed początkiem, po końcu albo za krótki okres) przychodzi jako wyjątek z komunikatem."""
+    uslugi_zawieszenie.wznow(
+        cfg, conn, kontekst, zawieszenie_id, data_wznowienia_tekst=data_wznowienia_tekst
+    )
 
 
 def otworz_likwidacje(
@@ -9460,11 +9478,33 @@ def pobierz_skrzynke_pracy(
     BIEŻĄCEGO — jeden ekran, dwa różne lata, bez śladu w treści wiersza.
     Okres o nierozpoznanym kształcie leci dalej bez tłumaczenia: odmowa
     należy do warstwy domenowej, nie do adaptera."""
+    return _skrzynka_pracy(cfg, conn, okres, certyfikat_sprawdzony=True)
+
+
+def pobierz_skrzynke_pracy_z_kopii(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_skrzynka.Skrzynka:
+    """Skrzynka z kopii ksiąg: okno bez połączenia z serwerem i serwer MCP (działa na tym komputerze) liczą ją
+    tak jak `pobierz_skrzynke_pracy`, ale bez certyfikatu KSeF, który leży w sekretach serwera.
+    Źródło certyfikatu wraca w `bledy_zrodel` jako niesprawdzone, więc ekran pokazuje to zdanie zamiast okna błędu.
+    Odczyt kopii, więc stoi na `ODCZYTY_LOKALNE`; po przywróceniu połączenia okno wraca do `pobierz_skrzynke_pracy`."""
+    return _skrzynka_pracy(cfg, conn, okres, certyfikat_sprawdzony=False)
+
+
+def _skrzynka_pracy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, certyfikat_sprawdzony: bool
+) -> uslugi_skrzynka.Skrzynka:
     okres = okres.strip()
     if not okres:
-        return uslugi_skrzynka.skrzynka_pracy(cfg, conn)
+        return uslugi_skrzynka.skrzynka_pracy(cfg, conn, certyfikat_sprawdzony=certyfikat_sprawdzony)
     rok = int(okres[:4]) if len(okres) == 7 and okres[:4].isdigit() else None
-    return uslugi_skrzynka.skrzynka_pracy(cfg, conn, okres=okres, rok=rok)
+    return uslugi_skrzynka.skrzynka_pracy(
+        cfg, conn, okres=okres, rok=rok, certyfikat_sprawdzony=certyfikat_sprawdzony
+    )
 
 
 def pobierz_strone_historii(

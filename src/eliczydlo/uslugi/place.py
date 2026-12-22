@@ -70,6 +70,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import zamkniecie_okresu
+from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.terminarz.swieta import swieta_ustawowe
@@ -779,6 +780,38 @@ def opis_wymiaru(umowa: kartoteka.UmowaPlacowa) -> str:
     return umowa.wymiar_etatu
 
 
+def _sprawdz_zawieszenie_umowy(conn: sqlite3.Connection, od: date, do: date | None) -> None:
+    """Art. 22 ustawy Prawo przedsiębiorców: w zawieszeniu nie ma pracownika. Umowa o pracę,
+    która nachodzi na zawieszenie, nie zostaje wpisana, bo DRA i składki za nią zniknęyby po cichu."""
+    zawieszenie = uslugi_zawieszenie.nachodzace_na_okres(conn, od, do)
+    if zawieszenie is None:
+        return
+    raise NieprawidloweDaneError(
+        f"Umowa o pracę od {od.isoformat()} nachodzi na zawieszenie działalności "
+        f"{uslugi_zawieszenie.opis_zakresu(zawieszenie)} (nr {zawieszenie.id}). Przedsiębiorca "
+        "w zawieszeniu nie może zatrudniać pracownika (art. 22 ustawy Prawo przedsiębiorców). "
+        "Wznów działalność (`podatki zawieszenie wznow`) albo wpisz umowę od dnia po wznowieniu."
+    )
+
+
+def _nowo_objete_dni(
+    stary_od: date, stary_do: date | None, nowy_od: date, nowy_do: date | None
+) -> list[tuple[date, date | None]]:
+    """Części nowego okresu umowy, których stary okres nie obejmował: dni dopisane z przodu i z tyłu.
+    Skrócenie nie daje żadnej części, więc przy zawieszeniu nie ma tu czego sprawdzać."""
+    czesci: list[tuple[date, date | None]] = []
+    koniec_przodu = stary_od - timedelta(days=1)
+    if nowy_do is not None:
+        koniec_przodu = min(koniec_przodu, nowy_do)
+    if nowy_od <= koniec_przodu:
+        czesci.append((nowy_od, koniec_przodu))
+    if stary_do is not None:
+        poczatek_tylu = max(nowy_od, stary_do + timedelta(days=1))
+        if nowy_do is None or poczatek_tylu <= nowy_do:
+            czesci.append((poczatek_tylu, nowy_do))
+    return czesci
+
+
 def zapisz_umowe_placowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -846,6 +879,8 @@ def zapisz_umowe_placowa(
         _sprawdz_nakladanie(conn, osoba[0], rodzaj, pola.od, pola.do, pomin_id=None)
     _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
     _sprawdz_dra(conn, [(pola.od, pola.do)])
+    if rodzaj == "umowa_o_prace":
+        _sprawdz_zawieszenie_umowy(conn, pola.od, pola.do)
 
     with operacja(conn, kontekst), transakcja(conn):
         try:
@@ -938,7 +973,9 @@ def skoryguj_umowe_placowa(
     naleznosc_nieokreslona: bool = False,
 ) -> None:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
-    Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem."""
+    Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem.
+    Zawieszenie (art. 22 ustawy Prawo przedsiębiorców) blokuje tylko dni, które umowa o pracę dopiero
+    obejmuje, a przy zmianie rodzaju na umowę o pracę cały okres."""
     stara = kartoteka.pobierz_umowe(conn, umowa_id)
     if stara is None:
         raise NieprawidloweDaneError(f"Nie ma umowy nr {umowa_id}.", kod="place.umowa")
@@ -971,6 +1008,14 @@ def skoryguj_umowe_placowa(
     _sprawdz_nakladanie(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
     _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
     _sprawdz_dzielo_u_pracodawcy(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
+    if rodzaj == "umowa_o_prace":
+        nowe_dni = (
+            _nowo_objete_dni(stara.obowiazuje_od, stara.obowiazuje_do, pola.od, pola.do)
+            if stara.rodzaj == "umowa_o_prace"
+            else [(pola.od, pola.do)]
+        )
+        for czesc_od, czesc_do in nowe_dni:
+            _sprawdz_zawieszenie_umowy(conn, czesc_od, czesc_do)
     dane_przed = _slownik_umowy(
         ubezpieczony_id=stara.ubezpieczony_id,
         dzielo_na_rzecz_pracodawcy=stara.dzielo_na_rzecz_pracodawcy,
@@ -3080,7 +3125,7 @@ def _wynagrodzenia_podstawy(conn: sqlite3.Connection, umowa_id: int, miesiace: l
 
 
 def _odpowiedzi_czasu_pracy(
-    tekst: str | None, miesiace: list[str]
+    tekst: str | None, miesiace: list[str], miesiace_podstawy: list[str] | None = None
 ) -> dict[str, tuple[bool, Decimal | None]]:
     """Odpowiedzi „przepracował co najmniej połowę czasu pracy” za 12 miesięcy podstawy (art. 38 ust. 2 pkt 1 i 2)
     z jednego pola: `RRRR-MM:tak:KWOTA` albo `RRRR-MM:nie[:KWOTA]`, rozdzielone średnikami. KWOTA to uzupełnienie
@@ -3126,12 +3171,23 @@ def _odpowiedzi_czasu_pracy(
             f"Brak odpowiedzi o czas pracy za: {', '.join(brak)}. Bez tego program nie liczy podstawy.",
             kod="place.zasilek",
         )
-    obce = [m for m in odpowiedzi if m not in miesiace]
+    wszystkie = miesiace if miesiace_podstawy is None else miesiace_podstawy
+    obce = [m for m in odpowiedzi if m not in wszystkie]
     if obce:
         raise NieprawidloweDaneError(
-            f"Miesiące {', '.join(obce)} nie należą do 12 miesięcy podstawy.", kod="place.zasilek"
+            f"Miesiące {', '.join(obce)} nie należą do miesięcy podstawy.", kod="place.zasilek"
         )
     return odpowiedzi
+
+
+def _poczatek_ubezpieczenia(conn: sqlite3.Connection, umowa_id: int) -> date:
+    """Początek nieprzerwanego ubezpieczenia tej osoby u płatnika: najwcześniejsza umowa z łańcucha `_umowy_bez_przerwy`."""
+    poczatki = [
+        umowa.obowiazuje_od
+        for umowa in (kartoteka.pobierz_umowe(conn, u) for u in _umowy_bez_przerwy(conn, umowa_id))
+        if umowa is not None
+    ]
+    return min(poczatki)
 
 
 def _podstawa_zasilku(
@@ -3155,12 +3211,12 @@ def _podstawa_zasilku(
         )
     minimalne = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, na_dzien)
     miesiace = _miesiace_podstawy(miesiac, na_dzien)
-    odpowiedzi = _odpowiedzi_czasu_pracy(czas_pracy_tekst, miesiace)
+    # Art. 36 ust. 2: do średniej wchodzą tylko pełne miesiące ubezpieczenia, więc odpowiedzi są za nie.
+    pelne = place_zasilki.pelne_miesiace_ubezpieczenia(miesiace, _poczatek_ubezpieczenia(conn, umowa_id))
+    odpowiedzi = _odpowiedzi_czasu_pracy(czas_pracy_tekst, list(pelne), miesiace_podstawy=miesiace)
+    wynagrodzenia = dict(zip(miesiace, _wynagrodzenia_podstawy(conn, umowa_id, miesiace), strict=True))
     return place_zasilki.podstawa_wymiaru(
-        [
-            place_zasilki.MiesiacPodstawy(m, w, odpowiedzi[m][0], odpowiedzi[m][1])
-            for m, w in zip(miesiace, _wynagrodzenia_podstawy(conn, umowa_id, miesiace), strict=True)
-        ],
+        [place_zasilki.MiesiacPodstawy(m, wynagrodzenia[m], odpowiedzi[m][0], odpowiedzi[m][1]) for m in pelne],
         minimalne_wynagrodzenie=minimalne,
         # Wymiar zapisany w umowie jest zredukowany (`normalizuj_wymiar`), więc pełny etat to dokładnie "1/1".
         pelny_wymiar=umowa.wymiar_etatu == "1/1",
@@ -3379,7 +3435,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             f"Zasiłek wychodzi poza okres umowy nr {umowa.id}.", kod="place.okres"
         )
     if kod_swiadczenia == "313":
-        _sprawdz_okres_zasilkowy(conn, umowa_id, okres_od, okres_do, przyczyna_100)
+        _sprawdz_okres_zasilkowy(conn, umowa.ubezpieczony_id, okres_od, okres_do, przyczyna_100)
     _sprawdz_pola_kodu(
         kod_swiadczenia, rodzaj_opieki, inni_czlonkowie_moga_opiekowac, dziecko_do_2_lat, na_dzien=okres_od
     )
@@ -4106,30 +4162,15 @@ def _sprawdz_wniosek_30a(
     return wniosek, porod
 
 
-#: Art. 9 ust. 4 ustawy zasiłkowej (wejście w życie z 1.01.2027): niezależnie od liczby tytułów ubezpieczenia
-#: chorobowego ustala się jeden okres zasiłkowy. Przed tą datą okres liczy się w ramach jednej umowy.
-_JEDEN_OKRES_ZASILKOWY_OD = date(2027, 1, 1)
-
-
-def _umowy_okresu_zasilkowego(conn: sqlite3.Connection, umowa_id: int, okres_od: date) -> frozenset[int]:
-    """Umowy, z których niezdolności wchodzą do okresu zasiłkowego nowej niezdolności z dnia `okres_od`: od
-    1.01.2027 wszystkie tytuły tej osoby (art. 9 ust. 4), wcześniej sama ta umowa."""
-    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
-    if okres_od < _JEDEN_OKRES_ZASILKOWY_OD or umowa is None:
-        return frozenset({umowa_id})
-    return frozenset(u.id for u in kartoteka.lista_umow(conn) if u.ubezpieczony_id == umowa.ubezpieczony_id)
-
-
 def _sprawdz_okres_zasilkowy(
-    conn: sqlite3.Connection, umowa_id: int, okres_od: date, okres_do: date, przyczyna_100: str | None
+    conn: sqlite3.Connection, ubezpieczony_id: int, okres_od: date, okres_do: date, przyczyna_100: str | None
 ) -> None:
-    """Art. 8 i 9 ustawy zasiłkowej: zasiłek chorobowy z dnia `okres_od` nie przekracza limitu okresu zasiłkowego.
-    Wchodzą zasiłki 313 i dni wynagrodzenia za chorobę (331) zapisane w programie; niezdolności sprzed wdrożenia
-    programu w bazie nie ma. Od 1.01.2027 liczone są ze wszystkich umów tej osoby."""
-    wczesniej: list[tuple[date, date, str | None]] = []
-    for id_umowy in sorted(_umowy_okresu_zasilkowego(conn, umowa_id, okres_od)):
-        wczesniej += [(z.okres_od, z.okres_do, z.przyczyna_100) for z in place_zasilek_zus.chorobowe_umowy(conn, id_umowy)]
-        wczesniej += [(od, do, None) for od, do in lista_plac.okresy_choroby_wynagrodzenia_umowy(conn, id_umowy)]
+    """Art. 8 i 9 ustawy zasiłkowej: zasiłek chorobowy tej osoby z dnia `okres_od` nie przekracza limitu okresu
+    zasiłkowego. Okres liczy się po osobie, po wszystkich jej umowach: art. 9 ust. 1-2 wiąże okresy z niezdolnością,
+    nie z umową, a od 1.01.2027 art. 9 ust. 4 mówi o jednym okresie dla wszystkich tytułów. Wchodzą zasiłki 313 i dni
+    wynagrodzenia za chorobę (331) zapisane w programie; niezdolności sprzed wdrożenia programu w bazie nie ma."""
+    wczesniej = [(z.okres_od, z.okres_do, z.przyczyna_100) for z in place_zasilek_zus.chorobowe_osoby(conn, ubezpieczony_id)]
+    wczesniej += [(od, do, None) for od, do in lista_plac.okresy_choroby_wynagrodzenia_osoby(conn, ubezpieczony_id)]
     place_zasilki.sprawdz_okres_zasilkowy(wczesniej, okres_od, okres_do, przyczyna_100)
 
 
