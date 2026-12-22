@@ -66,9 +66,11 @@ def zasiej_przychod(
 ) -> None:
     """Jeden wpis przychodu KPiR w okresie (usługa produkcyjna, jak w
     testach integracyjnych) — daje niezerowe wyliczenia miesiąca."""
-    from datetime import date
+    from datetime import date, datetime
     from decimal import Decimal
+    from unittest import mock
 
+    from eliczydlo.core import zegar
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     if z_remanentem_poczatkowym:
@@ -92,6 +94,7 @@ def zasiej_przychod(
         opis="Usługa testowa",
         kwota_netto=Decimal(kwota),
         nip_pracodawcow=[],
+        nr_dowodu="FV 1/TEST",
     )
     if rok_kompletny:
         uslugi_kpir.zapisz_remanent_koncowy_i_eksportuj(
@@ -103,10 +106,15 @@ def zasiej_przychod(
             wartosc=Decimal("0"),
         )
         # PIT-36L roczny liczy się dopiero z kompletnego roku: dwanaście miesięcy zamkniętych.
-        for miesiac in range(1, 13):
-            uslugi_kpir.zamknij_miesiac_i_eksportuj(
-                cfg, conn, f"{int(okres[:4])}-{miesiac:02d}", kontekst=kontekst()
-            )
+        # Zamknięcie odmawia miesiąca, który jeszcze trwa (`rozliczenie._miesiac_trwa`), a grudzień
+        # roku testowego bywa bieżący na zegarze CI. Zamykamy więc przy zegarze programu z początku
+        # roku następnego, czyli po końcu każdego miesiąca roku, tak jak w produkcji.
+        po_koncu_roku = datetime(int(okres[:4]) + 1, 1, 10, 10, 0).astimezone()
+        with mock.patch.object(zegar, "teraz", return_value=po_koncu_roku):
+            for miesiac in range(1, 13):
+                uslugi_kpir.zamknij_miesiac_i_eksportuj(
+                    cfg, conn, f"{int(okres[:4])}-{miesiac:02d}", kontekst=kontekst()
+                )
 
 
 def pozycje_z_produkcji(

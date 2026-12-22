@@ -52,3 +52,27 @@ def test_zaliczka_bez_daty_otrzymania_odmawia_przed_numerem(spolka, capsys):
     assert blad.value.code == 2
     assert "--data-otrzymania" in capsys.readouterr().err
     assert _ile(spolka, "faktura_sprzedazy") == 0
+
+
+def test_zaliczka_offline_z_awaria_przekazuje_przypadek_do_uslugi(spolka, monkeypatch):
+    """`--tryb offline --awaria komunikat` nie może zostać zwykłym offline24: przy komunikacie o awarii
+    faktury nie przesyła się do KSeF (art. 106nha pkt 2). Test sprawdza przekazanie przypadek do usługi:
+    szpieg zapisuje argumenty i kończy wołanie wyjątkiem, bo do zapisu tu nie dochodzi."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    wolania: list[dict] = []
+
+    def szpieg(*_args, **kwargs):
+        wolania.append(kwargs)
+        raise RuntimeError("szpieg")
+
+    monkeypatch.setattr(klienci_polecenia, "wystaw_zaliczke_lub_rozliczenie", szpieg)
+    with pytest.raises(RuntimeError, match="szpieg"):
+        main([
+            "--config", str(spolka), "faktury", "zaliczka", *_WSPOLNE,
+            "--kwota-zaplaty", "1230.00", "--stawka", "23", "--data-otrzymania", "2027-03-10",
+            "--tryb", "offline", "--awaria", "komunikat",
+        ])
+    assert len(wolania) == 1
+    assert wolania[0]["tryb"] == "offline"
+    assert wolania[0]["offline_przypadek"] == "komunikat"

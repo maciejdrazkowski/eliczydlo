@@ -98,6 +98,7 @@ def uruchom(
     odswiez: str = "",
     odswiez_sam: bool = True,
     odmowa_zwalnia_token: bool = False,
+    odnow_token: str = "",
 ) -> Response:
     """Operacja lokalna najwyżej raz na `token` (powtórka dostaje wynik
     pierwszego wykonania). Odmowa operacji jest wynikiem (klasa `blad`),
@@ -109,7 +110,9 @@ def uruchom(
     od `odswiez`: formularz stoi na tym samym ekranie także wtedy, gdy trasa nie podaje adresu widoku.
     `odmowa_zwalnia_token` tylko dla tras, których odmowy padają przed pierwszym zapisem (patrz
     `operacje.jednorazowo`): poprawiony formularz z tym samym tokenem wtedy wykonuje się bez przeładowania,
-    a nie wraca stara odmowa."""
+    a nie wraca stara odmowa. `odnow_token` (id ukrytego pola `token_operacji` w formularzu, np. `tok-<cel>`)
+    dostaje w odpowiedzi nowy token przez `hx-swap-oob`, więc także bez przeładowania (odmowa, powtórka)
+    następne wysłanie idzie nowym tokenem, a nie powtórką poprzedniego."""
     with otworz(request, ekran) as kon:
 
         def zrob() -> dict[str, object]:
@@ -131,6 +134,7 @@ def uruchom(
             "blad": wynik.get("blad", ""),
             "powtorka": stan == "powtorka",
             "odswiez": odswiez if "blad" not in wynik else "",
+            "odnow": {"id": odnow_token, "token": operacje.nowy_token()} if odnow_token else None,
         },
         status_code=409 if stan == "w_toku" else 200,
     )

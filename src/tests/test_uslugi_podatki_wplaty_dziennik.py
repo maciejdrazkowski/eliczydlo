@@ -153,3 +153,23 @@ def test_usun_wplate_nieznane_id_odmawia_i_nie_zostawia_wpisu(tmp_path, conn, ko
 
     liczba_po = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
     assert liczba_po == liczba_przed
+
+
+def test_zapis_wplaty_z_data_w_nastepnym_roku_mowi_w_ktorym_roku_wpis_jest(tmp_path, conn, kontekst):
+    """Zaliczka za grudzień 2026 zapłacona 20.01.2027: ewidencja filtruje po roku daty wpłaty, więc
+    potwierdzenie z numerem wpisu musi powiedzieć, że wpis jest w ewidencji za 2027 (bez tego wygląda
+    na niezapisany przy roku 2026 w nagłówku)."""
+    cfg = _cfg(tmp_path)
+    wynik = uslugi_podatki.zapisz_wplate_i_tytul(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rodzaj="zaliczka_pit",
+        data_tekst="2027-01-20",
+        okres="2026-12",
+        kwota_tekst="50,00",
+    )
+    assert wynik.id is not None
+    assert wynik.zdanie == (
+        f"Zapisano wpłatę (wpis #{wynik.id}). Wpis z datą 2027-01-20 jest w ewidencji za rok 2027."
+    )

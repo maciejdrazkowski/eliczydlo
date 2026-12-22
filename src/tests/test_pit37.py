@@ -153,6 +153,7 @@ def test_dochod_z_kpir_liniowego_nie_wchodzi_do_zestawienia(cfg, conn):
         opis="Usługa",
         kwota_netto=Decimal("12345.67"),
         nip_pracodawcow=[],
+        nr_dowodu="FV 1/TEST",
         kontekst=kontekst_testowy("przychód KPiR"),
     )
     assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] >= 1

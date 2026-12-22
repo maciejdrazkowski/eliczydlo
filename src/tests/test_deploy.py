@@ -553,6 +553,62 @@ def _config_z_nipem(tmp_path: Path, nip: str) -> None:
 
 
 @tylko_linux
+def test_nieudany_zapis_pliku_przerywa_instalacje(tmp_path):
+    """Brak: wywołania `zainstaluj_plik` mają `|| true` albo stoją w `if`, co wyłącza errexit
+    w funkcji, a bezwarunkowe `return 0` zgłaszało sukces po nieudanym `install`. Stara
+    jednostka albo lista domen zostawała po cichu.
+
+    Test woła prawdziwą funkcję (`_instaluj_sh` podmienia ją atrapą), z prawami właściciela
+    bieżącego użytkownika, a źródło nie istnieje, więc `install` musi się nie udać.
+
+    MUTACJA-DOWOD: usunięcie `|| blad` przy `install` czerwieni ten test (skrypt dochodzi do ZAKONCZONO)."""
+    skrypt = (
+        f"source {shlex.quote(str(DEPLOY / 'instaluj.sh'))}\n"
+        f"zainstaluj_plik {shlex.quote(str(tmp_path / 'brak.conf'))} "
+        f"{shlex.quote(str(tmp_path / 'cel.conf'))} 0644 \"$(id -un):$(id -gn)\" || true\n"
+        "echo ZAKONCZONO\n"
+    )
+    wynik = subprocess.run(["bash", "-c", skrypt], capture_output=True, text=True, check=False)
+    assert wynik.returncode == 1, wynik.stderr
+    assert "nie zapisałem" in wynik.stderr
+    assert "ZAKONCZONO" not in wynik.stdout
+
+
+@tylko_linux
+def test_zatrzymanie_przed_podmiana_obejmuje_uslugi_podmiotow_i_zdalne_slice(tmp_path):
+    """Brak: przed podmianą venv zatrzymywano web, worker, proxy i timery. Usługi podmiotów
+    (ksef-pull, backup) i jednostki wrappera w `eliczydlo-zdalne.slice` biegały dalej na starym kodzie
+    i po przestawieniu dowiązania doczytywały moduły nowej wersji.
+
+    Atrapa `systemctl` filtruje `list-units` jak prawdziwy systemd: pyta o aktywne jednostki bez
+    filtra timerów, a stara lista (same timery) nie widzi żadnej usługi.
+
+    MUTACJA-DOWOD: powrót do zapytania o `eliczydlo-*.timer` czerwieni ten test."""
+    stop = tmp_path / "stop.txt"
+    skrypt = (
+        f"source {shlex.quote(str(DEPLOY / 'instaluj.sh'))}\n"
+        "systemctl() {\n"
+        "\tcase \"$*\" in\n"
+        "\t\t*--state=active*) printf '%s\\n' eliczydlo-web.service eliczydlo-ksef-pull-1122003017.service "
+        "eliczydlo-backup-1122003017.service eliczydlo-zdalne.slice ;;\n"
+        "\t\tlist-units*) ;;\n"
+        f"\t\tstop*) printf '%s\\n' \"$@\" >{shlex.quote(str(stop))} ;;\n"
+        "\tesac\n"
+        "}\n"
+        "zatrzymaj_aktywne\n"
+    )
+    wynik = subprocess.run(["bash", "-c", skrypt], capture_output=True, text=True, check=False)
+    assert wynik.returncode == 0, wynik.stderr
+    zatrzymane = set(stop.read_text(encoding="utf-8").split())
+    assert zatrzymane == {
+        "eliczydlo-web.service",
+        "eliczydlo-ksef-pull-1122003017.service",
+        "eliczydlo-backup-1122003017.service",
+        "eliczydlo-zdalne.slice",
+    }
+
+
+@tylko_linux
 def test_instaluj_zaklada_jednostki_podmiotu_pod_nipem_z_configu(tmp_path):
     _config_z_nipem(tmp_path, NIP_INNY)
     (tmp_path / "resolv.conf").write_text("nameserver 192.0.2.1\n", encoding="utf-8")
@@ -811,6 +867,18 @@ def test_instalator_kopiuje_wszystkie_pliki_systemd_i_weryfikuje_slice():
     assert 'for u in "$repo"/deploy/systemd/*; do' in tekst
     assert '*) zainstaluj_plik "$u" "$UNITY/$nazwa" 0644' in tekst
     assert "systemd-analyze verify $nazwy" in tekst
+
+
+def test_wydanie_serwera_czeka_na_zielony_tests_yml_dla_tego_commita():
+    """Ta sama bramka co w `instalator-windows.yml`: tag nie uruchamia `tests.yml`,
+    więc zadanie `wydanie` w `serwer.yml` sprawdza wynik tego biegu dla dokładnie tego commita.
+
+    MUTACJA-DOWOD: usunięcie bramki z zadania `wydanie` czerwieni ten test."""
+    wydanie = TEST_INSTALACJI.read_text(encoding="utf-8").split("\n  wydanie:\n", 1)[1]
+    assert "actions: read" in wydanie.split("    steps:", 1)[0]
+    assert wydanie.index("tests.yml/runs?head_sha=$GITHUB_SHA") < wydanie.index(
+        "- name: Pobranie repozytorium"
+    )
 
 
 def test_odinstalowanie_zatrzymuje_slice_przed_usunieciem_jednostek():
