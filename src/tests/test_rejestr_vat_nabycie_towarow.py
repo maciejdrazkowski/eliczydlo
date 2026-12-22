@@ -2446,6 +2446,7 @@ def test_korekta_w_zlozonym_okresie_zapisuje_w_dzienniku_okres_walute_i_potwierd
         "waluta": "EUR",
         "kwota_waluty": "-200",
         "kurs": "4.30",
+        "data_zaplaty": None,
         "potwierdzono_korekte_jpk": True,
     }
 
