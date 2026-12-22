@@ -1972,3 +1972,34 @@ def test_szablon_zapisuje_nip_dziesiecioma_cyframi_i_odmawia_zlego_trybu(conn):
     with pytest.raises(ValueError, match="nie może mieć pozycji ze stawką 'zw'"):
         _szablon(conn, tryb_vat="vat", pozycje=(_wiersz(stawka="zw"),))
     assert conn.execute("SELECT count(*) FROM szablon_cykliczny").fetchone()[0] == 1
+
+
+def test_plan_podobnej_z_faktury_w_walucie_albo_oss_odmawia_zapisu(repo, capsys):
+    """C214#5: waluta i OSS czytane z tabel faktury, nie z XML (`odtworz` nie niesie waluty, więc
+    bez tego sprawdzenia plan z faktury w euro wystawiłby złotówki z kwotami w euro). Faktura w EUR
+    i faktura z pozycją OSS to odmowa zapisu przed numerem planu: zero wierszy w `plan_faktury`."""
+    _baza_do_wystawienia(repo, capsys)
+    capsys.readouterr()
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    try:
+        polaczenie.execute("UPDATE faktura_sprzedazy SET waluta = 'EUR' WHERE numer = 'FV/2026/1'")
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 1
+    assert "walucie obcej albo w procedurze OSS" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT count(*) AS n FROM plan_faktury")[0]["n"] == 0
+
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    try:
+        polaczenie.execute("UPDATE faktura_sprzedazy SET waluta = 'PLN' WHERE numer = 'FV/2026/1'")
+        polaczenie.execute(
+            "UPDATE pozycja_faktury_sprzedazy SET oss_rodzaj = 'wsto' "
+            "WHERE faktura_id = (SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/1')"
+        )
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 1
+    assert "walucie obcej albo w procedurze OSS" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT count(*) AS n FROM plan_faktury")[0]["n"] == 0
