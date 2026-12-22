@@ -4470,6 +4470,7 @@ def _wystaw_fakture_w_ksiegach(
             potwierdzono_zmiane_daty=args.potwierdzam_zmiane_daty_sprzedazy,
             gtu=gtu,
             tp=args.tp,
+            zbycie_srodka_trwalego=args.zbycie_srodka_trwalego,
         )
     except FakturaOdrzuconaError as e:
         print(f"KSeF ODRZUCIŁ fakturę {e.numer}.")
@@ -4733,6 +4734,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
             potwierdzono_9a=args.potwierdz_9a,
             gtu=gtu,
             tp=args.tp,
+            zbycie_srodka_trwalego=args.zbycie_srodka_trwalego,
         )
     except PodatkiError as e:
         if e.kod != "podatki.ryzyko_utraty_liniowego":
@@ -9077,6 +9079,28 @@ def _polecenie_zus_dra_rca_kedu_zlozenie(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_zus_dra_rca_kedu_ujeto_recznie(args: argparse.Namespace) -> int:
+    """`zus dra-rca-kedu-ujeto-recznie --okres RRRR-MM`: wynagrodzenie płatnika za DRA, którego nie ma w księgach
+    (przyczyna_braku po zamkniętym miesiącu albo po zakończeniu działalności), oznaczone jako ujęte ręcznie. Ta sama
+    funkcja co w oknie i na stronie (`uslugi.wynagrodzenie_platnika.oznacz_ujete_recznie`)."""
+    from eliczydlo.uslugi import wynagrodzenie_platnika as uslugi_wynagrodzenie
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        zdanie = uslugi_wynagrodzenie.oznacz_ujete_recznie(
+            conn,
+            kontekst=_kontekst(cfg, f"zus dra-rca-kedu-ujeto-recznie {args.okres}"),
+            okres=args.okres,
+        )
+    except NieprawidloweDaneError as blad:
+        print(str(blad), file=sys.stderr)
+        return 1
+    finally:
+        conn.close()
+    print(zdanie)
+    return 0
+
+
 def _polecenie_vat_ue(args: argparse.Namespace) -> int:
     """`vat-ue generuj|zloz|lista`: informacja VAT-UE/VAT-UEK za okres.
     Ta sama funkcja co w oknie i na stronie (`klienci.polecenia`). Program
@@ -12285,6 +12309,71 @@ def _polecenie_podatki_wspolnik_zamknij(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Zamknięto okres wspólnika nr {id_okresu} wykreśleniem {args.do}.")
+    return 0
+
+
+def _polecenie_podatki_wspolnik_okresy(args: argparse.Namespace) -> int:
+    """`podatki wspolnik-okresy`: okresy wspólnika właściciela z numerami do poprawki i usunięcia."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        okresy = uslugi_podatki.lista_okresow_wspolnika(cfg, conn)
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    if not okresy:
+        print("Brak okresów wspólnika.")
+        return 0
+    for okres in okresy:
+        do = okres.obowiazuje_do.isoformat() if okres.obowiazuje_do is not None else "bez końca"
+        print(f"nr {okres.id}: od {okres.obowiazuje_od.isoformat()}, do {do}")
+    return 0
+
+
+def _polecenie_podatki_wspolnik_popraw(args: argparse.Namespace) -> int:
+    """`podatki wspolnik-popraw --id N --od RRRR-MM-DD [--do RRRR-MM-DD]`: poprawa dat okresu wspólnika po błędnym wpisie."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        id_okresu = uslugi_podatki.popraw_okres_wspolnika(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki wspolnik-popraw {args.id}"),
+            okres_id=args.id,
+            obowiazuje_od_tekst=args.od,
+            obowiazuje_do_tekst=args.do or "",
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Poprawiono okres wspólnika nr {id_okresu}: od {args.od}, wykreślenie {args.do or 'brak'}.")
+    return 0
+
+
+def _polecenie_podatki_wspolnik_usun(args: argparse.Namespace) -> int:
+    """`podatki wspolnik-usun --id N`: usunięcie okresu wspólnika wpisanego przez pomyłkę."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        id_okresu = uslugi_podatki.usun_okres_wspolnika(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki wspolnik-usun {args.id}"),
+            okres_id=args.id,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Usunięto okres wspólnika nr {id_okresu}.")
     return 0
 
 
@@ -20510,6 +20599,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="nabywca jest podmiotem powiązanym (art. 32 ust. 2 pkt 1 ustawy o VAT) — oznaczenie TP w rejestrze VAT",
     )
+    wystaw_parser.add_argument(
+        "--zbycie-srodka-trwalego",
+        action="store_true",
+        help="sprzedając w zawieszeniu własny środek trwały albo wyposażenie (art. 25 ust. 2 pkt 3 ustawy Prawo przedsiębiorców)",
+    )
 
     podobna_parser = faktury_sub.add_parser(
         "podobna",
@@ -22729,6 +22823,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="SHA-256",
         help="skrót pliku z wydruku `zus dra-rca-kedu`; inny plik na dysku to odmowa",
     )
+    zus_dra_rca_ujeto_parser = zus_sub.add_parser(
+        "dra-rca-kedu-ujeto-recznie",
+        help="oznaczenie wynagrodzenia płatnika bez wpisu w księgach (zamknięty miesiąc albo po zakończeniu "
+        "działalności) jako ujęte ręcznie; pozycja znika ze Skrzynki",
+    )
+    zus_dra_rca_ujeto_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
 
     zlozenia_lista_parser = zlozenia_sub.add_parser(
         "lista", help="wpisy rejestru ręcznego"
@@ -22998,6 +23098,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "wspolnik-zamknij", help="wykreślenie z KRS w okresie wspólnika, który trwa"
     )
     wspolnik_zamknij_parser.add_argument("--do", required=True, metavar="RRRR-MM-DD", help="dzień wykreślenia z KRS, włącznie")
+    wspolnik_okresy_parser = podatki_sub.add_parser(
+        "wspolnik-okresy",
+        help="okresy wspólnika właściciela z numerami do poprawki i usunięcia",
+    )
+    wspolnik_popraw_parser = podatki_sub.add_parser(
+        "wspolnik-popraw",
+        help="poprawa dat okresu wspólnika po błędnym wpisie; odmowa, gdy ZUA/ZZA/ZWUA przygotowano albo DRA złożono",
+    )
+    wspolnik_popraw_parser.add_argument("--id", required=True, type=int, metavar="N", help="id okresu z `wspolnik-okresy`")
+    wspolnik_popraw_parser.add_argument("--od", required=True, metavar="RRRR-MM-DD", help="dzień wpisu do KRS, włącznie")
+    wspolnik_popraw_parser.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="dzień wykreślenia z KRS, włącznie; brak to okres trwający")
+    wspolnik_usun_parser = podatki_sub.add_parser(
+        "wspolnik-usun",
+        help="usunięcie okresu wspólnika wpisanego przez pomyłkę; odmowa, gdy ZUA/ZZA/ZWUA przygotowano albo DRA złożono",
+    )
+    wspolnik_usun_parser.add_argument("--id", required=True, type=int, metavar="N", help="id okresu z `wspolnik-okresy`")
     wspolnik_skladka_parser = podatki_sub.add_parser(
         "wspolnik-skladka",
         help="składka zdrowotna wspólnika za miesiąc (art. 81 ust. 2za), odrębna od składki JDG",
@@ -25272,6 +25388,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_zus_dra_rca_kedu(args)
         if getattr(args, "zus_polecenie", None) == "dra-rca-kedu-zlozenie":
             return _polecenie_zus_dra_rca_kedu_zlozenie(args)
+        if getattr(args, "zus_polecenie", None) == "dra-rca-kedu-ujeto-recznie":
+            return _polecenie_zus_dra_rca_kedu_ujeto_recznie(args)
 
     if args.polecenie == "wyposazenie":
         # Ewidencja wyposażenia towarzyszy KPiR (kolumna 15 księgi); tor
@@ -25553,6 +25671,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_wspolnik_okres(args)
         if args.podatki_polecenie == "wspolnik-zamknij":
             return _polecenie_podatki_wspolnik_zamknij(args)
+        if args.podatki_polecenie == "wspolnik-okresy":
+            return _polecenie_podatki_wspolnik_okresy(args)
+        if args.podatki_polecenie == "wspolnik-popraw":
+            return _polecenie_podatki_wspolnik_popraw(args)
+        if args.podatki_polecenie == "wspolnik-usun":
+            return _polecenie_podatki_wspolnik_usun(args)
         if args.podatki_polecenie == "wspolnik-skladka":
             return _polecenie_podatki_wspolnik_skladka(args)
         if args.podatki_polecenie == "ulga-skladkowa":

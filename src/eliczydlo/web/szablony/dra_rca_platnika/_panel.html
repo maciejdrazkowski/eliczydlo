@@ -241,5 +241,7 @@
   {% endif %}
   {{ formularz_operacji("/dra-rca-platnika/nkup", "wynik-nkupu-platnika", dra_rca.token_nkupu, "Ujmij nkup składek spółki", [("okres", miesiac)]) }}
   <div id="wynik-nkupu-platnika" aria-live="polite"></div>
+  {{ formularz_operacji("/dra-rca-platnika/ujeto-recznie", "wynik-ujeto-recznie-platnika", dra_rca.token_ujeto_recznie, "Oznacz wynagrodzenie jako ujęte ręcznie w księgach", [("okres", miesiac)]) }}
+  <div id="wynik-ujeto-recznie-platnika" aria-live="polite"></div>
   {{ przycisk_pobrania("/dra-rca-platnika/qr", dra_rca.token_qr, "Kod QR składek na rachunek ZUS", [("okres", miesiac)]) }}
 </section>
