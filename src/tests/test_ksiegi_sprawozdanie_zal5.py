@@ -578,8 +578,9 @@ def test_wzorcowe_konto_nie_przenosi_sie_na_inna_pozycje(tmp_path: Path) -> None
 def test_konto_139_ze_stara_nazwa_sporzadza_sprawozdanie(tmp_path: Path) -> None:
     """Konto 139 miało w planie wzorcowym nazwę „Kredyty bankowe”, a teraz ma „Kredyty i pożyczki długoterminowe”.
     Baza ze starym planem ma 139 pod starą nazwą. Nazwa nie rozstrzyga o numerach spoza 246 i 821, więc kredyt
-    idzie do B.II pasywów po numerze i sprawozdanie się sporządza. Ręcznie: 130 Wn 1 500 = 139 Ma 1 500, aktywa B.III
-    1 500 = pasywa B.II 1 500. Bez poprawki odmowa `ksiegi.numer_zajety`."""
+    idzie do B.II pasywów po numerze i sprawozdanie się sporządza. Ręcznie: zakładanie spółki daje kapitał 5 000
+    (130 Wn 5 000 = 800 Ma 5 000, A.I), a kredyt 130 Wn 1 500 = 139 Ma 1 500 (B.II). Aktywa B.III 6 500 = pasywa
+    A.I 5 000 + B.II 1 500. Bez poprawki odmowa `ksiegi.numer_zajety`."""
     conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
     _wlasne_konto_o_numerze_wzorcowym(conn, "139", "Kredyty bankowe")
     _dekret(conn, kontekst, date(2026, 3, 6), "Kredyt długoterminowy", [
@@ -588,7 +589,7 @@ def test_konto_139_ze_stara_nazwa_sporzadza_sprawozdanie(tmp_path: Path) -> None
     spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
     pasywa = {w.pozycja: w.kwota for w in spr.pasywa}
     assert pasywa["B.II"] == Decimal("1500.00")
-    assert spr.suma_aktywow == Decimal("1500.00")
-    assert spr.suma_pasywow == Decimal("1500.00")
+    assert spr.suma_aktywow == Decimal("6500.00")
+    assert spr.suma_pasywow == Decimal("6500.00")
     spr.sprawdz()
     conn.close()
