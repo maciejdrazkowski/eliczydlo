@@ -738,3 +738,108 @@ def test_uzupelnienie_nie_przepuszcza_zmiany_statusu_podstawy_ani_dat(spolka, zm
 
     assert blad.value.kod == "podatki.status_vat_spolki_rozliczony"
     assert uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 4, 10)).wiersze == _WIERSZ_BEZ_ODPOWIEDZI
+
+
+def _ustal_od(cfg, conn, od: date, *, czestotliwosc: str, kasowa: bool, status: str = "czynny") -> None:
+    uslugi_vat_spolki.ustal(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("kartoteka statusu VAT: granica kwartału"),
+        obowiazuje_od=od,
+        status_vat=status,
+        podstawa="zgłoszenie VAT-R",
+        czestotliwosc_jpk=czestotliwosc,
+        metoda_kasowa=kasowa,
+    )
+
+
+def test_ustal_zmiany_metody_od_lutego_odmawia_a_od_kwietnia_przechodzi(spolka):
+    """Wpis miesięczny od 1.01.2027. Zmiana na kwartalną od 1.02.2027 wchodzi w środku kwartału: odmowa przed zapisem.
+    Od 1.04.2027 wchodzi od pierwszego dnia kwartału: przechodzi, a pierwszy wpis kończy się 31.03.2027."""
+    cfg, conn = spolka
+    _ustal(cfg, conn, date(2027, 1, 1), "czynny")
+
+    with pytest.raises(NieprawidloweDaneError, match="2027-02-01") as blad:
+        _ustal_od(cfg, conn, date(2027, 2, 1), czestotliwosc="kwartalna", kasowa=False)
+    assert blad.value.kod == "podatki.profil"
+    assert _ile(conn, "profil_vat_spolki") == 1
+
+    _ustal_od(cfg, conn, date(2027, 4, 1), czestotliwosc="kwartalna", kasowa=False)
+    assert uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 5, 10)).wiersze == (
+        ("2027-01-01", "2027-03-31", "czynny", "miesięczna", "nie"),
+        ("2027-04-01", "nadal", "czynny", "kwartalna", "nie"),
+    )
+
+
+def test_popraw_zmiany_metody_w_srodku_kwartalu_odmawia_bez_zapisu(spolka):
+    """Dwa wpisy miesięczne: od 1.01.2027 i od 1.03.2027. Zmiana drugiego na kwartalną nie zaczyna się od początku
+    kwartału, więc odmowa, a pierwszy wpis zostaje do 28.02.2027."""
+    cfg, conn = spolka
+    _ustal(cfg, conn, date(2027, 1, 1), "czynny")
+    _ustal(cfg, conn, date(2027, 3, 1), "czynny")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_spolki.popraw(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("kartoteka statusu VAT: granica przy popraw"),
+            obowiazuje_od=date(2027, 3, 1),
+            status_vat="czynny",
+            podstawa="zgłoszenie VAT-R",
+            powod="zmiana metody bez granicy kwartału",
+            czestotliwosc_jpk="kwartalna",
+            metoda_kasowa=False,
+        )
+
+    assert blad.value.kod == "podatki.profil"
+    assert uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 4, 1)).wiersze == (
+        ("2027-01-01", "2027-02-28", "czynny", "miesięczna", "nie"),
+        ("2027-03-01", "nadal", "czynny", "miesięczna", "nie"),
+    )
+
+
+def test_sasiad_bez_odpowiedzi_nie_blokuje_granicy_kwartalu(spolka):
+    """Wiersz sprzed 0480 zamknięty 28.02.2027 nie ma odpowiedzi. Kwartalny wpis od 1.03.2027 przechodzi: pusty sąsiad
+    nie jest metodą, a inaczej zamknęłaby się droga uzupełnienia starego wiersza."""
+    cfg, conn = spolka
+    conn.execute(
+        "INSERT INTO profil_vat_spolki (obowiazuje_od, obowiazuje_do, status_vat, podstawa) "
+        "VALUES ('2027-01-01', '2027-02-28', 'czynny', 'zgłoszenie VAT-R')"
+    )
+    conn.commit()
+
+    _ustal_od(cfg, conn, date(2027, 3, 1), czestotliwosc="kwartalna", kasowa=False)
+
+    assert uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 4, 1)).wiersze == (
+        ("2027-01-01", "2027-02-28", "czynny", "brak odpowiedzi", "brak odpowiedzi"),
+        ("2027-03-01", "nadal", "czynny", "kwartalna", "nie"),
+    )
+
+
+def test_ustal_odmawia_wpisu_od_miesiaca_ze_zlozonym_jpk(spolka):
+    """JPK za 2027-02 złożony. Wpis od 15.02.2027 odmawia (ten miesiąc niesie złożony plik), a od 1.03.2027 przechodzi."""
+    cfg, conn = spolka
+    _ustal(cfg, conn, date(2027, 1, 1), "czynny")
+    _zlozony_jpk(conn, "JPK_V7M", "2027-02")
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_vat_spolki.ustal(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("kartoteka statusu VAT: zwolnienie w rozliczonym miesiącu"),
+            obowiazuje_od=date(2027, 2, 15),
+            status_vat="zwolniony",
+            podstawa="zwolnienie z art. 113",
+        )
+    assert blad.value.kod == "podatki.status_vat_spolki_rozliczony"
+    assert _ile(conn, "profil_vat_spolki") == 1
+
+    uslugi_vat_spolki.ustal(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("kartoteka statusu VAT: zwolnienie od nierozliczonego miesiąca"),
+        obowiazuje_od=date(2027, 3, 1),
+        status_vat="zwolniony",
+        podstawa="zwolnienie z art. 113",
+    )
+    assert _ile(conn, "profil_vat_spolki") == 2

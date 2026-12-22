@@ -354,40 +354,6 @@ def zapisz(
         )
 
 
-def _sprawdz_granice_zmiany_metody(
-    *,
-    poprzedni_status: str,
-    nowy_status: str,
-    poprzednia: str,
-    nowa: str,
-    poprzednia_kasowa: bool | None,
-    nowa_kasowa: bool | None,
-    obowiazuje_od: date,
-) -> None:
-    """Zmiana metody JPK (miesięczna ↔ kwartalna) albo metody kasowej między dwoma profilami czynnymi
-    wchodzi tylko od pierwszego dnia kwartału. Art. 99 ust. 3 ustawy o VAT: przejście na
-    kwartalne składa się po zawiadomieniu do 25. dnia drugiego miesiąca kwartału, za
-    który złożona będzie pierwsza deklaracja kwartalna. Powrót na miesięczne od
-    pierwszego miesiąca kwartału wynika z art. 99 ust. 3c–3e i ust. 4. Start w środku
-    kwartału dałby miesiąc z dniami obu metod, więc zmianę odrzucamy przy zapisie.
-    Profil zwolniony albo niezarejestrowany nie ma metody, więc rejestracja w środku
-    kwartału przechodzi."""
-    if poprzedni_status != "czynny" or nowy_status != "czynny":
-        return
-    # Brak odpowiedzi (`None`) i „nie” to ta sama metoda zwykła: zmienia się dopiero „tak”.
-    zmiana_kasowej = bool(poprzednia_kasowa) != bool(nowa_kasowa)
-    if poprzednia == nowa and not zmiana_kasowej:
-        return
-    if obowiazuje_od.month not in (1, 4, 7, 10) or obowiazuje_od.day != 1:
-        co = f"metody JPK ({poprzednia} → {nowa})" if poprzednia != nowa else "metody kasowej"
-        raise NieprawidloweDaneError(
-            f"Zmiana {co} od {obowiazuje_od.isoformat()} "
-            "jest możliwa tylko od pierwszego dnia kwartału (1 stycznia, 1 kwietnia, "
-            "1 lipca albo 1 października), bo art. 99 ust. 3 ustawy o VAT zmienia metodę "
-            "od początku kwartału.", kod="podatki.profil"
-        )
-
-
 def _profil_obejmujacy(conn: sqlite3.Connection, dzien: date, wykluczony_id: int) -> ProfilPodatkowy | None:
     # Połączenie należy do wołającego, który może czytać krotkami: `row_factory` wraca do jego wartości.
     poprzednie = conn.row_factory
@@ -419,7 +385,7 @@ def _sprawdz_granice_sasiadow(
     `wykluczony_id` to profil, który jest korygowany, i nie jest sam sobie sąsiadem."""
     poprzedni = _profil_obejmujacy(conn, obowiazuje_od - timedelta(days=1), wykluczony_id)
     if poprzedni is not None:
-        _sprawdz_granice_zmiany_metody(
+        kartoteka_vat.sprawdz_granice_zmiany_metody(
             poprzedni_status=poprzedni.status_vat,
             nowy_status=status_vat,
             poprzednia=poprzedni.czestotliwosc_jpk,
@@ -442,7 +408,7 @@ def _sprawdz_granice_sasiadow(
     if wiersz is None:
         return
     nastepny = _z_wiersza(wiersz)
-    _sprawdz_granice_zmiany_metody(
+    kartoteka_vat.sprawdz_granice_zmiany_metody(
         poprzedni_status=status_vat,
         nowy_status=nastepny.status_vat,
         poprzednia=czestotliwosc_jpk,

@@ -155,10 +155,19 @@ def ustal(
     metoda_kasowa: bool | None = None,
 ) -> int:
     """Zapisuje kartotekę statusu VAT spółki obowiązującą od `obowiazuje_od`.
-    Odmawia JDG przed zapisem, a brakującej odpowiedzi przed zapisem."""
+    Odmawia JDG przed zapisem, a brakującej odpowiedzi przed zapisem. Odmawia też wpisu, który zaczyna się w miesiącu
+    ze złożonym JPK (albo w późniejszym), jak `popraw`: zmiana okresu rozliczonego idzie poza programem."""
     wymagaj_ksiegi_handlowe(cfg)
     _sprawdz_jpk(status_vat, czestotliwosc_jpk, metoda_kasowa)
     with operacja(conn, kontekst):
+        miesiac = f"{obowiazuje_od.year:04d}-{obowiazuje_od.month:02d}"
+        if rv.jpk_zlozony_od(conn, miesiac):
+            raise PodatkiError(
+                f"Okres statusu VAT spółki od {obowiazuje_od.isoformat()} zaczyna się w rozliczonym miesiącu: "
+                f"za {miesiac} albo za późniejszy miesiąc złożono JPK, który go niesie. "
+                "Program nie zmienia okresu w złożonym pliku. Korektę składa się poza programem.",
+                kod="podatki.status_vat_spolki_rozliczony",
+            )
         return podatki_status_vat.ustal_spolki(
             conn,
             obowiazuje_od=obowiazuje_od,
