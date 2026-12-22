@@ -1667,8 +1667,13 @@ def przyjmij_srodek_trwaly_i_eksportuj(
                 "dodatkowe (art. 22g ust. 1 ustawy o PIT).",
                 kod="kpir.wartosc_srodka_za_niska",
             )
-    # Kurs z sieci przed transakcją: nie trzymamy blokady bazy na czas odpowiedzi NBP.
-    kurs_euro = _kurs_euro_jednorazowego(data_przyjecia.year) if metoda == "jednorazowa" else None
+    # Kurs z sieci przed transakcją: nie trzymamy blokady bazy na czas odpowiedzi NBP. Bez potwierdzenia
+    # uprawnienia NBP nie jest pytany wcale: odmowę wydaje `_sprawdz_metode`, a nie brak sieci.
+    kurs_euro = (
+        _kurs_euro_jednorazowego(data_przyjecia.year)
+        if metoda == "jednorazowa" and uprawnienie_jednorazowe
+        else None
+    )
     with operacja(conn, kontekst):
         srodek_id = kpir_srodki_trwale.przyjmij_srodek_trwaly(
             conn,
