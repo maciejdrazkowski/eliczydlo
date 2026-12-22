@@ -308,12 +308,17 @@ def dodaj_roznice(
     opis: str = Form(""),
     podstawa_prawna: str = Form(""),
     dra: str = Form(""),
+    charakter: str = Form(""),
+    rok_ujecia: str = Form(""),
 ) -> Response:
     """Korekta dochodu podatkowego, ta sama funkcja co CLI `cit roznica dodaj` i okno. Napisy idą wprost
     do adaptera. DRA przyjmuje tylko rodzaj `nkup` (składki płatnika); bez DRA nkup jest zwykłą
     korektą, a pozostałe rodzaje DRA odrzucają. Odmowa usługi wraca pod formularzem i nie zostawia wiersza."""
     if not okres_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
+    tekst_roku = rok_ujecia.strip()
+    if tekst_roku and not tekst_roku.isdigit():
+        raise HTTPException(status_code=400, detail="Rok ujęcia w księgach ma postać RRRR.")
     operacje.sprawdz_token(token_operacji)
     numer_dra = dra.strip()
     with otworz(request, EKRAN) as kon:
@@ -331,6 +336,8 @@ def dodaj_roznice(
                 podstawa_prawna=podstawa_prawna,
                 dra=numer_dra,
                 dzisiaj=date.today(),
+                charakter=charakter.strip() or None,
+                rok_ujecia_w_ksiegach=int(tekst_roku) if tekst_roku else None,
             )
             if rodzaj == "nkup" and numer_dra:
                 return {"tekst": f"Ujęto nkup (różnica nr {id_roznicy}) i związano go z DRA {numer_dra}."}

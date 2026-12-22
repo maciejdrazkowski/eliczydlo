@@ -1280,6 +1280,8 @@ class EkranZamkniecia(QWidget):
         self._pole_do = PoleDatyBezWartosciPoczatkowej()
         self._pole_podstawa_okresu = QLineEdit()
         self._pole_podstawa_okresu.setPlaceholderText("podstawa, gdy okres > 12 miesięcy")
+        self._pole_pierwszy_po_zmianie = QCheckBox("pierwszy po zmianie roku obrotowego (do 23 miesięcy)")
+        self._pole_poczatek_roku = PoleDatyBezWartosciPoczatkowej()
         self._przycisk_otworz_okres = QPushButton("Otwórz okres")
         self._przycisk_otworz_okres.clicked.connect(self._otworz_okres)
         pasek_otwarcia = QHBoxLayout()
@@ -1291,6 +1293,9 @@ class EkranZamkniecia(QWidget):
         pasek_otwarcia.addWidget(self._pole_do)
         pasek_otwarcia.addWidget(QLabel("Podstawa:"))
         pasek_otwarcia.addWidget(self._pole_podstawa_okresu)
+        pasek_otwarcia.addWidget(self._pole_pierwszy_po_zmianie)
+        pasek_otwarcia.addWidget(QLabel("Początek roku obrotowego:"))
+        pasek_otwarcia.addWidget(self._pole_poczatek_roku)
         pasek_otwarcia.addStretch()
         pasek_otwarcia.addWidget(self._przycisk_otworz_okres)
 
@@ -1366,6 +1371,8 @@ class EkranZamkniecia(QWidget):
             data_od,
             data_do,
             podstawa=self._pole_podstawa_okresu.text().strip() or None,
+            pierwszy_po_zmianie_roku=self._pole_pierwszy_po_zmianie.isChecked(),
+            poczatek_roku_obrotowego=self._pole_poczatek_roku.wartosc(),
             opis=f"Otwarcie okresu {nazwa}.",
         )
 

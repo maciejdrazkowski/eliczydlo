@@ -6374,6 +6374,8 @@ def dodaj_roznice_cit(
     dra: str | None,
     dzisiaj: date,
     dekret_id: int | None = None,
+    charakter: str | None = None,
+    rok_ujecia_w_ksiegach: int | None = None,
 ) -> int:
     """Korekta dochodu podatkowego spółki: CLI `cit roznica dodaj`, okno i strona wołają tę samą
     funkcję. Rodzaj wybiera drogę: `nkup` z okresem DRA wiąże się z DRA w jednej transakcji
@@ -6393,6 +6395,10 @@ def dodaj_roznice_cit(
         raise NieprawidloweDaneError(
             "Okres DRA dotyczy wyłącznie rodzaju nkup: wiąże się tylko z nkup składek płatnika.",
             kod="cit.roznica",
+        )
+    if rodzaj_roznicy == "nkup" and (charakter is not None or rok_ujecia_w_ksiegach is not None):
+        raise NieprawidloweDaneError(
+            "Charakter przychodu i rok ujęcia w księgach nie dotyczą nkup.", kod="cit.roznica"
         )
     if rodzaj_roznicy == "nkup" and numer_dra is None:
         return uslugi_cit.zapisz_nkup_bez_dra(
@@ -6429,6 +6435,8 @@ def dodaj_roznice_cit(
         opis=opis,
         podstawa_prawna=podstawa_prawna,
         dekret_id=dekret_id,
+        charakter=charakter,
+        rok_ujecia_w_ksiegach=rok_ujecia_w_ksiegach,
     )
 
 
@@ -9922,12 +9930,21 @@ def otworz_okres_obrotowy(
     *,
     kontekst: Kontekst,
     podstawa: str | None = None,
+    pierwszy_po_zmianie_roku: bool = False,
+    poczatek_roku_obrotowego: date | None = None,
 ) -> int:
     """„Otwórz okres obrotowy” (okno, strona, CLI): ta sama funkcja co `ksiegi okres otworz`,
     `uslugi.ksiegi.otworz_okres_obrotowy`. Zwraca identyfikator nowego okresu; odmowa jest
     wyjątkiem bez zapisu."""
     return uslugi_ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa=nazwa, data_od=data_od, data_do=data_do, podstawa=podstawa
+        conn,
+        kontekst=kontekst,
+        nazwa=nazwa,
+        data_od=data_od,
+        data_do=data_do,
+        podstawa=podstawa,
+        pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku,
+        poczatek_roku_obrotowego=poczatek_roku_obrotowego,
     )
 
 

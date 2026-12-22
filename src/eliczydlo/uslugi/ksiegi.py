@@ -186,8 +186,14 @@ def otworz_okres_obrotowy(
     data_od: date,
     data_do: date,
     podstawa: str | None = None,
+    pierwszy_po_zmianie_roku: bool = False,
+    poczatek_roku_obrotowego: date | None = None,
 ) -> int:
     """Zakłada okres obrotowy jako parę dat.
+
+    `pierwszy_po_zmianie_roku` oznacza okres, który po zmianie roku obrotowego trwa dłużej niż 12 miesięcy
+    (najwyżej 23, art. 8 ust. 3 CIT); model odmawia, gdy długość się nie zgadza. `poczatek_roku_obrotowego`
+    to początek przyjętego roku obrotowego, od którego liczy się „drugą połowę roku” pierwszego okresu.
 
     Okres obejmujący więcej niż `_NAJDLUZEJ_OKRES_MIESIECY` miesięcy odmawia przed zapisem. Okres dłuższy niż
     12 miesięcy wymaga `podstawa` (niepustego opisu, np. „pierwszy okres spółki od 1.07.2026”): pierwszy okres
@@ -213,7 +219,13 @@ def otworz_okres_obrotowy(
         )
     with operacja(conn, kontekst):
         return ksiegi_model.otworz_okres(
-            conn, nazwa=nazwa, data_od=data_od, data_do=data_do, podstawa=podstawa_tekst or None
+            conn,
+            nazwa=nazwa,
+            data_od=data_od,
+            data_do=data_do,
+            podstawa=podstawa_tekst or None,
+            pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku,
+            poczatek_roku_obrotowego=poczatek_roku_obrotowego,
         )
 
 

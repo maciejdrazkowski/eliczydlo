@@ -269,6 +269,7 @@ def _wpisz_roznice(conn: sqlite3.Connection, okres_id: int) -> tuple[int, int]:
         kwota=_PRZYCHOD_NIEPODATKOWY,
         opis="Umorzona pożyczka od wspólnika",
         podstawa_prawna="art. 12 ust. 4 ustawy o CIT",
+        charakter="przejsciowy",
     )
     return nkup_id, przychod_id
 

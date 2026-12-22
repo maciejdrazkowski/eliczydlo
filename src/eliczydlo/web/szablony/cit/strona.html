@@ -83,6 +83,14 @@
       <input type="text" id="roznica-podstawa" name="podstawa_prawna" required></div>
       <div class="pole"><label for="roznica-dra">Okres DRA (RRRR-MM), tylko dla nkup składek płatnika</label>
       <input type="text" id="roznica-dra" name="dra" pattern="[0-9]{4}-[0-9]{2}" placeholder="RRRR-MM"></div>
+      <div class="pole"><label for="roznica-charakter">Charakter przychodu niepodatkowego (wymagany dla tego rodzaju)</label>
+      <select id="roznica-charakter" name="charakter">
+        <option value="">— bez —</option>
+        <option value="trwaly">trwale zwolniony (K_1)</option>
+        <option value="przejsciowy">niepodlegający opodatkowaniu w roku bieżącym (K_2)</option>
+      </select></div>
+      <div class="pole"><label for="roznica-rok">Rok ujęcia w księgach (RRRR), tylko koszt spoza ksiąg ujęty w księgach lat ubiegłych (K_6)</label>
+      <input type="text" id="roznica-rok" name="rok_ujecia" pattern="[0-9]{4}" placeholder="RRRR"></div>
       <button type="submit">Ujmij korektę</button>
     </form>
     <div id="wynik-roznica" aria-live="polite"></div>
