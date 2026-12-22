@@ -7,14 +7,18 @@ t.j. DU/2026/522), euro przeliczone kursem 4,3000 do grosza, bez zaokrąglenia d
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.ksiegi.sprawozdanie import DaneProgow, Progi, kategoria_jednostki, obowiazek_badania
+from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import kontekst_testowy
@@ -226,3 +230,90 @@ def test_badanie_od_kursu_bez_zaokraglenia_do_tysiecy_zl(spolka, monkeypatch, tm
     )
     assert ocena.obowiazek_badania is True
 
+
+
+def test_badanie_dokladnie_dwa_z_trzech_daje_tak() -> None:
+    # Aktywa 13 437 600 zł ≥ 13 437 500 zł (tak), przychody 26 000 000 zł < 26 875 000 zł (nie),
+    # zatrudnienie 50 ≥ 50 (tak). Dwa z trzech: badanie. Warunek „≥ 3” dałby False.
+    poprzedni = _dane("13437600", "26000000", "50")
+    assert obowiazek_badania(poprzedni, BADANIE) is True
+
+
+def test_badanie_w_usludze_pozycja_zapis_firmy_i_odmowa_bez_daty(spolka, monkeypatch, tmp_path: Path) -> None:
+    # Rok poprzedni jak w testach kursu: dwa z trzech progów, więc obowiązek badania jest True.
+    conn, _okres_2026, okres_2027 = spolka
+
+    def dane_roku(_conn, _okres, _sprawozdanie, *, poprzedni: bool) -> tuple[DaneProgow, str]:
+        if poprzedni:
+            return DaneProgow(Decimal("13437600"), Decimal("26000000"), Decimal("50")), "oswiadczenie"
+        return DaneProgow(Decimal("5000"), Decimal("5000"), Decimal("3")), "oswiadczenie"
+
+    monkeypatch.setattr(uslugi_ksiegi, "_dane_roku", dane_roku)
+    kontekst = kontekst_testowy("podpis z badaniem")
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027, kurs_eur=Decimal("4.3"))
+    assert ocena.obowiazek_badania is True
+    assert any("badanie przed zatwierdzeniem" in p for p in ocena.pozycje)
+
+    # Firma bez daty umowy o badanie: odmowa przed zapisem, pozycja zostaje.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.zapisz_podpis_i_badanie(
+            conn,
+            kontekst=kontekst,
+            okres_id=okres_2027,
+            podpisal="Testowa Osoba",
+            data_podpisu=date(2028, 3, 15),
+            zarzad_jednoosobowy=True,
+            badanie_firma="Firma Audytorska Testowa",
+        )
+    assert blad.value.kod == "ksiegi.badanie_niepelne"
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027, kurs_eur=Decimal("4.3"))
+    assert any("badanie przed zatwierdzeniem" in p for p in ocena.pozycje)
+
+    # Firma z datą umowy: zapis zdejmuje pozycję.
+    uslugi_ksiegi.zapisz_podpis_i_badanie(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_2027,
+        podpisal="Testowa Osoba",
+        data_podpisu=date(2028, 3, 15),
+        zarzad_jednoosobowy=True,
+        badanie_firma="Firma Audytorska Testowa",
+        badanie_umowa_data=date(2027, 11, 15),
+    )
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027, kurs_eur=Decimal("4.3"))
+    assert not any("badanie przed zatwierdzeniem" in p for p in ocena.pozycje)
+
+
+def _umowy_2027(_conn, miesiac: str) -> list[SimpleNamespace]:
+    """Osoba 2: „3/4” cały rok. Osoba 1: „1/2” cały rok, a w I–VI drugą umowę „1/1” (liczy się najwyższa).
+    Osoba 3: zlecenie, nie wlicza się."""
+    wynik = [
+        SimpleNamespace(rodzaj="umowa_o_prace", ubezpieczony_id=2, wymiar_etatu="3/4"),
+        SimpleNamespace(rodzaj="umowa_zlecenie", ubezpieczony_id=3, wymiar_etatu="1/1"),
+        SimpleNamespace(rodzaj="umowa_o_prace", ubezpieczony_id=1, wymiar_etatu="1/2"),
+    ]
+    if int(miesiac[5:7]) <= 6:
+        wynik.append(SimpleNamespace(rodzaj="umowa_o_prace", ubezpieczony_id=1, wymiar_etatu="1/1"))
+    return wynik
+
+
+def test_zatrudnienie_z_kartoteki_liczy_najwyzszy_wymiar_na_osobe_i_srednia(monkeypatch) -> None:
+    # Stan I–VI: 1,0 (osoba 1, najwyższa umowa) + 0,75 = 1,75. Stan VII–XII: 0,5 + 0,75 = 1,25.
+    # Suma 6·1,75 + 6·1,25 = 18,00, średnia za 12 miesięcy 18 / 12 = 1,5.
+    monkeypatch.setattr(place_kartoteka, "umowy_w_miesiacu", _umowy_2027)
+    okres = OkresObrotowy(id=1, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31), status="otwarty")
+    zatrudnienie, zrodlo = uslugi_ksiegi._zatrudnienie_okresu(sqlite3.connect(":memory:"), okres)
+    assert zatrudnienie == Decimal("1.5")
+    assert zrodlo == uslugi_ksiegi.ZRODLO_KARTOTEKA
+
+
+def test_zatrudnienie_z_kartoteki_bez_wymiaru_odmawia(monkeypatch) -> None:
+    monkeypatch.setattr(
+        place_kartoteka,
+        "umowy_w_miesiacu",
+        lambda _conn, _miesiac: [SimpleNamespace(rodzaj="umowa_o_prace", ubezpieczony_id=1, wymiar_etatu=None)],
+    )
+    okres = OkresObrotowy(id=1, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31), status="otwarty")
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi._zatrudnienie_okresu(sqlite3.connect(":memory:"), okres)
+    assert blad.value.kod == "ksiegi.zatrudnienie_brak_wymiaru"

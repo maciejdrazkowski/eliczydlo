@@ -272,14 +272,19 @@ def test_wskazanie_analityki_jest_zapisane_w_polityce(spolka) -> None:
 
 @pytest.mark.parametrize("zle", ["405", "404.EMER", "405."])
 def test_konto_emerytalne_musi_byc_analityka_405(tmp_path: Path, zle: str) -> None:
-    """Samo konto 405 albo cudze konto nie wskazuje części emerytalnej."""
+    """Samo konto 405 albo cudze konto nie wskazuje części emerytalnej. Zmiana wchodzi od 1.01.2028 (okres 2028
+    zaczyna się tego dnia), więc odmowę daje sprawdzenie analityki, a nie data okresu. Bez sprawdzenia analityki
+    „405” przeszłoby, a „405.” trafiłoby w błąd braku w planie kont, nie w tę odmowę."""
     conn, kontekst, _, _ = _zaloz(tmp_path, None)
-    with pytest.raises(ValueError):
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2028", data_od=date(2028, 1, 1), data_do=date(2028, 12, 31)
+    )
+    with pytest.raises(ValueError, match="nie jest analityką konta 405"):
         uslugi_ksiegi.ustal_polityke_rachunkowosci(
             conn,
             kontekst=kontekst,
-            obowiazuje_od=date(2027, 7, 1),
-            uchwala_data=date(2027, 6, 20),
+            obowiazuje_od=date(2028, 1, 1),
+            uchwala_data=date(2027, 12, 15),
             uchwala_oznaczenie="Uchwała nr 2/2027",
             zalacznik_sprawozdania="5",
             wariant_rzis="porownawczy",
