@@ -246,6 +246,7 @@ def faktury_zakup(request: Request) -> Response:
             "token_call_off_ustanie": operacje.nowy_token(),
             "token_anulowania_przemieszczenia": operacje.nowy_token(),
             "token_dowod_przemieszczenia": operacje.nowy_token(),
+            "token_stawka_przemieszczenia": operacje.nowy_token(),
             "token_wycofaj_dostawe_art17": operacje.nowy_token(),
             "token_anulowania_call_off": operacje.nowy_token(),
             "token_anulowania_zdarzenia": operacje.nowy_token(),
@@ -731,6 +732,32 @@ def dowod_przemieszczenia(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "zapisz_dowod_przemieszczenia", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Dowód wywozu przemieszczenia", wynik, stan)
+
+
+@router.post("/faktury-zakup/przemieszczenie/stawka")
+def stawka_przemieszczenia(
+    request: Request,
+    token_operacji: str = Form(""),
+    dowod: str = Form(""),
+    stawka: str = Form(""),
+) -> Response:
+    """Stawka krajowa WDT z przemieszczenia po numerze WEW: ta sama funkcja co `rejestr-vat przemieszczenie-stawka`
+    i okno. Bez niej dostawa bez dowodu nie wejdzie do JPK za okres, w którym ma wejść ze stawką krajową."""
+    with otworz(request, EKRAN) as kon:
+        numer = dowod.strip()
+
+        def wykonaj() -> dict[str, Any]:
+            zapisany = polecenia.zapisz_stawke_przemieszczenia(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: stawka krajowa przemieszczenia {numer}"),
+                dowod=numer,
+                stawka=stawka.strip(),
+            )
+            return {"wynik": f"Zapisano stawkę krajową {stawka.strip()} % dla WDT {zapisany}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zapisz_stawke_przemieszczenia", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Stawka krajowa przemieszczenia", wynik, stan)
 
 
 @router.post("/faktury-zakup/dostawa-art17/wycofaj")

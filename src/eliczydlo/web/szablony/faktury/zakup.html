@@ -307,6 +307,21 @@
 </section>
 
 <section>
+  <h2>Stawka krajowa WDT z przemieszczenia</h2>
+  <p>Bez dowodu wywozu w terminie WDT z przemieszczenia wchodzi do JPK_V7M i VAT-UE ze stawką krajową w okresie następnym (art. 42 ust. 12 ustawy o VAT). Program jej nie zna: wpisz stawkę. Bez niej ten okres się nie złoży, a program powie, co uzupełnić.</p>
+  <form method="post" action="/faktury-zakup/przemieszczenie/stawka" hx-post="/faktury-zakup/przemieszczenie/stawka" hx-target="#wynik-stawka-przemieszczenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_stawka_przemieszczenia }}">
+    <label for="sp_numer">Numer przemieszczenia (WEW/RRRR/NNNN)</label>
+    <input type="text" id="sp_numer" name="dowod" placeholder="WEW/2027/0001" required>
+    <label for="sp_stawka">Stawka krajowa (23, 8 albo 5)</label>
+    <input type="text" id="sp_stawka" name="stawka" inputmode="numeric" required>
+    <button type="submit">Zapisz stawkę krajową</button>
+  </form>
+  <div id="wynik-stawka-przemieszczenia" aria-live="polite"></div>
+</section>
+
+<section>
   <h2>Wycofanie dostawy z art. 17</h2>
   <p>Dostawa towaru z art. 17 wycofuje się po id faktury zakupu. Oba wiersze rejestru VAT dostają znacznik anulowania z powodem i datą, a KPiR dostaje storno kosztu w miesiącu podanej daty (ten miesiąc musi być otwarty). Wierszy nie kasuje się; ta sama faktura da się potem wpisać ponownie.</p>
   <form method="post" action="/faktury-zakup/dostawa-art17/wycofaj" hx-post="/faktury-zakup/dostawa-art17/wycofaj" hx-target="#wynik-wycofaj-dostawe-art17">

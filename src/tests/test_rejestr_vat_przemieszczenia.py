@@ -147,9 +147,8 @@ def test_wdt_20000_zl_idzie_do_k21_w_jpk_i_do_vat_ue_grupa1(cfg_i_baza):
     assert wynik.podatek == Decimal("0")
     assert wynik.kwoty == {"k_21": Decimal("20000.00")}
     # Bez faktury obowiązek przypada 15. dnia następnego miesiąca (art. 20 ust. 1): WDT z 15.03 wpada w kwiecień.
-    # Bez dowodu wywozu WDT nie wykazuje się jako 0 %: JPK za okres odmawia (art. 42 ust. 1 pkt 2 ustawy o VAT).
-    with pytest.raises(NieprawidloweDaneError, match="WEW/2027/0001 nie ma dowodu wywozu"):
-        dane.zbierz(conn, "2027-04")
+    # Bez dowodu wywozu WDT nie wykazuje się jako 0 % (art. 42 ust. 1 pkt 2 ustawy o VAT): JPK za kwiecień powstaje bez niej.
+    assert dane.zbierz(conn, "2027-04").k_21 == Decimal("0")
     _dowod(conn)
     jpk = dane.zbierz(conn, "2027-04")
     assert jpk.k_21 == Decimal("20000.00")
@@ -163,6 +162,7 @@ def test_wdt_20000_zl_idzie_do_k21_w_jpk_i_do_vat_ue_grupa1(cfg_i_baza):
 def test_wdt_jest_w_xml_vat_ue_i_przechodzi_xsd(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _wdt(cfg, conn)
+    _dowod(conn)
 
     # WDT z 15.03.2027 ma obowiązek 15.04.2027 (art. 20 ust. 1), więc trafia do VAT-UE za kwiecień.
     wynik = uslugi_vat_ue.generuj(cfg, conn, "2027-04", "VAT-UE", kontekst=_kontekst(), data_wytworzenia=_WYTWORZONO)
@@ -1044,14 +1044,15 @@ def test_rozliczenie_call_off_sprawdza_status_na_dzien_konwersji(tmp_path):
 # wysyłka 15 000,00 zł, termin 10.01.2028, WDT 11.01.2028 (okres 2028-02); powrót 4 000,00 zł z 15.08.2027.
 
 
-def test_wdt_bez_dowodu_wywozu_blokuje_jpk_i_vat_ue_tylko_za_swoj_okres(cfg_i_baza):
+def test_wdt_bez_dowodu_wywozu_nie_wchodzi_do_jpk_i_vat_ue_tylko_za_swoj_okres(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _wdt(cfg, conn)  # WEW/2027/0001, 20 000 zł, obowiązek 15.04.2027, okres 2027-04
-    with pytest.raises(NieprawidloweDaneError, match="WEW/2027/0001 nie ma dowodu wywozu"):
-        dane.zbierz(conn, "2027-04")
-    with pytest.raises(NieprawidloweDaneError, match="WEW/2027/0001 nie ma dowodu wywozu"):
-        vat_dane.zbierz(conn, "2027-04")
-    # Okres bez tej WDT nie jest blokowany.
+    # Bez dowodu dostawy nie ma w JPK ani VAT-UE za kwiecień: plik powstaje, a ostrzeżenie mówi, czego brakuje.
+    jpk = dane.zbierz(conn, "2027-04")
+    assert jpk.k_21 == Decimal("0")
+    assert any("WEW/2027/0001" in o and "brak dowodu wywozu" in o for o in jpk.odmowy_pozycji)
+    assert vat_dane.zbierz(conn, "2027-04").pozycje == {}
+    # Okres bez tej WDT nie jest zmieniony.
     assert dane.zbierz(conn, "2027-05").k_21 == Decimal("0")
 
 
@@ -1489,3 +1490,129 @@ def test_cli_wylaczenie_zapisuje_wiersz_bez_kwot_i_bez_vat_ue(repo):
     finally:
         conn.close()
     assert wiersz == ("wylaczenie", "2027-02", None, None, None, None, None, None, "5000.00")
+
+
+# --- WDT z przemieszczenia bez dowodu wywozu: art. 42 ust. 12 i 12a (uwaga R006#5) -------------------------
+# Liczby policzone RĘCZNIE: WDT 20 000,00 zł z 15.03.2027, obowiązek 15.04.2027, okres 2027-04. Termin deklaracji
+# za kwiecień: 25.05.2027 (wtorek). Termin za czerwiec: 25.07.2027 to niedziela, więc 26.07.2027 (poniedziałek).
+# Stawka krajowa 23 %: 20 000,00 × 23 % = 4 600,00 zł. Miesięczny okres stawki krajowej to kolejny po następnym,
+# czyli 2027-06 (art. 42 ust. 12 pkt 2). Kwartalny: II kwartał 2027, okres stawki krajowej to III kwartał, 2027-09.
+
+
+def test_wdt_bez_dowodu_w_terminie_wypada_z_kwietnia_z_ostrzezeniem_i_nie_blokuje_plikow(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    jpk = dane.zbierz(conn, "2027-04")
+    assert (jpk.k_21, len(jpk.sprzedaz)) == (Decimal("0"), 0)
+    assert len(jpk.odmowy_pozycji) == 1
+    assert "WEW/2027/0001" in jpk.odmowy_pozycji[0]
+    assert "brak dowodu wywozu" in jpk.odmowy_pozycji[0]
+    assert "za 2027-06" in jpk.odmowy_pozycji[0]
+    assert any("WEW/2027/0001" in o for o in vat_dane.zbierz(conn, "2027-04").ostrzezenia)
+
+
+def test_wdt_bez_dowodu_bez_stawki_odmawia_dopiero_okresu_stawki(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    assert dane.zbierz(conn, "2027-04").k_21 == Decimal("0")
+    with pytest.raises(NieprawidloweDaneError, match=r"przemieszczenie-stawka --numer WEW/2027/0001"):
+        dane.zbierz(conn, "2027-06")
+
+
+def test_stawka_krajowa_23_procent_idzie_do_k19_k20_w_czerwcu(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    assert rv_przemieszczenia.zapisz_stawke_krajowa(conn, dowod="WEW/2027/0001", stawka="23") == "WEW/2027/0001"
+    jpk = dane.zbierz(conn, "2027-06")
+    assert (jpk.k_19, jpk.k_20, jpk.k_21) == (Decimal("20000.00"), Decimal("4600.00"), Decimal("0"))
+    assert [(w.dowod_sprzedazy, w.typ_dokumentu, dict(w.kwoty)) for w in jpk.sprzedaz] == [
+        ("WEW/2027/0001", "WEW", {"k_19": Decimal("20000.00"), "k_20": Decimal("4600.00")})
+    ]
+    # W kwietniu dostawy już nie ma, a za czerwiec VAT-UE nie wykazuje stawki krajowej.
+    assert dane.zbierz(conn, "2027-04").k_19 == Decimal("0")
+    assert vat_dane.zbierz(conn, "2027-06").pozycje == {}
+
+
+def test_dowod_przed_terminem_kwietnia_zostaje_w_kwietniu_bez_stawki_w_czerwcu(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    _dowod(conn)  # 10.05.2027, przed terminem deklaracji za kwiecień
+    jpk = dane.zbierz(conn, "2027-04")
+    assert jpk.k_21 == Decimal("20000.00")
+    assert jpk.odmowy_pozycji == ()
+    assert dane.zbierz(conn, "2027-06").k_19 == Decimal("0")
+
+
+def test_dowod_po_terminie_kwietnia_wraca_korekta_do_kwietnia_12a(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    _dowod(conn, data=date(2027, 6, 10))  # po 25.05.2027, przed 26.07.2027
+    jpk = dane.zbierz(conn, "2027-04")
+    assert jpk.k_21 == Decimal("20000.00")
+    assert any("art. 42 ust. 12a" in o and "WEW/2027/0001" in o for o in jpk.odmowy_pozycji)
+    assert dane.zbierz(conn, "2027-06").odmowy_pozycji == ()
+    assert dane.zbierz(conn, "2027-06").k_19 == Decimal("0")
+
+
+def test_dowod_po_terminie_czerwca_wypada_ze_stawka_krajowa_i_wymaga_korekty(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    rv_przemieszczenia.zapisz_stawke_krajowa(conn, dowod="WEW/2027/0001", stawka="23")
+    assert dane.zbierz(conn, "2027-06").k_19 == Decimal("20000.00")
+    _dowod(conn, data=date(2027, 8, 2))  # po 26.07.2027, czyli po terminie deklaracji za czerwiec
+    jpk_czerwiec = dane.zbierz(conn, "2027-06")
+    assert (jpk_czerwiec.k_19, jpk_czerwiec.k_20) == (Decimal("0"), Decimal("0"))
+    assert any("wypada z 2027-06" in o for o in jpk_czerwiec.odmowy_pozycji)
+    assert dane.zbierz(conn, "2027-04").k_21 == Decimal("20000.00")
+
+
+def test_kwartalny_bez_dowodu_wchodzi_w_trzeci_kwartal_ze_stawka(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _wdt(cfg, conn)
+    jpk = dane.zbierz(conn, "2027-04", z_nadwyzka=False)
+    assert jpk.k_21 == Decimal("0")
+    assert any("za 2027-09" in o for o in jpk.odmowy_pozycji)
+    with pytest.raises(NieprawidloweDaneError, match=r"przemieszczenie-stawka --numer WEW/2027/0001"):
+        dane.zbierz(conn, "2027-09", z_nadwyzka=False)
+    rv_przemieszczenia.zapisz_stawke_krajowa(conn, dowod="WEW/2027/0001", stawka="23")
+    trzeci = dane.zbierz(conn, "2027-09", z_nadwyzka=False)
+    assert (trzeci.k_19, trzeci.k_20) == (Decimal("20000.00"), Decimal("4600.00"))
+    assert dane.zbierz(conn, "2027-06", z_nadwyzka=False).k_19 == Decimal("0")
+
+
+def test_stawka_krajowa_odmawia_bez_zapisu(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    with pytest.raises(NieprawidloweDaneError, match="Stawka krajowa to 23, 8 albo 5"):
+        rv_przemieszczenia.zapisz_stawke_krajowa(conn, dowod="WEW/2027/0001", stawka="7")
+    with pytest.raises(NieprawidloweDaneError, match="Nie ma przemieszczenia WEW/2027/0009"):
+        rv_przemieszczenia.zapisz_stawke_krajowa(conn, dowod="WEW/2027/0009", stawka="23")
+    assert conn.execute("SELECT stawka_krajowa FROM rejestr_vat_przemieszczenie").fetchone() == (None,)
+    uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka")
+    with pytest.raises(NieprawidloweDaneError, match="jest anulowane"):
+        rv_przemieszczenia.zapisz_stawke_krajowa(conn, dowod="WEW/2027/0001", stawka="23")
+
+
+def test_stawka_krajowa_tylko_dla_wdt_wylaczenie_odmowa(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wylaczenie(cfg, conn)
+    with pytest.raises(NieprawidloweDaneError, match="dotyczy WDT z art. 13 ust. 3, a WEW/2027/0001 to wylaczenie"):
+        rv_przemieszczenia.zapisz_stawke_krajowa(conn, dowod="WEW/2027/0001", stawka="23")
+
+
+def test_cli_przemieszczenie_stawka_zapisuje_i_odmawia_nieznanego_numeru(repo, capsys):
+    _profil_vat_w_repo(repo)
+    argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat"]
+    assert main(argumenty + ["przemieszczenie", "--rodzaj", "wdt", "--data", "2027-03-15", "--kraj", "DE",
+                             "--nr-vat-ue", "DE123456789", "--wartosc", "20000,00"]) == 0
+    capsys.readouterr()
+    assert main(argumenty + ["przemieszczenie-stawka", "--numer", "WEW/2027/0009", "--stawka", "8"]) == 1
+    assert "Nie ma przemieszczenia WEW/2027/0009" in capsys.readouterr().out
+    assert main(argumenty + ["przemieszczenie-stawka", "--numer", "WEW/2027/0001", "--stawka", "23"]) == 0
+    assert "Zapisano stawkę krajową 23 % dla WDT WEW/2027/0001." in capsys.readouterr().out
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT stawka_krajowa FROM rejestr_vat_przemieszczenie").fetchone() == ("23",)
+    finally:
+        conn.close()

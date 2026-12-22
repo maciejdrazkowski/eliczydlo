@@ -171,17 +171,21 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
 
     # Przemieszczenia bez faktury: WDT (art. 13 ust. 3) grupa 1 z numerem VAT UE podatnika w tym
     # kraju, WNT (art. 11 ust. 1) grupa 2. Numer z prefiksem kraju; w kluczu bez prefiksu.
-    for p in conn.execute(
-        "SELECT rodzaj, kraj, nr_vat_ue, k_21, k_23 FROM rejestr_vat_przemieszczenie "
-        "WHERE okres = ? AND rodzaj IN ('wdt', 'wnt') AND anulowany_powod IS NULL ORDER BY id",
+    # WDT z przemieszczenia idzie do informacji tylko z dowodem wywozu (0 %). Dostawa ze stawką krajową wypada,
+    # a jej powód trafia do ostrzeżeń (art. 42 ust. 12 i 12a ustawy o VAT).
+    wdt_przem, ostrzezenia_przem = rv_przemieszczenia.wdt_do_okresu(
+        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres)
+    )
+    wykluczone.extend(ostrzezenia_przem)
+    for w in wdt_przem:
+        if w.zerowa:
+            _dodaj(sumy, (GRUPA_WDT, prefiks_vat_ue(w.kraj), w.nr_vat_ue[2:], FLAGA_ZWYKLA), w.wartosc)
+    for kraj, nr_vat, k_23 in conn.execute(
+        "SELECT kraj, nr_vat_ue, k_23 FROM rejestr_vat_przemieszczenie "
+        "WHERE okres = ? AND rodzaj = 'wnt' AND anulowany_powod IS NULL ORDER BY id",
         (okres,),
     ).fetchall():
-        rodzaj, kraj, nr_vat, k_21, k_23 = p
-        nr = nr_vat[2:]
-        if rodzaj == "wdt":
-            _dodaj(sumy, (GRUPA_WDT, prefiks_vat_ue(kraj), nr, FLAGA_ZWYKLA), Decimal(k_21))
-        else:
-            _dodaj(sumy, (GRUPA_WNT, prefiks_vat_ue(kraj), nr, FLAGA_ZWYKLA), Decimal(k_23))
+        _dodaj(sumy, (GRUPA_WNT, prefiks_vat_ue(kraj), nr_vat[2:], FLAGA_ZWYKLA), Decimal(k_23))
 
     # Wysyłka do magazynu call-off (art. 13h, grupa 4) nie ma kwoty: klucz dostaje wartość 1 jako
     # znacznik obecności. Okres to miesiąc wysyłki.

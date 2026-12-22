@@ -79,6 +79,7 @@ _POL_WEWNETRZNY = "faktury_zakupu_dokument_wewnetrzny"
 _POL_ANULUJ_WEWNETRZNY = "faktury_zakupu_anuluj_dokument_wewnetrzny"
 _POL_ANULUJ_PRZEMIESZCZENIE = "faktury_zakupu_anuluj_przemieszczenie"
 _POL_DOWOD_PRZEMIESZCZENIA = "faktury_zakupu_dowod_przemieszczenia"
+_POL_STAWKA_PRZEMIESZCZENIA = "faktury_zakupu_stawka_przemieszczenia"
 _POL_ANULUJ_CALL_OFF = "faktury_zakupu_anuluj_call_off"
 _POL_ANULUJ_ZDARZENIE_CALL_OFF = "faktury_zakupu_anuluj_zdarzenie_call_off"
 _POL_WYCOFAJ_DOSTAWE_ART17 = "faktury_zakupu_wycofaj_dostawe_art17"
@@ -123,6 +124,7 @@ _POLECENIA_ZAJMUJACE = (
     _POL_ANULUJ_WEWNETRZNY,
     _POL_ANULUJ_PRZEMIESZCZENIE,
     _POL_DOWOD_PRZEMIESZCZENIA,
+    _POL_STAWKA_PRZEMIESZCZENIA,
     _POL_ANULUJ_CALL_OFF,
     _POL_ANULUJ_ZDARZENIE_CALL_OFF,
     _POL_ZAMKNIJ_WYLACZENIE,
@@ -255,6 +257,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_wewnetrzny = QPushButton("Dokument wewnętrzny (VAT)")
         self._przycisk_anuluj_wewnetrzny = QPushButton("Anuluj dokument wewnętrzny…")
         self._przycisk_dowod_przemieszczenia = QPushButton("Dowód wywozu przemieszczenia…")
+        self._przycisk_stawka_przemieszczenia = QPushButton("Stawka krajowa przemieszczenia…")
         self._przycisk_anuluj_przemieszczenie = QPushButton("Anuluj przemieszczenie…")
         self._przycisk_anuluj_call_off = QPushButton("Anuluj wysyłkę call-off…")
         self._przycisk_wycofaj_dostawe_art17 = QPushButton("Wycofaj dostawę art. 17…")
@@ -308,6 +311,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_anuluj_wewnetrzny)
         pasek.addWidget(self._przycisk_anuluj_przemieszczenie)
         pasek.addWidget(self._przycisk_dowod_przemieszczenia)
+        pasek.addWidget(self._przycisk_stawka_przemieszczenia)
         pasek.addWidget(self._przycisk_anuluj_call_off)
         pasek.addWidget(self._przycisk_wycofaj_dostawe_art17)
         pasek.addWidget(self._przycisk_anuluj_zdarzenie_call_off)
@@ -396,6 +400,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_anuluj_wewnetrzny.clicked.connect(self._anuluj_wewnetrzny)
         self._przycisk_anuluj_przemieszczenie.clicked.connect(self._anuluj_przemieszczenie)
         self._przycisk_dowod_przemieszczenia.clicked.connect(self._dowod_przemieszczenia)
+        self._przycisk_stawka_przemieszczenia.clicked.connect(self._stawka_przemieszczenia)
         self._przycisk_anuluj_call_off.clicked.connect(self._anuluj_call_off)
         self._przycisk_wycofaj_dostawe_art17.clicked.connect(self._wycofaj_dostawe_art17)
         self._przycisk_anuluj_zdarzenie_call_off.clicked.connect(self._anuluj_zdarzenie_call_off)
@@ -880,6 +885,7 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia in (
             _POL_ANULUJ_PRZEMIESZCZENIE,
             _POL_DOWOD_PRZEMIESZCZENIA,
+            _POL_STAWKA_PRZEMIESZCZENIA,
             _POL_ANULUJ_CALL_OFF,
             _POL_ANULUJ_ZDARZENIE_CALL_OFF,
         ):
@@ -1046,6 +1052,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_anuluj_wewnetrzny.setEnabled(wolny)
         self._przycisk_anuluj_przemieszczenie.setEnabled(wolny)
         self._przycisk_dowod_przemieszczenia.setEnabled(wolny)
+        self._przycisk_stawka_przemieszczenia.setEnabled(wolny)
         self._przycisk_anuluj_call_off.setEnabled(wolny)
         self._przycisk_wycofaj_dostawe_art17.setEnabled(wolny)
         self._przycisk_anuluj_zdarzenie_call_off.setEnabled(wolny)
@@ -1798,6 +1805,28 @@ class EkranFakturyZakupu(QWidget):
                 dowod=numer.strip(),
                 data_otrzymania=data,
                 dokument=dokument.strip(),
+            ),
+            opis=f"{tytul} {numer.strip()}",
+        )
+
+    def _stawka_przemieszczenia(self) -> None:
+        """Stawka krajowa WDT z przemieszczenia: ta sama funkcja co `rejestr-vat przemieszczenie-stawka` i strona.
+        Bez niej dostawa bez dowodu nie wejdzie do JPK za okres, w którym ma wejść ze stawką krajową."""
+        tytul = "Stawka krajowa przemieszczenia"
+        numer, ok = QInputDialog.getText(self, tytul, "Numer przemieszczenia (WEW/RRRR/NNNN):")
+        if not ok or not numer.strip():
+            return
+        stawka, ok = QInputDialog.getText(self, tytul, "Stawka krajowa (23, 8 albo 5):")
+        if not ok or not stawka.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STAWKA_PRZEMIESZCZENIA,
+            partial(
+                polecenia.zapisz_stawke_przemieszczenia,
+                dowod=numer.strip(),
+                stawka=stawka.strip(),
             ),
             opis=f"{tytul} {numer.strip()}",
         )

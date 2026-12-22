@@ -743,6 +743,8 @@ def zbierz(
     kwartalny = rv_nabycie.okres_kwartalny(conn, okres)
     wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(conn, okres, kwartalny=kwartalny)
     wiersze_sprzedaz.extend(wywoz)
+    wdt_przem, ostrzezenia_wdt_przem = rv_przemieszczenia.wdt_do_okresu(conn, okres, kwartalny=kwartalny)
+    odmowy_pozycji = (*odmowy_pozycji, *ostrzezenia_wdt_przem)
     # Metoda kasowa: faktura wchodzi do JPK częściami, w okresie zapłaty albo 180. dnia (art. 21 ust. 1).
     wiersze_sprzedaz.extend(vat_kasowy.wiersze_okresu(conn, okres))
     sprzedaz = []
@@ -875,26 +877,34 @@ def zbierz(
 
     # Przemieszczenia bez faktury (art. 11 ust. 1 i 13 ust. 3 ustawy o VAT): WDT i WNT z dokumentem
     # WEW. Wylaczenie z art. 13 ust. 4 nie ma kwot, więc nie wchodzi do wierszy (ma tylko ewidencję).
+    # WDT idzie przez `wdt_do_okresu`: 0 % z dowodem wywozu, a bez dowodu stawka krajowa w okresie następnym.
     zakup_przemieszczen: list[WierszZakupu] = []
-    for p in conn.execute(
-        "SELECT * FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj IN ('wdt', 'wnt') AND anulowany_powod IS NULL ORDER BY id",
-        (okres,),
-    ).fetchall():
-        nazwa = (
-            f"Przemieszczenie własnego towaru do {p['kraj']}"
-            if p["rodzaj"] == "wdt"
-            else f"Przemieszczenie własnego towaru z {p['kraj']}"
-        )
-        kwoty_sprzedazy = (
-            {"k_21": _dec(p["k_21"])}
-            if p["rodzaj"] == "wdt"
-            else {"k_23": _dec(p["k_23"]), "k_24": _dec(p["k_24"])}
-        )
+    for w in wdt_przem:
         sprzedaz.append(
             WierszSprzedazy(
                 lp=len(sprzedaz) + 1,
                 nr_kontrahenta="BRAK",
-                nazwa_kontrahenta=nazwa,
+                nazwa_kontrahenta=f"Przemieszczenie własnego towaru do {w.kraj}",
+                dowod_sprzedazy=w.dowod_sprzedazy,
+                data_wystawienia=w.data_przemieszczenia,
+                data_sprzedazy=None,
+                nr_ksef=None,
+                typ_dokumentu="WEW",
+                gtu=(),
+                tp=False,
+                kwoty=w.kwoty,
+                znacznik="DI",
+            )
+        )
+    for p in conn.execute(
+        "SELECT * FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj = 'wnt' AND anulowany_powod IS NULL ORDER BY id",
+        (okres,),
+    ).fetchall():
+        sprzedaz.append(
+            WierszSprzedazy(
+                lp=len(sprzedaz) + 1,
+                nr_kontrahenta="BRAK",
+                nazwa_kontrahenta=f"Przemieszczenie własnego towaru z {p['kraj']}",
                 dowod_sprzedazy=p["dowod_sprzedazy"],
                 data_wystawienia=p["data_przemieszczenia"],
                 data_sprzedazy=None,
@@ -902,17 +912,17 @@ def zbierz(
                 typ_dokumentu="WEW",
                 gtu=(),
                 tp=False,
-                kwoty=kwoty_sprzedazy,
-                kod_kraju_tin=p["kraj"] if p["rodzaj"] == "wnt" else None,
+                kwoty={"k_23": _dec(p["k_23"]), "k_24": _dec(p["k_24"])},
+                kod_kraju_tin=p["kraj"],
                 znacznik="DI",
             )
         )
-        if p["rodzaj"] == "wnt" and p["prawo_do_odliczenia"] == "pelne":
+        if p["prawo_do_odliczenia"] == "pelne":
             zakup_przemieszczen.append(
                 WierszZakupu(
                     lp=0,
                     nr_dostawcy="BRAK",
-                    nazwa_dostawcy=nazwa,
+                    nazwa_dostawcy=f"Przemieszczenie własnego towaru z {p['kraj']}",
                     dowod_zakupu=p["dowod_sprzedazy"],
                     data_zakupu=p["data_przemieszczenia"],
                     data_wplywu=None,

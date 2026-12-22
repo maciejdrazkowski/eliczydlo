@@ -11681,6 +11681,21 @@ def zapisz_dowod_przemieszczenia(
     )
 
 
+def zapisz_stawke_przemieszczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dowod: str,
+    stawka: str,
+) -> str:
+    """Stawka krajowa WDT z przemieszczenia po numerze `WEW/RRRR/NNNN`: ta sama funkcja co
+    `rejestr-vat przemieszczenie-stawka`, okno i strona. `cfg` stoi pierwszy jak w pozostałych zapisach przemieszczeń."""
+    return uslugi_rejestr_vat.zapisz_stawke_krajowa_przemieszczenia(
+        conn, kontekst=kontekst, dowod=dowod, stawka=stawka
+    )
+
+
 def anuluj_call_off(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, powod: str
 ) -> str:

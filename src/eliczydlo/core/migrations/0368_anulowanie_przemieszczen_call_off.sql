@@ -145,4 +145,10 @@ ALTER TABLE faktura_zakupu ADD COLUMN anulowany_powod TEXT
 ALTER TABLE faktura_zakupu ADD COLUMN anulowano_data TEXT
     CHECK (anulowano_data IS NULL OR length(anulowano_data) = 10);
 
+-- Stawka krajowa WDT z przemieszczenia (uwaga R006#5, art. 42 ust. 12 ustawy o VAT). Program jej nie zna: podaje ją
+-- użytkownik (`rejestr-vat przemieszczenie-stawka`). Potrzebna dopiero w okresie, w którym dostawa wchodzi ze stawką krajową.
+-- Wiersze WNT i wylaczenia zostają NULL; sprawdza to kod (`rejestr_vat.przemieszczenia.zapisz_stawke_krajowa`).
+ALTER TABLE rejestr_vat_przemieszczenie ADD COLUMN stawka_krajowa TEXT
+    CHECK (stawka_krajowa IS NULL OR stawka_krajowa IN ('23', '8', '5'));
+
 COMMIT;

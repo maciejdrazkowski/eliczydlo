@@ -9617,6 +9617,31 @@ def _polecenie_rejestr_vat_przemieszczenie_dowod(args: argparse.Namespace) -> in
     return 0
 
 
+def _polecenie_rejestr_vat_przemieszczenie_stawka(args: argparse.Namespace) -> int:
+    """`rejestr-vat przemieszczenie-stawka`: stawka krajowa WDT z przemieszczenia po numerze WEW.
+    Ta sama funkcja co okno i strona (`klienci.polecenia.zapisz_stawke_przemieszczenia`)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        numer = polecenia.zapisz_stawke_przemieszczenia(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat przemieszczenie-stawka"),
+            dowod=args.dowod,
+            stawka=args.stawka,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Zapisano stawkę krajową {args.stawka} % dla WDT {numer}.")
+    conn.close()
+    return 0
+
+
 def _polecenie_rejestr_vat_przemieszczenie(args: argparse.Namespace) -> int:
     """`rejestr-vat przemieszczenie`: własny towar przemieszczony do/z innego państwa UE bez faktury.
     Ta sama funkcja co okno i strona (`uslugi.rejestr_vat.zapisz_przemieszczenie`)."""
@@ -21002,6 +21027,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     przemieszczenie_dowod_parser.add_argument("--data-otrzymania", required=True, metavar="RRRR-MM-DD")
     przemieszczenie_dowod_parser.add_argument("--dokument", required=True, help="np. numer CMR, MRN, potwierdzenie")
+    przemieszczenie_stawka_parser = rejestr_vat_sub.add_parser(
+        "przemieszczenie-stawka",
+        help="stawka krajowa WDT z przemieszczenia: potrzebna, gdy dowodu nie ma w terminie (art. 42 ust. 12)",
+    )
+    przemieszczenie_stawka_parser.add_argument(
+        "--numer", dest="dowod", required=True, metavar="WEW/RRRR/NNNN", help="numer WDT, np. WEW/2027/0001"
+    )
+    przemieszczenie_stawka_parser.add_argument("--stawka", required=True, choices=["23", "8", "5"])
     dostawa_art17_anuluj_parser = rejestr_vat_sub.add_parser(
         "dostawa-art17-anuluj",
         help="wycofanie dostawy z art. 17 (towar od podatnika spoza Polski): oba wiersze rejestru VAT i storno w KPiR",
@@ -24375,6 +24408,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_przemieszczenie_anuluj(args)
         if args.rejestr_vat_polecenie == "przemieszczenie-dowod":
             return _polecenie_rejestr_vat_przemieszczenie_dowod(args)
+        if args.rejestr_vat_polecenie == "przemieszczenie-stawka":
+            return _polecenie_rejestr_vat_przemieszczenie_stawka(args)
         if args.rejestr_vat_polecenie == "dostawa-art17-anuluj":
             return _polecenie_rejestr_vat_dostawa_art17_anuluj(args)
         if args.rejestr_vat_polecenie == "przemieszczenie":

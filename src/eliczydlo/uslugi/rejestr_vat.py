@@ -736,6 +736,18 @@ def zapisz_dowod_przemieszczenia(
     return numer
 
 
+def zapisz_stawke_krajowa_przemieszczenia(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, stawka: str
+) -> str:
+    """Wpisuje stawkę krajową WDT z przemieszczenia (art. 42 ust. 12 ustawy o VAT). Bez niej dostawa bez dowodu
+    w terminie nie wejdzie do JPK i VAT-UE za okres, w którym ma wejść ze stawką krajową. Ta sama funkcja co
+    `rejestr-vat przemieszczenie-stawka`, okno i strona. Zwraca numer WEW."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            numer = rv_przemieszczenia.zapisz_stawke_krajowa(conn, dowod=dowod, stawka=stawka)
+    return numer
+
+
 def anuluj_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, powod: str) -> str:
     """Anuluje wysyłkę call-off bez żywych przejęć, powrotów i WDT. Korekta dotyczy miesiąca wysyłki (VAT-UE, grupa 4).
     Ta sama funkcja co `rejestr-vat call-off anuluj`."""

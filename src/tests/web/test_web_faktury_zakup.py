@@ -1690,6 +1690,39 @@ def test_dowod_wywozu_na_stronie_wpisuje_sie_w_wiersz_wdt(
     ) == ("2027-05-10", "CMR 2027/05/0042")
 
 
+@pokrywa_mutacje("zapisz_przemieszczenie", "zapisz_stawke_przemieszczenia")
+@JDG
+def test_stawka_krajowa_na_stronie_wpisuje_sie_w_wiersz_wdt(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    oznacz_profil_vat(baza_ksiegowa)
+    assert klient.post("/faktury-zakup/przemieszczenie", data=_dane_przemieszczenia(csrf_sesji)).status_code == 200
+    assert wiersz(ustawienia, "SELECT stawka_krajowa FROM rejestr_vat_przemieszczenie") == (None,)
+
+    # Stawka spoza 23, 8, 5 to odmowa przed zapisem: wiersz zostaje bez stawki.
+    klient.post(
+        "/faktury-zakup/przemieszczenie/stawka",
+        data={
+            **_podstawa(csrf_sesji, "token-stawka-przemieszczenia-zle"),
+            "dowod": "WEW/2027/0001",
+            "stawka": "7",
+        },
+    )
+    assert wiersz(ustawienia, "SELECT stawka_krajowa FROM rejestr_vat_przemieszczenie") == (None,)
+
+    odp = klient.post(
+        "/faktury-zakup/przemieszczenie/stawka",
+        data={
+            **_podstawa(csrf_sesji, "token-stawka-przemieszczenia"),
+            "dowod": "WEW/2027/0001",
+            "stawka": "23",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Zapisano stawkę krajową 23 % dla WDT WEW/2027/0001." in odp.text
+    assert wiersz(ustawienia, "SELECT stawka_krajowa FROM rejestr_vat_przemieszczenie") == ("23",)
+
+
 @pokrywa_mutacje("zapisz_call_off", "powrot_call_off", "anuluj_call_off", "anuluj_zdarzenie_call_off")
 @JDG
 def test_anulowanie_powrotu_i_wysylki_na_stronie_zostaje_w_bazie(
