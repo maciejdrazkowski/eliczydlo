@@ -224,6 +224,15 @@ def _faktura_kurs_uzupelnij(wynik: dict[str, Any]) -> list[str]:
     return linie
 
 
+def _faktura_zakup_zadekretuj(wynik: dict[str, Any]) -> list[str]:
+    linie = [f"Zadekretowano: dekret {tekst(wynik.get('dekret_id'))}."]
+    if wynik.get("rejestr_vat_id") is not None:
+        linie.append(f"Zasilono rejestr VAT (zakup): id={tekst(wynik.get('rejestr_vat_id'))}.")
+    else:
+        linie.append("Rejestr VAT NIE zasilony — sprzedawca testowy (api-test.ksef.mf.gov.pl).")
+    return linie
+
+
 def _maly_podatnik_kurs(wynik: dict[str, Any]) -> list[str]:
     return [
         f"Potwierdzono kurs euro na {tekst(wynik.get('rok'))} r.: {tekst(wynik.get('kurs'))} zł "
@@ -315,6 +324,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "edeklaracje_wyslij_test_z_konfiguracji": _edeklaracje_status_test,
     "kurs_nbp_pobierz": _kurs_nbp_pobierz,
     "faktura_kurs_uzupelnij": _faktura_kurs_uzupelnij,
+    "faktura_zakup_zadekretuj": _faktura_zakup_zadekretuj,
     "maly_podatnik_kurs": _maly_podatnik_kurs,
     "cit_stawka_potwierdz": _cit_stawka_potwierdz,
     "cit_kurs_art38ae": _cit_kurs_art38ae,

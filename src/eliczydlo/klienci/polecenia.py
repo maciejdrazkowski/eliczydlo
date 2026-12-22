@@ -105,6 +105,7 @@ from eliczydlo.core.kwoty import (
     parsuj_kwote,
     parsuj_procent,
     parsuj_proporcje_procent,
+    parsuj_proporcje_ulamek,
 )
 from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
@@ -2569,14 +2570,14 @@ def zadekretuj_fakture_zakupu_z_formularza(
     konto_kosztu: str,
     termin: date,
     odliczenie: str,
-    proporcja: Decimal | None = None,
+    proporcja: str | None = None,
     srodek_trwaly: bool,
 ) -> WynikDekretacjiZakupu:
     """Zadekretowanie zlecane z kolejki: te same wybory co `zadekretuj_fakture_zakupu`, a
-    prawo do odliczenia przychodzi napisem z formularza. Kurs NBP dnia operacji idzie przez
+    prawo do odliczenia i proporcja przychodzą napisami z formularza. Kurs NBP dnia operacji idzie przez
     sieć, więc strona nie zadekretuje sama: zleca rodzaj `faktura_zakup_zadekretuj`.
-    Proporcja to ułamek z przedziału (0, 1) (`rejestr_vat.model`), `None` gdy odliczenie nie
-    jest częściowe. Brak tych wyborów odmawia usługa, nie wartość domyślna."""
+    Proporcja to napis `0,5` albo `50%` (ułamek z przedziału (0, 1), jak w `rejestr_vat.model`), `None` gdy
+    odliczenie nie jest częściowe. Brak tych wyborów odmawia usługa, nie wartość domyślna."""
     if odliczenie not in ("pelne", "czesciowe", "brak"):
         raise NieprawidloweDaneError(
             f"Prawo do odliczenia „{odliczenie}” nie jest jednym z: pelne, czesciowe, brak.",
@@ -2590,7 +2591,7 @@ def zadekretuj_fakture_zakupu_z_formularza(
         konto_kosztu=konto_kosztu,
         termin=termin,
         odliczenie=cast(PrawoDoOdliczenia, odliczenie),
-        proporcja=proporcja,
+        proporcja=None if proporcja is None else parsuj_proporcje_ulamek(proporcja),
         srodek_trwaly=srodek_trwaly,
     )
 
