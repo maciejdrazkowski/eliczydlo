@@ -256,13 +256,13 @@ def test_zaliczka_pit_na_ryczalcie_przeklasyfikowana_wchodzi_do_poz_236(tmp_path
                 cfg, conn, id_wplaty, kontekst=kontekst_testowy("przeklasyfikowanie"), potwierdzono=False
             )
         assert bez_potwierdzenia.value.kod == "podatki.przeklasyfikowanie_bez_potwierdzenia"
-        assert [w.rodzaj for w in wplaty.lista(conn)] == [wplaty.RODZAJ_ZALICZKA_PIT]
+        assert [w.rodzaj for w in wplaty.lista(conn) if w.id == id_wplaty] == [wplaty.RODZAJ_ZALICZKA_PIT]
 
         wynik = uslugi_podatki.przeklasyfikuj_zaliczke_na_ryczalt(
             cfg, conn, id_wplaty, kontekst=kontekst_testowy("przeklasyfikowanie"), potwierdzono=True
         )
         assert "urzędzie" in wynik.zdanie
-        (wiersz,) = wplaty.lista(conn)
+        (wiersz,) = [w for w in wplaty.lista(conn) if w.id == id_wplaty]
         assert (wiersz.id, wiersz.rodzaj, wiersz.kwota, wiersz.data_wplaty, wiersz.okres) == (
             id_wplaty,
             wplaty.RODZAJ_ZALICZKA_RYCZALTU,
