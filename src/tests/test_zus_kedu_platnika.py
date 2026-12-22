@@ -243,6 +243,51 @@ def test_trzy_osoby_sumy_dra_i_rca_jak_policzone_recznie(tmp_path, conn, konteks
     # Wymiar czasu pracy 1/1 tylko przy umowie o pracę (kod 01 10 00).
     assert sum(1 for b in bloki if b.xpath("k:B/k:p3", namespaces=NS)) == 1
 
+    # Każdy blok RCA pole po polu, z kwotami liczonymi ręcznie. Stawki: E 9,76 % (ubezpieczony i płatnik),
+    # R 1,5 % ubezpieczony i 6,5 % płatnik, chorobowe 2,45 %, wypadkowe 1,67 %, zdrowotna 9 %.
+    pracownik = _blok_rca(xml, PESEL_PRACOWNIK)
+    assert _pole(pracownik, "k:B/k:p1/k:p1") == "0110"
+    assert _pole(pracownik, "k:B/k:p3/k:p1") == "001"  # wymiar 1/1
+    assert _pole(pracownik, "k:B/k:p3/k:p2") == "001"
+    assert _pole(pracownik, "k:B/k:p4") == "6000.00"  # podstawa E i R: brutto
+    assert _pole(pracownik, "k:B/k:p5") == "6000.00"  # podstawa chorobowego: brutto
+    assert _pole(pracownik, "k:B/k:p6") == "6000.00"  # podstawa wypadkowego: brutto
+    assert _pole(pracownik, "k:B/k:p7") == "585.60"  # 6000 x 9,76 %
+    assert _pole(pracownik, "k:B/k:p8") == "90.00"  # 6000 x 1,5 %
+    assert _pole(pracownik, "k:B/k:p9") == "147.00"  # 6000 x 2,45 %
+    assert pracownik.xpath("k:B/k:p10", namespaces=NS) == []  # wypadkową finansuje płatnik
+    assert _pole(pracownik, "k:B/k:p11") == "585.60"  # płatnik: 6000 x 9,76 %
+    assert _pole(pracownik, "k:B/k:p12") == "390.00"  # płatnik: 6000 x 6,5 %
+    assert _pole(pracownik, "k:B/k:p14") == "100.20"  # płatnik: 6000 x 1,67 %
+    assert _pole(pracownik, "k:B/k:p29") == "1898.40"  # 585,60 + 90,00 + 147,00 + 585,60 + 390,00 + 100,20
+    assert _pole(pracownik, "k:C/k:p1") == "5177.40"  # 6000 - 585,60 - 90,00 - 147,00
+    assert _pole(pracownik, "k:C/k:p4") == "465.97"  # 5177,40 x 9 %
+
+    zleceniobiorca = _blok_rca(xml, PESEL_ZLECENIUSZ)
+    assert _pole(zleceniobiorca, "k:B/k:p1/k:p1") == "0411"
+    assert zleceniobiorca.xpath("k:B/k:p3", namespaces=NS) == []  # zlecenie bez wymiaru etatu
+    assert zleceniobiorca.xpath("k:B/k:p5", namespaces=NS) == []  # bez chorobowego
+    assert _pole(zleceniobiorca, "k:B/k:p4") == "3000.00"
+    assert _pole(zleceniobiorca, "k:B/k:p6") == "3000.00"
+    assert _pole(zleceniobiorca, "k:B/k:p7") == "292.80"  # 3000 x 9,76 %
+    assert _pole(zleceniobiorca, "k:B/k:p8") == "45.00"  # 3000 x 1,5 %
+    assert zleceniobiorca.xpath("k:B/k:p9", namespaces=NS) == []
+    assert zleceniobiorca.xpath("k:B/k:p10", namespaces=NS) == []
+    assert _pole(zleceniobiorca, "k:B/k:p11") == "292.80"  # płatnik: 3000 x 9,76 %
+    assert _pole(zleceniobiorca, "k:B/k:p12") == "195.00"  # płatnik: 3000 x 6,5 %
+    assert _pole(zleceniobiorca, "k:B/k:p14") == "50.10"  # płatnik: 3000 x 1,67 %
+    assert _pole(zleceniobiorca, "k:B/k:p29") == "875.70"
+    assert _pole(zleceniobiorca, "k:C/k:p1") == "2662.20"  # 3000 - 292,80 - 45,00
+    assert _pole(zleceniobiorca, "k:C/k:p4") == "239.60"  # 2662,20 x 9 % = 239,598
+
+    # Powołanie z wynagrodzeniem podlega tylko zdrowotnemu: w bloku są kod, p29 i sekcja C.
+    zarzad = _blok_rca(xml, PESEL_ZARZAD)
+    assert _pole(zarzad, "k:B/k:p1/k:p1") == "2250"
+    assert zarzad.xpath("k:B/*[not(self::k:p1 or self::k:p29)]", namespaces=NS) == []
+    assert _pole(zarzad, "k:B/k:p29") == "0.00"
+    assert _pole(zarzad, "k:C/k:p1") == "2000.00"  # nic nie potrącone, bo brak składek społecznych
+    assert _pole(zarzad, "k:C/k:p4") == "180.00"  # 2000 x 9 %
+
     # Plik na dysku to dokładnie te bajty, a skrót idzie z nich.
     assert wynik.sciezka.name == "2026-12-dra-platnika-kedu.xml"
     assert wynik.sciezka.read_bytes() == wynik.xml
