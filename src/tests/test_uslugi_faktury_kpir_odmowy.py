@@ -19,6 +19,7 @@ import pytest
 
 from eliczydlo.bledy import FakturyError, KpirError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, PozycjaFaktury
 from eliczydlo.faktury.wystaw import WynikWystawienia
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -229,6 +230,17 @@ def test_korekta_faktury_do_paragonu_tez_bez_kpir(conn, cfg, kontekst):
 
     assert kor.kpir_wpis_id is None
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 0
+    # Korekta dziedziczy FP z korygowanej (art. 109 ust. 3d ustawy o VAT): ani pierwotna, ani korekta
+    # nie zwiększają sprzedaży, więc FK idzie do rejestru jako FP, a nie jako zwykła korekta.
+    assert faktury_odtworz.odtworz_z_bazy(conn, fp.wystawienie.faktura_id).faktura_do_paragonu is True
+    assert _liczba(conn, f"SELECT faktura_do_paragonu FROM faktura_sprzedazy WHERE id = {kor.wystawienie.faktura_id}") == 1
+    conn.row_factory = sqlite3.Row
+    typ = conn.execute(
+        "SELECT typ_dokumentu FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
+        (kor.wystawienie.faktura_id,),
+    ).fetchone()
+    conn.row_factory = None
+    assert typ["typ_dokumentu"] == "FP"
     assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
 
 
