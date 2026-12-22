@@ -3841,6 +3841,25 @@ def zaplac_zakup_kasowo(
     )
 
 
+def podziel_korekte_zakupu_kasowo(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    korekta_id: int,
+    czesci: str,
+) -> None:
+    """Podział zbiorczej korekty zakupu między faktury pierwotne (art. 86 ust. 19a ustawy o VAT, metoda kasowa).
+    Strona i CLI `podatki vat-kasowy podziel-korekte` wołają tę samą funkcję; walidacja w uslugi.vat_kasowy."""
+    return uslugi_vat_kasowy.podziel_korekte_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        korekta_id=korekta_id,
+        czesci=czesci,
+    )
+
+
 def lista_zaplat_kasowych(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[uslugi_vat_kasowy.ZaplataReczna, ...]:

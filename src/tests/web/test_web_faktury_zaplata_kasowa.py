@@ -129,6 +129,26 @@ def test_zaplata_zakupu_kasowego_zapisuje_wiersz_i_odlicza_w_miesiacu_zaplaty(kl
     ) == [(faktura_id, "2027-05-10", "6150.00")]
 
 
+@pokrywa_mutacje("podziel_korekte_zakupu_kasowo")
+def test_podzial_korekty_faktury_bez_ujemnego_brutto_wraca_400_i_nic_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    faktura_id = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="10000.00", vat="2300.00", data="2027-03-15", przyjecie_ksef="2027-03-15"
+    )
+    rv.zasilanie_zakup(baza_ksiegowa, faktura_id)
+
+    odp = klient.post(
+        f"/faktury-zakup/{faktura_id}/podzial-korekty",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "token-podzial-korekty-zla-kwota-0123456789",
+            "czesci": f"{faktura_id}=615,00",
+        },
+    )
+    assert odp.status_code == 400
+    assert "nie jest korektą" in tekst_widoczny(odp.text)
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM podzial_korekty_zakupu") == [(0,)]
+
+
 @pokrywa_mutacje("zaplac_zakup_kasowo")
 def test_zaplata_zakupu_bez_dnia_wraca_400_i_nic_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
     _profil_kasowy(baza_ksiegowa)

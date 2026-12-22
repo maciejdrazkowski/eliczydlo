@@ -183,6 +183,98 @@ def zaplac_zakup(
             dane_po={"data_zaplaty": data_zaplaty.isoformat(), "kwota_brutto": str(kwota_zl)},
         )
 
+
+def _czesci_z_tekstu(tekst: str) -> dict[int, Decimal]:
+    """Części podziału z tekstu `ID=KWOTA;ID=KWOTA` (id faktury pierwotnej, kwota brutto z groszami). Zły zapis to odmowa."""
+    czesci: dict[int, Decimal] = {}
+    for para in tekst.split(";"):
+        if not para.strip():
+            continue
+        id_tekst, znak, kwota_tekst = para.partition("=")
+        if not znak or not id_tekst.strip().isdigit():
+            raise NieprawidloweDaneError(
+                f"Część {para.strip()!r} nie ma postaci ID=KWOTA, np. 12=615,00.", kod="podatki.vat_kasowy_podzial"
+            )
+        id_ = int(id_tekst)
+        if id_ in czesci:
+            raise NieprawidloweDaneError(
+                f"Faktura id={id_} jest w podziale dwa razy.", kod="podatki.vat_kasowy_podzial"
+            )
+        czesci[id_] = _kwota(kwota_tekst)
+    if not czesci:
+        raise NieprawidloweDaneError(
+            "Podział jest pusty: podaj ID=KWOTA dla każdej faktury pierwotnej.", kod="podatki.vat_kasowy_podzial"
+        )
+    return czesci
+
+
+def podziel_korekte_zakupu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    korekta_id: int,
+    czesci: str,
+) -> None:
+    """Wpisuje, jaka część kwoty zbiorczej korekty zakupu przypada na każdą fakturę pierwotną, gdy XML korekty nie
+    dzieli kwoty (`czesci`: `ID=KWOTA;ID=KWOTA`). Każda część to faktura pierwotna tej korekty, kwota dodatnia z
+    groszami, nie większa niż brutto tej faktury, a wszystkie razem równe kwocie korekty. Nowy podział zastępuje
+    poprzedni. Okno, strona i CLI `podatki vat-kasowy podziel-korekte` wołają tę samą funkcję."""
+    parsowane = _czesci_z_tekstu(czesci)
+    wiersz = conn.execute("SELECT brutto, numer_faktury FROM faktura_zakupu WHERE id = ?", (korekta_id,)).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma faktury zakupu id={korekta_id}.", kod="podatki.vat_kasowy_zakup_brak")
+    kwota_korekty = -Decimal(wiersz[0])
+    if kwota_korekty <= 0:
+        raise NieprawidloweDaneError(
+            f"Faktura {wiersz[1]} nie jest korektą z ujemnym brutto, więc nie ma czego dzielić.",
+            kod="podatki.vat_kasowy_podzial",
+        )
+    pierwotne = {
+        id_: brutto for id_, brutto, _ in podatki_vat_kasowy.pierwotne_korekty_zakupu(conn, korekta_id)
+    }
+    if len(pierwotne) < 2:
+        raise NieprawidloweDaneError(
+            f"Korekta {wiersz[1]} koryguje jedną fakturę, więc cała jej kwota przypada na nią. Podział nie jest potrzebny.",
+            kod="podatki.vat_kasowy_podzial",
+        )
+    for id_, kwota in parsowane.items():
+        if id_ not in pierwotne:
+            raise NieprawidloweDaneError(
+                f"Faktura id={id_} nie jest fakturą pierwotną korekty {wiersz[1]}.", kod="podatki.vat_kasowy_podzial"
+            )
+        if kwota <= 0 or kwota != kwota.quantize(Decimal("0.01")):
+            raise NieprawidloweDaneError(
+                f"Część dla faktury id={id_} musi być dodatnia i podana z groszami.", kod="podatki.vat_kasowy_podzial"
+            )
+        if kwota > pierwotne[id_]:
+            raise NieprawidloweDaneError(
+                f"Część {kwota} zł dla faktury id={id_} przekracza jej brutto {pierwotne[id_]} zł.",
+                kod="podatki.vat_kasowy_podzial",
+            )
+    suma = sum(parsowane.values(), Decimal("0"))
+    if suma != kwota_korekty:
+        raise NieprawidloweDaneError(
+            f"Części dają {suma} zł, a korekta {wiersz[1]} ma {kwota_korekty} zł. Suma ma się zgadzać co do grosza.",
+            kod="podatki.vat_kasowy_podzial",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        conn.execute("DELETE FROM podzial_korekty_zakupu WHERE korekta_faktura_zakupu_id = ?", (korekta_id,))
+        for id_, kwota in sorted(parsowane.items()):
+            conn.execute(
+                "INSERT INTO podzial_korekty_zakupu (korekta_faktura_zakupu_id, faktura_zakupu_id, kwota_brutto) "
+                "VALUES (?, ?, ?)",
+                (korekta_id, id_, f"{kwota:.2f}"),
+            )
+        dziennik.zapisz(
+            conn,
+            operacja="podzial_korekty_zakupu",
+            encja="faktura_zakupu",
+            encja_id=korekta_id,
+            dane_po={str(id_): f"{kwota:.2f}" for id_, kwota in sorted(parsowane.items())},
+        )
+
+
 RodzajZaplaty = Literal["sprzedaz", "zakup"]
 _TABELE: dict[RodzajZaplaty, tuple[str, str, str, str]] = {
     "sprzedaz": ("vat_kasowy_zaplata", "faktura_sprzedazy_id", "faktura_sprzedazy", "numer"),

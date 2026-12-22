@@ -4037,6 +4037,28 @@ def _polecenie_podatki_vat_kasowy_zaplata_zakup(args: argparse.Namespace) -> int
     return 0
 
 
+def _polecenie_podatki_vat_kasowy_podziel_korekte(args: argparse.Namespace) -> int:
+    """`podatki vat-kasowy podziel-korekte`: ta sama funkcja co strona i okno (`klienci.polecenia`)."""
+    from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_vat_kasowy.podziel_korekte_zakupu(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki vat-kasowy podziel-korekte korekta id {args.korekta}"),
+            korekta_id=args.korekta,
+            czesci=args.czesci,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Zapisano podział korekty id {args.korekta}: {args.czesci}.")
+    conn.close()
+    return 0
+
+
 def _polecenie_podatki_profil_pokaz(args: argparse.Namespace) -> int:
     """`podatki profil pokaz` — czysty odczyt, ta sama funkcja
     (`uslugi.podatki.dane_profili_podatkowych`) co kartoteka ekranu 21,
@@ -19553,6 +19575,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kwota", required=True, help="kwota brutto zapłaty, np. 1150,00 (część albo całość faktury)"
     )
 
+    vat_kasowy_podziel_korekte = vat_kasowy_sub.add_parser(
+        "podziel-korekte",
+        help=(
+            "wpisz, jaka część kwoty zbiorczej korekty zakupu przypada na każdą fakturę pierwotną, gdy "
+            "XML korekty jej nie dzieli (art. 86 ust. 19a)"
+        ),
+    )
+    vat_kasowy_podziel_korekte.add_argument(
+        "--korekta", type=int, required=True, help="id faktury zakupu będącej korektą"
+    )
+    vat_kasowy_podziel_korekte.add_argument(
+        "--czesci",
+        required=True,
+        metavar="ID=KWOTA;ID=KWOTA",
+        help="części kwoty korekty na faktury pierwotne, np. 12=615,00;13=615,00; suma równa kwocie korekty",
+    )
+
     profil_historia = profil_sub.add_parser("historia", help="dziennik zdarzeń jednego profilu")
     profil_historia.add_argument("--id", type=int, required=True)
 
@@ -24761,6 +24800,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_vat_kasowy_zaplata(args)
             if args.vat_kasowy_polecenie == "zaplata-zakup":
                 return _polecenie_podatki_vat_kasowy_zaplata_zakup(args)
+            if args.vat_kasowy_polecenie == "podziel-korekte":
+                return _polecenie_podatki_vat_kasowy_podziel_korekte(args)
         if args.podatki_polecenie == "profil":
             if args.profil_polecenie == "zapisz":
                 return _polecenie_podatki_profil_zapisz(args)
