@@ -119,7 +119,7 @@ class WynikDokumentuWewnetrznego:
 
     @property
     def opis(self) -> str:
-        """Jedno zdanie o wyniku dla wiersza poleceń, okna i strony (ten sam tekst wszedędzie)."""
+        """Jedno zdanie o wyniku dla wiersza poleceń, okna i strony (ten sam tekst wszędzie)."""
         if self.powod_braku_vat is not None:
             tekst = (
                 f"Zapisano {self.dowod} (okres {self.okres}): VAT należny nie powstaje. "
