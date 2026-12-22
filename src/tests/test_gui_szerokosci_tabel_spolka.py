@@ -24,9 +24,10 @@ nie zgaduje.
 
 ## Co jest asercją, a co nie
 
-Asercja: (1) poziomy pasek przewijania tabeli jest NIEWIDOCZNY na oknie
-1180×820 — to jest twarde żądanie weryfikacji bram („Zero poziomego
-scrolla”); (2) kolumna TREŚCI (Nazwa/Opis) ma realną szerokość
+Asercja: (1) poziomy pasek przewijania tabeli Dziennika i Obrotów jest NIEWIDOCZNY na oknie
+1180×820 („Zero poziomego scrolla”, twarde żądanie weryfikacji bram); plan kont przewija się w
+poziomie, bo jego Nazwa 220 px z kolumnami Rodzaj i Saldo nie mieszczą się w viewport, a te trzy kolumny
+mają pozostać czytelne (sprawdzane przy wartościach typowych); (2) kolumna TREŚCI (Nazwa/Opis) ma realną szerokość
 przynajmniej `_MINIMALNA_SZEROKOSC_*` zaimportowaną wprost z modułu
 ekranu — więc gdy ktoś kiedyś poszerzy kolumnę techniczną i odbierze
 miejsce kolumnie treści, ten test czerwienieje, zamiast milczeć.
@@ -50,7 +51,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtGui import QFont, QFontDatabase, QFontMetrics
 
 from eliczydlo.ksiegi import osoba
 from eliczydlo.core import config as core_config
@@ -207,25 +208,37 @@ def test_szerokosci_kolumn_ksiag_spolki_na_realnym_oknie(
         for _ in range(10):
             qtbot.wait(20)
 
+        # Plan kont: Nazwa 220 px i kolumny Rodzaj i Saldo nie mieszczą się razem w viewport przy 1180 px,
+        # więc tabela przewija się w poziomie; Nazwa, Rodzaj i Saldo mają zostać czytelne. Dziennik i Obroty
+        # nadal bez scrolla. Sprawdzane wartości to typowe teksty kolumny, nie najszersze dopuszczalne.
         przypadki = (
-            ("Plan kont", 1, _MIN_NAZWA_PLAN_KONT),
-            ("Dziennik", 3, _MIN_OPIS_DZIENNIK),
-            ("Obroty i salda", 1, _MIN_NAZWA_OBROTY),
+            ("Plan kont", 1, _MIN_NAZWA_PLAN_KONT, False, ((3, "bilansowe"), (4, "dwustronne"))),
+            ("Dziennik", 3, _MIN_OPIS_DZIENNIK, True, ((1, "2026-03-15"), (2, "2026-03-15"))),
+            ("Obroty i salda", 1, _MIN_NAZWA_OBROTY, True, ()),
         )
-        for etykieta, kolumna_tresci, minimum in przypadki:
+        for etykieta, kolumna_tresci, minimum, bez_scrolla, wartosci in przypadki:
             ekran = _wybierz_ekran(okno, qtbot, etykieta)
             tabela = ekran._tabela
             hsb = tabela.horizontalScrollBar()
-            assert not hsb.isVisible(), (
-                f"{etykieta}: poziomy pasek przewijania widoczny na "
-                f"oknie {SZEROKOSC_OKNA}×{WYSOKOSC_OKNA} — patrz "
-                f"weryfikacja bram naprawy  („Zero poziomego scrolla”)."
-            )
+            if bez_scrolla:
+                assert not hsb.isVisible(), (
+                    f"{etykieta}: poziomy pasek przewijania widoczny na "
+                    f"oknie {SZEROKOSC_OKNA}×{WYSOKOSC_OKNA} — patrz "
+                    f"weryfikacja bram naprawy  („Zero poziomego scrolla”)."
+                )
             szerokosc_tresci = tabela.horizontalHeader().sectionSize(kolumna_tresci)
             assert szerokosc_tresci >= minimum, (
                 f"{etykieta}: kolumna treści ma {szerokosc_tresci}px, "
                 f"mniej niż zadeklarowane minimum {minimum}px."
             )
+            metryka = QFontMetrics(tabela.font())
+            for kolumna, tekst in wartosci:
+                potrzebne = metryka.horizontalAdvance(tekst) + 2 * styl.ODSTEP_M
+                dostala = tabela.horizontalHeader().sectionSize(kolumna)
+                assert dostala >= potrzebne, (
+                    f"{etykieta}: kolumna {kolumna} ma {dostala}px, a wartość {tekst!r} "
+                    f"potrzebuje {potrzebne}px, więc jest ucinana."
+                )
 
             # Naprawa: wąski panel szczegółów potrafił dostać WŁASNY
             # poziomy pasek przewijania od tytułu karty, który się nie

@@ -498,6 +498,10 @@ def _ekrany() -> None:
         nazwa = okno._nawigacja.item(numer).text()
         okno._nawigacja.setCurrentRow(numer)
         _mieli(40)
+        if nazwa == "Faktury zakupu":
+            # Nad tabelą faktur stoi dziesięć rzędów przycisków, więc bez przewinięcia kadr pokazywałby same przyciski.
+            _przewin_do_tabeli(okno._ekran_faktury_zakupu, okno._ekran_faktury_zakupu._tabela)
+            _mieli(20)
         bezpieczna = nazwa.lower().replace(" ", "-").translate(_BEZ_OGONKOW)
         _zrzut(okno, f"ekran-{numer:02d}-{bezpieczna}")
 
@@ -561,16 +565,22 @@ def _podatki_pit36l() -> None:
     QTimer.singleShot(1500, _vat_rejestry)
 
 
+def _przewin_do_tabeli(ekran, tabela) -> None:
+    """Przewija przewijanki ekranu tak, żeby `tabela` była tuż pod górną krawędzią kadru.
+
+    Bez tego kadr pokazuje to, co leży nad tabelą: formularze albo rzędy przycisków."""
+    for obszar in ekran.findChildren(QScrollArea):
+        tresc = obszar.widget()
+        if tresc is not None and tresc.isAncestorOf(tabela):
+            obszar.verticalScrollBar().setValue(tabela.mapTo(tresc, QPoint(0, 0)).y() - 60)
+
+
 def _vat_rejestry() -> None:
     okno = trzymaj["okno"]
     _mieli(40)
     # Nad rejestrami stoją korekty odliczenia, więc bez przewinięcia kadr pokazywałby ich formularz.
     ekran = _znajdz(okno, "EkranVatJpk")
-    tabela = ekran._tabela_sprzedaz
-    for obszar in ekran.findChildren(QScrollArea):
-        tresc = obszar.widget()
-        if tresc is not None and tresc.isAncestorOf(tabela):
-            obszar.verticalScrollBar().setValue(tabela.mapTo(tresc, QPoint(0, 0)).y() - 60)
+    _przewin_do_tabeli(ekran, ekran._tabela_sprzedaz)
     _mieli(20)
     _zrzut_stanu(okno, "vat_jpk", "rejestry")
     _dialogi()

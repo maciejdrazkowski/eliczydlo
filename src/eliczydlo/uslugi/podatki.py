@@ -194,7 +194,7 @@ def _tekst_skladek_zaliczki(wynik: WynikMiesiaca) -> str:
     if wynik.skladki_reczne:
         return (
             "Składki społeczne z działalności odliczone przy dochodzie za "
-            f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł, kwota "
+            f"{wynik.miesiac}: {formatuj_kwote(wynik.skladki_spoleczne_miesiac)} zł, kwota "
             "wpisana ręcznie przez właściciela (suma składek za ten miesiąc, bez "
             "podziału; program jej nie sprawdza). DRA za ten miesiąc złóż w "
             "e-Płatniku albo PUE ZUS."
@@ -203,12 +203,10 @@ def _tekst_skladek_zaliczki(wynik: WynikMiesiaca) -> str:
         return _tekst_skladek_bez_tytulu(wynik)
     return (
         "Składki społeczne z działalności odliczone przy dochodzie za "
-        f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł, kwota "
-        "wyliczona z kartoteki ubezpieczeń przez `podatki"
-        ".skladki_spoleczne.tryb_skladek_w_miesiacu` (kod tytułu "
-        f"{podatki_kody_tytulu.sformatuj_do_czytania(wynik.kod_tytulu_skladek)}"
-        "). Przez to samo rozstrzygnięcie przechodzi DRA (`uslugi.zus`) "
-        "i rozliczenie roczne składki zdrowotnej."
+        f"{wynik.miesiac}: {formatuj_kwote(wynik.skladki_spoleczne_miesiac)} zł, "
+        "kwota wyliczona z kartoteki ubezpieczeń według kodu tytułu "
+        f"{podatki_kody_tytulu.sformatuj_do_czytania(wynik.kod_tytulu_skladek)}. "
+        "Tak samo liczą DRA i rozliczenie roczne składki zdrowotnej."
     )
 
 
@@ -217,7 +215,7 @@ def _tekst_skladek_karty(wynik: WynikMiesiaca) -> str:
     if wynik.skladki_reczne:
         return (
             "Składki społeczne z działalności odliczone przy dochodzie za "
-            f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł (kwota "
+            f"{wynik.miesiac}: {formatuj_kwote(wynik.skladki_spoleczne_miesiac)} zł (kwota "
             "wpisana ręcznie przez właściciela, bez podziału; DRA za ten "
             "miesiąc poza programem)."
         )
@@ -225,7 +223,7 @@ def _tekst_skladek_karty(wynik: WynikMiesiaca) -> str:
         return _tekst_skladek_bez_tytulu(wynik)
     return (
         "Składki społeczne z działalności odliczone przy dochodzie za "
-        f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł "
+        f"{wynik.miesiac}: {formatuj_kwote(wynik.skladki_spoleczne_miesiac)} zł "
         f"(kod tytułu {wynik.kod_tytulu_skladek}, rozstrzygnięcie "
         "wspólne dla zaliczki, DRA i tego rozliczenia)."
     )
@@ -235,7 +233,7 @@ def _tekst_skladek_bez_tytulu(wynik: WynikMiesiaca) -> str:
     """Miesiąc zawieszony w całości nie ma kodu tytułu: wyjaśnienie mówi to zamiast kodu."""
     return (
         "Składki społeczne z działalności odliczone przy dochodzie za "
-        f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł. W tym miesiącu działalność jest zawieszona "
+        f"{wynik.miesiac}: {formatuj_kwote(wynik.skladki_spoleczne_miesiac)} zł. W tym miesiącu działalność jest zawieszona "
         "w całości, więc nie ma tytułu do składek za siebie (art. 36a ust. 2 ustawy o systemie ubezpieczeń "
         "społecznych)."
     )

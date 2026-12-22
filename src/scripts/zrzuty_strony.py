@@ -80,6 +80,9 @@ SEKRET_TOTP = pyotp.random_base32()
 #: Adres klienta z dokumentacyjnej puli RFC 5737, jak w testach strony.
 ADRES_KLIENTA = "203.0.113.5"
 SZEROKOSC, WYSOKOSC = 1280, 860
+#: Najwyższa wysokość kadru wystawienia faktury. Treść poza oknem się nie rysuje,
+#: więc okno dla kadru rośnie do jego wysokości, a kadr nie wychodzi poza ten limit.
+MAKS_WYSOKOSC_KADRU = 1000
 CHROMIUM = os.environ.get("CHROMIUM", "/usr/bin/chromium")
 
 
@@ -324,6 +327,24 @@ class Przegladarka:
         os.close(self._odczyt)
 
 
+#: Najniższa krawędź pola (`.pole`), która mieści się w limicie wysokości i nie leży
+#: wewnątrz żadnego elementu tekstowego ani sterującego, przecinanego granicą.
+_JS_WYSOKOSC_KADRU = """(predel => {
+    const dol = (el) => el.getBoundingClientRect().bottom + window.scrollY;
+    const gora = (el) => el.getBoundingClientRect().top + window.scrollY;
+    const przeszkody = [...document.querySelectorAll(
+        '.pole, input, select, textarea, button, summary, label, legend, p, h2, h3')];
+    let najnizsza = 0;
+    for (const pole of document.querySelectorAll('.pole')) {
+        const b = dol(pole);
+        if (b <= najnizsza || b > predel) continue;
+        if (przeszkody.some((el) => gora(el) < b && b < dol(el))) continue;
+        najnizsza = b;
+    }
+    return Math.ceil(najnizsza);
+})"""
+
+
 def _zrzuty(przegladarka: Przegladarka, adres: str, adres_firmy: str) -> list[str]:
     zapisane: list[str] = []
 
@@ -374,15 +395,16 @@ def _zrzuty(przegladarka: Przegladarka, adres: str, adres_firmy: str) -> list[st
         " return {tryb_vat: !!t, stawka: !!s}; })()"
     )
     _zrzuty_kontrola.pola_formularza_obecne(pola)
-    # Kadr kończy się na statusie VAT sprzedawcy; dalsze pola formularza
-    # (znaczniki JPK, kody GTU) pokazuje następny kadr tylko od adresu sprzedawcy.
-    # Granicą jest góra następnego pola: odstęp między polami jest za mały,
-    # żeby doliczać margines do dołu statusu.
-    koniec_kadru = przegladarka.js(
-        "Math.floor(document.querySelector('input[name=tryb_vat]').closest('fieldset')"
-        ".nextElementSibling.getBoundingClientRect().top) - 2"
-    )
-    zrzut("strona-04-wystawienie-faktury", wysokosc=int(koniec_kadru))
+    # Kadr pokazuje nagłówek, nabywcę i białą listę VAT z otwartym panelem.
+    # Dół kadru leży na dolnej krawędzi ostatniego pola, które mieści się w limicie,
+    # żeby żadne pole ani podpis nie został przecięty w połowie.
+    przegladarka.js("(() => { document.querySelector('details.sekcja').open = true; window.scrollTo(0, 0); })()")
+    wysokosc_kadru = int(przegladarka.js(f"({_JS_WYSOKOSC_KADRU})({MAKS_WYSOKOSC_KADRU})"))
+    if wysokosc_kadru <= 0:
+        raise RuntimeError("Brak pola mieszczącego się w kadrze wystawienia faktury.")
+    przegladarka.ustaw_wysokosc(wysokosc_kadru)
+    przegladarka.js("new Promise(r => setTimeout(r, 300))")
+    zrzut("strona-04-wystawienie-faktury", wysokosc=wysokosc_kadru)
 
     # Pozycje są na dole formularza, więc nie da się ich przewinąć na górę
     # okna; zamiast tego okno dostaje wysokość od etykiety adresu sprzedawcy

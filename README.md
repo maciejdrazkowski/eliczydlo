@@ -196,18 +196,18 @@ Zrzuty pokazują fikcyjne firmy (jednoosobową działalność „Jan Kowalski”
 <table>
 <tr>
 <td width="50%" valign="top"><a href="docs/zrzuty/okno-02-skrzynka-pracy.png"><img src="docs/zrzuty/okno-02-skrzynka-pracy.png" alt="Skrzynka pracy" width="400"></a><br><sub>Skrzynka pracy zbiera terminy i sprawy do decyzji, a przy każdej pozycji prowadzi do ekranu, na którym ją załatwisz.</sub></td>
-<td width="50%" valign="top"><a href="docs/zrzuty/okno-03-faktury-sprzedazy.png"><img src="docs/zrzuty/okno-03-faktury-sprzedazy.png" alt="Faktury sprzedaży w oknie" width="400"></a><br><sub>Faktury sprzedaży z numerem KSeF, statusem wysyłki i stanem zaksięgowania.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-03-faktury-sprzedazy.png"><img src="docs/zrzuty/okno-03-faktury-sprzedazy.png" alt="Faktury sprzedaży w oknie" width="400"></a><br><sub>Faktury sprzedaży z kontrahentem, kwotą brutto, statusem wysyłki i numerem KSeF.</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/zrzuty/okno-04-kreator-faktury.png"><img src="docs/zrzuty/okno-04-kreator-faktury.png" alt="Kreator faktury" width="400"></a><br><sub>Kreator faktury w oknie: pozycje z ilością, jednostką, ceną netto, stawką VAT i znacznikiem załącznika 15.</sub></td>
 <td width="50%" valign="top"><a href="docs/zrzuty/okno-05-potwierdzenie-wysylki-ksef.png"><img src="docs/zrzuty/okno-05-potwierdzenie-wysylki-ksef.png" alt="Potwierdzenie wysyłki do KSeF" width="400"></a><br><sub>Przed wysyłką do KSeF program pokazuje kontrahenta, kwotę brutto i środowisko, bo wysłanej faktury nie da się wycofać.</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/zrzuty/okno-06-faktury-zakupu.png"><img src="docs/zrzuty/okno-06-faktury-zakupu.png" alt="Faktury zakupu" width="400"></a><br><sub>Faktury zakupu z numerami KSeF: pobiera je przycisk „Pobierz z KSeF”, a do KPiR przenosi „Zaksięguj do KPIR”.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-06-faktury-zakupu.png"><img src="docs/zrzuty/okno-06-faktury-zakupu.png" alt="Faktury zakupu" width="400"></a><br><sub>Faktury zakupu z numerem KSeF i sprzedawcą, a pod nimi reguły księgowania powtarzalnych zakupów.</sub></td>
 <td width="50%" valign="top"><a href="docs/zrzuty/okno-07-podatki.png"><img src="docs/zrzuty/okno-07-podatki.png" alt="Podatki" width="400"></a><br><sub>Zaliczka na PIT liniowy narastająco: przychód, koszty, składka zdrowotna i kwota do zapłaty z opisem, skąd się wzięła.</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/zrzuty/okno-08-vat-i-jpk.png"><img src="docs/zrzuty/okno-08-vat-i-jpk.png" alt="VAT i JPK w oknie" width="400"></a><br><sub>Rejestry VAT sprzedaży i zakupu za miesiąc z sumami pól JPK_V7M oraz pliki JPK_V7M, JPK_PKPiR i JPK_ST.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-08-vat-i-jpk.png"><img src="docs/zrzuty/okno-08-vat-i-jpk.png" alt="VAT i JPK w oknie" width="400"></a><br><sub>Rejestry VAT sprzedaży i zakupu za miesiąc: kontrahent, dokument, data i numer KSeF.</sub></td>
 <td width="50%" valign="top"><a href="docs/zrzuty/okno-09-srodki-trwale.png"><img src="docs/zrzuty/okno-09-srodki-trwale.png" alt="Środki trwałe" width="400"></a><br><sub>Ewidencja środków trwałych z KŚT, metodą i stawką amortyzacji oraz odpisem miesięcznym.</sub></td>
 </tr>
 <tr>
@@ -225,14 +225,14 @@ Zrzuty pokazują fikcyjne firmy (jednoosobową działalność „Jan Kowalski”
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/zrzuty/strona-03-faktury-sprzedazy.png"><img src="docs/zrzuty/strona-03-faktury-sprzedazy.png" alt="Faktury sprzedaży na stronie" width="400"></a><br><sub>Faktury sprzedaży z podziałem na miesiące, statusem w KSeF i stanem ksiąg.</sub></td>
-<td width="50%" valign="top"><a href="docs/zrzuty/strona-04-wystawienie-faktury.png"><img src="docs/zrzuty/strona-04-wystawienie-faktury.png" alt="Wystawienie faktury" width="400"></a><br><sub>Wystawienie faktury: nabywca, sprawdzenie NIP na białej liście VAT, daty i status VAT sprzedawcy.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/strona-04-wystawienie-faktury.png"><img src="docs/zrzuty/strona-04-wystawienie-faktury.png" alt="Wystawienie faktury" width="400"></a><br><sub>Wystawienie faktury: początek formularza, nabywca i sprawdzenie NIP na białej liście VAT.</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/zrzuty/strona-04b-wystawienie-faktury-pozycje.png"><img src="docs/zrzuty/strona-04b-wystawienie-faktury-pozycje.png" alt="Pozycje faktury" width="400"></a><br><sub>Pozycje faktury ze stawką VAT i znacznikiem załącznika 15; wysyłka do KSeF następuje dopiero po podsumowaniu.</sub></td>
 <td width="50%" valign="top"><a href="docs/zrzuty/strona-05-vat-i-jpk.png"><img src="docs/zrzuty/strona-05-vat-i-jpk.png" alt="VAT i JPK na stronie" width="400"></a><br><sub>VAT i JPK za wybrany miesiąc: rejestry sprzedaży i zakupu z kwotami według pól JPK_V7M.</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/zrzuty/strona-06-kpir.png"><img src="docs/zrzuty/strona-06-kpir.png" alt="KPiR" width="400"></a><br><sub>KPiR za rok: zapisy z przychodem i kosztami narastająco oraz eksport do CSV.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/strona-06-kpir.png"><img src="docs/zrzuty/strona-06-kpir.png" alt="KPiR" width="400"></a><br><sub>KPiR za rok: przychód i koszty narastająco, eksport do CSV i ręczny wpis przychodu bez faktury.</sub></td>
 <td width="50%" valign="top"><a href="docs/zrzuty/strona-07-ustawienia-firmy.png"><img src="docs/zrzuty/strona-07-ustawienia-firmy.png" alt="Ustawienia firmy" width="400"></a><br><sub>Ustawienia firmy: dane rejestrowe z <code>config.toml</code>; strona przygotowuje tekst zmiany, a plik zmienia użytkownik.</sub></td>
 </tr>
 </table>

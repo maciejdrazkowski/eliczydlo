@@ -213,6 +213,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Wpłata zaliczki CIT za miesiąc dzielący dwa okresy obrotowe nie liczy się do obu. Dawną wpłatę uzupełnisz `podatki wplata uzupelnij-okres`.
 - Korekta CIT z amortyzacji bierze zaksięgowany odpis, a koszt po końcu planu bilansowego trafia do korekty.
 - Strata CIT sprzed 1.01.2019 jest odmawiana, a straty z 2024 i 2025 r. liczą limity z roku powstania.
+- Wyjaśnienie składek społecznych na ekranie Podatki podaje kwotę z przecinkiem i nie pokazuje nazw funkcji z kodu.
 
 **VAT i JPK**
 
@@ -303,7 +304,15 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Okno zbycia składnika mówi, co znaczy wpisana kwota.
 - Lista rzeczy do powiązania z dokumentem pokazuje kwotę w walucie tej rzeczy, a nie zawsze w złotych.
 - Strona: nieistniejący dokument daje komunikat zamiast błędu 500, a „Ustawienia firmy” pokazują liczbę dni na zgłoszenie zmiany zamiast znacznika szablonu.
+- Strona: w pozycji faktury blok „Procedura OSS” i „Rodzaj pozycji z załącznika 15” zajmują cały wiersz, a pola OSS stoją obok siebie na szerokim ekranie.
+- Strona: lista faktur sprzedaży mieści się w karcie, a plakietka „BRAK” w kolumnie Księgi jest cała.
+- Strona VAT i JPK: w nagłówku zostaje wybór miesiąca, a eksport CSV rejestrów sprzedaży i zakupów ma własną kartę pod nagłówkiem.
+- Strona KPiR: korekta VAT po utracie zwolnienia ma własną kartę pod zapisem przychodu, a podtytuł nie mówi już „tylko do odczytu”, skoro ekran ma formularze zapisu.
 - Okno startowe zakłada podmiot tak samo jak `eliczydlo podmiot zaloz`.
+- Okno: kolumna Kontrahent w fakturach sprzedaży, Sprzedawca w fakturach zakupu i Adres w kontrahentach nie zwężają się do kilkunastu pikseli; tabela przewija się w poziomie.
+- Okno, środki trwałe: nazwa składnika ma czytelne 180 px, a data przyjęcia i stawka są całe; tabela przewija się w poziomie.
+- Okno, plan kont: nazwa konta ma 220 px, a rodzaj i saldo są całe; tabela przewija się w poziomie.
+- Okno, dziennik: data operacji jest cała, a nie ucinana do „2026-01-…”.
 
 Pełna lista zmian tego wydania: https://github.com/maciejdrazkowski/eliczydlo/blob/main/docs/ZMIANY-0.2.0.md
 

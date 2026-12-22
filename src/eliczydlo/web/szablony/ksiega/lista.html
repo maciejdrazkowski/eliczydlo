@@ -2,8 +2,8 @@
 {% from "wspolne/makra.html" import wybor_roku, przycisk_pobrania with context %}
 {% block tytul %}KPiR {{ rok }}{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/tabela_rozwijana.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/ksiega.css') }}">{% endblock %}
-{% block podtytul %}<p class="podtytul">Księga przychodów i rozchodów — rok {{ rok }}, tylko do odczytu</p>{% endblock %}
-{% block akcje %}{{ wybor_roku(rok, lata) }}{{ przycisk_pobrania("/ksiega/eksport", token_eksportu, "Eksportuj do CSV", [("rok", rok)]) }}{{ przycisk_pobrania("/ksiega/wydruk", token_wydruku, "Wydruk PDF", [("rok", rok)]) }}{{ przycisk_pobrania("/ksiega/zamkniecia", token_zamknieci, "Eksport zamknięć") }}<form method="post" action="/ksiega/korekta-vat" class="formularz-akcji" title="Zmniejsza koszty o VAT odliczony przed utratą zwolnienia z VAT (art. 113 ust. 5 VAT). Wpis trafi do KPiR w miesiącu po utracie zwolnienia i zmniejszy koszty roku, do którego należy ten miesiąc."><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_korekta_vat }}"><input type="hidden" name="rok" value="{{ rok }}"><label class="potwierdzenie"><input type="checkbox" name="potwierdz_korekte" value="on" required> Wpis trafi do KPiR w miesiącu po utracie zwolnienia i zmniejszy koszty roku, do którego należy ten miesiąc; nie ma przeksięgowania</label><button type="submit">Korekta VAT po utracie zwolnienia</button></form>{% endblock %}
+{% block podtytul %}<p class="podtytul">Księga przychodów i rozchodów, rok {{ rok }}. Wiersze powstają z dokumentów i ręcznych wpisów przychodu.</p>{% endblock %}
+{% block akcje %}{{ wybor_roku(rok, lata) }}{{ przycisk_pobrania("/ksiega/eksport", token_eksportu, "Eksportuj do CSV", [("rok", rok)]) }}{{ przycisk_pobrania("/ksiega/wydruk", token_wydruku, "Wydruk PDF", [("rok", rok)]) }}{{ przycisk_pobrania("/ksiega/zamkniecia", token_zamknieci, "Eksport zamknięć") }}{% endblock %}
 {% block tresc %}
 <div class="kafelki kafelki-ksiegi">
   <div class="kafelek">
@@ -41,10 +41,22 @@
   </form>
 </section>
 
+<section aria-labelledby="naglowek-korekty-vat">
+  <div class="karta-naglowek"><h2 id="naglowek-korekty-vat">Korekta VAT po utracie zwolnienia</h2></div>
+  <p class="przytlumiony">Zmniejsza koszty o VAT odliczony przed utratą zwolnienia z VAT (art. 113 ust. 5 VAT). Wpis trafi do KPiR w miesiącu po utracie zwolnienia.</p>
+  <form method="post" action="/ksiega/korekta-vat">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_korekta_vat }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    <label class="potwierdzenie"><input type="checkbox" name="potwierdz_korekte" value="on" required> Wpis trafi do KPiR w miesiącu po utracie zwolnienia i zmniejszy koszty roku, do którego należy ten miesiąc; nie ma przeksięgowania</label>
+    <button type="submit">Korekta VAT po utracie zwolnienia</button>
+  </form>
+</section>
+
 <section aria-labelledby="naglowek-wpisow">
   {% if pusty %}
   <div class="karta-naglowek"><h2 id="naglowek-wpisow">Brak wpisów w KPiR za rok {{ rok }}.</h2></div>
-  <p class="przytlumiony">Księga jest tylko do odczytu — wiersze pojawiają się dopiero z zaksięgowanych dokumentów. Zacznij od dokumentów miesiąca.</p>
+  <p class="przytlumiony">Wiersze pojawiają się dopiero z zaksięgowanych dokumentów i ręcznych przychodów. Zacznij od dokumentów miesiąca.</p>
   {% else %}
   <div class="karta-naglowek"><h2 id="naglowek-wpisow">Wpisy księgi</h2></div>
   <nav class="segmenty filtr-miesiaca" aria-label="Miesiąc">
