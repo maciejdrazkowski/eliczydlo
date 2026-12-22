@@ -830,3 +830,15 @@ def test_szablon_daje_nowy_token_i_drugi_szablon_sie_zapisuje(klient, csrf_sesji
     )
     assert drugi.status_code == 200, drugi.text
     assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 2
+
+
+def test_karta_planu_pokazuje_znaczniki_art19a_i_okresowej_jak_cli_i_okno(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Karta planu niesie oba znaczniki usług tak jak `plan podglad` i okno: ustawione pokazuje jako tak.
+    Bez tych pól na karcie użytkownik widzi tylko usługę budowlaną i nie wie, że plan niesie art. 19a albo okres."""
+    _wstaw_plan(baza_ksiegowa, pola={"usluga_art19a_5pkt4": True, "usluga_okresowa": True})
+    odp = klient.get("/faktury-sprzedaz/plany")
+    assert odp.status_code == 200, odp.text
+    html = odp.text
+    assert "usługa z art. 19a ust. 5 pkt 4: tak" in html
+    assert "usługa okresowa: tak" in html
+    assert "usługa budowlana: nie" in html

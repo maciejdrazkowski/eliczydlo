@@ -653,6 +653,8 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
         "gtu": plan.gtu or "brak",
         "tp": "tak" if plan.tp else "nie",
         "budowlana": "tak" if plan.usluga_budowlana else "nie",
+        "art19a": "tak" if plan.pola.get("usluga_art19a_5pkt4") else "nie",
+        "okresowa": "tak" if plan.pola.get("usluga_okresowa") else "nie",
         "suma": (
             f"netto {kwota(podglad.netto)}, VAT {kwota(podglad.vat)}, "
             f"brutto {kwota(podglad.brutto)}"
