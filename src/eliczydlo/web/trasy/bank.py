@@ -163,7 +163,15 @@ def _strona(
     kontekst: dict[str, Any] = {
         "okres": okres,
         "okres_nazwa": nazwa_miesiaca(okres),
-        "odmowa": odmowa or odmowa_pozycji or odmowa_propozycji or odmowa_decyzji or odmowa_sald or odmowa_regul,
+        "odmowa": odmowa,
+        # Każdy odczyt ma własną odmowę: sekcja pokazuje swój powód, a nie tylko pierwszy z kilku.
+        "odmowy": {
+            "pozycje": odmowa_pozycji,
+            "propozycje": odmowa_propozycji,
+            "decyzje": odmowa_decyzji,
+            "rozjazdy": odmowa_sald,
+            "reguly": odmowa_regul,
+        },
         "stan": None,
         "nawigacja_miesiaca": nawigacja_okresu(okres, sciezka=EKRAN.sciezka),
         # None = odczyt odmówiony: szablon pokazuje „stan nieznany”, a nie pusty, pozytywny stan.

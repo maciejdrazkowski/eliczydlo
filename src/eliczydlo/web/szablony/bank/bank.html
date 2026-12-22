@@ -26,6 +26,7 @@
     <h2 id="naglowek-pozycji"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Pozycje wyciągu ({{ okres }})</h2>
     {% if pozycje is none %}<span class="plakietka plakietka-uwaga" id="liczba-pozycji">stan nieznany</span>{% elif pozycje %}<span class="plakietka plakietka-uwaga" id="liczba-pozycji">{{ liczba_pozycji }} do wyjaśnienia</span>{% else %}<span class="plakietka plakietka-ok" id="liczba-pozycji">wszystko dopasowane</span>{% endif %}
   </div>
+  {% if odmowy.pozycje %}{{ komunikat("blad", "Nie udało się odczytać pozycji wyciągu: " ~ odmowy.pozycje) }}{% endif %}
   {% if pozycje %}
     <p class="przytlumiony">Wpłata albo wydatek bez dopasowanej faktury. Rozstrzygnij każdą pozycję osobno albo dopasuj automatycznie cały wyciąg.</p>
     <div class="tabela-przewijana">
@@ -96,6 +97,7 @@
     {% if propozycje is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif propozycje %}<span class="plakietka plakietka-uwaga">{{ propozycje|length }} propozycji</span>{% else %}<span class="plakietka plakietka-ok">brak propozycji</span>{% endif %}
   </div>
   <p class="przytlumiony">Pozycje bez dopasowanej faktury rozpoznane po twardych cechach: mikrorachunek podatkowy z NIP, rachunek składkowy ZUS albo reguła tytułu. Program niczego tu nie księguje — zatwierdzenie tworzy wpłatę w ewidencji wpłat (dla prowizji samą klasyfikację), odrzucenie zdejmuje pozycję z listy.</p>
+  {% if odmowy.propozycje %}{{ komunikat("blad", "Nie udało się odczytać propozycji wpisów: " ~ odmowy.propozycje) }}{% endif %}
   {% if propozycje %}
     <div class="tabela-przewijana">
       <table class="tabela tabela-rozwijana" id="propozycje-wpisow">
@@ -170,6 +172,7 @@
     {% if decyzje is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif decyzje %}<span class="plakietka">{{ decyzje|length }} w miesiącu</span>{% else %}<span class="plakietka plakietka-ok">brak</span>{% endif %}
   </div>
   <p class="przytlumiony">Zatwierdzenie i odrzucenie zostają w rejestrze, dopóki ich nie cofniesz. Cofnięcie wraca pozycję do nierozliczonych i usuwa wpłatę utworzoną przez zatwierdzenie; wpłatę tylko dowiązaną odpina i zostawia.</p>
+  {% if odmowy.decyzje %}{{ komunikat("blad", "Nie udało się odczytać rozstrzygniętych propozycji: " ~ odmowy.decyzje) }}{% endif %}
   {% if decyzje %}
     <div class="tabela-przewijana">
       <table class="tabela" id="decyzje-wpisow">
@@ -210,6 +213,7 @@
 <section aria-labelledby="naglowek-regul">
   <div class="karta-naglowek"><h2 id="naglowek-regul"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kontrola"/></svg>Reguły tytułów</h2></div>
   <p class="przytlumiony">Fragment tytułu przelewu (bez rozróżniania wielkości liter), po którym pozycja bez faktury dostaje propozycję. Dopasowanie to „zawiera”, nie wyrażenie regularne.</p>
+  {% if odmowy.reguly %}{{ komunikat("blad", "Nie udało się odczytać reguł tytułów: " ~ odmowy.reguly) }}{% endif %}
   {% if reguly %}
     <div class="tabela-przewijana">
       <table class="tabela" id="reguly-tytulow">
@@ -268,6 +272,7 @@
     {% if rozjazdy is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif rozjazdy %}<span class="plakietka plakietka-uwaga">{{ rozjazdy|length }} rozjazdów</span>{% else %}<span class="plakietka plakietka-ok">salda zgodne</span>{% endif %}
   </div>
   <p class="przytlumiony">Kontrola łańcucha sald wyciągów (MT940): saldo otwarcia musi się zbiegać z saldem zamknięcia poprzedniego wyciągu tego samego rachunku. Zgodność salda zamknięcia z pozycjami sprawdza import i odmawia wyciągu, który się nie zgadza. Rozjazd łańcucha rozstrzyga użytkownik w oknie Bank albo poleceniem <code>bank salda rozstrzygnij</code>; pozycje nie są przepinane.</p>
+  {% if odmowy.rozjazdy %}{{ komunikat("blad", "Nie udało się odczytać sald wyciągów: " ~ odmowy.rozjazdy) }}{% endif %}
   {% if rozjazdy %}
     <div class="tabela-przewijana">
       <table class="tabela" id="rozjazdy-sald">

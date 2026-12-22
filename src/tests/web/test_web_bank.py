@@ -1055,6 +1055,29 @@ def test_zakladki_okresu_po_imporcie_ida_na_ekran_bank_a_nie_pod_post(klient, cs
     assert klient.get(f"/bank?okres={OKRES}").status_code == 200
 
 
+def test_dwie_odmowy_pokazuja_powod_w_kazdej_sekcji(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Dwa odczyty odmawiają naraz: każda sekcja pokazuje swój powód. Drugi powód nie znika za pierwszym,
+    a sekcja nie wraca do pustego, spokojnego stanu."""
+    from eliczydlo.bledy import BankError
+
+    def odmowa(komunikat: str):
+        def odczyt(*_args, **_kwargs):
+            raise BankError(komunikat, kod="bank.test_odczyt")
+
+        return odczyt
+
+    monkeypatch.setattr(polecenia, "pobierz_propozycje_bankowe", odmowa("Propozycje odmowione w tescie."))
+    monkeypatch.setattr(polecenia, "pobierz_reguly_bankowe", odmowa("Reguly odmowione w tescie."))
+    tekst = klient.get(f"/bank?okres={OKRES}").text
+
+    assert "Propozycje odmowione w tescie." in tekst
+    assert "Reguly odmowione w tescie." in tekst
+    assert "Nie udało się odczytać propozycji wpisów" in tekst
+    assert "Nie udało się odczytać reguł tytułów" in tekst
+    assert "Brak propozycji: pozycje bez faktury" not in tekst
+    assert "Brak reguł tytułów" not in tekst
+
+
 @pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
 def test_kandydat_z_przejrzenia_podaje_id_faktury(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Wynik dopasowania podaje id faktury kandydata, bo formularz rozstrzygnięcia przyjmuje id, a nie numer.
