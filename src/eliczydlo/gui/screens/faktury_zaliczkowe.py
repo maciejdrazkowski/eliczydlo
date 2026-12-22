@@ -168,6 +168,9 @@ class EkranFakturyZaliczkowej(QWidget):
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         #: Argumenty zlecenia wystawienia, trzymane od podglądu do zgody w dialogu.
         self._zlecenie: dict[str, Any] | None = None
+        #: Zgoda z art. 9a do tego zlecenia: ponowienie po modalu progu OSS niesie ją dalej, bo usługa sprawdza
+        #: art. 9a przed progiem i bez zgody odmówiłaby każdego ponowienia.
+        self._zgoda_9a = False
         router = self._watek.router_bledow
         router.zarejestruj(_POL_PODGLAD, self._blad)
         router.zarejestruj(_POL_WYSTAW, self._blad)
@@ -458,9 +461,10 @@ class EkranFakturyZaliczkowej(QWidget):
                 self._przycisk_wystaw.setEnabled(True)
                 return
             potwierdzono_9a = True
-        self._wyslij_wystawienie(potwierdzono_9a=potwierdzono_9a)
+        self._zgoda_9a = potwierdzono_9a
+        self._wyslij_wystawienie()
 
-    def _wyslij_wystawienie(self, *, potwierdzono_9a: bool, potwierdzono_przesuniecie_progu_oss: bool = False) -> None:
+    def _wyslij_wystawienie(self, *, potwierdzono_przesuniecie_progu_oss: bool = False) -> None:
         """Zleca wystawienie ZAL/ROZ tymi argumentami z formularza, które właściciel widział w potwierdzeniu. Ponowienie
         po modalu progu OSS idzie tym samym zleceniem z flagą: odmowa pada przed numerem, więc nic się nie dubluje."""
         zlecenie = self._zlecenie
@@ -470,7 +474,7 @@ class EkranFakturyZaliczkowej(QWidget):
             _POL_WYSTAW,
             potwierdzone_w_dialogu(self._watek, polecenia.wystaw_zaliczke_z_formularza),
             **zlecenie,
-            potwierdzono_9a=potwierdzono_9a,
+            potwierdzono_9a=self._zgoda_9a,
             potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             opis=f"Wystawienie {zlecenie['rodzaj']}.",
         )
@@ -484,7 +488,7 @@ class EkranFakturyZaliczkowej(QWidget):
             self._przycisk_wystaw.setEnabled(True)
             modal = ModalProguOssDialog(str(wyjatek), parent=self)
             if modal.exec() == QDialog.DialogCode.Accepted:
-                self._wyslij_wystawienie(potwierdzono_9a=False, potwierdzono_przesuniecie_progu_oss=True)
+                self._wyslij_wystawienie(potwierdzono_przesuniecie_progu_oss=True)
             return
         nierozstrzygniety = isinstance(wyjatek, WynikNierozstrzygniety)
         if id_polecenia == _POL_WYSTAW and nierozstrzygniety:

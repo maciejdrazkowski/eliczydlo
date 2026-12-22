@@ -174,6 +174,8 @@ def test_odmowa_progu_oss_przy_zaliczce_pokazuje_modal_i_po_zgodzie_ponawia_z_fl
     monkeypatch.setattr(ekran_modul, "ModalProguOssDialog", _Modal)
     wyslane: list[dict] = []
     monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(k))
+    # Zgoda z art. 9a padła w pierwszym podejściu; usługa sprawdza ją przed progiem, więc ponowienie musi ją nieść.
+    ekran._zgoda_9a = True
 
     odmowa = OssError("Dostawa przesuwa próg na wystawione wcześniej faktury.", kod="oss.prog_przesuniety")
     ekran._blad(ekran_modul._POL_WYSTAW, odmowa)
@@ -182,6 +184,7 @@ def test_odmowa_progu_oss_przy_zaliczce_pokazuje_modal_i_po_zgodzie_ponawia_z_fl
     assert zapadka_okien_bledu == []
     assert len(wyslane) == 1
     assert wyslane[0]["potwierdzono_przesuniecie_progu_oss"] is True
+    assert wyslane[0]["potwierdzono_9a"] is True
     assert wyslane[0]["rodzaj"] == "ZAL"
     assert wyslane[0]["nabywca_nip"] == _NABYWCA_NIP
     assert watek.conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
