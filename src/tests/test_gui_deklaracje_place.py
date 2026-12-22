@@ -29,13 +29,14 @@ from eliczydlo.gui.screens.deklaracje_place import EkranDeklaracjePlace, _AdresD
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.klienci import polecenia
-from eliczydlo.podatki import pcc, pit4r
+from eliczydlo.podatki import pcc, pit4r, urzedy
+from eliczydlo.podatki import pit11 as podatki_pit11
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027, spolka_pozostala_do_2025
 from tests.test_place_lista import PESEL_PRACOWNIK
-from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem
+from tests.test_place_pit11 import KATALOG_XSD, _adres_pracownika, _wartosc, _wyplata_60000_z_zasilkiem
 from tests.test_place_pit4r import _pola as _pola_pit4r
 from tests.test_place_pit4r import _rok_2026
 from tests.test_pit8ar_xml import _pola as _pola_pit8ar
@@ -942,4 +943,100 @@ def test_wpis_pit8ar_wiersz_6_w_oknie_zapisuje_kwote_bez_listy(qtbot, watek, mon
     finally:
         conn.close()
     assert [tuple(w) for w in wpisy] == [(6, 3, "100.00")]
+
+
+def _kod_urzedu_przyjmowany() -> str:
+    """Kod urzędu z wykazu, który dziś obowiązuje i przyjmuje PIT-11; ten sam wybór co `_adres_pracownika`."""
+    przyjmowane = podatki_pit11.kody_urzedow(KATALOG_XSD)
+    return next(
+        w.kod for w in urzedy.wczytaj_wykaz(KATALOG_XSD) if w.obowiazuje(date.today()) and w.kod in przyjmowane
+    )
+
+
+def test_adres_pit11_w_oknie_zapisuje_wiersz_osoby_w_bazie(qtbot, watek, monkeypatch):
+    """Adres z okna idzie przez prawdziwą usługę do wiersza osoby. Sprawdzane w bazie, bez podstawionego wyślij."""
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _wyplata_60000_z_zasilkiem(cfg, conn, kontekst_testowy(), kod="313")
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    kod_urzedu = _kod_urzedu_przyjmowany()
+    wpisane = {
+        "PESEL": PESEL_PRACOWNIK,
+        "miejscowość": "Warszawa",
+        "kod pocztowy": "00-950",
+        "kod urzędu": kod_urzedu,
+        "nr lokalu": "5",
+    }
+
+    def _wypelnij_i_zatwierdz(self):
+        for etykieta, tekst in wpisane.items():
+            self._pola[etykieta].setText(tekst)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_AdresDialog, "exec", _wypelnij_i_zatwierdz)
+
+    ekran._ustaw_adres()
+    _czekaj(qtbot, ekran)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute(
+            "SELECT adres_miejscowosc, adres_kod_pocztowy, adres_nr_lokalu, kod_urzedu_skarbowego "
+            "FROM ubezpieczony WHERE pesel = ?",
+            (PESEL_PRACOWNIK,),
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [("Warszawa", "00-950", "5", kod_urzedu)]
+
+
+def test_korekta_pit11_w_oknie_po_wystawieniu_daje_plik_z_celem_korekty(qtbot, watek, monkeypatch):
+    """Po „Wystaw PIT-11” i zmianie danych „Korekta PIT-11” zapisuje osobny plik z CelZlozenia 2.
+    Pierwotny plik z CelZlozenia 1 zostaje bajt w bajt."""
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _wyplata_60000_z_zasilkiem(cfg, conn, kontekst_testowy(), kod="313")
+        _adres_pracownika(cfg, conn, kontekst_testowy())
+        conn.execute(
+            "INSERT INTO wniosek_pit11 (rok, ubezpieczony_id, data_wniosku) SELECT 2026, id, '2026-12-20' FROM ubezpieczony"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("", True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(ekran._panel_pit11, "ustaw_pliki", lambda sciezki: None)
+
+    ekran._wystaw_pit11()
+    _czekaj(qtbot, ekran)
+
+    katalog = cfg.sciezka("biezace") / "2026" / "pit11"
+    (pierwszy,) = katalog.glob("PIT-11_2026_*.xml")
+    bajty_pierwszego = pierwszy.read_bytes()
+    assert _wartosc(bajty_pierwszego, "CelZlozenia") == "1"
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        conn.execute("UPDATE ubezpieczony SET adres_miejscowosc = 'Kraków'")
+        conn.commit()
+    finally:
+        conn.close()
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (PESEL_PRACOWNIK, True))
+
+    ekran._koryguj_pit11()
+    _czekaj(qtbot, ekran)
+
+    (korekta,) = katalog.glob("PIT-11_2026_*_korekta1.xml")
+    assert _wartosc(korekta.read_bytes(), "CelZlozenia") == "2"
+    assert pierwszy.read_bytes() == bajty_pierwszego
 
