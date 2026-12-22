@@ -211,6 +211,44 @@ def test_brak_zal15_wiersza_przy_poz_id_to_400_a_nie_domyslne_nie(klient, csrf_s
 
 
 @DWA_TORY
+def test_kurs_nbp_przyciski_odswiezaja_token_po_odpowiedzi(klient, csrf_sesji, forma_prawna):
+    """Oba przyciski kursu NBP idą z jednym polem `token_kurs_nbp`. Po odpowiedzi ui.js daje nowy token
+    (`data-nowy-token-kurs`), bo kolejka odmawia tego samego tokenu przy innych danych (409). Bez tego drugie
+    pobranie (KPiR po VAT, inny dzień) dostawało odmowę. Oczekiwane: dwa przyciski z atrybutem i jedno pole tokenu."""
+    from pathlib import Path
+
+    import eliczydlo.web as pakiet_web
+
+    html = klient.get("/faktury-sprzedaz/nowa?rok=2026").text
+    assert html.count("data-nowy-token-kurs") == 2
+    assert len(re.findall(r'<input type="hidden" name="token_kurs_nbp" value="[^"]+">', html)) == 1
+    ui_js = (Path(pakiet_web.__file__).parent / "static" / "ui.js").read_text(encoding="utf-8")
+    assert 'hasAttribute("data-nowy-token-kurs")' in ui_js
+
+
+def test_kwota_w_walucie_faktury_pokazuje_kod_a_nie_zlote():
+    """Faktura w EUR na 1000,00: napis przy kwocie to „EUR”, nie „zł”. Ręcznie: 1000 → 1 000,00 (separator
+    U+202F); w złotych zostaje „zł”."""
+    assert kwota(Decimal("1000"), "EUR") == "1\u202f000,00 EUR"
+    assert kwota(Decimal("1000")) == "1\u202f000,00 zł"
+
+
+@DWA_TORY
+def test_podsumowanie_pokazuje_status_vat_sprzedawcy(klient, csrf_sesji, forma_prawna):
+    """Podsumowanie przed wysyłką nazywa status VAT, który wybrał człowiek. Bez wiersza „Status VAT sprzedawcy”
+    faktura zwolniona albo opodatkowana wyglądała tak samo na ekranie potwierdzenia."""
+    dane = _formularz(csrf_sesji)
+    for klucz in ("poz_stawka_vat", "poz_zalacznik_15"):
+        del dane[klucz]
+    dane.update(tryb_vat="vat", poz_id=["a", "b"], stawka_a="23", zal15_a="tak", stawka_b="zw", zal15_b="nie")
+
+    odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert "Status VAT sprzedawcy" in tekst_widoczny(odp.text)
+
+
+@DWA_TORY
 def test_dodaj_pozycje_zwraca_pusty_wiersz_z_nowym_identyfikatorem(klient, csrf_sesji, forma_prawna):
     pierwszy = klient.get("/faktury-sprzedaz/nowa/pozycja", params={"poz_id": ["r1"]})
     drugi = klient.get("/faktury-sprzedaz/nowa/pozycja", params={"poz_id": ["r1"]})
@@ -218,7 +256,7 @@ def test_dodaj_pozycje_zwraca_pusty_wiersz_z_nowym_identyfikatorem(klient, csrf_
     assert pierwszy.status_code == 200
     assert pierwszy.text.count('name="poz_nazwa"') == 1 and 'name="poz_id"' in pierwszy.text
     assert "Nazwa pozycji 2" in pierwszy.text
-    assert re.search(r'name="stawka_n\w+" value="zw" checked', pierwszy.text)
+    assert not re.search(r'value="zw" checked', pierwszy.text)  # stawka VAT nie ma wartości startowej
     assert re.search(r'name="poz_id" value="(n\w+)"', pierwszy.text).group(1) != re.search(  # type: ignore[union-attr]
         r'name="poz_id" value="(n\w+)"', drugi.text
     ).group(1)
