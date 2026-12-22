@@ -724,7 +724,7 @@ def test_zamknij_podstawe_etatu_zapisuje_koniec_okna_i_dziennik(klient, konto, c
         f"{URL}/podstawa-etatu",
         data={
             "csrf": csrf_sesji, "token_operacji": TOKEN + "p1", "ubezpieczony_id": str(osoba),
-            "miesiac_od": "2026-01", "kwota": "4806,00",
+            "miesiac_od": "2026-01", "kwota": "4806,00", "bez_konca": "1",
         },
     )
 

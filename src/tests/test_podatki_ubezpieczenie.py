@@ -651,9 +651,10 @@ def test_dezaktywacja_odmawia_przy_trwajacym_okresie_wspolnika(conn):
 def test_dezaktywacja_pracownika_z_trwajaca_umowa_placowa_odmawia(conn, tmp_path):
     """Uwaga 3: listy płac i DRA liczą pracownika z trwającą umówą (`place/` nie czyta `aktywny`), więc
     dezaktywacja odmawia i wskazuje zakończenie umowy. Umowę zakłada ten sam zasiew co w test_zus_kedu_platnika."""
-    from tests.conftest import kontekst_testowy
+    from tests.conftest import kontekst_testowy, oznacz_podmiot
     from tests.test_zus_kedu_platnika import PESEL_PRACOWNIK, _cfg, _umowa
 
+    oznacz_podmiot(conn)
     _umowa(_cfg(tmp_path), conn, kontekst_testowy("dezaktywacja pracownika"))
     uid = conn.execute("SELECT id FROM ubezpieczony WHERE pesel = ?", (PESEL_PRACOWNIK,)).fetchone()[0]
 
