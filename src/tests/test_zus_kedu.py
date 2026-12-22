@@ -958,7 +958,7 @@ DANE_OSOBOWE = kedu.DaneZgloszenia(
     obywatelstwo="polskie",
     plec="M",
     kod_zawodu="214301",
-    kod_oddzialu_nfz="101",
+    kod_oddzialu_nfz="07R",
     adres_zameldowania=kedu.Adres(
         kod_pocztowy="00001", miejscowosc="Testowo", gmina=None, ulica="Testowa", numer_domu="1",
         numer_lokalu=None, telefon=None,
@@ -1144,7 +1144,7 @@ def test_zua_niesie_kod_zawodu_nfz_i_adresy_w_blokach_x_vii_xi_xii_xiii():
     dane = replace(DANE_OSOBOWE, **ADRESY_INNE)
     root = etree.fromstring(_zgloszenie("ZUA", dane_osobowe=dane))
     assert root.findtext("k:ZUSZUA/k:X/k:p1", namespaces=NS) == "214301"
-    assert root.findtext("k:ZUSZUA/k:VII/k:p2", namespaces=NS) == "101"
+    assert root.findtext("k:ZUSZUA/k:VII/k:p2", namespaces=NS) == "07R"
     assert root.find("k:ZUSZUA/k:V/k:p2", namespaces=NS) is None
     assert root.findtext("k:ZUSZUA/k:XI/k:p2", namespaces=NS) == "Testowo"
     assert root.find("k:ZUSZUA/k:XII/k:p3", namespaces=NS) is None
@@ -1160,7 +1160,7 @@ def test_zza_niesie_kod_zawodu_nfz_i_adresy_w_blokach_v_vi_viii_ix_x():
     dane = replace(DANE_OSOBOWE, **ADRESY_INNE)
     root = etree.fromstring(_zgloszenie("ZZA", dane_osobowe=dane))
     assert root.findtext("k:ZUSZZA/k:V/k:p2", namespaces=NS) == "214301"
-    assert root.findtext("k:ZUSZZA/k:VI/k:p2", namespaces=NS) == "101"
+    assert root.findtext("k:ZUSZZA/k:VI/k:p2", namespaces=NS) == "07R"
     assert root.findtext("k:ZUSZZA/k:VIII/k:p1", namespaces=NS) == "00001"
     assert root.findtext("k:ZUSZZA/k:IX/k:p1", namespaces=NS) == "00002"
     assert root.findtext("k:ZUSZZA/k:X/k:p1", namespaces=NS) == "00003"

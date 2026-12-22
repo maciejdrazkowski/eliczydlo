@@ -106,7 +106,7 @@ def wystaw(
     pozycja_ilosc: str = Form("1"),
     pozycja_jm: str = Form("szt"),
     pozycja_cena_netto: str = Form(""),
-    pozycja_stawka_vat: str = Form("23"),
+    pozycja_stawka_vat: str = Form(""),
     kwota_zaplaty: str = Form(""),
     stawka_zaliczki: str = Form(""),
     data_otrzymania: str = Form(""),
@@ -173,8 +173,9 @@ def wystaw(
             parametry.update({nazwa: wartosc for nazwa, wartosc in pola_zaliczki.items() if wartosc})
         else:
             # Puste pole opcjonalne nie trafia do zadania: kolejka odrzuca pusty napis w polu `str?`.
-            # Brak zaliczek odmawia adapter, a brak terminu znaczy „bez terminu” (tor KPiR go nie zna).
-            pola_rozliczenia = {"zaliczki": zaliczki, "termin": termin}
+            # Brak zaliczek odmawia adapter. Termin płatności dotyczy tylko spółki (rozrachunek z odbiorcą):
+            # u JDG usługa go nie czyta, a u spółki sama odmawia bez terminu.
+            pola_rozliczenia = {"zaliczki": zaliczki, "termin": termin.strip()}
             parametry.update({nazwa: wartosc for nazwa, wartosc in pola_rozliczenia.items() if wartosc.strip()})
         try:
             zadanie = kolejka.zlec(

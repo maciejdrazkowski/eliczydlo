@@ -72,9 +72,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from eliczydlo.bank.model import PozycjaWyciagu, WyciagBankowy
+from eliczydlo.bank.reguly import _RE_RACHUNEK_W_OPISIE
 from eliczydlo.bledy import NieprawidloweDaneError
 
 _KODOWANIA_DO_PROBY: tuple[str, ...] = ("utf-8", "cp1250", "iso-8859-2")
@@ -98,8 +100,6 @@ _RE_61 = re.compile(
     r"(?P<referencja>[^/\n]*)"
     r"(?://(?P<referencja_dodatkowa>.*))?$"
 )
-#: Rachunek stoi też zaraz za numerem podpola (`~38PL...`), więc granicą są cyfry i litery, nie `\b`.
-_RE_IBAN = re.compile(r"(?<![A-Za-z])PL\d{26}(?!\d)")
 
 #: Tagi rozpoznawane jako istniejące, ale bez wpływu na listę pozycji.
 _TAGI_IGNOROWANE = frozenset({"13", "28", "28C", "34F", "64", "65", "NS"})
@@ -130,6 +130,35 @@ def _data_iso(rrmmdd: str) -> str:
     return f"{2000 + int(rr):04d}-{mm}-{dd}"
 
 
+def _data_dnia(rrmmdd: str, nr_linii: int, tresc_linii: str) -> date:
+    """Data waluty z pola :61: (RRMMDD). Dzień, którego nie ma w kalendarzu (30.02), to błąd pliku."""
+    try:
+        return date(2000 + int(rrmmdd[0:2]), int(rrmmdd[2:4]), int(rrmmdd[4:6]))
+    except ValueError as exc:
+        raise NieprawidloweDaneError(
+            f"Nieistniejąca data {rrmmdd!r} w linii {nr_linii}: {tresc_linii!r}",
+            kod="bank.mt940_parsing",
+        ) from exc
+
+
+def _data_ksiegowania(data_waluty: date, mmdd: str, nr_linii: int, tresc_linii: str) -> date:
+    """Data księgowania z pola :61: to MMDD bez roku. Rok bierze się z daty waluty: spośród
+    roku poprzedniego, bieżącego i następnego wybiera ten, przy którym data leży najbliżej
+    waluty. Dzięki temu księgowanie 31.12 przy walucie 02.01 wypada w poprzednim roku."""
+    kandydaci: list[date] = []
+    for rok in (data_waluty.year - 1, data_waluty.year, data_waluty.year + 1):
+        try:
+            kandydaci.append(date(rok, int(mmdd[0:2]), int(mmdd[2:4])))
+        except ValueError:
+            continue
+    if not kandydaci:
+        raise NieprawidloweDaneError(
+            f"Nieistniejąca data księgowania {mmdd!r} w linii {nr_linii}: {tresc_linii!r}",
+            kod="bank.mt940_parsing",
+        )
+    return min(kandydaci, key=lambda dzien: abs(dzien - data_waluty))
+
+
 def _kwota(tekst: str) -> Decimal:
     try:
         return Decimal(tekst.replace(",", "."))
@@ -147,15 +176,30 @@ def _normalizuj_opis(tresc: str) -> str:
 _RE_RACHUNEK_PL = re.compile(r"(?<![0-9A-Z])(?:PL)?\s*(\d{2}(?:\s?\d{4}){6})(?!\d)")
 
 
-def _rachunek_z_pola_25(tresc: str) -> str:
-    """Rachunek własny z pola `:25:`. Banki dopisują ukośnik na początku, walutę po ukośniku albo drugą
-    linię z nazwą, a z takim dopiskiem rachunek nie pasowałby do kartoteki. Zapis bez polskiego numeru
-    (np. rachunek zagraniczny) zostaje taki, jaki podał bank, bez linii kontynuacji."""
+#: Kształt obcego IBAN-u: kod kraju, dwie cyfry kontrolne i BBAN. Sufiks po ukośniku odcinamy wcześniej.
+_RE_IBAN_OBCY = re.compile(r"[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}")
+
+
+def _rachunek_z_pola_25(tresc: str) -> str | None:
+    """Rachunek własny z pola `:25:`, w postaci, z jaką rachunek leży w kartotece. Polski numer wraca
+    jako `PL` + 26 cyfr, obcy IBAN bez spacji i sufiksu. Banki dopisują ukośnik na początku, walutę po
+    ukośniku albo drugą linię z nazwą. Zapis, którego nie da się rozpoznać, wraca jako None,
+    a wołający go odrzuca z numerem linii."""
     pierwsza = (tresc.strip().splitlines() or [""])[0].strip()
     trafienie = _RE_RACHUNEK_PL.search(pierwsza.upper())
-    if trafienie is None:
-        return pierwsza.lstrip("/")
-    return "PL" + "".join(trafienie.group(1).split())
+    if trafienie is not None:
+        return "PL" + "".join(trafienie.group(1).split())
+    kandydat = pierwsza.lstrip("/").split("/")[0].replace(" ", "").upper()
+    if not kandydat.startswith("PL") and _RE_IBAN_OBCY.fullmatch(kandydat):
+        return kandydat
+    return None
+
+
+def _rachunki_kontrahenta(opis: str, wlasny: str | None) -> set[str]:
+    """Numery rachunku z opisu `:86:` w postaci `PL` + 26 cyfr (jak z `:25:`), bez rachunku własnego.
+    Goły numer i numer przyklejony do podpola (`~38PL...`) rozpoznaje ten sam wzorzec co `reguly`."""
+    znalezione = {"PL" + "".join(m.group(1).split()) for m in _RE_RACHUNEK_W_OPISIE.finditer(opis)}
+    return znalezione - {wlasny}
 
 
 class _ParserMT940:
@@ -175,6 +219,7 @@ class _ParserMT940:
         # się cicho do ostatniej pozycji całą pliku).
         self._start_wyciagu = 0
         self._saldo_biezace: Decimal | None = None
+        self._waluta: str | None = None
 
     def _blad(self, nr_linii: int, tresc_linii: str, kontekst: str) -> NieprawidloweDaneError:
         return NieprawidloweDaneError(
@@ -187,6 +232,7 @@ class _ParserMT940:
         self._saldo_biezace = None
         self._numer = None
         self._data_otwarcia = None
+        self._waluta = None
         self._start_wyciagu = len(self._pozycje)
 
     def _zamknij_wyciag(
@@ -222,18 +268,19 @@ class _ParserMT940:
                     data_zamkniecia=data_zamkniecia,
                     pozycje=tuple(self._pozycje[self._start_wyciagu :]),
                     zrodlo_pliku=self._zrodlo_pliku,
+                    waluta=self._waluta,
                 )
             )
         self._resetuj_wyciag()
 
     def _pole_saldo(
         self, tresc: str, nr_linii: int, tresc_linii: str, nazwa_pola: str
-    ) -> tuple[Decimal, str | None]:
+    ) -> tuple[Decimal, str | None, str]:
         m = _RE_SALDO.match(tresc.strip())
         if not m:
             raise self._blad(nr_linii, tresc_linii, f"saldo {nazwa_pola}")
         znak = 1 if m.group("znak") == "C" else -1
-        return znak * _kwota(m.group("kwota")), _data_iso(m.group("data"))
+        return znak * _kwota(m.group("kwota")), _data_iso(m.group("data")), m.group("waluta")
 
     def _przetworz_pole(self, tag: str, tresc: str, nr_linii: int, tresc_linii: str) -> None:
         if tag == "20":
@@ -241,18 +288,28 @@ class _ParserMT940:
             self._numer = tresc.strip() or None
             return
         if tag == "25":
-            self._rachunek = _rachunek_z_pola_25(tresc)
+            rachunek = _rachunek_z_pola_25(tresc)
+            if rachunek is None:
+                raise self._blad(nr_linii, tresc_linii, "rachunek własny :25:")
+            self._rachunek = rachunek
             return
         if tag in ("60F", "60M"):
-            saldo, data = self._pole_saldo(tresc, nr_linii, tresc_linii, ":60F:/:60M: (saldo otwarcia)")
+            saldo, data, waluta = self._pole_saldo(tresc, nr_linii, tresc_linii, ":60F:/:60M: (saldo otwarcia)")
             self._saldo_otwarcia = saldo
             self._saldo_biezace = saldo
             self._data_otwarcia = data
+            self._waluta = waluta
             return
         if tag in ("62F", "62M"):
-            saldo_zamkniecia, data_zamkniecia = self._pole_saldo(
+            saldo_zamkniecia, data_zamkniecia, waluta_zamkniecia = self._pole_saldo(
                 tresc, nr_linii, tresc_linii, ":62F:/:62M: (saldo zamknięcia)"
             )
+            if self._waluta is not None and waluta_zamkniecia != self._waluta:
+                raise NieprawidloweDaneError(
+                    f"Waluta salda zamknięcia ({waluta_zamkniecia}) w linii {nr_linii} różni się od waluty "
+                    f"salda otwarcia ({self._waluta}). Plik nie został zaimportowany.",
+                    kod="bank.mt940_saldo",
+                )
             self._zamknij_wyciag(saldo_zamkniecia, data_zamkniecia, nr_linii)
             return
         if tag == "61":
@@ -284,18 +341,19 @@ class _ParserMT940:
         kwota = znak * _kwota(m.group("kwota"))
         self._saldo_biezace = self._saldo_biezace + kwota
 
-        rok_miesiac_dzien = m.group("data_waluty")
+        data_waluty = _data_dnia(m.group("data_waluty"), nr_linii, tresc_linii)
         data_ksiegowania = None
         if m.group("data_ksiegowania"):
-            # pole 2 (61:) to MMDD, ten sam rok co data waluty — SWIFT nie
-            # przewiduje osobnego roku dla daty księgowania.
-            data_ksiegowania = _data_iso(rok_miesiac_dzien[0:2] + m.group("data_ksiegowania"))
+            # SWIFT nie przewiduje roku dla daty księgowania (MMDD), więc rok wynika z daty waluty.
+            data_ksiegowania = _data_ksiegowania(
+                data_waluty, m.group("data_ksiegowania"), nr_linii, tresc_linii
+            ).isoformat()
 
         referencja = (m.group("referencja") or "").strip() or None
         self._pozycje.append(
             PozycjaWyciagu(
                 rachunek_wlasny=self._rachunek,
-                data_waluty=_data_iso(rok_miesiac_dzien),
+                data_waluty=data_waluty.isoformat(),
                 data_ksiegowania=data_ksiegowania,
                 kwota=kwota,
                 saldo_po=self._saldo_biezace,
@@ -316,13 +374,11 @@ class _ParserMT940:
                 kod="bank.mt940_parsing",
             )
         opis = _normalizuj_opis(tresc)
-        iban = _RE_IBAN.search(opis)
+        kandydaci = _rachunki_kontrahenta(opis, self._rachunek)
         ostatnia = self._pozycje[-1]
-        self._pozycje[-1] = replace(
-            ostatnia,
-            opis=opis,
-            kontrahent_rachunek=iban.group(0) if iban else ostatnia.kontrahent_rachunek,
-        )
+        # Jeden numer poza rachunkiem własnym to kontrahent. Kilka to brak rozstrzygnięcia: program żadnego nie wybiera.
+        kontrahent = next(iter(kandydaci)) if len(kandydaci) == 1 else ostatnia.kontrahent_rachunek
+        self._pozycje[-1] = replace(ostatnia, opis=opis, kontrahent_rachunek=kontrahent)
 
     def parsuj_wyciagi(self) -> list[WyciagBankowy]:
         """Parsuje linie na listę ZAMKNIĘTYCH wyciągów (`WyciagBankowy`)

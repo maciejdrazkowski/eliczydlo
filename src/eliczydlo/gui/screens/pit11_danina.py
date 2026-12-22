@@ -252,14 +252,17 @@ class EkranPit11Danina(QWidget):
             router.zarejestruj(id_polecenia, self._blad)
 
         self._rok.valueChanged.connect(lambda _rok: self._pokaz())
-        #: Dane czytane przy PIERWSZYM pokazaniu ekranu, nie w konstruktorze: okno tworzy
-        #: ekran przy starcie programu, a odczyt roku bez remanentu rzuca odmowę jeszcze
-        #: zanim właściciel tu wszedł.
-        self._do_wczytania = True
 
     def showEvent(self, zdarzenie: QShowEvent) -> None:  # noqa: N802
         super().showEvent(zdarzenie)
-        if self._do_wczytania:
+        # Dane czytane przy KAŻDYM pokazaniu, nie tylko za pierwszym: właściciel mógł uzupełnić
+        # dane na innym ekranie, a stara odmowa albo kwota zostałaby pod nowym stanem roku.
+        self._pokaz()
+
+    def odswiez(self) -> None:
+        """Wołane przez `OknoGlowne._odswiez_dane` po starcie, zmianie roku i podmiotu. Ukryty
+        ekran doczyta dane przy pokazaniu (`showEvent`)."""
+        if self.isVisible():
             self._pokaz()
 
     # --- pobieranie danych ---
@@ -287,11 +290,7 @@ class EkranPit11Danina(QWidget):
         self._werdykt_informacji.setText("")
         self._danina_tresc.setText("")
         self._przycisk_wydruk.setEnabled(False)
-        # Ukryty ekran doczyta dane przy pokazaniu (`showEvent`); widoczny czyta od razu.
-        if self.isVisible():
-            self._pokaz()
-        else:
-            self._do_wczytania = True
+        self.odswiez()
 
     # --- routing wyników ---
 

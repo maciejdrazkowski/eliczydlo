@@ -128,13 +128,27 @@ def test_zal_bez_daty_otrzymania_nie_dostaje_daty_wystawienia(klient, csrf_sesji
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
 
+@DWA_TORY
+def test_formularz_nie_zaznacza_trybu_vat_ani_stawki(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Przeglądarka wysyła to, co zaznaczone w HTML: bez wyboru nie ma ani trybu VAT, ani stawki 23 %."""
+    html = klient.get("/faktury-zaliczkowe").text
+
+    tryb = re.search(r'<select id="tryb_vat"[^>]*>(.*?)</select>', html, re.S)
+    assert tryb is not None, "strona nie pokazuje listy Tryb VAT"
+    assert re.search(r'<select id="tryb_vat"[^>]* required', html), "Tryb VAT nie jest wymagany"
+    assert re.match(r'\s*<option value="" selected>', tryb.group(1)), "pierwsza opcja Trybu VAT nie jest pusta"
+
+    stawka = re.search(r'<input[^>]*name="pozycja_stawka_vat"[^>]*>', html)
+    assert stawka is not None, "strona nie pokazuje pola Stawka VAT"
+    assert 'value=""' in stawka.group(0), "pole Stawka VAT ma wpisaną wartość"
+
+
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
 @DWA_TORY
 def test_brak_pola_trybu_vat_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ustawienia, forma_prawna):
-    """Strona nie wpisuje „vat” za użytkownika: bez wyboru zadanie niesie pusty tryb, a odmowa idzie z usługi."""
+    """Strona nie wpisuje „vat” za użytkownika: pusty wybór przychodzi jako pusty tryb, a odmowa idzie z usługi."""
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
-    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}")
-    del dane["tryb_vat"]
+    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", tryb_vat="")
 
     odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
 
@@ -165,6 +179,21 @@ def test_rozliczenie_z_pustym_terminem_dochodzi_do_kolejki(klient, csrf_sesji, u
     parametry = json.loads(zadania[0][2])
     assert parametry["rodzaj"] == "ROZ" and parametry["zaliczki"] == "ZAL/2026/1"
     assert "termin" not in parametry
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_brak_stawki_pozycji_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Serwer nie dokłada stawki 23 %, gdy pola brakuje: zadanie niesie pustą stawkę, a odmowa idzie z usługi."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}")
+    del dane["pozycja_stawka_vat"]
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    assert json.loads(zadania[0][0])["pozycje"][0]["stawka_vat"] == ""
 
 
 def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str) -> int:
@@ -210,6 +239,23 @@ def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str) -> int:
 
 
 @pokrywa_mutacje("zaksieguj_wykonanie_zaliczki")
+@JDG
+def test_roz_bez_terminu_u_jdg_zleca_zadanie_bez_pola_termin(klient, csrf_sesji, ustawienia, forma_prawna):
+    """C249#2: termin płatności dotyczy tylko spółki. Pusty termin u JDG nie trafia do zadania. Bez poprawki
+    kolejka odmawia (pole 'termin' ma typ str, a ma ''), wiec zadania nie ma."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(
+        csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", rodzaj="ROZ", zaliczki="1", termin=""
+    )
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(rodzaj, stan) for rodzaj, stan, _ in zadania] == [("faktura_zaliczkowa", "oczekuje")]
+    assert "termin" not in json.loads(zadania[0][2])
+
+
 @JDG
 def test_wykonanie_zamowienia_oplaconego_w_calosci_daje_przychod_w_dniu_wykonania(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna

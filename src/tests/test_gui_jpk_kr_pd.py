@@ -14,9 +14,11 @@ pytestmark = pytest.mark.gui
 
 from datetime import date
 
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QMessageBox, QWidget
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.screens.jpk_kr_pd import EkranJpkKrPd
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -83,9 +85,123 @@ def test_przycisk_zakresu_wlaczany_po_wyborze_okresu(ekran, monkeypatch):
     assert not ekran._przycisk_zakres.isEnabled()
 
 
+def test_pytanie_o_zakres_nie_wymienia_cit_estonskiego(ekran, monkeypatch):
+    # CIT estoński program wykrywa z kartoteki sam, więc pytanie o zakres go nie wymienia.
+    pytania: list[str] = []
+
+    def pytanie(_rodzic, _tytul, tekst, *_a, **_k):
+        pytania.append(tekst)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(QMessageBox, "question", pytanie)
+    wyslane: list[object] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
+    ekran._okres_id = 7
+    ekran._potwierdz_zakres()
+    assert len(pytania) == 1
+    assert "CIT estoński" not in pytania[0]
+    assert "Załącznika nr 3" in pytania[0]
+    assert wyslane == []
+
+
 def test_potwierdz_zakres_bez_okresu_nie_wysyla_zlecenia(ekran, monkeypatch):
     wyslane: list[object] = []
     monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
     ekran._okres_id = None
     ekran._potwierdz_zakres()
     assert wyslane == []
+
+
+# --- odpowiedź w pytaniu: „Nie” nie wysyła nic, „Tak” wysyła dokładnie jedno zlecenie ---
+
+
+def _pytania_zwracaja(monkeypatch, odpowiedz) -> list[str]:
+    """Podmienia `QMessageBox.question` na odpowiedź `odpowiedz`; zwraca tytuły pytań, które padły."""
+    tytuly: list[str] = []
+
+    def pytanie(_rodzic, tytul, _tekst, *_a, **_k):
+        tytuly.append(tytul)
+        return odpowiedz
+
+    monkeypatch.setattr(QMessageBox, "question", pytanie)
+    return tytuly
+
+
+def _wyslania(ekran, monkeypatch) -> list[tuple[tuple, dict]]:
+    """Zapisuje każde wywołanie `_kontekst.wyslij` (argumenty pozycyjne i nazwane)."""
+    wyslane: list[tuple[tuple, dict]] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append((a, k)))
+    return wyslane
+
+
+_TAK = QMessageBox.StandardButton.Yes
+_NIE = QMessageBox.StandardButton.No
+
+
+@pytest.mark.parametrize(("odpowiedz", "zlecen"), [(_TAK, 1), (_NIE, 0)], ids=["tak", "nie"])
+def test_zakres_zapisuje_sie_tylko_po_tak(ekran, monkeypatch, odpowiedz, zlecen):
+    tytuly = _pytania_zwracaja(monkeypatch, odpowiedz)
+    wyslane = _wyslania(ekran, monkeypatch)
+    monkeypatch.setattr(ekran._zaslona, "pokaz", lambda *a, **k: None)
+    ekran._okres_id = 7
+    ekran._potwierdz_zakres()
+    assert tytuly == ["Potwierdzenie zakresu"]
+    assert len(wyslane) == zlecen
+    if zlecen:
+        (_watek, polecenie, funkcja, okres_id, zakresy), _k = wyslane[0]
+        assert polecenie == "jpk_kr_pd.zakres"
+        assert funkcja is polecenia.potwierdz_zakres_jpk_kr_pd
+        assert okres_id == 7
+        assert zakresy == ["zalacznik_3"]
+
+
+@pytest.mark.parametrize(("odpowiedz", "zlecen"), [(_TAK, 1), (_NIE, 0)], ids=["tak", "nie"])
+def test_zera_zapisuja_sie_tylko_po_tak(ekran, monkeypatch, odpowiedz, zlecen):
+    tytuly = _pytania_zwracaja(monkeypatch, odpowiedz)
+    wyslane = _wyslania(ekran, monkeypatch)
+    monkeypatch.setattr(ekran._zaslona, "pokaz", lambda *a, **k: None)
+    ekran._okres_id = 7
+    ekran._ostatnie_pola = ["K_1", "K_3"]
+    ekran._potwierdz_zera()
+    assert tytuly == ["Potwierdzenie zer"]
+    assert len(wyslane) == zlecen
+    if zlecen:
+        (_watek, polecenie, funkcja, okres_id, pola), _k = wyslane[0]
+        assert polecenie == "jpk_kr_pd.zera"
+        assert funkcja is polecenia.potwierdz_zera_jpk_kr_pd
+        assert okres_id == 7
+        assert pola == ["K_1", "K_3"]
+
+
+@pytest.mark.parametrize(("odpowiedz", "zlecen"), [(_TAK, 1), (_NIE, 0)], ids=["tak", "nie"])
+def test_nadpisanie_pliku_zapisuje_sie_tylko_po_tak(ekran, monkeypatch, odpowiedz, zlecen):
+    # Odmowa „plik istnieje” pyta o nadpisanie; „Tak” ponawia generowanie z `nadpisz=True`.
+    tytuly = _pytania_zwracaja(monkeypatch, odpowiedz)
+    wyslane = _wyslania(ekran, monkeypatch)
+    monkeypatch.setattr(ekran._zaslona, "pokaz", lambda *a, **k: None)
+    monkeypatch.setattr(ekran._zaslona, "ukryj", lambda *a, **k: None)
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+    ekran._okres_id = 7
+    odmowa = KsiegiError(
+        "Plik JPK_KR_PD za ten okres już istnieje.", kod="ksiegi.jpk_kr_pd_plik_istnieje"
+    )
+    ekran._blad("jpk_kr_pd.generuj", odmowa)
+    assert tytuly == ["Plik istnieje"]
+    assert len(wyslane) == zlecen
+    if zlecen:
+        (_watek, polecenie, funkcja, okres_id), k = wyslane[0]
+        assert polecenie == "jpk_kr_pd.generuj"
+        assert funkcja is polecenia.generuj_jpk_kr_pd
+        assert okres_id == 7
+        assert k == {"nadpisz": True}
+
+
+def test_generuj_wysyla_jedno_zlecenie_bez_nadpisania(ekran, monkeypatch):
+    wyslane = _wyslania(ekran, monkeypatch)
+    monkeypatch.setattr(ekran._zaslona, "pokaz", lambda *a, **k: None)
+    ekran._okres_id = 7
+    ekran._generuj()
+    assert len(wyslane) == 1
+    (_watek, polecenie, funkcja, okres_id), k = wyslane[0]
+    assert (polecenie, okres_id, k) == ("jpk_kr_pd.generuj", 7, {})
+    assert funkcja is polecenia.generuj_jpk_kr_pd

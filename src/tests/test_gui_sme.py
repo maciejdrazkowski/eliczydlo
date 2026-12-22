@@ -14,13 +14,16 @@ pytestmark = pytest.mark.gui
 
 from datetime import date
 
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.okno_glowne import OknoGlowne
 from eliczydlo.gui.screens import sme as ekran_sme
+from eliczydlo.gui.screens.korespondencja_urzedu import EkranKorespondencjiUrzedu
 from eliczydlo.gui.screens.sme import EkranSme, _FormularzDialog, _POLA_ZWOLNIENIA
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -91,6 +94,72 @@ def _zlozenia(sciezka_bazy) -> list[tuple]:
         return [tuple(w) for w in wiersze]
     finally:
         conn.close()
+
+
+def _kursy_euro(sciezka_bazy) -> list[tuple]:
+    conn = db.polacz(sciezka_bazy)
+    try:
+        return [tuple(w) for w in conn.execute("SELECT rok, kurs, dzien_kursu FROM kurs_euro_sme").fetchall()]
+    finally:
+        conn.close()
+
+
+def _wpisz_kurs_z_ekranu(ekran, monkeypatch, odpowiedz_pytania) -> None:
+    """Kurs 4,2500 z dnia 2.01.2026 w dialogu; pytanie o potwierdzenie dostaje zadaną odpowiedź."""
+    ekran._rok.setValue(2026)
+    monkeypatch.setattr(_FormularzDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(
+        _FormularzDialog,
+        "wartosci",
+        lambda self: {"dzien_kursu_tekst": "2026-01-02", "kurs_tekst": "4,2500", "zrodlo": "kurs EBC EUR/PLN z 2.01.2026"},
+    )
+    monkeypatch.setattr(ekran_sme.QMessageBox, "question", lambda *_a, **_k: odpowiedz_pytania)
+    monkeypatch.setattr(ekran_sme.QMessageBox, "information", lambda *_a, **_k: None)
+    ekran._wpisz_kurs()
+
+
+def test_kurs_euro_bez_potwierdzenia_nie_zapisuje(qtbot, watek_jdg, monkeypatch):
+    cfg, watek, sciezka_bazy = watek_jdg
+    _zasiej_zwolnienie(cfg, sciezka_bazy)
+    ekran = EkranSme(cfg, watek)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: NUMER_EX in ekran._etykieta_profil.text(), timeout=5000)
+
+    _wpisz_kurs_z_ekranu(ekran, monkeypatch, QMessageBox.StandardButton.No)
+    qtbot.wait(300)
+
+    assert _kursy_euro(sciezka_bazy) == []
+
+
+def test_kurs_euro_po_potwierdzeniu_zapisuje_wiersz(qtbot, watek_jdg, monkeypatch):
+    cfg, watek, sciezka_bazy = watek_jdg
+    _zasiej_zwolnienie(cfg, sciezka_bazy)
+    ekran = EkranSme(cfg, watek)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: NUMER_EX in ekran._etykieta_profil.text(), timeout=5000)
+
+    _wpisz_kurs_z_ekranu(ekran, monkeypatch, QMessageBox.StandardButton.Yes)
+    qtbot.waitUntil(lambda: _kursy_euro(sciezka_bazy) != [], timeout=5000)
+
+    assert _kursy_euro(sciezka_bazy) == [(2026, "4.2500", "2026-01-02")]
+
+
+def test_okno_odswieza_zwolnienie_sme_przy_wejsciu_i_po_odswiezeniu_danych(qtbot, watek_jdg, monkeypatch):
+    """Obrót SME nie może zostać z chwili budowy okna: przy wejściu na ekran i w `_odswiez_dane` (po zapisie w innym
+    ekranie i po kopii z serwera) ekran SME i korespondencji czyta dane od nowa. Liczba wywołań: wejście 1, odswiez 2."""
+    cfg, watek, sciezka_bazy = watek_jdg
+    _zasiej_zwolnienie(cfg, sciezka_bazy)
+    okno = OknoGlowne(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(okno)
+    wywolania: list[str] = []
+    monkeypatch.setattr(EkranSme, "odswiez", lambda self: wywolania.append("sme"))
+    monkeypatch.setattr(EkranKorespondencjiUrzedu, "odswiez", lambda self: wywolania.append("korespondencja"))
+
+    okno._przelacz_ekran_nawigacji(okno._numer_ekranu["sme"])
+    assert wywolania == ["sme"]
+
+    okno._odswiez_dane()
+    assert wywolania == ["sme", "sme", "korespondencja"]
 
 
 # --- adaptery wprost (ta sama droga co okno) ---

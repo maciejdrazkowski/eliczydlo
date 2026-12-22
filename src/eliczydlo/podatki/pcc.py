@@ -65,10 +65,27 @@ class RozstrzygniecieUmowyPozyczki:
     komunikat: str
 
 
-def rozstrzygnij_pozyczke_wspolnika(kierunek: str) -> RozstrzygniecieUmowyPozyczki:
+def rozstrzygnij_pozyczke_wspolnika(
+    kierunek: str, wartosc_grosze: int | None = None, na_dzien: date | None = None
+) -> RozstrzygniecieUmowyPozyczki:
     """Rozstrzygnięcie dla umowy pożyczki, w której jedną stroną jest wspólnik.
 
-    Odmowa, gdy kierunek nie jest jednym z dwóch znanych: program nie zgaduje, kto pożycza."""
+    Pożyczka spółki wspólnikowi nie przekraczająca progu z rejestru (art. 9 pkt 10 lit. d) jest
+    zwolniona. Próg zna tylko rozstrzygnięcie z kwotą i dniem umowy, więc bez nich zostaje
+    rozstrzygnięcie bez progu. Odmowa, gdy kierunek nie jest jednym z dwóch znanych: program
+    nie zgaduje, kto pożycza."""
+    if kierunek == POZYCZKA_DLA_WSPOLNIKA and wartosc_grosze is not None and na_dzien is not None:
+        prog = rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA, na_dzien)
+        if Decimal(wartosc_grosze) / Decimal(100) <= prog:
+            return RozstrzygniecieUmowyPozyczki(
+                zwolniona=True,
+                platnik=None,
+                komunikat=(
+                    f"Pożyczka dla wspólnika nie przekracza {prog:f} zł, więc jest zwolniona z PCC "
+                    "(art. 9 pkt 10 lit. d ustawy o PCC): spółka nie wpisuje pozycji, a wspólnik "
+                    "nie płaci podatku od tej pożyczki."
+                ),
+            )
     if kierunek == POZYCZKA_OD_WSPOLNIKA:
         return RozstrzygniecieUmowyPozyczki(
             zwolniona=True,

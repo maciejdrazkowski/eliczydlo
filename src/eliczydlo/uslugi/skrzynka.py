@@ -52,7 +52,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi; grudzień 2027: stan prawny kar z art. 106ni od 1.01.2028 |
 | ZUS ZUA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, nieprzesuwalne; znika po odnotowaniu złożonego pliku ZUA tej umowy |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
-| Zapłata poza MPP | `uslugi.skrzynka._pozycje_zaplat_poza_mpp` | zapłata za fakturę zakupu z P_18A = 1 i kwotą powyżej progu, zatwierdzona jako poza MPP (`bank rozstrzygnij --mpp nie`): ryzyko 30 % podatku od 1.01.2027 i korekta kosztu wg daty wystawienia faktury |
+| Zapłata poza MPP | `uslugi.skrzynka._pozycje_zaplat_poza_mpp` | zapłata za fakturę zakupu z P_18A = 1 i kwotą powyżej progu, zatwierdzona jako poza MPP (`bank rozstrzygnij --mpp nie`): ryzyko do 30 % podatku od pozycji z załącznika nr 15 (płatności od 1.11.2019) i korekta kosztu wg daty wystawienia faktury |
 | Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
 | Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali; bez profilu podatkowego pozycja „Zablokowane” |
 | Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | miesiąc pierwszego przychodu z ksiąg wyznacza termin oświadczenia o formie (art. 9a ust. 2 ustawy o PIT: 20. dzień miesiąca następnego, pierwszy przychód w grudniu — koniec roku) |
@@ -93,8 +93,8 @@ from decimal import Decimal
 from typing import Literal
 
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
-from eliczydlo.bank.przelew_mpp import obowiazek_mpp
-from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
+from eliczydlo.bledy import BankError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
@@ -175,6 +175,7 @@ __all__ = [
     "Skrzynka",
     "skrzynka_pracy",
     "terminy_podmiotu",
+    "terminy_zapisow",
 ]
 
 #: Cztery zakładki skrzynki pracy, bez `Nowe` — patrz docstring modułu.
@@ -1159,15 +1160,50 @@ def _terminy_ppk(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     ]
 
 
-def _terminy_pit11(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+def _zaprzestanie_w_roku_pit11(rok: int, koniec: date) -> bool:
+    """Czy zaprzestanie wypada przed terminami PIT-11 za `rok`: do końca lutego roku następnego."""
+    return date(rok, 1, 1) <= koniec < date(rok + 1, 3, 1)
+
+
+def _termin_pit11_po_zaprzestaniu(data: date, koniec: date) -> bool:
+    """Czy ustawowy termin PIT-11 (`data`, przed przesunięciem) wypada w dniu zaprzestania albo po nim.
+
+    Liczy się data PO przesunięciu na dzień roboczy, bo to ona jest terminem: 31.01 w sobotę przesuwa się
+    na poniedziałek, więc zaprzestanie w niedzielę jest jeszcze przed nim, a surowa data by to przeoczyła."""
+    return _zaprzestanie_w_roku_pit11(data.year - 1, koniec) and (
+        terminarz_model.przesun_na_dzien_roboczy(data) >= koniec
+    )
+
+
+def _terminy_pit11(conn: sqlite3.Connection, koniec: date | None = None) -> list[tuple[date, str]]:
     """Terminy PIT-11 (urząd i podatnik) za każdy rok z zatwierdzoną wypłatą. Bez wypłaty
-    w roku nie ma czego wykazać, więc nie ma terminu."""
-    lata = {
-        lista.data_wyplaty.year
-        for lista in place_lista.lista_list(conn)
-        if lista.status == place_lista.STATUS_ZATWIERDZONA
-    }
-    return terminarz_model.pit11_roczny(sorted(lata))
+    w roku nie ma czego wykazać, więc nie ma terminu. Termin, który wypada w dniu zaprzestania albo po nim,
+    zastępuje `_terminy_pit_przy_zaprzestaniu`, bo przy zaprzestaniu obowiązek wypada dniem zaprzestania."""
+    wynik = terminarz_model.pit11_roczny(sorted(_lata_wyplat_zatwierdzonych(conn)))
+    if koniec is None:
+        return wynik
+    return [(data, opis) for data, opis in wynik if not _termin_pit11_po_zaprzestaniu(data, koniec)]
+
+
+def _terminy_pit_przy_zaprzestaniu(conn: sqlite3.Connection, koniec: date) -> list[tuple[date, str]]:
+    """PIT-4R i PIT-11 przy zaprzestaniu działalności: nieprzesuwalne, z dnia zaprzestania.
+
+    Art. 38 ust. 1b ustawy o PIT (PIT-4R) i art. 42g ust. 2 (PIT-11): gdy zaprzestanie wypada przed
+    terminem, obowiązek wykonuje się najpóźniej w dniu zaprzestania. Dla PIT-11 wpis powstaje tylko,
+    gdy któryś z jego ustawowych terminów (po przesunięciu) wypada w dniu zaprzestania albo po nim."""
+    wynik: list[tuple[date, str]] = []
+    for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
+        if _zaprzestanie_w_roku_pit4r(rok, koniec):
+            wynik.append(terminarz_model.pit4r_przy_zaprzestaniu(rok, koniec))
+        if any(_termin_pit11_po_zaprzestaniu(data, koniec) for data, _opis in terminarz_model.pit11_roczny([rok])):
+            wynik.append(
+                (
+                    koniec,
+                    f"PIT-11 za {rok} r. przy zaprzestaniu działalności: informacja do urzędu i podatnika "
+                    "do dnia zaprzestania, bez przesunięcia (art. 42g ust. 2 ustawy o PIT)",
+                )
+            )
+    return wynik
 
 
 def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
@@ -1290,10 +1326,12 @@ def _terminy_spolki(
                 nieprzesuwane.append(
                     (podzial, f"Podział majątku najwcześniej {podzial.strftime('%d.%m.%Y')} (art. 286 § 1 KSH)")
                 )
-    przesuwane.extend(_terminy_pit4r(conn))
+    przesuwane.extend(_terminy_pit4r(conn, koniec))
+    if koniec is not None:
+        nieprzesuwane.extend(_terminy_pit_przy_zaprzestaniu(conn, koniec))
     przesuwane.extend(_terminy_iwa(conn, dzisiaj))
     nieprzesuwane.extend(_terminy_zawiadomienia_stopy(conn, dzisiaj))
-    przesuwane.extend(_terminy_pit11(conn))
+    przesuwane.extend(_terminy_pit11(conn, koniec))
     przesuwane.extend(_terminy_pit11_na_wniosek(conn))
     przesuwane.extend(_terminy_pit4(conn))
     przesuwane.extend(_terminy_pit8ar(conn))
@@ -1665,10 +1703,7 @@ def _terminy_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection, koniec: da
                 f"{terminarz_model.dni_na_wycene_spisu(koniec)} dni od zakończenia spisu",
             )
         )
-    # Termin PIT-4R przy zaprzestaniu to dzień zaprzestania, nieprzesuwalny (art. 38 ust. 1b ustawy o PIT).
-    for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
-        if _zaprzestanie_w_roku_pit4r(rok, koniec):
-            wynik.append(terminarz_model.pit4r_przy_zaprzestaniu(rok, koniec))
+    wynik.extend(_terminy_pit_przy_zaprzestaniu(conn, koniec))
     return tuple(wynik)
 
 
@@ -1773,7 +1808,7 @@ def terminy_podmiotu(
                     *uslugi_tpr.terminy_tpr(cfg, conn),
                     *_terminy_pit4r(conn, koniec),
                     *_terminy_iwa(conn, dzisiaj),
-                    *_terminy_pit11(conn),
+                    *_terminy_pit11(conn, koniec),
                     *_terminy_pit11_na_wniosek(conn),
                     *_terminy_pit4(conn),
                     *_terminy_pit8ar(conn),
@@ -1852,7 +1887,8 @@ def _wplata_za_okres(
         if profil_kwartalu.wplaty_ryczaltu != "kwartalna":
             return None
         return "kwartalna", f"{zaliczka} za {terminarz_model.opis_kwartalu(okres)}"
-    sposob = zaliczki_sposob.sposob_na_dzien(conn, date(int(okres[:4]), int(okres[5:7]), 1))
+    # Sposob z tego samego profilu co forma (`profil` z `_profil_okresu`), nie z 1. dnia miesiąca.
+    sposob = profil.zaliczki_sposob or zaliczki_sposob.SPOSOB_MIESIECZNE
     if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
         if not zaliczki_sposob.koniec_kwartalu(okres):
             return None
@@ -2121,6 +2157,26 @@ def _pozycje_offline_niedoslane(
                 "offline24, art. 106nda ust. 2 ustawy o VAT)"
             )
         if dzisiaj <= termin:
+            # Faktura jest do dosłania już od wystawienia, więc pozycja z terminem pojawia się od razu,
+            # a nie dopiero po jego upływie, gdy obowiązek jest już naruszony.
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"ksef-dosylka-w-terminie:{faktura_id}",
+                    kategoria="Terminy",
+                    waga="Wysoki",
+                    tytul=f"Dosyłka faktury {numer} do KSeF: czeka na wysłanie",
+                    zdanie=(
+                        f"Faktura {numer} do dziś nie ma numeru KSeF. Termin dosyłki — {podstawa} — "
+                        f"upływa {termin.strftime('%d.%m.%Y')}; po tym dniu za niedosłanie grozi kara z art. 106ni "
+                        "ust. 1 ustawy o VAT."
+                    ),
+                    termin=termin,
+                    termin_tekst=_termin_tekst(termin, dzisiaj),
+                    zrodlo="KSeF",
+                    cel_nawigacji="Wysyłki",
+                    naprawa="python -m eliczydlo ksef dosylka",
+                )
+            )
             continue
         pozycje.append(
             PozycjaSkrzynki(
@@ -2196,9 +2252,8 @@ def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
     """IFT za poprzedni rok, z wypłat wspólników i umów zlecenia albo dzieła. Nierezydent osoba fizyczna: IFT-1R
     do końca lutego (art. 42 ust. 2 pkt 2 PIT). Nierezydent osoba prawna: IFT-2R do końca marca roku następnego
     (art. 26 ust. 3 pkt 2 i ust. 3a CIT). Każdy termin jest osobny, więc po terminie IFT-1R IFT-2R nadal jest w skrzynce.
-    Wypłaty bez wpisanej rezydencji to pytanie, nie zgadywanie. Rezydent Polski nie daje pozycji."""
-    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return ()
+    Wypłaty bez wpisanej rezydencji to pytanie, nie zgadywanie. Rezydent Polski nie daje pozycji. JDG ma w zestawieniu
+    tylko wypłaty z umów (dywidend i odsetek nie ma), więc pozycje z umów dostaje tak samo jak spółka."""
     rok = dzisiaj.year - 1
     koniec_lutego = date(dzisiaj.year, 2, calendar.monthrange(dzisiaj.year, 2)[1])
     termin_1r = najblizsze(
@@ -2907,13 +2962,13 @@ def _procent(udzial: Decimal) -> str:
 def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Zapłata za fakturę zakupu, która podlegała MPP, a poszła zwykłym przelewem. Znacznik
     `zaplata_mpp = 0` ustawia zatwierdzenie dopasowania, więc pozycja nie powstaje z domysłu.
-    Od płatności z 1.01.2027 r. dodatkowe zobowiązanie to 30 % kwoty podatku z faktury (art. 108a
-    ust. 7 ustawy o VAT). Koszt wyłącza się według daty wystawienia faktury: dla faktur sprzed
+    Dodatkowe zobowiązanie to 30 % podatku od pozycji z załącznika nr 15 (art. 108a ust. 7 ustawy o VAT,
+    od płatności z 1.11.2019 r.). Program zna tylko podatek całej faktury, więc kwota jest najwyżej możliwa. Koszt wyłącza się według daty wystawienia faktury: dla faktur sprzed
     1.01.2027 r. dawny art. 22p ust. 1 pkt 3 PIT i art. 15d ust. 1 pkt 3 CIT. Program nie księguje
     korekty kosztu sam, więc pozycja mówi, ile zmniejszyć i w którym miesiącu."""
     pozycje: list[PozycjaSkrzynki] = []
     wiersze = conn.execute(
-        "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, f.vat, "
+        "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, "
         "f.brutto, f.waluta, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja, p.rachunek_wlasny "
         "FROM wyciag_pozycja AS p "
         "JOIN faktura_zakupu AS f ON f.id = p.faktura_zakupu_id "
@@ -2921,13 +2976,34 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     ).fetchall()
     for wiersz in wiersze:
         platnosc = date.fromisoformat(wiersz["data_waluty"])
-        if obowiazek_mpp(Decimal(wiersz["brutto"]), wiersz["sciezka_xml"], platnosc) is not True:
-            continue
         numer = wiersz["numer_faktury"] or f"id {wiersz['id']}"
-        vat = Decimal(wiersz["vat"])
+        try:
+            podlega = obowiazek_mpp(conn, wiersz["faktura_id"], platnosc)
+        except BankError as blad:
+            if blad.kod != "bank.mpp_brak_kursu":
+                raise
+            # Bez kursu program nie zna kwoty sankcji, więc pozycja mówi, co uzupełnić, zamiast milczeć.
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"zaplata-poza-mpp-kurs:{wiersz['id']}",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul=f"Zapłata poza MPP za fakturę {numer}: nie wiadomo, czy jest sankcja",
+                    zdanie=str(blad),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="Bank",
+                    cel_nawigacji="Bank",
+                    naprawa="Uzupełnij kurs tej faktury; wtedy program policzy próg i sankcję w złotych.",
+                )
+            )
+            continue
+        if podlega is not True:
+            continue
+        vat_pln, _brutto_pln = kwoty_pln_zakupu(conn, wiersz["faktura_id"])
         zaplata = abs(Decimal(wiersz["kwota"]))
         if rejestr_regul.obowiazuje_klucz(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc):
-            sankcja = (vat * rejestr_regul.wartosc(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc)).quantize(
+            sankcja = (vat_pln * rejestr_regul.wartosc(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc)).quantize(
                 Decimal("0.01")
             )
             pozycje.append(
@@ -2935,14 +3011,14 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     identyfikator=f"zaplata-poza-mpp-sankcja:{wiersz['id']}",
                     kategoria="Do decyzji",
                     waga="Wysoki",
-                    tytul=f"Zapłata poza MPP za fakturę {numer}: ryzyko sankcji {formatuj_kwote(sankcja)} zł",
+                    tytul=f"Zapłata poza MPP za fakturę {numer}: ryzyko sankcji do {formatuj_kwote(sankcja)} zł",
                     zdanie=(
                         f"Zapłata {formatuj_kwote(zaplata)} zł z dnia {platnosc.isoformat()} za fakturę {numer} "
                         "poszła zwykłym przelewem, a faktura podlega MPP (art. 108a ust. 1a ustawy o VAT). "
-                        f"Dodatkowe zobowiązanie to 30 % podatku z faktury: {formatuj_kwote(sankcja)} zł "
-                        "(art. 108a ust. 7). Wyłączenia z ust. 8 program nie widzi: gdy dostawca rozliczył "
-                        "cały podatek z tej faktury, sankcji nie ma. Przy fakturze z pozycjami spoza załącznika "
-                        "nr 15 podstawą jest tylko podatek od pozycji z załącznika."
+                        "Dodatkowe zobowiązanie to 30 % podatku od pozycji z załącznika nr 15, co najwyżej "
+                        f"{formatuj_kwote(sankcja)} zł (art. 108a ust. 7). Wyłączenia z ust. 8 program nie widzi: "
+                        "gdy dostawca rozliczył cały podatek z tej faktury, sankcji nie ma. Przy fakturze z pozycjami "
+                        "spoza załącznika nr 15 kwota jest niższa o podatek od tych pozycji."
                     ),
                     termin=None,
                     termin_tekst="",
@@ -3439,10 +3515,6 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.SAMOCHOD_LIMIT_UBEZPIECZENIE,
         rejestr_regul.SAMOCHOD_UDZIAL_WYLACZONY_46A,
         rejestr_regul.SAMOCHOD_UDZIAL_POZA_MAJATKIEM,
-        rejestr_regul.PIT_SKALA_STAWKA_I,
-        rejestr_regul.PIT_SKALA_STAWKA_II,
-        rejestr_regul.PIT_SKALA_PROG,
-        rejestr_regul.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA,
         rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_PROG,
         rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_STAWKA,
         # Strata z lat ubiegłych (art. 9 ust. 3 ustawy o PIT) dotyczy wyłącznie
@@ -3466,11 +3538,9 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.PIT_INTERNET_LIMIT,
         rejestr_regul.PIT_DAROWIZNA_PROCENT,
         rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA,
-        rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
         rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM,
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
-        rejestr_regul.MINIMALNE_WYNAGRODZENIE,
         # Minimalna stawka godzinowa (art. 8a ust. 1 ustawy o minimalnym wynagrodzeniu) z tego samego
         # corocznego rozporządzenia RM co minimalne wynagrodzenie; braki zamykają pozycję stawek.
         rejestr_regul.MINIMALNA_STAWKA_GODZINOWA,
@@ -3483,21 +3553,6 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.RYCZALT_STAWKA_PKT_2,
         # Kwoty PIT dla osoby fizycznej z przychodów pracowniczych i cywilnoprawnych: ryczałt zlecenia,
         # zwolnienie młodych, samochód służbowy, KUP twórcy, PIT-2 dla wielu płatników i wniosek 31c.
-        rejestr_regul.RYCZALT_ZLECENIA_STAWKA,
-        rejestr_regul.RYCZALT_ZLECENIA_PROG,
-        rejestr_regul.ZWOLNIENIE_MLODYCH_LIMIT,
-        rejestr_regul.ZWOLNIENIE_MLODYCH_WIEK,
-        rejestr_regul.ZWOLNIENIE_POWROT_LAT,
-        rejestr_regul.ZWOLNIENIE_RODZINA_DZIECI,
-        rejestr_regul.ZWOLNIENIE_EMERYT_WIEK_KOBIETA,
-        rejestr_regul.ZWOLNIENIE_EMERYT_WIEK_MEZCZYZNA,
-        rejestr_regul.SAMOCHOD_PRYWATNY_DO_60KW,
-        rejestr_regul.SAMOCHOD_PRYWATNY_POZOSTALE,
-        rejestr_regul.KUP_PROCENT_TWORCA,
-        rejestr_regul.PIT2_DZIELNIK_1,
-        rejestr_regul.PIT2_DZIELNIK_2,
-        rejestr_regul.PIT2_DZIELNIK_3,
-        rejestr_regul.WNIOSEK_31C_PROG_DOCHODU,
         rejestr_regul.RYCZALT_STAWKA_PKT_2A,
         rejestr_regul.RYCZALT_STAWKA_PKT_2B,
         rejestr_regul.RYCZALT_STAWKA_PKT_3,
@@ -3521,31 +3576,19 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         # które są bezterminowe.
         rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW,
         rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE,
-        rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
         rejestr_regul.ZUS_STAWKA_EMERYTALNA,
         rejestr_regul.ZUS_STAWKA_RENTOWA,
-        rejestr_regul.ZUS_STAWKA_CHOROBOWA,
         rejestr_regul.ZUS_NAJWYZSZA_STOPA_WYPADKOWA,
         rejestr_regul.ZUS_STOPA_WYPADKOWA_MIN,
         rejestr_regul.ZUS_STOPA_WYPADKOWA_MAX,
         rejestr_regul.ZUS_PREFERENCYJNE_MINIMUM_UDZIAL,
         rejestr_regul.ZUS_MZP_LIMIT_ROCZNEJ_BAZY,
-        rejestr_regul.FP_STAWKA,
-        rejestr_regul.FS_STAWKA,
         # Płace E2a: listy płac liczą z tych kluczy `place.obliczenia` —
         # udziały w składkach (art. 16 ust. 1 (część wspólna po pkt 12) i ust. 1b u.s.u.s.), KUP
         # (art. 22 ustawy o PIT) i stawka FGŚP z ustawy budżetowej (art. 27
         # na podstawie art. 29 ust. 2 ustawy o ochronie roszczeń
         # pracowniczych), więc jej brak na rok następny też musi zajść na
         # grudniową kartę gotowości JDG.
-        rejestr_regul.ZUS_UDZIAL_EMERYTALNY_UBEZPIECZONEGO,
-        rejestr_regul.ZUS_UDZIAL_EMERYTALNY_PLATNIKA,
-        rejestr_regul.ZUS_UDZIAL_RENTOWY_UBEZPIECZONEGO,
-        rejestr_regul.ZUS_UDZIAL_RENTOWY_PLATNIKA,
-        rejestr_regul.KUP_PODSTAWOWE,
-        rejestr_regul.KUP_PODWYZSZONE,
-        rejestr_regul.KUP_PROCENT_ZLECENIA,
-        rejestr_regul.FGSP_STAWKA,
         rejestr_regul.MALY_PODATNIK_PIT_EURO,
     }
 )
@@ -3615,6 +3658,42 @@ _KLUCZE_SPOLKI = frozenset(
 _KLUCZE_WSPOLNE = frozenset(
     {
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
+        # Lista płac każdego płatnika (spółka też, gdy ma pracowników) czyta FP, FS, FGŚP, minimalne wynagrodzenie,
+        # KUP, skalę i PIT-2 oraz składki ZUS i zdrowotną z `place/obliczenia.py` i `zus/`. Brak któregoś
+        # zamyka listę dla obu form, więc klucze są wspólne, a nie tylko osoby fizycznej.
+        rejestr_regul.FGSP_STAWKA,
+        rejestr_regul.FP_STAWKA,
+        rejestr_regul.FS_STAWKA,
+        rejestr_regul.KUP_PODSTAWOWE,
+        rejestr_regul.KUP_PODWYZSZONE,
+        rejestr_regul.KUP_PROCENT_TWORCA,
+        rejestr_regul.KUP_PROCENT_ZLECENIA,
+        rejestr_regul.MINIMALNE_WYNAGRODZENIE,
+        rejestr_regul.PIT2_DZIELNIK_1,
+        rejestr_regul.PIT2_DZIELNIK_2,
+        rejestr_regul.PIT2_DZIELNIK_3,
+        rejestr_regul.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA,
+        rejestr_regul.PIT_SKALA_PROG,
+        rejestr_regul.PIT_SKALA_STAWKA_I,
+        rejestr_regul.PIT_SKALA_STAWKA_II,
+        rejestr_regul.RYCZALT_ZLECENIA_PROG,
+        rejestr_regul.RYCZALT_ZLECENIA_STAWKA,
+        rejestr_regul.SAMOCHOD_PRYWATNY_DO_60KW,
+        rejestr_regul.SAMOCHOD_PRYWATNY_POZOSTALE,
+        rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
+        rejestr_regul.WNIOSEK_31C_PROG_DOCHODU,
+        rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
+        rejestr_regul.ZUS_STAWKA_CHOROBOWA,
+        rejestr_regul.ZUS_UDZIAL_EMERYTALNY_PLATNIKA,
+        rejestr_regul.ZUS_UDZIAL_EMERYTALNY_UBEZPIECZONEGO,
+        rejestr_regul.ZUS_UDZIAL_RENTOWY_PLATNIKA,
+        rejestr_regul.ZUS_UDZIAL_RENTOWY_UBEZPIECZONEGO,
+        rejestr_regul.ZWOLNIENIE_EMERYT_WIEK_KOBIETA,
+        rejestr_regul.ZWOLNIENIE_EMERYT_WIEK_MEZCZYZNA,
+        rejestr_regul.ZWOLNIENIE_MLODYCH_LIMIT,
+        rejestr_regul.ZWOLNIENIE_MLODYCH_WIEK,
+        rejestr_regul.ZWOLNIENIE_POWROT_LAT,
+        rejestr_regul.ZWOLNIENIE_RODZINA_DZIECI,
         # Zwolnienie SME (art. 113a i 113b): limit UE i termin informacji po przekroczeniu dotyczą JDG i spółki tak samo.
         rejestr_regul.SME_LIMIT_OBROTU_UE,
         rejestr_regul.SME_DNI_INFORMACJI_PO_PRZEKROCZENIU,
@@ -3837,7 +3916,7 @@ def _stawki_spolki(rok: int, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     )
     naprawa = (
         f"Zaktualizuj program do wersji z wartościami na {rok} r. (rejestr reguł "
-        f"podatki/rejestr_regul.py: CIT, limit zwolnienia z VAT, kwota świadczenia rodzicielskiego); stan reguł "
+        f"podatki/rejestr_regul.py: CIT, limit zwolnienia z VAT, kwota świadczenia rodzicielskiego, FP, FS i klucze listy płac); stan reguł "
         f"sprawdź: python -m eliczydlo podatki gotowosc --na-dzien {rok}-01-01"
     )
     return (_pozycja_stawek(rok, dzisiaj, tytul, zdanie, naprawa),)
@@ -4801,6 +4880,57 @@ def _poprzedni_okres(okres: str) -> str:
     return f"{rok:04d}-{miesiac:02d}"
 
 
+def _vat_ue_niezlozony(conn: sqlite3.Connection, za: str) -> bool:
+    """Informacja VAT-UE za `za` jest do złożenia: są WDT albo usługi art. 28b, a złożenie nie jest odnotowane."""
+    return uslugi_vat_ue.informacja_wymagana(conn, za) and not uslugi_vat_ue.zlozona(conn, za)
+
+
+def _kwartaly_viu_do_niezlozone(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[int, int]]:
+    """Zakończone kwartały od zgłoszenia OSS, za które złożenie VIU-DO nie jest odnotowane. Bez zgłoszenia pusta lista."""
+    stan = uslugi_oss.stan(conn, dzisiaj)
+    if stan.rejestracja is None:
+        return []
+    return [
+        (rok, kwartal)
+        for rok, kwartal in _zakonczone_kwartaly_od(stan.rejestracja, dzisiaj)
+        if not uslugi_zlozenia.czy_zlozono(
+            conn, kanal="inny", rodzaj="VIU-DO", okres=oss_sprzedaz.okres_viu_do(rok, kwartal)
+        )
+    ]
+
+
+def terminy_zapisow(conn: sqlite3.Connection, dzisiaj: date) -> list[terminarz_model.Termin]:
+    """Terminy z zapisów podatnika, których nie ma w `terminy_podmiotu`, a które Skrzynka pokazuje jako pozycje:
+    VAT-UE za poprzedni miesiąc (`_pozycje_vat_ue`), VIU-DO za kwartał bez złożenia (`_pozycje_oss`) i raty decyzji
+    jeszcze nieopłacone (`_pozycje_rat_decyzji`). Warunki są te same co przy pozycjach, z jedną różnicą: data
+    decyzji tu nie blokuje raty. Kalendarz pyta o terminy w kilku dniach okresu, a decyzja wpisana między tymi dniami
+    zniknęłaby z listy; o racie decyduje więc tylko to, czy jej termin nie minął i czy jest nieopłacona."""
+    wynik: list[terminarz_model.Termin] = []
+    za = _poprzedni_okres(f"{dzisiaj:%Y-%m}")
+    if _vat_ue_niezlozony(conn, za):
+        termin = terminarz_model.termin_vat_ue(za)
+        if termin.data >= dzisiaj:
+            wynik.append(
+                replace(termin, opis=f"VAT-UE za {za}: informacja podsumowująca (art. 100 ust. 3 ustawy o VAT)")
+            )
+    for rok, kwartal in _kwartaly_viu_do_niezlozone(conn, dzisiaj):
+        termin = terminarz_model.termin_viu_do(rok, kwartal)
+        if termin.data >= dzisiaj:
+            wynik.append(replace(termin, opis=f"VIU-DO za {kwartal}. kwartał {rok} (art. 130c ust. 2 ustawy o VAT)"))
+    for decyzja in uslugi_decyzje.lista(conn):
+        nazwa = uslugi_decyzje.NAZWY_ZOBOWIAZAN[decyzja.zobowiazanie]
+        for rata in decyzja.raty:
+            if rata.pozostalo > 0 and rata.termin >= dzisiaj:
+                wynik.append(
+                    terminarz_model.Termin(
+                        data=rata.termin,
+                        opis=f"Rata {rata.nr} z {len(decyzja.raty)}: {nazwa} za {decyzja.okres} (decyzja nr {decyzja.id})",
+                        data_ustawowa=rata.termin,
+                    )
+                )
+    return wynik
+
+
 def _pozycje_vat_ue(
     conn: sqlite3.Connection, okres: str, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -4808,7 +4938,7 @@ def _pozycje_vat_ue(
     na rzecz podatnika UE, a informacja nie jest odnotowana jako złożona.
     Termin z terminarza (`terminarz.model.termin_vat_ue`), nie z tego modułu."""
     za = _poprzedni_okres(okres)
-    if not uslugi_vat_ue.informacja_wymagana(conn, za) or uslugi_vat_ue.zlozona(conn, za):
+    if not _vat_ue_niezlozony(conn, za):
         return ()
     termin = terminarz_model.termin_vat_ue(za).data
     return (
@@ -4838,15 +4968,8 @@ def _pozycje_oss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzyn
     zerowa też się składa (art. 130c ust. 1), więc brak sprzedaży nie zdejmuje pozycji. Bez
     zgłoszenia nie ma obowiązku VIU-DO, więc nie ma pozycji (art. 130b ust. 1: zgłoszenie jest
     dobrowolne)."""
-    stan = uslugi_oss.stan(conn, dzisiaj)
-    if stan.rejestracja is None:
-        return ()
     pozycje: list[PozycjaSkrzynki] = []
-    for rok, kwartal in _zakonczone_kwartaly_od(stan.rejestracja, dzisiaj):
-        if uslugi_zlozenia.czy_zlozono(
-            conn, kanal="inny", rodzaj="VIU-DO", okres=oss_sprzedaz.okres_viu_do(rok, kwartal)
-        ):
-            continue
+    for rok, kwartal in _kwartaly_viu_do_niezlozone(conn, dzisiaj):
         termin = terminarz_model.termin_viu_do(rok, kwartal).data
         pozycje.append(
             PozycjaSkrzynki(
@@ -5160,6 +5283,7 @@ def _pozycje_progu_skali(
             conn,
             dzisiaj=dzisiaj,
             miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia),
+            od_dzialalnosci=cfg.data_rozpoczecia,
         )
     except PodatkiError as blad:
         if blad.kod != "podatki.brak_profilu":
@@ -5846,6 +5970,14 @@ def _teraz() -> datetime:
     return datetime.now(UTC)
 
 
+def _rok_zakonczony(rok: int, dzisiaj: date) -> int:
+    """Rok, którego rozliczenia rocznego braki są już pytaniem: bieżący rok dopiero po 31.12.
+
+    Braki remanentu końcowego i zamknięcia grudnia dotyczą roku, który się skończył, więc dla roku
+    bieżącego lub przyszłego program pokazuje rok poprzedni."""
+    return rok if rok < dzisiaj.year else dzisiaj.year - 1
+
+
 def skrzynka_pracy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -5890,7 +6022,7 @@ def skrzynka_pracy(
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
         ("Zapłata poza MPP", lambda: _pozycje_zaplat_poza_mpp(conn)),
         ("Rachunek VAT", lambda: _pozycje_rachunku_vat(cfg, conn, dzisiaj)),
-        ("Rozliczenie roczne", lambda: _pozycje_roczne(cfg, conn, rok, dzisiaj)),
+        ("Rozliczenie roczne", lambda: _pozycje_roczne(cfg, conn, _rok_zakonczony(rok, dzisiaj), dzisiaj)),
         ("Umowy i polisy", lambda: _pozycje_umow(cfg, conn, dzisiaj)),
         ("Stawki na nowy rok", lambda: _pozycje_stawek(cfg, dzisiaj)),
         ("Limit zwolnienia VAT", lambda: _pozycje_limitu_vat(cfg, conn, rok, dzisiaj)),
