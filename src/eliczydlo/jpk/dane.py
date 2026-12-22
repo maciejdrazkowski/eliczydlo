@@ -922,7 +922,7 @@ def _zbierz(
         ).fetchall()
     ]
     kwartalny = rv_nabycie.okres_kwartalny(conn, okres)
-    wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(conn, okres, kwartalny=kwartalny)
+    wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(conn, okres)
     wiersze_sprzedaz.extend(wywoz)
     # Metoda kasowa: faktura wchodzi do JPK częściami, w okresie zapłaty albo 180. dnia (art. 21 ust. 1).
     wiersze_sprzedaz.extend(vat_kasowy.wiersze_okresu(conn, okres))
@@ -1060,11 +1060,9 @@ def _zbierz(
     zakup_przemieszczen: list[WierszZakupu] = []
     # WDT z przemieszczenia wykazuje się jak WDT z faktury (art. 42 ust. 12 i 14 ustawy o VAT): ze stawką 0 % w okresie
     # obowiązku, albo ze stawką krajową w późniejszym okresie, albo wcale, gdy dowodu i stawki brak.
-    wdt_przemieszczen, odmowy_przemieszczen = rv_nabycie.wywoz_przemieszczen_do_okresu(
-        conn, okres, kwartalny=kwartalny
-    )
+    wdt_przemieszczen, odmowy_przemieszczen = rv_nabycie.wywoz_przemieszczen_do_okresu(conn, okres)
     odmowy_pozycji = (*odmowy_pozycji, *odmowy_przemieszczen)
-    uwagi_pozycji = rv_nabycie.uwagi_przemieszczen_do_okresu(conn, okres, kwartalny=kwartalny)
+    uwagi_pozycji = rv_nabycie.uwagi_przemieszczen_do_okresu(conn, okres)
     wnt_przemieszczen = [
         (p, {"k_23": _dec(p["k_23"]), "k_24": _dec(p["k_24"])})
         for p in conn.execute(

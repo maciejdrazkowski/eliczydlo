@@ -106,12 +106,10 @@ def _okresy_roku(rok: int) -> list[str]:
 
 
 def _wdt_przemieszczen_w_okresie(conn: sqlite3.Connection, okres: str) -> list[dict[str, object]]:
-    """WDT z przemieszczeń wykazane w `okres` tak jak w `jpk.dane`: ta sama funkcja, z tym samym `kwartalny`
-    (`okres_kwartalny` tego okresu). Pole K_21 niesie dostawę z dowodem w terminie, a K_15 do K_20 dostawę ze stawką
+    """WDT z przemieszczeń wykazane w `okres` tak jak w `jpk.dane`: ta sama funkcja, z tą samą metodą każdego
+    wiersza (z jego okresu obowiązku). Pole K_21 niesie dostawę z dowodem w terminie, a K_15 do K_20 dostawę ze stawką
     krajową w późniejszym okresie. Odmowy (WDT bez stawki krajowej) nie wchodzą, tak jak nie wchodzą do JPK."""
-    wiersze, _odmowy = rv_nabycie.wywoz_przemieszczen_do_okresu(
-        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres)
-    )
+    wiersze, _odmowy = rv_nabycie.wywoz_przemieszczen_do_okresu(conn, okres)
     return [
         {pole: None for pole in _POLA_SPRZEDAZ}
         | {

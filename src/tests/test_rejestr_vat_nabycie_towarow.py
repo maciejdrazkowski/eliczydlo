@@ -690,7 +690,7 @@ def test_stawka_do_potwierdzenia_eksportu_odmawia_jpk_i_nie_wchodzi_do_vat_ue(cf
     assert "nie potwierdzisz" in dane.odmowy_pozycji[0]
     assert f"--faktura {faktura} --stawka 23" in dane.odmowy_pozycji[0]
 
-    wywoz, uwagi_vat_ue = nabycie.wywoz_do_okresu(conn, "2026-10", kwartalny=False, dla_jpk=False)
+    wywoz, uwagi_vat_ue = nabycie.wywoz_do_okresu(conn, "2026-10", dla_jpk=False)
     assert wywoz == ()
     assert uwagi_vat_ue == ()
     oczekuje = [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "potwierdzenie_stawki"]
@@ -718,7 +718,7 @@ def test_stawka_do_potwierdzenia_wdt_zostaje_uwaga_w_vat_ue_bez_slowa_o_jpk(cfg_
     assert len(odmowy) == 1
     assert "nie potwierdzisz" in odmowy[0]
 
-    wywoz, uwagi_vat_ue = nabycie.wywoz_do_okresu(conn, "2026-11", kwartalny=False, dla_jpk=False)
+    wywoz, uwagi_vat_ue = nabycie.wywoz_do_okresu(conn, "2026-11", dla_jpk=False)
     assert wywoz == ()
     assert len(uwagi_vat_ue) == 1
     assert "nie wchodzi do informacji VAT-UE za 2026-11" in uwagi_vat_ue[0]
@@ -1404,6 +1404,50 @@ def test_wdt_kwartalny_dowod_po_terminie_pliku_wymaga_korekty_pliku(cfg_i_baza):
         "złóż VAT-UE za 2026-01, a jeśli była już złożona, korektę VAT-UEK za 2026-01"
     )
     assert vat_dane.zbierz(conn, "2026-01").pozycje == {("WDT", "DE", "123456789", 1): 1000}
+
+
+def _wywozy_faktury_w_roku(conn, rok: int, faktura_id: int) -> list[tuple[str, dict[str, Decimal]]]:
+    """Okresy roku, w których `wywoz_do_okresu` (JPK i VAT-UE) wykazuje dostawę faktury, z kwotami K."""
+    wynik: list[tuple[str, dict[str, Decimal]]] = []
+    for miesiac in range(1, 13):
+        okres = f"{rok}-{miesiac:02d}"
+        wiersze, _odmowy = nabycie.wywoz_do_okresu(conn, okres)
+        wynik.extend((okres, kwoty) for w, kwoty in wiersze if w["faktura_sprzedazy_id"] == faktura_id)
+    return wynik
+
+
+def test_wdt_ze_stycznia_bez_dowodu_kwartalny_wchodzi_raz_w_czerwcu(cfg_i_baza):
+    # SA2: metoda (miesiąc albo kwartał) z okresu obowiązku dostawy, nie z okresu, w którym sprawdza się JPK. WDT
+    # 20 000 zł z 15.01.2027 bez dowodu, stawka krajowa 23 %. Styczeń jest w kwartale I 2027 (profil kwartalny do
+    # 31.03.2027), więc 0 % wypada w deklaracji za I kwartał, a bez dowodu stawka krajowa idzie w następnym kwartale:
+    # za czerwiec 2027 (art. 42 ust. 12 pkt 2). Od 1.04.2027 metoda to miesiąc, która nie może tej dostawy wpisać
+    # drugi raz. Kwoty: 23 % z 20 000 zł = 4 600 zł (liczone ręcznie).
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(
+        conn, czestotliwosc_jpk="kwartalna", obowiazuje_od=date(2027, 1, 1), obowiazuje_do=date(2027, 3, 31)
+    )
+    oznacz_profil_vat(conn, czestotliwosc_jpk="miesieczna", obowiazuje_od=date(2027, 4, 1))
+    faktura = _faktura(conn, 1, data="2027-01-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "20000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    assert _wywozy_faktury_w_roku(conn, 2027, faktura) == [
+        ("2027-06", {"k_19": Decimal("20000.00"), "k_20": Decimal("4600.00")})
+    ]
+
+
+def test_wdt_ze_stycznia_bez_dowodu_miesieczny_wchodzi_raz_w_marcu(cfg_i_baza):
+    # SA2, druga strona: ta sama dostawa, styczeń 2027 w profilu miesięcznym (do 31.03.2027), kwartalny od 1.04.2027.
+    # Miesięczna metoda z okresu obowiązku wykazuje stawkę krajową za marzec (styczeń + 2 miesiące). Kwartalna metoda
+    # od kwietnia nie może wpisać jej drugi raz w czerwcu. Kwoty jak wyżej: 4 600 zł.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(
+        conn, czestotliwosc_jpk="miesieczna", obowiazuje_od=date(2027, 1, 1), obowiazuje_do=date(2027, 3, 31)
+    )
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna", obowiazuje_od=date(2027, 4, 1))
+    faktura = _faktura(conn, 1, data="2027-01-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "20000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    assert _wywozy_faktury_w_roku(conn, 2027, faktura) == [
+        ("2027-03", {"k_19": Decimal("20000.00"), "k_20": Decimal("4600.00")})
+    ]
 
 
 def _dziennik_nabycia(conn, operacja: str) -> list[tuple[dict | None, dict | None]]:

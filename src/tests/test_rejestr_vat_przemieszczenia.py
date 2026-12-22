@@ -1884,6 +1884,61 @@ def _korekty_ewidencji_skrzynki(conn, dzisiaj):
     ]
 
 
+def _wystapienia_wew_w_roku(conn, rok: int, numer: str) -> list[tuple[str, dict[str, Decimal]]]:
+    """Okresy roku, w których `wywoz_przemieszczen_do_okresu` (JPK i VAT-UE) wykazuje WDT z przemieszczenia, z kwotami K."""
+    wynik: list[tuple[str, dict[str, Decimal]]] = []
+    for miesiac in range(1, 13):
+        okres = f"{rok}-{miesiac:02d}"
+        wiersze, _odmowy = rv_nabycie.wywoz_przemieszczen_do_okresu(conn, okres)
+        wynik.extend((okres, kwoty) for w, kwoty in wiersze if w["dowod_sprzedazy"] == numer)
+    return wynik
+
+
+def _zmiana_profilu_od(conn, czestotliwosc: str, od: date) -> None:
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk=czestotliwosc,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def test_wew_ze_stycznia_bez_dowodu_kwartalny_wchodzi_raz_w_czerwcu(cfg_i_baza):
+    # SA2 dla WEW, ta sama reguła co dla faktury. Przemieszczenie WDT 20 000 zł z 15.01.2027 bez dowodu, stawka 23 %.
+    # Styczeń w kwartale I (kwartalny od 1.01.2027), więc stawka krajowa idzie za czerwiec 2027. Od 1.04.2027 miesiąc.
+    # Kwoty: 23 % z 20 000 zł = 4 600 zł (liczone ręcznie). Bez poprawki JPK za czerwiec (miesięczny) nie widziałby
+    # wiersza ze stycznia według metody kwartalnej, więc dostawa nie wchodziłaby wcale.
+    cfg, conn = cfg_i_baza
+    _zmiana_profilu_od(conn, "kwartalna", date(2027, 1, 1))
+    _zmiana_profilu_od(conn, "miesieczna", date(2027, 4, 1))
+    _wdt(cfg, conn, data="2027-01-15", wartosc="20000,00")
+    uslugi_rejestr_vat.zapisz_stawke_przemieszczenia(
+        conn, kontekst=_kontekst(), numer="WEW/2027/0001", stawka_vat="23"
+    )
+    assert _wystapienia_wew_w_roku(conn, 2027, "WEW/2027/0001") == [
+        ("2027-06", {"k_19": Decimal("20000.00"), "k_20": Decimal("4600.00")})
+    ]
+
+
+def test_wew_miesieczny_wchodzi_raz_w_marcu_przed_kwartalnym(cfg_i_baza):
+    # SA2 dla WEW, druga strona: styczeń 2027 w profilu miesięcznym (otwartym od 2026), kwartalny od 1.04.2027. Miesięczna
+    # metoda z okresu obowiązku wykazuje stawkę krajową za marzec, a kwartalna od kwietnia nie wpisuje jej drugi raz.
+    # Kwoty: 4 600 zł (23 % z 20 000 zł, liczone ręcznie).
+    cfg, conn = cfg_i_baza
+    _zmiana_profilu_od(conn, "kwartalna", date(2027, 4, 1))
+    _wdt(cfg, conn, data="2027-01-15", wartosc="20000,00")
+    uslugi_rejestr_vat.zapisz_stawke_przemieszczenia(
+        conn, kontekst=_kontekst(), numer="WEW/2027/0001", stawka_vat="23"
+    )
+    assert _wystapienia_wew_w_roku(conn, 2027, "WEW/2027/0001") == [
+        ("2027-03", {"k_19": Decimal("20000.00"), "k_20": Decimal("4600.00")})
+    ]
+
+
 def test_kwartalny_dowod_po_ewidencji_daje_korekte_w_uwadze_i_w_skrzynce(cfg_i_baza):
     """Kwartalnik. WDT 20 000,00 zł z 15.03.2027, obowiązek 15.04.2027. Ewidencja za kwiecień poszła 25.05.2027 bez
     dowodu. Dowód 10.06.2027 jest po tym terminie, a przed terminem deklaracji za II kwartał (25.07.2027), więc 0 %

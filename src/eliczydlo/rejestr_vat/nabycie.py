@@ -856,7 +856,7 @@ def _scal(*czesci: dict[str, Decimal]) -> dict[str, Decimal]:
 
 
 def wywoz_do_okresu(
-    conn: sqlite3.Connection, okres: str, *, kwartalny: bool, dla_jpk: bool = True
+    conn: sqlite3.Connection, okres: str, *, dla_jpk: bool = True
 ) -> tuple[tuple[tuple[sqlite3.Row, dict[str, Decimal]], ...], tuple[str, ...]]:
     """Dostawy WDT i eksportu wykazane w `okres`, z kwotami K do ewidencji, oraz odmowy pozycji.
 
@@ -868,7 +868,11 @@ def wywoz_do_okresu(
     `_KOLUMNY_ZWYKLEJ_SPRZEDAZY`). Ta część należy do okresu powstania obowiązku, a JPK czyta ten
     wiersz tylko przez tę funkcję, bo zwykłe odczytanie pomija wiersze z k_21 albo k_22. Gdy oba
     wypadają w `okres`, idą jednym wierszem ewidencji; gdy część wywozowa idzie gdzie indziej,
-    zwykła sprzedaż zostaje w miesiącu powstania obowiązku osobno.
+    zwykłą sprzedaż zostaje w miesiącu powstania obowiązku osobno.
+
+    Metoda rozliczania (miesiąc albo kwartał) każdego wiersza jest z jego okresu obowiązku, nie z `okres`. Dostawa
+    z kwartału wypada w innym okresie niż dostawa z miesiąca, więc okno wsteczne (`okres - 5`) czyta obie tak samo
+    jak skrzynka (`brakujace_wywozu`).
     """
     wiersze: list[tuple[sqlite3.Row, dict[str, Decimal]]] = []
     odmowy: list[str] = []
@@ -876,6 +880,7 @@ def wywoz_do_okresu(
         rodzaj = _rodzaj_wiersza(w)
         kolumna = "k_21" if rodzaj == "WDT" else "k_22"
         czesc_wywozu: dict[str, Decimal] | None = None
+        kwartalny = okres_kwartalny(conn, w["okres"])
         for wyk in wykazania(rodzaj, w["okres"], kwartalny=kwartalny, dowod=_dowod_z_wiersza(w, rodzaj)):
             if wyk.okres != okres:
                 continue
@@ -1267,7 +1272,7 @@ def _kwoty_krajowe_przemieszczenia(stawka: str, wartosc: Decimal) -> dict[str, D
 
 
 def wywoz_przemieszczen_do_okresu(
-    conn: sqlite3.Connection, okres: str, *, kwartalny: bool, dla_jpk: bool = True
+    conn: sqlite3.Connection, okres: str, *, dla_jpk: bool = True
 ) -> tuple[tuple[tuple[sqlite3.Row, dict[str, Decimal]], ...], tuple[str, ...]]:
     """WDT z przemieszczeń wykazane w `okres`, z kwotami K, oraz odmowy pozycji bez stawki krajowej.
 
@@ -1280,6 +1285,8 @@ def wywoz_przemieszczen_do_okresu(
     odmowy: list[str] = []
     for w in _wywozy_przemieszczen(conn, _przesun_okres(okres, -5), okres):
         kwota = Decimal(w["k_21"])
+        # Metoda z okresu obowiązku WEW, tak jak dla faktury w `wywoz_do_okresu`.
+        kwartalny = okres_kwartalny(conn, w["okres"])
         for wyk in _wykazania_przemieszczenia(w, kwartalny=kwartalny):
             if wyk.okres != okres:
                 continue
@@ -1377,12 +1384,11 @@ def brakujace_wywozu_przemieszczen(conn: sqlite3.Connection, dzisiaj: date) -> t
     return tuple(pozycje)
 
 
-def wdt_przemieszczen_bez_wykazania(
-    conn: sqlite3.Connection, okres: str, *, kwartalny: bool
-) -> tuple[tuple[str, Decimal], ...]:
+def wdt_przemieszczen_bez_wykazania(conn: sqlite3.Connection, okres: str) -> tuple[tuple[str, Decimal], ...]:
     """WDT z przemieszczenia, którego obowiązek przypada w `okres`, a w tym okresie nie wykazuje się ze stawką 0 %
     (dowód nie przyszedł przed terminem, także gdy dostawę przeniesiono ze stawką krajową). Takie wiersze nie wchodzą
     do informacji VAT-UE za ten okres, tak jak WDT z faktury bez dowodu. Zwraca numer WEW i kwotę podstawy."""
+    kwartalny = okres_kwartalny(conn, okres)
     return tuple(
         (w["dowod_sprzedazy"], Decimal(w["k_21"]))
         for w in _wywozy_przemieszczen(conn, okres, okres)
@@ -1392,9 +1398,7 @@ def wdt_przemieszczen_bez_wykazania(
     )
 
 
-def uwagi_przemieszczen_do_okresu(
-    conn: sqlite3.Connection, okres: str, *, kwartalny: bool, bez_dowodu: bool = True
-) -> tuple[str, ...]:
+def uwagi_przemieszczen_do_okresu(conn: sqlite3.Connection, okres: str, *, bez_dowodu: bool = True) -> tuple[str, ...]:
     """Uwagi o WDT z przemieszczenia dla JPK i VAT-UE za `okres`: brak dowodu wywozu w miesiącu obowiązku, dowód po
     terminie (korekta z art. 42 ust. 12a ustawy o VAT) i dostawa, która wypada z okresu stawki krajowej. Żadna nie
     blokuje pliku ani informacji. `bez_dowodu=False` pomija brak dowodu: VAT-UE wymienia go w `wykluczone`."""
@@ -1404,6 +1408,7 @@ def uwagi_przemieszczen_do_okresu(
         okres_obowiazku = w["okres"]
         wartosc = Decimal(w["wartosc"])
         dowod = _dowod_przemieszczenia(w)
+        kwartalny = okres_kwartalny(conn, okres_obowiazku)
         okres_bez_dowodu = wykazania("WDT", okres_obowiazku, kwartalny=kwartalny, dowod=None)[0].okres
         w_okresie = [wyk for wyk in _wykazania_przemieszczenia(w, kwartalny=kwartalny) if wyk.okres == okres]
         if bez_dowodu and okres_obowiazku == okres and not w_okresie:

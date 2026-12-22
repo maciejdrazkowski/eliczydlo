@@ -97,9 +97,7 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     # WDT wchodzi do informacji za miesiąc powstania obowiązku (art. 100 ust. 3 ustawy o VAT), także gdy
     # podatnik rozlicza się kwartalnie. Dowód wywozu decyduje tylko o stawce 0 %, nie o miesiącu.
     # Informacja VAT-UE nie niesie stawki krajowej, więc brak stawki nie odmawia tu okresu, a tylko zostawia uwagę.
-    wiersze_wywozu, ostrzezenia_wywozu = rv_nabycie.wywoz_do_okresu(
-        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres), dla_jpk=False
-    )
+    wiersze_wywozu, ostrzezenia_wywozu = rv_nabycie.wywoz_do_okresu(conn, okres, dla_jpk=False)
     pominiete: list[str] = list(ostrzezenia_wywozu)
     wdt_zerowe = {w["faktura_sprzedazy_id"] for w, kwoty in wiersze_wywozu if "k_21" in kwoty}
     # WDT z numerem VAT UE nabywcy bez dowodu wywozu za ten okres wypada z informacji. Wyjątek: pośrednik w
@@ -178,10 +176,7 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     # Przemieszczenia bez faktury: WDT (art. 13 ust. 3) grupa 1 z numerem VAT UE podatnika w tym kraju, tylko gdy
     # wykazano je w tym okresie ze stawką 0 % (ta sama reguła co dla WDT z faktury). WNT (art. 11 ust. 1) grupa 2.
     # Numer z prefiksem kraju; w kluczu bez prefiksu. Wiersze idą w kolejności id, jak wcześniej.
-    kwartalny = rv_nabycie.okres_kwartalny(conn, okres)
-    wdt_przemieszczen, bez_stawki_przemieszczen = rv_nabycie.wywoz_przemieszczen_do_okresu(
-        conn, okres, kwartalny=kwartalny, dla_jpk=False
-    )
+    wdt_przemieszczen, bez_stawki_przemieszczen = rv_nabycie.wywoz_przemieszczen_do_okresu(conn, okres, dla_jpk=False)
     pominiete.extend(bez_stawki_przemieszczen)
     przemieszczenia: list[tuple[int, str, str, str, Decimal]] = [
         (w["id"], w["kraj"], w["nr_vat_ue"], GRUPA_WDT, kwoty["k_21"])
@@ -197,7 +192,7 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     for _id, kraj, nr_vat, grupa, kwota in sorted(przemieszczenia, key=lambda wiersz: wiersz[0]):
         _dodaj(sumy, (grupa, prefiks_vat_ue(kraj), nr_vat[2:], FLAGA_ZWYKLA), kwota)
     # WDT z przemieszczenia bez dowodu w terminie wypada z informacji za okres obowiązku, tak jak WDT z faktury.
-    for numer, kwota in rv_nabycie.wdt_przemieszczen_bez_wykazania(conn, okres, kwartalny=kwartalny):
+    for numer, kwota in rv_nabycie.wdt_przemieszczen_bez_wykazania(conn, okres):
         wykluczone.append(
             f"WDT z przemieszczenia {numer} ({kwota} zł) nie wchodzi do informacji VAT-UE za {okres}: brak "
             "zapisanego dowodu wywozu w terminie. Wpisz dowód (rejestr-vat przemieszczenie-dowod) albo stawkę "
@@ -205,7 +200,7 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
         )
     # Brak dowodu w miesiącu obowiązku jest już w `wykluczone`; tu idą dowód po terminie i wypadnięcie z okresu.
     pominiete.extend(
-        rv_nabycie.uwagi_przemieszczen_do_okresu(conn, okres, kwartalny=kwartalny, bez_dowodu=False)
+        rv_nabycie.uwagi_przemieszczen_do_okresu(conn, okres, bez_dowodu=False)
     )
 
     # Wysyłka do magazynu call-off (art. 13h, grupa 4) nie ma kwoty: klucz niesie obecność (1), a druga
