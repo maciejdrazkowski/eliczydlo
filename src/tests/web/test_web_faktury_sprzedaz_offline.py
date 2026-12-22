@@ -450,3 +450,73 @@ def test_srodowisko_offline_strona_odmawia_po_wyslaniu(klient, csrf_sesji, ustaw
     assert wiersze(
         baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id
     ) == [("test",)]
+
+
+class _WynikOdrzucony(_WynikPrzyjety):
+    """Atrapa wyniku, w którym KSeF odrzuca fakturę przy wysyłce (`WynikWysylki.odrzucona`), bez numeru KSeF."""
+
+    nr_ksef = None
+    przyjeta = False
+    odrzucona = True
+    powod_odrzucenia = "Nieprawidłowy NIP nabywcy"
+
+
+_REJESTR_VAT = "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?"
+
+
+def _saldo_kpir(conn, faktura_id: int) -> Decimal:
+    """Suma kolumn 9 i 10 wszystkich wpisów KPiR tej faktury, z ujemnymi storno."""
+    saldo = Decimal("0")
+    zapytanie = (
+        "SELECT kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody "
+        "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?"
+    )
+    for kol9, kol10 in conn.execute(zapytanie, (faktura_id,)).fetchall():
+        saldo += Decimal(str(kol9)) + Decimal(str(kol10))
+    return saldo
+
+
+def test_odrzucona_przy_dosylce_zdejmuje_ujecie_z_kpir_i_rejestru(baza_ksiegowa, ustawienia, monkeypatch):
+    """C082#3. Faktura offline (500,00 zł netto, zwolniona) jest w KPiR i w rejestrze VAT od wystawienia.
+    KSeF odrzuca ją przy dosyłce: w tej samej transakcji zdejmuje się ujęcie, czyli storno w KPiR i usunięcie
+    wiersza rejestru. Ręcznie: przychód 500,00 zł plus storno -500,00 zł daje saldo 0,00 zł, a rejestr traci wiersz."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    assert _saldo_kpir(baza_ksiegowa, faktura_id) == Decimal("500.00")
+    assert wiersze(baza_ksiegowa, _REJESTR_VAT, faktura_id) == [(1,)]
+    _podstaw_ksef(monkeypatch)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikOdrzucony())
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    )
+
+    assert [p.dosylka.status for p in pozycje] == ["odrzucona"]
+    assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [("odrzucona",)]
+    assert _saldo_kpir(baza_ksiegowa, faktura_id) == Decimal("0")
+    assert wiersze(baza_ksiegowa, _REJESTR_VAT, faktura_id) == [(0,)]
+
+
+def test_zamkniety_miesiac_kpir_pomija_fakture_przed_wysylka(baza_ksiegowa, ustawienia, monkeypatch):
+    """C082#3. Miesiąc KPiR faktury (08.2026) jest zamknięty. Gdyby KSeF odrzucił fakturę, storno nie miałoby
+    gdzie wejść, więc dosyłka nie wysyła jej wcale: wynik 'pominieta' z powodem, status zostaje 'offline'."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    baza_ksiegowa.execute("INSERT INTO zamkniecie_miesiaca (okres, suma_kontrolna_kpir) VALUES ('2026-08', 'test')")
+    baza_ksiegowa.commit()
+    _podstaw_ksef(monkeypatch)
+    wysylki: list[int] = []
+
+    def wyslij_zliczajac(*args, **kwargs):
+        wysylki.append(1)
+        return _WynikPrzyjety()
+
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", wyslij_zliczajac)
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    )
+
+    assert wysylki == []
+    assert [p.dosylka.status for p in pozycje] == ["pominieta"]
+    assert "2026-08" in pozycje[0].dosylka.powod_pominiecia
+    assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [("offline",)]
+    assert _saldo_kpir(baza_ksiegowa, faktura_id) == Decimal("500.00")

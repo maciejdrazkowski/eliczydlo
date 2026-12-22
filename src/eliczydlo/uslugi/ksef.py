@@ -42,6 +42,8 @@ from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import zbiorcze as ksef_zbiorcze
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji, odswiez_wizualizacje
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -252,6 +254,22 @@ class DosylkaPrzerwanaError(KsefError):
         self.pozycje = pozycje
 
 
+def _powod_braku_storna(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> str | None:
+    """Odmowa przed wysyłką, gdy odrzucenia nie dałoby się potem cofnąć (reguła 8). Tor wybiera
+    prowadzenie ksiąg, tak jak przy zastępczej: spółka dekretem, JDG wpisem KPiR."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return uslugi_ksiegi_dokumenty.powod_braku_storna_odrzuconej(conn, faktura_id)
+    return uslugi_faktury.powod_braku_storna_odrzuconej(conn, faktura_id)
+
+
+def _storno_przy_odrzuceniu(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Zdejmuje ujęcie faktury, którą KSeF odrzucił przy dosyłce, w tym samym tor co przy zastępczej."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        uslugi_ksiegi_dokumenty.wycofaj_ujecie_odrzuconej_dosylki(conn, faktura_id)
+    else:
+        uslugi_faktury.wycofaj_ujecie_odrzuconej_dosylki(cfg, conn, faktura_id)
+
+
 def dosylka_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -289,7 +307,13 @@ def dosylka_i_eksportuj(
 
         try:
             wyniki = ksef_dosylka.dosylka(
-                cfg, conn, srodowisko=srodowisko, http=http, po_fakturze=po_fakturze
+                cfg,
+                conn,
+                srodowisko=srodowisko,
+                http=http,
+                po_fakturze=po_fakturze,
+                powod_braku_storna=lambda faktura_id: _powod_braku_storna(cfg, conn, faktura_id),
+                storno_przy_odrzuceniu=lambda faktura_id: _storno_przy_odrzuceniu(cfg, conn, faktura_id),
             )
         except Exception as blad:
             # Wyjątek z warstwy HTTP zatrzymuje partię (stan wysyłki nieznany), ale faktury już

@@ -1028,7 +1028,7 @@ def _wycofaj_ujecie_odrzuconej(cfg: Konfiguracja, conn: sqlite3.Connection, zast
 
 
 def _zdejmij_ujecie(
-    cfg: Konfiguracja, conn: sqlite3.Connection, odrzucona: sqlite3.Row, numer_zastepczej: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, odrzucona: sqlite3.Row, numer_zastepczej: str | None
 ) -> None:
     """Zdejmuje ujęcie jednej odrzuconej faktury (KPiR w jej miesiącu i wiersz rejestru VAT)."""
     wpisy = conn.execute(
@@ -1050,7 +1050,11 @@ def _zdejmij_ujecie(
                     kraj_kontrahenta=odrzucona["nabywca_kod_kraju"],
                     nip_kontrahenta=odrzucona["nabywca_nip"],
                     nazwa_kontrahenta=odrzucona["nabywca_nazwa"],
-                    opis=f"Storno {odrzucona['numer']} (odrzucona przez KSeF, zastąpiona {numer_zastepczej})",
+                    opis=(
+                        f"Storno {odrzucona['numer']} (odrzucona przez KSeF, zastąpiona {numer_zastepczej})"
+                        if numer_zastepczej is not None
+                        else f"Storno {odrzucona['numer']} (odrzucona przez KSeF przy dosyłce)"
+                    ),
                     kwota_netto=-kol9,
                     kol10_pozostale_przychody=-kol10,
                     nip_pracodawcow=cfg.nip_pracodawcow,
@@ -1066,6 +1070,42 @@ def _zdejmij_ujecie(
                     kod="faktury.w_zamknietym_miesiacu",
                 ) from zamkniety
     rv_model.wycofaj_sprzedaz(conn, odrzucona["id"])
+
+
+def powod_braku_storna_odrzuconej(conn: sqlite3.Connection, faktura_id: int) -> str | None:
+    """Odmowa przed wysyłką dosyłki (KPiR, tor JDG): faktura offline jest już w KPiR i w rejestrze VAT, więc gdy KSeF ją
+    odrzuci, ujęcie trzeba będzie zdjąć. Zamknięty miesiąc KPiR albo wysłany JPK za okres wiersza rejestru tego nie
+    dopuszcza, więc taka faktura zostaje pominięta z powodem. Zwraca powód albo `None`, gdy zdjęcie będzie możliwe."""
+    for (miesiac,) in conn.execute(
+        "SELECT DISTINCT miesiac FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+        (faktura_id,),
+    ).fetchall():
+        if kpir_model.czy_miesiac_zamkniety(conn, str(miesiac)):
+            return (
+                f"miesiąc KPiR {miesiac} jest zamknięty: gdyby KSeF odrzucił fakturę, storno nie mieściłoby się "
+                "w zamkniętym miesiącu. Uzgodnij z biurem sposób ujęcia, zanim ją dosłasz."
+            )
+    wyslany = rv_model.jpk_wyslany_za_okres(conn, faktura_id)
+    if wyslany is not None:
+        okres, status = wyslany
+        return (
+            f"JPK_V7M za {okres} jest już wysłany (status {status!r}), więc gdyby KSeF odrzucił fakturę, "
+            "wiersz rejestru nie dałby się zdjąć bez korekty JPK."
+        )
+    return None
+
+
+def wycofaj_ujecie_odrzuconej_dosylki(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Zdejmuje ujęcie faktury offline, którą KSeF odrzucił przy dosyłce: ujemny wpis KPiR w jej miesiącu i
+    usunięcie wiersza rejestru VAT. Wołane w transakcji odrzucenia. Idempotentne, bo saldo wpisów KPiR wychodzi
+    zero i wiersz rejestru już nie istnieje."""
+    conn.row_factory = sqlite3.Row
+    odrzucona = conn.execute(
+        "SELECT id, numer, nabywca_kod_kraju, nabywca_nip, nabywca_nazwa, potwierdzono_9a "
+        "FROM faktura_sprzedazy WHERE id = ?",
+        (faktura_id,),
+    ).fetchone()
+    _zdejmij_ujecie(cfg, conn, odrzucona, numer_zastepczej=None)
 
 
 def _wymagaj_nie_ryczalt(conn: sqlite3.Connection, dzien: date) -> None:

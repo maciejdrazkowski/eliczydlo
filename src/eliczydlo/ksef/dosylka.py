@@ -190,6 +190,12 @@ def dosylka(
     srodowisko: str | None = None,
     http: httpx.Client | None = None,
     po_fakturze: Callable[[WynikDosylkiFaktury], None] | None = None,
+    # Odmowa przed wysyłką (zwraca powód albo `None`): gdy odrzucenia nie da się potem cofnąć
+    # ujęciem, faktura zostaje pominięta z powodem, a nie wysyłana.
+    powod_braku_storna: Callable[[int], str | None] | None = None,
+    # Wołane w transakcji odrzucenia, obok statusu i dziennika: storno ujęcia nie może zostać
+    # osobno, bo odrzucenie już jest w KSeF.
+    storno_przy_odrzuceniu: Callable[[int], None] | None = None,
 ) -> list[WynikDosylkiFaktury]:
     """Wysyła do KSeF wszystkie faktury sprzedaży ze statusem
     'offline' POZA przypadkiem 'komunikat' (wyłączenie w
@@ -245,6 +251,8 @@ def dosylka(
         odmow_gdy_otwarta(conn, wiersz["id"], wiersz["numer"])
         _odmow_gdy_ma_juz_numer(wiersz)
         powod = _powod_pominiecia_srodowiska(wiersz, srodowisko)
+        if powod is None and powod_braku_storna is not None:
+            powod = powod_braku_storna(wiersz["id"])
         if powod is None:
             do_wyslania.append(wiersz)
         else:
@@ -331,6 +339,8 @@ def dosylka(
                         "powod": wynik_wysylki.powod_odrzucenia,
                     },
                 )
+                if storno_przy_odrzuceniu is not None:
+                    storno_przy_odrzuceniu(wiersz["id"])
             wyniki.append(
                 WynikDosylkiFaktury(
                     faktura_id=wiersz["id"],

@@ -1380,7 +1380,7 @@ def _zdejmij_ujecie_odrzuconej(
 
 
 def _zdejmij_ujecie_jednej(
-    conn: sqlite3.Connection, odrzucona_id: int, *, numer_zastepczej: str
+    conn: sqlite3.Connection, odrzucona_id: int, *, numer_zastepczej: str | None
 ) -> None:
     """Storno czerwone dekretu odrzuconej (w okresie jej operacji, z domknięciem rozrachunku)
     i usunięcie jej wiersza rejestru VAT. Wołane w tej samej transakcji co dekret zastępczej,
@@ -1394,7 +1394,11 @@ def _zdejmij_ujecie_jednej(
             conn,
             dokument_id=dokument_id,
             data_zaksiegowania=date.fromisoformat(str(glowny["data_zaksiegowania"])),
-            opis=f"Storno {numer} (odrzucona przez KSeF, zastąpiona {numer_zastepczej})",
+            opis=(
+                f"Storno {numer} (odrzucona przez KSeF, zastąpiona {numer_zastepczej})"
+                if numer_zastepczej is not None
+                else f"Storno {numer} (odrzucona przez KSeF przy dosyłce)"
+            ),
         )
     rv_model.wycofaj_sprzedaz(conn, odrzucona_id)
 
@@ -1411,6 +1415,22 @@ def _zdejmij_ujecie_zastepowanej(conn: sqlite3.Connection, faktura_id: int) -> N
         return
     _sprawdz_zdjecie_ujecia_odrzuconej(conn, int(wiersz[0]))
     _zdejmij_ujecie_odrzuconej(conn, int(wiersz[0]), numer_zastepczej=str(wiersz[1]))
+
+
+def powod_braku_storna_odrzuconej(conn: sqlite3.Connection, faktura_id: int) -> str | None:
+    """Odmowa przed wysyłką dosyłki (tor społki): te same warunki co przy zastępczej, czyli otwarty okres dekretu,
+    nierozliczony rozrachunek i JPK_V7M niewysłany. Zwraca powód albo `None`, gdy zdjęcie będzie możliwe."""
+    try:
+        _sprawdz_zdjecie_ujecia_jednej(conn, faktura_id)
+    except KsiegiError as blad:
+        return str(blad)
+    return None
+
+
+def wycofaj_ujecie_odrzuconej_dosylki(conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Storno dekretu faktury offline odrzuconej przy dosyłce i usunięcie jej wiersza rejestru VAT. Wołane
+    w transakcji odrzucenia, więc storno i status zapiszą się razem."""
+    _zdejmij_ujecie_jednej(conn, faktura_id, numer_zastepczej=None)
 
 
 def wystaw_zadekretuj_i_zasil_rejestr(
