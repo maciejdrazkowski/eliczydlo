@@ -240,14 +240,19 @@ def przenies_stare_upo_testowe(cfg: Konfiguracja, conn: sqlite3.Connection, *, k
     return WynikPrzeniesieniaUPO(przeniesione=tuple(przeniesione), juz_przeniesione=juz)
 
 
-def zamknij_probe_odrzucona(
-    conn: sqlite3.Connection, okres: str, srodowisko: str, *, kontekst: Kontekst
+def zamknij_probe(
+    conn: sqlite3.Connection, okres: str, srodowisko: str, *, numer_referencyjny: str, kontekst: Kontekst
 ) -> int:
-    """Serwis: zamyka nierozstrzygniętą próbę wysyłki jako odrzuconą, gdy operator
-    SPRAWDZIŁ w e-Urzędzie Skarbowym, że deklaracja za `okres` nie jest zarejestrowana.
-    Wymaga tego, bo otwarta próba blokuje każdą kolejną wysyłkę za okres i środowisko;
-    zamknięcie bez sprawdzenia mogłoby dać drugą deklarację w urzędzie. Zapis w dzienniku
-    niesie treść pierwotnej próby, żeby ślad nie został nadpisany. Zwraca id zamkniętej próby."""
+    """Serwis: zamyka nierozstrzygniętą próbę wysyłki za `okres` na bramkę `srodowisko` według tego,
+    jak rozstrzygnął ją urząd, sprawdzone przez operatora w e-Urzędzie Skarbowym.
+
+    `numer_referencyjny` podany (po przycięciu) znaczy, że urząd deklarację PRZYJĘŁ pod tym numerem:
+    wynik `wyslane`, a numer trafia do wiersza jako dowód przyjęcia. Pusty znaczy, że deklaracji za
+    `okres` w urzędzie NIE MA: wynik `odrzucone`. Bez rozstrzygnięcia próba blokuje każdą kolejną
+    wysyłkę za okres i środowisko, a zamknięcie bez sprawdzenia mogłoby dać drugą deklarację.
+    Zapis w dzienniku niesie treść pierwotnej próby, żeby ślad nie został nadpisany. Zwraca id zamkniętej próby."""
+    numer = numer_referencyjny.strip()
+    wynik = "wyslane" if numer else "odrzucone"
     with operacja(conn, kontekst):
         with transakcja(conn):
             # Miesięczny i kwartalny plik mają osobne tabele prób, a za jeden miesiąc składa się jeden z nich.
@@ -264,9 +269,15 @@ def zamknij_probe_odrzucona(
             proba_id = int(wiersz["id"])
             conn.execute(
                 f"UPDATE {tabela} SET zakonczono_ts = "
-                "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'odrzucone' WHERE id = ?",
-                (proba_id,),
+                "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = ?, numer_referencyjny = ? WHERE id = ?",
+                (wynik, numer or None, proba_id),
             )
+            if numer:
+                potwierdzenie = (
+                    f"operator sprawdził w e-Urzędzie Skarbowym, że deklaracja jest przyjęta, numer referencyjny {numer}"
+                )
+            else:
+                potwierdzenie = "operator sprawdził w e-Urzędzie Skarbowym, że deklaracja nie jest zarejestrowana"
             dziennik.zapisz(
                 conn,
                 operacja="jpk_proba_zamknieta_recznie",
@@ -277,10 +288,7 @@ def zamknij_probe_odrzucona(
                     "srodowisko": srodowisko,
                     "szczegoly": wiersz["szczegoly"],
                 },
-                dane_po={
-                    "wynik": "odrzucone",
-                    "potwierdzenie": "operator sprawdził w e-Urzędzie Skarbowym, że deklaracja nie jest zarejestrowana",
-                },
+                dane_po={"wynik": wynik, "numer_referencyjny": numer, "potwierdzenie": potwierdzenie},
             )
     return proba_id
 

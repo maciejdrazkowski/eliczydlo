@@ -680,7 +680,7 @@ def test_v7k_zwrot_z_formularza_strony_trafia_do_zapisanej_deklaracji(
     assert zapisany[0] == "rozliczeniowy-25"
 
 
-@pokrywa_mutacje("zamknij_probe_jpk_odrzucona")
+@pokrywa_mutacje("zamknij_probe_jpk")
 def test_zamkniecie_probe_bez_pisemnego_potwierdzenia_nie_rusza_bazy(
     klient, konto, zegar, ustawienia, baza_ksiegowa
 ):
@@ -694,7 +694,7 @@ def test_zamkniecie_probe_bez_pisemnego_potwierdzenia_nie_rusza_bazy(
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'") == przed
 
 
-@pokrywa_mutacje("zamknij_probe_jpk_odrzucona")
+@pokrywa_mutacje("zamknij_probe_jpk")
 def test_zamkniecie_bez_otwartej_proby_to_odmowa_z_powodem(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
     odp = klient.post(

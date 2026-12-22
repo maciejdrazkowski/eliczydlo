@@ -1276,8 +1276,10 @@ def _problemy_wysylki(conn: sqlite3.Connection, okres: str) -> list[Problem]:
                 blokuje_wysylke=False,
                 obchodzalna=False,
                 rozwiazanie=(
-                    "sprawdź stan wysyłki po stronie urzędu i zapisz wynik, "
-                    f"zanim zamkniesz {okres}"
+                    "sprawdź w e-Urzędzie Skarbowym, jak urząd rozstrzygnął wysyłkę, i zamknij próbę "
+                    f"(`jpk zamknij-probe --okres {okres} --srodowisko <test|prod>`, "
+                    "z `--przyjeta NUMER_REFERENCYJNY` gdy urząd przyjął deklarację, "
+                    "z `--potwierdzam-odrzucenie` gdy deklaracji nie ma w urzędzie)"
                 ),
             )
         )

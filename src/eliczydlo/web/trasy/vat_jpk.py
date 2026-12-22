@@ -834,21 +834,24 @@ def zamknij_probe(
     token_operacji: str = Form(""),
     okres: str = Form(""),
     potwierdzenie: str = Form(""),
+    numer_referencyjny: str = Form(""),
 ) -> Response:
-    """Zamknięcie nierozstrzygniętej próby wysyłki JPK_V7M za okres jako odrzuconej: ta sama
-    funkcja co CLI `jpk zamknij-probe`. Odmowa bez pisemnego potwierdzenia frazą
-    `ZAMKNIJ PROBE JPK RRRR-MM` i bez otwartej próby (409 z powodem)."""
+    """Zamknięcie nierozstrzygniętej próby wysyłki JPK_V7M za okres: ta sama funkcja co CLI
+    `jpk zamknij-probe`. Niepusty `numer_referencyjny` to urząd przyjął deklarację, pusty to deklaracji
+    nie ma w urzędzie. Odmowa bez pisemnego potwierdzenia frazy `ZAMKNIJ PROBE JPK RRRR-MM` i bez
+    otwartej próby (409 z powodem)."""
     operacje.sprawdz_token(token_operacji)
     napis = okres_z_napisu(okres)
     with otworz(request, EKRAN) as kon:
         sprawdz_potwierdzenie(potwierdzenie, f"ZAMKNIJ PROBE JPK {napis}")
         try:
-            polecenia.zamknij_probe_jpk_odrzucona(
+            polecenia.zamknij_probe_jpk(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst(f"strona: zamknięcie próby JPK za {napis}"),
                 okres=napis,
                 srodowisko=srodowisko_wysylki_jpk(kon.cfg),
+                numer_referencyjny=numer_referencyjny,
             )
         except Exception as blad:  # noqa: BLE001 — odmowa domeny wraca na stronę, nie jest awarią
             return _strona(request, kon, napis, kon.rok_biezacy, blad=opis_odmowy(blad), status=409)

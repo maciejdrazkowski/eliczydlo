@@ -181,8 +181,8 @@ MAPA: dict[str, Wpis] = {
     # Obroty i salda: okno i strona wołają tę samą funkcję co `ksiegi obroty --csv` i `ksiegi ksiega --csv`.
     "zapisz_zestawienie_obrotow_csv": Wpis("ksiegi_obroty_salda", "5"),
     "zapisz_ksiege_glowna_csv": Wpis("ksiegi_obroty_salda", "5"),
-    # Zamknięcie próby JPK odrzuconej: okno i strona wołają tę samą funkcję co `jpk zamknij-probe`.
-    "zamknij_probe_jpk_odrzucona": Wpis("vat_jpk", "4"),
+    # Zamknięcie próby JPK (przyjętej albo odrzuconej): okno i strona wołają tę samą funkcję co `jpk zamknij-probe`.
+    "zamknij_probe_jpk": Wpis("vat_jpk", "4"),
     # Zestawienie roczne CIT: okno i strona wołają tę samą funkcję co `cit roczne --wydruk`.
     "zapisz_wydruk_ewidencji_rocznej_cit": Wpis("cit", "4"),
     "zapisz_wydruk_skladki": Wpis("podatki", "3"),
