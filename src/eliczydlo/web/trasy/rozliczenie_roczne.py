@@ -182,7 +182,14 @@ def przygotuj_rozliczenie(
                 f"Eksporty: {', '.join(p.name for p in wynik.eksport)}."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "rozliczenie_zamknij_rok", token_operacji, wykonaj)
+        # Bez `odmowa_zwalnia_token`: rok jest zamknięty po zatwierdzeniu transakcji, a eksporty idą po niej.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "rozliczenie_zamknij_rok",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Rozliczenie roczne {rok_i}")
         return _strona(request, kon, rok_i, wynik=opis, status=kod)
 
@@ -219,7 +226,14 @@ async def dodaj_zalacznik(
                     "Pojawi się na liście „Załączniki roczne”."
                 }
 
-            wynik, stan = operacje.jednorazowo(kon.ust, "zalacznik_roczny", token_operacji, wykonaj)
+            # Bez `odmowa_zwalnia_token`: plik trafia na dysk przed rejestracją, więc odmowa może przyjść po zapisie.
+            wynik, stan = operacje.jednorazowo(
+                kon.ust,
+                "zalacznik_roczny",
+                token_operacji,
+                wykonaj,
+                skrot_danych=request.state.skrot_danych,
+            )
             opis, kod = widok_wyniku(wynik, stan, f"Załącznik roczny {rok_i}")
             return _strona(request, kon, rok_i, wynik=opis, status=kod)
 
@@ -253,7 +267,14 @@ def dodaj_strate(
             )
             return {"tekst": f"Zapisano stratę nr {id_nowy} z roku {rok_powstania}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "straty_dodaj", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "straty_dodaj",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Straty {rok_i}")
         return _strona(request, kon, rok_i, wynik=opis, status=kod)
 
@@ -281,7 +302,14 @@ def wylicz_strate(
             )
             return {"tekst": f"Zapisano stratę nr {id_nowy} wyliczoną z ksiąg roku {rok_powstania}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "straty_z_ksiag", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "straty_z_ksiag",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Straty {rok_i}")
         return _strona(request, kon, rok_i, wynik=opis, status=kod)
 
@@ -310,7 +338,14 @@ def odlicz_strate(
             )
             return {"tekst": f"Zapisano odliczenie nr {id_nowy} za {rok_i} rok."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "straty_odlicz", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "straty_odlicz",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Straty {rok_i}")
         return _strona(request, kon, rok_i, wynik=opis, status=kod)
 
@@ -336,7 +371,14 @@ def usun_odliczenie_straty(
             )
             return {"tekst": f"Usunięto odliczenie nr {odliczenie_id}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "straty_odliczenie_usun", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "straty_odliczenie_usun",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Straty {rok_i}")
         return _strona(request, kon, rok_i, wynik=opis, status=kod)
 
@@ -362,6 +404,13 @@ def usun_strate(
             )
             return {"tekst": f"Usunięto stratę nr {strata_id}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "straty_usun", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "straty_usun",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Straty {rok_i}")
         return _strona(request, kon, rok_i, wynik=opis, status=kod)

@@ -211,7 +211,14 @@ def post_przychod(
                 f"(pkt {wpis.punkt}, stawka {wpis.stawka_procent} %)."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_przychod", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "ryczalt_przychod",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         return _strona(
             request,
             kon,
@@ -247,7 +254,14 @@ def post_korekta(
             )
             return {"tekst": uslugi_ryczalt.tekst_korekty(korekty)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_korekta", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "ryczalt_korekta",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         return _strona(
             request,
             kon,
@@ -284,7 +298,14 @@ def post_najem(
                 "tekst": f"Ustalono cechę najmu wpisu nr {wpis.id}: {uslugi_ryczalt.etykieta_najmu(wpis)}."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_najem", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "ryczalt_najem",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         return _strona(
             request,
             kon,
@@ -325,7 +346,14 @@ def post_kontrahent(
             )
             return {"tekst": f"Zapisano dane wpisu nr {wpis.id}: {opis}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_kontrahent", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "ryczalt_kontrahent",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         return _strona(
             request,
             kon,
@@ -360,7 +388,11 @@ def post_jpk_ewp(
             )
             return {"plik": str(wynik.sciezka)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_jpk_ewp", token_operacji, wykonaj)
+        # Bez `odmowa_zwalnia_token`: wpis JPK jest już zatwierdzony, a błąd zapisu pliku przychodzi po nim,
+        # więc poprawione wysłanie z tym samym tokenem dopisałoby drugi wpis.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "ryczalt_jpk_ewp", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
         if "plik" not in wynik:
             return _strona(
                 request,
@@ -398,7 +430,14 @@ def post_zaliczka(
                 f"zaliczka {formaty.kwota(wynik.zaliczka)}. {uslugi_ryczalt.TEKST_SKLADKI_SPOLECZNE_W_ZALICZCE}"
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_zaliczka", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "ryczalt_zaliczka",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         return _strona(
             request,
             kon,
@@ -435,7 +474,14 @@ def post_zaliczka_kwartalna(
                 f"{uslugi_ryczalt.TEKST_SKLADKI_SPOLECZNE_W_ZALICZCE}"
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_zaliczka_kwartalna", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "ryczalt_zaliczka_kwartalna",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         return _strona(
             request,
             kon,
@@ -467,7 +513,14 @@ def post_zdrowotna(
                 f"(przychody narastająco {formaty.kwota(wynik.przychod_narastajaco)})."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_zdrowotna", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "ryczalt_zdrowotna",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         return _strona(
             request,
             kon,
@@ -504,7 +557,14 @@ def post_zdrowotna_roczna(
                 f"dopłata {formaty.kwota(wynik.doplata)} (ujemna oznacza nadpłatę)."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_zdrowotna_roczna", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "ryczalt_zdrowotna_roczna",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         return _strona(
             request,
             kon,
@@ -533,6 +593,8 @@ def post_pit28_xml(
             )
             return {"tekst": uslugi_ryczalt.tekst_zeznania_pit28(zeznanie, miejsce=zeznanie.sciezka.name)}
 
+        # Bez `odmowa_zwalnia_token`: odmowa zmienia nazwę poprzedniego pliku XML na dysku, więc nie jest
+        # czystą odmową przed zapisem.
         wynik, stan = operacje.jednorazowo(
             kon.ust, "ryczalt_pit28_xml", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
         )
@@ -563,6 +625,7 @@ def post_pit28_xml_plik(
             )
             return {"plik": str(zeznanie.sciezka)}
 
+        # Bez `odmowa_zwalnia_token` z tego samego powodu co `/ryczalt/pit28-xml`.
         wynik, stan = operacje.jednorazowo(
             kon.ust, "ryczalt_pit28_xml_plik", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
         )
@@ -595,7 +658,14 @@ def post_pit28(
             )
             return {"tekst": uslugi_ryczalt.tekst_pit28(wynik)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_pit28", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "ryczalt_pit28",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         return _strona(
             request,
             kon,
