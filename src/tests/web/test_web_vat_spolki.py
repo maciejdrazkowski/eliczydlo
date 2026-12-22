@@ -30,7 +30,16 @@ def forma_prawna() -> str:
     return "sp_zoo"
 
 
-def _post(klient, csrf, *, od: str = OD, status: str = "czynny", podstawa: str = "VAT-R przyjęty 20.02.2027"):
+def _post(
+    klient,
+    csrf,
+    *,
+    od: str = OD,
+    status: str = "czynny",
+    podstawa: str = "VAT-R przyjęty 20.02.2027",
+    czestotliwosc: str = "miesieczna",
+    metoda: str = "nie",
+):
     return klient.post(
         "/vat-jpk/spolka/ustal",
         data={
@@ -39,6 +48,8 @@ def _post(klient, csrf, *, od: str = OD, status: str = "czynny", podstawa: str =
             "obowiazuje_od": od,
             "status_vat": status,
             "podstawa": podstawa,
+            "czestotliwosc_jpk": czestotliwosc,
+            "metoda_kasowa": metoda,
         },
     )
 
@@ -47,12 +58,14 @@ def _cli(podmiot_web: Path, *argv: str) -> int:
     return main(["--config", str(podmiot_web), *argv])
 
 
-def _wiersz_na_stronie(od: str, do: str, status: str) -> str:
+def _wiersz_na_stronie(od: str, do: str, status: str, jpk: str, metoda: str) -> str:
     """Wiersz tabeli kartoteki tak, jak go rysuje makro `tabela` (kolejność kolumn ze strony)."""
     return (
         f'<td data-label="Obowiązuje od">{od}</td>'
         f'<td data-label="Obowiązuje do">{do}</td>'
         f'<td data-label="Status VAT">{status}</td>'
+        f'<td data-label="JPK">{jpk}</td>'
+        f'<td data-label="Metoda kasowa">{metoda}</td>'
     )
 
 
@@ -65,10 +78,10 @@ def test_zapis_na_stronie_jest_ten_sam_wiersz_co_w_cli(klient, csrf_sesji, podmi
     capsys.readouterr()
     assert _cli(podmiot_web, "vat-spolki", "lista") == 0
     wyjscie = capsys.readouterr().out.strip().splitlines()
-    assert wyjscie[0] == "2026-01-01 — nadal: czynny"
+    assert wyjscie[0] == "2026-01-01 — nadal: czynny, JPK miesięczna, metoda kasowa: nie"
     assert wyjscie[1].startswith("Status VAT na dziś: czynny. Źródło: kartoteka")
     strona = klient.get("/vat-jpk").text
-    assert _wiersz_na_stronie("2026-01-01", "nadal", "czynny") in strona
+    assert _wiersz_na_stronie("2026-01-01", "nadal", "czynny", "miesięczna", "nie") in strona
 
 
 def test_bez_kartoteki_strona_mowi_ze_obowiazuje_status_z_configu(klient, csrf_sesji):
@@ -136,13 +149,16 @@ def test_poprawa_na_stronie_zmienia_wiersz_jak_w_cli(klient, csrf_sesji, podmiot
     assert odp.status_code == 200
     assert _cli(podmiot_web, "vat-spolki", "lista") == 0
     wyjscie = capsys.readouterr().out.strip().splitlines()
-    assert wyjscie[0] == "2026-01-01 — nadal: zwolniony"
+    assert wyjscie[0] == "2026-01-01 — nadal: zwolniony, JPK —, metoda kasowa: —"
 
 
 def test_cli_popraw_zmienia_wiersz_kartoteki(podmiot_web, capsys):
-    assert _cli(podmiot_web, "vat-spolki", "ustal", "--od", OD, "--status-vat", "czynny", "--podstawa", "VAT-R") == 0
+    assert _cli(
+        podmiot_web, "vat-spolki", "ustal", "--od", OD, "--status-vat", "czynny", "--podstawa", "VAT-R",
+        "--czestotliwosc-jpk", "miesieczna", "--metoda-kasowa", "nie",
+    ) == 0
     capsys.readouterr()
     assert _cli(podmiot_web, "vat-spolki", "popraw", "--od", OD, "--status-vat", "zwolniony", "--podstawa", "art. 113", "--powod", "wpisano czynny") == 0
     capsys.readouterr()
     assert _cli(podmiot_web, "vat-spolki", "lista") == 0
-    assert capsys.readouterr().out.splitlines()[0] == "2026-01-01 — nadal: zwolniony"
+    assert capsys.readouterr().out.splitlines()[0] == "2026-01-01 — nadal: zwolniony, JPK —, metoda kasowa: —"
