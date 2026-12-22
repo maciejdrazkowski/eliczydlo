@@ -89,12 +89,16 @@ def test_kod_qr_jest_bajt_w_bajt_taki_jak_z_cli_i_zostawia_wpis_dziennika(
     # wpis mówi, kiedy i po co go zapisano).
     assert liczba_dziennika(baza_ksiegowa, "qr_przelew_zapisany") == przed + 1
 
-    # CLI pisze TEN SAM plik tym samym adapterem: bajt w bajt.
+    # CLI pisze TEN SAM plik tym samym adapterem: bajt w bajt. Plik strony usuwamy przed CLI, bo inaczej
+    # porównanie czytałoby ten sam plik i przechodziłoby, nawet gdyby CLI niczego nie zapisał.
+    bajty_strony = odp.content
+    _plik(ustawienia.cfg).unlink()
     kod, wyjscie = uruchom_cli(
         podmiot_web, capsys, "podatki", "qr-przelew", "--okres", OKRES, "--rodzaj", "vat"
     )
     assert kod == 0, wyjscie
-    assert odp.content == _plik(ustawienia.cfg).read_bytes()
+    assert _plik(ustawienia.cfg).is_file()
+    assert _plik(ustawienia.cfg).read_bytes() == bajty_strony
 
 
 def test_przycisk_jest_w_wierszach_tabeli(klient, csrf_sesji, ustawienia, baza_ksiegowa):
