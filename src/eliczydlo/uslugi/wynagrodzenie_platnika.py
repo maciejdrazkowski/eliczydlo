@@ -37,7 +37,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
-from eliczydlo.uslugi.kpir import wymagaj_przed_zakonczeniem
+from eliczydlo.uslugi.kpir import powod_po_zakonczeniu
 from eliczydlo.uslugi.wejscie import operacja
 
 SCHEMAT_DEKRETU = "wynagrodzenie_platnika"
@@ -85,7 +85,7 @@ def ujmij_po_zlozeniu_dra(
 
     Zwraca `None`, gdy V.02 w złożonym pliku wynosi zero: nie ma czego księgować. Miesiąc
     zamknięty nie blokuje złożenia: wiersz powstaje z `przyczyna_braku`, a ujęcie trzeba
-    wpisać ręcznie. Wynik i odmowy są w jednej transakcji ze złożeniem (`klienci.polecenia`)."""
+    wpisać ręcznie. Po zakończeniu działalności tak samo: KPiR nie przyjmuje wpisu z tej daty, więc przyczyna zostaje w wierszu. Wynik i odmowy są w jednej transakcji ze złożeniem (`klienci.polecenia`)."""
     kwota = wynagrodzenie_z_pliku_dra(plik_dra)
     if kwota == Decimal("0"):
         return None
@@ -124,16 +124,19 @@ def ujmij_po_zlozeniu_dra(
             )
             dekret_id = wynik.dekret_id
         else:
-            wymagaj_przed_zakonczeniem(cfg, conn, zlozono)
-            kpir_wpis_id = kpir_model.zaksieguj_wynagrodzenie_platnika(
-                conn,
-                rok=zlozono.year,
-                miesiac=miesiac,
-                data_zdarzenia=zlozono,
-                numer_dowodu=f"DRA {okres}",
-                opis=opis,
-                kwota=kwota,
-            )
+            powod_zakonczenia = powod_po_zakonczeniu(cfg, conn, zlozono)
+            if powod_zakonczenia is not None:
+                przyczyna = f"{powod_zakonczenia}; wynagrodzenie płatnika za DRA {okres} trzeba ująć ręcznie"
+            else:
+                kpir_wpis_id = kpir_model.zaksieguj_wynagrodzenie_platnika(
+                    conn,
+                    rok=zlozono.year,
+                    miesiac=miesiac,
+                    data_zdarzenia=zlozono,
+                    numer_dowodu=f"DRA {okres}",
+                    opis=opis,
+                    kwota=kwota,
+                )
         cur = conn.execute(
             "INSERT INTO wynagrodzenie_platnika_dra "
             "(okres, zlozenie_id, kwota, data_zdarzenia, kpir_wpis_id, dekret_id, przyczyna_braku) "

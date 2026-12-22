@@ -148,6 +148,19 @@ def wymagaj_przed_zakonczeniem(cfg: Konfiguracja, conn: sqlite3.Connection, data
     Koniec KPiR to dzień zakończenia z configu albo, w bazie JDG po wpisie przekształcenia w spółkę,
     dzień przed wpisem do KRS (wcześniejszy z tych dwóch). Baza spółki KPiR nie prowadzi, więc tam
     wpis przekształcenia tej bramki nie dotyczy."""
+    powod = powod_po_zakonczeniu(cfg, conn, data)
+    if powod is not None:
+        raise KpirError(
+            f"{powod}. Po tym dniu nie dopisuje się wpisów do księgi; zostaje zeznanie i JPK_PKPiR za rok zakończenia.",
+            kod="kpir.po_zakonczeniu",
+        )
+
+
+def powod_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, data: date) -> str | None:
+    """Zdanie, dlaczego wpis KPiR z datą `data` nie wejdzie do księgi, albo `None`, gdy wejdzie.
+
+    Jedna reguła dla odmowy (`wymagaj_przed_zakonczeniem`) i dla ujęć, które po zakończeniu zapisują
+    przyczynę zamiast odmawiać (`uslugi.wynagrodzenie_platnika`)."""
     koniec = cfg.data_zakonczenia
     przeksztalcenie = None
     if cfg.rodzaj_ksiegi == "kpir":
@@ -161,11 +174,8 @@ def wymagaj_przed_zakonczeniem(cfg: Konfiguracja, conn: sqlite3.Connection, data
             if przeksztalcenie is not None and koniec == przeksztalcenie
             else "zakończenia działalności"
         )
-        raise KpirError(
-            f"Wpis KPiR z datą {data.isoformat()} jest po {zrodlo} ({koniec.isoformat()}). "
-            "Po tym dniu nie dopisuje się wpisów do księgi; zostaje zeznanie i JPK_PKPiR za rok zakończenia.",
-            kod="kpir.po_zakonczeniu",
-        )
+        return f"Wpis KPiR z datą {data.isoformat()} jest po {zrodlo} ({koniec.isoformat()})"
+    return None
 
 
 @dataclass(frozen=True)

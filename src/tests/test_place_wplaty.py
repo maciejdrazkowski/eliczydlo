@@ -1237,6 +1237,27 @@ def test_jdg_zamkniety_miesiac_bez_wpisu_z_przyczyna(jdg_z_pracownica):
     assert "DRA 2026-12" in przyczyna
 
 
+def test_jdg_zlozenie_po_zakonczeniu_dzialalnosci_zapisuje_przyczyne_zamiast_odmowy(jdg_z_pracownica):
+    """Działalność zakończona 31.12.2026, DRA za 2026-12 złożona 15.01.2027: KPiR nie przyjmuje wpisu z tej daty.
+    Złożenie i wiersz z przyczyną zostają, a odmowa nie cofa złożenia. Kwota 0,35 zł jak w testach wyżej."""
+    cfg, conn = jdg_z_pracownica
+    _remanent_2027(conn)
+    cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 12, 31)
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
+
+    wynik = _zloz_dra_wynik(cfg, conn)
+
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie WHERE id = ?", (wynik.zlozenie_id,)).fetchone()[0] == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
+    assert "NIE jest ujęte w księgach" in wynik.zdanie
+    kpir_wpis_id, dekret_id, przyczyna, kwota = conn.execute(
+        "SELECT kpir_wpis_id, dekret_id, przyczyna_braku, kwota FROM wynagrodzenie_platnika_dra"
+    ).fetchone()
+    assert (kpir_wpis_id, dekret_id, kwota) == (None, None, "0.35")
+    assert "jest po zakończenia działalności (2026-12-31)" in przyczyna
+    assert "DRA 2026-12" in przyczyna
+
+
 def test_reczny_wpis_zus_dra_odmawia_przy_pliku_platnika(spolka):
     """Okno, strona i `zlozenia dodaj` mają jedną regułę: ręczne „ZUS DRA” za okres z plikiem płatnika
     to odmowa bez wpisu. Bez pliku ten sam wpis przechodzi, bo to DRA właściciela bez płatnika."""
