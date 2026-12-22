@@ -73,6 +73,7 @@ from eliczydlo.gui import aplikacja as gui_aplikacja
 from eliczydlo.gui import okno_glowne as okno_glowne_modul
 from eliczydlo.gui.okno_glowne import OknoGlowne
 from eliczydlo.gui.przelaczanie import PrzelacznikPodmiotu
+from eliczydlo.gui.screens import kontrahenci as kontrahenci_modul
 from eliczydlo.gui.screens import ksiegi_plan_kont as plan_kont_modul
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import harmonogram
@@ -86,6 +87,8 @@ from tests.test_core_sekrety import _wygeneruj_p12
 
 NIP_JDG = NIP_TESTOWY
 NIP_SPOLKA = NIP_TESTOWY_SPOLKA
+# Fikcyjny NIP z poprawną sumą kontrolną: kontrahent wpisany tylko do bazy JDG.
+NIP_KONTRAHENTA_JDG = "1234563218"
 ROK = DATA_ROZPOCZECIA_TESTOWA.year
 _TERAZ = datetime(2026, 8, 29, 9, 0, tzinfo=UTC)
 
@@ -164,6 +167,37 @@ def _wstaw_wpis_ksiegi(conn: sqlite3.Connection, opis: str) -> None:
         (ROK, f"{ROK}-03", f"{ROK}-03-15", opis),
     )
     conn.commit()
+
+
+def _wstaw_kontrahenta(conn: sqlite3.Connection, nip: str, nazwa: str) -> None:
+    """Jeden wiersz kartoteki kontrahentów wprost w SQL. Ekran Kontrahenci czyta go z tej
+    samej tabeli `kontrahenci_cache` w obu formach prawnych, więc to dana widoczna na
+    wspólnym ekranie, nie tylko w księdze JDG."""
+    conn.execute(
+        "INSERT INTO kontrahenci_cache (nip, nazwa, adres, data_zapisu) VALUES (?, ?, ?, ?)",
+        (nip, nazwa, "ul. Testowa 2, 00-001 Warszawa", f"{ROK}-03-16T08:00:00Z"),
+    )
+    conn.commit()
+
+
+class _FalszywaAplikacja:
+    """Zamiast `QApplication`: ta sama powierzchnia, której używa `uruchom()`, a `exec()`
+    wraca od razu (bez pętli zdarzeń)."""
+
+    def __init__(self, argv) -> None:
+        pass
+
+    def setOrganizationName(self, nazwa: str) -> None:
+        pass
+
+    def setApplicationName(self, nazwa: str) -> None:
+        pass
+
+    def setStyleSheet(self, arkusz: str) -> None:
+        pass
+
+    def exec(self) -> int:
+        return 0
 
 
 def _wlacz_cel_w_chmurze(plik_config: Path) -> None:
@@ -465,7 +499,7 @@ def test_c_wysylka_do_celow_dwoch_podmiotow_nie_nadpisuje_sie_w_chmurze(
 
 
 def test_d_rejestracja_harmonogramu_spolki_nie_kasuje_zadania_jdg_ani_o_nim_nie_klamie(
-    dwa_podmioty_jdg_i_spolka: DwaPodmioty,
+    dwa_podmioty_jdg_i_spolka: DwaPodmioty, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """(d) „rejestracja harmonogramu dla B nie kasuje zadania A i nie
     kłamie o jego stanie ".
@@ -505,22 +539,24 @@ def test_d_rejestracja_harmonogramu_spolki_nie_kasuje_zadania_jdg_ani_o_nim_nie_
     assert f"-WorkingDirectory '{cfg_spolka.katalog_glowny}'" in polecenie_spolki
 
     # 2. System zna WYŁĄCZNIE zadanie JDG. Spółka ma zobaczyć „nie ma", a
-    #    nie cudzy zielony.
+    #    nie cudzy zielony. Podmieniamy `zapytaj_schtasks`, z której `stan_automatu`
+    #    czyta system, a nie `zapytaj_system`: ta druga zwraca wynik dla nazwy, którą test
+    #    zna z góry, więc błędna nazwa w `stan_automatu` byłaby przez nią niewidoczna.
     zapytane: list[str] = []
 
-    def _system_zna_tylko_jdg(nazwa: str) -> bool:
+    def _schtasks_zna_tylko_jdg(nazwa: str) -> bool:
         zapytane.append(nazwa)
         return nazwa == nazwa_jdg
 
+    monkeypatch.setattr(harmonogram, "zapytaj_schtasks", _schtasks_zna_tylko_jdg)
+
     def _stan(cfg: Konfiguracja, sciezka_bazy: Path):
-        nazwa = harmonogram.nazwa_zadania(cfg)
         return _z_dysku(
             sciezka_bazy,
             lambda c: harmonogram.stan_automatu(
                 c,
                 teraz=_TERAZ,
-                nazwa_zadania_podmiotu=nazwa,
-                zapytaj_system=lambda: _system_zna_tylko_jdg(nazwa),
+                nazwa_zadania_podmiotu=harmonogram.nazwa_zadania(cfg),
             ),
         )
 
@@ -601,7 +637,7 @@ def _przelacz_i_poczekaj(qtbot, pomost_zadan, przelacznik, entity_id: str) -> Ok
 
 
 def test_e_gui_da_sie_wystartowac_na_drugim_configu(
-    qtbot, dwa_podmioty_jdg_i_spolka: DwaPodmioty, watek_na_spolce
+    qtbot, dwa_podmioty_jdg_i_spolka: DwaPodmioty, watek_na_spolce, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """(e) „GUI da się wystartować na drugim configu ".
 
@@ -616,6 +652,20 @@ def test_e_gui_da_sie_wystartowac_na_drugim_configu(
     drugim podmiocie jest dokładnie tym, czego nie dało się zrobić."""
     dwa = dwa_podmioty_jdg_i_spolka
     cfg_ze_startu, watek = watek_na_spolce
+
+    # 0. Start programu z argv: `uruchom` sam czyta `--config` i wczytuje ten config. Zmienna
+    #    ELICZYDLO_CONFIG wskazuje JDG, więc start bez `--config` dałby NIP JDG i test by
+    #    to złapał. Qt, start okna i logowanie są atrapami: logowanie nie dotyka dysku ani
+    #    globalnego `sys.excepthook`.
+    monkeypatch.setenv(core_config.ZMIENNA_SRODOWISKOWA_CONFIG, str(dwa.jdg.plik_config))
+    monkeypatch.setattr(gui_aplikacja.logowanie, "skonfiguruj_logowanie", lambda *a, **k: Path("gui.log"))
+    monkeypatch.setattr(gui_aplikacja.logowanie, "zainstaluj_excepthook", lambda *a, **k: None)
+    monkeypatch.setattr(gui_aplikacja, "QApplication", _FalszywaAplikacja)
+    startowane: list[Konfiguracja] = []
+    monkeypatch.setattr(gui_aplikacja, "_wystartuj", lambda cfg, log, uchwyty: startowane.append(cfg))
+    assert gui_aplikacja.uruchom(["eliczydlo-okno", "--config", str(dwa.spolka.plik_config)]) == 0
+    assert [c.firma_nip for c in startowane] == [NIP_SPOLKA]
+    assert startowane[0].plik_config == dwa.spolka.plik_config
 
     # 1. `--config` z argv okna wskazuje config spółki (a nie jest
     #    zjadane przez Qt).
@@ -690,6 +740,7 @@ def test_f_przelaczenie_w_oknie_zamyka_baze_jdg_i_otwiera_spolke_bez_przeciekow(
     firmy."""
     dwa = dwa_podmioty_jdg_i_spolka
     _z_dysku(dwa.jdg.sciezka_bazy, lambda c: _wstaw_wpis_ksiegi(c, "wpis JDG"))
+    _z_dysku(dwa.jdg.sciezka_bazy, lambda c: _wstaw_kontrahenta(c, NIP_KONTRAHENTA_JDG, "Kontrahent JDG"))
 
     przelacznik = przelacznik_na_jdg
     stary_watek = przelacznik.watek
@@ -701,6 +752,10 @@ def test_f_przelaczenie_w_oknie_zamyka_baze_jdg_i_otwiera_spolke_bez_przeciekow(
         lambda: len(okno_jdg._ekran_ksiega._wszystkie_wiersze) == 1, timeout=10000
     )
     assert "Firma JDG" in okno_jdg.windowTitle()
+    # Kontrola: ekran Kontrahenci u JDG pokazuje wiersz, który za chwilę ma nie być widoczny u spółki.
+    with pomost_zadan.czekaj_na(qtbot, kontrahenci_modul._POL_LISTA, timeout=10000):
+        okno_jdg._ekran_kontrahenci.odswiez()
+    assert okno_jdg._ekran_kontrahenci._model.rowCount() == 1
 
     okno_spolki = _przelacz_i_poczekaj(qtbot, pomost_zadan, przelacznik, NIP_SPOLKA)
 
@@ -737,6 +792,17 @@ def test_f_przelaczenie_w_oknie_zamyka_baze_jdg_i_otwiera_spolke_bez_przeciekow(
     assert _z_dysku(
         dwa.spolka.sciezka_bazy,
         lambda c: c.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0],
+    ) == 0
+
+    # --- wspólny ekran: kontrahenci są na nim w obu formach ---
+    # Wiersz JDG był widoczny u JDG (kontrola wyżej). Spółka wczytuje ekran z własnej bazy,
+    # więc po odczycie tabela ma być pusta, a na dysku spółki nie ma tego wiersza.
+    with pomost_zadan.czekaj_na(qtbot, kontrahenci_modul._POL_LISTA, timeout=10000):
+        okno_spolki._ekran_kontrahenci.odswiez()
+    assert okno_spolki._ekran_kontrahenci._model.rowCount() == 0
+    assert _z_dysku(
+        dwa.spolka.sciezka_bazy,
+        lambda c: c.execute("SELECT COUNT(*) FROM kontrahenci_cache").fetchone()[0],
     ) == 0
 
     # --- powrót ---

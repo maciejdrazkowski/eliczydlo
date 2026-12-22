@@ -487,7 +487,8 @@ def test_okno_zwolnienia_pokazuje_zapisany_stan_i_bez_wyboru_nie_kasuje(qtbot, m
     assert dialog.result() != QDialog.DialogCode.Accepted
 
     dialog._rodzaj.setCurrentIndex(1)
-    assert dialog.dane()["rodzaj"] is None
+    # Kasowanie wysyła same puste dane: zapisana data z okna nie może trafić do usługi, która odrzuca daty przy `--skasuj`.
+    assert dialog.dane() == {"rodzaj": None, "data_tekst": "", "rok_od_tekst": "", "dzieci_tekst": ""}
     dialog.accept()
     assert dialog.result() == QDialog.DialogCode.Accepted
 

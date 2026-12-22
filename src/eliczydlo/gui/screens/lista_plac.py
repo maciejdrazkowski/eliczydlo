@@ -739,6 +739,11 @@ class EkranListaPlac(QWidget):
             _POL_USUN_POZYCJE,
         ):
             # Zapis przeładowuje listy, umowy i wybraną listę; zasłona zdejmie się po nich.
+            if id_polecenia == _POL_DODAJ_POZYCJE:
+                # Uwagi bez odmowy (np. zero wpłat PPK 55+ bez wniosku) wracają w wyniku, więc okno je pokazuje.
+                uwagi: tuple[str, ...] = wynik.uwagi  # type: ignore[attr-defined]
+                if uwagi:
+                    QMessageBox.information(self, "Pozycja listy płac", "\n".join(uwagi))
             if id_polecenia == _POL_DODAJ_NIEOBECNOSC:
                 _pokaz_wynik_nieobecnosci(self, wynik)  # type: ignore[arg-type]
             if id_polecenia == _POL_DODAJ_EKWIWALENT:

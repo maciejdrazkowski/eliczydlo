@@ -366,11 +366,15 @@ FP w trybie `vat` tylko ze stawką 23, 8 albo 5 % (`STAWKI_RAPORTU_KASY`): inna 
 raport kasy jej nie niesie, a wiersz FP nie wchodzi do sum K_xx. W zwolnieniu (`zwolniony_113`) FP niesie `zw`;
 zwolniony nie składa JPK_V7M, a raport kasy `zw` nie przyjmuje.
 
-Próg zwolnienia z obowiązku kas (`KASY_LIMIT_SPRZEDAZY_KONSUMENTOM`, 20 000 zł,
-DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) to ostrzeżenie
-przy zapisie raportu: suma sprzedaży konsumentom (raporty RO i faktury do nabywców
-bez NIP) z roku poprzedniego ponad próg oznacza, że zwolnienie w bieżącym roku nie
-przysługuje. Suma liczy tylko to, co wpisano w programie.
+Próg zwolnienia z obowiązku kas (`KASY_LIMIT_SPRZEDAZY_KONSUMENTOM`, 20 000 zł netto,
+DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) liczy się z netto
+sprzedaży konsumentom (raporty RO i faktury do nabywców bez NIP). Storno wlicza się do
+miesiąca raportu, którego dotyczy, a wiersz storna w JPK zostaje w miesiącu storna.
+`pozycje_limitu` podaje pozycje o progu: ostrzeżenie przy zapisie raportu i skrzynka pokazują
+tę samą treść. Podatnik, który zaczął działalność w roku, ma próg w proporcji do dni od
+`[dzialalnosc] data_rozpoczecia` do 31 grudnia; bez tej daty pozycja to mówi. Przekroczenie w listopadzie albo
+grudniu daje jeden termin z § 5 i zdanie o bezpiecznej dacie 1 stycznia następnego roku.
+Suma liczy tylko to, co wpisano w programie.
 
 Błędny raport kasy: z otwartego miesiąca usuwa się go (`raport-kasy-usun`, ślad w dzienniku).
 Z zamkniętego miesiąca usunąć się go nie da, więc wpisuje się storno (`raport-kasy-storno NUMER --data`,
@@ -419,7 +423,7 @@ przejęcia powstaje WDT z art. 13 ust. 3 dnia następnego po upływie terminu (a
 przez `call-off rozlicz`, którego dzień nie może być późniejszy niż dziś: WDT nie wpisuje się z wyprzedzeniem. Przejęcie może być częściowe (art. 13i), powrót (art. 13l ust. 2) i
 ustanie warunków przed terminem (art. 13k) mogą dotyczyć części wartości (`call-off powrot|ustanie --wartosc`, pusta kwota to cała pozostała wartość); reszta wysyłki zostaje otwarta i zamyka się dopiero, gdy pozostała wartość spadnie do zera. Bez rozliczenia JPK i VAT-UE za okres konwersji nie powstają
 (`sprawdz_zaleglosci`), a skrzynka pokazuje wysyłkę po terminie. Zastąpienie nabywcy (art. 13j) jest poza zakresem
-programu: wysyłka nie zmienia nabywcy, a zmianę rozlicza użytkownik poza programem, w tym w VAT-UE (P_Cc).
+programu: wysyłka nie zmienia nabywcy, a zmianę rozlicza użytkownik poza programem, w tym w VAT-UE (P_Cc). Numer VAT UE podatnika w kraju magazynu nie jest wymagany przy wysyłce (art. 13h ust. 2 go nie wymaga); WDT z ustania i rozliczenia go wymaga, gdy wysyłka go nie ma, i podaje się go wtedy w `call-off ustanie|rozlicz --nr-vat-wlasny`. Numery zdarzeń (przejęcie, powrót) podaje `call-off lista`, także dla wysyłek zamkniętych; są potrzebne do `call-off anuluj-zdarzenie`.
 
 Wysyłka do magazynu wchodzi do VAT-UE grupy 4 (schema VAT-UE(5) v2-0E) bez kwoty, z
 flagą 1 w miesiącu wysyłki. Powrót towaru to ta sama grupa z flagą 2 (P_Cd = 2) w miesiącu powrotu

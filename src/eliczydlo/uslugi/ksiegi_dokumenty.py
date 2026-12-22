@@ -114,6 +114,7 @@ from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi.faktury import FakturaNiezaksiegowana
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
+from eliczydlo.bank.rachunki import znormalizuj_rachunek_wlasny
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.uslugi.zakup_kwarantanna import wymagaj_xsd_zakupu
 
@@ -268,6 +269,16 @@ def wymagaj_terminu_platnosci(termin: date | None) -> date:
         "CO ZROBIĆ: powtórz polecenie z `--termin RRRR-MM-DD` "
         "(w oknie: wypełnij pole `Termin płatności`).", kod="konfiguracja.brak_terminu_platnosci"
     )
+
+
+def wymagaj_terminu_roz(seria: str, termin: date | None) -> None:
+    """Faktura ROZ w spółce otwiera rozrachunek z odbiorcą, więc bez terminu odmawia. Woła to wystawienie
+    i sprawdzenie przed kolejką (`klienci.polecenia.sprawdz_zaliczke_z_formularza`), więc zdanie jest jedno."""
+    if seria == "ROZ" and termin is None:
+        raise KsiegiError(
+            "Faktura ROZ otwiera rozrachunek z odbiorcą, a terminu płatności nie podano.",
+            kod="ksiegi.termin_niewskazany",
+        )
 
 
 def _wymagaj_termin_nie_przed_sprzedaza(termin: date | None, data_sprzedazy: date) -> None:
@@ -1459,6 +1470,7 @@ def _sprawdz_dekret_przed_numerem(
     termin: date | None,
     konta: Mapping[str, str] | None,
     data_zdarzenia: date | None = None,
+    schemat_wplaty: str = "zaliczka_wplata",
 ) -> None:
     """Dekret faktury spółki sprawdzony PRZED rezerwacją numeru i wysyłką (reguła 8).
 
@@ -1490,7 +1502,7 @@ def _sprawdz_dekret_przed_numerem(
         kroki = [("zaliczka_faktura", kwoty_dokumentu, data_zaplaty, data_zaksiegowania_zal, None)]
         if data_zdarzenia is None:
             # Wpłatę zaliczki księguje tylko wystawienie; korekta jej nie rusza (patrz koryguj_zadekretuj_i_zasil_rejestr).
-            kroki.insert(0, ("zaliczka_wplata", kwoty_dokumentu, data_zaplaty, data_zaksiegowania_zal, None))
+            kroki.insert(0, (schemat_wplaty, kwoty_dokumentu, data_zaplaty, data_zaksiegowania_zal, None))
     elif seria == "ROZ" and termin is not None:
         kroki = [
             (
@@ -1551,6 +1563,7 @@ def _zadekretuj_fakture(
     termin: date | None,
     konta: Mapping[str, str] | None,
     data_zdarzenia: date | None = None,
+    schemat_wplaty: str = "zaliczka_wplata",
 ) -> tuple[ksiegi_dekretacja.WynikDekretacji, tuple[int, ...]]:
     """Dekret faktury spółki i jego dekrety pomocnicze, wszystko w tej samej transakcji.
 
@@ -1604,7 +1617,7 @@ def _zadekretuj_fakture(
         if data_zdarzenia is None:
             wplata = ksiegi_dekretacja.zadekretuj(
                 conn,
-                wzor=ksiegi_dekretacja.schemat("zaliczka_wplata"),
+                wzor=ksiegi_dekretacja.schemat(schemat_wplaty),
                 kwoty=kwoty,
                 data_operacji=data_zaplaty,
                 data_zaksiegowania=data_zaksiegowania_zal,
@@ -1823,6 +1836,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
     konta: Mapping[str, str] | None = None,
+    schemat_wplaty: str = "zaliczka_wplata",
     http: httpx.Client | None = None,
     seria: Seria = "FV",
     zaliczki_ids: tuple[int, ...] = (),
@@ -1857,11 +1871,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     wymagaj_ksiegi_handlowe(cfg)
     sprawdz_walute_ksiegowa(zbuduj_dane("PROBA").waluta)
     # Termin rozrachunku ROZ jest wymagany PRZED numerem i wysyłką (reguła 8).
-    if seria == "ROZ" and termin is None:
-        raise KsiegiError(
-            "Faktura ROZ otwiera rozrachunek z odbiorcą, a terminu płatności nie podano.",
-            kod="ksiegi.termin_niewskazany",
-        )
+    wymagaj_terminu_roz(seria, termin)
     # Szata graficzna PDF czytana PRZED wysyłką do KSeF: zły wpis [faktura]
     # w config.toml ma odmówić, zanim faktura trafi do rejestru krajowego,
     # a nie zostawić jej tam bez wizualizacji.
@@ -1876,7 +1886,12 @@ def wystaw_zadekretuj_i_zasil_rejestr(
         # Dekret i zamknięty okres sprawdzone PRZED numerem i wysyłką: odmowa po KSeF cofałaby zapis.
         # Po kontroli zastępczej, bo jej odmowa mówi więcej: co zrobić z ujęciem odrzuconej faktury.
         _sprawdz_dekret_przed_numerem(
-            conn, seria=seria, dane=zbuduj_dane(f"{seria}/{rok}/0"), termin=termin, konta=konta
+            conn,
+            seria=seria,
+            dane=zbuduj_dane(f"{seria}/{rok}/0"),
+            termin=termin,
+            konta=konta,
+            schemat_wplaty=schemat_wplaty,
         )
         wynik = faktury_wystaw.wystaw(
             cfg,
@@ -1949,6 +1964,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
                     dokument_id=dokument_id,
                     termin=termin,
                     konta=konta,
+                    schemat_wplaty=schemat_wplaty,
                 )
                 _zapisz_pomocnicze(
                     conn,
@@ -2692,7 +2708,9 @@ def nadplata_zaliczki(conn: sqlite3.Connection, korzen_id: int) -> Decimal:
     ujemne to dopłata, której jeszcze nie ma na rachunku.
 
     Wpłaty to wpłata przy wystawieniu (rola `wplata_zaliczki`) i dopłaty z wyciągu, zwroty z wyciągu
-    się od nich odejmują. Stan zaliczki to kwota brutto po przyjętych korektach KOR_ZAL."""
+    się od nich odejmują. Wpłata przy wystawieniu leży na kasie (100), rachunku (130) albo rachunku VAT
+    (131, MPP, z częścią na 130), więc sumuje się Wn na wszystkich trzech kontach. Stan zaliczki to kwota
+    brutto po przyjętych korektach KOR_ZAL."""
     wplata_przy_wystawieniu = conn.execute(
         """
         SELECT COALESCE(SUM(z.kwota_grosze), 0)
@@ -2701,7 +2719,7 @@ def nadplata_zaliczki(conn: sqlite3.Connection, korzen_id: int) -> Decimal:
           JOIN zapis AS z ON z.dekret_id = d.id
          WHERE p.faktura_id = ?
            AND p.rola = 'wplata_zaliczki'
-           AND z.konto_numer = '130' AND z.strona = 'Wn'
+           AND z.konto_numer IN ('100', '130', '131') AND z.strona = 'Wn'
            AND d.status IN ('roboczy', 'zatwierdzony')
            AND d.storno_do_dekretu_id IS NULL
         """,
@@ -2718,6 +2736,19 @@ def nadplata_zaliczki(conn: sqlite3.Connection, korzen_id: int) -> Decimal:
     wplacone_grosze = int(wplata_przy_wystawieniu) + ruchy.get("doplata", 0) - ruchy.get("zwrot", 0)
     stan_zaliczki = uslugi_faktury.zaliczki_do_rozliczenia(conn, (korzen_id,))[0].zaliczka.kwota_zaplaty
     return Decimal(wplacone_grosze) / Decimal(100) - stan_zaliczki
+
+
+def _konto_srodkow_wyciagu(conn: sqlite3.Connection, rachunek_wlasny: str) -> str:
+    """Konto środków pieniężnych, na którym leży rachunek wyciągu: 131 dla rachunku VAT, 130 dla bieżącego.
+
+    Rachunek VAT program zna z wniosku o przekazanie środków z rachunku VAT (art. 108b ustawy o VAT,
+    migracja 0246), bo tam podatnik podaje go jako rachunek VAT. Kartoteka rachunków nie ma osobnej cechy
+    rachunku VAT, więc rachunku, którego żaden wniosek nie wskazał, nie da się odróżnić od bieżącego."""
+    numer = znormalizuj_rachunek_wlasny(rachunek_wlasny)
+    for (rachunek_vat,) in conn.execute("SELECT rachunek_vat FROM wniosek_rachunek_vat").fetchall():
+        if znormalizuj_rachunek_wlasny(str(rachunek_vat)) == numer:
+            return "131"
+    return "130"
 
 
 def ksieguj_ruch_zaliczki_z_wyciagu(
@@ -2737,7 +2768,7 @@ def ksieguj_ruch_zaliczki_z_wyciagu(
     waluty pozycji, jak domknięcie rozrachunków."""
     wymagaj_ksiegi_handlowe(cfg)
     pozycja = conn.execute(
-        "SELECT id, data_waluty, kwota, opis FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+        "SELECT id, data_waluty, kwota, opis, rachunek_wlasny FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
     ).fetchone()
     if pozycja is None:
         raise KsiegiError(f"Nie ma pozycji wyciągu #{pozycja_id}.", kod="ksiegi.pozycja_nieznana")
@@ -2785,6 +2816,9 @@ def ksieguj_ruch_zaliczki_z_wyciagu(
         wzor = ksiegi_dekretacja.schemat("zaliczka_wplata")
     ksiegi_model.wymagaj_okres_otwarty(conn, dzien)
     kwota_zapisu = abs(kwota)
+    # Podstawienie z wywołującego wygrywa, bo wskazuje je człowiek; bez niego konto to rachunek, z którego wyciąg.
+    konta_zapisu = dict(konta or {})
+    konta_zapisu.setdefault("srodki_pieniezne", _konto_srodkow_wyciagu(conn, str(pozycja[4])))
     with operacja(conn, kontekst):
         with transakcja(conn):
             wynik = ksiegi_dekretacja.zadekretuj(
@@ -2798,7 +2832,7 @@ def ksieguj_ruch_zaliczki_z_wyciagu(
                     + str(pozycja[3])
                 ).strip(),
                 dokument_id=None,
-                konta=konta,
+                konta=konta_zapisu,
             )
             conn.execute(
                 "INSERT INTO zaliczka_ruch_wyciagu (pozycja_id, dekret_id, faktura_id, rodzaj, kwota_grosze) "

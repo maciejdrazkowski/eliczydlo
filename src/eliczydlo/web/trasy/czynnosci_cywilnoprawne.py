@@ -19,7 +19,8 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 from eliczydlo.web import formaty, operacje
 from eliczydlo.web.akcje import Wynik, uruchom
-from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
+from eliczydlo.web.komponenty import numer_z_formularza
 
 router = APIRouter()
 EKRAN = Ekran(klucz="czynnosci_cywilnoprawne", sciezka="/czynnosci-cywilnoprawne")
@@ -36,6 +37,7 @@ def czynnosci_cywilnoprawne(request: Request) -> Response:
             "pozyczkodawcy": list(uslugi_czynnosci.pozyczkodawcy_dla(kon.cfg).items()),
             "czynnosci": [
                 {
+                    "id": czynnosc.id,
                     "data": f"{czynnosc.data:%d.%m.%Y}",
                     "rodzaj": uslugi_czynnosci.nazwa_czynnosci(czynnosc),
                     "wartosc": formaty.kwota(czynnosc.wartosc),
@@ -45,6 +47,7 @@ def czynnosci_cywilnoprawne(request: Request) -> Response:
                 for czynnosc in czynnosci
             ],
             "token_zapisu": operacje.nowy_token(),
+            "token_wycofania": operacje.nowy_token(),
             "termin_pcc_dni": rejestr_regul.liczba_tekst(rejestr_regul.PCC_ZGLOSZENIE_TERMIN_DNI, kon.teraz.date()),
         }
     return strona_ekranu(request, kon, "czynnosci_cywilnoprawne/strona.html", widok)
@@ -95,4 +98,44 @@ def zapisz(
         # Odmowa przed zapisem (zla data, wartosc) zwalnia token; po kazdej odpowiedzi nowy token trafia do formularza.
         odmowa_zwalnia_token=True,
         odnow_token="tok-wynik-czynnosci-cywilnoprawne",
+    )
+
+
+@router.post("/czynnosci-cywilnoprawne/wycofaj")
+def wycofaj(
+    request: Request,
+    token_operacji: str = Form(""),
+    czynnosc_id: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Wycofanie błędnie wpisanej czynności: ta sama usługa co `czynnosci-cywilnoprawne wycofaj` i okno.
+    Frazę `WYCOFAJ CZYNNOSC <nr>` buduje trasa. Odmowa przed zapisem zwalnia token, więc poprawione
+    potwierdzenie idzie tym samym tokenem."""
+    nr = numer_z_formularza(czynnosc_id, "Numer czynności")
+    sprawdz_potwierdzenie(potwierdzenie, f"WYCOFAJ CZYNNOSC {nr}")
+
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        usunieta = polecenia.wycofaj_czynnosc_cywilnoprawna(
+            kon.cfg,
+            kon.conn,
+            czynnosc_id=nr,
+            kontekst=kon.kontekst("strona: wycofanie czynności cywilnoprawnej"),
+        )
+        return Wynik(
+            (
+                f"Wycofano: {uslugi_czynnosci.nazwa_czynnosci(usunieta)} z {usunieta.data:%d.%m.%Y}. "
+                "Ślad zostaje w dzienniku zdarzeń.",
+            )
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="czynnosc_cywilnoprawna_wycofaj",
+        tytul="Czynności cywilnoprawne",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-czynnosci-wycofaj",
     )

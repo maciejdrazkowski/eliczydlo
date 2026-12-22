@@ -20,7 +20,7 @@ from datetime import date
 from decimal import Decimal
 
 from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox
 
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -569,6 +569,53 @@ def test_przycisk_przemieszczenia_zapisuje_wdt_w_rejestrze(
     assert [(okres, dowod, rodzaj, kraj, Decimal(k21)) for okres, dowod, rodzaj, kraj, k21 in wiersze] == [
         ("2027-04", "WEW/2027/0001", "wdt", "DE", Decimal("20000"))
     ]
+
+
+def test_ustanie_wylaczenia_z_okna_pyta_i_zleca_potwierdzone(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Ustanie wyłączenia tworzy WDT w JPK_V7M i VAT-UE bez możliwości cofnięcia. Okno zdalne odrzuca takie
+    polecenie bez potwierdzenia, więc okno pyta w dialogu i zleca polecenie przez `potwierdzone_w_dialogu`. Bez zgody
+    nic nie idzie."""
+    cfg, watek, _sciezka = watek_gotowy
+    ekran = _ekran_odswiezony(qtbot, cfg, watek, pomost_zadan)
+    wartosci = {
+        "Numer wyłączenia": "WEW/2027/0001",
+        "Dzień ustania": "2027-04-01",
+        "Numer VAT UE": "DE123456789",
+    }
+
+    def _getText(_okno, _tytul, pytanie, *_a, **_k):
+        klucz = next(k for k in wartosci if pytanie.startswith(k))
+        return wartosci[klucz], True
+
+    monkeypatch.setattr(QInputDialog, "getText", _getText)
+    odpowiedz = {"wartosc": QMessageBox.StandardButton.No}
+    pytania: list[tuple] = []
+
+    def _question(*a, **k):
+        pytania.append(a)
+        return odpowiedz["wartosc"]
+
+    monkeypatch.setattr(QMessageBox, "question", _question)
+    zlecone: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecone.append(a))
+    potwierdzone: list[object] = []
+
+    def _potwierdzone(_watek, polecenie):
+        potwierdzone.append(polecenie)
+        return ("potwierdzone", polecenie)
+
+    monkeypatch.setattr(ekran_modul, "potwierdzone_w_dialogu", _potwierdzone)
+
+    ekran._ustanie_wylaczenia()
+    assert len(pytania) == 1
+    assert zlecone == []
+
+    odpowiedz["wartosc"] = QMessageBox.StandardButton.Yes
+    ekran._ustanie_wylaczenia()
+    assert len(pytania) == 2
+    assert len(zlecone) == 1
+    assert zlecone[0][2] == ("potwierdzone", potwierdzone[0])
+    assert len(potwierdzone) == 1
 
 
 def test_przycisk_magazynu_call_off_zapisuje_wysylke(

@@ -585,6 +585,20 @@ def test_wynik_zapisu_numeru_ex_przechodzi_lacze():
     assert kodek.zakoduj(zwolnienie)["k"] == "eliczydlo.uslugi.sme.Zwolnienie"
 
 
+def test_wynik_pozycji_listy_z_uwagami_przechodzi_lacze():
+    """`dodaj_pozycje_listy_plac` oddaje `id` i uwagi bez odmowy (zero wpłat PPK 55+ bez wniosku). Okno zdalne
+    pokazuje uwagi z tego wyniku, więc typ i krotka uwag muszą przejść łącze bez zmiany."""
+    from eliczydlo.uslugi.place import WynikPozycjiListy
+
+    wynik = WynikPozycjiListy(
+        id=7,
+        uwagi=("Uczestnik PPK skończył 55 lat (art. 23 ust. 9 ustawy o PPK). Wniosek wpisuje się zmianą umowy.",),
+    )
+    assert _identyczne(wynik, _wokol(wynik))
+    assert kodek.zakoduj(wynik)["k"] == "eliczydlo.uslugi.place.WynikPozycjiListy"
+    assert _wokol(wynik).uwagi == wynik.uwagi
+
+
 def test_golden_ksztalt_wiadomosci_dla_znanego_wyniku():
     """Pierwszy kształt na drucie jest częścią umowy z serwerem: zmiana
     formatu ma czerwienić test, a nie rozjeżdżać dwie wersje programu."""

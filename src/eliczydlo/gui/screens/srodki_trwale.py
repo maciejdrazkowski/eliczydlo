@@ -595,6 +595,7 @@ class EkranSrodkiTrwale(QWidget):
             uzywany=dialog.uzywany(),
             uprawnienie_jednorazowe=dialog.uprawnienie_jednorazowe(),
             potwierdzam_niemieszkalny=dialog.potwierdzam_niemieszkalny(),
+            potwierdzam_placowke=dialog.potwierdzam_placowke(),
         )
 
     def _otworz_wyposazenie(self) -> None:
@@ -791,7 +792,8 @@ class EkranSrodkiTrwale(QWidget):
             QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
             return
 
-        if rodzaj is None and sposob is None and dokument is None and data_nabycia is None and wydatki is None:
+        placowka = dialog.potwierdzam_placowke()
+        if rodzaj is None and sposob is None and dokument is None and data_nabycia is None and wydatki is None and not placowka:
             QMessageBox.warning(
                 self, "Brak danych", "Wypełnij choć jedno pole do uzupełnienia."
             )
@@ -809,5 +811,6 @@ class EkranSrodkiTrwale(QWidget):
             sposob_nabycia=sposob,
             dokument_przyjecia=dokument,
             wydatki_nabycia=wydatki,
+            potwierdzam_placowke=placowka,
             opis=f"Uzupełnienie kartoteki środka (id {wiersz.id}): {wiersz.nazwa}.",
         )

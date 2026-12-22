@@ -113,7 +113,7 @@ def _pozycja(cfg, conn, kontekst, *, lista_id: int, umowa_id: int, brutto: str, 
     return uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst=brutto, godziny_tekst=godziny,
-    )
+    ).id
 
 
 def _zlozenie_dra(conn, okres: str) -> None:

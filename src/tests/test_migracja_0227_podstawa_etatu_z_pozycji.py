@@ -81,7 +81,7 @@ def _pozycja_z_legacy_podstawa(cfg, conn, kontekst, *, umowa_id: int, lista_id: 
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="3000", godziny_tekst="90",
-    )
+    ).id
     conn.execute(
         "UPDATE pozycja_listy_plac SET podstawa_etatu = ? WHERE id = ?", (kwota, pozycja_id)
     )
