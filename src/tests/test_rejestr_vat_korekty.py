@@ -54,7 +54,9 @@ def test_proporcja_80_procent_z_obrotu_daje_odliczenie_800_zl_z_vat_1000(conn):
     assert proporcja == Decimal("0.8")
     faktura_id = _faktura_zakupu(conn, netto="5000.00", vat="1000.00")
     wiersz = _wiersz_zakupu(
-        conn, rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=proporcja)
+        conn, rv.zasilanie_zakup(
+        conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=proporcja, podstawa_czesciowego="art90"
+    )
     )
     assert wiersz["k_43"] == "800.00"
 
