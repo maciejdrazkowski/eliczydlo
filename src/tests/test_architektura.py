@@ -2333,6 +2333,10 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
         "wspólna dla obu torów: wysyła zapisaną treść, a kontrole rozgałęziają się w usłudze (JDG: KPiR i zamknięty "
         "JPK; spółka: dekret), bez odmowy spółce; brama toru nie stoi w tej funkcji"
     ),
+    "podsumowanie_ponowienia": (
+        "odczyt przed ponowieniem: numer, środowisko próby, P_1 i flaga formy zapłaty z zapisanej treści; "
+        "nic nie zapisuje i nie wysyła, więc bramy toru nie ma"
+    ),
     "certyfikat_kod_ii_przy_wystawieniu": (
         "odczyt certyfikatu KOD II przy wystawieniu; brak certyfikatu nie zatrzymuje faktury, wołają ją oba "
         "tory ksiąg, JDG i spółka"

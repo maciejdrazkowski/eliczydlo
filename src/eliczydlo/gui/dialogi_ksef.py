@@ -657,6 +657,29 @@ class PotwierdzeniePonowieniaDialog(OknoPotwierdzenia):
             skutki=skutki,
             napis_potwierdzenia="Ponów wysyłkę",
         )
+        # Pole formy pokazuje dialog tylko wtedy, gdy usługa mówi, że ponowienie tej faktury jej wymaga (ZAL w spółce).
+        self._forma_zaplaty: QComboBox | None = None
+        if podsumowanie.forma_zaplaty_wymagana:
+            self._forma_zaplaty = QComboBox()
+            self._forma_zaplaty.addItems(["", "rachunek", "kasa", "mpp"])
+            formularz = QFormLayout()
+            formularz.addRow("Forma zapłaty zaliczki (wymagana):", self._forma_zaplaty)
+            self.uklad.insertLayout(self.uklad.indexOf(self.banner) + 1, formularz)
+
+    def accept(self) -> None:
+        """Bez formy zapłaty przy ZAL w spółce okno nie zleca wysyłki: odmowa zostaje w oknie, nic nie idzie do KSeF."""
+        if self._forma_zaplaty is not None and not self.forma_zaplaty():
+            QMessageBox.warning(
+                self,
+                "Brak formy zapłaty",
+                "Faktura ZAL w spółce wymaga formy zapłaty zaliczki: wybierz rachunek, kasę albo mpp. Nic nie wysłano.",
+            )
+            return
+        super().accept()
+
+    def forma_zaplaty(self) -> str:
+        """Forma wybrana w dialogu; pusty napis, gdy pola nie ma (faktura bez formy)."""
+        return self._forma_zaplaty.currentText() if self._forma_zaplaty is not None else ""
 
 
 class ZamknijSzkicDialog(QDialog):
@@ -2164,11 +2187,13 @@ class DokonczenieKsiegowaniaDialog(QDialog):
         *,
         termin: bool = True,
         oznaczenia: bool = False,
+        forma: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Dokończ księgowanie faktury {numer_faktury}")
         self._termin_potrzebny = termin
         self._oznaczenia_potrzebne = oznaczenia
+        self._forma_potrzebna = forma
         self._wynik_gtu: frozenset[str] = frozenset()
         self._wynik_tp = False
 
@@ -2176,6 +2201,11 @@ class DokonczenieKsiegowaniaDialog(QDialog):
         if termin:
             self._data_termin = PoleDatyBezWartosciPoczatkowej()
             formularz.addRow("Termin płatności:", self._data_termin)
+        if forma:
+            # Pole pokazuje się tylko przy ZAL w księgach spółki (decyduje usługa). Bez wyboru nic nie wchodzi do dekretu.
+            self._forma_zaplaty = QComboBox()
+            self._forma_zaplaty.addItems(["", "rachunek", "kasa", "mpp"])
+            formularz.addRow("Forma zapłaty zaliczki (wymagana):", self._forma_zaplaty)
         if oznaczenia:
             self._gtu = QLineEdit()
             self._gtu.setPlaceholderText("np. 12 albo 01,12")
@@ -2220,6 +2250,8 @@ class DokonczenieKsiegowaniaDialog(QDialog):
             self._gtu.textChanged.connect(self._sprawdz_kompletnosc)
             self._bez_gtu.toggled.connect(self._sprawdz_kompletnosc)
             self._combo_tp.currentIndexChanged.connect(self._sprawdz_kompletnosc)
+        if forma:
+            self._forma_zaplaty.currentIndexChanged.connect(self._sprawdz_kompletnosc)
         self._sprawdz_kompletnosc()
 
     def _oznaczenia_wybrane(self) -> bool:
@@ -2233,6 +2265,8 @@ class DokonczenieKsiegowaniaDialog(QDialog):
             gotowe = gotowe and self._data_termin.wybrano()
         if self._oznaczenia_potrzebne:
             gotowe = gotowe and self._oznaczenia_wybrane()
+        if self._forma_potrzebna:
+            gotowe = gotowe and self._forma_zaplaty.currentIndex() > 0
         self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(gotowe)
 
     def accept(self) -> None:
@@ -2266,6 +2300,10 @@ class DokonczenieKsiegowaniaDialog(QDialog):
     def gtu(self) -> frozenset[str]:
         """Kody GTU z zaakceptowanego dialogu; zbiór pusty to „bez GTU” wybrane wprost."""
         return self._wynik_gtu
+
+    def forma_zaplaty(self) -> str:
+        """Forma wybrana w dialogu; pusty napis, gdy pola nie ma (faktura bez wymogu formy)."""
+        return self._forma_zaplaty.currentText() if self._forma_potrzebna else ""
 
     def tp(self) -> bool:
         return self._wynik_tp

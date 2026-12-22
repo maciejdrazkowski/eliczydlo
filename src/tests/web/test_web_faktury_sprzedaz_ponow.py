@@ -191,6 +191,36 @@ def test_ponowienie_przez_kolejke_wysyla_ten_sam_xml_bajt_w_bajt(
     assert Path(wiersze(baza_ksiegowa, "SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", faktura_id)[0][0]).read_bytes() == wysylki[0]
 
 
+@pokrywa_mutacje("ponow_wysylke_zapisanej")
+def test_forma_zaplaty_idzie_do_zadania_a_faktura_bez_zal_w_spolce_jej_nie_zmienia(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, wysylki, monkeypatch
+):
+    """Strona dokłada formę zapłaty do zadania, gdy jest podana. Pola formy nie pokazuje faktura, przy której usługa
+    jej nie wymaga (tu JDG), a usługa ignoruje ją tak samo jak przy wystawieniu: wysyłka idzie jak dotąd."""
+    faktura_id = _szkic_z_zamknieta_proba(baza_ksiegowa, ustawienia.cfg, wysylki, monkeypatch)
+
+    strona = klient.get(f"/faktury-sprzedaz/{faktura_id}")
+    assert "forma_zaplaty_ponow" not in strona.text
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/ponow-wysylke",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_PONOW,
+            "potwierdzenie": "PONOW TEST FV/2026/1",
+            "forma_zaplaty": "rachunek",
+        },
+    )
+    assert odp.status_code == 200
+    assert wiersze(baza_ksiegowa, "SELECT rodzaj, parametry, stan FROM kolejka_zadan") == [
+        ("ksef_ponow_wysylke", f'{{"faktura_id": {faktura_id}, "forma_zaplaty": "rachunek"}}', "oczekuje")
+    ]
+
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+    assert len(wysylki) == 2 and wysylki[1] == wysylki[0]
+
+
 def test_podsumowanie_zadania_pokazuje_plan_do_wznowienia_tylko_gdy_plan_zostal():
     """Strona pokazuje id planu w `wystawiana` z wyniku ponowienia, z poleceniem CLI, a bez planu nie pokazuje nic."""
     wynik = {

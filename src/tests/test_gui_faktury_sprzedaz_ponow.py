@@ -328,6 +328,72 @@ def test_dialog_ponowienia_pokazuje_date_p1_i_ostrzezenie(qtbot):
     assert "UWAGA" not in _teksty(bez_ostrzezenia)
 
 
+def test_dialog_ponowienia_zal_w_spolce_wymaga_formy_zaplaty(qtbot, monkeypatch):
+    """Pole formy pokazuje się tylko przy podsumowaniu, które jej wymaga (ZAL w spółce). Bez wyboru dialog się nie zamyka."""
+    z_forma = faktury_wystaw.PodsumowaniePonowienia(
+        faktura_id=1,
+        numer="ZAL/2027/1",
+        srodowisko="test",
+        data_wystawienia=date(2027, 3, 20),
+        ostrzezenie_daty=None,
+        forma_zaplaty_wymagana=True,
+    )
+    dialog = dialogi_ksef.PotwierdzeniePonowieniaDialog(z_forma)
+    qtbot.addWidget(dialog)
+    assert dialog.forma_zaplaty() == ""
+
+    ostrzezenia: list[tuple] = []
+    monkeypatch.setattr(dialogi_ksef.QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a))
+    dialog.accept()
+    assert len(ostrzezenia) == 1, "bez formy okno zostaje otwarte i nic nie zleca"
+
+    dialog._forma_zaplaty.setCurrentText("kasa")
+    dialog.accept()
+    assert len(ostrzezenia) == 1 and dialog.forma_zaplaty() == "kasa"
+
+    bez_formy = dialogi_ksef.PotwierdzeniePonowieniaDialog(
+        faktury_wystaw.PodsumowaniePonowienia(
+            faktura_id=2,
+            numer="FV/2027/1",
+            srodowisko="test",
+            data_wystawienia=date(2027, 3, 20),
+            ostrzezenie_daty=None,
+        )
+    )
+    qtbot.addWidget(bez_formy)
+    assert bez_formy._forma_zaplaty is None and bez_formy.forma_zaplaty() == ""
+
+
+def test_okno_przekazuje_wybrana_forme_zaplaty_do_ponowienia(qtbot, watek_ponow, pomost_zadan, monkeypatch):
+    """Forma wybrana w potwierdzeniu idzie do ponowienia tym samym wywołaniem, które zleca wysyłkę."""
+    cfg, watek, sciezka_bazy = watek_ponow
+    faktura_id, _zapisane = _zasiej_szkic_z_zamknieta_proba(cfg, sciezka_bazy, monkeypatch)
+    ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
+    _wycisz_okna(monkeypatch)
+    wyslane = _przechwyc_wyslij(monkeypatch, ekran)
+    z_forma = faktury_wystaw.PodsumowaniePonowienia(
+        faktura_id=faktura_id,
+        numer="FV/2026/1",
+        srodowisko="test",
+        data_wystawienia=date(2026, 8, 25),
+        ostrzezenie_daty=None,
+        forma_zaplaty_wymagana=True,
+    )
+
+    def _wybierz_kase(self):
+        self._forma_zaplaty.setCurrentText("kasa")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_ksef.PotwierdzeniePonowieniaDialog, "exec", _wybierz_kase)
+    ekran._pokaz_potwierdzenie_ponowienia(z_forma)
+
+    (a, k), = [(a, k) for a, k in wyslane if a[1] == ekran_modul._POL_PONOW]
+    assert k["forma_zaplaty"] == "kasa"
+    assert k["faktura_id"] == faktura_id
+
+
 def test_zamknij_szkic_przycisk_czynny_dopiero_z_uzasadnieniem_i_frazy(qtbot):
     """Zatwierdzenie zamknięcia szkicu wymaga niepustego uzasadnienia i dokładnej frazy z numerem i środowiskiem."""
     fraza = polecenia.fraza_zamkniecia_szkicu("test", "FV/2026/1")

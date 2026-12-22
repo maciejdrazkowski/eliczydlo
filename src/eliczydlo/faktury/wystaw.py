@@ -1524,6 +1524,8 @@ class PodsumowaniePonowienia:
     srodowisko: str | None
     data_wystawienia: date | None
     ostrzezenie_daty: str | None
+    #: Czy ponowienie wymaga formy zapłaty zaliczki (ZAL w księgach spółki). Wypełnia usługa `uslugi.faktury`.
+    forma_zaplaty_wymagana: bool = False
 
 
 def podsumowanie_ponowienia(conn: sqlite3.Connection, faktura_id: int, *, dzisiaj: date) -> PodsumowaniePonowienia:

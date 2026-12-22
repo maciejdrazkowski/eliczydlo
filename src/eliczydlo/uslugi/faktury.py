@@ -687,6 +687,7 @@ def _wymagaj_ponowienia_ksiegowego(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     przygotowane: faktury_wystaw.PrzygotowanePonowienie,
+    forma_zaplaty: str | None,
 ) -> None:
     """Kontrole księgowe zwykłego wystawienia i wznowienia szkicu, na danych z zapisanego XML i bazy: te same funkcje,
     nie drugie kopie. Od pierwszej próby mogły minąć tygodnie, więc zamknięty miesiąc KPiR, remanent,
@@ -716,8 +717,14 @@ def _wymagaj_ponowienia_ksiegowego(
     if spolka:
         if seria == "ROZ":
             uslugi_ksiegi_dokumenty.wymagaj_terminu_roz(seria, termin)
+        # Konto wpłaty ZAL wybiera ta sama funkcja co przy wystawieniu, więc dekret po przyjęciu
+        # i kontrola przed wysyłką liczą je tak samo. Brak formy odmawia tu, przed logowaniem do KSeF.
+        konta: dict[str, str] | None = None
+        schemat_wplaty = "zaliczka_wplata"
+        if uslugi_ksiegi_dokumenty.forma_zaplaty_zaliczki_wymagana(cfg, seria):
+            konta, schemat_wplaty = uslugi_ksiegi_dokumenty.konta_i_schemat_wplaty_zaliczki(forma_zaplaty)
         uslugi_ksiegi_dokumenty._sprawdz_dekret_przed_numerem(
-            conn, seria=seria, dane=dane, termin=termin, konta=None
+            conn, seria=seria, dane=dane, termin=termin, konta=konta, schemat_wplaty=schemat_wplaty
         )
     if seria == "ROZ":
         zaliczki_ids = faktury_odtworz.zaliczki_rozliczenia_ids(conn, szkic_id)
@@ -733,23 +740,48 @@ def _wymagaj_ponowienia_ksiegowego(
         )
 
 
+def podsumowanie_ponowienia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    dzisiaj: date,
+) -> faktury_wystaw.PodsumowaniePonowienia:
+    """Odczyt przed ponowieniem dla okna, strony i CLI: numer, środowisko próby i P_1, a też to, czy ponowienie
+    wymaga formy zapłaty. Pole formy decyduje tu usługa, a klient je tylko pokazuje. Nic nie zapisuje."""
+    from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+
+    odczyt = faktury_wystaw.podsumowanie_ponowienia(conn, faktura_id, dzisiaj=dzisiaj)
+    seria = conn.execute("SELECT seria FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    return replace(
+        odczyt,
+        forma_zaplaty_wymagana=uslugi_ksiegi_dokumenty.forma_zaplaty_zaliczki_wymagana(cfg, str(seria)),
+    )
+
+
 def ponow_wysylke_zapisanej(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     faktura_id: int,
     *,
     kontekst: Kontekst,
+    forma_zaplaty: str | None = None,
     http: httpx.Client | None = None,
 ) -> faktury_wystaw.WynikPonowienia:
     """Ponowienie wysyłki szkicu po próbie bez wyniku: jedna usługa dla CLI, okna, strony i kolejki. Kontrole
-    księgowe stoją przed wysyłką i logowaniem, a kontekst operatora niesie `operacja` do dziennika."""
+    księgowe stoją przed wysyłką i logowaniem, a kontekst operatora niesie `operacja` do dziennika.
+
+    `forma_zaplaty` jest potrzebna tylko dla ZAL w księgach spółki (patrz `forma_zaplaty_zaliczki_wymagana`); dla
+    innych faktur jest ignorowana, jak przy wystawieniu."""
     with operacja(conn, kontekst):
         return faktury_wystaw.ponow_wysylke_zapisanej(
             cfg,
             conn,
             faktura_id,
             http=http,
-            sprawdz_przed_wysylka=lambda przygotowane: _wymagaj_ponowienia_ksiegowego(cfg, conn, przygotowane),
+            sprawdz_przed_wysylka=lambda przygotowane: _wymagaj_ponowienia_ksiegowego(
+                cfg, conn, przygotowane, forma_zaplaty
+            ),
         )
 
 
