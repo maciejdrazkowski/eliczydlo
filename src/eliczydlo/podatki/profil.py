@@ -1263,7 +1263,18 @@ def _zdarzenie_vat_w_zawieszeniu(
         " UNION ALL ".join(zapytania) + " LIMIT 1",
         (pierwszy, ostatni) * len(zapytania),
     ).fetchone()
-    return wiersz is not None
+    if wiersz is not None:
+        return True
+    # Zapłata przy metodzie kasowej nie ma wiersza w tych tabelach: podatek należny z zapłaty (albo z 180.
+    # dnia) powstaje dopiero w `vat_kasowy.wiersze_okresu`, więc pytamy o niego miesiąc po miesiącu.
+    # Import w funkcji, bo `vat_kasowy` sam importuje ten moduł i na poziomie modułu powstałby cykl.
+    from eliczydlo.podatki import vat_kasowy
+
+    rok = int(pierwszy[:4])
+    for miesiac in range(int(pierwszy[5:7]), int(ostatni[5:7]) + 1):
+        if vat_kasowy.wiersze_okresu(conn, f"{rok:04d}-{miesiac:02d}"):
+            return True
+    return False
 
 
 def jpk_dotyczy_okresu(

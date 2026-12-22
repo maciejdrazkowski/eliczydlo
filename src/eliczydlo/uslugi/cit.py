@@ -51,7 +51,7 @@ import httpx
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.kwoty import kwota_groszy, parsuj_kwote
 from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import rejestr_regul
@@ -409,6 +409,9 @@ class KandydatZlegoDlugu:
     dzien_90: date
     pozostalo: Decimal
     etap: str  # 'dzien_90' albo 'rozliczenie': co trzeba ująć teraz
+    #: Suma korekt odwrotnych za wpłaty po wpisie, które czekają na ujęcie (etap 'rozliczenie'). Przy
+    #: 'dzien_90' `None`: kwotę zwiększenia ustala człowiek (koszt zobowiązania), a saldo nią nie jest.
+    kwota_do_ujecia: Decimal | None
 
 
 def _dzien_90(rozrachunek: ksiegi_rozrachunki.Rozrachunek) -> date:
@@ -653,16 +656,19 @@ def kandydaci_zlych_dlugow(
     wynik: list[KandydatZlegoDlugu] = []
     for r in ksiegi_rozrachunki.rozrachunki(conn, na_dzien=na_dzien):
         ujete = _etapy_ujete(conn, r.id)
+        do_ujecia: Decimal | None
         if "dzien_90" not in ujete:
             if not _w_okresie_ulgi(r, na_dzien):
                 continue
             etap = "dzien_90"
+            do_ujecia = None
             gotowe = not r.rozliczony and _dzien_90(r) <= na_dzien
         else:
             _, oczekujace = _korekty_odwrotne_oczekujace(conn, r.id, _dzien_90(r))
             if not oczekujace:
                 continue
             etap = "rozliczenie"
+            do_ujecia = kwota_groszy(sum(w.kwota_grosze for w in oczekujace))
             gotowe = True
         if gotowe:
             wynik.append(
@@ -675,6 +681,7 @@ def kandydaci_zlych_dlugow(
                     dzien_90=_dzien_90(r),
                     pozostalo=r.pozostalo,
                     etap=etap,
+                    kwota_do_ujecia=do_ujecia,
                 )
             )
     return tuple(wynik)
@@ -1107,24 +1114,43 @@ def zaliczka(
     )
 
 
-def miesiace_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> tuple[str, ...]:
+def _czestotliwosc_z_kartoteki(karta: podatki_cit.ProfilCit) -> CzestotliwoscZaliczek:
+    """Kwartalne zaliczki przysługują tylko rozpoczynającym i małym podatnikom (art. 25 ust. 1b). Wiersz
+    „pozostały” zapisany przed zakazem w `ustal_profil` też płaci miesięcznie, więc kalendarz i termin
+    nie zależą od tego, kiedy wiersz powstał."""
+    if karta.status_podatnika == "pozostaly":
+        return "miesieczna"
+    return karta.czestotliwosc_zaliczek
+
+
+def miesiace_zaliczek(cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: int) -> tuple[str, ...]:
     """Miesiące, za które okres płaci zaliczkę — wedle częstotliwości z
     kartoteki podatkowej. Odmawia, gdy kartoteki nie ma: kalendarz
     zaliczek zbudowany bez niej byłby zgadywaniem, czy spółka rozlicza
     się miesięcznie, czy kwartalnie. Spółka na ryczałcie od dochodów spółek
-    zaliczek z art. 25 ustawy o CIT nie płaci, więc jej lista jest pusta."""
+    zaliczek z art. 25 ustawy o CIT nie płaci, więc jej lista jest pusta.
+
+    Kwartalne zaliczki rozpoczynającego przysługują tylko w roku rozpoczęcia (art. 25 ust. 1b).
+    Poza tym rokiem, albo bez znanej daty rozpoczęcia, program nie przyjmuje tego przywileju
+    i liczy miesięcznie, tak jak zwykły płatnik (art. 25 ust. 1a)."""
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     karta = podatki_cit.profil(conn, okres.data_do)
     if karta.status_podatnika == "ryczalt":
         return ()
-    return podatki_cit.miesiace_zaliczek(okres, karta.czestotliwosc_zaliczek)
+    czestotliwosc = _czestotliwosc_z_kartoteki(karta)
+    if karta.status_podatnika == "rozpoczynajacy":
+        poczatek = zdarzenia_podmiotu.poczatek_spolki(cfg, conn)
+        if poczatek is None or not okres.data_od <= poczatek <= okres.data_do:
+            czestotliwosc = "miesieczna"
+    return podatki_cit.miesiace_zaliczek(okres, czestotliwosc)
 
 
 def czestotliwosc_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> str:
-    """`miesieczna` albo `kwartalna` z kartoteki podatkowej obowiązującej na koniec okresu, tej samej co
-    w `miesiace_zaliczek`. Odmawia, gdy kartoteki nie ma."""
+    """`miesieczna` albo `kwartalna` z kartoteki podatkowej obowiązującej na koniec okresu. Odmawia, gdy
+    kartoteki nie ma. Lista miesięcy (`miesiace_zaliczek`) może z tej wartości odstąpić dla rozpoczynającego.
+    „Pozostały” zawsze ma `miesieczna`, bo zakaz kwartalnych zaliczek obejmuje też wiersze sprzed niego."""
     okres = ksiegi_model.okres_po_id(conn, okres_id)
-    return podatki_cit.profil(conn, okres.data_do).czestotliwosc_zaliczek
+    return _czestotliwosc_z_kartoteki(podatki_cit.profil(conn, okres.data_do))
 
 
 def ewidencja_roczna(

@@ -36,7 +36,7 @@
   <p class="przytlumiony">Ręczna karta kontrahenta: nazwę i adres wpisujesz sam. Program nie pobiera ich z rejestrów, a NIP musi mieć 10 cyfr.</p>
   <form method="post" action="/kontrahenci/dodaj" hx-post="/kontrahenci/dodaj" hx-target="#zadanie-dodaj" class="w-wierszu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_dodaj }}">
+    <input type="hidden" id="tok-dodaj-kontrahenta" name="token_operacji" value="{{ token_dodaj }}">
     <div class="pole"><label for="dodaj-nip">NIP</label>
     <input type="text" id="dodaj-nip" name="nip" inputmode="numeric" placeholder="10 cyfr" required></div>
     <div class="pole"><label for="dodaj-nazwa">Nazwa</label>
@@ -144,7 +144,7 @@
   {% if do_zaplaty %}
   <form method="post" action="/kontrahenci/zaw-nr" hx-post="/kontrahenci/zaw-nr" hx-target="#zadanie-zaw-nr" class="w-wierszu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_zaw_nr }}">
+    <input type="hidden" id="tok-zaw-nr" name="token_operacji" value="{{ token_zaw_nr }}">
     <div class="pole"><label for="zaw-nr-faktura">Faktura</label>
     <select id="zaw-nr-faktura" name="faktura_zakupu_id">{% for f in do_zaplaty %}<option value="{{ f.id }}">{{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto_opis }}</option>{% endfor %}</select></div>
     <div class="pole"><label for="zaw-nr-rachunek">Rachunek, na który zapłacono</label>
@@ -156,7 +156,7 @@
   <div id="zadanie-zaw-nr" aria-live="polite"></div>
   <form method="post" action="/kontrahenci/zaplata-bez-rachunku" hx-post="/kontrahenci/zaplata-bez-rachunku" hx-target="#zadanie-zaplata" class="w-wierszu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_zaplata }}">
+    <input type="hidden" id="tok-zaplata-bez-rachunku" name="token_operacji" value="{{ token_zaplata }}">
     <div class="pole"><label for="zaplata-faktura">Faktura</label>
     <select id="zaplata-faktura" name="faktura_zakupu_id">{% for f in do_zaplaty %}<option value="{{ f.id }}">{{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto_opis }}</option>{% endfor %}</select></div>
     <div class="pole"><label for="zaplata-data">Data zapłaty</label>
@@ -168,7 +168,7 @@
   <div id="zadanie-zaplata" aria-live="polite"></div>
   <form method="post" action="/kontrahenci/zaplata-bez-rachunku/cofnij" hx-post="/kontrahenci/zaplata-bez-rachunku/cofnij" hx-target="#zadanie-cofnij-zaplate" class="w-wierszu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_cofnij_zaplate }}">
+    <input type="hidden" id="tok-cofnij-zaplate" name="token_operacji" value="{{ token_cofnij_zaplate }}">
     <div class="pole"><label for="cofnij-zaplata-faktura">Faktura</label>
     <select id="cofnij-zaplata-faktura" name="faktura_zakupu_id">{% for f in do_zaplaty %}<option value="{{ f.id }}">{{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto_opis }}</option>{% endfor %}</select></div>
     <div class="pole"><label for="cofnij-zaplata-powod">Powód cofnięcia (zostaje w dzienniku)</label>

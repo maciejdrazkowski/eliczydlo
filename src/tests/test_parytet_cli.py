@@ -190,10 +190,19 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "stan PIT-11 za rok na osobę (tabela na oknie i na stronie); tylko SELECT, bez zapisu. "
         "Wystawienie PIT-11 w CLI (`place pit11`) pokazuje ten sam stan, gdy odmawia partii."
     ),
+    ("eliczydlo.uslugi.faktury", "sprawdz_zaliczki_przed_numerem"): (
+        "odmowy ZAL i ROZ z formularza przed kolejką; tylko odczyt, bez numeru. Okno i strona wołają to przed "
+        "zleceniem, żeby odmowa wróciła do formularza. CLI `faktury zaliczka` i `faktury rozliczenie` dostają te same "
+        "odmowy w `wystaw`, przed rezerwacją numeru (`sprawdz_zaliczki_do_rozliczenia`, `sprawdz_tozsamosc_zaliczek`)"
+    ),
     ("eliczydlo.uslugi.faktury", "zaliczki_do_rozliczenia"): (
         "odczyt zaliczek do ROZ (SELECT i odtworzenie, bez zapisu); wołane przez "
         "`wystaw_zaliczke_lub_rozliczenie`, które CLI woła z `zaliczki_ids`; "
         "`faktury rozliczenie` podaje numery, adapter rozwiązuje je sam"
+    ),
+    ("eliczydlo.uslugi.ksiegi_dokumenty", "wymagaj_terminu_roz"): (
+        "odmowa ROZ bez terminu przed kolejką na stronie (bez bazy i bez zapisu); CLI wystawia od razu przez "
+        "`wystaw_zaliczke_lub_rozliczenie`, którego usługa woła tę samą funkcję"
     ),
     ("eliczydlo.core.kwoty", "formatuj_procent"): _POMOCNIK,
     ("eliczydlo.uslugi.zwolnienie_vat", "korekty_kwartalu"): (
@@ -386,9 +395,9 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "zdanie art. 99 ust. 3a pkt 1 dla ekranu VAT i JPK (okno i strona); "
         "CLI wypisuje je przez `wynik.ostrzezenie` przy `jpk v7k`"
     ),
-    ("eliczydlo.uslugi.kontrahenci", "faktury_wymagajace_sprawdzenia"): (
-        "lista faktur zakupu powyżej progu bez pozytywnego sprawdzenia rachunku, tabela na stronie "
-        "kontrahentów; tylko odczyt. Sprawdzenie jednego rachunku CLI robi przez `kontrahenci sprawdz-rachunek`"
+    ("eliczydlo.uslugi.kontrahenci", "faktury_do_sprawdzenia_rachunku"): (
+        "lista faktur zakupu powyżej progu, z której strona bierze fakturę przy zleceniu sprawdzenia "
+        "rachunku; tylko odczyt. Sprawdzenie jednego rachunku CLI robi przez `kontrahenci sprawdz-rachunek`"
     ),
     ("eliczydlo.uslugi.ksiegi", "historia_polityki"): (
         "historia wersji polityki rachunkowości na ekranie Polityka rachunkowości (okno i strona); "
@@ -664,6 +673,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "przygotuj_plany_cykliczne"),
         (_MODUL_ADAPTERA, "pobierz_zalegle_terminy"),
         (_MODUL_ADAPTERA, "otwarte_call_off"),
+        (_MODUL_ADAPTERA, "zdarzenia_call_off"),
         (_MODUL_ADAPTERA, "otwarte_wylaczenia"),
         (_MODUL_ADAPTERA, "anuluj_przemieszczenie"),
         (_MODUL_ADAPTERA, "anuluj_call_off"),
@@ -699,6 +709,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zapisz_zestawienie_obrotow_csv"),
         (_MODUL_ADAPTERA, "zapisz_ksiege_glowna_csv"),
         (_MODUL_ADAPTERA, "zamknij_probe_jpk"),
+        (_MODUL_ADAPTERA, "dopytaj_status_jpk"),
         (_MODUL_ADAPTERA, "ustaw_nadwyzke_otwarcia_jpk"),
         (_MODUL_ADAPTERA, "zamknij_okres"),
         # `zdarzenia lista`: CLI czyta daty z id wpisu przez ten adapter, a on woła `odczytaj_z_id`.
@@ -756,6 +767,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "popraw_kurs_waluty_sme"),
         (_MODUL_ADAPTERA, "wydruk_informacji_sme"),
         (_MODUL_ADAPTERA, "zapisz_zlozenie_informacji_sme"),
+        # `bank dzien-zlecenia` woła adapter wprost; adapter od razu woła `uslugi.bank.ustaw_dzien_zlecenia`.
+        (_MODUL_ADAPTERA, "ustaw_dzien_zlecenia"),
     }
 )
 

@@ -1022,6 +1022,31 @@ def sprawdz_przed_numerem(
     )
 
 
+def sprawdz_zaliczki_przed_numerem(
+    conn: sqlite3.Connection,
+    seria: Seria,
+    zaliczki_ids: tuple[int, ...],
+    *,
+    nabywca_nip: str,
+    probe: DaneFaktury,
+    rok: int,
+) -> None:
+    """Odmowy zaliczek, które `wystaw` zgłasza PRZED rezerwacją numeru (art. 106f ust. 3): zaliczka innego nabywcy,
+    już rozliczona, w innym stanie albo w innej walucie, oraz data wystawienia w innym roku niż rok serii.
+    Tylko odczyt, bez zapisu i bez numeru. `probe` to treść
+    zbudowana z numerem o właściwym kształcie, tak jak w `wystaw`; tożsamość nabywcy ROZ czyta z niej, a nie z formularza."""
+    faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids, nabywca_nip=nabywca_nip)
+    if seria == "ROZ":
+        faktury_wystaw.sprawdz_tozsamosc_zaliczek(
+            conn,
+            zaliczki_ids,
+            rodzaj_id=probe.nabywca.rodzaj_id,
+            kod_kraju=probe.nabywca.kod_kraju,
+            waluta=probe.waluta,
+        )
+    faktury_wystaw.sprawdz_rok_serii(probe, rok)
+
+
 def zaliczka_z_napisow(kwota_zaplaty: str, stawka: str, data_otrzymania: str) -> DaneZaliczki:
     """Kwota zapłaty, stawka i data otrzymania z NAPISÓW formularza (okno, strona, kolejka) na
     `DaneZaliczki`. Kwota przez `core.kwoty.parsuj_kwote`: odmowa przy złym formacie, bez wartości
@@ -2146,7 +2171,7 @@ def _wiersz_zaliczki_do_wykonania(conn: sqlite3.Connection, zaliczka_id: int) ->
     """Odmowy dotyczące jednej zaliczki przed wykonaniem: ZAL, wysłana, nierozliczona fakturą ROZ, nieujęta w KPiR
     i bez nierozstrzygniętej wysyłki korekty albo rozliczenia. Wynik nieznany to możliwy drugi przychód tego samego
     netto, więc taka wysyłka blokuje wykonanie tak samo jak przy korekcie zaliczki."""
-    wiersz = conn.execute(
+    wiersz: sqlite3.Row | None = conn.execute(
         "SELECT id, numer, seria, status, nr_ksef, nabywca_nip, nabywca_nazwa, nabywca_kod_kraju, "
         "potwierdzono_9a FROM faktura_sprzedazy WHERE id = ?",
         (zaliczka_id,),

@@ -8,7 +8,7 @@ WYŁĄCZNIE przełożenie argumentów na wywołanie funkcji domenowej — zero
 logiki, zero decyzji, żeby kolejka wątku roboczego mogła wołać wszystko
 jednym, jednolitym protokołem.
 
-CZTERNAŚCIE wyjątków, nazwanych i policzonych.
+SZESNAŚCIE wyjątków, nazwanych i policzonych.
 
 1. `pobierz_faktury_sprzedazy` — dwie funkcje liczące braki faktury.
 2. `dokoncz_ksiegowanie` — wpis KPiR albo dekret z rozrachunkiem.
@@ -35,10 +35,15 @@ CZTERNAŚCIE wyjątków, nazwanych i policzonych.
    jako argument, bo ta warstwa nie widzi `cfg`; adapter tylko przekazuje predykat, nie wybiera kompozycji.
 12. `zapisz_zmiane_interpretacji` — od daty zmiany liczy się ochrona z art. 14k-14m Ordynacji. Tor idzie
    do `uslugi.ordynacja` jako `ksiegi_handlowe`; adapter tylko przekazuje predykat, nie wybiera kompozycji.
-13. `pobierz_plan_odpisow` — plan odpisów: spółka dostaje raty bilansowe z `uslugi.ksiegi`, KPiR plan
-   z podatkowej stawki. Tor wybiera `prowadzi_ksiegi_handlowe`, bo to dwa różne obliczenia.
-14. `stornuj_odpis` — storno odpisu KPiR za miesiąc; spółka dostaje odmowę z drogą przez storno
-   dekretu. Tor wybiera `prowadzi_ksiegi_handlowe`, bo księga handlowa nie ma wpisu KPiR.
+13. `sprawdz_zaliczke_z_formularza` — odmowy ZAL i ROZ przed kolejką: termin ROZ wymaga tylko spółka
+    (rozrachunek z odbiorcą), więc to sprawdzenie pyta o tor tak samo, jak wystawienie w punkcie 8.
+14. `_odmow_9a_w_spolce` — potwierdzenie art. 9a z formularza: spółka (księgi handlowe, CIT) dostaje odmowę,
+    JDG przechodzi. Woła ją `wystaw_zaliczke_lub_rozliczenie` (punkt 8) i `sprawdz_zaliczke_z_formularza` (punkt 13),
+    więc pytanie o tor idzie tym samym predykatem `prowadzi_ksiegi_handlowe`.
+15. `pobierz_plan_odpisow` — plan odpisów: spółka dostaje raty bilansowe z `uslugi.ksiegi`, KPiR plan
+    z podatkowej stawki. Tor wybiera `prowadzi_ksiegi_handlowe`, bo to dwa różne obliczenia.
+16. `stornuj_odpis` — storno odpisu KPiR za miesiąc; spółka dostaje odmowę z drogą przez storno
+    dekretu. Tor wybiera `prowadzi_ksiegi_handlowe`, bo księga handlowa nie ma wpisu KPiR.
 
 Każdy z nich wybiera kompozycję toru księgowego po `cfg`, bo tor KPiR i
 tor ksiąg rachunkowych mają dla tych czynności DWIE różne kompozycje w
@@ -46,7 +51,7 @@ warstwie usług, a żadna z nich nie ma prawa zawołać drugiej —
 uzasadnienie w docstringach tamtych funkcji. Wybór jest tam, gdzie w
 wierszu poleceń: w powłoce, nie w module domenowym. Pytanie o tor idzie
 w KAŻDYM z nich przez `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe`
-— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi czternastoma
+— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi szesnastoma
 miejscami zasada „zero decyzji" obowiązuje bez wyjątku, a zupełności tej
 listy pilnuje `test_architektura.py`.
 
@@ -97,6 +102,7 @@ if TYPE_CHECKING:
     from eliczydlo.uslugi.podatki import DaneEwidencjiWplat
     from eliczydlo.podatki.maly_podatnik import KursMalego
     from eliczydlo.podatki.zaliczki_sposob import PodstawaUproszczona
+    from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy
 
 from eliczydlo.bank import reguly as bank_reguly
 from eliczydlo.bank import salda as bank_salda
@@ -975,13 +981,22 @@ def _data_terminu(napis: str) -> date | None:
         raise BladFormularzaFakturyError("termin", "termin płatności ma postać RRRR-MM-DD.") from blad
 
 
+#: Forma zapłaty zaliczki w księgach spółki i konto, na które wpływa wpłata (plan wzorcowy). Brak formy to
+#: odmowa: program nie zgaduje, czy pieniądze weszły na rachunek, do kasy, czy na rachunek VAT (MPP).
+FORMY_ZAPLATY_ZALICZKI: dict[str, str] = {"rachunek": "130", "kasa": "100"}
+#: Forma MPP nie ma jednego konta: VAT zaliczki idzie na rachunek VAT (131), reszta na bieżący (130), więc
+#: wybiera osobny schemat wpłaty `zaliczka_wplata_mpp`, a nie podstawienie konta.
+FORMA_ZAPLATY_MPP = "mpp"
+
+
 def _sprawdz_zestaw_zaliczkowy(
     rodzaj: str,
     termin: date | None,
     zaliczka: DaneZaliczkiFaktury | None,
     zaliczki_ids: tuple[int, ...],
 ) -> None:
-    """Zestaw ZAL albo ROZ sprawdza zapis i podgląd tym samym kodem, więc zły zestaw odmawia w obu miejscach tak samo."""
+    """Zestaw ZAL albo ROZ sprawdzają zapis, podgląd i sprawdzenie przed kolejką tym samym kodem, więc zły zestaw
+    odmawia wszędzie tak samo."""
     if rodzaj == "ZAL" and termin is not None:
         raise FakturyError(
             "Faktura ZAL nie ma terminu płatności: zapłata zaliczki jest już otrzymana.",
@@ -999,6 +1014,17 @@ def _sprawdz_zestaw_zaliczkowy(
                 "Faktura ROZ wymaga listy zaliczek do rozliczenia i nie przyjmuje kwoty zaliczki.",
                 kod="faktury.rozliczenie_zly_zestaw",
             )
+
+
+def _odmow_9a_w_spolce(cfg: Konfiguracja, potwierdzono_9a: bool) -> None:
+    """Art. 9a nie dotyczy ksiąg rachunkowych: potwierdzenie z formularza odmawia przed numerem, tak samo
+    w oknie, na stronie i w CLI."""
+    if potwierdzono_9a and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        raise FakturyError(
+            "Potwierdzenie art. 9a nie dotyczy ksiąg rachunkowych: art. 9a ust. 3 ustawy o PIT chroni "
+            "prawo do podatku liniowego osoby fizycznej, a ten podmiot płaci CIT.",
+            kod="faktury.potwierdzenie_9a_nie_dotyczy",
+        )
 
 
 def _dolacz_zaliczke_lub_rozliczenie(
@@ -1043,6 +1069,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     zastepuje_fakture_id: int | None = None,
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
+    forma_zaplaty: str | None = None,
     potwierdzono_9a: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
@@ -1056,16 +1083,27 @@ def wystaw_zaliczke_lub_rozliczenie(
     od zaliczki, rozliczenie w ROZ). ZAL niesie kwotę zapłaty (`zaliczka`), ROZ listę
     zaliczek (`zaliczki_ids`); dla ROZ w spółce `termin` płatności jest wymagany przed
     numerem. Żadnego z pól nie wolno podać w złym zestawie."""
+    # Forma zapłaty wybiera konto wpłaty w księgach spółki PRZED numerem (reguła 8). Pusty napis to brak formy.
+    # KPiR nie ma kont wpłat, a ROZ nie wpłaca zaliczki, więc pole dotyczy tylko ZAL w spółce i tam bywa wymagane.
+    forma = (forma_zaplaty or "").strip() or None
+    konta: dict[str, str] | None = None
+    schemat_wplaty = "zaliczka_wplata"
+    if rodzaj == "ZAL" and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        if forma is None or (forma not in FORMY_ZAPLATY_ZALICZKI and forma != FORMA_ZAPLATY_MPP):
+            raise FakturyError(
+                "Wpłata zaliczki w księgach spółki wymaga formy zapłaty, na którą wpłynęły pieniądze: "
+                "rachunek (130), kasa (100) albo mpp (VAT na 131, reszta na 130). Program nie zgaduje konta.",
+                kod="faktury.forma_zaplaty_brak",
+            )
+        if forma == FORMA_ZAPLATY_MPP:
+            schemat_wplaty = "zaliczka_wplata_mpp"
+        else:
+            konta = {"srodki_pieniezne": FORMY_ZAPLATY_ZALICZKI[forma]}
     _sprawdz_zestaw_zaliczkowy(rodzaj, termin, zaliczka, zaliczki_ids)
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
+    _odmow_9a_w_spolce(cfg, potwierdzono_9a)
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        if potwierdzono_9a:
-            raise FakturyError(
-                "Potwierdzenie art. 9a nie dotyczy ksiąg rachunkowych: art. 9a ust. 3 ustawy o PIT chroni "
-                "prawo do podatku liniowego osoby fizycznej, a ten podmiot płaci CIT.",
-                kod="faktury.potwierdzenie_9a_nie_dotyczy",
-            )
         return uslugi_ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
             cfg,
             conn,
@@ -1081,6 +1119,8 @@ def wystaw_zaliczke_lub_rozliczenie(
             seria=rodzaj,
             zaliczki_ids=zaliczki_ids,
             zastepuje_fakture_id=zastepuje_fakture_id,
+            konta=konta,
+            schemat_wplaty=schemat_wplaty,
             offline_przypadek=offline_przypadek,
             http=http,
         )
@@ -1183,32 +1223,35 @@ def _zaliczka_lub_zaliczki_z_formularza(
     return pola, None, tuple(ids)
 
 
-def wystaw_zaliczke_z_formularza(
+@dataclass(frozen=True)
+class _ZaliczkaPrzygotowana:
+    """Dane ZAL albo ROZ po odmowach z napisów formularza: to, co wystawienie bierze przed rezerwacją numeru."""
+
+    rodzaj: Literal["ZAL", "ROZ"]
+    zbuduj_dane: Callable[[str], DaneFaktury]
+    zaliczka: DaneZaliczkiFaktury | None
+    zaliczki_ids: tuple[int, ...]
+    termin: date | None
+    gtu: frozenset[str]
+
+
+def _przygotuj_zaliczke_z_formularza(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
-    kontekst: Kontekst,
     rodzaj: str,
-    rok: int,
     nabywca_nip: str,
-    srodowisko: str,
     pola: dict[str, Any],
     pozycje: list[dict[str, Any]],
-    kwota_zaplaty: str | None = None,
-    stawka: str | None = None,
-    data_otrzymania: str | None = None,
-    zaliczki: str = "",
-    termin: str = "",
-    gtu: str = "",
-    tp: bool = False,
-    potwierdzono_9a: bool = False,
-    tryb: TrybWystawienia = "online",
-    http: httpx.Client | None = None,
-) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
-    """ZAL albo ROZ z NAPISÓW formularza: droga strony i kolejki (`faktura_zaliczkowa`), tak jak
-    `wystaw_fakture_z_formularza` dla FV. Napisy zamienia na typy domenowe PRZED rezerwacją numeru;
-    zły format kwoty, daty albo numeru zaliczki to odmowa, nie wartość domyślna (reguła 5).
-    Data sprzedaży zaliczki (P_6) to data otrzymania zapłaty, a pusta data sprzedaży ROZ to data wystawienia."""
+    kwota_zaplaty: str | None,
+    stawka: str | None,
+    data_otrzymania: str | None,
+    zaliczki: str,
+    termin: str,
+    gtu: str,
+) -> _ZaliczkaPrzygotowana:
+    """Napisy formularza ZAL i ROZ na typy domenowe. Każda odmowa danych pada tutaj, PRZED rezerwacją numeru,
+    i ta funkcja niczego nie zapisuje ani nie idzie w sieć. Wystawienie i sprawdzenie przed kolejką wołają ją obie."""
     if rodzaj not in ("ZAL", "ROZ"):
         raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
     sprawdz_zaliczke_wobec_art19a(rodzaj, _wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)))
@@ -1230,20 +1273,131 @@ def wystaw_zaliczke_z_formularza(
     zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin_dane
     )
-    return wystaw_zaliczke_lub_rozliczenie(
-        cfg,
-        conn,
-        zbuduj_dane,
-        kontekst=kontekst,
+    return _ZaliczkaPrzygotowana(
         rodzaj=rodzaj_zawezony,
-        rok=rok,
-        nabywca_nip=nabywca_nip,
-        srodowisko=srodowisko,
+        zbuduj_dane=zbuduj_dane,
         zaliczka=zaliczka,
         zaliczki_ids=zaliczki_ids,
         termin=termin_dane,
         gtu=kody_gtu,
+    )
+
+
+def sprawdz_zaliczke_z_formularza(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    rodzaj: str,
+    nabywca_nip: str,
+    srodowisko: str,
+    pola: dict[str, Any],
+    pozycje: list[dict[str, Any]],
+    kwota_zaplaty: str | None = None,
+    stawka: str | None = None,
+    data_otrzymania: str | None = None,
+    zaliczki: str = "",
+    termin: str = "",
+    gtu: str = "",
+    potwierdzono_9a: bool = False,
+) -> None:
+    """Odmowy ZAL i ROZ przed kolejką: to, co `wystaw_zaliczke_lub_rozliczenie` sprawdza PRZED numerem, bez
+    zapisu i bez sieci (dane, art. 9a, zaliczki, termin ROZ w spółce). Strona woła to
+    przed zleceniem, więc odmowa wraca do formularza i nie zużywa tokenu operacji. Worker sprawdza te same
+    warunki ponownie przed numerem."""
+    przygotowana = _przygotuj_zaliczke_z_formularza(
+        cfg,
+        conn,
+        rodzaj=rodzaj,
+        nabywca_nip=nabywca_nip,
+        pola=pola,
+        pozycje=pozycje,
+        kwota_zaplaty=kwota_zaplaty,
+        stawka=stawka,
+        data_otrzymania=data_otrzymania,
+        zaliczki=zaliczki,
+        termin=termin,
+        gtu=gtu,
+    )
+    _sprawdz_zestaw_zaliczkowy(
+        przygotowana.rodzaj, przygotowana.termin, przygotowana.zaliczka, przygotowana.zaliczki_ids
+    )
+    zbuduj = _dolacz_zaliczke_lub_rozliczenie(
+        conn, przygotowana.rodzaj, przygotowana.zaliczka, przygotowana.zaliczki_ids, przygotowana.zbuduj_dane
+    )
+    # Odmowy danych (stawka wobec pozycji, załącznik 15, zaliczki ponad zamówienie) padają w `zbuduj`, a ten sam
+    # numer kształtu co `wystaw` daje treść, na której sprawdza się zaliczki i tożsamość nabywcy.
+    probe = zbuduj(f"{przygotowana.rodzaj}/{rok}/0")
+    _odmow_9a_w_spolce(cfg, potwierdzono_9a)
+    stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
+    if przygotowana.rodzaj == "ROZ" and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        uslugi_ksiegi_dokumenty.wymagaj_terminu_roz(przygotowana.rodzaj, przygotowana.termin)
+    uslugi_faktury.sprawdz_zaliczki_przed_numerem(
+        conn,
+        przygotowana.rodzaj,
+        przygotowana.zaliczki_ids,
+        nabywca_nip=nabywca_nip,
+        probe=probe,
+        rok=rok,
+    )
+
+
+def wystaw_zaliczke_z_formularza(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    rok: int,
+    nabywca_nip: str,
+    srodowisko: str,
+    pola: dict[str, Any],
+    pozycje: list[dict[str, Any]],
+    kwota_zaplaty: str | None = None,
+    stawka: str | None = None,
+    data_otrzymania: str | None = None,
+    zaliczki: str = "",
+    termin: str = "",
+    gtu: str = "",
+    tp: bool = False,
+    forma_zaplaty: str | None = None,
+    potwierdzono_9a: bool = False,
+    tryb: TrybWystawienia = "online",
+    http: httpx.Client | None = None,
+) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
+    """ZAL albo ROZ z NAPISÓW formularza: droga strony i kolejki (`faktura_zaliczkowa`), tak jak
+    `wystaw_fakture_z_formularza` dla FV. Napisy zamienia na typy domenowe PRZED rezerwacją numeru;
+    zły format kwoty, daty albo numeru zaliczki to odmowa, nie wartość domyślna (reguła 5).
+    Data sprzedaży zaliczki (P_6) to data otrzymania zapłaty, a pusta data sprzedaży ROZ to data wystawienia."""
+    przygotowana = _przygotuj_zaliczke_z_formularza(
+        cfg,
+        conn,
+        rodzaj=rodzaj,
+        nabywca_nip=nabywca_nip,
+        pola=pola,
+        pozycje=pozycje,
+        kwota_zaplaty=kwota_zaplaty,
+        stawka=stawka,
+        data_otrzymania=data_otrzymania,
+        zaliczki=zaliczki,
+        termin=termin,
+        gtu=gtu,
+    )
+    return wystaw_zaliczke_lub_rozliczenie(
+        cfg,
+        conn,
+        przygotowana.zbuduj_dane,
+        kontekst=kontekst,
+        rodzaj=przygotowana.rodzaj,
+        rok=rok,
+        nabywca_nip=nabywca_nip,
+        srodowisko=srodowisko,
+        zaliczka=przygotowana.zaliczka,
+        zaliczki_ids=przygotowana.zaliczki_ids,
+        termin=przygotowana.termin,
+        gtu=przygotowana.gtu,
         tp=tp,
+        forma_zaplaty=forma_zaplaty,
         potwierdzono_9a=potwierdzono_9a,
         tryb=tryb,
         http=http,
@@ -2609,9 +2763,10 @@ def zapisz_raport_kasy(
     potwierdz_druga_kase: bool = False,
 ) -> uslugi_rejestr_vat.WynikRaportuKasy:
     """Raport dobowy z kasy (RO): ta sama funkcja co `rejestr-vat raport-kasy`, okno i strona.
-    `cfg` stoi pierwszy jak przy pozostałych zleceniach okna; usluga go nie potrzebuje.
-    Pola przychodzą jako napisy z formularza (pusty wybór to brak odpowiedzi)."""
+    `cfg` stoi pierwszy jak przy pozostałych zleceniach okna; usluga go potrzebuje, bo od rodzaju ksiąg
+    zależy, czy miesiąc jest zamknięty. Pola przychodzą jako napisy z formularza (pusty wybór to brak odpowiedzi)."""
     return uslugi_rejestr_vat.zapisz_raport_kasy(
+        cfg,
         conn,
         kontekst=kontekst,
         data_raportu=data_raportu,
@@ -2625,7 +2780,7 @@ def usun_raport_kasy(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str
 ) -> str:
     """Usunięcie błędnego raportu kasy (RO): ta sama funkcja co `rejestr-vat raport-kasy-usun`, okno i strona.
-    Zwraca numer usuniętego raportu."""
+    Zwraca komunikat z numerem usuniętego raportu (i zdaniem o korekcie, gdy JPK za miesiąc jest złożony)."""
     return uslugi_rejestr_vat.usun_raport_kasy(cfg, conn, kontekst=kontekst, dowod=dowod)
 
 
@@ -3026,6 +3181,7 @@ def przyjmij_srodek_trwaly(
     uprawnienie_jednorazowe: bool = False,
     rodzaj_stawki: str | None = None,
     potwierdzam_niemieszkalny: bool = False,
+    potwierdzam_placowke: bool = False,
     rodzaj_skladnika: str | None = None,
     rodzaj_wnip: str | None = None,
 ) -> int:
@@ -3045,6 +3201,7 @@ def przyjmij_srodek_trwaly(
         uprawnienie_jednorazowe=uprawnienie_jednorazowe,
         rodzaj_stawki=rodzaj_stawki,
         potwierdzam_niemieszkalny=potwierdzam_niemieszkalny,
+        potwierdzam_placowke=potwierdzam_placowke,
         rodzaj_skladnika=rodzaj_skladnika,
         rodzaj_wnip=rodzaj_wnip,
     ).srodek_trwaly_id
@@ -3267,6 +3424,7 @@ def uzupelnij_dane_jpk_st(
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
     wydatki_nabycia: Decimal | None = None,
+    potwierdzam_placowke: bool = False,
 ) -> list[Path]:
     return uslugi_kpir.uzupelnij_dane_jpk_st_i_eksportuj(
         cfg,
@@ -3279,6 +3437,7 @@ def uzupelnij_dane_jpk_st(
         sposob_nabycia=sposob_nabycia,
         dokument_przyjecia=dokument_przyjecia,
         wydatki_nabycia=wydatki_nabycia,
+        potwierdzam_placowke=potwierdzam_placowke,
     )
 
 
@@ -4273,7 +4432,9 @@ def pobierz_historie_ubezpieczenia(
 def pobierz_dane_pit36l_roczny(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> DaneRoczneP36L:
-    return pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    return pit36l_roczny.wylicz(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
 
 
 def zapisz_wydruk_pit36l(
@@ -4281,7 +4442,9 @@ def zapisz_wydruk_pit36l(
 ) -> Path:
     """Ten sam wydruk i to samo miejsce co `eliczydlo.__main__
     ._polecenie_podatki_pit36l` (CLI `podatki pit36l --rok`)."""
-    dane = pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    dane = pit36l_roczny.wylicz(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
     tresc = pit36l_roczny.formatuj_wydruk(dane)
     katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"
     katalog.mkdir(parents=True, exist_ok=True)
@@ -4699,12 +4862,32 @@ def zamknij_probe_jpk(
     okres: str,
     srodowisko: str,
     numer_referencyjny: str,
+    rodzaj: str | None = None,
 ) -> int:
     """Zamknięcie nierozstrzygniętej próby wysyłki JPK za `okres`: ta sama funkcja co CLI
     `jpk zamknij-probe`, okno i strona. `numer_referencyjny` niepusty znaczy, że urząd przyjął deklarację,
     pusty, że deklaracji nie ma w urzędzie. Wolno po sprawdzeniu w e-Urzędzie Skarbowym; okno i strona pytają
     o to przed wywołaniem. Zwraca id zamkniętej próby."""
-    return uslugi_jpk.zamknij_probe(conn, okres, srodowisko, numer_referencyjny=numer_referencyjny, kontekst=kontekst)
+    return uslugi_jpk.zamknij_probe(
+        conn, okres, srodowisko, numer_referencyjny=numer_referencyjny, kontekst=kontekst, rodzaj=rodzaj
+    )
+
+
+def dopytaj_status_jpk(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    srodowisko: str,
+    client: httpx.Client | None = None,
+) -> WynikWysylkiIZapisu:
+    """Dopytanie bramki o status wysyłki JPK za `okres`, która przerwała się po otwarciu sesji:
+    ta sama funkcja co CLI `jpk dopytaj-status`, okno i strona (kolejka workera). Zapisuje wynik
+    i UPO albo zostawia próbę otwartą, gdy bramka wciąż przetwarza."""
+    return uslugi_jpk.dopytaj_status_wysylki(
+        cfg, conn, okres, kontekst=kontekst, srodowisko=srodowisko, client=client
+    )
 
 
 def otwarte_proby_wysylki_jpk(
@@ -5023,7 +5206,8 @@ def zapisz_czynnosc_cywilnoprawna(
     kontekst: Kontekst,
 ) -> uslugi_czynnosci.Czynnosc:
     """Wpis czynności cywilnoprawnej JDG (PCC) z okna, strony i CLI. Ta sama usługa co
-    `czynnosci-cywilnoprawne zapisz`; wartość w złotych jako napis, termin liczy skrzynka."""
+    `czynnosci-cywilnoprawne zapisz`; wartość w złotych jako napis, termin liczy skrzynka.
+    Dzisiejsza data idzie do usługi z `uslugi_czynnosci.dzisiaj()`, i usługa odmawia daty z przyszłości."""
     return uslugi_czynnosci.zapisz(
         cfg,
         conn,
@@ -5031,8 +5215,21 @@ def zapisz_czynnosc_cywilnoprawna(
         data=data,
         wartosc=wartosc,
         pozyczkodawca=pozyczkodawca,
+        dzisiaj=uslugi_czynnosci.dzisiaj(),
         kontekst=kontekst,
     )
+
+
+def wycofaj_czynnosc_cywilnoprawna(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    czynnosc_id: int,
+    kontekst: Kontekst,
+) -> uslugi_czynnosci.Czynnosc:
+    """Wycofanie błędnie wpisanej czynności cywilnoprawnej z okna, strony i CLI: ta sama usługa co
+    `czynnosci-cywilnoprawne wycofaj`. Zwraca usuniętą czynność."""
+    return uslugi_czynnosci.wycofaj(cfg, conn, czynnosc_id=czynnosc_id, kontekst=kontekst)
 
 
 def stan_czynnosci_cywilnoprawnych(
@@ -5790,6 +5987,23 @@ def ustaw_dzien_zlecenia(
     return uslugi_bank.ustaw_dzien_zlecenia(cfg, conn, pozycja_id, data_zlecenia=data_zlecenia, kontekst=kontekst)
 
 
+def wiersze_roznic_do_poprawy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[WierszDoPoprawy, ...]:
+    """Czytane przez okno, stronę i `bank roznica-kursowa lista`: ta sama lista wierszy. Wątek bazy
+    przekazuje `kontekst` każdemu poleceniu, więc sygnatura go przyjmuje; `cfg` i `kontekst` są tu nieużywane."""
+    del cfg, kontekst
+    return uslugi_bank.wiersze_roznic_do_poprawy(conn)
+
+
+def popraw_kwote_roznicy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, roznica_id: int, *, kwota_waluty: str, kontekst: Kontekst
+) -> uslugi_bank.WynikPoprawyRoznicy:
+    """Poprawia kwotę w walucie faktury wiersza różnicy kursowej: CLI `bank roznica-kursowa popraw`,
+    okno i strona wołają tę samą usługę `uslugi.bank.popraw_kwote_roznicy`."""
+    return uslugi_bank.popraw_kwote_roznicy(cfg, conn, roznica_id, parsuj_kwote(kwota_waluty), kontekst=kontekst)
+
+
 def oznacz_bez_dopasowania(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
 ) -> None:
@@ -6204,38 +6418,50 @@ def zapisz_status_osoby(
     )
 
 
+def dane_zgloszenia_osoby_stan(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel_tekst: str,
+) -> dict[str, str]:
+    """Zapisane dane do zgłoszenia osoby jako teksty do formularza: okno i strona wczytują je przed zmianą."""
+    return uslugi_place.dane_zgloszenia_osoby_stan(conn, pesel_tekst=pesel_tekst)
+
+
 def zapisz_dane_zgloszenia_osoby(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
     pesel_tekst: str,
-    nazwisko_rodowe: str,
-    obywatelstwo: str,
-    kod_zawodu: str,
-    kod_oddzialu_nfz: str,
-    zameldowanie_kod: str,
-    zameldowanie_miejscowosc: str,
-    zameldowanie_gmina: str,
-    zameldowanie_ulica: str,
-    zameldowanie_dom: str,
-    zameldowanie_lokal: str,
-    zameldowanie_telefon: str,
-    zamieszkanie_kod: str,
-    zamieszkanie_miejscowosc: str,
-    zamieszkanie_gmina: str,
-    zamieszkanie_ulica: str,
-    zamieszkanie_dom: str,
-    zamieszkanie_lokal: str,
-    zamieszkanie_telefon: str,
-    korespondencja_kod: str,
-    korespondencja_miejscowosc: str,
-    korespondencja_ulica: str,
-    korespondencja_dom: str,
-    korespondencja_lokal: str,
-    korespondencja_telefon: str,
+    nazwisko_rodowe: str | None = None,
+    obywatelstwo: str | None = None,
+    kod_zawodu: str | None = None,
+    kod_oddzialu_nfz: str | None = None,
+    zameldowanie_kod: str | None = None,
+    zameldowanie_miejscowosc: str | None = None,
+    zameldowanie_gmina: str | None = None,
+    zameldowanie_ulica: str | None = None,
+    zameldowanie_dom: str | None = None,
+    zameldowanie_lokal: str | None = None,
+    zameldowanie_telefon: str | None = None,
+    zamieszkanie_kod: str | None = None,
+    zamieszkanie_miejscowosc: str | None = None,
+    zamieszkanie_gmina: str | None = None,
+    zamieszkanie_ulica: str | None = None,
+    zamieszkanie_dom: str | None = None,
+    zamieszkanie_lokal: str | None = None,
+    zamieszkanie_telefon: str | None = None,
+    korespondencja_kod: str | None = None,
+    korespondencja_miejscowosc: str | None = None,
+    korespondencja_ulica: str | None = None,
+    korespondencja_dom: str | None = None,
+    korespondencja_lokal: str | None = None,
+    korespondencja_telefon: str | None = None,
 ) -> None:
-    """„Dane osoby do zgłoszenia”: dane do bloków ZUA i ZZA z karty osoby (blok IV, kody zawodu i NFZ, adresy)."""
+    """„Dane osoby do zgłoszenia”: dane do bloków ZUA i ZZA z karty osoby (blok IV, kody zawodu i NFZ, adresy).
+    Pominięte pole zostaje z kartoteki; formularz okna i strony podaje wszystkie pola wczytane z kartoteki."""
     uslugi_place.zapisz_dane_zgloszenia_osoby(
         cfg,
         conn,
@@ -6551,10 +6777,11 @@ def dodaj_pozycje_listy_plac(
     samochod_odplatnosc_tekst: str = "",
     autorskie_tekst: str = "",
     dni_przepracowane_tekst: str | None = None,
-) -> int:
+    potwierdz_naleznosc_ppk: bool = False,
+) -> uslugi_place.WynikPozycjiListy:
     """„Dodaj pozycję listy”: liczy kwoty usługi (bez arytmetyki w kliencie)
     i zapisuje je. Odmowy liczenia (umowa, ryczałt zlecenia, stopy, progi)
-    idą z komunikatem do wołającego."""
+    idą z komunikatem do wołającego; uwagi bez odmowy wracają w wyniku."""
     return uslugi_place.dodaj_pozycje_listy_plac(
         cfg,
         conn,
@@ -6570,6 +6797,7 @@ def dodaj_pozycje_listy_plac(
         samochod_dni_tekst=samochod_dni_tekst,
         samochod_odplatnosc_tekst=samochod_odplatnosc_tekst,
         autorskie_tekst=autorskie_tekst,
+        potwierdz_naleznosc_ppk=potwierdz_naleznosc_ppk,
     )
 
 
@@ -6820,6 +7048,14 @@ def pobierz_kandydatow_zlych_dlugow(
     return uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=date.today())
 
 
+def kwota_zlego_dlugu_tekst(k: uslugi_cit.KandydatZlegoDlugu) -> str:
+    """Kwota kandydata z etykietą dla okna, strony i CLI. Etap 'rozliczenie' pokazuje korektę odwrotną do
+    ujęcia, bo saldo po zapłacie wynosi zero i nie mówi, ile ująć. Etap 'dzien_90' pokazuje saldo niezapłacone."""
+    if k.kwota_do_ujecia is not None:
+        return f"korekta odwrotna do ujęcia {formatuj_kwote(k.kwota_do_ujecia)} zł"
+    return f"pozostało {formatuj_kwote(k.pozostalo)} zł"
+
+
 def ujmij_zly_dlug(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -6894,11 +7130,11 @@ def wydruk_listy_plac(
     return uslugi_place.wydruk_listy_plac(cfg, conn, lista_id)
 
 
-def lista_list_plac(
+def lista_list_plac_ze_stanem(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
-) -> list[uslugi_place.ListaPlac]:
-    """Czysty odczyt list płac dla okna i strony."""
-    return uslugi_place.lista_list_plac(conn)
+) -> list[tuple[uslugi_place.ListaPlac, str]]:
+    """Czysty odczyt list płac z tekstem stanu księgowania dla okna i strony; stan liczy usługa."""
+    return uslugi_place.listy_ze_stanem_ksiegowania(cfg, conn)
 
 
 def pozycje_listy_plac(
@@ -7398,10 +7634,12 @@ def zapisz_pozyczke_wspolnika(
     wspolnik: str,
     data: date,
     kwota: Decimal,
+    podatnik_vat: bool | None = None,
 ) -> uslugi_pozyczka.WynikPozyczkiWspolnika:
     """„Pożyczka między spółką a wspólnikiem”: wpis pożyczki z komunikatem PCC (zwolnienie od
-    pożyczki wspólnika, art. 9 pkt 10 lit. i, albo 0,5 % płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
-    `cfg` jak przy dywidendzie."""
+    pożyczki wspólnika, art. 9 pkt 10 lit. i; dla wspólnika zwolnienie przy podatniku VAT, art. 2 pkt 4 lit. b,
+    a w pozostałych przypadkach podatek płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
+    `podatnik_vat` wymagany przy `dla_wspolnika`. `cfg` jak przy dywidendzie."""
     return uslugi_pozyczka.zapisz_pozyczke_wspolnika(
         cfg,
         conn,
@@ -7410,6 +7648,7 @@ def zapisz_pozyczke_wspolnika(
         wspolnik=wspolnik,
         data=data,
         kwota=kwota,
+        podatnik_vat=podatnik_vat,
     )
 
 
@@ -8363,6 +8602,33 @@ def zapisz_remanent_koncowy(
     )
 
 
+def zapisz_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    miesiac: str,
+    wartosc: str,  # kwota napisem, jak w oknie i na stronie; parsuje ją tu `core.kwoty.parsuj_kwote`
+    *,
+    kontekst: Kontekst,
+) -> int:
+    """Remanent na koniec miesiąca (art. 44 ust. 2 PIT) dla okna i strony. Ta sama usługa co CLI."""
+    from eliczydlo.core.kwoty import parsuj_kwote
+
+    return uslugi_kpir.zapisz_remanent_miesieczny(
+        cfg, conn, kontekst=kontekst, miesiac=miesiac, wartosc=parsuj_kwote(wartosc)
+    )
+
+
+def wycofaj_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    miesiac: str,
+    *,
+    kontekst: Kontekst,
+) -> Decimal:
+    """Wycofanie błędnie zapisanego remanentu miesięcznego dla okna i strony. Ta sama usługa co CLI."""
+    return uslugi_kpir.wycofaj_remanent_miesieczny(cfg, conn, kontekst=kontekst, miesiac=miesiac)
+
+
 # ---: Księgowość > Remanenty -----------------------
 
 
@@ -8430,6 +8696,8 @@ class RemanentyRoku:
     blokada_koncowy: str
     #: Stan 9 — brak `cfg.sciezka("eksport")`; pusty, gdy katalog jest.
     brak_eksportu: str
+    #: Zapisane remanenty miesięczne roku jako (miesiąc, wartość tekstem), po miesiącu. Ta sama lista co CLI.
+    miesieczne: tuple[tuple[str, str], ...]
 
 
 #: Etykiety kolumny `Typ` — jedyne dwie, które dopuszcza `CHECK` migracji
@@ -8513,6 +8781,10 @@ def pobierz_remanenty_roku(
         blokada_poczatkowy=blokada_poczatkowy,
         blokada_koncowy=blokada_koncowy,
         brak_eksportu=brak_eksportu,
+        miesieczne=tuple(
+            (miesiac, formatuj_kwote(Decimal(wartosc)))
+            for miesiac, wartosc in uslugi_kpir.zapisane_remanenty_miesieczne(conn, rok)
+        ),
     )
 
 
@@ -11383,7 +11655,7 @@ def zapisz_zgloszenie_zus(
     """Plik KEDU 5.7 ze zgłoszeniem ZUA, ZZA, ZWUA albo ZPA dla okna i strony. Woła tę samą usługę co CLI
     (`uslugi.zus.zgloszenie_zus`). Zapisuje plik w `dane/eksport/`, waliduje XSD i niczego nie wysyła.
     Odmowa wychodzi wyjątkiem domenowym bez pliku. Pola, których rodzaj nie używa, przychodzą puste.
-    `wspolnik=True` zgłasza wspólnika jednoosobowej spółki z o.o. (ZUA albo ZWUA, bez `umowa_id`)."""
+    `wspolnik=True` zgłasza wspólnika jednoosobowej spółki z o.o. (ZUA, ZZA albo ZWUA, bez `umowa_id`)."""
     return uslugi_zus.zgloszenie_zus(
         cfg,
         conn,
@@ -11779,9 +12051,10 @@ def przejecie_call_off(
     call_off_id: int,
     data: str,
     wartosc: str = "",
-) -> None:
-    """Przejęcie towaru z magazynu call-off (całość albo część): ta sama funkcja co `rejestr-vat call-off przejecie`."""
-    uslugi_rejestr_vat.przejecie_call_off(
+) -> int:
+    """Przejęcie towaru z magazynu call-off (całość albo część): ta sama funkcja co `rejestr-vat call-off przejecie`.
+    Zwraca numer zdarzenia, po którym idzie anulowanie."""
+    return uslugi_rejestr_vat.przejecie_call_off(
         conn, kontekst=kontekst, call_off_id=call_off_id, data=data, wartosc=wartosc
     )
 
@@ -11794,10 +12067,10 @@ def powrot_call_off(
     call_off_id: int,
     data: str,
     wartosc: str = "",
-) -> None:
+) -> int:
     """Towar z magazynu wrócił do Polski, cały albo częściowo: ta sama funkcja co `rejestr-vat call-off powrot`
-    i strona."""
-    uslugi_rejestr_vat.powrot_call_off(
+    i strona. Zwraca numer zdarzenia, po którym idzie anulowanie."""
+    return uslugi_rejestr_vat.powrot_call_off(
         conn, kontekst=kontekst, call_off_id=call_off_id, data=data, wartosc=wartosc
     )
 
@@ -11811,11 +12084,19 @@ def ustanie_call_off(
     data: str,
     powod: str,
     wartosc: str = "",
+    nr_vat_wlasny: str = "",
 ) -> tuple[int, str]:
     """Warunki call-off ustły przed terminem dla całego albo części towaru (art. 13k): ta sama funkcja co
     `rejestr-vat call-off ustanie`."""
     return uslugi_rejestr_vat.ustanie_call_off(
-        cfg, conn, kontekst=kontekst, call_off_id=call_off_id, data=data, powod=powod, wartosc=wartosc
+        cfg,
+        conn,
+        kontekst=kontekst,
+        call_off_id=call_off_id,
+        data=data,
+        powod=powod,
+        wartosc=wartosc,
+        nr_vat_wlasny=nr_vat_wlasny,
     )
 
 
@@ -11875,6 +12156,14 @@ def otwarte_wylaczenia(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst:
     return uslugi_rejestr_vat.otwarte_wylaczenia(conn)
 
 
+def zdarzenia_call_off(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[rv_przemieszczenia.ZdarzenieCallOff, ...]:
+    """Przejęcia i powroty z wysyłek call-off z numerami do anulowania, także z wysyłek zamkniętych:
+    lista dla CLI, okna i strony."""
+    return rv_przemieszczenia.zdarzenia_call_off(conn)
+
+
 def otwarte_call_off(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[rv_przemieszczenia.WierszCallOff, ...]:
@@ -11883,11 +12172,24 @@ def otwarte_call_off(
 
 
 def rozlicz_call_off(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, na_dzien: str
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    call_off_id: int,
+    na_dzien: str,
+    nr_vat_wlasny: str = "",
 ) -> tuple[int, str]:
     """Rozliczenie wysyłki po terminie (WDT z art. 13 ust. 3 dnia następnego po terminie): ta sama
     funkcja co `rejestr-vat call-off rozlicz` i strona."""
-    return uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=kontekst, call_off_id=call_off_id, na_dzien=na_dzien)
+    return uslugi_rejestr_vat.rozlicz_call_off(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        call_off_id=call_off_id,
+        na_dzien=na_dzien,
+        nr_vat_wlasny=nr_vat_wlasny,
+    )
 
 
 def _data_oss(napis: str, pole: str) -> date:
@@ -12370,8 +12672,8 @@ def skoryguj_przychod_ryczalt(
     data_uzyskania: date,
     data_wpisu: date | None = None,
     kontekst: Kontekst,
-) -> uslugi_ryczalt.PrzychodRyczaltu:
-    """Korekta wpisu ewidencji: osobny wiersz z kwotą ujemną, wskazujący `id_wpisu`.
+) -> tuple[uslugi_ryczalt.PrzychodRyczaltu, ...]:
+    """Korekta wpisu ewidencji: wiersze z kwotą ujemną, wskazujące `id_wpisu` (przy podziale punktu 4 jeden na stawkę).
     `kwota` to dodatnia kwota korekty jako tekst z formularza; program zapisuje ją
     ze znakiem minus. Okno, strona i CLI `ryczalt przychod skoryguj` wołają tę samą usługę."""
     dzisiaj = date.today()
@@ -12487,7 +12789,7 @@ def pit28_ryczalt_roku(
     kontekst: Kontekst,
 ) -> uslugi_ryczalt.Pit28Ryczaltu:
     """Dane do PIT-28 za rok z ewidencji ryczałtu. Ta sama usługa co CLI `ryczalt pit28`."""
-    return uslugi_ryczalt.pit28_roczny(conn, rok=rok)
+    return uslugi_ryczalt.pit28_roczny(conn, rok=rok, data_zakonczenia=cfg.data_zakonczenia)
 
 
 def zeznanie_pit28_ryczalt_xml(

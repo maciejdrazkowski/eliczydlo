@@ -353,6 +353,16 @@ def przekroczenie_brutto(conn: sqlite3.Connection, typ: str, faktura_id: int, kw
     if wiersz is None or wiersz[0] != 1:
         return None
     brutto = Decimal(wiersz[1])
+    if brutto < 0:
+        # Korekta z ujemnym brutto dostaje zwrot, nie zapłatę: wpływ przy zakupie, wypływ przy sprzedaży.
+        # Zwrot mierzy się z wartością korekty, a nie z zapłatami zwykłej faktury (tam zwrot ma przeciwny znak).
+        zwrocone = _zwroty_korekty(conn, typ, faktura_id)
+        if zwrocone + abs(kwota) <= -brutto:
+            return None
+        return (
+            f"Korekta {wiersz[2]}: wartość {-brutto} zł, zwrócone już {zwrocone} zł. Zwrot {abs(kwota)} zł "
+            "przekroczy wartość korekty. Cofnij błędny zwrot (`podatki vat-kasowy cofnij`) albo sprawdź dopasowanie."
+        )
     if zaplacone + kwota <= brutto:
         return None
     return (
@@ -360,6 +370,28 @@ def przekroczenie_brutto(conn: sqlite3.Connection, typ: str, faktura_id: int, kw
         "brutto, a na metodzie kasowej nadpłata nie daje obowiązku podatkowego. Cofnij błędną zapłatę "
         "(`podatki vat-kasowy cofnij`) albo sprawdź dopasowanie."
     )
+
+
+def _zwroty_korekty(conn: sqlite3.Connection, typ: str, faktura_id: int) -> Decimal:
+    """Zwroty za korektę z ujemnym brutto, jako wielkość dodatnia. Z wyciągu zwrot ma kierunek przeciwny do
+    zapłaty za zwykłą fakturę: przy zakupie to wpływ (kwota dodatnia), przy sprzedaży wypływ (ujemna).
+    Ręczny zwrot to zapłata z ujemną kwotą, jak korekta w `vat_kasowy_zaplata` i `vat_kasowy_zaplata_zakup`."""
+    if typ == "sprzedaz":
+        zapytanie_wyciagu = "SELECT kwota FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ?"
+        zapytanie_reczne = "SELECT kwota_brutto FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?"
+        znak_zwrotu_z_wyciagu = Decimal("-1")
+    else:
+        zapytanie_wyciagu = "SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?"
+        zapytanie_reczne = "SELECT kwota_brutto FROM vat_kasowy_zaplata_zakup WHERE faktura_zakupu_id = ?"
+        znak_zwrotu_z_wyciagu = Decimal("1")
+    suma = Decimal("0")
+    for (kwota,) in conn.execute(zapytanie_wyciagu, (faktura_id,)).fetchall():
+        if Decimal(kwota) * znak_zwrotu_z_wyciagu > 0:
+            suma += abs(Decimal(kwota))
+    for (kwota,) in conn.execute(zapytanie_reczne, (faktura_id,)).fetchall():
+        if Decimal(kwota) < 0:
+            suma += -Decimal(kwota)
+    return suma
 
 
 def reczna_ta_sama_wplata(
@@ -513,7 +545,8 @@ def _zmniejszenie_w_okresie(
                     f"Korekta zakupu {korekta['dowod_zakupu']} (faktura zakupu id={korekta['faktura_zakupu_id']}) "
                     f"koryguje {len(pierwotne)} faktury, a zapłacono tylko część należności z nich ({miesiac}). XML nie "
                     "dzieli kwoty korekty między faktury, więc program nie wie, ile odliczonego VAT korekta zmniejsza. "
-                    f"Odliczenie z tej korekty za {okres} rozlicz ręcznie.",
+                    f"Program nie ma sposobu, by wpisać podział kwoty korekty, więc nie liczy jej odliczenia za {okres} "
+                    "i JPK za ten okres nie powstaje.",
                     kod="podatki.vat_kasowy_korekta_zbiorcza_niezaplacona",
                 )
     return przed, zmniejszenie(okres)

@@ -123,7 +123,7 @@ def test_dzielo_bez_tytulu_przechodzi_zatwierdzenie_i_nie_trafia_do_dra(jdg, rej
     lista = _lista(cfg, conn)
     pozycja = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
-    )
+    ).id
     _zatwierdz(cfg, conn, lista)
 
     assert uslugi_place.odczytaj_liste_plac(conn, lista).status == "zatwierdzona"

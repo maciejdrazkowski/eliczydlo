@@ -76,10 +76,13 @@ def test_nieznajomosc_przepisow_wchodzi_do_skrotu_a_nie_tylko_na_jego_poczatek()
     Gdyby braki tylko doklejały napis, dwa dni różniące się WYŁĄCZNIE
     tym, których przepisów nie znamy, dostawałyby ten sam skrót — a to
     znaczy inne wyliczenie pod tą samą pieczęcią."""
+    # Treść jak w `_stempel` dla zakresu miesięcznego, bez dopisku o nieznanych przepisach. Wtedy jedyną
+    # różnicą między stemplem a golym skrótem jest ten dopisek i tylko on ma ją robić.
     goly_skrot = sha256(
         "|".join(
             f"{r.klucz}={r.wartosc}@{r.obowiazuje_od.isoformat()}"
             for r in rejestr_regul.obowiazujace(DZIEN_ZA_HORYZONTEM)
+            if r.zakres == rejestr_regul.ZAKRES_MIESIECZNY
         ).encode("utf-8")
     ).hexdigest()[:16]
 

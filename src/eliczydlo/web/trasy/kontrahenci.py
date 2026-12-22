@@ -205,19 +205,43 @@ def _blad_zlecenia(request: Request, blad: KolejkaError) -> Response:
 
 
 @router.post("/kontrahenci/sprawdz-nip")
-def sprawdz_nip(request: Request, token_operacji: str = Form(""), nip: str = Form("")) -> Response:
+def sprawdz_nip(
+    request: Request,
+    token_operacji: str = Form(""),
+    nip: str = Form(""),
+    data_sprzedazy: str = Form(""),
+) -> Response:
+    """Sprawdza NIP na dzień sprzedaży z kreatora faktury (art. 21 ust. 1 ustawy o VAT) albo, bez daty, na dziś
+    jak lista kontrahentów. Wykaz nie podaje stanu na dzień przyszły, więc dla takiej daty nic nie zleca."""
     token = sprawdz_token(token_operacji)
     nip = nip.strip()
     if not nip:
         return fragment_zadania(request, None, blad="Podaj NIP przed sprawdzeniem.", status=400)
     with otworz(request, EKRAN) as kon:
+        dzis = kon.teraz.date()
+        na_dzien = dzis
+        if data_sprzedazy.strip():
+            try:
+                na_dzien = date.fromisoformat(data_sprzedazy.strip())
+            except ValueError:
+                return fragment_zadania(request, None, blad="Data sprzedaży ma format RRRR-MM-DD.", status=400)
+            if na_dzien > dzis:
+                return fragment_zadania(
+                    request,
+                    None,
+                    blad=(
+                        f"Data sprzedaży {na_dzien.isoformat()} jest w przyszłości: wykaz nie podaje stanu na ten dzień, "
+                        "więc NIP sprawdź w dniu dostawy."
+                    ),
+                    status=400,
+                )
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
                 token,
                 "kontrahent_sprawdz",
-                {"nip": nip, "na_dzien": kon.teraz.date().isoformat()},
-                kontekst=kon.kontekst(f"strona: sprawdzenie kontrahenta {nip} na białej liście"),
+                {"nip": nip, "na_dzien": na_dzien.isoformat()},
+                kontekst=kon.kontekst(f"strona: sprawdzenie kontrahenta {nip} na białej liście na {na_dzien.isoformat()}"),
             )
         except KolejkaError as blad:
             return _blad_zlecenia(request, blad)
@@ -313,7 +337,7 @@ def dodaj_kontrahenta(
             odmowa_zwalnia_token=True,
             odcisk=operacje.odcisk_formularza(nip.strip(), nazwa.strip(), adres.strip()),
         )
-    return odpowiedz_operacji(request, "Dodanie kontrahenta", wynik, stan, odswiez_sam=True)
+    return odpowiedz_operacji(request, "Dodanie kontrahenta", wynik, stan, odnow_token="tok-dodaj-kontrahenta")
 
 
 @router.post("/kontrahenci/zaw-nr")
@@ -358,7 +382,7 @@ def zapisz_zaw_nr(
             odmowa_zwalnia_token=True,
             odcisk=operacje.odcisk_formularza(str(faktura_id), rachunek, dzien),
         )
-    return odpowiedz_operacji(request, "Zawiadomienie ZAW-NR", wynik, stan, odswiez_sam=True)
+    return odpowiedz_operacji(request, "Zawiadomienie ZAW-NR", wynik, stan, odnow_token="tok-zaw-nr")
 
 
 @router.post("/kontrahenci/zaplata-bez-rachunku")
@@ -406,7 +430,7 @@ def zapisz_zaplate_bez_rachunku(
             odmowa_zwalnia_token=True,
             odcisk=operacje.odcisk_formularza(str(faktura_id), dzien, kwota_zl.strip()),
         )
-    return odpowiedz_operacji(request, "Zapłata bez rachunku", wynik, stan, odswiez_sam=True)
+    return odpowiedz_operacji(request, "Zapłata bez rachunku", wynik, stan, odnow_token="tok-zaplata-bez-rachunku")
 
 
 @router.post("/kontrahenci/zaplata-bez-rachunku/cofnij")
@@ -445,7 +469,7 @@ def cofnij_zaplate_bez_rachunku(
             odmowa_zwalnia_token=True,
             odcisk=operacje.odcisk_formularza(str(faktura_id), powod),
         )
-    return odpowiedz_operacji(request, "Cofnięcie zapłaty bez rachunku", wynik, stan, odswiez_sam=True)
+    return odpowiedz_operacji(request, "Cofnięcie zapłaty bez rachunku", wynik, stan, odnow_token="tok-cofnij-zaplate")
 
 
 @router.post("/kontrahenci/identyfikator-zbiorczy")

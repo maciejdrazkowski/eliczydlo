@@ -32,6 +32,7 @@ from eliczydlo.worker import petla
 from tests.conftest import kontekst_testowy
 from tests.web.dane_faktur import TOKEN, liczba, wiersz, wiersze, wstaw_fakture_zakupu
 from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import odnowiony_token
 
 DWA_TORY = pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
 
@@ -64,6 +65,8 @@ def test_dodaj_kontrahenta_zapisuje_wiersz_i_dziennik(klient, csrf_sesji, ustawi
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, "nip": "1112223344", "nazwa": "Ręczny", "adres": "ul. Ręczna 2"},
     )
     assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert odnowiony_token(odp.text, "tok-dodaj-kontrahenta") != TOKEN
     assert wiersz(ustawienia, "SELECT nip, nazwa, adres FROM kontrahenci_cache WHERE nip = '1112223344'") == (
         "1112223344",
         "Ręczny",
@@ -142,6 +145,31 @@ def test_sprawdz_nip_zleca_zadanie_jeden_raz_na_token(klient, csrf_sesji, ustawi
     assert [(t, r, s) for t, r, s, _ in zadania] == [(TOKEN, "kontrahent_sprawdz", "oczekuje")]
     assert json.loads(zadania[0][3]) == {"nip": "1122003046", "na_dzien": "2026-10-01"}
     assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kolejka_zlecono'") == przed + 1
+
+
+@pokrywa_mutacje("sprawdz_kontrahenta")
+@DWA_TORY
+def test_sprawdz_nip_z_kreatora_idzie_na_date_sprzedazy(klient, csrf_sesji, ustawienia, forma_prawna):
+    """E068: kreator faktury wysyła datę sprzedaży, a status nabywcy liczy się na ten dzień (art. 21 ust. 1
+    ustawy o VAT). Przed poprawką strona zawsze pytała o dziś (2026-10-01), więc wczorajszy status nie trafiał pod swój dzień."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "nip": "1122003046", "data_sprzedazy": "2026-09-30"}
+
+    odp = klient.post("/kontrahenci/sprawdz-nip", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    assert [json.loads(p) for (p,) in zadania] == [{"nip": "1122003046", "na_dzien": "2026-09-30"}]
+
+
+def test_sprawdz_nip_z_kreatora_z_data_przyszla_odmawia_bez_zadania(klient, csrf_sesji, ustawienia):
+    """E068: wykaz nie podaje stanu na dzień przyszły, więc strona nie zleca zadania i mówi, kiedy sprawdzić."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "nip": "1122003046", "data_sprzedazy": "2026-10-02"}
+
+    odp = klient.post("/kontrahenci/sprawdz-nip", data=dane)
+
+    assert odp.status_code == 400
+    assert "w przyszłości" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
 def test_sprawdz_nip_bez_nip_to_400_i_nic_w_kolejce(klient, csrf_sesji, ustawienia):
@@ -382,7 +410,7 @@ def test_formularze_sprawdzen_dostaja_nowy_token_a_zapisy_nie(klient, csrf_sesji
     """Sprawdzenia GUS, VIES i rachunku przy fakturze tylko czytają wykaz, więc ich formularz dostaje nowy token po
     każdej odpowiedzi (`data-nowy-token`, `ui.js`): drugie sprawdzenie z innymi danymi albo ponowne po awarii MF
     idzie jako nowe zadanie, a nie jako stare zadanie albo 409. Zapisy (zapłata, ZAW-NR, dodanie) takiego
-    atrybutu nie mają: nowy token po zapisie pozwoliłby zapisać to samo drugi raz."""
+    atrybutu nie mają: nowy token daje im serwer w odpowiedzi (`odnow_token`), po wykonaniu zapisu."""
     _zasiej(baza_ksiegowa)
     odp = klient.get("/kontrahenci")
     assert odp.status_code == 200, odp.text
@@ -414,6 +442,8 @@ def test_zaw_nr_z_listy_zapisuje_wiersz_a_powtorka_tym_samym_tokenem_nie_dubluje
     drugi = klient.post("/kontrahenci/zaw-nr", data=dane)
 
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert "HX-Refresh" not in pierwszy.headers
+    assert odnowiony_token(pierwszy.text, "tok-zaw-nr") != TOKEN
     assert "Zapisano złożenie ZAW-NR dla rachunku dostawcy faktury FV/ZAKUP/DUZA z dnia 2026-10-05" in pierwszy.text
     # Tokenu użyto dwa razy: drugi POST to powtórka, a nie drugi wpis w rejestrze.
     assert wiersze(ustawienia, "SELECT nip, rachunek_znormalizowany, data_zlozenia FROM zawiadomienie_zaw_nr") == [
@@ -476,6 +506,8 @@ def test_cofnij_zaplate_bez_rachunku_usuwa_wpis_i_pokazuje_kwote(
 
     assert odp.status_code == 200, odp.text
     assert "Cofnięto zapłatę bez rachunku 24600,00 zł" in odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert odnowiony_token(odp.text, "tok-cofnij-zaplate") != "tok-cofnij-zaplate-0001"
     assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 0
 
 
@@ -489,6 +521,45 @@ def test_komunikat_kosztu_na_stronie_to_tekst_adaptera(klient, csrf_sesji, baza_
     )
     assert koszt.tekst.splitlines()[0] in odp.text
     assert klient.get("/kontrahenci/komunikat-kosztu", params={"faktura_zakupu_id": "999"}).status_code == 404
+
+
+@pokrywa_mutacje("zapisz_zaplate_bez_rachunku")
+@DWA_TORY
+def test_zaplata_bez_rachunku_bez_przeladowania_daje_komunikat_i_nowy_token(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    # Komunikat kosztu jest tylko w tej odpowiedzi, więc widok się nie przeładuje. Formularz dostaje nowy token,
+    # bo bez niego kolejny zapis z innym wyborem faktury wróciłby jako powtórka.
+    _zasiej(baza_ksiegowa)
+
+    odp = klient.post(
+        "/kontrahenci/zaplata-bez-rachunku",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu_id": "7",
+            "data_zaplaty": "2026-10-05",
+            "kwota": "24600,00",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert _KOMUNIKAT_ZAPLATY in odp.text
+    assert odnowiony_token(odp.text, "tok-zaplata-bez-rachunku") != TOKEN
+
+
+def test_komunikat_kosztu_bez_przeladowania_na_stronie(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    _zasiej(baza_ksiegowa)
+
+    odp = klient.get("/kontrahenci/komunikat-kosztu", params={"faktura_zakupu_id": "7"})
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    koszt = polecenia.komunikat_kosztu_faktury(
+        ustawienia.cfg, baza_ksiegowa, 7, kontekst=kontekst_testowy("komunikat kosztu bez przeładowania")
+    )
+    assert koszt.tekst.splitlines()[0] in odp.text
 
 
 def test_zapisy_zaplaty_poza_lista_albo_z_zlym_polem_to_odmowa_bez_wiersza(klient, csrf_sesji, baza_ksiegowa, ustawienia):
@@ -590,12 +661,12 @@ def test_identyfikator_zbiorczy_z_fraza_innego_srodowiska_odmawia_bez_zadania(
 
 
 @DWA_TORY
-def test_zaplata_gotowka_po_zapisie_przeladowuje_strone_a_powtorka_innymi_danymi_nie_wraca_wyniku(
+def test_zaplata_gotowka_druga_rata_idzie_odnowionym_tokenem_a_powtorka_innymi_danymi_nie_wraca_wyniku(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     """Faktura 24 600,00 zł, dwie raty po 10 000,00 zł (razem 20 000,00 zł ≤ 24 600,00 zł). Po pierwszym zapisie
-    strona się przeładowuje (HX-Refresh), więc druga rata idzie nowym tokenem. Powtórka TYM SAMYM tokenem z inną
-    kwotą to odmowa, a nie wynik pierwszej raty, i nie tworzy drugiego wpisu."""
+    strona się nie przeładowuje, tylko formularz dostaje nowy token, którym idzie druga rata. Powtórka TYM SAMYM
+    tokenem z inną kwotą to odmowa, a nie wynik pierwszej raty, i nie tworzy drugiego wpisu."""
     _zasiej(baza_ksiegowa)
     rata = {
         "csrf": csrf_sesji,
@@ -606,7 +677,8 @@ def test_zaplata_gotowka_po_zapisie_przeladowuje_strone_a_powtorka_innymi_danymi
     }
     pierwsza = klient.post("/kontrahenci/zaplata-bez-rachunku", data=rata)
     assert pierwsza.status_code == 200, pierwsza.text
-    assert pierwsza.headers.get("HX-Refresh") == "true"
+    assert "HX-Refresh" not in pierwsza.headers
+    nowy = odnowiony_token(pierwsza.text, "tok-zaplata-bez-rachunku")
 
     zmieniona = klient.post("/kontrahenci/zaplata-bez-rachunku", data={**rata, "kwota": "5000,00"})
     assert zmieniona.status_code == 400, zmieniona.text
@@ -615,7 +687,7 @@ def test_zaplata_gotowka_po_zapisie_przeladowuje_strone_a_powtorka_innymi_danymi
 
     druga = klient.post(
         "/kontrahenci/zaplata-bez-rachunku",
-        data={**rata, "token_operacji": "tok-rata-druga-0001"},
+        data={**rata, "token_operacji": nowy},
     )
     assert druga.status_code == 200, druga.text
     assert wiersze(ustawienia, "SELECT data, kwota FROM zaplata_bez_rachunku") == [

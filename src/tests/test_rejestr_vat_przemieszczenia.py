@@ -284,10 +284,12 @@ def test_przemieszczenie_do_naprawy_nie_jest_wdt_i_ma_ewidencje(cfg_i_baza):
     assert vat_dane.zbierz(conn, "2027-05").pozycje == {}
 
 
-def test_wylaczenie_pkt_8_ponad_24_miesiace_to_odmowa(cfg_i_baza):
+def test_wylaczenie_pkt_8_ponad_24_miesiace_to_odmowa(cfg_i_baza, monkeypatch):
     """Pkt 8 zwalnia czasowe użycie najwyżej przez 24 miesiące (art. 13 ust. 4 pkt 8). Wyjazd 2.05.2027:
     powrót 2.05.2029 (dokładnie 24 miesiące) przechodzi, powrót 2.11.2029 (30 miesięcy) to odmowa bez zapisu."""
     cfg, conn = cfg_i_baza
+    # Powrót 2.11.2029 nie może być w przyszłości względem zegara, bo wtedy odmowa byłaby z tego powodu.
+    monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2030, 1, 1))
     with pytest.raises(NieprawidloweDaneError, match="24 miesiące"):
         uslugi_rejestr_vat.zapisz_przemieszczenie(
             cfg,
@@ -904,6 +906,8 @@ def test_cli_powrot_czesciowy_zostawia_wysylke_na_liscie(repo, capsys):
     assert capsys.readouterr().out == (
         "id=1 nabywca=Muster GmbH DE987654321 wartosc=15000.00 pozostalo=11000.00 "
         "termin=2028-01-10 konwersja=2028-01-11\n"
+        "zdarzenie=1 wysylka=1 powrot data=2027-08-15 wartosc=4000.00 "
+        "(anuluj: call-off anuluj-zdarzenie --id 1)\n"
     )
 
 
@@ -1357,3 +1361,103 @@ def test_cli_call_off_dodaj_bez_opisu_to_odmowa(repo, capsys):
                              "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00",
                              "--adres-magazynu", "Lagerstrasse 1, 10115 Berlin", "--ilosc", "120 sztuk"]) == 1
     assert "wymaga adresu magazynu, opisu i ilości towaru" in capsys.readouterr().out
+
+
+def test_wysylka_bez_numeru_wlasnego_przechodzi_i_zapisuje_brak(cfg_i_baza):
+    """Numer VAT UE podatnika w kraju magazynu nie jest warunkiem wysyłki (art. 13h ust. 2): pusty numer
+    zapisuje się jako brak, a nie jako odmowa."""
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn, nr_vat_wlasny="")
+    assert conn.execute("SELECT nr_vat_wlasny FROM rejestr_vat_call_off WHERE id = ?", (id_wysylki,)).fetchone() == (
+        None,
+    )
+
+
+def test_ustanie_wysylki_bez_numeru_wlasnego_wymaga_numeru_i_zapisuje_go_w_wdt(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn, nr_vat_wlasny="")
+    with pytest.raises(NieprawidloweDaneError, match="nie ma numeru VAT UE podatnika w kraju magazynu"):
+        uslugi_rejestr_vat.ustanie_call_off(
+            cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-09-01", powod="utrata",
+            wartosc="1000,00",
+        )
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
+
+    _id, dowod = uslugi_rejestr_vat.ustanie_call_off(
+        cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-09-01", powod="utrata",
+        wartosc="1000,00", nr_vat_wlasny="de 123456789",
+    )
+    assert conn.execute(
+        "SELECT nr_vat_ue, k_21 FROM rejestr_vat_przemieszczenie WHERE dowod_sprzedazy = ?", (dowod,)
+    ).fetchone() == ("DE123456789", "1000.00")
+
+
+def test_rozlicz_z_numerem_niezgodnym_z_wysylka_jest_odmowa(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)  # numer DE123456789
+    with pytest.raises(NieprawidloweDaneError, match="nie jest numerem wysyłki"):
+        uslugi_rejestr_vat.rozlicz_call_off(
+            cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11",
+            nr_vat_wlasny="DE999999999",
+        )
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
+
+
+def test_przejecie_powrot_i_ustanie_z_przyszlosci_sa_odmowa(cfg_i_baza, monkeypatch):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)
+    monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2027, 3, 15))
+    with pytest.raises(NieprawidloweDaneError, match="w przyszłości"):
+        uslugi_rejestr_vat.przejecie_call_off(
+            conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-06-01", wartosc="4000,00"
+        )
+    with pytest.raises(NieprawidloweDaneError, match="w przyszłości"):
+        uslugi_rejestr_vat.powrot_call_off(
+            conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-06-01", wartosc="4000,00"
+        )
+    with pytest.raises(NieprawidloweDaneError, match="w przyszłości"):
+        uslugi_rejestr_vat.ustanie_call_off(
+            cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-06-01", powod="utrata",
+            wartosc="4000,00",
+        )
+    assert _liczba(conn, "rejestr_vat_call_off_zdarzenie") == 0
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
+
+
+def test_lista_zdarzen_podaje_numer_takze_wysylki_zamknietej(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)
+    numer = uslugi_rejestr_vat.przejecie_call_off(
+        conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-02-01", wartosc=""
+    )
+    assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).zamknieta
+    assert rv_przemieszczenia.otwarte(conn) == ()
+    assert [(z.id, z.call_off_id, z.rodzaj, z.wartosc) for z in rv_przemieszczenia.zdarzenia_call_off(conn)] == [
+        (numer, id_wysylki, "przejecie", Decimal("15000.00"))
+    ]
+
+
+def test_powrot_wylaczenia_pkt_8_po_terminie_nie_podpowiada_daty(cfg_i_baza, monkeypatch):
+    cfg, conn = cfg_i_baza
+    monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2029, 12, 1))
+    uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg, conn, kontekst=_kontekst(), rodzaj="wylaczenie", data="2027-05-02", kraj="DE", wartosc="3000,00",
+        punkt="8", opis="Maszyna", ilosc="1 szt.",
+    )
+    dowod = conn.execute("SELECT dowod_sprzedazy FROM rejestr_vat_przemieszczenie").fetchone()[0]
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        rv_przemieszczenia.zamknij_wylaczenie_powrotem(conn, dowod=dowod, data_powrotu=date(2029, 11, 2))
+    # Powrót po terminie to nie powrót z wyłączenia: komunikat nie każe wpisywać innej daty powrotu.
+    assert "Wpisz dzień" not in str(blad.value)
+    assert "ustanie wyłączenia" in str(blad.value)
+    assert "WNT" in str(blad.value)
+    assert conn.execute("SELECT data_powrotu FROM rejestr_vat_przemieszczenie").fetchone() == (None,)
+
+
+def test_wpis_wylaczenia_z_powrotem_w_przyszlosci_jest_odmowa(monkeypatch):
+    monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2028, 6, 1))
+    with pytest.raises(NieprawidloweDaneError, match="w przyszłości"):
+        rv_przemieszczenia.przygotuj(
+            rodzaj="wylaczenie", data=date(2027, 5, 2), kraj="DE", wartosc=Decimal("3000"), punkt="6",
+            data_powrotu=date(2028, 12, 1), opis="Maszyna", ilosc="1 szt.",
+        )

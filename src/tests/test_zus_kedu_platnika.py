@@ -54,6 +54,7 @@ from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne, wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import place as uslugi_place
 from tests.test_place_lista import wpis_choroby_na_liscie
@@ -171,6 +172,18 @@ def _lista(cfg, conn, kontekst) -> int:
         data_wyplaty_tekst="2026-12-10",
         numer_tekst="11/2026",
     )
+
+
+def _lista_z_pozycjami(cfg, conn, kontekst, *, miesiac: str, wyplata: str, numer: str, pozycje) -> None:
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst=miesiac, data_wyplaty_tekst=wyplata, numer_tekst=numer,
+    )
+    for umowa_id, brutto in pozycje:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst=brutto, godziny_tekst=_godziny_zlecenia(conn, umowa_id, brutto),
+        )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
 
 def _trzy_osoby_zatwierdzone(cfg, conn, kontekst) -> None:
@@ -858,13 +871,11 @@ def test_jdg_bez_zatwierdzonej_listy_odmowa_bez_pliku(tmp_path, conn, kontekst):
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
 
 
-def test_jdg_pierwszy_miesiac_bez_wyplaty_dra_wlasciciela_przechodzi(tmp_path, conn, kontekst):
-    # Anna zatrudniona od 1.12.2026, płaca za grudzień przychodzi w styczniu: za grudzień nie ma listy, a w listopadzie
-    # (miesiąc należności) nie było żadnej umowy. Właściciel JDG płaci składki za siebie także wtedy, więc DRA za
-    # grudzień idzie z jego blokiem, a nie odmową `zus.dra_rca_brak_listy`.
-    # Ręcznie (podstawa 5652,00, stopa 1,67 %, zdrowotna 9 % z minimum 4806,00 zł): składki społeczne
-    # 5652 × 31,64 % = 1788,29 zł; zdrowotna 4806 × 9 % = 432,54 zł; FP i FS 5652 × 2,45 % = 138,47 zł.
-    # IX.02 = 1788,29 + 432,54 + 138,47 = 2359,30 zł; do wpłaty z DRA bez składki zdrowotnej właściciela 1926,76 zł.
+def test_jdg_z_umowa_w_miesiacu_dra_bez_listy_odmawia_nie_zgadujac_wyplaty(tmp_path, conn, kontekst):
+    # Anna zatrudniona od 1.12.2026. Za grudzień nie ma zatwierdzonej listy: program nie wie, czy płaca za grudzień
+    # wypłacona w grudniu (wtedy DRA za grudzień musi ją nieść), czy w styczniu. Dotychczasowe przyjęcie płacy z dołu
+    # przepuszczało DRA z samym właścicielem i zaniżało składki, jeśli wypłata była w grudniu. Teraz odmawia
+    # `zus.dra_rca_brak_listy` przed zapisem pliku. Ten test utrwalał poprzednie przyjęcie.
     _profil_liniowy(conn)
     cfg = _cfg(tmp_path, forma="jdg")
     _wlasciciel_jdg(conn)
@@ -872,16 +883,10 @@ def test_jdg_pierwszy_miesiac_bez_wyplaty_dra_wlasciciela_przechodzi(tmp_path, c
     _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-12-01")
 
     assert uslugi_zus.dra_za_okres(cfg, conn, "2026-12") is True
-    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("1926.76")
-
-    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
-    assert wynik.liczba_osob == 1
-    assert wynik.skladki_spoleczne == Decimal("1788.29")
-    assert wynik.zdrowotna == Decimal("432.54")
-    assert wynik.fp_fs_fgsp == Decimal("138.47")
-    assert wynik.ix02 == Decimal("2359.30")
-    assert wynik.do_zaplaty == Decimal("1926.76")
-    assert uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_rca_brak_listy"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
 
 
 def test_spolka_bez_wyplaty_i_bez_umowy_za_naleznosci_dalej_odmawia(tmp_path, conn, kontekst):
@@ -896,6 +901,36 @@ def test_spolka_bez_wyplaty_i_bez_umowy_za_naleznosci_dalej_odmawia(tmp_path, co
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     assert blad.value.kod == "zus.dra_rca_brak_listy"
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+def test_dwa_miesiace_naleznosci_z_roznymi_wyplatami_nie_odmawiaja_dra(tmp_path, conn, kontekst):
+    # Anna (od 1.01) ma listę za październik wypłaconą 10.11 i listę za listopad wypłaconą 10.12. Jan (zlecenie od 1.11)
+    # ma listę za listopad wypłaconą 28.11. DRA za listopad (wypłaty w listopadzie) niesie Annę z października i Jana
+    # z listopada. Pozycja Anny za listopad jest na liście wypłacanej w grudniu, więc odmowa
+    # `zus.dra_rca_brak_pozycji_umowy` była błędna. Bez poprawki ta DRA odmawiała.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    anna = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    jan = _umowa(
+        cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie", pesel=PESEL_ZLECENIUSZ,
+        rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", obowiazuje_od_tekst="2026-11-01",
+    )
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-10", wyplata="2026-11-10", numer="10/2026",
+        pozycje=((anna, "6000.00"),),
+    )
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-11", wyplata="2026-11-28", numer="11/2026",
+        pozycje=((jan, "3000.00"),),
+    )
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-11", wyplata="2026-12-10", numer="11b/2026",
+        pozycje=((anna, "6000.00"),),
+    )
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
+    assert wynik.liczba_osob == 2
+    assert uslugi_zus.sciezka_pliku_platnika(cfg, "2026-11").exists()
 
 
 def test_wymog_z_osobami_jest_wymagany(tmp_path, conn, kontekst):
@@ -1408,13 +1443,14 @@ def test_dodanie_zasilku_po_wygenerowaniu_dra_oznacza_plik_nieaktualny(tmp_path,
 
 
 def test_dodanie_zasilku_po_zlozeniu_dra_odmawia_bez_wiersza(tmp_path, conn, kontekst):
-    # DRA za grudzień złożona 15.01.2027 niesie zasiłek za listopad. Nowy zasiłek Anny za listopad nie trafi do niej
-    # po cichu: odmowa z kodem `place.zasilek`, bez wiersza i z plikiem złożonej DRA bez zmian.
+    # DRA za grudzień złożona 15.01.2027 niesie zasiłek Jana za listopad i pozycję Anny z listy listopada (wypłata
+    # 10.12.2026). Nowy zasiłek Anny za listopad nie trafi do niej po cichu: odmowa z kodem `place.zasilek`, bez wiersza
+    # i z plikiem złożonej DRA bez zmian. Anna musi być na liście albo cała na zasiłku, inaczej DRA się nie złoży
+    # (`_sprawdz_umowy_bez_pozycji`); lista z wypłatą w grudniu daje DRA za grudzień zatwierdzoną listę.
     cfg = _cfg(tmp_path)
     _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
-    # Anna jest w kartotece przed złożeniem DRA. Umowa od 1.01.2026 zapisana po złożeniu nachodzi na złożony okres
-    # i odmawia zapisu (`_sprawdz_dra`), a ten test ma sprawdzać odmowę zasiłku, nie zapisu osoby.
     anna = _osoba(cfg, conn, kontekst, 2, imie="Anna", nazwisko="Zasilkowa", obowiazuje_od_tekst="2026-01-01")
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(anna, "5000.00")])
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     polecenia.odnotuj_zlozenie_dra_rca_kedu(
         cfg,
@@ -1425,7 +1461,7 @@ def test_dodanie_zasilku_po_zlozeniu_dra_odmawia_bez_wiersza(tmp_path, conn, kon
         identyfikator=None,
         oczekiwany_sha256=wynik.sha256,
     )
-    with pytest.raises(NieprawidloweDaneError) as blad:
+    with pytest.raises(NieprawidloweDaneError, match="jest już złożona") as blad:
         uslugi_place.dodaj_nieobecnosc_zus_rsa(
             cfg, conn, kontekst=kontekst, **_zasilek(anna, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30")
         )
@@ -2068,7 +2104,7 @@ def test_jdg_z_dziewiecioma_pracownikami_bez_stopy_w_kartotece_odmawia(tmp_path,
     assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
 
 
-@pytest.mark.parametrize("kod", ["054000", "057000", "059000"])
+@pytest.mark.parametrize("kod", ["05 40 00", "05 70 00", "05 90 00"])
 def test_roczne_rozliczenie_zdrowotnej_z_dzialalnosci_nie_odmawia_przez_kod(tmp_path, conn, kontekst, kod):
     # Ulga na start (05 40), preferencyjne (05 70) i Mały ZUS Plus (05 90) płacą zdrowotną z działalności, więc kod
     # tytułu nie jest powodem odmowy. Kwoty czyta księga 2025 z kartoteki zbiegu tego testu, a nie kod, więc wynik jest ten
@@ -2077,21 +2113,47 @@ def test_roczne_rozliczenie_zdrowotnej_z_dzialalnosci_nie_odmawia_przez_kod(tmp_
     # 9 % × 41 994,00 = 3 779,46) = 3 779,46 zł.
     cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
     _wlasciciel_zbieg_od_2025(conn)
+    conn.execute("UPDATE okres_ubezpieczenia SET kod_tytulu = ? WHERE obowiazuje_od = '2025-01-01'", (kod,))
+    conn.commit()
     zasiej_ksiege_2025_z_nadplata(conn)
     _stopa(cfg, conn, kontekst)
 
-    wynik = uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS, kod)
+    wynik = uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS)
 
     assert wynik.rok == 2025
     assert wynik.dochod == Decimal("60000.00")
     assert wynik.skladka_roczna == Decimal("3779.46")
 
 
-def test_roczne_rozliczenie_wspolnika_odmawia(tmp_path, conn):
-    # Wspólnik jednoosobowej spółki płaci zdrowotną z kodu 05 43, nie z działalności: jego rocznego rozliczenia program nie liczy.
+def test_roczne_rozliczenie_przy_zbiegu_ze_wspolnikiem_liczy_z_okresu_jdg(tmp_path, conn, kontekst):
+    # Wspólnik (05 43 00) od 1.04.2026 w kwietniowej DRA właściciela: tryb miesiąca to 054300, ale roczne rozliczenie
+    # składki z działalności (rok 2025) bierze kod z okresu JDG 05 10 00. Dawna odmowa `zus.dra_rca_roczne_kod` wynikała
+    # z kodu miesiąca. Kwoty jak w `test_roczne_rozliczenie_zdrowotnej_z_dzialalnosci_nie_odmawia_przez_kod`:
+    # dochód 60 000,00 zł; składka roczna 3 779,46 zł.
+    cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
+    _wlasciciel_zbieg_od_2025(conn)
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2026, 4, 1), obowiazuje_do=None, tytul_skladek="wspolnik"
+    )
+    zasiej_ksiege_2025_z_nadplata(conn)
+    _stopa(cfg, conn, kontekst)
+
+    wynik = uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS)
+
+    assert wynik.rok == 2025
+    assert wynik.dochod == Decimal("60000.00")
+    assert wynik.skladka_roczna == Decimal("3779.46")
+
+
+def test_roczne_rozliczenie_bez_okresu_jdg_w_roku_odmawia(tmp_path, conn):
+    # Właściciel bez żadnego okresu ubezpieczenia w roku składkowym 2025/2026: nie wiadomo, który kod tytułu wpisać.
     cfg = _cfg(tmp_path, forma="jdg")
+    podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIEL, rola="wlasciciel"
+    )
+    conn.commit()
     with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS, "054300")
+        uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS)
     assert blad.value.kod == "zus.dra_rca_roczne_kod"
 
 
@@ -2437,6 +2499,43 @@ def test_dwie_listy_z_roznych_miesiecy_naleznosci_wchodza_do_jednej_dra(tmp_path
     assert wynik.zdrowotna == Decimal("705.57")
 
 
+def test_jdg_zawieszona_w_calym_miesiacu_z_osoba_na_zleceniu_dra_bez_bloku_wlasciciela(tmp_path, conn, kontekst):
+    # JDG zawieszona w sierpniu 2026 (art. 36a ust. 3 u.s.u.s.), bez okresu wspólnika. Lista za lipiec wypłacona 28.08:
+    # zlecenie 3000 zł (procent20, stopa 1,67 %). Ręcznie: IV.37 = 292,80 + 292,80 + 45,00 + 195,00 + 50,10 = 875,70;
+    # zdrowotna (3000 − 292,80 − 45,00) × 9 % = 239,60. Blok właściciela (zdrowotna z minimum 4806 × 9 % = 432,54,
+    # FP i FS, FGŚ) nie wchodzi, więc VI.07 = 239,60 i IV.37 bez składek właściciela.
+    # Bez poprawki `_platnik_jdg` liczy zdrowotną z minimum i odmawia, a zawieszenie daje odmowę.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _stopa(cfg, conn, kontekst)
+    zlecenie = _umowa(
+        cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie", pesel=PESEL_ZLECENIUSZ,
+        rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", obowiazuje_od_tekst="2026-07-01",
+    )
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2026-08-01', '2026-08-31', 'wniosek testowy')"
+    )
+    conn.commit()
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-07", data_wyplaty_tekst="2026-08-28", numer_tekst="07/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=zlecenie, brutto_tekst="3000.00",
+        godziny_tekst=_godziny_zlecenia(conn, zlecenie, "3000.00"),
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-08", dzis=DZIS)
+
+    assert wynik.liczba_osob == 1
+    assert wynik.skladki_spoleczne == Decimal("875.70")
+    assert wynik.zdrowotna == Decimal("239.60")
+    xml = etree.fromstring(wynik.sciezka.read_bytes())
+    # Jedna osoba w RCA (zlecenie), bez bloku właściciela: nie ma zdrowotnej z minimum 432,54 ani FP/FS właściciela.
+    assert len(xml.xpath("/k:KEDU/k:ZUSRCA", namespaces=NS)) == 1
+    assert xml.xpath("count(/k:KEDU/k:ZUSDRA/k:II)", namespaces=NS) == 1
+
+
 def test_stopa_wypadkowa_dra_idzie_z_miesiaca_wyplaty(tmp_path, conn, kontekst, monkeypatch):
     # Płace za marzec 2026 wypłacone 10.04.2026 niosą składki DRA za kwiecień, więc stopa to stopa kwietnia.
     # Płatnik ma 10 ubezpieczonych (stopa z kartoteki): do 31.03 1,20 %, od 1.04 2,00 %. Anna 6000 zł:
@@ -2480,3 +2579,27 @@ def test_dra_platnika_po_zlozeniu_nastepnego_dnia_odtwarza_zlozony_plik(tmp_path
 
     assert ponowny.sha256 == wynik.sha256
     assert ponowny.sciezka.read_bytes() == wynik.xml
+
+
+def test_jdg_wakacje_skladkowe_odmawia_dra_rca_bez_pliku(tmp_path, conn, kontekst):
+    """Wakacje składkowe właściciela JDG (art. 16 ust. 4a) mają składki z budżetu, a blok właściciela w RCA
+    nie ma kolumny budżetu, więc program odmawia przed zapisem pliku, a nie zgaduje zestawienia."""
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj="wakacje_skladkowe",
+        obowiazuje_od=date(2026, 12, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+    )
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError, match="wakacje składkowe") as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert blad.value.kod == "zus.dra_kedu"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()

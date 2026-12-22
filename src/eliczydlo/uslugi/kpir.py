@@ -1538,6 +1538,53 @@ def zapisz_remanent_koncowy_i_eksportuj(
         )
 
 
+def zapisz_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+    wartosc: Decimal,
+) -> int:
+    """Remanent na koniec miesiąca RRRR-MM (art. 44 ust. 2 ustawy o PIT). Jedyna droga zapisu dla CLI,
+    okna i strony: reguły i odmowy są w `kpir.remanent_miesieczny.zapisz_remanent_miesieczny`."""
+    wymagaj_ksiege_podatkowej(cfg)
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    with operacja(conn, kontekst):
+        remanent_id = kpir_remanent_miesieczny.zapisz_remanent_miesieczny(
+            conn, miesiac=miesiac, wartosc=wartosc
+        )
+        # `remanenty.csv` niesie spis miesięczny, więc po każdej zmianie idzie jego odświeżenie (inwariant eksportu).
+        eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return remanent_id
+
+
+def wycofaj_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+) -> Decimal:
+    """Wycofanie błędnie zapisanego remanentu miesięcznego (art. 44 ust. 2 PIT). Jedyna droga dla CLI,
+    okna i strony: reguły, odmowy i ślad w dzienniku są w `kpir.remanent_miesieczny.wycofaj_remanent_miesieczny`."""
+    wymagaj_ksiege_podatkowej(cfg)
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    with operacja(conn, kontekst):
+        wartosc = kpir_remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac=miesiac)
+        eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return wartosc
+
+
+def zapisane_remanenty_miesieczne(conn: sqlite3.Connection, rok: int) -> list[tuple[str, str]]:
+    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt."""
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    return kpir_remanent_miesieczny.zapisane_miesiace(conn, rok)
+
+
 def sprawdz_ciaglosc_remanentow(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> kpir_model.CiaglaoscRemanentow:
@@ -1672,6 +1719,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     rodzaj_wnip: str | None = None,
     rodzaj_stawki: str | None = None,
     potwierdzam_niemieszkalny: bool = False,
+    potwierdzam_placowke: bool = False,
 ) -> WynikPrzyjeciaSrodkaTrwalego:
     """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
 
@@ -1747,6 +1795,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
             rodzaj_stawki=rodzaj_stawki,
             kurs_euro=kurs_euro,
             potwierdzam_niemieszkalny=potwierdzam_niemieszkalny,
+            potwierdzam_placowke=potwierdzam_placowke,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)
         return WynikPrzyjeciaSrodkaTrwalego(srodek_trwaly_id=srodek_id, eksport=eksport)
@@ -1764,9 +1813,11 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
     wydatki_nabycia: Decimal | None = None,
+    potwierdzam_placowke: bool = False,
 ) -> list[Path]:
     """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez JPK_ST(1)
-    (migracja 0022) i wydatki na nabycie (migracja 0309), od których zależy wykaz; odświeża eksport audytowy.
+    (migracja 0022), wydatki na nabycie (migracja 0309), od których zależy wykaz, i potwierdzenie placówki
+    dla KST 110 (migracja 0351); odświeża eksport audytowy.
 
     `rok_eksportu` jest osobnym parametrem, a nie rokiem przyjęcia
     środka: uzupełnienie robi się zwykle przy generowaniu JPK_ST za rok
@@ -1785,6 +1836,7 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
             sposob_nabycia=sposob_nabycia,
             dokument_przyjecia=dokument_przyjecia,
             wydatki_nabycia=wydatki_nabycia,
+            potwierdzam_placowke=potwierdzam_placowke,
         )
         return eksportuj_po_zmianie(cfg, conn, rok_eksportu)
 

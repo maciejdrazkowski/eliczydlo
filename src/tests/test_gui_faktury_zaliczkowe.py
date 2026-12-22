@@ -546,3 +546,31 @@ def test_rozliczenie_z_art19a_i_terminem_dochodzi_do_dialogu_potwierdzenia(
     )
     qtbot.waitUntil(lambda: ekran._przycisk_wystaw.isEnabled(), timeout=5000)
     assert watek.conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'ROZ'").fetchone()[0] == 0
+
+
+def test_wystaw_w_trybie_zdalnym_wysyla_potwierdzone_z_ekranu(qtbot, watek_gotowy, monkeypatch):
+    """R058#5: sprawdza to, co ekran zaliczek faktycznie zleca wątkowi, a nie pomocnika `potwierdzone_w_dialogu`.
+    Ekran owija wystawienie w `Potwierdzone` dopiero w `_pokaz_potwierdzenie`. Bez tego okno zdalne odmawia
+    każdego wystawienia ZAL, więc wysłane polecenie musi być owinięte. Podgląd i wystawienie idą do rejestratora,
+    a nie do wątku, więc wynik jest synchroniczny."""
+    from eliczydlo.gui.watek_zdalny import Potwierdzone
+
+    cfg, watek = watek_gotowy
+    monkeypatch.setattr(watek, "tryb_zdalny", True)
+    ekran = _ekran(qtbot, cfg, watek, srodowisko="prod")
+    _wypelnij_zaliczke(ekran)
+    ekran._tryb_vat.setCurrentText("vat")
+    _zgoda_w_dialogu(monkeypatch, zgoda=True)
+
+    wyslane: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
+
+    ekran._przycisk_wystaw.click()
+    assert len(wyslane) == 1 and wyslane[0][1] == ekran_modul._POL_PODGLAD
+    ekran._pokaz_potwierdzenie(SimpleNamespace(ostrzezenie_9a=None))
+
+    assert len(wyslane) == 2
+    _watek, id_polecenia, polecenie = wyslane[1]
+    assert id_polecenia == ekran_modul._POL_WYSTAW
+    assert isinstance(polecenie, Potwierdzone)
+    assert polecenie.polecenie is polecenia.wystaw_zaliczke_z_formularza

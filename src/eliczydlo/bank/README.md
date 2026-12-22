@@ -296,6 +296,19 @@ python -m eliczydlo bank dopasuj
     listę do ręcznego przejrzenia z uzasadnieniem każdego wiersza
     (`Kandydat.powod` albo "brak propozycji").
 
+python -m eliczydlo bank roznica-kursowa lista
+    Wiersze różnic kursowych z zapłat z rachunku w złotych (`kurs_platnosci IS NULL`): id wiersza, faktura,
+    data, kwota w walucie faktury. Ten sam odczyt co okno Bank i strona (`polecenia.wiersze_roznic_do_poprawy`).
+
+python -m eliczydlo bank roznica-kursowa popraw --wiersz ID --kwota-waluty KWOTA
+    Ustawia, ile w walucie faktury pokrywa zapłata (`uslugi.bank.popraw_kwote_roznicy`, ten sam zapis co okno
+    i strona). Migracja 0280 wpisała w tej kolumnie całe brutto faktury, więc starsze wiersze trzeba poprawić
+    kwotą z przelewu; program jej nie zgaduje. Poprawić można tylko ostatni wiersz faktury, a kwota nie może
+    przekroczyć tego, co zostało z faktury. Poprawka przelicza różnicę, storno starego wpisu KPiR i nowy wpis
+    w jednej transakcji, potem przepisuje `kpir-RRRR.csv` roku płatności; zerowa różnica zostawia samo storno.
+    Zamknięty miesiąc odmawia bez zmiany. Gdy kwota, część NBP i wartość płatności zostają takie same,
+    nic nie zapisuje i mówi, że zmiany nie ma.
+
 python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --faktura-zakup ID | --brak-dopasowania) [--kurs KURS] [--kwota-waluty KWOTA] [--mpp tak|nie]
     Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
     opcje wzajemnie wykluczające się. `--faktura-sprzedaz`/`--faktura-zakup`
@@ -325,7 +338,9 @@ python -m eliczydlo bank rozrachunki [--dzien YYYY-MM-DD]
 
 python -m eliczydlo bank propozycje lista
     Wypisuje aktualne propozycje wpisów dla pozycji bez faktury
-    (`uslugi.bank.propozycje_wpisow`, czysty odczyt).
+    (`uslugi.bank.propozycje_wpisow`, czysty odczyt). Propozycja podaje kwotę w złotych,
+    więc pozycja z rachunku własnego w innej walucie albo bez waluty w kartotece nie ma
+    propozycji; zatwierdzenie i odrzucenie takiej pozycji odmawiają z powodem.
 
 python -m eliczydlo bank propozycje zatwierdz --pozycja ID [--okres RRRR-MM] [--rodzaj R] [--data YYYY-MM-DD] [--kwota-zdrowotnej KWOTA]
     Zatwierdza propozycję: wpłata (podatek albo składka ZUS) albo
