@@ -26,22 +26,18 @@ opodatkowania/VAT/urząd od nowego roku ma dostać ODDZIELNY przycisk
 dniem POPRZEDZAJĄCYM nową datę i zakłada NOWY wiersz — historia z
 datami zostaje nietknięta. Edycja w miejscu zniszczyłaby możliwość
 odtworzenia, jaka forma obowiązywała np. w marcu. Dlatego `_ProfilDialog`
-niżej, mimo że współdzieli układ siedmiu pól między obiema akcjami,
-NIGDY nie jest wstępnie wypełniany danymi zaznaczonego profilu — zawsze
-startuje pusty (data domyślna: dziś), żeby nawet wizualnie nie sugerować
-„edycji tego, co już jest".
+niżej, mimo że współdzieli układ pól między obiema akcjami,
+nie wypełnia się danymi zaznaczonego profilu w „Dodaj profil” ani w „Zaplanuj zmianę”:
+startuje pusty i bez daty domyślnej, bo datę wpisuje człowiek, a od niej zależy skutek profilu.
+Wypełnia się wyłącznie w korekcie w miejscu (`korekta=`), żeby poprawka zmieniała tylko to, co błędne.
 
-## Czego ten ekran NIE ma
+## Edycja i zmiana profilu
 
-Przycisku `Edytuj profil` nie ma, bo funkcji
-`uslugi.podatki.zmien_profil_podatkowy` **nie ma nigdzie w drzewie** —
-warstwa usług ma wyłącznie
-zapis nowego okresu (`zapisz`) i zaplanowanie zmiany,
-nigdy edycję istniejącego wiersza. Ten ekran świadomie NIE ma przycisku
-„Edytuj profil" i nie udaje go przez wywołanie `zapisz`/`zaplanuj_zmiane`
-pod inną etykietą — to byłoby dokładnie tym mieszaniem edycji z nowym
-okresem, przed którym ostrzega akapit wyżej. Braku nie obchodzi się
-tutaj.
+Korekta błędnie wpisanego profilu (przycisk „Popraw zaznaczony profil…”) to osobna czynność:
+`uslugi.podatki.popraw_profil` zmienia dane zapisanego wiersza w miejscu, bez zmiany okresu i bez nowego
+wpisu, i odmawia, gdy za okres są już złożone JPK albo zeznanie PIT. Nie ma wspólnego przycisku
+„Edytuj”: zmiana od nowej daty idzie wyłącznie przez „Zaplanuj zmianę profilu”, a metoda kasowa
+przez swój przycisk. Korekta przyjmuje ją tylko wtedy, gdy zapisanej jeszcze nie ma.
 
 ## Ostrzeżenie silnika — zawsze widoczne, nie tylko przy pustej liście
 
@@ -61,6 +57,7 @@ from datetime import date
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDateEdit,
     QDialog,
@@ -116,6 +113,7 @@ from eliczydlo.uslugi.zawieszenie import Zawieszenie
 _POL_DANE = "profile_podatkowe_dane"
 _POL_DODAJ = "profile_podatkowe_dodaj"
 _POL_ZAPLANUJ = "profile_podatkowe_zaplanuj"
+_POL_POPRAW = "profile_podatkowe_popraw"
 _POL_HISTORIA = "profile_podatkowe_historia"
 _POL_METODA = "profile_podatkowe_metoda_kasowa"
 _POL_ZAWIESZENIE = "profile_podatkowe_zawieszenie"
@@ -200,10 +198,9 @@ class _ProfilDialog(QDialog):
     odpowiedź o wyłączenia z art. 113 ust. 13 (tylko przy zwolnieniu) — WSPÓLNY dla „+ Dodaj profil" i „Zaplanuj zmianę
     profilu", bo obie akcje zbierają dokładnie ten sam kształt danych i
     różnią się WYŁĄCZNIE adapterem, do którego trafia wynik (patrz
-    `EkranProfilePodatkowe._dodaj_profil`/`_zaplanuj_zmiane`). Zawsze
-    startuje pusty — żadnego wstępnego wypełnienia z zaznaczonego
-    profilu, patrz docstring modułu, sekcja „Zaplanuj zmianę to osobna
-    czynność"."""
+    `EkranProfilePodatkowe._dodaj_profil`/`_zaplanuj_zmiane`). Startuje pusty, chyba że podano `korekta`:
+    wtedy pola mają wartości zapisanego profilu i nie ma pola daty
+    (korekta w miejscu, `popraw_profil`)."""
 
     def __init__(
         self,
@@ -213,12 +210,15 @@ class _ProfilDialog(QDialog):
         parent: QWidget | None = None,
         *,
         zmiana: bool = False,
+        korekta: ProfilPodatkowy | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tytul)
+        self._korekta = korekta
 
-        self._obowiazuje_od = QDateEdit(QDate.currentDate())
-        self._obowiazuje_od.setCalendarPopup(True)
+        # Początek profilu nie ma daty domyślnej: dzisiejsza data zmieniłaby skutek profilu bez wpisu człowieka.
+        self._obowiazuje_od = QLineEdit()
+        self._obowiazuje_od.setPlaceholderText("RRRR-MM-DD")
 
         # Bez wstępnego wyboru: forma, status VAT i JPK to pola, które program nie zgaduje
         # (zaliczka PIT i składka zdrowotna zależą od nich). Ten sam kształt co w CLI, gdzie są wymagane.
@@ -281,7 +281,8 @@ class _ProfilDialog(QDialog):
         self._odswiez_wylaczenia_art113()
 
         uklad_formularza = QFormLayout()
-        uklad_formularza.addRow("Obowiązuje od:", self._obowiazuje_od)
+        if korekta is None:
+            uklad_formularza.addRow("Obowiązuje od:", self._obowiazuje_od)
         uklad_formularza.addRow("Forma opodatkowania:", self._forma)
         uklad_formularza.addRow("Status VAT:", self._status_vat)
         uklad_formularza.addRow("Częstotliwość JPK:", self._czestotliwosc_jpk)
@@ -298,11 +299,21 @@ class _ProfilDialog(QDialog):
         uklad_formularza.addRow("Adres urzędu:", self._adres_urzedu)
         uklad_formularza.addRow("NIP urzędu:", self._nip_urzedu)
         uklad_formularza.addRow("Wyłączenia z art. 113 ust. 13:", self._wylaczenia_art113)
+        # Wyczyszczenie NIP i odpowiedzi o wyłączenia to jawny wybór: pusty tekst zostawia zapisane.
+        self._wyczysc_nip: QCheckBox | None = None
+        self._wyczysc_wylaczenia_art113: QCheckBox | None = None
+        if korekta is not None:
+            self._wyczysc_nip = QCheckBox("Wyczyść NIP urzędu")
+            self._wyczysc_wylaczenia_art113 = QCheckBox("Wyczyść odpowiedź o wyłączenia z art. 113 ust. 13")
+            uklad_formularza.addRow(self._wyczysc_nip)
+            uklad_formularza.addRow(self._wyczysc_wylaczenia_art113)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
         przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        if korekta is not None:
+            self._wstaw_profil(korekta)
         przyciski.rejected.connect(self.reject)
 
         uklad = QVBoxLayout(self)
@@ -312,6 +323,32 @@ class _ProfilDialog(QDialog):
             uklad.addWidget(etykieta_info)
         uklad.addLayout(uklad_formularza)
         uklad.addWidget(przyciski)
+
+    def _wstaw_profil(self, profil: ProfilPodatkowy) -> None:
+        """Tryb korekty: pola startują wartościami zapisanego profilu, żeby poprawka zmieniała tylko to, co błędne.
+        Kod urzędu idzie przed nazwą, bo wybór kodu z wykazu wypełnia nazwę, gdy pole jest puste."""
+
+        def ustaw(combo: QComboBox, wartosc: str | None) -> None:
+            combo.setCurrentIndex(-1 if wartosc is None else combo.findData(wartosc))
+
+        ustaw(self._forma, profil.forma_opodatkowania)
+        ustaw(self._status_vat, profil.status_vat)
+        ustaw(self._czestotliwosc_jpk, profil.czestotliwosc_jpk)
+        ustaw(self._wplaty_ryczaltu, profil.wplaty_ryczaltu)
+        ustaw(self._zaliczki_sposob, profil.zaliczki_sposob)
+        ustaw(
+            self._posrednik,
+            None if profil.posrednik_art2pkt25b is None else ("tak" if profil.posrednik_art2pkt25b else "nie"),
+        )
+        ustaw(self._kod_urzedu, profil.kod_urzedu_skarbowego)
+        self._nazwa_urzedu.setText(profil.nazwa_urzedu)
+        self._adres_urzedu.setText(profil.adres_urzedu)
+        self._nip_urzedu.setText(profil.nip_urzedu or "")
+        self._wylaczenia_art113.setText(_tekst_wylaczen(profil.wylaczenia_art113))
+        ustaw(
+            self._metoda_kasowa,
+            None if profil.metoda_kasowa is None else ("tak" if profil.metoda_kasowa else "nie"),
+        )
 
     def _sprobuj_zaakceptowac(self) -> None:
         # Trzy pola wolnotekstowe urzędu są obowiązkowe (CLI je wymusza
@@ -333,7 +370,7 @@ class _ProfilDialog(QDialog):
             brakujace.append("nazwa urzędu")
         if not self._adres_urzedu.text().strip():
             brakujace.append("adres urzędu")
-        if self._czestotliwosc_jpk.currentData() == "kwartalna" and self._metoda_kasowa.currentData() is None:
+        if self._korekta is None and self._czestotliwosc_jpk.currentData() == "kwartalna" and self._metoda_kasowa.currentData() is None:
             brakujace.append("metoda kasowa (art. 21, przy kwartalnym JPK)")
         if brakujace:
             QMessageBox.warning(
@@ -356,7 +393,7 @@ class _ProfilDialog(QDialog):
             self._nazwa_urzedu.setText(self._nazwy_urzedow.get(kod, ""))
 
     def obowiazuje_od_tekst(self) -> str:
-        return self._obowiazuje_od.date().toString("yyyy-MM-dd")
+        return self._obowiazuje_od.text().strip()
 
     def forma_opodatkowania(self) -> str:
         return str(self._forma.currentData() or "")
@@ -413,6 +450,20 @@ class _ProfilDialog(QDialog):
         if not self._wylaczenia_art113.isEnabled():
             return None
         return wylaczenia_art113_z_tekstu(self._wylaczenia_art113.text())
+
+    def wyczysc_nip(self) -> bool:
+        return self._wyczysc_nip is not None and self._wyczysc_nip.isChecked()
+
+    def wyczysc_wylaczenia_art113(self) -> bool:
+        return self._wyczysc_wylaczenia_art113 is not None and self._wyczysc_wylaczenia_art113.isChecked()
+
+
+def _tekst_wylaczen(wylaczenia: tuple[str, ...] | None) -> str:
+    """Pole odpowiedzi o art. 113 ust. 13 z zapisanego profilu: `()` to zapisane „brak”, a `None` to pole puste.
+    Przy zapisie pusty tekst znaczy brak odpowiedzi, więc „brak” musi wrócić do pola jako „brak”."""
+    if wylaczenia is None:
+        return ""
+    return ",".join(wylaczenia) if wylaczenia else "brak"
 
 
 def _etykieta_urzedu(profil: ProfilPodatkowy) -> str:
@@ -615,6 +666,9 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_dodaj.clicked.connect(self._dodaj_profil)
         self._przycisk_zaplanuj = QPushButton("Zaplanuj zmianę profilu…")
         self._przycisk_zaplanuj.clicked.connect(self._zaplanuj_zmiane)
+        self._przycisk_popraw = QPushButton("Popraw zaznaczony profil…")
+        self._przycisk_popraw.setEnabled(False)
+        self._przycisk_popraw.clicked.connect(self._popraw_profil)
         self._przycisk_historia = QPushButton("Pokaż pełną historię zmian…")
         self._przycisk_historia.setEnabled(False)
         self._przycisk_historia.clicked.connect(self._pokaz_historie)
@@ -642,6 +696,7 @@ class EkranProfilePodatkowe(QWidget):
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._przycisk_dodaj)
         pasek_akcji.addWidget(self._przycisk_zaplanuj)
+        pasek_akcji.addWidget(self._przycisk_popraw)
         pasek_akcji.addWidget(self._przycisk_historia)
         pasek_akcji.addWidget(self._przycisk_metoda)
         pasek_akcji.addWidget(self._przycisk_zawieszenie)
@@ -748,6 +803,7 @@ class EkranProfilePodatkowe(QWidget):
             _POL_DANE,
             _POL_DODAJ,
             _POL_ZAPLANUJ,
+            _POL_POPRAW,
             _POL_HISTORIA,
             _POL_METODA,
             _POL_ZAWIESZENIE,
@@ -819,7 +875,7 @@ class EkranProfilePodatkowe(QWidget):
         if id_polecenia == _POL_DANE:
             self._ustaw_zajety(False)
             self._pokaz_dane(wynik)  # type: ignore[arg-type]
-        elif id_polecenia in (_POL_DODAJ, _POL_ZAPLANUJ):
+        elif id_polecenia in (_POL_DODAJ, _POL_ZAPLANUJ, _POL_POPRAW):
             self._ustaw_zajety(False)
             if wynik.ostrzezenia:  # type: ignore[attr-defined]
                 QMessageBox.warning(
@@ -989,6 +1045,7 @@ class EkranProfilePodatkowe(QWidget):
         self._ustaw_szczegoly(profil)
         self._przycisk_historia.setEnabled(profil is not None)
         self._przycisk_metoda.setEnabled(profil is not None)
+        self._przycisk_popraw.setEnabled(profil is not None)
 
     def _ustaw_szczegoly(self, profil: ProfilPodatkowy | None) -> None:
         """Panel „Szczegóły rekordu" — patrz
@@ -1022,6 +1079,7 @@ class EkranProfilePodatkowe(QWidget):
         self._pole_na_dzien.setEnabled(not zajety)
         self._przycisk_dodaj.setEnabled(not zajety)
         self._przycisk_zaplanuj.setEnabled(not zajety)
+        self._przycisk_popraw.setEnabled(not zajety)
         self._przycisk_metoda.setEnabled(not zajety)
         self._przycisk_zawieszenie.setEnabled(not zajety)
         self._przycisk_podmiot_powiazany.setEnabled(not zajety)
@@ -1100,8 +1158,19 @@ class EkranProfilePodatkowe(QWidget):
         )
 
     def _usun_zawieszenie(self) -> None:
+        # Usunięcie okresu kasuje też odpowiedź o metodzie kasowej z tego okresu, więc idzie po potwierdzeniu.
         zawieszenie = self._zaznaczone_zawieszenie()
         if zawieszenie is None:
+            return
+        do_tekst = zawieszenie.do.isoformat() if zawieszenie.do else "bezterminowo"
+        odpowiedz = QMessageBox.question(
+            self,
+            "Usunięcie zawieszenia",
+            f"Usunąć okres zawieszenia nr {zawieszenie.id} (od {zawieszenie.od.isoformat()} do {do_tekst})? "
+            "Razem z nim znika odpowiedź o metodzie kasowej z tego okresu. Zapis zostaje w dzienniku zdarzeń.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -1338,6 +1407,45 @@ class EkranProfilePodatkowe(QWidget):
             zaliczki_sposob=dialog.zaliczki_sposob(),
             posrednik_art2pkt25b=dialog.posrednik(),
             podstawa_przejscia=dialog.podstawa_przejscia(),
+        )
+
+    def _popraw_profil(self) -> None:
+        # Korekta zapisanego profilu w miejscu: ta sama funkcja co CLI `podatki profil popraw` i strona.
+        profil = self._zaznaczony_profil()
+        if profil is None:
+            return
+        dialog = _ProfilDialog(
+            f"Popraw profil podatkowy nr {profil.id}",
+            "Korekta zmienia zapisany profil w miejscu: ten sam numer i ten sam okres. Odmowa, gdy za okres "
+            "profilu jest już złożony JPK albo zeznanie PIT. Zmiana od nowej daty to „Zaplanuj zmianę profilu”.",
+            podatki_urzedy.wykaz_dla(self._cfg),
+            parent=self,
+            zmiana=True,
+            korekta=profil,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_POPRAW,
+            polecenia.popraw_profil_podatkowy,
+            opis=f"Poprawienie profilu podatkowego nr {profil.id}.",
+            profil_id=profil.id,
+            forma_opodatkowania=dialog.forma_opodatkowania(),
+            status_vat=dialog.status_vat(),
+            czestotliwosc_jpk=dialog.czestotliwosc_jpk(),
+            kod_urzedu_skarbowego=dialog.kod_urzedu_skarbowego(),
+            nazwa_urzedu=dialog.nazwa_urzedu(),
+            adres_urzedu=dialog.adres_urzedu(),
+            nip_urzedu=dialog.nip_urzedu(),
+            wyczysc_nip=dialog.wyczysc_nip(),
+            wylaczenia_art113=dialog.wylaczenia_art113(),
+            wyczysc_wylaczenia_art113=dialog.wyczysc_wylaczenia_art113(),
+            metoda_kasowa=dialog.metoda_kasowa(),
+            wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
+            zaliczki_sposob=dialog.zaliczki_sposob(),
+            posrednik_art2pkt25b=dialog.posrednik(),
         )
 
     def _potwierdz_kurs(self) -> None:

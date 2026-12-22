@@ -38,8 +38,9 @@ SKLADKA_MIESIECZNA = Decimal("1788.29")
 PESEL = "90010100016"
 
 
-def _baza(tmp_path: Path, rok: int = 2026, podstawa: str = "5652.00"):
-    """Baza z pełnym ZUS właściciela od 1 stycznia `rok`: 05 10 00, domyślnie podstawa 5 652,00 zł."""
+def _baza(tmp_path: Path, rok: int = 2026, podstawa: str = "5652.00", *, koniec: date | None = None):
+    """Baza z pełnym ZUS właściciela od 1 stycznia `rok`: 05 10 00, domyślnie podstawa 5 652,00 zł.
+    `koniec` zamyka okres kartoteki tym dniem (działalność zakończona)."""
     conn = db.polacz(tmp_path / "test.db")
     db.migruj(conn)
     uid = ubezpieczenie.zapisz_ubezpieczonego(
@@ -50,7 +51,7 @@ def _baza(tmp_path: Path, rok: int = 2026, podstawa: str = "5652.00"):
         ubezpieczony_id=uid,
         kod_tytulu="05 10 00",
         obowiazuje_od=date(rok, 1, 1),
-        obowiazuje_do=None,
+        obowiazuje_do=koniec,
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
         podstawa_deklarowana=podstawa,
@@ -122,6 +123,25 @@ def test_odliczenie_2027_to_dwanascie_wplat_2027_plus_grudzien_2026(tmp_path: Pa
     odliczenie = skladki_spoleczne.odliczenie_zaplacone_w_roku(conn, rok=2027, miesiac_startowy="2027-01")
     conn.close()
     assert odliczenie == Decimal("24644.21")
+
+
+def test_po_zakonczeniu_dzialalnosci_nie_zada_wplat_za_kolejne_miesiace(tmp_path: Path):
+    """Działalność kończy się 30.09.2026 (config), a kartoteka dalej ma pełny ZUS, bo nie ma w niej daty
+    końca. Za październik–grudzień tytułu nie ma, więc brak wpłat za te miesiące nie blokuje odliczenia.
+    Ręcznie: 9 miesięcy × 1 788,29 zł = 16 094,61 zł. Bez daty końca ta sama baza odmawia za 2026-10."""
+    conn = _baza(tmp_path)
+    for miesiac in range(1, 10):
+        _zaplac(conn, f"2026-{miesiac:02d}", SKLADKA_MIESIECZNA, date(2026, miesiac, 10))
+    with pytest.raises(PodatkiError) as blad:
+        skladki_spoleczne.odliczenie_zaplacone_w_roku(conn, rok=2026, miesiac_startowy="2026-01")
+    assert blad.value.kod == skladki_spoleczne.KOD_SKLADKA_NIEOPLACONA
+    assert "2026-10" in str(blad.value)
+
+    odliczenie = skladki_spoleczne.odliczenie_zaplacone_w_roku(
+        conn, rok=2026, miesiac_startowy="2026-01", data_zakonczenia=date(2026, 9, 30)
+    )
+    conn.close()
+    assert odliczenie == Decimal("16094.61")
 
 
 def test_odmawia_gdy_wplata_za_miesiac_jest_niepelna(tmp_path: Path):
@@ -426,3 +446,113 @@ def test_podstawa_skladki_zdrowotnej_odejmuje_zaplacone_a_nie_nalezne(tmp_path: 
     assert miesiac_podstawy == "2026-01"
     assert dochod_podstawy == Decimal("10000")
     assert skladka == Decimal("490.00")
+
+
+# --- koniec działalności 30.09.2026: składki po miesiącu zakończenia (`data_zakonczenia` z configu) ---
+
+KONIEC_2026 = date(2026, 9, 30)
+
+
+def _zaplac_do_konca_2026(conn) -> None:
+    """Składki za styczeń–sierpień zapłacone w swoich miesiącach. Za wrzesień zapłacone 20.10.2026: w tym
+    samym roku, po zakończeniu działalności, więc wchodzą do odliczenia zeznania za 2026 (art. 26 ust. 1 pkt 2)."""
+    for miesiac in range(1, 9):
+        _zaplac(conn, f"2026-{miesiac:02d}", SKLADKA_MIESIECZNA, date(2026, miesiac, 10))
+    _zaplac(conn, "2026-09", SKLADKA_MIESIECZNA, date(2026, 10, 20))
+
+
+def _zamknij_do_konca_2026(conn) -> None:
+    """Miesiące do zakończenia zamknięte, remanent końcowy na 30.09.2026 jako spis zakończenia (pusty, zero zł)."""
+    for miesiac in range(1, 10):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{miesiac:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn,
+        rok=2026,
+        data_spisu=KONIEC_2026,
+        wartosc=Decimal("0"),
+        pozycje=[],
+        dni_spisu_zakonczenia=frozenset({KONIEC_2026}),
+        ze_spisu_zakonczenia=True,
+    )
+
+
+def test_pit36l_po_zakonczeniu_odlicza_skladke_za_wrzesien_zaplacona_w_pazdzierniku(tmp_path: Path):
+    """Działalność zakończona 30.09.2026, kartoteka zamknięta tym dniem. Odliczenie: 9 × 1 788,29 = 16 094,61 zł
+    (styczeń–wrzesień, wrzesień zapłacony 20.10). Październik–grudzień nie mają kartoteki ani składki zdrowotnej,
+    więc zeznanie powstaje bez odmowy. Przychód 30 000 zł w styczniu, bez kosztów: dochód 30 000 zł."""
+    conn = _baza(tmp_path, koniec=KONIEC_2026)
+    _profil_liniowy(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, "2026-01", "30000", 1)
+    _zaplac_do_konca_2026(conn)
+    _zamknij_do_konca_2026(conn)
+
+    wynik = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-10", rok=2026, data_zakonczenia=KONIEC_2026)
+    dane = pit36l_roczny.wylicz(conn, 2026, data_zakonczenia=KONIEC_2026)
+    conn.close()
+    assert wynik.skladka_zdrowotna == Decimal("0")
+    assert dane.dochod_roczny == Decimal("30000")
+    assert dane.odliczenie_skladek_spolecznych == Decimal("16094.61")
+
+
+def test_pit36_skala_po_zakonczeniu_odlicza_skladke_za_wrzesien_zaplacona_w_pazdzierniku(tmp_path: Path):
+    """Ta sama sytuacja na skali (PIT-36): odliczenie 9 × 1 788,29 = 16 094,61 zł, bez odmowy za październik."""
+    conn = _baza(tmp_path, koniec=KONIEC_2026)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+    zasiej_pit11_bez_wyplat(conn, rok=2026)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, "2026-01", "30000", 1)
+    _zaplac_do_konca_2026(conn)
+    _zamknij_do_konca_2026(conn)
+
+    dane = pit36_roczny.wylicz(conn, 2026, data_zakonczenia=KONIEC_2026)
+    conn.close()
+    assert dane.odliczenie_skladek_spolecznych == Decimal("16094.61")
+
+
+def test_brak_kartoteki_za_miesiac_przed_zakonczeniem_nadal_odmawia(tmp_path: Path):
+    """Kartoteka kończy się 31.07, działalność 30.09. Sierpień jest w działalności, a tytułu nie ma:
+    odmowa za 2026-08 zostaje (ta sama odmowa co bez daty zakończenia)."""
+    conn = _baza(tmp_path, koniec=date(2026, 7, 31))
+    for miesiac in range(1, 8):
+        _zaplac(conn, f"2026-{miesiac:02d}", SKLADKA_MIESIECZNA, date(2026, miesiac, 10))
+    with pytest.raises(PodatkiError) as blad:
+        skladki_spoleczne.odliczenie_zaplacone_w_roku(
+            conn, rok=2026, miesiac_startowy="2026-01", data_zakonczenia=KONIEC_2026
+        )
+    conn.close()
+    assert blad.value.kod == "podatki.brak_okresu_ubezpieczenia"
+    assert "2026-08-01" in str(blad.value)
+
+
+def test_dzialalnosc_trwajaca_nadal_odmawia_za_pazdziernik_bez_daty_zakonczenia(tmp_path: Path):
+    """Kartoteka kończy się 30.09, ale config nie ma `data_zakonczenia`: program nie zakłada zakończenia
+    i odmawia za październik jak dotąd."""
+    conn = _baza(tmp_path, koniec=KONIEC_2026)
+    for miesiac in range(1, 10):
+        _zaplac(conn, f"2026-{miesiac:02d}", SKLADKA_MIESIECZNA, date(2026, miesiac, 10))
+    with pytest.raises(PodatkiError) as blad:
+        skladki_spoleczne.odliczenie_zaplacone_w_roku(conn, rok=2026, miesiac_startowy="2026-01")
+    conn.close()
+    assert blad.value.kod == "podatki.brak_okresu_ubezpieczenia"
+    assert "2026-10-01" in str(blad.value)
+
+
+def test_koniec_po_roku_nie_zmienia_odliczenia_dzialalnosci_trwajacej(tmp_path: Path):
+    """Działalność trwa cały rok 2026 i zakończy się dopiero w 2027: odliczenie jak dotąd, 12 × 1 788,29 = 21 459,48 zł."""
+    conn = _baza(tmp_path)
+    _zaplac_caly_rok(conn)
+    odliczenie = skladki_spoleczne.odliczenie_zaplacone_w_roku(
+        conn, rok=2026, miesiac_startowy="2026-01", data_zakonczenia=date(2027, 3, 31)
+    )
+    conn.close()
+    assert odliczenie == Decimal("21459.48")

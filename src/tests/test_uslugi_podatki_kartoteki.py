@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
@@ -14,6 +15,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 
@@ -484,6 +486,43 @@ def test_zaplanuj_zmiane_profilu_kod_w_wykazie_nazwa_niezgodna_ma_ostrzezenie(tm
     assert "URZĄD SKARBOWY W BOLESŁAWCU" in wynik.ostrzezenia[0]
 
 
+def test_popraw_profil_zapisuje_stan_przed_i_po_w_dzienniku(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    uslugi_podatki.zapisz_profil_podatkowy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Test",
+        adres_urzedu="ul. Testowa 1",
+    )
+    pid = conn.execute("SELECT id FROM profil_podatkowy").fetchone()[0]
+
+    wynik = uslugi_podatki.popraw_profil(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        profil_id=pid,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Test",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+    assert wynik.profil_id == pid
+    przed, po = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'profil_podatkowy_poprawiony'"
+    ).fetchone()
+    assert (json.loads(przed)["forma_opodatkowania"], json.loads(po)["forma_opodatkowania"]) == ("liniowy", "skala")
+    assert json.loads(po)["obowiazuje_od"] == json.loads(przed)["obowiazuje_od"] == "2026-01-01"
+
+
 def test_pelna_historia_osoby_ma_okresy_i_ulgi_takze_usunieta(tmp_path, conn, kontekst):
     """`Pokaż pełną historię` czytał tylko wpisy o osobie, więc okres i ulga zapisane po jej dodaniu
     były niewidoczne. Ulga usunięta nie ma już wiersza, a jej zapis z `dane_przed` też ma wejść do historii.
@@ -518,3 +557,69 @@ def test_pelna_historia_osoby_ma_okresy_i_ulgi_takze_usunieta(tmp_path, conn, ko
         "ulga_skladkowa_zapisana",
         "ulga_skladkowa_usunieta",
     ]
+
+
+def _profil_z_dra(cfg, conn, kontekst) -> int:
+    """Profil od 1 września 2026 z dwiema złożonymi DRA (wrzesień i październik): forma wchodzi do DRA."""
+    wynik = uslugi_podatki.zapisz_profil_podatkowy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-09-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="PIERWSZY URZĄD SKARBOWY WARSZAWA-ŚRÓDMIEŚCIE",
+        adres_urzedu="ul. Testowa 1",
+    )
+    for okres in ("2026-09", "2026-10"):
+        zlozenia_model.zapisz(
+            conn, kanal="zus_dra", rodzaj="ZUS DRA", zlozono=f"{okres}-10", status="przyjete", okres=okres
+        )
+    return wynik.profil_id
+
+
+def test_popraw_zmiana_formy_po_zlozonej_dra_ma_ostrzezenie_z_miesiacami(tmp_path, conn, kontekst):
+    """Forma opodatkowania wchodzi do DRA (składka zdrowotna). Korekta formy za okres ze złożoną DRA
+    przechodzi, ale wynik niesie ostrzeżenie z miesiącami do korekty DRA. Bez tego ostrzeżenia dawna forma
+    zostaje w złożonej DRA bez śladu na ekranie."""
+    cfg = _cfg(tmp_path)
+    pid = _profil_z_dra(cfg, conn, kontekst)
+
+    wynik = uslugi_podatki.popraw_profil(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        profil_id=pid,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="PIERWSZY URZĄD SKARBOWY WARSZAWA-ŚRÓDMIEŚCIE",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+    assert len(wynik.ostrzezenia) == 1
+    assert "DRA za miesiące 2026-09, 2026-10" in wynik.ostrzezenia[0]
+
+
+def test_popraw_bez_zmiany_formy_nie_mowi_o_dra(tmp_path, conn, kontekst):
+    """Korekta, która nie zmienia formy, nie dotyka składki zdrowotnej w DRA, więc nie ma ostrzeżenia o DRA."""
+    cfg = _cfg(tmp_path)
+    pid = _profil_z_dra(cfg, conn, kontekst)
+
+    wynik = uslugi_podatki.popraw_profil(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        profil_id=pid,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="PIERWSZY URZĄD SKARBOWY WARSZAWA-ŚRÓDMIEŚCIE",
+        adres_urzedu="ul. Inna 2",
+    )
+
+    assert wynik.ostrzezenia == ()

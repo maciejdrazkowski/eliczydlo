@@ -14,7 +14,7 @@ from typing import Any
 
 from eliczydlo.faktury import numeracja
 from eliczydlo.uslugi import kpir as uslugi_kpir
-from tests.conftest import kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 ROK = 2026
 
@@ -73,12 +73,12 @@ def zasiej_faktury_sprzedazy(conn: sqlite3.Connection) -> None:
         conn.execute(
             """
             UPDATE faktura_sprzedazy SET
-                data_wystawienia = ?, nabywca_nip = ?, nabywca_nazwa = ?, nabywca_adres = ?,
+                data_wystawienia = ?, sprzedawca_nip = ?, nabywca_nip = ?, nabywca_nazwa = ?, nabywca_adres = ?,
                 tryb_vat = 'zwolniony_113', netto = ?, vat = '0.00', brutto = ?, status = ?, nr_ksef = ?,
                 gtu = '', tp = 0
             WHERE id = ?
             """,
-            ("2026-08-20", "1111111111", "Gmina Testowa", "ul. Urzędowa 5, 00-002 Testowo", brutto, brutto, status, nr_ksef, szkic.id),
+            ("2026-08-20", NIP_TESTOWY, "1111111111", "Gmina Testowa", "ul. Urzędowa 5, 00-002 Testowo", brutto, brutto, status, nr_ksef, szkic.id),
         )
         conn.execute(
             """

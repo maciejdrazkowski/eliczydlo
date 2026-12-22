@@ -395,7 +395,7 @@ def sprawdz_przed_numerem(
         odmow_gdy_otwarta(conn, szkic.id, szkic.numer)
 
 
-def _sprawdz_zaliczki_do_rozliczenia(
+def sprawdz_zaliczki_do_rozliczenia(
     conn: sqlite3.Connection,
     seria: numeracja.Seria,
     zaliczki_ids: tuple[int, ...],
@@ -473,7 +473,7 @@ def sprawdz_tozsamosc_zaliczek(
     waluta: str,
 ) -> None:
     """Zaliczka pomniejsza fakturę rozliczeniową tylko u tego samego nabywcy i w tej samej walucie (art. 106f ust. 3
-    ustawy o VAT). NIP sprawdza `_sprawdz_zaliczki_do_rozliczenia`, ale nabywca zagraniczny bez numeru ma pusty NIP,
+    ustawy o VAT). NIP sprawdza `sprawdz_zaliczki_do_rozliczenia`, ale nabywca zagraniczny bez numeru ma pusty NIP,
     więc dwaj tacy nabywcy przeszliby tam jako ten sam. Tu porównuje się rodzaj identyfikatora i kraj. Kwot program
     nie przelicza między walutami, więc waluta zaliczki musi być walutą faktury rozliczeniowej."""
     for zaliczka_id in zaliczki_ids:
@@ -512,7 +512,7 @@ def _sprawdz_sprzedaz_poza_zawieszeniem(
             kod="faktury.sprzedaz_w_zawieszeniu")
 
 
-def _sprawdz_rok_serii(dane: DaneFaktury, rok: int) -> None:
+def sprawdz_rok_serii(dane: DaneFaktury, rok: int) -> None:
     """Numer faktury niesie rok serii (FV/{rok}/N), a KSeF i katalog roku biorą go z numeru. Data wystawienia
     w innym roku niż wybrany rok przeniosłaby fakturę do złego roku, więc odmowa idzie przed rezerwacją numeru."""
     if dane.data_wystawienia.year != rok:
@@ -562,7 +562,9 @@ def _sprawdz_zgodnosc_serii(
             kod="faktury.wystaw_faktury")
 
 
-def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury) -> bool:
+def _sprawdz_metode_kasowa_faktury(
+    conn: sqlite3.Connection, probe: DaneFaktury, *, od_dzialalnosci: date | None = None
+) -> bool:
     """Czy faktura idzie na metodzie kasowej (art. 21 ust. 1 ustawy o VAT), zwraca P_16 = 1.
 
     Brak odpowiedzi w profilu to odmowa: program nie wie, czy podatnik rozlicza się kasowo.
@@ -585,7 +587,7 @@ def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury)
             kod="faktury.metoda_kasowa_stawka",
         )
     try:
-        podatki_vat_kasowy.wymagaj_metody_kasowej(conn, dzien=dzien)
+        podatki_vat_kasowy.wymagaj_metody_kasowej(conn, dzien=dzien, od_dzialalnosci=od_dzialalnosci)
     except PodatkiError as blad:
         raise FakturyError(f"Faktury nie wystawiono. {blad}", kod="faktury.metoda_kasowa") from blad
     if probe.waluta != "PLN":
@@ -750,7 +752,7 @@ def wystaw(
     # numeru (reguła twarda 8). `zbuduj_dane` to czysta funkcja danych formularza,
     # więc próbna budowa z numerem o właściwym kształcie nic nie zapisuje.
     # Numer z bazy nadal ustala rezerwacja, a właściwa treść powstaje niżej.
-    _sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids, nabywca_nip=nabywca_nip)
+    sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids, nabywca_nip=nabywca_nip)
     probe = zbuduj_dane(f"{seria}/{rok}/0")
     if seria == "ROZ":
         sprawdz_tozsamosc_zaliczek(
@@ -758,14 +760,14 @@ def wystaw(
             rodzaj_id=probe.nabywca.rodzaj_id, kod_kraju=probe.nabywca.kod_kraju, waluta=probe.waluta,
         )
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
-    _sprawdz_rok_serii(probe, rok)
+    sprawdz_rok_serii(probe, rok)
     _sprawdz_budowlana_nabywca(probe)
     if zastepuje_fakture_id is not None:
         sprawdz_date_zastepczej(
             conn, zastepuje_fakture_id, probe.data_sprzedazy,
             potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
         )
-    metoda_kasowa = _sprawdz_metode_kasowa_faktury(conn, probe)
+    metoda_kasowa = _sprawdz_metode_kasowa_faktury(conn, probe, od_dzialalnosci=cfg.data_rozpoczecia)
     if metoda_kasowa and seria in ("ZAL", "ROZ"):
         raise FakturyError(
             "Faktury nie wystawiono. Faktura zaliczkowa albo rozliczeniowa na metodzie kasowej nie jest "

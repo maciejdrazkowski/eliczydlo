@@ -262,6 +262,10 @@ def test_zaliczka_kwartalna_na_stronie_pokazuje_kwote_termin_i_podstawe(klient, 
     # sty 10 000 zł = 1 200,00 zł, lut 2 500,50 zł = 300,06 zł, razem 1 500,06 zł, do pełnych złotych 1 500 zł
     # (art. 63 § 1 Ordynacji). Termin 20.04.2026 (art. 21 ust. 1a). Rok 2026 to rok rozpoczęcia działalności w
     # konfiguracji testowej, więc limit 200 000 euro nie dotyczy; kurs 4,2345 idzie formularzem.
+    # Fixture zakłada otwarty profil miesięczny od 2025. Profil od 1.01.2026 nie może na niego nachodzić, więc
+    # poprzedni okres domykamy datą zakończenia, tak jak wymaga program (`podatki.nakladanie_okresow_profilu`).
+    baza_ksiegowa.execute("UPDATE profil_podatkowy SET obowiazuje_do = ? WHERE obowiazuje_do IS NULL", ("2025-12-31",))
+    baza_ksiegowa.commit()
     podatki_profil.zapisz(
         baza_ksiegowa,
         obowiazuje_od=date(2026, 1, 1),

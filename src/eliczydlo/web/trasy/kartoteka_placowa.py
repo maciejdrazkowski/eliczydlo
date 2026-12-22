@@ -241,9 +241,12 @@ def _wiersze_znacznikow(znaczniki: list[ZnacznikNiepelnosprawnosci]) -> list[dic
 
 
 @router.get(EKRAN.sciezka)
-def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str = "") -> Response:
+def kartoteka_placowa(
+    request: Request, skoryguj: str = "", skoryguj_stope: str = "", dane_pesel: str = ""
+) -> Response:
     """Strona z kartoteką. `skoryguj` i `skoryguj_stope` (id z listy) wypełniają formularze korekty
-    obecnymi wartościami z serwera, tak jak okno po wyborze pozycji."""
+    obecnymi wartościami z serwera, tak jak okno po wyborze pozycji. `dane_pesel` wczytuje zapisane dane do
+    zgłoszenia tej osoby do formularza, żeby pusty formularz nie kasował adresów."""
     with otworz(request, EKRAN) as kon:
         umowy = polecenia.lista_umow_placowych(
             kon.cfg, kon.conn, kontekst=kon.kontekst("kartoteka płacowa: umowy")
@@ -252,6 +255,14 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
             kon.cfg, kon.conn, kontekst=kon.kontekst("kartoteka płacowa: stopy")
         )
         stopy = stan.stopy
+        dane_osoby: dict[str, str] = {}
+        if dane_pesel.strip():
+            dane_osoby = polecenia.dane_zgloszenia_osoby_stan(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("kartoteka płacowa: dane osoby do zgłoszenia"),
+                pesel_tekst=dane_pesel.strip(),
+            )
         wiersze_umow = [
             {
                 "osoba": f"{u.imie} {u.nazwisko}",
@@ -377,6 +388,8 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
             "token_stopa": operacje.nowy_token(),
             "token_status_osoby": operacje.nowy_token(),
             "token_dane_osoby": operacje.nowy_token(),
+            "dane_osoby": dane_osoby,
+            "dane_pesel": dane_pesel.strip(),
             "token_znacznik": operacje.nowy_token(),
             "token_znacznik_zamknij": operacje.nowy_token(),
             "token_znacznik_usun": operacje.nowy_token(),
@@ -827,8 +840,16 @@ def zapisz_dane_osoby_strona(
     korespondencja_dom: str = Form(""),
     korespondencja_lokal: str = Form(""),
     korespondencja_telefon: str = Form(""),
+    wczytano: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
+        def pole(wartosc: str) -> str | None:
+            # Formularz bez wczytanych danych wysyła puste pola: wtedy pustość zostawia zapis, a jawne czyszczenie
+            # jest możliwe tylko po wczytaniu danych z kartoteki (pole `wczytano`).
+            if not wczytano and not wartosc.strip():
+                return None
+            return wartosc.strip()
+
         uzupelnij(
             {
                 "PESEL": pesel,
@@ -846,30 +867,30 @@ def zapisz_dane_osoby_strona(
             kon.conn,
             kontekst=kon.kontekst("strona: dane osoby do zgłoszenia"),
             pesel_tekst=pesel.strip(),
-            nazwisko_rodowe=nazwisko_rodowe.strip(),
-            obywatelstwo=obywatelstwo.strip(),
-            kod_zawodu=kod_zawodu.strip(),
-            kod_oddzialu_nfz=kod_oddzialu_nfz.strip(),
-            zameldowanie_kod=zameldowanie_kod.strip(),
-            zameldowanie_miejscowosc=zameldowanie_miejscowosc.strip(),
-            zameldowanie_gmina=zameldowanie_gmina.strip(),
-            zameldowanie_ulica=zameldowanie_ulica.strip(),
-            zameldowanie_dom=zameldowanie_dom.strip(),
-            zameldowanie_lokal=zameldowanie_lokal.strip(),
-            zameldowanie_telefon=zameldowanie_telefon.strip(),
-            zamieszkanie_kod=zamieszkanie_kod.strip(),
-            zamieszkanie_miejscowosc=zamieszkanie_miejscowosc.strip(),
-            zamieszkanie_gmina=zamieszkanie_gmina.strip(),
-            zamieszkanie_ulica=zamieszkanie_ulica.strip(),
-            zamieszkanie_dom=zamieszkanie_dom.strip(),
-            zamieszkanie_lokal=zamieszkanie_lokal.strip(),
-            zamieszkanie_telefon=zamieszkanie_telefon.strip(),
-            korespondencja_kod=korespondencja_kod.strip(),
-            korespondencja_miejscowosc=korespondencja_miejscowosc.strip(),
-            korespondencja_ulica=korespondencja_ulica.strip(),
-            korespondencja_dom=korespondencja_dom.strip(),
-            korespondencja_lokal=korespondencja_lokal.strip(),
-            korespondencja_telefon=korespondencja_telefon.strip(),
+            nazwisko_rodowe=pole(nazwisko_rodowe),
+            obywatelstwo=pole(obywatelstwo),
+            kod_zawodu=pole(kod_zawodu),
+            kod_oddzialu_nfz=pole(kod_oddzialu_nfz),
+            zameldowanie_kod=pole(zameldowanie_kod),
+            zameldowanie_miejscowosc=pole(zameldowanie_miejscowosc),
+            zameldowanie_gmina=pole(zameldowanie_gmina),
+            zameldowanie_ulica=pole(zameldowanie_ulica),
+            zameldowanie_dom=pole(zameldowanie_dom),
+            zameldowanie_lokal=pole(zameldowanie_lokal),
+            zameldowanie_telefon=pole(zameldowanie_telefon),
+            zamieszkanie_kod=pole(zamieszkanie_kod),
+            zamieszkanie_miejscowosc=pole(zamieszkanie_miejscowosc),
+            zamieszkanie_gmina=pole(zamieszkanie_gmina),
+            zamieszkanie_ulica=pole(zamieszkanie_ulica),
+            zamieszkanie_dom=pole(zamieszkanie_dom),
+            zamieszkanie_lokal=pole(zamieszkanie_lokal),
+            zamieszkanie_telefon=pole(zamieszkanie_telefon),
+            korespondencja_kod=pole(korespondencja_kod),
+            korespondencja_miejscowosc=pole(korespondencja_miejscowosc),
+            korespondencja_ulica=pole(korespondencja_ulica),
+            korespondencja_dom=pole(korespondencja_dom),
+            korespondencja_lokal=pole(korespondencja_lokal),
+            korespondencja_telefon=pole(korespondencja_telefon),
         )
         return "Zapisano dane osoby do zgłoszenia ZUA i ZZA."
 

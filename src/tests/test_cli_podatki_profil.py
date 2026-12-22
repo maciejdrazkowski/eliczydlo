@@ -480,6 +480,62 @@ def _metoda_kasowa_profilu_1(repo: Path) -> int | None:
     return wiersz[0]
 
 
+def test_popraw_z_cli_przyjmuje_metode_kasowa_i_czysci_nip_tylko_jawnie(repo, capsys):
+    """`popraw` bez `--nip-urzedu` zostawia zapisany NIP, `--wyczysc-nip` kasuje go jawnie,
+    a `--metoda-kasowa` przyjmuje się, gdy zapisanej jeszcze nie ma. Przed poprawką `popraw` nie znał tych opcji."""
+    assert _uruchom(
+        repo,
+        "podatki", "profil", "zapisz",
+        "--od", "2026-01-01",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "niezarejestrowany",
+        "--czestotliwosc-jpk", "kwartalna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+        "--nip-urzedu", "1234567890",
+    ) == 0
+    capsys.readouterr()
+
+    kod_bez_wyczyszczenia = _uruchom(
+        repo,
+        "podatki", "profil", "popraw", "--id", "1",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "kwartalna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+        "--metoda-kasowa", "tak",
+    )
+    assert kod_bez_wyczyszczenia == 0
+    _cfg, conn = _polacz(repo)
+    try:
+        po_zwyklej_korekcie = conn.execute("SELECT nip_urzedu, metoda_kasowa FROM profil_podatkowy").fetchone()
+    finally:
+        conn.close()
+    assert tuple(po_zwyklej_korekcie) == ("1234567890", 1)
+
+    kod = _uruchom(
+        repo,
+        "podatki", "profil", "popraw", "--id", "1",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "kwartalna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+        "--wyczysc-nip",
+    )
+    assert kod == 0
+    _cfg, conn = _polacz(repo)
+    try:
+        nip = conn.execute("SELECT nip_urzedu FROM profil_podatkowy").fetchone()[0]
+    finally:
+        conn.close()
+    assert nip is None
+
+
 def test_ustaw_metode_kasowa_zapisuje_wiersz_profilu_i_dziennik(repo, capsys):
     # Kwartalny profil bez odpowiedzi odmawia zapisu, więc zakładamy go z "nie" (wartość 0 w bazie).
     assert _uruchom(repo, *_ZAPISZ_KWARTALNY, "--metoda-kasowa", "nie") == 0

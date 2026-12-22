@@ -34,6 +34,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.web.srodowisko_ksef import srodowisko_domyslne
 from tests.conftest import NIP_TESTOWY
 from tests.pomocnicze_ile_odlozyc import faktura_z_vatem
@@ -57,6 +58,16 @@ WYTWORZENIE = datetime(2026, 10, 1, 12, 0, 0)
 
 def _kontekst(ustawienia):
     return sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="test")
+
+
+MIESIACE_2026 = tuple(f"2026-{miesiac:02d}" for miesiac in range(1, 13))
+
+
+def _nadwyzka_zero(baza_ksiegowa, ustawienia, okresy=MIESIACE_2026) -> None:
+    """Firma czynna od początku roku bez deklaracji JPK w programie: P_39 okresu to nadwyżka wpisana jawnie przez
+    usługę jako zero, a nie domyślne zero. Bez wpisu odczyt P_39 odmawia (`jpk.brak_nadwyzki_otwarcia`)."""
+    for okres in okresy:
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(baza_ksiegowa, okres, "0", kontekst=_kontekst(ustawienia))
 
 
 @pytest.fixture
@@ -230,6 +241,7 @@ def test_v7m_z_strony_to_bajty_adaptera(klient, konto, zegar, ustawienia, baza_k
 @pokrywa_mutacje("generuj_jpk_v7k")
 def test_v7k_z_strony_to_bajty_adaptera(klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie):
     csrf = zaloguj(klient, zegar)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
     # Kwartalnik czynny od początku roku: bramka metody (art. 99 ust. 3
     # ustawy o VAT) przepuszcza generację JPK_V7K tylko przy profilu
     # kwartalnym obejmującym cały okres.
@@ -302,6 +314,7 @@ def test_strona_v7k_pokazuje_przed_wysylka_kwoty_kwartalu(klient, konto, zegar, 
     """Sprzedaż 1000 zł netto i 230 zł VAT w lipcu. Plik za wrzesień niesie deklarację całego kwartału, więc
     P_38 wynosi 230 zł, choć we wrześniu sprzedaży nie ma. Plik za lipiec deklaracji nie ma."""
     zaloguj(klient, zegar)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
     podatki_profil.zapisz(
         baza_ksiegowa,
         obowiazuje_od=date(2025, 1, 1),
@@ -377,10 +390,10 @@ def test_pkpir_nie_dotyczy_spolki(klient, konto, zegar, ustawienia, baza_ksiegow
 
 
 @pytest.fixture
-def firma_czynna(baza_ksiegowa):
+def firma_czynna(baza_ksiegowa, ustawienia):
     """Podatnik czynny, metoda MIESIĘCZNA — realny profil w kartotece,
     nie łatka odczytu: ekran rozstrzyga po nim i rodzaj JPK (V7M/V7K),
-    i status „czynny” (art. 99 ust. 2 i 3 ustawy o VAT)."""
+    i status „czynny” (art. 99 ust. 2 i 3 ustawy o VAT). Nadwyżka z poprzedniego okresu jest jawnym zerem."""
     podatki_profil.zapisz(
         baza_ksiegowa,
         obowiazuje_od=date(2026, 1, 1),
@@ -391,6 +404,7 @@ def firma_czynna(baza_ksiegowa):
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
     )
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
 
 
 @pytest.fixture
@@ -878,6 +892,7 @@ def test_v7k_zwrot_z_formularza_strony_trafia_do_zapisanej_deklaracji(
     w zapisanej deklaracji kwartalnej (wiersz `jpk_v7k_deklaracja`), jak w oknie i w CLI. Profil kwartalny,
     bo JPK_V7K za miesięczny profil jest odmawiany (art. 99 ust. 3 ustawy o VAT)."""
     csrf = zaloguj(klient, zegar)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
     podatki_profil.zapisz(
         baza_ksiegowa,
         obowiazuje_od=date(2026, 1, 1),
@@ -1363,6 +1378,146 @@ def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
         assert "Content-Disposition" not in odp.headers
         assert odmowa_sierpnia in odp.text
         assert f'href="/vat-jpk/pobierz?okres={okres}&amp;rodzaj=JPK_V7K"' in odp.text
+
+
+@pokrywa_mutacje("dopytaj_status_jpk")
+def test_dopytanie_statusu_v7m_zleca_zadanie_z_okresem_i_bramka_z_jpk(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna
+):
+    """Przycisk „Dopytaj bramkę o status wysyłki” zleca `jpk_dopytaj_status` do kolejki workera z okresem
+    i bramką z `[jpk]`. To ta sama usługa co `jpk dopytaj-status` i okno. Nic nie idzie do urzędu,
+    więc bez potwierdzenia. Test zapisu pokrywa tę trasę w mapie pokrycia strony."""
+    from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
+
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post("/vat-jpk/dopytaj-status", data={"csrf": csrf, "token_operacji": TOKEN, "okres": OKRES})
+
+    assert odp.status_code == 200, odp.text[:300]
+    (wiersz,) = _zadania(baza_ksiegowa)
+    assert wiersz[0] == "jpk_dopytaj_status"
+    parametry = json.loads(wiersz[1])
+    assert parametry["okres"] == OKRES
+    assert parametry["srodowisko"] == srodowisko_wysylki_jpk(ustawienia.cfg)
+
+
+@pokrywa_mutacje("dopytaj_status_jpk")
+def test_dopytanie_statusu_v7k_ma_formularz_na_stronie_i_zleca_to_samo_zadanie(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Podatnik kwartalny ma przycisk dopytania na stronie, a nie tylko w CLI i oknie. Formularz celuje w swój
+    kontener wysyłki (`#zadanie-wysylki-v7k`), a POST zleca to samo zadanie `jpk_dopytaj_status` co V7M."""
+    from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
+
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    csrf = zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert 'action="/vat-jpk/dopytaj-status"' in strona.text
+    assert 'hx-target="#zadanie-wysylki-v7k"' in strona.text
+    odp = klient.post("/vat-jpk/dopytaj-status", data={"csrf": csrf, "token_operacji": TOKEN, "okres": OKRES})
+    assert odp.status_code == 200, odp.text[:300]
+    (wiersz,) = _zadania(baza_ksiegowa)
+    assert wiersz[0] == "jpk_dopytaj_status"
+    assert json.loads(wiersz[1])["srodowisko"] == srodowisko_wysylki_jpk(ustawienia.cfg)
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_dopytanie_na_stronie_tylko_dla_osoby_fizycznej(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, forma_prawna
+):
+    """Formularz dopytania stoi w bloku osoby fizycznej przy wysyłce. Spółka czynna nie wysyła z programu,
+    więc nie ma czego dopytywać i formularza nie dostaje. Przycisk dla osoby fizycznej sprawdza test niżej."""
+    csrf = zaloguj(klient, zegar)
+    assert 'id="przycisk-dopytaj-status"' not in klient.get(f"/vat-jpk?okres={OKRES}").text
+
+    kartoteka = klient.post(
+        "/vat-jpk/spolka/ustal",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "obowiazuje_od": "2026-01-01",
+            "status_vat": "czynny",
+            "podstawa": "VAT-R przyjęty 20.02.2027",
+        },
+    )
+    assert kartoteka.status_code == 200, kartoteka.text[:300]
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert 'id="wysylka-bez-danych-autoryzujacych"' in strona.text
+    assert 'id="przycisk-dopytaj-status"' not in strona.text
+
+
+def test_dopytanie_na_stronie_dla_osoby_fizycznej(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna):
+    """Osoba fizyczna (JDG) wysyła z programu, więc przy wysyłce stoi formularz dopytania z przyciskiem, a bloku
+    danych spółki bez autoryzacji nie ma."""
+    zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    assert 'id="przycisk-dopytaj-status"' in strona.text
+    assert 'id="wysylka-bez-danych-autoryzujacych"' not in strona.text
+
+
+@pokrywa_mutacje("zamknij_probe_jpk")
+def test_zamkniecie_na_stronie_przy_dwoch_probach_wymaga_rodzaju(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Za okres i bramkę wiszą próby V7M i V7K. Zamknięcie bez wskazanego rodzaju odmawia (409) i nic nie zamyka.
+    Z polem `rodzaj` zamyka tylko próbę V7K. Ta sama usługa co `jpk zamknij-probe --rodzaj`. Bez profilu w kartotece:
+    profil czynnego czytałby zapisany plik V7M, a test wstawia wiersze deklaracji bez plików."""
+    from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
+
+    srodowisko = srodowisko_wysylki_jpk(ustawienia.cfg)
+    baza_ksiegowa.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES (?, 'v7m.xml', '0', '0', '0', '0', '0', '0')",
+        (OKRES,),
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES (?, 1, 'v7k.xml')", (OKRES,)
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) VALUES (?, ?, 'dane_autoryzujace')",
+        (OKRES, srodowisko),
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) VALUES (?, ?, 'dane_autoryzujace')",
+        (OKRES, srodowisko),
+    )
+    baza_ksiegowa.commit()
+    csrf = zaloguj(klient, zegar)
+    dane = {
+        "csrf": csrf,
+        "token_operacji": TOKEN,
+        "okres": OKRES,
+        "potwierdzenie": f"ZAMKNIJ PROBE JPK {OKRES}",
+        "numer_referencyjny": "",
+    }
+
+    bez_rodzaju = klient.post("/vat-jpk/zamknij-probe", data=dane)
+
+    assert bez_rodzaju.status_code == 409
+    assert "nierozstrzygnięte próby JPK_V7M i JPK_V7K" in bez_rodzaju.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM proba_wysylki_jpk WHERE zakonczono_ts IS NULL") == 1
+
+    z_rodzajem = klient.post("/vat-jpk/zamknij-probe", data={**dane, "rodzaj": "JPK_V7K"})
+
+    assert z_rodzajem.status_code == 200, z_rodzajem.text[:300]
+    zamknieta = baza_ksiegowa.execute("SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk_v7k").fetchone()
+    assert tuple(zamknieta) == ("odrzucone", 1)
+    assert baza_ksiegowa.execute("SELECT zakonczono_ts FROM proba_wysylki_jpk").fetchone()[0] is None
 
 
 @pokrywa_mutacje("ustaw_nadwyzke_otwarcia_jpk")

@@ -140,6 +140,46 @@ def test_korekta_zakupu_ze_zaplatami_odmawia(conn):
     assert blad.value.kod == "podatki.vat_kasowy_korekta_zaplata"
 
 
+def _korekta_zakupu_minus_123(conn, tmp_path, nr: str) -> int:
+    """Korekta zakupu -123,00 zł (netto -100,00, VAT -23,00) z czerwca 2027 na metodzie kasowej. Zwraca id korekty."""
+    korygowana = _faktura(
+        conn, nr=f"{nr}-FV", data="2027-05-10", netto="1000.00", vat="230.00",
+        data_nadania="2027-05-10T10:00:05+00:00",
+    )
+    korekta = _faktura(
+        conn, nr=nr, data="2027-06-15", netto="-100.00", vat="-23.00",
+        data_nadania="2027-06-15T10:00:05+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, f"{nr}.xml", f"KSEF-{nr}-FV"),
+    )
+    _zakup_kasowy(conn, korygowana)
+    _zakup_kasowy(conn, korekta)
+    return korekta
+
+
+def test_zwrot_od_dostawcy_za_korekte_zakupu_nie_jest_nadplata(conn, tmp_path):
+    """Dostawca zwraca 123,00 zł za korektę -123,00 zł: wpływ z wyciągu przypisuje się do korekty. Zwrot ma
+    wielkość jej wartości, więc jej nie przekracza. Przed poprawką program mierzył go z dodatnim brutto
+    i odmawiał (0 + 123 > -123), więc rozliczenie zwrotu nie dawało się zapisać."""
+    korekta = _korekta_zakupu_minus_123(conn, tmp_path, "C073-7")
+
+    assert vat_kasowy.przekroczenie_brutto(conn, "zakup", korekta, Decimal("123.00")) is None
+
+
+def test_drugi_zwrot_za_korekte_zakupu_przekracza_jej_wartosc(conn, tmp_path):
+    """Ręczny zwrot 123,00 zł już jest; drugi taki sam przekroczyłby wartość korekty 123,00 zł i jest odmową."""
+    korekta = _korekta_zakupu_minus_123(conn, tmp_path, "C073-8")
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-06-20', '-123.00')",
+        (korekta,),
+    )
+    conn.commit()
+
+    komunikat = vat_kasowy.przekroczenie_brutto(conn, "zakup", korekta, Decimal("123.00"))
+
+    assert komunikat is not None and "przekroczy wartość korekty" in komunikat
+
+
 def _korekta_do_faktury_niezaplaconej(conn, tmp_path, *, zaplata: str | None) -> int:
     """Zakup 1230,00 zł z maja 2027 (opcjonalnie z jedną zapłatą) i korekta -615,00 zł z czerwca,
     wskazująca ten zakup w XML. Zwraca id korekty."""

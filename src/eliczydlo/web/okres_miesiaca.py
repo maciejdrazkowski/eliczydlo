@@ -280,9 +280,9 @@ def odpowiedz_wyniku(
     odmowa (`blad` w wyniku) ma status 200 jak w pulpicie, a trwająca
     operacja (`w_toku`) 409. `odswiez_widok` po udanej zmianie przeładowuje
     widok przez `HX-Refresh`, żeby lista na nim nie czekała na kliknięcie.
-    `odnow_token` (id ukrytego pola `token_operacji` w formularzu) dostaje nowy token przez
-    `hx-swap-oob`: po odmowie poprawiony formularz i po sukcesie kolejne wysłanie idą nowym tokenem,
-    a nie powtórką zamkniętej operacji."""
+    `odnow_token` (id ukrytego pola `token_operacji` w formularzu) dostaje nowy token przez `hx-swap-oob`
+    po każdym wyniku, poza `w_toku`: po odmowie poprawiony formularz i po sukcesie kolejne wysłanie idą
+    nowym tokenem, a nie powtórką zamkniętej operacji."""
     odpowiedz = SZABLONY.TemplateResponse(
         request,
         "_wynik.html",
@@ -291,7 +291,9 @@ def odpowiedz_wyniku(
             "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
             "blad": "blad" in wynik,
             "powtorka": stan == "powtorka",
-            "odnow": {"id": odnow_token, "token": operacje.nowy_token()} if odnow_token else None,
+            "odnow": {"id": odnow_token, "token": operacje.nowy_token()}
+            if odnow_token and stan != "w_toku"
+            else None,
         },
         status_code=409 if stan == "w_toku" else 200,
     )

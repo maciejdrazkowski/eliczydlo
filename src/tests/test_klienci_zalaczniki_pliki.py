@@ -13,10 +13,16 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+from datetime import date
 from pathlib import Path
 
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 PDF = b"%PDF-1.4\n% zestawienie roczne 2026, dane testowe\n%%EOF\n"
 XML = b'<?xml version="1.0" encoding="UTF-8"?>\n<Deklaracja dane="testowe"/>\n'
@@ -25,6 +31,30 @@ XML = b'<?xml version="1.0" encoding="UTF-8"?>\n<Deklaracja dane="testowe"/>\n'
 def _sciezka_biezaca(cfg, *czesci: str, nazwa: str, zawartosc: bytes) -> Path:
     skrot = hashlib.sha256(zawartosc).hexdigest()[:12]
     return cfg.sciezka("biezace").joinpath(*czesci) / f"{skrot}-{nazwa}"
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport", "baza_danych": "test.db"},
+        },
+    )
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
 
 
 def test_potwierdzenie_przelewu_nadpisuje_uciety_plik(cfg, conn, kontekst) -> None:

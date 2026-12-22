@@ -25,6 +25,13 @@
   <button type="submit" class="nieodwracalny">Zleć wysyłkę JPK_V7M</button>
 </form>
 <div id="zadanie-wysylki" aria-live="polite"></div>
+{#- Wysyłka przerwana po otwarciu sesji: dopytanie bramki o status zapisuje wynik i UPO albo zostawia próbę otwartą. -#}
+<form method="post" action="/vat-jpk/dopytaj-status" hx-post="/vat-jpk/dopytaj-status" hx-target="#zadanie-wysylki">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="token_operacji" value="{{ token_dopytaj_status }}">
+  <input type="hidden" name="okres" value="{{ okres }}">
+  <button type="submit" id="przycisk-dopytaj-status">Dopytaj bramkę o status wysyłki</button>
+</form>
 {% else %}
 <p id="wysylka-bez-danych-autoryzujacych">Wysyłka JPK_V7M z programu wymaga danych autoryzujących (NIP i dane z PIT), a spółka PIT nie składa. Autoryzację spółki daje podpis kwalifikowany albo pieczęć elektroniczna nad plikiem metadanych, poza programem; program tej wysyłki nie zleca.</p>
 {% endif %}
@@ -35,6 +42,7 @@
   <input type="hidden" name="okres" value="{{ okres }}">
   <p>Zamknij nierozstrzygniętą próbę wysyłki za {{ okres }} tylko po sprawdzeniu w e-Urzędzie Skarbowym. Wpisz numer referencyjny, jeśli urząd deklarację przyjął; pozostaw pole puste, jeśli deklaracji za ten okres nie ma w urzędzie.</p>
   <label>Numer referencyjny z e-US <input name="numer_referencyjny" autocomplete="off"></label>
+  <label>Rodzaj, gdy są dwie otwarte próby <select name="rodzaj"><option value="">jedna próba: bez wyboru</option><option value="JPK_V7M">JPK_V7M</option><option value="JPK_V7K">JPK_V7K</option></select></label>
   <label>Wpisz ZAMKNIJ PROBE JPK {{ okres }} <input name="potwierdzenie" required autocomplete="off"></label>
   <button type="submit" id="przycisk-zamknij-probe">Zamknij próbę wysyłki</button>
 </form>

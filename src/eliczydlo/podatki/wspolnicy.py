@@ -31,6 +31,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 from eliczydlo.podatki import obliczenia, rejestr_regul
 
 ENCJA_WSPOLNIK = "wspolnik_spolki"
@@ -429,7 +430,8 @@ def usun_wspolnika(conn: sqlite3.Connection, *, wspolnik_id: int, kontekst: Kont
 
 def dochod_spolki_narastajaco(conn: sqlite3.Connection, miesiac: str) -> Decimal:
     """Dochód spółki od stycznia do `miesiac` włącznie z KPiR: przychód (kol. 11) minus
-    koszty (kol. 12, 13 i 16) tak jak w `podatki.obliczenia.dochod`. Składek społecznych
+    koszty (kol. 12, 13 i 16) tak jak w `podatki.obliczenia.dochod`, plus różnica remanentowa z
+    `kpir.remanent_miesieczny.roznica_narastajaco` (art. 44 ust. 2 ustawy o PIT). Składek społecznych
     spółka nie ma, bo płacą je wspólnicy ze swojej części."""
     rok = miesiac[:4]
     wiersze = conn.execute(
@@ -442,7 +444,9 @@ def dochod_spolki_narastajaco(conn: sqlite3.Connection, miesiac: str) -> Decimal
         dochod += obliczenia.dochod(
             Decimal(przychod), Decimal(k12), Decimal(k13), Decimal(k16)
         )
-    return dochod
+    # Ta sama funkcja co w zaliczce JDG: narastająco, za miesiąc ze spisem albo od miesiąca remanentu końcowego roku.
+    # Dochod spolki idzie do wspólników przez udziały raz, a zeznanie i składka czytają ten sam wynik.
+    return dochod + kpir_remanent_miesieczny.roznica_narastajaco(conn, miesiac)
 
 
 def _zaliczki_wspolnika_w_roku_przed(

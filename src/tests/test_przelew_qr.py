@@ -642,6 +642,8 @@ def test_cli_qr_przelew_zapisuje_i_wypisuje_wynik(tmp_path, capsys):
     cfg, conn = _config(tmp_path)
     _zasiej_vat(cfg, conn)
     conn.close()
+    # Firma od 14.07.2026 nie ma w programie deklaracji za lipiec, więc P_39 sierpnia wpisuje człowiek (zero).
+    assert _uruchom(tmp_path, "jpk", "nadwyzka-otwarcia", "--okres", OKRES, "--kwota", "0") == 0
 
     kod = _uruchom(
         tmp_path, "podatki", "qr-przelew", "--okres", OKRES, "--rodzaj", "vat"

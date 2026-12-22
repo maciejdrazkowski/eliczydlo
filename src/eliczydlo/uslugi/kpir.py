@@ -224,6 +224,8 @@ class WynikZaksiegowaniaZakupu:
     #: api-test) — wtedy `rejestr_vat_id` i `eksport` też puste, bo
     #: żadna mutacja się nie wydarzyła.
     wpis_id: int | None
+    #: Id zaksięgowanej faktury zakupu. Napis o środku trwałym odsyła nim do `srodek-trwaly przyjmij`.
+    faktura_zakupu_id: int
     rejestr_vat_id: int | None
     eksport: list[Path]
     #: Koszt w KPiR (kol. 12–15); zero dla środka powyżej progu.
@@ -700,6 +702,7 @@ def zaksieguj_zakup_i_eksportuj(
             if ksiegowanie is None:
                 return WynikZaksiegowaniaZakupu(
                     wpis_id=None,
+                    faktura_zakupu_id=faktura_zakupu_id,
                     rejestr_vat_id=None,
                     eksport=[],
                     koszt_w_kpir=None,
@@ -743,6 +746,7 @@ def zaksieguj_zakup_i_eksportuj(
         )
         return WynikZaksiegowaniaZakupu(
             wpis_id=ksiegowanie.wpis_id,
+            faktura_zakupu_id=faktura_zakupu_id,
             rejestr_vat_id=rv_id,
             eksport=eksport,
             propozycja_reguly=propozycja,
@@ -1532,6 +1536,53 @@ def zapisz_remanent_koncowy_i_eksportuj(
             eksport=eksportuj_po_zmianie(cfg, conn, rok),
             ciaglosc=ciaglosc,
         )
+
+
+def zapisz_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+    wartosc: Decimal,
+) -> int:
+    """Remanent na koniec miesiąca RRRR-MM (art. 44 ust. 2 ustawy o PIT). Jedyna droga zapisu dla CLI,
+    okna i strony: reguły i odmowy są w `kpir.remanent_miesieczny.zapisz_remanent_miesieczny`."""
+    wymagaj_ksiege_podatkowej(cfg)
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    with operacja(conn, kontekst):
+        remanent_id = kpir_remanent_miesieczny.zapisz_remanent_miesieczny(
+            conn, miesiac=miesiac, wartosc=wartosc
+        )
+        # `remanenty.csv` niesie spis miesięczny, więc po każdej zmianie idzie jego odświeżenie (inwariant eksportu).
+        eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return remanent_id
+
+
+def wycofaj_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+) -> Decimal:
+    """Wycofanie błędnie zapisanego remanentu miesięcznego (art. 44 ust. 2 PIT). Jedyna droga dla CLI,
+    okna i strony: reguły, odmowy i ślad w dzienniku są w `kpir.remanent_miesieczny.wycofaj_remanent_miesieczny`."""
+    wymagaj_ksiege_podatkowej(cfg)
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    with operacja(conn, kontekst):
+        wartosc = kpir_remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac=miesiac)
+        eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return wartosc
+
+
+def zapisane_remanenty_miesieczne(conn: sqlite3.Connection, rok: int) -> list[tuple[str, str]]:
+    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt."""
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    return kpir_remanent_miesieczny.zapisane_miesiace(conn, rok)
 
 
 def sprawdz_ciaglosc_remanentow(

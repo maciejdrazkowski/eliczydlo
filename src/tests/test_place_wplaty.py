@@ -51,6 +51,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
@@ -786,6 +787,49 @@ def test_cofniecie_wplaty_wywolujacej_w_zamknietym_okresie_odmawia(spolka_z_list
     assert len(_odwrocenia_nkup(conn)) == 1
 
 
+def test_cofniecie_wplaty_gdy_cit8_za_rok_korekty_zlozony_odmawia(spolka_z_lista):
+    """R007#6: korekta z 20.01.2027 weszła do CIT-8 za 2027, a okres 2027 nie jest zamknięty. Cofnięcie wpłaty
+    DRA 12/2026 zdjęłoby korektę, której zeznanie nadal ją zawiera. Program odmawia przed zapisem tym samym
+    kodem co dla zamkniętego okresu."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2028-03-20", okres="2027")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.usun_wplate(
+            cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty")
+        )
+    assert blad.value.kod == "podatki.wplata_odwrocenie_zamkniety_okres"
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
+    assert len(_odwrocenia_nkup(conn)) == 1
+
+
+def test_procedura_z_komunikatu_przenosi_odwrocenie_na_wplate_domykajaca(spolka_z_lista):
+    """R007#7: pierwsza wpłata 3815,67 (20.01) odwraca nkup 1769,70, druga pełna 3815,67 (25.01) domyka
+    należne. Odmowa usunięcia pierwszej mówi, co zrobić: usunąć wpłatę późniejszą, potem pierwszą, i wpisać
+    późniejszą ponownie. Ta procedura daje odwrócenie z dnia 25.01.2027 (art. 15 ust. 4h i art. 16 ust. 1 pkt 57a
+    CIT), zamiast zostawiać nkup bez odwrócenia, jak robiło usunięcie korekty przed wpłatą."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    druga = _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst=_SKLADKI_IX_02)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.usun_wplate(
+            cfg, conn, pierwsza.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty")
+        )
+    assert f"usuń wpłaty #{druga.wplata_id}, potem wpłatę {pierwsza.wplata_id}" in str(blad.value)
+
+    uslugi_podatki.usun_wplate(cfg, conn, druga.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"))
+    uslugi_podatki.usun_wplate(cfg, conn, pierwsza.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"))
+    assert _odwrocenia_nkup(conn) == []
+    assert _roznice_nkup(conn) == 1
+
+    _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst=_SKLADKI_IX_02)
+    assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-25", 176970)]
+
+
 def test_cofniecie_wplaty_jednej_dra_nie_rusza_odwrocenia_innej(spolka_z_lista):
     """Dwie DRA, każda z odwróceniem: 2026-12 (wpłata 20.01.2027) i 2027-01 (wpłata 20.02.2027).
     Cofnięcie wpłaty DRA 2027-01 zdejmuje tylko jej odwrócenie, odwrócenie DRA 2026-12 zostaje."""
@@ -1441,3 +1485,30 @@ def test_spolka_wynagrodzenie_wyplacone_po_terminie_daje_nkup_i_koszt_w_dniu_wyp
         ("2026-11-30", "nkup", 600000),
         ("2026-12-18", "koszt_podatkowy_spoza_ksiag", 600000),
     ]
+
+
+def test_usuniecie_wplaty_domykajacej_wskazuje_tylko_pozniejsza_wplate(spolka_z_lista):
+    """Należne 3815,67. Wpłata 2000,00 (20.01) nie domyka. Wpłata 1815,67 (25.01) domyka, więc odwrócenie
+    jest z 25.01.2027 (2000,00 + 1815,67 = 3815,67). Wpłata 2000,00 (28.01) jest późniejsza.
+    Odmowa usunięcia domykającej wskazuje tylko późniejszą, bo wpłata z 20.01 do dnia odwrócenia nie domyka
+    należnych. Po usunięciu późniejszej i domykającej odwrócenie znika, a nkup 1769,70 (176970 gr) zostaje."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="2000,00")
+    domykajaca = _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst="1815,67")
+    pozniejsza = _zaplac(cfg, conn, data_tekst="2027-01-28", kwota_tekst="2000,00")
+    assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-25", 176970)]
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.usun_wplate(
+            cfg, conn, domykajaca.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty")
+        )
+    assert blad.value.kod == "podatki.wplata_odwrocenie_nkup_pozniejsze"
+    assert f"usuń wpłaty #{pozniejsza.wplata_id}, potem wpłatę {domykajaca.wplata_id}" in str(blad.value)
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 3
+
+    uslugi_podatki.usun_wplate(cfg, conn, pozniejsza.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"))
+    uslugi_podatki.usun_wplate(cfg, conn, domykajaca.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"))
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
+    assert _odwrocenia_nkup(conn) == []
+    assert _roznice_nkup(conn) == 1
