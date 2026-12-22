@@ -781,6 +781,8 @@ def test_stare_dwie_pozycje_powyzej_limitu_odmawiaja_i_wskazuja_liste(tmp_path, 
         _rca_osoby(conn)
 
     assert blad.value.kod == "zus.dra_rca_podstawa_chorobowa"
+    assert "lista nr 8/2026-A" in str(blad.value)
+    assert "lista nr 8/2026-B" in str(blad.value)
 
 
 @pytest.mark.parametrize("kolejnosc", [("2025-12", "2026-01"), ("2026-01", "2025-12")])
@@ -822,8 +824,6 @@ def test_rca_limit_starej_pozycji_z_miesiaca_wyplaty(tmp_path, conn, kontekst):
 
     assert osoba.podstawa_chorobowa == Decimal("23550.00")
     assert osoba.chorobowe_ub == Decimal("576.98")
-    assert "lista nr 8/2026-A" in str(blad.value)
-    assert "lista nr 8/2026-B" in str(blad.value)
 
 
 def test_pracownik_ponad_limit_ma_rca_bez_zmian(tmp_path, conn, kontekst):
