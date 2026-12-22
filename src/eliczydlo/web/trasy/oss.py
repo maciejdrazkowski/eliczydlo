@@ -198,6 +198,8 @@ def korekta(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-oss-korekta",
     )
 
 
@@ -228,6 +230,8 @@ def kurs_ebc(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-oss-kurs",
     )
 
 
@@ -263,6 +267,8 @@ def zloz(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-oss-zloz",
     )
 
 
@@ -293,6 +299,8 @@ def ioss_zgloszenie(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-oss-ioss-zgloszenie",
     )
 
 
@@ -323,6 +331,8 @@ def ioss_brak_sprzedazy_cofnij(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-oss-ioss-brak-sprzedazy-cofnij",
     )
 
 
@@ -357,6 +367,8 @@ def ioss_zloz(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-oss-ioss-zloz",
     )
 
 
@@ -397,6 +409,8 @@ def ioss_zestawienie_dodaj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-oss-ioss-zestawienie-dodaj",
     )
 
 
@@ -425,6 +439,8 @@ def ioss_zestawienie_usun(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-oss-ioss-zestawienie-usun",
     )
 
 
@@ -460,4 +476,6 @@ def ioss_brak_sprzedazy(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-oss-ioss-brak-sprzedazy",
     )

@@ -48,6 +48,32 @@ def _wsto(conn, nr: int, *, data: str = "2027-02-10", netto: str = "2000.00") ->
     return faktura_id
 
 
+_FORMULARZE_ZAPISU = (
+    ("/oss/rejestracja", "wynik-oss-rejestracja"),
+    ("/oss/korekta", "wynik-oss-korekta"),
+    ("/oss/kurs-ebc", "wynik-oss-kurs"),
+    ("/oss/zloz", "wynik-oss-zloz"),
+    ("/oss/ioss-zgloszenie", "wynik-oss-ioss-zgloszenie"),
+    ("/oss/ioss-zestawienie-dodaj", "wynik-oss-ioss-zestawienie-dodaj"),
+    ("/oss/ioss-zestawienie-usun", "wynik-oss-ioss-zestawienie-usun"),
+    ("/oss/ioss-brak-sprzedazy", "wynik-oss-ioss-brak-sprzedazy"),
+    ("/oss/ioss-brak-sprzedazy-cofnij", "wynik-oss-ioss-brak-sprzedazy-cofnij"),
+    ("/oss/ioss-zloz", "wynik-oss-ioss-zloz"),
+)
+
+
+def test_formularze_zapisu_oss_ida_przez_htmx_do_wyniku_na_stronie(klient, konto, zegar):
+    """Zwykły POST zwraca sam fragment `_wynik.html` bez menu i stylów. Każdy formularz zapisu idzie przez
+    HTMX do własnego pola wyniku, a token operacji (`tok-<cel>`) jest w formularzu do odnowienia."""
+    zaloguj(klient, zegar)
+    tekst = klient.get("/oss").text
+    assert tekst.count("hx-post=") == len(_FORMULARZE_ZAPISU)
+    for sciezka, cel in _FORMULARZE_ZAPISU:
+        assert f'hx-post="{sciezka}" hx-target="#{cel}"' in tekst, sciezka
+        assert f'id="{cel}"' in tekst, cel
+        assert f'id="tok-{cel}"' in tekst, cel
+
+
 def _rejestracja_w_bazie(baza_ksiegowa, data: str = "2026-12-01") -> None:
     baza_ksiegowa.execute("INSERT INTO oss_rejestracja (id, data_rejestracji) VALUES (1, ?)", (data,))
     baza_ksiegowa.commit()
@@ -170,6 +196,33 @@ def test_kurs_ebc_bez_zrodla_odmawia_i_nic_nie_zapisuje(klient, konto, zegar, us
     )
     assert "Kurs EBC wymaga źródła" in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM oss_kurs_ebc").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("ustaw_kurs_ebc_oss")
+def test_kurs_ebc_odmowa_zwalnia_token_i_poprawiony_zapis_sie_wykonuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Po odmowie (brak źródła) poprawiony formularz z tym samym tokenem zapisuje kurs, a nie zwraca starą
+    odmowę. Odpowiedź odnawia token w polu `tok-wynik-oss-kurs`."""
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/oss/kurs-ebc",
+        data={
+            "csrf": csrf, "token_operacji": "token-oss-kurs-poprawka-01", "dzien": "2027-03-31",
+            "kurs": "4,25", "zrodlo": " ",
+        },
+    )
+    assert "Kurs EBC wymaga źródła" in odp.text
+    odp = klient.post(
+        "/oss/kurs-ebc",
+        data={
+            "csrf": csrf, "token_operacji": "token-oss-kurs-poprawka-01", "dzien": "2027-03-31",
+            "kurs": "4,25", "zrodlo": "EBC, kurs referencyjny",
+        },
+    )
+    assert "Kurs EBC z 2027-03-31 zapisany." in odp.text
+    assert 'id="tok-wynik-oss-kurs"' in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM oss_kurs_ebc").fetchone()[0] == 1
 
 
 @pokrywa_mutacje("zloz_viu_do")
