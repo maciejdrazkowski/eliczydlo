@@ -41,6 +41,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.uklady import PoleWyboruZawijane, napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.podatki import rejestr_regul
@@ -167,7 +168,7 @@ def _formularz(
     if przyczyna:
         uklad.addRow(QLabel("Przyczyna obniżenia od wystawienia"), wybor_przyczyny)
     # Wpis do okresu ze złożonym JPK przechodzi tylko po tym potwierdzeniu (odmowa z kodem bez niego).
-    potwierdzenie = QCheckBox("Za okres złożono JPK: potwierdzam korektę ewidencji poza programem (art. 109 ust. 3e)")
+    potwierdzenie = PoleWyboruZawijane("Za okres złożono JPK: potwierdzam korektę ewidencji poza programem (art. 109 ust. 3e)")
     if potwierdzenie_jpk:
         uklad.addRow(potwierdzenie)
     return _Formularz(
@@ -234,7 +235,7 @@ class EkranVatUe(QWidget):
         pasek_generuj.addWidget(self._przycisk_generuj)
         pasek_generuj.addStretch()
         self._karta_generuj = Karta("Generowanie pliku")
-        self._karta_generuj.dodaj(QLabel(
+        self._karta_generuj.dodaj(napis_zawijany(
             "Plik XML powstaje po walidacji XSD. Program niczego nie wysyła: "
             "składa się go w e-formularzu MF albo w e-Urzędzie Skarbowym."
         ))
