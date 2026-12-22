@@ -725,7 +725,6 @@ def test_korekta_do_innego_okresu_wraca_na_ewidencje_tego_okresu(
         baza_ksiegowa, kontekst=_kontekst(ustawienia), nazwa="2027",
         data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
     )
-    zaloguj(klient, zegar)
     odp = klient.post(
         "/cit/roznica/dodaj",
         data=_dane_roznicy(
