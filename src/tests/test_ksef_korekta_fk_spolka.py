@@ -32,6 +32,8 @@ from tests.test_ksef_tresc_po_probie import _biala_lista_bez_sieci  # noqa: F401
 
 def _dane_spolka(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False,
+        gv=False,
         numer=numer,
         data_wystawienia=date(2027, 3, 1),
         data_sprzedazy=date(2027, 3, 1),
