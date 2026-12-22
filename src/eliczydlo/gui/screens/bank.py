@@ -2113,6 +2113,16 @@ class EkranBank(QWidget):
         )
         if not ok:
             return
+        # Pozycja wyciągu to dowód zapłaty z banku: bez niej domknięcie z wyciągu zaksięguje tę wpłatę drugi raz.
+        pozycja, ok = QInputDialog.getText(
+            self, "Rozlicz rozrachunek", "Id pozycji wyciągu (puste: zapłata nie szła przez bank):"
+        )
+        if not ok:
+            return
+        pozycja_tekst = pozycja.strip()
+        if pozycja_tekst and (not pozycja_tekst.isdecimal() or int(pozycja_tekst) <= 0):
+            QMessageBox.warning(self, "Rozlicz rozrachunek", "Id pozycji wyciągu to dodatnia liczba albo puste pole.")
+            return
         kwota, ok = QInputDialog.getText(
             self, "Rozlicz rozrachunek", "Kwota (puste: ile się da):"
         )
@@ -2127,6 +2137,7 @@ class EkranBank(QWidget):
             rozrachunek_id=rozrachunek,
             zapis_id=zapis,
             kwota=kwota.strip() or None,
+            wyciag_pozycja_id=int(pozycja_tekst) if pozycja_tekst else None,
         )
 
     def _cofnij_rozliczenie(self) -> None:
