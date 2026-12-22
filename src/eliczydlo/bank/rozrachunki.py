@@ -79,22 +79,41 @@ def reszta_do_zaplaty(conn: sqlite3.Connection, faktura: sqlite3.Row) -> Decimal
 
 
 def reszta_zakupu_do_zaplaty(conn: sqlite3.Connection, faktura_id: int, brutto: Decimal, waluta: str) -> Decimal | None:
-    """Ile zostaje do zapłaty za fakturę zakupu, albo `None`, gdy zapłacona. Odejmuje wpłaty z pozycji wyciągu
-    (`wyciag_pozycja.faktura_zakupu_id`) i przydziały rozdziału (`wyciag_pozycja_przypisanie_zakup`), bo obie drogi
-    opłacają tę samą fakturę. Faktura bez żadnej zapłaty ma cały brutto, także w walucie obcej. Z zapłatą resztę liczy się
-    tylko w złotych: wpłaty z wyciągu są w walucie rachunku, więc w walucie obcej reszty nie da się odjąć i faktura jest `None`."""
+    """Ile zostaje do zapłaty za fakturę zakupu, albo `None`, gdy zapłacona. Odejmuje wszystkie zapłaty tej faktury:
+    wpłaty z pozycji wyciągu (`wyciag_pozycja.faktura_zakupu_id`), przydziały rozdziału
+    (`wyciag_pozycja_przypisanie_zakup`), gotówkę (`zaplata_bez_rachunku`) i ręczne zapłaty na metodzie kasowej
+    (`vat_kasowy_zaplata_zakup`). Ręczne zapłaty liczą się tak samo jak w `podatki.vat_kasowy.zaplaty_zakupu`, więc
+    reszta zgadza się z JPK i z odmową przekroczenia brutto. Jedna zapłata zapisana w obu ręcznych tabelach jest
+    tu liczona dwa razy: program tego nie rozstrzyga w odczycie, a blokadę duplikatu trzeba dać przy zapisie.
+    Faktura bez żadnej zapłaty ma cały brutto, także w walucie obcej. Z zapłatą resztę liczy się tylko w złotych:
+    wpłaty z wyciągu są w walucie rachunku, a gotówka i ręczne zapłaty są w złotych, więc w walucie obcej reszty nie
+    da się odjąć i faktura jest `None`."""
     wplacone = [abs(_dec(w[0])) for w in conn.execute(
         "SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_id,)
     )]
     rozdzielone = [_dec(w[0]).scaleb(-2) for w in conn.execute(
         "SELECT kwota_grosze FROM wyciag_pozycja_przypisanie_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)
     )]
-    if not wplacone and not rozdzielone:
+    reczne = _reczne_zaplaty_zakupu(conn, faktura_id)
+    if not wplacone and not rozdzielone and not reczne:
         return _dec(brutto)
     if (waluta or "").strip().upper() != "PLN":
         return None
-    reszta = _dec(brutto) - sum(wplacone + rozdzielone, Decimal("0"))
+    reszta = _dec(brutto) - sum(wplacone + rozdzielone + reczne, Decimal("0"))
     return reszta if reszta > 0 else None
+
+
+def _reczne_zaplaty_zakupu(conn: sqlite3.Connection, faktura_id: int) -> list[Decimal]:
+    """Kwoty zapłat spoza wyciągu za fakturę zakupu w złotych: gotówka z `zaplata_bez_rachunku` i ręczne zapłaty
+    z `vat_kasowy_zaplata_zakup`. Bez deduplikacji, bo obie tabele zapisuje się bez wzajemnej blokady, a JPK i
+    odmowa przekroczenia sumują je tak samo."""
+    gotowka = [_dec(w[0]) for w in conn.execute(
+        "SELECT kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (faktura_id,)
+    )]
+    kasowe = [_dec(w[0]) for w in conn.execute(
+        "SELECT kwota_brutto FROM vat_kasowy_zaplata_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)
+    )]
+    return gotowka + kasowe
 
 
 def _naleznosc_faktury(conn: sqlite3.Connection, faktura: sqlite3.Row) -> tuple[Decimal | None, bool]:

@@ -1158,7 +1158,8 @@ class PlatnoscDoZaplaty:
 
 
 def _zaplacono(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
-    """Suma zapłat faktury zakupu: obciążenia z wyciągu i zapłaty bez rachunku. Suma w Pythonie na `Decimal`."""
+    """Suma zapłat faktury zakupu: obciążenia z wyciągu, zapłaty bez rachunku i ręczne zapłaty na metodzie kasowej
+    (`vat_kasowy_zaplata_zakup`), tak jak `bank.rozrachunki.reszta_zakupu_do_zaplaty`. Suma w Pythonie na `Decimal`."""
     kwoty = [
         -Decimal(w[0])
         for w in conn.execute(
@@ -1169,6 +1170,12 @@ def _zaplacono(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
         Decimal(w[0])
         for w in conn.execute(
             "SELECT kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+        ).fetchall()
+    ]
+    kwoty += [
+        Decimal(w[0])
+        for w in conn.execute(
+            "SELECT kwota_brutto FROM vat_kasowy_zaplata_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
         ).fetchall()
     ]
     # Przydziały rozdzielonej zapłaty (`bank.dopasowanie.rozdziel_zaplate_zakupu`) to zapłata tej faktury.

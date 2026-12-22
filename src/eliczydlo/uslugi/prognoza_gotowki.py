@@ -800,7 +800,7 @@ def _termin_zakupu(
 def _zakupy_prognozy(
     conn: sqlite3.Connection, na_dzien: date
 ) -> tuple[ZakupNieoplaccony, ...]:
-    """Nieopłacone faktury zakupu: bez pominięcia i z resztą do zapłaty po wpłatach z wyciągu i przydziałach rozdziału
+    """Nieopłacone faktury zakupu: bez pominięcia i z resztą do zapłaty po wpłatach z wyciągu, przydziałach rozdziału, gotówce i ręcznych zapłatach kasowych
     (`bank.rozrachunki.reszta_zakupu_do_zaplaty`). Częściowo zapłacona faktura w złotych zostaje z resztą brutto, a znika
     dopiero przy zerze. Termin czyta z dokumentu KSeF (`_termin_zakupu`), tak jak raport rozrachunków czyta termin
     sprzedaży; bez terminu nie ma daty."""
