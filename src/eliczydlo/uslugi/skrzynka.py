@@ -1316,25 +1316,82 @@ def _terminy_pit11(conn: sqlite3.Connection, koniec: date | None = None) -> list
     return [(data, opis) for data, opis in wynik if not _termin_pit11_po_zaprzestaniu(data, koniec)]
 
 
-def _terminy_pit_przy_zaprzestaniu(conn: sqlite3.Connection, koniec: date) -> list[tuple[date, str]]:
-    """PIT-4R i PIT-11 przy zaprzestaniu działalności: nieprzesuwalne, z dnia zaprzestania.
+def _lata_pit8ar(conn: sqlite3.Connection) -> list[int]:
+    """Lata z podatkiem zryczałtowanym, za które płatnik składa roczny PIT-8AR: zlecenia i dzieła 12 %, nierezydenci
+    z list płac oraz dywidendy i odsetki wspólnika z pobranym PIT. Rok bez takiego podatku nie ma deklaracji."""
+    lata = {int(okres[:4]) for okres in uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn)}
+    return sorted(lata | uslugi_dywidenda.lata_z_pit(conn))
 
-    Art. 38 ust. 1b ustawy o PIT (PIT-4R) i art. 42g ust. 2 (PIT-11): gdy zaprzestanie wypada przed
-    terminem, obowiązek wykonuje się najpóźniej w dniu zaprzestania. Dla PIT-11 wpis powstaje tylko,
-    gdy któryś z jego ustawowych terminów (po przesunięciu) wypada w dniu zaprzestania albo po nim."""
-    wynik: list[tuple[date, str]] = []
+
+def _zlozono_roczny(conn: sqlite3.Connection, warunek: str, rok: int) -> bool:
+    """Czy odnotowano złożenie rocznego dokumentu za `rok` (okres `RRRR` w rejestrze złożeń)."""
+    return zlozenia_model.zlozono_warunkiem(conn, warunek, str(rok))
+
+
+def _terminy_pit8ar_roczne(conn: sqlite3.Connection, koniec: date | None) -> list[tuple[date, str]]:
+    """Roczny PIT-8AR za każdy rok z podatkiem zryczałtowanym (art. 42 ust. 1a ustawy o PIT), do końca stycznia roku
+    następnego. Złożenie odnotowane w rejestrze zdejmuje termin. Rok, w którym zaprzestanie wypada w oknie PIT-4R,
+    ma termin z dnia zaprzestania (`_terminy_pit_przy_zaprzestaniu`), nie zwykły."""
+    lata = [rok for rok in _lata_pit8ar(conn) if not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT8AR, rok)]
+    if koniec is not None:
+        lata = [rok for rok in lata if not _zaprzestanie_w_roku_pit4r(rok, koniec)]
+    return terminarz_model.pit8ar_roczny(lata)
+
+
+def _terminy_pit_przy_zaprzestaniu(
+    conn: sqlite3.Connection, koniec: date
+) -> list[terminarz_model.TerminJednorazowy]:
+    """PIT-4R, PIT-11 i PIT-8AR przy zaprzestaniu działalności: nieprzesuwalne, z dnia zaprzestania.
+
+    Art. 38 ust. 1b ustawy o PIT (PIT-4R, a przez art. 42 ust. 1a także PIT-8AR) i art. 42g ust. 2 (PIT-11): gdy
+    zaprzestanie wypada przed terminem, obowiązek wykonuje się najpóźniej w dniu zaprzestania. Dla PIT-11 wpis powstaje
+    tylko, gdy któryś z jego ustawowych terminów (po przesunięciu) wypada w dniu zaprzestania albo po nim. Złożony
+    dokument nie ma wpisu. Niezłożony zostaje także po dniu zaprzestania (`_terminy_zaprzestania_po_terminie`)."""
+    wynik: list[terminarz_model.TerminJednorazowy] = []
     for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
-        if _zaprzestanie_w_roku_pit4r(rok, koniec):
-            wynik.append(terminarz_model.pit4r_przy_zaprzestaniu(rok, koniec))
-        if any(_termin_pit11_po_zaprzestaniu(data, koniec) for data, _opis in terminarz_model.pit11_roczny([rok])):
+        if _zaprzestanie_w_roku_pit4r(rok, koniec) and not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT4R, rok):
+            data, opis = terminarz_model.pit4r_przy_zaprzestaniu(rok, koniec)
+            wynik.append((data, opis, _polecenie_zlozenia("PIT-4R", str(rok))))
+        if not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT11, rok) and any(
+            _termin_pit11_po_zaprzestaniu(data, koniec) for data, _opis in terminarz_model.pit11_roczny([rok])
+        ):
             wynik.append(
                 (
                     koniec,
                     f"PIT-11 za {rok} r. przy zaprzestaniu działalności: informacja do urzędu i podatnika "
                     "do dnia zaprzestania, bez przesunięcia (art. 42g ust. 2 ustawy o PIT)",
+                    _polecenie_zlozenia("PIT-11", str(rok)),
+                )
+            )
+    for rok in _lata_pit8ar(conn):
+        if _zaprzestanie_w_roku_pit4r(rok, koniec) and not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT8AR, rok):
+            wynik.append(
+                (
+                    koniec,
+                    f"PIT-8AR za {rok} r. przy zaprzestaniu działalności: deklaracja do dnia zaprzestania "
+                    "(art. 42 ust. 1a w zw. z art. 38 ust. 1b ustawy o PIT)",
+                    _polecenie_zlozenia("PIT-8AR", str(rok)),
                 )
             )
     return wynik
+
+
+def _terminy_zaprzestania_po_terminie(
+    conn: sqlite3.Connection, koniec: date | None, dzisiaj: date
+) -> list[terminarz_model.Termin]:
+    """Niezłożone PIT-4R, PIT-11 i PIT-8AR przy zaprzestaniu, gdy dzień zaprzestania już minął: zostają jako „Po
+    terminie” do odnotowania złożenia. `najblizsze` pomija terminy minione, więc ta pozycja dokładana jest tutaj."""
+    if koniec is None or koniec >= dzisiaj:
+        return []
+    return [
+        terminarz_model.Termin(
+            data=data,
+            opis=f"Po terminie: {opis}",
+            data_ustawowa=data,
+            naprawa=polecenie,
+        )
+        for data, opis, polecenie in _terminy_pit_przy_zaprzestaniu(conn, koniec)
+    ]
 
 
 def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
@@ -1467,6 +1524,7 @@ def _terminy_spolki(
     przesuwane.extend(_terminy_pit11_na_wniosek(conn))
     przesuwane.extend(_terminy_pit4(conn))
     przesuwane.extend(_terminy_pit8ar(conn))
+    przesuwane.extend(_terminy_pit8ar_roczne(conn, koniec))
     przesuwane.extend(_terminy_vat26(conn))
     przesuwane.extend(_terminy_wplat_ppk(conn))
 
@@ -1564,6 +1622,9 @@ def _terminy_spolki(
         reguly_cykliczne=reguly,
         terminy_jednorazowe=tuple(przesuwane),
         terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
+    )
+    terminy = sorted(
+        [*terminy, *_terminy_zaprzestania_po_terminie(conn, koniec, dzisiaj)], key=lambda t: (t.data, t.opis)
     )
     return terminy, tuple(braki)
 
@@ -1877,7 +1938,7 @@ def _terminy_zmian_ksef(dzisiaj: date) -> tuple[terminarz_model.Termin, ...]:
 
 def _terminy_zakonczenia(
     cfg: Konfiguracja, conn: sqlite3.Connection, koniec: date
-) -> tuple[tuple[tuple[date, str], ...], tuple[tuple[date, str], ...]]:
+) -> tuple[tuple[tuple[date, str], ...], tuple[terminarz_model.TerminJednorazowy, ...]]:
     """Terminy, które rodzi zakończenie działalności JDG w dniu `koniec`: (przesuwalne, nieprzesuwalne).
 
     ZWUA właściciela liczy się od ostatniego dnia tytułu do ubezpieczeń (`zus.kedu.termin_wyrejestrowania`, data
@@ -1885,7 +1946,7 @@ def _terminy_zakonczenia(
     z identyfikatorem `zus.identyfikator_zwua_wlasciciela` albo skrótem pliku z programu. ZWUA pracownika ma inny
     identyfikator i tego wiersza nie zdejmuje. Wycena spisu z natury biegnie 14 dni
     od jego zakończenia; znika, gdy spis z tego dnia już zapisano z pozycjami i wartościami."""
-    wynik: list[tuple[date, str]] = []
+    wynik: list[terminarz_model.TerminJednorazowy] = []
     przesuwalne: list[tuple[date, str]] = []
     identyfikator = uslugi_zus.identyfikator_zwua_wlasciciela(conn, koniec=koniec)
     zwua_zlozone = identyfikator is not None and uslugi_zus.zgloszenie_zlozone(
@@ -2037,6 +2098,7 @@ def terminy_podmiotu(
                     *_terminy_pit11_na_wniosek(conn),
                     *_terminy_pit4(conn),
                     *_terminy_pit8ar(conn),
+                    *_terminy_pit8ar_roczne(conn, koniec),
                     *_terminy_vat26(conn),
                     *uslugi_podatki_lokalne.terminy(conn),
                     *_terminy_wplat_ppk(conn),
@@ -2053,6 +2115,7 @@ def terminy_podmiotu(
                 ),
             ),
             *_wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[0],
+            *_terminy_zaprzestania_po_terminie(conn, koniec, dzisiaj),
             *_terminy_zmian_ksef(dzisiaj),
             *_terminy_zawiadomienia_kwartalnego(conn, dzisiaj),
         ],

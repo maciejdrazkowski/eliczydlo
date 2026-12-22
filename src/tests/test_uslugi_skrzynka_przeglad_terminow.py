@@ -269,3 +269,78 @@ def test_zlozenie_za_rok_zalicza_sie_do_jednego_okresu(spolka_dwa_okresy_2026):
     sprawozdanie = [p for p in pozycje if p.tytul.startswith("Sprawozdanie finansowe za okres obrotowy 2026-b")]
     assert len(sprawozdanie) == 1
     assert not [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy 2026-a")]
+
+
+def _wyplata_odsetek_2026(conn: sqlite3.Connection) -> None:
+    """Odsetki wspólnika z wypłatą 10.06.2026 i pobranym PIT 19 % (190 zł od 1000 zł): rok 2026 ma podatek zryczałtowany."""
+    conn.execute(
+        "INSERT INTO odsetki_wspolnika (wspolnik, kwota_grosze, data_wyplaty, pit_grosze, termin_wplaty) "
+        "VALUES ('Anna Testowa', 100000, '2026-06-10', 19000, '2026-07-20')"
+    )
+    conn.commit()
+
+
+def test_pit8ar_roczny_za_rok_z_podatkiem_zryczaltowanym_ma_termin_po_przesunieciu(spolka_maly_2026):
+    """Rok 2026 z odsetkami wspólnika, od których pobrano PIT (art. 30a ust. 1 pkt 1 ustawy o PIT). Roczny PIT-8AR
+    do 31.01.2027 (art. 42 ust. 1a). Ten dzień to niedziela, więc termin to 1.02.2027 (art. 12 § 5 Ordynacji)."""
+    _wyplata_odsetek_2026(spolka_maly_2026.conn)
+
+    pozycje = _skrzynka_w_dniu(spolka_maly_2026, date(2027, 1, 10)).pozycje
+
+    pit8ar = [p for p in pozycje if p.tytul.startswith("PIT-8AR za 2026 r.")]
+    assert len(pit8ar) == 1
+    assert pit8ar[0].termin == date(2027, 2, 1)
+    assert "przesunięty z 31.01.2027" in pit8ar[0].zdanie
+
+
+def test_pit8ar_roczny_znika_po_zlozeniu(spolka_maly_2026):
+    _wyplata_odsetek_2026(spolka_maly_2026.conn)
+    zlozenia_model.zapisz(
+        spolka_maly_2026.conn, kanal="inny", rodzaj="PIT-8AR", zlozono="2027-01-29", okres="2026"
+    )
+
+    pozycje = _skrzynka_w_dniu(spolka_maly_2026, date(2027, 1, 10)).pozycje
+
+    assert not [p for p in pozycje if p.tytul.startswith("PIT-8AR za 2026 r.")]
+
+
+def test_zaprzestanie_w_marcu_zostawia_niezlozone_pit_po_terminie(conn, monkeypatch):
+    """JDG kończy działalność 31.03.2027 z wypłatami w 2027 r. Przy zaprzestaniu PIT-4R, PIT-11 i PIT-8AR mają dzień
+    zaprzestania jako termin (art. 38 ust. 1b, art. 42g ust. 2 ustawy o PIT). Od 1.04.2027 niezłożone zostają jako
+    „Po terminie” i znikają dopiero po odnotowaniu złożenia; PIT-11 złożony znika, a dwa pozostałe zostają."""
+    monkeypatch.setattr(skrzynka, "_lata_wyplat_zatwierdzonych", lambda _conn: {2027})
+    monkeypatch.setattr(skrzynka, "_lata_pit8ar", lambda _conn: [2027])
+    koniec = date(2027, 3, 31)
+
+    dzien_zaprzestania = skrzynka._terminy_zaprzestania_po_terminie(conn, koniec, koniec)
+    assert dzien_zaprzestania == []
+
+    po_terminie = skrzynka._terminy_zaprzestania_po_terminie(conn, koniec, date(2027, 4, 1))
+    opisy = sorted(t.opis.split(" za ")[0] for t in po_terminie)
+    assert opisy == ["Po terminie: PIT-11", "Po terminie: PIT-4R", "Po terminie: PIT-8AR"]
+    assert all(t.data == koniec for t in po_terminie)
+    assert all(t.naprawa and "zlozenia dodaj" in t.naprawa for t in po_terminie)
+
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="PIT-11", zlozono="2027-04-02", okres="2027")
+
+    po_terminie = skrzynka._terminy_zaprzestania_po_terminie(conn, koniec, date(2027, 4, 1))
+    opisy = sorted(t.opis.split(" za ")[0] for t in po_terminie)
+    assert opisy == ["Po terminie: PIT-4R", "Po terminie: PIT-8AR"]
+
+
+def test_pit8ar_przy_zaprzestaniu_w_oknie_pit4r_nie_ma_zwyklego_terminu(conn, monkeypatch):
+    """Zaprzestanie 31.01.2027 jest w oknie PIT-4R za 2026 (art. 38 ust. 1b), więc PIT-8AR za 2026 ma dzień zaprzestania,
+    a zwykły termin 1.02.2027 znika. Zaprzestanie 1.02.2027 jest już po terminie ustawowym i zwykły termin zostaje."""
+    monkeypatch.setattr(skrzynka, "_lata_pit8ar", lambda _conn: [2026])
+
+    w_oknie = skrzynka._terminy_pit8ar_roczne(conn, date(2027, 1, 31))
+    assert w_oknie == []
+    przy = [
+        d
+        for d, opis, _polecenie in skrzynka._terminy_pit_przy_zaprzestaniu(conn, date(2027, 1, 31))
+        if opis.startswith("PIT-8AR za 2026 r.")
+    ]
+    assert przy == [date(2027, 1, 31)]
+
+    po_ustawowym = skrzynka._terminy_pit8ar_roczne(conn, date(2027, 2, 1))
+    assert [d for d, _opis in po_ustawowym] == [date(2027, 1, 31)]
