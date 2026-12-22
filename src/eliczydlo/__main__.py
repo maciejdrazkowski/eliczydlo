@@ -22214,8 +22214,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="KURS",
         help=(
-            "kurs NBP euro z ostatniego dnia roku poprzedniego, np. 4,3770; wymagany, gdy działalność "
-            "nie zaczęła się w tym roku"
+            "kurs NBP euro z pierwszego dnia roboczego października roku poprzedniego, np. 4,3770; wymagany, gdy "
+            "działalność nie zaczęła się w tym roku"
         ),
     )
     ryczalt_zdrowotna_parser = ryczalt_sub.add_parser(
