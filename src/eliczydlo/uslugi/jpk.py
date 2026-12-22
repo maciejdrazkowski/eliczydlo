@@ -130,8 +130,8 @@ def _straz_pliku_upo(
     cfg: Konfiguracja,
     okres: str,
     srodowisko: str,
-    sciezka_xml: Path,
     *,
+    sufiks: str,
     rodzaj: str,
 ) -> str:
     """Odmowa wysyłki, zanim cokolwiek wyjdzie, gdy zapis UPO trafiłby w plik, który już
@@ -144,7 +144,6 @@ def _straz_pliku_upo(
     bajt w bajt. Plik bez wiersza jest osierocony: nie wiadomo, czy wysyłka doszła, więc odmowa."""
     katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
     tabela = _TABELA_WYSYLKI_PO_RODZAJU[rodzaj]
-    sufiks = _sufiks_korekty(sciezka_xml)
     numer = 1
     while True:
         nazwa = nazwa_upo(okres, srodowisko, rodzaj=rodzaj, sufiks_korekty=sufiks, numer=numer)
@@ -287,12 +286,18 @@ def zamknij_probe(
                     kod="jpk.brak_nierozstrzygnietej_proby",
                 )
             proba_id = int(wiersz["id"])
-            conn.execute(
+            zamknieto = conn.execute(
                 f"UPDATE {tabela} SET zakonczono_ts = "
                 "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = ?, numer_referencyjny = COALESCE(?, numer_referencyjny) "
-                "WHERE id = ?",
+                "WHERE id = ? AND zakonczono_ts IS NULL",
                 (wynik, numer or None, proba_id),
-            )
+            ).rowcount == 1
+            if not zamknieto:
+                raise VatJpkError(
+                    f"Próba wysyłki za {okres} na bramkę {srodowisko} została zamknięta w międzyczasie. "
+                    "Nic nie zapisano.",
+                    kod="jpk.proba_juz_zamknieta",
+                )
             if numer:
                 potwierdzenie = (
                     f"operator sprawdził w e-Urzędzie Skarbowym, że deklaracja jest przyjęta, numer referencyjny {numer}"
@@ -674,13 +679,16 @@ def _zamknij_probe_po_bledzie(
             f"UPDATE {tabele.proba} SET szczegoly = ? WHERE id = ?",
             (f"{nazwa_bledu(blad)}: {blad}", proba_id),
         )
+        zamknieto = False
         if kod in (jpk_bramka.KOD_PROXY_ODMOWA, jpk_bramka.KOD_ODRZUCENIE):
-            conn.execute(
+            zamknieto = conn.execute(
                 f"UPDATE {tabele.proba} SET zakonczono_ts = "
-                "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'odrzucone' WHERE id = ?",
+                "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'odrzucone' "
+                "WHERE id = ? AND zakonczono_ts IS NULL",
                 (proba_id,),
-            )
-        if kod == jpk_bramka.KOD_ODRZUCENIE:
+            ).rowcount == 1
+        # Wiersz rejestru tylko z zamknięcia, które się udało: próba już zamknięta nie dostaje drugiego wiersza.
+        if zamknieto and kod == jpk_bramka.KOD_ODRZUCENIE:
             conn.execute(
                 f"INSERT INTO {tabele.wysylka} (okres, tryb_autoryzacji, srodowisko, status, komunikat_bledu) "
                 "VALUES (?, ?, ?, 'odrzucone', ?)",
@@ -798,7 +806,7 @@ def wyslij_v7m_i_zapisz(
             _wymagaj_metody_miesiecznej(conn, cfg, okres)
             conn.row_factory = sqlite3.Row
             wiersz = conn.execute(
-                "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
+                "SELECT sciezka_xml, p_51_do_zaplaty FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
             ).fetchone()
             if wiersz is None:
                 raise VatJpkError(
@@ -807,6 +815,7 @@ def wyslij_v7m_i_zapisz(
                     f"--okres {okres}` w CLI).", kod="jpk.brak_wygenerowanego"
                 )
             sciezka_xml = Path(wiersz["sciezka_xml"])
+            p_51 = wiersz["p_51_do_zaplaty"]
 
             # Odmowa nieznanego środowiska PRZED wierszem próby: odmowa nie
             # jest nierozstrzygniętą wysyłką — nic nie wyszło, więc nie wolno
@@ -817,7 +826,9 @@ def wyslij_v7m_i_zapisz(
             # jej warunkiem).
             base_url = cfg.jpk_bramka_base_url(srodowisko)
             jpk_bramka.sprawdz_srodowisko(srodowisko)
-            nazwa_upo_wysylki = _straz_pliku_upo(conn, cfg, okres, srodowisko, sciezka_xml, rodzaj="JPK_V7M")
+            nazwa_upo_wysylki = _straz_pliku_upo(
+                conn, cfg, okres, srodowisko, sufiks=_sufiks_korekty(sciezka_xml), rodzaj="JPK_V7M"
+            )
 
             # Odmowa trybu autoryzacji niedostępnego dla tej formy prawnej
             # — w tym samym miejscu i z tego samego powodu, co
@@ -885,7 +896,8 @@ def wyslij_v7m_i_zapisz(
                     kod="jpk.wysylka_plik_poza_schematem",
                 )
 
-            _wymagaj_zgodnosci_pliku_v7m(cfg, conn, okres, xml_bytes)
+            # Przyjęcie przed zgodnością z danymi: pierwotny plik po przyjęciu odmawia powodem `juz_przyjeta`,
+            # a nie „plik nieaktualny”, bo zgodność liczy już złożenie korekty, którego pierwotny plik nie ma.
             sha256_pliku = _wymagaj_nieprzyjetej_wysylki(
                 conn,
                 okres=okres,
@@ -894,6 +906,7 @@ def wyslij_v7m_i_zapisz(
                 sciezka_xml=sciezka_xml,
                 xml_bytes=xml_bytes,
             )
+            _wymagaj_zgodnosci_pliku_v7m(cfg, conn, okres, xml_bytes)
             _wymagaj_nowego_pliku(
                 conn, okres, srodowisko, wysylka="jpk_v7m_wysylka", skrot=sha256_pliku, rodzaj="JPK_V7M"
             )
@@ -908,9 +921,10 @@ def wyslij_v7m_i_zapisz(
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko)),
             )
             kursor_proby = conn.execute(
-                "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, sha256_pliku) "
-                "VALUES (?, ?, ?, ?)",
-                (okres, srodowisko, tryb_autoryzacji, sha256_pliku),
+                "INSERT INTO proba_wysylki_jpk "
+                "(okres, srodowisko, tryb_autoryzacji, sha256_pliku, p_51_do_zaplaty, sufiks_korekty) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (okres, srodowisko, tryb_autoryzacji, sha256_pliku, p_51, _sufiks_korekty(sciezka_xml)),
             )
             proba_id = wymagany_lastrowid(kursor_proby)
 
@@ -1009,7 +1023,7 @@ def wyslij_v7k_i_zapisz(
             _wymagaj_metody_kwartalnej(conn, cfg, okres)
             conn.row_factory = sqlite3.Row
             wiersz = conn.execute(
-                "SELECT sciezka_xml FROM jpk_v7k_deklaracja WHERE okres = ?", (okres,)
+                "SELECT sciezka_xml, p_51_do_zaplaty FROM jpk_v7k_deklaracja WHERE okres = ?", (okres,)
             ).fetchone()
             if wiersz is None:
                 raise VatJpkError(
@@ -1018,6 +1032,7 @@ def wyslij_v7k_i_zapisz(
                     f"--okres {okres}` w CLI).", kod="jpk.brak_wygenerowanego"
                 )
             sciezka_xml = Path(wiersz["sciezka_xml"])
+            p_51 = wiersz["p_51_do_zaplaty"]
 
             # Odmowa środowiska i trybu autoryzacji PRZED wierszem próby, w tej
             # samej kolejności co w `wyslij_v7m_i_zapisz`: nic nie poszło, więc
@@ -1027,7 +1042,9 @@ def wyslij_v7k_i_zapisz(
             jpk_bramka.sprawdz_tryb_autoryzacji(cfg, tryb_autoryzacji)
             jpk_szyfrowanie.certyfikat_mf(srodowisko)
 
-            nazwa_upo_wysylki = _straz_pliku_upo(conn, cfg, okres, srodowisko, sciezka_xml, rodzaj="JPK_V7K")
+            nazwa_upo_wysylki = _straz_pliku_upo(
+                conn, cfg, okres, srodowisko, sufiks=_sufiks_korekty(sciezka_xml), rodzaj="JPK_V7K"
+            )
 
             wiszaca = nierozstrzygnieta_proba(
                 conn, okres, srodowisko, tabela="proba_wysylki_jpk_v7k"
@@ -1068,7 +1085,7 @@ def wyslij_v7k_i_zapisz(
                     kod="jpk.wysylka_plik_poza_schematem",
                 )
 
-            _wymagaj_zgodnosci_pliku_v7k(cfg, conn, okres, xml_bytes)
+            # Przyjęcie przed zgodnością z danymi, tak jak w `wyslij_v7m_i_zapisz`.
             sha256_pliku = _wymagaj_nieprzyjetej_wysylki(
                 conn,
                 okres=okres,
@@ -1077,6 +1094,7 @@ def wyslij_v7k_i_zapisz(
                 sciezka_xml=sciezka_xml,
                 xml_bytes=xml_bytes,
             )
+            _wymagaj_zgodnosci_pliku_v7k(cfg, conn, okres, xml_bytes)
             _wymagaj_nowego_pliku(
                 conn, okres, srodowisko, wysylka="jpk_v7k_wysylka", skrot=sha256_pliku, rodzaj="JPK_V7K"
             )
@@ -1089,9 +1107,10 @@ def wyslij_v7k_i_zapisz(
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko, rodzaj="JPK_V7K")),
             )
             kursor_proby = conn.execute(
-                "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, sha256_pliku) "
-                "VALUES (?, ?, ?, ?)",
-                (okres, srodowisko, tryb_autoryzacji, sha256_pliku),
+                "INSERT INTO proba_wysylki_jpk_v7k "
+                "(okres, srodowisko, tryb_autoryzacji, sha256_pliku, p_51_do_zaplaty, sufiks_korekty) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (okres, srodowisko, tryb_autoryzacji, sha256_pliku, p_51, _sufiks_korekty(sciezka_xml)),
             )
             proba_id = wymagany_lastrowid(kursor_proby)
 
@@ -1169,11 +1188,31 @@ def _zapisz_wynik_wysylki(
 
     status = "przetworzone" if wynik.przetworzone else "wyslane"
     with transakcja(conn):
+        # Zamknięcie próby najpierw: wiersz rejestru powstaje tylko z zamknięcia, które się udało. Próba
+        # zamknięta w międzyczasie (ręcznie, z innego procesu) nie dostaje drugiego wiersza za ten sam plik. Wtedy
+        # wynik bramki zna tylko ten komunikat, więc podaje go do sprawdzenia w e-Urzędzie.
+        zamknieto = conn.execute(
+            f"""
+            UPDATE {tabele.proba} SET
+                zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                wynik = ?, numer_referencyjny = ?
+            WHERE id = ? AND zakonczono_ts IS NULL
+            """,
+            (status, wynik.numer_referencyjny, proba_id),
+        ).rowcount == 1
+        if not zamknieto:
+            raise VatJpkError(
+                f"Próba wysyłki {tabele.rodzaj} za {okres} została zamknięta, zanim wynik bramki ({status}, "
+                f"numer referencyjny {wynik.numer_referencyjny or 'brak'}) został zapisany. Program nie dopisał "
+                "wiersza rejestru ani UPO. Sprawdź w e-Urzędzie Skarbowym, czy deklaracja jest zarejestrowana.",
+                kod="jpk.proba_juz_zamknieta",
+            )
+        # P_51, skrót i moment wysyłki bierzą się z próby, czyli z pliku, który poszedł do urzędu.
         conn.execute(
             f"INSERT INTO {tabele.wysylka} (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, "
-            f"sciezka_upo, skrot_pliku, p_51_do_zaplaty) "
-            f"VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT sha256_pliku FROM {tabele.proba} WHERE id = ?), "
-            f"(SELECT p_51_do_zaplaty FROM {tabele.deklaracja} WHERE okres = ?))",
+            f"sciezka_upo, skrot_pliku, p_51_do_zaplaty, wyslano_ts) "
+            f"SELECT ?, ?, ?, ?, ?, ?, ?, sha256_pliku, p_51_do_zaplaty, rozpoczeto_ts "
+            f"FROM {tabele.proba} WHERE id = ?",
             (
                 okres,
                 tryb_autoryzacji,
@@ -1183,17 +1222,7 @@ def _zapisz_wynik_wysylki(
                 wynik.upo_ref,
                 str(sciezka_upo) if sciezka_upo else None,
                 proba_id,
-                okres,
             ),
-        )
-        conn.execute(
-            f"""
-            UPDATE {tabele.proba} SET
-                zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-                wynik = ?, numer_referencyjny = ?
-            WHERE id = ?
-            """,
-            (status, wynik.numer_referencyjny, proba_id),
         )
         dane_po = {
             "okres": okres,
@@ -1255,6 +1284,24 @@ def dopytaj_status_wysylki(
     client: httpx.Client | None = None,
 ) -> WynikWysylkiIZapisu:
     """Serwis: dopytuje bramkę o status wysyłki JPK_V7M albo JPK_V7K za `okres`, która przerwała się
+    po otwarciu sesji. Cała operacja (odczyt próby, odpytanie, zapis wyniku i odrzucenia) idzie w jednym
+    `operacja`, więc dziennik niesie `command_id` i `source` przy każdym zapisie."""
+    with operacja(conn, kontekst):
+        return _dopytaj_status_wysylki(
+            cfg, conn, okres, kontekst=kontekst, srodowisko=srodowisko, client=client
+        )
+
+
+def _dopytaj_status_wysylki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    srodowisko: str,
+    client: httpx.Client | None = None,
+) -> WynikWysylkiIZapisu:
+    """Serwis: dopytuje bramkę o status wysyłki JPK_V7M albo JPK_V7K za `okres`, która przerwała się
     po otwarciu sesji. Numer referencyjny bierze z wiersza próby (C205#7). Wynik zapisuje jak wysyłka:
     wiersz rejestru złożeń, zamknięcie próby i UPO na dysk. Odrzucenie przez bramkę zamyka próbę jako
     odrzuconą. Gdy bramka wciąż przetwarza, próba zostaje otwarta (`TimeoutError`) i dopytanie wolno
@@ -1275,16 +1322,17 @@ def dopytaj_status_wysylki(
             proba_id = int(wiersz["id"])
             tryb_autoryzacji = wiersz["tryb_autoryzacji"]
             base_url = cfg.jpk_bramka_base_url(srodowisko)
-            deklaracja = conn.execute(
-                f"SELECT sciezka_xml FROM {tabele.deklaracja} WHERE okres = ?", (okres,)
-            ).fetchone()
-            if deklaracja is None:
+            # Nazwa UPO idzie z pliku wysłanego, czyli z próby, a nie z bieżącej deklaracji: po
+            # ponownym generowaniu deklaracja na dysku może mieć inny sufiks niż ten, który trafił do urzędu.
+            if wiersz["sufiks_korekty"] is None:
                 raise VatJpkError(
-                    f"Brak wygenerowanego {tabele.rodzaj} za {okres}, więc nie ma skąd wziąć nazwy UPO.",
-                    kod="jpk.brak_wygenerowanego",
+                    f"Próba wysyłki {tabele.rodzaj} za {okres} została zapisana przed zapisem danych pliku "
+                    "(nazwa UPO, kwota). Program nie zgaduje tych danych. Sprawdź w e-Urzędzie Skarbowym, czy "
+                    "deklaracja jest zarejestrowana, i zamknij próbę poleceniem `jpk zamknij-probe`.",
+                    kod="jpk.proba_bez_danych_pliku",
                 )
             nazwa_upo_wysylki = _straz_pliku_upo(
-                conn, cfg, okres, srodowisko, Path(deklaracja[0]), rodzaj=tabele.rodzaj
+                conn, cfg, okres, srodowisko, sufiks=wiersz["sufiks_korekty"], rodzaj=tabele.rodzaj
             )
 
     # Odpytanie bramki poza transakcją, jak wysyłka. Wynik zapisuje się dopiero po odpowiedzi.
