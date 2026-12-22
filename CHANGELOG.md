@@ -5,6 +5,13 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Okno: ekran faktur zaliczkowych (lista zaliczek bez przychodu) i przycisk „Pokaż zapisane daty” w Skrzynce nie kończą się już błędem (`TypeError` przy wywołaniu adaptera bez konfiguracji i połączenia).
+- Okno SME: korekta kursu EBC waluty i rezygnacja ze zwolnienia w państwie są w oknie, tak jak w wierszu poleceń i na stronie. Komunikat przy zapisie kursu nie mówi już, że kurs euro nie da się poprawić.
+- Spółka: wznowienie planu, którego dekretacja nie domknęła się po wysyłce (błąd eksportu po zapisie), zostawia plan w stanie `wystawiana` z treścią zastrzeżenia, a nie `wystawiona`.
+- e-Sprawozdanie XML i teksty sprawozdania: okres, który kończy się inaczej niż 31 grudnia, jest odmawiany z komunikatem. Wcześniej sprawozdanie powstawało za inny okres tego samego roku, jeśli w roku były dwa okresy.
+- Komunikat o braku kursu progu IOSS podaje dzień kursu, z którego program liczy próg (pierwszy dzień roboczy października), a nie 1 października.
+- Faktury zakupu: przycisk „Zdarzenia call-off (numery)” pokazuje przejęcia i powroty z numerami do anulowania, tak jak wiersz poleceń i strona.
+- `kpir remanent-koncowy --pozycja`: ilość i cena przechodzą przez ten sam parser co w oknie. „1.500” to odmowa (tysiące albo ułamek), a „12,50” to 12,50 zł.
 - Zwolnienie SME: ponowny zapis państwa po rezygnacji i nowy numer EX nie kasują już historii. Wcześniej rezygnacja zamknięta datami wypadała przy nowym numerze, a nowy okres państwa nadpisywał stary. Migracja 0432 przenosi istniejące wiersze bez zmiany znaczenia.
 - Zwolnienie SME: informacja kwartalna za kwartał przed nadaniem numeru EX (od daty uprzedniego powiadomienia, art. 113b ust. 16) jest dopuszczona i ma swój termin. Stary profil bez daty program o nią prosi.
 - Zwolnienie SME: dezaktywacja numeru EX postanowieniem naczelnika (art. 113b ust. 12) zamyka okresy z datą, a po niej można wpisać nowy numer. Korekta kursu euro EBC roku z powodem idzie do dziennika, z ostrzeżeniem o fakturach w złotych tak jak przy kursie waluty (`sme kurs-popraw`).
