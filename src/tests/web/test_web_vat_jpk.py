@@ -979,3 +979,27 @@ def test_wysylka_v7k_zle_potwierdzenie_to_400_bez_zadania(klient, konto, zegar, 
     dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK_V7K {OKRES}", tryb="dane_autoryzujace")
     assert klient.post("/vat-jpk/wyslij-v7k", data={**dane, **zle}).status_code == 400
     assert _zadania(baza_ksiegowa) == []
+
+
+def test_strona_v7k_ma_podglad_upo_z_wysylki_i_z_pliku(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Kwartalnik ma na stronie to samo co miesięcznik: podgląd UPO z wysyłki i wgranie UPO z pliku. Bez nich
+    po wysyłce JPK_V7K nie ma na ekranie żadnego potwierdzenia złożenia. Usługa `podglad_upo_wysylki` czyta
+    obie tabele wysyłek, więc link działa dla V7K bez zmian."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    assert f'href="/vat-jpk/podglad?okres={OKRES}&amp;typ=upo"' in strona.text
+    assert 'id="plik-podglad-upo"' in strona.text
