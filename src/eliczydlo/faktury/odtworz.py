@@ -308,6 +308,8 @@ def dane_z_fa3(
     # Faktura z okresem rozliczeniowym (art. 19a ust. 5 pkt 4) niesie `OkresFa` zamiast `P_6`; data sprzedaży to
     # koniec okresu (`P_6_Do`), a sam element jest znacznikiem takiej faktury.
     okres = fa.find("f:OkresFa", _NS)
+    okres_od = date.fromisoformat(_tekst(okres, "f:P_6_Od")) if okres is not None else None
+    okres_do = date.fromisoformat(_tekst(okres, "f:P_6_Do")) if okres is not None else None
     p_6 = _tekst(okres, "f:P_6_Do") if okres is not None else _tekst_opcjonalny(fa, "f:P_6")
     # `buduj_fa3` pomija `P_6` całkowicie, gdy `data_sprzedazy ==
     # data_wystawienia` (patrz warunek `if dane.data_sprzedazy !=
@@ -391,6 +393,8 @@ def dane_z_fa3(
         termin_platnosci=termin_platnosci,
         usluga_budowlana=usluga_budowlana,
         usluga_art19a_5pkt4=usluga_art19a_5pkt4 or okres is not None,
+        okres_od=okres_od,
+        okres_do=okres_do,
         usluga_okresowa=usluga_okresowa,
         potwierdzenie_wywozu=potwierdzenie_wywozu,
         rachunek_iban=rachunek_iban,
@@ -708,7 +712,7 @@ def metoda_kasowa_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int)
     if not sciezka or not Path(sciezka).is_file():
         if zrodlo == "ksef":
             raise ValueError(
-                f"Faktura zakupu {numer} z KSeF nie ma pliku XML ({sciezka or 'taścieżka pusta'}), więc nie wiadomo, "
+                f"Faktura zakupu {numer} z KSeF nie ma pliku XML ({sciezka or 'ścieżka pusta'}), więc nie wiadomo, "
                 "czy sprzedawca rozlicza VAT metodą kasową (P_16). Od tego zależy odliczenie, a program nie zgaduje. "
                 f"Przywróć plik XML z kopii zapasowej (`eliczydlo backup`) albo pobierz fakturę ponownie z KSeF "
                 f"po numerze {nr_ksef}, potem powtórz zapis."

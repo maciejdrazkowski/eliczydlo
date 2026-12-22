@@ -445,6 +445,58 @@ def _dane_do_xml(numer: str, termin: date | None) -> DaneFaktury:
         termin_platnosci=termin,
     )
 
+def _wstaw_zakup(conn: sqlite3.Connection, *, zrodlo: str, sciezka_xml: str) -> int:
+    """Zakup 1000,00 + 230,00 zł. `zrodlo` = 'ksef' z pustym albo wskazanym plikiem, albo 'poza_ksef' z pustą ścieżką."""
+    nr_ksef = "9999999999-20260905-ABCDEF123456-A1" if zrodlo == "ksef" else "POZA-KSEF/DE1/F-9"
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd,
+            zrodlo
+        ) VALUES (?, 'F/9', '1112223344', 'Dostawca', '1122003017',
+                  '2026-09-10', '2026-09-10', '2026-09-10', '2026-09-10',
+                  '1000.00', '230.00', '1230.00', 'PLN', ?, 'ok', ?)
+        """,
+        (nr_ksef, sciezka_xml, zrodlo),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def test_zakup_z_ksef_bez_pliku_odmawia_metody_kasowej_z_instrukcja(conn, tmp_path):
+    """Zakup z KSeF bez XML na dysku: nie wiadomo, czy sprzedawca ma P_16, więc odtworz odmawia (ValueError)
+    i podaje, co zrobić: przywrócić plik albo pobrać fakturę ponownie po numerze KSeF. Bez poprawki zwracał
+    `False` i odliczenie szło bez dowodu."""
+    from eliczydlo.faktury.odtworz import metoda_kasowa_zakupu_z_xml
+
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(tmp_path / "zniknal.xml"))
+
+    with pytest.raises(ValueError, match="nie ma pliku XML.*pobierz fakturę ponownie z KSeF po numerze"):
+        metoda_kasowa_zakupu_z_xml(conn, faktura)
+
+
+def test_zakup_z_ksef_bez_pliku_odmawia_platnosci_z_xml(conn, tmp_path):
+    """`zaplaty_zakupu_z_xml` bez pliku zakupu z KSeF to odmowa (ValueError), nie pusta lista: pusta lista
+    znaczyłaby „nie zapłacono”, a program nie wie tego z dokumentu."""
+    from eliczydlo.faktury.odtworz import zaplaty_zakupu_z_xml
+
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(tmp_path / "zniknal.xml"))
+
+    with pytest.raises(ValueError):
+        zaplaty_zakupu_z_xml(conn, faktura, Decimal("1230.00"))
+
+
+def test_zakup_spoza_ksef_bez_xml_nie_odmawia_metody_kasowej(conn):
+    """Zakup spoza KSeF nie ma XML z zasady (`sciezka_xml` pusta). Brak pliku to `False`, jak przed zmianą."""
+    from eliczydlo.faktury.odtworz import metoda_kasowa_zakupu_z_xml
+
+    faktura = _wstaw_zakup(conn, zrodlo="poza_ksef", sciezka_xml="")
+
+    assert metoda_kasowa_zakupu_z_xml(conn, faktura) is False
+
+
 def _wstaw_fakture(
     conn: sqlite3.Connection, numer: str, sciezka_xml: str | None, nr_w_roku: int
 ) -> int:
