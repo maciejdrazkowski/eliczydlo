@@ -2273,8 +2273,8 @@ class EkranBank(QWidget):
         QMessageBox.information(self, "Domknięcie rozrachunków", tresc)
 
     def _rozdziel(self) -> None:
-        """Rozdział wybranej płatności na kilka faktur w złotych: wpłaty na faktury sprzedaży, wypłaty na faktury
-        zakupu. Kwoty wpisuje człowiek jako `ID:KWOTA;...`, jak w `bank rozdziel` i na stronie. Sumę i resztę sprawdza
+        """Rozdział wybranej wpłaty na kilka faktur sprzedaży w złotych; wypłatę rozdziela `_rozdziel_zakupu`.
+        Kwoty wpisuje człowiek jako `ID:KWOTA;...`, jak w `bank rozdziel` i na stronie. Sumę i resztę sprawdza
         usługa, okno zbiera tekst i zgodę na nadpłatę."""
         indeksy = self._tabela_do_przejrzenia.selectionModel().selectedRows()
         if not indeksy or indeksy[0].row() >= len(self._do_przejrzenia):

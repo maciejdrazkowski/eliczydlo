@@ -576,7 +576,7 @@
 
   <section aria-labelledby="naglowek-przypisan">
     <div class="karta-naglowek"><h2 id="naglowek-przypisan">Rozdział i cofnięcie przypisania</h2></div>
-    <p>Rozdział jednej płatności z wyciągu na kilka faktur w złotych: wpłatę na faktury sprzedaży, wypłatę na faktury zakupu. Przydziały to pary ID:KWOTA oddzielone średnikiem; ich suma musi równać się kwocie pozycji.</p>
+    <p>Rozdział jednej wpłaty z wyciągu na kilka faktur sprzedaży w złotych. Wypłatę rozdziela formularz rozdziału zapłaty zakupu. Przydziały to pary ID:KWOTA oddzielone średnikiem; ich suma musi równać się kwocie pozycji.</p>
     <form method="post" action="/bank/rozdziel" hx-post="/bank/rozdziel" hx-target="#wynik-rozdzialu">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_rozdziel }}">

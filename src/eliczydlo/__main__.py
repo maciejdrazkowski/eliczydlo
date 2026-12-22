@@ -24191,8 +24191,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     bank_rozdziel_parser = bank_sub.add_parser(
         "rozdziel",
         help=(
-            "rozdziel JEDNĄ płatność z wyciągu na kilka faktur w złotych: wpłatę na faktury sprzedaży, "
-            "wypłatę na faktury zakupu (suma musi równać się płatności)"
+            "rozdziel JEDNĄ wpłatę z wyciągu na kilka faktur sprzedaży w złotych (suma musi równać się wpłacie); "
+            "wypłatę rozdziela `bank rozdziel-zakupu`"
         ),
     )
     bank_rozdziel_parser.add_argument(
@@ -24204,7 +24204,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="append",
         required=True,
         metavar="ID:KWOTA",
-        help="faktura i kwota z płatności, np. 12:1230,00; opcję podaje się kilka razy",
+        help="faktura sprzedaży i kwota z wpłaty, np. 12:1230,00; opcję podaje się kilka razy",
     )
     bank_rozdziel_parser.add_argument(
         "--zgoda-na-nadplate",
