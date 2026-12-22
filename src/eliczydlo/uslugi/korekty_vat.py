@@ -567,7 +567,9 @@ class WyjasnienieKorekty:
     terminami (raty), której nie liczy się K_46, bo nie wiadomo, która część VAT jest nieuregulowana."""
 
     okres: str
-    rodzaj: Literal["nadwyzka", "korekta_na_minus", "data_w_xml", "brak_zlozenia", "wiele_terminow"]
+    rodzaj: Literal[
+        "nadwyzka", "korekta_na_minus", "data_w_xml", "brak_zlozenia", "wiele_terminow", "korekta_po_uldze"
+    ]
     strona: Literal["sprzedaz", "zakup"]
     faktura_id: int
     dowod: str
@@ -1605,6 +1607,21 @@ def _sprzedaz_zle_dlugi(
         przed_zlozeniem, po_zlozeniu = _przed_i_po_zlozeniu(
             conn, u["okres"], okres, zdarzenia, faktura_id, wyjasnienia
         )
+        # Faktura korygująca wystawiona po uldze zmniejsza podatek należny drugi raz (minus z ulgi i minus z korekty).
+        # Program nie zmienia JPK, bo nie tworzy faktur korygujących: zgłasza to jako pozycję do wyjaśnienia.
+        if u["okres"] == okres and _korekta_po_uldze(conn, faktura_id):
+            wyjasnienia.append(
+                WyjasnienieKorekty(
+                    okres=okres,
+                    rodzaj="korekta_po_uldze",
+                    strona="sprzedaz",
+                    faktura_id=faktura_id,
+                    dowod=_dowod(conn, "sprzedaz", faktura_id),
+                    kwota=_dec(u["vat"]),
+                    powod="istnieje faktura korygująca tę fakturę po zastosowaniu ulgi: jej korekta na minus zmniejsza "
+                    "VAT należny drugi raz. Sprawdź fakturę korygującą.",
+                )
+            )
         if u["okres"] == okres:
             zaplacone = {k: sum((z.kwoty.get(k, _ZERO) for z in przed_zlozeniem), _ZERO) for k in ulga}
             minus = {k: -(ulga[k] - zaplacone[k]) for k in ulga if ulga[k] != zaplacone[k]}
@@ -1625,6 +1642,16 @@ def _sprzedaz_zle_dlugi(
                     )
                 )
     return wiersze
+
+
+def _korekta_po_uldze(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> bool:
+    """Czy istnieje faktura korygująca tę fakturę sprzedaży (`koryguje_fakture_id`)."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM faktura_sprzedazy WHERE koryguje_fakture_id = ?", (faktura_sprzedazy_id,)
+        ).fetchone()
+        is not None
+    )
 
 
 def _termin_ulgi(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> str:

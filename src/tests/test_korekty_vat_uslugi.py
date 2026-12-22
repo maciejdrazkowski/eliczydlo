@@ -2439,6 +2439,24 @@ def test_ulga_na_fakturze_bez_podatku_naleznego_to_odmowa(conn, monkeypatch):
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zle_dlugi").fetchone()[0] == 0
 
 
+def test_korekta_faktury_po_uldze_to_pozycja_do_wyjasnienia(conn, monkeypatch):
+    # Faktura 1 000 + 230 zł, ulga w 05.2026 (minus 230 zł VAT). Potem faktura korygująca taką fakturę (FK), ktora
+    # zmniejsza podatek należny drugi raz. Program nie zmienia JPK, ale zgłasza to jako pozycję do wyjaśnienia w 2026-05.
+    faktura = _faktura_do_ulgi(conn, monkeypatch)
+    korekty_vat.zastosuj_ulge_zle_dlugi(
+        conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
+    )
+    kor = _dodaj_fakture_sprzedazy(conn, numer="FK/1", pozycje=(("23", "1000.00", "230.00"),), data="2026-05-20")
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1 WHERE id = ?", (faktura, kor)
+    )
+    conn.commit()
+
+    wyjasnienia = [w for w in korekty_vat.wyjasnienia_okresu(conn, "2026-05") if w.rodzaj == "korekta_po_uldze"]
+
+    assert [(w.faktura_id, w.kwota) for w in wyjasnienia] == [(faktura, Decimal("230.00"))]
+
+
 def test_jpk_v7k_wczesniejsza_wysylka_skraca_termin_vat26(conn):
     # Kwartalny podatnik: pierwszy wydatek na auto 4.01.2027, termin z 25. dnia to 25.02.2027. JPK_V7K za 01.2027
     # (miesięczny plik ewidencji) przyjęty przez urząd 10.02.2027, więc wcześniejsza wysyłka jest terminem
