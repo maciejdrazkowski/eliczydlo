@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import hashlib
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 
 import httpx
 import pytest
@@ -37,6 +39,15 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+
+
+def _skrot_xml_proby(conn: sqlite3.Connection, proba_id: int) -> str:
+    """Skrót SHA-256 (base64) XML faktury z próby, tak jak KSeF podaje `invoiceHash` dla naszego dokumentu."""
+    sciezka = conn.execute(
+        "SELECT f.sciezka_xml FROM proba_wysylki_ksef p JOIN faktura_sprzedazy f ON f.id = p.faktura_id WHERE p.id = ?",
+        (proba_id,),
+    ).fetchone()[0]
+    return base64.b64encode(hashlib.sha256(Path(sciezka).read_bytes()).digest()).decode("ascii")
 
 _NASZ_NIP = "1122003017"
 
@@ -446,7 +457,7 @@ def test_rozstrzygniecie_doszla_odswieza_pdf_numerem_ksef(cfg, conn, monkeypatch
     assert sciezka_pdf_przed is None  # `wystaw` niski poziom nie generuje PDF w ogóle.
 
     with _klient_metadanych(
-        [{"invoiceNumber": "FV/2026/1", "ksefNumber": "WIZ-ROZSTRZYGNIJ-KSEF-1", "seller": {"nip": _NASZ_NIP}}]
+        [{"invoiceNumber": "FV/2026/1", "ksefNumber": "WIZ-ROZSTRZYGNIJ-KSEF-1", "seller": {"nip": _NASZ_NIP}, "invoiceHash": _skrot_xml_proby(conn, proba_id)}]
     ) as klient:
         wynik = uslugi_ksef.rozstrzygnij_probe(cfg, conn, proba_id, kontekst=kontekst, http=klient)
 

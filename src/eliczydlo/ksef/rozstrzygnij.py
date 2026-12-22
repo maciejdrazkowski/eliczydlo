@@ -38,9 +38,12 @@ kończy się `nierozstrzygniete`, nigdy `nie_doszla`.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Literal
 
 import httpx
@@ -386,6 +389,20 @@ def _zamknij(
     )
 
 
+def _skrot_xml_faktury(conn: sqlite3.Connection, faktura_id: int) -> str | None:
+    """Skrót SHA-256 bajtów naszego XML w kodowaniu z wysyłki (`ksef.wyslij`: base64 standardowe), albo
+    `None`, gdy pliku nie ma. Bez pliku nie da się porównać skrótu, więc wynik zostaje nierozstrzygnięty."""
+    wiersz = conn.execute(
+        "SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    if wiersz is None or not wiersz[0]:
+        return None
+    sciezka = Path(wiersz[0])
+    if not sciezka.is_file():
+        return None
+    return base64.b64encode(hashlib.sha256(sciezka.read_bytes()).digest()).decode("ascii")
+
+
 def _nierozstrzygniete(
     proba: sqlite3.Row, powod: str, *, usluga_nieosiagalna: bool = False
 ) -> WynikRozstrzygniecia:
@@ -495,6 +512,42 @@ def rozstrzygnij(
                     proba,
                     f"KSeF zna fakturę {proba['numer']}, ale nie podał jej numeru "
                     "KSeF w metadanych — stan pozostaje nieznany.",
+                ),
+                ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
+            )
+        # Numer KSeF to nie dowód: KSeF może mieć w tym samym numerze fakturę cudzą. Uznajemy ją za naszą
+        # tylko, gdy skrót dokumentu z metadanych zgadza się ze skrótem naszego XML. W repozytorium nie ma
+        # potwierdzenia, że metadane nioszą skrót w polu `invoiceHash` (wysyłka używa tej nazwy w żądaniu,
+        # odpowiedź metadanych nie jest w repo). Brak pola albo inne kodowanie dają wynik nierozstrzygnięty z
+        # numerem do ręcznego sprawdzenia, nigdy „doszła”.
+        skrot_ksef = trafienie.get("invoiceHash")
+        skrot_lokalny = _skrot_xml_faktury(conn, proba["faktura_id"])
+        if not skrot_ksef:
+            return replace(
+                _nierozstrzygniete(
+                    proba,
+                    f"KSeF zna fakturę {proba['numer']} (numer KSeF {nr_ksef}), ale w metadanych nie ma skrótu "
+                    "dokumentu (pole invoiceHash), więc nie da się sprawdzić, że to nasza faktura, a nie cudza o tym "
+                    "samym numerze. Stan pozostaje nieznany: sprawdź ten numer KSeF w aplikacji KSeF.",
+                ),
+                ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
+            )
+        if skrot_lokalny is None:
+            return replace(
+                _nierozstrzygniete(
+                    proba,
+                    f"Nie ma pliku XML faktury {proba['numer']}, więc nie da się porównać skrótu z KSeF "
+                    f"(numer KSeF {nr_ksef}). Stan pozostaje nieznany: sprawdź fakturę ręcznie.",
+                ),
+                ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
+            )
+        if skrot_ksef != skrot_lokalny:
+            return replace(
+                _nierozstrzygniete(
+                    proba,
+                    f"Skrót dokumentu w KSeF pod numerem {nr_ksef} nie zgadza się ze skrótem naszego XML faktury "
+                    f"{proba['numer']}. To może być cudza faktura o tym samym numerze: program jej nie uznaje za naszą. "
+                    "Sprawdź ten numer ręcznie w aplikacji KSeF.",
                 ),
                 ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
             )
