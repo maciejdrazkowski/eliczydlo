@@ -1877,7 +1877,7 @@ def _r8_ustal_okres_wplaty(cfg: Konfiguracja, conn: sqlite3.Connection) -> None:
 
 @pytest.mark.parametrize("nazwa", sorted(_R8_POD_BRAMA))
 def test_regula_8_funkcje_pod_brama_odmawiaja_spolce(nazwa, spolka_r8):
-    """Reguła 8, lista A: każda z 37 funkcji `uslugi.podatki` liczących
+    """Reguła 8, lista A: każda z 52 funkcji `uslugi.podatki` liczących
     PIT albo składkę zdrowotną przedsiębiorcy ODMAWIA spółce — i robi to
     W USŁUDZE, bo test woła funkcję wprost, z pominięciem dyspozytora
     `__main__` (przyczyna źródłowa: do `wymagaj_kpir`
@@ -1925,7 +1925,7 @@ def test_regula_8_funkcje_pit_odmawiaja_spolce_cywilnej(nazwa, spolka_cywilna_r8
 
 @pytest.mark.parametrize("nazwa", sorted(_R8_JAWNIE_WSPOLNE))
 def test_regula_8_funkcje_jawnie_wspolne_przepuszczaja_spolke(nazwa, spolka_r8):
-    """Reguła 8, lista B: siedem funkcji `uslugi.podatki` NIE MA prawa
+    """Reguła 8, lista B: 20 funkcji `uslugi.podatki` NIE MA prawa
     odmówić spółce. Bez tej listy poprzedni test kusiłby do
     „zbramkujmy wszystko i będzie zielono" — a wtedy spółka straciłaby
     jedyne miejsce, w którym zapisuje wpłatę VAT i zaliczki CIT.
@@ -2040,7 +2040,7 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
 # i `uslugi.faktury`
 #
 # asercja ZUPEŁNOŚCI reguły 8 istniała wyłącznie dla
-# `uslugi.podatki`. Osiem funkcji `uslugi/kpir.py` i trzy z
+# `uslugi.podatki`. 19 funkcji `uslugi/kpir.py` i 6 z
 # `uslugi/faktury.py` też mają bramę `wymagaj_kpir`, ale żadna lista ich
 # nie wyliczała — nowa funkcja w tych modułach mogła więc wejść do
 # programu bez bramy i bez śladu, że ktokolwiek zadał pytanie o formę
@@ -2224,9 +2224,22 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
         "stawka na rok (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT) jest wspólna dla obu torów: "
         "sama wybiera KPiR albo księgi po formie prawnej, więc spółka nie jest odmawiana"
     ),
+    "koniec_dzialalnosci_w_roku": (
+        "odczyt dnia zakończenia działalności w roku z configu i wpisu przekształcenia, nic nie zapisuje; "
+        "jedno źródło dla zamknięcia roku, tak jak `dni_spisow_zakonczenia`"
+    ),
+    "koniec_roku_podatkowego": (
+        "odczyt: ostatni dzień, po którym rok wolno zamknąć (dzień z `koniec_dzialalnosci_w_roku` albo 31.12); "
+        "nic nie zapisuje"
+    ),
+    "limit_kosztu_zakupu_nowego": (
+        "czysta funkcja: liczy limit i rodzaj kosztu zakupu z podanych pól, nic nie czyta ani nie zapisuje; "
+        "wołają ją zakupy zagraniczne, bez bramy toru, i KPiR; zakres art. 23 PIT wobec spółki jest do "
+        "rozstrzygnięcia przez właściciela (raport N08dw)"
+    ),
 }
 
-#: Funkcje `uslugi.faktury` pod bramą — pięć, wszystkie z toru KPiR.
+#: Funkcje `uslugi.faktury` pod bramą — 6, wszystkie z toru KPiR.
 _R8_FAKTURY_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
     "dokoncz_ksiegowanie": lambda cfg, conn: uslugi_faktury.dokoncz_ksiegowanie(
         cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 faktury")
@@ -2316,6 +2329,14 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
         "odczyt z dziennika, które faktury czekają na PDF albo eksport, do listy braków; bez zapisu i bez "
         "wysyłki, wspólny dla obu torów"
     ),
+    "ponow_wysylke_zapisanej": (
+        "wspólna dla obu torów: wysyła zapisaną treść, a kontrole rozgałęziają się w usłudze (JDG: KPiR i zamknięty "
+        "JPK; spółka: dekret), bez odmowy spółce; brama toru nie stoi w tej funkcji"
+    ),
+    "certyfikat_kod_ii_przy_wystawieniu": (
+        "odczyt certyfikatu KOD II przy wystawieniu; brak certyfikatu nie zatrzymuje faktury, wołają ją oba "
+        "tory ksiąg, JDG i spółka"
+    ),
 }
 
 
@@ -2329,7 +2350,7 @@ def _publiczne(modul) -> set[str]:
 
 @pytest.mark.parametrize("nazwa", sorted(_R8_KPIR_POD_BRAMA))
 def test_regula_8_kpir_pod_brama_odmawia_spolce(nazwa, spolka_r8):
-    """Osiem funkcji `uslugi.kpir` ODMAWIA spółce — w usłudze, nie w
+    """19 funkcji `uslugi.kpir` ODMAWIA spółce — w usłudze, nie w
     dyspozytorze — i nie zostawia po sobie ani jednego wiersza.
 
     `match` mierzy AKAPIT „CO ZROBIĆ" odmowy (`uslugi/kpir.py:79`), a nie
@@ -2353,7 +2374,7 @@ def test_regula_8_kpir_pod_brama_odmawia_spolce(nazwa, spolka_r8):
 
 @pytest.mark.parametrize("nazwa", sorted(_R8_FAKTURY_POD_BRAMA))
 def test_regula_8_faktury_pod_brama_odmawia_spolce(nazwa, spolka_r8):
-    """Trzy funkcje `uslugi.faktury` ODMAWIAJĄ spółce. To jest ta sama
+    """6 funkcji `uslugi.faktury` ODMAWIAJĄ spółce. To jest ta sama
     brama i ten sam dowód, co wyżej — osobny test, bo osobny moduł i
     osobna lista zupełności."""
     cfg, conn = spolka_r8
