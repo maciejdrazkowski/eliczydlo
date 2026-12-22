@@ -387,15 +387,14 @@ def _uwaga_mpp_105a(conn: sqlite3.Connection, wiersz: sqlite3.Row, data_waluty: 
     Wtedy obowiązek jest nieustalony, nie wykluczony."""
     if not numer_ksef_w_komunikacie(data_waluty):
         return ""
-    faktura = conn.execute(
-        "SELECT brutto, vat, sciezka_xml FROM faktura_zakupu WHERE id = ?", (wiersz["id"],)
-    ).fetchone()
+    # Indeksy, nie nazwy kolumn: wołający bywa po `uwagi_zakupu_przy_rozstrzygnieciu` z innym row_factory.
+    faktura = conn.execute("SELECT brutto, vat, sciezka_xml FROM faktura_zakupu WHERE id = ?", (wiersz["id"],)).fetchone()
     if faktura is None:
         return ""
-    if obowiazek_mpp(_dec(faktura["brutto"]), faktura["sciezka_xml"], data_waluty):
+    if obowiazek_mpp(_dec(faktura[0]), faktura[2], data_waluty):
         return ""
     kwota_z_opisu = kwota_vat_w_opisie(opis)
-    if kwota_z_opisu is not None and kwota_z_opisu == _dec(faktura["vat"]):
+    if kwota_z_opisu is not None and kwota_z_opisu == _dec(faktura[1]):
         return ""
     return (
         "; UWAGA: obowiązek z art. 105a ust. 1 ustawy o VAT jest nieustalony: program nie wie, czy "
