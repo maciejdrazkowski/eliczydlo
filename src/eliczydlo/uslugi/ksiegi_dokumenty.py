@@ -2767,6 +2767,31 @@ def _dekret_czynny(conn: sqlite3.Connection, dekret_id: int) -> bool:
     )
 
 
+def waluta_pozycji_wyciagu(conn: sqlite3.Connection, pozycja_id: int) -> str | None:
+    """Waluta rachunku, z którego poszła pozycja wyciągu (kartoteka), albo `None`, gdy pozycji albo waluty nie ma.
+
+    Rozliczenie dostaje ją jako argument, bo tylko warstwa usług czyta kartotekę rachunków."""
+    wiersz = conn.execute(
+        "SELECT rachunek_wlasny FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+    ).fetchone()
+    if wiersz is None:
+        return None
+    return waluta_wyciagu(conn, str(wiersz[0]))
+
+
+def kwota_roznicy_zaplaty_zl(conn: sqlite3.Connection, dekret_roznicy_id: int | None) -> Decimal:
+    """Różnica kursowa już zaksięgowana dekretem `dekret_roznicy_id`, w złotych (dodatnia, koszt).
+
+    Zero, gdy dekretu nie ma albo jest stornowany: wtedy zapłata zdejmuje dług w całości. Dekret różnicy ma dwa
+    zapisy o tej samej kwocie (755 Wn i 130 Ma), więc wystarczy największy z nich."""
+    if dekret_roznicy_id is None or not _dekret_czynny(conn, dekret_roznicy_id):
+        return Decimal("0")
+    grosze = conn.execute(
+        "SELECT COALESCE(MAX(kwota_grosze), 0) FROM zapis WHERE dekret_id = ?", (dekret_roznicy_id,)
+    ).fetchone()[0]
+    return Decimal(int(grosze)) / Decimal(100)
+
+
 def _nip_faktury(
     conn: sqlite3.Connection, *, tabela: str, kolumna: str, faktura_id: int
 ) -> str:
@@ -2915,6 +2940,7 @@ def domknij_rozrachunki_z_wyciagu(
                 )
                 continue
             rozrachunek_id, konto_rozrachunku = znaleziony
+            waluta_pozycji = waluta_pozycji_wyciagu(conn, pozycja.pozycja_id)
 
             # Ręczne rozliczenie tej wpłaty z `wyciag_pozycja_id` już zdjęło część przydziału. Domknięcie
             # księguje więc tylko resztę, a nie całą pozycję drugi raz.
@@ -3035,6 +3061,8 @@ def domknij_rozrachunki_z_wyciagu(
                             zapis_id=int(powiazana["zapis_rozrachunkowy_id"]),
                             kwota=kwota_powiazana,
                             wyciag_pozycja_id=pozycja.pozycja_id,
+                            roznica_kursowa=kwota_roznicy_zaplaty_zl(conn, powiazana["dekret_roznicy_id"]),
+                            waluta_pozycji=waluta_pozycji,
                         )
                 except KsiegiError as odmowa:
                     pominiete.append(PominietaPozycja(pozycja_id=pozycja.pozycja_id, powod=str(odmowa)))
@@ -3162,6 +3190,8 @@ def domknij_rozrachunki_z_wyciagu(
                         zapis_id=wplata.zapis_rozrachunkowy_id,
                         kwota=None,
                         wyciag_pozycja_id=pozycja.pozycja_id,
+                        roznica_kursowa=roznica_kursowa,
+                        waluta_pozycji=waluta_pozycji,
                     )
                     # Powiązanie zapisywane w tej samej transakcji co dekret: bez niego kolejne domknięcie po `cofnij`
                     # księgowałoby wpłatę drugi raz. Przy ponownym powstaniu po stornie wiersz zastępuje stary.

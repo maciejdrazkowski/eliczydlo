@@ -623,14 +623,26 @@ def _wykorzystano_z_zapisu(conn: sqlite3.Connection, zapis_id: int) -> int:
 
 
 def _limit_pozycji_wyciagu(
-    conn: sqlite3.Connection, *, rozrachunek: Rozrachunek, pozycja_id: int
-) -> tuple[int, int]:
-    """Grosze, które pozycja wyciągu może zdjąć z tego rozrachunku: `(limit, już użyte)`.
+    conn: sqlite3.Connection,
+    *,
+    rozrachunek: Rozrachunek,
+    pozycja_id: int,
+    waluta_pozycji: str | None,
+    roznica_g: int,
+) -> tuple[int, int] | None:
+    """Grosze, które pozycja wyciągu może zdjąć z tego rozrachunku: `(limit, już użyte)`, albo `None` dla
+    pozycji w walucie obcej.
 
     Odmawia przed zapisem, gdy pozycji nie ma, jej kierunek nie zgadza się z rozrachunkiem (wpłata to kwota
     dodatnia, zapłata ujemna), pozycja jest przypisana do innej faktury albo przydział nie jest tą fakturą.
-    Pozycja bez przypisania nie ma faktury do porównania, więc liczy się tylko jej łączne użycie: nie może
-    być rozliczona ponad swoją kwotę. Przydział i pozycja przypisana wprost limitują się do tej jednej faktury.
+
+    Limit w złotych to kwota pozycji minus `roznica_g`: część wpłaty, która poszła na różnicę kursową (osobny
+    dekret), nie zdejmuje długu, więc nie może go zdjąć drugi raz z tej samej pozycji. Pozycja bez przypisania nie ma
+    faktury do porównania, więc liczy się tylko jej łączne użycie. Przydział i pozycja przypisana wprost
+    limitują się do tej jednej faktury.
+
+    Pozycja w walucie innej niż PLN ma kwotę w swojej walucie, a rozrachunek w złotych, więc kwot się nie
+    porównuje. Pilnuje się wtedy tylko, żeby pozycja nie zdjęła długu dwóch rozrachunków.
     """
     wiersz = conn.execute(
         "SELECT kwota, faktura_sprzedazy_id, faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?",
@@ -671,6 +683,21 @@ def _limit_pozycji_wyciagu(
             kod="ksiegi.pozycja_inna_faktura",
         )
 
+    if waluta_pozycji != "PLN":
+        # Kwota pozycji jest w walucie rachunku, a rozrachunek w złotych: porównanie byłoby porównaniem różnych
+        # jednostek. Pilnuje się tylko, żeby ta sama pozycja nie zdjąła długu dwóch rozrachunków.
+        inny = conn.execute(
+            "SELECT 1 FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ? AND rozrachunek_id <> ? LIMIT 1",
+            (pozycja_id, rozrachunek.id),
+        ).fetchone()
+        if inny is not None:
+            raise KsiegiError(
+                f"Pozycja wyciągu {pozycja_id} w walucie {waluta_pozycji or 'nieznanej'} już zdjęła dług z innego rozrachunku. "
+                "Jej kwoty nie da się porównać z rozrachunkiem w złotych, więc program nie zgaduje, która część "
+                "pozycji zdjęłaby dług drugi raz.",
+                kod="ksiegi.pozycja_uzyta_gdzie_indziej",
+            )
+        return None
     przydzial = next(
         (int(p[1]) for p in przydzialy if faktura == ("faktura_sprzedazy", int(p[0]))), None
     )
@@ -678,14 +705,14 @@ def _limit_pozycji_wyciagu(
         uzyte = rozliczone_z_pozycji(
             conn, pozycja_id=pozycja_id, encja_typ=faktura[0], faktura_id=faktura[1]
         )
-        return przydzial, uzyte
+        return przydzial - roznica_g, uzyte
     uzyte = int(
         conn.execute(
             "SELECT COALESCE(SUM(kwota_grosze), 0) FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ?",
             (pozycja_id,),
         ).fetchone()[0]
     )
-    return na_grosze(abs(kwota)), uzyte
+    return na_grosze(abs(kwota)) - roznica_g, uzyte
 
 
 def zapis_z_dekretu_storna(conn: sqlite3.Connection, zapis_id: int) -> bool:
@@ -708,6 +735,8 @@ def rozlicz(
     zapis_id: int,
     kwota: Decimal | None = None,
     wyciag_pozycja_id: int | None = None,
+    roznica_kursowa: Decimal = Decimal("0"),
+    waluta_pozycji: str | None = None,
 ) -> int:
     """Zdejmuje z rozrachunku część albo całość jego kwoty.
 
@@ -717,6 +746,11 @@ def rozlicz(
     intencji, tylko liczy jedyną kwotę, która nie łamie żadnej z dwóch
     nierówności; przy wpłacie równej fakturze daje rozliczenie pełne,
     przy wpłacie częściowej — częściowe.
+
+    `wyciag_pozycja_id` wiąże rozliczenie z pozycją wyciągu, która je dowodzi. `roznica_kursowa` to różnica
+    kursowa (koszt, dodatnia), zaksięgowana osobnym dekretem z tej samej zapłaty: zdejmuje się z limitu pozycji.
+    `waluta_pozycji` to waluta rachunku pozycji. Tylko `"PLN"` pozwala porównać kwotę pozycji z rozrachunkiem w złotych;
+    każda inna waluta, także nieznana (`None`), pilnuje tylko tego, żeby pozycja nie zdjęła długu dwóch rozrachunków.
 
     Odmowa pada TUTAJ, przed jakimkolwiek `INSERT`-em, z komunikatem
     mówiącym ILE brakuje. Te same dwie nierówności pilnują wyzwalacze
@@ -728,7 +762,13 @@ def rozlicz(
         limit_pozycji = (
             None
             if wyciag_pozycja_id is None
-            else _limit_pozycji_wyciagu(conn, rozrachunek=docelowy, pozycja_id=wyciag_pozycja_id)
+            else _limit_pozycji_wyciagu(
+                conn,
+                rozrachunek=docelowy,
+                pozycja_id=wyciag_pozycja_id,
+                waluta_pozycji=waluta_pozycji,
+                roznica_g=na_grosze(roznica_kursowa),
+            )
         )
         wiersz_zapisu = _zapis(conn, zapis_id)
         if str(wiersz_zapisu["status_dekretu"]) == "stornowany":
@@ -806,9 +846,9 @@ def rozlicz(
             limit_g, uzyte_g = limit_pozycji
             if kwota_g > limit_g - uzyte_g:
                 raise KsiegiError(
-                    f"Pozycja wyciągu {wyciag_pozycja_id} ma {z_groszy(limit_g)} zł, z czego "
-                    f"{z_groszy(uzyte_g)} zł już rozliczono. Rozliczenie {z_groszy(kwota_g)} zł "
-                    "przekroczyłoby tę pozycję.",
+                    f"Pozycja wyciągu {wyciag_pozycja_id} może zdjąć z długu najwyżej {z_groszy(limit_g)} zł "
+                    f"(po odjęciu różnicy kursowej {roznica_kursowa} zł), z czego {z_groszy(uzyte_g)} zł już "
+                    f"rozliczono. Rozliczenie {z_groszy(kwota_g)} zł przekroczyłoby tę pozycję.",
                     kod="ksiegi.pozycja_wyciagu_wyczerpana",
                 )
 
