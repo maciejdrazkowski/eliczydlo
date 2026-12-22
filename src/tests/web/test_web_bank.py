@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -66,6 +67,20 @@ def test_widok_banku_zgodny_z_adapterem(klient, csrf_sesji, ustawienia, baza_ksi
     assert ('action="/bank/domknij-rozrachunki"' in odp.text) == (forma_prawna == "sp_zoo")
     odmowa = klient.post("/bank/domknij-rozrachunki", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
     assert (odmowa.status_code == 404) == (forma_prawna == "jdg")
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_formularz_zaliczki_z_wyciagu_tylko_dla_ksiag_handlowych(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Zwrot albo dopłata zaliczki na stronie ma pola jak w oknie. Tor ksiąg handlowych: formularz jest tylko dla
+    spółki, a dla KPiR trasa odmawia 404, tak jak przycisk w oknie."""
+    odp = klient.get(f"/bank?okres={OKRES}")
+    assert odp.status_code == 200
+    assert ('action="/bank/zaliczka-z-wyciagu"' in odp.text) == (forma_prawna == "sp_zoo")
+    if forma_prawna == "sp_zoo":
+        assert 'id="zal-pozycja_id"' in odp.text and 'id="zal-faktura_id"' in odp.text
+        assert 'id="wynik-zaliczki"' in odp.text
 
 
 @pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
@@ -147,6 +162,94 @@ def test_rozstrzygniecie_pozycji_zapisuje_dopasowanie_albo_brak(klient, csrf_ses
     ).fetchone()[0] == 1
 
 
+_ADRES_BANKU = f"https://testserver/bank?okres={OKRES}"
+
+
+def _rachunek_pl0(baza_ksiegowa) -> None:
+    """Rachunek własny "PL0" w PLN: dopasowanie porównuje kwoty tylko w walucie rachunku."""
+    baza_ksiegowa.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL0', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    baza_ksiegowa.commit()
+
+
+@pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
+def test_dopasowanie_z_pozycja_do_przejrzenia_zostaje_na_ekranie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Pozycja bez propozycji idzie do ręcznego rozstrzygnięcia. Jej wykaz jest w odpowiedzi, a widok się nie
+    przeładowuje (`HX-Refresh` zgubiłby wykaz), tylko zostaje odsyłacz „Odśwież widok” do tego okresu."""
+    _rachunek_pl0(baza_ksiegowa)
+    _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("77.00"), opis="nikt nie wie za co fala4")
+    odp = klient.post(
+        "/bank/dopasuj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN},
+        headers={"HX-Current-URL": _ADRES_BANKU},
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Do ręcznego rozstrzygnięcia: 1." in odp.text
+    assert "nikt nie wie za co fala4" in odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert f'href="/bank?okres={OKRES}"' in odp.text
+
+
+@pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
+def test_dopasowanie_bez_pozycji_do_przejrzenia_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _rachunek_pl0(baza_ksiegowa)
+    _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/4")
+    _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/4 dziekuje")
+    odp = klient.post("/bank/dopasuj", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    assert odp.status_code == 200, odp.text
+    assert "Dopasowano automatycznie: 1. Do ręcznego rozstrzygnięcia: 0." in tekst_strony(odp)
+    assert odp.headers.get("HX-Refresh") == "true"
+
+
+@pokrywa_mutacje("zatwierdz_dopasowanie")
+def test_rozstrzygniecie_z_ostrzezeniem_zostaje_na_ekranie_z_odsylaczem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Dopisek kontroli zakupu (art. 108g, 105a) jest w odpowiedzi i nie przeładowuje strony: bez `HX-Refresh`
+    zostaje na ekranie, z odsyłaczem „Odśwież widok” do tego samego okresu."""
+    uwagi = "Numer KSeF w tytule przelewu (art. 108g) i solidarna odpowiedzialność nieustalona (art. 105a)."
+    monkeypatch.setattr(
+        polecenia, "zatwierdz_dopasowanie", lambda cfg, conn, pozycja_id, **kwargs: SimpleNamespace(uwagi=uwagi)
+    )
+    odp = klient.post(
+        "/bank/rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "pozycja_id": "1",
+            "wybor": "zakup",
+            "faktura_id": "7",
+        },
+        headers={"HX-Current-URL": _ADRES_BANKU},
+    )
+    assert odp.status_code == 200, odp.text
+    assert "art. 108g" in odp.text and "art. 105a" in odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert f'href="/bank?okres={OKRES}"' in odp.text
+
+
+@pokrywa_mutacje("zatwierdz_dopasowanie")
+def test_rozstrzygniecie_bez_uwag_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Samo potwierdzenie bez uwag przeładowuje widok (`HX-Refresh`), jak dotąd."""
+    faktura_id = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/3")
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="wplata bez uwag fala3")
+    odp = klient.post(
+        "/bank/rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "pozycja_id": str(pozycja_id),
+            "wybor": "sprzedaz",
+            "faktura_id": str(faktura_id),
+        },
+    )
+    assert odp.status_code == 200 and "dopasowana do faktury sprzedaz" in odp.text
+    assert odp.headers.get("HX-Refresh") == "true"
+
+
 @pokrywa_mutacje("ustaw_date_zlecenia")
 def test_data_zlecenia_dla_pozycji_bez_faktury_zakupu_to_odmowa_bez_zapisu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Strona ma tę samą usługę co CLI: pozycja bez faktury zakupu nie dostaje daty zlecenia, a odmowa
@@ -202,6 +305,44 @@ def test_domkniecie_rozrachunkow_zapisuje_dekret_wplaty(klient, csrf_sesji, usta
     ).fetchall()
     assert [tuple(w) for w in wiersze] == [(zadekretowana.rozrachunek_id, pozycja_id)]
     assert baza_ksiegowa.execute("SELECT count(*) FROM rozliczenie_rozrachunku").fetchone()[0] == przed + 1
+
+
+@pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_domkniecie_z_pominieta_pozycja_zostaje_na_ekranie_z_powodem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Pozycja pominięta z powodem jest w odpowiedzi i nie przeładowuje strony: bez `HX-Refresh` powód
+    zostaje na ekranie, z odsyłaczem „Odśwież widok” do tego okresu."""
+    pominieta = SimpleNamespace(pozycja_id=14, powod="brak rozrachunku do zamknięcia")
+    monkeypatch.setattr(
+        polecenia,
+        "domknij_rozrachunki_z_wyciagu",
+        lambda cfg, conn, **kwargs: SimpleNamespace(domkniete=(1, 2), pominiete=(pominieta,)),
+    )
+    odp = klient.post(
+        "/bank/domknij-rozrachunki",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN},
+        headers={"HX-Current-URL": _ADRES_BANKU},
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Domknięto rozrachunków: 2. Pozycja 14 pominięta: brak rozrachunku do zamknięcia" in odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert f'href="/bank?okres={OKRES}"' in odp.text
+
+
+@pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_domkniecie_bez_pominietych_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    monkeypatch.setattr(
+        polecenia,
+        "domknij_rozrachunki_z_wyciagu",
+        lambda cfg, conn, **kwargs: SimpleNamespace(domkniete=(1,), pominiete=()),
+    )
+    odp = klient.post("/bank/domknij-rozrachunki", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    assert odp.status_code == 200, odp.text
+    assert "Domknięto rozrachunków: 1." in odp.text
+    assert odp.headers.get("HX-Refresh") == "true"
 
 
 @pokrywa_mutacje("ksieguj_ruch_zaliczki_z_wyciagu")
