@@ -372,7 +372,7 @@ def test_puste_imie_lub_nazwisko_odmowa(tmp_path: Path, pole: str):
     )
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     conn = db.polacz(cfg.sciezka("baza_danych"))
-    with pytest.raises(NieprawidloweDaneError, match="imie i nazwisko"):
+    with pytest.raises(KonfiguracjaError, match=pole):
         uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
     assert not _sciezka(cfg, "2026-09").exists()

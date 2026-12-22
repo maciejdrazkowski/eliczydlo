@@ -1,9 +1,8 @@
 """`faktury koryguj` dla spółki z o.o.: sukces z mockiem KSeF i wydruk dekretów (brief, pkt 3).
 
-Korygowana jest ZAL/2027/1 na 615,00 zł brutto (wcześniej 1230,00 zł). Ręcznie, zgodnie z
-`test_korekty_spolka.test_korekta_zal_storno_i_nowa_wplata_wedlug_stanu_po_korekcie`:
-nowy dekret wpłaty to Wn 130 615,00 / Ma 201 615,00, nowy dekret faktury to Wn 201 115,00 /
-Ma 221 115,00. Salda po korekcie: 130 = 615,00; 201 = -500,00; 221 = -115,00.
+Korygowana jest ZAL/2027/1 na 615,00 zł brutto (wcześniej 1230,00 zł). Ręcznie, zgodnie z `test_korekty_spolka` (korekta ZAL rusza tylko fakturę, wpłata zostaje
+na 130 / 201 w pełnej kwocie): jedyny dekret korekty to Wn 201 115,00 / Ma 221 115,00.
+Salda po korekcie: 130 = 1230,00; 201 = -1115,00; 221 = -115,00.
 
 Wysyłki idą przez `_KSeF` (ten sam mock co w testach usługi). CLI nie przyjmuje `http=`, więc
 fabryka `httpx.Client` dostaje transport mocka; żadnego ruchu sieciowego.
@@ -118,15 +117,15 @@ def test_cli_koryguj_zal_spolki_sukces_wypisuje_dekrety(spolka_pliki, monkeypatc
 
     assert f"Wystawiono fakturę korygującą FK/2027/1 do {numer_zal} — status: przyjeta" in wyjscie
     assert f"numer KSeF: {_KSEF_NUMERY[1]}" in wyjscie
-    assert "  dekret " in wyjscie
-    assert "    Wn 130 615.00" in wyjscie
-    assert "    Ma 201 615.00" in wyjscie
+    # Korekta ZAL rusza tylko fakturę: wpłata zostaje na 130 / 201 w pełnej kwocie (58e03b08f).
+    assert wyjscie.count("  dekret ") == 1
     assert "    Wn 201 115.00" in wyjscie
     assert "    Ma 221 115.00" in wyjscie
+    assert "    Wn 130 " not in wyjscie
 
     conn = db.polacz(sciezka_bazy)
-    assert _saldo(conn, "130") == Decimal("615.00")
-    assert _saldo(conn, "201") == Decimal("-500.00")
+    assert _saldo(conn, "130") == Decimal("1230.00")
+    assert _saldo(conn, "201") == Decimal("-1115.00")
     assert _saldo(conn, "221") == Decimal("-115.00")
     # Rejestr VAT (k_19 netto, k_20 VAT, 23 %): ręcznie 1000,00 − 500,00 = −500,00 i 230,00 − 115,00 = −115,00; okres 2027-04.
     wiersze = conn.execute(
