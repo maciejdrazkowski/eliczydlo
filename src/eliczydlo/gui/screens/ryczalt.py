@@ -21,8 +21,8 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
-    QHBoxLayout,
     QLabel,
+    QLayout,
     QLineEdit,
     QMessageBox,
     QPushButton,
@@ -45,6 +45,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.uklady import RzadZawijany, napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.ryczalt import (
@@ -91,7 +92,7 @@ _KOLUMNY = (
 )
 
 
-def _owin(uklad: QHBoxLayout) -> QWidget:
+def _owin(uklad: QLayout) -> QWidget:
     """Owija poziomy pasek przycisków w `QWidget`, żeby dało się go dodać do `Karta.dodaj`."""
     pojemnik = QWidget()
     pojemnik.setLayout(uklad)
@@ -261,9 +262,10 @@ class _KwartalnaDialog(QDialog):
 
         formularz = QFormLayout()
         formularz.addRow("Rok", self._rok)
+        formularz.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         formularz.addRow("Kwartał", self._kwartal)
         formularz.addRow(
-            "Kurs NBP euro z pierwszego dnia roboczego października roku poprzedniego (puste, gdy działalność zaczęła się w tym roku albo kurs jest potwierdzony na rok)",
+            napis_zawijany("Kurs NBP euro z pierwszego dnia roboczego października roku poprzedniego (puste, gdy działalność zaczęła się w tym roku albo kurs jest potwierdzony na rok)"),
             self._kurs,
         )
 
@@ -597,7 +599,8 @@ class EkranRyczalt(QWidget):
         self._przycisk_pit28_xml = QPushButton("Zeznanie PIT-28 (XML)…")
         self._przycisk_pit28_xml.clicked.connect(self._pit28_xml)
 
-        pasek_akcji = QHBoxLayout()
+        # Jedenaście przycisków z długimi napisami zawija się w kilka linii, zamiast żądać szerokości okna.
+        pasek_akcji = RzadZawijany()
         pasek_akcji.addWidget(self._przycisk_przychod)
         pasek_akcji.addWidget(self._przycisk_korekta)
         pasek_akcji.addWidget(self._przycisk_najem)
