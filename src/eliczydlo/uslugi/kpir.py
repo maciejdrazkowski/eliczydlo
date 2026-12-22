@@ -2635,9 +2635,11 @@ def przyjmij_srodek_trwaly_i_eksportuj(
         and kategoria_samochodu is None
         and kst_slownik.jest_samochod_osobowy(kst, None)
     ):
-        # Kategorii nie da się dopisać później, a bez niej żaden odpis nie przejdzie. Spółka z o.o.
-        # podaje zamiast niej napęd i emisję, także po przyjęciu.
-        kpir_srodki_trwale.wymagaj_kategorii_samochodu(nazwa, wartosc_poczatkowa, data_przyjecia, data_przyjecia)
+        # Bez kategorii przy wartości powyżej limitu przyjęcie odmawia, żeby nowy wpis nie wszedł do ewidencji
+        # bez podstawy odpisu. Spółka z o.o. podaje zamiast kategorii napęd i emisję (`ksiegi amortyzacja samochod`).
+        kpir_srodki_trwale.wymagaj_kategorii_samochodu(
+            nazwa, wartosc_poczatkowa, data_przyjecia, data_przyjecia, srodek_trwaly_id=None
+        )
     if faktura_zakupu_id is not None:
         # Środek z faktury KSeF w kwarantannie nie powstaje: od przyjęcia idą odpisy do KPiR.
         wymagaj_xsd_zakupu(conn, faktura_zakupu_id)
@@ -2705,11 +2707,13 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
     wydatki_nabycia: Decimal | None = None,
+    kategoria_samochodu: str | None = None,
     potwierdzam_placowke: bool = False,
 ) -> list[Path]:
     """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez JPK_ST(1)
     (migracja 0022), wydatki na nabycie (migracja 0309), od których zależy wykaz, i potwierdzenie placówki
-    dla KST 110 (migracja 0351); odświeża eksport audytowy.
+    dla KST 110 (migracja 0351), a dla samochodu osobowego bez kategorii jej dopisanie (art. 23 ust. 1 pkt 4).
+    Spółka z o.o. kategorii nie podaje, więc tor ksiąg handlowych ją odmawia; odświeża eksport audytowy.
 
     `rok_eksportu` jest osobnym parametrem, a nie rokiem przyjęcia
     środka: uzupełnienie robi się zwykle przy generowaniu JPK_ST za rok
@@ -2719,6 +2723,17 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
     BEZ bramy `wymagaj_ksiege_podatkowej` z tego samego powodu co
     `przyjmij_srodek_trwaly_i_eksportuj` wyżej — uzupełnienie kartoteki
     nie jest księgowaniem."""
+    if kategoria_samochodu is not None:
+        # Spółka z o.o. limit odpisu liczy z napędu i emisji CO2, a kategorii nie podaje. Tor wybiera ten sam
+        # predykat co okno i strona, bez porównywania formy prawnej.
+        from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+
+        if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+            raise NieprawidloweDaneError(
+                "Spółka z o.o. nie podaje kategorii samochodu: limit odpisu liczy się z napędu i emisji CO2 "
+                "(`ksiegi amortyzacja samochod --srodek N --naped ...`).",
+                kod="kpir.kategoria_nie_dla_spolki",
+            )
     with operacja(conn, kontekst):
         kpir_srodki_trwale.uzupelnij_dane_jpk_st(
             conn,
@@ -2728,6 +2743,7 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
             sposob_nabycia=sposob_nabycia,
             dokument_przyjecia=dokument_przyjecia,
             wydatki_nabycia=wydatki_nabycia,
+            kategoria_samochodu=kategoria_samochodu,
             potwierdzam_placowke=potwierdzam_placowke,
         )
         return eksportuj_po_zmianie(cfg, conn, rok_eksportu)

@@ -10,7 +10,7 @@ from decimal import Decimal
 
 import pytest
 
-from eliczydlo.bledy import KpirError
+from eliczydlo.bledy import KpirError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.kpir import kst as kst_slownik
 from eliczydlo.kpir import model as kpir_model
@@ -473,6 +473,118 @@ def test_samochod_kategoria_tylko_dla_samochodu(conn: sqlite3.Connection):
             Decimal("0.20"),
             kategoria_samochodu="a",
         )
+
+
+# --- uzupełnienie kategorii w istniejącym wpisie (wpis z 0.1.0 ma kategorię NULL) ---
+
+
+def _kategoria_w_bazie(conn: sqlite3.Connection, srodek_id: int) -> str | None:
+    return conn.execute("SELECT kategoria_samochodu FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0]
+
+
+def test_wpis_0_1_0_bez_kategorii_dostaje_kategorie_i_odpis_z_limitem(conn: sqlite3.Connection):
+    # Ręcznie: 200 000 zł, 20 %, odpis miesięczny 200 000 × 20 % / 12 = 3 333,33 zł. Przyjęty 1.06.2025, więc lit. c
+    # ma 150 000 zł: udział 150 000 / 200 000 = 0,75, koszt w KPiR 3 333,33 × 0,75 = 2 499,9975 → 2 500,00 zł.
+    # Wpis z 0.1.0 ma kategorię NULL: ewidencja go przyjmuje, a odmowa wychodzi dopiero przy odpisie.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Samochód", "741", date(2025, 6, 1), Decimal("200000"), Decimal("0.20")
+    )
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    assert blad.value.kod == "kpir.samochod_bez_kategorii"
+    assert (
+        f"srodki-trwale uzupelnij --id {srodek_id} --kategoria-samochodu <a|b|c> --rok-eksportu 2026"
+        in str(blad.value)
+    )
+
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="c")
+    assert _kategoria_w_bazie(conn, srodek_id) == "c"
+    wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    kol15 = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()[0]
+    assert Decimal(kol15) == Decimal("2500.00")
+
+
+def test_uzupelnienie_kategorii_zostawia_stan_przed_i_po_w_dzienniku(conn: sqlite3.Connection):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Samochód", "741", date(2025, 6, 1), Decimal("200000"), Decimal("0.20")
+    )
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="c")
+    wpis = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'uzupelnienie_danych_jpk_st'"
+    ).fetchone()
+    assert '"kategoria_samochodu": null' in wpis[0]
+    assert '"kategoria_samochodu": "c"' in wpis[1]
+
+
+def test_zapisana_inna_kategoria_odmawia_a_ta_sama_przechodzi(conn: sqlite3.Connection):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Samochód", "741", date(2025, 6, 1), Decimal("200000"), Decimal("0.20")
+    )
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="c")
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="c")
+    assert _kategoria_w_bazie(conn, srodek_id) == "c"
+
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="a")
+    assert blad.value.kod == "kpir.kategoria_samochodu_ustalona"
+    assert _kategoria_w_bazie(conn, srodek_id) == "c"
+
+
+@pytest.mark.parametrize(
+    ("kst", "wartosc", "stawka", "kategoria_przyjecia", "kategoria", "kod"),
+    [
+        # Komputer (KŚT 491) to nie samochód, więc kategorii do niego nie dopisuje się.
+        ("491", "6000", "0.30", None, "a", "kpir.kategoria_nie_samochod_osobowy"),
+        # Litery spoza a–c to odmowa, nie cicha zmiana.
+        ("741", "6000", "0.20", None, "d", "kpir.kategoria_nieznana"),
+        # „nie_osobowy” to odpowiedź przy przyjęciu, a uzupełnienie ustawia tylko a, b albo c.
+        ("745", "300000", "0.14", "nie_osobowy", "nie_osobowy", "kpir.kategoria_nieznana"),
+    ],
+)
+def test_uzupelnienie_kategorii_odmawia_nie_samochodu_i_nieznanej(
+    conn: sqlite3.Connection,
+    kst: str,
+    wartosc: str,
+    stawka: str,
+    kategoria_przyjecia: str | None,
+    kategoria: str,
+    kod: str,
+):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Składnik", kst, date(2026, 7, 15), Decimal(wartosc), Decimal(stawka),
+        kategoria_samochodu=kategoria_przyjecia,
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu=kategoria)
+    assert blad.value.kod == kod
+    # Przyjęcie „nie_osobowy” zapisuje NULL, więc po odmowie zostaje NULL, a nie wartość z przyjęcia.
+    assert _kategoria_w_bazie(conn, srodek_id) is None
+
+
+def test_745_nieosobowy_bez_odpisow_dostaje_kategorie(conn: sqlite3.Connection):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Ciężarówka elektryczna", "745", date(2026, 7, 15), Decimal("300000"), Decimal("0.14"),
+        kategoria_samochodu="nie_osobowy",
+    )
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="a")
+    assert _kategoria_w_bazie(conn, srodek_id) == "a"
+
+
+def test_745_nieosobowy_z_odpisem_nie_dostaje_kategorii(conn: sqlite3.Connection):
+    # Ręcznie: 300 000 zł, 14 %: odpis miesięczny 300 000 × 14 % / 12 = 3 500,00 zł. Przyjęty jako nieosobowy, więc
+    # odpis poszedł do KPiR w całości. Dopisanie kategorii zmieniłoby jego koszt, a program go nie przelicza.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Ciężarówka elektryczna", "745", date(2026, 7, 15), Decimal("300000"), Decimal("0.14"),
+        kategoria_samochodu="nie_osobowy",
+    )
+    wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    kol15 = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()[0]
+    assert Decimal(kol15) == Decimal("3500.00")
+
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="a")
+    assert blad.value.kod == "kpir.kategoria_po_odpisach_nieosobowego"
+    assert _kategoria_w_bazie(conn, srodek_id) is None
 
 
 def test_koszt_samochodu_udzial_limitu():

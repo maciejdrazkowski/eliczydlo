@@ -12861,11 +12861,13 @@ def _polecenie_kpir_srodek_uzupelnij(args: argparse.Namespace) -> int:
         or args.sposob_nabycia
         or args.dokument
         or args.wydatki_nabycia
+        or args.kategoria_samochodu
         or args.potwierdzam_placowke
     ):
         print(
             "BŁĄD: nie podano żadnej danej do uzupełnienia (--rodzaj, "
-            "--data-nabycia, --sposob-nabycia, --dokument, --wydatki-nabycia, --potwierdzam-placowke)."
+            "--data-nabycia, --sposob-nabycia, --dokument, --wydatki-nabycia, --kategoria-samochodu, "
+            "--potwierdzam-placowke)."
         )
         return 1
 
@@ -12884,6 +12886,7 @@ def _polecenie_kpir_srodek_uzupelnij(args: argparse.Namespace) -> int:
             sposob_nabycia=args.sposob_nabycia,
             dokument_przyjecia=args.dokument,
             wydatki_nabycia=parsuj_kwote(args.wydatki_nabycia) if args.wydatki_nabycia is not None else None,
+            kategoria_samochodu=args.kategoria_samochodu,
             potwierdzam_placowke=args.potwierdzam_placowke,
         )
     except (ValueError, KpirError) as e:
@@ -13621,6 +13624,15 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         "--wydatki-nabycia",
         metavar="ZL",
         help="wydatki na nabycie w zł (art. 24 ust. 3a PIT); 0 dla darowizny. Wykaz bez nich odmawia",
+    )
+    srodek_uzupelnij.add_argument(
+        "--kategoria-samochodu",
+        choices=["a", "b", "c"],
+        default=None,
+        help=(
+            "dla samochodu osobowego przyjętego bez kategorii: lit. a, b albo c art. 23 ust. 1 pkt 4 ustawy o PIT; "
+            "zapisanej kategorii nie zmienia, a tę samą wartość przyjmuje bez błędu"
+        ),
     )
     srodek_uzupelnij.add_argument(
         "--potwierdzam-placowke",
