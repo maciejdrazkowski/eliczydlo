@@ -41,6 +41,7 @@ zaksięgowanie faktury do KPIR przez warstwę `uslugi`.
 
 from __future__ import annotations
 
+from decimal import Decimal
 import uuid
 from datetime import date
 from typing import TypedDict
@@ -263,6 +264,17 @@ class RaportPullDialog(QDialog):
         uklad.addWidget(przyciski)
 
 
+def _samochod_z_pol(combo: QComboBox, pole_wartosci: QLineEdit):
+    """Rodzaj zakupu samochodu (`ubezpieczenie`, `uzywanie_mieszane`, `poza_majatkiem`, `bez_limitu`) i wartość samochodu
+    do ubezpieczenia (tylko przy składce) z art. 23 ust. 1 pkt 46, 46a i 47. Bez wyboru dwa `None`. Kwotę parsuje
+    `core.kwoty.parsuj_kwote`; błędny tekst rzuca `NieprawidloweDaneError`. Wspólne dla zakupu z KSeF i zagranicznego."""
+    rodzaj = combo.currentData()
+    wartosc = pole_wartosci.text().strip()
+    if rodzaj is None and not wartosc:
+        return None, None
+    return rodzaj, parsuj_kwote(wartosc) if wartosc else None
+
+
 class ZaksiegujZakupDialog(QDialog):
     def __init__(
         self,
@@ -450,14 +462,8 @@ class ZaksiegujZakupDialog(QDialog):
         )
 
     def samochod_zakupu(self):
-        """Rodzaj zakupu samochodu (`ubezpieczenie`, `uzywanie_mieszane`, `poza_majatkiem`) i wartość samochodu do
-        ubezpieczenia (tylko przy składce) z art. 23 ust. 1 pkt 46, 46a i 47. Bez wyboru dwa `None`. Kwotę parsuje
-        `core.kwoty.parsuj_kwote`; błędny tekst rzuca `NieprawidloweDaneError`."""
-        rodzaj = self._combo_samochod.currentData()
-        wartosc = self._pole_samochod_wartosc.text().strip()
-        if rodzaj is None and not wartosc:
-            return None, None
-        return rodzaj, parsuj_kwote(wartosc) if wartosc else None
+        """Rodzaj zakupu samochodu i wartość do ubezpieczenia z pól okna (patrz `_samochod_z_pol`)."""
+        return _samochod_z_pol(self._combo_samochod, self._pole_samochod_wartosc)
 
 
 class RegulaZakupuDialog(QDialog):
@@ -856,6 +862,8 @@ class ParametryZakupuZagranicznego(TypedDict):
     oswiadczenie_art17: bool | None
     zaplata_calosc: bool | None
     potwierdzam_art_28b: bool
+    samochod_rodzaj: str | None
+    samochod_wartosc_ubezpieczenia: Decimal | None
 
 
 def _odliczenia_importu(dzis: date) -> tuple[tuple[str, str], ...]:
@@ -1432,6 +1440,18 @@ class ZakupZagranicznyDialog(QDialog):
         self._odliczenie = _combo_odliczenia_importu()
         self._proporcja_szacunkowa = QLineEdit()
         self._proporcja_szacunkowa.setPlaceholderText("np. 0,6, tylko przy „proporcja z art. 90” albo „pojazd”, gdy program nie zna proporcji")
+        # Ten sam zestaw co przy zakupie z KSeF: bez wyboru program przy pojazd-50 odmawia, bez_limitu to zakup spoza limitu.
+        self._combo_samochod = QComboBox()
+        self._combo_samochod.addItem("— brak —", None)
+        for kod, etykieta in (
+            ("ubezpieczenie", "składka na ubezpieczenie samochodu (pkt 47)"),
+            ("uzywanie_mieszane", "koszt używania, samochód także do celów prywatnych (pkt 46a)"),
+            ("poza_majatkiem", "samochód spoza majątku firmy, koszty w 20 % (pkt 46)"),
+            ("bez_limitu", "zakup, którego limit nie dotyczy (np. nie samochód osobowy)"),
+        ):
+            self._combo_samochod.addItem(etykieta, kod)
+        self._pole_samochod_wartosc = QLineEdit()
+        self._pole_samochod_wartosc.setPlaceholderText("tylko przy składce: wartość samochodu do ubezpieczenia w zł")
         self._opis = QLineEdit()
         self._towar_art17 = QCheckBox("Dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT (art. 17 ust. 1 pkt 5)")
         self._stawka = QComboBox()
@@ -1473,6 +1493,8 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Wliczyć obcy VAT do kosztów:", self._vat_do_kosztow)
         formularz.addRow("Prawo do odliczenia VAT z importu:", self._odliczenie)
         formularz.addRow("Proporcja szacunkowa (art. 90 ust. 8):", self._proporcja_szacunkowa)
+        formularz.addRow("Samochód osobowy (limit kosztu, bez leasingu):", self._combo_samochod)
+        formularz.addRow("Wartość samochodu do ubezpieczenia:", self._pole_samochod_wartosc)
         formularz.addRow("", self._towar_art17)
         formularz.addRow("Stawka VAT (import usług: wymagana; dostawa towaru z art. 17):", self._stawka)
         formularz.addRow("", self._potwierdz_art_28b)
@@ -1513,6 +1535,7 @@ class ZakupZagranicznyDialog(QDialog):
         należy do usługi."""
         wykonania = self._data_wykonania.wartosc()
         wystawienia = self._data_wystawienia.wartosc()
+        samochod_rodzaj, samochod_wartosc = _samochod_z_pol(self._combo_samochod, self._pole_samochod_wartosc)
         return {
             "data_wykonania": wykonania.isoformat() if wykonania else "",
             "numer_faktury": self._numer.text().strip(),
@@ -1533,6 +1556,8 @@ class ZakupZagranicznyDialog(QDialog):
             "vat_do_kosztow": self._vat_do_kosztow.currentData(),
             "odliczenie": self._odliczenie.currentData(),
             "proporcja_szacunkowa": self._proporcja_szacunkowa.text().strip() or None,
+            "samochod_rodzaj": samochod_rodzaj,
+            "samochod_wartosc_ubezpieczenia": samochod_wartosc,
             "opis": self._opis.text().strip() or None,
             "towar_art17": self._towar_art17.isChecked(),
             "stawka_vat": self._stawka.currentData(),
