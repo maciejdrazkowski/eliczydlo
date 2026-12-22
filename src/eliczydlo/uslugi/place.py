@@ -2424,7 +2424,7 @@ def _licz_pozycje(
         conn,
         umowa=umowa,
         miesiac_naleznosci=pierwszy.strftime("%Y-%m"),
-        przychod=przychod,
+        brutto=brutto,
     )
     if (ryczalt or nierezydent) and zasilek_platnika:
         raise NieprawidloweDaneError(
@@ -4745,7 +4745,7 @@ def _sprawdz_ryczalt_zlecenia_przed_zatwierdzeniem(
         if umowa is None:
             continue
         biezacy = not _ryczalt_nierezydenta(conn, umowa) and kartoteka.ryczalt_przy_liczeniu(
-            conn, umowa=umowa, miesiac_naleznosci=lista.miesiac_naleznosci, przychod=pozycja.brutto
+            conn, umowa=umowa, miesiac_naleznosci=lista.miesiac_naleznosci, brutto=pozycja.brutto
         )
         if biezacy != pozycja.ryczalt_zlecenia:
             zapisany = "z ryczałtem 12 %" if pozycja.ryczalt_zlecenia else "bez ryczałtu 12 %"

@@ -1636,6 +1636,63 @@ def test_zlecenie_obok_etatu_nie_wchodzi_do_progu_umow_o_prace(tmp_path, conn, k
     assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] == "zatwierdzona"
 
 
+def test_ryczalt_prog_mierzy_wynagrodzenie_a_podstawa_obejmuje_nature(tmp_path, conn, kontekst):
+    # Art. 30 ust. 1 pkt 5a PIT: próg 200 zł to kwota należności z umowy, a 12 % liczy się od przychodu pozycji.
+    # Umowa 200 zł, wynagrodzenie 200 zł i natura 30 zł: przychód 230 zł, 12 % to 27,60 zł, czyli 28 zł do pełnych złotych.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                      kwota_naleznosci_tekst="200,00")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="200", godziny_tekst="4", natura_tekst="30",
+    ).id
+    ryczalt, zaliczka = conn.execute(
+        "SELECT ryczalt_zlecenia, zaliczka FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)
+    ).fetchone()
+    assert ryczalt == 1
+    assert Decimal(str(zaliczka)) == Decimal("28")
+
+
+def test_zlecenie_wynagrodzenie_powyzej_kwoty_z_umowy_w_progu_odmawia(tmp_path, conn, kontekst):
+    # Umowa na 200 zł mieści się w progu, a wynagrodzenie 200,01 zł przekracza jej kwotę: kwota z umowy jest nieaktualna.
+    # Program nie wybiera między kwotą a pozycją, więc odmawia przed zapisem i pozycja nie powstaje.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                      kwota_naleznosci_tekst="200,00")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="nieaktualna") as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="200,01", godziny_tekst="4",
+        )
+    assert blad.value.kod == "place.kwota_naleznosci"
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+
+
+def test_zatwierdzenie_zgadza_sie_z_liczeniem_gdy_natura_przesuwa_przychod_nad_prog(tmp_path, conn, kontekst):
+    # Umowa 200 zł, wynagrodzenie 180 zł i natura 30 zł: próg mierzy wynagrodzenie (180 zł mieści się w progu), a 12 %
+    # od przychodu 210 zł to 25,20 zł, czyli 25 zł. Liczenie i zatwierdzenie mierzą to samo, więc lista przechodzi.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                      kwota_naleznosci_tekst="200,00")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="180", godziny_tekst="4", natura_tekst="30",
+    ).id
+    ryczalt, zaliczka = conn.execute(
+        "SELECT ryczalt_zlecenia, zaliczka FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)
+    ).fetchone()
+    assert ryczalt == 1
+    assert Decimal(str(zaliczka)) == Decimal("25")
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
+    assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] == "zatwierdzona"
+
+
 def test_dwie_umowy_jednej_osoby_ponizej_progu_zatwierdzaja_sie(tmp_path, conn, kontekst):
     """Kontrola dla tej samej osoby i dwóch umów (A do 15.11, B od 16.11), 15 dni każda, brutto 60000 zł: podstawa PIT
     każdej pozycji 60000 − 8226 (13,71 %) − 250 KUP = 51524 zł, razem 103048 zł, poniżej progu 120000 zł. Odmowa tu byłaby błędem."""

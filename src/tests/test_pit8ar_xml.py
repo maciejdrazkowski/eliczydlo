@@ -286,7 +286,7 @@ ROK_LISTY = 2026
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, mężczyzna; dane fikcyjne, suma kontrolna poprawna
 
 
-def _zlecenie(cfg, conn, kontekst) -> int:
+def _zlecenie(cfg, conn, kontekst, *, kwota_naleznosci_tekst: str = "200,00") -> int:
     """Umowa zlecenia z KUP 20 % i stopą wypadkową, tak jak w testach listy płac."""
     uslugi_place.zapisz_stope_wypadkowa(
         cfg,
@@ -315,7 +315,7 @@ def _zlecenie(cfg, conn, kontekst) -> int:
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         wymiar_etatu=None,
-        kwota_naleznosci_tekst="200,00",
+        kwota_naleznosci_tekst=kwota_naleznosci_tekst,
     )
 
 
@@ -464,10 +464,10 @@ def test_lista_zatwierdzona_po_recznym_wpisie_odmawia_budowy(tmp_path, conn):
 
 
 def test_zlecenie_powyzej_200_zl_nie_idzie_do_wiersza_6(tmp_path, conn):
-    # 200,01 zł przekracza próg, więc pozycja idzie zwykłą skalą i nie jest przychodem PIT-8AR.
+    # Umowa na 1200 zł (kwota ponad progiem), więc pozycja 200,01 zł idzie zwykłą skalą i nie jest przychodem PIT-8AR.
     cfg = _cfg(tmp_path)
     kontekst = kontekst_testowy()
-    umowa_id = _zlecenie(cfg, conn, kontekst)
+    umowa_id = _zlecenie(cfg, conn, kontekst, kwota_naleznosci_tekst="1200,00")
     _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,01", data_wyplaty="2026-11-20",
                         numer="11/2026")
 

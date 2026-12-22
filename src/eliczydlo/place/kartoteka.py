@@ -498,30 +498,44 @@ def ma_umowe_o_prace_w_miesiacu(conn: sqlite3.Connection, ubezpieczony_id: int, 
 
 
 def ryczalt_przy_liczeniu(
-    conn: sqlite3.Connection, *, umowa: UmowaPlacowa, miesiac_naleznosci: str, przychod: Decimal
+    conn: sqlite3.Connection, *, umowa: UmowaPlacowa, miesiac_naleznosci: str, brutto: Decimal
 ) -> bool:
     """Ryczałt pozycji w chwili liczenia (art. 30 ust. 1 pkt 5a ustawy o PIT): próg z rejestru na dzień miesiąca
-    należności, kwota należności z umowy i pracownik płatnika (umowa o pracę w tym miesiącu). Pozycja w progu bez
-    kwoty i bez odpowiedzi to odmowa przed zapisem listy, z tym, co uzupełnić i gdzie: program nie zgaduje."""
+    należności, kwota należności z umowy i pracownik płatnika (umowa o pracę w tym miesiącu). Próg mierzy wynagrodzenie
+    w gotówce (`brutto`), bez natury. Program odmawia przed zapisem listy w dwóch przypadkach: pozycja w progu bez kwoty
+    i bez odpowiedzi (nie zgaduje, co uzupełnić), oraz wynagrodzenie większe od kwoty z umowy, gdy ta kwota mieści się
+    w progu (kwota jest nieaktualna, a od niej zależy ryczałt)."""
     pierwszy, ostatni = granice_miesiaca(miesiac_naleznosci)
     prog = rejestr_regul.wartosc(rejestr_regul.RYCZALT_ZLECENIA_PROG, pierwszy)
     pracownik = ma_umowe_o_prace_w_miesiacu(conn, umowa.ubezpieczony_id, pierwszy, ostatni)
-    if (
-        obliczenia.w_progu_ryczaltu(umowa.rodzaj, przychod, prog, pracownik_platnika=pracownik)
-        and umowa.kwota_naleznosci is None
-        and not umowa.nie_okresla_kwoty
+    if obliczenia.w_progu_ryczaltu(umowa.rodzaj, brutto, prog, pracownik_platnika=pracownik) and (
+        umowa.kwota_naleznosci is None and not umowa.nie_okresla_kwoty
     ):
         raise NieprawidloweDaneError(
-            f"Umowa nr {umowa.id} nie ma kwoty należności, a pozycja {przychod} zł mieści się w progu {prog} zł, "
+            f"Umowa nr {umowa.id} nie ma kwoty należności, a wynagrodzenie {brutto} zł mieści się w progu {prog} zł, "
             "od którego zależy ryczałt 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT). Program nie zgaduje: uzupełnij "
             f"kwotę należności z umowy albo zaznacz, że umowa jej nie określa (`place umowa skoryguj --id {umowa.id} "
             "--kwota-naleznosci KWOTA` albo `--umowa-nie-okresla-kwoty`, w oknie Kartoteki płacowej albo na stronie), "
             "i dopiero potem dodaj pozycję.",
             kod="place.kwota_naleznosci",
         )
+    if (
+        not pracownik
+        and umowa.kwota_naleznosci is not None
+        and umowa.kwota_naleznosci <= prog
+        and brutto > umowa.kwota_naleznosci
+    ):
+        raise NieprawidloweDaneError(
+            f"Wynagrodzenie pozycji {brutto} zł przekracza kwotę należności z umowy nr {umowa.id} "
+            f"({umowa.kwota_naleznosci} zł), a ta kwota mieści się w progu {prog} zł, od którego zależy ryczałt 12 %. "
+            "Kwota z umowy jest nieaktualna: program nie wybiera między nią a pozycją. Popraw kwotę należności "
+            f"(`place umowa skoryguj --id {umowa.id} --kwota-naleznosci KWOTA`, w oknie albo na stronie) "
+            "i dopiero potem dodaj pozycję.",
+            kod="place.kwota_naleznosci",
+        )
     return obliczenia.czy_ryczalt_zlecenia(
         umowa.rodzaj,
-        przychod,
+        brutto,
         prog,
         pracownik_platnika=pracownik,
         kwota_naleznosci=umowa.kwota_naleznosci,

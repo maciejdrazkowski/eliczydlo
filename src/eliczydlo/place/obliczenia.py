@@ -359,18 +359,19 @@ class WynikPozycji:
 SILNIKI_SAMOCHODU: tuple[str, ...] = ("do_60kw", "powyzej_60kw", "elektryczny")
 
 
-def w_progu_ryczaltu(rodzaj: str, przychod: Decimal, prog: Decimal, *, pracownik_platnika: bool) -> bool:
-    """Pozycja zlecenia albo dzieła, której przychód mieści się w progu z rejestru (art. 30 ust. 1 pkt 5a ustawy
-    o PIT), wypłacona osobie NIEBĘDĄCEJ pracownikiem płatnika. O tym, czy taka pozycja naprawdę idzie ryczałtem,
+def w_progu_ryczaltu(rodzaj: str, brutto: Decimal, prog: Decimal, *, pracownik_platnika: bool) -> bool:
+    """Pozycja zlecenia albo dzieła, której wynagrodzenie w gotówce (`brutto`, bez natury) mieści się w progu z rejestru
+    (art. 30 ust. 1 pkt 5a ustawy o PIT), wypłacona osobie NIEBĘDĄCEJ pracownikiem płatnika. Próg mierzy wynagrodzenie
+    w gotówce; 12 % liczy się od całego przychodu pozycji z naturą (`wylicz`). O tym, czy taka pozycja naprawdę idzie ryczałtem,
     decyduje kwota należności z umowy (`czy_ryczalt_zlecenia`). Zero to pozycja bez wynagrodzenia (sam zasiłek
     płatnika albo sam przychód PPK), a nie zlecenie idące ryczałtem. Osoba będąca pracownikiem płatnika (umowa
     o pracę u tego płatnika) ryczałtu nie dostaje: przepis to wyłącza wprost, więc jej zlecenie idzie skalą."""
-    return rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and ZERO < przychod <= prog and not pracownik_platnika
+    return rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and ZERO < brutto <= prog and not pracownik_platnika
 
 
 def czy_ryczalt_zlecenia(
     rodzaj: str,
-    przychod: Decimal,
+    brutto: Decimal,
     prog: Decimal,
     *,
     pracownik_platnika: bool,
@@ -382,8 +383,9 @@ def czy_ryczalt_zlecenia(
     ryczałt; powyżej progu albo „umowa nie określa kwoty” to zasady ogólne, niezależnie od wysokości pozycji.
     Pozycja powyżej progu nie idzie ryczałtem przy żadnej kwocie: należność umowy nie jest mniejsza od jej
     jednej pozycji. Brak kwoty i brak odpowiedzi (`None` i `nie_okresla_kwoty=False`) to wyjątek: program
-    nie zgaduje, a odmowę przed zapisem listy wydaje kartoteka."""
-    if not w_progu_ryczaltu(rodzaj, przychod, prog, pracownik_platnika=pracownik_platnika):
+    nie zgaduje, a odmowę przed zapisem listy wydaje kartoteka. Tak samo kartoteka odmawia, gdy wynagrodzenie
+    przekracza kwotę z umowy, która mieści się w progu: ta funkcja takiej kwoty nie sprawdza."""
+    if not w_progu_ryczaltu(rodzaj, brutto, prog, pracownik_platnika=pracownik_platnika):
         return False
     if nie_okresla_kwoty:
         return False
