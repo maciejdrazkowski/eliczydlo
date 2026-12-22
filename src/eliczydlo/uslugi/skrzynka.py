@@ -57,7 +57,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali; bez profilu podatkowego pozycja „Zablokowane” |
 | Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | miesiąc pierwszego przychodu z ksiąg wyznacza termin oświadczenia o formie (art. 9a ust. 2 ustawy o PIT: 20. dzień miesiąca następnego, pierwszy przychód w grudniu — koniec roku) |
 | CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego |
-| Kalendarz publikacji | `uslugi.monitoring.braki` | roczna publikacja przepisowa (minimalne wynagrodzenie, obwieszczenie o kwocie zdrowotnej) nie nadeszła, a rejestr reguł nie zna jej wartości: od 1 grudnia ostrzeżenie, po oknie brak; pozycja znika po regule w rejestrze albo po potwierdzeniu przeglądu, które działa do dnia odmowy; tylko tor osoby fizycznej (rozstrzyga usługa) |
+| Kalendarz publikacji | `uslugi.monitoring.braki` | roczna publikacja przepisowa (minimalne wynagrodzenie, obwieszczenie o kwocie zdrowotnej) nie nadeszła, a rejestr reguł nie zna jej wartości: od 1 grudnia ostrzeżenie, po oknie brak; pozycja znika po regule w rejestrze albo po potwierdzeniu przeglądu, które działa do dnia odmowy; spółka dostaje tylko klucze czytane przez listę płac (rozstrzyga usługa `monitoring`) |
 
 Awaria JEDNEGO źródła nie gasi skrzynki — każde jest w osobnym
 `try/except`, a powód trafia do `Skrzynka.bledy_zrodel` (ten sam wzorzec
@@ -5702,8 +5702,9 @@ def _pozycje_monitoringu(
     przed dniem odmowy; rok następny dostaje własny identyfikator, więc
     potwierdzenie nie ucisza go na przyszłość.
 
-    Spółka tego źródła nie dostaje: tor księgowy rozstrzyga usługa, tak samo
-    dla skrzynki, CLI i okna, więc skrzynka nie zadaje tego pytania sama."""
+    Spółka dostaje tylko publikacje z kluczami czytanymi przez listę płac
+    (`monitoring.KluczPublikacji.wspolny`); zakres rozstrzyga usługa `monitoring`,
+    tak samo dla skrzynki, CLI i okna, więc skrzynka nie zadaje tego pytania sama."""
     return tuple(
         PozycjaSkrzynki(
             identyfikator=brak.identyfikator,
