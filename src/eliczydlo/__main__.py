@@ -6771,15 +6771,6 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
         w_ksiegach = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
     except KonfiguracjaError as e:
         return _odmowa_po_otwarciu_bazy(conn, e)
-    from eliczydlo.rejestr_vat import model as rv_model
-
-    try:
-        gtu = rv_model.kody_gtu(args.gtu or "")
-    except ValueError as e:
-        conn.close()
-        print(f"BŁĄD: {e}")
-        return 1
-    tp = bool(getattr(args, "tp", False))
 
     if w_ksiegach and not getattr(args, "termin", None):
         conn.close()
@@ -6799,8 +6790,6 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
                 args.faktura,
                 kontekst=_kontekst(cfg, "faktury dokończ dekretację"),
                 termin=date.fromisoformat(args.termin),
-                gtu=gtu,
-                tp=tp,
             )
         else:
             wynik = uslugi_faktury.dokoncz_ksiegowanie(
@@ -6808,8 +6797,6 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
                 conn,
                 args.faktura,
                 kontekst=_kontekst(cfg, "faktury dokończ księgowanie"),
-                gtu=gtu,
-                tp=tp,
             )
     except FakturyError as e:
         print(str(e))
@@ -19377,17 +19364,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         metavar="ID",
         help="id faktury z listy `faktury niezaksiegowane`",
-    )
-    dokoncz_parser.add_argument(
-        "--gtu",
-        default=None,
-        metavar="01,02,...",
-        help="kody GTU dla wiersza rejestru VAT, jeśli ma powstać (domyślnie brak)",
-    )
-    dokoncz_parser.add_argument(
-        "--tp",
-        action="store_true",
-        help="nabywca jest podmiotem powiązanym (oznaczenie TP w rejestrze VAT)",
     )
     dokoncz_parser.add_argument(
         "--termin",
