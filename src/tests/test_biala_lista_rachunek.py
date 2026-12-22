@@ -34,9 +34,13 @@ _REQUEST_ID = "MF-ZAPYTANIE-0001"
 
 def _mock(odpowiedz: str):
     def handler(request: httpx.Request) -> httpx.Response:
-        assert _RACHUNEK_CYFRY in request.url.path, (
-            "numer rachunku ma iść do API bez spacji i bez przedrostka PL"
+        # Cała ścieżka, nie podciąg: same cyfry rachunku są podciągiem numeru z przedrostkiem PL, więc
+        # `in` przepuściłoby wysyłkę z NIP-em albo z przedrostkiem.
+        assert request.url.path == f"/api/check/nip/{_NIP_DOSTAWCY}/bank-account/{_RACHUNEK_CYFRY}", (
+            "numer rachunku ma iść do API bez spacji i bez przedrostka PL, pod NIP dostawcy"
         )
+        # Data z parametru zapytania: dzień zlecenia przelewu (27.08.2026), nie `date.today()`.
+        assert request.url.params["date"] == "2026-08-27", "wykaz ma być pytany na dzień zlecenia przelewu"
         return httpx.Response(
             200,
             json={
