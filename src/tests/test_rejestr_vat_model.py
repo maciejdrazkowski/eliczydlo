@@ -9,12 +9,14 @@ from eliczydlo.bledy import VatJpkError
 import sqlite3
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
 from eliczydlo.core import db
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.odtworz import _NS
 from eliczydlo.rejestr_vat import model as rv
 
 @pytest.fixture
@@ -67,6 +69,18 @@ def _dodaj_fakture_sprzedazy(
     conn.commit()
     return faktura_id
 
+def plik_xml_zakupu(conn: sqlite3.Connection, nazwa: str, p16: str = "2") -> str:
+    """Wspólny pomocnik: plik FA(3) zakupu obok bazy testowej, z `Adnotacje/P_16` = `p16`. Zakup z KSeF bez pliku
+    odmawia odliczenia (`faktury.odtworz.metoda_kasowa_zakupu_z_xml`), więc zakup z KSeF w teście ma realny XML."""
+    katalog = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent
+    sciezka = katalog / f"{nazwa}.xml"
+    sciezka.write_text(
+        f'<Faktura xmlns="{_NS["f"]}"><Fa><Adnotacje><P_16>{p16}</P_16></Adnotacje></Fa></Faktura>',
+        encoding="utf-8",
+    )
+    return str(sciezka)
+
+
 def _dodaj_fakture_zakupu(
     conn: sqlite3.Connection,
     *,
@@ -77,7 +91,8 @@ def _dodaj_fakture_zakupu(
     data: str = "2026-09-10",
     przyjecie_ksef: str | None = None,
 ) -> int:
-    """`przyjecie_ksef` = chwila z KSeF (`data_przyjecia_ksef`); domyślnie `data`."""
+    """`przyjecie_ksef` = chwila z KSeF (`data_przyjecia_ksef`); domyślnie `data`. Zakup z KSeF dostaje plik XML
+    z P_16 = 2 (bez metody kasowej), jak po pobraniu z KSeF."""
     przyjecie = przyjecie_ksef or data
     cur = conn.execute(
         """
@@ -85,10 +100,10 @@ def _dodaj_fakture_zakupu(
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
-        ) VALUES (?, 'F/1', '1112223344', ?, '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', 'x.xml', 'ok')
+        ) VALUES (?, 'F/1', '1112223344', ?, '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', ?, 'ok')
         """,
         (nr_ksef, sprzedawca_nazwa, data, przyjecie, przyjecie, przyjecie, netto, vat,
-         str(Decimal(netto) + Decimal(vat))),
+         str(Decimal(netto) + Decimal(vat)), plik_xml_zakupu(conn, nr_ksef)),
     )
     conn.commit()
     return db.wymagany_lastrowid(cur)
@@ -407,14 +422,50 @@ def _zakup_z_xml_metoda(conn: sqlite3.Connection, tmp_path, p16: str | None) -> 
     return faktura_id
 
 
-def test_zakup_z_metoda_kasowa_w_xml_odmawia_odliczenia(conn, tmp_path):
-    """Sprzedawca na metodzie kasowej (P_16 = 1): odliczenie idzie z zapłaty, a program tego okresu nie liczy,
-    więc zasilenie z prawem 'pelne' odmawia i nie zapisuje wiersza. Bez poprawki zwraca id (test czerwony)."""
+def test_zakup_z_metoda_kasowa_w_xml_zapisuje_wiersz_kasowy(conn, tmp_path):
+    """Sprzedawca na metodzie kasowej (P_16 = 1): wiersz idzie z `kasowa = 1` i nie jest odmawiany. Odliczenie
+    wychodzi z zapłat (`podatki.vat_kasowy`), jak u nabywcy na metodzie kasowej. Bez poprawki zasilenie odmawia
+    i nie zapisuje wiersza (test czerwony)."""
     faktura_id = _zakup_z_xml_metoda(conn, tmp_path, "1")
-    with pytest.raises(VatJpkError) as blad:
+    rv_id = rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)).fetchone()
+    assert wiersz["kasowa"] == 1
+    assert wiersz["k_42"] == "1000.00"
+    assert wiersz["k_43"] == "230.00"
+
+
+def test_zakup_z_ksef_bez_pliku_xml_odmawia_z_poleceniem(conn, tmp_path):
+    """Zakup z KSeF bez pliku XML: bez P_16 nie wiadomo, czy odliczenie idzie z zapłaty, więc program nie zgaduje.
+    Odmowa nazywa, co przywrócić, i nie zapisuje wiersza. Bez poprawki zasilenie wpisywało odliczenie."""
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(tmp_path / "zniknal.xml"), faktura_id)
+    )
+    conn.commit()
+    with pytest.raises(ValueError, match="nie ma pliku XML.*ponownie z KSeF"):
         rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
-    assert blad.value.kod == "rejestr_vat.zakup_metoda_kasowa"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+def test_zakup_z_ksef_bez_pliku_xml_przy_braku_prawa_przechodzi(conn, tmp_path):
+    """Przy 'brak' P_16 nie ma znaczenia (wiersz nie wchodzi do JPK), więc brak XML nie odmawia."""
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(tmp_path / "zniknal.xml"), faktura_id)
+    )
+    conn.commit()
+    assert rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="brak") is not None
+
+
+def test_zakup_spoza_ksef_bez_xml_nie_odmawia(conn):
+    """Zakup spoza KSeF nie ma XML z zasady (`sciezka_xml` pusta): brak pliku to nadal zwykłe odliczenie."""
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    conn.execute(
+        "UPDATE faktura_zakupu SET zrodlo = 'poza_ksef', sciezka_xml = '' WHERE id = ?", (faktura_id,)
+    )
+    conn.commit()
+    assert rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne") is not None
 
 
 @pytest.mark.parametrize("p16", ["0", None])

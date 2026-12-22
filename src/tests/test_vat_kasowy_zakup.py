@@ -26,10 +26,11 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7k import _WYTWORZENIE, _zapisz_config
-from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu, plik_xml_zakupu
 
 _NS = "{http://crd.gov.pl/wzor/2025/12/19/14089/}"
 NETTO = Decimal("10000.00")
@@ -168,6 +169,67 @@ def test_zaplata_z_gotowki_liczy_sie_jako_zaplata_zakupu(conn):
     )
     wiersze = vat_kasowy.zakupy_okresu(conn, "2027-05")
     assert [kwoty for _, kwoty in wiersze] == [{"k_42": Decimal("5000.00"), "k_43": Decimal("1150.00")}]
+
+
+def _zakup_p16_memorialowy(conn) -> int:
+    """Zakup z KSeF od sprzedawcy na metodzie kasowej (P_16 = 1): netto 1000,00 zł, VAT 230,00 zł, wpływ 20.11.2026.
+    Nabywca jest memoriałowy (profil bez metody kasowej), więc wiersz dostaje `kasowa = 1` tylko z P_16."""
+    _profil(conn, metoda_kasowa=False)
+    faktura_id = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2026-11-20", przyjecie_ksef="2026-11-20"
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (plik_xml_zakupu(conn, "zakup-p16", "1"), faktura_id)
+    )
+    conn.commit()
+    return faktura_id
+
+
+def test_nabywca_memorialowy_z_zakupem_p16_odlicza_z_zaplat(conn, cfg):
+    """Ręcznie: brutto 1230,00 (netto 1000,00 + VAT 230,00), P_16 = 1, ujête w listopadzie 2026. Zapłata 615,00
+    w grudniu to połowa brutto: VAT 230 × 615 / 1230 = 115,00 i netto 1000 × 615 / 1230 = 500,00. Odliczenie idzie
+    w grudniu, w listopadzie nic. Druga zapłata 615,00 w styczniu daje resztę tą samą kwotą. Bez poprawki wiersz się
+    nie zapisywał (odmowa z P_16), więc test jest czerwony."""
+    faktura_id = _zakup_p16_memorialowy(conn)
+
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+
+    assert _krotki(conn, "SELECT kasowa FROM rejestr_vat_zakup") == [(1,)]
+    assert vat_kasowy.zakupy_okresu(conn, "2026-11") == []
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2026, 12, 10), kwota="615,00",
+    )
+    assert vat_kasowy.zakupy_okresu(conn, "2026-11") == []
+    assert [kwoty for _, kwoty in vat_kasowy.zakupy_okresu(conn, "2026-12")] == [
+        {"k_42": Decimal("500.00"), "k_43": Decimal("115.00")}
+    ]
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 1, 8), kwota="615,00",
+    )
+    assert [kwoty for _, kwoty in vat_kasowy.zakupy_okresu(conn, "2027-01")] == [
+        {"k_42": Decimal("500.00"), "k_43": Decimal("115.00")}
+    ]
+
+
+def test_koszt_kpir_zakupu_p16_ksieguje_sie_od_razu_netto(conn, cfg):
+    """Koszt w KPiR idzie od razu w miesiącu wpływu, netto 1000,00 zł. VAT wchodzi z zapłat (test wyżej). Odmowa
+    z rejestru cofała księgowanie KPiR w tej samej transakcji, więc bez poprawki koszt nie był zapisany."""
+    faktura_id = _zakup_p16_memorialowy(conn)
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy(),
+        miesiac="2026-11",
+        kolumna_kosztu="13",
+        odliczenie="pelne",
+        srodek_trwaly=False,
+    )
+
+    assert Decimal(str(wynik.koszt_w_kpir)) == Decimal("1000.00")
 
 
 def test_zaplac_zakup_zapisuje_zaplate_i_odlicza_w_jej_miesiacu(conn, cfg):

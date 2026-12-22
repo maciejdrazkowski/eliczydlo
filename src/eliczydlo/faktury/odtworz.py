@@ -694,16 +694,27 @@ def zaplaty_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int, brutt
 
 def metoda_kasowa_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
     """Czy sprzedawca w XML faktury zakupu zaznaczył metodę kasową (FA(3) `Adnotacje/P_16` = 1).
-    Brak pliku XML to `False`: wtedy program nie ma dowodu, więc nie odmawia. Plik, który jest, a nie czyta
-    się jako FA(3), to `ValueError`."""
+
+    Zakup z KSeF bez pliku XML to `ValueError` z opisem, co przywrócić: bez XML nie wiadomo, czy odliczenie
+    idzie z zapłaty, więc program nie zgaduje. Zakup spoza KSeF nie ma XML z zasady (`sciezka_xml` pusta),
+    więc brak pliku to `False`. Plik, który jest, a nie czyta się jako FA(3), to też `ValueError`."""
     wiersz = conn.execute(
-        "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+        "SELECT sciezka_xml, zrodlo, nr_ksef, numer_faktury FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None:
         raise ValueError(f"Nie ma faktury zakupu #{faktura_zakupu_id}.")
-    if not wiersz[0] or not Path(wiersz[0]).is_file():
+    sciezka, zrodlo, nr_ksef, numer = wiersz
+    if not sciezka or not Path(sciezka).is_file():
+        if zrodlo == "ksef":
+            raise ValueError(
+                f"Faktura zakupu {numer} z KSeF nie ma pliku XML ({sciezka or 'taścieżka pusta'}), więc nie wiadomo, "
+                "czy sprzedawca rozlicza VAT metodą kasową (P_16). Od tego zależy odliczenie, a program nie zgaduje. "
+                f"Przywróć plik XML z kopii zapasowej (`eliczydlo backup`) albo pobierz fakturę ponownie z KSeF "
+                f"po numerze {nr_ksef}, potem powtórz zapis."
+            )
         return False
-    fa = _fa_z_dokumentu(Path(wiersz[0]), f"faktury zakupu #{faktura_zakupu_id}", "metody kasowej")
+    fa = _fa_z_dokumentu(Path(sciezka), f"faktury zakupu #{faktura_zakupu_id}", "metody kasowej")
     return _tekst_opcjonalny(fa, _SCIEZKA_METODA_KASOWA) == "1"
 
 

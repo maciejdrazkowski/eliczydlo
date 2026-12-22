@@ -1021,29 +1021,25 @@ def zasilanie_zakup(
         # dotyczy odliczenia spóźnionego, po okresie z ust. 10, więc nie odmawia wpisu.
         # Zakup spoza KSeF zostaje przy dniu przyjęcia do systemu.
         # KSeF zapisuje chwilę w UTC; rejestr i `DataWplywu` w JPK to dzień w Polsce.
-        # Metoda kasowa sprzedawcy (P_16 w XML): odliczenie idzie z zapłaty (art. 86 ust. 10 ustawy o VAT),
-        # a program nie liczy okresu z zapłat dla zakupu, więc nie wpisuje go z prawem do odliczenia.
-        if (
-            faktura["zrodlo"] == "ksef"
-            and prawo_do_odliczenia != "brak"
-            and faktury_odtworz.metoda_kasowa_zakupu_z_xml(conn, faktura_zakupu_id)
-        ):
-            raise VatJpkError(
-                f"Faktura zakupu {faktura['numer_faktury']} ma w XML metodę kasową sprzedawcy (P_16 = 1). "
-                "Program nie liczy okresu odliczenia z zapłaty, więc nie wpisuje jej do rejestru z prawem "
-                "do odliczenia. Odlicz ją ręcznie w okresie zapłaty.",
-                kod="rejestr_vat.zakup_metoda_kasowa",
-            )
         dzien_wplywu, okres = dzien_i_okres_wplywu(faktura)
 
+        # Metoda kasowa sprzedawcy (P_16 = 1 w XML, art. 21 ust. 1 ustawy o VAT): u sprzedawcy obowiązek powstaje
+        # z zapłaty, więc prawo nabywcy powstaje w okresie zapłaty (art. 86 ust. 10 w zw. z art. 21 ust. 1 i art. 86
+        # ust. 10e). Wpis idzie z `kasowa = 1` tak jak u nabywcy na metodzie kasowej, więc odliczenie bierze się z tego
+        # samego toru zapłat (`podatki.vat_kasowy`). Przy prawie `brak` wiersz nie wchodzi do JPK, więc XML nie jest czytany.
+        sprzedawca_kasowa = (
+            prawo_do_odliczenia != "brak"
+            and faktura["zrodlo"] == "ksef"
+            and faktury_odtworz.metoda_kasowa_zakupu_z_xml(conn, faktura_zakupu_id)
+        )
         # Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): odliczenie idzie w okresie zapłaty.
         # Wiersz niesie kwoty faktury, a JPK bierze z niego części z zapłat (`podatki.vat_kasowy`).
         # Przeliczenie zapłat na złote wymagałoby kursu z dnia zapłaty, którego program nie zna.
-        kasowy = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien_wplywu]) is True
+        kasowy = sprzedawca_kasowa or podatki_profil.metoda_kasowa_w_dniach(conn, [dzien_wplywu]) is True
         if kasowy and faktura["waluta"] != "PLN":
             raise VatJpkError(
-                f"Faktura zakupu {faktura['numer_faktury']} jest w walucie {faktura['waluta']}, a dostawca "
-                "rozlicza się w metodzie kasowej. Program rozlicza taki zakup tylko w złotych: kurs zapłaty "
+                f"Faktura zakupu {faktura['numer_faktury']} jest w walucie {faktura['waluta']}, a jej odliczenie "
+                "idzie z zapłat (metoda kasowa). Program rozlicza taki zakup tylko w złotych: kurs zapłaty "
                 "nie jest znany, więc wpis zakupu nie powstaje.",
                 kod="rejestr_vat.kasowy_zakup_waluta",
             )
