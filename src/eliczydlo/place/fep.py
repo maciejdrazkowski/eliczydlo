@@ -56,11 +56,11 @@ def odczytaj(conn: sqlite3.Connection, ubezpieczony_id: int) -> ZnacznikFep | No
     )
 
 
-def obejmuje_miesiac(znacznik: ZnacznikFep, pierwszy: date, ostatni: date) -> bool:
-    """Czy obowiązek przypada na choć jeden dzień miesiąca."""
+def obejmuje_dni(znacznik: ZnacznikFep, pierwszy: date, ostatni: date) -> bool:
+    """Czy obowiązek przypada na choć jeden dzień z zakresu `pierwszy`..`ostatni`."""
     return znacznik.od_dnia <= ostatni and (znacznik.do_dnia is None or znacznik.do_dnia >= pierwszy)
 
 
-def obejmuje_caly_miesiac(znacznik: ZnacznikFep, pierwszy: date, ostatni: date) -> bool:
-    """Czy obowiązek przypada na każdy dzień miesiąca."""
+def obejmuje_wszystkie_dni(znacznik: ZnacznikFep, pierwszy: date, ostatni: date) -> bool:
+    """Czy obowiązek przypada na każdy dzień zakresu `pierwszy`..`ostatni`."""
     return znacznik.od_dnia <= pierwszy and (znacznik.do_dnia is None or znacznik.do_dnia >= ostatni)

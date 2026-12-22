@@ -1935,7 +1935,9 @@ def _licz_pozycje(
         limit_kup = max(Decimal("0"), stawki.prog_skali - zajete - stala_pracy - zwolniony_pracy)
 
     # Znacznik FEP z kartoteki osoby (art. 35 ust. 2 ustawy o emeryturach pomostowych): brak wpisu to brak składki.
-    fep_aktywny = _fep_za_miesiac(place_fep.odczytaj(conn, umowa.ubezpieczony_id), pierwszy, ostatni)
+    fep_aktywny = _fep_za_miesiac(
+        place_fep.odczytaj(conn, umowa.ubezpieczony_id), umowa, pierwszy, ostatni, przychod
+    )
 
     def wylicz(*, pit2: bool, bez_zaliczki: bool) -> obliczenia.WynikPozycji:
         return obliczenia.wylicz(
@@ -2867,17 +2869,33 @@ def zakoncz_znacznik_fep(
         )
 
 
-def _fep_za_miesiac(znacznik: place_fep.ZnacznikFep | None, pierwszy: date, ostatni: date) -> bool:
+def _fep_za_miesiac(
+    znacznik: place_fep.ZnacznikFep | None,
+    umowa: UmowaPlacowa,
+    pierwszy: date,
+    ostatni: date,
+    podstawa: Decimal,
+) -> bool:
     """Czy składka FEP wchodzi do pozycji za miesiąc. Obowiązek bywa dzienny (art. 35 ust. 2), a podstawa i składka
-    są za miesiąc (art. 36 ust. 2 i art. 37 ust. 1). Przepisy nie mówią, jaką część podstawy miesiąca przypisać do
-    dni objętych FEP, więc miesiąc objęty w całości daje pełną składkę, a część miesiąca odmawia."""
-    if znacznik is None or not place_fep.obejmuje_miesiac(znacznik, pierwszy, ostatni):
+    są za miesiąc (art. 36 ust. 2 i art. 37 ust. 1). Podstawę pozycji tworzą dni umowy w miesiącu, więc gdy
+    znacznik obejmuje wszystkie te dni (zatrudnienie i FEP od 15. dnia), składka wchodzi w całości. Gdy obejmuje tylko
+    ich część, przepisy nie mówią, jaką część podstawy przypisać do dni objętych FEP, więc program odmawia,
+    chyba że podstawa wynosi zero: wtedy nie ma czego dzielić."""
+    if znacznik is None:
         return False
-    if place_fep.obejmuje_caly_miesiac(znacznik, pierwszy, ostatni):
+    poczatek = max(pierwszy, umowa.obowiazuje_od)
+    koniec = ostatni if umowa.obowiazuje_do is None else min(ostatni, umowa.obowiazuje_do)
+    if not place_fep.obejmuje_dni(znacznik, poczatek, koniec):
+        return False
+    if place_fep.obejmuje_wszystkie_dni(znacznik, poczatek, koniec):
         return True
-    koniec = "" if znacznik.do_dnia is None else f", do {znacznik.do_dnia.isoformat()}"
+    if podstawa == 0:
+        return False
+    fep_od = max(poczatek, znacznik.od_dnia)
+    fep_do = koniec if znacznik.do_dnia is None else min(koniec, znacznik.do_dnia)
     raise NieprawidloweDaneError(
-        f"Znacznik FEP obejmuje tylko część miesiąca {pierwszy:%m.%Y} (od {znacznik.od_dnia.isoformat()}{koniec}). "
+        f"Znacznik FEP obejmuje tylko część dni umowy w miesiącu {pierwszy:%m.%Y}: umowa obowiązuje "
+        f"od {poczatek.isoformat()} do {koniec.isoformat()}, FEP od {fep_od.isoformat()} do {fep_do.isoformat()}. "
         "Art. 35 ust. 2 ustawy o emeryturach pomostowych liczy obowiązek od dnia do dnia, ale art. 36 ust. 2 "
         "i art. 37 ust. 1 podają podstawę i składkę za miesiąc i nie mówią, jaką część podstawy przypisać do dni. "
         "Program nie dzieli podstawy i nie liczy tej pozycji.",
