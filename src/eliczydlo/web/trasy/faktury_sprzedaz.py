@@ -1880,7 +1880,7 @@ def dodaj_pozycje_kartoteki(
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, "pozycje_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Pozycja kartoteki", wynik, stan_operacji)
+    return odpowiedz_operacji(request, "Pozycja kartoteki", wynik, stan_operacji, odnow_token="tok-pozycja-dodaj")
 
 
 @router.post("/faktury-sprzedaz/pozycje/{pozycja_id}/cena")
@@ -1904,7 +1904,9 @@ def ustaw_cene_pozycji_kartoteki(
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, f"pozycja_cena:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Cena pozycji kartoteki", wynik, stan_operacji)
+    return odpowiedz_operacji(
+        request, "Cena pozycji kartoteki", wynik, stan_operacji, odnow_token=f"tok-cena-{identyfikator}"
+    )
 
 
 @router.post("/faktury-sprzedaz/pozycje/{pozycja_id}/stan")
@@ -1930,7 +1932,9 @@ def zmien_stan_pozycji_kartoteki(
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, f"pozycja_stan:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Stan pozycji kartoteki", wynik, stan_operacji)
+    return odpowiedz_operacji(
+        request, "Stan pozycji kartoteki", wynik, stan_operacji, odnow_token=f"tok-stan-{identyfikator}"
+    )
 
 
 @router.post("/faktury-sprzedaz/szablony")
@@ -2010,4 +2014,4 @@ def dodaj_szablon_cykliczny(
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, "szablon_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Szablon cykliczny", wynik, stan_operacji)
+    return odpowiedz_operacji(request, "Szablon cykliczny", wynik, stan_operacji, odnow_token="tok-szablon-dodaj")
