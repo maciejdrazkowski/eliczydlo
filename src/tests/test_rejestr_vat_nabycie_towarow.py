@@ -2442,7 +2442,7 @@ def test_bledne_nabycie_po_zlozeniu_wycofuje_sie_i_wpisuje_sie_poprawnie(cfg_i_b
     komunikat = uslugi_towary_ue.wycofaj_nabycie(
         conn, kontekst=kontekst_testowy(), nabycie_id=bledne.id, uzasadnienie="zła kwota"
     )
-    assert "złożono już VAT-UE albo JPK" in komunikat
+    assert "Już złożono JPK za 2026-09: wpis zniknie" in komunikat
     with pytest.raises(NieprawidloweDaneError) as blad:
         _wnt(conn, kwota="1100")
     assert blad.value.kod == "rejestr_vat.nabycie_okres_zlozony"
@@ -2455,6 +2455,30 @@ def test_bledne_nabycie_po_zlozeniu_wycofuje_sie_i_wpisuje_sie_poprawnie(cfg_i_b
     ).fetchall()
     assert [tuple(w) for w in aktywne] == [("4730.00",)]
     assert "art. 109 ust. 3e" in poprawne.uwaga_jpk
+
+
+def test_wycofanie_korekty_nie_wymienia_pliku_za_okres_pierwotnego(cfg_i_baza):
+    # WNT 1000 EUR z września (4 300,00 zł) i jego korekta 200 EUR z przyczyną w listopadzie, czyli wpis do JPK za listopad.
+    # Złożono JPK za wrzesień, a za listopad nie. Wycofanie korekty zmienia tylko plik za listopad, więc komunikat nie może
+    # wymieniać września. Informacja VAT-UE za wrzesień też się nie zmienia, bo korekta nie wchodzi do niej za listopad.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    korekta = nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2026/1",
+        data_wystawienia=date(2026, 11, 5),
+        kwota=Decimal("200"),
+        przyczyna_od_wystawienia=True,
+        dzisiaj=date(2026, 11, 10),
+    )
+    assert korekta.okres == "2026-11"
+    _zloz_jpk_v7m(conn, _OKRES)
+
+    komunikat = uslugi_towary_ue.wycofaj_nabycie(
+        conn, kontekst=kontekst_testowy(), nabycie_id=korekta.id, uzasadnienie="zbyt wysoka kwota"
+    )
+    assert komunikat == f"Wycofano nabycie id={korekta.id} za 2026-11."
 
 
 def test_korekta_do_zlozonego_okresu_wymaga_potwierdzenia(cfg_i_baza):
