@@ -110,3 +110,35 @@ def test_jdg_nie_widzi_kartoteki_i_nie_zapisze_jej(klient, csrf_sesji, podmiot_w
     capsys.readouterr()
     assert _cli(podmiot_web, "vat-spolki", "lista") == 1
     assert "ODMOWA" in capsys.readouterr().out
+
+
+@pokrywa_mutacje("popraw_kartoteke_vat_spolki")
+def test_poprawa_na_stronie_zmienia_wiersz_jak_w_cli(klient, csrf_sesji, podmiot_web, capsys):
+    _post(klient, csrf_sesji, status="czynny")
+    capsys.readouterr()
+
+    odp = klient.post(
+        "/vat-jpk/spolka/popraw",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "obowiazuje_od": OD,
+            "status_vat": "zwolniony",
+            "podstawa": "zwolnienie z art. 113",
+            "powod": "wpisano czynny zamiast zwolnionego",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert _cli(podmiot_web, "vat-spolki", "lista") == 0
+    wyjscie = capsys.readouterr().out.strip().splitlines()
+    assert wyjscie[0] == "2026-01-01 — nadal: zwolniony"
+
+
+def test_cli_popraw_zmienia_wiersz_kartoteki(podmiot_web, capsys):
+    assert _cli(podmiot_web, "vat-spolki", "ustal", "--od", OD, "--status-vat", "czynny", "--podstawa", "VAT-R") == 0
+    capsys.readouterr()
+    assert _cli(podmiot_web, "vat-spolki", "popraw", "--od", OD, "--status-vat", "zwolniony", "--podstawa", "art. 113", "--powod", "wpisano czynny") == 0
+    capsys.readouterr()
+    assert _cli(podmiot_web, "vat-spolki", "lista") == 0
+    assert capsys.readouterr().out.splitlines()[0] == "2026-01-01 — nadal: zwolniony"
