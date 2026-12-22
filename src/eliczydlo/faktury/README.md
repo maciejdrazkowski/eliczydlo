@@ -64,16 +64,16 @@ modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w 
 - **Zwolnienie z obowiązku kas** (DU/2024/1902 § 3 ust. 1, 20 000 zł; w roku rozpoczęcia działalności proporcjonalnie do dni) program tylko
   sygnalizuje w Skrzynce pracy i przy zapisie raportu; decyzję podejmuje człowiek.
 
-## Stawki 23 % i 8 % z rejestru
+## Stawki 23 %, 8 % i 5 % z rejestru
 
-Procent stawki podstawowej (23 %) i obniżonej (8 %) czyta `rejestr_regul` na dzień P_6
+Procent stawki podstawowej (23 %), obniżonej (8 %) i stawki 5 % czyta `rejestr_regul` na dzień P_6
 (`faktury.model.procent_stawki`), nie z liczby wpisanej w kod. Zmiana wartości w rejestrze zmienia
 kwotę VAT każdej faktury wystawionej od tego dnia. Brak reguły na P_6 to odmowa przed rezerwacją
 numeru, bez zgadywania. Okna: 1.01.2011 do 31.12.2018 (art. 146a pkt 1 i 2 ustawy o VAT), 1.01.2019
 do 31.12.2022 (art. 146aa ust. 1 pkt 1 i 2, ust. 1a: niedłużej niż do końca 2022 r.), 1.01.2023 do
 31.12.2023 (art. 146ea pkt 1 i 2), od 1.01.2024 (art. 146ef ust. 1). Okna przylegają bez przerwy, więc
 faktura z 2023 r. czyta 23 % i 8 % z art. 146ea. Przed 1.01.2011 reguły nie ma i faktura odmawia.
-Stawka 5 % i stawki 0 / zw / zagraniczne nie wchodzą do rejestru i nie
+Stawka 5 % ma regułę od 1.01.2011 bez daty końca (art. 41 ust. 2a ustawy o VAT). Stawki 0, zw i zagraniczne nie wchodzą do rejestru i nie
 zależą od daty. Kwota VAT pozycji zapisuje się w `pozycja_faktury_sprzedazy`, więc zmiana rejestru
 nie przelicza wystawionych faktur.
 
