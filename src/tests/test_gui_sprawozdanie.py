@@ -46,7 +46,7 @@ from pathlib import Path
 
 import pytest
 from lxml import etree
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QPlainTextEdit
 
 from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi.sprawozdanie_xml import NS_MALA
@@ -244,6 +244,14 @@ def _etykiety(okno: OknoGlowne) -> list[str]:
     return [okno._nawigacja.item(i).text() for i in range(okno._nawigacja.count())]
 
 
+def _wiersz_tabeli(tabela, pozycja: str) -> tuple[str, str]:
+    """Tytuł i kwota wiersza o tym oznaczeniu (kolumny 1 i 2 tabeli sprawozdania)."""
+    for numer in range(tabela.rowCount()):
+        if tabela.item(numer, 0).text() == pozycja:
+            return tabela.item(numer, 1).text(), tabela.item(numer, 2).text()
+    raise AssertionError(f"brak wiersza {pozycja} w tabeli")
+
+
 # --- zupełność nawigacji: ekran istnieje TYLKO dla ksiąg handlowych ----
 
 
@@ -298,14 +306,21 @@ def test_ekran_pokazuje_bilans_ktory_sie_domyka(qtbot, dwie_formy, pomost_zadan)
 
         assert str(ROK) in ekran._etykieta_okres.text()
         assert "Załącznik nr 5" in ekran._etykieta_polityka.text()
-        assert ekran._tabela_aktywa.rowCount() > 0
-        assert ekran._tabela_pasywa.rowCount() > 0
+        # Kwoty liczone ręcznie z zasiewu: kapitał 800 = 5000,00; konto 130 = 5000,00 + 1230,00 = 6230,00;
+        # 222 = 92,00; 210 + 221 = 492,00 + 230,00 = 722,00; wynik = przychód 1000,00 - usługi 400,00 = 600,00.
+        # Aktywa 6230,00 + 92,00 = 6322,00; pasywa 5000,00 + 722,00 + 600,00 = 6322,00.
+        assert ekran._etykieta_wynik.text() == "Wynik netto: 600,00 (z sald kont wynikowych: 600,00)"
+        assert ekran._etykieta_stan.text() == "Suma aktywów: 6322,00. Suma pasywów: 6322,00."
+        assert ekran._etykieta_werdykt.text() == sprawozdanie_modul._ZGODNE
+        assert _wiersz_tabeli(ekran._tabela_aktywa, "B.III") == ("Inwestycje krótkoterminowe", "6230,00")
+        assert _wiersz_tabeli(ekran._tabela_pasywa, "A.I") == ("Kapitał podstawowy", "5000,00")
+        assert _wiersz_tabeli(ekran._tabela_pasywa, "B.III") == ("Zobowiązania krótkoterminowe", "722,00")
+        assert _wiersz_tabeli(ekran._tabela_pasywa, "A.VI") == ("Zysk (strata) netto", "600,00")
         assert ekran._tabela_rzis.rowCount() > 0
         # Czwarta kolumna to rok poprzedni. Spółka ma jeden okres, więc brak
         # roku porównawczego pokazuje się jako „brak”, a nie jako zero.
         assert ekran._tabela_rzis.horizontalHeaderItem(3).text() == "Rok poprzedni"
         assert ekran._tabela_rzis.item(0, 3).text() == "brak"
-        assert ekran._etykieta_werdykt.text().startswith("Aktywa = pasywa")
         assert ekran._przycisk_eksport.isEnabled()
     finally:
         watek.zatrzymaj()
@@ -389,6 +404,77 @@ def _zamien_dialog(monkeypatch, klasa, wartosci) -> None:
     monkeypatch.setattr(klasa, "wartosci", lambda self: wartosci)
 
 
+_SQL_PODPIS = (
+    "SELECT podpisal, data_podpisu, dzialalnosc_data, badanie_firma, badanie_umowa_data, "
+    "zarzad_jednoosobowy FROM sprawozdanie_podpis"
+)
+_SQL_CZLONKOWIE = "SELECT nazwisko, oswiadczenie FROM sprawozdanie_czlonek_zarzadu ORDER BY nazwisko"
+_CZLONKOWIE_ZAPISANI = [("Anna Nowak", "odmowa"), ("Jan Kowalski", "oswiadczenie")]
+_CZLONKOWIE_TEKST_ZASIEW = ("Anna Nowak: odmowa", "Jan Kowalski: oswiadczenie")
+_PODPIS_ZASIEW = {
+    "podpisal": "Anna Prezes",
+    "dzien": "2028-03-15",
+    "dzialalnosc_dzien": "2028-03-10",
+    "badanie_firma": "Audyt Testowy sp. z o.o.",
+    "badanie_umowa_dzien": "2028-02-01",
+    "zarzad": "wieloosobowy",
+}
+_TEKSTY_ZASIEW = {
+    "uproszczenia": "Nie stosowano uproszczeń wymagających opisu.",
+    "kontynuacja": "tak",
+    "zagrozenie": "nie",
+    "zagrozenie_opis": "",
+    "informacja_dodatkowa": "Brak zdarzeń po dniu bilansowym istotnych dla sprawozdania.",
+}
+
+
+def _zatwierdz_z_polami(monkeypatch, klasa, przed_zatwierdzeniem) -> None:
+    """Podmienia tylko `exec`. Dialog zostaje z tym, co ma w polach (wczytane z bazy albo wpisane
+    przez `przed_zatwierdzeniem`), a zapis bierze prawdziwe `wartosci()` klasy."""
+
+    def zatwierdz(self) -> QDialog.DialogCode:
+        przed_zatwierdzeniem(self)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(klasa, "exec", zatwierdz)
+
+
+def _zasiej_podpis(sciezka_bazy: Path) -> None:
+    """Podpis z firmą audytorską i zarządem wieloosobowym, taki jak zapisany wcześniej w oknie."""
+    baza = db.polacz(sciezka_bazy)
+    try:
+        okres_id = baza.execute("SELECT id FROM okres_obrotowy").fetchone()[0]
+        uslugi_ksiegi.zapisz_podpis_i_badanie(
+            baza,
+            kontekst=kontekst_testowy(reason="podpis zapisany wcześniej", nip=NIP_SPOLKA),
+            okres_id=okres_id,
+            podpisal="Anna Prezes",
+            data_podpisu=date(2028, 3, 15),
+            dzialalnosc_data=date(2028, 3, 10),
+            badanie_firma="Audyt Testowy sp. z o.o.",
+            badanie_umowa_data=date(2028, 2, 1),
+            czlonkowie=(
+                uslugi_ksiegi.CzlonekZarzadu(nazwisko="Jan Kowalski", oswiadczenie="oswiadczenie"),
+                uslugi_ksiegi.CzlonekZarzadu(nazwisko="Anna Nowak", oswiadczenie="odmowa"),
+            ),
+        )
+    finally:
+        baza.close()
+
+
+def _zasiej_teksty(sciezka_bazy: Path) -> None:
+    baza = db.polacz(sciezka_bazy)
+    try:
+        uslugi_ksiegi.zapisz_teksty_sprawozdania(
+            baza,
+            kontekst=kontekst_testowy(reason="teksty zapisane wcześniej", nip=NIP_SPOLKA),
+            rok=ROK,
+            **_TEKSTY_ZASIEW,
+        )
+    finally:
+        baza.close()
+
+
 def _zapytanie(sciezka_bazy, sql: str) -> list[tuple[object, ...]]:
     baza = db.polacz(sciezka_bazy)
     try:
@@ -428,27 +514,29 @@ def test_zatrudnienie_z_okna_zapisuje_oswiadczenie(qtbot, dwie_formy, pomost_zad
 
 
 def test_podpis_z_okna_zapisuje_wiersz(qtbot, dwie_formy, pomost_zadan, monkeypatch):
-    """Podpis sprawozdania z okna idzie do usługi: osoba, data i zarząd jednoosobowy trafiają do wiersza podpisu."""
+    """Podpis z okna: użytkownik wypełnia prawdziwe pola dialogu, łącznie z firmą audytorską i zarządem
+    wieloosobowym, a podmieniony jest tylko `exec`. Zapis bierze prawdziwe `wartosci()`, więc klucz
+    źle nazwany w dialogu wywala ten test, a nie tylko test samego dialogu."""
     _jdg, spolka = dwie_formy
     _zasiej_sprawozdanie(spolka.sciezka_bazy)
     okno, watek = _okno(qtbot, pomost_zadan, spolka)
     try:
         ekran = okno._ekran_sprawozdanie
         assert ekran is not None
-        _zamien_dialog(
-            monkeypatch,
-            PodpisDialog,
-            {
-                "podpisal": "Nowy Prezes",
-                "dzien": "2028-03-20",
-                "dzialalnosc_dzien": "",
-                "badanie_firma": "",
-                "badanie_umowa_dzien": "",
-                "zarzad": "jednoosobowy",
-                "czlonkowie_tekst": "",
-            },
-        )
 
+        def wpisz(dialog: PodpisDialog) -> None:
+            dialog.findChild(QLineEdit, "podpis_podpisal").setText("Nowy Prezes")
+            dialog.findChild(QLineEdit, "podpis_dzien").setText("2028-03-20")
+            dialog.findChild(QLineEdit, "podpis_dzialalnosc_dzien").setText("2028-03-15")
+            dialog.findChild(QLineEdit, "podpis_badanie_firma").setText("Audyt Testowy sp. z o.o.")
+            dialog.findChild(QLineEdit, "podpis_badanie_umowa_dzien").setText("2028-02-01")
+            zarzad = dialog.findChild(QComboBox, "podpis_zarzad")
+            zarzad.setCurrentIndex(zarzad.findData("wieloosobowy"))
+            dialog.findChild(QPlainTextEdit, "podpis_czlonkowie").setPlainText(
+                "Jan Kowalski: oswiadczenie\nAnna Nowak: odmowa"
+            )
+
+        _zatwierdz_z_polami(monkeypatch, PodpisDialog, wpisz)
         _wczytaj_okresy(qtbot, pomost_zadan, ekran)
         with pomost_zadan.czekaj_na(qtbot, sprawozdanie_modul._POL_PODPIS):
             ekran._wpisz_podpis()
@@ -456,10 +544,10 @@ def test_podpis_z_okna_zapisuje_wiersz(qtbot, dwie_formy, pomost_zadan, monkeypa
         watek.zatrzymaj()
         watek.wait()
 
-    assert _zapytanie(
-        spolka.sciezka_bazy,
-        "SELECT podpisal, data_podpisu, zarzad_jednoosobowy FROM sprawozdanie_podpis",
-    ) == [("Nowy Prezes", "2028-03-20", 1)]
+    assert _zapytanie(spolka.sciezka_bazy, _SQL_PODPIS) == [
+        ("Nowy Prezes", "2028-03-20", "2028-03-15", "Audyt Testowy sp. z o.o.", "2028-02-01", 0)
+    ]
+    assert _zapytanie(spolka.sciezka_bazy, _SQL_CZLONKOWIE) == _CZLONKOWIE_ZAPISANI
 
 
 def test_teksty_z_okna_zapisuja_wiersz_roku(qtbot, dwie_formy, pomost_zadan, monkeypatch):
@@ -614,3 +702,69 @@ def test_odmowa_bez_roku_poprzedniego_zostawia_dokumentacje_polityki(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_podpis_z_okna_otwiera_sie_z_zapisanymi_danymi(qtbot, dwie_formy, pomost_zadan, monkeypatch):
+    """Zapisany podpis wraca do formularza ze wszystkimi polami, łącznie z firmą audytorską i
+    członkami zarządu. Zatwierdzenie bez zmian zostawia wiersze w bazie takie, jakie były: formularz,
+    który zaczynałby od pustych pól, zastąpiłby całość zapisu i ten test by padnął."""
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+    _zasiej_podpis(spolka.sciezka_bazy)
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        widziane: dict[str, str] = {}
+
+        def zapamietaj(dialog: PodpisDialog) -> None:
+            widziane.update(dialog.wartosci())
+
+        _zatwierdz_z_polami(monkeypatch, PodpisDialog, zapamietaj)
+        _wczytaj_okresy(qtbot, pomost_zadan, ekran)
+        with pomost_zadan.czekaj_na(qtbot, sprawozdanie_modul._POL_PODPIS):
+            ekran._wpisz_podpis()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+    assert {klucz: widziane[klucz] for klucz in _PODPIS_ZASIEW} == _PODPIS_ZASIEW
+    assert tuple(sorted(widziane["czlonkowie_tekst"].splitlines())) == _CZLONKOWIE_TEKST_ZASIEW
+    assert _zapytanie(spolka.sciezka_bazy, _SQL_PODPIS) == [
+        ("Anna Prezes", "2028-03-15", "2028-03-10", "Audyt Testowy sp. z o.o.", "2028-02-01", 0)
+    ]
+    assert _zapytanie(spolka.sciezka_bazy, _SQL_CZLONKOWIE) == _CZLONKOWIE_ZAPISANI
+
+
+def test_teksty_z_okna_otwieraja_sie_z_zapisanymi_tekstami(qtbot, dwie_formy, pomost_zadan, monkeypatch):
+    """Zapisane teksty roku wracają do formularza, a zatwierdzenie bez zmian zostawia je w bazie bez zmian."""
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+    _zasiej_teksty(spolka.sciezka_bazy)
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        widziane: dict[str, str] = {}
+
+        def zapamietaj(dialog: TekstySprawozdaniaDialog) -> None:
+            widziane.update(dialog.wartosci())
+
+        _zatwierdz_z_polami(monkeypatch, TekstySprawozdaniaDialog, zapamietaj)
+        _wczytaj_okresy(qtbot, pomost_zadan, ekran)
+        with pomost_zadan.czekaj_na(qtbot, sprawozdanie_modul._POL_TEKSTY):
+            ekran._wpisz_teksty()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+    assert widziane == _TEKSTY_ZASIEW
+    baza = db.polacz(spolka.sciezka_bazy)
+    try:
+        teksty = uslugi_ksiegi.teksty_sprawozdania(baza, rok=ROK)
+    finally:
+        baza.close()
+    assert teksty.uproszczenia == _TEKSTY_ZASIEW["uproszczenia"]
+    assert teksty.kontynuacja == "tak"
+    assert teksty.zagrozenie == "nie"
+    assert teksty.informacja_dodatkowa == _TEKSTY_ZASIEW["informacja_dodatkowa"]
