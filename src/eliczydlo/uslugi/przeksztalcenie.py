@@ -113,6 +113,11 @@ def stan(cfg: Konfiguracja, conn: sqlite3.Connection) -> StanPrzeksztalcenia:
     )
 
 
+def _dzisiaj() -> date:
+    """Dzisiejsza data, z którą porównuje się data wpisu. Testy podmieniają ją przez monkeypatch."""
+    return date.today()
+
+
 def zapisz(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -123,11 +128,19 @@ def zapisz(
     """Zapisuje datę wpisu do KRS w dzienniku zdarzeń i w tabeli `przeksztalcenie`.
 
     Druga data to decyzja, której program nie podejmuje, więc odmawia. W bazie JDG data nie może
-    wypadać przed rozpoczęciem działalności."""
+    wypadać przed rozpoczęciem działalności. Wpis do KRS to zdarzenie, które już zaszło, więc data
+    późniejsza niż dziś to pomyłka i odmawia się jej przed zapisem."""
     if podatki_cit.wpis_przeksztalcenia(conn) is not None:
         raise NieprawidloweDaneError(
             "Wpis przekształcenia jest już w bazie. Druga data to decyzja, której program nie podejmuje.",
             kod="przeksztalcenie.juz_zapisany",
+        )
+    dzisiaj = _dzisiaj()
+    if data_wpisu > dzisiaj:
+        raise NieprawidloweDaneError(
+            f"Data wpisu {data_wpisu.isoformat()} jest późniejsza niż dziś ({dzisiaj.isoformat()}). "
+            "Wpis do KRS to zdarzenie, które już zaszło; popraw datę.",
+            kod="przeksztalcenie.data_z_przyszlosci",
         )
     if cfg.rodzaj_ksiegi == "kpir" and data_wpisu < cfg.data_rozpoczecia:
         raise NieprawidloweDaneError(

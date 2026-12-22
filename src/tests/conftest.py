@@ -32,6 +32,7 @@ import pytest  # noqa: E402
 
 from eliczydlo.podatki import rejestr_regul, stawki  # noqa: E402
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow  # noqa: E402
+from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie  # noqa: E402
 
 # Fikstury i zapadki Qt (pomost sygnałów, zapadka okien, QSettings pod
 # katalogiem tymczasowym, krój pisma, domknięcie obiektów Qt) leżą w
@@ -607,6 +608,13 @@ def _podmiot_zakladany_jak_na_laptopie(monkeypatch: pytest.MonkeyPatch) -> None:
     proces testowy nie ma. Układ Linuksa sprawdza test szablonu wprost, z
     `zbuduj_config(platforma="linux")`."""
     monkeypatch.setattr(inicjacja, "_platforma_biezaca", lambda: "win32")
+
+
+@pytest.fixture(autouse=True)
+def _zegar_przeksztalcenia(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Data wpisu przekształcenia nie może być późniejsza niż dziś. Testy pisane na daty 2027 dostają
+    dzisiaj z 2030 roku, żeby nie zależeć od zegara maszyny; test odmowy podmienia zegar sam."""
+    monkeypatch.setattr(uslugi_przeksztalcenie, "_dzisiaj", lambda: date(2030, 1, 1))
 
 
 @pytest.fixture

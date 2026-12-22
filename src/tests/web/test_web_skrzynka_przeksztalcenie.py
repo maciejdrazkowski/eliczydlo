@@ -26,7 +26,7 @@ def _strona(klient) -> str:
 
 
 def _dane(csrf: str, token: str, **zmiany: str) -> dict[str, str]:
-    return {"csrf": csrf, "token_operacji": token, "data": "2027-07-01", "potwierdzenie": _FRAZA, **zmiany}
+    return {"csrf": csrf, "token_operacji": token, "data": "2026-07-01", "potwierdzenie": _FRAZA, **zmiany}
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -37,7 +37,7 @@ def test_wpis_przeksztalcenia_zapisuje_date_w_bazie_spolki(klient, csrf_sesji, u
     odp = klient.post(_AKCJA, data=_dane(csrf_sesji, token), follow_redirects=False)
 
     assert odp.status_code == 303
-    assert wiersze(ustawienia, "SELECT data_wpisu_krs FROM przeksztalcenie") == [("2027-07-01",)]
+    assert wiersze(ustawienia, "SELECT data_wpisu_krs FROM przeksztalcenie") == [("2026-07-01",)]
     assert liczba_dziennika(ustawienia, "przeksztalcenie") == 1
 
 
@@ -62,12 +62,12 @@ def test_drugi_wpis_to_409_i_zostaje_jeden_wiersz(klient, csrf_sesji, ustawienia
 
     pierwszy = klient.post(_AKCJA, data=_dane(csrf_sesji, token_pierwszy), follow_redirects=False)
     drugi = klient.post(
-        _AKCJA, data=_dane(csrf_sesji, token_drugi, data="2027-08-01"), follow_redirects=False
+        _AKCJA, data=_dane(csrf_sesji, token_drugi, data="2026-08-01"), follow_redirects=False
     )
 
     assert pierwszy.status_code == 303
     assert drugi.status_code == 409
-    assert wiersze(ustawienia, "SELECT data_wpisu_krs FROM przeksztalcenie") == [("2027-07-01",)]
+    assert wiersze(ustawienia, "SELECT data_wpisu_krs FROM przeksztalcenie") == [("2026-07-01",)]
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])

@@ -383,3 +383,41 @@ def test_konfiguracja_bez_formy_nie_przechodzi(tmp_path):
     )
     with pytest.raises(KonfiguracjaError):
         _ = cfg.rodzaj_ksiegi
+
+
+def test_data_wpisu_z_przyszlosci_odmawia_bez_zapisu(tmp_path, conn: sqlite3.Connection, monkeypatch):
+    """Dziś 22.12.2026, wpis 1.07.2027 to data z przyszłości: odmowa przed zapisem (R205#3). Nią nie wolno zapisać
+    wpisu z pomyłką w roku, bo wpis nie da się później poprawić. Bez poprawki wpis był zapisany."""
+    monkeypatch.setattr(uslugi_przeksztalcenie, "_dzisiaj", lambda: date(2026, 12, 22))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz_wpis(_cfg(tmp_path), conn, WPIS)
+    assert blad.value.kod == "przeksztalcenie.data_z_przyszlosci"
+    assert "2027-07-01" in str(blad.value) and "2026-12-22" in str(blad.value)
+    assert podatki_cit.wpis_przeksztalcenia(conn) is None
+    assert conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'przeksztalcenie'"
+    ).fetchone()[0] == 0
+
+
+def test_data_wpisu_rownej_dzisiaj_przechodzi(tmp_path, conn: sqlite3.Connection, monkeypatch):
+    """Granica: data wpisu równa dzisiejszej jest dopuszczalna (dziś 22.12.2026, KPiR bez wpisów po dacie)."""
+    monkeypatch.setattr(uslugi_przeksztalcenie, "_dzisiaj", lambda: date(2026, 12, 22))
+    wynik = _zapisz_wpis(_cfg(tmp_path), conn, date(2026, 12, 22))
+    assert wynik.data_wpisu == date(2026, 12, 22)
+    assert podatki_cit.wpis_przeksztalcenia(conn) == date(2026, 12, 22)
+
+
+def test_nieudany_zapis_dziennika_cofa_wpis_przeksztalcenia(tmp_path, conn: sqlite3.Connection, monkeypatch):
+    """Wpis w tabeli `przeksztalcenie` i wpis w dzienniku są w jednej transakcji (R141#2). Podmieniony
+    `dziennik.zapisz` rzuca, więc wiersz przekształcenia musi się cofnąć i ponowna próba nie dostaje
+    `przeksztalcenie.juz_zapisany`. Bez wspólnej transakcji wpis zostałby bez śladu."""
+    from eliczydlo.core import dziennik as core_dziennik
+
+    def awaria(*args, **kwargs):
+        raise RuntimeError("awaria dziennika")
+
+    monkeypatch.setattr(core_dziennik, "zapisz", awaria)
+    with pytest.raises(RuntimeError, match="awaria dziennika"):
+        _zapisz_wpis(_cfg(tmp_path), conn)
+    assert podatki_cit.wpis_przeksztalcenia(conn) is None
+    assert conn.execute("SELECT count(*) FROM przeksztalcenie").fetchone()[0] == 0
