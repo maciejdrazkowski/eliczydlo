@@ -427,7 +427,8 @@ def zamknij_wniosek(
 
 
 def zapisz_zmiane_interpretacji(
-    conn: sqlite3.Connection, kontekst: Kontekst, *, wpis_id: int, data_zmiany: str, rozliczenie: str
+    conn: sqlite3.Connection, kontekst: Kontekst, *, wpis_id: int, data_zmiany: str, rozliczenie: str,
+    ksiegi_handlowe: bool,
 ) -> None:
     """Wpisuje zmianę, wygaśnięcie albo uchylenie interpretacji i rodzaj rozliczenia podatku.
     `data_zmiany` to dzień doręczenia zmienionej interpretacji, stwierdzenia wygaśnięcia albo doręczenia
@@ -486,6 +487,13 @@ def zapisz_zmiane_interpretacji(
                     f"({milczaca.isoformat()}, art. 14o § 1).",
                     kod="ordynacja.zmiana_przed_milczeniem",
                 )
+        if rozliczenie == "roczne" and podatki_ordynacja.koniec_roku_dla(conn, ksiegi_handlowe, zmiana) is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma okresu obrotowego obejmującego {zmiana.isoformat()}, więc nie wiadomo, do końca którego roku "
+                "podatkowego trwa ochrona (art. 14m § 2 pkt 1 Ordynacji). Otwórz okres obejmujący tę datę "
+                "(`ksiegi okres otworz`).",
+                kod="ordynacja.brak_okresu_obrotowego",
+            )
         conn.execute(
             "UPDATE interpretacja_indywidualna SET data_zmiany = ?, rozliczenie = ? WHERE id = ?",
             (zmiana.isoformat(), rozliczenie, wpis_id),

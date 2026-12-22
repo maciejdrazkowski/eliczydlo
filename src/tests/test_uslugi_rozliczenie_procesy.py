@@ -16,10 +16,14 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config, db
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from eliczydlo.podatki import profil as podatki_profil
 
 def _zasiej_podmiot(
@@ -266,13 +270,57 @@ def test_wysylki_jpk_otwarta_proba_prod_blokuje_wysylke(cfg_conn):
     assert jpk.mozna_wyslac is False
     assert "Nierozstrzygnięta" in jpk.powod_odmowy
 
-def test_wysylki_ksef_bez_otwartych_prob_gotowy(cfg_conn):
-    cfg, conn = cfg_conn
-    wynik = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08")
-    ksef = wynik.pozycje[1]
+def _wstaw_fakture_sprzedazy_ksef(conn, *, numer: str, nr: int, data: str, status: str) -> None:
+    """Faktura sprzedaży w podanym statusie KSeF, bez próby wysyłki (wzór `_wstaw_otwarta_probe_ksef`)."""
+    conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status
+        ) VALUES (?, 2026, ?, ?, ?, ?, '1112223344', 'Odbiorca Testowy',
+                  'ul. Testowa 1', 'vat', '1000', '230', '1230', ?)
+        """,
+        (numer, nr, data, data, NIP_TESTOWY, status),
+    )
+    conn.commit()
 
-    assert all(e.status == "zakonczony" for e in ksef.etapy)
-    assert ksef.mozna_wyslac is True
+
+def test_wysylki_ksef_bez_faktur_nie_jest_zakonczona(cfg_conn):
+    """Brak prób i brak faktur w miesiącu: wiersz KSeF nie może pokazywać „zakończone”.
+
+    Dawniej każdy etap dostał „zakonczony” bez żadnego odczytu faktur; ekran wysyłki pokazywał wtedy
+    „Wysyłanie: Zakończony”, choć nie było czego wysyłać.
+
+    MUTACJA-DOWOD: powrót do stałego „zakonczony” w gałęzi bez prób daje cztery etapy zakończone: test czerwony."""
+    cfg, conn = cfg_conn
+    ksef = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[1]
+
+    assert not any(e.status == "zakonczony" for e in ksef.etapy)
+    assert ksef.mozna_wyslac is False
+    assert "nie ma faktur" in ksef.powod_odmowy
+
+
+def test_wysylki_ksef_robocza_i_odrzucona_nie_sa_zakonczone(cfg_conn):
+    """Dwie faktury sierpnia: jedna robocza (niewysłana), jedna odrzucona przez KSeF.
+    Wysłanie i UPO idą w „blad”, bo odrzucenie przeważa; walidacja i zatwierdzenie czekają na
+    niewysłaną fakturę. Opis wysyłania liczy: 1 niewysłanych, 1 odrzuconych.
+
+    MUTACJA-DOWOD: stałe „zakonczony” w etapach KSeF czerwieni te asercje."""
+    cfg, conn = cfg_conn
+    _wstaw_fakture_sprzedazy_ksef(conn, numer="FV/2026/8/1", nr=1, data="2026-08-05", status="robocza")
+    _wstaw_fakture_sprzedazy_ksef(conn, numer="FV/2026/8/2", nr=2, data="2026-08-06", status="odrzucona")
+
+    ksef = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[1]
+
+    assert {e.nazwa: e.status for e in ksef.etapy} == {
+        "Walidacja": "oczekuje",
+        "Zatwierdzenie": "oczekuje",
+        "Wysłanie": "blad",
+        "UPO / poświadczenie": "blad",
+    }
+    assert "1 niewysłanych" in ksef.etapy[2].opis
+    assert "1 odrzuconych" in ksef.etapy[2].opis
 
 def _wstaw_otwarta_probe_ksef(conn, *, numer: str, data_wystawienia: str | None) -> None:
     """Faktura + próba KSeF bez `zakonczono_ts` — wzorem
@@ -373,6 +421,18 @@ def test_platnosci_miesieczny_nie_ma_wiersza_informacyjnego_vat(cfg_conn):
     wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
 
     assert wynik.informacje == ()
+
+
+@pytest.mark.parametrize("okres", ["2026-3", "2026-13", "2026/08", "26-08"])
+def test_platnosci_okres_inny_niz_rrrr_mm_odmawia_nazwanym_bledem(cfg_conn, okres):
+    """`2026-3` przechodziło dalej i padało na `assert` w wyliczeniu zaliczki bez komunikatu.
+    Teraz to odmowa z kodem, a okno, strona i CLI dostają tę samą treść."""
+    cfg, conn = cfg_conn
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, okres)
+
+    assert blad.value.kod == "rozliczenie.okres"
+    assert "RRRR-MM" in str(blad.value)
 
 
 def test_kwartalnik_w_sierpniu_bez_pozycji_vat_i_z_wierszem_o_wplacie_kwartalnej(
@@ -614,3 +674,96 @@ def test_oznacz_kontrole_z_problemami_odmawia_i_nie_pisze(cfg_conn):
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'kontrola_miesiaca.zakonczona'"
     ).fetchone()[0]
     assert liczba == 0
+
+
+def _zasiej_sprzedaz_i_zakup_sierpnia(conn) -> None:
+    """Sprzedaż 1000,00 netto + 230,00 VAT (23%) i zakup 100,00 netto + 23,00 VAT, oba w sierpniu 2026.
+    Ręcznie policzone kwoty VAT za sierpień: P_37 (podstawa) 1000,00; P_38 (należny) 230,00;
+    P_48 (naliczony) 23,00; P_51 (do zapłaty) = 230,00 - 23,00 = 207,00."""
+    rejestr_vat.zasilanie_sprzedaz(
+        conn, _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-08-05")
+    )
+    rejestr_vat.zasilanie_zakup(
+        conn,
+        _dodaj_fakture_zakupu(conn, netto="100.00", vat="23.00", data="2026-08-10"),
+        prawo_do_odliczenia="pelne",
+    )
+
+
+def test_wyliczenia_vat_z_zasiewu_ma_trzy_rozne_pola_z_recznie_policzonych_kwot(cfg_conn):
+    """Karta VAT kroku 4 sprawdzona na kwotach, które nie są zerami: podstawa 1000,00, należny 230,00,
+    do zapłaty 207,00. Test na samych zerach przechodziłby przy zamienionych P_37 i P_38 albo przy stałym zerze."""
+    cfg, conn = cfg_conn
+    _zasiej_sprzedaz_i_zakup_sierpnia(conn)
+
+    wynik = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-08")
+    vat = wynik.pozycje[2]
+
+    assert vat.nazwa == "VAT"
+    assert vat.podstawa_tekst == "1000,00 zł"
+    assert vat.odliczenia_tekst == "230,00 zł"
+    assert vat.kwota_tekst == "207,00 zł"
+
+
+def test_wyliczenia_razem_dodaje_vat_z_rejestru(cfg_conn):
+    """R170#1: `razem` kroku 4 musi dodawać VAT. Przy pustym rejestrze stałe 0 w sumie przechodzi, więc suma idzie
+    na zasiewie: PIT i składka z `dane_zaliczki`, VAT 207,00 (230,00 - 23,00, policzone ręcznie)."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = cfg_conn
+    _zasiej_sprzedaz_i_zakup_sierpnia(conn)
+    dane = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
+
+    wynik = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-08")
+
+    razem = dane.wynik.zaliczka_biezaca + dane.wynik.skladka_zdrowotna + Decimal("207.00")
+    assert wynik.razem_tekst == formatuj_kwote(razem) + " zł"
+
+
+def test_platnosci_razem_dodaje_vat_z_rejestru(cfg_conn):
+    """R170#1, krok 6: `razem` (Razem do zapłaty) i kwota VAT z rejestru 207,00 (230,00 - 23,00, ręcznie).
+    Bez DRA i składek społecznych poza DRA suma to PIT + składka zdrowotna + VAT."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = cfg_conn
+    _zasiej_sprzedaz_i_zakup_sierpnia(conn)
+    dane = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
+
+    wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
+    pit, skladka, vat = wynik.pozycje
+
+    assert vat.kwota_tekst == "207,00 zł"
+    razem = dane.wynik.zaliczka_biezaca + dane.wynik.skladka_zdrowotna + Decimal("207.00")
+    assert wynik.razem_tekst == formatuj_kwote(razem) + " zł"
+
+
+def _ustaw_czasy_jpk(conn, *, wygenerowano: str, wyslano: str) -> None:
+    conn.execute("UPDATE jpk_v7m_deklaracja SET wygenerowano_ts = ? WHERE okres = '2026-08'", (wygenerowano,))
+    conn.execute("UPDATE jpk_v7m_wysylka SET wyslano_ts = ? WHERE okres = '2026-08'", (wyslano,))
+    conn.commit()
+
+
+def test_wysylki_jpk_po_odrzuceniu_prod_xml_sprzed_odrzucenia_blokuje(cfg_conn):
+    """R170#4: bramka odrzuciła JPK prod 20.08, a XML pochodzi sprzed odrzucenia (19.08). Plik po odrzuceniu
+    jeszcze nie powstał, więc panel blokuje wysyłkę i każe poprawić dane i wygenerować JPK ponownie."""
+    cfg, conn = cfg_conn
+    _wstaw_wysylke_jpk(conn, srodowisko="prod", status="odrzucone")
+    _ustaw_czasy_jpk(conn, wygenerowano="2026-08-19T10:00:00.000Z", wyslano="2026-08-20T10:00:00.000Z")
+
+    jpk = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[0]
+
+    assert jpk.mozna_wyslac is False
+    assert jpk.powod_odmowy.startswith("Poprzednia wysyłka odrzucona")
+
+
+def test_wysylki_jpk_po_odrzuceniu_prod_nowszy_xml_pozwala_wyslac(cfg_conn):
+    """R170#4: po odrzuceniu 20.08 właściciel wygenerował JPK 21.08. Panel pokazuje ponowną wysyłkę
+    (`mozna_wyslac=True`). Przed poprawką w 619f84a08 gałąź „odrzucone” blokowała na stałe."""
+    cfg, conn = cfg_conn
+    _wstaw_wysylke_jpk(conn, srodowisko="prod", status="odrzucone")
+    _ustaw_czasy_jpk(conn, wygenerowano="2026-08-21T10:00:00.000Z", wyslano="2026-08-20T10:00:00.000Z")
+
+    jpk = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[0]
+
+    assert jpk.mozna_wyslac is True
+    assert jpk.powod_odmowy == ""

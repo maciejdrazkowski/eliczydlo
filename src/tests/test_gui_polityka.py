@@ -263,3 +263,27 @@ def test_odmowa_uslugi_pokazuje_komunikat_bez_zapisu(qtbot, watek_spolki, monkey
 
     assert "pierwszego dnia roku obrotowego" in odmowy[0]
     assert len(_wiersze_polityki(sciezka_bazy)) == 1
+
+
+def test_szczegoly_wersji_w_oknie_pokazuja_metode_wyceny_z_formularza(qtbot, watek_spolki, monkeypatch):
+    """Metoda wyceny wpisana w formularzu okna trafia do szczegółów wersji, tak jak na stronie
+    (wiersz „Metody wyceny” w `web/szablony/ksiegi/polityka.html`). Bez wiersza w
+    `_selekcja_zmieniona` okno zapisuje metodę, której potem nie pokazuje.
+
+    MUTACJA: usuń wiersz „Metody wyceny” z `_selekcja_zmieniona` — `KeyError` na
+    etykiecie, bo panel nie ma wiersza o tej nazwie."""
+    cfg, watek, _sciezka = watek_spolki
+    ekran = EkranPolityka(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    metoda = "FIFO dla zapasów; koszt wytworzenia dla produkcji własnej"
+    _monkeypatch_dialog(monkeypatch, {**WARTOSCI_2027, "metoda_wyceny": metoda})
+    ekran._ustal()
+    qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 2, timeout=5000)
+
+    numer = next(i for i, w in enumerate(ekran._dane.wiersze) if w.obowiazuje_od == "2027-01-01")
+    ekran._tabela.selectRow(numer)
+    panel = ekran._panel_szczegolow
+    szczegoly = dict(panel.wiersz(i) for i in range(panel.liczba_wierszy()))
+    assert szczegoly["Metody wyceny"] == metoda

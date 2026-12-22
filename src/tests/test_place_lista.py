@@ -837,6 +837,37 @@ def test_wydruk_ma_kwoty_identyczne_z_baza(tmp_path, conn, kontekst):
     assert "zatwierdzona" in wydruk
 
 
+def test_wydruk_podaje_kazda_kwote_przy_jej_etykiecie(tmp_path, conn, kontekst):
+    # Ręcznie (pracownik 6000, PIT-2, jak w test_pracownik_6000): społeczne ubezpieczonego E 585,60, R 90,00, C 147,00;
+    # zdrowotna 465,97 od podstawy 5177,40; KUP 250; podstawa PIT 4927; zaliczka 291; netto 4420,43; płatnik E 585,60,
+    # R 390,00, W 100,20, FP+FS 147,00, FGŚP 6,00; koszt pracodawcy 7228,80.
+    # Sprawdzana jest cała linia z etykietami. Samo „90,00” nie wystarcza, bo siedzi w „390,00”, a „147,00” w FP+FS:
+    # brak rentowej ubezpieczonego albo zamiana wartości między liniami zmienia linię i test czerwieni.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, pit2=True)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="6000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    linie = uslugi_place.wydruk_listy_plac(cfg, conn, lista_id).splitlines()
+    assert (
+        "  brutto 6000,00 | społeczne ubezpieczonego: emerytalne 585,60, rentowe 90,00, chorobowe 147,00"
+        in linie
+    )
+    assert (
+        "  zdrowotna 465,97 (podstawa 5177,40) | KUP 250,00 | podstawa PIT 4927,00 | zaliczka 291,00"
+        in linie
+    )
+    assert (
+        "  netto 4420,43 | składki płatnika: emerytalne 585,60, rentowe 390,00, wypadkowe 100,20, "
+        "FP+FS 147,00, FGŚP 6,00 | koszt pracodawcy 7228,80"
+        in linie
+    )
+
+
 # --- odmowy ------------------------------------------------------------------
 
 def test_odmowa_umowa_nie_zakrywa_calego_miesiaca(tmp_path, conn, kontekst):
@@ -1188,6 +1219,7 @@ def _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, *, od="2026-11-01", do="
         okres_do_tekst=do,
         przyczyna=przyczyna,
         czas_pracy_tekst=czas_pracy_tak("2026-11"),
+        dni_u_innych_platnikow_tekst="0",
     )
 
 
@@ -1272,7 +1304,7 @@ def test_limit_chorobowego_liczy_sie_na_osobe_nie_na_umowe(tmp_path, conn, konte
     wynik = uslugi_place.dodaj_nieobecnosc_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_dec, umowa_id=umowa_b, rodzaj="choroba",
         okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-10", przyczyna="brak",
-        czas_pracy_tekst=czas_pracy_tak("2026-12"),
+        czas_pracy_tekst=czas_pracy_tak("2026-12"), dni_u_innych_platnikow_tekst="0",
     )
     assert (wynik.dni_platnika, wynik.dni_zasilku) == (3, 7)
 
@@ -1484,3 +1516,42 @@ def test_zatwierdzenie_odmawia_pozycji_liczonej_przed_zatwierdzeniem_innej_listy
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_lut, dzisiaj=date(2026, 3, 10))
     assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_lut,)).fetchone()[0] == "zatwierdzona"
+
+
+def test_dwie_umowy_jednej_osoby_na_liscie_przekraczaja_prog_odmawia(tmp_path, conn, kontekst):
+    """Ta sama osoba ma dwie umowy o pracę jedna po drugiej w listopadzie (A do 15.11, B od 16.11; nakładać się nie
+    mogą), każda z 15 dni i brutto 72000 zł. Podstawa PIT każdej pozycji: 72000 − 13,71 % składek (9871,20) − 250 zł KUP
+    = 61878,80 zł, razem 123757,60 zł. Zatwierdzony dochód 0 zł, a próg skali 120000 zł (art. 27 ust. 1 ustawy o PIT)
+    jest przekroczony dopiero przez sumę. Każda pozycja liczyła zaliczkę bez drugiej, więc zatwierdzenie odmawia.
+    Bez tej odmowy lista przechodzi z zaliczkami policzonymi poniżej progu."""
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa_a = _umowa(cfg, conn, kontekst, do="2026-11-15")
+    umowa_b = _umowa(cfg, conn, kontekst, od="2026-11-16")
+    lista_id = _lista(cfg, conn, kontekst)
+    for umowa_id in (umowa_a, umowa_b):
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="72000",
+            dni_przepracowane_tekst="15",
+        )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
+    assert blad.value.kod == "place.prog"
+    assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] != "zatwierdzona"
+
+
+def test_dwie_umowy_jednej_osoby_ponizej_progu_zatwierdzaja_sie(tmp_path, conn, kontekst):
+    """Kontrola dla tej samej osoby i dwóch umów (A do 15.11, B od 16.11), 15 dni każda, brutto 60000 zł: podstawa PIT
+    każdej pozycji 60000 − 8226 (13,71 %) − 250 KUP = 51524 zł, razem 103048 zł, poniżej progu 120000 zł. Odmowa tu byłaby błędem."""
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa_a = _umowa(cfg, conn, kontekst, do="2026-11-15")
+    umowa_b = _umowa(cfg, conn, kontekst, od="2026-11-16")
+    lista_id = _lista(cfg, conn, kontekst)
+    for umowa_id in (umowa_a, umowa_b):
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="60000",
+            dni_przepracowane_tekst="15",
+        )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
+    assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] == "zatwierdzona"
