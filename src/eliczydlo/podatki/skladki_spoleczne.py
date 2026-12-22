@@ -1113,7 +1113,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
     # rozstrzyga zbieg (art. 9 ust. 3 u.s.u.s.), więc przed kartoteką JDG.
     wspolnik_w_miesiacu = podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, poczatek)
     if wspolnik_w_miesiacu is not None and wspolnik_w_miesiacu.tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK:
-        return _skladki_wspolnika(conn, poczatek)
+        return _skladki_wspolnika(conn, poczatek, wspolnik_w_miesiacu)
     if wspolnik_w_miesiacu is not None and wspolnik_w_miesiacu.tytul_skladek is None:
         raise PodatkiError(
             f"W miesiącu {miesiac} nakłada się okres JDG i okres wspólnika jednoosobowej spółki z o.o., "
@@ -1399,21 +1399,31 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
     )
 
 
-def _skladki_wspolnika(conn: sqlite3.Connection, poczatek: date) -> SkladkiSpoleczne:
+def _skladki_wspolnika(
+    conn: sqlite3.Connection, poczatek: date, okres: podatki_wspolnik.OkresWspolnika
+) -> SkladkiSpoleczne:
     """Składki wspólnika za miesiąc, gdy wybrano jego tytuł (kod 05 43 00).
 
     Podstawa to najniższa podstawa pełnego ZUS (art. 18 ust. 8 u.s.u.s.), bez preferencji 05 70 i
     Małego ZUS Plus: art. 18a i 18c odnoszą się do osób z art. 8 ust. 6 pkt 1, a wspólnik to pkt 4.
-    Chorobowa jest dobrowolna i u wspólnika nie jest zgłoszona, więc zostaje zerem. Okres, który
-    nie obejmuje całego miesiąca, daje odmowę z `okres_obejmujacy_miesiac`."""
+    Chorobowa jest dobrowolna (art. 11 ust. 2 u.s.u.s.): odpowiedź właściciela w okresie decyduje o 2,45%.
+    Brak odpowiedzi to odmowa, bo program nie zgaduje. Okres, który nie obejmuje całego miesiąca,
+    daje odmowę z `okres_obejmujacy_miesiac`."""
     podatki_wspolnik.okres_obejmujacy_miesiac(conn, poczatek)
+    if okres.chorobowa is None:
+        raise PodatkiError(
+            f"Okres wspólnika od {okres.obowiazuje_od.isoformat()} nie ma odpowiedzi o dobrowolną chorobową "
+            "(art. 11 ust. 2 u.s.u.s.). Program nie zgaduje, czy została zgłoszona: wpisz ją poleceniem "
+            "`podatki wspolnik-okres --chorobowa tak|nie`.",
+            kod=podatki_wspolnik.KOD_CHOROBOWA_NIEUSTALONA,
+        )
     podstawa = dolna_granica_pelnego_zus(poczatek)
     wynik = _kwoty_od_zadeklarowanej(
         conn,
         podatki_wspolnik.KOD_TYTULU,
         podstawa,
         poczatek,
-        chorobowe_oplacana=False,
+        chorobowe_oplacana=okres.chorobowa,
     )
     return replace(wynik, fp_fs=_skladka_fp_fs(conn, podstawa, poczatek))
 def _wymagaj_jednych_wakacji_w_roku(conn: sqlite3.Connection, wlasciciel: int, miesiac: str) -> None:
