@@ -122,9 +122,35 @@ def test_zal_bez_daty_otrzymania_nie_dostaje_daty_wystawienia(klient, csrf_sesji
     assert odp.status_code == 200, odp.text
     (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
     assert "data_otrzymania" not in parametry
+    # Strona nie wpisuje daty wystawienia w pole sprzedaży, nawet gdy data otrzymania jest pusta.
+    assert parametry["pola"]["data_sprzedazy"] == ""
     zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
     assert zadanie is not None and zadanie.stan == "blad", zadanie
     assert "daty otrzymania" in str(zadanie.wynik)
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_zal_z_data_sprzedazy_innej_niz_otrzymania_odmawia_przed_numerem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """P_6 zaliczki to data otrzymania zapłaty. Zapłata 2026-08-20, wystawienie 2026-08-25 i wpisana sprzedaż
+    2026-08-25 to sprzeczność: worker odmawia w zadaniu, zanim rezerwuje numer."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(
+        csrf_sesji,
+        potwierdzenie=f"WYSLIJ {srodowisko} {NIP}",
+        data_otrzymania="2026-08-20",
+        data_sprzedazy="2026-08-25",
+    )
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "blad", zadanie
+    assert "data sprzedaży to data otrzymania zapłaty (2026-08-20)" in str(zadanie.wynik)
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
 
