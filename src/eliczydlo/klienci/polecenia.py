@@ -5154,7 +5154,8 @@ def zapisz_czynnosc_cywilnoprawna(
     kontekst: Kontekst,
 ) -> uslugi_czynnosci.Czynnosc:
     """Wpis czynności cywilnoprawnej JDG (PCC) z okna, strony i CLI. Ta sama usługa co
-    `czynnosci-cywilnoprawne zapisz`; wartość w złotych jako napis, termin liczy skrzynka."""
+    `czynnosci-cywilnoprawne zapisz`; wartość w złotych jako napis, termin liczy skrzynka.
+    Dzisiejsza data idzie do usługi z `uslugi_czynnosci.dzisiaj()`, i usługa odmawia daty z przyszłości."""
     return uslugi_czynnosci.zapisz(
         cfg,
         conn,
@@ -5162,8 +5163,21 @@ def zapisz_czynnosc_cywilnoprawna(
         data=data,
         wartosc=wartosc,
         pozyczkodawca=pozyczkodawca,
+        dzisiaj=uslugi_czynnosci.dzisiaj(),
         kontekst=kontekst,
     )
+
+
+def wycofaj_czynnosc_cywilnoprawna(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    czynnosc_id: int,
+    kontekst: Kontekst,
+) -> uslugi_czynnosci.Czynnosc:
+    """Wycofanie błędnie wpisanej czynności cywilnoprawnej z okna, strony i CLI: ta sama usługa co
+    `czynnosci-cywilnoprawne wycofaj`. Zwraca usuniętą czynność."""
+    return uslugi_czynnosci.wycofaj(cfg, conn, czynnosc_id=czynnosc_id, kontekst=kontekst)
 
 
 def stan_czynnosci_cywilnoprawnych(
@@ -8506,6 +8520,33 @@ def zapisz_remanent_koncowy(
     )
 
 
+def zapisz_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    miesiac: str,
+    wartosc: str,  # kwota napisem, jak w oknie i na stronie; parsuje ją tu `core.kwoty.parsuj_kwote`
+    *,
+    kontekst: Kontekst,
+) -> int:
+    """Remanent na koniec miesiąca (art. 44 ust. 2 PIT) dla okna i strony. Ta sama usługa co CLI."""
+    from eliczydlo.core.kwoty import parsuj_kwote
+
+    return uslugi_kpir.zapisz_remanent_miesieczny(
+        cfg, conn, kontekst=kontekst, miesiac=miesiac, wartosc=parsuj_kwote(wartosc)
+    )
+
+
+def wycofaj_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    miesiac: str,
+    *,
+    kontekst: Kontekst,
+) -> Decimal:
+    """Wycofanie błędnie zapisanego remanentu miesięcznego dla okna i strony. Ta sama usługa co CLI."""
+    return uslugi_kpir.wycofaj_remanent_miesieczny(cfg, conn, kontekst=kontekst, miesiac=miesiac)
+
+
 # ---: Księgowość > Remanenty -----------------------
 
 
@@ -8573,6 +8614,8 @@ class RemanentyRoku:
     blokada_koncowy: str
     #: Stan 9 — brak `cfg.sciezka("eksport")`; pusty, gdy katalog jest.
     brak_eksportu: str
+    #: Zapisane remanenty miesięczne roku jako (miesiąc, wartość tekstem), po miesiącu. Ta sama lista co CLI.
+    miesieczne: tuple[tuple[str, str], ...]
 
 
 #: Etykiety kolumny `Typ` — jedyne dwie, które dopuszcza `CHECK` migracji
@@ -8656,6 +8699,10 @@ def pobierz_remanenty_roku(
         blokada_poczatkowy=blokada_poczatkowy,
         blokada_koncowy=blokada_koncowy,
         brak_eksportu=brak_eksportu,
+        miesieczne=tuple(
+            (miesiac, formatuj_kwote(Decimal(wartosc)))
+            for miesiac, wartosc in uslugi_kpir.zapisane_remanenty_miesieczne(conn, rok)
+        ),
     )
 
 

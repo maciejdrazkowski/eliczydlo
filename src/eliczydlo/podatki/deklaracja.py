@@ -50,6 +50,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.core.kwoty import formatuj_kwote
 
+from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import obliczenia, rejestr_regul, straty, stawki, wplaty
 from eliczydlo.podatki import profil as podatki_profil
@@ -306,13 +307,16 @@ def dochod_podstawy_skladki(
         )
         skladki = zaplacone - zaplacone_poprzednio
         zaplacone_poprzednio = zaplacone
+        # Art. 81 ust. 2c pkt 5 ustawy o świadczeniach: do dochodu miesiąca wchodzi przyrost różnicy remanentowej
+        # z art. 24 ust. 2 ustawy o PIT, czyli `korekta_remanentowa_miesiaca`. Sumuje się ona do wartości narastającej
+        # tylko w miesiącach ze spisem (remanent na koniec miesiąca) i od miesiąca remanentu końcowego roku.
         narastajaco += obliczenia.dochod(
             _suma_przychodu_miesiaca(conn, m) - wylaczony_przychod,
             _suma_kosztow_miesiaca(conn, m) - wylaczony_koszt,
             Decimal("0"),
             Decimal("0"),
             skladki,
-        )
+        ) + kpir_remanent_miesieczny.korekta_remanentowa_miesiaca(conn, m)
         dochod = max(Decimal("0"), narastajaco - suma_dochodow)
         suma_dochodow += dochod
     return dochod.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -833,9 +837,12 @@ def wylicz_narastajaco(
             conn, rok=rok_efektywny, do_miesiaca=miesiac, data_zakonczenia=data_zakonczenia
         )
         odliczenie_spol_miesiac = odliczenie_spol_narastajaco - odliczenie_spol_poprzednie
+        # Art. 44 ust. 2 ustawy o PIT: przyrost różnicy remanentowej liczy się od poprzedniego miesiąca.
+        # Bez spisu na koniec miesiąca różnica narastająca wynosi zero (chyba że to miesiąc remanentu końcowego
+        # roku albo późniejszy), więc spis z poprzedniego miesiąca wychodzi z dochodu jako ujemny przyrost.
         dochod_miesiac = obliczenia.dochod(
             przychod, koszty, Decimal("0"), Decimal("0"), odliczenie_spol_miesiac
-        )
+        ) + kpir_remanent_miesieczny.korekta_remanentowa_miesiaca(conn, miesiac)
         # Podstawa, stawka i minimum — jedną funkcją wspólną z rozliczeniem
         # rocznym składki, żeby ten sam miesiąc nie mógł mieć w programie
         # dwóch różnych kwot składki. Stawka zdrowotna zależy od formy

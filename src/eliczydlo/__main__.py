@@ -5266,6 +5266,7 @@ def _polecenie_czynnosci_cywilnoprawne_zapisz(args: argparse.Namespace) -> int:
             data=args.data,
             wartosc=args.wartosc,
             pozyczkodawca=args.pozyczkodawca,
+            dzisiaj=uslugi_czynnosci.dzisiaj(),
             kontekst=_kontekst(cfg, "czynnosci-cywilnoprawne zapisz"),
         )
     except BladProgramuError as blad:
@@ -5298,6 +5299,37 @@ def _polecenie_czynnosci_cywilnoprawne_lista(args: argparse.Namespace) -> int:
             f"{czynnosc.data:%d.%m.%Y} {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}: "
             f"wartość {formatuj_kwote(czynnosc.wartosc)} zł, PCC {czynnosc.podatek_zl} zł"
         )
+    conn.close()
+    return 0
+
+
+def _polecenie_czynnosci_cywilnoprawne_wycofaj(args: argparse.Namespace) -> int:
+    """Wycofuje błędnie wpisaną czynność cywilnoprawną razem z jej pozycją w skrzynce. Bez `--potwierdzam`
+    odmawia: wycofanie usuwa wiersz z rejestru, więc nie idzie bez jawnej zgody."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+
+    if not args.potwierdzam:
+        print("BŁĄD: wycofanie usuwa czynność z rejestru i ze skrzynki. Dodaj --potwierdzam, żeby je wykonać.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        usunieta = uslugi_czynnosci.wycofaj(
+            cfg,
+            conn,
+            czynnosc_id=args.id,
+            kontekst=_kontekst(cfg, "czynnosci-cywilnoprawne wycofaj"),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(
+        f"Wycofano: {uslugi_czynnosci.nazwa_czynnosci(usunieta)} z {usunieta.data:%d.%m.%Y}, "
+        f"wartość {formatuj_kwote(usunieta.wartosc)} zł, PCC {usunieta.podatek_zl} zł. "
+        "Ślad zostaje w dzienniku zdarzeń."
+    )
     conn.close()
     return 0
 
@@ -7954,6 +7986,78 @@ def _polecenie_ksef_rozstrzygnij_recznie(args: argparse.Namespace) -> int:
     else:
         print("  Próba zamknięta — fakturę można wysłać ponownie.")
     return 0
+
+
+def _polecenie_kpir_remanent_miesieczny(args: argparse.Namespace) -> int:
+    """Zapis remanentu na koniec miesiąca albo, bez --miesiac, wypis zapisanych za rok.
+
+    Ta sama usługa co okno i strona (`uslugi.kpir.zapisz_remanent_miesieczny`). Odmowy idą z kodem
+    domeny, bez zgadywania."""
+    from eliczydlo.bledy import KpirError
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.miesiac is None:
+            if args.wartosc is not None:
+                print("BŁĄD: --wartosc podaje się razem z --miesiac.")
+                return 1
+            for miesiac, wartosc in uslugi_kpir.zapisane_remanenty_miesieczne(conn, args.rok):
+                print(f"  {miesiac}: {wartosc} zł")
+            return 0
+        if args.wartosc is None:
+            print("BŁĄD: podaj --wartosc (wartość spisu w zł).")
+            return 1
+        try:
+            wartosc = parsuj_kwote(args.wartosc)
+        except NieprawidloweDaneError as e:
+            print(f"BŁĄD: --wartosc: {e}")
+            return 1
+        try:
+            remanent_id = uslugi_kpir.zapisz_remanent_miesieczny(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, "kpir remanent miesięczny"),
+                miesiac=args.miesiac,
+                wartosc=wartosc,
+            )
+        except KpirError as e:
+            print(f"BŁĄD: {e}")
+            return 1
+        print(f"Remanent na koniec {args.miesiac} zapisany (id {remanent_id}), {wartosc} zł.")
+        return 0
+    finally:
+        conn.close()
+
+
+def _polecenie_kpir_remanent_miesieczny_wycofaj(args: argparse.Namespace) -> int:
+    """Wycofanie błędnie zapisanego remanentu miesięcznego. Bez `--potwierdzam` odmawia: wycofanie usuwa stan
+    z łańcucha różnic roku. Ta sama usługa co okno i strona (`uslugi.kpir.wycofaj_remanent_miesieczny`)."""
+    from eliczydlo.bledy import KpirError
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    if not args.potwierdzam:
+        print("BŁĄD: wycofanie usuwa remanent z łańcucha różnic roku. Dodaj --potwierdzam, żeby je wykonać.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        try:
+            wartosc = uslugi_kpir.wycofaj_remanent_miesieczny(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, "kpir remanent-miesieczny-wycofaj"),
+                miesiac=args.miesiac,
+            )
+        except KpirError as e:
+            print(f"BŁĄD: {e}")
+            return 1
+        print(
+            f"Wycofano remanent na koniec {args.miesiac}, {wartosc} zł. Ślad zostaje w dzienniku zdarzeń."
+        )
+        return 0
+    finally:
+        conn.close()
 
 
 def _polecenie_kpir_remanent_koncowy(args: argparse.Namespace) -> int:
@@ -16685,6 +16789,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kpir_parser = subparsers.add_parser("kpir", help="księga przychodów i rozchodów")
     kpir_sub = kpir_parser.add_subparsers(dest="kpir_polecenie")
 
+    remanent_miesieczny_parser = kpir_sub.add_parser(
+        "remanent-miesieczny",
+        help="zapisz remanent na koniec miesiąca (art. 44 ust. 2 PIT) albo wypisz zapisane za --rok",
+    )
+    remanent_miesieczny_parser.add_argument("--rok", type=int, required=True)
+    remanent_miesieczny_parser.add_argument(
+        "--miesiac", default=None, metavar="RRRR-MM", help="miesiąc, na którego koniec zapisujesz stan"
+    )
+    remanent_miesieczny_parser.add_argument(
+        "--wartosc", default=None, help="wartość spisu z natury na koniec miesiąca w zł (z --miesiac)"
+    )
+    remanent_miesieczny_wycofaj_parser = kpir_sub.add_parser(
+        "remanent-miesieczny-wycofaj",
+        help="wycofaj błędnie zapisany remanent na koniec miesiąca (--miesiac RRRR-MM)",
+    )
+    remanent_miesieczny_wycofaj_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
+    remanent_miesieczny_wycofaj_parser.add_argument(
+        "--potwierdzam",
+        action="store_true",
+        help="wymagane: wycofanie usuwa stan z łańcucha różnic roku, ślad zostaje w dzienniku",
+    )
     remanent_parser = kpir_sub.add_parser(
         "remanent", help="zapisz remanent początkowy jako pozycję 1 księgi"
     )
@@ -20845,6 +20970,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko pożyczka zaciągnięta: inny albo i_grupa (osoba niebędąca wspólnikiem; i_grupa program odmawia), wspolnik (tylko spółka cywilna: zmiana umowy spółki, 0,5 %% od całej kwoty; w JDG program odmawia)",
     )
     czynnosci_sub.add_parser("lista", help="pokaż wpisane czynności z podatkiem")
+    cz_wycofaj = czynnosci_sub.add_parser(
+        "wycofaj", help="usuń błędnie wpisaną czynność (numer z listy) razem z jej pozycją w skrzynce"
+    )
+    cz_wycofaj.add_argument("--id", required=True, type=int, metavar="NR", help="numer czynności z listy")
+    cz_wycofaj.add_argument(
+        "--potwierdzam", action="store_true", help="wymagane: wycofanie usuwa czynność z rejestru i ze skrzynki"
+    )
 
     # --- plik (wynikowe pliki czekające na zapis po wpisie w dzienniku) ---
     plik_parser = subparsers.add_parser(
@@ -23972,6 +24104,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_kpir_status(args)
         if args.kpir_polecenie == "remanent-koncowy":
             return _polecenie_kpir_remanent_koncowy(args)
+        if args.kpir_polecenie == "remanent-miesieczny":
+            return _polecenie_kpir_remanent_miesieczny(args)
+        if args.kpir_polecenie == "remanent-miesieczny-wycofaj":
+            return _polecenie_kpir_remanent_miesieczny_wycofaj(args)
         if args.kpir_polecenie == "zamknij-rok":
             return _polecenie_kpir_zamknij_rok(args)
         if args.kpir_polecenie == "wydruk":
@@ -25090,6 +25226,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         return _polecenie_czynnosci_cywilnoprawne_zapisz(args)
     if args.polecenie == "czynnosci-cywilnoprawne" and args.czynnosci_polecenie == "lista":
         return _polecenie_czynnosci_cywilnoprawne_lista(args)
+    if args.polecenie == "czynnosci-cywilnoprawne" and args.czynnosci_polecenie == "wycofaj":
+        return _polecenie_czynnosci_cywilnoprawne_wycofaj(args)
 
     if args.polecenie == "sme" and args.sme_polecenie == "pokaz":
         return _polecenie_sme(args)

@@ -1538,6 +1538,53 @@ def zapisz_remanent_koncowy_i_eksportuj(
         )
 
 
+def zapisz_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+    wartosc: Decimal,
+) -> int:
+    """Remanent na koniec miesiąca RRRR-MM (art. 44 ust. 2 ustawy o PIT). Jedyna droga zapisu dla CLI,
+    okna i strony: reguły i odmowy są w `kpir.remanent_miesieczny.zapisz_remanent_miesieczny`."""
+    wymagaj_ksiege_podatkowej(cfg)
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    with operacja(conn, kontekst):
+        remanent_id = kpir_remanent_miesieczny.zapisz_remanent_miesieczny(
+            conn, miesiac=miesiac, wartosc=wartosc
+        )
+        # `remanenty.csv` niesie spis miesięczny, więc po każdej zmianie idzie jego odświeżenie (inwariant eksportu).
+        eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return remanent_id
+
+
+def wycofaj_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+) -> Decimal:
+    """Wycofanie błędnie zapisanego remanentu miesięcznego (art. 44 ust. 2 PIT). Jedyna droga dla CLI,
+    okna i strony: reguły, odmowy i ślad w dzienniku są w `kpir.remanent_miesieczny.wycofaj_remanent_miesieczny`."""
+    wymagaj_ksiege_podatkowej(cfg)
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    with operacja(conn, kontekst):
+        wartosc = kpir_remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac=miesiac)
+        eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return wartosc
+
+
+def zapisane_remanenty_miesieczne(conn: sqlite3.Connection, rok: int) -> list[tuple[str, str]]:
+    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt."""
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    return kpir_remanent_miesieczny.zapisane_miesiace(conn, rok)
+
+
 def sprawdz_ciaglosc_remanentow(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> kpir_model.CiaglaoscRemanentow:

@@ -317,6 +317,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0402_znacznik_podmiotu_nadwyzka_chorobowa",
         "0404_pozycja_ryczalt_zlecenia",
         "0406_chorobowa_wspolnika_zmiana",
+        "0421_remanent_miesieczny",
         "0439_naleznosc_od_uczestnika_ppk",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
@@ -1036,3 +1037,39 @@ def test_migracja_0254_przenosi_status_z_zawiadomienia_do_roku_i_usuwa_kolumne(t
     ]
     kolumny = {wiersz[1] for wiersz in conn.execute("PRAGMA table_info(estonski_zawiadomienie)")}
     assert "status_stawki" not in kolumny
+
+
+def test_migracja_0421_remanent_miesieczny_i_nadwyzka_maja_znacznik_podmiotu(conn: sqlite3.Connection):
+    """0321 wraca do treści ze scal-08, więc tabelę remanentu miesięcznego dokłada 0421, a nadwyżkę z 0321
+    znacznik podmiotu (jak w 0016). Wiersz wstawiony bez `entity_id` dostaje NIP podmiotu z wyzwalacza:
+    sama tabela w bazie bez tej migracji nie istnieje (`no such table`)."""
+    db.migruj(conn)
+    conn.execute("INSERT INTO podmiot (id, entity_id, nazwa) VALUES (1, '1122003017', 'Firma testowa')")
+
+    conn.execute(
+        "INSERT INTO remanent_miesieczny (miesiac, wartosc, data) VALUES ('2026-06', '50000', '2026-06-30')"
+    )
+    conn.execute("INSERT INTO jpk_nadwyzka_otwarcia (okres, kwota) VALUES ('2026-06', '0')")
+
+    assert conn.execute("SELECT entity_id FROM remanent_miesieczny").fetchall() == [("1122003017",)]
+    assert conn.execute("SELECT entity_id FROM jpk_nadwyzka_otwarcia").fetchall() == [("1122003017",)]
+
+
+def test_migracja_0421_dokleja_znacznik_do_nadwyzki_sprzed_migracji(tmp_path):
+    """Uwaga N4. Wiersz `jpk_nadwyzka_otwarcia` wstawiony przed 0421 nie ma znacznika, a wyzwalacz działa tylko przy
+    wstawieniu. Ta migracja dokleja go jednorazowo z podmiotu, więc po migracji wiersz ma NIP podmiotu, a nie pusty tekst.
+    Ta sama trójka co w teście 0254: katalog bez 0421, wiersz, dokończenie migracji."""
+    katalog = tmp_path / "przed0421"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0421_remanent_miesieczny":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0421.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute("INSERT INTO podmiot (id, entity_id, nazwa) VALUES (1, '1122003017', 'Firma testowa')")
+    conn.execute("INSERT INTO jpk_nadwyzka_otwarcia (okres, kwota) VALUES ('2026-06', '0')")
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT entity_id FROM jpk_nadwyzka_otwarcia").fetchall() == [("1122003017",)]
