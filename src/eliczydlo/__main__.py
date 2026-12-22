@@ -14965,9 +14965,8 @@ def _polecenie_place_rezydencja_lista(args: argparse.Namespace) -> int:
     if not wiersze:
         print("Nie ma wpisanej rezydencji żadnego odbiorcy wypłat.")
         return 0
-    for r in wiersze:
-        powiazanie = "" if r.ubezpieczony_id is None else f"  kartoteka nr {r.ubezpieczony_id}"
-        print(f"{r.odbiorca}  osoba {r.osoba}  kraj {r.kraj}  {uslugi_rezydencja.opis_certyfikatu(r)}{powiazanie}")
+    for linia in uslugi_rezydencja.linie_listy(wiersze):
+        print(linia)
     return 0
 
 

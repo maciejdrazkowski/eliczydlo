@@ -6642,10 +6642,12 @@ def zapisz_rezydencje_odbiorcy(
     cert_data: date | None = None,
     cert_wazny_do: date | None = None,
     ubezpieczony_id: int | None = None,
+    odlacz: bool = False,
 ) -> uslugi_rezydencja.Rezydencja:
     """Rezydencja podatkowa odbiorcy wypłat (wspólnik albo osoba z umowy): kraj ISO i certyfikat. Program nie
     zgaduje kraju, więc wpisuje go człowiek. `ubezpieczony_id` łączy wpis z osobą z kartoteki płacowej, której
-    wypłaty idą z umowy zlecenia albo dzieła. `cfg` jak przy dywidendzie."""
+    wypłaty idą z umowy zlecenia albo dzieła; `odlacz` zdejmuje to powiązanie (okno i strona: pole „zdejmij”).
+    `cfg` jak przy dywidendzie."""
     return uslugi_rezydencja.ustaw(
         cfg,
         conn,
@@ -6656,7 +6658,13 @@ def zapisz_rezydencje_odbiorcy(
         cert_data=cert_data,
         cert_wazny_do=cert_wazny_do,
         ubezpieczony_id=ubezpieczony_id,
+        odlacz=odlacz,
     )
+
+
+def lista_rezydencji_odbiorcow(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[str, ...]:
+    """Lista rezydencji odbiorców wypłat (okno, strona i CLI `place rezydencja lista`): czysty odczyt."""
+    return uslugi_rezydencja.linie_listy(uslugi_rezydencja.lista(conn))
 
 
 def zestawienie_ift1r(
