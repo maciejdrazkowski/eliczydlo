@@ -527,3 +527,18 @@ def test_vat_bez_wpisu_w_rejestrze_nie_podaje_kwoty_kosztu(conn):
 
     assert wynik.wylaczenia == ()
     assert "Nie wiadomo, jaka część faktury" in wynik.tekst
+
+
+def test_czesciowo_zaplacona_faktura_nie_dostaje_pelnego_komunikatu_mpp(conn):
+    """Faktura 24 600,00 zł brutto (netto 20 000,00, VAT 4 600,00), 10 000,00 zł już zapłacone z wyciągu.
+    Komunikat MPP z pełnym VAT i brutto nadpłaciłby 10 000 zł, więc pokazuje, ile zapłacono (10 000,00 zł),
+    ile zostało (14 600,00 zł), i nie podaje kwoty MPP dla całości."""
+    faktura = _zasiej_fakture_z_vat(conn, "20000.00", "4600.00", "24600.00", "2026-12-15", "FZ/MPP1")
+    _zasiej_zaplate_z_wyciagu(conn, faktura, "10000.00", "2026-12-20", "61109010140000071219812874", "h-mpp1")
+
+    pozycje = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 28))
+
+    assert len(pozycje) == 1
+    assert pozycje[0].zaplacona is False
+    assert "Zapłacono 10000,00 zł z 24600,00 zł" in pozycje[0].komunikat_mpp
+    assert "Pozostało 14600,00 zł" in pozycje[0].komunikat_mpp

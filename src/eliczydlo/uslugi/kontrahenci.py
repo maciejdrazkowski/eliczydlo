@@ -1279,7 +1279,8 @@ def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[Platnosc
     for faktura in faktury_do_zaplaty(conn):
         if faktura.faktura_zakupu_id in pominiete:
             continue
-        zaplacona = faktura.brutto_pln is not None and _zaplacono(conn, faktura.faktura_zakupu_id) >= faktura.brutto_pln
+        zaplacono = _zaplacono(conn, faktura.faktura_zakupu_id)
+        zaplacona = faktura.brutto_pln is not None and zaplacono >= faktura.brutto_pln
         sprawdzony_dnia = _ostatnie_pozytywne_sprawdzenie(conn, faktura.faktura_zakupu_id)
         powyzej_progu = faktura.brutto_pln is None or faktura.brutto_pln > prog
         # Zapłacona faktura wraca na listę tylko wtedy, gdy zapłata może mieć skutek w kosztach: powyżej progu
@@ -1298,11 +1299,19 @@ def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[Platnosc
             data_platnosci=data_platnosci,
         )
         try:
-            mpp: str | None = (
-                "Faktura jest już zapłacona: nie rób drugiego przelewu."
-                if zaplacona
-                else bank_przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura.faktura_zakupu_id, data_platnosci)
-            )
+            mpp: str | None
+            if zaplacona:
+                mpp = "Faktura jest już zapłacona: nie rób drugiego przelewu."
+            elif faktura.brutto_pln is not None and zaplacono > 0:
+                # Komunikat MPP dotyczy całej faktury (VAT i brutto z faktury), więc przy częściowej zapłacie
+                # przelew z niego by nadpłacił. Program pokazuje, ile zapłacono i ile zostało, i nie podaje kwoty MPP.
+                mpp = (
+                    f"Zapłacono {formatuj_kwote(zaplacono)} zł z {formatuj_kwote(faktura.brutto_pln)} zł: komunikat MPP "
+                    "nie podaje części przelewu. Pozostało "
+                    f"{formatuj_kwote(faktura.brutto_pln - zaplacono)} zł; rozbij przelew MPP według VAT z faktury."
+                )
+            else:
+                mpp = bank_przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura.faktura_zakupu_id, data_platnosci)
         except BankError as blad:
             mpp = f"komunikat MPP nie powstaje: {blad}"
         pozycje.append(
