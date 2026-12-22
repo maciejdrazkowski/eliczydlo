@@ -24,6 +24,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.place import lista as lista_plac
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 #: Rodzaje wypłat z umów cywilnoprawnych w zestawieniu (kolumna „rodzaj”).
 RODZAJ_ZLECENIE = "zlecenie"
@@ -89,8 +90,10 @@ def _wyplaty_umow_cywilnych(conn: sqlite3.Connection, rok: int) -> tuple[uslugi_
 
 
 def zestawienie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> ZestawienieIft:
+    # Dywidendy i odsetki są tylko spółki (`wymagaj_spolki_wspolnika`), więc JDG dostaje z zestawienia wypłaty z umów.
+    wspolnicy = uslugi_dywidenda.wyplaty_wspolnikow(cfg, conn, rok) if prowadzi_ksiegi_handlowe(cfg) else ()
     wyplaty = sorted(
-        (*uslugi_dywidenda.wyplaty_wspolnikow(cfg, conn, rok), *_wyplaty_umow_cywilnych(conn, rok)),
+        (*wspolnicy, *_wyplaty_umow_cywilnych(conn, rok)),
         key=lambda w: (w.data_wyplaty, w.wspolnik, w.rodzaj),
     )
     ift1r: list[uslugi_dywidenda.WyplataWspolnika] = []

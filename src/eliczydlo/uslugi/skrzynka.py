@@ -2196,9 +2196,8 @@ def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
     """IFT za poprzedni rok, z wypłat wspólników i umów zlecenia albo dzieła. Nierezydent osoba fizyczna: IFT-1R
     do końca lutego (art. 42 ust. 2 pkt 2 PIT). Nierezydent osoba prawna: IFT-2R do końca marca roku następnego
     (art. 26 ust. 3 pkt 2 i ust. 3a CIT). Każdy termin jest osobny, więc po terminie IFT-1R IFT-2R nadal jest w skrzynce.
-    Wypłaty bez wpisanej rezydencji to pytanie, nie zgadywanie. Rezydent Polski nie daje pozycji."""
-    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return ()
+    Wypłaty bez wpisanej rezydencji to pytanie, nie zgadywanie. Rezydent Polski nie daje pozycji. JDG ma w zestawieniu
+    tylko wypłaty z umów (dywidend i odsetek nie ma), więc pozycje z umów dostaje tak samo jak spółka."""
     rok = dzisiaj.year - 1
     koniec_lutego = date(dzisiaj.year, 2, calendar.monthrange(dzisiaj.year, 2)[1])
     termin_1r = najblizsze(

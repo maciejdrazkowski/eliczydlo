@@ -14954,9 +14954,9 @@ def _polecenie_place_rezydencja_ustaw(args: argparse.Namespace) -> int:
 def _polecenie_place_rezydencja_lista(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 
-    cfg, conn = _otworz_baze(args)
+    _, conn = _otworz_baze(args)
     try:
-        wiersze = uslugi_rezydencja.lista(cfg, conn)
+        wiersze = uslugi_rezydencja.lista(conn)
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
         return 1
