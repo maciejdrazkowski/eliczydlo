@@ -793,6 +793,37 @@ def test_pelny_bieg_zglasza_braki_rejestru_z_data_grudnia(rejestr_z_brakami: Non
     assert "rejestr reguł na 2027-12-15: braki zgłoszone 3" in raport.sprawdzone
 
 
+def test_main_z_zglos_tworzy_zgloszenia_z_etykieta_przepisy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Krok `czujka-przepisy.yml` woła `main --zglos`: każda zmiana trafia do `gh issue create --label przepisy`.
+    Bez `--zglos` `main` nie woła `gh`. Atrapa dostaje tylko wywołania `gh`; `openssl` z sprawdzania certyfikatu
+    idzie do prawdziwego programu."""
+    zrodla = zrodla_zlote()
+    sprawdz_oryginalny = sprawdz_przepisy.sprawdz
+    monkeypatch.setattr(
+        sprawdz_przepisy,
+        "sprawdz",
+        lambda _pobierz, od=None: sprawdz_oryginalny(zrodla, od=od, dzisiaj=DZIEN_BIEGU),
+    )
+    gh = FikcyjnyGh(otwarte=[])
+    uruchom_oryginalny = subprocess.run
+
+    def rozdziel(polecenie, *args, **kwargs):
+        if polecenie[0] == "gh":
+            return gh(*polecenie[1:])
+        return uruchom_oryginalny(polecenie, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", rozdziel)
+    assert sprawdz_przepisy.main(["--od", OD]) == 0
+    assert gh.wywolania == []
+    assert sprawdz_przepisy.main(["--od", OD, "--zglos"]) == 0
+    tworzenie = [w for w in gh.wywolania if w[:2] == ("issue", "create")]
+    oczekiwane = sorted(z.tytul for z in sprawdz_oryginalny(zrodla, od=OD, dzisiaj=DZIEN_BIEGU).zmiany)
+    assert len(oczekiwane) == 8
+    assert len(tworzenie) == 8
+    assert all(w[w.index("--label") + 1] == "przepisy" for w in tworzenie)
+    assert sorted(w[w.index("--title") + 1] for w in tworzenie) == oczekiwane
+
+
 # --- Frazy: próbki z 15.12.2026 są znane, pozycja spoza listy daje jedno zgłoszenie ---
 
 
