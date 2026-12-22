@@ -4434,8 +4434,8 @@ def _parsuj_pozycje_remanentu(wpisy: list[str]) -> list[kpir_model.PozycjaRemane
     3 — więc odpowiedzialność przeniosła się do dataclassu, wzorem
     `faktury.model.PozycjaFaktury.wartosc_netto`; CLI korzysta z tego
     samego skutku, mimo że sam import `decimal` tutaj byłby dozwolony)."""
-    from decimal import Decimal, InvalidOperation
-
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.kpir import model as kpir_model
 
     pozycje = []
@@ -4448,13 +4448,12 @@ def _parsuj_pozycje_remanentu(wpisy: list[str]) -> list[kpir_model.PozycjaRemane
                 "podaje się tylko w spisie z dnia zakończenia działalności (`dzialalnosc spis`)."
             )
         nazwa, ilosc_str, jm, cena_str = czesci
+        # Ten sam parser co okno i strona: „1.500” to odmowa (tysiące albo ułamek), a nie 1,5.
         try:
-            ilosc = Decimal(ilosc_str)
-            cena_jednostkowa = Decimal(cena_str)
-        except InvalidOperation:
-            raise ValueError(
-                f"--pozycja {wpis!r}: ILOSC i CENA_JEDNOSTKOWA muszą być liczbami."
-            )
+            ilosc = parsuj_kwote(ilosc_str)
+            cena_jednostkowa = parsuj_kwote(cena_str)
+        except NieprawidloweDaneError as blad:
+            raise ValueError(f"--pozycja {wpis!r}: {blad}") from blad
         pozycje.append(
             kpir_model.PozycjaRemanentu(
                 nazwa=nazwa,

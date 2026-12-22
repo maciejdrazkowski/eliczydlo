@@ -9545,7 +9545,7 @@ def zarejestruj_zalacznik_roczny_z_bajtow(
     rejestr dokumentów wskazuje plik na dysku. Adapter zapisuje bajty w
     `20_BIEZACE/{rok}/zalaczniki-roczne/` pod nazwą `{12 znaków SHA-256}-
     {nazwa}` (ta sama treść = ta sama ścieżka, inna treść nigdy nie
-    nadpisze cudzego pliku) i woła `zarejestruj_zalacznik_roczny`. Gdy
+    nadpisze cudzego pliku) i woła `uslugi.dokumenty.zarejestruj_plik`. Gdy
     rejestracja odmówi (duplikat), plik zapisany tym wywołaniem jest
     usuwany. Nazwa to sama nazwa pliku (bez katalogów), a rozszerzenie i
     początek zawartości muszą zgadzać się z `_SYGNATURY_ZALACZNIKOW_ROCZNYCH`."""
@@ -10413,8 +10413,8 @@ def wydruk_dokumentacji_polityki(
 def dzien_dokumentacji_polityki(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None = None
 ) -> str:
-    """Dzień (RRRR-MM-DD), na który ekran i strona drukują dokumentację polityki: koniec ostatniego
-    okresu obrotowego, jak `na_dzien` w `pobierz_sprawozdanie`. Pusty napis znaczy brak okresu, ten sam
+    """Dzień (RRRR-MM-DD), na który ekran i strona drukują dokumentację polityki: koniec wybranego okresu
+    obrotowego (bez wyboru ostatniego), jak `na_dzien` w `pobierz_sprawozdanie`. Pusty napis znaczy brak okresu, ten sam
     sentynel co w `DaneSprawozdania`.
 
     Sygnatura `(cfg, conn, *, kontekst)` jak u każdego odczytu, który wątek okna i zdalny wątek
@@ -12927,8 +12927,8 @@ def stan_ioss(
             linia_zgloszenia += f", pośrednik {zgloszenie.posrednik_numer_im}"
     if prog is None:
         linia_progu = (
-            f"Próg IOSS na {dzien.year}: brak kursu EBC z {dzien.year - 1}-10-01 (pierwszy dzień roboczy "
-            "października), wpisz go poleceniem `oss kurs-ebc`"
+            f"Próg IOSS na {dzien.year}: brak kursu EBC z {uslugi_oss.dzien_kursu_progu_ioss(dzien.year).isoformat()} "
+            f"(pierwszy dzień roboczy października {dzien.year - 1}), wpisz go poleceniem `oss kurs-ebc`"
         )
     else:
         linia_progu = f"Próg IOSS na {dzien.year}: {prog} zł (150 euro, kurs EBC z października {dzien.year - 1})"

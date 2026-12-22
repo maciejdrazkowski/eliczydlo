@@ -133,6 +133,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pozycje_wywozu_ue",
         # Lista otwartych wysyłek czyta kopię bazy; okno i strona pokazują ją przed przejęciem, powrotem albo ustaniem.
         "otwarte_call_off",
+        # Przejęcia i powroty z numerami do anulowania: okno pokazuje je przed anulowaniem zdarzenia call-off.
+        "zdarzenia_call_off",
         # Lista wyłączeń bez powrotu i ustania tylko czyta rejestr.
         "otwarte_wylaczenia",
         # Odczyty OSS: stan progu i wydruk VIU-DO czytają kopię bazy, bez zapisu.

@@ -658,6 +658,19 @@ def test_kpir_remanent_nie_przyjmuje_stawki_vat_w_pozycji():
     assert [(p.zbior, p.stawka_vat) for p in pozycje] == [("remanent", None)]
 
 
+def test_parsowanie_pozycji_remanentu_ma_ten_sam_parser_co_okno():
+    """CLI czyta ilość i cenę tak samo jak okno: „12,50” to 12,50, a „1.500” to odmowa (tysiące albo ułamek),
+    nie 1,5. Bez poprawki CLI przyjmował „1.500” jako 1,5 zł."""
+    from decimal import Decimal
+
+    from eliczydlo.__main__ import _parsuj_pozycje_remanentu
+
+    pozycje = _parsuj_pozycje_remanentu(["Towar:2:szt:12,50"])
+    assert (pozycje[0].ilosc, pozycje[0].cena_jednostkowa) == (Decimal("2"), Decimal("12.50"))
+    with pytest.raises(ValueError, match="można czytać na dwa sposoby"):
+        _parsuj_pozycje_remanentu(["Towar:1:szt:1.500"])
+
+
 def test_zbior_pozycji_spisu_odmawia_sprzecznej_stawki():
     """Składnik tylko remanentu nie ma VAT (stawka `-`), a składnik spisu VAT musi go mieć. Brak zbioru to odmowa."""
     pozycje = uslugi_zakonczenie.pozycje_spisu_z_wierszy(("Ziemia:2:szt:10:-:remanent",))
