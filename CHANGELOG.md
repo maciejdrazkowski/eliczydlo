@@ -19,6 +19,14 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Skrzynka: komunikat po otwarciu likwidacji mówi, czy okres przed otwarciem jest nadal otwarty (wtedy wskazuje przycisk „Zamknij okres…”), i podaje liczbę dekretów przeniesionych do okresu likwidacji, tak jak CLI.
 - Skrzynka: pytanie przed zapisem zdarzenia podmiotu mówi, jak wycofać datę (przyciski „Pokaż zapisane daty” i „Wycofaj wybraną datę”), zamiast twierdzić, że z okna się jej nie cofnie.
 - Skrzynka: po „Pokaż zapisane daty” napis nad tabelą dalej opisuje bieżącą skrzynkę, a nie zostaje na „Ładowanie…”.
+- Kartoteka płacowa: odmowa odczytu „Dane do zgłoszenia ZUS” wraca do okna i odblokowuje przycisk. Wcześniej okno zostawało zasłonięte do ponownego wejścia na ekran.
+- Kartoteka płacowa: „ZFŚS na wniosek” wymaga jawnego wyboru „tak” albo „nie”, a OK bez wyboru nic nie zapisuje. Odznaczone pole nie wyłącza już funduszu.
+- Kartoteka płacowa: po dodaniu, zamknięciu i usunięciu znacznika niepełnosprawności okno pokazuje numer wpisu i tabelę znaczników z numerami, a zapis ZFŚS mówi, jaki wybór poszedł do bazy.
+- Do zapłaty: zapłata nieustalona (zapłata z rachunku w innej walucie bez kursu) ma w oknie, na stronie i w CLI tekst „nie ustalono zapłaty”, a nie „brak numeru KSeF”, bo numer KSeF jest w bazie.
+- JPK_KR_PD: zmiana okresu albo podmiotu zdejmuje przycisk „Otwórz plik” i zaznaczenie korekty. Wcześniej plik i korekta przechodziły na inny okres.
+- Osoba odpowiedzialna w oknie i na stronie dziennika zapisuje się od początku okresu wybranego na liście, a nie od początku ostatniego okresu.
+- Lista płac: tabela pozycji ma numer pozycji, zaznaczenie jest pojedyncze, „Usuń pozycję…” działa tylko przy zaznaczonej pozycji, a potwierdzenie podaje osobę i brutto.
+- Obroty i salda: nieudany odczyt wybranego okresu czyści tabelę, panel szczegółów i etykietę po poprzednim okresie.
 - Zakup zagraniczny: opis okna nie zapowiada już stawki 23 %. Podatek należny i naliczony liczy się stawką wybraną w formularzu (23, 8 albo 5 %), także przy dostawie towaru z art. 17.
 - Dokończenie księgowania faktury KSeF bez oznaczeń GTU: sam przecinek w polu kodów to odmowa, a nie odpowiedź „bez GTU”. Okno zostaje otwarte, dopóki nie wpisano kodu albo nie zaznaczono „Faktura bez GTU”.
 - Plany faktur: po odrzuceniu planu okno pisze, który plan odrzucono, zamiast surowego zapisu obiektu.

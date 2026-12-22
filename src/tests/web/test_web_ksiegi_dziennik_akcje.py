@@ -7,8 +7,12 @@ które zakłada `zasiej_ksiegi`, żeby sprawdzić zapis od zera.
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import kontekst_testowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze, zasiej_ksiegi
 
@@ -56,6 +60,41 @@ def test_osoba_zapisuje_sie_od_poczatku_okresu_i_druga_odmawia(
     )
     assert "już jest wskazana od 2026-01-01" in powtorka.text
     assert wiersze(ustawienia, "SELECT nazwa FROM osoba_odpowiedzialna_ksiag") == [("Jan Próbny",)]
+
+
+@pokrywa_mutacje("ustal_osobe_odpowiedzialna")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_osoba_idzie_do_okresu_wybranego_na_stronie(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Dwa okresy, wybrany starszy (2026): osoba zapisuje się od 2026-01-01, a nie od początku ostatniego okresu
+    (2027). Formularz niesie id okresu z listy, tak jak okno."""
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    kontekst = kontekst_testowy(reason="drugi okres na stronie", nip=ustawienia.cfg.firma_nip)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa,
+        kontekst=kontekst,
+        nazwa="2027",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 12, 31),
+    )
+    baza_ksiegowa.execute("DELETE FROM osoba_odpowiedzialna_ksiag")
+    baza_ksiegowa.commit()
+    okres_2026 = next(o for o in uslugi_ksiegi.okresy(baza_ksiegowa) if o.data_od == date(2026, 1, 1))
+
+    odp = klient.post(
+        "/ksiegi/dziennik/osoba",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "nazwa": "Jan Próbny",
+            "okres_id": str(okres_2026.id),
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "Osoba odpowiedzialna za zapisy od 2026-01-01: Jan Próbny." in odp.text
+    assert wiersze(ustawienia, "SELECT nazwa, od FROM osoba_odpowiedzialna_ksiag") == [("Jan Próbny", "2026-01-01")]
 
 
 @pokrywa_mutacje("wydruk_dziennika")
