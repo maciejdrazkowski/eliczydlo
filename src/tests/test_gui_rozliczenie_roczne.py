@@ -582,7 +582,8 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
         assert _liczba_dokumentow(sciezka_bazy) == 1
         assert wywolania_danych == [ROK, ROK]
         assert ekran._tabela_zalacznikow.rowCount() == 1
-        assert ekran._tabela_zalacznikow.item(0, 0).text() == plik.name
+        # Rejestracja z okna zapisuje plik pod nazwą z prefiksem skrótu SHA-256 (`<12 znaków>-nazwa`).
+        assert ekran._tabela_zalacznikow.item(0, 0).text().endswith(f"-{plik.name}")
         assert ekran._tabela_zalacznikow.item(0, 1).text() == f"{ROK}-07-31"
         assert ekran._pusty_zalaczniki.text() == ""
     finally:
