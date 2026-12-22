@@ -39,6 +39,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.momenty import okres_miesieczny
@@ -47,6 +48,7 @@ from eliczydlo.rejestr_vat import towar_art17
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 from eliczydlo.uslugi import prawo_odliczenia
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi.kpir import opis_kosztu_zakupu, wymagaj_ksiege_podatkowej, wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -583,6 +585,7 @@ def _dodaj_towar_art17(
     zaplata_calosc: bool | None,
     proporcja_szacunkowa: str | None = None,
     adres_dostawcy: str | None = None,
+    samochod: kpir_srodki_trwale.SamochodZakupu | None = None,
 ) -> WynikZakupuZagranicznego:
     """Dostawa towaru z art. 17 ust. 1 pkt 5 jako faktura spoza KSeF: koszt w KPiR i wpisy po obu
     stronach rejestru w jednej transakcji, tak jak przy imporcie usług. Pola usługowe (zwolnienie
@@ -647,6 +650,10 @@ def _dodaj_towar_art17(
     _wymagaj_czynnego_vat(cfg, conn, zakup.data_obowiazku)
     wymagaj_przed_zakonczeniem(cfg, conn, zakup.data_wystawienia)
     okres = zakup.data_wystawienia.strftime("%Y-%m")
+    # Limit liczy się przed zapisem faktury, więc odmowa nie zostawia wiersza.
+    ograniczenie, rodzaj_limitu, wartosc_limitu = uslugi_kpir.limit_kosztu_zakupu_nowego(
+        leasing=None, samochod=samochod, podstawa_czesciowego=podstawa_czesciowego, miesiac=okres
+    )
 
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -658,6 +665,9 @@ def _dodaj_towar_art17(
                 kolumna_kosztu=kolumna_kosztu,
                 srodek_trwaly=srodek_trwaly,
                 vat_nieodliczony=zakup.vat_nieodliczony_pln,
+                ograniczenie_kosztu=ograniczenie,
+                samochod_rodzaj=rodzaj_limitu,
+                samochod_wartosc_ubezpieczenia=wartosc_limitu,
             )
             if ksiegowanie is None:
                 raise RuntimeError(
@@ -755,6 +765,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     zaplata_calosc: bool | None = None,
     adres_dostawcy: str | None = None,
     potwierdzam_art_28b: bool = False,
+    samochod: kpir_srodki_trwale.SamochodZakupu | None = None,
 ) -> WynikZakupuZagranicznego:
     """Dodaje fakturę zakupu spoza KSeF i księguje ją (KPiR + rejestr VAT).
 
@@ -821,6 +832,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
             zaplata_calosc=zaplata_calosc,
             proporcja_szacunkowa=proporcja_szacunkowa,
             adres_dostawcy=adres_dostawcy,
+            samochod=samochod,
         )
     netto = parsuj_kwote(kwota_netto)
     vat = _opcjonalna_kwota(kwota_vat) or Decimal("0")
@@ -863,6 +875,10 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     )
     wymagaj_przed_zakonczeniem(cfg, conn, zakup.data_wystawienia)
     okres = zakup.data_wystawienia.strftime("%Y-%m")
+    # Limit liczy się przed zapisem faktury, więc odmowa nie zostawia wiersza.
+    ograniczenie, rodzaj_limitu, wartosc_limitu = uslugi_kpir.limit_kosztu_zakupu_nowego(
+        leasing=None, samochod=samochod, podstawa_czesciowego=podstawa_czesciowego, miesiac=okres
+    )
 
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -874,6 +890,9 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
                 kolumna_kosztu=kolumna_kosztu,
                 srodek_trwaly=srodek_trwaly,
                 vat_nieodliczony=zakup.vat_nieodliczony_pln,
+                ograniczenie_kosztu=ograniczenie,
+                samochod_rodzaj=rodzaj_limitu,
+                samochod_wartosc_ubezpieczenia=wartosc_limitu,
             )
             if ksiegowanie is None:
                 raise RuntimeError(
