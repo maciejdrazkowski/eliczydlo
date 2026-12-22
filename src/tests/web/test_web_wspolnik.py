@@ -99,6 +99,21 @@ def test_tytul_skladek_na_stronie_odrzuca_wartosc_spoza_listy(klient, csrf_sesji
     assert baza_ksiegowa.execute("SELECT tytul_skladek FROM okres_wspolnika").fetchone()[0] is None
 
 
+@pokrywa_mutacje("ustaw_chorobowa_wspolnika")
+def test_chorobowa_na_stronie_zapisuje_odpowiedz_w_okresie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+
+    odp = _post(klient, csrf_sesji, "/podatki/wspolnik/chorobowa", token=TOKEN_2, chorobowa="tak")
+
+    assert odp.status_code == 200
+    assert "Zapisano odpowiedź o chorobową w okresie wspólnika" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT chorobowa FROM okres_wspolnika").fetchone()[0] == 1
+    assert baza_ksiegowa.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_chorobowa'"
+    ).fetchone()[0] == 1
+
+
 @pokrywa_mutacje("zamknij_okres_wspolnika")
 def test_wykreslenie_na_stronie_zamyka_okres_i_bez_jdg_odmawia(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _wlasciciel_z_jdg(baza_ksiegowa)

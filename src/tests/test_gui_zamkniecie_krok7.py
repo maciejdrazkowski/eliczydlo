@@ -43,7 +43,14 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi.rozliczenie import Artefakt, PodsumowanieZamkniecia, StanKroku
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow, potwierdz_stawke_cit_testowo
+from tests.conftest import (
+    NIP_TESTOWY,
+    kontekst_testowy,
+    oznacz_podmiot,
+    potwierdz_stawke_cit_testowo,
+    uzupelnij_braki_konfiguracji,
+    zasiej_zbieg_tytulow,
+)
 
 ROK = 2026
 OKRES = f"{ROK}-08"
@@ -238,7 +245,7 @@ def test_lista_kontrolna_ma_siedem_wierszy_z_uslugi(qtbot, watek_gotowy, pomost_
     assert "nie jest jeszcze zamknięty" in ekran._suma_kontrolna.text()
 
 def test_stan_9_pokazuje_myslniki_i_nie_wylacza_przycisku(
-    qtbot, watek_gotowy, pomost_zadan
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
     """Stan 9 na poziomie ekranu: rok bez zakodowanych stawek daje pas
     ostrzegawczy i kwoty „—", a przycisk zostaje AKTYWNY.
@@ -249,6 +256,8 @@ def test_stan_9_pokazuje_myslniki_i_nie_wylacza_przycisku(
     Zamknięcie miesiąca jest czynnością księgową, nie podatkową — brak
     stawek nie ma prawa go wstrzymać, a jednocześnie nie wolno go
     przemilczeć."""
+    # Miesiąc 2028-08 musi być zakończony, inaczej program odmawia zamknięcia ("jeszcze trwa").
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis", lambda: date(ROK_BEZ_STAWEK, 9, 1))
     cfg, watek, _ = watek_gotowy
     ekran = EkranZamkniecieKrok7(cfg, watek)
     qtbot.addWidget(ekran)
@@ -581,6 +590,9 @@ def spolka_gotowa(qtbot, tmp_path, pomost_zadan):
         data_rozpoczecia=date(2026, 1, 1),
         forma_prawna="sp_zoo",
     )
+    # Szablon zostawia pola do uzupełnienia (m.in. status VAT); okno odmawia ich odczytu, więc podmiot
+    # testowy ma być gotowy do pracy, jak w pozostałych testach okien.
+    uzupelnij_braki_konfiguracji(wynik.plik_config)
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
 
     conn = db.polacz(wynik.sciezka_bazy)

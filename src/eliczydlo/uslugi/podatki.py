@@ -269,6 +269,14 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
     rok = int(miesiac_docelowy[:4])
     modul = stawki.pobierz_modul_stawek(rok)
     miesiac_startowy = cfg.data_rozpoczecia.strftime("%Y-%m")
+    if miesiac_docelowy < miesiac_startowy:
+        # Narastające liczenie idzie od startu do miesiąca docelowego; przed startem zakres jest odwrócony,
+        # a działalność nie ma wtedy dochodu, więc odmowa domenowa, a nie wyjątek programu.
+        raise PodatkiError(
+            f"Miesiąc {miesiac_docelowy} jest przed rozpoczęciem działalności ({miesiac_startowy}), "
+            "więc nie ma dla niego wyliczenia.",
+            kod="podatki.przed_rozpoczeciem",
+        )
     wynik = deklaracja.wylicz_narastajaco(
         conn, miesiac_startowy, miesiac_docelowy, od_dzialalnosci=cfg.data_rozpoczecia
     )
@@ -2427,6 +2435,8 @@ def pobierz_historie_profili(
 
 @dataclass(frozen=True)
 class UlgaSkladkowa:
+    #: Numer wpisu w `ulga_skladkowa`: okno i strona usuwają ulgę po nim.
+    id: int
     rodzaj: str
     obowiazuje_od: date
     obowiazuje_do: date | None
@@ -2499,6 +2509,7 @@ def _widok_okresu_ubezpieczenia(
         biezacy=okres.obowiazuje(na_dzien),
         ulgi=tuple(
             UlgaSkladkowa(
+                id=u.id,
                 rodzaj=u.rodzaj,
                 obowiazuje_od=u.obowiazuje_od,
                 obowiazuje_do=u.obowiazuje_do,

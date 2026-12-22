@@ -161,6 +161,8 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/2026/1584": AktBazowy("ustawa o wsparciu przedsiębiorców sektorów energochłonnych (art. 24: art. 38ae ustawy o CIT)"),
     # Kwota zwolnienia z PCC w art. 9 pkt 6 (art. 3 tej ustawy) z reguły `pcc_ruchomosci_prog_zwolnienia`.
     "DU/2026/1354": AktBazowy("ustawa o zmianie ustawy o podatkach i opłatach lokalnych, ustawy o PIT oraz ustawy o PCC"),
+    # Zwrot nadpłaty składki z wniosku RZS-R (uchylenie art. 81 ust. 2n–2p; od 17.09.2027 zwrot z urzędu) z reguły `ZWROT_NADPLATY_SKLADKI_WNIOSEK_RZS_R`.
+    "DU/2026/1713": AktBazowy("ustawa o zmianie ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych oraz niektórych innych ustaw (uchylenie art. 81 ust. 2n–2p)"),
     # Termin CRBR (14 dni, art. 40) i brzmienie art. 60 ust. 1 pkt 1 ustawy o przeciwdziałaniu praniu pieniędzy z reguły `CRBR_TERMIN_DNI_ROBOCZYCH`.
     "DU/2022/2185": AktBazowy("ustawa o zmianie niektórych ustaw w celu uproszczenia procedur administracyjnych"),
     "DU/2025/1815": AktBazowy("rozporządzenie o korzystaniu z Krajowego Systemu e-Faktur"),

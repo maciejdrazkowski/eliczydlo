@@ -562,6 +562,7 @@ def test_zatrzymanie_przed_podmiana_obejmuje_uslugi_podmiotow_i_zdalne_slice(tmp
     filtra timerów, a stara lista (same timery) nie widzi żadnej usługi.
 
     MUTACJA-DOWOD: powrót do zapytania o `eliczydlo-*.timer` czerwieni ten test."""
+    # `systemctl stop UNIT...`: atrapa zapisuje same jednostki, bez czasownika `stop` z pierwszego argumentu.
     stop = tmp_path / "stop.txt"
     skrypt = (
         f"source {shlex.quote(str(DEPLOY / 'instaluj.sh'))}\n"
@@ -570,7 +571,7 @@ def test_zatrzymanie_przed_podmiana_obejmuje_uslugi_podmiotow_i_zdalne_slice(tmp
         "\t\t*--state=active*) printf '%s\\n' eliczydlo-web.service eliczydlo-ksef-pull-1122003017.service "
         "eliczydlo-backup-1122003017.service eliczydlo-zdalne.slice ;;\n"
         "\t\tlist-units*) ;;\n"
-        f"\t\tstop*) printf '%s\\n' \"$@\" >{shlex.quote(str(stop))} ;;\n"
+        f"\t\tstop*) shift; printf '%s\\n' \"$@\" >{shlex.quote(str(stop))} ;;\n"
         "\tesac\n"
         "}\n"
         "zatrzymaj_aktywne\n"

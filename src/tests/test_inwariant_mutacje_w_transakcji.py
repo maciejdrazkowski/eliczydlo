@@ -189,6 +189,7 @@ def test_zaksiegowanie_przychodu_nie_wymyka_sie_transakcji(cfg, conn, kontekst):
         opis="Usługa",
         kwota_netto=Decimal("1000.00"),
         nip_pracodawcow=[],
+        nr_dowodu="FV 1/TEST",
         kontekst=kontekst,
     )
 

@@ -541,7 +541,7 @@ _UZUPELNIENIA_KONFIGURACJI: dict[str, str] = {
     "email": "eliczydlo@example.test",
 }
 
-def uzupelnij_braki_konfiguracji(plik_config: Path) -> None:
+def uzupelnij_braki_konfiguracji(plik_config: Path, *, koniec_roku_obrotowego: str | None = None) -> None:
     """Wypelnia w `config.toml` pola, ktore procedura startu zostawia
     puste jako „DO UZUPELNIENIA".
 
@@ -561,6 +561,10 @@ def uzupelnij_braki_konfiguracji(plik_config: Path) -> None:
         **_UZUPELNIENIA_KONFIGURACJI,
         f"kwota_przychodu_{inicjacja._rok_skladania_biezacy() - 2}": "12345.67",
     }
+    if koniec_roku_obrotowego is not None:
+        # Okres otwarty przez test ma inną datę końca niż domyślna z szablonu; koniec pierwszego roku
+        # musi być tą samą datą, którą dostaje `ksiegi okres otworz --do`.
+        wypelnienia["koniec"] = koniec_roku_obrotowego
     for klucz, wartosc in wypelnienia.items():
         tekst = tekst.replace(f'{klucz} = ""', f'{klucz} = "{wartosc}"')
     plik_config.write_text(tekst, encoding="utf-8")
