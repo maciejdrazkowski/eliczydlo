@@ -1301,6 +1301,16 @@ def _zbierz(
     # grupa dokumentu bierze VAT z pozostałych swoich wierszy.
     wiersze_zakupu = tuple(w for w in wiersze_nabyc if w.vat_do_odliczenia_pln is not None)
     for n in rv_nabycie.zgrupuj_dokumenty(wiersze_zakupu, wedlug_srodka_trwalego=True):
+        srodek = n.srodek_trwaly
+        vat = n.vat_do_odliczenia_pln
+        # Wiersze wyżej mają VAT i znacznik (filtr i odmowa wyżej), a grupa tylko je sumuje. Brak wartości to
+        # odmowa, nie zero, bo JPK z dziurą w kwotach byłby cichym błędem.
+        if srodek is None or vat is None:
+            raise NieprawidloweDaneError(
+                f"Nabycie {n.dowod} ({n.rodzaj}) z okresu {okres} nie ma kompletu kwot i znacznika środka trwałego, "
+                f"więc JPK za {okres} nie powstaje. Popraw wiersz w rejestrze VAT.",
+                kod="rejestr_vat.nabycie_bez_kwot",
+            )
         zakup.append(
             WierszZakupu(
                 lp=len(zakup) + 1,
@@ -1312,11 +1322,11 @@ def _zbierz(
                 nr_ksef=None,
                 dokument_zakupu=None,
                 imp=n.rodzaj == "IMP",
-                srodek_trwaly=n.srodek_trwaly,
+                srodek_trwaly=srodek,
                 kwoty=(
-                    {"k_40": n.netto_pln, "k_41": n.vat_do_odliczenia_pln}
-                    if n.srodek_trwaly
-                    else {"k_42": n.netto_pln, "k_43": n.vat_do_odliczenia_pln}
+                    {"k_40": n.netto_pln, "k_41": vat}
+                    if srodek
+                    else {"k_42": n.netto_pln, "k_43": vat}
                 ),
                 kod_kraju_tin=n.kod_kraju_tin,
                 znacznik=znacznik_nabycia(n.rodzaj),
