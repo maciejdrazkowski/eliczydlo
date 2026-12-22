@@ -702,15 +702,53 @@ def test_offline24_niedoslana_po_terminie_daje_pozycje_z_data(cfg, conn):
     assert "art. 106nda" in pozycja.zdanie
     assert "ksef dosylka" in pozycja.naprawa
 
-    # Dzień graniczny sam w sobie jeszcze nie jest „po terminie":
-    # dosyłka w dniu terminu jest na czas, pozycja pojawia się dopiero
-    # gdy ten dzień mija.
+    # Dzień graniczny sam w sobie jeszcze nie jest „po terminie": dosyłka w dniu terminu jest na czas.
+    # Faktura wisi w Skrzynce z terminem (pozycja „w terminie”), a „po terminie” pojawia się dopiero po tym dniu.
     wynik_dnia_terminu = skrzynka.skrzynka_pracy(
         cfg, conn, dzisiaj=date(2026, 8, 25)
     )
     assert not any(
         i.startswith("ksef-dosylka-po-terminie:")
         for i in _identyfikatory(wynik_dnia_terminu)
+    )
+    assert sorted(
+        p.termin
+        for p in wynik_dnia_terminu.pozycje
+        if p.identyfikator.startswith("ksef-dosylka-w-terminie:")
+    ) == [date(2026, 8, 25), date(2026, 8, 31)]
+
+
+def test_offline24_przed_terminem_jest_w_skrzynce_z_terminem(cfg, conn):
+    """Faktura offline24 wystawiona w poniedziałek 24.08.2026 ma termin dosyłki we wtorek 25.08.2026
+    (art. 106nda ust. 2 ustawy o VAT). Od dnia wystawienia jest w Skrzynce z tym terminem, a tytuł
+    zmienia się na „po terminie” dopiero po 25.08.2026."""
+    faktura = _dodaj_fakture_offline(conn, numer="FV/2026/1", data_wystawienia="2026-08-24")
+
+    for dzien in (date(2026, 8, 24), date(2026, 8, 25)):
+        wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzien)
+        pozycje = [
+            p
+            for p in wynik.pozycje
+            if p.identyfikator == f"ksef-dosylka-w-terminie:{faktura}"
+        ]
+        assert len(pozycje) == 1, dzien
+        assert pozycje[0].kategoria == "Terminy"
+        assert pozycje[0].termin == date(2026, 8, 25)
+        assert "po terminie" not in pozycje[0].tytul
+        assert not any(
+            p.identyfikator == f"ksef-dosylka-po-terminie:{faktura}" for p in wynik.pozycje
+        )
+
+    wynik_po = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 8, 26))
+    po = [
+        p
+        for p in wynik_po.pozycje
+        if p.identyfikator == f"ksef-dosylka-po-terminie:{faktura}"
+    ]
+    assert len(po) == 1
+    assert po[0].tytul == "Dosyłka faktury FV/2026/1 do KSeF po terminie"
+    assert not any(
+        p.identyfikator == f"ksef-dosylka-w-terminie:{faktura}" for p in wynik_po.pozycje
     )
 
 
@@ -951,3 +989,20 @@ def test_jdg_zakonczona_nie_zalega_za_miesiace_po_zakonczeniu(
     tytuly = [p.tytul for p in skrzynka._pozycje_zaleglosci(zakonczona, conn, dzisiaj)]
     assert any("ZUS DRA" in tytul and "za 2027-06" in tytul for tytul in tytuly), tytuly
     assert not any("za 2027-07" in tytul for tytul in tytuly), tytuly
+
+
+def test_rozliczenie_roczne_w_skrzynce_pyta_o_rok_zakonczony(cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch):
+    """Braki rozliczenia rocznego dotyczą roku, który się skończył. Z 15.02.2027 to 2026 (PIT do 30.04.2027),
+    a nie 2027, którego remanent i grudzień są jeszcze przed nami. Z 29.08.2026 to 2025. Jawny rok
+    przeszły zostaje jak podano."""
+    wywolania: list[int] = []
+
+    def pozycje_roczne(_cfg, _conn, rok, _dzisiaj):
+        wywolania.append(rok)
+        return ()
+
+    monkeypatch.setattr(skrzynka, "_pozycje_roczne", pozycje_roczne)
+    skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 2, 15))
+    skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ)
+    skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 2, 15), rok=2025)
+    assert wywolania == [2026, 2025, 2025]

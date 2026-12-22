@@ -749,6 +749,25 @@ def ostrzezenie_dla_pulpitu(
     return None
 
 
+#: Nazwa konsolowego EXE w pakiecie Windows; to samo co domyślne `PAKIET_CLI` w
+#: `packaging/windows/eliczydlo.spec`.
+NAZWA_EXE_CLI = "eliczydlo.exe"
+
+
+def _program_zadania(python: Path | None) -> tuple[Path, str]:
+    """Interpreter zadania i to, co w `argumenty` stoi przed poleceniem CLI.
+
+    Zwykle interpreter to `sys.executable` (albo jawny `python`), a argumenty zaczynają się od
+    `-m eliczydlo`. Pod PyInstallerem `sys.executable` to sam program CLI (albo okno), więc
+    `-m eliczydlo` dałby argparse kod 2 i zadanie nigdy nie pobrałoby faktur ani nie zrobiło kopii.
+    Wtedy zadanie wskazuje konsolowy `eliczydlo.exe` obok: `eliczydlo-okno.exe` nie ma konsoli,
+    więc zadanie otworzyłoby okno zamiast wykonać polecenie. Jawny `python` idzie zawsze jako
+    interpreter."""
+    if python is None and getattr(sys, "frozen", False):
+        return Path(sys.executable).with_name(NAZWA_EXE_CLI), ""
+    return python or Path(sys.executable), "-m eliczydlo "
+
+
 def polecenie_rejestracji(
     cfg: Konfiguracja,
     *,
@@ -793,7 +812,8 @@ def polecenie_rejestracji(
     Przy `[harmonogram] system = "systemd"` zamiast PowerShella wychodzi
     wskazówka do `deploy/instaluj.sh` i polecenie włączenia timera
     (`_blok_systemd`); jednostek nie wypisujemy."""
-    argumenty = f'--config "{cfg.plik_config}" ksef pull --raport'
+    interpreter, prefiks = _program_zadania(python)
+    argumenty = f'{prefiks}--config "{cfg.plik_config}" ksef pull --raport'
     if srodowisko:
         argumenty += f" --srodowisko {srodowisko}"
 
@@ -812,28 +832,9 @@ def polecenie_rejestracji(
                 "Codzienne pobranie faktur zakupowych z KSeF "
                 f"({cfg.firma_nip})"
             ),
-            python=python,
+            interpreter=interpreter,
         )
     )
-
-
-#: Nazwa konsolowego EXE w pakiecie Windows; to samo co domyślne `PAKIET_CLI` w
-#: `packaging/windows/eliczydlo.spec`.
-NAZWA_EXE_CLI = "eliczydlo.exe"
-
-
-def _uruchomienie(python: Path | None) -> tuple[str, str]:
-    """Program zadania i prefiks argumentów przed `--config`: `(plik, prefiks)`.
-
-    Zwykła instalacja uruchamia `python -m eliczydlo`. Pakiet PyInstallera ma
-    `sys.executable` równe plikowi EXE, a `-m` tam nie istnieje: parser CLI go
-    nie zna, więc zadanie kończy się kodem 2 przy każdym biegu. Wtedy zadanie
-    wskazuje konsolowe CLI obok bieżącego EXE, nie okno (`eliczydlo-okno.exe`
-    nie ma konsoli i wyniku nie zapisze). Jawny `python` idzie zawsze jako
-    interpreter."""
-    if python is None and getattr(sys, "frozen", False):
-        return str(Path(sys.executable).with_name(NAZWA_EXE_CLI)), ""
-    return str(python or Path(sys.executable)), "-m eliczydlo "
 
 
 def _blok_powershell(
@@ -843,7 +844,7 @@ def _blok_powershell(
     argumenty: str,
     godzina: str,
     opis: str,
-    python: Path | None,
+    interpreter: Path,
 ) -> str:
     """Linijki PowerShella wspólne dla obu zadań.
 
@@ -862,10 +863,9 @@ def _blok_powershell(
     bieg: bez `-StartWhenAvailable` bieg z godziny, kiedy komputer był
     wyłączony, nie jest nadrabiany, a bez `-AllowStartIfOnBatteries` zadanie
     na baterii nie startuje wcale (laptop z kopią nocną)."""
-    interpreter, prefiks = _uruchomienie(python)
     return (
         f"$akcja = New-ScheduledTaskAction -Execute '{interpreter}' `\n"
-        f"    -Argument '{prefiks}{argumenty}' `\n"
+        f"    -Argument '{argumenty}' `\n"
         f"    -WorkingDirectory '{cfg.katalog_glowny}'\n"
         f"$wyzwalacz = New-ScheduledTaskTrigger -Daily -At {godzina}\n"
         "$ustawienia = New-ScheduledTaskSettingsSet -StartWhenAvailable "
@@ -917,7 +917,8 @@ def polecenie_rejestracji_backupu(
 
     Godzina domyślna 03:00, czyli dwie godziny przed `ksef pull` — kopia
     ma być sprzed pobrania nowych faktur, a nie w jego trakcie."""
-    argumenty = f'--config "{cfg.plik_config}" backup zrzut'
+    interpreter, prefiks = _program_zadania(python)
+    argumenty = f'{prefiks}--config "{cfg.plik_config}" backup zrzut'
     if wyslij:
         argumenty += " --wyslij"
     if system_harmonogramu(cfg) == SYSTEM_SYSTEMD:
@@ -928,5 +929,5 @@ def polecenie_rejestracji_backupu(
         argumenty=argumenty,
         godzina=godzina,
         opis=f"Nocna kopia zapasowa księgi ({cfg.firma_nip})",
-        python=python,
+        interpreter=interpreter,
     )

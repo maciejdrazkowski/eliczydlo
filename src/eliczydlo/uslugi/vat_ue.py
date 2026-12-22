@@ -74,8 +74,9 @@ def sprawdz_okres(okres: str) -> None:
 
 
 def informacja_wymagana(conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy za `okres` są WDT albo usługi art. 28b na rzecz podatnika UE."""
-    return bool(vat_dane.zbierz(conn, okres).pozycje)
+    """Czy za `okres` są WDT albo usługi art. 28b na rzecz podatnika UE, także wykluczone bez dowodu wywozu."""
+    jest = vat_dane.zbierz(conn, okres)
+    return bool(jest.pozycje or jest.wykluczone)
 
 
 def zlozona(conn: sqlite3.Connection, okres: str) -> bool:
@@ -101,6 +102,8 @@ def generuj(
         jest = vat_dane.zbierz(conn, okres)
         if rodzaj == "VAT-UE":
             _sprawdz_przed_vat_ue(conn, okres, jest)
+        else:
+            _sprawdz_wykluczone(okres, jest)
         kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
             cfg,
             conn,
@@ -283,11 +286,23 @@ def _sprawdz_przed_vat_ue(conn: sqlite3.Connection, okres: str, jest: vat_dane.S
             "VAT-UEK (`vat-ue generuj --rodzaj VAT-UEK`), nie drugą VAT-UE.",
             kod="vat_ue.juz_zlozona",
         )
+    _sprawdz_wykluczone(okres, jest)
     if not jest.pozycje:
         raise VatUeError(
             f"Za {okres} nie ma WDT ani usług art. 28b na rzecz podatnika UE: "
             "informacja VAT-UE nie powstaje.",
             kod="vat_ue.brak_transakcji",
+        )
+
+
+def _sprawdz_wykluczone(okres: str, jest: vat_dane.StanInformacji) -> None:
+    """Odmowa, gdy WDT wypadła z informacji bez dowodu wywozu: plik bez niej byłby zły, a komunikat nie może
+    mówić, że za okres nie ma transakcji, skoro jest. Lista podaje każdą dostawę z kwotą i powodem."""
+    if jest.wykluczone:
+        raise VatUeError(
+            f"Za {okres} informacja VAT-UE nie powstaje, dopóki te dostawy nie mają dowodu wywozu albo "
+            "nie są poprawione na krajowe:\n- " + "\n- ".join(jest.wykluczone),
+            kod="vat_ue.wdt_bez_dowodu",
         )
 
 

@@ -183,15 +183,21 @@ def koniec_pierwszego_miesiaca(okres_od: date) -> date:
     return date(okres_od.year, okres_od.month, calendar.monthrange(okres_od.year, okres_od.month)[1])
 
 
+def termin_zawiadomienia(okres_od: date) -> date:
+    """Ostatni dzień ZAW-RD: koniec pierwszego miesiąca roku podatkowego, a gdy przypada na sobotę, niedzielę
+    albo dzień ustawowo wolny od pracy, następny dzień roboczy (art. 12 § 5 Ordynacji podatkowej)."""
+    return terminarz_model.przesun_na_dzien_roboczy(koniec_pierwszego_miesiaca(okres_od))
+
+
 def sprawdz_termin_zawiadomienia(okres_od: date, data_zlozenia: date) -> None:
-    """ZAW-RD do końca pierwszego miesiąca pierwszego roku podatkowego w ryczałcie (art. 28j ust. 1 pkt 7)."""
-    termin = koniec_pierwszego_miesiaca(okres_od)
+    """ZAW-RD w terminie z art. 28j ust. 1 pkt 7 ustawy o CIT (termin z `termin_zawiadomienia`)."""
+    termin = termin_zawiadomienia(okres_od)
     if data_zlozenia > termin:
         raise PodatkiError(
             f"Zawiadomienie ZAW-RD z {data_zlozenia.isoformat()} jest po terminie: upływa "
             f"{termin.isoformat()} (koniec pierwszego miesiąca roku podatkowego od "
-            f"{okres_od.isoformat()}, art. 28j ust. 1 pkt 7 ustawy o CIT). Po terminie program nie "
-            "wybiera ryczałtu. Spółka pozostaje na zasadach ogólnych.",
+            f"{okres_od.isoformat()}, art. 28j ust. 1 pkt 7 ustawy o CIT, z przesunięciem z dnia wolnego, "
+            "art. 12 § 5 OP). Po terminie program nie wybiera ryczałtu. Spółka pozostaje na zasadach ogólnych.",
             kod="podatki.estonski_zaw_po_terminie",
         )
 

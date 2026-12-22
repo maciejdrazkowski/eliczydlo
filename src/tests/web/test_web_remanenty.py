@@ -263,3 +263,13 @@ def test_podglad_odmawia_wypelnionego_wiersza_bez_nazwy(klient, konto, zegar, us
     assert "Wiersz 2" in odp.text
     assert _zapisz(klient, csrf, zle).status_code == 400
     assert _remanenty(baza_ksiegowa) == []
+
+def test_strona_mowi_gdzie_wpisac_spis_ponad_limit_wierszy(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Strona przyjmuje do 50 pozycji spisu (większy spis to odmowa 400, patrz wyżej). Właściciel z 80 towarami
+    musi wiedzieć, że reszta idzie przez okno, które limitu nie ma (`gui/screens/remanenty.py`). Bez tego zdania
+    strona milczy, a zapisany remanent zaniża dochód."""
+    zaloguj(klient, zegar)
+    odp = klient.get(f"/remanenty?rok={ROK}")
+    assert odp.status_code == 200
+    assert "Strona przyjmuje do 50 pozycji spisu" in odp.text
+    assert "Okno nie ma limitu pozycji." in odp.text
