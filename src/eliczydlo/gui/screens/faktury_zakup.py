@@ -1305,6 +1305,11 @@ class EkranFakturyZakupu(QWidget):
         except NieprawidloweDaneError as e:
             QMessageBox.warning(self, "Nieprawidłowy limit leasingu", str(e))
             return
+        try:
+            samochod_rodzaj, samochod_wartosc = dialog.samochod_zakupu()
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, "Nieprawidłowy limit samochodu", str(e))
+            return
 
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -1325,6 +1330,9 @@ class EkranFakturyZakupu(QWidget):
             leasing_wartosc_samochodu=leasing_wartosc,
             leasing_kategoria=leasing_kategoria,
             leasing_czesc_objeta_limitem=leasing_czesc,
+            samochod_rodzaj=samochod_rodzaj,
+            samochod_wartosc_ubezpieczenia=samochod_wartosc,
+            przyczyna_korekty=dialog.przyczyna_korekty(),
         )
 
     def _ustaw_odliczenie_importu(self) -> None:

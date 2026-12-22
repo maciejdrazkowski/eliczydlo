@@ -16,6 +16,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 from eliczydlo.core import db
 from eliczydlo.core import dziennik
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.rejestr_vat import model as rv
@@ -26,6 +27,13 @@ from tests.test_uslugi_skrzynka import cfg  # noqa: F401 (fikstura konfiguracji 
 
 _NR_KSEF_A = "9999999999-20260905-ABCDEF123456-A1"
 _NR_KSEF_B = "9999999999-20260905-ABCDEF123456-B2"
+
+
+@pytest.fixture(autouse=True)
+def _bez_terminu_platnosci(monkeypatch):
+    # Zakupy w tych testach nie mają pliku XML, więc każdy niezapłacony dostałby pozycję `brak_xml` (art. 89b).
+    # Testy sprawdzają wyjaśnienia korekt rocznych: dokument bez terminu płatności nie daje korekty art. 89b.
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_zakupu_z_xml", lambda _conn, _id: None)
 
 
 @pytest.fixture

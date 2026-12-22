@@ -10,18 +10,21 @@ odtworzone dane celowo (błędna flaga załącznika 15), nie mockuje
 
 from __future__ import annotations
 
+import copy
 import sqlite3
 from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
+from lxml import etree
 
 from eliczydlo.core import db
 from eliczydlo.bledy import FakturyError
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.odtworz import (
+    WieleTerminowError,
     dane_z_fa3,
     odtworz_z_bazy,
     sprawdz_odtworzenie,
@@ -558,6 +561,24 @@ def test_termin_platnosci_z_xml_czyta_element_z_dokumentu(conn, tmp_path):
 
     with pytest.raises(ValueError, match="Nie ma faktury"):
         termin_platnosci_z_xml(conn, 99999)
+
+
+def test_termin_platnosci_z_xml_kilka_rat_to_odmowa_a_nie_pierwsza_rata(conn, tmp_path):
+    """Dokument z dwoma różnymi terminami (raty) nie daje pierwszego terminu. FA(3) nie podaje kwoty każdej
+    raty, więc odczyt zgłasza `WieleTerminowError`, a nie wybiera 24.09.2026 jako jedynego terminu."""
+    xml = etree.fromstring(
+        buduj_fa3(_dane_do_xml("FV/2026/13", date(2026, 9, 24)), data_wytworzenia=_WYTWORZENIE)
+    )
+    pierwsza_rata = next(el for el in xml.iter() if el.tag.endswith("}TerminPlatnosci"))
+    druga_rata = copy.deepcopy(pierwsza_rata)
+    next(el for el in druga_rata.iter() if el.tag.endswith("}Termin")).text = "2026-10-24"
+    pierwsza_rata.addnext(druga_rata)
+    sciezka = tmp_path / "FV_2026_13.xml"
+    sciezka.write_bytes(etree.tostring(xml, xml_declaration=True, encoding="UTF-8"))
+    id_raty = _wstaw_fakture(conn, "FV/2026/13", str(sciezka), 13)
+
+    with pytest.raises(WieleTerminowError, match="2 różnych terminów"):
+        termin_platnosci_z_xml(conn, id_raty)
 
 
 def test_round_trip_faktury_na_metodzie_kasowej():

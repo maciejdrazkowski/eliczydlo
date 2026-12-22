@@ -661,6 +661,11 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
                 if args.leasing_czesc_objeta_limitem
                 else None,
             ),
+            samochod=uslugi_kpir.samochod_zakupu_z_pol(
+                args.samochod,
+                parsuj_kwote(args.wartosc_samochodu_ubezpieczenia) if args.wartosc_samochodu_ubezpieczenia else None,
+            ),
+            przyczyna_korekty=args.przyczyna_korekty,
         )
     except NieprawidloweDaneError as e:
         print(f"BŁĄD (rejestr VAT): {e}")
@@ -2644,6 +2649,7 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 miesiac_oddania_tekst=args.miesiac_oddania or "",
                 nieruchomosc_tekst=args.nieruchomosc or "",
                 podstawa_pelnego_tekst=args.podstawa_pelnego or "",
+                data_vat26_tekst=args.data_vat26 or "",
                 kontekst=_kontekst(cfg, "korekty-vat zmiana-przeznaczenia"),
             )
             print(f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {args.od}.")
@@ -2654,6 +2660,16 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, "korekty-vat zmiana-przeznaczenia"),
             ):
                 print(f"  {zdanie}")
+        elif polecenie == "oddanie-popraw":
+            polecenia.popraw_oddanie_korekty_vat(
+                cfg,
+                conn,
+                faktura_zakupu_id=args.faktura_zakup,
+                rok_oddania_tekst=args.rok_oddania,
+                miesiac_oddania_tekst=args.miesiac_oddania or "",
+                kontekst=_kontekst(cfg, "korekty-vat oddanie-popraw"),
+            )
+            print(f"Oddanie korekty faktury zakupu #{args.faktura_zakup} wyrównane.")
         elif polecenie == "dane-srodka":
             polecenia.zapisz_dane_srodka_vat(
                 cfg,
@@ -2709,7 +2725,10 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 print("Podaj polecenie: lista albo uzupelnij.")
                 return 2
         else:
-            print("Podaj polecenie: pojazd, zmiana-przeznaczenia, dane-srodka, ulga-zle-dlugi, proporcja, zrodlo, vat26.")
+            print(
+                "Podaj polecenie: pojazd, zmiana-przeznaczenia, oddanie-popraw, dane-srodka, ulga-zle-dlugi, "
+                "proporcja, zrodlo, vat26."
+            )
             return 2
     except (KonfiguracjaError, NieprawidloweDaneError, VatJpkError, ArithmeticError) as e:
         print(f"ODMOWA: {e}")
@@ -18208,6 +18227,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "przepis to prawo z przepisu według dnia wpływu: czynny pełne, zwolniony brak"
         ),
     )
+    from eliczydlo.kpir.model import PRZYCZYNY_KOREKTY_ZAKUPU as przyczyny_korekty_zakupu
+
+    zakup_parser.add_argument(
+        "--przyczyna-korekty",
+        default=None,
+        choices=przyczyny_korekty_zakupu,
+        help=(
+            "tylko korekta zakupu z KSeF (KOR, KOR_ZAL, KOR_ROZ): blad_rachunkowy (błąd rachunkowy albo "
+            "oczywista omyłka, koszt wraca do miesiąca faktury pierwotnej; gdy ten miesiąc jest zamknięty, "
+            "wpis idzie w miesiącu otrzymania z zerem, a zmiana kosztu do poprawy w PIT) albo pozostale (koszt w miesiącu "
+            "otrzymania); bez wyboru odmowa, a przy zwykłej fakturze odmowa z powodem"
+        ),
+    )
     zakup_parser.add_argument(
         "--proporcja",
         default=None,
@@ -18238,7 +18270,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="ZL",
         help=(
             "opłata leasingu, najmu albo dzierżawy samochodu osobowego (art. 23 ust. 1 pkt 47a): "
-            "wartość samochodu w złotych; wymaga --leasing-kategoria i --leasing-czesc-objeta-limitem"
+            "wartość samochodu z VAT nieodliczonym w złotych (art. 23 ust. 5a); wymaga --leasing-kategoria i --leasing-czesc-objeta-limitem"
         ),
     )
     zakup_parser.add_argument(
@@ -18256,8 +18288,29 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="ZL",
         help=(
-            "część opłaty z tej faktury, do której odnosi się limit: przy leasingu spłata wartości "
+            "część opłaty z tej faktury z VAT nieodliczonym (art. 23 ust. 5a), do której odnosi się limit: przy leasingu spłata wartości "
             "samochodu z harmonogramu (ust. 5c), przy najmie i dzierżawie cała opłata bez składek na ubezpieczenie"
+        ),
+    )
+
+    zakup_parser.add_argument(
+        "--samochod",
+        choices=["ubezpieczenie", "uzywanie_mieszane", "poza_majatkiem"],
+        default=None,
+        help=(
+            "zakup samochodu osobowego z limitem kosztu: ubezpieczenie (składka, pkt 47; wymaga "
+            "--wartosc-samochodu-ubezpieczenia), uzywanie_mieszane (koszt używania w użytku także prywatnym, pkt 46a, "
+            "25 %% poza kosztem), poza_majatkiem (samochód spoza majątku firmy, koszty w 20 %%, pkt 46)"
+        ),
+    )
+    zakup_parser.add_argument(
+        "--wartosc-samochodu-ubezpieczenia",
+        default=None,
+        metavar="ZL",
+        help=(
+            "przy --samochod ubezpieczenie: wartość samochodu przyjęta dla celów ubezpieczenia w złotych; "
+            f"składka ponad proporcję do {rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_UBEZPIECZENIE, date.today())} zł "
+            "nie idzie do kosztu (pkt 47)"
         ),
     )
 
@@ -19874,10 +19927,32 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="MM",
         help="miesiąc oddania do użytkowania (1-12); potrzebny przy wartości do 15 000 zł, gdy środka nie ma w ewidencji",
     )
+    kv_zmiana.add_argument(
+        "--data-vat26",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help=(
+            "przy --podstawa-pelnego ewidencja, wymagane: dzień złożenia aktualizacji VAT-26 (art. 86a ust. 14); "
+            "po końcu miesiąca zmiany skutek przesuwa się na miesiąc złożenia (ust. 13)"
+        ),
+    )
     kv_ulga = korekty_vat_sub.add_parser(
         "ulga-zle-dlugi", help="zastosuj ulgę na złe długi do faktury sprzedaży (art. 89a)"
     )
     kv_ulga.add_argument("--faktura-sprzedaz", type=int, required=True)
+    kv_oddanie = korekty_vat_sub.add_parser(
+        "oddanie-popraw",
+        help="wyrównaj oddanie środka zapisane przy zmianie przeznaczenia do ewidencji (art. 91 ust. 2 i 7a)",
+    )
+    kv_oddanie.add_argument("--faktura-zakup", type=int, required=True)
+    kv_oddanie.add_argument(
+        "--rok-oddania", required=True, metavar="RRRR",
+        help="rok oddania do użytkowania; gdy środek jest w ewidencji, musi zgadzać się z jej datą przyjęcia",
+    )
+    kv_oddanie.add_argument(
+        "--miesiac-oddania", default=None, metavar="MM",
+        help="miesiąc oddania (1-12); przy ewidencji też musi się zgadzać",
+    )
     kv_proporcja = korekty_vat_sub.add_parser(
         "proporcja", help="proporcja art. 90 z obrotu roku poprzedniego (ust. 4, 8 i 10)"
     )
@@ -26450,6 +26525,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             # Brak podpolecenia: funkcja podaje, co wybrać, i kończy kodem 2.
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "dane-srodka":
+            return _polecenie_korekty_vat(args)
+        if args.korekty_vat_polecenie == "oddanie-popraw":
             return _polecenie_korekty_vat(args)
 
     if args.polecenie == "vat-spolki":

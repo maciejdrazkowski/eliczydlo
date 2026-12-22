@@ -2569,6 +2569,11 @@ def zaksieguj_fakture_zakupu(
     leasing_wartosc_samochodu: Decimal | None = None,
     leasing_kategoria: str | None = None,
     leasing_czesc_objeta_limitem: Decimal | None = None,
+    # Limit z art. 23 ust. 1 pkt 46, 46a i 47: rodzaj zakupu samochodu i, przy składce, wartość samochodu do ubezpieczenia.
+    samochod_rodzaj: str | None = None,
+    samochod_wartosc_ubezpieczenia: Decimal | None = None,
+    # Korekta zakupu z KSeF: `blad_rachunkowy` albo `pozostale` (`kpir.model.PRZYCZYNY_KOREKTY_ZAKUPU`).
+    przyczyna_korekty: str | None = None,
 ) -> WynikZaksiegowaniaZakupu:
     return uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg,
@@ -2584,6 +2589,8 @@ def zaksieguj_fakture_zakupu(
         leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
             leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem
         ),
+        samochod=uslugi_kpir.samochod_zakupu_z_pol(samochod_rodzaj, samochod_wartosc_ubezpieczenia),
+        przyczyna_korekty=przyczyna_korekty,
     )
 
 
@@ -5140,6 +5147,7 @@ def zmiana_przeznaczenia_vat(
     miesiac_oddania_tekst: str,
     nieruchomosc_tekst: str,
     podstawa_pelnego_tekst: str = "",
+    data_vat26_tekst: str = "",
     kontekst: Kontekst,
 ) -> int:
     """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b). Zwraca id wpisu zmiany.
@@ -5148,7 +5156,8 @@ def zmiana_przeznaczenia_vat(
     potrzebny jest przy wartości do 15 000 zł, a nieruchomość (`tak` albo `nie`) przy wyższej.
     Okno i strona podają napisy z formularza, a CLI `korekty-vat zmiana-przeznaczenia` te same
     napisy; każdy z nich woła tę funkcję. Podstawa pełnego odliczenia z pojazdu (`ewidencja`, `konstrukcja`,
-    `przewoz10`, `odprzedaz`) jest wymagana przy `pelne` dla pojazdu i nie dotyczy innych zmian."""
+    `przewoz10`, `odprzedaz`) jest wymagana przy `pelne` dla pojazdu i nie dotyczy innych zmian. Przy `ewidencja`
+    wymagana jest też data złożenia aktualizacji VAT-26 (`data_vat26_tekst`, RRRR-MM-DD), od której zależy skutek zmiany."""
     miesiac_oddania = _miesiac_oddania_z_tekstu(miesiac_oddania_tekst)
     try:
         data_zmiany = date.fromisoformat(data_zmiany_tekst.strip())
@@ -5160,6 +5169,15 @@ def zmiana_przeznaczenia_vat(
     proporcja = parsuj_proporcje_procent(proporcja_tekst) if proporcja_tekst.strip() else None
     rok_oddania = _rok_oddania_z_tekstu(rok_oddania_tekst)
     nieruchomosc = _nieruchomosc_z_tekstu(nieruchomosc_tekst)
+    data_vat26: date | None = None
+    if data_vat26_tekst.strip():
+        try:
+            data_vat26 = date.fromisoformat(data_vat26_tekst.strip())
+        except ValueError as blad:
+            raise NieprawidloweDaneError(
+                f"Data złożenia VAT-26 musi mieć postać RRRR-MM-DD, jest {data_vat26_tekst!r}.",
+                kod="korekty.data_vat26_zla",
+            ) from blad
     return uslugi_korekty_vat.zmiana_przeznaczenia(
         conn,
         faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
@@ -5170,6 +5188,33 @@ def zmiana_przeznaczenia_vat(
         miesiac_oddania=miesiac_oddania,
         nieruchomosc=nieruchomosc,
         podstawa_pelnego=podstawa_pelnego_tekst.strip() or None,
+        data_zlozenia_vat26=data_vat26,
+        kontekst=kontekst,
+    )
+
+
+def popraw_oddanie_korekty_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int | str,
+    rok_oddania_tekst: str,
+    miesiac_oddania_tekst: str,
+    kontekst: Kontekst,
+) -> None:
+    """Poprawia oddanie środka zapisane przy zmianie przeznaczenia, żeby zgadzało się z ewidencją (art. 91 ust. 2).
+    Ta sama usługa co CLI `korekty-vat oddanie-popraw`, okno i strona. Rok i miesiąc to napisy z formularza."""
+    rok = _rok_oddania_z_tekstu(rok_oddania_tekst)
+    if rok is None:
+        raise NieprawidloweDaneError(
+            "Podaj rok oddania do użytkowania, z którym ma zgadzać się korekta.", kod="korekty.brak_roku_oddania"
+        )
+    miesiac = _miesiac_oddania_z_tekstu(miesiac_oddania_tekst)
+    uslugi_korekty_vat.popraw_oddanie_korekty(
+        conn,
+        faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
+        rok_oddania=rok,
+        miesiac_oddania=miesiac,
         kontekst=kontekst,
     )
 
