@@ -649,11 +649,13 @@ def roczne_kpir(
         ),
     ]
     if po_zakonczeniu is not None:
-        # Po zakończeniu działalności spis z natury jest na dzień zakończenia, a jego wycenę
-        # podaje program z tej daty, więc terminy 31.12 znikają. Roczne zeznanie i rozliczenie
-        # ZUS za rok (rok składkowy) zostają tylko dla lat nie późniejszych niż rok zakończenia.
+        # Roczne zeznanie i rozliczenie ZUS za rok (rok składkowy) zostają tylko dla lat nie późniejszych
+        # niż rok zakończenia.
         przesuwane = [(d, o) for d, o in przesuwane if d.year - 1 <= po_zakonczeniu.year]
-        nieprzesuwane = []
+        # Spis z 31.12 i jego wycena obowiązują nadal, gdy 31.12 wypada przed zakończeniem. Spis z dnia
+        # zakończenia i jego wycenę podaje program z tej daty poza tą funkcją, więc tu ich nie ma.
+        podstawy = (date(rok_spisu, 12, 31), date(rok_wyceny - 1, 12, 31))
+        nieprzesuwane = [pozycja for pozycja, podstawa in zip(nieprzesuwane, podstawy) if podstawa < po_zakonczeniu]
     return przesuwane, nieprzesuwane
 
 
