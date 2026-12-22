@@ -324,3 +324,42 @@ def test_sciezka_wzgledna_na_sciezce_linuksowej():
 def test_sciezka_wzgledna_spoza_korzenia_zostaje_bez_zmian():
     cfg = _cfg(Path(SERWER))
     assert _sciezka_wzgledna(cfg, "/opt/inne/a.xml") == "/opt/inne/a.xml"
+
+
+def test_zagniezdzone_korzenie_przepisuja_wiersze_pod_zrodlem(tmp_path):
+    """`--na` jest nadkatalogiem `--z`. Wiersze pod `z` muszą się przepisać, a nie wpaść do
+    `juz_pod_celem`. Ręcznie, 4 wiersze: pod `app`/20_BIEZACE (pod_biezacymi), pod `app`/dane
+    (pod_repo), pod `na`/20_BIEZACE (już przepisany, juz_pod_celem) i `/opt/obcy` (poza_repo).
+    Zmienione wiersze: 2."""
+    conn = db.polacz(tmp_path / "k.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    z, na = "/var/lib/eliczydlo/app", "/var/lib/eliczydlo"
+    for sciezka in (
+        f"{z}/20_BIEZACE/2026/a.xml",
+        f"{z}/dane/eksport/x.csv",
+        f"{na}/20_BIEZACE/2026/b.xml",
+        "/opt/obcy/c.pdf",
+    ):
+        conn.execute(
+            "INSERT INTO dokument (rodzaj, sciezka, zrodlo) VALUES ('inny', ?, 'recznie')",
+            (sciezka,),
+        )
+    conn.commit()
+    try:
+        proba = przeniesienie.przepisz_sciezki(_cfg(tmp_path), conn, z, na, kontekst=kontekst_testowy())
+        assert (proba.pod_biezacymi, proba.pod_repo, proba.poza_repo, proba.juz_pod_celem) == (1, 1, 1, 1)
+        assert proba.zmienione_wiersze == 2
+
+        wykonanie = przeniesienie.przepisz_sciezki(
+            _cfg(tmp_path), conn, z, na, kontekst=kontekst_testowy(), proba=False
+        )
+        assert wykonanie.zmienione_wiersze == 2
+        assert [w[0] for w in conn.execute("SELECT sciezka FROM dokument ORDER BY id")] == [
+            f"{na}/20_BIEZACE/2026/a.xml",
+            f"{na}/dane/eksport/x.csv",
+            f"{na}/20_BIEZACE/2026/b.xml",
+            "/opt/obcy/c.pdf",
+        ]
+    finally:
+        conn.close()

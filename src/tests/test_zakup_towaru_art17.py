@@ -14,6 +14,7 @@ from decimal import Decimal
 import pytest
 from lxml import etree
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.__main__ import main
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
@@ -94,6 +95,7 @@ def _rzad(conn, sql: str) -> list[tuple]:
 
 
 def _jpk(conn, cfg, okres):
+    _zapisz_nadwyzke_otwarcia_testu(conn, okres, Decimal("0"))
     return v7m.generuj(conn, cfg, okres, data_wytworzenia=datetime(2026, 12, 20, 8, 0, 0))
 
 
@@ -181,13 +183,25 @@ def test_import_uslug_bez_zaplaty_to_odmowa_bez_zapisu(cfg, conn):
     assert conn.execute("SELECT count(*) FROM faktura_zakupu").fetchone()[0] == 0
 
 
-def test_zaplata_przed_dostawa_przesuwa_okres_vat(cfg, conn):
-    """Zapłata 30.09 przed dostawą 5.10: obowiązek powstaje z zapłatą (art. 19a ust. 8), więc
-    VAT trafia do JPK za wrzesień, a nie za październik."""
-    wynik = _dodaj(cfg, conn, data_zaplaty="2026-09-30")
+def test_zaplata_przed_dostawa_to_odmowa_bez_zapisu(cfg, conn):
+    """Zapłata 30.09 przed dostawą 5.10. Obowiązek przy zapłacie dotyczy tylko otrzymanej kwoty (art. 19a ust. 8),
+    a program kwoty zaliczki nie zna. Dawniej cała dostawa 10 000 zł × 23 % = 2 300 zł szła za wrzesień. Teraz
+    odmowa i zero wierszy."""
+    with pytest.raises(NieprawidloweDaneError, match="jest przed dostawą"):
+        _dodaj(cfg, conn, data_zaplaty="2026-09-30")
 
-    assert wynik.okres_vat == "2026-09"
-    assert _rzad(conn, "SELECT okres FROM rejestr_vat_dostawa_art17") == [("2026-09",)]
+    assert conn.execute("SELECT count(*) FROM faktura_zakupu").fetchone()[0] == 0
+    assert conn.execute("SELECT count(*) FROM rejestr_vat_dostawa_art17").fetchone()[0] == 0
+    assert conn.execute("SELECT count(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+def test_zaplata_w_dniu_dostawy_nie_przesuwa_okresu_vat(cfg, conn):
+    """Zapłata równa dniu dostawy (5.10) nie jest przed dostawą: obowiązek zostaje w dniu dostawy, 10 000 × 23 % =
+    2 300 zł idzie do JPK za październik."""
+    wynik = _dodaj(cfg, conn, data_zaplaty="2026-10-05")
+
+    assert wynik.okres_vat == "2026-10"
+    assert _rzad(conn, "SELECT okres FROM rejestr_vat_dostawa_art17") == [("2026-10",)]
 
 
 @pytest.mark.parametrize(

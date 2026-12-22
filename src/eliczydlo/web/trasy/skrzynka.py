@@ -652,16 +652,23 @@ def likwidacja_ogloszenie(
     request: Request,
     token_operacji: str = Form(""),
     data: str = Form(""),
+    potwierdzenie: str = Form(""),
 ) -> Response:
     """Wpisuje datę ogłoszenia o otwarciu likwidacji: TA SAMA usługa co okno i CLI
-    (`klienci.polecenia.wpisz_ogloszenie_likwidacji`). Zły napis daty to 400, odmowa przepisu
-    (brak otwarcia, druga data, data przed otwarciem, z przyszłości) to 409 bez zapisu.
+    (`klienci.polecenia.wpisz_ogloszenie_likwidacji`). Zły napis daty to 400, brak potwierdzenia
+    (pole wyboru na formularzu) to 400 bez zapisu, odmowa przepisu (brak otwarcia, druga data, data
+    przed otwarciem, z przyszłości) to 409 bez zapisu.
     Token jednorazowy: powtórka tego samego POST nie zapisuje drugi raz."""
     operacje.sprawdz_token(token_operacji)
     try:
         date.fromisoformat(data)
     except ValueError as blad:
         raise HTTPException(status_code=400, detail="Data musi mieć postać RRRR-MM-DD.") from blad
+    if potwierdzenie != "tak":
+        raise HTTPException(
+            status_code=400,
+            detail="Potwierdź datę ogłoszenia polem wyboru. Bez potwierdzenia nic nie zapisano.",
+        )
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:

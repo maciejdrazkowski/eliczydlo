@@ -16,7 +16,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import bank as uslugi_bank
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 CSV_DOMYSLNY = (
     "Data operacji;Data księgowania;Opis operacji;Kwota;Saldo po operacji;"
@@ -293,6 +293,7 @@ def test_wyciag_z_profilem_z_konfiguracji_importuje_sie_przez_usluge(tmp_path):
     # importuje oba wiersze, więc klient (CLI, okno, strona) dostaje profil z configu.
     conn = db.polacz(tmp_path / "test.db")
     db.migruj(conn)
+    oznacz_podmiot(conn)  # import odmawia bazie bez zapisanego właściciela (jak w programie po pierwszym otwarciu)
     cfg = Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
