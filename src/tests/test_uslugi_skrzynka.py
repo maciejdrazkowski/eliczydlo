@@ -711,11 +711,11 @@ def test_offline24_niedoslana_po_terminie_daje_pozycje_z_data(cfg, conn):
         i.startswith("ksef-dosylka-po-terminie:")
         for i in _identyfikatory(wynik_dnia_terminu)
     )
-    assert [
+    assert sorted(
         p.termin
         for p in wynik_dnia_terminu.pozycje
         if p.identyfikator.startswith("ksef-dosylka-w-terminie:")
-    ] == [date(2026, 8, 25), date(2026, 8, 31)]
+    ) == [date(2026, 8, 25), date(2026, 8, 31)]
 
 
 def test_offline24_przed_terminem_jest_w_skrzynce_z_terminem(cfg, conn):

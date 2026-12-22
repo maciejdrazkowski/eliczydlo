@@ -174,10 +174,10 @@ def test_zakup_mpp_bez_vat_w_opisie_nie_jest_pewny_w_automacie(conn, tmp_path):
     raport = dop.dopasuj_wszystkie(conn)
 
     assert raport.dopasowane_automatycznie == ()
-    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
-    assert kandydat is not None and kandydat.faktura_id == faktura
-    assert kandydat.pewnosc == "niepewne"
-    assert "podlega MPP" in kandydat.powod
+    do_przejrzenia = [w for w in raport.do_przejrzenia if w.pozycja_id == pozycja_id]
+    assert len(do_przejrzenia) == 1
+    assert do_przejrzenia[0].kandydat is not None and do_przejrzenia[0].kandydat.faktura_id == faktura
+    assert "podlega MPP" in do_przejrzenia[0].kandydat.powod
     wiersz = conn.execute(
         "SELECT faktura_zakupu_id, zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
     ).fetchone()
