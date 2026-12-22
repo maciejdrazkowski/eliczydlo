@@ -94,7 +94,7 @@ from eliczydlo.web.formularz_faktury import (
     FormularzFaktury,
     formularz_faktury,
 )
-from eliczydlo.web.formaty import ODMOWY_DOMENOWE, kwota, opis_odmowy, tekst
+from eliczydlo.web.formaty import ODMOWY_DOMENOWE, kwota, opis_odmowy, tekst, waluta_do_napisu
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.strony import SZABLONY
@@ -895,14 +895,14 @@ def uruchom_cykliczne(
 
 
 def _wiersz_startowy() -> dict[str, str]:
-    """Wartości startowe wiersza jak w oknie: ilość 1, j.m. „szt”, stawka „zw”;
-    nazwa i cena puste (wiersz z tych wartości jest „nietknięty”)."""
+    """Wartości startowe wiersza jak w oknie: ilość 1, j.m. „szt”. Stawki VAT nie ma wartości startowej:
+    program nie zgaduje stawki, która trafia do KSeF. Nazwa, cena i stawka puste to wiersz „nietknięty”."""
     return {
         "nazwa": "",
         "ilosc": "1",
         "jm": "szt",
         "cena_netto": "",
-        "stawka_vat": "zw",
+        "stawka_vat": "",
         "zalacznik_15": "nie",
         "oss_rodzaj": "",
         "oss_stawka_panstwa": "",
@@ -1199,15 +1199,17 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
                 blad=komunikat,
             )
             return strona_ekranu(request, kon, "faktury/kreator.html", kontekst, status=400)
+        waluta = waluta_do_napisu(f.pola.get("waluta", ""))
         widok = {
             "per_stawka": [
-                {"stawka": stawka, "netto": kwota(n), "vat": kwota(v), "brutto": kwota(b)}
+                {"stawka": stawka, "netto": kwota(n, waluta), "vat": kwota(v, waluta), "brutto": kwota(b, waluta)}
                 for stawka, n, v, b in podsumowanie.per_stawka
             ],
-            "netto": kwota(podsumowanie.netto),
-            "vat": kwota(podsumowanie.vat),
-            "vat_panstwa": kwota(podsumowanie.vat_panstwa) if podsumowanie.vat_panstwa else "",
-            "brutto": kwota(podsumowanie.brutto),
+            "netto": kwota(podsumowanie.netto, waluta),
+            "vat": kwota(podsumowanie.vat, waluta),
+            "vat_panstwa": kwota(podsumowanie.vat_panstwa, waluta) if podsumowanie.vat_panstwa else "",
+            "brutto": kwota(podsumowanie.brutto, waluta),
+            "status_vat": ETYKIETY_TRYBOW.get(f.pola.get("tryb_vat", ""), ""),
             "p18a": podsumowanie.mpp_obowiazkowy_opis,
             "ostrzezenie_9a": podsumowanie.ostrzezenie_9a or "",
             "tp": "tak" if f.tp else "nie",

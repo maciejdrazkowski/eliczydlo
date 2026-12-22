@@ -60,11 +60,13 @@ class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
         parent: QWidget | None = None,
         rodzaj: str = "faktury",
         waluta: str = "PLN",
+        tryb_vat: str = "",
     ) -> None:
         podatek_panstwa = None if isinstance(sumy, PodgladZaliczki) else sumy.vat_panstwa
         skutki = (
             f"Kontrahent: {nabywca_nazwa} (NIP {nabywca_nip})\n"
-            f"Kwota brutto: {formatuj_kwote(sumy.brutto)} {'zł' if waluta == 'PLN' else waluta}\n"
+            + (f"Status VAT sprzedawcy: {tryb_vat}\n" if tryb_vat else "")
+            + f"Kwota brutto: {formatuj_kwote(sumy.brutto)} {'zł' if waluta == 'PLN' else waluta}\n"
             + (f"W tym podatek państwa konsumenta: {formatuj_kwote(podatek_panstwa)}\n" if podatek_panstwa else "")
             + f"P_18A: {sumy.mpp_obowiazkowy_opis}\n"
             f"Środowisko: {srodowisko.upper()}\n"

@@ -248,8 +248,8 @@ def _zalacznik_15(wartosc: bool | str | None, *, pozycja: int) -> bool:
 
 def _wiersz_pusty(wiersz: WierszPozycji) -> bool:
     """Wiersz formularza, którego nikt nie ruszył: bez nazwy i bez ceny
-    (puste albo zero). Ilość, jednostka i stawka mają wartości startowe,
-    więc o pustości nie rozstrzygają. Oznaczenie OSS też nie: wiersz z rodzajem
+    (puste albo zero). Ilość i jednostka mają wartości startowe, stawki VAT
+    nie ma (program jej nie zgaduje), więc o pustości nie rozstrzygają. Oznaczenie OSS też nie: wiersz z rodzajem
     sprzedaży bez nazwy i ceny to odmowa, a nie pominięcie."""
     if wiersz.nazwa.strip():
         return False
