@@ -432,7 +432,7 @@ def zapytaj_ksef(request: Request, proba_id: int, token_operacji: str = Form("")
 
 
 @router.post("/faktury-sprzedaz/kurs-nbp")
-def pobierz_kurs_nbp(
+async def pobierz_kurs_nbp(
     request: Request,
     token_kurs_nbp: str = Form(""),
     rodzaj: str = Form(""),
@@ -440,7 +440,7 @@ def pobierz_kurs_nbp(
     data_wystawienia: str = Form(""),
     data_sprzedazy: str = Form(""),
     usluga_budowlana: str = Form("nie"),
-    poz_stawka_vat: list[str] = Form([]),
+    poz_id: list[str] = Form([]),
 ) -> Response:
     """Kurs NBP do kursu VAT albo KPiR: ZLECENIE workerowi (strona nie ma sieci).
     Dzień szukania wyznacza domena, tak samo jak w oknie: `dzien_powstania_kursu_vat`
@@ -471,6 +471,10 @@ def pobierz_kurs_nbp(
         return fragment_zadania(
             request, None, blad="Pole „usługa budowlana” ma wartość tak albo nie.", status=400
         )
+    # Przełączniki stawek są per wiersz (`stawka_<id>`, wiersz niesie `poz_id`), tak jak w zależności
+    # formularza. Listy `poz_stawka_vat` formularz kreatora nie wysyła, więc czytanie jej dawało zawsze brak WDT.
+    pola = await request.form()
+    poz_stawka_vat = [str(pola.get(f"stawka_{i}", "")) for i in poz_id]
     if rodzaj == "vat":
         dzien = dzien_powstania_kursu_vat(
             sprzedaz,
