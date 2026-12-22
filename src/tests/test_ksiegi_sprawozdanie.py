@@ -258,17 +258,18 @@ def test_konto_spoza_mapowania_jest_odmowa_a_nie_zerem(spolka, tmp_path: Path) -
     assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
     assert "015" in str(blad.value)
 
-    # Konto wskazane jako „tak jak 010” idzie do rzeczowych aktywów trwałych (A.II) z całą kwotą 10 zł.
-    uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=kontekst, numer="015", jak="010")
+    # Konto wskazane jako „tak jak 020” idzie do wartości niematerialnych (A.I) z całą kwotą 10 zł. Konta 010,
+    # 070 i 080 nie wchodzą w tę drogę: mają wiersz „w tym”, więc przypisanie odmawia (patrz `_KONTA_Z_WTYM`).
+    uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=kontekst, numer="015", jak="020")
     spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_id)
-    assert _pozycja(spr.aktywa, "A.II") == Decimal("10.00")
+    assert _pozycja(spr.aktywa, "A.I") == Decimal("10.00")
     assert spr.zgadza_sie
 
 
 @pytest.mark.parametrize(
     "numer, rodzaj, jak, fragment",
     [
-        ("410", "wynikowe", "200", "tego samego rodzaju"),
+        ("410", "wynikowe", "020", "tego samego rodzaju"),
         ("410", "wynikowe", "999", "nie ma pozycji"),
         ("410", "wynikowe", "405", "analitykę"),
         ("092", "pozabilansowe", "010", "pozabilansowe"),
