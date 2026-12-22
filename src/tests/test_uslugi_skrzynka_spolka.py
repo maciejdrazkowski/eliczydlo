@@ -975,6 +975,22 @@ def test_sprawozdanie_naprawa_nosi_rodzaj_i_okres(spolka_po_pierwszym_roku: Podm
     )
 
 
+def test_cit8_i_sprawozdanie_za_2025_podaja_polecenie_eksportu(spolka_po_pierwszym_roku: Podmiot) -> None:
+    """CIT-8 i e-Sprawozdanie za okres 1.01-31.12.2025 program wytwarza (`cit cit8 eksport --rok 2025`,
+    `ksiegi sprawozdanie xml --rok 2025`), więc zdanie pozycji podaje to polecenie, a nie to, że programu brak.
+    Przed poprawką oba zdania mówiły „Program nie wytwarza tego pliku”."""
+    cit8 = _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 2, 10), "CIT-8 za okres obrotowy 2025")
+    sprawozdanie = _pozycje_z_tytulem(
+        spolka_po_pierwszym_roku, date(2026, 2, 10), "Sprawozdanie finansowe za okres obrotowy 2025"
+    )
+
+    assert len(cit8) == 1 and len(sprawozdanie) == 1
+    assert "`python -m eliczydlo cit cit8 eksport --rok 2025`" in cit8[0].zdanie
+    assert "Program nie wytwarza" not in cit8[0].zdanie
+    assert "`python -m eliczydlo ksiegi sprawozdanie xml --rok 2025`" in sprawozdanie[0].zdanie
+    assert "Program nie wytwarza" not in sprawozdanie[0].zdanie
+
+
 @pytest.mark.parametrize("rodzaj", ["Sprawozdanie finansowe", "e-Sprawozdanie KSH za 2025"])
 def test_zlozone_sprawozdanie_znika_z_skrzynki(spolka_po_pierwszym_roku: Podmiot, rodzaj: str) -> None:
     """Złożenie sprawozdania za 2025 zdejmuje termin 31.03.2026. Ręczny rodzaj i e-Sprawozdanie z eksportu

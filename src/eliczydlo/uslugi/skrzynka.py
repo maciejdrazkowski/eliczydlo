@@ -647,14 +647,26 @@ def _pozycje_zamkniec(
 # --- źródło 3: terminy skarbowe --------------------------------------------
 
 
-#: Dopisek do terminów, których plik program W OGÓLE NIE WYTWARZA
-#: (CIT-8, sprawozdanie finansowe). Bez tego zdania pozycja w skrzynce brzmiałaby jak
-#: przypomnienie o kliknięciu w programie, a właściciel musi zrobić ten
-#: dokument POZA nim i wrócić z potwierdzeniem.
+#: Dopisek do terminów, których plik program W OGÓLE NIE WYTWARZA (TPR). Bez tego zdania pozycja
+#: w skrzynce brzmiałaby jak przypomnienie o kliknięciu w programie, a właściciel musi zrobić ten
+#: dokument POZA nim i wrócić z potwierdzeniem. CIT-8 i e-Sprawozdanie program wytwarza, więc dostają
+#: polecenie eksportu (`_zdanie_z_generatorem`), a nie ten dopisek.
 _DOPISEK_BRAK_GENERATORA = (
     "Program nie wytwarza tego pliku — po złożeniu odnotuj je poleceniem "
     "`zlozenia dodaj`."
 )
+
+
+def _zdanie_z_generatorem(polecenie: str) -> str:
+    """Zdanie dokumentu, który program wytwarza: podaje polecenie eksportu i odnotowanie złożenia."""
+    return f"Plik wytwarza program: `{polecenie}`; po złożeniu odnotuj go poleceniem `zlozenia dodaj`."
+
+
+def _zdanie_sprawozdania(okres: ksiegi_model.OkresObrotowy) -> str:
+    """e-Sprawozdanie program wytwarza tylko za okres kończący się 31.12 (`ksiegi sprawozdanie xml`)."""
+    if okres.data_do == date(okres.data_do.year, 12, 31):
+        return _zdanie_z_generatorem(f"python -m eliczydlo ksiegi sprawozdanie xml --rok {okres.data_do.year}")
+    return _DOPISEK_BRAK_GENERATORA
 
 
 def _koniec_miesiaca(rok: int, miesiac: int) -> date:
@@ -1435,7 +1447,7 @@ def _terminy_spolki(
                 (
                     _termin_cit8(zamkniety.data_do),
                     f"CIT-8 za okres obrotowy {zamkniety.nazwa} — złożenie do "
-                    f"urzędu skarbowego\n{_DOPISEK_BRAK_GENERATORA}",
+                    f"urzędu skarbowego\n{_zdanie_z_generatorem(f'python -m eliczydlo cit cit8 eksport --rok {rok}')}",
                     _polecenie_zlozenia("CIT-8", rok),
                 )
             )
@@ -1444,7 +1456,7 @@ def _terminy_spolki(
                 (
                     _termin_sprawozdania(zamkniety.data_do),
                     f"Sprawozdanie finansowe za okres obrotowy {zamkniety.nazwa} — "
-                    f"sporządzenie i podpisanie\n{_DOPISEK_BRAK_GENERATORA}",
+                    f"sporządzenie i podpisanie\n{_zdanie_sprawozdania(zamkniety)}",
                     _polecenie_zlozenia("'Sprawozdanie finansowe'", rok),
                 )
             )
