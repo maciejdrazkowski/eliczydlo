@@ -81,7 +81,7 @@ def _przygotuj_zus(repo: Path) -> int:
     try:
         return _dodaj_pozycje(
             conn,
-            kwota=Decimal("-314.96"),
+            kwota=Decimal("-200.00"),
             opis="ZUS składki za 11.2026",
             kontrahent_rachunek=_NRS_CYFRY,
             data_waluty="2026-12-07",
@@ -109,9 +109,13 @@ def _nierozliczone(repo: Path, okres: str) -> list[int]:
 def test_zatwierdz_zus_bez_kwoty_zdrowotnej_konczy_sie_bledem(repo, capsys):
     pozycja_id = _przygotuj_zus(repo)
     capsys.readouterr()
-    assert _uruchom(repo, "bank", "propozycje", "zatwierdz", "--pozycja", str(pozycja_id), "--okres", "2026-11") == 1
+    kod = _uruchom(
+        repo, "bank", "propozycje", "zatwierdz", "--pozycja", str(pozycja_id), "--okres", "2026-11",
+        "--rodzaj", "skladka_zdrowotna",
+    )
+    assert kod == 1
     wydruk = capsys.readouterr().out
-    assert "BŁĄD" in wydruk and "składki zdrowotnej" in wydruk
+    assert "BŁĄD" in wydruk and "Podaj kwotę składki" in wydruk
     assert _skladki(repo) == []
 
 
@@ -127,6 +131,8 @@ def test_zatwierdz_zus_z_kwota_zdrowotnej_zapisuje_wplate_na_te_kwote(repo, caps
         str(pozycja_id),
         "--okres",
         "2026-11",
+        "--rodzaj",
+        "skladka_zdrowotna",
         "--kwota-zdrowotnej",
         "200,00",
     )
@@ -156,6 +162,8 @@ def test_cofnij_zatwierdzenie_zus_usuwa_wplate_i_zwraca_pozycje(repo, capsys):
             str(pozycja_id),
             "--okres",
             "2026-11",
+            "--rodzaj",
+            "skladka_zdrowotna",
             "--kwota-zdrowotnej",
             "200,00",
         )
@@ -181,6 +189,8 @@ def test_decyzje_pokazuje_numer_pozycji_do_cofniecia_i_znika_po_cofnieciu(repo, 
             str(pozycja_id),
             "--okres",
             "2026-11",
+            "--rodzaj",
+            "skladka_zdrowotna",
             "--kwota-zdrowotnej",
             "200,00",
         )

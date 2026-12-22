@@ -7042,7 +7042,7 @@ def zatwierdz_propozycje_bankowa(
 ) -> uslugi_bank.WynikZatwierdzeniaPropozycji:
     """Mutacja — `uslugi.bank.zatwierdz_propozycje`: dla podatku tworzy wpłatę
     (albo dowiązuje istniejącą ręczną) tą samą usługą co `podatki wplata
-    dodaj`; dla przelewu ZUS wymaga kwoty składki zdrowotnej. Okres, rodzaj
+    dodaj`; dla przelewu ZUS wymaga rodzaju składki i jej kwoty równej przelewowi. Okres, rodzaj
     i kwota nieznane z tytułu są odmawiane z komunikatem, nigdy nie zgadywane.
     Odmowy przechodzą bez zmian przez `router_bledow`."""
     return uslugi_bank.zatwierdz_propozycje(

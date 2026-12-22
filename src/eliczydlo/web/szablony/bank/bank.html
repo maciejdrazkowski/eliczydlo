@@ -132,7 +132,7 @@
                 {% endif %}
                 {% if p.rodzaj == "zus" %}
                 <div class="pole">
-                  <label for="kz-{{ p.id }}">Składka zdrowotna z tego przelewu (wymagana, bez wartości domyślnej; przelew może obejmować też składki społeczne)</label>
+                  <label for="kz-{{ p.id }}">Kwota składki wybranego rodzaju (wymagana; musi być równa całemu przelewowi)</label>
                   <input type="text" id="kz-{{ p.id }}" name="kwota_zdrowotnej" inputmode="decimal" placeholder="np. 314,96" required>
                 </div>
                 {% endif %}

@@ -725,28 +725,27 @@ def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_se
 
 @pokrywa_mutacje("zatwierdz_propozycje_bankowa")
 def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Uwaga 1 na stronie: przelew na ZUS bez kwoty zdrowotnej to odmowa bez zapisu;
-    z kwotą wpłata ma tę kwotę, a nie cały przelew. Rodzaj ZUS daje reguła tytułu,
-    bo konfiguracja testowa nie ma rachunku składkowego."""
+    """Przelew 200,00 zł na ZUS bez kwoty składki to odmowa bez zapisu; z kwotą równą przelewowi wpłata
+    ma tę kwotę. Rodzaj ZUS daje reguła tytułu, bo konfiguracja testowa nie ma rachunku składkowego."""
     from eliczydlo.bank import reguly as bank_reguly
     from eliczydlo.podatki import wplaty
 
     bank_reguly.wstaw_regule(baza_ksiegowa, wzorzec="skladka zdrowotna", rodzaj="zus", etykieta="")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
-        kwota=Decimal("-314.96"),
+        kwota=Decimal("-200.00"),
         opis="skladka zdrowotna za 11.2026",
         data_waluty="2026-12-07",
     )
     dane = {
         "csrf": csrf_sesji,
         "pozycja_id": str(pozycja_id),
-        "rodzaj_wplaty": "",
+        "rodzaj_wplaty": "skladka_zdrowotna",
         "okres": "2026-11",
         "data_wplaty": "",
     }
     odmowa = klient.post("/bank/propozycja-zatwierdz", data={**dane, "token_operacji": TOKEN})
-    assert odmowa.status_code == 200 and "składki zdrowotnej" in odmowa.text
+    assert odmowa.status_code == 200 and "Podaj kwotę składki" in odmowa.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 0
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
 

@@ -81,7 +81,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia
-from eliczydlo.bank.reguly import PropozycjaWpisu, Regula
+from eliczydlo.bank.reguly import RODZAJE_WPLAT_ZATWIERDZANE, PropozycjaWpisu, Regula
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -132,7 +132,7 @@ _KOLUMNY_PROPOZYCJI = ("Data", "Kwota", "Opis", "Propozycja")
 _KOLUMNY_DECYZJI = ("Data", "Kwota", "Opis", "Decyzja", "Wpłata")
 _KOLUMNY_REGUL = ("Wzorzec", "Rodzaj", "Etykieta")
 _KOLUMNY_SALD = ("Wyciąg", "Rachunek", "Różnica")
-_RODZAJE_WPLAT_DLG = ("", "zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_ryczaltu", "skladka_zdrowotna")
+_RODZAJE_WPLAT_DLG = ("", *RODZAJE_WPLAT_ZATWIERDZANE)
 _RODZAJE_REGUL_DLG = ("prowizja", "podatek", "zus")
 
 
@@ -196,8 +196,7 @@ class _DialogZatwierdzeniaPropozycji(QDialog):
         # Przelew ZUS: składka zdrowotna z tego przelewu, bez wartości domyślnej.
         zus = propozycja.rodzaj == "zus"
         etykieta_kwota = QLabel(
-            "Składka zdrowotna z tego przelewu (wymagana; przelew może obejmować też składki "
-            "społeczne):"
+            "Kwota składki wybranego rodzaju (wymagana; musi być równa całemu przelewowi):"
         )
         etykieta_kwota.setWordWrap(True)
         self._kwota_zdrowotnej = QLineEdit("")
