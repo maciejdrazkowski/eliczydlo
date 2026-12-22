@@ -4600,10 +4600,12 @@ def zapisz_decyzje_podatku_lokalnego(
     raty_tekst: str,
     *,
     kontekst: Kontekst,
+    korekta: bool = False,
 ) -> uslugi_podatki_lokalne.Decyzja:
-    """Wpisuje decyzję albo deklarację podatku lokalnego za rok; raty to wiersze `termin;kwota`."""
+    """Wpisuje decyzję albo deklarację podatku lokalnego za rok; raty to wiersze `termin;kwota`.
+    Zastąpienie wpisu za ten rok i podatek tylko z `korekta=True`."""
     return uslugi_podatki_lokalne.zapisz_decyzje(
-        cfg, conn, rok, podatek, dokument, raty_tekst, kontekst=kontekst
+        cfg, conn, rok, podatek, dokument, raty_tekst, kontekst=kontekst, korekta=korekta
     )
 
 
