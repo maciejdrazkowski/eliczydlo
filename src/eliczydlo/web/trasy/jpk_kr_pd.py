@@ -16,7 +16,7 @@ from fastapi.responses import Response
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.klienci import polecenia
-from eliczydlo.uslugi.jpk_kr_pd import ZAKRESY_NIEWYKRYWALNE
+from eliczydlo.uslugi.jpk_kr_pd import OPISY_ZAKRESOW, ZAKRESY_NIEWYKRYWALNE
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.web.formaty import opis_odmowy
@@ -69,7 +69,7 @@ def _strona(
         "token_zera": operacje.nowy_token(),
         "token_zakres": operacje.nowy_token(),
         "token_pobierz": operacje.nowy_token(),
-        "zakresy_niewykrywalne": list(ZAKRESY_NIEWYKRYWALNE),
+        "zakresy_niewykrywalne": [(z, OPISY_ZAKRESOW.get(z, z)) for z in ZAKRESY_NIEWYKRYWALNE],
         "sukces": sukces,
         "ostrzezenia": list(ostrzezenia),
         "blad": blad,
