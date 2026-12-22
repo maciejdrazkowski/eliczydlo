@@ -130,6 +130,8 @@ class WynikRaportuKasy:
     rejestr_id: int
     #: Numer raportu `RO/RRRR/NNNN`.
     dowod: str
+    #: Dzień raportu w postaci RRRR-MM-DD (do komendy KPiR).
+    data_raportu: str
     okres: str
     brutto: Decimal
     netto: Decimal
@@ -144,6 +146,15 @@ class WynikRaportuKasy:
             f"Zapisano {self.dowod} (okres {self.okres}): brutto {self.brutto} zł, "
             f"netto {self.netto} zł, VAT {self.podatek} zł."
         )
+        # Raport kasy zasila tylko rejestr VAT. Przychód do KPiR księguje się osobnym poleceniem z
+        # netto raportu, bo program nie wie, czy ta sprzedaż nie jest już ujęta fakturą do paragonu.
+        ksiegowanie = (
+            f"Przychód z raportu nie trafia do KPiR sam: zaksięguj netto {self.netto} zł poleceniem "
+            f"`kpir zaksieguj przychod --rok {self.okres[:4]} --miesiac {self.okres} --data {self.data_raportu} "
+            f"--opis \"Raport kasy {self.dowod}\" --kwota {self.netto} --dowod {self.dowod}`, "
+            "chyba że ta sprzedaż jest już w KPiR."
+        )
+        tekst = f"{tekst} {ksiegowanie}"
         return tekst if self.uwaga is None else f"{tekst} {self.uwaga}"
 
 
@@ -198,6 +209,7 @@ def zapisz_raport_kasy(
     return WynikRaportuKasy(
         rejestr_id=rejestr_id,
         dowod=dowod,
+        data_raportu=dzien.isoformat(),
         okres=raport.okres,
         brutto=raport.brutto,
         netto=raport.netto,

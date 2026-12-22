@@ -192,6 +192,15 @@ def test_raport_z_kwota_z_zerem_na_koncu_przechodzi():
     assert (raport.netto, raport.podatek) == (Decimal("1000.41"), Decimal("230.09"))
 
 
+def test_wynik_raportu_podaje_netto_i_komende_kpir_zeby_przychod_nie_zostal_bez_wpisu(conn):
+    # 1230,00 zł brutto × 100 / 123 = 1000,00 zł netto: ta kwota idzie do KPiR osobnym poleceniem.
+    wynik = _zapisz(conn)
+    assert (
+        'kpir zaksieguj przychod --rok 2026 --miesiac 2026-12 --data 2026-12-10 --opis "Raport kasy RO/2026/0001" '
+        "--kwota 1000.00 --dowod RO/2026/0001"
+    ) in wynik.opis
+
+
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     (tmp_path / "dane").mkdir()
