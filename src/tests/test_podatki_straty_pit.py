@@ -44,6 +44,7 @@ def _strata_2025(conn) -> int:
         kwota=D("100000"),
         pochodzenie="reczne",
         odliczono_przed_programem=D("0"),
+        jednorazowe_przed_programem=False,
         uwagi=None,
     )
 
@@ -261,6 +262,7 @@ def test_zmiana_ksiag_po_wyliczeniu_straty_odmowa_nie_cicha_roznica(conn):
         kwota=D("100000"),
         pochodzenie="ksiegi",
         odliczono_przed_programem=D("0"),
+        jednorazowe_przed_programem=False,
         uwagi=None,
     )
     straty.wstaw_odliczenie(conn, strata_id=strata_id, rok=2026, kwota=D("50000"), jednorazowe=False)
@@ -307,6 +309,7 @@ def test_zmiana_ksiag_na_dochod_nieujemny_odmowa_niezgodnoscia_nie_brakiem_strat
         kwota=D("100000"),
         pochodzenie="ksiegi",
         odliczono_przed_programem=D("0"),
+        jednorazowe_przed_programem=False,
         uwagi=None,
     )
     conn.execute("UPDATE kpir_wpis SET kol11_razem_przychod = '200000.00' WHERE rok = ?", (rok_powstania,))
@@ -382,6 +385,7 @@ def test_strata_roku_z_ksiag_to_wpis_ewidencji_z_ktorego_idzie_odliczenie_w_2027
         kwota=D("10000.00"),
         pochodzenie="ksiegi",
         odliczono_przed_programem=D("0"),
+        jednorazowe_przed_programem=False,
         uwagi=None,
     )
     strata = straty.wczytaj_strate(conn, strata_id)

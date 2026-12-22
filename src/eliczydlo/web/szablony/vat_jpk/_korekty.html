@@ -28,6 +28,7 @@
       {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", podpowiedz="numer faktury zakupu", prefiks="korekty-pojazd-") }}
       {{ pole("numer_pojazdu", "Numer rejestracyjny albo VIN", typ="text", podpowiedz="identyfikuje auto w terminarzu VAT-26", prefiks="korekty-pojazd-") }}
       {{ wybor("udzial", "Udział VAT do odliczenia", [("50", "50 % VAT"), ("100", "100 % VAT")], prefiks="korekty-pojazd-") }}
+      {{ pole("szacunek", "Szacunek proporcji (art. 90 ust. 8, tylko bez obrotu roku poprzedniego)", wymagane=False, podpowiedz="np. 0,8 albo 80%", prefiks="korekty-pojazd-") }}
       {{ wybor("rodzaj_wiersza", "Rodzaj wiersza", [("nabycie", "nabycie pojazdu (zmiana wykorzystania daje korektę art. 90b)"), ("wydatek", "wydatek na pojazd, np. paliwo (bez korekty)")], pusta="wybierz", radio_do=0, prefiks="korekty-pojazd-") }}
       {{ zaznaczane("przebieg", "Podstawa 100 % (tylko przy 100 %)", [("1", "ewidencja przebiegu, wyłączne użycie")]) }}
       {{ zaznaczane("przewoz", "Przewóz (tylko przy 100 %)", [("1", "co najmniej 10 osób łącznie z kierowcą")]) }}
@@ -51,6 +52,19 @@
       {{ wybor("podstawa_pelnego", "Podstawa pełnego odliczenia z pojazdu (tylko przy pełnym)", [("ewidencja", "ewidencja przebiegu"), ("konstrukcja", "konstrukcja wykluczająca użytek prywatny"), ("przewoz10", "przewóz co najmniej 10 osób"), ("odprzedaz", "odprzedaż lub najem bez ewidencji")], pusta="wybierz", radio_do=0, prefiks="korekty-zmiana-") }}
     {% endcall %}
     <div id="wynik-korekty-zmiana" aria-live="polite"></div>
+  </details>
+  <details class="sekcja" id="korekty-zrodlo">
+    <summary>Źródło proporcji zakupu z częściowym odliczeniem (art. 90 ust. 4 i 8)</summary>
+    <p class="przytlumiony">Zakupy sprzed migracji 0407 mają częściowe odliczenie bez źródła proporcji. Korekta roczna art. 91 ust. 1 ich nie liczy, dopóki nie wskażesz źródła: proporcji roku poprzedniego (art. 90 ust. 4) albo szacunku z art. 90 ust. 8. Zapis zmienia tylko źródło, kwoty zostają, a zapis trafia do dziennika.</p>
+    <form method="get" action="/vat-jpk/korekty/zrodlo" hx-get="/vat-jpk/korekty/zrodlo" hx-target="#wynik-korekty-zrodlo-lista">
+      <button type="submit">Pokaż zakupy bez źródła</button>
+    </form>
+    <div id="wynik-korekty-zrodlo-lista" aria-live="polite"></div>
+    {% call formularz("/vat-jpk/korekty/zrodlo", "wynik-korekty-zrodlo", token_zrodlo, "Uzupełnij źródło") %}
+      {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", podpowiedz="numer z listy powyżej", prefiks="korekty-zrodlo-") }}
+      {{ wybor("podstawa", "Źródło proporcji", [("art90", "art. 90 ust. 4 (proporcja roku poprzedniego)"), ("szacunek_ust8", "szacunek z art. 90 ust. 8 (podaje podatnik)")], pusta="wybierz", radio_do=0, prefiks="korekty-zrodlo-") }}
+    {% endcall %}
+    <div id="wynik-korekty-zrodlo" aria-live="polite"></div>
   </details>
   <details class="sekcja" id="korekty-ulga">
     <summary>Ulga na złe długi sprzedawcy (art. 89a)</summary>

@@ -1205,3 +1205,73 @@ def test_korekta_wyslana_z_formularza_nie_gubi_31c_oswiadczenia_ani_rezygnacji_z
     odp = klient.post(f"{URL}/skoryguj", data=pola)
     assert "Skorygowano umowę" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT * FROM umowa_placowa") == przed
+
+
+def _zlecenie_z_kwota_600(klient, csrf):
+    """Zlecenie z kwotą należności 600,00 dodane formularzem umowy, jak przez przeglądarkę."""
+    return _umowa(
+        klient, csrf, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", wymiar_etatu="",
+        naleznosc_umowy="600,00",
+    )
+
+
+def _skoryguj_zlecenie(klient, csrf, umowa_id, token, **zmiany):
+    """Korekta zlecenia z polami formularza korekty; kwota i odpowiedź „nieokreślona” jak w przeglądarce."""
+    dane = {
+        "csrf": csrf,
+        "token_operacji": token,
+        "umowa_id": str(umowa_id),
+        "rodzaj": "umowa_zlecenia",
+        "odplatnosc": "tak",
+        "kod_tytulu": "041100",
+        "kup": "procent20",
+        "pit2": "tak",
+        "pit2_platnikow": "1",
+        "wniosek_31c": "nie",
+        "ppk": "nie_uczestniczy",
+        "obowiazuje_od": "2026-01-01",
+        "obowiazuje_do": "",
+    }
+    return klient.post(f"{URL}/skoryguj", data={**dane, **zmiany})
+
+
+_NALEZNOSC_W_BAZIE = "SELECT CAST(naleznosc_umowy AS REAL), naleznosc_nieokreslona FROM umowa_placowa"
+
+
+@pokrywa_mutacje("skoryguj_umowe_placowa")
+def test_korekta_zlecenia_pusta_kwota_i_nieokreslona_zapisuje_odpowiedz(klient, konto, csrf_sesji, ustawienia):
+    """Puste pole kwoty i zaznaczone „nieokreślona” w korekcie: wiersz dostaje (None, 1), a kwota 600,00 znika."""
+    _zlecenie_z_kwota_600(klient, csrf_sesji)
+    umowa_id = _id_umowy(ustawienia)
+    assert wiersze(ustawienia, _NALEZNOSC_W_BAZIE) == [(600.0, 0)]
+
+    odp = _skoryguj_zlecenie(
+        klient, csrf_sesji, umowa_id, TOKEN + "nieokreslona", naleznosc_umowy="", naleznosc_nieokreslona="1"
+    )
+    assert "Skorygowano umowę" in odp.text, odp.text
+    assert wiersze(ustawienia, _NALEZNOSC_W_BAZIE) == [(None, 1)]
+
+
+@pokrywa_mutacje("skoryguj_umowe_placowa")
+def test_korekta_zlecenia_kwota_i_nieokreslona_naraz_to_odmowa_bez_zmiany(klient, konto, csrf_sesji, ustawienia):
+    """Kwota i zaznaczenie „nieokreślona” naraz to odmowa z komunikatem; wiersz umowy nie zmienia się."""
+    _zlecenie_z_kwota_600(klient, csrf_sesji)
+    umowa_id = _id_umowy(ustawienia)
+    przed = wiersze(ustawienia, "SELECT * FROM umowa_placowa")
+
+    odp = _skoryguj_zlecenie(
+        klient, csrf_sesji, umowa_id, TOKEN + "oba", naleznosc_umowy="600,00", naleznosc_nieokreslona="1"
+    )
+    assert "komunikat-blad" in odp.text and "Oba naraz się wykluczają" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT * FROM umowa_placowa") == przed
+
+
+@pokrywa_mutacje("skoryguj_umowe_placowa")
+def test_korekta_zlecenia_nowa_kwota_zapisuje_sie(klient, konto, csrf_sesji, ustawienia):
+    """Kwota 150,00 wpisana w korekcie zastępuje 600,00 w wierszu umowy."""
+    _zlecenie_z_kwota_600(klient, csrf_sesji)
+    umowa_id = _id_umowy(ustawienia)
+
+    odp = _skoryguj_zlecenie(klient, csrf_sesji, umowa_id, TOKEN + "nowa", naleznosc_umowy="150,00")
+    assert "Skorygowano umowę" in odp.text, odp.text
+    assert wiersze(ustawienia, _NALEZNOSC_W_BAZIE) == [(150.0, 0)]

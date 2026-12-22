@@ -210,7 +210,7 @@ from eliczydlo.podatki.rejestr_regul import Regula
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
-from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
+from eliczydlo.rejestr_vat.model import PodstawaCzesciowego, PrawoDoOdliczenia
 from eliczydlo.uslugi import backup as uslugi_backup
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -2496,6 +2496,7 @@ def zaksieguj_fakture_zakupu(
     # `Decimal` gotowy z wyniku usługi (ekran go nie liczy); typ tylko
     # w adnotacji — patrz blok `TYPE_CHECKING` na górze modułu.
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: PodstawaCzesciowego | None = None,
     srodek_trwaly: bool = False,
     # Limit z art. 23 ust. 1 pkt 47a: wszystkie trzy pola albo żadne (`uslugi.kpir.leasing_samochodu_z_pol`).
     leasing_wartosc_samochodu: Decimal | None = None,
@@ -2511,6 +2512,7 @@ def zaksieguj_fakture_zakupu(
         kolumna_kosztu=kolumna_kosztu,
         odliczenie=odliczenie,
         proporcja=proporcja,
+        podstawa_czesciowego=podstawa_czesciowego,
         srodek_trwaly=srodek_trwaly,
         leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
             leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem
@@ -2565,6 +2567,7 @@ def dodaj_regule_zakupu(
     kolumna_kosztu: str,
     prawo_do_odliczenia: str,
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: str | None = None,
     srodek_trwaly: bool = False,
 ) -> int:
     """Mutacja — okno/strona/CLI: `uslugi.kpir.dodaj_regule_zakupu` z
@@ -2579,6 +2582,7 @@ def dodaj_regule_zakupu(
         kolumna_kosztu=kolumna_kosztu,
         prawo_do_odliczenia=prawo_do_odliczenia,
         proporcja=proporcja,
+        podstawa_czesciowego=cast(PodstawaCzesciowego | None, podstawa_czesciowego),
         srodek_trwaly=srodek_trwaly,
     )
 
@@ -2841,6 +2845,8 @@ def zadekretuj_fakture_zakupu(
     # BEZ wartości domyślnej.
     proporcja: Decimal | None,
     srodek_trwaly: bool,
+    # Źródło proporcji przy `czesciowe`; przy innym prawie `None`. Brak przy `czesciowe` odmawia usługa.
+    podstawa_czesciowego: PodstawaCzesciowego | None = None,
     konto_zaliczek: str | None = None,
     zaliczki: tuple[int, ...] = (),
 ) -> WynikDekretacjiZakupu:
@@ -2860,6 +2866,7 @@ def zadekretuj_fakture_zakupu(
         termin=termin,
         odliczenie=odliczenie,
         proporcja=proporcja,
+        podstawa_czesciowego=podstawa_czesciowego,
         srodek_trwaly=srodek_trwaly,
         konto_zaliczek=konto_zaliczek,
         zaliczki=zaliczki,
@@ -2876,6 +2883,7 @@ def zadekretuj_fakture_zakupu_z_formularza(
     termin: date,
     odliczenie: str,
     proporcja: str | None = None,
+    podstawa_czesciowego: str | None = None,
     srodek_trwaly: bool,
     konto_zaliczek: str | None = None,
     zaliczki: tuple[int, ...] = (),
@@ -2899,6 +2907,7 @@ def zadekretuj_fakture_zakupu_z_formularza(
         termin=termin,
         odliczenie=cast(PrawoDoOdliczenia, odliczenie),
         proporcja=None if proporcja is None else parsuj_proporcje_ulamek(proporcja),
+        podstawa_czesciowego=cast(PodstawaCzesciowego | None, podstawa_czesciowego),
         srodek_trwaly=srodek_trwaly,
         konto_zaliczek=konto_zaliczek,
         zaliczki=zaliczki,
@@ -3601,9 +3610,10 @@ def popraw_kartoteke_vat_spolki(
     status_vat: str,
     podstawa: str,
     powod: str,
+    nowy_od_tekst: str = "",
 ) -> int:
     """„Popraw wpis” z okna i strony: ta sama usługa co CLI `vat-spolki popraw`. Wpis wskazuje
-    dzień początku okresu (RRRR-MM-DD) z formularza."""
+    dzień początku okresu (RRRR-MM-DD) z formularza. Pusty `nowy_od_tekst` zostawia datę bez zmian."""
     try:
         obowiazuje_od = date.fromisoformat(obowiazuje_od_tekst.strip())
     except ValueError:
@@ -3611,6 +3621,15 @@ def popraw_kartoteke_vat_spolki(
             "Data początku okresu musi mieć postać RRRR-MM-DD.",
             kod="podatki.status_vat_spolki",
         ) from None
+    nowy_od: date | None = None
+    if nowy_od_tekst.strip():
+        try:
+            nowy_od = date.fromisoformat(nowy_od_tekst.strip())
+        except ValueError:
+            raise NieprawidloweDaneError(
+                "Nowy początek okresu musi mieć postać RRRR-MM-DD.",
+                kod="podatki.status_vat_spolki",
+            ) from None
     return uslugi_vat_spolki.popraw(
         cfg,
         conn,
@@ -3619,6 +3638,7 @@ def popraw_kartoteke_vat_spolki(
         status_vat=status_vat,
         podstawa=podstawa,
         powod=powod,
+        nowy_od=nowy_od,
     )
 
 
@@ -3822,6 +3842,25 @@ def zaplac_zakup_kasowo(
         faktura_zakupu_id=faktura_zakupu_id,
         data_zaplaty=data_zaplaty,
         kwota=kwota,
+    )
+
+
+def podziel_korekte_zakupu_kasowo(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    korekta_id: int,
+    czesci: str,
+) -> None:
+    """Podział zbiorczej korekty zakupu między faktury pierwotne (art. 86 ust. 19a ustawy o VAT, metoda kasowa).
+    Strona i CLI `podatki vat-kasowy podziel-korekte` wołają tę samą funkcję; walidacja w uslugi.vat_kasowy."""
+    return uslugi_vat_kasowy.podziel_korekte_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        korekta_id=korekta_id,
+        czesci=czesci,
     )
 
 
@@ -4686,12 +4725,16 @@ def wpisz_pojazd_vat(
     kontekst: Kontekst,
     konstrukcja_wyklucza_prywatne: bool = False,
     odprzedaz_najem_bez_ewidencji: bool = False,
-) -> None:
-    """Pojazd z zakupu i udział VAT do odliczenia (art. 86a): ta sama usługa co CLI
-    `korekty-vat pojazd`, okno i strona."""
+    proporcja_szacunkowa_tekst: str = "",
+) -> str:
+    """Pojazd z zakupu i udział VAT do odliczenia (art. 86a): ta sama usługa co CLI `korekty-vat pojazd`, okno
+    i strona. Szacunek z art. 90 ust. 8 podaje się tylko bez obrotu roku poprzedniego (program go nie zgaduje).
+    Zwraca zdanie o zapisanym pojeździe z jego źródłem proporcji, z wiersza rejestru."""
+    faktura = uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id)
+    szacunek = parsuj_proporcje_ulamek(proporcja_szacunkowa_tekst) if proporcja_szacunkowa_tekst.strip() else None
     uslugi_korekty_vat.wejscie_pojazdu(
         conn,
-        faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
+        faktura_zakupu_id=faktura,
         numer_pojazdu=numer_pojazdu,
         udzial_procent=udzial_procent,
         ewidencja_przebiegu=ewidencja_przebiegu,
@@ -4701,6 +4744,31 @@ def wpisz_pojazd_vat(
         kontekst=kontekst,
         konstrukcja_wyklucza_prywatne=konstrukcja_wyklucza_prywatne,
         odprzedaz_najem_bez_ewidencji=odprzedaz_najem_bez_ewidencji,
+        proporcja_szacunkowa=szacunek,
+    )
+    return uslugi_korekty_vat.zdanie_pojazdu_vat(conn, faktura)
+
+
+def zdania_zakupow_bez_zrodla_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[str, ...]:
+    """Zakupy z częściowym odliczeniem bez źródła proporcji, jako zdania. Odczyt, ta sama usługa co CLI
+    `korekty-vat zrodlo lista`, okno i strona."""
+    return uslugi_korekty_vat.zdania_zakupow_bez_zrodla(conn)
+
+
+def uzupelnij_zrodlo_proporcji_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    podstawa: str,
+    kontekst: Kontekst,
+) -> str:
+    """Źródło proporcji (art. 90 ust. 4 albo 8) zakupowi z częściowym odliczeniem sprzed migracji 0407: ta sama
+    usługa co CLI `korekty-vat zrodlo uzupelnij`, okno i strona. Zwraca zdanie o zapisie."""
+    return uslugi_korekty_vat.uzupelnij_zrodlo_proporcji(
+        conn, faktura_zakupu_id=faktura_zakupu_id, podstawa=podstawa, kontekst=kontekst
     )
 
 
@@ -6184,6 +6252,8 @@ def zapisz_umowe_placowa(
     pit2_platnikow: int = 1,
     wniosek_31c: bool = False,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
+    naleznosc_umowy_tekst: str | None = None,
+    naleznosc_nieokreslona: bool = False,
 ) -> int:
     """„+ Dodaj umowę płatną”: osoba z kartoteki i jej umowa w jednej
     czynności. Odmowy (kod niezgodny z rodzajem, nakładanie się umów, PPK,
@@ -6212,6 +6282,8 @@ def zapisz_umowe_placowa(
         pit2_platnikow=pit2_platnikow,
         wniosek_31c=wniosek_31c,
         dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
+        naleznosc_umowy_tekst=naleznosc_umowy_tekst,
+        naleznosc_nieokreslona=naleznosc_nieokreslona,
     )
 
 
@@ -6238,6 +6310,8 @@ def skoryguj_umowe_placowa(
     pit2_platnikow: int,
     wniosek_31c: bool,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
+    naleznosc_umowy_tekst: str | None = None,
+    naleznosc_nieokreslona: bool = False,
 ) -> None:
     """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa,
     gdy zmiana dotyka okresu rozliczonego w DRA."""
@@ -6263,6 +6337,8 @@ def skoryguj_umowe_placowa(
         pit2_platnikow=pit2_platnikow,
         wniosek_31c=wniosek_31c,
         dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
+        naleznosc_umowy_tekst=naleznosc_umowy_tekst,
+        naleznosc_nieokreslona=naleznosc_nieokreslona,
     )
 
 
@@ -11003,6 +11079,7 @@ def dodaj_strate(
     rok_powstania: int,
     kwota: str | None,
     odliczono_przed: str | None,
+    jednorazowe_przed_programem: str | None,
     uwagi: str | None,
     kontekst: Kontekst,
 ) -> int:
@@ -11014,6 +11091,7 @@ def dodaj_strate(
         rok_powstania=rok_powstania,
         kwota_tekst=kwota,
         odliczono_przed_tekst=odliczono_przed,
+        jednorazowe_przed_programem_tekst=jednorazowe_przed_programem,
         uwagi=uwagi,
     )
 
@@ -11024,6 +11102,7 @@ def wylicz_strate_z_ksiag(
     *,
     rok_powstania: int,
     odliczono_przed: str | None,
+    jednorazowe_przed_programem: str | None,
     kontekst: Kontekst,
 ) -> int:
     """Strata wyliczona z zamkniętych ksiąg roku: ta sama funkcja co `straty z-ksiag`."""
@@ -11033,6 +11112,7 @@ def wylicz_strate_z_ksiag(
         kontekst=kontekst,
         rok_powstania=rok_powstania,
         odliczono_przed_tekst=odliczono_przed,
+        jednorazowe_przed_programem_tekst=jednorazowe_przed_programem,
     )
 
 
@@ -12552,6 +12632,34 @@ def usun_nabycie_ue(
 ) -> str:
     """Usuwa nabycie z UE zapisane po błędzie (CLI, okno i strona). Zwraca okres, za który było."""
     return uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst, nabycie_id=nabycie_id)
+
+
+def wycofaj_nabycie_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nabycie_id: int,
+    uzasadnienie: str,
+    *,
+    kontekst: Kontekst,
+) -> str:
+    """Wycofuje nabycie zapisane z błędem, z uzasadnieniem (CLI, okno i strona). Zwraca komunikat o wyniku."""
+    return uslugi_towary_ue.wycofaj_nabycie(
+        conn, kontekst=kontekst, nabycie_id=nabycie_id, uzasadnienie=uzasadnienie
+    )
+
+
+def wycofaj_dowod_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    uzasadnienie: str,
+    *,
+    kontekst: Kontekst,
+) -> str:
+    """Wycofuje dowód wywozu faktury, z uzasadnieniem (CLI, okno i strona). Zwraca komunikat o wyniku."""
+    return uslugi_towary_ue.wycofaj_dowod(
+        conn, kontekst=kontekst, faktura_sprzedazy_id=faktura_id, uzasadnienie=uzasadnienie
+    )
 
 
 def zapisz_dowod_wdt_ue(

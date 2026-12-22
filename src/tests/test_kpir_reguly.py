@@ -13,7 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from eliczydlo.bledy import KpirError, KonfiguracjaError
+from eliczydlo.bledy import KpirError, KonfiguracjaError, VatJpkError
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import transakcja
@@ -85,6 +85,7 @@ def _zaksieguj(
     kolumna: str = "15",
     odliczenie: str = "pelne",
     proporcja: Decimal | None = None,
+    podstawa: str | None = None,
     srodek_trwaly: bool = False,
 ) -> int:
     """Jedna decyzja księgowania: ta sama para funkcji co w
@@ -100,6 +101,7 @@ def _zaksieguj(
             faktura_id,
             prawo_do_odliczenia=odliczenie,
             proporcja=proporcja,
+            podstawa_czesciowego=podstawa,
             srodek_trwaly=srodek_trwaly,
         )
     assert wpis_id is not None
@@ -185,18 +187,20 @@ def test_druga_regula_dla_tego_nipu_jest_odmawiana(conn):
     assert _kod(blad.value) == "kpir.regula_istnieje"
 
 
-def test_regula_czesciowa_trzyma_proporcje_jako_ulamek(conn):
+def test_regula_czesciowa_trzyma_proporcje_jako_ulamek_i_zrodlo(conn):
     kpir_reguly.wstaw_regule(
         conn,
         sprzedawca_nip=NIP_DOSTAWCY,
         kolumna_kosztu="14",
         prawo_do_odliczenia="czesciowe",
         proporcja=Decimal("0.5"),
+        podstawa_czesciowego="pojazd_86a",
         srodek_trwaly=True,
     )
     regula = kpir_reguly.regula_dla(conn, NIP_DOSTAWCY)
     assert regula is not None
     assert regula.proporcja == Decimal("0.5")
+    assert regula.podstawa_czesciowego == "pojazd_86a"
     assert regula.srodek_trwaly is True
 
 
@@ -250,10 +254,10 @@ def test_rozne_decyzje_licza_sie_osobno(conn):
 def test_propozycja_z_proporcja_porownuje_ulamki_nie_napisy(conn):
     # 0.5 i 0.50 to ta sama proporcja: decyzje liczą się razem.
     _zaksieguj(
-        conn, nr_ksef="K1", odliczenie="czesciowe", proporcja=Decimal("0.5")
+        conn, nr_ksef="K1", odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa="pojazd_86a"
     )
     _zaksieguj(
-        conn, nr_ksef="K2", odliczenie="czesciowe", proporcja=Decimal("0.50")
+        conn, nr_ksef="K2", odliczenie="czesciowe", proporcja=Decimal("0.50"), podstawa="pojazd_86a"
     )
     propozycje = kpir_reguly.propozycje(conn, 2)
     assert len(propozycje) == 1
@@ -444,22 +448,35 @@ def test_prog_reguly_zakupu_odczyt_configu(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("prawo", "proporcja", "srodek", "oczekiwany"),
+    ("prawo", "proporcja", "srodek", "podstawa", "oczekiwany"),
     [
         # Zdanie dla środka z VAT nieodliczonym mówi o progu, nie o jednym miejscu dla VAT.
         (
             "czesciowe",
             Decimal("0.5"),
             True,
+            "pojazd_86a",
             "kolumna 13, odliczenie VAT: częściowe, proporcja 50,00%, "
+            "źródło proporcji: połowa VAT z pojazdu (art. 86a), "
             "środek trwały: tak; VAT nieodliczony idzie do kosztu KPiR, a gdy wartość "
             "początkowa przekracza 10000 zł, do wartości początkowej środka "
             "(art. 22d ust. 1, art. 22g ust. 3 ustawy o PIT)",
+        ),
+        # Reguła sprzed źródła: proporcja jest, źródła nie ma, więc tekst każe je wybrać.
+        (
+            "czesciowe",
+            Decimal("0.5"),
+            False,
+            None,
+            "kolumna 13, odliczenie VAT: częściowe, proporcja 50,00%, "
+            "źródło proporcji: nie podano w regule, wybierz je przy księgowaniu, "
+            "środek trwały: nie",
         ),
         (
             "brak",
             None,
             True,
+            None,
             "kolumna 13, odliczenie VAT: brak prawa do odliczenia, "
             "środek trwały: tak; VAT nieodliczony idzie do kosztu KPiR, a gdy wartość "
             "początkowa przekracza 10000 zł, do wartości początkowej środka "
@@ -470,18 +487,20 @@ def test_prog_reguly_zakupu_odczyt_configu(tmp_path):
             "pelne",
             None,
             True,
+            None,
             "kolumna 13, odliczenie VAT: pełne, środek trwały: tak",
         ),
         (
             "brak",
             None,
             False,
+            None,
             "kolumna 13, odliczenie VAT: brak prawa do odliczenia, środek trwały: nie",
         ),
     ],
 )
-def test_opis_decyzji_podstawa_vat_w_wartosci_poczatkowej(prawo, proporcja, srodek, oczekiwany):
-    assert kpir_reguly.opis_decyzji("13", prawo, proporcja, srodek) == oczekiwany
+def test_opis_decyzji_podstawa_vat_w_wartosci_poczatkowej(prawo, proporcja, srodek, podstawa, oczekiwany):
+    assert kpir_reguly.opis_decyzji("13", prawo, proporcja, srodek, podstawa) == oczekiwany
 
 
 # Jedna propozycja na NIP: odrzucenie wskazuje tylko NIP, więc druga propozycja tego samego
@@ -506,3 +525,147 @@ def test_remis_dwoch_decyzji_nie_daje_propozycji(conn):
         _zaksieguj(conn, nr_ksef=f"A{numer}")
         _zaksieguj(conn, nr_ksef=f"B{numer}", kolumna="12")
     assert kpir_reguly.propozycje(conn, 3) == ()
+
+
+# --- źródło proporcji w regule i w decyzjach --------------------------------
+
+
+def test_regula_czesciowa_bez_zrodla_odmawia_przed_zapisem(conn):
+    with pytest.raises(KpirError) as blad:
+        kpir_reguly.wstaw_regule(
+            conn,
+            sprzedawca_nip=NIP_DOSTAWCY,
+            kolumna_kosztu="15",
+            prawo_do_odliczenia="czesciowe",
+            proporcja=Decimal("0.5"),
+        )
+    assert _kod(blad.value) == "kpir.regula_brak_podstawy"
+    assert kpir_reguly.reguly(conn) == ()
+
+
+def test_zrodlo_przy_innym_prawie_niz_czesciowe_odmawia(conn):
+    with pytest.raises(KpirError) as blad:
+        kpir_reguly.wstaw_regule(
+            conn,
+            sprzedawca_nip=NIP_DOSTAWCY,
+            kolumna_kosztu="15",
+            prawo_do_odliczenia="pelne",
+            podstawa_czesciowego="art90",
+        )
+    assert _kod(blad.value) == "kpir.regula_podstawa_zbedna"
+    assert kpir_reguly.reguly(conn) == ()
+
+
+def test_nieznane_zrodlo_regula_odmawia(conn):
+    with pytest.raises(KpirError) as blad:
+        kpir_reguly.wstaw_regule(
+            conn,
+            sprzedawca_nip=NIP_DOSTAWCY,
+            kolumna_kosztu="15",
+            prawo_do_odliczenia="czesciowe",
+            proporcja=Decimal("0.5"),
+            podstawa_czesciowego="zgadywane",
+        )
+    assert _kod(blad.value) == "kpir.regula_podstawa"
+
+
+def test_dodaj_regule_czesciowa_zapisuje_zrodlo_w_dzienniku(conn, cfg):
+    uslugi_kpir.dodaj_regule_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        sprzedawca_nip=NIP_DOSTAWCY,
+        kolumna_kosztu="15",
+        prawo_do_odliczenia="czesciowe",
+        proporcja=Decimal("0.5"),
+        podstawa_czesciowego="szacunek_ust8",
+    )
+    (regula,) = kpir_reguly.reguly(conn)
+    assert regula.podstawa_czesciowego == "szacunek_ust8"
+    (wpis,) = [
+        w
+        for w in dziennik.wpisy(conn, encja="regula_zakupu")
+        if w["operacja"] == "regula_zakupu_dodana"
+    ]
+    assert json.loads(wpis["dane_po"])["podstawa_czesciowego"] == "szacunek_ust8"
+
+
+def test_dwa_zrodla_przy_tej_samej_proporcji_licza_sie_osobno(conn):
+    # Te same 0,5 z art. 90 i z pojazdu to dwie różne decyzje: osobne liczniki i osobne propozycje.
+    for numer in range(2):
+        _zaksieguj(
+            conn, nr_ksef=f"A{numer}", odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa="art90"
+        )
+    _zaksieguj(
+        conn, nr_ksef="P0", odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa="pojazd_86a"
+    )
+    propozycje = kpir_reguly.propozycje(conn, 2)
+    assert [(p.podstawa_czesciowego, p.liczba_decyzji) for p in propozycje] == [("art90", 2)]
+    assert "--podstawa-czesciowego art90" in kpir_reguly.zdanie_propozycji(propozycje[0])
+
+    _zaksieguj(
+        conn, nr_ksef="P1", odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa="pojazd_86a"
+    )
+    propozycje = kpir_reguly.propozycje(conn, 2)
+    assert sorted((p.podstawa_czesciowego, p.liczba_decyzji) for p in propozycje) == [
+        ("art90", 2),
+        ("pojazd_86a", 2),
+    ]
+
+
+def test_odrzucenie_jednego_zrodla_nie_odrzuca_drugiego(conn):
+    for numer in range(3):
+        _zaksieguj(
+            conn, nr_ksef=f"A{numer}", odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa="art90"
+        )
+    for numer in range(2):
+        _zaksieguj(
+            conn, nr_ksef=f"P{numer}", odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa="pojazd_86a"
+        )
+    # `odrzuc` bierze pierwszą propozycję NIP: przy 3 i 2 decyzjach to art. 90 (większa liczba).
+    odrzucona = kpir_reguly.odrzuc(conn, NIP_DOSTAWCY, prog=2)
+    assert odrzucona.podstawa_czesciowego == "art90"
+    assert [p.podstawa_czesciowego for p in kpir_reguly.propozycje(conn, 2)] == ["pojazd_86a"]
+
+
+def test_decyzja_czesciowa_bez_zrodla_nie_liczy_sie_do_propozycji(conn):
+    # Wiersz sprzed migracji 0407 nie ma źródła: nie wiadomo, czym decyzja była, więc nie daje propozycji,
+    # której nie da się zapisać.
+    for numer in range(2):
+        _zaksieguj(
+            conn, nr_ksef=f"K{numer}", odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa="art90"
+        )
+    conn.execute("UPDATE rejestr_vat_zakup SET podstawa_czesciowego = NULL")
+    assert kpir_reguly.propozycje(conn, 2) == ()
+
+
+def test_regula_sprzed_zrodla_podpowiada_proporcje_i_wymaga_wyboru(conn, cfg):
+    # Reguła bez kolumny źródła (zapisana przed migracją 0413): podpowiada proporcję, a źródło trzeba
+    # wybrać przy księgowaniu. Bez wyboru księgowanie odmawia i nie zapisuje wpisu.
+    conn.execute(
+        "INSERT INTO regula_zakupu (sprzedawca_nip, kolumna_kosztu, prawo_do_odliczenia, "
+        "proporcja_odliczenia, srodek_trwaly) VALUES (?, '15', 'czesciowe', '0.5', 0)",
+        (NIP_DOSTAWCY,),
+    )
+    regula = uslugi_kpir.podpowiedz_reguly_zakupu(conn, NIP_DOSTAWCY)
+    assert regula is not None
+    assert regula.podstawa_czesciowego is None
+    assert regula.proporcja == Decimal("0.5")
+    assert "nie podano w regule" in kpir_reguly.opis_decyzji("15", "czesciowe", Decimal("0.5"), False, None)
+
+    faktura_id = _wstaw_fakture_zakupu(conn, nr_ksef="K1")
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg,
+            conn,
+            faktura_id,
+            kontekst=kontekst_testowy(),
+            miesiac="2026-08",
+            kolumna_kosztu="15",
+            odliczenie="czesciowe",
+            proporcja=Decimal("0.5"),
+        )
+    assert blad.value.kod == "rejestr_vat.podstawa_brak"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (faktura_id,)
+    ).fetchone()[0] == 0

@@ -17,11 +17,14 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.podatki import vat_kasowy
 from eliczydlo.rejestr_vat import model as rv_model
-from tests.conftest import oznacz_podmiot
+from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
+from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.test_jpk_v7k import _zapisz_config
 
 NIP_DOSTAWCY = "1112223344"
 
@@ -454,5 +457,99 @@ def test_korekta_zbiorcza_zaplaconych_faktur_przechodzi_a_spoza_ksef_odmawia(con
         vat_kasowy.zakupy_okresu(conn, "2027-06")
 
     assert blad.value.kod == "podatki.vat_kasowy_korekta_bez_faktury"
-    # Odmowa dotyczy okresu korekty; następny miesiąc bez zapłat ma pusty wynik, a nie tę samą odmowę.
+    # Odmowa dotyczy okresu korekty; następny miesiąc bez zapłat ma pusty wynik, a nie ta sama odmowa.
     assert _kwoty_okresu(conn, "2027-07") == []
+
+
+@pytest.fixture
+def cfg(tmp_path: Path):
+    return core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
+
+
+def _zbiorcza_korekta(conn, tmp_path, nr_korekty: str) -> tuple[int, int, int]:
+    """Dwie faktury kasowe: pierwsza 1230,00 zł zapłacona w całości w maju, druga niezapłacona. Korekta zbiorcza
+    -615,00 zł (netto -500,00, VAT -115,00) w czerwcu, bez podziału w XML. Zwraca (pierwsza, druga, korekta)."""
+    pierwsza = _faktura(
+        conn, nr="C073-25", data="2027-05-10", netto="1000.00", vat="230.00",
+        data_nadania="2027-05-10T10:00:05+00:00",
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-05-20', '1230.00')",
+        (pierwsza,),
+    )
+    conn.commit()
+    _zakup_kasowy(conn, pierwsza)
+    druga = _faktura(
+        conn, nr="C073-26", data="2027-05-12", netto="1000.00", vat="230.00",
+        data_nadania="2027-05-12T10:00:05+00:00",
+    )
+    _zakup_kasowy(conn, druga)
+    korekta = _faktura(
+        conn, nr=nr_korekty, data="2027-06-15", netto="-500.00", vat="-115.00",
+        data_nadania="2027-06-15T10:00:05+00:00",
+        sciezka_xml=_xml_korekty_zbiorczej(tmp_path, f"{nr_korekty}.xml", ["KSEF-C073-25", "KSEF-C073-26"]),
+    )
+    _zakup_kasowy(conn, korekta)
+    return pierwsza, druga, korekta
+
+
+def test_podzial_korekty_zbiorczej_liczy_kazda_fakture_osobno(conn, tmp_path):
+    # Podział 246,00 zł na zapłaconą fakturę i 369,00 zł na niezapłaconą. Odlicza się tylko zapłacona część:
+    # 246,00 zł brutto = netto 200,00 zł (500 × 246 / 615) i VAT 46,00 zł (115 × 246 / 615). Czerwiec: K_42 = -200,00, K_43 = -46,00.
+    pierwsza, druga, korekta = _zbiorcza_korekta(conn, tmp_path, "C073-27")
+    conn.executemany(
+        "INSERT INTO podzial_korekty_zakupu (korekta_faktura_zakupu_id, faktura_zakupu_id, kwota_brutto) "
+        "VALUES (?, ?, ?)",
+        [(korekta, pierwsza, "246.00"), (korekta, druga, "369.00")],
+    )
+    conn.commit()
+
+    assert _kwoty_okresu(conn, "2027-06") == [{"k_42": Decimal("-200.00"), "k_43": Decimal("-46.00")}]
+
+
+def test_podziel_korekte_odmawia_sumy_innej_niz_kwota_korekty(conn, tmp_path, cfg):
+    _pierwsza, druga, korekta = _zbiorcza_korekta(conn, tmp_path, "C073-28")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_kasowy.podziel_korekte_zakupu(
+            cfg, conn, kontekst=kontekst_testowy(), korekta_id=korekta,
+            czesci=f"{_pierwsza}=246.00;{druga}=368.99",
+        )
+    assert blad.value.kod == "podatki.vat_kasowy_podzial"
+    assert conn.execute("SELECT COUNT(*) FROM podzial_korekty_zakupu").fetchone()[0] == 0
+
+
+def test_podziel_korekte_odmawia_faktury_spoza_korekty(conn, tmp_path, cfg):
+    _pierwsza, _druga, korekta = _zbiorcza_korekta(conn, tmp_path, "C073-29")
+    obca = _faktura(
+        conn, nr="C073-30", data="2027-05-11", netto="100.00", vat="23.00",
+        data_nadania="2027-05-11T10:00:05+00:00",
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_kasowy.podziel_korekte_zakupu(
+            cfg, conn, kontekst=kontekst_testowy(), korekta_id=korekta,
+            czesci=f"{obca}=615.00",
+        )
+    assert blad.value.kod == "podatki.vat_kasowy_podzial"
+
+
+def test_podziel_korekte_zapisuje_podzial_zastepuje_poprzedni_i_zostawia_dziennik(conn, tmp_path, cfg):
+    pierwsza, druga, korekta = _zbiorcza_korekta(conn, tmp_path, "C073-31")
+    uslugi_vat_kasowy.podziel_korekte_zakupu(
+        cfg, conn, kontekst=kontekst_testowy(), korekta_id=korekta,
+        czesci=f"{pierwsza}=246.00;{druga}=369.00",
+    )
+    uslugi_vat_kasowy.podziel_korekte_zakupu(
+        cfg, conn, kontekst=kontekst_testowy(), korekta_id=korekta,
+        czesci=f"{pierwsza}=123.00;{druga}=492.00",
+    )
+
+    wiersze = conn.execute(
+        "SELECT faktura_zakupu_id, kwota_brutto FROM podzial_korekty_zakupu "
+        "WHERE korekta_faktura_zakupu_id = ? ORDER BY faktura_zakupu_id",
+        (korekta,),
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [(pierwsza, "123.00"), (druga, "492.00")]
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'podzial_korekty_zakupu'"
+    ).fetchone()[0] == 2

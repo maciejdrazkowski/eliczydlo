@@ -166,29 +166,6 @@ def test_kod_urzedu_to_lista_z_wykazu(qtbot, watek_gotowy):
     assert combo.currentIndex() == 0
 
 
-def test_kod_urzedu_z_configu_pojawia_sie_na_liscie(qtbot, tmp_path):
-    """Kod ustawiony w config.toml jest WYBRANY na liście po odświeżeniu —
-    ekran pokazuje stan configu, nie pierwszą opcję listy."""
-    dane = dict(_cfg(tmp_path).dane_surowe)  # type: ignore[attr-defined]
-    dane["jpk"] = {"kod_urzedu_skarbowego": "0202"}
-    cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
-    sciezka_bazy = tmp_path / "test.db"
-    conn_setup = db.polacz(sciezka_bazy)
-    db.migruj(conn_setup)
-    conn_setup.close()
-    watek = WatekBazy(cfg, sciezka_bazy)
-    try:
-        ekran = EkranCentrumUstawieniaFirmy(cfg, watek)
-        qtbot.addWidget(ekran)
-        with qtbot.waitSignal(watek.wynik_gotowy, timeout=5000):
-            ekran.odswiez()
-        assert ekran._kod_urzedu_nowa() == "0202"
-        assert ekran._zmiany() == ()
-    finally:
-        watek.zatrzymaj()
-        watek.wait()
-
-
 def _ekran_z_kodem_w_configu(qtbot, tmp_path, pomost_zadan, kod: str):
     dane = dict(_cfg(tmp_path).dane_surowe)  # type: ignore[attr-defined]
     dane["jpk"] = {"kod_urzedu_skarbowego": kod}

@@ -607,6 +607,7 @@ def _zbuduj_dra(
         # bez zbiegu, 05 70/05 72, 05 90/05 92) daje kwoty niezerowe;
         # przy zbiegu i uldze na start tryb ma je zerowe i te same
         # defaults generatora wystarczają.
+        podstawa_er=tryb.podstawa_er,
         podstawa_spol=tryb.podstawa,
         podstawa_chorobowej_spol=tryb.podstawa_chorobowej,
         emerytalne=tryb.emerytalne,
@@ -1090,7 +1091,7 @@ def _platnik_jdg(
         pesel=platnik.pesel,
         kod=tryb.kod_tytulu,
         wymiar=None,
-        podstawa_er=tryb.podstawa,
+        podstawa_er=tryb.podstawa_er,
         podstawa_chorobowa=tryb.podstawa_chorobowej,
         podstawa_wypadkowa=tryb.podstawa,
         emerytalne_ub=tryb.emerytalne,

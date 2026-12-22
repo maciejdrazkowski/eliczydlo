@@ -16,9 +16,9 @@ from decimal import Decimal
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
-from eliczydlo.jpk.dane import WARUNEK_JPK
 from eliczydlo.podatki.momenty import obowiazek_wdt
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
+from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi.prawo_odliczenia import prawo_do_odliczenia
 from eliczydlo.uslugi.wejscie import operacja
@@ -85,7 +85,7 @@ def zapisz_wnt(
     with operacja(conn, kontekst):
         dostawa = _data("Data dostawy", data_dostawy)
         wystawienie = _data("Data wystawienia", data_wystawienia)
-        prawo, proporcja = prawo_do_odliczenia(
+        prawo, proporcja, _podstawa = prawo_do_odliczenia(
             conn, odliczenie, obowiazek_wdt(dostawa, wystawienie).year
         )
         return rv_nabycie.zapisz_wnt(
@@ -122,7 +122,7 @@ def zapisz_import(
     """Import towarów rozliczany w deklaracji, w złotych z dokumentu celnego: K_25/K_26 i K_42/K_43 wg prawa do odliczenia."""
     with operacja(conn, kontekst):
         dopuszczenie = _data("Data dopuszczenia", data_dopuszczenia)
-        prawo, proporcja = prawo_do_odliczenia(conn, odliczenie, dopuszczenie.year)
+        prawo, proporcja, _podstawa = prawo_do_odliczenia(conn, odliczenie, dopuszczenie.year)
         return rv_nabycie.zapisz_import(
             conn,
             dowod=dowod,
@@ -147,7 +147,7 @@ def ustaw_odliczenie(
     """Prawo do odliczenia dla nabycia zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana.
     Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
-        prawo, proporcja = prawo_do_odliczenia(
+        prawo, proporcja, _podstawa = prawo_do_odliczenia(
             conn, odliczenie, rv_nabycie.rok_obowiazku(conn, nabycie_id)
         )
         rv_nabycie.ustaw_odliczenie(
@@ -165,28 +165,86 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
     Zwraca okres, za który nabycie było."""
     with operacja(conn, kontekst):
         wiersz = conn.execute(
-            "SELECT okres FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
+            "SELECT okres, wycofane_dnia FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
         ).fetchone()
         if wiersz is None:
             raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
         okres: str = wiersz[0]
+        if wiersz[1] is not None:
+            raise NieprawidloweDaneError(
+                f"Nabycie {nabycie_id} jest wycofane z {wiersz[1]}; wpis ze śladem w dzienniku się nie usuwa.",
+                kod="rejestr_vat.wycofane_juz",
+            )
         if uslugi_vat_ue.zlozona(conn, okres):
             raise NieprawidloweDaneError(
                 f"Informacja VAT-UE za {okres} jest już złożona, więc nabycie {nabycie_id} nie może zniknąć "
                 "bez korekty. Zmiana idzie korektą VAT-UEK.",
                 kod="rejestr_vat.nabycie_po_zlozeniu",
             )
-        zlozony_jpk = conn.execute(
-            f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK}) AND okres = ? AND status = 'przyjete' LIMIT 1",
-            (okres,),
-        ).fetchone()
-        if zlozony_jpk is not None:
+        if uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, okres):
             raise NieprawidloweDaneError(
                 f"JPK za {okres} jest już złożony, więc nabycie {nabycie_id} nie może zniknąć bez korekty JPK.",
                 kod="rejestr_vat.nabycie_po_zlozeniu",
             )
         rv_nabycie.usun(conn, nabycie_id=nabycie_id)
         return okres
+
+
+def _zlozono(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy za `okres` złożono VAT-UE albo JPK: V7M za ten miesiąc, V7K za kwartał, w którym miesiąc leży."""
+    return uslugi_vat_ue.zlozona(conn, okres) or uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, okres)
+
+
+def wycofaj_nabycie(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nabycie_id: int,
+    uzasadnienie: str,
+) -> str:
+    """Wycofuje nabycie zapisane z błędem. Wpis zostaje w bazie z datą i uzasadnieniem, a z rejestru, VAT-UE i JPK
+    znika; ten sam numer dokumentu można wpisać od nowa. Działa też po złożeniu okresu: wtedy program mówi, że
+    korektę składa się ręcznie, bo nic nie wysyła. Ta sama funkcja dla CLI, okna i strony."""
+    with operacja(conn, kontekst):
+        okres = rv_nabycie.wycofaj_nabycie(conn, nabycie_id=nabycie_id, uzasadnienie=uzasadnienie)
+        zlozone = _zlozono(conn, okres)
+    tekst = f"Wycofano nabycie id={nabycie_id} za {okres}."
+    if zlozone:
+        tekst += (
+            f" Za {okres} złożono już VAT-UE albo JPK: wpis zniknie z pliku dopiero korektą, "
+            "którą składa się ręcznie; program jej nie wysyła."
+        )
+    return tekst
+
+
+def wycofaj_dowod(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_sprzedazy_id: int,
+    uzasadnienie: str,
+) -> str:
+    """Wycofuje aktywny dowód wywozu faktury z uzasadnieniem i śladem w dzienniku. Faktura wraca do stanu bez
+    dowodu: brak pokazuje się do terminu deklaracji, a nowy dowód wpisuje się poleceniem `dowod-wdt`. Złożony plik
+    za okres z dowodem albo za okres, do którego dostawa wraca ze stawką krajową, dostaje komunikat o korekcie,
+    bo program jej nie wysyła. Ta sama funkcja dla CLI, okna i strony."""
+    with operacja(conn, kontekst):
+        okresy = rv_nabycie.okresy_wykazania_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
+        rodzaj = rv_nabycie.wycofaj_dowod(
+            conn, faktura_sprzedazy_id=faktura_sprzedazy_id, uzasadnienie=uzasadnienie
+        )
+        zlozone = [okres for okres in okresy if _zlozono(conn, okres)]
+    tekst = (
+        f"Wycofano dowód {rodzaj} faktury id={faktura_sprzedazy_id}. Bez dowodu dostawa nie wejdzie jako 0 %, "
+        "tylko ze stawką krajową (bez stawki program wskaże brak). Brak dowodu program pokazuje tylko do terminu "
+        "deklaracji, w której dowód jeszcze daje 0 %; potem już go nie wskazuje."
+    )
+    for okres in zlozone:
+        tekst += (
+            f" Za {okres} złożono już VAT-UE albo JPK: zmiana dotrze do pliku dopiero korektą, "
+            "którą składa się ręcznie; program jej nie wysyła."
+        )
+    return tekst
 
 
 def zapisz_dowod(

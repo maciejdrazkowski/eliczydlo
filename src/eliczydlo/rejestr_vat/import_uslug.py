@@ -568,7 +568,11 @@ def zapisz_fakture(
 
 
 def zasilanie_import_uslug(
-    conn: sqlite3.Connection, faktura_zakupu_id: int, *, srodek_trwaly: bool = False
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    srodek_trwaly: bool = False,
+    podstawa_czesciowego: rv.PodstawaCzesciowego | None = None,
 ) -> tuple[int | None, int | None]:
     """Wpisuje import usług z faktury `poza_ksef` po obu stronach rejestru VAT
     jednym zapisem: `rejestr_vat_import_uslug` (K_27/K_28 albo K_29/K_30) i
@@ -609,6 +613,7 @@ def zasilanie_import_uslug(
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
         proporcja = None if f["proporcja_odliczenia_importu"] is None else Decimal(f["proporcja_odliczenia_importu"])
+        rv.waliduj_podstawe(prawo, podstawa_czesciowego)
         vat_do_odliczenia = _vat_do_odliczenia(prawo, proporcja, Decimal(podatek))
         k_podstawa, k_podatek = ("k_29", "k_30") if dostawca.z_ue else ("k_27", "k_28")
 
@@ -645,9 +650,9 @@ def zasilanie_import_uslug(
             INSERT INTO rejestr_vat_zakup (
                 okres, faktura_zakupu_id, nr_dostawcy, kod_kraju_tin, nazwa_dostawcy,
                 dowod_zakupu, data_zakupu, nr_ksef, off, bfk, imp,
-                prawo_do_odliczenia, proporcja_odliczenia, srodek_trwaly, kurs_vat, tabela_vat,
-                {kol_netto}, {kol_vat}
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 0, ?, ?, ?, ?, ?, ?, ?)
+                prawo_do_odliczenia, proporcja_odliczenia, podstawa_czesciowego, srodek_trwaly, kurs_vat,
+                tabela_vat, {kol_netto}, {kol_vat}
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 0, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres,
@@ -659,6 +664,7 @@ def zasilanie_import_uslug(
                 f["data_wystawienia"],
                 prawo,
                 None if proporcja is None else str(proporcja),
+                podstawa_czesciowego,
                 1 if srodek_trwaly else 0,
                 f["kurs_vat"],
                 f["tabela_vat"],
@@ -687,7 +693,15 @@ def zasilanie_import_uslug(
 
 
 #: Kolumny wiersza zakupu, które zmienia zmiana prawa do odliczenia importu; trafiają do dziennika przed i po.
-_KOLUMNY_DZIENNIKA_ZAKUPU: tuple[str, ...] = ("prawo_do_odliczenia", "proporcja_odliczenia", "k_40", "k_41", "k_42", "k_43")
+_KOLUMNY_DZIENNIKA_ZAKUPU: tuple[str, ...] = (
+    "prawo_do_odliczenia",
+    "proporcja_odliczenia",
+    "podstawa_czesciowego",
+    "k_40",
+    "k_41",
+    "k_42",
+    "k_43",
+)
 
 
 def _stan_zakupu_importu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sqlite3.Row | None:
@@ -704,6 +718,7 @@ def ustaw_odliczenie(
     faktura_zakupu_id: int,
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
+    podstawa_czesciowego: rv.PodstawaCzesciowego | None,
 ) -> None:
     """Prawo do odliczenia z importu usług dla faktury zapisanej bez niego (sprzed migracji 0216)
     albo jego zmiana. Zmienia wiersz zakupu, a K_42/K_43 (albo K_40/K_41 dla środka) idą za nim.
@@ -728,6 +743,7 @@ def ustaw_odliczenie(
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
         _sprawdz_odliczenie(prawo_do_odliczenia, proporcja, ma_vat=True)
+        rv.waliduj_podstawe(prawo_do_odliczenia, podstawa_czesciowego)
         zakup = _stan_zakupu_importu(conn, faktura_zakupu_id)
         if zakup is None:
             raise NieprawidloweDaneError(
@@ -759,10 +775,11 @@ def ustaw_odliczenie(
         )
         conn.execute(
             f"UPDATE rejestr_vat_zakup SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, "
-            f"{kol_netto} = ?, {kol_vat} = ? WHERE faktura_zakupu_id = ?",
+            f"podstawa_czesciowego = ?, {kol_netto} = ?, {kol_vat} = ? WHERE faktura_zakupu_id = ?",
             (
                 prawo_do_odliczenia,
                 None if proporcja is None else str(proporcja),
+                podstawa_czesciowego,
                 None if prawo_do_odliczenia == "brak" else str(podstawa),
                 None if vat_do_odliczenia is None else str(vat_do_odliczenia),
                 faktura_zakupu_id,

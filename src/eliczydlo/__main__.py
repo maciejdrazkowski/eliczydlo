@@ -625,6 +625,7 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
             kolumna_kosztu=args.kolumna,
             odliczenie=None if args.odliczenie == "przepis" else args.odliczenie,
             proporcja=proporcja,
+            podstawa_czesciowego=args.podstawa_czesciowego,
             srodek_trwaly=args.srodek_trwaly,
             leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
                 parsuj_kwote(args.leasing_wartosc_samochodu) if args.leasing_wartosc_samochodu else None,
@@ -685,6 +686,7 @@ def _zdanie_reguly_zakupu(regula: RegulaZakupu) -> str:
             regula.prawo_do_odliczenia,
             regula.proporcja,
             regula.srodek_trwaly,
+            regula.podstawa_czesciowego,
         )
         + "."
     )
@@ -720,6 +722,7 @@ def _polecenie_kpir_reguly_zakupu_lista(args: argparse.Namespace) -> int:
                 regula.prawo_do_odliczenia,
                 regula.proporcja,
                 regula.srodek_trwaly,
+                regula.podstawa_czesciowego,
             )
         )
     prog = cfg.prog_reguly_zakupu
@@ -768,6 +771,7 @@ def _polecenie_kpir_reguly_zakupu_zapisz(args: argparse.Namespace) -> int:
             kolumna_kosztu=args.kolumna,
             prawo_do_odliczenia=args.odliczenie,
             proporcja=parsuj_proporcje_ulamek(args.proporcja) if args.proporcja else None,
+            podstawa_czesciowego=args.podstawa_czesciowego,
             srodek_trwaly=args.srodek_trwaly,
         )
         print(f"Zapisano regułę księgowania zakupu id={regula_id} dla NIP {args.nip}.")
@@ -1464,6 +1468,7 @@ def _polecenie_ksiegi_dekret_zakup(args: argparse.Namespace) -> int:
             termin=date.fromisoformat(args.termin),
             odliczenie=args.odliczenie,
             proporcja=proporcja,
+            podstawa_czesciowego=args.podstawa_czesciowego,
             srodek_trwaly=args.srodek_trwaly == "tak",
             konto_zaliczek=args.konto_zaliczek,
             zaliczki=tuple(args.zaliczki or ()),
@@ -2434,7 +2439,7 @@ def _polecenie_cit_profil_pokaz(args: argparse.Namespace) -> int:
 def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
     """`korekty-vat` — wpisy człowieka do korekt odliczenia. Każde polecenie woła usługę
     `uslugi.korekty_vat`, tę samą co okno i strona (reguła 4 AGENTS.md)."""
-    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, VatJpkError
     from eliczydlo.klienci import polecenia
     from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 
@@ -2442,7 +2447,7 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
     try:
         polecenie = args.korekty_vat_polecenie
         if polecenie == "pojazd":
-            polecenia.wpisz_pojazd_vat(
+            zdanie = polecenia.wpisz_pojazd_vat(
                 cfg,
                 conn,
                 faktura_zakupu_id=args.faktura_zakup,
@@ -2454,9 +2459,10 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 rodzaj_wiersza=args.rodzaj,
                 konstrukcja_wyklucza_prywatne=args.konstrukcja_wyklucza_prywatne,
                 odprzedaz_najem_bez_ewidencji=args.odprzedaz_najem_bez_ewidencji,
+                proporcja_szacunkowa_tekst=args.szacunek or "",
                 kontekst=_kontekst(cfg, "korekty-vat pojazd"),
             )
-            print(f"Pojazd z faktury zakupu #{args.faktura_zakup}: odliczenie {args.udzial} % VAT.")
+            print(zdanie)
         elif polecenie == "zmiana-przeznaczenia":
             zmiana_id = polecenia.zmiana_przeznaczenia_vat(
                 cfg,
@@ -2503,10 +2509,29 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 print(uslugi_korekty_vat.ZDANIE_BRAKU_TERMINOW_VAT26)
             for t in terminy:
                 print(uslugi_korekty_vat.zdanie_terminu_vat26(t))
+        elif polecenie == "zrodlo":
+            if args.zrodlo_polecenie == "lista":
+                for wiersz in polecenia.zdania_zakupow_bez_zrodla_vat(
+                    cfg, conn, kontekst=_kontekst(cfg, "korekty-vat zrodlo lista")
+                ):
+                    print(wiersz)
+            elif args.zrodlo_polecenie == "uzupelnij":
+                print(
+                    polecenia.uzupelnij_zrodlo_proporcji_vat(
+                        cfg,
+                        conn,
+                        faktura_zakupu_id=args.faktura_zakup,
+                        podstawa=args.podstawa,
+                        kontekst=_kontekst(cfg, "korekty-vat zrodlo uzupelnij"),
+                    )
+                )
+            else:
+                print("Podaj polecenie: lista albo uzupelnij.")
+                return 2
         else:
-            print("Podaj polecenie: pojazd, zmiana-przeznaczenia, ulga-zle-dlugi, proporcja, vat26.")
+            print("Podaj polecenie: pojazd, zmiana-przeznaczenia, ulga-zle-dlugi, proporcja, zrodlo, vat26.")
             return 2
-    except (KonfiguracjaError, NieprawidloweDaneError, ArithmeticError) as e:
+    except (KonfiguracjaError, NieprawidloweDaneError, VatJpkError, ArithmeticError) as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:
@@ -2561,8 +2586,9 @@ def _polecenie_vat_spolki_popraw(args: argparse.Namespace) -> int:
 
     try:
         obowiazuje_od = date.fromisoformat(args.od)
+        nowy_od = date.fromisoformat(args.nowy_od) if args.nowy_od else None
     except ValueError:
-        print(f"ODMOWA: data „{args.od}” nie ma postaci RRRR-MM-DD.")
+        print(f"ODMOWA: data „{args.od}” albo „{args.nowy_od}” nie ma postaci RRRR-MM-DD.")
         return 1
     cfg, conn = _otworz_baze(args)
     try:
@@ -2574,6 +2600,7 @@ def _polecenie_vat_spolki_popraw(args: argparse.Namespace) -> int:
             status_vat=args.status_vat,
             podstawa=args.podstawa,
             powod=args.powod,
+            nowy_od=nowy_od,
         )
     except (KonfiguracjaError, NieprawidloweDaneError, PodatkiError) as e:
         print(f"ODMOWA: {e}")
@@ -4009,6 +4036,28 @@ def _polecenie_podatki_vat_kasowy_zaplata_zakup(args: argparse.Namespace) -> int
         conn.close()
         return 1
     print(f"Zapisano zapłatę {args.kwota} zł za zakup id {args.faktura} z dnia {dzien.isoformat()}.")
+    conn.close()
+    return 0
+
+
+def _polecenie_podatki_vat_kasowy_podziel_korekte(args: argparse.Namespace) -> int:
+    """`podatki vat-kasowy podziel-korekte`: ta sama funkcja co strona i okno (`klienci.polecenia`)."""
+    from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_vat_kasowy.podziel_korekte_zakupu(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki vat-kasowy podziel-korekte korekta id {args.korekta}"),
+            korekta_id=args.korekta,
+            czesci=args.czesci,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Zapisano podział korekty id {args.korekta}: {args.czesci}.")
     conn.close()
     return 0
 
@@ -10329,6 +10378,46 @@ def _polecenie_rejestr_vat_nabycie_usun(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_rejestr_vat_nabycie_wycofaj(args: argparse.Namespace) -> int:
+    """`rejestr-vat nabycie-wycofaj`: wycofuje nabycie z błędem z uzasadnieniem; wpis zostaje ze śladem. Ta sama
+    funkcja co okno i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        print(
+            uslugi_towary_ue.wycofaj_nabycie(
+                conn,
+                kontekst=_kontekst(cfg, f"rejestr-vat nabycie-wycofaj {args.id}"),
+                nabycie_id=args.id,
+                uzasadnienie=args.uzasadnienie,
+            )
+        )
+    finally:
+        conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_dowod_wycofaj(args: argparse.Namespace) -> int:
+    """`rejestr-vat dowod-wycofaj`: wycofuje aktywny dowód wywozu faktury z uzasadnieniem. Ta sama funkcja co okno
+    i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        print(
+            uslugi_towary_ue.wycofaj_dowod(
+                conn,
+                kontekst=_kontekst(cfg, f"rejestr-vat dowod-wycofaj faktura {args.faktura}"),
+                faktura_sprzedazy_id=args.faktura,
+                uzasadnienie=args.uzasadnienie,
+            )
+        )
+    finally:
+        conn.close()
+    return 0
+
+
 def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> int:
     """`rejestr-vat import-uslug-odliczenie`: prawo do odliczenia importu usług z faktury spoza KSeF
     zapisanej bez niego (sprzed migracji 0216). Ta sama funkcja co okno i strona (`uslugi.zakupy_zagraniczne`)."""
@@ -11094,13 +11183,13 @@ def _polecenie_jpk_st(args: argparse.Namespace) -> int:
 
     try:
         if args.podglad:
-            # Podgląd nie zapisuje pliku i nie waliduje wobec XSD, ale
-            # ZBIERA dane — czyli sprawdza dokładnie to, o co pyta się
-            # przed terminem: czy któremuś środkowi brakuje danych. Sam
-            # odczyt nie jest zdarzeniem (nie idzie przez `uslugi/`, nie
-            # zostawia wpisu w dzienniku) — ten sam wybór, co przy
-            # `jpk pkpir --podglad`.
-            dane = jpk_st.zbierz(conn, args.rok)
+            # Podgląd nie zapisuje pliku i nie waliduje wobec XSD, ale idzie tą SAMĄ kontrolą co
+            # generacja (`jpk_st.przygotuj`): odmowa, która by zatrzymała plik, zatrzymuje też podgląd,
+            # a ostrzeżenie o odpisach, których nie da się zaksięgować, pokazuje się w obu. Sam odczyt
+            # nie jest zdarzeniem (nie idzie przez `uslugi/`, nie zostawia wpisu w dzienniku) — ten sam
+            # wybór, co przy `jpk pkpir --podglad`.
+            przygotowanie = jpk_st.przygotuj(cfg, conn, args.rok)
+            dane = przygotowanie.dane
             print(f"JPK_ST {args.rok} — podgląd (bez zapisu, bez walidacji XSD)")
             for w in dane.wiersze:
                 print(
@@ -11110,6 +11199,8 @@ def _polecenie_jpk_st(args: argparse.Namespace) -> int:
                     f"{w.odpisy_narastajaco}"
                 )
             print(f"  pozycji ewidencji: {len(dane.wiersze)}")
+            for ostrzezenie in przygotowanie.ostrzezenia:
+                print(f"  UWAGA: {ostrzezenie}")
             conn.close()
             return 0
 
@@ -11140,6 +11231,8 @@ def _polecenie_jpk_st(args: argparse.Namespace) -> int:
 
     print(f"JPK_ST za {wynik.rok} zapisany: {wynik.sciezka_xml}")
     print(f"  pozycji ewidencji: {len(wynik.dane.wiersze)}")
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"  UWAGA: {ostrzezenie}")
     conn.close()
     return 0
 
@@ -14785,6 +14878,8 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
             dobrowolne_chorobowe=args.chorobowe,
             oswiadczenie=args.oswiadczenie,
             oswiadczenie_data_tekst=args.oswiadczenie_data,
+            naleznosc_umowy_tekst=args.naleznosc,
+            naleznosc_nieokreslona=args.naleznosc_nieokreslona,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -15490,6 +15585,9 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
             dzielo_na_rzecz_pracodawcy=tak_nie(
                 args.dzielo_na_rzecz_pracodawcy, umowa.dzielo_na_rzecz_pracodawcy if ten_sam else None
             ),
+            # Brak kwoty i brak odpowiedzi zostawia zapisaną należność: podstawia ją usługa, tak samo w oknie i na stronie.
+            naleznosc_umowy_tekst=args.naleznosc,
+            naleznosc_nieokreslona=args.naleznosc_nieokreslona,
             wymiar_etatu=args.wymiar_etatu or (umowa.wymiar_etatu if ten_sam else None),
             dobrowolne_chorobowe=bool(
                 tak_nie(
@@ -16418,6 +16516,7 @@ def _polecenie_straty_dodaj(args: argparse.Namespace) -> int:
             rok_powstania=args.rok_powstania,
             kwota_tekst=args.kwota,
             odliczono_przed_tekst=args.odliczono_przed,
+            jednorazowe_przed_programem_tekst=args.jednorazowe_przed_programem,
             uwagi=args.uwagi,
         )
     except BladProgramuError as e:
@@ -16441,6 +16540,7 @@ def _polecenie_straty_z_ksiag(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"straty z-ksiag {args.rok_powstania}"),
             rok_powstania=args.rok_powstania,
             odliczono_przed_tekst=args.odliczono_przed,
+            jednorazowe_przed_programem_tekst=args.jednorazowe_przed_programem,
         )
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
@@ -17004,6 +17104,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    from eliczydlo.rejestr_vat.model import PODSTAWY_CZESCIOWEGO
+
     zaksieguj_parser = kpir_sub.add_parser("zaksieguj", help="zaksięguj wpis do KPIR")
     zaksieguj_sub = zaksieguj_parser.add_subparsers(dest="zaksieguj_typ")
 
@@ -17032,6 +17134,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--proporcja",
         default=None,
         help="prewspółczynnik/współczynnik (0<p<1) — wymagane tylko z --odliczenie czesciowe",
+    )
+    zakup_parser.add_argument(
+        "--podstawa-czesciowego",
+        default=None,
+        choices=PODSTAWY_CZESCIOWEGO,
+        help=(
+            "skąd wzięła się proporcja przy --odliczenie czesciowe (wymagane): art90 (art. 90 ust. 4), "
+            "szacunek_ust8 (art. 90 ust. 8), pojazd_86a (połowa VAT z pojazdu, art. 86a), "
+            "prewspolczynnik_86_2a (art. 86 ust. 2a)"
+        ),
     )
     zakup_parser.add_argument(
         "--srodek-trwaly",
@@ -17126,6 +17238,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "proporcja odliczenia jako ułamek 0<p<1 (np. 0.5 dla pojazdu "
             "osobowego używanego częściowo do działalności, art. 86a ustawy "
             "o VAT) — tylko z --odliczenie czesciowe"
+        ),
+    )
+    reguly_zapisz.add_argument(
+        "--podstawa-czesciowego",
+        default=None,
+        choices=PODSTAWY_CZESCIOWEGO,
+        help=(
+            "skąd wzięła się proporcja przy --odliczenie czesciowe (wymagane): art90, szacunek_ust8, "
+            "pojazd_86a albo prewspolczynnik_86_2a; bez wyboru program odmawia, nie zgaduje"
         ),
     )
     reguly_zapisz.add_argument(
@@ -17682,6 +17803,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--proporcja",
         default=None,
         help="prewspółczynnik/współczynnik (0<p<1) — wymagane tylko z --odliczenie czesciowe",
+    )
+    ksiegi_dekret_zakup.add_argument(
+        "--podstawa-czesciowego",
+        default=None,
+        choices=PODSTAWY_CZESCIOWEGO,
+        help=(
+            "skąd wzięła się proporcja przy --odliczenie czesciowe (wymagane): art90, szacunek_ust8, "
+            "pojazd_86a albo prewspolczynnik_86_2a; bez wyboru program odmawia, nie zgaduje"
+        ),
     )
     ksiegi_dekret_zakup.add_argument(
         "--srodek-trwaly",
@@ -18485,6 +18615,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     vat_spolki_popraw.add_argument(
         "--powod", required=True, help="co było wpisane źle i dlaczego (ślad w dzienniku)"
     )
+    vat_spolki_popraw.add_argument(
+        "--nowy-od", dest="nowy_od", default=None, metavar="RRRR-MM-DD",
+        help="nowy dzień początku, gdy błędna jest data ostatniego okresu (bez tego data zostaje)",
+    )
 
     vat_spolki_lista = vat_spolki_sub.add_parser(
         "lista", help="kartoteka statusu VAT spółki, od najstarszego okresu"
@@ -18519,6 +18653,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="nabycie: zakup pojazdu (zmiana wykorzystania daje korektę z art. 90b); wydatek: np. paliwo, bez tej korekty",
     )
     kv_pojazd.add_argument("--srodek-trwaly", action="store_true")
+    kv_pojazd.add_argument(
+        "--szacunek", default=None,
+        help="szacunek proporcji z art. 90 ust. 8 jako ułamek 0<p<1 albo procent (np. 0,8 albo 80%%), tylko bez obrotu roku poprzedniego",
+    )
     kv_zmiana = korekty_vat_sub.add_parser(
         "zmiana-przeznaczenia", help="zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b)"
     )
@@ -18569,6 +18707,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "proporcja", help="proporcja art. 90 z obrotu roku poprzedniego (ust. 4, 8 i 10)"
     )
     kv_proporcja.add_argument("--rok", type=int, required=True)
+    kv_zrodlo = korekty_vat_sub.add_parser(
+        "zrodlo", help="źródło proporcji zakupu częściowego sprzed migracji 0407 (art. 90 ust. 4 albo 8)"
+    )
+    kv_zrodlo_sub = kv_zrodlo.add_subparsers(dest="zrodlo_polecenie")
+    kv_zrodlo_sub.add_parser("lista", help="zakupy z częściowym odliczeniem bez źródła proporcji")
+    kv_zrodlo_uzupelnij = kv_zrodlo_sub.add_parser("uzupelnij", help="wpisz źródło proporcji do zakupu bez źródła")
+    kv_zrodlo_uzupelnij.add_argument("--faktura-zakup", type=int, required=True)
+    kv_zrodlo_uzupelnij.add_argument(
+        "--podstawa", required=True, choices=["art90", "szacunek_ust8"],
+        help="art90: proporcja roku poprzedniego (art. 90 ust. 4); szacunek_ust8: szacunek z art. 90 ust. 8",
+    )
     korekty_vat_sub.add_parser("vat26", help="terminy VAT-26 dla wpisanych pojazdów (art. 86a ust. 12)")
 
     monitoring_parser = subparsers.add_parser(
@@ -19447,6 +19596,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     vat_kasowy_zaplata_zakup.add_argument(
         "--kwota", required=True, help="kwota brutto zapłaty, np. 1150,00 (część albo całość faktury)"
+    )
+
+    vat_kasowy_podziel_korekte = vat_kasowy_sub.add_parser(
+        "podziel-korekte",
+        help=(
+            "wpisz, jaka część kwoty zbiorczej korekty zakupu przypada na każdą fakturę pierwotną, gdy "
+            "XML korekty jej nie dzieli (art. 86 ust. 19a)"
+        ),
+    )
+    vat_kasowy_podziel_korekte.add_argument(
+        "--korekta", type=int, required=True, help="id faktury zakupu będącej korektą"
+    )
+    vat_kasowy_podziel_korekte.add_argument(
+        "--czesci",
+        required=True,
+        metavar="ID=KWOTA;ID=KWOTA",
+        help="części kwoty korekty na faktury pierwotne, np. 12=615,00;13=615,00; suma równa kwocie korekty",
     )
 
     profil_historia = profil_sub.add_parser("historia", help="dziennik zdarzeń jednego profilu")
@@ -21826,6 +21992,26 @@ def _uruchom(argv: list[str] | None = None) -> int:
     nabycie_usun_parser.add_argument(
         "--id", required=True, type=int, metavar="ID", help="id nabycia z komunikatu odmowy"
     )
+    nabycie_wycofaj_parser = rejestr_vat_sub.add_parser(
+        "nabycie-wycofaj",
+        help="wycofuje nabycie z błędem z uzasadnieniem: wpis zostaje ze śladem, z VAT-UE i JPK znika; działa też po złożeniu (korektę składa się ręcznie)",
+    )
+    nabycie_wycofaj_parser.add_argument(
+        "--id", required=True, type=int, metavar="ID", help="id nabycia z komunikatu"
+    )
+    nabycie_wycofaj_parser.add_argument(
+        "--uzasadnienie", required=True, metavar="TEKST", help="dlaczego wpis był błędny"
+    )
+    dowod_wycofaj_parser = rejestr_vat_sub.add_parser(
+        "dowod-wycofaj",
+        help="wycofuje aktywny dowód wywozu faktury z uzasadnieniem: stawka 0 % wraca do braku dowodu, nowy wpisuje się przez dowod-wdt",
+    )
+    dowod_wycofaj_parser.add_argument(
+        "--faktura", required=True, type=int, metavar="ID", help="id faktury sprzedaży z dowodem do wycofania"
+    )
+    dowod_wycofaj_parser.add_argument(
+        "--uzasadnienie", required=True, metavar="TEKST", help="dlaczego dowód był błędny"
+    )
     import_uslug_odliczenie_parser = rejestr_vat_sub.add_parser(
         "import-uslug-odliczenie",
         help="prawo do odliczenia importu usług z faktury spoza KSeF zapisanej bez niego: bez tego JPK za jej okres odmawia",
@@ -22922,6 +23108,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko umowa o dzieło, wymagane: czy dzieło wykonujesz na rzecz własnego pracodawcy (art. 8 ust. 2a)",
     )
     place_umowa_dodaj.add_argument(
+        "--naleznosc", default=None,
+        help="zlecenie i dzieło: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00",
+    )
+    place_umowa_dodaj.add_argument(
+        "--naleznosc-nieokreslona", action="store_true",
+        help="zlecenie i dzieło: w umowie kwota należności nie jest określona (zamiast --naleznosc)",
+    )
+    place_umowa_dodaj.add_argument(
         "--wymiar-etatu", default=None, metavar="L/M",
         help="tylko umowa o pracę, wymagane: wymiar etatu jako ułamek, np. 1/1 albo 1/2",
     )
@@ -23015,6 +23209,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_skoryguj.add_argument(
         "--dzielo-na-rzecz-pracodawcy", default=None, choices=["tak", "nie"],
         help="tylko umowa o dzieło, wymagane: czy dzieło wykonujesz na rzecz własnego pracodawcy (art. 8 ust. 2a)",
+    )
+    place_umowa_skoryguj.add_argument(
+        "--naleznosc", default=None,
+        help="zlecenie i dzieło: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00; "
+        "bez tej flagi zostaje zapisana kwota",
+    )
+    place_umowa_skoryguj.add_argument(
+        "--naleznosc-nieokreslona", action="store_true",
+        help="zlecenie i dzieło: w umowie kwota należności nie jest określona (zamiast --naleznosc)",
     )
     place_umowa_skoryguj.add_argument(
         "--wymiar-etatu", default=None, metavar="L/M",
@@ -23768,6 +23971,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--odliczono-przed", required=True,
         help="kwota odliczona w zeznaniach sprzed roku 2026 (0, gdy nic nie odliczono)",
     )
+    straty_dodaj.add_argument(
+        "--jednorazowe-przed-programem", required=True,
+        help="tak albo nie: czy przed programem użyto już odliczenia jednorazowego (art. 9 ust. 3 pkt 2)",
+    )
     straty_dodaj.add_argument("--uwagi", default=None)
     straty_z_ksiag = straty_sub.add_parser(
         "z-ksiag", help="strata wyliczona z zamkniętych ksiąg roku (dochód ujemny)"
@@ -23776,6 +23983,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     straty_z_ksiag.add_argument(
         "--odliczono-przed", required=True,
         help="kwota odliczona w zeznaniach sprzed roku 2026 (0, gdy nic nie odliczono)",
+    )
+    straty_z_ksiag.add_argument(
+        "--jednorazowe-przed-programem", required=True,
+        help="tak albo nie: czy przed programem użyto już odliczenia jednorazowego (art. 9 ust. 3 pkt 2)",
     )
     straty_odlicz = straty_sub.add_parser("odlicz", help="odliczenie straty od dochodu roku")
     straty_odlicz.add_argument("--strata", type=int, required=True, help="numer z `straty lista`")
@@ -24618,6 +24829,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_vat_kasowy_zaplata(args)
             if args.vat_kasowy_polecenie == "zaplata-zakup":
                 return _polecenie_podatki_vat_kasowy_zaplata_zakup(args)
+            if args.vat_kasowy_polecenie == "podziel-korekte":
+                return _polecenie_podatki_vat_kasowy_podziel_korekte(args)
         if args.podatki_polecenie == "profil":
             if args.profil_polecenie == "zapisz":
                 return _polecenie_podatki_profil_zapisz(args)
@@ -24651,6 +24864,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.korekty_vat_polecenie == "proporcja":
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "vat26":
+            return _polecenie_korekty_vat(args)
+        if args.korekty_vat_polecenie == "zrodlo":
             return _polecenie_korekty_vat(args)
 
     if args.polecenie == "vat-spolki":
@@ -25060,6 +25275,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_nabycie_odliczenie(args)
         if args.rejestr_vat_polecenie == "nabycie-usun":
             return _polecenie_rejestr_vat_nabycie_usun(args)
+        if args.rejestr_vat_polecenie == "nabycie-wycofaj":
+            return _polecenie_rejestr_vat_nabycie_wycofaj(args)
+        if args.rejestr_vat_polecenie == "dowod-wycofaj":
+            return _polecenie_rejestr_vat_dowod_wycofaj(args)
         if args.rejestr_vat_polecenie == "import-uslug-odliczenie":
             return _polecenie_rejestr_vat_import_uslug_odliczenie(args)
         if args.rejestr_vat_polecenie == "dowod-wdt":

@@ -292,7 +292,7 @@ class EkranVatJpk(QWidget):
         #: sprawdzana `przyjmij` — inaczej wynik zlecony dla podmiotu A
         #: wpadałby na ekran opisany podmiotem B.
         self._kontekst = PowlokaEkranu(
-            self, watek, cfg.firma_nip, self._podmiot_zmieniony
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony, na_odswiezenie_kopii=self._zapytaj_o_status_vat
         )
         self._stan = stan
         self._http_klient_testowy = http_klient_testowy
@@ -1405,9 +1405,10 @@ class EkranVatJpk(QWidget):
             if not isinstance(wynik, WynikGeneracjiST):
                 return
             self._panel_st.ustaw_pliki([wynik.sciezka_xml])
+            uwagi = "".join(f"\n{ostrzezenie}" for ostrzezenie in wynik.ostrzezenia)
             self._etykieta_st.setText(
                 f"Zapisano: {self._opis_pliku(wynik.sciezka_xml)} — {len(wynik.dane.wiersze)} "
-                "składników w ewidencji."
+                f"składników w ewidencji.{uwagi}"
             )
 
     def _zablokuj_przyjety_plik(self) -> None:
