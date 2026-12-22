@@ -2457,7 +2457,7 @@ def _pozycje_wplat_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, dzisi
             PozycjaSkrzynki(
                 identyfikator=f"wspolnicy:wplata:{wpis.tabela}:{wpis.id}",
                 kategoria="Terminy",
-                waga="Średnia",
+                waga="Średni",
                 tytul=f"Wpłata podatku z wypłaty wspólnikowi: {wpis.wspolnik}",
                 zdanie=(
                     f"Od {opis} wypłaconej {wpis.data_wyplaty:%d.%m.%Y} na kwotę {wpis.kwota:.2f} zł podatek "

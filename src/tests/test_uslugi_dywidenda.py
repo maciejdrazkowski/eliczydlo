@@ -501,3 +501,19 @@ def test_bez_polityki_rachunkowosci_wyplata_idzie_a_ostrzezenie_mowi_co_nie_spra
     assert len(_wiersze(conn, "dywidenda")) == 1
     assert len(wynik.ostrzezenia) == 1
     assert "nie zostało sprawdzone z bilansu" in wynik.ostrzezenia[0]
+
+
+def test_wyplata_dywidendy_nie_wywraca_skrzynki_i_pokazuje_wplate(spolka):
+    """Źródło „Wypłaty wspólników” ma wagę „Średni”, jak pozostałe źródła skrzynki. Z wagą „Średnia” sortowanie
+    całej skrzynki rzucało KeyError po zapisie dywidendy, a skrzynka wywracała się w całości. Ręcznie: PIT 1 900 zł,
+    wpłata do 20.08.2027, więc 20.07.2027 pozycja jest na liście, a źródło nie ma błędu."""
+    cfg, conn = spolka
+    wynik = _dywidenda(cfg, conn)
+
+    skrzynka_dnia = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 7, 20))
+
+    assert skrzynka_dnia.bledy_zrodel == ()
+    pozycje = [p for p in skrzynka_dnia.pozycje if p.identyfikator == f"wspolnicy:wplata:dywidenda:{wynik.id}"]
+    assert len(pozycje) == 1
+    assert pozycje[0].termin == date(2027, 8, 20)
+    assert "1900.00 zł" in pozycje[0].zdanie
