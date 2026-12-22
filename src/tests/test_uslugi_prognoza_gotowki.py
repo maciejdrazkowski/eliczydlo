@@ -1424,6 +1424,46 @@ def test_pozycja_samych_odsetek_jest_odsetkami_a_nie_wplata_zero_zl(monkeypatch)
     assert [b.termin for b in bez_kwoty] == [date(2027, 7, 20)]
 
 
+def test_odsetki_zaliczki_wchodza_do_wydatkow_obu_okien_bez_wiersza_zero_zl(tmp_path, conn, monkeypatch):
+    # Zaległości: VAT 1 000 zł do wpłaty i same odsetki od zaliczek 238 zł (`brakuje` 0). Rozliczenia miesięcy są
+    # zastąpione pustką, a w bazie nie ma faktur zakupu, więc wydatki okna 30 i 90 dni to 1 000 + 238 = 1 238 zł.
+    # Bez odsetek w sumie wyszłoby 1 000 zł, a wiersz z kwotą `brakuje` pokazałby „0,00 zł”.
+    def zaleglosc(obowiazek: str, czego_brak: str, brakuje: str, **pola) -> uslugi_zaleglosci.Zaleglosc:
+        return uslugi_zaleglosci.Zaleglosc(
+            obowiazek=obowiazek,
+            czego_brak=czego_brak,
+            okres="2026-10",
+            termin=date(2026, 11, 20),
+            termin_ustawowy=date(2026, 11, 20),
+            dni_po_terminie=17,
+            brakuje=Decimal(brakuje),
+            zdanie="",
+            naprawa="",
+            **pola,
+        )
+
+    raport = uslugi_zaleglosci.Zaleglosci(
+        na_dzien=_NA_DZIEN,
+        pozycje=(
+            zaleglosc("VAT", "wpłata", "1000"),
+            zaleglosc("Zaliczka PIT-36L", "odsetki", "0", odsetki=Decimal("238")),
+        ),
+        nie_sprawdzono=(),
+    )
+    monkeypatch.setattr(uslugi_zaleglosci, "zaleglosci", lambda cfg, conn, dzisiaj: raport)
+    monkeypatch.setattr(uslugi_prognoza, "_wplaty_prognozy", lambda cfg, conn, na_dzien: ((), (), ()))
+    _zapisz_profil(conn)
+
+    dane = uslugi_prognoza.prognoza_gotowki(_cfg(tmp_path), conn, dzisiaj=_NA_DZIEN)
+
+    assert sorted((w.nazwa, w.pozostalo) for w in dane.wplaty) == [
+        ("VAT (po terminie)", Decimal("1000")),
+        ("Zaliczka PIT-36L: odsetki (po terminie)", Decimal("238")),
+    ]
+    assert dane.okno_30.wydatki == Decimal("1238")
+    assert dane.okno_90.wydatki == Decimal("1238")
+
+
 def test_rachunek_z_ukosnikiem_w_wyciagu_bierze_walute_z_kartoteki(conn):
     """C206#9: wiersz wyciągu z `/PL...` (zapis z pola :25: sprzed poprawki parsera) trafia w rachunek z kartoteki.
     Rachunek w EUR z saldem 10 000,00 nie wchodzi do sumy w zł, więc `razem` zostaje None. Przed poprawką
