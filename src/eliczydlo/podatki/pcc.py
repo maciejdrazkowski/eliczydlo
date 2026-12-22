@@ -69,28 +69,35 @@ def rozstrzygnij_pozyczke_wspolnika(
     kierunek: str,
     wartosc_grosze: int | None = None,
     na_dzien: date | None = None,
-    podatnik_vat: bool | None = None,
+    *,
+    oprocentowana: bool | None = None,
 ) -> RozstrzygniecieUmowyPozyczki:
     """Rozstrzygnięcie dla umowy pożyczki, w której jedną stroną jest wspólnik.
 
-    Pożyczka spółki wspólnikowi udzielona przez spółkę będącą podatnikiem VAT jest zwolniona: to
-    zwolniona z VAT usługa (art. 43 ust. 1 pkt 38 ustawy o VAT), a przy zwolnieniu z VAT jednej ze stron
-    czynność nie podlega PCC (art. 2 pkt 4 lit. b ustawy o PCC). Dla spółki niebędącej podatnikiem VAT
-    pożyczka nie przekraczająca progu z rejestru (art. 9 pkt 10 lit. d) jest zwolniona, a powyżej progu
-    podatek płaci wspólnik. Bez odpowiedzi o podatniku VAT nie ma rozstrzygnięcia dla tego kierunku:
-    program nie zgaduje. Odmowa, gdy kierunek nie jest jednym z dwóch znanych: program nie zgaduje, kto pożycza."""
-    if kierunek == POZYCZKA_DLA_WSPOLNIKA and podatnik_vat is None:
-        raise ValueError("brak informacji, czy spółka udziela pożyczki jako podatnik VAT")
-    if kierunek == POZYCZKA_DLA_WSPOLNIKA and podatnik_vat:
-        return RozstrzygniecieUmowyPozyczki(
-            zwolniona=True,
-            platnik=None,
-            komunikat=(
-                "Pożyczka dla wspólnika udzielona przez podatnika VAT jest zwolniona z PCC (art. 2 pkt 4 lit. b "
-                "ustawy o PCC, pożyczka jest zwolniona z VAT na podstawie art. 43 ust. 1 pkt 38 ustawy o VAT): "
-                "spółka nie wpisuje pozycji, a wspólnik nie płaci podatku od tej pożyczki."
-            ),
-        )
+    Pożyczka spółki wspólnikowi to czynność cywilnoprawna poza PCC, gdy jest opodatkowana VAT albo
+    zwolniona z VAT z tytułu tej czynności (art. 2 pkt 4 lit. a i b ustawy o PCC). Odpłatna pożyczka
+    (oprocentowana) jest usługą zwolnioną z VAT (art. 43 ust. 1 pkt 38 ustawy o VAT). To zwolnienie
+    przedmiotowe, więc status VAT spółki nie ma znaczenia.
+
+    Nieoprocentowana pożyczka spółki wspólnikowi nie przekraczająca progu z rejestru (art. 9 pkt 10
+    lit. d) jest zwolniona. Próg zna tylko rozstrzygnięcie z kwotą i dniem umowy, więc bez nich zostaje
+    rozstrzygnięcie bez progu. Odmowa, gdy przy pożyczce dla wspólnika nie wiadomo, czy jest
+    oprocentowana, albo gdy kierunek nie jest jednym z dwóch znanych: program nie zgaduje."""
+    if kierunek == POZYCZKA_DLA_WSPOLNIKA:
+        if oprocentowana is None:
+            raise ValueError(
+                "Pożyczka dla wspólnika wymaga wiedzy, czy jest oprocentowana (art. 2 pkt 4 ustawy o PCC)."
+            )
+        if oprocentowana:
+            return RozstrzygniecieUmowyPozyczki(
+                zwolniona=True,
+                platnik=None,
+                komunikat=(
+                    "Pożyczka dla wspólnika jest oprocentowana: to usługa zwolniona z VAT (art. 43 ust. 1 "
+                    "pkt 38 ustawy o VAT), więc nie podlega PCC (art. 2 pkt 4 lit. b ustawy o PCC). "
+                    "Spółka nie wpisuje pozycji PCC, a wspólnik nie płaci podatku od tej pożyczki."
+                ),
+            )
     if kierunek == POZYCZKA_DLA_WSPOLNIKA and wartosc_grosze is not None and na_dzien is not None:
         prog = rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA, na_dzien)
         if Decimal(wartosc_grosze) / Decimal(100) <= prog:
@@ -117,8 +124,8 @@ def rozstrzygnij_pozyczke_wspolnika(
             zwolniona=False,
             platnik="wspólnik",
             komunikat=(
-                "Pożyczka dla wspólnika udzielona przez spółkę niebędącą podatnikiem VAT: spółka nie ma "
-                "pozycji PCC, a podatek od tej pożyczki płaci wspólnik (art. 4 pkt 7 ustawy o PCC)."
+                "Pożyczka dla wspólnika: spółka nie ma pozycji PCC, a podatek od tej pożyczki "
+                "płaci wspólnik (art. 4 pkt 7 ustawy o PCC)."
             ),
         )
     raise ValueError(f"nieznany kierunek pożyczki: {kierunek!r}")

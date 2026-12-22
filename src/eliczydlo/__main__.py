@@ -907,6 +907,7 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             zaplata_calosc=args.zaplata_calosc if args.towar_art17 else None,
             adres_dostawcy=args.adres,
             potwierdzam_art_28b=args.potwierdzam_art_28b,
+            proporcja_szacunkowa=args.proporcja_szacunkowa,
         )
     except (
         ValueError,
@@ -3677,7 +3678,7 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podatki_postepowanie(args: argparse.Namespace) -> int:
-    """`podatki postepowanie dodaj|zakoncz|doreczenie|lista`: rejestr kontroli i postępowań podatkowych
+    """`podatki postepowanie dodaj|zakoncz|anuluj-zakonczenie|doreczenie|lista`: rejestr kontroli i postępowań podatkowych
     (art. 81b Ordynacji). Wpisuje człowiek, bo program nie zna kontroli urzędu. Gdy wpis
     zawiesza prawo do korekty, generator JPK i zeznania odmawia z komunikatem przed plikiem.
     Ta sama usługa co okno i strona (`klienci.polecenia`)."""
@@ -3706,6 +3707,14 @@ def _polecenie_podatki_postepowanie(args: argparse.Namespace) -> int:
                 decyzja=args.decyzja == "tak",
             )
             print(f"Zakończono wpis nr {args.id} z dnia {args.data_zakonczenia}.")
+        elif args.postepowanie_polecenie == "anuluj-zakonczenie":
+            uslugi_postepowania.anuluj_zakonczenie(
+                conn,
+                _kontekst(cfg, f"podatki postepowanie anuluj-zakonczenie {args.id}"),
+                wpis_id=args.id,
+                powod=args.powod,
+            )
+            print(f"Anulowano zakończenie wpisu nr {args.id}. Wpis znów trwa.")
         elif args.postepowanie_polecenie == "doreczenie":
             uslugi_postepowania.zapisz_doreczenie(
                 conn,
@@ -10455,6 +10464,7 @@ def _polecenie_rejestr_vat_nabycie_wnt(args: argparse.Namespace) -> int:
             odliczenie=args.odliczenie,
             kurs=args.kurs,
             tabela_nbp=args.tabela,
+            proporcja_szacunkowa=args.proporcja_szacunkowa,
             srodek_trwaly=args.srodek_trwaly,
         )
         print(
@@ -10482,6 +10492,7 @@ def _polecenie_rejestr_vat_nabycie_import(args: argparse.Namespace) -> int:
             kwota=args.kwota,
             stawka_vat=args.stawka,
             odliczenie=args.odliczenie,
+            proporcja_szacunkowa=args.proporcja_szacunkowa,
             srodek_trwaly=args.srodek_trwaly,
         )
         print(
@@ -10505,6 +10516,7 @@ def _polecenie_rejestr_vat_nabycie_odliczenie(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"rejestr-vat nabycie-odliczenie {args.id}"),
             nabycie_id=args.id,
             odliczenie=args.odliczenie,
+            proporcja_szacunkowa=args.proporcja_szacunkowa,
             srodek_trwaly=args.srodek_trwaly,
         )
         print(f"Prawo do odliczenia zapisane dla nabycia id={args.id}: {args.odliczenie}.")
@@ -10527,6 +10539,18 @@ def _polecenie_rejestr_vat_nabycie_usun(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     return 0
+
+
+def _dodaj_proporcje_szacunkowa(parser: argparse.ArgumentParser) -> None:
+    """Proporcja szacunkowa (art. 90 ust. 8) dla wyborów `proporcja-art90` i `pojazd-50`. Podatnik podaje ją sam, gdy
+    program nie zna proporcji (bez obrotu roku poprzedniego albo przy „np I” obok zwolnionej); bez niej usługa odmawia,
+    bo program nie zgaduje."""
+    parser.add_argument(
+        "--proporcja-szacunkowa",
+        default=None,
+        metavar="UŁAMEK",
+        help="proporcja szacunkowa z art. 90 ust. 8, gdy program nie zna proporcji (np. 0,6); tylko z proporcja-art90 albo pojazd-50",
+    )
 
 
 def _polecenie_rejestr_vat_nabycie_wycofaj(args: argparse.Namespace) -> int:
@@ -10583,6 +10607,7 @@ def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> 
             odliczenie=args.odliczenie,
             rodzaj_zmiany=args.rodzaj.replace("-", "_") if args.rodzaj else None,
             vat_zaksiegowany=args.vat_zaksiegowany,
+            proporcja_szacunkowa=args.proporcja_szacunkowa,
         )
         print(f"Prawo do odliczenia importu usług zapisane dla faktury zakupu id={args.faktura}: {args.odliczenie}.")
     finally:
@@ -15632,19 +15657,40 @@ def _polecenie_place_odsetki_wspolnika(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_pozyczka_wspolnika(args: argparse.Namespace) -> int:
+    """`place pozyczka-wspolnika dodaj|lista|usun`: pożyczka między spółką a wspólnikiem (PCC). Ta sama usługa
+    co okno i strona (`klienci.polecenia`). Odmowa przychodzi przed zapisem."""
     from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 
     cfg, conn = _otworz_baze(args)
     try:
+        if args.pozyczka_polecenie == "lista":
+            for w in uslugi_pozyczka.lista(cfg, conn):
+                print(
+                    f"{w.id}: {w.kierunek}, wspólnik {w.wspolnik}, z {w.data.strftime('%d.%m.%Y')}, "
+                    f"{w.kwota:.2f} zł"
+                )
+            return 0
+        if args.pozyczka_polecenie == "usun":
+            uslugi_pozyczka.usun(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, f"place pozyczka-wspolnika usun {args.id}"),
+                wpis_id=args.id,
+            )
+            print(f"Usunięto pożyczkę nr {args.id}. Stan sprzed usunięcia zostaje w dzienniku zdarzeń.")
+            return 0
+        if args.pozyczka_polecenie != "dodaj":
+            print("BŁĄD: podaj dodaj, lista albo usun.")
+            return 1
         wynik = uslugi_pozyczka.zapisz_pozyczke_wspolnika(
             cfg,
             conn,
-            kontekst=_kontekst(cfg, "place pozyczka-wspolnika"),
+            kontekst=_kontekst(cfg, "place pozyczka-wspolnika dodaj"),
             kierunek=args.kierunek,
             wspolnik=args.wspolnik,
             data=args.data,
             kwota=args.kwota,
-            podatnik_vat=None if args.podatnik_vat is None else args.podatnik_vat == "tak",
+            oprocentowana={"tak": True, "nie": False, None: None}[args.oprocentowana],
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -17737,6 +17783,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
         help="prawo do odliczenia VAT z importu (art. 86, 86a, 88, 90): wymagane, gdy import ma VAT",
     )
+    _dodaj_proporcje_szacunkowa(zagraniczny_parser)
     zagraniczny_parser.add_argument(
         "--kolumna", default="15", choices=["12", "13", "14", "15"], help="kolumna kosztu KPIR, domyślnie 15"
     )
@@ -19062,7 +19109,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kv_pojazd.add_argument("--srodek-trwaly", action="store_true")
     kv_pojazd.add_argument(
         "--szacunek", default=None,
-        help="szacunek proporcji z art. 90 ust. 8 jako ułamek 0<p<1 albo procent (np. 0,8 albo 80%%), tylko bez obrotu roku poprzedniego",
+        help="szacunek proporcji z art. 90 ust. 8 jako ułamek 0<p<1 albo procent (np. 0,8 albo 80%%), gdy program nie zna proporcji (bez obrotu roku poprzedniego albo przy „np I” obok zwolnionej); przy znanej odrzucany",
     )
     kv_zmiana = korekty_vat_sub.add_parser(
         "zmiana-przeznaczenia", help="zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b)"
@@ -19729,6 +19776,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     postepowanie_doreczenie.add_argument("--id", required=True, type=int)
     postepowanie_doreczenie.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    postepowanie_anuluj = postepowanie_sub.add_parser(
+        "anuluj-zakonczenie",
+        help="cofnij zakończenie wpisu (omyłkowa data albo omyłkowa decyzja); wpis znów trwa, a powód idzie do dziennika",
+    )
+    postepowanie_anuluj.add_argument("--id", required=True, type=int)
+    postepowanie_anuluj.add_argument("--powod", required=True, help="dlaczego zakończenie było błędne")
     postepowanie_sub.add_parser("lista", help="pokaż wpisane kontrole i postępowania")
     zawieszenie_parser = podatki_sub.add_parser(
         "zawieszenie",
@@ -22408,12 +22461,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
         help="prawo do odliczenia VAT: pelne; pojazd-50 (udział z rejestru, dziś połowa VAT, razy proporcja art. 90, art. 86a); "
-        "proporcja-art90 (współczynnik z obrotu roku poprzedniego, art. 90); brak (art. 88)",
+        "proporcja-art90 (współczynnik z obrotu roku poprzedniego, art. 90); brak (art. 88). Gdy program nie zna proporcji, "
+        "pojazd-50 i proporcja-art90 wymagają --proporcja-szacunkowa",
     )
     nabycie_wnt_parser.add_argument(
         "--kurs", default=None, help="kurs średni NBP z dnia poprzedzającego obowiązek (poza PLN)"
     )
     nabycie_wnt_parser.add_argument("--tabela", default=None, help="numer tabeli A, np. 173/A/NBP/2026")
+    _dodaj_proporcje_szacunkowa(nabycie_wnt_parser)
     nabycie_wnt_parser.add_argument(
         "--srodek-trwaly", required=True, choices=["tak", "nie"],
         help="czy nabycie jest środkiem trwałym: tak wchodzi do K_40/K_41, nie do K_42/K_43",
@@ -22434,8 +22489,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
         help="prawo do odliczenia VAT: pelne; pojazd-50 (udział z rejestru, dziś połowa VAT, razy proporcja art. 90, art. 86a); "
-        "proporcja-art90 (współczynnik z obrotu roku poprzedniego, art. 90); brak (art. 88)",
+        "proporcja-art90 (współczynnik z obrotu roku poprzedniego, art. 90); brak (art. 88). Gdy program nie zna proporcji, "
+        "pojazd-50 i proporcja-art90 wymagają --proporcja-szacunkowa",
     )
+    _dodaj_proporcje_szacunkowa(nabycie_import_parser)
     nabycie_import_parser.add_argument(
         "--srodek-trwaly", required=True, choices=["tak", "nie"],
         help="czy towar jest środkiem trwałym: tak wchodzi do K_40/K_41, nie do K_42/K_43",
@@ -22453,6 +22510,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
         help="prawo do odliczenia VAT (jak przy nabycie-wnt)",
     )
+    _dodaj_proporcje_szacunkowa(nabycie_odliczenie_parser)
     nabycie_odliczenie_parser.add_argument(
         "--srodek-trwaly", required=True, choices=["tak", "nie"],
         help="czy nabycie jest środkiem trwałym (jak przy nabycie-wnt); bez tego JPK za jego okres odmawia",
@@ -22511,6 +22569,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="VAT nieodliczony, który przy księgowaniu wszedł do kosztu KPiR (0 albo kwota do VAT importu); "
         "podaj tylko wtedy, gdy polecenie o to poprosi",
     )
+    _dodaj_proporcje_szacunkowa(import_uslug_odliczenie_parser)
     dowod_wdt_parser = rejestr_vat_sub.add_parser(
         "dowod-wdt",
         help="dowód wywozu dla faktury WDT albo eksportu: stawka 0 %% w deklaracji tylko z dowodem do terminu",
@@ -24448,19 +24507,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     place_pozyczka = place_sub.add_parser(
         "pozyczka-wspolnika",
-        help="pożyczka spółki z wspólnikiem: zwolniona od wspólnika; dla wspólnika zwolniona, gdy spółka jest podatnikiem VAT, a w pozostałych przypadkach 0,5 %% płaci wspólnik (PCC art. 2 pkt 4 lit. b, art. 4 pkt 7)",
+        help="pożyczka spółki z wspólnikiem: bez PCC od wspólnika i oprocentowana dla wspólnika; od nieoprocentowanej dla wspólnika ponad próg 0,5 %% płaci wspólnik (PCC art. 2 pkt 4 lit. b, art. 4 pkt 7)",
     )
-    place_pozyczka.add_argument(
+    pozyczka_sub = place_pozyczka.add_subparsers(dest="pozyczka_polecenie")
+    pozyczka_dodaj = pozyczka_sub.add_parser("dodaj", help="zapisz pożyczkę z komunikatem PCC")
+    pozyczka_dodaj.add_argument(
         "--kierunek", required=True, choices=list(uslugi_pozyczka.KIERUNKI),
         help="od_wspolnika: wspólnik pożycza spółce; dla_wspolnika: spółka pożycza wspólnikowi",
     )
-    place_pozyczka.add_argument("--wspolnik", required=True, metavar="NAZWA")
-    place_pozyczka.add_argument("--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD")
-    place_pozyczka.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
-    place_pozyczka.add_argument(
-        "--podatnik-vat", choices=["tak", "nie"], default=None,
-        help="wymagane przy dla_wspolnika: czy spółka udziela pożyczki jako podatnik VAT",
+    pozyczka_dodaj.add_argument("--wspolnik", required=True, metavar="NAZWA")
+    pozyczka_dodaj.add_argument("--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD")
+    pozyczka_dodaj.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
+    pozyczka_dodaj.add_argument(
+        "--oprocentowana", choices=["tak", "nie"], default=None,
+        help="dla_wspolnika: tak, gdy pożyczka jest oprocentowana (odpłatna); bez tego program odmawia",
     )
+    pozyczka_sub.add_parser("lista", help="pokaż zapisane pożyczki z numerami")
+    pozyczka_usun = pozyczka_sub.add_parser("usun", help="usuń pomyłkowy wpis; zapis zostaje w dzienniku")
+    pozyczka_usun.add_argument("--id", required=True, type=int, help="numer z `pozyczka-wspolnika lista`")
     place_pit8 = place_sub.add_parser(
         "pit8", help="PIT-8C: program jej nie wystawia, podaje, gdzie złożyć"
     )

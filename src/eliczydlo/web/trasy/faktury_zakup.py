@@ -458,6 +458,7 @@ def dodaj_zagraniczna(
     zaplata_calosc: str = Form(""),
     adres_dostawcy: str = Form(""),
     potwierdzam_art_28b: str = Form(""),
+    proporcja_szacunkowa: str = Form(""),
 ) -> Response:
     """Faktura zagranicznego usługodawcy spoza KSeF: ta sama funkcja usługowa
     co `kpir zaksieguj zakup-zagraniczny` i okno. Pola idą z formularza jako
@@ -499,6 +500,7 @@ def dodaj_zagraniczna(
                 tabela_nbp=tabela_nbp.strip() or None,
                 kurs_vat=kurs_vat.strip() or None,
                 tabela_vat=tabela_vat.strip() or None,
+                proporcja_szacunkowa=proporcja_szacunkowa.strip() or None,
                 usluga_zwolniona=None if not zwolniona_napis else zwolniona_napis == "tak",
                 vat_do_kosztow=None if not vat_koszty else vat_koszty == "tak",
                 opis=opis.strip() or None,
@@ -539,6 +541,7 @@ def odliczenie_importu(
     odliczenie: str = Form(""),
     rodzaj: str = Form(""),
     vat_zaksiegowany: str = Form(""),
+    proporcja_szacunkowa: str = Form(""),
 ) -> Response:
     """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216).
     Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i okno. `rodzaj` idzie tylko przy zmianie
@@ -563,6 +566,7 @@ def odliczenie_importu(
                 kontekst=kon.kontekst(f"strona: prawo do odliczenia importu {faktura_id.strip()}"),
                 rodzaj_zmiany=rodzaj_zmiany,
                 vat_zaksiegowany=vat_zaksiegowany.strip() or None,
+                proporcja_szacunkowa=proporcja_szacunkowa.strip() or None,
             )
             return {"wynik": f"Prawo do odliczenia importu zapisane dla faktury zakupu id={faktura_id.strip()}."}
 

@@ -2650,6 +2650,7 @@ def dodaj_zakup_zagraniczny(
     srodek_trwaly: bool = False,
     odliczenie: str | None = None,
     towar_art17: bool = False,
+    proporcja_szacunkowa: str | None = None,
     stawka_vat: str | None = None,
     oswiadczenie_art17: bool | None = None,
     zaplata_calosc: bool | None = None,
@@ -2689,6 +2690,7 @@ def dodaj_zakup_zagraniczny(
         srodek_trwaly=srodek_trwaly,
         odliczenie=odliczenie,
         towar_art17=towar_art17,
+        proporcja_szacunkowa=proporcja_szacunkowa,
         stawka_vat=stawka_vat,
         oswiadczenie_art17=oswiadczenie_art17,
         zaplata_calosc=zaplata_calosc,
@@ -2705,6 +2707,7 @@ def ustaw_odliczenie_zakupu_zagranicznego(
     kontekst: Kontekst,
     rodzaj_zmiany: str | None = None,
     vat_zaksiegowany: str | None = None,
+    proporcja_szacunkowa: str | None = None,
 ) -> None:
     """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216)
     albo jego zmiana. Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i strona.
@@ -2718,6 +2721,7 @@ def ustaw_odliczenie_zakupu_zagranicznego(
         odliczenie=odliczenie,
         rodzaj_zmiany=rodzaj_zmiany,
         vat_zaksiegowany=vat_zaksiegowany,
+        proporcja_szacunkowa=proporcja_szacunkowa,
     )
 
 
@@ -4125,6 +4129,24 @@ def zakoncz_postepowanie_podatkowe(
         wpis_id=wpis_id,
         data_zakonczenia=data_zakonczenia,
         decyzja=decyzja,
+    )
+
+
+def anuluj_zakonczenie_postepowania(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wpis_id: int,
+    powod: str,
+) -> None:
+    """„Anuluj zakończenie” (ekran profili podatkowych, strona): ta sama funkcja co CLI
+    `podatki postepowanie anuluj-zakonczenie`, `uslugi.postepowania.anuluj_zakonczenie`."""
+    uslugi_postepowania.anuluj_zakonczenie(
+        conn,
+        kontekst,
+        wpis_id=wpis_id,
+        powod=powod,
     )
 
 
@@ -7870,12 +7892,12 @@ def zapisz_pozyczke_wspolnika(
     wspolnik: str,
     data: date,
     kwota: Decimal,
-    podatnik_vat: bool | None = None,
+    oprocentowana: bool | None = None,
 ) -> uslugi_pozyczka.WynikPozyczkiWspolnika:
     """„Pożyczka między spółką a wspólnikiem”: wpis pożyczki z komunikatem PCC (zwolnienie od
-    pożyczki wspólnika, art. 9 pkt 10 lit. i; dla wspólnika zwolnienie przy podatniku VAT, art. 2 pkt 4 lit. b,
-    a w pozostałych przypadkach podatek płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
-    `podatnik_vat` wymagany przy `dla_wspolnika`. `cfg` jak przy dywidendzie."""
+    pożyczki wspólnika, art. 9 pkt 10 lit. i; oprocentowana pożyczka dla wspólnika nie podlega PCC, art. 2 pkt 4
+    lit. b, a od nieoprocentowanej ponad próg podatek płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
+    `oprocentowana` wymagane przy `dla_wspolnika`. `cfg` jak przy dywidendzie."""
     return uslugi_pozyczka.zapisz_pozyczke_wspolnika(
         cfg,
         conn,
@@ -7884,8 +7906,28 @@ def zapisz_pozyczke_wspolnika(
         wspolnik=wspolnik,
         data=data,
         kwota=kwota,
-        podatnik_vat=podatnik_vat,
+        oprocentowana=oprocentowana,
     )
+
+
+def lista_pozyczek_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_pozyczka.WpisPozyczki, ...]:
+    """Rejestr pożyczek między spółką a wspólnikami (okno, strona i CLI `place pozyczka-wspolnika lista`):
+    czysty odczyt. `kontekst` przychodzi od wątku roboczego razem z każdym poleceniem."""
+    return tuple(uslugi_pozyczka.lista(cfg, conn))
+
+
+def usun_pozyczke_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wpis_id: int,
+) -> None:
+    """„Usuń pożyczkę” (okno i strona): ta sama funkcja co CLI `place pozyczka-wspolnika usun`,
+    `uslugi.pozyczka_wspolnika.usun`."""
+    uslugi_pozyczka.usun(cfg, conn, kontekst=kontekst, wpis_id=wpis_id)
 
 
 # --- Rachunki bankowe ---
@@ -12795,6 +12837,7 @@ def zapisz_wnt_ue(
     *,
     srodek_trwaly: str | None,
     kontekst: Kontekst,
+    proporcja_szacunkowa: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """WNT z faktury dostawcy z UE: rejestr VAT (K_23/K_24, K_42/K_43 wg prawa do odliczenia) i VAT-UE grupa 2."""
     return uslugi_towary_ue.zapisz_wnt(
@@ -12812,6 +12855,7 @@ def zapisz_wnt_ue(
         odliczenie=odliczenie,
         kurs=kurs,
         tabela_nbp=tabela_nbp,
+        proporcja_szacunkowa=proporcja_szacunkowa,
         srodek_trwaly=srodek_trwaly,
     )
 
@@ -12828,6 +12872,7 @@ def zapisz_import_ue(
     *,
     srodek_trwaly: str | None,
     kontekst: Kontekst,
+    proporcja_szacunkowa: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """Import towarów z art. 33a: rejestr VAT (K_25/K_26, K_42/K_43 wg prawa do odliczenia)."""
     return uslugi_towary_ue.zapisz_import(
@@ -12839,6 +12884,7 @@ def zapisz_import_ue(
         kwota=kwota,
         stawka_vat=stawka_vat,
         odliczenie=odliczenie,
+        proporcja_szacunkowa=proporcja_szacunkowa,
         srodek_trwaly=srodek_trwaly,
     )
 
@@ -12851,10 +12897,16 @@ def ustaw_odliczenie_nabycia_ue(
     *,
     srodek_trwaly: str | None,
     kontekst: Kontekst,
+    proporcja_szacunkowa: str | None = None,
 ) -> None:
     """Prawo do odliczenia dla nabycia z UE zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana."""
     uslugi_towary_ue.ustaw_odliczenie(
-        conn, kontekst=kontekst, nabycie_id=nabycie_id, odliczenie=odliczenie, srodek_trwaly=srodek_trwaly
+        conn,
+        kontekst=kontekst,
+        nabycie_id=nabycie_id,
+        odliczenie=odliczenie,
+        srodek_trwaly=srodek_trwaly,
+        proporcja_szacunkowa=proporcja_szacunkowa,
     )
 
 

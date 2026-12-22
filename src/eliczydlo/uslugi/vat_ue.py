@@ -31,6 +31,7 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
@@ -138,6 +139,16 @@ def generuj(
             )
             zmiany: tuple[tuple[Klucz, int, int], ...] = ()
         else:
+            # Korekta VAT-UEK to korekta deklaracji: w czasie kontroli albo postępowania jest
+            # bezskuteczna (art. 81b § 1 pkt 1 i § 2 OP), więc odmowa przed zbudowaniem pliku.
+            podatki_postepowania.sprawdz_korekty(
+                conn,
+                deklaracja="VAT-UEK",
+                okres_od=okres,
+                okres_do=okres,
+                cel_zlozenia=2,
+                na_dzien=wytworzenie.date(),
+            )
             zlozona_id = _ostatnia_zlozona(conn, okres)
             if zlozona_id is None:
                 raise VatUeError(
