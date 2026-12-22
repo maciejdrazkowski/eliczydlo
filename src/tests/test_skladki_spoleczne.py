@@ -235,8 +235,8 @@ def test_fp_rok_bez_ustawy_budzetowej_nie_odmawia_odliczenia(tmp_path: Path):
     conn, uid = _baza(tmp_path)
     _okres(conn, uid, "05 10 00", podstawa="6019.80", od=date(2027, 1, 1))
 
-    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-08")
-    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2027-08").odliczenie_pit
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-01")
+    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2027-01").odliczenie_pit
     conn.close()
 
     assert wynik.fp_fs is None
