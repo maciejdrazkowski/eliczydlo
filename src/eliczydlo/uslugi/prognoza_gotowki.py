@@ -76,6 +76,7 @@ from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.faktury import odtworz as faktury_odtworz
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
@@ -806,7 +807,7 @@ def _zakupy_prognozy(
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         """
-        SELECT id, numer_faktury, sprzedawca_nazwa, brutto, waluta
+        SELECT id, numer_faktury, sprzedawca_nazwa, waluta
           FROM faktura_zakupu AS f
          WHERE NOT EXISTS (
                    SELECT 1 FROM wyciag_pozycja AS w
@@ -822,7 +823,8 @@ def _zakupy_prognozy(
     wynik: list[ZakupNieoplaccony] = []
     for w in wiersze:
         termin, powod = _termin_zakupu(conn, int(w["id"]))
-        brutto = _dec(w["brutto"])
+        # Brutto po korektach RR (`brutto_nalezne_zakupu`), a nie z wiersza wystawienia.
+        brutto = rv_model.brutto_nalezne_zakupu(conn, int(w["id"]))
         wynik.append(
             ZakupNieoplaccony(
                 numer=str(w["numer_faktury"]),

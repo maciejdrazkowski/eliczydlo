@@ -29,6 +29,7 @@ from eliczydlo.kontrahenci.gus import WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.bank.przelew_zbiorczy import TytulZbiorczy
 from eliczydlo.kontrahenci.cache import KontrahentCache
 from eliczydlo.podatki import rejestr_regul
@@ -180,13 +181,12 @@ def sprawdz_rachunek_i_zapisz(
         return wynik
 
 
-def _przekracza_prog(
-    conn: sqlite3.Connection, faktura_zakupu_id: int, waluta: str, brutto: Decimal, prog: Decimal
-) -> bool:
-    """Czy faktura zakupu przekracza próg w złotych. Waluta obca idzie po kursie VAT (`kwoty_pln_zakupu`),
-    a bez kursu wynik nie jest znany, więc faktura zostaje na liście: program nie zgaduje, że jest poniżej progu."""
+def _przekracza_prog(conn: sqlite3.Connection, faktura_zakupu_id: int, waluta: str, prog: Decimal) -> bool:
+    """Czy faktura zakupu przekracza próg w złotych. Brutto po korektach RR (`brutto_nalezne_zakupu`). Waluta obca
+    idzie po kursie VAT (`kwoty_pln_zakupu`), a bez kursu wynik nie jest znany, więc faktura zostaje na liście: program
+    nie zgaduje, że jest poniżej progu."""
     if waluta == "PLN":
-        return brutto > prog
+        return rv_model.brutto_nalezne_zakupu(conn, faktura_zakupu_id) > prog
     try:
         _, brutto_pln = kwoty_pln_zakupu(conn, faktura_zakupu_id)
     except BankError as blad:
@@ -261,7 +261,7 @@ def faktury_wymagajace_sprawdzenia(
             nr_ksef=w["nr_ksef"],
         )
         for w in wiersze
-        if _przekracza_prog(conn, w["id"], w["waluta"], Decimal(w["brutto"]), prog)
+        if _przekracza_prog(conn, w["id"], w["waluta"], prog)
     ]
 
 
@@ -359,7 +359,7 @@ def liczniki_bialej_listy(
         wiersze = conn.execute(
             """
             SELECT
-                f.id, f.waluta, f.brutto,
+                f.id, f.waluta,
                 EXISTS (
                     SELECT 1 FROM weryfikacja_rachunku AS w
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
@@ -378,7 +378,7 @@ def liczniki_bialej_listy(
 
     # Próg w złotych, tak jak w `faktury_wymagajace_sprawdzenia` (waluta obca po kursie VAT).
     wiersze = [
-        w for w in wiersze if _przekracza_prog(conn, w["id"], w["waluta"], Decimal(w["brutto"]), prog)
+        w for w in wiersze if _przekracza_prog(conn, w["id"], w["waluta"], prog)
     ]
 
     sprawdzone = sum(1 for w in wiersze if w["ma_pozytywne"])
@@ -762,7 +762,7 @@ def ostrzezenia_przed_zaplata_zakupow(
         # Ten sam predykat „nieopłacona" co `prognoza_gotowki._zakupy_prognozy`:
         # bez pozycji wyciągu i bez pominięcia.
         nieoplacone = conn.execute(
-            "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, f.brutto, f.waluta "
+            "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, f.waluta "
             "FROM faktura_zakupu AS f "
             "WHERE f.data_wystawienia >= ? "
             "  AND NOT EXISTS (SELECT 1 FROM wyciag_pozycja AS w "
@@ -789,7 +789,7 @@ def ostrzezenia_przed_zaplata_zakupow(
                         numer_faktury=f["numer_faktury"],
                         sprzedawca_nip=f["sprzedawca_nip"],
                         sprzedawca_nazwa=f["sprzedawca_nazwa"] or "",
-                        brutto=Decimal(str(f["brutto"])),
+                        brutto=rv_model.brutto_nalezne_zakupu(conn, f["id"]),
                         waluta=f["waluta"],
                         rachunek=rachunek,
                     )
@@ -807,7 +807,7 @@ def ostrzezenia_przed_zaplata_zakupow(
                         numer_faktury=f["numer_faktury"],
                         sprzedawca_nip=nip,
                         sprzedawca_nazwa=f["sprzedawca_nazwa"] or "",
-                        brutto=Decimal(str(f["brutto"])),
+                        brutto=rv_model.brutto_nalezne_zakupu(conn, f["id"]),
                         waluta=f["waluta"],
                         rachunek=rachunek,
                         rachunek_poprzedni=", ".join(sorted(znane)),

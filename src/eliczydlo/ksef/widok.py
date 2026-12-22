@@ -127,8 +127,8 @@ def _potrzebuje_kursu(w: sqlite3.Row) -> bool:
 
 
 def _kwoty_zakupu_widoku(conn: sqlite3.Connection, w: sqlite3.Row) -> tuple[Decimal, Decimal, Decimal]:
-    """Netto, VAT i brutto wiersza listy zakupów. Faktura VAT RR po korekcie pokazuje stan bieżący,
-    bo wiersz `faktura_zakupu` zostaje z wystawienia."""
+    """Netto, VAT i brutto wiersza listy zakupów. Faktura VAT RR pokazuje stan po korektach bez korekt z własnym
+    wierszem VATRRK, bo tę różnicę lista ma w wierszu korekty (`rv_model.stan_rr_zakupu`). Suma listy jest wtedy raz."""
     stan = rv_model.stan_rr_zakupu(conn, w["id"])
     if stan is None:
         return Decimal(w["netto"]), Decimal(w["vat"]), Decimal(w["brutto"])
