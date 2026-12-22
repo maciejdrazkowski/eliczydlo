@@ -1777,7 +1777,7 @@ def test_tytuly_zaliczek_z_tytul_przelewu_daja_rodzaj_i_okres_w_obie_strony():
 
 
 def test_zaliczka_cit_za_kwartal_przecinajacy_lamany_rok_nie_ma_okresu(conn):
-    """Uwaga 2.2 (recenzja W19): okres obrotowy 1.06.2025-31.05.2026, potem 1.06.2026-31.05.2027.
+    """Okres obrotowy 1.06.2025-31.05.2026, potem 1.06.2026-31.05.2027.
     Kwartał IV-VI 2026 przecina granicę okresów, więc `CIT 26K02` nie mówi, którego okresu zaliczka to dotyczy:
     okres zostaje `None`. Kwartał VII-IX 2026 leży w jednym okresie, więc `CIT 26K03` daje 2026-09 (3 x 3).
     VAT za ten sam kwartał zostaje na kwartale kalendarzowym: `JPK-V7K 26K02` daje 2026-06 (2 x 3)."""
@@ -1795,7 +1795,7 @@ def test_zaliczka_cit_za_kwartal_przecinajacy_lamany_rok_nie_ma_okresu(conn):
 
 
 def test_zaliczka_cit_za_kwartal_z_poczatkiem_dzialalnosci_w_tym_kwartale_ma_okres(conn, cfg_spolki, tmp_path):
-    """Uwaga N3 (recenzja W19, runda 2): społka zaczęła działalność 15.05.2026, pierwszy okres 15.05.2026-31.12.2026.
+    """Spółka zaczęła działalność 15.05.2026, pierwszy okres 15.05.2026-31.12.2026.
     Kwartał IV-VI 2026 nie przecina okresów: 1-14.05 nie ma działalności, więc `CIT 26K02` daje 2026-06 (2 x 3).
     Gdy data rozpoczęcia wypada poza tym kwartałem (14.07.2026 w `cfg_spolki`), okres zostaje `None`, jak dotąd."""
     from eliczydlo.ksiegi import model as ksiegi_model
@@ -1806,7 +1806,7 @@ def test_zaliczka_cit_za_kwartal_z_poczatkiem_dzialalnosci_w_tym_kwartale_ma_okr
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa społka", "forma_prawna": "sp_zoo"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa spółka", "forma_prawna": "sp_zoo"},
             "dzialalnosc": {"data_rozpoczecia": date(2026, 5, 15)},
             "sciezki": {"biezace": "biezace", "eksport": "eksport"},
             "zus": {"rachunek_skladkowy": NRS_TESTOWY},
