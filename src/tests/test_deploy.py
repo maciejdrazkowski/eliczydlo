@@ -459,7 +459,7 @@ def test_caddy_przepuszcza_co_aplikacja_przyjmuje_na_kazdej_trasie_wgrywania():
     """Caddy odrzuca żądanie przed aplikacją, więc jego limit trasy nie może być mniejszy od
     limitu aplikacji: pliku z `Ekran.limity_wgrywania` plus narzut multipart.
 
-    Ręcznie: podgląd JPK to 8 MiB + 64 KiB = 8 448 KiB i musi mieścić się w 9 MiB (9 216 KiB);
+    Ręcznie: podgląd JPK to 8 MiB + 64 KiB = 8 256 KiB i musi mieścić się w 9 MiB (9 216 KiB);
     wyciąg albo umowa to 1 MiB + 64 KiB = 1 088 KiB, pod 2 MiB. Przed poprawką `/vat-jpk/podglad-plik`,
     `/bank/csv` i `/dokumenty/umowa` szły pod ogólnym 1 MiB i Caddy odrzucał pliki, które aplikacja przyjmuje.
     """
@@ -472,7 +472,7 @@ def test_caddy_przepuszcza_co_aplikacja_przyjmuje_na_kazdej_trasie_wgrywania():
     for sciezka, limit in limity_aplikacji.items():
         wymagany = limit + limity.NARZUT_MULTIPART
         assert _limit_caddy_dla(sciezka, limity_caddy) >= wymagany, sciezka
-    assert limity_aplikacji["/vat-jpk/podglad-plik"] + limity.NARZUT_MULTIPART == 8448 * 1024
+    assert limity_aplikacji["/vat-jpk/podglad-plik"] + limity.NARZUT_MULTIPART == 8256 * 1024
     assert _limit_caddy_dla("/vat-jpk/podglad-plik", limity_caddy) == 9 * 1024 * 1024
 
 
