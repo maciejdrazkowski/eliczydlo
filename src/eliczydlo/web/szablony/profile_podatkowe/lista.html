@@ -154,5 +154,15 @@
     </form>
     <div id="wynik-podstawa-odczyt" aria-live="polite"></div>
   </details>
+  <details class="sekcja">
+    <summary>Zerowa sprzedaż VAT za rok</summary>
+    <p class="przytlumiony">Potwierdzasz, że sprzedaż VAT za rok była zerowa. Program przyjmie zero jako pewne tylko wtedy, gdy za ten rok nie ma żadnego wpisu sprzedaży w rejestrze ani w raportach kasy. Gdy wpis się pojawi, liczy się ewidencja, a potwierdzenie przestaje działać.</p>
+    {% call formularz("/profile-podatkowe/zerowa-sprzedaz", "wynik-zerowa", token_zerowa, "Potwierdź zerową sprzedaż") %}
+      {{ pole("rok", "Rok, za który sprzedaż była zerowa", na_dzien[:4], typ="number", prefiks="zerowa-") }}
+    {% endcall %}
+    {% call formularz("/profile-podatkowe/zerowa-sprzedaz/cofnij", "wynik-zerowa-cofnij", token_zerowa_cofnij, "Cofnij potwierdzenie") %}
+      {{ pole("rok", "Rok, którego potwierdzenie cofasz", na_dzien[:4], typ="number", prefiks="zerowa-cofnij-") }}
+    {% endcall %}
+  </details>
 </section>
 {% endblock %}

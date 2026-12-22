@@ -2817,6 +2817,37 @@ def _polecenie_maly_podatnik_kurs_zapisz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_maly_podatnik_zerowa_potwierdz(args: argparse.Namespace) -> int:
+    """`maly-podatnik zerowa-sprzedaz potwierdz --rok R`: zapisuje, że sprzedaż VAT za R była zerowa. Ta sama
+    funkcja co przycisk na ekranie profilu i na stronie; odmowa, gdy za R są wpisy sprzedaży."""
+    from eliczydlo.uslugi import maly_podatnik as uslugi_maly
+
+    cfg, conn = _otworz_baze(args)
+    uslugi_maly.potwierdz_zerowa_sprzedaz(
+        conn,
+        kontekst=_kontekst(cfg, f"maly-podatnik zerowa-sprzedaz potwierdz {args.rok}"),
+        rok=args.rok,
+    )
+    conn.close()
+    print(f"Zerowa sprzedaż VAT za {args.rok} r. zapisana. Rozliczenie kwartalne liczy ją jako zero.")
+    return 0
+
+
+def _polecenie_maly_podatnik_zerowa_cofnij(args: argparse.Namespace) -> int:
+    """`maly-podatnik zerowa-sprzedaz cofnij --rok R`: cofa potwierdzenie zerowej sprzedaży za R."""
+    from eliczydlo.uslugi import maly_podatnik as uslugi_maly
+
+    cfg, conn = _otworz_baze(args)
+    uslugi_maly.cofnij_zerowa_sprzedaz(
+        conn,
+        kontekst=_kontekst(cfg, f"maly-podatnik zerowa-sprzedaz cofnij {args.rok}"),
+        rok=args.rok,
+    )
+    conn.close()
+    print(f"Potwierdzenie zerowej sprzedaży za {args.rok} r. cofnięte.")
+    return 0
+
+
 def _polecenie_maly_podatnik_kurs_pokaz(args: argparse.Namespace) -> int:
     """`maly-podatnik kurs pokaz` — ostatni potwierdzony kurs roku. Brak kończy się kodem 1."""
     from eliczydlo.uslugi import maly_podatnik as uslugi_maly
@@ -10790,7 +10821,29 @@ def _polecenie_bank_propozycje(args: argparse.Namespace) -> int:
     return 0
 
 
+def _podzial_z_argumentow(pary: list[str] | None) -> dict[str, str] | None:
+    """Pary `--skladka RODZAJ=KWOTA` w słownik rodzaj -> kwota (tekst), albo None, gdy flagi nie podano."""
+    if not pary:
+        return None
+    podzial: dict[str, str] = {}
+    for para in pary:
+        rodzaj, znak, kwota = para.partition("=")
+        rodzaj = rodzaj.strip()
+        if not znak or not rodzaj:
+            raise BankError(
+                f"Składkę podaj jako RODZAJ=KWOTĘ, a nie {para!r}.", kod="bank.propozycja_brak_podzialu"
+            )
+        if rodzaj in podzial:
+            raise BankError(
+                f"Rodzaj {rodzaj} podano dwa razy. Każdy rodzaj ma jedną kwotę w podziale przelewu.",
+                kod="bank.propozycja_brak_podzialu",
+            )
+        podzial[rodzaj] = kwota.strip()
+    return podzial
+
+
 def _polecenie_bank_propozycje_zatwierdz(args: argparse.Namespace) -> int:
+    from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import bank as uslugi_bank
 
     cfg, conn = _otworz_baze(args)
@@ -10804,19 +10857,20 @@ def _polecenie_bank_propozycje_zatwierdz(args: argparse.Namespace) -> int:
             okres=args.okres,
             rodzaj_wplaty=args.rodzaj,
             data_wplaty=args.data,
-            kwota_zdrowotnej=args.kwota_zdrowotnej,
+            podzial=_podzial_z_argumentow(args.skladka),
         )
     except (BankError, NieprawidloweDaneError) as e:
-        print(f"BŁĄD: {e}")
+        print(f"BBŁĄD: {e}")
         conn.close()
         return 1
 
-    if wynik.wplata_id is not None:
-        print(
-            f"pozycja #{wynik.pozycja_id}: zatwierdzona — "
-            f"{'dowiązano istniejącą wpłatę' if wynik.dowiazana else 'wpłata'} id={wynik.wplata_id} "
-            f"({wynik.rodzaj_wplaty}, okres {wynik.okres})."
-        )
+    if wynik.wplaty:
+        for w in wynik.wplaty:
+            print(
+                f"pozycja #{wynik.pozycja_id}: zatwierdzona — "
+                f"{'dowiązano istniejącą wpłatę' if w.dowiazana else 'wpłata'} id={w.wplata_id} "
+                f"({w.rodzaj}, {formatuj_kwote(w.kwota)} zł, okres {wynik.okres})."
+            )
     else:
         print(f"pozycja #{wynik.pozycja_id}: zapisano klasyfikację „{wynik.rodzaj}”.")
     conn.close()
@@ -10869,16 +10923,17 @@ def _polecenie_bank_propozycje_decyzje(args: argparse.Namespace) -> int:
         print("Brak rozstrzygniętych propozycji.")
     for d in decyzje:
         okres = d.okres if d.okres is not None else "nieznany"
-        rodzaj_wplaty = d.rodzaj_wplaty if d.rodzaj_wplaty is not None else "brak"
-        if d.wplata_id is None:
-            wplata = "bez wpłaty"
-        elif d.wplata_utworzona:
-            wplata = f"wpłata #{d.wplata_id} utworzona"
+        if d.wplaty:
+            wplaty = "; ".join(
+                f"wpłata #{w.wplata_id} {w.rodzaj} {formatuj_kwote(w.kwota)} zł, "
+                f"{'utworzona' if w.utworzona else 'dowiązana'}"
+                for w in d.wplaty
+            )
         else:
-            wplata = f"wpłata #{d.wplata_id} dowiązana"
+            wplaty = "bez wpłaty"
         print(
             f"pozycja #{d.pozycja_id} z {d.data} — {d.decyzja}, {formatuj_kwote(d.kwota)} zł, "
-            f"okres {okres}, rodzaj wpłaty: {rodzaj_wplaty}, {wplata}"
+            f"okres {okres}, {wplaty}"
         )
         print(f"  tytuł: {d.opis}")
     conn.close()
@@ -18792,6 +18847,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
     maly_kurs_zapisz.add_argument("--rok", type=int, required=True, help="rok podatkowy")
     maly_kurs_pokaz = maly_kurs_sub.add_parser("pokaz", help="ostatni potwierdzony kurs roku")
     maly_kurs_pokaz.add_argument("--rok", type=int, required=True, help="rok podatkowy")
+    maly_zerowa_parser = maly_sub.add_parser(
+        "zerowa-sprzedaz",
+        help="potwierdzenie, że sprzedaż VAT za rok była zerowa (bez wpisów sprzedaży w ewidencji)",
+    )
+    maly_zerowa_sub = maly_zerowa_parser.add_subparsers(dest="maly_zerowa_polecenie")
+    maly_zerowa_potwierdz = maly_zerowa_sub.add_parser(
+        "potwierdz", help="zapisz, że sprzedaż VAT za rok była zerowa"
+    )
+    maly_zerowa_potwierdz.add_argument("--rok", type=int, required=True, help="rok, za który sprzedaż była zerowa")
+    maly_zerowa_cofnij = maly_zerowa_sub.add_parser("cofnij", help="cofnij potwierdzenie zerowej sprzedaży za rok")
+    maly_zerowa_cofnij.add_argument("--rok", type=int, required=True, help="rok, którego potwierdzenie cofasz")
 
     cit_parser = subparsers.add_parser(
         "cit",
@@ -22102,10 +22168,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     bank_propozycje_zatwierdz_parser.add_argument(
-        "--kwota-zdrowotnej",
+        "--skladka",
+        action="append",
         default=None,
-        metavar="KWOTA",
-        help="wymagana przy przelewie na rachunek składkowy ZUS: składka zdrowotna z tego przelewu (bez wartości domyślnej)",
+        metavar="RODZAJ=KWOTA",
+        help=(
+            "przelew na rachunek składkowy ZUS: jeden raz na każdy rodzaj składki z przelewu, np. "
+            "--skladka skladka_zdrowotna=314,96 --skladka skladki_zus_platnika=1500,00 (suma musi równać się przelewowi; "
+            "bez wartości domyślnej)"
+        ),
     )
 
     bank_propozycje_odrzuc_parser = bank_propozycje_sub.add_parser(
@@ -25354,6 +25425,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_maly_podatnik_kurs_zapisz(args)
             if args.maly_podatnik_kurs_polecenie == "pokaz":
                 return _polecenie_maly_podatnik_kurs_pokaz(args)
+        if args.maly_podatnik_polecenie == "zerowa-sprzedaz":
+            if args.maly_zerowa_polecenie == "potwierdz":
+                return _polecenie_maly_podatnik_zerowa_potwierdz(args)
+            if args.maly_zerowa_polecenie == "cofnij":
+                return _polecenie_maly_podatnik_zerowa_cofnij(args)
 
     if args.polecenie == "cit":
         # Cała grupa za bramą, bez wyjątków: nie ma tu ani jednego
