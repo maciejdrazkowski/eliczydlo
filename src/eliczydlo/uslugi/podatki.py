@@ -3180,9 +3180,40 @@ def wylicz_podstawe_mzp(
 def pobierz_historie_ubezpieczenia(
     cfg: Konfiguracja, conn: sqlite3.Connection, ubezpieczony_id: int
 ) -> tuple[WpisHistorii, ...]:
-    """`Pokaż pełną historię` (profile ubezpieczeniowe) — historia jednej osoby."""
+    """`Pokaż pełną historię` (profile ubezpieczeniowe) — historia jednej osoby: jej dodanie i dane
+    oraz zapisy jej okresów, ulg, podstaw z etatu i składek ręcznych, w porządku czasowym.
+
+    Te zapisy mają własne `encja_id` (id okresu, ulgi, podstawy, składki), więc idą po identyfikatorach
+    z kartoteki tej osoby. Ulga usunięta nie ma już wiersza, więc jej zapisy szuka się po okresie,
+    który jest w `dane_po` albo `dane_przed` zapisu."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    wiersze = dziennik.wpisy_encji(conn, encja="ubezpieczony", encja_id=ubezpieczony_id)
+    wiersze = list(dziennik.wpisy_encji(conn, encja="ubezpieczony", encja_id=ubezpieczony_id))
+    okresy = [o.id for o in podatki_ubezpieczenie.okresy_osoby(conn, ubezpieczony_id)]
+    etaty = [p.id for p in podatki_ubezpieczenie.lista_podstaw_etatu(conn, ubezpieczony_id)]
+    reczne = [
+        w["id"]
+        for w in conn.execute(
+            "SELECT id FROM skladka_reczna_miesiaca WHERE ubezpieczony_id = ?", (ubezpieczony_id,)
+        )
+    ]
+    for encja, ids in (
+        ("okres_ubezpieczenia", okresy),
+        ("podstawa_etatu", etaty),
+        ("skladka_reczna_miesiaca", reczne),
+    ):
+        for id_wpisu in ids:
+            wiersze.extend(dziennik.wpisy_encji(conn, encja=encja, encja_id=id_wpisu))
+    wiersze.extend(
+        conn.execute(
+            "SELECT * FROM dziennik_zdarzen WHERE encja = 'ulga_skladkowa' AND ("
+            "json_extract(dane_po, '$.okres_ubezpieczenia_id') IN "
+            "(SELECT id FROM okres_ubezpieczenia WHERE ubezpieczony_id = ?) OR "
+            "json_extract(dane_przed, '$.okres_ubezpieczenia_id') IN "
+            "(SELECT id FROM okres_ubezpieczenia WHERE ubezpieczony_id = ?))",
+            (ubezpieczony_id, ubezpieczony_id),
+        ).fetchall()
+    )
+    wiersze.sort(key=lambda w: (w["ts"], w["id"]))
     return tuple(
         WpisHistorii(
             id=w["id"],
