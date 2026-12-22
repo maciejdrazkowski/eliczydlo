@@ -44,6 +44,10 @@
   <form method="post" action="/faktury-sprzedaz/{{ f.id }}/ponow-wysylke" hx-post="/faktury-sprzedaz/{{ f.id }}/ponow-wysylke" hx-target="#wynik-ponow">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_ponow }}">
+    {% if podsumowanie_ponow and podsumowanie_ponow.forma_zaplaty_wymagana %}
+    <label for="forma_zaplaty_ponow">Forma zapłaty zaliczki (ZAL w spółce; wymagana)</label>
+    <select id="forma_zaplaty_ponow" name="forma_zaplaty" required><option value="" selected>— wybierz —</option><option value="rachunek">rachunek bieżący (130)</option><option value="kasa">kasa (100)</option><option value="mpp">mechanizm podzielonej płatności (VAT na 131, reszta na 130)</option></select>
+    {% endif %}
     <label for="potwierdzenie-ponow">Potwierdzenie</label>
     <input type="text" id="potwierdzenie-ponow" name="potwierdzenie" autocomplete="off" required>
     <button type="submit">Ponów wysyłkę</button>

@@ -569,6 +569,7 @@ class EkranFakturySprzedazy(QWidget):
             potwierdzone_w_dialogu(self._watek, polecenia.ponow_wysylke_zapisanej),
             opis=f"Ponowienie wysyłki faktury {podsumowanie.numer} ({podsumowanie.srodowisko or ''})",
             faktura_id=podsumowanie.faktura_id,
+            forma_zaplaty=dialog.forma_zaplaty() or None,
         )
 
     def _pokaz_wynik_ponowienia(self, wynik) -> None:

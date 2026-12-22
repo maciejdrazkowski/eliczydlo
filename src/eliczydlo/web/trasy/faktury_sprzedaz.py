@@ -1821,10 +1821,12 @@ def ponow_wysylke(
     faktura_id: int,
     token_operacji: str = Form(""),
     potwierdzenie: str = Form(""),
+    forma_zaplaty: str = Form(""),
 ) -> Response:
-    """Ponowienie wysyłki szkicu, którego próba została zamknięta jako nie doszła: ta sama treść XML, bez formularza,
-    ta sama funkcja co `faktury ponow-wysylke` i okno. Wysyłka idzie ZLECENIEM workerowi (rodzaj `ksef_ponow_wysylke`), jak
-    dosyłka. Dostępność i potwierdzenie sprawdza PRZED kolejką: odmowa nic nie zleca."""
+    """Ponowienie wysyłki szkicu, którego próba została zamknięta jako nie doszła: ta sama treść XML, ta sama funkcja co
+    `faktury ponow-wysylke` i okno. Wysyłka idzie ZLECENIEM workerowi (rodzaj `ksef_ponow_wysylke`), jak dosyłka.
+    Dostępność, potwierdzenie i wymagana forma zapłaty (ZAL w spółce, o czym decyduje usługa) sprawdza PRZED kolejką:
+    odmowa nic nie zleca."""
     token = operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         w = _wiersz_faktury(kon, faktura_id)
@@ -1836,12 +1838,26 @@ def ponow_wysylke(
             )
         srodowisko_proby = w.srodowisko_proby or ""
         sprawdz_potwierdzenie(potwierdzenie, fraza_ponowienia(srodowisko_proby, w.numer))
+        forma = forma_zaplaty.strip()
+        podsumowanie = polecenia.podsumowanie_ponowienia(
+            kon.cfg, kon.conn, faktura_id, kontekst=kon.kontekst(f"strona: ponowienie wysyłki faktury {w.numer}")
+        )
+        if podsumowanie.forma_zaplaty_wymagana and not forma:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Faktura {w.numer} to zaliczka ZAL w spółce: ponowienie wymaga formy zapłaty, na które konto "
+                "wpłynęła zaliczka. Wybierz ją w polu „Forma zapłaty zaliczki” i potwierdź ponownie. Nic nie zlecono.",
+            )
+        # Forma idzie do zadania tylko wtedy, gdy jest podana: faktura bez formy zostaje przy dotychczasowym zadaniu.
+        parametry: dict[str, Any] = {"faktura_id": faktura_id}
+        if forma:
+            parametry["forma_zaplaty"] = forma
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
                 token,
                 "ksef_ponow_wysylke",
-                {"faktura_id": faktura_id},
+                parametry,
                 kontekst=kon.kontekst(f"strona: ponowienie wysyłki faktury {w.numer} ({srodowisko_proby})"),
             )
         except KolejkaError as blad:
