@@ -793,6 +793,10 @@ def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: D
             "roku). Sprawdź limit, zanim wystawisz fakturę bez VAT.",
         )
     status = _status_na_dzien(cfg, conn, dzien, rok)
+    ocena = rok.ocena
+    if status == "nieustalony" and isinstance(ocena, NieustalonaUtrata) and ocena.powod is not None:
+        if dzien >= ocena.przekroczenie.data:
+            return (f"{ocena.powod} Sprawdź przed wystawieniem faktury bez VAT.",)
     if status == "nieustalony":
         return (
             f"Nie wiadomo, czym firma była w dniu {dzien.isoformat()}: profil podatkowy "
