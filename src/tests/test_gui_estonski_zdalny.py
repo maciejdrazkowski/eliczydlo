@@ -43,7 +43,9 @@ def test_status_roku_z_okna_zdalnego_zapisuje_stawke_na_serwerze(qtbot, dwa_podm
     try:
         ekran = EkranEstonski(watek.cfg_okna, watek)
         qtbot.addWidget(ekran)
-        ekran._rok.setValue(2028)
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN):
+            ekran._rok.setValue(2028)
+            ekran.odswiez_stan()
         ekran._status_roku.setCurrentIndex(ekran._status_roku.findData("pozostaly"))
         with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STATUS, timeout=20000):
             ekran._przycisk_status.click()

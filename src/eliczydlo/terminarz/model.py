@@ -512,6 +512,25 @@ def termin_wniosku_o_zwrot_skladki_zdrowotnej(rok_dochodu: int) -> date:
     return przesun_na_dzien_roboczy(_miesiac_pozniej(zeznanie))
 
 
+def wniosek_o_zwrot_skladki_obowiazuje(rok_dochodu: int) -> bool:
+    """Czy za `rok_dochodu` składa się wniosek RZS-R. Reguła czyta TERMIN wniosku, nie datę rozliczenia:
+    wniosek za 2027 r. wypada 2.06.2028, a od 17.09.2027 zwrot idzie z urzędu bez wniosku. Przed początkiem
+    kodowanego stanu prawnego (brak reguły) kalendarz nie wymyśla wniosku, więc zwraca `False`."""
+    termin = termin_wniosku_o_zwrot_skladki_zdrowotnej(rok_dochodu)
+    return rejestr_regul.obowiazuje_klucz(
+        rejestr_regul.ZWROT_NADPLATY_SKLADKI_WNIOSEK_RZS_R, termin
+    ) and rejestr_regul.wartosc(rejestr_regul.ZWROT_NADPLATY_SKLADKI_WNIOSEK_RZS_R, termin) == 1
+
+
+def rok_wniosku_o_zwrot_skladki_nastepnego(od_daty: date) -> int:
+    """Najbliższy rok dochodu `R`, którego termin wniosku RZS-R jeszcze nie minął. Wniosek ma własny termin
+    (miesiąc po zeznaniu za R), więc nie znika z listy wraz z terminem DRA za kwiecień."""
+    rok = od_daty.year - 2
+    while termin_wniosku_o_zwrot_skladki_zdrowotnej(rok) < od_daty:
+        rok += 1
+    return rok
+
+
 def rok_zeznania_nastepnego(od_daty: date) -> int:
     """Najbliższy rok `R`, za który zeznanie roczne PIT (30 kwietnia `R+1`, przesuwany na dzień
     roboczy) jeszcze nie minęło. Forma tego zeznania to forma z profilu na 1 stycznia `R`."""
@@ -598,12 +617,18 @@ def roczne_kpir(
             "Roczne rozliczenie składki zdrowotnej za rok składkowy "
             f"02.{rok_dra - 1}–01.{rok_dra} — w ZUS DRA za kwiecień {rok_dra}",
         ),
-        (
-            termin_wniosku_o_zwrot_skladki_zdrowotnej(rok_dra - 1),
-            f"Wniosek o zwrot nadpłaty składki zdrowotnej za {rok_dra - 1} r. "
-            "(RZS-R na eZUS) — tylko gdy wyszła nadpłata",
-        ),
     ]
+    # Rok wniosku liczy się z jego własnego terminu, a nie z DRA: inaczej wniosek za 2026 zniknąłby po 20.05,
+    # a jego termin wypada 31.05.
+    rok_wniosku = rok_wniosku_o_zwrot_skladki_nastepnego(od_daty)
+    if wniosek_o_zwrot_skladki_obowiazuje(rok_wniosku):
+        przesuwane.append(
+            (
+                termin_wniosku_o_zwrot_skladki_zdrowotnej(rok_wniosku),
+                f"Wniosek o zwrot nadpłaty składki zdrowotnej za {rok_wniosku} r. "
+                "(RZS-R na eZUS) — tylko gdy wyszła nadpłata",
+            )
+        )
     if jpk_za_rok is not None:
         przesuwane.append(termin_jpk_kpir(jpk_za_rok, jpk_uwaga, jpk_st=jpk_st))
     nieprzesuwane = [

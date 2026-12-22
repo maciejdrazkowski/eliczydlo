@@ -27,6 +27,17 @@
     </label>
     <button type="submit">Zapisz tytuł składek</button>
   </form>
+  <form method="post" action="/podatki/wspolnik/chorobowa">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wspolnik_chorobowa }}">
+    <label>Dobrowolna chorobowa (art. 11 ust. 2)
+      <select name="chorobowa" required>
+        <option value="nie">nie zgłoszona</option>
+        <option value="tak">zgłoszona (2,45%)</option>
+      </select>
+    </label>
+    <button type="submit">Zapisz odpowiedź o chorobową</button>
+  </form>
   <form method="post" action="/podatki/wspolnik/skladka">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Miesiąc składki (RRRR-MM) <input type="text" name="miesiac" pattern="[0-9]{4}-[0-9]{2}" required></label>

@@ -95,7 +95,7 @@ def test_konto_puste_odmawia_wystawienia_a_po_dodaniu_rachunku_dziala(conn, cfg)
 
     uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example Jan Kowalski",
+        waluta="PLN", wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example Jan Kowalski",
         iban=_IBAN_A, nazwa_banku="mBank", domyslny=True,
     )
 
@@ -110,7 +110,7 @@ def test_dodaj_rachunek_wlasny_uzupelnia_nip_z_konfiguracji_gdy_pominiety(conn, 
     kontekst = kontekst_testowy()
     rachunek_id = uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example", iban=_IBAN_A,
+        waluta="PLN", wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example", iban=_IBAN_A,
     )
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
@@ -125,7 +125,7 @@ def test_dodaj_rachunek_kontrahenta_nie_wymysla_nip_gdy_pominiety(conn, cfg):
     kontekst = kontekst_testowy()
     rachunek_id = uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="kontrahent", wlasciciel_nazwa="Gmina Testowa", iban=_IBAN_A,
+        waluta="PLN", wlasciciel_typ="kontrahent", wlasciciel_nazwa="Gmina Testowa", iban=_IBAN_A,
     )
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
@@ -137,7 +137,7 @@ def test_dodaj_rachunek_zapisuje_dziennik_zdarzen(conn, cfg):
     kontekst = kontekst_testowy()
     rachunek_id = uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example", iban=_IBAN_A,
+        waluta="PLN", wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example", iban=_IBAN_A,
         domyslny=True,
     )
     conn.row_factory = sqlite3.Row
@@ -153,7 +153,7 @@ def test_dodaj_rachunek_z_blednym_iban_nie_zapisuje_nic(conn, cfg):
     with pytest.raises(BankError) as exc:
         uslugi_bank.dodaj_rachunek(
             cfg, conn, kontekst=kontekst,
-            wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
+            waluta="PLN", wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
             iban="PL02101000710000000000000099",  # zła suma kontrolna
         )
     assert exc.value.kod == "bank.rachunek_bankowy"
@@ -165,6 +165,30 @@ def test_dodaj_rachunek_z_blednym_iban_nie_zapisuje_nic(conn, cfg):
         == 0
     )
 
+def test_dodaj_rachunek_bez_waluty_nie_zgaduje_pln(conn, cfg):
+    """Waluta nie ma wartości domyślnej. Rachunek w EUR dodany bez waluty dostawałby PLN, a wpływy
+    w EUR dopasowywałyby się po kwocie do faktur w złotych. Brak waluty to błąd wołającego."""
+    with pytest.raises(TypeError):
+        uslugi_bank.dodaj_rachunek(
+            cfg, conn, kontekst=kontekst_testowy(),
+            wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example", iban=_IBAN_A,
+        )
+    assert conn.execute("SELECT COUNT(*) FROM rachunek_bankowy").fetchone()[0] == 0
+
+
+def test_dodaj_rachunek_z_waluta_spoza_iso_odmawia_komunikatem(conn, cfg):
+    """`eur` albo `E1R` nie przechodzi do CHECK kolumny. Ma być odmowa z kodem `bank.waluta` (a nie
+    surowy `IntegrityError`), i bez wiersza w bazie."""
+    for zla in ("eur", "EURO", "E1R"):
+        with pytest.raises(BankError) as exc:
+            uslugi_bank.dodaj_rachunek(
+                cfg, conn, kontekst=kontekst_testowy(),
+                waluta=zla, wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example", iban=_IBAN_A,
+            )
+        assert exc.value.kod == "bank.waluta"
+    assert conn.execute("SELECT COUNT(*) FROM rachunek_bankowy").fetchone()[0] == 0
+
+
 def test_ustaw_rachunek_domyslny_przez_usluge_nie_rusza_juz_wystawionych_faktur(conn, cfg):
     """Punkt 4 z odbioru zadania: zmiana rachunku domyślnego przez
     warstwę usług (nie surowy SQL) nie ma prawa dotknąć faktur już
@@ -173,7 +197,7 @@ def test_ustaw_rachunek_domyslny_przez_usluge_nie_rusza_juz_wystawionych_faktur(
     kontekst = kontekst_testowy()
     rachunek_a = uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
+        waluta="PLN", wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
         iban=_IBAN_A, nazwa_banku="mBank", domyslny=True,
     )
     pierwsza = faktury_wystaw.wystaw(
@@ -184,7 +208,7 @@ def test_ustaw_rachunek_domyslny_przez_usluge_nie_rusza_juz_wystawionych_faktur(
 
     rachunek_b = uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
+        waluta="PLN", wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
         iban=_IBAN_B, nazwa_banku="Santander", domyslny=False,
     )
     uslugi_bank.ustaw_rachunek_domyslny(cfg, conn, rachunek_b, kontekst=kontekst)
@@ -207,12 +231,12 @@ def test_ustaw_rachunek_domyslny_zapisuje_dziennik_zdarzen(conn, cfg):
     kontekst = kontekst_testowy()
     rachunek_a = uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
+        waluta="PLN", wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
         iban=_IBAN_A, domyslny=True,
     )
     rachunek_b = uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
+        waluta="PLN", wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
         iban=_IBAN_B, domyslny=False,
     )
     uslugi_bank.ustaw_rachunek_domyslny(cfg, conn, rachunek_b, kontekst=kontekst)
@@ -229,7 +253,7 @@ def test_dezaktywuj_rachunek_zapisuje_dziennik_zdarzen(conn, cfg):
     kontekst = kontekst_testowy()
     rachunek_id = uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="kontrahent", wlasciciel_nazwa="Gmina Testowa",
+        waluta="PLN", wlasciciel_typ="kontrahent", wlasciciel_nazwa="Gmina Testowa",
         wlasciciel_nip="1111111111", iban=_IBAN_A,
     )
     uslugi_bank.dezaktywuj_rachunek(
@@ -254,7 +278,7 @@ def test_dezaktywuj_rachunek_odrzuca_domyslny_przez_usluge(conn, cfg):
     kontekst = kontekst_testowy()
     rachunek_id = uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
+        waluta="PLN", wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
         iban=_IBAN_A, domyslny=True,
     )
     with pytest.raises(BankError, match="domy.lny") as exc:
@@ -271,7 +295,7 @@ def test_dodaj_rachunek_reaktywuje_zamiast_dublowac_po_dezaktywacji_przez_usluge
     kontekst = kontekst_testowy()
     pierwszy_id = uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="kontrahent", wlasciciel_nazwa="Stara nazwa",
+        waluta="PLN", wlasciciel_typ="kontrahent", wlasciciel_nazwa="Stara nazwa",
         wlasciciel_nip="1111111111", iban=_IBAN_A, nazwa_banku="Stary Bank",
     )
     uslugi_bank.dezaktywuj_rachunek(
@@ -280,7 +304,7 @@ def test_dodaj_rachunek_reaktywuje_zamiast_dublowac_po_dezaktywacji_przez_usluge
 
     drugi_id = uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="kontrahent", wlasciciel_nazwa="Nowa nazwa",
+        waluta="PLN", wlasciciel_typ="kontrahent", wlasciciel_nazwa="Nowa nazwa",
         wlasciciel_nip="1111111111", iban=_IBAN_A, nazwa_banku="Nowy Bank",
     )
 
@@ -302,7 +326,7 @@ def test_wiersze_rachunkow_rachunek_bez_sprawdzenia_jest_niesprawdzony(conn, cfg
     kontekst = kontekst_testowy()
     rachunek_id = uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
+        waluta="PLN", wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
         iban=_IBAN_A, nazwa_banku="mBank", domyslny=True,
     )
 
@@ -338,7 +362,7 @@ def test_wiersze_rachunkow_odczytuje_najswiezszy_stan_bialej_listy(conn, cfg):
     kontekst = kontekst_testowy()
     rachunek_id = uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="kontrahent", wlasciciel_nazwa="Gmina Testowa",
+        waluta="PLN", wlasciciel_typ="kontrahent", wlasciciel_nazwa="Gmina Testowa",
         wlasciciel_nip="1111111111", iban=_IBAN_A,
     )
     _zapisz_weryfikacje(
@@ -359,7 +383,7 @@ def test_wiersze_rachunkow_odmowa_wykazu_to_poza_weryfikacja(conn, cfg):
     kontekst = kontekst_testowy()
     uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="kontrahent", wlasciciel_nazwa="Gmina Testowa",
+        waluta="PLN", wlasciciel_typ="kontrahent", wlasciciel_nazwa="Gmina Testowa",
         wlasciciel_nip="1111111111", iban=_IBAN_A,
     )
     _zapisz_weryfikacje(
@@ -377,7 +401,7 @@ def test_wiersze_rachunkow_awaria_zapytania_to_niesprawdzony_nie_odmowa(conn, cf
     kontekst = kontekst_testowy()
     uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="kontrahent", wlasciciel_nazwa="Gmina Testowa",
+        waluta="PLN", wlasciciel_typ="kontrahent", wlasciciel_nazwa="Gmina Testowa",
         wlasciciel_nip="1111111111", iban=_IBAN_A,
     )
     _zapisz_weryfikacje(
@@ -392,12 +416,12 @@ def test_wiersze_rachunkow_filtruje_po_wlascicielu(conn, cfg):
     kontekst = kontekst_testowy()
     uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
+        waluta="PLN", wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
         iban=_IBAN_A, domyslny=True,
     )
     uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="kontrahent", wlasciciel_nazwa="Gmina Testowa",
+        waluta="PLN", wlasciciel_typ="kontrahent", wlasciciel_nazwa="Gmina Testowa",
         wlasciciel_nip="1111111111", iban=_IBAN_B,
     )
 
@@ -438,7 +462,7 @@ def test_wiersze_rachunkow_bez_konfiguracji_nip_firmy_nie_wybucha(conn, cfg):
     kontekst = kontekst_testowy()
     uslugi_bank.dodaj_rachunek(
         cfg, conn, kontekst=kontekst,
-        wlasciciel_typ="kontrahent", wlasciciel_nazwa="Gmina Testowa",
+        waluta="PLN", wlasciciel_typ="kontrahent", wlasciciel_nazwa="Gmina Testowa",
         wlasciciel_nip="1111111111", iban=_IBAN_A,
     )
 

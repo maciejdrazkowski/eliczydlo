@@ -511,8 +511,9 @@ def test_skrzynka_ift1r_bez_wyplat_brak_pozycji(tmp_path, conn):
 
 
 def test_ift1r_jednoosobowa_dzialalnosc_odmawia_bez_pozycji(tmp_path, conn):
-    """JDG nie ma wspólników (art. 42 ust. 2 pkt 2 dotyczy spółki wypłacającej dochody): wypłat nie ma w ogóle,
-    a usługa odmawia przed odczytem, tak jak przy zapisie dywidendy."""
+    """JDG nie ma wspólników, więc dywidendy i odsetki od pożyczki wspólnika jej nie dotyczą: usługa odmawia
+    przed odczytem, tak jak przy zapisie dywidendy. Pozycje IFT JDG dają wypłaty z umów (art. 42 ust. 2 pkt 2 PIT
+    dotyczy płatnika z art. 41 PIT, także JDG), a te testuje `test_rezydencja_ift.test_jdg_wpisuje_rezydencje...`."""
     cfg = _cfg(tmp_path, forma="jdg")
     _odsetki(conn, wspolnik="Jan Nierezydent", kwota_grosze=1000000, data="2026-03-10", pit_grosze=190000)
     assert uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 2, 10)) == ()

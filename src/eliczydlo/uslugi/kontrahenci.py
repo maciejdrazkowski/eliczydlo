@@ -940,7 +940,7 @@ def komunikat_kosztu_faktury(
         rozlicza_nabywca = bool(faktura["art17_dostawa"]) or (faktura["kraj_dostawcy"] or "PL") != "PL"
         platnosci: list[Platnosc] = []
         for w in conn.execute(
-            "SELECT data_waluty, kwota, kontrahent_rachunek FROM wyciag_pozycja "
+            "SELECT data_waluty, kwota, kontrahent_rachunek, zaplata_mpp FROM wyciag_pozycja "
             "WHERE faktura_zakupu_id = ? ORDER BY data_waluty, id",
             (faktura_zakupu_id,),
         ).fetchall():
@@ -973,6 +973,7 @@ def komunikat_kosztu_faktury(
                     data=date.fromisoformat(w["data_waluty"]),
                     kwota=-kwota,
                     w_wykazie=w_wykazie,
+                    zaplata_mpp=bool(w["zaplata_mpp"]),
                     zaw_nr=zaw_nr,
                     dostawca_czynny=(
                         False if rozlicza_nabywca else _dostawca_czynny(conn, nip, date.fromisoformat(w["data_waluty"]))

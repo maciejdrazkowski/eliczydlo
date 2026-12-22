@@ -22,10 +22,10 @@ from decimal import Decimal
 import httpx
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QListWidget
+from PySide6.QtWidgets import QDialog, QLabel, QListWidget
 
 from eliczydlo.core import db
-from eliczydlo.bledy import KsefError
+from eliczydlo.bledy import KsefError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui import dialogi_ksef as dialogi_ksef_modul
@@ -295,6 +295,18 @@ def test_pobierz_z_ksef_pokazuje_raport(qtbot, watek_gotowy, pomost_zadan, monke
     assert lista.count() == 2
     assert lista.item(0).text() == "NOWA        KSEF-NOWA-1"
     assert lista.item(1).text() == "KWARANTANNA KSEF-KWAR-1"
+
+def test_raport_pull_pokazuje_bledy_identyfikatorow_zbiorczych(qtbot):
+    """C104#4. Błąd sprawdzania identyfikatorów zbiorczych zostaje na raporcie pobrania, a nie znika po cichu.
+    Czyta prawdziwą, zbudowaną instancję dialogu (bez atrapy `__init__`)."""
+    wynik = _wynik_pull_stub()
+    wynik.zbiorcze_bledy = ["KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403"]
+    dialog = dialogi_ksef_modul.RaportPullDialog(wynik)
+    qtbot.addWidget(dialog)
+
+    etykiety = [etykieta.text() for etykieta in dialog.findChildren(QLabel)]
+    assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403" in etykiety
+
 
 def test_pobierz_z_ksef_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     """Połowa druga: DOWÓD ODŚWIEŻENIA.
@@ -580,3 +592,51 @@ def test_podmiot_zmieniony_czysci_etykiety_pusto_i_siec(qtbot, watek_gotowy, pom
     assert not ekran._pusty_stan_siec.isVisibleTo(ekran)
     assert ekran._siec_niedostepna is False
     assert ekran._przycisk_pobierz.isEnabled() is True
+
+
+@pytest.mark.parametrize("id_polecenia", sorted(ekran_modul._POLECENIA_ZAJMUJACE))
+def test_odmowa_kazdego_polecenia_zajmujacego_ekran_zdejmuje_zaslone(
+    qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu, id_polecenia
+):
+    """Każde polecenie, które zajmuje ekran, zwalnia go po odmowie usługi: zasłona „Wczytywanie danych…” znika
+    i ekran wraca do stanu z wiersza. Przed poprawką pomin, reprezentacja, odliczenie importu, dokument
+    wewnętrzny, przemieszczenie i call-off nie zdejmowały zajętości po odmowie (albo nie miały właściciela
+    w routerze), więc zasłona zostawała do restartu albo zmiany podmiotu."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    # Tak jak handler przed zleceniem: ekran zajęty, zasłona pokazana.
+    ekran._ustaw_zajety(True)
+    assert not ekran._zaslona.isHidden()
+
+    def _odmowa():
+        raise NieprawidloweDaneError("Odmowa testowa: usługa nie przyjmuje tego zapisu.", kod="test.odmowa")
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._kontekst.wyslij(watek, id_polecenia, _odmowa, opis="odmowa testowa")
+
+    assert len(zapadka_okien_bledu) == 1
+    assert ekran._zajety is False
+    assert ekran._zaslona.isHidden()
+
+
+def test_reprezentacja_jest_ukryta_na_ksiegach_handlowych(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """`oznacz_zakup_jako_reprezentacje` odmawia dla ksiąg handlowych (`wymagaj_ksiege_podatkowej`), więc
+    na spółce oba przyciski reprezentacji są ukryte, a nie wyszarzone jako oferta."""
+    cfg, watek = watek_gotowy
+    monkeypatch.setattr(ekran_modul, "prowadzi_ksiegi_handlowe", lambda _cfg: True)
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    assert ekran._przycisk_reprezentacja.isHidden()
+    assert ekran._przycisk_cofnij_reprezentacje.isHidden()
+
+
+def test_reprezentacja_jest_widoczna_w_jdg(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    assert not ekran._przycisk_reprezentacja.isHidden()
+    assert not ekran._przycisk_cofnij_reprezentacje.isHidden()

@@ -70,7 +70,8 @@ jobs:
           testy="$RUNNER_TEMP/testy.txt"
           # CR z końców linii i spacje na brzegach znikają. Wiersz, którego pierwszym znakiem
           # (po spacjach) jest #, jest komentarzem. Komentarz w środku wpisu nie działa.
-          tr -d '\r' < MUTACJA.txt | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; /^(#|$)/d' > "$testy"
+          # `awk 1` dopisuje brakujący znak nowej linii na końcu: sed go nie dopisuje, a `wc -l` i pętla `read` go wymagają.
+          tr -d '\r' < MUTACJA.txt | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; /^(#|$)/d' | awk 1 > "$testy"
           if [ ! -s "$testy" ]; then
             echo "::error::MUTACJA.txt nie zawiera żadnego identyfikatora testu (same komentarze albo pusty plik)."
             exit 1
@@ -280,6 +281,13 @@ jobs:
         run: |
           set -euo pipefail
           git -C "$GITHUB_WORKSPACE" checkout -q "$GITHUB_SHA"
+          # Składnia w zmienionym pliku (także w module importowanym dopiero w ciele funkcji albo przez conftest) to
+          # mutacja zbyt gruba. Kompilacja przed zbieraniem daje ten wynik, a pytest nie uznaje go za wykrycie.
+          mapfile -t zmienione < <(git -C "$GITHUB_WORKSPACE" diff --name-only --diff-filter=AM "$GITHUB_SHA^" "$GITHUB_SHA" -- '*.py')
+          if [ "${#zmienione[@]}" -gt 0 ] && ! (cd "$GITHUB_WORKSPACE" && python -m py_compile "${zmienione[@]}"); then
+            echo "MUTACJA ZBYT GRUBA: zmieniony plik nie kompiluje się (składnia). Test nie sprawdził zmiany. Zrób mniejszą mutację." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           testy="$RUNNER_TEMP/testy.txt"
           liczba=$(wc -l < "$testy")
           set +e

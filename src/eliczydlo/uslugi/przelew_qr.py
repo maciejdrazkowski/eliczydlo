@@ -134,7 +134,7 @@ def _pozycja(
 ) -> uslugi_rozliczenie.ZobowiazanieDoZaplaty:
     """Pozycja kroku 6 dla `rodzaj` — odmowa, gdy podmiot w tym okresie
     takiego zobowiązania nie ma (zaliczka CIT na KPiR, składka zdrowotna
-    w spółce, PIT w spółce, zaliczka PIT-4 albo DRA bez zatwierdzonej listy płac).
+    w spółce, PIT w spółce, zaliczka PIT-4 albo DRA spółki bez zatwierdzonej listy płac).
     Zobowiązania płatnika mają tu tę samą drogę co pozostałe: kwota, termin i odbiorca
     pochodzą z `platnosci_miesiaca`, nie z osobnego liczenia."""
     pozycje = uslugi_rozliczenie.platnosci_miesiaca(
