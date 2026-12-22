@@ -2122,6 +2122,28 @@ def test_roczna_podstawa_ponad_limit_przycina_emerytalne_i_rentowe(tmp_path: Pat
     assert listopad.wypadkowe == wrzesien.wypadkowe > Decimal("0.00")
 
 
+def test_roczna_podstawa_ponad_limit_zostawia_pelna_podstawe_i_przycina_podstawe_er(tmp_path: Path):
+    """Limit rocznej podstawy (art. 19 ust. 1 i 3 u.s.u.s.) dotyczy tylko emerytalnych i rentowych. Ta sama
+    konfiguracja co test wyżej: 30 000 zł przez 2026 rok, limit 282 600 zł. Podstawa E/R (`podstawa_er`) jest
+    przycięta do tego, co zostaje w roku: wrzesień 30 000 zł (9 × 30 000 = 270 000 zł, w limicie), październik
+    12 600 zł (282 600 − 270 000), listopad 0 zł. Podstawa wspólna (`podstawa`) zostaje 30 000 zł w każdym miesiącu,
+    a wypadkowa liczy się od niej: 30 000 × 1,67 % = 501,00 zł."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="30000.00")
+
+    wrzesien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    pazdziernik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-10")
+    listopad = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    conn.close()
+    assert [w.podstawa for w in (wrzesien, pazdziernik, listopad)] == [Decimal("30000.00")] * 3
+    assert [w.podstawa_er for w in (wrzesien, pazdziernik, listopad)] == [
+        Decimal("30000.00"),
+        Decimal("12600.00"),
+        Decimal("0.00"),
+    ]
+    assert listopad.wypadkowe == Decimal("501.00")
+
+
 def test_etat_z_kartoteki_wlicza_sie_do_rocznej_podstawy(tmp_path: Path):
     """C064#10: w rocznej podstawie liczy się też etat z kartoteki podstaw z etatu (art. 19 ust. 1 u.s.u.s.,
     osoba, nie płatnik). Jan-wrzesień po 30 000 zł = 270 000 zł. Październik to zbieg z etatem 12 600 zł: z

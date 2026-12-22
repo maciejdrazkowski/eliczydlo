@@ -119,8 +119,12 @@ def _kwota_skladki(podstawa: Decimal, stawka: Decimal) -> Decimal:
 @dataclass(frozen=True)
 class SkladkiSpoleczne:
     """Składki z działalności za JEDEN miesiąc, z kodem tytułu, z którego
-    wyszły. `podstawa` to podstawa emerytalna/rentowa/wypadkowa (art. 20
-    ust. 1 u.s.u.s. wspólna podstawa; 0,00 przy tytułach bez składek),
+    wyszły. `podstawa` to wspólna podstawa wymiaru (art. 20 ust. 1 u.s.u.s.;
+    0,00 przy tytułach bez składek) od której liczą się wypadkowa i FP/FS.
+    `podstawa_er` to podstawa emerytalna i rentowa po limicie rocznej podstawy
+    (art. 19 ust. 1 i 3 u.s.u.s.): równa `podstawa`, dopóki limit nie jest
+    przekroczony, a potem tylko część mieszcząca się w limicie. Składki
+    emerytalne i rentowe liczą się od `podstawa_er`, a wypadkowa od `podstawa`.
     `podstawa_chorobowej` — po ucięciu do 250% prognozowanego
     przeciętnego wynagrodzenia, gdy chorobowa jest opłacana
     (art. 20 ust. 3 u.s.u.s.). `fp_fs` to składka na Fundusz Pracy i
@@ -131,6 +135,7 @@ class SkladkiSpoleczne:
     #: Postać kanoniczna okresu (sześć cyfr), np. '057000'.
     kod_tytulu: str
     podstawa: Decimal
+    podstawa_er: Decimal
     podstawa_chorobowej: Decimal
     emerytalne: Decimal
     rentowe: Decimal
@@ -181,6 +186,7 @@ def _zlote_bez_skladki(kod_tytulu: str) -> SkladkiSpoleczne:
     return SkladkiSpoleczne(
         kod_tytulu=kod_tytulu,
         podstawa=Decimal("0.00"),
+        podstawa_er=Decimal("0.00"),
         podstawa_chorobowej=Decimal("0.00"),
         emerytalne=Decimal("0.00"),
         rentowe=Decimal("0.00"),
@@ -691,6 +697,7 @@ def _kwoty_od_zadeklarowanej(
     return SkladkiSpoleczne(
         kod_tytulu=kod_tytulu,
         podstawa=podstawa,
+        podstawa_er=podstawa,
         podstawa_chorobowej=podstawa_chorobowej,
         emerytalne=_kwota_skladki(podstawa, stawka_emerytalna),
         rentowe=_kwota_skladki(podstawa, stawka_rentowa),
@@ -1179,7 +1186,8 @@ def _przytnij_er_do_limitu(
     wynik: SkladkiSpoleczne, podstawa_er: Decimal, poczatek: date
 ) -> SkladkiSpoleczne:
     """Emerytalne i rentowe od podstawy przyciętej do kwoty, która zostaje w roku (art. 19 ust. 3 u.s.u.s.).
-    Wypadkowa i chorobowa zostają przy pełnej podstawie. Część z budżetu nie może być większa niż należna."""
+    `podstawa_er` to przycięta podstawa E/R i trafia do wyniku. `podstawa` i chorobowa zostają pełne, bo
+    wypadkowa i chorobowa nie podlegają limitowi. Część z budżetu nie może być większa niż należna."""
     emerytalne = _kwota_skladki(
         podstawa_er, rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_EMERYTALNA, poczatek)
     )
@@ -1188,6 +1196,7 @@ def _przytnij_er_do_limitu(
     )
     return replace(
         wynik,
+        podstawa_er=podstawa_er,
         emerytalne=emerytalne,
         rentowe=rentowe,
         budzet_emerytalne=min(wynik.budzet_emerytalne, emerytalne),
