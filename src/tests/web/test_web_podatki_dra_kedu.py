@@ -53,7 +53,9 @@ def _data_urodzenia_z_peselu(podmiot_web: Path) -> None:
     podmiot_web.write_bytes(tekst.encode("utf-8"))
 
 
-def _platnik(conn, *, kod_tytulu: str = "05 10 00", od: date = date(2026, 1, 1)) -> None:
+def _platnik(
+    conn, *, kod_tytulu: str = "05 10 00", od: date = date(2026, 1, 1), zakres: tuple[str, ...] = ("zdrowotne",)
+) -> None:
     """Okres od rozpoczęcia działalności z configu: składka zdrowotna liczy dochód narastająco od tego dnia,
     więc miesiąc bez tytułu ubezpieczenia odmawia."""
     oznacz_profil_vat(conn)
@@ -67,7 +69,7 @@ def _platnik(conn, *, kod_tytulu: str = "05 10 00", od: date = date(2026, 1, 1))
         obowiazuje_od=od,
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
-        zakres_skladek=("zdrowotne",),
+        zakres_skladek=zakres,
         podstawa_deklarowana=None,
     )
     podatki_ubezpieczenie.zapisz_podstawe_etatu(
@@ -435,7 +437,8 @@ def test_korekta_zlozonej_dra_numer_02_i_zmiana_bez_korekty_odmowa(
 
 
 def test_zgloszenie_zua_wlasciciela_z_okresu_i_termin_7_dni(podmiot_web, baza_ksiegowa, ustawienia, capsys):
-    _platnik(baza_ksiegowa, od=date(2026, 7, 14))
+    # Właściciel ze składkami społecznymi zgłasza się ZUA; sama zdrowotna dałaby ZZA.
+    _platnik(baza_ksiegowa, od=date(2026, 7, 14), zakres=("emerytalne", "rentowe", "wypadkowe", "zdrowotne"))
     baza_ksiegowa.execute(SQL_DANE_OSOBY)
     baza_ksiegowa.commit()
 
@@ -473,9 +476,6 @@ def test_wyrejestrowanie_zwua_z_ostatniego_dnia_tytulu_i_termin(podmiot_web, baz
 
 
 def test_zgloszenie_platnika_zpa_odmawia_wskazaniem_nip8(podmiot_web, capsys):
-    kod, wyjscie = uruchom_cli(
-        podmiot_web, capsys, "zus", "zgloszenie-platnika", "--data-wpisu", "2027-03-01",
-        "--organ", "Sąd Rejonowy", "--data-skladek", "2027-03-01",
-    )
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "zgloszenie-platnika")
 
     assert kod == 1 and "NIP-8" in wyjscie and "Plik ZPA NIE powstał" in wyjscie

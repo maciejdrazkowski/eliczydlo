@@ -1030,6 +1030,8 @@ DANE_OSOBOWE = kedu.DaneZgloszenia(
 
 #: Pracownik ma wszystkie pięć składek obowiązkowo, chorobowe też (art. 6 ust. 1 pkt 1 u.s.u.s.).
 PODLEGA_PRACOWNIKA = ("emerytalne", "rentowe", "wypadkowe", "chorobowe", "zdrowotne")
+#: ZZA zgłasza tylko do ubezpieczenia zdrowotnego, więc zakres osoby ma samą zdrowotną.
+PODLEGA_ZZA = ("zdrowotne",)
 
 
 def _zgloszenie(rodzaj: str = "ZUA", **zmiany) -> bytes:
@@ -1037,7 +1039,7 @@ def _zgloszenie(rodzaj: str = "ZUA", **zmiany) -> bytes:
         kod_tytulu="011000",
         data_powstania=date(2027, 1, 4),
         dane_osobowe=DANE_OSOBOWE,
-        podlega=PODLEGA_PRACOWNIKA,
+        podlega=PODLEGA_ZZA if rodzaj == "ZZA" else PODLEGA_PRACOWNIKA,
         dobrowolne_chorobowe_od=None,
         nip_platnika="1122003017",
         producent="p",
@@ -1270,9 +1272,17 @@ def test_zua_pracownika_ma_chorobowe_obowiazkowe_i_bez_bloku_viii():
 
 
 def test_zza_nie_niesie_wniosku_o_dobrowolne_chorobowe():
-    """ZZA nie ma wniosku o chorobowe: podanie daty w ZZA to odmowa, a nie cicha zmiana pliku."""
-    with pytest.raises(NieprawidloweDaneError) as blad:
+    """ZZA nie ma wniosku o chorobowe: podanie daty w ZZA to odmowa, a nie cicha zmiana pliku. Wniosek to składka
+    społeczna, więc przy zwykłym ZZA odmawia wcześniej reguła rodzaju i komunikat mówi „Złóż ZUA”."""
+    with pytest.raises(NieprawidloweDaneError, match="Złóż ZUA") as blad:
         _zgloszenie("ZZA", dobrowolne_chorobowe_od=date(2027, 1, 4))
+    assert blad.value.kod == "zus.zgloszenie_dane"
+
+
+def test_zza_wspolnika_z_wnioskiem_odmawia_wskazaniem_zua():
+    """Dla wspólnika reguła rodzaju się nie stosuje, więc odmowę daje blok VIII: wniosek o chorobowe niesie tylko ZUA."""
+    with pytest.raises(NieprawidloweDaneError, match="niesie tylko ZUA") as blad:
+        _zgloszenie("ZZA", podlega=PODLEGA_ZZA, dobrowolne_chorobowe_od=date(2027, 1, 4), wspolnik=True)
     assert blad.value.kod == "zus.zgloszenie_dane"
 
 

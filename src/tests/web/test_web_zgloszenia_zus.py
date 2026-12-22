@@ -44,7 +44,7 @@ def _data_urodzenia_z_peselu(podmiot_web: Path, forma_prawna: str) -> None:
     podmiot_web.write_bytes(tekst.encode("utf-8"))
 
 
-def _platnik(conn) -> None:
+def _platnik(conn, *, zakres: tuple[str, ...] = ("zdrowotne",)) -> None:
     uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Platnikowy", pesel=PESEL_TESTOWY, rola="wlasciciel"
     )
@@ -55,7 +55,7 @@ def _platnik(conn) -> None:
         obowiazuje_od=date(2026, 7, 14),
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
-        zakres_skladek=("zdrowotne",),
+        zakres_skladek=zakres,
         podstawa_deklarowana=None,
     )
     podatki_ubezpieczenie.zapisz_podstawe_etatu(
@@ -80,7 +80,8 @@ def _bez_danych_osobowych(tekst: str) -> None:
 def test_zua_wlasciciela_na_stronie_pokazuje_plik_sha256_i_wydruk_jak_w_cli(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, podmiot_web, capsys
 ):
-    _platnik(baza_ksiegowa)
+    # Właściciel ze składkami społecznymi zgłasza się ZUA; sama zdrowotna dałaby ZZA.
+    _platnik(baza_ksiegowa, zakres=("emerytalne", "rentowe", "wypadkowe", "zdrowotne"))
     baza_ksiegowa.execute(SQL_DANE_OSOBY)
     baza_ksiegowa.commit()
 
@@ -136,7 +137,7 @@ def test_zpa_w_spolce_odmawia_z_nip8_bez_pliku_i_wpisu(klient, csrf_sesji, ustaw
 
 
 def test_pobranie_oddaje_plik_i_odmawia_przy_innym_sha256(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    _platnik(baza_ksiegowa)
+    _platnik(baza_ksiegowa, zakres=("emerytalne", "rentowe", "wypadkowe", "zdrowotne"))
     baza_ksiegowa.execute(SQL_DANE_OSOBY)
     baza_ksiegowa.commit()
     assert _post(klient, csrf_sesji, URL_ZGLOSZENIA, rodzaj="ZUA", osoba="wlasciciel").status_code == 200
