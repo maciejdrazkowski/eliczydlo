@@ -7,9 +7,11 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
+from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
@@ -104,11 +106,29 @@ def test_post_jpk_zapisuje_plik_i_dziennik(klient, csrf_sesji, baza_ksiegowa, us
         "/ryczalt/jpk-ewp",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, "od": "2026-01-01", "do": "2026-12-31"},
     )
-    assert odp.status_code == 200
-    assert "JPK_EWP(4) zapisany jako JPK_EWP_2026-01-01_2026-12-31_cel0.xml" in odp.text
     plik = ustawienia.cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_EWP_2026-01-01_2026-12-31_cel0.xml"
     assert plik.is_file()
+    # Plik zapisany w dzienniku trafia do przeglądarki jako załącznik, bajt w bajt.
+    assert odp.status_code == 200
+    assert odp.headers["content-disposition"] == 'attachment; filename="JPK_EWP_2026-01-01_2026-12-31_cel0.xml"'
+    assert odp.content == plik.read_bytes()
     assert liczba_dziennika(ustawienia, "ryczalt_jpk_ewp_zapisz") == 1
+
+
+def test_zeznanie_pit28_xml_oddaje_zapisany_plik_do_pobrania(klient, csrf_sesji, ustawienia, monkeypatch):
+    # Usługa zapisuje zeznanie do katalogu eksportu i zwraca ścieżkę; strona ma oddać ten sam plik.
+    sciezka = ustawienia.cfg.sciezka("eksport") / "2026-pit28.xml"
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    sciezka.write_bytes(b"<?xml version='1.0' encoding='UTF-8'?><PIT-28/>")
+    monkeypatch.setattr(
+        polecenia,
+        "zeznanie_pit28_ryczalt_xml",
+        lambda cfg, conn, *, rok, kontekst: SimpleNamespace(rok=rok, sciezka=sciezka),
+    )
+    odp = klient.post("/ryczalt/pit28-xml", data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rok": "2026"})
+    assert odp.status_code == 200
+    assert odp.headers["content-disposition"] == 'attachment; filename="2026-pit28.xml"'
+    assert odp.content == sciezka.read_bytes()
 
 
 @pokrywa_mutacje("skoryguj_przychod_ryczalt")

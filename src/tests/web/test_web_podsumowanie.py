@@ -12,6 +12,7 @@ dowodem zlecenia jest wiersz w `kolejka_zadan` i wpis
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 
 import pytest
@@ -72,6 +73,19 @@ def test_podsumowanie_zgodne_z_adapterem(klient, csrf_sesji, ustawienia, baza_ks
         assert akapit in tekst, akapit
     assert 'action="/podsumowanie/pdf"' in odp.text
     assert 'action="/podsumowanie/email"' in odp.text
+
+
+def test_formularz_pdf_to_zwykly_post_bez_htmx(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Odpowiedź PDF to załącznik (Content-Disposition). htmx nie pobiera plików, tylko wstawia treść
+    odpowiedzi do celu, więc formularz „Zapisz PDF” nie może mieć `hx-post` ani `hx-target`."""
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    odp = klient.get(f"/podsumowanie?okres={OKRES}")
+    assert odp.status_code == 200
+    formularz = re.search(r'<form[^>]*action="/podsumowanie/pdf"[^>]*>', odp.text)
+    assert formularz is not None
+    assert 'method="post"' in formularz.group(0)
+    assert "hx-post" not in formularz.group(0)
+    assert "hx-target" not in formularz.group(0)
 
 
 def test_podsumowanie_przed_dzialalnoscia_to_odmowa_na_stronie(klient, csrf_sesji, ustawienia, baza_ksiegowa):

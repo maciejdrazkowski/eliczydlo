@@ -27,13 +27,14 @@ from eliczydlo.uslugi import skrzynka
 KONFIG = SimpleNamespace(data_rozpoczecia=date(2026, 1, 1))
 
 
-def _probe(dzien, rodzaj="brak_id", waluta="PLN"):
+def _probe(dzien, rodzaj="brak_id", waluta="PLN", stawki=("23",)):
     """Dane faktury, które czyta bramka metody kasowej (bez pełnej faktury)."""
     return SimpleNamespace(
         data_sprzedazy=dzien,
         waluta=waluta,
         korekta=None,
         nabywca=SimpleNamespace(rodzaj_id=rodzaj, nip=""),
+        pozycje=tuple(SimpleNamespace(stawka_vat=s) for s in stawki),
     )
 
 
@@ -196,6 +197,22 @@ def test_faktura_odmowana_przy_miesiecznym_tak(conn):
     conn.commit()
     with pytest.raises(FakturyError, match="art. 99 ust. 2"):
         faktury_wystaw._sprawdz_metode_kasowa_faktury(conn, _probe(date(2026, 6, 1)))
+
+
+@pytest.mark.parametrize("stawki", [("np I",), ("23", "np II"), ("0 WDT",), ("0 EX",)])
+def test_faktura_z_stawka_spoza_metody_kasowej_odmawia_przed_numerem(conn, stawki):
+    # Wzór: np I i np II trafiały na K_11/K_12, których metoda kasowa nie rozkłada; zapłaty idzieły mimo to.
+    _profil(conn, czestotliwosc="kwartalna", metoda=True)
+    with pytest.raises(FakturyError) as blad:
+        faktury_wystaw._sprawdz_metode_kasowa_faktury(conn, _probe(date(2026, 6, 1), stawki=stawki))
+    assert blad.value.kod == "faktury.metoda_kasowa_stawka"
+
+
+def test_faktura_z_23_i_zw_na_metodzie_kasowej_przechodzi(conn):
+    _profil(conn, czestotliwosc="kwartalna", metoda=True)
+    assert faktury_wystaw._sprawdz_metode_kasowa_faktury(
+        conn, _probe(date(2026, 6, 1), stawki=("23", "zw"))
+    ) is True
 
 
 def test_faktura_przechodzi_przy_kwartalnym_nie(conn):

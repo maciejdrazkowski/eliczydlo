@@ -35,6 +35,11 @@ from eliczydlo.uslugi.rozliczenie import _blokady_uzytkownika, _miesiace_okresu_
 _KSIEGI_HANDLOWE = RODZAJ_KSIEGI["sp_zoo"]
 _KPIR = RODZAJ_KSIEGI["jdg"]
 
+#: Napisy dla roku innego niż bieżący: luk i kompletności program nie liczy. Okno i strona biorą je stąd,
+#: więc nie rozjadą się w zdaniu, które mówi „nie wiadomo”.
+NAPIS_KOMPLETNOSCI_NIE_LICZONEJ = "Kompletność liczona jest tylko dla roku bieżącego."
+NAPIS_LUK_NIE_LICZONYCH = "NIE WIADOMO — luki liczone są tylko dla roku bieżącego."
+
 
 @dataclass(frozen=True)
 class DanePulpitu:
@@ -84,6 +89,13 @@ class DanePulpitu:
     #: Baza bez żadnego zapisu w żadnym roku (`_nowy_podmiot`). Pusty wybrany rok tego nie znaczy: na
     #: początku stycznia działająca firma nie ma jeszcze remanentu ani wpisu, a ryczałtowiec nie ma ich wcale.
     nowy_podmiot: bool = False
+    #: Tylko księgi handlowe: miesiące okresów obrotowych wybranego roku do dziś, a z nich te z dekretem.
+    #: GUI liczy z nich kompletność, bo `stan` dla spółki jest pusty. Dla KPiR i dla innych lat zero.
+    miesiace_w_zakresie: int = 0
+    miesiace_z_dekretami: int = 0
+    #: `False`, gdy `rok` nie jest bieżącym rokiem kalendarzowym. Wtedy pusta `miesiace_bez_wpisow` NIE znaczy
+    #: „brak luk”, tylko „nie liczono”, więc ekrany pokazują NIE WIADOMO zamiast „Brak luk do dziś.” i „2 z 2”.
+    miesiace_liczone: bool = True
 
     @property
     def do_sprawdzenia(self) -> int:
@@ -293,6 +305,8 @@ def dane_pulpitu(
     terminy, terminy_uwaga = _terminy_izolowane(cfg, conn, dzisiaj)
     stan = _stan_ksiag(rok) if ksiegi_handlowe else stan_ksiegi(conn, rok)
 
+    miesiace_w_zakresie = 0
+    miesiace_z_dekretami = 0
     if rok != dzisiaj.year:
         miesiace_bez: tuple[str, ...] = ()
     else:
@@ -309,13 +323,10 @@ def dane_pulpitu(
             # księgować, jako listę zaniedbań.
             okresy_roku = _okresy_roku(conn, rok)
             obecne = _miesiace_z_dekretow(conn, okresy_roku)
-            miesiace_bez = tuple(
-                sorted(
-                    m
-                    for m in _miesiace_okresow(okresy_roku)
-                    if od_miesiaca <= m <= do_miesiaca and m not in obecne
-                )
-            )
+            zakres = {m for m in _miesiace_okresow(okresy_roku) if od_miesiaca <= m <= do_miesiaca}
+            miesiace_bez = tuple(sorted(zakres - obecne))
+            miesiace_w_zakresie = len(zakres)
+            miesiace_z_dekretami = len(zakres & obecne)
         else:
             miesiace_bez = _miesiace_bez_wpisow(
                 frozenset(m.miesiac for m in stan.miesiace), od_miesiaca, do_miesiaca
@@ -334,4 +345,7 @@ def dane_pulpitu(
         terminy_uwaga=terminy_uwaga,
         zaleglosci=_zaleglosci_izolowane(cfg, conn, dzisiaj),
         nowy_podmiot=_nowy_podmiot(conn),
+        miesiace_w_zakresie=miesiace_w_zakresie,
+        miesiace_z_dekretami=miesiace_z_dekretami,
+        miesiace_liczone=rok == dzisiaj.year,
     )

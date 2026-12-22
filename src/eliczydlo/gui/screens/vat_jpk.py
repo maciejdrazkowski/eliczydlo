@@ -84,7 +84,7 @@ from eliczydlo.gui.dialogi_korekty_vat import PanelKorektVat
 from eliczydlo.gui.dialogi_vat_spolki import PanelKartotekiVatSpolki
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import naglowek_ekranu, zastosuj_wyglad_tabeli
-from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.stan_aplikacji import StanAplikacji, dolna_granica_roku
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.jpk.dane import DaneOkresuJPK
@@ -100,6 +100,7 @@ from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU
 _POL_STATUS_VAT = "vat_jpk_status_vat"
 _POL_REJESTRY = "vat_jpk_rejestry"
 _POL_METODA = "vat_jpk_metoda"
+_POL_STAN_PROB = "vat_jpk_stan_prob"
 _POL_GENERUJ_V7M = "vat_jpk_generuj_v7m"
 _POL_GENERUJ_PKPIR = "vat_jpk_generuj_pkpir"
 _POL_GENERUJ_ST = "vat_jpk_generuj_st"
@@ -283,6 +284,13 @@ class EkranVatJpk(QWidget):
         #: None metody nie wolno wybrać (brak profilu obejmującego cały
         #: okres). Czytana razem z rejestrami, ustawiana w `_ustaw_metode`.
         self._kwartalna: bool | None = None
+        #: Okres, za który poszło ostatnie pytanie o metodę. Odpowiedź dla innego okresu (użytkownik zmienił pole) nie ustawia metody.
+        self._okres_metody: str | None = None
+        #: Okres, za który poszło ostatnie pytanie o nierozstrzygnięte próby wysyłki, i okres wiszącej próby na ekranie.
+        self._okres_zapytania_stanu: str | None = None
+        self._okres_stanu: str | None = None
+        #: Błąd wysyłki, którego skutek (czy próba wisi) czyta się z bazy; pokazany dopiero po odpowiedzi o stan.
+        self._blad_wysylki_oczekujacy: BaseException | None = None
         self._ostatni_wynik_v7k: WynikGeneracjiV7K | None = None
         #: Rodzaj ostatniego zlecenia JPK (podgląd albo wysyłka). Etykieta odpowiedzi
         #: czyta TEN rodzaj, a nie `self._kwartalna`: metoda może się zmienić, zanim
@@ -440,7 +448,7 @@ class EkranVatJpk(QWidget):
         uklad_grupy_okres.addLayout(pasek_upo)
         # Eksport rejestru za rok (plik roczny), nie za okres: ta sama funkcja co `rejestr-vat eksportuj-*`.
         self._selektor_rok_rejestrow = QSpinBox()
-        self._selektor_rok_rejestrow.setRange(2020, 2100)
+        self._selektor_rok_rejestrow.setRange(dolna_granica_roku(stan.rok_podatkowy), 2100)
         self._selektor_rok_rejestrow.setValue(stan.rok_podatkowy)
         self._przycisk_eksport_sprzedaz = QPushButton("Eksportuj rejestr sprzedaży")
         self._przycisk_eksport_sprzedaz.clicked.connect(lambda: self._eksportuj_rejestr("sprzedaz"))
@@ -491,7 +499,7 @@ class EkranVatJpk(QWidget):
         # --- JPK_PKPiR za rok ---
 
         self._selektor_rok_pkpir = QSpinBox()
-        self._selektor_rok_pkpir.setRange(2020, 2100)
+        self._selektor_rok_pkpir.setRange(dolna_granica_roku(stan.rok_podatkowy), 2100)
         self._selektor_rok_pkpir.setValue(stan.rok_podatkowy)
         self._przycisk_generuj_pkpir = QPushButton("Generuj JPK_PKPiR")
         self._etykieta_pkpir = QLabel()
@@ -526,7 +534,7 @@ class EkranVatJpk(QWidget):
         # jako zwykły błąd domenowy, a naprawa idzie przez „Uzupełnij
         # metadane JPK_ST…" na ekranie Środki trwałe.
         self._selektor_rok_st = QSpinBox()
-        self._selektor_rok_st.setRange(2020, 2100)
+        self._selektor_rok_st.setRange(dolna_granica_roku(stan.rok_podatkowy), 2100)
         self._selektor_rok_st.setValue(stan.rok_podatkowy)
         self._przycisk_generuj_st = QPushButton("Generuj JPK_ST")
         self._etykieta_st = QLabel()
@@ -575,6 +583,7 @@ class EkranVatJpk(QWidget):
         router.zarejestruj(_POL_PODGLAD_UPO, self._blad)
         router.zarejestruj(_POL_PODGLAD_UPO_PLIK, self._blad)
         router.zarejestruj(_POL_WYSLIJ, self._blad)
+        router.zarejestruj(_POL_STAN_PROB, self._blad_stanu_prob)
         router.zarejestruj(_POL_GENERUJ_PKPIR, self._blad)
         router.zarejestruj(_POL_GENERUJ_ST, self._blad)
         router.zarejestruj(_POL_EKSPORT_REJESTRU, self._blad)
@@ -590,6 +599,10 @@ class EkranVatJpk(QWidget):
         # stosie (manualna pętla `QApplication.processEvents` plus
         # pytest — oba pokazywały identyczny objaw: baner trwale
         # utknięty na „Sprawdzanie statusu VAT…").
+        # Metoda JPK nie jest znana, dopóki „Pokaż rejestry” jej nie pobierze: przyciski JPK startują wyłączone,
+        # a zmiana okresu wyłącza je ponownie (metoda była dla innego miesiąca).
+        self._ustaw_metode(None)
+        self._pole_okres.textChanged.connect(self._okres_zmieniony)
         self._zapytaj_o_status_vat()
         self._zapytaj_o_prog_uzasadnienia()
 
@@ -688,9 +701,16 @@ class EkranVatJpk(QWidget):
         # ten miesiąc — czytana ZAWSZE razem z rejestrami, żeby przyciski
         # i wysyłka nie mogły być opisane innym rodzajem pliku niż ten, który
         # faktycznie powstanie.
+        self._okres_metody = okres
         self._kontekst.wyslij(
             self._watek, _POL_METODA, polecenia.stan_metody_jpk, okres
         )
+        self._zapytaj_o_stan_prob()
+
+    def _okres_zmieniony(self, _tekst: str) -> None:
+        """Metoda dotyczy okresu, który był pokazany: zmiana pola okresu wyłącza przyciski JPK,
+        aż „Pokaż rejestry” pobierze metodę dla nowego okresu."""
+        self._ustaw_metode(None)
 
     def _ustaw_metode(self, stan: str | None) -> None:
         """Jedno miejsce opisujące ekran metodą podatnika: przyciski, tooltip
@@ -712,7 +732,7 @@ class EkranVatJpk(QWidget):
             powod = (
                 "Wyłączony: VAT za ten okres nie dotyczy podatnika."
                 if nie_dotyczy
-                else "Wyłączony, dopóki profil podatkowy nie rozstrzygnie metody JPK."
+                else "Wyłączony, dopóki profil podatkowy nie rozstrzygnie metody JPK za wybrany okres (najpierw „Pokaż rejestry”)."
             )
             self._dodatek_metody = _NIE_DOTYCZY_HTML if nie_dotyczy else _BRAK_METODY_HTML
             self._przycisk_generuj_v7m.setText("Generuj JPK")
@@ -757,11 +777,6 @@ class EkranVatJpk(QWidget):
             return
         self._przycisk_generuj_v7m.setEnabled(False)
         self._przycisk_wyslij.setEnabled(False)
-        # Nowa generacja jest naturalnym momentem, żeby zdjąć ślad
-        # poprzedniej nierozstrzygniętej wysyłki (stan 6) — plik i tak
-        # zaraz się odświeży, więc trzymanie starego ostrzeżenia na
-        # ekranie byłoby mylące.
-        self._wyczysc_stan_wysylki()
         if self._kwartalna:
             self._kontekst.wyslij(
                 self._watek,
@@ -1091,6 +1106,9 @@ class EkranVatJpk(QWidget):
         self._ustaw_przyciski_generowania()
         self._status_vat = None
         self._dodatek_metody = ""
+        self._okres_stanu = None
+        self._okres_zapytania_stanu = None
+        self._wyczysc_stan_wysylki()
         self._ustaw_metode(None)
         self._etykieta_pkpir.setText("")
         for panel in (self._panel_v7m, self._panel_upo, self._panel_pkpir, self._panel_st):
@@ -1147,9 +1165,13 @@ class EkranVatJpk(QWidget):
         elif id_polecenia == _POL_METODA:
             if wynik is not None and not isinstance(wynik, str):
                 return
+            if self._okres_metody != self._pole_okres.text().strip():
+                return
             self._ustaw_metode(wynik)
         elif id_polecenia == _POL_GENERUJ_V7M:
             self._przycisk_generuj_v7m.setEnabled(True)
+            # Wisząca próba blokuje wysyłkę także po nowej generacji, więc stan czytamy ponownie.
+            self._zapytaj_o_stan_prob()
             if isinstance(wynik, WynikGeneracjiV7K):
                 self._ostatni_wynik_v7k = wynik
                 self._ostatni_wynik_v7m = None
@@ -1239,9 +1261,13 @@ class EkranVatJpk(QWidget):
             if not isinstance(wynik, PodgladUPO):
                 return
             PodgladJPKDialog("Podgląd UPO", wynik.tekst(), parent=self).exec()
+        elif id_polecenia == _POL_STAN_PROB:
+            if not isinstance(wynik, tuple):
+                return
+            self._pokaz_stan_prob(wynik)
         elif id_polecenia == _POL_ZAMKNIJ_PROBE:
             self._przycisk_zamknij_probe.setEnabled(True)
-            self._przycisk_zamknij_probe.setVisible(False)
+            self._wyczysc_stan_wysylki()
             QMessageBox.information(self, "Zamknięto", f"Próba wysyłki zamknięta (id {wynik}).")
         elif id_polecenia == _POL_WYSLIJ:
             self._przycisk_wyslij.setEnabled(True)
@@ -1340,7 +1366,11 @@ class EkranVatJpk(QWidget):
             if isinstance(wyjatek, httpx.RequestError):
                 self._pokaz_wysylke_nierozstrzygnieta(wyjatek)
                 return
-            self._przycisk_wyslij.setEnabled(True)
+            # Inne błędy zostawiają próbę otwartą albo nie, zależnie od miejsca awarii w `uslugi.jpk`:
+            # o stanie decyduje baza, nie typ wyjątku.
+            self._blad_wysylki_oczekujacy = wyjatek
+            self._zapytaj_o_stan_prob()
+            return
         elif id_polecenia == _POL_GENERUJ_PKPIR:
             self._przycisk_generuj_pkpir.setEnabled(True)
         elif id_polecenia == _POL_GENERUJ_ST:
@@ -1349,7 +1379,9 @@ class EkranVatJpk(QWidget):
             return
         pokaz_blad_domenowy(self, wyjatek)
 
-    def _pokaz_wysylke_nierozstrzygnieta(self, wyjatek: BaseException) -> None:
+    def _pokaz_wysylke_nierozstrzygnieta(
+        self, wyjatek: BaseException | None, *, okres: str | None = None, rodzaj: str | None = None
+    ) -> None:
         """Stan 6 — usługa zewnętrzna niedostępna.
 
         Dane lokalne (rejestry powyżej, plik XML już zapisany na dysku)
@@ -1360,16 +1392,19 @@ class EkranVatJpk(QWidget):
         jednak doszła — dokładnie to, przed czym broni domenowy
         `jpk.nierozstrzygnieta_wysylka` przy kolejnej
         próbie wysłania."""
-        if self._ostatni_wynik_v7k is not None:
-            okres, rodzaj = self._ostatni_wynik_v7k.okres, "JPK_V7K"
-        elif self._ostatni_wynik_v7m is not None:
-            okres, rodzaj = self._ostatni_wynik_v7m.okres, "JPK_V7M"
-        else:
-            okres, rodzaj = "ten okres", "JPK"
+        if okres is None or rodzaj is None:
+            if self._ostatni_wynik_v7k is not None:
+                okres, rodzaj = self._ostatni_wynik_v7k.okres, "JPK_V7K"
+            elif self._ostatni_wynik_v7m is not None:
+                okres, rodzaj = self._ostatni_wynik_v7m.okres, "JPK_V7M"
+            else:
+                okres, rodzaj = self._okres_zapytania_stanu or "ten okres", "JPK"
+        self._okres_stanu = okres
+        przyczyna = "program nie zna wyniku tej próby" if wyjatek is None else f"{type(wyjatek).__name__}: {wyjatek}"
         self._etykieta_stan_wysylki.setText(
             f"<b>Wysyłka {rodzaj} za {okres} nie ma rozstrzygnięcia</b> — bramka "
-            "Ministerstwa Finansów nie odpowiedziała (połączenie zerwane albo "
-            f"przekroczony czas oczekiwania: {type(wyjatek).__name__}: {wyjatek}). "
+            "Ministerstwa Finansów nie potwierdziła wyniku ("
+            f"{przyczyna}). "
             "Program NIE WIE, czy deklaracja dotarła do urzędu, więc wysyłka "
             "jest zablokowana, dopóki to się nie wyjaśni — ponowna próba na "
             "ślepo grozi drugą deklaracją za ten sam okres. Sprawdź w "
@@ -1389,10 +1424,10 @@ class EkranVatJpk(QWidget):
         )
 
     def _zamknij_probe(self) -> None:
-        """Zamknięcie nierozstrzygniętej próby za okres ostatniej wysyłki. Numer referencyjny z e-US
-        znaczy, że urząd deklarację przyjął; pusty znaczy, że deklaracji nie ma w urzędzie. Dopiero
+        """Zamknięcie nierozstrzygniętej próby za pokazany okres (albo okres ostatniej wysyłki). Numer referencyjny
+        z e-US znaczy, że urząd deklarację przyjął; pusty znaczy, że deklaracji nie ma w urzędzie. Dopiero
         potwierdzenie zleca wywołanie, to samo co CLI i strona."""
-        okres = self._ostatni_okres_wysylki()
+        okres = self._okres_stanu or self._ostatni_okres_wysylki()
         numer, ok = QInputDialog.getText(
             self,
             "Zamknąć próbę wysyłki",
@@ -1446,6 +1481,43 @@ class EkranVatJpk(QWidget):
         if self._ostatni_wynik_v7m is not None:
             return self._ostatni_wynik_v7m.okres
         return ""
+
+    def _zapytaj_o_stan_prob(self) -> None:
+        okres = self._okres()
+        if okres is None:
+            return
+        self._okres_zapytania_stanu = okres
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STAN_PROB,
+            polecenia.otwarte_proby_wysylki_jpk,
+            okres,
+            opis=f"Stan prób wysyłki JPK za {okres}",
+        )
+
+    def _pokaz_stan_prob(self, rodzaje: tuple[str, ...]) -> None:
+        """Odpowiedź o nierozstrzygnięte próby za pokazany okres. Wisząca próba to trwałe zdanie i zablokowana
+        wysyłka, bez względu na to, jak wyglądał błąd. Gdy nic nie wisi, a błąd był inny niż zerwanie
+        połączenia, wraca modalne okno błędu, a wysyłka jest znowu dostępna."""
+        blad, self._blad_wysylki_oczekujacy = self._blad_wysylki_oczekujacy, None
+        okres = self._okres_zapytania_stanu
+        if okres is None or okres != self._pole_okres.text().strip():
+            return
+        if rodzaje:
+            self._pokaz_wysylke_nierozstrzygnieta(blad, okres=okres, rodzaj=" i ".join(rodzaje))
+            return
+        self._wyczysc_stan_wysylki()
+        if blad is not None:
+            self._przycisk_wyslij.setEnabled(True)
+            pokaz_blad_domenowy(self, blad)
+
+    def _blad_stanu_prob(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        # Bez odpowiedzi nie wiadomo, czy próba wisi: wysyłka zostaje wyłączona, a błąd idzie na ekran.
+        self._blad_wysylki_oczekujacy = None
+        self._przycisk_wyslij.setEnabled(False)
+        pokaz_blad_domenowy(self, wyjatek)
 
     def _wyczysc_stan_wysylki(self) -> None:
         self._etykieta_stan_wysylki.setVisible(False)

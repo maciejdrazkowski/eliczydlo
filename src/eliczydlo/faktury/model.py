@@ -708,7 +708,7 @@ class DaneFaktury:
     #: Numer identyfikacyjny EX z profilu SME. Wypełnia go `uslugi.sme.zastosuj_zwolnienie`.
     zwolnienie_sme_ex: str | None = None
     #: Faktura do paragonu (oznaczenie FP w JPK_V7M): sprzedaż jest już w raporcie kasy (RO),
-    #: więc faktura nie zwiększa sum deklaracji. Paragon z kasy niesie NIP nabywcy, stąd wymóg NIP.
+    #: więc faktura nie zwiększa sum deklaracji. Firma dostaje ją tylko z NIP na paragonie, konsument bez.
     faktura_do_paragonu: bool = False
 
     def __post_init__(self) -> None:

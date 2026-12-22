@@ -21,7 +21,8 @@
   {{ tabela(kolumny_zakupu, zakup, "Brak wpisów w rejestrze zakupów.", "rejestr-zakupow") }}
 </section>
 <section aria-labelledby="naglowek-sum">
-  <div class="karta-naglowek"><h2 id="naglowek-sum">Sumy z rejestrów VAT (P_37–P_62)</h2></div>
+  <div class="karta-naglowek"><h2 id="naglowek-sum">{% if kwartalna %}Sumy za miesiąc {{ okres }} z rejestrów VAT (P_37–P_62){% else %}Sumy z rejestrów VAT (P_37–P_62){% endif %}</h2></div>
+  {% if kwartalna %}<p class="przytlumiony">Podatnik kwartalny: te kwoty są za sam miesiąc, nie za kwartał. Deklarację za kwartał pokazuje sekcja wysyłki JPK_V7K, gdy plik za ostatni miesiąc kwartału jest już wygenerowany.</p>{% endif %}
   <div class="kafelki kafelki-wyliczen" id="sumy-jpk">
     {% for etykieta, wartosc in sumy %}
     <div class="kafelek">

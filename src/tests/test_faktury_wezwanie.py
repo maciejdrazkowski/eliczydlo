@@ -35,20 +35,20 @@ def test_odsetki_w_jednym_okresie_stawki():
 
 
 def test_odsetki_przez_granice_polrocznego_okresu_obwieszczenia():
-    """Termin 28.06, naliczenie do 02.07: dwa dni (29.06 i 30.06) po stawce
-    z I połowy 2026 (14%) i dwa dni (01.07 i 02.07) po stawce z II połowy (13,75%). Suma jest sumą
-    części zaokrąglonych co do grosza w każdym okresie — tyle, co widzi
-    dłużnik w tabeli dokumentu."""
+    """Termin 28.06.2026 to niedziela, więc przesuwa się na poniedziałek 29.06 (art. 115 KC) i opóźnienie
+    zaczyna się 30.06. Naliczenie do 02.07: 30.06 po stawce z I połowy 2026 (14%) i 01.07 oraz 02.07 po stawce
+    z II połowy (13,75%). Suma jest sumą części zaokrąglonych co do grosza w każdym okresie — tyle, co
+    widzi dłużnik w tabeli dokumentu. Ręcznie: 10000 × 14% × 1 / 365 = 3,84; 10000 × 13,75% × 2 / 365 = 7,53."""
     odsetki = wezwanie.odsetki_handlowe(
         Decimal("10000.00"), date(2026, 6, 28), date(2026, 7, 2)
     )
 
     assert [(o.od, o.do, o.dni, o.stopa, o.kwota) for o in odsetki.okresy] == [
-        (date(2026, 6, 29), date(2026, 6, 30), 2, Decimal("0.14"), Decimal("7.67")),
+        (date(2026, 6, 30), date(2026, 6, 30), 1, Decimal("0.14"), Decimal("3.84")),
         (date(2026, 7, 1), date(2026, 7, 2), 2, Decimal("0.1375"), Decimal("7.53")),
     ]
-    assert odsetki.dni == 4
-    assert odsetki.suma == Decimal("15.20")
+    assert odsetki.dni == 3
+    assert odsetki.suma == Decimal("11.37")
 
 
 def test_odsetki_przez_granice_roku_2026_2027_stawka_z_m_p_2026_1231():

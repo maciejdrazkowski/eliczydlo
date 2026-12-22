@@ -319,7 +319,9 @@ def zapisz_wydanie_interpretacji(conn: sqlite3.Connection, kontekst: Kontekst, *
 def zapisz_doreczenie_interpretacji(
     conn: sqlite3.Connection, kontekst: Kontekst, *, wpis_id: int, data_doreczenia: str
 ) -> None:
-    """Wpisuje doręczenie interpretacji (dla doręczenia elektronicznego: dowód wysłania, art. 14d § 2).
+    """Wpisuje doręczenie interpretacji. Dla e-doręczenia to dzień odebrania (dowód otrzymania), a bez odebrania
+    dzień następujący po upływie 14 dni od wpłynięcia (art. 144a § 2 Ordynacji i art. 42 ustawy o doręczeniach
+    elektronicznych). Dowód wysłania nie jest doręczeniem: art. 14d § 2 dotyczy daty wydania w terminie.
     Data zapisuje się raz, bo od niej liczy się ochrona z art. 14k i 14m."""
     with operacja(conn, kontekst), transakcja(conn):
         _nie_uniewazniony(conn, "interpretacja_indywidualna", wpis_id, "Wniosek")
@@ -590,7 +592,7 @@ def zapisz_pismo_organu(
                 kod="ordynacja.dowod_nie_dla_sposobu",
             )
         wezwanie = conn.execute(
-            "SELECT kierunek, termin_rodzaj, uniewazniono, zalatwione FROM pismo_organu WHERE id = ?",
+            "SELECT kierunek, termin_rodzaj, uniewazniono, zalatwione, data_zdarzenia FROM pismo_organu WHERE id = ?",
             (odpowiedz_na,),
         ).fetchone()
         if wezwanie is None or wezwanie[0] != "od_organu" or wezwanie[1] is None:
@@ -599,6 +601,12 @@ def zapisz_pismo_organu(
                 kod="ordynacja.brak_terminu_w_wezwaniu",
             )
         _uniewazniony_lub_zalatwiony(odpowiedz_na, wezwanie[2], wezwanie[3])
+        if zdarzenie < date.fromisoformat(str(wezwanie[4])):
+            raise NieprawidloweDaneError(
+                f"Odpowiedź z {zdarzenie.isoformat()} jest przed wezwaniem nr {odpowiedz_na} z {wezwanie[4]}: "
+                "nie odpowiada się na pismo, którego jeszcze nie było. Sprawdź datę nadania i rok.",
+                kod="ordynacja.odpowiedz_przed_wezwaniem",
+            )
         odpowiedz_wartosc = odpowiedz_na
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = wymagany_lastrowid(

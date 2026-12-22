@@ -97,6 +97,7 @@ from eliczydlo.bledy import (
     RozliczenieError,
 )
 from eliczydlo.core import dziennik
+from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -1367,6 +1368,18 @@ def _stan_kroku_wyliczen_ksiegi(
     return "Zakończone", ""
 
 
+def _dzis() -> date:
+    return zegar.teraz().date()
+
+
+def _miesiac_trwa(okres: str) -> bool:
+    """`True`, gdy miesiąc `okres` ('RRRR-MM') się jeszcze nie skończył: bieżący albo przyszły.
+
+    Zamknięcie miesiąca pieczętuje księgę za cały miesiąc, więc miesiąca w toku nie wolno zamknąć ani
+    przez `stan_miesiaca` (przycisk), ani przez `waliduj_gotowosc_miesiaca` (CLI, okno, furtka)."""
+    return okres >= f"{_dzis():%Y-%m}"
+
+
 def stan_miesiaca(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> StanRozliczenia:
@@ -1505,6 +1518,12 @@ def stan_miesiaca(
             f"Miesiąc poza zakresem prowadzonej księgi — rozliczenie zaczyna się od "
             f"{cfg.data_rozpoczecia.isoformat()}."
         )
+    elif _miesiac_trwa(okres):
+        status_7 = "Oczekuje"
+        mozna_zamknac = False
+        powod_odmowy = (
+            f"Miesiąc {okres} jeszcze trwa — {czynnosc} można zrobić dopiero po jego końcu."
+        )
     elif blokujace_zamkniecie:
         status_7 = "Zablokowane"
         mozna_zamknac = False
@@ -1601,6 +1620,13 @@ def waliduj_gotowosc_miesiaca(
     żadnego z nich. Gdyby pisała sama, byłaby operacją mutującą i ekran
     nie mógłby jej zawołać, żeby wyszarzyć przycisk."""
     kpir_model.wymagaj_format_miesiaca(okres)
+    if _miesiac_trwa(okres):
+        # Poza podziałem na blokady obchodzalne i nie: miesiąca w toku nie obchodzi `mimo_ostrzezen`.
+        raise RozliczenieError(
+            f"Miesiąc {okres} jeszcze trwa. Zamknięcie pieczętuje księgę za cały miesiąc, więc "
+            "możliwe jest dopiero po jego końcu. Tej odmowy nie obchodzi nawet `--mimo-ostrzezen`.",
+            kod="rozliczenie.miesiac_trwa",
+        )
     blokujace = tuple(
         p for p in stan_miesiaca(cfg, conn, okres).problemy if p.blokuje_zamkniecie
     )
@@ -3142,8 +3168,9 @@ def _z_platnikiem(
 def _zobowiazania_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzisiaj: date | None
 ) -> tuple[ZobowiazanieDoZaplaty, ...]:
-    """Zaliczka PIT-4, zryczałtowany podatek z zleceń (PIT-8AR) i DRA za `okres` z zatwierdzonych
-    list płac. Firma bez takiej listy nie ma tych pozycji: nie ma wtedy czego płacić."""
+    """Zaliczka PIT-4, zryczałtowany podatek z zleceń (PIT-8AR) i DRA za `okres`. DRA JDG z osobami idzie
+    także bez wypłaty (z blokiem właściciela), a DRA spółki wymaga zatwierdzonej listy z wypłatą w `okres`.
+    Bez tego nie ma czego płacić w tych pozycjach."""
     # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
     from eliczydlo.uslugi import zus as uslugi_zus
 
@@ -3154,7 +3181,7 @@ def _zobowiazania_platnika(
     podatek_ryczaltu = uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn).get(okres)
     if podatek_ryczaltu is not None:
         pozycje.append(_zobowiazanie_pit8ar(cfg, conn, okres, podatek_ryczaltu, dzisiaj))
-    if uslugi_zus.dra_za_okres(conn, okres):
+    if uslugi_zus.dra_za_okres(cfg, conn, okres):
         pozycje.append(_zobowiazanie_dra(cfg, conn, okres, dzisiaj))
     return tuple(pozycje)
 
@@ -3404,8 +3431,8 @@ def platnosci_miesiaca(
     ## Zobowiązania płatnika
 
     Zaliczka PIT-4 i składki ZUS płatnika (DRA) dochodzą w obu torach przez
-    `_z_platnikiem`, nie przez gałęzie. Firma bez zatwierdzonej listy płac tych
-    pozycji nie dostaje. Kod QR, podsumowanie, prognoza i zaległości biorą je z
+    `_z_platnikiem`, nie przez gałęzie. Firma bez zatwierdzonej listy płac nie dostaje
+    zaliczki PIT-4 ani PIT-8AR, a DRA spółki bez takiej listy też nie. Kod QR, podsumowanie, prognoza i zaległości biorą je z
     tej samej funkcji albo z tych samych reguł (`uslugi.zus.dra_za_okres`,
     `terminarz.model.termin_pit4`)."""
     zobowiazania = _zobowiazania_miesiaca(cfg, conn, okres, dzisiaj)
@@ -3569,7 +3596,7 @@ def _skladka_zdrowotna_jdg(
     # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
     from eliczydlo.uslugi import zus as uslugi_zus
 
-    if uslugi_zus.dra_za_okres(conn, okres):
+    if uslugi_zus.dra_za_okres(cfg, conn, okres):
         try:
             return uslugi_zus.skladka_zdrowotna_wlasciciela_w_dra(cfg, conn, okres, dzien), ""
         except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:

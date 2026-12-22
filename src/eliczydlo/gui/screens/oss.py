@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.powloka import Karta, NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.gui.watek_bazy import WatekBazy
 
@@ -56,6 +56,13 @@ def _kwartaly() -> QComboBox:
     return wybor
 
 
+def _kwartaly_zlozenia() -> QComboBox:
+    """Bez wstępnie wybranego kwartału: odnotowanie złożenia za domyślny kwartał zapisałoby zły okres."""
+    wybor = QComboBox()
+    wybor.addItems(["", "1", "2", "3", "4"])
+    return wybor
+
+
 def _miesiace() -> QComboBox:
     wybor = QComboBox()
     wybor.addItems([str(m) for m in range(1, 13)])
@@ -68,6 +75,9 @@ class EkranOss(QWidget):
         self._cfg = cfg
         self._watek = watek
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
+        # Dane zlecenia w toku, żeby komunikat po zapisie podał, co naprawdę zapisano.
+        self._data_rejestracji_w_toku = ""
+        self._zlozenie_w_toku: tuple[int, int] = (0, 0)
 
         self._naglowek = naglowek_ekranu("OSS")
 
@@ -142,7 +152,7 @@ class EkranOss(QWidget):
         # --- złożenie VIU-DO ---
         self._rok_zlozenia = QLineEdit()
         self._rok_zlozenia.setPlaceholderText("RRRR")
-        self._kwartal_zlozenia = _kwartaly()
+        self._kwartal_zlozenia = _kwartaly_zlozenia()
         self._dzien_zlozenia = QLineEdit()
         self._dzien_zlozenia.setPlaceholderText("RRRR-MM-DD")
         self._identyfikator = QLineEdit()
@@ -354,6 +364,18 @@ class EkranOss(QWidget):
         if not tekst:
             self._wynik.setPlainText("Podaj dzień rejestracji w OSS (RRRR-MM-DD).")
             return
+        # Rejestracji nie da się w programie zmienić ani usunąć, więc data idzie do potwierdzenia przed zapisem.
+        if not potwierdz_nieodwracalne(
+            self,
+            f"Zarejestrować w OSS od {tekst}?",
+            podtytul="Od tej daty sprzedaż WSTO i TBE do konsumentów w innych państwach UE idzie w kraju konsumenta.",
+            skutki=(
+                "Rejestracji nie da się w programie zmienić ani usunąć. Zgłoszenie do procedury składa się "
+                "w e-Urzędzie Skarbowym; program niczego nie wysyła."
+            ),
+        ):
+            return
+        self._data_rejestracji_w_toku = tekst
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -395,13 +417,18 @@ class EkranOss(QWidget):
         if not rok.isdigit():
             self._wynik.setPlainText("Podaj rok deklaracji VIU-DO, którą odnotować (liczbę, np. 2027).")
             return
+        kwartal = self._kwartal_zlozenia.currentText()
+        if kwartal not in ("1", "2", "3", "4"):
+            self._wynik.setPlainText("Wybierz kwartał deklaracji VIU-DO, którą odnotować (1 do 4).")
+            return
+        self._zlozenie_w_toku = (int(rok), int(kwartal))
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_ZLOZENIE,
             polecenia.zloz_viu_do,
             rok=int(rok),
-            kwartal=int(self._kwartal_zlozenia.currentText()),
+            kwartal=int(kwartal),
             zlozono=self._dzien_zlozenia.text().strip(),
             identyfikator=self._identyfikator.text().strip() or None,
             opis="Złożenie VIU-DO",
@@ -583,11 +610,15 @@ class EkranOss(QWidget):
         elif id_polecenia == _POL_IOSS_BRAK_COFNIECIE:
             self._wynik.setPlainText("Potwierdzenie braku sprzedaży IOSS cofnięte.")
         elif id_polecenia == _POL_REJESTRACJA:
-            self._wynik.setPlainText("Rejestracja w OSS zapisana.")
+            self._wynik.setPlainText(f"Rejestracja w OSS od {self._data_rejestracji_w_toku} zapisana.")
         elif id_polecenia == _POL_KURS:
             self._wynik.setPlainText("Kurs EBC zapisany.")
         elif id_polecenia == _POL_ZLOZENIE:
-            self._wynik.setPlainText(f"Złożenie VIU-DO odnotowane: wpis rejestru złożeń id={wynik}.")
+            rok_zlozenia, kwartal_zlozenia = self._zlozenie_w_toku
+            self._wynik.setPlainText(
+                f"Złożenie VIU-DO odnotowane za {kwartal_zlozenia}. kwartał {rok_zlozenia} r.: "
+                f"wpis rejestru złożeń id={wynik}."
+            )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):

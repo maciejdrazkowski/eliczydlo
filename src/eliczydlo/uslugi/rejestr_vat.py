@@ -34,6 +34,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import postepowania as podatki_postepowania
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
@@ -378,8 +379,23 @@ def _data_przemieszczenia(tekst: str, pole: str) -> date:
         ) from None
 
 
+def _wymagaj_czynnego_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date, czynnosc: str) -> None:
+    """WDT (także z ustania i rozliczenia call-off) i wysyłka call-off wymagają statusu czynnego VAT na dzień
+    zdarzenia: WDT nie występuje, gdy sprzedaż jest zwolniona z art. 113 ust. 1 i 9 (art. 13 ust. 6 ustawy o VAT).
+    Dla zwolnionego program nie liczy progu WNT z art. 11 ust. 2, więc odmawia zamiast zgadywać. Status z kartoteki
+    na dzień zdarzenia (`podatki.profil`)."""
+    status = podatki_profil.status_vat_biezacy(cfg, conn, dzien)
+    if status != "czynny":
+        raise NieprawidloweDaneError(
+            f"{czynnosc} na {dzien.isoformat()} wymaga statusu czynnego VAT, a firma ma status {status}. "
+            "Podatnik zwolniony z art. 113 nie dokonuje WDT, a program nie liczy progu WNT dla zwolnionego, "
+            "więc tego zapisu nie przyjmuje. Zmień profil VAT na dzień zdarzenia, jeśli status się zmienił.",
+            kod="rejestr_vat.przemieszczenie",
+        )
+
 
 def zapisz_przemieszczenie(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -428,6 +444,8 @@ def zapisz_przemieszczenie(
                 punkt=punkt_wybor,
                 data_powrotu=powrot,
             )
+            if dokument.rodzaj in ("wdt", "wnt"):
+                _wymagaj_czynnego_vat(cfg, conn, dzien, f"Przemieszczenie {dokument.rodzaj.upper()}")
             rejestr_id, dowod = rv_przemieszczenia.zapisz(conn, dokument)
     return WynikPrzemieszczenia(
         rejestr_id=rejestr_id,
@@ -442,6 +460,7 @@ def zapisz_przemieszczenie(
 
 
 def zapisz_call_off(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -463,6 +482,7 @@ def zapisz_call_off(
     )
     with operacja(conn, kontekst):
         with transakcja(conn):
+            _wymagaj_czynnego_vat(cfg, conn, wysylka.data_wysylki, "Wysyłka call-off")
             return rv_przemieszczenia.zapisz_call_off(conn, wysylka)
 
 
@@ -496,6 +516,7 @@ def powrot_call_off(
 
 
 def ustanie_call_off(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str, powod: str, wartosc: str = ""
 ) -> tuple[int, str]:
     """Warunki call-off przestały być spełnione przed terminem dla części towaru (art. 13k): WDT dnia
@@ -504,12 +525,14 @@ def ustanie_call_off(
     kwota = _kwota_czesci(wartosc)
     with operacja(conn, kontekst):
         with transakcja(conn):
+            _wymagaj_czynnego_vat(cfg, conn, dzien, "WDT z art. 13 ust. 3 (ustanie warunków call-off)")
             return rv_przemieszczenia.ustanie_warunkow(
                 conn, call_off_id=call_off_id, data=dzien, powod=powod, wartosc=kwota
             )
 
 
 def rozlicz_call_off(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, na_dzien: str
 ) -> tuple[int, str]:
     """Po terminie bez przejęcia zapisuje WDT z art. 13 ust. 3 dnia następnego po terminie
@@ -517,4 +540,6 @@ def rozlicz_call_off(
     dzien = _data_przemieszczenia(na_dzien, "Dzień rozliczenia")
     with operacja(conn, kontekst):
         with transakcja(conn):
+            konwersja = rv_przemieszczenia.wiersz_call_off(conn, call_off_id).konwersja
+            _wymagaj_czynnego_vat(cfg, conn, konwersja, "WDT z art. 13 ust. 3 (rozliczenie call-off)")
             return rv_przemieszczenia.rozlicz(conn, call_off_id=call_off_id, na_dzien=dzien)
