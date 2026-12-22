@@ -228,6 +228,8 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
     # Zwolnienie SME tylko z numerem EX i państwem: wartości `None` nie wybierają trybu SME.
     ("DaneFaktury", "zwolnienie_sme_kraj"): None,
     ("DaneFaktury", "zwolnienie_sme_ex"): None,
+    # Potwierdzenie wywozu wymaga stawki 0 EX (`__post_init__`), a fikcja ma 23: flaga zostaje wyłączona.
+    ("DaneFaktury", "potwierdzenie_wywozu"): False,
     # Znaczniki JST/GV i Podmiot3 mają reguły (rola 8/10, „tak” wymaga podmiotu): wartość fikcyjna to brak odpowiedzi.
     ("DaneFaktury", "jst"): None,
     ("DaneFaktury", "gv"): None,

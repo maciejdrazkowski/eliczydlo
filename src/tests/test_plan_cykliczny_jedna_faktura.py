@@ -119,7 +119,7 @@ def test_plan_po_nieudanej_wysylce_i_ponowieniu_daje_jedna_fakture(cfg, conn, wy
     plan_id = _plan_cykliczny(conn)
     faktura_id = _wystaw_z_planu_do_przerwania(cfg, conn, plan_id)
     assert len(wysylki) == 1
-    assert conn.execute("SELECT status, faktura_id FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone() == (
+    assert tuple(conn.execute("SELECT status, faktura_id FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone()) == (
         "wystawiana",
         faktura_id,
     )
@@ -128,7 +128,7 @@ def test_plan_po_nieudanej_wysylce_i_ponowieniu_daje_jedna_fakture(cfg, conn, wy
     _postarz_plan(conn, plan_id)
     wznowienie = polecenia.wznow_plan_faktury(cfg, conn, plan_id, kontekst=kontekst_testowy())
     assert wznowienie.stan == "wystawiana"
-    assert conn.execute("SELECT status, faktura_id FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone() == (
+    assert tuple(conn.execute("SELECT status, faktura_id FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone()) == (
         "wystawiana",
         faktura_id,
     )
@@ -157,7 +157,7 @@ def test_plan_po_nieudanej_wysylce_i_ponowieniu_daje_jedna_fakture(cfg, conn, wy
     # Dokładnie jeden wiersz faktury, z numerem, który niesie plan, i jedna wysyłka w atrapie KSeF.
     assert _liczba(conn, "SELECT COUNT(*) FROM faktura_sprzedazy") == 1
     assert conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0] == "FV/2026/1"
-    assert conn.execute("SELECT status, numer, faktura_id FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone() == (
+    assert tuple(conn.execute("SELECT status, numer, faktura_id FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone()) == (
         "wystawiona",
         "FV/2026/1",
         faktura_id,
@@ -259,7 +259,7 @@ def test_plan_po_zamknieciu_szkicu_zostaje_odrzucona_i_nie_wystawia_drugiej(cfg,
 
     assert wznowienie.stan == "odrzucona"
     assert wznowienie.faktura_id == faktura_id
-    assert conn.execute("SELECT status, faktura_id FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone() == (
+    assert tuple(conn.execute("SELECT status, faktura_id FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone()) == (
         "odrzucona",
         faktura_id,
     )
