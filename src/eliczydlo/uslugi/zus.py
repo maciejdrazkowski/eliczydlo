@@ -1771,13 +1771,18 @@ def _zgloszona(
     zakres: tuple[str, ...],
     *,
     pracownik: bool,
+    status_na: date | None = None,
 ) -> _Zgloszona:
     """Zakres składek osoby rozdzielony na obowiązkowe i wniosek o dobrowolne chorobowe. Kod tytułu idzie przez
-    `kod_tytulu_dla_osoby`, bo prawo do emerytury lub renty i stopień niepełnosprawności są na karcie osoby."""
+    `kod_tytulu_dla_osoby`, bo prawo do emerytury lub renty i stopień niepełnosprawności są na karcie osoby.
+    Status bierze się z miesiąca `status_na`, a bez niego z miesiąca `od`: ZUA chce statusu z początku tytułu,
+    ZWUA z końca (ostatni dzień tytułu), inaczej wyrejestrowanie niesie kod z dnia, w którym tytułu już nie ma."""
     dobrowolne = "chorobowe" in zakres and not pracownik
     return _Zgloszona(
         osoba=osoba,
-        kod=place_kartoteka.kod_tytulu_dla_osoby(conn, osoba.id, kod, od.strftime("%Y-%m")),
+        kod=place_kartoteka.kod_tytulu_dla_osoby(
+            conn, osoba.id, kod, (status_na or od).strftime("%Y-%m")
+        ),
         od=od,
         do=do,
         klucz=klucz,
@@ -1792,6 +1797,8 @@ def _zgloszona_osoba(
     kod_tytulu: str | None,
     data: date | None,
     zakres: tuple[str, ...] | None = None,
+    *,
+    zwua: bool = False,
 ) -> _Zgloszona:
     """Osoba, kod tytułu, pierwszy i ostatni dzień tytułu oraz klucz nazwy pliku. Bez `umowa_id` to właściciel,
     z okresu ubezpieczenia najnowszego w kartotece. Z `umowa_id` to osoba umowy z list płac (kod z umowy).
@@ -1840,6 +1847,7 @@ def _zgloszona_osoba(
     return _zgloszona(
         conn, osoba, umowa.kod_tytulu, umowa.obowiazuje_od, umowa.obowiazuje_do, f"umowa-{umowa_id}",
         umowa.zakres, pracownik=umowa.rodzaj == "umowa_o_prace",
+        status_na=umowa.obowiazuje_do if zwua else None,
     )
 
 
@@ -2045,7 +2053,7 @@ def _okres_wlasciciela_do_wyrejestrowania(cfg: Konfiguracja, conn: sqlite3.Conne
             continue
         return _zgloszona(
             conn, osoba, okres.kod_tytulu, okres.obowiazuje_od, do, "wlasciciel", okres.zakres_skladek,
-            pracownik=False,
+            pracownik=False, status_na=do,
         )
     if zakonczone_zlozone:
         raise NieprawidloweDaneError(
@@ -2077,7 +2085,7 @@ def wyrejestrowanie_zwua(
     if umowa_id is None and kod_tytulu is None:
         zg = _okres_wlasciciela_do_wyrejestrowania(cfg, conn)
     else:
-        zg = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
+        zg = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data, zwua=True)
     osoba, kod, do, klucz = zg.osoba, zg.kod, zg.do, zg.klucz
     if do is None:
         raise NieprawidloweDaneError(
