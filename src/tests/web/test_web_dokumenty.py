@@ -431,15 +431,15 @@ def test_lista_encji_bez_ucienia_zaczyna_sie_od_wybierz(klient, csrf_sesji, baza
     assert _wiersz(ustawienia, "SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument,)) == (None, None)
 
 
-def test_odwiazanie_i_teka_nie_odnawiaja_tokenu_po_sukcesie(klient, csrf_sesji):
-    """Odwiązanie i teka idą przez `operacje.jednorazowo` z kluczem token + skrót danych, więc po sukcesie formularz
-    zostaje z tym samym tokenem i nie niesie `data-nowy-token`. Nowy token dałby nowy klucz i drugie wykonanie
-    odwiązania. Odnawia się token tylko w drodze z kolejki zadań, a te dwie operacje kolejki nie używają."""
+def test_teka_odnawia_token_a_odwiazanie_nie(klient, csrf_sesji):
+    """Teka tylko składa plik z tego, co jest w programie, więc po dopięciu brakującej faktury drugie kliknięcie ma ją
+    zbudować od nowa, a nie oddać poprzedni wynik: formularz niesie `data-nowy-token`. Odwiązanie zmienia zapis, więc
+    po sukcesie zostaje z tym samym tokenem i powtórka z tymi samymi danymi nie wykona go drugi raz."""
     html = klient.get(f"/dokumenty?okres={OKRES}").text
-    for akcja in ("/dokumenty/odwiaz", f"/dokumenty/teka?okres={OKRES}"):
+    for akcja, odnawia in (("/dokumenty/odwiaz", False), (f"/dokumenty/teka?okres={OKRES}", True)):
         formularz = re.search(rf'<form[^>]*action="{re.escape(akcja)}"[^>]*>', html)
         assert formularz is not None, akcja
-        assert "data-nowy-token" not in formularz.group(0), akcja
+        assert ("data-nowy-token" in formularz.group(0)) is odnawia, akcja
 
 
 def test_odwiazanie_tym_samym_tokenem_po_ponownym_powiazaniu_nie_odwiazuje_drugi_raz(
