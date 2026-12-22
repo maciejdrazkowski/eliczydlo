@@ -349,7 +349,7 @@ def data_wytworzenia_z_proby(conn: sqlite3.Connection, faktura_id: int) -> datet
     if not _ma_probe(conn, faktura_id):
         return None
     tekst = etree.fromstring(zapisany_xml(conn, faktura_id)).xpath(
-        "/*/*[local-name()='DataWytworzeniaFa']/text()"
+        "/*/*[local-name()='Naglowek']/*[local-name()='DataWytworzeniaFa']/text()"
     )
     if not tekst:
         raise KsefError(
