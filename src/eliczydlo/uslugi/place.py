@@ -2338,9 +2338,11 @@ def _licz_pozycje(
             wykorzystane=wykorzystane,
         )
     )
+    # Po ustaniu umowy płatnik pomija też oświadczenie o zwolnieniu z art. 21 ust. 1 pkt 152–154 (art. 31a ust. 7 i 8
+    # ustawy o PIT), tak jak PIT-2 i wniosek z art. 31c. Pkt 148 zostaje.
     zwolniony_152 = (
         Decimal("0")
-        if ryczalt or nierezydent
+        if ryczalt or nierezydent or przychod_ppk_po_ustaniu
         else _zwolnienie_152_154(
             umowa,
             brutto=przychod_zwolnienia - zwolniony,
@@ -2361,7 +2363,7 @@ def _licz_pozycje(
         stawki=stawki,
         wykorzystane=wykorzystane + zwolniony + zwolniony_152,
     )
-    zasilek_zw_152 = _zwolnienie_152_154(
+    zasilek_zw_152 = Decimal("0") if przychod_ppk_po_ustaniu else _zwolnienie_152_154(
         umowa,
         brutto=zasilek_macierzynski - zasilek_zw_148,
         data_wyplaty=data_wyplaty,

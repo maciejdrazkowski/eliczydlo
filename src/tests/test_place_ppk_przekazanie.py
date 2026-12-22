@@ -668,3 +668,37 @@ def test_odejscie_ppk_z_kup_podwyzszonym_liczy_kup_podstawowy(jdg, rejestr_2027)
     assert Decimal(zaliczka) == Decimal("6")
     assert Decimal(naleznosc) == Decimal("6")
     assert Decimal(netto) == Decimal("0")
+
+
+def test_odejscie_ppk_pomija_zwolnienie_152_154_z_oswiadczenia(jdg, rejestr_2027):
+    """Oświadczenie o czworgu dzieciach (art. 21 ust. 1 pkt 153) z 5.01.2026. Po ustaniu umowy płatnik pomija je
+    (art. 31a ust. 7 i 8 ustawy o PIT), tak jak PIT-2. Ręcznie: PPK 300 zł nie jest zwolnione, KUP 250 zł, podstawa
+    50 zł, zaliczka 6 zł, należność 6 zł. Gdyby zwolnienie działało, całe 300 zł byłoby zwolnione i zaliczka 0 zł."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    odchodzacy = _umowa_zakonczona(cfg, conn, pesel=PESEL_UCZESTNIK, obowiazuje_do="2026-12-31")
+    uslugi_place.ustaw_zwolnienie_art21(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zwolnienie art. 21"),
+        umowa_id=odchodzacy,
+        rodzaj="rodzina_153",
+        data_tekst="2026-01-05",
+        dzieci_tekst="4",
+    )
+    bez_ppk = _umowa(cfg, conn, pesel=PESEL_BEZ_PPK, ppk="nie_uczestniczy")
+    grudzien = _lista_grudnia(cfg, conn, odchodzacy, bez_ppk, brutto_uczestnika="20000")
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    _przekaz(cfg, conn, grudzien, "2027-01-10")
+    styczen = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-29", numer="1/2027")
+    _pozycja(cfg, conn, lista_id=styczen, umowa_id=bez_ppk, brutto="10000")
+    _pozycja(cfg, conn, lista_id=styczen, umowa_id=odchodzacy, brutto="0", potwierdz_naleznosc_ppk=True)
+
+    zaliczka, naleznosc, zwolniony_152 = conn.execute(
+        "SELECT zaliczka, naleznosc_od_uczestnika, zwolniony_152_154 FROM pozycja_listy_plac "
+        "WHERE lista_plac_id = ? AND umowa_placowa_id = ?",
+        (styczen, odchodzacy),
+    ).fetchone()
+    assert Decimal(zwolniony_152) == Decimal("0")
+    assert Decimal(zaliczka) == Decimal("6")
+    assert Decimal(naleznosc) == Decimal("6")
