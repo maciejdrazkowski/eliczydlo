@@ -119,6 +119,20 @@ def test_ustal_zapisuje_wiersz_domyka_poprzednia_i_wpisuje_dziennik(
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_ten_sam_token_z_inna_metoda_wyceny_zapisuje_nowa_polityke(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Skrót danych wiąże wynik z formularzem: inna metoda wyceny pod tym samym tokenem to nowy zapis, a nie powtórka.
+    _zasiej_spolke(ustawienia, baza_ksiegowa)
+    _post(klient, csrf_sesji, token=TOKEN + "w")
+    assert len(wiersze(ustawienia, POLITYKI)) == 2
+
+    odp = _post(klient, csrf_sesji, token=TOKEN + "w", metoda_wyceny="Ceny nabycia, FIFO")
+
+    assert odp.status_code == 200, odp.text
+    assert "Zapisano politykę rachunkowości nr" in odp.text
+    assert len(wiersze(ustawienia, POLITYKI)) == 3
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_data_poza_poczatkiem_roku_to_odmowa_bez_skutku(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     _zasiej_spolke(ustawienia, baza_ksiegowa)
     odp = _post(klient, csrf_sesji, token=TOKEN + "d", obowiazuje_od="2027-03-01")
