@@ -23,7 +23,7 @@ from typing import Literal
 
 from eliczydlo.core import dziennik
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.faktury.model import przelicz_na_pln
+from eliczydlo.faktury.model import metoda_kasowa_dotyczy, nabywca_sprawdzany_w_wykazie, przelicz_na_pln
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
 from eliczydlo.podatki import profil as podatki_profil
@@ -319,7 +319,12 @@ def zasilanie_sprzedaz(
         # WDT (stawka 0 WDT) ma obowiązek z art. 20 ust. 1: okres to miesiąc wystawienia
         # albo 15. dzień następnego miesiąca, a nie miesiąc dostawy.
         wdt = any(p["stawka_vat"] == "0 WDT" for p in pozycje)
-        kasowa = podatki_profil.metoda_kasowa_w_dniach(conn, [data_wykonania]) is True
+        # Ta sama funkcja, którą pyta wystawienie: WDT nie idzie na metodzie kasowej, więc nie dostaje
+        # wiersza kasowego, nawet gdy profil ma metodę kasową.
+        kasowa = (
+            metoda_kasowa_dotyczy(p["stawka_vat"] for p in pozycje)
+            and podatki_profil.metoda_kasowa_w_dniach(conn, [data_wykonania]) is True
+        )
         nabywca_czynny: int | None = None
         if kasowa:
             # Metoda kasowa: obowiązek idzie z zapłat (`podatki.vat_kasowy`), a wiersz niesie kwoty
@@ -330,7 +335,7 @@ def zasilanie_sprzedaz(
                     "nie ma jeszcze rozliczenia kasowego. Rejestr VAT jej nie przyjmuje.",
                     kod="rejestr_vat.kasowa_seria",
                 )
-            if faktura["nabywca_rodzaj_id"] == "brak_id":
+            if not nabywca_sprawdzany_w_wykazie(faktura["nabywca_rodzaj_id"]):
                 nabywca_czynny = 0
             else:
                 czynny = vat_kasowy.czynny_nabywca_z_wykazu(conn, faktura["nabywca_nip"], data_wykonania)

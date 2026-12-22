@@ -63,7 +63,7 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury.fa3 import buduj_fa3
-from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.faktury.model import DaneFaktury, metoda_kasowa_dotyczy, nabywca_sprawdzany_w_wykazie
 from eliczydlo.oss import sprzedaz as oss_sprzedaz
 from eliczydlo.kontrahenci import bialalista
 from eliczydlo.ksef import auth as ksef_auth
@@ -576,9 +576,8 @@ def _sprawdz_metode_kasowa_faktury(
     Przy metodzie kasowej odmowa, gdy profil nie jest kwartalny, podatnik przekroczył limit małego
     podatnika, faktura nie jest w PLN, to korekta albo krajowy nabywca nie jest znany z wykazu. Te
     sprawdzenia biegną przed rezerwacją numeru (reguła twarda 8)."""
-    # Art. 21 ust. 6 pkt 2 lit. b ustawy o VAT: metoda kasowa nie obejmuje WDT (art. 20 ust. 1-4), więc WDT
-    # idzie zwykłą drogą: bez P_16 i bez odpowiedzi z profilu, której ta droga nie potrzebuje.
-    if probe.czy_wdt:
+    # WDT idzie zwykłą drogą: bez P_16 i bez odpowiedzi z profilu. Rejestr VAT pyta tę samą funkcję.
+    if not metoda_kasowa_dotyczy(p.stawka_vat for p in probe.pozycje):
         return False
     dzien = probe.data_sprzedazy
     metoda = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien])
@@ -611,10 +610,7 @@ def _sprawdz_metode_kasowa_faktury(
             "Faktury nie wystawiono. Korekta faktury na metodzie kasowej nie jest jeszcze rozliczana.",
             kod="faktury.metoda_kasowa_korekta",
         )
-    # Wykaz zna tylko polskie NIP. Nabywca z numerem VAT UE albo nr_id nie ma w nim wpisu z definicji, więc
-    # pytanie o wykaz byłoby odmową bez wyjścia. Art. 21 ust. 1 pkt 1 dotyczy podatnika VAT czynnego w Polsce,
-    # więc takiemu nabywcy stosuje się pkt 2 (180 dni od wykonania), a program nie zgaduje jego statusu.
-    if probe.nabywca.rodzaj_id == "nip":
+    if nabywca_sprawdzany_w_wykazie(probe.nabywca.rodzaj_id):
         if podatki_vat_kasowy.czynny_nabywca_z_wykazu(conn, probe.nabywca.nip, dzien) is None:
             raise FakturyError(
                 "Faktury nie wystawiono. Metoda kasowa: nie wiadomo, czy nabywca jest czynnym podatnikiem "
