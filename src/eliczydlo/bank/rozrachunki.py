@@ -149,7 +149,7 @@ def _naleznosc_faktury(
         if waluta_rachunku == "PLN" and wiersz is not None:
             pokryte += _dec(wiersz["kwota_waluty"])
             continue
-        if waluta_rachunku == "PLN" and _rozliczona_w_ksiegach(conn, faktura["id"], w["id"]):
+        if waluta_rachunku == "PLN" and _rozliczona_w_ksiegach(conn, faktura["id"], w["id"], granica):
             # Księgi handlowe zamykają rozrachunek kwotą w złotych, a różnicę kursową liczą przy domknięciu.
             # Rozrachunek zamknięty w całości to dowód zapłaty tej faktury, nie kwota, której bank nie zna.
             return None, True, None
@@ -173,13 +173,15 @@ def _naleznosc_faktury(
     return reszta, True, None
 
 
-def _rozliczona_w_ksiegach(conn: sqlite3.Connection, faktura_id: int, pozycja_id: int) -> bool:
-    """Czy pozycja wyciągu zamknęła w księgach CAŁY rozrachunek tej faktury. Rozliczenie w księgach ma kwotę
-    w złotych (kwota zapisu), więc bank nie zna jej w walucie faktury. Rozrachunek zamknięty w pełni dowodzi
-    zapłaty; rozrachunek zamknięty częściowo to nadal należność z resztą.
+def _rozliczona_w_ksiegach(conn: sqlite3.Connection, faktura_id: int, pozycja_id: int, granica: str) -> bool:
+    """Czy pozycja wyciągu zamknęła w księgach CAŁY rozrachunek tej faktury na dzień `granica`. Rozliczenie w księgach
+    ma kwotę w złotych (kwota zapisu), więc bank nie zna jej w walucie faktury. Rozrachunek zamknięty w pełni dowodzi
+    zapłaty; rozrachunek zamknięty częściowo to nadal należność z resztą. Rozliczenia z późniejszych pozycji
+    wyciągu się nie liczą, tak jak wpłaty w reszcie: rozliczenie ręczne bez pozycji liczy się zawsze.
 
     Przykład: faktura EUR, rozrachunek 4 000,00 zł (zapis), rozliczenie 4 000,00 zł tą pozycją => True.
-    Rozliczenie 1 500,00 zł => False."""
+    Rozliczenie 1 500,00 zł => False. Też 1 500,00 zł tą pozycją i 2 500,00 zł późniejszą pozycją, przy dniu kontrolnym
+    przed tą późniejszą => False."""
     return conn.execute(
         "SELECT 1 FROM rozliczenie_rozrachunku AS rr "
         "JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id "
@@ -188,8 +190,9 @@ def _rozliczona_w_ksiegach(conn: sqlite3.Connection, faktura_id: int, pozycja_id
         "JOIN dokument AS dok ON dok.id = d.dokument_id "
         "WHERE rr.wyciag_pozycja_id = ? AND dok.encja_typ = 'faktura_sprzedazy' AND dok.encja_id = ? "
         "AND (SELECT COALESCE(SUM(x.kwota_grosze), 0) FROM rozliczenie_rozrachunku AS x "
-        "     WHERE x.rozrachunek_id = r.id) = ABS(z.kwota_grosze)",
-        (pozycja_id, faktura_id),
+        "     LEFT JOIN wyciag_pozycja AS xp ON xp.id = x.wyciag_pozycja_id "
+        "     WHERE x.rozrachunek_id = r.id AND (xp.id IS NULL OR xp.data_waluty <= ?)) = ABS(z.kwota_grosze)",
+        (pozycja_id, faktura_id, granica),
     ).fetchone() is not None
 
 

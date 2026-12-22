@@ -36,6 +36,7 @@ import httpx
 import pytest
 
 from eliczydlo.bank import dopasowanie as bank_dopasowanie
+from eliczydlo.bank import rozrachunki as bank_rozrachunki
 from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import (
     BankError,
@@ -3346,3 +3347,70 @@ def test_powiazanie_domkniecia_pamieta_kwote_rozliczona_nie_dekretu(
         "SELECT kwota_grosze FROM wyciag_pozycja_dekret_wplaty WHERE pozycja_id = ?", (pozycja_id,)
     ).fetchone()[0] == 73000
     assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).pozostalo == 0
+
+
+def test_rozliczenie_pozniejszej_pozycji_nie_zamyka_faktury_na_dzien_kontrolny(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Uwaga 12 recenzji W53. Faktura walutowa 1230,00 (zapis w złotych 1230,00 zł). Dwie wpłaty z rachunku w złotych:
+    1 marca 500,00 zł i 20 marca 730,00 zł, każda zdjęta w księgach własną pozycją. Na dzień 5 marca zostaje
+    należność z uwagą (1230,00 zł), bo wpłata z 20 marca jeszcze nie istnieje. Bez poprawki rozliczenie z 20 marca
+    domykało rozrachunek także na 5 marca, więc faktura wyglądała na opłaconą (reszta None).
+    """
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    conn.execute("UPDATE faktura_sprzedazy SET waluta = 'EUR' WHERE id = ?", (faktura_id,))
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "
+        "waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL61109010140000071219812874', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    conn.commit()
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+    )
+    pozycja_a = _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id, kwota="500.00")
+    pozycja_b = _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id, kwota="730.00")
+    conn.execute("UPDATE wyciag_pozycja SET data_waluty = '2027-03-01' WHERE id = ?", (pozycja_a,))
+    conn.commit()
+    wplata = ksiegi_dekretacja.zadekretuj(
+        conn,
+        wzor=ksiegi_dekretacja.schemat("wplata_od_odbiorcy"),
+        kwoty=ksiegi_dekretacja.KwotyDokumentu(netto=Decimal("0.00"), vat=Decimal("0.00"), brutto=Decimal("1230.00")),
+        data_operacji=_ZAPLATA,
+        data_zaksiegowania=_ZAPLATA,
+        opis="Wpłata ręczna za FV/2027/1",
+        nip=_NIP_ODBIORCY,
+    )
+    rozrachunek_id = conn.execute(
+        """
+        SELECT r.id
+          FROM rozrachunek AS r
+          JOIN zapis AS z ON z.id = r.zapis_id
+          JOIN dekret AS d ON d.id = z.dekret_id
+          JOIN dokument AS dok ON dok.id = d.dokument_id
+         WHERE dok.encja_typ = 'faktura_sprzedazy' AND dok.encja_id = ?
+        """,
+        (faktura_id,),
+    ).fetchone()[0]
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=rozrachunek_id,
+        zapis_id=wplata.zapis_rozrachunkowy_id,
+        kwota=Decimal("500.00"),
+        wyciag_pozycja_id=pozycja_a,
+    )
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=rozrachunek_id,
+        zapis_id=wplata.zapis_rozrachunkowy_id,
+        kwota=Decimal("730.00"),
+        wyciag_pozycja_id=pozycja_b,
+    )
+    conn.row_factory = sqlite3.Row
+    faktura = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+
+    reszta, uwaga = bank_rozrachunki.reszta_do_zaplaty(conn, faktura, date(2027, 3, 5))
+
+    assert reszta == Decimal("1230.00")
+    assert uwaga is not None and f"pozycja {pozycja_a}" in uwaga
