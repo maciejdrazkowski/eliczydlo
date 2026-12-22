@@ -4708,6 +4708,33 @@ def _sprawdz_inna_robocza_tej_osoby(conn: sqlite3.Connection, lista: lista_plac.
         )
 
 
+def _sprawdz_fep_przed_zatwierdzeniem(
+    conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
+) -> None:
+    """Składka FEP pozycji liczy się ze znacznika z chwili jej dodania. Gdy znacznik od tej chwili się zmienił (wpisano go,
+    albo zakończono), pozycja ma starą składkę, a zatwierdzenie jej nie przelicza. Zatwierdzona lista nie jest już
+    poprawiana, więc odmowa z drogą przeliczenia: usunąć pozycję z roboczej listy i dodać ją ponownie."""
+    pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+    for pozycja in pozycje:
+        umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        if umowa is None:
+            continue
+        skladka_powinna_byc = _fep_za_miesiac(
+            place_fep.odczytaj(conn, umowa.ubezpieczony_id), umowa, pierwszy, ostatni, pozycja.podstawa_er
+        )
+        # Składka zero przy podstawie zero nie jest błędem: wtedy `_fep_za_miesiac` i pozycja zgadzają się bez kwoty.
+        skladka_jest = pozycja.fep != 0
+        if skladka_jest == skladka_powinna_byc or (skladka_powinna_byc and pozycja.podstawa_er == 0):
+            continue
+        raise NieprawidloweDaneError(
+            f"Pozycja nr {pozycja.id} (umowa nr {umowa.id}) ma składkę FEP policzoną przed zmianą znacznika FEP tej osoby, "
+            f"a obecny znacznik ją {'wymaga' if skladka_powinna_byc else 'wyklucza'}. Zatwierdzenie nie przelicza pozycji, "
+            "więc lista się nie zatwierdzi. Usuń tę pozycję z roboczej listy (`place lista pozycja-usun`), dodaj ją ponownie "
+            "i zatwierdź listę.",
+            kod="place.fep",
+        )
+
+
 def _sprawdz_zasilek_nie_wyplaca_sie_drugi_raz(
     conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
 ) -> None:
@@ -4825,6 +4852,7 @@ def zatwierdz_liste_plac(
             _sprawdz_skladki_studenta(umowa_pozycji, pozycja)
     _sprawdz_inna_robocza_tej_osoby(conn, lista)
     _sprawdz_zasilek_nie_wyplaca_sie_drugi_raz(conn, lista, pozycje)
+    _sprawdz_fep_przed_zatwierdzeniem(conn, lista, pozycje)
     _sprawdz_stan_zatwierdzonych(conn, lista, pozycje)
     _sprawdz_przychod_ppk_przed_zatwierdzeniem(conn, lista, pozycje)
     _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(conn, lista, pozycje)
