@@ -1568,7 +1568,10 @@ def test_wykonanie_zaliczki_po_przejsciu_na_ryczalt_odmawia_bez_wpisu_kpir(conn,
             seria="ZAL",
         )
     zal_id = zal.wystawienie.faktura_id
-    podatki_profil.zaplanuj_zmiane(
+    # `zaplanuj_zmiane` odmawia ryczałtu w środku roku (art. 9 ust. 1 ustawy o zryczałtowanym podatku). Baza może mieć
+    # taki rok z wcześniejszej wersji programu, więc scena zakłada go wprost: domknięty liniowy i nowy wiersz.
+    conn.execute("UPDATE profil_podatkowy SET obowiazuje_do = '2026-03-31' WHERE obowiazuje_do IS NULL")
+    podatki_profil.zapisz(
         conn,
         obowiazuje_od=date(2026, 4, 1),
         forma_opodatkowania="ryczalt",

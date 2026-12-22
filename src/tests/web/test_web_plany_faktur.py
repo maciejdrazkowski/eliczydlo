@@ -321,6 +321,28 @@ def test_zatwierdzenie_planu_przekazuje_date_sprzedazy(klient, csrf_sesji, ustaw
 
 
 @pokrywa_mutacje("wystaw_fakture_z_planu")
+def test_okres_art19a_przy_zatwierdzeniu_idzie_do_kolejki_jako_daty(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Okres z art. 19a ust. 3 i 4 oraz potwierdzenie wywozu wpisane przy zatwierdzeniu planu idą do zlecenia tak jak
+    w CLI i oknie. Bez zaznaczenia wywozu parametr nie istnieje, więc plan nie dziedziczy potwierdzenia."""
+    _wstaw_plan(baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/wystaw",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "potwierdzenie": FRAZA,
+            "okres_od": "2026-06-01",
+            "okres_do": "2026-06-30",
+            "potwierdzenie_wywozu": "tak",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    parametry = json.loads(wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")[0][0])
+    assert (parametry["okres_od"], parametry["okres_do"]) == ("2026-06-01", "2026-06-30")
+    assert parametry["potwierdzenie_wywozu"] is True
+
+
+@pokrywa_mutacje("wystaw_fakture_z_planu")
 def test_zatwierdzenie_planu_wymaga_pisemnego_potwierdzenia(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):

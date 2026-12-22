@@ -354,9 +354,10 @@ Jedna stawka na całą fakturę (`--stawka`) to skrót, który wpisuje tę stawk
 odmawia zapisu całej faktury. Gdy za okres dostawa wchodzi ze stawką krajową i stawki dla pozycji nie ma, plik JPK za ten okres nie powstaje (`jpk.brak_stawki_krajowej`), a komunikat podaje numer faktury i polecenie `rejestr-vat stawka-krajowa`; VAT-UE tej dostawy nie odmawia, bo nie niesie stawki krajowej.
 Bez stawki i bez `--stawka` albo `--pozycja` polecenie tylko pokazuje listę pozycji faktury (id, nazwa,
 netto, stan stawki), tę samą co okno i strona; nic nie zapisuje.
-Stara stawka faktury z kilkoma pozycjami wywozu przechodzi na każdą z nich z flagą `do_potwierdzenia`
-(migracja 0285). Plik JPK za okres z taką dostawą nie powstaje (`jpk.brak_stawki_krajowej`), dopóki jej nie
-potwierdzisz: stoi w skrzynce jako „Stawka krajowa do potwierdzenia”, a skrót `--stawka` z tą samą stawką ją potwierdza.
+Stawka wpisana przed pytaniem o cenę pozycji (migracja 0341 oznacza takie wiersze flagą `do_potwierdzenia`) wraca do
+potwierdzenia, bo nie wiadomo, czy cena była netto, czy brutto. Plik JPK za okres z taką dostawą nie powstaje
+(`jpk.brak_stawki_krajowej`), dopóki jej nie potwierdzisz: stoi w skrzynce jako „Stawka krajowa do potwierdzenia”. Podpowiedź
+ma obecne stawki: `--stawka`, gdy pozycje mają jedną stawkę, a `--pozycja ID=STAWKA` dla każdej pozycji, gdy się różnią; zawsze z `--cena netto|brutto`.
 VAT-UE dostaje za nią uwagę bez wzmianki o JPK, bo nie niesie stawki krajowej.
 Kwoty krajowe liczą się z kwoty wiersza rejestru (`k_21` albo `k_22`), nie z pełnych wartości pozycji. Dla faktury
 rozliczeniowej (ROZ) wiersz niesie resztę po zaliczkach (art. 106f ust. 3 ustawy o VAT). Przy kilku stawkach
