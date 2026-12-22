@@ -99,4 +99,7 @@ jobs:
         run: |
           set -euo pipefail
           read -r -a lista <<< "$TESTY"
+          # Pliki jednego katalogu muszą stać obok siebie. Przy przeplocie (tests/a.py, tests/web/b.py, tests/c.py,
+          # tests/web/d.py) pytest nie widzi fikstur z tests/web/conftest.py w drugiej grupie i daje fałszywe błędy.
+          mapfile -t lista < <(printf '%s\n' "${lista[@]}" | LC_ALL=C sort -u)
           python -m pytest -q -p no:cacheprovider -rs "${lista[@]}"
