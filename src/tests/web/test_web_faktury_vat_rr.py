@@ -354,6 +354,58 @@ def test_strona_pokazuje_zaplate_nieoplaconej_faktury_z_tytulem_z_podpowiedzia(k
     assert 'id="wynik-rr-zaplac" aria-live="polite"' in tekst
 
 
+def test_strona_wystawia_korekte_i_pokazuje_ja_przy_fakturze_pierwotnej(klient, csrf_sesji, ustawienia):
+    """Korekta idzie przez `polecenia.skoryguj_fakture_rr` (ta sama usluga co CLI `rr korekta`). Lista pokazuje wiersz
+    KOREKTA z numerem faktury korygowanej, a oznaczenie omyłki jest wymagane."""
+    _wystaw_rr_2027(klient, csrf_sesji, ustawienia)
+    tekst_przed = klient.get("/faktury-zakup?rok=2027").text
+    assert 'action="/faktury-zakup/rr/korekta"' in tekst_przed
+    assert 'name="oczywista_omylka" required' in tekst_przed
+
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/korekta",
+        data={
+            **_podstawa(csrf_sesji, TOKEN + "k"),
+            "faktura_rr_id": "1",
+            "data_korekty": "2027-04-16",
+            "ilosc": "10",
+            "cena": "100",
+            "oczywista_omylka": "tak",
+        },
+    )
+    assert odpowiedz.status_code == 200
+
+    tekst = klient.get("/faktury-zakup?rok=2027").text
+    assert "RR/2027/0002 (KOREKTA do RR/2027/0001)" in tekst
+    assert "korekta faktury RR/2027/0001" in tekst
+
+
+def test_strona_cofa_zaplate_i_wraca_formularz_zaplaty(klient, csrf_sesji, ustawienia):
+    _wystaw_rr_2027(klient, csrf_sesji, ustawienia)
+    klient.post(
+        "/faktury-zakup/rr/zaplac",
+        data={
+            **_podstawa(csrf_sesji, TOKEN + "z"),
+            "faktura_rr_id": "1",
+            "data_zaplaty": "2027-04-20",
+            "forma": "przelew",
+            "rachunek": "10203040506070809010111213",
+            "tytul_przelewu": "Zapłata faktury VAT RR/2027/0001 z 15.04.2027",
+        },
+    )
+    assert 'action="/faktury-zakup/rr/cofnij-zaplate"' in klient.get("/faktury-zakup?rok=2027").text
+
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/cofnij-zaplate",
+        data={**_podstawa(csrf_sesji, TOKEN + "c"), "faktura_rr_id": "1"},
+    )
+    assert odpowiedz.status_code == 200
+
+    tekst = klient.get("/faktury-zakup?rok=2027").text
+    assert 'action="/faktury-zakup/rr/cofnij-zaplate"' not in tekst
+    assert 'action="/faktury-zakup/rr/zaplac"' in tekst
+
+
 def test_strona_po_zaplacie_nie_ma_formularza_i_pokazuje_odliczenie(klient, csrf_sesji, ustawienia):
     _wystaw_rr_2027(klient, csrf_sesji, ustawienia)
     odpowiedz = klient.post(

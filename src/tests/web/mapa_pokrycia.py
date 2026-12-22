@@ -142,6 +142,8 @@ MAPA: dict[str, Wpis] = {
     "zmien_rolnika_rr": Wpis("faktury_zakup", "2"),
     "wystaw_fakture_rr": Wpis("faktury_zakup", "2"),
     "zaplac_fakture_rr": Wpis("faktury_zakup", "2"),
+    "cofnij_zaplate_rr": Wpis("faktury_zakup", "2"),
+    "skoryguj_fakture_rr": Wpis("faktury_zakup", "2"),
     "wystaw_wezwanie_do_zaplaty": Wpis("faktury_sprzedaz", "2"),
     "pomin_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "oznacz_zakup_jako_reprezentacje": Wpis("faktury_zakup", "2"),

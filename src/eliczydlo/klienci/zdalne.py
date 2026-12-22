@@ -364,6 +364,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "pdf_faktury_rr",
     "wystaw_fakture_rr",
     "zaplac_fakture_rr",
+    "cofnij_zaplate_rr",
+    "skoryguj_fakture_rr",
     "odlicz_strate_cit8",
     "usun_odliczenie_straty_cit8",
     "usun_strate_cit8",

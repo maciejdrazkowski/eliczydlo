@@ -13,7 +13,13 @@ pytestmark = pytest.mark.gui
 
 from PySide6.QtCore import QDate
 
-from eliczydlo.gui.dialogi_vat_rr import RolnikRRDialog, WystawRRDialog, ZaplataRRDialog, ZmienRolnikaRRDialog
+from eliczydlo.gui.dialogi_vat_rr import (
+    KorektaRRDialog,
+    RolnikRRDialog,
+    WystawRRDialog,
+    ZaplataRRDialog,
+    ZmienRolnikaRRDialog,
+)
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR
 
@@ -51,6 +57,30 @@ def test_zaplata_rr_przekazuje_id_z_zaznaczenia_i_zostawia_tytul_pusty(qtbot):
     okno._tytul.setText("Zapłata faktury VAT RR/2027/0001 z 15.04.2027 nr 3")
 
     assert okno.parametry()["tytul_przelewu"] == "Zapłata faktury VAT RR/2027/0001 z 15.04.2027 nr 3"
+
+
+def test_korekta_rr_przekazuje_wybory_i_czeka_na_oczywista_omylke(qtbot):
+    okno = KorektaRRDialog(_faktura(None))
+    qtbot.addWidget(okno)
+    okno._ilosc.setText("10")
+    okno._cena.setText("100")
+    okno._data_korekty.setDate(QDate(2027, 4, 16))
+
+    # Bez wyboru oczywistej omyłki OK zostaje wyłączone: program nie zgaduje miesiąca w KPiR.
+    assert okno._ok.isEnabled() is False
+
+    okno._omylka.setCurrentIndex(1)
+
+    assert okno._ok.isEnabled() is True
+    assert okno.parametry() == {
+        "faktura_rr_id": 7,
+        "data_wystawienia_korekty": date(2027, 4, 16),
+        "ilosc": "10",
+        "cena": "100",
+        "oczywista_omylka": False,
+        "przyczyna": None,
+        "data_przeplywu": None,
+    }
 
 
 def test_zaplata_rr_gotowka_nie_wysyla_rachunku_ani_tytulu(qtbot):
