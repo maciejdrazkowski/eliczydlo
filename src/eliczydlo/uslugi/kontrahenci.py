@@ -927,6 +927,17 @@ def zapisz_zaplate_bez_rachunku(
             f"`rr zaplac --id {rr_id} --data RRRR-MM-DD --forma gotowka`.",
             kod="zaplata.faktura_rr",
         )
+    # Wycofana dostawa nie ma czego opłacić: odmowa przed zapisem, a nie wpis przy fakturze, która już nie wchodzi do ewidencji.
+    wycofana = conn.execute(
+        "SELECT anulowany_powod FROM faktura_zakupu WHERE id = ? AND anulowany_powod IS NOT NULL",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wycofana is not None:
+        raise NieprawidloweDaneError(
+            f"Faktura zakupu id={faktura_zakupu_id} jest wycofana ({wycofana[0]}), więc nie ma czego opłacić. "
+            "Nic nie zapisano.",
+            kod="bank.faktura_wycofana",
+        )
     return _zapisz_zaplate_bez_rachunku(
         conn, faktura_zakupu_id=faktura_zakupu_id, data=data, kwota_tekst=kwota_tekst, kontekst=kontekst
     )

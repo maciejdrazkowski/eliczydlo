@@ -126,7 +126,7 @@ def komunikat_mpp_dla_faktury(
     nie ma: komunikat bez pewnego P_18A byłby zgadywaniem."""
     wiersz = conn.execute(
         "SELECT numer_faktury, sprzedawca_nip, "
-        "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, sciezka_xml "
+        "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, sciezka_xml, anulowany_powod "
         "FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
@@ -134,7 +134,13 @@ def komunikat_mpp_dla_faktury(
         raise BankError(
             f"Brak faktury zakupu id={faktura_zakupu_id}", kod="bank.nieznana_faktura_zakupu"
         )
-    numer_faktury, nip, nr_ksef, sciezka_xml = wiersz
+    numer_faktury, nip, nr_ksef, sciezka_xml, anulowany_powod = wiersz
+    if anulowany_powod is not None:
+        raise BankError(
+            f"Faktura zakupu id={faktura_zakupu_id} jest wycofana ({anulowany_powod}), więc nie ma czego opłacić. "
+            "Nic nie zapisano.",
+            kod="bank.faktura_wycofana",
+        )
     mpp = czy_mpp_z_dokumentu(sciezka_xml)
     if mpp is None:
         raise BankError(

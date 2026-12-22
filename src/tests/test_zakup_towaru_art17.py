@@ -435,6 +435,37 @@ def test_wycofana_dostawa_ma_znacznik_na_liscie_i_w_csv_bez_nowej_kolumny(cfg, c
     assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy WHERE wpis_id = ?", (wpis[0],)).fetchone()[0] == 1
 
 
+def test_wycofana_dostawa_odmawia_zaplaty_przed_zapisem(cfg, conn):
+    """Zapłata wycofanej dostawy odmawia przed zapisem z kodem `bank.faktura_wycofana`: gotówka nie wchodzi do
+    `zaplata_bez_rachunku`, komunikat MPP nie powstaje, a zapłata kasowa nie wchodzi do rejestru zakupu."""
+    from eliczydlo.bank import przelew_mpp as bank_przelew_mpp
+    from eliczydlo.bledy import BankError
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+    from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
+
+    wynik = _dodaj(cfg, conn)
+    _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+    faktura_id = wynik.faktura_zakupu_id
+
+    with pytest.raises(NieprawidloweDaneError) as gotowka:
+        uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+            conn, faktura_zakupu_id=faktura_id, data=date(2026, 11, 4), kwota_tekst="100,00", kontekst=_kontekst()
+        )
+    assert gotowka.value.kod == "bank.faktura_wycofana"
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 0
+
+    with pytest.raises(BankError) as mpp:
+        bank_przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura_id, date(2026, 11, 4))
+    assert mpp.value.kod == "bank.faktura_wycofana"
+
+    with pytest.raises(NieprawidloweDaneError) as kasowa:
+        uslugi_vat_kasowy.zaplac_zakup(
+            cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=faktura_id,
+            data_zaplaty=date(2026, 11, 4), kwota="100,00",
+        )
+    assert kasowa.value.kod == "bank.faktura_wycofana"
+
+
 def test_wycofanie_dostawy_przyjetej_jako_srodek_to_odmowa_bez_zapisu(cfg, conn):
     """Zakup przyjęty jako środek trwały nie ma storna: program nie cofa odpisów amortyzacyjnych, więc odmawia
     i nic nie zapisuje. Liczby ręcznie: netto 10 000,00 zł, VAT 2 300,00 zł, środek 12 300,00 zł (netto + VAT nieodliczony)."""
