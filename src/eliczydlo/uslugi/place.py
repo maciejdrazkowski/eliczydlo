@@ -5528,6 +5528,7 @@ def zaplac_skladki_platnika(
             "Odmowa bez zapisu.",
             kod="place.zamkniety_miesiac",
         )
+    nieliczalne: str | None = None
     with operacja(conn, kontekst), transakcja(conn):
         dekret_id = ksiegi_dziennik.zaksieguj(
             conn,
@@ -5550,14 +5551,27 @@ def zaplac_skladki_platnika(
             plik=plik,
             dekret_id=dekret_id,
         )
-        odwrocenie_id = _odwroc_nkup_po_wplacie(
-            cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota
-        )
+        try:
+            odwrocenie_id = _odwroc_nkup_po_wplacie(
+                cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota
+            )
+        except NieprawidloweDaneError as blad:
+            # Wpłata z banku zostaje z dekretem. Bez należności program nie wie, czy wpłata pokrywa całość,
+            # więc odwrócenia nie liczy. Inne odmowy nadal zatrzymują zapis, jak dotąd.
+            if blad.kod != "zus.dra_rca_ekwiwalent_sprzed_poprawki":
+                raise
+            odwrocenie_id = None
+            nieliczalne = str(blad)
     komunikat = f"Wpłata {kwota} zł za DRA {okres} zapisana."
     if odwrocenie_id is not None:
         komunikat += (
             f" Nkup za DRA {okres} odwrócony w dniu wpłaty {data:%d.%m.%Y} "
             f"({PODSTAWA_ODWROCENIA_NKUP})."
+        )
+    if nieliczalne is not None:
+        komunikat += (
+            f" Należności DRA za {okres} nie da się policzyć ({nieliczalne}), więc program nie wie, czy wpłata "
+            f"pokrywa całość. Jeśli nkup za tę DRA był ujęty, odwróć go ręcznie w dniu wpłaty {data:%d.%m.%Y}."
         )
     return WynikWplatyPlatnika(wplata_id, None, komunikat)
 
@@ -5753,6 +5767,17 @@ def _zaplac_skladki_jdg(
             "w tym miesiącu: nie ma składek płatnika do ujęcia w KPiR.",
         )
 
+    # Kol. 15 za DRA już stoi w KPiR: wpłata dopisuje tylko siebie. Sprawdzenie idzie przed liczeniem należności,
+    # bo wtedy ekwiwalent sprzed poprawki nie oznacza braku wpisu, tylko wpis już zrobiony.
+    wplaty = _wplaty_skladek(conn, okres)
+    if any(kpir is not None for _, _, kpir in wplaty):
+        with operacja(conn, kontekst), transakcja(conn):
+            wplata_id = _zapisz_wplate_skladek(
+                cfg, conn, kontekst=kontekst, data=data, okres=okres, kwota=kwota, uwagi=uwagi, plik=plik
+            )
+        return WynikWplatyPlatnika(
+            wplata_id, None, _komunikat_wplaty_przy_zaksiegowanej_kol15(conn, listy, okres, kwota)
+        )
     try:
         nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
     except NieprawidloweDaneError as blad:
@@ -5776,15 +5801,6 @@ def _zaplac_skladki_jdg(
             ),
         )
     termin = uslugi_zus.termin_dra(cfg, okres)
-    wplaty = _wplaty_skladek(conn, okres)
-    if any(kpir is not None for _, _, kpir in wplaty):
-        with operacja(conn, kontekst), transakcja(conn):
-            wplata_id = _zapisz_wplate_skladek(
-                cfg, conn, kontekst=kontekst, data=data, okres=okres, kwota=kwota, uwagi=uwagi, plik=plik
-            )
-        return WynikWplatyPlatnika(
-            wplata_id, None, _komunikat_wplaty_przy_zaksiegowanej_kol15(conn, listy, okres, kwota)
-        )
 
     do_terminu = _zaplacono_do_terminu(wplaty, termin) + (
         kwota if data <= termin else Decimal("0")
