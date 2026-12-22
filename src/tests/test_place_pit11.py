@@ -218,7 +218,7 @@ def test_wystaw_z_adresem_zapisuje_plik_i_rejestr_bez_pesel(tmp_path, conn, kont
         nr_domu="1",
     )
     katalog = tmp_path / "pit11"
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU).wyniki
     assert len(wyniki) == 1
     xml = wyniki[0].sciezka.read_bytes()
     assert _wartosc(xml, "P_29") == "6000.00"
@@ -307,7 +307,7 @@ def test_dwa_miesiace_pracownika_i_zleceniobiorca_przez_usluge(tmp_path, conn, k
             nr_domu="1",
         )
     katalog = tmp_path / "pit11"
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU).wyniki
     assert len(wyniki) == 2
     id_pracownika = kartoteka.znajdz_osobe(conn, PESEL_PRACOWNIK)[0]
     id_zlecenia = kartoteka.znajdz_osobe(conn, PESEL_ZLECENIUSZ)[0]
@@ -1007,7 +1007,7 @@ def test_pit11_w_trakcie_roku_tylko_na_wniosek(tmp_path, conn, kontekst):
     uslugi_place.zapisz_wniosek_pit11(
         conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2026, 12, 20)
     )
-    assert len(uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=dzis)) == 1
+    assert len(uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=dzis).wyniki) == 1
 
 
 def test_korekta_pit11_po_zmianie_adresu_ma_osobny_plik(tmp_path, conn, kontekst):
@@ -1020,14 +1020,14 @@ def test_korekta_pit11_po_zmianie_adresu_ma_osobny_plik(tmp_path, conn, kontekst
     dane = dict(kontekst=kontekst, rok=2026, katalog=katalog, pesel=PESEL_PRACOWNIK, dzis=_PO_ROKU)
     with pytest.raises(NieprawidloweDaneError, match="nie był wystawiony"):
         uslugi_place.wystaw_pit11(cfg, conn, korekta=True, **dane)
-    pierwszy = uslugi_place.wystaw_pit11(cfg, conn, **dane)[0]
+    pierwszy = uslugi_place.wystaw_pit11(cfg, conn, **dane).wyniki[0]
     bajty = pierwszy.sciezka.read_bytes()
     with pytest.raises(NieprawidloweDaneError, match="nie zmieniły się"):
         uslugi_place.wystaw_pit11(cfg, conn, korekta=True, **dane)
 
     conn.execute("UPDATE ubezpieczony SET adres_miejscowosc = 'Kraków'")
     conn.commit()
-    korekta = uslugi_place.wystaw_pit11(cfg, conn, korekta=True, **dane)[0]
+    korekta = uslugi_place.wystaw_pit11(cfg, conn, korekta=True, **dane).wyniki[0]
 
     assert korekta.sciezka.name == pierwszy.sciezka.name.replace(".xml", "_korekta1.xml")
     assert _wartosc(korekta.sciezka.read_bytes(), "CelZlozenia") == "2"

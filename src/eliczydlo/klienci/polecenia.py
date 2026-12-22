@@ -6976,9 +6976,10 @@ def wystaw_pit11(
     rok: int,
     pesel: str | None = None,
     korekta: bool = False,
-) -> list[uslugi_place.WynikPit11]:
+) -> uslugi_place.WynikWystawieniaPit11:
     """„Wystaw PIT-11”: pliki informacji za rok z zatwierdzonych list (jedna osoba
-    po `pesel`, albo wszyscy) w `biezace/<rok>/pit11/`. Partia jest odrzucana w całości,
+    po `pesel`, albo wszyscy) w `biezace/<rok>/pit11/`. Osoba, której pozycji nie da się wykazać, trafia
+    z powodem do `zablokowane` i nie zatrzymuje pozostałych. Partia jest odrzucana w całości,
     gdy któraś osoba nie ma adresu, urzędu, wydanej już informacji albo wzorem nie
     przechodzi XSD. `korekta` wystawia korektę jednej osobie (`pesel`) po zmianie danych. Katalog wybiera
     serwer, bo okno nie zna ścieżek serwera."""
