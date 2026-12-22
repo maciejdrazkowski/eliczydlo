@@ -22,6 +22,7 @@ from lxml import etree
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.faktury import numeracja
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
@@ -206,6 +207,60 @@ def test_korekta_roz_storno_domyka_rozrachunek_i_otwiera_nowy(spolka, ksef) -> N
     xml = korekta.wystawienie.sciezka_xml.read_bytes()
     assert etree.fromstring(xml).findtext(".//f:RodzajFaktury", namespaces=_NS) == "KOR_ROZ"
     assert etree.fromstring(xml).findtext(".//f:NrKSeFFaKorygowanej", namespaces=_NS) == _KSEF_NUMERY[1]
+
+
+def test_korekta_roz_zdejmuje_rozliczenie_zaliczki_przed_glownym(spolka, ksef) -> None:
+    """KOR_ROZ: storno pomocniczego (rozliczenie zaliczki) idzie przed głównym, jak w dosyłce. Bez tego
+    storno głównego domyka jego rozrachunek, a rozliczenie 500,00 netto zaliczki zostaje osierocone obok
+    rozliczenia nowej korekty.
+
+    Ręcznie, ZAL 615,00 zł brutto, ROZ 1000,00 zł netto: jedno rozliczenie zaliczki (500,00) na rozrachunku
+    głównego dekretu ROZ. Korekta na 900,00 zł netto: storno zdejmuje rozliczenie stare i główny rozrachunek,
+    nowy dekret niesie jedno nowe rozliczenie 500,00. Po korekcie zostaje więc 1 rozliczenie, i to na
+    rozrachunku nowego dekretu, a nie starego. Otwarte należności odbiorcy: 992,00 - 500,00 = 492,00.
+    """
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "615.00")
+    zal_id = zal.wystawienie.faktura_id
+    roz = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _roz(numer, uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))),
+        kontekst=kontekst_testowy("wystawienie ROZ"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="ROZ",
+        zaliczki_ids=(zal_id,),
+        http=ksef,
+    )
+    assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 1
+
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ROZ"),
+        numer_korygowanej=roz.wystawienie.numer,
+        nowe_netto={1: Decimal("900.00")},
+        przyczyna="zmniejszenie zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        termin_platnosci=_TERMIN,
+        http=ksef,
+    )
+
+    stary_glowny_rozrachunek = conn.execute(
+        "SELECT COUNT(*) FROM rozliczenie_rozrachunku AS rr "
+        "JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id "
+        "JOIN zapis AS z ON z.id = r.zapis_id WHERE z.dekret_id = ?",
+        (roz.dekret_id,),
+    ).fetchone()[0]
+    assert stary_glowny_rozrachunek == 0
+    assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 1
+    zgodnosc = ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_DATA_KOREKTY)
+    assert zgodnosc.saldo_ksiegi == zgodnosc.suma_rozrachunkow == Decimal("492.00")
+    assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[2]
 
 
 def test_korekta_roz_bez_terminu_odmawia_przed_numerem(spolka, ksef) -> None:

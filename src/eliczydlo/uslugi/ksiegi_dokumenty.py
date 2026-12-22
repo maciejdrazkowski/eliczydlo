@@ -2258,22 +2258,24 @@ def koryguj_zadekretuj_i_zasil_rejestr(
             dokument_nowej = _dowod_faktury(
                 conn, encja_typ="faktura_sprzedazy", encja_id=wynik.faktura_id
             )
-            # Storno najpierw: zdejmuje dekret pierwotny i domyka jego rozrachunek. Nowy dekret
-            # otwiera rozrachunek na nowo, więc kolejność nie może zostawić podwójnego salda.
+            # Storno przed nowym dekretem: nowy dekret otwiera rozrachunek na nowo, więc storno nie może
+            # zostać po nim, bo zostawiłoby podwójne saldo. Pomocniczy (ROZ) idzie PRZED głównym, jak w
+            # dosyłce: `stornuj_dekret` pomocniczego zdejmuje rozliczenie zaliczki, a storno głównego
+            # domyka jego rozrachunek. `stornuj_pomocniczy` tego nie robi, więc go tu nie ma.
+            storno_pomocniczego: int | None = None
+            if pomocniczy_id is not None:
+                storno_pomocniczego = ksiegi_dekretacja.stornuj_dekret(
+                    conn,
+                    dekret_id=pomocniczy_id,
+                    data_zaksiegowania=data_wystawienia,
+                    opis=f"Storno dekretu pomocniczego faktury {numer_korygowanej} w korekcie {dane.numer}",
+                )
             storno_glownego = ksiegi_dekretacja.stornuj_dokument(
                 conn,
                 dokument_id=dokument_korygowanej,
                 data_zaksiegowania=data_wystawienia,
                 opis=f"Storno faktury {numer_korygowanej} w korekcie {dane.numer}",
             )
-            storno_pomocniczego: int | None = None
-            if pomocniczy_id is not None:
-                storno_pomocniczego = ksiegi_dekretacja.stornuj_pomocniczy(
-                    conn,
-                    dekret_id=pomocniczy_id,
-                    data_zaksiegowania=data_wystawienia,
-                    opis=f"Storno dekretu pomocniczego faktury {numer_korygowanej} w korekcie {dane.numer}",
-                )
             dekret, dekrety_dodatkowe = _zadekretuj_fakture(
                 conn,
                 seria=plan.seria,
