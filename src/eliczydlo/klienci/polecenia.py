@@ -2793,10 +2793,15 @@ def usun_raport_kasy(
     return uslugi_rejestr_vat.usun_raport_kasy(cfg, conn, kontekst=kontekst, dowod=dowod)
 
 
-def storno_raportu_kasy(conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, data_storna: str) -> str:
+def storno_raportu_kasy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, data_storna: str
+) -> str:
     """Storno błędnego raportu kasy (RO), także z zamkniętego miesiąca: ta sama funkcja co
-    `rejestr-vat raport-kasy-storno`, okno i strona. Zwraca komunikat z numerem storna."""
-    return uslugi_rejestr_vat.storno_raportu_kasy(conn, kontekst=kontekst, dowod=dowod, data_storna=data_storna)
+    `rejestr-vat raport-kasy-storno`, okno i strona. Okno i tryb zdalny podają `cfg` i `conn` jako dwa
+    pierwsze argumenty każdego zlecenia. Zwraca komunikat z numerem storna."""
+    return uslugi_rejestr_vat.storno_raportu_kasy(
+        cfg, conn, kontekst=kontekst, dowod=dowod, data_storna=data_storna
+    )
 
 
 def pomin_fakture_zakupu(

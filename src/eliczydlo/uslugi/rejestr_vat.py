@@ -365,7 +365,9 @@ def usun_raport_kasy(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: K
     return komunikat
 
 
-def storno_raportu_kasy(conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, data_storna: str) -> str:
+def storno_raportu_kasy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, data_storna: str
+) -> str:
     """Storno raportu kasy (RO) po numerze `RO/RRRR/NNNN`: nowy wiersz z kwotami ze znakiem minus w miesiącu
     raportu (`raport_kasy.storno`), także gdy ten miesiąc jest zamknięty. To korekta ewidencji za okres
     błędu (art. 109 ust. 3e ustawy o VAT), więc zamknięcie miesiąca jej nie blokuje. Data storna musi być

@@ -10604,6 +10604,7 @@ def _polecenie_rejestr_vat_raport_kasy_storno(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         komunikat = uslugi_rejestr_vat.storno_raportu_kasy(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat raport-kasy-storno"),
             dowod=args.numer,

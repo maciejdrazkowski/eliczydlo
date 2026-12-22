@@ -99,7 +99,7 @@ def test_storno_z_zamknietego_miesiaca_wpisuje_sie_w_miesiacu_raportu_i_zostawia
     _zamknij_rok_2026(cfg, conn)
 
     komunikat = uslugi_rejestr_vat.storno_raportu_kasy(
-        conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2027-01-05"
+        cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2027-01-05"
     )
 
     assert "RO/2027/0001" in komunikat
@@ -141,7 +141,7 @@ def test_storno_w_zamknietym_miesiacu_raportu_wymaga_korekty_gdy_jpk_zlozony(spo
     )
 
     komunikat = uslugi_rejestr_vat.storno_raportu_kasy(
-        conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-20"
+        cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-20"
     )
 
     assert komunikat.endswith(
@@ -163,7 +163,7 @@ def test_storno_w_nastepnym_roku_nie_zmniejsza_sprzedazy_konsumentow_nowego_roku
     _zapisz(cfg, conn, data_raportu="2027-01-03")
 
     uslugi_rejestr_vat.storno_raportu_kasy(
-        conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2027-01-05"
+        cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2027-01-05"
     )
 
     assert raport_kasy.sprzedaz_konsumentom(conn, 2026) == Decimal("0")
@@ -190,12 +190,12 @@ def test_drugie_storno_tego_samego_raportu_odmawia(spolka) -> None:
     cfg, conn = spolka
     _zapisz(cfg, conn)
     uslugi_rejestr_vat.storno_raportu_kasy(
-        conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-11"
+        cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-11"
     )
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_rejestr_vat.storno_raportu_kasy(
-            conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-12"
+            cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-12"
         )
 
     assert blad.value.kod == "rejestr_vat.raport_kasy"
@@ -208,7 +208,7 @@ def test_storno_wczesniejsze_niz_raport_odmawia(spolka) -> None:
 
     with pytest.raises(NieprawidloweDaneError):
         uslugi_rejestr_vat.storno_raportu_kasy(
-            conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-01"
+            cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-01"
         )
 
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 1
@@ -218,16 +218,16 @@ def test_storno_storna_i_nieistniejacego_numeru_odmawia(spolka) -> None:
     cfg, conn = spolka
     _zapisz(cfg, conn)
     uslugi_rejestr_vat.storno_raportu_kasy(
-        conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-11"
+        cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-11"
     )
 
     with pytest.raises(NieprawidloweDaneError):
         uslugi_rejestr_vat.storno_raportu_kasy(
-            conn, kontekst=_kontekst(), dowod="RO/2026/0002", data_storna="2026-12-12"
+            cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0002", data_storna="2026-12-12"
         )
     with pytest.raises(NieprawidloweDaneError):
         uslugi_rejestr_vat.storno_raportu_kasy(
-            conn, kontekst=_kontekst(), dowod="RO/2026/0099", data_storna="2026-12-12"
+            cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0099", data_storna="2026-12-12"
         )
 
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 2
@@ -237,7 +237,7 @@ def test_raport_ze_stornem_nie_da_sie_usunac_dopoki_storno_istnieje(spolka) -> N
     cfg, conn = spolka
     _zapisz(cfg, conn)
     uslugi_rejestr_vat.storno_raportu_kasy(
-        conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-11"
+        cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-11"
     )
 
     with pytest.raises(NieprawidloweDaneError):

@@ -321,6 +321,7 @@ def storno_raportu_kasy(
 
         def wykonaj() -> dict[str, Any]:
             komunikat = polecenia.storno_raportu_kasy(
+                kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: storno raportu kasy (RO)"),
                 dowod=numer.strip(),
