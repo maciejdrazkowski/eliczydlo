@@ -401,16 +401,18 @@ def test_okno_stopy_bez_braku_przy_do_dziewieciu_ubezpieczonych(qtbot, tmp_path,
 
 
 def test_dialog_statusu_osoby_niesie_wybory_do_uslugi(qtbot):
-    """Okno przekazuje do usługi PESEL, prawo do emerytury lub renty i stopień tak, jak wybrano."""
+    """Okno przekazuje do usługi PESEL, prawo do emerytury lub renty, stopień i datę od tak, jak wybrano."""
     dialog = _StatusOsobyDialog()
     qtbot.addWidget(dialog)
     dialog._pesel.setText("90010100009")
     dialog._prawo.setCurrentIndex(dialog._prawo.findData("renta"))
     dialog._stopien.setCurrentIndex(dialog._stopien.findData("2"))
+    dialog._od.setText("2026-11-01")
     assert dialog.dane() == {
         "pesel_tekst": "90010100009",
         "prawo_emerytury_renty": "renta",
         "stopien_tekst": "2",
+        "od_dnia_tekst": "2026-11-01",
     }
 
 
@@ -602,13 +604,14 @@ def test_zwolnienie_pkt_153_bez_dzieci_z_okna_to_odmowa_bez_wiersza(qtbot, watek
         baza.close()
 
 
-def _status_w_oknie(monkeypatch, *, pesel: str, prawo: str, stopien: str) -> None:
+def _status_w_oknie(monkeypatch, *, pesel: str, prawo: str, stopien: str, od: str = "2026-11-01") -> None:
     """Okno „Status osoby” z wybranymi polami i „Ok”: `exec` zastępuje klik, `dane()` zostaje prawdziwe."""
 
     def wypelnij_i_zatwierdz(self):
         self._pesel.setText(pesel)
         self._prawo.setCurrentIndex(self._prawo.findData(prawo))
         self._stopien.setCurrentIndex(self._stopien.findData(stopien))
+        self._od.setText(od)
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(modul_ekranu._StatusOsobyDialog, "exec", wypelnij_i_zatwierdz)

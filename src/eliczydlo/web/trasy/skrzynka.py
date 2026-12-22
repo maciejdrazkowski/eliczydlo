@@ -539,7 +539,7 @@ def rachunek_obnizenie_usun(
                 obnizenie_id=identyfikator,
                 kontekst=kon.kontekst("strona: usunięcie wpisu obniżenia z rachunku VAT"),
             )
-            return {"tekst": f"Usunięto wpis obniżenia nr {identyfikator}. Plik JPK_V7M z P_67 trzeba wygenerować ponownie."}
+            return {"tekst": f"Usunięto wpis obniżenia nr {identyfikator}. Plik JPK z P_67 za ten okres trzeba wygenerować ponownie."}
 
         odpowiedz, _stan = operacje.jednorazowo(
             kon.ust, "skrzynka_rachunek_obnizenie_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True

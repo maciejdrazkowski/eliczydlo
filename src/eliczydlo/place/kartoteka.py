@@ -137,6 +137,15 @@ class StopaWypadkowa:
     podstawa: str
 
 
+def ppk_mozliwy(rodzaj: str, zakres: tuple[str, ...]) -> bool:
+    """Czy umowa może mieć PPK: pracownik (umowa o pracę) albo zleceniobiorca podlegający obowiązkowo
+    emerytalnemu i rentowym (ustawa o PPK, art. 2 ust. 1 pkt 18 lit. d). Dzieło, powołanie i student do 26 lat
+    do PPK nie należą, bo nie podlegają tym składkom."""
+    return rodzaj == "umowa_o_prace" or (
+        rodzaj == "umowa_zlecenia" and "emerytalne" in zakres and "rentowe" in zakres
+    )
+
+
 def kod_tytulu_dla(rodzaj: str, *, wynagradzany: bool, oswiadczenie: str | None = None) -> str | None:
     """Kod tytułu, jaki niesie rodzaj umowy. `None` dla nieodpłatnego powołania, dla umowy o dzieło
     i dla zlecenia studenta do 26 lat: taka osoba nie podlega składkom u tego płatnika, więc nie ma tytułu."""
@@ -364,31 +373,49 @@ PRAWO_EMERYTURY_RENTY: tuple[str, ...] = ("0", "1", "2")
 STOPNIE_NIEPELNOSPRAWNOSCI: tuple[str, ...] = ("0", "1", "2", "3", "4")
 
 
-def status_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[str, str]:
-    """`(prawo emerytury lub renty, stopień niepełnosprawności)` z karty osoby."""
+def status_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, miesiac: str) -> tuple[str, str]:
+    """`(prawo emerytury lub renty, stopień niepełnosprawności)` obowiązujące w miesiącu `miesiac` (RRRR-MM):
+    wpis z najpóźniejszą datą od nie późniejszą niż pierwszy dzień miesiąca (migracja 0302)."""
     wiersz = conn.execute(
-        "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony WHERE id = ?",
-        (ubezpieczony_id,),
+        "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony_status_historia "
+        "WHERE ubezpieczony_id = ? AND od_dnia <= ? ORDER BY od_dnia DESC LIMIT 1",
+        (ubezpieczony_id, f"{miesiac}-01"),
     ).fetchone()
     if wiersz is None:
         raise NieprawidloweDaneError("Nie ma takiej osoby w kartotece.", kod="place.osoba")
     return str(wiersz[0]), str(wiersz[1])
 
 
-def kod_tytulu_dla_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, kod: str) -> str:
+def kod_tytulu_dla_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, kod: str, miesiac: str) -> str:
     """Kod tytułu z DRA, RCA, ZUA i ZWUA: pierwsze cztery znaki (podmiot) z kodu umowy, a piąty i szósty
-    to status z karty osoby (prawo do emerytury lub renty, stopień niepełnosprawności). Kod umowy niesie 0 0, więc bez wpisu na karcie nic się nie zmienia.
+    to status osoby obowiązujący w miesiącu, którego dotyczy pozycja (prawo do emerytury lub renty, stopień
+    niepełnosprawności). Kod umowy niesie 0 0, więc bez zmiany statusu nic się nie zmienia.
     Zakres składek z tego się nie wylicza: status tylko opisuje osobę w dokumencie."""
-    prawo, stopien = status_osoby(conn, ubezpieczony_id)
+    prawo, stopien = status_osoby(conn, ubezpieczony_id, miesiac)
     return kod[:4] + prawo + stopien
 
 
 def ustaw_status_osoby(
-    conn: sqlite3.Connection, ubezpieczony_id: int, *, prawo: str, stopien: str
+    conn: sqlite3.Connection, ubezpieczony_id: int, *, prawo: str, stopien: str, od_dnia: date
 ) -> None:
+    """Wpis statusu od `od_dnia` (pierwszego dnia miesiąca). Ponowny wpis na ten dzień zastępuje poprzedni.
+    Karta osoby (`ubezpieczony`) dostaje wpis najpoźniejszy, jak dotychczas."""
+    conn.execute(
+        "INSERT INTO ubezpieczony_status_historia "
+        "(ubezpieczony_id, od_dnia, prawo_emerytury_renty, stopien_niepelnosprawnosci) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT (ubezpieczony_id, od_dnia) DO UPDATE SET "
+        "prawo_emerytury_renty = excluded.prawo_emerytury_renty, "
+        "stopien_niepelnosprawnosci = excluded.stopien_niepelnosprawnosci",
+        (ubezpieczony_id, od_dnia.isoformat(), prawo, stopien),
+    )
+    najnowszy = conn.execute(
+        "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony_status_historia "
+        "WHERE ubezpieczony_id = ? ORDER BY od_dnia DESC LIMIT 1",
+        (ubezpieczony_id,),
+    ).fetchone()
     conn.execute(
         "UPDATE ubezpieczony SET prawo_emerytury_renty = ?, stopien_niepelnosprawnosci = ? WHERE id = ?",
-        (prawo, stopien, ubezpieczony_id),
+        (najnowszy[0], najnowszy[1], ubezpieczony_id),
     )
 
 
@@ -648,23 +675,68 @@ def umowy_w_miesiacu(conn: sqlite3.Connection, okres: str) -> list[UmowaPlacowa]
     return [_z_wiersza(conn, w) for w in wiersze]
 
 
-def czy_platnik_skladek(conn: sqlite3.Connection, okres: str) -> bool:
+def przychod_ppk_po_ustaniu_umowy(
+    obowiazuje_do: date | None, pierwszy: date, *, brutto: Decimal, natura: Decimal, ppk_przychod: Decimal
+) -> bool:
+    """Pozycja niesie tylko przychód PPK z przekazania (brutto 0, bez natury), a umowa skończyła się przed
+    miesiącem należności `pierwszy`. Nie ma wynagrodzenia, więc nie ma składek liczonych za cały miesiąc umowy
+    i pozycja nie czyni płatnikiem ani nie wchodzi do RCA. Ten predykat jest jeden dla zapisu pozycji,
+    `czy_platnik_skladek` i zbioru osób DRA/RCA."""
+    return (
+        brutto == 0
+        and natura == 0
+        and ppk_przychod > 0
+        and obowiazuje_do is not None
+        and obowiazuje_do < pierwszy
+    )
+
+
+def czy_platnik_skladek(conn: sqlite3.Connection, okres: str, *, z_roboczymi: bool = False) -> bool:
     """Czy w tym miesiącu płatnik ma kogoś do zgłoszenia w DRA.
 
-    True, gdy umowa z kodem tytułu nachodzi na miesiąc. Nieodpłatne powołanie
-    (bez kodu) nie liczy się. Właściciel JDG też się nie liczy: jego tytuł
-    żyje w `okres_ubezpieczenia`, nie tutaj.
+    True, gdy umowa z kodem tytułu nachodzi na miesiąc albo zatwierdzona lista z pozycją z kodem
+    tytułu jest wypłacona w tym miesiącu. Składki z takiej listy idą do DRA miesiąca wypłaty, więc
+    DRA za ten miesiąc wymaga osoby także wtedy, gdy jej umowa już się skończyła (wypłata po końcu
+    umowy). Nieodpłatne powołanie (bez kodu) nie liczy się. Właściciel JDG też się nie liczy: jego
+    tytuł żyje w `okres_ubezpieczenia`, nie tutaj.
+
+    Pozycja z samym przychodem PPK po ustaniu umowy (`przychod_ppk_po_ustaniu_umowy`) nie czyni płatnikiem.
+    Listy robocze liczą się tylko z `z_roboczymi=True`: tak liczy termin DRA w Skrzynce i odmowę DRA z powodem,
+    że lista jest robocza. Kwoty, zaległości i stopa idą z zatwierdzonych list, więc reszta wołających zostaje
+    przy domyślnym `False`.
 
     Zawieszenie działalności w całym miesiącu nie wpływa na tę odpowiedź: zdejmuje obowiązek
     właściciela (art. 36a ust. 3 ustawy o systemie ubezpieczeń), a osoby z umową z kodem tytułu
     dalej są zgłaszane przez płatnika."""
     pierwszy, ostatni = granice_miesiaca(okres)
-    wiersz = conn.execute(
+    umowa = conn.execute(
         "SELECT 1 FROM umowa_placowa WHERE kod_tytulu IS NOT NULL "
         "AND obowiazuje_od <= ? AND COALESCE(obowiazuje_do, ?) >= ? LIMIT 1",
         (ostatni.isoformat(), _KONIEC_SWIATA, pierwszy.isoformat()),
     ).fetchone()
-    return wiersz is not None
+    if umowa is not None:
+        return True
+    stany = ("zatwierdzona", "roboczy") if z_roboczymi else ("zatwierdzona",)
+    pozycje = conn.execute(
+        "SELECT p.brutto, p.natura, p.ppk_przychod, l.miesiac_naleznosci, u.obowiazuje_do "
+        "FROM pozycja_listy_plac AS p "
+        "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "LEFT JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+        f"WHERE l.status IN ({', '.join('?' * len(stany))}) AND p.kod_tytulu IS NOT NULL "
+        "AND substr(l.data_wyplaty, 1, 7) = ?",
+        (*stany, okres),
+    ).fetchall()
+    for brutto, natura, ppk, miesiac_naleznosci, obowiazuje_do in pozycje:
+        if przychod_ppk_po_ustaniu_umowy(
+            None if obowiazuje_do is None else date.fromisoformat(obowiazuje_do),
+            granice_miesiaca(miesiac_naleznosci)[0],
+            brutto=Decimal(str(brutto)),
+            natura=Decimal(str(natura)),
+            ppk_przychod=Decimal(str(ppk)),
+        ):
+            continue
+        return True
+    return False
 
 
 def wstaw_umowe(

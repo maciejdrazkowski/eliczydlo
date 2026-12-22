@@ -21,6 +21,7 @@ sam decyduje, gdzie leży kopia oryginału.
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
@@ -132,6 +133,30 @@ def _opis_kandydata(kandydat: Any) -> str:
     return f"faktura {kandydat.typ} {kandydat.numer} (id {kandydat.faktura_id}, {kandydat.pewnosc}, {kandydat.powod})"
 
 
+def _adres_widoku(request: Request) -> str:
+    """Adres ekranu banku z okresem, z którego przyszła wysyłka, dla odsyłacza „Odśwież widok”. Przeglądarka
+    podaje go w `HX-Current-URL`; obcy albo brakujący adres to sam ekran."""
+    adres = urlsplit(request.headers.get("HX-Current-URL", ""))
+    if adres.path != EKRAN.sciezka or not adres.query:
+        return EKRAN.sciezka
+    return f"{EKRAN.sciezka}?{adres.query}"
+
+
+def _odpowiedz_akcji(request: Request, tytul: str, wynik: dict[str, Any], stan: str) -> Response:
+    """Wynik akcji na ekranie banku. Przeładowanie (`HX-Refresh`) gubi tekst odpowiedzi, więc gdy wynik ma
+    `zostaje_na_ekranie` (ostrzeżenie z zapisu, kandydat do przejrzenia, powód pominięcia), zostaje na ekranie
+    z odsyłaczem „Odśwież widok”. Samo potwierdzenie przeładowuje widok."""
+    zostaje = bool(wynik.get("zostaje_na_ekranie"))
+    return odpowiedz_wyniku(
+        request,
+        tytul,
+        wynik,
+        stan,
+        odswiez_widok=not zostaje,
+        odswiez=_adres_widoku(request) if zostaje else "",
+    )
+
+
 def _strona(
     request: Request,
     kon: KontekstEkranu,
@@ -205,6 +230,7 @@ def _strona(
         "ksiegi_handlowe": dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg),
         "token_dopasuj": operacje.nowy_token(),
         "token_domknij": operacje.nowy_token(),
+        "token_zaliczka": operacje.nowy_token(),
         "token_mt940": operacje.nowy_token(),
         "token_csv": operacje.nowy_token(),
         "token_regula": operacje.nowy_token(),
@@ -335,13 +361,16 @@ def dopasuj(request: Request, token_operacji: str = Form("")) -> Response:
                 f"Dopasowano automatycznie: {len(wynik.dopasowane_automatycznie)}. "
                 f"Do ręcznego rozstrzygnięcia: {len(wynik.do_przejrzenia)}."
             )
-            return {"tekst": f"{tekst} {przejrzenie}".strip()}
+            return {
+                "tekst": f"{tekst} {przejrzenie}".strip(),
+                "zostaje_na_ekranie": bool(wynik.do_przejrzenia),
+            }
 
         # Przebieg dopasowania idzie w jednej transakcji: odmowa cofa wszystko, więc ponowienie nie dubluje zapisu.
         wynik, stan = operacje.jednorazowo(
             kon.ust, "bank_dopasuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_wyniku(request, "Dopasowanie wyciągu", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_akcji(request, "Dopasowanie wyciągu", wynik, stan)
 
 
 @router.post("/bank/rozstrzygnij")
@@ -372,7 +401,7 @@ def rozstrzygnij(
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
 
-        def wykonaj() -> dict[str, str]:
+        def wykonaj() -> dict[str, Any]:
             if wybor == "brak":
                 polecenia.oznacz_bez_dopasowania(
                     kon.cfg,
@@ -396,7 +425,10 @@ def rozstrzygnij(
                 data_zlecenia=data_zlecenia.strip() or None,
             )
             tekst = f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."
-            return {"tekst": f"{tekst} {rozstrzygniecie.uwagi}" if rozstrzygniecie.uwagi else tekst}
+            return {
+                "tekst": f"{tekst} {rozstrzygniecie.uwagi}" if rozstrzygniecie.uwagi else tekst,
+                "zostaje_na_ekranie": bool(rozstrzygniecie.uwagi),
+            }
 
         # Odmowa domeny nic nie zapisuje (usługa jest w jednej transakcji), więc token zostaje otwarty:
         # poprawione pole wysyła się tym samym tokenem, bo formularz HTMX nie dostaje nowego.
@@ -407,7 +439,7 @@ def rozstrzygnij(
             wykonaj,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Rozstrzygnięcie pozycji", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_akcji(request, "Rozstrzygnięcie pozycji", wynik, stan)
 
 
 @router.post("/bank/data-zlecenia")
@@ -492,20 +524,20 @@ def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Res
         if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
             raise HTTPException(status_code=404, detail="Domknięcie rozrachunków dotyczy ksiąg handlowych.")
 
-        def wykonaj() -> dict[str, str]:
+        def wykonaj() -> dict[str, Any]:
             wynik = polecenia.domknij_rozrachunki_z_wyciagu(
                 kon.cfg, kon.conn, kontekst=kon.kontekst("strona: domknięcie rozrachunków z wyciągu")
             )
             tekst = f"Domknięto rozrachunków: {len(wynik.domkniete)}."
             for pominieta in wynik.pominiete:
                 tekst += f" Pozycja {pominieta.pozycja_id} pominięta: {pominieta.powod}"
-            return {"tekst": tekst}
+            return {"tekst": tekst, "zostaje_na_ekranie": bool(wynik.pominiete)}
 
         # Pozycje domykane są jedna po drugiej, a domknięta nie wraca do wyboru: ponowienie nie dubluje dekretu.
         wynik, stan = operacje.jednorazowo(
             kon.ust, "bank_domknij_rozrachunki", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_wyniku(request, "Domknięcie rozrachunków", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_akcji(request, "Domknięcie rozrachunków", wynik, stan)
 
 
 @router.post("/bank/zaliczka-z-wyciagu")

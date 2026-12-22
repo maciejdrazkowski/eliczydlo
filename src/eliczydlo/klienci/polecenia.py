@@ -985,14 +985,6 @@ def _data_terminu(napis: str) -> date | None:
         raise BladFormularzaFakturyError("termin", "termin płatności ma postać RRRR-MM-DD.") from blad
 
 
-#: Forma zapłaty zaliczki w księgach spółki i konto, na które wpływa wpłata (plan wzorcowy). Brak formy to
-#: odmowa: program nie zgaduje, czy pieniądze weszły na rachunek, do kasy, czy na rachunek VAT (MPP).
-FORMY_ZAPLATY_ZALICZKI: dict[str, str] = {"rachunek": "130", "kasa": "100"}
-#: Forma MPP nie ma jednego konta: VAT zaliczki idzie na rachunek VAT (131), reszta na bieżący (130), więc
-#: wybiera osobny schemat wpłaty `zaliczka_wplata_mpp`, a nie podstawienie konta.
-FORMA_ZAPLATY_MPP = "mpp"
-
-
 def _sprawdz_zestaw_zaliczkowy(
     rodzaj: str,
     termin: date | None,
@@ -1093,16 +1085,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     konta: dict[str, str] | None = None
     schemat_wplaty = "zaliczka_wplata"
     if rodzaj == "ZAL" and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        if forma is None or (forma not in FORMY_ZAPLATY_ZALICZKI and forma != FORMA_ZAPLATY_MPP):
-            raise FakturyError(
-                "Wpłata zaliczki w księgach spółki wymaga formy zapłaty, na którą wpłynęły pieniądze: "
-                "rachunek (130), kasa (100) albo mpp (VAT na 131, reszta na 130). Program nie zgaduje konta.",
-                kod="faktury.forma_zaplaty_brak",
-            )
-        if forma == FORMA_ZAPLATY_MPP:
-            schemat_wplaty = "zaliczka_wplata_mpp"
-        else:
-            konta = {"srodki_pieniezne": FORMY_ZAPLATY_ZALICZKI[forma]}
+        konta, schemat_wplaty = uslugi_ksiegi_dokumenty.konta_i_schemat_wplaty_zaliczki(forma)
     _sprawdz_zestaw_zaliczkowy(rodzaj, termin, zaliczka, zaliczki_ids)
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
@@ -2309,6 +2292,7 @@ def zadekretuj_fakture_sprzedazy(
     kontekst: Kontekst,
     konto_przychodu: str,
     termin: date,
+    forma_zaplaty: str | None = None,
 ) -> WynikDekretacjiFaktury:
     """Ta sama funkcja usługowa, którą woła `ksiegi dekret sprzedaz`
     w wierszu poleceń (reguła 4) — tor ksiąg handlowych, sklejka faktury
@@ -2321,6 +2305,7 @@ def zadekretuj_fakture_sprzedazy(
         faktura_id=faktura_id,
         termin=termin,
         konta={"przychod": konto_przychodu},
+        forma_zaplaty=(forma_zaplaty or "").strip() or None,
     )
 
 
@@ -2879,6 +2864,8 @@ def zadekretuj_fakture_zakupu(
     podstawa_czesciowego: PodstawaCzesciowego | None = None,
     konto_zaliczek: str | None = None,
     zaliczki: tuple[int, ...] = (),
+    nie_rozlicza_zaliczek: bool = False,
+    w_biezacym_okresie: bool = False,
 ) -> WynikDekretacjiZakupu:
     """Ta sama funkcja usługowa, którą woła `ksiegi dekret zakup` w
     wierszu poleceń (reguła 4) — tor ksiąg handlowych, dekret I zasilenie
@@ -2900,6 +2887,8 @@ def zadekretuj_fakture_zakupu(
         srodek_trwaly=srodek_trwaly,
         konto_zaliczek=konto_zaliczek,
         zaliczki=zaliczki,
+        nie_rozlicza_zaliczek=nie_rozlicza_zaliczek,
+        w_biezacym_okresie=w_biezacym_okresie,
     )
 
 
@@ -2917,6 +2906,8 @@ def zadekretuj_fakture_zakupu_z_formularza(
     srodek_trwaly: bool,
     konto_zaliczek: str | None = None,
     zaliczki: tuple[int, ...] = (),
+    nie_rozlicza_zaliczek: bool = False,
+    w_biezacym_okresie: bool = False,
 ) -> WynikDekretacjiZakupu:
     """Zadekretowanie zlecane z kolejki: te same wybory co `zadekretuj_fakture_zakupu`, a
     prawo do odliczenia i proporcja przychodzą napisami z formularza. Kurs NBP dnia operacji idzie przez
@@ -2941,6 +2932,8 @@ def zadekretuj_fakture_zakupu_z_formularza(
         srodek_trwaly=srodek_trwaly,
         konto_zaliczek=konto_zaliczek,
         zaliczki=zaliczki,
+        nie_rozlicza_zaliczek=nie_rozlicza_zaliczek,
+        w_biezacym_okresie=w_biezacym_okresie,
     )
 
 
@@ -6687,8 +6680,10 @@ def zapisz_status_osoby(
     pesel_tekst: str,
     prawo_emerytury_renty: str,
     stopien_tekst: str,
+    od_dnia_tekst: str,
 ) -> None:
-    """„Status osoby”: prawo do emerytury lub renty i stopień niepełnosprawności z karty osoby."""
+    """„Status osoby”: prawo do emerytury lub renty i stopień niepełnosprawności z karty osoby, od pierwszego dnia
+    miesiąca `od_dnia_tekst`. Ta sama funkcja w CLI, oknie i na stronie."""
     uslugi_place.zapisz_status_osoby(
         cfg,
         conn,
@@ -6696,6 +6691,7 @@ def zapisz_status_osoby(
         pesel_tekst=pesel_tekst,
         prawo_emerytury_renty=prawo_emerytury_renty,
         stopien_tekst=stopien_tekst,
+        od_dnia_tekst=od_dnia_tekst,
     )
 
 
@@ -7575,11 +7571,11 @@ def wystaw_pit11(
     rok: int,
     pesel: str | None = None,
     korekta: bool = False,
-) -> list[uslugi_place.WynikPit11]:
+) -> uslugi_place.WynikWystawieniaPit11:
     """„Wystaw PIT-11”: pliki informacji za rok z zatwierdzonych list (jedna osoba
     po `pesel`, albo wszyscy) w `biezace/<rok>/pit11/`. Partia jest odrzucana w całości,
-    gdy któraś osoba nie ma adresu, urzędu, wydanej już informacji albo wzorem nie
-    przechodzi XSD. `korekta` wystawia korektę jednej osobie (`pesel`) po zmianie danych. Katalog wybiera
+    gdy któraś osoba nie ma adresu, urzędu albo wzorem nie przechodzi XSD. Wystawienie zbiorcze pomija
+    osoby z już wydaną informacją i wymienia je w wyniku. `korekta` wystawia korektę jednej osobie (`pesel`) po zmianie danych. Katalog wybiera
     serwer, bo okno nie zna ścieżek serwera."""
     return uslugi_place.wystaw_pit11(
         cfg,
