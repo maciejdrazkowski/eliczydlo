@@ -421,12 +421,14 @@ def test_odmowa_po_wczesniejszym_pliku_zmienia_mu_nazwe(tmp_path: Path):
     assert any("nieaktualny" in n for n in blad.value.__notes__)
 
 
-def _wpis_kpir(conn: sqlite3.Connection, miesiac: str, przychod: str, koszt: str) -> None:
+def _wpis_kpir(
+    conn: sqlite3.Connection, miesiac: str, przychod: str, koszt: str, *, lp: int = 1
+) -> None:
     conn.execute(
         "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ,"
         " kol11_razem_przychod, kol16_razem_wydatki)"
-        " VALUES (?, 1, ?, ?, 'Wpis testowy', 'faktura_zakupu', ?, ?)",
-        (int(miesiac[:4]), miesiac, f"{miesiac}-10", przychod, koszt),
+        " VALUES (?, ?, ?, ?, 'Wpis testowy', 'faktura_zakupu', ?, ?)",
+        (int(miesiac[:4]), lp, miesiac, f"{miesiac}-10", przychod, koszt),
     )
     conn.commit()
 
@@ -505,6 +507,29 @@ def test_strata_daje_plik_z_dochodem_zero_i_minimum(tmp_path: Path):
     assert _sciezka(cfg, "2026-09").read_bytes() == wynik.xml
     opis = uslugi_zus.opis_wyniku(wynik)
     assert "Dochód miesiąca poprzedzającego: 0.00 zł (przy stracie" in opis
+
+
+def test_zysk_mniejszy_od_wczesniejszej_straty_daje_w_dra_dochod_zero(tmp_path: Path):
+    """Art. 81 ust. 2c pkt 3 i 4 ustawy o świadczeniach: dochód do składki liczy się narastająco.
+    Ręcznie: sierpień 1000 - 3000 = -2000; wrzesień 5000 - 3800 = 1200, narastająco -800, więc DRA za
+    październik ma dochód 0,00, a nie 1200,00. Październik 20 000 - 4200 = 15 800, narastająco 15 000,
+    więc DRA za listopad ma 15 000,00 i składkę 15 000 * 4,9% = 735,00 (z samego miesiąca byłoby 774,20)."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    _wpis_kpir(conn, "2026-08", "1000.00", "3000.00", lp=1)
+    _wpis_kpir(conn, "2026-09", "5000.00", "3800.00", lp=2)
+    _wpis_kpir(conn, "2026-10", "20000.00", "4200.00", lp=3)
+
+    pazdziernik = uslugi_zus.dra_kedu(cfg, conn, "2026-10", dzis=date(2026, 11, 10))
+    listopad = uslugi_zus.dra_kedu(cfg, conn, "2026-11", dzis=date(2026, 12, 10))
+    conn.close()
+
+    xi = "/k:KEDU/k:ZUSDRA/k:XI/k:"
+    assert _pole(pazdziernik.xml, xi + "p6") == "0.00"
+    assert _pole(pazdziernik.xml, xi + "p7") == "4806.00"
+    assert _pole(pazdziernik.xml, xi + "p8") == "432.54"
+    assert _pole(listopad.xml, xi + "p6") == "15000.00"
+    assert _pole(listopad.xml, xi + "p7") == "15000.00"
+    assert _pole(listopad.xml, xi + "p8") == "735.00"
 
 
 def test_strata_w_generatorze_xml_to_zero_w_polu_dochodu():

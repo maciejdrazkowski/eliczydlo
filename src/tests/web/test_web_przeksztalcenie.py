@@ -88,6 +88,52 @@ def test_zla_data_wpisu_to_400(klient, konto, zegar, ustawienia, baza_ksiegowa):
     assert baza_ksiegowa.execute("SELECT count(*) FROM przeksztalcenie").fetchone()[0] == 0
 
 
+FRAZA_KOREKTY = "KORYGUJ WPIS PRZEKSZTAŁCENIA"
+
+
+@pokrywa_mutacje("korekta_przeksztalcenia")
+def test_korekta_wpisu_zmienia_date_i_zostawia_slad(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/remanenty/przeksztalcenie/data",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data": "2027-07-01", "potwierdzenie": FRAZA},
+    )
+    assert odp.status_code == 200, odp.text
+    przed = _liczba_dziennika(baza_ksiegowa, "przeksztalcenie.korekta")
+
+    odp = klient.post(
+        "/remanenty/przeksztalcenie/korekta",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN + "k",
+            "data": "2027-06-15",
+            "potwierdzenie": FRAZA_KOREKTY,
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "poprawiony z 2027-07-01 na 2027-06-15" in odp.text
+    assert baza_ksiegowa.execute("SELECT data_wpisu_krs FROM przeksztalcenie WHERE id = 1").fetchone()[0] == "2027-06-15"
+    assert _liczba_dziennika(baza_ksiegowa, "przeksztalcenie.korekta") == przed + 1
+
+
+def test_korekta_bez_frazy_to_400_i_data_zostaje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/remanenty/przeksztalcenie/data",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data": "2027-07-01", "potwierdzenie": FRAZA},
+    )
+    assert odp.status_code == 200, odp.text
+
+    odp = klient.post(
+        "/remanenty/przeksztalcenie/korekta",
+        data={"csrf": csrf, "token_operacji": TOKEN + "k", "data": "2027-06-15", "potwierdzenie": "tak"},
+    )
+
+    assert odp.status_code == 400
+    assert baza_ksiegowa.execute("SELECT data_wpisu_krs FROM przeksztalcenie WHERE id = 1").fetchone()[0] == "2027-07-01"
+
+
 @pokrywa_mutacje("zapisz_spis_przeksztalcenia")
 def test_spis_bez_wpisu_nie_zapisuje_remanentu(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)

@@ -222,7 +222,9 @@ def _dane_okresu(monkeypatch, okres: str) -> None:
         p_39_nadwyzka_z_poprzedniej=Decimal("0"),
         cel_zlozenia=2,
     )
-    monkeypatch.setattr(jpk_dane, "zbierz", lambda conn, okres, korekty=None, zwrot_termin=None: dane)
+    monkeypatch.setattr(
+        jpk_dane, "zbierz", lambda conn, okres, korekty=None, zwrot_termin=None, cfg=None, z_nadwyzka=True: dane
+    )
 
 
 def test_jpk_v7m_korekta_09_2026_odmowa_10_2026_przechodzi_po_zakonczeniu(jdg, monkeypatch):

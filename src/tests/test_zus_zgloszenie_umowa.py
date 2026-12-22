@@ -82,6 +82,24 @@ def _dane_osoby(cfg, conn, kontekst, pesel: str = PESEL_PRACOWNIK) -> None:
     uslugi_place.zapisz_dane_zgloszenia_osoby(cfg, conn, kontekst=kontekst, pesel_tekst=pesel, **DANE_OSOBY)
 
 
+def test_zapis_bez_pol_zostawia_zapisane_dane_a_jawnie_pusty_lokal_czysci_tylko_lokal(tmp_path, conn, kontekst):
+    # Zapis samego PESEL-u nie zmienia nic w kartotece; pusty `zameldowanie_lokal` czyści tylko ten jeden wpis.
+    cfg = _cfg(tmp_path)
+    _umowa(cfg, conn, kontekst, "2027-01-04")
+    _dane_osoby(cfg, conn, kontekst)
+    przed = uslugi_place.dane_zgloszenia_osoby_stan(conn, pesel_tekst=PESEL_PRACOWNIK)
+    uslugi_place.zapisz_dane_zgloszenia_osoby(cfg, conn, kontekst=kontekst, pesel_tekst=PESEL_PRACOWNIK)
+    assert uslugi_place.dane_zgloszenia_osoby_stan(conn, pesel_tekst=PESEL_PRACOWNIK) == przed
+    uslugi_place.zapisz_dane_zgloszenia_osoby(
+        cfg, conn, kontekst=kontekst, pesel_tekst=PESEL_PRACOWNIK, zameldowanie_lokal=""
+    )
+    po = uslugi_place.dane_zgloszenia_osoby_stan(conn, pesel_tekst=PESEL_PRACOWNIK)
+    assert po["zameldowanie_lokal"] == ""
+    assert {k: v for k, v in po.items() if k != "zameldowanie_lokal"} == {
+        k: v for k, v in przed.items() if k != "zameldowanie_lokal"
+    }
+
+
 def _zgloszenie_z_umowy(cfg, conn, kontekst, obowiazuje_od: str, dzis: date):
     umowa_id = _umowa(cfg, conn, kontekst, obowiazuje_od)
     _dane_osoby(cfg, conn, kontekst)

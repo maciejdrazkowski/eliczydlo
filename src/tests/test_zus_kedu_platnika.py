@@ -668,10 +668,19 @@ def _profil_ryczalt(conn: sqlite3.Connection) -> None:
 
 def _jdg_z_pracownica_i_listopadem(tmp_path, conn, kontekst, przychod_listopad: str) -> Konfiguracja:
     """JDG z pracownicą Anną (6000 zł, zatwierdzona lista) i przychodem KPiR za listopad 2026. Dochód właściciela
-    za listopad to `przychod_listopad` − 11 × 1788,29: składki społeczne z kartoteki odejmuje się narastająco od
-    stycznia (art. 81 ust. 2c), a miesiące bez przychodu dają dochód 0."""
+    za listopad to `przychod_listopad` − 11 × 1788,29: odlicza się składki społeczne ZAPŁACONE w roku (odliczenie
+    kasowe, `odliczenie_zaplacone_do_miesiaca`), więc każdy miesiąc od stycznia ma wpłatę 1788,29 zł. Miesiące bez
+    przychodu dają dochód 0."""
     cfg = _cfg(tmp_path, forma="jdg")
     _wlasciciel_jdg(conn)
+    for miesiac in range(1, 12):
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+            data_wplaty=date(2026, miesiac, 10),
+            okres=f"2026-{miesiac:02d}",
+            kwota=Decimal("1788.29"),
+        )
     _anna_zatwierdzona(cfg, conn, kontekst)
     _wpis_kpir(conn, "2026-11", przychod_listopad, "0.00")
     return cfg
@@ -1399,10 +1408,14 @@ def test_dodanie_zasilku_po_wygenerowaniu_dra_oznacza_plik_nieaktualny(tmp_path,
 
 
 def test_dodanie_zasilku_po_zlozeniu_dra_odmawia_bez_wiersza(tmp_path, conn, kontekst):
-    # DRA za grudzień złożona 15.01.2027 niesie zasiłek za listopad. Nowy zasiłek Anny za listopad nie trafi do niej
-    # po cichu: odmowa z kodem `place.zasilek`, bez wiersza i z plikiem złożonej DRA bez zmian.
+    # DRA za grudzień złożona 15.01.2027 niesie zasiłek Jana za listopad i pozycję Anny z listy listopada (wypłata
+    # 10.12.2026). Nowy zasiłek Anny za listopad nie trafi do niej po cichu: odmowa z kodem `place.zasilek`, bez wiersza
+    # i z plikiem złożonej DRA bez zmian. Anna musi być na liście albo cała na zasiłku, inaczej DRA się nie złoży
+    # (`_sprawdz_umowy_bez_pozycji`); lista z wypłatą w grudniu daje DRA za grudzień zatwierdzoną listę.
     cfg = _cfg(tmp_path)
     _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    anna = _osoba(cfg, conn, kontekst, 2, imie="Anna", nazwisko="Zasilkowa", obowiazuje_od_tekst="2026-01-01")
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(anna, "5000.00")])
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     polecenia.odnotuj_zlozenie_dra_rca_kedu(
         cfg,
@@ -1413,9 +1426,7 @@ def test_dodanie_zasilku_po_zlozeniu_dra_odmawia_bez_wiersza(tmp_path, conn, kon
         identyfikator=None,
         oczekiwany_sha256=wynik.sha256,
     )
-    anna = _osoba(cfg, conn, kontekst, 2, imie="Anna", nazwisko="Zasilkowa", obowiazuje_od_tekst="2026-01-01")
-
-    with pytest.raises(NieprawidloweDaneError) as blad:
+    with pytest.raises(NieprawidloweDaneError, match="jest już złożona") as blad:
         uslugi_place.dodaj_nieobecnosc_zus_rsa(
             cfg, conn, kontekst=kontekst, **_zasilek(anna, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30")
         )

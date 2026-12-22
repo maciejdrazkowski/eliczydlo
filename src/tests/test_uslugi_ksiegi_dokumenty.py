@@ -319,9 +319,9 @@ def _wstaw_fakture_zakupu(
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
-            hash_sha256_ksef
+            hash_sha256_ksef, status_walidacji_xsd
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
-                  ?, ?, ?, ?, 'zakup.xml', ?)
+                  ?, ?, ?, ?, 'zakup.xml', ?, 'ok')
         """,
         (
             nr_ksef,
@@ -2913,10 +2913,10 @@ def test_zaliczka_z_czesciowym_odliczeniem_zgadza_222_z_rejestrem(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
     """C195#11: prawo częściowe, proporcja 0,5. Zaliczka 1000,00 + VAT 230,00: nieodliczone 115,00, odliczone 115,00.
-    Końcowa 1500,00 + 345,00: różnica VAT 115,00, z niej odliczone 58,00 (0,5 x 115 = 57,50, zaokrąglone w górę),
-    nieodliczone 57,00. Rejestr: K_43 115,00 + 58,00 = 173,00 i tyle samo na 222 netto. Dekret zaliczki:
-    Wn 240 1115,00, Wn 222 115,00. Dekret końcowej: Wn 402 1672,00 (1500 + 172), Wn 222 173,00.
-    Bez poprawki zaliczka jest odmawiana, więc test jest czerwony."""
+    Końcowa 1500,00 + 345,00: różnica VAT 115,00, z niej odliczone 57,50 (0,5 x 115 = 57,50), nieodliczone 57,50.
+    Art. 90 ust. 4 ustawy o VAT zaokrągla w górę proporcję (procent), a nie kwotę odliczenia, więc kwota idzie do grosza.
+    Rejestr: K_43 115,00 + 57,50 = 172,50 i tyle samo na 222 netto. Dekret zaliczki: Wn 240 1115,00, Wn 222 115,00.
+    Dekret końcowej: Wn 402 1672,50 (1500 + 172,50 nieodliczonego VAT), Wn 222 172,50."""
     cfg, conn = spolka
     zal_id, wynik_zal, fv_id, wynik_fv = _rozlicz_zaliczke_pelna(
         cfg, conn, odliczenie="czesciowe", proporcja=Decimal("0.5")
@@ -2927,15 +2927,15 @@ def test_zaliczka_z_czesciowym_odliczeniem_zgadza_222_z_rejestrem(
         (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 123000,
     }
     assert _sumy_dekretu(conn, wynik_fv.dekret_id) == {
-        ("402", "Wn"): 167200,
-        ("222", "Wn"): 17300,
+        ("402", "Wn"): 167250,
+        ("222", "Wn"): 17250,
         (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 184500,
     }
     k43 = [
         conn.execute("SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (i,)).fetchone()[0]
         for i in (zal_id, fv_id)
     ]
-    assert [Decimal(str(x)) for x in k43] == [Decimal("115.00"), Decimal("58.00")]
+    assert [Decimal(str(x)) for x in k43] == [Decimal("115.00"), Decimal("57.50")]
     # Saldo 222 po wszystkich trzech dekretach, czyli Wn minus Ma: musi zgadzać się z rejestrem.
     saldo_222 = conn.execute(
         "SELECT SUM(CASE strona WHEN 'Wn' THEN kwota_grosze ELSE -kwota_grosze END) FROM zapis WHERE konto_numer = '222'"

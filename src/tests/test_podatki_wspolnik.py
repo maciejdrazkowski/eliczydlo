@@ -208,7 +208,7 @@ def test_zwua_po_wykresleniu_z_terminem_7_lipca(tmp_path, conn, kontekst):
     assert wynik.rodzaj == "ZWUA" and wynik.kod_tytulu == "054300"
     assert wynik.data == date(2027, 7, 1)
     assert wynik.termin == date(2027, 7, 7)
-    assert wynik.sciezka.name == "ZWUA-wspolnik-2027-07-01.xml"
+    assert wynik.sciezka.name == "ZWUA-wspolnik-2027-07-01-054300.xml"
     _zxsd_ok(cfg, wynik.sciezka)
 
 

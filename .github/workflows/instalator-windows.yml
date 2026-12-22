@@ -108,6 +108,9 @@ jobs:
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$wersja") {
             throw "Tag $env:GITHUB_REF_NAME nie odpowiada wersji z pyproject.toml (v$wersja)"
           }
+          # Wersja stoi w dwóch miejscach (pyproject i `__version__`); program pokazuje tę drugą, więc rozjazd to odmowa wydania.
+          $stala = python -c "import re, pathlib; print(re.search(r'^__version__ = \x22([^\x22]+)\x22', pathlib.Path('eliczydlo/__init__.py').read_text(encoding='utf-8'), re.M).group(1))"
+          if ($stala -ne $wersja) { throw "__version__ w eliczydlo/__init__.py ($stala) nie zgadza się z pyproject.toml ($wersja); popraw oba miejsca" }
           "WERSJA=$wersja" >> $env:GITHUB_ENV
           "plik=$env:APP_NAZWA_PLIKU-$wersja-instalator.exe" >> $env:GITHUB_OUTPUT
           Write-Host "Wersja programu: $wersja"

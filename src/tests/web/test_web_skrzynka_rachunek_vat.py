@@ -198,9 +198,33 @@ def test_usuniecie_wpisu_obnizenia_pozwala_wpisac_poprawny_w_tym_samym_okresie(k
 
 @pokrywa_mutacje("usun_obnizenie_zobowiazania_vat")
 def test_usuniecie_obnizenia_zlym_id_to_400(klient, csrf_sesji, ustawienia: Any) -> None:
+    """Identyfikator spoza cyfr odmawia 400 przed usługą, więc wpis obniżenia i liczba wpisów dziennika zostają.
+    Wpis zakłada się tą samą trasą co w teście wyżej, a token pobiera z formularza z prawdziwym wpisem."""
+    zapis = klient.post(
+        _AKCJA_OBNIZENIE,
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": _token(klient, _AKCJA_OBNIZENIE),
+            "okres_vat": "2027-01",
+            "zobowiazanie": "10000",
+            "w_calosci_z_rachunku_vat": "tak",
+            "data_zaplaty": "2027-02-15",
+            "stopa_procent": "5,75",
+            "zrodlo_stopy": "komunikat NBP z dnia wpisu, test",
+        },
+        follow_redirects=False,
+    )
+    assert zapis.status_code == 303
+    token = token_formularza(klient.get("/skrzynka").text, _AKCJA_USUN_OBNIZENIE)
+    przed_obnizenia = wiersze(ustawienia, "SELECT * FROM obnizenie_zobowiazania_vat")
+    przed_dziennik = wiersze(ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen")
+    assert len(przed_obnizenia) == 1
+
     odp = klient.post(
         _AKCJA_USUN_OBNIZENIE,
-        data={"csrf": csrf_sesji, "token_operacji": "nieistotny", "obnizenie_id": "x"},
+        data={"csrf": csrf_sesji, "token_operacji": token, "obnizenie_id": "x"},
         follow_redirects=False,
     )
     assert odp.status_code == 400
+    assert wiersze(ustawienia, "SELECT * FROM obnizenie_zobowiazania_vat") == przed_obnizenia
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen") == przed_dziennik

@@ -174,7 +174,7 @@ def test_zwua_po_zamknieciu_przez_cli(repo, monkeypatch, capsys):
     capsys.readouterr()
 
     assert _uruchom(repo, "zus", "zgloszenie-wspolnika", "--rodzaj", "ZWUA", "--przyczyna", "100") == 0
-    assert (repo / "dane" / "eksport" / "ZWUA-wspolnik-2027-07-01.xml").is_file()
+    assert (repo / "dane" / "eksport" / "ZWUA-wspolnik-2027-07-01-054300.xml").is_file()
     assert "termin zgłoszenia: 2027-07-07" in capsys.readouterr().out
 
 

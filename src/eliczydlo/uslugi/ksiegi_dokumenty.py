@@ -115,6 +115,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi.faktury import FakturaNiezaksiegowana
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.uslugi.zakup_kwarantanna import wymagaj_xsd_zakupu
 
 __all__ = [
     "DomkniecieRozrachunku",
@@ -267,6 +268,16 @@ def wymagaj_terminu_platnosci(termin: date | None) -> date:
         "CO ZROBIĆ: powtórz polecenie z `--termin RRRR-MM-DD` "
         "(w oknie: wypełnij pole `Termin płatności`).", kod="konfiguracja.brak_terminu_platnosci"
     )
+
+
+def wymagaj_terminu_roz(seria: str, termin: date | None) -> None:
+    """Faktura ROZ w spółce otwiera rozrachunek z odbiorcą, więc bez terminu odmawia. Woła to wystawienie
+    i sprawdzenie przed kolejką (`klienci.polecenia.sprawdz_zaliczke_z_formularza`), więc zdanie jest jedno."""
+    if seria == "ROZ" and termin is None:
+        raise KsiegiError(
+            "Faktura ROZ otwiera rozrachunek z odbiorcą, a terminu płatności nie podano.",
+            kod="ksiegi.termin_niewskazany",
+        )
 
 
 def _wymagaj_termin_nie_przed_sprzedaza(termin: date | None, data_sprzedazy: date) -> None:
@@ -581,6 +592,8 @@ class WynikDokonczeniaDekretacji:
     dekret_id: int | None
     rejestr_vat_id: int | None
     wizualizacja: uslugi_faktury.OdswiezenieWizualizacji = uslugi_faktury.OdswiezenieWizualizacji()
+    #: Zdanie, gdy eksport po zatwierdzonym dekrecie nie przeszedł (`uslugi.faktury.nie_dokonczono_po_wysylce`).
+    nie_dokonczono: str | None = None
 
 
 def dokoncz_dekretacje(
@@ -684,14 +697,33 @@ def dokoncz_dekretacje(
                 encja_id=faktura.faktura_id,
             )
 
-        eksportuj_po_zmianie(cfg, conn, faktura.rok)
-        wizualizacja = uslugi_faktury.odswiez_pdf_po_zatwierdzeniu(cfg, conn, faktura_id)
+        # Zapis dekretu jest zatwierdzony: błąd eksportu wraca jako `nie_dokonczono` i idzie do dziennika,
+        # żeby kolejne `dokoncz-ksiegowanie` miało co domknąć (jak w `uslugi.faktury`).
+        nie_dokonczono: str | None = None
+        try:
+            eksportuj_po_zmianie(cfg, conn, faktura.rok)
+        except Exception as blad_eksportu:
+            numer, nr_ksef = conn.execute(
+                "SELECT numer, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+            ).fetchone()
+            nie_dokonczono = uslugi_faktury.nie_dokonczono_po_wysylce(
+                conn,
+                faktura_id=faktura_id,
+                numer=str(numer),
+                nr_ksef=nr_ksef,
+                slad="faktura_dokonczenie_dekretacji",
+                blad=blad_eksportu,
+            )
+        wizualizacja = uslugi_faktury.odswiez_pdf_po_zatwierdzeniu(
+            cfg, conn, faktura_id, slad="faktura_dokonczenie_dekretacji"
+        )
 
     return WynikDokonczeniaDekretacji(
         faktura=faktura,
         dekret_id=dekret_id,
         rejestr_vat_id=rejestr_vat_id,
         wizualizacja=wizualizacja,
+        nie_dokonczono=nie_dokonczono,
     )
 
 
@@ -1230,6 +1262,9 @@ def zadekretuj_fakture_zakupu(
             "--potwierdzam-srodowisko`) — dokument ze środowiska "
             "testowego nie stanie się prawdziwy przez zadekretowanie.", kod="faktury.faktura_testowa"
         )
+    # Faktura z KSeF bez `ok` z walidacji XSD FA(3) jest w kwarantannie: dekret i rejestr VAT nie
+    # mogą powstać z dokumentu o błędnej strukturze (ta sama odmowa co w KPiR, wpisie pojazdu i przyjęciu środka).
+    wymagaj_xsd_zakupu(conn, faktura_id)
     # Pominięta faktura nie wchodzi do ksiąg. Odmowa jak w KPiR, żeby decyzja o pominięciu nie dała się
     # obejść tym torem.
     if conn.execute(
@@ -1666,9 +1701,9 @@ def _sprawdz_nowy_okres_zastepczej(conn: sqlite3.Connection, odrzucona_id: int, 
         return
     ksiegi_model.wymagaj_okres_otwarty(conn, data_sprzedazy)
     miesiac = f"{data_sprzedazy:%Y-%m}"
-    if rv_model.jpk_zlozony_od(conn, miesiac):
+    if rv_model.okres_zamkniety_jpk(conn, miesiac):
         raise KsiegiError(
-            f"Złożony JPK obejmuje {miesiac}, a zastępcza z datą sprzedaży w tym okresie zmieniłaby złożony plik. "
+            f"JPK za {miesiac} jest złożony albo wysłany bez znanego wyniku, a zastępcza z datą sprzedaży w tym okresie zmieniłaby ten plik. "
             "Program nie koryguje złożonego JPK.",
             kod="ksiegi.zastepcza_po_wyslanym_jpk",
         )
@@ -1716,12 +1751,18 @@ def _sprawdz_zdjecie_ujecia_jednej(conn: sqlite3.Connection, odrzucona_id: int) 
                 "CO ZROBIĆ: uzgodnij z biurem sposób ujęcia, zanim wystawisz zastępczą.",
                 kod="ksiegi.zastepcza_w_zamknietym_okresie",
             ) from zamkniety
-    wyslany = rv_model.jpk_wyslany_za_okres(conn, odrzucona_id)
-    if wyslany is not None:
-        okres, status = wyslany
+    _sprawdz_jpk_wiersza_odrzuconej(conn, odrzucona_id)
+
+
+def _sprawdz_jpk_wiersza_odrzuconej(conn: sqlite3.Connection, odrzucona_id: int) -> None:
+    """Wiersz rejestru VAT odrzuconej nie zejdzie, gdy JPK za jego okres (albo za późniejszy, który go niesie)
+    jest złożony albo wysłany bez wyniku. Ta sama reguła co w `uslugi.faktury` (JDG)."""
+    okres = rv_model.okres_wiersza_zamkniety_jpk(conn, odrzucona_id)
+    if okres is not None:
         raise KsiegiError(
-            f"JPK_V7M za {okres} jest już wysłany (status {status!r}), a zdjęcie ujęcia odrzuconej "
-            "faktury zmieniłoby ten okres. Program nie koryguje wysłanego JPK_V7M.",
+            f"JPK obejmujący {okres} (albo późniejszy okres, który go niesie) jest złożony albo wysłany bez "
+            "znanego wyniku, a zdjęcie ujęcia odrzuconej faktury zmieniłoby ten okres. Program nie koryguje "
+            "złożonego JPK.",
             kod="ksiegi.zastepcza_po_wyslanym_jpk",
         )
 
@@ -1747,6 +1788,7 @@ def _zdejmij_ujecie_jednej(
     i usunięcie jej wiersza rejestru VAT. Wołane w tej samej transakcji co dekret zastępczej,
     po odmowie `_sprawdz_zdjecie_ujecia_odrzuconej`. Odrzucona online nie ma dekretu ani wiersza:
     wtedy nic się nie dzieje."""
+    _sprawdz_jpk_wiersza_odrzuconej(conn, odrzucona_id)
     dokument_id = _dowod_faktury(conn, encja_typ="faktura_sprzedazy", encja_id=odrzucona_id)
     glowny = ksiegi_dekretacja.dekret_dokumentu(conn, dokument_id)
     if glowny is not None:
@@ -1825,11 +1867,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     wymagaj_ksiegi_handlowe(cfg)
     sprawdz_walute_ksiegowa(zbuduj_dane("PROBA").waluta)
     # Termin rozrachunku ROZ jest wymagany PRZED numerem i wysyłką (reguła 8).
-    if seria == "ROZ" and termin is None:
-        raise KsiegiError(
-            "Faktura ROZ otwiera rozrachunek z odbiorcą, a terminu płatności nie podano.",
-            kod="ksiegi.termin_niewskazany",
-        )
+    wymagaj_terminu_roz(seria, termin)
     # Szata graficzna PDF czytana PRZED wysyłką do KSeF: zły wpis [faktura]
     # w config.toml ma odmówić, zanim faktura trafi do rejestru krajowego,
     # a nie zostawić jej tam bez wizualizacji.

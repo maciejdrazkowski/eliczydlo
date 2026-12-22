@@ -119,8 +119,12 @@ def _kwota_skladki(podstawa: Decimal, stawka: Decimal) -> Decimal:
 @dataclass(frozen=True)
 class SkladkiSpoleczne:
     """Składki z działalności za JEDEN miesiąc, z kodem tytułu, z którego
-    wyszły. `podstawa` to podstawa emerytalna/rentowa/wypadkowa (art. 20
-    ust. 1 u.s.u.s. wspólna podstawa; 0,00 przy tytułach bez składek),
+    wyszły. `podstawa` to wspólna podstawa wymiaru (art. 20 ust. 1 u.s.u.s.;
+    0,00 przy tytułach bez składek) od której liczą się wypadkowa i FP/FS.
+    `podstawa_er` to podstawa emerytalna i rentowa po limicie rocznej podstawy
+    (art. 19 ust. 1 i 3 u.s.u.s.): równa `podstawa`, dopóki limit nie jest
+    przekroczony, a potem tylko część mieszcząca się w limicie. Składki
+    emerytalne i rentowe liczą się od `podstawa_er`, a wypadkowa od `podstawa`.
     `podstawa_chorobowej` — po ucięciu do 250% prognozowanego
     przeciętnego wynagrodzenia, gdy chorobowa jest opłacana
     (art. 20 ust. 3 u.s.u.s.). `fp_fs` to składka na Fundusz Pracy i
@@ -131,6 +135,7 @@ class SkladkiSpoleczne:
     #: Postać kanoniczna okresu (sześć cyfr), np. '057000'.
     kod_tytulu: str
     podstawa: Decimal
+    podstawa_er: Decimal
     podstawa_chorobowej: Decimal
     emerytalne: Decimal
     rentowe: Decimal
@@ -181,6 +186,7 @@ def _zlote_bez_skladki(kod_tytulu: str) -> SkladkiSpoleczne:
     return SkladkiSpoleczne(
         kod_tytulu=kod_tytulu,
         podstawa=Decimal("0.00"),
+        podstawa_er=Decimal("0.00"),
         podstawa_chorobowej=Decimal("0.00"),
         emerytalne=Decimal("0.00"),
         rentowe=Decimal("0.00"),
@@ -736,6 +742,7 @@ def _kwoty_od_zadeklarowanej(
     return SkladkiSpoleczne(
         kod_tytulu=kod_tytulu,
         podstawa=podstawa,
+        podstawa_er=podstawa,
         podstawa_chorobowej=podstawa_chorobowej,
         emerytalne=_kwota_skladki(podstawa, stawka_emerytalna),
         rentowe=_kwota_skladki(podstawa, stawka_rentowa),
@@ -938,6 +945,13 @@ def miesiac_zawieszony_caly(conn: sqlite3.Connection, miesiac: str) -> bool:
     return podatki_profil.zawieszony_caly_okres(conn, date(rok, mies, 1), ostatni)
 
 
+def po_zakonczeniu(miesiac: str, data_zakonczenia: date | None) -> bool:
+    """Czy `miesiac` ('RRRR-MM') przypada PO miesiącu zakończenia działalności z configu. Za taki miesiąc
+    tytuł do ubezpieczenia ustał, więc nie ma składek ani kartoteki do czytania. Sam miesiąc zakończenia
+    jest jeszcze w działalności i wymaga kartoteki. Brak daty oznacza działalność trwającą."""
+    return data_zakonczenia is not None and miesiac > data_zakonczenia.strftime("%Y-%m")
+
+
 def miesiace_podlegania_w_roku(conn: sqlite3.Connection, rok: int, data_zakonczenia: date | None = None) -> int:
     """Miesiące kalendarzowe `rok`, w których JEDYNY aktywny właściciel podlega
     ubezpieczeniu wg kartoteki okresów. Miesiąc liczy się, gdy okres nachodzi
@@ -1021,13 +1035,15 @@ class OdliczenieMiesiaca:
     wakacje: bool = False
 
 
-def odliczenie_miesiaca(conn: sqlite3.Connection, miesiac: str) -> OdliczenieMiesiaca:
+def odliczenie_miesiaca(
+    conn: sqlite3.Connection, miesiac: str, *, data_zakonczenia: date | None = None
+) -> OdliczenieMiesiaca:
     """Odliczenie składek społecznych za `miesiac` dla zaliczki PIT i karty
     składki zdrowotnej. Jedyne miejsce, które zamienia odmowę za pierwszy
     niepełny miesiąc na kwotę wpisaną ręcznie. DRA czyta
     `tryb_skladek_w_miesiacu` wprost i za taki miesiąc odmawia jak dotąd."""
     try:
-        tryb = tryb_skladek_w_miesiacu(conn, miesiac)
+        tryb = tryb_skladek_w_miesiacu(conn, miesiac, data_zakonczenia=data_zakonczenia)
     except OdmowaPierwszegoMiesiaca as odmowa:
         kwota = podatki_ubezpieczenie.skladka_reczna(
             conn, ubezpieczony_id=_id_wlasciciela(conn), miesiac=miesiac
@@ -1049,7 +1065,11 @@ KOD_SKLADKA_NIEOPLACONA = "podatki.skladka_nieoplacona"
 
 
 def sprawdz_zaplacone_za_miesiace(
-    conn: sqlite3.Connection, *, rok: int, miesiace: Iterable[str]
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiace: Iterable[str],
+    data_zakonczenia: date | None = None,
 ) -> None:
     """Odmowa, gdy składka społeczna należna za któryś z `miesiace` roku `rok` nie jest
     zapłacona w całości. Wspólna kontrola zeznań z odliczeniem kasowym: PIT-36L
@@ -1066,7 +1086,7 @@ def sprawdz_zaplacone_za_miesiace(
     rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
     zaplacone_za_okres = wplaty.sumy_po_okresach(conn, rodzaj=rodzaj, rok=rok)
     for miesiac in miesiace:
-        naleznosc = odliczenie_miesiaca(conn, miesiac).odliczenie_pit
+        naleznosc = odliczenie_miesiaca(conn, miesiac, data_zakonczenia=data_zakonczenia).odliczenie_pit
         zaplacone = zaplacone_za_okres.get(miesiac, Decimal("0"))
         if naleznosc > 0 and zaplacone < naleznosc:
             raise PodatkiError(
@@ -1081,7 +1101,11 @@ def sprawdz_zaplacone_za_miesiace(
 
 
 def _odliczenie_za_okresy(
-    conn: sqlite3.Connection, *, rok: int, zaplacone_za_okres: dict[str, Decimal]
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    zaplacone_za_okres: dict[str, Decimal],
+    data_zakonczenia: date | None = None,
 ) -> Decimal:
     """Odliczenie kasowe za okresy: za każdy okres najwyżej należna składka pomniejszona o to, co za ten okres
     odliczono w latach wcześniejszych (wpłaty z dniem przed 1 stycznia `rok`). Ponowna wpłata za ten sam okres,
@@ -1090,14 +1114,18 @@ def _odliczenie_za_okresy(
     przed_rokiem = wplaty.sumy_za_okresy_wplaconych_przed_rokiem(conn, rodzaj=rodzaj, rok=rok)
     odliczenie = Decimal("0")
     for okres, zaplacone in zaplacone_za_okres.items():
-        naleznosc = odliczenie_miesiaca(conn, okres).odliczenie_pit
+        naleznosc = odliczenie_miesiaca(conn, okres, data_zakonczenia=data_zakonczenia).odliczenie_pit
         pozostalo = max(Decimal("0"), naleznosc - przed_rokiem.get(okres, Decimal("0")))
         odliczenie += min(zaplacone, pozostalo)
     return odliczenie
 
 
 def odliczenie_zaplacone_w_roku(
-    conn: sqlite3.Connection, *, rok: int, miesiac_startowy: str
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac_startowy: str,
+    data_zakonczenia: date | None = None,
 ) -> Decimal:
     """Składki społeczne właściciela odliczane od dochodu roku `rok` (art. 26 ust. 1
     pkt 2 lit. a i art. 30c ust. 2 pkt 1 ustawy o PIT).
@@ -1108,7 +1136,9 @@ def odliczenie_zaplacone_w_roku(
     Nadpłata za okres nie zwiększa odliczenia, ani wpłata za okres, który odliczyły lata wcześniejsze.
 
     Odmawia, gdy składka należna za miesiąc roku `rok` (od `miesiac_startowy`) nie
-    jest zapłacona w całości (`sprawdz_zaplacone_za_miesiace`).
+    jest zapłacona w całości (`sprawdz_zaplacone_za_miesiace`). Miesiące po `data_zakonczenia`
+    nie mają składki należnej ani kartoteki, więc nie odmawiają. Wpłata za miesiąc do zakończenia,
+    dokonana już po zakończeniu w tym samym roku, nadal wchodzi do odliczenia (liczy się dzień wpłaty).
     """
     rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
     sprawdz_zaplacone_za_miesiace(
@@ -1119,13 +1149,18 @@ def odliczenie_zaplacone_w_roku(
             for miesiac in (f"{rok:04d}-{m:02d}" for m in range(1, 13))
             if miesiac >= miesiac_startowy
         ],
+        data_zakonczenia=data_zakonczenia,
     )
 
     wplacone_w_roku = wplaty.sumy_za_okresy_wplaconych_w_roku(conn, rodzaj=rodzaj, rok=rok)
-    return _odliczenie_za_okresy(conn, rok=rok, zaplacone_za_okres=wplacone_w_roku)
+    return _odliczenie_za_okresy(
+        conn, rok=rok, zaplacone_za_okres=wplacone_w_roku, data_zakonczenia=data_zakonczenia
+    )
 
 
-def odliczenie_zaplacone_do_miesiaca(conn: sqlite3.Connection, *, rok: int, do_miesiaca: str) -> Decimal:
+def odliczenie_zaplacone_do_miesiaca(
+    conn: sqlite3.Connection, *, rok: int, do_miesiaca: str, data_zakonczenia: date | None = None
+) -> Decimal:
     """Składki społeczne odliczone kasowo do końca `do_miesiaca`: ta sama reguła co
     `odliczenie_zaplacone_w_roku` (najwyżej należna składka za każdy okres), ale tylko wpłaty z dniem
     wpłaty nie późniejszym niż ostatni dzień `do_miesiaca`. Zaliczka miesiąca odlicza przyrost tej kwoty,
@@ -1137,7 +1172,9 @@ def odliczenie_zaplacone_do_miesiaca(conn: sqlite3.Connection, *, rok: int, do_m
     zaplacone_za_okres = wplaty.sumy_za_okresy_zaplaconych_do_miesiaca(
         conn, rodzaj=rodzaj, rok=rok, do_miesiaca=do_miesiaca
     )
-    return _odliczenie_za_okresy(conn, rok=rok, zaplacone_za_okres=zaplacone_za_okres)
+    return _odliczenie_za_okresy(
+        conn, rok=rok, zaplacone_za_okres=zaplacone_za_okres, data_zakonczenia=data_zakonczenia
+    )
 
 
 def zapisz_skladke_reczna(
@@ -1224,7 +1261,8 @@ def _przytnij_er_do_limitu(
     wynik: SkladkiSpoleczne, podstawa_er: Decimal, poczatek: date
 ) -> SkladkiSpoleczne:
     """Emerytalne i rentowe od podstawy przyciętej do kwoty, która zostaje w roku (art. 19 ust. 3 u.s.u.s.).
-    Wypadkowa i chorobowa zostają przy pełnej podstawie. Część z budżetu nie może być większa niż należna."""
+    `podstawa_er` to przycięta podstawa E/R i trafia do wyniku. `podstawa` i chorobowa zostają pełne, bo
+    wypadkowa i chorobowa nie podlegają limitowi. Część z budżetu nie może być większa niż należna."""
     emerytalne = _kwota_skladki(
         podstawa_er, rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_EMERYTALNA, poczatek)
     )
@@ -1233,6 +1271,7 @@ def _przytnij_er_do_limitu(
     )
     return replace(
         wynik,
+        podstawa_er=podstawa_er,
         emerytalne=emerytalne,
         rentowe=rentowe,
         budzet_emerytalne=min(wynik.budzet_emerytalne, emerytalne),
@@ -1240,13 +1279,15 @@ def _przytnij_er_do_limitu(
     )
 
 
-def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSpoleczne:
+def tryb_skladek_w_miesiacu(
+    conn: sqlite3.Connection, miesiac: str, *, data_zakonczenia: date | None = None
+) -> SkladkiSpoleczne:
     """Składki społeczne z działalności za `miesiac` z limitem rocznej podstawy emerytalnej i rentowej
     (art. 19 ust. 1, 3 i 5 u.s.u.s.). Limit to kwota ograniczenia z rejestru reguł na rok. Podstawy za
     wcześniejsze miesiące roku (działalność i etat) są wliczane, a emerytalne i rentowe tego miesiąca
     liczą się tylko od tego, co zostało do limitu; po jego wyczerpaniu wynoszą zero. Reszta jak w
     `_skladki_miesiaca_bez_limitu`."""
-    wynik = _skladki_miesiaca_bez_limitu(conn, miesiac)
+    wynik = _skladki_miesiaca_bez_limitu(conn, miesiac, data_zakonczenia=data_zakonczenia)
     if wynik.podstawa == Decimal("0.00"):
         return wynik
     rok, mies = int(miesiac[:4]), int(miesiac[5:7])
@@ -1254,31 +1295,40 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
     etat = podatki_ubezpieczenie.podstawa_etatu_miesiaca(
         conn, ubezpieczony_id=wlasciciel, miesiac=miesiac
     ) or Decimal("0.00")
-    # Miesiąc, którego program nie policzył, wchodzi do sumy górną granicą. Przycinanie idzie tylko na
-    # podstawie dokładnej: gdy górna granica już przekracza limit, a dokładnej nie ma, program odmawia.
-    wykorzystane = etat
+    # Miesiąc, którego program nie policzył, wchodzi do sumy górną granicą (`gorna`), a jego podstawa jest
+    # nieznana. Pewne miesiące dają sumę dolną (`pewne`): gdy same wyczerpują limit, zero jest pewne bez względu
+    # na nieznane. Odmowa dotyczy tylko wyniku, który zależy od nieznanego miesiąca.
+    pewne = etat
+    gorna = etat
     nieznane: list[str] = []
     for numer in range(1, mies):
         miesiac_wczesniej = f"{rok:04d}-{numer:02d}"
         baza, pewna = _baza_er_za_miesiac(conn, wlasciciel, miesiac_wczesniej)
-        wykorzystane += baza
-        if not pewna:
+        gorna += baza
+        if pewna:
+            pewne += baza
+        else:
             nieznane.append(miesiac_wczesniej)
     limit = rejestr_regul.wartosc(rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ, date(rok, 1, 1))
-    if wynik.podstawa <= max(Decimal("0.00"), limit - wykorzystane):
+    if pewne >= limit:
+        return _przytnij_er_do_limitu(wynik, Decimal("0.00"), date(rok, mies, 1))
+    if wynik.podstawa <= max(Decimal("0.00"), limit - gorna):
         return wynik
     if nieznane:
         raise PodatkiError(
-            f"Za {', '.join(nieznane)} program nie policzy składek, więc nie zna podstawy emerytalnej i rentowej, "
-            f"a od niej zależy, ile z rocznego limitu {rejestr_regul.liczba_tekst(rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ, date(rok, 1, 1))} zł "
-            f"zostało na {miesiac}. Najpierw rozstrzygnij ten miesiąc (komunikat przy jego liczeniu), "
-            "potem policz bieżący.", kod="podatki.zakres_skladek_nieobslugiwany"
+            f"Program nie zna podstawy emerytalnej i rentowej za {', '.join(nieznane)}, bo tych miesięcy nie liczy. "
+            f"Od niej zależy, ile z rocznego limitu {rejestr_regul.liczba_tekst(rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ, date(rok, 1, 1))} zł "
+            f"zostało na {miesiac}, a program tego nie zgaduje. Kwota składek wpisana ręcznie za te miesiące "
+            f"nie daje podstawy, więc składek za {miesiac} program nie policzy.",
+            kod="podatki.zakres_skladek_nieobslugiwany",
         )
-    pozostalo = max(Decimal("0.00"), limit - wykorzystane)
+    pozostalo = max(Decimal("0.00"), limit - pewne)
     return _przytnij_er_do_limitu(wynik, pozostalo, date(rok, mies, 1))
 
 
-def _skladki_miesiaca_bez_limitu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSpoleczne:
+def _skladki_miesiaca_bez_limitu(
+    conn: sqlite3.Connection, miesiac: str, *, data_zakonczenia: date | None = None
+) -> SkladkiSpoleczne:
     """Składki społeczne z działalności za `miesiac` ('RRRR-MM') —
     rozstrzygnięte z kartoteki ubezpieczeń i rejestr reguł.
 
@@ -1320,6 +1370,10 @@ def _skladki_miesiaca_bez_limitu(conn: sqlite3.Connection, miesiac: str) -> Skla
     # przedsiębiorca nie opłaca składek za siebie, więc miesiąc objęty zawieszeniem
     # w całości nie ma tytułu do składek. Sprawdza się to przed kartoteką, bo po
     # zawieszeniu okres ubezpieczenia zwykle się kończy i brak okresu nie jest tu błędem.
+    # Po zakończeniu działalności tytułu nie ma, więc kartoteka za ten miesiąc nie jest potrzebna (zapis
+    # `sprawdz_okres_nie_po_zakonczeniu`). Odliczenie za taki miesiąc to zero.
+    if po_zakonczeniu(miesiac, data_zakonczenia):
+        return _zlote_bez_skladki("")
     if podatki_profil.zawieszony_caly_okres(conn, poczatek, koniec):
         return _zlote_bez_skladki("")
     wlasciciel = _id_wlasciciela(conn)
@@ -1624,7 +1678,8 @@ def _skladki_wspolnika(
     Brak odpowiedzi to odmowa, bo program nie zgaduje. Okres, który nie obejmuje całego miesiąca,
     daje odmowę z `okres_obejmujacy_miesiac`."""
     podatki_wspolnik.okres_obejmujacy_miesiac(conn, poczatek)
-    if okres.chorobowa is None:
+    chorobowa = podatki_wspolnik.chorobowa_w_miesiacu(conn, okres, poczatek)
+    if chorobowa is None:
         raise PodatkiError(
             f"Okres wspólnika od {okres.obowiazuje_od.isoformat()} nie ma odpowiedzi o dobrowolną chorobową "
             "(art. 11 ust. 2 u.s.u.s.). Program nie zgaduje, czy została zgłoszona: wpisz ją poleceniem "
@@ -1637,7 +1692,7 @@ def _skladki_wspolnika(
         podatki_wspolnik.KOD_TYTULU,
         podstawa,
         poczatek,
-        chorobowe_oplacana=okres.chorobowa,
+        chorobowe_oplacana=chorobowa,
     )
     return replace(wynik, fp_fs=_skladka_fp_fs(conn, podstawa, poczatek))
 def _wymagaj_jednych_wakacji_w_roku(conn: sqlite3.Connection, wlasciciel: int, miesiac: str) -> None:

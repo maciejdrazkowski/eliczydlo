@@ -1,11 +1,11 @@
 """Skrzynka pracy pokazuje terminy zgłoszeń ZUS: ZUA z umowy płacowej i ZWUA właściciela przy zakończeniu JDG.
 
 Terminy liczone ręcznie z art. 36 ust. 4 i 11 ustawy o systemie ubezpieczeń społecznych (7 dni, z przesunięciem
-na dzień roboczy, gdy wypada w sobotę lub dzień wolny: art. 57 § 4 KPA przez art. 123 u.s.u.s.):
+z soboty albo dnia wolnego na następny dzień roboczy):
 
 * umowa od 4.01.2027 (poniedziałek): 4.01 + 7 dni = 11.01.2027;
 * umowa od 2.01.2027 (sobota): 2.01 + 7 dni = 9.01.2027, sobota, przesunięte na poniedziałek 11.01.2027;
-* działalność zakończona 30.09.2027 (czwartek): wyrejestrowanie z 1.10.2027, termin 30.09 + 7 dni = 7.10.2027 (czwartek, bez przesunięcia).
+* działalność zakończona 30.09.2027 (czwartek): wyrejestrowanie z 1.10.2027, termin 30.09 + 7 dni = 7.10.2027.
 
 Pozycja znika, gdy plik zgłoszenia, który program wytworzył, jest odnotowany w rejestrze złożeń jako złożony.
 """
@@ -87,9 +87,9 @@ def test_umowa_od_4_stycznia_pokazuje_zua_do_11_stycznia(tmp_path, conn, konteks
     assert f"python -m eliczydlo zus zgloszenie --rodzaj ZUA --umowa {umowa_id}" in terminy[0].opis
 
 
-def test_umowa_od_2_stycznia_termin_w_sobote_przesuniety_na_poniedzialek(tmp_path, conn, kontekst):
-    """2.01 + 7 dni = 9.01.2027 (sobota). Przesunięcie na poniedziałek 11.01 (art. 57 § 4 KPA): `data` to dzień
-    roboczy, a `data_ustawowa` zostaje 9.01, bo to ona była ustawowym końcem terminu."""
+def test_umowa_od_2_stycznia_termin_9_stycznia_w_sobote_przesuwa_sie_na_11_stycznia(tmp_path, conn, kontekst):
+    """Koniec terminu 9.01.2027 przypada na sobotę, więc termin przechodzi na poniedziałek 11.01 (niedziela 10.01
+    też jest dniem wolnym). Program pokazuje datę przesuniętą i ustawową 9.01, jak przy każdym przesunięciu."""
     cfg = _cfg(tmp_path)
     assert date(2027, 1, 2).weekday() == 5 and date(2027, 1, 9).weekday() == 5
     umowa_id = _umowa(cfg, conn, kontekst, "2027-01-02")

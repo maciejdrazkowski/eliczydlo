@@ -246,10 +246,10 @@ def test_pulpit_liczy_sie_na_configu_bez_formy_prawnej(tmp_path: Path) -> None:
         conn.close()
 
     assert dane.rodzaj_ksiegi == "kpir"
-    # Bez profilu podatkowego nie ma wzoru zeznania, więc lista jest niepełna i uwaga to mówi.
-    # Uwaga składa zdania braków w kolejności toru (JPK_PKPiR za 2026 stoi przed zeznaniem), więc test
-    # sprawdza obecność zdania o zeznaniu, a nie jego pozycję na początku.
-    assert "Zeznanie roczne za 2026" in dane.terminy_uwaga
+    # Bez formy prawnej program nie wie, jakiego wzoru zeznania i terminów użyć, więc nie liczy żadnego
+    # terminu (odmowa `konfiguracja.forma_prawna_brak` zamiast zgadywania formy) i mówi to w uwadze.
+    assert dane.terminy == ()
+    assert "konfiguracja.forma_prawna_brak" in dane.terminy_uwaga
 
 
 def test_spolka_bez_okresu_ma_uwage_terminow(spolka_bez_okresu) -> None:
