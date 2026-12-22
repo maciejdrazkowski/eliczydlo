@@ -130,7 +130,7 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_jedenastoma_brakami():
     ustawy o ochronie roszczeń pracowniczych), limit zwolnienia z VAT,
     minimalne wynagrodzenie i minimalna stawka godzinowa, FP z FS (dwa klucze), próg sprzedaży konsumentom
     z rozporządzenia o kasach (zwolnienie kończy się 31.12.2027), prognoza i kwota ograniczenia
-    rocznej podstawy ZUS, przeciętne wynagrodzenie GUS do składki ryczałtu. Kwota świadczenia
+    rocznej podstawy ZUS, przeciętne wynagrodzenie GUS do składki ryczałtu, limit wpłat na IKZE z obwieszczenia MRPiPS. Kwota świadczenia
     rodzicielskiego jest bezterminowa, więc nie jest brakiem. Reguły mają okna z końcem 31.12, więc grudzień 2027 pyta o 2028."""
     gotowosc = stawki.gotowosc_roku(2028)
 
@@ -173,6 +173,10 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_jedenastoma_brakami():
         ),
         (
             rejestr_regul.PIT_INTERNET_LIMIT,
+            tuple(range(1, 13)),
+        ),
+        (
+            rejestr_regul.PIT_IKZE_LIMIT_JDG,
             tuple(range(1, 13)),
         ),
         (

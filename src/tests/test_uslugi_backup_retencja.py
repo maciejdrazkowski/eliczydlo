@@ -93,31 +93,34 @@ def _wpisy_retencji(conn: sqlite3.Connection) -> list[dict]:
 def test_nigdy_nie_zostawia_mniej_niz_minimum_dni(
     cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst
 ):
-    """Kryterium odbioru: 15 zrzutów z 12 dni, WSZYSTKIE starsze niż
-    próg wieku — zostaje co najmniej `MIN_DNI_ZACHOWANYCH` różnych dni.
+    """Kryterium odbioru: 21 zrzutów z 12 dni (10 w najnowszym), WSZYSTKIE starsze niż
+    próg wieku — zostaje dokładnie `MIN_DNI_ZACHOWANYCH` różnych dni, najnowszych.
 
     To jest przypadek „miesiąc bez uruchamiania programu": sam próg wieku
     nie chroni tu ani jednego pliku, więc jedyne, co stoi między
     właścicielem a pustym katalogiem, jest twarde dno."""
     najstarszy = TERAZ - timedelta(days=uslugi_backup.PROG_RETENCJI_DNI + 40)
     dni = [najstarszy + timedelta(days=i) for i in range(12)]
-    for i, dzien in enumerate(dni):
+    # Najnowszy dzień ma DZIESIĘĆ zrzutów, każdy starszy dzień jeden. Minimum
+    # liczone po plikach zachowałoby same zrzuty z najnowszego dnia (10 plików,
+    # 1 dzień) i zgubiło resztę dni. Minimum liczone po dniach zostawia dni
+    # 2..11 i kasuje tylko dni 0 i 1.
+    for dzien in dni[:-1]:
         _podrob_zrzut(cfg, dzien)
-        # Trzy dni mają po dwa zrzuty — 15 plików z 12 dni. Minimum liczone
-        # po plikach dałoby tu inny wynik niż liczone po dniach i to jest
-        # cała różnica, o którą chodzi.
-        if i < 3:
-            _podrob_zrzut(cfg, dzien, godzina=21)
-    assert len(_nazwy(cfg)) == 15
+    for godzina in range(10):
+        _podrob_zrzut(cfg, dni[-1], godzina=godzina)
+    assert len(_nazwy(cfg)) == 21
     assert len(_dni(cfg)) == 12
 
     usuniete = uslugi_backup.zastosuj_retencje(cfg, conn, kontekst=kontekst, teraz=TERAZ)
 
-    assert len(_dni(cfg)) >= uslugi_backup.MIN_DNI_ZACHOWANYCH, (
-        "retencja zeszła poniżej twardego dna — miesiąc bez uruchomienia "
-        f"programu skończyłby się prawie pustym katalogiem; zostały dni: {_dni(cfg)}"
+    assert _dni(cfg) == {f"{dzien:%Y%m%d}" for dzien in dni[2:]}, (
+        "retencja zeszła poniżej twardego dna albo zachowała złe dni; "
+        f"zostały dni: {sorted(_dni(cfg))}"
     )
-    assert usuniete, "przy 12 dniach i minimum 10 coś skasować było trzeba"
+    assert len(_nazwy(cfg)) == 19
+    assert {n.split("-")[2][:8] for n in usuniete} == {f"{dzien:%Y%m%d}" for dzien in dni[:2]}
+    assert len(usuniete) == 2
 
 
 def test_nie_kasuje_nic_gdy_dni_jest_dokladnie_minimum(

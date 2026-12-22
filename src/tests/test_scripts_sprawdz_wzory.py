@@ -312,6 +312,23 @@ def test_kazdy_xsd_katalogu_programu_ma_zrodlo() -> None:
     assert [nazwa for nazwa in pliki if nazwa in sprawdz_wzory.BEZ_ADRESU] == ["xmldsig-core-schema.xsd"]
 
 
+def test_kazdy_lokalny_xsd_ze_zrodlem_przechodzi_kontrole_schematu() -> None:
+    """Prawdziwy plik z CRD, którego korzeń to `<schema` bez prefiksu (CountryCode.xsd), nie może być odrzucany
+    jako odpowiedź bez schematu: inaczej każdy bieg czujki zgłasza awarię źródła."""
+    katalog = sprawdz_wzory.KATALOG_DOMYSLNY
+    for plik in sorted(katalog.glob("*.xsd")):
+        if plik.name in sprawdz_wzory.BEZ_ADRESU:
+            continue
+        assert sprawdz_wzory.wyglada_jako_xsd(plik.read_bytes()), plik.name
+
+
+def test_korzen_schematu_z_domyslna_przestrzenia_jest_schema() -> None:
+    schema = b'<?xml version="1.0" encoding="utf-8"?>\n<schema xmlns="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:x">'
+    strona = b'<?xml version="1.0"?>\n<html><head><title>Nieprawidlowy adres</title></head></html>'
+    assert sprawdz_wzory.wyglada_jako_xsd(schema)
+    assert not sprawdz_wzory.wyglada_jako_xsd(strona)
+
+
 # --- Błąd sieci i układ strony ---
 
 
@@ -479,6 +496,8 @@ def test_zgloszenie_wariantow_crd_wymienia_wzory_i_stawki_vat() -> None:
     sprawdz_wzory.sprawdz_warianty_crd(raport, date(2026, 11, 15))
     tresc = raport.zmiany[0].tresc
     assert "PIT-36, PIT-36L, PIT-28, PIT-4R, PIT-11, PIT-R, ORD-ZU, VAT-UE, VAT-UEK" in tresc
+    # Wzory, które program generuje (CIT-8E, PIT-8AR, SFJMAZ, SFJMIZ), muszą być na liście ręcznej kontroli CRD.
+    assert "CIT-8, CIT-8E, PIT-8AR, SFJMAZ, SFJMIZ" in tresc
     # Czujka fraz nie znajdzie obwieszczenia o stawkach, więc tekst zgłoszenia musi podawać przepis i termin.
     assert "art. 146ef ust. 2 ustawy o VAT" in tresc
     assert "do 31 października" in tresc

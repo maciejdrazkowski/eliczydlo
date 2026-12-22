@@ -23,7 +23,15 @@ from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import pit36_dane, pit36_ulgi, pit36_xml, pit36l_xml, profil as podatki_profil, wplaty
+from eliczydlo.podatki import (
+    pit36_dane,
+    pit36_ulgi,
+    pit36_xml,
+    pit36l_xml,
+    profil as podatki_profil,
+    wplaty,
+    zaliczki_sposob,
+)
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
 from tests.test_podatki_danina_solidarnosciowa import _wplac_zdrowotna
@@ -151,9 +159,15 @@ def _malzonek(
 _BEZ_ULG = pit36_ulgi.UlgiZeznania(dzieci=(), ikze=(), darowizny=(), internet=None)
 
 
-def _xml(conn: sqlite3.Connection, malzonek: pit36_xml.DaneMalzonkaP36 | None) -> bytes:
-    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
-    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=malzonek, ulgi=_BEZ_ULG)
+def _xml(
+    conn: sqlite3.Connection,
+    malzonek: pit36_xml.DaneMalzonkaP36 | None,
+    od_dzialalnosci: date | None = None,
+) -> bytes:
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK, od_dzialalnosci=od_dzialalnosci)
+    obl = pit36_xml.wylicz(
+        conn, ROK, zaliczki, malzonek=malzonek, ulgi=_BEZ_ULG, od_dzialalnosci=od_dzialalnosci
+    )
     return pit36_xml.buduj_xml(
         obl, _podatnik(), malzonek, rok=ROK, katalog_xsd=SCHEMATY_XSD_DOMYSLNE
     )
@@ -225,7 +239,7 @@ def test_zwrot_z_ulgi_na_dzieci_wykazuje_p_414_i_p_416(conn: sqlite3.Connection)
     _wplac_zdrowotna(conn, ROK, "100.00")
     ulgi = pit36_ulgi.UlgiZeznania(dzieci=(_dziecko(),), ikze=(), darowizny=(), internet=None)
     zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
-    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=None, ulgi=ulgi)
+    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=None, ulgi=ulgi, stan_cywilny=pit36_xml.STAN_INNY)
     xml = pit36_xml.buduj_xml(obl, _podatnik(), None, rok=ROK, katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
 
     assert _pozycja(xml, "P_414") == "1200.00"
@@ -417,8 +431,11 @@ def _xml_z_ulgami(
     malzonek: pit36_xml.DaneMalzonkaP36 | None,
     ulgi: pit36_ulgi.UlgiZeznania,
 ) -> bytes:
+    # Stan cywilny do progu ulgi program nie zgaduje, więc test podaje go wprost: ze wpisanym małżonkiem
+    # `malzenstwo_caly_rok`, bez niego `inny`. Te same warunki sprawdza `wylicz`.
+    stan = pit36_xml.STAN_MALZENSTWO if malzonek is not None else pit36_xml.STAN_INNY
     zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
-    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=malzonek, ulgi=ulgi)
+    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=malzonek, ulgi=ulgi, stan_cywilny=stan)
     return pit36_xml.buduj_xml(
         obl, _podatnik(), malzonek, rok=ROK, katalog_xsd=SCHEMATY_XSD_DOMYSLNE
     )
@@ -503,6 +520,9 @@ def test_pozycje_zaliczek_wplat_i_dochodu_w_zeznaniu(conn: sqlite3.Connection):
     assert Decimal(_pozycja(xml, "P_328")) == Decimal("0")
     assert Decimal(_pozycja(xml, "P_361")) == Decimal("500")
     assert Decimal(_pozycja(xml, "P_419")) == Decimal("500")
+    # Podatek 600 zł minus wpłacone 500 zł: dopłata 100 zł, a nadpłaty (P_435) nie ma.
+    assert Decimal(_pozycja(xml, "P_433")) == Decimal("100")
+    _brak_pozycji(xml, "P_435")
     assert Decimal(_pozycja(xml, "P_210")) == Decimal("35000")
     assert Decimal(_pozycja(xml, "P_340")) == sum((z.nalezna for z in zaliczki), Decimal("0"))
     assert not etree.fromstring(xml).findall(f".//{NS_PIT36}P_208")
@@ -1124,8 +1144,9 @@ def test_kwartalne_zaliczki_podatnika_daja_p_52(conn: sqlite3.Connection):
     # Art. 44 ust. 3g: podatnik wybrał kwartalny sposób. Przed poprawką zeznanie nie mówiło o tym nic.
     # Dochód 50 000 zł bez małżonka: P_52 = 1, a P_54 (uproszczony) nie występuje.
     _rok_z_przychodem(conn, "50000.00", zaliczki_sposob="kwartalne")
+    # Pierwszy rok działalności: kwartalne przysługują bez progu małego podatnika (art. 44 ust. 3h).
 
-    xml = _xml(conn, None)
+    xml = _xml(conn, None, od_dzialalnosci=date(ROK, 1, 1))
 
     assert _pozycja(xml, "P_52") == "1"
     _brak_pozycji(xml, "P_54")
@@ -1134,8 +1155,11 @@ def test_kwartalne_zaliczki_podatnika_daja_p_52(conn: sqlite3.Connection):
 def test_uproszczone_zaliczki_podatnika_daja_p_54(conn: sqlite3.Connection):
     # Art. 44 ust. 6b: wpłacanie w formie uproszczonej to P_54, a P_52 wtedy nie występuje.
     _rok_z_przychodem(conn, "50000.00", zaliczki_sposob="uproszczone")
+    # Działalność od 2020: uproszczone nie przysługują temu, kto zaczął w roku poprzednim albo w tym (art. 44 ust. 6e).
+    # Podstawa to dochód z zeznania za poprzedni rok: 50 000 zł ponad próg 30 000 zł (art. 44 ust. 6b pkt 1).
+    zaliczki_sposob.zapisz_podstawe(conn, rok=ROK, dochod_r1=Decimal("50000"), dochod_r2=None)
 
-    xml = _xml(conn, None)
+    xml = _xml(conn, None, od_dzialalnosci=date(2020, 1, 1))
 
     assert _pozycja(xml, "P_54") == "1"
     _brak_pozycji(xml, "P_52")
@@ -1159,3 +1183,56 @@ def test_wspolne_rozliczenie_bez_sposobu_zaliczek_malzonka_odmawia(conn: sqlite3
 
     with pytest.raises(PodatkiError, match="sposobu wpłacania zaliczek małżonka"):
         _xml(conn, _malzonek(sposob_zaliczek=None))
+
+
+def test_nadplata_zaliczek_wraca_jako_p_435_bez_doplaty(conn: sqlite3.Connection):
+    # Dochód 35 000 zł: podatek 600 zł. Zaliczka za marzec wpłacona 700 zł, więc wpłaty przewyższają podatek
+    # o 700 − 600 = 100 zł: P_435 = 100, a P_433 nie występuje.
+    _rok_z_przychodem(conn, "35000.00")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("700"),
+    )
+
+    xml = _xml(conn, None)
+
+    assert Decimal(_pozycja(xml, "P_435")) == Decimal("100")
+    _brak_pozycji(xml, "P_433")
+
+
+def test_ulga_na_dzieci_wieksza_od_podatku_przy_wspolnym_rozliczeniu_odmawia(conn: sqlite3.Connection):
+    # Dochód każdego małżonka 30 000 zł: podatek wspólny 2 × (0,12 × 30 000 − 3 600) = 0 zł. Ulga na jedno dziecko
+    # przez 12 miesięcy to 1 112,04 zł, więc cała nadwyżka 1 112,04 zł byłaby dodatkowym zwrotem. Przy wspólnym
+    # rozliczeniu limit liczy się z składek obojga, a składek małżonka program nie zna, więc odmawia.
+    _rok_z_przychodem(conn, "30000.00")
+
+    with pytest.raises(PodatkiError, match="przewyższa podatek") as blad:
+        _xml_z_ulgami(conn, _malzonek(przychod="30000.00", koszty="0", skladki="0"), _ulgi(dzieci=(_dziecko(),)))
+
+    assert blad.value.kod == "podatki.zeznanie_nieobslugiwane"
+
+
+def test_ikze_i_internet_zmniejszaja_dochod_i_wchodza_do_pit_o_i_xml(conn: sqlite3.Connection):
+    # Dochód 50 000 zł. Wpłata na IKZE 16 000 zł (limit 2026: 16 956 zł) i wydatki na internet 1 000 zł przy roku
+    # pierwszego odliczenia 2026: ulga 760 zł (limit roku). Odliczenia od dochodu 16 000 + 760 = 16 760 zł, więc
+    # dochód podatnika 50 000 − 16 760 = 33 240 zł. Podatek 0,12 × 33 240 − 3 600 = 388,80 zł, w XML 389 zł (P_306).
+    # Bez IKZE i internetu byłoby 0,12 × 50 000 − 3 600 = 2 400 zł, więc pominięcie odliczeń przewróci test.
+    _rok_z_przychodem(conn, "50000.00")
+    ulgi = pit36_ulgi.UlgiZeznania(
+        dzieci=(),
+        ikze=(pit36_ulgi.WplataIkze(id=1, data_wplaty=date(ROK, 3, 1), kwota=Decimal("16000.00")),),
+        darowizny=(),
+        internet=pit36_ulgi.UlgaInternet(wydatki=Decimal("1000.00"), rok_pierwszego_odliczenia=ROK),
+    )
+
+    xml = _xml_z_ulgami(conn, None, ulgi)
+
+    assert _pozycja(xml, "P_212") == "16760.00"
+    assert _pozycja(xml, "P_290") == "33240.00"
+    assert _pozycja(xml, "P_306") == "389"
+    assert _pit_o_pozycja(xml, "P_27") == "760.00"
+    assert _pit_o_pozycja(xml, "P_31") == "16000.00"
+    assert _pit_o_pozycja(xml, "P_42") == "16760.00"

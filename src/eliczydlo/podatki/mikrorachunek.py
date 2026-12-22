@@ -224,3 +224,20 @@ def tytul_przelewu(
     else:
         okres = okres_przelewu_roczny(rok)
     return f"{symbol} {okres} / NIP {nip}"
+
+
+def tytul_zaliczki(
+    symbol: str,
+    *,
+    rok: int,
+    miesiac: int,
+    kwartalna: bool,
+    nip: str,
+) -> str:
+    """Tytuł zaliczki za miesiąc `miesiac`. Przy kwartalnych zaliczkach płatna jest tylko zaliczka za ostatni
+    miesiąc kwartału (art. 44 ust. 6 ustawy o PIT), więc jej tytuł niesie kwartał (`RRKk`), a nie miesiąc: urząd
+    księguje wpłatę na zobowiązanie, które opisuje tytuł. Miesiąc bez zaliczki kwartalnej dostaje tytuł miesięczny,
+    jak dotychczas; kwota za niego i tak wynosi zero."""
+    if kwartalna and miesiac % 3 == 0:
+        return tytul_przelewu(symbol, rok=rok, kwartal=miesiac // 3, nip=nip)
+    return tytul_przelewu(symbol, rok=rok, miesiac=miesiac, nip=nip)

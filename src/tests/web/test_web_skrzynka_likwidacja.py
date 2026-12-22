@@ -251,7 +251,7 @@ def test_ogloszenie_zapisuje_date_i_zostawia_slad(klient, csrf_sesji, ustawienia
     )
     odp = klient.post(
         _AKCJA_OGLOSZENIE,
-        data={"csrf": csrf_sesji, "token_operacji": _token_ogloszenia(klient), "data": "2026-10-15"},
+        data={"csrf": csrf_sesji, "token_operacji": _token_ogloszenia(klient), "data": "2026-10-15", "potwierdzenie": "tak"},
         follow_redirects=False,
     )
 
@@ -265,7 +265,7 @@ def test_ogloszenie_zapisuje_date_i_zostawia_slad(klient, csrf_sesji, ustawienia
 def test_ogloszenie_bez_otwarcia_to_odmowa_bez_zapisu(klient, csrf_sesji, ustawienia, spolka_z_okresem):
     odp = klient.post(
         _AKCJA_OGLOSZENIE,
-        data={"csrf": csrf_sesji, "token_operacji": _token_ogloszenia(klient), "data": "2026-10-15"},
+        data={"csrf": csrf_sesji, "token_operacji": _token_ogloszenia(klient), "data": "2026-10-15", "potwierdzenie": "tak"},
         follow_redirects=False,
     )
 
@@ -273,3 +273,25 @@ def test_ogloszenie_bez_otwarcia_to_odmowa_bez_zapisu(klient, csrf_sesji, ustawi
     assert "Nie ma otwartej likwidacji" in odp.text
     assert liczba_dziennika(ustawienia, "ogloszenie_likwidacji") == 0
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM likwidacja") == [(0,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("wpisz_ogloszenie_likwidacji")
+def test_ogloszenie_bez_potwierdzenia_nie_zapisuje_daty(klient, csrf_sesji, ustawienia, spolka_z_okresem):
+    """Po otwarciu 30.09.2026 POST z datą 15.10.2026 bez pola potwierdzenia to 400 i zero zapisu.
+    Przypadkowe kliknięcie nie może wpisać daty, której potem nie da się poprawić."""
+    klient.post(
+        _AKCJA_LIKWIDACJA,
+        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2026-09-30", "potwierdzenie": "OTWORZ LIKWIDACJE 2026-09-30", "podstawa": "uchwała 1/2026"},
+        follow_redirects=False,
+    )
+    odp = klient.post(
+        _AKCJA_OGLOSZENIE,
+        data={"csrf": csrf_sesji, "token_operacji": _token_ogloszenia(klient), "data": "2026-10-15"},
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 400
+    assert "Bez potwierdzenia nic nie zapisano" in odp.text
+    assert liczba_dziennika(ustawienia, "ogloszenie_likwidacji") == 0
+    assert wiersze(ustawienia, "SELECT data_ogloszenia FROM likwidacja") == [(None,)]
