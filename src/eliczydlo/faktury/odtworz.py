@@ -904,23 +904,6 @@ def zaplaty_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int, brutt
     return wynik
 
 
-def metoda_kasowa_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
-    """Czy sprzedawca w XML faktury zakupu zaznaczył metodę kasową (FA(3) `Adnotacje/P_16` = 1).
-
-    Zakup z KSeF bez pliku XML to `ZakupXmlError` (`faktury.zakup_bez_xml`) z opisem, co przywrócić: bez XML nie
-    wiadomo, czy odliczenie idzie z zapłaty, więc program nie zgaduje. Zakup spoza KSeF nie ma XML z zasady
-    (`sciezka_xml` pusta), więc brak pliku to `False`. Plik, który jest, a nie czyta się jako FA(3), to
-    `ZakupXmlError` z kodem `faktury.zakup_xml_nieczytelny`."""
-    zakup = _zakup(conn, faktura_zakupu_id)
-    cel = "czy sprzedawca rozlicza VAT metodą kasową (P_16)"
-    if not zakup.sciezka_xml or not Path(zakup.sciezka_xml).is_file():
-        if zakup.zrodlo == "ksef":
-            raise _brak_xml_zakupu(zakup, cel)
-        return False
-    fa = _fa_zakupu(zakup, cel)
-    return _tekst_opcjonalny(fa, _SCIEZKA_METODA_KASOWA) == "1"
-
-
 def korygowane_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int) -> list[str | None]:
     """Numery KSeF faktur korygowanych z XML faktury zakupu, po jednym na każdy `DaneFaKorygowanej`. `None` tam,
     gdzie XML nie podaje `NrKSeFFaKorygowanej` (korekta bez numeru KSeF). Pusta lista, gdy dokument nie jest

@@ -71,7 +71,7 @@ def _dodaj_fakture_sprzedazy(
 
 def plik_xml_zakupu(conn: sqlite3.Connection, nazwa: str, p16: str = "2") -> str:
     """Wspólny pomocnik: plik FA(3) zakupu obok bazy testowej, z `Adnotacje/P_16` = `p16`. Zakup z KSeF bez pliku
-    odmawia odliczenia (`faktury.odtworz.metoda_kasowa_zakupu_z_xml`), więc zakup z KSeF w teście ma realny XML."""
+    odmawia odliczenia (`faktury.odtworz.wymagaj_xml_zakupu_z_ksef`), więc zakup z KSeF w teście ma realny XML."""
     katalog = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent
     sciezka = katalog / f"{nazwa}.xml"
     sciezka.write_text(
