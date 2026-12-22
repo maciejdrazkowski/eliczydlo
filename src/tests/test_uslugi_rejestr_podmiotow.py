@@ -17,6 +17,8 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.bledy import InicjacjaError, RejestrError
+from eliczydlo.core import sekrety as core_sekrety
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 from tests.conftest import kontekst_testowy
 
@@ -269,3 +271,28 @@ def test_zalozenie_w_katalogu_z_zyjacym_configiem_nie_kaze_usuwac_wpisu(tmp_path
     assert "usuń" not in str(e.value)
     assert str(katalog_a) in str(e.value)
     assert [w.entity_id for w in rejestr_podmiotow.wczytaj(plik)] == [NIP_A]
+
+
+def test_czynnosci_serwera_koncza_sie_wgraniem_posiwadczen_i_restartem(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Na serwerze certyfikat i hasło są zaszyfrowane, ale jednostka czyta je dopiero po wgraniu poświadczeń
+    (drop-in) i restarcie workera. Lista czynności ma oba polecenia, bo bez nich wysyłka do KSeF nie znajdzie certyfikatu."""
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Firma A", "nip": NIP_A, "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1), "status_vat": "niezarejestrowany"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+    monkeypatch.setattr(core_sekrety, "zrodlo_sekretow", lambda _cfg: core_sekrety.ZRODLO_SYSTEMD)
+
+    czynnosci = inicjacja._czynnosci_sekretow(cfg, tmp_path / "config.toml")
+
+    assert len(czynnosci) == 3
+    assert "bash /usr/local/src/eliczydlo/deploy/instaluj.sh poswiadczenia" in czynnosci[2]
+    assert "systemctl restart eliczydlo-worker" in czynnosci[2]

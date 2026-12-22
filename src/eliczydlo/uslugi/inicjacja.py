@@ -680,7 +680,7 @@ def _zapewnij_brak_configu_nadrzednego(katalog: Path) -> None:
     )
 
 
-def _czynnosci_sekretow(cfg: Konfiguracja, plik: Path) -> tuple[str, str]:
+def _czynnosci_sekretow(cfg: Konfiguracja, plik: Path) -> tuple[str, ...]:
     """Czynności o certyfikacie KSeF i o hasłe do .p12, w formie, którą przyjmuje
     `[sekrety] zrodlo` tego podmiotu. DPAPI (Windows) dostaje plik w katalogu
     sekretów i polecenie programu. `systemd-credentials` (serwer) dostaje
@@ -708,7 +708,15 @@ def _czynnosci_sekretow(cfg: Konfiguracja, plik: Path) -> tuple[str, str]:
             f"/etc/eliczydlo/creds/{haslo}.cred. Ta droga nie używa `sekrety "
             "zaszyfruj-haslo-p12`: na tym źródle program odmawia wpisu DPAPI."
         )
-        return certyfikat, wpis_hasla
+        # Zaszyfrowany plik nie jest widoczny dla jednostki, dopóki drop-in z LoadCredentialEncrypted nie powstanie.
+        # Drop-in powstaje dopiero przy wgraniu poświadczeń, a restart workera ładuje go do jednostki.
+        wgranie = (
+            "Po zaszyfrowaniu certyfikatu i hasła wgraj poświadczenia do usługi: "
+            "bash /usr/local/src/eliczydlo/deploy/instaluj.sh poswiadczenia, a potem "
+            "systemctl restart eliczydlo-worker. Bez tego żadna linia LoadCredentialEncrypted dla tego NIP-u "
+            "nie powstaje i wysyłka do KSeF nie znajdzie certyfikatu."
+        )
+        return certyfikat, wpis_hasla, wgranie
     certyfikat = (
         f"Złóż wniosek o certyfikat KSeF na NIP {nip} i połóż plik "
         f"jako {cfg.sekrety_katalog / 'ksef-prod.p12'} "
