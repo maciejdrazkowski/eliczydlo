@@ -164,7 +164,7 @@ Skutki w KPiR:
   albo `oba`; podatek od spisu (P_33) to VAT ze wszystkich pozycji ze stawką. Gdy działalność kończy się
   31.12, spis tego dnia to spis zakończenia.
 - `python -m eliczydlo dzialalnosc wykaz` wypisuje wykaz składników majątku na dzień zakończenia
-  (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt. Tylko JDG. Składnik bez daty
+  (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt. Dla JDG i spółki cywilnej; spółka podaje środki wypłacone wspólnikom: `--wyplacone-wspolnikom KWOTA` (0,00, gdy nic nie wypłacono). Składnik bez daty
   nabycia odmawia całego wykazu (`kpir.wykaz_brak_daty_nabycia`), bo data przyjęcia nie jest datą nabycia.
   Wydatki na nabycie to osobna dana (`srodki-trwale uzupelnij --wydatki-nabycia`, 0 dla darowizny), nie wartość
   początkowa; składnik bez nich odmawia wykazu (`kpir.wykaz_brak_wydatkow_nabycia`).
@@ -257,8 +257,9 @@ kodem `konfiguracja.forma_prawna_bez_pit_spolki`.
 Spis z natury na dzień rozwiązania spółki (art. 14 ust. 5 ustawy o VAT) sporządza się przez
 `dzialalnosc spis`, okno Remanenty albo stronę, tak samo jak u JDG. Datę rozwiązania wpisuje człowiek do
 configu `[dzialalnosc] data_zakonczenia`: zapis daty przez `dzialalnosc zakonczenie` jest tylko dla JDG. Wykaz
-składników (art. 24 ust. 3a ustawy o PIT) i `dzialalnosc stan` są tylko dla JDG, więc okno i strona
-społce wykazu nie pokazują.
+składników (art. 24 ust. 3a ustawy o PIT) robi także spółka cywilna: w oknie (Remanenty, sekcja
+„Zakończenie działalności”) i na stronie program pyta o środki wypłacone wspólnikom. Polecenie
+`dzialalnosc stan` działa dla obu form (tylko odczyt).
 
 Wspólników i udziały wpisuje człowiek: `spolka wspolnik dodaj --nazwa N --udzial 1/2 --forma liniowy --od-dnia RRRR-MM-DD`. Każdy udział ma początek okresu (`--od-dnia`) i może mieć koniec (`spolka wspolnik zakoncz --id N --do-dnia RRRR-MM-DD`); poprawka wpisu to `spolka wspolnik popraw`. Zaliczek nie liczy się, gdy zestaw wspólników zmienia się w roku przed końcem miesiąca albo gdy wspólnik nie ma początku okresu: art. 8 ust. 1 ustawy o PIT nie mówi, który udział obowiązuje w takiej zmianie.
 (udział jako ułamek, suma wszystkich musi dać 1). `spolka zaliczki policz --miesiac RRRR-MM`
