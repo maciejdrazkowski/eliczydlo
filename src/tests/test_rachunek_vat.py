@@ -192,7 +192,7 @@ def _obnizenie(conn, cfg, kontekst, **zmiany) -> int:
         zobowiazanie="10000",
         data_zaplaty="2027-02-15",
         stopa_procent="5,75",
-        zrodlo_stopy="stopa wpisana w teście, źródło: komunikat NBP z dnia wpisu",
+        zrodlo_stopy="stopa wpisana w teście, źródło: komunikat NBP z 11.02.2027 (dwa dni robocze przed zapłatą 15.02.2027)",
     )
     parametry.update(zmiany)
     return ur.dodaj_obnizenie(cfg, conn, kontekst=kontekst, **parametry)
@@ -239,6 +239,14 @@ def test_zaplata_w_dniu_terminu_lub_po_nim_jest_odmawiana(conn, cfg, kontekst):
 
 def test_obnizenie_bez_zrodla_stopy_nie_zostaje_zapisane(conn, cfg, kontekst):
     with pytest.raises(NieprawidloweDaneError, match="źródło stopy"):
+        _obnizenie(conn, cfg, kontekst, zrodlo_stopy="  ")
+    assert ur.obnizenia(conn) == ()
+
+
+def test_odmowa_bez_zrodla_stopy_podaje_date_jej_obowiazywania(conn, cfg, kontekst):
+    # Zapłata 15.02.2027 to poniedziałek. Stopa ma obowiązywać na dwa dni robocze przed nią: piątek 12.02 to pierwszy
+    # dzień wstecz, czwartek 11.02.2027 drugi. Odmowa podaje tę datę, żeby nie zgadywać dnia komunikatu NBP.
+    with pytest.raises(NieprawidloweDaneError, match="11.02.2027"):
         _obnizenie(conn, cfg, kontekst, zrodlo_stopy="  ")
     assert ur.obnizenia(conn) == ()
 

@@ -199,7 +199,7 @@ def test_usuniecie_wpisu_obnizenia_z_okna_usuwa_go_z_bazy(
         self._zobowiazanie.setText("100000")
         self._data_zaplaty.setText("2027-02-15")
         self._stopa.setText("5,75")
-        self._zrodlo.setText("komunikat NBP z dnia wpisu")
+        self._zrodlo.setText("komunikat NBP z 11.02.2027")
         self._w_calosci.setChecked(True)
         return QDialog.DialogCode.Accepted
 
@@ -232,7 +232,7 @@ def _obnizenie_w_oknie(monkeypatch, *, w_calosci: bool) -> None:
         self._zobowiazanie.setText("100000")
         self._data_zaplaty.setText("2027-02-15")
         self._stopa.setText("5,75")
-        self._zrodlo.setText("komunikat NBP z dnia wpisu")
+        self._zrodlo.setText("komunikat NBP z 11.02.2027")
         self._w_calosci.setChecked(w_calosci)
         return QDialog.DialogCode.Accepted
 
