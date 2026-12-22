@@ -1011,6 +1011,9 @@ def test_jdg_nowa_osoba_bez_pozycji_przy_zatwierdzonej_liscie_dostaje_zerowy_blo
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
     assert wynik.liczba_osob == 3
+    # Wydruk mówi o Ewie, bo brak jej listy może być przeoczeniem, a nie brakiem wypłaty.
+    assert wynik.osob_bez_wyplaty == 1
+    assert "osoby z umową bez wypłaty w 2026-12: 1." in uslugi_zus.opis_wyniku_platnika(wynik)
     assert wynik.skladki_spoleczne == Decimal("3686.69")
     assert wynik.zdrowotna == Decimal("898.51")
     xml = etree.fromstring(wynik.xml)

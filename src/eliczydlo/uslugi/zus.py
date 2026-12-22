@@ -1047,6 +1047,9 @@ class PlikDraRcaKedu:
     zwrot_roczny: Decimal = _ZERO
     #: ZUSRCA2 (RCA cz. II) w tym pliku; `None`, gdy właściciel w tym miesiącu go nie niesie.
     cz2: kedu.DaneDraCz2 | None = None
+    #: Osoby z umową w okresie bez pozycji na zatwierdzonej liście: zerowy blok RCA. Liczba bez nazwisk, żeby płatnik
+    #: zauważył brakującą listę przed złożeniem.
+    osob_bez_wyplaty: int = 0
 
 
 @dataclass
@@ -2204,6 +2207,8 @@ def dra_rca_kedu_platnika(
         liczba_stanowisk_fep=dane.liczba_stanowisk_fep,
         xml=xml,
         liczba_osob=len({o.pesel for o in dane.osoby}),
+        # Raport wakacyjny bez III.C jest w `osoby_budzetowe`, więc brak zdrowotnej tutaj znaczy tylko zerowy blok.
+        osob_bez_wyplaty=len({o.pesel for o in dane.osoby if not o.ma_zdrowotna}),
         skladki_spoleczne=skladki,
         zdrowotna=kedu_platnika.zdrowotna_do_przekazania(dane),
         fp_fs_fgsp=fp_fgsp,
@@ -2227,6 +2232,14 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
         (
             f"ZUS DRA 01 za {wynik.okres} z osobami zgłoszonymi (KEDU 5.7): "
             f"osób {wynik.liczba_osob}",
+            *(
+                (
+                    f"UWAGA: osoby z umową bez wypłaty w {wynik.okres}: {wynik.osob_bez_wyplaty}. Mają zerowy blok RCA. "
+                    "Jeśli któraś miała wypłatę, najpierw zatwierdź jej listę płac i zapisz plik ponownie.",
+                )
+                if wynik.osob_bez_wyplaty
+                else ()
+            ),
             f"Składki społeczne (IV.37): {wynik.skladki_spoleczne:.2f} zł",
             f"Składka zdrowotna (VI.07): {wynik.zdrowotna:.2f} zł, w tym dopłata z rocznego rozliczenia "
             f"(III.F): {wynik.doplata_roczna:.2f} zł",
