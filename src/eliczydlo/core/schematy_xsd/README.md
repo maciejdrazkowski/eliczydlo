@@ -1,8 +1,8 @@
 # Schemy XSD — źródła i daty pobrania
 
  Pobranie i zapisanie aktualnych schem z datą i źródłem:
-zmiana schem w trakcie roku. Sześć schematów z tej tabeli (FA(3), UPO, JPK_V7M, JPK_V7K, JPK_PKPiR i JPK_ST, te same co w teście) **skompilowały się bez błędu** przez
-`xmlschema.XMLSchema(...)` w dniu pobrania (test: `src/tests/test_core_xsd_realne.py`,
+zmiana schem w trakcie roku. Sześć schematów z tej tabeli (FA(3), UPO, JPK_V7M, JPK_V7K, JPK_PKPiR i JPK_ST) kompiluje test przez
+`xmlschema.XMLSchema(...)` (test: `src/tests/test_core_xsd_realne.py`,
 uruchamiane ręcznie — patrz uwaga na końcu).
 
 | Plik | Struktura / wariant | Obowiązuje od | Pobrano | Źródło |
