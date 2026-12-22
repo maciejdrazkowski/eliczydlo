@@ -21,6 +21,7 @@ from eliczydlo.faktury.model import (
     DaneFaktury,
     Podmiot,
     PozycjaFaktury,
+    podsumuj_pozycje,
 )
 from eliczydlo.faktury.wizualizacja import generuj_pdf
 from eliczydlo.podatki import rejestr_regul
@@ -152,3 +153,50 @@ def test_brak_adnotacji_mpp_w_pdf_gdy_nieobowiazkowy(tmp_path, monkeypatch):
     )
 
     assert "mechanizm podzielonej płatności" not in teksty
+
+
+def test_konsument_bez_id_z_zalacznikiem_15_nie_dostaje_obowiazkowego_mpp(walidator):
+    # netto 20000.00 + VAT 23% 4600.00 = brutto 24600.00 > 15000 i pozycja z załącznika 15, ale nabywca to
+    # konsument bez identyfikatora (brak_id), a MPP dotyczy dostawy na rzecz podatnika -> P_18A = "2".
+    konsument = Podmiot(
+        nip="", nazwa="Anna Nowak", adres_l1="ul. Lipowa 2", adres_l2="00-002 Kraków", rodzaj_id="brak_id"
+    )
+    dane = DaneFaktury(
+        numer="FV/2026/2",
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=konsument,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Laptop",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("20000.00"),
+                stawka_vat="23",
+                zalacznik_15=True,
+            ),
+        ),
+    )
+    assert dane.brutto == Decimal("24600.00")
+    assert dane.czy_mpp_obowiazkowy is False
+
+    xml = buduj_fa3(dane, data_wytworzenia=datetime(2026, 8, 25, 12, 0, 0))
+    assert walidator.waliduj(xml).ok is True
+    assert b"<P_18A>2</P_18A>" in xml
+
+
+def test_podglad_sum_konsumenta_bez_obowiazkowego_mpp():
+    # Podgląd przed wysyłką ma ten sam wynik P_18A co XML: dla tej samej pozycji zależy tylko od nabywcy.
+    pozycja = PozycjaFaktury(
+        nazwa="Laptop",
+        ilosc=Decimal("1"),
+        jm="szt",
+        cena_netto=Decimal("20000.00"),
+        stawka_vat="23",
+        zalacznik_15=True,
+    )
+    assert podsumuj_pozycje((pozycja,), date(2026, 8, 25)).mpp_obowiazkowy is True
+    assert podsumuj_pozycje((pozycja,), date(2026, 8, 25), nabywca_bez_id=True).mpp_obowiazkowy is False

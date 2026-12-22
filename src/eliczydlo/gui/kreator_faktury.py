@@ -948,7 +948,10 @@ class KreatorFakturyDialog(QDialog):
             waluta = self._pole_waluta.text().strip().upper() or "PLN"
             kurs = None if waluta == "PLN" else zbuduj_dane("(przed numeracją)").kurs
             sumy = podsumuj_pozycje(
-                pozycje, _data_z_pola(self._data_sprzedazy), kurs=None if kurs is None else kurs.kurs
+                pozycje,
+                _data_z_pola(self._data_sprzedazy),
+                kurs=None if kurs is None else kurs.kurs,
+                nabywca_bez_id=self._combo_rodzaj_id.currentText() == "brak_id",
             )
         except (ValueError, PodatkiError) as e:
             QMessageBox.warning(self, "Błąd pozycji", str(e))

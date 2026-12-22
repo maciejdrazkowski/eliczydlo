@@ -1221,15 +1221,20 @@ def podsumuj_zaliczkowa_z_formularza(
     # zaliczki ponad zamówienie). `DaneFaktury` sprawdza je w konstruktorze, więc zły zestaw to odmowa
     # PRZED zgodą na zapis, a nie kwoty dla dokumentu, którego zapis odrzuci.
     _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)(f"{rodzaj}/0")
+    bez_id = pola["nabywca_rodzaj_id"] == "brak_id"
     if zaliczka is not None:
         sumy = podsumuj_zaliczke(
-            zaliczka, pozycje_faktury, date.fromisoformat(str(pola["data_sprzedazy"]))
+            zaliczka,
+            pozycje_faktury,
+            date.fromisoformat(str(pola["data_sprzedazy"])),
+            nabywca_bez_id=bez_id,
         )
     else:
         sumy = podsumuj_rozliczenie(
             pozycje_faktury,
             uslugi_faktury.zaliczki_do_rozliczenia(conn, zaliczki_ids),
             date.fromisoformat(str(pola["data_sprzedazy"])),
+            nabywca_bez_id=bez_id,
         )
     return PodgladZaliczki(
         netto=sumy.netto,
@@ -2031,6 +2036,7 @@ def podsumuj_fakture_z_formularza(
         pozycje_faktury,
         date.fromisoformat(str(pola["data_sprzedazy"])),
         kurs=None if kurs is None else kurs.kurs,
+        nabywca_bez_id=pola["nabywca_rodzaj_id"] == "brak_id",
     )
     ostrzezenie_9a = _ostrzezenie_9a(cfg, nabywca_nip)
     return PodsumowanieFaktury(

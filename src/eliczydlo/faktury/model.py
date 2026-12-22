@@ -185,7 +185,12 @@ class PozycjaFaktury:
 
 
 def _czy_mpp_obowiazkowy(
-    pozycje: tuple["PozycjaFaktury", ...], brutto: Decimal, na_dzien: date, kurs: Decimal | None = None
+    pozycje: tuple["PozycjaFaktury", ...],
+    brutto: Decimal,
+    na_dzien: date,
+    kurs: Decimal | None = None,
+    *,
+    nabywca_bez_id: bool = False,
 ) -> bool:
     """Jedyne miejsce liczące regułę obowiązkowego MPP (art. 106e ust. 1
     pkt 18a ustawy o VAT). Próg z art. 108a ust. 1a ustawy o VAT czyta się z rejestru
@@ -194,6 +199,10 @@ def _czy_mpp_obowiazkowy(
     MPP"), żeby próg nie miał dwóch niezależnych implementacji. `kurs` przelicza brutto faktury w walucie
     obcej: próg 15 000 zł dotyczy też równowartości w walucie, liczonej jak podstawa opodatkowania."""
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, na_dzien)
+    if nabywca_bez_id:
+        # Nabywca bez identyfikatora (`brak_id`) to konsument, a art. 106e ust. 1 pkt 18a obejmuje dostawę
+        # na rzecz podatnika. Obowiązkowego MPP dla niego nie ma: P_18A = "2", także w podglądzie.
+        return False
     brutto_pln = brutto if kurs is None else przelicz_na_pln(brutto, kurs)
     return any(p.zalacznik_15 for p in pozycje) and brutto_pln > prog
 
@@ -243,7 +252,11 @@ class PodgladZaliczki:
 
 
 def podsumuj_pozycje(
-    pozycje: tuple["PozycjaFaktury", ...], na_dzien: date, *, kurs: Decimal | None = None
+    pozycje: tuple["PozycjaFaktury", ...],
+    na_dzien: date,
+    *,
+    kurs: Decimal | None = None,
+    nabywca_bez_id: bool = False,
 ) -> Sumy:
     """Sumuje pozycje faktury per stawka VAT oraz łącznie, wraz z P_18A
     słownie. Przyjmuje SAME pozycje (bez reszty nagłówka
@@ -277,7 +290,7 @@ def podsumuj_pozycje(
     vat_panstwa = sum((p.vat_panstwa for p in pozycje), Decimal("0.00"))
     brutto = netto + vat + vat_panstwa
 
-    mpp_obowiazkowy = _czy_mpp_obowiazkowy(pozycje, brutto, na_dzien, kurs)
+    mpp_obowiazkowy = _czy_mpp_obowiazkowy(pozycje, brutto, na_dzien, kurs, nabywca_bez_id=nabywca_bez_id)
     mpp_obowiazkowy_opis = _opis_mpp(mpp_obowiazkowy)
 
     return Sumy(
@@ -453,6 +466,7 @@ def podsumuj_rozliczenie(
     na_dzien: date,
     *,
     kurs: Decimal | None = None,
+    nabywca_bez_id: bool = False,
 ) -> Sumy:
     """Sumy faktury rozliczeniowej (ROZ, art. 106f ust. 3 ustawy o VAT). Suma wartości
     zamówienia pomniejsza się o wartość otrzymanych części zapłaty, a kwota podatku o sumę
@@ -493,7 +507,7 @@ def podsumuj_rozliczenie(
             per_stawka[stawka] = wynik
     # MPP liczy się od należności TEJ faktury (art. 106e ust. 1 pkt 18a: kwota należności ogółem
     # wynikająca z faktury), czyli od pozostało do zapłaty, a nie od zamówienia.
-    mpp = _czy_mpp_obowiazkowy(pozycje, pozostalo, na_dzien, kurs)
+    mpp = _czy_mpp_obowiazkowy(pozycje, pozostalo, na_dzien, kurs, nabywca_bez_id=nabywca_bez_id)
     return _sumy_z_stawek(per_stawka, mpp_obowiazkowy=mpp)
 
 
@@ -519,14 +533,15 @@ def podsumuj_korekte_zaliczki(
     na_dzien: date,
     *,
     kurs: Decimal | None = None,
+    nabywca_bez_id: bool = False,
 ) -> Sumy:
     """Sumy korekty zaliczki (KOR_ZAL): różnica sum zaliczki po i przed korektą. Każda strona
     liczy K_P ze wzoru na już zaokrąglonych kwotach, więc P_13 + P_14 = P_15 dokładnie, a VAT po
     korekcie zgadza się z tym, co trafia do rejestru."""
     if po.stawka != przed.stawka:
         raise ValueError(f"Korekta zaliczki nie może zmienić stawki ({przed.stawka!r} na {po.stawka!r}).")
-    s_po = podsumuj_zaliczke(po, pozycje, na_dzien, kurs=kurs)
-    s_przed = podsumuj_zaliczke(przed, pozycje, na_dzien, kurs=kurs)
+    s_po = podsumuj_zaliczke(po, pozycje, na_dzien, kurs=kurs, nabywca_bez_id=nabywca_bez_id)
+    s_przed = podsumuj_zaliczke(przed, pozycje, na_dzien, kurs=kurs, nabywca_bez_id=nabywca_bez_id)
     netto = s_po.netto - s_przed.netto
     vat = s_po.vat - s_przed.vat
     brutto = s_po.brutto - s_przed.brutto
@@ -546,6 +561,7 @@ def podsumuj_zaliczke(
     na_dzien: date,
     *,
     kurs: Decimal | None = None,
+    nabywca_bez_id: bool = False,
 ) -> Sumy:
     """Sumy faktury zaliczkowej: kwoty ZALICZKI, nie zamówienia. Netto to
     Z_B minus K_P, podatek to K_P, brutto to Z_B. Pozycje zamówienia są
@@ -554,7 +570,7 @@ def podsumuj_zaliczke(
     netto = zaliczka.netto
     vat = zaliczka.kwota_podatku
     brutto = zaliczka.kwota_zaplaty
-    mpp = _czy_mpp_obowiazkowy(pozycje, brutto, na_dzien, kurs)
+    mpp = _czy_mpp_obowiazkowy(pozycje, brutto, na_dzien, kurs, nabywca_bez_id=nabywca_bez_id)
     return Sumy(
         per_stawka={zaliczka.stawka: (netto, vat, brutto)},
         netto=netto,
@@ -1120,26 +1136,42 @@ class DaneFaktury:
         # Kurs VAT przelicza brutto z waluty na złote tylko do progu MPP. Waluta obca bez kursu
         # odrzucana jest w `_sprawdz_walute`, więc tu `kurs` bywa `None` tylko dla PLN.
         kurs = None if self.kurs is None else self.kurs.kurs
+        # Nabywca bez identyfikatora (`brak_id`) to konsument: P_18A = "2" przy każdym rodzaju faktury.
+        bez_id = self.nabywca.rodzaj_id == "brak_id"
         if self.korekta is not None and self.korekta.rodzaj_korygowanej == "ZAL":
             assert self.zaliczka is not None and self.korekta.zaliczka_przed is not None
             return podsumuj_korekte_zaliczki(
-                self.zaliczka, self.korekta.zaliczka_przed, self.pozycje, self.data_sprzedazy, kurs=kurs
+                self.zaliczka,
+                self.korekta.zaliczka_przed,
+                self.pozycje,
+                self.data_sprzedazy,
+                kurs=kurs,
+                nabywca_bez_id=bez_id,
             )
         if self.rozliczone_zaliczki:
             if self.korekta is not None:
                 # KOR_ROZ: zaliczki są takie same przed i po, więc sumy to różnica dwóch rozliczeń.
                 po, przed = self._pozycje_kor_roz()
                 return podsumuj_roznice_rozliczenia(
-                    podsumuj_rozliczenie(po, self.rozliczone_zaliczki, self.data_sprzedazy, kurs=kurs),
-                    podsumuj_rozliczenie(przed, self.rozliczone_zaliczki, self.data_sprzedazy, kurs=kurs),
+                    podsumuj_rozliczenie(
+                        po, self.rozliczone_zaliczki, self.data_sprzedazy, kurs=kurs, nabywca_bez_id=bez_id
+                    ),
+                    podsumuj_rozliczenie(
+                        przed, self.rozliczone_zaliczki, self.data_sprzedazy, kurs=kurs, nabywca_bez_id=bez_id
+                    ),
                 )
             return podsumuj_rozliczenie(
-                self.pozycje, self.rozliczone_zaliczki, self.data_sprzedazy, kurs=kurs
+                self.pozycje, self.rozliczone_zaliczki, self.data_sprzedazy, kurs=kurs, nabywca_bez_id=bez_id
             )
         if self.zaliczka is not None:
-            return podsumuj_zaliczke(self.zaliczka, self.pozycje, self.data_sprzedazy, kurs=kurs)
+            return podsumuj_zaliczke(
+                self.zaliczka, self.pozycje, self.data_sprzedazy, kurs=kurs, nabywca_bez_id=bez_id
+            )
         return podsumuj_pozycje(
-            self.pozycje, self.data_sprzedazy, kurs=None if self.kurs is None else self.kurs.kurs
+            self.pozycje,
+            self.data_sprzedazy,
+            kurs=None if self.kurs is None else self.kurs.kurs,
+            nabywca_bez_id=bez_id,
         )
 
     @property
