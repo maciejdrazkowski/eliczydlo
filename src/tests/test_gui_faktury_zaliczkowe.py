@@ -135,7 +135,7 @@ def _zgoda_w_dialogu(monkeypatch, zgoda: bool) -> list[dict]:
     pokazane: list[dict] = []
 
     class _Dialog:
-        def __init__(self, nabywca_nazwa, nabywca_nip, podglad, srodowisko, parent=None, rodzaj="faktury"):
+        def __init__(self, nabywca_nazwa, nabywca_nip, podglad, srodowisko, parent=None, rodzaj="faktury", *, tryb):
             pokazane.append(
                 {
                     "nabywca": nabywca_nazwa,

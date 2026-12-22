@@ -56,7 +56,7 @@ import httpx
 
 from eliczydlo.core import dziennik, sekrety
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.plik_wyniku import ZapisPoWysylce, zapisz_wpis_z_plikiem
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
@@ -150,6 +150,9 @@ class WynikWystawienia:
     #: o limicie leży w `uslugi`, a ta warstwa jej nie importuje. Puste, gdy
     #: sprzedaż nie jest zwolniona albo nie przekracza limitu.
     ostrzezenia_limitu_vat: list[str] = field(default_factory=list)
+    #: Błąd zapisu pliku UPO po wysłaniu do KSeF (`PlikWynikuError`, tekst). Wysyłka się dokonała, więc
+    #: wystawienie i księgowanie zostają; plik czeka w `plik_oczekujacy` na `eliczydlo plik ponow`.
+    ostrzezenie_pliku_upo: str | None = None
 
 
 #: Polecenie, którym wystawia się nową fakturę danej serii w miejsce odrzuconej.
@@ -862,6 +865,8 @@ def wystaw(
                 rachunek_bankowy_iban = ?, rachunek_bankowy_bank = ?,
                 koryguje_fakture_id = ?, typ_korekty = ?,
                 offline_przypadek = ?,
+                miejsce_wystawienia = ?, termin_platnosci = ?, nabywca_rozlicza_podatek = ?,
+                vat_ue_ostatni = ?, zwolnienie_sme_kraj = ?,
                 gtu = ?, tp = ?,
                 zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             WHERE id = ?
@@ -906,6 +911,13 @@ def wystaw(
                 # kolumn: wznowiony szkic może zmienić tryb między próbami,
                 # a kolumna ma opisywać TEN XML, nie pierwszą próbę.
                 offline_przypadek,
+                dane.miejsce_wystawienia,
+                None if dane.termin_platnosci is None else dane.termin_platnosci.isoformat(),
+                None
+                if dane.nabywca_rozlicza_podatek is None
+                else ('tak' if dane.nabywca_rozlicza_podatek else 'nie'),
+                dane.vat_ue_ostatni,
+                dane.zwolnienie_sme_kraj,
                 ",".join(sorted(gtu)),
                 1 if tp else 0,
                 szkic.id,
@@ -1143,7 +1155,7 @@ def wystaw(
     if wynik_wysylki.upo_xml is not None:
         sciezka_upo = katalog_xml / f"{szkic.numer.replace('/', '_')}-UPO.xml"
 
-    with transakcja(conn):
+    with ZapisPoWysylce() as zapis, transakcja(conn):
         conn.execute(
             """
             UPDATE faktura_sprzedazy SET
@@ -1206,7 +1218,8 @@ def wystaw(
         tryb_wystawienia="online",
         nr_ksef=wynik_wysylki.nr_ksef,
         sciezka_xml=sciezka_xml,
-        sciezka_upo=sciezka_upo,
+        sciezka_upo=None if zapis.blad is not None else sciezka_upo,
+        ostrzezenie_pliku_upo=None if zapis.blad is None else str(zapis.blad),
         ostrzezenia_bialej_listy=ostrzezenia_bialej,
         rachunek_iban=rachunek_iban,
         rachunek_bank=rachunek_bank,

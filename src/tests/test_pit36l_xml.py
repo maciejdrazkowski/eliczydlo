@@ -1019,3 +1019,39 @@ def test_usluga_zeznanie_kwartalne_przekazuje_rok_startu_z_konfiguracji(jdg):
     wynik = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
 
     assert etree.fromstring(wynik.xml).find("{*}PozycjeSzczegolowe/{*}P_17").text == "1"
+
+
+def test_skladki_spoleczne_zaplacone_w_poz_40_i_podstawa_po_nich():
+    # JDG na pełnym ZUS: dochód 100 000 zł, składki społeczne zapłacone 19 000 zł (P_40), zdrowotna do odliczenia
+    # 4 900 zł (P_41). Podstawa 100 000 − 19 000 − 4 900 = 76 100 zł (P_50, P_73); podatek 19 % = 14 459 zł (P_81).
+    # Przed poprawką P_40 brakowało, P_50 wychodziło 95 100 zł i generator przerywał się na asercji podstawy.
+    dane = _dane(
+        2026,
+        przychod_roczny=_D("100000.00"),
+        koszty_roczne=_D("0"),
+        dochod_roczny=_D("100000.00"),
+        odliczenie_skladek_spolecznych=_D("19000.00"),
+        skladka_zdrowotna_roczna=_D("4900.00"),
+        skladka_zdrowotna_zaplacona_w_roku=_D("4900.00"),
+        odliczenie_skladki_zdrowotnej=_D("4900.00"),
+        dochod_po_odliczeniu=_D("76100.00"),
+        podstawa_przed_strata=_D("76100"),
+        podstawa_opodatkowania=_D("76100"),
+        podatek_nalezny_roczny=_D("14459"),
+        zaliczki_nalezne_rocznie=_D("14459"),
+        zaliczki_zaplacone_rocznie=_D("14459"),
+        kwota_do_doplaty=_D("0"),
+    )
+    zaliczki = [
+        pit36l_xml.ZaliczkaMiesiaca(m, _D("1204" if m == 12 else "1205"), _D("1204" if m == 12 else "1205"))
+        for m in range(1, 13)
+    ]
+
+    poz = pit36l_xml.pozycje(dane, zaliczki, stawka_pit=_D("0.19"), sposob_zaliczek="miesieczne")
+    xml = pit36l_xml.buduj_xml(poz, _PODATNIK, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
+
+    assert _wartosc(xml, "P_40") == _D("19000")
+    assert _wartosc(xml, "P_41") == _D("4900")
+    assert _wartosc(xml, "P_50") == _D("76100")
+    assert _wartosc(xml, "P_73") == _D("76100")
+    assert _wartosc(xml, "P_81") == _D("14459")
