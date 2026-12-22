@@ -1151,6 +1151,9 @@ class EkranCit(QWidget):
         self._ustaw_stan_przyciskow_zaliczki()
 
     def _policz_zaliczke(self) -> None:
+        # Wynik poprzedniego miesiąca znika przed zleceniem, także gdy program odmówi:
+        # inaczej zostaje pod polem nowego miesiąca jako liczba, której nikt nie policzył.
+        self._panel_zaliczka.wyczysc()
         miesiac = self._pole_miesiac.text().strip()
         if not miesiac:
             return
