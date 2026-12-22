@@ -1013,3 +1013,43 @@ def test_rozstrzygniecie_zaplaty_z_rachunku_pln_bierze_kwote_waluty_z_formularza
     assert baza_ksiegowa.execute("SELECT kwota_waluty FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == "90.00"
     kol15 = baza_ksiegowa.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0]
     assert Decimal(kol15) == Decimal("3.60")
+
+
+def test_odmowa_odczytu_pozycji_nie_pokazuje_stanu_rozliczonego(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Odmowa odczytu pozycji wyciągu: strona mówi „stan nieznany”, a nie „wszystko dopasowane” ani
+    „Wszystkie pozycje są rozliczone”. Odmowa nie znaczy, że pozycji nie ma."""
+    from eliczydlo.bledy import BankError
+
+    def odmowa(*_args, **_kwargs):
+        raise BankError("Odczyt pozycji odmówiony w teście.", kod="bank.test_odczyt")
+
+    monkeypatch.setattr(polecenia, "pobierz_nierozliczone_pozycje_wyciagu", odmowa)
+    odp = klient.get(f"/bank?okres={OKRES}")
+
+    assert odp.status_code == 200
+    assert "stan nieznany" in odp.text
+    assert "wszystko dopasowane" not in odp.text
+    assert "są rozliczone" not in odp.text
+
+
+def test_formularz_rozstrzygniecia_pokazuje_odmowy_i_wymaga_wyboru(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Cele HTMX mają data-pokaz-odmowe, więc odpowiedź 400 albo 409 wraca na ekran zamiast zniknąć.
+    Radio „wybor” ma required, więc pusty wybór nie wychodzi z przeglądarki."""
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-12.34"), opis="oplata c238 required")
+    tekst = klient.get(f"/bank?okres={OKRES}").text
+
+    assert f'id="wynik-pozycji-{pozycja_id}" aria-live="polite" data-pokaz-odmowe></div>' in tekst
+    assert 'name="wybor" value="sprzedaz" required>' in tekst
+    assert 'name="wybor" value="zakup" required>' in tekst
+    assert 'name="wybor" value="brak" required>' in tekst
+
+
+def test_zakladki_okresu_po_imporcie_ida_na_ekran_bank_a_nie_pod_post(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona po wgraniu wyciągu jest odpowiedzią na POST /bank/mt940. Zakładki miesięcy muszą mieć
+    adres ekranu (/bank?okres=…), bo odsyłacz względny poszedłby na /bank/mt940 i dał 405."""
+    odp = _wgraj(klient, csrf_sesji, "wyciag wrzesien.sta", FIXTURE_20.read_bytes())
+
+    assert odp.status_code == 200, odp.text
+    assert 'href="?okres=' not in odp.text
+    assert f'href="/bank?okres={OKRES}"' in odp.text
+    assert klient.get(f"/bank?okres={OKRES}").status_code == 200
