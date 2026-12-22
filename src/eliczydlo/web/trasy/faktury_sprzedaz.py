@@ -40,7 +40,6 @@ import re
 from datetime import date
 from pathlib import Path
 from uuid import uuid4
-from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -201,7 +200,7 @@ def faktury_sprzedaz(request: Request) -> Response:
                     "rodzaj_opis": "sprzedaż" if z.rodzaj == "sprzedaz" else "zakup",
                     "id": str(z.id),
                     "data": z.data_zaplaty,
-                    "kwota": kwota(Decimal(z.kwota_brutto)),
+                    "kwota": kwota(z.kwota_brutto),
                     "faktura": z.numer_faktury,
                     "fraza": f"COFNIJ {z.rodzaj} {z.id}",
                     "token": operacje.nowy_token(),
@@ -1358,6 +1357,7 @@ def _strona_szczegolow(
         "ksiegi": f"BRAK: {w.braki_ksiegowania}" if w.braki_ksiegowania else "komplet",
         "ma_pdf": bool(w.sciezka_pdf),
         "braki": bool(w.braki_ksiegowania),
+        "oznaczenia_brak": w.oznaczenia_brak,
         "offline": w.status == "offline",
     }
     tor_ksiegi = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
@@ -1643,9 +1643,43 @@ def _opis_dokonczenia(wynik: Any) -> str:
     return tekst
 
 
+def _oznaczenia_dokonczenia(
+    gtu: str | None, bez_gtu: str, tp: str | None
+) -> tuple[frozenset[str] | None, bool | None]:
+    """GTU i TP z formularza dokończenia. Formularz pokazuje te pola tylko przy fakturze bez zapisanych
+    oznaczeń, więc brak obu w żądaniu znaczy: usługa bierze zapisane. Gdy pola są, odpowiedź musi być
+    jawna: pusty napis w kodach to nie „bez GTU”, trzeba zaznaczyć przycisk."""
+    if gtu is None and tp is None:
+        return None, None
+    if gtu is None or tp is None:
+        raise HTTPException(status_code=400, detail="Formularz GTU i TP jest niekompletny: podaj oba pola.")
+    if bez_gtu.strip():
+        if gtu.strip():
+            raise HTTPException(
+                status_code=400, detail="Pole „GTU”: wpisz kody albo zaznacz brak GTU, nie jedno i drugie."
+            )
+        gtu_wynik: frozenset[str] = frozenset()
+    else:
+        if not gtu.strip():
+            raise HTTPException(
+                status_code=400, detail="Pole „GTU”: podaj kody albo zaznacz, że faktura jest bez GTU."
+            )
+        try:
+            gtu_wynik = polecenia.kody_gtu_z_formularza(gtu)
+        except BladFormularzaFakturyError as blad:
+            raise HTTPException(status_code=400, detail=str(blad)) from blad
+    return gtu_wynik, tak_nie(tp, "Nabywca jest podmiotem powiązanym (TP)")
+
+
 @router.post("/faktury-sprzedaz/{faktura_id}/dokoncz")
 def dokoncz_ksiegowanie(
-    request: Request, faktura_id: int, token_operacji: str = Form(""), termin: str = Form("")
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    termin: str = Form(""),
+    gtu: str | None = Form(None),
+    bez_gtu: str = Form(""),
+    tp: str | None = Form(None),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
         termin_iso: str | None = None
@@ -1656,6 +1690,7 @@ def dokoncz_ksiegowanie(
                     detail="Podaj termin płatności — dekret zakłada rozrachunek z odbiorcą.",
                 )
             termin_iso = data_iso(termin, "termin płatności")
+        gtu_wynik, tp_wynik = _oznaczenia_dokonczenia(gtu, bez_gtu, tp)
 
         def wykonaj() -> dict[str, Any]:
             wynik = polecenia.dokoncz_ksiegowanie(
@@ -1664,6 +1699,8 @@ def dokoncz_ksiegowanie(
                 faktura_id,
                 kontekst=kon.kontekst(f"strona: dokończenie księgowania faktury sprzedaży id {faktura_id}"),
                 termin=date.fromisoformat(termin_iso) if termin_iso else None,
+                gtu=gtu_wynik,
+                tp=tp_wynik,
             )
             return {"wynik": _opis_dokonczenia(wynik)}
 
