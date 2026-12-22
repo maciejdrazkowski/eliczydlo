@@ -887,3 +887,27 @@ def test_korekta_bez_odpowiedzi_ksef_nie_idzie_drugi_raz_po_zmianie_roku(cfg, co
     assert "FK/2026/1" in str(blad.value)
     assert len(zadania) == przed
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'FK'").fetchone()[0] == 1
+
+
+def test_korekta_po_zakonczeniu_dzialalnosci_odmawia_przed_numerem_i_wysylka(cfg, conn, ksef, fv2, monkeypatch):
+    """Ręcznie: działalność kończy się 15.12.2026. Korekta TypKorekty=2 z 21.12.2026 (zwrot części towaru)
+    obniży FV/2026/2 z 600,00 zł do 450,00 zł netto, czyli -150,00 zł netto i -34,50 zł VAT (23 %). Przychodu po
+    zakończeniu nie ma gdzie ujmować w KPiR, więc odmowa ma być PRZED numerem i PRZED wysyłką do KSeF."""
+    from eliczydlo.bledy import KpirError
+
+    zakonczona = replace(cfg, dane_surowe={
+        **cfg.dane_surowe,
+        "dzialalnosc": {**cfg.dane_surowe["dzialalnosc"], "data_zakonczenia": date(2026, 12, 15)},
+    })
+
+    def nie_wysylaj(*_a, **_k):
+        raise AssertionError("wysyłka do KSeF przed odmową po zakończeniu działalności")
+
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", nie_wysylaj)
+    przed = _liczba_faktur(conn)
+    with pytest.raises(KpirError) as blad:
+        _koryguj(zakonczona, conn, ksef, typ_korekty=2, nowe_netto={1: Decimal("450.00")},
+                 data_wystawienia=date(2026, 12, 21), termin_platnosci=date(2026, 12, 21))
+    assert blad.value.kod == "kpir.po_zakonczeniu"
+    assert _liczba_faktur(conn) == przed
+    assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
