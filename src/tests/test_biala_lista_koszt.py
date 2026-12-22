@@ -31,6 +31,7 @@ def test_faktura_2027_przelew_spoza_wykazu_nie_wyklucza_kosztu_tylko_ostrzega():
     zostaje. Odpowiedzialność solidarna (art. 117ba OP) zostaje ostrzeżeniem."""
     wynik = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=_OD_2027,
         platnosci=[_plat(date(2027, 1, 4), "20000")],
     )
@@ -45,6 +46,7 @@ def test_faktura_2026_czesc_spoza_wykazu_wyklucza_tylko_te_czesc_w_miesiacu_zapl
     art. 22p ust. 1 pkt 2 w zw. z ust. 2: 8 000 zł w miesiącu zapłaty 12.2026."""
     wynik = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=_PRZED,
         platnosci=[
             _plat(_PRZED, "12000", w_wykazie=True),
@@ -61,6 +63,7 @@ def test_zaplata_mpp_nie_wyklucza_kosztu_jako_przelew_spoza_wykazu():
     z art. 22p ust. 4 pkt 3 PIT, więc wyłączenia nie ma."""
     bez_mpp = komunikat_kosztu(
         brutto=Decimal("18000"),
+        koszt=Decimal("18000"),
         data_wystawienia=_PRZED,
         platnosci=[_plat(_PRZED, "18000")],
     )
@@ -68,6 +71,7 @@ def test_zaplata_mpp_nie_wyklucza_kosztu_jako_przelew_spoza_wykazu():
 
     z_mpp = komunikat_kosztu(
         brutto=Decimal("18000"),
+        koszt=Decimal("18000"),
         data_wystawienia=_PRZED,
         platnosci=[_plat(_PRZED, "18000", zaplata_mpp=True)],
     )
@@ -81,6 +85,7 @@ def test_zaw_nr_zlozony_3_dni_po_zaplacie_przywraca_koszt():
     ZAW-NR zdejmuje odpowiedzialność solidarną."""
     wynik = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=_PRZED,
         platnosci=[_plat(date(2027, 2, 10), "20000", zaw_nr=date(2027, 2, 13))],
     )
@@ -94,6 +99,7 @@ def test_zaw_nr_poza_terminem_nie_przywraca_kosztu():
     20 000 zł wypada z kosztów w 02.2027."""
     wynik = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=_PRZED,
         platnosci=[_plat(date(2027, 2, 10), "20000", zaw_nr=None)],
     )
@@ -106,6 +112,7 @@ def test_mpp_spoza_wykazu_bez_ostrzezenia_i_bez_wylaczenia():
     ani 20 000 zł w 12.2026 do zmniejszenia kosztów, ani ostrzeżenia o odpowiedzialności solidarnej."""
     wynik = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=_PRZED,
         platnosci=[_plat(_PRZED, "20000", zaplata_mpp=True, dostawca_czynny=True)],
     )
@@ -119,6 +126,7 @@ def test_przelew_bez_zaw_nr_20000_wyklucza_koszt_w_miesiacu_zaplaty():
     20 000 zł z poleceniem zmniejszenia kosztów 02.2027."""
     wynik = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=_PRZED,
         platnosci=[_plat(date(2027, 2, 10), "20000")],
     )
@@ -131,6 +139,7 @@ def test_gotowka_w_2027_wyklucza_cala_kwote():
     (art. 22p ust. 1 ustawy o PIT od 1.01.2027). Gotówka 20 000 zł: 20 000 zł."""
     wynik = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=date(2027, 3, 1),
         platnosci=[_plat(date(2027, 3, 1), "20000", bez_rachunku=True)],
     )
@@ -143,6 +152,7 @@ def test_gotowka_przed_2027_tez_wyklucza_koszt():
     więc gotówka w 01.2027 za fakturę z 2026 wyklucza 20 000 zł w 01.2027."""
     wynik = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=_PRZED,
         platnosci=[_plat(date(2027, 1, 5), "20000", bez_rachunku=True)],
     )
@@ -156,11 +166,13 @@ def test_granica_daty_wystawienia_31_12_2026_stare_brzmienie_1_01_2027_nowe():
     platnosc = [_plat(date(2027, 1, 20), "20000")]
     przed = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=date(2026, 12, 31),
         platnosci=platnosc,
     )
     od = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=date(2027, 1, 1),
         platnosci=platnosc,
     )
@@ -173,6 +185,7 @@ def test_transakcja_rowno_15000_nie_podlega_ocenie():
     nie wyklucza kosztu nawet przy płatności bez rachunku."""
     wynik = komunikat_kosztu(
         brutto=Decimal("15000"),
+        koszt=Decimal("15000"),
         data_wystawienia=_PRZED,
         platnosci=[_plat(_PRZED, "15000", bez_rachunku=True)],
     )
@@ -185,6 +198,7 @@ def test_platnosc_nieznanego_rachunku_jest_traktowana_jak_spoza_wykazu():
     przed 1.01.2027 bez ZAW-NR koszt wypada."""
     wynik = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=_PRZED,
         platnosci=[_plat(date(2026, 12, 20), "20000", w_wykazie=False)],
     )
@@ -203,6 +217,7 @@ def test_rachunek_spoza_wykazu_ma_skutek_tylko_przy_czynnym_podatniku(czynny, wy
     """Art. 22p ust. 1 pkt 2 ustawy o PIT mówi o dostawcy zarejestrowanym jako podatnik VAT czynny."""
     wynik = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=date(2026, 12, 1),
         platnosci=[_plat(date(2026, 12, 15), "20000", dostawca_czynny=czynny)],
     )

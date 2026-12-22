@@ -457,3 +457,73 @@ def test_ustaw_dzien_zlecenia_odrzuca_dzien_pozniejszy_niz_waluta(conn):
     assert zapisany == "2026-12-31"
     with pytest.raises(BankError):
         bank_dopasowanie.ustaw_dzien_zlecenia(conn, pozycja, data_zlecenia=date(2027, 1, 5))
+
+
+def _zasiej_fakture_z_vat(conn, netto: str, vat: str, brutto: str, data_wystawienia: str, numer: str) -> int:
+    faktura_id = _zasiej_fakture(conn, brutto, data_wystawienia, numer)
+    conn.execute("UPDATE faktura_zakupu SET netto = ?, vat = ? WHERE id = ?", (netto, vat, faktura_id))
+    conn.commit()
+    return faktura_id
+
+
+def _rejestr_zakupu(conn, faktura_id: int, prawo: str, proporcja: str | None = None) -> None:
+    conn.execute(
+        "INSERT INTO rejestr_vat_zakup (okres, faktura_zakupu_id, nazwa_dostawcy, dowod_zakupu, data_zakupu, "
+        "prawo_do_odliczenia, proporcja_odliczenia) VALUES ('2026-12', ?, 'Dostawca', ?, '2026-12-15', ?, ?)",
+        (faktura_id, f"FZ-VAT-{faktura_id}", prawo, proporcja),
+    )
+    conn.commit()
+
+
+def test_gotowka_wylacza_koszt_netto_a_nie_brutto_gdy_vat_odliczony(conn):
+    """Czynny podatnik odlicza VAT: faktura 20 000,00 netto, 4 600,00 VAT, 24 600,00 brutto, zapłacona gotówką
+    20.12.2026. Do KPiR wchodzi netto 20 000,00, więc wyłączenie w 12.2026 to 20 000,00 zł, nie 24 600,00 zł."""
+    faktura = _zasiej_fakture_z_vat(conn, "20000.00", "4600.00", "24600.00", "2026-12-15", "FZ/VAT1")
+    _rejestr_zakupu(conn, faktura, "pelne")
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura,
+        data=date(2026, 12, 20),
+        kwota_tekst="24600,00",
+        kontekst=kontekst_testowy("gotowka VAT odliczony"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+
+    assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
+
+
+def test_gotowka_czesciowa_wylacza_czesc_kosztu_przy_proporcji_odliczenia(conn):
+    """Proporcja 0,5: do KPiR wchodzi 20 000,00 netto i połowa VAT (4 600,00 : 2 = 2 300,00), razem 22 300,00 zł.
+    Gotówka 12 300,00 zł to połowa brutto 24 600,00 zł, więc wyłącza 11 150,00 zł (22 300,00 : 2)."""
+    faktura = _zasiej_fakture_z_vat(conn, "20000.00", "4600.00", "24600.00", "2026-12-15", "FZ/VAT2")
+    _rejestr_zakupu(conn, faktura, "czesciowe", "0.5")
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura,
+        data=date(2026, 12, 20),
+        kwota_tekst="12300,00",
+        kontekst=kontekst_testowy("gotowka VAT czesciowy"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+
+    assert wynik.wylaczenia == ((2026, 12, Decimal("11150.00")),)
+
+
+def test_vat_bez_wpisu_w_rejestrze_nie_podaje_kwoty_kosztu(conn):
+    """Faktura z VAT bez wpisu w rejestrze VAT: nie wiadomo, czy VAT wchodzi do kosztów, więc program nie podaje
+    kwoty ani wyłączenia, tylko mówi, co zrobić."""
+    faktura = _zasiej_fakture_z_vat(conn, "20000.00", "4600.00", "24600.00", "2026-12-15", "FZ/VAT3")
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura,
+        data=date(2026, 12, 20),
+        kwota_tekst="24600,00",
+        kontekst=kontekst_testowy("gotowka VAT bez rejestru"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+
+    assert wynik.wylaczenia == ()
+    assert "Nie wiadomo, jaka część faktury" in wynik.tekst

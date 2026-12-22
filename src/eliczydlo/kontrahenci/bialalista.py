@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 import httpx
 
@@ -307,14 +307,26 @@ class KomunikatKosztu:
     tekst: str
 
 
+def _udzial_kosztu(kwota: Decimal, koszt: Decimal, brutto: Decimal) -> Decimal:
+    """Część kosztu w KPiR przypadająca na zapłatę: kwota razy koszt/brutto. Zapłata bez rachunku albo na rachunek
+    spoza wykazu wyłącza koszt tylko w tej części (art. 22p ust. 1 PIT), a VAT nieodliczony wchodzi do kosztu,
+    odliczony nie."""
+    return (kwota * koszt / brutto).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def komunikat_kosztu(
     *,
     brutto: Decimal | None,
+    koszt: Decimal | None,
     data_wystawienia: date,
     platnosci: Sequence[Platnosc],
 ) -> KomunikatKosztu:
     """Ocena kosztu zapłat jednej faktury zakupu według przepisu, który
     obowiązuje dla daty wystawienia (art. 3 ust. 2 DU/2026/1371).
+
+    `brutto` (złote) decyduje o progu 15 000 zł. `koszt` (złote) to część faktury, która wchodzi do KPiR: netto
+    plus VAT nieodliczony. Wyłączenia i nieustalone liczą się z tej części, proporcjonalnie do zapłaty. `None`
+    oznacza, że program nie wie, jaki to koszt, więc nie podaje kwot.
 
     Transakcja nie przekraczająca 15 000 zł nie podlega art. 22p ani
     art. 117ba, więc nie ma w niej wyłączeń ani ostrzeżeń.
@@ -352,6 +364,16 @@ def komunikat_kosztu(
                 "i art. 15d ust. 1 ustawy o CIT nie mają zastosowania."
             ),
         )
+    if koszt is None:
+        return KomunikatKosztu(
+            wylaczenia=(),
+            nieustalone=(),
+            ostrzezenia=(),
+            tekst=(
+                "Nie wiadomo, jaka część faktury wchodzi do kosztów: brak wpisu w rejestrze VAT z prawem do "
+                "odliczenia. Zaksięguj zakup w rejestrze VAT i sprawdź komunikat ponownie; kwoty kosztu nie podaję."
+            ),
+        )
 
     przed_zmiana = (
         rejestr_regul.wartosc(
@@ -366,8 +388,8 @@ def komunikat_kosztu(
     bez_dnia = Decimal(0)
     for p in platnosci:
         if p.bez_rachunku:
-            wylaczone[(p.data.year, p.data.month)] = (
-                wylaczone.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
+            wylaczone[(p.data.year, p.data.month)] = wylaczone.get((p.data.year, p.data.month), Decimal(0)) + (
+                _udzial_kosztu(p.kwota, koszt, brutto)
             )
             continue
         if p.dzien_nieznany:
@@ -397,8 +419,8 @@ def komunikat_kosztu(
             )
             if przed_zmiana:
                 zbior = wylaczone if p.dostawca_czynny else nieustalone
-                zbior[(p.data.year, p.data.month)] = (
-                    zbior.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
+                zbior[(p.data.year, p.data.month)] = zbior.get((p.data.year, p.data.month), Decimal(0)) + (
+                    _udzial_kosztu(p.kwota, koszt, brutto)
                 )
 
     wylaczenia = tuple(

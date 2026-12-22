@@ -41,6 +41,11 @@ def _zasiej(baza) -> None:
         status_vat="Czynny",
     )
     wstaw_fakture_zakupu(baza, faktura_id=7, numer="FV/ZAKUP/DUZA", netto="20000.00", vat="4600.00", brutto="24600.00")
+    # Czynny odlicza VAT: do KPiR idzie netto, więc koszt w komunikacie to 20 000,00 zł, nie brutto.
+    baza.execute(
+        "INSERT INTO rejestr_vat_zakup (okres, faktura_zakupu_id, nazwa_dostawcy, dowod_zakupu, data_zakupu, "
+        "prawo_do_odliczenia) VALUES ('2026-10', 7, 'Dostawca Testowy', 'FV/ZAKUP/DUZA', '2026-10-05', 'pelne')"
+    )
     baza.execute(
         "INSERT INTO weryfikacja_rachunku (nip, rachunek, rachunek_znormalizowany, data_sprawdzenia, przypisany, request_id) "
         "VALUES ('1112223344', '61 1090 1014 0000 0712 1981 2874', '61109010140000071219812874', '2026-09-20', 0, 'RID-HIST-1')"
@@ -362,7 +367,7 @@ def test_formularze_gus_i_vies_na_stronie(klient, csrf_sesji, baza_ksiegowa):
 
 
 _RACHUNEK_FAKTURY = "61 1090 1014 0000 0712 1981 2874"
-_KOMUNIKAT_ZAPLATY = "Zmniejsz koszty w miesiącu 10.2026 o 24600,00 zł"
+_KOMUNIKAT_ZAPLATY = "Zmniejsz koszty w miesiącu 10.2026 o 20000,00 zł"
 
 
 @pokrywa_mutacje("zapisz_zawiadomienie_zaw_nr")

@@ -116,6 +116,7 @@ def test_zaw_nr_siodmy_dzien_w_terminie_a_osmy_nie():
     zaplata = date(2026, 12, 10)
     w_terminie = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=faktura,
         platnosci=[Platnosc(dostawca_czynny=True, data=zaplata, kwota=Decimal("8000"), zaw_nr=date(2026, 12, 17))],
     )
@@ -124,6 +125,7 @@ def test_zaw_nr_siodmy_dzien_w_terminie_a_osmy_nie():
 
     po_terminie = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=faktura,
         platnosci=[Platnosc(dostawca_czynny=True, data=zaplata, kwota=Decimal("8000"), zaw_nr=date(2026, 12, 18))],
     )
@@ -135,6 +137,7 @@ def test_progu_15000_nie_przekracza_dokladnie_15000():
     15 000 zł nie wywołuje żadnego wyłączenia ani ostrzeżenia."""
     na_granicy = komunikat_kosztu(
         brutto=Decimal("15000"),
+        koszt=Decimal("15000"),
         data_wystawienia=date(2026, 12, 1),
         platnosci=[Platnosc(dostawca_czynny=True, data=date(2026, 12, 10), kwota=Decimal("15000"))],
     )
@@ -143,6 +146,7 @@ def test_progu_15000_nie_przekracza_dokladnie_15000():
 
     ponad = komunikat_kosztu(
         brutto=Decimal("15000.01"),
+        koszt=Decimal("15000.01"),
         data_wystawienia=date(2026, 12, 1),
         platnosci=[Platnosc(dostawca_czynny=True, data=date(2026, 12, 10), kwota=Decimal("15000.01"))],
     )
@@ -154,6 +158,7 @@ def test_zaplata_spoza_wykazu_wyklucza_koszt_tylko_dla_faktur_sprzed_2027():
     rodzi ostrzeżenie (DU/2026/1371 art. 3 ust. 2 liczy się z daty wystawienia)."""
     przed = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=date(2026, 12, 31),
         platnosci=[Platnosc(dostawca_czynny=True, data=date(2026, 12, 20), kwota=Decimal("8000"))],
     )
@@ -161,6 +166,7 @@ def test_zaplata_spoza_wykazu_wyklucza_koszt_tylko_dla_faktur_sprzed_2027():
 
     od_2027 = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=date(2027, 1, 4),
         platnosci=[Platnosc(dostawca_czynny=True, data=date(2027, 1, 10), kwota=Decimal("8000"))],
     )
