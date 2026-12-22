@@ -620,17 +620,22 @@ def test_skrzynka_ift1r_po_terminie_zostaje_jako_pytanie(tmp_path, conn):
     ]
 
 
-def test_skrzynka_ift1r_znika_po_zlozeniu_w_rejestrze(tmp_path, conn, kontekst):
-    """Złożony IFT-1R za 2026 (odnotowany w rejestrze złożeń) zamyka pozycję z jego terminu, także przed terminem."""
+def test_skrzynka_ift1r_zlozony_nie_zdejmuje_pytania_o_rezydencje(tmp_path, conn, kontekst):
+    """Złożony IFT-1R za 2026 nie zamyka pytania o wypłatę bez rezydencji: pytanie zdejmuje wpis rezydencji odbiorcy,
+    a złożenie informacji dotyczy wszystkich odbiorców, nie jednego."""
     cfg = _cfg(tmp_path, forma="sp_zoo")
     _odsetki(conn, wspolnik="Jan Nierezydent", kwota_grosze=1000000, data="2026-03-10", pit_grosze=190000)
-    assert len(uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 2, 21))) == 1
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 2, 21))] == [
+        "placowe:ift1r:2026:bez-rezydencji"
+    ]
 
     uslugi_zlozenia.odnotuj(
         conn, kontekst=kontekst, kanal="inny", rodzaj="IFT-1R", okres="2026", zlozono="2027-02-20",
     )
 
-    assert uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 2, 21)) == ()
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 2, 21))] == [
+        "placowe:ift1r:2026:bez-rezydencji"
+    ]
 
 
 def test_skrzynka_ift1r_bez_wyplat_brak_pozycji(tmp_path, conn):

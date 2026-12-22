@@ -2381,47 +2381,121 @@ def _pozycje_terminow(
 
 
 def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
-    """IFT za poprzedni rok, z wypłat wspólników i umów zlecenia albo dzieła. Nierezydent osoba fizyczna: IFT-1R
-    do końca lutego (art. 42 ust. 2 pkt 2 PIT). Nierezydent osoba prawna: IFT-2R za każdy zamknięty okres obrotowy
-    spółki, do końca trzeciego miesiąca po jego końcu (art. 26 ust. 3 pkt 2 i ust. 3a CIT). Każdy termin jest osobny,
-    więc po terminie IFT-1R IFT-2R nadal jest w skrzynce.
+    """IFT z wypłat wspólników i umów zlecenia albo dzieła za każdy rok z wypłatami i każdy zamknięty okres obrotowy
+    z wypłatami, dopóki nie ma złożenia w rejestrze złożeń. Nie tylko za poprzedni rok: niezłożona informacja nie może
+    zniknąć 1 stycznia drugiego roku po wypłacie. Nierezydent osoba fizyczna: IFT-1R za rok do końca lutego roku
+    następnego (art. 42 ust. 2 pkt 2 PIT). Nierezydent osoba prawna: IFT-2R za każdy zamknięty okres obrotowy spółki,
+    do końca trzeciego miesiąca po jego końcu (art. 26 ust. 3 pkt 2 i ust. 3a CIT). Rok bieżący nie ma pozycji IFT-1R,
+    bo jego wypłaty są jeszcze niepełne.
     Po terminie pozycja zostaje z etykietą „Po terminie” (także pytania o rezydencję), bo milczenie nie znaczy, że nic
-    nie zalega. Zdejmuje ją dopiero złożenie odnotowane w rejestrze złożeń: IFT-1R za rok wypłat, a IFT-2R za rok,
-    w którym zaczął się okres obrotowy.
+    nie zalega. Złożenie IFT-1R zdejmuje pozycję nierezydenta za ten rok; złożenie IFT-2R zdejmuje pozycję okresu
+    z kluczem RRRR-MM (miesiąc końca okresu). Pytania o rezydencję i rozbieżności od złożenia nie zależą: znikają,
+    gdy wpis rezydencji albo poprawka listy usuwa przyczynę.
     Wypłaty bez wpisanej rezydencji to pytanie, nie zgadywanie. Rezydent Polski nie daje pozycji. JDG ma w zestawieniu
     tylko wypłaty z umów (dywidend i odsetek nie ma), więc pozycje z umów dostaje tak samo jak spółka."""
-    rok = dzisiaj.year - 1
-    termin_1r = terminarz_model.przesun_na_dzien_roboczy(
-        date(dzisiaj.year, 2, calendar.monthrange(dzisiaj.year, 2)[1])
-    )
-    zestawienie = uslugi_ift.zestawienie(cfg, conn, rok)
     pozycje: list[PozycjaSkrzynki] = []
-    # Złożony IFT-1R zamyka pozycje z jego terminu: o tym decyduje rejestr złożeń, nie data.
-    ift1r_zlozony = zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_IFT1R, str(rok))
-    if zestawienie.ift1r and not ift1r_zlozony:
-        pozycje.append(_pozycja_ift1r_nierezydent(zestawienie.ift1r, rok, termin_1r, dzisiaj))
-    pozycje.extend(_pozycje_ift2r(cfg, conn, dzisiaj))
-    if zestawienie.bez_rezydencji and not ift1r_zlozony:
-        pozycje.append(_pozycja_ift_bez_rezydencji(zestawienie.bez_rezydencji, rok, termin_1r, dzisiaj))
-    if zestawienie.rozbiezne and not ift1r_zlozony:
-        pozycje.append(_pozycja_ift_rozbiezne(zestawienie.rozbiezne, rok, termin_1r, dzisiaj))
+    for rok in _lata_wyplat_ift(cfg, conn):
+        zestawienie = uslugi_ift.zestawienie(cfg, conn, rok)
+        if rok < dzisiaj.year:
+            pozycje.extend(_pozycje_ift1r_roku(conn, zestawienie, dzisiaj))
+        pozycje.extend(_pozycje_ift2r_roku(conn, zestawienie, dzisiaj))
+    pozycje.extend(_pozycja_wpisow_zlego_okresu(conn))
     return tuple(pozycje)
 
 
-def _pozycje_ift2r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> list[PozycjaSkrzynki]:
-    """IFT-2R za każdy zamknięty okres obrotowy spółki. Termin ustawowy (art. 26 ust. 3a CIT) po przesunięciu na dzień
-    roboczy; po nim pozycja zostaje z etykietą „Po terminie”, dopóki złożenia nie ma w rejestrze złożeń. Okres, który
-    trwa albo kończy się dziś, nie ma pozycji: jego wypłaty są jeszcze niepełne."""
+def _lata_wyplat_ift(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[int, ...]:
+    """Lata, które mogą mieć wypłatę wchodzącą do IFT. Wypłata z roku Y to IFT-1R za Y, a IFT-2R okresu obrotowego, który
+    kończy się w Y albo Y+1, więc lata to Y i Y+1. Liczą się wypłaty, które zestawienie może zaliczyć do IFT: dywidendy
+    i odsetki bez rezydencji PL (tylko spółka) oraz zatwierdzone listy z umów nierezydentów. Rok bez takiej wypłaty nie jest
+    przeliczany ani zestawiany."""
+    daty: list[str] = []
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        daty += [
+            str(w[0])
+            for w in conn.execute(
+                "SELECT data_wyplaty FROM dywidenda WHERE rezydencja_kraj IS NULL OR rezydencja_kraj <> 'PL' "
+                "UNION ALL "
+                "SELECT data_wyplaty FROM odsetki_wspolnika WHERE rezydencja_kraj IS NULL OR rezydencja_kraj <> 'PL'"
+            ).fetchall()
+        ]
+    rodzaje = place_lista.RODZAJE_RYCZALTU_NIEREZYDENTA
+    daty += [
+        str(w[0])
+        for w in conn.execute(
+            "SELECT l.data_wyplaty FROM pozycja_listy_plac p "
+            "JOIN lista_plac l ON l.id = p.lista_plac_id "
+            "JOIN umowa_placowa u ON u.id = p.umowa_placowa_id "
+            f"WHERE l.status = 'zatwierdzona' AND l.data_wyplaty IS NOT NULL AND u.rodzaj IN ({', '.join('?' * len(rodzaje))})",
+            rodzaje,
+        ).fetchall()
+    ]
+    lata = {int(data[:4]) for data in daty}
+    return tuple(sorted(lata | {rok + 1 for rok in lata}))
+
+
+def _pozycje_ift1r_roku(
+    conn: sqlite3.Connection, zestawienie: uslugi_ift.ZestawienieIft, dzisiaj: date
+) -> list[PozycjaSkrzynki]:
+    """Pozycje IFT-1R za rok `zestawienie.rok`. Termin to koniec lutego roku następnego, po przesunięciu na dzień roboczy.
+    Złożenie IFT-1R zdejmuje tylko pozycję nierezydenta. Pytania o wypłaty bez rezydencji i rozbieżności zostają, bo
+    jedno złożenie nie zamyka obowiązku za wszystkich odbiorców, a pytanie zdejmuje wpis rezydencji."""
+    rok = zestawienie.rok
+    termin = terminarz_model.przesun_na_dzien_roboczy(date(rok + 1, 2, calendar.monthrange(rok + 1, 2)[1]))
     pozycje: list[PozycjaSkrzynki] = []
-    for rok in (dzisiaj.year - 1, dzisiaj.year):
-        for grupa in uslugi_ift.zestawienie(cfg, conn, rok).ift2r:
-            if grupa.okres.data_do >= dzisiaj or zlozenia_model.zlozono_warunkiem(
-                conn, zlozenia_model.WARUNEK_IFT2R, str(grupa.okres.data_od.year)
-            ):
-                continue
-            termin = terminarz_model.przesun_na_dzien_roboczy(grupa.termin)
-            pozycje.append(_pozycja_ift2r_nierezydent(grupa, termin, dzisiaj))
+    ift1r_zlozony = zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_IFT1R, str(rok))
+    if zestawienie.ift1r and not ift1r_zlozony:
+        pozycje.append(_pozycja_ift1r_nierezydent(zestawienie.ift1r, rok, termin, dzisiaj))
+    if zestawienie.bez_rezydencji:
+        pozycje.append(_pozycja_ift_bez_rezydencji(zestawienie.bez_rezydencji, rok, termin, dzisiaj))
+    if zestawienie.rozbiezne:
+        pozycje.append(_pozycja_ift_rozbiezne(zestawienie.rozbiezne, rok, termin, dzisiaj))
     return pozycje
+
+
+def _pozycje_ift2r_roku(
+    conn: sqlite3.Connection, zestawienie: uslugi_ift.ZestawienieIft, dzisiaj: date
+) -> list[PozycjaSkrzynki]:
+    """IFT-2R za każdy zamknięty okres obrotowy spółki z wypłatami, który jest w zestawieniu. Termin ustawowy (art. 26 ust. 3a
+    CIT) po przesunięciu na dzień roboczy; po nim pozycja zostaje z etykietą „Po terminie”, dopóki złożenia nie ma w rejestrze
+    złożeń za ten okres (klucz RRRR-MM, miesiąc końca). Okres, który trwa albo kończy się dziś, nie ma pozycji: jego wypłaty
+    są jeszcze niepełne."""
+    pozycje: list[PozycjaSkrzynki] = []
+    for grupa in zestawienie.ift2r:
+        if grupa.okres.data_do >= dzisiaj or zlozenia_model.zlozono_warunkiem(
+            conn, zlozenia_model.WARUNEK_IFT2R, f"{grupa.okres.data_do:%Y-%m}"
+        ):
+            continue
+        termin = terminarz_model.przesun_na_dzien_roboczy(grupa.termin)
+        pozycje.append(_pozycja_ift2r_nierezydent(grupa, termin, dzisiaj))
+    return pozycje
+
+
+def _pozycja_wpisow_zlego_okresu(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Wpisy IFT zapisane przed regułą okresu (IFT-2R z samym rokiem, IFT bez okresu) nie zamykają pozycji, bo predykaty ich
+    nie dopasowują. Program nie zgaduje, który okres obrotowy miały na myśli, więc pokazuje to jako sprawę do decyzji,
+    zamiast pominąć po cichu."""
+    liczba = zlozenia_model.wpisy_ift_zlego_okresu(conn)
+    if liczba == 0:
+        return ()
+    return (
+        PozycjaSkrzynki(
+            identyfikator="placowe:ift:wpisy-zlego-okresu",
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul="IFT w rejestrze złożeń ma okres w starym kształcie",
+            zdanie=(
+                f"W rejestrze złożeń wpisy IFT-1R albo IFT-2R z okresem w starym kształcie: {liczba}. "
+                "IFT-1R za rok (RRRR), IFT-2R za miesiąc końca okresu obrotowego (RRRR-MM). Program ich nie dopasowuje, "
+                "więc nie zamykają pozycji IFT. Odnotuj złożenie jeszcze raz z poprawnym okresem; starego wpisu nie "
+                "usuwa się, zostaje w rejestrze."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Podatki",
+            cel_nawigacji="Wypłaty wspólników i z umów",
+            naprawa="python -m eliczydlo zlozenia lista",
+        ),
+    )
 
 
 def _pozycja_ift_rozbiezne(
@@ -2526,7 +2600,7 @@ def _pozycja_ift2r_nierezydent(grupa: uslugi_ift.GrupaIft2r, termin: date, dzisi
             f"{kiedy} było {len(wyplaty)} wypłat dla nierezydentów (osoby prawne) na kwotę {kwota} zł, "
             f"podatek {pit} zł. Złóż IFT-2R (art. 26 ust. 3 pkt 2 i ust. 3a CIT) i przepisz kwoty z zestawienia; "
             "program nie wypełnia wzoru tej deklaracji. Złożenie odnotuj w rejestrze złożeń (`python -m eliczydlo "
-            f"zlozenia dodaj --kanal inny --rodzaj IFT-2R --okres {okres.data_od.year} --zlozono <data>`), wtedy pozycja znika."
+            f"zlozenia dodaj --kanal inny --rodzaj IFT-2R --okres {okres.data_do:%Y-%m} --zlozono <data>`), wtedy pozycja znika."
             + _zdanie_certyfikatow(wyplaty, dzisiaj)
         ),
         termin=termin,
@@ -2541,6 +2615,7 @@ def _pozycja_ift_bez_rezydencji(
     wyplaty: tuple[uslugi_dywidenda.WyplataWspolnika, ...], rok: int, termin: date, dzisiaj: date
 ) -> PozycjaSkrzynki:
     kwota, _pit = _kwoty_wyplat(wyplaty)
+    odbiorcy = ", ".join(sorted({w.wspolnik for w in wyplaty}))
     wspolnicy = [w for w in wyplaty if w.rodzaj not in uslugi_ift.RODZAJE_CYWILNE]
     z_umow = [w for w in wyplaty if w.rodzaj in uslugi_ift.RODZAJE_CYWILNE]
     czesci: list[str] = []
@@ -2563,8 +2638,11 @@ def _pozycja_ift_bez_rezydencji(
         tytul=f"IFT za {rok}: wypłaty bez wpisanej rezydencji odbiorcy",
         zdanie=(
             f"W {rok} r. było {' i '.join(czesci)} bez wpisanej rezydencji na łączną kwotę {kwota} zł. "
+            f"Odbiorcy bez rezydencji: {odbiorcy}. "
             + " ".join(wskazowki)
-            + " Bez tego nie wiadomo, czy trzeba złożyć IFT-1R albo IFT-2R, a program nie zgaduje."
+            + " Bez tego nie wiadomo, czy trzeba złożyć IFT-1R albo IFT-2R, a program nie zgaduje. Informację składa się "
+            "dla wszystkich odbiorców z tej listy, a wpis w rejestrze złożeń robi się dopiero po złożeniu informacji dla "
+            "wszystkich, bo zamyka obowiązek za każdego z nich."
         ),
         termin=termin,
         termin_tekst=_termin_tekst(termin, dzisiaj),
