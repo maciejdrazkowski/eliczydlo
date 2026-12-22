@@ -25,13 +25,18 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 
+from lxml import etree
+
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
-from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rejestr_vat
+from eliczydlo.uslugi import jpk as uslugi_jpk
+from tests.conftest import kontekst_testowy
 from tests.golden_pole.przypadki_pola import (
+    NIP_FIRMY,
     NIP_POWIAZANY,
     NAZWA_POWIAZANY,
     XSD_JPK_V7M,
@@ -137,11 +142,53 @@ def test_pazdziernik_2026_rejestr_vat_nalezny_345(baza) -> None:
     assert dane.p_51_do_zaplaty == Decimal("345.00")
 
 
+def _zasiej_profil_czynny_od_wrzesnia(baza) -> None:
+    """Scenariusz: firma jest czynnym podatnikiem VAT od 1.09.2026, a wcześniej była niezarejestrowana
+    (profil z fikstury). Produkcyjna droga JPK_V7M za miesiąc bez profilu czynnego odmawia, więc golden
+    musi mieć profil obowiązujący za październik."""
+    podatki_profil.zaplanuj_zmiane(
+        baza,
+        obowiazuje_od=date(2026, 9, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        metoda_kasowa=False,
+    )
+
+
+def _wartosci_pola(xml, nazwa: str) -> list[Decimal]:
+    """Wartości wszystkich elementów `nazwa` (bez przestrzeni nazw) w XML, jako Decimal."""
+    return [
+        Decimal(el.text)
+        for el in xml.iter()
+        if isinstance(el.tag, str) and el.tag.rpartition("}")[2] == nazwa
+    ]
+
+
 def test_pazdziernik_2026_jpk_v7m_przechodzi_xsd(cfg_pole, baza) -> None:
+    """Droga produkcyjna (`uslugi.jpk.generuj_v7m`, z bramą metody) za październik: XML przechodzi XSD
+    i nosi kwoty scenariusza. Ręcznie: K_19 = 600 + 600 + 300 = 1500,00 zł netto; K_20 = 138 + 138 + 69 =
+    345,00 zł VAT; P_38 = 345 zł należnego; P_51 = 345 zł do zapłaty (P_48 = 0)."""
     _zasil_rejestr(baza)
-    wynik = v7m.generuj(baza, cfg_pole, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
+    _zasiej_profil_czynny_od_wrzesnia(baza)
+    wynik = uslugi_jpk.generuj_v7m(
+        cfg_pole,
+        baza,
+        _OKRES,
+        kontekst=kontekst_testowy("JPK_V7M za październik 2026", nip=NIP_FIRMY),
+        data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0),
+    )
     assert WalidatorXSD(XSD_JPK_V7M).waliduj(wynik.xml_bytes).ok is True
     assert wynik.xml_bytes.startswith(b'<?xml version="1.0" encoding="UTF-8"?>')
     assert wynik.dane.p_38_podatek_nalezny == Decimal("345.00")
     assert len(wynik.dane.sprzedaz) == 3
     assert wynik.sciezka_xml.name == "JPK_V7M_2026-10.xml"
+
+    xml = etree.fromstring(wynik.xml_bytes)
+    assert sum(_wartosci_pola(xml, "K_19")) == Decimal("1500")
+    assert sum(_wartosci_pola(xml, "K_20")) == Decimal("345")
+    assert _wartosci_pola(xml, "P_38") == [Decimal("345")]
+    assert _wartosci_pola(xml, "P_51") == [Decimal("345")]
