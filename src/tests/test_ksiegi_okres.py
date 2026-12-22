@@ -63,7 +63,7 @@ def test_dwa_okresy_nie_moga_nachodzic(conn: sqlite3.Connection):
         conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
     )
     osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
-    with pytest.raises(sqlite3.IntegrityError, match="nachodzi"):
+    with pytest.raises(KsiegiError, match="nachodzi"):
         model.otworz_okres(
             conn, nazwa="2027b", data_od=date(2027, 12, 31), data_do=date(2028, 6, 30)
         )
@@ -169,3 +169,12 @@ def test_okres_13_miesiecy_z_podstawa_zapisuje_ja_w_dzienniku(conn: sqlite3.Conn
         if w["operacja"] == "otwarcie_okresu_obrotowego"
     ]
     assert '"podstawa_dluzszego_okresu": "pierwszy okres spolki od 1.07.2026"' in wpis["dane_po"]
+
+
+def test_nazwa_zajeta_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    """Ta sama nazwa na nienachodzącym okresie: odmowa domenowa (KsiegiError), a nie surowy IntegrityError
+    z UNIQUE. Bez poprawki ten test dostaje sqlite3.IntegrityError, czyli jest czerwony."""
+    model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
+    with pytest.raises(KsiegiError, match="już istnieje"):
+        model.otworz_okres(conn, nazwa="2027", data_od=date(2028, 1, 1), data_do=date(2028, 12, 31))
+    assert [o.nazwa for o in model.okresy(conn)] == ["2027"]
