@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Callable
 
 from eliczydlo.bledy import FakturyError
@@ -59,9 +59,11 @@ def _pozycje(korygowana: DaneFaktury, nowe_netto: Mapping[int, Decimal]) -> tupl
         if netto == przed.wartosc_netto:
             raise FakturyError(
                 f"Pozycja {lp} ma już wartość netto {netto} — nie ma czego korygować.", kod="faktury.korekta_niedozwolona")
-        cena = netto / przed.ilosc
+        # Cena to iloraz zaokrąglony do 8 miejsc (jak P_9A). Zgodność netto sprawdza wartość pozycji po
+        # zaokrągleniu do grosza, tak jak w FA(3); iloraz bez zaokrąglenia nie jest ceną.
+        cena = (netto / przed.ilosc).quantize(_DOKLADNOSC_CENY, rounding=ROUND_HALF_UP)
         po = replace(przed, cena_netto=cena)
-        if cena != cena.quantize(_DOKLADNOSC_CENY) or po.wartosc_netto != netto:
+        if po.wartosc_netto != netto:
             raise FakturyError(
                 f"Wartości netto {netto} pozycji {lp} nie da się zapisać ceną jednostkową "
                 f"przy ilości {przed.ilosc} (cena musi mieć najwyżej 8 miejsc po "

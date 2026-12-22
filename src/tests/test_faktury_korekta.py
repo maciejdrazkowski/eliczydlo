@@ -963,3 +963,36 @@ def test_ryczaltowiec_nie_koryguje_faktury_przed_numerem_i_wysylka(cfg, conn, ks
     assert blad.value.kod == "faktury.forma_ryczalt"
     assert _liczba_faktur(conn) == przed
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
+
+
+def test_cena_korekty_zaokraglona_do_8_miejsc_przechodzi_gdy_netto_zgadza_sie_do_grosza():
+    # Ręcznie: 3 szt. po 100,00 zł netto (300,00). Korekta do 200,00 zł netto: cena 200 / 3 = 66,66666667
+    # (8 miejsc, zaokrąglenie połówkowe w górę), 3 × 66,66666667 = 200,00000001, po zaokrągleniu do grosza 200,00.
+    korygowana = DaneFaktury(
+        numer="FV/2026/3",
+        data_wystawienia=date(2026, 10, 10),
+        data_sprzedazy=date(2026, 10, 10),
+        miejsce_wystawienia="Wejherowo",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_POWIAZANY,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Dostawa towaru", ilosc=Decimal("3"), jm="szt.", cena_netto=Decimal("100.00"),
+                stawka_vat="23",
+            ),
+        ),
+        termin_platnosci=date(2026, 10, 17),
+    )
+    zbuduj = faktury_korekta.przygotuj_korekte(
+        korygowana,
+        nr_ksef_korygowanej=_KSEF_FV2,
+        nowe_netto={1: Decimal("200.00")},
+        przyczyna=_PRZYCZYNA,
+        typ_korekty=2,
+        data_wystawienia=date(2026, 10, 19),
+        termin_platnosci=None,
+    )
+    nowa = zbuduj("FK/2026/1").pozycje[1]
+    assert nowa.cena_netto == Decimal("66.66666667")
+    assert nowa.wartosc_netto == Decimal("200.00")
