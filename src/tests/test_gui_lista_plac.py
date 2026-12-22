@@ -639,3 +639,84 @@ def test_ewidencja_pokazuje_potwierdzenie_i_zapisuje_wiersz(qtbot, monkeypatch, 
     finally:
         conn.close()
     assert zapis == 1
+
+
+def test_zaksieguj_z_okna_wola_usluge_dla_zaznaczonej_listy(qtbot, monkeypatch, watek_z_lista):
+    """„Zaksięguj listę…” z okna woła tę samą usługę co CLI i strona (`polecenia.zaksieguj_liste_plac`) z id
+    zaznaczonej, zatwierdzonej listy. Ciało zamienione na `pass` albo inne polecenie zostawia wywołania puste.
+    Wpis KPiR albo dekret sprawdzają testy usługi (tests/test_place_ksiegowanie.py), bo księgowanie wymaga
+    środowiska księgowego, którego okno nie buduje."""
+    cfg, watek, _sciezka, lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+
+    class _PytanieTak:
+        StandardButton = QMessageBox.StandardButton
+
+        @staticmethod
+        def question(*_args, **_kwargs):
+            return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(modul_ekranu, "QMessageBox", _PytanieTak)
+    ekran._zatwierdz()
+    qtbot.waitUntil(
+        lambda: ekran._zaznaczona_lista() is not None and ekran._zaznaczona_lista().status == "zatwierdzona",
+        timeout=5000,
+    )
+    _czekaj_na_odczyt(qtbot, ekran)
+
+    wywolania: list[dict[str, object]] = []
+
+    def zaksieguj(cfg_, conn_, *, kontekst, lista_id):
+        wywolania.append({"lista_id": lista_id})
+
+    monkeypatch.setattr(polecenia, "zaksieguj_liste_plac", zaksieguj)
+    ekran._zaksieguj()
+    qtbot.waitUntil(lambda: wywolania == [{"lista_id": lista_id}], timeout=5000)
+
+
+def test_nieobecnosc_z_okna_wola_usluge_z_polami_dialogu(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """„+ Nieobecność (331)…” z okna woła `polecenia.dodaj_nieobecnosc_listy_plac` z id listy, umową i polami
+    dialogu, w tym oświadczeniem o dniach u innych płatników (art. 92 § 1 pkt 1 KP). Ciało zamienione na `pass`
+    albo inne polecenie zostawia wywołania puste. Wiersz nieobecności sprawdzają testy usługi."""
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    lista_id = _zasiej(cfg, sciezka_bazy)
+    conn = db.polacz(sciezka_bazy)
+    umowa_id = uslugi_place.lista_umow_placowych(conn)[0].id
+    conn.close()
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranListaPlac(cfg, watek)
+        qtbot.addWidget(ekran)
+        _czekaj_na_odczyt(qtbot, ekran)
+        _wybierz_liste(qtbot, ekran, lista_id)
+        _wypelnij_dialog(
+            monkeypatch,
+            modul_ekranu._DodajNieobecnoscDialog,
+            umowa_id,
+            _od="2026-11-02",
+            _do="2026-11-11",
+            _czas_pracy="2025-11:tak:0,00",
+            _dni_u_innych="30",
+        )
+        wywolania: list[dict[str, object]] = []
+
+        def dodaj(cfg_, conn_, *, kontekst, **dane):
+            wywolania.append(dane)
+
+        monkeypatch.setattr(polecenia, "dodaj_nieobecnosc_listy_plac", dodaj)
+        ekran._dodaj_nieobecnosc()
+        qtbot.waitUntil(lambda: len(wywolania) == 1, timeout=5000)
+        assert wywolania[0]["lista_id"] == lista_id
+        assert wywolania[0]["umowa_id"] == umowa_id
+        assert wywolania[0]["okres_od_tekst"] == "2026-11-02"
+        assert wywolania[0]["dni_u_innych_platnikow_tekst"] == "30"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
