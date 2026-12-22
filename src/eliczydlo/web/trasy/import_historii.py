@@ -4,9 +4,10 @@ partii plików FA(3) i zatwierdzenie.
 Trzy klienty tej samej drogi usługowej (`uslugi.import_historii`): CLI
 `import-historii`, ten ekran i okno. Podgląd NICZEGO nie zapisuje; zatwierdzenie
 jest osobnym POST-em z tymi samymi plikami i wpisanym napisem potwierdzenia
-(`ekrany.sprawdz_potwierdzenie`), bo strona nie ma stanu między żądaniami —
-plik, który użytkownik widział w podglądzie, ma być plikiem, który program czyta
-przy zatwierdzeniu, więc nic nie podróżuje w ukrytych polach.
+(`ekrany.sprawdz_potwierdzenie`), bo strona nie ma stanu między żądaniami.
+Plik, który użytkownik widział w podglądzie, ma być plikiem, który program czyta
+przy zatwierdzeniu: formularz zatwierdzenia niesie tylko skróty SHA-256 plików
+z podglądu (nie ich treść), a zatwierdzenie odmawia, gdy skróty się nie zgadzają.
 """
 
 from __future__ import annotations
@@ -144,6 +145,7 @@ def _strona(
         "token_podglad": operacje.nowy_token(),
         "token_zatwierdz": operacje.nowy_token(),
         "limit_mib": str(ekrany.LIMIT_PODGLAD_JPK // (1024 * 1024)),
+        "skroty_podgladu": [] if podglad is None else list(podglad.skroty_sha256),
     }
     if podglad is not None:
         kontekst["podglad"] = {
@@ -190,9 +192,11 @@ async def zatwierdz(
     pliki: list[UploadFile] = File(...),
     potwierdzenie: str = Form(""),
     token_operacji: str = Form(""),
+    sha256: list[str] = Form([]),
 ) -> Response:
-    """Zatwierdzenie: te same pliki co w podglądzie, napis potwierdzenia,
-    wstawienie do rejestru (adapter mutujący, jak CLI `--zatwierdz`)."""
+    """Zatwierdzenie: te same pliki co w podglądzie (ich skróty SHA-256 z formularza
+    podglądu), napis potwierdzenia, wstawienie do rejestru (adapter mutujący, jak CLI
+    `--zatwierdz`)."""
     ekrany.sprawdz_potwierdzenie(potwierdzenie, FRAZA_POTWIERDZENIA)
     operacje.sprawdz_token(token_operacji)
     wczytane = await _wczytaj_pliki(pliki)
@@ -204,6 +208,7 @@ async def zatwierdz(
                 kon.conn,
                 wczytane,
                 kontekst=kon.kontekst("strona: zatwierdzenie importu historii FA(3)"),
+                oczekiwane_sha256=tuple(sha256),
             )
             tekst = f"Zaimportowano faktur: {len(wynik.importowane)}."
             if wynik.pominiete_duplikaty:

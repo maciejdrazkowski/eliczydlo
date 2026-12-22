@@ -43,7 +43,14 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi.rozliczenie import Artefakt, PodsumowanieZamkniecia, StanKroku
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow, potwierdz_stawke_cit_testowo
+from tests.conftest import (
+    NIP_TESTOWY,
+    kontekst_testowy,
+    oznacz_podmiot,
+    potwierdz_stawke_cit_testowo,
+    uzupelnij_braki_konfiguracji,
+    zasiej_zbieg_tytulow,
+)
 
 ROK = 2026
 OKRES = f"{ROK}-08"
@@ -583,6 +590,9 @@ def spolka_gotowa(qtbot, tmp_path, pomost_zadan):
         data_rozpoczecia=date(2026, 1, 1),
         forma_prawna="sp_zoo",
     )
+    # Szablon zostawia pola do uzupełnienia (m.in. status VAT); okno odmawia ich odczytu, więc podmiot
+    # testowy ma być gotowy do pracy, jak w pozostałych testach okien.
+    uzupelnij_braki_konfiguracji(wynik.plik_config)
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
 
     conn = db.polacz(wynik.sciezka_bazy)

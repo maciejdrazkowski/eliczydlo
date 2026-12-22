@@ -10,7 +10,7 @@ Wartości oczekiwane są policzone ręcznie z przepisu, nie z kodu:
 * podział z uchwały 2027 płaci się do 31.03.2028 (piątek, nie dzień wolny);
 * koniec pierwszego miesiąca 1.02.2027 to 28.02.2027.
 
-MUTACJA-DOWOD: zmiana `podatek_ryczaltu_grosze` na `ROUND_HALF_EVEN` czerwieni
+MUTACJA-DOWOD: zmiana `podatek_okresu_grosze` na `ROUND_HALF_EVEN` czerwieni
 `test_zaokraglenie_polowa_idzie_w_gore`; zmiana `pomniejszenie_pit_grosze` na 100 % czerwieni
 `test_pomniejszenie_pit_90_i_70_procent`.
 """
@@ -44,13 +44,16 @@ def test_nieznany_status_stawki_to_odmowa():
 
 
 def test_zaokraglenie_polowa_idzie_w_gore():
-    # 125,05 zł × 10 % = 12,505 zł → 13 zł
-    assert podatki_estonski.podatek_ryczaltu_grosze(12505, "maly", date(2027, 6, 1)) == 1300
+    # Podstawa 125,05 zł zaokrąglona do pełnych złotych to 125 zł; 10 % to 12,50 zł, połówka w górę → 13 zł
+    # (przy ROUND_HALF_EVEN wyszłoby 12 zł, więc test pilnuje trybu zaokrąglenia).
+    assert podatki_estonski.podatek_okresu_grosze(12505, "maly", date(2027, 6, 1)) == 1300
 
 
 def test_podatek_ryczaltu_20_procent_zaokragla_do_zlotych():
     # 12 345,67 zł × 20 % = 2 469,134 zł → 2 469 zł
-    assert podatki_estonski.podatek_ryczaltu_grosze(1234567, "pozostaly", date(2027, 6, 1)) == 246900
+    assert podatki_estonski.podatek_okresu_grosze(1234567, "pozostaly", date(2027, 6, 1)) == 246900
+    # Ręcznie: 1 004,60 zł zaokrąglone do podstawy 1 005 zł, 10 % to 100,50 zł, w górę do 101 zł.
+    assert podatki_estonski.podatek_okresu_grosze(100460, "maly", date(2027, 6, 1)) == 10100
 
 
 def test_pomniejszenie_pit_90_i_70_procent():
@@ -104,12 +107,27 @@ def test_rozpoczynajacy_tylko_w_roku_rozpoczecia_dzialalnosci():
 def test_warunek_niespelniony_jest_wskazany_po_kodzie():
     odpowiedzi = {o.kod: True for o in podatki_estonski.OSWIADCZENIA}
     odpowiedzi["zatrudnienie_lub_wydatki"] = False
-    assert [o.kod for o in podatki_estonski.niespelnione(odpowiedzi)] == ["zatrudnienie_lub_wydatki"]
+    assert [o.kod for o in podatki_estonski.niespelnione(odpowiedzi, "pozostaly")] == ["zatrudnienie_lub_wydatki"]
 
 
 def test_brak_odpowiedzi_liczy_sie_jako_niespelniony_warunek():
     odpowiedzi = {o.kod: True for o in podatki_estonski.OSWIADCZENIA if o.kod != "brak_sprawozdan_msr"}
-    assert [o.kod for o in podatki_estonski.niespelnione(odpowiedzi)] == ["brak_sprawozdan_msr"]
+    assert [o.kod for o in podatki_estonski.niespelnione(odpowiedzi, "pozostaly")] == ["brak_sprawozdan_msr"]
+
+
+def test_rozpoczynajacy_nie_odpowiada_na_warunek_zatrudnienia():
+    # Art. 28j ust. 2 pkt 2: warunek zatrudnienia nie dotyczy roku rozpoczęcia i dwóch kolejnych, więc „nie” go nie blokuje.
+    odpowiedzi = {o.kod: True for o in podatki_estonski.OSWIADCZENIA}
+    odpowiedzi["zatrudnienie_lub_wydatki"] = False
+    assert podatki_estonski.niespelnione(odpowiedzi, "rozpoczynajacy") == ()
+    assert [o.kod for o in podatki_estonski.niespelnione(odpowiedzi, "maly")] == ["zatrudnienie_lub_wydatki"]
+
+
+def test_rozpoczynajacy_nie_wymaga_odpowiedzi_na_warunek_zatrudnienia_a_inne_nadal_tak():
+    odpowiedzi = {o.kod: True for o in podatki_estonski.OSWIADCZENIA if o.kod != "zatrudnienie_lub_wydatki"}
+    assert podatki_estonski.niespelnione(odpowiedzi, "rozpoczynajacy") == ()
+    odpowiedzi["brak_sprawozdan_msr"] = False
+    assert [o.kod for o in podatki_estonski.niespelnione(odpowiedzi, "rozpoczynajacy")] == ["brak_sprawozdan_msr"]
 
 
 def test_nieznany_warunek_to_odmowa():

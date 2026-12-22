@@ -41,6 +41,8 @@ from eliczydlo.gui.screens import skrzynka as modul_ekranu
 from eliczydlo.gui.screens.skrzynka import EkranSkrzynka
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
+from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi.skrzynka import KATEGORIE, PozycjaSkrzynki, Skrzynka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -1133,10 +1135,13 @@ def test_formularz_zdarzenia_wola_usluge_z_polami(qtbot, monkeypatch, watek_goto
 
     def zapisz(cfg, conn, *, rodzaj, data, kontekst, forma, kapital, udzial, oplaty, bilans_tekst):
         wywolania.append((rodzaj, data.isoformat(), kapital, bilans_tekst))
-        return None
+        # Okno czyta wynik zapisu (rodzaj, data, bilans), więc usługa zwraca zdarzenie bez kwot.
+        return uslugi_zdarzenia.Zdarzenie(rodzaj, data, None, None, None, None, None)
 
     monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
     monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    # Po zapisie okno pokazuje potwierdzenie; test sprawdza wywołanie usługi, nie treść tego okna.
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_k: QMessageBox.StandardButton.Ok)
     ekran = _ekran(qtbot, cfg, watek)
     ekran._zdarzenie_rodzaj.setCurrentIndex(ekran._zdarzenie_rodzaj.findData("wpis_krs"))
     ekran._zdarzenie_data.setDate(QDate(2027, 3, 1))
@@ -1155,11 +1160,14 @@ def test_formularz_zdarzenia_ma_wykreslenie_i_wola_usluge(qtbot, monkeypatch, wa
 
     def zapisz(cfg, conn, *, rodzaj, data, kontekst, forma, kapital, udzial, oplaty, bilans_tekst):
         wywolania.append((rodzaj, data.isoformat(), kapital, bilans_tekst))
-        return None
+        # Okno czyta wynik zapisu (rodzaj, data, bilans), więc usługa zwraca zdarzenie bez kwot.
+        return uslugi_zdarzenia.Zdarzenie(rodzaj, data, None, None, None, None, None)
 
     monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
     # Zapis zdarzenia pyta o rodzaj i datę przed wysłaniem; test je potwierdza.
     monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    # Po zapisie okno pokazuje potwierdzenie; test sprawdza wywołanie usługi, nie treść tego okna.
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_k: QMessageBox.StandardButton.Ok)
     ekran = _ekran(qtbot, cfg, watek)
     indeks = ekran._zdarzenie_rodzaj.findData("wykreslenie")
     assert indeks >= 0
@@ -1195,7 +1203,7 @@ def test_zapis_zdarzenia_bez_potwierdzenia_nic_nie_wola(qtbot, monkeypatch, wate
 
     def zapisz(cfg, conn, *, rodzaj, data, kontekst, forma, kapital, udzial, oplaty, bilans_tekst):
         wywolania.append((rodzaj, data.isoformat()))
-        return None
+        return uslugi_zdarzenia.Zdarzenie(rodzaj, data, None, None, None, None, None)
 
     monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
     pytania: list[tuple[object, ...]] = []
@@ -1217,6 +1225,8 @@ def test_zapis_zdarzenia_bez_potwierdzenia_nic_nie_wola(qtbot, monkeypatch, wate
     monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
     ekran._przycisk_zdarzenie.click()
     qtbot.waitUntil(lambda: wywolania == [("wykreslenie", "2028-03-20")], timeout=5000)
+    # Po zapisie formularz się czyści, więc drugi klik nie wysyła tego samego wpisu.
+    qtbot.waitUntil(lambda: ekran._zdarzenie_rodzaj.currentData() == "", timeout=5000)
 
 
 def test_cel_spoza_mapy_okna_wylacza_przycisk_z_powodem(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
@@ -1277,9 +1287,12 @@ def test_ogloszenie_likwidacji_wola_usluge(qtbot, monkeypatch, watek_gotowy):
 
     def wpisz(cfg_, conn, *, kontekst, data_tekst):
         wywolania.append((data_tekst,))
-        return None
+        return uslugi_likwidacja.WynikOgloszenia(
+            likwidacja_id=1, data_ogloszenia=date(2027, 10, 15), podzial_najwczesniej=date(2028, 4, 16)
+        )
 
     monkeypatch.setattr(polecenia, "wpisz_ogloszenie_likwidacji", wpisz)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
     ekran = _ekran(qtbot, cfg, watek)
     ekran._ogloszenie_data.setDate(QDate(2027, 10, 15))
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
@@ -1287,41 +1300,112 @@ def test_ogloszenie_likwidacji_wola_usluge(qtbot, monkeypatch, watek_gotowy):
     qtbot.waitUntil(lambda: wywolania == [("2027-10-15",)], timeout=5000)
 
 
+def test_ogloszenie_bez_wybranej_daty_nic_nie_wola(qtbot, monkeypatch, watek_gotowy):
+    """Pole daty startuje bez dnia. Kliknięcie bez wybranej daty pokazuje ostrzeżenie i nie wola usługi,
+    więc dzisiejszy dzień nie trafia do wiersza przypadkiem."""
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[object] = []
+    ostrzezenia: list[object] = []
+    monkeypatch.setattr(polecenia, "wpisz_ogloszenie_likwidacji", lambda *_a, **_k: wywolania.append(1))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **_k: ostrzezenia.append(a))
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    ekran = _ekran(qtbot, cfg, watek)
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    assert ekran._ogloszenie_data.date() == ekran._ogloszenie_data.minimumDate()
+    ekran._przycisk_ogloszenie.click()
+    assert len(ostrzezenia) == 1
+    assert wywolania == []
+
+
+def test_ogloszenie_pokazuje_date_i_podzial_przed_zapisem(qtbot, monkeypatch, watek_gotowy):
+    """Przed zapisem okno pokazuje datę i najwcześniejszy podział majątku. Odpowiedź „Nie” nie wola usługi.
+    Ręcznie: ogłoszenie 15.10.2027 kończy termin 15.04.2028, podział wolno od 16.04.2028."""
+    from PySide6.QtCore import QDate
+
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[object] = []
+    pytania: list[str] = []
+
+    def pytaj(_okno, _tytul, tekst, *_a, **_k):
+        pytania.append(tekst)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(polecenia, "wpisz_ogloszenie_likwidacji", lambda *_a, **_k: wywolania.append(1))
+    monkeypatch.setattr(QMessageBox, "question", pytaj)
+    ekran = _ekran(qtbot, cfg, watek)
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    ekran._ogloszenie_data.setDate(QDate(2027, 10, 15))
+    ekran._przycisk_ogloszenie.click()
+    assert len(pytania) == 1
+    assert "2027-10-15" in pytania[0]
+    assert "2028-04-16" in pytania[0]
+    assert wywolania == []
+
+
 def test_otwarcie_likwidacji_bez_potwierdzenia_nic_nie_wola(qtbot, monkeypatch, watek_gotowy):
-    """Odmowa w oknie potwierdzenia zostawia księgi: usługa nie jest wołana."""
+    """Odmowa w oknie potwierdzenia zostawia księgi: usługa nie jest wołana, a okno nie wchodzi w stan
+    zajęty. `_zajety` ustawia się SYNCHRONICZNIE przed zleceniem do wątku bazy, więc asercja zaraz po kliku
+    łapie usunięcie warunku odpowiedzi (bez niego `_zajety` jest True od razu). Liczymy też pytanie: jedno,
+    z tytułem „Otwarcie likwidacji”."""
     from PySide6.QtWidgets import QMessageBox
 
     cfg, watek, _ = watek_gotowy
     wywolania: list[object] = []
+    pytania: list[tuple[object, ...]] = []
+
+    def pytaj(*argumenty: object, **_k: object) -> QMessageBox.StandardButton:
+        pytania.append(argumenty)
+        return QMessageBox.StandardButton.No
+
     monkeypatch.setattr(polecenia, "otworz_likwidacje", lambda *_a, **_k: wywolania.append(1))
-    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.No)
+    monkeypatch.setattr(QMessageBox, "question", pytaj)
     ekran = _ekran(qtbot, cfg, watek)
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_likwidacja.click()
+
+    assert len(pytania) == 1
+    assert pytania[0][1] == "Otwarcie likwidacji"
+    assert not ekran._zajety
     assert wywolania == []
 
 
 def test_otwarcie_likwidacji_wola_usluge_po_potwierdzeniu(qtbot, monkeypatch, watek_gotowy):
     """„Otwórz likwidację” po potwierdzeniu przekazuje datę i podstawę do tej samej
-    funkcji co CLI i strona (`klienci.polecenia.otworz_likwidacje`)."""
+    funkcji co CLI i strona (`klienci.polecenia.otworz_likwidacje`). Pytanie pada dokładnie raz."""
     from PySide6.QtCore import QDate
     from PySide6.QtWidgets import QMessageBox
 
     cfg, watek, _ = watek_gotowy
     wywolania: list[tuple[object, ...]] = []
+    pytania: list[tuple[object, ...]] = []
 
     def otworz(cfg_, conn, *, kontekst, data_tekst, podstawa):
         wywolania.append((data_tekst, podstawa))
-        return None
+        return uslugi_likwidacja.WynikOtwarcia(
+            likwidacja_id=1,
+            data_otwarcia=date(2027, 9, 30),
+            ostatni_dzien_okresu_przed=date(2027, 9, 29),
+            okres_przed_id=1,
+            okres_przed_nazwa="2027",
+            okres_przed_zamkniety=False,
+            okres_likwidacji_nazwa="likwidacja 2027",
+            koniec_okresu_likwidacji=date(2027, 12, 31),
+            przeniesione_dekrety=0,
+        )
+
+    def pytaj(*argumenty: object, **_k: object) -> QMessageBox.StandardButton:
+        pytania.append(argumenty)
+        return QMessageBox.StandardButton.Yes
 
     monkeypatch.setattr(polecenia, "otworz_likwidacje", otworz)
-    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "question", pytaj)
     ekran = _ekran(qtbot, cfg, watek)
     ekran._likwidacja_data.setDate(QDate(2027, 9, 30))
     ekran._likwidacja_podstawa.setText("uchwała 1/2027")
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_likwidacja.click()
     qtbot.waitUntil(lambda: wywolania == [("2027-09-30", "uchwała 1/2027")], timeout=5000)
+    assert len(pytania) == 1
 
 
 def test_zawieszenie_wola_usluge_z_datami_i_podstawa(qtbot, monkeypatch, watek_gotowy):
@@ -1374,3 +1458,86 @@ def test_okno_pokazuje_tytul_zeznania_z_formy_jak_podaje_usluga(
 
     assert ekran._tabela.rowCount() == 1
     assert ekran._tabela.item(0, 1).text() == tytul
+
+
+def test_formularze_spolki_zostaja_przy_pustej_skrzynce(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Zdarzenia, likwidacja i ogłoszenie nie zależą od tego, czy coś czeka na decyzję. Pusta skrzynka chowa
+    tabelę, a te formularze zostają, bo żadne inne okno tych czynności nie ma.
+
+    MUTACJA-DOWOD: powrót formularzy do `_lewa` chowa je razem z tabelą, asercje o widoczności czerwienieją."""
+    cfg, watek, _ = watek_gotowy
+    _podmien(monkeypatch, _skrzynka_sztuczna())
+    ekran = _ekran(qtbot, cfg, watek)
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_SKRZYNKA):
+        ekran.odswiez()
+
+    assert not ekran._lewa.isVisibleTo(ekran)
+    assert ekran._zdarzenia.isVisibleTo(ekran)
+    assert ekran._likwidacja.isVisibleTo(ekran)
+    assert ekran._ogloszenie.isVisibleTo(ekran)
+
+
+def test_odmowa_zapisu_zdarzenia_wraca_zdanie_z_listy(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Odmowa usługi po zleceniu zapisu zostawiała nad tabelą „Ładowanie…”. Po odmowie skrzynka czyta się
+    od nowa i zdanie wraca takie samo jak przed zapisem.
+
+    MUTACJA-DOWOD: usunięcie `self.odswiez()` z `_blad_zdarzenia` zostawia „Ładowanie…” i asercja czerwieni się."""
+    from PySide6.QtCore import QDate
+
+    from eliczydlo.bledy import NieprawidloweDaneError
+
+    cfg, watek, _ = watek_gotowy
+    _podmien(monkeypatch, _skrzynka_sztuczna((_pozycja(),)))
+    ekran = _ekran(qtbot, cfg, watek)
+    with pomost_zadan.czekaj_na(qtbot, _POL_SKRZYNKA):
+        ekran.odswiez()
+    zdanie = ekran._zdanie_stanu.text()
+
+    def odmow(cfg_, conn, **_k):
+        raise NieprawidloweDaneError("odmowa testowa", kod="podmiot.zle_dane")
+
+    monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", odmow)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    ekran._zdarzenie_rodzaj.setCurrentIndex(ekran._zdarzenie_rodzaj.findData("wykreslenie"))
+    ekran._zdarzenie_data.setDate(QDate(2028, 3, 20))
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    ekran._przycisk_zdarzenie.click()
+
+    qtbot.waitUntil(lambda: not ekran._zajety and ekran._zdanie_stanu.text() == zdanie, timeout=5000)
+
+
+def test_ogloszenie_bez_daty_nie_zleca_nic_a_pytanie_pokazuje_podzial(qtbot, monkeypatch, watek_gotowy):
+    """Data ogłoszenia nie ma domyślnej wartości: pole startuje puste, klik bez daty ostrzega i nie zleca zapisu.
+    Z datą pytanie podaje najwcześniejszy podział majątku, a odpowiedź „Nie” nie zleca zapisu.
+    Ręcznie: ogłoszenie 15.10.2027, sześć miesięcy do 15.04.2028, podział od 16.04.2028 (KSH art. 286 § 1).
+
+    MUTACJA-DOWOD: `QDateEdit(QDate.currentDate())` zamiast pustej daty zlecają zapis bez ostrzeżenia i pytania."""
+    from PySide6.QtCore import QDate
+
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[object] = []
+    ostrzezenia: list[tuple[object, ...]] = []
+    pytania: list[tuple[object, ...]] = []
+
+    def pytaj(*argumenty: object, **_k: object) -> QMessageBox.StandardButton:
+        pytania.append(argumenty)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(polecenia, "wpisz_ogloszenie_likwidacji", lambda *_a, **_k: wywolania.append(1))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **_k: ostrzezenia.append(a))
+    monkeypatch.setattr(QMessageBox, "question", pytaj)
+    ekran = _ekran(qtbot, cfg, watek)
+    assert ekran._ogloszenie_data.date() == ekran._ogloszenie_data.minimumDate()
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+
+    ekran._przycisk_ogloszenie.click()
+    assert len(ostrzezenia) == 1
+    assert pytania == []
+    assert wywolania == []
+
+    ekran._ogloszenie_data.setDate(QDate(2027, 10, 15))
+    ekran._przycisk_ogloszenie.click()
+    assert len(pytania) == 1
+    assert "2028-04-16" in pytania[0][2]
+    assert wywolania == []

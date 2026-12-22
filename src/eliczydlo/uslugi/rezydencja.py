@@ -22,7 +22,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_spolki_wspolnika
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.wejscie import operacja
 
 KRAJ_POLSKA = "PL"
@@ -147,8 +147,14 @@ def ustaw(
     osoba_n = _osoba(osoba)
     kraj_n = _kraj(kraj)
     if ubezpieczony_id is None and _powiazanie_odbiorcy(conn, odbiorca_n) is None:
-        # Dywidenda i odsetki wspólnika są tylko spółki. JDG wpisuje rezydencję osoby z kartoteki płacowej (umowa).
-        wymagaj_spolki_wspolnika(cfg)
+        # JDG nie ma wspólników, więc jej rezydencję odbiorcy wpisuje się przy osobie z kartoteki płacowej (umowa).
+        # Bez numeru osoby program nie zgaduje, kogo to dotyczy: odmawia z podaniem, czego brakuje.
+        if not prowadzi_ksiegi_handlowe(cfg):
+            raise NieprawidloweDaneError(
+                "Jednoosobowa działalność nie ma wspólników. Rezydencję odbiorcy wpisuje się przy osobie z umowy: "
+                "podaj jej numer z kartoteki płacowej (`--ubezpieczony NR`, numer osoby z `place umowa lista`).",
+                kod="rezydencja.ubezpieczony_wymagany",
+            )
     if odlacz and ubezpieczony_id is not None:
         raise NieprawidloweDaneError(
             "Podaj numer osoby albo zdjęcie powiązania (--odlacz), nie oba naraz.",

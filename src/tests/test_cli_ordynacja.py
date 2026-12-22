@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from tests.test_cli_dywidenda import _config_spolka
 from tests.test_cli_podatki_profil import _polacz, _uruchom, repo  # noqa: F401  (fixtura profilu JDG)
 
 
@@ -78,16 +79,23 @@ def test_interpretacja_wniosek_15_01_termin_15_04_bez_daty_nie_zaklada_milczenia
 
 
 def test_interpretacja_zmiana_przed_milczeniem_odmawia(repo, capsys):  # noqa: F811
-    # Bez doręczenia i bez daty wydania milczenie działa od 16.04.2027 (art. 14o § 1). Zmiana 10.03.2027 jest przed nim.
+    # Bez doręczenia milczenie działa dopiero po przyjęciu go w rejestrze (zamknięcie od 16.04.2027, art. 14o § 1).
+    # Wtedy zmiana 15.04.2027 jest przed dniem milczenia: program odmawia i nie zapisuje daty zmiany (art. 14o § 2).
     _uruchom(
         repo, "ordynacja", "interpretacja", "dodaj", "--znak", "DKIS-2", "--zakres", "x", "--zlozenie", "2027-01-15",
     )
+    assert _uruchom(
+        repo, "ordynacja", "interpretacja", "zamknij", "--id", "1", "--zamkniecie", "przyjeta_milczaca",
+        "--data", "2027-04-16",
+    ) == 0
     capsys.readouterr()
     kod = _uruchom(
-        repo, "ordynacja", "interpretacja", "zmiana", "--id", "1", "--data", "2027-03-10", "--rozliczenie", "kwartalne",
+        repo, "ordynacja", "interpretacja", "zmiana", "--id", "1", "--data", "2027-04-15", "--rozliczenie", "kwartalne",
     )
     assert kod == 1
-    assert "BŁĄD" in capsys.readouterr().out
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD" in wyjscie
+    assert "2027-04-16" in wyjscie
     assert _wiersze(repo, "SELECT data_zmiany FROM interpretacja_indywidualna") == [(None,)]
 
 
@@ -413,3 +421,41 @@ def test_lista_interpretacji_podaje_date_wydania_i_nie_pisze_o_braku_doreczenia(
     assert "wydana: brak, doręczona: 2027-04-20, milczenie nie ustalono," in wyjscie
     assert "brak daty wydania i doręczenia" not in wyjscie
     assert "wydana: 2027-04-10, doręczona: brak, bez milczenia," in wyjscie
+
+
+def test_ochrona_spolki_konczy_sie_z_jej_rokiem_podatkowym_art_14m(tmp_path, capsys):  # noqa: F811
+    # Spółka, okres obrotowy 01.07.2026 do 30.06.2027. Wniosek złożony 15.01.2027, doręczenie 01.03.2027 (w terminie 15.04.2027),
+    # zmiana doręczona 10.05.2027. Art. 14m § 2 pkt 1: ochrona do końca roku podatkowego, czyli do 30.06.2027, nie do 31.12.2027.
+    _config_spolka(tmp_path)
+    assert _uruchom(
+        tmp_path, "ksiegi", "okres", "otworz", "--nazwa", "2026-2027", "--od", "2026-07-01", "--do", "2027-06-30",
+    ) == 0
+    assert _uruchom(
+        tmp_path, "ordynacja", "interpretacja", "dodaj", "--znak", "DKIS-S1", "--zakres", "x", "--zlozenie", "2027-01-15",
+    ) == 0
+    assert _uruchom(tmp_path, "ordynacja", "interpretacja", "doreczenie", "--id", "1", "--data", "2027-03-01") == 0
+    assert _uruchom(
+        tmp_path, "ordynacja", "interpretacja", "zmiana", "--id", "1", "--data", "2027-05-10", "--rozliczenie", "roczne",
+    ) == 0
+    capsys.readouterr()
+    assert _uruchom(tmp_path, "ordynacja", "interpretacja", "lista") == 0
+    assert "ochrona do 2027-06-30" in capsys.readouterr().out
+
+
+def test_zmiana_spolki_bez_okresu_obrotowego_odmawia_bez_zapisu(tmp_path, capsys):  # noqa: F811
+    # Spółka bez okresu obejmującego 10.05.2027: nie wiadomo, do końca którego roku trwa ochrona. Program odmawia i nie
+    # zapisuje daty zmiany, bo nie zgaduje końca roku podatkowego.
+    _config_spolka(tmp_path)
+    assert _uruchom(
+        tmp_path, "ordynacja", "interpretacja", "dodaj", "--znak", "DKIS-S2", "--zakres", "x", "--zlozenie", "2027-01-15",
+    ) == 0
+    assert _uruchom(tmp_path, "ordynacja", "interpretacja", "doreczenie", "--id", "1", "--data", "2027-03-01") == 0
+    capsys.readouterr()
+    kod = _uruchom(
+        tmp_path, "ordynacja", "interpretacja", "zmiana", "--id", "1", "--data", "2027-05-10", "--rozliczenie", "roczne",
+    )
+    assert kod == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD" in wyjscie
+    assert "Nie ma okresu obrotowego obejmującego 2027-05-10" in wyjscie
+    assert _wiersze(tmp_path, "SELECT data_zmiany FROM interpretacja_indywidualna") == [(None,)]

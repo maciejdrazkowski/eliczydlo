@@ -426,6 +426,95 @@ def test_zaliczka_za_miesiac_poza_okresami_odmawia_z_powodem(
     assert "ksiegi okres otworz" in str(blad.value)
 
 
+def test_zaliczka_za_miesiac_z_okresem_zaczynajacym_sie_w_polowie_miesiaca_liczy_sie(
+    dwa_podmioty_jdg_i_spolka, monkeypatch
+):
+    """Okres 2026-03-15 do 2026-12-31 nie obejmuje 1 marca. Dawne rozwiązanie
+    okresu z pierwszego dnia miesiąca odmawiało zaliczki za marzec, choć CLI
+    i ekran wyliczeń liczą ją w tym okresie. Okres ma 10 miesięcy, więc mieści
+    się bez podstawy (limit bez podstawy to 12).
+
+    Oczekiwany `okres_id` to id jedynego okresu spółki; kwoty tu nie są
+    przedmiotem testu, bo usługa jest podmieniona.
+
+    MUTACJA-DOWOD: przywróć `okres = ksiegi_model.okres_dla_daty(conn,
+    date.fromisoformat(f"{miesiac}-01"))` w `klienci/polecenia.py::
+    policz_zaliczke_cit` — adapter rzuca `RuntimeError` przed wywołaniem usługi."""
+    from eliczydlo.core import config as core_config
+
+    dwa = dwa_podmioty_jdg_i_spolka
+    cfg = core_config.wczytaj(sciezka_config=dwa.spolka.plik_config)
+    conn = db.polacz(dwa.spolka.sciezka_bazy)
+    try:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn,
+            kontekst=kontekst_testowy(reason="okres od połowy marca", nip=dwa.spolka.entity_id),
+            nazwa="2026 od 15.03",
+            data_od=date(2026, 3, 15),
+            data_do=date(2026, 12, 31),
+        )
+        okres_id = uslugi_ksiegi.okresy(conn)[0].id
+
+        wolania: list[tuple[int, str]] = []
+
+        def _spy_usluga(cfg, conn_, *, okres_id, miesiac):
+            wolania.append((okres_id, miesiac))
+            return SimpleNamespace(
+                miesiac=miesiac,
+                dochod=SimpleNamespace(
+                    wynik_rachunkowy=Decimal("0.00"),
+                    suma_korekt=Decimal("0.00"),
+                    dochod=Decimal("0.00"),
+                ),
+                stawka=Decimal("0.09"),
+                status_podatnika="maly",
+                podatek_narastajaco=Decimal("0.00"),
+                zaplacono=Decimal("0.00"),
+                do_zaplaty=Decimal("0.00"),
+                podstawa=Decimal("0.00"),
+                wersja_regul="v-test",
+                miesiace_do_zaksiegowania=(),
+            )
+
+        monkeypatch.setattr(polecenia.uslugi_cit, "zaliczka", _spy_usluga)
+
+        wynik = polecenia.policz_zaliczke_cit(
+            cfg, conn, kontekst=kontekst_testowy("zaliczka marzec"), miesiac="2026-03"
+        )
+    finally:
+        conn.close()
+
+    assert wolania == [(okres_id, "2026-03")]
+    assert wynik.miesiac == "2026-03"
+
+
+def test_dziennik_idzie_za_wskazanym_okresem_a_nie_ostatnim(dwa_podmioty_jdg_i_spolka):
+    """Dziennik księgowań pokazuje okres wybrany na ekranie. Dwa okresy: 2027 i 2028 (ostatni).
+    Wskazany `okres_id` 2027 musi dać dziennik 2027, a nie 2028, bo przy zamknięciu 2026 wpis z 2027 r.
+    trzeba można obejrzeć właśnie tam, gdzie go zaksięgowano.
+
+    MUTACJA-DOWOD: przywróć `okres = _okres_ostatni(conn)` w `klienci/polecenia.py::pobierz_dziennik`;
+    `okres_nazwa` wraca jako "2028" i asercja jest czerwona."""
+    from eliczydlo.core import config as core_config
+
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    _otworz_drugi_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+
+    cfg = core_config.wczytaj(sciezka_config=dwa.spolka.plik_config)
+    conn = db.polacz(dwa.spolka.sciezka_bazy)
+    try:
+        okresy = {o.nazwa: o.id for o in uslugi_ksiegi.okresy(conn)}
+        dziennik = polecenia.pobierz_dziennik(
+            cfg, conn, kontekst=kontekst_testowy("dziennik 2027"), okres_id=okresy["2027"]
+        )
+    finally:
+        conn.close()
+
+    assert dziennik.okres_nazwa == "2027"
+    assert dziennik.okres_id == okresy["2027"]
+
+
 # --- zestawienie roczne: lista okresów BEZ wartości początkowej --------
 
 
@@ -726,6 +815,9 @@ def test_przycisk_nkupu_przekazuje_napisy_do_adaptera(
             "opis": "nkup ręczny: składki płatnika",
             "podstawa_prawna": "art. 15 ust. 4h ustawy o CIT",
             "dra": "2027-01",
+            # Pola z formularza korekty (charakter przychodu, rok ujęcia K_6) bez wyboru są puste.
+            "charakter": None,
+            "rok_ujecia_w_ksiegach": None,
         }
         assert "nr 42" in ekran._etykieta_roznica_stan.text()
         assert ekran._pole_roznica_data.text() == ""
@@ -746,10 +838,8 @@ def test_przycisk_nkupu_bez_dra_przekazuje_pusty_dra_i_zwykly_komunikat(
     try:
         ekran = okno._ekran_cit
         assert ekran is not None
-        # Okres przychodzi z listy okresów asynchronicznie; bez niego ewidencja i przycisk czekają na okres.
-        qtbot.waitUntil(lambda: ekran._okres_roznice_id is not None, timeout=10000)
-        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
-            ekran.odswiez_roznice()
+        # Zakładka Różnice nie zgaduje okresu: właściciel wybiera go z listy, dopiero wtedy idzie odczyt.
+        _wybierz_okres_roznice(qtbot, pomost_zadan, ekran)
 
         wolania: list[dict] = []
 
@@ -793,9 +883,7 @@ def test_odmowa_nkupu_na_ekranie_nie_zostawia_wiersza(
     try:
         ekran = okno._ekran_cit
         assert ekran is not None
-        qtbot.waitUntil(lambda: ekran._okres_roznice_id is not None, timeout=10000)
-        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
-            ekran.odswiez_roznice()
+        _wybierz_okres_roznice(qtbot, pomost_zadan, ekran)
 
         _wypelnij_nkup(ekran, data="2027-01-15", dra="2027-01")
         ekran._przycisk_dodaj_roznice.click()
@@ -1045,7 +1133,15 @@ def test_przycisk_zle_dlugi_wola_usluge_z_potwierdzeniem(
         ):
             ekran._przycisk_zle_dlugi.click()
 
-        assert wolania == [{"rozrachunek_id": 3, "potwierdzam_warunki": True, "koszt_tekst": "1000,00"}]
+        # Pole złożenia zeznania puste: okno przekazuje brak daty, a usługa decyduje, czy go potrzebuje.
+        assert wolania == [
+            {
+                "rozrachunek_id": 3,
+                "potwierdzam_warunki": True,
+                "koszt_tekst": "1000,00",
+                "zlozenie_zeznania": None,
+            }
+        ]
         assert "nr 58" in ekran._etykieta_zle_dlugi_stan.text()
         assert ekran._pole_zle_dlugi.text() == ""
         assert not ekran._potwierdzenie_zle_dlugi.isChecked()
@@ -1122,6 +1218,8 @@ def test_dzialalnosc_art38ae_wola_adapter_z_odpowiedzia_wybrana_w_oknie(
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_PROFIL, timeout=10000):
             ekran.odswiez_profil()
         qtbot.waitUntil(lambda: ekran._profil_id is not None, timeout=10000)
+        # Zasłona wczytywania zostaje do odczytu historii, a ona blokuje przyciski; przycisk czeka na jej zdjęcie.
+        qtbot.waitUntil(ekran._przycisk_art38ae.isEnabled, timeout=10000)
         assert ekran._przycisk_art38ae.isEnabled()
 
         ekran._przycisk_art38ae.click()

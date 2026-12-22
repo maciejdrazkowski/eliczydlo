@@ -825,6 +825,12 @@ class EkranPulpit(QWidget):
         self._naglowek_rok.setText("Pulpit — błąd wczytywania danych")
         self._etykieta_automat.clear()
         self._etykieta_automat.setVisible(False)
+        # Zaległości i uwaga o terminach sprzed błędu nie mogą stać obok „NIE WIADOMO”: zostałaby
+        # zaległa do zapłaty, której program już nie potwierdza.
+        self._po_terminie.clear()
+        self._po_terminie.setVisible(False)
+        self._uwaga_terminow.clear()
+        self._uwaga_terminow.setVisible(False)
         self._etykieta_remanent.setText(
             "Remanent początkowy: NIE WIADOMO — nie udało się wczytać danych."
         )

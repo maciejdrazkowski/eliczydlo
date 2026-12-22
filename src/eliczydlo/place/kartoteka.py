@@ -25,7 +25,6 @@ from fractions import Fraction
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.place import obliczenia
-from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.ubezpieczenie import maskuj_pesel
 from eliczydlo.zus.kedu import pesel_ma_poprawna_cyfre_kontrolna
@@ -588,12 +587,12 @@ def czy_platnik_skladek(conn: sqlite3.Connection, okres: str) -> bool:
 
     True, gdy umowa z kodem tytułu nachodzi na miesiąc. Nieodpłatne powołanie
     (bez kodu) nie liczy się. Właściciel JDG też się nie liczy: jego tytuł
-    żyje w `okres_ubezpieczenia`, nie tutaj."""
+    żyje w `okres_ubezpieczenia`, nie tutaj.
+
+    Zawieszenie działalności w całym miesiącu nie wpływa na tę odpowiedź: zdejmuje obowiązek
+    właściciela (art. 36a ust. 3 ustawy o systemie ubezpieczeń), a osoby z umową z kodem tytułu
+    dalej są zgłaszane przez płatnika."""
     pierwszy, ostatni = granice_miesiaca(okres)
-    # Zawieszona działalność nie ma płatnika: w miesiącu zawieszenia w całości
-    # DRA za ten miesiąc nie idzie (art. 36a ust. 3 ustawy o systemie ubezpieczeń).
-    if podatki_profil.zawieszony_caly_okres(conn, pierwszy, ostatni):
-        return False
     wiersz = conn.execute(
         "SELECT 1 FROM umowa_placowa WHERE kod_tytulu IS NOT NULL "
         "AND obowiazuje_od <= ? AND COALESCE(obowiazuje_do, ?) >= ? LIMIT 1",
@@ -731,6 +730,12 @@ def termin_ponownego_zapisu_ppk(dzien: date) -> date:
         rok += 1
 
 
+def wznowienie_wplat_ppk(dzien_rezygnacji: date) -> date:
+    """Pierwszy dzień, od którego wpłaty PPK wracają po rezygnacji złożonej `dzien_rezygnacji`: 1 kwietnia
+    roku cyklu, który wypada po terminie informacji (art. 23 ust. 5 i 6 ustawy o PPK)."""
+    return date(termin_ponownego_zapisu_ppk(dzien_rezygnacji).year, 4, 1)
+
+
 def ustaw_zwolnienie_umowy(
     conn: sqlite3.Connection,
     umowa_id: int,
@@ -849,6 +854,19 @@ def _ubezpieczeni_roku(
     return ubezpieczonych, miesiace
 
 
+def _miesiace_wlasciciela_roku(conn: sqlite3.Connection, rok: int) -> frozenset[int]:
+    """Miesiące roku, w których właściciel JDG ma okres ubezpieczenia (`okres_ubezpieczenia`)."""
+    okresy = conn.execute("SELECT obowiazuje_od, obowiazuje_do FROM okres_ubezpieczenia").fetchall()
+    return frozenset(
+        m
+        for m in range(1, 13)
+        if any(
+            str(od)[:7] <= f"{rok:04d}-{m:02d}" and (do is None or str(do)[:7] >= f"{rok:04d}-{m:02d}")
+            for od, do in okresy
+        )
+    )
+
+
 def liczba_ubezpieczonych_do_stopy(
     conn: sqlite3.Connection, dzien: date, *, dolicz_wlasciciela: bool
 ) -> Fraction:
@@ -866,14 +884,7 @@ def liczba_ubezpieczonych_do_stopy(
     if dolicz_wlasciciela:
         okresy = conn.execute("SELECT obowiazuje_od, obowiazuje_do FROM okres_ubezpieczenia").fetchall()
         poczatki += [date.fromisoformat(str(od)) for od, _ in okresy]
-        miesiace_wlasciciela = frozenset(
-            m
-            for m in range(1, 13)
-            if any(
-                str(od)[:7] <= f"{rok:04d}-{m:02d}" and (do is None or str(do)[:7] >= f"{rok:04d}-{m:02d}")
-                for od, do in okresy
-            )
-        )
+        miesiace_wlasciciela = _miesiace_wlasciciela_roku(conn, rok)
     suma, miesiace = _ubezpieczeni_roku(zgloszone, rok, miesiace_wlasciciela)
     if miesiace:
         return Fraction(suma, miesiace) + wlasciciel
@@ -883,7 +894,9 @@ def liczba_ubezpieczonych_do_stopy(
     return Fraction(liczba_zgloszonych_do_wypadkowego(conn, pierwszy, ostatni) + wlasciciel)
 
 
-def lata_z_informacja_iwa(conn: sqlite3.Connection, dzisiaj: date) -> tuple[int, ...]:
+def lata_z_informacja_iwa(
+    conn: sqlite3.Connection, dzisiaj: date, *, dolicz_wlasciciela: bool
+) -> tuple[int, ...]:
     """Lata, za które płatnik przekazuje informację ZUS-IWA (art. 31 ust. 6 ustawy o
     ubezpieczeniach wypadkowych), czyli te, w których średnia liczba ubezpieczonych podlegających
     wypadkowemu wynosi co najmniej 10 (art. 28 ust. 2 i 3).
@@ -892,13 +905,18 @@ def lata_z_informacja_iwa(conn: sqlite3.Connection, dzisiaj: date) -> tuple[int,
     przez liczbę tych miesięcy. Zgłoszenie to umowa z kodem tytułu, a ubezpieczony podlega
     wypadkowemu, gdy jego umowa niesie składkę wypadkową. Nieprzerwanego zgłoszenia od 1 stycznia
     do 31 grudnia (art. 31 ust. 7) kartoteka nie pokazuje, więc program tego nie sprawdza.
-    Rok bieżący liczy się ze stanu na dzisiaj."""
+    Rok bieżący liczy się ze stanu na dzisiaj.
+
+    `dolicz_wlasciciela` (JDG) dodaje właściciela w każdym miesiącu, w którym ma okres ubezpieczenia:
+    jest jedną z osób w średniej, a nie ma go w umowach."""
     zgloszone = [u for u in lista_umow(conn) if u.kod_tytulu is not None]
     if not zgloszone:
         return ()
     wynik: list[int] = []
     for rok in range(min(u.obowiazuje_od.year for u in zgloszone), dzisiaj.year + 1):
-        ubezpieczonych, miesiace = _ubezpieczeni_roku(zgloszone, rok)
+        miesiace_wlasciciela = _miesiace_wlasciciela_roku(conn, rok) if dolicz_wlasciciela else frozenset()
+        ubezpieczonych, miesiace = _ubezpieczeni_roku(zgloszone, rok, miesiace_wlasciciela)
+        ubezpieczonych += len(miesiace_wlasciciela)
         # Próg z art. 28 ust. 2 ustawy wypadkowej: płatnik zgłaszający co najmniej tylu ubezpieczonych ma stopę ustalaną
         # przez ZUS i przekazuje informację ZUS-IWA (art. 31 ust. 6).
         prog = int(rejestr_regul.wartosc(rejestr_regul.WYPADKOWA_PROG_IWA_UBEZPIECZONYCH, date(rok, 1, 1)))
@@ -1075,21 +1093,22 @@ def wstaw_znacznik(
     return wymagany_lastrowid(kursor)
 
 
-def znacznik_osoby_od(conn: sqlite3.Connection, ubezpieczony_id: int, od: date) -> ZnacznikNiepelnosprawnosci | None:
-    """Znacznik osoby, którego okres zaczyna się `od`. Nakładanie odrzuca wyzwalacz, więc co najwyżej jeden."""
-    wiersz = conn.execute(
+def pobierz_znacznik(conn: sqlite3.Connection, znacznik_id: int) -> ZnacznikNiepelnosprawnosci | None:
+    w = conn.execute(
         "SELECT z.id, z.ubezpieczony_id, p.imie, p.nazwisko, z.stopien, z.od, z.do, z.podstawa "
         "FROM znacznik_niepelnosprawnosci AS z "
         "JOIN ubezpieczony AS p ON p.id = z.ubezpieczony_id "
-        "WHERE z.ubezpieczony_id = ? AND z.od = ?",
-        (ubezpieczony_id, od.isoformat()),
+        "WHERE z.id = ?",
+        (znacznik_id,),
     ).fetchone()
-    return None if wiersz is None else _z_wiersza_znacznika(wiersz)
+    return None if w is None else _z_wiersza_znacznika(w)
 
 
-def ustaw_do_znacznika(conn: sqlite3.Connection, znacznik_id: int, do: date) -> None:
+def ustaw_koniec_znacznika(conn: sqlite3.Connection, znacznik_id: int, do: date) -> None:
+    """Zapisuje ostatni dzień okna. Nakładanie na inny znacznik pilnuje wyzwalacz UPDATE z migracji 0237."""
     conn.execute(
-        "UPDATE znacznik_niepelnosprawnosci SET do = ? WHERE id = ?", (do.isoformat(), znacznik_id)
+        "UPDATE znacznik_niepelnosprawnosci SET do = ? WHERE id = ?",
+        (do.isoformat(), znacznik_id),
     )
 
 

@@ -96,6 +96,7 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_operacji }}">
       <input type="hidden" name="rok" value="{{ rok }}">
+      <label><input type="checkbox" name="nadpisz" value="1"> Nadpisz istniejący plik (zapisane w dzienniku zdarzeń)</label>
       <button type="submit">Zapisz plik XML CIT-8 za {{ rok }}</button>
     </form>
     {% if wydruk %}

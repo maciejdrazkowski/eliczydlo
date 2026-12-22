@@ -143,6 +143,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.screens.zamkniecia import ZamknijMimoOstrzezenDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.rozliczenie import Artefakt, PodsumowanieZamkniecia, StanKroku
 
@@ -366,11 +367,16 @@ class EkranZamkniecieKrok7(QWidget):
         self._przycisk_zamknij.setProperty("rola", "glowny")
         self._przycisk_zamknij.setEnabled(False)
         self._przycisk_zamknij.clicked.connect(self._zamknij_miesiac)
+        # Furtka tylko na blokady obchodzalne, z uzasadnieniem (wzorem ekranu KPiR).
+        self._przycisk_mimo_ostrzezen = QPushButton("Domknij mimo ostrzeżeń…")
+        self._przycisk_mimo_ostrzezen.setVisible(False)
+        self._przycisk_mimo_ostrzezen.clicked.connect(self._zamknij_miesiac_mimo_ostrzezen)
 
         prawa = Karta("Podsumowanie kroku")
         prawa.dodaj(self._karta_werdyktu)
         prawa.dodaj(self._zdanie_stanu)
         prawa.dodaj(self._przycisk_zamknij)
+        prawa.dodaj(self._przycisk_mimo_ostrzezen)
         prawa.dodaj(self._powod_przycisku)
         prawa.uklad.addStretch(1)
 
@@ -678,6 +684,9 @@ class EkranZamkniecieKrok7(QWidget):
         # świadomie: brak stawek nie blokuje czynności księgowej.
         mozna = not zajety and podsumowanie is not None and podsumowanie.mozna_zamknac
         self._przycisk_zamknij.setEnabled(mozna)
+        furtka = not zajety and podsumowanie is not None and podsumowanie.furtka
+        self._przycisk_mimo_ostrzezen.setVisible(furtka)
+        self._przycisk_mimo_ostrzezen.setEnabled(furtka)
 
         powod = "" if mozna else self._powod_wylaczenia()
         self._przycisk_zamknij.setToolTip(powod)
@@ -719,6 +728,24 @@ class EkranZamkniecieKrok7(QWidget):
             polecenia.domknij_miesiac,
             okres=podsumowanie.okres,
             opis=f"Zamknięcie miesiąca {podsumowanie.okres} (krok 7 z 7).",
+        )
+
+    def _zamknij_miesiac_mimo_ostrzezen(self) -> None:
+        podsumowanie = self._podsumowanie
+        if podsumowanie is None:
+            return
+        dialog = ZamknijMimoOstrzezenDialog(podsumowanie.okres, podsumowanie.problemy_obchodzalne, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAMKNIJ,
+            polecenia.domknij_miesiac,
+            okres=podsumowanie.okres,
+            mimo_ostrzezen=True,
+            uzasadnienie=dialog.uzasadnienie(),
+            opis=f"Zamknięcie miesiąca {podsumowanie.okres} mimo ostrzeżeń.",
         )
 
     def _potwierdz_domkniecie(self, podsumowanie: PodsumowanieZamkniecia) -> bool:

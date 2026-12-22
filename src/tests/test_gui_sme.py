@@ -80,9 +80,19 @@ def _zasiej_zwolnienie(cfg, sciezka_bazy) -> None:
 
 
 def _zwolnienia(sciezka_bazy) -> list[tuple]:
+    """Wiersz zwolnienia jako (numer EX, aktywne państwa po przecinku, początek numeru).
+
+    Schemat po migracji 0367: państwa są w `zwolnienie_sme_panstwo`, a numer w `zwolnienie_sme`."""
     conn = db.polacz(sciezka_bazy)
     try:
-        return [tuple(w) for w in conn.execute("SELECT numer_ex, panstwa, od FROM zwolnienie_sme").fetchall()]
+        panstwa = ",".join(
+            w[0]
+            for w in conn.execute(
+                "SELECT panstwo FROM zwolnienie_sme_panstwo WHERE do IS NULL ORDER BY panstwo"
+            ).fetchall()
+        )
+        wiersze = conn.execute("SELECT numer_ex, numer_od FROM zwolnienie_sme").fetchall()
+        return [(numer_ex, panstwa, od) for numer_ex, od in wiersze]
     finally:
         conn.close()
 

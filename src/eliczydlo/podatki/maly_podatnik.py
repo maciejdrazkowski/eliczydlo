@@ -198,13 +198,15 @@ def klucz_limitu_vat(conn: sqlite3.Connection, *, rok: int) -> str:
     return rejestr_regul.MALY_PODATNIK_VAT_EURO
 
 
-def wymagaj_maly_podatnik_vat(conn: sqlite3.Connection, *, rok: int) -> None:
+def wymagaj_maly_podatnik_vat(
+    conn: sqlite3.Connection, *, rok: int, od_dzialalnosci: date | None = None
+) -> None:
     """Odmowa, gdy w roku `rok` podatnik nie może rozliczać VAT kwartalnie (JPK_V7K).
 
     Status ustala sprzedaż roku poprzedniego wobec limitu z `klucz_limitu_vat`. Zerowa sprzedaż
     mieści się w każdym dodatnim limicie, więc przy niej nie trzeba kursu (brak kursu nie blokuje
     podatnika bez obrotu). Przy każdej innej wartości kurs jest wymagany."""
-    obrot = obrot_sprzedazy_vat_roku(conn, rok - 1)
+    obrot = obrot_roku_poprzedniego_pewny(conn, rok=rok, od_dzialalnosci=od_dzialalnosci)
     if obrot == 0:
         return
     klucz = klucz_limitu_vat(conn, rok=rok)
@@ -217,19 +219,56 @@ def wymagaj_maly_podatnik_vat(conn: sqlite3.Connection, *, rok: int) -> None:
         )
 
 
+def obrot_roku_poprzedniego_pewny(
+    conn: sqlite3.Connection, *, rok: int, od_dzialalnosci: date | None = None
+) -> Decimal:
+    """Sprzedaż VAT za `rok - 1` do progu małego podatnika. Zero bez ewidencji odmawia (C076#9).
+
+    Zero przyjmuje się tylko wtedy, gdy program prowadził ewidencję za `rok - 1` (wiersz w rejestrze
+    sprzedaży albo w raporcie kasy). Działalność rozpoczęta przed `rok` bez ewidencji daje pusty rejestr,
+    który nie odróżnia zerowej sprzedaży od brakujących danych, więc program nie zgaduje. Działalność
+    rozpoczęta w roku `rok` zero za `rok - 1` zna naturalnie. Start bierze się z konfiguracji albo z profilu."""
+    obrot = obrot_sprzedazy_vat_roku(conn, rok - 1)
+    if obrot != 0:
+        return obrot
+    start = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
+    if start >= date(rok, 1, 1):
+        return obrot
+    wzor = f"{rok - 1:04d}-%"
+    ewidencja = conn.execute(
+        "SELECT EXISTS(SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres LIKE ?) "
+        "OR EXISTS(SELECT 1 FROM rejestr_vat_raport_kasy WHERE okres LIKE ?)",
+        (wzor, wzor),
+    ).fetchone()[0]
+    if not ewidencja:
+        raise PodatkiError(
+            f"Działalność zaczęła się przed {rok} r., a program nie ma ewidencji sprzedaży VAT za "
+            f"{rok - 1} r. Zerowy obrót nie jest tu pewny, więc nie wiadomo, czy limit małego podatnika "
+            f"jest dotrzymany. Wpisz sprzedaż za {rok - 1} r. w rejestrze sprzedaży VAT albo w raportach "
+            "kasy, a potem ponów polecenie.",
+            kod="podatki.maly_podatnik_brak_ewidencji",
+        )
+    return obrot
+
+
 def obrot_sprzedazy_vat_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
-    """Wartość sprzedaży wraz z VAT z rejestru sprzedaży i raportów dobowych z kasy za rok `rok`
-    (okresy RRRR-MM). Sprzedaż z kasy nie ma faktury, więc stoi tylko w `rejestr_vat_raport_kasy`,
+    """Wartość sprzedaży wraz z VAT za rok `rok` (art. 2 pkt 25 ustawy o VAT); patrz `obrot_sprzedazy_vat_okresow`."""
+    return obrot_sprzedazy_vat_okresow(conn, od=f"{rok:04d}-01", do=f"{rok:04d}-12")
+
+
+def obrot_sprzedazy_vat_okresow(conn: sqlite3.Connection, *, od: str, do: str) -> Decimal:
+    """Wartość sprzedaży wraz z VAT z rejestru sprzedaży i raportów dobowych z kasy za okresy od `od` do `do`
+    włącznie (RRRR-MM). Sprzedaż z kasy nie ma faktury, więc stoi tylko w `rejestr_vat_raport_kasy`,
     a do wartości sprzedaży wchodzi tak samo (art. 2 pkt 25 ustawy o VAT).
 
     Suma w Decimal: kolumny są tekstem, a SQL `SUM` nad tekstem liczyłby na floatach."""
     kolumny = ", ".join(_KOLUMNY_SPRZEDAZY_BRUTTO)
     wiersze = conn.execute(
-        f"SELECT {kolumny} FROM rejestr_vat_sprzedaz WHERE okres LIKE ?",
-        (f"{rok:04d}-%",),
+        f"SELECT {kolumny} FROM rejestr_vat_sprzedaz WHERE okres BETWEEN ? AND ?",
+        (od, do),
     ).fetchall()
     wiersze += conn.execute(
-        "SELECT brutto FROM rejestr_vat_raport_kasy WHERE okres LIKE ?", (f"{rok:04d}-%",)
+        "SELECT brutto FROM rejestr_vat_raport_kasy WHERE okres BETWEEN ? AND ?", (od, do)
     ).fetchall()
     suma = Decimal("0")
     for wiersz in wiersze:
