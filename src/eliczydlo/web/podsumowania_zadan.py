@@ -386,8 +386,14 @@ def _ksef_dosylka(wynik: Any) -> list[str]:
                 f"NIE DOMKNIĘTO księgowania faktury {numer}: {tekst(pozycja.get('blad_domkniecia'))}. "
                 "Ponowi się przy następnym biegu dosyłki."
             )
+        elif pozycja.get("blad_eksportu"):
+            # Kolumna 3 jest zapisana, więc dosyłka jej nie ponowi; eksport odtwarza `faktury dokoncz-ksiegowanie`.
+            linie.append(f"NIE DOMKNIĘTO eksportu KPiR faktury {numer}: {tekst(pozycja.get('blad_eksportu'))}")
         elif _brak_w_ksiegach(pozycja):
             linie.append(_DOKONCZ_KSIEGOWANIE)
+        odmowa_pdf = (pozycja.get("wizualizacja") or {}).get("powod_odmowy")
+        if odmowa_pdf:
+            linie.append(f"PDF faktury {numer} NIE ZOSTAŁ ODŚWIEŻONY: {tekst(odmowa_pdf)}")
         linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(d.get("ostrzezenia_bezpieczenstwa"))]
     return linie
 

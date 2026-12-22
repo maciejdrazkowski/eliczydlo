@@ -6604,6 +6604,18 @@ def _polecenie_ksef_srodowisko_offline(args: argparse.Namespace) -> int:
     return 0
 
 
+def _wypisz_bledy_domkniecia(pozycja) -> None:
+    """Błędy domknięcia po numerze KSeF, każdy z drogą naprawy: kolumnę 3 nadrobi następna dosyłka,
+    eksport KPiR odtwarza `faktury dokoncz-ksiegowanie` z dziennika, bez ponownej wysyłki."""
+    if pozycja.blad_domkniecia:
+        print(
+            f"  BŁĄD: kolumna 3 KPiR NIE uzupełniona: {pozycja.blad_domkniecia}. "
+            "Ponowi ją `ksef dosylka` przy następnym biegu."
+        )
+    if pozycja.blad_eksportu:
+        print(f"  BŁĄD: {pozycja.blad_eksportu}")
+
+
 def _wypisz_pozycje_dosylki(pozycje: list) -> None:
     """Wypisuje wynik partii dosyłki: ostrzeżenie o sekrecie, potem każda faktura z domknięciem księgi."""
     # Ostrzeżenie o sekrecie użytym do CAŁEJ partii jedzie tylko na jednej pozycji
@@ -6619,8 +6631,10 @@ def _wypisz_pozycje_dosylki(pozycje: list) -> None:
         if pozycja.nadrobienie:
             print(
                 f"BŁĄD: faktura {wynik.numer} (id={wynik.faktura_id}) ma numer KSeF {wynik.nr_ksef}, "
-                f"ale księga NIE jest domknięta: {pozycja.blad_domkniecia}. Ponów `ksef dosyłka`."
+                "ale księga NIE jest domknięta."
             )
+            _wypisz_bledy_domkniecia(pozycja)
+            _wypisz_wizualizacje(pozycja.wizualizacja)
             continue
         if wynik.status == "pominieta":
             print(f"POMINIĘTO fakturę {wynik.numer} (id={wynik.faktura_id}): {wynik.powod_pominiecia}")
@@ -6630,9 +6644,7 @@ def _wypisz_pozycje_dosylki(pozycje: list) -> None:
             print(f"  ODRZUCONA przez KSeF: {wynik.powod_odrzucenia}")
         _wypisz_wizualizacje(pozycja.wizualizacja)
         if pozycja.blad_domkniecia:
-            print(
-                f"  BŁĄD: kolumna 3 KPiR i eksport NIE domknięte: {pozycja.blad_domkniecia}. Ponów `ksef dosyłka`."
-            )
+            _wypisz_bledy_domkniecia(pozycja)
             continue
         if not wynik.nr_ksef:
             continue
@@ -6649,6 +6661,7 @@ def _wypisz_pozycje_dosylki(pozycje: list) -> None:
         if not pozycja.uzupelniono_teraz:
             continue
         print(f"  uzupełniono kolumnę 3 w kpir_wpis id={pozycja.kpir_wpis_id}: {wynik.nr_ksef}")
+        _wypisz_bledy_domkniecia(pozycja)
         _wypisz_eksport(pozycja.eksport)
 
 
@@ -6676,7 +6689,6 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
     except uslugi_ksef.DosylkaPrzerwanaError as e:
         _wypisz_pozycje_dosylki(e.pozycje)
         print(f"BŁĄD: {e}")
-        print("Faktury wypisane wyżej są już zapisane w bazie. Ponów `ksef dosyłka`, żeby dosłać resztę.")
         conn.close()
         return 1
     except KsefError as e:
@@ -6827,6 +6839,8 @@ def _wypisz_kolumne3(kpir, nr_ksef: str | None) -> None:
         return
     if kpir.uzupelniono_teraz:
         print(f"  uzupełniono kolumnę 3 w kpir_wpis id={kpir.kpir_wpis_id}: {nr_ksef}")
+        if kpir.blad_eksportu:
+            print(f"  BŁĄD: {kpir.blad_eksportu}")
         _wypisz_eksport(kpir.eksport)
 
 
