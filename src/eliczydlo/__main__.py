@@ -3218,6 +3218,30 @@ def _polecenie_cit_roznica_usun(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_cit_roznica_uzupelnij(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.uzupelnij_roznice_cit(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"cit roznica uzupelnij {args.id}"),
+            roznica_id=args.id,
+            charakter_tekst=args.charakter or "",
+            rok_tekst=args.rok_ujecia_w_ksiegach,
+            nieujety_w_ksiegach=args.nieujety_w_ksiegach,
+        )
+    except BladProgramuError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Korekta {args.id}: odpowiedź zapisana w ewidencji różnic.")
+    return 0
+
+
 def _polecenie_cit_roznica_lista(args: argparse.Namespace) -> int:
     """Ewidencja różnic okresu. Pusta lista jest wypisywana WPROST, bo
     znaczy „dochód podatkowy równa się wynikowi rachunkowemu" — a to
@@ -21133,6 +21157,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
     cit_roznica_usun = cit_roznica_sub.add_parser("usun", help="usuń błędny wpis")
     cit_roznica_usun.add_argument("--id", type=int, required=True)
 
+    cit_roznica_uzupelnij = cit_roznica_sub.add_parser(
+        "uzupelnij", help="odpowiedź na wpis sprzed migracji 0336: charakter przychodu, rok ujęcia kosztu albo nieujęcie kosztu"
+    )
+    cit_roznica_uzupelnij.add_argument("--id", type=int, required=True)
+    cit_roznica_uzupelnij.add_argument(
+        "--charakter", choices=["trwaly", "przejsciowy"], default=None,
+        help="dla przychod_niepodatkowy: trwaly (trwale zwolniony, K_1) albo przejsciowy (K_2)",
+    )
+    cit_roznica_uzupelnij.add_argument(
+        "--rok-ujecia-w-ksiegach", default="", metavar="RRRR",
+        help="dla koszt_podatkowy_spoza_ksiag: rok ujęcia w księgach lat ubiegłych (K_6)",
+    )
+    cit_roznica_uzupelnij.add_argument(
+        "--nieujety-w-ksiegach", action="store_true",
+        help="dla koszt_podatkowy_spoza_ksiag: koszt nieujęty w księgach tego okresu (K_8), bez roku",
+    )
+
     cit_roznica_lista = cit_roznica_sub.add_parser("lista", help="ewidencja różnic okresu")
     cit_roznica_lista.add_argument("--okres", type=int, required=True)
 
@@ -28404,6 +28445,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_cit_roznica_dodaj(args)
             if args.cit_roznica_polecenie == "usun":
                 return _polecenie_cit_roznica_usun(args)
+            if args.cit_roznica_polecenie == "uzupelnij":
+                return _polecenie_cit_roznica_uzupelnij(args)
             if args.cit_roznica_polecenie == "lista":
                 return _polecenie_cit_roznica_lista(args)
         if args.cit_polecenie == "zle-dlugi":

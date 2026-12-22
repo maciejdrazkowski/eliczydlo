@@ -26,6 +26,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
+from eliczydlo.web.akcje import uruchom
 from eliczydlo.web.formaty import opis_odmowy
 from eliczydlo.web.okres import okres_z_napisu
 from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku, wykonaj_lub_409
@@ -158,6 +159,16 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         "korekty_do_usuniecia": [
             {"id": str(r.id), "etykieta": f"nr {r.id}: {r.rodzaj}, {r.kwota} zł, ujmowano {r.data_ujecia}"}
             for r in roznice.wiersze
+        ],
+        "token_roznica_uzupelnij": operacje.nowy_token(),
+        "korekty_do_uzupelnienia": [
+            {
+                "id": str(r.id),
+                "etykieta": f"nr {r.id}: {r.rodzaj}, {r.kwota} zł, brakuje: "
+                + ("charakter przychodu" if r.czego_brakuje == "charakter" else "rok ujęcia w księgach"),
+            }
+            for r in roznice.wiersze
+            if r.czego_brakuje
         ],
         "token_nkup_samochodu": operacje.nowy_token(),
         "token_zle_dlugi": operacje.nowy_token(),
@@ -370,6 +381,45 @@ def dodaj_roznice(
             skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan, okres_id=int(okres_id))
+
+
+@router.post("/cit/roznica/uzupelnij")
+def uzupelnij_roznice(
+    request: Request,
+    token_operacji: str = Form(""),
+    roznica: str = Form(""),
+    charakter: str = Form(""),
+    rok_ujecia: str = Form(""),
+    nieujety_w_ksiegach: str = Form(""),
+) -> Response:
+    """Odpowiedź na wpis sprzed migracji 0336: ta sama funkcja co CLI `cit roznica uzupelnij` i okno. Pola
+    przychodzą napisami, a parsuje je adapter. Odmowa wraca pod formularzem bez zapisu; sukces przeładowuje widok."""
+    if not roznica.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Wskaż numer korekty, którą uzupełniasz.")
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.uzupelnij_roznice_cit(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: odpowiedź na korektę nr {roznica}"),
+            roznica_id=int(roznica),
+            charakter_tekst=charakter,
+            rok_tekst=rok_ujecia,
+            nieujety_w_ksiegach=nieujety_w_ksiegach == "tak",
+        )
+        return f"Odpowiedź zapisana w korekcie nr {roznica}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="cit_roznica_uzupelnij",
+        tytul="Ewidencja różnic",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
 
 
 @router.post("/cit/roznica/usun")

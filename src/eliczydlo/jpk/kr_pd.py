@@ -153,11 +153,6 @@ OSTRZEZENIE_NKUP = (
     "rozróżnienia różnic trwałych i czasowych (przyjęte mapowanie: nkup "
     "→ K_4). Sprawdź klasyfikację przed wysyłką."
 )
-#: Przychód bez charakteru (wiersz sprzed rozróżnienia) idzie do K_2, choć trwale zwolniony należy do K_1.
-OSTRZEZENIE_PRZYCHOD_NIEPODATKOWY = (
-    "K_2 zawiera przychody niepodatkowe bez oznaczenia, czy są trwale zwolnione (K_1), czy przejściowe "
-    "(wpisane przed rozróżnieniem). Sprawdź je przed wysyłką."
-)
 #: Koszt bez roku ujęcia idzie do K_8, choć koszt ujęty w księgach lat ubiegłych należy do K_6.
 OSTRZEZENIE_KOSZT_SPOZA_KSIEG = (
     "K_8 zawiera koszty nieujęte w księgach tego okresu. Koszt ujęty w księgach lat ubiegłych należy "
@@ -816,7 +811,34 @@ def _dekret_kr(
     )
 
 
+def _komunikat_bez_odpowiedzi(okres: OkresObrotowy, wpisy: list[podatki_cit.RoznicaPodatkowa]) -> str:
+    """Odmowa z numerami wpisów i poleceniem dla każdego. Program nie zgaduje pola: przychód bez charakteru
+    to K_1 albo K_2, koszt bez roku to K_6 albo K_8, a od tego zależy, co trafi do urzędu."""
+    linie = []
+    for w in wpisy:
+        if w.rodzaj == "przychod_niepodatkowy":
+            linie.append(
+                f"nr {w.id}: przychód niepodatkowy bez charakteru. Odpowiedz: `cit roznica uzupelnij --id {w.id} "
+                "--charakter trwaly` (K_1) albo `--charakter przejsciowy` (K_2)"
+            )
+        else:
+            linie.append(
+                f"nr {w.id}: koszt spoza ksiąg bez odpowiedzi. Odpowiedz: `cit roznica uzupelnij --id {w.id} "
+                "--rok-ujecia-w-ksiegach RRRR` (K_6, ujęty w księgach lat ubiegłych) albo "
+                f"`cit roznica uzupelnij --id {w.id} --nieujety-w-ksiegach` (K_8, nieujęty w księgach tego okresu)"
+            )
+    return (
+        f"W okresie „{okres.nazwa}” są wpisy ewidencji różnic sprzed rozróżnienia bez odpowiedzi. "
+        "Bez niej nie wiadomo, które pole pliku je niesie. Odpowiedz na każdy wpis: "
+        + "; ".join(linie)
+        + "."
+    )
+
+
 def _rpd(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[dict[str, int], list[str]]:
+    bez_odpowiedzi = podatki_cit.roznice_bez_odpowiedzi(conn, okres_id=okres.id)
+    if bez_odpowiedzi:
+        raise _odmow(_komunikat_bez_odpowiedzi(okres, bez_odpowiedzi), "roznica_bez_odpowiedzi")
     dochod = podatki_cit.dochod_podatkowy(conn, okres=okres, na_dzien=okres.data_do)
     rpd = {pole: 0 for pole in POLA_RPD}
     ostrzezenia: list[str] = []
@@ -825,12 +847,6 @@ def _rpd(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[dict[str, int]
         rpd[pole] += korekta.kwota_grosze
         if korekta.rodzaj == "nkup" and OSTRZEZENIE_NKUP not in ostrzezenia:
             ostrzezenia.append(OSTRZEZENIE_NKUP)
-        if (
-            korekta.rodzaj == "przychod_niepodatkowy"
-            and korekta.charakter is None
-            and OSTRZEZENIE_PRZYCHOD_NIEPODATKOWY not in ostrzezenia
-        ):
-            ostrzezenia.append(OSTRZEZENIE_PRZYCHOD_NIEPODATKOWY)
         if (
             korekta.rodzaj == "koszt_podatkowy_spoza_ksiag"
             and korekta.rok_ujecia_w_ksiegach is None

@@ -109,6 +109,30 @@
     </form>
     <div id="wynik-roznica-usun" aria-live="polite"></div>
     {% endif %}
+    {% if korekty_do_uzupelnienia %}
+    <h3>Odpowiedź na wpis sprzed rozróżnienia</h3>
+    <p class="przypis">Wpis z wcześniejszej wersji nie ma charakteru przychodu niepodatkowego albo roku ujęcia kosztu spoza ksiąg. Bez odpowiedzi plik JPK_KR_PD za ten okres się nie wygeneruje. Program nie zgaduje pola: wpisujesz jedną odpowiedź (charakter przychodu, rok ujęcia kosztu albo koszt nieujęty w księgach), a raz zapisanej nie da się podmienić. Zapis działa także po zamknięciu okresu i niczego poza tą odpowiedzią nie zmienia.</p>
+    <form method="post" action="/cit/roznica/uzupelnij" hx-post="/cit/roznica/uzupelnij" hx-target="#wynik-roznica-uzupelnij">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_roznica_uzupelnij }}">
+      <div class="pole"><label for="roznica-uzupelnij">Korekta</label>
+      <select id="roznica-uzupelnij" name="roznica" required>
+        <option value="">— wybierz —</option>
+        {% for k in korekty_do_uzupelnienia %}<option value="{{ k.id }}">{{ k.etykieta }}</option>{% endfor %}
+      </select></div>
+      <div class="pole"><label for="roznica-uzupelnij-charakter">Charakter przychodu niepodatkowego (tylko dla przychodu)</label>
+      <select id="roznica-uzupelnij-charakter" name="charakter">
+        <option value="">— bez —</option>
+        <option value="trwaly">trwale zwolniony (K_1)</option>
+        <option value="przejsciowy">niepodlegający opodatkowaniu w roku bieżącym (K_2)</option>
+      </select></div>
+      <div class="pole"><label for="roznica-uzupelnij-rok">Rok ujęcia w księgach (RRRR, tylko dla kosztu spoza ksiąg)</label>
+      <input type="text" id="roznica-uzupelnij-rok" name="rok_ujecia" pattern="[0-9]{4}" placeholder="RRRR"></div>
+      <div class="pole"><label><input type="checkbox" name="nieujety_w_ksiegach" value="tak"> Koszt nieujęty w księgach tego okresu (K_8), tylko dla kosztu spoza ksiąg, bez roku</label></div>
+      <button type="submit">Zapisz odpowiedź</button>
+    </form>
+    <div id="wynik-roznica-uzupelnij" aria-live="polite"></div>
+    {% endif %}
     <h3>Ulga na złe długi (art. 18f CIT)</h3>
     <p class="przypis">Rozrachunki z terminem sprzed {{ zle_dlugi_dni }} dni, które nadal nie są zapłacone, albo zapłacone po wcześniejszej korekcie. Wpisujesz korektę po potwierdzeniu warunków z art. 18f ust. 9, 10 i 18: dłużnik nie jest w restrukturyzacji, upadłości ani likwidacji, transakcja jest handlowa, a strony nie są powiązane.</p>
     {% if zle_dlugi %}

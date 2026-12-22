@@ -114,6 +114,7 @@ _POL_OKRESY = "cit_okresy"
 _POL_PROFIL_USTAL = "cit_profil_ustal"
 _POL_ROZNICA_DODAJ = "cit_roznica_dodaj"
 _POL_ROZNICA_USUN = "cit_roznica_usun"
+_POL_ROZNICA_UZUPELNIJ = "cit_roznica_uzupelnij"
 _POL_NKUP_SAMOCHODU = "cit_nkup_samochodu"
 _POL_ZLE_DLUGI_LISTA = "cit_zle_dlugi_lista"
 _POL_ZLE_DLUGI = "cit_zle_dlugi"
@@ -508,11 +509,15 @@ class EkranCit(QWidget):
         tytul = QLabel("Ewidencja różnic")
         tytul.setProperty("rola", "naglowek-karty")
         naglowek_karty.addWidget(tytul)
+        self._przycisk_uzupelnij_roznice = QPushButton("Uzupełnij odpowiedź…")
+        self._przycisk_uzupelnij_roznice.setEnabled(False)
+        self._przycisk_uzupelnij_roznice.clicked.connect(self._uzupelnij_roznice)
         self._przycisk_usun_roznice = QPushButton("Usuń zaznaczoną korektę…")
         self._przycisk_usun_roznice.setEnabled(False)
         self._przycisk_usun_roznice.clicked.connect(self._usun_roznice)
         self._tabela_roznice.itemSelectionChanged.connect(self._ustaw_stan_usuwania)
         naglowek_karty.addStretch(1)
+        naglowek_karty.addWidget(self._przycisk_uzupelnij_roznice)
         naglowek_karty.addWidget(self._przycisk_usun_roznice)
         naglowek_karty.addWidget(self._przycisk_odswiez_roznice)
 
@@ -737,9 +742,10 @@ class EkranCit(QWidget):
         self._przycisk_nkup_samochodu.setEnabled(okres)
 
     def _ustaw_stan_usuwania(self) -> None:
-        self._przycisk_usun_roznice.setEnabled(
-            self._tabela_roznice.currentRow() >= 0 and bool(self._wiersze_roznic)
-        )
+        wiersz = self._tabela_roznice.currentRow()
+        zaznaczony = 0 <= wiersz < len(self._wiersze_roznic)
+        self._przycisk_usun_roznice.setEnabled(zaznaczony)
+        self._przycisk_uzupelnij_roznice.setEnabled(zaznaczony and bool(self._wiersze_roznic[wiersz].czego_brakuje))
 
     def _ujmij_nkup_samochodu(self) -> None:
         """Pola kosztu samochodu pytane po kolei: leasing (pkt 49a) wymaga danych samochodu,
@@ -840,6 +846,71 @@ class EkranCit(QWidget):
         self._wybor_charakteru.setCurrentIndex(0)
         self._ustaw_stan_korekty()
         self.odswiez_roznice()
+
+    def _uzupelnij_roznice(self) -> None:
+        """Odpowiedź na wpis sprzed migracji 0336: charakter przychodu, rok ujęcia kosztu albo koszt nieujęty, jedna wartość.
+        Ta sama funkcja co CLI `cit roznica uzupelnij` i strona. Po zapisie odpowiedzi nie podmienia się, więc
+        pytanie idzie przed zapisem; odmowa wraca pod przyciskiem."""
+        wiersz = self._tabela_roznice.currentRow()
+        if not 0 <= wiersz < len(self._wiersze_roznic):
+            return
+        korekta = self._wiersze_roznic[wiersz]
+        if not korekta.czego_brakuje:
+            return
+        charakter = ""
+        rok = ""
+        nieujety = False
+        if korekta.czego_brakuje == "charakter":
+            wybor = _wybierz_z_listy(
+                self,
+                "Charakter przychodu niepodatkowego",
+                f"Korekta nr {korekta.id} ({korekta.kwota} zł). Czy przychód jest trwale zwolniony (K_1), "
+                "czy niepodlegający opodatkowaniu w roku bieżącym (K_2)?",
+                {"trwaly": "trwale zwolniony (K_1)", "przejsciowy": "niepodlegający opodatkowaniu w roku bieżącym (K_2)"},
+            )
+            if wybor is None:
+                return
+            charakter = wybor
+        else:
+            wybor = _wybierz_z_listy(
+                self,
+                "Koszt spoza ksiąg",
+                f"Korekta nr {korekta.id} ({korekta.kwota} zł). Czy koszt jest ujęty w księgach lat ubiegłych (K_6), "
+                "czy nieujęty w księgach tego okresu (K_8)?",
+                {"rok": "ujęty w księgach lat ubiegłych (K_6), podam rok", "nieujety": "nieujęty w księgach (K_8)"},
+            )
+            if wybor is None:
+                return
+            if wybor == "nieujety":
+                nieujety = True
+            else:
+                tekst, zatwierdzono = QInputDialog.getText(
+                    self, "Rok ujęcia w księgach", f"Korekta nr {korekta.id} ({korekta.kwota} zł). Rok ujęcia kosztu w księgach lat ubiegłych (RRRR):"
+                )
+                if not zatwierdzono:
+                    return
+                rok = tekst.strip()
+        odpowiedz = QMessageBox.question(
+            self,
+            "Zapisać odpowiedź?",
+            "Odpowiedzi nie da się później podmienić. Zapis zmienia tylko ten wpis i zostaje w dzienniku.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._przycisk_uzupelnij_roznice.setEnabled(False)
+        self._zaslona.pokaz("Zapisywanie odpowiedzi…")
+        polecenie = functools.partial(
+            polecenia.uzupelnij_roznice_cit,
+            roznica_id=korekta.id,
+            charakter_tekst=charakter,
+            rok_tekst=rok,
+            nieujety_w_ksiegach=nieujety,
+        )
+        self._kontekst.wyslij(
+            self._watek, _POL_ROZNICA_UZUPELNIJ, polecenie, opis=f"Odpowiedź na korektę nr {korekta.id}"
+        )
 
     def _usun_roznice(self) -> None:
         """Usunięcie zaznaczonej korekty po pytaniu z domyślną odpowiedzią „Nie”. Ta sama funkcja co CLI
@@ -1464,6 +1535,10 @@ class EkranCit(QWidget):
             self._zaslona.ukryj()
             self._etykieta_roznica_stan.setText("Korekta usunięta z ewidencji różnic.")
             self.odswiez_roznice()
+        elif id_polecenia == _POL_ROZNICA_UZUPELNIJ:
+            self._zaslona.ukryj()
+            self._etykieta_roznica_stan.setText("Odpowiedź zapisana w ewidencji różnic.")
+            self.odswiez_roznice()
         elif id_polecenia == _POL_PROFIL_USTAL:
             self._zaslona.ukryj()
             self._przycisk_ustal_profil.setEnabled(True)
@@ -1518,7 +1593,9 @@ class EkranCit(QWidget):
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
-        if id_polecenia in (_POL_PROFIL_USTAL, _POL_ROZNICA_DODAJ, _POL_ROZNICA_USUN, _POL_NKUP_SAMOCHODU):
+        if id_polecenia in (
+            _POL_PROFIL_USTAL, _POL_ROZNICA_DODAJ, _POL_ROZNICA_USUN, _POL_ROZNICA_UZUPELNIJ, _POL_NKUP_SAMOCHODU
+        ):
             self._odmowa_pod_przyciskiem(id_polecenia, wyjatek)
             return
         if id_polecenia == _POL_ZLE_DLUGI:

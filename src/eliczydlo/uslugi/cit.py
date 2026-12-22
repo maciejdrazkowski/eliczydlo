@@ -113,6 +113,7 @@ __all__ = [
     "wiersze_ewidencji",
     "wymagaj_cit",
     "zaliczka",
+    "uzupelnij_roznice",
     "zapisz_roznice",
 ]
 
@@ -967,6 +968,28 @@ def _ujmij_korekty_odwrotne(
                 (r.id, roznica_id, data.isoformat(), wplata.rozliczenie_id),
             )
     return roznica_id
+
+
+def uzupelnij_roznice(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    roznica_id: int,
+    charakter: str | None = None,
+    rok_ujecia_w_ksiegach: int | None = None,
+    nieujety_w_ksiegach: bool = False,
+) -> None:
+    """Odpowiedź na pytanie o wpis sprzed migracji 0336: charakter, rok ujęcia albo nieujęcie kosztu w księgach,
+    dokładnie jedno z trzech. Działa także po zamknięciu okresu i nie podmienia odpowiedzi, która już jest
+    (`podatki.cit.uzupelnij_roznice`)."""
+    with operacja(conn, kontekst):
+        podatki_cit.uzupelnij_roznice(
+            conn,
+            roznica_id,
+            charakter=charakter,
+            rok_ujecia_w_ksiegach=rok_ujecia_w_ksiegach,
+            nieujety_w_ksiegach=nieujety_w_ksiegach,
+        )
 
 
 def usun_roznice(
