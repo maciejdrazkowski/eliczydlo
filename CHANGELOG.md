@@ -5,6 +5,12 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Teka dla księgowej: lista braków nie zgłasza już raportów kasy (RO) ani dokumentów WEW jako braków, bo są w pliku CSV sprzedaży. WNT i import towarów z rejestru nabyć są na liście z liczbą wierszy oraz kwotami netto i VAT, bez wycofanych wpisów.
+- Teka dla księgowej: części z zapłat metody kasowej za faktury z innych okresów są na liście z liczbą wierszy, osobno dla sprzedaży i zakupów, bo pliku CSV tego miesiąca ich nie ma. Opis sprzedaży kasowej mówi, że JPK wykazuje ją częściami z zapłat, a sprzedaż WDT i eksportu według dowodu wywozu.
+- Teka dla księgowej: dopisek „ścieżka w bazie pusta” pojawia się przy pustej ścieżce pliku, a nie przy wpisanej ścieżce, której pliku brak.
+- Teka dla księgowej: WDT i WNT z przemieszczeń nie są liczone na liście braków rejestru.
+- Spółka cywilna: miesiąc poza zakresem 01-12 (np. 2027-13) jest odmawiany przy zapisie składek i przy liczeniu zaliczek, zamiast kończyć się błędem kalendarza.
+- Ręczna zapłata kasowa: niedopasowana pozycja wyciągu, która ma już rozstrzygniętą propozycję wpisu z reguł bankowych, nie blokuje zapisu tej zapłaty, bo nie da się jej już dopasować do faktury.
 - Lista „Do zapłaty” liczy zapłaty w walucie faktury. Zapłata bez kwoty w tej walucie (rachunek w innej walucie bez wiersza różnicy kursowej, gotówka za fakturę walutową) nie oznacza faktury jako zapłaconej: lista mówi, że tego nie ustalono, i nie podaje tytułu przelewu ani komunikatu MPP. Komunikat kosztu liczy zapłaty faktury walutowej w złotych po kursie NBP faktury, a zapłaty, której kwoty nie zna (rachunek bez waluty w kartotece, trzecia waluta, przelew w złotych bez wiersza różnicy kursowej), nie wlicza i mówi dlaczego. Brutto na liście ma walutę faktury.
 - Kafel „Biała lista VAT” liczy te same faktury co lista do sprawdzenia: bez faktur z zagranicznym numerem VAT i bez VAT RR.
 - Dostawa towaru z art. 17 zapisana w rejestrze: program nie anuluje jej ani nie koryguje na minus. Odmowa przy ujemnym netto mówi wprost, że korektę rejestru VAT i kosztu KPiR wykonuje się ręcznie, a opis w README podaje, czego program nie zrobi.
