@@ -2815,6 +2815,47 @@ class _Zgloszona:
     dobrowolne_chorobowe: bool
 
 
+#: Prawo do emerytury lub renty w 5. znaku kodu tytułu, zapisane jak w `place osoba status --prawo`.
+_PRAWO_Z_ZNAKU: dict[str, str] = {"0": "nie", "1": "emerytura", "2": "renta"}
+
+
+def _sprawdz_koncowke_kodu(
+    conn: sqlite3.Connection, osoba: podatki_ubezpieczenie.Ubezpieczony, kod: str, miesiac: str
+) -> None:
+    """Końcówka kodu tytułu (5. i 6. znak) inna niż 00 musi zgadzać się ze statusem osoby z `miesiac`.
+    Kod okresu właściciela i wspólnika wpisuje człowiek i może mieć dowolną końcówkę, a `kod_tytulu_dla_osoby`
+    zastępuje ją statusem, więc bez tego sprawdzenia rozjazd trafiałby do pliku bez ostrzeżenia. Odmowa idzie przed
+    plikiem i wpisem. Końcówka 00 zostaje wypełniona statusem, jak dotąd. Kod umowy płacowej kończy się na 00,
+    więc tej odmowy nie dotyczy."""
+    koncowka = kod[4:]
+    if koncowka == "00":
+        return
+    prawo, stopien = place_kartoteka.status_osoby(conn, osoba.id, miesiac)
+    if koncowka == f"{prawo}{stopien}":
+        return
+    kod_tekst = _kod_z_spacjami(kod)
+    if (
+        koncowka[:1] not in place_kartoteka.PRAWO_EMERYTURY_RENTY
+        or koncowka[1:2] not in place_kartoteka.STOPNIE_NIEPELNOSPRAWNOSCI
+    ):
+        raise NieprawidloweDaneError(
+            f"Kod tytułu {kod_tekst} ma końcówkę {koncowka}, a w załączniku nr 24 prawo do emerytury lub renty to "
+            "0, 1 albo 2, a stopień niepełnosprawności to 0 do 4. Program nie zgaduje, co miało być wpisane: "
+            "zgłoszenie nie powstało i nic nie zapisano. Popraw kod tytułu w okresie.",
+            kod="zus.zgloszenie_koncowka_kodu",
+        )
+    raise NieprawidloweDaneError(
+        f"Kod tytułu {kod_tekst} kończy się na {koncowka}, a status osoby w {miesiac} to prawo do emerytury lub renty: "
+        f"{_PRAWO_Z_ZNAKU[prawo]}, stopień niepełnosprawności: {stopien}. Program nie zastępuje wpisanej końcówki "
+        "statusem, więc zgłoszenie nie powstało i nic nie zapisano. Uzupełnij status osoby obowiązujący od "
+        f"{miesiac}-01, zgodny z kodem: `place osoba status --prawo {_PRAWO_Z_ZNAKU[koncowka[0]]} "
+        f"--stopien {koncowka[1]} --od {miesiac}-01` (PESEL czyta się z wejścia standardowego). To samo w oknie "
+        "Kartoteka płacowa, przycisk „Status osoby…”, albo na stronie /kartoteka-placowa, sekcja "
+        "„Status osoby: emerytura, renta, niepełnosprawność”.",
+        kod="zus.zgloszenie_koncowka_kodu",
+    )
+
+
 def _zgloszona(
     conn: sqlite3.Connection,
     osoba: podatki_ubezpieczenie.Ubezpieczony,
@@ -2830,13 +2871,14 @@ def _zgloszona(
     """Zakres składek osoby rozdzielony na obowiązkowe i wniosek o dobrowolne chorobowe. Kod tytułu idzie przez
     `kod_tytulu_dla_osoby`, bo prawo do emerytury lub renty i stopień niepełnosprawności są w historii statusu osoby.
     Status bierze się z miesiąca `status_na`, a bez niego z miesiąca `od`: ZUA chce statusu z początku tytułu,
-    ZWUA z końca (ostatni dzień tytułu), inaczej wyrejestrowanie niesie kod z dnia, w którym tytułu już nie ma."""
+    ZWUA z końca (ostatni dzień tytułu), inaczej wyrejestrowanie niesie kod z dnia, w którym tytułu już nie ma.
+    Końcówka kodu inna niż 00 musi zgadzać się ze statusem tego miesiąca, inaczej odmowa (`_sprawdz_koncowke_kodu`)."""
+    miesiac = (status_na or od).strftime("%Y-%m")
+    _sprawdz_koncowke_kodu(conn, osoba, kod, miesiac)
     dobrowolne = "chorobowe" in zakres and not pracownik
     return _Zgloszona(
         osoba=osoba,
-        kod=place_kartoteka.kod_tytulu_dla_osoby(
-            conn, osoba.id, kod, (status_na or od).strftime("%Y-%m")
-        ),
+        kod=place_kartoteka.kod_tytulu_dla_osoby(conn, osoba.id, kod, miesiac),
         kod_umowy=kod,
         od=od,
         do=do,

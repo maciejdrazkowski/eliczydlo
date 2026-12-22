@@ -14,6 +14,7 @@ Kod tytułu z umowy: 011000 (01 10 00, pracownik). Osoba: PESEL testowy 90010100
 from __future__ import annotations
 
 import hashlib
+import sqlite3
 from datetime import date
 from decimal import Decimal
 
@@ -1046,3 +1047,166 @@ def test_po_zakonczeniu_jdg_zza_bez_etatu_odmawia_ze_wskazaniem_zua(tmp_path, co
     assert zza.value.kod == "zus.zgloszenie_dane"
     assert "ZUA" in str(zza.value)
     assert conn.execute("SELECT COUNT(*) FROM wspolnik_zgloszenie").fetchone()[0] == 0
+
+
+# --- Końcówka kodu okresu właściciela wpisana przez człowieka: zgodna ze statusem albo odmowa ---
+#
+# Ręcznie: okres właściciela od 14.07.2026, a ZWUA za ostatni dzień 31.12.2026. Status to prawo (0 nie, 1 emerytura,
+# 2 renta) i stopień (0 do 4), więc końcówka 02 w kodzie 05 10 02 znaczy „nie” i stopień 2. Status wpisany od 1.01.2026
+# obowiązuje w lipcu i w grudniu 2026. Dane fikcyjne.
+
+PESEL_WLASCICIELA_KONCOWKA = "75031500005"
+
+
+def _wlasciciel_z_kodem_okresu(
+    conn: sqlite3.Connection,
+    kod: str,
+    *,
+    do: date | None = None,
+    zakres: tuple[str, ...] = ("emerytalne", "rentowe", "wypadkowe", "zdrowotne"),
+    prawo: str = "0",
+    stopien: str = "0",
+) -> tuple[int, int]:
+    """Właściciel z jednym okresem o podanym kodzie i statusem od 1.01.2026. Zwraca (id osoby, id okresu)."""
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIELA_KONCOWKA, rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu=kod,
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=do,
+        podstawa_zdrowotnej="dochod",
+        podstawa_deklarowana=None,
+        zakres_skladek=zakres,
+    )
+    place_kartoteka.ustaw_status_osoby(conn, uid, prawo=prawo, stopien=stopien, od_dnia=date(2026, 1, 1))
+    conn.commit()
+    return uid, podatki_ubezpieczenie.okresy_osoby(conn, uid)[0].id
+
+
+def test_zua_i_zwua_wlasciciela_z_koncowka_02_bez_statusu_odmawiaja_bez_pliku_i_wpisu(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _uid, okres_id = _wlasciciel_z_kodem_okresu(conn, "05 10 02", do=date(2026, 12, 31))
+    _dane_osoby(cfg, conn, kontekst, pesel=PESEL_WLASCICIELA_KONCOWKA)
+
+    with pytest.raises(NieprawidloweDaneError) as zua:
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", dzis=date(2026, 7, 20), kontekst=kontekst,
+        )
+    assert zua.value.kod == "zus.zgloszenie_koncowka_kodu"
+    komunikat = str(zua.value)
+    assert "Kod tytułu 05 10 02 kończy się na 02" in komunikat
+    assert "status osoby w 2026-07 to prawo do emerytury lub renty: nie, stopień niepełnosprawności: 0" in komunikat
+    assert "`place osoba status --prawo nie --stopien 2 --od 2026-07-01`" in komunikat
+    assert "Kartoteka płacowa" in komunikat and "Status osoby…" in komunikat and "/kartoteka-placowa" in komunikat
+
+    with pytest.raises(NieprawidloweDaneError) as zwua:
+        uslugi_zus.wyrejestrowanie_zwua(cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 1, 1))
+    assert zwua.value.kod == "zus.zgloszenie_koncowka_kodu"
+    assert "`place osoba status --prawo nie --stopien 2 --od 2026-12-01`" in str(zwua.value)
+
+    with pytest.raises(NieprawidloweDaneError) as wskazany:
+        uslugi_zus.wyrejestrowanie_zwua(
+            cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 1, 1), okres_id=okres_id,
+        )
+    assert wskazany.value.kod == "zus.zgloszenie_koncowka_kodu"
+
+    assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
+    assert not any(cfg.sciezka("eksport").glob("ZWUA-*"))
+    assert conn.execute("SELECT COUNT(*) FROM v_zlozenie").fetchone()[0] == 0
+
+
+def test_kod_z_koncowka_zgodna_ze_statusem_idzie_do_zua_i_zwua(tmp_path, conn, kontekst):
+    """Status 0 2 z kodem 05 10 02: ZUA z początku tytułu i ZWUA z końca niosą 051002. Ręcznie: prawo 0, stopień 2."""
+    cfg = _cfg(tmp_path)
+    _wlasciciel_z_kodem_okresu(conn, "05 10 02", do=date(2026, 12, 31), prawo="0", stopien="2")
+    _dane_osoby(cfg, conn, kontekst, pesel=PESEL_WLASCICIELA_KONCOWKA)
+
+    zua = uslugi_zus.zgloszenie_zus(
+        cfg, conn, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", dzis=date(2026, 7, 20), kontekst=kontekst,
+    )
+    zwua = uslugi_zus.wyrejestrowanie_zwua(cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 1, 1))
+
+    assert zua.kod_tytulu == "051002" and zwua.kod_tytulu == "051002"
+    _zxsd_ok(cfg, zua.sciezka)
+    _zxsd_ok(cfg, zwua.sciezka)
+    zua_xml = etree.fromstring(zua.sciezka.read_bytes())
+    assert zua_xml.findtext("k:ZUSZUA/k:V/k:p1/k:p1", namespaces=NS) == "0510"
+    assert zua_xml.findtext("k:ZUSZUA/k:V/k:p1/k:p2", namespaces=NS) == "0"
+    assert zua_xml.findtext("k:ZUSZUA/k:V/k:p1/k:p3", namespaces=NS) == "2"
+    zwua_xml = etree.fromstring(zwua.sciezka.read_bytes())
+    assert zwua_xml.findtext("k:ZUSZWUA/k:IV/k:p1/k:p1", namespaces=NS) == "0510"
+    assert zwua_xml.findtext("k:ZUSZWUA/k:IV/k:p1/k:p2", namespaces=NS) == "0"
+    assert zwua_xml.findtext("k:ZUSZWUA/k:IV/k:p1/k:p3", namespaces=NS) == "2"
+
+
+@pytest.mark.parametrize(("prawo", "stopien", "kod_pliku"), [("0", "0", "051000"), ("0", "2", "051002")])
+def test_kod_05_10_00_idzie_jak_dotad_status_wypelnia_koncowke(tmp_path, conn, kontekst, prawo, stopien, kod_pliku):
+    """Końcówka 00 nie jest wpisem do sprawdzenia: status ją wypełnia, jak przed zmianą. Status 0 0 daje 051000
+    (ZUA i ZWUA powstają), status 0 2 daje 051002."""
+    cfg = _cfg(tmp_path)
+    _wlasciciel_z_kodem_okresu(conn, "05 10 00", do=date(2026, 12, 31), prawo=prawo, stopien=stopien)
+    _dane_osoby(cfg, conn, kontekst, pesel=PESEL_WLASCICIELA_KONCOWKA)
+
+    zua = uslugi_zus.zgloszenie_zus(
+        cfg, conn, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", dzis=date(2026, 7, 20), kontekst=kontekst,
+    )
+    zwua = uslugi_zus.wyrejestrowanie_zwua(cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 1, 1))
+
+    assert zua.kod_tytulu == kod_pliku and zwua.kod_tytulu == kod_pliku
+    _zxsd_ok(cfg, zua.sciezka)
+    _zxsd_ok(cfg, zwua.sciezka)
+    assert zua.sciezka.name == f"ZUA-wlasciciel-2026-07-14-{kod_pliku}.xml"
+    assert zwua.sciezka.name == f"ZWUA-wlasciciel-2027-01-01-{kod_pliku}.xml"
+
+
+def test_zza_wlasciciela_odmawia_bez_zgodnego_statusu_i_przechodzi_ze_zgodnym(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    uid, _okres_id = _wlasciciel_z_kodem_okresu(conn, "05 10 02", zakres=("zdrowotne",))
+    _dane_osoby(cfg, conn, kontekst, pesel=PESEL_WLASCICIELA_KONCOWKA)
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_zus.zgloszenie_do_ubezpieczen(cfg, conn, rodzaj="ZZA", umowa_id=None, dzis=date(2026, 7, 20))
+    assert odmowa.value.kod == "zus.zgloszenie_koncowka_kodu"
+    assert "`place osoba status --prawo nie --stopien 2 --od 2026-07-01`" in str(odmowa.value)
+    assert not any(cfg.sciezka("eksport").glob("ZZA-*"))
+
+    place_kartoteka.ustaw_status_osoby(conn, uid, prawo="0", stopien="2", od_dnia=date(2026, 7, 1))
+    conn.commit()
+    wynik = uslugi_zus.zgloszenie_do_ubezpieczen(cfg, conn, rodzaj="ZZA", umowa_id=None, dzis=date(2026, 7, 20))
+    assert wynik.kod_tytulu == "051002"
+    _zxsd_ok(cfg, wynik.sciezka)
+
+
+@pytest.mark.parametrize(("kod", "prawo", "stopien"), [("05 10 12", "emerytura", "2"), ("05 10 20", "renta", "0")])
+def test_odmowa_nazywa_prawo_i_stopien_z_konca_kodu(tmp_path, conn, kontekst, kod, prawo, stopien):
+    """Końcówka 12 to prawo 1 (emerytura) i stopień 2, końcówka 20 to prawo 2 (renta) i stopień 0. Polecenie
+    podaje oba pola w słowach i cyfrach, jak przyjmuje `place osoba status`."""
+    cfg = _cfg(tmp_path)
+    _wlasciciel_z_kodem_okresu(conn, kod)
+    _dane_osoby(cfg, conn, kontekst, pesel=PESEL_WLASCICIELA_KONCOWKA)
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", dzis=date(2026, 7, 20), kontekst=kontekst,
+        )
+    assert f"`place osoba status --prawo {prawo} --stopien {stopien} --od 2026-07-01`" in str(odmowa.value)
+
+
+def test_koncowka_spoza_zalacznika_odmawia_bez_polecenia_statusu(tmp_path, conn, kontekst):
+    """Końcówka 09 ma stopień 9, którego nie ma w zał. nr 24. Status go nie odda, więc odmowa każe poprawić kod,
+    a nie wpisywać status."""
+    cfg = _cfg(tmp_path)
+    _wlasciciel_z_kodem_okresu(conn, "05 10 09")
+    _dane_osoby(cfg, conn, kontekst, pesel=PESEL_WLASCICIELA_KONCOWKA)
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", dzis=date(2026, 7, 20), kontekst=kontekst,
+        )
+    assert odmowa.value.kod == "zus.zgloszenie_koncowka_kodu"
+    assert "Popraw kod tytułu" in str(odmowa.value)
+    assert "place osoba status" not in str(odmowa.value)
+    assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
