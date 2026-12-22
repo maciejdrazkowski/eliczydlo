@@ -29,6 +29,8 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import czas_pracy_tak, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_gui_podatki_pit36l_xml import _cfg
 from tests.test_place_lista import wpis_choroby_na_liscie
@@ -388,7 +390,8 @@ def test_wniosek_bez_311_w_oknie_zlozenie_odmowa_i_cofniecie(qtbot, tmp_path, po
     qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != "", timeout=10000)
     assert panel._wynik_zasilku.text() == "Dopisano zasiłek ZUS nr 1."
 
-    panel._zasilek_miesiac.setText("2026-12")
+    # Wniosek ma własny miesiąc: pole zasiłku zostaje na listopadzie, a wyrównanie wchodzi na listę za grudzień.
+    panel._wniosek_miesiac.setText("2026-12")
     panel._wniosek_porod.setText("2025-11-20")
     panel._przycisk_wniosku.click()
     qtbot.waitUntil(lambda: panel._wynik_wniosku.text() != "", timeout=10000)
@@ -399,7 +402,6 @@ def test_wniosek_bez_311_w_oknie_zlozenie_odmowa_i_cofniecie(qtbot, tmp_path, po
     assert "266,06 zł" in panel._tabela_nieobecnosci.item(0, 3).text()
 
     # 311 za 15–16.11.2026, dopisany po wniosku: odmowa z drogą, wiersza nie ma.
-    panel._zasilek_miesiac.setText("2026-11")
     panel._zasilek_od.setText("2026-11-15")
     panel._zasilek_do.setText("2026-11-16")
     przed = panel._wynik_zasilku.text()
@@ -480,6 +482,62 @@ def test_zasilek_w_oknie_odswieza_liste_bez_sprawdz_wymog(qtbot, tmp_path, pomos
 
     qtbot.waitUntil(lambda: panel._tabela_nieobecnosci.rowCount() == 1, timeout=10000)
     assert panel._nieobecnosci[0].kod == "313"
+
+
+def test_miesiac_zasilku_i_miesiac_wniosku_po_sprawdzeniu_wymogu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # DRA za grudzień niesie chorobę z grudnia, a listę za listopad (wypłata 10.12.2026), więc pola dostają różne miesiące.
+    _cfg_, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    panel._pole_okres.setText(OKRES)
+
+    panel._przycisk_wymogu.click()
+    qtbot.waitUntil(lambda: panel._przycisk.isEnabled(), timeout=10000)
+
+    assert panel._zasilek_miesiac.text() == "2026-12"
+    assert panel._wniosek_miesiac.text() == "2026-11"
+
+
+def test_zasilek_po_zlozonej_dra_pokazuje_korekte_a_usuniecie_kaze_sprawdzic(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    # DRA za listopad złożona, jej pliku program nie ma. Dopisany potem zasiłek mówi, co skorygować, a jego usunięcie
+    # każe sprawdzić złożoną deklarację w ePłatniku.
+    _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_zlozenia.odnotuj(
+            conn, kontekst=kontekst_testowy("DRA za listopad złożona"), kanal=uslugi_zus.KANAL_ZLOZENIA,
+            rodzaj=uslugi_zus.RODZAJ_ZLOZENIA, zlozono="2026-12-14", okres="2026-11",
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    panel = ekran.panel_dra_rca
+    qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 1, timeout=10000)
+    panel._pole_okres.setText("2026-11")
+    panel._zasilek_umowa.setCurrentIndex(1)
+    panel._zasilek_miesiac.setText("2026-11")
+    panel._zasilek_od.setText("2026-11-02")
+    panel._zasilek_do.setText("2026-11-04")
+    panel._zasilek_przyczyna.setCurrentIndex(panel._zasilek_przyczyna.findData("brak"))
+
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: "KOREKTA: " in panel._wynik_zasilku.text(), timeout=10000)
+    assert panel._wynik_zasilku.text().startswith("Dopisano zasiłek ZUS nr 1. KOREKTA: ")
+    assert "sprawdź w ePłatniku, czy RSA za 2026-11 ma ten zasiłek" in panel._wynik_zasilku.text()
+
+    qtbot.waitUntil(lambda: panel._tabela_nieobecnosci.rowCount() == 1, timeout=10000)
+    panel._tabela_nieobecnosci.selectRow(0)
+    panel._przycisk_usun_nieobecnosc.click()
+    qtbot.waitUntil(lambda: panel._wynik_nieobecnosci.text().startswith("Usunięto nieobecność: "), timeout=10000)
+    assert "Złożona DRA za 2026-11 nie ma pliku na dysku: sprawdź w ePłatniku" in panel._wynik_nieobecnosci.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+    finally:
+        conn.close()
 
 
 def test_331_dodana_na_liscie_widna_w_panelu_po_pokazaniu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
