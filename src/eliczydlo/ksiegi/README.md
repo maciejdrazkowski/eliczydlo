@@ -28,9 +28,9 @@ Jednoosobowa działalność prowadzi KPiR i tego modułu nie używa.
 ## Kto zmienia plan kont
 
 - Zasianie wzorca, dodanie konta, zamknięcie datą i znacznik JPK_KR: okno (`gui/screens/ksiegi_plan_kont.py`),
-  strona (`web/trasy/ksiegi_plan_kont.py`) i wiersz poleceń (`ksiegi konto zasiej|dodaj|zamknij|znacznik|sprawozdanie`)
+  strona (`web/trasy/ksiegi_plan_kont.py`)
   wołają `klienci/polecenia.py` (`zasiej_plan_kont`, `dodaj_konto`, `zamknij_konto`,
-  `ustaw_znacznik_jpk_kr`, `ustaw_konto_sprawozdania`), a te przechodzą przez `uslugi/ksiegi.py`.
+  `ustaw_znacznik_jpk_kr`, `ustaw_konto_sprawozdania`), a te przechodzą przez `uslugi/ksiegi.py`. Wiersz poleceń (`ksiegi konto zasiej|dodaj|zamknij|znacznik|sprawozdanie`) woła `uslugi/ksiegi.py` wprost.
 - Konto syntetyczne spoza wzorca wchodzi do bilansu i RZiS po wskazaniu konta wzorcowego, z którym dzieli pozycje
   (`konto.sprawozdanie_jak`). Bez wskazania sprawozdanie z saldem na takim koncie odmawia. Konto własne o numerze
   wzorcowym (246, 821) wskazuje się tym samym numerem (`--jak N`): wtedy `sprawozdanie_jak` pokazuje N, a znacznik
