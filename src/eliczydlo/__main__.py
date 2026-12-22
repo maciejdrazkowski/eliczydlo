@@ -1697,7 +1697,7 @@ def _polecenie_ksiegi_rozrachunki_lista(args: argparse.Namespace) -> int:
         )
     for r in wiersze:
         print(
-            f"rozrachunek {r.id}: zapis {r.zapis_id}, dekret {'-' if r.numer_dekretu is None else r.numer_dekretu}, "
+            f"rozrachunek {r.id}: zapis {r.zapis_id}, {'bilans otwarcia' if r.numer_dekretu is None else f'dekret {r.numer_dekretu}'}, "
             f"konto {r.konto_numer}, NIP {r.kontrahent_nip}, {r.rodzaj}, termin {r.termin.isoformat()}, "
             f"kwota {r.kwota} zł, rozliczono {r.rozliczono} zł, pozostało {r.pozostalo} zł"
         )

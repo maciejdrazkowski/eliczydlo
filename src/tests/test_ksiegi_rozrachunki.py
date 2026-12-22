@@ -79,6 +79,7 @@ def _sprzedaz(
     vat: str = "230.00",
     data: date = _OPERACJA,
     opis: str = "Faktura sprzedaży",
+    dokument_id: int | None = None,
 ) -> int:
     """Zwraca ID ZAPISU na koncie rozrachunkowym — czyli tego, na którym
     otwiera się rozrachunek."""
@@ -93,6 +94,7 @@ def _sprzedaz(
             PozycjaDekretu("700", "Ma", Decimal(netto)),
             PozycjaDekretu("221", "Ma", Decimal(vat)),
         ],
+        dokument_id=dokument_id,
     )
     return _zapis_konta(conn, dekret_id, konto)
 
@@ -1046,7 +1048,11 @@ def test_rozliczenie_niesie_pozycje_wyciagu_jako_dowod(conn: sqlite3.Connection)
         (faktura_id, pozycja_id),
     )
 
-    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    rid = rozr.otworz_rozrachunek(
+        conn,
+        zapis_id=_sprzedaz(conn, dokument_id=_dokument_faktury(conn, faktura_id, "FV/2027/1")),
+        termin=_TERMIN,
+    )
     rozr.rozlicz(
         conn,
         rozrachunek_id=rid,
@@ -1057,6 +1063,21 @@ def test_rozliczenie_niesie_pozycje_wyciagu_jako_dowod(conn: sqlite3.Connection)
     powiazania = rozr.rozliczenia(conn, rid)
     assert len(powiazania) == 1
     assert powiazania[0].wyciag_pozycja_id == pozycja_id
+
+
+def _dokument_faktury(conn: sqlite3.Connection, faktura_id: int, numer: str) -> int:
+    """Dowód faktury w rejestrze dokumentów: dekret z fakturą ma `dokument_id`, a `rozlicz` z pozycją
+    wyciągu sprawdza, czy to ta sama faktura, którą bank dopasował."""
+    cur = conn.execute(
+        """
+        INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu,
+                              kwota_brutto, sciezka, zrodlo, encja_typ, encja_id)
+        VALUES ('faktura_sprzedazy', ?, '1111111111', '2027-03-01', '1230.00',
+                ?, 'wystawienie', 'faktura_sprzedazy', ?)
+        """,
+        (numer, f"20_BIEZACE/2027/sprzedaz/{numer.replace('/', '_')}.xml", faktura_id),
+    )
+    return int(cur.lastrowid or 0)
 
 
 def test_pozycje_wyciagu_bez_rozliczenia_pokazuja_robote_do_wykonania(
@@ -1081,7 +1102,11 @@ def test_pozycje_wyciagu_bez_rozliczenia_pokazuja_robote_do_wykonania(
     assert do_zrobienia[0].faktura_sprzedazy_id == faktura_id
     assert do_zrobienia[0].pewnosc_dopasowania == "pewne"
 
-    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    rid = rozr.otworz_rozrachunek(
+        conn,
+        zapis_id=_sprzedaz(conn, dokument_id=_dokument_faktury(conn, faktura_id, "FV/2027/1")),
+        termin=_TERMIN,
+    )
     rozr.rozlicz(
         conn,
         rozrachunek_id=rid,
@@ -1090,6 +1115,68 @@ def test_pozycje_wyciagu_bez_rozliczenia_pokazuja_robote_do_wykonania(
     )
 
     assert rozr.pozycje_wyciagu_bez_rozliczenia(conn) == []
+
+
+def test_rozlicz_z_nieistniejaca_pozycja_wyciagu_odmawia_bez_bledu_bazy(
+    conn: sqlite3.Connection,
+):
+    """Literowka w `--pozycja 999999` dawała `sqlite3.IntegrityError` (klucz obcy). Teraz odmowa z kodem,
+    a żadne rozliczenie nie powstaje."""
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+
+    with pytest.raises(KsiegiError) as blad:
+        rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=_wplata(conn), wyciag_pozycja_id=999999)
+    assert blad.value.kod == "ksiegi.pozycja_nieznana"
+    assert rozr.rozliczenia(conn, rid) == []
+
+
+def test_rozlicz_pozycja_przypisana_do_innej_faktury_odmawia(conn: sqlite3.Connection):
+    """Wpłata z wyciągu przypisana do FV/2027/1, a rozrachunek należy do FV/2027/2. Zdjęcie długu drugiej
+    faktury tą wpłatą byłoby błędem, więc odmowa przed zapisem."""
+    faktura_1 = _dodaj_fakture_sprzedazy(conn, numer="FV/2027/1", data="2027-03-01")
+    faktura_2 = _dodaj_fakture_sprzedazy(conn, numer="FV/2027/2", data="2027-03-02")
+    pozycja_id = _pozycja_wyciagu(conn)
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ?, "
+        "pewnosc_dopasowania = 'pewne' WHERE id = ?",
+        (faktura_1, pozycja_id),
+    )
+    rid = rozr.otworz_rozrachunek(
+        conn,
+        zapis_id=_sprzedaz(conn, opis="FV 2", dokument_id=_dokument_faktury(conn, faktura_2, "FV/2027/2")),
+        termin=_TERMIN,
+    )
+
+    with pytest.raises(KsiegiError) as blad:
+        rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=_wplata(conn), wyciag_pozycja_id=pozycja_id)
+    assert blad.value.kod == "ksiegi.pozycja_inna_faktura"
+    assert rozr.rozliczenia(conn, rid) == []
+
+
+def test_rozlicz_pozycja_zlego_kierunku_odmawia(conn: sqlite3.Connection):
+    """Pozycja z wyciągu ujemna (zapłata) nie zdejmuje należności, więc `rozlicz` odmawia."""
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    pozycja_id = _pozycja_wyciagu(conn, kwota=Decimal("-1230.00"))
+
+    with pytest.raises(KsiegiError) as blad:
+        rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=_wplata(conn), wyciag_pozycja_id=pozycja_id)
+    assert blad.value.kod == "ksiegi.pozycja_zly_kierunek"
+    assert rozr.rozliczenia(conn, rid) == []
+
+
+def test_pozycja_bez_przypisania_nie_zdejmuje_wiecej_niz_wynosi(conn: sqlite3.Connection):
+    """Pozycja 1 230,00 zł bez przypisania: pierwsze rozliczenie na 1 230,00 zł przechodzi, drugi rozrachunek
+    na tej samej pozycji przekroczyłby ją o całość, więc odmowa. Odmowa wynika z użycia pozycji, a nie z
+    wyczerpania zapisu wpłaty (każda wpłata ma własny zapis 1 230,00 zł)."""
+    pozycja_id = _pozycja_wyciagu(conn)
+    rid_1 = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, opis="FV 1"), termin=_TERMIN)
+    rid_2 = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, opis="FV 2"), termin=_TERMIN)
+    rozr.rozlicz(conn, rozrachunek_id=rid_1, zapis_id=_wplata(conn), wyciag_pozycja_id=pozycja_id)
+
+    with pytest.raises(KsiegiError) as blad:
+        rozr.rozlicz(conn, rozrachunek_id=rid_2, zapis_id=_wplata(conn, data=date(2027, 3, 21)), wyciag_pozycja_id=pozycja_id)
+    assert blad.value.kod == "ksiegi.pozycja_wyciagu_wyczerpana"
+    assert rozr.rozliczenia(conn, rid_2) == []
 
 
 def test_ksiegi_rozrachunki_nie_pisza_do_tabel_banku(conn: sqlite3.Connection):

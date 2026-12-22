@@ -438,12 +438,11 @@ _TABELE_PODMIOTU_FAKTURY: dict[str, tuple[str, str]] = {
 }
 
 
-def _klucz_podmiotu_zapisu(conn: sqlite3.Connection, zapis_id: int) -> str | None:
-    """Klucz kontrahenta z faktury, której dekret stoi za tym zapisem, albo `None`, gdy takiej
-    faktury nie ma (bilans otwarcia, dekret ręczny). Tylko faktura mówi, czyje jest konto w starej postaci."""
+def _faktura_zapisu(conn: sqlite3.Connection, zapis_id: int) -> tuple[str, int] | None:
+    """(rodzaj, id) faktury, której dekret stoi za tym zapisem, albo `None`, gdy dekret faktury nie ma."""
     wiersz = conn.execute(
         """
-        SELECT dok.encja_typ AS typ, dok.encja_id AS id
+        SELECT dok.encja_typ, dok.encja_id
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id
           JOIN dokument AS dok ON dok.id = d.dokument_id
@@ -453,10 +452,19 @@ def _klucz_podmiotu_zapisu(conn: sqlite3.Connection, zapis_id: int) -> str | Non
     ).fetchone()
     if wiersz is None or str(wiersz[0]) not in _TABELE_PODMIOTU_FAKTURY:
         return None
-    tabela, kolumna = _TABELE_PODMIOTU_FAKTURY[str(wiersz[0])]
+    return str(wiersz[0]), int(wiersz[1])
+
+
+def _klucz_podmiotu_zapisu(conn: sqlite3.Connection, zapis_id: int) -> str | None:
+    """Klucz kontrahenta z faktury, której dekret stoi za tym zapisem, albo `None`, gdy takiej
+    faktury nie ma (bilans otwarcia, dekret ręczny). Tylko faktura mówi, czyje jest konto w starej postaci."""
+    faktura = _faktura_zapisu(conn, zapis_id)
+    if faktura is None:
+        return None
+    tabela, kolumna = _TABELE_PODMIOTU_FAKTURY[faktura[0]]
     nip = conn.execute(
         f"SELECT {kolumna} FROM {tabela} WHERE id = ?",  # noqa: S608 — nazwy ze stałych
-        (int(wiersz[1]),),
+        (faktura[1],),
     ).fetchone()
     if nip is None or not nip[0]:
         return None
@@ -614,6 +622,72 @@ def _wykorzystano_z_zapisu(conn: sqlite3.Connection, zapis_id: int) -> int:
     return int(wiersz[0])
 
 
+def _limit_pozycji_wyciagu(
+    conn: sqlite3.Connection, *, rozrachunek: Rozrachunek, pozycja_id: int
+) -> tuple[int, int]:
+    """Grosze, które pozycja wyciągu może zdjąć z tego rozrachunku: `(limit, już użyte)`.
+
+    Odmawia przed zapisem, gdy pozycji nie ma, jej kierunek nie zgadza się z rozrachunkiem (wpłata to kwota
+    dodatnia, zapłata ujemna), pozycja jest przypisana do innej faktury albo przydział nie jest tą fakturą.
+    Pozycja bez przypisania nie ma faktury do porównania, więc liczy się tylko jej łączne użycie: nie może
+    być rozliczona ponad swoją kwotę. Przydział i pozycja przypisana wprost limitują się do tej jednej faktury.
+    """
+    wiersz = conn.execute(
+        "SELECT kwota, faktura_sprzedazy_id, faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?",
+        (pozycja_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise KsiegiError(
+            f"Nie ma pozycji wyciągu o identyfikatorze {pozycja_id}, więc nie ma czym rozliczyć "
+            f"rozrachunku {rozrachunek.id}.",
+            kod="ksiegi.pozycja_nieznana",
+        )
+    kwota = Decimal(str(wiersz[0]))
+    naleznosc = rozrachunek.rodzaj == "naleznosc"
+    if kwota == 0 or (kwota > 0) != naleznosc:
+        raise KsiegiError(
+            f"Pozycja wyciągu {pozycja_id} ma kwotę {kwota} zł, a rozrachunek {rozrachunek.id} to "
+            f"{'należność' if naleznosc else 'zobowiązanie'}. Wpłata to kwota dodatnia, zapłata ujemna, "
+            "więc ta pozycja nie zdejmuje długu tego kierunku.",
+            kod="ksiegi.pozycja_zly_kierunek",
+        )
+
+    faktura = _faktura_zapisu(conn, rozrachunek.zapis_id)
+    przydzialy = conn.execute(
+        "SELECT faktura_sprzedazy_id, kwota_grosze FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?",
+        (pozycja_id,),
+    ).fetchall()
+    przypisane: set[tuple[str, int]] = {("faktura_sprzedazy", int(p[0])) for p in przydzialy}
+    if wiersz[1] is not None:
+        przypisane.add(("faktura_sprzedazy", int(wiersz[1])))
+    if wiersz[2] is not None:
+        przypisane.add(("faktura_zakupu", int(wiersz[2])))
+    if przypisane and faktura not in przypisane:
+        wskazane = ", ".join(f"{rodzaj} {id_}" for rodzaj, id_ in sorted(przypisane))
+        cel = "dekretu bez faktury" if faktura is None else f"{faktura[0]} {faktura[1]}"
+        raise KsiegiError(
+            f"Pozycja wyciągu {pozycja_id} jest przypisana do: {wskazane}, a rozrachunek "
+            f"{rozrachunek.id} należy do: {cel}. Rozliczenie zdjęłoby dług, którego ta wpłata nie dotyczy.",
+            kod="ksiegi.pozycja_inna_faktura",
+        )
+
+    przydzial = next(
+        (int(p[1]) for p in przydzialy if faktura == ("faktura_sprzedazy", int(p[0]))), None
+    )
+    if przydzial is not None and faktura is not None:
+        uzyte = rozliczone_z_pozycji(
+            conn, pozycja_id=pozycja_id, encja_typ=faktura[0], faktura_id=faktura[1]
+        )
+        return przydzial, uzyte
+    uzyte = int(
+        conn.execute(
+            "SELECT COALESCE(SUM(kwota_grosze), 0) FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ?",
+            (pozycja_id,),
+        ).fetchone()[0]
+    )
+    return na_grosze(abs(kwota)), uzyte
+
+
 def rozlicz(
     conn: sqlite3.Connection,
     *,
@@ -638,6 +712,11 @@ def rozlicz(
     """
     with transakcja(conn):
         docelowy = rozrachunek(conn, rozrachunek_id)
+        limit_pozycji = (
+            None
+            if wyciag_pozycja_id is None
+            else _limit_pozycji_wyciagu(conn, rozrachunek=docelowy, pozycja_id=wyciag_pozycja_id)
+        )
         wiersz_zapisu = _zapis(conn, zapis_id)
         if str(wiersz_zapisu["status_dekretu"]) == "stornowany":
             # Storno wycofało wpłatę: jej dekret został stornowany, a zapis nie zdejmuje już długu.
@@ -709,6 +788,16 @@ def rozlicz(
                 "domyka kilku faktur po tyle samo każda — suma otwartych "
                 "rozrachunków przestałaby się zgadzać z saldem konta.", kod="ksiegi.rozliczenie_nadmiarowe"
             )
+
+        if limit_pozycji is not None:
+            limit_g, uzyte_g = limit_pozycji
+            if kwota_g > limit_g - uzyte_g:
+                raise KsiegiError(
+                    f"Pozycja wyciągu {wyciag_pozycja_id} ma {z_groszy(limit_g)} zł, z czego "
+                    f"{z_groszy(uzyte_g)} zł już rozliczono. Rozliczenie {z_groszy(kwota_g)} zł "
+                    "przekroczyłoby tę pozycję.",
+                    kod="ksiegi.pozycja_wyciagu_wyczerpana",
+                )
 
         cur = conn.execute(
             """
