@@ -1356,6 +1356,17 @@ class EkranZamkniecia(QWidget):
         if not nazwa or data_od is None or data_do is None:
             QMessageBox.warning(self, "Otwórz okres", "Podaj nazwę okresu i obie jego daty.")
             return
+        miesiace = polecenia.liczba_miesiecy_okresu(data_od, data_do)
+        # Okresu nie da się potem usunąć ani poprawić, więc literówka w dacie wychodzi dopiero tutaj.
+        odpowiedz = QMessageBox.question(
+            self,
+            "Otwórz okres",
+            f"Okres „{nazwa}” obejmuje od {data_od.isoformat()} do {data_do.isoformat()}, "
+            f"czyli {miesiace} miesięcy.\n\n"
+            "Okresu obrotowego nie da się potem usunąć ani poprawić. Otworzyć?",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,

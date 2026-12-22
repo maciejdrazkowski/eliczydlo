@@ -9740,6 +9740,11 @@ def pobierz_okresy_obrotowe(
 # --- Okres obrotowy spółki: okno, strona i CLI wołają te same funkcje ---
 
 
+def liczba_miesiecy_okresu(data_od: date, data_do: date) -> int:
+    """Okno pokazuje w potwierdzeniu, ile miesięcy obejmuje okres (`uslugi.ksiegi.miesiace_okresu`)."""
+    return uslugi_ksiegi.miesiace_okresu(data_od, data_do)
+
+
 def otworz_okres_obrotowy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

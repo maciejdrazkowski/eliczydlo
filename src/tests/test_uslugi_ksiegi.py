@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.ksiegi import osoba
-from eliczydlo.bledy import BazaError, KsiegiError
+from eliczydlo.bledy import BazaError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
@@ -539,3 +539,23 @@ def test_kotwica_rozrachunkow_dostepna_przez_uslugi(gotowa: sqlite3.Connection):
         gotowa, na_dzien=date(2027, 4, 30), rodzaj="naleznosc"
     )
     assert wiek.po_terminie == Decimal("1230.00")
+
+
+@pytest.mark.parametrize("data_do", [date(2028, 11, 30), date(2028, 12, 31)])
+def test_okres_dluzszy_niz_23_miesiace_odmawia_bez_zapisu(conn: sqlite3.Connection, data_do: date):
+    """Od 1.01.2027 do 30.11.2028 to 12 + 11 = 23 miesiące: przechodzi. Do 31.12.2028 to 24 miesiące: odmowa,
+    bez wiersza. Liczby policzone ręcznie: (2028-2027)*12 + 11 - 1 + 1 = 23; (2028-2027)*12 + 12 - 1 + 1 = 24.
+    """
+    kontekst = kontekst_testowy("okres długi")
+    if data_do == date(2028, 11, 30):
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst, nazwa="2027-2028", data_od=_START, data_do=data_do
+        )
+        assert conn.execute("SELECT COUNT(*) FROM okres_obrotowy").fetchone()[0] == 1
+        return
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst, nazwa="2027-2028", data_od=_START, data_do=data_do
+        )
+    assert blad.value.kod == "ksiegi.okres_za_dlugi"
+    assert conn.execute("SELECT COUNT(*) FROM okres_obrotowy").fetchone()[0] == 0
