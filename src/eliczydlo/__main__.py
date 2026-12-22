@@ -21374,7 +21374,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kod-zawodu", default="", metavar="KOD", help="6 cyfr, kod wykonywanego zawodu"
     )
     place_osoba_dane.add_argument(
-        "--kod-oddzialu-nfz", default="", metavar="KOD", help="3 cyfry, kod oddziału NFZ"
+        "--kod-oddzialu-nfz", default="", metavar="KOD", help="kod oddziału NFZ: 01R–16R, np. 07R"
     )
     place_osoba_dane.add_argument("--zameldowanie-kod", default="", metavar="TEKST", help="kod pocztowy, 5 cyfr albo 00-001")
     place_osoba_dane.add_argument("--zameldowanie-miejscowosc", default="", metavar="TEKST", help="do 26 znaków")
