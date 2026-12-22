@@ -688,7 +688,9 @@ def test_migracja_0067_przenosi_kolumny_sprzedazy_zagranicznej_z_0065(tmp_path):
 
 def test_migracja_0087_wiaze_stare_nkup_i_odwrocenie_z_dra_po_opisie(tmp_path):
     """0087 wiąże wiersze sprzed migracji tym samym wzorcem opisu, który program pisał.
-    Nkup z ręcznym opisem zostaje bez wiązania: DRA nie da się z niego odczytać bez zgadywania."""
+    Nkup z ręcznym opisem zostaje bez wiązania: DRA nie da się z niego odczytać bez zgadywania.
+    Drugi nkup i drugie odwrócenie z tym samym DRA w opisie zostają różnicami bez wiązania i nie zatrzymują
+    aktualizacji: wiąże się wcześniejszy z każdej pary (1769,70 zł, a nie 12,00 ani 13,00 zł)."""
     katalog = tmp_path / "do_0086"
     katalog.mkdir()
     for plik in db.dostepne_migracje():
@@ -719,22 +721,34 @@ def test_migracja_0087_wiaze_stare_nkup_i_odwrocenie_z_dra_po_opisie(tmp_path):
                 "odwrócenie nkup: składki płatnika za 2026-11 (DRA 2026-12) zapłacone 20.01.2027",
                 podstawa,
             ),
+            (
+                okres_2026, "2026-11-30", "nkup", 1200,
+                "nkup: składki płatnika za 2026-11 (DRA 2026-12) nieopłacone w terminie 15.01.2027, dopisane",
+                podstawa,
+            ),
+            (
+                okres_2027, "2027-01-21", "koszt_podatkowy_spoza_ksiag", 1300,
+                "odwrócenie nkup: składki płatnika za 2026-11 (DRA 2026-12) zapłacone 21.01.2027",
+                podstawa,
+            ),
         ],
     )
     conn.commit()
 
     db.migruj(conn)
 
+    assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0] == 5
     wiazania = conn.execute(
         "SELECT n.dra_okres, r.kwota_grosze FROM nkup_dra AS n "
         "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id"
     ).fetchall()
     assert [tuple(w) for w in wiazania] == [("2026-12", 176970)]
     odwrocenia = conn.execute(
-        "SELECT n.dra_okres FROM odwrocenie_nkup AS o "
-        "JOIN nkup_dra AS n ON n.roznica_id = o.nkup_roznica_id"
+        "SELECT n.dra_okres, r.kwota_grosze FROM odwrocenie_nkup AS o "
+        "JOIN nkup_dra AS n ON n.roznica_id = o.nkup_roznica_id "
+        "JOIN roznica_podatkowa AS r ON r.id = o.roznica_id"
     ).fetchall()
-    assert [tuple(w) for w in odwrocenia] == [("2026-12",)]
+    assert [tuple(w) for w in odwrocenia] == [("2026-12", 176970)]
     conn.close()
 
 

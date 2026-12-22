@@ -9,7 +9,9 @@ czyta z niego te same liczby, które go zbudowały.
 
 from __future__ import annotations
 
+import json
 import sqlite3
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -21,17 +23,21 @@ from lxml import etree
 
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import obroty_salda, osoba
-from eliczydlo.bledy import BazaError, KsiegiError, NieprawidloweDaneError
+from eliczydlo.bledy import BazaError, KonfiguracjaError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import kr_pd
+from eliczydlo.core import dziennik as core_dziennik
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import ksiegi
+from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfiguracji
 
@@ -56,6 +62,7 @@ def _dane(*, obroty_wn_konta_400: int = 12300) -> kr_pd.DaneKrPd:
         d_6=date(2026, 1, 15),
         d_7=date(2026, 1, 15),
         d_8=date(2026, 1, 15),
+        d_9="Jan Testowy",
         d_10="Zakup usług",
         d_11_grosze=12300,
         d_12_ksef=None,
@@ -104,7 +111,6 @@ def _dane(*, obroty_wn_konta_400: int = 12300) -> kr_pd.DaneKrPd:
             ulica=None,
             nr_lokalu=None,
         ),
-        osoba_odpowiedzialna="Jan Testowy",
     )
     return kr_pd.DaneKrPd(
         okres_id=1,
@@ -1241,13 +1247,14 @@ def test_plik_juz_istnieje_odmawia_bez_nadpisz_i_nie_rusza_pliku(spolka_jpk):
 
 
 def test_lista_brakow_spolki_zawiera_pola_jpk_kr_pd(spolka_jpk):
-    """Właściciel spółki ma dostać czynność dla siedziby i osoby odpowiedzialnej
-    już przy zakładaniu, a nie dopiero przy pierwszym pliku. Lista braków to
-    ta sama odmowa, którą zwróci generator (sprawdzana wywołaniem właściwości)."""
+    """Właściciel spółki ma dostać czynność dla siedziby już przy zakładaniu, a nie dopiero przy
+    pierwszym pliku. Lista braków to ta sama odmowa, którą zwróci generator (sprawdzana wywołaniem właściwości).
+    Osoba z configu jest potrzebna tylko dekretom bez własnej osoby (sprzed migracji 0182), więc nowa spółka
+    nie ma jej na liście."""
     cfg, _conn, _okres_id = spolka_jpk
     etykiety = {etykieta for etykieta, _wlasciwosc in inicjacja._POLA_WYMAGANE_FORMY["sp_zoo"]}
     assert any("siedziba_" in e for e in etykiety)
-    assert "[firma] osoba_odpowiedzialna" in etykiety
+    assert "[firma] osoba_odpowiedzialna" not in etykiety
     # Po uzupełnieniu w fixture'ze żadnego braku nie ma.
     assert inicjacja.braki_konfiguracji(cfg) == ()
 
@@ -1264,7 +1271,103 @@ def test_spolka_bez_siedziby_dostaje_czynnosc_na_liste_brakow(tmp_path: Path):
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
     braki = inicjacja.braki_konfiguracji(cfg)
     assert any("siedziba_" in b for b in braki), braki
-    assert "[firma] osoba_odpowiedzialna" in braki, braki
+    assert "[firma] osoba_odpowiedzialna" not in braki, braki
+
+
+def _zaksieguj_bez_osoby(cfg, conn, kontekst, *, data: date) -> int:
+    """Dekret jak sprzed migracji 0182: osoba NULL. Trigger 0325 zamraża osobę dopiero po zatwierdzeniu
+    (dekret roboczy wolno zmienić), więc NULL wpisujemy przed zatwierdzeniem."""
+    with operacja(conn, kontekst), transakcja(conn):
+        dekret_id = ksiegi_dziennik.utworz_dekret_roboczy(
+            conn,
+            data_operacji=data,
+            data_zaksiegowania=data,
+            opis="Zakup sprzed migracji 0182",
+            pozycje=[
+                PozycjaDekretu(konto_numer="400", strona="Wn", kwota=Decimal("123.00")),
+                PozycjaDekretu(konto_numer="100", strona="Ma", kwota=Decimal("123.00")),
+            ],
+        )
+        conn.execute("UPDATE dekret SET osoba_odpowiedzialna = NULL WHERE id = ?", (dekret_id,))
+    ksiegi.zatwierdz_dekret(cfg, conn, kontekst=kontekst, dekret_id=dekret_id)
+    assert conn.execute("SELECT osoba_odpowiedzialna FROM dekret WHERE id = ?", (dekret_id,)).fetchone()[0] is None
+    return dekret_id
+
+
+def _zamknij_i_generuj(cfg, conn, okres_id):
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    return uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+
+
+def _d_9_z_pliku(xml: bytes) -> list[str | None]:
+    return [d["D_9"] for d in _dziennik_z_pliku(xml)]
+
+
+def test_d_9_idzie_z_osoby_dekretu_a_nie_z_wartosci_configu(spolka_jpk):
+    # Ręcznie: od 1.04.2026 osobą jest Ewa Nowa. Zakup 10.03 ma Annę Testową, sprzedaż 05.04 i przeksięgowanie
+    # zamknięcia z datą 31.12 mają Ewę Nową. Config ma „Jan Testowy”, więc D_9 nie może z niego pochodzić.
+    cfg, conn, okres_id = spolka_jpk
+    osoba.ustal(conn, nazwa="Ewa Nowa", od=date(_ROK, 4, 1))
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+
+    wynik = _zamknij_i_generuj(cfg, conn, okres_id)
+
+    assert _d_9_z_pliku(wynik.xml_bytes) == ["Anna Testowa", "Ewa Nowa", "Ewa Nowa"]
+    # Dziennik zdarzeń dostaje listę osób z pliku, a nie jedną wartość, która mówiłaby o jednej osobie.
+    wpisy = core_dziennik.wpisy_encji(conn, encja=uslugi_jpk_kr_pd.ENCJA_PLIKU, encja_id=okres_id)
+    assert len(wpisy) == 1
+    assert json.loads(str(wpisy[0]["dane_po"]))["osoby_odpowiedzialne"] == ["Anna Testowa", "Ewa Nowa"]
+
+
+def test_stary_dekret_z_nullem_bierze_osobe_z_configu(spolka_jpk):
+    # Ręcznie: zakup 10.03 sprzed migracji 0182 ma NULL, więc D_9 = „Jan Testowy” z configu. Sprzedaż 05.04
+    # i przeksięgowanie 31.12 mają osobę z tabeli: Anna Testowa.
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _zaksieguj_bez_osoby(cfg, conn, kontekst, data=date(_ROK, 3, 10))
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(_ROK, 4, 5),
+        data_zaksiegowania=date(_ROK, 4, 5),
+        opis="Sprzedaż usług",
+        pozycje=[
+            PozycjaDekretu(konto_numer="100", strona="Wn", kwota=Decimal("1000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("1000.00")),
+        ],
+    )
+
+    wynik = _zamknij_i_generuj(cfg, conn, okres_id)
+
+    assert _d_9_z_pliku(wynik.xml_bytes) == ["Jan Testowy", "Anna Testowa", "Anna Testowa"]
+
+
+def test_stary_dekret_bez_osoby_i_bez_configu_odmawia(spolka_jpk):
+    # Dekret sprzed migracji 0182 w okresie wymaga osoby z configu. Pusty config to odmowa z kodem konfiguracji,
+    # a nie plik z pustym D_9 i nie wartość zastępcza.
+    cfg, conn, okres_id = spolka_jpk
+    _zaksieguj_bez_osoby(cfg, conn, kontekst_testowy(_KONTEKST_TESTU), data=date(_ROK, 3, 10))
+    cfg.dane_surowe["firma"]["osoba_odpowiedzialna"] = ""
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        _zamknij_i_generuj(cfg, conn, okres_id)
+
+    assert blad.value.kod == "konfiguracja.firma_osoba_odpowiedzialna"
+
+
+def test_nowe_dekrety_bez_osoby_w_configu_przechodza(spolka_jpk):
+    # Spółka z samymi dekretami po migracji 0182 nie potrzebuje osoby w configu: D_9 idzie z dekretów.
+    cfg, conn, okres_id = spolka_jpk
+    cfg.dane_surowe["firma"]["osoba_odpowiedzialna"] = ""
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+
+    wynik = _zamknij_i_generuj(cfg, conn, okres_id)
+
+    assert _d_9_z_pliku(wynik.xml_bytes) == ["Anna Testowa", "Anna Testowa", "Anna Testowa"]
 
 
 def test_struktura_pliku_zgadza_sie_z_kolejnoscia_sekwencji_xsd(spolka_jpk):
@@ -1530,7 +1633,7 @@ def test_okres_po_zmianie_roku_odmawia_poza_granicami_12_i_23_miesiecy(spolka_jp
 _KOLUMNY_DEKRETU: dict[str, object] = {
     # Zapytanie `_dzienniki` zawsze zwraca `nr_w_dzienniku`; dekret 17 jest tu w dzienniku bez luk, więc 17.
     "dekret_id": 1, "numer": 17, "nr_w_dzienniku": 17, "data_operacji": "2026-03-12", "data_zaksiegowania": "2026-03-12",
-    "dekret_opis": "Zapłata od odbiorcy", "dokument_id": None, "typ_dowodu": None,
+    "dekret_opis": "Zapłata od odbiorcy", "osoba_odpowiedzialna": "Jan Testowy", "dokument_id": None, "typ_dowodu": None,
     "numer_dowodu": None, "data_dowodu": None,
     "dok_rodzaj": None, "numer_dokumentu": None, "data_dokumentu": None, "nr_ksef": None,
     "kontrahent_nip": None, "zrodlo": None, "wyciag_id": None, "wyciagi_n": 0,
@@ -1556,8 +1659,55 @@ def _wiersze_dekretu(*zapisy: dict[str, object], **wspolne: object) -> list[sqli
         polaczenie.close()
 
 
-def _dekret(wiersze: list[sqlite3.Row]) -> kr_pd.DekretKr:
-    return kr_pd._dekret_kr(wiersze[0], wiersze, int(wiersze[0]["numer"]), date(2026, 3, 12))
+def _brak_configu() -> str:
+    raise AssertionError("config nie powinien być czytany: dekret ma własną osobę albo test nie dotyczy D_9")
+
+
+def _dekret(wiersze: list[sqlite3.Row], osoba_domyslna: Callable[[], str] = _brak_configu) -> kr_pd.DekretKr:
+    return kr_pd._dekret_kr(wiersze[0], wiersze, int(wiersze[0]["numer"]), date(2026, 3, 12), osoba_domyslna)
+
+
+def test_d_9_z_dekretu_nie_czyta_configu_i_obcina_spacje():
+    # Ręcznie: „  Anna Testowa  ” po obcięciu spacji to „Anna Testowa”. Config nie jest czytany, bo dekret ma osobę.
+    wiersze = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300},
+        osoba_odpowiedzialna="  Anna Testowa  ",
+    )
+    assert _dekret(wiersze).d_9 == "Anna Testowa"
+
+
+def test_d_9_bez_osoby_w_dekrecie_bierze_obcieta_wartosc_z_configu():
+    for pusta in (None, "", "   "):
+        wiersze = _wiersze_dekretu(
+            {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300},
+            osoba_odpowiedzialna=pusta,
+        )
+        assert _dekret(wiersze, osoba_domyslna=lambda: "  Jan Testowy ").d_9 == "Jan Testowy"
+
+
+def test_d_9_limit_256_znakow_po_obcieciu_spacji_dla_obu_zrodel():
+    # Ręcznie: 256 liter to dokładnie limit; 256 liter z dwiema spacjami z każdej strony po obcięciu też mieści się.
+    wiersze = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300},
+        osoba_odpowiedzialna="  " + "A" * 256 + "  ",
+    )
+    assert _dekret(wiersze).d_9 == "A" * 256
+
+    za_dluga = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300},
+        osoba_odpowiedzialna="A" * 257,
+    )
+    with pytest.raises(KsiegiError) as blad:
+        _dekret(za_dluga)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_osoba_za_dluga"
+
+    bez_osoby = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300},
+        osoba_odpowiedzialna=None,
+    )
+    with pytest.raises(KsiegiError) as blad:
+        _dekret(bez_osoby, osoba_domyslna=lambda: "B" * 257)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_osoba_za_dluga"
 
 
 def _zaplata_z_wyciagu(**pozycja: object) -> list[sqlite3.Row]:
