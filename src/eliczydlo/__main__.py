@@ -22200,7 +22200,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     dowod_wycofaj_parser = rejestr_vat_sub.add_parser(
         "dowod-wycofaj",
-        help="wycofuje aktywny dowód wywozu faktury z uzasadnieniem: stawka 0 % wraca do braku dowodu, nowy wpisuje się przez dowod-wdt",
+        help="wycofuje aktywny dowód wywozu faktury z uzasadnieniem: stawka 0 %% wraca do braku dowodu, nowy wpisuje się przez dowod-wdt",
     )
     dowod_wycofaj_parser.add_argument(
         "--faktura", required=True, type=int, metavar="ID", help="id faktury sprzedaży z dowodem do wycofania"

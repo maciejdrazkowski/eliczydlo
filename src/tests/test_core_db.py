@@ -1096,9 +1096,9 @@ def test_migracja_0254_przenosi_status_z_zawiadomienia_do_roku_i_usuwa_kolumne(t
     assert "status_stawki" not in kolumny
 
 
-def test_migracja_0421_remanent_miesieczny_i_nadwyzka_maja_znacznik_podmiotu(conn: sqlite3.Connection):
-    """0321 wraca do treści ze scal-08, więc tabelę remanentu miesięcznego dokłada 0421, a nadwyżkę z 0321
-    znacznik podmiotu (jak w 0016). Wiersz wstawiony bez `entity_id` dostaje NIP podmiotu z wyzwalacza:
+def test_remanent_miesieczny_i_nadwyzka_otwarcia_maja_znacznik_podmiotu(conn: sqlite3.Connection):
+    """0321 wraca do treści ze scal-08, więc tabelę remanentu miesięcznego dokłada 0421, a znacznik podmiotu
+    nadwyżki z 0321 dokłada 0402 (jak w 0016). Wiersz wstawiony bez `entity_id` dostaje NIP podmiotu z wyzwalacza:
     sama tabela w bazie bez tej migracji nie istnieje (`no such table`)."""
     db.migruj(conn)
     conn.execute("INSERT INTO podmiot (id, entity_id, nazwa) VALUES (1, '1122003017', 'Firma testowa')")
@@ -1112,16 +1112,16 @@ def test_migracja_0421_remanent_miesieczny_i_nadwyzka_maja_znacznik_podmiotu(con
     assert conn.execute("SELECT entity_id FROM jpk_nadwyzka_otwarcia").fetchall() == [("1122003017",)]
 
 
-def test_migracja_0421_dokleja_znacznik_do_nadwyzki_sprzed_migracji(tmp_path):
-    """Uwaga N4. Wiersz `jpk_nadwyzka_otwarcia` wstawiony przed 0421 nie ma znacznika, a wyzwalacz działa tylko przy
+def test_migracja_0402_dokleja_znacznik_do_nadwyzki_sprzed_migracji(tmp_path):
+    """Uwaga N4. Wiersz `jpk_nadwyzka_otwarcia` wstawiony przed 0402 nie ma znacznika, a wyzwalacz działa tylko przy
     wstawieniu. Ta migracja dokleja go jednorazowo z podmiotu, więc po migracji wiersz ma NIP podmiotu, a nie pusty tekst.
-    Ta sama trójka co w teście 0254: katalog bez 0421, wiersz, dokończenie migracji."""
-    katalog = tmp_path / "przed0421"
+    Ta sama trójka co w teście 0254: katalog bez 0402, wiersz, dokończenie migracji."""
+    katalog = tmp_path / "przed0402"
     katalog.mkdir()
     for plik in db.dostepne_migracje():
-        if plik.stem != "0421_remanent_miesieczny":
+        if plik.stem != "0402_znacznik_podmiotu_nadwyzka_chorobowa":
             shutil.copy(plik, katalog / plik.name)
-    conn = db.polacz(tmp_path / "przed0421.db")
+    conn = db.polacz(tmp_path / "przed0402.db")
     db.migruj(conn, katalog=katalog)
     conn.execute("INSERT INTO podmiot (id, entity_id, nazwa) VALUES (1, '1122003017', 'Firma testowa')")
     conn.execute("INSERT INTO jpk_nadwyzka_otwarcia (okres, kwota) VALUES ('2026-06', '0')")
