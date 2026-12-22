@@ -3506,7 +3506,8 @@ def ustal_okres_wplaty_cit(
 
 def usun_wplate(
     cfg: Konfiguracja, conn: sqlite3.Connection, id_wplaty: int, *, kontekst: Kontekst
-) -> None:
+) -> str | None:
+    """Usunięcie wpłaty: CLI, okno i strona wołają tę samą funkcję. Zwraca zdanie o nkup, jeśli usunięcie je ma."""
     return uslugi_podatki.usun_wplate(cfg, conn, id_wplaty, kontekst=kontekst)
 
 

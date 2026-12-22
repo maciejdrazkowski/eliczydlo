@@ -1624,3 +1624,60 @@ def test_wplata_w_terminie_przy_zlozonym_cit8_zostawia_nkup_i_mowi_o_korekcie(sp
     assert "zostaje w CIT" in wynik.komunikat
     assert _roznice_nkup(conn) == 1
     assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 1
+
+
+def test_usuniecie_wplaty_w_terminie_przywraca_nkup_z_ta_sama_kwota_i_okresem(spolka_z_lista):
+    """K4: nkup 1769,70 ujęty 16.01.2027. Wpłata 3815,67 z 15.01.2027 (w terminie) go zdejmuje. Jej usunięcie
+    przywraca nkup z tą samą kwotą i okresem obrotowym, z wpisem w dzienniku, w tej samej transakcji. Ponowna wpłata
+    po terminie (20.01.2027) zapisuje odwrócenie z jej datą. Art. 15 ust. 4h i art. 16 ust. 1 pkt 57a CIT."""
+    cfg, conn = spolka_z_lista
+    roznica_id = _ujmij_nkup_2026_12(cfg, conn)
+    przed = tuple(
+        conn.execute("SELECT kwota_grosze, okres_id FROM roznica_podatkowa WHERE id = ?", (roznica_id,)).fetchone()
+    )
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
+    assert _roznice_nkup(conn) == 0
+    dziennik_przed = _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zapis_roznicy_podatkowej'"
+    )
+
+    zdanie = uslugi_podatki.usun_wplate(
+        cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"), dzisiaj=_DZIS_PO_TERMINIE_SPOLKI
+    )
+
+    assert zdanie is not None and "przywrócony" in zdanie
+    assert _roznice_nkup(conn) == 1
+    po = tuple(
+        conn.execute(
+            "SELECT r.kwota_grosze, r.okres_id FROM nkup_dra AS n "
+            "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id WHERE n.dra_okres = '2026-12'"
+        ).fetchone()
+    )
+    assert po == przed
+    assert po[0] == 176970
+    assert _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zapis_roznicy_podatkowej'"
+    ) == dziennik_przed + 1
+
+    ponowna = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    assert "odwrócony w dniu wpłaty 20.01.2027" in ponowna.komunikat
+    assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-20", 176970)]
+
+
+def test_usuniecie_wplaty_przed_terminem_nie_przywraca_nkup_i_mowi_kiedy(spolka_z_lista):
+    """K4, warunek nie spełniony: wpłata 15.01.2027 zdjęła nkup, a usunięcie 10.01.2027 (przed terminem) nie
+    przywraca go, bo nkup ujmuje się po terminie. Zdanie mówi, kiedy i jakim poleceniem."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
+    assert _roznice_nkup(conn) == 0
+
+    zdanie = uslugi_podatki.usun_wplate(
+        cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"), dzisiaj=date(2027, 1, 10)
+    )
+
+    assert zdanie is not None
+    assert "nie został przywrócony" in zdanie
+    assert "place nkup --okres 2026-12" in zdanie
+    assert _roznice_nkup(conn) == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 0

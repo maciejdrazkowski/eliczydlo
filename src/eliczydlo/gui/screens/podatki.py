@@ -1436,6 +1436,8 @@ class EkranPodatki(QWidget):
             self._przycisk_usun_wplate.setEnabled(True)
             self._uniewaznij_wyliczenia()
             self._odswiez_wplaty()
+            if wynik:
+                QMessageBox.information(self, "Usunięcie wpłaty", str(wynik))
         elif id_polecenia == _POL_WPLATA_PRZEKLASYFIKUJ:
             self._przycisk_na_ryczalt.setEnabled(True)
             self._uniewaznij_wyliczenia()

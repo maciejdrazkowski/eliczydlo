@@ -1058,14 +1058,20 @@ def usun_wplate(
     id_wplaty: int,
     *,
     kontekst: Kontekst,
-) -> None:
+    dzisiaj: date | None = None,
+) -> str | None:
     """Usuwa wpłatę z rejestru. Usunięcie jest GORSZYM przypadkiem
     niż zapis, nie lżejszym: po zapisie zostaje wiersz, który widać, po
     usunięciu nie zostaje nic — wpłata, która zniknęła bez śladu, jest
     nieodróżnialna od wpłaty, której nigdy nie było. Dlatego `dane_przed`
     niesie PEŁNY stan sprzed usunięcia — to jedyny egzemplarz tej
     informacji, jaki przetrwa (`podatki.wplaty.usun` kasuje wiersz bez
-    stornowania, patrz docstring tamtego modułu)."""
+    stornowania, patrz docstring tamtego modułu).
+
+    Nkup zdjęty przez wpłatę w terminie wraca w tej samej transakcji, gdy po usunięciu składki nie są opłacone
+    w terminie. Zwraca zdanie o nkup (przywrócony albo co zrobić), a `None`, gdy nie ma czego przywracać. `dzisiaj`
+    to dzień przywrócenia, domyślnie dziś."""
+    zdanie: str | None = None
     with operacja(conn, kontekst), transakcja(conn):
         # Odczyt wewnątrz transakcji: stan, który trafia do `dane_przed`,
         # to stan z chwili usunięcia, nie sprzed `BEGIN IMMEDIATE`.
@@ -1113,6 +1119,14 @@ def usun_wplate(
                 else None
             ),
         )
+        if istniejaca is not None:
+            # Import leniwy: `uslugi.place` importuje ten moduł.
+            from eliczydlo.uslugi import place as uslugi_place
+
+            zdanie = uslugi_place.przywroc_nkup_po_usunieciu_wplaty(
+                cfg, conn, kontekst=kontekst, wplata=istniejaca, dzisiaj=dzisiaj or date.today()
+            )
+    return zdanie
 
 
 @dataclass(frozen=True)

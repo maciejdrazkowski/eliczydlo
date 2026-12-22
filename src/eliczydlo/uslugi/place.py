@@ -6581,6 +6581,23 @@ def ujmij_nkup_skladek_spolki(
     Różnica i wiązanie `nkup_dra` idą w JEDNEJ transakcji: błąd przy wiązaniu nie zostawia
     różnicy bez DRA, którą odwrócenie po wpłacie by nie znalazło. Zwraca id różnicy."""
     listy, termin, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
+    return _ujmij_nkup_skladek(
+        cfg, conn, kontekst=kontekst, okres=okres, listy=listy, termin=termin, nalezne=nalezne
+    )
+
+
+def _ujmij_nkup_skladek(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    listy: list[ListaPlac],
+    termin: date,
+    nalezne: Decimal,
+) -> int:
+    """Różnica nkup i wiązanie `nkup_dra` w JEDNEJ transakcji. Wspólne dla automatu i przywrócenia po usunięciu
+    wpłaty w terminie. Warunki sprawdza wołający (`_sprawdz_warunki_nkup_dra`). Zwraca id różnicy."""
     kwota = _skladki_platnika_listy(conn, listy)
     miesiac = listy[0].miesiac_naleznosci
     _, ostatni = kartoteka.granice_miesiaca(miesiac)
@@ -6607,6 +6624,55 @@ def ujmij_nkup_skladek_spolki(
         )
         _odwroc_nkup_w_dniu_domkniecia(cfg, conn, kontekst=kontekst, okres=okres, nalezne=nalezne)
     return roznica_id
+
+
+def przywroc_nkup_po_usunieciu_wplaty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wplata: podatki_wplaty.Wplata,
+    dzisiaj: date,
+) -> str | None:
+    """Przywraca nkup DRA, który zdjęła wpłata w terminie `wplata`, gdy po jej usunięciu składki nie są
+    opłacone w terminie (art. 15 ust. 4h CIT). Wołane w transakcji usunięcia wpłaty, po jej skasowaniu. Kwota
+    i okres jak przy pierwszym ujęciu: te same listy i ta sama data ujęcia. Gdy warunki nie są spełnione, nic się
+    nie zapisuje, a zdanie mówi, co zrobić. Zwraca zdanie do komunikatu albo `None`, gdy nie ma czego przywracać."""
+    if wplata.rodzaj != podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA or not ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return None
+    okres = wplata.okres
+    termin = uslugi_zus.termin_dra(cfg, okres)
+    if wplata.data_wplaty > termin:
+        return None
+    listy = _listy_dra(conn, okres)
+    if not listy:
+        return None
+    if conn.execute("SELECT COUNT(*) FROM nkup_dra WHERE dra_okres = ?", (okres,)).fetchone()[0]:
+        return None
+    try:
+        nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzisiaj)
+    except NieprawidloweDaneError as blad:
+        return f"Nkup za DRA {okres} nie został przywrócony: nie da się policzyć należnych ({blad})."
+    if _zaplacono_do_terminu(_wplaty_skladek(conn, okres), termin) >= nalezne:
+        return None
+    if dzisiaj <= termin:
+        return (
+            f"Nkup za DRA {okres} nie został przywrócony: składki nie są opłacone w terminie {termin:%d.%m.%Y}, "
+            f"a nkup ujmuje się dopiero po terminie. Po terminie uruchom `place nkup --okres {okres}`."
+        )
+    try:
+        listy, termin, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
+        kwota = _skladki_platnika_listy(conn, listy)
+        with transakcja(conn):
+            roznica_id = _ujmij_nkup_skladek(
+                cfg, conn, kontekst=kontekst, okres=okres, listy=listy, termin=termin, nalezne=nalezne
+            )
+    except NieprawidloweDaneError as blad:
+        return f"Nkup za DRA {okres} nie został przywrócony: {blad}"
+    return (
+        f"Nkup nr {roznica_id} za DRA {okres} przywrócony po usunięciu wpłaty #{wplata.id}: składki "
+        f"{formatuj_kwote(kwota)} zł nie są opłacone w terminie {termin:%d.%m.%Y}."
+    )
 
 
 def dodaj_nkup_reczny(
