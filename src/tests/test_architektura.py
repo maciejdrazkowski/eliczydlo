@@ -1395,6 +1395,18 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         nazwa_urzedu="Urząd Skarbowy",
         adres_urzedu="ul. Testowa 1, 80-000 Gdańsk",
     ),
+    "popraw_profil": lambda cfg, conn: uslugi_podatki.popraw_profil(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        profil_id=1,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy",
+        adres_urzedu="ul. Testowa 1, 80-000 Gdańsk",
+    ),
     "ustaw_metode_kasowa": lambda cfg, conn: uslugi_podatki.ustaw_metode_kasowa(
         cfg,
         conn,
@@ -1914,8 +1926,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 44 and len(_R8_JAWNIE_WSPOLNE) == 18, (
-        "Zestawienie wylicza 44 funkcje pod bramą i 18 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 45 and len(_R8_JAWNIE_WSPOLNE) == 18, (
+        "Zestawienie wylicza 45 funkcji pod bramą i 18 jawnie wspólnych; "
         "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są wspólne, "
         "bo kartoteka jest o osobie, a zleceniobiorca spółki w zbiegu ją też potrzebuje; "
         "napisowy zapis danych zeznania PIT-36 (`zapisz_dane_pit36_z_napisow`) i jego odczyt "
@@ -2130,7 +2142,7 @@ _R8_FAKTURY_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], ob
         cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 faktury")
     ),
     "zaksieguj_wykonanie_zaliczki": lambda cfg, conn: uslugi_faktury.zaksieguj_wykonanie_zaliczki(
-        cfg, conn, 1, data_wykonania=date(2027, 1, 31), kontekst=kontekst_testowy("reguła 8 faktury")
+        cfg, conn, (1,), data_wykonania=date(2027, 1, 31), kontekst=kontekst_testowy("reguła 8 faktury")
     ),
     "koryguj_i_zaksieguj": lambda cfg, conn: uslugi_faktury.koryguj_i_zaksieguj(
         cfg,
@@ -2755,6 +2767,8 @@ _POLECENIA_Z_ROZGALEZIENIEM_TORU: frozenset[str] = frozenset(
         "pobierz_zrodla_wyliczen",
         "lista_interpretacji",
         "zapisz_zmiane_interpretacji",
+        "pobierz_plan_odpisow",
+        "stornuj_odpis",
     }
 )
 
@@ -2789,7 +2803,7 @@ def test_lista_rozgalezien_w_poleceniach_okna_jest_zupelna():
     """Zupełność w OBIE strony: żaden adapter nie wybiera toru poza
     listą, i żaden wpis listy nie jest martwy.
 
-    `klienci/polecenia.py` deklaruje w nagłówku „zero decyzji" z dziesięcioma
+    `klienci/polecenia.py` deklaruje w nagłówku „zero decyzji" z czternastoma
     nazwanymi wyjątkami. Bez tej asercji szósty wyjątek wchodził do
     pliku wraz z jego docstringiem i nikt się o tym nie dowiadywał —
     dokładnie tak powstał rozjazd zmierzony w.

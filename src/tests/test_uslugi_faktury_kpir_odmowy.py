@@ -17,9 +17,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from eliczydlo.bledy import FakturyError, KpirError
+from eliczydlo.bledy import FakturyError, KpirError, KsefError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import odtworz as faktury_odtworz
+from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, PozycjaFaktury
 from eliczydlo.faktury.wystaw import WynikWystawienia
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -36,6 +37,7 @@ from tests.test_integracja_faktury_kpir import (
     _wystaw_z_awaria_po_wysylce,
     _wystaw_zaliczke_przez_usluge,
     _zbuduj_dane,
+    _zbuduj_rozliczenie,
     _zbuduj_zaliczke,
     cfg,
     conn,
@@ -569,7 +571,7 @@ def test_wykonanie_zaliczki_calosc_ksieguje_netto_w_dniu_wykonania(conn, cfg, ko
     assert [z.faktura_id for z in uslugi_faktury.zaliczki_nierozliczone(conn)] == [zal_id]
 
     wynik = uslugi_faktury.zaksieguj_wykonanie_zaliczki(
-        cfg, conn, zal_id, data_wykonania=date(2026, 4, 20), kontekst=kontekst
+        cfg, conn, (zal_id,), data_wykonania=date(2026, 4, 20), kontekst=kontekst
     )
 
     assert wynik.netto == Decimal("10000.00")
@@ -594,7 +596,7 @@ def test_wykonanie_zaliczki_czesciowej_odmawia_a_rozliczenie_wnosi_netto_raz(con
 
     with pytest.raises(FakturyError, match="nie pokryła całości"):
         uslugi_faktury.zaksieguj_wykonanie_zaliczki(
-            cfg, conn, zal_id, data_wykonania=date(2026, 4, 20), kontekst=kontekst
+            cfg, conn, (zal_id,), data_wykonania=date(2026, 4, 20), kontekst=kontekst
         )
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 0
 
@@ -627,7 +629,7 @@ def test_rozliczenie_po_wykonaniu_zaliczki_odmawia_przed_numerem(conn, cfg, kont
             seria="ZAL",
         )
     zal_id = zal.wystawienie.faktura_id
-    uslugi_faktury.zaksieguj_wykonanie_zaliczki(cfg, conn, zal_id, data_wykonania=date(2026, 4, 20), kontekst=kontekst)
+    uslugi_faktury.zaksieguj_wykonanie_zaliczki(cfg, conn, (zal_id,), data_wykonania=date(2026, 4, 20), kontekst=kontekst)
     zaliczki = uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))
 
     def zbuduj_roz(numer: str) -> DaneFaktury:
@@ -674,13 +676,176 @@ def test_wykonanie_zaliczki_drugi_raz_odmawia(conn, cfg, kontekst):
             seria="ZAL",
         )
     zal_id = zal.wystawienie.faktura_id
-    uslugi_faktury.zaksieguj_wykonanie_zaliczki(cfg, conn, zal_id, data_wykonania=date(2026, 4, 20), kontekst=kontekst)
+    uslugi_faktury.zaksieguj_wykonanie_zaliczki(cfg, conn, (zal_id,), data_wykonania=date(2026, 4, 20), kontekst=kontekst)
 
     with pytest.raises(FakturyError, match="już w KPiR"):
         uslugi_faktury.zaksieguj_wykonanie_zaliczki(
-            cfg, conn, zal_id, data_wykonania=date(2026, 5, 2), kontekst=kontekst
+            cfg, conn, (zal_id,), data_wykonania=date(2026, 5, 2), kontekst=kontekst
         )
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 1
+
+
+def _zbuduj_zaliczke_w_ratach(numer: str) -> DaneFaktury:
+    """Zamówienie 1000,00 zł netto (1230,00 zł brutto, 23 %). Zaliczka 615,00 zł brutto to połowa, a każda z dwóch
+    zaliczek niesie w XML pełne zamówienie."""
+    return replace(
+        _zbuduj_zaliczke_calosc(numer),
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa projektowa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1000.00"),
+                stawka_vat="23",
+            ),
+        ),
+        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("615.00"), stawka="23", data_otrzymania=date(2026, 3, 10)),
+    )
+
+
+def test_wykonanie_dwoch_zaliczek_pokrywajacych_zamowienie_ksieguje_obie(conn, cfg, kontekst):
+    """Ręcznie: dwie zaliczki po 615,00 zł brutto na zamówienie 1230,00 zł brutto. Suma równa się całości, więc
+    wykonanie księguje netto każdej zaliczki (615,00 / 1,23 = 500,00 zł) w dniu wykonania: razem 1000,00 zł,
+    dwa wpisy KPiR, każdy powiązany ze swoją zaliczką. Pojedyncza z tych zaliczek nie pokrywa całości, więc sama by odmawiała."""
+    zal_ids: list[int] = []
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        for _ in range(2):
+            zal = uslugi_faktury.wystaw_i_zaksieguj(
+                cfg,
+                conn,
+                _zbuduj_zaliczke_w_ratach,
+                rok=2026,
+                nabywca_nip="1111111111",
+                tryb="online",
+                srodowisko="test",
+                http=client,
+                kontekst=kontekst,
+                seria="ZAL",
+            )
+            zal_ids.append(zal.wystawienie.faktura_id)
+
+    wynik = uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+        cfg, conn, tuple(zal_ids), data_wykonania=date(2026, 4, 20), kontekst=kontekst
+    )
+
+    assert wynik.netto == Decimal("1000.00")
+    assert [w.netto for w in wynik.zaliczki] == [Decimal("500.00"), Decimal("500.00")]
+    conn.row_factory = sqlite3.Row
+    wpisy = conn.execute(
+        "SELECT zrodlo_id, kol11_razem_przychod FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' ORDER BY zrodlo_id"
+    ).fetchall()
+    assert [(w["zrodlo_id"], w["kol11_razem_przychod"]) for w in wpisy] == [
+        (zal_ids[0], "500.00"),
+        (zal_ids[1], "500.00"),
+    ]
+    assert uslugi_faktury.zaliczki_nierozliczone(conn) == []
+
+
+def test_zapis_sladu_po_wysylce_nie_rzuca_gdy_baza_padla(conn, monkeypatch):
+    """Po przyjęciu faktury przez KSeF pełny dysk albo zablokowana baza mogą położyć też zapis śladu. Wtedy zdanie
+    dla właściciela wraca z numerem KSeF i zakazem ponownego wystawienia, a nie wyjątkiem, i mówi, że śladu nie ma."""
+
+    def padnij(*_args, **_kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(uslugi_faktury.dziennik, "zapisz", padnij)
+
+    zdanie = uslugi_faktury.nie_dokonczono_po_wysylce(
+        conn,
+        faktura_id=7,
+        numer="FV/2026/7",
+        nr_ksef="1122003017-20261020-AAAA-BB",
+        slad="faktura_zaksiegowanie",
+        blad=RuntimeError("zapis KPiR"),
+    )
+
+    assert "1122003017-20261020-AAAA-BB" in zdanie
+    assert "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE" in zdanie
+    assert "w dzienniku zdarzeń NIE ma" in zdanie
+
+
+def test_wysylka_jpk_bez_wyniku_zamyka_okres_wiersza(conn):
+    """Wysyłka JPK_V7M za październik bez zapisanego wyniku może już być w urzędzie. Wiersz za wrzesień liczy się
+    jako zamknięty, bo ten plik go niesie (metoda kasowa), a wiersz za listopad jeszcze nie."""
+    from eliczydlo.rejestr_vat import model as rv_model
+
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) VALUES ('2026-10', 'prod', 'token_eus')"
+    )
+    conn.commit()
+
+    assert rv_model.okres_zamkniety_jpk(conn, "2026-09") is True
+    assert rv_model.okres_zamkniety_jpk(conn, "2026-11") is False
+
+
+def _utrata_odpowiedzi_ksef(*_a, **_k):
+    raise httpx.ReadTimeout("brak odpowiedzi KSeF")
+
+
+def test_wykonanie_zaliczki_odmawia_gdy_korekta_zaliczki_ma_otwarta_probe(conn, cfg, kontekst, monkeypatch):
+    """ZAL 123,00 zł brutto na zamówienie 1000,00 zł netto, korygowana na 369,00 zł. Wysyłka korekty (KOR_ZAL) nie
+    dostaje odpowiedzi, więc szkic zostaje 'robocza' z otwartą próbą: KSeF mógł ją już przyjąć. Wykonanie odmawia
+    kodem `ksef.nierozstrzygnieta_wysylka` przed zapisem. Zaliczka jest też za mała, więc bez tej odmowy padłaby
+    odmową „nie pokryła całości”; to rozróżnia obie przyczyny. Liczba wpisów KPiR zostaje."""
+    zal = _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst)
+    zal_id = zal.wystawienie.faktura_id
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", _utrata_odpowiedzi_ksef)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(httpx.ReadTimeout):
+            uslugi_faktury.koryguj_i_zaksieguj(
+                cfg,
+                conn,
+                kontekst=kontekst,
+                numer_korygowanej=zal.dane.numer,
+                nowa_kwota_zaplaty=Decimal("369.00"),
+                przyczyna="Zwiekszenie zaliczki",
+                typ_korekty=2,
+                data_wystawienia=date(2026, 8, 25),
+                srodowisko="test",
+                http=client,
+            )
+    przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'")
+
+    with pytest.raises(KsefError) as blad:
+        uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+            cfg, conn, (zal_id,), data_wykonania=date(2026, 4, 20), kontekst=kontekst
+        )
+    assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"
+    assert "FK/2026/1" in str(blad.value)
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == przed
+
+
+def test_wykonanie_zaliczki_odmawia_gdy_roz_ma_otwarta_probe(conn, cfg, kontekst, monkeypatch):
+    """ZAL 123,00 zł brutto na zamówienie 1000,00 zł netto, rozliczana fakturą ROZ. Wysyłka ROZ nie dostaje
+    odpowiedzi, więc szkic ROZ zostaje 'robocza' z otwartą próbą, a jego `rozliczenie_zaliczki` wiąże tę zaliczkę.
+    ROZ mogła już przyjąć KSeF i wnieść to samo netto, więc wykonanie odmawia kodem `ksef.nierozstrzygnieta_wysylka`."""
+    zal = _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst)
+    zal_id = zal.wystawienie.faktura_id
+    zaliczki = uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", _utrata_odpowiedzi_ksef)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(httpx.ReadTimeout):
+            uslugi_faktury.wystaw_i_zaksieguj(
+                cfg,
+                conn,
+                _zbuduj_rozliczenie(zaliczki),
+                rok=2026,
+                nabywca_nip="1111111111",
+                tryb="online",
+                srodowisko="test",
+                http=client,
+                kontekst=kontekst,
+                seria="ROZ",
+                zaliczki_ids=(zal_id,),
+            )
+    przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'")
+
+    with pytest.raises(KsefError) as blad:
+        uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+            cfg, conn, (zal_id,), data_wykonania=date(2026, 4, 20), kontekst=kontekst
+        )
+    assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == przed
 
 
 # --- Wiersz poleceń `faktury zaliczka`: wynik po wysyłce ----------------------
@@ -1004,7 +1169,7 @@ def test_wykonanie_zaliczki_po_przejsciu_na_ryczalt_odmawia_bez_wpisu_kpir(conn,
     przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'")
     with pytest.raises(FakturyError) as blad:
         uslugi_faktury.zaksieguj_wykonanie_zaliczki(
-            cfg, conn, zal_id, data_wykonania=date(2026, 4, 20), kontekst=kontekst
+            cfg, conn, (zal_id,), data_wykonania=date(2026, 4, 20), kontekst=kontekst
         )
     assert blad.value.kod == "faktury.forma_ryczalt"
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == przed

@@ -755,6 +755,22 @@ def test_bajty_wracaja_bez_zmian_nawet_gdy_to_nie_utf8():
     oryginal = bytes(range(256)) + "łódź".encode("cp1250")
     assert _wokol(oryginal) == oryginal
 
+def test_krotka_zaliczek_i_wynik_zestawu_wracaja_z_zagniezdzona_dataclassa():
+    """Okno wysyła zaznaczone zaliczki jedną krotką id, a wynik niesie krotkę `WykonanaZaliczka`. Oba muszą wrócić
+    po drodze zdalnej tym samym typem, inaczej okno dostanie listy albo słownika zamiast dataklasy."""
+    from eliczydlo.uslugi.faktury import WykonanaZaliczka, WynikWykonaniaZaliczki
+
+    wynik = WynikWykonaniaZaliczki(
+        zaliczki=(WykonanaZaliczka(faktura_id=11, numer="ZAL/2026/1", kpir_wpis_id=3, netto=Decimal("500.00")),),
+        netto=Decimal("500.00"),
+        eksport=[],
+    )
+    odtworzony = _wokol(wynik)
+    assert odtworzony == wynik
+    assert type(odtworzony.zaliczki) is tuple and type(odtworzony.zaliczki[0]) is WykonanaZaliczka
+    assert _wokol((11, 12)) == (11, 12) and type(_wokol((11, 12))) is tuple
+
+
 def test_jedna_linia_json_i_polskie_znaki_bez_ucieczek():
     wartosc = "Zażółć\ngęślą\r\njaźń"
     tekst = do_json(wartosc)

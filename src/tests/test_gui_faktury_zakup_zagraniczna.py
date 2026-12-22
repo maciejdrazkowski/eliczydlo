@@ -416,7 +416,8 @@ def test_dialog_przemieszczenia_bez_domyslnych_wartosci(qtbot):
     qtbot.addWidget(dialog)
     assert dialog.parametry() == {
         "rodzaj": "", "data": "", "kraj": "", "nr_vat_ue": "", "wartosc": "",
-        "stawka": "", "odliczenie": "", "punkt": "", "data_powrotu": "",
+        "stawka": "", "odliczenie": "", "proporcja": "", "punkt": "", "data_powrotu": "",
+        "opis": "", "ilosc": "",
     }
 
 

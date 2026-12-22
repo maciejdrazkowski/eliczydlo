@@ -211,6 +211,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.estonski:Zestawienie",
     "eliczydlo.uslugi.faktury:FakturaNiezaksiegowana",
     "eliczydlo.uslugi.faktury:OdswiezenieWizualizacji",
+    "eliczydlo.uslugi.faktury:WykonanaZaliczka",
     "eliczydlo.uslugi.faktury:WynikDokonczenia",
     "eliczydlo.uslugi.faktury:WynikWykonaniaZaliczki",
     "eliczydlo.uslugi.faktury:WynikWystawieniaIZaksiegowania",
