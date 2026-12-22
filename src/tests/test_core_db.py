@@ -1129,6 +1129,46 @@ def test_migracja_0421_dokleja_znacznik_do_nadwyzki_sprzed_migracji(tmp_path):
     assert conn.execute("SELECT entity_id FROM jpk_nadwyzka_otwarcia").fetchall() == [("1122003017",)]
 
 
+def test_migracja_0424_oznacza_przemieszczenie_sprzed_migracji_i_przyjmuje_jeden_dowod(tmp_path):
+    """0424 dokłada dowód wywozu i stawkę krajową przemieszczenia. Przemieszczenie zapisane przed nią dostaje
+    `zapisany_przed_0424 = 1`, żeby JPK nie zmienił jego stawki bez decyzji człowieka; nowe przemieszczenie ma 0.
+    Dowód jest jeden na przemieszczenie (UNIQUE), a pusty opis odrzuca CHECK."""
+    katalog = tmp_path / "przed0424"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem[:4] < "0424":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0424.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute("INSERT INTO podmiot (id, entity_id, nazwa) VALUES (1, '1122003017', 'Firma testowa')")
+    conn.execute(
+        "INSERT INTO rejestr_vat_przemieszczenie (okres, dowod_sprzedazy, data_przemieszczenia, rodzaj, podstawa, "
+        "kraj, nr_vat_ue, wartosc, k_21) VALUES ('2027-04', 'WEW/2027/0001', '2027-03-15', 'wdt', 'art. 13 ust. 3', "
+        "'DE', 'DE123456789', '10000.00', '10000.00')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT zapisany_przed_0424, stawka_krajowa FROM rejestr_vat_przemieszczenie").fetchall() == [
+        (1, None)
+    ]
+    conn.execute(
+        "INSERT INTO dowod_wywozu_przemieszczenia (przemieszczenie_id, data_otrzymania, dokument) "
+        "VALUES (1, '2027-05-10', 'CMR 1')"
+    )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO dowod_wywozu_przemieszczenia (przemieszczenie_id, data_otrzymania, dokument) "
+            "VALUES (1, '2027-05-11', 'CMR 2')"
+        )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "UPDATE rejestr_vat_przemieszczenie SET stawka_krajowa = '7' WHERE id = 1"
+        )
+    assert conn.execute("SELECT entity_id FROM dowod_wywozu_przemieszczenia").fetchall() == [("1122003017",)]
+
+
 def _baza_przed_0356(tmp_path) -> sqlite3.Connection:
     """Baza z migracjami sprzed 0356 (w tym 0321), na której 0356 zastaje dane."""
     katalog = tmp_path / "przed0356"
