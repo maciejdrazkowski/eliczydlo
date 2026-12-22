@@ -1228,19 +1228,33 @@ def test_cli_import_bez_potwierdzenia_art_28b_to_odmowa_zdaniem(cfg, tmp_path, c
     assert "Traceback" not in wydruk
 
 
-def test_brak_remanentu_po_zapisie_faktury_cofa_koszt_i_rejestry(cfg, conn):
+def test_brak_remanentu_po_zapisie_faktury_cofa_koszt_i_rejestry(cfg, conn, monkeypatch):
     # Rok 2027 nie ma remanentu początkowego (fixture zakłada tylko 2026). Usługa zapisuje fakturę,
     # a `zaksieguj_fakture_zakupu` odmawia `kpir.remanent_wymagany` dopiero po zapisie. Wyjątek musi
     # cofnąć wszystko: bez tego zostałaby faktura bez KPiR i bez wierszy rejestru, a ponowne dodanie
     # odmówiłoby „jest już w programie". Ręcznie: 1000,00 EUR × 4,3000 = 4300,00 zł koszt; VAT 23 % = 989,00 zł.
+    # Fikstura zapisuje remanent początkowy 2026 jako wiersz kpir_wpis, więc wiersze KPiR liczymy bez niego.
+    # Przy usługodawcy bez wskazanego zwolnienia od 2027 usługa odmawia przed zapisem, więc podajemy `False`.
     oznacz_profil_vat(conn, status_vat="czynny")
+    zapisana_przed_ksiegowaniem: list[int] = []
+    ksieguj_oryginal = kpir_model.zaksieguj_fakture_zakupu
+
+    def ksieguj_z_podgladem(conn_, faktura_id, **kwargs):
+        zapisana_przed_ksiegowaniem.append(conn_.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0])
+        return ksieguj_oryginal(conn_, faktura_id, **kwargs)
+
+    monkeypatch.setattr(kpir_model, "zaksieguj_fakture_zakupu", ksieguj_z_podgladem)
     with pytest.raises(KpirError) as blad:
         _dodaj_z_datami(
             cfg, conn, wystawienia="2027-01-05", wykonania="2027-01-05", zaplaty="2027-01-05",
             numer="DA-2027-1", kurs_nbp="4,3000", tabela_nbp="1/A/NBP/2027",
-            kurs_vat="4,3000", tabela_vat="1/A/NBP/2027",
+            kurs_vat="4,3000", tabela_vat="1/A/NBP/2027", usluga_zwolniona=False,
         )
     assert blad.value.kod == "kpir.remanent_wymagany"
+    # Zapis faktury był już w transakcji, gdy księgowanie odmówiło: bez tego test nie dowodzi cofnięcia.
+    assert zapisana_przed_ksiegowaniem == [1]
 
-    for tabela in ("faktura_zakupu", "kpir_wpis", "rejestr_vat_import_uslug", "rejestr_vat_zakup"):
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ <> 'remanent_poczatkowy'").fetchone()[0] == 0
+    for tabela in ("rejestr_vat_import_uslug", "rejestr_vat_zakup"):
         assert conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0] == 0, tabela
