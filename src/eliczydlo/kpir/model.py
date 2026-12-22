@@ -56,6 +56,10 @@ NAZWA_SPRZEDAWCY_TESTOWEGO = "Seed Test Sprzedawca"
 #: netto takiego zakupu nie wchodzi do kolumn kosztów KPiR.
 PROG_SRODKA_TRWALEGO = Decimal("10000")
 
+#: Rodzaj samochodu wpisu KPiR bez limitu z art. 23 ust. 1 pkt 46, 46a, 47 (zakup, którego limit nie dotyczy). Jedno
+#: źródło dla warstwy usług i tego modelu (`srodki_trwale` importuje ten moduł, nie odwrotnie).
+SAMOCHOD_BEZ_LIMITU = "bez_limitu"
+
 #: Stawki VAT, jakie może mieć towar w spisie z dnia zakończenia działalności, jako
 #: napisy zgodne z kolumną `pozycja_remanentu.stawka_vat` (`zw` to zwolnienie).
 STAWKI_VAT_SPISU = ("23", "8", "5", "0", "zw")
@@ -633,6 +637,9 @@ def zaksieguj_fakture_zakupu(
 
     `samochod_rodzaj` i `samochod_wartosc_ubezpieczenia` idą do wpisu KPiR, żeby kolejna korekta wzięła ten sam
     limit z faktury pierwotnej. Zakup bez samochodu to `bez_limitu`, a leasing to `leasing`.
+    `ograniczenie_kosztu` wołane jest tylko wtedy, gdy koszt wchodzi do KPiR. Środek trwały powyżej progu ma koszt zero
+    (odpisy z ewidencji), więc limit kosztu nie ma tu czego ograniczać: rodzaj podany wprost przy takim środku odmawia,
+    a sam środek dostaje `bez_limitu`.
 
     `opis_poza_ksef`: prefiks opisu wpisu spoza KSeF. Import usług zostaje domyślny; faktura VAT RR
     (rolnik ryczałtowy, nie import) podaje swój, bo opis z importem usług to nieprawda w księdze.
@@ -794,7 +801,14 @@ def zaksieguj_fakture_zakupu(
         # przychodów, więc cały zakup, także jego VAT nieodliczony, zostaje poza kosztem.
         reprezentacja = bool(row["reprezentacja"])
         kwota_kosztu = kwota_netto + vat_nieodliczony if koszt_w_kpir and not reprezentacja else zero
-        if ograniczenie_kosztu is not None:
+        if not koszt_w_kpir and samochod_rodzaj != SAMOCHOD_BEZ_LIMITU:
+            raise KpirError(
+                "Środek trwały powyżej progu nie ma kosztu w KPiR (koszt idzie odpisami z ewidencji), więc limit "
+                f"kosztu samochodu ({samochod_rodzaj}) nie ma tu zastosowania. Podaj rodzaj `bez_limitu` albo nie "
+                "podawaj rodzaju.",
+                kod="kpir.samochod_srodek_powyzej_progu",
+            )
+        if ograniczenie_kosztu is not None and koszt_w_kpir:
             kwota_kosztu = ograniczenie_kosztu(kwota_kosztu)
         # Korekta błędu przy zamkniętym miesiącu kosztu pierwotnego: program tego miesiąca nie zmienia, więc wpis
         # w miesiącu otrzymania ma koszt zero, a zmiana kosztu wraca w wyniku (`poprawa_pierwotnego`).

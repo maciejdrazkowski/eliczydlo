@@ -918,6 +918,19 @@ def _samochod_pierwotnej(
     return miesiac, rodzaj, None if wartosc is None else Decimal(wartosc)
 
 
+def _odmowa_pojazd_86a(_kwota: Decimal) -> Decimal:
+    """Ograniczenie kosztu bez rodzaju samochodu: odmowa. Woła je model dopiero, gdy koszt wchodzi do KPiR, więc
+    środek trwały powyżej progu (koszt zero, odpisy) tej odmowy nie dostaje."""
+    raise NieprawidloweDaneError(
+        "Odliczenie z podstawą pojazd_86a (art. 86a ustawy o VAT) dotyczy samochodu, a limit kosztu z art. 23 "
+        "ust. 1 pkt 46, 46a i 47 PIT zależy od jego użytku, którego program nie zna. Podaj rodzaj samochodu: w oknie "
+        "i na stronie pole „Samochód osobowy” (ubezpieczenie, używanie mieszane, poza majątkiem), w CLI `--samochod` "
+        "(ubezpieczenie, uzywanie_mieszane, poza_majatkiem). Gdy zakup nie jest samochodem osobowym, którego limit "
+        "dotyczy, wybierz „bez limitu” (`bez_limitu`). Program nie zakłada ani pełnego kosztu, ani limitu.",
+        kod="kpir.pojazd_86a_bez_rodzaju_samochodu",
+    )
+
+
 def limit_kosztu_zakupu_nowego(
     *,
     leasing: kpir_srodki_trwale.LeasingSamochodu | None,
@@ -927,21 +940,14 @@ def limit_kosztu_zakupu_nowego(
 ) -> tuple[Callable[[Decimal], Decimal] | None, str, Decimal | None]:
     """Limit kosztu zakupu, który nie jest korektą: ograniczenie z art. 23 ust. 1 pkt 46, 46a, 47 i 47a ustawy o PIT,
     rodzaj i wartość do ubezpieczenia do wpisu KPiR. Wołają go księgowanie zakupu z faktury, importu usług i towaru
-    art. 17. Odliczenie z podstawą pojazd_86a bez rodzaju samochodu to odmowa: program nie zna użytku samochodu, więc nie
-    zakłada ani pełnego kosztu, ani limitu. Zakup bez limitu dostaje rodzaj `bez_limitu`."""
+    art. 17. Odliczenie z podstawą pojazd_86a bez rodzaju samochodu zwraca odmowę jako ograniczenie: zapada, gdy koszt
+    wchodzi do KPiR, a nie przy środku trwałym powyżej progu. Zakup bez limitu dostaje rodzaj `bez_limitu`."""
     if leasing is not None:
         return _ograniczenie_leasingu(leasing, miesiac), "leasing", None
     if samochod is not None:
         return _ograniczenie_samochodu(samochod, miesiac), samochod.rodzaj, samochod.wartosc_ubezpieczenia
     if podstawa_czesciowego == "pojazd_86a":
-        raise NieprawidloweDaneError(
-            "Odliczenie z podstawą pojazd_86a (art. 86a ustawy o VAT) dotyczy samochodu, a limit kosztu z art. 23 "
-            "ust. 1 pkt 46, 46a i 47 PIT zależy od jego użytku, którego program nie zna. Podaj rodzaj poleceniem "
-            "`--samochod`: ubezpieczenie, uzywanie_mieszane albo poza_majatkiem. Gdy zakup nie jest samochodem "
-            "osobowym, którego limit dotyczy, podaj `--samochod bez_limitu`. Program nie zakłada ani pełnego kosztu, "
-            "ani limitu.",
-            kod="kpir.pojazd_86a_bez_rodzaju_samochodu",
-        )
+        return _odmowa_pojazd_86a, kpir_srodki_trwale.RODZAJ_BEZ_LIMITU, None
     return None, kpir_srodki_trwale.RODZAJ_BEZ_LIMITU, None
 
 
