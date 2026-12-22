@@ -99,6 +99,19 @@ def _jpk(conn, cfg, okres):
     return v7m.generuj(conn, cfg, okres, data_wytworzenia=datetime(2026, 12, 20, 8, 0, 0))
 
 
+def test_adres_dostawcy_przy_art17_zapisuje_sie_w_fakturze_zakupu(cfg, conn):
+    """Adres dostawcy przy dostawie z art. 17 idzie do faktury zakupu w tym samym zapisie co ona, zamiast odmowy
+    i polecenia `kpir zaksieguj adres-dostawcy`. Dane fikcyjne: 10 000,00 zł netto, stawka 23 %, K_32 = 2 300,00 zł."""
+    wynik = _dodaj(cfg, conn, adres_dostawcy="Hauptstrasse 1, 10115 Berlin, Niemcy")
+
+    assert wynik.pola_jpk == "K_31/K_32"
+    assert tuple(
+        conn.execute(
+            "SELECT sprzedawca_adres, art17_dostawa FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+        ).fetchone()
+    ) == ("Hauptstrasse 1, 10115 Berlin, Niemcy", 1)
+
+
 def test_dostawa_10000_zl_23_proc_daje_2300_nalezny_i_naliczony_w_jpk(cfg, conn, walidator):
     """Obowiązek 5.10.2026 (dostawa; zapłata 20.10 jest później). Podatek 10 000 × 23 % = 2 300 zł.
     Sprzedaż K_31/K_32 i zakup K_42/K_43 w JPK za październik, deklaracja P_31/P_32 i P_38 = 2 300."""

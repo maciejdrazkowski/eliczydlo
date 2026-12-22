@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Dostawa towaru z art. 17 ust. 1 pkt 5 przyjmuje adres dostawcy w tym samym zapisie faktury zakupu. Wcześniej program odmawiał i kierował do polecenia `kpir zaksieguj adres-dostawcy`.
 - Zmiana prawa do odliczenia importu usług, która dopisuje korektę kosztu do KPiR, od razu odwieża plik KPiR roku korekty. Wcześniej plik był nieaktualny do następnej operacji na księdze.
 - Import usług zapisany, gdy podatnik był nieczynny, dostaje wiersz rejestru VAT, gdy status na dzień obowiązku jest już czynny (np. po rejestracji z datą wsteczną), a prawo do odliczenia wybierze się poleceniem `rejestr-vat import-uslug-odliczenie`. Dopóki wiersza nie ma, JPK za ten miesiąc odmawia z tym poleceniem zamiast pominąć import po cichu.
 - Pierwszy wybór prawa do odliczenia importu środka trwałego zapisanego przed migracją 0216 nie jest odmawiany, gdy niczego w koszcie nie zmienia. Wcześniej JPK za ten okres czekał na wybór, a wybór był odmawiany. Odmowa zostaje tam, gdzie zmieniałaby się wartość początkowa środka.

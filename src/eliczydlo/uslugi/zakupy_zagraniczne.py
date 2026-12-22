@@ -582,6 +582,7 @@ def _dodaj_towar_art17(
     oswiadczenie_art17: bool | None,
     zaplata_calosc: bool | None,
     proporcja_szacunkowa: str | None = None,
+    adres_dostawcy: str | None = None,
 ) -> WynikZakupuZagranicznego:
     """Dostawa towaru z art. 17 ust. 1 pkt 5 jako faktura spoza KSeF: koszt w KPiR i wpisy po obu
     stronach rejestru w jednej transakcji, tak jak przy imporcie usług. Pola usługowe (zwolnienie
@@ -638,6 +639,7 @@ def _dodaj_towar_art17(
         opis=opis,
         prawo_do_odliczenia=prawo,
         proporcja_odliczenia=proporcja,
+        adres_dostawcy=adres_dostawcy,
     )
     _wymagaj_czynnego_vat(cfg, conn, zakup.data_obowiazku)
     wymagaj_przed_zakonczeniem(cfg, conn, zakup.data_wystawienia)
@@ -785,12 +787,6 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     `KpirError` (kody `kpir.miesiac_zamkniety`, `kpir.remanent_wymagany`),
     `NieprawidloweDaneError` (kod `kwoty.nieprawidlowa_kwota`), `KonfiguracjaError`."""
     wymagaj_ksiege_podatkowej(cfg)
-    if towar_art17 and adres_dostawcy is not None:
-        raise NieprawidloweDaneError(
-            "Adres dostawcy przy dostawie towaru z art. 17 nie idzie tym polem: wpisz go poleceniem "
-            "`kpir zaksieguj adres-dostawcy` po zapisie faktury.",
-            kod="rejestr_vat.zakup_poza_ksef",
-        )
     if towar_art17:
         return _dodaj_towar_art17(
             cfg,
@@ -820,6 +816,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
             oswiadczenie_art17=oswiadczenie_art17,
             zaplata_calosc=zaplata_calosc,
             proporcja_szacunkowa=proporcja_szacunkowa,
+            adres_dostawcy=adres_dostawcy,
         )
     if not (data_zaplaty or "").strip():
         raise NieprawidloweDaneError(
