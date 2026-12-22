@@ -114,7 +114,7 @@ from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, wplaty
-from eliczydlo.podatki import zaliczki_sposob
+from eliczydlo.podatki import zaliczki_sposob, zeznanie_plik
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
@@ -234,6 +234,10 @@ _WARUNEK_ZEZNANIA: dict[str, str] = {
     "skala": WARUNEK_PIT36,
     "ryczalt": WARUNEK_PIT28,
 }
+
+
+#: Zeznania, przy których program zapisuje podatek z pliku (`podatki.zeznanie_plik`). PIT-28 takiego zapisu nie ma.
+_ZEZNANIE_Z_PODATKIEM: dict[str, str] = {"liniowy": "PIT-36L", "skala": "PIT-36"}
 
 
 def _wplacono(conn: sqlite3.Connection, rodzaj: str, okres: str) -> Decimal:
@@ -1044,7 +1048,22 @@ def zaleglosci(
             # Dopłata z zeznania to różnica między podatkiem z zeznania a zaliczkami (art. 45 ust. 4 pkt 1
             # ustawy o PIT). Pokrywa zaległe zaliczki, więc od tej kwoty zaliczka przestaje być zaległa.
             doplata = _wplacono(conn, wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA, f"{rok_zaliczek}-12")
-            principal = niewplacone - doplata
+            # Złożone zeznanie ustala podatek za rok. Gdy jest niższy niż zaliczki (np. ulga IKZE odliczana dopiero
+            # w zeznaniu), zaległe zostaje najwyżej to, czego z podatku z zeznania nie pokryły zaliczki.
+            podatek_z_zeznania = (
+                zeznanie_plik.zobowiazanie_zlozonego(
+                    conn, rodzaj=_ZEZNANIE_Z_PODATKIEM[forma_roku], rok=rok_zaliczek
+                )
+                if zlozono_zeznanie is not None and forma_roku in _ZEZNANIE_Z_PODATKIEM
+                else None
+            )
+            obnizka = Decimal("0")
+            if podatek_z_zeznania is not None:
+                do_pokrycia = podatek_z_zeznania - _wplacono_zaliczek_do_dnia(
+                    conn, f"{rok_zaliczek}-12", dzisiaj
+                )
+                obnizka = max(niewplacone - do_pokrycia, Decimal("0"))
+            principal = niewplacone - obnizka - doplata
             if (
                 okres_pozycji is None
                 or termin_pozycji is None
@@ -1056,6 +1075,9 @@ def zaleglosci(
             przyrosty = transze_zaliczek.get(rok_zaliczek, [])
             do_zdjecia = sum((kwota for _, kwota in przyrosty), Decimal("0")) - niewplacone + doplata
             transze = _zdejmij_najstarsze(tuple(przyrosty), do_zdjecia)
+            if obnizka > 0:
+                # Niższy podatek z zeznania nie jest wpłatą, więc zmniejsza najnowsze transze, nie najstarsze.
+                transze = tuple(reversed(_zdejmij_najstarsze(tuple(reversed(transze)), obnizka)))
             obowiazek = _nazwa_zaliczki(conn, okres_pozycji, start)
             pozycja = _pozycja(
                 obowiazek,
@@ -1069,6 +1091,16 @@ def zaleglosci(
             dopisek_doplaty = (
                 f" Dopłata z zeznania pokryła {formatuj_kwote(doplata)} zł." if doplata > 0 else ""
             )
+            if obnizka > 0 and podatek_z_zeznania is not None:
+                dopisek_doplaty += (
+                    f" Podatek ze złożonego zeznania to {formatuj_kwote(podatek_z_zeznania)} zł, "
+                    "mniej niż suma zaliczek, więc brakuje tylko części tego podatku."
+                )
+            elif doplata > 0 and podatek_z_zeznania is None:
+                dopisek_doplaty += (
+                    " Program nie zna podatku z tego zeznania (nie ma w rejestrze pliku, który złożono). Jeśli "
+                    "dopłata pokryła cały podatek z zeznania, tej kwoty nie wpłacaj: zostały tylko odsetki."
+                )
             pozycje.append(
                 replace(
                     pozycja,

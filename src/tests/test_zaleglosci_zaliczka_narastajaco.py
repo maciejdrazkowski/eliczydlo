@@ -25,7 +25,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import wplaty
+from eliczydlo.podatki import wplaty, zeznanie_plik
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
@@ -196,6 +196,53 @@ def test_odsetki_zaliczki_stoja_do_zlozenia_zeznania_a_doplata_zdejmuje_najstars
 
     assert [(p.okres, p.brakuje, p.odsetki) for p in _zaliczki(wynik)] == [
         ("2027-01", Decimal("14000"), Decimal("451"))
+    ]
+    # Złożenie bez pliku: podatku z zeznania program nie zna, więc kwota zostaje, a zdanie to mówi.
+    assert "Program nie zna podatku z tego zeznania" in _zaliczki(wynik)[0].zdanie
+
+
+def _zeznanie_z_podatkiem(conn, *, podatek: str, doplata: str) -> None:
+    # Zeznanie PIT-36L za 2027 z zapisanym podatkiem, złożone 10.04.2028 tym samym plikiem, i dopłata z tego dnia.
+    sha256 = "a" * 64
+    zeznanie_plik.zapisz(
+        conn, rodzaj="PIT-36L", rok=2027, cel_zlozenia=1, sha256=sha256, zobowiazanie=Decimal(podatek)
+    )
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="PIT-36L", zlozono="2028-04-10", okres="2027", sha256_pliku=sha256
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA,
+        data_wplaty=date(2028, 4, 10),
+        okres="2027-12",
+        kwota=Decimal(doplata),
+    )
+
+
+def test_zaplacony_nizszy_podatek_z_zeznania_zamyka_zaleglosc_zaliczek(tmp_path, conn):
+    # Zaliczki 19 000 zł bez wpłat. Podatek w zeznaniu 15 000 zł (np. po IKZE), zapłacony w całości dopłatą.
+    # Ponad 15 000 zł nic się nie należy, więc zaległości nie ma. Sama dopłata zostawiała 4 000 zł.
+    _przygotuj_rok(conn, koszt_lutego=None)
+    _zaksieguj_listopad(conn, "90000")
+    _zeznanie_z_podatkiem(conn, podatek="15000", doplata="15000")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
+
+    assert _zaliczki(wynik) == []
+
+
+def test_czesciowa_doplata_nizszego_podatku_zostawia_reszte_podatku_z_zeznania(tmp_path, conn):
+    # Podatek z zeznania 15 000 zł, dopłata 5 000 zł: brakuje 10 000 zł. Dopłata zdejmuje transzę 1 900 zł
+    # z 22.02.2027 i 3 100 zł z transzy z 20.12.2027, a niższy podatek kolejne 4 000 zł z tej drugiej.
+    # Odsetki od 20.12.2027 do 10.04.2028, 112 dni: 10 000 × 10,50 % × 112 / 365 = 322,19 zł, czyli 322 zł.
+    _przygotuj_rok(conn, koszt_lutego=None)
+    _zaksieguj_listopad(conn, "90000")
+    _zeznanie_z_podatkiem(conn, podatek="15000", doplata="5000")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
+
+    assert [(p.okres, p.brakuje, p.odsetki) for p in _zaliczki(wynik)] == [
+        ("2027-01", Decimal("10000"), Decimal("322"))
     ]
 
 
