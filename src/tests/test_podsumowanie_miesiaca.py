@@ -1502,6 +1502,9 @@ def test_awaria_serwera_po_zapisie_pdf_zostawia_plik_i_wpis(cfg_mail):
         )
     assert podsumowanie.sciezka_pdf(cfg, LIPCIE).exists()
     assert _operacje_dziennika(conn).count("podsumowanie_pdf_zapisane") == 1
+    # Sukcesu wysyłki w dzienniku nie ma, a ślad nieudanej próby zostaje (po wycofaniu).
+    assert _operacje_dziennika(conn).count("podsumowanie_email_wyslane") == 0
+    assert _operacje_dziennika(conn).count("podsumowanie_email_wyslane.nieudana") == 1
 
 
 def test_email_temat_bez_dopisku_gdy_miesiac_ostateczny(cfg_mail):
