@@ -16,11 +16,10 @@
    każdy dopuszczony KUP da się wybrać od razu. Pusty formularz dodania ma `dozwolone` puste: skrypt w ui.js
    włącza opcje dopiero po wyborze rodzaju i odpłatności. #}
 {% macro wybierz_kup(opcje, prefiks="", biezaca="", dozwolone=()) %}
-{% set dopuszczone = (dozwolone | list) + [biezaca] %}
 <p class="pole"><label for="{{ prefiks }}kup">KUP</label>
 <select id="{{ prefiks }}kup" name="kup" required>
   <option value="">— wybierz —</option>
-  {% for wartosc, napis, dla in opcje %}<option value="{{ wartosc }}" data-dla="{{ dla }}"{% if wartosc not in dopuszczone %} hidden disabled{% endif %}{% if wartosc == biezaca %} selected{% endif %}>{{ napis }}</option>{% endfor %}
+  {% for wartosc, napis, dla in opcje %}<option value="{{ wartosc }}" data-dla="{{ dla }}"{% if wartosc != biezaca and wartosc not in dozwolone %} hidden disabled{% endif %}{% if wartosc == biezaca %} selected{% endif %}>{{ napis }}</option>{% endfor %}
 </select></p>
 {% endmacro %}
 {% block tresc %}
