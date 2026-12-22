@@ -227,17 +227,44 @@ def test_fp_pesel_z_bledna_data_odmowa(tmp_path: Path):
     conn.close()
 
 
-def test_fp_rok_bez_ustawy_budzetowej_odmowa(tmp_path: Path):
+def test_fp_rok_bez_ustawy_budzetowej_nie_odmawia_odliczenia(tmp_path: Path):
+    """FP i FS za 2027 czekają na ustawę budżetową. Brak stawki nie odmawia trybu składek ani odliczenia do PIT,
+    bo odliczenie to `suma` bez FP i FS. Kwota FP zostaje nieznana (None), a odmowa pada dopiero przy sumie do zapłaty.
+    Ręcznie: 6 019,80 × 19,52 % = 1 175,06; × 8 % = 481,58; × 2,45 % = 147,49; × 1,67 % = 100,53;
+    suma 1 175,06 + 481,58 + 147,49 + 100,53 = 1 904,66 zł."""
     conn, uid = _baza(tmp_path)
     _okres(conn, uid, "05 10 00", podstawa="6019.80", od=date(2027, 1, 1))
 
-    with pytest.raises(PodatkiError) as blad:
-        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-08")
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-08")
+    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2027-08").odliczenie_pit
     conn.close()
-    # odmowa bierze się z braku reguły FP_STAWKA na 2027 (ustawa budżetowa
-    # nie ogłoszona), nie z wymysłu
+
+    assert wynik.fp_fs is None
+    assert wynik.odliczenie_pit == Decimal("1904.66")
+    assert odliczenie == Decimal("1904.66")
+    with pytest.raises(PodatkiError) as blad:
+        _ = wynik.suma_do_zaplaty
+    # odmowa bierze się z braku reguły FP_STAWKA na 2027 (ustawa budżetowa nie ogłoszona), tym samym kodem co wcześniej
+    assert blad.value.kod == "podatki.brak_reguly"
     assert "fp_stawka" in str(blad.value)
     assert "ustawy budżetowej" in str(blad.value)
+
+
+def test_limit_2027_nie_uznaje_miesiaca_z_nieznanym_fp_za_nieznany(tmp_path: Path):
+    """Miesiąc z nieznaną stawką FP ma znaną podstawę, więc limit rocznej podstawy liczy go jako pewny.
+    Ręcznie: limit 2027 to 300 990 zł (art. 19 ust. 1 u.s.u.s.); styczeń 200 000 zł zostawia na luty 100 990 zł.
+    Emerytalna lutego: 100 990 × 19,52 % = 19 713,248, czyli 19 713,25 zł. Gdyby styczeń liczył się jako nieznany,
+    luty odmawiałby z `OdmowaMiesiacaRecznego`."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", podstawa="200000.00", od=date(2027, 1, 1))
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-02")
+    conn.close()
+
+    assert wynik.przekroczenie_limitu
+    assert wynik.podstawa_er == Decimal("100990.00")
+    assert wynik.emerytalne == Decimal("19713.25")
+    assert wynik.fp_fs is None
 
 
 def test_zbieg_fp_zero(tmp_path: Path):
