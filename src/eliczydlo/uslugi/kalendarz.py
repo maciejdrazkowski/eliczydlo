@@ -84,8 +84,11 @@ def terminy_w_okresie(
     1. `dzien = od`; `terminy = terminy_podmiotu(cfg, conn, dzien)`;
        do wyniku idą te z `data <= do`, bez powtórzeń po kluczu
        `(data_ustawowa, opis)`;
-    2. gdy lista pusta albo `min(t.data)` już przekracza `do`, koniec;
-    3. inaczej `dzien = min(t.data) + 1 dzień` i wróć do 1.
+    2. następna próbka to `_nastepna_probka`: dzień po najbliższym
+       terminie, nie dalej niż pierwszy dzień następnego miesiąca;
+       pętla kończy się, gdy próbka wypada po `do`. Pusta lista NIE
+       kończy pętli: reguła miesięczna (grudniowy pakiet KSeF) jest
+       widoczna tylko w swoim miesiącu, więc próbka idzie dalej.
 
     Dlaczego nic nie ucieka: w dniu, w którym pętla staje, termin
     okresu jest „najbliższym” SWEJ reguły (pierwsze nieminione
@@ -102,18 +105,25 @@ def terminy_w_okresie(
     na dzień. Funkcja bazy nie mutuje."""
     zebrane: dict[tuple[date, str], Termin] = {}
     dzien = od
-    while True:
+    while dzien <= do:
         terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzien)
-        if not terminy:
-            break
-        najblizsza = min(t.data for t in terminy)
         for termin in terminy:
             if termin.data <= do and (termin.data_ustawowa, termin.opis) not in zebrane:
                 zebrane[(termin.data_ustawowa, termin.opis)] = termin
-        if najblizsza > do:
-            break
-        dzien = najblizsza + timedelta(days=1)
+        dzien = _nastepna_probka(dzien, terminy)
     return tuple(sorted(zebrane.values(), key=lambda t: (t.data, t.opis)))
+
+
+def _nastepna_probka(dzien: date, terminy: list[Termin]) -> date:
+    """Dzień kolejnej próbki: dzień po najbliższym terminie (termin w swoim dniu jest
+    jeszcze „nieminiony”, więc bez tego skoku pętla stałaby w miejscu), nie dalej niż
+    pierwszy dzień następnego miesiąca. Reguła pojawiająca się tylko w jednym miesiącu
+    widać wyłącznie w próbce z tego miesiąca, a skok po najbliższym terminie mógłby ją
+    przeskoczyć. Próbka zawsze idzie naprzód, nawet gdy termin leży w przeszłości."""
+    granica = date(dzien.year + (dzien.month == 12), dzien.month % 12 + 1, 1)
+    if terminy:
+        granica = min(granica, min(t.data for t in terminy) + timedelta(days=1))
+    return max(granica, dzien + timedelta(days=1))
 
 
 def sciezka_pliku(cfg: Konfiguracja, od: date, do: date) -> Path:

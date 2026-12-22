@@ -280,10 +280,13 @@ def test_spolka_bez_rejestracji_vat_nie_ma_jpk_ni_dra_ni_pit36l(tmp_path: Path) 
     `test_uslugi_skrzynka_spolka.py`): bez okresu obrotowego i bez
     kartoteki CIT. Config startu mówi „niezarejestrowany", więc VAT nie
     dotyczy i reguły JPK nie ma; DRA i PIT-36L spółka nie ma z natury.
-    Kalendarz jest wtedy PUSTY: jedyna reguła w tym oknie (koniec wyjątku
-    KSeF) jest uwiązana na grudzień (`_terminy_zmian_ksef`), a spacer po
-    najbliższych terminach nie ma po czym iść do grudnia. Tym samym pusty
-    plik jest uczciwy: nic terminowego nie czeka."""
+    Reguła KSeF z 31.12 (`_terminy_zmian_ksef`) jest uwiązana na grudzień,
+    więc pętla musi próbkować każdy miesiąc okresu, żeby ją zobaczyć.
+
+    Jedyny termin okresu to koniec wyjątku faktur poza KSeF, 31.12.2026
+    (art. 145m ustawy o VAT). Termin 1.01.2027 leży poza okresem. Wcześniej
+    pętla kończyła się na pierwszej, pustej próbce (1.09) i plik był pusty,
+    choć termin ustawowy istnieje (R034#2)."""
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",
         kontekst=kontekst_testowy("założenie podmiotu", nip=NIP_TESTOWY_SPOLKA),
@@ -299,8 +302,9 @@ def test_spolka_bez_rejestracji_vat_nie_ma_jpk_ni_dra_ni_pit36l(tmp_path: Path) 
         terminy = uslugi_kalendarz.terminy_w_okresie(cfg, conn, _OD, _DO)
     finally:
         conn.close()
-    # `terminy_w_okresie` zwraca krotkę (`tuple[Termin, ...]`), więc pusty wynik to `()`.
-    assert terminy == ()
+    # Jedna pozycja: 31.12.2026, nieprzesuwalna data ustawowa (art. 145m, koniec wyjątku).
+    assert [(t.data, t.data_ustawowa) for t in terminy] == [(date(2026, 12, 31), date(2026, 12, 31))]
+    assert "art. 145m" in terminy[0].opis
 
 
 def test_opis_wyniku_ma_okres_liczbe_sciezke_i_skrot() -> None:
