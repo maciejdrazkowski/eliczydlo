@@ -201,51 +201,6 @@ def test_cele_nawigacji_skrzynki_prowadza_do_istniejacych_ekranow(
     )
     assert nieznane == []
 
-
-def _etykiety_celow_z_uslug() -> set[str]:
-    """Literały `cel_nawigacji=` w `uslugi/rozliczenie.py` i `uslugi/skrzynka.py`,
-    także w gałęziach wyrażenia warunkowego. Pusty napis znaczy „nie da się
-    przypiąć do ekranu” i odpada."""
-    import ast
-    from pathlib import Path
-
-    import eliczydlo.uslugi as uslugi_pakiet
-
-    katalog = Path(uslugi_pakiet.__file__).parent
-    etykiety: set[str] = set()
-    for nazwa in ("rozliczenie.py", "skrzynka.py"):
-        drzewo = ast.parse((katalog / nazwa).read_text(encoding="utf-8"))
-        for wezel in ast.walk(drzewo):
-            if isinstance(wezel, ast.keyword) and wezel.arg == "cel_nawigacji":
-                for stala in ast.walk(wezel.value):
-                    if isinstance(stala, ast.Constant) and isinstance(stala.value, str) and stala.value:
-                        etykiety.add(stala.value)
-    return etykiety
-
-
-def test_etykiety_celow_z_uslug_maja_klucz():
-    """Każda etykieta, którą usługi wpisują jako `cel_nawigacji`, ma wpis w słowniku
-    celów co najmniej jednej formy, więc „Przejdź do ekranu: …” prowadzi do ekranu,
-    a nie do ciszy.
-
-    Formy: księgi handlowe, JDG na KPiR i spółka cywilna. Etykieta z wpisem w jednej
-    formie jest poprawna, bo problem, który ją niesie, nie powstaje dla pozostałych
-    (np. `_problemy_ksiag` działa tylko dla ksiąg handlowych)."""
-    from eliczydlo.gui.okno_glowne import KPIR, KSIEGI_HANDLOWE, cele_skrzynki
-    from eliczydlo.uslugi.spolka_cywilna import FORMA_SPOLKI_CYWILNEJ
-
-    handlowe = cele_skrzynki(KSIEGI_HANDLOWE, "sp_zoo")
-    assert handlowe["Dziennik"] == "dziennik"
-    assert handlowe["Księgi"] == "obroty_salda"
-    assert handlowe["Księgi rachunkowe"] == "zamkniecia"
-    assert handlowe["Rozliczenie miesiąca"] == "zamkniecie_krok7"
-
-    formy = (handlowe, cele_skrzynki(KPIR, "jdg"), cele_skrzynki(KPIR, FORMA_SPOLKI_CYWILNEJ))
-    emitowane = _etykiety_celow_z_uslug()
-    assert {"Dziennik", "Księgi", "Księgi rachunkowe", "Rozliczenie miesiąca"} <= emitowane
-    nieznane = sorted(e for e in emitowane if not any(e in cele for cele in formy))
-    assert nieznane == []
-
     okno._ekran_skrzynka.zadano_ekran.emit("Zamknięcia")
     assert isinstance(okno._stos_ekranow.currentWidget(), EkranZamkniecia)
 
@@ -314,3 +269,48 @@ def test_okno_odswieza_skrzynke_i_historie_przy_starcie(
     qtbot.addWidget(okno)
 
     qtbot.waitUntil(lambda: set(wywolania) == {"skrzynka", "historia"}, timeout=5000)
+
+
+def _etykiety_celow_z_uslug() -> set[str]:
+    """Literały `cel_nawigacji=` w `uslugi/rozliczenie.py` i `uslugi/skrzynka.py`,
+    także w gałęziach wyrażenia warunkowego. Pusty napis znaczy „nie da się
+    przypiąć do ekranu” i odpada."""
+    import ast
+    from pathlib import Path
+
+    import eliczydlo.uslugi as uslugi_pakiet
+
+    katalog = Path(uslugi_pakiet.__file__).parent
+    etykiety: set[str] = set()
+    for nazwa in ("rozliczenie.py", "skrzynka.py"):
+        drzewo = ast.parse((katalog / nazwa).read_text(encoding="utf-8"))
+        for wezel in ast.walk(drzewo):
+            if isinstance(wezel, ast.keyword) and wezel.arg == "cel_nawigacji":
+                for stala in ast.walk(wezel.value):
+                    if isinstance(stala, ast.Constant) and isinstance(stala.value, str) and stala.value:
+                        etykiety.add(stala.value)
+    return etykiety
+
+
+def test_etykiety_celow_z_uslug_maja_klucz():
+    """Każda etykieta, którą usługi wpisują jako `cel_nawigacji`, ma wpis w słowniku
+    celów co najmniej jednej formy, więc „Przejdź do ekranu: …” prowadzi do ekranu,
+    a nie do ciszy.
+
+    Formy: księgi handlowe, JDG na KPiR i spółka cywilna. Etykieta z wpisem w jednej
+    formie jest poprawna, bo problem, który ją niesie, nie powstaje dla pozostałych
+    (np. `_problemy_ksiag` działa tylko dla ksiąg handlowych)."""
+    from eliczydlo.gui.okno_glowne import KPIR, KSIEGI_HANDLOWE, cele_skrzynki
+    from eliczydlo.uslugi.spolka_cywilna import FORMA_SPOLKI_CYWILNEJ
+
+    handlowe = cele_skrzynki(KSIEGI_HANDLOWE, "sp_zoo")
+    assert handlowe["Dziennik"] == "dziennik"
+    assert handlowe["Księgi"] == "obroty_salda"
+    assert handlowe["Księgi rachunkowe"] == "zamkniecia"
+    assert handlowe["Rozliczenie miesiąca"] == "zamkniecie_krok7"
+
+    formy = (handlowe, cele_skrzynki(KPIR, "jdg"), cele_skrzynki(KPIR, FORMA_SPOLKI_CYWILNEJ))
+    emitowane = _etykiety_celow_z_uslug()
+    assert {"Dziennik", "Księgi", "Księgi rachunkowe", "Rozliczenie miesiąca"} <= emitowane
+    nieznane = sorted(e for e in emitowane if not any(e in cele for cele in formy))
+    assert nieznane == []
