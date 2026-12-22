@@ -35,6 +35,7 @@ from eliczydlo.kpir.srodki_trwale import (
     opis_zapisu_zbycia,
 )
 from eliczydlo.uslugi import kolejka
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
 
@@ -180,6 +181,9 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
             "zbyty": cel.data_zbycia is not None,
             "data_zbycia": cel.data_zbycia or "",
             "fraza_zbycia": f"ZBYCIE SKLADNIKA {cel.id}",
+            # Napęd i CO2 są danymi samochodu osobowego tylko w księgach handlowych (CIT, art. 16 ust. 1 pkt 4);
+            # KPiR liczy limit z kategorii, a nie z napędu.
+            "pokaz_naped_samochodu": cel.kst == "741" and prowadzi_ksiegi_handlowe(kon.cfg),
         }
         widok["plan"] = [
             {

@@ -725,6 +725,9 @@ class EkranSrodkiTrwale(QWidget):
         dialog = ZbadzSkladnikDialog(wiersz, wpisy_faktur, parent=self)
         if dialog.exec() != ZbadzSkladnikDialog.DialogCode.Accepted:
             return
+        if not dialog.przyczyna():
+            QMessageBox.warning(self, "Brak danych", "Wybierz przyczynę zbycia.")
+            return
         if not dialog.dokument():
             QMessageBox.warning(self, "Brak danych", "Podaj dokument zbycia.")
             return

@@ -572,5 +572,58 @@ def test_wyposazenie_powtorka_pokazuje_ze_wynik_jest_wczesniejszy(klient, konto,
     assert klient.post("/srodki-trwale/wyposazenie", data=dane).status_code == 200
     odp = klient.post("/srodki-trwale/wyposazenie", data={**dane, "nazwa": "Drugi monitor"})
     assert odp.status_code == 200, odp.text
-    assert "To wynik wcześniejszego wysłania tego samego formularza" in odp.text
+    assert "To wynik wcześniejszego wysyłania tego samego formularza" in odp.text
     assert wiersze(ustawienia, "SELECT count(*) FROM wyposazenie") == [(1,)]
+
+
+# --- C034#11: rodzaj i rodzaj WNiP przy przyjęciu w formularzu; C246#7 i C246#8: formularze strony ---
+
+
+@pokrywa_mutacje("przyjmij_srodek_trwaly")
+def test_wnip_przez_strone_zapisuje_rodzaj_i_rodzaj_wnip(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Licencja na program przyjmowana jako WNiP z formularza. Stawka 20 % z art. 22m ust. 1: okres 60 miesięcy,
+    # minimum dla licencji na program 24 miesiące, więc przechodzi. Raćta: 12 000 zł × 20 % / 12 = 200,00 zł.
+    csrf = zaloguj(klient, zegar)
+    dane = {
+        **_dane(csrf, nazwa="Licencja", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="12000", stawka="20"),
+        "rodzaj_skladnika": "wnip",
+        "rodzaj_wnip": "licencja_program",
+    }
+    odp = klient.post("/srodki-trwale/przyjmij", data=dane)
+    assert odp.status_code == 200, odp.text
+    wiersz_srodka = baza_ksiegowa.execute("SELECT rodzaj_skladnika, rodzaj_wnip FROM srodek_trwaly").fetchone()
+    assert tuple(wiersz_srodka) == ("wnip", "licencja_program")
+
+
+@pokrywa_mutacje("przyjmij_srodek_trwaly")
+def test_wnip_bez_rodzaju_wnip_to_odmowa_bez_wiersza(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Okres WNiP zależy od rodzaju (art. 22m), więc WNiP bez rodzaju odmawia i nic nie zapisuje.
+    csrf = zaloguj(klient, zegar)
+    dane = {
+        **_dane(csrf, nazwa="Licencja", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="12000", stawka="20"),
+        "rodzaj_skladnika": "wnip",
+    }
+    odp = klient.post("/srodki-trwale/przyjmij", data=dane)
+    assert odp.status_code in (400, 409), odp.text[:200]
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
+
+
+def test_strona_nie_pokazuje_napedu_samochodu_dla_srodka_spoza_741(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # KST 491 nie jest samochodem, więc sekcja napędu i CO2 nie ma się pokazywać (C246#8).
+    csrf = zaloguj(klient, zegar)
+    klient.post("/srodki-trwale/przyjmij", data=_dane(csrf, nazwa="Drukarka", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="100", stawka="20"))
+    sid = baza_ksiegowa.execute("SELECT id FROM srodek_trwaly").fetchone()[0]
+    odp = klient.get(f"/srodki-trwale?id={sid}")
+    assert odp.status_code == 200, odp.text[:200]
+    assert "Rodzaj napędu" not in odp.text
+
+
+def test_formularz_zbycia_nie_zaznacza_domyslnie_przyczyny(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Nieodwracalne zbycie: żadna przyczyna nie jest zaznaczona z góry, a wybór jest wymagany (C246#7).
+    csrf = zaloguj(klient, zegar)
+    klient.post("/srodki-trwale/przyjmij", data=_dane(csrf, nazwa="Drukarka", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="100", stawka="20"))
+    sid = baza_ksiegowa.execute("SELECT id FROM srodek_trwaly").fetchone()[0]
+    odp = klient.get(f"/srodki-trwale?id={sid}")
+    assert odp.status_code == 200, odp.text[:200]
+    assert 'name="przyczyna" value="S" checked' not in odp.text
+    assert 'name="przyczyna" value="S" required' in odp.text

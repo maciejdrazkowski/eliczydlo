@@ -416,6 +416,8 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
         self._data_zbycia.setCalendarPopup(True)
 
         self._przyczyna = QComboBox()
+        # Bez domyślnej przyczyny: sprzedaż trzeba wybrać, a nie dostać jako pierwszą pozycję listy.
+        self._przyczyna.addItem("wybierz przyczynę", None)
         for kod, opis in PRZYCZYNY_ZBYCIA.items():
             self._przyczyna.addItem(opis, kod)
 
@@ -460,7 +462,8 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
     def data_zbycia(self):
         return self._data_zbycia.date().toPython()
 
-    def przyczyna(self) -> str:
+    def przyczyna(self) -> str | None:
+        """Kod przyczyny; `None`, gdy użytkownik jej nie wybrał."""
         return self._przyczyna.currentData()
 
     def dokument(self) -> str:
