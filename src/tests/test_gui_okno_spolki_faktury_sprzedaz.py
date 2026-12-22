@@ -320,7 +320,12 @@ class _AtrapaDialoguTerminu:
     otwarto: list[str] = []
     odpowiedz = DialogCode.Accepted
 
-    def __init__(self, numer_faktury: str, parent=None, *, termin: bool = True, oznaczenia: bool = False) -> None:
+    def __init__(
+        self, numer_faktury: str, parent=None, *, termin: bool = True, oznaczenia: bool = False, forma: bool = False
+    ) -> None:
+        # Prawdziwy dialog przyjmuje `forma`, a ekran podaje ją przy każdym dokończeniu. Scena ma fakturę FV, a forma
+        # zapłaty dotyczy tylko ZAL, więc gdyby scena się zmieniła, atrapa ma to zgłosić, a nie zgadywać formę.
+        assert not forma, "scena testu ma fakturę FV, bez wymogu formy zapłaty"
         type(self).otwarto.append(numer_faktury)
 
     def exec(self):
@@ -334,6 +339,10 @@ class _AtrapaDialoguTerminu:
 
     def tp(self) -> bool:
         return False
+
+    def forma_zaplaty(self) -> str:
+        # Pusty napis to to, co prawdziwy dialog zwraca, gdy faktura nie ma wymogu formy.
+        return ""
 
 
 @pytest.fixture
