@@ -896,8 +896,10 @@ def zaleglosci(
     # Wpłata DRA jest w obu torach: składki z zatwierdzonych list płac, a bez nich składki właściciela JDG
     # za miesiąc, w którym jest też wspólnikiem jednoosobowej spółki. Kwoty jak w płatnościach miesiąca.
     for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
-        if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
-            # Zawieszenie w całości: ani płatnik, ani właściciel nie składa DRA ani nie płaci za ten miesiąc.
+        # Zawieszenie w całości zdejmuje składki właściciela, nie płatnika: miesiąc z osobami zgłoszonymi ma DRA do zapłaty.
+        if podatki_profil.zawieszony_caly_okres(
+            conn, *place_kartoteka.granice_miesiaca(okres)
+        ) and not place_kartoteka.czy_platnik_skladek(conn, okres):
             continue
         try:
             if uslugi_zus.dra_za_okres(cfg, conn, okres):

@@ -814,3 +814,16 @@ def test_student_urodzony_29_lutego_bez_granicy_w_roku_zwyklym_odmawia(conn, kon
             oswiadczenie_data_tekst="2026-01-01",
         )
     assert _stan(conn) == przed
+
+
+def test_zawieszenie_calego_miesiaca_nie_zdejmuje_dra_platnika(conn, kontekst, tmp_path):
+    """Zawieszenie w całym miesiącu zdejmuje obowiązek właściciela (art. 36a ust. 3 u.s.u.s.), a nie
+    płatnika: umowa z kodem tytułu nachodząca na październik nadal wymaga DRA za ten miesiąc.
+    Zawieszenie 1-31.10.2026 pokrywa cały październik, więc właściciel jest zwolniony, a osoba nie."""
+    cfg = _cfg(tmp_path)
+    _umowa(cfg, conn, kontekst, od="2026-01-01")
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2026-10-01', '2026-10-31', 'wniosek testowy')"
+    )
+    conn.commit()
+    assert kartoteka.czy_platnik_skladek(conn, "2026-10") is True

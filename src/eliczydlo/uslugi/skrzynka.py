@@ -1120,18 +1120,22 @@ def _terminy_pit4r(conn: sqlite3.Connection, koniec: date | None = None) -> list
     return terminarz_model.pit4r_roczny(sorted(lata))
 
 
-def _terminy_iwa(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[date, str]]:
+def _terminy_iwa(conn: sqlite3.Connection, dzisiaj: date, *, dolicz_wlasciciela: bool) -> list[tuple[date, str]]:
     """Termin informacji ZUS-IWA za każdy rok, w którym płatnik ma co najmniej 10 ubezpieczonych
     do wypadkowego. Liczy to kartoteka umów płacowych (`place_kartoteka.lata_z_informacja_iwa`)."""
     return terminarz_model.zus_iwa_roczny(
-        place_kartoteka.lata_z_informacja_iwa(conn, dzisiaj),
+        place_kartoteka.lata_z_informacja_iwa(conn, dzisiaj, dolicz_wlasciciela=dolicz_wlasciciela),
         place_kartoteka.lata_z_potwierdzona_ciagloscia(conn),
     )
 
 
-def _terminy_zawiadomienia_stopy(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[date, str]]:
+def _terminy_zawiadomienia_stopy(
+    conn: sqlite3.Connection, dzisiaj: date, *, dolicz_wlasciciela: bool
+) -> list[tuple[date, str]]:
     """Zawiadomienie ZUS o stopie na rok następny za każdy rok ZUS-IWA (płatnik od 10 ubezpieczonych)."""
-    return terminarz_model.zawiadomienie_stopy_roczne(place_kartoteka.lata_z_informacja_iwa(conn, dzisiaj))
+    return terminarz_model.zawiadomienie_stopy_roczne(
+        place_kartoteka.lata_z_informacja_iwa(conn, dzisiaj, dolicz_wlasciciela=dolicz_wlasciciela)
+    )
 
 
 def _zaprzestanie_w_roku_pit4r(rok: int, koniec: date) -> bool:
@@ -1329,8 +1333,8 @@ def _terminy_spolki(
     przesuwane.extend(_terminy_pit4r(conn, koniec))
     if koniec is not None:
         nieprzesuwane.extend(_terminy_pit_przy_zaprzestaniu(conn, koniec))
-    przesuwane.extend(_terminy_iwa(conn, dzisiaj))
-    nieprzesuwane.extend(_terminy_zawiadomienia_stopy(conn, dzisiaj))
+    przesuwane.extend(_terminy_iwa(conn, dzisiaj, dolicz_wlasciciela=cfg.forma_prawna == "jdg"))
+    nieprzesuwane.extend(_terminy_zawiadomienia_stopy(conn, dzisiaj, dolicz_wlasciciela=cfg.forma_prawna == "jdg"))
     przesuwane.extend(_terminy_pit11(conn, koniec))
     przesuwane.extend(_terminy_pit11_na_wniosek(conn))
     przesuwane.extend(_terminy_pit4(conn))
@@ -1807,7 +1811,7 @@ def terminy_podmiotu(
                     *przesuwane,
                     *uslugi_tpr.terminy_tpr(cfg, conn),
                     *_terminy_pit4r(conn, koniec),
-                    *_terminy_iwa(conn, dzisiaj),
+                    *_terminy_iwa(conn, dzisiaj, dolicz_wlasciciela=cfg.forma_prawna == "jdg"),
                     *_terminy_pit11(conn, koniec),
                     *_terminy_pit11_na_wniosek(conn),
                     *_terminy_pit4(conn),
