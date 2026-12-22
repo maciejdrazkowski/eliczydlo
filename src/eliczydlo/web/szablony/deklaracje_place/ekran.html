@@ -106,6 +106,28 @@
 </section>
 {% endif %}
 
+<section aria-labelledby="naglowek-rezydencja">
+  <div class="karta-naglowek"><h2 id="naglowek-rezydencja">Rezydencja odbiorcy i IFT</h2></div>
+  <p class="przypis">Rezydencję wpisuje się dla wspólnika spółki albo osoby z umowy zlecenia lub dzieła. Jednoosobowa działalność nie ma wspólników, więc wpisuje się w niej tylko osobę z umowy, z jej numerem z kartoteki płacowej. Płatności dla kontrahentów zestawienie IFT nie obejmuje. Bez rezydencji program nie wie, czy trzeba złożyć IFT-1R (osoba fizyczna) albo IFT-2R (osoba prawna), i pyta o taką wypłatę w zestawieniu. Kraju program nie zgaduje: wpisz kod ISO, np. PL albo DE. Certyfikat rezydencji to data wystawienia i ważność do, tylko dla kraju innego niż PL.</p>
+  {% call formularz("/deklaracje-place/rezydencja/zapisz", "wynik-rezydencja", token_rezydencja, "Zapisz rezydencję") %}
+    {{ pole("odbiorca", "Odbiorca", podpowiedz="nazwa jak przy wypłacie", prefiks="rez-") }}
+    {{ pole("osoba", "Osoba", podpowiedz="fizyczna albo prawna", prefiks="rez-") }}
+    {{ pole("kraj", "Kraj rezydencji", podpowiedz="kod ISO, np. PL, DE", prefiks="rez-") }}
+    {{ pole("cert_data", "Certyfikat: data wystawienia", podpowiedz="RRRR-MM-DD, tylko kraj inny niż PL", wymagane=False, prefiks="rez-") }}
+    {{ pole("cert_wazny_do", "Certyfikat: ważny do", podpowiedz="RRRR-MM-DD, tylko kraj inny niż PL", wymagane=False, prefiks="rez-") }}
+    {{ pole("ubezpieczony", "Numer osoby z kartoteki płacowej", podpowiedz="w JDG wymagany; w spółce tylko gdy wypłaty idą z umowy", wymagane=False, prefiks="rez-") }}
+    {{ pole("odlacz", "Zdjąć powiązanie z kartoteką", podpowiedz="wpisz tak, pusty = zostaw", wymagane=False, prefiks="rez-") }}
+  {% endcall %}
+  {% if rezydencje_linie %}
+  <h3>Rezydencje odbiorców</h3>
+  <ul>{% for linia in rezydencje_linie %}<li>{{ linia }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if ift_linie %}
+  <h3>Zestawienie IFT za {{ rok }} r.</h3>
+  <ul>{% for linia in ift_linie %}<li>{{ linia }}</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+
 {% if spolka %}
 <section aria-labelledby="naglowek-dywidenda">
   <h2 id="naglowek-dywidenda">Dywidenda i odsetki od pożyczki wspólnika</h2>
@@ -150,26 +172,6 @@
     {{ pole("wyplata", "Dzień wypłaty", podpowiedz="RRRR-MM-DD, bez niego odmowa", wymagane=False, prefiks="odsetki-") }}
     {{ pole("druga_wyplata", "Druga wypłata tego samego dnia i kwoty", podpowiedz="wpisz tak, tylko gdy to druga, odrębna wypłata; pusty = nie", wymagane=False, prefiks="odsetki-") }}
   {% endcall %}
-
-  <h3>Rezydencja odbiorcy i IFT</h3>
-  <p class="przypis">Rezydencję wpisuje się dla wspólnika albo osoby z umowy zlecenia lub dzieła; płatności dla kontrahentów zestawienie IFT nie obejmuje. Bez niej program nie wie, czy trzeba złożyć IFT-1R (osoba fizyczna) albo IFT-2R (osoba prawna), i pyta o taką wypłatę w skrzynce. Kraju program nie zgaduje: wpisz kod ISO, np. PL albo DE. Certyfikat rezydencji to data wystawienia i ważność do, tylko dla kraju innego niż PL.</p>
-  {% call formularz("/deklaracje-place/rezydencja/zapisz", "wynik-rezydencja", token_rezydencja, "Zapisz rezydencję") %}
-    {{ pole("odbiorca", "Odbiorca", podpowiedz="nazwa jak przy wypłacie", prefiks="rez-") }}
-    {{ pole("osoba", "Osoba", podpowiedz="fizyczna albo prawna", prefiks="rez-") }}
-    {{ pole("kraj", "Kraj rezydencji", podpowiedz="kod ISO, np. PL, DE", prefiks="rez-") }}
-    {{ pole("cert_data", "Certyfikat: data wystawienia", podpowiedz="RRRR-MM-DD, tylko kraj inny niż PL", wymagane=False, prefiks="rez-") }}
-    {{ pole("cert_wazny_do", "Certyfikat: ważny do", podpowiedz="RRRR-MM-DD, tylko kraj inny niż PL", wymagane=False, prefiks="rez-") }}
-    {{ pole("ubezpieczony", "Numer osoby z kartoteki płacowej", podpowiedz="tylko gdy wypłaty idą z umowy zlecenia albo dzieła", wymagane=False, prefiks="rez-") }}
-    {{ pole("odlacz", "Zdjąć powiązanie z kartoteką", podpowiedz="wpisz tak, pusty = zostaw", wymagane=False, prefiks="rez-") }}
-  {% endcall %}
-  {% if rezydencje_linie %}
-  <h4>Rezydencje odbiorców</h4>
-  <ul>{% for linia in rezydencje_linie %}<li>{{ linia }}</li>{% endfor %}</ul>
-  {% endif %}
-  {% if ift_linie %}
-  <h4>Zestawienie IFT za {{ rok }} r.</h4>
-  <ul>{% for linia in ift_linie %}<li>{{ linia }}</li>{% endfor %}</ul>
-  {% endif %}
 
   <h3>Pożyczka między spółką a wspólnikiem</h3>
   <p class="przypis">Wspólnik pożycza spółce: pożyczka zwolniona z PCC (art. 9 pkt 10 lit. i ustawy o PCC). Spółka pożycza wspólnikowi: gdy spółka jest podatnikiem VAT, pożyczka jest zwolniona z PCC (art. 2 pkt 4 lit. b ustawy o PCC). Gdy nie jest, podatek {{ stawka_pcc_pozyczki }} % płaci wspólnik (art. 4 pkt 7), a pożyczka do 1000 zł jest zwolniona (art. 9 pkt 10 lit. d). Program pyta o podatnika VAT i tego nie zgaduje. Program nie tworzy terminu zapłaty.</p>
