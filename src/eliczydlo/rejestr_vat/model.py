@@ -500,7 +500,9 @@ def _odmow_jesli_wiersz_zamkniety(conn: sqlite3.Connection, faktura: sqlite3.Row
     numer = faktura["numer_faktury"]
     if _jpk_zlozony_od(conn, okres):
         powod = f"za okres {okres} (albo jego kwartał) złożono już JPK"
-    elif conn.execute("SELECT 1 FROM kpir_wpis WHERE faktura_zakupu_id = ? LIMIT 1", (id_faktury,)).fetchone():
+    elif conn.execute(
+        "SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ? LIMIT 1", (id_faktury,)
+    ).fetchone():
         powod = "faktura ma wpis w KPiR"
     elif conn.execute("SELECT 1 FROM srodek_trwaly WHERE faktura_zakupu_id = ? LIMIT 1", (id_faktury,)).fetchone():
         powod = "faktura jest w ewidencji środków trwałych"

@@ -525,6 +525,35 @@ def test_poprawa_po_stornie_odmawia_dla_wiersza_pojazdu(
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
 
 
+def test_poprawa_po_stornie_odmawia_gdy_faktura_ma_wpis_kpir(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Faktura ma wpis KPiR (`zrodlo_typ = 'faktura_zakupu'`). Poprawa prawa zmieniłaby wiersz, z którego
+    liczy się koszt w księdze, więc program odmawia i nie zapisuje dekretu."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _storno_zakupu(cfg, conn, faktura_id)
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ, zrodlo_id) "
+        "VALUES (2027, 1, '2027-03', '2027-03-10', 'Zakup', 'faktura_zakupu', ?)",
+        (faktura_id,),
+    )
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(VatJpkError, match="faktura ma wpis w KPiR"):
+        _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    assert wiersz["prawo_do_odliczenia"] == "pelne"
+    assert wiersz["k_43"] == "2300.00"
+
+
 def test_poprawa_znacznika_srodka_przenosi_vat_do_pary_k41_bez_podwojenia(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
