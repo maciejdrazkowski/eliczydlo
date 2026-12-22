@@ -64,6 +64,7 @@ def _para(przed: PozycjaFaktury, po: PozycjaFaktury) -> tuple[PozycjaFaktury, ..
 
 def _faktura_zal(zaliczka: DaneZaliczki) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer="ZAL/2026/1",
         data_wystawienia=_DATA_ZAL,
         data_sprzedazy=zaliczka.data_otrzymania,
@@ -81,6 +82,7 @@ def _kor_zal(nowa_kwota: str) -> DaneFaktury:
     po = DaneZaliczki(kwota_zaplaty=Decimal(nowa_kwota), stawka="23", data_otrzymania=_DATA_ZAL)
     zamowienie = _zamowienie_netto("1000.00")
     return DaneFaktury(
+        jst=False, gv=False,
         numer="FK/2026/1",
         data_wystawienia=_DATA_KOR,
         data_sprzedazy=_DATA_ZAL,
@@ -114,6 +116,7 @@ def _kor_roz() -> DaneFaktury:
     przed = _zamowienie_netto("3000.00")
     po = replace(przed, cena_netto=Decimal("2500.00"))
     return DaneFaktury(
+        jst=False, gv=False,
         numer="FK/2026/2",
         data_wystawienia=_DATA_KOR,
         data_sprzedazy=_DATA_KOR,
@@ -185,6 +188,7 @@ def test_korekta_zaliczki_bez_nowej_zaliczki_jest_odmowa():
 
 def _roz_oryginal() -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer="ROZ/2026/1",
         data_wystawienia=_DATA_KOR,
         data_sprzedazy=_DATA_KOR,

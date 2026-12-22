@@ -83,6 +83,7 @@ def _wstaw_plan(baza_ksiegowa: Any, **zmiany) -> int:
 
 def _dane_zrodla(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),

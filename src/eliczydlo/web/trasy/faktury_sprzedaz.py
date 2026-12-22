@@ -1054,6 +1054,13 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "nabywca_rozlicza_podatek": "",
         "vat_ue_posrednik": "",
         "vat_ue_ostatni": "",
+        # Pusto: znacznik JST i GV wybiera człowiek (bez domyślnej wartości), Podmiot3 wpisuje się przy „tak”.
+        "jst": "",
+        "jst_nip": "",
+        "jst_nazwa": "",
+        "gv": "",
+        "gv_nip": "",
+        "gv_nazwa": "",
         # Pusto: państwo zwolnienia SME wpisuje człowiek, a brak pola to zwykła faktura.
         "zwolnienie_sme_kraj": "",
         "kurs_vat": "",

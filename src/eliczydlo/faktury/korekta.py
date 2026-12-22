@@ -200,6 +200,10 @@ def przygotuj_korekte_zaliczki(
             # należnego (art. 109 ust. 3d ustawy o VAT), więc różnica w dół też nie może ich zmniejszać.
             faktura_do_paragonu=korygowana.faktura_do_paragonu,
             nabywca_rozlicza_podatek=korygowana.nabywca_rozlicza_podatek,
+            # Znaczniki JST/GV i Podmiot3 dziedziczy korekta: dotyczy tej samej sprzedaży i tego samego odbiorcy.
+            jst=korygowana.jst,
+            gv=korygowana.gv,
+            podmiot3=korygowana.podmiot3,
             zwolnienie_ust_9=korygowana.zwolnienie_ust_9,
             # Zwolnienie SME idzie z korygowanej: korekta dotyczy tej samej sprzedaży, więc P_19C
             # ma ten sam kraj i numer EX. Bez tego korekta dostaje podstawę krajową z art. 113.
@@ -277,6 +281,10 @@ def przygotuj_korekte(
             # należnego (art. 109 ust. 3d ustawy o VAT), więc różnica w dół też nie może ich zmniejszać.
             faktura_do_paragonu=korygowana.faktura_do_paragonu,
             nabywca_rozlicza_podatek=korygowana.nabywca_rozlicza_podatek,
+            # Znaczniki JST/GV i Podmiot3 dziedziczy korekta: dotyczy tej samej sprzedaży i tego samego odbiorcy.
+            jst=korygowana.jst,
+            gv=korygowana.gv,
+            podmiot3=korygowana.podmiot3,
             zwolnienie_ust_9=korygowana.zwolnienie_ust_9,
             # Zwolnienie SME idzie z korygowanej: korekta dotyczy tej samej sprzedaży, więc P_19C
             # ma ten sam kraj i numer EX. Bez tego korekta dostaje podstawę krajową z art. 113.

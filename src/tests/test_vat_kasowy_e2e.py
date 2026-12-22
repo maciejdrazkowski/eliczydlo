@@ -83,7 +83,7 @@ def _wystaw_fakture_kasowa(repo: Path) -> int:
         "00-002 Warszawa",
         "--pozycja",
         "Usługa testowa:1:szt:10000.00:23",
-        "--tryb-vat",
+        "--jst", "nie", "--gv", "nie", "--tryb-vat",
         "vat",
         "--tryb",
         "offline",

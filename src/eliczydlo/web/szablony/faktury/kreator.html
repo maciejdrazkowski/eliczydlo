@@ -54,6 +54,38 @@
         <label><input type="checkbox" name="faktura_do_paragonu" value="tak"{% if p.faktura_do_paragonu == "tak" %} checked{% endif %}> Faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO (nabywca z NIP na paragonie albo konsument)</label>
       </div>
       <div class="pole">
+        <label for="jst">Jednostka podrzędna JST (wybierz tak albo nie; program nie zgaduje)</label>
+        <select id="jst" name="jst">
+          <option value=""{% if not p.jst %} selected{% endif %}>(wybierz)</option>
+          <option value="tak"{% if p.jst == 'tak' %} selected{% endif %}>tak (faktura dla jednostki JST)</option>
+          <option value="nie"{% if p.jst == 'nie' %} selected{% endif %}>nie</option>
+        </select>
+      </div>
+      <div class="pole">
+        <label for="jst_nip">NIP jednostki JST (przy tak; udostępnienie idzie do Podmiot3, rola 8)</label>
+        <input type="text" id="jst_nip" name="jst_nip" value="{{ p.jst_nip }}" inputmode="numeric">
+      </div>
+      <div class="pole">
+        <label for="jst_nazwa">Nazwa jednostki JST (przy tak)</label>
+        <input type="text" id="jst_nazwa" name="jst_nazwa" value="{{ p.jst_nazwa }}">
+      </div>
+      <div class="pole">
+        <label for="gv">Członek grupy VAT (wybierz tak albo nie; program nie zgaduje)</label>
+        <select id="gv" name="gv">
+          <option value=""{% if not p.gv %} selected{% endif %}>(wybierz)</option>
+          <option value="tak"{% if p.gv == 'tak' %} selected{% endif %}>tak (faktura dla członka grupy VAT)</option>
+          <option value="nie"{% if p.gv == 'nie' %} selected{% endif %}>nie</option>
+        </select>
+      </div>
+      <div class="pole">
+        <label for="gv_nip">NIP członka grupy VAT (przy tak; Podmiot3, rola 10)</label>
+        <input type="text" id="gv_nip" name="gv_nip" value="{{ p.gv_nip }}" inputmode="numeric">
+      </div>
+      <div class="pole">
+        <label for="gv_nazwa">Nazwa członka grupy VAT (przy tak)</label>
+        <input type="text" id="gv_nazwa" name="gv_nazwa" value="{{ p.gv_nazwa }}">
+      </div>
+      <div class="pole">
         <label for="nabywca_rozlicza_podatek">Nabywca rozlicza podatek (wymagane przy np I)</label>
         <select id="nabywca_rozlicza_podatek" name="nabywca_rozlicza_podatek">
           <option value=""{% if not p.nabywca_rozlicza_podatek %} selected{% endif %}>(wybierz)</option>

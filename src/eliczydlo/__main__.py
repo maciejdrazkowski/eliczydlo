@@ -4463,6 +4463,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 vat_ue_posrednik=args.vat_ue_posrednik,
                 vat_ue_ostatni=args.vat_ue_ostatni,
                 faktura_do_paragonu=args.fp,
+                **_znaczniki_podmiotu(args),
             ),
             pozycje,
             rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
@@ -4620,6 +4621,35 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     return 1 if wynik.odmowa_kpir is not None or wynik.nie_dokonczono is not None else 0
 
 
+def _dodaj_znaczniki_podmiotu(parser: argparse.ArgumentParser) -> None:
+    """Pytanie o znaczniki JST i GV (FA(3) `Podmiot2`) i ich Podmiot3. Bez wartości domyślnej: brak odpowiedzi
+    to odmowa w `klienci.formularze_faktury` przed rezerwacją numeru (reguła 5 AGENTS.md)."""
+    parser.add_argument(
+        "--jst", choices=["tak", "nie"], default=None,
+        help="czy faktura dotyczy jednostki podrzędnej JST (wymagane: tak albo nie); tak wymaga --jst-nip i --jst-nazwa",
+    )
+    parser.add_argument("--jst-nip", default=None, metavar="NIP", help="NIP jednostki podrzędnej JST (Podmiot3, rola 8)")
+    parser.add_argument("--jst-nazwa", default=None, metavar="NAZWA", help="nazwa jednostki podrzędnej JST (Podmiot3, rola 8)")
+    parser.add_argument(
+        "--gv", choices=["tak", "nie"], default=None,
+        help="czy nabywca jest członkiem grupy VAT (wymagane: tak albo nie); tak wymaga --gv-nip i --gv-nazwa",
+    )
+    parser.add_argument("--gv-nip", default=None, metavar="NIP", help="NIP członka grupy VAT (Podmiot3, rola 10)")
+    parser.add_argument("--gv-nazwa", default=None, metavar="NAZWA", help="nazwa członka grupy VAT (Podmiot3, rola 10)")
+
+
+def _znaczniki_podmiotu(args: argparse.Namespace) -> dict[str, str | None]:
+    """Odpowiedzi z wiersza poleceń dla `PolaFaktury`, pod tymi samymi nazwami co w oknie i na stronie."""
+    return {
+        "jst": args.jst,
+        "jst_nip": args.jst_nip,
+        "jst_nazwa": args.jst_nazwa,
+        "gv": args.gv,
+        "gv_nip": args.gv_nip,
+        "gv_nazwa": args.gv_nazwa,
+    }
+
+
 def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
     """Wspólne argumenty `faktury zaliczka` i `faktury rozliczenie`: nabywca, sprzedawca, pozycje
     ZAMÓWIENIA i bramka środowiska KSeF, tak jak w `faktury wystaw`."""
@@ -4747,6 +4777,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 tryb_vat=args.tryb_vat,
                 usluga_budowlana=args.usluga_budowlana,
                 termin_platnosci=termin,
+                **_znaczniki_podmiotu(args),
             ),
             pozycje,
             rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
@@ -19498,6 +19529,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["nip", "vat_ue", "nr_id", "brak_id"],
         help="nip: krajowy NIP; vat_ue: numer VAT UE nabywcy z UE; nr_id: identyfikator spoza UE; brak_id: krajowy nabywca bez NIP (BrakID)",
     )
+    _dodaj_znaczniki_podmiotu(wystaw_parser)
     wystaw_parser.add_argument(
         "--nabywca-rozlicza-podatek",
         default=None,
@@ -19883,6 +19915,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zaliczka", help="wystaw fakturę zaliczkową ZAL (zapłata przed wykonaniem; KPiR, JDG i spółka)"
     )
     _dodaj_argumenty_zaliczkowe(zaliczka_parser)
+    _dodaj_znaczniki_podmiotu(zaliczka_parser)
     zaliczka_parser.add_argument(
         "--kwota-zaplaty", required=True, metavar="BRUTTO", help="otrzymana zapłata brutto, np. 1230.00"
     )
@@ -19898,6 +19931,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "rozliczenie", help="wystaw fakturę rozliczeniową ROZ z odliczeniem zaliczek (KPiR, JDG i spółka)"
     )
     _dodaj_argumenty_zaliczkowe(rozliczenie_parser)
+    _dodaj_znaczniki_podmiotu(rozliczenie_parser)
     rozliczenie_parser.add_argument(
         "--zaliczka",
         action="append",

@@ -151,6 +151,7 @@ class Przebieg:
 
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=_SPRZEDAZ,
         data_sprzedazy=_SPRZEDAZ,
@@ -1124,7 +1125,7 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         "--adres-l1", "ul. Urzędowa 5",
         "--adres-l2", "80-002 Testowo",
         "--pozycja", "Usługa testowa:1:szt:1000.00:23",
-        "--tryb-vat", "vat",
+        "--jst", "nie", "--gv", "nie", "--tryb-vat", "vat",
         "--tryb", "offline",
         "--termin", _TERMIN_SPRZEDAZY_CLI.isoformat(),
     )

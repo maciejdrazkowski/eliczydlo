@@ -52,6 +52,7 @@ def walidator() -> WalidatorXSD:
 
 def _faktura(cena_netto: Decimal, zalacznik_15: bool) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/1",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),

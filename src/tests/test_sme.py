@@ -158,6 +158,7 @@ def _faktura_sme(
         )
         kursy = {"kurs": nbp, "kurs_pit": nbp}
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=dzien,
         data_sprzedazy=dzien,

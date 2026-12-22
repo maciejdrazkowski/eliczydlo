@@ -26,6 +26,7 @@ _WSPOLNE = (
     "--adres-l1", "ul. Nabywcy 5",
     "--adres-l2", "00-002 Testowo",
     "--pozycja", "Projekt:1:szt:3000.00:23",
+    "--jst", "nie", "--gv", "nie",
     "--tryb-vat", "vat",
 )
 

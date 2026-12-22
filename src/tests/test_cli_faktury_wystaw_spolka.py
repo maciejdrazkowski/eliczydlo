@@ -92,7 +92,7 @@ def _wystaw(plik: Path, *dodatkowe: str) -> int:
         "--adres-l1", "ul. Nabywcy 2",
         "--adres-l2", "80-002 Gdańsk",
         "--pozycja", "Usługa testowa:1:szt:1000.00:23",
-        "--tryb-vat", "vat",
+        "--jst", "nie", "--gv", "nie", "--tryb-vat", "vat",
         "--tryb", "offline",
         # Od 1.01.2027 tryb offline z jawnym przypadkiem awaryjnym:
         # --awaria przyjmuje wartość awaria|niedostepnosc|komunikat,
@@ -267,7 +267,7 @@ def test_spolka_waluta_obca_odmawia_w_cli_przed_numerem(spolka: Path, capsys) ->
         "--kurs-pit", "4.2600", "--tabela-pit", "171/A/NBP/2027", "--data-kursu-pit", "2027-03-09",
         "--pozycja", "Dostawa towaru:1:szt:1000.00:0 WDT",
         "--vat-ue-posrednik", "nie",
-        "--tryb-vat", "vat", "--tryb", "offline", "--awaria", "niedostepnosc",
+        "--jst", "nie", "--gv", "nie", "--tryb-vat", "vat", "--tryb", "offline", "--awaria", "niedostepnosc",
         "--termin", _TERMIN,
     ])
 

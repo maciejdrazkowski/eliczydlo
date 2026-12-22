@@ -48,6 +48,7 @@ def _zasiej_nieoplacona(ustawienia, baza, tmp_path, *, numer: str | None = None)
     else:
         raise AssertionError("test zasiewu używa rezerwacji numeru")
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 6, 10),
         data_sprzedazy=date(2026, 6, 10),

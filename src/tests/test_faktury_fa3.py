@@ -9,6 +9,7 @@ Sumy netto/vat/brutto w asercjach policzone ręcznie, nie odczytane z
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -16,13 +17,16 @@ from zoneinfo import ZoneInfo
 import pytest
 from lxml import etree
 
+from eliczydlo.bledy import FakturyError
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury.fa3 import buduj_fa3
+from eliczydlo.faktury.odtworz import dane_z_fa3, sprawdz_odtworzenie
 from eliczydlo.faktury.model import (
     _GRUPA_STAWKI,
     STAWKI_DOPUSZCZONE,
     DaneFaktury,
     Podmiot,
+    PodmiotTrzeci,
     PozycjaFaktury,
 )
 from tests.conftest import REPO_ROOT, XSD_DIR
@@ -50,6 +54,7 @@ def walidator() -> WalidatorXSD:
 
 def test_faktura_zwolniona_113_waliduje_sie_i_ma_poprawne_sumy(walidator):
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/1",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -100,6 +105,7 @@ def test_faktura_zwolniona_113_waliduje_sie_i_ma_poprawne_sumy(walidator):
 
 def test_faktura_zwolniona_sme_niesie_p_19c_z_numerem_ex_i_panstwem_w_xsd(walidator):
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2027/1",
         data_wystawienia=date(2027, 3, 10),
         data_sprzedazy=date(2027, 3, 10),
@@ -142,6 +148,7 @@ def test_faktura_zwolniona_sme_niesie_p_19c_z_numerem_ex_i_panstwem_w_xsd(walida
 
 def test_faktura_vat_wielostawkowa_waliduje_sie_i_ma_poprawne_sumy(walidator):
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/2",
         data_wystawienia=date(2026, 9, 1),
         data_sprzedazy=date(2026, 9, 1),
@@ -193,6 +200,7 @@ def test_faktura_z_terminem_platnosci_waliduje_sie(walidator):
     `faktury.fa3.buduj_fa3`). Ten test dowodzi, że dopisany element nie
     łamie `xsd:sequence` — nie tylko zakłada."""
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/4",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -221,6 +229,7 @@ def test_faktura_z_terminem_platnosci_waliduje_sie(walidator):
 
 def test_faktura_bez_terminu_platnosci_nie_dodaje_elementu_platnosc():
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/5",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -262,7 +271,7 @@ def _dane_z_rachunkiem(**nadpisania) -> DaneFaktury:
         ),
     )
     domyslne.update(nadpisania)
-    return DaneFaktury(**domyslne)
+    return DaneFaktury(jst=False, gv=False, **domyslne)
 
 
 def test_faktura_z_rachunkiem_bankowym_waliduje_sie_i_dopisuje_platnosc_rachunek(walidator):
@@ -331,6 +340,7 @@ def test_faktura_z_rachunkiem_ze_spacjami_i_myslnikami_zapisuje_czysty_numer():
 
 def _dane_ze_stawkami(*stawki: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/9",
         data_wystawienia=date(2026, 10, 1),
         data_sprzedazy=date(2026, 10, 1),
@@ -419,6 +429,7 @@ def test_faktura_zwolniona_z_pozycja_vat_odrzucona_przed_budowa_xml():
     # generator XML nigdy nie widzi niespójnych danych.
     with pytest.raises(ValueError, match="zw"):
         DaneFaktury(
+            jst=False, gv=False,
             numer="FV/2026/3",
             data_wystawienia=date(2026, 8, 25),
             data_sprzedazy=date(2026, 8, 25),
@@ -459,3 +470,55 @@ def test_domyslny_czas_wytworzenia_to_biezacy_utc():
     po = datetime.now(UTC)
     wytworzenie = datetime.strptime(_wytworzenie_w_xml(xml), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
     assert przed <= wytworzenie <= po
+
+
+def test_jst_tak_niesie_podmiot3_rola_8_i_waliduje_sie(walidator):
+    dane = replace(
+        _dane_ze_stawkami("23"),
+        jst=True,
+        gv=False,
+        podmiot3=(PodmiotTrzeci(rola=8, nip="1234563218", nazwa="Gmina Testowa"),),
+    )
+    xml = buduj_fa3(dane)
+    walidator.waliduj_lub_wyjatek(xml)
+    root = etree.fromstring(xml)
+    ns = "{%s}" % root.nsmap[None]
+    assert root.find(f"{ns}Podmiot2/{ns}JST").text == "1"
+    assert root.find(f"{ns}Podmiot2/{ns}GV").text == "2"
+    [podmiot3] = root.findall(f"{ns}Podmiot3")
+    assert podmiot3.find(f"{ns}DaneIdentyfikacyjne/{ns}NIP").text == "1234563218"
+    assert podmiot3.find(f"{ns}DaneIdentyfikacyjne/{ns}Nazwa").text == "Gmina Testowa"
+    assert podmiot3.find(f"{ns}Rola").text == "8"
+    assert [etree.QName(e).localname for e in root] == ["Naglowek", "Podmiot1", "Podmiot2", "Podmiot3", "Fa"]
+
+
+def test_brak_odpowiedzi_na_jst_odmawia_przed_xml():
+    with pytest.raises(FakturyError) as blad:
+        buduj_fa3(replace(_dane_ze_stawkami("23"), jst=None))
+    assert blad.value.kod == "faktury.znacznik_podmiotu_brak"
+
+
+def test_podmiot3_bez_pasujacego_znacznika_albo_bez_podmiotu_odmawia():
+    with pytest.raises(ValueError, match="rolą 8"):
+        replace(_dane_ze_stawkami("23"), jst=True)
+    with pytest.raises(ValueError, match="wymaga znacznika GV"):
+        replace(
+            _dane_ze_stawkami("23"),
+            jst=False,
+            gv=False,
+            podmiot3=(PodmiotTrzeci(rola=10, nip="1234563218", nazwa="Grupa VAT"),),
+        )
+
+
+def test_odtworzenie_z_xml_niesie_gv_i_podmiot3_bajt_w_bajt():
+    dane = replace(
+        _dane_ze_stawkami("23"),
+        jst=False,
+        gv=True,
+        podmiot3=(PodmiotTrzeci(rola=10, nip="1234563218", nazwa="Grupa VAT Testowa"),),
+    )
+    xml = buduj_fa3(dane)
+    odtworzone = dane_z_fa3(xml, zalacznik_15_wierszy=(False,), usluga_budowlana=False)
+    assert (odtworzone.jst, odtworzone.gv) == (False, True)
+    assert odtworzone.podmiot3 == dane.podmiot3
+    sprawdz_odtworzenie(odtworzone, xml)

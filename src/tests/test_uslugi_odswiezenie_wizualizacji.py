@@ -212,6 +212,7 @@ def cfg(tmp_path) -> Konfiguracja:
 
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -235,6 +236,7 @@ def _zbuduj_dane_mpp(numer: str) -> DaneFaktury:
     `PozycjaFaktury.zalacznik_15`, więc podmiana tej flagi w bazie (bez
     zmiany XML) daje realną niezgodność round-trip do testu odmowy."""
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),

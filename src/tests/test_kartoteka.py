@@ -461,7 +461,7 @@ def test_podobna_usluga_budowlana_przechodzi_ze_zrodla_do_planu(repo, capsys):
         "--nip", NIP_NABYWCY, "--nazwa", "Budująca Sp. z o.o.",
         "--adres-l1", "ul. Budowy 4", "--adres-l2", "00-003 Warszawa",
         "--pozycja", "Remont dachu:1:kpl:50000.00:23",
-        "--tryb-vat", "vat", "--tryb", "offline", "--usluga-budowlana",
+        "--jst", "nie", "--gv", "nie", "--tryb-vat", "vat", "--tryb", "offline", "--usluga-budowlana",
     ) == 0
     capsys.readouterr()
 
@@ -645,7 +645,7 @@ def _baza_do_wystawienia(repo: Path, capsys) -> None:
         "--adres-l1", "ul. Najemcy 2", "--adres-l2", "00-002 Warszawa",
         "--pozycja", "Najem biura:2:mies:3000.00:23",
         "--pozycja", "Media:1:mies:150.00:8",
-        "--tryb-vat", "vat", "--termin", "2026-06-15",
+        "--jst", "nie", "--gv", "nie", "--tryb-vat", "vat", "--termin", "2026-06-15",
         "--tryb", "offline",
     ) == 0
     capsys.readouterr()
@@ -1886,6 +1886,7 @@ def test_plan_podobnej_od_faktury_sme_niesie_panstwo_sme():
     # Źródło SME (DE, EX z P_19C) przechodzi do planu: wystawienie z planu wtedy
     # sprawdza zwolnienie SME na nowy dzień, a nie wystawia podstawy krajowej.
     zrodlo = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2027/1",
         data_wystawienia=date(2027, 3, 10),
         data_sprzedazy=date(2027, 3, 10),
@@ -1912,6 +1913,7 @@ def test_plan_podobnej_od_faktury_sme_niesie_panstwo_sme():
 
 def test_plan_podobnej_od_faktury_bez_sme_ma_pusty_kraj_sme():
     zrodlo = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2027/2",
         data_wystawienia=date(2027, 3, 10),
         data_sprzedazy=date(2027, 3, 10),
@@ -1939,6 +1941,7 @@ def test_plan_podobnej_od_faktury_bez_sme_ma_pusty_kraj_sme():
 def test_plan_podobnej_niesie_odpowiedzi_wymagane_przez_formularz(stawka, rozlicza, posrednik):
     # Formularz odmawia np I bez „nabywca rozlicza podatek” i WDT bez „pośrednik”, a przy 23 % odmawia ich podania.
     zrodlo = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2027/3",
         data_wystawienia=date(2027, 3, 10),
         data_sprzedazy=date(2027, 3, 10),

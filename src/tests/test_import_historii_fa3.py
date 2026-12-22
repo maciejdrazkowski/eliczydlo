@@ -63,6 +63,7 @@ def faktura_xml(
     netto 1200.00, VAT 246.00, brutto 1446.00.
     """
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=data_wystawienia,
         data_sprzedazy=data_sprzedazy or data_wystawienia,

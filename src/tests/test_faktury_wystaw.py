@@ -225,6 +225,7 @@ _SPRZEDAWCA = Podmiot(
 
 def _zbuduj_dane(numer: str, nabywca_nip: str = "1111111111") -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -286,6 +287,7 @@ def test_wystaw_zapisuje_znacznik_zalacznik_15_per_pozycja(conn, cfg, mock_ksef_
 
     def zbuduj_dane_z_zalacznikiem(numer: str) -> DaneFaktury:
         return DaneFaktury(
+            jst=False, gv=False,
             numer=numer,
             data_wystawienia=date(2026, 8, 25),
             data_sprzedazy=date(2026, 8, 25),

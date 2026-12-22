@@ -120,6 +120,12 @@ def wystaw(
     tp: str = Form(""),
     zalacznik_15: str = Form(""),
     usluga_budowlana: str = Form(""),
+    jst: str = Form(""),
+    jst_nip: str = Form(""),
+    jst_nazwa: str = Form(""),
+    gv: str = Form(""),
+    gv_nip: str = Form(""),
+    gv_nazwa: str = Form(""),
     potwierdzam_9a: str = Form(""),
 ) -> Response:
     """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Odmowa rodzaju i potwierdzenia
@@ -145,6 +151,12 @@ def wystaw(
             "nabywca_adres_l2": nabywca_adres_l2,
             "tryb_vat": tryb_vat,
             "usluga_budowlana": usluga_budowlana == "tak",
+            "jst": jst.strip(),
+            "jst_nip": jst_nip.strip(),
+            "jst_nazwa": jst_nazwa.strip(),
+            "gv": gv.strip(),
+            "gv_nip": gv_nip.strip(),
+            "gv_nazwa": gv_nazwa.strip(),
         }
         pozycje = [
             {

@@ -65,7 +65,7 @@ def _wystaw(plik: Path, *dodatkowe: str) -> int:
         "--adres-l1", "ul. Lipowa 2",
         "--adres-l2", "00-002 Kraków",
         "--pozycja", "Usługa:1:szt:1000,00:23",
-        "--tryb-vat", "vat",
+        "--jst", "nie", "--gv", "nie", "--tryb-vat", "vat",
         "--tryb", "offline",
         "--termin", "2026-10-15",
         "--nabywca-rodzaj-id", "brak_id",

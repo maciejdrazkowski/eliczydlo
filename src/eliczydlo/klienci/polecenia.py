@@ -788,6 +788,8 @@ def wystaw_fakture(
 #: konfiguracji, NIP nabywcy i termin płatności z osobnych argumentów.
 _POLA_NAGLOWKA_FAKTURY = frozenset(
     {
+        "jst",
+        "gv",
         "data_wystawienia",
         "data_sprzedazy",
         "miejsce_wystawienia",
@@ -822,7 +824,16 @@ _POLA_WALUTOWE_FAKTURY = frozenset(
 #: Pola opcjonalne: brak wpisu albo pusty napis znaczy zwykłą fakturę (bez oznaczenia FP, bez zwolnienia SME).
 #: Zwolnienie SME nie ma wartości domyślnej: państwo wpisuje człowiek, a program go nie zgaduje.
 _POLA_OPCJONALNE_FAKTURY = frozenset(
-    {"faktura_do_paragonu", "zwolnienie_sme_kraj", "usluga_art19a_5pkt4", "usluga_okresowa"}
+    {
+        "faktura_do_paragonu",
+        "zwolnienie_sme_kraj",
+        "usluga_art19a_5pkt4",
+        "usluga_okresowa",
+        "jst_nip",
+        "jst_nazwa",
+        "gv_nip",
+        "gv_nazwa",
+    }
 )
 _POLA_POZYCJI_FAKTURY = frozenset(
     {
@@ -897,6 +908,14 @@ def _przygotuj_dane_z_formularza(
     wymagane = (_POLA_NAGLOWKA_FAKTURY | {"waluta", "nabywca_kod_kraju", "nabywca_rodzaj_id"}) - {"usluga_budowlana"}
     brak = sorted(pole for pole in wymagane if pole not in pola)
     if brak:
+        if {"jst", "gv"} & set(brak):
+            # Szablon cykliczny i inne źródła bez formularza nie zapisują tych odpowiedzi (bez migracji),
+            # więc odmowa mówi, co zrobić, zamiast ogólnej listy pól.
+            raise BladFormularzaFakturyError(
+                "znaczniki JST i GV",
+                "brak odpowiedzi „tak” albo „nie” na pytanie o jednostkę JST i członka grupy VAT. Program tego "
+                "nie zgaduje. Szablon cykliczny tych odpowiedzi nie zapisuje: wystaw fakturę z formularza.",
+            )
         raise BladFormularzaFakturyError(
             "faktura", f"brakuje pól nagłówka: {', '.join(brak)}."
         )
@@ -934,6 +953,12 @@ def _przygotuj_dane_z_formularza(
             nabywca_rozlicza_podatek=pola.get("nabywca_rozlicza_podatek"),
             vat_ue_posrednik=pola.get("vat_ue_posrednik"),
             vat_ue_ostatni=_napis_opcjonalny(pola.get("vat_ue_ostatni")),
+            jst=pola.get("jst"),
+            jst_nip=_napis_opcjonalny(pola.get("jst_nip")),
+            jst_nazwa=_napis_opcjonalny(pola.get("jst_nazwa")),
+            gv=pola.get("gv"),
+            gv_nip=_napis_opcjonalny(pola.get("gv_nip")),
+            gv_nazwa=_napis_opcjonalny(pola.get("gv_nazwa")),
             faktura_do_paragonu=pola.get("faktura_do_paragonu", False),
             zwolnienie_sme_kraj=_napis_opcjonalny(pola.get("zwolnienie_sme_kraj")),
         ),

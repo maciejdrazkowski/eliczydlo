@@ -780,6 +780,8 @@ def _formularz_oss(csrf: str, **zmiany) -> dict:
         "nabywca_rodzaj_id": "brak_id",
         "nabywca_nip": "",
         "nabywca_rozlicza_podatek": "nie",
+        "jst": "nie",
+        "gv": "nie",
         "poz_stawka_vat": ["np I", "zw"],
         "poz_oss_rodzaj": ["wsto", ""],
         "poz_oss_stawka_panstwa": ["19", ""],

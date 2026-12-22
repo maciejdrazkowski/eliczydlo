@@ -155,6 +155,7 @@ def cfg(tmp_path) -> Konfiguracja:
 
 def _fv(numer: str, *, nabywca: Podmiot, netto: str, dzien: date, termin: date) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=dzien,
         data_sprzedazy=dzien,
@@ -230,6 +231,7 @@ def _dane_korekty(numer: str = "FK/2026/1") -> DaneFaktury:
     przed = _fv("x", nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
                 termin=date(2026, 10, 17)).pozycje[0]
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 10, 19),
         data_sprzedazy=date(2026, 10, 10),
@@ -293,6 +295,7 @@ def test_model_stan_przed_tylko_w_korekcie():
 def test_korekta_faktury_sme_niesie_p_19c_z_numerem_ex_i_panstwem():
     # Ręcznie: faktura SME 5 000,00 zł netto, korekta obniża cenę do 4 500,00 zł (TypKorekty=2).
     korygowana = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2027/1",
         data_wystawienia=date(2027, 3, 10),
         data_sprzedazy=date(2027, 3, 10),

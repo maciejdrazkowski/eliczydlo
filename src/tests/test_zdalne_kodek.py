@@ -219,6 +219,12 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
     # Zwolnienie SME tylko z numerem EX i państwem: wartości `None` nie wybierają trybu SME.
     ("DaneFaktury", "zwolnienie_sme_kraj"): None,
     ("DaneFaktury", "zwolnienie_sme_ex"): None,
+    # Znaczniki JST/GV i Podmiot3 mają reguły (rola 8/10, „tak” wymaga podmiotu): wartość fikcyjna to brak odpowiedzi.
+    ("DaneFaktury", "jst"): None,
+    ("DaneFaktury", "gv"): None,
+    ("DaneFaktury", "podmiot3"): (),
+    ("PodmiotTrzeci", "rola"): 8,
+    ("PodmiotTrzeci", "nip"): "1234563218",
 }
 #: Pola, których wartość fikcyjna to `None`, bo wypełnienie ich razem z drugim
 #: polem odrzuca `__post_init__`: faktura zaliczkowa i korygująca się wykluczają.
@@ -486,6 +492,7 @@ def test_faktura_zaliczkowa_przechodzi_lacze_bez_zmian():
 
     podmiot = Podmiot(nip="1234563218", nazwa="Podmiot Testowy", adres_l1="ul. Testowa 1", adres_l2="00-001 Testowo")
     faktura = DaneFaktury(
+        jst=False, gv=False,
         numer="ZAL/2026/1",
         data_wystawienia=date(2026, 3, 10),
         data_sprzedazy=date(2026, 3, 10),
@@ -514,6 +521,7 @@ def test_faktura_rozliczeniowa_przechodzi_lacze_bez_zmian():
 
     podmiot = Podmiot(nip="1234563218", nazwa="Podmiot Testowy", adres_l1="ul. Testowa 1", adres_l2="00-001 Testowo")
     faktura = DaneFaktury(
+        jst=False, gv=False,
         numer="ROZ/2026/1",
         data_wystawienia=date(2026, 4, 30),
         data_sprzedazy=date(2026, 4, 30),

@@ -745,6 +745,7 @@ def _zasiej_fakture_do_wezwania(conn, cfg) -> int:
     )
     numer = f"FV/{numer_w_roku}/2026"
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 6, 10),
         data_sprzedazy=date(2026, 6, 10),

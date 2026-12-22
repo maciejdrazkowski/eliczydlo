@@ -84,6 +84,7 @@ def _zamowienie(stawka: str = "23") -> tuple[PozycjaFaktury, ...]:
 
 def _faktura_zal(zaliczka: DaneZaliczki, pozycje=None) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer="ZAL/2026/1",
         data_wystawienia=date(2026, 3, 10),
         data_sprzedazy=zaliczka.data_otrzymania,

@@ -79,6 +79,7 @@ from eliczydlo.faktury.model import (
     DaneKorekty,
     DaneZaliczki,
     Podmiot,
+    PodmiotTrzeci,
     PozycjaFaktury,
     RodzajKorygowanej,
     StawkaZaliczki,
@@ -153,6 +154,30 @@ def _zwolnienie_sme_z_fa(zwolnienie: etree._Element) -> tuple[str, str] | None:
     if dopasowanie is None:
         raise ValueError(f"XML FA(3): P_19C {element.text!r} nie ma postaci zwolnienia SME.")
     return dopasowanie.group("kraj"), dopasowanie.group("ex")
+
+
+def _znacznik_z_xml(rodzic: etree._Element, sciezka: str) -> bool:
+    """Odwrotność `faktury.fa3._znacznik_xml`: „1” to Tak, „2” to Nie. Inna wartość to dokument,
+    którego program nie wystawia, więc odmowa."""
+    wartosc = _tekst(rodzic, sciezka)
+    if wartosc == "1":
+        return True
+    if wartosc == "2":
+        return False
+    raise ValueError(f"XML FA(3): znacznik {sciezka} ma wartość {wartosc!r}; dozwolone są 1 i 2.")
+
+
+def _podmiot3_z_xml(element: etree._Element) -> PodmiotTrzeci:
+    """Odwrotność `faktury.fa3._podmiot3`. Podmiot3 z innym identyfikatorem niż NIP, z adresem albo z rolą
+    spoza 8 i 10 to dokument, którego program nie odtwarza: odmowa, nie zgadywanie."""
+    dane_id = _wymagany(element.find("f:DaneIdentyfikacyjne", _NS), "Podmiot3/DaneIdentyfikacyjne")
+    if dane_id.find("f:NIP", _NS) is None:
+        raise ValueError("XML FA(3): Podmiot3 bez NIP (ID-Wew, NrID albo VAT UE) nie jest odtwarzany przez program.")
+    return PodmiotTrzeci(
+        rola=int(_tekst(element, "f:Rola")),
+        nip=_tekst(dane_id, "f:NIP"),
+        nazwa=_tekst(dane_id, "f:Nazwa"),
+    )
 
 
 def _podmiot(element: etree._Element, nip_opcjonalny: bool = False) -> Podmiot:
@@ -372,6 +397,10 @@ def dane_z_fa3(
     sme = _zwolnienie_sme_z_fa(zwolnienie)
     metoda_kasowa = _tekst(adnotacje, "f:P_16") == "1"
     podstawa = _tekst(zwolnienie, "f:P_19A") if tryb_vat == "zwolniony_113" and sme is None else None
+    # Znaczniki i Podmiot3 niesie tylko XML (bez migracji): program czyta je stąd, nie z bazy.
+    jst = _znacznik_z_xml(podmiot2, "f:JST")
+    gv = _znacznik_z_xml(podmiot2, "f:GV")
+    podmiot3 = tuple(_podmiot3_z_xml(p) for p in root.findall("f:Podmiot3", _NS))
     return DaneFaktury(
         metoda_kasowa=metoda_kasowa,
         numer=_tekst(fa, "f:P_2"),
@@ -398,6 +427,9 @@ def dane_z_fa3(
         zwolnienie_ust_9=podstawa == PODSTAWA_ZWOLNIENIA_UST_9,
         zwolnienie_sme_kraj=sme[0] if sme is not None else None,
         zwolnienie_sme_ex=sme[1] if sme is not None else None,
+        jst=jst,
+        gv=gv,
+        podmiot3=podmiot3,
     )
 
 

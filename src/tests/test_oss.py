@@ -496,6 +496,7 @@ def _dane(*, pozycje, nabywca_kod: str, data: date, waluta: str = "PLN",
             ostatni_roboczy -= timedelta(days=1)
         kurs_nbp = KursNbp(waluta=waluta, kurs=kurs, tabela="1/A/NBP/2027", data_publikacji=ostatni_roboczy)
     return DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2027/1",
         data_wystawienia=data,
         data_sprzedazy=data,

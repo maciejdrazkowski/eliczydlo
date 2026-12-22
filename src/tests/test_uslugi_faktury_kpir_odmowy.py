@@ -680,7 +680,7 @@ _ARGV_ZALICZKA = (
     "--adres-l1", "ul. Kupiecka 2",
     "--adres-l2", "00-002 Warszawa",
     "--pozycja", "Usluga:1:szt:1000.00:23",
-    "--tryb-vat", "vat",
+    "--jst", "nie", "--gv", "nie", "--tryb-vat", "vat",
     "--kwota-zaplaty", "1230.00",
     "--stawka", "23",
 )

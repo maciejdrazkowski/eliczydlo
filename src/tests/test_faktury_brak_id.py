@@ -45,6 +45,7 @@ def _pozycja() -> PozycjaFaktury:
 
 def _dane(nabywca: Podmiot, **nadpisania: Any) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/5",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -137,7 +138,7 @@ def _pola(**nadpisania: Any) -> PolaFaktury:
         tryb_vat="vat",
         nabywca_rodzaj_id="brak_id",
     )
-    return PolaFaktury(**(domyslne | nadpisania))
+    return PolaFaktury(jst="nie", gv="nie", **(domyslne | nadpisania))
 
 
 def _pozycje():
