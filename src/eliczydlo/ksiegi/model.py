@@ -507,10 +507,30 @@ def _okres_po(conn: sqlite3.Connection, okres_id: int, dzien: date) -> OkresObro
 def _wymagaj_przylegania_okresu(
     conn: sqlite3.Connection, okres_id: int, nazwa: str, okres: OkresObrotowy, data_od: date, data_do: date
 ) -> None:
-    """Zmieniona granica przylega do najbliższego okresu przed albo po, jeśli taki istnieje.
+    """Przeniesienie okresu sprawdza najpierw jego DOTYCHCZASOWYCH sąsiadów. Gdy okres ma przed sobą i za sobą okres,
+    nowe granice muszą leżeć między nimi: dni między sąsiadami, które zostawia okres po zdjęciu z dotychczasowego
+    miejsca, nie mogą zostać bez okresu. Potem zmieniona granica przylega do najbliższego okresu przed albo po w NOWYM
+    położeniu, jeśli taki istnieje. Okres skrajny (bez sąsiada z jednej strony) nie zostawia dziury w środku, więc
+    tu wystarcza przyleganie do nowych sąsiadów.
 
     Granica, która zostaje, nie jest sprawdzana: istniejąca wcześniej dziura nie blokuje poprawy samej nazwy,
-    podstawy ani zmiany drugiego końca, bo tej poprawy nie powiększa."""
+    podstawy ani zmiany drugiego końca, bo tej poprawy nie powiększa. Poprawa bez zmiany dat nie rusza sąsiadów,
+    więc ich sprawdzenie idzie tylko przy zmianie dat."""
+    if (data_od, data_do) != (okres.data_od, okres.data_do):
+        przed_stary = _okres_przed(conn, okres_id, okres.data_od)
+        po_stary = _okres_po(conn, okres_id, okres.data_do)
+        if przed_stary is not None and po_stary is not None and not (
+            przed_stary.data_do < data_od and data_do < po_stary.data_od
+        ):
+            raise KsiegiError(
+                f"Okres „{nazwa}” stoi między „{przed_stary.nazwa}” ({przed_stary.data_od.isoformat()}–"
+                f"{przed_stary.data_do.isoformat()}) a „{po_stary.nazwa}” ({po_stary.data_od.isoformat()}–"
+                f"{po_stary.data_do.isoformat()}). Po zdjęciu go z tego miejsca dni między nimi zostałyby bez "
+                f"okresu, więc nowe daty muszą leżeć między nimi: od "
+                f"{(przed_stary.data_do + timedelta(days=1)).isoformat()} do "
+                f"{(po_stary.data_od - timedelta(days=1)).isoformat()}.",
+                kod="ksiegi.okres_dziura",
+            )
     if data_od != okres.data_od:
         przed = _okres_przed(conn, okres_id, data_od)
         if przed is not None and przed.data_do != data_od - timedelta(days=1):
@@ -550,7 +570,8 @@ def popraw_okres(
     `pierwszy_po_zmianie_roku`, `poczatek_roku_obrotowego` i `podstawa_zamkniecia` to wartości po poprawie
     (uslugi wybiera zapisane, gdy nie podano innych). Odmawia (przed zapisem), gdy okres jest zamknięty albo ma
     powiązane wiersze, gdy nowe daty nachodzą na inny okres, gdy któraś z nowych granic nie przylega do sąsiada,
-    albo gdy długość i początek roku przechodzą tę samą walidację co przy zakładaniu.
+    albo gdy długość i początek roku przechodzą tę samą walidację co przy zakładaniu. Okres przeniesiony z miejsca
+    między dwoma sąsiadami musi zmieścić się między nimi (sprawdzenie idzie przed przyleganiem do nowych sąsiadów).
 
     Koniec w połowie miesiąca przechodzi tylko z przyczyną zamknięcia ksiąg po poprawie, albo gdy okres z
     likwidacji zachowuje swój koniec (`zamkniecie_znane`)."""

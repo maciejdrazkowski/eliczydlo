@@ -402,3 +402,79 @@ def test_cli_odrzuca_podstawe_spoza_listy(tmp_path: Path):
         assert model.okresy(conn) == []
     finally:
         conn.close()
+
+
+def test_przeniesienie_pustego_okresu_poza_sasiadow_odmawia_bez_zapisu(tmp_path: Path):
+    """Okresy 2025, 2026 (pusty), 2027. Sąsiedzi 2026 to 2025 i 2027, więc nowe granice muszą leżeć między nimi,
+    czyli od 1.01.2026 do 31.12.2026. Przeniesienie 2026 na 2028 albo na 2024 zostawiłoby rok 2026 bez okresu: odmowa
+    przed zapisem i bez wpisu w dzienniku. Liczę ręcznie: 2028 leży za 2027, 2024 przed 2025."""
+    _, conn = _spolka(tmp_path, date(2025, 1, 1))
+    kontekst = kontekst_testowy("okresy")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2025", data_od=date(2025, 1, 1), data_do=date(2025, 12, 31),
+    )
+    okres_2026 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31),
+    )
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
+    )
+    poprawek_przed = _liczba_poprawek(conn)
+    for rok in (2028, 2024):
+        with pytest.raises(KsiegiError) as blad:
+            uslugi_ksiegi.popraw_okres_obrotowy(
+                conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres_2026,
+                nazwa=str(rok), data_od=date(rok, 1, 1), data_do=date(rok, 12, 31),
+            )
+        assert blad.value.kod == "ksiegi.okres_dziura"
+        assert "od 2026-01-01 do 2026-12-31" in str(blad.value)
+        assert _okres(conn, okres_2026) == ("2026", date(2026, 1, 1), date(2026, 12, 31), False)
+    assert _liczba_poprawek(conn) == poprawek_przed
+    conn.close()
+
+
+def test_przeniesienie_ostatniego_okresu_za_luke_odmawia_bez_zapisu(tmp_path: Path):
+    """Okres skrajny: 2026 jest ostatni, przed nim 2025, za nim nikogo. Przeniesienie 2026 na 2028 zostawia 2026 i 2027
+    bez okresu. Bez sąsiada z tamtej strony działa przyleganie do nowego położenia, które tu odmawia."""
+    _, conn = _spolka(tmp_path, date(2025, 1, 1))
+    kontekst = kontekst_testowy("okresy")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2025", data_od=date(2025, 1, 1), data_do=date(2025, 12, 31),
+    )
+    okres_2026 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31),
+    )
+    poprawek_przed = _liczba_poprawek(conn)
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.popraw_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres_2026,
+            nazwa="2028", data_od=date(2028, 1, 1), data_do=date(2028, 12, 31),
+        )
+    assert blad.value.kod == "ksiegi.okres_dziura"
+    assert "2026-01-01–2027-12-31" in str(blad.value)
+    assert _okres(conn, okres_2026) == ("2026", date(2026, 1, 1), date(2026, 12, 31), False)
+    assert _liczba_poprawek(conn) == poprawek_przed
+    conn.close()
+
+
+def test_przeniesienie_pierwszego_okresu_za_nastepny_odmawia_bez_zapisu(tmp_path: Path):
+    """Okres skrajny z drugiej strony: 2025 jest pierwszy, za nim 2026. Przeniesienie 2025 na 2024 zostawia rok 2025
+    między 2024 a 2026 bez okresu, więc odmawia."""
+    _, conn = _spolka(tmp_path, date(2025, 1, 1))
+    kontekst = kontekst_testowy("okresy")
+    okres_2025 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2025", data_od=date(2025, 1, 1), data_do=date(2025, 12, 31),
+    )
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31),
+    )
+    poprawek_przed = _liczba_poprawek(conn)
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.popraw_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres_2025,
+            nazwa="2024", data_od=date(2024, 1, 1), data_do=date(2024, 12, 31),
+        )
+    assert blad.value.kod == "ksiegi.okres_dziura"
+    assert _okres(conn, okres_2025) == ("2025", date(2025, 1, 1), date(2025, 12, 31), False)
+    assert _liczba_poprawek(conn) == poprawek_przed
+    conn.close()
