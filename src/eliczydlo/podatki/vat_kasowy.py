@@ -204,10 +204,16 @@ def wymagaj_nie_przekroczono_w_roku(conn: sqlite3.Connection, *, dzien: date) ->
         )
 
 
-def czynny_nabywca_z_wykazu(conn: sqlite3.Connection, nip: str) -> bool | None:
-    """Stan nabywcy z ostatniego sprawdzenia w wykazie (`kontrahenci_cache`): `True` czynny,
-    `False` inny, `None` gdy wykaz nie znał podmiotu. `None` to odmowa, nie zgadywanie."""
-    wiersz = conn.execute("SELECT status_vat FROM kontrahenci_cache WHERE nip = ?", (nip,)).fetchone()
+def czynny_nabywca_z_wykazu(conn: sqlite3.Connection, nip: str, dzien: date) -> bool | None:
+    """Stan nabywcy na `dzien` dostawy z odpowiedzi wykazu zapisanej na ten dzień (`status_vat_dostawcy_na_dzien`,
+    migracja 0229): `True` czynny, `False` inny, `None` gdy nikt nie pytał wykazu o ten dzień. Ostatnie sprawdzenie
+    z innej daty nie wystarcza: status liczy się na dzień dostawy (art. 21 ust. 1 pkt 1 i 2 ustawy o VAT).
+    `None` to odmowa, nie zgadywanie."""
+    wiersz = conn.execute(
+        "SELECT status_vat FROM status_vat_dostawcy_na_dzien WHERE nip = ? AND dzien = ? "
+        "ORDER BY id DESC LIMIT 1",
+        (nip, dzien.isoformat()),
+    ).fetchone()
     if wiersz is None or wiersz[0] is None:
         return None
     return str(wiersz[0]).strip().lower() == "czynny"
