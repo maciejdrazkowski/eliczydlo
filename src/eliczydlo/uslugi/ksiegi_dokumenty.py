@@ -1732,6 +1732,7 @@ def koryguj_zadekretuj_i_zasil_rejestr(
         typ_korekty=typ_korekty,
         data_wystawienia=data_wystawienia,
         termin_platnosci=termin_platnosci,
+        srodowisko=srodowisko,
         kpir=False,
     )
     # FV i ROZ otwierają rozrachunek na nowo, więc termin jest potrzebny przed numerem.

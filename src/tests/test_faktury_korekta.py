@@ -889,6 +889,18 @@ def test_korekta_bez_odpowiedzi_ksef_nie_idzie_drugi_raz_po_zmianie_roku(cfg, co
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'FK'").fetchone()[0] == 1
 
 
+def test_korekta_do_innego_srodowiska_niz_przyjecie_odmawia_przed_numerem(cfg, conn, ksef, fv2):
+    """C202#6: FV/2026/2 przyjęta w KSeF środowiska test. Korekta z `srodowisko="prod"` poszłaby pod numer KSeF,
+    którego produkcja nie zna, a wysłanej korekty nie cofnie się. Ręcznie: korekta 600,00 zł netto do 900,00 zł netto to
+    +300,00 zł netto i +69,00 zł VAT (23 %). Odmowa przed numerem: żadna FK nie powstaje i nic nie idzie do KSeF."""
+    przed = _liczba_faktur(conn)
+    with pytest.raises(FakturyError, match="środowiska 'test'") as blad:
+        _koryguj(cfg, conn, ksef, srodowisko="prod")
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert _liczba_faktur(conn) == przed
+    assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
+
+
 def test_korekta_po_zakonczeniu_dzialalnosci_odmawia_przed_numerem_i_wysylka(cfg, conn, ksef, fv2, monkeypatch):
     """Ręcznie: działalność kończy się 15.12.2026. Korekta TypKorekty=2 z 21.12.2026 (zwrot części towaru)
     obniży FV/2026/2 z 600,00 zł do 450,00 zł netto, czyli -150,00 zł netto i -34,50 zł VAT (23 %). Przychodu po
