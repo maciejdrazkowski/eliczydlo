@@ -176,3 +176,43 @@ def test_wydruk_pit36_zapisuje_plik_i_oddaje_go_do_pobrania(klient, csrf_sesji, 
     assert plik.exists()
     assert odp.content == plik.read_bytes()
     assert b"PIT-36" in odp.content
+
+
+MALZONEK = {
+    "malzonek_nip": "80010100109",
+    "malzonek_imie": "Anna",
+    "malzonek_nazwisko": "Testowa",
+    "malzonek_data_urodzenia": "1980-01-01",
+    "malzonek_przychod": "20000,00",
+    "malzonek_koszty": "250,00",
+    "malzonek_zaliczka": "1000",
+    "malzonek_skladki_spoleczne": "0,00",
+}
+
+
+def _pola_formularza(html: str, akcja: str) -> dict[str, str]:
+    """Wszystkie pola `input` z wartością w formularzu o podanym `action`, tak jak przeglądarka je wysyła."""
+    poczatek = html.index(f'action="{akcja}"')
+    koniec = html.index("</form>", poczatek)
+    return dict(re.findall(r'<input[^>]*? name="(\w+)"[^>]*? value="([^"]*)"', html[poczatek:koniec]))
+
+
+def test_zmiana_adresu_na_stronie_zachowuje_malzonka(klient, csrf_sesji, baza_ksiegowa, skala):
+    """Formularz startuje z zapisanymi danymi, więc poprawka numeru domu wysłana ze strony nie kasuje
+    małżonka (wspólne rozliczenie zostaje wspólne). Przed poprawką pola były puste i zapis tworzył
+    rozliczenie indywidualne."""
+    assert _dane(klient, csrf_sesji, token="pit36-dane-malzonek-0001", **MALZONEK).status_code == 200
+
+    ekran = klient.get("/podatki?okres=2026-09&rok=2026&karta=roczne")
+    assert ekran.status_code == 200, ekran.text
+    pola = _pola_formularza(ekran.text, "/podatki/pit36-dane")
+    assert pola["malzonek_nip"] == MALZONEK["malzonek_nip"]
+    assert pola["nr_domu"] == DANE_ADRESOWE["nr_domu"]
+    pola["nr_domu"] = "7"
+
+    odp = klient.post("/podatki/pit36-dane", data=pola)
+
+    assert odp.status_code == 200, odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT nr_domu, malzonek_identyfikator FROM zeznanie_pit36_dane WHERE rok = 2026"
+    ).fetchone() == ("7", "80010100109")

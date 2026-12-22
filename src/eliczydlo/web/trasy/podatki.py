@@ -342,6 +342,9 @@ def _strona(
     dane_pit36, odm_dane_pit36 = odczyt_lub_odmowa(
         lambda: polecenia.opis_dane_pit36(kon.cfg, kon.conn, rok, kontekst=kp)
     )
+    pola_pit36, _ = odczyt_lub_odmowa(
+        lambda: polecenia.pola_danych_pit36(kon.cfg, kon.conn, rok, kontekst=kp)
+    )
     progi, odm_progi = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_os_podatkow(kon.cfg, kon.conn, rok, kontekst=kp)
     )
@@ -374,6 +377,7 @@ def _strona(
         "odm_pit36l": odm_pit36l,
         "dane_pit36": dane_pit36,
         "odm_dane_pit36": odm_dane_pit36,
+        "pola_pit36": pola_pit36 or {},
         "token_pit36_xml": operacje.nowy_token(),
         "token_pit36_dane": operacje.nowy_token(),
         "progi": _widok_progi(progi) if progi is not None else None,
@@ -801,9 +805,12 @@ def _strona_pit36(
     dane: dict[str, Any] | None = None,
     status: int = 200,
 ) -> Response:
+    kp = kon.kontekst(f"strona: dane zeznania PIT-36 za {rok}")
+    pola, _ = odczyt_lub_odmowa(lambda: polecenia.pola_danych_pit36(kon.cfg, kon.conn, rok, kontekst=kp))
     kontekst: dict[str, Any] = {
         "rok": str(rok),
         "dane": dane,
+        "pola_pit36": pola or {},
         "token_pit36_xml": operacje.nowy_token(),
         "token_pit36_dane": operacje.nowy_token(),
         "tokeny_wydrukow": {"pit36": operacje.nowy_token()},

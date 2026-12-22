@@ -1,5 +1,6 @@
 {#- Formularze PIT-36 (skala): zapis danych zeznania (adres, małżonek), zapis pliku XML za rok i wydruk.
-    Każdy POST niesie własny token jednorazowy; wynik wraca na stronie PIT-36. -#}
+    Każdy POST niesie własny token jednorazowy; wynik wraca na stronie PIT-36. Pola danych zeznania są
+    wypełnione zapisanymi wartościami (`pola_pit36`, to samo co okno), więc poprawka jednego pola nie kasuje reszty. -#}
 {% from "wspolne/makra.html" import przycisk_pobrania with context %}
 <div class="pit36-akcje">
   {{ przycisk_pobrania("/podatki/wydruk-pit36", tokeny_wydrukow.pit36, "Zapisz i pobierz wydruk PIT-36", [("rok", rok)]) }}
@@ -16,25 +17,25 @@
     <input type="hidden" name="token_operacji" value="{{ token_pit36_dane }}">
     <fieldset>
       <legend>Adres zamieszkania za {{ rok }}</legend>
-      <label>Województwo <input name="wojewodztwo" required></label>
-      <label>Powiat <input name="powiat" required></label>
-      <label>Gmina <input name="gmina" required></label>
-      <label>Miejscowość <input name="miejscowosc" required></label>
-      <label>Kod pocztowy <input name="kod_pocztowy" required inputmode="numeric" placeholder="00-000"></label>
-      <label>Ulica (puste, gdy brak) <input name="ulica"></label>
-      <label>Nr domu <input name="nr_domu" required></label>
-      <label>Nr lokalu (puste, gdy brak) <input name="nr_lokalu"></label>
+      <label>Województwo <input name="wojewodztwo" value="{{ pola_pit36.wojewodztwo }}" required></label>
+      <label>Powiat <input name="powiat" value="{{ pola_pit36.powiat }}" required></label>
+      <label>Gmina <input name="gmina" value="{{ pola_pit36.gmina }}" required></label>
+      <label>Miejscowość <input name="miejscowosc" value="{{ pola_pit36.miejscowosc }}" required></label>
+      <label>Kod pocztowy <input name="kod_pocztowy" value="{{ pola_pit36.kod_pocztowy }}" required inputmode="numeric" placeholder="00-000"></label>
+      <label>Ulica (puste, gdy brak) <input name="ulica" value="{{ pola_pit36.ulica }}"></label>
+      <label>Nr domu <input name="nr_domu" value="{{ pola_pit36.nr_domu }}" required></label>
+      <label>Nr lokalu (puste, gdy brak) <input name="nr_lokalu" value="{{ pola_pit36.nr_lokalu }}"></label>
     </fieldset>
     <fieldset>
       <legend>Małżonek przy wspólnym rozliczeniu (wszystkie pola puste to rozliczenie indywidualne)</legend>
-      <label>NIP małżonka <input name="malzonek_nip" inputmode="numeric"></label>
-      <label>Imię małżonka <input name="malzonek_imie"></label>
-      <label>Nazwisko małżonka <input name="malzonek_nazwisko"></label>
-      <label>Data urodzenia małżonka (RRRR-MM-DD) <input name="malzonek_data_urodzenia" placeholder="RRRR-MM-DD"></label>
-      <label>Przychód małżonka ze stosunku pracy (zł) <input name="malzonek_przychod" inputmode="decimal"></label>
-      <label>Koszty uzyskania małżonka (zł) <input name="malzonek_koszty" inputmode="decimal"></label>
-      <label>Zaliczka pobrana przez płatnika małżonka (zł, pełne złote) <input name="malzonek_zaliczka" inputmode="numeric"></label>
-      <label>Składki na ubezpieczenia społeczne małżonka (zł, z groszami) <input name="malzonek_skladki_spoleczne" inputmode="decimal"></label>
+      <label>NIP małżonka <input name="malzonek_nip" value="{{ pola_pit36.malzonek_nip }}" inputmode="numeric"></label>
+      <label>Imię małżonka <input name="malzonek_imie" value="{{ pola_pit36.malzonek_imie }}"></label>
+      <label>Nazwisko małżonka <input name="malzonek_nazwisko" value="{{ pola_pit36.malzonek_nazwisko }}"></label>
+      <label>Data urodzenia małżonka (RRRR-MM-DD) <input name="malzonek_data_urodzenia" value="{{ pola_pit36.malzonek_data_urodzenia }}" placeholder="RRRR-MM-DD"></label>
+      <label>Przychód małżonka ze stosunku pracy (zł) <input name="malzonek_przychod" value="{{ pola_pit36.malzonek_przychod }}" inputmode="decimal"></label>
+      <label>Koszty uzyskania małżonka (zł) <input name="malzonek_koszty" value="{{ pola_pit36.malzonek_koszty }}" inputmode="decimal"></label>
+      <label>Zaliczka pobrana przez płatnika małżonka (zł, pełne złote) <input name="malzonek_zaliczka" value="{{ pola_pit36.malzonek_zaliczka }}" inputmode="numeric"></label>
+      <label>Składki na ubezpieczenia społeczne małżonka (zł, z groszami) <input name="malzonek_skladki_spoleczne" value="{{ pola_pit36.malzonek_skladki_spoleczne }}" inputmode="decimal"></label>
     </fieldset>
     <button type="submit" id="przycisk-pit36-dane">Zapisz dane zeznania PIT-36</button>
   </form>
