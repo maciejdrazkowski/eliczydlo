@@ -181,6 +181,7 @@ def wejscie_pojazdu(
     pojazdu (korekta z art. 90b przy zmianie) czy wydatek na pojazd, np. paliwo (bez tej korekty). Program nie
     zgaduje: bez jednego z dwóch rodzajów odmawia.
 
+    Udział mnoży się przez proporcję art. 90 roku odliczenia (`proporcja_roku`); bez proporcji program odmawia.
     Udział 50 % to połowa VAT (art. 86a ust. 1) i nie wymaga dowodu. Udział 100 % wymaga jednej
     z podstaw: przewozu co najmniej 10 osób (ust. 3 pkt 1 lit. b), wyłącznego użycia do działalności
     potwierdzonego ewidencją przebiegu (ust. 4 pkt 1), konstrukcji wykluczającej użycie prywatne
@@ -266,12 +267,31 @@ def wejscie_pojazdu(
                 rodzaj_wiersza,
             ),
         )
-        prawo: Literal["pelne", "czesciowe"] = "pelne" if udzial == _JEDEN else "czesciowe"
+        # Odliczenie z pojazdu to udział 50 albo 100 % razy proporcja art. 90 roku odliczenia (art. 86a ust. 1 i 3
+        # w związku z art. 90). Bez proporcji nie wiadomo, ile VAT wolno odliczyć, więc program odmawia.
+        rok = int(rv.okres_odliczenia_zakupu(conn, faktura_zakupu_id)[:4])
+        proporcja_art90 = proporcja_roku(conn, rok).proporcja
+        if proporcja_art90 is None:
+            raise NieprawidloweDaneError(
+                f"Za {rok} program nie ma proporcji z art. 90: obrót roku {rok - 1} jest poniżej 30 000 zł albo go "
+                "nie ma, więc proporcję (prewspółczynnik szacunkowy z ust. 8) podaje podatnik. Program jej nie zgaduje: "
+                "pojazd z tego roku nie zostanie wpisany, dopóki proporcja nie jest znana.",
+                kod="korekty.proporcja_brak",
+            )
+        odliczany = udzial * proporcja_art90
+        prawo: Literal["pelne", "czesciowe", "brak"]
+        proporcja: Decimal | None = None
+        if odliczany == _JEDEN:
+            prawo = "pelne"
+        elif odliczany == _ZERO:
+            prawo = "brak"
+        else:
+            prawo, proporcja = "czesciowe", odliczany
         rv.zasilanie_zakup(
             conn,
             faktura_zakupu_id,
             prawo_do_odliczenia=prawo,
-            proporcja=None if udzial == _JEDEN else udzial,
+            proporcja=proporcja,
             srodek_trwaly=srodek_trwaly,
         )
 
@@ -1099,6 +1119,20 @@ def _zapisz_zmiane_pojazdu(
             "Prawo do odliczenia po zmianie jest takie samo jak przed nią: nie ma czego "
             "korygować.",
             kod="korekty.zmiana_bez_zmiany",
+        )
+    # Pojazd wpisany z proporcją art. 90 poniżej 100 % odlicza `baza * proporcja`. Zmiana na pełne albo częściowe
+    # wymagałaby proporcji roku zmiany, a program jej dla pojazdu nie liczy. Zmiana na brak odliczenia nie wymaga.
+    udzial_bazowy = Decimal(
+        conn.execute(
+            "SELECT udzial FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?", (zakup["faktura_zakupu_id"],)
+        ).fetchone()[0]
+    )
+    proporcja_nabycia = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"]) / udzial_bazowy
+    if proporcja_nabycia != _JEDEN and prawo_do_odliczenia != "brak":
+        raise NieprawidloweDaneError(
+            f"Pojazd wpisano z proporcją art. 90 {proporcja_nabycia * 100:.0f} %. Zmiana na pełne albo częściowe "
+            "odliczenie wymagałaby proporcji roku zmiany, której program dla pojazdu nie liczy. Możliwa jest zmiana na brak.",
+            kod="korekty.pojazd_proporcja_zmiana",
         )
     if prawo_do_odliczenia == "pelne":
         if podstawa_pelnego is None:

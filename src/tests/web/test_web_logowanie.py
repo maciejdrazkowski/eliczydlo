@@ -304,12 +304,14 @@ def test_sesja_maks_12_godzin_mimo_aktywnosci(klient, konto, zegar, web_db):
 def test_wylogowanie_uniewaznia_sesje_po_stronie_serwera(klient, konto, zegar, web_db):
     csrf = zaloguj(klient, zegar)
     ciastko = klient.cookies.get("__Host-sesja")
+    # Kontrola: zachowane ciasteczko z żywą sesją niesie żądanie i daje 200, zanim sesja zostanie zamknięta.
+    assert klient.get("/", headers={"Cookie": f"__Host-sesja={ciastko}"}).status_code == 200
     odp = klient.post("/wyloguj", data={"csrf": csrf})
     assert odp.status_code == 303 and odp.headers["location"] == "/logowanie"
     assert web_db.execute("SELECT count(*) FROM sesja").fetchone()[0] == 0
-    # Zachowane ciasteczko po wylogowaniu nie działa.
-    klient.cookies.set("__Host-sesja", ciastko, domain="testserver")
-    assert klient.get("/").status_code == 303
+    # Zachowane ciasteczko po wylogowaniu nie działa. Idzie nagłówkiem `Cookie`: ciasteczko ustawione z
+    # `domain="testserver"` cookiejar nie wysyła pod hostem testserver, więc 303 nie dowodziłby odrzucenia.
+    assert klient.get("/", headers={"Cookie": f"__Host-sesja={ciastko}"}).status_code == 303
     assert _wpisy(web_db)[-1].etap == "wylogowanie"
 
 
@@ -317,10 +319,13 @@ def test_token_sprzed_drugiego_skladnika_nie_przezywa_logowania(klient, konto, z
     zaloguj_haslem(klient)
     przed = klient.cookies.get("__Host-sesja")
     podaj_kod(klient, kod_totp(zegar))
-    assert klient.cookies.get("__Host-sesja") != przed
+    zywy = klient.cookies.get("__Host-sesja")
+    assert zywy != przed
+    # Token niesie nagłówek `Cookie` (patrz test wylogowania). Kontrola: żywy token daje 200,
+    # więc dopiero 303 dla starego tokenu dowodzi, że serwer go odrzuca.
     klient.cookies.clear()
-    klient.cookies.set("__Host-sesja", przed, domain="testserver")
-    assert klient.get("/").status_code == 303
+    assert klient.get("/", headers={"Cookie": f"__Host-sesja={zywy}"}).status_code == 200
+    assert klient.get("/", headers={"Cookie": f"__Host-sesja={przed}"}).status_code == 303
 
 
 def test_sesja_po_hasle_wygasa_po_5_min(klient, konto, zegar):
