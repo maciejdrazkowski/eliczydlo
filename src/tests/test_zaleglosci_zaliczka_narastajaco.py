@@ -23,6 +23,8 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie, zamkniecie_roku
+from eliczydlo.podatki import pit36l_roczny
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import zeznanie_plik
@@ -398,3 +400,56 @@ def test_odsetki_od_dwoch_transz_po_wplacie_czesciowej_wynosza_658_zl(tmp_path, 
 
     odsetki = [p for p in wynik.pozycje if p.czego_brak == "odsetki"]
     assert [(p.okres, p.odsetki) for p in odsetki] == [("2027-01", Decimal("658"))]
+
+
+def test_remanent_koncowy_zmniejsza_dochod_roku_do_zera_bez_doplaty(tmp_path, conn):
+    # Art. 24 ust. 2 ustawy o PIT: dochód = przychód − koszty + (remanent końcowy − początkowy). Przychód stycznia 10 000 zł,
+    # remanent początkowy 10 000 zł, końcowy 0 zł: dochód roku 10 000 − 10 000 = 0 zł, podatek 0 zł. Zeznanie złożone
+    # 28.04.2028 bez pliku, więc podatek liczy `pit36l_roczny`. Należność z zeznania to max(0 − wpłaty, 0) = 0, dopłaty nie ma.
+    # Ostatnia asercja pilnuje, żeby wyliczenie za 2027 nie wpadło w „nie sprawdzono” (wtedy brak dopłaty byłby pusty).
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        zaliczki_sposob=None,
+        wczesniejsza_dzialalnosc=None,
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("10000"))
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2027,
+        miesiac="2027-01",
+        data_zdarzenia=date(2027, 1, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura",
+        kwota_netto=Decimal("10000"),
+        nip_pracodawcow=[],
+    )
+    for miesiac in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2027-{miesiac:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=2027, data_spisu=date(2027, 12, 31), wartosc=Decimal("0")
+    )
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono="2028-04-28 10:00",
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2027",
+        sha256_pliku="d" * 64,
+    )
+
+    assert pit36l_roczny.wylicz(conn, 2027, od_dzialalnosci=date(2027, 1, 1)).podatek_nalezny_roczny == Decimal("0")
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 5, 3))
+    assert [p for p in wynik.pozycje if p.obowiazek == "Dopłata z zeznania"] == []
+    assert [n for n in wynik.nie_sprawdzono if n.okres == "2027-12"] == []
