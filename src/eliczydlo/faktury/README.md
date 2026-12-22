@@ -162,6 +162,7 @@ odpowiedzi). Przy zakładaniu szablonu (`faktury cykliczne dodaj --jst tak|nie -
 wymagana, a poleceniem `faktury cykliczne znaczniki --id N` uzupełnia się ją w starym szablonie. Plan bez
 odpowiedzi odmawia przed numerem i wskazuje to polecenie; plan z szablonu bierze brakującą odpowiedź z szablonu
 w chwili wystawienia. Rolę Podmiot3 ustala znacznik (8 dla JST, 10 dla GV). Przy GV „tak” faktura dotyczy członka grupy VAT: nabywcą jest grupa, a członek idzie do Podmiot3 z rolą 10. Program odmawia przed numerem, gdy NIP członka równa się NIP nabywcy.
+Zmiana odpowiedzi w szablonie idzie do planów tego szablonu w stanie `czeka` (w tej samej transakcji, z numerami planów w dzienniku zdarzeń); plany `wystawiana`, `wystawiona` i `odrzucona` zostają jak były. Plan „podobna” nie ma szablonu, więc brak odpowiedzi w jego nagłówku to odmowa z poleceniem: odrzucić plan i przygotować „podobną” ponownie. Podgląd planu pokazuje odpowiedzi tak, jak pójdą na fakturę.
 
 Stany: `czeka` -> `wystawiana` -> `wystawiona` (ma numer) albo `odrzucona` (KSeF odmówił). `porzucona`
 to jawne odrzucenie przez właściciela, także rozstrzygnięcie `wystawiana` bez wyniku.

@@ -332,6 +332,7 @@ class PlanyFakturDialog(QDialog):
             f"Skąd: {_zrodlo_planu(plan)}\n"
             f"Nabywca: {plan.pola['nabywca_nazwa']} (NIP {plan.nabywca_nip})\n"
             f"Adres: {plan.pola['nabywca_adres_l1']} / {plan.pola['nabywca_adres_l2']}\n"
+            f"JST: {podglad.jst.opis()}; GV: {podglad.gv.opis()}\n"
             f"Data wystawienia: {plan.pola['data_wystawienia']}, "
             f"data sprzedaży: {plan.pola['data_sprzedazy']}\n"
             f"Termin płatności: "
@@ -427,6 +428,7 @@ class PlanyFakturDialog(QDialog):
             f"w środowisku {self._stan.ksef_srodowisko.upper()}.\n"
             f"Data wystawienia: {data_wystawienia.isoformat()}, "
             f"data sprzedaży: {data_sprzedazy.isoformat()}.\n"
+            f"JST: {podglad.jst.opis()}; GV: {podglad.gv.opis()}.\n"
             f"Netto {formatuj_kwote(podglad.netto)} zł, VAT {formatuj_kwote(podglad.vat)} zł, "
             f"brutto {formatuj_kwote(podglad.brutto)} zł.\n"
             "Wysłanej do KSeF faktury nie da się cofnąć."
@@ -740,7 +742,9 @@ _POLA_POZYCJI_KARTOTEKI = (
 )
 _POLA_CENY_POZYCJI = (Pole("cena_netto", "Nowa cena netto", "np. 150,00"),)
 
-_NAGLOWKI_SZABLONOW = ("Nr", "Nazwa", "Nabywca", "NIP nabywcy", "Co ile mies.", "Dzień", "Od", "Stan")
+_NAGLOWKI_SZABLONOW = (
+    "Nr", "Nazwa", "Nabywca", "NIP nabywcy", "Co ile mies.", "Dzień", "Od", "Stan", "JST i GV",
+)
 # Odpowiedzi na JST i GV z Podmiot3 jak w formularzu faktury: wybór tak/nie jest wymagany, NIP i nazwa tylko przy „tak”.
 _POLA_ZNACZNIKOW_PODMIOTU = (
     Pole("jst", "Jednostka podrzędna JST (wymagane: tak albo nie)", wybory=_WYBORY_TAK_NIE),
@@ -1076,6 +1080,8 @@ class SzablonyCykliczneDialog(QDialog):
                 str(szablon.dzien_wystawienia),
                 szablon.od.isoformat(),
                 "aktywny" if szablon.aktywny else "zatrzymany",
+                f"JST {polecenia.opis_odpowiedzi(szablon.jst, szablon.jst_nip, szablon.jst_nazwa)}; "
+                f"GV {polecenia.opis_odpowiedzi(szablon.gv, szablon.gv_nip, szablon.gv_nazwa)}",
             )
             for kolumna, tekst in enumerate(wartosci):
                 self._tabela.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
@@ -1236,9 +1242,7 @@ class SzablonyCykliczneDialog(QDialog):
                 self, "Szablon cykliczny", f"Szablon nr {wynik.id} ({wynik.nazwa}) wznowiony."
             )
         elif id_polecenia == _POL_SZABLONY_ZNACZNIKI:
-            QMessageBox.information(
-                self, "Szablon cykliczny", f"Zapisano odpowiedzi JST i GV szablonu nr {wynik.id} ({wynik.nazwa})."
-            )
+            QMessageBox.information(self, "Szablon cykliczny", polecenia.opis_zapisu_znacznikow(wynik))
         self.odswiez()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:

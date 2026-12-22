@@ -941,3 +941,43 @@ def ustaw_status_planu(
         """,
         (status, faktura_id, numer, plan_id),
     )
+
+
+def ustaw_znaczniki_planow_czekajacych(
+    conn: sqlite3.Connection,
+    szablon_id: int,
+    *,
+    jst: bool | None,
+    jst_nip: str | None,
+    jst_nazwa: str | None,
+    gv: bool | None,
+    gv_nip: str | None,
+    gv_nazwa: str | None,
+) -> tuple[int, ...]:
+    """Wpisuje odpowiedzi JST i GV szablonu do nagłówka (`pola`) każdego planu tego szablonu w stanie `czeka`.
+    Wystawienie bierze podmioty Podmiot3 właśnie z `pola`, więc bez tej zmiany stary NIP poszedłby do KSeF.
+    Plany `wystawiana`, `wystawiona` i `odrzucona` nie są dotykane: pierwszy ma wynik w toku, reszta to już
+    faktury albo odmowy KSeF. Zwraca id zmienionych planów, rosnąco."""
+    wiersze = conn.execute(
+        "SELECT id, pola FROM plan_faktury WHERE szablon_id = ? AND status = 'czeka' ORDER BY id",
+        (szablon_id,),
+    ).fetchall()
+    for plan_id, pola_tekst in wiersze:
+        pola = json.loads(pola_tekst)
+        pola.update(
+            jst=jst,
+            jst_nip=jst_nip,
+            jst_nazwa=jst_nazwa,
+            gv=gv,
+            gv_nip=gv_nip,
+            gv_nazwa=gv_nazwa,
+        )
+        conn.execute(
+            """
+            UPDATE plan_faktury
+            SET pola = ?, zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE id = ?
+            """,
+            (json.dumps(pola, ensure_ascii=False), plan_id),
+        )
+    return tuple(int(plan_id) for plan_id, _pola in wiersze)

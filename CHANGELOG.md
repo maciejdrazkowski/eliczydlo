@@ -9,6 +9,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Zmiana odpowiedzi JST albo GV w szablonie cyklicznym (`faktury cykliczne znaczniki`, okno, strona) trafia do planów tego szablonu, które czekają na zatwierdzenie, więc faktura z takiego planu niesie nowy NIP i nazwę jednostki albo członka grupy VAT. Plany w toku wystawiania, wystawione i odrzucone zostają bez zmian. Wynik zmiany podaje numery zmienionych planów, a dziennik zdarzeń je zapisuje. Bez migracji.
+- Podgląd planu w wierszu poleceń, w oknie i na stronie oraz potwierdzenie wysyłki pokazują odpowiedzi na JST i GV: „tak” z NIP i nazwą, dokładnie te wartości, które pójdą na fakturę. Listy szablonów cyklicznych pokazują te same odpowiedzi.
+- Plan „podobnej” faktury przygotowany przed zapisem odpowiedzi na JST i GV nie daje się wystawić, a odmowa mówi, jak naprawić: odrzucić plan (`faktury plan odrzuc --id N`) i przygotować „podobną” ponownie z odpowiedziami na JST i GV. Plan nie zostaje zablokowany.
+- PDF faktury drukuje podmiot trzeci z XML (rolę, nazwę i NIP) pod danymi sprzedawcy i nabywcy. Faktury bez podmiotu trzeciego wyglądają jak dotąd.
 - Statusy VAT firm spółek: pole „wybierz” jest pierwsze, a poprawka wpisu nie zapisuje się bez wybranego statusu. Po zapisie i po zmianie firmy pola poprawki są puste.
 - Wspólnik spółki: odpowiedź o chorobowej nie ma domyślnej pozycji, usunięcie okresu wymaga potwierdzenia, a wybór okresu wypełnia jego daty w poprawce.
 - VAT RR: zmiana rolnika pokazuje zapisany rachunek i pusty zapis go nie kasuje. Usunięcie wymaga osobnego zaznaczenia.
