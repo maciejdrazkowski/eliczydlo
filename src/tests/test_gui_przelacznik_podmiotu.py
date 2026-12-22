@@ -441,6 +441,60 @@ def test_odmowa_wyboru_z_listy_naglowka_cofa_liste_i_powloke_na_firme_otwarta(
     assert okno.kontekst_powloki.entity_id == NIP_A
 
 
+NIP_FALSZYWY = "9512345678"
+
+
+@pytest.fixture
+def przelacznik_z_falszywym_wpisem(qtbot, tmp_path, dwa_podmioty, pomost_zadan):
+    """Jak `przelacznik_na_a`, ale rejestr ma trzeci wpis: NIP `NIP_FALSZYWY`
+    wskazujący config firmy A. Wpis trafia do listy w nagłówku okna, a wybór
+    go odmawia, bo config nie zgadza się z NIP-em wpisu."""
+    a, _b, _rejestr = dwa_podmioty
+    rejestr = tmp_path / "z-falszywym-wpisem.toml"
+    rejestr_podmiotow.dopisz(
+        NIP_FALSZYWY, "Firma podszywająca się", a.plik_config, sciezka=rejestr
+    )
+    cfg = core_config.wczytaj(sciezka_config=a.plik_config)
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+
+    przelacznik = PrzelacznikPodmiotu(cfg, watek, rejestr=rejestr)
+    przelacznik.zbuduj_okno()
+    yield przelacznik
+    ostatnie = przelacznik.okno
+    if ostatnie is not None:
+        ostatnie.close()
+        ostatnie.deleteLater()
+    przelacznik.watek.zatrzymaj()
+    przelacznik.watek.wait()
+
+
+def test_odmowa_wyboru_z_naglowka_cofa_nip_i_kontekst_do_firmy_otwartej(
+    qtbot, przelacznik_z_falszywym_wpisem
+):
+    """Wybór pozycji w nagłówku podbija kontekst powłoki PRZED decyzją
+    przełącznika. Po odmowie lista w nagłówku i `entity_id` kontekstu mają
+    wrócić do firmy A, bo zlecenia idą z tym `entity_id` na bazę otwartą.
+    Bez cofnięcia okno pokazałoby NIP B nad księgami A."""
+    przelacznik = przelacznik_z_falszywym_wpisem
+    okno = przelacznik.okno
+    assert okno is not None
+    lista = okno._naglowek.wybor_podmiotu._lista
+    assert [lista.itemData(i) for i in range(lista.count())] == [NIP_A, NIP_FALSZYWY]
+
+    with qtbot.waitSignal(przelacznik.przelaczenie_nieudane, timeout=5000) as blok:
+        lista.setCurrentIndex(1)
+
+    assert isinstance(blok.args[0], OknoError)
+    assert przelacznik.okno is okno
+    assert przelacznik.cfg.firma_nip == NIP_A
+    assert okno.kontekst_powloki.entity_id == NIP_A
+    assert okno._naglowek.wybor_podmiotu.entity_id() == NIP_A
+    assert lista.currentIndex() == 0
+
+
 # --- fallback entity_id zniknął ------------------------------------
 
 

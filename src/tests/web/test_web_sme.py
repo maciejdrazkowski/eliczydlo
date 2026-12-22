@@ -219,6 +219,17 @@ def test_zlozenie_przed_koncem_kwartalu_odmawia_bez_wiersza(klient, konto, csrf_
     assert wiersze(ustawienia, "SELECT count(*) FROM sme_informacja_zlozona") == [(0,)]
 
 
+def test_formularz_kwartalu_nie_zaznacza_zadnego_kwartalu(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Kwartał nie ma wartości startowej: bez wyboru zapis nie może cicho dotyczyć I kwartału. Obie listy
+    (informacja i złożenie) to wybieralne pola z pustą pozycją „— wybierz —”, więc żadna opcja nie jest zaznaczona."""
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    strona = klient.get(ADRES)
+    assert strona.status_code == 200
+    assert 'value="1" required checked' not in strona.text
+    assert 'value="1" selected' not in strona.text
+    assert strona.text.count('<option value="" selected>— wybierz —</option>') == 2
+
+
 def test_formularz_faktury_ma_pole_sme_bez_wartosci_domyslnej(klient, konto, csrf_sesji):
     strona = klient.get("/faktury-sprzedaz/nowa")
     assert strona.status_code == 200

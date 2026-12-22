@@ -158,6 +158,26 @@ def test_jpk_kpir_za_2027_przesuwa_niedziele_30_04_2028_przez_swieto():
     assert termin_jpk.data == date(2028, 5, 2)
 
 
+def test_wniosek_rzs_r_za_2026_zostaje_na_liscie_po_terminie_dra():
+    """Wniosek za 2026 wypada 31.05.2027 (30.05 to niedziela). Rok wniosku liczy się z jego własnego terminu,
+    więc 25.05.2027, już po DRA za 2026 r. (20.05), wniosek jest na liście. Ręcznie: 31.05.2027 to poniedziałek."""
+    przesuwane, _ = roczne_kpir(date(2027, 5, 25), jpk_za_rok=None, forma_zeznania=None)
+
+    wnioski = [(d, opis) for d, opis in przesuwane if opis.startswith("Wniosek o zwrot")]
+    assert [d for d, _ in wnioski] == [date(2027, 5, 31)]
+    assert "za 2026 r." in wnioski[0][1]
+
+
+def test_wniosek_rzs_r_za_2027_nie_wypada_w_terminarzu():
+    """Wniosek za 2027 r. wypadłby 2.06.2028, po 16.09.2027, więc zwrot idzie z urzędu i terminarz go nie pokazuje.
+    Ręcznie: 30.04.2028 to niedziela, 1.05 święto, zeznanie wypada 2.05.2028; miesiąc później to 2.06.2028 (piątek)."""
+    przesuwane, _ = roczne_kpir(date(2028, 1, 3), jpk_za_rok=None, forma_zeznania=None)
+
+    assert not [opis for _, opis in przesuwane if opis.startswith("Wniosek o zwrot")]
+    assert terminarz_model.wniosek_o_zwrot_skladki_obowiazuje(2026) is True
+    assert terminarz_model.wniosek_o_zwrot_skladki_obowiazuje(2027) is False
+
+
 def test_roczne_kpir_bez_roku_jpk_nie_dodaje_terminu_jpk():
     przesuwane, _ = roczne_kpir(date(2027, 4, 1), jpk_za_rok=None, forma_zeznania=None)
     assert not any("JPK_PKPiR" in opis for _, opis in przesuwane)

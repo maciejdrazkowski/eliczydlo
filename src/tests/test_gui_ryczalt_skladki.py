@@ -167,7 +167,12 @@ def test_profil_dialog_ma_wplaty_ryczaltu_domyslnie_miesieczne(qtbot):
     assert dialog.wplaty_ryczaltu() == "miesieczna"
 
 
-def test_data_jest_dostepna_do_formularza(qtbot):
+def test_data_uzyskania_nie_jest_podstawiana_dzisiejsza(qtbot):
+    """C122#5: pole daty startuje puste, a wpisana data wraca jako `date`. Pusta albo zła data to `None`."""
     dialog = ekran._PrzychodDialog()
     qtbot.addWidget(dialog)
-    assert isinstance(dialog.data(), date)
+    assert dialog.data() is None
+    dialog._data.setText("2026-03-02")
+    assert dialog.data() == date(2026, 3, 2)
+    dialog._data.setText("2026-02-30")
+    assert dialog.data() is None

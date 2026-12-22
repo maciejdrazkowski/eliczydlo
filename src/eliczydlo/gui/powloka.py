@@ -1207,11 +1207,18 @@ class NakladkaZajetosci(QWidget):
         zabiera mu fokus. Kontrolki w środku dziecka zostają nietknięte, więc po
         zdjęciu zasłony wracają do stanu, który ustawił ekran.
         Wyłączamy tylko to, co było włączone, żeby nie przywrócić czegoś, co ekran
-        wyłączył przed zasłoną."""
+        wyłączył przed zasłoną.
+
+        Okna potomne (dialogi otwarte z ekranu, `parent=self`) nie są treścią
+        ekranu: zasłona ich nie wyłącza. Dialog po `deleteLater` znika z drzewa,
+        a lista wyłączonych trzymałaby jego martwy widżet, więc `ukryj` potem
+        rzucał `RuntimeError: Internal C++ object already deleted`."""
         if self._wylaczone is not None:
             return
         self._wylaczone = [
-            w for w in rodzic.children() if isinstance(w, QWidget) and w is not self and w.isEnabled()
+            w
+            for w in rodzic.children()
+            if isinstance(w, QWidget) and w is not self and not w.isWindow() and w.isEnabled()
         ]
         for w in self._wylaczone:
             w.setEnabled(False)
@@ -1642,17 +1649,22 @@ class WyborPodmiotu(QWidget):
 
     def ustaw_podmiot(self, entity_id: str) -> None:
         """Wskazuje pozycję z zewnątrz (np. przywrócenie stanu przy
-        starcie). Nieznany `entity_id` jest cichy — okno nie ma padać
-        dlatego, że zapamiętany podmiot zniknął z listy."""
+        starcie albo cofnięcie odmówionego przełączenia). Nie emituje
+        `podmiot_wybrany`: wskazanie z zewnątrz nie jest wyborem
+        użytkownika, a echo wróciłoby do przełącznika jako nowe zlecenie.
+        Nieznany `entity_id` jest cichy — okno nie ma padać dlatego, że
+        zapamiętany podmiot zniknął z listy."""
         indeks = self._lista.findData(entity_id)
-        if indeks >= 0:
-            # Sygnały zablokowane: zmiana pozycji z zewnątrz nie może wrócić jako wybór
-            # użytkownika, bo zapętliłoby przełączanie firmy.
-            self._lista.blockSignals(True)
-            try:
-                self._lista.setCurrentIndex(indeks)
-            finally:
-                self._lista.blockSignals(False)
+        if indeks < 0:
+            return
+        poprzednio = self._lista.blockSignals(True)
+        try:
+            self._lista.setCurrentIndex(indeks)
+        finally:
+            self._lista.blockSignals(poprzednio)
+        # `blockSignals` odcina też `currentIndexChanged`, a przez nie
+        # podpowiedź (tooltip) się odświeża — trzeba ją odświeżyć jawnie.
+        self._lista.odswiez_podpowiedz()
 
 
 class StatusSynchronizacji(EtykietaElidowana):

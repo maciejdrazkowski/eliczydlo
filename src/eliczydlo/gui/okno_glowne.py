@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo import __version__
 from eliczydlo.core.config import FORMY_PRAWNE, Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.logowanie import znajdz_katalog_logow
@@ -407,11 +408,16 @@ _GRUPY: tuple[Grupa, ...] = (
 #: `rozliczenie.Problem.cel_nawigacji` od dawna („Dokumenty", „Wysyłki"),
 #: i nie ma prawa wiedzieć, że strona nazywa się `faktury_zakup`.
 #:
-#: Zupełność pilnuje asercja przy budowie okna — pozycja skrzynki
-#: wskazująca cel, którego nie ma w tym słowniku, ma wywrócić start
-#: programu, a nie dać przycisk „Przejdź do ekranu: …", który po
-#: kliknięciu nie robi nic. To ta sama zapadka, co przy krokach procesu
-#: na Pulpicie i przy menu pod awatarem.
+#: Asercja przy budowie okna pilnuje tylko tego, że klucze istnieją. Że każda
+#: etykieta, którą wpisują usługi, ma tu wpis, pilnuje
+#: `test_etykiety_celow_z_uslug_maja_klucz` (test_gui_smoke). Brakujący wpis daje
+#: przycisk „Przejdź do ekranu: …”, który po kliknięciu nic nie robi.
+#:
+#: Etykiety „Dziennik” i „Księgi” wychodzą tylko z problemów ksiąg handlowych
+#: (`rozliczenie._problemy_ksiag`), więc żyją we wpisach dla tej formy. „Księgi”
+#: to „Otwórz okres” i „Pokaż obroty”; ekran „Obroty i salda” pokazuje brak okresu
+#: i obroty. „Księgi rachunkowe” (przekształcenie, otwarcie okresu) prowadzi na
+#: „Zamknięcia”, gdzie stoi przycisk „Otwórz okres”.
 #:
 #: Dwa wpisy wymagają zdania osobno:
 #:
@@ -433,8 +439,8 @@ _GRUPY: tuple[Grupa, ...] = (
 #: ._pozycje_roczne`), liczy rozliczenie PIT osoby fizycznej, a na
 #: spółce degraduje się jawnie do pasa z powodem nad tabelą Skrzynki.
 #: `Podatki i deklaracje` (terminy skarbowe z terminarza — te SĄ wspólne
-#: dla obu form) przesuwa się na `VAT i JPK`: to jedyny ekran deklaracji,
-#: który spółka dziś ma, a przycisk „Przejdź do ekranu", który po
+#: dla obu form) przesuwa się na `VAT i JPK`, bo to ekran VAT, który spółka ma;
+#: pozycje CIT idą na `Podatek CIT`, a przycisk „Przejdź do ekranu”, który po
 #: naciśnięciu nic nie robi, jest dokładnie tym defektem, przed którym
 #: broni asercja niżej.
 _CELE_SKRZYNKI: dict[str, str] = {
@@ -448,8 +454,11 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Historia": "historia",
     "Osoby i umowy": "kartoteka_placowa",
     "Podatki i deklaracje": "podatki",
+    "Podatki lokalne": "podatki_lokalne",
+    "Rozliczenie miesiąca": "zamkniecie_krok7",
     "VAT i JPK": "vat_jpk",
     "Rozliczenie roczne": "rozliczenie_roczne",
+    "Księgi rachunkowe": "zamkniecia",
     "Środki trwałe": "srodki_trwale",
     "Ustawienia firmy": "centrum_ustawienia_firmy",
     "Wysyłki": "wysylki",
@@ -464,6 +473,10 @@ _CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
+    "Dziennik": "dziennik",
+    "Księgi": "obroty_salda",
+    "Podatek CIT": "cit",
+    "Podatki lokalne": None,
 }
 
 #: Nadpisania `_CELE_SKRZYNKI` dla spółki cywilnej. Prowadzi KPiR, więc `Faktura zaliczkowa`
@@ -731,7 +744,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_faktury_zakupu = EkranFakturyZakupu(cfg, watek, stan)
         self._ekran_faktury_zaliczkowe = EkranFakturyZaliczkowej(cfg, watek, stan)
         self._ekran_faktury_korekty = EkranFakturyKorekty(cfg, watek, stan)
-        self._ekran_kontrahenci = EkranKontrahenci(cfg, watek)
+        self._ekran_kontrahenci = EkranKontrahenci(cfg, watek, stan)
         self._ekran_import_historii = EkranImportHistorii(cfg, watek)
         self._ekran_srodki_trwale = EkranSrodkiTrwale(cfg, watek)
         self._ekran_ile_odlozyc = EkranIleOdlozyc(cfg, watek)
@@ -939,6 +952,7 @@ class OknoGlowne(QMainWindow):
         # kliknięciu: literówka w kluczu daje inaczej przycisk, który po
         # naciśnięciu nie robi nic, i nikt się o tym nie dowie.
         self._cele_skrzynki = cele_skrzynki(self._rodzaj_ksiegi, forma_prawna)
+        self._ekran_skrzynka.ustaw_cele_otwieralne(frozenset(self._cele_skrzynki))
         cele_bez_ekranu = sorted(
             klucz
             for klucz in self._cele_skrzynki.values()
@@ -975,7 +989,7 @@ class OknoGlowne(QMainWindow):
         )
 
         self._nawigacja = NawigacjaBoczna(opis_gorny, opis_dolny)
-        self._nawigacja.currentRowChanged.connect(self._stos_ekranow.setCurrentIndex)
+        self._nawigacja.currentRowChanged.connect(self._przelacz_ekran_nawigacji)
         self._nawigacja.setCurrentRow(0)
 
         # `QHBoxLayout` zamiast `QSplitter`: pasek boczny ma
@@ -1094,6 +1108,16 @@ class OknoGlowne(QMainWindow):
 
     # --- pobieranie danych (wątek roboczy) ---
 
+    def _przelacz_ekran_nawigacji(self, indeks: int) -> None:
+        # Zwolnienie SME i korespondencja czytają dane wprost z bazy. Zapis w innym ekranie (np. faktura SME)
+        # zmienia ich obrót i listy, więc przy wejściu czytają je od nowa, a nie z chwili budowy okna.
+        self._stos_ekranow.setCurrentIndex(indeks)
+        ekran = self._stos_ekranow.widget(indeks)
+        if ekran is self._ekran_sme:
+            self._ekran_sme.odswiez()
+        elif ekran is self._ekran_korespondencja_urzedu:
+            self._ekran_korespondencja_urzedu.odswiez()
+
     def _odswiez_dane(self) -> None:
         rok = self._stan.rok_podatkowy
         self._naglowek.status.pracuje(f"Wczytywanie danych za rok {rok}…")
@@ -1121,14 +1145,23 @@ class OknoGlowne(QMainWindow):
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, rok
             )
         self._ekran_zamkniecia.odswiez()
+        # Rok remanentów bierze się z nagłówka, nie z zegara: ekran dostaje go przy każdym odświeżeniu.
+        if self._ekran_remanenty is not None:
+            self._ekran_remanenty.ustaw_rok(rok)
+            self._ekran_remanenty.odswiez()
         self._ekran_faktury.odswiez()
         self._ekran_faktury_zakupu.odswiez()
         self._ekran_kontrahenci.odswiez()
         self._ekran_srodki_trwale.odswiez()
+        # Po zapisie w innym ekranie (faktura SME, kurs) i po pobraniu kopii z serwera te ekrany czytają dane od nowa.
+        self._ekran_sme.odswiez()
+        self._ekran_korespondencja_urzedu.odswiez()
         if self._ekran_podatki is not None:
             self._ekran_podatki.odswiez()
         if self._ekran_ryczalt is not None:
             self._ekran_ryczalt.odswiez()
+        if self._ekran_pit11_danina is not None:
+            self._ekran_pit11_danina.odswiez()
         # Ekrany ksiąg handlowych — istnieją wyłącznie na spółce, więc na
         # KPiR nie kosztują ani jednego zlecenia. Trzy osobne warunki, a
         # nie pętla po krotce: `odswiez` jest tu metodą trzech NIEZWIĄZANYCH
@@ -1481,6 +1514,16 @@ class OknoGlowne(QMainWindow):
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
             )
         elif id_polecenia == _POL_KOREKTA_VAT:
+            if isinstance(wynik, uslugi_kpir.WynikKorektyVatPoUtracie):
+                # Wpis korekty idzie do miesiąca po utracie zwolnienia, a przy utracie w grudniu
+                # do stycznia następnego roku, więc księga roku bieżącego go nie pokaże. Miesiąc
+                # i kwoty muszą być więc widoczne od razu, jak przy przychodzie ręcznym.
+                QMessageBox.information(
+                    self,
+                    "Korekta kosztu o VAT zapisana",
+                    f"Korekta kosztu o VAT zapisana za {wynik.miesiac}: VAT {formatuj_kwote(wynik.kwota_vat)} zł, "
+                    f"koszty zmniejszone o {formatuj_kwote(wynik.redukcja)} zł, przychód {formatuj_kwote(wynik.przychod)} zł.",
+                )
             self._naglowek.status.gotowe("Korekta kosztu o VAT zapisana w KPiR.")
             self.kontekst_powloki.wyslij(
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
@@ -1611,9 +1654,16 @@ class OknoGlowne(QMainWindow):
             self.zadano_przelaczenie_podmiotu.emit(entity_id)
 
     def przywroc_podmiot(self, entity_id: str) -> None:
-        """Odmowa przełączenia (`OknoError`) zostawia otwartą firmę, której wybór
-        już wpisał się w listę nagłówka i w `KontekstPowloki`. Lista wraca na nią
-        bez sygnałów, a powłoka przechodzi z powrotem, co odświeża okno."""
+        """Cofa nagłówek i kontekst powłoki do firmy, którą okno otworzyło.
+
+        Wołane przez `gui.przelaczanie.PrzelacznikPodmiotu`, gdy przełączenie
+        zostało odmówione. Bez tego kontekst został już podbity na nowy NIP
+        (patrz `_podmiot_wybrany_w_naglowku`), a zlecenia szły na bazę starej
+        firmy z pieczęcią nowej i były odrzucane jako niezgodny podmiot.
+        Powrót powłoki na otwartą firmę odświeża okno.
+
+        Lista w nagłówku przestawiana jest bez emisji `podmiot_wybrany`, bo
+        inaczej cofnięcie uruchomiłoby ponowną próbę przełączenia."""
         self._naglowek.wybor_podmiotu.ustaw_podmiot(entity_id)
         self.kontekst_powloki.przelacz_podmiot(entity_id)
 
