@@ -750,9 +750,9 @@ def test_stara_pozycja_bez_podstawy_ponizej_limitu_przechodzi(tmp_path, conn, ko
     assert osoba.chorobowe_ub == Decimal("122.50")
 
 
-def test_stara_pozycja_bez_podstawy_powyzej_limitu_odmawia_i_wskazuje_liste(tmp_path, conn, kontekst):
-    """Pozycja sprzed migracji 0476 (NULL) na 30 000 zł. Suma dobrowolnych podstaw osoby, 30 000 zł, przekracza limit
-    23 550,00 zł. Nie wiadomo, jak tę pozycję przycięto, więc RCA odmawia i nazywa listę, której dotyczy."""
+def test_stara_jedyna_pozycja_powyzej_limitu_dostaje_limit_gdy_skladka_sie_zgadza(tmp_path, conn, kontekst):
+    """Jedyna pozycja osoby sprzed migracji 0476 (NULL), 30 000 zł. Składkę policzono od limitu:
+    23 550,00 × 2,45 % = 576,975, czyli 576,98 zł, więc podstawą w RCA jest limit 23 550,00 zł."""
     cfg = _cfg(tmp_path)
     umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst)
     _lista_z_pozycjami(
@@ -760,11 +760,29 @@ def test_stara_pozycja_bez_podstawy_powyzej_limitu_odmawia_i_wskazuje_liste(tmp_
     )
     _zeruj_podstawe_chorobowa(conn)
 
+    osoba = _rca_osoby(conn)
+
+    assert osoba.podstawa_chorobowa == Decimal("23550.00")
+    assert osoba.chorobowe_ub == Decimal("576.98")
+
+
+def test_stare_dwie_pozycje_powyzej_limitu_odmawiaja_i_wskazuja_liste(tmp_path, conn, kontekst):
+    """Dwie pozycje osoby sprzed migracji 0476 (NULL): 20 000 zł i 10 000 zł, razem ponad limit 23 550,00 zł.
+    Nie wiadomo, jak je przycięto, więc RCA odmawia i nazywa listy, których to dotyczy."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst)
+    for numer, kwota in (("8/2026-A", "20000"), ("8/2026-B", "10000")):
+        _lista_z_pozycjami(
+            cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer=numer, pozycje=[(umowa_id, kwota)]
+        )
+    _zeruj_podstawe_chorobowa(conn)
+
     with pytest.raises(NieprawidloweDaneError) as blad:
         _rca_osoby(conn)
 
     assert blad.value.kod == "zus.dra_rca_podstawa_chorobowa"
     assert "lista nr 8/2026-A" in str(blad.value)
+    assert "lista nr 8/2026-B" in str(blad.value)
 
 
 def test_pracownik_ponad_limit_ma_rca_bez_zmian(tmp_path, conn, kontekst):

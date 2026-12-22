@@ -54,6 +54,14 @@ def limit_chorobowej_250(pierwszy: date) -> Decimal:
     return (prognoza * Decimal("2.5")).quantize(GROSZ, rounding=ROUND_HALF_UP)
 
 
+def podstawa_chorobowa_po_limicie(podstawa: Decimal, skladka: Decimal, pierwszy: date) -> Decimal | None:
+    """Podstawa jedynej pozycji osoby w miesiącu, której składkę zapisano bez podstawy: niższa z podstawy i limitu
+    250 %. Zapisana składka musi się z niej zgadzać do grosza; inaczej None, bo policzono ją od innej kwoty."""
+    przycieta = min(podstawa, limit_chorobowej_250(pierwszy))
+    stawka = rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_CHOROBOWA, pierwszy)
+    return przycieta if _grosz(przycieta * stawka) == skladka else None
+
+
 def zaliczka_ryczaltu_nierezydenta(przychod: Decimal, stawki: Stawki) -> Decimal:
     """Zaliczka 20 % z art. 29 ust. 1 pkt 1 PIT od przychodu bez KUP, do pełnych złotych (art. 63 § 1 OP).
     Jedna funkcja dla listy płac i zestawienia IFT: zestawienie czyta zapisaną zaliczkę, a nie liczy drugi raz."""

@@ -1120,7 +1120,9 @@ def _podstawa_chorobowa(
 
     Zapisana przy liczeniu wygrywa. Pozycja sprzed migracji 0476 (NULL) dostaje pełną podstawę społeczną, gdy suma
     dobrowolnych podstaw osoby w miesiącu nie przekracza limitu: wtedy każda jej pozycja mieściła się w nim w całości.
-    Gdy przekracza, nie wiadomo, jak ją przycięto, więc wynik to None i RCA odmawia. Obowiązkowa składka nie ma limitu.
+    Gdy przekracza, a to jedyna taka pozycja osoby, podstawą jest limit, o ile zgadza się z nim zapisana składka.
+    Przy kilku pozycjach nie wiadomo, jak je przycięto, więc wynik to None i RCA odmawia. Obowiązkowa składka nie ma
+    limitu.
     """
     if pozycja.podstawa_chorobowa is not None:
         return pozycja.podstawa_chorobowa
@@ -1128,7 +1130,11 @@ def _podstawa_chorobowa(
         return pozycja.podstawa_spoeczna
     pierwszy = place_kartoteka.granice_miesiaca(lista.miesiac_naleznosci)[0]
     if suma_dobrowolnych > place_obliczenia.limit_chorobowej_250(pierwszy):
-        return None
+        if suma_dobrowolnych != pozycja.podstawa_spoeczna:
+            return None
+        return place_obliczenia.podstawa_chorobowa_po_limicie(
+            pozycja.podstawa_spoeczna, pozycja.chorobowe_ubezpieczonego, pierwszy
+        )
     return pozycja.podstawa_spoeczna
 
 
