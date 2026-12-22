@@ -2066,22 +2066,47 @@ def test_anulowanie_powrotu_i_wysylki_na_stronie_zostaje_w_bazie(
 
 
 @JDG
-def test_faktura_zagraniczna_po_odmowie_bez_kursu_przyjmuje_poprawke_tym_samym_tokenem(
+def test_faktura_zagraniczna_po_odmowie_bez_kursu_blokuje_poprawke_tym_samym_tokenem(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
-    """C243#1: odmowa usługi (EUR bez kursu NBP) wycofuje zapis, więc token zostaje wolny i poprawiony formularz
-    tym samym tokenem się zapisuje. Ręcznie: 180,00 EUR × 4,3100 = 775,80 zł koszt, VAT 23 % = 178,43 zł."""
+    """Odmowa usługi (EUR bez kursu NBP) nie zwalnia tokenu, bo eksport po zapisie idzie już po zatwierdzeniu: poprawka
+    tym samym tokenem trafia w zablokowaną próbę (409) i nic nie zapisuje. Nowy token zapisuje fakturę.
+    Ręcznie: 180,00 EUR × 4,3100 = 775,80 zł koszt, VAT 23 % = 178,43 zł."""
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
     oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
 
     odmowa = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, kurs_nbp="", tabela_nbp=""))
-    poprawka = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
+    zablokowana = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
+    nowy = klient.post(
+        "/faktury-zakup/zagraniczna",
+        data=_dane_zagraniczne(csrf_sesji, token_operacji="token-zagraniczna-po-odswiezeniu"),
+    )
+
+    assert odmowa.status_code == 400, odmowa.text
+    assert zablokowana.status_code == 409, zablokowana.text
+    assert "Odśwież stronę" in zablokowana.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 0
+    assert nowy.status_code == 200, nowy.text
+    assert "Koszt w KPiR: 775.80 zł." in nowy.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 1
+    assert wiersz(ustawienia, "SELECT k_29, k_30 FROM rejestr_vat_import_uslug") == ("775.80", "178.43")
+
+
+@pokrywa_mutacje("zapisz_przemieszczenie")
+@JDG
+def test_przemieszczenie_po_odmowie_wartosci_przyjmuje_poprawke_tym_samym_tokenem(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Pusta wartość WDT to odmowa usługi przed zapisem, która zwalnia token: poprawiony formularz tym samym tokenem
+    zapisuje przemieszczenie, a nie wraca odmowa."""
+    oznacz_profil_vat(baza_ksiegowa)
+    odmowa = klient.post("/faktury-zakup/przemieszczenie", data=_dane_przemieszczenia(csrf_sesji, wartosc=""))
+    poprawka = klient.post("/faktury-zakup/przemieszczenie", data=_dane_przemieszczenia(csrf_sesji))
 
     assert odmowa.status_code == 400, odmowa.text
     assert poprawka.status_code == 200, poprawka.text
-    assert "Koszt w KPiR: 775.80 zł." in poprawka.text
-    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 1
-    assert wiersz(ustawienia, "SELECT k_29, k_30 FROM rejestr_vat_import_uslug") == ("775.80", "178.43")
+    assert "WEW/2027/0001" in poprawka.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie") == 1
 
 
 @JDG
