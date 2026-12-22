@@ -175,6 +175,7 @@ def test_rozstrzygniecie_z_rachunku_walutowego_zleca_kurs_workerowi(
 ):
     """Strona nie ma sieci: zapłata z rachunku w euro idzie do kolejki (`bank_rozstrzygnij`), a `nbp.pobierz` nie jest
     wołany w procesie strony. Worker z atrapą NBP zapisuje przypisanie raz."""
+    _remanent_2026(baza_ksiegowa)
     _rachunek_wlasny(baza_ksiegowa, "PL1", "EUR")
     faktura_id = _faktura_sprzedazy_zagraniczna(baza_ksiegowa)
     pozycja_id = _dodaj_pozycje(
@@ -273,6 +274,16 @@ def test_rozstrzygniecie_z_nieistniejaca_faktura_odmawia_bez_zlecenia_i_bez_500(
 
 
 _ADRES_BANKU = f"https://testserver/bank?okres={OKRES}"
+
+
+def _remanent_2026(baza_ksiegowa) -> None:
+    """Remanent początkowy 2026: bez niego KPiR nie przyjmuje wpisu różnicy kursowej."""
+    from eliczydlo.kpir import model as kpir_model
+
+    if not kpir_model.czy_remanent_istnieje(baza_ksiegowa, 2026):
+        kpir_model.zapisz_remanent_poczatkowy(
+            baza_ksiegowa, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+        )
 
 
 def _rachunek_pl0(baza_ksiegowa) -> None:
@@ -432,7 +443,6 @@ def test_domkniecie_rozrachunkow_zapisuje_dekret_wplaty(klient, csrf_sesji, usta
     assert baza_ksiegowa.execute("SELECT count(*) FROM rozliczenie_rozrachunku").fetchone()[0] == przed + 1
 
 
-@pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_domkniecie_z_pominieta_pozycja_zostaje_na_ekranie_z_powodem(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
@@ -456,7 +466,6 @@ def test_domkniecie_z_pominieta_pozycja_zostaje_na_ekranie_z_powodem(
     assert f'href="/bank?okres={OKRES}"' in odp.text
 
 
-@pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_domkniecie_bez_pominietych_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
     monkeypatch.setattr(
@@ -1072,7 +1081,7 @@ def test_odmowa_dopasowania_zwalnia_token_do_ponowienia(klient, csrf_sesji, usta
         wywolania.append(1)
         if len(wywolania) == 1:
             raise BankError("Dopasowanie odmówione w teście.", kod="bank.test_dopasuj")
-        return SimpleNamespace(dopasowane_automatycznie=[], do_przejrzenia=[], eksport=[])
+        return SimpleNamespace(dopasowane_automatycznie=[], do_przejrzenia=[], ostrzezenia=[], eksport=[])
 
     monkeypatch.setattr(polecenia, "dopasuj_wyciag_i_eksportuj", raz_odmowa)
     dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "dp"}
@@ -1395,7 +1404,8 @@ def test_rozstrzygniecie_zagranicznej_zaplaty_bierze_kurs_z_nbp(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
 ):
     """C038#8: program nie przyjmuje kursu spoza tabeli NBP. Kurs 4,3500 różny od tabeli (stub NBP: 4,2500) odmawia
-    bez przypisania; pole `kurs` puste bierze kurs NBP z dnia przed zapłatą i zapisuje wpis różnicy w KPiR."""
+    bez przypisania; pole `kurs` puste bierze kurs NBP z dnia przed zapłatą i zapisuje wpis różnicy w KPiR.
+    Kurs zna tylko worker, więc odmowa jest wynikiem zadania z kolejki. Ręcznie: 180 × (4,3100 - 4,2500) = 10,80 zł."""
     from types import SimpleNamespace
 
     from eliczydlo.bank import model as bank_model
@@ -1436,14 +1446,21 @@ def test_rozstrzygniecie_zagranicznej_zaplaty_bierze_kurs_z_nbp(
 
     spoza_tabeli = klient.post("/bank/rozstrzygnij", data={**dane, "kurs": "4,3500", "token_operacji": TOKEN + "k1"})
 
-    assert "Program nie przyjmuje kursu spoza tabeli NBP" in spoza_tabeli.text
+    assert spoza_tabeli.status_code == 200
+    odmowa = worker_petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert odmowa is not None and odmowa.stan == "blad", odmowa
+    assert "Program nie przyjmuje kursu spoza tabeli NBP" in klient.get(f"/zadania/{TOKEN}k1").text
     assert baza_ksiegowa.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
 
-    # Ten sam token co odmowa: przeglądarka wysyła poprawione pole z formularza, który nie dostaje nowego tokenu.
-    # Pole puste: program bierze kurs NBP z dnia przed zapłatą.
-    z_kursem = klient.post("/bank/rozstrzygnij", data={**dane, "kurs": "", "token_operacji": TOKEN + "k1"})
+    # Token zużyło zadanie z innymi danymi, więc poprawka w tym samym formularzu odmawia do odświeżenia strony.
+    stary_token = klient.post("/bank/rozstrzygnij", data={**dane, "kurs": "", "token_operacji": TOKEN + "k1"})
+    assert stary_token.status_code == 409
 
-    assert z_kursem.status_code == 200 and "dopasowana" in z_kursem.text
+    # Odświeżona strona ma nowy token. Pole puste: program bierze kurs NBP z dnia przed zapłatą.
+    z_kursem = klient.post("/bank/rozstrzygnij", data={**dane, "kurs": "", "token_operacji": TOKEN + "k2"})
+    assert z_kursem.status_code == 200
+    zapis = worker_petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zapis is not None and zapis.stan == "zakonczone", zapis
     assert baza_ksiegowa.execute("SELECT kurs_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == "4.2500"
     assert baza_ksiegowa.execute("SELECT kol10_pozostale_przychody FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == "10.80"
 
@@ -2233,6 +2250,7 @@ def test_strona_uzupelnia_roznice_kursowa_dla_pary_bez_wpisu_raz(
             kurs=Decimal("4.2500"), tabela="173/A/NBP/2026", data_publikacji=dzien, blad=None
         ),
     )
+    _remanent_2026(baza_ksiegowa)
     faktura_id = _faktura_sprzedazy_zagraniczna(baza_ksiegowa)
     # Rachunek w euro: kurs NBP przy zapłacie w walucie faktury (art. 24c), bez tego kartoteka nie zna waluty wyciągu.
     _rachunek_wlasny(baza_ksiegowa, "PL0", "EUR")

@@ -136,7 +136,7 @@ def test_usluga_zapisuje_plik_przechodzacy_xsd_i_zwraca_podatek(jdg):
 def test_zmiana_adresu_nie_kasuje_malzonka_i_zapisuje_stan_przed_i_po(jdg):
     # Małżonek 2026: PESEL 80010100109 (suma kontrolna zgodna), przychód 12000,00 zł, koszty 500,00 zł, zaliczka
     # 1500 zł, składki 1645,20 zł. Formularz otwiera się z zapisanych pól, więc poprawka numeru domu wysyła te same
-    # wartości i małżonek zostaje. Dziennik ma stan przed zmianą (nr domu 1) i po niej (nr domu 2).
+    # wartości i małżonek zostaje. Adres jest w tabeli zeznania, a dziennik mówi tylko, że się zmienił.
     cfg, conn = jdg
     pesel_malzonka = "80010100109"
     adres = dict(
@@ -154,7 +154,9 @@ def test_zmiana_adresu_nie_kasuje_malzonka_i_zapisuje_stan_przed_i_po(jdg):
     assert {k: pola[k] for k in malzonek} == malzonek
     uslugi_podatki.zapisz_dane_pit36_z_napisow(cfg, conn, 2026, kontekst=kontekst_testowy("zeznanie PIT-36 w teście"), nr_domu="2", **adres, **pola_malzonka(pola))
 
-    assert uslugi_podatki.pola_danych_pit36(cfg, conn, 2026)["malzonek_nip"] == pesel_malzonka
+    zapisane = uslugi_podatki.pola_danych_pit36(cfg, conn, 2026)
+    assert {k: zapisane[k] for k in malzonek} == malzonek
+    assert {k: zapisane[k] for k in (*adres, "nr_domu")} == {**adres, "nr_domu": "2"}
     wpisy = conn.execute(
         "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id",
         ("dane_pit36_zapisane",),
@@ -162,7 +164,8 @@ def test_zmiana_adresu_nie_kasuje_malzonka_i_zapisuje_stan_przed_i_po(jdg):
     assert len(wpisy) == 2
     assert wpisy[0][0] is None
     przed, po = json.loads(wpisy[1][0]), json.loads(wpisy[1][1])
-    assert (przed["nr_domu"], po["nr_domu"]) == ("1", "2")
+    assert po["adres_zmieniony"] == "tak"
+    assert not {*adres, "nr_domu"} & (przed.keys() | po.keys())
     # Dane osób nie idą do dziennika (zasada z `_DANE_OSOB_W_PIT36`): ani PESEL-u, ani imienia, nazwiska, daty urodzenia.
     for dane in (przed, po):
         assert dane["malzonek"] == "jest"

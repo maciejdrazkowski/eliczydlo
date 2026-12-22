@@ -338,6 +338,7 @@ def test_korekta_fv_dziedziczy_znaczniki_jst_gv_i_podmiot3():
         typ_korekty=2,
         data_wystawienia=date(2026, 10, 19),
         termin_platnosci=date(2026, 10, 23),
+        okres_obowiazku="2026-10",
     )
     dane = zbuduj("FK/2026/1")
     assert (dane.jst, dane.gv) == (True, True)
@@ -429,6 +430,7 @@ def test_korekta_eksportu_0_ex_do_nabywcy_z_ue_niesie_potwierdzenie_wywozu():
         typ_korekty=2,
         data_wystawienia=date(2027, 3, 19),
         termin_platnosci=None,
+        okres_obowiazku="2027-03",
     )
 
     korekta = zbuduj("FK/2027/2")
@@ -469,6 +471,7 @@ def test_korekta_faktury_z_zalacznikiem_15_rozstrzyga_mpp_po_korekcie():
             typ_korekty=2,
             data_wystawienia=date(2027, 3, 19),
             termin_platnosci=date(2027, 3, 23),
+            okres_obowiazku="2027-03",
         )
         return zbuduj("FK/2027/3")
 
@@ -516,6 +519,7 @@ def _przygotuj_korekte_fv(korygowana: DaneFaktury, nowe_netto: dict[int, Decimal
         typ_korekty=2,
         data_wystawienia=date(2027, 3, 19),
         termin_platnosci=date(2027, 3, 23),
+        okres_obowiazku="2027-03",
     )
     return zbuduj(numer)
 
@@ -968,8 +972,8 @@ def test_odmowa_bez_tresci_ksef_zostawia_probe_otwarta(cfg, conn, kod_faktury):
         ).fetchone()[0] == 1
 
         przed = _liczba_faktur(conn)
-        # Odmowa przychodzi od otwartej próby (`sprawdz_przed_numerem` → `odmow_gdy_otwarta`),
-        # zanim zastępcza sprawdzi status odrzuconej. Obie drogi kończą się odmową przed numerem.
+        # Odmowa przychodzi od otwartej próby (`odmow_gdy_otwarta`), a nie od innej operacji na szkicu: ta
+        # radziłaby ponowić wysyłkę, której przy otwartej próbie i tak nie wolno.
         with pytest.raises(KsefError) as blad:
             faktury_wystaw.wystaw(
                 cfg, conn, lambda numer: _fv(numer, nabywca=_POWIAZANY, netto="600.00",
@@ -978,7 +982,23 @@ def test_odmowa_bez_tresci_ksef_zostawia_probe_otwarta(cfg, conn, kod_faktury):
                 zastepuje_fakture_id=faktura_id, http=client,
             )
         assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"
+
+        # Próba zamknięta jako „nie doszła”: szkic nadal wznawia się tylko tą samą operacją.
+        conn.execute(
+            "UPDATE proba_wysylki_ksef SET zakonczono_ts = rozpoczeto_ts, wynik = 'blad' WHERE faktura_id = ?",
+            (faktura_id,),
+        )
+        conn.commit()
+        with pytest.raises(FakturyError) as inna:
+            faktury_wystaw.wystaw(
+                cfg, conn, lambda numer: _fv(numer, nabywca=_POWIAZANY, netto="600.00",
+                                            dzien=date(2026, 10, 10), termin=date(2026, 10, 17)),
+                rok=2026, nabywca_nip=_POWIAZANY.nip, tryb="online", srodowisko="test",
+                zastepuje_fakture_id=faktura_id, http=client,
+            )
+        assert inna.value.kod == "faktury.szkic_po_probie_inna_operacja"
     assert _liczba_faktur(conn) == przed
+
 
 def test_440_z_originalKsefNumber_proponuje_rozstrzygniecie_tym_numerem(cfg, conn):
     """KSeF uznał wysyłkę za duplikat (440) i podał numer faktury, która już jest w KSeF. Program nie

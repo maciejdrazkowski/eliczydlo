@@ -86,9 +86,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  zbior:
+    # Zebranie pełnej listy testów trwa około 5 minut. Robi się je raz tutaj, a części biorą gotową listę, zamiast
+    # zbierać ją każda osobno. Środowisko jest to samo co w jobie `testy`, bo od niego zależy zbiór testów. Zupełność
+    # nie zależy od tej listy: `testy-podsumowanie` zbiera testy niezależnie i porównuje z sumą części.
+    name: lista testów bez okna (Python 3.14)
+    runs-on: ubuntu-24.04
+    if: ${{ !startsWith(github.ref_name, 'mut-') }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: src
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Python 3.14 (wersja produkcyjna)
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            src/requirements.lock
+            src/requirements-web.lock
+
+      - name: Zależności z zamków
+        run: |
+          python -m pip install -r requirements-web.lock
+          python -m pip install --no-deps -e .
+          # Serwer MCP: ta sama przypięta wersja co w jobie `testy`.
+          python -m pip install "mcp==1.30.0"
+
+      - name: Zebranie testów
+        run: python scripts/podziel_testy.py --zbierz ../zbior/zbior-testow.txt
+
+      - name: Lista dla części
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zbior-testow
+          path: zbior/zbior-testow.txt
+          if-no-files-found: error
+
   testy:
     name: pytest bez okna, część ${{ matrix.czesc }} (Python 3.14)
     runs-on: ubuntu-24.04
+    needs: [zbior]
     if: ${{ !startsWith(github.ref_name, 'mut-') }}
     # Cały zestaw bez okna przestał mieścić się w limicie 45 minut (bieg `main`
     # 48249381529 anulowany po 45 min 15 s), więc biegnie w kilku równoległych
@@ -137,9 +185,15 @@ jobs:
           # testy przechodzą: zakres z pyproject pozwoliłby CI na nowsze 1.x bez zmiany kodu.
           python -m pip install "mcp==1.30.0"
 
+      - name: Pełna lista testów z joba `zbior`
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: zbior-testow
+          path: zbior
+
       - name: Podział i testy części ${{ matrix.czesc }}
         # Podział liczy w czasie biegu skrypt `scripts/podziel_testy.py`
-        # z pełnej listy zebranych testów (z `addopts` z `pyproject.toml`,
+        # z pełnej listy testów zebranej w jobie `zbior` (z `addopts` z `pyproject.toml`,
         # więc znaczniki `ksef_test`/`rclone_test`/`siec_test` wypadają jak
         # w zwykłym biegu; dlatego nie ma tu `-m`). Ten sam zbiór plików
         # testów daje zawsze ten sam podział, a nowy plik testów wpada do
@@ -152,7 +206,7 @@ jobs:
         # Lista testów części idzie do artefaktu jako dowód zupełności dla
         # joba `testy-podsumowanie`.
         run: |
-          ODRZUC=$(python scripts/podziel_testy.py --z "$CZESCI" --czesc ${{ matrix.czesc }} --odrzuc --lista "../artefakty/czesc-${{ matrix.czesc }}-testy.txt")
+          ODRZUC=$(python scripts/podziel_testy.py --z "$CZESCI" --czesc ${{ matrix.czesc }} --odrzuc --zebrane ../zbior/zbior-testow.txt --lista "../artefakty/czesc-${{ matrix.czesc }}-testy.txt")
           python -m pytest -q -p no:cacheprovider -rs --durations=15 $ODRZUC
 
       - name: Lista testów części (dowód zupełności)

@@ -6,6 +6,7 @@ nie: wypłata zmniejsza środki własne w EUR, a różnicy od nich program nie l
 """
 
 from decimal import Decimal
+from pathlib import Path
 
 from eliczydlo.bank import dopasowanie as dop
 from tests.test_bank_dopasowanie import _dodaj_pozycje, _rachunek_wlasny, conn  # noqa: F401  (fixture)
@@ -22,6 +23,12 @@ def test_automat_wyplata_walutowa_dostaje_ostrzezenie_w_raporcie(conn):
         "UPDATE faktura_zakupu SET waluta = 'EUR', numer_faktury = 'FAKT/9/2026' WHERE id = ?", (faktura_id,)
     )
     conn.commit()
+    # P_18A = 2 w dokumencie: bez tej odpowiedzi i bez kursu automat nie wie, czy zapłata wymaga MPP, i oddaje parę
+    # człowiekowi.
+    xml = Path(conn.execute("SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0])
+    tresc = xml.read_text(encoding="utf-8")
+    assert "</Adnotacje>" in tresc
+    xml.write_text(tresc.replace("</Adnotacje>", "<P_18A>2</P_18A></Adnotacje>"), encoding="utf-8")
     pozycja_id = _dodaj_pozycje(
         conn, rachunek_wlasny=IBAN_EUR, kwota=Decimal("-1230.00"), opis="Platnosc za FAKT/9/2026"
     )

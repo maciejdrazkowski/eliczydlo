@@ -32,6 +32,7 @@ from eliczydlo.kpir.srodki_trwale import (
     PRZYCZYNY_ZBYCIA,
     OPISY_RODZAJOW_WNIP,
     RODZAJE_SKLADNIKA,
+    KATEGORIE_SAMOCHODU,
     RODZAJE_STAWKI,
     SPOSOBY_NABYCIA,
     opis_zapisu_zbycia,
@@ -129,6 +130,8 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         }
         for s in srodki
     ]
+    # Ewidencja środków trwałych to KPiR, czyli tor PIT (JDG), więc limity PIT.
+    kategorie_samochodu = limity_samochodu_wybor(kon.teraz.date(), False, dopisek_przed_2026=True)
     widok: dict[str, Any] = {
         "wynik": wynik,
         "kolumny": _KOLUMNY,
@@ -171,11 +174,13 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "rodzaje_wnip": [("", "nie dotyczy"), *OPISY_RODZAJOW_WNIP.items()],
         "sposoby": [{"kod": k, "opis": o} for k, o in SPOSOBY_NABYCIA.items()],
         "przypadki_stawki": [{"kod": p.kod, "opis": p.opis} for p in polecenia.przypadki_podwyzszenia_stawki()],
-        # Ewidencja środków trwałych to KPiR, czyli tor PIT (JDG), więc limity PIT.
         "limity_samochodu": [
-            *limity_samochodu_wybor(kon.teraz.date(), False, dopisek_przed_2026=True),
+            *kategorie_samochodu,
             ("nie_osobowy", "KŚT 745: samochód elektryczny inny niż osobowy"),
         ],
+        "limity_kategorii_samochodu": kategorie_samochodu,
+        # Kategorii dopisywanej przy uzupełnieniu nie podaje spółka, więc na jej torze pola nie ma (usługa odmawia).
+        "pokaz_kategorie_samochodu": not prowadzi_ksiegi_handlowe(kon.cfg),
     }
     cel = next((s for s in srodki if s.id == wybrany), None)
     if wybrany is not None and cel is None:
@@ -669,6 +674,7 @@ def uzupelnij_dane_jpk_st(
     data_nabycia: str = Form(""),
     dokument_przyjecia: str = Form(""),
     wydatki_nabycia: str = Form(""),
+    kategoria_samochodu: str = Form(""),
     potwierdzam_placowke: str = Form(""),
 ) -> Response:
     srodek = _id(id)
@@ -680,11 +686,22 @@ def uzupelnij_dane_jpk_st(
         raise HTTPException(status_code=400, detail="Wybierz rodzaj składnika z listy.")
     if sposob_nabycia is not None and sposob_nabycia not in SPOSOBY_NABYCIA:
         raise HTTPException(status_code=400, detail="Wybierz sposób nabycia z listy.")
+    kategoria = kategoria_samochodu.strip() or None
+    if kategoria is not None and kategoria not in KATEGORIE_SAMOCHODU:
+        raise HTTPException(status_code=400, detail="Wybierz kategorię samochodu z listy.")
     data = _data(data_nabycia, "Data nabycia") if data_nabycia.strip() else None
     dokument = dokument_przyjecia.strip() or None
     wydatki = _kwota(wydatki_nabycia, "Wydatki na nabycie") if wydatki_nabycia.strip() else None
     placowka = bool(potwierdzam_placowke)
-    if rodzaj_skladnika is None and sposob_nabycia is None and data is None and dokument is None and wydatki is None and not placowka:
+    if (
+        rodzaj_skladnika is None
+        and sposob_nabycia is None
+        and data is None
+        and dokument is None
+        and wydatki is None
+        and kategoria is None
+        and not placowka
+    ):
         raise HTTPException(status_code=400, detail="Wypełnij choć jedno pole do uzupełnienia.")
     with otworz(request, EKRAN) as kon:
 
@@ -700,6 +717,7 @@ def uzupelnij_dane_jpk_st(
                 sposob_nabycia=sposob_nabycia,
                 dokument_przyjecia=dokument,
                 wydatki_nabycia=wydatki,
+                kategoria_samochodu=kategoria,
                 potwierdzam_placowke=placowka,
             )
             return {"tekst": f"Metadane JPK_ST uzupełnione. Eksporty: {', '.join(p.name for p in pliki)}."}

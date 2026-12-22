@@ -286,6 +286,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "wskazowka_strat",
         "wiersze_roznic_do_poprawy",
         "przypadki_podwyzszenia_stawki",
+        "fraza_zamkniecia_szkicu",
     }
 )
 

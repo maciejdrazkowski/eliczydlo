@@ -29,6 +29,7 @@ from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
@@ -106,6 +107,9 @@ def watek_ponow(qtbot, tmp_path, pomost_zadan):
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
     wstaw_rachunek_wlasny_domyslny(conn_setup)
+    # JDG prowadzi KPiR. Ponowienie sprawdza remanent początkowy roku przed wysyłką, więc scena go zakłada.
+    # Bez niego odmowa wraca wyjątkiem z wątku i test czeka na wynik, którego nie będzie.
+    kpir_model.zapisz_remanent_poczatkowy(conn_setup, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
     conn_setup.close()
 
     watek = WatekBazy(cfg, sciezka_bazy)
@@ -225,7 +229,8 @@ def test_przycisk_ponowienia_jest_tylko_dla_szkicu_z_zamknieta_proba(qtbot, wate
 
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
         id=faktura_id + 99, numer="FV/2026/9", status="offline", ponowienie_mozliwe=False,
-        srodowisko_proby=None, sciezka_pdf=None, braki_ksiegowania="", potrzebuje_kursu=False))
+        zamkniecie_mozliwe=False, srodowisko_proby=None, sciezka_pdf=None, braki_ksiegowania="",
+        potrzebuje_kursu=False))
     ekran._selekcja_zmieniona()
     assert not ekran._przycisk_ponow.isEnabled()
 

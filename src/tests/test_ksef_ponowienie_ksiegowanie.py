@@ -24,12 +24,13 @@ from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.kontrahenci import bialalista
 from eliczydlo.klienci import polecenia
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_uslugi_ksiegi_dokumenty import _TERMIN, spolka
 
 _NR_KSEF = "1122003017-260825-ABCDEF123456-01"
@@ -76,9 +77,9 @@ def cfg(tmp_path: Path) -> Konfiguracja:
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
             "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
-            "sciezki": {"biezace": "biezace"},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
             "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
             "ksef": {
                 "srodowisko_domyslne": "test",
@@ -93,6 +94,11 @@ def cfg(tmp_path: Path) -> Konfiguracja:
 def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "baza.db")
     db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    # Bez remanentu początkowego KPiR nie przyjmuje przychodu, a ponowienie sprawdza to przed wysyłką.
+    kpir_model.zapisz_remanent_poczatkowy(
+        polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
     wstaw_rachunek_wlasny_domyslny(polaczenie)
     yield polaczenie
     polaczenie.close()

@@ -14,7 +14,7 @@ from datetime import date
 from collections.abc import Mapping
 from decimal import ROUND_HALF_UP, Decimal
 
-from eliczydlo.bledy import KpirError, PodatkiError
+from eliczydlo.bledy import KpirError, NieprawidloweDaneError, PodatkiError
 
 from eliczydlo.core import db, dziennik, zegar
 from eliczydlo.core.transakcja import transakcja
@@ -81,6 +81,25 @@ def klucz_limitu_kategorii(kategoria: str, data_przyjecia: date) -> str:
     if kategoria == "c" and data_przyjecia < rejestr_regul.NOWE_LIMITY_SAMOCHODU_OD:
         return rejestr_regul.SAMOCHOD_LIMIT_KAT_C_PRZED_2026
     return KATEGORIE_SAMOCHODU[kategoria]
+
+
+def _sprawdz_kategorie_samochodu(kst: str, kategoria: str | None) -> None:
+    """Kategoria lit. a–c musi być znana i dotyczyć samochodu osobowego: KŚT 741 zawsze, KŚT 745 tylko z kategorią
+    (art. 23 ust. 1 pkt 4 ustawy o PIT). Przyjęcie i uzupełnienie kategorii idą tą samą regułą, więc zmiana
+    jednej z nich nie rozjedzie się z drugą."""
+    if kategoria is None:
+        return
+    if kategoria not in KATEGORIE_SAMOCHODU:
+        raise NieprawidloweDaneError(
+            f"Nieznana kategoria samochodu {kategoria!r}. Dozwolone: {', '.join(KATEGORIE_SAMOCHODU)}.",
+            kod="kpir.kategoria_nieznana",
+        )
+    if not kst_slownik.jest_samochod_osobowy(kst, kategoria):
+        raise NieprawidloweDaneError(
+            "Kategoria z art. 23 ust. 1 pkt 4 dotyczy wyłącznie samochodu osobowego (KŚT 741 albo elektryczny 745).",
+            kod="kpir.kategoria_nie_samochod_osobowy",
+        )
+
 
 #: Grupy KŚT, dla których działają metody przyspieszone (art. 22k ust. 1 i 7): grupy 3–6 i 8
 #: oraz środki transportu (grupa 7), z wyłączeniem samochodów osobowych.
@@ -462,11 +481,6 @@ def przyjmij_srodek_trwaly(
             )
     elif rodzaj_wnip is not None:
         raise ValueError("Rodzaj WNiP dotyczy wyłącznie wartości niematerialnej i prawnej.")
-    if kategoria_samochodu not in (None, SAMOCHOD_NIEOSOBOWY) and kategoria_samochodu not in KATEGORIE_SAMOCHODU:
-        raise ValueError(
-            f"Nieznana kategoria samochodu {kategoria_samochodu!r}. Dozwolone: "
-            f"{', '.join(KATEGORIE_SAMOCHODU)}."
-        )
     elektryczny = kst_slownik.symbol_wykazu(kst).startswith(kst_slownik.SYMBOL_SAMOCHOD_ELEKTRYCZNY)
     if elektryczny and kategoria_samochodu is None:
         raise KpirError(
@@ -479,11 +493,8 @@ def przyjmij_srodek_trwaly(
         if not elektryczny:
             raise ValueError(f"„{SAMOCHOD_NIEOSOBOWY}” podaje się tylko dla KŚT 745.")
         kategoria_samochodu = None
+    _sprawdz_kategorie_samochodu(kst, kategoria_samochodu)
     samochod = kst_slownik.jest_samochod_osobowy(kst, kategoria_samochodu)
-    if kategoria_samochodu is not None and not samochod:
-        raise ValueError(
-            "Kategoria z art. 23 ust. 1 pkt 4 dotyczy wyłącznie samochodu osobowego (KŚT 741 albo elektryczny 745)."
-        )
     if metoda == "jednorazowa":
         if stawka_amortyzacji_roczna not in (None, Decimal("1")):
             raise ValueError("Przy jednorazowym odpisie stawka wynosi 100 %, bez podawania stawki.")
@@ -874,16 +885,28 @@ def _sprawdz_limit_jednorazowy(
         )
 
 
-def wymagaj_kategorii_samochodu(nazwa: str, wartosc: Decimal, data_przyjecia: date, na_dzien: date) -> None:
+def wymagaj_kategorii_samochodu(
+    nazwa: str, wartosc: Decimal, data_przyjecia: date, na_dzien: date, *, srodek_trwaly_id: int | None
+) -> None:
     """Samochód osobowy droższy niż najniższy limit musi mieć kategorię, bo od niej zależy koszt.
 
     Najniższy limit zależy od daty wprowadzenia: przed 1.01.2026 lit. c ma 150 000 zł, więc
-    najniższy to 150 000 zł, a nie 100 000 zł."""
+    najniższy to 150 000 zł, a nie 100 000 zł.
+
+    Odmowa podaje polecenie, którym kategorię dopisuje się do środka: przy przyjęciu (`srodek_trwaly_id`
+    jest `None`) flagę przyjęcia, a przy odpisie `srodki-trwale uzupelnij` dla tego środka i roku odpisu."""
     najnizszy = rejestr_regul.wartosc(klucz_limitu_kategorii("c", data_przyjecia), na_dzien)
     if wartosc > najnizszy:
+        if srodek_trwaly_id is None:
+            podaj = "Podaj kategorię samochodu przy przyjęciu: `srodki-trwale przyjmij --kategoria-samochodu <a|b|c>`."
+        else:
+            podaj = (
+                "Podaj kategorię samochodu: `srodki-trwale uzupelnij --id "
+                f"{srodek_trwaly_id} --kategoria-samochodu <a|b|c> --rok-eksportu {na_dzien.year}`."
+            )
         raise KpirError(
             f"Samochód {nazwa!r} kosztuje {wartosc} zł, ponad {najnizszy} zł. "
-            "Odpis wymaga kategorii z art. 23 ust. 1 pkt 4 lit. a–c. Podaj kategorię samochodu.",
+            f"Odpis wymaga kategorii z art. 23 ust. 1 pkt 4 lit. a–c. {podaj}",
             kod="kpir.samochod_bez_kategorii",
         )
 
@@ -899,7 +922,9 @@ def _koszt_odpisu(srodek: sqlite3.Row, kwota: Decimal, miesiac: str) -> Decimal:
     na_dzien = date.fromisoformat(f"{miesiac}-01")
     data_przyjecia = date.fromisoformat(srodek["data_przyjecia"])
     if kategoria is None:
-        wymagaj_kategorii_samochodu(srodek["nazwa"], wartosc, data_przyjecia, na_dzien)
+        wymagaj_kategorii_samochodu(
+            srodek["nazwa"], wartosc, data_przyjecia, na_dzien, srodek_trwaly_id=srodek["id"]
+        )
         return kwota
     klucz = klucz_limitu_kategorii(kategoria, data_przyjecia)
     return koszt_samochodu(kwota, wartosc, klucz, na_dzien)
@@ -917,6 +942,7 @@ def uzupelnij_dane_jpk_st(
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
     wydatki_nabycia: Decimal | None = None,
+    kategoria_samochodu: str | None = None,
     potwierdzam_placowke: bool = False,
 ) -> None:
     """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez
@@ -933,6 +959,11 @@ def uzupelnij_dane_jpk_st(
     `potwierdzam_placowke` zapisuje potwierdzenie placówki dla KST 110 (migracja 0351). Bez niego
     odpis tego składnika jest odmową. Dla innego symbolu i dla WNiP program odmawia, bo potwierdzenie
     nie ma tam znaczenia, a zapisany znacznik zmyliłby odczyt.
+
+    `kategoria_samochodu`: lit. a, b albo c dla samochodu osobowego przyjętego bez kategorii (wpisy z 0.1.0).
+    Ta sama reguła zgodności co przy przyjęciu: KST 741 albo 745. Zapisanej kategorii program nie zmienia, bo od
+    niej zależą odpisy już w księdze; ta sama wartość przechodzi bez błędu. Dla KST 745 bez kategorii, z odpisami
+    już zaksięgowanymi jako nieosobowe, dopisanie kategorii jest odmową, bo zmieniłoby ich koszt.
 
     Każda zmiana idzie do dziennika ze stanem PRZED i PO: uzupełnienie
     danych deklaracji po fakcie musi zostawiać ślad, kto i kiedy je
@@ -960,6 +991,8 @@ def uzupelnij_dane_jpk_st(
         zmiany["dokument_przyjecia"] = dokument_przyjecia
     if wydatki_nabycia is not None:
         zmiany["wydatki_nabycia"] = str(wydatki_nabycia)
+    if kategoria_samochodu is not None:
+        zmiany["kategoria_samochodu"] = kategoria_samochodu
     if potwierdzam_placowke:
         zmiany["potwierdzenie_placowki"] = 1
     if not zmiany:
@@ -969,12 +1002,31 @@ def uzupelnij_dane_jpk_st(
         conn.row_factory = sqlite3.Row
         przed = conn.execute(
             "SELECT kst, stawka_amortyzacji_roczna, rodzaj_skladnika, data_nabycia, sposob_nabycia, "
-            "dokument_przyjecia, wydatki_nabycia, potwierdzenie_placowki "
+            "dokument_przyjecia, wydatki_nabycia, potwierdzenie_placowki, kategoria_samochodu "
             "FROM srodek_trwaly WHERE id = ?",
             (srodek_trwaly_id,),
         ).fetchone()
         if przed is None:
             raise ValueError(f"Brak środka trwałego id={srodek_trwaly_id}")
+        if kategoria_samochodu is not None:
+            _sprawdz_kategorie_samochodu(przed["kst"], kategoria_samochodu)
+            zapisana = przed["kategoria_samochodu"]
+            if zapisana is not None and zapisana != kategoria_samochodu:
+                raise KpirError(
+                    f"Składnik ma już kategorię {zapisana!r}, a podano {kategoria_samochodu!r}. Od kategorii zależą "
+                    "odpisy, które mogły wejść do księgi, więc program jej nie zmienia.",
+                    kod="kpir.kategoria_samochodu_ustalona",
+                )
+            if zapisana is None and not kst_slownik.jest_samochod_osobowy(przed["kst"], None):
+                odpisy = conn.execute(
+                    "SELECT 1 FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ? LIMIT 1", (srodek_trwaly_id,)
+                ).fetchone()
+                if odpisy is not None:
+                    raise KpirError(
+                        "Składnik zapisany jako samochód nieosobowy (KST 745 bez kategorii) ma już odpisy zaksięgowane "
+                        "jako nieosobowe. Dopisanie kategorii zmieniłoby ich koszt, a program ich nie przelicza.",
+                        kod="kpir.kategoria_po_odpisach_nieosobowego",
+                    )
         if potwierdzam_placowke:
             if not _wymaga_potwierdzenia_placowki(przed["kst"], przed["rodzaj_skladnika"]):
                 raise KpirError(

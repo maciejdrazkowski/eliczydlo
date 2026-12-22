@@ -921,11 +921,21 @@ def test_wysylka_v7k_bez_stawki_krajowej_odmawia_przed_proba(cfg_i_baza_bez_prof
     # SD5: plik V7K za grudzień powstaje z całą sprawą (WDT ze stawką), a potem dopisuje się eksport bez stawki.
     # Wysyłka odmawia kodem `jpk.brak_stawki_krajowej` przed wierszem próby i przed bramką: nie ma śladów próby ani wysyłki.
     cfg, conn = cfg_i_baza_bez_profilu
+    # Adres bramki jest, a odmowa ma paść przed połączeniem z nim: brak adresu odmawia wcześniej i zasłania tę odmowę.
+    cfg.dane_surowe["jpk"]["bramka"] = {"base_url_test": "https://bramka.example.test"}
     oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
     _kurs_malego_podatnika_2026(conn)
     faktura = _faktura(conn, 3, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "2000.00"),))
     nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
-    _faktura(conn, 4, data="2026-10-05", nabywca_nip="123456789", kod="PL", pozycje=(("23", "500.00"),))
+    krajowa = _faktura(conn, 4, data="2026-10-05", nabywca_nip="123456789", kod="PL", pozycje=(("23", "500.00"),))
+    # Sprzedaż z miesiąca kwartału bez wpisu w KPiR zatrzymuje wysyłkę inną odmową (`rozliczenie.wysylka_zablokowana`).
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol8_opis, "
+        "kol9_wartosc_sprzedanych_towarow, kol11_razem_przychod, zrodlo_typ, zrodlo_id) "
+        "VALUES (2026, 1, '2026-10', '2026-10-05', 'FV/2026/4', 'sprzedaż', '500.00', '500.00', 'faktura_sprzedazy', ?)",
+        (krajowa,),
+    )
+    conn.commit()
     _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
     uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst_testowy())
     # Eksport dopisany po wygenerowaniu: stawki nie ma, więc plik za grudzień nie może wyjść.
@@ -1650,8 +1660,10 @@ def test_obnizka_wdt_z_dowodem_po_terminie_ma_zero_procent_w_jpk_i_vat_ue(cfg_i_
     assert jpk_dane.zbierz(conn, "2026-11").k_19 == Decimal("0")
     assert vat_dane.zbierz(conn, "2026-09").pozycje == {("WDT", "DE", "123456789", 1): 600}
     braki = nabycie.brakujace_wywozu(conn, date(2026, 12, 1))
+    # Oba wpisy wskazują korektę, najnowszą fakturę łańcucha ze stawką 0 %: na niej wpisuje się dowód.
     assert [b.naprawa for b in braki if b.faktura_sprzedazy_id == korekta] == [
-        "złóż korektę JPK za 2026-10, jeśli plik już poszedł"
+        "złóż korektę JPK za 2026-09; złóż VAT-UE za 2026-09, a jeśli była już złożona, korektę VAT-UEK za 2026-09",
+        "złóż korektę JPK za 2026-10, jeśli plik już poszedł",
     ]
 
 
@@ -3352,7 +3364,7 @@ def test_wycofanie_nabycia_po_zlozeniu_v7k_mowi_o_korekcie(cfg_i_baza):
         conn, kontekst=kontekst_testowy(), nabycie_id=pierwszy.id, uzasadnienie="pomyłka w kwocie"
     )
 
-    assert "Za 2026-09 złożono już VAT-UE albo JPK" in komunikat
+    assert "Złożone albo wysłane bez wyniku: JPK za 2026-09. Wpis zniknie z tych plików dopiero korektą" in komunikat
 
 
 def test_usuniecie_nabycia_odmawia_gdy_v7k_za_kwartal_zlozony(cfg_i_baza):

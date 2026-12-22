@@ -64,6 +64,24 @@ from eliczydlo.kpir.srodki_trwale import (
 from eliczydlo.podatki import rejestr_regul
 
 
+def _dodaj_kategorie_samochodu(kategoria: QComboBox, *, z_nie_osobowym: bool) -> None:
+    """Pozycje lit. a–c z limitami z rejestru na dziś. `z_nie_osobowym` dokłada przy przyjęciu odpowiedź
+    „KŚT 745 nieosobowy”, a przy uzupełnieniu jej nie ma, bo kategorii nie ma wtedy co dopisywać."""
+    dzis = date.today()
+    limit_a = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_A, dzis)
+    limit_b = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_B, dzis)
+    limit_c = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_C, dzis)
+    limit_c_przed_2026 = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_C_PRZED_2026, dzis)
+    kategoria.addItem(f"lit. a: elektryczny lub wodorowy, {limit_a} zł", "a")
+    kategoria.addItem(f"lit. b: CO2 poniżej 50 g/km, {limit_b} zł", "b")
+    kategoria.addItem(
+        f"lit. c: CO2 od 50 g/km, {limit_c} zł (wprowadzony przed 1.01.2026: {limit_c_przed_2026} zł)",
+        "c",
+    )
+    if z_nie_osobowym:
+        kategoria.addItem("KŚT 745: samochód elektryczny inny niż osobowy", "nie_osobowy")
+
+
 class PrzyjmijSrodekDialog(QDialog):
     def __init__(
         self,
@@ -103,18 +121,7 @@ class PrzyjmijSrodekDialog(QDialog):
         self._metoda.addItem("jednorazowa (art. 22k ust. 7)", "jednorazowa")
         self._kategoria = QComboBox()
         self._kategoria.addItem("nie dotyczy (nie samochód osobowy)", None)
-        dzis = date.today()
-        limit_a = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_A, dzis)
-        limit_b = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_B, dzis)
-        limit_c = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_C, dzis)
-        limit_c_przed_2026 = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_C_PRZED_2026, dzis)
-        self._kategoria.addItem(f"lit. a: elektryczny lub wodorowy, {limit_a} zł", "a")
-        self._kategoria.addItem(f"lit. b: CO2 poniżej 50 g/km, {limit_b} zł", "b")
-        self._kategoria.addItem(
-            f"lit. c: CO2 od 50 g/km, {limit_c} zł (wprowadzony przed 1.01.2026: {limit_c_przed_2026} zł)",
-            "c",
-        )
-        self._kategoria.addItem("KŚT 745: samochód elektryczny inny niż osobowy", "nie_osobowy")
+        _dodaj_kategorie_samochodu(self._kategoria, z_nie_osobowym=True)
         self._uzywany = QCheckBox("Środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)")
         self._uprawnienie = QCheckBox(
             "Potwierdzam uprawnienie do jednorazowego odpisu (art. 22k ust. 7)"
@@ -531,7 +538,9 @@ class UzupelnijDaneJpkStDialog(QDialog):
 
     _BRAK = "— nie zmieniaj —"
 
-    def __init__(self, srodek: WierszSrodkaTrwalego, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, srodek: WierszSrodkaTrwalego, parent: QWidget | None = None, *, pokaz_kategorie: bool = True
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Uzupełnij kartotekę — {srodek.nazwa}")
 
@@ -544,6 +553,10 @@ class UzupelnijDaneJpkStDialog(QDialog):
         self._sposob.addItem(self._BRAK, None)
         for kod, opis in SPOSOBY_NABYCIA.items():
             self._sposob.addItem(opis, kod)
+
+        self._kategoria = QComboBox()
+        self._kategoria.addItem(self._BRAK, None)
+        _dodaj_kategorie_samochodu(self._kategoria, z_nie_osobowym=False)
 
         self._pole_data_nabycia = QLineEdit()
         self._pole_data_nabycia.setPlaceholderText("RRRR-MM-DD (opcjonalnie)")
@@ -562,6 +575,8 @@ class UzupelnijDaneJpkStDialog(QDialog):
         formularz = QFormLayout()
         formularz.addRow("Rodzaj składnika:", self._rodzaj)
         formularz.addRow("Sposób nabycia:", self._sposob)
+        if pokaz_kategorie:
+            formularz.addRow("Kategoria samochodu osobowego (art. 23 ust. 1 pkt 4):", self._kategoria)
         formularz.addRow("Data nabycia:", self._pole_data_nabycia)
         formularz.addRow("Dokument przyjęcia:", self._pole_dokument)
         formularz.addRow("Wydatki na nabycie (zł):", self._pole_wydatki)
@@ -592,6 +607,10 @@ class UzupelnijDaneJpkStDialog(QDialog):
 
     def sposob_nabycia(self) -> str | None:
         return self._sposob.currentData()
+
+    def kategoria_samochodu(self) -> str | None:
+        """Lit. a, b albo c; `None` = nie zmieniaj. Bez pokazanego pola zawsze `None`."""
+        return self._kategoria.currentData()
 
     def data_nabycia_tekst(self) -> str:
         return self._pole_data_nabycia.text().strip()

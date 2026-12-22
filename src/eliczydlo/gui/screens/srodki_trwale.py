@@ -776,7 +776,9 @@ class EkranSrodkiTrwale(QWidget):
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None:
             return
-        dialog = UzupelnijDaneJpkStDialog(wiersz, parent=self)
+        dialog = UzupelnijDaneJpkStDialog(
+            wiersz, parent=self, pokaz_kategorie=not prowadzi_ksiegi_handlowe(self._cfg)
+        )
         if dialog.exec() != UzupelnijDaneJpkStDialog.DialogCode.Accepted:
             return
 
@@ -800,8 +802,17 @@ class EkranSrodkiTrwale(QWidget):
             QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
             return
 
+        kategoria = dialog.kategoria_samochodu()
         placowka = dialog.potwierdzam_placowke()
-        if rodzaj is None and sposob is None and dokument is None and data_nabycia is None and wydatki is None and not placowka:
+        if (
+            rodzaj is None
+            and sposob is None
+            and dokument is None
+            and data_nabycia is None
+            and wydatki is None
+            and kategoria is None
+            and not placowka
+        ):
             QMessageBox.warning(
                 self, "Brak danych", "Wypełnij choć jedno pole do uzupełnienia."
             )
@@ -819,6 +830,7 @@ class EkranSrodkiTrwale(QWidget):
             sposob_nabycia=sposob,
             dokument_przyjecia=dokument,
             wydatki_nabycia=wydatki,
+            kategoria_samochodu=kategoria,
             potwierdzam_placowke=placowka,
             opis=f"Uzupełnienie kartoteki środka (id {wiersz.id}): {wiersz.nazwa}.",
         )

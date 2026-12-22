@@ -84,6 +84,18 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.klienci.formularze_faktury", "_znacznik_podmiotu"): (
+        "odpowiedź JST albo GV z nagłówka planu w podglądzie; bez bazy i zapisu. CLI wystawia z planu tą samą regułą "
+        "przez `przygotuj_dane_faktury` i dostaje tę samą odmowę"
+    ),
+    ("eliczydlo.uslugi.bank", "rozstrzygniecie_wymaga_kursu_nbp"): (
+        "pytanie strony, czy zapis zlecić workerowi, bo strona nie ma sieci; tylko odczyt. CLI ma sieć i woła "
+        "`zatwierdz_dopasowanie` wprost"
+    ),
+    ("eliczydlo.uslugi.bank", "uzupelnienie_wymaga_kursu_nbp"): (
+        "pytanie strony, czy zapis zlecić workerowi, bo strona nie ma sieci; tylko odczyt. CLI ma sieć i woła "
+        "`uzupelnij_roznice_kursowa` wprost"
+    ),
     ("eliczydlo.uslugi.dokumenty", "encje_do_powiazania"): (
         "lista encji do wskazania dla rodzaju dokumentu z okna „Powiąż”; tylko odczyt. CLI podaje tę samą listę "
         "przez `dokumenty encje --id`, które czyta rodzaj z rejestru (`encje_dla_dokumentu`), więc nie ma drugiej drogi"
