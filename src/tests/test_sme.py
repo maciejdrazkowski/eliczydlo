@@ -687,7 +687,8 @@ def test_skrzynka_2026_pokazuje_przekroczenie_z_grudnia_2025(cfg, conn):
 
 def test_zlozenie_informacji_z_przyszlosci_odmawia_bez_wpisu(cfg, conn):
     _zwolnienie(cfg, conn, od=date(2026, 1, 1))
-    jutro = date.today() + timedelta(days=1)
+    # Dzień programu w tych testach to _DZIS (fixture wyżej), więc „jutro” liczy się od niego, a nie od zegara.
+    jutro = _DZIS + timedelta(days=1)
 
     with pytest.raises(NieprawidloweDaneError, match="z przyszłości"):
         uslugi_sme.zapisz_zlozenie_informacji(
