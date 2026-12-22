@@ -17,6 +17,7 @@ pytestmark = pytest.mark.gui
 
 import sqlite3
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from PySide6.QtWidgets import QMessageBox
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import QMessageBox
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.wyliczenia_miesiaca import EkranWyliczeniaMiesiaca
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -79,6 +81,28 @@ def _wpis_kosztowy(conn: sqlite3.Connection, *, rok: int, miesiac: str, opis: st
                   0, 0, 0, 100, 0, 0, 0, 100, 0, 0, '', 'dowod_wewnetrzny', 0)
         """,
         (rok, nastepny_lp, miesiac, f"{miesiac}-15", opis),
+    )
+    conn.commit()
+
+
+def _wpis_przychodowy(conn: sqlite3.Connection, *, rok: int, miesiac: str, przychod: str) -> None:
+    nastepny_lp = conn.execute(
+        "SELECT COALESCE(MAX(lp), 0) + 1 FROM kpir_wpis WHERE rok = ?", (rok,)
+    ).fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO kpir_wpis (
+            rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol6_nazwa,
+            kol7_adres, kol8_opis, kol9_wartosc_sprzedanych_towarow,
+            kol10_pozostale_przychody, kol11_razem_przychod,
+            kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
+            kol14_wynagrodzenia, kol15_pozostale_wydatki,
+            kol16_razem_wydatki, kol17_wolna, kol18_koszty_br, kol19_uwagi,
+            zrodlo_typ, miesiac_zamkniety
+        ) VALUES (?, ?, ?, ?, 'RECZNY/2', 'Odbiorca', 'ul. Testowa 1', 'sprzedaz testowa',
+                  0, ?, ?, 0, 0, 0, 0, 0, 0, 0, '', 'dowod_wewnetrzny', 0)
+        """,
+        (rok, nastepny_lp, miesiac, f"{miesiac}-15", przychod, przychod),
     )
     conn.commit()
 
@@ -230,7 +254,7 @@ def test_przelicz_ponownie_odswieza_po_nowym_wpisie(qtbot, tmp_path, pomost_zada
     ponownie` jest czystym odczytem — kontrakt: „etykieta sugeruje
     mutację, a operacja nią nie jest"). Fixture RÓŻNICUJE: pierwsze
     „Pokaż" widzi pustą księgę (razem 0,00 zł), po dopisaniu wpisu
-    kosztowego drugie „Przelicz ponownie" ma zobaczyć inną liczbę."""
+    przychodowego drugie „Przelicz ponownie" ma zobaczyć inną liczbę."""
     cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     try:
         ekran = EkranWyliczeniaMiesiaca(cfg, watek)
@@ -239,22 +263,19 @@ def test_przelicz_ponownie_odswieza_po_nowym_wpisie(qtbot, tmp_path, pomost_zada
         _pokaz_i_czekaj(qtbot, ekran)
         qtbot.waitUntil(lambda: ekran._wyliczenia is not None, timeout=5000)
         razem_przed = ekran._etykieta_razem.text()
+        assert ekran._karta_pit._kwota.text() == "0,00 zł"
 
         conn = db.polacz(sciezka_bazy)
-        _wpis_kosztowy(conn, rok=ROK, miesiac=OKRES, opis="wpis testowy")
+        _wpis_przychodowy(conn, rok=ROK, miesiac=OKRES, przychod="6000.00")
         conn.close()
 
         ekran._przycisk_przelicz.click()
-        qtbot.waitUntil(
-            lambda: ekran._wyliczenia is not None
-            and "Brak wpisów KPiR" not in ekran._baner.text(),
-            timeout=5000,
-        )
-        # Koszt nie zmienia PIT/składki/VAT w tym module (kolumna 16 to
-        # koszt, nie przychód), więc `razem_tekst` może zostać takie samo
-        # — to, co MA się zmienić, to baner: z „pusta księga" na
-        # „zakończone", bo miesiąc przestał być pusty.
-        assert "Wyliczenia zakończone" in ekran._baner.text()
+        # Rachunek ręczny: przychód 6000,00 zł, bez kosztów, bez wpłat zaliczek i składki,
+        # więc dochód narastająco to 6000,00 zł, a PIT liniowy to 19% z 6000 = 1140,00 zł.
+        # 1140 > 1000 (PROG_WPLATY_ZALICZKI_PIT w podatki/obliczenia.py), więc zaliczka jest płatna w całości.
+        oczekiwana_kwota = f"{formatuj_kwote(Decimal('1140.00'))} zł"
+        qtbot.waitUntil(lambda: ekran._karta_pit._kwota.text() == oczekiwana_kwota, timeout=5000)
+        assert ekran._etykieta_razem.text() != razem_przed
     finally:
         watek.zatrzymaj()
         watek.wait()
