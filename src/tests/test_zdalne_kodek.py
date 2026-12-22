@@ -73,7 +73,7 @@ ADAPTERY_ZDALNE = (
     "dodaj_rachunek", "ustaw_rachunek_domyslny", "dezaktywuj_rachunek",
     "eksportuj_remanenty", "zapisz_remanent_poczatkowy", "zapisz_remanent_koncowy",
     "zamknij_rok", "zarejestruj_zalacznik_roczny", "zarejestruj_zalacznik_roczny_z_bajtow",
-    "eksportuj_sprawozdanie", "przyjmij_srodek_trwaly", "zaksieguj_odpis",
+    "eksportuj_sprawozdanie", "przyjmij_srodek_trwaly", "zaksieguj_odpis", "stornuj_odpis",
     "uzupelnij_dane_jpk_st", "zamknij_miesiac", "domknij_miesiac",
     "wystaw_wezwanie_do_zaplaty",
     "pobierz_stan_kopii", "pobierz_diagnostyke", "pobierz_opis_srodowiska",
@@ -205,6 +205,8 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
     ("KursNbp", "waluta"): "EUR",
     ("KursNbp", "tabela"): "172/A/NBP/2026",
     ("DaneFaktury", "waluta"): "PLN",
+    # Usługa budowlana i usługa z art. 19a ust. 5 pkt 4 wykluczają się (`__post_init__`): fikcja ma jedną z nich.
+    ("DaneFaktury", "usluga_budowlana"): False,
     ("OssPozycja", "rodzaj"): "wsto",
     ("PozycjaRemanentu", "zbior"): "remanent",
     ("PozycjaRemanentu", "stawka_vat"): None,

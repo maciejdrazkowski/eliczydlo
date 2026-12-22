@@ -1135,10 +1135,13 @@ def test_formularz_zdarzenia_wola_usluge_z_polami(qtbot, monkeypatch, watek_goto
 
     def zapisz(cfg, conn, *, rodzaj, data, kontekst, forma, kapital, udzial, oplaty, bilans_tekst):
         wywolania.append((rodzaj, data.isoformat(), kapital, bilans_tekst))
-        return None
+        # Okno czyta wynik zapisu (rodzaj, data, bilans), więc usługa zwraca zdarzenie bez kwot.
+        return uslugi_zdarzenia.Zdarzenie(rodzaj, data, None, None, None, None, None)
 
     monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
     monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    # Po zapisie okno pokazuje potwierdzenie; test sprawdza wywołanie usługi, nie treść tego okna.
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_k: QMessageBox.StandardButton.Ok)
     ekran = _ekran(qtbot, cfg, watek)
     ekran._zdarzenie_rodzaj.setCurrentIndex(ekran._zdarzenie_rodzaj.findData("wpis_krs"))
     ekran._zdarzenie_data.setDate(QDate(2027, 3, 1))
@@ -1157,11 +1160,14 @@ def test_formularz_zdarzenia_ma_wykreslenie_i_wola_usluge(qtbot, monkeypatch, wa
 
     def zapisz(cfg, conn, *, rodzaj, data, kontekst, forma, kapital, udzial, oplaty, bilans_tekst):
         wywolania.append((rodzaj, data.isoformat(), kapital, bilans_tekst))
-        return None
+        # Okno czyta wynik zapisu (rodzaj, data, bilans), więc usługa zwraca zdarzenie bez kwot.
+        return uslugi_zdarzenia.Zdarzenie(rodzaj, data, None, None, None, None, None)
 
     monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
     # Zapis zdarzenia pyta o rodzaj i datę przed wysłaniem; test je potwierdza.
     monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    # Po zapisie okno pokazuje potwierdzenie; test sprawdza wywołanie usługi, nie treść tego okna.
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_k: QMessageBox.StandardButton.Ok)
     ekran = _ekran(qtbot, cfg, watek)
     indeks = ekran._zdarzenie_rodzaj.findData("wykreslenie")
     assert indeks >= 0
@@ -1292,6 +1298,48 @@ def test_ogloszenie_likwidacji_wola_usluge(qtbot, monkeypatch, watek_gotowy):
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_ogloszenie.click()
     qtbot.waitUntil(lambda: wywolania == [("2027-10-15",)], timeout=5000)
+
+
+def test_ogloszenie_bez_wybranej_daty_nic_nie_wola(qtbot, monkeypatch, watek_gotowy):
+    """Pole daty startuje bez dnia. Kliknięcie bez wybranej daty pokazuje ostrzeżenie i nie wola usługi,
+    więc dzisiejszy dzień nie trafia do wiersza przypadkiem."""
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[object] = []
+    ostrzezenia: list[object] = []
+    monkeypatch.setattr(polecenia, "wpisz_ogloszenie_likwidacji", lambda *_a, **_k: wywolania.append(1))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **_k: ostrzezenia.append(a))
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    ekran = _ekran(qtbot, cfg, watek)
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    assert ekran._ogloszenie_data.date() == ekran._ogloszenie_data.minimumDate()
+    ekran._przycisk_ogloszenie.click()
+    assert len(ostrzezenia) == 1
+    assert wywolania == []
+
+
+def test_ogloszenie_pokazuje_date_i_podzial_przed_zapisem(qtbot, monkeypatch, watek_gotowy):
+    """Przed zapisem okno pokazuje datę i najwcześniejszy podział majątku. Odpowiedź „Nie” nie wola usługi.
+    Ręcznie: ogłoszenie 15.10.2027 kończy termin 15.04.2028, podział wolno od 16.04.2028."""
+    from PySide6.QtCore import QDate
+
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[object] = []
+    pytania: list[str] = []
+
+    def pytaj(_okno, _tytul, tekst, *_a, **_k):
+        pytania.append(tekst)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(polecenia, "wpisz_ogloszenie_likwidacji", lambda *_a, **_k: wywolania.append(1))
+    monkeypatch.setattr(QMessageBox, "question", pytaj)
+    ekran = _ekran(qtbot, cfg, watek)
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    ekran._ogloszenie_data.setDate(QDate(2027, 10, 15))
+    ekran._przycisk_ogloszenie.click()
+    assert len(pytania) == 1
+    assert "2027-10-15" in pytania[0]
+    assert "2028-04-16" in pytania[0]
+    assert wywolania == []
 
 
 def test_otwarcie_likwidacji_bez_potwierdzenia_nic_nie_wola(qtbot, monkeypatch, watek_gotowy):

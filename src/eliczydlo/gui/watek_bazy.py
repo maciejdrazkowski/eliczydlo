@@ -70,6 +70,9 @@ class _Zadanie:
     #: Identyfikator polecenia zapisu na serwerze zdalnym. `None` znaczy nowe polecenie; ponowienie po `brak`
     #: niesie identyfikator poprzedniej próby, żeby serwer nie wykonał polecenia drugi raz. Lokalny wątek go nie czyta.
     command_id: str | None = None
+    #: Znacznik kopii, na której okno zdecydowało o zleceniu (tylko okno
+    #: zdalne, migawka z wątku UI w `wykonaj`); `None` w wątku lokalnym.
+    wersja_kopii: str | None = None
 
 
 class WatekBazy(QThread):
@@ -196,8 +199,14 @@ class WatekBazy(QThread):
                 opis=opis,
                 entity_id=self._entity_id_zlecenia(),
                 command_id=command_id,
+                wersja_kopii=self._wersja_kopii_zlecenia(),
             )
         )
+
+    def _wersja_kopii_zlecenia(self) -> str | None:
+        """Znacznik kopii w chwili zlecenia, wołane z wątku UI. Wątek lokalny
+        nie ma kopii, więc `None`; okno zdalne go nadpisuje."""
+        return None
 
     def _wloz(self, zadanie: _Zadanie) -> None:
         """Wkłada zadanie do kolejki i liczy je jako w toku, aż `run` skończy je obsłużyć."""

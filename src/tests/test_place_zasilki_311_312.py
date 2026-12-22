@@ -563,6 +563,35 @@ def test_312_limit_art_33_liczy_dni_po_osobie_a_nie_po_umowie(tmp_path, conn, ko
     assert _liczba_zasilkow(conn) == 2
 
 
+def test_312_limit_art_33_liczy_wszystkie_umowy_tej_osoby(tmp_path, conn, kontekst):
+    # Art. 33 ust. 1: 60 dni w roku na ubezpieczonego, nie na umowę. Umowa A Jana do 28.02.2026: 30 dni stycznia i 28 dni
+    # lutego to 58 dni grupy A. Umowa B tej samej osoby od 1.03.2026: 3 dni marca dają 58 + 3 = 61 > 60, odmowa.
+    # 2 dni dają dokładnie 60: wolno. Przed poprawką licznik zaczynał się od zera na umowie B.
+    cfg = _cfg(tmp_path)
+    umowa_a = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Opiekun", obowiazuje_do_tekst="2026-02-28")
+    umowa_b = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Opiekun", obowiazuje_od_tekst="2026-03-01")
+    kwargs = dict(kod_swiadczenia="312", rodzaj_opieki="dziecko_do_8", inni_czlonkowie_moga_opiekowac=False)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_a, miesiac_naleznosci="2026-01",
+        okres_od_tekst="2026-01-01", okres_do_tekst="2026-01-30", **kwargs,
+    )
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_a, miesiac_naleznosci="2026-02",
+        okres_od_tekst="2026-02-01", okres_do_tekst="2026-02-28", **kwargs,
+    )
+    with pytest.raises(NieprawidloweDaneError, match="grupy A"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg, conn, kontekst=kontekst, umowa_id=umowa_b, miesiac_naleznosci="2026-03",
+            okres_od_tekst="2026-03-01", okres_do_tekst="2026-03-03", **kwargs,
+        )
+    assert _liczba_zasilkow(conn) == 2
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_b, miesiac_naleznosci="2026-03",
+        okres_od_tekst="2026-03-01", okres_do_tekst="2026-03-02", **kwargs,
+    )
+    assert _liczba_zasilkow(conn) == 3
+
+
 def test_check_migracji_0098_odrzuca_zly_kod_i_zly_rodzaj(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     jan = _opiekun(cfg, conn, kontekst)

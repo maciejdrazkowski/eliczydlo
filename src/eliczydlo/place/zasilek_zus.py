@@ -176,9 +176,10 @@ def dla_umowy_w_miesiacu(
     return tuple(_z_wiersza(w) for w in wiersze)
 
 
-def dla_ubezpieczonego_w_roku(conn: sqlite3.Connection, ubezpieczony_id: int, rok: int) -> tuple[ZasilekZus, ...]:
-    """Zasiłki tej osoby na wszystkich jej umowach z pierwszego do ostatniego dnia roku kalendarzowego.
-    Limit art. 33 ust. 1-2 liczy się na osobę w roku kalendarzowym, więc nie wolno go liczyć na jedną umowę."""
+def dla_osoby_w_roku(conn: sqlite3.Connection, ubezpieczony_id: int, rok: int) -> tuple[ZasilekZus, ...]:
+    """Zasiłki wszystkich umów tej osoby z pierwszego do ostatniego dnia roku kalendarzowego.
+
+    Limit art. 33 ust. 1-2 jest na ubezpieczonego, nie na umowę: druga umowa tej samej osoby w roku nie zaczyna licznika."""
     wiersze = conn.execute(
         f"SELECT {_KOLUMNY} FROM nieobecnosc_zus_rsa "
         "WHERE umowa_placowa_id IN (SELECT id FROM umowa_placowa WHERE ubezpieczony_id = ?) "

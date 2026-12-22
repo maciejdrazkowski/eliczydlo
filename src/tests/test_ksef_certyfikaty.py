@@ -478,6 +478,12 @@ def test_zloz_i_zapisz_pelna_droga_zapisuje_p12_i_kasuje_klucz_oczekujacy(cfg, m
         path = request.url.path
         if path.endswith("/certificates/enrollments") and request.method == "POST":
             csr_z_wniosku.append(base64.b64decode(json.loads(request.read())["csr"]))
+            # R102#1, C041#6: klucz leży na dysku PRZED wnioskiem i pasuje do CSR.
+            sciezka_klucza = certyfikaty._sciezka_klucza_oczekujacego(cfg, "test", "authentication")
+            assert sciezka_klucza.is_file()
+            na_dysku = sekrety.wczytaj_klucz_pem(sciezka_klucza)
+            csr = x509.load_der_x509_csr(csr_z_wniosku[-1])
+            assert csr.public_key().public_numbers() == na_dysku.public_key().public_numbers()
             return transport.handler(request)
         if path.endswith(f"/certificates/enrollments/{_REF}"):
             return httpx.Response(
@@ -541,6 +547,106 @@ def test_zloz_i_zapisz_odmawia_gdy_plik_juz_jest(cfg):
         with pytest.raises(KsefError, match="nie nadpisuje sekretów") as wyjatek:
             certyfikaty.zloz_i_zapisz(cfg, "test", "authentication", "licencja-test-1", client=client)
     assert wyjatek.value.kod == "ksef.certyfikat_plik_istnieje"
+
+
+def test_zloz_i_zapisz_blad_po_zlozeniu_zostawia_klucz_i_kontynuacja_go_uzywa(cfg, monkeypatch):
+    """R102#1, C041#6: przekroczone czekanie po złożonym wniosku nie kasuje klucza. Kontynuacja
+    `--referencja` idzie tym samym kluczem i nie składa drugiego wniosku."""
+    monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
+    sciezka = certyfikaty._sciezka_klucza_oczekujacego(cfg, "test", "authentication")
+    csr_z_wniosku: list[bytes] = []
+    transport = _atrapa_auth(
+        {"canRequest": True, "enrollment": {"limit": 3, "remaining": 2}, "certificate": {"limit": 2, "remaining": 1}},
+        {"commonName": "Jan Testowy", "countryName": "PL", "surname": "Testowy", "givenName": ["Jan"], "serialNumber": "22050299991"},
+        [],
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/certificates/enrollments") and request.method == "POST":
+            csr_z_wniosku.append(base64.b64decode(json.loads(request.read())["csr"]))
+        return transport.handler(request)
+
+    def przekroczone_czekanie(*args, **kwargs):
+        raise KsefError("przekroczono czas czekania na wystawienie", kod="ksef.certyfikat_czekanie")
+
+    czekanie_oryginalne = certyfikaty.czekaj_na_wystawienie
+    monkeypatch.setattr(certyfikaty, "czekaj_na_wystawienie", przekroczone_czekanie)
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(KsefError, match="przekroczono"):
+            certyfikaty.zloz_i_zapisz(cfg, "test", "authentication", "licencja-test-1", client=client)
+
+    assert len(csr_z_wniosku) == 1
+    klucz = sekrety.wczytaj_klucz_pem(sciezka)
+    assert x509.load_der_x509_csr(csr_z_wniosku[0]).public_key().public_numbers() == klucz.public_key().public_numbers()
+
+    # Kontynuacja z numerem referencyjnym: ten sam klucz z dysku, bez drugiego wniosku.
+    monkeypatch.setattr(certyfikaty, "czekaj_na_wystawienie", czekanie_oryginalne)
+    zlozenia: list[httpx.Request] = []
+    transport_kont = _atrapa_statusu_i_pobrania(
+        [
+            {
+                "requestDate": "2026-12-06T17:00:00Z",
+                "status": {"code": 200, "description": "Wniosek obsłużony (certyfikat wygenerowany)"},
+                "certificateSerialNumber": _SERIAL,
+            }
+        ],
+        _cert_testowy(klucz, cn="Jan Testowy"),
+    )
+
+    def handler_kont(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/certificates/enrollments") and request.method == "POST":
+            zlozenia.append(request)
+        return transport_kont.handler(request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler_kont)) as client:
+        wynik = certyfikaty.zloz_i_zapisz(
+            cfg, "test", "authentication", "", numer_referencyjny=_REF, client=client
+        )
+
+    assert zlozenia == []
+    assert wynik.sciezka_p12.is_file()
+    assert not sciezka.exists()
+
+
+def test_nowy_wniosek_przy_kluczu_oczekujacym_odmawia_przed_siecia(cfg):
+    """R102#2: drugi nowy wniosek nie nadpisuje klucza czekającego wniosku i nie zużywa limitu."""
+    klucz = certyfikaty.wygeneruj_klucz()
+    sciezka = certyfikaty._sciezka_klucza_oczekujacego(cfg, "test", "authentication")
+    sekrety.zapisz_klucz_pem(sciezka, klucz)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"odmowa musiała paść przed siecią: {request.url.path}")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(KsefError, match="--referencja") as wyjatek:
+            certyfikaty.zloz_i_zapisz(cfg, "test", "authentication", "licencja-test-1", client=client)
+
+    assert wyjatek.value.kod == "ksef.certyfikat_klucz_oczekujacy_istnieje"
+    zachowany = sekrety.wczytaj_klucz_pem(sciezka)
+    assert zachowany.public_key().public_numbers() == klucz.public_key().public_numbers()
+
+
+def test_odrzucony_przez_ksef_wniosek_kasuje_klucz_oczekujacy(cfg, monkeypatch):
+    """Odrzucenie POST-a (4xx) znaczy, że wniosek nie powstał: klucz nie czeka na wystawienie i nie
+    blokuje następnej próby."""
+    monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
+    sciezka = certyfikaty._sciezka_klucza_oczekujacego(cfg, "test", "authentication")
+    transport = _atrapa_auth(
+        {"canRequest": True, "enrollment": {"limit": 3, "remaining": 2}, "certificate": {"limit": 2, "remaining": 1}},
+        {"commonName": "Jan Testowy", "countryName": "PL", "surname": "Testowy", "givenName": ["Jan"], "serialNumber": "22050299991"},
+        [],
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/certificates/enrollments") and request.method == "POST":
+            return httpx.Response(400, json={"exception": {"exceptionDetailList": []}})
+        return transport.handler(request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(KsefError):
+            certyfikaty.zloz_i_zapisz(cfg, "test", "authentication", "licencja-test-1", client=client)
+
+    assert not sciezka.exists()
 
 
 def test_zloz_i_zapisz_odmawia_na_zrodle_systemd_przed_siecia(tmp_path):

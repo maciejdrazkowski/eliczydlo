@@ -597,3 +597,49 @@ def test_generuj_odmawia_xml_niezgodnego_ze_schema(conn: sqlite3.Connection, cfg
 
     with pytest.raises(xmlschema.XMLSchemaValidationError):
         pkpir.generuj(conn, cfg, rok, data_wytworzenia=_ZNACZNIK)
+
+
+def test_generuj_kazda_kwota_wiersza_trafia_do_wlasnego_k(conn: sqlite3.Connection, cfg):
+    """Każda kolumna kwotowa wiersza ma w XML swoje K_ (kolumny 9-17 -> K_7-K_15). Wartości są różne, więc zamiana
+    dwóch pól albo pominięcie jednego daje inny tekst i test czerwieni.
+    Ręcznie: przychód towarów 1000,00 (K_7) + pozostałe przychody 500,00 (K_8) = razem 1500,00 (K_9); zakup
+    towarów 300,00 (K_10), koszty uboczne 40,00 (K_11), wynagrodzenia 700,00 (K_12), pozostałe wydatki 200,00
+    (K_13), razem wydatki 900,00 = 700 + 200 (K_14), pole wolne 50,00 (K_15). SumaPrzychodow = K_9 = 1500,00.
+    Wiersz bez kontrahenta (dowód wewnętrzny), więc nie zależy od cache kontrahentów."""
+    rok = 2026
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=rok, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    conn.execute(
+        """
+        INSERT INTO kpir_wpis (
+            rok, lp, miesiac, data_zdarzenia, kol8_opis,
+            kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
+            kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
+            kol14_wynagrodzenia, kol15_pozostale_wydatki, kol16_razem_wydatki,
+            kol17_wolna, kol18_koszty_br, zrodlo_typ
+        ) VALUES (?, 1, '2026-10', '2026-10-15', 'Wiersz z każdą kolumną kwotową',
+                  '1000.00', '500.00', '1500.00', '300.00', '40.00',
+                  '700.00', '200.00', '900.00', '50.00', '0', 'dowod_wewnetrzny')
+        """,
+        (rok,),
+    )
+    conn.commit()
+    for miesiac_nr in range(7, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{miesiac_nr:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=rok, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
+    )
+
+    xml_bytes = pkpir.generuj(conn, cfg, rok, data_wytworzenia=_ZNACZNIK).xml_bytes
+
+    assert b"<K_7>1000.00</K_7>" in xml_bytes
+    assert b"<K_8>500.00</K_8>" in xml_bytes
+    assert b"<K_9>1500.00</K_9>" in xml_bytes
+    assert b"<K_10>300.00</K_10>" in xml_bytes
+    assert b"<K_11>40.00</K_11>" in xml_bytes
+    assert b"<K_12>700.00</K_12>" in xml_bytes
+    assert b"<K_13>200.00</K_13>" in xml_bytes
+    assert b"<K_14>900.00</K_14>" in xml_bytes
+    assert b"<K_15>50.00</K_15>" in xml_bytes
+    assert b"<SumaPrzychodow>1500.00</SumaPrzychodow>" in xml_bytes
