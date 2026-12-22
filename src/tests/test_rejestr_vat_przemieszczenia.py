@@ -349,6 +349,27 @@ def test_wnt_bez_odliczenia_jest_odmowa(cfg_i_baza):
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
 
 
+def test_wnt_z_czesciowym_prawem_jest_odmowa_bez_zapisu(cfg_i_baza):
+    """WNT 10 000 zł, stawka 23 %, K_24 = 2 300 zł. Przy proporcji 60 % do odliczenia wchodzi 1 380 zł, ale
+    ewidencja WEW nie ma pola proporcji. Dawniej wybór tak zapisywał K_43 = 2 300 zł (zawyżenie o 920 zł),
+    a wybór nie zerowe K_43. Żadna z tych kwot nie jest 1 380 zł. Teraz odmowa, 0 wierszy."""
+    cfg, conn = cfg_i_baza
+    with pytest.raises(NieprawidloweDaneError, match="Częściowe prawo do odliczenia"):
+        uslugi_rejestr_vat.zapisz_przemieszczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(),
+            rodzaj="wnt",
+            data="2027-04-20",
+            kraj="DE",
+            nr_vat_ue="DE123456789",
+            wartosc="10000,00",
+            stawka="23",
+            odliczenie="czesciowe",
+        )
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
+
+
 def test_numeracja_wew_przemieszczenie_przed_dokumentem_wewnetrznym_dostaje_0002(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _wdt(cfg, conn)

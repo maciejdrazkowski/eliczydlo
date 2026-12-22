@@ -426,7 +426,7 @@ class WynikPrzemieszczenia:
         return f"Zapisano {self.dowod} (okres {self.okres}, {self.podstawa}): {pola}."
 
 
-_PRAWO_WNT: dict[str, str] = {"tak": "pelne", "nie": "brak"}
+_PRAWO_WNT: dict[str, str] = {"tak": "pelne", "nie": "brak", "czesciowe": "czesciowe"}
 
 
 def _data_przemieszczenia(tekst: str, pole: str) -> date:
@@ -486,7 +486,7 @@ def zapisz_przemieszczenie(
     if odliczenie is not None and odliczenie.strip():
         if odliczenie.strip() not in _PRAWO_WNT:
             raise NieprawidloweDaneError(
-                f"Prawo do odliczenia {odliczenie!r}: wybierz tak albo nie.", kod="rejestr_vat.przemieszczenie"
+                f"Prawo do odliczenia {odliczenie!r}: wybierz tak, nie albo czesciowe.", kod="rejestr_vat.przemieszczenie"
             )
         prawo = _PRAWO_WNT[odliczenie.strip()]
     punkt_wybor = None if not (punkt or "").strip() else punkt.strip()

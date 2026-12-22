@@ -865,7 +865,7 @@ class PrzemieszczenieDialog(QDialog):
             [("", "— wybierz —"), ("23", "23%"), ("8", "8%"), ("5", "5%")]
         )
         self._odliczenie = _lista_wyboru(
-            [("", "— wybierz —"), ("tak", "Tak"), ("nie", "Nie")]
+            [("", "— wybierz —"), ("tak", "Tak"), ("nie", "Nie"), ("czesciowe", "Częściowe (proporcja)")]
         )
         self._punkt = _lista_wyboru([("", "— wybierz —"), *OPISY_PUNKTOW_WYLACZEN])
         self._data_powrotu = QLineEdit()

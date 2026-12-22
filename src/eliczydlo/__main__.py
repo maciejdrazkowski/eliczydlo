@@ -20455,8 +20455,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     przemieszczenie_parser.add_argument(
         "--odliczenie",
         default="",
-        choices=["tak", "nie"],
-        help="wnt: czy przysługuje pełne prawo do odliczenia VAT z tego nabycia",
+        choices=["tak", "nie", "czesciowe"],
+        help="wnt: czy przysługuje pełne prawo do odliczenia VAT z tego nabycia (czesciowe odmawia: brak proporcji)",
     )
     przemieszczenie_parser.add_argument(
         "--punkt",

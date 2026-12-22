@@ -270,6 +270,12 @@ def przygotuj(
     # WNT z art. 11 ust. 1: stawka krajowa na towarze i wybór prawa do odliczenia.
     if stawka not in STAWKI:
         raise _odmowa(f"WNT wymaga stawki krajowej 23, 8 albo 5 %, dostałem {stawka!r}.")
+    if prawo_do_odliczenia == "czesciowe":
+        raise _odmowa(
+            "Częściowe prawo do odliczenia przy WNT z przemieszczenia nie jest obsługiwane: ewidencja WEW nie ma "
+            "pola proporcji (art. 90 ustawy o VAT), a bez niego kwota K_43 byłaby zgadywana. Nic nie zapisano. "
+            "Pełne prawo zapisuje się jako tak, brak jako nie."
+        )
     if prawo_do_odliczenia not in PRAWA_DO_ODLICZENIA:
         raise _odmowa("Podaj, czy przysługuje prawo do odliczenia VAT z tego WNT: pelne albo brak.")
     podatek = _zaokr(wartosc * Decimal(stawka) / Decimal("100"))
