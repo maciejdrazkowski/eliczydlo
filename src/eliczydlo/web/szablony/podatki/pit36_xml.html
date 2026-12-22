@@ -113,12 +113,8 @@
   </form>
 
   <h3>Plik zeznania</h3>
-  <form method="post" action="/podatki/pit36-xml">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_zeznania }}">
-    <input type="hidden" name="rok" value="{{ rok }}">
-    <button type="submit">Zapisz XML zeznania PIT-36 za {{ rok }}</button>
-  </form>
+  {{ przycisk_pobrania("/podatki/pit36-xml", token_zeznania, "Zapisz XML zeznania PIT-36 za " ~ rok, [("rok", rok)], [("uzasadnienie", "Uzasadnienie korekty (przy nadpłacie ponad " ~ prog_uzasadnienia_korekty ~ ", art. 81 § 2b OP)")], [("korekta", "Korekta złożonego zeznania (CelZlozenia 2, plik obok złożonego)", "1")]) }}
+  <p class="przytlumiony">Korekta nie nadpisuje pliku pierwotnego. Uzasadnienie PIT-36 nie ma miejsca w schemacie, więc program pokazuje je w wydruku do dołączenia na piśmie.</p>
   {% if wydruk %}
     {{ komunikat("ok", "Plik zapisany i zwalidowany schematem XSD.") }}
     <dl class="dane">
@@ -127,7 +123,7 @@
     </dl>
     <h3>Wydruk kontrolny</h3>
     <pre class="wydruk-kontrolny">{{ wydruk }}</pre>
-    {{ przycisk_pobrania("/podatki/pit36-xml/pobierz", token_pobrania, "Pobierz plik XML", [("rok", rok), ("sha256", sha256)]) }}
+    {{ przycisk_pobrania("/podatki/pit36-xml/pobierz", token_pobrania, "Pobierz plik XML", [("rok", rok), ("sha256", sha256), ("korekta", korekta), ("uzasadnienie", uzasadnienie)]) }}
   {% endif %}
   <p><a href="{{ powrot }}">Wróć do ekranu Podatki</a></p>
 </section>

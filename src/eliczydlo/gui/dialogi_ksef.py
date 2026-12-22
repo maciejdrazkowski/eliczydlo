@@ -22,10 +22,10 @@ zaksięgowanie faktury do KPIR przez warstwę `uslugi`.
   zamieniana na ułamek WYŁĄCZNIE przez `core.kwoty.parsuj_proporcje_ulamek`
   (domena) — ten dialog sam nie dzieli przez 100.
 
-- `TerminDokonczeniaDekretacjiDialog` — pyta o termin płatności PRZED
-  `polecenia.dokoncz_ksiegowanie` w torze ksiąg rachunkowych, bo dekret
-  zakłada rozrachunek z odbiorcą (to samo pytanie, co `--termin` w
-  wierszu poleceń; reguła 4). Pole startuje puste — reguła 5.
+- `DokonczenieKsiegowaniaDialog` — pyta PRZED `polecenia.dokoncz_ksiegowanie`: o termin płatności w torze
+  ksiąg rachunkowych, bo dekret zakłada rozrachunek z odbiorcą (to samo pytanie, co `--termin` w
+  wierszu poleceń; reguła 4), oraz o GTU i TP, gdy faktura nie ma ich zapisanych. Pola startują puste —
+  reguła 5.
 
 - `PotwierdzenieZmianySrodowiskaDialog` — ekran Ustawienia: pyta o
   świadome potwierdzenie PRZED przełączeniem środowiska KSeF `test`/
@@ -58,13 +58,14 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QListWidget,
+    QMessageBox,
     QPushButton,
     QRadioButton,
     QVBoxLayout,
     QWidget,
 )
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import BladFormularzaFakturyError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu
@@ -716,6 +717,7 @@ class ParametryZakupuZagranicznego(TypedDict):
     towar_art17: bool
     stawka_vat: str | None
     oswiadczenie_art17: bool | None
+    potwierdzam_art_28b: bool
 
 
 def _odliczenia_importu(dzis: date) -> tuple[tuple[str, str], ...]:
@@ -1154,6 +1156,7 @@ class ZakupZagranicznyDialog(QDialog):
         for wartosc, etykieta in _TAK_NIE_BEZ_WYBORU:
             self._zwolniona.addItem(etykieta, wartosc)
         self._przycisk_nbp = QPushButton("Pobierz z NBP")
+        self._potwierdz_art_28b = QCheckBox("Potwierdzam: usługa ma miejsce świadczenia w Polsce (art. 28b); bez tego program odmówi")
         self._przycisk_nbp.setToolTip(
             "Kurs kosztu PIT: średni NBP z ostatniego dnia roboczego przed datą wystawienia "
             "(art. 11a ust. 2 ustawy o PIT). Podstawia PROPOZYCJĘ do pól kursu i tabeli; "
@@ -1213,6 +1216,7 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Prawo do odliczenia VAT z importu:", self._odliczenie)
         formularz.addRow("", self._towar_art17)
         formularz.addRow("Stawka VAT (import usług: wymagana; dostawa towaru z art. 17):", self._stawka)
+        formularz.addRow("", self._potwierdz_art_28b)
         formularz.addRow("", self._oswiadczenie)
         formularz.addRow("Kolumna kosztu:", self._kolumna)
         formularz.addRow("", self._srodek_trwaly)
@@ -1272,6 +1276,7 @@ class ZakupZagranicznyDialog(QDialog):
             "stawka_vat": self._stawka.currentData(),
             # Brak zaznaczenia to brak oświadczenia, a nie odpowiedź „nie” (reguła 5).
             "oswiadczenie_art17": self._oswiadczenie.isChecked() if self._towar_art17.isChecked() else None,
+            "potwierdzam_art_28b": self._potwierdz_art_28b.isChecked(),
         }
 
     def kolumna_kosztu(self) -> str:
@@ -1637,28 +1642,48 @@ class ZadekretujFaktureSprzedazyDialog(QDialog):
         return wybrany
 
 
-class TerminDokonczeniaDekretacjiDialog(QDialog):
-    """Pyta o TERMIN PŁATNOŚCI przed dokończeniem dekretacji faktury,
-    która wyszła do KSeF przed awarią (tor ksiąg rachunkowych).
+class DokonczenieKsiegowaniaDialog(QDialog):
+    """Pyta przed dokończeniem księgowania faktury, która wyszła do KSeF przed awarią.
 
-    Ten dialog istnieje, bo `uslugi.ksiegi_dokumenty.dokoncz_dekretacje`
-    zakłada rozrachunek z odbiorcą, a rozrachunek ma datę wymagalności —
-    tak samo, jak `faktury dokoncz-ksiegowanie --termin` w wierszu
-    poleceń (reguła 4: to samo pytanie w obu powłokach). Pole startuje
-    PUSTE (reguła 5): faktura sprzed awarii nie niesie ze sobą terminu,
-    z którego dałoby się go odczytać.
+    Termin płatności pyta tylko tor ksiąg rachunkowych: dekret zakłada rozrachunek z odbiorcą,
+    tak samo jak `faktury dokoncz-ksiegowanie --termin` w wierszu poleceń (reguła 4). Pole startuje
+    PUSTE (reguła 5): faktura sprzed awarii nie niesie ze sobą terminu, z którego dałoby się go odczytać.
 
-    Tor KPiR tego dialogu nie widzi: `uslugi.faktury.dokoncz_ksiegowanie`
-    nie zakłada rozrachunku i nie ma gdzie zapisać terminu."""
+    GTU i TP pyta tylko faktura bez zapisanych oznaczeń (sprzed migracji 0316). Oba pola startują bez
+    wartości: program nie zakłada za człowieka ani braku GTU, ani „nie” w TP. Pusty napis w polu kodów
+    to nie odpowiedź „bez GTU”, trzeba zaznaczyć przycisk wprost."""
 
-    def __init__(self, numer_faktury: str, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        numer_faktury: str,
+        parent: QWidget | None = None,
+        *,
+        termin: bool = True,
+        oznaczenia: bool = False,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Dokończ księgowanie faktury {numer_faktury}")
-
-        self._data_termin = PoleDatyBezWartosciPoczatkowej()
+        self._termin_potrzebny = termin
+        self._oznaczenia_potrzebne = oznaczenia
+        self._wynik_gtu: frozenset[str] = frozenset()
+        self._wynik_tp = False
 
         formularz = QFormLayout()
-        formularz.addRow("Termin płatności:", self._data_termin)
+        if termin:
+            self._data_termin = PoleDatyBezWartosciPoczatkowej()
+            formularz.addRow("Termin płatności:", self._data_termin)
+        if oznaczenia:
+            self._gtu = QLineEdit()
+            self._gtu.setPlaceholderText("np. 12 albo 01,12")
+            self._gtu.setToolTip("Kody GTU po przecinku. Puste pole to nie „bez GTU”: wtedy zaznacz przycisk poniżej.")
+            self._bez_gtu = QCheckBox("Faktura bez GTU")
+            self._combo_tp = QComboBox()
+            self._combo_tp.addItem("— wybierz —")
+            self._combo_tp.addItem("tak")
+            self._combo_tp.addItem("nie")
+            formularz.addRow("Kody GTU:", self._gtu)
+            formularz.addRow("", self._bez_gtu)
+            formularz.addRow("Nabywca jest podmiotem powiązanym (TP):", self._combo_tp)
 
         self._przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -1670,26 +1695,63 @@ class TerminDokonczeniaDekretacjiDialog(QDialog):
         self._przyciski.accepted.connect(self.accept)
         self._przyciski.rejected.connect(self.reject)
 
-        uklad = QVBoxLayout(self)
-        uklad.addWidget(
-            QLabel(
-                f"Faktura {numer_faktury} jest już w KSeF — dokończenie dopisuje "
-                "wyłącznie DEKRET i wiersz rejestru VAT.\nDekret zakłada "
-                "rozrachunek z odbiorcą, więc potrzebuje terminu płatności."
+        czesci = [
+            f"Faktura {numer_faktury} jest już w KSeF — dokończenie dopisuje tylko to, czego w księgach brakuje."
+        ]
+        if termin:
+            czesci.append("Dekret zakłada rozrachunek z odbiorcą, więc potrzebuje terminu płatności.")
+        if oznaczenia:
+            czesci.append(
+                "Faktura nie ma zapisanych oznaczeń GTU i TP (wystawiona przed zapisem tych pól). "
+                "Rejestr VAT ich potrzebuje, a program ich nie zgaduje: podaj je."
             )
-        )
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(QLabel("\n".join(czesci)))
         uklad.addLayout(formularz)
         uklad.addWidget(self._przyciski)
 
-        self._data_termin.dateChanged.connect(self._sprawdz_kompletnosc)
+        if termin:
+            self._data_termin.dateChanged.connect(self._sprawdz_kompletnosc)
+        if oznaczenia:
+            self._gtu.textChanged.connect(self._sprawdz_kompletnosc)
+            self._bez_gtu.toggled.connect(self._sprawdz_kompletnosc)
+            self._combo_tp.currentIndexChanged.connect(self._sprawdz_kompletnosc)
         self._sprawdz_kompletnosc()
 
+    def _oznaczenia_wybrane(self) -> bool:
+        """Dokładnie jedna odpowiedź o GTU (kody albo „bez GTU”) i wybrane TP."""
+        kody_podane = bool(self._gtu.text().strip())
+        return kody_podane != self._bez_gtu.isChecked() and self._combo_tp.currentIndex() > 0
+
     def _sprawdz_kompletnosc(self, *_a: object) -> None:
-        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(
-            self._data_termin.wybrano()
-        )
+        gotowe = True
+        if self._termin_potrzebny:
+            gotowe = gotowe and self._data_termin.wybrano()
+        if self._oznaczenia_potrzebne:
+            gotowe = gotowe and self._oznaczenia_wybrane()
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(gotowe)
+
+    def accept(self) -> None:
+        """Kody GTU sprawdza się przed zamknięciem, więc zła wartość zostaje w oknie, a nie trafia do usługi."""
+        if self._oznaczenia_potrzebne:
+            try:
+                self._wynik_gtu = (
+                    frozenset() if self._bez_gtu.isChecked() else polecenia.kody_gtu_z_formularza(self._gtu.text())
+                )
+            except BladFormularzaFakturyError as blad:
+                QMessageBox.warning(self, "Nieprawidłowe GTU", str(blad))
+                return
+            self._wynik_tp = self._combo_tp.currentIndex() == 1
+        super().accept()
 
     def termin(self) -> date:
         wybrany = self._data_termin.wartosc()
         assert wybrany is not None
         return wybrany
+
+    def gtu(self) -> frozenset[str]:
+        """Kody GTU z zaakceptowanego dialogu; zbiór pusty to „bez GTU” wybrane wprost."""
+        return self._wynik_gtu
+
+    def tp(self) -> bool:
+        return self._wynik_tp

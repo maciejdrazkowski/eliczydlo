@@ -352,6 +352,23 @@ def test_odmowa_przypadku_wraca_409_i_nic_nie_zapisuje(klient, csrf_sesji, ustaw
         "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_offline_przypadek'",
     ) == [(0,)]
 
+    # Odmowa nic nie zablokowała: poprawiony przypadek tym samym tokenem zapisuje się, a nie wraca jako powtórka.
+    poprawiony = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/przypadek",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_PRZYPADEK_ODMOWA,
+            "offline_przypadek": "awaria",
+            "zakonczono": "2026-08-25",
+        },
+    )
+    assert "nie została wykonana drugi raz" not in tekst_widoczny(poprawiony.text)
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT offline_przypadek, offline_przypadek_zakonczono FROM faktura_sprzedazy WHERE id = ?",
+        faktura_id,
+    ) == [("awaria", "2026-08-25")]
+
 
 @pokrywa_mutacje("ustaw_srodowisko_offline")
 def test_srodowisko_offline_ze_strony_zapisuje_kolumne_i_dziennik(klient, csrf_sesji, ustawienia, baza_ksiegowa):

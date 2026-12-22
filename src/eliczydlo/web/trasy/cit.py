@@ -13,13 +13,14 @@ straty) to osobna strona `/cit/cit8` poniżej.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
-from eliczydlo.bledy import KolejkaError
+from eliczydlo.bledy import KolejkaError, KsiegiError
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
@@ -35,6 +36,7 @@ from eliczydlo.web.wynik_strony import widok_wyniku
 
 router = APIRouter()
 EKRAN = Ekran(klucz="cit", sciezka="/cit", pokrywa=("dialogi_cit8",))
+_SKROT_SHA256 = re.compile(r"[0-9a-f]{64}")
 
 _KOLUMNY_HISTORII = (
     Kolumna("od", "Obowiązuje od"),
@@ -81,9 +83,15 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
     profil = polecenia.pobierz_profil_cit(kon.cfg, kon.conn, kontekst=kontekst)
     historia = polecenia.pobierz_historie_cit(kon.cfg, kon.conn, kontekst=kontekst)
     okresy = polecenia.pobierz_okresy_obrotowe(kon.cfg, kon.conn, kontekst=kontekst)
-    roznice = polecenia.pobierz_roznice_cit(
-        kon.cfg, kon.conn, kontekst=kontekst, okres_obrotowy_id=okres_id
-    )
+    odmowa_okresu = ""
+    try:
+        roznice = polecenia.pobierz_roznice_cit(
+            kon.cfg, kon.conn, kontekst=kontekst, okres_obrotowy_id=okres_id
+        )
+    except KsiegiError as blad:
+        # Okres, którego nie ma, to odmowa usługi: strona pokazuje ją ze statusem 409, a nie wyjątkiem.
+        roznice = polecenia.DaneRoznicCit("", (), None)
+        odmowa_okresu = opis_odmowy(blad)
     widok: dict[str, Any] = {
         "brak_profilu": _brak_profilu(kon.teraz.date()),
         "stawka_obnizona": rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, kon.teraz.date()),
@@ -169,6 +177,9 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
     status = 200
     if profil is None and (miesiac or okres_id is not None):
         widok["blad"] = _brak_profilu(kon.teraz.date())
+        return widok, 409
+    if odmowa_okresu:
+        widok["blad"] = odmowa_okresu
         return widok, 409
     try:
         if okres_id is not None:
@@ -361,6 +372,16 @@ def usun_roznice(
     return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan)
 
 
+def _data_zlozenia(napis: str) -> date | None:
+    """Dzień złożenia zeznania z formularza; pusty napis to brak, a zła data to błąd żądania."""
+    if not napis.strip():
+        return None
+    try:
+        return date.fromisoformat(napis.strip())
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail="Zła data złożenia zeznania (RRRR-MM-DD).") from blad
+
+
 @router.post("/cit/zle-dlugi/ujmij")
 def ujmij_zly_dlug(
     request: Request,
@@ -368,6 +389,7 @@ def ujmij_zly_dlug(
     rozrachunek: str = Form(""),
     potwierdzam: str = Form(""),
     koszt: str = Form(""),
+    zlozenie: str = Form(""),
 ) -> Response:
     """Wpis korekty z art. 18f CIT dla rozrachunku. Ta sama funkcja co `cit zle-dlugi ujmij`;
     odmowa usługi wraca komunikatem i nic nie zapisuje, a token zostaje do poprawki. Kwota kosztowa idzie
@@ -385,13 +407,14 @@ def ujmij_zly_dlug(
                 rozrachunek_id=int(rozrachunek),
                 potwierdzam_warunki=potwierdzam == "tak",
                 koszt_tekst=koszt,
+                zlozenie_zeznania=_data_zlozenia(zlozenie),
             )
             return {"tekst": f"Ujęto korektę z art. 18f CIT (różnica nr {id_roznicy})."}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, "cit_zly_dlug", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_wyniku(request, "Ewidencja różnic", wynik, stan)
+    return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan)
 
 
 @router.post("/cit/samochod/nkup")
@@ -433,8 +456,10 @@ def dodaj_nkup_samochodu(
             )
             return {"tekst": f"Ujęto nkup z limitu samochodu (różnica nr {id_roznicy})."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit_nkup_samochodu", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Ewidencja różnic", wynik, stan)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit_nkup_samochodu", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan)
 
 
 _ODPOWIEDZI_TAK_NIE = ("tak", "nie")
@@ -503,8 +528,10 @@ def odpowiedz_art38ae(
             )
             return {"tekst": f"Zapisano: działalność z art. 38ae ust. 4 pkt 1 to {odpowiedz}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit_art38ae_odpowiedz", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Art. 38ae", wynik, stan)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit_art38ae_odpowiedz", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _odpowiedz_zapisu(request, "Art. 38ae", wynik, stan)
 
 
 @router.post("/cit/art38ae/kurs")
@@ -792,3 +819,33 @@ def eksport_cit8(
         wynik, stan = operacje.jednorazowo(kon.ust, "cit8_eksport", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Plik XML CIT-8 za {rok_zeznania}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, eksport=wynik, status=kod)
+
+
+@router.post("/cit/cit8/pobierz")
+def pobierz_xml_cit8(
+    request: Request,
+    rok: str = Form(""),
+    sha256: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Oddaje plik XML CIT-8. Plik powstaje od nowa tą samą funkcją co CLI `cit cit8 xml`; gdy dane
+    zmieniły się od wydruku, który widział właściciel (inny SHA-256), plik nie jest oddawany."""
+    rok_zeznania = _rok_cit8(rok)
+    if not _SKROT_SHA256.fullmatch(sha256):
+        raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        zeznanie = wykonaj_lub_409(
+            lambda: polecenia.zapisz_xml_cit8(
+                kon.cfg,
+                kon.conn,
+                rok_zeznania,
+                kontekst=kon.kontekst(f"strona: pobranie pliku XML CIT-8 za {rok_zeznania}"),
+            )
+        )
+        if zeznanie.sha256 != sha256:
+            raise HTTPException(
+                status_code=409,
+                detail="Dane zmieniły się od wydruku (inny SHA-256). Plik zapisano na nowo; sprawdź wydruk kontrolny i pobierz go ponownie.",
+            )
+        return odpowiedz_plikiem(zeznanie.sciezka, korzenie=dozwolone_korzenie(kon.cfg))

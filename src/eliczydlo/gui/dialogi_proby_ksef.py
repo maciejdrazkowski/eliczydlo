@@ -104,13 +104,23 @@ from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
-from eliczydlo.uslugi.ksef import WynikRozstrzygnieciaProby
+from eliczydlo.uslugi.ksef import (
+    UzupelnienieKolumny3,
+    WynikRozstrzygnieciaProby,
+    opis_ksiegi_po_doszlej,
+)
 
 _POL_LISTA = "proby_ksef_lista"
 _POL_ZAPYTAJ = "proby_ksef_zapytaj"
 _POL_ZAPISZ_RECZNIE = "proby_ksef_zapisz_recznie"
 
 _NAGLOWKI = ("Faktura", "Środowisko", "Rozpoczęto", "Szczegóły błędu")
+
+
+def akapit_o_ksiedze(kpir: UzupelnienieKolumny3) -> str:
+    """Akapit okna po „doszła”: zdania z `opis_ksiegi_po_doszlej`, z odstępem."""
+    opis = opis_ksiegi_po_doszlej(kpir)
+    return f"\n\n{opis}" if opis else ""
 
 
 class ZapiszStanRecznieDialog(QDialog):
@@ -486,7 +496,8 @@ class PrzerwaneWysylkiDialog(QDialog):
                 "Faktura jest w KSeF",
                 f"Faktura {r.numer} JEST w KSeF — numer {r.nr_ksef}.\n\n{r.powod}\n\n"
                 "Próba zamknięta, faktura oznaczona jako przyjęta."
-                + self._akapit_o_wizualizacji(wynik),
+                + self._akapit_o_wizualizacji(wynik)
+                + akapit_o_ksiedze(wynik.kpir),
             )
             self.rozstrzygnieto.emit()
         elif r.wynik == "nie_doszla":
@@ -545,6 +556,7 @@ class PrzerwaneWysylkiDialog(QDialog):
         if r.wynik == "doszla":
             tresc += f"\nNumer KSeF: {r.nr_ksef}"
             tresc += self._akapit_o_wizualizacji(wynik)
+            tresc += akapit_o_ksiedze(wynik.kpir)
         QMessageBox.information(self, "Zapisano", tresc)
         self.rozstrzygnieto.emit()
 

@@ -75,7 +75,7 @@ class EkranFakturyZaliczkowej(QWidget):
         self._data_wystawienia = QLineEdit()
         self._data_wystawienia.setPlaceholderText("RRRR-MM-DD")
         self._data_sprzedazy = QLineEdit()
-        self._data_sprzedazy.setPlaceholderText("RRRR-MM-DD (puste = data wystawienia; ZAL: data otrzymania)")
+        self._data_sprzedazy.setPlaceholderText("RRRR-MM-DD (ZAL: puste albo data otrzymania; ROZ: puste = data wystawienia)")
         self._pozycja_nazwa = QLineEdit()
         self._pozycja_ilosc = QLineEdit(_ILOSC_Z_GORY)
         self._pozycja_jm = QLineEdit(_JM_Z_GORY)
@@ -372,6 +372,8 @@ class EkranFakturyZaliczkowej(QWidget):
             self._stan.ksef_srodowisko,
             parent=self,
             rodzaj=_RODZAJ_DOKUMENTU[zlecenie["rodzaj"]],
+            # Ekran zaliczkowych nie ma wyboru trybu i wysyła online.
+            tryb="online",
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             self._przycisk_wystaw.setEnabled(True)
