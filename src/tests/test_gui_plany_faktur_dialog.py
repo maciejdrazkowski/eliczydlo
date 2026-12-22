@@ -112,6 +112,17 @@ def _potwierdzenia_nieodwracalne(monkeypatch, odpowiedzi) -> list[tuple[str, str
     return zadane
 
 
+def _podglad(ostrzezenie: str | None) -> SimpleNamespace:
+    """Podgląd jak z adaptera z sumami `Decimal`. Ręcznie: 2 × 500,00 zł netto = 1000,00,
+    VAT 23 % = 230,00, brutto 1230,00."""
+    return SimpleNamespace(
+        ostrzezenie_9a=ostrzezenie,
+        netto=Decimal("1000.00"),
+        vat=Decimal("230.00"),
+        brutto=Decimal("1230.00"),
+    )
+
+
 def _plan(**zmiany) -> SimpleNamespace:
     """Plan jak z adaptera: pola dla okna, bez bazy. Data wystawienia to dziś,
     więc okno nie pyta o datę wystawienia."""
@@ -197,7 +208,7 @@ def test_art_9a_ze_zgoda_zleca_wystawienie_z_potwierdzeniem_i_data_sprzedazy(
     potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [True])
     dialog._oczekujace_wystawienie = (_plan(), None, date(2026, 7, 3))
 
-    dialog._dokoncz_wystawienie(SimpleNamespace(ostrzezenie_9a="Nabywca jest na liście pracodawców."))
+    dialog._dokoncz_wystawienie(_podglad("Nabywca jest na liście pracodawców."))
 
     assert pytania == ["Art. 9a: kontrahent z listy pracodawców"]
     assert len(potwierdzenia) == 1
@@ -213,7 +224,7 @@ def test_plan_bez_ostrzezenia_9a_nie_pyta_o_9a(dialog, zlecenia, monkeypatch):
     potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [True])
     dialog._oczekujace_wystawienie = (_plan(), None, None)
 
-    dialog._dokoncz_wystawienie(SimpleNamespace(ostrzezenie_9a=None))
+    dialog._dokoncz_wystawienie(_podglad(None))
 
     assert pytania == []
     assert len(potwierdzenia) == 1
