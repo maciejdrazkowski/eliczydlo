@@ -672,6 +672,24 @@ class DaneKorekty:
             )
 
 
+def sprawdz_tryb_stawek(tryb_vat: str, stawki: list[str]) -> None:
+    """Tryb VAT a stawki pozycji: zwolnienie z art. 113 niesie wyłącznie `zw`, a tryb `vat` nie niesie `zw`.
+    Regułę wołają faktura (`DaneFaktury`) i szablon cykliczny, więc szablon nie przyjmie tego, czego faktura
+    by nie wystawiła."""
+    if tryb_vat == "zwolniony_113":
+        zle = [s for s in stawki if s != "zw"]
+        if zle:
+            raise ValueError(
+                "Faktura w trybie 'zwolniony_113' (art. 113 ustawy o VAT) — "
+                f"wszystkie pozycje muszą mieć stawkę 'zw', znaleziono: {zle}"
+            )
+    elif tryb_vat == "vat" and "zw" in stawki:
+        raise ValueError(
+            "Faktura w trybie 'vat' nie może mieć pozycji ze stawką 'zw' — "
+            "użyj tryb_vat='zwolniony_113', jeśli sprzedaż jest zwolniona."
+        )
+
+
 @dataclass(frozen=True)
 class DaneFaktury:
     numer: str
@@ -857,20 +875,7 @@ class DaneFaktury:
             raise ValueError(
                 "Faktura korygująca musi mieć co najmniej jeden wiersz stanu przed korektą."
             )
-        if self.tryb_vat == "zwolniony_113":
-            zle = [p.stawka_vat for p in self.pozycje if p.stawka_vat != "zw"]
-            if zle:
-                raise ValueError(
-                    "Faktura w trybie 'zwolniony_113' (art. 113 ustawy o VAT) — "
-                    f"wszystkie pozycje muszą mieć stawkę 'zw', znaleziono: {zle}"
-                )
-        elif self.tryb_vat == "vat":
-            zle = [p.stawka_vat for p in self.pozycje if p.stawka_vat == "zw"]
-            if zle:
-                raise ValueError(
-                    "Faktura w trybie 'vat' nie może mieć pozycji ze stawką 'zw' — "
-                    "użyj tryb_vat='zwolniony_113', jeśli sprzedaż jest zwolniona."
-                )
+        sprawdz_tryb_stawek(self.tryb_vat, [p.stawka_vat for p in self.pozycje])
 
     def _pozycje_kor_roz(self) -> tuple[tuple["PozycjaFaktury", ...], tuple["PozycjaFaktury", ...]]:
         """KOR_ROZ: pozycje PO korekcie (bez wierszy stan_przed) i PRZED korektą (wiersze

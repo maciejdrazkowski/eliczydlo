@@ -151,6 +151,8 @@ Skutki w KPiR:
 - `python -m eliczydlo dzialalnosc wykaz` wypisuje wykaz składników majątku na dzień zakończenia
   (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt. Tylko JDG. Składnik bez daty
   nabycia odmawia całego wykazu (`kpir.wykaz_brak_daty_nabycia`), bo data przyjęcia nie jest datą nabycia.
+  Wydatki na nabycie to osobna dana (`srodki-trwale uzupelnij --wydatki-nabycia`, 0 dla darowizny), nie wartość
+  początkowa; składnik bez nich odmawia wykazu (`kpir.wykaz_brak_wydatkow_nabycia`).
 
 ## Przekształcenie JDG w spółkę (`przeksztalcenie`)
 

@@ -176,7 +176,7 @@ _NAJDLUZEJ_OKRES_MIESIECY = 23
 _NAJDLUZEJ_OKRES_BEZ_PODSTAWY_MIESIECY = 12
 
 
-def _miesiace_kalendarzowe(data_od: date, data_do: date) -> int:
+def miesiace_okresu(data_od: date, data_do: date) -> int:
     """Liczba miesięcy kalendarzowych objętych okresem; częściowy miesiąc liczy się jako pełny."""
     return (data_do.year - data_od.year) * 12 + data_do.month - data_od.month + 1
 
@@ -252,7 +252,7 @@ def otworz_okres_obrotowy(
     spółki rozpoczętej w drugiej połowie roku wolno połączyć z rokiem następnym, a pierwszy okres po zmianie roku
     obrotowego bywa dłuższy (art. 3 ust. 1 pkt 9 UoR). Tego warunku program nie sprawdza, więc podstawa idzie
     do dziennika zdarzeń jako deklaracja człowieka."""
-    miesiace = _miesiace_kalendarzowe(data_od, data_do)
+    miesiace = miesiace_okresu(data_od, data_do)
     if miesiace > _NAJDLUZEJ_OKRES_MIESIECY:
         raise NieprawidloweDaneError(
             f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) obejmuje {miesiace} miesięcy, "
@@ -464,6 +464,24 @@ def stornuj_dekret(
     Storno zdejmuje też skutki w rozrachunkach (domknięcie otwartych, cofnięcie
     rozliczeń wpłaty), tą samą drogą co storno dokumentu, więc CLI, okno i strona
     dają ten sam stan ksiąg."""
+    # Dekret zaliczki zakupu już rozliczonej albo dekret rozliczenia (lub faktury końcowej) storno zdjąłby
+    # bez cofnięcia rozliczenia zaliczki, więc odmowa przed zapisem.
+    powiazany = conn.execute(
+        """
+        SELECT 1 FROM zaliczka_zakupu
+         WHERE dekret_faktury_koncowej_id = ?
+            OR dekret_rozliczenia_id = ?
+            OR (dekret_id = ? AND rozliczona_przez_faktura_id IS NOT NULL)
+         LIMIT 1
+        """,
+        (dekret_id, dekret_id, dekret_id),
+    ).fetchone()
+    if powiazany is not None:
+        raise KsiegiError(
+            f"Dekret {dekret_id} jest częścią rozliczenia zaliczki od dostawcy. Storno zdjęłoby ten dekret, ale "
+            "nie cofnęłoby rozliczenia zaliczki ani rozrachunków z nim związanych. Dekret NIE został stornowany.",
+            kod="ksiegi.zaliczka_storno_odmowa",
+        )
     with operacja(conn, kontekst):
         return ksiegi_dekretacja.stornuj_dekret(
             conn,

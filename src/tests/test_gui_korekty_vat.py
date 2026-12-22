@@ -30,6 +30,7 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+from tests.test_korekty_vat_uslugi import _wejscie_pojazdu
 
 
 @pytest.fixture
@@ -78,6 +79,8 @@ def test_pojazd_z_panelu_zaklada_ten_sam_wiersz_co_usluga(qtbot, tmp_path, pomos
     panel._pojazd_faktura.setText(str(faktura))
     panel._pojazd_numer.setText("WA00001")
     panel._pojazd_udzial.setCurrentIndex(panel._pojazd_udzial.findData(50))
+    # Rodzaj wiersza nie ma wartości startowej (program nie zgaduje nabycia od wydatku), więc test go wybiera.
+    panel._pojazd_rodzaj.setCurrentIndex(panel._pojazd_rodzaj.findData("nabycie"))
     panel._przycisk_pojazd.click()
     qtbot.waitUntil(lambda: panel._wynik.text().startswith("Pojazd zapisany"), timeout=5000)
 
@@ -375,7 +378,7 @@ def test_terminy_vat26_pokazuje_termin_wpisanego_pojazdu(qtbot, tmp_path, pomost
         faktura = _dodaj_fakture_zakupu(
             conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
         )
-        korekty_vat.wejscie_pojazdu(
+        _wejscie_pojazdu(
             conn,
             faktura_zakupu_id=faktura,
             numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,

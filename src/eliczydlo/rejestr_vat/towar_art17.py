@@ -104,8 +104,9 @@ def _data(nazwa: str, tekst: str | None) -> date:
 
 
 def _data_zaplaty(tekst: str | None) -> date | None:
-    """Data zapłaty jest opcjonalna. Bez niej obowiązek powstaje w dniu dostawy (art. 19a ust. 1), a zapłata
-    otrzymana przed dostawą go przesuwa (art. 19a ust. 8). Program nie zgaduje daty, której jeszcze nie ma."""
+    """Data zapłaty jest opcjonalna. Bez niej obowiązek powstaje w dniu dostawy (art. 19a ust. 1). Zapłata przed
+    dostawą przesuwa obowiązek tylko na otrzymaną kwotę (art. 19a ust. 8), a program kwoty zaliczki nie zna, więc
+    `przygotuj` takiej zapłaty odmawia. Program nie zgaduje daty, której jeszcze nie ma."""
     if not (tekst or "").strip():
         return None
     return _data("Data zapłaty", tekst)
@@ -189,6 +190,14 @@ def przygotuj(
     d_wyst = _data("Data wystawienia", data_wystawienia)
     d_dostawy = _data("Data dostawy", data_dostawy)
     d_zapl = _data_zaplaty(data_zaplaty)
+    if d_zapl is not None and d_zapl < d_dostawy:
+        raise NieprawidloweDaneError(
+            f"Zapłata {d_zapl.isoformat()} jest przed dostawą {d_dostawy.isoformat()}. Przy zapłacie przed dostawą "
+            "obowiązek dotyczy tylko otrzymanej kwoty (art. 19a ust. 8 ustawy o VAT), a program nie zna kwoty "
+            "zaliczki i nie liczy VAT od części. Odmowa, bez zapisu: zapłata może być wpisana dopiero od dnia "
+            "dostawy albo pusta, gdy zapłaty jeszcze nie ma.",
+            kod=_KOD,
+        )
     d_obow = dzien_obowiazku(data_dostawy, data_zaplaty)
 
     waluta_n = (waluta or "").strip().upper()

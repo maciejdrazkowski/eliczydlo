@@ -905,6 +905,23 @@ def _popraw_wiersz_po_stornie(
     )
 
 
+def dzien_i_okres_wplywu(faktura: sqlite3.Row) -> tuple[date, str]:
+    """Dzień wpływu zakupu i okres jego odliczenia (art. 86 ust. 10 i 10b pkt 1 ustawy o VAT). Jedna reguła dla
+    rejestru i dla wpisu pojazdu, bo proporcja art. 90 zależy od roku tego okresu."""
+    if faktura["zrodlo"] == "ksef":
+        dzien_wplywu = dzien_w_polsce(faktura["data_nadania_numeru"])
+        wykonanie = date.fromisoformat(faktura["data_wykonania"] or faktura["data_wystawienia"])
+        return dzien_wplywu, okres_miesieczny(max(dzien_wplywu, wykonanie))
+    dzien_wplywu = dzien_w_polsce(faktura["data_przyjecia_ksef"])
+    return dzien_wplywu, okres_miesieczny(dzien_wplywu)
+
+
+def okres_odliczenia_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> str:
+    """Okres `RRRR-MM`, w którym zakup zostanie odliczony: ta sama reguła co w `zasilanie_zakup`."""
+    conn.row_factory = sqlite3.Row
+    return dzien_i_okres_wplywu(_faktura_zakupu(conn, faktura_zakupu_id))[1]
+
+
 def zasilanie_zakup(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -1000,22 +1017,20 @@ def zasilanie_zakup(
         # dotyczy odliczenia spóźnionego, po okresie z ust. 10, więc nie odmawia wpisu.
         # Zakup spoza KSeF zostaje przy dniu przyjęcia do systemu.
         # KSeF zapisuje chwilę w UTC; rejestr i `DataWplywu` w JPK to dzień w Polsce.
-        if faktura["zrodlo"] == "ksef":
-            # Metoda kasowa sprzedawcy (P_16 w XML): odliczenie idzie z zapłaty (art. 86 ust. 10 ustawy o VAT),
-            # a program nie liczy okresu z zapłat dla zakupu, więc nie wpisuje go z prawem do odliczenia.
-            if prawo_do_odliczenia != "brak" and faktury_odtworz.metoda_kasowa_zakupu_z_xml(conn, faktura_zakupu_id):
-                raise VatJpkError(
-                    f"Faktura zakupu {faktura['numer_faktury']} ma w XML metodę kasową sprzedawcy (P_16 = 1). "
-                    "Program nie liczy okresu odliczenia z zapłaty, więc nie wpisuje jej do rejestru z prawem "
-                    "do odliczenia. Odlicz ją ręcznie w okresie zapłaty.",
-                    kod="rejestr_vat.zakup_metoda_kasowa",
-                )
-            dzien_wplywu = dzien_w_polsce(faktura["data_nadania_numeru"])
-            wykonanie = date.fromisoformat(faktura["data_wykonania"] or faktura["data_wystawienia"])
-            okres = okres_miesieczny(max(dzien_wplywu, wykonanie))
-        else:
-            dzien_wplywu = dzien_w_polsce(faktura["data_przyjecia_ksef"])
-            okres = okres_miesieczny(dzien_wplywu)
+        # Metoda kasowa sprzedawcy (P_16 w XML): odliczenie idzie z zapłaty (art. 86 ust. 10 ustawy o VAT),
+        # a program nie liczy okresu z zapłat dla zakupu, więc nie wpisuje go z prawem do odliczenia.
+        if (
+            faktura["zrodlo"] == "ksef"
+            and prawo_do_odliczenia != "brak"
+            and faktury_odtworz.metoda_kasowa_zakupu_z_xml(conn, faktura_zakupu_id)
+        ):
+            raise VatJpkError(
+                f"Faktura zakupu {faktura['numer_faktury']} ma w XML metodę kasową sprzedawcy (P_16 = 1). "
+                "Program nie liczy okresu odliczenia z zapłaty, więc nie wpisuje jej do rejestru z prawem "
+                "do odliczenia. Odlicz ją ręcznie w okresie zapłaty.",
+                kod="rejestr_vat.zakup_metoda_kasowa",
+            )
+        dzien_wplywu, okres = dzien_i_okres_wplywu(faktura)
 
         # Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): odliczenie idzie w okresie zapłaty.
         # Wiersz niesie kwoty faktury, a JPK bierze z niego części z zapłat (`podatki.vat_kasowy`).

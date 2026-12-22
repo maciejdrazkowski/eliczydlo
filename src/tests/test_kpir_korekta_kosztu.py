@@ -336,7 +336,7 @@ def test_cli_korekta_w_zlym_miesiacu_konczy_sie_bledem_bez_wpisu(tmp_path, capsy
 
     kod = main(
         ["--config", str(tmp_path / "config.toml"), "kpir", "zaksieguj", "zakup",
-         "--faktura-id", str(korekta), "--miesiac", "2026-12"]
+         "--faktura-id", str(korekta), "--miesiac", "2026-12", "--kolumna", "15", "--odliczenie", "pelne"]
     )
 
     assert kod == 1

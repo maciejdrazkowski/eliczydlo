@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -190,6 +191,7 @@ _OKRES = "2026-10"
 
 
 def test_generuj_okres_pusty_zerowy(conn, cfg, walidator):
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
     assert walidator.waliduj(wynik.xml_bytes).ok is True
     assert wynik.dane.p_38_podatek_nalezny == Decimal("0")
@@ -200,6 +202,7 @@ def test_generuj_okres_pusty_zerowy(conn, cfg, walidator):
 
 def test_deklaracja_xml_w_cudzyslowach_dla_klienta_jpk_web(conn, cfg):
     # Klient JPK_WEB MF odrzuca `<?xml version='1.0' ...?>` jako „błędny format”.
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
     assert wynik.xml_bytes.startswith(b'<?xml version="1.0" encoding="UTF-8"?>')
 
@@ -214,6 +217,7 @@ def test_scenariusz_nadwyzka_naleznego_do_zaplaty(conn, cfg, walidator):
     rv.zasilanie_sprzedaz(conn, f_sprzedaz)
     rv.zasilanie_zakup(conn, f_zakup, prawo_do_odliczenia="pelne")
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
     assert walidator.waliduj(wynik.xml_bytes).ok is True
 
@@ -236,6 +240,7 @@ def test_scenariusz_nadwyzka_naliczonego_do_przeniesienia(conn, cfg, walidator):
     rv.zasilanie_sprzedaz(conn, f_sprzedaz)
     rv.zasilanie_zakup(conn, f_zakup, prawo_do_odliczenia="pelne")
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
     assert walidator.waliduj(wynik.xml_bytes).ok is True
 
@@ -256,6 +261,7 @@ def test_zwrot_nadwyzki_40_dni_idzie_do_p54_i_p560(conn, cfg, walidator):
     rv.zasilanie_sprzedaz(conn, f_sprzedaz)
     rv.zasilanie_zakup(conn, f_zakup, prawo_do_odliczenia="pelne")
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(
         conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0), zwrot_termin="rozliczeniowy-40"
     )
@@ -282,6 +288,7 @@ def test_baza_odrzuca_zwrot_spoza_listy_art_87(conn):
 def test_narastajaca_nadwyzka_przechodzi_do_kolejnego_okresu_jako_p39(conn, cfg, walidator):
     f_zakup = _dodaj_fakture_zakupu(conn, netto="10000.00", vat="2300.00", data="2026-10-10")
     rv.zasilanie_zakup(conn, f_zakup, prawo_do_odliczenia="pelne")
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik_pazdziernik = v7m.generuj(
         conn, cfg, "2026-10", data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0)
     )
@@ -291,6 +298,7 @@ def test_narastajaca_nadwyzka_przechodzi_do_kolejnego_okresu_jako_p39(conn, cfg,
         conn, numer="FV/2026/2", data="2026-11-05", pozycje=(("23", "1000.00", "230.00"),)
     )
     rv.zasilanie_sprzedaz(conn, f_sprzedaz)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-11", Decimal("0"))
     wynik_listopad = v7m.generuj(
         conn, cfg, "2026-11", data_wytworzenia=datetime(2026, 12, 20, 8, 0, 0)
     )
@@ -314,6 +322,7 @@ def test_p39_po_przejsciu_z_kwartalnej_na_miesieczna_czyta_p62_z_deklaracji_kwar
     )
     rv.zasilanie_sprzedaz(conn, f_sprzedaz)
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-07", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, "2026-07", data_wytworzenia=datetime(2026, 8, 20, 8, 0, 0))
 
     assert walidator.waliduj(wynik.xml_bytes).ok is True
@@ -337,6 +346,7 @@ def test_zakup_z_ksef_daje_date_wplywu_bez_godziny_i_przechodzi_xsd(conn, cfg, w
     )
     rv.zasilanie_zakup(conn, f_zakup, prawo_do_odliczenia="pelne")
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-11", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, "2026-11", data_wytworzenia=datetime(2026, 12, 2, 18, 0, 0))
     assert walidator.waliduj(wynik.xml_bytes).ok is True
     assert b"<DataWplywu>2026-11-04</DataWplywu>" in wynik.xml_bytes
@@ -348,6 +358,7 @@ def test_zakup_bez_prawa_do_odliczenia_pominiety_w_jpk(conn, cfg, walidator):
     f_zakup = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-10-10")
     rv.zasilanie_zakup(conn, f_zakup, prawo_do_odliczenia="brak")
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
     assert len(wynik.dane.zakup) == 0
     assert wynik.dane.p_48_podatek_naliczony == Decimal("0")
@@ -359,7 +370,9 @@ def test_determinizm_dwa_wywolania_identyczne_bajty(conn, cfg):
     rv.zasilanie_sprzedaz(conn, f_sprzedaz)
 
     znacznik = datetime(2026, 11, 20, 8, 0, 0)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik1 = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=znacznik)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik2 = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=znacznik)
 
     assert wynik1.xml_bytes == wynik2.xml_bytes
@@ -380,6 +393,7 @@ def test_polowka_zlotego_p10_half_up_rozni_sie_od_half_even(conn, cfg, walidator
     )
     rv.zasilanie_sprzedaz(conn, f_sprzedaz)
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
     assert walidator.waliduj(wynik.xml_bytes).ok is True
 
@@ -420,6 +434,7 @@ def test_polowki_grosza_pola_laczne_sa_suma_zaokraglonych_pol(conn, cfg, walidat
     rv.zasilanie_sprzedaz(conn, f_sprzedaz)
     rv.zasilanie_zakup(conn, f_zakup, prawo_do_odliczenia="pelne")
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
     assert walidator.waliduj(wynik.xml_bytes).ok is True
     xml = wynik.xml_bytes
@@ -569,6 +584,7 @@ kwota_przychodu_2024 = "1"
     )
     cfg_bez_urzedu = core_config.wczytaj(sciezka_config=plik)
     with pytest.raises(KonfiguracjaError, match="kod_urzedu_skarbowego"):
+        _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
         v7m.generuj(conn, cfg_bez_urzedu, _OKRES, data_wytworzenia=datetime(2026, 11, 20))
 
 
@@ -583,6 +599,7 @@ def test_spolka_dostaje_podmiot1_osoba_niefizyczna_z_pelna_nazwa(
     """Cały w jednym teście: forma prawna `sp_zoo` ma dać
     `OsobaNiefizyczna` z pełną nazwą, a NIE `OsobaFizyczna` — i plik ma
     przejść walidację wobec prawdziwej schemy, nie wobec atrapy."""
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(
         conn, cfg_spolki, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0)
     )
@@ -625,6 +642,7 @@ def test_osoba_niefizyczna_ma_nip_i_pelna_nazwe_w_domyslnej_przestrzeni(
     je (2 failed / 39 passed w `test_jpk_v7m.py` + `test_jpk_bramka.py` +
     `test_uslugi_jpk.py`). Dokument JDG nie drga, bo jego gałąź prefiksu
     `etd` używa poprawnie."""
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(
         conn, cfg_spolki, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0)
     )
@@ -656,6 +674,7 @@ def test_jdg_niezmieniona_bajt_w_bajt_po_dolozeniu_galezi_spolki(conn, cfg):
     dokument osoby fizycznej nie drgnął — deklaracja różniąca się od
     poprzedniej choćby przestrzenią nazw jest deklaracją, o której nikt
     nie wie, czy przejdzie przez bramkę."""
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
     assert _PODMIOT1_JDG_ZLOTY in wynik.xml_bytes
 
@@ -673,6 +692,7 @@ def test_spolka_bez_emaila_odmawia_zamiast_wypuscic_plik_bez_obowiazkowego_pola(
         sciezka_config=_zapisz_config_spolki(tmp_path, email="")
     )
     with pytest.raises(KonfiguracjaError, match=r"\[spolka\] email"):
+        _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
         v7m.generuj(conn, cfg_bez_emaila, _OKRES, data_wytworzenia=datetime(2026, 11, 20))
 
 
@@ -684,6 +704,7 @@ def test_spolka_bez_nazwy_odmawia_zamiast_pustej_pelnej_nazwy(conn, tmp_path):
         sciezka_config=_zapisz_config_spolki(tmp_path, nazwa="")
     )
     with pytest.raises(KonfiguracjaError, match=r"\[firma\] nazwa"):
+        _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
         v7m.generuj(conn, cfg_bez_nazwy, _OKRES, data_wytworzenia=datetime(2026, 11, 20))
 
 
@@ -707,6 +728,7 @@ def test_config_bez_formy_prawnej_odmawia_zamiast_zgadnac_osobe_fizyczna(conn, t
 
     cfg_bez_formy = core_config.wczytaj(sciezka_config=plik)
     with pytest.raises(KonfiguracjaError, match="forma_prawna"):
+        _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
         v7m.generuj(conn, cfg_bez_formy, _OKRES, data_wytworzenia=datetime(2026, 11, 20))
 
 
@@ -782,6 +804,7 @@ def _zaliczka_marcowa(conn, tmp_path) -> int:
 def test_zaliczka_wplacona_w_marcu_a_wystawiona_w_kwietniu_jest_w_deklaracji_za_marzec(conn, cfg, walidator, tmp_path):
     _zaliczka_marcowa(conn, tmp_path)
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-03", Decimal("0"))
     marzec = v7m.generuj(conn, cfg, "2026-03", data_wytworzenia=datetime(2026, 4, 20, 8, 0, 0))
     assert walidator.waliduj(marzec.xml_bytes).ok is True
     # Data otrzymania zapłaty (P_6) idzie do DataSprzedazy, data wystawienia zostaje osobno.
@@ -790,6 +813,7 @@ def test_zaliczka_wplacona_w_marcu_a_wystawiona_w_kwietniu_jest_w_deklaracji_za_
     assert b"<K_19>1000.00</K_19>" in marzec.xml_bytes
     assert b"<K_20>230.00</K_20>" in marzec.xml_bytes
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-04", Decimal("0"))
     kwiecien = v7m.generuj(conn, cfg, "2026-04", data_wytworzenia=datetime(2026, 5, 20, 8, 0, 0))
     assert len(kwiecien.dane.sprzedaz) == 0
 
@@ -811,6 +835,7 @@ def test_rozliczenie_w_kwietniu_wnosi_do_jpk_tylko_pozostala_czesc(conn, cfg, wa
     conn.commit()
     rv.zasilanie_sprzedaz(conn, roz)
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-04", Decimal("0"))
     kwiecien = v7m.generuj(conn, cfg, "2026-04", data_wytworzenia=datetime(2026, 5, 20, 8, 0, 0))
     assert walidator.waliduj(kwiecien.xml_bytes).ok is True
     # Pełne zamówienie 3000,00 minus zaliczka 1000,00 netto; VAT 690,00 minus 230,00.
@@ -846,6 +871,7 @@ def test_ulga_w_okresie_ulgi_ma_korekte_w_ewidencji_i_p68_p69_i_przechodzi_xsd(
     _ulga_na_fakture_sprzedazy(conn, monkeypatch)
     sprzedaz, zakup = korekty_vat.wiersze_okresu(conn, "2026-05")
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-05", Decimal("0"))
     wynik = v7m.generuj(
         conn,
         cfg,
@@ -871,6 +897,7 @@ def test_np_ii_z_faktury_idzie_do_k11_i_k12_a_p12_tylko_z_np_ii(conn, cfg, walid
     rv.zasilanie_sprzedaz(conn, np_i)
     rv.zasilanie_sprzedaz(conn, np_ii)
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
 
     assert walidator.waliduj(wynik.xml_bytes).ok is True
@@ -900,6 +927,7 @@ def test_zwrot_z_zaplaty_po_zlozeniu_ma_data_zaplaty_i_bez_p68_przechodzi_xsd(
     conn.commit()
     sprzedaz, zakup = korekty_vat.wiersze_okresu(conn, "2026-06")
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-06", Decimal("0"))
     wynik = v7m.generuj(
         conn,
         cfg,

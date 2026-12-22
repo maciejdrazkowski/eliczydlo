@@ -9,6 +9,7 @@ programu."""
 
 from __future__ import annotations
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 import dataclasses
 import sqlite3
@@ -173,6 +174,7 @@ def _koszty_kpir(conn: sqlite3.Connection, miesiac: str) -> Decimal:
 
 
 def _jpk(conn, cfg, okres, uzasadnienie=None):
+    _zapisz_nadwyzke_otwarcia_testu(conn, okres, Decimal("0"))
     return v7m.generuj(
         conn, cfg, okres, data_wytworzenia=datetime(2026, 12, 20, 8, 0, 0), uzasadnienie=uzasadnienie
     )

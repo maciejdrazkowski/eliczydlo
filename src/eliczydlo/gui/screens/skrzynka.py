@@ -1159,7 +1159,8 @@ class EkranSkrzynka(QWidget):
             self,
             "Ogłoszenie o otwarciu likwidacji",
             f"Wpisać ogłoszenie z dnia {data.isoformat()}? Od tej daty liczy się najwcześniejszy podział majątku: "
-            f"{uslugi_likwidacja.podzial_najwczesniej(data).isoformat()}. Wpisanej daty nie poprawia się w wierszu.",
+            f"{uslugi_likwidacja.podzial_najwczesniej(data).isoformat()} (KSH art. 286 § 1). Wpisanej daty nie "
+            "poprawia się w wierszu.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
