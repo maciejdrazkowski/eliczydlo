@@ -334,4 +334,4 @@ python -m eliczydlo jpk podglad-upo --okres RRRR-MM | --plik ŚCIEŻKA
     złożenia". `--plik` nie zna środowiska i nie dostaje tego napisu.
 ```
 
-Zakup na metodzie kasowej nabywcy (art. 86 ust. 10e ustawy o VAT) wchodzi do ewidencji zakupu częściami z zapłat w miesiącu zapłaty, z `DokumentZakupu` = MK. Wiersz z `rejestr_vat_zakup.kasowa = 1` pomija zwykłe zbieranie wierszy zakupu.
+MK (`DokumentZakupu` = MK) dostaje faktura od dostawcy na metodzie kasowej (`P_16` = 1 w XML z KSeF, art. 21 ust. 1 ustawy o VAT). Zakup nabywcy na metodzie kasowej (art. 86 ust. 10e ustawy o VAT) wchodzi do ewidencji częściami z zapłat w miesiącu zapłaty bez MK, także przy miesięcznym JPK. Wiersz z `rejestr_vat_zakup.kasowa = 1` pomija zwykłe zbieranie wierszy zakupu. Wiersz od dostawcy na metodzie kasowej bez MK, zapisany przed tą regułą, odmawia JPK za swój okres, dopóki nie zostanie poprawiony przez storno dekretu i ponowne zadekretowanie.

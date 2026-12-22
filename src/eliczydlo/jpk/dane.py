@@ -30,6 +30,7 @@ from lxml import etree
 from eliczydlo.bank.przelew_mpp import kwota_vat_w_opisie
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.model import prefiks_vat_ue
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
@@ -574,6 +575,25 @@ def _dec(wartosc: object) -> Decimal:
     if wartosc is None:
         return _ZERO
     return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
+
+
+def _odmow_zakupu_bez_mk(conn: sqlite3.Connection, w: sqlite3.Row | dict[str, object], okres: str) -> None:
+    """Zakup od dostawcy na metodzie kasowej (`P_16` = 1 w XML) idzie do JPK z DokumentZakupu MK. Wiersz zapisany przed
+    tą regułą ma `kasowa = 0` albo bez MK, więc JPK za `okres` nie może go wykazać po cichu. Odmowa wskazuje fakturę
+    i poprawkę. XML czyta się tylko dla wierszy budowanego okresu. Nieczytelny XML nie daje odpowiedzi, więc wiersz
+    idzie jak dotąd: program nie zgaduje MK."""
+    if w["dokument_zakupu"] == "MK":
+        return
+    if faktury_odtworz.metoda_kasowa_zakupu_z_xml(conn, int(w["faktura_zakupu_id"])) is not True:
+        return
+    raise NieprawidloweDaneError(
+        f"Zakup {w['dowod_zakupu']} (faktura zakupu id={w['faktura_zakupu_id']}) jest od dostawcy na metodzie kasowej "
+        f"(P_16 = 1 w XML), ale wiersz rejestru nie ma DokumentZakupu MK, więc JPK za {okres} nie powstaje. "
+        "Popraw: wystornuj dekret tej faktury (`ksiegi dekret storno`) i zadekretuj ją ponownie, wiersz dostanie MK. "
+        "Gdy wiersz ma wpis KPiR, środek trwały, złożony JPK albo zamknięty okres, program tego nie poprawi "
+        "i potrzebna jest korekta poza programem.",
+        kod="jpk.zakup_bez_mk",
+    )
 
 
 def _kwoty_zakupu(conn: sqlite3.Connection, w: sqlite3.Row) -> dict[str, Decimal]:
@@ -1217,6 +1237,7 @@ def _zbierz(
             )
     # Numer LpZakupu ciągły z wierszami WNT przemieszczenia wyżej, a nie od nowa (JPK_V7M: unikalny LpZakupu).
     for w in wiersze_zakup:
+        _odmow_zakupu_bez_mk(conn, w, okres)
         kwoty = _kwoty_zakupu(conn, w)
         zakup.append(
             WierszZakupu(
@@ -1243,8 +1264,10 @@ def _zbierz(
         zakup.append(replace(korekta_dopisana, lp=len(zakup) + 1))
 
     # Zakup na metodzie kasowej (art. 86 ust. 10e ustawy o VAT) wchodzi do ewidencji częściami z zapłat
-    # w tym okresie. Oznaczenie MK to dowód nabycia dla takiego zakupu (TDowoduZakupu w XSD).
+    # w tym okresie. DokumentZakupu MK niesie wiersz od dostawcy na metodzie kasowej (TDowoduZakupu w XSD), a zakup
+    # nabywcy z fakturą od zwykłego dostawcy idzie bez MK.
     for w, kwoty_czesci in vat_kasowy.zakupy_okresu(conn, okres):
+        _odmow_zakupu_bez_mk(conn, w, okres)
         zakup.append(
             WierszZakupu(
                 lp=len(zakup) + 1,
@@ -1254,12 +1277,14 @@ def _zbierz(
                 data_zakupu=w["data_zakupu"],
                 data_wplywu=w["data_wplywu"],
                 nr_ksef=w["nr_ksef"],
-                dokument_zakupu="MK",
+                dokument_zakupu=w["dokument_zakupu"],
                 imp=False,
                 srodek_trwaly=bool(w["srodek_trwaly"]),
                 kwoty=kwoty_czesci,
                 kod_kraju_tin=w["kod_kraju_tin"],
-                znacznik=znacznik_zakupu(nr_ksef=w["nr_ksef"], bfk=bool(w["bfk"]), dokument_zakupu="MK"),
+                znacznik=znacznik_zakupu(
+                    nr_ksef=w["nr_ksef"], bfk=bool(w["bfk"]), dokument_zakupu=w["dokument_zakupu"]
+                ),
                 faktura_zakupu_id=w["faktura_zakupu_id"],
             )
         )
