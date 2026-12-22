@@ -91,8 +91,8 @@ def test_generuj_bez_transakcji_nie_zapisuje_informacji(klient, konto, zegar, us
 @pokrywa_mutacje("zapisz_vat_ue")
 def test_generuj_wdt_zapisuje_wybrany_rodzaj_i_plik_z_wpisem(klient, konto, zegar, ustawienia, baza_ksiegowa):
     """Udana generacja: wiersz informacji niesie okres, rodzaj z formularza, skrót pliku i plik na dysku z tym
-    rodzajem w KodFormularza. Trasa przed poprawką wysyłała stałe "VAT-UE", więc korekta VAT-UEK zapisywała
-    zwykłą informację. Kwoty: DE WDT 1000,00 zł (VAT-UE), potem drugie 1000,00 zł: BYŁO 1000, JEST 2000."""
+    rodzajem w KodFormularza. Trasa przekazuje rodzaj z formularza; stała "VAT-UE" zamiast pola zapisałaby zwykłą
+    informację zamiast korekty, a żaden test strony tego dotąd nie wykrywał. Kwoty: DE WDT 1000,00 zł (VAT-UE), potem drugie 1000,00 zł: BYŁO 1000, JEST 2000."""
     csrf = zaloguj(klient, zegar)
     faktura_id = _wdt(baza_ksiegowa, 1)
     nabycie.zapisz_dowod(
