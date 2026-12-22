@@ -225,7 +225,7 @@ def test_zaplata_calosc_z_rachunku_pln_po_kursie_4_30_poza_wykazem_zmniejsza_kos
     )
     _zaplata_z_rachunku_pln(conn, faktura, kwota="17200.00", kwota_waluty="4000.00", dzien="2026-12-15", hash_="h-n1-d")
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
     assert wynik.wylaczenia == ((2026, 12, Decimal("16000.00")),)
 
 
@@ -253,7 +253,7 @@ def test_komunikat_kosztu_liczy_zaplate_eur_po_kursie_faktury_w_zlotych(conn):
     )
     _zasiej_zaplate(conn, faktura, "1000.00", "2026-12-15", _RACHUNEK_EUR, "h-w4")
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
     assert wynik.wylaczenia == ((2026, 12, Decimal("4000.00")),)
 
 
@@ -267,7 +267,7 @@ def test_zaplata_z_rachunku_w_innej_walucie_nie_jest_przeliczana(conn):
         _gotowka(conn, faktura, "100.00")
     assert blad.value.kod == "zaplata.brak_kursu"
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
     assert (wynik.wylaczenia, wynik.nieustalone, wynik.ostrzezenia) == ((), (), ())
     assert "nie przelicza zapłaty między dwiema walutami obcymi" in wynik.tekst
 

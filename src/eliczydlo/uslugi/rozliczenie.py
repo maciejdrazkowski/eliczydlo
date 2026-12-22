@@ -580,9 +580,6 @@ def _dekrety_miesiaca(
     ]
 
 
-_RODZAJE_WYMAGAJACE_KSIEGOWANIA = frozenset({"faktura_sprzedazy", "faktura_zakupu"})
-
-
 def _problemy_dokumenty(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rok: int
 ) -> list[Problem]:
@@ -627,7 +624,7 @@ def _problemy_dokumenty(
     problemy: list[Problem] = []
 
     for dokument in uslugi_dokumenty.lezace_bez_ksiegowania(conn):
-        if dokument.rodzaj not in _RODZAJE_WYMAGAJACE_KSIEGOWANIA:
+        if dokument.rodzaj not in uslugi_dokumenty.RODZAJE_WYMAGAJACE_KSIEGOWANIA:
             continue
         if not _nalezy_do_okresu(dokument.data_dokumentu, okres):
             continue
@@ -725,6 +722,9 @@ def _problemy_dokumenty(
                 blokuje_wysylke=True,
                 obchodzalna=False,
                 rozwiazanie=(
+                    uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(faktura.id)
+                    if ksiegi_handlowe and faktura.rodzaj_faktury == "KOR_ZAL"
+                    else (
                     (
                         "zadekretuj tę fakturę w dzienniku — dopóki nie wejdzie "
                         "do ksiąg, blokuje domknięcie miesiąca i wysyłkę:\n"
@@ -744,6 +744,7 @@ def _problemy_dokumenty(
                         "księgi, blokuje zamknięcie miesiąca i wysyłkę:\n"
                         "        python -m eliczydlo kpir zaksieguj zakup "
                         f"--faktura-id {faktura.id} --miesiac {okres}"
+                    )
                     )
                 ),
             )
@@ -1068,8 +1069,9 @@ def _problemy_ksiag(
             )
         )
 
-    # Dwa konta rozrachunkowe: 200 (należności) i 210 (zobowiązania). Każde liczy się osobno,
-    # bo rozjazd na 210 nie zmienia salda 200 i bez tej pętli nikt by go nie zobaczył.
+    # Konta rozrachunkowe zespołu 2: 200 należności, 210 zobowiązania. Każde liczy się
+    # osobno: rozjazd na 210 (zakup stornowany, zapłata zaksięgowana ręcznie) nie zmienia
+    # salda 200 i przy sprawdzaniu samego 200 zamknięcie miesiąca przechodziło bez problemu.
     for konto in (ksiegi_rozrachunki.KONTO_ODBIORCY, ksiegi_rozrachunki.KONTO_DOSTAWCY):
         zgodnosc = uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(
             conn, na_dzien=na_dzien, konto_syntetyczne=konto
@@ -1907,13 +1909,29 @@ def waliduj_gotowosc_okresu_obrotowego(
     do KSeF albo JPK i faktura bez dekretu. Pieczęć jest nieodwracalna,
     a po niej wyzwalacze migracji 0036 nie wpuszczają już żadnego dekretu do okresu.
 
-    Wołana w `klienci.polecenia.zamknij_okres` w tej samej transakcji co pieczęć."""
+    Wołana w `zamknij_okres_obrotowy` w tej samej transakcji co pieczęć."""
     _odmow_gdy_miesiace_niegotowe(
         cfg,
         conn,
         _miesiace_okresu_obrotowego(okres_obrotowy),
         f"okresu obrotowego „{okres_obrotowy.nazwa}”",
     )
+
+
+def zamknij_okres_obrotowy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+) -> uslugi_ksiegi.WynikZamknieciaOkresu:
+    """„Zamknij okres” (okno, strona, CLI): jedyna droga do pieczęci okresu obrotowego.
+
+    Bramka `waliduj_gotowosc_okresu_obrotowego` i pieczęć `uslugi.ksiegi.zamknij_okres` idą w JEDNEJ
+    transakcji, więc odmowa bramki nie zostawia częściowego zamknięcia. Bramka żyje w tej usłudze, a nie
+    w kliencie, żeby CLI, okno i strona odmawiały tak samo. Bramka siedzi tu, a nie w `uslugi.ksiegi`,
+    bo `rozliczenie` importuje `ksiegi` i odwrotny import dałby cykl.
+    """
+    with transakcja(conn):
+        okres = ksiegi_model.okres_po_id(conn, okres_id)
+        waliduj_gotowosc_okresu_obrotowego(cfg, conn, okres)
+        return uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
 
 
 def _odmow_gdy_miesiace_niegotowe(
@@ -3712,8 +3730,13 @@ def _zobowiazania_platnika(
     bez_rodzaju = place_lista.okresy_bez_rodzaju(conn).get(okres)
     if bez_rodzaju is not None:
         # Pozycja bez rodzaju: PIT-4 i PIT-8AR tego miesiąca bez kwoty. Zero albo częściowa suma byłaby zaniżeniem.
-        zaplacono = wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4, rok=int(okres[:4])).get(
-            okres, Decimal("0")
+        # Wspólny wiersz PIT-4 i PIT-8AR sumuje wpłaty obu rodzajów za miesiąc: bez tego wpłata PIT-8AR znika z zapłaconych.
+        zaplacono = sum(
+            (
+                wplaty.sumy_po_okresach(conn, rodzaj=rodzaj, rok=int(okres[:4])).get(okres, Decimal("0"))
+                for rodzaj in (wplaty.RODZAJ_ZALICZKA_PIT4, wplaty.RODZAJ_ZALICZKA_PIT8AR)
+            ),
+            Decimal("0"),
         )
         pozycje.append(
             _zobowiazanie_bez_kwoty(

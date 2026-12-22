@@ -267,7 +267,12 @@ def odnotuj_dra_rca(
             return {"tekst": f"{odnotowanie.zdanie} SHA-256 pliku: {sha256}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "dra_rca_odnotuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "dra_rca_odnotuj",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan)
 
@@ -422,7 +427,12 @@ def zasilek_zus_platnika(
 
         # Odmowa przed zapisem zwalnia token, więc poprawione pole wysłane tym samym tokenem się wykonuje.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "dra_rca_zasilek", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "dra_rca_zasilek",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Zasiłek ZUS płatnika", wynik, stan, odswiez_widok=True)
 
@@ -456,7 +466,12 @@ def wniosek_wyrownania_platnika(
 
         # Odmowa przed zapisem zwalnia token, jak przy zasiłku: poprawione pole wysłane tym tokenem się wykonuje.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "dra_rca_wniosek_wyrownania", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "dra_rca_wniosek_wyrownania",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Wniosek o wyrównanie do 100 %", wynik, stan, odswiez_widok=True)
 
@@ -491,6 +506,7 @@ def usun_wniosek_wyrownania_platnika(
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={okres_napis}",
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -587,7 +603,12 @@ def ujmij_nkup_platnika(request: Request, token_operacji: str = Form(""), okres:
             return {"tekst": f"Nkup składek płatnika ujęty (różnica podatkowa #{id_roznicy})."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "platnik_nkup", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "platnik_nkup",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Nkup składek spółki", wynik, stan)
 
@@ -608,7 +629,12 @@ def oznacz_ujete_recznie_strona(request: Request, okres: str = Form(""), token_o
             return {"tekst": zdanie}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "dra_rca_ujeto_recznie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "dra_rca_ujeto_recznie",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Wynagrodzenie płatnika", wynik, stan)
 

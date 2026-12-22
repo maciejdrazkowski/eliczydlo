@@ -145,7 +145,7 @@ def test_mieszana_zaplata_z_wyciagu_wyklucza_tylko_czesc_spoza_wykazu(conn):
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "12000.00", "2026-12-15", _RACHUNEK_WYKAZ, "h1")
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "8000.00", "2026-12-15", _RACHUNEK_SPOZA, "h2")
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ((2026, 12, Decimal("8000.00")),)
 
@@ -158,7 +158,7 @@ def test_zaw_nr_zapisany_przywraca_koszt_zaplaty_spoza_wykazu(conn):
     _zasiej_status_vat(conn, "2027-02-10")
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2027-02-10", _RACHUNEK_SPOZA, "h3")
 
-    przed = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    przed = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
     assert przed.wylaczenia == ((2027, 2, Decimal("20000.00")),)
 
     uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
@@ -169,7 +169,7 @@ def test_zaw_nr_zapisany_przywraca_koszt_zaplaty_spoza_wykazu(conn):
         kontekst=kontekst_testowy("zaw-nr test"),
     )
 
-    po = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    po = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
     assert po.wylaczenia == ()
 
 
@@ -179,7 +179,7 @@ def test_faktura_2027_zaplata_spoza_wykazu_nie_wyklucza_kosztu(conn):
     faktura_id = _zasiej_fakture(conn, "20000.00", "2027-01-04", "FZ/3")
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2027-01-05", _RACHUNEK_SPOZA, "h4")
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ()
     assert len(wynik.ostrzezenia) == 1
@@ -192,13 +192,13 @@ def test_zaplata_mpp_z_wyciagu_nie_wyklucza_kosztu(conn):
     _zasiej_status_vat(conn, "2026-12-15")
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "18000.00", "2026-12-15", _RACHUNEK_SPOZA, "h6")
 
-    bez_mpp = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    bez_mpp = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
     assert bez_mpp.wylaczenia == ((2026, 12, Decimal("18000.00")),)
 
     conn.execute("UPDATE wyciag_pozycja SET zaplata_mpp = 1 WHERE faktura_zakupu_id = ?", (faktura_id,))
     conn.commit()
 
-    z_mpp = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    z_mpp = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
     assert z_mpp.wylaczenia == ()
 
 
@@ -216,7 +216,7 @@ def test_gotowka_zapisana_w_bazie_wyklucza_koszt(conn):
         dzisiaj=date(2027, 3, 1),
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ((2027, 3, Decimal("20000.00")),)
 
@@ -235,7 +235,7 @@ def test_wplyw_z_wyciagu_nie_jest_zaplata_dostawcy(conn):
     )
     conn.commit()
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ()
     assert wynik.ostrzezenia == ()
@@ -399,7 +399,7 @@ def test_zaw_nr_przy_pierwszej_zaplacie_zwalnia_nastepna_zaplate_na_ten_rachunek
         kontekst=kontekst_testowy("zaw-nr para"),
     )
 
-    wynik_b = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_b)
+    wynik_b = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_b, rodzaj_ksiegi="kpir")
     assert wynik_b.wylaczenia == ()
     assert wynik_b.ostrzezenia == ()
 
@@ -418,7 +418,7 @@ def test_zaw_nr_poza_terminem_od_pierwszej_zaplaty_nie_przywraca_kosztu(conn):
         kontekst=kontekst_testowy("zaw-nr poza terminem"),
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_a)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_a, rodzaj_ksiegi="kpir")
     assert wynik.wylaczenia == ((2026, 10, Decimal("20000.00")),)
 
 
@@ -440,7 +440,7 @@ def test_zaw_nr_liczy_sie_od_zaplaty_spoza_wykazu_nie_od_dnia_potwierdzenia(conn
         kontekst=kontekst_testowy("zaw-nr od drugiej zaplaty"),
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
     assert (wynik.wylaczenia, wynik.ostrzezenia) == ((), ())
 
 
@@ -462,7 +462,7 @@ def test_zaplata_mpp_nie_zaczyna_terminu_zaw_nr(conn):
         kontekst=kontekst_testowy("zaw-nr po mpp"),
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
     assert (wynik.wylaczenia, wynik.ostrzezenia) == ((), ())
 
 
@@ -483,7 +483,7 @@ def test_zaplata_za_fakture_do_progu_nie_zaczyna_terminu_zaw_nr(conn):
         kontekst=kontekst_testowy("zaw-nr po zaplacie do progu"),
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, duza)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, duza, rodzaj_ksiegi="kpir")
     assert (wynik.wylaczenia, wynik.ostrzezenia) == ((), ())
 
 
@@ -500,7 +500,7 @@ def test_koszt_zaksiegowanej_faktury_bierze_kwote_z_kpir(conn):
     )
     conn.commit()
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
 
     # 10 000 zł x 21 000 zł / 24 600 zł = 8 536,59 zł. Z netto (20 000 zł) wyszłoby 8 130,08 zł.
     assert wynik.wylaczenia == ((2026, 12, Decimal("8536.59")),)
@@ -509,7 +509,7 @@ def test_koszt_zaksiegowanej_faktury_bierze_kwote_z_kpir(conn):
 
 def test_komunikat_kosztu_nieistniejacej_faktury_to_odmowa(conn):
     with pytest.raises(NieprawidloweDaneError):
-        uslugi_kontrahenci.komunikat_kosztu_faktury(conn, 999)
+        uslugi_kontrahenci.komunikat_kosztu_faktury(conn, 999, rodzaj_ksiegi="kpir")
 
 
 def test_zaplata_mpp_nie_wyklucza_kosztu_ani_nie_ostrzega_przy_rachunku_spoza_wykazu(conn):
@@ -522,7 +522,7 @@ def test_zaplata_mpp_nie_wyklucza_kosztu_ani_nie_ostrzega_przy_rachunku_spoza_wy
     conn.execute("UPDATE wyciag_pozycja SET zaplata_mpp = 1 WHERE faktura_zakupu_id = ?", (faktura_id,))
     conn.commit()
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ()
     assert wynik.ostrzezenia == ()
@@ -547,7 +547,7 @@ def test_zaw_nr_przy_pierwszej_zaplacie_obejmuje_kolejna_zaplate_na_ten_rachunek
         kontekst=kontekst_testowy("zaw-nr pierwsza zaplata"),
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, druga)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, druga, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ()
     assert wynik.ostrzezenia == ()
@@ -566,7 +566,7 @@ def test_faktura_w_euro_liczy_prog_i_koszt_w_zlotych_po_kursie_nbp(conn):
         conn, faktura_id, "5000.00", "2026-12-15", _RACHUNEK_SPOZA, "h9", rachunek_wlasny=_RACHUNEK_WLASNY_EUR
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ((2026, 12, Decimal("21000.00")),)
     assert "nie przekracza" not in wynik.tekst
@@ -585,7 +585,7 @@ def test_faktura_w_euro_zaplacona_z_rachunku_pln_liczy_koszt_z_czesci_faktury_po
     )
     _zasiej_roznice_kursowa(conn, pozycja_id, faktura_id, "5000.00")
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ((2026, 12, Decimal("21000.00")),)
 
@@ -601,7 +601,7 @@ def test_faktura_w_euro_zaplata_z_rachunku_pln_bez_wiersza_roznicy_nie_jest_ocen
         conn, faktura_id, "21300.00", "2026-12-15", _RACHUNEK_SPOZA, "h41", rachunek_wlasny=_RACHUNEK_WLASNY_PLN
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert "Nie ustalono kosztu zapłaty z 2026-12-15" in wynik.tekst
     assert wynik.wylaczenia == ()
@@ -616,7 +616,7 @@ def test_faktura_w_euro_zaplata_z_rachunku_bez_waluty_w_kartotece_nie_jest_oceni
     _zasiej_status_vat(conn, "2026-12-15")
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "5000.00", "2026-12-15", _RACHUNEK_SPOZA, "h42")
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert "Nie ustalono kosztu zapłaty z 2026-12-15" in wynik.tekst
     assert wynik.wylaczenia == ()
@@ -640,7 +640,7 @@ def test_faktura_w_euro_zaplata_z_rachunku_pln_bez_wiersza_nie_blokuje_oceny_res
         conn, faktura_id, "1000.00", "2026-12-16", _RACHUNEK_SPOZA, "h43b", rachunek_wlasny=_RACHUNEK_WLASNY_EUR
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert "Nie ustalono kosztu zapłaty z 2026-12-15" in wynik.tekst
     assert wynik.wylaczenia == ((2026, 12, Decimal("4200.00")),)
@@ -660,7 +660,7 @@ def test_faktura_w_euro_ponizej_progu_nie_ocenia_zaplat_bez_wiersza_roznicy(conn
         conn, faktura_id, "4300.00", "2026-12-15", _RACHUNEK_SPOZA, "h44", rachunek_wlasny=_RACHUNEK_WLASNY_PLN
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.tekst.startswith("Transakcja nie przekracza 15 000 zł")
     assert wynik.wylaczenia == ()
@@ -677,7 +677,7 @@ def test_zaplata_bez_daty_zlecenia_dostaje_date_po_dopasowaniu_i_wylacza_koszt(c
     conn.execute("UPDATE wyciag_pozycja SET data_zlecenia = NULL WHERE id = ?", (pozycja_id,))
     conn.commit()
 
-    przed = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    przed = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert przed.wylaczenia == ()
     assert przed.bez_daty == ((2026, 12, Decimal("20000.00")),)
@@ -685,7 +685,7 @@ def test_zaplata_bez_daty_zlecenia_dostaje_date_po_dopasowaniu_i_wylacza_koszt(c
 
     bank_dopasowanie.ustaw_date_zlecenia(conn, pozycja_id, data_zlecenia=date(2026, 12, 15))
 
-    po = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    po = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert po.bez_daty == ()
     assert po.wylaczenia == ((2026, 12, Decimal("20000.00")),)
@@ -710,7 +710,7 @@ def test_faktura_w_walucie_bez_kursu_nbp_zglasza_brak_oceny(conn):
     conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (faktura_id,))
     conn.commit()
 
-    komunikat = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    komunikat = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert komunikat.tekst.startswith("Nie ustalono kosztu")
     assert komunikat.wylaczenia == ()
@@ -725,15 +725,74 @@ def test_import_uslug_i_zwolniony_dostawca_nie_wykluczaja_kosztu(conn):
     _zasiej_zaplate_z_wyciagu(conn, zagraniczna, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h91")
     _zasiej_zaplate_z_wyciagu(conn, krajowa, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h92")
 
-    assert uslugi_kontrahenci.komunikat_kosztu_faktury(conn, zagraniczna).wylaczenia == ()
-    nieznany = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, krajowa)
+    assert uslugi_kontrahenci.komunikat_kosztu_faktury(conn, zagraniczna, rodzaj_ksiegi="kpir").wylaczenia == ()
+    nieznany = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, krajowa, rodzaj_ksiegi="kpir")
     assert (nieznany.wylaczenia, nieznany.nieustalone) == ((), ((2026, 12, Decimal("20000.00")),))
     _zasiej_status_vat(conn, "2026-12-15", "Zwolniony")
-    zwolniony = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, krajowa)
+    zwolniony = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, krajowa, rodzaj_ksiegi="kpir")
     assert (zwolniony.wylaczenia, zwolniony.nieustalone, zwolniony.ostrzezenia) == ((), (), ())
 
 
-def test_wykaz_sprawdza_sie_na_date_zlecenia_a_nie_waluty(conn):
+def test_gotowka_za_fakture_w_walucie_obcej_dostaje_ostrzezenie_o_roznicy(conn):
+    """C038#9: gotówka 20 000,00 zł za fakturę w EUR nie idzie przez rachunek ani wyciąg, więc program nie liczy
+    od niej różnicy kursowej. Komunikat kosztu tej faktury ma to powiedzieć, a zaraz po zapisie pokazują go CLI, okno i strona."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2027-02-20", "FZ/W1")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.0000' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura_id,
+        data=date(2027, 3, 1),
+        kwota_tekst="20000,00",
+        kontekst=kontekst_testowy("gotowka EUR"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
+
+    assert len(wynik.ostrzezenia) == 1
+    assert wynik.ostrzezenia[0].startswith("Zapłata bez rachunku za fakturę w walucie EUR: program nie liczy różnicy kursowej")
+    assert wynik.tekst.endswith(wynik.ostrzezenia[0])
+    assert wynik.ostrzezenia[0].endswith("w jakiejkolwiek formie (art. 24c ust. 7 ustawy o PIT).")
+
+
+def test_gotowka_za_fakture_w_walucie_obcej_w_spolce_podaje_ustawe_o_cit(conn):
+    """Spółka prowadzi księgi handlowe, więc dzień zapłaty ustala art. 15a ust. 7 ustawy o CIT, a nie PIT."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2027-02-20", "FZ/W3")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.0000' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura_id,
+        data=date(2027, 3, 1),
+        kwota_tekst="20000,00",
+        kontekst=kontekst_testowy("gotowka EUR spolka"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="ksiegi_handlowe")
+
+    assert len(wynik.ostrzezenia) == 1
+    assert wynik.ostrzezenia[0].endswith("w jakiejkolwiek formie (art. 15a ust. 7 ustawy o CIT).")
+    assert "PIT" not in wynik.ostrzezenia[0]
+
+
+def test_gotowka_za_fakture_w_zlotych_nie_dostaje_ostrzezenia_o_walucie(conn):
+    """Faktura w PLN nie ma różnicy kursowej, więc gotówka za nią nie niesie ostrzeżenia o walucie."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2027-02-20", "FZ/W2")
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura_id,
+        data=date(2027, 3, 1),
+        kwota_tekst="20000,00",
+        kontekst=kontekst_testowy("gotowka PLN"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
+
+    assert wynik.ostrzezenia == ()
+    assert "w walucie" not in wynik.tekst
+
+
+def test_wykaz_sprawdza_sie_na_dzien_zlecenia_a_nie_waluty(conn):
     """Faktura 10.12.2026 na 20 000 zł. Zlecenie przelewu 15.12.2026, waluta 16.12.2026. Rachunek był w wykazie
     tylko 15.12.2026, a status VAT dostawcy czynny oba dni. Art. 22p ust. 1 pkt 2 i ust. 4 pkt 1 PIT: liczy się dzień zlecenia,
     więc koszt zostaje. Przy dniu waluty (16.12) wykazu by nie było i program wyłączyłby 20 000 zł."""
@@ -745,7 +804,7 @@ def test_wykaz_sprawdza_sie_na_date_zlecenia_a_nie_waluty(conn):
         conn, faktura_id, "20000.00", "2026-12-16", _RACHUNEK_WYKAZ, "h20", data_zlecenia="2026-12-15"
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ()
     assert wynik.ostrzezenia == ()
@@ -761,7 +820,7 @@ def test_wykaz_z_dnia_waluty_nie_zastepuje_dnia_zlecenia(conn):
         conn, faktura_id, "20000.00", "2026-12-16", _RACHUNEK_WYKAZ, "h21", data_zlecenia="2026-12-15"
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
 
@@ -776,7 +835,7 @@ def test_zaplata_bez_daty_zlecenia_nie_wyklucza_kosztu_tylko_jest_nieustalona(co
     conn.execute("UPDATE wyciag_pozycja SET data_zlecenia = NULL WHERE faktura_zakupu_id = ?", (faktura_id,))
     conn.commit()
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ()
     assert wynik.nieustalone == ()
@@ -789,7 +848,7 @@ def test_zaplata_bez_daty_zlecenia_nie_wyklucza_kosztu_tylko_jest_nieustalona(co
     _zasiej_zaplate_z_wyciagu(conn, zagraniczna, "20000.00", "2026-12-16", _RACHUNEK_SPOZA, "h23")
     conn.execute("UPDATE wyciag_pozycja SET data_zlecenia = NULL WHERE faktura_zakupu_id = ?", (zagraniczna,))
     conn.commit()
-    bez_skutku = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, zagraniczna)
+    bez_skutku = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, zagraniczna, rodzaj_ksiegi="kpir")
     assert (bez_skutku.wylaczenia, bez_skutku.bez_daty) == ((), ())
 
 
@@ -803,7 +862,7 @@ def test_wylaczenie_kosztu_liczy_sie_w_miesiacu_zlecenia_a_nie_waluty(conn):
         conn, faktura_id, "20000.00", "2027-01-04", _RACHUNEK_SPOZA, "h60", data_zlecenia="2026-12-31"
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
     assert wynik.bez_daty == ()
@@ -827,6 +886,20 @@ def test_lista_do_zaplaty_bez_tytulu_dla_zaplaconej_i_bez_pominietej(conn):
     assert lista[zaplacona].zaplacona and lista[zaplacona].tytul_przelewu is None
     assert "zapłacona" in (lista[zaplacona].komunikat_mpp or "")
     assert not lista[czeka].zaplacona and lista[czeka].przelew_zbiorczy is None
+
+
+def test_wycofana_faktura_nie_wchodzi_na_liste_do_zaplaty(conn):
+    """Wycofanej faktury nie ma czego opłacać, więc lista „Do zapłaty” i lista sprawdzenia rachunku jej nie pokazują."""
+    wycofana = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/WYC-1")
+    czeka = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/WYC-2")
+    conn.execute(
+        "UPDATE faktura_zakupu SET anulowany_powod = 'błędna faktura', anulowano_data = '2026-12-05' WHERE id = ?",
+        (wycofana,),
+    )
+    conn.commit()
+
+    assert [p.faktura.faktura_zakupu_id for p in uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))] == [czeka]
+    assert [f.faktura_zakupu_id for f in uslugi_kontrahenci.faktury_do_sprawdzenia_rachunku(conn)] == [czeka]
 
 
 def _faktura_w_euro(conn, numer: str, kurs_nbp: str | None) -> int:
@@ -857,7 +930,7 @@ def test_komunikat_kosztu_faktury_w_euro_wylacza_koszt_w_zlotych(conn):
     pozycja = _zasiej_zaplate_z_wyciagu(conn, faktura, "16000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-eur-2")
     _zasiej_roznice_kursowa(conn, pozycja, faktura, "4000.00")
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
     assert wynik.wylaczenia == ((2026, 12, Decimal("16000.00")),)
 
 
@@ -869,7 +942,7 @@ def test_faktura_w_euro_bez_kursu_nie_podaje_kwoty_i_trafia_na_liste(conn):
     _zasiej_zaplate_z_wyciagu(conn, faktura, "16000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-eur-3")
 
     assert faktura in [f.faktura_zakupu_id for f in uslugi_kontrahenci.faktury_do_sprawdzenia_rachunku(conn)]
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
     assert (wynik.wylaczenia, wynik.nieustalone, wynik.ostrzezenia) == ((), (), ())
     assert "bez kursu NBP" in wynik.tekst
     assert "16000" not in wynik.tekst and "16 000" not in wynik.tekst
@@ -918,7 +991,7 @@ def test_data_zlecenia_przesuwa_wykaz_na_date_zlecenia(conn):
     _zasiej_pozytywne_sprawdzenie(conn, _RACHUNEK_SPOZA, "2026-12-31")
     _zaplata_z_dniem_zlecenia(conn, faktura, "2027-01-04", "2026-12-31", "h-z1")
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
     assert (wynik.wylaczenia, wynik.ostrzezenia) == ((), ())
 
 
@@ -937,7 +1010,7 @@ def test_zaw_nr_liczy_sie_od_dnia_zlecenia_nie_od_daty_waluty(conn):
         kontekst=kontekst_testowy("zaw-nr od zlecenia"),
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
     assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
 
 
@@ -948,7 +1021,7 @@ def test_zaplata_bez_dnia_zlecenia_nie_orzeka_o_wylaczeniu(conn):
     _zasiej_status_vat(conn, "2026-12-15")
     _zaplata_z_dniem_zlecenia(conn, faktura, "2026-12-15", None, "h-z3")
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
     assert (wynik.wylaczenia, wynik.nieustalone, wynik.ostrzezenia) == ((), (), ())
     assert wynik.bez_daty == ((2026, 12, Decimal("20000.00")),)
     assert "brak daty zlecenia przelewu" in wynik.tekst
@@ -995,7 +1068,7 @@ def test_gotowka_wylacza_koszt_netto_a_nie_brutto_gdy_vat_odliczony(conn):
         kontekst=kontekst_testowy("gotowka VAT odliczony"),
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
 
@@ -1013,7 +1086,7 @@ def test_gotowka_czesciowa_wylacza_czesc_kosztu_przy_proporcji_odliczenia(conn):
         kontekst=kontekst_testowy("gotowka VAT czesciowy"),
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ((2026, 12, Decimal("11150.00")),)
 
@@ -1030,7 +1103,7 @@ def test_vat_bez_wpisu_w_rejestrze_nie_podaje_kwoty_kosztu(conn):
         kontekst=kontekst_testowy("gotowka VAT bez rejestru"),
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ()
     assert "Nie wiadomo, jaka część faktury" in wynik.tekst
@@ -1208,7 +1281,7 @@ def test_odmowne_sprawdzenie_z_dnia_zaplaty_nie_potwierdza_rachunku(conn):
     _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-15", 0)
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-w1")
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
 
@@ -1221,7 +1294,7 @@ def test_pozytywne_sprawdzenie_z_dnia_wczesniejszego_nie_potwierdza_zaplaty(conn
     _zasiej_pozytywne_sprawdzenie(conn, _RACHUNEK_SPOZA, "2026-12-14")
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-w2")
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
 
@@ -1259,7 +1332,7 @@ def test_pierwsza_zaplata_dla_zaw_nr_pomija_zaplate_bez_skutku(conn, przypadek):
         kontekst=kontekst_testowy("zaw-nr przed pierwsza zaplata"),
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, fb)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, fb, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
 
@@ -1278,7 +1351,7 @@ def test_zaw_nr_innego_rachunku_nie_przywraca_kosztu(conn):
         kontekst=kontekst_testowy("zaw-nr innego rachunku"),
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
 
@@ -1299,7 +1372,7 @@ def test_zaw_nr_sprzed_zaplaty_nie_zastepuje_pozniejszego_poza_terminem(conn):
             kontekst=kontekst_testowy("zaw-nr sprzed i poza terminem"),
         )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ((2027, 2, Decimal("20000.00")),)
 
@@ -1321,7 +1394,7 @@ def test_zaw_nr_liczy_sie_od_zlecenia_przelewu_a_nie_od_daty_waluty(conn):
         kontekst=kontekst_testowy("zaw-nr test"),
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
 
@@ -1343,7 +1416,7 @@ def test_zaw_nr_zlozony_w_dniu_zlecenia_przed_waluta_obejmuje_zaplate(conn):
         kontekst=kontekst_testowy("zaw-nr test"),
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ()
     assert wynik.ostrzezenia == ()
@@ -1358,7 +1431,7 @@ def test_komunikaty_o_statusie_vat_i_wykazie_podaja_date_zlecenia_a_nie_waluty(c
         conn, faktura_id, "20000.00", "2026-12-16", _RACHUNEK_SPOZA, "h70", data_zlecenia="2026-12-15"
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.nieustalone == ((2026, 12, Decimal("20000.00")),)
     assert "z dnia zlecenia przelewu" in wynik.tekst
@@ -1381,7 +1454,7 @@ def test_zaw_nr_w_pierwszym_dniu_roboczym_po_terminie_z_zlecenia_w_piatek_obejmu
         kontekst=kontekst_testowy("zaw-nr test"),
     )
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     assert wynik.wylaczenia == ()
     assert wynik.ostrzezenia == ()

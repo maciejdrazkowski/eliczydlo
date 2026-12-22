@@ -368,7 +368,7 @@ RODZAJE_RYCZALTU_ZLECEN: tuple[str, ...] = ("umowa_zlecenia", "umowa_o_dzielo", 
 
 def czy_ryczalt_zlecenia(
     rodzaj: str,
-    brutto: Decimal,
+    przychod: Decimal,
     naleznosc_umowy: Decimal | None,
     prog: Decimal,
     *,
@@ -379,13 +379,15 @@ def czy_ryczalt_zlecenia(
     pracownikiem płatnika. Próg bierze się z umowy, nie z pozycji: pozycja to jedna z rat.
     `naleznosc_umowy` to `None`, gdy umowa nie określa kwoty (odpowiedź „nieokreślona”): warunku ustawowego
     nie da się wtedy stwierdzić, więc pozycja idzie skalą. Brak odpowiedzi i kwotę mniejszą od wynagrodzenia
-    pozycji rozstrzyga wołający, nie ta funkcja. `brutto` to wynagrodzenie w gotówce, bez natury; 12 % liczy się
-    od całego przychodu pozycji z naturą (`wylicz`). Zero to pozycja bez wynagrodzenia (sam zasiłek płatnika albo
-    sam przychód PPK), a nie zlecenie idące ryczałtem. Osoba będąca pracownikiem płatnika (umowa o pracę u tego
-    płatnika) ryczałtu nie dostaje: przepis to wyłącza wprost, więc jej zlecenie idzie skalą."""
+    pozycji rozstrzyga wołający, nie ta funkcja. `przychod` to cały przychód pozycji z naturą: od niego liczy się
+    12 % (`wylicz`). Samej natury bez gotówki program w pozycji z ryczałtem nie przyjmuje: wejście wymaga brutto
+    większego od zera, a brutto 0 zostaje dopuszczone tylko przy zasiłku płatnika albo przychodzie PPK, które z ryczałtem
+    się nie łączą (`uslugi/place.py`: `_kwota` i `_licz_pozycje`). Zero w tym predykacie to pozycja bez
+    wynagrodzenia, a nie zlecenie idące ryczałtem. Osoba będąca pracownikiem płatnika
+    (umowa o pracę u tego płatnika) ryczałtu nie dostaje: przepis to wyłącza wprost, więc jej zlecenie idzie skalą."""
     if rodzaj not in RODZAJE_RYCZALTU_ZLECEN or pracownik_platnika:
         return False
-    return ZERO < brutto and naleznosc_umowy is not None and naleznosc_umowy <= prog
+    return ZERO < przychod and naleznosc_umowy is not None and naleznosc_umowy <= prog
 
 
 def natura_samochodu(

@@ -706,6 +706,30 @@ def test_dwie_wplaty_jednej_faktury_daja_vat_raz(tmp_path, conn):
     assert dane.razem.kwota == Decimal("852.54")
 
 
+def test_wplata_rozdzielona_na_fakture_wchodzi_jako_jej_przydzial(tmp_path, conn):
+    """Wpłata 1230,00 zł z wyciągu rozdzielona przydziałem 1230,00 zł na fakturę brutto 1230,00 zł (VAT 230,00 zł).
+    FK na pozycji jest NULL, więc bez przydziałów wpłata wyglądałaby na bez faktury i VAT byłby nieznany.
+    Przydział to wpłata tej faktury: VAT 230,00 zł, a razem 230,00 + 190,00 + 432,54 = 852,54 zł, jak przy
+    wpłacie bezpośrednio za tę samą kwotę (`test_rezerwa_miesiaca_z_wplata_vat_pit_liniowy_i_zdrowotna`)."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    pozycja = wplata_klienta(conn, faktura_id=None, kwota="1230.00", data="2026-03-20")
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, 1, 123000)",
+        (pozycja,),
+    )
+    conn.commit()
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.vat.status == "kwota" and dane.vat.kwota == Decimal("230.00")
+    assert len(dane.wplaty) == 1
+    assert dane.wplaty[0].kwota_tekst == "1230,00 zł"
+    assert dane.wplaty[0].faktura == "FV/2026/1"
+    assert dane.razem.kwota == Decimal("852.54")
+
+
 def test_wplata_czesciowa_faktury_to_vat_nieznana_z_kwota_brutto(tmp_path, conn):
     """Wpłata 600 zł za fakturę brutto 1230 zł: VAT nie jest pewny, bo faktura nie
     została opłacona w całości. Powód podaje obie kwoty; razem nie udaje sumy

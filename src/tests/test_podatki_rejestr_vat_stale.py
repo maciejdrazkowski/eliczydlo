@@ -222,7 +222,7 @@ def test_zaw_nr_siodmy_dzien_w_terminie_a_osmy_nie(conn, zlozenie, w_terminie):
     )
     conn.commit()
 
-    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
     if w_terminie:
         assert wynik.wylaczenia == ()

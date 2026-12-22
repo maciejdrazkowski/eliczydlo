@@ -185,8 +185,9 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ),
     ("eliczydlo.uslugi.zus", "wakacje_wlasciciela"): (
         "predykat „właściciel ma wakacje składkowe za okres” (art. 17a); tylko odczyt. Okno wybiera nim drogę "
-        "odnotowania DRA płatnika; CLI dla takiego miesiąca ma to samo w `zus dra-rca-kedu-zlozenie`, które woła "
-        "`odnotuj_zlozenie_dra_rca`."
+        "odnotowania DRA płatnika (`odnotuj_zlozenie_dra_kedu`). CLI nie woła go wprost: `zlozenia dodaj` dostaje "
+        "ten sam wybór przez `uslugi.zus.sprawdz_reczne_zlozenie`, które odmawia z poleceniem "
+        "`zus dra-rca-kedu-zlozenie`."
     ),
     ("eliczydlo.uslugi.zakupy_zagraniczne", "dzien_obowiazku"): (
         "dzień obowiązku podatkowego importu usług (tylko odczyt daty); okno i strona liczą z niego "
@@ -730,6 +731,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zapisz_stawke_przemieszczenia"),
         (_MODUL_ADAPTERA, "anuluj_call_off"),
         (_MODUL_ADAPTERA, "anuluj_zdarzenie_call_off"),
+        (_MODUL_ADAPTERA, "wycofaj_dostawe_art17"),
         (_MODUL_ADAPTERA, "zamknij_wylaczenie"),
         (_MODUL_ADAPTERA, "ustanie_wylaczenia"),
         (_MODUL_ADAPTERA, "koryguj_fakture"),

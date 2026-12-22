@@ -68,6 +68,27 @@ def test_pusta_kwota_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia
     assert liczba_dziennika(ustawienia, "informacja_pit_zapisana") == 0
 
 
+@pokrywa_mutacje("zapisz_informacje_pit11")
+def test_dodaj_po_odmowie_poprawione_dane_z_tym_samym_tokenem_zapisuja_wiersz(klient, konto, csrf_sesji, ustawienia):
+    """Pusta składka to odmowa przed zapisem, więc ten sam token wykonuje poprawione dodanie. Ponowne wysłanie
+    tych samych danych nie zapisuje drugiego wiersza ani drugiego wpisu dziennika."""
+    token = "token-pit11-dodaj-po-odmowie-0123"
+    odmowa = _dodaj(klient, csrf_sesji, token=token, skladki="")
+    assert "Uzupełnij" in odmowa.text and "składki społeczne" in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, INFORMACJE) == []
+
+    poprawka = _dodaj(klient, csrf_sesji, token=token, skladki="0,00")
+    assert "Zapisano informację od płatnika" in poprawka.text, poprawka.text
+    assert wiersze(ustawienia, INFORMACJE) == [
+        (2026, "PIT-11", "Firma Testowa Sp. z o.o.", NIP_PLATNIKA, "stosunek_pracy")
+    ]
+
+    powtorka = _dodaj(klient, csrf_sesji, token=token, skladki="0,00")
+    assert "nic nie zapisano drugi raz" in powtorka.text
+    assert len(wiersze(ustawienia, INFORMACJE)) == 1
+    assert liczba_dziennika(ustawienia, "informacja_pit_zapisana") == 1
+
+
 @pokrywa_mutacje("usun_informacje_pit11")
 def test_usun_informacje_usuwa_wiersz_i_zostawia_tresc_w_dzienniku(klient, konto, csrf_sesji, ustawienia):
     _dodaj(klient, csrf_sesji)

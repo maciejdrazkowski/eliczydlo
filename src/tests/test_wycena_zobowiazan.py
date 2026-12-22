@@ -202,6 +202,27 @@ def test_strata_50_zl_dekret_na_dzien_bilansowy_i_odwrocenie(spolka) -> None:
     assert ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_ODWROCENIE, konto_syntetyczne="210").zgodne
 
 
+def test_kotwica_przez_usluge_widzi_wycene_na_koncie(spolka) -> None:
+    """Droga, którą idzie zamknięcie roku (`_problemy_kontrola`): `uslugi.ksiegi.zgodnosc_rozrachunkow_z_ksiega`
+    po zapisanej wycenie. Składnik wyceny to -50,00 zł (dekret 755 Wn, 210 Ma 50,00), suma rozrachunków
+    -4300,00 zł, saldo konta -4350,00 zł: -4350 = -4300 + (-50), więc kotwica się zgadza."""
+    cfg, conn = spolka
+    _zadekretuj(cfg, conn)
+    _dodaj_okres_2028(conn)
+    okres = ksiegi_model.okres_dla_daty(conn, _KONIEC)
+    assert okres is not None
+    uslugi_ksiegi.wycen_zobowiazania_walutowe(
+        conn, kontekst=kontekst_testowy("wycena"), okres_id=okres.id, pobierz_kurs=_pobierz("4.35")
+    )
+
+    zgodnosc = uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(conn, na_dzien=_BILANS, konto_syntetyczne="210")
+
+    assert zgodnosc.saldo_ksiegi == Decimal("-4350.00")
+    assert zgodnosc.suma_rozrachunkow == Decimal("-4300.00")
+    assert zgodnosc.wycena == Decimal("-50.00")
+    zgodnosc.sprawdz()
+
+
 def test_zysk_50_zl_kurs_nizszy(spolka) -> None:
     cfg, conn = spolka
     _zadekretuj(cfg, conn)
@@ -498,6 +519,35 @@ def test_cofnij_wycene_storno_kasuje_wiersz_i_pozwala_wycenic_ponownie(spolka) -
         conn, kontekst=kontekst_testowy("wycena po cofnięciu"), okres_id=okres.id, pobierz_kurs=_pobierz("4.40")
     )
     assert ponownie.wyceny[0].roznica == Decimal("100.00")
+
+
+def test_odmowa_storna_przy_cofaniu_wyceny_zostawia_wycene_i_ewidencje_cit(spolka, monkeypatch) -> None:
+    """Wpisy ewidencji CIT kasują się przed stornem dekretów. Odmowa storna cofa także to kasowanie, więc wycena
+    i jej różnice podatkowe zostają razem."""
+    cfg, conn = spolka
+    _zadekretuj(cfg, conn)
+    _dodaj_okres_2028(conn)
+    okres = ksiegi_model.okres_dla_daty(conn, _KONIEC)
+    assert okres is not None
+    wynik = uslugi_ksiegi.wycen_zobowiazania_walutowe(
+        conn, kontekst=kontekst_testowy("wycena"), okres_id=okres.id, pobierz_kurs=_pobierz("4.35")
+    )
+    roznice_przed = [tuple(w) for w in conn.execute("SELECT * FROM roznica_podatkowa ORDER BY id").fetchall()]
+    assert len(roznice_przed) == 2
+
+    def odmow(*args, **kwargs):
+        raise KsiegiError("Storno odmówione.", kod="test.storno")
+
+    monkeypatch.setattr(ksiegi_dekretacja, "stornuj_dekret", odmow)
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.cofnij_wycene_zobowiazania(
+            conn, kontekst=kontekst_testowy("cofnięcie"), wycena_id=wynik.wyceny[0].id
+        )
+
+    assert blad.value.kod == "test.storno"
+    assert [w.id for w in _wyceny(conn)] == [wynik.wyceny[0].id]
+    roznice_po = [tuple(w) for w in conn.execute("SELECT * FROM roznica_podatkowa ORDER BY id").fetchall()]
+    assert roznice_po == roznice_przed
 
 
 def test_brak_okresu_od_dnia_po_bilansie_odmawia_przed_zapisem(spolka) -> None:

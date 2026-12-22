@@ -313,3 +313,31 @@ def test_zaplata_bez_rachunku_bez_daty_odmawia_i_nic_nie_zapisuje(repo, capsys):
     finally:
         conn.close()
     assert liczba == 0
+
+
+def test_zaplata_bez_rachunku_za_fakture_w_walucie_obcej_pokazuje_ostrzezenie(repo, capsys):
+    """C038#9: gotówka za fakturę w EUR nie idzie przez rachunek, więc program nie liczy od niej różnicy kursowej.
+    Komunikat po zapisie ma to powiedzieć, tak samo jak okno i strona."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.0000' WHERE id = ?", (id_faktury,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    kod = _uruchom(
+        repo,
+        "kontrahenci",
+        "zaplata-bez-rachunku",
+        "--faktura",
+        str(id_faktury),
+        "--kwota",
+        "20000",
+        "--data",
+        "2027-03-01",
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "Zapłata bez rachunku za fakturę w walucie EUR: program nie liczy różnicy kursowej" in wyjscie

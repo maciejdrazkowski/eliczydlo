@@ -594,6 +594,59 @@ def test_wniosek_wyrownania_z_strony_i_z_cli_ta_sama_odmowa_bez_wiersza(
 
 
 @pokrywa_mutacje("usun_wniosek_wyrownania")
+def test_cofniecie_wniosku_po_odmowie_poprawione_wskazanie_z_tym_samym_tokenem_cofa_wniosek(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Wskazanie wniosku, którego nie ma, to odmowa przed zapisem: ten sam token wykonuje poprawione cofnięcie.
+    Ponowne wysłanie tych samych danych nie cofa wniosku drugi raz."""
+    kontekst = kontekst_testowy("cofnięcie wniosku po odmowie")
+    umowy = _platnik_21_osob_z_dwunastoma_listami(ustawienia.cfg, baza_ksiegowa, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-10",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+            pobiera_wynagrodzenie=True,
+        ),
+    )
+    baza_ksiegowa.commit()
+    _post(
+        klient, csrf_sesji, "/dra-rca-platnika/wniosek-wyrownania", okres="2027-01", umowa_id=str(umowy[0]),
+        miesiac_naleznosci="2026-12", data_porodu="2025-11-20",
+    )
+    assert wiersze(baza_ksiegowa, "SELECT id FROM wniosek_wyrownania_macierzynskiego") == [(1,)]
+
+    token = "token-dra-wniosek-po-odmowie-0123"
+    odmowa = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/wniosek-wyrownania/usun", token=token, okres="2027-01",
+        nieobecnosc_id="999",
+    )
+    assert "Nie ma wniosku o wyrównanie nr 999." in tekst_strony(odmowa), odmowa.text
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego") == [(1,)]
+
+    poprawka = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/wniosek-wyrownania/usun", token=token, okres="2027-01",
+        nieobecnosc_id="1",
+    )
+    assert "Cofnięto wniosek o wyrównanie nr 1." in tekst_strony(poprawka), poprawka.text
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego") == [(0,)]
+
+    _post(
+        klient, csrf_sesji, "/dra-rca-platnika/wniosek-wyrownania/usun", token=token, okres="2027-01",
+        nieobecnosc_id="1",
+    )
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego") == [(0,)]
+    assert liczba_dziennika(baza_ksiegowa, "wniosek_wyrownania_macierzynskiego_cofniety") == 1
+
+
+@pokrywa_mutacje("usun_wniosek_wyrownania")
 def test_wniosek_bez_wpisu_cofa_sie_z_strony_zerujac_wyrownanie_na_311(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):

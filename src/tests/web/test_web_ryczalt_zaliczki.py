@@ -304,3 +304,49 @@ def test_zaliczka_kwartalna_na_stronie_pokazuje_kwote_termin_i_podstawe(klient, 
     assert "zaliczka 1\u202f500,00 zł, termin 2026-04-20" in odp.text
     assert "rozpoczęcie działalności w 2026 r." in odp.text
     assert "Tytuł przelewu: PPE" in odp.text
+
+
+def test_odmowa_miesiaca_zaliczki_zwalnia_token_i_poprawiony_miesiac_sie_wykonuje(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    _przychod_2026(ustawienia.cfg, baza_ksiegowa, kwota="1000")
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN_ZALICZKA}
+    odmowa = klient.post("/ryczalt/zaliczka", data={**dane, "miesiac": "2026-13"})
+    assert "01 do 12" in odmowa.text
+    odp = klient.post("/ryczalt/zaliczka", data={**dane, "miesiac": "2026-03"})
+    assert odp.status_code == 200
+    assert "Za 2026-03: przychód" in odp.text
+
+
+def test_odmowa_miesiaca_zdrowotnej_zwalnia_token_i_poprawiony_miesiac_sie_wykonuje(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    _przychod_2026(ustawienia.cfg, baza_ksiegowa, kwota="1000")
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN_ZDROWOTNA}
+    odmowa = klient.post("/ryczalt/zdrowotna", data={**dane, "miesiac": "2026-13"})
+    assert odmowa.status_code == 200 and "498,35" not in odmowa.text
+    odp = klient.post("/ryczalt/zdrowotna", data={**dane, "miesiac": "2026-03"})
+    assert "498,35" in odp.text
+
+
+def test_odmowa_roku_zdrowotnej_rocznej_zwalnia_token_i_poprawka_sie_wykonuje(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    _przychod_2026(ustawienia.cfg, baza_ksiegowa, kwota="10000")
+    wplaty.zapisz(
+        baza_ksiegowa,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 2, 20),
+        okres="2026-01",
+        kwota=Decimal("1000.00"),
+    )
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN_ROCZNA, "rok": "2026"}
+    odmowa = klient.post("/ryczalt/zdrowotna-roczna", data={**dane, "miesiace": "x"})
+    assert "musi być liczbą" in odmowa.text
+    odp = klient.post("/ryczalt/zdrowotna-roczna", data={**dane, "miesiace": "12"})
+    assert odp.status_code == 200
+    assert "dopłata 4\u202f980,16 zł" in odp.text
+
+
+def test_zla_liczba_kwartalnej_zwalnia_token_i_poprawiona_odpowiedz_sie_wykonuje(klient, csrf_sesji):
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN_KWARTALNA}
+    zla = klient.post("/ryczalt/zaliczka-kwartalna", data={**dane, "rok": "x", "kwartal": "1", "kurs_euro": ""})
+    assert zla.status_code == 200 and "musi być liczbą" in zla.text
+    # Bez zwolnienia ta odpowiedź dostałaby 409 (token zamknięty), a nie kolejną odmowę domeny.
+    poprawna = klient.post("/ryczalt/zaliczka-kwartalna", data={**dane, "rok": "2026", "kwartal": "1", "kurs_euro": ""})
+    assert poprawna.status_code == 200
+    assert "wpłaty ryczałtu miesięczne" in poprawna.text

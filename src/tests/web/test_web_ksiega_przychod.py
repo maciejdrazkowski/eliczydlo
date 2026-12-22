@@ -92,3 +92,38 @@ def test_przychod_zla_data_odmawia_bez_wiersza(klient, konto, zegar, ustawienia,
 
     assert odp.status_code == 400
     assert _wiersze_przychodu(baza_ksiegowa) == []
+
+
+def test_ten_sam_token_z_innymi_danymi_zaksiega_drugi_wpis(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Skrót danych wiąże wynik z formularzem: zmieniona kwota to nowy zapis, a nie powtórka pierwszego.
+    zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    assert klient.post("/ksiega/przychod", data=_dane(csrf)).status_code == 200
+
+    drugi = klient.post("/ksiega/przychod", data=_dane(csrf, kwota="100,00", dowod="PAR/2026/8"))
+
+    assert drugi.status_code == 200, drugi.text
+    assert len(_wiersze_przychodu(baza_ksiegowa)) == 2
+
+
+def test_odmowa_9a_zwalnia_token_i_poprawiony_formularz_zapisuje_przychod(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch
+):
+    # Art. 9a: odmowa pada przed zapisem wiersza, więc poprawiony formularz z tym samym tokenem ma się wykonać.
+    from eliczydlo.core.config import Konfiguracja
+
+    monkeypatch.setattr(Konfiguracja, "nip_pracodawcow", property(lambda _self: ["1111111111"]))
+    zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    token = "token-przychod-9a-odmowa-0123456789"
+
+    odmowa = klient.post("/ksiega/przychod", data=_dane(csrf, token=token))
+
+    assert odmowa.status_code == 400
+    assert "9a" in odmowa.text
+    assert _wiersze_przychodu(baza_ksiegowa) == []
+
+    poprawiony = klient.post("/ksiega/przychod", data=_dane(csrf, token=token, potwierdz_9a="on"))
+
+    assert poprawiony.status_code == 200, poprawiony.text
+    assert len(_wiersze_przychodu(baza_ksiegowa)) == 1
