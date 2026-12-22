@@ -92,8 +92,8 @@ Ryczałt (forma „ryczalt” z profilu): składkę zdrowotną za każdy miesią
 rozstrzyga `wplaty_ryczaltu` z profilu. Przy wpłatach miesięcznych zaliczka jest za każdy miesiąc. Przy
 kwartalnych jest JEDNA pozycja za kwartał, z terminem po kwartale z terminarza (okres to ostatni miesiąc
 kwartału), a wpłata może wpaść na dowolny miesiąc kwartału. Zaliczka kwartalna w roku późniejszym niż rok
-rozpoczęcia działalności wymaga kursu euro (art. 21 ust. 1b), którego program nie zna: wtedy okres trafia do
-`nie_sprawdzono` z tym powodem, a nie na zero.
+rozpoczęcia działalności wymaga kursu euro potwierdzonego na rok (art. 21 ust. 1b), czytanego z
+`maly-podatnik kurs zapisz`: bez niego okres trafia do `nie_sprawdzono` z poleceniem zapisu kursu, a nie na zero.
 
 Spółka: JPK_V7M i VAT, złożenie DRA i RCA za miesiące z osobami zgłoszonymi
 (wyżej). Zaliczka CIT liczy się narastająco od początku roku podatkowego, tak jak
