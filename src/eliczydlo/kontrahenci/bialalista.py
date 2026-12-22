@@ -463,7 +463,7 @@ def komunikat_kosztu(
     if koszt is None:
         # Bez kwoty kosztu program nie podaje wyłączenia, a źródłem zdania jest to, czego brakuje.
         linie.append(
-            "środek trwały: koszt wchodzi do KPiR przez odpisy amortyzacyjne, których program tu nie liczy, więc kwoty "
+            "Środek trwały: koszt wchodzi do KPiR przez odpisy amortyzacyjne, których program tu nie liczy, więc kwoty "
             "wyłączenia nie podaję. Przy zapłacie bez rachunku odpowiednią część odpisów trzeba wyłączyć "
             "(art. 22p ust. 3 pkt 1 ustawy o PIT; w spółce odpowiednio art. 15d ust. 1 ustawy o CIT). "
             "Ostrzeżenia z art. 117ba OP poniżej obowiązują niezależnie od kosztu."
