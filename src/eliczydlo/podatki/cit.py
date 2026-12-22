@@ -978,7 +978,7 @@ def _koszt_podatkowy_raty(
     if not rejestr_regul.obowiazuje_klucz(klucz, dzien):
         raise NieprawidloweDaneError(
             f"Składnik {skladnik['id']} jest samochodem osobowym, ale program nie ma limitu odpisu za {rata.miesiac}: "
-            "reguły limitu obowiązują od 1.01.2026. Nadwyżkę ponad limit trzeba policzyć poza programem, a gdy CIT-8 "
+            "reguły limitu w programie zaczynają się od 1.01.2026. Nadwyżkę ponad limit trzeba policzyć poza programem, a gdy CIT-8 "
             "za ten rok jest złożony, złożyć jego korektę.",
             kod="podatki.cit_limit_bez_reguly",
         )

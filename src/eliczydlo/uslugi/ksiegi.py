@@ -1333,10 +1333,19 @@ def zaksieguj_odpis_amortyzacyjny(
                     "więc nkup z limitu odpisu nie ma gdzie wejść.",
                     kod="ksiegi.okres_nieznany",
                 )
-        if samochod is not None and klucz is not None and dzien is not None and not rejestr_regul.obowiazuje_klucz(klucz, dzien):
+        # Odpis już zaksięgowany dostaje odmowę o odpisie w księgach (niżej, przy `ksiegi_amortyzacja.zaksieguj_odpis`),
+        # a nie o braku reguly: ta sprawdzana jest dopiero dla miesiąca, którego odpisu jeszcze nie ma.
+        if (
+            samochod is not None
+            and klucz is not None
+            and dzien is not None
+            and not rejestr_regul.obowiazuje_klucz(klucz, dzien)
+            and not _odpis_zaksiegowany(conn, srodek_trwaly_id, miesiac)
+        ):
             raise KsiegiError(
-                f"Za {miesiac} program nie ma limitu samochodu osobowego: reguły limitu obowiązują od 1.01.2026. Odpis bez "
-                "limitu nie wejdzie do ewidencji różnic, więc nie księguje się go. Nadwyżkę trzeba policzyć poza programem.",
+                f"Za {miesiac} program nie ma limitu samochodu osobowego: reguły limitu w programie zaczynają się od "
+                "1.01.2026. Odpis bez limitu nie wejdzie do ewidencji różnic, więc nie księguje się go. "
+                "Nadwyżkę trzeba policzyć poza programem.",
                 kod="ksiegi.limit_bez_reguly",
             )
         wynik = ksiegi_amortyzacja.zaksieguj_odpis(
@@ -1360,6 +1369,16 @@ def zaksieguj_odpis_amortyzacyjny(
 def _ostatni_dzien_miesiaca(miesiac: str) -> date:
     rok, numer = int(miesiac[:4]), int(miesiac[5:7])
     return date(rok, numer, calendar.monthrange(rok, numer)[1])
+
+
+def _odpis_zaksiegowany(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: str) -> bool:
+    return (
+        conn.execute(
+            "SELECT 1 FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ? AND miesiac = ? LIMIT 1",
+            (srodek_trwaly_id, miesiac),
+        ).fetchone()
+        is not None
+    )
 
 
 def _samochod_do_limitu(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: str) -> sqlite3.Row | None:
@@ -1470,6 +1489,7 @@ class _OdpisPonadLimit:
     miesiac: str
     dekret_id: int
     okres_id: int
+    okres_nazwa: str
     okres_do: date
     zamkniety: bool
     dzien: date
@@ -1478,7 +1498,7 @@ class _OdpisPonadLimit:
 
 @dataclass(frozen=True)
 class _PrzegladOdpisow:
-    """Odpisy bez nkup przed podaniem napędu: te z nadwyżką ponad limit oraz miesiące, za które reguly limitu w programie nie ma."""
+    """Odpisy bez nkup przed podaniem napędu: te z nadwyżką ponad limit oraz miesiące, za które reguły limitu w programie nie ma."""
 
     ponad_limit: tuple[_OdpisPonadLimit, ...]
     bez_reguly: tuple[str, ...]
@@ -1509,6 +1529,33 @@ def naped_samochodu_do_wpisu(conn: sqlite3.Connection, srodek_trwaly_id: int) ->
     if odpowiedz is not False:
         return True
     return _symbol_745(wiersz["kst"]) and not _ma_odpisy(conn, srodek_trwaly_id)
+
+
+_PRZYPIS_NAPEDU = (
+    "Limit odpisu z art. 16 ust. 1 pkt 4 ustawy o CIT zależy od napędu i emisji silnika spalinowego. "
+    "Bez tych danych odpis od samochodu nie zostanie zaksięgowany."
+)
+_PRZYPIS_NIEOSOBOWY = (
+    "Odpowiedź „nieosobowy” znaczy, że odpisy od tego samochodu idą bez limitu. Ten formularz wypełnia się tylko, "
+    "gdy samochód jest jednak osobowy: zapis napędu zmienia odpowiedź na osobową i takiej zmiany nie da się cofnąć, "
+    "bo program nie wraca do „nieosobowy”, gdy składnik ma już napęd."
+)
+
+
+def przypis_formularza_napedu(conn: sqlite3.Connection, srodek_trwaly_id: int) -> str | None:
+    """Zdanie nad formularzem napędu na karcie składnika, `None`, gdy formularza nie ma. Ta sama reguła co
+    `naped_samochodu_do_wpisu`, więc strona nic nie liczy. Dla KŚT 745 z „nieosobowy” (bez odpisów) można zapisać tylko
+    samochód osobowy, a zapis jest nieodwracalny, bo odpisy takiego samochodu idą bez limitu."""
+    if not naped_samochodu_do_wpisu(conn, srodek_trwaly_id):
+        return None
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT kst, kategoria_samochodu, samochod_osobowy FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
+    ).fetchone()
+    odpowiedz = kpir_kst.odpowiedz_samochod_osobowy(
+        wiersz["kst"], wiersz["kategoria_samochodu"], wiersz["samochod_osobowy"]
+    )
+    return _PRZYPIS_NIEOSOBOWY if odpowiedz is False else _PRZYPIS_NAPEDU
 
 
 def _przeglad_odpisow(
@@ -1564,6 +1611,7 @@ def _przeglad_odpisow(
                 miesiac=miesiac,
                 dekret_id=int(dekret_id),
                 okres_id=okres.id,
+                okres_nazwa=okres.nazwa,
                 okres_do=okres.data_do,
                 zamkniety=ksiegi_zamkniecie.czy_zamkniety(conn, okres.id),
                 dzien=dzien,
@@ -1598,8 +1646,17 @@ def _zdanie_odpisow(srodek_trwaly_id: int, przeglad: _PrzegladOdpisow) -> str | 
             f"Program nie dopisuje tej różnicy sam: dopisz ją poleceniami {polecenia} "
             "W oknie i na stronie wpisuje się te same wartości w formularzu korekty CIT, razem z numerem dekretu odpisu."
         )
-        if any(o.okres_do < dzis for o in otwarte):
-            czesc += " Okres obrotowy już się skończył: jeżeli CIT-8 za ten rok jest już złożony, złóż jego korektę."
+        skonczone = [o for o in otwarte if o.okres_do < dzis]
+        if skonczone:
+            okresy = list(dict.fromkeys(f"„{o.okres_nazwa}” (do {o.okres_do:%d.%m.%Y})" for o in skonczone))
+            if len(okresy) == 1:
+                czesc += (
+                    f" Okres obrotowy {okresy[0]} już się skończył: jeżeli CIT-8 za ten rok jest już złożony, złóż jego korektę."
+                )
+            else:
+                czesc += (
+                    f" Okresy obrotowe {', '.join(okresy)} już się skończyły: jeżeli CIT-8 za te lata jest już złożony, złóż ich korekty."
+                )
         czesci.append(czesc)
     if zamkniete:
         miesiace = ", ".join(f"{o.miesiac} ({formatuj_kwote(o.nkup)} zł)" for o in zamkniete)
@@ -1607,13 +1664,14 @@ def _zdanie_odpisow(srodek_trwaly_id: int, przeglad: _PrzegladOdpisow) -> str | 
         czesci.append(
             f"Odpisy za {miesiace} weszły do kosztów ponad limit samochodu osobowego, łącznie {formatuj_kwote(razem)} zł. "
             "Ich okres obrotowy jest zamknięty, więc ewidencji różnic w nim już się nie zmienia i program tej różnicy "
-            "nie dopisze. Gdy CIT-8 za ten rok jest złożony, złóż jego korektę poza programem."
+            "nie dopisze. Jeżeli CIT-8 nie jest jeszcze złożony, dolicz tę kwotę w zeznaniu poza programem, bo wyliczenie "
+            "programu jej nie zawiera. Gdy CIT-8 za ten rok jest złożony, złóż jego korektę poza programem."
         )
     if przeglad.bez_reguly:
         czesci.append(
-            f"Za {', '.join(przeglad.bez_reguly)} program nie ma limitu samochodu osobowego (reguły obowiązują od 1.01.2026), "
-            "więc nadwyżki ponad limit nie policzy. Nadwyżkę trzeba policzyć poza programem; gdy CIT-8 za ten rok jest złożony, "
-            "złóż jego korektę."
+            f"Za {', '.join(przeglad.bez_reguly)} program nie ma limitu samochodu osobowego (reguły limitu w programie zaczynają się "
+            "od 1.01.2026). Jeżeli wartość samochodu przekracza limit z tamtego okresu, nadwyżkę ponad limit trzeba policzyć "
+            "poza programem; gdy CIT-8 za ten rok jest złożony, złóż jego korektę."
         )
     return " ".join(czesci) or None
 

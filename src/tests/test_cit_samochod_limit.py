@@ -22,12 +22,14 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi.amortyzacja import RataAmortyzacji
 from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU
+from eliczydlo.klienci import polecenia
 from eliczydlo.ksiegi import osoba
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul
@@ -759,6 +761,7 @@ def test_napęd_po_odpisach_z_2025_zapisuje_sie_i_wymienia_miesiace_bez_reguly(s
     ) == ("spalinowy", 120)
     assert zdanie is not None
     assert "Za 2025-11, 2025-12 program nie ma limitu samochodu osobowego" in zdanie
+    assert "Jeżeli wartość samochodu przekracza limit z tamtego okresu" in zdanie
     assert "2026-01 (833,33 zł)" in zdanie
     assert "2025-11 (" not in zdanie and "2025-12 (" not in zdanie
     dane_po = _dane_po_ostatniego_ustawienia(conn)
@@ -779,6 +782,7 @@ def test_zamkniety_okres_podaje_kwote_bez_polecenia_i_odmawia_korekty(spolka_202
     assert zdanie is not None
     assert "2026-01 (833,33 zł)" in zdanie
     assert "Ich okres obrotowy jest zamknięty" in zdanie
+    assert "Jeżeli CIT-8 nie jest jeszcze złożony, dolicz tę kwotę w zeznaniu poza programem" in zdanie
     assert "`cit roznica dodaj" not in zdanie
     assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0] == 0
     with pytest.raises(NieprawidloweDaneError) as blad:
@@ -808,7 +812,7 @@ def test_zdanie_po_koncu_okresu_dopisuje_wskazowke_o_korekcie_cit8(spolka_2025, 
     assert przed_koncem is not None and "`cit roznica dodaj" in przed_koncem
     assert "jeżeli CIT-8" not in przed_koncem
     assert po_koncu is not None and "`cit roznica dodaj" in po_koncu
-    assert "Okres obrotowy już się skończył: jeżeli CIT-8 za ten rok jest już złożony, złóż jego korektę." in po_koncu
+    assert "Okres obrotowy „2026” (do 31.12.2026) już się skończył: jeżeli CIT-8 za ten rok jest już złożony, złóż jego korektę." in po_koncu
 
 
 def test_odpis_i_korekta_cit_za_2025_z_napedem_odmawiaja_przed_zapisem(spolka_2025) -> None:
@@ -889,9 +893,9 @@ def test_polecenie_z_zdania_dopisuje_nkup_i_ponowny_zapis_napedu_nie_ma_co_wymie
     zdanie = _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
 
     assert zdanie is not None and "2026-02 (1666,66 zł)" in zdanie
-    polecenia = re.findall(r"`([^`]+)`", zdanie)
-    assert len(polecenia) == 1
-    kod = main(["--config", str(plik_config), *shlex.split(polecenia[0])])
+    komendy = re.findall(r"`([^`]+)`", zdanie)
+    assert len(komendy) == 1
+    kod = main(["--config", str(plik_config), *shlex.split(komendy[0])])
     assert kod == 0
 
     nkupy = _nkupy(conn, okres_2026)
@@ -902,3 +906,136 @@ def test_polecenie_z_zdania_dopisuje_nkup_i_ponowny_zapis_napedu_nie_ma_co_wymie
         (Decimal("1666.66"), dekret_odpisu, PODSTAWA_NKUP_LIMIT_ODPISU)
     ]
     assert _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120) is None
+
+
+def test_odpis_juz_zaksiegowany_za_miesiac_bez_reguly_dostaje_odmowe_o_ksiegach(spolka_2025) -> None:
+    # Odpis listopada 2025 zaksięgowany przed napędem (stan 0.1.0). Ponowne zaksięgowanie tego miesiąca ma dostać
+    # odmowę o odpisie już w księgach, a nie `ksiegi.limit_bez_reguly`: reguła w programie zaczyna się od 2026 r.,
+    # więc nie to jest tu przyczyną, a odpis jest już w ewidencji.
+    conn, _, _, _ = spolka_2025
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20", data_przyjecia=_ZAKUP_2025)
+    _odpis_przed_napedem(conn, srodek_id, "2025-11")
+    _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn, kontekst=kontekst_testowy("odpis 2025-11 ponownie"), srodek_trwaly_id=srodek_id, miesiac="2025-11"
+        )
+    assert blad.value.kod == "ksiegi.odpis_juz_zaksiegowany"
+    assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny").fetchone()[0] == 1
+
+
+# ---------------------------------------------------------------------
+# Numer dekretu wpisany ręcznie: każda odmowa zostawia zero nowych wierszy, a dekret odpisu jest prawidłowy tylko,
+# gdy istnieje, nie jest stornem ani stornowany, leży w wybranym okresie i nie ma już takiego nkup.
+# ---------------------------------------------------------------------
+
+
+def _liczba_roznic(conn: sqlite3.Connection) -> int:
+    return conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0]
+
+
+def _dekret_odpisu(conn: sqlite3.Connection, srodek_id: int) -> int:
+    return conn.execute("SELECT dekret_id FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?", (srodek_id,)).fetchone()[0]
+
+
+def _reczna_korekta(
+    tmp_path: Path,
+    conn: sqlite3.Connection,
+    *,
+    okres_id: int,
+    dekret_id: int | None,
+    rodzaj: str = "nkup",
+    data: str = "2027-02-28",
+    podstawa: str = PODSTAWA_NKUP_LIMIT_ODPISU,
+) -> int:
+    """Wywołanie ręcznej korekty tą samą funkcją, którą wołają CLI, okno i strona (`polecenia.dodaj_roznice_cit`)."""
+    cfg = core_config.wczytaj(sciezka_config=tmp_path / "spolka" / "config.toml")
+    return polecenia.dodaj_roznice_cit(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ręczna"),
+        okres_obrotowy_id=okres_id,
+        data_tekst=data,
+        rodzaj=rodzaj,
+        kwota_tekst="833,33",
+        opis="Ręczna korekta odpisu",
+        podstawa_prawna=podstawa,
+        dra="",
+        dzisiaj=date(2027, 6, 10),
+        dekret_id=dekret_id,
+    )
+
+
+def test_reczna_korekta_z_nieistniejacym_dekretem_odmawia_bez_wiersza(spolka, tmp_path) -> None:
+    conn, okres_id = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=999999)
+    assert blad.value.kod == "cit.roznica"
+    assert "Nie ma dekretu o numerze 999999" in str(blad.value)
+    assert _liczba_roznic(conn) == 0
+
+
+def test_reczna_korekta_na_stornowanym_dekrecie_i_na_stornie_odmawia_bez_wiersza(spolka, tmp_path) -> None:
+    # Odpis lutego, potem storno odpisu: dekret odpisu staje się stornowany, a dekret storna jest stornem.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    dekret_id = _dekret_odpisu(conn, srodek_id)
+    storno_id = uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno odpisu lutego"),
+        dekret_id=dekret_id,
+        data_zaksiegowania=date(2027, 3, 1),
+        opis="storno odpisu lutego",
+    )
+    for zly in (dekret_id, storno_id):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=zly)
+        assert blad.value.kod == "cit.roznica"
+    assert "stornowany albo sam jest stornem" in str(blad.value)
+    assert _liczba_roznic(conn) == 0
+
+
+def test_reczna_korekta_z_dekretem_z_innego_okresu_odmawia_bez_wiersza(spolka_2025, tmp_path) -> None:
+    # Odpis listopada 2025 należy do okresu „2025”, a korekta jest wybrana w okresie „2026”.
+    conn, _, _, okres_2026 = spolka_2025
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20", data_przyjecia=_ZAKUP_2025)
+    _odpis_przed_napedem(conn, srodek_id, "2025-11")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(
+            tmp_path, conn, okres_id=okres_2026, dekret_id=_dekret_odpisu(conn, srodek_id), data="2026-01-31"
+        )
+    assert blad.value.kod == "cit.roznica"
+    assert "innego okresu obrotowego" in str(blad.value)
+    assert _liczba_roznic(conn) == 0
+
+
+def test_reczna_korekta_innego_rodzaju_z_numerem_dekretu_odmawia_bez_wiersza(spolka, tmp_path) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(
+            tmp_path, conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id),
+            rodzaj="koszt_podatkowy_spoza_ksiag", podstawa="podstawa testowa",
+        )
+    assert blad.value.kod == "cit.roznica"
+    assert "wyłącznie rodzaju nkup" in str(blad.value)
+    assert _liczba_roznic(conn) == 0
+
+
+def test_reczna_korekta_drugi_nkup_z_limitu_na_tym_samym_dekrecie_odmawia(spolka, tmp_path) -> None:
+    # Pierwszy ręczny nkup z podstawą limitu odpisu wchodzi (833,33 zł, jeden wiersz). Drugi na ten sam dekret i z tą
+    # samą podstawą odmawia: dodałby tę samą kwotę do dochodu drugi raz, więc licznik zostaje na jednym wierszu.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    dekret_id = _dekret_odpisu(conn, srodek_id)
+    _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=dekret_id)
+    assert _liczba_roznic(conn) == 1
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=dekret_id)
+    assert blad.value.kod == "cit.roznica"
+    assert "już nkup z limitu odpisu" in str(blad.value)
+    assert _liczba_roznic(conn) == 1

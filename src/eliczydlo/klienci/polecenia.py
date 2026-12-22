@@ -8285,6 +8285,13 @@ def dodaj_roznice_cit(
         ) from None
     kwota = parsuj_kwote(kwota_tekst)
     numer_dra = (dra or "").strip() or None
+    uslugi_cit.sprawdz_dekret_reczny(
+        conn,
+        okres_id=okres_obrotowy_id,
+        rodzaj=rodzaj_roznicy,
+        dekret_id=dekret_id,
+        podstawa_prawna=podstawa_prawna.strip(),
+    )
     if numer_dra is not None and rodzaj_roznicy != "nkup":
         raise NieprawidloweDaneError(
             "Okres DRA dotyczy wyłącznie rodzaju nkup: wiąże się tylko z nkup składek płatnika.",
@@ -8346,14 +8353,10 @@ def _emisja_co2(tekst: str) -> int | None:
     return int(surowy)
 
 
-def pokaz_naped_samochodu(
-    cfg: Konfiguracja, conn: sqlite3.Connection, srodek_trwaly_id: int, *, kontekst: Kontekst
-) -> bool:
-    """Czy na karcie składnika pokazać formularz napędu i CO2. Tylko księgi handlowe; o składniku rozstrzyga
-    `uslugi.ksiegi.naped_samochodu_do_wpisu`, ta sama reguła co odmowa zapisu, więc strona nic nie liczy."""
-    return uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg) and uslugi_ksiegi.naped_samochodu_do_wpisu(
-        conn, srodek_trwaly_id
-    )
+def przypis_naped_samochodu(conn: sqlite3.Connection, srodek_trwaly_id: int) -> str | None:
+    """Zdanie nad formularzem napędu na karcie składnika, `None` bez formularza. Reguła i treść są w usłudze
+    (`uslugi.ksiegi.przypis_formularza_napedu`), a ten adapter tylko je przekazuje."""
+    return uslugi_ksiegi.przypis_formularza_napedu(conn, srodek_trwaly_id)
 
 
 def ustaw_dane_samochodu(

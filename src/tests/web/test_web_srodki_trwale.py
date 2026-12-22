@@ -680,6 +680,8 @@ def test_formularz_napedu_pokazuje_sie_dla_745_z_kategoria(klient, konto, zegar,
     strona = klient.get(f"/srodki-trwale?id={srodek}").text
     assert 'action="/srodki-trwale/samochod"' in strona
     _formularz_nie_jest_htmx(strona, "/srodki-trwale/samochod")
+    assert "Bez tych danych odpis od samochodu nie zostanie zaksięgowany" in strona
+    assert "takiej zmiany nie da się cofnąć" not in strona
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -691,6 +693,10 @@ def test_formularz_napedu_pokazuje_sie_dla_745_nieosobowy_bez_odpisow(klient, ko
     strona = klient.get(f"/srodki-trwale?id={srodek}").text
     assert 'action="/srodki-trwale/samochod"' in strona
     _formularz_nie_jest_htmx(strona, "/srodki-trwale/samochod")
+    # Przy „nieosobowy” zdanie nad formularzem mówi, że zapis jest nieodwracalny, a nie to, że bez danych odpisu nie ma.
+    assert "Ten formularz wypełnia się tylko, gdy samochód jest jednak osobowy" in strona
+    assert "takiej zmiany nie da się cofnąć" in strona
+    assert "Bez tych danych odpis od samochodu nie zostanie zaksięgowany" not in strona
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])

@@ -194,6 +194,11 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         # który bywa już zaksięgowany, więc nie nadaje się na sugestię przy księgowaniu.
         nastepna = next((p for p in plan if not p.zaksiegowany), None)
         brak_raty = "wszystkie raty zaksięgowane" if plan else "brak raty w planie"
+        # Napęd i CO2 są danymi samochodu osobowego tylko w księgach handlowych (CIT, art. 16 ust. 1 pkt 4).
+        # Tor rozstrzyga tu strona, a o tym, czy składnik przyjmuje napęd i co o nim napisać, rozstrzyga usługa.
+        przypis_napedu = (
+            polecenia.przypis_naped_samochodu(kon.conn, cel.id) if prowadzi_ksiegi_handlowe(kon.cfg) else None
+        )
         widok["wybrany"] = {
             "id": str(cel.id),
             "nazwa": cel.nazwa,
@@ -202,9 +207,8 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
             "zbyty": cel.data_zbycia is not None,
             "data_zbycia": cel.data_zbycia or "",
             "fraza_zbycia": f"ZBYCIE SKLADNIKA {cel.id}",
-            # Napęd i CO2 są danymi samochodu osobowego tylko w księgach handlowych (CIT, art. 16 ust. 1 pkt 4).
-            # O składniku rozstrzyga usługa, ta sama reguła co odmowa zapisu (KŚT 745 z „nieosobowy” tylko bez odpisów).
-            "pokaz_naped_samochodu": polecenia.pokaz_naped_samochodu(kon.cfg, kon.conn, cel.id, kontekst=kontekst),
+            "pokaz_naped_samochodu": przypis_napedu is not None,
+            "przypis_naped_samochodu": przypis_napedu or "",
         }
         widok["plan"] = [
             {

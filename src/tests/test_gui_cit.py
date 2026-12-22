@@ -781,6 +781,25 @@ def test_korekta_z_okna_przekazuje_numer_dekretu_odpisu(
         watek.wait()
 
 
+def test_pole_dekretu_odpisu_dziala_tylko_przy_nkup(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    """Pole „Numer dekretu odpisu” jest aktywne tylko przy rodzaju nkup, tak jak pole DRA. Przy innym rodzaju
+    nie idzie do adaptera, więc okno nie wysyła numeru, którego nie widać jako ważnego."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        _wybierz_okres_roznice(qtbot, pomost_zadan, ekran)
+        ekran._wybor_rodzaju.setCurrentIndex(ekran._wybor_rodzaju.findData("nkup"))
+        assert ekran._pole_dekret_odpisu.isEnabled()
+        ekran._wybor_rodzaju.setCurrentIndex(ekran._wybor_rodzaju.findData("koszt_podatkowy_spoza_ksiag"))
+        assert not ekran._pole_dekret_odpisu.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_roznice_pokazuja_okres_wybrany_na_liscie(
     qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
 ):

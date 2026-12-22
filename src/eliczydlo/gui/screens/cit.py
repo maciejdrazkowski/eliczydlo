@@ -740,6 +740,7 @@ class EkranCit(QWidget):
         rodzaj = self._wybrany_rodzaju()
         okres = self._okres_roznice_id is not None
         self._pole_dra.setEnabled(rodzaj == "nkup")
+        self._pole_dekret_odpisu.setEnabled(rodzaj == "nkup")
         pola = [self._pole_roznica_data, self._pole_roznica_kwota, self._pole_roznica_opis, self._pole_roznica_podstawa]
         wypelnione = all(pole.text().strip() for pole in pola)
         self._przycisk_dodaj_roznice.setEnabled(okres and rodzaj is not None and wypelnione)
@@ -814,7 +815,8 @@ class EkranCit(QWidget):
         if rok_tekst and not rok_tekst.isdigit():
             QMessageBox.warning(self, "Korekta dochodu", "Rok ujęcia w księgach ma postać RRRR.")
             return
-        dekret_tekst = self._pole_dekret_odpisu.text().strip()
+        # Numer dekretu wiąże się tylko z nkup, tak jak DRA: przy innym rodzaju pole jest wyłączone i nie idzie.
+        dekret_tekst = self._pole_dekret_odpisu.text().strip() if rodzaj == "nkup" else ""
         if dekret_tekst and not (dekret_tekst.isascii() and dekret_tekst.isdigit() and int(dekret_tekst) > 0):
             QMessageBox.warning(self, "Korekta dochodu", "Numer dekretu odpisu ma być liczbą dodatnią albo pusty.")
             return
