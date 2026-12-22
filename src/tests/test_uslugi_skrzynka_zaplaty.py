@@ -501,9 +501,11 @@ def test_najswiezsze_sprawdzenie_to_odmowa_z_pozniejsza_data_nawet_gdy_wstawiona
     assert [(o.rodzaj, o.faktura_zakupu_id) for o in ostrzezenia] == [("spoza_wykazu", faktura)]
 
 
-def test_najswiezsze_sprawdzenie_dodatnie_nie_daje_karty_nawet_gdy_odmowa_starsza(conn, tmp_path):
+def test_najswiezsze_sprawdzenie_dodatnie_nie_daje_karty_nawet_gdy_odmowa_starsza(
+    conn, tmp_path
+):
     """Odmiana: 1.11.2026 odmowne, 1.12.2026 dodatnie. Najświeższe jest dodatnie, więc karty nie ma.
-    Sortowanie rosnąco po dacie dałoby kartę."""
+    Sortowanie rosnąco po dacie (albo po id malejąco, gdy wstawiono odmowną pierwszą) dałoby kartę."""
     _dodaj_fakture_zakupu(
         conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_NOWY
     )
@@ -519,7 +521,9 @@ def test_najswiezsze_sprawdzenie_dodatnie_nie_daje_karty_nawet_gdy_odmowa_starsz
     assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7)) == ()
 
 
-def test_poprzednia_platnosc_to_najpozniejsza_data_waluty_nie_kolejnosc_wstawiania(conn, tmp_path):
+def test_poprzednia_platnosc_to_najpozniejsza_data_waluty_nie_kolejnosc_wstawiania(
+    conn, tmp_path
+):
     """Dwie opłacone faktury tego sprzedawcy. Pierwsza wstawiona ma późniejszą datę waluty (5.11.2026)
     i rachunek STARY; druga wstawiona ma wcześniejszą (5.10.2026) i rachunek INNY. Ostatnią płatnością
     jest pierwsza, więc porównanie idzie z RACHUNEK_STARY. Sortowanie po dacie rosnąco albo po id
