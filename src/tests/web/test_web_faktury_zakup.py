@@ -1840,6 +1840,19 @@ def test_szczegoly_nie_zaznaczaja_prawa_do_odliczenia(
 
 
 @JDG
+def test_formularz_zagraniczny_mowi_gdzie_wpisac_adres_przy_art17(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Usługa odmawia adresu dostawcy przy dostawie towaru z art. 17, więc etykieta pola mówi, że przy takiej dostawie
+    pole zostaje puste i gdzie adres wpisać. Bez tego zdania użytkownik trafiał na odmowę bez wyjaśnienia."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+
+    tekst = klient.get("/faktury-zakup?rok=2026").text
+
+    assert "Przy dostawie towaru art. 17 zostaw puste: adres wpisz niżej, po zapisie faktury." in tekst
+
+
+@JDG
 def test_formularz_reguly_pokazuje_trzy_kody_i_nic_nie_zaznacza(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
