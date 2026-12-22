@@ -239,7 +239,7 @@ def zapisz_raport_kasy(
         with transakcja(conn):
             raport = raport_kasy.przygotuj(data_raportu=dzien, stawka=stawka.strip(), brutto=kwota)
             if czy_miesiac_zamkniety(cfg, conn, raport.okres):
-                jpk_zamknietego = _jpk_zlozony_za_okres(conn, raport.okres)
+                jpk_zamknietego = jpk_zlozony_za_okres(conn, raport.okres)
                 raise NieprawidloweDaneError(
                     f"Miesiąc {raport.okres} jest zamknięty, więc raport z {dzien.isoformat()} nie wchodzi do "
                     "zamkniętego rejestru VAT. Nic nie zapisano: zapis zmieniłby rozliczony rejestr.\n"
@@ -256,7 +256,7 @@ def zapisz_raport_kasy(
                 for p in raport_kasy.pozycje_limitu(cfg, conn, dzien.year)
                 if not p.identyfikator.startswith("kasy-limit-bez-daty")
             ]
-            jpk_zlozony = _jpk_zlozony_za_okres(conn, raport.okres)
+            jpk_zlozony = jpk_zlozony_za_okres(conn, raport.okres)
 
     ksiegowanie = _ksiegowanie_raportu(cfg, conn, dowod, raport)
     uwagi: list[str] = [f"{p.tytul}: {p.zdanie}" for p in pozycje_kas]
@@ -296,7 +296,7 @@ def _zdanie_zamknietego_miesiaca(okres: str, jpk_zlozony: bool) -> str:
     )
 
 
-def _jpk_zlozony_za_okres(conn: sqlite3.Connection, miesiac: str) -> bool:
+def jpk_zlozony_za_okres(conn: sqlite3.Connection, miesiac: str) -> bool:
     """Czy urząd przyjął JPK za `miesiac`: JPK_V7M tego miesiąca albo JPK_V7K z tym miesiącem pliku.
     Plik JPK_V7K jest miesięczny (`jpk_v7k_deklaracja.okres`, miesiąc pliku). Za miesiąc 1 i 2 kwartału niesie
     ewidencję tylko tego miesiąca, a za miesiąc 3 ewidencję tego miesiąca i deklarację kwartalną. Dokument z
@@ -332,7 +332,7 @@ def anuluj_dokument_wewnetrzny(
             miesiac = conn.execute(
                 "SELECT okres FROM rejestr_vat_wewnetrzny WHERE dowod_sprzedazy = ?", (numer,)
             ).fetchone()[0]
-            jpk_zlozony = _jpk_zlozony_za_okres(conn, miesiac)
+            jpk_zlozony = jpk_zlozony_za_okres(conn, miesiac)
     komunikat = f"Anulowano {numer}. Poprawny dokument wystaw od nowa."
     if jpk_zlozony:
         komunikat += f" {_KOREKTA_JPK}"
@@ -362,7 +362,7 @@ def usun_raport_kasy(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: K
                     kod="rejestr_vat.raport_kasy_zamkniety",
                 )
             raport_kasy.usun(conn, numer)
-            jpk_zlozony = _jpk_zlozony_za_okres(conn, okres)
+            jpk_zlozony = jpk_zlozony_za_okres(conn, okres)
     komunikat = f"Usunięto raport {numer}. Ślad zostaje w dzienniku zdarzeń."
     if jpk_zlozony:
         komunikat += f" {_KOREKTA_JPK}"
@@ -402,7 +402,7 @@ def storno_raportu_kasy(
                     kod="rejestr_vat.raport_kasy_zamkniety",
                 )
             _, numer_storna = raport_kasy.storno(conn, numer, dzien)
-            jpk_zlozony = _jpk_zlozony_za_okres(conn, okres_raportu)
+            jpk_zlozony = jpk_zlozony_za_okres(conn, okres_raportu)
     komunikat = (
         f"Storno {numer_storna} raportu {numer} wpisane w okresie {okres_storna}. "
         f"Raport {numer} zostaje w rejestrze, a storno go równoważy."
@@ -738,7 +738,7 @@ def anuluj_przemieszczenie(conn: sqlite3.Connection, *, kontekst: Kontekst, dowo
             okres = conn.execute(
                 "SELECT okres FROM rejestr_vat_przemieszczenie WHERE dowod_sprzedazy = ?", (numer,)
             ).fetchone()[0]
-            jpk_zlozony = _jpk_zlozony_za_okres(conn, okres)
+            jpk_zlozony = jpk_zlozony_za_okres(conn, okres)
     return _komunikat_anulowania(f"Anulowano przemieszczenie {numer}.", jpk_zlozony)
 
 
@@ -751,7 +751,7 @@ def anuluj_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id
             miesiac = conn.execute(
                 "SELECT substr(data_wysylki, 1, 7) FROM rejestr_vat_call_off WHERE id = ?", (call_off_id,)
             ).fetchone()[0]
-            jpk_zlozony = _jpk_zlozony_za_okres(conn, miesiac)
+            jpk_zlozony = jpk_zlozony_za_okres(conn, miesiac)
     return _komunikat_anulowania(f"Anulowano wysyłkę call-off {call_off_id}.", jpk_zlozony)
 
 
@@ -764,7 +764,7 @@ def anuluj_zdarzenie_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, z
             rodzaj, data = conn.execute(
                 "SELECT rodzaj, data FROM rejestr_vat_call_off_zdarzenie WHERE id = ?", (zdarzenie_id,)
             ).fetchone()
-            jpk_zlozony = rodzaj == "powrot" and _jpk_zlozony_za_okres(conn, data[:7])
+            jpk_zlozony = rodzaj == "powrot" and jpk_zlozony_za_okres(conn, data[:7])
     return _komunikat_anulowania(f"Anulowano zdarzenie {zdarzenie_id} ({rodzaj}) wysyłki call-off.", jpk_zlozony)
 
 

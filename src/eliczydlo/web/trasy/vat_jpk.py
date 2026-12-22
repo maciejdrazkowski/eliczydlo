@@ -3,8 +3,8 @@
 
 Rejestry VAT i sumy P_37–P_62 za okres (`polecenia.pobierz_dane_okresu_jpk`:
 to dokładnie to, co trafia do JPK_V7M), generowanie JPK_V7M, JPK_PKPiR i
-JPK_ST (plik XML jako załącznik, ten sam co z CLI; walidacja XSD dzieje się
-w generatorze), uzgodnienie KPiR↔JPK i wysyłka JPK_V7M.
+JPK_ST (plik XML jako załącznik, ten sam co z CLI; gdy generator zwróci ostrzeżenie o odpisach,
+strona pokazuje je razem ze ścieżką zapisu; walidacja XSD dzieje się w generatorze), uzgodnienie KPiR↔JPK i wysyłka JPK_V7M.
 
 WYSYŁKA: gdy VAT w okresie nie dotyczy firmy (profil zwolniony albo
 niezarejestrowany), wysyłka JPK jej nie dotyczy. Strona pokazuje to wprost,
@@ -206,6 +206,7 @@ def _widok(
     uzgodnienie: bool = False,
     odmowy: tuple[str, ...] = (),
     sciezka_zapisu: str = "",
+    ostrzezenie_pliku: str = "",
 ) -> dict[str, Any]:
     kontekst = kon.kontekst("VAT i JPK: odczyt")
     status = polecenia.pobierz_status_vat_biezacy(kon.cfg, kon.conn, kontekst=kontekst)
@@ -222,6 +223,7 @@ def _widok(
         "blad": blad,
         "odmowy_pozycji": odmowy,
         "sciezka_zapisu": sciezka_zapisu,
+        "ostrzezenie_pliku": ostrzezenie_pliku,
         "status_vat": status,
         "baner": _BANER_VAT.get(status, _BANER_VAT_INNY),
         "wysylka_dotyczy": status in STATUSY_WYSYLKI,
@@ -416,6 +418,7 @@ def _strona(
     odmowy: tuple[str, ...] = (),
     sciezka_zapisu: str = "",
     zapisany_rodzaj: str = "",
+    ostrzezenie_pliku: str = "",
 ) -> Response:
     widok = _widok(
         kon,
@@ -425,6 +428,7 @@ def _strona(
         uzgodnienie=uzgodnienie,
         odmowy=odmowy,
         sciezka_zapisu=sciezka_zapisu,
+        ostrzezenie_pliku=ostrzezenie_pliku,
     )
     widok["zapisany_rodzaj"] = zapisany_rodzaj
     # Korekty odliczenia: formularze wpisów (pojazd, zmiana przeznaczenia, ulga) i wybór zwrotu.
@@ -464,10 +468,11 @@ def _wynik_albo_blad(
     wygeneruj: Any,
     odmowy_z: Callable[[Any], tuple[str, ...]],
     rodzaj: str,
+    ostrzezenie_z: Callable[[Any], str] | None = None,
 ) -> Response:
-    """Generuje JPK i oddaje plik jako załącznik. Gdy generator wykluczył pozycje (`odmowy_pozycji`),
-    plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu zamiast pobrania:
-    użytkownik widzi, czego w pliku nie ma."""
+    """Generuje JPK i oddaje plik jako załącznik. Gdy generator wykluczył pozycje (`odmowy_pozycji`) albo
+    zwrócił ostrzeżenie (`ostrzezenie_z`), plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu
+    zamiast pobrania: użytkownik widzi, czego w pliku nie ma i na co zwrócić uwagę."""
     try:
         wynik = wygeneruj()
     except HTTPException:
@@ -475,7 +480,8 @@ def _wynik_albo_blad(
     except Exception as blad:  # noqa: BLE001, odmowa generatora jest wynikiem, nie awarią strony
         return _strona(request, kon, okres, rok, blad=opis_odmowy(blad), status=409)
     odmowy = odmowy_z(wynik)
-    if odmowy:
+    ostrzezenie = ostrzezenie_z(wynik) if ostrzezenie_z is not None else ""
+    if odmowy or ostrzezenie:
         return _strona(
             request,
             kon,
@@ -484,6 +490,7 @@ def _wynik_albo_blad(
             odmowy=odmowy,
             sciezka_zapisu=str(wynik.sciezka_xml),
             zapisany_rodzaj=rodzaj,
+            ostrzezenie_pliku=ostrzezenie,
         )
     return odpowiedz_plikiem(wynik.sciezka_xml, korzenie=dozwolone_korzenie(kon.cfg))
 
@@ -786,6 +793,7 @@ def popraw_kartoteke_spolki(
     status_vat: str = Form(""),
     podstawa: str = Form(""),
     powod: str = Form(""),
+    nowy_od: str = Form(""),
 ) -> Response:
     """Poprawa wpisu kartoteki statusu VAT spółki. Ta sama usługa co CLI `vat-spolki popraw`."""
 
@@ -798,6 +806,7 @@ def popraw_kartoteke_spolki(
             status_vat=status_vat,
             podstawa=podstawa,
             powod=powod,
+            nowy_od_tekst=nowy_od,
         )
         return [
             f"Poprawiono wpis kartoteki statusu VAT spółki nr {numer} od {obowiazuje_od.strip()}: "
@@ -866,14 +875,17 @@ def generuj_st(request: Request, token_operacji: str = Form(""), rok: str = Form
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         rok_i = rok_z_napisu(rok, kon.rok_biezacy)
-        return _plik_albo_blad(
+        return _wynik_albo_blad(
             request,
             kon,
             None,
             rok_i,
             lambda: polecenia.generuj_jpk_st(
                 kon.cfg, kon.conn, rok_i, kontekst=kon.kontekst(f"strona: JPK_ST za rok {rok_i}")
-            ).sciezka_xml,
+            ),
+            lambda _wynik: (),
+            "JPK_ST",
+            ostrzezenie_z=lambda wynik: " ".join(wynik.ostrzezenia),
         )
 
 

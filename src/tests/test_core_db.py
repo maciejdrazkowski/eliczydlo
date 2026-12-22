@@ -15,6 +15,7 @@ import pytest
 import eliczydlo
 from eliczydlo.core import db, dziennik
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import straty
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 
@@ -308,6 +309,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0351_srodek_potwierdzenie_placowki",
         "0352_raport_kasy_storno",
         "0354_waluta_wyciagu_skladki_wspolnika",
+        "0356_korekty_strat_i_wpisow_vat",
         "0367_zwolnienie_sme_daty",
         "0368_anulowanie_przemieszczen_call_off",
         "0369_kod_nfz_i_rezydencja_na_wyplacie",
@@ -324,6 +326,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0417_call_off_nr_wlasny_nieobowiazkowy",
         "0421_remanent_miesieczny",
         "0439_naleznosc_od_uczestnika_ppk",
+        "0452_udzial_pojazdu_nabycia",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -1078,3 +1081,76 @@ def test_migracja_0421_dokleja_znacznik_do_nadwyzki_sprzed_migracji(tmp_path):
     db.migruj(conn)
 
     assert conn.execute("SELECT entity_id FROM jpk_nadwyzka_otwarcia").fetchall() == [("1122003017",)]
+
+
+def _baza_przed_0356(tmp_path) -> sqlite3.Connection:
+    """Baza z migracjami sprzed 0356 (w tym 0321), na której 0356 zastaje dane."""
+    katalog = tmp_path / "przed0356"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem[:4] < "0356":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0356.db")
+    db.migruj(conn, katalog=katalog)
+    return conn
+
+
+def test_migracja_0356_zachowuje_srodek_trwaly_z_0321(tmp_path):
+    """0356 przebudowuje `rejestr_vat_nabycie_towarow` i bez kopiowania kolumny `srodek_trwaly` (0321)
+    gubi wybór K_41 albo K_43. Wiersz z wyborem 1 przed 0356 ma go zachować po migracji."""
+    conn = _baza_przed_0356(tmp_path)
+    conn.execute(
+        "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, nr_kontrahenta, nazwa_kontrahenta, dowod, "
+        "data_wystawienia, data_obowiazku, waluta, kwota_waluty, netto_pln, stawka_vat, podatek_pln, srodek_trwaly) "
+        "VALUES ('2026-03', 'IMP', 'DE111', 'Testowy', 'IMP/1', '2026-03-02', '2026-03-02', 'PLN', "
+        "'1000.00', '1000.00', '23', '230.00', 1)"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT okres, srodek_trwaly FROM rejestr_vat_nabycie_towarow").fetchall() == [
+        ("2026-03", 1)
+    ]
+
+
+def test_udzial_pojazdu_nabycia_zostaje_po_przebudowie_tabeli_w_0356(tmp_path):
+    """0356 przebudowuje `rejestr_vat_nabycie_towarow` ze stałą listą kolumn, więc `udzial_pojazdu` musi powstać po niej.
+    Stary wiersz z częściowym prawem dostaje 'nieznany', wiersz z pełnym prawem zostaje bez udziału."""
+    conn = _baza_przed_0356(tmp_path)
+    for dowod, prawo, proporcja in (("IMP/1", "czesciowe", "0.5"), ("IMP/2", "pelne", None)):
+        conn.execute(
+            "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, nr_kontrahenta, nazwa_kontrahenta, dowod, "
+            "data_wystawienia, data_obowiazku, waluta, kwota_waluty, netto_pln, stawka_vat, podatek_pln, "
+            "prawo_do_odliczenia, proporcja_odliczenia) "
+            "VALUES ('2026-03', 'IMP', 'DE111', 'Testowy', ?, '2026-03-02', '2026-03-02', 'PLN', "
+            "'1000.00', '1000.00', '23', '230.00', ?, ?)",
+            (dowod, prawo, proporcja),
+        )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT dowod, udzial_pojazdu FROM rejestr_vat_nabycie_towarow ORDER BY id").fetchall() == [
+        ("IMP/1", "nieznany"),
+        ("IMP/2", None),
+    ]
+
+
+def test_migracja_0356_strata_bez_odliczenia_przed_programem_dostaje_zero(tmp_path):
+    """Strata z `odliczono_przed_programem` 0.00 nic wcześniej nie odliczyła, więc odpowiedź o jednorazowe
+    odliczenie jest znana (0) i zaliczki nie odmawiają. Strata z kwotą wcześniej odliczoną zostaje bez
+    odpowiedzi (NULL), bo program nie zgaduje."""
+    conn = _baza_przed_0356(tmp_path)
+    conn.execute(
+        "INSERT INTO strata_z_lat (rok_powstania, kwota, pochodzenie, odliczono_przed_programem) "
+        "VALUES (2024, '50000.00', 'reczne', '0.00'), (2023, '20000.00', 'reczne', '00.00'), "
+        "(2022, '90000.00', 'reczne', '1000.00')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    wynik = dict(conn.execute("SELECT rok_powstania, jednorazowe_przed_programem FROM strata_z_lat").fetchall())
+    assert wynik == {2024: 0, 2023: 0, 2022: None}
+    assert straty.wczytaj_strate(conn, 1).jednorazowe_przed_programem is False

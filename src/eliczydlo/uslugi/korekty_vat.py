@@ -2074,8 +2074,8 @@ def _nieodliczony_przy_proporcji(vat: Decimal, proporcja: Decimal) -> Decimal:
     return rv.vat_nieodliczony(vat, "czesciowe", proporcja)
 
 
-#: Wartość `udzial_pojazdu` wiersza z częściowym prawem sprzed migracji 0352: udziału nie zapisano i nie da się go
-#: odtworzyć z proporcji (0,5 może być udziałem pojazdu albo zwykłą proporcją).
+#: Wartość `udzial_pojazdu` wiersza z częściowym prawem sprzed migracji 0352 i 0452: udziału nie zapisano i nie da się
+#: go odtworzyć z proporcji (0,5 może być udziałem pojazdu albo zwykłą proporcją).
 UDZIAL_NIEZNANY = "nieznany"
 
 
@@ -2099,7 +2099,7 @@ class KorektyRoczne(NamedTuple):
 
 def _udzial_wiersza(udzial_wpisu: str | None, udzial_wiersza: str | None) -> Decimal | str:
     """Udział pojazdu (art. 86a ust. 1) przy wierszu: z wpisu pojazdu, z zapisanego wyboru pojazd-50, a bez nich
-    1 (zwykły zakup). `UDZIAL_NIEZNANY` to wiersz sprzed migracji 0352 bez zapisanego udziału: nie zgadujemy."""
+    1 (zwykły zakup). `UDZIAL_NIEZNANY` to wiersz sprzed migracji 0352 i 0452 bez zapisanego udziału: nie zgadujemy."""
     if udzial_wpisu is not None:
         return Decimal(udzial_wpisu)
     if udzial_wiersza is None:
@@ -2162,8 +2162,8 @@ def korekty_roczne(conn: sqlite3.Connection, rok: int) -> KorektyRoczne:
     Obejmuje zakupy z częściowym prawem bez środków trwałych (korekta ust. 2): zwykłe zakupy, wpis pojazdu,
     zakup z wyborem pojazd-50, import usług, art. 17, WNT i import towarów. Każdy wiersz liczy się po swoim udziale
     pojazdu (art. 86a ust. 1): proporcja roku mnoży się przez ten sam udział, co odliczenie wstępne już zawiera.
-    Wiersz bez udziału sprzed migracji 0352 nie dostaje kwoty, tylko trafia do `nieznane`. Wynik: id wiersza → różnica
-    ze znakiem (dodatnia: więcej odliczenia, ujemna: mniej). Brak obrotu w roku przy takich wierszach to odmowa, bo
+    Wiersz bez udziału sprzed migracji 0352 i 0452 nie dostaje kwoty, tylko trafia do `nieznane`. Wynik: id wiersza →
+    różnica ze znakiem (dodatnia: więcej odliczenia, ujemna: mniej). Brak obrotu w roku przy takich wierszach to odmowa, bo
     proporcji nie da się policzyć. Program nie stosuje ust. 1a (pominięcie korekty przy różnicy do 2 punktów): to
     wybór podatnika, a pełna korekta zawsze wystarcza."""
     wiersze_zakupu = conn.execute(
@@ -2177,7 +2177,7 @@ def korekty_roczne(conn: sqlite3.Connection, rok: int) -> KorektyRoczne:
     wiersze_nabycia = conn.execute(
         "SELECT id, dowod, podatek_pln, proporcja_odliczenia, udzial_pojazdu FROM rejestr_vat_nabycie_towarow "
         "WHERE okres >= ? AND okres <= ? AND prawo_do_odliczenia = 'czesciowe' "
-        "AND COALESCE(srodek_trwaly, 0) = 0 AND proporcja_odliczenia IS NOT NULL ORDER BY id",
+        "AND COALESCE(srodek_trwaly, 0) = 0 AND proporcja_odliczenia IS NOT NULL AND wycofane_dnia IS NULL ORDER BY id",
         (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
     if not wiersze_zakupu and not wiersze_nabycia:

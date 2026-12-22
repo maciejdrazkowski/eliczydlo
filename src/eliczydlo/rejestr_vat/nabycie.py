@@ -416,16 +416,21 @@ def ustaw_odliczenie(
     zapisany wybór; JPK wybiera wtedy K_40/K_41 albo K_42/K_43."""
     with transakcja(conn):
         wiersz = conn.execute(
-            "SELECT podatek_pln, prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly, "
-            "udzial_pojazdu FROM rejestr_vat_nabycie_towarow WHERE id = ?",
+            "SELECT podatek_pln, prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, wycofane_dnia, "
+            "srodek_trwaly, udzial_pojazdu FROM rejestr_vat_nabycie_towarow WHERE id = ?",
             (nabycie_id,),
         ).fetchone()
         if wiersz is None:
             raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+        if wiersz[4] is not None:
+            raise NieprawidloweDaneError(
+                f"Nabycie id={nabycie_id} jest wycofane z {wiersz[4]}: prawo do odliczenia ustawia się na wpisie aktywnym.",
+                kod="rejestr_vat.wycofane_juz",
+            )
         vat_do_odliczenia = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, Decimal(wiersz[0]))
         nowa_proporcja = str(proporcja) if proporcja is not None else None
         nowy_vat = str(vat_do_odliczenia) if vat_do_odliczenia is not None else None
-        przed_srodek = None if wiersz[4] is None else bool(wiersz[4])
+        przed_srodek = None if wiersz[5] is None else bool(wiersz[5])
         nowy_srodek = przed_srodek if srodek_trwaly is None else srodek_trwaly
         conn.execute(
             "UPDATE rejestr_vat_nabycie_towarow "
@@ -450,7 +455,7 @@ def ustaw_odliczenie(
                 "proporcja_odliczenia": wiersz[2],
                 "vat_do_odliczenia_pln": wiersz[3],
                 "srodek_trwaly": przed_srodek,
-                "udzial_pojazdu": wiersz[5],
+                "udzial_pojazdu": wiersz[6],
             },
             dane_po={
                 "srodek_trwaly": nowy_srodek,
@@ -475,15 +480,127 @@ def usun(conn: sqlite3.Connection, *, nabycie_id: int) -> sqlite3.Row:
     return wiersz
 
 
+def _uzasadnienie_wycofania(tekst: str | None) -> str:
+    opis = (tekst or "").strip()
+    if not opis:
+        raise NieprawidloweDaneError(
+            "Podaj uzasadnienie wycofania (np. zła kwota, błędny numer dowodu). Wpis zostaje w rejestrze ze śladem.",
+            kod="rejestr_vat.wycofanie_uzasadnienie",
+        )
+    return opis
+
+
+def wycofaj_nabycie(conn: sqlite3.Connection, *, nabycie_id: int, uzasadnienie: str) -> str:
+    """Wycofuje nabycie zapisane z błędem. Wiersz zostaje w bazie z datą i uzasadnieniem, ale przestaje wchodzić
+    do rejestru, VAT-UE i JPK; numer dokumentu można wpisać ponownie. Ślad idzie do dziennika w tej samej
+    transakcji. Zwraca okres, za który nabycie było. Nie sprawdza złożenia: to robi `uslugi.towary_ue`."""
+    opis = _uzasadnienie_wycofania(uzasadnienie)
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT okres, rodzaj, nr_kontrahenta, dowod, netto_pln, podatek_pln, wycofane_dnia "
+            "FROM rejestr_vat_nabycie_towarow WHERE id = ?",
+            (nabycie_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+        if wiersz[6] is not None:
+            raise NieprawidloweDaneError(
+                f"Nabycie id={nabycie_id} jest już wycofane z {wiersz[6]}.", kod="rejestr_vat.wycofane_juz"
+            )
+        dzis = date.today().isoformat()
+        conn.execute(
+            "UPDATE rejestr_vat_nabycie_towarow SET wycofane_dnia = ?, wycofane_uzasadnienie = ? WHERE id = ?",
+            (dzis, opis, nabycie_id),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_nabycie_wycofane",
+            encja="rejestr_vat_nabycie_towarow",
+            encja_id=nabycie_id,
+            dane_przed={
+                "okres": wiersz[0],
+                "rodzaj": wiersz[1],
+                "nr_kontrahenta": wiersz[2],
+                "dowod": wiersz[3],
+                "netto_pln": wiersz[4],
+                "podatek_pln": wiersz[5],
+                "wycofane_dnia": None,
+            },
+            dane_po={"wycofane_dnia": dzis, "uzasadnienie": opis},
+        )
+    return wiersz[0]
+
+
+def okresy_wykazania_dowodu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> tuple[str, ...]:
+    """Okresy, w których dostawa z aktywnym dowodem wywozu jest wykazana: okres z dowodem (0 %, także korektą)
+    i okres, do którego wraca ze stawką krajową po wycofaniu dowodu (`wykazania(..., dowod=None)`). Puste, gdy
+    faktura nie ma wykazania w rejestrze albo dowodu. Liczy się przed wycofaniem: po nim wykazanie idzie gdzie indziej."""
+    wiersz = conn.execute(
+        "SELECT w.okres, w.k_21 IS NOT NULL, d.rodzaj, d.data_otrzymania "
+        "FROM rejestr_vat_sprzedaz w "
+        "JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = w.faktura_sprzedazy_id AND d.wycofane_dnia IS NULL "
+        "WHERE w.faktura_sprzedazy_id = ? AND (w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL)",
+        (faktura_sprzedazy_id,),
+    ).fetchone()
+    if wiersz is None:
+        return ()
+    okres: str = wiersz[0]
+    rodzaj = "WDT" if wiersz[1] else "EKS"
+    dowod = date.fromisoformat(wiersz[3]) if wiersz[2] == rodzaj and wiersz[3] is not None else None
+    kwartalny = okres_kwartalny(conn, okres)
+    z_dowodem = wykazania(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)[0].okres
+    po_wycofaniu = wykazania(rodzaj, okres, kwartalny=kwartalny, dowod=None)[0].okres
+    return tuple(dict.fromkeys((z_dowodem, po_wycofaniu)))
+
+
+def wycofaj_dowod(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int, uzasadnienie: str) -> str:
+    """Wycofuje aktywny dowód wywozu faktury. Dowód zostaje w bazie z datą i uzasadnieniem, a faktura wraca
+    do stanu bez dowodu (stawka 0 % nie wejdzie do JPK ani VAT-UE, dopóki nie wpisze się nowego dowodu).
+    Ślad idzie do dziennika w tej samej transakcji. Zwraca rodzaj wycofanego dowodu (WDT albo EKS)."""
+    opis = _uzasadnienie_wycofania(uzasadnienie)
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id, rodzaj, data_otrzymania, dokument FROM dowod_wdt_eksportu "
+            "WHERE faktura_sprzedazy_id = ? AND wycofane_dnia IS NULL",
+            (faktura_sprzedazy_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Faktura id={faktura_sprzedazy_id} nie ma aktywnego dowodu wywozu do wycofania.",
+                kod="rejestr_vat.dowod_brak",
+            )
+        dowod_id, rodzaj = wiersz[0], wiersz[1]
+        dzis = date.today().isoformat()
+        conn.execute(
+            "UPDATE dowod_wdt_eksportu SET wycofane_dnia = ?, wycofane_uzasadnienie = ? WHERE id = ?",
+            (dzis, opis, dowod_id),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_dowod_wycofany",
+            encja="dowod_wdt_eksportu",
+            encja_id=dowod_id,
+            dane_przed={
+                "faktura_sprzedazy_id": faktura_sprzedazy_id,
+                "rodzaj": rodzaj,
+                "data_otrzymania": wiersz[2],
+                "dokument": wiersz[3],
+                "wycofane_dnia": None,
+            },
+            dane_po={"wycofane_dnia": dzis, "uzasadnienie": opis},
+        )
+    return rodzaj
+
+
 def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> tuple[WierszNabycia, ...]:
-    """Nabycia z obowiązkiem w `okres` ('RRRR-MM'), w kolejności zapisu.
+    """Nabycia z obowiązkiem w `okres` ('RRRR-MM'), w kolejności zapisu. Wycofane wpisy nie wchodzą.
 
     Wiersz bez prawa do odliczenia (sprzed migracji 0206) wraca z `prawo_do_odliczenia=None`:
     brak prawa blokuje JPK, nie VAT-UE, więc odmowę podejmuje `jpk.dane`."""
     wiersze = conn.execute(
         "SELECT id, okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, dowod, "
         "data_wystawienia, netto_pln, podatek_pln, prawo_do_odliczenia, vat_do_odliczenia_pln, srodek_trwaly "
-        "FROM rejestr_vat_nabycie_towarow WHERE okres = ? ORDER BY id",
+        "FROM rejestr_vat_nabycie_towarow WHERE okres = ? AND wycofane_dnia IS NULL ORDER BY id",
         (okres,),
     ).fetchall()
     return tuple(
@@ -513,6 +630,7 @@ def zapisz_dowod(
     rodzaj: RodzajDowodu,
     data_otrzymania: date,
     dokument: str,
+    dzisiaj: date | None = None,
 ) -> int:
     """Zapisuje dowód wywozu dla faktury z WDT (`rodzaj='WDT'`) albo eksportu
     (`rodzaj='EKS'`). Dowód dotyczy wyłącznie faktury z odpowiednią stawką 0 %."""
@@ -540,6 +658,14 @@ def zapisz_dowod(
             f"Faktura id={faktura_sprzedazy_id} nie ma stawki {_STAWKA_DOWODU[rodzaj]}: dowód "
             f"{rodzaj} dotyczy tylko takiej dostawy.",
             kod="rejestr_vat.dowod_stawka",
+        )
+    # `dzisiaj` to dzień zapisu: w programie zawsze dziś, a testy scenariuszy z 2027 podają dzień otrzymania.
+    dzis = dzisiaj if dzisiaj is not None else date.today()
+    if data_otrzymania > dzis:
+        raise NieprawidloweDaneError(
+            f"Data otrzymania dowodu {data_otrzymania:%d.%m.%Y} jest z przyszłości (dziś {dzis:%d.%m.%Y}). "
+            "Dowód wpisuje się w dniu, w którym przyszedł; literówkę w dacie trzeba poprawić.",
+            kod="rejestr_vat.dowod_przyszla_data",
         )
     with transakcja(conn):
         try:
@@ -666,7 +792,7 @@ SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.kurs_nbp AS kurs_faktury
        d.rodzaj AS rodzaj_dowodu, d.data_otrzymania
 FROM rejestr_vat_sprzedaz w
 LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id
-LEFT JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = w.faktura_sprzedazy_id
+LEFT JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = w.faktura_sprzedazy_id AND d.wycofane_dnia IS NULL
 WHERE w.okres BETWEEN ? AND ? AND (w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL)
   AND f.koryguje_fakture_id IS NULL
 ORDER BY w.faktura_sprzedazy_id

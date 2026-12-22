@@ -208,7 +208,7 @@ Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (
   i braku obrotu w roku poprzednim, odmowa. Bez sprzedaży zwolnionej w obu latach proporcja to 100 %, więc
   odlicza się sam udział: VAT 230,00 zł daje 115,00 zł.
   Udział zapisuje się przy wierszu (`udzial_pojazdu` w `rejestr_vat_zakup` i `rejestr_vat_nabycie_towarow`,
-  migracja 0352), a korekta roczna art. 91 ust. 1 liczy od niego. Wiersz sprzed migracji z częściowym prawem bez
+  migracje 0352 i 0452), a korekta roczna art. 91 ust. 1 liczy od niego. Wiersz sprzed migracji z częściowym prawem bez
   zapisanego udziału dostaje `nieznany`: korekta go nie liczy, tylko pokazuje przy korekcie jako pozycję do wyjaśnienia.
 - `proporcja-art90`: proporcja z art. 90 ust. 3 i 4, czyli obrót roku poprzedniego. Gdy
   obrotu nie ma albo jest poniżej 30 000 zł i nie ma danych na 100 %, proporcję wylicza się szacunkowo
@@ -290,6 +290,15 @@ wykazano ją ze stawką 0 %.
 Wejście: `rejestr-vat nabycie-wnt`, `rejestr-vat nabycie-import`, `rejestr-vat nabycie-odliczenie`,
 `rejestr-vat import-uslug-odliczenie`, `rejestr-vat dowod-wdt` i `rejestr-vat stawka-krajowa` w CLI. W oknie i na stronie „VAT-UE” są
 te same formularze, o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.md`).
+
+Wycofanie wpisu z błędem: `rejestr-vat nabycie-wycofaj --id ID --uzasadnienie TEKST` i
+`rejestr-vat dowod-wycofaj --faktura ID --uzasadnienie TEKST` (okno i strona wołają te same funkcje).
+Wiersz zostaje w tabeli z `wycofane_dnia` i uzasadnieniem, a ślad idzie do dziennika w tej samej transakcji.
+Wycofany wpis nie wchodzi do VAT-UE, JPK, rejestru ani do listy brakujących dowodów; ten sam numer
+dokumentu można wpisać od nowa (częściowe UNIQUE na wiersze nieskreślone, migracja 0356). Działa także po
+złożeniu okresu: korektę VAT-UEK albo JPK składa się ręcznie, program jej nie wysyła. Data otrzymania
+dowodu nie może być z przyszłości. `nabycie-usun` zostaje dla pomyłki przed złożeniem i usuwa wiersz bez
+śladu w dzienniku.
 ## Import usług spoza KSeF: dzień obowiązku i dwa kursy
 
 - Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT; `podatki.momenty.data_obowiazku_vat`). Od niego zależy okres JPK_V7M (K_29/K_30 i K_42/K_43) i dzień kursu VAT: ostatni dzień roboczy przed nim (art. 31a ust. 1).
