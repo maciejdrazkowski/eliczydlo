@@ -389,6 +389,28 @@ def test_storno_zaplaty_razem_z_roznica_i_ponowna_zaplata_daje_130_i_755_raz(spo
     assert _obrot_konta(conn, "755", "Wn") == Decimal("100.00")
 
 
+def test_ponowne_domkniecie_po_cofnij_nie_ksieguje_zaplaty_ani_roznicy_drugi_raz(spolka) -> None:
+    """Zobowiązanie 1000,00 EUR po kursie 4,2000 to 4200,00 zł. Zapłata z rachunku 4300,00 zł: dekret zapłaty
+    4200,00 zł i różnica 100,00 zł (755 Wn). `cofnij` zdejmuje tylko powiązanie, więc ponowne domknięcie zdejmuje
+    4200,00 zł tą samą pozycją i nie księguje ani nowej wpłaty, ani nowej różnicy. Ręcznie: na 130 Ma 4300 raz, na 755 Wn 100 raz.
+    Limit pozycji to 4300 − 100 = 4200, więc rozliczenie 4200 się mieści."""
+    cfg, conn = spolka
+    faktura_id, rozrachunek_id = _zadekretuj(cfg, conn, netto="1000.00", vat="0.00", brutto="1000.00", kurs="4,2000")
+    wynik = _zaplac_z_wyciagu(cfg, conn, faktura_id, "-4300.00")
+    ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=wynik.domkniete[0].rozliczenie_id)
+    assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).pozostalo == Decimal("4200.00")
+
+    ponownie = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("ponowne domknięcie po cofnięciu")
+    )
+
+    assert [d.faktura_id for d in ponownie.domkniete] == [faktura_id]
+    assert ponownie.pominiete == ()
+    assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony
+    assert _obrot_konta(conn, "130", "Ma") == Decimal("4300.00")
+    assert _obrot_konta(conn, "755", "Wn") == Decimal("100.00")
+
+
 def test_storno_samej_roznicy_kursowej_odmawia_ze_wskazaniem_zaplaty(spolka) -> None:
     """Różnica 48,70 zł przy zapłacie 5350,00 zł (jak w pierwszym teście). Storno samej różnicy odmawia kodem
     `ksiegi.roznica_kursowa_osobno`, wskazuje dekret zapłaty i nie zapisuje nic: różnica zostaje zatwierdzona."""

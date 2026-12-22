@@ -987,6 +987,22 @@ def test_cofniecie_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji,
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
 
 
+@pokrywa_mutacje("cofnij_decyzje_propozycji_bankowa")
+def test_cofniecie_ze_zdaniem_o_nkup_zostaje_na_ekranie(klient, csrf_sesji, ustawienia, monkeypatch):
+    """Zdanie z usunięcia wpłaty (nkup przywrócony albo korekta CIT-8) idzie w odpowiedzi i nie przeładowuje strony,
+    bo `HX-Refresh` zgubiłby je. Cofnięcie bez zdania przeładowuje widok jak dotąd."""
+    zdania = iter(["Za 2026 złożono CIT-8, więc potrzebna jest korekta CIT-8.", None])
+    monkeypatch.setattr(polecenia, "cofnij_decyzje_propozycji_bankowa", lambda *_args, **_kwargs: next(zdania))
+    dane = {"csrf": csrf_sesji, "pozycja_id": "1"}
+
+    z_zdaniem = klient.post("/bank/propozycja-cofnij", data={**dane, "token_operacji": TOKEN + "nk"})
+    assert "korekta CIT-8" in z_zdaniem.text
+    assert "HX-Refresh" not in z_zdaniem.headers
+
+    bez_zdania = klient.post("/bank/propozycja-cofnij", data={**dane, "token_operacji": TOKEN + "nb"})
+    assert bez_zdania.headers.get("HX-Refresh") == "true"
+
+
 @pokrywa_mutacje("dodaj_regule_bankowa")
 def test_dodanie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Pusty wzorzec odmawia bez zapisu, a poprawione pole wysyła się tym samym tokenem."""
@@ -1113,6 +1129,42 @@ def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_se
     assert odp.status_code == 200 and "Okres wpłaty" in odp.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 0
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zatwierdz_propozycje_bankowa")
+def test_zatwierdzenie_skladek_platnika_pokazuje_zdanie_i_zostaje_na_ekranie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Zdanie z zapisu wpłaty składek płatnika (nkup, korekta CIT-8) jest na stronie i nie przeładowuje widoku, bo
+    `HX-Refresh` zgubiłby je. Zapis wpłaty idzie prawdziwą usługą, zdanie podstawiam, bo nkup wymaga pełnej DRA."""
+    from dataclasses import replace
+
+    from eliczydlo.bank import reguly as bank_reguly
+    from eliczydlo.uslugi import place as uslugi_place
+
+    prawdziwa = uslugi_place.zaplac_skladki_platnika
+    zdanie = "Nkup za DRA 2026-11 nie został ujęty: test."
+    monkeypatch.setattr(
+        uslugi_place, "zaplac_skladki_platnika", lambda *args, **kwargs: replace(prawdziwa(*args, **kwargs), komunikat=zdanie)
+    )
+    bank_reguly.wstaw_regule(baza_ksiegowa, wzorzec="dra 11.2026", rodzaj="zus", etykieta="")
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, kwota=Decimal("-2000.00"), opis="dra 11.2026 składki płatnika", data_waluty="2026-12-07"
+    )
+    odp = klient.post(
+        "/bank/propozycja-zatwierdz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "pozycja_id": str(pozycja_id),
+            "okres": "2026-11",
+            "data_wplaty": "",
+            "kwota_skladki_zus_platnika": "2000,00",
+        },
+    )
+    assert odp.status_code == 200 and zdanie in odp.text
+    assert "HX-Refresh" not in odp.headers
 
 
 @pokrywa_mutacje("zatwierdz_propozycje_bankowa")

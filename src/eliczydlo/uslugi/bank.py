@@ -1202,6 +1202,8 @@ class WplataZatwierdzenia:
     rodzaj: str
     kwota: Decimal
     dowiazana: bool
+    #: Zdanie z zapisu wpłaty składek płatnika (nkup, korekta CIT-8); `None`, gdy wpłaty nie zapisano albo nie ma zdania.
+    zdanie: str | None
 
 
 @dataclass(frozen=True)
@@ -1407,16 +1409,17 @@ def _wplata_z_propozycji(
     istniejaca = _wplata_do_dowiazania(conn, rodzaj=rodzaj, okres=okres, kwota=kwota, daty=daty)
     if istniejaca is not None:
         _powiaz_wplate(conn, istniejaca, pozycja_id)
-        return WplataZatwierdzenia(wplata_id=istniejaca, rodzaj=rodzaj, kwota=kwota, dowiazana=True)
+        return WplataZatwierdzenia(wplata_id=istniejaca, rodzaj=rodzaj, kwota=kwota, dowiazana=True, zdanie=None)
     uwagi = f"propozycja bankowa — pozycja wyciągu #{pozycja_id}: {propozycja.opis}"
     if propozycja.rodzaj == "zus":
         uwagi += f"; przelew {propozycja.kwota} zł, {rodzaj} {kwota} zł"
+    zdanie: str | None = None
     if rodzaj == "skladki_zus_platnika":
         # Składki płatnika zapisuje ta sama usługa co ekran DRA: wpłata z okresem DRA, rejestrem
         # składek i, gdzie zasady tego wymagają, dekretem (spółka) albo kol. 15 (JDG).
         from eliczydlo.uslugi import place as uslugi_place
 
-        wplata_id = uslugi_place.zaplac_skladki_platnika(
+        wynik_wplaty = uslugi_place.zaplac_skladki_platnika(
             cfg,
             conn,
             kontekst=kontekst,
@@ -1424,7 +1427,10 @@ def _wplata_z_propozycji(
             data_tekst=data_tekst,
             kwota_tekst=str(kwota),
             uwagi=uwagi,
-        ).wplata_id
+        )
+        wplata_id = wynik_wplaty.wplata_id
+        # Komunikat wpłaty niesie nkup i korektę CIT-8. Zatwierdzenie oddaje go do CLI, okna i strony.
+        zdanie = wynik_wplaty.komunikat
     else:
         wplata_id = uslugi_podatki.zapisz_wplate(
             cfg,
@@ -1437,7 +1443,7 @@ def _wplata_z_propozycji(
             uwagi=uwagi,
         )
     _powiaz_wplate(conn, wplata_id, pozycja_id)
-    return WplataZatwierdzenia(wplata_id=wplata_id, rodzaj=rodzaj, kwota=kwota, dowiazana=False)
+    return WplataZatwierdzenia(wplata_id=wplata_id, rodzaj=rodzaj, kwota=kwota, dowiazana=False, zdanie=zdanie)
 
 
 def odrzuc_propozycje(

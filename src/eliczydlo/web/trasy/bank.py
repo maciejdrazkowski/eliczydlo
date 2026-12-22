@@ -1121,7 +1121,7 @@ def zatwierdz_propozycje(
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
 
-        def wykonaj() -> dict[str, str]:
+        def wykonaj() -> dict[str, Any]:
             wynik = polecenia.zatwierdz_propozycje_bankowa(
                 kon.cfg,
                 kon.conn,
@@ -1137,14 +1137,14 @@ def zatwierdz_propozycje(
                 },
             )
             if wynik.wplaty:
-                return {
-                    "tekst": "; ".join(
-                        f"pozycja #{wynik.pozycja_id}: zatwierdzona — "
-                        f"{'dowiązano istniejącą wpłatę' if w.dowiazana else 'wpłata'} id={w.wplata_id} "
-                        f"({w.rodzaj}, okres {wynik.okres})."
-                        for w in wynik.wplaty
-                    )
-                }
+                # Zdanie z zapisu wpłaty (nkup, korekta CIT-8) idzie w tekście i zostaje na ekranie: przeładowanie by je zgubiło.
+                linie = [
+                    f"pozycja #{wynik.pozycja_id}: zatwierdzona — "
+                    f"{'dowiązano istniejącą wpłatę' if w.dowiazana else 'wpłata'} id={w.wplata_id} "
+                    f"({w.rodzaj}, okres {wynik.okres})." + ("" if w.zdanie is None else f" {w.zdanie}")
+                    for w in wynik.wplaty
+                ]
+                return {"tekst": "; ".join(linie), "zostaje_na_ekranie": any(w.zdanie for w in wynik.wplaty)}
             return {"tekst": f"pozycja #{wynik.pozycja_id}: zapisano klasyfikację „{wynik.rodzaj}”."}
 
         # Odmowa domeny zwalnia token: serwis odmawia przed zapisem (transakcja się
@@ -1158,7 +1158,7 @@ def zatwierdz_propozycje(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_wyniku(request, "Zatwierdzenie propozycji wpisu", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_akcji(request, "Zatwierdzenie propozycji wpisu", wynik, stan)
 
 
 @router.post("/bank/propozycja-odrzuc")
@@ -1208,7 +1208,7 @@ def cofnij_decyzje_propozycji(
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
 
-        def wykonaj() -> dict[str, str]:
+        def wykonaj() -> dict[str, Any]:
             zdanie = polecenia.cofnij_decyzje_propozycji_bankowa(
                 kon.cfg,
                 kon.conn,
@@ -1216,7 +1216,11 @@ def cofnij_decyzje_propozycji(
                 kontekst=kon.kontekst(f"strona: cofnięcie decyzji o propozycji, pozycja wyciągu #{pozycja}"),
             )
             tekst = f"pozycja #{pozycja}: decyzja cofnięta — pozycja wróciła do nierozliczonych."
-            return {"tekst": tekst if zdanie is None else f"{tekst} {zdanie}"}
+            # Zdanie o nkup albo korekcie CIT-8 zostaje na ekranie: przeładowanie widoku zgubiłoby je.
+            return {
+                "tekst": tekst if zdanie is None else f"{tekst} {zdanie}",
+                "zostaje_na_ekranie": zdanie is not None,
+            }
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1226,7 +1230,7 @@ def cofnij_decyzje_propozycji(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_wyniku(request, "Cofnięcie decyzji o propozycji", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_akcji(request, "Cofnięcie decyzji o propozycji", wynik, stan)
 
 
 @router.post("/bank/rozdziel-zakupu")
