@@ -247,6 +247,48 @@ def test_zlozenie_odnotowuje_viu_do_za_kwartal(klient, konto, zegar, ustawienia,
 
 
 @pokrywa_mutacje("zloz_viu_do")
+def test_zlozenie_z_przyszlosci_odmawia_i_nic_nie_zapisuje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Zegar strony 25.04.2027: złożenie z 26.04.2027 jest z przyszłości. Odmowa z komunikatem, zapisu nie ma.
+    zegar.teraz = datetime(2027, 4, 25, 10, 0, 0, tzinfo=UTC)
+    csrf = zaloguj(klient, zegar)
+    _rejestracja_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/zloz",
+        data={
+            "csrf": csrf,
+            "token_operacji": "token-oss-zloz-przyszlosc-0123456789",
+            "rok": "2027",
+            "kwartal": "1",
+            "zlozono": "2027-04-26",
+            "identyfikator": "",
+        },
+    )
+    assert "Złożenie 2027-04-26 jest późniejsze niż dziś (2027-04-25)." in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zloz_viu_do")
+def test_zlozenie_przed_koncem_kwartalu_odmawia_wg_zegara_strony(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Zegar strony 15.03.2027: kwartał trwa do 31.03, więc złożenie nie jest odnotowywane, zanim się skończy.
+    zegar.teraz = datetime(2027, 3, 15, 10, 0, 0, tzinfo=UTC)
+    csrf = zaloguj(klient, zegar)
+    _rejestracja_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/zloz",
+        data={
+            "csrf": csrf,
+            "token_operacji": "token-oss-zloz-przed-koncem-0123456789",
+            "rok": "2027",
+            "kwartal": "1",
+            "zlozono": "2027-04-01",
+            "identyfikator": "",
+        },
+    )
+    assert "Okres kwartału kończy się 2027-03-31, a dziś jest 2027-03-15." in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zloz_viu_do")
 def test_zlozenie_bez_pola_kwartal_odmawia_i_nic_nie_zapisuje(klient, konto, zegar, ustawienia, baza_ksiegowa):
     """Formularz bez pola `kwartal` to odmowa, a nie zapis za I kwartał (domyślna wartość była "1")."""
     csrf = zaloguj(klient, zegar)
