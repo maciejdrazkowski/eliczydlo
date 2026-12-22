@@ -86,8 +86,12 @@ def test_formularz_statusu_ma_wymagane_przelaczniki(klient, csrf_sesji):
     poczatek = strona.index('id="naglowek-vat-spolki"')
     sekcja = strona[poczatek : strona.index("</section>", poczatek)]
 
-    radia = re.findall(r'<input type="radio"[^>]*>', sekcja)
-    assert len(radia) == 3 and all(" required" in r for r in radia)
+    # Dwa formularze, każdy z trzema przełącznikami statusu: zapis od daty i poprawa wpisu.
+    granica = sekcja.index("/vat-jpk/spolka/popraw")
+    radia_zapisu = re.findall(r'<input type="radio"[^>]*>', sekcja[:granica])
+    radia_poprawy = re.findall(r'<input type="radio"[^>]*>', sekcja[granica:])
+    assert len(radia_zapisu) == 3 and len(radia_poprawy) == 3
+    assert all(" required" in r for r in radia_zapisu + radia_poprawy)
 
 
 def test_data_w_zlym_formacie_to_odmowa_bez_zapisu(klient, csrf_sesji, podmiot_web, capsys):

@@ -387,7 +387,9 @@ def test_potwierdzenie_offline24_mowi_o_trybie_nie_o_natychmiastowej_wysylce(qtb
     tekst_offline = "\n".join(w.text() for w in offline.findChildren(QLabel))
     assert "Kwota brutto: 1000,00 EUR" in tekst_offline
     assert "Tryb: offline24" in tekst_offline
-    assert "idzie do KSeF od razu" not in tekst_offline
+    # Przeczenie "nie idzie do KSeF od razu" zawiera podciąg "idzie do KSeF od razu", więc asercja patrzy na zdanie twierdzące.
+    assert "faktura nie idzie do KSeF od razu" in tekst_offline
+    assert "faktura idzie do KSeF od razu" not in tekst_offline
     assert "NIEODWRACALNA" not in tekst_offline
 
     online = PotwierdzenieWysylkiDialog(
