@@ -107,13 +107,16 @@ def test_strona_z_rokiem_pokazuje_pit4r_i_pit11(klient, konto, csrf_sesji):
 
 @pokrywa_mutacje("zapisz_pit4r")
 def test_zapis_pit4r_przed_koncem_roku_to_odmowa_bez_pliku(
-    klient, konto, csrf_sesji, ustawienia, monkeypatch
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
 ):
+    # Zatwierdzona lista za 2026 jest, więc jedyną przyczyną odmowy jest koniec roku (1.01.2027).
+    _zatwierdzona_lista_zlecenia_2026(ustawienia, baza_ksiegowa)
     monkeypatch.setattr(polecenia, "date", _DzisiajPrzedKoncemRoku)
 
     odp = _post(klient, csrf_sesji, "/pit4r/zapisz", rok="2026")
 
     assert "komunikat-blad" in odp.text, odp.text
+    assert "się nie skończył" in tekst_widoczny(odp.text)
     assert not list(ustawienia.cfg.sciezka("biezace").rglob("PIT-4R*.xml"))
     assert wiersze(ustawienia, "SELECT count(*) FROM zlozenie") == [(0,)]
     assert liczba_dziennika(ustawienia, "pit4r_zapisany") == 0
