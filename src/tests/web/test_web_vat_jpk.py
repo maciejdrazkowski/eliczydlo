@@ -34,6 +34,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.web.srodowisko_ksef import srodowisko_domyslne
 from tests.conftest import NIP_TESTOWY
 from tests.pomocnicze_ile_odlozyc import faktura_z_vatem
@@ -57,6 +58,16 @@ WYTWORZENIE = datetime(2026, 10, 1, 12, 0, 0)
 
 def _kontekst(ustawienia):
     return sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="test")
+
+
+MIESIACE_2026 = tuple(f"2026-{miesiac:02d}" for miesiac in range(1, 13))
+
+
+def _nadwyzka_zero(baza_ksiegowa, ustawienia, okresy=MIESIACE_2026) -> None:
+    """Firma czynna od początku roku bez deklaracji JPK w programie: P_39 okresu to nadwyżka wpisana jawnie przez
+    usługę jako zero, a nie domyślne zero. Bez wpisu odczyt P_39 odmawia (`jpk.brak_nadwyzki_otwarcia`)."""
+    for okres in okresy:
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(baza_ksiegowa, okres, "0", kontekst=_kontekst(ustawienia))
 
 
 @pytest.fixture
@@ -230,6 +241,7 @@ def test_v7m_z_strony_to_bajty_adaptera(klient, konto, zegar, ustawienia, baza_k
 @pokrywa_mutacje("generuj_jpk_v7k")
 def test_v7k_z_strony_to_bajty_adaptera(klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie):
     csrf = zaloguj(klient, zegar)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
     # Kwartalnik czynny od początku roku: bramka metody (art. 99 ust. 3
     # ustawy o VAT) przepuszcza generację JPK_V7K tylko przy profilu
     # kwartalnym obejmującym cały okres.
@@ -302,6 +314,7 @@ def test_strona_v7k_pokazuje_przed_wysylka_kwoty_kwartalu(klient, konto, zegar, 
     """Sprzedaż 1000 zł netto i 230 zł VAT w lipcu. Plik za wrzesień niesie deklarację całego kwartału, więc
     P_38 wynosi 230 zł, choć we wrześniu sprzedaży nie ma. Plik za lipiec deklaracji nie ma."""
     zaloguj(klient, zegar)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
     podatki_profil.zapisz(
         baza_ksiegowa,
         obowiazuje_od=date(2025, 1, 1),
@@ -377,10 +390,10 @@ def test_pkpir_nie_dotyczy_spolki(klient, konto, zegar, ustawienia, baza_ksiegow
 
 
 @pytest.fixture
-def firma_czynna(baza_ksiegowa):
+def firma_czynna(baza_ksiegowa, ustawienia):
     """Podatnik czynny, metoda MIESIĘCZNA — realny profil w kartotece,
     nie łatka odczytu: ekran rozstrzyga po nim i rodzaj JPK (V7M/V7K),
-    i status „czynny” (art. 99 ust. 2 i 3 ustawy o VAT)."""
+    i status „czynny” (art. 99 ust. 2 i 3 ustawy o VAT). Nadwyżka z poprzedniego okresu jest jawnym zerem."""
     podatki_profil.zapisz(
         baza_ksiegowa,
         obowiazuje_od=date(2026, 1, 1),
@@ -391,6 +404,7 @@ def firma_czynna(baza_ksiegowa):
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
     )
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
 
 
 @pytest.fixture
@@ -878,6 +892,7 @@ def test_v7k_zwrot_z_formularza_strony_trafia_do_zapisanej_deklaracji(
     w zapisanej deklaracji kwartalnej (wiersz `jpk_v7k_deklaracja`), jak w oknie i w CLI. Profil kwartalny,
     bo JPK_V7K za miesięczny profil jest odmawiany (art. 99 ust. 3 ustawy o VAT)."""
     csrf = zaloguj(klient, zegar)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
     podatki_profil.zapisz(
         baza_ksiegowa,
         obowiazuje_od=date(2026, 1, 1),
