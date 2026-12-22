@@ -538,3 +538,63 @@ def test_pobranie_z_pasujacym_skrotem_odtwarza_ten_sam_plik(spolka_2026):
 
     assert odtworzony.sha256 == pierwszy.sha256
     assert hashlib.sha256(odtworzony.sciezka.read_bytes()).hexdigest() == pierwszy.sha256
+
+
+def test_odliczenie_straty_wieksze_od_dochodu_odmawia_bez_pliku(spolka_2026):
+    # Liczby ręcznie: dochód 2026 r. 40 000 zł. Strata z 2025 r. 100 000 zł wpisana ręcznie; 50% straty to
+    # 50 000 zł, więc odliczenie za 2026 r. mieści się w limicie z art. 7 ust. 5 pkt 1, ale 50 000 zł > 40 000 zł.
+    conn, katalog = spolka_2026
+    cfg = _cfg(katalog)
+    uslugi_cit8.zapisz_strate(
+        cfg, conn, kontekst=kontekst_testowy("strata CIT z 2025"), rok_powstania=2025, kwota_tekst="100000,00"
+    )
+    uslugi_cit8.odlicz_strate(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("odliczenie straty CIT"),
+        rok_powstania=2025,
+        rok=2026,
+        kwota_tekst="50000,00",
+        jednorazowe=False,
+    )
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+    assert blad.value.kod == "podatki.cit8_odliczenie_ponad_dochod"
+    assert not (katalog / "dane" / "eksport" / "2026-cit8.xml").exists()
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'cit8_eksport'").fetchone()[0] == 0
+
+
+def test_odliczenie_straty_przy_dochodzie_ujemnym_odmawia_bez_pliku(spolka_2026):
+    # Liczby ręcznie: sprzedaż netto 100 000 zł, koszty 60 000 zł + 100 000 zł, dochód 2026 r. -60 000 zł.
+    # Strata z 2025 r. 30 000 zł, odliczenie 50% = 15 000 zł za 2026 r. Strata z lat ubiegłych obniża wyłącznie
+    # dochód dodatni, więc eksport odmawia zamiast wpisać 15 000 zł do P_113.
+    conn, katalog = spolka_2026
+    cfg = _cfg(katalog)
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("koszt dodatkowy"),
+        data_operacji=date(2026, 5, 5),
+        data_zaksiegowania=date(2026, 5, 5),
+        opis="Koszt usługi obcej netto 100 000 zł",
+        pozycje=[
+            PozycjaDekretu(konto_numer="402", strona="Wn", kwota=Decimal("100000.00")),
+            PozycjaDekretu(konto_numer="210", strona="Ma", kwota=Decimal("100000.00")),
+        ],
+    )
+    uslugi_cit8.zapisz_strate(
+        cfg, conn, kontekst=kontekst_testowy("strata CIT z 2025"), rok_powstania=2025, kwota_tekst="30000,00"
+    )
+    uslugi_cit8.odlicz_strate(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("odliczenie straty CIT"),
+        rok_powstania=2025,
+        rok=2026,
+        kwota_tekst="15000,00",
+        jednorazowe=False,
+    )
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+    assert blad.value.kod == "podatki.cit8_odliczenie_bez_dochodu"
+    assert not (katalog / "dane" / "eksport" / "2026-cit8.xml").exists()
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'cit8_eksport'").fetchone()[0] == 0

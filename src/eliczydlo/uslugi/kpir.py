@@ -149,14 +149,10 @@ def wymagaj_przed_zakonczeniem(cfg: Konfiguracja, conn: sqlite3.Connection, data
     Koniec KPiR to dzień zakończenia z configu albo, w bazie JDG po wpisie przekształcenia w spółkę,
     dzień przed wpisem do KRS (wcześniejszy z tych dwóch). Baza spółki KPiR nie prowadzi, więc tam
     wpis przekształcenia tej bramki nie dotyczy."""
-    koniec = cfg.data_zakonczenia
-    przeksztalcenie = None
-    if cfg.rodzaj_ksiegi == "kpir":
-        wpis = podatki_cit.wpis_przeksztalcenia(conn)
-        if wpis is not None:
-            przeksztalcenie = wpis - timedelta(days=1)
-            koniec = przeksztalcenie if koniec is None else min(koniec, przeksztalcenie)
+    koniec = podatki_cit.koniec_kpir(cfg, conn)
     if koniec is not None and data > koniec:
+        wpis = podatki_cit.wpis_przeksztalcenia(conn) if cfg.rodzaj_ksiegi == "kpir" else None
+        przeksztalcenie = None if wpis is None else wpis - timedelta(days=1)
         zrodlo = (
             "dnia przed wpisem przekształcenia w spółkę"
             if przeksztalcenie is not None and koniec == przeksztalcenie

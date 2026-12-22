@@ -2561,8 +2561,9 @@ def _polecenie_vat_spolki_popraw(args: argparse.Namespace) -> int:
 
     try:
         obowiazuje_od = date.fromisoformat(args.od)
+        nowy_od = date.fromisoformat(args.nowy_od) if args.nowy_od else None
     except ValueError:
-        print(f"ODMOWA: data „{args.od}” nie ma postaci RRRR-MM-DD.")
+        print(f"ODMOWA: data „{args.od}” albo „{args.nowy_od}” nie ma postaci RRRR-MM-DD.")
         return 1
     cfg, conn = _otworz_baze(args)
     try:
@@ -2574,6 +2575,7 @@ def _polecenie_vat_spolki_popraw(args: argparse.Namespace) -> int:
             status_vat=args.status_vat,
             podstawa=args.podstawa,
             powod=args.powod,
+            nowy_od=nowy_od,
         )
     except (KonfiguracjaError, NieprawidloweDaneError, PodatkiError) as e:
         print(f"ODMOWA: {e}")
@@ -10369,6 +10371,46 @@ def _polecenie_rejestr_vat_nabycie_usun(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_rejestr_vat_nabycie_wycofaj(args: argparse.Namespace) -> int:
+    """`rejestr-vat nabycie-wycofaj`: wycofuje nabycie z błędem z uzasadnieniem; wpis zostaje ze śladem. Ta sama
+    funkcja co okno i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        print(
+            uslugi_towary_ue.wycofaj_nabycie(
+                conn,
+                kontekst=_kontekst(cfg, f"rejestr-vat nabycie-wycofaj {args.id}"),
+                nabycie_id=args.id,
+                uzasadnienie=args.uzasadnienie,
+            )
+        )
+    finally:
+        conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_dowod_wycofaj(args: argparse.Namespace) -> int:
+    """`rejestr-vat dowod-wycofaj`: wycofuje aktywny dowód wywozu faktury z uzasadnieniem. Ta sama funkcja co okno
+    i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        print(
+            uslugi_towary_ue.wycofaj_dowod(
+                conn,
+                kontekst=_kontekst(cfg, f"rejestr-vat dowod-wycofaj faktura {args.faktura}"),
+                faktura_sprzedazy_id=args.faktura,
+                uzasadnienie=args.uzasadnienie,
+            )
+        )
+    finally:
+        conn.close()
+    return 0
+
+
 def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> int:
     """`rejestr-vat import-uslug-odliczenie`: prawo do odliczenia importu usług z faktury spoza KSeF
     zapisanej bez niego (sprzed migracji 0216). Ta sama funkcja co okno i strona (`uslugi.zakupy_zagraniczne`)."""
@@ -11134,13 +11176,13 @@ def _polecenie_jpk_st(args: argparse.Namespace) -> int:
 
     try:
         if args.podglad:
-            # Podgląd nie zapisuje pliku i nie waliduje wobec XSD, ale
-            # ZBIERA dane — czyli sprawdza dokładnie to, o co pyta się
-            # przed terminem: czy któremuś środkowi brakuje danych. Sam
-            # odczyt nie jest zdarzeniem (nie idzie przez `uslugi/`, nie
-            # zostawia wpisu w dzienniku) — ten sam wybór, co przy
-            # `jpk pkpir --podglad`.
-            dane = jpk_st.zbierz(conn, args.rok)
+            # Podgląd nie zapisuje pliku i nie waliduje wobec XSD, ale idzie tą SAMĄ kontrolą co
+            # generacja (`jpk_st.przygotuj`): odmowa, która by zatrzymała plik, zatrzymuje też podgląd,
+            # a ostrzeżenie o odpisach, których nie da się zaksięgować, pokazuje się w obu. Sam odczyt
+            # nie jest zdarzeniem (nie idzie przez `uslugi/`, nie zostawia wpisu w dzienniku) — ten sam
+            # wybór, co przy `jpk pkpir --podglad`.
+            przygotowanie = jpk_st.przygotuj(cfg, conn, args.rok)
+            dane = przygotowanie.dane
             print(f"JPK_ST {args.rok} — podgląd (bez zapisu, bez walidacji XSD)")
             for w in dane.wiersze:
                 print(
@@ -11150,6 +11192,8 @@ def _polecenie_jpk_st(args: argparse.Namespace) -> int:
                     f"{w.odpisy_narastajaco}"
                 )
             print(f"  pozycji ewidencji: {len(dane.wiersze)}")
+            for ostrzezenie in przygotowanie.ostrzezenia:
+                print(f"  UWAGA: {ostrzezenie}")
             conn.close()
             return 0
 
@@ -11180,6 +11224,8 @@ def _polecenie_jpk_st(args: argparse.Namespace) -> int:
 
     print(f"JPK_ST za {wynik.rok} zapisany: {wynik.sciezka_xml}")
     print(f"  pozycji ewidencji: {len(wynik.dane.wiersze)}")
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"  UWAGA: {ostrzezenie}")
     conn.close()
     return 0
 
@@ -16451,6 +16497,7 @@ def _polecenie_straty_dodaj(args: argparse.Namespace) -> int:
             rok_powstania=args.rok_powstania,
             kwota_tekst=args.kwota,
             odliczono_przed_tekst=args.odliczono_przed,
+            jednorazowe_przed_programem_tekst=args.jednorazowe_przed_programem,
             uwagi=args.uwagi,
         )
     except BladProgramuError as e:
@@ -16474,6 +16521,7 @@ def _polecenie_straty_z_ksiag(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"straty z-ksiag {args.rok_powstania}"),
             rok_powstania=args.rok_powstania,
             odliczono_przed_tekst=args.odliczono_przed,
+            jednorazowe_przed_programem_tekst=args.jednorazowe_przed_programem,
         )
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
@@ -18517,6 +18565,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     vat_spolki_popraw.add_argument(
         "--powod", required=True, help="co było wpisane źle i dlaczego (ślad w dzienniku)"
+    )
+    vat_spolki_popraw.add_argument(
+        "--nowy-od", dest="nowy_od", default=None, metavar="RRRR-MM-DD",
+        help="nowy dzień początku, gdy błędna jest data ostatniego okresu (bez tego data zostaje)",
     )
 
     vat_spolki_lista = vat_spolki_sub.add_parser(
@@ -21869,6 +21921,26 @@ def _uruchom(argv: list[str] | None = None) -> int:
     nabycie_usun_parser.add_argument(
         "--id", required=True, type=int, metavar="ID", help="id nabycia z komunikatu odmowy"
     )
+    nabycie_wycofaj_parser = rejestr_vat_sub.add_parser(
+        "nabycie-wycofaj",
+        help="wycofuje nabycie z błędem z uzasadnieniem: wpis zostaje ze śladem, z VAT-UE i JPK znika; działa też po złożeniu (korektę składa się ręcznie)",
+    )
+    nabycie_wycofaj_parser.add_argument(
+        "--id", required=True, type=int, metavar="ID", help="id nabycia z komunikatu"
+    )
+    nabycie_wycofaj_parser.add_argument(
+        "--uzasadnienie", required=True, metavar="TEKST", help="dlaczego wpis był błędny"
+    )
+    dowod_wycofaj_parser = rejestr_vat_sub.add_parser(
+        "dowod-wycofaj",
+        help="wycofuje aktywny dowód wywozu faktury z uzasadnieniem: stawka 0 % wraca do braku dowodu, nowy wpisuje się przez dowod-wdt",
+    )
+    dowod_wycofaj_parser.add_argument(
+        "--faktura", required=True, type=int, metavar="ID", help="id faktury sprzedaży z dowodem do wycofania"
+    )
+    dowod_wycofaj_parser.add_argument(
+        "--uzasadnienie", required=True, metavar="TEKST", help="dlaczego dowód był błędny"
+    )
     import_uslug_odliczenie_parser = rejestr_vat_sub.add_parser(
         "import-uslug-odliczenie",
         help="prawo do odliczenia importu usług z faktury spoza KSeF zapisanej bez niego: bez tego JPK za jej okres odmawia",
@@ -23812,6 +23884,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--odliczono-przed", required=True,
         help="kwota odliczona w zeznaniach sprzed roku 2026 (0, gdy nic nie odliczono)",
     )
+    straty_dodaj.add_argument(
+        "--jednorazowe-przed-programem", required=True,
+        help="tak albo nie: czy przed programem użyto już odliczenia jednorazowego (art. 9 ust. 3 pkt 2)",
+    )
     straty_dodaj.add_argument("--uwagi", default=None)
     straty_z_ksiag = straty_sub.add_parser(
         "z-ksiag", help="strata wyliczona z zamkniętych ksiąg roku (dochód ujemny)"
@@ -23820,6 +23896,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     straty_z_ksiag.add_argument(
         "--odliczono-przed", required=True,
         help="kwota odliczona w zeznaniach sprzed roku 2026 (0, gdy nic nie odliczono)",
+    )
+    straty_z_ksiag.add_argument(
+        "--jednorazowe-przed-programem", required=True,
+        help="tak albo nie: czy przed programem użyto już odliczenia jednorazowego (art. 9 ust. 3 pkt 2)",
     )
     straty_odlicz = straty_sub.add_parser("odlicz", help="odliczenie straty od dochodu roku")
     straty_odlicz.add_argument("--strata", type=int, required=True, help="numer z `straty lista`")
@@ -25111,6 +25191,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_nabycie_odliczenie(args)
         if args.rejestr_vat_polecenie == "nabycie-usun":
             return _polecenie_rejestr_vat_nabycie_usun(args)
+        if args.rejestr_vat_polecenie == "nabycie-wycofaj":
+            return _polecenie_rejestr_vat_nabycie_wycofaj(args)
+        if args.rejestr_vat_polecenie == "dowod-wycofaj":
+            return _polecenie_rejestr_vat_dowod_wycofaj(args)
         if args.rejestr_vat_polecenie == "import-uslug-odliczenie":
             return _polecenie_rejestr_vat_import_uslug_odliczenie(args)
         if args.rejestr_vat_polecenie == "dowod-wdt":
