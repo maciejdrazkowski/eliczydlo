@@ -147,6 +147,17 @@
     if (pole) pole.value = nowyToken();
   });
 
+  // Przycisk pobrania kursu NBP (data-nowy-token-kurs) dostaje nowy token_kurs_nbp po każdej odpowiedzi. Kolejka
+  // odmawia tego samego tokenu przy innych danych (409), więc drugie pobranie (inny dzień albo waluta) musi mieć
+  // nowy token. Pobranie kursu nic nie zapisuje, więc nowy token nie otwiera ponownego skutku.
+  document.addEventListener("htmx:afterRequest", function (e) {
+    var przycisk = e.detail && e.detail.elt;
+    if (!przycisk || !przycisk.hasAttribute || !przycisk.hasAttribute("data-nowy-token-kurs")) return;
+    var formularz = przycisk.closest("form");
+    var pole = formularz && formularz.querySelector('input[name="token_kurs_nbp"]');
+    if (pole) pole.value = nowyToken();
+  });
+
   // htmx domyślnie nie podmienia odpowiedzi 4xx i 5xx, więc odmowa zostałaby bez śladu na ekranie, a człowiek
   // mógłby uznać, że operacja się udała. Fragment HTML z powodem trafia do celu jak zwykły wynik, a powód
   // z JSON (`detail`) albo ogólne zdanie wstawiamy jako tekst: do celu z aria-live albo pod formularz.

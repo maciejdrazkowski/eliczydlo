@@ -38,6 +38,16 @@ def test_zatrudnienie_z_pustym_polem_nie_zamyka_dialogu(qtbot, monkeypatch) -> N
     assert dialog.result() != 1
 
 
+def test_zatrudnienie_wraca_z_zapisanymi_wartosciami(qtbot) -> None:
+    # Odmowa usługi zamyka dialog przed sprawdzeniem: po ponownym otwarciu pola mają
+    # wartości, które użytkownik wpisał, a nie puste pola.
+    dialog = dialogi_sprawozdanie.ZatrudnienieDialog(
+        zapisane={"etaty": "12,5", "oswiadczyl": "Testowy Kierownik", "dzien": "2027-01-20"}
+    )
+    qtbot.addWidget(dialog)
+    assert dialog.wartosci() == ("12,5", "Testowy Kierownik", "2027-01-20")
+
+
 def test_podpis_oddaje_rodzaj_zarzadu_jako_wartosc_z_usługi(qtbot) -> None:
     dialog = dialogi_sprawozdanie.PodpisDialog()
     qtbot.addWidget(dialog)
