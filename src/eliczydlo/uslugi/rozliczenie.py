@@ -80,6 +80,7 @@ Import `uslugi.kpir` jest tu świadomie NIEOBECNY, mimo że kusi
 from __future__ import annotations
 
 import calendar
+import re
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date
@@ -1550,7 +1551,9 @@ def stan_miesiaca(
     # Zakończony jest, gdy zapłacono należne kwoty tego okresu (`_status_kroku_6`).
     # Sam zbiór rodzajów z toru nie wystarcza: kwartalnik nie płaci VAT w miesiącach 1
     # i 2, a spółka cywilna nie płaci PIT. Pozycje liczy ten sam kod co ekran Płatności.
-    status_6: Status = _status_kroku_6(cfg, conn, okres)
+    # Miesiąc sprzed `cfg.data_rozpoczecia` nie ma zobowiązań do policzenia: ich wyliczenie sięga od początku
+    # roku i na takim zakresie kończy się wyjątkiem zamiast odmową. Krok 6 zostaje „Oczekuje” jak krok 7.
+    status_6: Status = "Oczekuje" if poza_zakresem else _status_kroku_6(cfg, conn, okres)
 
     problemy = tuple(problemy_1 + problemy_2 + problemy_3 + problemy_5)
     blokujace_zamkniecie = tuple(p for p in problemy if p.blokuje_zamkniecie)
@@ -2727,6 +2730,21 @@ class ZobowiazanieDoZaplaty:
     powod_braku_kwoty: str = ""
     #: Dopisek do nieopłaconej pozycji (np. nadpłata PIT-4 z wpłaty sprzed poprawki), `""`, gdy go nie ma.
     uwaga: str = ""
+    #: `True`, gdy `kwota` jest już resztą po wpłatach (zaliczka CIT). Wtedy `zaplacono` nie wchodzi
+    #: drugi raz do `pozostalo`.
+    reszta_po_wplatach: bool = False
+
+    @property
+    def pozostalo(self) -> Decimal | None:
+        """Reszta do zapłaty po wpłatach: to, co kolumna „Kwota do zapłaty” i kod QR mają przelać.
+        `None`, gdy kwoty nie znamy. Ten sam wynik dla okna, strony i kodu QR, bo liczy go tu."""
+        if self.kwota is None:
+            return None
+        if self.reszta_po_wplatach:
+            return self.kwota
+        if self.zaplacono is None:
+            return None
+        return max(self.kwota - self.zaplacono, Decimal("0"))
 
 
 @dataclass(frozen=True)
@@ -2959,6 +2977,7 @@ def _zobowiazanie_cit(
         kwota=nalezna,
         zaplacono=wplacono,
         kwota_za_miesiac=zaliczka_cit.naleznosc_za_miesiac,
+        reszta_po_wplatach=True,
     )
 
 
@@ -3596,6 +3615,10 @@ def okres_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> bool:
     ) is not None
 
 
+#: Okres ekranu płatności: `RRRR-MM` z miesiącem 01-12. `2026-3` nie wchodzi, bo
+#: wyliczenie narastające buduje `2026-03` i nie znajduje wpisu o takim kluczu.
+_OKRES_PLATNOSCI = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+
 #: Nazwa pozycji składek społecznych właściciela JDG poza DRA: płatnik na rachunek składkowy ZUS, bez listy płac.
 NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA = "Składki społeczne właściciela"
 
@@ -3720,6 +3743,12 @@ def platnosci_miesiaca(
     zaliczki PIT-4 ani PIT-8AR, a DRA spółki bez takiej listy też nie. Kod QR, podsumowanie, prognoza i zaległości biorą je z
     tej samej funkcji albo z tych samych reguł (`uslugi.zus.dra_za_okres`,
     `terminarz.model.termin_pit4`)."""
+    # Odmowa przed wszystkim: okno, strona i CLI wołają tę funkcję, więc mówią to samo zdanie.
+    if _OKRES_PLATNOSCI.fullmatch(okres) is None:
+        raise NieprawidloweDaneError(
+            f"Okres „{okres}” nie jest okresem RRRR-MM z miesiącem 01-12, np. 2026-03.",
+            kod="rozliczenie.okres",
+        )
     zobowiazania = _zobowiazania_miesiaca(cfg, conn, okres, dzisiaj)
     krok5 = stan_miesiaca(cfg, conn, okres).kroki[4]
     return replace(
@@ -3805,11 +3834,9 @@ def _tytul_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str,
     z formą spoza wykazu symbolu nie ma: tytuł zostaje pusty, a nie zgadywany, i kod QR
     tej pozycji odmawia tym samym powodem."""
     try:
-        symbol = uslugi_podatki.symbol_zaliczki_pit(cfg, conn, okres)
+        return uslugi_podatki.tytul_zaliczki_pit(cfg, conn, okres, nip)
     except PodatkiError:
         return ""
-    rok, miesiac = int(okres[:4]), int(okres[5:7])
-    return podatki_mikrorachunek.tytul_przelewu(symbol, rok=rok, miesiac=miesiac, nip=nip)
 
 
 def _forma_ryczalt_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
@@ -3876,8 +3903,9 @@ def _skladka_zdrowotna_jdg(
 
     Gdy w miesiącu jest DRA płatnika, kwota idzie z DRA: ta sama składka jest odejmowana od
     IX.02 (`uslugi.zus.kwota_dra_do_zaplaty`), więc pozycja i DRA sumują się do IX.02 także przy
-    ryczałcie i przy odmowie PIT-36L. Bez DRA kwota to wyliczenie PIT, jak dotąd; bez wyliczenia
-    kwoty nie ma, a powód to odmowa PIT."""
+    ryczałcie i przy odmowie PIT-36L. Bez DRA na ryczałcie kwota to składka z ewidencji ryczałtu
+    (`uslugi.ryczalt.skladka_zdrowotna_miesiaca`, art. 81 ust. 2f), bo ryczałt nie ma PIT-36L. Bez DRA
+    na skali i liniowym kwota to wyliczenie PIT, jak dotąd; bez wyliczenia kwoty nie ma, a powód to odmowa PIT."""
     # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
     from eliczydlo.uslugi import zus as uslugi_zus
 
@@ -3885,6 +3913,11 @@ def _skladka_zdrowotna_jdg(
         try:
             return uslugi_zus.skladka_zdrowotna_wlasciciela_w_dra(cfg, conn, okres, dzien), ""
         except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+            return None, str(blad)
+    if _forma_ryczalt_okresu(cfg, conn, okres):
+        try:
+            return uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac=okres).skladka, ""
+        except (NieprawidloweDaneError, KpirError, PodatkiError) as blad:
             return None, str(blad)
     if skladka_pit is None:
         return None, powod_pit

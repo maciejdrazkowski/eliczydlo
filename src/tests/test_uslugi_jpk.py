@@ -509,6 +509,25 @@ def test_udana_wysylka_zamyka_probe(tmp_path, conn, kontekst):
     assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is None
 
 
+def test_ponowna_wysylka_tego_samego_pliku_na_tym_srodowisku_odmawia(tmp_path, conn, kontekst):
+    """Plik przyjęty przez bramkę `test` nie idzie na nią drugi raz: druga wysyłka to druga deklaracja za ten
+    sam okres w urzędzie (C098#8). Odmowa stoi przed wierszem próby, więc próby ani wiersza złożenia nie przybywa.
+    Przed poprawką druga wysyłka poszła do bramki (atrapa przyjęłaby ją), a drugi wiersz próby powstał."""
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
+        uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst)
+        with pytest.raises(VatJpkError) as blad:
+            uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
+            )
+
+    assert blad.value.kod == "jpk.plik_juz_wyslany"
+    assert len(_proby(conn)) == 1
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 1
+
+
 def test_wysylka_odrzucona_zapisuje_wiersz_odrzucone_i_propaguje_wyjatek(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
@@ -1287,7 +1306,8 @@ def test_upo_korekty_ma_osobna_nazwe_i_nie_zajmuje_upo_zlozenia(tmp_path, conn, 
             cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
         )
 
-    uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+    # Korekta z uzasadnieniem ma inne bajty niż złożenie: to inny plik, nie ponowna wysyłka (C098#8).
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst, uzasadnienie="Korekta po pierwszym złożeniu")
     with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>KOREKTA</UPO>"))) as client:
         korekta = uslugi_jpk.wyslij_v7m_i_zapisz(
             cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
@@ -1316,7 +1336,7 @@ def test_druga_korekta_tego_samego_okresu_idzie_z_wlasnym_plikiem_i_upo(tmp_path
     wyniki = []
     for sufiks, upo in wysylki:
         if sufiks is not None:
-            uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+            uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst, uzasadnienie=f"Korekta {sufiks}")
         with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(upo))) as client:
             wyniki.append(
                 uslugi_jpk.wyslij_v7m_i_zapisz(
