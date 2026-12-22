@@ -1445,6 +1445,33 @@ def test_podsumowanie_pull_pokazuje_skrot_niezgodny_osobno_od_xsd():
     ) in linie
 
 
+def test_podsumowanie_zakupu_w_walucie_pokazuje_kurs_i_zasilony_rejestr():
+    """Faktura w EUR zadekretowana ze strony: podsumowanie podaje kurs z tabelą i dniem, jak CLI, a rejestr VAT
+    zakupu jest zasilony. Ręcznie: kurs 4,3100 z tabeli A z dnia operacji 10.03.2026; dekret 41, rejestr id 7."""
+    from eliczydlo.web.podsumowania_zadan import podsumuj
+
+    wynik = {
+        "dekret_id": 41,
+        "rejestr_vat_id": 7,
+        "kurs": {
+            "waluta": "EUR",
+            "kurs": "4.3100",
+            "tabela": "051/A/NBP/2026",
+            "data_kursu": "2026-03-10",
+            "zrodlo": "nbp",
+        },
+    }
+
+    linie = podsumuj("faktura_zakup_zadekretuj", wynik)
+
+    assert "Zadekretowano: dekret 41." in linie
+    assert (
+        "Kurs EUR 4,3100 (tabela 051/A/NBP/2026, dzień kursu 2026-03-10, z NBP dla dnia operacji)." in linie
+    )
+    assert "Zasilono rejestr VAT (zakup): id=7." in linie
+    assert not any("NIE zasilony" in linia for linia in linie)
+
+
 @pokrywa_mutacje("pobierz_kurs_nbp")
 def test_pobranie_kursu_zleca_zadanie_do_kolejki_i_jest_jednorazowe(
     klient, csrf_sesji, baza_ksiegowa, ustawienia

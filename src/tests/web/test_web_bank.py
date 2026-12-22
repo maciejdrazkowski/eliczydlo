@@ -1345,12 +1345,12 @@ def test_odmowa_odczytu_pozycji_nie_pokazuje_stanu_rozliczonego(klient, csrf_ses
 
 
 def test_formularz_rozstrzygniecia_pokazuje_odmowy_i_wymaga_wyboru(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Cele HTMX mają data-pokaz-odmowe, więc odpowiedź 400 albo 409 wraca na ekran zamiast zniknąć.
+    """Cele HTMX to div z aria-live, do którego ui.js wstawia odmowę z odpowiedzi 400 albo 409 (test_ui_js_odmowy).
     Radio „wybor” ma required, więc pusty wybór nie wychodzi z przeglądarki."""
     pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-12.34"), opis="oplata c238 required")
     tekst = klient.get(f"/bank?okres={OKRES}").text
 
-    assert f'id="wynik-pozycji-{pozycja_id}" aria-live="polite" data-pokaz-odmowe></div>' in tekst
+    assert f'id="wynik-pozycji-{pozycja_id}" aria-live="polite"></div>' in tekst
     assert 'name="wybor" value="sprzedaz" required>' in tekst
     assert 'name="wybor" value="zakup" required>' in tekst
     assert 'name="wybor" value="brak" required>' in tekst

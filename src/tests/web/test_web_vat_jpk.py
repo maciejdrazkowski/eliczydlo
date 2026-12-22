@@ -1637,6 +1637,18 @@ def test_nadwyzka_otwarcia_ze_strony_zapisuje_wiersz_i_dziennik_a_zla_kwota_odma
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_nadwyzka_otwarcia_ustawiona'") == przed + 1
 
 
+@pokrywa_mutacje("ustaw_nadwyzke_otwarcia_jpk")
+def test_zakladki_miesiecy_po_post_prowadza_na_ekran_a_nie_na_post(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Po POST strona wraca pod adresem `/vat-jpk/nadwyzka-otwarcia`. Odsyłacz względny `?okres=` szedłby pod ten
+    adres i dawał 405, więc zakładki miesięcy idą do `/vat-jpk?okres=`, jak na ekranie banku."""
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post("/vat-jpk/nadwyzka-otwarcia", data=_dane(csrf, okres=OKRES, kwota="1234,5"))
+    assert odp.status_code == 200, odp.text
+    assert 'href="?okres=' not in odp.text
+    assert f'href="/vat-jpk?okres={OKRES}"' in odp.text
+    assert klient.get(f"/vat-jpk?okres={OKRES}").status_code == 200
+
+
 @pokrywa_mutacje("generuj_jpk_st")
 def test_st_luka_w_zamknietym_miesiacu_pokazuje_ostrzezenie_i_sciezke_zamiast_pobrania(
     klient, konto, zegar, ustawienia, baza_ksiegowa

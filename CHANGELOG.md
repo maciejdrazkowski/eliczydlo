@@ -27,6 +27,14 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Zaległości: zdanie o zaległej zaliczce PIT pisze „minął”, nie „minał”.
 - Status osoby (prawo do emerytury lub renty, stopień niepełnosprawności): kod tytułu w DRA, RCA i ZUA bierze status z miesiąca, którego dotyczy dokument, a nie z karty osoby. Zmiana statusu wymaga daty „obowiązuje od” (CLI `place osoba status --od`, okno i strona). Brak daty to odmowa z komunikatem, bez daty domyślnej.
 - Migracja 0310 (ulga na złe długi po częściowej zapłacie) nie przerywa już aktualizacji bazy, w której jest wpis korekty na 90. dzień: podstawa i granica liczą się przy wstawieniu wiersza, a nie w poleceniu UPDATE po nim, które CHECK odrzucał.
+- Zwolnienie SME: formularze kursów, rezygnacji i kwartału mają własne identyfikatory pól. Wcześniej etykieta korekty kursu EBC mogła ustawić kursor w polu kursu z innego formularza.
+- Faktura zakupu w walucie zadekretowana ze strony albo z okna pokazuje kurs (tabelę i dzień kursu), tak jak CLI. Komunikat „Rejestr VAT NIE zasilony”, który nie może się pojawić, został usunięty.
+- Formularze z odmową serwera: komunikat odmowy znika, gdy kolejna próba się uda. Wcześniej został pod formularzem obok wyniku, np. po jednym nieudanym odpytaniu zadania w tle.
+- VAT i JPK: zakładki miesięcy na stronie po zapisie formularza (nadwyżka otwarcia, zamknięcie, zmiana związku zakupu) prowadzą na ekran, a nie na adres POST-a, który dał 405.
+- Sprawozdanie: stary albo ręcznie zmieniony numer okresu w adresie daje odmowę na stronie zamiast błędu 500.
+- Sprawozdanie: wybór okresu na liście od razu przeładowuje stronę z tym okresem, jak w oknie. Wcześniej podpis i wydruk szły z okresem pokazanym przed zmianą, aż do przycisku "Pokaż okres i oceń progi".
+- Środki trwałe: karta podaje następny odpis miesięczny, czyli kwotę i miesiąc pierwszej niezaksięgowanej raty planu. Wcześniej pokazywała pierwszą ratę planu, czyli najstarszy miesiąc, który po zaksięgowaniu nie jest już do zaksięgowania.
+- Środki trwałe: samochód osobowy z KŚT 745 i kategorią (art. 23 ust. 1 pkt 4 ustawy o PIT) dostaje na stronie formularz napędu i emisji CO2, tak jak KŚT 741. Odpis z takiego samochodu nie jest już odmawiany bez możliwości wpisania napędu na stronie.
 - Ordynacja: korzyść w MDR-3 nie przyjmuje już NaN ani Infinity (odmowa przed zapisem). Zmiana interpretacji datowana przed jej wydaniem jest odmawiana, a doręczenie po zmianie odmawia z komunikatem zamiast błędu bazy.
 - IOSS: usunięcie wpisu zestawienia zostawia ślad w dzienniku z pełnymi danymi wpisu. Komunikat usunięcia i wydruk zestawienia mówią, że korektę sprzedaży już zgłoszonej wpisuje się ręcznie w deklaracji za bieżący miesiąc (art. 138g ust. 5 ustawy o VAT).
 - KPiR: komunikat o braku źródła proporcji zakupu wskazuje funkcję `uzupelnij_podstawe_czesciowego` i komendę `korekty-vat zrodlo uzupelnij --faktura-zakup ID --podstawa ŹRÓDŁO` z numerem tej faktury.
