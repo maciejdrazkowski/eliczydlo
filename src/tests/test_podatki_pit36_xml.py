@@ -1563,12 +1563,14 @@ def test_slub_w_trakcie_roku_wspolne_zeznanie_liczy_prog_tylko_z_dochodu_podatni
     assert _pozycja(xml, "P_306") == "8488"
     assert _pit_o_pozycja(xml, "P_50") == "1112.04"
 
+    # Przy małżeństwie przez cały rok łączne 140 000 zł > 112 000 zł, więc ulga przepada. Przy takim dochodzie program
+    # pyta o orzeczenie (ust. 2e), bo bez niego nie wie, czy próg w ogóle obowiązuje; dlatego dziecko bez orzeczenia.
     xml_malzenstwo = _xml_z_stanem(
         conn,
         stan=pit36_xml.STAN_MALZENSTWO,
         malzonek=malzonek,
         malzonek_osobno=None,
-        ulgi=_ulgi(dzieci=(_dziecko(),)),
+        ulgi=_ulgi(dzieci=(_dziecko(ma_orzeczenie=False),)),
     )
     assert _pozycja(xml_malzenstwo, "P_306") == "9600"
     assert etree.fromstring(xml_malzenstwo).find(f".//{NS_PIT_O}P_50") is None
