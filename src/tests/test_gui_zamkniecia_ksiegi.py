@@ -25,6 +25,7 @@ from eliczydlo.gui.screens import zamkniecia as ekran_modul
 from eliczydlo.gui.screens.zamkniecia import EkranZamkniecia
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.klienci import polecenia
 from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
@@ -561,6 +562,33 @@ def test_wyczysc_zdejmuje_poczatek_roku_a_poprawa_zapisuje_brak(
                 "SELECT poczatek_roku_obrotowego FROM okres_obrotowy WHERE id = ?", (okres_id,)
             ).fetchone()[0],
         ) is None
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+    assert len(zapadka_okien_bledu) == 0
+
+
+def test_okno_pokazuje_podstawe_zamkniecia_na_liscie_okresow(
+    qtbot, tmp_path, pomost_zadan, zapadka_okien_bledu
+):
+    cfg, watek, _ = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA, przygotuj=_zasiej_okres_z_podstawa
+    )
+    try:
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        qtbot.addWidget(ekran)
+        with pomost_zadan.czekaj_na(
+            qtbot,
+            ekran_modul._POL_MIESIACE_ROKU,
+            ekran_modul._POL_GOTOWOSC_ROKU,
+            ekran_modul._POL_OKRESY,
+            timeout=5000,
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._combo_okres.count() == 2, timeout=5000)
+        _wybierz_okres(ekran, NAZWA_Z_PODSTAWA)
+        opis = polecenia.PODSTAWY_ZAMKNIECIA_OKRESU["przeksztalcenie"]
+        assert f"zamknięcie: {opis}" in ekran._combo_okres.currentText()
     finally:
         watek.zatrzymaj()
         watek.wait()

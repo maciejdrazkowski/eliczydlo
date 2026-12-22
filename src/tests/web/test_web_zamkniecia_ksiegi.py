@@ -451,3 +451,27 @@ def test_strona_nie_ucina_nazwy_okresu_do_40_znakow(klient, konto, zegar, ustawi
         NAZWA_41_STRONA,
         f"{ROK + 1}-07-31",
     ) == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_strona_pokazuje_podstawe_zamkniecia_w_tabeli_okresow(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    nazwa = f"{ROK + 1} do przeksztalcenia"
+    polecenia.otworz_okres_obrotowy(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        nazwa,
+        date(ROK + 1, 1, 1),
+        date(ROK + 1, 6, 14),
+        kontekst=_kontekst(),
+        podstawa_zamkniecia="przeksztalcenie",
+    )
+    okres_id = _id_okresu(baza_ksiegowa, nazwa)
+    zaloguj(klient, zegar)
+    odp = klient.get(f"/zamkniecia?rok={ROK}")
+    assert odp.status_code == 200
+    # Etykieta okresu w tabeli niesie opis podstawy zaraz przed numerem, po którym idzie potwierdzenie.
+    opis = polecenia.PODSTAWY_ZAMKNIECIA_OKRESU["przeksztalcenie"]
+    assert f"zamknięcie: {opis}), numer {okres_id}" in odp.text

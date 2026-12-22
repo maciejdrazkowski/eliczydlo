@@ -10373,7 +10373,7 @@ def pobierz_okresy_obrotowe(
             okres_id=o.id,
             etykieta=(
                 f"{o.nazwa} ({o.data_od.isoformat()}–{o.data_do.isoformat()}, "
-                f"{o.status})"
+                f"{o.status}{_dopisek_podstawy_zamkniecia(o.podstawa_zamkniecia)})"
             ),
             nazwa=o.nazwa,
             data_od=o.data_od,
@@ -10391,6 +10391,14 @@ def pobierz_okresy_obrotowe(
 #: Podstawy zamknięcia ksiąg w połowie miesiąca (art. 12 ust. 2 pkt 2–6 UoR). Okno, strona i CLI biorą listę stąd,
 #: żeby mieć te same nazwy i opisy.
 PODSTAWY_ZAMKNIECIA_OKRESU: dict[str, str] = ksiegi_model.PODSTAWY_ZAMKNIECIA
+
+
+def _dopisek_podstawy_zamkniecia(podstawa: str | None) -> str:
+    """Etykieta okresu na liście (okno, strona, CIT, JPK, dziennik) pokazuje opis podstawy zamknięcia ksiąg.
+    Bez podstawy dopisku nie ma. Kod spoza listy to błąd danych, więc słownik rzuca wyjątkiem, nie zgaduje."""
+    if podstawa is None:
+        return ""
+    return f", zamknięcie: {PODSTAWY_ZAMKNIECIA_OKRESU[podstawa]}"
 
 
 def liczba_miesiecy_okresu(data_od: date, data_do: date) -> int:
