@@ -8,7 +8,6 @@ jakimkolwiek zapisem, więc przy każdej z nich stan bazy ma być taki jak przed
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -20,7 +19,6 @@ from eliczydlo.uslugi import ksef as uslugi_ksef
 from tests.test_ksef_tresc_po_probie import (  # noqa: F401  (fixtury pytest)
     _ProcesZabityWTrakcieZadania,
     _biala_lista_bez_sieci,
-    _proba_niedoszla,
     _wystaw,
     _ustaw_zegar,
     cfg,

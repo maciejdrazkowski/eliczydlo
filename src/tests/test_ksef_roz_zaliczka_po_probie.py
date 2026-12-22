@@ -8,7 +8,6 @@ PRZED wysyłką. Atrapa KSeF ma jedno żądanie, a w KPiR zostaje tylko wpis z w
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
 
 import pytest
 
@@ -29,7 +28,6 @@ from tests.test_uslugi_faktury_kpir_odmowy import (  # noqa: F401  (fixtury pyte
     _zaliczka_na_zamowienie,
     cfg,
     conn,
-    kontekst,
 )
 
 
