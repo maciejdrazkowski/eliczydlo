@@ -3650,7 +3650,7 @@ def _polecenie_podatki_wplata_usun(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_podatki.usun_wplate(
+        zdanie = uslugi_podatki.usun_wplate(
             cfg, conn, args.id, kontekst=_kontekst(cfg, "podatki wpłata usuń")
         )
     except NieprawidloweDaneError as e:
@@ -3660,6 +3660,8 @@ def _polecenie_podatki_wplata_usun(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(f"Usunięto wpłatę nr {args.id}.")
+    if zdanie is not None:
+        print(zdanie)
     conn.close()
     return 0
 
@@ -11573,13 +11575,15 @@ def _polecenie_bank_propozycje_cofnij(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     powod = f"bank propozycje cofnij --pozycja {args.pozycja}"
     try:
-        uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, args.pozycja, kontekst=_kontekst(cfg, powod))
+        zdanie = uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, args.pozycja, kontekst=_kontekst(cfg, powod))
     except (BankError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
 
     print(f"pozycja #{args.pozycja}: decyzja cofnięta — pozycja wróciła do nierozliczonych.")
+    if zdanie is not None:
+        print(zdanie)
     conn.close()
     return 0
 

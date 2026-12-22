@@ -551,10 +551,11 @@ def usun_wplate(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            polecenia.usun_wplate(
+            zdanie = polecenia.usun_wplate(
                 kon.cfg, kon.conn, numer, kontekst=kon.kontekst(f"strona: usunięcie wpłaty podatku (id {numer})")
             )
-            return {"tekst": f"Usunięto wpłatę #{numer}. Odśwież stronę, aby zobaczyć przeliczone kwoty."}
+            tekst = f"Usunięto wpłatę #{numer}. Odśwież stronę, aby zobaczyć przeliczone kwoty."
+            return {"tekst": tekst if zdanie is None else f"{tekst} {zdanie}"}
 
         wynik, stan = operacje.jednorazowo(kon.ust, f"podatki_wplata_usun:{numer}", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
