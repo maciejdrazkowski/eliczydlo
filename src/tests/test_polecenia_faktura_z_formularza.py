@@ -296,6 +296,14 @@ def test_wdt_w_eur_z_napisow_zostawia_wiersz_z_dwoma_kursami_i_xsd(cfg, conn):
     assert Decimal(brutto) == Decimal("1000.00")
     assert Decimal(netto_pln) == Decimal("4260.00")
 
+    # wpis KPiR: kol. 11 to przeliczenie kursem PIT, 1000,00 EUR x 4,2600 = 4260,00 PLN;
+    # kurs VAT dałby 4250,00, a kwota w EUR 1000,00
+    wpis = conn.execute(
+        "SELECT kol11_razem_przychod FROM kpir_wpis WHERE id = ?", (wynik.kpir_wpis_id,)
+    ).fetchone()
+    assert wpis is not None, "faktura walutowa nie zostawiła wpisu KPiR"
+    assert Decimal(wpis[0]) == Decimal("4260.00")
+
     walidacja = WalidatorXSD(cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd").waliduj(wystawienie.sciezka_xml)
     assert walidacja.ok, walidacja.bledy
 

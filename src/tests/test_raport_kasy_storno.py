@@ -107,7 +107,7 @@ def test_storno_z_zamknietego_miesiaca_wpisuje_ujemny_wiersz_i_zostawia_oryginal
         "SELECT okres, brutto, netto, podatek, koryguje_dowod FROM rejestr_vat_raport_kasy "
         "WHERE dowod_sprzedazy = 'RO/2026/0001'"
     ).fetchone()
-    assert oryginal == ("2026-12", "1230.00", "1000.00", "230.00", None)
+    assert tuple(oryginal) == ("2026-12", "1230.00", "1000.00", "230.00", None)
     storno = conn.execute(
         "SELECT okres, data_raportu, stawka, brutto, netto, podatek, k_19, k_20, koryguje_dowod "
         "FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy = 'RO/2027/0001'"

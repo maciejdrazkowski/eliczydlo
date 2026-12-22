@@ -107,10 +107,15 @@ zgłoszenie z tego modułu jest potrzebne tylko wtedy, gdy płatnik składa je s
 ## Termin zgłoszenia
 
 `termin_zgloszenia(data_powstania, opis)` zwraca parę `(data, opis)`: 7 dni od daty powstania
-obowiązku (art. 36 ust. 4 ustawy o systemie ubezpieczeń społecznych). Termin nie przesuwa się na
-dzień roboczy, więc para idzie do `terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)`.
-Przykład: umowa od 4.01.2027 daje termin 11.01.2027; od 2.01.2027 daje 9.01.2027, sobota, która
-zostaje bez przesunięcia.
+obowiązku (art. 36 ust. 4 ustawy o systemie ubezpieczeń społecznych). Ustawa nie ma własnej reguły na
+dzień wolny, więc działa KPA przez art. 123 u.s.u.s.: koniec terminu przypadający na sobotę albo dzień wolny
+przechodzi na następny dzień roboczy (art. 57 § 4 KPA). Data w parze jest już dniem roboczym, więc idzie do
+`terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)` bez drugiego przesunięcia.
+Przykład: umowa od 4.01.2027 daje termin 11.01.2027; od 2.01.2027 daje 9.01.2027, sobotę, więc 11.01.2027
+(poniedziałek). Od 17.12.2026 siódmy dzień to 24.12.2026 (Wigilia, dzień wolny od 2025 r.), a dalej 25.12
+(piątek), 26.12 (sobota i święto), 27.12 (niedziela): termin 28.12.2026.
+
+To samo przesunięcie dotyczy ZWUA: termin 7 dni od ostatniego dnia tytułu (`termin_wyrejestrowania`).
 
 ## Wspólnik jednoosobowej spółki z o.o.
 

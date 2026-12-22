@@ -679,6 +679,22 @@ def _certyfikat_kod_ii_przy_wystawieniu(
         return None
 
 
+def _srodowisko_faktury(conn: sqlite3.Connection, faktura_id: int) -> str | None:
+    """Środowisko KSeF, w którym faktura jest albo ma być: z przyjętej (albo wysłanej) próby, a dla faktury
+    offline z zapisu wystawienia albo dosyłki (`srodowisko_offline`, migracja 0277). `None`, gdy żadnego nie
+    ma. Program nie zgaduje: stopka i certyfikat KOD II zależą od tego środowiska, a domyślne z configu
+    bywa inne niż to, w którym faktura poszła."""
+    proba = conn.execute(
+        "SELECT srodowisko FROM proba_wysylki_ksef WHERE faktura_id = ? AND zakonczono_ts IS NOT NULL "
+        "AND wynik IN ('przyjeta', 'wyslana') ORDER BY id DESC LIMIT 1",
+        (faktura_id,),
+    ).fetchone()
+    if proba is not None:
+        return proba[0]
+    wiersz = conn.execute("SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    return wiersz[0] if wiersz is not None else None
+
+
 def odswiez_wizualizacje(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int
 ) -> OdswiezenieWizualizacji:
@@ -700,8 +716,8 @@ def odswiez_wizualizacje(
     się potwierdzić, kończy się ODMOWĄ: ten PDF idzie do kontrahenta i
     nie wolno mu się różnić od dokumentu w rejestrze krajowym.
 
-    Środowisko na stopce bierze się z domyślnego z konfiguracji — tak
-    samo jak przy wystawieniu, gdy wołający nie podał go jawnie."""
+    Środowisko na stopce i w certyfikacie KOD II bierze się z zapisu próby wysyłki albo
+    `srodowisko_offline`, a nie z domyślnego z konfiguracji. Bez takiego zapisu odmowa."""
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
         "SELECT numer, nr_ksef, sciezka_xml, sciezka_pdf, tryb_wystawienia FROM faktura_sprzedazy "
@@ -752,8 +768,17 @@ def odswiez_wizualizacje(
         )
     sciezka_pdf = sciezka_xml.with_suffix(".pdf")
     offline = wiersz["tryb_wystawienia"] == "offline"
+    srodowisko = _srodowisko_faktury(conn, faktura_id)
+    if srodowisko is None:
+        return OdswiezenieWizualizacji(
+            sciezka=Path(wiersz["sciezka_pdf"]) if wiersz["sciezka_pdf"] else None,
+            powod_odmowy=(
+                f"PDF faktury {wiersz['numer']} został BEZ ZMIAN: nie wiadomo, w którym środowisku KSeF "
+                "jest faktura. Ustal je poleceniem `ksef srodowisko-offline` i powtórz."
+            ),
+        )
     try:
-        kod_ii = _certyfikat_kod_ii(cfg, cfg.ksef_srodowisko_domyslne, offline=offline)
+        kod_ii = _certyfikat_kod_ii(cfg, srodowisko, offline=offline)
     except (KonfiguracjaError, SekretyError) as blad:
         return OdswiezenieWizualizacji(
             sciezka=Path(wiersz["sciezka_pdf"]) if wiersz["sciezka_pdf"] else None,
@@ -777,7 +802,7 @@ def odswiez_wizualizacje(
             lambda: wizualizacja.generuj_pdf(
                 dane,
                 xml_bytes,
-                srodowisko=cfg.ksef_srodowisko_domyslne,
+                srodowisko=srodowisko,
                 nr_ksef=wiersz["nr_ksef"],
                 sciezka_wyjsciowa=sciezka_pdf,
                 marka=marka,

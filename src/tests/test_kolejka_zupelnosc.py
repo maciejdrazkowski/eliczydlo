@@ -40,6 +40,16 @@ Klucz = tuple[str, str]
 #: `faktura_wystaw`.)
 _ARGUMENTY_POZA_KOLEJKA = frozenset({"client", "http", "klient", "teraz"})
 
+#: Argumenty adaptera, których konkretny rodzaj kolejki świadomie nie niesie, z powodem. Wyjątek
+#: dotyczy jednego rodzaju, nie nazwy w każdym adapterze.
+_POZA_KOLEJKA_RODZAJU: dict[str, frozenset[str]] = {
+    # Okno w trybie zdalnym woła adapter wprost z własną wersją (`wersja_okna`), bez kolejki.
+    # Strona i CLI zlecają bez niej i wtedy porównuje się wersję procesu wykonującego.
+    "aktualizacja_sprawdz": frozenset({"wersja_okna"}),
+    # Strona planu (`wystaw_plan`) nie ma pola przypadku offline; okno i CLI podają go wprost.
+    "faktura_wystaw_z_planu": frozenset({"offline_przypadek"}),
+}
+
 #: Adaptery sieciowe wołane przez okno z gotowym wywołaniem zwrotnym, którego
 #: JSON nie unosi (`wystaw_fakture` dostaje `zbuduj_dane`). Przez kolejkę
 #: idzie ich odpowiednik z napisami formularza — wskazany tu razem z
@@ -182,7 +192,9 @@ def test_parametry_rodzaju_to_argumenty_adaptera():
         z_sygnatury = {
             p.name: p.default is not inspect.Parameter.empty
             for p in parametry
-            if p.name != "kontekst" and p.name not in _ARGUMENTY_POZA_KOLEJKA
+            if p.name != "kontekst"
+            and p.name not in _ARGUMENTY_POZA_KOLEJKA
+            and p.name not in _POZA_KOLEJKA_RODZAJU.get(rodzaj, frozenset())
         }
         z_kolejki = {n: typ.endswith("?") for n, typ in kolejka.PARAMETRY[rodzaj].items()}
         if z_sygnatury != z_kolejki:

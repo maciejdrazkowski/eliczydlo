@@ -119,7 +119,7 @@ def ustaw_cene(
     to odmowa, nie ciche powodzenie."""
     with operacja(conn, kontekst), transakcja(conn):
         pozycja = _pozycja_lub_odmowa(conn, pozycja_id)
-        fak_kartoteka.ustaw_cene_pozycji(conn, pozycja_id, cena_netto)
+        fak_kartoteka.ustaw_cene_pozycji(conn, pozycja, cena_netto)
         wynik = fak_kartoteka.pozycja_po_id(conn, pozycja_id)
         if wynik is None:
             raise FakturyError(
@@ -279,6 +279,24 @@ def plan_podobnej(
                 "„wystaw podobną” dotyczy faktur podstawowych (seria FV).",
                 kod="kartoteka.zrodlo_korekta",
             )
+        # Waluta i OSS czytane z tabel, nie z XML: `odtworz` nie niesie waluty (`DaneFaktury` dostaje
+        # domyślne PLN), więc plan z faktury w euro wystawiłby złotowki z kwotami w euro. Plan nie ma pól kursu
+        # ani stawki państwa konsumenta, bo obie wartości zależą od dnia nowej faktury. Odmowa przed XML,
+        # żeby zapis planu nie przechodził przez czytanie XML dla faktury, której plan i tak nie przyjmie.
+        waluta_zrodla = conn.execute(
+            "SELECT waluta FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+        ).fetchone()[0]
+        ma_oss = conn.execute(
+            "SELECT 1 FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? AND oss_rodzaj IS NOT NULL LIMIT 1",
+            (faktura_id,),
+        ).fetchone() is not None
+        if waluta_zrodla != "PLN" or ma_oss:
+            raise FakturyError(
+                f"Faktura {numer_zrodlowy} jest w walucie obcej albo w procedurze OSS. Kurs i stawka państwa "
+                "konsumenta zależą od dnia nowej faktury, więc wystaw ją zwykłym formularzem: "
+                "`faktury wystaw` w wierszu poleceń, a w oknie i na stronie formularz faktury.",
+                kod="kartoteka.zrodlo_z_kursem",
+            )
         try:
             dane = odtworz.odtworz_z_bazy(conn, faktura_id)
         except ValueError as e:
@@ -286,15 +304,6 @@ def plan_podobnej(
                 f"Faktury {numer_zrodlowy} nie da się odtworzyć z XML: {e}",
                 kod="kartoteka.zrodlo_bez_xml",
             ) from e
-
-        # Plan nie ma pól kursu ani stawki państwa konsumenta, bo obie wartości zależą od dnia nowej
-        # faktury. Zapisany plan nigdy nie dałby się wystawić, więc odmowa jest tutaj, a nie przy zatwierdzeniu.
-        if dane.waluta != "PLN" or any(p.oss is not None for p in dane.pozycje):
-            raise FakturyError(
-                f"Faktura {numer_zrodlowy} jest w walucie obcej albo w procedurze OSS. Kurs i stawka państwa "
-                "konsumenta zależą od dnia nowej faktury, więc wystaw ją zwykłym formularzem (`faktury wystaw`).",
-                kod="kartoteka.zrodlo_z_kursem",
-            )
 
         termin_dni = (
             None
