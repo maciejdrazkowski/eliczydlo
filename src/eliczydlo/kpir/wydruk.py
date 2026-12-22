@@ -85,7 +85,8 @@ class SumaMiesiaca:
 @dataclass(frozen=True)
 class DaneWydruku:
     """Wszystko, co trafia na papier. `wiersze` to napisy dokładnie takie,
-    jakie `csv.writer` zapisałby w `kpir-{rok}.csv` (po jednym na
+    jakie zapisałby `kpir-{rok}.csv`, bez apostrofu, który eksport CSV dokłada
+    przed tekstem zaczynającym się od znaku formuły (po jednym na
     kolumnę); `sumy` — suma wartości z tych wierszy per numer kolumny z
     `KOLUMNY_KWOT`; `miesiace` — podsumowania miesięczne od pierwszego
     miesiąca z wpisami do grudnia (także puste i otwarte); `rok_zamkniety`

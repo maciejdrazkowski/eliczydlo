@@ -39,6 +39,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 import sqlite3
+import threading
 from datetime import date
 from pathlib import Path
 
@@ -171,6 +172,8 @@ def _przelacz_i_poczekaj(qtbot, pomost_zadan, przelacznik, entity_id: str) -> Ok
     # razem z podłączeniem zrobionym w `zbuduj_okno`.
     stare_okno = przelacznik.okno
     assert stare_okno is not None
+    # Odczyty startu okna dojeżdżają do wątku; przełączenie w locie jest odmawiane, więc czekamy na pustą kolejkę.
+    qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
     with qtbot.waitSignal(przelacznik.okno_zbudowane, timeout=10000) as blok:
         stare_okno.zadano_przelaczenie_podmiotu.emit(entity_id)
     okno = blok.args[0]
@@ -268,7 +271,7 @@ def test_stan_aplikacji_nie_przenosi_roku_miedzy_podmiotami(qtbot, przelacznik_n
     )
 
 
-def test_przelaczenie_dopisuje_preferencje_starej_firmy_na_dysk(przelacznik_na_a):
+def test_przelaczenie_dopisuje_preferencje_starej_firmy_na_dysk(qtbot, przelacznik_na_a):
     """Rok wybrany w firmie A jest w magazynie NA DYSKU, zanim
     `przelacz` zdąży porzucić jej `StanAplikacji`.
 
@@ -293,6 +296,7 @@ def test_przelaczenie_dopisuje_preferencje_starej_firmy_na_dysk(przelacznik_na_a
     assert not plik.name.upper().startswith("\\HKEY")
 
     okno_a._rok_z_naglowka(2031)
+    qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
     przelacznik.przelacz(NIP_B)
 
     zapisane = plik.read_text(encoding="utf-8") if plik.exists() else "<BRAK PLIKU>"
@@ -378,6 +382,7 @@ def test_przelaczenie_na_nieznany_nip_odmawia_i_zostawia_otwarte_okno(
     stary_watek = przelacznik.watek
 
     with qtbot.waitSignal(przelacznik.przelaczenie_nieudane, timeout=5000) as blok:
+        qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
         przelacznik.przelacz("9999999999")
 
     assert isinstance(blok.args[0], OknoError)
@@ -404,6 +409,7 @@ def test_rejestr_wskazujacy_config_innej_firmy_jest_odmowa(
     przelacznik._rejestr = klamiacy
 
     with qtbot.waitSignal(przelacznik.przelaczenie_nieudane, timeout=5000) as blok:
+        qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
         przelacznik.przelacz("9512345678")
 
     assert isinstance(blok.args[0], OknoError)
@@ -677,3 +683,37 @@ def test_polecenie_z_procedury_podmiotu_przechodzi_parser_cli(monkeypatch):
         "jdg",
         "2026-01-01",
     )
+
+
+# --- przełączenie w locie: odmowa zamiast utraty wyniku ----------
+
+
+def test_przelaczenie_w_locie_odmawia_zamiast_gubic_wynik_zapisu(qtbot, przelacznik_na_a):
+    """Zapis w kolejce w chwili przełączenia: przełącznik odmawia z komunikatem i zostawia okno A.
+
+    Bez odmowy przełącznik czekał na wątek (`wait`), zamykał okno A, a odpowiedź zapisu trafiała
+    w okno, które odrzuca ją przez rewizję powłoki, więc użytkownik nie widział ani wyniku, ani błędu.
+    Blokada trzyma wątek do 2 s; odmowa idzie przed nią, więc test nie czeka na zakończenie przełączenia.
+    """
+    przelacznik = przelacznik_na_a
+    stary_watek = przelacznik.watek
+    okno_przed = przelacznik.okno
+    zwolnij = threading.Event()
+    odmowy: list[BaseException] = []
+    przelacznik.przelaczenie_nieudane.connect(odmowy.append)
+
+    qtbot.waitUntil(lambda: stary_watek.zadan_w_toku() == 0, timeout=10000)
+    stary_watek.wykonaj("zapis-w-locie", lambda cfg, conn, kontekst: zwolnij.wait(2), opis="test zapisu")
+    assert stary_watek.zadan_w_toku() == 1
+
+    okno_przed.zadano_przelaczenie_podmiotu.emit(NIP_B)
+
+    assert przelacznik.okno is okno_przed
+    assert przelacznik.watek is stary_watek
+    assert len(odmowy) == 1
+    assert isinstance(odmowy[0], OknoError)
+    assert "w tle" in str(odmowy[0])
+
+    zwolnij.set()
+    qtbot.waitUntil(lambda: stary_watek.zadan_w_toku() == 0, timeout=5000)
+    assert przelacznik.watek is stary_watek

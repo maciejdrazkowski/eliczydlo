@@ -232,6 +232,7 @@ def test_korekta_na_stronie_zapisuje_wiersz_i_dziennik(
             okres_id,
             csrf=csrf_sesji,
             rodzaj="przychod_niepodatkowy",
+            charakter="przejsciowy",
             kwota="500,00",
             opis="Dywidenda",
             podstawa_prawna="art. 12 ust. 1 ustawy o CIT",
@@ -263,6 +264,7 @@ def test_ewidencja_roznic_idzie_za_wybranym_okresem_a_nie_ostatnim(
             okres_2026,
             csrf=csrf_sesji,
             rodzaj="przychod_niepodatkowy",
+            charakter="przejsciowy",
             kwota="500,00",
             opis="Dywidenda",
             podstawa_prawna="art. 12 ust. 1 ustawy o CIT",
@@ -300,6 +302,7 @@ def test_usuniecie_roznicy_na_stronie_zapisuje_dziennik(
             okres_id,
             csrf=csrf_sesji,
             rodzaj="przychod_niepodatkowy",
+            charakter="przejsciowy",
             kwota="500,00",
             opis="Dywidenda",
             podstawa_prawna="art. 12 ust. 1 ustawy o CIT",
@@ -516,6 +519,19 @@ def test_pobierz_xml_cit8_zly_skrot_to_400(
     )
     assert odp.status_code == 400
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit8_eksport'") == 0
+
+
+@SPOLKA
+def test_pobierz_xml_cit8_bez_odpowiedzi_odmawia_i_nie_zapisuje_pliku(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Pobranie odtwarza plik tą samą funkcją co zapis: bez odpowiedzi człowieka odmawia (409), zanim cokolwiek zapisze."""
+    odp = klient.post(
+        "/cit/cit8/pobierz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rok": str(ROK), "sha256": "0" * 64},
+    )
+    assert odp.status_code == 409
+    assert not list(ustawienia.cfg.sciezka("eksport").glob("*-cit8.xml"))
 
 
 @SPOLKA

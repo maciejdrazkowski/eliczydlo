@@ -53,6 +53,7 @@ _POL_DOWOD = "vat_ue_dowod"
 _POL_STAWKA = "vat_ue_stawka_krajowa"
 _POL_POZYCJE = "vat_ue_pozycje_wywozu"
 _POL_ODLICZENIE = "vat_ue_odliczenie_nabycia"
+_POL_USUN_NABYCIE = "vat_ue_usun_nabycie"
 
 RODZAJE = ("VAT-UE", "VAT-UEK")
 _KOLUMNY_WPISOW = ("Rodzaj", "SHA-256", "Złożono")
@@ -82,6 +83,7 @@ class _Formularz:
     stawka: QComboBox
     rodzaj: QComboBox
     odliczenie: QComboBox
+    srodek: QComboBox
     #: Proporcja szacunkowa (art. 90 ust. 8), tylko przy formularzu z prawem do odliczenia.
     proporcja_szacunkowa: QLineEdit | None = None
 
@@ -92,6 +94,7 @@ def _formularz(
     stawka: bool = False,
     rodzaj: bool = False,
     odliczenie: bool = False,
+    srodek: bool = False,
 ) -> _Formularz:
     """Wiersze formularza; wybór stawki albo rodzaju dowodu dokładany tylko, gdy formularz go potrzebuje."""
     widget = QWidget()
@@ -128,7 +131,15 @@ def _formularz(
         edycja_proporcji = QLineEdit()
         edycja_proporcji.setPlaceholderText("np. 0,6, gdy program nie zna proporcji z art. 90")
         uklad.addRow(QLabel("Proporcja szacunkowa (art. 90 ust. 8), ułamek"), edycja_proporcji)
+    # Bez domyślnego wyboru: środek trwały decyduje, czy nabycie idzie do K_40/K_41, czy do K_42/K_43.
+    wybor_srodka = QComboBox()
+    wybor_srodka.addItem("wybierz", None)
+    wybor_srodka.addItem("tak: K_40/K_41", "tak")
+    wybor_srodka.addItem("nie: K_42/K_43", "nie")
+    if srodek:
+        uklad.addRow(QLabel("Środek trwały"), wybor_srodka)
     return _Formularz(
+        srodek=wybor_srodka,
         widget=widget,
         uklad=uklad,
         pola=edycje,
@@ -228,6 +239,7 @@ class EkranVatUe(QWidget):
             ),
             stawka=True,
             odliczenie=True,
+            srodek=True,
         )
         self._przycisk_wnt = QPushButton("Zapisz WNT")
         self._przycisk_wnt.clicked.connect(self.zapisz_wnt)
@@ -244,6 +256,7 @@ class EkranVatUe(QWidget):
             ),
             stawka=True,
             odliczenie=True,
+            srodek=True,
         )
         self._przycisk_import = QPushButton("Zapisz import")
         self._przycisk_import.clicked.connect(self.zapisz_import)
@@ -281,12 +294,20 @@ class EkranVatUe(QWidget):
         self._karta_stawka = Karta("Stawka krajowa (dostawa bez dowodu w terminie)")
         self._karta_stawka.dodaj(self._stawka_krajowa.widget)
 
-        self._odliczenie_nabycia = _formularz((("Id nabycia z komunikatu odmowy JPK", "nabycie"),), odliczenie=True)
+        self._odliczenie_nabycia = _formularz((("Id nabycia z komunikatu odmowy JPK", "nabycie"),), odliczenie=True, srodek=True)
         self._przycisk_odliczenie = QPushButton("Zapisz prawo do odliczenia")
         self._przycisk_odliczenie.clicked.connect(self.ustaw_odliczenie)
         self._odliczenie_nabycia.uklad.addRow(self._przycisk_odliczenie)
         self._karta_odliczenie = Karta("Prawo do odliczenia nabycia zapisanego bez niego")
         self._karta_odliczenie.dodaj(self._odliczenie_nabycia.widget)
+
+        # Usunięcie nabycia zapisanego z numerem spoza XSD (C083#5): odmowa, gdy za okres złożono VAT-UE albo JPK.
+        self._usun_nabycie = _formularz((("Id nabycia z komunikatu odmowy VAT-UE", "nabycie"),))
+        self._przycisk_usun_nabycie = QPushButton("Usuń nabycie")
+        self._przycisk_usun_nabycie.clicked.connect(self.usun_nabycie)
+        self._usun_nabycie.uklad.addRow(self._przycisk_usun_nabycie)
+        self._karta_usun_nabycie = Karta("Usunięcie nabycia zapisanego z błędnym numerem dostawcy")
+        self._karta_usun_nabycie.dodaj(self._usun_nabycie.widget)
 
         # --- wynik ---
         self._wynik = QPlainTextEdit()
@@ -316,6 +337,7 @@ class EkranVatUe(QWidget):
         uklad.addWidget(self._karta_dowod)
         uklad.addWidget(self._karta_stawka)
         uklad.addWidget(self._karta_odliczenie)
+        uklad.addWidget(self._karta_usun_nabycie)
         uklad.addWidget(self._karta_wynik, 1)
 
         self._zajetosc = NakladkaZajetosci(self)
@@ -332,6 +354,7 @@ class EkranVatUe(QWidget):
             _POL_STAWKA,
             _POL_POZYCJE,
             _POL_ODLICZENIE,
+            _POL_USUN_NABYCIE,
         ):
             router.zarejestruj(pol, self._blad)
 
@@ -385,6 +408,7 @@ class EkranVatUe(QWidget):
             f["tabela"].text().strip() or None,
             self._wnt.odliczenie.currentData(),
             proporcja_szacunkowa=self._wnt.proporcja_szacunkowa.text().strip() or None,
+            srodek_trwaly=self._wnt.srodek.currentData(),
             opis="Nabycie WNT",
         )
 
@@ -402,6 +426,7 @@ class EkranVatUe(QWidget):
             self._import.stawka.currentText(),
             self._import.odliczenie.currentData(),
             proporcja_szacunkowa=self._import.proporcja_szacunkowa.text().strip() or None,
+            srodek_trwaly=self._import.srodek.currentData(),
             opis="Import towarów",
         )
 
@@ -489,6 +514,22 @@ class EkranVatUe(QWidget):
             self._wynik.setPlainText(cast(str, wynik))
         elif id_polecenia == _POL_ODLICZENIE:
             self._wynik.setPlainText("Prawo do odliczenia zapisane.")
+        elif id_polecenia == _POL_USUN_NABYCIE:
+            self._wynik.setPlainText(f"Nabycie usunięte z okresu {wynik}. Wygeneruj VAT-UE za ten okres ponownie.")
+
+    def usun_nabycie(self) -> None:
+        tekst = self._usun_nabycie.pola["nabycie"].text().strip()
+        if not tekst.isdigit():
+            self._wynik.setPlainText("Podaj id nabycia (liczbę) z komunikatu odmowy VAT-UE przed usunięciem.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_NABYCIE,
+            polecenia.usun_nabycie_ue,
+            int(tekst),
+            opis="Usunięcie nabycia WNT z błędnym numerem dostawcy",
+        )
 
     def ustaw_odliczenie(self) -> None:
         tekst = self._odliczenie_nabycia.pola["nabycie"].text().strip()
@@ -503,6 +544,7 @@ class EkranVatUe(QWidget):
             int(tekst),
             self._odliczenie_nabycia.odliczenie.currentData(),
             proporcja_szacunkowa=self._odliczenie_nabycia.proporcja_szacunkowa.text().strip() or None,
+            srodek_trwaly=self._odliczenie_nabycia.srodek.currentData(),
             opis="Prawo do odliczenia nabycia",
         )
 
@@ -540,6 +582,7 @@ class EkranVatUe(QWidget):
         self._przycisk_stawka.setEnabled(not zajety)
         self._przycisk_pozycje.setEnabled(not zajety)
         self._przycisk_odliczenie.setEnabled(not zajety)
+        self._przycisk_usun_nabycie.setEnabled(not zajety)
         if zajety:
             self._zajetosc.pokaz("Przetwarzanie…")
         else:

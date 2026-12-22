@@ -1172,3 +1172,37 @@ def test_panel_szczegolow_pokazuje_dane_z_zewnatrz_jako_zwykly_tekst(qtbot):
     _etykieta, wartosc = panel._wiersze[0]
     assert wartosc.text() == "ACME <br> 12 34 <span style='x'>"
     assert wartosc.textFormat() == Qt.TextFormat.PlainText
+
+
+def test_kroki_i_przycisk_pustego_stanu_pulpitu_przelaczaja_okno(
+    qtbot, watek_gotowy, pomost_zadan
+):
+    """Siedem kroków procesu na Pulpicie i przycisk „Przejdź do pierwszego kroku” w pustym stanie mają zmieniać ekran.
+
+    Połączenia są w `screens/pulpit.py` (`krok.klikniety`, `_przycisk_pierwszy_krok`) i w `okno_glowne.py`
+    (`_ekran_pulpit.krok_wybrany` -> `_pokaz_ekran`). Bez tego testu odłączenie któregokolwiek sygnału zostawia
+    przycisk, który nic nie robi.
+
+    MUTACJA: usuń `self._ekran_pulpit.krok_wybrany.connect(self._pokaz_ekran)` z `okno_glowne.py` — test spada,
+    bo nawigacja zostaje na Pulpicie.
+    """
+    okno = _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy)
+    ekran = okno._ekran_pulpit
+    numer_pulpitu = okno._numer_ekranu["pulpit"]
+    numer_banku = okno._numer_ekranu["bank"]
+    numer_dokumentow = okno._numer_ekranu["dokumenty"]
+    assert len({numer_pulpitu, numer_banku, numer_dokumentow}) == 3, (
+        "test przestał cokolwiek mierzyć — kroki prowadzą na ten sam ekran co Pulpit"
+    )
+
+    okno._nawigacja.setCurrentRow(numer_pulpitu)
+    qtbot.mouseClick(ekran._kroki["bank"], Qt.MouseButton.LeftButton)
+    assert okno._nawigacja.currentRow() == numer_banku, (
+        "klik w krok „Bank” nie przełączył okna — `KrokProcesu.klikniety` nie ma odbiorcy"
+    )
+
+    okno._nawigacja.setCurrentRow(numer_pulpitu)
+    ekran._przycisk_pierwszy_krok.click()
+    assert okno._nawigacja.currentRow() == numer_dokumentow, (
+        "przycisk pierwszego kroku na Pulpicie nie przełączył okna"
+    )

@@ -45,6 +45,30 @@ def _opcjonalna_proporcja(tekst: str | None) -> Decimal | None:
     return parsuj_proporcje_ulamek(tekst)
 
 
+def _srodek(tekst: str | None) -> bool | None:
+    """Wybór `tak` albo `nie` z formularza. None, gdy nie podano: wiersz zapisze się bez wyboru, a JPK za
+    jego okres odmawia (program nie zgaduje, czy to środek trwały)."""
+    if tekst is None or not tekst.strip():
+        return None
+    wartosc = tekst.strip().lower()
+    if wartosc not in ("tak", "nie"):
+        raise NieprawidloweDaneError(
+            f"środek trwały {tekst!r}: wpisz tak albo nie.", kod="rejestr_vat.nabycie_srodek"
+        )
+    return wartosc == "tak"
+
+
+def _wymagany_srodek(tekst: str | None) -> bool:
+    """Przy zapisie nabycia wybór jest obowiązkowy: bez niego nie wiadomo, czy K_40/K_41 czy K_42/K_43."""
+    wybor = _srodek(tekst)
+    if wybor is None:
+        raise NieprawidloweDaneError(
+            "Podaj, czy nabycie jest środkiem trwałym: tak idzie do K_40/K_41, nie do K_42/K_43.",
+            kod="rejestr_vat.nabycie_srodek",
+        )
+    return wybor
+
+
 def zapisz_wnt(
     conn: sqlite3.Connection,
     *,
@@ -62,6 +86,7 @@ def zapisz_wnt(
     kurs: str | None = None,
     tabela_nbp: str | None = None,
     proporcja_szacunkowa: str | None = None,
+    srodek_trwaly: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """WNT: faktura dostawcy z państwa UE trafia do rejestru VAT po obu stronach
     (K_23/K_24 i K_42/K_43 wg prawa do odliczenia) oraz do informacji VAT-UE (grupa 2)."""
@@ -89,6 +114,7 @@ def zapisz_wnt(
             proporcja=proporcja,
             kurs=_opcjonalna_kwota(kurs),
             tabela_nbp=tabela_nbp,
+            srodek_trwaly=_wymagany_srodek(srodek_trwaly),
         )
 
 
@@ -103,6 +129,7 @@ def zapisz_import(
     stawka_vat: str,
     odliczenie: str | None,
     proporcja_szacunkowa: str | None = None,
+    srodek_trwaly: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """Import towarów rozliczany w deklaracji, w złotych z dokumentu celnego: K_25/K_26 i K_42/K_43 wg prawa do odliczenia."""
     with operacja(conn, kontekst):
@@ -122,6 +149,7 @@ def zapisz_import(
             stawka_vat=stawka_vat,
             prawo_do_odliczenia=prawo,
             proporcja=proporcja,
+            srodek_trwaly=_wymagany_srodek(srodek_trwaly),
         )
 
 
@@ -132,6 +160,7 @@ def ustaw_odliczenie(
     nabycie_id: int,
     odliczenie: str | None,
     proporcja_szacunkowa: str | None = None,
+    srodek_trwaly: str | None = None,
 ) -> None:
     """Prawo do odliczenia dla nabycia zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana.
     Ta sama funkcja dla CLI, okna i strony."""
@@ -143,7 +172,11 @@ def ustaw_odliczenie(
             proporcja_szacunkowa=_opcjonalna_proporcja(proporcja_szacunkowa),
         )
         rv_nabycie.ustaw_odliczenie(
-            conn, nabycie_id=nabycie_id, prawo_do_odliczenia=prawo, proporcja=proporcja
+            conn,
+            nabycie_id=nabycie_id,
+            prawo_do_odliczenia=prawo,
+            proporcja=proporcja,
+            srodek_trwaly=_wymagany_srodek(srodek_trwaly),
         )
 
 
