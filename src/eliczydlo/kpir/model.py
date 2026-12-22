@@ -1490,6 +1490,36 @@ def zaksieguj_roznice_kursowa(
     )
 
 
+def zaksieguj_storno_roznicy_kursowej(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    numer_dowodu: str,
+    opis: str,
+    kol10: Decimal,
+    koszt: Decimal,
+) -> int:
+    """Storno różnicy kursowej wycofanej dostawy. `kol10` (ze znakiem) stornuje przychód wpisu jak dotąd. `koszt` to
+    dodatnia kosztowa część różnicy, którą storno zdejmuje z kol. 15. Zmniejszenie kosztów miesiąca liczy się razem
+    z późniejszym stornem zakupu i nie schodzi poniżej zera: najwyżej do wysokości kosztów miesiąca, a nadwyżka idzie
+    do kol. 10 (art. 22 ust. 7c i 7d ustawy o PIT). Przykład: koszty miesiąca 0, storno różnicy 15 zł: kol. 15 = 0,
+    kol. 10 = 15 zł. Zwraca id wpisu storna."""
+    zero = Decimal("0")
+    redukcja = min(koszt, max(suma_kosztow_do_dochodu(conn, miesiac), zero))
+    return zaksieguj_roznice_kursowa(
+        conn,
+        rok=rok,
+        miesiac=miesiac,
+        data_zdarzenia=data_zdarzenia,
+        numer_dowodu=numer_dowodu,
+        opis=opis,
+        kol10=kol10 + (koszt - redukcja),
+        kol15=zero - redukcja,
+    )
+
+
 def _zapisz_wpis_listy(
     conn: sqlite3.Connection,
     *,

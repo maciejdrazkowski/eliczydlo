@@ -506,10 +506,10 @@ def test_wycofanie_podaje_zaplate_gotowka_bez_wyciagu_z_data_i_kwota(cfg, conn):
 def test_wycofanie_stornuje_roznice_kursowa_zaplaty_w_kpir(cfg, conn):
     """Zapłata 10 015,00 zł za dostawę wyceną netto 10 000,00 zł po kursie NBP: różnica 15,00 zł kosztu. Wiersz
     `roznica_kursowa` wpisano wprost (zapłata w walucie obcej wymagałaby innej faktury), a wpis KPiR różnicy zapisano
-    funkcją programu. Po wycofaniu w listopadzie idzie storno -15,00 zł w kol. 15, więc suma różnicy po obu wpisach to zero,
-    wiersz różnicy znika, a pozycja wyciągu wraca do nierozliczonych. Koszty listopada to wtedy tylko storno różnicy
-    (-15,00 zł), czyli nic do zmniejszenia. Całe 10 000,00 zł storna idzie do kol. 10, a kol. 15 storna to 0 (art. 22 ust. 7c
-    i 7d ustawy o PIT)."""
+    funkcją programu. Po wycofaniu w listopadzie storno różnicy (-15,00 zł kosztu) i storno zakupu wchodzą w ten sam
+    miesiąc. Koszty listopada przed nimi są zerowe, więc łączne zmniejszenie 15,00 + 10 000,00 zł nie schodzi poniżej zera:
+    koszty listopada zostają 0, a 10 015,00 zł idzie do kol. 10 (art. 22 ust. 7c i 7d ustawy o PIT). Wiersz różnicy znika,
+    a pozycja wyciągu wraca do nierozliczonych."""
     wynik = _dodaj(cfg, conn)
     pozycja = _zaplata_z_wyciagu(conn, wynik.faktura_zakupu_id, kwota="-10015.00")
     kursowy = kpir_model.zaksieguj_roznice_kursowa(
@@ -537,9 +537,14 @@ def test_wycofanie_stornuje_roznice_kursowa_zaplaty_w_kpir(cfg, conn):
     assert _rzad(conn, "SELECT kol15_pozostale_wydatki, miesiac FROM kpir_wpis ORDER BY id") == [
         ("10000.00", "2026-10"),
         ("15.00", "2026-10"),
-        ("-15.00", "2026-11"),
+        ("0", "2026-11"),
         ("0", "2026-11"),
     ]
+    listopad = _rzad(
+        conn, "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis WHERE miesiac = '2026-11'"
+    )
+    assert sum(Decimal(przychod) for przychod, _ in listopad) == Decimal("10015.00")
+    assert sum(Decimal(koszt) for _, koszt in listopad) == Decimal("0")
     assert _rzad(
         conn,
         "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis "
@@ -847,6 +852,36 @@ def test_storno_roznicy_idzie_w_miesiacu_zaplaty_gdy_zaplata_jest_pozniej_niz_wy
         ("-10000.00", "2026-10"),
     ]
     assert _rzad(conn, "SELECT count(*) FROM roznica_kursowa") == [(0,)]
+
+
+def test_storno_roznicy_i_zakupu_w_tym_samym_miesiacu_dziela_koszty_raz(cfg, conn):
+    """Zapłata 20.10.2026 z różnicą 15,00 zł kosztu, wycofanie 3.11.2026 zakupu 10 000,00 zł. W listopadzie są koszty
+    10,00 zł z dowodu wewnętrznego. Storno różnicy bierze z nich 10,00 zł (cała pula), a 5,00 zł nadwyżki idzie do kol. 10.
+    Storno zakupu dostaje już pulę 0, więc nie zmniejsza kosztu, a całe 10 000,00 zł idzie do kol. 10. Ręcznie: łączne
+    zmniejszenie 15,00 + 10 000,00 zł minus pula 10,00 zł to nadwyżka 10 005,00 zł w kol. 10; koszty listopada 0."""
+    wynik = _dodaj(cfg, conn)
+    pozycja = _zaplata_z_wyciagu(conn, wynik.faktura_zakupu_id, kwota="-10015.00", data="2026-10-20")
+    _roznica_kursowa_15_zl(conn, wynik.faktura_zakupu_id, pozycja, data_platnosci="2026-10-20", dzien=date(2026, 10, 20))
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, kol9_wartosc_sprzedanych_towarow, "
+        "kol10_pozostale_przychody, kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, "
+        "kol14_wynagrodzenia, kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br, zrodlo_typ) "
+        "VALUES (2026, 99, '2026-11', '2026-11-02', 'Koszt listopadowy', '0', '0', '0', '0', '0', '0', "
+        "'10.00', '10.00', '0', 'dowod_wewnetrzny')"
+    )
+    conn.commit()
+
+    _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2026-11-03")
+
+    listopad = _rzad(
+        conn,
+        "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis WHERE miesiac = '2026-11' ORDER BY id",
+    )
+    assert len(listopad) == 3
+    assert sum(Decimal(przychod) for przychod, _ in listopad) == Decimal("10005.00")
+    assert sum(Decimal(koszt) for _, koszt in listopad) == Decimal("0")
+    storno_zakupu = "SELECT kol10_pozostale_przychody FROM kpir_wpis WHERE storno_faktury_zakupu_id IS NOT NULL"
+    assert _rzad(conn, storno_zakupu) == [("10000.00",)]
 
 
 def test_storno_roznicy_w_zamknietym_miesiacu_odmawia_calego_wycofania(cfg, conn):

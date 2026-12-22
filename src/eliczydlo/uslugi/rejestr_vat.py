@@ -787,7 +787,8 @@ def _rozepnij_zaplaty(
                 "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wpis_id,)
             ).fetchone()
             zero = Decimal("0")
-            kpir_model.zaksieguj_roznice_kursowa(
+            # Koszt storna dzieli pulę kosztów miesiąca ze storno zakupu, więc nie schodzi poniżej zera.
+            kpir_model.zaksieguj_storno_roznicy_kursowej(
                 conn,
                 rok=dzien_storna.year,
                 miesiac=dzien_storna.strftime("%Y-%m"),
@@ -795,7 +796,7 @@ def _rozepnij_zaplaty(
                 numer_dowodu=numer,
                 opis=f"Storno różnicy kursowej wpisu {wpis_id}: dostawa wycofana",
                 kol10=zero - Decimal(kol10),
-                kol15=zero - Decimal(kol15),
+                koszt=Decimal(kol15),
             )
             daty_storn.append(dzien_storna)
         # Wiersz różnicy ma unikatowe `pozycja_id`, więc zostaje usunięty, a nie zostawiony przy nierozliczonej pozycji.
