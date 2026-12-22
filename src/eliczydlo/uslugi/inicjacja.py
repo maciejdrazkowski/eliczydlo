@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import sys
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -68,7 +69,7 @@ __all__ = [
 #: 4. Szablon ma DWIE GAŁĘZIE, sterowane `[firma] forma_prawna`. Osoba
 #:    fizyczna ma cztery miejsca własne (`[podatnik]`, komentarz przy
 #:    `[dzialalnosc] data_rozpoczecia`, `[podatki] nip_pracodawcow`, `[jpk]
-#:    kwota_przychodu_2024`) — a spółka nie ma imienia, daty urodzenia,
+#:    kwota_przychodu_<rok>`) — a spółka nie ma imienia, daty urodzenia,
 #:    pozycji 1 KPiR ani danych autoryzujących osoby fizycznej. Miejsca,
 #:    które się różnią, są tu PLACEHOLDERAMI `{{blok_*}}`, a nie `if`-ami
 #:    rozsypanymi po funkcji zapisującej plik: dzięki temu widać w jednym
@@ -108,9 +109,10 @@ osoba_odpowiedzialna = ""
 data_rozpoczecia = {data_rozpoczecia}
 pierwsza_sprzedaz_wystawiona = false
 model_sprzedazy = "B2B_B2G"
-# Status VAT NA DZIŚ, nie docelowy. Zmień na "czynny" dopiero PO
-# faktycznym złożeniu i przyjęciu VAT-R przez urząd.
-status_vat = "niezarejestrowany"  # "niezarejestrowany" | "czynny"
+# Status VAT NA DZIŁ, nie docelowy. DO UZUPEŁNIENIA: program go nie zgaduje.
+# Firma nowa wpisuje "niezarejestrowany" i zmienia na "czynny" dopiero PO
+# przyjęciu VAT-R przez urząd; firma już czynna wpisuje "czynny" od razu.
+status_vat = ""  # "niezarejestrowany" | "czynny"
 
 {blok_rok_obrotowy}
 [sciezki]
@@ -186,7 +188,7 @@ base_url_prod = "https://e-dokumenty.mf.gov.pl"
 #: Spółka NIE DOSTAJE sekcji, których nie ma czym wypełnić: `[podatnik]`
 #: (nie ma imienia ani daty urodzenia), `[podatki] nip_pracodawcow` (art. 9a
 #: ust. 3 ustawy o PIT — dla spółki pojęcie bez desygnatu) i `[jpk]
-#: kwota_przychodu_2024` (dane autoryzujące osoby fizycznej). Pusta sekcja
+#: kwota_przychodu_<rok>` (dane autoryzujące osoby fizycznej). Pusta sekcja
 #: byłaby gorsza niż jej brak: wyglądałaby na pole do uzupełnienia.
 #:
 #: JDG nie dostaje `[spolka]` ani `[rok_obrotowy]` z tego samego powodu.
@@ -215,9 +217,10 @@ _BLOKI_SZABLONU: dict[str, dict[str, str]] = {
             "nip_pracodawcow = []\n"
         ),
         "blok_jpk_autoryzacja": (
-            "# Kwota przychodu z zeznania PIT za rok poprzedni — dane autoryzujące do\n"
-            "# bramki JPK_V7M. DO UZUPEŁNIENIA (e-Urząd Skarbowy).\n"
-            'kwota_przychodu_2024 = ""'
+            "# Kwota przychodu z zeznania PIT za rok składania minus 2 — dane\n"
+            "# autoryzujące do bramki JPK_V7M. Dla składania w {rok_skladania} r. to rok {rok_kwoty}.\n"
+            "# DO UZUPEŁNIENIA (e-Urząd Skarbowy).\n"
+            'kwota_przychodu_{rok_kwoty} = ""'
         ),
     },
     "sp_zoo": {
@@ -260,7 +263,7 @@ _BLOKI_SZABLONU: dict[str, dict[str, str]] = {
             "# powstaje osobno, nie w tym pliku.\n"
         ),
         "blok_jpk_autoryzacja": (
-            "# [jpk] kwota_przychodu_2024 celowo NIE MA: to są dane autoryzujące\n"
+            "# [jpk] kwota_przychodu_<rok> celowo NIE MA: to są dane autoryzujące\n"
             "# OSOBY FIZYCZNEJ do bramki JPK_V7M. Spółka autoryzuje się podpisem\n"
             "# kwalifikowanym albo pieczęcią, nie kwotą przychodu z PIT."
         ),
@@ -282,7 +285,7 @@ _BLOKI_SZABLONU: dict[str, dict[str, str]] = {
             "# osoby fizycznej, a PIT płacą wspólnicy.\n"
         ),
         "blok_jpk_autoryzacja": (
-            "# [podatnik] i [jpk] kwota_przychodu_2024 celowo NIE MA: JPK_PKPiR spółki\n"
+            "# [podatnik] i [jpk] kwota_przychodu_<rok> celowo NIE MA: JPK_PKPiR spółki\n"
             "# idzie pod NIP spółki (Podmiot1/OsobaNiefizyczna), bez danych osoby fizycznej."
         ),
     },
@@ -327,6 +330,14 @@ _BLOKI_PLATFORMY: dict[str, dict[str, str]] = {
 }
 
 
+def _rok_skladania_biezacy() -> int:
+    """Rok, w którym podmiot składa dokumenty. Stąd klucz kwoty przychodu:
+    `[jpk] kwota_przychodu_<rok - 2>`, bo to przychód z zeznania za rok składania
+    minus 2 (`jpk.metadane`). Osobna funkcja, jak `_platforma_biezaca`, żeby test
+    mógł podać inny rok."""
+    return date.today().year
+
+
 def _platforma_biezaca() -> str:
     """Platforma procesu, z której `zbuduj_config` bierze domyślny wybór.
 
@@ -365,8 +376,13 @@ def zbuduj_config(
             "to spółka z ograniczoną odpowiedzialnością (pełne księgi "
             "rachunkowe), \"sp_cywilna\" to spółka cywilna (KPiR, PIT płacą wspólnicy).", kod="inicjacja.forma_prawna_nieznana"
         )
+    rok = _rok_skladania_biezacy()
     bloki = {
-        klucz: wartosc.format(data_rozpoczecia=data_rozpoczecia.isoformat())
+        klucz: wartosc.format(
+            data_rozpoczecia=data_rozpoczecia.isoformat(),
+            rok_skladania=rok,
+            rok_kwoty=rok - 2,
+        )
         for klucz, wartosc in _BLOKI_SZABLONU[forma_prawna].items()
     }
     if platforma is None:
@@ -425,9 +441,27 @@ class WynikZalozenia:
 #: WYWOŁANIEM właściwości, nie porównaniem napisów: pytamy tym samym
 #: mechanizmem, którym zapyta potem generator JPK, więc pole, które
 #: przestanie być wymagane, wypada stąd samo.
-_POLA_WYMAGANE: tuple[tuple[str, str], ...] = (
-    ("[firma] adres", "firma_adres"),
-    ("[jpk] kod_urzedu_skarbowego", "kod_urzedu_skarbowego"),
+#: Sprawdzenie pola na konfiguracji dla roku składania. Odmowa `KonfiguracjaError`
+#: znaczy brak pola.
+_Sprawdzenie = Callable[[Konfiguracja, int], object]
+
+
+def _wlasnosc(nazwa: str) -> _Sprawdzenie:
+    """Sprawdzenie przez właściwość `Konfiguracja` o tej nazwie."""
+
+    def sprawdz(cfg: Konfiguracja, _rok: int) -> object:
+        wartosc: object = getattr(cfg, nazwa)
+        return wartosc
+
+    return sprawdz
+
+
+_POLA_WYMAGANE: tuple[tuple[str, _Sprawdzenie], ...] = (
+    ("[firma] adres", _wlasnosc("firma_adres")),
+    ("[jpk] kod_urzedu_skarbowego", _wlasnosc("kod_urzedu_skarbowego")),
+    # Status VAT na dziś nie ma wartości domyślnej: wpisuje go właściciel, bo od niego
+    # zależy, czy wysyłka JPK jest dozwolona.
+    ("[dzialalnosc] status_vat", _wlasnosc("status_vat")),
 )
 
 #: Pola wymagane TYLKO od podmiotu danej formy prawnej. Rozdzielenie ich od
@@ -436,26 +470,27 @@ _POLA_WYMAGANE: tuple[tuple[str, str], ...] = (
 #: czym wypełnić — czyli listą czynności właściciela, której nie da się
 #: wykonać. Lista, która każe zrobić rzecz niemożliwą, uczy ignorować całą
 #: listę.
-_POLA_WYMAGANE_FORMY: dict[str, tuple[tuple[str, str], ...]] = {
+_POLA_WYMAGANE_FORMY: dict[str, tuple[tuple[str, _Sprawdzenie], ...]] = {
     "jdg": (
-        ("[podatnik] data_urodzenia", "podatnik_data_urodzenia"),
-        ("[podatnik] email", "podatnik_email"),
-        ("[jpk] kwota_przychodu_2024", "kwota_przychodu_2024"),
+        ("[podatnik] data_urodzenia", _wlasnosc("podatnik_data_urodzenia")),
+        ("[podatnik] email", _wlasnosc("podatnik_email")),
+        # Klucz zależy od roku składania: dla składania w 2027 r. to kwota_przychodu_2025.
+        ("[jpk] kwota_przychodu_{rok_kwoty}", lambda cfg, rok: cfg.kwota_przychodu_za_rok(rok - 2)),
     ),
     "sp_zoo": (
-        ("[spolka] krs", "spolka_krs"),
-        ("[spolka] kapital_zakladowy", "spolka_kapital_zakladowy"),
+        ("[spolka] krs", _wlasnosc("spolka_krs")),
+        ("[spolka] kapital_zakladowy", _wlasnosc("spolka_kapital_zakladowy")),
         # Odpowiednik `[podatnik] email` z gałęzi JDG: bez niego
         # `Podmiot1/OsobaNiefizyczna` nie ma obowiązkowego elementu `Email`,
         # czyli JPK_V7M spółki nie powstanie. `[firma] nazwa` NIE jest tu
         # wypisana, bo `zaloz_podmiot` odmawia pustej nazwy — jest wypełniona
         # od pierwszej sekundy życia pliku, więc brakiem być nie może.
-        ("[spolka] email", "spolka_email"),
+        ("[spolka] email", _wlasnosc("spolka_email")),
         # JPK_KR_PD (sp_zoo) bierze adres siedziby i osobę odpowiedzialną za
         # zapisy. Bez nich generator odmawia, więc lista braków musi je pokazać
         # właścicielowi już przy zakładaniu, a nie dopiero przy pierwszym pliku.
-        ("[firma] siedziba_* (wojewodztwo, powiat, gmina, miejscowosc, kod_pocztowy, nr_domu)", "firma_siedziba"),
-        ("[firma] osoba_odpowiedzialna", "firma_osoba_odpowiedzialna"),
+        ("[firma] siedziba_* (wojewodztwo, powiat, gmina, miejscowosc, kod_pocztowy, nr_domu)", _wlasnosc("firma_siedziba")),
+        ("[firma] osoba_odpowiedzialna", _wlasnosc("firma_osoba_odpowiedzialna")),
     ),
     # Spółka cywilna nie ma własnych danych osoby fizycznej ani KRS, a jej JPK_PKPiR idzie
     # pod NIP-em spółki, więc żadne pole nie jest brakiem tej formy.
@@ -481,11 +516,12 @@ def braki_konfiguracji(cfg: Konfiguracja) -> tuple[str, ...]:
         wlasciwe_dla_formy = _POLA_WYMAGANE_FORMY[cfg.forma_prawna]
     except KonfiguracjaError:
         return ("[firma] forma_prawna",)
-    for etykieta, wlasciwosc in (*_POLA_WYMAGANE, *wlasciwe_dla_formy):
+    rok = _rok_skladania_biezacy()
+    for etykieta, sprawdz in (*_POLA_WYMAGANE, *wlasciwe_dla_formy):
         try:
-            getattr(cfg, wlasciwosc)
+            sprawdz(cfg, rok)
         except KonfiguracjaError:
-            braki.append(etykieta)
+            braki.append(etykieta.format(rok_kwoty=rok - 2))
     return tuple(braki)
 
 

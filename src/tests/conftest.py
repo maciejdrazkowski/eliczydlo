@@ -522,7 +522,8 @@ _UZUPELNIENIA_KONFIGURACJI: dict[str, str] = {
     "imie": "Jan",
     "nazwisko": "Testowy",
     "data_urodzenia": "1990-01-01",
-    "kwota_przychodu_2024": "12345.67",
+    # klucz kwoty zależy od roku składania; dopełnia go `uzupelnij_braki_konfiguracji`
+    "status_vat": "niezarejestrowany",
     # galaz spolki
     "krs": "0000123456",
     "kapital_zakladowy": "5000.00",
@@ -547,7 +548,11 @@ def uzupelnij_braki_konfiguracji(plik_config: Path) -> None:
     from eliczydlo.core import config as core_config
 
     tekst = plik_config.read_text(encoding="utf-8")
-    for klucz, wartosc in _UZUPELNIENIA_KONFIGURACJI.items():
+    wypelnienia = {
+        **_UZUPELNIENIA_KONFIGURACJI,
+        f"kwota_przychodu_{inicjacja._rok_skladania_biezacy() - 2}": "12345.67",
+    }
+    for klucz, wartosc in wypelnienia.items():
         tekst = tekst.replace(f'{klucz} = ""', f'{klucz} = "{wartosc}"')
     plik_config.write_text(tekst, encoding="utf-8")
 

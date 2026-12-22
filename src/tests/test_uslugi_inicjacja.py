@@ -67,6 +67,11 @@ def _zaloz(tmp_path: Path, rejestr: Path, **nadpisania: object) -> inicjacja.Wyn
     return inicjacja.zaloz_podmiot(Path(str(katalog)), **parametry)  # type: ignore[arg-type]
 
 
+def _klucz_kwoty() -> str:
+    """Klucz kwoty przychodu dla roku składania bieżącego: rok minus 2, jak w bramce JPK."""
+    return f"kwota_przychodu_{inicjacja._rok_skladania_biezacy() - 2}"
+
+
 # --------------------------------------------------------------------------
 # Co powstaje
 # --------------------------------------------------------------------------
@@ -210,7 +215,7 @@ def test_pola_ktorych_program_nie_zgaduje_sa_wypisane_jako_braki(
 
     assert "[firma] adres" in wynik.braki_konfiguracji
     assert "[jpk] kod_urzedu_skarbowego" in wynik.braki_konfiguracji
-    assert "[jpk] kwota_przychodu_2024" in wynik.braki_konfiguracji
+    assert f"[jpk] {_klucz_kwoty()}" in wynik.braki_konfiguracji
 
 
 def test_uzupelnione_pole_znika_z_listy_brakow(tmp_path: Path, rejestr: Path) -> None:
@@ -593,7 +598,7 @@ def test_cli_zarejestruj_dwa_razy_konczy_sie_komunikatem(
 # Wcześniej procedura startu znała jeden rodzaj podmiotu i nie wiedziała
 # o tym: szablon `config.toml` był szablonem osoby fizycznej w czterech
 # miejscach naraz ([podatnik], komentarz przy data_rozpoczecia, [podatki]
-# nip_pracodawcow, [jpk] kwota_przychodu_2024), a spółka dostawała je
+# nip_pracodawcow, [jpk] kwota_przychodu_<rok>), a spółka dostawała je
 # wszystkie i żadnego z nich nie mogła wypełnić. Testy niżej mierzą, że
 # gałąź spółki NIE JEST gałęzią JDG z innym napisem w nazwie.
 # --------------------------------------------------------------------------
@@ -664,7 +669,7 @@ def test_spolka_dostaje_config_bez_zalozen_osoby_fizycznej(
     assert "nip_pracodawcow" not in dane.get("podatki", {}), (
         "art. 9a ust. 3 ustawy o PIT — dla spółki pojęcie bez desygnatu"
     )
-    assert "kwota_przychodu_2024" not in dane["jpk"], (
+    assert _klucz_kwoty() not in dane["jpk"], (
         "dane autoryzujące osoby fizycznej do bramki JPK_V7M"
     )
     tresc = wynik.plik_config.read_text(encoding="utf-8")
@@ -697,9 +702,47 @@ def test_jdg_zostaje_przy_swoim_szablonie(tmp_path: Path, rejestr: Path) -> None
 
     assert dane["podatnik"]["imie"] == ""
     assert dane["podatki"]["nip_pracodawcow"] == []
-    assert dane["jpk"]["kwota_przychodu_2024"] == ""
+    assert dane["jpk"][_klucz_kwoty()] == ""
     assert "spolka" not in dane
     assert "rok_obrotowy" not in dane
+
+
+def test_status_vat_nie_jest_zgadywany_tylko_wchodzi_na_liste_brakow(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Brak: szablon wpisywał `status_vat = "niezarejestrowany"` bez pytania, a od
+    tego pola zależy, czy wysyłka JPK jest dozwolona. Pole zostaje puste, trafia
+    na listę braków, a odczyt przed uzupełnieniem odmawia.
+
+    MUTACJA-DOWOD: powrót do wartości domyślnej w szablonie czerwieni ten test."""
+    wynik = _zaloz(tmp_path, rejestr)
+
+    assert "[dzialalnosc] status_vat" in wynik.braki_konfiguracji
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    assert cfg.dane_surowe["dzialalnosc"]["status_vat"] == ""
+    with pytest.raises(KonfiguracjaError, match="status_vat"):
+        _ = cfg.status_vat
+
+
+def test_klucz_kwoty_przychodu_idzie_za_rokiem_skladania(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Brak: szablon i lista braków znały na stałe `kwota_przychodu_2024`, a bramka
+    JPK liczy klucz jako rok składania minus 2. Od 2027 r. lista kazała wpisać
+    klucz, którego JPK nie czyta, a tego, który czyta, nie było na liście.
+
+    Ręcznie: składanie w 2027 r. minus 2 to 2025, więc klucz to kwota_przychodu_2025.
+
+    MUTACJA-DOWOD: stałe 2024 w szablonie albo w liście braków czerwieni ten test."""
+    monkeypatch.setattr(inicjacja, "_rok_skladania_biezacy", lambda: 2027)
+
+    wynik = _zaloz(tmp_path, rejestr)
+
+    assert "[jpk] kwota_przychodu_2025" in wynik.braki_konfiguracji
+    assert "[jpk] kwota_przychodu_2024" not in wynik.braki_konfiguracji
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    assert cfg.dane_surowe["jpk"]["kwota_przychodu_2025"] == ""
+    assert "kwota_przychodu_2024" not in cfg.dane_surowe["jpk"]
 
 
 def test_program_rozpoznaje_forme_ksiegi_zalozonego_podmiotu(
@@ -754,7 +797,7 @@ def test_braki_spolki_nie_kaza_uzupelniac_pol_osoby_fizycznej(
     for pole_osoby_fizycznej in (
         "[podatnik] data_urodzenia",
         "[podatnik] email",
-        "[jpk] kwota_przychodu_2024",
+        f"[jpk] {_klucz_kwoty()}",
     ):
         assert pole_osoby_fizycznej not in wynik.braki_konfiguracji
 
