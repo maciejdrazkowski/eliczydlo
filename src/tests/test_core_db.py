@@ -340,6 +340,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0424_dowod_wywozu_przemieszczenia",
         "0427_zerowa_sprzedaz_vat",
         "0428_mdr_data_otrzymania_informacji",
+        "0432_zwolnienie_sme_historia",
         "0434_konta_kredytow_i_kapitalow_rezerwowych",
         "0439_naleznosc_od_uczestnika_ppk",
         "0452_udzial_pojazdu_nabycia",
