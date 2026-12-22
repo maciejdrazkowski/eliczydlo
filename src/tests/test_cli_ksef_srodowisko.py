@@ -212,11 +212,19 @@ def test_dosylka_srodowisko_prod_bez_flagi_odmawia(repo, capsys, monkeypatch):
     assert _wiersz_dziennika(repo) is None
 
 def test_dosylka_srodowisko_prod_z_flaga_potwierdza_i_zapisuje_slad(repo, capsys, monkeypatch):
-    monkeypatch.setattr(uslugi_ksef, "dosylka_i_eksportuj", lambda *a, **k: [])
+    srodowiska: list[str] = []
+
+    def _atrapa(*args, **kwargs):
+        srodowiska.append(kwargs["srodowisko"])
+        return []
+
+    monkeypatch.setattr(uslugi_ksef, "dosylka_i_eksportuj", _atrapa)
 
     kod = _uruchom(repo, "ksef", "dosylka", "--srodowisko", "prod", "--potwierdzam-srodowisko")
 
     assert kod == 0
+    # Środowisko z flagi musi dojść do usługi, a nie tylko zostać w śladzie.
+    assert srodowiska == ["prod"]
     wiersz = _wiersz_dziennika(repo)
     assert wiersz is not None
     dane_przed, dane_po = wiersz
@@ -547,6 +555,98 @@ def test_jpk_v7k_odwrotna_konfiguracja_bez_flag_idzie_na_jpk_a_nie_ksef(tmp_path
     assert wywolania == ["prod"]
     wydruk = capsys.readouterr().out
     assert "ODMOWA" not in wydruk
+    assert uslugi_jpk.UWAGA_SRODOWISKO_TEST not in wydruk
+    assert _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe") is None
+    assert _wiersz_operacji(repo, "ksef_srodowisko_jednorazowe") is None
+
+
+# --- wysyłka JPK_V7M (`jpk wyslij`): środowisko z [jpk], ślad jednorazowy pod operacją JPK ---
+
+
+def test_jpk_wyslij_z_flaga_zapisuje_slad_jpk_test_na_prod(repo, capsys, monkeypatch):
+    """[jpk]=test (repo), jawny `--srodowisko prod` z potwierdzeniem: udana wysyłka V7M
+    zostawia ślad `jpk_srodowisko_jednorazowe` z parą test -> prod, a nie ślad KSeF."""
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7m_i_zapisz", _atrapa_jpk_udana)
+
+    kod = _uruchom(
+        repo,
+        "jpk",
+        "wyslij",
+        "--okres",
+        "2026-11",
+        "--srodowisko",
+        "prod",
+        "--potwierdzam-srodowisko",
+    )
+
+    assert kod == 0
+    przed, po = _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe")
+    assert json.loads(przed) == {"srodowisko": "test"}
+    assert json.loads(po) == {"srodowisko": "prod"}
+    assert _wiersz_operacji(repo, "ksef_srodowisko_jednorazowe") is None
+
+
+def test_jpk_wyslij_wysylka_poszla_a_zapis_upo_nie_slad_zostaje(repo, capsys, monkeypatch):
+    """Wpis i wysyłka są w bazie, a zapis pliku UPO padł (`PlikWynikuError`): deklaracja
+    jest już w urzędzie na `prod`, więc ślad jednorazowego środowiska zostaje, a polecenie kończy się kodem 1."""
+    from eliczydlo.core.plik_wyniku import PlikWynikuError
+
+    def _atrapa(cfg, conn, okres, **kwargs):
+        raise PlikWynikuError(wpis_id=1, sciezka=Path("upo.xml"), przyczyna="test")
+
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7m_i_zapisz", _atrapa)
+
+    kod = _uruchom(
+        repo,
+        "jpk",
+        "wyslij",
+        "--okres",
+        "2026-11",
+        "--srodowisko",
+        "prod",
+        "--potwierdzam-srodowisko",
+    )
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    przed, po = _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe")
+    assert json.loads(przed) == {"srodowisko": "test"}
+    assert json.loads(po) == {"srodowisko": "prod"}
+
+
+def test_jpk_wyslij_bez_flagi_idzie_na_jpk_gdy_ksef_prod(tmp_path, capsys, monkeypatch):
+    """[ksef]=prod, [jpk]=test, bez `--srodowisko`: V7M idzie na bramkę z [jpk] (test),
+    z uwagą o teście, bez bramy i bez śladu. Regresja `cfg.jpk_srodowisko_domyslne` ->
+    `cfg.ksef_srodowisko_domyslne` musi tu wywrócić test."""
+    repo = _repo(tmp_path, srodowisko_domyslne="prod", jpk_srodowisko_domyslne="test")
+    wywolania: list[str] = []
+    # `_atrapa_v7k` zwraca ten sam kształt wyniku co V7M i zapisuje środowisko z wywołania.
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7m_i_zapisz", _atrapa_v7k(wywolania))
+
+    kod = _uruchom(repo, "jpk", "wyslij", "--okres", "2026-11")
+
+    assert kod == 0
+    assert wywolania == ["test"]
+    wydruk = capsys.readouterr().out
+    assert "OSTRZEŻENIE" not in wydruk
+    assert uslugi_jpk.UWAGA_SRODOWISKO_TEST in wydruk
+    assert _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe") is None
+    assert _wiersz_operacji(repo, "ksef_srodowisko_jednorazowe") is None
+
+
+def test_jpk_wyslij_bez_flagi_idzie_na_jpk_gdy_ksef_test(tmp_path, capsys, monkeypatch):
+    """[ksef]=test, [jpk]=prod, bez `--srodowisko`: V7M idzie na bramkę z [jpk] (prod),
+    bez ostrzeżenia i bez śladu."""
+    repo = _repo(tmp_path, srodowisko_domyslne="test", jpk_srodowisko_domyslne="prod")
+    wywolania: list[str] = []
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7m_i_zapisz", _atrapa_v7k(wywolania))
+
+    kod = _uruchom(repo, "jpk", "wyslij", "--okres", "2026-11")
+
+    assert kod == 0
+    assert wywolania == ["prod"]
+    wydruk = capsys.readouterr().out
+    assert "OSTRZEŻENIE" not in wydruk
     assert uslugi_jpk.UWAGA_SRODOWISKO_TEST not in wydruk
     assert _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe") is None
     assert _wiersz_operacji(repo, "ksef_srodowisko_jednorazowe") is None

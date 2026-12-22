@@ -5306,11 +5306,18 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
     except PlikWynikuError as e:
         # Wysyłka poszła: wpis w dzienniku i wiersz wysyłki z `srodowisko`
         # są w bazie, bajty UPO czekają w `plik_oczekujacy` na `plik ponow`
-        # — komunikat błędu, nie traceback.
+        # — komunikat błędu, nie traceback. Ślad środowiska zostaje: deklaracja
+        # już poszła do bramki, więc jednorazowe `--srodowisko` jest faktem w dzienniku.
+        _zapisz_slad_srodowiska_cli(
+            cfg, args, opis="jpk wyślij — jednorazowe środowisko", conn=conn, dla_jpk=True
+        )
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
 
+    _zapisz_slad_srodowiska_cli(
+        cfg, args, opis="jpk wyślij — jednorazowe środowisko", conn=conn, dla_jpk=True
+    )
     print(
         f"Wysłano JPK_V7M za {args.okres} — numer referencyjny: "
         f"{wynik.wynik.numer_referencyjny}, status: {wynik.status}"
