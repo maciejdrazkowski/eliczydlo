@@ -1139,7 +1139,9 @@ def _formy_roku_skladkowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok_skl
     miesiace = [m for m in skladka_roczna.miesiace_roku_skladkowego(rok_skladkowy) if poczatek <= m <= koniec]
     formy: dict[str, str] = {}
     for miesiac in miesiace:
-        profil = podatki_profil.na_dzien_albo_brak(conn, date(int(miesiac[:4]), int(miesiac[5:7]), 1))
+        # Ten sam dzień co `deklaracja.forma_w_okresie`: w miesiącu startu profil bierze się od dnia startu.
+        dzien = podatki_profil.dzien_profilu_w_okresie(miesiac, cfg.data_rozpoczecia)
+        profil = podatki_profil.na_dzien_albo_brak(conn, dzien)
         if profil is None:
             return None
         formy[miesiac] = profil.forma_opodatkowania

@@ -174,6 +174,17 @@ def test_kwiecien_po_zmianie_na_ryczalt_od_stycznia_ma_wlasna_odmowe(tmp_path, m
         lambda *_a, **_k: SimpleNamespace(styczen_na_ryczalcie=True, rok_skladkowy=2026),
     )
     try:
+        # Start 14.07 w środku miesiąca: profil każdego miesiąca bierze się od dnia startu, więc styczeń 2027 jest
+        # jedynym miesiącem na ryczałcie, a lipiec-grudzień 2026 są liniowe. Dzień sprzed startu dałby brak profilu i zwrócone None.
+        assert uslugi_zus._formy_roku_skladkowego(cfg, conn, 2026) == {
+            "2026-07": "liniowy",
+            "2026-08": "liniowy",
+            "2026-09": "liniowy",
+            "2026-10": "liniowy",
+            "2026-11": "liniowy",
+            "2026-12": "liniowy",
+            "2027-01": "ryczalt",
+        }
         with pytest.raises(NieprawidloweDaneError) as blad:
             uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2027-04", date(2027, 5, 10))
     finally:
