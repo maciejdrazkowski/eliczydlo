@@ -486,16 +486,33 @@ def test_importuj_mt940_i_eksportuj_tworzy_plik_wyciagow(cfg, conn, tmp_path, ko
 
 
 def test_dopasuj_i_eksportuj_regeneruje_plik_wyciagow(cfg, conn, tmp_path, kontekst):
+    """Faktura FV/2026/1 na 5000,00 zł brutto pasuje do wpłaty „Zaplata FV/2026/1 Gmina Testowa” (1.09.2026,
+    +5000,00 zł). Automat przypina ją jako „pewne”, więc plik po dopasowaniu ma id faktury w wierszu tej
+    wpłaty, a przed dopasowaniem ten wiersz jest pusty. Kwoty: 4065,04 zł netto + 934,96 zł VAT = 5000,00 zł."""
     from eliczydlo.uslugi import bank as uslugi_bank
+    from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
     zrodlo = REPO_ROOT / "src" / "tests" / "fixtures" / "wyciag_syntetyczny_20.sta"
     uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, zrodlo, kontekst=kontekst)
+    # Automat nie dopasuje bez waluty rachunku z kartoteki (NULL to nie PLN). Rachunek domyślny z fixture to ten sam IBAN, co w wyciągu.
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN'")
+    conn.commit()
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-08-25", pozycje=(("23", "4065.04", "934.96"),)
+    )
 
     plik = tmp_path / "eksport" / "wyciagi-2026.csv"
+    tresc_przed = plik.read_bytes()
     wynik = uslugi_bank.dopasuj_i_eksportuj(cfg, conn, kontekst=kontekst)
+    tresc_po = plik.read_bytes()
 
     assert plik in wynik.eksport
     assert plik.is_file()
+    assert tresc_po != tresc_przed
+    przypiete = [w for w in csv.DictReader(tresc_po.decode("utf-8").splitlines()) if w["faktura_sprzedazy_id"]]
+    assert len(przypiete) == 1
+    assert przypiete[0]["faktura_sprzedazy_id"] == str(faktura_id)
+    assert przypiete[0]["pewnosc_dopasowania"] == "pewne"
 
 
 def test_zbadz_skladnik_i_eksportuj_zmienia_plik_eksportu(cfg, conn, tmp_path, kontekst):
