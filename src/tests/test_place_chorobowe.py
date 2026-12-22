@@ -580,6 +580,7 @@ def test_chorobowe_z_listy_nachodzi_na_zasilek_zus_odmawia(tmp_path, conn, konte
         cfg, conn, kontekst=kontekst, **_zasilek(umowa_id, przyczyna_100="brak")
     )
     lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
     with pytest.raises(NieprawidloweDaneError, match="nachodzi na zasiłek ZUS") as blad:
         _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-02", do="2026-11-04")
     assert blad.value.kod == "place.okres"
