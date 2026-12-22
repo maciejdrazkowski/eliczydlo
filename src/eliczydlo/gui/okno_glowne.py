@@ -407,11 +407,16 @@ _GRUPY: tuple[Grupa, ...] = (
 #: `rozliczenie.Problem.cel_nawigacji` od dawna („Dokumenty", „Wysyłki"),
 #: i nie ma prawa wiedzieć, że strona nazywa się `faktury_zakup`.
 #:
-#: Zupełność pilnuje asercja przy budowie okna — pozycja skrzynki
-#: wskazująca cel, którego nie ma w tym słowniku, ma wywrócić start
-#: programu, a nie dać przycisk „Przejdź do ekranu: …", który po
-#: kliknięciu nie robi nic. To ta sama zapadka, co przy krokach procesu
-#: na Pulpicie i przy menu pod awatarem.
+#: Asercja przy budowie okna pilnuje tylko tego, że klucze istnieją. Że każda
+#: etykieta, którą wpisują usługi, ma tu wpis, pilnuje
+#: `test_etykiety_celow_z_uslug_maja_klucz` (test_gui_smoke). Brakujący wpis daje
+#: przycisk „Przejdź do ekranu: …”, który po kliknięciu nic nie robi.
+#:
+#: Etykiety „Dziennik” i „Księgi” wychodzą tylko z problemów ksiąg handlowych
+#: (`rozliczenie._problemy_ksiag`), więc żyją we wpisach dla tej formy. „Księgi”
+#: to „Otwórz okres” i „Pokaż obroty”; ekran „Obroty i salda” pokazuje brak okresu
+#: i obroty. „Księgi rachunkowe” (przekształcenie, otwarcie okresu) prowadzi na
+#: „Zamknięcia”, gdzie stoi przycisk „Otwórz okres”.
 #:
 #: Dwa wpisy wymagają zdania osobno:
 #:
@@ -450,6 +455,8 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Podatki i deklaracje": "podatki",
     "VAT i JPK": "vat_jpk",
     "Rozliczenie roczne": "rozliczenie_roczne",
+    "Rozliczenie miesiąca": "zamkniecie_krok7",
+    "Księgi rachunkowe": "zamkniecia",
     "Środki trwałe": "srodki_trwale",
     "Ustawienia firmy": "centrum_ustawienia_firmy",
     "Wysyłki": "wysylki",
@@ -464,6 +471,8 @@ _CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
+    "Dziennik": "dziennik",
+    "Księgi": "obroty_salda",
 }
 
 #: Nadpisania `_CELE_SKRZYNKI` dla spółki cywilnej. Prowadzi KPiR, więc `Faktura zaliczkowa`
