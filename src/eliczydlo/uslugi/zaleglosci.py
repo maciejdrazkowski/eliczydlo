@@ -89,7 +89,7 @@ Spółka: JPK_V7M i VAT, złożenie DRA i RCA za miesiące z osobami zgłoszonym
 (wyżej). Zaliczka CIT liczy się narastająco od początku roku podatkowego, tak jak
 zaliczka PIT: na rok przypada jedna pozycja z kwotą z ostatniego miesiąca, którego
 termin minął, a miesiące i próg bierze się z kartoteki podatkowej i z rejestru reguł.
-Po odnotowanym złożeniu CIT-8 zaliczek roku już się nie sprawdza.
+Odnotowanie CIT-8 nie zdejmuje zaległych zaliczek: odsetki liczą się do dnia złożenia CIT-8, a bez złożenia do końca jego terminu (art. 53a OP).
 
 Odsetki za zwłokę (`Zaleglosc.odsetki`) liczy ten sam moduł od każdej pozycji z
 kwotą: od dnia po terminie do dziś, według stawki z dnia. Składki mają próg z 1%
@@ -669,19 +669,30 @@ def _z_przedawnieniem(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
     )
 
 
+def _odsetki_do_cit8(conn: sqlite3.Connection, koniec_okresu: date, dzisiaj: date) -> date | None:
+    """Dzień, do którego liczą się odsetki od zaliczek CIT (art. 53a OP): złożenie CIT-8, a bez niego ostatni dzień
+    jego terminu, czyli koniec trzeciego miesiąca roku następnego (art. 27 ust. 1 ustawy o CIT). Gdy termin jeszcze nie
+    minął i zeznania nie ma, odsetki liczą się do dziś, więc `None`."""
+    zlozono = data_zlozenia_warunkiem(conn, WARUNEK_CIT8, str(koniec_okresu.year))
+    if zlozono is not None:
+        return zlozono
+    termin = terminarz_model.przesun_na_dzien_roboczy(date(koniec_okresu.year + 1, 3, 31))
+    return termin if termin < dzisiaj else None
+
+
 def _zalegle_zaliczki_cit(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[list[Zaleglosc], list[Nieustalone]]:
     """Zaliczki CIT po terminie: jedna pozycja na rok podatkowy (opis w docstringu modułu).
 
     Okres i termin pozycji to pierwszy miesiąc, za który na dzień terminu brakowało więcej niż próg i za który
-    do dziś brakuje. Od tego terminu liczą się odsetki."""
+    do dziś brakuje. Odsetki liczą się od terminów transz, do dnia z `odsetki_do` (CIT-8)."""
     pozycje: list[Zaleglosc] = []
     nie_sprawdzono: list[Nieustalone] = []
     wczoraj = dzisiaj - timedelta(days=1)
     for okres in ksiegi_model.okresy(conn):
         terminy = dict(terminarz_model.wystapienia(okres.data_od, wczoraj, terminarz_model.REGULA_ZALICZKA_CIT))
-        if not terminy or zlozono_warunkiem(conn, WARUNEK_CIT8, str(okres.data_od.year)):
+        if not terminy:
             continue
         pierwszy = f"{okres.data_od:%Y-%m}"
         zalegly: tuple[str, terminarz_model.Termin] | None = None
@@ -733,7 +744,13 @@ def _zalegle_zaliczki_cit(
                 _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_CIT, miesiac),
                 brakuje=niewplacone,
             )
-            pozycje.append(replace(pozycja, transze=_zdejmij_najstarsze(tuple(transze), wplacono)))
+            pozycje.append(
+                replace(
+                    pozycja,
+                    transze=_zdejmij_najstarsze(tuple(transze), wplacono),
+                    odsetki_do=_odsetki_do_cit8(conn, okres.data_do, dzisiaj),
+                )
+            )
     return pozycje, nie_sprawdzono
 
 
