@@ -2300,8 +2300,12 @@ def _zakup_zle_dlugi(
             # którą `_korekty_zakupu_na_minus` przypisało przez XML.
             continue
         faktura_id = int(r["faktura_zakupu_id"])
-        if date.fromisoformat(r["data_zakupu"]) < poczatek_okna and not any(
-            z.data.isoformat()[:7] == okres for z in _zaplaty_zakupu_pelne(conn, faktura_id, brutto)[0]
+        if r["art17_dostawa"] == 1 or r["dokument_zakupu"] == "VAT_RR" or _jest_importem_uslug(conn, faktura_id):
+            # Te faktury nie dostają K_46 ani K_47 z tej funkcji (odwrotne obciążenie, VAT RR, import usług),
+            # więc nie ma czego sprawdzać w XML ani w ewidencji.
+            continue
+        if date.fromisoformat(r["data_zakupu"]) < poczatek_okna and not _zaplacona_w_okresie_starszej(
+            conn, faktura_id, brutto, okres
         ):
             # Starsza faktura wchodzi tylko przez zapłatę w tym okresie: art. 89b ust. 4 pozwala zwiększyć podatek
             # naliczony w okresie zapłaty bez limitu od daty faktury. Bez zapłaty w okresie nie ma czego liczyć.
@@ -2463,33 +2467,47 @@ def _koniec_okresu_jpk(conn: sqlite3.Connection, okres: str) -> date | None:
     return _koniec_miesiaca(_koniec_kwartalu(okres) if kwartalny else okres)
 
 
+def _jest_importem_uslug(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
+    """Czy faktura zakupu to import usług (wiersz `rejestr_vat_import_uslug`). Ten VAT idzie przez odwrotne obciążenie,
+    a nie przez zapłatę z terminu, więc K_46 nie dotyczy."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        is not None
+    )
+
+
+def _zaplacona_w_okresie_starszej(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, brutto: Decimal, okres: str
+) -> bool:
+    """Czy zapłata starszej faktury (sprzed okna dwóch lat) wypada w `okres`. XML czyta się raz. Brak albo
+    nieczytelny dokument (`ValueError` albo `OSError` z odczytu) to zapłaty tylko z ewidencji, bez zgadywania z XML.
+    Data zapłaty z XML albo z ewidencji w `okres` wystarcza: scalanie w `_zaplaty_zakupu_pelne` tylko usuwa dublety o tej
+    samej dacie, więc nie zmienia tego wyniku. Pełne zapłaty liczy dopiero gałąź z K_46/K_47."""
+    try:
+        z_xml = faktury_odtworz.zaplaty_zakupu_z_xml(conn, faktura_zakupu_id, brutto)
+    except (ValueError, OSError):
+        z_xml = []
+    daty = [d for d, _ in podatki_vat_kasowy.zaplaty_zakupu(conn, faktura_zakupu_id)] + [z.data for z in z_xml]
+    return any(d.isoformat()[:7] == okres for d in daty)
+
+
 def _brak_xml_pomijany(conn: sqlite3.Connection, r: sqlite3.Row, okres: str, kor: list[sqlite3.Row]) -> bool:
     """Czy faktura zakupu bez XML nie daje w `okres` pozycji `brak_xml`.
 
-    Termin płatności nie jest wcześniejszy niż faktura, więc 90 dni od terminu nie może się skończyć przed
-    wystawieniem plus 90 dni (art. 89b ust. 1). Pomijane są:
-    - odwrotne obciążenie, czyli dostawa z art. 17 (`faktura_zakupu.art17_dostawa`) i import usług (wiersz
-      `rejestr_vat_import_uslug`): dla nich pozycja z terminu płatności nie powstaje;
-    - okres, którego koniec jest przed wystawieniem plus 90 dni;
+    Odwrotne obciążenie (art. 17), VAT RR i import usług są wyłączone wcześniej, w `_zakup_zle_dlugi`. Tu pomijane są:
+    - okres, którego koniec jest przed wystawieniem plus 90 dni (termin płatności nie jest wcześniejszy niż faktura,
+      więc 90 dni od terminu nie może się skończyć przed wystawieniem plus 90 dni, art. 89b ust. 1);
     - faktura zapłacona w całości według ewidencji, z ostatnią zapłatą nie później niż w dniu wystawienia plus
       90 dni (art. 89b ust. 1a), liczona od brutto po korektach na minus (`kor`, art. 89b ust. 1). Zapłata późniejsza
       albo częściowa pozycji nie usuwa.
-    - VAT RR (`dokument_zakupu = 'VAT_RR'`): odliczenie dopiero po zapłacie (art. 116 ust. 6 ustawy o VAT), więc
-      termin i 90 dni nie rodzą pozycji.
     Faktura w walucie obcej nie jest porównywana: zapłaty (wyciąg, gotówka, ręczne) są w złotych, a brutto w walucie,
       więc pozycja zostaje.
 
     Data wystawienia jest zawsze znana (`faktura_zakupu.data_wystawienia` jest NOT NULL). Gdy metody JPK nie da się
     ustalić z profilu, koniec okresu jest nieznany i pozycja zostaje: program nie zgaduje."""
     faktura_id = int(r["faktura_zakupu_id"])
-    if r["art17_dostawa"] == 1:
-        return True
-    if r["dokument_zakupu"] == "VAT_RR":
-        return True
-    if conn.execute(
-        "SELECT 1 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (faktura_id,)
-    ).fetchone() is not None:
-        return True
     dzien_90 = date.fromisoformat(r["data_wystawienia_faktury"]) + timedelta(days=90)
     koniec = _koniec_okresu_jpk(conn, okres)
     if koniec is not None and koniec < dzien_90:

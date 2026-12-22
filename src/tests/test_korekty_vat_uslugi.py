@@ -3654,3 +3654,22 @@ def test_brak_xml_faktura_w_walucie_obcej_nie_porownuje_sie_z_zlotowkowa_zaplata
 
     wyjasnienia = korekty_vat.wyjasnienia_okresu(conn, "2026-12")
     assert any(w.rodzaj == "brak_xml" and w.faktura_id == faktura for w in wyjasnienia)
+
+
+def test_zakup_starszy_niz_okno_bez_xml_nie_blokuje_jpk(conn):
+    # Zakup krajowy 15.01.2026, netto 1000, VAT 230, brutto 1230, bez XML (`x.xml` nie istnieje). Zapłata gotową 1230 zł
+    # 10.02.2028. JPK za 2028-02: okno dwóch lat zaczyna się 01.02.2026, więc zakup jest starszy niż okno, a zapłata
+    # wypada w 2028-02. Bez XML termin jest nieznany (art. 89b ust. 1), więc K_46 i K_47 się nie liczą: `wiersze_okresu`
+    # nie ma kwoty k_46 ani k_47 i nie rzuca. Pozycja `brak_xml` zostaje, bo zapłata nie jest w terminie: 90 dni od
+    # wystawienia to 15.04.2026, a zapłata 10.02.2028 jest po nim. Bez poprawki `zaplaty_zakupu_z_xml` rzucało odmowę
+    # `korekty.platnosc_xml_nieczytelna` i blokowało każdy JPK.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-01-15")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    _zaplata_gotowka(conn, faktura, "2028-02-10", "1230.00")
+
+    _, zakup = korekty_vat.wiersze_okresu(conn, "2028-02")
+    assert all("k_46" not in w.kwoty and "k_47" not in w.kwoty for w in zakup)
+
+    wyjasnienia = korekty_vat.wyjasnienia_okresu(conn, "2028-02")
+    assert [(w.faktura_id, w.rodzaj, w.kwota) for w in wyjasnienia] == [(faktura, "brak_xml", Decimal("230.00"))]
