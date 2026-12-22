@@ -14,6 +14,7 @@ worker → proxy na serwerze.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
@@ -30,12 +31,20 @@ router = APIRouter()
 
 
 def fragment_zadania(
-    request: Request, zadanie: kolejka.Zadanie | None, *, blad: str = "", status: int = 200
+    request: Request,
+    zadanie: kolejka.Zadanie | None,
+    *,
+    blad: str = "",
+    status: int = 200,
+    odswiez: Sequence[tuple[str, str, str]] = (),
 ) -> Response:
     """Fragment HTMX stanu zadania kolejki (`_zadanie.html`): odpytuje sam
-    siebie co 2 s do stanu końcowego. Wspólny dla wszystkich ekranów — trasa
+    siebie co 2 s do stanu końcowego (`kolejka.stan`). Wspólny dla wszystkich ekranów — trasa
     ekranu zleca `kolejka.zlec` i zwraca ten fragment; stan odpytuje
-    `GET /zadania/{token}` (dowolny rodzaj zadania)."""
+    `GET /zadania/{token}` (dowolny rodzaj zadania).
+
+    `odswiez` to pola formularza (id, nazwa, nowy token), które właśnie zużyło zlecenie. Wracają jako
+    `hx-swap-oob`, żeby następne kliknięcie z tej strony zlecało nowe zadanie, a nie wracało do tego samego."""
     widok = None
     if zadanie is not None:
         widok = {
@@ -49,7 +58,7 @@ def fragment_zadania(
             "blad_zadania": (zadanie.wynik or {}).get("blad", "") if zadanie.stan == "blad" else "",
         }
     return SZABLONY.TemplateResponse(
-        request, "_zadanie.html", {"z": widok, "blad": blad}, status_code=status
+        request, "_zadanie.html", {"z": widok, "blad": blad, "odswiez": tuple(odswiez)}, status_code=status
     )
 
 

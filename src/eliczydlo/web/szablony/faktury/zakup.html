@@ -18,7 +18,7 @@
   <form method="post" action="/faktury-zakup/zagraniczna" hx-post="/faktury-zakup/zagraniczna" hx-target="#wynik-zagraniczna">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zagraniczna }}">
-    <input type="hidden" name="token_kurs_nbp" value="{{ token_kurs_nbp }}">
+    <input type="hidden" id="token-kurs-nbp" name="token_kurs_nbp" value="{{ token_kurs_nbp }}">
     <label for="z_numer">Numer faktury</label>
     <input type="text" id="z_numer" name="numer_faktury" required>
     <label for="z_dostawca">Usługodawca</label>
@@ -202,7 +202,7 @@
   <p>Pobieranie idzie przez worker (strona nie ma łączności z KSeF); wynik pojawi się poniżej.</p>
   <form method="post" action="/faktury-zakup/pobierz" hx-post="/faktury-zakup/pobierz" hx-target="#zadanie-pull">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_pull }}">
+    <input type="hidden" id="token-pull" name="token_operacji" value="{{ token_pull }}">
     <label for="od_daty">Data początkowa (opcjonalnie)</label>
     <input type="date" id="od_daty" name="od_daty">
     <details class="dlaczego"><summary>Co to znaczy, gdy zostawię puste?</summary><p>Bez daty pobieranie zaczyna się od punktu ciągłości zapamiętanego po poprzednim pobraniu (albo od początku działalności, jeśli to pierwsze pobranie).</p></details>

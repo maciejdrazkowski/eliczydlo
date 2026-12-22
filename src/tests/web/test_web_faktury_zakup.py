@@ -161,6 +161,19 @@ def test_pobranie_bez_tokenu_to_400(klient, csrf_sesji, ustawienia):
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
+def test_po_zleceniu_pull_formularz_dostaje_nowy_token(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """C233#6: przyjęte zlecenie odsyła formularzowi nowy token. Kolejne pobranie bez daty z tej strony to
+    nowe zadanie, a nie ponowne oddanie pierwszego, także gdy już się zakończyło albo nie udało."""
+    pierwszy = klient.post("/faktury-zakup/pobierz", data={**_podstawa(csrf_sesji), "od_daty": ""})
+    assert pierwszy.status_code == 200, pierwszy.text
+    nowy = re.search(r'id="token-pull" name="token_operacji" value="([^"]+)"', pierwszy.text)
+    assert nowy is not None and nowy.group(1) != TOKEN
+
+    drugi = klient.post("/faktury-zakup/pobierz", data={"csrf": csrf_sesji, "token_operacji": nowy.group(1), "od_daty": ""})
+    assert drugi.status_code == 200, drugi.text
+    assert [r for (r,) in wiersze(ustawienia, "SELECT rodzaj FROM kolejka_zadan ORDER BY id")] == ["ksef_pull", "ksef_pull"]
+
+
 def test_cala_droga_pull_strona_kolejka_worker_i_zdania_wyniku(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
 ):
@@ -1252,6 +1265,20 @@ def test_pobranie_kursu_zleca_zadanie_do_kolejki_i_jest_jednorazowe(
     assert [(r, s) for r, s, _ in zadania] == [("kurs_nbp_pobierz", "oczekuje")]
     parametry = json.loads(zadania[0][2])
     assert parametry == {"waluta": "EUR", "na_dzien": "2026-12-01"}
+
+
+def test_po_zleceniu_kursu_formularz_dostaje_nowy_token(klient, csrf_sesji, ustawienia):
+    """C233#6: po przyjęciu zlecenia kursu formularz dostaje nowy token. Ponowienie tego samego kursu (np. po
+    awarii NBP) to nowe zadanie, a nie ponowne oddanie nieudanego."""
+    dane = _dane_kursu(csrf_sesji)
+    pierwszy = klient.post("/faktury-zakup/kurs-nbp", data=dane)
+    assert pierwszy.status_code == 200, pierwszy.text
+    nowy = re.search(r'id="token-kurs-nbp" name="token_kurs_nbp" value="([^"]+)"', pierwszy.text)
+    assert nowy is not None and nowy.group(1) != dane["token_kurs_nbp"]
+
+    drugi = klient.post("/faktury-zakup/kurs-nbp", data={**dane, "token_kurs_nbp": nowy.group(1)})
+    assert drugi.status_code == 200, drugi.text
+    assert [r for (r,) in wiersze(ustawienia, "SELECT rodzaj FROM kolejka_zadan ORDER BY id")] == ["kurs_nbp_pobierz", "kurs_nbp_pobierz"]
 
 
 def test_pobranie_kursu_bez_waluty_albo_daty_to_400_i_pusto_w_kolejce(

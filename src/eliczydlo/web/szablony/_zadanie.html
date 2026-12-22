@@ -8,3 +8,5 @@
 {% else %}
 <div class="zadanie"><p class="blad">{{ blad }}</p></div>
 {% endif %}
+{% for id_pola, nazwa, wartosc in odswiez %}<input type="hidden" id="{{ id_pola }}" name="{{ nazwa }}" value="{{ wartosc }}" hx-swap-oob="true">
+{% endfor %}

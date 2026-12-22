@@ -283,7 +283,7 @@ def pobierz_z_ksef(
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
-    return fragment_zadania(request, zadanie)
+    return fragment_zadania(request, zadanie, odswiez=_odswiez_token("token-pull", "token_operacji"))
 
 
 @router.post("/faktury-zakup/kurs-nbp")
@@ -346,7 +346,13 @@ def pobierz_kurs_nbp(
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
-    return fragment_zadania(request, zadanie)
+    return fragment_zadania(request, zadanie, odswiez=_odswiez_token("token-kurs-nbp", "token_kurs_nbp"))
+
+
+def _odswiez_token(id_pola: str, nazwa: str) -> tuple[tuple[str, str, str], ...]:
+    """Nowy token dla formularza, który właśnie zużył zlecenie. Bez tego kolejne kliknięcie z tej
+    samej strony wysyła stary token i `kolejka.zlec` oddaje to samo, już zakończone zadanie."""
+    return ((id_pola, nazwa, operacje.nowy_token()),)
 
 
 def _token_zlecenia_kursu(token: str, parametry: dict[str, str]) -> str:
