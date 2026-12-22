@@ -754,7 +754,7 @@ def _zal_jpk(data_wystawienia: date) -> DaneFaktury:
         data_sprzedazy=_ZALICZKA_JPK.data_otrzymania,
         miejsce_wystawienia="Testowo",
         sprzedawca=_podmiot_jpk("1234563218", "Sprzedawca Testowy"),
-        nabywca=_podmiot_jpk("5260250274", "Nabywca Testowy"),
+        nabywca=_podmiot_jpk("1111111111", "Nabywca Testowy"),
         tryb_vat="vat",
         pozycje=_ZAMOWIENIE_JPK,
         zaliczka=_ZALICZKA_JPK,
@@ -769,7 +769,7 @@ def _roz_jpk() -> DaneFaktury:
         data_sprzedazy=date(2026, 4, 30),
         miejsce_wystawienia="Testowo",
         sprzedawca=_podmiot_jpk("1234563218", "Sprzedawca Testowy"),
-        nabywca=_podmiot_jpk("5260250274", "Nabywca Testowy"),
+        nabywca=_podmiot_jpk("1111111111", "Nabywca Testowy"),
         tryb_vat="vat",
         pozycje=_ZAMOWIENIE_JPK,
         rozliczone_zaliczki=(

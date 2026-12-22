@@ -565,13 +565,19 @@ def test_skrzynka_kwartalna_bez_odpowiedzi_daje_odmowe_zamiast_terminu(conn, mon
     # ani kwoty kwartalnej: zwraca powód odmowy.
     _kurs_2026(conn)
     monkeypatch.setattr(podatki_deklaracja, "_przychod_roku_do_progu", lambda _conn, _rok: Decimal("10000000"))
-    _profil(conn, zaliczki_sposob="kwartalne")
+    pid = _profil(conn, zaliczki_sposob="kwartalne")
     cfg = SimpleNamespace(data_rozpoczecia=date(2026, 1, 1), data_zakonczenia=None)
     terminy, brak, odmowa = uslugi_skrzynka._wplaty_pit_i_ryczaltu(cfg, conn, date(2026, 9, 1))
     assert terminy == []
     assert brak is None
     assert odmowa is not None
-    assert odmowa.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
+    assert odmowa.blad.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
+    assert odmowa.profil.id == pid
+    # Naprawa wskazuje popraw z numerem tego profilu i odpowiedzią, a nie `profil zapisz`, które nie nakłada się na profil.
+    pozycja = uslugi_skrzynka._brak_sposobu_zaliczek(odmowa)
+    assert pozycja.naprawa == (
+        f"python -m eliczydlo podatki profil popraw --id {pid} --wczesniejsza-dzialalnosc <tak|nie>"
+    )
 
 
 def test_skrzynka_w_marcu_bez_kursu_na_rok_nastepny_nie_pokazuje_odmowy(conn, monkeypatch):
@@ -672,7 +678,7 @@ def test_odmowa_w_roku_startu_wskazuje_popraw_z_id_i_kompletem_pol(conn):
     assert "zaplanuj-zmiane" not in komunikat
 
 
-def test_brak_odpowiedzi_podaje_popraw_z_id_i_kompletem_pol(conn):
+def test_brak_odpowiedzi_bez_profilu_podaje_popraw_z_symbolem_n(conn):
     _kurs_2026(conn)
     with pytest.raises(PodatkiError) as blad:
         podatki_zaliczki.kwartalne_dopuszczone(
@@ -680,8 +686,33 @@ def test_brak_odpowiedzi_podaje_popraw_z_id_i_kompletem_pol(conn):
         )
     assert blad.value.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
     komunikat = str(blad.value)
-    assert "`podatki profil popraw --id N --wczesniejsza-dzialalnosc tak|nie`" in komunikat
-    assert "--forma-opodatkowania, --status-vat, --czestotliwosc-jpk, --kod-urzedu-skarbowego, --nazwa-urzedu, --adres-urzedu" in komunikat
+    assert "`podatki profil popraw --id N --wczesniejsza-dzialalnosc tak|nie` (N podaje `podatki profil pokaz`)" in komunikat
+    # Sama odpowiedź wystarcza: korekta bierze resztę z profilu, więc komunikat nie wymaga kompletu pól.
+    assert "--forma-opodatkowania" not in komunikat
+
+
+def test_brak_odpowiedzi_podaje_numer_i_daty_profilu_w_ktorym_jej_brakuje(conn):
+    """Odpowiedź o wcześniejszą działalność jest per profil, więc odmowa nazywa profil, któremu brakuje odpowiedzi,
+    a polecenie ma jego numer. Liczby: profil kwartalny od 2026-01-01 bez końca, odpowiedź NULL, odmowa za rok 2026."""
+    _kurs_2026(conn)
+    pid = podatki_profil.zapisz(
+        conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None, forma_opodatkowania="liniowy",
+        status_vat="czynny", czestotliwosc_jpk="kwartalna", kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Testowy", adres_urzedu="ul. Testowa 1", metoda_kasowa=False,
+    )
+    profil = podatki_profil.na_dzien_albo_brak(conn, date(2026, 3, 15))
+
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.kwartalne_dopuszczone(
+            conn, rok=2026, rok_startu=2026, przychod_roku_poprzedniego=Decimal("10000000"),
+            wczesniejsza_dzialalnosc=None, profil=profil,
+        )
+
+    komunikat = str(blad.value)
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
+    assert f"Brakuje jej: profil nr {pid} od 2026-01-01 bez końca" in komunikat
+    assert f"`podatki profil popraw --id {pid} --wczesniejsza-dzialalnosc tak|nie`" in komunikat
+    assert "N podaje" not in komunikat
 
 
 # --- jedno brzmienie pytania o wcześniejszą działalność w komunikacie braku odpowiedzi ---

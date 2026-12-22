@@ -743,7 +743,8 @@ def test_zalacznik_bez_daty_dokumentu_pokazuje_uzupelnij_i_nie_rejestruje(
 
         assert [w.metoda for w in zapadka_okien_bledu.statyczne] == ["warning"]
         assert zapadka_okien_bledu.statyczne[0].tekst.startswith("Uzupełnij: data dokumentu")
-        assert ekran._zajety is False
+        # Ekran w trakcie zlecenia wyłącza ten przycisk, więc włączony znaczy, że nic nie zostało zlecone.
+        assert ekran._przycisk_zalacznik.isEnabled()
         assert _liczba_dokumentow(sciezka_bazy) == 0
     finally:
         watek.zatrzymaj()

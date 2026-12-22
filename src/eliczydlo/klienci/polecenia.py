@@ -1775,6 +1775,9 @@ def wystaw_fakture_z_planu(
     offline_przypadek: OfflinePrzypadek | None = None,
     data_wystawienia_nadpisana: date | None = None,
     data_sprzedazy_nadpisana: date | None = None,
+    okres_od: date | None = None,
+    okres_do: date | None = None,
+    potwierdzenie_wywozu: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """Zatwierdzenie planu (`plan_faktury`, stan `czeka`) — JEDYNA droga
@@ -1795,7 +1798,10 @@ def wystaw_fakture_z_planu(
        na księgach handlowych pyta `uslugi.zamkniecie_okresu
        .czy_miesiac_zamkniety`, kod `kartoteka.plan_okres_zamkniety`,
        na torze KPiR dochodzi brak remanentu roku przychodu);
-    4. cały formularz i GTU (`_przygotuj_dane_z_formularza`), art. 9a
+    4. okres rozliczeniowy usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 (`okres_od`, `okres_do` przy zatwierdzeniu,
+       albo okres z planu cyklicznego): bez niego odmowa przed numerem, z miejscem, gdzie go podać; tak samo
+       potwierdzenie wywozu poza UE (`potwierdzenie_wywozu`) przy 0 EX do nabywcy z UE, bo plan go nie niesie;
+    5. cały formularz i GTU (`_przygotuj_dane_z_formularza`), art. 9a
        i rachunek własny — w `wystaw_fakture`.
 
     Przed numerem biegnie też wspólne sprawdzenie przedstartowe
@@ -1877,6 +1883,26 @@ def wystaw_fakture_z_planu(
             "także --jst-nip i --jst-nazwa albo --gv-nip i --gv-nazwa). W oknie: Plany faktur, „Odrzuć plan”, "
             "potem „Przygotuj plan podobnej” z odpowiedziami JST i GV. Na stronie: Plany faktur, odrzucenie planu, "
             "potem formularz „Przygotuj plan” z odpowiedziami JST i GV. Plan nie zostaje zablokowany.",
+        )
+    if okres_od is not None:
+        pola["okres_od"] = okres_od.isoformat()
+    if okres_do is not None:
+        pola["okres_do"] = okres_do.isoformat()
+    # Potwierdzenie wywozu podaje człowiek przy zatwierdzeniu, nie z planu: plan nowej dostawy go nie niesie, a 0 EX bez
+    # niego dla nabywcy z UE odmawia przed numerem.
+    pola["potwierdzenie_wywozu"] = potwierdzenie_wywozu
+    okresowa = _wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)) or _wartosc_logiczna(
+        "usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)
+    )
+    if okresowa and not (pola.get("okres_od") and pola.get("okres_do")):
+        raise BladFormularzaFakturyError(
+            "okres rozliczeniowy",
+            f"usługa z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 wymaga okresu rozliczeniowego, a plan nr {plan_id} go nie ma. "
+            "Program nie zgaduje okresu z daty sprzedaży. Podaj go przy zatwierdzeniu: "
+            f"`faktury wystaw-z-planu --plan {plan_id} --okres-od RRRR-MM-DD --okres-do RRRR-MM-DD` "
+            "(koniec okresu równy dacie sprzedaży, także po `--data-sprzedazy`); w oknie: Plany faktur, pola "
+            "„Okres od” i „Okres do” przy wystawieniu; na stronie: plan nr "
+            f"{plan_id}, pola „Okres od” i „Okres do” przy „Wystaw i wyślij”. Plan nie zostaje zablokowany.",
         )
     termin = uslugi_kartoteka.termin_z_planu(plan, data_planu)
     try:
@@ -4167,12 +4193,12 @@ def zaplanuj_zmiane_profilu_podatkowego(
     *,
     kontekst: Kontekst,
     obowiazuje_od_tekst: str,
-    forma_opodatkowania: str,
-    status_vat: str,
-    czestotliwosc_jpk: str,
-    kod_urzedu_skarbowego: str,
-    nazwa_urzedu: str,
-    adres_urzedu: str,
+    forma_opodatkowania: str | None,
+    status_vat: str | None,
+    czestotliwosc_jpk: str | None,
+    kod_urzedu_skarbowego: str | None,
+    nazwa_urzedu: str | None,
+    adres_urzedu: str | None,
     nip_urzedu: str | None = None,
     wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,
@@ -4407,12 +4433,12 @@ def popraw_profil_podatkowy(
     *,
     kontekst: Kontekst,
     profil_id: int,
-    forma_opodatkowania: str,
-    status_vat: str,
-    czestotliwosc_jpk: str,
-    kod_urzedu_skarbowego: str,
-    nazwa_urzedu: str,
-    adres_urzedu: str,
+    forma_opodatkowania: str | None,
+    status_vat: str | None,
+    czestotliwosc_jpk: str | None,
+    kod_urzedu_skarbowego: str | None,
+    nazwa_urzedu: str | None,
+    adres_urzedu: str | None,
     nip_urzedu: str | None = None,
     wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,
@@ -5429,6 +5455,30 @@ def uzupelnij_zrodlo_proporcji_vat(
         faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
         podstawa=podstawa,
         kontekst=kontekst,
+    )
+
+
+def zdania_zakupow_bez_mk_vat(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[str, ...]:
+    """Zakupy od dostawców na metodzie kasowej bez DokumentZakupu MK, jako zdania. Odczyt, ta sama usługa co CLI
+    `korekty-vat mk uzupelnij` bez `--faktura-zakup`, okno i strona. Czyta XML zakupów, więc idzie przez serwer."""
+    return uslugi_vat_kasowy.zdania_zakupow_bez_mk(conn)
+
+
+def uzupelnij_mk_zakupu_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int | str,
+    kontekst: Kontekst,
+) -> str:
+    """Dopisuje DokumentZakupu MK i metodę kasową zakupowi od dostawcy na metodzie kasowej (P_16 = 1 w XML), którego
+    wiersz tego nie niesie. Ta sama usługa co CLI `korekty-vat mk uzupelnij`, okno i strona. Napis z formularza to
+    numer z faktury albo numer w programie; liczba (CLI, strona) to numer w programie. Zwraca zdanie o zapisie."""
+    return uslugi_vat_kasowy.uzupelnij_mk_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
     )
 
 
@@ -6779,7 +6829,7 @@ def odwiaz_dokument_z_encja(
 ) -> None:
     """Zdejmuje błędne powiązanie dokumentu (`dokumenty odwiaz`, przycisk w oknie, POST na stronie). Odmowa, gdy
     zapis w księgach jest oparty na tym dokumencie, zanim cokolwiek zmieni."""
-    uslugi_dokumenty.odwiaz(conn, dokument_id, kontekst=kontekst)
+    uslugi_dokumenty.odwiaz(cfg, conn, dokument_id, kontekst=kontekst)
 
 
 # --- Bank ---
@@ -7407,10 +7457,10 @@ def skoryguj_umowe_placowa(
     naleznosc_nieokreslona: bool = False,
     zwolnienie_fp: str | None = None,
     zwolnienie_fp_data: str | None = None,
-) -> None:
-    """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa,
-    gdy zmiana dotyka okresu rozliczonego w DRA."""
-    uslugi_place.skoryguj_umowe_placowa(
+) -> uslugi_place.WynikKorektyUmowy:
+    """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa, gdy zmiana dotyka
+    okresu rozliczonego w DRA; zmiana zwolnienia z FP i FGŚP takiej odmowy nie ma, a miesiące z DRA wraca w `uwagi`."""
+    return uslugi_place.skoryguj_umowe_placowa(
         cfg,
         conn,
         kontekst=kontekst,
@@ -7929,6 +7979,20 @@ def ustaw_autorskie_pozycji_listy_plac(
     """Wpisuje brutto z praw autorskich pozycji: ta sama funkcja co CLI `place lista pozycja-autorskie`, okno i strona."""
     uslugi_place.ustaw_autorskie_pozycji_listy_plac(
         cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id, kwota_tekst=kwota_tekst
+    )
+
+
+def ustaw_podstawe_chorobowej_pozycji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+    podstawa_tekst: str,
+) -> None:
+    """Podstawa chorobowa pozycji sprzed migracji 0476: ta sama funkcja co CLI `place lista podstawa-chorobowa`, okno i strona."""
+    uslugi_place.ustaw_podstawe_chorobowej_pozycji(
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id, podstawa_tekst=podstawa_tekst
     )
 
 

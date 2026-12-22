@@ -959,7 +959,7 @@ def test_popraw_ze_strony_zapisuje_wczesniejsza_dzialalnosc_i_pokazuje_ja(klient
     assert "wcześniejsza działalność: nie podano" not in strona
 
 
-def test_strona_pyta_o_wczesniejsza_dzialalnosc_w_jednym_brzmieniu(klient, konto):
+def test_strona_pyta_o_wczesniejsza_dzialalnosc_w_jednym_brzmieniu(klient, konto, csrf_sesji):
     strona = klient.get("/profile-podatkowe").text
     assert (
         "Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził inną, "
@@ -1174,6 +1174,67 @@ def test_formularz_dodania_profilu_ma_wplaty_ryczaltu_miesieczne_zaznaczone(klie
     strona = klient.get("/profile-podatkowe").text
     zaznaczone = re.findall(r'name="wplaty_ryczaltu" value="(\w+)"[^>]* checked', strona)
     assert zaznaczone == ["miesieczna"]
+
+
+def _formularz_bez_zmian(csrf, token, **odpowiedz):
+    """Dane, jakie przeglądarka wysyła z formularza korekty albo zmiany, gdy podatnik wpisuje tylko jedno pole: reszta
+    to pusta opcja „bez zmian” albo pusty tekst (niezaznaczonego przełącznika przeglądarka nie wysyła wcale)."""
+    pola = {
+        "csrf": csrf, "token_operacji": token, "forma_opodatkowania": "", "status_vat": "", "czestotliwosc_jpk": "",
+        "kod_urzedu_skarbowego": "", "nazwa_urzedu": "", "adres_urzedu": "", "nip_urzedu": "",
+        "wylaczenia_art113": "", "wplaty_ryczaltu": "", "zaliczki_sposob": "", "posrednik": "",
+        "metoda_kasowa": "", "podstawa_przejscia": "",
+    }
+    return {**pola, **odpowiedz}
+
+
+def test_korekta_samej_odpowiedzi_nie_zmienia_formy_ani_statusu(klient, konto, csrf_sesji, ustawienia):
+    """Uwaga 1 na stronie: profil na skali i zwolniony. Podatnik wpisuje tylko odpowiedź o wcześniejszej działalności,
+    reszta formularza zostaje na „bez zmian”. Forma i status zostają, bo usługa bierze je z profilu.
+    Liczby: przed korektą jeden wiersz (skala, zwolniony, wcześniejsza NULL), po korekcie ten sam wiersz z wcześniejsza 1.
+
+    MUTACJA-DOWOD: przywrócenie wymaganych przełączników albo `forma_opodatkowania` bez `or None` w trasie daje
+    odmowę albo zmianę na liniowy i czynny: test czerwieni się."""
+    _post(
+        klient, csrf_sesji, "/profile-podatkowe/dodaj",
+        forma_opodatkowania="skala", status_vat="zwolniony", wylaczenia_art113="brak",
+    )
+    (pid,) = wiersze(ustawienia, "SELECT id FROM profil_podatkowy")[0]
+    zapytanie = "SELECT forma_opodatkowania, status_vat, wczesniejsza_dzialalnosc FROM profil_podatkowy"
+    assert wiersze(ustawienia, zapytanie) == [("skala", "zwolniony", None)]
+
+    odp = klient.post(
+        "/profile-podatkowe/popraw",
+        data=_formularz_bez_zmian(
+            csrf_sesji, operacje.nowy_token(), profil_id=str(pid), wczesniejsza_dzialalnosc="tak",
+        ),
+    )
+
+    assert odp.status_code == 200 and "Poprawiono profil nr" in odp.text
+    assert wiersze(ustawienia, zapytanie) == [("skala", "zwolniony", 1)]
+
+
+def test_zmiana_samego_sposobu_zaliczek_nie_zmienia_formy_ani_statusu(klient, konto, csrf_sesji, ustawienia):
+    """Uwaga 1 przy zaplanowaniu: zmiana od 1.01.2027 tylko sposobu zaliczek. Forma i status przechodzą z zastępowanego
+    profilu. Liczby: stary wiersz do 31.12.2026 na skali i zwolniony, nowy od 1.01.2027 z tym samym i zaliczkami kwartalnymi."""
+    _post(
+        klient, csrf_sesji, "/profile-podatkowe/dodaj",
+        forma_opodatkowania="skala", status_vat="zwolniony", wylaczenia_art113="brak",
+    )
+
+    odp = klient.post(
+        "/profile-podatkowe/zaplanuj",
+        data=_formularz_bez_zmian(
+            csrf_sesji, operacje.nowy_token(), obowiazuje_od="2027-01-01", zaliczki_sposob="kwartalne",
+        ),
+    )
+
+    assert odp.status_code == 200 and "Zaplanowano zmianę profilu" in odp.text
+    assert wiersze(ustawienia, "SELECT obowiazuje_od, obowiazuje_do, forma_opodatkowania, status_vat, zaliczki_sposob "
+                   "FROM profil_podatkowy ORDER BY obowiazuje_od") == [
+        ("2026-01-01", "2026-12-31", "skala", "zwolniony", None),
+        ("2027-01-01", None, "skala", "zwolniony", "kwartalne"),
+    ]
 
 
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])

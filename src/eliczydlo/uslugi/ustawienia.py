@@ -110,7 +110,14 @@ def dane_firmy(cfg: Konfiguracja) -> DaneFirmy:
     dzialalnosc = cfg.dane_surowe.get("dzialalnosc", {})
     jpk = cfg.dane_surowe.get("jpk", {})
 
+    # `Konfiguracja.data_rozpoczecia` przyjmuje też napis RRRR-MM-DD (np. w cudzysłowie w TOML); ekran ma przyjąć tę samą
+    # wartość, a nie pokazywać pustego pola. Niepoprawna wartość nadal daje pusty tekst, bo to odczyt, nie odmowa.
     data_rozpoczecia = dzialalnosc.get("data_rozpoczecia")
+    if isinstance(data_rozpoczecia, str):
+        try:
+            data_rozpoczecia = date.fromisoformat(data_rozpoczecia.strip())
+        except ValueError:
+            data_rozpoczecia = None
     data_rozpoczecia_tekst = (
         data_rozpoczecia.isoformat() if isinstance(data_rozpoczecia, date) else ""
     )

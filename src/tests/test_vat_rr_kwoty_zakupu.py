@@ -34,6 +34,7 @@ from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import vat_rr
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_vat_rr_uslugi import _kontekst, _rolnik, _wystaw, _zaplac, cfg, conn  # noqa: F401 (fixtury RR)
 
@@ -48,7 +49,7 @@ def _zakup(conn: sqlite3.Connection, *, numer: str, wplyw: str, netto: str, vat:
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
-        ) VALUES (?, ?, '1112223344', 'Dostawca Sp. z o.o.', ?, ?, ?, ?, ?, ?, ?, ?, 'PLN', 'x.xml', 'ok')
+        ) VALUES (?, ?, '1112223344', 'Dostawca Sp. z o.o.', ?, ?, ?, ?, ?, ?, ?, ?, 'PLN', '', 'ok')
         """,
         (
             f"9999999999-{wplyw.replace('-', '')}-{numer.replace('/', '')}-K1",
@@ -56,8 +57,13 @@ def _zakup(conn: sqlite3.Connection, *, numer: str, wplyw: str, netto: str, vat:
             str(Decimal(netto) + Decimal(vat)),
         ),
     )
-    conn.commit()
     faktura_id = int(cur.lastrowid or 0)
+    # Zakup z KSeF ma plik XML: bez niego zasilanie odmawia odliczenia. P_16 = 2, więc zakup nie jest kasowy.
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (plik_xml_zakupu(conn, f"zakup-{numer.replace('/', '_')}"), faktura_id),
+    )
+    conn.commit()
     rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
     return faktura_id
 

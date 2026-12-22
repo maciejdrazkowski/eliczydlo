@@ -356,14 +356,15 @@ def test_pozycja_z_cli_dochodzi_do_progu_bez_flagi_odmawia_z_flaga_wystawia(cfg_
     """Pozycja z `--pozycja` w składni OSS (te same pola co w oknie) niesie oznaczenie WSTO i przechodzi do kontroli
     progu, zamiast odmawiać `oss.pozycja_bez_oznaczenia`. Ręcznie: krajowo 31.03 za 40 000 zł, dostawa WSTO z 1.03
     za 5 000 zł do konsumenta z DE: 40 000 + 5 000 = 45 000 zł > 42 000 zł, więc bez potwierdzenia odmowa z fakturą
-    z 31.03; z potwierdzeniem dostawa się zapisuje. Bez obsługi oznaczenia w parserze ta pozycja nie miałaby OSS i test padłby."""
+    z 31.03; z potwierdzeniem dostawa przechodzi. Do 1.03 suma to 5 000 zł, pod progiem, więc sama dostawa jest krajowa:
+    stawka 23 %, bez stawki państwa i źródła (puste człony). Bez obsługi oznaczenia w parserze ta pozycja nie miałaby OSS i test padłby."""
     from eliczydlo.__main__ import _parsuj_pozycje
 
     cfg, conn = cfg_i_baza
     _sprzedaz(conn, 1, data="2027-03-31", netto="40000.00", stawka_vat="23", oss_rodzaj="wsto",
               stawka_panstwa=None, zrodlo=None)
-    pozycje = _parsuj_pozycje(["Ebook:1:szt:5000.00:np I:nie::wsto:19:test: DE 19 %"])
-    assert pozycje[0].oss == OssPozycja("wsto", Decimal("19"), "test: DE 19 %")
+    pozycje = _parsuj_pozycje(["Ebook:1:szt:5000.00:23:nie::wsto::"])
+    assert pozycje[0].oss == OssPozycja("wsto")
     dostawa = _dane(pozycje=pozycje, nabywca_kod="DE", data=date(2027, 3, 1))
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, dostawa)
@@ -979,13 +980,13 @@ def test_dekret_faktury_oss_ksieguje_podatek_panstwa_na_osobnym_koncie():
         dekretacja.KwotyDokumentu(
             netto=dane.netto, vat=dane.vat, brutto=dane.brutto, vat_panstwa=dane.vat_panstwa
         ),
-        nip="5260250274",
+        nip="1111111111",
     )
     # Ręcznie: brutto 172,50 na należność kontrahenta (200 z NIP-em), netto 150,00 na 700, podatek państwa
     # 22,50 na 220 (rozrachunki publicznoprawne), nie na 225 (ZUS). Zerowy VAT krajowy wypada. Bez konta podatek
     # państwa mógłby pójść na 221 i test by przeszedł.
     assert [(p.konto_numer, p.strona, p.kwota) for p in pozycje] == [
-        ("200.5260250274", "Wn", Decimal("172.50")),
+        ("200.1111111111", "Wn", Decimal("172.50")),
         ("700", "Ma", Decimal("150.00")),
         ("220", "Ma", Decimal("22.50")),
     ]
@@ -1250,9 +1251,11 @@ def test_korekta_faktury_w_oss_odmawia_przed_ksef(cfg_i_baza):
     cfg, conn = cfg_i_baza
     uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
     pozycja = _pozycja("23", oss=OssPozycja("wsto", Decimal("19"), "DE: 19 %"))
-    dane = _dane(pozycje=(pozycja, replace(pozycja, stan_przed=True)), nabywca_kod="DE", data=date(2027, 3, 15))
+    dane = _dane(pozycje=(pozycja,), nabywca_kod="DE", data=date(2027, 3, 15))
+    # Wiersz „stan przed korektą” wolno mieć tylko w fakturze korygującej, więc pozycja i korekta idą razem.
     dane = replace(
         dane,
+        pozycje=(pozycja, replace(pozycja, stan_przed=True)),
         korekta=DaneKorekty(
             przyczyna="Obniżenie ceny", typ=1, data_wystawienia_korygowanej=date(2027, 2, 10),
             numer_korygowanej="FV/2027/1", nr_ksef_korygowanej="KSEF-2027-1",
@@ -1527,7 +1530,7 @@ def test_zakonczenie_usuwa_sie_i_zostaje_w_dzienniku(cfg_i_baza):
     uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
     uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 3, 1))
     uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), usun_zakonczenie=True)
-    assert conn.execute("SELECT data_rejestracji, data_zakonczenia FROM oss_rejestracja").fetchall() == [
+    assert [tuple(w) for w in conn.execute("SELECT data_rejestracji, data_zakonczenia FROM oss_rejestracja").fetchall()] == [
         ("2026-12-01", None)
     ]
     przed, po = conn.execute(
@@ -1571,7 +1574,7 @@ def test_viu_do_za_kwartal_po_zakonczeniu_odmawia_a_kwartal_z_czescia_przechodzi
     uslugi_oss.zloz_deklaracje(
         conn, kontekst=_kontekst(), rok=2026, kwartal=4, zlozono=date(2027, 1, 20), dzisiaj=date(2027, 1, 25)
     )
-    assert conn.execute("SELECT okres FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchall() == [("2026-12",)]
+    assert [tuple(w) for w in conn.execute("SELECT okres FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchall()] == [("2026-12",)]
 
 
 # --- przeliczenie po zmianie dat: faktura mieszana, stare wiersze, GTU, potwierdzenie ------------------------

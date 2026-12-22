@@ -100,7 +100,7 @@ def test_strona_wypelnia_stan_osobno_i_sposob_zaliczek(klient, csrf_sesji, baza_
     """Strona wypełnia stan cywilny, kwoty małżonka osobno i sposób zaliczek zapisane za rok, tak jak okno.
     Zaznaczone usunięcie przy polach równych zapisanym przechodzi i kasuje dochód osobno."""
     malzonek = {
-        "malzonek_nip": "5260250274",
+        "malzonek_nip": "1111111111",
         "malzonek_imie": "Anna",
         "malzonek_nazwisko": "Testowa",
         "malzonek_data_urodzenia": "1982-03-04",
@@ -134,7 +134,7 @@ def test_strona_wypelnia_stan_osobno_i_sposob_zaliczek(klient, csrf_sesji, baza_
 def test_sposob_zaliczek_malzonka_z_formularza_idzie_do_wiersza(klient, csrf_sesji, baza_ksiegowa):
     # Małżonek z pełnym zestawem pól i wybranym sposobem: P_53 idzie z wartości "kwartalne".
     malzonek = {
-        "malzonek_nip": "5260250274",
+        "malzonek_nip": "1111111111",
         "malzonek_imie": "Anna",
         "malzonek_nazwisko": "Testowa",
         "malzonek_data_urodzenia": "1982-03-04",
@@ -198,7 +198,7 @@ def test_odmowa_malzonka_zwalnia_token_i_poprawiony_zapis_sie_wykonuje(klient, c
     assert baza_ksiegowa.execute("SELECT count(*) FROM zeznanie_pit36_dane WHERE rok = 2026").fetchone() == (0,)
 
     pelny = {
-        "malzonek_nip": "5260250274",
+        "malzonek_nip": "1111111111",
         "malzonek_imie": "Anna",
         "malzonek_nazwisko": "Testowa",
         "malzonek_data_urodzenia": "1982-03-04",

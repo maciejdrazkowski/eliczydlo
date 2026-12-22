@@ -419,6 +419,7 @@ def _pozycja_dosylki(**zmiany) -> SimpleNamespace:
             powod_odrzucenia=None,
             powod_pominiecia=None,
             ostrzezenia_bezpieczenstwa=(),
+            storno_nieudane=None,
         ),
         blad_domkniecia=None,
         blad_eksportu=None,

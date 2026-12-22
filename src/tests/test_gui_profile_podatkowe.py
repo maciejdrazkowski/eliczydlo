@@ -1129,6 +1129,29 @@ def test_dialog_bez_daty_obowiazuje_od_odmawia_i_zostaje_otwarty(qtbot, monkeypa
     assert len(ostrzezenia) == 1
 
 
+def test_dialog_zmiany_bez_zmian_nie_wymaga_formy_statusu_ani_urzedu(qtbot, monkeypatch):
+    """Zaplanowanie zmiany bez wyboru formy, statusu, JPK i urzędu: pierwsza pozycja to „bez zmian” z pustą wartością,
+    a usługa bierze wartości z zastępowanego profilu. Okno nie ma ostrzeżenia ani odmowy, a pola zwracają pusty napis.
+
+    MUTACJA-DOWÓD: bez `_ustaw_wybor_startowy(bez_zmian=True)` nie ma pozycji „bez zmian” i okno wypisuje brakujące pola."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ, zmiana=True)
+    qtbot.addWidget(dialog)
+    dialog._obowiazuje_od.setText("2027-01-01")
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda parent, tytul, tekst, *a, **kw: ostrzezenia.append(tekst),
+    )
+
+    assert dialog.forma_opodatkowania() == ""
+    assert dialog.kod_urzedu_skarbowego() == ""
+    dialog._sprobuj_zaakceptowac()
+
+    assert ostrzezenia == []
+    assert dialog.result() == QDialog.DialogCode.Accepted
+
+
 def test_zawieszenie_z_ekranu_przekazuje_urlopy_pracownikow(qtbot, watek_gotowy, monkeypatch):
     """Drugi formularz zawieszenia ma pole „Urlopy pracowników” i przekazuje je do tej samej usługi co CLI.
     Bez tego pola JDG z pracownikiem na urlopie dostawała odmowę, mimo że art. 22 ust. 2 na to pozwala."""

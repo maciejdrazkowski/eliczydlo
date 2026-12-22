@@ -90,7 +90,7 @@ def _faktura_zal(zaliczka: DaneZaliczki, pozycje=None) -> DaneFaktury:
         data_sprzedazy=zaliczka.data_otrzymania,
         miejsce_wystawienia="Testowo",
         sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
-        nabywca=_podmiot("5260250274", "Nabywca Testowy"),
+        nabywca=_podmiot("1111111111", "Nabywca Testowy"),
         tryb_vat="vat",
         pozycje=pozycje if pozycje is not None else _zamowienie(),
         zaliczka=zaliczka,
@@ -224,7 +224,7 @@ def _przyjeta_zaliczka(conn, tmp_path: Path) -> int:
     szkic = zarezerwuj_numer(conn, 2026, "ZAL")
     conn.execute(
         "UPDATE faktura_sprzedazy SET status = 'przyjeta', data_wystawienia = '2026-03-10', "
-        "data_sprzedazy = '2026-03-10', sprzedawca_nip = '1234563218', nabywca_nip = '5260250274', "
+        "data_sprzedazy = '2026-03-10', sprzedawca_nip = '1234563218', nabywca_nip = '1111111111', "
         "nabywca_nazwa = 'Nabywca Testowy', tryb_vat = 'vat', netto = '81.30', vat = '18.70', "
         "brutto = '100.00' WHERE id = ?",
         (szkic.id,),

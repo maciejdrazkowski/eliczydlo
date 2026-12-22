@@ -43,15 +43,15 @@ na zawartości bazy przez SQL, nie na surowych plikach.
 
 ## Backup (`backup.py`) — transport rclone, szyfrowanie po stronie klienta
 
-Backup wysyła do chmury wyłącznie: zrzut bazy zrobiony `VACUUM INTO` (nigdy żywy plik `.db`) oraz
-eksporty tekstowe z `dane/eksport/`. Transport to [rclone](https://rclone.org/) (`rclone.exe`
+Backup wysyła do chmury: zrzut bazy zrobiony `VACUUM INTO` (nigdy żywy plik `.db`), eksporty tekstowe z
+`dane/eksport/` i załączniki z `dane/zalaczniki/`, gdy są. Transport to [rclone](https://rclone.org/) (`rclone.exe`
 w PATH, `rclone.conf` w standardowej lokalizacji użytkownika — program wywołuje samo `rclone`,
-bez `--config`). Remote `gdrive` (typ `drive`) jest już skonfigurowany i wskazuje na
-`gdrive:Firma/Eliczydlo-backup`.
+bez `--config`). Remote rclone typu `drive` (np. `gdrive`) zakładasz sam w `rclone config`; program go nie tworzy.
+Przykładowy katalog kopii to `gdrive:Firma/Eliczydlo-backup`.
 
 **Szyfrowanie po stronie klienta jest wymogiem i program go nie omija.**
 `core.backup.wyslij_do_celow()` odmawia wysyłki, dopóki remote rclone typu `crypt` (nazwa w
-`config.toml` → `[backup].rclone_remote_crypt`, domyślnie `gdrive-crypt`) nie istnieje w
+`config.toml` → `[backup].rclone_remote_crypt`, w przykładowym `config.toml` to `gdrive-crypt`; bez tego klucza program odmawia wysyłki) nie istnieje w
 `rclone listremotes`.
 
 ### Konfiguracja crypt — komenda do jednorazowego, ręcznego uruchomienia
@@ -71,8 +71,7 @@ Odpowiedzi w kreatorze:
 1. `e/n/d/r/c/s/q>` → **`n`** (New remote)
 2. `name>` → **`gdrive-crypt`** (musi dokładnie zgadzać się z `rclone_remote_crypt` w `config.toml`)
 3. `Storage>` → wpisz **`crypt`**
-4. `remote>` → **`gdrive:Firma/Eliczydlo-backup`** (dokładnie ta ścieżka — to jest
-   już istniejący, potwierdzony katalog docelowy na Google Drive)
+4. `remote>` → **`gdrive:Firma/Eliczydlo-backup`** (przykładowa ścieżka; wpisz własny katalog docelowy na Google Drive)
 5. `filename_encryption>` → zostaw domyślne **`standard`** (szyfruje też nazwy plików, nie tylko
    zawartość)
 6. `directory_name_encryption>` → zostaw domyślne **`true`**

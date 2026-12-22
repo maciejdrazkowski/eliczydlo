@@ -49,6 +49,7 @@ def test_naleznosc_z_uwaga_o_pokryciu_stoi_poza_suma_okna():
         (czysta, z_uwaga),
         (),
         (),
+        (),
     )
 
     assert okno.wplywy == Decimal("500.00")

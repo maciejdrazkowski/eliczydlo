@@ -261,8 +261,9 @@ def _plan_z_danych(
         "usluga_okresowa": dane.usluga_okresowa,
         # Flaga idzie z planu, a okresu plan z faktury nie niesie: wystawienie odmawia do uzupełnienia okresu.
         "usluga_art19a_ust3_4": dane.usluga_art19a_ust3_4,
-        # Potwierdzenie wywozu idzie ze źródła: 0 EX do nabywcy z UE bez niego plan wystawiłby odmową.
-        "potwierdzenie_wywozu": dane.potwierdzenie_wywozu,
+        # Potwierdzenie wywozu dotyczy jednej konkretnej dostawy, więc nowa dostawa go nie dziedziczy: podaje je człowiek
+        # przy zatwierdzeniu planu (`klienci.polecenia.wystaw_fakture_z_planu`).
+        "potwierdzenie_wywozu": False,
         # Waluta, kod kraju i rodzaj identyfikatora przechodzą ze źródła
         # jak reszta nagłówka: formularz przy zatwierdzeniu wymaga ich
         # jawnie (`_przygotuj_dane_z_formularza` odmawia bez nich), a

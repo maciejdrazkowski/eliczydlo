@@ -207,7 +207,8 @@ class EkranPrognozaGotowki(QWidget):
                 f"({len(dane.salda)} rachunek/rachunki)"
             )
         else:
-            self._etykieta_saldo.setText(f"Saldo z wyciągów: — ({dane.saldo_powod})")
+            # Powód braku salda jest na liście uwag niżej, więc etykieta go nie powtarza.
+            self._etykieta_saldo.setText("Saldo z wyciągów: —")
         self._etykieta_30.setText(
             f"Prognoza na {dane.okno_30.etykieta} (do {dane.okno_30.do_dnia}): "
             f"{dane.okno_30.prognoza_tekst} — wpływy {dane.okno_30.wplywy_tekst}, "

@@ -22,6 +22,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi.zlozenia import KANALY, STATUSY
@@ -66,8 +67,14 @@ def fraza_odnotowania(okres: str) -> str:
 
 def _kwota_zlozenia(zapisana: str | None) -> str:
     """Kwota złożenia z rejestru (zapis z kropką, `432.54`) jak w reszcie programu: `432,54 zł`.
-    Strona nie importuje `decimal`, więc napis czyta `parsuj_kwote`, a formatuje `formaty.kwota`."""
-    return "" if zapisana is None else formaty.kwota(parsuj_kwote(zapisana))
+    Strona nie importuje `decimal`, więc napis czyta `parsuj_kwote`, a formatuje `formaty.kwota`.
+    Stary zapis, którego nie da się odczytać (sprzed poprawki kwot), idzie na ekran jako zapisany tekst: widok się nie przerywa."""
+    if zapisana is None:
+        return ""
+    try:
+        return formaty.kwota(parsuj_kwote(zapisana))
+    except NieprawidloweDaneError:
+        return zapisana
 
 
 def fraza_zmiany_statusu(okres: str) -> str:

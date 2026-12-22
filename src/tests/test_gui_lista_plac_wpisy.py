@@ -289,28 +289,79 @@ def test_rodzaj_pozycji_jest_w_routerze_bledow_okna(qtbot, monkeypatch, watek_pu
     assert zarejestrowane[ekran_lista._POL_RODZAJ_POZYCJI] == ekran._blad
 
 
-def test_autorskie_pozycji_jest_w_routerze_bledow_okna(qtbot):
+def test_autorskie_pozycji_jest_w_routerze_bledow_okna(qtbot, monkeypatch, watek_pusty):
     """Brutto z praw autorskich bez rejestracji w routerze zostawia zasłonę „Wczytywanie danych” po odmowie,
     bo błąd nie trafia do ekranu. Polecenie ma własną obsługę jak rodzaj pozycji."""
+    cfg, watek = watek_pusty
     zarejestrowane: dict = {}
-    watek = SimpleNamespace(
-        router_bledow=SimpleNamespace(zarejestruj=lambda id_polecenia, obsluga: zarejestrowane.setdefault(id_polecenia, obsluga)),
-        wynik_gotowy=SimpleNamespace(connect=lambda *_: None),
+    monkeypatch.setattr(
+        watek.router_bledow,
+        "zarejestruj",
+        lambda id_polecenia, obsluga: zarejestrowane.setdefault(id_polecenia, obsluga),
     )
-    ekran = ekran_lista.EkranListaPlac(SimpleNamespace(firma_nip="1234567890"), watek)
+    ekran = ekran_lista.EkranListaPlac(cfg, watek)
     qtbot.addWidget(ekran)
 
     assert zarejestrowane[ekran_lista._POL_AUTORSKIE_POZYCJI] == ekran._blad
 
 
-def test_autorskie_pozycji_po_sukcesie_odswieza_liste(qtbot, monkeypatch):
+def test_autorskie_pozycji_po_sukcesie_odswieza_liste(qtbot, monkeypatch, watek_pusty):
     """Zapis brutto z praw autorskich ma przeładować listy. Bez wpisu w krotce zapis kończyłby się
     bez odświeżenia i bez zdjęcia zasłony."""
-    ekran = _ekran_z_pozycja(qtbot, _pozycja_listy())
+    ekran = _ekran_z_pozycja(qtbot, watek_pusty, _pozycja_listy())
     odswiezenia: list = []
     monkeypatch.setattr(ekran, "_pokaz", lambda: odswiezenia.append(1))
     ekran._kontekst = SimpleNamespace(przyjmij=lambda _id: True)
 
     ekran._wynik_gotowy(ekran_lista._POL_AUTORSKIE_POZYCJI, None)
+
+    assert odswiezenia == [1]
+
+
+def test_dialog_podstawy_chorobowej_wysyla_polecenie_z_pozycja(qtbot, monkeypatch, watek_pusty):
+    """Podstawa chorobowa pozycji zatwierdzonej listy idzie poleceniem `ustaw_podstawe_chorobowej_pozycji` z numerem
+    pozycji i wpisaną kwotą. Zapis i odmowę wykonuje usługa, więc okno tylko przekazuje tekst."""
+    monkeypatch.setattr(ekran_lista.QInputDialog, "getText", lambda *a, **k: ("3550,00", True))
+    wyslane: list = []
+    ekran = _ekran_z_pozycja(qtbot, watek_pusty, _pozycja_listy())
+    ekran._tabela_pozycji.setCurrentCell(0, 0)
+    ekran._kontekst = SimpleNamespace(
+        wyslij=lambda watek, id_polecenia, polecenie, **kwargi: wyslane.append((id_polecenia, polecenie, kwargi))
+    )
+
+    ekran._podstawa_chorobowa()
+
+    assert len(wyslane) == 1
+    id_polecenia, polecenie, kwargi = wyslane[0]
+    assert id_polecenia == ekran_lista._POL_PODSTAWA_CHOROBOWA
+    assert polecenie is ekran_lista.polecenia.ustaw_podstawe_chorobowej_pozycji
+    assert kwargi["pozycja_id"] == 21
+    assert kwargi["podstawa_tekst"] == "3550,00"
+
+
+def test_podstawa_chorobowa_jest_w_routerze_bledow_okna(qtbot, monkeypatch, watek_pusty):
+    """Bez rejestracji w routerze odmowa zostawia zasłonę „Wczytywanie danych” po błędzie. Polecenie ma obsługę
+    jak rodzaj i brutto z praw autorskich."""
+    cfg, watek = watek_pusty
+    zarejestrowane: dict = {}
+    monkeypatch.setattr(
+        watek.router_bledow,
+        "zarejestruj",
+        lambda id_polecenia, obsluga: zarejestrowane.setdefault(id_polecenia, obsluga),
+    )
+    ekran = ekran_lista.EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    assert zarejestrowane[ekran_lista._POL_PODSTAWA_CHOROBOWA] == ekran._blad
+
+
+def test_podstawa_chorobowa_po_sukcesie_odswieza_liste(qtbot, monkeypatch, watek_pusty):
+    """Zapis podstawy chorobowej przeładowuje listy jak brutto z praw autorskich. Bez wpisu w krotce zasłona zostaje."""
+    ekran = _ekran_z_pozycja(qtbot, watek_pusty, _pozycja_listy())
+    odswiezenia: list = []
+    monkeypatch.setattr(ekran, "_pokaz", lambda: odswiezenia.append(1))
+    ekran._kontekst = SimpleNamespace(przyjmij=lambda _id: True)
+
+    ekran._wynik_gotowy(ekran_lista._POL_PODSTAWA_CHOROBOWA, None)
 
     assert odswiezenia == [1]

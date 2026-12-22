@@ -1436,9 +1436,10 @@ def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
 ):
     """Kwartalnik ma WDT z odmową w sierpniu. Plik za lipiec (nie ostatni miesiąc kwartału) niesie tylko ewidencję
     lipca, więc odmowa sierpnia do niego nie należy i strona oddaje plik. Plik za wrzesień niesie deklarację całego
-    kwartału, więc odmowa zostaje na stronie razem z linkiem do zapisanego pliku."""
+    kwartału, więc odmowa należy do tego pliku: generator odmawia przed zapisem, a strona pokazuje odmowę bez pobrania."""
     from types import SimpleNamespace
 
+    from eliczydlo.bledy import VatJpkError
     from eliczydlo.jpk.dane import DaneKwartaluV7K
     from eliczydlo.klienci import polecenia as polecenia_klienta
 
@@ -1447,10 +1448,16 @@ def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
     plik = katalog / f"JPK_V7K_{okres}_test.xml"
     plik.write_bytes(b"<JPK_V7K/>")
     odmowa_sierpnia = "WDT z sierpnia 2026 bez stawki krajowej, poza JPK."
-    monkeypatch.setattr(
-        polecenia_klienta,
-        "generuj_jpk_v7k",
-        lambda *_a, **_k: SimpleNamespace(
+
+    def generuj(*_a, **_k):
+        if not pobranie:
+            # Generator odmawia przed zapisem, gdy odmowa należy do pliku (`uslugi.jpk._wymagaj_stawek_krajowych`).
+            raise VatJpkError(
+                f"Za {okres} nie można złożyć JPK: dostawy bez stawki krajowej albo z niepotwierdzoną stawką należą do "
+                f"tego pliku. Nic nie zapisano. Uzupełnij:\n- {odmowa_sierpnia}",
+                kod="jpk.brak_stawki_krajowej",
+            )
+        return SimpleNamespace(
             sciezka_xml=plik,
             dane=DaneKwartaluV7K(
                 okres=okres,
@@ -1460,8 +1467,9 @@ def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
                 kwartal_dane=SimpleNamespace(odmowy_pozycji=(odmowa_sierpnia,), uwagi_pozycji=()),
             ),
             ostrzezenie_po_deklaracji="",
-        ),
-    )
+        )
+
+    monkeypatch.setattr(polecenia_klienta, "generuj_jpk_v7k", generuj)
     podatki_profil.zapisz(
         baza_ksiegowa,
         obowiazuje_od=date(2026, 1, 1),
@@ -1477,14 +1485,14 @@ def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
 
     odp = klient.post("/vat-jpk/generuj-v7k", data=_dane(csrf, okres=okres))
 
-    assert odp.status_code == 200
     if pobranie:
+        assert odp.status_code == 200
         assert "Content-Disposition" in odp.headers
         assert odp.content == b"<JPK_V7K/>"
     else:
+        assert odp.status_code == 409
         assert "Content-Disposition" not in odp.headers
         assert odmowa_sierpnia in odp.text
-        assert f'href="/vat-jpk/pobierz?okres={okres}&amp;rodzaj=JPK_V7K"' in odp.text
 
 
 @pokrywa_mutacje("dopytaj_status_jpk")
@@ -1759,8 +1767,8 @@ def test_ostrzezenie_po_deklaracji_pokazuje_strone_ze_sciezka_zamiast_pobrania(
                 okres="2026-10",
                 kwartal=4,
                 z_deklaracja=False,
-                miesiac=SimpleNamespace(odmowy_pozycji=()),
-                kwartal_dane=SimpleNamespace(odmowy_pozycji=()),
+                miesiac=SimpleNamespace(odmowy_pozycji=(), uwagi_pozycji=()),
+                kwartal_dane=SimpleNamespace(odmowy_pozycji=(), uwagi_pozycji=()),
             ),
             ostrzezenie=uwaga,
             ostrzezenie_po_deklaracji=uwaga,
@@ -1828,9 +1836,11 @@ def test_spolka_bez_odpowiedzi_o_metode_odmawia_i_wskazuje_kartoteke_spolki(
     gdzie ją uzupełnić: kartoteka statusu VAT spółki, nie ekran „Profile podatkowe”, którego spółka nie ma."""
     csrf = zaloguj(klient, zegar)
     _nadwyzka_zero(baza_ksiegowa, ustawienia)
+    # Odpowiedź o metodę jest wymagana tylko przy kwartalnym JPK (art. 99 ust. 2 ustawy o VAT), więc
+    # brak odpowiedzi odmawia dopiero przy kwartalnej częstotliwości. Przy miesięcznej V7M powstaje bez niej.
     baza_ksiegowa.execute(
         "INSERT INTO profil_vat_spolki (obowiazuje_od, obowiazuje_do, status_vat, podstawa, czestotliwosc_jpk, metoda_kasowa) "
-        "VALUES ('2026-01-01', NULL, 'czynny', 'zgłoszenie VAT-R', 'miesieczna', NULL)"
+        "VALUES ('2026-01-01', NULL, 'czynny', 'zgłoszenie VAT-R', 'kwartalna', NULL)"
     )
     baza_ksiegowa.commit()
 
