@@ -242,3 +242,20 @@ def test_reczna_zaplata_na_metodzie_kasowej_przy_fakturze_walutowej_jest_nieusta
     assert pozycje[0].zaplacona is False
     assert pozycje[0].nieustalona is not None
     assert pozycje[0].tytul_przelewu is None
+
+
+def test_data_zaplaty_z_przyszlosci_nie_oznacza_zaplaty(conn):
+    # Dwie faktury 2 000 zł, poniżej progu. Pierwsza ma datę zapłaty 10.01.2027, czyli po dniu płatności 20.12.2026:
+    # na ten dzień nie jest zapłacona, więc zostaje na liście z tytułem. Druga ma datę 20.12.2026, czyli dzień płatności:
+    # jest zapłacona i wypada. Przed poprawką obie wypadały, bo sama data zapłaty je zamykała.
+    przyszla = _faktura_zakupu(conn, nr="KSEF-PRZYSZLA", netto="2000.00", data_wystawienia="2026-12-01")
+    dzis = _faktura_zakupu(conn, nr="KSEF-DZIS", netto="2000.00", data_wystawienia="2026-12-01")
+    conn.execute("UPDATE faktura_zakupu SET data_zaplaty = ? WHERE id = ?", ("2027-01-10", przyszla))
+    conn.execute("UPDATE faktura_zakupu SET data_zaplaty = ? WHERE id = ?", ("2026-12-20", dzis))
+    conn.commit()
+
+    pozycje = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))
+
+    assert [p.faktura.nr_ksef for p in pozycje] == ["KSEF-PRZYSZLA"]
+    assert pozycje[0].zaplacona is False
+    assert "KSEF-PRZYSZLA" in pozycje[0].tytul_przelewu

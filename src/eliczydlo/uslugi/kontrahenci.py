@@ -2010,10 +2010,12 @@ def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[Platnosc
             continue
         nieustalona: str | None = None
         zaplacono = Decimal(0)
-        # Data zapłaty na fakturze jest znakiem zapłaty: faktura z nią jest zapłacona, bez względu na wyciąg.
-        zaplacona = conn.execute(
+        # Data zapłaty na fakturze jest znakiem zapłaty tylko wtedy, gdy nie jest późniejsza niż dzień płatności.
+        # Data z przyszłości (wpisana z góry) nie zapłaciła faktury na ten dzień, więc lista ją pokazuje.
+        dzien_zaplaty = conn.execute(
             "SELECT data_zaplaty FROM faktura_zakupu WHERE id = ?", (faktura.faktura_zakupu_id,)
-        ).fetchone()[0] is not None
+        ).fetchone()[0]
+        zaplacona = dzien_zaplaty is not None and date.fromisoformat(dzien_zaplaty) <= data_platnosci
         if not zaplacona:
             try:
                 zaplacono = _zaplacono(conn, faktura.faktura_zakupu_id)
