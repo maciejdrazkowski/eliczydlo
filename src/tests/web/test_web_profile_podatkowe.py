@@ -63,11 +63,11 @@ def test_zaplanuj_zamyka_biezacy_profil_dniem_poprzedzajacym(klient, konto, csrf
         csrf_sesji,
         "/profile-podatkowe/zaplanuj",
         token=TOKEN + "z",
-        obowiazuje_od="2026-07-01",
+        obowiazuje_od="2027-01-01",
         forma_opodatkowania="skala",
     )
     assert odp.status_code == 200 and "Zaplanowano zmianę profilu" in odp.text
-    assert wiersze(ustawienia, PROFILE) == [("2026-01-01", "2026-06-30", "liniowy"), ("2026-07-01", None, "skala")]
+    assert wiersze(ustawienia, PROFILE) == [("2026-01-01", "2026-12-31", "liniowy"), ("2027-01-01", None, "skala")]
     assert liczba_dziennika(ustawienia, "profil_podatkowy_zmiana_zaplanowana") == 1
 
 
