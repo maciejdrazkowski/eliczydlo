@@ -565,7 +565,28 @@ def test_identyfikator_zbiorczy_zlecany_workerowi_dopiero_po_frazie(
     assert len(zadania) == 1
     rodzaj, parametry = zadania[0]
     assert rodzaj == "ksef_identyfikator_zbiorczy"
-    assert json.loads(parametry)["faktury_zakupu_ids"] == [7, 8]
+    # Cały słownik: środowisko w zadaniu to to, które potwierdzono frazyą (domyślnie test), a nie tylko ids.
+    assert json.loads(parametry) == {"faktury_zakupu_ids": [7, 8], "srodowisko": "test"}
+
+
+@DWA_TORY
+def test_identyfikator_zbiorczy_z_fraza_innego_srodowiska_odmawia_bez_zadania(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Wysyłka idzie na środowisko domyślne (test). Fraza dla produkcji to nie potwierdzenie tej wysyłki:
+    odmowa przed kolejką, więc żadne zadanie nie powstaje."""
+    _zasiej(baza_ksiegowa)
+    odp = klient.post(
+        "/kontrahenci/identyfikator-zbiorczy",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktury": ["7", "8"],
+            "potwierdzenie": f"WYSLIJ PROD {ustawienia.cfg.firma_nip}",
+        },
+    )
+    assert odp.status_code >= 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
 @DWA_TORY
