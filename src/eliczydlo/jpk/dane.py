@@ -1253,6 +1253,13 @@ class DaneKwartaluV7K:
         pliku za okres, więc czytana raz, z `kwartal_dane`."""
         return self.kwartal_dane.cel_zlozenia
 
+    @property
+    def odmowy_pliku(self) -> tuple[str, ...]:
+        """Odmowy pozycji, które trafiają do TEGO pliku. Deklaracja za ostatni miesiąc kwartału liczy cały
+        kwartał, więc jej odmowy są z trzech miesięcy. Plik za pozostały miesiąc niesie tylko własną ewidencję,
+        więc odmowa z innego miesiąca kwartału do niego nie należy."""
+        return self.kwartal_dane.odmowy_pozycji if self.z_deklaracja else self.miesiac.odmowy_pozycji
+
 
 def zbierz_kwartal(
     conn: sqlite3.Connection,

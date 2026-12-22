@@ -5286,7 +5286,7 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
         if kwoty.zwrot_termin is not None:
             print(f"  P_54 (zwrot na rachunek): {kwoty.p_54_zwrot}")
         print(f"  P_62 (do przeniesienia): {kwoty.p_62_do_przeniesienia}")
-    for odmowa in wynik.dane.kwartal_dane.odmowy_pozycji:
+    for odmowa in wynik.dane.odmowy_pliku:
         print(f"OSTRZEŻENIE: pozycja nie weszła do JPK: {odmowa}")
     conn.close()
     return 0

@@ -4591,6 +4591,14 @@ def podglad_jpk_wygenerowanego(
     return uslugi_jpk.podglad_v7m_wygenerowanego(cfg, conn, okres)
 
 
+def sciezka_zapisanego_jpk(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, rodzaj: str, kontekst: Kontekst
+) -> Path:
+    """Ścieżka pliku JPK (`rodzaj` „JPK_V7M” albo „JPK_V7K”) zapisanego przez program za `okres`. Strona oddaje
+    ten plik po odmowie generatora, bo wynik odmowy niesie tylko ścieżkę na dysku serwera."""
+    return uslugi_jpk.sciezka_zapisanego_pliku(conn, okres, rodzaj)
+
+
 def generuj_jpk_kr_pd(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
