@@ -216,7 +216,7 @@ def test_spis_zakonczenia_przyjmuje_przecinek_i_po_odmowie_oddaje_wiersze(
         "/remanenty/zakonczenie/spis",
         data={"csrf": csrf, "token_operacji": TOKEN + "x", "pozycje": zle, "potwierdzenie": FRAZA_SPISU},
     )
-    assert odp.status_code == 400
+    assert odp.status_code == 409
     assert zle in odp.text
 
     odp = klient.post(
