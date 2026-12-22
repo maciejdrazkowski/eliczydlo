@@ -868,7 +868,7 @@ def wywoz_do_okresu(
     `_KOLUMNY_ZWYKLEJ_SPRZEDAZY`). Ta część należy do okresu powstania obowiązku, a JPK czyta ten
     wiersz tylko przez tę funkcję, bo zwykłe odczytanie pomija wiersze z k_21 albo k_22. Gdy oba
     wypadają w `okres`, idą jednym wierszem ewidencji; gdy część wywozowa idzie gdzie indziej,
-    zwykłą sprzedaż zostaje w miesiącu powstania obowiązku osobno.
+    zwykła sprzedaż zostaje w miesiącu powstania obowiązku osobno.
 
     Metoda rozliczania (miesiąc albo kwartał) każdego wiersza jest z jego okresu obowiązku, nie z `okres`. Dostawa
     z kwartału wypada w innym okresie niż dostawa z miesiąca, więc okno wsteczne (`okres - 5`) czyta obie tak samo
@@ -1106,6 +1106,9 @@ class BrakWywozu:
     komunikat: str
     naprawa: str
     numer_przemieszczenia: str | None = None
+    #: Okres stawki krajowej, z którego dostawę usuwa druga korekta. Odróżnia ją od korekty okresu obowiązku tej
+    #: samej dostawy; None dla pozostałych pozycji.
+    okres_stawki_krajowej: str | None = None
 
 
 def _zdanie_vat_ue(okres: str) -> str:
@@ -1184,6 +1187,7 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                         f"była ze stawką krajową (art. 42 ust. 12 pkt 2). Wykazana już za {okres} ze stawką "
                         f"0 %, więc korekta JPK za {okres_nastepny} usuwa stawkę krajową (art. 42 ust. 12a).",
                         f"złóż korektę JPK za {okres_nastepny}",
+                        okres_stawki_krajowej=okres_nastepny,
                     )
                 )
         elif rodzaj == "EKS" and not wykazania_pozycji[0].zerowa:
@@ -1380,6 +1384,7 @@ def brakujace_wywozu_przemieszczen(conn: sqlite3.Connection, dzisiaj: date) -> t
                         f"0 %, więc korekta JPK za {okres_nastepny} usuwa stawkę krajową (art. 42 ust. 12a).",
                         f"złóż korektę JPK za {okres_nastepny}",
                         numer_przemieszczenia=numer,
+                        okres_stawki_krajowej=okres_nastepny,
                     )
                 )
         for wyk in wykazania_pozycji:

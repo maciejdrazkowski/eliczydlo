@@ -1898,6 +1898,13 @@ def test_wew_dowod_po_terminie_stawki_krajowej_daje_dwie_korekty_jak_faktura(cfg
         if p.numer_przemieszczenia == "WEW/2027/0001" and p.rodzaj_pozycji == "korekta"
     ]
     assert [p.naprawa for p in korekty] == ["złóż korektę JPK za 2027-03", "złóż korektę JPK za 2027-05"]
+    # Skrzynka rozróżnia obie korekty: wspólny identyfikator zlałby je w jedną pozycję.
+    identyfikatory = [
+        p.identyfikator
+        for p in uslugi_skrzynka._pozycje_wywozu(conn, date(2027, 7, 2))
+        if p.identyfikator.startswith("wywoz:WEW/2027/0001:korekta")
+    ]
+    assert identyfikatory == ["wywoz:WEW/2027/0001:korekta", "wywoz:WEW/2027/0001:korekta:2027-05"]
 
 
 def test_vat_ue_wew_bez_dowodu_radzi_tylko_dowod_nie_stawke(cfg_i_baza):
@@ -2038,6 +2045,30 @@ def test_korekta_ewidencji_porownuje_zlozenie_z_dniem_wpisu_dowodu_nie_z_datą_o
 
     zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-03-02", okres="2027-01")
     assert _korekty_ewidencji_skrzynki(conn, date(2027, 3, 3)) == []
+
+
+def test_korekta_ewidencji_wyslana_z_programu_w_dniu_wpisu_dowodu_liczy_sie_od_chwili(cfg_i_baza):
+    """Dowód wpisany 1.03.2027 o 09:00 UTC. Plik wysłany z programu tego dnia o 08:00 dowodu nie niesie, więc pozycja
+    zostaje; plik z 10:00 już go niesie, więc pozycja znika."""
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _wdt(cfg, conn, data="2027-01-15", wartosc="20000,00")
+    _dowod(conn, data="2027-02-27")
+    conn.execute(
+        "UPDATE dziennik_zdarzen SET ts = '2027-03-01T09:00:00.000Z' "
+        "WHERE operacja = 'rejestr_vat.przemieszczenie.dowod'"
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2027-01', 0, 'v7k.xml')"
+    )
+    for chwila, zostaje in (("2027-03-01T08:00:00Z", 1), ("2027-03-01T10:00:00Z", 0)):
+        conn.execute(
+            "INSERT INTO jpk_v7k_wysylka (okres, tryb_autoryzacji, srodowisko, status, wyslano_ts) "
+            "VALUES ('2027-01', 'dane_autoryzujace', 'prod', 'przetworzone', ?)",
+            (chwila,),
+        )
+        conn.commit()
+        assert len(_korekty_ewidencji_skrzynki(conn, date(2027, 3, 2))) == zostaje
 
 
 def test_korekta_ewidencji_bez_wpisu_dowodu_w_dzienniku_zostaje(cfg_i_baza):

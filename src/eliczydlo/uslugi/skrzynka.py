@@ -6056,7 +6056,8 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
                 f"wywoz:{b.faktura_sprzedazy_id}:{b.rodzaj_pozycji}"
                 if b.numer_przemieszczenia is None
                 else f"wywoz:{b.numer_przemieszczenia}:{b.rodzaj_pozycji}"
-            ),
+            )
+            + ("" if b.okres_stawki_krajowej is None else f":{b.okres_stawki_krajowej}"),
             kategoria="Do zatwierdzenia",
             waga="Wysoki",
             tytul=_TYTUL_WYWOZU[b.rodzaj_pozycji],
@@ -6074,8 +6075,8 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
     ) + _pozycje_korekt_ewidencji_wdt(conn)
 
 
-def _dzien_wpisu_dowodu(conn: sqlite3.Connection, numer: str) -> date | None:
-    """Dzień w Polsce, w którym dowód wywozu WEW `numer` wpisano do programu (dziennik `rejestr_vat.przemieszczenie.dowod`).
+def _chwila_wpisu_dowodu(conn: sqlite3.Connection, numer: str) -> str | None:
+    """Chwila (UTC), w której dowód wywozu WEW `numer` wpisano do programu (dziennik `rejestr_vat.przemieszczenie.dowod`).
     Brak wpisu to None: program nie zgaduje, kiedy dowód do niego trafił, więc pozycja zostaje."""
     wiersz = conn.execute(
         "SELECT d.ts FROM dziennik_zdarzen d "
@@ -6085,29 +6086,32 @@ def _dzien_wpisu_dowodu(conn: sqlite3.Connection, numer: str) -> date | None:
         "AND p.dowod_sprzedazy = ? ORDER BY d.id DESC LIMIT 1",
         (numer,),
     ).fetchone()
-    return None if wiersz is None else dzien_w_polsce(str(wiersz[0]))
+    return None if wiersz is None else str(wiersz[0])
 
 
-def _dzien_zlozenia(zlozono: str, zrodlo: str | None) -> date:
-    """Dzień złożenia: wysyłka programu zapisuje chwilę w UTC (Z), więc dzień liczy się w Polsce; wpis ręczny to data."""
-    return dzien_w_polsce(zlozono) if zrodlo == "program" else date.fromisoformat(zlozono[:10])
+def _zlozono_po_wpisie(zlozono: str, wpis: str) -> bool:
+    """Czy złożenie jest późniejsze niż chwila `wpis`. Wysyłka programu ma chwilę w UTC, więc porównuje się chwile, także
+    tego samego dnia. Wpis ręczny ma dzień albo dzień z godziną bez strefy, więc liczy się dopiero dzień po wpisie dowodu."""
+    if not zlozono.endswith("Z"):
+        return date.fromisoformat(zlozono[:10]) > dzien_w_polsce(wpis)
+    return datetime.fromisoformat(zlozono) > datetime.fromisoformat(wpis)
 
 
 def _korekta_ewidencji_zlozona(conn: sqlite3.Connection, korekta: rv_nabycie.KorektaEwidencjiWdt) -> bool:
     """Czy po wpisie dowodu do programu złożono JPK_V7K za miesiąc obowiązku, czyli czy korekta ewidencji już poszła do urzędu.
     Plik niesie ewidencję tylko swojego miesiąca, więc złożenie za inny miesiąc kwartału nic tu nie zamyka. Porównanie
-    idzie z dniem WPISU dowodu w dzienniku, nie z datą otrzymania: plik wysłany po otrzymaniu, ale przed wpisem, dowodu nie
-    niesie. Złożenie w tym samym dniu co wpis nie zamyka pozycji, bo program nie wie, czy było przed wpisem, czy po nim.
+    idzie z chwilą WPISU dowodu w dzienniku, nie z datą otrzymania: plik wysłany po otrzymaniu, ale przed wpisem, dowodu nie
+    niesie. Złożenie wpisane ręcznie z dniem wpisu dowodu nie zamyka pozycji, bo program nie wie, co było pierwsze.
     Bez wpisu w dzienniku pozycja zostaje."""
-    wpis = _dzien_wpisu_dowodu(conn, korekta.dowod_sprzedazy)
+    wpis = _chwila_wpisu_dowodu(conn, korekta.dowod_sprzedazy)
     if wpis is None:
         return False
     wiersze = conn.execute(
-        f"SELECT zlozono, zrodlo FROM v_zlozenie WHERE ({zlozenia_model.WARUNEK_JPK_V7K}) AND okres = ? "
+        f"SELECT zlozono FROM v_zlozenie WHERE ({zlozenia_model.WARUNEK_JPK_V7K}) AND okres = ? "
         "AND status <> 'odrzucone'",
         (korekta.okres,),
     ).fetchall()
-    return any(_dzien_zlozenia(str(zlozono), zrodlo) > wpis for zlozono, zrodlo in wiersze)
+    return any(_zlozono_po_wpisie(str(zlozono), wpis) for (zlozono,) in wiersze)
 
 
 def _pozycje_korekt_ewidencji_wdt(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
