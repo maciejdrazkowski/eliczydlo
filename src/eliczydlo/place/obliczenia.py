@@ -44,7 +44,7 @@ def _grosz(kwota: Decimal) -> Decimal:
 def zaliczka_ryczaltu_nierezydenta(przychod: Decimal, stawki: Stawki) -> Decimal:
     """Zaliczka 20 % z art. 29 ust. 1 pkt 1 PIT od przychodu bez KUP, do pełnych złotych (art. 63 § 1 OP).
     Jedna funkcja dla listy płac i zestawienia IFT: zestawienie czyta zapisaną zaliczkę, a nie liczy drugi raz."""
-    return _zlote(przychod * stawki.ryczalt_nierezydent_stawka)
+    return _zlote(_zlote(przychod) * stawki.ryczalt_nierezydent_stawka)
 
 
 def _zlote(kwota: Decimal) -> Decimal:
@@ -481,6 +481,7 @@ def wylicz(
     pierwszy_dzien: date,
     stawki: Stawki,
     limit_er: Decimal | None = None,
+    limit_chorobowej: Decimal | None = None,
     dochod_narastajaco_przed: Decimal = ZERO,
     zwolniony: Decimal = ZERO,
     zwolniony_152_154: Decimal = ZERO,
@@ -520,6 +521,9 @@ def wylicz(
     w roku (30-krotność minus narastanie z zatwierdzonych list i tej roboczej). `None`
     znaczy brak limitu. Powyżej niego składki emerytalne i rentowe nie liczą się od
     nadwyżki, a chorobowe, wypadkowe i FGŚP liczą się od całej podstawy.
+
+    `limit_chorobowej` to 250 % prognozowanego przeciętnego wynagrodzenia (art. 20 ust. 3 u.s.u.s.) dla dobrowolnego
+    chorobowego; przycina tylko podstawę składki chorobowej. `None` znaczy brak limitu.
 
     `dochod_narastajaco_przed` to dochód narastająco z zatwierdzonych list tego roku przed tym
     miesiącem; od niego zależy, gdzie przebiega próg skali (art. 32 ust. 2 ustawy o PIT).
@@ -598,7 +602,8 @@ def wylicz(
         if "emerytalne" in zakres else ZERO
     r_u = _grosz(podstawa_er * stawki.udzial_rentowy_ubezpieczonego) \
         if "rentowe" in zakres else ZERO
-    c_u = _grosz(podstawa * stawki.udzial_chorobowy_ubezpieczonego) \
+    podstawa_chorobowa = podstawa if limit_chorobowej is None else min(podstawa, limit_chorobowej)
+    c_u = _grosz(podstawa_chorobowa * stawki.udzial_chorobowy_ubezpieczonego) \
         if "chorobowe" in zakres else ZERO
     spoleczne_u = e_u + r_u + c_u
 
@@ -683,7 +688,8 @@ def wylicz(
         if ryczalt_nierezydent:
             zaliczka = zaliczka_ryczaltu_nierezydenta(przychod_opodatkowany, stawki)
         else:
-            zaliczka = _zlote(przychod_opodatkowany * stawki.ryczalt_zlecenia_stawka)
+            # Art. 63 § 1 OP: zaliczka z podstawy już zaokrąglonej do złotych, nie z przychodu z groszami.
+            zaliczka = _zlote(podstawa_pit * stawki.ryczalt_zlecenia_stawka)
     else:
         # Składki społeczne i KUP przypadające na część zwolnioną nie zmniejszają
         # podstawy (art. 26 ust. 1 pkt 2 ustawy o PIT, zdanie końcowe: odliczenia nie dotyczą

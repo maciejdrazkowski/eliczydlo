@@ -2002,6 +2002,16 @@ def _minimum_przy_wymiarze(umowa: UmowaPlacowa, minimum: Decimal) -> Decimal:
     return (minimum * wymiar).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def _limit_chorobowej(umowa: UmowaPlacowa, pierwszy: date) -> Decimal | None:
+    """Art. 20 ust. 3 u.s.u.s.: podstawa chorobowego dobrowolnie ubezpieczonego najwyżej 250 % prognozowanego
+    przeciętnego wynagrodzenia w miesiącu. Program ma dobrowolne chorobowe tylko przy zleceniu (kartoteka nie daje
+    obowiązkowego chorobowego ze zlecenia), więc zlecenie z chorobowym w zakresie to dobrowolne ubezpieczenie."""
+    if umowa.rodzaj != "umowa_zlecenia" or "chorobowe" not in umowa.zakres:
+        return None
+    prognoza = rejestr_regul.wartosc(rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE, pierwszy)
+    return (prognoza * Decimal("2.5")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def _licz_pozycje(
     conn: sqlite3.Connection,
     *,
@@ -2314,6 +2324,7 @@ def _licz_pozycje(
             pit2_platnikow=umowa.pit2_platnikow,
             bez_zaliczki=bez_zaliczki,
             limit_er=max(Decimal(0), ograniczenie_roczne - podstawa_zatw),
+            limit_chorobowej=_limit_chorobowej(umowa, pierwszy),
             dochod_narastajaco_przed=dochod_zatw,
             minimum_za_okres=prog_fp,
             fep_aktywny=fep_aktywny,
