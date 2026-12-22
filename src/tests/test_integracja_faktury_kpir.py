@@ -309,22 +309,32 @@ def test_awaria_ksiegowania_wycofuje_wszystko_ale_zostawia_slad(conn, cfg, monke
             "zasilanie_sprzedaz",
             lambda *a, **k: (_ for _ in ()).throw(RuntimeError("rejestr VAT padł")),
         )
-        with pytest.raises(RuntimeError, match="rejestr VAT padł"):
-            uslugi_faktury.wystaw_i_zaksieguj(
-                cfg,
-                conn,
-                _zbuduj_dane,
-                rok=2026,
-                nabywca_nip="1111111111",
-                tryb="online",
-                srodowisko="test",
-                http=client,
-                kontekst=kontekst,
-            )
+        # Faktura jest już w KSeF: awaria po wysyłce wraca WYNIKIEM z zastrzeżeniem, nie wyjątkiem
+        # (AGENTS, reguła 8). Wyjątek nie wychodzi poza usługę, bo mogłby zostać wzięty za nieudaną wysyłkę.
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+
+    assert wynik.nie_dokonczono is not None
+    assert "rejestr VAT padł" in wynik.nie_dokonczono
+    assert _KSEF_NUMBER in wynik.nie_dokonczono
+    assert "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE" in wynik.nie_dokonczono
+    assert wynik.kpir_wpis_id is None
+    assert wynik.rejestr_vat_id is None
+    assert wynik.sciezka_pdf is None
+    assert wynik.wystawienie.nr_ksef == _KSEF_NUMBER
 
     conn.row_factory = sqlite3.Row
 
-    # Nic z księgowania nie zostało — ani przychodu, ani ścieżki PDF.
+    # Nic z księgowania nie został — ani wpisu KPiR, ani wiersza rejestru VAT, ani ścieżki PDF.
     # (Jedyny wpis w księdze to remanent początkowy z fikstury.)
     assert (
         conn.execute(
@@ -332,17 +342,30 @@ def test_awaria_ksiegowania_wycofuje_wszystko_ale_zostawia_slad(conn, cfg, monke
         ).fetchone()[0]
         == 0
     )
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (wynik.faktura_id,)
+        ).fetchone()[0]
+        == 0
+    )
     faktura = conn.execute("SELECT * FROM faktura_sprzedazy").fetchone()
     assert faktura["sciezka_pdf"] is None
 
-    # Ale faktura W KSEF ZOSTAŁA — i ślad o tym też.
+    # Faktura W KSEF ZOSTAŁA — i ślad o tym też.
     assert faktura["nr_ksef"] == _KSEF_NUMBER
-    slad = conn.execute(
+    # Ten wpis zapisuje sama operacja przy wycofaniu (`zapisz_probe`), więc przetrwa rollback.
+    slad_porazki = conn.execute(
         "SELECT * FROM dziennik_zdarzen WHERE operacja = 'faktura_zaksiegowanie.nieudana'"
     ).fetchone()
-    assert slad is not None, "nieudane księgowanie faktury z KSeF musi zostawić ślad"
-    assert _KSEF_NUMBER in slad["dane_przed"]
-    assert "rejestr VAT padł" in slad["dane_po"]
+    assert slad_porazki is not None, "nieudane księgowanie faktury z KSeF musi zostawić ślad"
+    assert _KSEF_NUMBER in slad_porazki["dane_przed"]
+    assert "rejestr VAT padł" in slad_porazki["dane_po"]
+    # I wpis, który ma mówić właścicielowi, co zrobić: numer KSeF i stan zapisu.
+    slad_zastrzezenia = conn.execute(
+        "SELECT * FROM dziennik_zdarzen WHERE operacja = 'faktura_zaksiegowanie.nie_dokonczono'"
+    ).fetchone()
+    assert slad_zastrzezenia is not None
+    assert _KSEF_NUMBER in slad_zastrzezenia["dane_po"]
 
 def _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch) -> int:
     """Odtwarza tryb awarii nr 2 przez PRAWDZIWĄ awarię, nie przez
