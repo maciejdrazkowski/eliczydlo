@@ -569,6 +569,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustal_osobe_odpowiedzialna",
     "ustal_polityke_rachunkowosci",
     "otworz_okres_obrotowy",
+    "popraw_okres_obrotowy",
+    "usun_okres_obrotowy",
     "rozlicz_wynik_finansowy",
     "zamknij_okres",
     "zapisz_profil_ubezpieczonego",
@@ -755,7 +757,7 @@ ZAPISY: Mapping[str, OpisZapisu] = MappingProxyType(
 #: Zapisy o skutku nieodwracalnym albo wychodzącym poza księgę: wysyłka
 #: dokumentu do KSeF (wystawienie z wysyłką, dosyłka, korekta), wznowienie planu
 #: (księgi dokanczane po wysyłce), wysyłka JPK do
-#: bramki, zamknięcie miesiąca, roku i okresu obrotowego spółki, ręczne rozstrzygnięcie próby KSeF,
+#: bramki, zamknięcie miesiąca, roku i okresu obrotowego spółki, usunięcie okresu obrotowego, ręczne rozstrzygnięcie próby KSeF,
 #: wysyłka faktury e-mailem do kontrahenta i podsumowania miesiąca mailem.
 #: Potwierdzenia tych kroków żyją w dialogach okna, więc wykonawca przyjmie je
 #: tylko z jawnym potwierdzeniem w żądaniu.
@@ -773,6 +775,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zamknij_miesiac",
         "zamknij_rok",
         "zamknij_okres",
+        "usun_okres_obrotowy",
         "rozstrzygnij_probe_ksef_recznie",
         "zamknij_probe_jpk",
         "wyslij_fakture_email",

@@ -50,6 +50,42 @@
     <button type="submit" class="nieodwracalny">Zamknij okres</button>
   </form>
 
+  <form method="post" action="/zamkniecia/okres-popraw" class="formularz">
+    <h3>Popraw okres obrotowy</h3>
+    <p>Zmienia nazwę i daty okresu bez dekretów i powiązań. Okres zamknięty, z dekretami albo taki, którego zmiana nałożyłaby się na inny lub zostawiła dziurę, program odmawia z komunikatem. Stan przed i po idzie do dziennika zdarzeń.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_popraw_okres }}">
+    <label for="okres-poprawa">Okres do poprawy</label>
+    <select id="okres-poprawa" name="okres_id" required>
+      <option value="">— wybierz okres —</option>
+      {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
+    </select>
+    <label for="okres-poprawa-nazwa">Nazwa okresu po poprawie</label>
+    <input type="text" id="okres-poprawa-nazwa" name="nazwa" required maxlength="40" autocomplete="off">
+    <label for="okres-poprawa-od">Nowy początek okresu</label>
+    <input type="date" id="okres-poprawa-od" name="od" required>
+    <label for="okres-poprawa-do">Nowy koniec okresu</label>
+    <input type="date" id="okres-poprawa-do" name="do" required>
+    <label for="okres-poprawa-podstawa">Podstawa (wymagana, gdy okres ma ponad 12 miesięcy)</label>
+    <input type="text" id="okres-poprawa-podstawa" name="podstawa" maxlength="200" autocomplete="off">
+    <button type="submit">Popraw okres</button>
+  </form>
+
+  <form method="post" action="/zamkniecia/okres-usun" class="nieodwracalne">
+    <h3>Usuń okres obrotowy</h3>
+    <p>Usuwa okres bez dekretów i powiązań. Okres zamknięty, z dekretami albo leżący między dwoma okresami program odmawia. Stan przed usunięciem idzie do dziennika zdarzeń.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_usun_okres }}">
+    <label for="okres-usun-wybor">Okres do usunięcia</label>
+    <select id="okres-usun-wybor" name="okres_id" required>
+      <option value="">— wybierz okres —</option>
+      {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
+    </select>
+    <label for="okres-usun-potwierdz">Aby potwierdzić, wpisz: <code>USUN OKRES</code> i numer wybranego okresu, podany przy nim na liście</label>
+    <input type="text" id="okres-usun-potwierdz" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="submit" class="nieodwracalny">Usuń okres</button>
+  </form>
+
   <form method="post" action="/zamkniecia/wynik-rozlicz" class="formularz">
     <h3>Rozlicz wynik finansowy</h3>
     <p>Przenosi saldo konta 860 na wskazane konto pod datą uchwały o podziale wyniku. Konto wybiera właściciel: program nie ustala podziału sam.</p>

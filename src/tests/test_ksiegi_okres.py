@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from eliczydlo.ksiegi import osoba
+from eliczydlo.ksiegi import dziennik, osoba, plan_kont
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core import dziennik as core_dziennik
@@ -169,3 +170,114 @@ def test_okres_13_miesiecy_z_podstawa_zapisuje_ja_w_dzienniku(conn: sqlite3.Conn
         if w["operacja"] == "otwarcie_okresu_obrotowego"
     ]
     assert '"podstawa_dluzszego_okresu": "pierwszy okres spolki od 1.07.2026"' in wpis["dane_po"]
+
+
+# --- poprawa i usunięcie okresu bez dekretów i powiązań ---
+
+
+def test_poprawa_literowki_w_roku_zostawia_stan_przed_i_po_w_dzienniku(conn: sqlite3.Connection):
+    """Literówka 2082 zamiast 2028: 1.01.2028–31.12.2082 to 660 miesięcy, model go założył (bez limitu),
+    a usługa poprawy przyjmuje 12 miesięcy: 1.01.2028–31.12.2028 bez podstawy. Dziennik ma oba stany."""
+    oznacz_podmiot(conn)
+    okres_id = model.otworz_okres(
+        conn, nazwa="2028", data_od=date(2028, 1, 1), data_do=date(2082, 12, 31)
+    )
+    uslugi_ksiegi.popraw_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), okres_id=okres_id,
+        nazwa="2028", data_od=date(2028, 1, 1), data_do=date(2028, 12, 31),
+    )
+    assert model.okres_po_id(conn, okres_id).data_do == date(2028, 12, 31)
+    (wpis,) = [
+        w for w in core_dziennik.wpisy_encji(conn, encja="okres_obrotowy", encja_id=okres_id)
+        if w["operacja"] == "poprawa_okresu_obrotowego"
+    ]
+    assert '"data_do": "2082-12-31"' in wpis["dane_przed"]
+    assert '"data_do": "2028-12-31"' in wpis["dane_po"]
+
+
+def test_popraw_odmawia_okresu_dluzszego_niz_23_miesiace_bez_zapisu(conn: sqlite3.Connection):
+    """1.01.2026–31.12.2028 to (2028−2026)·12 + 12 − 1 + 1 = 36 miesięcy: odmowa przed zapisem, okres bez zmian."""
+    oznacz_podmiot(conn)
+    okres_id = model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.popraw_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres"), okres_id=okres_id,
+            nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2028, 12, 31),
+        )
+    assert blad.value.kod == "ksiegi.okres_za_dlugi"
+    assert model.okres_po_id(conn, okres_id).data_do == date(2026, 12, 31)
+
+
+def test_popraw_i_usun_odmawiaja_okresu_z_dekretami(conn: sqlite3.Connection):
+    """Dekret na 100/700 wiąże okres: poprawa i usunięcie odmawiają, a okres zostaje z tym samym wierszem."""
+    model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
+    plan_kont.zasiej_plan_kont(conn, obowiazuje_od=date(2027, 1, 1))
+    okres_id = model.okres_dla_daty(conn, date(2027, 3, 1)).id
+    dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2027, 3, 1),
+        data_zaksiegowania=date(2027, 3, 1),
+        opis="wpłata",
+        pozycje=[
+            dziennik.PozycjaDekretu("100", "Wn", Decimal("100.00")),
+            dziennik.PozycjaDekretu("700", "Ma", Decimal("100.00")),
+        ],
+    )
+    with pytest.raises(KsiegiError) as poprawa:
+        model.popraw_okres(conn, okres_id, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 6, 30))
+    assert poprawa.value.kod == "ksiegi.okres_ma_powiazania"
+    assert "dekret (1)" in str(poprawa.value)
+    with pytest.raises(KsiegiError) as usuniecie:
+        model.usun_okres(conn, okres_id)
+    assert usuniecie.value.kod == "ksiegi.okres_ma_powiazania"
+    assert model.okres_po_id(conn, okres_id).data_do == date(2027, 12, 31)
+
+
+def test_popraw_odmawia_zmiany_zostawiajacej_dziure_przy_sasiedzie(conn: sqlite3.Connection):
+    """2026 i 2027 stykają się. Przesunięcie początku 2027 na 5.01 zostawia 1–4.01.2027 bez okresu."""
+    model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    okres_2027 = model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
+    with pytest.raises(KsiegiError) as blad:
+        model.popraw_okres(conn, okres_2027, nazwa="2027", data_od=date(2027, 1, 5), data_do=date(2027, 12, 31))
+    assert blad.value.kod == "ksiegi.okres_dziura"
+    assert model.okres_po_id(conn, okres_2027).data_od == date(2027, 1, 1)
+
+
+def test_popraw_odmawia_nachodzenia_na_sasiedni_okres(conn: sqlite3.Connection):
+    model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
+    okres_2026 = model.okres_dla_daty(conn, date(2026, 6, 1)).id
+    with pytest.raises(KsiegiError) as blad:
+        model.popraw_okres(conn, okres_2026, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2027, 6, 30))
+    assert blad.value.kod == "ksiegi.okres_nachodzi"
+
+
+def test_zamkniety_okres_nie_do_poprawy_ani_usuniecia(conn: sqlite3.Connection):
+    model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
+    okres_id = model.okres_dla_daty(conn, date(2027, 3, 1)).id
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety'")
+    with pytest.raises(KsiegiError) as poprawa:
+        model.popraw_okres(conn, okres_id, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 6, 30))
+    assert poprawa.value.kod == "ksiegi.okres_zamkniety_nie_do_zmiany"
+    with pytest.raises(KsiegiError) as usuniecie:
+        model.usun_okres(conn, okres_id)
+    assert usuniecie.value.kod == "ksiegi.okres_zamkniety_nie_do_zmiany"
+
+
+def test_usun_odmawia_okresu_miedzy_dwoma_i_usuwa_krawedzowy(conn: sqlite3.Connection):
+    """2027 leży między 2026 a 2028: usunięcie zostawiłoby 2027 bez okresu. Ostatni okres (2028) wolno usunąć,
+    a dziennik dostaje jego stan przed usunięciem."""
+    model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    okres_2027 = model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
+    okres_2028 = model.otworz_okres(conn, nazwa="2028", data_od=date(2028, 1, 1), data_do=date(2028, 12, 31))
+    with pytest.raises(KsiegiError) as blad:
+        model.usun_okres(conn, okres_2027)
+    assert blad.value.kod == "ksiegi.okres_dziura"
+    model.usun_okres(conn, okres_2028)
+    assert [o.nazwa for o in model.okresy(conn)] == ["2026", "2027"]
+    (wpis,) = [
+        w for w in core_dziennik.wpisy_encji(conn, encja="okres_obrotowy", encja_id=okres_2028)
+        if w["operacja"] == "usuniecie_okresu_obrotowego"
+    ]
+    assert '"data_do": "2028-12-31"' in wpis["dane_przed"]

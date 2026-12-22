@@ -215,6 +215,33 @@ def _dane_otwarcia_okresu(
     return dane
 
 
+def _wymagaj_granice_okresu(
+    nazwa: str,
+    data_od: date,
+    data_do: date,
+    pierwszy_po_zmianie_roku: bool,
+    poczatek_roku_obrotowego: date | None,
+) -> None:
+    """Granice, które model sprawdza przy zakładaniu i przy poprawie okresu: długość pierwszego okresu po
+    zmianie roku obrotowego oraz początek przyjętego roku obrotowego."""
+    if pierwszy_po_zmianie_roku:
+        najkrocej = koniec_okresu_miesiecy(data_od, 12)
+        najdluzej = koniec_okresu_miesiecy(data_od, MAKS_MIESIECY_PO_ZMIANIE_ROKU)
+        if not najkrocej < data_do <= najdluzej:
+            raise KsiegiError(
+                f"Pierwszy okres po zmianie roku obrotowego ma być dłuższy niż dwanaście miesięcy "
+                f"i trwać najwyżej {MAKS_MIESIECY_PO_ZMIANIE_ROKU} miesięcy (art. 3 ust. 1 pkt 9 UoR, "
+                f"art. 8 ust. 3 CIT). Okres „{nazwa}” kończy się {data_do}, a najpóźniej może {najdluzej}.",
+                kod="ksiegi.okres_po_zmianie_dlugosc",
+            )
+    if poczatek_roku_obrotowego is not None and poczatek_roku_obrotowego > data_od:
+        raise KsiegiError(
+            f"Przyjęty rok obrotowy nie może zaczynać się ({poczatek_roku_obrotowego}) po początku "
+            f"okresu „{nazwa}” ({data_od}).",
+            kod="ksiegi.okres_poczatek_roku_po_okresie",
+        )
+
+
 def otworz_okres(
     conn: sqlite3.Connection,
     *,
@@ -238,22 +265,7 @@ def otworz_okres(
             f"Okres obrotowy „{nazwa}” kończy się ({data_do}) przed swoim "
             f"początkiem ({data_od})."
         )
-    if pierwszy_po_zmianie_roku:
-        najkrocej = koniec_okresu_miesiecy(data_od, 12)
-        najdluzej = koniec_okresu_miesiecy(data_od, MAKS_MIESIECY_PO_ZMIANIE_ROKU)
-        if not najkrocej < data_do <= najdluzej:
-            raise KsiegiError(
-                f"Pierwszy okres po zmianie roku obrotowego ma być dłuższy niż dwanaście miesięcy "
-                f"i trwać najwyżej {MAKS_MIESIECY_PO_ZMIANIE_ROKU} miesięcy (art. 3 ust. 1 pkt 9 UoR, "
-                f"art. 8 ust. 3 CIT). Okres „{nazwa}” kończy się {data_do}, a najpóźniej może {najdluzej}.",
-                kod="ksiegi.okres_po_zmianie_dlugosc",
-            )
-    if poczatek_roku_obrotowego is not None and poczatek_roku_obrotowego > data_od:
-        raise KsiegiError(
-            f"Przyjęty rok obrotowy nie może zaczynać się ({poczatek_roku_obrotowego}) po początku "
-            f"okresu „{nazwa}” ({data_od}).",
-            kod="ksiegi.okres_poczatek_roku_po_okresie",
-        )
+    _wymagaj_granice_okresu(nazwa, data_od, data_do, pierwszy_po_zmianie_roku, poczatek_roku_obrotowego)
     with transakcja(conn):
         _wymagaj_przed_okresami_zamknietymi_i_bo(conn, nazwa=nazwa, data_od=data_od)
         cur = conn.execute(
@@ -323,6 +335,179 @@ def _wymagaj_przed_okresami_zamknietymi_i_bo(
             "wcześniejszy dałby je podwójnie. Najpierw cofnij bilans otwarcia tamtego okresu "
             "(storno), albo załóż ten okres wcześniej.", kod="ksiegi.okres_przed_bilansem_otwarcia"
         )
+
+
+def _dane_okresu(nazwa: str, data_od: date, data_do: date) -> dict[str, object]:
+    """Stan okresu w dzienniku poprawy lub usunięcia: przed i po zmianie."""
+    return {
+        "nazwa": nazwa,
+        "data_od": data_od.isoformat(),
+        "data_do": data_do.isoformat(),
+        "dni": (data_do - data_od).days + 1,
+    }
+
+
+def powiazane_wiersze(conn: sqlite3.Connection, okres_id: int) -> dict[str, int]:
+    """Tabele, które wskazują okres kluczem obcym, z liczbą takich wierszy (bez zerowych).
+
+    Czyta schemat (`PRAGMA foreign_key_list`), więc tabela dodana później z kluczem do okresu jest liczona bez
+    zmiany tej funkcji. Okres z czymkolwiek w takiej tabeli (dekrety, zamknięcie, sprawozdanie, likwidacja)
+    nie zmienia się i nie znika."""
+    wynik: dict[str, int] = {}
+    tabele = [
+        str(wiersz[0])
+        for wiersz in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'okres_obrotowy'"
+        ).fetchall()
+    ]
+    for tabela in tabele:
+        for klucz in conn.execute(f"PRAGMA foreign_key_list({tabela})").fetchall():
+            if klucz[2] != "okres_obrotowy":
+                continue
+            (ile,) = conn.execute(
+                f'SELECT COUNT(*) FROM "{tabela}" WHERE "{klucz[3]}" = ?', (okres_id,)
+            ).fetchone()
+            if ile:
+                wynik[tabela] = wynik.get(tabela, 0) + int(ile)
+    return wynik
+
+
+def _wymagaj_okres_bez_powiazan(conn: sqlite3.Connection, okres: OkresObrotowy, czynnosc: str) -> None:
+    """Okres zamknięty albo z powiązanymi wierszami nie zmienia się i nie znika (`czynnosc`: „poprawić”, „usunąć”)."""
+    if okres.status == "zamkniety":
+        raise KsiegiError(
+            f"Okres „{okres.nazwa}” jest zamknięty: pieczęć i wynik są zapisane, więc nie da się go {czynnosc}.",
+            kod="ksiegi.okres_zamkniety_nie_do_zmiany",
+        )
+    powiazania = powiazane_wiersze(conn, okres.id)
+    if powiazania:
+        opis = ", ".join(f"{tabela} ({ile})" for tabela, ile in sorted(powiazania.items()))
+        raise KsiegiError(
+            f"Okres „{okres.nazwa}” ma powiązane wiersze: {opis}. Okres z dekretami, sprawozdaniem, zamknięciem "
+            f"albo likwidacją nie da się {czynnosc}. Bez takich wierszy okres można poprawić albo usunąć.",
+            kod="ksiegi.okres_ma_powiazania",
+        )
+
+
+def _okres_przed(conn: sqlite3.Connection, okres_id: int, dzien: date) -> OkresObrotowy | None:
+    """Najbliższy inny okres kończący się przed `dzien` (dowolnie daleko)."""
+    _ustaw_row_factory(conn)
+    wiersz = conn.execute(
+        "SELECT * FROM okres_obrotowy WHERE id <> ? AND data_do < ? ORDER BY data_do DESC LIMIT 1",
+        (okres_id, dzien.isoformat()),
+    ).fetchone()
+    return None if wiersz is None else _z_wiersza(wiersz)
+
+
+def _okres_po(conn: sqlite3.Connection, okres_id: int, dzien: date) -> OkresObrotowy | None:
+    """Najbliższy inny okres zaczynający się po `dzien` (dowolnie daleko)."""
+    _ustaw_row_factory(conn)
+    wiersz = conn.execute(
+        "SELECT * FROM okres_obrotowy WHERE id <> ? AND data_od > ? ORDER BY data_od LIMIT 1",
+        (okres_id, dzien.isoformat()),
+    ).fetchone()
+    return None if wiersz is None else _z_wiersza(wiersz)
+
+
+def popraw_okres(
+    conn: sqlite3.Connection,
+    okres_id: int,
+    *,
+    nazwa: str,
+    data_od: date,
+    data_do: date,
+    podstawa: str | None = None,
+) -> None:
+    """Poprawia nazwę i daty okresu bez dekretów i powiązań. Dziennik dostaje stan przed i po.
+
+    Odmawia (przed zapisem), gdy okres jest zamknięty albo ma powiązane wiersze, gdy nowe daty nachodzą na inny
+    okres, gdy zmiana zostawiłaby dziurę między okresami, albo gdy długość i początek roku przechodzą tę samą
+    walidację co przy zakładaniu."""
+    if data_do < data_od:
+        raise KsiegiError(
+            f"Okres „{nazwa}” kończy się ({data_do}) przed swoim początkiem ({data_od}).",
+            kod="ksiegi.okres_odwrocony",
+        )
+    with transakcja(conn):
+        okres = okres_po_id(conn, okres_id)
+        _wymagaj_okres_bez_powiazan(conn, okres, "poprawić")
+        _wymagaj_granice_okresu(
+            nazwa, data_od, data_do, okres.pierwszy_po_zmianie_roku, okres.poczatek_roku_obrotowego
+        )
+        if conn.execute(
+            "SELECT 1 FROM okres_obrotowy WHERE nazwa = ? AND id <> ?", (nazwa, okres_id)
+        ).fetchone() is not None:
+            raise KsiegiError(
+                f"Jest już okres o nazwie „{nazwa}”. Podaj inną nazwę.", kod="ksiegi.okres_nazwa_zajeta"
+            )
+        nachodzace = [o for o in okresy_nachodzace(conn, data_od, data_do) if o.id != okres_id]
+        if nachodzace:
+            raise KsiegiError(
+                f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) nachodziłby na "
+                f"„{nachodzace[0].nazwa}” ({nachodzace[0].data_od.isoformat()}–{nachodzace[0].data_do.isoformat()}). "
+                "Dwa okresy obowiązujące tego samego dnia znaczą dwa różne bilanse. Zmień daty tak, żeby nie nachodziły.",
+                kod="ksiegi.okres_nachodzi",
+            )
+        # Skrócenie od początku zostawia dni bez okresu, jeśli wcześniej jakiś okres kończy się przed nim.
+        if data_od > okres.data_od:
+            przed = _okres_przed(conn, okres_id, okres.data_od)
+            if przed is not None:
+                raise KsiegiError(
+                    f"Nowy początek {data_od.isoformat()} zostawiłby dni {okres.data_od.isoformat()}–"
+                    f"{(data_od - timedelta(days=1)).isoformat()} bez okresu między „{przed.nazwa}” a „{nazwa}”.",
+                    kod="ksiegi.okres_dziura",
+                )
+        # Skrócenie od końca zostawia dni bez okresu, jeśli później jakiś okres się zaczyna.
+        if data_do < okres.data_do:
+            po = _okres_po(conn, okres_id, okres.data_do)
+            if po is not None:
+                raise KsiegiError(
+                    f"Nowy koniec {data_do.isoformat()} zostawiłby dni {(data_do + timedelta(days=1)).isoformat()}–"
+                    f"{okres.data_do.isoformat()} bez okresu między „{nazwa}” a „{po.nazwa}”.",
+                    kod="ksiegi.okres_dziura",
+                )
+        _wymagaj_przed_okresami_zamknietymi_i_bo(conn, nazwa=nazwa, data_od=data_od)
+        conn.execute(
+            "UPDATE okres_obrotowy SET nazwa = ?, data_od = ?, data_do = ? WHERE id = ?",
+            (nazwa, data_od.isoformat(), data_do.isoformat(), okres_id),
+        )
+        dane_po = _dane_okresu(nazwa, data_od, data_do)
+        if podstawa is not None:
+            dane_po["podstawa_dluzszego_okresu"] = podstawa
+        core_dziennik.zapisz(
+            conn,
+            operacja="poprawa_okresu_obrotowego",
+            encja="okres_obrotowy",
+            encja_id=okres_id,
+            dane_przed=_dane_okresu(okres.nazwa, okres.data_od, okres.data_do),
+            dane_po=dane_po,
+        )
+
+
+def usun_okres(conn: sqlite3.Connection, okres_id: int) -> None:
+    """Usuwa okres bez dekretów i powiązań. Dziennik dostaje stan przed usunięciem.
+
+    Odmawia, gdy okres jest zamknięty albo ma powiązane wiersze, oraz gdy leży między dwoma okresami: usunięcie
+    zostawiłoby dni bez okresu między nimi."""
+    with transakcja(conn):
+        okres = okres_po_id(conn, okres_id)
+        _wymagaj_okres_bez_powiazan(conn, okres, "usunąć")
+        przed = _okres_przed(conn, okres_id, okres.data_od)
+        po = _okres_po(conn, okres_id, okres.data_do)
+        if przed is not None and po is not None:
+            raise KsiegiError(
+                f"Okres „{okres.nazwa}” leży między „{przed.nazwa}” a „{po.nazwa}”. Usunięcie zostawiłoby dni bez "
+                "okresu między nimi. Popraw jego daty zamiast go usuwać.",
+                kod="ksiegi.okres_dziura",
+            )
+        core_dziennik.zapisz(
+            conn,
+            operacja="usuniecie_okresu_obrotowego",
+            encja="okres_obrotowy",
+            encja_id=okres_id,
+            dane_przed=_dane_okresu(okres.nazwa, okres.data_od, okres.data_do),
+        )
+        conn.execute("DELETE FROM okres_obrotowy WHERE id = ?", (okres_id,))
 
 
 def okresy(conn: sqlite3.Connection) -> list[OkresObrotowy]:

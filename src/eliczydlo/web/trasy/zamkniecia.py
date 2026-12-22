@@ -106,6 +106,8 @@ def _widok(
         "token_otworz": operacje.nowy_token(),
         "token_zamknij_okres": operacje.nowy_token(),
         "token_rozlicz": operacje.nowy_token(),
+        "token_popraw_okres": operacje.nowy_token(),
+        "token_usun_okres": operacje.nowy_token(),
     }
     if not kpir:
         if ksiegi:
@@ -343,6 +345,70 @@ def otworz_okres(
         wynik, stan = operacje.jednorazowo(kon.ust, "otworz_okres_obrotowy", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Otwarcie okresu „{nazwa_okresu}”")
         return _strona(request, kon, data_od.year, None, wynik=opis, status=kod)
+
+
+@router.post("/zamkniecia/okres-popraw")
+def popraw_okres(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_id: str = Form(""),
+    nazwa: str = Form(""),
+    od: str = Form(""),
+    do: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        _tylko_ksiegi_handlowe(kon)
+        if not okres_id.strip().isdigit():
+            raise HTTPException(status_code=400, detail="Wybierz okres z listy.")
+        id_okresu = int(okres_id)
+        nazwa_okresu = nazwa.strip()
+        if not nazwa_okresu:
+            raise HTTPException(status_code=400, detail="Nazwa okresu jest wymagana.")
+        data_od = _data(od, "Początek okresu")
+        data_do = _data(do, "Koniec okresu")
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.popraw_okres_obrotowy(
+                kon.cfg,
+                kon.conn,
+                id_okresu,
+                nazwa_okresu,
+                data_od,
+                data_do,
+                kontekst=kon.kontekst(f"strona: poprawa okresu {id_okresu}"),
+                podstawa=podstawa.strip() or None,
+            )
+            return {"tekst": f"Okres {id_okresu} poprawiony: „{nazwa_okresu}”, od {data_od.isoformat()} do {data_do.isoformat()}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "popraw_okres_obrotowy", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Poprawa okresu {id_okresu}")
+        return _strona(request, kon, data_od.year, None, wynik=opis, status=kod)
+
+
+@router.post("/zamkniecia/okres-usun")
+def usun_okres(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_id: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        _tylko_ksiegi_handlowe(kon)
+        if not okres_id.strip().isdigit():
+            raise HTTPException(status_code=400, detail="Wybierz okres z listy.")
+        id_okresu = int(okres_id)
+        sprawdz_potwierdzenie(potwierdzenie, f"USUN OKRES {id_okresu}")
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.usun_okres_obrotowy(
+                kon.cfg, kon.conn, id_okresu, kontekst=kon.kontekst(f"strona: usunięcie okresu {id_okresu}")
+            )
+            return {"tekst": f"Okres {id_okresu} usunięty. Stan przed usunięciem jest w dzienniku zdarzeń."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "usun_okres_obrotowy", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Usunięcie okresu {id_okresu}")
+        return _strona(request, kon, kon.rok_biezacy, None, wynik=opis, status=kod)
 
 
 @router.post("/zamkniecia/okres-zamknij")

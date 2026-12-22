@@ -204,23 +204,8 @@ def otworz_okres_obrotowy(
     spółki rozpoczętej w drugiej połowie roku wolno połączyć z rokiem następnym, a pierwszy okres po zmianie roku
     obrotowego bywa dłuższy (art. 3 ust. 1 pkt 9 UoR). Tego warunku program nie sprawdza, więc podstawa idzie
     do dziennika zdarzeń jako deklaracja człowieka."""
-    miesiace = miesiace_okresu(data_od, data_do)
-    if miesiace > _NAJDLUZEJ_OKRES_MIESIECY:
-        raise NieprawidloweDaneError(
-            f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) obejmuje {miesiace} miesięcy, "
-            f"a program przyjmuje najwyżej {_NAJDLUZEJ_OKRES_MIESIECY}. Sprawdź daty: literówka w roku to częsta "
-            "przyczyna. Rok obrotowy trwa 12 pełnych miesięcy (art. 3 ust. 1 pkt 9 UoR).",
-            kod="ksiegi.okres_za_dlugi",
-        )
     podstawa_tekst = podstawa.strip() if podstawa is not None else None
-    if miesiace > _NAJDLUZEJ_OKRES_BEZ_PODSTAWY_MIESIECY and not podstawa_tekst:
-        raise NieprawidloweDaneError(
-            f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) obejmuje {miesiace} miesięcy, czyli "
-            f"więcej niż {_NAJDLUZEJ_OKRES_BEZ_PODSTAWY_MIESIECY}. Art. 3 ust. 1 pkt 9 UoR dopuszcza taki okres "
-            "tylko przy warunkach, których program nie sprawdzi sam. Podaj podstawę (--podstawa-dluzszego-okresu, "
-            "w oknie i na stronie pole Podstawa), np. „pierwszy okres spółki od 1.07.2026”.",
-            kod="ksiegi.okres_dlugi_bez_podstawy",
-        )
+    _wymagaj_dlugosc_okresu(nazwa, data_od, data_do, podstawa_tekst or None)
     with operacja(conn, kontekst):
         return ksiegi_model.otworz_okres(
             conn,
@@ -231,6 +216,60 @@ def otworz_okres_obrotowy(
             pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku,
             poczatek_roku_obrotowego=poczatek_roku_obrotowego,
         )
+
+
+def _wymagaj_dlugosc_okresu(nazwa: str, data_od: date, data_do: date, podstawa_tekst: str | None) -> None:
+    """Odmowa przed zapisem, ta sama przy zakładaniu i przy poprawie: okres ponad `_NAJDLUZEJ_OKRES_MIESIECY`
+    miesięcy, a okres ponad 12 miesięcy bez podstawy."""
+    miesiace = miesiace_okresu(data_od, data_do)
+    if miesiace > _NAJDLUZEJ_OKRES_MIESIECY:
+        raise NieprawidloweDaneError(
+            f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) obejmuje {miesiace} miesięcy, "
+            f"a program przyjmuje najwyżej {_NAJDLUZEJ_OKRES_MIESIECY}. Sprawdź daty: literówka w roku to częsta "
+            "przyczyna. Rok obrotowy trwa 12 pełnych miesięcy (art. 3 ust. 1 pkt 9 UoR).",
+            kod="ksiegi.okres_za_dlugi",
+        )
+    if miesiace > _NAJDLUZEJ_OKRES_BEZ_PODSTAWY_MIESIECY and not podstawa_tekst:
+        raise NieprawidloweDaneError(
+            f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) obejmuje {miesiace} miesięcy, czyli "
+            f"więcej niż {_NAJDLUZEJ_OKRES_BEZ_PODSTAWY_MIESIECY}. Art. 3 ust. 1 pkt 9 UoR dopuszcza taki okres "
+            "tylko przy warunkach, których program nie sprawdzi sam. Podaj podstawę (--podstawa-dluzszego-okresu, "
+            "w oknie i na stronie pole Podstawa), np. „pierwszy okres spółki od 1.07.2026”.",
+            kod="ksiegi.okres_dlugi_bez_podstawy",
+        )
+
+
+def popraw_okres_obrotowy(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    nazwa: str,
+    data_od: date,
+    data_do: date,
+    podstawa: str | None = None,
+) -> None:
+    """Poprawia nazwę i daty okresu bez dekretów i powiązań (zamknięty albo z wierszami odmawia).
+
+    Walidacja długości jak przy zakładaniu; reszta (nakładanie, dziura, zamknięcie, powiązania) w modelu.
+    Podstawa dłuższego okresu idzie do dziennika poprawy jako deklaracja człowieka."""
+    podstawa_tekst = podstawa.strip() if podstawa is not None else None
+    _wymagaj_dlugosc_okresu(nazwa, data_od, data_do, podstawa_tekst or None)
+    with operacja(conn, kontekst):
+        ksiegi_model.popraw_okres(
+            conn,
+            okres_id,
+            nazwa=nazwa,
+            data_od=data_od,
+            data_do=data_do,
+            podstawa=podstawa_tekst or None,
+        )
+
+
+def usun_okres_obrotowy(conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int) -> None:
+    """Usuwa okres bez dekretów i powiązań; dziennik dostaje stan przed usunięciem."""
+    with operacja(conn, kontekst):
+        ksiegi_model.usun_okres(conn, okres_id)
 
 
 def okresy(conn: sqlite3.Connection) -> list[OkresObrotowy]:

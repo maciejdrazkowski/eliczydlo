@@ -10327,6 +10327,38 @@ def otworz_okres_obrotowy(
     )
 
 
+def popraw_okres_obrotowy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres_id: int,
+    nazwa: str,
+    data_od: date,
+    data_do: date,
+    *,
+    kontekst: Kontekst,
+    podstawa: str | None = None,
+) -> None:
+    """„Popraw okres obrotowy” (okno, strona, CLI): ta sama funkcja co `ksiegi okres popraw`,
+    `uslugi.ksiegi.popraw_okres_obrotowy`. Dotyczy tylko okresu bez dekretów i powiązań."""
+    uslugi_ksiegi.popraw_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        nazwa=nazwa,
+        data_od=data_od,
+        data_do=data_do,
+        podstawa=podstawa,
+    )
+
+
+def usun_okres_obrotowy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+) -> None:
+    """„Usuń okres obrotowy” (okno, strona, CLI): ta sama funkcja co `ksiegi okres usun`.
+    Odmowa, gdy okres ma dekrety, jest zamknięty albo leży między dwoma okresami."""
+    uslugi_ksiegi.usun_okres_obrotowy(conn, kontekst=kontekst, okres_id=okres_id)
+
+
 def zamknij_okres(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
 ) -> WynikZamknieciaOkresu:

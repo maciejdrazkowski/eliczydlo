@@ -222,3 +222,69 @@ def test_zamkniecie_okresu_bierze_numer_potwierdzenia_z_tresci_strony(klient, ko
     )
     assert odp.status_code == 200
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ? AND status = 'zamkniety'", okres_id) == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("popraw_okres_obrotowy")
+def test_poprawa_okresu_bez_powiazan_zmienia_wiersz_i_zostawia_slad_w_dzienniku(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    kontekst = _kontekst()
+    polecenia.otworz_okres_obrotowy(
+        ustawienia.cfg, baza_ksiegowa, str(ROK + 1), date(ROK + 1, 1, 1), date(ROK + 1, 12, 31), kontekst=kontekst
+    )
+    okres_id = _id_okresu(baza_ksiegowa, str(ROK + 1))
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/zamkniecia/okres-popraw",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_id),
+            "nazwa": str(ROK + 1),
+            "od": f"{ROK + 1}-01-01",
+            "do": f"{ROK + 1}-06-30",
+        },
+    )
+    assert odp.status_code == 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ? AND data_do = ?", okres_id, f"{ROK + 1}-06-30") == 1
+    # Dziennik niesie stan przed (koniec 31.12) i po (koniec 30.06).
+    (dane_przed, dane_po) = baza_ksiegowa.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'poprawa_okresu_obrotowego'"
+    ).fetchone()
+    assert f'"data_do": "{ROK + 1}-12-31"' in dane_przed
+    assert f'"data_do": "{ROK + 1}-06-30"' in dane_po
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("usun_okres_obrotowy")
+def test_usuniecie_okresu_bez_powiazan_wymaga_potwierdzenia_i_zapisuje_dziennik(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    kontekst = _kontekst()
+    polecenia.otworz_okres_obrotowy(
+        ustawienia.cfg, baza_ksiegowa, str(ROK + 1), date(ROK + 1, 1, 1), date(ROK + 1, 12, 31), kontekst=kontekst
+    )
+    okres_id = _id_okresu(baza_ksiegowa, str(ROK + 1))
+    csrf = zaloguj(klient, zegar)
+
+    # Bez frazy z numerem okresu nic nie znika.
+    odp = klient.post(
+        "/zamkniecia/okres-usun",
+        data={"csrf": csrf, "token_operacji": TOKEN_2, "okres_id": str(okres_id), "potwierdzenie": "USUN OKRES"},
+    )
+    assert odp.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ?", okres_id) == 1
+
+    odp = klient.post(
+        "/zamkniecia/okres-usun",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id), "potwierdzenie": f"USUN OKRES {okres_id}"},
+    )
+    assert odp.status_code == 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ?", okres_id) == 0
+    assert liczba(
+        baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_okresu_obrotowego'"
+    ) == 1

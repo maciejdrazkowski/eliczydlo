@@ -1121,6 +1121,51 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_okres_popraw(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_ksiegi.popraw_okres_obrotowy(
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi okres popraw {args.id}"),
+            okres_id=args.id,
+            nazwa=args.nazwa,
+            data_od=date.fromisoformat(args.od),
+            data_do=date.fromisoformat(args.do),
+            podstawa=args.podstawa_dluzszego_okresu,
+        )
+    except (NieprawidloweDaneError, KsiegiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Okres obrotowy (id {args.id}) poprawiony: „{args.nazwa}”, {args.od} — {args.do}. "
+        "Stan przed i po jest w dzienniku zdarzeń."
+    )
+    conn.close()
+    return 0
+
+
+def _polecenie_ksiegi_okres_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_ksiegi.usun_okres_obrotowy(
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi okres usun {args.id}"),
+            okres_id=args.id,
+        )
+    except (NieprawidloweDaneError, KsiegiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Okres obrotowy (id {args.id}) usunięty. Stan przed usunięciem jest w dzienniku zdarzeń.")
+    conn.close()
+    return 0
+
+
 def _polecenie_ksiegi_likwidacja_otworz(args: argparse.Namespace) -> int:
     from eliczydlo.klienci import polecenia as klienci_polecenia
 
@@ -17094,6 +17139,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    ksiegi_okres_popraw = ksiegi_okres_sub.add_parser(
+        "popraw",
+        help="popraw nazwę i daty okresu bez dekretów i powiązań (stan przed i po idzie do dziennika)",
+    )
+    ksiegi_okres_popraw.add_argument("id", type=int, help="numer okresu z `ksiegi okres lista`")
+    ksiegi_okres_popraw.add_argument("--nazwa", required=True, help="etykieta okresu po poprawie")
+    ksiegi_okres_popraw.add_argument("--od", required=True, metavar="YYYY-MM-DD")
+    ksiegi_okres_popraw.add_argument("--do", required=True, metavar="YYYY-MM-DD", help="ostatni dzień okresu, WŁĄCZNIE")
+    ksiegi_okres_popraw.add_argument(
+        "--podstawa-dluzszego-okresu", default=None, metavar="TEKST",
+        help="wymagane, gdy okres po poprawie ma więcej niż 12 miesięcy (jak przy `otworz`)",
+    )
+
+    ksiegi_okres_usun = ksiegi_okres_sub.add_parser(
+        "usun", help="usuń okres bez dekretów i powiązań (stan przed usunięciem idzie do dziennika)"
+    )
+    ksiegi_okres_usun.add_argument("id", type=int, help="numer okresu z `ksiegi okres lista`")
+
     ksiegi_okres_sub.add_parser("lista", help="pokaż okresy obrotowe")
 
     ksiegi_likwidacja_parser = ksiegi_sub.add_parser(
@@ -23775,6 +23838,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_okres_otworz(args)
             if args.ksiegi_okres_polecenie == "lista":
                 return _polecenie_ksiegi_okres_lista(args)
+            if args.ksiegi_okres_polecenie == "popraw":
+                return _polecenie_ksiegi_okres_popraw(args)
+            if args.ksiegi_okres_polecenie == "usun":
+                return _polecenie_ksiegi_okres_usun(args)
         if args.ksiegi_polecenie == "likwidacja":
             if args.ksiegi_likwidacja_polecenie == "otworz":
                 return _polecenie_ksiegi_likwidacja_otworz(args)

@@ -244,6 +244,8 @@ MAPA: dict[str, Wpis] = {
     # Okres obrotowy spółki (księgi handlowe): ta sama funkcja co `ksiegi okres otworz`, `ksiegi zamknij`, `ksiegi wynik-rozlicz`.
     "otworz_okres_obrotowy": Wpis("zamkniecia", "4"),
     "zamknij_okres": Wpis("zamkniecia", "4"),
+    "popraw_okres_obrotowy": Wpis("zamkniecia", "4"),
+    "usun_okres_obrotowy": Wpis("zamkniecia", "4"),
     "rozlicz_wynik_finansowy": Wpis("zamkniecia", "4"),
     "zapisz_remanent_poczatkowy": Wpis("remanenty", "4"),
     "zapisz_remanent_koncowy": Wpis("remanenty", "4"),
