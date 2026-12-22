@@ -296,6 +296,7 @@ class EkranSrodkiTrwale(QWidget):
         router.zarejestruj(_POL_NIE_SRODEK, self._blad)
         router.zarejestruj(_POL_LISTA_WPISOW_ZBYCIA, self._blad)
         router.zarejestruj(_POL_ZAKSIEGUJ_ODPIS, self._blad)
+        router.zarejestruj(_POL_STORNUJ_ODPIS, self._blad)
         router.zarejestruj(_POL_ZBADZ, self._blad)
         router.zarejestruj(_POL_JPK_ST, self._blad)
         router.zarejestruj(_POL_EKSPORT, self._blad)
@@ -417,6 +418,10 @@ class EkranSrodkiTrwale(QWidget):
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Zaksięgowano odpis", _slad_odpisu(wynik))
             self.odswiez()
+        elif id_polecenia == _POL_STORNUJ_ODPIS:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Storno odpisu zapisane", f"Storno zapisane. {_slad_odpisu(wynik)}")
+            self.odswiez()
         elif id_polecenia == _POL_LISTA_WPISOW_ZBYCIA:
             self._pokaz_dialog_zbycia(wynik)
         elif id_polecenia == _POL_ZBADZ:
@@ -473,6 +478,7 @@ class EkranSrodkiTrwale(QWidget):
             _POL_PLAN,
             _POL_PRZYJMIJ,
             _POL_ZAKSIEGUJ_ODPIS,
+            _POL_STORNUJ_ODPIS,
             _POL_LISTA_FAKTUR,
             _POL_NIE_SRODEK,
             _POL_LISTA_DO_NIE_SRODEK,
