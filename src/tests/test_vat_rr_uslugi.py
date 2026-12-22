@@ -558,7 +558,9 @@ def test_dostawa_ciagla_przyjmuje_fakture_do_7_dnia_nastepnego_miesiaca(cfg, con
         _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2027, 3, 1), data_wystawienia=date(2027, 4, 5), dostawa_ciagla=False)
     with pytest.raises(NieprawidloweDaneError, match="5c"):
         _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2027, 3, 1), data_wystawienia=date(2027, 4, 8), dostawa_ciagla=True)
-    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 1
+    # Granica: 7.04.2027 jest ostatnim dniem terminu i się mieści; 8.04 odmawia (wyżej).
+    assert _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2027, 3, 1), data_wystawienia=date(2027, 4, 7), dostawa_ciagla=True).numer == "RR/2027/0002"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 2
 
 
 def test_wystaw_bez_wyboru_dostawy_ciaglej_odmawia(cfg, conn):
