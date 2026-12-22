@@ -98,6 +98,37 @@ def test_pojazd_z_formularza_zapisuje_wiersz_rejestru(klient, csrf_sesji, baza_k
 
 
 @pokrywa_mutacje("wpisz_pojazd_vat")
+def test_pojazd_z_formularza_z_szacunkiem_zapisuje_zrodlo_szacunku(klient, csrf_sesji, baza_ksiegowa):
+    # Bez obrotu 2026 szacunek 0,8 przy udziale 50 % odlicza 40 %: VAT 230 zł × 0,4 = 92 zł w K_43, źródło
+    # szacunek_ust8. Pole `szacunek` idzie tą samą drogą co w oknie i w CLI.
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+
+    odp = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001",
+            "rodzaj_wiersza": "nabycie",
+            "udzial": "50",
+            "szacunek": "0,8",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "proporcja 40 %" in odp.text
+    assert "szacunek z art. 90 ust. 8" in odp.text
+    k_43, podstawa = baza_ksiegowa.execute(
+        "SELECT k_43, podstawa_czesciowego FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()
+    assert Decimal(str(k_43)) == Decimal("92.00")
+    assert podstawa == "szacunek_ust8"
+
+
+@pokrywa_mutacje("wpisz_pojazd_vat")
 def test_pojazd_100_procent_z_konstrukcja_z_formularza_zapisuje_podstawe(klient, csrf_sesji, baza_ksiegowa):
     """Zaznaczona „konstrukcja” daje 100 % bez przewozu i ewidencji. Wiersz niesie flagę, a odmowy nie ma."""
     faktura = _dodaj_fakture_zakupu(

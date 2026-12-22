@@ -63,6 +63,95 @@ def _watek(qtbot, cfg, sciezka_bazy: Path, pomost_zadan, zamknij_watek) -> Watek
     return watek
 
 
+def _zakup_bez_zrodla_w_bazie(cfg, sciezka_bazy: Path) -> int:
+    # Zakup częściowy sprzed migracji 0407: źródło puste, zapis bez źródła odmawia, więc pusty wiersz robi UPDATE.
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        faktura = _dodaj_fakture_zakupu(
+            conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+        )
+        rv.zasilanie_zakup(
+            conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+        )
+        conn.execute("UPDATE rejestr_vat_zakup SET podstawa_czesciowego = NULL WHERE faktura_zakupu_id = ?", (faktura,))
+        conn.commit()
+    finally:
+        conn.close()
+    return faktura
+
+
+def test_zrodlo_z_panelu_zapisuje_pojazd_86a_tak_jak_usluga(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Zakup sprzed migracji 0407 na samochód z połową VAT dostaje źródło pojazd_86a z okna: ta sama usługa co CLI.
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    faktura = _zakup_bez_zrodla_w_bazie(cfg, sciezka_bazy)
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    assert panel._zrodlo_podstawa.count() == 5  # wybierz + cztery źródła z modelu
+    panel._zrodlo_faktura.setText(str(faktura))
+    panel._zrodlo_podstawa.setCurrentIndex(panel._zrodlo_podstawa.findData("pojazd_86a"))
+    panel._przycisk_zrodlo.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Źródło proporcji zakupu"), timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        podstawa = conn.execute(
+            "SELECT podstawa_czesciowego FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert podstawa == "pojazd_86a"
+    assert "nie wchodzi do K_45 ani do wyjaśnień" in panel._wynik.text()
+
+
+def test_lista_zrodla_z_panelu_pokazuje_zakup_bez_zrodla(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    faktura = _zakup_bez_zrodla_w_bazie(cfg, sciezka_bazy)
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._przycisk_zrodlo_lista.click()
+    qtbot.waitUntil(lambda: f"#{faktura}" in panel._wynik.text(), timeout=5000)
+
+
+def test_pole_szacunku_w_panelu_pojazdu_zapisuje_szacunek_jak_usluga(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Bez obrotu 2026 proporcja jest szacunkowa (art. 90 ust. 8): 0,8 przy udziale 50 % odlicza 40 %, czyli
+    # VAT 230 zł × 0,4 = 92 zł w K_43, a źródłem jest szacunek_ust8.
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        faktura = _dodaj_fakture_zakupu(
+            conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+        )
+    finally:
+        conn.close()
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._pojazd_faktura.setText(str(faktura))
+    panel._pojazd_numer.setText("WA00001")
+    panel._pojazd_udzial.setCurrentIndex(panel._pojazd_udzial.findData(50))
+    panel._pojazd_rodzaj.setCurrentIndex(panel._pojazd_rodzaj.findData("nabycie"))
+    panel._pojazd_szacunek.setText("0,8")
+    panel._przycisk_pojazd.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Pojazd zapisany"), timeout=5000)
+
+    assert "proporcja 40 %" in panel._wynik.text()
+    assert "szacunek z art. 90 ust. 8" in panel._wynik.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        k_43, podstawa = conn.execute(
+            "SELECT k_43, podstawa_czesciowego FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
+        ).fetchone()
+    finally:
+        conn.close()
+    assert Decimal(str(k_43)) == Decimal("92.00")
+    assert podstawa == "szacunek_ust8"
+
+
 def test_pojazd_z_panelu_zaklada_ten_sam_wiersz_co_usluga(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     cfg, sciezka_bazy = _podmiot(tmp_path)
     conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
