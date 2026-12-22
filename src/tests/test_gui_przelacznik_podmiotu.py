@@ -743,3 +743,53 @@ def test_uszkodzony_rejestr_pokazuje_ostrzezenie_w_pasku_naglowka(
         przelacznik.watek.zatrzymaj()
         przelacznik.watek.wait()
 
+
+def test_baza_drugiej_firmy_nieotwieralna_daje_ekran_awaryjny_a_nie_brak_okna(
+    qtbot, dwa_podmioty, pomost_zadan, monkeypatch
+):
+    """Przejście na firmę B z plikiem bazy, którego nie da się otworzyć (nie jest SQLite).
+    Okno A jest już zamknięte, więc `_na_nieudane_przelaczenie` w `aplikacja` ma pokazać ekran
+    awaryjny, a `quitOnLastWindowClosed` ma wrócić do True. Bez tego program zostaje bez okna i bez
+    komunikatu."""
+    from PySide6.QtWidgets import QApplication
+
+    from eliczydlo.gui import aplikacja
+    from eliczydlo.gui.watek_zdalny import utworz_watek as oryginalny_utworz_watek
+
+    a, b, _rejestr = dwa_podmioty
+    cfg_b = core_config.wczytaj(sciezka_config=b.plik_config)
+    cfg_b.sciezka("baza_danych").write_bytes(b"to nie jest baza SQLite\n" * 64)
+    cfg = core_config.wczytaj(sciezka_config=a.plik_config)
+
+    def z_podgladem_zadan(cfg_, entity_id=None):
+        watek = oryginalny_utworz_watek(cfg_, entity_id)
+        pomost_zadan.sledz(watek)
+        return watek
+
+    monkeypatch.setattr(aplikacja, "utworz_watek", z_podgladem_zadan)
+    monkeypatch.setattr(przelaczanie, "utworz_watek", z_podgladem_zadan)
+    okna: list[object] = []
+    awaryjne: list[BaseException] = []
+    monkeypatch.setattr(aplikacja, "_pokaz_okno_glowne", okna.append)
+    monkeypatch.setattr(
+        aplikacja,
+        "_pokaz_ekran_awaryjny",
+        lambda wyjatek, _sciezka_log, _uchwyty: awaryjne.append(wyjatek),
+    )
+    uchwyty: dict[str, object] = {}
+    aplikacja._wystartuj(cfg, None, uchwyty)
+    qtbot.waitUntil(lambda: len(okna) == 1, timeout=10000)
+    przelacznik = uchwyty["przelacznik"]
+    assert isinstance(przelacznik, PrzelacznikPodmiotu)
+    qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
+
+    try:
+        with qtbot.waitSignal(przelacznik.przelaczenie_nieudane, timeout=10000):
+            przelacznik.przelacz(NIP_B)
+        qtbot.waitUntil(lambda: len(awaryjne) == 1, timeout=10000)
+        assert not isinstance(awaryjne[0], OknoError)
+        assert przelacznik.okno is None
+        assert QApplication.quitOnLastWindowClosed() is True
+    finally:
+        przelacznik.watek.zatrzymaj()
+        przelacznik.watek.wait()
