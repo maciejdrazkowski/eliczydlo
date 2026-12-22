@@ -5,6 +5,15 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Okno zdalne: dane środka do korekty VAT z proporcji (rok i miesiąc oddania, nieruchomość) zapisują się z laptopa, tak jak w CLI i na stronie. Wcześniej zapis kończył się odmową, bo polecenie nie było na liście wywołań zdalnych.
+- Korekty VAT, źródło proporcji: numer faktury zakupu podany w oknie jest szukany po numerze z dokumentu albo po numerze w programie, tak jak w pojeździe i w danych środka. Numer pasujący do dwóch faktur odmawia bez zapisu, zamiast wpisać źródło do faktury o takim numerze w programie.
+- Okno CIT-8: przycisk „Otwórz plik” znika po zmianie roku i po zmianie podmiotu, a pytanie o nadpisanie pliku dotyczy roku, za który zlecono eksport, nawet gdy selektor roku zmienił się w trakcie pytania.
+- Okno DRA i RCA: podstawa przejęta od płatnika nie przechodzi na następnego pracownika. Pole czyści się po dopisaniu zasiłku, po wyborze innego pracownika i po przełączeniu podmiotu.
+- Faktury: `faktury wystaw-z-planu` drukuje wszystkie ostrzeżenia z wystawienia (VAT UE, termin wystawienia, limit zwolnienia z VAT, plik UPO), tak jak `faktury wystaw`, i każde tylko raz.
+- Place: `place umowa skoryguj --pit2 tak` na umowie bez PIT-2 odmawia bez `--pit2-platnikow`, tak jak `place umowa dodaj`. Wcześniej po cichu zapisywał 1/12 zamiast podanej liczby płatników.
+- Place: pomoc `--umowa` w `place fep ustaw`, `place fep zakoncz` i `place zasilek-zus wniosek-wyrownania` wskazuje `place umowa lista`, a nie nieistniejące `place umowy`. Pomoc `place pit11-adres`, `place pit11-wniosek`, `place osoba status` i `place osoba dane` mówi, że PESEL idzie ze wejścia standardowego.
+- Podatki, rachunek VAT: `podatki rachunek-vat obnizenie-lista` podaje numer wpisu, którego używa `obnizenie-usun --id`.
+- Podatki, wpłaty: `podatki wplata dodaj --rodzaj skladki_zus_platnika` z `--okres-obrotowy` odmawia, zamiast zapisać wpłatę i po cichu pominąć okres. Składki płatnika nie mają okresu obrotowego CIT.
 - Bank, propozycje: pozycja, która pasowałaby do propozycji, ale jej rachunek własny nie jest w kartotece albo nie ma waluty PLN, nie znika bez słowa. Okno, strona i `bank propozycje lista` pokazują ją z powodem (np. brak rachunku w kartotece, waluta EUR).
 - Bank, rozrachunki: korekta faktury walutowej zapłaconej na rachunek w innej walucie zostaje osobną pozycją w swojej walucie, a faktura znika z listy. Wcześniej korekta znikała z listy i z prognozy gotówki.
 - Bank, rozrachunki: wpłata ponad należność po korekcie zmniejszającej pokazuje kwotę do zwrotu (np. FV 1000 zł, wpłata 900 zł, korekta -300 zł daje 200 zł do zwrotu), a nie całą korektę. Ta sama kwota idzie do prognozy gotowki.
