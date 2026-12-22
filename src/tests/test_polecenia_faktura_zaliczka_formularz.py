@@ -26,7 +26,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import FakturyError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import polecenia
@@ -309,6 +309,154 @@ def test_zaliczka_dla_pracodawcy_bez_potwierdzenia_odmawia_a_z_potwierdzeniem_wy
         (wynik.wystawienie.faktura_id,),
     ).fetchone()
     assert tuple(wiersz) == ("ZAL", "100.00", "23.00", "123.00", 1)
+
+
+def _rozliczenie_z_formularza(cfg, conn, pola: dict, *, zaliczki: str):
+    with _klient_bez_sesji_ksef() as klient:
+        return polecenia.wystaw_zaliczke_z_formularza(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("rozliczenie z formularza, usluga okresowa"),
+            rodzaj="ROZ",
+            rok=2026,
+            nabywca_nip=NIP_NABYWCY,
+            srodowisko="test",
+            pola=pola,
+            pozycje=POZYCJE,
+            zaliczki=zaliczki,
+            tryb="offline",
+            http=klient,
+        )
+
+
+def test_rozliczenie_okresowe_bez_daty_sprzedazy_odmawia_przed_numeracja(cfg, conn):
+    """Usługa okresowa na ROZ bez jawnej daty sprzedaży to odmowa PRZED numerem. Pusta data nie dostaje
+    daty wystawienia: koniec okresu rozliczeniowego (art. 14 ust. 1e PIT) to inna data niż wystawienie.
+    Bez poprawki pusta data wpadała w wystawienie i ROZ powstawała bez błędu."""
+    zal = _wystaw_zal(cfg, conn, dict(POLA))
+    with pytest.raises(BladFormularzaFakturyError, match="jawnej daty sprzedaży"):
+        _rozliczenie_z_formularza(
+            cfg,
+            conn,
+            {**POLA, "usluga_okresowa": True, "data_sprzedazy": ""},
+            zaliczki=zal.wystawienie.numer,
+        )
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy WHERE seria = 'ROZ'").fetchone()[0] == 0
+
+
+def test_rozliczenie_okresowe_przychod_w_koncu_okresu_a_nie_w_dacie_wystawienia(cfg, conn):
+    """Czynsz za październik 2026: ROZ wystawiona 28.09.2026, data sprzedaży 31.10.2026 (koniec okresu).
+    Przychód jest 31.10 (art. 14 ust. 1e PIT), więc wpis KPiR ma miesiąc 2026-10 i kol. 9 = 1000,00.
+    Liczba ręcznie: netto zamówienia 1000,00 zł (VAT 23 % = 230,00 zł, brutto 1230,00 zł), zaliczka
+    brutto 123,00 zł nie jest przychodem, więc do KPiR wchodzi pełne netto 1000,00 zł.
+    Test pilnuje flagi usługi okresowej na drodze adaptera do daty przychodu: bez tej flagi przychód liczy
+    się z min(28.09, 31.10) = 28.09, czyli wpis w 2026-09. Sam adapter przekazywał flagę już wcześniej,
+    więc ten test nie dowodzi odmowy bez daty ani znacznika w CLI; to pilnują testy niżej i w CLI."""
+    zal = _wystaw_zal(cfg, conn, dict(POLA))
+    wynik = _rozliczenie_z_formularza(
+        cfg,
+        conn,
+        {**POLA, "data_wystawienia": "2026-09-28", "data_sprzedazy": "2026-10-31", "usluga_okresowa": True},
+        zaliczki=zal.wystawienie.numer,
+    )
+    wpis = conn.execute(
+        "SELECT miesiac, data_zdarzenia, kol9_wartosc_sprzedanych_towarow FROM kpir_wpis WHERE id = ?",
+        (wynik.kpir_wpis_id,),
+    ).fetchone()
+    assert wpis[0] == "2026-10"
+    assert wpis[1] == "2026-10-31"
+    assert Decimal(wpis[2]) == Decimal("1000.00")
+
+
+def test_zal_z_art19a_odmawia_przed_numeracja_takze_z_terminem(cfg, conn):
+    """Zaliczka nie przyjmuje usługi z art. 19a ust. 5 pkt 4 (art. 19a ust. 8 pkt 2): odmowa wychodzi
+    przed numerem, a komunikat mówi, że wystawia się fakturę za usługę. Z terminem wcześniej odmawiał warunek
+    „Faktura ZAL nie ma terminu płatności” (`wystaw_zaliczke_lub_rozliczenie`), bez wyjaśnienia o art. 19a.
+    Bez terminu przygotowanie danych zgłaszało brak terminu (`DaneFaktury`).
+    Bez poprawki więc test jest czerwony w obu wariantach."""
+    for termin in ("", "2026-10-15"):
+        with pytest.raises(BladFormularzaFakturyError, match="art. 19a ust. 8 pkt 2"):
+            _wystaw_zal(cfg, conn, {**POLA, "usluga_art19a_5pkt4": True}, termin=termin)
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_podglad_zal_z_art19a_odmawia_jak_zapis(cfg, conn):
+    """Podgląd potwierdzenia ZAL z art. 19a odmawia przed zgodą tym samym komunikatem co zapis."""
+    with pytest.raises(BladFormularzaFakturyError, match="art. 19a ust. 8 pkt 2"):
+        polecenia.podsumuj_zaliczkowa_z_formularza(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("podgląd zaliczki z art. 19a"),
+            rodzaj="ZAL",
+            nabywca_nip=NIP_NABYWCY,
+            pola={**POLA, "usluga_art19a_5pkt4": True},
+            pozycje=POZYCJE,
+            kwota_zaplaty="123,00",
+            stawka="23",
+            data_otrzymania="2026-09-01",
+            termin="2026-10-15",
+        )
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_zal_z_terminem_odmawia_w_podgladzie_tak_samo_jak_przy_zapisie(cfg, conn):
+    """Zaliczka nie ma terminu płatności, bo zapłata jest już otrzymana. Podgląd odmawia przed zgodą
+    tym samym kodem co zapis, więc okno nie pokazuje kwot dokumentu, którego zapis odrzuci."""
+    with pytest.raises(FakturyError, match="nie ma terminu płatności") as blad_podgladu:
+        polecenia.podsumuj_zaliczkowa_z_formularza(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("podgląd zaliczki z terminem"),
+            rodzaj="ZAL",
+            nabywca_nip=NIP_NABYWCY,
+            pola=dict(POLA),
+            pozycje=POZYCJE,
+            kwota_zaplaty="123,00",
+            stawka="23",
+            data_otrzymania="2026-09-01",
+            termin="2026-10-15",
+        )
+    with pytest.raises(FakturyError, match="nie ma terminu płatności") as blad_zapisu:
+        _wystaw_zal(cfg, conn, dict(POLA), termin="2026-10-15")
+    assert blad_podgladu.value.kod == blad_zapisu.value.kod == "faktury.zaliczka_zly_zestaw"
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_rozliczenie_z_art19a_podglad_liczy_kwoty_z_terminem_a_bez_niego_odmawia(cfg, conn):
+    """ROZ z usługą z art. 19a: zamówienie 1000,00 zł netto (VAT 230,00, brutto 1230,00), zaliczka ZAL 123,00 zł
+    brutto (netto 100,00, VAT 23,00). Liczba ręcznie: netto 1000,00 − 100,00 = 900,00; VAT 230,00 − 23,00 = 207,00;
+    brutto 1230,00 − 123,00 = 1107,00. Z terminem podgląd je pokazuje, bez terminu odmawia przed zgodą.
+    Bez przekazania terminu do podglądu test jest czerwony (argument nie istnieje albo brak terminu)."""
+    zal = _wystaw_zal(cfg, conn, dict(POLA))
+    pola = {**POLA, "usluga_art19a_5pkt4": True, "data_sprzedazy": ""}
+    podglad = polecenia.podsumuj_zaliczkowa_z_formularza(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("podgląd ROZ z art. 19a"),
+        rodzaj="ROZ",
+        nabywca_nip=NIP_NABYWCY,
+        pola=pola,
+        pozycje=POZYCJE,
+        zaliczki=zal.wystawienie.numer,
+        termin="2026-10-15",
+    )
+    assert (podglad.netto, podglad.vat, podglad.brutto) == (
+        Decimal("900.00"),
+        Decimal("207.00"),
+        Decimal("1107.00"),
+    )
+    with pytest.raises(BladFormularzaFakturyError, match="terminu płatności"):
+        polecenia.podsumuj_zaliczkowa_z_formularza(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("podgląd ROZ z art. 19a bez terminu"),
+            rodzaj="ROZ",
+            nabywca_nip=NIP_NABYWCY,
+            pola=pola,
+            pozycje=POZYCJE,
+            zaliczki=zal.wystawienie.numer,
+            termin="",
+        )
 
 
 def _zaliczka_na_kwote(cfg, conn, kwota_zaplaty: str) -> str:

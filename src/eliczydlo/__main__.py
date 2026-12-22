@@ -4636,7 +4636,10 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
         "--termin",
         default=None,
         metavar="YYYY-MM-DD",
-        help="termin płatności rozrachunku: wymagany dla ROZ w księgach spółki, zabroniony dla ZAL",
+        help=(
+            "termin płatności rozrachunku: wymagany dla ROZ w księgach spółki i dla ROZ z --usluga-art19a-5pkt4 "
+            "(także w JDG), zabroniony dla ZAL"
+        ),
     )
     parser.add_argument(
         "--potwierdz-9a",
@@ -4683,6 +4686,15 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="usługa budowlana lub budowlano-montażowa (termin wystawienia z art. 106i ust. 3 pkt 1 ustawy o VAT)",
     )
+    parser.add_argument(
+        "--usluga-art19a-5pkt4",
+        action="store_true",
+        help=(
+            "usługa z art. 19a ust. 5 pkt 4 ustawy o VAT (najem, dzierżawa, leasing, stała obsługa prawna "
+            "i biurowa, telekomunikacja, ochrona, dystrybucja). Faktura ZAL jej nie przyjmuje: zaliczka nie rodzi "
+            "obowiązku (ust. 8 pkt 2), a ZAL nie ma terminu. Znacznik idzie na fakturę podstawową albo ROZ."
+        ),
+    )
 
 
 def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
@@ -4708,6 +4720,9 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     zaliczka: "DaneZaliczki | None" = None
     zaliczki_ids: tuple[int, ...] = ()
     try:
+        klienci_polecenia.sprawdz_zaliczke_wobec_art19a(
+            "ZAL" if args.faktury_polecenie == "zaliczka" else "ROZ", args.usluga_art19a_5pkt4
+        )
         data_wystawienia = date.fromisoformat(args.data) if args.data else date.today()
         data_sprzedazy = data_wystawienia
         # Termin idzie do XML (`Platnosc/TerminPlatnosci`) i do rozrachunku spółki, tak jak z okna.
@@ -4717,6 +4732,13 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             data_sprzedazy = date.fromisoformat(args.data_otrzymania)
             zaliczka = uslugi_faktury.zaliczka_z_napisow(args.kwota_zaplaty, args.stawka, data_sprzedazy.isoformat())
         else:
+            # Puste to data wystawienia (jak w FV), ale usługa okresowa ma przychód na koniec okresu: bez jawnej daty odmowa.
+            if getattr(args, "usluga_okresowa", False) and args.data_sprzedazy is None:
+                raise FakturyError(
+                    "Usługa okresowa wymaga jawnej --data-sprzedazy (koniec okresu rozliczeniowego); program nie zgaduje tej daty.",
+                    kod="faktury.okresowa_bez_daty_sprzedazy",
+                )
+            data_sprzedazy = date.fromisoformat(args.data_sprzedazy) if args.data_sprzedazy else data_wystawienia
             ids: list[int] = []
             for numer in args.zaliczka:
                 id_zaliczki = uslugi_faktury.faktura_po_numerze(conn, numer)
@@ -4746,6 +4768,8 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 nabywca_adres_l2=args.adres_l2,
                 tryb_vat=args.tryb_vat,
                 usluga_budowlana=args.usluga_budowlana,
+                usluga_art19a_5pkt4=args.usluga_art19a_5pkt4,
+                usluga_okresowa=bool(getattr(args, "usluga_okresowa", False)),
                 termin_platnosci=termin,
             ),
             pozycje,
@@ -14180,7 +14204,9 @@ def _polecenie_faktury_plan_podglad(args: argparse.Namespace) -> int:
     print(
         f"  miejsce: {p['miejsce_wystawienia']}; tryb VAT: {p['tryb_vat']}; "
         f"GTU: {plan.gtu or 'brak'}; TP: {'tak' if plan.tp else 'nie'}; "
-        f"usługa budowlana: {'tak' if plan.usluga_budowlana else 'nie'}"
+        f"usługa budowlana: {'tak' if plan.usluga_budowlana else 'nie'}; "
+        f"usługa z art. 19a ust. 5 pkt 4: {'tak' if p.get('usluga_art19a_5pkt4') else 'nie'}; "
+        f"usługa okresowa: {'tak' if p.get('usluga_okresowa') else 'nie'}"
     )
     print("  pozycje:")
     for numer, w in enumerate(plan.pozycje, start=1):
@@ -19897,7 +19923,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         type=date.fromisoformat,
         default=None,
         metavar="YYYY-MM-DD",
-        help="nowy termin płatności (Platnosc/TerminPlatnosci w korekcie); bez flagi korekta go nie podaje",
+        help=(
+            "nowy termin płatności (TerminPlatnosci w korekcie). Wymagany dla FV i ROZ w księgach spółki oraz "
+            "dla FV i ROZ z usługą z art. 19a ust. 5 pkt 4 także w JDG. Program go nie przenosi z faktury "
+            "korygowanej; bez flagi korekta go nie podaje"
+        ),
     )
     koryguj_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
     koryguj_parser.add_argument(
@@ -19935,6 +19965,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         metavar="NUMER",
         help="numer wystawionej faktury zaliczkowej, np. ZAL/2026/1; powtórz dla każdej",
+    )
+    rozliczenie_parser.add_argument(
+        "--data-sprzedazy",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="data sprzedaży ROZ; domyślnie data wystawienia, a przy --usluga-okresowa wymagana (koniec okresu)",
+    )
+    rozliczenie_parser.add_argument(
+        "--usluga-okresowa",
+        action="store_true",
+        help=(
+            "usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e ustawy o PIT): przychód na koniec okresu, "
+            "czyli w dacie sprzedaży; wymaga --data-sprzedazy"
+        ),
     )
 
     odrzucone_parser = faktury_sub.add_parser(

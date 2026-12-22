@@ -1632,6 +1632,16 @@ def _przygotuj_korekte(
         raise FakturyError(
             f"Treści faktury {numer_korygowanej} nie odtworzono pewnie z jej XML, więc "
             f"nie ma od czego liczyć korekty: {blad}", kod="faktury.korekta_niedozwolona") from blad
+    # Usługa z art. 19a ust. 5 pkt 4 ma obowiązek VAT zależny od terminu płatności, a korekta dziedziczy
+    # znacznik z korygowanej. Termin w JDG nie wynika z faktury korygowanej, więc bez tej odmowy `DaneFaktury`
+    # zgłasza ValueError dopiero przy budowie treści w `wystaw`, czyli w CLI jako ślad stosu. Spółka dostaje
+    # tę odmowę wcześniej (`uslugi.ksiegi_dokumenty`, `ksiegi.termin_niewskazany`), więc tutaj tylko KPiR.
+    if kpir and f["seria"] != "ZAL" and korygowana.usluga_art19a_5pkt4 and termin_platnosci is None:
+        raise FakturyError(
+            f"Korekta faktury {numer_korygowanej} jest usługą z art. 19a ust. 5 pkt 4: obowiązek VAT zależy od "
+            "terminu płatności, a termin nie wynika z faktury korygowanej i program go nie przenosi. Podaj termin "
+            "korekty: w CLI `faktury koryguj --termin RRRR-MM-DD`, w oknie i na stronie pole „Termin płatności”.",
+            kod="faktury.korekta_niedozwolona")
     # Treść korekty (pozycje „przed” i „po”, typ, przyczyna, daty) sprawdza i
     # buduje `faktury.korekta` — reguła 19: dane faktury konstruuje
     # wyłącznie `faktury/**`.
