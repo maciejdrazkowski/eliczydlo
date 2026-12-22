@@ -10128,7 +10128,8 @@ class RozliczenieRozrachunku:
 class WierszRozrachunku:
     id: int
     zapis_id: int
-    numer_dekretu: int
+    #: Numer w dzienniku okresu; `None` dla zapisu z bilansu otwarcia.
+    numer_dekretu: int | None
     konto: str
     nip: str
     rodzaj: str

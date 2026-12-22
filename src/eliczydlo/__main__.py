@@ -1649,7 +1649,8 @@ def _polecenie_ksiegi_rozrachunki_lista(args: argparse.Namespace) -> int:
         print("Brak rozrachunków. Zapis na koncie kontrahenta otwiera się: ksiegi rozrachunki otworz --zapis N --termin RRRR-MM-DD")
     for r in rozrachunki:
         print(
-            f"rozrachunek {r.id}: zapis {r.zapis_id}, dekret {r.numer_dekretu}, konto {r.konto}, "
+            f"rozrachunek {r.id}: zapis {r.zapis_id}, dekret {'-' if r.numer_dekretu is None else r.numer_dekretu}, "
+            f"konto {r.konto}, "
             f"NIP {r.nip}, {r.rodzaj}, termin {r.termin}, kwota {r.kwota}, rozliczono {r.rozliczono}, "
             f"pozostało {r.pozostalo}"
         )
