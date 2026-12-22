@@ -52,7 +52,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi; grudzień 2027: stan prawny kar z art. 106ni od 1.01.2028 |
 | ZUS ZUA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, z przesunięciem z soboty i dnia wolnego na dzień roboczy (art. 57 § 4 KPA); znika po odnotowaniu złożonego pliku ZUA tej umowy |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
-| Limit kas | `uslugi.skrzynka._pozycje_kasy_limitu` | sprzedaż konsumentom w roku powyżej progu 20 000 zł: od 1 stycznia następnego roku zwolnienie z obowiązku kas nie przysługuje (DU/2024/1902 § 3 ust. 1 pkt 1) |
+| Limit kas | `uslugi.skrzynka._pozycje_kasy_limitu` | sprzedaż konsumentów powyżej progu 20 000 zł: w roku następnym od 1 stycznia zwolnienie nie przysługuje; w roku narastająco powyżej progu zwolnienie traci moc po dwóch miesiącach od miesiąca przekroczenia (DU/2024/1902 § 3 ust. 1 pkt 1, § 5 ust. 1 pkt 1) |
 | Zapłata poza MPP | `uslugi.skrzynka._pozycje_zaplat_poza_mpp` | zapłata za fakturę zakupu z P_18A = 1 i kwotą powyżej progu, zatwierdzona jako poza MPP (`bank rozstrzygnij --mpp nie`): ryzyko do 30 % podatku od pozycji z załącznika nr 15 (płatności od 1.11.2019) i korekta kosztu wg daty wystawienia faktury |
 | Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
 | Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali; bez profilu podatkowego pozycja „Zablokowane” |
@@ -4428,32 +4428,91 @@ _UWAGA_PO_TERMINIE = (
 )
 
 
-def _pozycje_kasy_limitu(conn: sqlite3.Connection, rok: int) -> tuple[PozycjaSkrzynki, ...]:
-    """Sprzedaż konsumentom w roku `rok` powyżej progu: od 1 stycznia następnego roku zwolnienie z obowiązku
-    prowadzenia kas nie przysługuje (DU/2024/1902 § 3 ust. 1 pkt 1). Sumę i próg liczy `raport_kasy`, ta sama
-    funkcja co ostrzeżenie przy zapisie raportu RO. Brak progu w rejestrze na następny rok to brak pozycji."""
-    przekroczenie = rv_raport_kasy.sprzedaz_poza_zwolnieniem(conn, rok + 1)
-    if przekroczenie is None:
-        return ()
-    prog = rejestr_regul.wartosc(rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM, date(rok + 1, 1, 1))
-    return (
-        PozycjaSkrzynki(
-            identyfikator=f"kasy-limit:{rok + 1}",
-            kategoria="Do decyzji",
-            waga="Wysoki",
-            tytul=f"Brak zwolnienia z kas w {rok + 1} r.",
-            zdanie=(
-                f"Sprzedaż konsumentom w {rok} r. wyniosła {formatuj_kwote(przekroczenie)} zł, powyżej "
-                f"{formatuj_kwote(prog)} zł. Zwolnienie z obowiązku prowadzenia kas nie przysługuje w {rok + 1} r. "
-                "Suma jest dolną granicą: program liczy raporty RO i faktury do nabywców bez NIP."
-            ),
-            termin=None,
-            termin_tekst="",
-            zrodlo="VAT",
-            cel_nawigacji="VAT i JPK",
-            naprawa=f"Przed 1 stycznia {rok + 1} r. zapewnij kasę rejestrującą i wpisuj dobowe raporty RO.",
-        ),
+def _pozycja_kasy(identyfikator: str, tytul: str, zdanie: str, naprawa: str) -> PozycjaSkrzynki:
+    return PozycjaSkrzynki(
+        identyfikator=identyfikator,
+        kategoria="Do decyzji",
+        waga="Wysoki",
+        tytul=tytul,
+        zdanie=zdanie,
+        termin=None,
+        termin_tekst="",
+        zrodlo="VAT",
+        cel_nawigacji="VAT i JPK",
+        naprawa=naprawa,
     )
+
+
+def _koniec_zwolnienia_z_kas(miesiac: str) -> date:
+    """Pierwszy dzień trzeciego miesiąca po `miesiac` (RRRR-MM): zwolnienie traci moc po upływie dwóch miesięcy
+    następujących po miesiącu przekroczenia (DU/2024/1902 § 5 ust. 1 pkt 1), więc od tego dnia kasa jest wymagana."""
+    rok, miesiac_nr = int(miesiac[:4]), int(miesiac[5:7])
+    return date(rok + (miesiac_nr + 2) // 12, (miesiac_nr + 2) % 12 + 1, 1)
+
+
+def _pozycje_kasy_limitu(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tuple[PozycjaSkrzynki, ...]:
+    """Zwolnienie z obowiązku prowadzenia kas w roku `rok` (DU/2024/1902 § 3 ust. 1 pkt 1 i § 5 ust. 1):
+    (a) sprzedaż konsumentów w roku poprzednim powyżej progu: zwolnienia nie ma od 1 stycznia `rok`;
+    (b) narastająco w `rok` powyżej progu w miesiącu M: zwolnienie traci moc po dwóch miesiącach po M, czyli od
+    pierwszego dnia M+3 (§ 5 ust. 1 pkt 1). Podatnik rozpoczynający działalność w `rok` ma próg w proporcji do
+    przewidywanej sprzedaży (§ 3 ust. 1 pkt 2, § 5 ust. 1 pkt 2), więc program tej daty nie liczy, tylko zgłasza przekroczenie;
+    (c) sprzedaż w `rok` powyżej progu: zwolnienia nie ma od 1 stycznia `rok + 1`.
+    Sumy i próg liczy `raport_kasy`, ta sama funkcja co ostrzeżenie przy zapisie raportu RO. Brak progu w rejestrze to brak pozycji."""
+    pozycje: list[PozycjaSkrzynki] = []
+    poprzedni = rv_raport_kasy.sprzedaz_poza_zwolnieniem(conn, rok)
+    if poprzedni is not None:
+        prog = rejestr_regul.wartosc(rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM, date(rok, 1, 1))
+        pozycje.append(
+            _pozycja_kasy(
+                f"kasy-limit:{rok}",
+                f"Brak zwolnienia z kas w {rok} r.",
+                f"Sprzedaż konsumentów w {rok - 1} r. wyniosła {formatuj_kwote(poprzedni)} zł, powyżej "
+                f"{formatuj_kwote(prog)} zł. Zwolnienie z obowiązku prowadzenia kas nie przysługuje w {rok} r. "
+                "Suma jest dolną granicą: program liczy raporty RO i faktury do nabywców bez NIP.",
+                f"Od 1 stycznia {rok} r. zapewnij kasę rejestrującą i wpisuj dobowe raporty RO.",
+            )
+        )
+    miesiac = rv_raport_kasy.miesiac_przekroczenia_konsumentom(conn, rok)
+    if miesiac is not None:
+        prog = rejestr_regul.wartosc(rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM, date(rok, 1, 1))
+        miesiac_tekst = f"{miesiac[5:7]}.{miesiac[:4]}"
+        if cfg.data_rozpoczecia.year == rok:
+            pozycje.append(
+                _pozycja_kasy(
+                    f"kasy-limit-narastajaco:{rok}",
+                    f"Zwolnienie z kas w {rok} r. może nie przysługiwać",
+                    f"Sprzedaż konsumentów narastająco w {rok} r. przekroczyła {formatuj_kwote(prog)} zł w {miesiac_tekst}. "
+                    f"Podatnik rozpoczął działalność w {rok} r., więc próg liczy się w proporcji do przewidywanej "
+                    "sprzedaży (DU/2024/1902 § 3 ust. 1 pkt 2 i § 5 ust. 1 pkt 2); program tej daty nie liczy.",
+                    "Ustal z biurem dzień, od którego kasa jest wymagana, i wpisuj dobowe raporty RO.",
+                )
+            )
+        else:
+            od = _koniec_zwolnienia_z_kas(miesiac)
+            pozycje.append(
+                _pozycja_kasy(
+                    f"kasy-limit-od:{rok}",
+                    f"Brak zwolnienia z kas od {od:%d.%m.%Y}",
+                    f"Sprzedaż konsumentów narastająco w {rok} r. przekroczyła {formatuj_kwote(prog)} zł w {miesiac_tekst}. "
+                    "Zwolnienie traci moc po upływie dwóch miesięcy następujących po tym miesiącu, czyli od "
+                    f"{od:%d.%m.%Y} (DU/2024/1902 § 5 ust. 1 pkt 1).",
+                    f"Od {od:%d.%m.%Y} zapewnij kasę rejestrującą i wpisuj dobowe raporty RO.",
+                )
+            )
+    przekroczenie = rv_raport_kasy.sprzedaz_poza_zwolnieniem(conn, rok + 1)
+    if przekroczenie is not None:
+        prog = rejestr_regul.wartosc(rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM, date(rok + 1, 1, 1))
+        pozycje.append(
+            _pozycja_kasy(
+                f"kasy-limit:{rok + 1}",
+                f"Brak zwolnienia z kas w {rok + 1} r.",
+                f"Sprzedaż konsumentów w {rok} r. wyniosła {formatuj_kwote(przekroczenie)} zł, powyżej "
+                f"{formatuj_kwote(prog)} zł. Zwolnienie z obowiązku prowadzenia kas nie przysługuje w {rok + 1} r. "
+                "Suma jest dolną granicą: program liczy raporty RO i faktury do nabywców bez NIP.",
+                f"Przed 1 stycznia {rok + 1} r. zapewnij kasę rejestrującą i wpisuj dobowe raporty RO.",
+            )
+        )
+    return tuple(pozycje)
 
 
 def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
@@ -6386,7 +6445,7 @@ def skrzynka_pracy(
         ("Stawki na nowy rok", lambda: _pozycje_stawek(cfg, dzisiaj)),
         ("Limit zwolnienia VAT", lambda: _pozycje_limitu_vat(cfg, conn, rok, dzisiaj)),
         ("Zwolnienie SME", lambda: _pozycje_sme(conn, rok, dzisiaj)),
-        ("Limit kas", lambda: _pozycje_kasy_limitu(conn, rok)),
+        ("Limit kas", lambda: _pozycje_kasy_limitu(cfg, conn, rok)),
         ("Naliczony VAT przed utratą", lambda: _pozycje_naliczonego_przed_utrata(cfg, conn, rok)),
         ("Faktury zw po utracie", lambda: _pozycje_zw_po_utracie(cfg, conn, rok)),
         ("KSeF od 2027", lambda: _pozycje_zmian_ksef(conn, dzisiaj)),

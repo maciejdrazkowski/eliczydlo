@@ -37,6 +37,16 @@ _OKRES = "2026-12"
 _DATA = "2026-12-10"
 #: Podmiot JDG (KPiR) do zapisu RO: zamknięcie miesięcy sprawdza `cfg`, a te testy nie zamykają miesięcy.
 _CFG_JDG = Konfiguracja(katalog_glowny=Path("."), dane_surowe={"firma": {"forma_prawna": "jdg"}})
+#: JDG działający od 2020 r.: sprzedaż w 2026 r. nie jest sprzedażą rozpoczynającego, więc skrzynka podaje datę.
+_CFG_JDG_DZIALALNOSC = Konfiguracja(
+    katalog_glowny=Path("."),
+    dane_surowe={"firma": {"forma_prawna": "jdg"}, "dzialalnosc": {"data_rozpoczecia": "2020-01-01"}},
+)
+#: JDG rozpoczęty 14.07.2026: sprzedaż w 2026 r. to sprzedaż rozpoczynającego, więc skrzynka nie podaje daty.
+_CFG_JDG_ROZPOCZETY_2026 = Konfiguracja(
+    katalog_glowny=Path("."),
+    dane_surowe={"firma": {"forma_prawna": "jdg"}, "dzialalnosc": {"data_rozpoczecia": "2026-07-14"}},
+)
 
 
 @pytest.fixture
@@ -262,16 +272,45 @@ def test_wynik_raportu_ryczaltowca_idzie_do_ewidencji_a_nie_do_kpir(conn):
 
 
 def test_skrzynka_pokazuje_brak_zwolnienia_gdy_sprzedaz_konsumentow_przekroczyla_prog(conn):
-    # 25 000,00 zł brutto w 2026 r. przy progu 20 000 zł (ręcznie: 25 000 > 20 000): od 1.01.2027 zwolnienia nie ma.
+    # 25 000,00 zł brutto w czerwcu 2026 r. przy progu 20 000 zł (ręcznie: 25 000 > 20 000). Przekroczenie w czerwcu:
+    # zwolnienie traci moc po lipcu i sierpniu, czyli od 1.09.2026 (§ 5 ust. 1 pkt 1). Od 1.01.2027 zwolnienia też nie ma.
     _zapisz(conn, data_raportu="2026-06-30", brutto="25000,00", stawka="8")
-    pozycje = skrzynka._pozycje_kasy_limitu(conn, 2026)
+    pozycje = skrzynka._pozycje_kasy_limitu(_CFG_JDG_DZIALALNOSC, conn, 2026)
+    assert [p.identyfikator for p in pozycje] == ["kasy-limit-od:2026", "kasy-limit:2027"]
+    assert pozycje[0].tytul == "Brak zwolnienia z kas od 01.09.2026"
+
+
+def test_przekroczenie_w_marcu_daje_zwolnienie_do_1_czerwca(conn):
+    # 25 000,00 zł brutto w marcu 2026 r. przekracza 20 000 zł narastająco: zwolnienie traci moc po kwietniu i maju,
+    # więc kasa jest wymagana od 1.06.2026.
+    _zapisz(conn, data_raportu="2026-03-15", brutto="25000,00", stawka="8")
+    pozycje = skrzynka._pozycje_kasy_limitu(_CFG_JDG_DZIALALNOSC, conn, 2026)
+    assert [p.identyfikator for p in pozycje] == ["kasy-limit-od:2026", "kasy-limit:2027"]
+    assert pozycje[0].tytul == "Brak zwolnienia z kas od 01.06.2026"
+
+
+def test_przekroczenie_w_roku_widoczne_w_nastepnym_roku_jako_brak_zwolnienia_od_stycznia(conn):
+    # Suma 2026 r. 25 000,00 zł przekracza próg: w 2027 r. zwolnienia nie ma od 1 stycznia (§ 3 ust. 1 pkt 1).
+    # Pozycja w 2027 r. ma tytuł na ten rok, bo zwolnienie w tym roku już nie przysługuje.
+    _zapisz(conn, data_raportu="2026-06-30", brutto="25000,00", stawka="8")
+    pozycje = skrzynka._pozycje_kasy_limitu(_CFG_JDG_DZIALALNOSC, conn, 2027)
     assert [p.identyfikator for p in pozycje] == ["kasy-limit:2027"]
+    assert pozycje[0].tytul == "Brak zwolnienia z kas w 2027 r."
+
+
+def test_podatnik_rozpoczety_w_roku_dostaje_zgloszenie_bez_daty(conn):
+    # Podatnik rozpoczął działalność 14.07.2026: próg liczy się w proporcji do przewidywanej sprzedaży, więc program
+    # nie podaje daty, tylko zgłasza narastające przekroczenie 20 000 zł w czerwcu.
+    _zapisz(conn, data_raportu="2026-06-30", brutto="25000,00", stawka="8")
+    pozycje = skrzynka._pozycje_kasy_limitu(_CFG_JDG_ROZPOCZETY_2026, conn, 2026)
+    assert [p.identyfikator for p in pozycje] == ["kasy-limit-narastajaco:2026", "kasy-limit:2027"]
+    assert "program tej daty nie liczy" in pozycje[0].zdanie
 
 
 def test_skrzynka_bez_pozycji_gdy_sprzedaz_miesci_sie_w_progu(conn):
     # 19 999,99 zł brutto w 2026 r. to poniżej progu 20 000 zł: zwolnienie na 2027 r. zostaje.
     _zapisz(conn, data_raportu="2026-06-30", brutto="19999,99", stawka="8")
-    assert skrzynka._pozycje_kasy_limitu(conn, 2026) == ()
+    assert skrzynka._pozycje_kasy_limitu(_CFG_JDG_DZIALALNOSC, conn, 2026) == ()
 
 
 @pytest.fixture

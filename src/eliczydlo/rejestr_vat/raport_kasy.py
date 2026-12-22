@@ -292,6 +292,40 @@ def sprzedaz_poza_zwolnieniem(conn: sqlite3.Connection, rok: int) -> Decimal | N
     return poprzedni if poprzedni > prog else None
 
 
+def miesiac_przekroczenia_konsumentom(conn: sqlite3.Connection, rok: int) -> str | None:
+    """Pierwszy miesiąc `RRRR-MM` roku `rok`, w którym narastająca sprzedaż konsumentów przekroczyła próg
+    zwolnienia (DU/2024/1902 § 5 ust. 1 pkt 1). `None`, gdy nie przekroczyła, albo zwolnienie w `rok` nie obowiązuje.
+    Te same wiersze co `sprzedaz_konsumentom`, tylko sumowane miesiąc po miesiącu w kolejności dat."""
+    dzien = date(rok, 1, 1)
+    if not any(
+        r.klucz == rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM and r.obowiazuje(dzien)
+        for r in rejestr_regul.REGULY
+    ):
+        return None
+    miesieczne: dict[str, Decimal] = {}
+    for okres, brutto in conn.execute(
+        "SELECT okres, brutto FROM rejestr_vat_raport_kasy WHERE okres LIKE ?",
+        (f"{rok:04d}-%",),
+    ).fetchall():
+        if brutto is not None:
+            miesieczne[okres] = miesieczne.get(okres, Decimal("0")) + Decimal(brutto)
+    for okres, brutto in conn.execute(
+        "SELECT substr(data_wystawienia, 1, 7), brutto FROM faktura_sprzedazy WHERE nabywca_rodzaj_id = 'brak_id' "
+        f"AND status IN ({', '.join('?' for _ in _STATUSY_WYSTAWIONE)}) "
+        "AND substr(data_wystawienia, 1, 4) = ?",
+        (*_STATUSY_WYSTAWIONE, f"{rok:04d}"),
+    ).fetchall():
+        if brutto is not None:
+            miesieczne[okres] = miesieczne.get(okres, Decimal("0")) + Decimal(brutto)
+    prog = rejestr_regul.wartosc(rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM, dzien)
+    narastajaco = Decimal("0")
+    for okres in sorted(miesieczne):
+        narastajaco += miesieczne[okres]
+        if narastajaco > prog:
+            return okres
+    return None
+
+
 def okres_raportu(conn: sqlite3.Connection, dowod: str) -> str:
     """Miesiąc raportu o numerze `dowod` (`RO/RRRR/NNNN`), żeby sprawdzić zamknięcie przed usunięciem."""
     wiersz = conn.execute(
