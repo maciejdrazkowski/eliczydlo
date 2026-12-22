@@ -1939,18 +1939,22 @@ _KODY_ZAPLATY_BEZ_KWOTY = ("kontrahent.zaplata_bez_kwoty_w_walucie", "kontrahent
 def _zaplacono(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
     """Suma zapłat faktury zakupu w walucie faktury, tak jak jej brutto. Zapłata z wyciągu wchodzi, gdy rachunek ma
     walutę faktury, albo gdy przy tej pozycji jest wiersz różnicy kursowej z kwotą w walucie faktury. Zapłata
-    gotówkowa jest w złotych, więc wchodzi tylko przy fakturze w PLN. Reszta to `BankError`: program nie przelicza
+    gotówkowa i ręczna zapłata na metodzie kasowej są w złotych, więc wchodzą tylko przy fakturze w PLN. Reszta to
+    `BankError`: program nie przelicza
     kwot kursem na oko, więc nie wie, ile z faktury zapłacono, i nie oznacza jej jako zapłaconej."""
     waluta_faktury = conn.execute(
         "SELECT waluta FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
     ).fetchone()[0]
     suma = _zaplacono_z_wyciagu(conn, faktura_zakupu_id, waluta_faktury)
     for (kwota,) in conn.execute(
-        "SELECT kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+        "SELECT kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ? "
+        "UNION ALL SELECT kwota_brutto FROM vat_kasowy_zaplata_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_zakupu_id, faktura_zakupu_id),
     ).fetchall():
         if waluta_faktury != "PLN":
             raise BankError(
-                f"Zapłata gotówkowa jest w złotych, a faktura w {waluta_faktury}: kwota w walucie faktury nieznana.",
+                f"Zapłata gotówkowa albo ręczna na metodzie kasowej jest w złotych, a faktura w {waluta_faktury}: "
+                "kwota w walucie faktury nieznana.",
                 kod="kontrahent.zaplata_gotowkowa_w_walucie",
             )
         suma += Decimal(kwota)
