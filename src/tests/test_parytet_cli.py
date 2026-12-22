@@ -79,10 +79,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.ksiegi", "pola_podpisu"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.ksiegi", "pola_tekstow"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.podatki", "pola_danych_pit36"): _POLA_FORMULARZA,
-    ("eliczydlo.uslugi.place", "plik_pit11"): (
-        "wskazanie wystawionego pliku PIT-11 do pobrania przez okno zdalne i stronę; tylko odczyt. "
-        "CLI `place pit11 --katalog` zapisuje plik tam, gdzie wskaże użytkownik, więc nie ma czego pobierać."
-    ),
     ("eliczydlo.uslugi.backup", "powod_wysylki_plikow"): (
         "odczyt powodu odmowy wysyłki plików dla strony (zamiast formularza); tylko odczyt. "
         "CLI `backup pliki` dostaje ten sam powód jako odmowę `wyslij_pliki` przed połączeniem, "
@@ -657,6 +653,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "przychody_pit8ar"),
         (_MODUL_ADAPTERA, "zapisz_pit8ar"),
         (_MODUL_ADAPTERA, "zapisz_pit4r"),
+        # `place pit11-pobierz` kopiuje wystawiony plik do wskazanego miejsca; okno ma ten sam przycisk.
+        (_MODUL_ADAPTERA, "plik_pit11"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_zaliczki"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_pit36l"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_pit36"),

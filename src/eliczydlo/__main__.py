@@ -14097,6 +14097,30 @@ def _polecenie_place_pit11_wniosek(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_pit11_pobierz(args: argparse.Namespace) -> int:
+    import shutil
+
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        osoba = place_kartoteka.znajdz_osobe(conn, _pesel_z_wejscia(args.osoba))
+        if osoba is None:
+            raise NieprawidloweDaneError("Nie ma osoby o tym PESEL-u w kartotece.", kod="place.osoba")
+        plik = klienci_polecenia.plik_pit11(
+            cfg, conn, kontekst=_kontekst(cfg, "place pit11-pobierz"), rok=args.rok, ubezpieczony_id=osoba[0]
+        )
+        shutil.copyfile(plik, args.do)
+    except (NieprawidloweDaneError, OSError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"PIT-11 za {args.rok} zapisany do {args.do}.")
+    return 0
+
+
 def _polecenie_place_dywidenda(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 
@@ -21933,6 +21957,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     from eliczydlo.core.kwoty import parsuj_kwote
 
+    place_pit11_pobierz = place_sub.add_parser(
+        "pit11-pobierz", help="kopia wystawionego pliku PIT-11 osoby za rok do wskazanego pliku"
+    )
+    place_pit11_pobierz.add_argument("--rok", type=int, required=True)
+    place_pit11_pobierz.add_argument("--osoba", required=True, metavar="PESEL", help=_POMOC_PESEL)
+    place_pit11_pobierz.add_argument("--do", required=True, metavar="PLIK", help="plik docelowy, np. PIT-11.xml")
     place_dywidenda = place_sub.add_parser(
         "dywidenda",
         help="dywidenda albo zaliczka na dywidendę wspólnikowi: 19 %% przy wypłacie (KSH art. 193-195)",
@@ -23478,6 +23508,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_place_pit11_adres(args)
         if args.place_polecenie == "pit11":
             return _polecenie_place_pit11(args)
+        if args.place_polecenie == "pit11-pobierz":
+            return _polecenie_place_pit11_pobierz(args)
         if args.place_polecenie == "pit11-wniosek":
             return _polecenie_place_pit11_wniosek(args)
         if args.place_polecenie == "dywidenda":
