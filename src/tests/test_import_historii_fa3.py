@@ -17,6 +17,7 @@ Sumy netto/vat/brutto w asercjach policzone ręcznie, nie odczytane z
 
 from __future__ import annotations
 
+import copy
 import hashlib
 from datetime import date, datetime
 from decimal import Decimal
@@ -150,6 +151,21 @@ def test_data_sprzedazy_inna_niz_wystawienia_idzie_z_pliku():
         etree.tostring(drzewo, xml_declaration=True, encoding="utf-8"), sciezka_xsd=_XSD
     )
     assert przepisana.data_sprzedazy == date(2025, 4, 30)
+
+
+def test_kilka_rat_jest_odmowa_a_nie_pierwsza_data():
+    """FA(3) z dwoma różnymi terminami płatności (raty): import nie wybiera pierwszej daty, bo nie zna kwoty
+    każdej raty. Dokument jest zgodny ze schemą (TerminPlatnosci występuje wielokrotnie), więc odmowa idzie
+    z kodu importu, a nie ze schemy."""
+    drzewo = etree.fromstring(faktura_xml(termin_platnosci=date(2025, 4, 14)))
+    pierwsza_rata = next(el for el in drzewo.iter() if el.tag.endswith("}TerminPlatnosci"))
+    druga_rata = copy.deepcopy(pierwsza_rata)
+    next(el for el in druga_rata.iter() if el.tag.endswith("}Termin")).text = "2025-05-14"
+    pierwsza_rata.addnext(druga_rata)
+    xml = etree.tostring(drzewo, xml_declaration=True, encoding="utf-8")
+
+    with pytest.raises(NieprawidloweDaneError, match="2 różnych terminów"):
+        czytaj_fa3(xml, sciezka_xsd=_XSD)
 
 
 def test_korekta_kor_jest_odmowiona():

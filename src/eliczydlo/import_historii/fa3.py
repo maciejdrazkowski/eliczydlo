@@ -203,7 +203,16 @@ def czytaj_fa3(zawartosc: bytes, *, sciezka_xsd: Path) -> FakturaZImportu:
             f"z P_15 ({brutto}) — plik wewnętrznie niespójny."
         )
 
-    termin = _tekst_opcjonalny(fa, "f:Platnosc/f:TerminPlatnosci/f:Termin")
+    # Kilka różnych terminów to raty: FA(3) nie podaje kwoty każdej raty, więc import nie wybiera pierwszej daty.
+    terminy = sorted(
+        {(element.text or "").strip() for element in fa.findall("f:Platnosc/f:TerminPlatnosci/f:Termin", _NS)} - {""}
+    )
+    if len(terminy) > 1:
+        raise _odmow(
+            f"XML FA(3): {len(terminy)} różnych terminów płatności (raty), więc import nie wybiera jednego z nich. "
+            "Wpisz termin ręcznie albo zaimportuj fakturę bez tego pliku."
+        )
+    termin = terminy[0] if terminy else None
     return FakturaZImportu(
         numer=numer,
         data_wystawienia=data_wystawienia,
