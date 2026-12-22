@@ -38,7 +38,7 @@ samodzielnie — ten sam podział jak `pit36l_roczny`.
 
 ## Kompletność roku — "nieznane nigdy nie liczy się jako spełnione"
 
-    `wylicz` woła `kpir_zamkniecie_roku.waliduj_kompletnosc_roku` PRZED
+`wylicz` woła `kpir_zamkniecie_roku.waliduj_kompletnosc_roku` PRZED
 czymkolwiek innym: wymaga OBU remanentów I każdego miesiąca roku
 FORMALNIE ZAMKNIĘTEGO (`kpir.model.czy_miesiac_zamkniety`), nie tylko
 "ma jakieś wpisy". Miesiąc bez wpisów, jeszcze nieprzejrzany i
