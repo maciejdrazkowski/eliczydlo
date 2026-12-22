@@ -1286,6 +1286,7 @@ def test_strona_banku_ma_formularze_rozdzialu_i_rozrachunkow(klient, csrf_sesji,
     assert 'name="rozliczenie_id"' in tekst
 
 
+@pokrywa_mutacje("rozlicz_rozrachunek")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_odmowa_rozliczenia_zwalnia_token_i_poprawka_przechodzi(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Uwaga 15 recenzji W53: odmowa „rozlicz rozrachunek” (zapis, którego nie ma) nic nie zapisuje, więc poprawione
@@ -1320,6 +1321,7 @@ def test_odmowa_rozliczenia_zwalnia_token_i_poprawka_przechodzi(klient, csrf_ses
     assert [r.zapis_id for r in ksiegi_rozrachunki.rozliczenia(baza_ksiegowa, rozrachunek_id)] == [stare.zapis_id]
 
 
+@pokrywa_mutacje("cofnij_rozliczenie")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_odmowa_cofniecia_rozliczenia_zwalnia_token_i_poprawka_przechodzi(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Uwaga 15 recenzji W53: odmowa „cofnij rozliczenie” (numer, którego nie ma) nic nie zdejmuje, więc poprawione
