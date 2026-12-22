@@ -24,6 +24,7 @@ from __future__ import annotations
 import calendar
 import contextlib
 import hashlib
+import json
 import os
 import sqlite3
 from collections.abc import Mapping
@@ -2713,10 +2714,21 @@ class OkresUbezpieczenia:
     obowiazuje_do: date | None
     zakres_skladek: tuple[str, ...]
     podstawa_zdrowotnej: str
+    #: Zadeklarowana podstawa składek społecznych (art. 18 ust. 8 u.s.u.s.) albo `None`,
+    #: gdy nie ma deklaracji. Kwota z bazy (zapis kropkowy) w postaci liczbowej.
+    podstawa_deklarowana: Decimal | None
     #: Czy ten okres OBEJMUJE dzień, na który liczono — jak `ProfilPodatkowy
     #: .biezacy`, nie „czy jest otwarty".
     biezacy: bool
     ulgi: tuple[UlgaSkladkowa, ...]
+
+    @property
+    def podstawa_deklarowana_tekst(self) -> str:
+        """Podstawa do pokazania w oknie i na stronie. Brak deklaracji jest napisany,
+        nie pusty: pusta komórka wygląda jak „nie wczytano"."""
+        if self.podstawa_deklarowana is None:
+            return "bez deklaracji"
+        return formatuj_kwote(self.podstawa_deklarowana)
 
 
 @dataclass(frozen=True)
@@ -2762,6 +2774,9 @@ def _widok_okresu_ubezpieczenia(
         obowiazuje_do=okres.obowiazuje_do,
         zakres_skladek=okres.zakres_skladek,
         podstawa_zdrowotnej=okres.podstawa_zdrowotnej,
+        podstawa_deklarowana=(
+            None if okres.podstawa_deklarowana is None else parsuj_kwote(okres.podstawa_deklarowana)
+        ),
         biezacy=okres.obowiazuje(na_dzien),
         ulgi=tuple(
             UlgaSkladkowa(
@@ -3396,6 +3411,70 @@ def _komunikat_korekty(tekst: str, miesiace: tuple[str, ...]) -> str:
     return f"{tekst} Za miesiące {', '.join(miesiace)} trzeba złożyć korektę DRA; program jej nie składa."
 
 
+def dezaktywuj_osobe_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+) -> str:
+    """`Dezaktywuj osobę` (CLI `podatki osoba-dezaktywuj`, okno, strona): zmienia wskazanie „aktywny”. Odmawia, gdy
+    cokolwiek w kartotece trwa albo ma rozliczone miesiące (`podatki.ubezpieczenie.dezaktywuj_osobe`). Dziennik ma stan
+    przed i po. Komunikat mówi tylko to, co dezaktywacja zmienia: dla właściciela wybór w wyliczeniach, dla innych ról nic więcej."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = podatki_ubezpieczenie.dezaktywuj_osobe(conn, ubezpieczony_id=ubezpieczony_id, dzis=date.today())
+        dziennik.zapisz(
+            conn,
+            operacja="ubezpieczony_dezaktywowany",
+            encja="ubezpieczony",
+            encja_id=ubezpieczony_id,
+            dane_przed={"aktywny": True},
+            dane_po={"aktywny": False},
+        )
+    if przed.rola == "wlasciciel":
+        return (
+            f"Dezaktywowano osobę nr {ubezpieczony_id} jako właściciela. Zaliczka PIT, DRA, składki i wspólnik nie wybierają "
+            "tej osoby; bez innego aktywnego właściciela te wyliczenia odmawiają. Okresy i rozliczenia zostają bez zmian."
+        )
+    return (
+        f"Dezaktywowano osobę nr {ubezpieczony_id}. Zmienia tylko wskazanie „aktywny” w kartotece; "
+        "wyliczeń płac i DRA nie zmienia."
+    )
+
+
+def przywroc_osobe_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+) -> str:
+    """`Przywróć osobę` (CLI `podatki osoba-przywroc`, okno, strona): wraca wskazanie „aktywny” osoby dezaktywowanej.
+    Odmawia, gdy osoba jest aktywna albo gdy właściciel miałby obok siebie drugiego aktywnego właściciela
+    (`podatki.ubezpieczenie.przywroc_osobę`). Dziennik ma stan przed i po. Zwraca komunikat dla użytkownika."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = podatki_ubezpieczenie.przywroc_osobe(conn, ubezpieczony_id=ubezpieczony_id)
+        dziennik.zapisz(
+            conn,
+            operacja="ubezpieczony_przywrocony",
+            encja="ubezpieczony",
+            encja_id=ubezpieczony_id,
+            dane_przed={"aktywny": False},
+            dane_po={"aktywny": True},
+        )
+    if przed.rola == "wlasciciel":
+        return (
+            f"Przywrócono osobę nr {ubezpieczony_id} jako właściciela: zaliczka PIT, DRA, składki i wspólnik znowu ją wybierają. "
+            "Okresy i rozliczenia zostają bez zmian."
+        )
+    return (
+        f"Przywrócono osobę nr {ubezpieczony_id}: wskazanie „aktywny” wróciło na tak. "
+        "Okresy, umowy i rozliczenia zostają bez zmian."
+    )
+
+
 def zamknij_okres_ubezpieczenia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3564,6 +3643,46 @@ def zapisz_podstawe_etatu(
         return zapis.id
 
 
+def zamknij_podstawe_etatu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+    miesiac_do: str,
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """`Zamknij podstawę z etatu` (CLI `podatki podstawa-etatu-zamknij`, okno, strona): otwarte okno dostaje ostatni
+    miesiąc włącznie, bo program nie zgaduje końca. Rozliczone miesiące po tym końcu zmienia tylko z
+    `potwierdzam_korekte_dra`. Dziennik ma stan przed i po oraz miesiące do korekty DRA. Zwraca komunikat dla użytkownika."""
+    with operacja(conn, kontekst), transakcja(conn):
+        do_korekty = podatki_ubezpieczenie.miesiace_do_korekty_zamkniecia_etatu(
+            conn, ubezpieczony_id=ubezpieczony_id, miesiac_do=miesiac_do
+        )
+        okno, do = podatki_ubezpieczenie.zamknij_podstawe_etatu(
+            conn,
+            ubezpieczony_id=ubezpieczony_id,
+            miesiac_do=miesiac_do,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="podstawa_etatu_zamknieta",
+            encja="podstawa_etatu",
+            encja_id=okno.id,
+            dane_przed={"ubezpieczony_id": ubezpieczony_id, "miesiac_od": okno.miesiac_od, "miesiac_do": None},
+            dane_po={
+                "ubezpieczony_id": ubezpieczony_id,
+                "miesiac_od": okno.miesiac_od,
+                "miesiac_do": do,
+                "miesiace_do_korekty_dra": list(do_korekty),
+            },
+        )
+    return _komunikat_korekty(
+        f"Zamknięto podstawę z etatu od {okno.miesiac_od} na miesiącu {do} (okno nr {okno.id}).", do_korekty
+    )
+
+
 def lista_podstaw_etatu(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, ubezpieczony_id: int
 ) -> tuple[PodstawaEtatu, ...]:
@@ -3669,42 +3788,47 @@ def wylicz_podstawe_mzp(
     )
 
 
+def _wartosc_z_dziennika(wpis: sqlite3.Row, klucz: str) -> object:
+    """Pole z `dane_po`, a gdy go tam nie ma, z `dane_przed` (usunięcie niesie stan przed)."""
+    for napis in (wpis["dane_po"], wpis["dane_przed"]):
+        if napis is None:
+            continue
+        dane: dict[str, object] = json.loads(napis)
+        if klucz in dane:
+            return dane[klucz]
+    return None
+
+
 def pobierz_historie_ubezpieczenia(
     cfg: Konfiguracja, conn: sqlite3.Connection, ubezpieczony_id: int
 ) -> tuple[WpisHistorii, ...]:
-    """`Pokaż pełną historię` (profile ubezpieczeniowe) — historia jednej osoby: jej dodanie i dane
-    oraz zapisy jej okresów, ulg, podstaw z etatu i składek ręcznych, w porządku czasowym.
+    """`Pokaż pełną historię` (profile ubezpieczeniowe) — historia jednej osoby: jej dodanie i dane oraz
+    zapisy jej okresów, ulg, podstaw z etatu, podstaw Małego ZUS Plus i składek ręcznych, w porządku czasowym.
 
-    Te zapisy mają własne `encja_id` (id okresu, ulgi, podstawy, składki), więc idą po identyfikatorach
-    z kartoteki tej osoby. Ulga usunięta nie ma już wiersza, więc jej zapisy szuka się po okresie,
-    który jest w `dane_po` albo `dane_przed` zapisu."""
+    Okres i składka ręczna mają własne `encja_id`, więc idą po identyfikatorach z kartoteki tej osoby.
+    Ulga i podstawy niosą numer okresu albo osoby w `dane_po`/`dane_przed`, więc wiąże je dopiero to pole.
+    Ulga usunięta nie ma już wiersza, ale jej zapis dalej wskazuje okres, więc zostaje w historii."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    wiersze = list(dziennik.wpisy_encji(conn, encja="ubezpieczony", encja_id=ubezpieczony_id))
-    okresy = [o.id for o in podatki_ubezpieczenie.okresy_osoby(conn, ubezpieczony_id)]
-    etaty = [p.id for p in podatki_ubezpieczenie.lista_podstaw_etatu(conn, ubezpieczony_id)]
+    wiersze: list[sqlite3.Row] = list(dziennik.wpisy_encji(conn, encja="ubezpieczony", encja_id=ubezpieczony_id))
+    okresy = {o.id for o in podatki_ubezpieczenie.okresy_osoby(conn, ubezpieczony_id)}
     reczne = [
         w["id"]
         for w in conn.execute(
             "SELECT id FROM skladka_reczna_miesiaca WHERE ubezpieczony_id = ?", (ubezpieczony_id,)
         )
     ]
-    for encja, ids in (
-        ("okres_ubezpieczenia", okresy),
-        ("podstawa_etatu", etaty),
-        ("skladka_reczna_miesiaca", reczne),
-    ):
+    for encja, ids in (("okres_ubezpieczenia", okresy), ("skladka_reczna_miesiaca", reczne)):
         for id_wpisu in ids:
-            wiersze.extend(dziennik.wpisy_encji(conn, encja=encja, encja_id=id_wpisu))
-    wiersze.extend(
-        conn.execute(
-            "SELECT * FROM dziennik_zdarzen WHERE encja = 'ulga_skladkowa' AND ("
-            "json_extract(dane_po, '$.okres_ubezpieczenia_id') IN "
-            "(SELECT id FROM okres_ubezpieczenia WHERE ubezpieczony_id = ?) OR "
-            "json_extract(dane_przed, '$.okres_ubezpieczenia_id') IN "
-            "(SELECT id FROM okres_ubezpieczenia WHERE ubezpieczony_id = ?))",
-            (ubezpieczony_id, ubezpieczony_id),
-        ).fetchall()
-    )
+            wiersze += dziennik.wpisy_encji(conn, encja=encja, encja_id=id_wpisu)
+    wiersze += [
+        w
+        for w in dziennik.wpisy(conn, "ulga_skladkowa")
+        if _wartosc_z_dziennika(w, "okres_ubezpieczenia_id") in okresy
+    ]
+    for encja in ("podstawa_etatu", "podstawa_mzp_roku"):
+        wiersze += [
+            w for w in dziennik.wpisy(conn, encja) if _wartosc_z_dziennika(w, "ubezpieczony_id") == ubezpieczony_id
+        ]
     wiersze.sort(key=lambda w: (w["ts"], w["id"]))
     return tuple(
         WpisHistorii(

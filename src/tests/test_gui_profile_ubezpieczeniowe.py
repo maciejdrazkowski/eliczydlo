@@ -19,6 +19,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from PySide6.QtCore import Qt
@@ -27,7 +28,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog
+from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog, ZamknijPodstaweEtatuDialog
 from eliczydlo.gui.screens.profile_ubezpieczeniowe import (
     _ZDANIE_OKRESY_BEZ_ZAZNACZENIA,
     _ZDANIE_PO_ZMIANIE_PODMIOTU,
@@ -36,12 +37,16 @@ from eliczydlo.gui.screens.profile_ubezpieczeniowe import (
     _OkresUbezpieczeniaDialog,
     _ProfilUbezpieczonegoDialog,
     _PodstawaMzpDialog,
+    _PodstawaOkresuDialog,
+    _SkladkaRecznaDialog,
     _UlgaDialog,
     _UsunUlgeDialog,
+    _ZamknijOkresDialog,
 )
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wplaty
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
 
@@ -113,6 +118,7 @@ def _zapisz_okres_wprost(
     obowiazuje_do: date | None = None,
     podstawa_zdrowotnej: str = "dochod",
     zakres_skladek: tuple[str, ...] = ("emerytalne", "zdrowotne"),
+    podstawa_deklarowana: str | None = None,
 ) -> int:
     return podatki_ubezpieczenie.zapisz_okres(
         conn,
@@ -121,7 +127,7 @@ def _zapisz_okres_wprost(
         obowiazuje_od=obowiazuje_od,
         obowiazuje_do=obowiazuje_do,
         podstawa_zdrowotnej=podstawa_zdrowotnej,
-        podstawa_deklarowana=None,
+        podstawa_deklarowana=podstawa_deklarowana,
         zakres_skladek=zakres_skladek,
     )
 
@@ -428,10 +434,34 @@ def test_hierarchia_trzech_akcji_z_ekranu_mutuje_i_odswieza_na_kazdym_poziomie(
     conn.close()
 
 
+def test_tabela_okresow_pokazuje_podstawe_deklarowana(qtbot, watek_gotowy):
+    """C114#4: kolumna „Podstawa deklarowana” w tabeli okresów pokazuje kwotę z bazy z przecinkiem.
+    Ręcznie: 7341.25 zapisane w bazie to „7341,25” w oknie. Przed poprawką kolumny nie było."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    osoba_id = _zapisz_osobe_wprost(conn)
+    _zapisz_okres_wprost(conn, ubezpieczony_id=osoba_id, podstawa_deklarowana="7341.25")
+    conn.close()
+
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_okresy.rowCount() == 1, timeout=5000)
+
+    naglowki = [
+        ekran._tabela_okresy.horizontalHeaderItem(k).text() for k in range(ekran._tabela_okresy.columnCount())
+    ]
+    assert ekran._tabela_okresy.item(0, naglowki.index("Podstawa deklarowana")).text() == "7341,25"
+
+
 def test_historia_profilu_z_ekranu(qtbot, watek_gotowy, monkeypatch):
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
-    _zapisz_osobe_wprost(conn)
+    polecenia.zapisz_profil_ubezpieczonego(
+        cfg, conn, kontekst=kontekst_testowy(), imie="Anna", nazwisko="Testowa",
+        pesel="87010112349", rola="wlasciciel",
+    )
     conn.close()
 
     ekran = EkranProfileUbezpieczeniowe(cfg, watek)
@@ -449,10 +479,8 @@ def test_historia_profilu_z_ekranu(qtbot, watek_gotowy, monkeypatch):
     )
     ekran._pokaz_historie()
     qtbot.waitUntil(lambda: len(pokazane) == 1, timeout=5000)
-    # Osoba zasiana wprost przez `podatki_ubezpieczenie.zapisz_ubezpieczonego`
-    # (nie przez adapter `zapisz_profil_ubezpieczonego`), więc `core.dziennik`
-    # nie ma o niej wpisu — historia jest pusta, i TO jest dowodzone tutaj.
-    assert "Brak wpisów historii" in pokazane[0]
+    # Założenie przez adapter zapisuje wpis w dzienniku, więc okno pokazuje go, a nie „Brak wpisów historii”.
+    assert "ubezpieczony_zapisany" in pokazane[0]
 
 
 def test_podmiot_zmieniony_czysci_widok(qtbot, watek_gotowy):
@@ -1000,3 +1028,301 @@ def test_usuniecie_ulgi_z_ekranu_kasuje_wiersz_w_bazie(qtbot, tmp_path, pomost_z
         assert conn.execute("SELECT COUNT(*) FROM ulga_skladkowa").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+@pytest.fixture(params=["watek_gotowy", "watek_zdalny"])
+def watek_okna(request):
+    """R070#2: przyciski okresu i składki sprawdza się w oknie lokalnym i zdalnym (ten sam ekran, dwa wątki)."""
+    return request.getfixturevalue(request.param)
+
+
+def _okres_z_wplata_za_czerwiec(sciezka_bazy) -> int:
+    """Osoba z okresem od 1.01.2026 i zapłaconą składką zdrowotną za czerwiec: miesiąc rozliczony w okresie."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        osoba = _zapisz_osobe_wprost(conn)
+        okres = _zapisz_okres_wprost(conn, ubezpieczony_id=osoba)
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+            data_wplaty=date(2026, 7, 10),
+            okres="2026-06",
+            kwota=Decimal("432.54"),
+        )
+    finally:
+        conn.close()
+    return okres
+
+
+def _wiersze_bazy(sciezka_bazy, sql: str) -> list[tuple]:
+    conn = db.polacz(sciezka_bazy)
+    try:
+        return [tuple(w) for w in conn.execute(sql).fetchall()]
+    finally:
+        conn.close()
+
+
+def _ekran_z_zaznaczonym_okresem(qtbot, cfg, watek) -> EkranProfileUbezpieczeniowe:
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_okresy.rowCount() == 1, timeout=5000)
+    ekran._tabela_okresy.selectRow(0)
+    return ekran
+
+
+def test_przycisk_zamknij_okres_zapisuje_do_po_potwierdzeniu_korekty(qtbot, watek_okna, monkeypatch):
+    """R070#2: „Zamknij okres…” przy miesiącu rozliczonym (czerwiec, składka zapłacona), który wypada częściowo
+    w okresie. Usiłując bez potwierdzenia korekty DRA usługa odmawia i nic nie zmienia. Przycisk z zaznaczonym polem
+    zapisuje `obowiazuje_do` = 2026-06-15, czyli ustanie od 16.06.2026. Ta sama droga co CLI i strona."""
+    cfg, watek, sciezka_bazy = watek_okna
+    okres = _okres_z_wplata_za_czerwiec(sciezka_bazy)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        with pytest.raises(NieprawidloweDaneError, match="korekty DRA"):
+            polecenia.zamknij_okres_ubezpieczenia(
+                cfg, conn, kontekst=kontekst_testowy(), okres_id=okres,
+                obowiazuje_do_tekst="2026-06-15", potwierdzam_korekte_dra=False,
+            )
+    finally:
+        conn.close()
+    assert _wiersze_bazy(sciezka_bazy, "SELECT obowiazuje_do FROM okres_ubezpieczenia") == [(None,)]
+
+    ekran = _ekran_z_zaznaczonym_okresem(qtbot, cfg, watek)
+    _monkeypatch_dialog(
+        monkeypatch, _ZamknijOkresDialog,
+        wynik=QDialog.DialogCode.Accepted,
+        do_tekst="2026-06-15", potwierdzam_korekte_dra=True,
+    )
+    ekran._zamknij_okres()
+
+    qtbot.waitUntil(
+        lambda: _wiersze_bazy(sciezka_bazy, "SELECT obowiazuje_do FROM okres_ubezpieczenia") == [("2026-06-15",)],
+        timeout=5000,
+    )
+
+
+def test_przycisk_popraw_podstawe_okresu_zapisuje_po_potwierdzeniu_korekty(qtbot, watek_okna, monkeypatch):
+    """R070#2: „Popraw podstawę okresu…” przy miesiącu rozliczonym. Bez potwierdzenia usługa odmawia i nic nie
+    zmienia. Z zaznaczonym polem zapisuje 5652,00 zł jako 5652.00 w `podstawa_deklarowana` (ręcznie: ta sama kwota)."""
+    cfg, watek, sciezka_bazy = watek_okna
+    okres = _okres_z_wplata_za_czerwiec(sciezka_bazy)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        with pytest.raises(NieprawidloweDaneError, match="korekty DRA"):
+            polecenia.popraw_podstawe_okresu(
+                cfg, conn, kontekst=kontekst_testowy(), okres_id=okres,
+                podstawa_tekst="5652,00", potwierdzam_korekte_dra=False,
+            )
+    finally:
+        conn.close()
+    assert _wiersze_bazy(sciezka_bazy, "SELECT podstawa_deklarowana FROM okres_ubezpieczenia") == [(None,)]
+
+    ekran = _ekran_z_zaznaczonym_okresem(qtbot, cfg, watek)
+    _monkeypatch_dialog(
+        monkeypatch, _PodstawaOkresuDialog,
+        wynik=QDialog.DialogCode.Accepted,
+        podstawa="5652,00", potwierdzam_korekte_dra=True,
+    )
+    ekran._popraw_podstawe_okresu()
+
+    qtbot.waitUntil(
+        lambda: _wiersze_bazy(sciezka_bazy, "SELECT podstawa_deklarowana FROM okres_ubezpieczenia") == [("5652.00",)],
+        timeout=5000,
+    )
+
+
+def test_przycisk_skladki_za_miesiac_zapisuje_wiersz_skladki_recznej(qtbot, watek_okna, monkeypatch):
+    """R070#2: „+ Składki za miesiąc…” zapisuje wiersz `skladka_reczna_miesiaca` za 2026-07 z kwotą 1234,56 zł
+    (ręcznie: 1234.56, ta sama liczba co w test_adapter_zapisz_skladke_reczna_mutuje). Zasiew jak w tym
+    teście: osoba z okresem Małego ZUS Plus od 13.07.2026 i podstawą MZP 2465,76 na 2026 rok; bez okresu
+    usługa odmawia `podatki.brak_okresu_ubezpieczenia`, więc test nie sprawdzałby zapisu."""
+    cfg, watek, sciezka_bazy = watek_okna
+    conn = db.polacz(sciezka_bazy)
+    try:
+        id_osoby = _zapisz_osobe_wprost(conn)
+        okres_id = podatki_ubezpieczenie.zapisz_okres(
+            conn,
+            ubezpieczony_id=id_osoby,
+            kod_tytulu="059000",
+            obowiazuje_od=date(2026, 7, 13),
+            obowiazuje_do=None,
+            podstawa_zdrowotnej="dochod",
+            podstawa_deklarowana=None,
+            zakres_skladek=("emerytalne", "zdrowotne"),
+        )
+        podatki_ubezpieczenie.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=okres_id,
+            rodzaj="maly_zus_plus",
+            obowiazuje_od=date(2026, 7, 13),
+            obowiazuje_do=None,
+            podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń społecznych",
+            byly_pracodawca=None,
+        )
+        polecenia.zapisz_podstawe_mzp(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(),
+            ubezpieczony_id=id_osoby,
+            rok=2026,
+            kwota_tekst="2465,76",
+            potwierdzam_korekte_dra=False,
+        )
+    finally:
+        conn.close()
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    _monkeypatch_dialog(
+        monkeypatch, _SkladkaRecznaDialog,
+        wynik=QDialog.DialogCode.Accepted,
+        miesiac="2026-07", kwota="1234,56",
+    )
+    ekran._dodaj_skladke_reczna()
+
+    qtbot.waitUntil(
+        lambda: _wiersze_bazy(sciezka_bazy, "SELECT miesiac, kwota FROM skladka_reczna_miesiaca") == [("2026-07", "1234.56")],
+        timeout=5000,
+    )
+
+
+def test_przycisk_zamknij_podstawe_etatu_zapisuje_po_potwierdzeniu_korekty(qtbot, watek_okna, monkeypatch):
+    """„Zamknij podstawę z etatu…” przy wpłaconym miesiącu po końcu okna: okno od 2026-01, składka za czerwiec, zamknięcie
+    na 2026-05. Bez potwierdzenia usługa odmawia i okno zostaje otwarte. Z zaznaczonym polem zapisuje 2026-05, a komunikat
+    wymienia miesiąc do korekty DRA. Ta sama droga co CLI i strona."""
+    cfg, watek, sciezka_bazy = watek_okna
+    _okres_z_wplata_za_czerwiec(sciezka_bazy)
+    osoba = _wiersze_bazy(sciezka_bazy, "SELECT id FROM ubezpieczony")[0][0]
+    conn = db.polacz(sciezka_bazy)
+    try:
+        polecenia.zapisz_podstawe_etatu(
+            cfg, conn, kontekst=kontekst_testowy(), ubezpieczony_id=osoba,
+            miesiac_od="2026-01", miesiac_do=None, kwota_tekst="4806,00",
+        )
+        with pytest.raises(NieprawidloweDaneError, match="potwierdzenia korekty DRA"):
+            polecenia.zamknij_podstawe_etatu(
+                cfg, conn, kontekst=kontekst_testowy(), ubezpieczony_id=osoba,
+                miesiac_do="2026-05", potwierdzam_korekte_dra=False,
+            )
+    finally:
+        conn.close()
+    assert _wiersze_bazy(sciezka_bazy, "SELECT miesiac_do FROM podstawa_etatu") == [(None,)]
+
+    ekran = _ekran_z_zaznaczonym_okresem(qtbot, cfg, watek)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: komunikaty.append(a[2])))
+    _monkeypatch_dialog(
+        monkeypatch, ZamknijPodstaweEtatuDialog,
+        wynik=QDialog.DialogCode.Accepted,
+        miesiac_tekst="2026-05", potwierdzam_korekte_dra=True,
+    )
+    ekran._zamknij_podstawe_etatu()
+
+    qtbot.waitUntil(
+        lambda: _wiersze_bazy(sciezka_bazy, "SELECT miesiac_do FROM podstawa_etatu") == [("2026-05",)],
+        timeout=5000,
+    )
+    qtbot.waitUntil(lambda: komunikaty, timeout=5000)
+    assert "Za miesiące 2026-06 trzeba złożyć korektę DRA" in komunikaty[0], komunikaty[0]
+
+
+def test_odmowa_dezaktywacji_z_okna_zdejmuje_zaslone_i_zostawia_przyciski(qtbot, watek_okna, monkeypatch):
+    """Uwaga 7 (średnia): zlecenie „Dezaktywuj osobę” bez wpisu w krotce routera nie dochodzi do `_blad`, więc
+    zasłona „Wczytywanie danych…” zostaje, a przyciski wyłączone. Tu osoba ma okres bez końca, więc usługa
+    odmawia. Po odmowie zasłona ma być zdjęta, przyciski włączone, a osoba nadal aktywna.
+
+    MUTACJA: usuń `_POL_DEZAKTYWUJ_OSOBE` z krotki `router.zarejestruj` w `gui/screens/profile_ubezpieczeniowe.py`
+    — ten test czerwienieje (błąd nie wraca, zasłona wisi)."""
+    cfg, watek, sciezka_bazy = watek_okna
+    _okres_z_wplata_za_czerwiec(sciezka_bazy)
+    ekran = _ekran_z_zaznaczonym_okresem(qtbot, cfg, watek)
+    bledy: list[BaseException] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.profile_ubezpieczeniowe.pokaz_blad_domenowy",
+        lambda rodzic, wyjatek: bledy.append(wyjatek),
+    )
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
+
+    ekran._dezaktywuj_osobe()
+
+    qtbot.waitUntil(lambda: bledy, timeout=5000)
+    assert "nie ma daty końca" in str(bledy[0]), str(bledy[0])
+    assert ekran._zaslona.isHidden(), "po odmowie zasłona wisi"
+    assert ekran._przycisk_dezaktywuj.isEnabled()
+    assert ekran._przycisk_historia.isEnabled()
+    assert _wiersze_bazy(sciezka_bazy, "SELECT aktywny FROM ubezpieczony") == [(1,)]
+
+
+def test_przywrocenie_osoby_z_okna_wraca_do_aktywnych(qtbot, watek_okna):
+    """Uwaga 2: przycisk „Przywróć osobę…” przy nieaktywnej osobie idzie tą samą usługą co CLI i strona.
+    Po przywróceniu wiersz w bazie ma `aktywny = 1`, a przycisk przywracania znika.
+
+    MUTACJA: usuń `_POL_PRZYWROC_OSOBE` z krotki `router.zarejestruj` w `gui/screens/profile_ubezpieczeniowe.py`
+    — przywrócenie zostaje bez obsługi błędu i zasłona nie zejdzie przy odmowie."""
+    cfg, watek, sciezka_bazy = watek_okna
+    conn = db.polacz(sciezka_bazy)
+    try:
+        osoba = _zapisz_osobe_wprost(conn)
+        conn.execute("UPDATE ubezpieczony SET aktywny = 0 WHERE id = ?", (osoba,))
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._przycisk_przywroc.isEnabled(), timeout=5000)
+    assert not ekran._przycisk_dezaktywuj.isEnabled()
+
+    ekran._przywroc_osobe()
+
+    qtbot.waitUntil(lambda: _wiersze_bazy(sciezka_bazy, "SELECT aktywny FROM ubezpieczony") == [(1,)], timeout=5000)
+    qtbot.waitUntil(lambda: ekran._zaslona.isHidden(), timeout=5000)
+    qtbot.waitUntil(lambda: not ekran._przycisk_przywroc.isEnabled(), timeout=5000)
+    qtbot.waitUntil(lambda: ekran._przycisk_dezaktywuj.isEnabled(), timeout=5000)
+
+
+def test_zaznaczenie_osoby_ustawia_jej_przyciski_i_zajetosc_je_wylacza(qtbot, watek_okna):
+    """Uwaga 1: sam wybór osoby ustawia trzy przyciski zależne od jej stanu. Aktywna: „Dezaktywuj osobę…” włączony,
+    „Przywróć osobę…” wyłączony. Nieaktywna: odwrotnie. „Zamknij podstawę z etatu…” włączony przy każdej osobie.
+    Zmiana zaznaczenia je przestawia, a w trakcie zajętości (zasłona „Wczytywanie danych…”) wszystkie trzy są wyłączone.
+
+    MUTACJA: usuń wołanie `_ustaw_przyciski_osoby()` z `_selekcja_osoby_zmieniona` w `gui/screens/profile_ubezpieczeniowe.py`
+    — ten test czerwienieje, bo wybór osoby nie zmienia przycisków."""
+    cfg, watek, sciezka_bazy = watek_okna
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _zapisz_osobe_wprost(conn, imie="Anna", nazwisko="Aktywna", rola="pracownik")
+        uspiona = _zapisz_osobe_wprost(
+            conn, imie="Piotr", nazwisko="Uspiony", pesel="75031500005", rola="pracownik"
+        )
+        conn.execute("UPDATE ubezpieczony SET aktywny = 0 WHERE id = ?", (uspiona,))
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    wiersz_aktywnej = next(i for i, o in enumerate(ekran._profile) if o.aktywny)
+    wiersz_uspionej = next(i for i, o in enumerate(ekran._profile) if not o.aktywny)
+    przyciski_osoby = (ekran._przycisk_dezaktywuj, ekran._przycisk_przywroc, ekran._przycisk_zamknij_podstawe)
+
+    ekran._tabela_osoby.selectRow(wiersz_aktywnej)
+    assert ekran._przycisk_dezaktywuj.isEnabled()
+    assert not ekran._przycisk_przywroc.isEnabled()
+    assert ekran._przycisk_zamknij_podstawe.isEnabled()
+
+    ekran._tabela_osoby.selectRow(wiersz_uspionej)
+    assert not ekran._przycisk_dezaktywuj.isEnabled()
+    assert ekran._przycisk_przywroc.isEnabled()
+    assert ekran._przycisk_zamknij_podstawe.isEnabled()
+
+    ekran._ustaw_zajety(True)
+    ekran._tabela_osoby.selectRow(wiersz_aktywnej)
+    assert not any(przycisk.isEnabled() for przycisk in przyciski_osoby)
+
+    ekran._ustaw_zajety(False)
+    assert ekran._przycisk_dezaktywuj.isEnabled()
+    assert not ekran._przycisk_przywroc.isEnabled()

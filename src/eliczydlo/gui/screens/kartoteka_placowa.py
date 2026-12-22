@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
-from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog
+from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog, ZamknijPodstaweEtatuDialog
 from eliczydlo.gui.dialogi_zgloszenia_zus import PanelZgloszeniaZus
 from eliczydlo.gui.powloka import (
     Karta,
@@ -87,6 +87,7 @@ _POL_FEP = "kartoteka_placowa_znacznik_fep"
 _POL_FEP_ZAKONCZ = "kartoteka_placowa_zakoncz_fep"
 _POL_IWA_CIAGLOSC = "kartoteka_placowa_iwa_ciaglosc"
 _POL_PODSTAWA_ETATU = "kartoteka_placowa_podstawa_etatu"
+_POL_ZAMKNIJ_PODSTAWE_ETATU = "kartoteka_placowa_zamknij_podstawe_etatu"
 _POL_PODSTAWY = "kartoteka_placowa_podstawy"
 
 _KOLUMNY_UMOW = (
@@ -1116,6 +1117,9 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_podstawa_etatu = QPushButton("Podstawa z etatu…")
         self._przycisk_podstawa_etatu.setEnabled(False)
         self._przycisk_podstawa_etatu.clicked.connect(self._podstawa_etatu)
+        self._przycisk_zamknij_podstawe = QPushButton("Zamknij podstawę z etatu…")
+        self._przycisk_zamknij_podstawe.setEnabled(False)
+        self._przycisk_zamknij_podstawe.clicked.connect(self._zamknij_podstawe_etatu)
         self._przycisk_status_osoby = QPushButton("Status osoby…")
         self._przycisk_status_osoby.clicked.connect(self._status_osoby)
         self._przycisk_dane_osoby = QPushButton("Dane do zgłoszenia ZUS…")
@@ -1152,6 +1156,7 @@ class EkranKartotekaPlacowa(QWidget):
         pasek_umow.addWidget(self._przycisk_fep_zakoncz)
         pasek_umow.addWidget(self._przycisk_zwolnienie)
         pasek_umow.addWidget(self._przycisk_podstawa_etatu)
+        pasek_umow.addWidget(self._przycisk_zamknij_podstawe)
         pasek_umow.addWidget(self._przycisk_status_osoby)
         pasek_umow.addWidget(self._przycisk_dane_osoby)
         pasek_umow.addWidget(self._przycisk_znacznik)
@@ -1231,6 +1236,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZESTAWIENIE_PFRON,
             _POL_ZESTAWIENIE_ZFSS,
             _POL_PODSTAWA_ETATU,
+            _POL_ZAMKNIJ_PODSTAWE_ETATU,
             _POL_PODSTAWY,
             _POL_FEP,
             _POL_FEP_ZAKONCZ,
@@ -1312,13 +1318,17 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
             _POL_PODSTAWA_ETATU,
+            _POL_ZAMKNIJ_PODSTAWE_ETATU,
             _POL_FEP,
             _POL_FEP_ZAKONCZ,
         ):
             # Zapis przeładowuje oba odczyty; zasłona zdejmie się po nich.
             self._pokaz()
-            if id_polecenia == _POL_PODSTAWA_ETATU and self._osoba_podstaw is not None:
+            if id_polecenia in (_POL_PODSTAWA_ETATU, _POL_ZAMKNIJ_PODSTAWE_ETATU) and self._osoba_podstaw is not None:
                 self._wczytaj_podstawy(self._osoba_podstaw)
+            if id_polecenia == _POL_ZAMKNIJ_PODSTAWE_ETATU:
+                # Wynik to komunikat z usługi: przy zmianie z korektą DRA wymienia miesiące do korekty.
+                QMessageBox.information(self, "Zapisano", str(wynik))
             return
         if not self._oczekiwane:
             self._ustaw_zajety(False)
@@ -1443,6 +1453,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_skoryguj_umowe.setEnabled(u is not None)
         self._przycisk_zwolnienie.setEnabled(u is not None)
         self._przycisk_podstawa_etatu.setEnabled(u is not None)
+        self._przycisk_zamknij_podstawe.setEnabled(u is not None)
         self._przycisk_fep.setEnabled(u is not None)
         self._przycisk_fep_zakoncz.setEnabled(u is not None)
         if u is None or mozna_zakonczyc:
@@ -1469,6 +1480,7 @@ class EkranKartotekaPlacowa(QWidget):
             self._przycisk_skoryguj_umowe.setEnabled(False)
             self._przycisk_zwolnienie.setEnabled(False)
             self._przycisk_podstawa_etatu.setEnabled(False)
+            self._przycisk_zamknij_podstawe.setEnabled(False)
             self._przycisk_fep.setEnabled(False)
             self._przycisk_fep_zakoncz.setEnabled(False)
             self._przycisk_zakoncz_stope.setEnabled(False)
@@ -1602,6 +1614,25 @@ class EkranKartotekaPlacowa(QWidget):
             miesiac_od=dialog.miesiac_od(),
             miesiac_do=dialog.miesiac_do(),
             kwota_tekst=dialog.kwota(),
+        )
+
+    def _zamknij_podstawe_etatu(self) -> None:
+        # Program nie zgaduje końca okna: ostatni miesiąc podaje właściciel. Ta sama droga co okno profilu.
+        u = self._zaznaczona_umowa()
+        if u is None:
+            return
+        dialog = ZamknijPodstaweEtatuDialog(f"{u.imie} {u.nazwisko}", parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAMKNIJ_PODSTAWE_ETATU,
+            polecenia.zamknij_podstawe_etatu,
+            opis=f"Zamknięcie podstawy z etatu dla {u.imie} {u.nazwisko} na {dialog.miesiac_tekst()}.",
+            ubezpieczony_id=u.ubezpieczony_id,
+            miesiac_do=dialog.miesiac_tekst(),
+            potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
         )
 
     def _status_osoby(self) -> None:
