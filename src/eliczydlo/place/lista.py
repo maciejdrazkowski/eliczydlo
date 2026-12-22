@@ -195,6 +195,8 @@ class PozycjaListy:
     #: Podstawa składki chorobowej po przycięciu do limitu, zapisana przy liczeniu. None: pozycja sprzed migracji 0476,
     #: której przyciętej podstawy program nie zna; RCA ją odtwarza tylko tam, gdzie limit nie został przekroczony.
     podstawa_chorobowa: Decimal | None = None
+    #: Zwolnienie z FP i FGŚP działało przy liczeniu pozycji (migracja 0482). None: pozycja sprzed tej kolumny.
+    zwolniona_fp: bool | None = None
 
 
 def wstaw_liste(
@@ -313,6 +315,7 @@ def wstaw_pozycje(
     rodzaj_umowy: str,
     stan_zatwierdzonych: str,
     podstawa_chorobowa: Decimal,
+    zwolniona_fp: bool | None = None,
     naleznosc_od_uczestnika: Decimal = Decimal("0"),
     rodzaj_152_154: str | None,
     ryczalt_zlecenia: bool,
@@ -331,8 +334,8 @@ def wstaw_pozycje(
     kursor = conn.execute(
         f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
         f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki, rodzaj_umowy, rodzaj_152_154, "
-        f"stan_zatwierdzonych, ryczalt_zlecenia, naleznosc_od_uczestnika, podstawa_chorobowa) "
-        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        f"stan_zatwierdzonych, ryczalt_zlecenia, naleznosc_od_uczestnika, podstawa_chorobowa, zwolniona_fp) "
+        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             lista_plac_id,
             umowa_id,
@@ -347,6 +350,7 @@ def wstaw_pozycje(
             int(ryczalt_zlecenia),
             str(naleznosc_od_uczestnika),
             str(podstawa_chorobowa),
+            None if zwolniona_fp is None else int(zwolniona_fp),
         ),
     )
     return wymagany_lastrowid(kursor)
@@ -378,6 +382,7 @@ _KOLUMNY_ODCZYTU = (
     "ryczalt_zlecenia",
     "naleznosc_od_uczestnika",
     "podstawa_chorobowa",
+    "zwolniona_fp",
 )
 
 
@@ -389,7 +394,7 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
     }
     # `kod_tytulu`, `data_rachunku`, `dni_przepracowane`, `podstawa_zaliczki`, `rodzaj_152_154`, `rodzaj_umowy`,
     # `ryczalt_zlecenia`, `naleznosc_od_uczestnika` i `podstawa_chorobowa` są ostatnimi kolumnami zapytania.
-    kod_tytulu, data_rachunku, dni, podstawa, rodzaj, rodzaj_umowy, ryczalt, naleznosc, chorobowa = w[-9:]
+    kod_tytulu, data_rachunku, dni, podstawa, rodzaj, rodzaj_umowy, ryczalt, naleznosc, chorobowa, zwolniona = w[-10:]
     return PozycjaListy(
         id=int(w[0]),
         lista_plac_id=int(w[1]),
@@ -406,6 +411,7 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         ryczalt_zlecenia=bool(ryczalt),
         naleznosc_od_uczestnika=Decimal(str(naleznosc)),
         podstawa_chorobowa=None if chorobowa is None else Decimal(str(chorobowa)),
+        zwolniona_fp=None if zwolniona is None else bool(zwolniona),
     )
 
 
@@ -546,6 +552,8 @@ class SumyMiesiacaOsoby:
     """
 
     podstawa: Decimal
+    #: Podstawa, od której liczy się FP tej osoby: bez podstaw pozycji zwolnionych z FP (migracja 0482).
+    podstawa_fp: Decimal
     fp_fs: Decimal
     kup_staly: Decimal
     pomniejszenie_pit2: Decimal
@@ -590,7 +598,7 @@ def sumy_miesiaca_osoby(
         "SELECT p.podstawa_spoeczna, p.fp_fs, p.kup_staly, p.pomniejszenie_pit2, p.kup, p.kup_autorski, "
         "p.rodzaj_umowy, u.kup, u.pit2, "
         "EXISTS (SELECT 1 FROM zakres_skladek_umowy AS z "
-        "WHERE z.umowa_placowa_id = u.id AND z.skladka = 'chorobowe') "
+        "WHERE z.umowa_placowa_id = u.id AND z.skladka = 'chorobowe'), p.zwolniona_fp "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
         "WHERE substr(l.data_wyplaty, 1, 7) = ? AND u.ubezpieczony_id = ? "
@@ -601,9 +609,15 @@ def sumy_miesiaca_osoby(
     pomniejszenie = Decimal(0)
     nieznane = False
     podstawa_chorobowa = Decimal(0)
+    podstawa_fp = Decimal(0)
     for (
-        podstawa_w, _fp, kup_staly_w, pomniejszenie_w, kup, kup_autorski, rodzaj_w, kup_umowy, pit2, chorobowe_w
+        podstawa_w, _fp, kup_staly_w, pomniejszenie_w, kup, kup_autorski, rodzaj_w, kup_umowy, pit2, chorobowe_w,
+        zwolniona_w,
     ) in wiersze:
+        # Podstawa pozycji zwolnionej z FP nie wchodzi do podstawy, od której następna pozycja liczy FP. NULL to
+        # pozycja sprzed migracji 0482: jej podstawa liczy się jak dotychczas.
+        if zwolniona_w != 1:
+            podstawa_fp += Decimal(podstawa_w)
         if rodzaj_w == "umowa_zlecenia" and chorobowe_w:
             podstawa_chorobowa += Decimal(podstawa_w)
         if rodzaj_w == rodzaj:
@@ -616,6 +630,7 @@ def sumy_miesiaca_osoby(
             nieznane = True
     return SumyMiesiacaOsoby(
         podstawa=sum((Decimal(w[0]) for w in wiersze), Decimal(0)),
+        podstawa_fp=podstawa_fp,
         fp_fs=sum((Decimal(w[1]) for w in wiersze), Decimal(0)),
         kup_staly=kup_staly,
         pomniejszenie_pit2=pomniejszenie,

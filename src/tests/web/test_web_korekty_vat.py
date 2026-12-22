@@ -25,6 +25,7 @@ from tests.conftest import kontekst_testowy, oznacz_profil_vat
 from tests.test_rejestr_vat_model import (
     _dodaj_fakture_sprzedazy,
     _dodaj_fakture_zakupu,
+    plik_xml_zakupu,
     zasiej_obrot_roku_poprzedniego,
 )
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -76,6 +77,51 @@ def test_zrodlo_z_formularza_wpisuje_zrodlo_zakupu_bez_zrodla(klient, csrf_sesji
         "SELECT podstawa_czesciowego FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
     ).fetchall()
     assert [tuple(z) for z in zrodla] == [("art90",)]
+
+
+def _zakup_mk_sprzed_reguly(baza, data: str) -> int:
+    """Wiersz zakupu od dostawcy na metodzie kasowej (P_16 = 1 w XML) zapisany przed regułą MK: `kasowa = 0`, bez
+    DokumentZakupu. Ręcznie: 1000,00 zł netto i 230,00 zł VAT, pełne odliczenie."""
+    faktura = _dodaj_fakture_zakupu(baza, netto="1000.00", vat="230.00", data=data, przyjecie_ksef=data)
+    baza.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (plik_xml_zakupu(baza, f"mk-{faktura}", "1"), faktura)
+    )
+    baza.commit()
+    rv.zasilanie_zakup(baza, faktura, prawo_do_odliczenia="pelne")
+    baza.execute(
+        "UPDATE rejestr_vat_zakup SET kasowa = 0, dokument_zakupu = NULL WHERE faktura_zakupu_id = ?", (faktura,)
+    )
+    baza.commit()
+    return faktura
+
+
+def test_lista_mk_na_stronie_pokazuje_zakup_bez_mk(klient, csrf_sesji, baza_ksiegowa):
+    faktura = _zakup_mk_sprzed_reguly(baza_ksiegowa, "2027-01-04")
+
+    odp = klient.get("/vat-jpk/korekty/mk")
+
+    assert odp.status_code == 200
+    assert f"--faktura-zakup {faktura}" in odp.text
+
+
+@pokrywa_mutacje("uzupelnij_mk_zakupu_vat")
+def test_mk_z_formularza_uzupelnia_wiersz_i_nie_przeladowuje_strony(klient, csrf_sesji, baza_ksiegowa):
+    """POST uzupełnia MK i metodę kasową. Wynik ma ostrzeżenie o zapłacie, więc strona nie przeładowuje się sama
+    (`HX-Refresh` zgubiłby zdanie), a kwoty i KPiR zostają."""
+    faktura = _zakup_mk_sprzed_reguly(baza_ksiegowa, "2027-01-04")
+
+    odp = klient.post(
+        "/vat-jpk/korekty/mk",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura)},
+    )
+
+    assert odp.status_code == 200
+    assert "Bez wpisanej zapłaty" in odp.text
+    assert "HX-Refresh" not in odp.headers
+    wiersze = baza_ksiegowa.execute(
+        "SELECT kasowa, dokument_zakupu FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [(1, "MK")]
 
 
 @pokrywa_mutacje("wpisz_pojazd_vat")

@@ -28,12 +28,13 @@ from eliczydlo.faktury.odtworz import (
     WieleTerminowError,
     dane_z_fa3,
     korygowane_zakupu_z_xml,
-    metoda_kasowa_zakupu_z_xml,
     nr_ksef_korygowanych_zakupu,
+    odpowiedz_p16_zakupu,
     odtworz_z_bazy,
     sprawdz_odtworzenie,
     termin_platnosci_z_xml,
     termin_platnosci_zakupu_z_xml,
+    wymagaj_xml_zakupu_z_ksef,
     zaplaty_zakupu_z_xml,
 )
 from eliczydlo.oss.model import OssPozycja
@@ -638,12 +639,11 @@ def test_zakup_z_ksef_bez_pliku_odmawia_metody_kasowej_z_instrukcja(conn, tmp_pa
     i podaje, co zrobić: przywrócić plik albo pobrać fakturę ponownie po numerze KSeF. Bez poprawki zwracał
     `False` i odliczenie szło bez dowodu."""
     from eliczydlo.bledy import VatJpkError
-    from eliczydlo.faktury.odtworz import metoda_kasowa_zakupu_z_xml
 
     faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(tmp_path / "zniknal.xml"))
 
     with pytest.raises(VatJpkError) as blad:
-        metoda_kasowa_zakupu_z_xml(conn, faktura)
+        wymagaj_xml_zakupu_z_ksef(conn, faktura, "czy sprzedawca rozlicza VAT metodą kasową (P_16)")
 
     assert blad.value.kod == "faktury.zakup_bez_xml"
     assert "nie ma pliku XML" in str(blad.value)
@@ -664,19 +664,23 @@ def test_zakup_z_ksef_bez_pliku_odmawia_platnosci_z_xml(conn, tmp_path):
 
 
 def test_zakup_spoza_ksef_bez_xml_nie_odmawia_metody_kasowej(conn):
-    """Zakup spoza KSeF nie ma XML z zasady (`sciezka_xml` pusta). Brak pliku to `False`, jak przed zmianą."""
-    from eliczydlo.faktury.odtworz import metoda_kasowa_zakupu_z_xml
+    """Zakup spoza KSeF nie ma XML z zasady (`sciezka_xml` pusta). Brak pliku nie odmawia, a odpowiedź
+    o P_16 to `None` (nie wiadomo), a nie `False`."""
 
     faktura = _wstaw_zakup(conn, zrodlo="poza_ksef", sciezka_xml="")
 
-    assert metoda_kasowa_zakupu_z_xml(conn, faktura) is False
+    wymagaj_xml_zakupu_z_ksef(conn, faktura, "czy sprzedawca rozlicza VAT metodą kasową (P_16)")
+    assert odpowiedz_p16_zakupu(conn, faktura) is None
 
 
 _ODCZYTY_ZAKUPU_Z_ODMOWA = [
     pytest.param(lambda conn, faktura: termin_platnosci_zakupu_z_xml(conn, faktura), id="termin"),
     pytest.param(lambda conn, faktura: nr_ksef_korygowanych_zakupu(conn, faktura), id="nr_ksef_korygowanych"),
     pytest.param(lambda conn, faktura: zaplaty_zakupu_z_xml(conn, faktura, Decimal("1230.00")), id="zaplaty"),
-    pytest.param(lambda conn, faktura: metoda_kasowa_zakupu_z_xml(conn, faktura), id="metoda_kasowa"),
+    pytest.param(
+        lambda conn, faktura: wymagaj_xml_zakupu_z_ksef(conn, faktura, "czy sprzedawca rozlicza VAT metodą kasową (P_16)"),
+        id="metoda_kasowa",
+    ),
 ]
 
 

@@ -5458,6 +5458,30 @@ def uzupelnij_zrodlo_proporcji_vat(
     )
 
 
+def zdania_zakupow_bez_mk_vat(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[str, ...]:
+    """Zakupy od dostawców na metodzie kasowej bez DokumentZakupu MK, jako zdania. Odczyt, ta sama usługa co CLI
+    `korekty-vat mk uzupelnij` bez `--faktura-zakup`, okno i strona. Czyta XML zakupów, więc idzie przez serwer."""
+    return uslugi_vat_kasowy.zdania_zakupow_bez_mk(conn)
+
+
+def uzupelnij_mk_zakupu_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int | str,
+    kontekst: Kontekst,
+) -> str:
+    """Dopisuje DokumentZakupu MK i metodę kasową zakupowi od dostawcy na metodzie kasowej (P_16 = 1 w XML), którego
+    wiersz tego nie niesie. Ta sama usługa co CLI `korekty-vat mk uzupelnij`, okno i strona. Napis z formularza to
+    numer z faktury albo numer w programie; liczba (CLI, strona) to numer w programie. Zwraca zdanie o zapisie."""
+    return uslugi_vat_kasowy.uzupelnij_mk_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
+    )
+
+
 def _rok_oddania_z_tekstu(tekst: str) -> int | None:
     """Rok oddania z formularza: pusty to None (rok bierze się z ewidencji), liczba przechodzi, reszta to odmowa."""
     if not tekst.strip():
@@ -7433,10 +7457,10 @@ def skoryguj_umowe_placowa(
     naleznosc_nieokreslona: bool = False,
     zwolnienie_fp: str | None = None,
     zwolnienie_fp_data: str | None = None,
-) -> None:
-    """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa,
-    gdy zmiana dotyka okresu rozliczonego w DRA."""
-    uslugi_place.skoryguj_umowe_placowa(
+) -> uslugi_place.WynikKorektyUmowy:
+    """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa, gdy zmiana dotyka
+    okresu rozliczonego w DRA; zmiana zwolnienia z FP i FGŚP takiej odmowy nie ma, a miesiące z DRA wraca w `uwagi`."""
+    return uslugi_place.skoryguj_umowe_placowa(
         cfg,
         conn,
         kontekst=kontekst,
@@ -7955,6 +7979,20 @@ def ustaw_autorskie_pozycji_listy_plac(
     """Wpisuje brutto z praw autorskich pozycji: ta sama funkcja co CLI `place lista pozycja-autorskie`, okno i strona."""
     uslugi_place.ustaw_autorskie_pozycji_listy_plac(
         cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id, kwota_tekst=kwota_tekst
+    )
+
+
+def ustaw_podstawe_chorobowej_pozycji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+    podstawa_tekst: str,
+) -> None:
+    """Podstawa chorobowa pozycji sprzed migracji 0476: ta sama funkcja co CLI `place lista podstawa-chorobowa`, okno i strona."""
+    uslugi_place.ustaw_podstawe_chorobowej_pozycji(
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id, podstawa_tekst=podstawa_tekst
     )
 
 

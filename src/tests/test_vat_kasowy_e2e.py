@@ -183,7 +183,7 @@ def test_korekta_zakupu_na_metodzie_kasowej_trafia_do_jpk_v7k_za_czerwiec(repo, 
     # Uwaga R175#3: flaga kasowa wiersza zakupu i korekty idzie z profilu przy zasileniu (bez UPDATE), a plik JPK
     # za czerwiec niesie korektę. Ręcznie: zakup netto 1000,00 zł, VAT 230,00 zł (brutto 1230,00), zapłata
     # 10.05.2027 w całości. Korekta z czerwca netto -500,00 zł, VAT -115,00 zł. Zapłata zostawia zmniejszenie
-    # całej korekty w czerwcu: K_42 = -500,00, K_43 = -115,00, dowód MK, ZakupCtrl z jednym wierszem i PodatekNaliczony -115.00.
+    # całej korekty w czerwcu: K_42 = -500,00, K_43 = -115,00, bez MK (dostawca nie jest na metodzie kasowej), ZakupCtrl z jednym wierszem i PodatekNaliczony -115.00.
     from eliczydlo.faktury.fa3 import _NS_MAIN
     from eliczydlo.rejestr_vat import model as rv_model
 
@@ -236,7 +236,8 @@ def test_korekta_zakupu_na_metodzie_kasowej_trafia_do_jpk_v7k_za_czerwiec(repo, 
     jpk = etree.fromstring(czerwiec.xml_bytes)
     wiersze = jpk.findall(".//{*}ZakupWiersz")
     assert len(wiersze) == 1
-    assert wiersze[0].find("{*}DokumentZakupu").text == "MK"
+    # Dostawca korekty nie ma P_16 w XML, więc wiersz nabywcy na metodzie kasowej idzie bez DokumentZakupu MK.
+    assert wiersze[0].find("{*}DokumentZakupu") is None
     assert wiersze[0].find("{*}K_42").text == "-500.00"
     assert wiersze[0].find("{*}K_43").text == "-115.00"
     zakup_ctrl = jpk.find(".//{*}ZakupCtrl")

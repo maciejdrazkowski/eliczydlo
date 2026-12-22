@@ -3002,6 +3002,24 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 print(uslugi_korekty_vat.ZDANIE_BRAKU_TERMINOW_VAT26)
             for t in terminy:
                 print(uslugi_korekty_vat.zdanie_terminu_vat26(t))
+        elif polecenie == "mk":
+            if args.mk_polecenie != "uzupelnij":
+                print("Podaj polecenie: uzupelnij.")
+                return 2
+            if args.faktura_zakup is None:
+                for zdanie in polecenia.zdania_zakupow_bez_mk_vat(
+                    cfg, conn, kontekst=_kontekst(cfg, "korekty-vat mk: lista")
+                ):
+                    print(zdanie)
+            else:
+                print(
+                    polecenia.uzupelnij_mk_zakupu_vat(
+                        cfg,
+                        conn,
+                        faktura_zakupu_id=args.faktura_zakup,
+                        kontekst=_kontekst(cfg, "korekty-vat mk uzupelnij"),
+                    )
+                )
         elif polecenie == "zrodlo":
             if args.zrodlo_polecenie == "lista":
                 for wiersz in polecenia.zdania_zakupow_bez_zrodla_vat(
@@ -17644,7 +17662,12 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
         ppk = args.ppk or umowa.ppk
         oswiadczenie = args.oswiadczenie or (umowa.oswiadczenie if ten_sam else None)
         oswiadczenie = None if oswiadczenie == "brak" else oswiadczenie
-        polecenia.skoryguj_umowe_placowa(
+        zwolnienie_fp = None if args.zwolnienie_fp == "brak" else args.zwolnienie_fp or (umowa.zwolnienie_fp if ten_sam else None)
+        # Stara data zdarzenia należy do starego rodzaju zwolnienia: przy zmianie rodzaju nie przechodzi dalej, a usługa
+        # bez nowej daty odmawia, zamiast zgadywać.
+        stara_data = umowa.zwolnienie_fp_data.isoformat() if umowa.zwolnienie_fp_data and zwolnienie_fp == umowa.zwolnienie_fp else None
+        zwolnienie_fp_data = None if args.zwolnienie_fp == "brak" else args.zwolnienie_fp_data or stara_data
+        wynik = polecenia.skoryguj_umowe_placowa(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place umowa skoryguj"),
@@ -17670,13 +17693,8 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
             naleznosc_umowy_tekst=args.naleznosc,
             naleznosc_nieokreslona=args.naleznosc_nieokreslona,
             wymiar_etatu=args.wymiar_etatu or (umowa.wymiar_etatu if ten_sam else None),
-            zwolnienie_fp=None
-            if args.zwolnienie_fp == "brak"
-            else args.zwolnienie_fp or (umowa.zwolnienie_fp if ten_sam else None),
-            zwolnienie_fp_data=None
-            if args.zwolnienie_fp == "brak"
-            else args.zwolnienie_fp_data
-            or (umowa.zwolnienie_fp_data.isoformat() if ten_sam and umowa.zwolnienie_fp_data else None),
+            zwolnienie_fp=zwolnienie_fp,
+            zwolnienie_fp_data=zwolnienie_fp_data,
             dobrowolne_chorobowe=bool(
                 tak_nie(
                     args.chorobowe, ten_sam and rodzaj == "umowa_zlecenia" and "chorobowe" in umowa.zakres
@@ -17696,6 +17714,8 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Skorygowano umowę nr {args.id}.")
+    for uwaga in wynik.uwagi:
+        print(f"UWAGA: {uwaga}")
     return 0
 
 
@@ -18006,6 +18026,27 @@ def _polecenie_place_lista_pozycja_rodzaj(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Pozycji nr {args.id} wpisano rodzaj umowy {args.rodzaj}.")
+    return 0
+
+
+def _polecenie_place_lista_podstawa_chorobowa(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.ustaw_podstawe_chorobowej_pozycji(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place lista podstawa-chorobowa"),
+            pozycja_id=args.id,
+            podstawa_tekst=args.podstawa,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Wpisano podstawę chorobową pozycji nr {args.id}: {args.podstawa} zł.")
     return 0
 
 
@@ -21277,6 +21318,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--podstawa", required=True, choices=PODSTAWY_CZESCIOWEGO,
         help="art90: proporcja roku poprzedniego (art. 90 ust. 4); szacunek_ust8: szacunek z art. 90 ust. 8; "
         "pojazd_86a: połowa VAT z pojazdu (art. 86a); prewspolczynnik_86_2a: prewspółczynnik z art. 86 ust. 2a",
+    )
+    kv_mk = korekty_vat_sub.add_parser(
+        "mk",
+        help="zakupy od dostawcy na metodzie kasowej (P_16 = 1 w XML) bez DokumentZakupu MK",
+    )
+    kv_mk_sub = kv_mk.add_subparsers(dest="mk_polecenie")
+    kv_mk_uzupelnij = kv_mk_sub.add_parser(
+        "uzupelnij",
+        help="dopisz MK i metodę kasową zakupowi; bez --faktura-zakup wypisz takie zakupy",
+    )
+    kv_mk_uzupelnij.add_argument(
+        "--faktura-zakup", type=int, default=None,
+        help="numer zakupu w programie; bez niego polecenie tylko wypisuje zakupy bez MK",
     )
     kv_dane = korekty_vat_sub.add_parser(
         "dane-srodka", help="rok oddania, miesiąc i rodzaj środka do korekty z proporcji (art. 91 ust. 1-3)"
@@ -27070,6 +27124,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=("umowa_o_prace", "umowa_zlecenia", "powolanie", "umowa_o_dzielo"),
         help="rodzaj umowy z dokumentów z chwili naliczenia; kwot pozycji nie zmienia",
     )
+    place_lista_podstawa_chorobowa = place_lista_sub.add_parser(
+        "podstawa-chorobowa",
+        help="wpisz podstawę chorobową pozycji zatwierdzonej listy bez zapisanej podstawy (sprzed migracji 0476), gdy limit 250 % "
+        "przekroczono; sprawdza ją ze składką zapisaną przy pozycji",
+    )
+    place_lista_podstawa_chorobowa.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
+    place_lista_podstawa_chorobowa.add_argument(
+        "--podstawa",
+        required=True,
+        help="podstawa chorobowa, którą policzył płatnik, z groszami (np. 3550,00); nie więcej niż podstawa społeczna i limit",
+    )
     place_lista_pozycja_autorskie = place_lista_sub.add_parser(
         "pozycja-autorskie",
         help="wpisz brutto z praw autorskich pozycji z KUP twórcy bez tej kwoty (sprzed migracji 0343); z KUP nie wylicza",
@@ -28316,6 +28381,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "vat26":
             return _polecenie_korekty_vat(args)
+        if args.korekty_vat_polecenie == "mk":
+            return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "zrodlo":
             if args.zrodlo_polecenie == "lista":
                 return _polecenie_korekty_vat(args)
@@ -29021,6 +29088,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_pozycja_autorskie(args)
             if args.place_lista_polecenie == "pozycja-rodzaj":
                 return _polecenie_place_lista_pozycja_rodzaj(args)
+            if args.place_lista_polecenie == "podstawa-chorobowa":
+                return _polecenie_place_lista_podstawa_chorobowa(args)
             if args.place_lista_polecenie == "usun":
                 return _polecenie_place_lista_usun(args)
             if args.place_lista_polecenie == "zatwierdz":

@@ -4002,7 +4002,7 @@ def test_brak_xml_faktura_w_walucie_obcej_nie_porownuje_sie_z_zlotowkowa_zaplata
 
 
 def test_zakup_starszy_niz_okno_bez_xml_nie_blokuje_jpk(conn):
-    # Zakup krajowy 15.01.2026, netto 1000, VAT 230, brutto 1230, bez XML (`x.xml` nie istnieje). Zapłata gotową 1230 zł
+    # Zakup krajowy 15.01.2026, netto 1000, VAT 230, brutto 1230, z prawdziwym plikiem XML bez terminu płatności (`_dodaj_fakture_zakupu` pisze `plik_xml_zakupu`). Zapłata gotową 1230 zł
     # 10.02.2028. JPK za 2028-02: okno dwóch lat zaczyna się 01.02.2026, więc zakup jest starszy niż okno, a zapłata
     # wypada w 2028-02. Bez XML termin jest nieznany (art. 89b ust. 1), więc K_46 i K_47 się nie liczą: `wiersze_okresu`
     # nie ma kwoty k_46 ani k_47 i nie rzuca. Pozycja `brak_xml` zostaje, bo zapłata nie jest w terminie: 90 dni od
