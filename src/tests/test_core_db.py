@@ -923,7 +923,7 @@ def test_migracja_0280_zachowuje_zaplaty_i_daje_brutto_jako_kwote_waluty(tmp_pat
     # Każda kolumna sprzed migracji bez zmian. Kwota w walucie: brutto zakupu 180,00 i sprzedaży
     # 1 000,00 (VAT 0,00, więc brutto równe netto).
     assert conn.execute(kolumny_bez_kwoty).fetchall() == przed
-    assert conn.execute("SELECT id, kwota_waluty FROM roznica_kursowa ORDER BY id").fetchall() == [
+    assert [tuple(w) for w in conn.execute("SELECT id, kwota_waluty FROM roznica_kursowa ORDER BY id").fetchall()] == [
         (1, "180.00"),
         (2, "1000.00"),
     ]
@@ -937,7 +937,7 @@ def test_migracja_0280_zachowuje_zaplaty_i_daje_brutto_jako_kwote_waluty(tmp_pat
     assert conn.execute("SELECT COUNT(*) FROM roznica_kursowa WHERE faktura_zakupu_id = ?", (faktura_id,)).fetchone()[0] == 2
     # Licznik przeszedł na nową tabelę: usunięty numer 3 nie wraca, nowa zapłata dostaje 4. Znacznik
     # podmiotu dopisuje wyzwalacz, bo kod go nie podaje.
-    assert conn.execute("SELECT id, entity_id FROM roznica_kursowa WHERE pozycja_id = ?", (druga_pozycja,)).fetchone() == (
+    assert tuple(conn.execute("SELECT id, entity_id FROM roznica_kursowa WHERE pozycja_id = ?", (druga_pozycja,)).fetchone()) == (
         4,
         NIP_TESTOWY,
     )
