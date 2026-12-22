@@ -33,6 +33,7 @@ from eliczydlo.kpir.srodki_trwale import (
     OPISY_RODZAJOW_WNIP,
     RODZAJE_SKLADNIKA,
     KATEGORIE_SAMOCHODU,
+    SAMOCHOD_NIEOSOBOWY,
     RODZAJE_STAWKI,
     SPOSOBY_NABYCIA,
     opis_zapisu_zbycia,
@@ -178,7 +179,10 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
             *kategorie_samochodu,
             ("nie_osobowy", "KŚT 745: samochód elektryczny inny niż osobowy"),
         ],
-        "limity_kategorii_samochodu": kategorie_samochodu,
+        "limity_kategorii_samochodu": [
+            *kategorie_samochodu,
+            (SAMOCHOD_NIEOSOBOWY, "KŚT 745: samochód elektryczny inny niż osobowy"),
+        ],
         # Kategorii dopisywanej przy uzupełnieniu nie podaje spółka, więc na jej torze pola nie ma (usługa odmawia).
         "pokaz_kategorie_samochodu": not prowadzi_ksiegi_handlowe(kon.cfg),
     }
@@ -203,7 +207,7 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
             # Ta sama funkcja co usługa odpisu, więc formularz pojawia się dokładnie wtedy, gdy odpis go wymaga:
             # KŚT 741 zawsze, KŚT 745 z kategorią samochodu osobowego.
             "pokaz_naped_samochodu": (
-                kst_slownik.jest_samochod_osobowy(cel.kst, cel.kategoria_samochodu)
+                kst_slownik.odpowiedz_samochod_osobowy(cel.kst, cel.kategoria_samochodu, cel.samochod_osobowy) is True
                 and prowadzi_ksiegi_handlowe(kon.cfg)
             ),
         }
@@ -687,7 +691,7 @@ def uzupelnij_dane_jpk_st(
     if sposob_nabycia is not None and sposob_nabycia not in SPOSOBY_NABYCIA:
         raise HTTPException(status_code=400, detail="Wybierz sposób nabycia z listy.")
     kategoria = kategoria_samochodu.strip() or None
-    if kategoria is not None and kategoria not in KATEGORIE_SAMOCHODU:
+    if kategoria is not None and kategoria not in (*KATEGORIE_SAMOCHODU, SAMOCHOD_NIEOSOBOWY):
         raise HTTPException(status_code=400, detail="Wybierz kategorię samochodu z listy.")
     data = _data(data_nabycia, "Data nabycia") if data_nabycia.strip() else None
     dokument = dokument_przyjecia.strip() or None

@@ -370,6 +370,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0481_nabycie_nota_do_kilku_nabyc",
         "0482_zwolniona_fp_pozycji",
         "0483_zeznanie_zaliczki_platnikow_i_odsetki_wplata",
+        "0485_samochod_osobowy_odpowiedz",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -1260,6 +1261,59 @@ def test_migracja_0474_uzupelnia_flage_srodka_z_dziennika_tylko_bez_wiersza_reje
         trafiona: 1,
         bez_srodka: 0,
         bez_wpisu: 0,
+    }
+
+
+def test_migracja_0485_odpowiedz_samochodu_z_dziennika_przyjecia(tmp_path):
+    """0485 wypełnia `samochod_osobowy` tylko z tego, co wynika na pewno. Ręcznie: KŚT 741 z kategorią „b” daje 1;
+    KŚT 741 bez kategorii daje 1 z samego symbolu; KŚT 745 z kategorią „a” daje 1; KŚT 745 bez kategorii, z kluczem
+    `kategoria_samochodu` o wartości null w dzienniku przyjęcia, daje 0 (nieosobowy); KŚT 745 bez kategorii i bez tego klucza
+    zostaje NULL (nie zapytano). Dziennik sprzed przyjęcia nie ma klucza, więc żadnego zgadywania."""
+    katalog = tmp_path / "przed0485"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0485_samochod_osobowy_odpowiedz":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0485.db")
+    db.migruj(conn, katalog=katalog)
+
+    def wstaw(nazwa: str, kst: str, kategoria: str | None) -> int:
+        cur = conn.execute(
+            "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna, "
+            "kategoria_samochodu) VALUES (?, ?, '2026-07-15', '300000', '0.18', ?)",
+            (nazwa, kst, kategoria),
+        )
+        return cur.lastrowid
+
+    osobowy_741 = wstaw("Osobowy", "741", "b")
+    osobowy_741_bez_kat = wstaw("Osobowy bez kategorii", "741", None)
+    elektryk_a = wstaw("Elektryk osobowy", "745", "a")
+    nieosobowy = wstaw("Ciężarówka elektryczna", "745", None)
+    bez_odpowiedzi = wstaw("Stary elektryk", "745", None)
+    dziennik.zapisz(
+        conn,
+        operacja="przyjecie_srodka_trwalego",
+        encja="srodek_trwaly",
+        encja_id=nieosobowy,
+        dane_po={"id": nieosobowy, "kategoria_samochodu": None},
+    )
+    dziennik.zapisz(
+        conn,
+        operacja="przyjecie_srodka_trwalego",
+        encja="srodek_trwaly",
+        encja_id=bez_odpowiedzi,
+        dane_po={"id": bez_odpowiedzi, "nazwa": "Stary elektryk"},
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert dict(conn.execute("SELECT id, samochod_osobowy FROM srodek_trwaly").fetchall()) == {
+        osobowy_741: 1,
+        osobowy_741_bez_kat: 1,
+        elektryk_a: 1,
+        nieosobowy: 0,
+        bez_odpowiedzi: None,
     }
 
 

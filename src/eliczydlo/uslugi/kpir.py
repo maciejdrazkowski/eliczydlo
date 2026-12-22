@@ -2725,9 +2725,10 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
     BEZ bramy `wymagaj_ksiege_podatkowej` z tego samego powodu co
     `przyjmij_srodek_trwaly_i_eksportuj` wyżej — uzupełnienie kartoteki
     nie jest księgowaniem."""
-    if kategoria_samochodu is not None:
+    if kategoria_samochodu is not None and kategoria_samochodu != kpir_srodki_trwale.SAMOCHOD_NIEOSOBOWY:
         # Spółka z o.o. limit odpisu liczy z napędu i emisji CO2, a kategorii nie podaje. Tor wybiera ten sam
-        # predykat co okno i strona, bez porównywania formy prawnej.
+        # predykat co okno i strona, bez porównywania formy prawnej. Odpowiedź „nie_osobowy” spółka podaje, bo
+        # bez niej odpis KST 745 nie wie, czy limit obowiązuje.
         from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 
         if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):

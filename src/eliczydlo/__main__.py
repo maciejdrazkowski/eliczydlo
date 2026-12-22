@@ -13635,11 +13635,12 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
     )
     srodek_uzupelnij.add_argument(
         "--kategoria-samochodu",
-        choices=["a", "b", "c"],
+        choices=["a", "b", "c", "nie_osobowy"],
         default=None,
         help=(
             "dla samochodu osobowego przyjętego bez kategorii: lit. a, b albo c art. 23 ust. 1 pkt 4 ustawy o PIT; "
-            "zapisanej kategorii nie zmienia, a tę samą wartość przyjmuje bez błędu"
+            "nie_osobowy: KST 745 bez odpowiedzi, który nie jest samochodem osobowym; "
+            "zapisanej odpowiedzi nie zmienia, a tę samą wartość przyjmuje bez błędu"
         ),
     )
     srodek_uzupelnij.add_argument(

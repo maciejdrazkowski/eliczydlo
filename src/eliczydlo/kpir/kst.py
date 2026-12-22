@@ -120,6 +120,24 @@ def jest_samochod_osobowy(kst: str, kategoria_samochodu: str | None = None) -> b
     return symbol.startswith(SYMBOL_SAMOCHOD_ELEKTRYCZNY) and kategoria_samochodu is not None
 
 
+def odpowiedz_samochod_osobowy(kst: str, kategoria_samochodu: str | None, odpowiedz: int | None) -> bool | None:
+    """Czy składnik jest samochodem osobowym, gdy to wiadomo. `None` znaczy „nie zapytano”: KŚT 745 bez kategorii
+    i bez odpowiedzi. Brak odpowiedzi nie jest odpowiedzią „nieosobowy”, więc wołający, który ma z tego limit, odmawia.
+
+    `odpowiedz` to kolumna `srodek_trwaly.samochod_osobowy` (1 osobowy, 0 nieosobowy). KŚT 741 jest osobowy zawsze.
+    KŚT 745 z kategorią jest osobowy, bo kategorię podaje się tylko dla samochodu osobowego."""
+    symbol = symbol_wykazu(kst)
+    if symbol.startswith(SYMBOL_SAMOCHOD_OSOBOWY):
+        return True
+    if not symbol.startswith(SYMBOL_SAMOCHOD_ELEKTRYCZNY):
+        return False
+    if kategoria_samochodu is not None:
+        return True
+    if odpowiedz is None:
+        return None
+    return bool(odpowiedz)
+
+
 def _pasujace_wiersze(kst: str, na_dzien: date) -> list[rejestr_regul.WierszWykazu]:
     """Wiersze Wykazu, których symbol jest początkiem symbolu KŚT. Odmowa, gdy Wykaz nie
     obowiązuje na dzień albo gdy symbolu nie ma w Wykazie."""
