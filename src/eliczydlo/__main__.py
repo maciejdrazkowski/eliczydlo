@@ -13482,7 +13482,7 @@ def _polecenie_zdarzenia(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         if args.zdarzenia_polecenie == "lista":
-            wpisy = polecenia.zdarzenia_podmiotu_z_id(cfg, conn)
+            wpisy = polecenia.zdarzenia_podmiotu_z_id(cfg, conn, kontekst=_kontekst(cfg, "zdarzenia lista"))
             if not wpisy:
                 print("Brak zapisanych dat zdarzeń podmiotu.")
             for wpis_id, zdarzenie in wpisy:

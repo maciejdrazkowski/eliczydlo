@@ -533,7 +533,9 @@ def dokoncz_ksiegowanie(
     return uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst, gtu=gtu, tp=tp)
 
 
-def lista_zaliczek_bez_przychodu(conn: sqlite3.Connection) -> list[uslugi_faktury.ZaliczkaNierozliczona]:
+def lista_zaliczek_bez_przychodu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[uslugi_faktury.ZaliczkaNierozliczona]:
     """Zaliczki, które czekają na przychód w KPiR: na fakturę ROZ albo na wykonanie zamówienia. Tylko odczyt."""
     return uslugi_faktury.zaliczki_nierozliczone(conn)
 
@@ -3513,7 +3515,9 @@ def zapisz_wplate(
     )
 
 
-def zaliczki_cit_bez_okresu(conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[uslugi_podatki.ZaliczkaCitBezOkresu, ...]:
+def zaliczki_cit_bez_okresu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_podatki.ZaliczkaCitBezOkresu, ...]:
     return uslugi_podatki.zaliczki_cit_bez_okresu(conn)
 
 
@@ -5466,7 +5470,7 @@ def wycofaj_zdarzenie(
 
 
 def zdarzenia_podmiotu_z_id(
-    cfg: Konfiguracja, conn: sqlite3.Connection
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[tuple[int, uslugi_zdarzenia.Zdarzenie], ...]:
     """Zapisane daty zdarzeń z numerem wpisu, do wycofania (okno, strona i CLI `zdarzenia lista`)."""
     return uslugi_zdarzenia.odczytaj_z_id(conn)
