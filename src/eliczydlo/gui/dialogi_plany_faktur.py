@@ -637,7 +637,9 @@ class PlanyFakturDialog(QDialog):
             self.plan_rozstrzygniety.emit()
         elif id_polecenia == _POL_ODRZUC:
             self._ustaw_zajety(False)
-            QMessageBox.information(self, "Plan odrzucony", str(wynik))
+            QMessageBox.information(
+                self, "Plan odrzucony", f"Plan nr {wynik.id} odrzucony. Treść zostaje w bazie do wglądu."
+            )
             self.odswiez()
             self.plan_rozstrzygniety.emit()
         elif id_polecenia == _POL_PRZED_WYSTAWIENIEM:

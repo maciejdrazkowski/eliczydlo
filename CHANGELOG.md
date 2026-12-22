@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Plany faktur: po odrzuceniu planu okno pisze, który plan odrzucono, zamiast surowego zapisu obiektu.
 - Rachunek VAT: odmowa usunięcia wpisu obniżenia (np. gdy wpis usunięto już w CLI albo na stronie) pokazuje się w oknie z komunikatem „Nie wykonano.”, a nie w oknie głównym.
 - Plany faktur: gdy faktura z planu jest w KSeF, a zapis po wysyłce nie dopełnił się, okno nie pisze „Plan zatwierdzony” ani nie podaje pustej linii PDF.
 - Plany faktur: w trakcie wysyłki planu zmiana zaznaczenia na inny plan nie odblokowuje przycisków, więc wznowienie drugiego planu nie startuje przed końcem wysyłki.

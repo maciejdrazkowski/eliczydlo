@@ -624,3 +624,15 @@ def test_niedokonczony_zapis_po_wysylce_z_planu_bez_tytulu_zatwierdzenia_i_bez_l
     assert "PDF:" not in tekst
     assert "Wystawiono fakturę FV/4/2026" in tekst
     assert ostrzezenia == ["Zapis PDF nie dokonczony po wysylce."]
+
+
+def test_odrzucony_plan_pokazuje_zdanie_a_nie_obiekt(dialog, monkeypatch):
+    """Po odrzuceniu okno mówi zdaniem, który plan odrzucono, a nie pokazuje `repr` obiektu `PlanFaktury`."""
+    informacje: list[tuple[str, str]] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _rodzic, tytul, tekst, *a, **k: informacje.append((tytul, tekst)))
+    monkeypatch.setattr(dialog, "odswiez", lambda: None)
+    monkeypatch.setattr(dialog._kontekst, "przyjmij", lambda _id: True)
+
+    dialog._wynik_gotowy(okno_planow._POL_ODRZUC, SimpleNamespace(id=7))
+
+    assert informacje == [("Plan odrzucony", "Plan nr 7 odrzucony. Treść zostaje w bazie do wglądu.")]
