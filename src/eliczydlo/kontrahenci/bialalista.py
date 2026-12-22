@@ -344,7 +344,8 @@ def komunikat_kosztu(
     od zlecenia przelewu, i tylko gdy dostawca był czynnym podatnikiem VAT. Od 1.01.2027 taka zapłata jedynie rodzi
     odpowiedzialność solidarną (art. 117ba OP), więc dostaje ostrzeżenie.
 
-    Wyłączenie liczy się w miesiącu płatności. Komunikat nie ocenia
+    Wyłączenie liczy się w miesiącu zlecenia przelewu (art. 22p ust. 2 PIT, art. 15d ust. 2 CIT), a dla zapłaty bez
+    rachunku w miesiącu zapłaty. Komunikat nie ocenia
     rachunku spoza wykazu z płatnością MPP (`Platnosc.zaplata_mpp`): ustawa tych przepisów wtedy nie stosuje
     (art. 22p ust. 4 pkt 3 PIT). Sam warunek MPP jako odrębny koszt (art. 22p ust. 1 pkt 3 w brzmieniu
     do 31.12.2026) nie jest tu oceniany; to osobna kontrola przelewu."""
@@ -405,8 +406,8 @@ def komunikat_kosztu(
             )
         if przed_zmiana and not zaw_nr_w_terminie:
             zbior = wylaczone if p.dostawca_czynny else nieustalone
-            zbior[(p.data.year, p.data.month)] = (
-                zbior.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
+            zbior[(p.zlecenie.year, p.zlecenie.month)] = (
+                zbior.get((p.zlecenie.year, p.zlecenie.month), Decimal(0)) + p.kwota
             )
 
     wylaczenia = tuple(

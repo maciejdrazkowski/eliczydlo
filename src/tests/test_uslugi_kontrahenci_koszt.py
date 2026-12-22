@@ -517,6 +517,22 @@ def test_zaplata_bez_daty_zlecenia_nie_wyklucza_kosztu_tylko_jest_nieustalona(co
     assert (bez_skutku.wylaczenia, bez_skutku.bez_daty) == ((), ())
 
 
+def test_wylaczenie_kosztu_liczy_sie_w_miesiacu_zlecenia_a_nie_waluty(conn):
+    """Faktura 10.12.2026 na 20 000 zł, zlecenie przelewu 31.12.2026, waluta 4.01.2027. Rachunek spoza wykazu,
+    dostawca czynny w dniu zlecenia, bez ZAW-NR. Art. 22p ust. 2 PIT: koszt wyklucza się w miesiącu, w którym zlecono
+    przelew, czyli 12.2026. Od daty waluty (01.2027) program wyliczyłby błędny miesiąc."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/60")
+    _zasiej_status_vat(conn, "2026-12-31")
+    _zasiej_zaplate_z_wyciagu(
+        conn, faktura_id, "20000.00", "2027-01-04", _RACHUNEK_SPOZA, "h60", data_zlecenia="2026-12-31"
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
+    assert wynik.bez_daty == ()
+
+
 def test_lista_do_zaplaty_bez_tytulu_dla_zaplaconej_i_bez_pominietej(conn):
     """Trzy faktury po 20 000 zł jednego dostawcy: zapłacona zostaje bez tytułu przelewu, pominięta znika,
     a nieopłacona ma tytuł i nie dostaje przelewu zbiorczego z zapłaconą."""
