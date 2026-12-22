@@ -12,6 +12,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Bank: wpłatę z wyciągu można rozdzielić na kilka faktur sprzedaży (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona), a wypłatę na kilka faktur zakupu (`bank rozdziel-zakupu`). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
 
 ### Naprawiono
+- Faktura offline spółki bez numeru KSeF dostaje PDF z KOD II, tak jak w KPiR. Bez certyfikatu offline PDF nie powstaje, a przyczynę pokazuje odświeżenie PDF-u przed dosyłką. Wcześniej PDF spółki wychodził bez drugiego kodu.
+- Okno pobierania z KSeF pokazuje nieudaną naprawę wiersza (liczbę i pozycję na liście), tak jak CLI i strona. Dotychczas błąd naprawy był widoczny tylko w CLI i na stronie.
+- Odmowa zwolnienia z art. 21 ust. 1 pkt 152–154 przy powołaniu członka zarządu cytuje przepis bez dzieła, bo przepis go nie wymienia. Obliczenie zwolnienia już pomijało dzieło i powołanie, więc wynik się nie zmienia.
+- Strona Podatki: usunięcie okresu wspólnika pyta o potwierdzenie, tak jak okno. Dotychczas strona usuwała okres jednym kliknięciem.
+- Strona CIT: zaliczka zapisana przed podziałem okresów pokazuje pusty wybór „wybierz okres”, jak okno. Dotychczas przeglądarka sama wybierała pierwszy okres.
 - Rozrachunki w oknie dziennika: lista z rozliczeniami otwiera się w przewijanym oknie, więc zapisy do rozliczenia z jej dołu są widoczne i można przepisać ich id. Wcześniej okienko komunikatu obcinało listę za wysokością ekranu.
 - Podział wyniku finansowego: drugi podział z datą wcześniejszą niż poprzedni odmawia przed dekretem. Wcześniej zdejmował ten sam wynik z konta 860 drugi raz.
 - Korekta zaliczki od dostawcy (KOR_ZAL): komunikat podaje id dowodu tej faktury z rejestru dokumentów. Wcześniej odsyłał do listy dokumentów leżących, która tego dokumentu nie pokazuje.
