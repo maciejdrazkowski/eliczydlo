@@ -1529,7 +1529,7 @@ def test_zakonczenie_usuwa_sie_i_zostaje_w_dzienniku(cfg_i_baza):
     uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
     uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 3, 1))
     uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), usun_zakonczenie=True)
-    assert conn.execute("SELECT data_rejestracji, data_zakonczenia FROM oss_rejestracja").fetchall() == [
+    assert [tuple(w) for w in conn.execute("SELECT data_rejestracji, data_zakonczenia FROM oss_rejestracja").fetchall()] == [
         ("2026-12-01", None)
     ]
     przed, po = conn.execute(
@@ -1573,7 +1573,7 @@ def test_viu_do_za_kwartal_po_zakonczeniu_odmawia_a_kwartal_z_czescia_przechodzi
     uslugi_oss.zloz_deklaracje(
         conn, kontekst=_kontekst(), rok=2026, kwartal=4, zlozono=date(2027, 1, 20), dzisiaj=date(2027, 1, 25)
     )
-    assert conn.execute("SELECT okres FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchall() == [("2026-12",)]
+    assert [tuple(w) for w in conn.execute("SELECT okres FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchall()] == [("2026-12",)]
 
 
 # --- przeliczenie po zmianie dat: faktura mieszana, stare wiersze, GTU, potwierdzenie ------------------------
