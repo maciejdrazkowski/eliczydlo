@@ -945,13 +945,25 @@ def test_tak_faktura_po_terminie_wychodzi_bez_pytania_o_powiazanie(conn: sqlite3
     assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("100000.00")
 
 
-def test_tak_sprzedaz_budowlana_liczy_termin_30_dni(conn: sqlite3.Connection):
-    # Usługa budowlana (art. 106i ust. 3 pkt 1 VAT): faktura w ciągu 30 dni od wykonania, czyli
-    # do 10.10.2026. Faktura 12.10 spełnia zasadę ogólną (15.10), a nie spełnia tej reguły.
-    # Podstawa = 105 000,00 − 5 000,00 = 100 000,00.
+def test_tak_sprzedaz_budowlana_w_przesunietym_terminie_zostaje_w_podstawie(conn: sqlite3.Connection):
+    # Usługa budowlana (art. 106i ust. 3 pkt 1 VAT): 30 dni od wykonania 10.09.2026 to sobota 10.10,
+    # więc termin przechodzi na poniedziałek 12.10.2026 (art. 12 § 5 OP). Faktura 12.10 jest w terminie,
+    # sprzedaż zostaje w podstawie: ręcznie 100 000,00 + 5 000,00 = 105 000,00.
     _zawieszenie_z_sprzedaza_wrzesniowa(
         conn,
         {"data_wystawienia": "2026-10-12", "data_sprzedazy": "2026-09-10", "usluga_budowlana": 1},
+    )
+    _powiazanie(conn, 0)
+
+    assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("105000.00")
+
+
+def test_tak_sprzedaz_budowlana_po_przesunietym_terminie_wychodzi_z_podstawy(conn: sqlite3.Connection):
+    # Faktura 13.10.2026 jest po terminie 12.10.2026, więc sprzedaż 5 000,00 wychodzi z podstawy:
+    # ręcznie 100 000,00 (sierpień) + 0,00 = 100 000,00.
+    _zawieszenie_z_sprzedaza_wrzesniowa(
+        conn,
+        {"data_wystawienia": "2026-10-13", "data_sprzedazy": "2026-09-10", "usluga_budowlana": 1},
     )
     _powiazanie(conn, 0)
 
