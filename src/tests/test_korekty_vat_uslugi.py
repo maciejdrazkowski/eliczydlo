@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import KpirError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import odtworz as faktury_odtworz
@@ -19,14 +19,16 @@ from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.rejestr_vat import korekty as rv_korekty
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import prawo_odliczenia
+from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.test_uslugi_skrzynka import cfg  # noqa: F401 (fikstura konfiguracji dla skrzynki pracy)
 from tests.test_rejestr_vat_model import (
     _dodaj_fakture_sprzedazy,
@@ -66,6 +68,7 @@ def _zmien(
     miesiac_oddania=None,
     proporcja=None,
     podstawa_pelnego=None,
+    data_zlozenia_vat26=None,
 ):
     return korekty_vat.zmiana_przeznaczenia(
         conn,
@@ -77,6 +80,7 @@ def _zmien(
         miesiac_oddania=miesiac_oddania,
         nieruchomosc=nieruchomosc,
         podstawa_pelnego=podstawa_pelnego,
+        data_zlozenia_vat26=data_zlozenia_vat26,
         kontekst=kontekst_testowy(),
     )
 
@@ -917,6 +921,42 @@ def test_np_ii_z_prawem_nie_jest_liczona_dwa_razy_i_daje_50_procent(conn):
     assert wynik.proporcja == Decimal("0.50")
 
 
+def test_obrot_oss_wchodzi_do_proporcji_bez_podwojnego_liczenia(conn):
+    # 2026: zwolniona 100 000 zł (K_10, bez prawa) i faktura mieszana: 50 000 zł 23 % (K_19) oraz 150 000 zł
+    # WSTO w procedurze OSS z dnia w rejestracji. OSS nie ma K_xx, więc jest tylko w pozycji faktury.
+    # Obrót z prawem 50 000 + 150 000 = 200 000, ogółem 200 000 + 100 000 = 300 000, proporcja 2/3 zaokrąglona
+    # w górę do 67 %. Gdyby OSS liczyć też z K_xx, wyszłoby więcej niż 200 000.
+    from eliczydlo.uslugi import oss as uslugi_oss
+
+    uslugi_oss.zarejestruj(conn, kontekst=kontekst_testowy(reason="test proporcji"), data_rejestracji=date(2026, 1, 1))
+    faktura_zw = _dodaj_fakture_sprzedazy(conn, pozycje=(("zw", "100000.00", "0.00"),), data="2026-07-10")
+    rv.zasilanie_sprzedaz(conn, faktura_zw)
+    faktura_mieszana = _dodaj_fakture_sprzedazy(
+        conn,
+        numer="FV/2026/2",
+        pozycje=(("23", "50000.00", "11500.00"), ("np I", "150000.00", "0.00")),
+        data="2026-08-10",
+    )
+    conn.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET oss_rodzaj = 'wsto', oss_stawka_panstwa = '19', "
+        "oss_zrodlo_stawki = 'test: DE 19 %' WHERE faktura_id = ? AND lp = 2",
+        (faktura_mieszana,),
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_mieszana)
+
+    k_19, k_11 = conn.execute(
+        "SELECT k_19, k_11 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_mieszana,)
+    ).fetchone()
+    assert (Decimal(k_19), k_11) == (Decimal("50000.00"), None)
+
+    wynik = korekty_vat.proporcja_roku(conn, 2027)
+
+    assert wynik.obrot_z_prawem == Decimal("200000.00")
+    assert wynik.obrot_calkowity == Decimal("300000.00")
+    assert wynik.proporcja == Decimal("0.67")
+
+
 def test_np_i_przy_zwolnieniach_w_roku_odmawia_proporcji(conn):
     # np I (K_11 bez K_12) obok zwolnionej sprzedaży: czy w kraju dałaby prawo, zależy od tego,
     # czy w kraju byłaby zwolniona (art. 86 ust. 8 pkt 1). Program tego nie wie i nie zgaduje.
@@ -1006,7 +1046,10 @@ def test_pojazd_zmiana_na_pelne_daje_jedna_korekte_90b_w_miesiacu_zmiany(conn):
         kontekst=kontekst_testowy(),
     )
 
-    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2026, 6, 15),
+    )
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-06": Decimal("8241.67")}
 
@@ -1053,7 +1096,10 @@ def test_pojazd_zmiana_na_pelne_z_ewidencja_ma_termin_vat26_do_konca_miesiaca_zm
         kontekst=kontekst_testowy(),
     )
 
-    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2026, 6, 15),
+    )
 
     (termin,) = korekty_vat.terminy_vat26(conn)
     assert termin.faktura_zakupu_id == faktura
@@ -1106,7 +1152,10 @@ def test_pojazd_w_walucie_obcej_koryguje_vat_w_zlotych_nie_w_eur(conn):
         kontekst=kontekst_testowy(),
     )
 
-    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2026, 6, 15),
+    )
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-06": Decimal("1854.38")}
 
@@ -1545,36 +1594,6 @@ def test_zakup_termin_z_xml_bez_stubu_daje_k46_w_kwietniu(conn, tmp_path):
     assert [w.kwoty for w in zakup_kwiecien] == [{"k_46": Decimal("-230.00")}]
 
 
-def test_zakup_brak_pliku_xml_to_odmowa_a_nie_zgubiona_korekta(conn, tmp_path):
-    # Ten sam zakup co wyżej, ale plik XML wpisany w bazie nie istnieje (tak jest na kopii laptopa, gdzie leży
-    # ścieżka serwera). Termin 10.01.2027 nie da się odczytać, więc K_46 = -230 zł w 04.2027 nie może zniknąć po cichu.
-    oznacz_profil_vat(conn)
-    faktura = _zakup_z_xml(
-        conn,
-        tmp_path,
-        "<Platnosc><TerminPlatnosci><Termin>2027-01-10</Termin></TerminPlatnosci></Platnosc>",
-    )
-    (tmp_path / f"zakup-{faktura}.xml").unlink()
-
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        korekty_vat.wiersze_okresu(conn, "2027-04")
-    assert blad.value.kod == "korekty.brak_terminu_zakupu"
-    assert "nie istnieje" in str(blad.value)
-
-
-def test_zakup_bez_sciezki_xml_zostaje_bez_korekty(conn):
-    # Zakup bez ścieżki XML w bazie nie ma terminu w dokumencie: jak dotąd, bez korekty i bez odmowy.
-    oznacz_profil_vat(conn)
-    faktura = _dodaj_fakture_zakupu(
-        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
-    )
-    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
-
-    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
-
-    assert zakup_kwiecien == ()
-
-
 def test_zakup_zaplata_w_ostatnim_dniu_okresu_90_dnia_nie_daje_k46_ani_k47(conn, monkeypatch, tmp_path):
     # Art. 89b ust. 1a: zapłata najpóźniej w ostatnim dniu okresu, w którym upłynął 90. dzień, zamyka sprawę.
     # Termin 10.01.2027, 90. dzień 10.04.2027, okres to kwiecień, więc granica to 30.04.2027. Zapłata 1230 zł
@@ -1702,7 +1721,7 @@ def test_zakup_zaplacono_w_xml_bez_daty_to_odmowa(conn, monkeypatch, tmp_path):
 
 
 def test_zakup_uszkodzony_xml_to_odmowa(conn, tmp_path):
-    # Plik, który jest, ale nie jest FA(3), to odmowa: bez terminu nie ma 90 dni.
+    # Plik, który jest, ale nie jest FA(3), to odmowa: bez terminu nie ma 90 dni. Brak pliku to inna gałąź (test niżej).
     faktura = _dodaj_fakture_zakupu(
         conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
     )
@@ -1715,6 +1734,42 @@ def test_zakup_uszkodzony_xml_to_odmowa(conn, tmp_path):
     with pytest.raises(NieprawidloweDaneError) as blad:
         korekty_vat.wiersze_okresu(conn, "2027-04")
     assert blad.value.kod == "korekty.brak_terminu_zakupu"
+
+
+def _zakup_bez_xml(conn, sciezka):
+    # Zakup 1000 + VAT 230 w 01.2027 z prawem pełnym, bez czytelnego XML: program nie zna terminu.
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (sciezka, faktura))
+    conn.commit()
+    return faktura
+
+
+def test_zakup_bez_sciezki_xml_idzie_do_wyjasnien_a_nie_znika(conn):
+    # Faktura spoza KSeF nie ma XML. Dawniej `termin is None` pomijał ją bez śladów: 90-dniowa korekta art. 89b
+    # przepadała bez komunikatu. Teraz pozycja `brak_xml` jest w wyjaśnieniach, a K_46 nie wchodzi do JPK.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_bez_xml(conn, None)
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+
+    assert zakup_kwiecien == ()
+    assert [(w.faktura_id, w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
+        (faktura, "brak_xml", Decimal("230.00"))
+    ]
+
+
+def test_zakup_z_brakiem_pliku_xml_idzie_do_wyjasnien(conn, tmp_path):
+    # Baza odtworzona z kopii bez plików XML: ścieżka w bazie jest, plik nie ma. Skutek jak przy braku ścieżki.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_bez_xml(conn, str(tmp_path / "nie-ma.xml"))
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+
+    assert zakup_kwiecien == ()
+    assert [(w.faktura_id, w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
+        (faktura, "brak_xml", Decimal("230.00"))
+    ]
 
 
 def test_zakup_zaplacono_w_xml_i_przelew_o_dzien_pozniej_to_jedna_zaplata(conn, monkeypatch, tmp_path):
@@ -2247,12 +2302,14 @@ def test_paliwo_pojazd_80_na_50_daje_minus_3450(conn):
     assert korekty_vat.korekty_roczne(conn, 2026).zakup == {faktura: Decimal("-3450.00")}
 
 
-def test_wiersz_bez_zapisanego_udzialu_nie_dostaje_kwoty_tylko_wyjasnienie(conn):
+def test_wiersz_bez_zapisanego_udzialu_nie_dostaje_kwoty_tylko_wyjasnienie(conn, monkeypatch):
     # Wiersz z częściowym prawem zapisany przed udziałem pojazdu: nie wiadomo, czy to pojazd-50, więc korekty nie liczy.
     # Pozycja trafia do wyjaśnień przy korekcie stycznia, a nie do kwoty K_45.
     oznacz_profil_vat(conn)
     _sprzedaz_roku(conn, 2026, netto="50000.00", vat="11500.00", zwolnione="50000.00")
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-06-04", przyjecie_ksef="2026-06-04")
+    # Dokument bez terminu płatności: bez tego zakup bez pliku XML dostałby też pozycję `brak_xml` (art. 89b).
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_zakupu_z_xml", lambda _conn, _id: None)
     _wiersz_sprzed_udzialu(conn, faktura)
     wynik = korekty_vat.korekty_roczne(conn, 2026)
     assert wynik.zakup == {}
@@ -2420,7 +2477,10 @@ def test_wydatek_na_pojazd_nie_ma_korekty_90b_przy_zmianie(conn):
     assert conn.execute("SELECT rodzaj_wiersza FROM rejestr_vat_pojazd").fetchone()[0] == "wydatek"
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _zmien(conn, faktura, data_zmiany=date(2026, 7, 4), prawo="pelne", podstawa_pelnego="ewidencja")
+        _zmien(
+            conn, faktura, data_zmiany=date(2026, 7, 4), prawo="pelne", podstawa_pelnego="ewidencja",
+            data_zlozenia_vat26=date(2026, 7, 4),
+        )
 
     assert blad.value.kod == "korekty.zmiana_wydatku"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
@@ -2473,7 +2533,10 @@ def test_pojazd_powyzej_15000_granica_60_miesiecy_od_nabycia(conn, data_zmiany, 
         kontekst=kontekst_testowy(),
     )
 
-    _zmien(conn, faktura, data_zmiany=data_zmiany, prawo="pelne", podstawa_pelnego="ewidencja")
+    _zmien(
+        conn, faktura, data_zmiany=data_zmiany, prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=data_zmiany,
+    )
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == oczekiwane
 
@@ -2495,7 +2558,10 @@ def test_pojazd_do_15000_zl_zmieniony_w_12_miesiacu_nie_ma_korekty(conn):
         kontekst=kontekst_testowy(),
     )
 
-    _zmien(conn, faktura, data_zmiany=date(2022, 1, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+    _zmien(
+        conn, faktura, data_zmiany=date(2022, 1, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2022, 1, 15),
+    )
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {}
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
@@ -2559,7 +2625,7 @@ def test_pojazd_po_zmianie_wykorzystania_nie_dostaje_korekty_rocznej_z_wpisu(con
     assert blad.value.kod == "korekty.pojazd_zmiana_w_korekcie_rocznej"
 
 
-def test_zakup_czesciowy_bez_zrodla_proporcji_idzie_do_wyjasnien_a_nie_do_k45(conn):
+def test_zakup_czesciowy_bez_zrodla_proporcji_idzie_do_wyjasnien_a_nie_do_k45(conn, monkeypatch):
     # Zakup 2026 z proporcją 90 % bez źródła (wiersz sprzed migracji 0407). Rok 2026: 50 % proporcji, odliczone 207 zł,
     # korekta art. 91 ust. 1 według proporcji roku 115 zł, czyli -92 zł. Program nie zna źródła, więc kwoty nie liczy:
     # K_45 nie ma, a zakup jest pozycją do wyjaśnienia w 01.2027 z VAT 230 zł.
@@ -2570,6 +2636,8 @@ def test_zakup_czesciowy_bez_zrodla_proporcji_idzie_do_wyjasnien_a_nie_do_k45(co
     )
     # Wiersz sprzed migracji 0407 nie niesie źródła: zdejmujemy je tak, jak zostawiła go migracja.
     conn.execute("UPDATE rejestr_vat_zakup SET podstawa_czesciowego = NULL WHERE faktura_zakupu_id = ?", (faktura,))
+    # Dokument bez terminu płatności: bez tego zakup bez pliku XML dostałby też pozycję `brak_xml` (art. 89b).
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_zakupu_z_xml", lambda _conn, _id: None)
     rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "50.00", "11.50"),), data="2026-06-10"))
     rv.zasilanie_sprzedaz(
         conn, _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", pozycje=(("zw", "50.00", "0.00"),), data="2026-07-10")
@@ -2745,7 +2813,10 @@ def test_pojazd_z_proporcja_60_nie_zmienia_sie_na_pelne(conn):
     )
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _zmien(conn, faktura, data_zmiany=date(2027, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+        _zmien(
+            conn, faktura, data_zmiany=date(2027, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+            data_zlozenia_vat26=date(2027, 6, 15),
+        )
 
     assert blad.value.kod == "korekty.pojazd_proporcja_zmiana"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
@@ -2885,7 +2956,10 @@ def test_zmiana_bez_zmiany_prawa_to_odmowa(conn):
     _wejscie_nabycia(conn, faktura, udzial=100, ewidencja=True)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+        _zmien(
+        conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2026, 6, 15),
+    )
 
     assert blad.value.kod == "korekty.zmiana_bez_zmiany"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
@@ -2895,7 +2969,10 @@ def test_zmiany_pojazdu_nie_po_kolei_to_odmowa(conn):
     # Zmiana z 15.06.2026 jest już w rejestrze. Zmiana z 1.03.2026 wpisana później to odmowa: zmiany idą w kolejności dat.
     faktura = _dodaj_fakture_zakupu(conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20")
     _wejscie_nabycia(conn, faktura, udzial=50)
-    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2026, 6, 15),
+    )
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zmien(conn, faktura, data_zmiany=date(2026, 3, 1), prawo="brak")
@@ -2909,7 +2986,10 @@ def test_zmiana_pojazdu_przed_zakupem_to_odmowa(conn):
     _wejscie_nabycia(conn, faktura, udzial=50)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _zmien(conn, faktura, data_zmiany=date(2024, 12, 31), prawo="pelne", podstawa_pelnego="ewidencja")
+        _zmien(
+            conn, faktura, data_zmiany=date(2024, 12, 31), prawo="pelne", podstawa_pelnego="ewidencja",
+            data_zlozenia_vat26=date(2024, 12, 31),
+        )
 
     assert blad.value.kod == "korekty.data_zmiany_przed_zakupem"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
@@ -3078,3 +3158,499 @@ def test_wartosc_skladnika_inna_niz_faktura_to_odmowa_zmiany(conn):
     assert blad.value.kod == "korekty.wartosc_skladnika_nie_faktury"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {}
+
+
+def _pojazd_50_proc_nabyty_01_2025(conn):
+    # Nabycie 01.2025, netto 100 000 zł, VAT 23 000 zł, udział 50 %, bez ewidencji. Wartość początkowa to
+    # 100 000 + nieodliczony VAT 11 500 = 111 500 zł, więc próg 15 000 zł nie dotyczy.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
+    )
+    _wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=True,
+        kontekst=kontekst_testowy(),
+    )
+    return faktura
+
+
+def test_pojazd_zmiana_na_pelne_ze_spozniona_vat26_przesuwa_k44_na_miesiac_zlozenia(conn):
+    # Zmiana 15.06.2026 na pełne z ewidencją, VAT-26 złożony 12.08.2026, czyli po 30.06.2026 (koniec miesiąca zmiany,
+    # art. 86a ust. 14). Pojazd jest wyłącznie firmowy dopiero od 1.08.2026 (art. 86a ust. 13), więc K_44 idzie w sierpniu.
+    # Miesiące od 01.2025 do 08.2026: 19, pozostało 60 − 19 = 41. K_44 = 23 000 × (1 − 0,5) × 41 / 60 = 7 858,33 zł.
+    faktura = _pojazd_50_proc_nabyty_01_2025(conn)
+
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2026, 8, 12),
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-08": Decimal("7858.33")}
+
+
+def test_pojazd_zmiana_na_pelne_z_ewidencja_bez_daty_vat26_to_odmowa(conn):
+    # Bez daty złożenia VAT-26 program nie wie, od którego miesiąca pojazd jest wyłącznie firmowy (art. 86a ust. 13
+    # ustawy o VAT), więc odmawia i nie zapisuje zmiany ani K_44.
+    faktura = _pojazd_50_proc_nabyty_01_2025(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+
+    assert blad.value.kod == "korekty.vat26_brak_daty"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {}
+
+
+def test_pojazd_data_vat26_przed_zmiana_albo_przy_innym_prawie_to_odmowa(conn):
+    faktura = _pojazd_50_proc_nabyty_01_2025(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as przed:
+        _zmien(
+            conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+            data_zlozenia_vat26=date(2026, 6, 14),
+        )
+    assert przed.value.kod == "korekty.vat26_przed_zmiana"
+
+    with pytest.raises(NieprawidloweDaneError) as zbedna:
+        _zmien(
+            conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="przewoz10",
+            data_zlozenia_vat26=date(2026, 6, 20),
+        )
+    assert zbedna.value.kod == "korekty.vat26_zbedna"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+
+def _srodek_z_zmiana_oddanie_2025(conn):
+    # Środek 10 000 zł netto, prawo pełne przy zakupie (VAT 2 300 zł odliczony), wartość początkowa 10 000 zł, więc
+    # próg 15 000 zł: korekta jednorazowa, która wymaga miesiąca oddania. Zmiana 10.06.2025 na brak, oddanie wpisane
+    # w zmianie jako 03.2025 (w 12 miesiącach od końca oddania, art. 91 ust. 7c).
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="10000.00", vat="2300.00", data="2025-03-05")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    _zmien(
+        conn, faktura, data_zmiany=date(2025, 6, 10), prawo="brak", rok_oddania=2025, miesiac_oddania=3,
+        nieruchomosc=None,
+    )
+    return faktura
+
+
+def _przyjmij_srodek_2026_03(conn, faktura):
+    return srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Drukarka",
+        kst="491",
+        data_przyjecia=date(2026, 3, 10),
+        wartosc_poczatkowa=Decimal("10000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        faktura_zakupu_id=faktura,
+    )
+
+
+def test_srodek_z_innym_przyjeciem_niz_oddanie_korekty_to_odmowa_przed_zapisem(conn):
+    # Korekta ma oddanie 03.2025 z zapisu zmiany, ewidencja podaje przyjęcie 10.03.2026. Bez odmowy każdy JPK
+    # zablokowałby się w wiersze_okresu. Program odmawia przed zapisem środka i nic nie zapisuje.
+    faktura = _srodek_z_zmiana_oddanie_2025(conn)
+
+    with pytest.raises(KpirError) as blad:
+        _przyjmij_srodek_2026_03(conn, faktura)
+
+    assert blad.value.kod == "kpir.srodek_kolidje_z_korekta_vat"
+    # Zmiana z 10.06.2025 jest przed przyjęciem: to ust. 7d, której program nie liczy, i polecenia nie ma.
+    assert "ust. 7d" in str(blad.value)
+    assert "oddanie-popraw" not in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_popraw_oddanie_po_zmianie_to_odmowa_i_nic_nie_zapisuje(conn):
+    # Zmiana 10.06.2025 jest przed oddaniem 2026 (przyjęcie 10.03.2026). Program jej nie liczy, więc popraw odmawia
+    # przed zapisem, a zapisane oddanie 2025-03 zostaje.
+    faktura = _srodek_z_zmiana_oddanie_2025(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as przed:
+        korekty_vat.popraw_oddanie_korekty(
+            conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=3, kontekst=kontekst_testowy()
+        )
+    assert przed.value.kod == "korekty.zmiana_przed_oddaniem"
+    assert tuple(conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()) == (2025, 3)
+
+
+def test_popraw_oddanie_przy_srodku_w_ewidencji_zeruje_zapis_i_odmawia_innego_roku(conn):
+    # Zmiana 10.06.2026 na brak z oddaniem 03.2026 zgadza się z ewidencją (przyjęcie 10.03.2026), więc zapis środka
+    # przechodzi. Zapisane oddanie zeruje się, bo ewidencja je podaje. Rok 2025 nie zgadza się z ewidencją: odmowa.
+    # Pełne odliczenie 2 300 zł VAT z zakupu, zmiana na brak po 3 miesiącach: K_44 w 06.2026 to −2 300 zł (jednorazowo,
+    # ust. 7c, wszystko w 12 miesiącach od końca oddania 03.2026).
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="10000.00", vat="2300.00", data="2026-03-05")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 6, 10), prawo="brak", rok_oddania=2026, miesiac_oddania=3,
+        nieruchomosc=None,
+    )
+    _przyjmij_srodek_2026_03(conn, faktura)
+
+    with pytest.raises(NieprawidloweDaneError) as zly_rok:
+        korekty_vat.popraw_oddanie_korekty(
+            conn, faktura_zakupu_id=faktura, rok_oddania=2025, miesiac_oddania=3, kontekst=kontekst_testowy()
+        )
+    assert zly_rok.value.kod == "korekty.oddanie_inne_niz_ewidencja"
+
+    korekty_vat.popraw_oddanie_korekty(
+        conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=3, kontekst=kontekst_testowy()
+    )
+    assert tuple(conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()) == (None, None)
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-06": Decimal("-2300.00")}
+
+
+def test_popraw_oddanie_ze_zmiana_przed_przyjeciem_do_ewidencji_to_odmowa(conn):
+    # Zmiana z 10.06.2025 jest przed przyjęciem środka 10.03.2026: okres korekty z oddania to nie policzy, więc odmowa
+    # już przy pierwszym popraw, a nie dopiero przy kolejnym.
+    faktura = _srodek_z_zmiana_oddanie_2025(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as przed:
+        korekty_vat.popraw_oddanie_korekty(
+            conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=3, kontekst=kontekst_testowy()
+        )
+    assert przed.value.kod == "korekty.zmiana_przed_oddaniem"
+
+
+def test_popraw_oddanie_duzego_srodka_przed_zmiana_to_odmowa_i_nic_nie_zapisuje(conn):
+    # Zakup 05.03.2025 z VAT 4 600 zł nieodliczonym: wartość 20 000 + 4 600 = 24 600 zł > 15 000 zł, korekta wieloletnia.
+    # Zmiana 10.06.2025 na pełne. Oddanie 2026 jest po niej, więc ust. 2 jej nie obejmuje (ust. 7d): odmowa,
+    # zapisane (2025, brak miesiąca) zostaje. Bez poprawki program zapisał 2026 i wywalał JPK każdego okresu.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="4600.00", data="2025-03-05")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    _zmien(
+        conn, faktura, data_zmiany=date(2025, 6, 10), prawo="pelne", rok_oddania=2025, miesiac_oddania=None,
+        nieruchomosc=False,
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as przed:
+        korekty_vat.popraw_oddanie_korekty(
+            conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=None, kontekst=kontekst_testowy()
+        )
+    assert przed.value.kod == "korekty.zmiana_przed_oddaniem"
+    assert tuple(conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()) == (2025, None)
+
+
+def test_popraw_oddanie_duzego_srodka_zeruje_zapisany_miesiac(conn):
+    # Wartość 24 600 zł (20 000 + 4 600 VAT nieodliczony) > 15 000 zł: okres korekty liczy się od roku, miesiąc nie jest
+    # daną korekty. Zmiana 10.06.2026 na pełne, oddanie 2026: poprawka z miesiącem 3 zapisuje (2026, brak miesiąca).
+    # Bez poprawki zapis dostawał (2026, 3) i kolejna zmiana na tym samym oddaniu była odmowa.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="4600.00", data="2026-03-05")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 6, 10), prawo="pelne", rok_oddania=2026, miesiac_oddania=None,
+        nieruchomosc=False,
+    )
+
+    korekty_vat.popraw_oddanie_korekty(
+        conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=3, kontekst=kontekst_testowy()
+    )
+    assert tuple(conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()) == (2026, None)
+
+
+def test_popraw_oddanie_malego_srodka_bez_miesiaca_to_odmowa(conn):
+    # Netto 10 000 zł + VAT 2 300 zł odliczony: wartość 10 000 zł <= 15 000 zł, korekta jednorazowa z art. 91 ust. 7c,
+    # która wymaga miesiąca oddania. Zmiana 10.06.2025 na brak, oddanie 03.2025. Popraw z samym rokiem odmawia,
+    # a zapisane (2025, 3) zostaje; bez poprawki zapis dostawał (2025, brak) i K_44 się nie dało policzyć.
+    faktura = _srodek_z_zmiana_oddanie_2025(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as bez_miesiaca:
+        korekty_vat.popraw_oddanie_korekty(
+            conn, faktura_zakupu_id=faktura, rok_oddania=2025, miesiac_oddania=None, kontekst=kontekst_testowy()
+        )
+    assert bez_miesiaca.value.kod == "korekty.brak_miesiaca_oddania"
+    assert tuple(conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()) == (2025, 3)
+
+
+def test_zmiana_przed_oddaniem_odmawia_tylko_swojego_okresu_jpk(conn):
+    # Zakup 05.03.2025 z prawem brak, wartość 24 600 zł > 15 000 zł, 5 lat (nieruchomość nie). Zmiana 10.06.2025 na
+    # pełne i zmiana 10.09.2026 na brak, oddanie wpisane przy obu jako 2025. Potem oddanie zostaje przestawione na 2026
+    # (stary błąd), więc zmiana z 2025 jest przed oddaniem: jej okres 2025-06 odmawia (ust. 7d, bez liczenia).
+    # Zmiana z 2026: różnica VAT 4 600 zł (pełne na brak) w dół, po 4 600 / 5 = 920 zł w każdym z lat 2027-2031 (ust. 2 i 3),
+    # ze znakiem minus. Okres 2027-01 nie jest okresem zmiany z 2025, więc liczy się normalnie.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="4600.00", data="2025-03-05")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    _zmien(
+        conn, faktura, data_zmiany=date(2025, 6, 10), prawo="pelne", rok_oddania=2025, miesiac_oddania=None,
+        nieruchomosc=False,
+    )
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 9, 10), prawo="brak", rok_oddania=2025, miesiac_oddania=None,
+        nieruchomosc=False,
+    )
+    conn.execute("UPDATE rejestr_vat_srodek_korekty SET rok_oddania = 2026 WHERE faktura_zakupu_id = ?", (faktura,))
+
+    with pytest.raises(NieprawidloweDaneError) as zla:
+        korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura, "2025-06")
+    assert zla.value.kod == "korekty.zmiana_przed_oddaniem"
+    with pytest.raises(NieprawidloweDaneError):
+        korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura)
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura, "2027-01") == {
+        "2027-01": Decimal("-920"),
+        "2028-01": Decimal("-920"),
+        "2029-01": Decimal("-920"),
+        "2030-01": Decimal("-920"),
+        "2031-01": Decimal("-920"),
+    }
+
+
+def _zaplata_gotowka(conn, faktura, data, kwota):
+    conn.execute(
+        "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) VALUES (?, ?, ?)",
+        (faktura, data, kwota),
+    )
+    conn.commit()
+
+
+def _zasiej_kpir_2026(conn):
+    # Zakup zagraniczny księguje się w KPiR: remanent i tytuły jak w fiksturze testów zakupów zagranicznych.
+    zasiej_zbieg_tytulow(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+
+
+def _import_uslug_niemiec(cfg, conn):
+    # Import usług od niemieckiego usługodawcy bez numeru VAT UE (BRAK): wystawienie i wykonanie 08.09.2026,
+    # netto 10 000 zł, stawka 23 %, VAT 2 300 zł.
+    return zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
+        cfg, conn, kontekst=kontekst_testowy(), numer_faktury="DE-IMP-1", nazwa_dostawcy="Kleinunternehmer Beispiel",
+        kraj_dostawcy="DE", nr_vat_dostawcy="BRAK", data_wystawienia="2026-09-08", data_wykonania="2026-09-08",
+        data_zaplaty="2026-09-08", waluta="PLN", kwota_netto="10000.00", odliczenie="pelne", stawka_vat="23",
+        potwierdzam_art_28b=True,
+    )
+
+
+def _dostawa_art17_niemiec(cfg, conn):
+    # Dostawa towaru z art. 17 od niemieckiego dostawcy: wystawienie i dostawa 08.09.2026, netto 10 000 zł, VAT 2 300 zł.
+    return zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
+        cfg, conn, kontekst=kontekst_testowy(), numer_faktury="DE-ART17-1", nazwa_dostawcy="Dostawca Rhein GmbH",
+        kraj_dostawcy="DE", nr_vat_dostawcy="DE123456789", data_wystawienia="2026-09-08",
+        data_wykonania="2026-09-08", data_zaplaty="2026-09-08", waluta="PLN", kwota_netto="10000,00",
+        odliczenie="pelne", towar_art17=True, stawka_vat="23", oswiadczenie_art17=True,
+    )
+
+
+def test_brak_xml_przed_uplywem_90_dni_od_wystawienia_nie_daje_pozycji(conn):
+    # Faktura 04.01.2027 bez XML, bez zapłaty. Od 04.01 do 31.01 jest 27 dni, do 28.02 jest 55, do 31.03 jest 86,
+    # więc 90. dzień to 04.04.2027. Okres 2027-03 kończy się 31.03, przed tym dniem: pozycji nie ma. Okres 2027-04
+    # kończy się 30.04, po nim: pozycja jest.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_bez_xml(conn, None)
+
+    assert korekty_vat.wyjasnienia_okresu(conn, "2027-03") == ()
+    assert [(w.faktura_id, w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
+        (faktura, "brak_xml", Decimal("230.00"))
+    ]
+
+
+@pytest.mark.parametrize("data_zaplaty", ["2027-03-01", "2027-04-04"])
+def test_brak_xml_zaplacona_w_calosci_do_dnia_90_znika(conn, data_zaplaty):
+    # Brutto 1230 zł zapłacone gotówką 01.03.2027 albo 04.04.2027. Dzień 04.04 to 90. dzień od 04.01 (patrz test
+    # wyżej), więc ostatnia zapłata nie jest później niż granica i okres 2027-04 nie dostaje pozycji (art. 89b ust. 1a).
+    oznacz_profil_vat(conn)
+    faktura = _zakup_bez_xml(conn, None)
+    _zaplata_gotowka(conn, faktura, data_zaplaty, "1230.00")
+
+    assert korekty_vat.wyjasnienia_okresu(conn, "2027-04") == ()
+
+
+def test_brak_xml_zaplacona_po_dniu_90_zostaje(conn):
+    # Brutto 1230 zł zapłacone 05.04.2027, dzień po 90. dniu (04.04.2027). Zapłata późniejsza nie znosi pozycji.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_bez_xml(conn, None)
+    _zaplata_gotowka(conn, faktura, "2027-04-05", "1230.00")
+
+    assert [(w.faktura_id, w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
+        (faktura, "brak_xml", Decimal("230.00"))
+    ]
+
+
+def test_brak_xml_czesciowo_zaplacona_zostaje(conn):
+    # 615 zł z 1230 zł brutto zapłacone 01.03.2027, w terminie. Faktura nie jest zapłacona w całości: pozycja zostaje.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_bez_xml(conn, None)
+    _zaplata_gotowka(conn, faktura, "2027-03-01", "615.00")
+
+    assert [(w.faktura_id, w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
+        (faktura, "brak_xml", Decimal("230.00"))
+    ]
+
+
+def test_brak_xml_krajowa_niezaplacona_po_90_dniach_daje_pozycje_w_kolejnych_okresach(conn):
+    # Faktura krajowa 04.01.2027 bez XML i bez zapłaty. Po 04.04.2027 pozycja jest w okresie 2027-04 (koniec 30.04)
+    # i w 2027-05 (koniec 31.05).
+    oznacz_profil_vat(conn)
+    faktura = _zakup_bez_xml(conn, None)
+
+    for okres in ("2027-04", "2027-05"):
+        assert [(w.faktura_id, w.rodzaj) for w in korekty_vat.wyjasnienia_okresu(conn, okres)] == [(faktura, "brak_xml")]
+
+
+def test_brak_xml_import_uslug_nie_daje_pozycji(cfg, conn):
+    # Wystawienie 08.09.2026 plus 90 dni: wrzesień 22 dni do 30.09, październik 31 (53), listopad 30 (83), grudzień 7
+    # (90), czyli 07.12.2026. Okres 2026-12 kończy się 31.12, po tym dniu, więc bez wyłączenia dałby pozycję.
+    oznacz_profil_vat(conn)
+    _zasiej_kpir_2026(conn)
+    _import_uslug_niemiec(cfg, conn)
+
+    assert korekty_vat.wyjasnienia_okresu(conn, "2026-12") == ()
+    assert korekty_vat.wyjasnienia_okresu(conn, "2027-01") == ()
+
+
+def test_brak_xml_art17_nie_daje_pozycji(cfg, conn):
+    # Dostawa z art. 17 z 08.09.2026: 90. dzień od wystawienia to 07.12.2026, jak przy imporcie usług. Okres 2026-12
+    # kończy się po nim, ale odwrotne obciążenie nie dostaje pozycji z terminu płatności.
+    oznacz_profil_vat(conn)
+    _zasiej_kpir_2026(conn)
+    _dostawa_art17_niemiec(cfg, conn)
+
+    assert korekty_vat.wyjasnienia_okresu(conn, "2026-12") == ()
+    assert korekty_vat.wyjasnienia_okresu(conn, "2027-01") == ()
+
+
+@pytest.mark.parametrize("rok", [2002, 0])
+def test_popraw_oddanie_poza_zakresem_lat_odmawia_przed_zapisem(conn, rok):
+    # Ustawa o VAT z 2004 r. obejmuje lata 2004-2100. Rok 2002 i 0 dostają tę samą odmowę co przy zmianie przeznaczenia,
+    # `korekty.rok_oddania_zly`, przed zapisem. Zapisane oddanie 03.2025 zostaje. Bez poprawki rok 2002 przeszedłby
+    # zapis, a rok 0 wywaliłby `ValueError` z `date(0, ...)`.
+    faktura = _srodek_z_zmiana_oddanie_2025(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.popraw_oddanie_korekty(
+            conn, faktura_zakupu_id=faktura, rok_oddania=rok, miesiac_oddania=3, kontekst=kontekst_testowy()
+        )
+    assert blad.value.kod == "korekty.rok_oddania_zly"
+    assert tuple(conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()) == (2025, 3)
+
+
+def test_okres_jpk_z_ewidencja_zmiana_przed_przyjeciem_nie_podaje_popraw(conn):
+    # Zakup 05.03.2025, wartość 24 600 zł (20 000 + VAT 4 600 nieodliczony) > 15 000 zł. Zmiana 10.06.2025 na pełne. Przyjęcie
+    # 10.03.2026 w ewidencji, a zapisany rok oddania wyzerowany, jak zostawia `popraw` w tej gałęzi. Okres 2025-06 odmawia
+    # (ust. 7d). Przyjęcie z ewidencji wyznacza oddanie, więc komunikat nie każe `oddanie-popraw`.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="4600.00", data="2025-03-05")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    _zmien(
+        conn, faktura, data_zmiany=date(2025, 6, 10), prawo="pelne", rok_oddania=2025, miesiac_oddania=None,
+        nieruchomosc=False,
+    )
+    conn.execute("UPDATE rejestr_vat_srodek_korekty SET rok_oddania = NULL WHERE faktura_zakupu_id = ?", (faktura,))
+    conn.execute(
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna, "
+        "faktura_zakupu_id) VALUES ('Maszyna', '491', '2026-03-10', '24600', '0.20', ?)",
+        (faktura,),
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura, okres_jpk="2025-06")
+
+    assert blad.value.kod == "korekty.zmiana_przed_oddaniem"
+    assert "ust. 7d" in str(blad.value)
+    assert "oddanie-popraw" not in str(blad.value)
+
+
+def test_przyjecie_z_oddaniem_innym_niz_zmiana_w_okresie_podaje_popraw(conn):
+    # Zmiana 20.03.2026 na brak (małe środki, 10 000 zł), oddanie wpisane jako 2025-03. Przyjęcie 10.03.2026 jest przed
+    # zmianą, a okres korekty z przyjęcia zaczyna się od marca 2026: zmiana w nim leży, więc `oddanie-popraw` ma sens
+    # i komunikat go podaje. Odmowa przed zapisem środka, bez wpisu.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="10000.00", vat="2300.00", data="2025-03-05")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 3, 20), prawo="brak", rok_oddania=2025, miesiac_oddania=3,
+        nieruchomosc=None,
+    )
+
+    with pytest.raises(KpirError) as blad:
+        _przyjmij_srodek_2026_03(conn, faktura)
+
+    assert blad.value.kod == "kpir.srodek_kolidje_z_korekta_vat"
+    assert "oddanie-popraw" in str(blad.value)
+    assert "ust. 7d" not in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_popraw_oddanie_z_ewidencja_zmiana_przed_przyjeciem_odmawia_bez_polecenia(conn):
+    # Ewidencja ma środek z przyjęciem 10.03.2026, wpisany wprost w bazie po zmianie 10.06.2025 na brak (oddanie 03.2025).
+    # Zmiana jest przed przyjęciem: to ust. 7d, której program nie liczy. Przyjęcie z ewidencji wyznacza oddanie, więc
+    # `oddanie-popraw` odmawia i nie może być poleceniem. Odmowa przed zapisem, zapisane oddanie 2025-03 zostaje.
+    faktura = _srodek_z_zmiana_oddanie_2025(conn)
+    conn.execute(
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna, "
+        "faktura_zakupu_id) VALUES ('Drukarka', '491', '2026-03-10', '10000', '0.20', ?)",
+        (faktura,),
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.popraw_oddanie_korekty(
+            conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=3, kontekst=kontekst_testowy()
+        )
+
+    assert blad.value.kod == "korekty.zmiana_przed_oddaniem"
+    assert "ust. 7d" in str(blad.value)
+    assert "oddanie-popraw" not in str(blad.value)
+    assert tuple(conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()) == (2025, 3)
+
+
+def test_brak_xml_vat_rr_nie_daje_pozycji(conn):
+    # VAT RR odlicza się dopiero przy zapłacie (art. 116 ust. 6 ustawy o VAT), więc 90 dni od terminu nie rodzi pozycji
+    # brak_xml. Faktura bez XML i bez zapłaty, okres 2026-12, po 90 dniach od wystawienia 05.08.2026 (03.11.2026).
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-08-05")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    conn.execute("UPDATE rejestr_vat_zakup SET dokument_zakupu = 'VAT_RR' WHERE faktura_zakupu_id = ?", (faktura,))
+    conn.commit()
+
+    wyjasnienia = korekty_vat.wyjasnienia_okresu(conn, "2026-12")
+    assert not any(w.rodzaj == "brak_xml" and w.faktura_id == faktura for w in wyjasnienia)
+
+
+def test_brak_xml_faktura_z_korekta_na_minus_zaplacona_po_korekcie_nie_daje_pozycji(conn, tmp_path):
+    # Faktura 1230 zł brutto (netto 1000, VAT 230) bez pliku XML, korekta na minus -123 zł wskazuje jej numer KSeF.
+    # Brutto po korekcie: 1230 - 123 = 1107 zł. Zapłacone 1107 zł 15.10.2026, w terminie do 03.11.2026. Porownanie z 1230 zł
+    # zostawiało pozycję brak_xml, a po korekcie jej nie ma.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, nr_ksef=_NR_KSEF_PIERWOTNEJ, netto="1000.00", vat="230.00", data="2026-08-05")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    _kor_zakupu_z_xml(conn, tmp_path, data="2026-12-10", korygowana_ksef=_NR_KSEF_PIERWOTNEJ)
+    _zaplata_gotowka(conn, faktura, "2026-10-15", "1107.00")
+
+    wyjasnienia = korekty_vat.wyjasnienia_okresu(conn, "2026-12")
+    assert not any(w.rodzaj == "brak_xml" and w.faktura_id == faktura for w in wyjasnienia)
+
+
+def test_brak_xml_faktura_w_walucie_obcej_nie_porownuje_sie_z_zlotowkowa_zaplata(conn):
+    # Brutto 1230 w walucie obcej, zapłata 1230 zł z gotówki. Zapłaty są w złotych, a brutto w walucie, więc
+    # porównania w jednej walucie nie ma i pozycja brak_xml zostaje (w terminie, po 90 dniach od wystawienia).
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-08-05")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (faktura,))
+    conn.commit()
+    _zaplata_gotowka(conn, faktura, "2026-10-15", "1230.00")
+
+    wyjasnienia = korekty_vat.wyjasnienia_okresu(conn, "2026-12")
+    assert any(w.rodzaj == "brak_xml" and w.faktura_id == faktura for w in wyjasnienia)

@@ -10,7 +10,7 @@ programu."""
 from __future__ import annotations
 
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
-from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
+from eliczydlo.bledy import KpirError, NieprawidloweDaneError, VatJpkError
 import dataclasses
 import sqlite3
 from datetime import date, datetime
@@ -35,6 +35,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import zlozenia
 from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
@@ -173,6 +174,21 @@ def _koszty_kpir(conn: sqlite3.Connection, miesiac: str) -> Decimal:
     return sum((Decimal(w[0]) for w in wiersze), Decimal("0"))
 
 
+def _vat_importu_z_bazy(conn: sqlite3.Connection, okres: str) -> Decimal:
+    """VAT importu usług za okres z bazy: K_28 albo K_30 w `rejestr_vat_import_uslug` (okres dnia obowiązku).
+    Ten sam VAT wchodzi też do K_43 po stronie zakupu (`rejestr_vat_zakup`), więc sumujemy jedną stron
+    i sprawdzamy, że druga ma tę samą kwotę dla każdego wiersza, a nie dodajemy obu."""
+    import_k = conn.execute(
+        "SELECT COALESCE(k_28, k_30) FROM rejestr_vat_import_uslug WHERE okres = ?", (okres,)
+    ).fetchall()
+    zakup_k = conn.execute(
+        "SELECT k_43 FROM rejestr_vat_zakup WHERE okres = ? AND k_43 IS NOT NULL", (okres,)
+    ).fetchall()
+    suma_import = sum((Decimal(w[0]) for w in import_k), Decimal("0"))
+    assert sorted(Decimal(w[0]) for w in zakup_k) == sorted(Decimal(w[0]) for w in import_k)
+    return suma_import
+
+
 def _jpk(conn, cfg, okres, uzasadnienie=None):
     _zapisz_nadwyzke_otwarcia_testu(conn, okres, Decimal("0"))
     return v7m.generuj(
@@ -240,12 +256,10 @@ def test_sumy_miesiecy_z_wyboru_wlasciciela(cfg, conn):
 
     for miesiac, oczekiwany in _KOSZTY_MIESIECY.items():
         assert _koszty_kpir(conn, miesiac) == Decimal(oczekiwany), miesiac
-    vat_importu = {
-        miesiac: sum(
-            Decimal(f[8]) for f in _FAKTURY if f[0].startswith(miesiac)
-        )
-        for miesiac in _KOSZTY_MIESIECY
-    }
+    # VAT importu z bazy: K_28/K_30 (import usług, okres obowiązku) i K_43 (zakup, okres prawa do odliczenia).
+    # Ręcznie z faktur po okresie obowiązku: wrzesień 178,43 + 168,10 = 346,53; październik 168,10 (DA-0003)
+    # + 17,89 (DA-0004) + 168,10 (DA-0005) + 4,68 (DB-0001) + 9,03 (DB-0002) = 367,80; listopad 536,29.
+    vat_importu = {miesiac: _vat_importu_z_bazy(conn, miesiac) for miesiac in _KOSZTY_MIESIECY}
     assert vat_importu == {
         "2026-09": Decimal("346.53"),
         "2026-10": Decimal("367.80"),
@@ -530,6 +544,22 @@ def test_od_2027_usluga_zwolniona_u_dostawcy_wylacza_import_koszt_zostaje(cfg, c
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
 
 
+def test_od_2027_usluga_zwolniona_ze_srodkiem_trafia_do_skrzynki(cfg, conn):
+    """Usługa finansowa za 12 000 zł (PLN), zwolniona u usługodawcy (art. 17 ust. 1k), oznaczona jako środek trwały.
+    Bez importu VAT i bez wiersza rejestru flagę trzyma faktura: wartość początkowa to netto 12 000 zł > 10 000 zł,
+    koszt w KPiR zero, a skrzynka pokazuje pozycję z wartością 12 000 zł."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _remanent_2027(conn)
+    wynik = _dodaj_z_datami(
+        cfg, conn, wystawienia="2027-01-04", wykonania="2027-01-04", zaplaty="2027-01-04",
+        numer="DA-FIN-2", waluta="PLN", netto="12000.00", usluga_zwolniona=True, srodek_trwaly=True,
+    )
+    assert wynik.rejestr_zakup_id is None
+    assert _koszty_kpir(conn, "2027-01") == Decimal("0")
+    (pozycja,) = uslugi_kpir.zakupy_bez_przyjetego_srodka(conn)
+    assert pozycja.wartosc == Decimal("12000.00")
+
+
 def test_od_2027_bez_zwolnienia_jest_import_k_29_k_30(cfg, conn):
     # Bez zwolnienia (nie) import działa jak dotychczas: 500 zł netto, VAT 23% = 115,00 zł.
     oznacz_profil_vat(conn, status_vat="czynny")
@@ -666,6 +696,20 @@ def test_import_uslugi_pelne_odliczenie_daje_naliczony_rowny_naleznemu(cfg, conn
     assert "do odliczenia 2300.00 zł (K_43)" in wynik.opis_vat
 
 
+def test_nieczynny_nabywca_nie_dostaje_pelnego_pojazdu_ani_proporcji_importu_uslug(cfg, conn):
+    # C328#2, art. 88 ust. 4 ustawy o VAT: niezarejestrowany nie odlicza VAT z importu usługi. Należny to
+    # 10 000 zł × 23 % = 2 300 zł (ten sam import co wyżej). Każde prawo inne niż „brak” to odmowa bez wiersza
+    # rejestru i bez faktury w bazie; koszt w KPiR też nie powstaje.
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    for odliczenie in ("pelne", "pojazd-50", "proporcja-art90"):
+        with pytest.raises(NieprawidloweDaneError, match="nieczynny") as blad:
+            _dodaj(cfg, conn, _IMPORT_10000, odliczenie=odliczenie)
+        assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+    assert _koszty_kpir(conn, "2026-09") == Decimal("0")
+
+
 def test_import_uslugi_zapisuje_date_sprzedazy_dla_jpk_gdy_wykonanie_przed_wystawieniem(cfg, conn):
     # Usługa wykonana 30.09.2026, faktura z 5.10.2026, zapłata tego samego dnia co wystawienie. Obowiązek (art. 19a
     # ust. 1) to dzień wykonania, więc okres VAT to wrzesień, a DataSprzedazy w JPK to 2026-09-30, nie data faktury.
@@ -699,6 +743,7 @@ def test_zmiana_prawa_importu_zostawia_wpis_w_dzienniku_przed_i_po(cfg, conn):
     oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne")
     zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
         conn,
         kontekst=_kontekst(),
         faktura_zakupu_id=wynik.faktura_zakupu_id,
@@ -801,12 +846,13 @@ def test_faktura_sprzed_migracji_bez_prawa_blokuje_jpk_do_wyboru(cfg, conn):
     assert f"--faktura {wynik.faktura_zakupu_id} --odliczenie" in str(blad.value)
 
     zakupy_zagraniczne.ustaw_odliczenie(
-        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
     )
     assert jpk_dane.zbierz(conn, "2026-09").k_43 == Decimal("0")
 
     # Zmiana z „brak” na „pelne” w innym miesiącu niż import to poprawa błędu (rodzaj wymagany od 362546fe).
     zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
         conn,
         kontekst=_kontekst(),
         faktura_zakupu_id=wynik.faktura_zakupu_id,
@@ -851,6 +897,7 @@ def test_zmiana_prawa_faktury_sprzed_poprawki_nie_zdejmuje_vat_z_kosztu(cfg, con
     assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
 
     zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
         conn,
         kontekst=_kontekst(),
         faktura_zakupu_id=wynik.faktura_zakupu_id,
@@ -873,6 +920,7 @@ def test_zmiana_pojazd_na_brak_dla_faktury_sprzed_poprawki_dopisuje_caly_vat(cfg
     assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
 
     zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
         conn,
         kontekst=_kontekst(),
         faktura_zakupu_id=wynik.faktura_zakupu_id,
@@ -896,6 +944,7 @@ def test_zmiana_samej_proporcji_w_zamknietym_okresie_pyta_o_rodzaj(cfg, conn, mo
 
     with pytest.raises(NieprawidloweDaneError):
         zakupy_zagraniczne.ustaw_odliczenie(
+            cfg,
             conn,
             kontekst=_kontekst(),
             faktura_zakupu_id=wynik.faktura_zakupu_id,
@@ -917,6 +966,7 @@ def test_zmiana_prawa_po_zaksiegowaniu_w_tej_galezi_zdejmuje_i_dopisuje_vat(cfg,
     assert _koszty_kpir(conn, "2026-09") == Decimal("12300.00")
 
     zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
         conn,
         kontekst=_kontekst(),
         faktura_zakupu_id=wynik.faktura_zakupu_id,
@@ -926,6 +976,7 @@ def test_zmiana_prawa_po_zaksiegowaniu_w_tej_galezi_zdejmuje_i_dopisuje_vat(cfg,
     assert _wpisy_korekty_kosztu(conn) == [(Decimal("0"), Decimal("-2300"))]
 
     zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
         conn,
         kontekst=_kontekst(),
         faktura_zakupu_id=wynik.faktura_zakupu_id,
@@ -962,7 +1013,7 @@ def test_faktura_sprzed_0144_bez_dnia_obowiazku_odlicza_sie_jak_dawny_wiersz(cfg
     assert f"--faktura {wynik.faktura_zakupu_id} --odliczenie" in str(blad.value)
 
     zakupy_zagraniczne.ustaw_odliczenie(
-        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
     )
     dane = jpk_dane.zbierz(conn, "2026-09")
     assert (dane.k_29, dane.k_30, dane.k_42, dane.k_43) == (
@@ -988,7 +1039,7 @@ def test_faktura_sprzed_0144_proporcja_art90_bierze_rok_z_okresu_wiersza(cfg, co
     _zasiej_stan_sprzed_0144(conn, wynik.faktura_zakupu_id)
 
     zakupy_zagraniczne.ustaw_odliczenie(
-        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="proporcja-art90"
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="proporcja-art90"
     )
     assert lata == [2026]
     assert [tuple(w) for w in conn.execute(
@@ -1006,7 +1057,7 @@ def test_faktura_bez_dnia_obowiazku_i_bez_wiersza_importu_to_odmowa_bez_zapisu(c
 
     with pytest.raises(NieprawidloweDaneError, match="z obowiązkiem podatkowym VAT") as blad:
         zakupy_zagraniczne.ustaw_odliczenie(
-            conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+            cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
         )
     assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
     assert conn.execute(
@@ -1281,3 +1332,35 @@ def test_cli_import_bez_potwierdzenia_art_28b_to_odmowa_zdaniem(cfg, tmp_path, c
     assert kod == 1
     assert "BŁĄD" in wydruk and "art. 28b" in wydruk
     assert "Traceback" not in wydruk
+
+
+def test_brak_remanentu_po_zapisie_faktury_cofa_koszt_i_rejestry(cfg, conn, monkeypatch):
+    # Rok 2027 nie ma remanentu początkowego (fixture zakłada tylko 2026). Usługa zapisuje fakturę,
+    # a `zaksieguj_fakture_zakupu` odmawia `kpir.remanent_wymagany` dopiero po zapisie. Wyjątek musi
+    # cofnąć wszystko: bez tego zostałaby faktura bez KPiR i bez wierszy rejestru, a ponowne dodanie
+    # odmówiłoby „jest już w programie". Ręcznie: 1000,00 EUR × 4,3000 = 4300,00 zł koszt; VAT 23 % = 989,00 zł.
+    # Fikstura zapisuje remanent początkowy 2026 jako wiersz kpir_wpis, więc wiersze KPiR liczymy bez niego.
+    # Przy usługodawcy bez wskazanego zwolnienia od 2027 usługa odmawia przed zapisem, więc podajemy `False`.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    zapisana_przed_ksiegowaniem: list[int] = []
+    ksieguj_oryginal = kpir_model.zaksieguj_fakture_zakupu
+
+    def ksieguj_z_podgladem(conn_, faktura_id, **kwargs):
+        zapisana_przed_ksiegowaniem.append(conn_.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0])
+        return ksieguj_oryginal(conn_, faktura_id, **kwargs)
+
+    monkeypatch.setattr(kpir_model, "zaksieguj_fakture_zakupu", ksieguj_z_podgladem)
+    with pytest.raises(KpirError) as blad:
+        _dodaj_z_datami(
+            cfg, conn, wystawienia="2027-01-05", wykonania="2027-01-05", zaplaty="2027-01-05",
+            numer="DA-2027-1", kurs_nbp="4,3000", tabela_nbp="1/A/NBP/2027",
+            kurs_vat="4,3000", tabela_vat="1/A/NBP/2027", usluga_zwolniona=False,
+        )
+    assert blad.value.kod == "kpir.remanent_wymagany"
+    # Zapis faktury był już w transakcji, gdy księgowanie odmówiło: bez tego test nie dowodzi cofnięcia.
+    assert zapisana_przed_ksiegowaniem == [1]
+
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ <> 'remanent_poczatkowy'").fetchone()[0] == 0
+    for tabela in ("rejestr_vat_import_uslug", "rejestr_vat_zakup"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0] == 0, tabela

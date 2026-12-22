@@ -35,9 +35,11 @@ a składki za miesiąc idą do kolumny budżetu (art. 16 ust. 4a), nie do ubezpi
 * `05 43 00`: wspólnik jednoosobowej spółki z o.o. (art. 8 ust. 6 pkt 4 u.s.u.s.). Gdy okres wspólnika nachodzi
   na miesiąc z wybranym tytułem `wspolnik`, składki liczy się od najniższej podstawy pełnego ZUS (60 % prognozy),
   bez preferencji i bez Małego ZUS Plus; chorobowa nie jest opłacana. Zbieg z okresem JDG bez wyboru tytułu to odmowa
-  (`podatki.wspolnik_tytul_nieustalony`). Przy podstawie z etatu co najmniej minimalnej
-  składki społeczne wspólnika są dobrowolne (art. 9 ust. 1 u.s.u.s.), więc tytuł `wspolnik` to odmowa
-  (`podatki.wspolnik_dobrowolny_przy_etacie`).
+  (`podatki.wspolnik_tytul_nieustalony`). Po zakończeniu JDG tytuł nie rozstrzyga i składki liczą się jak przy
+  `wspolnik`. Przy podstawie z etatu co najmniej minimalnej składki społeczne wspólnika są dobrowolne (art. 9 ust. 1
+  u.s.u.s.): program ich nie liczy, miesiąc ma zero składek społecznych przy kodzie 05 43 00, a odpowiedź o chorobową
+  nie jest potrzebna (chorobowa wymaga obowiązkowych emerytalnego i rentowych, art. 11 ust. 2). Wyjaśnienie podaje
+  obie kwoty. Zdrowotna wspólnika zostaje.
 
 Okres, który zaczyna się w trakcie miesiąca, przy pełnym ZUS i składkach
 preferencyjnych liczy się od najniższej podstawy zmniejszonej proporcjonalnie
@@ -209,7 +211,7 @@ class SkladkiSpoleczne:
 
 
 def _zlote_bez_skladki(kod_tytulu: str) -> SkladkiSpoleczne:
-    """Tytuł bez składek społecznych z działalności (zbieg, ulga na start)."""
+    """Tytuł bez składek społecznych z działalności (zbieg, ulga na start) i dobrowolne składki wspólnika."""
     return SkladkiSpoleczne(
         kod_tytulu=kod_tytulu,
         podstawa=Decimal("0.00"),
@@ -472,31 +474,49 @@ def wymagaj_zbiegu_art_9_ust_1a(podstawa_etatu: Decimal | None, miesiac: str) ->
         )
 
 
-def wymagaj_wspolnika_bez_etatu_art_9_ust_1(conn: sqlite3.Connection, poczatek: date) -> None:
-    """Odmowa, gdy tytuł wspólnika (05 43 00) miałby objąć składki społeczne właściciela z etatem co najmniej
-    minimalnym za miesiąc `poczatek`.
+class DobrowolneSkladkiWspolnika(NamedTuple):
+    """Podstawa z etatu, która za miesiąc czyni składki społeczne wspólnika dobrowolnymi, i minimalne
+    wynagrodzenie, z którym ją porównano (art. 18 ust. 4 pkt 5a u.s.u.s.)."""
 
-    Art. 9 ust. 1 u.s.u.s.: pracownik spełniający warunki do obowiązkowego objęcia z innych tytułów podlega
-    ubezpieczeniom tylko z tytułu stosunku pracy, a z innych może być objęty dobrowolnie, na swój wniosek.
-    Art. 9 ust. 1a przywraca obowiązek z innych tytułów dopiero, gdy podstawa z etatu jest niższa od minimalnego
-    wynagrodzenia (art. 18 ust. 4 pkt 5a). Brak podstawy z etatu za miesiąc oznacza brak etatu: wtedy wspólnik
-    podlega obowiązkowo (art. 6 ust. 1 pkt 5), więc odmowy nie ma. Program nie zgaduje etatu: odmowa idzie
-    tylko z zapisanej podstawy."""
-    miesiac = poczatek.strftime("%Y-%m")
+    etat: Decimal
+    minimum: Decimal
+
+
+def dobrowolne_skladki_wspolnika(conn: sqlite3.Connection, poczatek: date) -> DobrowolneSkladkiWspolnika | None:
+    """Składki społeczne z tytułu wspólnika za miesiąc `poczatek` są dobrowolne, gdy podstawa z etatu za ten miesiąc
+    nie jest niższa niż minimalne wynagrodzenie (art. 9 ust. 1 u.s.u.s.: z innych tytułów objęcie jest dobrowolne, na
+    wniosek). Wtedy program składek nie liczy ani nie zgłasza, a zdrowotna wspólnika zostaje. Podstawa niższa od
+    minimalnego wynagrodzenia przywraca obowiązek (art. 9 ust. 1a), więc wynik to `None`. Brak podstawy z etatu za
+    miesiąc oznacza brak etatu: wspólnik podlega obowiązkowo (art. 6 ust. 1 pkt 5), też `None`. Program nie zgaduje
+    etatu."""
     etat = podatki_ubezpieczenie.podstawa_etatu_miesiaca(
-        conn, ubezpieczony_id=_id_wlasciciela(conn), miesiac=miesiac
+        conn, ubezpieczony_id=_id_wlasciciela(conn), miesiac=poczatek.strftime("%Y-%m")
     )
     if etat is None:
-        return
-    minimum = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, poczatek)
-    if etat >= minimum:
-        raise PodatkiError(
-            f"Podstawa z etatu {etat} zł za miesiąc {miesiac} nie jest niższa niż minimalne wynagrodzenie "
-            f"{minimum} zł (art. 18 ust. 4 pkt 5a). Składki społeczne z tytułu wspólnika są wtedy dobrowolne, "
-            "na wniosek (art. 9 ust. 1 u.s.u.s.), a program ich nie liczy ani nie zgłasza do ZUS. "
-            "Wybierz tytuł składek `jdg`: CLI `podatki wspolnik-okres --tytul-skladek jdg`.",
-            kod=podatki_wspolnik.KOD_WSPOLNIK_DOBROWOLNY,
-        )
+        return None
+    minimum = rejestr_regul.wartosc(
+        rejestr_regul.MINIMALNE_WYNAGRODZENIE, date(poczatek.year, poczatek.month, 1)
+    )
+    if etat < minimum:
+        return None
+    return DobrowolneSkladkiWspolnika(etat=etat, minimum=minimum)
+
+
+def zdanie_o_dobrowolnych_skladkach_wspolnika(conn: sqlite3.Connection, miesiac: str, kod_tytulu: str) -> str:
+    """Wyjaśnienie dla ekranu, strony i wydruku: za `miesiac` ('RRRR-MM') tytuł wspólnika daje zero składek
+    społecznych, bo są dobrowolne. Pusty napis, gdy `kod_tytulu` to nie 05 43 00 albo składki są obowiązkowe.
+    Podaje obie kwoty, z których wynika dobrowolność, i mówi, kto rozlicza składki poza programem."""
+    if kod_tytulu != podatki_wspolnik.KOD_TYTULU:
+        return ""
+    dobrowolne = dobrowolne_skladki_wspolnika(conn, date(int(miesiac[:4]), int(miesiac[5:7]), 1))
+    if dobrowolne is None:
+        return ""
+    return (
+        f" Składki społeczne z tytułu wspólnika za {miesiac} są dobrowolne: podstawa z etatu {dobrowolne.etat} zł "
+        f"nie jest niższa niż minimalne wynagrodzenie {dobrowolne.minimum} zł (art. 9 ust. 1 ustawy o systemie "
+        "ubezpieczeń społecznych). Kto złożył wniosek o dobrowolne ubezpieczenie, rozlicza je w e-Płatniku albo "
+        "PUE ZUS, bo program ich nie liczy."
+    )
 
 
 def _wymagaj_zbiegu_w_miesiacu(
@@ -1804,10 +1824,12 @@ def _skladki_wspolnika(
     Małego ZUS Plus: art. 18a i 18c odnoszą się do osób z art. 8 ust. 6 pkt 1, a wspólnik to pkt 4.
     Chorobowa jest dobrowolna (art. 11 ust. 2 u.s.u.s.): odpowiedź właściciela w okresie decyduje o 2,45%.
     Brak odpowiedzi to odmowa, bo program nie zgaduje. Okres, który nie obejmuje całego miesiąca,
-    daje odmowę z `okres_obejmujacy_miesiac`. Przy etacie co najmniej minimalnym składki społeczne są
-    dobrowolne, więc odmowa z `wymagaj_wspolnika_bez_etatu_art_9_ust_1`."""
+    daje odmowę z `okres_obejmujacy_miesiac`. Przy etacie co najmniej minimalnym składki społeczne są dobrowolne
+    (art. 9 ust. 1 u.s.u.s.): zero z kodem 05 43 00 i bez pytania o chorobową, bo dobrowolna chorobowa wymaga
+    obowiązkowych emerytalnego i rentowych (art. 11 ust. 2)."""
     podatki_wspolnik.okres_obejmujacy_miesiac(conn, poczatek)
-    wymagaj_wspolnika_bez_etatu_art_9_ust_1(conn, poczatek)
+    if dobrowolne_skladki_wspolnika(conn, poczatek) is not None:
+        return _zlote_bez_skladki(podatki_wspolnik.KOD_TYTULU)
     chorobowa = podatki_wspolnik.chorobowa_w_miesiacu(conn, okres, poczatek)
     if chorobowa is None:
         raise PodatkiError(

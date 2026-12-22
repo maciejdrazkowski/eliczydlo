@@ -101,6 +101,7 @@ _POL_PRZEMIESZCZENIE = "faktury_zakupu_przemieszczenie"
 _POL_CALL_OFF = "faktury_zakupu_call_off"
 _POL_CALL_OFF_ZDARZENIE = "faktury_zakupu_call_off_zdarzenie"
 _POL_CALL_OFF_LISTA = "faktury_zakupu_call_off_lista"
+_POL_CALL_OFF_ZDARZENIA_LISTA = "faktury_zakupu_call_off_zdarzenia_lista"
 _POL_ZAPLATA_KASOWA = "faktury_zakupu_zaplata_kasowa"
 _POL_RR_ROLNIK = "faktury_zakupu_rr_rolnik"
 _POL_RR_ZMIEN_ROLNIKA = "faktury_zakupu_rr_zmien_rolnika"
@@ -150,6 +151,7 @@ _POLECENIA_ZAJMUJACE = (
     _POL_CALL_OFF,
     _POL_CALL_OFF_ZDARZENIE,
     _POL_CALL_OFF_LISTA,
+    _POL_CALL_OFF_ZDARZENIA_LISTA,
     _POL_ZAPLATA_KASOWA,
     _POL_RR_ROLNIK,
     _POL_RR_ZMIEN_ROLNIKA,
@@ -289,6 +291,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_call_off = QPushButton("Magazyn call-off (wysyłka)")
         self._przycisk_call_off_zdarzenie = QPushButton("Magazyn call-off (przejęcie, powrót, ustanie)")
         self._przycisk_call_off_lista = QPushButton("Otwarte wysyłki call-off")
+        self._przycisk_call_off_zdarzenia_lista = QPushButton("Zdarzenia call-off (numery)")
         # Zapłata spoza wyciągu za zakup na metodzie kasowej nabywcy (art. 86 ust. 10e ustawy o VAT).
         self._przycisk_zaplata_kasowa = QPushButton("Zapłata kasowa…")
         self._przycisk_zaplata_kasowa.setEnabled(False)
@@ -346,6 +349,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_call_off)
         pasek.addWidget(self._przycisk_call_off_zdarzenie)
         pasek.addWidget(self._przycisk_call_off_lista)
+        pasek.addWidget(self._przycisk_call_off_zdarzenia_lista)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
         pasek.addWidget(self._przycisk_rr_rolnik)
         pasek.addWidget(self._przycisk_rr_zmien_rolnika)
@@ -439,6 +443,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_call_off.clicked.connect(self._dodaj_call_off)
         self._przycisk_call_off_zdarzenie.clicked.connect(self._zdarzenie_call_off)
         self._przycisk_call_off_lista.clicked.connect(self._lista_call_off)
+        self._przycisk_call_off_zdarzenia_lista.clicked.connect(self._lista_zdarzen_call_off)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
         self._przycisk_rr_rolnik.clicked.connect(self._dodaj_rolnika_rr)
         self._przycisk_rr_zmien_rolnika.clicked.connect(self._zmien_rolnika_rr)
@@ -978,6 +983,9 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_CALL_OFF_LISTA:
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Otwarte wysyłki call-off", self._opis_otwartych(wynik))
+        elif id_polecenia == _POL_CALL_OFF_ZDARZENIA_LISTA:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Zdarzenia call-off", self._opis_zdarzen_call_off(wynik))
         elif id_polecenia == _POL_REPREZENTACJA:
             self._ustaw_zajety(False)
             self.odswiez()
@@ -1135,6 +1143,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_call_off.setEnabled(wolny)
         self._przycisk_call_off_zdarzenie.setEnabled(wolny)
         self._przycisk_call_off_lista.setEnabled(wolny)
+        self._przycisk_call_off_zdarzenia_lista.setEnabled(wolny)
         self._przycisk_zaplata_kasowa.setEnabled(wolny and wiersz is not None)
         self._przycisk_odswiez.setEnabled(wolny)
         # Faktura spoza KSeF nie ma pliku XML.
@@ -1296,6 +1305,11 @@ class EkranFakturyZakupu(QWidget):
         except NieprawidloweDaneError as e:
             QMessageBox.warning(self, "Nieprawidłowy limit leasingu", str(e))
             return
+        try:
+            samochod_rodzaj, samochod_wartosc = dialog.samochod_zakupu()
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, "Nieprawidłowy limit samochodu", str(e))
+            return
 
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -1316,6 +1330,9 @@ class EkranFakturyZakupu(QWidget):
             leasing_wartosc_samochodu=leasing_wartosc,
             leasing_kategoria=leasing_kategoria,
             leasing_czesc_objeta_limitem=leasing_czesc,
+            samochod_rodzaj=samochod_rodzaj,
+            samochod_wartosc_ubezpieczenia=samochod_wartosc,
+            przyczyna_korekty=dialog.przyczyna_korekty(),
         )
 
     def _ustaw_odliczenie_importu(self) -> None:
@@ -1495,6 +1512,7 @@ class EkranFakturyZakupu(QWidget):
         dialog = ZakupZagranicznyDialog(self._cfg, self._watek, parent=self)
         if dialog.exec() != ZakupZagranicznyDialog.DialogCode.Accepted:
             return
+        # Pusta data zapłaty bez „niezapłacona” odmawia w `accept()` dialogu, więc tu parametry są kompletne.
         parametry = dialog.parametry()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -1821,6 +1839,25 @@ class EkranFakturyZakupu(QWidget):
             wykonanie,
             opis=f"Zdarzenie wysyłki call-off ({p['rodzaj']})",
         )
+
+    def _lista_zdarzen_call_off(self) -> None:
+        """Przejęcia i powroty z numerami do anulowania, także z wysyłek zamkniętych: ta sama funkcja co CLI i strona."""
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_CALL_OFF_ZDARZENIA_LISTA,
+            polecenia.zdarzenia_call_off,
+            opis="Zdarzenia call-off",
+        )
+
+    @staticmethod
+    def _opis_zdarzen_call_off(zdarzenia) -> str:
+        if not zdarzenia:
+            return "Brak przejęć i powrotów call-off."
+        wiersze = [
+            f"nr {z.id}: {z.rodzaj} z {z.data.isoformat()}, wysyłka nr {z.call_off_id}" for z in zdarzenia
+        ]
+        return "\n".join(wiersze) + "\n\nNumer zdarzenia podajesz przy anulowaniu przejęcia albo powrotu."
 
     def _lista_call_off(self) -> None:
         self._ustaw_zajety(True)

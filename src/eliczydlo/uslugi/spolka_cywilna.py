@@ -283,6 +283,8 @@ def cofnij_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Ko
 
 def zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str) -> tuple[ZaliczkaWspolnika, ...]:
     wymagaj_spolki_cywilnej(cfg)
+    # Zły zapis miesiąca to odmowa, a nie pusta lista: „brak zaliczek” znaczy co innego niż zły parametr.
+    _sprawdz_miesiac(miesiac)
     return podatki_wspolnicy.zaliczki_za_miesiac(conn, miesiac)
 
 

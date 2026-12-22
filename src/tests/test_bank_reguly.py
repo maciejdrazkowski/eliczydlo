@@ -1311,7 +1311,7 @@ def test_cofniecie_usuwa_wplate_utworzona_i_ponowne_zatwierdzenie_nie_dubluje(cf
     wiersze = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
     assert len(wiersze) == 1
     assert wiersze[0].kwota == Decimal("200.00")
-    assert ponowne.wplata_id == wiersze[0].id
+    assert [w.wplata_id for w in ponowne.wplaty] == [wiersze[0].id]
     # Wpłata ma datę wpłaty z dnia waluty pozycji, więc mieści się w sumie do grudnia, nie do listopada.
     assert wplaty.suma_zaplacona_do_miesiaca(
         conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=2026, do_miesiaca="2026-12"
@@ -1430,7 +1430,7 @@ def test_cofniecie_zatwierdzonej_zaliczki_po_zlozeniu_odmawia_i_zostawia_decyzje
         uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=_kontekst("cofnięcie po złożeniu"))
     assert wyjatek.value.kod == "podatki.wplata_zlozone_zeznanie"
     assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is not None
-    assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT) == [ponowne.wplata_id]
+    assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT) == [ponowne.wplaty[0].wplata_id]
 
 
 def test_cofniecie_dowiazanej_wplaty_po_zlozeniu_dziala_bo_wplata_zostaje(cfg, conn):
@@ -1440,7 +1440,8 @@ def test_cofniecie_dowiazanej_wplaty_po_zlozeniu_dziala_bo_wplata_zostaje(cfg, c
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 11, 7), okres="2026-11", kwota=Decimal("1073.00")
     )
     pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
-    assert uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("dowiązanie")).wplata_id == reczna
+    dowiazanie = uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("dowiązanie"))
+    assert [(w.wplata_id, w.dowiazana) for w in dowiazanie.wplaty] == [(reczna, True)]
     _zloz(conn, kanal="edeklaracje", rodzaj="PIT-36L", okres="2026")
     uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=_kontekst("odpięcie po złożeniu"))
     assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
@@ -1867,7 +1868,7 @@ def test_zatwierdzenie_kwartalnej_zaliczki_pit_zapisuje_wplate_za_ostatni_miesia
     wynik = uslugi_bank.zatwierdz_propozycje(
         cfg, conn, pozycja_id, kontekst=kontekst_testowy("kwartalna zaliczka PIT")
     )
-    assert wynik.rodzaj_wplaty == "zaliczka_pit"
+    assert [w.rodzaj for w in wynik.wplaty] == ["zaliczka_pit"]
     assert wynik.okres == "2026-09"
     wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)[0]
     assert wiersz.okres == "2026-09"
@@ -1914,7 +1915,7 @@ def test_poprawka_okresu_i_rodzaju_wygrywa_z_tytulu(cfg, conn):
         okres="2026-10",
         rodzaj_wplaty="vat",
     )
-    assert wynik.rodzaj_wplaty == "vat"
+    assert [w.rodzaj for w in wynik.wplaty] == ["vat"]
     assert wynik.okres == "2026-10"
     wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_VAT)[0]
     assert wiersz.okres == "2026-10"
@@ -1941,9 +1942,32 @@ def test_poprawiona_data_wplaty_z_innego_roku_trafia_do_wiersza(cfg, conn):
     )
     assert wynik.okres == "2026-11"
     wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)[0]
-    assert wiersz.id == wynik.wplata_id
+    assert [w.wplata_id for w in wynik.wplaty] == [wiersz.id]
     assert wiersz.data_wplaty == date(2026, 12, 31)
     assert wiersz.okres == "2026-11"
+
+
+# Pozycja pasująca do mikrorachunku, ale z rachunku własnego spoza kartoteki, nie daje propozycji i wraca z powodem.
+# Pozycja bez żadnej reguly (zakup biurowy) nie trafia na listę pominiętych: nie ma czego wyjaśniać.
+def test_pominiete_pozycje_podaja_brak_rachunku_w_kartotece(cfg, conn):
+    pozycja_id = _dodaj_pozycje(
+        conn, rachunek_wlasny="PL99", kwota=Decimal("-250.00"), opis="PPL 26M11", kontrahent_rachunek=MIKRO
+    )
+    _dodaj_pozycje(conn, rachunek_wlasny="PL99", kwota=Decimal("-40.00"), opis="Zakup biurowy")
+
+    assert bank_reguly.propozycje(cfg, conn) == ()
+    pominiete = bank_reguly.pominiete(cfg, conn)
+    assert [(m.pozycja_id, m.kwota) for m in pominiete] == [(pozycja_id, Decimal("-250.00"))]
+    assert "nie ma w kartotece" in pominiete[0].powod
+
+
+def test_pominiete_pozycje_z_rachunku_w_eur_podaja_walute(cfg, conn):
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'EUR'")
+    pozycja_id = _pozycja(conn, kwota=Decimal("-250.00"), opis="PPL 26M11", rachunek=MIKRO)
+
+    pominiete = bank_reguly.pominiete(cfg, conn)
+    assert [m.pozycja_id for m in pominiete] == [pozycja_id]
+    assert "walutę EUR" in pominiete[0].powod
 
 
 def test_rachunek_bez_waluty_nie_daje_propozycji_zgadywanego_pln(cfg, conn):

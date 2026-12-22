@@ -38,7 +38,7 @@ from decimal import Decimal
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
-from eliczydlo.bank.reguly import PropozycjaWpisu, Regula
+from eliczydlo.bank.reguly import PominietaPozycja, PropozycjaWpisu, Regula
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bledy import BankError, BladProgramuError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
@@ -53,7 +53,13 @@ if TYPE_CHECKING:
     # Import tylko dla adnotacji. W czasie działania `bank.dopasowanie`
     # jest wciąż importowany leniwie wewnątrz funkcji (patrz
     # `dopasuj_i_eksportuj`) — ten warunek niczego w tym nie zmienia.
-    from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia, ZaplataBezDatyZlecenia
+    from eliczydlo.bank.dopasowanie import (
+        ParaBezRoznicyKursowej,
+        ZaplataBezZnacznikaMpp,
+        PozycjaNierozliczona,
+        WierszDoPrzejrzenia,
+        ZaplataBezDatyZlecenia,
+    )
     from eliczydlo.bank.model import WyciagBankowy
 
 
@@ -134,7 +140,8 @@ def sprawdz_walute_wyciagu(conn: sqlite3.Connection, wyciag: "WyciagBankowy") ->
         raise NieprawidloweDaneError(
             f"Wyciąg w walucie {wyciag.waluta} dla rachunku {wyciag.rachunek_wlasny}, "
             f"a w kartotece rachunek ma walutę {znana}. Plik nie został zaimportowany: "
-            "popraw walutę rachunku w kartotece albo wybierz właściwy wyciąg.",
+            "popraw walutę rachunku w kartotece (zmiana jest możliwa, gdy rachunek nie ma jeszcze pozycji ani wyciągu) "
+            "albo wybierz właściwy wyciąg.",
             kod="bank.waluta_rachunku",
         )
 
@@ -258,12 +265,27 @@ def dopasuj_i_eksportuj(
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
-        raport = bank_dopasowanie.dopasuj_wszystkie(conn)
+        raport = bank_dopasowanie.dopasuj_wszystkie(conn, roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir")
         return WynikDopasowania(
             dopasowane_automatycznie=raport.dopasowane_automatycznie,
             do_przejrzenia=list(raport.do_przejrzenia),
             eksport=eksportuj_wyciagi(cfg, conn),
         )
+
+
+def _eksport_po_zmianie_pozycji(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int) -> list[Path]:
+    """Eksport po zapisie przypisania pozycji: wyciągi, a przy różnicy kursowej (art. 24c) też rok wpisu KPiR,
+    żeby `kpir-RRRR.csv` pokazywał to, co jest w bazie. Wspólne dla rozstrzygnięcia i uzupełnienia różnicy."""
+    from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
+
+    eksport = eksportuj_wyciagi(cfg, conn)
+    lata = {
+        int(r[0][:4])
+        for r in conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,))
+    }
+    for rok in sorted(lata):
+        eksport += eksportuj_po_zmianie(cfg, conn, rok)
+    return eksport
 
 
 @dataclass(frozen=True)
@@ -297,7 +319,6 @@ def zatwierdz_dopasowanie(
     `wyciagi-{rok}.csv` (kolumny `faktura_*_id`/`pewnosc_dopasowania`
     są w eksporcie)."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
-    from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
     with operacja(conn, kontekst):
         bank_dopasowanie.zatwierdz_dopasowanie(
@@ -316,16 +337,7 @@ def zatwierdz_dopasowanie(
             if typ == "zakup"
             else ""
         )
-        eksport = eksportuj_wyciagi(cfg, conn)
-        # Różnica kursowa zapisana w tej transakcji dopisuje wpis do KPiR (art. 24c): rok tego wpisu przepisujemy
-        # jak każdą mutację księgi, żeby `kpir-RRRR.csv` pokazywał to, co jest w bazie.
-        lata = {
-            int(r[0][:4])
-            for r in conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,))
-        }
-        for rok in sorted(lata):
-            eksport += eksportuj_po_zmianie(cfg, conn, rok)
-        return WynikRozstrzygniecia(eksport=eksport, uwagi=uwagi)
+        return WynikRozstrzygniecia(eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi=uwagi)
 
 
 def ustaw_date_zlecenia(
@@ -339,6 +351,63 @@ def ustaw_date_zlecenia(
     with operacja(conn, kontekst):
         bank_dopasowanie.ustaw_date_zlecenia(conn, pozycja_id, data_zlecenia=data_zlecenia)
         return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi="")
+
+
+def ustaw_znacznik_mpp(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, zaplata_mpp: bool, kontekst: Kontekst
+) -> WynikRozstrzygniecia:
+    """Uzupełnia znacznik MPP przy zapłacie już dopasowanej do faktury zakupu. Dopasowanie automatyczne zostawia go
+    pustym, gdy opis nie mówi o MPP, a rozstrzygnięcia nie da się powtórzyć. Ta sama funkcja w CLI (`bank mpp`),
+    oknie i na stronie. Zmienia `wyciag_pozycja`, więc jak każda mutacja tej tabeli kończy się regeneracją
+    `wyciagi-{rok}.csv`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.ustaw_znacznik_mpp(conn, pozycja_id, zaplata_mpp=zaplata_mpp)
+        return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi="")
+
+
+def pary_bez_roznicy_kursowej(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple["ParaBezRoznicyKursowej", ...]:
+    """Czysty ODCZYT dla okna, strony i `bank roznica-kursowa pary`. Na księgach rachunkowych różnicę liczy
+    domknięcie rozrachunków, więc lista jest pusta."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    if cfg.rodzaj_ksiegi != "kpir":
+        return ()
+    return bank_dopasowanie.pary_bez_roznicy_kursowej(conn)
+
+
+def zaplaty_bez_znacznika_mpp(conn: sqlite3.Connection) -> tuple["ZaplataBezZnacznikaMpp", ...]:
+    """Czysty ODCZYT dla okna, strony i `bank bez-znacznika-mpp`: zapłaty za faktury zakupu bez znacznika MPP.
+    Nic nie zapisuje, więc nie przyjmuje `Kontekst`. Znacznik ustawia `ustaw_znacznik_mpp`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    return bank_dopasowanie.zaplaty_bez_znacznika_mpp(conn)
+
+
+def uzupelnij_roznice_kursowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    kurs_platnosci: Decimal | None,
+    kwota_waluty: Decimal | None,
+    kontekst: Kontekst,
+) -> WynikRozstrzygniecia:
+    """Księguje różnicę kursową dla pary z automatu, która jej nie ma (CLI `bank roznica-kursowa uzupelnij`,
+    okno i strona). Ta sama funkcja liczy różnicę co przy ręcznym rozstrzygnięciu, a druga próba odmawia."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    if cfg.rodzaj_ksiegi != "kpir":
+        raise BankError(
+            "W księgach rachunkowych różnicę kursową liczy domknięcie rozrachunków, więc nie ma czego uzupełniać.",
+            kod="bank.roznica_w_ksiegach",
+        )
+    with operacja(conn, kontekst):
+        bank_dopasowanie.uzupelnij_roznice_kursowa(
+            conn, pozycja_id, kurs_platnosci=kurs_platnosci, kwota_waluty=kwota_waluty
+        )
+        return WynikRozstrzygniecia(eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi="")
 
 
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
@@ -470,9 +539,9 @@ def dodaj_rachunek(
 def ustaw_walute_rachunku(
     conn: sqlite3.Connection, rachunek_id: int, waluta: str, *, kontekst: Kontekst
 ) -> None:
-    """Ustawia walutę rachunku własnego, który jej nie ma. Waluta NULL to odmowa dopasowania,
-    a nie zgadywany PLN (migracja 0026), więc użytkownik podaje ją jawnie. Znanej waluty nie
-    zmienia się w miejscu: dopasowania już policzono w tej walucie."""
+    """Ustawia walutę rachunku własnego. Waluta NULL to odmowa dopasowania, a nie zgadywany PLN (migracja 0026),
+    więc użytkownik podaje ją jawnie. Znaną walutę zmienia się tylko przy rachunku bez pozycji i wyciągu, bo
+    dopasowania liczy się w tej walucie (`bank.rachunki.ustaw_walute_rachunku`)."""
     from eliczydlo.bank import rachunki as bank_rachunki
 
     with operacja(conn, kontekst):
@@ -707,6 +776,16 @@ def propozycje_wpisow(
     from eliczydlo.bank import reguly as bank_reguly
 
     return bank_reguly.propozycje(cfg, conn, okres=okres)
+
+
+def pominiete_propozycje_wpisow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str | None = None
+) -> tuple[PominietaPozycja, ...]:
+    """Pozycje, których propozycja odpadła, bo rachunek własny nie daje złotych, z powodem. Czysty ODCZYT, także
+    dla okna i strony: każdy klient pokazuje ten sam powód, a nie pustą listę."""
+    from eliczydlo.bank import reguly as bank_reguly
+
+    return bank_reguly.pominiete(cfg, conn, okres=okres)
 
 
 def rozjazdy_sald(conn: sqlite3.Connection) -> tuple[RozjazdSalda, ...]:
@@ -1419,6 +1498,12 @@ def rozstrzygnij_rozjazd_salda(
                 raise BankError(
                     f"Wyciąg id={wyciag_id} nie ma aktualnego rozjazdu sald — nic do rozstrzygnięcia.",
                     kod="bank.rozjazd_nieaktualny",
+                )
+            if rozjazd.poprzedni_wyciag_id is None:
+                raise BankError(
+                    f"Wyciąg id={wyciag_id} nie ma poprzednika: plik nie ma waluty, a rachunek ma kilka walut, "
+                    "więc nie wiadomo, do którego ciągu należy. Decyzja wymaga pary wyciągów, więc nic nie zapisano.",
+                    kod="bank.rozjazd_bez_poprzednika",
                 )
             conn.execute(
                 "INSERT INTO bank_rozjazd_decyzja (wyciag_id, poprzedni_wyciag_id, uzasadnienie) VALUES (?, ?, ?)",

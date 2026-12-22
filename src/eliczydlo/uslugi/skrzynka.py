@@ -94,6 +94,7 @@ from decimal import Decimal
 from typing import Literal
 
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
+from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
 from eliczydlo.bledy import BankError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
@@ -146,7 +147,6 @@ from eliczydlo.uslugi import umowy as uslugi_umowy
 from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 from eliczydlo.oss import model as oss_model
 from eliczydlo.oss import sprzedaz as oss_sprzedaz
-from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
@@ -1440,10 +1440,17 @@ def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     """Termin zaliczek PIT-4 (art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT) za każdy miesiąc wypłaty, w którym
     zatwierdzone listy niosą dodatnią sumę zaliczek. Bez zatwierdzonej listy nie ma terminu."""
     okresy = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn)
-    return [
-        (termin.data_ustawowa, termin.opis)
-        for termin in (terminarz_model.termin_pit4(okres) for okres in sorted(okresy))
-    ]
+    bez_rodzaju = place_lista.okresy_bez_rodzaju(conn)
+    wynik: list[tuple[date, str]] = []
+    for okres in sorted(set(okresy) | set(bez_rodzaju)):
+        termin = terminarz_model.termin_pit4(okres)
+        if okres in bez_rodzaju:
+            # Termin zostaje, kwoty nie ma: pozycja bez rodzaju. Jeden wpis z poleceniem zamiast kwoty.
+            komunikat = place_lista.komunikat_bez_rodzaju(okres, bez_rodzaju[okres])
+            wynik.append((termin.data_ustawowa, f"{termin.opis}: {komunikat}"))
+        else:
+            wynik.append((termin.data_ustawowa, termin.opis))
+    return wynik
 
 
 def _terminy_pit8ar(conn: sqlite3.Connection) -> list[tuple[date, str]]:
@@ -2171,10 +2178,7 @@ def _forma_zeznania(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) 
     początku działalności, gdy ten jest późniejszy). `None`, gdy profilu nie ma: wtedy nie ma pozycji
     zeznania, a `uwaga_terminow` mówi dlaczego."""
     rok = terminarz_model.rok_zeznania_nastepnego(dzisiaj)
-    profil = podatki_profil.na_dzien_albo_brak(
-        conn, podatki_profil.dni_okresu(f"{rok}-01", cfg.data_rozpoczecia)[0]
-    )
-    return profil.forma_opodatkowania if profil is not None else None
+    return podatki_profil.forma_na_1_stycznia(conn, rok, cfg.data_rozpoczecia)
 
 
 #: Naprawa braku profilu podatkowego: zapis profilu z formą. Wspólna dla braku zeznania i wpłat.
@@ -2648,15 +2652,27 @@ def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
     z kluczem RRRR-MM (miesiąc końca okresu). Pytania o rezydencję i rozbieżności od złożenia nie zależą: znikają,
     gdy wpis rezydencji albo poprawka listy usuwa przyczynę.
     Wypłaty bez wpisanej rezydencji to pytanie, nie zgadywanie. Rezydent Polski nie daje pozycji. JDG ma w zestawieniu
-    tylko wypłaty z umów (dywidend i odsetek nie ma), więc pozycje z umów dostaje tak samo jak spółka."""
+    tylko wypłaty z umów (dywidend i odsetek nie ma), więc pozycje z umów dostaje tak samo jak spółka.
+    Pozycje list bez rodzaju umowy nie wchodzą do zestawień; wszystkie lata dostają za nie jedną pozycję `ift:bez-rodzaju`."""
     pozycje: list[PozycjaSkrzynki] = []
+    bez_rodzaju: set[int] = set()
+    termin_bez_rodzaju: date | None = None
     for rok in _lata_wyplat_ift(cfg, conn):
-        zestawienie = uslugi_ift.zestawienie(cfg, conn, rok)
+        zestawienie = uslugi_ift.zestawienie(cfg, conn, rok, pomin_bez_rodzaju=True)
+        if zestawienie.bez_rodzaju:
+            bez_rodzaju.update(zestawienie.bez_rodzaju)
+            # Jedna pozycja za wszystkie lata dostaje termin IFT-1R najstarszego z nich.
+            if termin_bez_rodzaju is None:
+                termin_bez_rodzaju = terminarz_model.przesun_na_dzien_roboczy(
+                    date(rok + 1, 2, calendar.monthrange(rok + 1, 2)[1])
+                )
         if rok < dzisiaj.year:
             pozycje.extend(_pozycje_ift1r_roku(conn, zestawienie, dzisiaj))
             if zestawienie.bez_okresu:
                 pozycje.append(_pozycja_ift_bez_okresu(zestawienie.bez_okresu, rok))
         pozycje.extend(_pozycje_ift2r_roku(conn, zestawienie, dzisiaj))
+    if termin_bez_rodzaju is not None:
+        pozycje.append(_pozycja_ift_bez_rodzaju(tuple(sorted(bez_rodzaju)), termin_bez_rodzaju, dzisiaj))
     pozycje.extend(_pozycja_wpisow_zlego_okresu(conn))
     return tuple(pozycje)
 
@@ -2693,7 +2709,8 @@ def _pozycja_ift_bez_okresu(wyplaty: tuple[uslugi_dywidenda.WyplataWspolnika, ..
 def _lata_wyplat_ift(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[int, ...]:
     """Lata, które mogą mieć wypłatę wchodzącą do IFT: rok wypłaty (IFT-1R) i rok końca każdego okresu obrotowego,
     który tę wypłatę obejmuje (IFT-2R). Liczą się wypłaty, które zestawienie może zaliczyć do IFT: dywidendy i odsetki
-    bez rezydencji PL (tylko spółka) oraz zatwierdzone listy z umów nierezydentów. Rok bez takiej wypłaty nie jest
+    bez rezydencji PL (tylko spółka) oraz pozycje zatwierdzonych list z umów zlecenia, dzieła i powołania (rodzaj
+    z pozycji). Pozycja bez rodzaju też wyznacza rok, żeby Skrzynka ją pokazała. Rok bez takiej wypłaty nie jest
     przeliczany ani zestawiany."""
     daty: list[str] = []
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
@@ -2711,8 +2728,8 @@ def _lata_wyplat_ift(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[int, 
         for w in conn.execute(
             "SELECT l.data_wyplaty FROM pozycja_listy_plac p "
             "JOIN lista_plac l ON l.id = p.lista_plac_id "
-            "JOIN umowa_placowa u ON u.id = p.umowa_placowa_id "
-            f"WHERE l.status = 'zatwierdzona' AND l.data_wyplaty IS NOT NULL AND u.rodzaj IN ({', '.join('?' * len(rodzaje))})",
+            "WHERE l.status = 'zatwierdzona' AND l.data_wyplaty IS NOT NULL "
+            f"AND (p.rodzaj_umowy IS NULL OR p.rodzaj_umowy IN ({', '.join('?' * len(rodzaje))}))",
             rodzaje,
         ).fetchall()
     ]
@@ -2796,6 +2813,30 @@ def _pozycje_ift2r_roku(
         termin = terminarz_model.przesun_na_dzien_roboczy(grupa.termin)
         pozycje.append(_pozycja_ift2r_nierezydent(grupa, termin, dzisiaj))
     return pozycje
+
+
+def _pozycja_ift_bez_rodzaju(pozycje: tuple[int, ...], termin: date, dzisiaj: date) -> PozycjaSkrzynki:
+    """Jedna pozycja za wszystkie wypłaty bez rodzaju: program nie zgaduje rodzaju z karty, więc kwoty tych pozycji
+    nie ma w IFT. Naprawa wpisuje rodzaj z dokumentów, po czym zestawienie wraca do pełnej kwoty."""
+    numery = ", ".join(str(p) for p in pozycje)
+    naprawa = "; ".join(
+        f"python -m eliczydlo place lista pozycja-rodzaj --id {p} --rodzaj R" for p in pozycje
+    )
+    return PozycjaSkrzynki(
+        identyfikator="ift:bez-rodzaju",
+        kategoria="Do zatwierdzenia",
+        waga="Wysoki",
+        tytul="IFT: pozycje list płac bez rodzaju umowy",
+        zdanie=(
+            f"Zatwierdzone pozycje list nr {numery} nie mają rodzaju umowy, więc ich wypłat nie ma w zestawieniu IFT. "
+            "Wpisz rodzaj z dokumentów, a potem sprawdź zestawienie `place ift1r zestawienie`."
+        ),
+        termin=termin,
+        termin_tekst=_termin_tekst(termin, dzisiaj),
+        zrodlo="Podatki",
+        cel_nawigacji="Wypłaty wspólników i z umów",
+        naprawa=naprawa,
+    )
 
 
 def _pozycja_wpisow_zlego_okresu(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
@@ -5592,6 +5633,44 @@ def _pozycje_kursow_zakupu(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, .
     )
 
 
+def _pozycje_kursow_sprzedazy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Faktura sprzedaży w walucie obcej bez kursu KPiR: usługa okresowa wystawiona przed końcem okresu. Kurs
+    NBP z dnia przed końcem okresu wchodzi do faktury po tym dniu (`kurs uzupelnij --sprzedaz`), a dopiero wtedy
+    powstaje wpis w KPiR. Do tego czasu pozycja przypomina, że KPiR czeka."""
+    poprzednie = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(
+            "SELECT id, numer, nabywca_nazwa, waluta, brutto FROM faktura_sprzedazy "
+            "WHERE waluta <> 'PLN' AND kurs_pit_nbp IS NULL AND seria <> 'ZAL' "
+            "AND status IN ('wyslana', 'przyjeta', 'offline') ORDER BY data_wystawienia, id"
+        ).fetchall()
+    finally:
+        conn.row_factory = poprzednie
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"kurs:sprzedaz-bez-kursu:{w['id']}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul="Faktura sprzedaży w walucie bez kursu KPiR",
+            zdanie=(
+                f"Faktura sprzedaży {w['numer']} ({w['nabywca_nazwa'] or 'bez nazwy'}, "
+                f"{w['brutto']} {w['waluta']}) nie ma kursu KPiR: to usługa okresowa wystawiona przed końcem okresu. "
+                "Kurs NBP z dnia przed końcem okresu wpisuje się po tym dniu, a wpis do KPiR powstanie dopiero z kursem."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Faktury sprzedaży",
+            cel_nawigacji="Faktury sprzedaży",
+            naprawa=(
+                f"python -m eliczydlo kurs uzupelnij --sprzedaz --faktura {w['id']} --z-nbp, "
+                f"potem python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {w['id']}"
+            ),
+        )
+        for w in wiersze
+    )
+
+
 def _pozycje_srodkow_do_przyjecia(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Zakup powyżej progu art. 22d ust. 1 PIT, oznaczony jako środek trwały,
     bez powiązanego środka i bez decyzji „to nie środek”. Jego koszt w KPiR
@@ -5715,17 +5794,25 @@ def _vat_ue_do_zlozenia(conn: sqlite3.Connection, za: str) -> str | None:
 
 
 def _kwartaly_viu_do_niezlozone(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[int, int]]:
-    """Zakończone kwartały od zgłoszenia OSS, za które złożenie VIU-DO nie jest odnotowane. Bez zgłoszenia pusta lista."""
-    stan = uslugi_oss.stan(conn, dzisiaj)
-    if stan.rejestracja is None:
-        return []
-    return [
+    """Zakończone kwartały z każdego okresu rejestracji w OSS, za które złożenie VIU-DO nie jest odnotowane. Bez
+    zgłoszenia pusta lista. Każdy okres bierze się osobno, bo po ponownej rejestracji ostatni okres nie obejmuje
+    kwartałów poprzedniego."""
+    kwartaly: set[tuple[int, int]] = set()
+    for poczatek, zakonczenie in oss_sprzedaz.okresy(conn):
+        # Kwartał wchodzi, gdy zaczyna się przed zakończeniem identyfikacji: sprzedaż w jego pierwszym dniu
+        # mogła już iść w OSS. Kwartały po zakończeniu VIU-DO nie obejmuje.
+        kwartaly.update(
+            (rok, kwartal)
+            for rok, kwartal in _zakonczone_kwartaly_od(poczatek, dzisiaj)
+            if zakonczenie is None or date(rok, 3 * kwartal - 2, 1) < zakonczenie
+        )
+    return sorted(
         (rok, kwartal)
-        for rok, kwartal in _zakonczone_kwartaly_od(stan.rejestracja, dzisiaj)
+        for rok, kwartal in kwartaly
         if not uslugi_zlozenia.czy_zlozono(
             conn, kanal="inny", rodzaj="VIU-DO", okres=oss_sprzedaz.okres_viu_do(rok, kwartal)
         )
-    ]
+    )
 
 
 def terminy_zapisow(conn: sqlite3.Connection, dzisiaj: date) -> list[terminarz_model.Termin]:
@@ -6356,13 +6443,6 @@ def _pozycje_formy_opodatkowania(
     )
 
 
-def _forma_na_1_stycznia(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str | None:
-    """Forma z profilu na 1 stycznia `rok`, a gdy działalność zaczęła się później, na jej dzień
-    rozpoczęcia. `None`, gdy profilu nie ma."""
-    profil = _profil_okresu(cfg, conn, f"{rok}-01")
-    return profil.forma_opodatkowania if profil is not None else None
-
-
 def _forma_na_koniec_roku(conn: sqlite3.Connection, rok: int) -> str | None:
     """Forma z profilu na 31 grudnia `rok` albo `None`, gdy profilu nie ma."""
     profil = podatki_profil.na_dzien_albo_brak(conn, date(rok, 12, 31))
@@ -6374,7 +6454,7 @@ def _wejscie_na_ryczalt(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -
     poprzedniego innej formy albo go nie ma. Wybór z art. 9 ust. 1 ustawy o ryczałcie obowiązuje w
     kolejnych latach (art. 9 ust. 1b), więc w następnych latach na ryczałcie oświadczenia już nie ma."""
     return (
-        _forma_na_1_stycznia(cfg, conn, rok) == "ryczalt"
+        podatki_profil.forma_na_1_stycznia(conn, rok, cfg.data_rozpoczecia) == "ryczalt"
         and _forma_na_koniec_roku(conn, rok - 1) != "ryczalt"
     )
 
@@ -6382,7 +6462,7 @@ def _wejscie_na_ryczalt(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -
 def _wyjscie_z_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> bool:
     """Ryczałt kończy się w `rok`: profil na 1 stycznia to inna forma, a na koniec roku poprzedniego
     był ryczałt. Wtedy rezygnacja z ryczałtu i wybór formy liniowej mają ten sam termin."""
-    forma = _forma_na_1_stycznia(cfg, conn, rok)
+    forma = podatki_profil.forma_na_1_stycznia(conn, rok, cfg.data_rozpoczecia)
     return forma is not None and forma != "ryczalt" and _forma_na_koniec_roku(conn, rok - 1) == "ryczalt"
 
 
@@ -6811,6 +6891,29 @@ def _pozycje_korespondencji(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj
     return tuple(pozycje)
 
 
+def _naprawa_salda(r: RozjazdSalda) -> str:
+    """Wskazówka naprawy dla rozjazdu sald. Trzy przypadki, bo każdy ma inną drogę: wyciąg bez poprzednika
+    (plik bez waluty na rachunku z kilkoma walutami) nie da się rozstrzygnąć poleceniem (`bank.rozjazd_bez_poprzednika`),
+    więc wskazówka mówi o walucie; ucięty poprzednik ma pełny plik; rozjazd kwoty ma brakujący wyciąg albo rozstrzygnięcie."""
+    if r.poprzedni_wyciag_id is None:
+        return (
+            "Zaimportuj wyciąg z plikiem, który niesie walutę (nowszy program zapisuje ją przy imporcie). "
+            "Sprawdzenia nie da się rozstrzygnąć poleceniem, dopóki rachunek ma wyciągi w kilku walutach."
+        )
+    rozstrzygnij = (
+        f"`python -m eliczydlo bank salda rozstrzygnij --wyciag {r.wyciag_id} --uzasadnienie \"...\"`."
+    )
+    if r.roznica is None:
+        return (
+            "Zaimportuj pełny plik poprzedniego wyciągu (`python -m eliczydlo bank import-mt940`). "
+            "Gdy pełnego pliku nie ma, rozstrzygnij go: " + rozstrzygnij
+        )
+    return (
+        "Brakujący wyciąg zaimportuj (`python -m eliczydlo bank import-mt940`). "
+        "Gdy rozjazd zostaje po poprawie banku, rozstrzygnij go: " + rozstrzygnij
+    )
+
+
 def _pozycje_salda_wyciagow(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Rozjazd łańcucha sald (`bank.salda.rozjazdy`, migracje 0059 i 0060):
     saldo otwarcia wyciągu nie zbiega się z saldem zamknięcia poprzednika
@@ -6835,16 +6938,7 @@ def _pozycje_salda_wyciagow(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, 
             termin_tekst="",
             zrodlo="Bank",
             cel_nawigacji="Bank",
-            naprawa=(
-                (
-                    "Brakujący wyciąg zaimportuj (`python -m eliczydlo bank import-mt940`). "
-                    if r.roznica is not None
-                    else "Zaimportuj pełny plik poprzedniego wyciągu (`python -m eliczydlo bank import-mt940`). "
-                )
-                + "Gdy rozjazd zostaje po poprawie banku, rozstrzygnij go: "
-                + f"`python -m eliczydlo bank salda rozstrzygnij --wyciag {r.wyciag_id} "
-                + "--uzasadnienie \"...\"`."
-            ),
+            naprawa=_naprawa_salda(r),
         )
         for r in rozjazdy
     )
@@ -7007,6 +7101,7 @@ def skrzynka_pracy(
         ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
         ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
         ("Kursy zakupu", lambda: _pozycje_kursow_zakupu(conn)),
+        ("Kursy sprzedaży", lambda: _pozycje_kursow_sprzedazy(conn)),
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
         ("Wynagrodzenie płatnika", lambda: _pozycje_wynagrodzenia_platnika_nieujetego(conn)),
         ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),

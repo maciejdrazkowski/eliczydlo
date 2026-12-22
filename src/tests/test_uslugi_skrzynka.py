@@ -1019,7 +1019,7 @@ def test_zablokowany_grudzien_widac_w_styczniu_bez_wybranego_okresu(
     wybranym stycznia już nie, bo ekran pokazuje wtedy tylko ten miesiąc. Problem w grudniu, już zamkniętym,
     byłby pominięty; tu grudzień jest otwarty (brak wpisu w `zamkniecie_miesiaca`)."""
 
-    def problemy(_cfg, _conn, okres: str):
+    def problemy(_cfg, _conn, okres: str, *, z_brakami_konfiguracji: bool = True):
         if okres != "2026-12":
             return ()
         return (
@@ -1039,6 +1039,7 @@ def test_zablokowany_grudzien_widac_w_styczniu_bez_wybranego_okresu(
 
     monkeypatch.setattr(skrzynka, "_pozycje_rozliczenia", problemy)
     domyslna = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10))
+    assert domyslna.bledy_zrodel == ()
     widoczne = [p for p in domyslna.pozycje if p.identyfikator == "problem:2026-12:faktura-bez-wpisu"]
     assert len(widoczne) == 1
     assert widoczne[0].tytul == "Faktura bez wpisu (2026-12)"
@@ -1266,4 +1267,6 @@ def test_zakup_bez_xml_na_kopii_nie_kladzie_skrzynki_a_pozostale_zrodla_sie_licz
     assert isinstance(wynik, skrzynka.Skrzynka)
     nazwy_bledow = {nazwa for nazwa, _ in wynik.bledy_zrodel}
     assert "Certyfikat KSeF" in nazwy_bledow
-    assert wynik.liczniki and wynik.liczniki[0][0] == "Wszystkie"
+    assert "Korekta art. 89b" in nazwy_bledow
+    assert not [p for p in wynik.pozycje if p.identyfikator.startswith("korekta-89b:")]
+    assert wynik.liczniki[0][0] == "Wszystkie"

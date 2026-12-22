@@ -36,6 +36,7 @@ from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.podatki import vat_kasowy
 from eliczydlo.zlozenia.model import WARUNEK_JPK, WARUNEK_JPK_V7K
 
@@ -129,6 +130,9 @@ class WierszSprzedazy:
     kwoty: dict[str, Decimal]  # {"k_19": Decimal, "k_20": Decimal, ...}
     #: Import usług (migracja 0050): `KodKrajuNadaniaTIN` usługodawcy z UE.
     kod_kraju_tin: str | None = None
+    #: Oznaczenie procedury WSTO_EE (§ 10 ust. 4 pkt 2a rozporządzenia): WSTO/TBE zostające w ewidencji
+    #: po polskiej stawce (`rejestr_vat.model`, kolumna `wsto_ee`).
+    wsto_ee: bool = False
     #: Znacznik dowodu bez numeru KSeF: OFF to faktura z art. 106nf, BFK faktura spoza KSeF,
     #: DI dowód inny niż faktura. `None` tylko przy numerze KSeF; bez znacznika i bez numeru
     #: generator odmawia, bo nie zgaduje.
@@ -831,6 +835,37 @@ def _korekty_zakupu_dopisanych(
     ]
 
 
+def _import_bez_wiersza_przy_czynnym(conn: sqlite3.Connection, cfg: Konfiguracja | None, okres: str) -> None:
+    """Import usług bez wiersza rejestru VAT, a na dzień obowiązku podatnik czynny. Taki import zapisano, gdy podatnik
+    był nieczynny (prawo `brak`, bez wiersza), a potem status się zmienił, np. rejestracja z datą wsteczną. Bez wiersza
+    import nie wchodzi do JPK_V7M po cichu, więc JPK odmawia i wskazuje wybór prawa, który wiersz zakłada. Bez `cfg`
+    nie ma zapasowego statusu z configu, więc liczy się kartoteka."""
+    kandydaci = conn.execute(
+        "SELECT f.id, f.numer_faktury, f.data_obowiazku FROM faktura_zakupu f "
+        "WHERE f.zrodlo = 'poza_ksef' AND COALESCE(f.art17_dostawa, 0) = 0 AND f.usluga_zwolniona IS NOT 1 "
+        "AND f.podatek_import_pln IS NOT NULL AND substr(f.data_obowiazku, 1, 7) = ? "
+        "AND (f.prawo_do_odliczenia_importu IS NULL OR f.prawo_do_odliczenia_importu = 'brak') "
+        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_import_uslug i WHERE i.faktura_zakupu_id = f.id) "
+        "ORDER BY f.id",
+        (okres,),
+    ).fetchall()
+    for fid, numer, data_obow in kandydaci:
+        dzien = date.fromisoformat(data_obow)
+        status: str | None
+        if cfg is not None:
+            status = podatki_profil.status_vat_biezacy(cfg, conn, dzien)
+        else:
+            okres_statusu = kartoteka_vat.na_dzien(conn, dzien)
+            status = None if okres_statusu is None else okres_statusu.status_vat
+        if status == "czynny":
+            raise NieprawidloweDaneError(
+                f"Import usług {numer} (faktura zakupu id={fid}) ma dzień obowiązku {data_obow}, a podatnik był wtedy "
+                f"czynny, więc wiersz rejestru VAT nie powstał przy zapisie i JPK za {okres} nie powstaje. Uzupełnij prawo: "
+                f"rejestr-vat import-uslug-odliczenie --faktura {fid} --odliczenie pelne|pojazd-50|proporcja-art90|brak.",
+                kod="rejestr_vat.import_uslug_bez_wiersza",
+            )
+
+
 def zbierz(
     conn: sqlite3.Connection,
     okres: str,
@@ -882,7 +917,7 @@ def _zbierz(
             "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.nr_ksef AS nr_ksef_faktury, "
             "f.offline_przypadek FROM rejestr_vat_sprzedaz w "
             "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
-            "WHERE w.okres = ? AND w.kasowa = 0 AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
+            "WHERE w.okres = ? AND w.kasowa = 0 AND w.oss_procedura = 0 AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
             "ORDER BY w.faktura_sprzedazy_id",
             (okres,),
         ).fetchall()
@@ -908,6 +943,7 @@ def _zbierz(
                 typ_dokumentu=w["typ_dokumentu"],
                 gtu=gtu,
                 tp=bool(w["tp"]),
+                wsto_ee=bool(w["wsto_ee"]),
                 kwoty=kwoty,
                 kod_kraju_tin=_kod_kraju_tin_sprzedaz(
                     w["nabywca_rodzaj_id"], w["nabywca_kod_kraju"]
@@ -1157,6 +1193,7 @@ def _zbierz(
     for wiersz in zakup_przemieszczen:
         zakup.append(replace(wiersz, lp=len(zakup) + 1))
     wiersze_zakup = [w for w in wiersze_zakup if w["faktura_zakupu_id"] not in korekty.wykluczone]
+    _import_bez_wiersza_przy_czynnym(conn, cfg, okres)
     # Import usług zapisany przed wyborem prawa do odliczenia (migracja 0216) ma wiersz zakupu z dawnym
     # pełnym odliczeniem. Program tego prawa nie zgaduje, więc JPK za okres, w którym ten wiersz wchodzi, odmawia.
     bez_prawa_importu = {

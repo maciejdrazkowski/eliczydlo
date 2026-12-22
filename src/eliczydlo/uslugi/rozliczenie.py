@@ -207,7 +207,9 @@ def _blokady_uzytkownika(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: dat
             conn,
             pierwszy_dzien_okresu=dzien.replace(day=1),
             ostatni_dzien_okresu=dzien.replace(day=calendar.monthrange(dzien.year, dzien.month)[1]),
-            data_wytworzenia=dzien,
+            # Urząd liczy się z dnia wytworzenia pliku, czyli dziś, tak jak w generatorze. Dzień 1 miesiąca bez profilu
+            # (działalność ruszyła w połowie miesiąca) wywracał całe płatności tego miesiąca.
+            data_wytworzenia=_dzis(),
         )
     except KonfiguracjaError as blad:
         blokady.append(str(blad))
@@ -3702,12 +3704,27 @@ def _zobowiazania_platnika(
     from eliczydlo.uslugi import zus as uslugi_zus
 
     pozycje: list[ZobowiazanieDoZaplaty] = []
-    zaliczka = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).get(okres)
-    if zaliczka is not None:
-        pozycje.append(_zobowiazanie_pit4(cfg, conn, okres, zaliczka, dzisiaj))
-    podatek_ryczaltu = uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn).get(okres)
-    if podatek_ryczaltu is not None:
-        pozycje.append(_zobowiazanie_pit8ar(cfg, conn, okres, podatek_ryczaltu, dzisiaj))
+    bez_rodzaju = place_lista.okresy_bez_rodzaju(conn).get(okres)
+    if bez_rodzaju is not None:
+        # Pozycja bez rodzaju: PIT-4 i PIT-8AR tego miesiąca bez kwoty. Zero albo częściowa suma byłaby zaniżeniem.
+        zaplacono = wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4, rok=int(okres[:4])).get(
+            okres, Decimal("0")
+        )
+        pozycje.append(
+            _zobowiazanie_bez_kwoty(
+                wplaty.RODZAJ_ZALICZKA_PIT4,
+                "Zaliczka PIT-4 i PIT-8AR",
+                place_lista.komunikat_bez_rodzaju(okres, bez_rodzaju),
+                zaplacono,
+            )
+        )
+    else:
+        zaliczka = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).get(okres)
+        if zaliczka is not None:
+            pozycje.append(_zobowiazanie_pit4(cfg, conn, okres, zaliczka, dzisiaj))
+        podatek_ryczaltu = uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn).get(okres)
+        if podatek_ryczaltu is not None:
+            pozycje.append(_zobowiazanie_pit8ar(cfg, conn, okres, podatek_ryczaltu, dzisiaj))
     if uslugi_zus.dra_za_okres(cfg, conn, okres):
         pozycje.append(_zobowiazanie_dra(cfg, conn, okres, dzisiaj))
     return tuple(pozycje)

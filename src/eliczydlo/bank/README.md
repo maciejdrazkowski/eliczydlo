@@ -49,7 +49,9 @@ referencja_banku_znorm)`.
 
 `rachunek_wlasny` wchodzi po normalizacji (`rachunki.znormalizuj_rachunek_wlasny`: bez spacji, z PL przed 26 cyframi).
 Wiersz zapisany przed tą normalizacją ma hash z numerem w postaci z pliku. Ponowny import tego pliku rozpoznaje
-go po treści (`model._istnieje_pod_starym_kluczem`) i nie dopisuje pozycji; hashów w bazie się nie przelicza.
+go po treści (`model._ile_pod_starym_kluczem`): rachunek po normalizacji `:25:`, data waluty, kwota, saldo, referencja,
+opis bez białych znaków, a kontrahent tylko gdy w wierszu jest pusty. Liczy pary, więc dwie identyczne operacje z pliku
+dają dwie pozycje. Pozycja nie zapisuje się ponownie, a hashów w bazie się nie przelicza.
 
 To samo dotyczy wyciągu (`bank_wyciag`, `model._id_wyciagu_pod_starym_kluczem`): wiersz ze starym rachunkiem wraca
 zamiast drugiego wiersza, gdy po normalizacji `:25:` (`rachunki.rachunek_z_pola_25`) mają ten sam numer, salda i datę
@@ -181,7 +183,7 @@ ponad to, co zostało z faktury (`bank.roznica_kwota_waluty_poza_zakresem`), fak
 kursu w bazie, rachunek bez waluty w kartotece, rachunek w innej walucie niż faktura,
 zapłata w walucie faktury niepokrywająca całej faktury, przypisanie kolejnej zapłaty, gdy inna pozycja tej faktury nie ma wiersza różnicy (`bank.roznica_inna_pozycja_bez_wiersza`; automat zapisuje taką parę bez wiersza). Faktura w złotych nie ma
 różnicy: przypisuje się jak dawniej, a kwota w walucie faktury przy niej jest odmową. Automat (`dopasuj_wszystkie`) nie liczy różnic: para
-dopasowana automatycznie nie dostaje wpisu, a różnicę trzeba przypisać ręcznie.
+dopasowana automatycznie nie dostaje wpisu, bo automat go nie liczy. Przy KPiR i fakturze spoza PLN automat nie zapisuje takiej pary jako pewnej: odsyła ją do rozstrzygnięcia z kursem (`bank rozstrzygnij --kurs`). Par zapisanych przed tą zmianą uzupełnia się poleceniem `bank roznica-kursowa uzupelnij --pozycja ID` (`--kurs` albo `--kwota-waluty`), raz; powtórka odmawia, bo różnica już jest w KPiR.
 
 Warstwa usług: `uslugi.bank.zatwierdz_dopasowanie(...)` mutuje
 `wyciag_pozycja` (kolumny w eksporcie CSV), więc — jak każda taka mutacja
@@ -295,8 +297,9 @@ python -m eliczydlo bank import-csv <plik.csv> [--rachunek IBAN]
     Bank („Wgraj wyciąg MT940”) idą przez `uslugi.bank.importuj_mt940_i_eksportuj`.
 
 python -m eliczydlo bank rachunek ustaw-walute --id ID --waluta KOD
-    Ustawia walutę rachunku własnego, który jej nie ma (wyciąg CSV jej nie podaje).
-    Znanej waluty nie zmienia i odmawia. Okno Rachunki bankowe i strona robią to samo.
+    Ustawia walutę rachunku własnego (wyciąg CSV jej nie podaje). Rachunek bez waluty dostaje ją zawsze.
+    Znaną walutę zmienia tylko przy rachunku bez pozycji i wyciągu; z pozycjami odmawia z powodem.
+    Okno Rachunki bankowe i strona robią to samo.
 
 python -m eliczydlo bank dopasuj
     `bank.dopasowanie.dopasuj_wszystkie()` na wszystkich niedopasowanych
@@ -385,6 +388,16 @@ python -m eliczydlo bank propozycje cofnij --pozycja ID
 python -m eliczydlo bank propozycje decyzje [--okres RRRR-MM]
     Wypisuje rozstrzygnięte propozycje (zatwierdzone i odrzucone) z numerem pozycji
     potrzebnym do `propozycje cofnij`. Czysty odczyt, tak jak ekran Banku.
+
+python -m eliczydlo bank mpp --pozycja ID --tak|--nie
+    Ustawia znacznik MPP zapłaty już dopasowanej do faktury zakupu (`uslugi.bank.ustaw_znacznik_mpp`),
+    gdy automat go nie ustawił. Opis wyciągu z podpolem /VAT/ odmawia odpowiedzi „nie”.
+
+python -m eliczydlo bank roznica-kursowa pary
+    Pary z automatu w walucie obcej bez wiersza różnicy kursowej (czysty odczyt).
+
+python -m eliczydlo bank roznica-kursowa uzupelnij --pozycja ID [--kurs KURS] [--kwota-waluty KWOTA]
+    Księguje różnicę kursową dla pary z automatu tą samą funkcją co `bank rozstrzygnij`. Odmawia, gdy wiersz różnicy już istnieje.
 
 python -m eliczydlo bank regula lista|dodaj|usun
     Reguły tytułów (`bank_regula`): fragment tytułu -> rodzaj propozycji.

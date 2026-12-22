@@ -47,8 +47,10 @@ adres_zamieszkania = ""
 # Data rozpoczęcia działalności (CEIDG). Wyznacza datę remanentu początkowego (pozycja 1 KPiR)
 # i początek okresu pobierania faktur zakupowych z KSeF.
 data_rozpoczecia = 2026-07-14
-# Czy faktury sprzedaży wystawiono już przed programem (numeracja FV/rok/nn). Gdy true, program
-# odmawia wystawiania faktury, bo nie zna ostatniego numeru z poprzedniego programu (patrz src/eliczydlo/faktury/README.md).
+# Czy faktury sprzedaży z tego roku i serii wystawiono już przed programem (numeracja FV/rok/nn). Gdy true
+# i baza programu nie ma jeszcze żadnej faktury tej serii i roku, program odmawia wystawiania: zacząłby numerować
+# od 1 i powtórzyłby numery z poprzedniego programu. Gdy faktura tej serii i roku już jest, program zna ostatni
+# numer i numeruje dalej, więc klucz nie blokuje (patrz src/eliczydlo/faktury/README.md).
 pierwsza_sprzedaz_wystawiona = false
 # Status VAT podmiotu: "niezarejestrowany" albo "czynny". Zmień na "czynny" dopiero po faktycznym
 # przyjęciu zgłoszenia VAT-R przez urząd.

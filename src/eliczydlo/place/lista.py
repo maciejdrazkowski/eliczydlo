@@ -12,6 +12,7 @@ wołających czyta to samo połączenie jako krotki.
 
 from __future__ import annotations
 
+import calendar
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -63,6 +64,7 @@ KWOTY_POZYCJI: tuple[str, ...] = (
     "zwolniony_zasilek_148",
     "zwolniony_zasilek_152_154",
     "natura",
+    "autorskie",
     "kup_autorski",
     "ppk_pracodawcy",
     "ppk_uczestnika",
@@ -162,6 +164,8 @@ class PozycjaListy:
     #: None: jak przy `zwolniony_zasilek_148`.
     zwolniony_zasilek_152_154: Decimal | None
     natura: Decimal
+    #: Część brutto z praw autorskich (PIT-11 P_34); 0 bez udziału. Pozycje sprzed 0343 mają 0.
+    autorskie: Decimal
     kup_autorski: Decimal
     ppk_pracodawcy: Decimal
     ppk_uczestnika: Decimal
@@ -180,6 +184,9 @@ class PozycjaListy:
     #: Punkt zwolnienia 152–154 zapisany przy liczeniu (`powrot_152`, `rodzina_153`, `emeryt_154`); None, gdy pozycja
     #: nie ma zwolnienia z tych punktów. PIT-11 czyta go stąd, nie z bieżącej karty zwolnienia (migracja 0302).
     rodzaj_152_154: str | None = None
+    #: Rodzaj umowy z chwili naliczenia (migracja 0343). None: pozycja sprzed migracji, której dziennik nie pozwala
+    #: uzupełnić z karty. Deklaracje i sumy z niej rodzaju nie wyprowadzają; wpisuje go `ustaw_rodzaj_umowy`.
+    rodzaj_umowy: str | None = None
     #: Zlecenie, dzieło albo powołanie liczone ryczałtem 12 % (art. 30 ust. 1 pkt 5a), zapisane przy liczeniu pozycji (migracja 0404).
     ryczalt_zlecenia: bool = False
     #: Należność od uczestnika: zaliczka z przychodu PPK po ustaniu umowy, którą płatnik wpłacił z własnych
@@ -300,6 +307,7 @@ def wstaw_pozycje(
     godziny: Decimal | None,
     dni_przepracowane: int | None,
     podstawa_zaliczki: str,
+    rodzaj_umowy: str,
     stan_zatwierdzonych: str,
     naleznosc_od_uczestnika: Decimal = Decimal("0"),
     rodzaj_152_154: str | None,
@@ -309,16 +317,18 @@ def wstaw_pozycje(
     po nazwach z `KWOTY_POZYCJI`. Kod tytułu wstawia dopiero zatwierdzenie.
     `godziny` to wejście pozycji, zapisane z dwoma miejscami po przecinku.
     Przed przecinkiem są co najmniej dwie cyfry (zero wiodące przy jednocyfrowych), bo CHECK
-    kolumny `godziny` z migracji 0147 odrzuca zapis jednej cyfry, np. „4.00”."""
+    kolumny `godziny` z migracji 0147 odrzuca zapis jednej cyfry, np. „4.00”.
+    `rodzaj_umowy` (migracja 0343) i `rodzaj_152_154` (migracja 0302) to rodzaj umowy i punkt zwolnienia z chwili
+    naliczenia: deklaracje czytają je z pozycji, a nie z bieżącej karty."""
     nazwy = (*KWOTY_POZYCJI, *KWOTY_MIESIECZNE)
     kolumny = ", ".join(nazwy)
     placeholdery = ", ".join("?" for _ in nazwy)
     wartosci = [str(kwoty[nazwa]) for nazwa in nazwy]
     kursor = conn.execute(
         f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
-        f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki, stan_zatwierdzonych, rodzaj_152_154, "
-        f"ryczalt_zlecenia, naleznosc_od_uczestnika) "
-        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?, ?, ?)",
+        f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki, rodzaj_umowy, rodzaj_152_154, "
+        f"stan_zatwierdzonych, ryczalt_zlecenia, naleznosc_od_uczestnika) "
+        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             lista_plac_id,
             umowa_id,
@@ -327,8 +337,9 @@ def wstaw_pozycje(
             None if godziny is None else f"{godziny:05.2f}",
             dni_przepracowane,
             podstawa_zaliczki,
-            stan_zatwierdzonych,
+            rodzaj_umowy,
             rodzaj_152_154,
+            stan_zatwierdzonych,
             int(ryczalt_zlecenia),
             str(naleznosc_od_uczestnika),
         ),
@@ -358,6 +369,7 @@ _KOLUMNY_ODCZYTU = (
     "dni_przepracowane",
     "podstawa_zaliczki",
     "rodzaj_152_154",
+    "rodzaj_umowy",
     "ryczalt_zlecenia",
     "naleznosc_od_uczestnika",
 )
@@ -369,9 +381,9 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         for indeks, nazwa in enumerate(KWOTY_POZYCJI, start=3)
         if nazwa not in _PODZIAL_ZASILKU
     }
-    # `kod_tytulu`, `data_rachunku`, `dni_przepracowane`, `podstawa_zaliczki`, `rodzaj_152_154`,
+    # `kod_tytulu`, `data_rachunku`, `dni_przepracowane`, `podstawa_zaliczki`, `rodzaj_152_154`, `rodzaj_umowy`,
     # `ryczalt_zlecenia` i `naleznosc_od_uczestnika` są ostatnimi kolumnami zapytania.
-    kod_tytulu, data_rachunku, dni, podstawa, rodzaj, ryczalt, naleznosc = w[-7:]
+    kod_tytulu, data_rachunku, dni, podstawa, rodzaj, rodzaj_umowy, ryczalt, naleznosc = w[-8:]
     return PozycjaListy(
         id=int(w[0]),
         lista_plac_id=int(w[1]),
@@ -384,6 +396,7 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         dni_przepracowane=None if dni is None else int(dni),
         podstawa_zaliczki=None if podstawa is None else str(podstawa),
         rodzaj_152_154=None if rodzaj is None else str(rodzaj),
+        rodzaj_umowy=None if rodzaj_umowy is None else str(rodzaj_umowy),
         ryczalt_zlecenia=bool(ryczalt),
         naleznosc_od_uczestnika=Decimal(str(naleznosc)),
     )
@@ -497,12 +510,13 @@ def dochod_pit_narastajaco_osoby(conn: sqlite3.Connection, ubezpieczony_id: int,
     w roku wypłaty, tylko z umów o pracę. Od niego zależy, która część zaliczki wchodzi w 32 % (art. 32 ust. 2
     ustawy o PIT). Zlecenie, dzieło i powołanie idą art. 41 ust. 1 po 12 % bez tego progu, więc do sumy nie wchodzą.
     Pozycje list roboczych się nie liczą, jak w `narastajaco_osoby`."""
+    odmow_bez_rodzaju(conn, ubezpieczony_id=ubezpieczony_id, wyplaty_od=date(rok, 1, 1), wyplaty_do=date(rok, 12, 31))
     wiersze = conn.execute(
         "SELECT p.podstawa_pit "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
         "WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? "
-        "AND u.rodzaj = 'umowa_o_prace' AND u.ubezpieczony_id = ?",
+        "AND p.rodzaj_umowy = 'umowa_o_prace' AND u.ubezpieczony_id = ?",
         (str(rok), ubezpieczony_id),
     ).fetchall()
     # Suma w Pythonie z Decimal, jak w `suma_roku_wyplaty_osoby`: SUM() w SQLite gubi grosze.
@@ -555,9 +569,16 @@ def sumy_miesiaca_osoby(
     """Sumy pozycji osoby z wypłatami w `miesiac` (RRRR-MM) z list zatwierdzonych i z listy `lista_id`.
     Ten sam klucz miesiąca co DRA (`_listy_dra`): miesiąc wypłaty. `rodzaj` to tytuł nowej pozycji, dla którego
     liczy się stały KUP."""
+    pierwszy = date.fromisoformat(f"{miesiac}-01")
+    odmow_bez_rodzaju(
+        conn,
+        ubezpieczony_id=ubezpieczony_id,
+        wyplaty_od=pierwszy,
+        wyplaty_do=pierwszy.replace(day=calendar.monthrange(pierwszy.year, pierwszy.month)[1]),
+    )
     wiersze = conn.execute(
         "SELECT p.podstawa_spoeczna, p.fp_fs, p.kup_staly, p.pomniejszenie_pit2, p.kup, p.kup_autorski, "
-        "u.rodzaj, u.kup, u.pit2 "
+        "p.rodzaj_umowy, u.kup, u.pit2 "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
         "WHERE substr(l.data_wyplaty, 1, 7) = ? AND u.ubezpieczony_id = ? "
@@ -593,9 +614,10 @@ def obciazenie_limitu_kup_roku(conn: sqlite3.Connection, ubezpieczony_id: int, *
     nie jest w ust. 9 pkt 1–3, więc do limitu wchodzi tylko część autorska: kolumna `kup_autorski`, a nie `kup`,
     która zawiera oba. Zlecenie i dzieło z KUP 20% (pkt 4) i powołanie (pkt 5) limitu nie zajmują; zwolnienie z
     zlecenia (pkt 148 lit. b) też nie, a ich część autorska już jest w `kup_autorski`."""
+    odmow_bez_rodzaju(conn, ubezpieczony_id=ubezpieczony_id, wyplaty_od=date(rok, 1, 1), wyplaty_do=date(rok, 12, 31))
     wiersze = conn.execute(
         "SELECT p.kup_autorski, p.zwolniony_art21, p.zwolniony_152_154, p.zwolniony_zasilek_148, "
-        "p.zwolniony_zasilek_152_154, u.rodzaj "
+        "p.zwolniony_zasilek_152_154, p.rodzaj_umowy "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
         "WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? "
@@ -648,9 +670,12 @@ def zatwierdzone_miesiace_osoby_od(
     conn: sqlite3.Connection, ubezpieczony_id: int, od_miesiaca: str, *, tylko_umowy_o_prace: bool
 ) -> list[str]:
     """Miesiące należności zatwierdzonych list od `od_miesiaca` (RRRR-MM) włącznie, na których ta osoba ma pozycję.
-    `tylko_umowy_o_prace` zawęża do umowy o pracę (znacznik FEP). Zmiana danej osoby wpisana wstecz na te miesiące
-    nie wejdzie do zatwierdzonej listy."""
-    filtr_rodzaju = " AND u.rodzaj = 'umowa_o_prace'" if tylko_umowy_o_prace else ""
+    `tylko_umowy_o_prace` zawęża do umowy o pracę (znacznik FEP); wtedy pozycja bez rodzaju w tym okresie to odmowa,
+    bo nie wiadomo, czy jest z umowy o pracę, a program tego nie zgaduje. Zmiana danej osoby wpisana wstecz na te
+    miesiące nie wejdzie do zatwierdzonej listy."""
+    if tylko_umowy_o_prace:
+        odmow_bez_rodzaju(conn, ubezpieczony_id=ubezpieczony_id, naleznosci_od=od_miesiaca)
+    filtr_rodzaju = " AND p.rodzaj_umowy = 'umowa_o_prace'" if tylko_umowy_o_prace else ""
     return [
         wiersz[0]
         for wiersz in conn.execute(
@@ -679,6 +704,86 @@ def zasilek_w_zatwierdzonej_liscie(
     return None if w is None else int(w[0])
 
 
+def ustaw_rodzaj_umowy(conn: sqlite3.Connection, pozycja_id: int, rodzaj: str) -> int:
+    """Wpisuje rodzaj umowy pozycji, która go nie ma. Zwraca liczbę zmienionych wierszy: 0, gdy pozycja ma już rodzaj.
+    Kwot pozycji nie rusza; rodzaju z karty też nie kopiuje (to robi migracja 0343 tylko tam, gdzie dziennik na to pozwala)."""
+    kursor = conn.execute(
+        "UPDATE pozycja_listy_plac SET rodzaj_umowy = ? WHERE id = ? AND rodzaj_umowy IS NULL",
+        (rodzaj, pozycja_id),
+    )
+    return kursor.rowcount
+
+
+def okresy_bez_rodzaju(conn: sqlite3.Connection) -> dict[str, tuple[int, ...]]:
+    """Miesiące wypłaty ('RRRR-MM') ZATWIERDZONYCH list, w których pozycja z podstawą zaliczki rezydenta nie ma
+    rodzaju umowy: pozycja sprzed migracji 0343 albo rodzaj zmieniony na karcie po naliczeniu (migracja 0343 uzupełnia
+    tylko pozycje bez zmiany rodzaju). Rodzaj decyduje, czy kwota jest zaliczką PIT-4 czy ryczałtem 12 % (PIT-8AR),
+    a program go z karty nie zgaduje, więc taki miesiąc nie ma żadnej z tych kwot: sumy go pomijają w całości,
+    bo częściowa suma byłaby zaniżeniem. Wartość: numery pozycji tego miesiąca, w kolejności wystąpienia."""
+    okresy: dict[str, list[int]] = {}
+    for data_wyplaty, pozycja_id in conn.execute(
+        "SELECT l.data_wyplaty, p.id FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        f"WHERE l.status = 'zatwierdzona' AND p.rodzaj_umowy IS NULL AND {SQL_ZALICZKA_REZYDENTA} "
+        "ORDER BY l.data_wyplaty, p.id"
+    ).fetchall():
+        okresy.setdefault(str(data_wyplaty)[:7], []).append(int(pozycja_id))
+    return {okres: tuple(ids) for okres, ids in okresy.items()}
+
+
+def komunikat_bez_rodzaju(okres: str, pozycje: tuple[int, ...]) -> str:
+    """Jeden komunikat ekranów za miesiąc `okres` bez kwot z powodu pozycji bez rodzaju. Bez kwoty, bo kwota bez
+    rodzaju byłaby zgadywaniem; wskazuje polecenie, którym właściciel wpisuje rodzaj z dokumentów."""
+    numery = ", ".join(str(p) for p in pozycje)
+    polecenia = "; ".join(f"`place lista pozycja-rodzaj --id {p} --rodzaj R`" for p in pozycje)
+    return (
+        f"PIT-4 i PIT-8AR za wypłatę {okres} nie policzone: pozycja listy nr {numery} nie ma rodzaju "
+        "umowy (sprzed migracji 0343 albo rodzaj zmieniono na karcie po naliczeniu), a program go nie zgaduje. "
+        "Wpisz rodzaj (umowa_o_prace, umowa_zlecenia, powolanie albo umowa_o_dzielo): "
+        f"{polecenia}. Kwoty tego miesiąca pojawią się po wpisaniu rodzaju."
+    )
+
+
+_SQL_BEZ_RODZAJU = (
+    "SELECT p.id, l.miesiac_naleznosci FROM pozycja_listy_plac AS p "
+    "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+    "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+    "WHERE l.status = 'zatwierdzona' AND p.rodzaj_umowy IS NULL"
+)
+
+
+def odmow_bez_rodzaju(
+    conn: sqlite3.Connection,
+    *,
+    ubezpieczony_id: int | None = None,
+    wyplaty_od: date | None = None,
+    wyplaty_do: date | None = None,
+    naleznosci_od: str | None = None,
+) -> None:
+    """Odmowa, gdy pozycja ZATWIERDZONEJ listy nie ma rodzaju umowy (pozycja sprzed migracji 0343, po zmianie rodzaju
+    na karcie). Sumy i deklaracje nie wyprowadzają go z karty, więc nie pominą takiej pozycji po cichu: odmawiają
+    i podają polecenie. `ubezpieczony_id` zawęża odmowę do jednej osoby, `wyplaty_od`/`wyplaty_do` do wypłat z okresu."""
+    sql = _SQL_BEZ_RODZAJU
+    parametry: tuple[object, ...] = ()
+    if ubezpieczony_id is not None:
+        sql += " AND u.ubezpieczony_id = ?"
+        parametry += (ubezpieczony_id,)
+    if wyplaty_od is not None and wyplaty_do is not None:
+        sql += " AND l.data_wyplaty BETWEEN ? AND ?"
+        parametry += (wyplaty_od.isoformat(), wyplaty_do.isoformat())
+    if naleznosci_od is not None:
+        sql += " AND l.miesiac_naleznosci >= ?"
+        parametry += (naleznosci_od,)
+    wiersze = conn.execute(sql + " ORDER BY p.id", parametry).fetchall()
+    if wiersze:
+        wykaz = ", ".join(f"nr {pozycja} (lista za {miesiac})" for pozycja, miesiac in wiersze)
+        raise NieprawidloweDaneError(
+            f"Pozycje zatwierdzonych list bez rodzaju umowy: {wykaz}. Rodzaj z chwili naliczenia nie jest zapisany "
+            "(pozycja sprzed migracji 0343, a rodzaj umowy zmieniono na karcie po naliczeniu). Program go nie zgaduje: "
+            "wpisz rodzaj poleceniem `place lista pozycja-rodzaj --id N --rodzaj R`, a potem ponów polecenie.",
+            kod="place.rodzaj",
+        )
+
+
 def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
     """Suma zaliczek PIT z ZATWIERDZONYCH list za każdy miesiąc wypłaty ('RRRR-MM'),
     tylko miesiące, w których ta suma jest dodatnia.
@@ -688,6 +793,7 @@ def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Dec
     `data_wyplaty`, nie `miesiac_naleznosci`. Pozycje z ryczałtem 12 % są pominięte (flaga zapisana przy
     liczeniu): ich kwota jest podatkiem zryczałtowanym wykazywanym w PIT-8AR (art. 42 ust. 1a), a nie
     zaliczką PIT-4. Suma w Pythonie: SUM() w SQLite zamienia teksty na liczby binarne."""
+    bez_rodzaju = okresy_bez_rodzaju(conn)
     wiersze = conn.execute(
         "SELECT l.data_wyplaty, p.zaliczka "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
@@ -696,6 +802,8 @@ def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Dec
     sumy: dict[str, Decimal] = {}
     for data_wyplaty, zaliczka in wiersze:
         okres = str(data_wyplaty)[:7]
+        if okres in bez_rodzaju:
+            continue
         sumy[okres] = sumy.get(okres, Decimal(0)) + Decimal(zaliczka)
     return {okres: suma for okres, suma in sumy.items() if suma > 0}
 
@@ -703,6 +811,7 @@ def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Dec
 def ryczalt_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
     """Przychód (brutto) pozycji z ryczałtem 12 % z ZATWIERDZONYCH list za każdy miesiąc wypłaty
     ('RRRR-MM'), tylko miesiące z dodatnią sumą. Podatek liczy PIT-8AR, nie ta funkcja."""
+    bez_rodzaju = okresy_bez_rodzaju(conn)
     wiersze = conn.execute(
         "SELECT l.data_wyplaty, p.brutto "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
@@ -711,6 +820,8 @@ def ryczalt_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
     sumy: dict[str, Decimal] = {}
     for data_wyplaty, brutto in wiersze:
         okres = str(data_wyplaty)[:7]
+        if okres in bez_rodzaju:
+            continue
         sumy[okres] = sumy.get(okres, Decimal(0)) + Decimal(brutto)
     return {okres: suma for okres, suma in sumy.items() if suma > 0}
 
@@ -721,6 +832,7 @@ def podatek_ryczaltu_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, 
     policzyła i pobrała przy wypłacie (każda zaokrąglona do pełnych złotych), a nie 12 % od sumy
     przychodu: płatnik przekazuje kwoty pobranych zaliczek (art. 42 ust. 1 ustawy o PIT), więc wiersz 6
     PIT-8AR, płatność i zaległość pokazują to samo co lista."""
+    bez_rodzaju = okresy_bez_rodzaju(conn)
     wiersze = conn.execute(
         "SELECT l.data_wyplaty, p.zaliczka "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
@@ -729,6 +841,8 @@ def podatek_ryczaltu_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, 
     sumy: dict[str, Decimal] = {}
     for data_wyplaty, zaliczka in wiersze:
         okres = str(data_wyplaty)[:7]
+        if okres in bez_rodzaju:
+            continue
         sumy[okres] = sumy.get(okres, Decimal(0)) + Decimal(zaliczka)
     return {okres: suma for okres, suma in sumy.items() if suma > 0}
 

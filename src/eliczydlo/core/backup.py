@@ -28,6 +28,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -173,9 +174,9 @@ def zrob_snapshot(cfg: Konfiguracja, sciezka_bazy: Path | None = None) -> Path:
 
     # Zrzut powstaje pod nazwą roboczą spoza wzorca `eliczydlo-*.db` i dopiero po pełnym
     # zapisie dostaje nazwę właściwą. Przerwany VACUUM (brak miejsca, zabicie procesu) zostawia
-    # więc tylko plik roboczy, który sprząta poniższy `except`.
-    roboczy = katalog_zrzutow / f".{cel.name}.tmp"
-    roboczy.unlink(missing_ok=True)
+    # więc tylko plik roboczy, który sprząta poniższy `except`. Nazwa roboczego jest losowa, bo dwa
+    # zrzuty w tej samej sekundzie dzieliłyby ją i jeden kasowałby plik drugiego w trakcie zapisu.
+    roboczy = katalog_zrzutow / f".{cel.name}.{uuid.uuid4().hex}.tmp"
     try:
         try:
             conn = sqlite3.connect(zrodlo)
