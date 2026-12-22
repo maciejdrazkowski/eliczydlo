@@ -190,7 +190,8 @@ def zapisz_remanent_miesieczny(conn: sqlite3.Connection, *, miesiac: str, wartos
     """Zapisuje remanent na koniec `miesiac` (RRRR-MM) i zwraca id wiersza.
 
     Odmawia: nieprawidłowy miesiąc, miesiąc zamknięty, rok zamknięty, grudzień (koniec roku to
-    remanent roczny), brak remanentu początkowego roku, ujemną wartość, zapis drugi raz na ten sam
+    remanent roczny), brak remanentu początkowego roku, ujemną wartość albo kwotę z więcej niż dwoma
+    miejscami po przecinku, zapis drugi raz na ten sam
     miesiąc oraz miesiąc na tym albo po remanencie końcowym roku. Każdy zapis idzie do dziennika."""
     kpir_model.wymagaj_miesiac_otwarty(conn, miesiac)
     rok = int(miesiac[:4])
@@ -208,6 +209,12 @@ def zapisz_remanent_miesieczny(conn: sqlite3.Connection, *, miesiac: str, wartos
         )
     if wartosc < 0:
         raise KpirError("Wartość remanentu nie może być ujemna.", kod="kpir.remanent_ujemny")
+    if wartosc.as_tuple().exponent < -2:
+        raise KpirError(
+            f"Kwota remanentu {wartosc} ma więcej niż dwa miejsca po przecinku. Kwota idzie do pliku do urzędu "
+            "w groszach, więc program odmawia.",
+            kod="kpir.remanent_wiecej_niz_grosze",
+        )
     data_konca = date(rok, numer_miesiaca, calendar.monthrange(rok, numer_miesiaca)[1])
     with transakcja(conn):
         if kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "poczatkowy") is None:

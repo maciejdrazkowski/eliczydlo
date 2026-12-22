@@ -548,3 +548,18 @@ def test_spisy_roku_pomijaja_miesiac_remanentu_koncowego(conn: sqlite3.Connectio
 
     assert kpir_zamkniecie_roku.wartosc_remanentu(conn, 2026, "koncowy") == Decimal("70000")
     assert remanent_miesieczny.spisy_roku(conn, 2026) == ((date(2026, 3, 31), Decimal("50000")),)
+
+
+def test_zapis_kwoty_z_wiecej_niz_dwoma_miejscami_po_przecinku_odmawia(conn: sqlite3.Connection):
+    """Uwaga N5. Ręcznie: 50 000,005 zł nie jest kwotą w groszach. Kwota idzie do P_5B w JPK_PKPiR, więc trzecie miejsce
+    po przecinku zablokowałoby plik na stałe. Odmowa przed zapisem: brak wiersza i brak wpisu w dzienniku. 50 000,50 zł jest
+    dopuszczalne i zapisuje się jako 50000.50."""
+    _firma_z_przychodem_i_poczatkowym(conn)
+    with pytest.raises(KpirError) as blad:
+        remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000.005"))
+    assert blad.value.kod == "kpir.remanent_wiecej_niz_grosze"
+    assert remanent_miesieczny.zapisane_miesiace(conn, 2026) == []
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'remanent_miesieczny'").fetchone()[0] == 0
+
+    remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000.50"))
+    assert remanent_miesieczny.zapisane_miesiace(conn, 2026) == [("2026-06", "50000.50")]
