@@ -389,7 +389,7 @@ Zakup towaru od podatnika bez siedziby i stałego miejsca prowadzenia działalno
 
 Koszt w KPiR to netto w złotych, a VAT nieodliczony (przy `brak` cały podatek) idzie do kosztu razem z netto.
 
-Dzień obowiązku to dzień dostawy, a wcześniejsza zapłata go wyprzedza (art. 19a ust. 1 i 8). Data zapłaty jest opcjonalna: faktura jeszcze niezapłacona ma obowiązek w dniu dostawy i zostaje bez daty zapłaty. Od niego zależy miesiąc JPK i kurs VAT (dzień przed obowiązkiem, art. 31a ust. 1).
+Dzień obowiązku to dzień dostawy, a wcześniejsza zapłata go wyprzedza (art. 19a ust. 1 i 8). Data zapłaty jest opcjonalna: faktura jeszcze niezapłacona ma obowiązek w dniu dostawy i zostaje bez daty zapłaty. Zapłata przed dniem dostawy przyjmuje się tylko z potwierdzeniem, że zapłacono całą fakturę (`--zaplata-calosc`, pole w oknie i na stronie): wtedy obowiązek przypada w dniu zapłaty dla całej kwoty. Zapłaty części przed dostawą program nie liczy (nie zna kwoty zaliczki), więc odmawia. Od niego zależy miesiąc JPK i kurs VAT (dzień przed obowiązkiem, art. 31a ust. 1).
 
 Program odmawia, gdy brakuje warunku, którego nie umie ustalić: stawki 23, 8 albo 5 (wpisuje człowiek), oświadczenia dostawcy (brak siedziby w Polsce, a stałe miejsce nie uczestniczy w dostawie, art. 17 ust. 1a; brak rejestracji VAT w Polsce; dostawa nie jest WDT ani sprzedażą na odległość; towar nie jest gazem, energią ani bonem w rozumieniu lit. a), prawa do odliczenia, kursów NBP w walucie obcej, a także gdy nabywca nie jest czynnym podatnikiem VAT, na fakturze jest polski VAT albo dostawca jest z Polski. Od 1.01.2027 w art. 17 ust. 1 pkt 5 lit. a i b zmieniają się wyrazy (DU/2026/1270, skreślenie wyrazów w tiret pierwszym); treść oświadczenia trzeba wtedy przejrzeć z nową wersją przepisu.
 

@@ -525,6 +525,7 @@ def _dodaj_towar_art17(
     odliczenie: str | None,
     stawka_vat: str | None,
     oswiadczenie_art17: bool | None,
+    zaplata_calosc: bool | None,
 ) -> WynikZakupuZagranicznego:
     """Dostawa towaru z art. 17 ust. 1 pkt 5 jako faktura spoza KSeF: koszt w KPiR i wpisy po obu
     stronach rejestru w jednej transakcji, tak jak przy imporcie usług. Pola usługowe (zwolnienie
@@ -566,6 +567,7 @@ def _dodaj_towar_art17(
         data_wystawienia=data_wystawienia,
         data_dostawy=data_wykonania,
         data_zaplaty=data_zaplaty,
+        zaplata_calosc=zaplata_calosc,
         waluta=waluta,
         kwota_netto=parsuj_kwote(kwota_netto),
         kwota_vat_obcego=_opcjonalna_kwota(kwota_vat) or Decimal("0"),
@@ -672,6 +674,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     towar_art17: bool = False,
     stawka_vat: str | None = None,
     oswiadczenie_art17: bool | None = None,
+    zaplata_calosc: bool | None = None,
     adres_dostawcy: str | None = None,
     potwierdzam_art_28b: bool = False,
 ) -> WynikZakupuZagranicznego:
@@ -681,7 +684,8 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     rozlicza VAT (art. 17 ust. 1 pkt 5). Wtedy `stawka_vat` (23, 8 albo 5) i `oswiadczenie_art17`
     (`True` po złożeniu oświadczenia dostawcy) są wymagane, `usluga_zwolniona` i `vat_do_kosztow`
     zostają puste, a `kwota_vat` to 0 albo puste. `data_zaplaty` może być pusta, gdy faktura jeszcze
-    nie jest zapłacona: obowiązek wtedy przypada w dniu dostawy.
+    nie jest zapłacona: obowiązek wtedy przypada w dniu dostawy. Zapłata przed dniem dostawy wymaga
+    `zaplata_calosc=True` (zapłacono całą fakturę, art. 19a ust. 8): obowiązek przypada wtedy w dniu zapłaty.
 
     Kwoty i kursy przychodzą jako napisy z formularza (przecinek albo kropka);
     `core.kwoty.parsuj_kwote` jest jedynym parserem, więc okno, strona i CLI
@@ -741,6 +745,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
             odliczenie=odliczenie,
             stawka_vat=stawka_vat,
             oswiadczenie_art17=oswiadczenie_art17,
+            zaplata_calosc=zaplata_calosc,
         )
     if not (data_zaplaty or "").strip():
         raise NieprawidloweDaneError(

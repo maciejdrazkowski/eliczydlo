@@ -2610,6 +2610,7 @@ def dodaj_zakup_zagraniczny(
     towar_art17: bool = False,
     stawka_vat: str | None = None,
     oswiadczenie_art17: bool | None = None,
+    zaplata_calosc: bool | None = None,
     adres_dostawcy: str | None = None,
     potwierdzam_art_28b: bool = False,
 ) -> uslugi_zakupy_zagraniczne.WynikZakupuZagranicznego:
@@ -2648,6 +2649,7 @@ def dodaj_zakup_zagraniczny(
         towar_art17=towar_art17,
         stawka_vat=stawka_vat,
         oswiadczenie_art17=oswiadczenie_art17,
+        zaplata_calosc=zaplata_calosc,
         potwierdzam_art_28b=potwierdzam_art_28b,
     )
 

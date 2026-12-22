@@ -882,6 +882,7 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             towar_art17=args.towar_art17,
             stawka_vat=args.stawka,
             oswiadczenie_art17=args.oswiadczenie_art17 if args.towar_art17 else None,
+            zaplata_calosc=args.zaplata_calosc if args.towar_art17 else None,
             adres_dostawcy=args.adres,
             potwierdzam_art_28b=args.potwierdzam_art_28b,
         )
@@ -17145,6 +17146,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "z --towar-art17: dostawca nie ma siedziby w Polsce (albo stałe miejsce nie uczestniczy w dostawie, "
             "art. 17 ust. 1a), nie jest zarejestrowany jako podatnik VAT w Polsce, dostawa nie jest WDT ani "
             "sprzedażą na odległość, towar nie jest gazem, energią ani bonem"
+        ),
+    )
+    zagraniczny_parser.add_argument(
+        "--zaplata-calosc",
+        action="store_true",
+        help=(
+            "z --towar-art17 i zapłatą przed dniem dostawy: zapłacono całą fakturę (art. 19a ust. 8); bez tego "
+            "program takiej zapłaty nie przyjmuje"
         ),
     )
     zagraniczny_parser.add_argument(
