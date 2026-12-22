@@ -241,7 +241,9 @@ python -m eliczydlo jpk v7k --okres 2026-12
     przyjętym złożeniu idzie do osobnego pliku `_korekta`. Kolejna korekta
     tego okresu, także ponowne wygenerowanie niewysłanej, dostaje pierwszy
     wolny numer (`_korekta2`, `_korekta3`, ...) i nie nadpisuje poprzedniego
-    pliku. Korekta z
+    pliku. Pierwotne złożenie, które już poszło na bramkę produkcyjną bez przyjętego
+    UPO (próba nierozstrzygnięta albo odrzucona), też nie jest nadpisywane: nowa
+    generacja dostaje `_ponownie`, `_ponownie2`, ... Korekta z
     nadpłatą (P_53) ponad próg z art. 81 § 2b Ordynacji wymaga
     `--uzasadnienie TEKST`, który zapisuje się w `uzasadnienie_korekty`;
     bez niego generator odmawia (kod `podatki.korekta_bez_uzasadnienia`).

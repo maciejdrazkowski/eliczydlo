@@ -27,6 +27,7 @@ from decimal import Decimal
 import pytest
 from PySide6.QtWidgets import QDialog
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import dialogi_ksef as dialogi_ksef_modul
@@ -175,20 +176,20 @@ def test_pusty_powod_nie_wola_uslugi(qtbot, watek_gotowy, pomost_zadan, monkeypa
     ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
     _zaznacz_pierwszy(ekran)
 
-    wolania: list[tuple] = []
-    monkeypatch.setattr(
-        uslugi_ksef,
-        "pomin_fakture_zakupu",
-        lambda *a, **k: wolania.append((a, k)),
-    )
+    # Zlecenie idzie przez `ekran._kontekst.wyslij` synchronicznie, w wątku GUI. Szpieg na usłudze
+    # biegnie w wątku bazy, więc asercja mogłaby przejść, zanim zlecenie w ogóle wystartuje.
+    zlecone: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecone.append((a, k)))
 
     class _DialogPusty(_DialogZPowodem):
-        powod_do_zwrotu = "   "
+        # Prawdziwy `powod()` zwraca obcięty tekst, więc pusty powód to "".
+        powod_do_zwrotu = ""
 
     monkeypatch.setattr(ekran_modul, "PominFaktureZakupuDialog", _DialogPusty)
     ekran._przycisk_pomin.click()
 
-    assert wolania == []
+    assert zlecone == []
+    assert ekran._zajety is False
 
 
 def test_anulowanie_dialogu_nie_wola_uslugi(
@@ -199,12 +200,9 @@ def test_anulowanie_dialogu_nie_wola_uslugi(
     ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
     _zaznacz_pierwszy(ekran)
 
-    wolania: list[tuple] = []
-    monkeypatch.setattr(
-        uslugi_ksef,
-        "pomin_fakture_zakupu",
-        lambda *a, **k: wolania.append((a, k)),
-    )
+    # Jak w teście pustego powodu: szpieg na `ekran._kontekst.wyslij`, bo zlecenie idzie synchronicznie.
+    zlecone: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecone.append((a, k)))
 
     class _DialogAnulowany(_DialogZPowodem):
         wynik = QDialog.DialogCode.Rejected
@@ -212,7 +210,8 @@ def test_anulowanie_dialogu_nie_wola_uslugi(
     monkeypatch.setattr(ekran_modul, "PominFaktureZakupuDialog", _DialogAnulowany)
     ekran._przycisk_pomin.click()
 
-    assert wolania == []
+    assert zlecone == []
+    assert ekran._zajety is False
 
 
 def test_droga_powrotna_istnieje_w_oknie(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
@@ -325,3 +324,57 @@ def test_dialog_powodu_blokuje_zatwierdzenie_przy_pustym_polu(qtbot):
     dialog._pole_powod.setText("wydatek prywatny")
     assert ok.isEnabled() is True
     assert dialog.powod() == "wydatek prywatny"
+
+
+def _odmowa_zamknietego_miesiaca(*_args, **_kwargs):
+    raise NieprawidloweDaneError(
+        "Miesiąc 2026-08 jest zamknięty, więc pominięcia nie wolno zmienić.", kod="test.miesiac_zamkniety"
+    )
+
+
+def test_odmowa_pominiecia_zdejmuje_zaslone_i_odblokowuje_przycisk(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Usługa odmawia pominięcia (miesiąc zamknięty). Okno pokazuje błąd, zasłona schodzi i przycisk
+    „Nie księguję" wraca. Bez tego ekran zostaje martwy do restartu."""
+    cfg, watek = watek_gotowy
+    _wstaw_fakture_zakupu(watek.conn)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    _zaznacz_pierwszy(ekran)
+    monkeypatch.setattr(uslugi_ksef, "pomin_fakture_zakupu", _odmowa_zamknietego_miesiaca)
+    monkeypatch.setattr(ekran_modul, "PominFaktureZakupuDialog", _DialogZPowodem)
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._przycisk_pomin.click()
+
+    assert len(zapadka_okien_bledu) == 1
+    assert ekran._zajety is False
+    assert ekran._zaslona.isHidden()
+    _zaznacz_pierwszy(ekran)
+    assert ekran._przycisk_pomin.isEnabled() is True
+    assert ekran._przycisk_pomin.text() == ekran_modul._ETYKIETA_POMIN
+
+
+def test_odmowa_cofniecia_pominiecia_zdejmuje_zaslone_i_odblokowuje_przycisk(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Usługa odmawia cofnięcia pominięcia. Zasłona schodzi, a przycisk wraca z etykietą „Jednak księguję"."""
+    cfg, watek = watek_gotowy
+    _wstaw_fakture_zakupu(watek.conn)
+    watek.conn.execute(
+        "INSERT INTO pominiecie_faktury_zakupu (faktura_zakupu_id, powod) VALUES (1, 'wydatek prywatny')"
+    )
+    watek.conn.commit()
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    _zaznacz_pierwszy(ekran)
+    monkeypatch.setattr(uslugi_ksef, "cofnij_pominiecie", _odmowa_zamknietego_miesiaca)
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._przycisk_pomin.click()
+
+    assert len(zapadka_okien_bledu) == 1
+    assert ekran._zajety is False
+    assert ekran._zaslona.isHidden()
+    _zaznacz_pierwszy(ekran)
+    assert ekran._przycisk_pomin.isEnabled() is True
+    assert ekran._przycisk_pomin.text() == ekran_modul._ETYKIETA_COFNIJ

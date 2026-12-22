@@ -18,7 +18,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, Qt
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -121,6 +121,60 @@ def test_pobranie_schodzi_do_piatku_dla_poniedzialku(qtbot, watek_gotowy, pomost
 
     assert dialog._kurs.text() == "4,4673"
     assert dialog._tabela.text() == "231/A/NBP/2026"
+
+
+def test_kurs_vat_trafia_tylko_do_pol_vat(qtbot, watek_gotowy, pomost_zadan):
+    """C105#3. Pobranie dla celu 'vat' idzie z dnia obowiązku (wcześniejsza z dat wykonania i zapłaty) i kończy
+    wyłącznie w polach VAT; pola kursu PIT zostają puste. Dane: wykonanie 30.11, wystawienie i zapłata 04.12.
+    Dzień obowiązku to 30.11, więc kurs z dnia przed nim to 27.11: 4,4673, tabela 231/A/NBP/2026."""
+    dialog, _ = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    dialog._waluta.setText("EUR")
+    dialog._data_wykonania.setDate(QDate(2026, 11, 30))
+    dialog._data_wystawienia.setDate(QDate(2026, 12, 4))
+    dialog._data_zaplaty.setDate(QDate(2026, 12, 4))
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        dialog._pobierz_kurs_nbp("vat")
+
+    assert dialog._kurs_vat.text() == "4,4673"
+    assert dialog._tabela_vat.text() == "231/A/NBP/2026"
+    assert dialog._kurs.text() == ""
+    assert dialog._tabela.text() == ""
+
+
+def test_zmiana_waluty_czysci_kurs_pobrany_z_nbp(qtbot, watek_gotowy, pomost_zadan):
+    """C104#5. Kurs i tabela z NBP dotyczą jednej waluty i jednego dnia. Gdy użytkownik zmienia walutę (sygnał
+    textEdited, czyli wpisanie znaku), pola kursu i tabeli się czyszczą i nie zostają przy nowej walucie.
+    Liczby: po pobraniu 4,4732 i tabela 232; po skasowaniu jednego znaku waluta EU, kurs i tabela puste."""
+    dialog, _ = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    dialog._waluta.setText("EUR")
+    dialog._data_wystawienia.setDate(QDate(2026, 12, 1))
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        dialog._pobierz_kurs_nbp("pit")
+    assert dialog._kurs.text() == "4,4732"
+    assert dialog._tabela.text() == "232/A/NBP/2026"
+
+    dialog.show()
+    qtbot.keyClick(dialog._waluta, Qt.Key.Key_Backspace)
+
+    assert dialog._waluta.text() == "EU"
+    assert dialog._kurs.text() == ""
+    assert dialog._tabela.text() == ""
+
+
+def test_odpowiedz_nbp_cudzego_dialogu_nie_trafia_w_pola(qtbot, watek_gotowy, pomost_zadan):
+    """C104#6. Dwa dialogi zakupu zagranicznego. Zapytanie NBP zlecone przez pierwszy (zamknięty) dialog ma jego id.
+    Drugi dialog nie może go przyjąć jako swojego: id jest unikalny dla instancji, więc odpowiedź odrzucana
+    jest na wejściu. Gdyby id było wspólne, kurs dostałby się do pola i sprawdzenie wyniku ruszyłoby zamiast powrotu.
+    Dane: brak fałszywych kursów, wynik to zwykły obiekt, którego dialog nie powinien w ogóle dotknąć."""
+    pierwszy, _ = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    drugi, _ = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    assert pierwszy._id_kurs_nbp != drugi._id_kurs_nbp
+
+    drugi._wynik_gotowy(pierwszy._id_kurs_nbp, object())
+
+    assert drugi._kurs.text() == ""
+    assert drugi._tabela.text() == ""
 
 
 def test_bez_waluty_nic_nie_zleca(qtbot, watek_gotowy, pomost_zadan):

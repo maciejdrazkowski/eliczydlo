@@ -290,9 +290,13 @@ POLA_UZUPELNIANE_NA_SERWERZE = frozenset(
         ("firma", "adres"),
         ("faktura", "logo"),
         ("faktura", "znak_wodny"),
+        ("podatnik", "imie"),
+        ("podatnik", "nazwisko"),
         ("podatnik", "data_urodzenia"),
         ("podatnik", "email"),
         ("podatnik", "adres_zamieszkania"),
+        ("dzialalnosc", "data_rozpoczecia"),
+        ("dzialalnosc", "status_vat"),
         ("jpk", "kwota_przychodu_2024"),
         ("jpk", "kod_urzedu_skarbowego"),
         ("zus", "rachunek_skladkowy"),
@@ -347,6 +351,19 @@ def test_pola_firmy_przepisane_z_configu_laptopa(cfg_serwera, sekcja):
     serwer_bez = {k: v for k, v in serwer.items() if k not in uzupelniane}
     wzor_bez = {k: v for k, v in wzor.items() if k not in uzupelniane}
     assert serwer_bez == wzor_bez
+
+
+def test_wzor_serwera_nie_nosi_cudzych_danych_urzedu_i_firmy(cfg_serwera):
+    # Imię, nazwisko, data rozpoczęcia i status VAT we wzorze są puste: program odmawia, zamiast wysłać do urzędu
+    # dane z przykładowego configu (AGENTS.md, reguła 5).
+    with pytest.raises(core_config.KonfiguracjaError, match="imie"):
+        cfg_serwera.podatnik_imie
+    with pytest.raises(core_config.KonfiguracjaError, match="nazwisko"):
+        cfg_serwera.podatnik_nazwisko
+    with pytest.raises(core_config.KonfiguracjaError, match="data_rozpoczecia"):
+        cfg_serwera.data_rozpoczecia
+    with pytest.raises(core_config.KonfiguracjaError, match="status_vat"):
+        cfg_serwera.status_vat
 
 
 @pytest.mark.parametrize("sekcja, klucz", sorted(POLA_UZUPELNIANE_NA_SERWERZE))
@@ -461,7 +478,7 @@ def test_caddy_przepuszcza_co_aplikacja_przyjmuje_na_kazdej_trasie_wgrywania():
     """Caddy odrzuca żądanie przed aplikacją, więc jego limit trasy nie może być mniejszy od
     limitu aplikacji: pliku z `Ekran.limity_wgrywania` plus narzut multipart.
 
-    Ręcznie: podgląd JPK to 8 MiB + 64 KiB = 8 448 KiB i musi mieścić się w 9 MiB (9 216 KiB);
+    Ręcznie: podgląd JPK to 8 MiB + 64 KiB = 8 256 KiB i musi mieścić się w 9 MiB (9 216 KiB);
     wyciąg albo umowa to 1 MiB + 64 KiB = 1 088 KiB, pod 2 MiB. Przed poprawką `/vat-jpk/podglad-plik`,
     `/bank/csv` i `/dokumenty/umowa` szły pod ogólnym 1 MiB i Caddy odrzucał pliki, które aplikacja przyjmuje.
     """
@@ -474,7 +491,7 @@ def test_caddy_przepuszcza_co_aplikacja_przyjmuje_na_kazdej_trasie_wgrywania():
     for sciezka, limit in limity_aplikacji.items():
         wymagany = limit + limity.NARZUT_MULTIPART
         assert _limit_caddy_dla(sciezka, limity_caddy) >= wymagany, sciezka
-    assert limity_aplikacji["/vat-jpk/podglad-plik"] + limity.NARZUT_MULTIPART == 8448 * 1024
+    assert limity_aplikacji["/vat-jpk/podglad-plik"] + limity.NARZUT_MULTIPART == 8256 * 1024
     assert _limit_caddy_dla("/vat-jpk/podglad-plik", limity_caddy) == 9 * 1024 * 1024
 
 
@@ -511,6 +528,62 @@ def _config_z_nipem(tmp_path: Path, nip: str) -> None:
     wzor = (DEPLOY / "config-serwer.toml").read_bytes().decode("utf-8")
     assert f'\nnip = "{NIP_JDG}"\n' in wzor
     (tmp_path / "config.toml").write_text(wzor.replace(f'\nnip = "{NIP_JDG}"\n', f'\nnip = "{nip}"\n'), encoding="utf-8")
+
+
+@tylko_linux
+def test_nieudany_zapis_pliku_przerywa_instalacje(tmp_path):
+    """Brak: wywołania `zainstaluj_plik` mają `|| true` albo stoją w `if`, co wyłącza errexit
+    w funkcji, a bezwarunkowe `return 0` zgłaszało sukces po nieudanym `install`. Stara
+    jednostka albo lista domen zostawała po cichu.
+
+    Test woła prawdziwą funkcję (`_instaluj_sh` podmienia ją atrapą), z prawami właściciela
+    bieżącego użytkownika, a źródło nie istnieje, więc `install` musi się nie udać.
+
+    MUTACJA-DOWOD: usunięcie `|| blad` przy `install` czerwieni ten test (skrypt dochodzi do ZAKONCZONO)."""
+    skrypt = (
+        f"source {shlex.quote(str(DEPLOY / 'instaluj.sh'))}\n"
+        f"zainstaluj_plik {shlex.quote(str(tmp_path / 'brak.conf'))} "
+        f"{shlex.quote(str(tmp_path / 'cel.conf'))} 0644 \"$(id -un):$(id -gn)\" || true\n"
+        "echo ZAKONCZONO\n"
+    )
+    wynik = subprocess.run(["bash", "-c", skrypt], capture_output=True, text=True, check=False)
+    assert wynik.returncode == 1, wynik.stderr
+    assert "nie zapisałem" in wynik.stderr
+    assert "ZAKONCZONO" not in wynik.stdout
+
+
+@tylko_linux
+def test_zatrzymanie_przed_podmiana_obejmuje_uslugi_podmiotow_i_zdalne_slice(tmp_path):
+    """Brak: przed podmianą venv zatrzymywano web, worker, proxy i timery. Usługi podmiotów
+    (ksef-pull, backup) i jednostki wrappera w `eliczydlo-zdalne.slice` biegały dalej na starym kodzie
+    i po przestawieniu dowiązania doczytywały moduły nowej wersji.
+
+    Atrapa `systemctl` filtruje `list-units` jak prawdziwy systemd: pyta o aktywne jednostki bez
+    filtra timerów, a stara lista (same timery) nie widzi żadnej usługi.
+
+    MUTACJA-DOWOD: powrót do zapytania o `eliczydlo-*.timer` czerwieni ten test."""
+    stop = tmp_path / "stop.txt"
+    skrypt = (
+        f"source {shlex.quote(str(DEPLOY / 'instaluj.sh'))}\n"
+        "systemctl() {\n"
+        "\tcase \"$*\" in\n"
+        "\t\t*--state=active*) printf '%s\\n' eliczydlo-web.service eliczydlo-ksef-pull-1122003017.service "
+        "eliczydlo-backup-1122003017.service eliczydlo-zdalne.slice ;;\n"
+        "\t\tlist-units*) ;;\n"
+        f"\t\tstop*) printf '%s\\n' \"$@\" >{shlex.quote(str(stop))} ;;\n"
+        "\tesac\n"
+        "}\n"
+        "zatrzymaj_aktywne\n"
+    )
+    wynik = subprocess.run(["bash", "-c", skrypt], capture_output=True, text=True, check=False)
+    assert wynik.returncode == 0, wynik.stderr
+    zatrzymane = set(stop.read_text(encoding="utf-8").split())
+    assert zatrzymane == {
+        "eliczydlo-web.service",
+        "eliczydlo-ksef-pull-1122003017.service",
+        "eliczydlo-backup-1122003017.service",
+        "eliczydlo-zdalne.slice",
+    }
 
 
 @tylko_linux
@@ -772,6 +845,18 @@ def test_instalator_kopiuje_wszystkie_pliki_systemd_i_weryfikuje_slice():
     assert 'for u in "$repo"/deploy/systemd/*; do' in tekst
     assert '*) zainstaluj_plik "$u" "$UNITY/$nazwa" 0644' in tekst
     assert "systemd-analyze verify $nazwy" in tekst
+
+
+def test_wydanie_serwera_czeka_na_zielony_tests_yml_dla_tego_commita():
+    """Ta sama bramka co w `instalator-windows.yml`: tag nie uruchamia `tests.yml`,
+    więc zadanie `wydanie` w `serwer.yml` sprawdza wynik tego biegu dla dokładnie tego commita.
+
+    MUTACJA-DOWOD: usunięcie bramki z zadania `wydanie` czerwieni ten test."""
+    wydanie = TEST_INSTALACJI.read_text(encoding="utf-8").split("\n  wydanie:\n", 1)[1]
+    assert "actions: read" in wydanie.split("    steps:", 1)[0]
+    assert wydanie.index("tests.yml/runs?head_sha=$GITHUB_SHA") < wydanie.index(
+        "- name: Pobranie repozytorium"
+    )
 
 
 def test_odinstalowanie_zatrzymuje_slice_przed_usunieciem_jednostek():

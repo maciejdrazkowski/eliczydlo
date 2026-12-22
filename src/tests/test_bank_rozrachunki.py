@@ -207,19 +207,40 @@ def test_sformatuj_tekstowo_zawiera_kluczowe_dane(conn, tmp_path):
     assert "2026-09-30" in tekst
 
 
-def test_korekta_jest_osobna_pozycja_rozrachunkow(conn, tmp_path):
-    """Faktura i jej korekta to dwie pozycje, każda z własnym terminem
-    zapisanym w jej XML."""
+def test_korekta_bez_platnosci_wchodzi_w_naleznosc_faktury(conn, tmp_path):
+    """Korekta bez własnej płatności nie jest osobną pozycją: liczy się w należności faktury,
+    którą koryguje, z terminem faktury. Ręcznie: 738,00 + 369,00 = 1107,00 zl."""
     _faktura_i_korekta(conn)
     _dopisz_xml(conn, tmp_path, "FV/2026/2", "2026-10-17")
     _dopisz_xml(conn, tmp_path, "FK/2026/1", "2026-11-02")
 
     raport = rozrachunki.zbuduj_raport(conn, date(2026, 10, 20))
 
-    assert [(f.numer, f.brutto, f.termin_platnosci) for f in raport.nieoplacone_faktury] == [
-        ("FV/2026/2", Decimal("738.00"), date(2026, 10, 17)),
-        ("FK/2026/1", Decimal("369.00"), date(2026, 11, 2)),
+    assert [(f.numer, f.brutto, f.do_zaplaty, f.termin_platnosci) for f in raport.nieoplacone_faktury] == [
+        ("FV/2026/2", Decimal("738.00"), Decimal("1107.00"), date(2026, 10, 17)),
     ]
+
+
+def test_korekta_zerujaca_fakture_nie_daje_naleznosci(conn):
+    """FV 1230,00 i korekta do zera (-1230,00), obie z terminem: nic nie zostało do zapłaty, więc raport jest pusty.
+    Przed poprawką korekta wpada jako -1230,00 w oknie, a faktura jako 1230,00 pełnej kwoty."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_fakture_sprzedazy(
+        conn, numer="FK/2026/1", data="2026-09-03", pozycje=(("23", "-1000.00", "-230.00"),), koryguje=faktura_id
+    )
+
+    assert rozrachunki.zbuduj_raport(conn, date(2026, 9, 30)).nieoplacone_faktury == ()
+
+
+def test_korekta_czesciowa_pomniejsza_naleznosc_faktury(conn):
+    """FV 1230,00 i korekta -123,00 bez płatności: jedna należność 1107,00 (1230,00 - 123,00), bez osobnej pozycji korekty."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_fakture_sprzedazy(
+        conn, numer="FK/2026/1", data="2026-09-03", pozycje=(("23", "-100.00", "-23.00"),), koryguje=faktura_id
+    )
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+    assert [(f.numer, f.do_zaplaty) for f in raport.nieoplacone_faktury] == [("FV/2026/1", Decimal("1107.00"))]
 
 
 def test_wplata_za_korekte_numerem_fk_zdejmuje_tylko_korekte(conn, tmp_path):
@@ -257,4 +278,20 @@ def test_wplata_za_fakture_z_korekta_zamyka_oba_dokumenty(conn):
     )
     pozycja = _dodaj_pozycje(conn, kwota=Decimal("1107.00"), opis="za fakture po korekcie")
     dop.zatwierdz_dopasowanie(conn, pozycja, faktura_id=faktura_id, typ="sprzedaz")
-    assert "FV/2026/1" not in [f.numer for f in rozrachunki.zbuduj_raport(conn, date(2026, 9, 30)).nieoplacone_faktury]
+    # FV 1230,00 + FK -123,00 = należność 1107,00, a wpłata 1107,00 zamyka obie. FK nie zostaje na liście.
+    assert rozrachunki.zbuduj_raport(conn, date(2026, 9, 30)).nieoplacone_faktury == ()
+
+
+def test_wplata_czesciowa_za_fakture_z_korekta_nie_liczy_korekty_drugi_raz(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_fakture_sprzedazy(
+        conn, numer="FK/2026/1", data="2026-09-03", pozycje=(("23", "-100.00", "-23.00"),), koryguje=faktura_id
+    )
+    pozycja = _dodaj_pozycje(conn, kwota=Decimal("500.00"), opis="rata za fakture po korekcie")
+    dop.zatwierdz_dopasowanie(conn, pozycja, faktura_id=faktura_id, typ="sprzedaz")
+    # Należność 1230,00 - 123,00 = 1107,00, po wpłacie 500,00 zostaje 607,00. Korekta nie jest
+    # osobną pozycją ze swoimi -123,00, bo już jest w należności FV.
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+    assert [(f.numer, f.brutto, f.do_zaplaty) for f in raport.nieoplacone_faktury] == [
+        ("FV/2026/1", Decimal("1230.00"), Decimal("607.00"))
+    ]

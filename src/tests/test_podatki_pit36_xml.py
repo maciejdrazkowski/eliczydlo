@@ -26,6 +26,7 @@ from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import pit36_dane, pit36_ulgi, pit36_xml, pit36l_xml, profil as podatki_profil, wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
+from tests.test_podatki_danina_solidarnosciowa import _wplac_zdrowotna
 
 NIP_PODATNIKA = "1122003017"
 NIP_MALZONKA = "5260250274"
@@ -44,7 +45,7 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _profil_skala(conn: sqlite3.Connection) -> None:
+def _profil_skala(conn: sqlite3.Connection, zaliczki_sposob: str | None = None) -> None:
     podatki_profil.zapisz(
         conn,
         obowiazuje_od=date(2026, 1, 1),
@@ -56,6 +57,7 @@ def _profil_skala(conn: sqlite3.Connection) -> None:
         kod_urzedu_skarbowego="2210",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1",
+        zaliczki_sposob=zaliczki_sposob,
     )
 
 
@@ -84,10 +86,12 @@ def _faktura_kosztowa(conn: sqlite3.Connection, miesiac: str, netto: str, nr: in
     kpir_model.zaksieguj_fakture_zakupu(conn, faktura_id, miesiac=miesiac, kolumna_kosztu="15")
 
 
-def _rok_z_przychodem(conn: sqlite3.Connection, przychod: str, koszty: str = "0") -> None:
+def _rok_z_przychodem(
+    conn: sqlite3.Connection, przychod: str, koszty: str = "0", zaliczki_sposob: str | None = None
+) -> None:
     """Pełny rok 2026 z jednym przychodem w styczniu i jednym kosztem: KPiR zamknięty,
     remanenty zerowe (kompletność roku, `waliduj_kompletnosc_roku`)."""
-    _profil_skala(conn)
+    _profil_skala(conn, zaliczki_sposob)
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
     kpir_model.zaksieguj_przychod(
         conn,
@@ -128,7 +132,7 @@ def _podatnik() -> pit36_xml.DanePodatnikaP36:
 
 
 def _malzonek(
-    przychod: str = "0", koszty: str = "0", skladki: str | None = "0"
+    przychod: str = "0", koszty: str = "0", skladki: str | None = "0", sposob_zaliczek: str | None = "miesieczne"
 ) -> pit36_xml.DaneMalzonkaP36:
     return pit36_xml.DaneMalzonkaP36(
         identyfikator=NIP_MALZONKA,
@@ -140,6 +144,7 @@ def _malzonek(
         koszty=Decimal(koszty),
         zaliczka_pobrana=Decimal("0"),
         skladki_spoleczne=None if skladki is None else Decimal(skladki),
+        sposob_zaliczek=sposob_zaliczek,
     )
 
 
@@ -185,6 +190,47 @@ def test_wspolne_rozliczenie_200000_i_0_daje_podatek_16800(conn: sqlite3.Connect
     assert _pozycja(xml, "P_296") == "16800.00"
     assert _pozycja(xml, "P_306") == "16800"
     assert _pozycja(xml, "P_141") == "0.00"
+
+
+def test_wspolne_rozliczenie_nieparzysta_polowa_zachowuje_grosze_w_poz_296(conn: sqlite3.Connection):
+    # Łącznie 100 010 zł, połowa 50 005 zł (P_295). Podatek od połowy: 0,12 × 50 005 − 3 600 = 2 400,60 zł,
+    # razy dwa: 4 801,20 zł w P_296 (z groszami). P_306 zaokrągla się raz, po ulgach: 4 801 zł.
+    # Przed poprawką podatek od połowy był zaokrąglany do 2 401 zł, więc P_296 wychodziło 4 802,00.
+    _rok_z_przychodem(conn, "100010.00")
+
+    xml = _xml(conn, _malzonek())
+
+    assert _pozycja(xml, "P_295") == "50005"
+    assert _pozycja(xml, "P_296") == "4801.20"
+    assert _pozycja(xml, "P_306") == "4801"
+
+
+def test_rozliczenie_indywidualne_zachowuje_grosze_w_poz_296(conn: sqlite3.Connection):
+    # Dochód 50 005 zł bez małżonka: 0,12 × 50 005 − 3 600 = 2 400,60 zł. P_296 = 2 400,60 zł, a P_306 = 2 401 zł.
+    # Przed poprawką P_296 wychodziło 2 401,00 zł, bo podatek był zaokrąglany do złotego przed P_306.
+    _rok_z_przychodem(conn, "50005.00")
+
+    xml = _xml(conn, None)
+
+    assert _pozycja(xml, "P_296") == "2400.60"
+    assert _pozycja(xml, "P_306") == "2401"
+
+
+def test_zwrot_z_ulgi_na_dzieci_wykazuje_p_414_i_p_416(conn: sqlite3.Connection):
+    # Dochod 10 000 zł, podatek 0 (0,12 × 10 000 − 3 600 < 0). Jedno dziecko, 12 miesięcy: ulga 92,67 × 12 = 1 112,04 zł,
+    # cała nadwyżką ponad podatek. Składka zdrowotna 100 zł × 12 = 1 200 zł (limit zwrotu, ust. 9).
+    # Zwrot: min(1 112,04; 1 200) = 1 112,04 zł w P_418. P_414 = 1 200 zł, P_416 = 1 112,04 zł.
+    # Przed poprawką P_414 i P_416 nie było w zeznaniu, a P_418 wychodziło samo.
+    _rok_z_przychodem(conn, "10000.00")
+    _wplac_zdrowotna(conn, ROK, "100.00")
+    ulgi = pit36_ulgi.UlgiZeznania(dzieci=(_dziecko(),), ikze=(), darowizny=(), internet=None)
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
+    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=None, ulgi=ulgi)
+    xml = pit36_xml.buduj_xml(obl, _podatnik(), None, rok=ROK, katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
+
+    assert _pozycja(xml, "P_414") == "1200.00"
+    assert _pozycja(xml, "P_416") == "1112.04"
+    assert _pozycja(xml, "P_418") == "1112.04"
 
 
 def test_strata_w_roku_odmawia_zeznania(conn: sqlite3.Connection):
@@ -1028,3 +1074,61 @@ def test_wplaty_ikze_po_2027_bez_reguly_odmawiaja():
     with pytest.raises(PodatkiError) as blad:
         pit36_ulgi.ikze_do_odliczenia(ulgi, 2028)
     assert blad.value.kod == "podatki.brak_reguly"
+
+
+def test_zeznanie_bez_pit_d_i_z_jednym_zalacznikiem_pit_b(conn: sqlite3.Connection):
+    # PIT/D (ulga odsetkowa, wydatki mieszkaniowe) program nie obsługuje, a załącznik jest opcjonalny, więc
+    # się nie dołącza. P_516 to liczba załączników PIT/B: jeden. Przed poprawką każde zeznanie miało PIT/D
+    # z zerami, a P_516 brakowało. Dochód 50 000 zł: 0,12 × 50 000 − 3 600 = 2 400 zł (P_306).
+    _rok_z_przychodem(conn, "50000.00")
+
+    xml = _xml(conn, None)
+
+    assert b"Zalacznik_PIT_D" not in xml
+    assert _pozycja(xml, "P_516") == "1"
+    assert _pozycja(xml, "P_306") == "2400"
+
+
+def _brak_pozycji(xml: bytes, nazwa: str) -> None:
+    assert not etree.fromstring(xml).findall(f".//{NS_PIT36}{nazwa}"), nazwa
+
+
+def test_kwartalne_zaliczki_podatnika_daja_p_52(conn: sqlite3.Connection):
+    # Art. 44 ust. 3g: podatnik wybrał kwartalny sposób. Przed poprawką zeznanie nie mówiło o tym nic.
+    # Dochód 50 000 zł bez małżonka: P_52 = 1, a P_54 (uproszczony) nie występuje.
+    _rok_z_przychodem(conn, "50000.00", zaliczki_sposob="kwartalne")
+
+    xml = _xml(conn, None)
+
+    assert _pozycja(xml, "P_52") == "1"
+    _brak_pozycji(xml, "P_54")
+
+
+def test_uproszczone_zaliczki_podatnika_daja_p_54(conn: sqlite3.Connection):
+    # Art. 44 ust. 6b: wpłacanie w formie uproszczonej to P_54, a P_52 wtedy nie występuje.
+    _rok_z_przychodem(conn, "50000.00", zaliczki_sposob="uproszczone")
+
+    xml = _xml(conn, None)
+
+    assert _pozycja(xml, "P_54") == "1"
+    _brak_pozycji(xml, "P_52")
+
+
+def test_wspolne_rozliczenie_kwartalny_malzonek_daje_p_53(conn: sqlite3.Connection):
+    # Podatnik miesięcznie, małżonek kwartalnie (XSD: P_53 to „Małżonek wybrał kwartalny”). Dochód 200 000 zł,
+    # małżonek bez dochodu: podatek wspólny 2 × (0,12 × 100 000 − 3 600) = 16 800 zł, a wybór idzie do P_53.
+    _rok_z_przychodem(conn, "200000.00")
+
+    xml = _xml(conn, _malzonek(sposob_zaliczek="kwartalne"))
+
+    assert _pozycja(xml, "P_53") == "1"
+    _brak_pozycji(xml, "P_52")
+    _brak_pozycji(xml, "P_55")
+
+
+def test_wspolne_rozliczenie_bez_sposobu_zaliczek_malzonka_odmawia(conn: sqlite3.Connection):
+    # Program nie zgaduje sposobu zaliczek małżonka: bez wpisu P_53 albo P_55 nie ma, a domyślny miesięczny byłby zgadywaniem.
+    _rok_z_przychodem(conn, "200000.00")
+
+    with pytest.raises(PodatkiError, match="sposobu wpłacania zaliczek małżonka"):
+        _xml(conn, _malzonek(sposob_zaliczek=None))

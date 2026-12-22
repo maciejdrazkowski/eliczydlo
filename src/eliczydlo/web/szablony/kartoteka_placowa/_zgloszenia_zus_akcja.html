@@ -11,7 +11,7 @@
         {% for kod, opis in zgloszenia_zus.rodzaje %}<option value="{{ kod }}">{{ opis }}</option>{% endfor %}
       </select>
     </label>
-    <label>Osoba (nie dotyczy ZPA)
+    <label>Osoba
       <select name="osoba">
         <option value="wlasciciel">Właściciel</option>
         <option value="wspolnik">Wspólnik jednoosobowej spółki z o.o. (ZUA albo ZWUA, kod 05 43 00)</option>
@@ -24,11 +24,6 @@
         {% for kod in zgloszenia_zus.przyczyny %}<option value="{{ kod }}">kod {{ kod }}</option>{% endfor %}
       </select>
     </label>
-    {% if zgloszenia_zus.spolka %}
-      <label>Data wpisu do KRS (tylko ZPA) <input type="date" name="data_wpisu"></label>
-      <label>Organ rejestrowy (tylko ZPA) <input type="text" name="organ" maxlength="200"></label>
-      <label>Data powstania obowiązku składek (tylko ZPA) <input type="date" name="data_skladek"></label>
-    {% endif %}
     <button type="submit">Zapisz plik zgłoszenia</button>
   </form>
   <p class="przytlumiony">Program zapisuje plik KEDU 5.7 z danymi z kartoteki i pokazuje wydruk kontrolny. Wysyłkę i wpis w rejestrze robi człowiek.</p>

@@ -916,8 +916,8 @@ ZWROT_NADPLATY_MIESIECY_ZLOZENIA = "zwrot_nadplaty_miesiecy_zlozenia"
 #: znaczy, że wniosek za rok dochodu składa się według TERMINU wniosku, który wypada przed 17.09.2027; wartość 0
 #: znaczy, że od tej daty zwrot idzie z urzędu i wniosku nie ma.
 ZWROT_NADPLATY_SKLADKI_WNIOSEK_RZS_R = "zwrot_nadplaty_skladki_wniosek_rzs_r"
-#: Termin zapłaty po doręczeniu decyzji, do którego wraca termin raty po jej niezapłaceniu
-#: (art. 47 § 1 OP, art. 49 § 2 OP).
+#: Termin zapłaty po doręczeniu decyzji (art. 47 § 1 OP). Termin raty po jej niezapłaceniu nie wraca
+#: do niego dla podatków samoobliczanych: tam obowiązuje art. 47 § 3 OP (art. 49 § 2 OP).
 ZAPLATA_DNI_OD_DORECZENIA = "zaplata_dni_od_doreczenia"
 #: Limity prezentów o małej wartości, art. 7 ust. 4 ustawy o VAT (dokument wewnętrzny w `rejestr_vat`).
 VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA = "vat_prezent_limit_roczny_ewidencja"

@@ -1111,8 +1111,9 @@ def test_napis_pola_uzasadnienia_niesie_prog_z_uslugi(qtbot, watek_gotowy, monke
 def test_zamkniecie_probe_po_nierozstrzygnietej_wysylce_wola_adapter_po_potwierdzeniu(
     qtbot, watek_gotowy, monkeypatch
 ):
-    """Przycisk „Zamknij próbę jako odrzuconą” pojawia się przy nierozstrzygniętej wysyłce. Adapter
-    `zamknij_probe_jpk_odrzucona` wołany jest dopiero po „Tak” w dialogu, z okresem ostatniej wysyłki."""
+    """Przycisk „Zamknij próbę wysyłki” pojawia się przy nierozstrzygniętej wysyłce. Adapter
+    `zamknij_probe_jpk` wołany jest dopiero po „Tak” w dialogu, z okresem ostatniej wysyłki i pustym
+    numerem referencyjnym (pusty numer znaczy deklarację odrzuconą)."""
     from types import SimpleNamespace
 
     from eliczydlo.gui.screens import vat_jpk as vat_modul
@@ -1128,15 +1129,16 @@ def test_zamkniecie_probe_po_nierozstrzygnietej_wysylce_wola_adapter_po_potwierd
 
     wolania: list[dict] = []
 
-    def _spy_adapter(cfg_, conn, *, kontekst, okres, srodowisko):
-        wolania.append({"okres": okres, "srodowisko": srodowisko})
+    def _spy_adapter(cfg_, conn, *, kontekst, okres, srodowisko, numer_referencyjny):
+        wolania.append({"okres": okres, "srodowisko": srodowisko, "numer_referencyjny": numer_referencyjny})
         return 5
 
-    monkeypatch.setattr(polecenia, "zamknij_probe_jpk_odrzucona", _spy_adapter)
+    monkeypatch.setattr(polecenia, "zamknij_probe_jpk", _spy_adapter)
+    monkeypatch.setattr(vat_modul.QInputDialog, "getText", staticmethod(lambda *_a, **_k: ("", True)))
     monkeypatch.setattr(vat_modul.QMessageBox, "question", staticmethod(lambda *_a, **_k: QMessageBox.StandardButton.Yes))
     monkeypatch.setattr(vat_modul.QMessageBox, "information", staticmethod(lambda *_a, **_k: None))
 
     ekran._przycisk_zamknij_probe.click()
     qtbot.waitUntil(lambda: ekran._przycisk_zamknij_probe.isEnabled() and bool(wolania), timeout=10000)
 
-    assert wolania == [{"okres": "2026-08", "srodowisko": srodowisko_wysylki_jpk(cfg)}]
+    assert wolania == [{"okres": "2026-08", "srodowisko": srodowisko_wysylki_jpk(cfg), "numer_referencyjny": ""}]
