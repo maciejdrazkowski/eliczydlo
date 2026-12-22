@@ -1416,6 +1416,53 @@ def test_storno_faktury_zdejmuje_naleznosc_i_pozwala_zadekretowac_od_nowa(
 # ---------------------------------------------------------------------
 
 
+def test_zaplata_rozdzielona_na_dwie_faktury_zakupu_zamyka_oba_rozrachunki(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Wydatek 1 460,00 zł rozdzielony na FZ 7/2027 (1 230,00 zł) i FZ 8/2027 (230,00 zł). Domknięcie z wyciągu
+    zdejmuje oba rozrachunki po kwocie przydziału i nie zgaduje jednej faktury z całej kwoty pozycji. Przed poprawką
+    pozycja bez FK na fakturę była pomijana, więc `domkniete` było puste."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    cfg, conn = spolka
+    faktura_1 = _wstaw_fakture_zakupu(conn)
+    faktura_2 = _wstaw_fakture_zakupu(
+        conn, nr_ksef="KSEF-2", numer="FZ 8/2027", netto="190.24", vat="39.76", brutto="230.00"
+    )
+    _dekret_zakupu(cfg, conn, faktura_1, odliczenie="pelne", proporcja=None)
+    _dekret_zakupu(cfg, conn, faktura_2, odliczenie="pelne", proporcja=None)
+    iban = "PL61109010140000071219812874"
+    if conn.execute("SELECT 1 FROM rachunek_bankowy WHERE iban = ?", (iban,)).fetchone() is None:
+        conn.execute(
+            "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "
+            "waluta, zrodlo, aktywny, domyslny) VALUES ('wlasny', NULL, 'Testowa spółka', ?, NULL, 'PLN', 'recznie', 1, 0)",
+            (iban,),
+        )
+    kursor = conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+        "hash_pozycji) VALUES (?, ?, '-1460.00', 'Przelew za FZ 7/2027 i FZ 8/2027', 'wyciag.mt940', 'mt940', "
+        "'hash-rozdzial-1460')",
+        (iban, _ZAPLATA.isoformat()),
+    )
+    conn.commit()
+    pozycja_id = int(kursor.lastrowid or 0)
+    bank_dopasowanie.rozdziel_zaplate_zakupu(
+        conn, pozycja_id, przydzialy=[(faktura_1, Decimal("1230.00")), (faktura_2, Decimal("230.00"))]
+    )
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("domknięcie z wyciągu")
+    )
+
+    assert wynik.pominiete == ()
+    assert sorted((d.faktura_id, d.kwota) for d in wynik.domkniete) == [
+        (faktura_1, Decimal("1230.00")),
+        (faktura_2, Decimal("230.00")),
+    ]
+    assert {d.pozycja_id for d in wynik.domkniete} == {pozycja_id}
+    assert all(ksiegi_rozrachunki.rozrachunek(conn, d.rozrachunek_id).rozliczony for d in wynik.domkniete)
+
+
 def test_dopasowanie_bankowe_domyka_rozrachunek_bez_udzialu_czlowieka(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

@@ -2412,6 +2412,71 @@ def _roznica_kursowa_zaplaty(
     return roznica
 
 
+def _zamknij_rozdzielona_zaplate(
+    conn: sqlite3.Connection,
+    pozycja: ksiegi_rozrachunki.PozycjaWyciaguDoRozliczenia,
+    *,
+    konta: Mapping[str, str] | None,
+) -> list[DomkniecieRozrachunku]:
+    """Zdejmuje z ksiąg zapłatę wydatku rozdzieloną na kilka faktur zakupu (C001#9). Każdy przydział to osobny
+    dekret zapłaty i osobne rozliczenie rozrachunku tej faktury, z kwotą przydziału. Odmowa jednego przydziału odmawia
+    całą pozycję: rozdział to jedna zapłata z wyciągu, więc nic nie zapisuje się w połowie."""
+    wzor = ksiegi_dekretacja.schemat("zaplata_dostawcy")
+    domkniete: list[DomkniecieRozrachunku] = []
+    with transakcja(conn):
+        for faktura_id, kwota in pozycja.przydzialy_zakupu:
+            znaleziony = _rozrachunek_faktury(conn, encja_typ="faktura_zakupu", faktura_id=faktura_id)
+            if znaleziony is None:
+                raise KsiegiError(
+                    f"Faktura zakupu #{faktura_id} nie ma zatwierdzonego dekretu z rozrachunkiem — zadekretuj ją, "
+                    "zanim zapłata zdejmie dług, którego księgi jeszcze nie widzą.",
+                    kod="ksiegi.rozdzial_bez_rozrachunku",
+                )
+            rozrachunek_id, _konto = znaleziony
+            rozrachunek = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id)
+            if rozrachunek.pozostalo < kwota:
+                raise KsiegiError(
+                    f"Faktura zakupu #{faktura_id}: w księgach zostało {rozrachunek.pozostalo} zł, a przydział to {kwota} zł. "
+                    "Zapłata nie zdejmie więcej, niż jest do zapłaty.",
+                    kod="ksiegi.rozdzial_nadmiarowy",
+                )
+            nip = _nip_faktury(conn, tabela="faktura_zakupu", kolumna="sprzedawca_nip", faktura_id=faktura_id)
+            wplata = ksiegi_dekretacja.zadekretuj(
+                conn,
+                wzor=wzor,
+                kwoty=KwotyDokumentu(netto=Decimal("0"), vat=Decimal("0"), brutto=kwota),
+                data_operacji=pozycja.data_waluty,
+                data_zaksiegowania=pozycja.data_waluty,
+                opis=f"Wyciąg: {pozycja.opis}".strip(),
+                nip=nip,
+                dokument_id=None,
+                konta=konta,
+            )
+            if wplata.zapis_rozrachunkowy_id is None:  # pragma: no cover
+                raise RuntimeError(
+                    f"Schemat {wzor.nazwa!r} nie dał zapisu rozrachunkowego, więc nie ma czym rozliczyć "
+                    f"rozrachunku {rozrachunek_id}. Rozdział pozycji wyciągu {pozycja.pozycja_id} został wycofany."
+                )
+            rozliczenie_id = ksiegi_rozrachunki.rozlicz(
+                conn,
+                rozrachunek_id=rozrachunek_id,
+                zapis_id=wplata.zapis_rozrachunkowy_id,
+                kwota=kwota,
+                wyciag_pozycja_id=pozycja.pozycja_id,
+            )
+            domkniete.append(
+                DomkniecieRozrachunku(
+                    pozycja_id=pozycja.pozycja_id,
+                    faktura_id=faktura_id,
+                    rozrachunek_id=rozrachunek_id,
+                    dekret_id=wplata.dekret_id,
+                    rozliczenie_id=rozliczenie_id,
+                    kwota=kwota,
+                )
+            )
+    return domkniete
+
+
 def domknij_rozrachunki_z_wyciagu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2453,6 +2518,12 @@ def domknij_rozrachunki_z_wyciagu(
         for pozycja in ksiegi_rozrachunki.pozycje_wyciagu_bez_rozliczenia(
             conn, od=od, do=do
         ):
+            if pozycja.przydzialy_zakupu:
+                try:
+                    domkniete.extend(_zamknij_rozdzielona_zaplate(conn, pozycja, konta=konta))
+                except KsiegiError as odmowa:
+                    pominiete.append(PominietaPozycja(pozycja_id=pozycja.pozycja_id, powod=str(odmowa)))
+                continue
             if pozycja.faktura_sprzedazy_id is not None:
                 encja_typ = "faktura_sprzedazy"
                 faktura_id = pozycja.faktura_sprzedazy_id
