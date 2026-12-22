@@ -270,6 +270,9 @@ def test_konto_spoza_mapowania_jest_odmowa_a_nie_zerem(spolka, tmp_path: Path) -
     "numer, rodzaj, jak, fragment",
     [
         ("410", "wynikowe", "020", "tego samego rodzaju"),
+        # 200 i 010 mają wiersz „w tym” liczony z analityki: przypisanie odmawia, zanim sprawdzi rodzaj.
+        ("410", "wynikowe", "200", "osobny wiersz"),
+        ("410", "wynikowe", "010", "osobny wiersz"),
         ("410", "wynikowe", "999", "nie ma pozycji"),
         ("410", "wynikowe", "405", "analitykę"),
         ("092", "pozabilansowe", "010", "pozabilansowe"),
