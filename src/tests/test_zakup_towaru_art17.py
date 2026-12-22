@@ -478,7 +478,10 @@ def test_wycofanie_dostawy_z_zaplata_rozpina_pozycje_wyciagu(cfg, conn):
     komunikat = _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
 
     assert _rzad(conn, "SELECT id, faktura_zakupu_id, pewnosc_dopasowania FROM wyciag_pozycja") == [(pozycja, None, None)]
-    assert f"pozycje id {pozycja}) wraca do nierozliczonych" in komunikat
+    assert (
+        f"Zapłata bez rachunku wraca do nierozliczonych: 2026-10-20, 12300,00 zł (pozycja wyciągu id {pozycja})"
+        in komunikat
+    )
 
 
 def test_wycofanie_stornuje_roznice_kursowa_zaplaty_w_kpir(cfg, conn):

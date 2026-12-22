@@ -751,11 +751,12 @@ def _rozepnij_zaplaty(
     wycofania albo zapłaty, bo różnica powstaje przy zapłacie (art. 24c). Gdy ten miesiąc jest zamknięty, odmawia cała
     operacja, zanim cokolwiek zapisze. Wołający ma otwartą transakcję, więc wszystko cofa się razem.
 
-    Zwraca (id pozycji wyciągu, daty stornowanych różnic kursowych)."""
+    Zwraca (pozycje wyciągu jako (id, data waluty, kwota), daty stornowanych różnic kursowych)."""
     pozycje = tuple(
-        r[0]
+        (r[0], r[1], r[2])
         for r in conn.execute(
-            "SELECT id FROM wyciag_pozycja WHERE faktura_zakupu_id = ? ORDER BY id", (faktura_zakupu_id,)
+            "SELECT id, data_waluty, kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ? ORDER BY id",
+            (faktura_zakupu_id,),
         ).fetchall()
     )
     roznice = conn.execute(
@@ -821,6 +822,25 @@ def _rozepnij_zaplaty(
             dane_po={"faktura_zakupu_id": None},
         )
     return pozycje, tuple(daty_storn)
+
+
+def _opis_zaplat_bez_rachunku(pozycje: tuple[tuple[int, str, str], ...]) -> str:
+    """Zapłaty, które po rozpięciu wracają do nierozliczonych, z datą i kwotą. Przy ponownym wpisie dostawy
+    użytkownik przypisuje je do nowej faktury, więc komunikat musi podać, które to są. Kwota z wyciągu
+    jest ujemna dla wydatku, stąd `abs`."""
+    wpisy = "; ".join(
+        f"{data}, {formatuj_kwote(abs(Decimal(kwota)))} zł (pozycja wyciągu id {pozycja_id})"
+        for pozycja_id, data, kwota in pozycje
+    )
+    if len(pozycje) == 1:
+        return (
+            f" Zapłata bez rachunku wraca do nierozliczonych: {wpisy}. Zapisz ją przy nowej fakturze: "
+            "`bank rozstrzygnij --pozycja ID --faktura-zakup ID`."
+        )
+    return (
+        f" Zapłaty bez rachunku wracają do nierozliczonych: {wpisy}. Zapisz je przy nowej fakturze: "
+        "`bank rozstrzygnij --pozycja ID --faktura-zakup ID`."
+    )
 
 
 def wycofaj_dostawe_art17(
@@ -912,9 +932,7 @@ def wycofaj_dostawe_art17(
         # `wyciagi-{rok}.csv`. Każda mutacja `wyciag_pozycja` kończy się regeneracją tego pliku.
         if pozycje:
             uslugi_bank.eksportuj_wyciagi(cfg, conn)
-    zaplaty = ""
-    if pozycje:
-        zaplaty = " Zapłata z wyciągu (pozycje id " + ", ".join(str(p) for p in pozycje) + ") wraca do nierozliczonych."
+    zaplaty = _opis_zaplat_bez_rachunku(pozycje) if pozycje else ""
     if daty_storn:
         zaplaty += f" Różnica kursowa z zapłaty stornowana w KPiR: {len(daty_storn)} wpis(y)."
     return _komunikat_anulowania(
