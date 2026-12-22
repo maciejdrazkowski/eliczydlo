@@ -25,6 +25,7 @@ from eliczydlo.faktury import fa3 as faktury_fa3
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.kontrahenci import bialalista
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
@@ -82,9 +83,9 @@ def cfg(tmp_path: Path) -> Konfiguracja:
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
             "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
-            "sciezki": {"biezace": "biezace"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
             "ksef": {
                 "srodowisko_domyslne": "test",
@@ -102,6 +103,8 @@ def conn(tmp_path: Path):
     wstaw_rachunek_wlasny_domyslny(polaczenie)
     # Ścieżka `uslugi` (ponowienie) odmawia bazy bez zapisanego właściciela, tak jak program po pierwszym otwarciu.
     oznacz_podmiot(polaczenie)
+    # JDG prowadzi KPiR: przychód faktury z 2026 roku wymaga remanentu początkowego tego roku przed numerem.
+    kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
     yield polaczenie
     polaczenie.close()
 

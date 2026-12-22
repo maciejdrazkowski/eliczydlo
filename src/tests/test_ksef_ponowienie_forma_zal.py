@@ -27,7 +27,7 @@ from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny, zegar_fa3
 from tests.test_uslugi_ksiegi_dokumenty import _TERMIN, spolka
 
 _NR_KSEF = "1122003017-270320-ABCDEF123456-01"
@@ -59,14 +59,7 @@ def _biala_lista_bez_sieci(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _zegar(monkeypatch: pytest.MonkeyPatch) -> None:
     """Zegar stoi w dniu zaplaty zaliczki, żeby wystawienie i dekret nie zależały od dnia uruchomienia."""
-    rzeczywisty = datetime
-
-    class _Zegar(type):
-        @classmethod
-        def now(cls, tz=None):
-            return rzeczywisty(2027, 3, 20, 10, 0, 0, tzinfo=timezone.utc)
-
-    monkeypatch.setattr(faktury_fa3, "datetime", _Zegar)
+    monkeypatch.setattr(faktury_fa3, "datetime", zegar_fa3(datetime(2027, 3, 20, 10, 0, 0, tzinfo=timezone.utc)))
 
 
 @pytest.fixture
@@ -87,6 +80,14 @@ def wysylki(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
 
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", _wyslij)
     return zapisane
+
+
+@pytest.fixture
+def spolka_z_rachunkiem(spolka):
+    """Spółka z domyślnym rachunkiem firmy: bez niego wystawienie odmawia przed numerem (`faktury.brak_domyslnego_rachunku`)."""
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(conn)
+    return cfg, conn
 
 
 def _zal(numer: str) -> DaneFaktury:
@@ -183,7 +184,7 @@ def _obroty(conn: sqlite3.Connection, konto: str) -> tuple[Decimal, Decimal]:
     return Decimal(wn) / 100, Decimal(ma) / 100
 
 
-def test_zal_spolki_bez_formy_odmawia_przed_wysylka(spolka, wysylki):
+def test_zal_spolki_bez_formy_odmawia_przed_wysylka(spolka_z_rachunkiem, wysylki):
     cfg, conn = spolka
     faktura_id = _zal_z_zamknieta_proba(cfg, conn)
     stan_przed = _stan_szkicu(conn, faktura_id)
@@ -197,7 +198,7 @@ def test_zal_spolki_bez_formy_odmawia_przed_wysylka(spolka, wysylki):
     assert _stan_szkicu(conn, faktura_id) == stan_przed, "szkic i dziennik prób zostają bez zmian"
 
 
-def test_zal_spolki_z_formą_spoza_listy_odmawia_przed_wysylka(spolka, wysylki):
+def test_zal_spolki_z_formą_spoza_listy_odmawia_przed_wysylka(spolka_z_rachunkiem, wysylki):
     cfg, conn = spolka
     faktura_id = _zal_z_zamknieta_proba(cfg, conn)
 
@@ -210,7 +211,7 @@ def test_zal_spolki_z_formą_spoza_listy_odmawia_przed_wysylka(spolka, wysylki):
     assert len(wysylki) == 1
 
 
-def test_zal_z_przelewem_po_ponowieniu_ma_wplate_na_koncie_130(spolka, wysylki):
+def test_zal_z_przelewem_po_ponowieniu_ma_wplate_na_koncie_130(spolka_z_rachunkiem, wysylki):
     """Ręcznie: wpłata 1230,00 zł Wn 130 / Ma 201. Zaliczka ZAL: Wn 201 230,00 / Ma 221 230,00."""
     cfg, conn = spolka
     faktura_id = _zal_z_zamknieta_proba(cfg, conn)
@@ -233,7 +234,7 @@ def test_zal_z_przelewem_po_ponowieniu_ma_wplate_na_koncie_130(spolka, wysylki):
     assert len(wysylki) == 2, "dokończenie nie wysyła faktury ponownie"
 
 
-def test_zal_z_gotowka_po_ponowieniu_ma_wplate_na_kasie_100(spolka, wysylki):
+def test_zal_z_gotowka_po_ponowieniu_ma_wplate_na_kasie_100(spolka_z_rachunkiem, wysylki):
     cfg, conn = spolka
     faktura_id = _zal_z_zamknieta_proba(cfg, conn)
 
@@ -250,7 +251,7 @@ def test_zal_z_gotowka_po_ponowieniu_ma_wplate_na_kasie_100(spolka, wysylki):
     assert len(wysylki) == 2
 
 
-def test_dokonczenie_zal_bez_formy_odmawia_bez_dekretu(spolka, wysylki):
+def test_dokonczenie_zal_bez_formy_odmawia_bez_dekretu(spolka_z_rachunkiem, wysylki):
     """Po przyjęciu bez formy dokończenie nie zapisuje ani dekretu, ani wiersza rejestru VAT."""
     cfg, conn = spolka
     faktura_id = _zal_z_zamknieta_proba(cfg, conn)
@@ -315,7 +316,7 @@ def test_cli_ponowienia_przekazuje_forme_i_podaje_dokonczenie_z_forma(monkeypatc
     assert "--forma-zaplaty kasa" in capsys.readouterr().out
 
 
-def test_adapter_dokonczenia_zal_z_forma_ksieguje_konto_wybranej_formy(spolka, wysylki):
+def test_adapter_dokonczenia_zal_z_forma_ksieguje_konto_wybranej_formy(spolka_z_rachunkiem, wysylki):
     """Okno i strona wołają adapter z formą. Dekret ZAL idzie na konto wybranej formy, a nie na inne."""
     cfg, conn = spolka
     faktura_id = _zal_z_zamknieta_proba(cfg, conn)
@@ -332,7 +333,7 @@ def test_adapter_dokonczenia_zal_z_forma_ksieguje_konto_wybranej_formy(spolka, w
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", faktura_id) == 1
 
 
-def test_adapter_dokonczenia_zal_bez_formy_odmawia_przed_zapisem(spolka, wysylki):
+def test_adapter_dokonczenia_zal_bez_formy_odmawia_przed_zapisem(spolka_z_rachunkiem, wysylki):
     """Odmowa przed zapisem: dekret i wiersz rejestru VAT nie powstają, a szkic zostaje bez zmian."""
     cfg, conn = spolka
     faktura_id = _zal_z_zamknieta_proba(cfg, conn)
@@ -353,7 +354,7 @@ def test_adapter_dokonczenia_zal_bez_formy_odmawia_przed_zapisem(spolka, wysylki
     assert _stan_szkicu(conn, faktura_id) == stan_przed
 
 
-def test_lista_spolki_oznacza_zal_wymagajacy_formy_a_fv_nie(spolka, wysylki):
+def test_lista_spolki_oznacza_zal_wymagajacy_formy_a_fv_nie(spolka_z_rachunkiem, wysylki):
     """Wiersz listy niesie flagę formy z usługi: ZAL w spółce tak, fakturę FV nie."""
     cfg, conn = spolka
     zal_id = _zal_z_zamknieta_proba(cfg, conn)
