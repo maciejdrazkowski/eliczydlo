@@ -438,7 +438,8 @@ def przygotuj_dane_faktury(
         # Odmowa przed rezerwacją numeru, ta sama reguła co w `DaneFaktury` (art. 106b ust. 5 ustawy o VAT).
         raise BladFormularzaFakturyError(
             "faktura do paragonu",
-            "wymaga NIP nabywcy, bo paragon z kasy go niesie (art. 106b ust. 5 ustawy o VAT). "
+            "wystawia się nabywcy z polskim NIP-em na paragonie albo konsumentowi bez identyfikatora "
+            "(art. 106b ust. 5 ustawy o VAT). "
             "Wystaw zwykłą fakturę bez oznaczenia FP.")
     tryb: TrybVAT
     if pola.tryb_vat == "vat":

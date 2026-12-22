@@ -458,6 +458,24 @@ def test_wyposazenie_zapisuje_pozycje_ewidencji(klient, konto, csrf_sesji, ustaw
     `wyposazenie dodaj`; odmowa bez daty przyjęcia nie zostawia pozycji."""
     dane = {
         "csrf": csrf_sesji,
+def _znacznik_przed(strona: str, znacznik: str) -> str:
+    """Znacznik HTML, w którym stoi `znacznik`: od `<` przed nim do najbliższego `>`."""
+    poczatek = strona.index(znacznik)
+    return strona[strona.rindex("<", 0, poczatek): strona.index(">", poczatek) + 1]
+
+
+def test_formularze_samochodu_i_wyposazenia_nie_sa_htmx(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Te formularze idą pełnym POST-em jak reszta ekranu: odmowa (400, 409) i sukces dają nową stronę
+    # z nowymi tokenami. Z hx-post odmowa nie była widoczna, a sukces wklejał całą stronę do małego diva.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    zaloguj(klient, zegar)
+    strona = klient.get(f"/srodki-trwale?id={srodek}").text
+    for akcja in ("/srodki-trwale/samochod", "/srodki-trwale/wyposazenie"):
+        formularz = _znacznik_przed(strona, f'action="{akcja}"')
+        assert formularz.startswith("<form"), formularz
+        assert "hx-" not in formularz, formularz
+
+
         "token_operacji": TOKEN + "w",
         "nazwa": "Monitor 27 cali",
         "data_nabycia": "2027-03-02",

@@ -83,10 +83,14 @@ def test_kartoteka_historia_i_roznice_to_wynik_adaptera(klient, konto, zegar, us
     kontekst = _kontekst(ustawienia)
     profil = polecenia.pobierz_profil_cit(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
     assert profil is not None
-    odp = klient.get(f"/cit?okres_id={okres_id}")
+    odp = klient.get("/cit")
     assert odp.status_code == 200
     for napis in (profil.status_podatnika, profil.czestotliwosc_zaliczek, profil.podstawa, profil.obowiazuje_od):
         assert html.escape(napis) in odp.text
+    # Bez wybranego okresu strona nie czyta ewidencji sama: prosi o wybór, a nie pokazuje okresu ostatniego.
+    assert "Wybierz okres obrotowy, żeby zobaczyć jego ewidencję różnic" in odp.text
+    odp = klient.get(f"/cit?okres_id={okres_id}")
+    assert odp.status_code == 200
     historia = polecenia.pobierz_historie_cit(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
     assert len(historia) == 1
     assert "Ewidencja różnic tego okresu jest pusta" in odp.text
@@ -276,7 +280,7 @@ def test_ewidencja_roznic_idzie_za_wybranym_okresem_a_nie_ostatnim(
     assert "Dywidenda" in html.unescape(odp_2026.text)
     kontekst = _kontekst(ustawienia)
     wiersze_2027 = polecenia.pobierz_roznice_cit(
-        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, okres_id=okres_2027
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, okres_obrotowy_id=okres_2027
     ).wiersze
     assert wiersze_2027 == ()
 

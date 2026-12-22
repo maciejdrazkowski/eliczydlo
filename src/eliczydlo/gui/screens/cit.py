@@ -4,7 +4,7 @@ podmiotu prowadzącego księgi handlowe (tor księgowy).
 Trzy zakładki nad `uslugi.cit` (warstwa usług miała komplet 14 funkcji
 domenowych od dawna — CLI korzystało z nich w całości, okno nie miało
 żadnego ekranu): **Profil** (kartoteka podatkowa spółki i jej historia),
-**Różnice** (ewidencja różnic ostatniego okresu obrotowego, dodawanie i usuwanie korekt) i
+**Różnice** (ewidencja różnic okresu obrotowego wybranego z listy, dodawanie i usuwanie korekt) i
 **Zaliczka** (zaliczka CIT narastająco do wskazanego miesiąca oraz
 zestawienie roczne — dane do CIT-8).
 
@@ -191,6 +191,11 @@ _BRAK_OKRESU_ROZNICE = (
     "Nie ma żadnego okresu obrotowego, więc nie ma ewidencji różnic do "
     "pokazania. Okres zakłada polecenie `ksiegi okres otworz`."
 )
+#: Gdy okresy są, ale żaden nie jest wybrany na liście: program nie wybiera go sam.
+_WYBIERZ_OKRES_ROZNICE = (
+    "Wybierz okres obrotowy z listy, żeby zobaczyć jego ewidencję różnic. "
+    "Korekta zapisze się w wybranym okresie."
+)
 
 _ROZNICE_PUSTE = (
     "Ewidencja różnic tego okresu jest pusta — dochód podatkowy równa "
@@ -254,9 +259,6 @@ class EkranCit(QWidget):
         #: ma") — przycisk wyszarzany na `None` mówiłby o braku, którego
         #: program nie sprawdził (reguła 3).
         self._profil_obecny: bool | None = None
-        #: Okres obrotowy ewidencji różnic na ekranie. Formularz korekty wiąże się z nim.
-        #: `None` znaczy brak okresu, więc formularz jest wyłączony.
-        self._okres_roznice_id: int | None = None
         #: Wiersze ewidencji w kolejności tabeli; usunięcie bierze id z zaznaczonego wiersza.
         self._wiersze_roznic: tuple[WierszRoznicyCit, ...] = ()
 
@@ -309,11 +311,15 @@ class EkranCit(QWidget):
             _POL_NKUP_SAMOCHODU,
             _POL_ZLE_DLUGI_LISTA,
             _POL_ZLE_DLUGI,
+            _POL_STAWKA,
         ):
             self._watek.router_bledow.zarejestruj(polecenie, self._blad)
 
     def _zakladka_zmieniona(self, numer: int) -> None:
-        if self._zakladki.widget(numer) is not self._widok_zaliczka:
+        widok = self._zakladki.widget(numer)
+        if widok is self._widok_roznice and self._lista_okresow_roznice.count() <= 1:
+            self.odswiez_okresy()
+        if widok is not self._widok_zaliczka:
             return
         if self._lista_okresow.count() <= 1:
             self.odswiez_okresy()
@@ -468,6 +474,11 @@ class EkranCit(QWidget):
 
     def _zbuduj_roznice(self) -> QWidget:
         self._etykieta_okres_roznice = QLabel("Okres obrotowy: —")
+        # Okres wybiera właściciel z listy: program nie zgaduje okresu, więc pozycja „nie wybrano”
+        # jest pierwsza i bez niej nie ma odczytu ani korekty.
+        self._lista_okresow_roznice = QComboBox()
+        self._lista_okresow_roznice.addItem(_NAPIS_OKRES_PUSTY, None)
+        self._lista_okresow_roznice.currentIndexChanged.connect(self._okres_roznice_zmieniony)
         self._tabela_roznice = _nowa_tabela(_NAGLOWKI_ROZNICE, kolumna_rozciagliwa=4)
         self._pusty_roznice = PustyStan(
             stan=STAN_INFORMACJA,
@@ -500,12 +511,18 @@ class EkranCit(QWidget):
         naglowek_karty.addWidget(self._przycisk_odswiez_roznice)
 
         karta = Karta()
+        wiersz_okresu = QHBoxLayout()
+        wiersz_okresu.addWidget(QLabel("Okres obrotowy:"))
+        wiersz_okresu.addWidget(self._lista_okresow_roznice, 1)
+
         karta.uklad.addLayout(naglowek_karty)
+        karta.uklad.addLayout(wiersz_okresu)
         karta.dodaj(self._etykieta_okres_roznice)
         karta.dodaj(self._stos_roznice, 1)
         karta.dodaj(self._etykieta_roznice_puste)
 
         widok = QWidget()
+        self._widok_roznice = widok
         uklad = QVBoxLayout(widok)
         uklad.setContentsMargins(0, 0, 0, 0)
         uklad.setSpacing(styl.ODSTEP_L)
@@ -710,7 +727,7 @@ class EkranCit(QWidget):
         pytania = [("data_tekst", "Data ujęcia (RRRR-MM-DD)"), ("kwota_tekst", "Koszt: netto z VAT nieodliczonym (zł)"),
                    ("opis", "Opis")]
         if rodzaj == "leasing":
-            pytania += [("wartosc_tekst", "Wartość samochodu (zł)"),
+            pytania += [("wartosc_tekst", "Wartość samochodu z VAT nieodliczonym (zł)"),
                         ("czesc_tekst", "Część opłaty objęta limitem (zł)")]
         for klucz, pytanie in pytania:
             tekst, ok = QInputDialog.getText(self, "Nkup z limitu samochodu", pytanie)
@@ -815,19 +832,19 @@ class EkranCit(QWidget):
     def odswiez_roznice(self) -> None:
         self._przycisk_odswiez_roznice.setEnabled(False)
         self._zaslona.pokaz("Wczytywanie ewidencji różnic…")
-        # Ewidencja idzie za okresem wybranym na liście (bez wyboru nie ma ewidencji), nie za ostatnim.
-        polecenie = functools.partial(polecenia.pobierz_roznice_cit, okres_id=self._wybrany_okres_id())
+        polecenie = functools.partial(
+            polecenia.pobierz_roznice_cit, okres_obrotowy_id=self._okres_roznice_id
+        )
         self._kontekst.wyslij(self._watek, _POL_ROZNICE, polecenie)
         self.odswiez_zle_dlugi()
 
     def _pokaz_roznice(self, dane: DaneRoznicCit) -> None:
-        self._okres_roznice_id = dane.okres_id
         self._wiersze_roznic = dane.wiersze
         self._ustaw_stan_korekty()
         if not dane.okres_nazwa:
             self._etykieta_okres_korekty.setText(
-                "Wybierz okres obrotowy w zestawieniu rocznym, żeby zobaczyć jego ewidencję różnic."
-                if self._lista_okresow.count() > 1
+                _WYBIERZ_OKRES_ROZNICE
+                if self._lista_okresow_roznice.count() > 1
                 else "Korekta wymaga okresu obrotowego: zakłada go polecenie `ksiegi okres otworz`."
             )
             self._etykieta_okres_roznice.setText("Okres obrotowy: —")
@@ -1054,6 +1071,16 @@ class EkranCit(QWidget):
         self._ustaw_stan_stawki()
         self._przycisk_kurs_38ae.setEnabled(self._wybrany_okres_id() is not None)
         self._odczytaj_stawke()
+
+    @property
+    def _okres_roznice_id(self) -> int | None:
+        """Okres wybrany na liście Różnic. Formularz korekty i odczyt wiążą się z nim; `None`, dopóki
+        właściciel nie wybierze okresu, więc formularz jest wyłączony."""
+        dane = self._lista_okresow_roznice.currentData()
+        return dane if isinstance(dane, int) else None
+
+    def _okres_roznice_zmieniony(self, _numer: int) -> None:
+        self._ustaw_stan_korekty()
         self.odswiez_roznice()
 
     def _wybrany_okres_id(self) -> int | None:
@@ -1092,16 +1119,21 @@ class EkranCit(QWidget):
 
     def _pokaz_okresy(self, wiersze: tuple[WierszOkresuObrotowego, ...]) -> None:
         wybrany = self._wybrany_okres_id()
-        self._lista_okresow.blockSignals(True)
-        self._lista_okresow.clear()
-        self._lista_okresow.addItem(_NAPIS_OKRES_PUSTY, None)
-        for w in wiersze:
-            self._lista_okresow.addItem(w.etykieta, w.okres_id)
-        if wybrany is not None:
-            numer = self._lista_okresow.findData(wybrany)
-            if numer >= 0:
-                self._lista_okresow.setCurrentIndex(numer)
-        self._lista_okresow.blockSignals(False)
+        wybrany_roznice = self._okres_roznice_id
+        for lista, okres_id in (
+            (self._lista_okresow, wybrany),
+            (self._lista_okresow_roznice, wybrany_roznice),
+        ):
+            lista.blockSignals(True)
+            lista.clear()
+            lista.addItem(_NAPIS_OKRES_PUSTY, None)
+            for w in wiersze:
+                lista.addItem(w.etykieta, w.okres_id)
+            if okres_id is not None:
+                numer = lista.findData(okres_id)
+                if numer >= 0:
+                    lista.setCurrentIndex(numer)
+            lista.blockSignals(False)
         self._ustaw_stan_przyciskow_zaliczki()
 
     def _policz_zaliczke(self) -> None:
@@ -1186,7 +1218,12 @@ class EkranCit(QWidget):
         self._stos_profil.setCurrentWidget(self._pusty_profil)
         self._tabela_historia.setRowCount(0)
         self._etykieta_okres_roznice.setText("Okres obrotowy: —")
-        self._okres_roznice_id = None
+        # Lista okresów należy do PODMIOTU: po przełączeniu wraca do „nie wybrano” przed
+        # przeliczeniem przycisków korekty, bo ten czyta wybrany okres z listy.
+        self._lista_okresow_roznice.blockSignals(True)
+        self._lista_okresow_roznice.clear()
+        self._lista_okresow_roznice.addItem(_NAPIS_OKRES_PUSTY, None)
+        self._lista_okresow_roznice.blockSignals(False)
         self._etykieta_roznica_stan.setText("")
         self._etykieta_okres_korekty.setText("")
         self._etykieta_profil_stan.setText("")

@@ -1054,7 +1054,7 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
 def _osoba_r8(conn: sqlite3.Connection) -> int:
     """Osoba w kartotece spółki, bo kartoteka podstaw odmawia zapisu dla nieistniejącego id."""
     return podatki_ubezpieczenie.zapisz_ubezpieczonego(
-        conn, imie="Ewa", nazwisko="Testowa", pesel="87010112345", rola="pracownik"
+        conn, imie="Ewa", nazwisko="Testowa", pesel="87010112349", rola="pracownik"
     )
 
 
@@ -1195,6 +1195,25 @@ def spolka_r8(tmp_path: Path):
     conn.close()
 
 
+@pytest.fixture
+def spolka_cywilna_r8(tmp_path: Path):
+    """Spółka cywilna założona procedurą startu. Nie płaci PIT (art. 8 ust. 1 ustawy o PIT), ale
+    prowadzi KPiR, więc przechodzi `wymagaj_ksiege_podatkowej`. Tylko ona odróżnia obie bramy:
+    spółka z o.o. dostaje odmowę od każdej z nich."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka_cywilna",
+        kontekst=kontekst_testowy("reguła 8: założenie spółki cywilnej"),
+        nip=NIP_TESTOWY,
+        nazwa="Reguła 8 sp. cywilna",
+        data_rozpoczecia=_R8_START,
+        forma_prawna="sp_cywilna",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    yield cfg, conn
+    conn.close()
+
+
 def _stan_bazy(conn: sqlite3.Connection) -> dict[str, tuple[int, str]]:
     """Liczba wierszy I SUMA KONTROLNA TREŚCI każdej tabeli użytkownika
     — dowód „brak zapisu” liczony SELECT-em, a nie zaufaniem do
@@ -1286,13 +1305,36 @@ def test_regula_8_funkcje_pod_brama_odmawiaja_spolce(nazwa, spolka_r8):
     cfg, conn = spolka_r8
     przed = _stan_bazy(conn)
 
-    with pytest.raises(KonfiguracjaError):
+    with pytest.raises(KonfiguracjaError) as blad:
         _R8_POD_BRAMA[nazwa](cfg, conn)
+
+    # Sama klasa nie dowodzi bramy: część tych funkcji rzuca KonfiguracjaError także bez bramy,
+    # gdy spółka nie ma sekcji [podatnik]. Kod odmowy `wymagaj_kpir` dla spółki z o.o. to
+    # forma_prawna_bez_kpir; spółka cywilna ma swój kod (test niżej).
+    assert blad.value.kod == "konfiguracja.forma_prawna_bez_kpir"
 
     assert _stan_bazy(conn) == przed, (
         f"`{nazwa}` odmówiła, ale ZMIENIŁA stan bazy — nowy wiersz albo "
         "zmieniona treść istniejącego. Brama musi paść PRZED jakimkolwiek "
         "zapisem, inaczej odmowa jest tylko komunikatem."
+    )
+
+
+@pytest.mark.parametrize("nazwa", sorted(_R8_POD_BRAMA))
+def test_regula_8_funkcje_pit_odmawiaja_spolce_cywilnej(nazwa, spolka_cywilna_r8):
+    """Reguła 8, lista A na spółce cywilnej. `wymagaj_kpir` odmawia jej z kodem
+    `forma_prawna_bez_pit_spolki` (art. 8 ust. 1 ustawy o PIT), a funkcja pod bramą
+    `wymagaj_ksiege_podatkowej` by ją przepuściła. Spółka z o.o. z listy wyżej nie
+    wykryje zamiany bramy, bo odmawia jej obu."""
+    cfg, conn = spolka_cywilna_r8
+    przed = _stan_bazy(conn)
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        _R8_POD_BRAMA[nazwa](cfg, conn)
+
+    assert blad.value.kod == "konfiguracja.forma_prawna_bez_pit_spolki"
+    assert _stan_bazy(conn) == przed, (
+        f"`{nazwa}` odmówiła spółce cywilnej, ale ZMIENIŁA stan bazy."
     )
 
 
@@ -3474,6 +3516,7 @@ _R8_JPK_KR_PD_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], 
     ),
     "stan_zer": lambda cfg, conn: uslugi_jpk_kr_pd.stan_zer(cfg, conn, 1),
     "podglad_zapisanego": lambda cfg, conn: uslugi_jpk_kr_pd.podglad_zapisanego(cfg, conn, 1),
+    "sciezka_zapisanego": lambda cfg, conn: uslugi_jpk_kr_pd.sciezka_zapisanego(cfg, conn, 1),
 }
 
 #: Funkcje publiczne `uslugi.jpk_kr_pd` BEZ bramy, z powodem.

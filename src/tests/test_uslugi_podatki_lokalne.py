@@ -58,9 +58,12 @@ def spolka_cywilna(tmp_path: Path):
     conn.close()
 
 
-def _zapisz(cfg, conn, raty: str, *, rok: int = 2027, podatek: str = "nieruchomosci", dokument: str = "decyzja"):
+def _zapisz(
+    cfg, conn, raty: str, *, rok: int = 2027, podatek: str = "nieruchomosci", dokument: str = "decyzja",
+    korekta: bool = False,
+):
     return uslugi_pl.zapisz_decyzje(
-        cfg, conn, rok, podatek, dokument, raty, kontekst=kontekst_testowy("podatki lokalne")
+        cfg, conn, rok, podatek, dokument, raty, kontekst=kontekst_testowy("podatki lokalne"), korekta=korekta
     )
 
 
@@ -141,11 +144,39 @@ def test_odmowa_przy_nieznanym_roku_podatku_lub_dokumencie(jdg, rok, podatek, do
     assert _liczba_decyzji(conn) == 0
 
 
+def test_drugi_wpis_za_ten_sam_podatek_bez_korekty_odmawia_i_zostawia_raty(jdg):
+    """Raty za 2027 z RATY_2027: 100,00 + 200,50 + 200,50 + 200,50 = 701,50 zł, czyli 70150 groszy
+    (liczone ręcznie). Druga decyzja za ten sam podatek i rok bez korekty ma odmawiać i zostawić
+    4 raty pierwszej, zamiast po cichu je skasować."""
+    cfg, conn = jdg
+    _zapisz(cfg, conn, RATY_2027)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, "15.06.2027;50,00", dokument="deklaracja")
+
+    assert blad.value.kod == "podatek_lokalny.decyzja_istnieje"
+    assert _liczba_decyzji(conn) == 1
+    wiersz = conn.execute("SELECT COUNT(*), SUM(kwota_grosze) FROM podatek_lokalny_rata").fetchone()
+    assert (wiersz[0], wiersz[1]) == (4, 70150)
+
+
+def test_korekta_zastepuje_wszystkie_raty_tylko_po_wskazaniu(jdg):
+    """Po RATY_2027 korekta z jedną raą 50,00 zł zostawia tylko nią: 5000 groszy (ręcznie)."""
+    cfg, conn = jdg
+    _zapisz(cfg, conn, RATY_2027)
+
+    nowa = _zapisz(cfg, conn, "15.06.2027;50,00", korekta=True)
+
+    assert [str(r.kwota) for r in nowa.raty] == ["50.00"]
+    assert _liczba_decyzji(conn) == 1
+    assert conn.execute("SELECT SUM(kwota_grosze) FROM podatek_lokalny_rata").fetchone()[0] == 5000
+
+
 def test_korekta_zastepuje_raty_a_dawny_stan_zostaje_w_dzienniku(jdg):
     cfg, conn = jdg
     _zapisz(cfg, conn, RATY_2027)
 
-    nowa = _zapisz(cfg, conn, "15.05.2027;999,99", dokument="deklaracja")
+    nowa = _zapisz(cfg, conn, "15.05.2027;999,99", dokument="deklaracja", korekta=True)
 
     assert _liczba_decyzji(conn) == 1
     assert nowa.dokument == "deklaracja"

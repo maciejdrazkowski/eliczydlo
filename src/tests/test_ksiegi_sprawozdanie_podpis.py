@@ -174,6 +174,10 @@ def test_klient_zapisuje_podpis_z_tekstu_i_pokazuje_zarzad(spolka, tmp_path: Pat
         ("Anna Nowak", "oswiadczenie"),
         ("Piotr Kowal", "odmowa"),
     ]
+    # Ponownie otwarty formularz pokazuje zapisanych członków, a nie puste pole, którego zapis by ich skasował.
+    zapisane = uslugi_ksiegi.pola_podpisu(conn, okres_id=okres_2027)
+    assert zapisane["zarzad"] == "wieloosobowy"
+    assert sorted(zapisane["czlonkowie_tekst"].splitlines()) == ["Anna Nowak: oswiadczenie", "Piotr Kowal: odmowa"]
     dane = polecenia.pobierz_progi(cfg_spolki(tmp_path), conn, kontekst=kontekst_testowy("okno"))
     assert _pozycje_zarzadu(dane.pozycje) == []
 

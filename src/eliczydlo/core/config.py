@@ -361,7 +361,17 @@ class Konfiguracja:
         data_rozpoczecia — tomllib parsuje literał TOML `YYYY-MM-DD`
         wprost do `datetime.date`. Wyznacza miesiąc startowy do liczenia
         zaliczki PIT narastająco (podatki.deklaracja)."""
-        wartosc: date = self.dane_surowe["dzialalnosc"]["data_rozpoczecia"]
+        wartosc = self.dane_surowe["dzialalnosc"]["data_rozpoczecia"]
+        # Wzór serwera zostawia datę pustą do uzupełnienia: pusta albo nie-data to odmowa, nie data domyślna.
+        if isinstance(wartosc, str):
+            try:
+                return date.fromisoformat(wartosc.strip())
+            except ValueError as exc:
+                raise KonfiguracjaError(
+                    "config.toml [dzialalnosc] data_rozpoczecia nie jest ustawiona albo nie jest datą RRRR-MM-DD. "
+                    "Wpisz datę rozpoczęcia działalności (z CEIDG albo KRS); program jej nie zgaduje.",
+                    kod="konfiguracja.data_rozpoczecia",
+                ) from exc
         return wartosc
 
     @property
@@ -573,16 +583,12 @@ class Konfiguracja:
 
     @property
     def podatnik_imie(self) -> str:
-        """Warunkiem odmowy jest BRAK KLUCZA, nie pusta wartość.
-
-        Pole obecne i puste zwraca `""` dokładnie tak, jak przed tą
-        zmianą — i to jest celowe. `jpk/v7m.py` czyta pola w ustalonej
-        kolejności i ma zapisane wprost, że przy kilku brakach naraz
-        pierwsza zgłasza się `data_urodzenia`
-        (`test_gui_vat_jpk.py`). Odmowa na pustym `imie` odwróciłaby tę
-        kolejność po cichu. Dotyczy to wyłącznie configu BEZ sekcji `[podatnik]`."""
+        """Odmowa przy braku klucza albo pustym imieniu: wzór serwera zostawia imię do
+        uzupełnienia, a JPK_V7M z pustym imieniem nie ma powstać. Imię jest czytane przed
+        datą urodzenia; kolejność zgłaszania przy kilku brakach ustala `jpk/v7m.py` (`test_gui_vat_jpk.py`).
+        Dotyczy też configu BEZ sekcji `[podatnik]` (komunikat dla spółki)."""
         sekcja = self.dane_surowe.get("podatnik")
-        if sekcja is None or "imie" not in sekcja:
+        if sekcja is None or "imie" not in sekcja or not str(sekcja["imie"]).strip():
             raise self._odmowa_podatnik("imie")
         imie: str = sekcja["imie"]
         return imie
@@ -591,7 +597,7 @@ class Konfiguracja:
     def podatnik_nazwisko(self) -> str:
         """Odmowa przy braku klucza — reszta jak w `podatnik_imie`."""
         sekcja = self.dane_surowe.get("podatnik")
-        if sekcja is None or "nazwisko" not in sekcja:
+        if sekcja is None or "nazwisko" not in sekcja or not str(sekcja["nazwisko"]).strip():
             raise self._odmowa_podatnik("nazwisko")
         nazwisko: str = sekcja["nazwisko"]
         return nazwisko
@@ -933,7 +939,16 @@ def wczytaj(
         sciezka = root / "config.toml"
 
     with sciezka.open("rb") as f:
-        dane = tomllib.load(f)
+        try:
+            dane = tomllib.load(f)
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+            # Błąd składni w pliku, który użytkownik sam edytował (cudzysłów, brakujący
+            # nawias): to odmowa z komunikatem o pliku, nie nieoczekiwany wyjątek.
+            raise KonfiguracjaError(
+                f"Nie da się odczytać {sciezka}: plik nie jest poprawnym TOML ({exc}). "
+                "Popraw go w tym miejscu i uruchom program ponownie.",
+                kod="konfiguracja.zly_toml",
+            ) from exc
     return Konfiguracja(katalog_glowny=root, dane_surowe=dane, sciezka_config=sciezka)
 
 
