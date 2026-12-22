@@ -1143,9 +1143,9 @@ def test_zaliczka_po_wyjsciu_z_ryczaltu_w_oknie_nie_pyta_o_podzial(qtbot, watek,
         conn.close()
     ekran = EkranDeklaracjePlace(cfg, kolejka)
     qtbot.addWidget(ekran)
-    ekran._pole_rok.setText("2026")
     odpowiedzi = iter(
         [
+            ("2026", True),
             ("zaliczka", True),
             ("Wspólnik Pierwszy", True),
             ("2027-06-30", True),

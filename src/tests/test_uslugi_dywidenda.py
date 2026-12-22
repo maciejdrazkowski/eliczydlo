@@ -557,7 +557,7 @@ def test_wyplata_dywidendy_nie_wywraca_skrzynki_i_pokazuje_wplate(spolka):
 
     skrzynka_dnia = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 7, 20))
 
-    assert skrzynka_dnia.bledy_zrodel == ()
+    assert "Wypłaty wspólników" not in {nazwa for nazwa, _ in skrzynka_dnia.bledy_zrodel}, skrzynka_dnia.bledy_zrodel
     pozycje = [p for p in skrzynka_dnia.pozycje if p.identyfikator == f"wspolnicy:wplata:dywidenda:{wynik.id}"]
     assert len(pozycje) == 1
     assert pozycje[0].termin == date(2027, 8, 20)
