@@ -29,7 +29,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.plik_wyniku import zalegly_zapis, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import bramka as jpk_bramka
@@ -508,6 +508,18 @@ def zwrot_zapisany_v7k(conn: sqlite3.Connection, okres: str) -> str | None:
     return zwrot
 
 
+def _wymagaj_brak_zaleglego_zapisu(conn: sqlite3.Connection, sciezka: Path, rodzaj: str, okres: str) -> None:
+    """Plik pod tą ścieżką jest starszy niż wpis dziennika, gdy jego nowa treść czeka w `plik_oczekujacy`
+    (zapis po commicie nie udał się albo proces został ubity). Wysłanie wysłałoby poprzedni XML, więc odmowa
+    stoi PRZED wierszem próby: `plik ponow` najpierw zapisuje oczekujące bajty."""
+    if zalegly_zapis(conn, sciezka):
+        raise VatJpkError(
+            f"Plik {rodzaj} za {okres} ({sciezka}) ma nowszą wersję, która nie została zapisana na dysku. "
+            "Nic nie wysłano. Uruchom `eliczydlo plik ponow`, a potem wyślij deklarację ponownie.",
+            kod="jpk.plik_zalegly_zapis",
+        )
+
+
 def _wymagaj_zgodnosci_pliku_v7m(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, xml_bytes: bytes
 ) -> None:
@@ -738,6 +750,7 @@ def wyslij_v7m_i_zapisz(
             # przechodzi schemę jeszcze raz, TU, przed wierszem próby.
             # Ten sam walidator co generator (`core.xsd`), nie druga
             # implementacja tej samej reguły.
+            _wymagaj_brak_zaleglego_zapisu(conn, sciezka_xml, "JPK_V7M", okres)
             xml_bytes = sciezka_xml.read_bytes()
             walidacja = WalidatorXSD(
                 cfg.sciezka("xsd") / "JPK_V7M(3)_schemat.xsd"
@@ -950,6 +963,7 @@ def wyslij_v7k_i_zapisz(
             # Ponowna walidacja XSD pliku z dysku, jak w V7M: od generowania do
             # wysyłki plik może się zmienić albo uszkodzić. Odmowa stoi PRZED
             # wierszem próby, bo sesja urzędu nie powstała.
+            _wymagaj_brak_zaleglego_zapisu(conn, sciezka_xml, "JPK_V7K", okres)
             xml_bytes = sciezka_xml.read_bytes()
             walidacja = WalidatorXSD(
                 cfg.sciezka("xsd") / "JPK_V7K(3)_schemat.xsd"

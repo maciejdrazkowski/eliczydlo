@@ -1041,6 +1041,17 @@ def zaksieguj_korekte_kosztu_vat(
     return WynikKorektyKosztuVat(wpis_id=wpis_id, redukcja=redukcja, przychod=przychod)
 
 
+def _nr_dowodu_sprzedazy(conn: sqlite3.Connection, zrodlo_id: int | None, nr_dowodu: str | None) -> str | None:
+    """Kol. 4 przychodu z faktury sprzedaży: podany numer, a bez niego numer tej faktury (K_3A). Numer
+    wewnętrzny KPiR dostaje tylko wpis bez dokumentu, bo faktura bez numeru KSeF nie może mieć numeru KPiR."""
+    if nr_dowodu or zrodlo_id is None:
+        return nr_dowodu
+    rekord = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zrodlo_id,)).fetchone()
+    if rekord is None:
+        raise KpirError(f"Nie ma faktury sprzedaży o id {zrodlo_id}.", kod="kpir.brak_faktury_sprzedazy")
+    return str(rekord[0])
+
+
 def _nip_kontrahenta_pl(nip: str) -> str:
     """NIP polskiego kontrahenta jako dziesięć cyfr, tak jak wymaga kol. 5 (`PL` + NIP) i klucz
     kartoteki kontrahentów w JPK_PKPiR. Spacje i myślniki się zdejmuje; inny zapis to odmowa, bo
@@ -1131,7 +1142,7 @@ def zaksieguj_przychod(
                 miesiac,
                 data_zdarzenia.isoformat(),
                 nr_ksef,
-                nr_dowodu,
+                _nr_dowodu_sprzedazy(conn, zrodlo_id, nr_dowodu),
                 kol5,
                 opis,
                 _fmt(kol9),
