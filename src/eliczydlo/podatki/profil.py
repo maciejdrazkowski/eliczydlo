@@ -845,10 +845,19 @@ def etykieta_metody_kasowej(metoda: bool | None) -> str:
     return "tak" if metoda else "nie"
 
 
-def komunikat_metody_kasowej(metoda: bool | None) -> str | None:
-    """Zdanie odmowy dla `metoda_kasowa_w_dniach`; `None`, gdy metoda nie blokuje."""
+def komunikat_metody_kasowej(conn: sqlite3.Connection, metoda: bool | None) -> str | None:
+    """Zdanie odmowy dla `metoda_kasowa_w_dniach`; `None`, gdy metoda nie blokuje. Brak odpowiedzi z kartoteki
+    spółki wskazuje wpis `vat-spolki popraw` i ekran „VAT i JPK”, bo spółka nie ma profilu podatkowego."""
     if metoda is True:
         return TEKST_METODA_KASOWA_TAK
+    if metoda is None and kartoteka_vat.z_kartoteki_spolki(conn):
+        return (
+            "Nie wiadomo, czy podatnik rozlicza się metodą kasową (art. 21 ust. 1 ustawy o VAT): "
+            "kartoteka statusu VAT spółki nie ma tej odpowiedzi. Wpisz ją poleceniem "
+            "`vat-spolki popraw --od <początek wpisu> --status-vat czynny --podstawa <podstawa> "
+            "--czestotliwosc-jpk miesieczna|kwartalna --metoda-kasowa tak|nie --powod <powód>` "
+            "albo na ekranie „VAT i JPK”."
+        )
     if metoda is None:
         return (
             "Nie wiadomo, czy podatnik rozlicza się metodą kasową (art. 21 ust. 1 ustawy o VAT): "

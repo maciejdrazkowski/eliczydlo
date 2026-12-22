@@ -87,6 +87,12 @@ def kartoteka_spolki(conn: sqlite3.Connection) -> tuple[OkresVat, ...]:
     return _czytaj(conn, _TABELA_SPOLKI)
 
 
+def z_kartoteki_spolki(conn: sqlite3.Connection) -> bool:
+    """Czy statusy VAT podmiotu idą z kartoteki spółki, a nie z profilu JDG. `okresy` odmawia, gdy obie tabele mają
+    wiersze naraz, więc wystarczy zajrzeć do tabeli spółki."""
+    return bool(kartoteka_spolki(conn))
+
+
 def podstawa_okresu_spolki(conn: sqlite3.Connection, obowiazuje_od: date) -> str | None:
     """Podstawa wpisu kartoteki spółki, którego okres zaczyna się `obowiazuje_od`; `None`, gdy takiego wpisu nie ma.
     `OkresVat` odczytu statusu podstawy nie niesie, a korekta ją porównuje, więc pyta o nią tutaj."""
