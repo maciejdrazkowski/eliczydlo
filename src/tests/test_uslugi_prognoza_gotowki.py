@@ -427,7 +427,9 @@ def test_odmowa_bramki_kwartalnej_zaliczki_w_miesiacu_1_i_2_zostaje_bez_kwoty_z_
 def test_brak_stawek_dla_roku_odmowa_w_uwagach(tmp_path, conn):
     """Rok bez zakodowanych stawek: silnik kwot odmawia przy PIT-36L i składce
     zdrowotnej. Każda z tych pozycji ma własny powód przy pozycji bez kwoty,
-    a miesiąc nie znika w całości; żadna pozycja nie dostaje kwoty z powietrza."""
+    a miesiąc nie znika w całości; żadna pozycja nie dostaje kwoty z powietrza.
+    Nazwa „PIT-36L” bierze się z formy w profilu, więc scena ma profil liniowy."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     dane_surowe = {
         "baza": {"migracja_przy_starcie": True},
         "harmonogram": {"system": "schtasks"},
