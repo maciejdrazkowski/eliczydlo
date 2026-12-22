@@ -37,6 +37,7 @@ from eliczydlo.podatki import mikrorachunek
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -453,6 +454,9 @@ def test_krok6_pozycje_platnika_maja_kwoty_terminy_z_listy(spolka):
 
 def test_krok6_razem_rosnie_o_zobowiazania_platnika_a_zostaje_liczy_je_jak_inne(spolka):
     cfg, conn = spolka
+    # Nadwyżka VAT za grudzień wpisana przez człowieka (zero). Bez niej kwota VAT jest nieznana, a z nią
+    # „razem” i „zostaje” są liczone.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst_testowy("krok 6 razem"))
     przed = _krok6(cfg, conn, date(2027, 1, 15))
     _lista_grudniowa(cfg, conn)
     po = _krok6(cfg, conn, date(2027, 1, 15))
@@ -463,6 +467,8 @@ def test_krok6_razem_rosnie_o_zobowiazania_platnika_a_zostaje_liczy_je_jak_inne(
 
 def test_krok6_wplata_pit4_zmniejsza_zostalo_o_zaplacona_kwote(spolka):
     cfg, conn = spolka
+    # Nadwyżka VAT za grudzień wpisana przez człowieka (zero), jak w kroku 6 z kwotą VAT.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst_testowy("krok 6 wplata"))
     _lista_grudniowa(cfg, conn)
     przed = _krok6(cfg, conn, date(2027, 1, 19))
     podatki_wplaty.zapisz(
