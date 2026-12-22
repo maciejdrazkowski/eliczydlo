@@ -1073,6 +1073,17 @@ def test_zasilek_311_mlodej_z_pensja_zwolniona_odejmuje_sie_od_wiersza_12(tmp_pa
     assert Decimal(_wartosc(xml, "P_81") or "0") == 0
 
 
+def test_wydruk_pokazuje_zasilek_platnika_w_wierszu_i_w_sumie(tmp_path, conn, kontekst):
+    """C179#14: zasiłek płatnika 800 zł za 11.2026 na pozycji umowy o pracę idzie na wydruk listy: wiersz
+    „zasiłek płatnika 800,00” i ta sama kwota w SUMIE. Przed poprawką wydruk tego składnika nie niósł."""
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313", kwota="800")
+    lista = conn.execute("SELECT id FROM lista_plac").fetchone()[0]
+    wydruk = uslugi_place.wydruk_listy_plac(cfg, conn, lista)
+    assert "\n  zasiłek płatnika 800,00\n" in wydruk
+    assert ", zasiłek płatnika 800,00" in wydruk.split("SUMA")[1]
+
+
 def test_zbiorcze_wystawienie_pomija_wydana_informacje_i_wymienia_ja(tmp_path, conn, kontekst):
     """C179#13: informacja za 2026 wydana jednej osobie (np. na wniosek w roku) nie blokuje zbiorczego wystawienia
     reszty. Zbiorcze wystawienie wystawia PIT-11 drugiej osobie, a pierwsza (Testowa) wraca w wyniku jako pominięta.
