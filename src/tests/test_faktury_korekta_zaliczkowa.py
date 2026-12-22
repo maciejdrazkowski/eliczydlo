@@ -130,6 +130,8 @@ def _kor_roz() -> DaneFaktury:
             numer_korygowanej="ROZ/2026/1",
             nr_ksef_korygowanej=_KSEF_ROZ,
             rodzaj_korygowanej="ROZ",
+            # Pozostało do zapłaty przed korektą (3000 netto w 23 % = 3690 brutto, minus zaliczka 1230).
+            kwota_przed=Decimal("2460.00"),
         ),
     )
 

@@ -95,6 +95,18 @@ def placi_pit_osoby_fizycznej(cfg: Konfiguracja) -> bool:
     return cfg.forma_prawna == "jdg"
 
 
+def wykaz_zakonczenia_dotyczy(cfg: Konfiguracja) -> bool:
+    """Czy likwidacja działalności niesie wykaz składników majątku (art. 24 ust. 3a ustawy o PIT): JDG i spółka
+    cywilna. Spółka z o.o. i inne podmioty na księgach handlowych wykazu nie mają."""
+    return cfg.forma_prawna in ("jdg", "sp_cywilna")
+
+
+def wykaz_wymaga_kwoty_wspolnikom(cfg: Konfiguracja) -> bool:
+    """Czy wykaz niesie wysokość środków pieniężnych należnych wspólnikom (art. 24 ust. 3a, ostatnia część zdania).
+    Dotyczy tylko spółki cywilnej: program nie zna tej wypłaty, więc podaje ją użytkownik."""
+    return cfg.forma_prawna == "sp_cywilna"
+
+
 def wymagaj_ksiege_podatkowej(cfg: Konfiguracja) -> None:
     """Odmawia wpisu do KPiR podmiotowi, który prowadzi księgi rachunkowe.
 
@@ -1522,6 +1534,7 @@ def zbadz_skladnik_i_eksportuj(
     przychod: Decimal = Decimal("0"),
     przychod_z_kpir_wpisu_id: int | None = None,
     powod_innego: str | None = None,
+    ubezpieczony_dobrowolnie: bool | None = None,
 ) -> WynikZbyciaSkladnika:
     """Zbycie składnika majątku razem z eksportem audytowym — ten sam
     wzorzec co `zaksieguj_odpis_i_eksportuj` wyżej. Zbycie dopisuje wiersz
@@ -1538,6 +1551,7 @@ def zbadz_skladnik_i_eksportuj(
             przychod=przychod,
             przychod_z_kpir_wpisu_id=przychod_z_kpir_wpisu_id,
             powod_innego=powod_innego,
+            ubezpieczony_dobrowolnie=ubezpieczony_dobrowolnie,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_zbycia.year)
         return WynikZbyciaSkladnika(zbycie=wynik, eksport=eksport)
@@ -1676,11 +1690,19 @@ def wycofaj_remanent_miesieczny(
         return wartosc
 
 
-def zapisane_remanenty_miesieczne(conn: sqlite3.Connection, rok: int) -> list[tuple[str, str]]:
-    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt."""
+def zapisane_remanenty_miesieczne(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
+) -> list[tuple[str, Decimal]]:
+    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt, ale tylko dla toru KPiR:
+    zapis i wycofanie stoją pod tą samą bramą, więc odczyt jej nie omija. Wartość idzie jako `Decimal`,
+    bo adapter ekranu i strony nie ma czym jej przeliczyć (`klienci` nie importuje `decimal`)."""
+    wymagaj_ksiege_podatkowej(cfg)
     from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 
-    return kpir_remanent_miesieczny.zapisane_miesiace(conn, rok)
+    return [
+        (miesiac, Decimal(wartosc))
+        for miesiac, wartosc in kpir_remanent_miesieczny.zapisane_miesiace(conn, rok)
+    ]
 
 
 def sprawdz_ciaglosc_remanentow(

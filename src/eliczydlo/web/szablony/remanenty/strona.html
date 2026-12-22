@@ -62,9 +62,20 @@
   {% if zakonczenie.data %}
   <p>Działalność kończy się {{ zakonczenie.data }}. Z tej daty wynika:</p>
   <ul>{% for zdanie in zakonczenie.konsekwencje %}<li>{{ zdanie }}</li>{% endfor %}</ul>
-  {% if zakonczenie.placi_pit %}
+  {% if zakonczenie.wykaz_dotyczy %}
   <h3>Wykaz składników majątku (art. 24 ust. 3a ustawy o PIT)</h3>
+  {% if zakonczenie.blad %}{{ komunikat("blad", zakonczenie.blad) }}{% endif %}
+  {% if zakonczenie.wymaga_kwoty_wspolnikom %}
+  <form method="get" action="/remanenty">
+    <p class="pole"><label for="wyplacone-wspolnikom">Środki pieniężne wypłacone wspólnikom na dzień zakończenia, w zł (program ich nie zna)</label>
+    <input type="text" id="wyplacone-wspolnikom" name="wyplacone" value="{{ zakonczenie.wyplacone_wspolnikom_pole }}" required></p>
+    <button type="submit">Pokaż wykaz</button>
+  </form>
+  {% endif %}
+  {% if zakonczenie.wykaz_gotowy %}
   {{ tabela(zakonczenie.kolumny_wykazu, zakonczenie.wykaz, "Brak składników majątku na dzień zakończenia.", "wykaz-zakonczenia") }}
+  {% if zakonczenie.wyplacone_wspolnikom %}<p>Wypłacone środki pieniężne należne wspólnikom na dzień zakończenia: {{ zakonczenie.wyplacone_wspolnikom }}.</p>{% endif %}
+  {% endif %}
   {% endif %}
   {% else %}
   <p class="przytlumiony">Działalność trwa. Zapis daty zapisuje ją w dzienniku zdarzeń i zwraca blok do wklejenia do config.toml. Program nie zmienia configu sam.</p>

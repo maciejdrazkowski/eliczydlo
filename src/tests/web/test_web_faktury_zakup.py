@@ -257,7 +257,7 @@ def test_zaksiegowanie_zostawia_wpis_kpir_status_i_dziennik_jeden_raz_na_token(
     assert wiersz(ustawienia, "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = 1") == ("zaksiegowana",)
     assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja LIKE '%zakup%' OR operacja LIKE '%kpir%'") > 0
     assert "Zaksięgowano jako kpir_wpis" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
 
 
 @JDG
@@ -589,6 +589,54 @@ def test_faktura_zagraniczna_bez_kursu_to_odmowa_i_brak_zapisu(
 
 
 @JDG
+def test_faktura_zagraniczna_niezaplacona_zapisuje_pusta_zaplate_i_obowiazek_z_wykonania(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    # Znacznik „niezapłacona” bez daty: w bazie data zapłaty NULL, obowiązek VAT z wykonania usługi (art. 19a ust. 1).
+    # Ręcznie: 180,00 EUR × 4,3100 = 775,80 zł koszt; VAT importu 23 % = 178,43 zł, okres VAT 2026-09.
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+
+    odp = klient.post(
+        "/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, data_zaplaty="", niezaplacona="tak")
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "775.80" in odp.text
+    assert wiersz(
+        ustawienia, "SELECT data_zaplaty, data_obowiazku, podatek_import_pln FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'"
+    ) == (None, "2026-09-08", "178.43")
+
+
+@JDG
+def test_faktura_zagraniczna_bez_daty_i_znacznika_to_400_i_brak_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+
+    odp = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, data_zaplaty=""))
+
+    assert odp.status_code == 400, odp.text
+    assert "niezapłacona" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu") == 0
+
+
+@JDG
+def test_faktura_zagraniczna_z_data_i_znacznikiem_naraz_to_400_i_brak_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+
+    odp = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, niezaplacona="tak"))
+
+    assert odp.status_code == 400, odp.text
+    assert "nie oba naraz" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu") == 0
+
+
+@JDG
 def test_odliczenie_importu_przekazuje_proporcje_szacunkowa_od_czlowieka(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
@@ -887,8 +935,10 @@ def _zapisz_call_off_na_stronie(klient, csrf_sesji, token: str):
 @pokrywa_mutacje("powrot_call_off")
 @JDG
 def test_call_off_powrot_zapisuje_zdarzenie_bez_wdt_i_odmawia_po_terminie(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
+    # Powroty z 2027 r. nie mogą wyprzedzać dnia programu: zegar ustawiony po nich, jak przy ustaniu.
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2028, 6, 1))
     oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-powrot").status_code == 200
 
@@ -954,8 +1004,9 @@ def test_call_off_ustanie_daje_wdt_dnia_zdarzenia_i_odrzuca_nieznany_powod(
 
 @JDG
 def test_call_off_powrot_czesciowy_zostawia_reszte_wysylki_otwarta(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2028, 6, 1))
     oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-powrot-czesc").status_code == 200
 
@@ -988,8 +1039,9 @@ def test_call_off_powrot_czesciowy_zostawia_reszte_wysylki_otwarta(
 
 @JDG
 def test_call_off_ustanie_czesciowe_daje_wdt_tylko_za_czesc(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2028, 6, 1))
     oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-ustanie-czesc").status_code == 200
 
@@ -1013,6 +1065,8 @@ def test_call_off_ustanie_czesciowe_daje_wdt_tylko_za_czesc(
 def test_strona_pokazuje_opisy_punktow_z_ustawy_i_liste_otwartych_wysylek(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    # Wysyłka call-off wymaga statusu czynnego VAT (`_wymagaj_czynnego_vat`), więc firma czynna musi mieć profil.
+    oznacz_profil_vat(baza_ksiegowa)
     # Etykiety punktów art. 13 ust. 4 idą z jednego źródła (`OPISY_PUNKTOW_WYLACZEN`), tak jak w oknie.
     strona = tekst_widoczny(klient.get("/faktury-zakup?rok=2026").text)
     for _kod, opis in OPISY_PUNKTOW_WYLACZEN:
@@ -1270,7 +1324,7 @@ def test_pominiecie_i_cofniecie_zapisuja_decyzje_z_powodem_w_bazie_i_dzienniku(
     assert wiersze(ustawienia, "SELECT faktura_zakupu_id, powod FROM pominiecie_faktury_zakupu") == [
         (1, "wydatek prywatny")
     ]
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     szczegoly = tekst_widoczny(klient.get("/faktury-zakup/1?rok=2026").text)
     assert "Jednak księguję" in szczegoly and "Zaksięguj do KPiR" not in szczegoly and "Zadekretuj" not in szczegoly
 
@@ -1387,6 +1441,22 @@ def test_kurs_vat_liczy_dzien_obowiazku_z_wykonania_i_zaplaty(
     assert json.loads(zadania[0][0]) == {"waluta": "EUR", "na_dzien": "2026-11-30"}
 
 
+def test_kurs_vat_dostawy_art17_bez_zaplaty_liczy_dzien_dostawy(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    # Dostawa towaru z art. 17 jeszcze niezapłacona (pusta data i znacznik). Obowiązek przypada w dniu dostawy
+    # 3.12.2026, więc zlecenie kursu idzie na ten dzień (worker NBP szuka kursu z ostatniego dnia roboczego przed nim).
+    dane = {
+        **_dane_kursu(csrf_sesji, cel="vat", data_wykonania="2026-12-03", data_zaplaty=""),
+        "towar_art17": "tak",
+        "niezaplacona": "tak",
+    }
+
+    odp = klient.post("/faktury-zakup/kurs-nbp", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    assert json.loads(zadania[0][0]) == {"waluta": "EUR", "na_dzien": "2026-12-03"}
+
+
 def test_podsumowanie_pull_pokazuje_bledy_identyfikatorow_zbiorczych():
     """C104#4. Strona pokazuje błąd sprawdzania identyfikatorów zbiorczych z pobrania z KSeF."""
     from eliczydlo.web.podsumowania_zadan import podsumuj
@@ -1443,6 +1513,33 @@ def test_podsumowanie_pull_pokazuje_skrot_niezgodny_osobno_od_xsd():
         "SKRÓT 1111111111-A1: skrót nie zgadza się z KSeF; faktura nie trafiła do bazy, "
         "następne pobranie spróbuje ponownie"
     ) in linie
+
+
+def test_podsumowanie_zakupu_w_walucie_pokazuje_kurs_i_zasilony_rejestr():
+    """Faktura w EUR zadekretowana ze strony: podsumowanie podaje kurs z tabelą i dniem, jak CLI, a rejestr VAT
+    zakupu jest zasilony. Ręcznie: kurs 4,3100 z tabeli A z dnia operacji 10.03.2026; dekret 41, rejestr id 7."""
+    from eliczydlo.web.podsumowania_zadan import podsumuj
+
+    wynik = {
+        "dekret_id": 41,
+        "rejestr_vat_id": 7,
+        "kurs": {
+            "waluta": "EUR",
+            "kurs": "4.3100",
+            "tabela": "051/A/NBP/2026",
+            "data_kursu": "2026-03-10",
+            "zrodlo": "nbp",
+        },
+    }
+
+    linie = podsumuj("faktura_zakup_zadekretuj", wynik)
+
+    assert "Zadekretowano: dekret 41." in linie
+    assert (
+        "Kurs EUR 4,3100 (tabela 051/A/NBP/2026, dzień kursu 2026-03-10, z NBP dla dnia operacji)." in linie
+    )
+    assert "Zasilono rejestr VAT (zakup): id=7." in linie
+    assert not any("NIE zasilony" in linia for linia in linie)
 
 
 @pokrywa_mutacje("pobierz_kurs_nbp")
@@ -1604,6 +1701,31 @@ def test_regula_czesciowa_bez_zrodla_to_odmowa_przed_zapisem(
     assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 0
 
 
+@JDG
+def test_szczegoly_pokazuja_nie_dla_reguly_bez_srodka_trwalego(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """E124 critical: reguła z `srodek_trwaly = 0` niesie napis "nie", który w szablonie był prawdą w Jinja, więc
+    zaznaczenie wypadało na "Tak". Teraz zaznacza "Nie" i nie zaznacza "Tak" (reguła bez środka: K_40/K_41 vs K_42/K_43)."""
+    klient.post(
+        "/faktury-zakup/regula-dodaj",
+        data={
+            **_podstawa(csrf_sesji),
+            "nip": "1112223344",
+            "kolumna_kosztu": "15",
+            "odliczenie": "pelne",
+            "proporcja": "",
+            "srodek_trwaly": "nie",
+        },
+    )
+    wstaw_fakture_zakupu(baza_ksiegowa, sprzedawca_nip="1112223344")
+
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+
+    assert re.search(r'name="srodek_trwaly" value="nie"[^>]*checked', html)
+    assert not re.search(r'name="srodek_trwaly" value="tak"[^>]*checked', html)
+
+
 @pokrywa_mutacje("dodaj_regule_zakupu")
 @JDG
 def test_regula_zapisana_na_stronie_zostaje_w_bazie_i_w_dzienniku(
@@ -1677,6 +1799,35 @@ def test_podpowiedz_reguly_na_szczegolach_trafia_mimo_innej_pisowni_nip(
     assert "Reguła zakupu dla NIP 1112223344 podpowiada wartości poniżej" in html
 
 
+@pytest.mark.parametrize(
+    ("srodek_trwaly", "zaznaczone", "nie_zaznaczone"),
+    [(False, "nie", "tak"), (True, "tak", "nie")],
+)
+@JDG
+def test_regula_zaznacza_srodek_trwaly_zgodnie_z_decyzja(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, srodek_trwaly, zaznaczone, nie_zaznaczone
+):
+    """Trasa podaje w formularzu napis „tak” albo „nie”, a napis „nie” jest w Pythonie prawdziwy. Szablon
+    przekazuje napis wprost, więc reguła bez środka trwałego zaznacza „Nie”, a z nim „Tak”. Dawniej
+    każda reguła zaznaczała „Tak”, co przy zwykłym zakupie zmieniało VAT na K_40/K_41."""
+    polecenia.dodaj_regule_zakupu(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst=kontekst_testowy("reguła zakupu: środek trwały na szczegółach"),
+        sprzedawca_nip="1112223344",
+        kolumna_kosztu="13",
+        prawo_do_odliczenia="pelne",
+        proporcja=None,
+        srodek_trwaly=srodek_trwaly,
+    )
+    wstaw_fakture_zakupu(baza_ksiegowa)
+
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+
+    assert f'name="srodek_trwaly" value="{zaznaczone}" checked' in html
+    assert f'name="srodek_trwaly" value="{nie_zaznaczone}" checked' not in html
+
+
 @JDG
 def test_reprezentacja_na_szczegolach_jest_w_kpir(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     """Oznaczenie reprezentacji idzie przez `wymagaj_ksiege_podatkowej`, więc na księgach handlowych
@@ -1737,7 +1888,7 @@ def test_regula_usunieta_na_stronie_znika_i_zostawia_pelny_stan_w_dzienniku(
 @pokrywa_mutacje("odrzuc_propozycje_reguly")
 @JDG
 def test_propozycja_odrzucona_na_stronie_zostaje_w_bazie_i_nie_wraca(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     ustawienia.cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": 2}
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
@@ -1808,6 +1959,20 @@ def test_szczegoly_nie_zaznaczaja_prawa_do_odliczenia(
     assert wiersz(
         ustawienia, "SELECT prawo_do_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1"
     ) == ("brak",)
+
+
+@JDG
+def test_formularz_zagraniczny_mowi_co_dzieje_sie_z_adresem_przy_art17(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Usługa przyjmuje adres dostawcy przy dostawie towaru z art. 17 i zapisuje go w fakturze, więc etykieta pola
+    nie może kazać zostawić go pustym."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+
+    tekst = klient.get("/faktury-zakup?rok=2026").text
+
+    assert "przy art. 17 idzie do faktury" in tekst
+    assert "Przy dostawie towaru art. 17 zostaw puste" not in tekst
 
 
 @JDG
@@ -1950,8 +2115,9 @@ def test_stawka_krajowa_przemieszczenia_na_stronie_zapisuje_sie(
 @pokrywa_mutacje("zapisz_call_off", "powrot_call_off", "anuluj_call_off", "anuluj_zdarzenie_call_off")
 @JDG
 def test_anulowanie_powrotu_i_wysylki_na_stronie_zostaje_w_bazie(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2028, 6, 1))
     oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-anuluj-call-off-dodaj").status_code == 200
     powrot = klient.post(
@@ -2016,24 +2182,19 @@ def test_faktura_zagraniczna_po_odmowie_bez_kursu_przyjmuje_poprawke_tym_samym_t
 
 
 @JDG
-def test_faktura_zagraniczna_po_zapisie_daje_nowy_token_i_druga_faktura_sie_zapisuje(
+def test_faktura_zagraniczna_drugi_zapis_z_innymi_danymi_tym_samym_tokenem(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
-    """C243#2: po zapisie formularz dostaje nowy token (hx-swap-oob), więc druga faktura z innymi danymi jest nowym
-    zapisem, a nie powtórką pierwszej. Ręcznie: 100,00 EUR × 4,3100 = 431,00 zł koszt."""
+    """Ten sam formularz z tym samym tokenem: druga faktura z innymi danymi to nowy zapis, a nie powtórka pierwszej
+    (skrót danych w kluczu operacji). Ręcznie: 100,00 EUR × 4,3100 = 431,00 zł koszt."""
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
     oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
 
     pierwszy = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
     assert pierwszy.status_code == 200, pierwszy.text
-    znacznik = 'id="tok-zagraniczna" name="token_operacji" value="'
-    assert znacznik in pierwszy.text and 'hx-swap-oob="true"' in pierwszy.text
-    nowy_token = pierwszy.text.split(znacznik, 1)[1].split('"', 1)[0]
-    assert nowy_token != TOKEN
-
     drugi = klient.post(
         "/faktury-zakup/zagraniczna",
-        data=_dane_zagraniczne(csrf_sesji, numer_faktury="DA-0002", kwota_netto="100,00", token_operacji=nowy_token),
+        data=_dane_zagraniczne(csrf_sesji, numer_faktury="DA-0002", kwota_netto="100,00", token_operacji=TOKEN),
     )
     assert drugi.status_code == 200, drugi.text
     assert "Koszt w KPiR: 431.00 zł." in drugi.text
@@ -2056,20 +2217,17 @@ def test_dokument_wewnetrzny_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem(
 
 
 @JDG
-def test_dokument_wewnetrzny_po_zapisie_daje_nowy_token_i_drugi_dokument_sie_zapisuje(
+def test_dokument_wewnetrzny_drugi_zapis_z_innym_towarem_tym_samym_tokenem(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
-    """C243#2: po zapisie dokumentu formularz dostaje nowy token. Drugi dokument z innym towarem to nowy zapis.
+    """Ten sam formularz z tym samym tokenem: drugi dokument z innym towarem to nowy zapis (skrót danych).
     Ręcznie: 300,00 zł × 23 % = 69,00 zł VAT należny."""
     pierwszy = klient.post("/faktury-zakup/dokument-wewnetrzny", data=_dane_wewnetrzne(csrf_sesji))
     assert pierwszy.status_code == 200, pierwszy.text
-    znacznik = 'id="tok-wewnetrzny" name="token_operacji" value="'
-    assert znacznik in pierwszy.text and 'hx-swap-oob="true"' in pierwszy.text
-    nowy_token = pierwszy.text.split(znacznik, 1)[1].split('"', 1)[0]
 
     drugi = klient.post(
         "/faktury-zakup/dokument-wewnetrzny",
-        data=_dane_wewnetrzne(csrf_sesji, wartosc="300,00", token_operacji=nowy_token),
+        data=_dane_wewnetrzne(csrf_sesji, wartosc="300,00", token_operacji=TOKEN),
     )
     assert drugi.status_code == 200, drugi.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_wewnetrzny") == 2
@@ -2099,11 +2257,11 @@ def test_odliczenie_importu_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem(
 
 @pokrywa_mutacje("uzupelnij_adres_dostawcy_zakupu")
 @JDG
-def test_adres_dostawcy_po_odmowie_przyjmuje_poprawke_i_daje_nowy_token(
+def test_adres_dostawcy_po_odmowie_przyjmuje_poprawke(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     """C243#1 i C243#2: adres z samych spacji to odmowa (token zostaje wolny), poprawka tym samym tokenem zapisuje
-    adres, a odpowiedź niesie nowy token dla formularza adresu."""
+    adres, a formularz zostaje przy tym tokenie."""
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
     oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
     assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji)).status_code == 200
@@ -2117,7 +2275,7 @@ def test_adres_dostawcy_po_odmowie_przyjmuje_poprawke_i_daje_nowy_token(
     assert wiersz(ustawienia, "SELECT sprzedawca_adres FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == (
         "Main Street 1, Dublin",
     )
-    assert 'id="tok-adres-dostawcy" name="token_operacji" value="' in poprawka.text
+    assert 'name="token_operacji"' not in poprawka.text
 
 
 @JDG
@@ -2265,3 +2423,19 @@ def test_ustanie_wylaczenia_zapisuje_wdt_z_obowiazkiem_i_drugie_ustanie_odmawia(
     )
     assert drugie.status_code == 400, drugie.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie") == 2
+
+
+@JDG
+def test_podwojne_wyslanie_tych_samych_danych_zapisuje_raz(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Podwójne kliknięcie: ten sam formularz z tym samym tokenem i tymi samymi danymi. Drugie wysłanie to powtórka
+    wyniku pierwszego, nie drugi wpis. Ręcznie: jedna faktura 100,00 EUR, koszt 431,00 zł, jeden wiersz."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+
+    pierwszy = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
+    drugi = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
+
+    assert pierwszy.status_code == 200, pierwszy.text
+    assert drugi.status_code == 200, drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 1

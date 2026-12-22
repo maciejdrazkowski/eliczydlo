@@ -67,5 +67,5 @@ def test_stawka_na_rok_zapisuje_wiersz_i_odmawia_zlych_danych(klient, konto, zeg
     assert Decimal(wiersz[1]) == Decimal("0.20")
 
     # Ten sam token drugi raz: operacja nie idzie drugi raz.
-    assert "nie została wykonana drugi raz" in klient.post("/srodki-trwale/stawka-roku", data=dobre).text
+    assert "nic nie zapisano drugi raz" in klient.post("/srodki-trwale/stawka-roku", data=dobre).text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_stawka_roku") == 1

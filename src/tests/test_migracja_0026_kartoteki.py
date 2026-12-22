@@ -638,10 +638,12 @@ def _wplata(conn, okres: str = "2026-08") -> int:
     return int(kursor.lastrowid or 0)
 
 
-def test_jedna_pozycja_wyciagu_uzgadnia_najwyzej_jedna_wplate(conn):
+def test_jedna_pozycja_wyciagu_uzgadnia_najwyzej_jedna_wplate_na_rodzaj_i_okres(conn):
+    # Od migracji 0422 (podział przelewu ZUS) pozycja przyjmuje po jednej wpłacie na rodzaj i okres, więc druga
+    # wpłata tego samego rodzaju i okresu jest odrzucana. Suma podziału względem przelewu pilnuje `uslugi.bank`.
     pozycja = _wyciag_pozycja(conn, "PL61109010140000071219812874", "h1")
     a = _wplata(conn, "2026-08")
-    b = _wplata(conn, "2026-09")
+    b = _wplata(conn, "2026-08")
     conn.execute(
         "UPDATE wplata SET wyciag_pozycja_id = ?, pewnosc_uzgodnienia = 'pewne' WHERE id = ?",
         (pozycja, a),
@@ -652,6 +654,15 @@ def test_jedna_pozycja_wyciagu_uzgadnia_najwyzej_jedna_wplate(conn):
             "WHERE id = ?",
             (pozycja, b),
         )
+    # Ten sam rodzaj w innym okresie to inna składka tego samego przelewu, więc przechodzi.
+    c = _wplata(conn, "2026-09")
+    conn.execute(
+        "UPDATE wplata SET wyciag_pozycja_id = ?, pewnosc_uzgodnienia = 'pewne' WHERE id = ?",
+        (pozycja, c),
+    )
+    assert conn.execute(
+        "SELECT COUNT(*) FROM wplata WHERE wyciag_pozycja_id = ?", (pozycja,)
+    ).fetchone()[0] == 2
 
 
 def test_uzgodnienie_bez_podanej_pewnosci_jest_odrzucane(conn):

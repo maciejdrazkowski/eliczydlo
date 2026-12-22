@@ -9,7 +9,7 @@
 {% if sprawozdanie_blad %}{{ komunikat("blad", sprawozdanie_blad) }}{% endif %}
 <section aria-labelledby="naglowek-progi">
   <div class="karta-naglowek"><h2 id="naglowek-progi">Kategoria jednostki</h2></div>
-  <form method="get" action="/sprawozdanie">
+  <form method="get" action="/sprawozdanie" data-auto>
     {% if okresy %}
     <label for="okres-sprawozdania">Okres obrotowy</label>
     <select id="okres-sprawozdania" name="okres_id">{% for o in okresy %}<option value="{{ o.id }}"{% if o.id == okres_id %} selected{% endif %}>{{ o.etykieta }}</option>{% endfor %}</select>
