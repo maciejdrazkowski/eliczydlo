@@ -427,6 +427,7 @@ def limit_zdrowotnej_art_83(
     spoleczne: Decimal,
     zwolniony: Decimal,
     kup: Decimal,
+    kup_staly: Decimal,
     art_41: bool,
     pit2: bool,
     dochod_narastajaco_przed: Decimal,
@@ -434,7 +435,8 @@ def limit_zdrowotnej_art_83(
 ) -> Decimal:
     """Limit składki zdrowotnej za miesiąc z art. 83 ust. 1 i 2a ustawy o świadczeniach, z sum miesiąca:
     `brutto` (cały przychód), `spoleczne` (składki E/R/C), `zwolniony` (zwolnienie z wynagrodzenia, najwyżej do
-    brutto) i `kup` (KUP całego miesiąca, stały raz).
+    brutto), `kup` (KUP całego miesiąca, stały raz) i `kup_staly` (jego część w stałej kwocie, której zwolnienie
+    nie dzieli, tylko ogranicza do przychodu opodatkowanego: art. 22 ust. 3b ustawy o PIT).
 
     Składka od części wolnej (Sw) i od części opodatkowanej (So) sumują się do pełnej składki. Zaliczka bez
     zwolnienia to H, zaliczka od części opodatkowanej to Zo. Limit: `min(H, min(Sw, H) + min(So, Zo))`.
@@ -448,7 +450,7 @@ def limit_zdrowotnej_art_83(
     sw = _grosz((zwolniony - (spoleczne - spoleczne_pit)) * stawka_zdrowotnej)
     so = pelna - sw
     udzial = (brutto - zwolniony) / brutto
-    kup_opodatkowany = _grosz(kup * udzial)
+    kup_opodatkowany = min(kup_staly, brutto - zwolniony) + _grosz((kup - kup_staly) * udzial)
     h = zaliczka_art_83(
         _zlote(brutto - spoleczne - kup),
         art_41=art_41,
@@ -689,6 +691,7 @@ def wylicz(
         # Pełna kwota KUP, zanim część zwolniona ją zmniejszy: ust. 2a art. 83 liczy zaliczkę tak, jakby
         # zwolnienia nie było.
         kwota_kup_pelna = kwota_kup
+        kup_staly_pelny = kup_staly
         if zwolniony_z_wynagrodzenia:
             udzial = przychod_opodatkowany / brutto
             spoleczne_pit = skladki_od_czesci_opodatkowanej(spoleczne_u, brutto=brutto, zwolniony=zwolniony_razem)
@@ -724,6 +727,7 @@ def wylicz(
                 spoleczne_m = spoleczne_u
                 zwolniony_m = min(zwolniony_razem, brutto)
                 kup_m = kwota_kup_pelna
+                kup_staly_m = kup_staly_pelny
                 zdrowotna_przed = ZERO
                 podstawa_przed = ZERO
             else:
@@ -733,6 +737,7 @@ def wylicz(
                 spoleczne_m = spoleczne_u + miesiac_przed.spoleczne
                 zwolniony_m = min(zwolniony_razem, brutto) + miesiac_przed.zwolniony
                 kup_m = _kup_reszty(kup, brutto_m, spoleczne_m, stawki)
+                kup_staly_m = kup_m if kup in ("podstawowe", "podwyzszone") else ZERO
                 zdrowotna_przed = miesiac_przed.zdrowotna
                 podstawa_przed = miesiac_przed.podstawa_pit
             limit_m = limit_zdrowotnej_art_83(
@@ -740,6 +745,7 @@ def wylicz(
                 spoleczne=spoleczne_m,
                 zwolniony=zwolniony_m,
                 kup=kup_m,
+                kup_staly=kup_staly_m,
                 art_41=art_41,
                 pit2=pit2 if pit2_art_83 is None else pit2_art_83,
                 dochod_narastajaco_przed=dochod_narastajaco_przed - podstawa_przed,
