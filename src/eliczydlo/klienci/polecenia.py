@@ -110,7 +110,7 @@ from eliczydlo.core.kwoty import (
     parsuj_proporcje_procent,
     parsuj_proporcje_ulamek,
 )
-from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
+from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, OssError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
@@ -318,6 +318,7 @@ from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.oss import sprzedaz as oss_sprzedaz
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.terminarz import model as terminarz_model
@@ -715,6 +716,7 @@ def wystaw_fakture(
     nabywca_nip: str,
     srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
+    potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
     termin: date | None = None,
@@ -757,6 +759,7 @@ def wystaw_fakture(
             offline_przypadek=offline_przypadek,
             srodowisko=srodowisko,
             potwierdzono_9a=potwierdzono_9a,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             gtu=gtu,
             tp=tp,
             http=http,
@@ -776,6 +779,7 @@ def wystaw_fakture(
         tryb=tryb,
         offline_przypadek=offline_przypadek,
         srodowisko=srodowisko,
+        potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         gtu=gtu,
         tp=tp,
         http=http,
@@ -1002,6 +1006,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
     potwierdzono_9a: bool = False,
+    potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
     http: httpx.Client | None = None,
@@ -1056,6 +1061,7 @@ def wystaw_zaliczke_lub_rozliczenie(
             zaliczki_ids=zaliczki_ids,
             zastepuje_fakture_id=zastepuje_fakture_id,
             offline_przypadek=offline_przypadek,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             http=http,
         )
     return uslugi_faktury.wystaw_i_zaksieguj(
@@ -1066,6 +1072,7 @@ def wystaw_zaliczke_lub_rozliczenie(
         rok=rok,
         nabywca_nip=nabywca_nip,
         potwierdzono_9a=potwierdzono_9a,
+        potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         tryb=tryb,
         srodowisko=srodowisko,
         gtu=gtu,
@@ -1164,6 +1171,7 @@ def wystaw_zaliczke_z_formularza(
     gtu: str = "",
     tp: bool = False,
     potwierdzono_9a: bool = False,
+    potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
@@ -1206,6 +1214,7 @@ def wystaw_zaliczke_z_formularza(
         gtu=kody_gtu,
         tp=tp,
         potwierdzono_9a=potwierdzono_9a,
+        potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         tryb=tryb,
         http=http,
     )
@@ -1394,6 +1403,7 @@ def wystaw_fakture_z_formularza(
     pola: dict[str, Any],
     pozycje: list[dict[str, Any]],
     potwierdzono_9a: bool = False,
+    potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
     termin: date | None = None,
@@ -1428,6 +1438,7 @@ def wystaw_fakture_z_formularza(
         nabywca_nip=nabywca_nip,
         srodowisko=srodowisko,
         potwierdzono_9a=potwierdzono_9a,
+        potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         tryb=tryb,
         offline_przypadek=offline_przypadek,
         termin=termin,
@@ -1445,6 +1456,7 @@ def wystaw_fakture_z_planu(
     plan_id: int,
     srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
+    potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
     data_wystawienia_nadpisana: date | None = None,
@@ -1594,6 +1606,7 @@ def wystaw_fakture_z_planu(
             nabywca_nip=plan.nabywca_nip,
             srodowisko=srodowisko,
             potwierdzono_9a=potwierdzono_9a,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             tryb=tryb,
             offline_przypadek=offline_przypadek,
             termin=termin,
@@ -1633,6 +1646,8 @@ class PodgladPlanu:
     brutto: Decimal
     #: Ostrzeżenie art. 9a dla nabywcy z listy pracodawców; `None`, gdy go nie ma.
     ostrzezenie_9a: str | None = None
+    #: Odmowa przesunięcia progu OSS (art. 22a ust. 2), która wymaga potwierdzenia przed wystawieniem.
+    ostrzezenie_oss: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1904,6 +1919,19 @@ def _ostrzezenie_9a(cfg: Konfiguracja, nabywca_nip: str) -> str | None:
     return None
 
 
+def _ostrzezenie_przesuniecia_oss(conn: sqlite3.Connection, zbuduj_dane: Callable[[str], DaneFaktury]) -> str | None:
+    """Ostrzeżenie podglądu, że dostawa przesunie próg OSS na wystawione wcześniej faktury (art. 22a ust. 2).
+    To samo sprawdzenie co wystawienie, bez potwierdzenia, więc okno i strona pokazują pytanie przed kolejką.
+    Inne odmowy OSS zostają przy wystawieniu, przed numerem; podgląd ich nie ukrywa, tylko je zgłasza."""
+    try:
+        oss_sprzedaz.sprawdz_sprzedaz(conn, zbuduj_dane("(przed numeracją)"))
+    except OssError as blad:
+        if blad.kod != "oss.prog_przesuniety":
+            raise
+        return str(blad)
+    return None
+
+
 def pobierz_plany_faktur(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1931,12 +1959,20 @@ def pobierz_plan_faktury(
     netto, vat, brutto = uslugi_kartoteka.suma_planu(
         plan.pozycje, date.fromisoformat(str(plan.pola["data_sprzedazy"]))
     )
+
+    def zbuduj_dane(numer: str) -> DaneFaktury:
+        zbuduj, _pozycje = _przygotuj_dane_z_formularza(
+            cfg, nabywca_nip=plan.nabywca_nip, pola=dict(plan.pola), pozycje=list(plan.pozycje), termin=None
+        )
+        return zbuduj(numer)
+
     return PodgladPlanu(
         plan=plan,
         netto=netto,
         vat=vat,
         brutto=brutto,
         ostrzezenie_9a=_ostrzezenie_9a(cfg, plan.nabywca_nip),
+        ostrzezenie_oss=_ostrzezenie_przesuniecia_oss(conn, zbuduj_dane),
     )
 
 
@@ -2017,6 +2053,8 @@ class PodsumowanieFaktury:
     #: Treść ostrzeżenia art. 9a (kod `podatki.ryzyko_utraty_liniowego`) albo `None`, gdy nabywca nie jest
     #: na liście pracodawców. To samo sprawdzenie robi wystawienie.
     ostrzezenie_9a: str | None
+    #: Odmowa przesunięcia progu OSS (art. 22a ust. 2), która wymaga potwierdzenia przed wystawieniem.
+    ostrzezenie_oss: str | None
     #: Podatek państwa konsumenta (OSS, IOSS), zawarty w `brutto`.
     vat_panstwa: Decimal
     #: Równowartość w złotych po kursie VAT (gdy waluta nie jest PLN), liczona jak w rejestrze VAT.
@@ -2058,6 +2096,7 @@ def podsumuj_fakture_z_formularza(
         kurs=None if kurs is None else kurs.kurs,
     )
     ostrzezenie_9a = _ostrzezenie_9a(cfg, nabywca_nip)
+    ostrzezenie_oss = _ostrzezenie_przesuniecia_oss(conn, zbuduj_dane)
     return PodsumowanieFaktury(
         per_stawka=tuple(
             (stawka, netto, vat, brutto)
@@ -2068,6 +2107,7 @@ def podsumuj_fakture_z_formularza(
         brutto=sumy.brutto,
         mpp_obowiazkowy_opis=sumy.mpp_obowiazkowy_opis,
         ostrzezenie_9a=ostrzezenie_9a,
+        ostrzezenie_oss=ostrzezenie_oss,
         vat_panstwa=sumy.vat_panstwa,
         netto_pln=None if dane_waluty is None else dane_waluty.netto_pln,
         vat_pln=None if dane_waluty is None else dane_waluty.vat_pln,

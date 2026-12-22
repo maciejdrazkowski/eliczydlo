@@ -26,12 +26,12 @@ from typing import Any
 
 from PySide6.QtWidgets import QDialog
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, OssError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import PodgladZaliczki
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
-from eliczydlo.gui.dialogi_faktury import PotwierdzenieWysylkiDialog
+from eliczydlo.gui.dialogi_faktury import ModalProguOssDialog, PotwierdzenieWysylkiDialog
 from eliczydlo.gui.powloka import naglowek_ekranu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -401,6 +401,20 @@ class EkranFakturyZaliczkowej(QWidget):
         )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        zlecenie = self._zlecenie
+        if isinstance(wyjatek, OssError) and wyjatek.kod == "oss.prog_przesuniety" and zlecenie is not None:
+            # Odmowa przed numerem: potwierdzenie idzie tymi samymi danymi, co zlecenie wystawienia.
+            modal = ModalProguOssDialog(str(wyjatek), parent=self)
+            if modal.exec() == QDialog.DialogCode.Accepted:
+                self._kontekst.wyslij(
+                    self._watek,
+                    _POL_WYSTAW,
+                    potwierdzone_w_dialogu(self._watek, polecenia.wystaw_zaliczke_z_formularza),
+                    **zlecenie,
+                    potwierdzono_przesuniecie_progu_oss=True,
+                    opis=f"Wystawienie {zlecenie['rodzaj']}.",
+                )
+                return
         self._przycisk_wystaw.setEnabled(True)
         self._przycisk_wykonanie.setEnabled(True)
         pokaz_blad_domenowy(self, wyjatek)

@@ -86,6 +86,7 @@ from eliczydlo.bledy import (
     FakturaOdrzuconaError,
     FakturyError,
     NieprawidloweDaneError,
+    OssError,
     PodatkiError,
     WynikNierozstrzygniety,
 )
@@ -101,7 +102,7 @@ from eliczydlo.faktury.model import (
 )
 from eliczydlo.gui import polecenia, powloka, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
-from eliczydlo.gui.dialogi_faktury import Modal9aDialog, PotwierdzenieWysylkiDialog
+from eliczydlo.gui.dialogi_faktury import Modal9aDialog, ModalProguOssDialog, PotwierdzenieWysylkiDialog
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -1002,8 +1003,8 @@ class KreatorFakturyDialog(QDialog):
         self._ostatnia_wysylka = zlecenie
         self._wyslij_ostatnia(potwierdzono_9a=potwierdzono_9a)
 
-    def _wyslij_ostatnia(self, *, potwierdzono_9a: bool) -> None:
-        """Wysyła zlecenie zapamiętane przy potwierdzeniu. Ponowienie po modalu 9a idzie
+    def _wyslij_ostatnia(self, *, potwierdzono_9a: bool, potwierdzono_przesuniecie_progu_oss: bool = False) -> None:
+        """Wysyła zlecenie zapamiętane przy potwierdzeniu. Ponowienie po modalu 9a albo modalu progu OSS idzie
         dokładnie tymi danymi, które właściciel widział w potwierdzeniu, a nie tym, co
         formularz ma w chwili zatwierdzenia modalu: pola są edytowalne przez całą wysyłkę."""
         zlecenie = self._ostatnia_wysylka
@@ -1017,6 +1018,7 @@ class KreatorFakturyDialog(QDialog):
             *zlecenie.args,
             opis=zlecenie.opis,
             potwierdzono_9a=potwierdzono_9a,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             **zlecenie.kwargs,
         )
 
@@ -1582,6 +1584,13 @@ class KreatorFakturyDialog(QDialog):
             modal = Modal9aDialog(str(wyjatek), parent=self)
             if modal.exec() == QDialog.DialogCode.Accepted:
                 self._wyslij_ostatnia(potwierdzono_9a=True)
+            return
+
+        if isinstance(wyjatek, OssError) and wyjatek.kod == "oss.prog_przesuniety":
+            # Odmowa przed numerem: zlecenie wraca do formularza, a potwierdzenie idzie tymi samymi danymi.
+            modal = ModalProguOssDialog(str(wyjatek), parent=self)
+            if modal.exec() == QDialog.DialogCode.Accepted:
+                self._wyslij_ostatnia(potwierdzono_9a=False, potwierdzono_przesuniecie_progu_oss=True)
             return
 
         if isinstance(wyjatek, (FakturyError, NieprawidloweDaneError)):
