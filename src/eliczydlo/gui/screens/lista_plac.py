@@ -468,6 +468,18 @@ def _lista_umow(umowy: tuple[UmowaPlacowa, ...]) -> QComboBox:
     return combo
 
 
+#: Pierwsza pozycja listy wyboru rodzaju pozycji bez rodzaju. Wybrana, a nie domyślna, odmawia zapisu.
+_WYBIERZ_RODZAJ = "— wybierz —"
+
+
+def _rodzaj_pozycji_tekst(pozycja: PozycjaListy) -> str:
+    """Rodzaj z karty pozycji (z chwili naliczenia). Pozycja bez rodzaju (sprzed migracji 0343) pokazuje numer, żeby
+    wiadomo było, którą pozycję wpisać poleceniem `place lista pozycja-rodzaj`."""
+    if pozycja.rodzaj_umowy is None:
+        return f"brak (wpisz), pozycja nr {pozycja.id}"
+    return _RODZAJE[pozycja.rodzaj_umowy]
+
+
 def _brakujace_pola(pola: tuple[tuple[str, bool], ...]) -> list[str]:
     return [etykieta for etykieta, pusty in pola if pusty]
 
@@ -643,6 +655,7 @@ class EkranListaPlac(QWidget):
             _POL_ZAKSIEGUJ,
             _POL_USUN_LISTE,
             _POL_USUN_POZYCJE,
+            _POL_RODZAJ_POZYCJI,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -737,6 +750,7 @@ class EkranListaPlac(QWidget):
             _POL_ZAKSIEGUJ,
             _POL_USUN_LISTE,
             _POL_USUN_POZYCJE,
+            _POL_RODZAJ_POZYCJI,
         ):
             # Zapis przeładowuje listy, umowy i wybraną listę; zasłona zdejmie się po nich.
             if id_polecenia == _POL_DODAJ_NIEOBECNOSC:
@@ -808,7 +822,7 @@ class EkranListaPlac(QWidget):
             umowa = umowy.get(p.umowa_id)
             kolumny = (
                 f"{umowa.imie} {umowa.nazwisko}" if umowa is not None else f"umowa nr {p.umowa_id}",
-                _RODZAJE.get(umowa.rodzaj, "—") if umowa is not None else "—",
+                _rodzaj_pozycji_tekst(p),
                 p.kod_tytulu or "—",
                 formatuj_kwote(p.brutto),
                 formatuj_kwote(p.zdrowotna),
@@ -1033,17 +1047,30 @@ class EkranListaPlac(QWidget):
             return
         pozycja = self._pozycje[wiersz]
         if pozycja.rodzaj_umowy is not None:
+            QMessageBox.information(
+                self,
+                "Rodzaj umowy pozycji",
+                f"Pozycja nr {pozycja.id} ma już rodzaj umowy: {_RODZAJE[pozycja.rodzaj_umowy]}. "
+                "Rodzaju z chwili naliczenia to polecenie nie zmienia.",
+            )
             return
         etykiety = {etykieta: kod for kod, etykieta in _RODZAJE.items()}
         wybor, zatwierdzono = QInputDialog.getItem(
             self,
             "Rodzaj umowy pozycji",
             f"Rodzaj umowy pozycji nr {pozycja.id} z dokumentów z chwili naliczenia. Kwot pozycji to nie zmienia.",
-            list(etykiety),
+            [_WYBIERZ_RODZAJ, *etykiety],
             0,
             False,
         )
-        if not zatwierdzono or not wybor:
+        if not zatwierdzono:
+            return
+        if wybor == _WYBIERZ_RODZAJ:
+            QMessageBox.warning(
+                self,
+                "Rodzaj umowy pozycji",
+                f"Wybierz rodzaj umowy pozycji nr {pozycja.id}. Bez wyboru program nic nie zapisuje.",
+            )
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
