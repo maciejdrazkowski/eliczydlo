@@ -49,7 +49,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_vat_ue import _zestaw_wrzesniowy
 
@@ -283,7 +283,8 @@ def test_zapisz_kalendarz_odmawia_bez_pliku(
 def test_spolka_bez_rejestracji_vat_nie_ma_jpk_ni_dra_ni_pit36l(tmp_path: Path) -> None:
     """Spółka założona procedurą startu (jak w
     `test_uslugi_skrzynka_spolka.py`): bez okresu obrotowego i bez
-
+    kartoteki CIT. Config startu mówi „niezarejestrowany", więc VAT nie
+    dotyczy i reguły JPK nie ma; DRA i PIT-36L spółka nie ma z natury.
     Reguła KSeF z 31.12 (`_terminy_zmian_ksef`) jest uwiązana na grudzień,
     więc pętla musi próbkować każdy miesiąc okresu, żeby ją zobaczyć.
 
@@ -302,9 +303,6 @@ def test_spolka_bez_rejestracji_vat_nie_ma_jpk_ni_dra_ni_pit36l(tmp_path: Path) 
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
     assert cfg.rodzaj_ksiegi == "ksiegi_handlowe"
     conn = db.polacz(wynik.sciezka_bazy)
-    # Start spółki zostawia `status_vat` pusty (nieznany). Pusty status nie wyłącza JPK (reguła twarda 5),
-    # więc bez profilu z „niezarejestrowany” społka dostałaby miesięczne terminy JPK_V7.
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     try:
         terminy = uslugi_kalendarz.terminy_w_okresie(cfg, conn, _OD, _DO)
     finally:
