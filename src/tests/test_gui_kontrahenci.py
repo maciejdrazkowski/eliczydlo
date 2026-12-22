@@ -566,6 +566,7 @@ def _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran) -> None:
         "kontrahenci_do_zaplaty",
         "kontrahenci_wiersze",
         "kontrahenci_liczniki_bialej_listy",
+        "kontrahenci_zaplaty_do_cofniecia",
     }
 
     def _wszystkie_dotarly(id_polecenia: str, _wynik: object) -> bool:
@@ -1577,3 +1578,44 @@ def test_opis_bramki_do_zaplaty_z_rejestru(qtbot, monkeypatch, watek_gotowy):
     ekran.odswiez()
     opisy = [k.get("opis") for k in wyslane]
     assert "Faktury zakupu do zapłaty, próg sprawdzenia rachunku 20 000 zł" in opisy
+
+
+def test_pomylkowa_zaplata_ponizej_progu_cofa_sie_z_listy_do_cofniecia(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Faktura 14 999,99 zł poniżej progu, opłacona w całości przez pomyłkę: wypada z „Do zapłaty”, ale okno pokazuje ją
+    na liście do cofnięcia i cofnięcie zdejmuje wpis. Przed poprawką cofnięcie brało fakturę z „Do zapłaty”, więc tej
+    faktury nie dawało się cofnąć. Po cofnięciu lista „Do zapłaty” odświeża się i faktura wraca."""
+    cfg, watek = watek_gotowy
+    sciezka_bazy = tmp_path / "test.db"
+    _zasiej_fakture_zakupu(watek.conn, brutto="14999.99", numer="FZ/3")
+    ekran = EkranKontrahenci(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+    monkeypatch.setattr("eliczydlo.gui.screens.kontrahenci.QMessageBox.information", lambda *a, **k: None)
+
+    ekran._tabela_do_zaplaty.selectRow(0)
+    ekran._pole_kwota_zaplaty.setText("14999,99")
+    ekran._data_zaplaty.setDate(QDate.currentDate())
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZAPLATA_BEZ_RACHUNKU, timeout=5000):
+        ekran._przycisk_zaplata.click()
+    # Po pełnej zapłacie faktura poniżej progu znika z „Do zapłaty” i ma być na liście do cofnięcia.
+    qtbot.waitUntil(
+        lambda: ekran._tabela_do_zaplaty.rowCount() == 0 and ekran._combo_cofniecia.count() == 1, timeout=5000
+    )
+    assert "FZ/3" in ekran._combo_cofniecia.itemText(0)
+
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.kontrahenci.QInputDialog.getText", lambda *a, **k: ("pomyłka", True)
+    )
+    ekran._combo_cofniecia.setCurrentIndex(0)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_COFNIJ_ZAPLATE_BEZ_RACHUNKU, timeout=5000):
+        ekran._przycisk_cofnij_zaplate.click()
+
+    # Cofnięcie zdejmuje wpis, a odswiez() przywraca fakture na listę „Do zapłaty” i czyści listę do cofnięcia.
+    qtbot.waitUntil(
+        lambda: ekran._tabela_do_zaplaty.rowCount() == 1 and ekran._combo_cofniecia.count() == 0, timeout=5000
+    )
+    assert _z_dysku(
+        sciezka_bazy, lambda c: c.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0]
+    ) == 0

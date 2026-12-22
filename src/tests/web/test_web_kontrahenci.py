@@ -727,16 +727,10 @@ def test_kafle_bialej_listy_licza_faktury_z_okresu_w_trzech_stanach(klient, csrf
     assert 'id="kafel-niesprawdzone">3<' in odp.text
 
 
-@DWA_TORY
-def test_faktura_ponizej_progu_z_listy_strony_dostaje_zaplate_i_sprawdzenie_rachunku(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
-):
-    """Faktura 14 999,99 zł jest poniżej progu 15 000 zł, ale strona ją pokazuje (`pobierz_do_zaplaty`), więc zapłata
-    gotówką i sprawdzenie rachunku z tej strony muszą dać 200 i zostawić wpis: `zaplata_bez_rachunku` i zadanie
-    `rachunek_dostawcy_sprawdz`. Trasy szukały faktury w liście progowej, więc przed poprawką dawały 404."""
-    _zasiej(baza_ksiegowa)
+def _zasiej_fakture_ponizej_progu(baza) -> None:
+    """Faktura 14 999,99 zł (id 8) poniżej progu 15 000 zł, z wpisem rejestru VAT jak w `_zasiej`."""
     wstaw_fakture_zakupu(
-        baza_ksiegowa,
+        baza,
         faktura_id=8,
         nr_ksef="KSEF-ZAKUP-8",
         numer="FV/ZAKUP/MALA",
@@ -745,11 +739,22 @@ def test_faktura_ponizej_progu_z_listy_strony_dostaje_zaplate_i_sprawdzenie_rach
         brutto="14999.99",
         data_wystawienia="2026-10-05",
     )
-    baza_ksiegowa.execute(
+    baza.execute(
         "INSERT INTO rejestr_vat_zakup (okres, faktura_zakupu_id, nazwa_dostawcy, dowod_zakupu, data_zakupu, "
         "prawo_do_odliczenia) VALUES ('2026-10', 8, 'Dostawca Testowy', 'FV/ZAKUP/MALA', '2026-10-05', 'pelne')"
     )
-    baza_ksiegowa.commit()
+    baza.commit()
+
+
+@DWA_TORY
+def test_faktura_ponizej_progu_z_listy_strony_dostaje_zaplate_i_sprawdzenie_rachunku(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Faktura 14 999,99 zł jest poniżej progu 15 000 zł, ale strona ją pokazuje (`pobierz_do_zaplaty`), więc zapłata
+    gotówką i sprawdzenie rachunku z tej strony muszą dać 200 i zostawić wpis: `zaplata_bez_rachunku` i zadanie
+    `rachunek_dostawcy_sprawdz`. Trasy szukały faktury w liście progowej, więc przed poprawką dawały 404."""
+    _zasiej(baza_ksiegowa)
+    _zasiej_fakture_ponizej_progu(baza_ksiegowa)
 
     # Sprawdzenie najpierw: po pełnej gotówce faktura poniżej progu znika z listy, bo nie ma już czego sprawdzać.
     sprawdzenie = klient.post(
@@ -781,3 +786,41 @@ def test_faktura_ponizej_progu_z_listy_strony_dostaje_zaplate_i_sprawdzenie_rach
     assert wiersze(ustawienia, "SELECT faktura_zakupu_id, data, kwota FROM zaplata_bez_rachunku") == [
         (8, "2026-10-05", "14999.99")
     ]
+
+
+@DWA_TORY
+def test_pomylkowa_zaplata_ponizej_progu_cofa_sie_ze_strony(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Faktura 14 999,99 zł poniżej progu, opłacona w całości przez pomyłkę: wypada z „Do zapłaty”, więc strona
+    pokazuje ją na liście do cofnięcia (`pobierz_faktury_z_zaplata_bez_rachunku`) i cofnięcie zdejmuje wpis. Przed
+    poprawką cofnięcie szukało faktury w „Do zapłaty”, więc dawało 404."""
+    _zasiej(baza_ksiegowa)
+    _zasiej_fakture_ponizej_progu(baza_ksiegowa)
+    zaplata = klient.post(
+        "/kontrahenci/zaplata-bez-rachunku",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "tok-zaplata-ponizej-0002",
+            "faktura_zakupu_id": "8",
+            "data_zaplaty": "2026-10-05",
+            "kwota": "14999,99",
+        },
+    )
+    assert zaplata.status_code == 200, zaplata.text
+
+    strona = klient.get("/kontrahenci")
+    assert strona.status_code == 200, strona.text
+    assert '<option value="8">FV/ZAKUP/MALA, Dostawca Testowy, zapłata 2026-10-05 14999,99 zł</option>' in strona.text
+
+    odp = klient.post(
+        "/kontrahenci/zaplata-bez-rachunku/cofnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "tok-cofnij-ponizej-0002",
+            "faktura_zakupu_id": "8",
+            "powod": "pomyłka",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Cofnięto zapłatę bez rachunku 14999,99 zł" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 0
+    assert odnowiony_token(odp.text, "tok-cofnij-zaplate") != "tok-cofnij-ponizej-0002"

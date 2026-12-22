@@ -39,7 +39,7 @@ from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.wynik_operacji import data_iso, liczba_calkowita, odpowiedz_operacji
 
 if TYPE_CHECKING:
-    from eliczydlo.uslugi.kontrahenci import FakturaDoSprawdzenia
+    from eliczydlo.uslugi.kontrahenci import FakturaDoSprawdzenia, FakturaZZaplataBezRachunku
 
 router = APIRouter()
 EKRAN = Ekran(klucz="kontrahenci", sciezka="/kontrahenci")
@@ -120,6 +120,19 @@ def kontrahenci(request: Request) -> Response:
             }
             for p in do_zaplaty
         ]
+        # Cofnięcie idzie z osobnej listy: pełnej pomyłkowej zapłaty nie ma już w „Do zapłaty”.
+        widok_do_cofniecia = [
+            {
+                "id": str(f.faktura_zakupu_id),
+                "faktura": f.numer_faktury,
+                "dostawca": f.sprzedawca_nazwa,
+                "data": f.data_ostatniej.isoformat(),
+                "kwota": kwota(f.kwota_ostatniej),
+            }
+            for f in polecenia.pobierz_faktury_z_zaplata_bez_rachunku(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("kontrahenci: zapłaty bez rachunku do cofnięcia")
+            )
+        ]
         widok_zbiorcze: list[dict[str, str]] = []
         for p in do_zaplaty:
             zbiorczy = p.przelew_zbiorczy
@@ -155,6 +168,7 @@ def kontrahenci(request: Request) -> Response:
             "kontrahenci": widok_listy,
             "sa_przestarzale": any(k["przestarzaly"] for k in widok_listy),
             "do_zaplaty": widok_do_zaplaty,
+            "do_cofniecia": widok_do_cofniecia,
             "zbiorcze_do_zaplaty": widok_zbiorcze,
             "rachunki": rachunki,
             "token_nip": operacje.nowy_token(),
@@ -307,6 +321,16 @@ def _faktura_z_listy(kon: KontekstEkranu, faktura_id: int) -> FakturaDoSprawdzen
     return _faktury_do_zaplaty(kon).get(faktura_id)
 
 
+def _faktura_z_zaplata_bez_rachunku(kon: KontekstEkranu, faktura_id: int) -> FakturaZZaplataBezRachunku | None:
+    """Faktura z zapłatą bez rachunku do cofnięcia albo `None`, z tej samej listy co okno."""
+    for f in polecenia.pobierz_faktury_z_zaplata_bez_rachunku(
+        kon.cfg, kon.conn, kontekst=kon.kontekst("kontrahenci: zapłaty bez rachunku do cofnięcia")
+    ):
+        if f.faktura_zakupu_id == faktura_id:
+            return f
+    return None
+
+
 @router.post("/kontrahenci/dodaj")
 def dodaj_kontrahenta(
     request: Request,
@@ -446,9 +470,9 @@ def cofnij_zaplate_bez_rachunku(
     token = sprawdz_token(token_operacji)
     faktura_id = liczba_calkowita(faktura_zakupu_id, "faktura")
     with otworz(request, EKRAN) as kon:
-        faktura = _faktura_z_listy(kon, faktura_id)
+        faktura = _faktura_z_zaplata_bez_rachunku(kon, faktura_id)
         if faktura is None:
-            raise HTTPException(status_code=404, detail="Tej faktury nie ma na liście do zapłaty.")
+            raise HTTPException(status_code=404, detail="Tej faktury nie ma wśród zapłat bez rachunku do cofnięcia.")
 
         def wykonaj() -> dict[str, str]:
             cofnieta = polecenia.cofnij_zaplate_bez_rachunku(

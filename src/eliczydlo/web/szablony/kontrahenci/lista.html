@@ -166,16 +166,6 @@
     <button type="submit">Zapisz zapłatę bez rachunku</button>
   </form>
   <div id="zadanie-zaplata" aria-live="polite"></div>
-  <form method="post" action="/kontrahenci/zaplata-bez-rachunku/cofnij" hx-post="/kontrahenci/zaplata-bez-rachunku/cofnij" hx-target="#zadanie-cofnij-zaplate" class="w-wierszu">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-cofnij-zaplate" name="token_operacji" value="{{ token_cofnij_zaplate }}">
-    <div class="pole"><label for="cofnij-zaplata-faktura">Faktura</label>
-    <select id="cofnij-zaplata-faktura" name="faktura_zakupu_id">{% for f in do_zaplaty %}<option value="{{ f.id }}">{{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto_opis }}</option>{% endfor %}</select></div>
-    <div class="pole"><label for="cofnij-zaplata-powod">Powód cofnięcia (zostaje w dzienniku)</label>
-    <input type="text" id="cofnij-zaplata-powod" name="powod" autocomplete="off" required></div>
-    <button type="submit" class="drugorzedny">Cofnij ostatnią zapłatę bez rachunku</button>
-  </form>
-  <div id="zadanie-cofnij-zaplate" aria-live="polite"></div>
   <form method="get" action="/kontrahenci/komunikat-kosztu" hx-get="/kontrahenci/komunikat-kosztu" hx-target="#komunikat-kosztu" class="w-wierszu">
     <div class="pole"><label for="komunikat-faktura">Faktura</label>
     <select id="komunikat-faktura" name="faktura_zakupu_id">{% for f in do_zaplaty %}<option value="{{ f.id }}">{{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto_opis }}</option>{% endfor %}</select></div>
@@ -195,6 +185,20 @@
   <div id="zadanie-identyfikator" aria-live="polite"></div>
   {% else %}
   <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ok"/></svg>Brak faktur na liście „Do zapłaty”, więc nie ma czego zapisać.</p>
+  {% endif %}
+  {% if do_cofniecia %}
+  <form method="post" action="/kontrahenci/zaplata-bez-rachunku/cofnij" hx-post="/kontrahenci/zaplata-bez-rachunku/cofnij" hx-target="#zadanie-cofnij-zaplate" class="w-wierszu">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" id="tok-cofnij-zaplate" name="token_operacji" value="{{ token_cofnij_zaplate }}">
+    <div class="pole"><label for="cofnij-zaplata-faktura">Faktura z zapłatą bez rachunku</label>
+    <select id="cofnij-zaplata-faktura" name="faktura_zakupu_id">{% for f in do_cofniecia %}<option value="{{ f.id }}">{{ f.faktura }}, {{ f.dostawca }}, zapłata {{ f.data }} {{ f.kwota }} zł</option>{% endfor %}</select></div>
+    <div class="pole"><label for="cofnij-zaplata-powod">Powód cofnięcia (zostaje w dzienniku)</label>
+    <input type="text" id="cofnij-zaplata-powod" name="powod" autocomplete="off" required></div>
+    <button type="submit" class="drugorzedny">Cofnij ostatnią zapłatę bez rachunku</button>
+  </form>
+  <div id="zadanie-cofnij-zaplate" aria-live="polite"></div>
+  {% else %}
+  <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ok"/></svg>Żadna faktura nie ma zapłaty bez rachunku do cofnięcia.</p>
   {% endif %}
 </section>
 
