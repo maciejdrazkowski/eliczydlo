@@ -1319,7 +1319,8 @@ def _polecenie_ksiegi_dekret_ksieguj(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     pozycje = _parsuj_pozycje_dekretu(args.pozycja)
-    dekret_id = uslugi_ksiegi.zaksieguj_dekret(
+    dekret_id, eksport = uslugi_ksiegi.zaksieguj_dekret_i_eksportuj(
+        cfg,
         conn,
         kontekst=_kontekst(cfg, f"ksiegi dekret ksieguj {args.opis}"),
         data_operacji=date.fromisoformat(args.data_operacji),
@@ -1334,6 +1335,7 @@ def _polecenie_ksiegi_dekret_ksieguj(args: argparse.Namespace) -> int:
         data_dowodu=None if args.data_dowodu is None else date.fromisoformat(args.data_dowodu),
     )
     print(f"Dekret {dekret_id} zaksięgowany ({len(pozycje)} pozycji).")
+    _wypisz_eksport(eksport)
     conn.close()
     return 0
 
@@ -1358,7 +1360,8 @@ def _polecenie_ksiegi_dekret_storno(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
     cfg, conn = _otworz_baze(args)
-    storno_id = uslugi_ksiegi.stornuj_dekret(
+    storno_id, eksport = uslugi_ksiegi.stornuj_dekret_i_eksportuj(
+        cfg,
         conn,
         kontekst=_kontekst(cfg, f"ksiegi dekret storno {args.dekret}"),
         dekret_id=args.dekret,
@@ -1370,6 +1373,7 @@ def _polecenie_ksiegi_dekret_storno(args: argparse.Namespace) -> int:
         f"{args.dekret} (kwoty ujemne po tych samych stronach, obroty kont "
         "nie rosną)."
     )
+    _wypisz_eksport(eksport)
     conn.close()
     return 0
 

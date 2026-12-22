@@ -85,6 +85,7 @@ from eliczydlo.ksiegi.rozrachunki import (
     ZgodnoscZKsiega,
 )
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -141,6 +142,8 @@ __all__ = [
     "saldo_konta",
     "sprawozdanie",
     "stornuj_dekret",
+    "stornuj_dekret_i_eksportuj",
+    "zaksieguj_dekret_i_eksportuj",
     "progi_jednostki",
     "ustal_polityke_rachunkowosci",
     "CzlonekZarzadu",
@@ -329,11 +332,15 @@ def zapisz_dekret_roboczy(
 
 
 def zatwierdz_dekret(
-    conn: sqlite3.Connection, *, kontekst: Kontekst, dekret_id: int
-) -> None:
-    """Zatwierdza dekret roboczy. Niezbilansowany zostaje ODMÓWIONY."""
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dekret_id: int
+) -> list[Path]:
+    """Zatwierdza dekret roboczy. Niezbilansowany zostaje ODMÓWIONY.
+
+    Zwraca pliki eksportu po zmianie. Zatwierdzenie zmienia dziennik i zestawienie okresu, więc
+    eksport idzie tutaj, a nie do wołającego, który mógłby o nim zapomnieć."""
     with operacja(conn, kontekst):
         ksiegi_dziennik.zatwierdz_dekret(conn, dekret_id)
+        return _eksport_po_dekrecie(cfg, conn, dekret_id)
 
 
 def zaksieguj_dekret(
@@ -395,6 +402,74 @@ def stornuj_dekret(
             data_zaksiegowania=data_zaksiegowania,
             opis=opis,
         )
+
+
+def zaksieguj_dekret_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_operacji: date,
+    data_zaksiegowania: date,
+    opis: str,
+    pozycje: list[PozycjaDekretu],
+    dokument_id: int | None = None,
+    typ_dowodu: TypDowodu | None = None,
+    uzasadnienie_dowodu: str | None = None,
+    wykaz_dowodow: str | None = None,
+    numer_dowodu: str | None = None,
+    data_dowodu: date | None = None,
+) -> tuple[int, list[Path]]:
+    """`zaksieguj_dekret` i eksport po zmianie: drogą klientów (CLI, okno, strona, zdalne).
+
+    Zwykłe `zaksieguj_dekret` nie eksportuje, bo wołają je testy i skrypty zasiewu, które składają
+    własny zapis. Zapis dekretu od klienta zostawia `dane/eksport/` z księgą sprzed zapisu, więc klient
+    woła tę funkcję."""
+    dekret_id = zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=data_operacji,
+        data_zaksiegowania=data_zaksiegowania,
+        opis=opis,
+        pozycje=pozycje,
+        dokument_id=dokument_id,
+        typ_dowodu=typ_dowodu,
+        uzasadnienie_dowodu=uzasadnienie_dowodu,
+        wykaz_dowodow=wykaz_dowodow,
+        numer_dowodu=numer_dowodu,
+        data_dowodu=data_dowodu,
+    )
+    return dekret_id, _eksport_po_dekrecie(cfg, conn, dekret_id)
+
+
+def stornuj_dekret_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dekret_id: int,
+    data_zaksiegowania: date,
+    opis: str,
+) -> tuple[int, list[Path]]:
+    """`stornuj_dekret` i eksport po zmianie; ta sama droga klientów co `zaksieguj_dekret_i_eksportuj`.
+
+    Storno dziedziczy datę operacji po dekrecie, więc leży w tym samym okresie i jeden eksport wystarcza."""
+    storno_id = stornuj_dekret(
+        conn,
+        kontekst=kontekst,
+        dekret_id=dekret_id,
+        data_zaksiegowania=data_zaksiegowania,
+        opis=opis,
+    )
+    return storno_id, _eksport_po_dekrecie(cfg, conn, storno_id)
+
+
+def _eksport_po_dekrecie(cfg: Konfiguracja, conn: sqlite3.Connection, dekret_id: int) -> list[Path]:
+    """Eksport roku `data_operacji` dekretu. Okres obrotowy dekretu wyznacza ta data (`dziennik.zaksieguj`),
+    a `eksportuj_po_zmianie` zapisuje każdy okres obejmujący dany rok, więc dziennik i zestawienie okresu
+    dekretu trafiają do `dane/eksport/`."""
+    wiersz = conn.execute("SELECT data_operacji FROM dekret WHERE id = ?", (dekret_id,)).fetchone()
+    return eksportuj_po_zmianie(cfg, conn, date.fromisoformat(wiersz[0]).year)
 
 
 def dekrety_okresu(conn: sqlite3.Connection, okres_id: int) -> list[sqlite3.Row]:
