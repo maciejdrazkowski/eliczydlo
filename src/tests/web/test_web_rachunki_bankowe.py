@@ -172,3 +172,69 @@ def test_widok_zgodny_z_adapterem(klient, konto, csrf_sesji, ustawienia, baza_ks
     assert wiersz[tabela[0].index("Domyślny")] == "Domyślny"
     assert "Domyślny rachunek własny TAK" in tekst_widoczny(strona.text)
     assert 'aria-current="page"' in strona.text
+
+
+@pytest.mark.parametrize(("iban", "rachunkow", "komunikat"), [(IBAN_2, 2, "Dodano rachunek"), (IBAN_1, 1, "nic nie zapisano drugi raz")])
+def test_dodaj_ten_sam_token_nowe_dane_to_kolejny_rachunek_a_te_same_powtorka(
+    klient, konto, csrf_sesji, ustawienia, iban, rachunkow, komunikat
+):
+    """Skrót danych wiąże wynik z formularzem: ten sam token z innym IBAN-em to kolejny rachunek, a te same dane to powtórka."""
+    _dodaj(klient, csrf_sesji)
+    drugi = _dodaj(klient, csrf_sesji, iban=iban)
+    assert komunikat in drugi.text
+    assert len(wiersze(ustawienia, RACHUNKI)) == rachunkow
+
+
+def test_dodaj_po_odmowie_zapisuje_poprawione_dane_tym_samym_tokenem(klient, konto, csrf_sesji, ustawienia):
+    zly = _dodaj(klient, csrf_sesji, iban="PL00000000000000000000000000")
+    assert "komunikat-blad" in zly.text
+    poprawny = _dodaj(klient, csrf_sesji)
+    assert "Dodano rachunek" in poprawny.text
+    assert wiersze(ustawienia, RACHUNKI) == [(IBAN_1, "wlasny", 1, 0, "PLN")]
+
+
+def test_domyslny_po_odmowie_ustawia_rachunek_tym_samym_tokenem(klient, konto, csrf_sesji, ustawienia):
+    _dodaj(klient, csrf_sesji)
+    rachunek_id = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy")[0][0]
+    token = TOKEN + "d"
+    zly = klient.post(f"{URL}/domyslny", data={"csrf": csrf_sesji, "token_operacji": token, "rachunek_id": "999999"})
+    assert "komunikat-blad" in zly.text
+    poprawny = klient.post(
+        f"{URL}/domyslny", data={"csrf": csrf_sesji, "token_operacji": token, "rachunek_id": str(rachunek_id)}
+    )
+    assert "KOLEJNEJ" in poprawny.text
+    assert wiersze(ustawienia, "SELECT domyslny FROM rachunek_bankowy") == [(1,)]
+
+
+def test_waluta_po_odmowie_zapisuje_poprawiona_tym_samym_tokenem(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    _dodaj(klient, csrf_sesji)
+    baza_ksiegowa.execute("UPDATE rachunek_bankowy SET waluta = NULL")
+    baza_ksiegowa.commit()
+    rachunek_id = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy")[0][0]
+    token = TOKEN + "w"
+    pusta = klient.post(
+        f"{URL}/waluta", data={"csrf": csrf_sesji, "token_operacji": token, "rachunek_id": str(rachunek_id), "waluta": " "}
+    )
+    assert "Uzupełnij" in pusta.text
+    poprawna = klient.post(
+        f"{URL}/waluta", data={"csrf": csrf_sesji, "token_operacji": token, "rachunek_id": str(rachunek_id), "waluta": "EUR"}
+    )
+    assert "waluta EUR" in poprawna.text
+    assert wiersze(ustawienia, "SELECT waluta FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)) == [("EUR",)]
+
+
+def test_dezaktywuj_po_odmowie_zapisuje_powod_tym_samym_tokenem(klient, konto, csrf_sesji, ustawienia):
+    _dodaj(klient, csrf_sesji, domyslny="1")
+    _dodaj(klient, csrf_sesji, iban=IBAN_2, token=TOKEN + "2")
+    drugi = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy WHERE iban = ?", (IBAN_2,))[0][0]
+    token = TOKEN + "y"
+    bez_powodu = klient.post(
+        f"{URL}/dezaktywuj", data={"csrf": csrf_sesji, "token_operacji": token, "rachunek_id": str(drugi), "powod": " "}
+    )
+    assert "Uzupełnij" in bez_powodu.text
+    z_powodem = klient.post(
+        f"{URL}/dezaktywuj",
+        data={"csrf": csrf_sesji, "token_operacji": token, "rachunek_id": str(drugi), "powod": "zamknięty w banku"},
+    )
+    assert "wycofany z użycia" in z_powodem.text
+    assert wiersze(ustawienia, "SELECT aktywny, domyslny FROM rachunek_bankowy WHERE id = ?", (drugi,)) == [(0, 0)]
