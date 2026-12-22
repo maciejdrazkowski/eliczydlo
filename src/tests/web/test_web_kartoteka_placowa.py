@@ -397,6 +397,8 @@ def test_korekta_umowy_zmienia_wiersz_i_zostawia_dziennik(klient, konto, csrf_se
             "kod_tytulu": "011000",
             "kup": "podwyzszone",
             "pit2": "nie",
+            "pit2_platnikow": "1",
+            "wniosek_31c": "nie",
             "ppk": "nie_uczestniczy",
             "obowiazuje_od": "2026-01-01",
             "obowiazuje_do": "2026-06-30",
@@ -408,6 +410,39 @@ def test_korekta_umowy_zmienia_wiersz_i_zostawia_dziennik(klient, konto, csrf_se
     ]
     assert liczba_dziennika(ustawienia, "umowa_placowa_skorygowana") == 1
     assert PESEL not in odp.text
+
+
+@pokrywa_mutacje("skoryguj_umowe_placowa")
+def test_korekta_bez_liczby_platnikow_i_wniosku_odmawia_i_nie_rusza_umowy(klient, konto, csrf_sesji, ustawienia):
+    """Korekta bez pól PIT-2 i art. 31c nie dostaje ich po cichu. Odmowa wymienia brakujące pola, a umowa
+    z końcem 2026-12-31, dwoma płatnikami i chorobowym zostaje bez zmian."""
+    _umowa(
+        klient, csrf_sesji, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", wymiar_etatu="",
+        obowiazuje_do="2026-12-31", pit2_platnikow="2", dobrowolne_chorobowe="1",
+    )
+    umowa_id = _id_umowy(ustawienia)
+
+    odp = klient.post(
+        f"{URL}/skoryguj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "skoryguj-bez-pol",
+            "umowa_id": str(umowa_id),
+            "rodzaj": "umowa_zlecenia",
+            "odplatnosc": "tak",
+            "kod_tytulu": "041100",
+            "kup": "procent20",
+            "pit2": "tak",
+            "ppk": "nie_uczestniczy",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "",
+            "dobrowolne_chorobowe": "1",
+        },
+    )
+    assert "Skorygowano umowę" not in odp.text
+    assert "Uzupełnij: liczba płatników PIT-2, wniosek o niepobieranie zaliczek." in odp.text
+    assert wiersze(ustawienia, "SELECT obowiazuje_do, pit2_platnikow FROM umowa_placowa") == [("2026-12-31", 2)]
+    assert liczba_dziennika(ustawienia, "umowa_placowa_skorygowana") == 0
 
 
 @pokrywa_mutacje("zakoncz_stope_wypadkowa")
