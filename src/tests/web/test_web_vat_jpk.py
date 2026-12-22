@@ -893,6 +893,7 @@ def test_zakupy_przed_utrata_na_stronie_biora_rok_okresu_a_nie_roku_z_zegara(
     sekcja = re.search(r'id="zakupy-przed-utrata".*?</section>', strona.text, re.S)
     assert sekcja is not None, "brak sekcji zakupów sprzed utraty"
     assert "F/Z1" in sekcja.group(0)
+    assert "920,00 zł" in sekcja.group(0)
 
 
 def test_formularz_wysylki_pokazuje_date_i_sumy_zapisanego_pliku(
