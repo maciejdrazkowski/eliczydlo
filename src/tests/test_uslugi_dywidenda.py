@@ -243,6 +243,50 @@ def test_odsetki_osoby_prawnej_odmawiaja_przed_zapisem(spolka):
     assert _wiersze(conn, "odsetki_wspolnika") == []
 
 
+def test_dywidenda_osoby_prawnej_odmawia_przed_zapisem(spolka):
+    # Dywidenda 10 000 zł dla spółki z DE. Stawka 19 % z PIT dałaby 1 900 zł, ale podatek od dywidendy osoby
+    # prawnej to CIT (art. 22 ust. 1 CIT), więc program odmawia przed zapisem i wiersz PIT-8AR nie powstaje.
+    cfg, conn = spolka
+    uslugi_rezydencja.ustaw(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("rezydencja", nip=NIP_TESTOWY_SPOLKA),
+        odbiorca="Wspólnik Pierwszy",
+        osoba="prawna",
+        kraj="DE",
+        cert_data=date(2027, 1, 1),
+        cert_wazny_do=date(2027, 12, 31),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dywidenda(cfg, conn)
+
+    assert blad.value.kod == "dywidenda.osoba_prawna"
+    assert _wiersze(conn, "dywidenda") == []
+
+
+def test_osoba_prawna_nie_przejmuje_wyplaty_rozliczonej_z_pit(spolka):
+    # Dywidenda 10 000 zł zapisana bez rezydencji idzie z PIT 1 900 zł. Wpisanie wspólnika jako osoby prawnej
+    # przypisałoby mu tę wypłatę przy uzupełnieniu, więc program odmawia i rezydencja nie zapisuje się.
+    cfg, conn = spolka
+    _dywidenda(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_rezydencja.ustaw(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("rezydencja", nip=NIP_TESTOWY_SPOLKA),
+            odbiorca="Wspólnik Pierwszy",
+            osoba="prawna",
+            kraj="DE",
+            cert_data=date(2027, 1, 1),
+            cert_wazny_do=date(2027, 12, 31),
+        )
+
+    assert blad.value.kod == "rezydencja.osoba_prawna_wyplaty_z_pit"
+    assert _wiersze(conn, "rezydencja_odbiorcy") == []
+
+
 def test_odsetki_osoby_fizycznej_nierezydenta_nadal_19_procent(spolka):
     # Ręcznie: 100 000 zł × 19 % = 19 000 zł. Osoba fizyczna z DE płaci PIT 19 % (art. 30a ust. 1 pkt 1 PIT).
     cfg, conn = spolka

@@ -254,23 +254,39 @@ def _opis_incydentu(wiersz: sqlite3.Row) -> str:
     return f"{opis} — {komunikat}" if komunikat else opis
 
 
+#: Udany bieg, który zamyka porażkę operacji (`operacja` bez sufiksu `.nieudana`). Brak wpisu to ta sama
+#: operacja. Dokończenie księgowania i dekretacji zapisują sukces pod własną nazwą, a nie pod nazwą porażki.
+_ZAMYKAJACE_SUKCES: dict[str, tuple[str, ...]] = {
+    "faktura_zaksiegowanie": ("faktura_zaksiegowanie", "faktura_dokonczenie_ksiegowania"),
+    "faktura_korygujaca_zaksiegowanie": ("faktura_korygujaca_zaksiegowana", "faktura_dokonczenie_ksiegowania"),
+    "faktura_dekretacja": ("faktura_dekretacja", "faktura_dokonczenie_dekretacji"),
+}
+
+
 def nieudane_operacje(conn: sqlite3.Connection, *, limit: int = 50) -> tuple[sqlite3.Row, ...]:
-    """Wpisy `*.nieudana` z dziennika — treść panelu „Incydenty". Wpis zostaje otwarty, dopóki
-    później nie ma udanego biegu tej samej operacji na tym samym obiekcie (ta sama `encja` i
-    `encja_id`). Bez tego odfiltrowania martwe wpisy zapełniałyby listę na zawsze. Odczyt,
-    nic nie mutuje. Zwracanie `sqlite3.Row` do GUI ma precedens: `uslugi.ksef.otwarte_proby`."""
+    """Wpisy `*.nieudana` z dziennika — treść panelu „Incydenty”. Wpis zostaje otwarty, dopóki
+    później nie ma udanego biegu zamykającej operacji na tym samym obiekcie (ta sama `encja` i `encja_id`).
+    Bez tego odfiltrowania martwe wpisy zapełniałyby listę na zawsze. Odczyt, nic nie mutuje. Zwracanie
+    `sqlite3.Row` do GUI ma precedens: `uslugi.ksef.otwarte_proby`."""
     conn.row_factory = sqlite3.Row
-    wiersze = conn.execute(
-        "SELECT n.* FROM dziennik_zdarzen AS n WHERE n.operacja LIKE '%.nieudana' "
-        "AND NOT EXISTS ("
-        "  SELECT 1 FROM dziennik_zdarzen AS u"
-        "  WHERE u.id > n.id"
-        "    AND u.operacja = substr(n.operacja, 1, length(n.operacja) - length('.nieudana'))"
-        "    AND u.encja = n.encja AND u.encja_id IS n.encja_id"
-        ") ORDER BY n.id DESC LIMIT ?",
-        (limit,),
+    porazki = conn.execute(
+        "SELECT * FROM dziennik_zdarzen WHERE operacja LIKE '%.nieudana' ORDER BY id DESC"
     ).fetchall()
-    return tuple(wiersze)
+    otwarte: list[sqlite3.Row] = []
+    for porazka in porazki:
+        baza = str(porazka["operacja"])[: -len(".nieudana")]
+        zamykajace = _ZAMYKAJACE_SUKCES.get(baza, (baza,))
+        znaki = ", ".join("?" for _ in zamykajace)
+        zamknieta = conn.execute(
+            f"SELECT 1 FROM dziennik_zdarzen WHERE id > ? AND operacja IN ({znaki}) "
+            "AND encja = ? AND encja_id IS ? LIMIT 1",
+            (porazka["id"], *zamykajace, porazka["encja"], porazka["encja_id"]),
+        ).fetchone()
+        if zamknieta is None:
+            otwarte.append(porazka)
+            if len(otwarte) >= limit:
+                break
+    return tuple(otwarte)
 
 
 def wersje_regul_zamknietych(conn: sqlite3.Connection, rok: int) -> tuple[tuple[str, str], ...]:

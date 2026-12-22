@@ -293,6 +293,24 @@ def test_sprzedaz_z_kasy_wchodzi_do_limitu_vat(conn):
     assert podatki_maly.obrot_sprzedazy_vat_roku(conn, 2027) == Decimal("0")
 
 
+def test_faktura_do_paragonu_nie_wchodzi_do_limitu_drugi_raz(conn):
+    # Raport kasy za maj 2026 to 1230,00 zł brutto. Faktura do paragonu (FP) z tego samego utargu, 2460,00 zł
+    # brutto (netto 2000,00 + VAT 460,00), jest tą samą sprzedażą: limit liczy 1230,00 zł, a nie 3690,00 zł.
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2026-05', 'RO/2026/0001', '2026-05-31', '23', '1230.00', '1000.00', "
+        "'230.00', '1000.00', '230.00')"
+    )
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod_sprzedazy, data_wystawienia, typ_dokumentu, k_19, k_20) VALUES ('2026-05', 1, '1234563218', "
+        "'Kontrahent', 'FP/2026/1', '2026-05-31', 'FP', '2000.00', '460.00')"
+    )
+    conn.execute("PRAGMA foreign_keys = ON")
+    assert podatki_maly.obrot_sprzedazy_vat_roku(conn, 2026) == Decimal("1230.00")
+
+
 def test_sama_sprzedaz_z_kasy_ponad_limit_odmawia_v7k(conn):
     # Sprzedaż tylko z kasy, bez faktur: 8 600 001,00 zł brutto. Netto 8 600 001 / 1,23 = 6 991 870,73 zł,
     # VAT 1 608 130,27 zł (suma 8 600 001,00). Limit 2 000 000 euro przy kursie 4,30 to 8 600 000 zł, więc
