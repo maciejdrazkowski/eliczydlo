@@ -670,5 +670,29 @@ def test_odczyt_zaplat_bez_daty_zlecenia_zwraca_zaplate_i_po_ustawieniu_nie(conn
     assert _data_zlecenia_pozycji(conn, bez_daty) == "2027-01-04"
 
 
+def _przypnij_do_faktury(conn, pozycja_id: int, faktura_id: int, zaplata_mpp: int = 0) -> None:
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_zakupu_id = ?, zaplata_mpp = ? WHERE id = ?",
+        (faktura_id, zaplata_mpp, pozycja_id),
+    )
+    conn.commit()
+
+
+def test_odczyt_zaplat_bez_daty_pomija_zwrot_mpp_i_fakture_do_progu(conn, tmp_path):
+    """Lista bez daty zlecenia zostawia tylko zapłatę, przy której data zmienia ocenę. Zwrot (kwota dodatnia),
+    zapłata MPP i zapłata za fakturę 10 000 zł (poniżej 15 000 zł) nie są na liście. Zapłata 24 600 zł za fakturę
+    24 600 zł bez MPP zostaje."""
+    zwrot = _platnosc(conn, data="2027-01-05", kwota="24600.00")
+    _przypnij_do_faktury(conn, zwrot, _zakup(conn, tmp_path, numer="FZ-LST3"))
+    mpp = _platnosc(conn, data="2027-01-06")
+    _przypnij_do_faktury(conn, mpp, _zakup(conn, tmp_path, numer="FZ-LST4"), zaplata_mpp=1)
+    mala = _platnosc(conn, data="2027-01-07", kwota="-10000.00")
+    _przypnij_do_faktury(conn, mala, _zakup(conn, tmp_path, numer="FZ-LST5", brutto="10000.00", vat="1000.00"))
+    wazna = _platnosc(conn, data="2027-01-08")
+    _przypnij_do_faktury(conn, wazna, _zakup(conn, tmp_path, numer="FZ-LST6"))
+
+    assert [z.pozycja_id for z in dop.zaplaty_bez_daty_zlecenia(conn)] == [wazna]
+
+
 def _data_zlecenia_pozycji(conn, pozycja_id: int) -> str | None:
     return conn.execute("SELECT data_zlecenia FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0]

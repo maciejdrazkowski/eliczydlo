@@ -66,6 +66,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kpir import roznice_kursowe
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 
@@ -1263,13 +1264,16 @@ def ustaw_date_zlecenia(conn: sqlite3.Connection, pozycja_id: int, *, data_zlece
 
 
 def zaplaty_bez_daty_zlecenia(conn: sqlite3.Connection) -> tuple[ZaplataBezDatyZlecenia, ...]:
-    """Czysty ODCZYT: zapłaty dopasowane do faktury zakupu, którym nie wpisano daty zlecenia przelewu.
-    Dopasowanie automatyczne i wpisy sprzed migracji 0319 zostawiają ją pustą, a bez niej zapłata nie jest
-    oceniana (rachunek w wykazie, status VAT dostawcy, koszt), więc właściciel musi ją widzieć i uzupełnić
-    (`ustaw_date_zlecenia`). Nic nie zapisuje."""
+    """Czysty ODCZYT: zapłaty dopasowane do faktury zakupu, którym nie wpisano daty zlecenia przelewu, a których
+    ocena od tej daty zależy. Dopasowanie automatyczne i wpisy sprzed migracji 0319 zostawiają ją pustą, a bez niej
+    zapłata nie jest oceniana (rachunek w wykazie, status VAT dostawcy, koszt), więc właściciel musi ją widzieć
+    i uzupełnić (`ustaw_date_zlecenia`). Zwroty, zapłaty MPP i zapłaty, przy których data nie zmienia oceny, na liście
+    nie są (`_data_zlecenia_zmienia_ocene`). Nic nie zapisuje."""
     wiersze = conn.execute(
-        "SELECT id, data_waluty, kwota, opis, faktura_zakupu_id FROM wyciag_pozycja "
-        "WHERE faktura_zakupu_id IS NOT NULL AND data_zlecenia IS NULL ORDER BY data_waluty, id"
+        "SELECT w.id, w.data_waluty, w.kwota, w.opis, w.faktura_zakupu_id, w.zaplata_mpp, "
+        "f.data_wystawienia, f.art17_dostawa, f.kraj_dostawcy "
+        "FROM wyciag_pozycja w JOIN faktura_zakupu f ON f.id = w.faktura_zakupu_id "
+        "WHERE w.data_zlecenia IS NULL ORDER BY w.data_waluty, w.id"
     ).fetchall()
     return tuple(
         ZaplataBezDatyZlecenia(
@@ -1280,7 +1284,41 @@ def zaplaty_bez_daty_zlecenia(conn: sqlite3.Connection) -> tuple[ZaplataBezDatyZ
             faktura_zakupu_id=w[4],
         )
         for w in wiersze
+        if _data_zlecenia_zmienia_ocene(
+            conn,
+            kwota=_dec(w[2]),
+            zaplata_mpp=w[5],
+            faktura_zakupu_id=w[4],
+            data_wystawienia=w[6],
+            art17_dostawa=w[7],
+            kraj_dostawcy=w[8],
+        )
     )
+
+
+def _data_zlecenia_zmienia_ocene(
+    conn: sqlite3.Connection,
+    *,
+    kwota: Decimal,
+    zaplata_mpp: int | None,
+    faktura_zakupu_id: int,
+    data_wystawienia: str,
+    art17_dostawa: int | None,
+    kraj_dostawcy: str | None,
+) -> bool:
+    """Czy brak daty zlecenia przelewu zmienia ocenę tej zapłaty w `uslugi.kontrahenci.komunikat_kosztu_faktury`.
+    Zwrot (kwota dodatnia) nie jest zapłatą. Zapłata MPP nie jest oceniana wcale (art. 22p ust. 4 pkt 3 PIT).
+    Dostawa rozliczana przez nabywcę nie ma rachunku ani statusu VAT dostawcy do sprawdzenia. Faktura do progu
+    nie daje wyłączenia. Gdy próg się nie da ustalić (brak kursu), zapłata zostaje na liście: program nie wie,
+    że data nie ma znaczenia."""
+    if kwota >= 0 or zaplata_mpp or art17_dostawa or (kraj_dostawcy or "PL") != "PL":
+        return False
+    try:
+        _, brutto_pln = kwoty_pln_zakupu(conn, faktura_zakupu_id)
+    except BankError:
+        return True
+    prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.fromisoformat(data_wystawienia))
+    return brutto_pln > prog
 
 
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int) -> None:

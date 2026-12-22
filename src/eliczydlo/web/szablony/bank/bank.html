@@ -100,7 +100,7 @@
     <h2 id="naglowek-bez-daty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Zapłaty za faktury zakupu bez daty zlecenia</h2>
     {% if zaplaty_bez_daty is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif zaplaty_bez_daty %}<span class="plakietka plakietka-uwaga">{{ zaplaty_bez_daty|length }} bez daty</span>{% else %}<span class="plakietka plakietka-ok">wszystkie z datą</span>{% endif %}
   </div>
-  <p class="przytlumiony">Zapłata dopasowana do faktury zakupu bez daty zlecenia przelewu nie jest oceniana: program nie zgaduje rachunku w wykazie ani statusu VAT dostawcy i nie wylicza kosztu. Datę wpisz z potwierdzenia banku.</p>
+  <p class="przytlumiony">Zapłata za fakturę zakupu powyżej 15 000 zł, bez MPP i bez rozliczenia przez nabywcę, nie jest oceniana bez daty zlecenia przelewu: program nie zgaduje rachunku w wykazie ani statusu VAT dostawcy i nie wylicza kosztu. Datę wpisz z potwierdzenia banku.</p>
   {% if odmowy.bez_daty %}{{ komunikat("blad", "Nie udało się odczytać zapłat bez daty zlecenia: " ~ odmowy.bez_daty) }}{% endif %}
   {% if zaplaty_bez_daty %}
     <div class="tabela-przewijana">

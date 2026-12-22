@@ -1190,7 +1190,7 @@ class EkranBank(QWidget):
                     if len(zaplaty) < 5
                     else "zapłat czeka"
                 )
-                + " na datę zlecenia przelewu. Bez niej program nie ocenia rachunku w wykazie ani statusu VAT "
+                + " na datę zlecenia przelewu (faktury powyżej 15 000 zł). Bez niej program nie ocenia rachunku w wykazie ani statusu VAT "
                 "dostawcy i nie wylicza kosztu. Zaznacz wiersz i kliknij „Ustaw datę zlecenia…”."
             )
         else:
