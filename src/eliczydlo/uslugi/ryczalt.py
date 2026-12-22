@@ -534,6 +534,8 @@ def skoryguj_przychod(
                 czesci = [(wpis, kwota)]
             # Kolumny 5-7 opisują dowód korygujący, ten sam dla każdego wiersza podziału, a wystawiony
             # do faktury wpisu korygowanego. Dlatego niosą jego deklarację, nie wiersza, z którego schodzi stawka.
+            # Cecha najmu idzie z wpisu korygowanego: korekta zmniejsza ten przychód, a stawka z podziału tylko
+            # wskazuje pasmo progu, z którego schodzi kwota.
             dane_wpisu = DaneKontrahenta(
                 nr_ksef=wpis.nr_ksef,
                 kraj=wpis.kontrahent_kraj,
@@ -552,7 +554,7 @@ def skoryguj_przychod(
                     stawka_procent=pierwotny.stawka_procent,
                     korygowany_id=pierwotny.id,
                     podmiot_powiazany=pierwotny.podmiot_powiazany,
-                    najem_prywatny=pierwotny.najem_prywatny,
+                    najem_prywatny=wpis.najem_prywatny,
                     dane_kontrahenta=dane_wpisu,
                 )
                 dziennik.zapisz(
@@ -578,7 +580,7 @@ def skoryguj_przychod(
                         stawka_procent=pierwotny.stawka_procent,
                         korygowany_id=pierwotny.id,
                         podmiot_powiazany=pierwotny.podmiot_powiazany,
-                        najem_prywatny=pierwotny.najem_prywatny,
+                        najem_prywatny=wpis.najem_prywatny,
                         nr_ksef=dane_wpisu.nr_ksef,
                         kontrahent_kraj=dane_wpisu.kraj,
                         kontrahent_id=dane_wpisu.identyfikator,

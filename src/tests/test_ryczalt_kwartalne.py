@@ -388,3 +388,49 @@ def test_kwartalna_odmawia_gdy_pkt_4_roku_poprzedniego_nie_ma_cechy_najmu(kwarta
         uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
     assert blad.value.kod == "ryczalt.najem_nieustalony"
     assert f"najem-ustaw --id {wiersz} " in str(blad.value)
+
+
+def test_korekta_pkt_4_zdejmuje_cechy_wpisu_korygowanego_nie_wiersza_stawki(kwartalna):
+    # 2026 r., kurs 4: limit 200 000 euro = 800 000 zł. Wpis A: 100 000 zł najmu (pkt 4, stawka 8,5 %, bo mieści się
+    # w progu 100 000 zł). Wpis B: 850 000 zł działalności (pkt 4, stawka 12,5 %). Korekta A o 100 000 zł schodzi
+    # z wyższego pasma, czyli z wiersza B, ale niesie cechę wpisu A (najem). Przychód z działalności zostaje
+    # 850 000 zł, więc odmowa z limitu. Gdyby korekta niosła cechę B (działalność), z działalności zeszłoby
+    # 100 000 zł: 750 000 zł i limit by przeszedł.
+    cfg, conn = kwartalna
+    wpis_a = uslugi_ryczalt.dodaj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 3, 1),
+        kwota=Decimal("100000"),
+        punkt="4",
+        numer_dowodu="NAJ/2026",
+        data_wpisu=date(2026, 3, 1),
+        dzisiaj=DZISIAJ,
+        najem_prywatny=True,
+    )
+    uslugi_ryczalt.dodaj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 6, 10),
+        kwota=Decimal("850000"),
+        punkt="4",
+        numer_dowodu="DZ/2026",
+        data_wpisu=date(2026, 6, 10),
+        dzisiaj=DZISIAJ,
+        najem_prywatny=False,
+    )
+    uslugi_ryczalt.skoryguj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        id_wpisu=wpis_a.id,
+        kwota=Decimal("100000"),
+        numer_dowodu="KNAJ/2026",
+        data_uzyskania=date(2026, 6, 15),
+        data_wpisu=date(2026, 6, 15),
+        dzisiaj=DZISIAJ,
+    )
+    _wpis(conn, date(2027, 1, 10), "1000", "FV/2027")
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
+    assert blad.value.kod == "ryczalt.limit_wplat_kwartalnych"
+    assert "(850000.00 zł)" in str(blad.value)
