@@ -1037,3 +1037,76 @@ def test_korekty_ulgi_nie_zmieniaja_przychodu_do_progu(spolka) -> None:
     assert podatki_cit.przychod_podatkowy_narastajaco(conn, okres=okres, na_dzien=dzien) == (
         podatki_cit.przychod_narastajaco(conn, okres=okres, na_dzien=dzien)
     )
+
+
+def test_zaplacony_rozrachunek_odmawia_wpisu_bez_zmiany_ewidencji(spolka) -> None:
+    """Rozrachunek 1230,00 zł już w całości zapłacony: ulga z art. 18f dotyczy tylko kwoty niezapłaconej, więc
+    wpis odmawia (`cit.zly_dlug_zaplacony`) i ewidencja różnic zostaje taka sama."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    _zaplac(cfg, conn, faktura_id)
+    przed = _roznice(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            conn,
+            kontekst=kontekst_testowy("ulga po zapłacie"),
+            rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
+            na_dzien=date(2027, 7, 6),
+            potwierdzam_warunki=True,
+            koszt_tekst="1000,00",
+        )
+    assert blad.value.kod == "cit.zly_dlug_zaplacony"
+    assert _roznice(conn) == przed
+
+
+def test_etap_rozliczenia_bez_wplaty_odmawia_bez_zmiany_ewidencji(spolka) -> None:
+    """Po wpisie 90. dnia bez żadnej wpłaty nie ma korekty odwrotnej do ujmowania (`cit.zly_dlug_niezaplacony`).
+    Ręcznie: korekty odwrotne idą za wpłaty po 90. dniu, a wpłat nie było, więc zero nowych wierszy."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    uslugi_cit.ujmij_zly_dlug(
+        conn,
+        kontekst=kontekst_testowy("ulga"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=date(2027, 7, 1),
+        potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
+    )
+    przed = _roznice(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            conn,
+            kontekst=kontekst_testowy("rozliczenie bez wpłaty"),
+            rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
+            na_dzien=date(2027, 7, 1),
+            potwierdzam_warunki=True,
+        )
+    assert blad.value.kod == "cit.zly_dlug_niezaplacony"
+    assert _roznice(conn) == przed
+
+
+def test_zamkniety_okres_odmawia_wpisu_bez_zmiany_ewidencji(spolka) -> None:
+    """Okres 2027 zamknięty: korekta z art. 18f wchodzi do zeznania za ten rok, więc program odmawia
+    (`cit.zly_dlug_okres_zamkniety`) i nic nie zapisuje. Status ustawiony wprost w bazie, bo `zamknij_okres`
+    wymaga dnia po końcu roku i pełnego zamknięcia ksiąg; ten test sprawdza tylko odmowę przed zapisem."""
+    cfg, conn, okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE id = ?", (okres_id,))
+    conn.commit()
+    przed = _roznice(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            conn,
+            kontekst=kontekst_testowy("ulga w zamkniętym okresie"),
+            rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
+            na_dzien=date(2027, 7, 1),
+            potwierdzam_warunki=True,
+            koszt_tekst="1000,00",
+        )
+    assert blad.value.kod == "cit.zly_dlug_okres_zamkniety"
+    assert _roznice(conn) == przed
