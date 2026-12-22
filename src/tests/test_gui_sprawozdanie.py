@@ -363,12 +363,10 @@ def test_eksport_zapisuje_plik_w_biezacych_nie_w_eksporcie(
     try:
         ekran = okno._ekran_sprawozdanie
         assert ekran is not None
-        with qtbot.waitSignal(
-            pomost_zadan.wynik_gotowy,
-            timeout=10000,
-            check_params_cb=_wynik_zlecenia(sprawozdanie_modul._POL_SPRAWOZDANIE),
-        ):
-            ekran.odswiez()
+        ekran.odswiez()
+        # Czekanie na stan przycisku, a nie na sygnał: odpowiedź sprawozdania może wyjść, zanim `waitSignal`
+        # zacznie słuchać. Przycisk startuje wyłączony i włącza go dopiero odpowiedź, więc stan jest dowodem.
+        qtbot.waitUntil(lambda: ekran._przycisk_eksport.isEnabled(), timeout=10000)
         assert ekran._przycisk_eksport.isEnabled()
 
         katalog_biezace = okno._cfg.sciezka("biezace") / str(ROK) / "sprawozdanie"

@@ -22,6 +22,7 @@ from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_korekty_vat_uslugi import _wejscie_pojazdu
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 NIP_DOSTAWCY = "1112223344"
 POLOWA = Decimal("0.5")
@@ -72,8 +73,14 @@ def _faktura(
         """,
         (nr, f"FV/{nr}", NIP_DOSTAWCY, netto, vat, str(Decimal(netto) + Decimal(vat)), zrodlo),
     )
+    # Zakup z KSeF dostaje realny plik XML: bez niego zasilanie odmawia odliczenia.
+    faktura_id = db.wymagany_lastrowid(cur)
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (plik_xml_zakupu(conn, f"zakup-{faktura_id}"), faktura_id),
+    )
     conn.commit()
-    return db.wymagany_lastrowid(cur)
+    return faktura_id
 
 
 def _ksieguj(
@@ -375,7 +382,7 @@ def test_zakup_spoza_ksef_zwykly_tor_odmawia(conn, cfg):
     f = _faktura(conn, nr="POZA-KSEF/X/2", netto="1000.00", vat="230.00", zrodlo="poza_ksef")
     conn.execute("UPDATE faktura_zakupu SET netto_pln = '1000.00' WHERE id = ?", (f,))
     conn.commit()
-    with pytest.raises(NieprawidloweDaneError, match="zakup-zagraniczny") as blad:
+    with pytest.raises(NieprawidloweDaneError, match="kpir zaksieguj zakup-zagraniczny") as blad:
         _ksieguj(conn, cfg, f, odliczenie="brak")
     assert blad.value.kod == "kpir.zakup_spoza_ksef_inna_droga"
     assert conn.execute(

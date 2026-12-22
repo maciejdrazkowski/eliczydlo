@@ -58,7 +58,7 @@ ADAPTERY_ZDALNE = (
     "zrob_kopie_zapasowa",
     "sprawdz_integralnosc_bazy", "testuj_odtworzenie_kopii", "wyslij_kopie_do_celow",
     "zapisz_ustawienia_firmy", "zmien_srodowisko_ksef", "ustaw_date_dokumentu",
-    "powiaz_dokument_z_encja", "oznacz_dokument_duplikatem", "oznacz_dokumenty_rozne",
+    "powiaz_dokument_z_encja", "odwiaz_dokument_z_encja", "oznacz_dokument_duplikatem", "oznacz_dokumenty_rozne",
     "dokoncz_ksiegowanie", "zadekretuj_fakture_sprzedazy", "wykonaj_ksef_pull",
     "zaksieguj_fakture_zakupu", "dodaj_zakup_zagraniczny", "zadekretuj_fakture_zakupu",
     "cofnij_pominiecie_faktury_zakupu", "pomin_fakture_zakupu", "sprawdz_kontrahenta",

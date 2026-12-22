@@ -30,10 +30,12 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7k import _WYTWORZENIE, _zapisz_config
-from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu, plik_xml_zakupu
 
 _NS = "{http://crd.gov.pl/wzor/2025/12/19/14089/}"
 NETTO = Decimal("10000.00")
@@ -469,6 +471,67 @@ def test_zaplata_z_gotowki_liczy_sie_jako_zaplata_zakupu(conn):
     assert [kwoty for _, kwoty in wiersze] == [{"k_42": Decimal("5000.00"), "k_43": Decimal("1150.00")}]
 
 
+def _zakup_p16_memorialowy(conn) -> int:
+    """Zakup z KSeF od sprzedawcy na metodzie kasowej (P_16 = 1): netto 1000,00 zł, VAT 230,00 zł, wpływ 20.11.2026.
+    Nabywca jest memoriałowy (profil bez metody kasowej), więc wiersz dostaje `kasowa = 1` tylko z P_16."""
+    _profil(conn, metoda_kasowa=False)
+    faktura_id = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2026-11-20", przyjecie_ksef="2026-11-20"
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (plik_xml_zakupu(conn, "zakup-p16", "1"), faktura_id)
+    )
+    conn.commit()
+    return faktura_id
+
+
+def test_nabywca_memorialowy_z_zakupem_p16_odlicza_z_zaplat(conn, cfg):
+    """Ręcznie: brutto 1230,00 (netto 1000,00 + VAT 230,00), P_16 = 1, ujête w listopadzie 2026. Zapłata 615,00
+    w grudniu to połowa brutto: VAT 230 × 615 / 1230 = 115,00 i netto 1000 × 615 / 1230 = 500,00. Odliczenie idzie
+    w grudniu, w listopadzie nic. Druga zapłata 615,00 w styczniu daje resztę tą samą kwotą. Bez poprawki wiersz się
+    nie zapisywał (odmowa z P_16), więc test jest czerwony."""
+    faktura_id = _zakup_p16_memorialowy(conn)
+
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+
+    assert _krotki(conn, "SELECT kasowa FROM rejestr_vat_zakup") == [(1,)]
+    assert vat_kasowy.zakupy_okresu(conn, "2026-11") == []
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2026, 12, 10), kwota="615,00",
+    )
+    assert vat_kasowy.zakupy_okresu(conn, "2026-11") == []
+    assert [kwoty for _, kwoty in vat_kasowy.zakupy_okresu(conn, "2026-12")] == [
+        {"k_42": Decimal("500.00"), "k_43": Decimal("115.00")}
+    ]
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 1, 8), kwota="615,00",
+    )
+    assert [kwoty for _, kwoty in vat_kasowy.zakupy_okresu(conn, "2027-01")] == [
+        {"k_42": Decimal("500.00"), "k_43": Decimal("115.00")}
+    ]
+
+
+def test_koszt_kpir_zakupu_p16_ksieguje_sie_od_razu_netto(conn, cfg):
+    """Koszt w KPiR idzie od razu w miesiącu wpływu, netto 1000,00 zł. VAT wchodzi z zapłat (test wyżej). Odmowa
+    z rejestru cofała księgowanie KPiR w tej samej transakcji, więc bez poprawki koszt nie był zapisany."""
+    faktura_id = _zakup_p16_memorialowy(conn)
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy(),
+        miesiac="2026-11",
+        kolumna_kosztu="13",
+        odliczenie="pelne",
+        srodek_trwaly=False,
+    )
+
+    assert Decimal(str(wynik.koszt_w_kpir)) == Decimal("1000.00")
+
+
 def test_zaplac_zakup_zapisuje_zaplate_i_odlicza_w_jej_miesiacu(conn, cfg):
     faktura_id = _zakup_kasowy(conn)
     uslugi_vat_kasowy.zaplac_zakup(
@@ -503,6 +566,119 @@ def test_zaplac_zakup_odmawia_nadplaty(conn, cfg):
         )
     assert blad.value.kod == "podatki.vat_kasowy_zakup_nadplata"
     assert _krotki(conn, "SELECT count(*) FROM vat_kasowy_zaplata_zakup") == [(1,)]
+
+
+def _zaplata_gotowka_zakupu(conn, faktura_id: int, data: date, kwota: str) -> None:
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn, faktura_zakupu_id=faktura_id, data=data, kwota_tekst=kwota, kontekst=kontekst_testowy(),
+    )
+
+
+def test_gotowka_potem_reczna_ta_sama_odmawia_i_nie_dopisuje_wiersza(conn, cfg):
+    # Zakup 12 300,00 zł brutto, VAT 2 300,00 zł. Gotówka 6 150,00 zł z 10.05.2027 zapisana najpierw. Ta sama kwota
+    # ręcznie tego dnia to ta sama zapłata, która liczy się raz. VAT do odliczenia: 2 300 × 6 150 / 12 300 = 1 150,00 zł.
+    faktura_id = _zakup_kasowy(conn)
+    _zaplata_gotowka_zakupu(conn, faktura_id, date(2027, 5, 10), "6150,00")
+    (id_gotowki,) = conn.execute("SELECT id FROM zaplata_bez_rachunku").fetchone()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_kasowy.zaplac_zakup(
+            cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+            data_zaplaty=date(2027, 5, 10), kwota="6150,00",
+        )
+
+    assert blad.value.kod == "podatki.vat_kasowy_juz_zapisana_gotowka"
+    assert f"wpis nr {id_gotowki}" in str(blad.value)
+    assert f"podatki vat-kasowy cofnij --rodzaj bez_rachunku --id {id_gotowki}" in str(blad.value)
+    assert _krotki(conn, "SELECT count(*) FROM vat_kasowy_zaplata_zakup") == [(0,)]
+    assert _krotki(conn, "SELECT count(*) FROM zaplata_bez_rachunku") == [(1,)]
+    assert [kwoty for _, kwoty in vat_kasowy.zakupy_okresu(conn, "2027-05")] == [
+        {"k_42": Decimal("5000.00"), "k_43": Decimal("1150.00")}
+    ]
+
+
+def test_reczna_potem_gotowka_ta_sama_odmawia_i_nie_dopisuje_wiersza(conn, cfg):
+    # Ta sama zapłata 6 150,00 zł z 10.05.2027, najpierw ręcznie na metodzie kasowej, potem gotówką tego dnia.
+    # VAT do odliczenia nadal 2 300 × 6 150 / 12 300 = 1 150,00 zł, bo drugi wiersz nie powstaje.
+    faktura_id = _zakup_kasowy(conn)
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 5, 10), kwota="6150,00",
+    )
+    (id_wpisu,) = conn.execute("SELECT id FROM vat_kasowy_zaplata_zakup").fetchone()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zaplata_gotowka_zakupu(conn, faktura_id, date(2027, 5, 10), "6150,00")
+
+    assert blad.value.kod == "zaplata.juz_zapisana_reczna"
+    assert f"wpis nr {id_wpisu}" in str(blad.value)
+    assert f"podatki vat-kasowy cofnij --rodzaj zakup --id {id_wpisu}" in str(blad.value)
+    assert _krotki(conn, "SELECT count(*) FROM zaplata_bez_rachunku") == [(0,)]
+    assert _krotki(conn, "SELECT count(*) FROM vat_kasowy_zaplata_zakup") == [(1,)]
+    assert [kwoty for _, kwoty in vat_kasowy.zakupy_okresu(conn, "2027-05")] == [
+        {"k_42": Decimal("5000.00"), "k_43": Decimal("1150.00")}
+    ]
+
+
+@pytest.mark.parametrize(("dzien", "kwota"), [(date(2027, 5, 11), "6150,00"), (date(2027, 5, 10), "1000,00")])
+def test_gotowka_potem_reczna_inny_dzien_albo_kwota_przechodzi(conn, cfg, dzien, kwota):
+    faktura_id = _zakup_kasowy(conn)
+    _zaplata_gotowka_zakupu(conn, faktura_id, date(2027, 5, 10), "6150,00")
+
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=dzien, kwota=kwota,
+    )
+
+    assert _krotki(conn, "SELECT count(*) FROM vat_kasowy_zaplata_zakup") == [(1,)]
+    assert _krotki(conn, "SELECT count(*) FROM zaplata_bez_rachunku") == [(1,)]
+
+
+@pytest.mark.parametrize(("dzien", "kwota"), [(date(2027, 5, 11), "6150,00"), (date(2027, 5, 10), "1000,00")])
+def test_reczna_potem_gotowka_inny_dzien_albo_kwota_przechodzi(conn, cfg, dzien, kwota):
+    faktura_id = _zakup_kasowy(conn)
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 5, 10), kwota="6150,00",
+    )
+
+    _zaplata_gotowka_zakupu(conn, faktura_id, dzien, kwota)
+
+    assert _krotki(conn, "SELECT count(*) FROM vat_kasowy_zaplata_zakup") == [(1,)]
+    assert _krotki(conn, "SELECT count(*) FROM zaplata_bez_rachunku") == [(1,)]
+
+
+def test_zapis_napisem_porownuje_kwote_liczbowo(conn, cfg):
+    # Ręczna zapłata zapisana jako "6150" bez groszy i gotówka "6150,00" zapisana jako "6150.00" to ta sama kwota.
+    faktura_id = _zakup_kasowy(conn)
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 5, 10), kwota="6150",
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zaplata_gotowka_zakupu(conn, faktura_id, date(2027, 5, 10), "6150,00")
+
+    assert blad.value.kod == "zaplata.juz_zapisana_reczna"
+    assert _krotki(conn, "SELECT count(*) FROM zaplata_bez_rachunku") == [(0,)]
+
+
+def test_zwrot_z_kwota_ujemna_nie_jest_powtorka_dodatniej_zaplaty(conn, cfg):
+    # Zwrot -6 150,00 zł z tego samego dnia nie jest powtórką zapłaty 6 150,00 zł: znak wchodzi do porównania.
+    faktura_id = _zakup_kasowy(conn)
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-05-10', '-6150.00')",
+        (faktura_id,),
+    )
+    conn.commit()
+
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 5, 10), kwota="6150,00",
+    )
+
+    assert _krotki(conn, "SELECT count(*) FROM vat_kasowy_zaplata_zakup") == [(2,)]
 
 
 def test_zaplac_zakup_spoza_metody_kasowej_odmawia(conn, cfg):

@@ -29,7 +29,13 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import kartoteka as fak_kartoteka
-from eliczydlo.faktury.model import ROLA_PODMIOT3_GV, ROLA_PODMIOT3_JST, DaneFaktury, podmioty_znacznika
+from eliczydlo.faktury.model import (
+    ROLA_PODMIOT3_GV,
+    ROLA_PODMIOT3_JST,
+    DaneFaktury,
+    PozycjaFaktury,
+    podmioty_znacznika,
+)
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -72,6 +78,7 @@ def dodaj_pozycje(
     stawka_vat: str,
     zalacznik_15: bool,
     kontekst: Kontekst,
+    towar_zal15: str | None = None,
 ) -> int:
     """Nowa definicja pozycji + wpis w dzienniku zdarzeń."""
     with operacja(conn, kontekst), transakcja(conn):
@@ -82,6 +89,7 @@ def dodaj_pozycje(
             cena_netto=cena_netto,
             stawka_vat=stawka_vat,
             zalacznik_15=zalacznik_15,
+            towar_zal15=towar_zal15,
         )
         dziennik.zapisz(
             conn,
@@ -94,6 +102,7 @@ def dodaj_pozycje(
                 "cena_netto": cena_netto,
                 "stawka_vat": stawka_vat,
                 "zalacznik_15": zalacznik_15,
+                "towar_zal15": towar_zal15,
             },
         )
     return pozycja_id
@@ -188,6 +197,23 @@ def suma_planu(
 # ---------------------------------------------------------------------
 
 
+def _wiersze_planu_z_pozycji(pozycje: tuple[PozycjaFaktury, ...]) -> list[dict[str, object]]:
+    """Pozycje faktury źródłowej jako wiersze planu w kształcie formularza. Rodzaj towar/usługa z załącznika
+    nr 15 idzie razem z pozycją, bo bramka V7K liczy próg z towarów; `None` zostaje „nie podano”."""
+    return [
+        {
+            "nazwa": p.nazwa,
+            "ilosc": str(p.ilosc),
+            "jm": p.jm,
+            "cena_netto": str(p.cena_netto),
+            "stawka_vat": p.stawka_vat,
+            "zalacznik_15": p.zalacznik_15,
+            "towar_zal15": None if p.towar_zal15 is None else ("towar" if p.towar_zal15 else "usluga"),
+        }
+        for p in pozycje
+    ]
+
+
 def _znacznik_planu(
     znacznik: str, tak: bool | None, nip: str | None, nazwa: str | None, rola: int, opis: str
 ) -> tuple[bool, str | None, str | None]:
@@ -232,6 +258,10 @@ def _plan_z_danych(
         "usluga_budowlana": dane.usluga_budowlana,
         "usluga_art19a_5pkt4": dane.usluga_art19a_5pkt4,
         "usluga_okresowa": dane.usluga_okresowa,
+        # Flaga idzie z planu, a okresu plan z faktury nie niesie: wystawienie odmawia do uzupełnienia okresu.
+        "usluga_art19a_ust3_4": dane.usluga_art19a_ust3_4,
+        # Potwierdzenie wywozu idzie ze źródła: 0 EX do nabywcy z UE bez niego plan wystawiłby odmową.
+        "potwierdzenie_wywozu": dane.potwierdzenie_wywozu,
         # Waluta, kod kraju i rodzaj identyfikatora przechodzą ze źródła
         # jak reszta nagłówka: formularz przy zatwierdzeniu wymaga ich
         # jawnie (`_przygotuj_dane_z_formularza` odmawia bez nich), a
@@ -384,17 +414,7 @@ def plan_podobnej(
                 termin=None,
                 nabywca_nip=dane.nabywca.nip,
                 pola=pola,
-                pozycje=[
-                    {
-                        "nazwa": p.nazwa,
-                        "ilosc": str(p.ilosc),
-                        "jm": p.jm,
-                        "cena_netto": str(p.cena_netto),
-                        "stawka_vat": p.stawka_vat,
-                        "zalacznik_15": p.zalacznik_15,
-                    }
-                    for p in dane.pozycje
-                ],
+                pozycje=_wiersze_planu_z_pozycji(dane.pozycje),
                 termin_platnosci_dni=termin_dni,
                 gtu=gtu_zapis,
                 tp=tp,
@@ -454,6 +474,8 @@ def dodaj_szablon(
     usluga_budowlana: bool,
     usluga_art19a_5pkt4: bool,
     usluga_okresowa: bool,
+    usluga_art19a_ust3_4: bool = False,
+    okres_regula: str | None = None,
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
     od: date,
@@ -494,6 +516,8 @@ def dodaj_szablon(
             usluga_budowlana=usluga_budowlana,
             usluga_art19a_5pkt4=usluga_art19a_5pkt4,
             usluga_okresowa=usluga_okresowa,
+            usluga_art19a_ust3_4=usluga_art19a_ust3_4,
+            okres_regula=okres_regula,
             co_ile_miesiecy=co_ile_miesiecy,
             dzien_wystawienia=dzien_wystawienia,
             od=od,
@@ -520,6 +544,8 @@ def dodaj_szablon(
                 "usluga_budowlana": usluga_budowlana,
                 "usluga_art19a_5pkt4": usluga_art19a_5pkt4,
                 "usluga_okresowa": usluga_okresowa,
+                "usluga_art19a_ust3_4": usluga_art19a_ust3_4,
+                "okres_regula": okres_regula,
                 "jst": jst,
                 "gv": gv,
             },
@@ -733,6 +759,11 @@ def przygotuj_plany_cykliczne(
                             "usluga_budowlana": szablon.usluga_budowlana,
                             "usluga_art19a_5pkt4": szablon.usluga_art19a_5pkt4,
                             "usluga_okresowa": szablon.usluga_okresowa,
+                            "usluga_art19a_ust3_4": szablon.usluga_art19a_ust3_4,
+                            # Okres z jawnej reguły szablonu: `miesiac_sprzedazy` to od 1. dnia miesiąca daty sprzedaży
+                            # do tej daty. Bez reguły szablon z tą usługą nie zostaje zapisany (`dodaj_szablon`).
+                            "okres_od": (termin.replace(day=1).isoformat() if szablon.okres_regula else None),
+                            "okres_do": (termin.isoformat() if szablon.okres_regula else None),
                             # Odpowiedzi na JST i GV z szablonu; brak (`None`) odmawia wystawienia planu.
                             "jst": szablon.jst,
                             "jst_nip": szablon.jst_nip,

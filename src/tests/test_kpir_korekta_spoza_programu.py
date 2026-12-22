@@ -1,0 +1,311 @@
+"""Korekta zakupu, której oryginał jest spoza programu (NrKSeFN albo ujęty przed programem), albo
+oryginał nie był kosztem w KPiR (pominięty, reprezentacja). Program nie sprawdzi sam kosztu, którego
+nie ma w bazie, więc zmniejszenie idzie tylko z jawnym potwierdzeniem użytkownika. Korekta zwiększająca
+nie wymaga oryginału. Oryginał niebędący kosztem daje korektę samego VAT.
+
+Kwoty liczone ręcznie: koszt 1000,00 zł netto w 12.2026, korekta -300,00 zł netto otrzymana 10.03.2027
+(dzień w Polsce 10.03.2027), więc marzec 2027 nie ma kosztów: 300,00 zł zmniejszenia to przychód
+(art. 22 ust. 7d ustawy o PIT). Zwiększenie +200,00 zł netto w marcu 2027 to koszt 200,00 zł.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import KpirError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+
+ZERO = Decimal("0")
+_NAMESPACE = "http://crd.gov.pl/wzor/2025/06/25/13775/"
+
+
+@pytest.fixture
+def conn_uslugi(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    wstaw_rachunek_wlasny_domyslny(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
+def _wstaw_fakture(
+    conn: sqlite3.Connection,
+    *,
+    nr_ksef: str,
+    netto: str,
+    data_wystawienia: str,
+    data_przyjecia_ksef: str,
+    rodzaj_faktury: str | None = None,
+    data_nadania: str | None = None,
+    sciezka_xml: str = "x.xml",
+    reprezentacja: int = 0,
+) -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, rodzaj_faktury, status_walidacji_xsd,
+            reprezentacja
+        ) VALUES (?, ?, '1112223344', 'Dostawca Testowy', '1122003017',
+                  ?, ?, ?, ?, ?, '0.00', ?, 'PLN', ?, ?, 'ok', ?)
+        """,
+        (
+            nr_ksef,
+            f"FV/{nr_ksef}",
+            data_wystawienia,
+            data_przyjecia_ksef,
+            data_nadania or data_wystawienia,
+            data_wystawienia,
+            netto,
+            netto,
+            sciezka_xml,
+            rodzaj_faktury,
+            reprezentacja,
+        ),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def _remanenty(conn: sqlite3.Connection) -> None:
+    for rok in (2026, 2027):
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=ZERO)
+
+
+def _zaksieguj_zakup_12_2026(conn: sqlite3.Connection, *, nr_ksef: str, netto: str = "1000.00") -> int:
+    zakup = _wstaw_fakture(
+        conn, nr_ksef=nr_ksef, netto=netto,
+        data_wystawienia="2026-12-10", data_przyjecia_ksef="2026-12-10T09:00:00+00:00",
+    )
+    kpir_model.zaksieguj_fakture_zakupu(conn, zakup, miesiac="2026-12", kolumna_kosztu="15")
+    return zakup
+
+
+def _xml_korekty(tmp_path, nazwa: str, nr_ksef_oryginalu: str) -> str:
+    """Korekta wskazuje oryginał numerem KSeF (`NrKSeFFaKorygowanej`)."""
+    sciezka = tmp_path / nazwa
+    sciezka.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<Faktura xmlns="{_NAMESPACE}"><Fa>'
+        f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{nr_ksef_oryginalu}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        "</Fa></Faktura>",
+        encoding="utf-8",
+    )
+    return str(sciezka)
+
+
+def _xml_korekty_spoza_ksef(tmp_path, nazwa: str) -> str:
+    """Korekta wskazuje oryginał wystawiony poza KSeF (`NrKSeFN`, bez numeru KSeF)."""
+    sciezka = tmp_path / nazwa
+    sciezka.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<Faktura xmlns="{_NAMESPACE}"><Fa>'
+        "<DaneFaKorygowanej><NrFaKorygowanej>FV/ZAK-PRZED</NrFaKorygowanej><NrKSeFN>1</NrKSeFN>"
+        "</DaneFaKorygowanej></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    return str(sciezka)
+
+
+def _wpis_korekty(conn: sqlite3.Connection, faktura_id: int) -> tuple | None:
+    return conn.execute(
+        "SELECT miesiac, kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
+        (faktura_id,),
+    ).fetchone()
+
+
+def _korekta_spoza_ksef(conn, tmp_path, *, netto: str, nr_ksef: str = "KOR-PRZED") -> int:
+    return _wstaw_fakture(
+        conn, nr_ksef=nr_ksef, netto=netto, rodzaj_faktury="KOR",
+        data_wystawienia="2027-03-05", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
+        sciezka_xml=_xml_korekty_spoza_ksef(tmp_path, f"{nr_ksef}.xml"),
+    )
+
+
+def test_zmniejszajaca_spoza_programu_bez_potwierdzenia_odmawia_z_droga(conn_uslugi, cfg, kontekst, tmp_path):
+    """Oryginał spoza KSeF i bez potwierdzenia: program nie zmniejszy kosztu, którego nie zna. Odmowa
+    mówi, jakie potwierdzenie podać, i nie zapisuje ani wpisu KPiR, ani VAT."""
+    _remanenty(conn_uslugi)
+    korekta = _korekta_spoza_ksef(conn_uslugi, tmp_path, netto="-300.00")
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", przyczyna_korekty="pozostale", kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "kpir.korekta_oryginal_spoza_programu"
+    assert "oryginał spoza programu, koszt był ujęty" in str(blad.value)
+    assert _wpis_korekty(conn_uslugi, korekta) is None
+    assert conn_uslugi.execute("SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (korekta,)).fetchone()[0] == 0
+
+
+def test_zmniejszajaca_spoza_programu_z_potwierdzeniem_idzie_w_miesiacu_otrzymania(conn_uslugi, cfg, kontekst, tmp_path):
+    """Z potwierdzeniem zmniejszenie wchodzi w miesiącu otrzymania (marzec 2027, art. 22 ust. 7c). Marzec nie ma
+    kosztów, więc 300,00 zł zmniejszenia to przychód: kol. 10 = 300,00, kol. 15 = 0. VAT idzie do rejestru."""
+    _remanenty(conn_uslugi)
+    korekta = _korekta_spoza_ksef(conn_uslugi, tmp_path, netto="-300.00")
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15",
+        oryginal_spoza_programu=True, przyczyna_korekty="pozostale", kontekst=kontekst,
+    )
+
+    miesiac, przychod, koszt = _wpis_korekty(conn_uslugi, korekta)
+    assert wynik.wpis_id is not None and miesiac == "2027-03"
+    assert Decimal(przychod) == Decimal("300") and Decimal(koszt) == ZERO
+    assert wynik.rejestr_vat_id is not None
+
+
+def test_bledu_spoza_programu_z_miesiacem_pierwotnego_kosztu(conn_uslugi, cfg, kontekst, tmp_path):
+    """Korekta poprawia błąd, oryginał spoza programu: z potwierdzeniem i miesiącem pierwotnego kosztu (grudzień
+    2026) zmniejszenie idzie do grudnia. Grudzień ma własny koszt 1000,00 zł z innej faktury, więc -300,00 zł
+    zmniejsza go: kol. 15 = -300,00, kol. 10 = 0."""
+    _remanenty(conn_uslugi)
+    _zaksieguj_zakup_12_2026(conn_uslugi, nr_ksef="ZAK-INNY", netto="1000.00")
+    korekta = _wstaw_fakture(
+        conn_uslugi, nr_ksef="KOR-BLAD-PRZED", netto="-300.00", rodzaj_faktury="KOR",
+        data_wystawienia="2027-03-05", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
+        sciezka_xml=_xml_korekty_spoza_ksef(tmp_path, "kor-blad-przed.xml"),
+    )
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", przyczyna_korekty="blad_rachunkowy",
+        oryginal_spoza_programu=True, kontekst=kontekst,
+    )
+
+    miesiac, przychod, koszt = _wpis_korekty(conn_uslugi, korekta)
+    assert wynik.wpis_id is not None and miesiac == "2026-12"
+    assert Decimal(koszt) == Decimal("-300") and Decimal(przychod) == ZERO
+
+
+def test_bledu_spoza_programu_bez_potwierdzenia_mowi_jak_podac_miesiac(conn_uslugi, cfg, kontekst, tmp_path):
+    """Bez potwierdzenia korekta poprawiająca błąd dostaje odmowę, która mówi, że trzeba podać oryginał spoza
+    programu i miesiąc pierwotnego kosztu. Nic nie jest zapisane."""
+    _remanenty(conn_uslugi)
+    korekta = _wstaw_fakture(
+        conn_uslugi, nr_ksef="KOR-BLAD-BEZ", netto="-300.00", rodzaj_faktury="KOR",
+        data_wystawienia="2027-03-05", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
+        sciezka_xml=_xml_korekty_spoza_ksef(tmp_path, "kor-blad-bez.xml"),
+    )
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "kpir.korekta_oryginal_spoza_programu"
+    assert "miesiąc pierwotnego kosztu" in str(blad.value)
+    assert _wpis_korekty(conn_uslugi, korekta) is None
+
+
+def test_zwiekszajaca_nie_wymaga_oryginalu(conn_uslugi, cfg, kontekst, tmp_path):
+    """Korekta zwiększająca koszt (+200,00 zł) z oryginałem spoza KSeF i bez żadnego potwierdzenia idzie
+    w miesiącu otrzymania: koszt 200,00 zł, bez przychodu."""
+    _remanenty(conn_uslugi)
+    korekta = _korekta_spoza_ksef(conn_uslugi, tmp_path, netto="200.00", nr_ksef="KOR-PLUS")
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", przyczyna_korekty="pozostale", kontekst=kontekst,
+    )
+
+    miesiac, przychod, koszt = _wpis_korekty(conn_uslugi, korekta)
+    assert wynik.wpis_id is not None and miesiac == "2027-03"
+    assert Decimal(koszt) == Decimal("200") and Decimal(przychod) == ZERO
+
+
+def test_zwiekszajaca_z_potwierdzeniem_odmawia(conn_uslugi, cfg, kontekst, tmp_path):
+    """Potwierdzenie oryginału nie ma sensu przy korekcie zwiększającej: odmowa, nic nie zapisane."""
+    _remanenty(conn_uslugi)
+    korekta = _korekta_spoza_ksef(conn_uslugi, tmp_path, netto="200.00", nr_ksef="KOR-PLUS-2")
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15",
+            oryginal_spoza_programu=True, przyczyna_korekty="pozostale", kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "kpir.korekta_zwiekszajaca_z_potwierdzeniem"
+    assert _wpis_korekty(conn_uslugi, korekta) is None
+
+
+def test_oryginal_nie_byl_kosztem_daje_sam_vat(conn_uslugi, cfg, kontekst, tmp_path):
+    """Oryginał z reprezentacji nie jest kosztem (art. 23 ust. 1 pkt 23 PIT): korekta -300,00 zł zmienia tylko VAT.
+    Wpisu KPiR nie ma, rejestr VAT dostaje zapis, faktura jest zaksięgowana, a wynik mówi, że to sam VAT."""
+    _remanenty(conn_uslugi)
+    _wstaw_fakture(
+        conn_uslugi, nr_ksef="ZAK-REPR", netto="1000.00",
+        data_wystawienia="2026-12-10", data_przyjecia_ksef="2026-12-10T09:00:00+00:00", reprezentacja=1,
+    )
+    korekta = _wstaw_fakture(
+        conn_uslugi, nr_ksef="KOR-REPR", netto="-300.00", rodzaj_faktury="KOR",
+        data_wystawienia="2027-03-05", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, "kor-repr.xml", "ZAK-REPR"),
+    )
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", przyczyna_korekty="pozostale", kontekst=kontekst,
+    )
+
+    assert wynik.wpis_id is None and wynik.rejestr_vat_id is not None
+    assert _wpis_korekty(conn_uslugi, korekta) is None
+    assert conn_uslugi.execute("SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (korekta,)).fetchone()[0] == 1
+    # Rejestr VAT się zmienił, więc jego plik eksportu za rok otrzymania niesie wiersz korekty.
+    (plik,) = [p for p in wynik.eksport if p.name == "rejestr-vat-zakup-2027.csv"]
+    assert "FV/KOR-REPR" in plik.read_text(encoding="utf-8-sig")
+    assert conn_uslugi.execute("SELECT status_ksiegowania FROM faktura_zakupu WHERE id = ?", (korekta,)).fetchone()[0] == "zaksiegowana"
+
+
+def test_potwierdzenie_zbedne_gdy_oryginal_jest_w_programie(conn_uslugi, cfg, kontekst, tmp_path):
+    """Oryginał zaksięgowany w programie: potwierdzenie spoza programu jest zbędne i odmawia, bo program zna koszt sam."""
+    _remanenty(conn_uslugi)
+    _zaksieguj_zakup_12_2026(conn_uslugi, nr_ksef="ZAK-BLAD-W", netto="1000.00")
+    korekta = _wstaw_fakture(
+        conn_uslugi, nr_ksef="KOR-BLAD-W", netto="-300.00", rodzaj_faktury="KOR",
+        data_wystawienia="2027-03-05", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, "kor-blad-w.xml", "ZAK-BLAD-W"),
+    )
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15",
+            oryginal_spoza_programu=True, przyczyna_korekty="pozostale", kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "kpir.potwierdzenie_zbedne"
+    assert _wpis_korekty(conn_uslugi, korekta) is None

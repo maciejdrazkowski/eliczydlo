@@ -202,9 +202,10 @@ class _OpakowanieZaznaczenia(QWidget):
     wystarczy zwężenie typu zwróconego przez `cellWidget` (patrz
     `cast` w miejscach użycia)."""
 
-    def __init__(self, checkbox: QCheckBox) -> None:
+    def __init__(self, checkbox: QCheckBox, towar: QComboBox) -> None:
         super().__init__()
         self.checkbox = checkbox
+        self.towar = towar
 
 
 def _data_z_pola(pole: QDateEdit) -> date:
@@ -505,14 +506,34 @@ class KreatorFakturyDialog(QDialog):
             "Obowiązek VAT z wystawieniem faktury, a przy spóźnieniu z terminem płatności (art. 19a ust. 7).\n"
             "Wymaga terminu płatności; zaliczka nie rodzi obowiązku (ust. 8 pkt 2)."
         )
+        self._checkbox_art19a_ust3_4 = QCheckBox("Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami")
+        self._checkbox_art19a_ust3_4.setToolTip(
+            "Okres rozliczeniowy wpisuje użytkownik poniżej (od i do). Art. 106i ust. 8 ustawy o VAT zwalnia z limitu "
+            "60 dni przed dostawą. Obowiązek VAT zostaje z upływem okresu, nie z terminem płatności."
+        )
         self._checkbox_okresowa = QCheckBox("Usługa rozliczana w okresach (art. 14 ust. 1e PIT)")
+        self._checkbox_potwierdzenie_wywozu = QCheckBox(
+            "Eksport 0 EX do nabywcy z UE: towar wysłany poza UE (art. 2 pkt 8 lit. a ustawy o VAT)"
+        )
+        self._checkbox_potwierdzenie_wywozu.setToolTip(
+            "Program nie zgaduje miejsca wysyłki. Bez tego potwierdzenia 0 EX dla nabywcy z UE się nie wystawi."
+        )
         self._checkbox_okresowa.setToolTip(
             "Przychód w KPiR powstaje na koniec okresu, czyli w dacie sprzedaży (nie z wystawienia). "
             "Datę sprzedaży wybierz w kalendarzu, także gdy to dzień dzisiejszy."
         )
         formularz_naglowek.addRow("", self._checkbox_usluga_budowlana)
         formularz_naglowek.addRow("", self._checkbox_art19a_5pkt4)
+        formularz_naglowek.addRow("", self._checkbox_art19a_ust3_4)
         formularz_naglowek.addRow("", self._checkbox_okresowa)
+        formularz_naglowek.addRow("", self._checkbox_potwierdzenie_wywozu)
+        # Okres rozliczeniowy usługi z art. 19a ust. 5 pkt 4 wpisuje użytkownik: program nie wyprowadza go z daty.
+        self._pole_okres_od = QLineEdit()
+        self._pole_okres_od.setPlaceholderText("RRRR-MM-DD")
+        self._pole_okres_do = QLineEdit()
+        self._pole_okres_do.setPlaceholderText("RRRR-MM-DD, również data sprzedaży")
+        formularz_naglowek.addRow("Okres rozliczeniowy od (art. 19a ust. 3 i 4 albo ust. 5 pkt 4):", self._pole_okres_od)
+        formularz_naglowek.addRow("Okres rozliczeniowy do:", self._pole_okres_do)
         formularz_naglowek.addRow("Waluta faktury:", self._pole_waluta)
         formularz_naglowek.addRow("Kurs VAT (art. 31a ustawy o VAT):", pasek_kurs_vat)
         formularz_naglowek.addRow("Kurs KPiR (art. 11a ustawy o PIT):", pasek_kurs_pit)
@@ -683,9 +704,14 @@ class KreatorFakturyDialog(QDialog):
         self._poszerz_kolumne_stawki(combo_stawka)
 
         checkbox_zal15 = QCheckBox()
-        opakowanie = _OpakowanieZaznaczenia(checkbox_zal15)
+        combo_towar = QComboBox()
+        combo_towar.addItem("nie podano", "")
+        combo_towar.addItem("towar", "towar")
+        combo_towar.addItem("usługa", "usluga")
+        opakowanie = _OpakowanieZaznaczenia(checkbox_zal15, combo_towar)
         uklad_checkbox = QHBoxLayout(opakowanie)
         uklad_checkbox.addWidget(checkbox_zal15)
+        uklad_checkbox.addWidget(combo_towar)
         uklad_checkbox.setAlignment(checkbox_zal15, Qt.AlignmentFlag.AlignCenter)
         uklad_checkbox.setContentsMargins(0, 0, 0, 0)
         self._tabela_pozycji.setCellWidget(wiersz, _INDEKS_ZAL15, opakowanie)
@@ -729,6 +755,7 @@ class KreatorFakturyDialog(QDialog):
         cena_netto: str,
         stawka_vat: str,
         zalacznik_15: bool,
+        towar_zal15: bool | None,
         oss: OssPozycja | None,
     ) -> None:
         self._dodaj_pozycje()
@@ -759,6 +786,7 @@ class KreatorFakturyDialog(QDialog):
             _OpakowanieZaznaczenia, self._tabela_pozycji.cellWidget(wiersz, _INDEKS_ZAL15)
         )
         opakowanie.checkbox.setChecked(zalacznik_15)
+        opakowanie.towar.setCurrentIndex({None: 0, True: 1, False: 2}[towar_zal15])
         # Wznowienie szkicu przywraca oznaczenie OSS, bo bez niego wiersz wyszedłby jako poza OSS.
         item_oss_stawka = self._tabela_pozycji.item(wiersz, _INDEKS_OSS_STAWKA)
         item_oss_zrodlo = self._tabela_pozycji.item(wiersz, _INDEKS_OSS_ZRODLO)
@@ -819,6 +847,7 @@ class KreatorFakturyDialog(QDialog):
                     cena_netto=item_cena.text(),
                     stawka_vat=combo.currentText(),
                     zalacznik_15=opakowanie.checkbox.isChecked(),
+                    towar_zal15=opakowanie.towar.currentData() or None,
                     oss_rodzaj=combo_oss.currentData() or "",
                     oss_stawka_panstwa=item_oss_stawka.text(),
                     oss_zrodlo_stawki=item_oss_zrodlo.text(),
@@ -849,6 +878,10 @@ class KreatorFakturyDialog(QDialog):
                 usluga_budowlana=self._checkbox_usluga_budowlana.isChecked(),
                 usluga_art19a_5pkt4=self._checkbox_art19a_5pkt4.isChecked(),
                 usluga_okresowa=self._checkbox_okresowa.isChecked(),
+                usluga_art19a_ust3_4=self._checkbox_art19a_ust3_4.isChecked(),
+                potwierdzenie_wywozu=self._checkbox_potwierdzenie_wywozu.isChecked(),
+                okres_od=self._pole_okres_od.text().strip(),
+                okres_do=self._pole_okres_do.text().strip(),
                 termin_platnosci=self._termin_wybrany(),
                 waluta=self._pole_waluta.text().strip(),
                 nabywca_kod_kraju=self._pole_kraj_nabywcy.text().strip(),
@@ -950,6 +983,11 @@ class KreatorFakturyDialog(QDialog):
         self._checkbox_usluga_budowlana.setChecked(szkic.usluga_budowlana)
         self._checkbox_art19a_5pkt4.setChecked(szkic.usluga_art19a_5pkt4)
         self._checkbox_okresowa.setChecked(szkic.usluga_okresowa)
+        self._checkbox_art19a_ust3_4.setChecked(szkic.usluga_art19a_ust3_4)
+        # Zawsze z szkicu: bez tego wczytanie szkicu zostawia potwierdzenie z poprzedniej faktury.
+        self._checkbox_potwierdzenie_wywozu.setChecked(szkic.potwierdzenie_wywozu)
+        self._pole_okres_od.setText(szkic.okres_od or "")
+        self._pole_okres_do.setText(szkic.okres_do or "")
         self._checkbox_fp.setChecked(szkic.faktura_do_paragonu)
         self._pole_miejsce.setText(szkic.miejsce_wystawienia or "")
         if szkic.termin_platnosci:
@@ -975,6 +1013,7 @@ class KreatorFakturyDialog(QDialog):
                     str(pozycja.cena_netto).replace(".", ","),
                     pozycja.stawka_vat,
                     pozycja.zalacznik_15,
+                    pozycja.towar_zal15,
                     pozycja.oss,
                 )
 
@@ -1190,6 +1229,10 @@ class KreatorFakturyDialog(QDialog):
             "usluga_budowlana": self._checkbox_usluga_budowlana.isChecked(),
             "usluga_art19a_5pkt4": self._checkbox_art19a_5pkt4.isChecked(),
             "usluga_okresowa": self._checkbox_okresowa.isChecked(),
+            "usluga_art19a_ust3_4": self._checkbox_art19a_ust3_4.isChecked(),
+            "potwierdzenie_wywozu": self._checkbox_potwierdzenie_wywozu.isChecked(),
+            "okres_od": self._pole_okres_od.text().strip(),
+            "okres_do": self._pole_okres_do.text().strip(),
             "waluta": self._pole_waluta.text().strip(),
             "nabywca_kod_kraju": self._pole_kraj_nabywcy.text().strip(),
             "nabywca_rodzaj_id": self._combo_rodzaj_id.currentText(),
@@ -1230,6 +1273,7 @@ class KreatorFakturyDialog(QDialog):
                     data_sprzedazy,
                     data_wystawienia,
                     usluga_budowlana=self._checkbox_usluga_budowlana.isChecked(),
+                    nabywca_rodzaj_id=self._combo_rodzaj_id.currentText(),
                     wdt=any(w.stawka_vat == "0 WDT" for w in self._zbierz_wiersze()),
                     usluga_art19a_5pkt4=self._checkbox_art19a_5pkt4.isChecked(),
                     termin_platnosci=self._termin_wybrany(),

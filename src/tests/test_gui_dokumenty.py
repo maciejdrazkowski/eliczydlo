@@ -29,11 +29,13 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.dokumenty import model
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens import dokumenty as ekran_modul
 from eliczydlo.gui.screens.dokumenty import EkranDokumenty
@@ -179,6 +181,7 @@ def test_para_znika_po_oznaczeniu_duplikatu(tmp_path, conn, kontekst):
         cfg, conn, OKRES, kontekst=kontekst
     )
     assert po == []
+    assert _werdykty(conn) == ["duplikat"]
 
 def test_para_znika_po_oznaczeniu_roznych_dokumentow(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
@@ -190,6 +193,7 @@ def test_para_znika_po_oznaczeniu_roznych_dokumentow(tmp_path, conn, kontekst):
         cfg, conn, OKRES, kontekst=kontekst
     )
     assert po == []
+    assert _werdykty(conn) == ["nie_duplikat"]
 
 def test_ustaw_date_dokumentu_ustawia_date(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
@@ -345,14 +349,12 @@ def test_ustawienie_daty_z_ekranu_mutuje_i_odswieza(
         assert not ekran._przycisk_powiaz.isEnabled()
 
         nowa_data = f"{OKRES}-20"
-        monkeypatch.setattr(
-            ekran_modul._UstawDateDialog,
-            "exec",
-            lambda self: QDialog.DialogCode.Accepted,
-        )
-        monkeypatch.setattr(
-            ekran_modul._UstawDateDialog, "data_dokumentu", lambda self: nowa_data
-        )
+        def _ustaw_nowa_date(self):
+            # Prawdziwy `data_dokumentu()` czyta widżet, który tu ustawiamy; podmieniony jest tylko przebieg okna.
+            self._data.setDate(QDate.fromString(nowa_data, "yyyy-MM-dd"))
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(ekran_modul._UstawDateDialog, "exec", _ustaw_nowa_date)
 
         ekran._ustaw_date()
         qtbot.waitUntil(
@@ -382,7 +384,7 @@ def test_oznaczenie_duplikatu_z_ekranu_usuwa_pare_z_panelu(
         "exec",
         lambda self: QDialog.DialogCode.Accepted,
     )
-    cfg, watek, _ = _uruchom_watek(
+    cfg, watek, sciezka_bazy = _uruchom_watek(
         qtbot,
         pomost_zadan,
         tmp_path,
@@ -404,6 +406,9 @@ def test_oznaczenie_duplikatu_z_ekranu_usuwa_pare_z_panelu(
         qtbot.waitUntil(lambda: ekran._tabela_duplikaty.rowCount() == 0, timeout=5000)
         # Zdanie odświeżyło się razem z tabelą — nie zostało po staremu.
         assert "brak" in ekran._etykieta_duplikaty.text().lower()
+        # Trwały werdykt w bazie: para zniknęła z panelu, bo jest „duplikat”, a nie dlatego że
+        # cokolwiek innego zostało zapisane.
+        assert _rozstrzygniecia_duplikatow(sciezka_bazy) == ["duplikat"]
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -475,15 +480,20 @@ def test_porownaj_z_ekranu_pokazuje_okno_z_roznicami(
         ekran._tabela_duplikaty.selectRow(0)
         qtbot.waitUntil(lambda: ekran._przycisk_porownaj.isEnabled(), timeout=5000)
 
-        wolania = []
+        okna = []
         monkeypatch.setattr(
-            QMessageBox,
-            "information",
-            lambda *a, **k: wolania.append(a) or QMessageBox.StandardButton.Ok,
+            ekran_modul._PorownanieDialog,
+            "exec",
+            lambda self: okna.append(self) or 0,
         )
         ekran._porownaj()
-        qtbot.waitUntil(lambda: len(wolania) == 1, timeout=5000)
-        assert "kwota_brutto" in wolania[0][2]
+        qtbot.waitUntil(lambda: len(okna) == 1, timeout=5000)
+        tabela = okna[0]._tabela
+        # Kolumna „Zgodne” mówi, czy pole jest w „Różne pola” (nie) czy w „Zgodne pola” (tak). Kwota różni się
+        # między fakturami, więc jej wiersz ma „nie”, a numer, który jest ten sam, ma „tak”.
+        zgodne = {tabela.item(w, 0).text(): tabela.item(w, 3).text() for w in range(tabela.rowCount())}
+        assert zgodne[ekran_modul._ETYKIETY_POL_DUPLIKATU["kwota_brutto"]] == "nie"
+        assert zgodne[ekran_modul._ETYKIETY_POL_DUPLIKATU["numer_dokumentu"]] == "tak"
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -639,10 +649,15 @@ def test_powiazanie_z_ekranu_mutuje_i_odswieza(
 
     def _przygotuj(conn: sqlite3.Connection) -> None:
         _dodaj_lezacy_dokument(conn, sciezka="i.pdf", data_dokumentu=f"{OKRES}-10")
+        # W świeżej bazie dokument i środek dostają id 1 i mutacja `encja_id = dokument.id` byłaby niewidoczna.
+        # Dokument przenosimy na id 7, a środek zostaje z własnym id, więc oba id muszą się różnić.
+        conn.execute("UPDATE dokument SET id = 7 WHERE sciezka = ?", ("i.pdf",))
+        conn.commit()
         _srodek_id_pojemnik.append(_dodaj_srodek_trwaly(conn))
 
     cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj)
     srodek_id = _srodek_id_pojemnik[0]
+    assert srodek_id != 7  # id dokumentu z `_przygotuj`; równość zamaskowałaby mutację `encja_id = dokument.id`
     try:
         ekran = EkranDokumenty(cfg, watek)
         qtbot.addWidget(ekran)
@@ -657,13 +672,15 @@ def test_powiazanie_z_ekranu_mutuje_i_odswieza(
         # „Ustaw datę…":
         assert not ekran._przycisk_ustaw_date.isEnabled()
 
-        monkeypatch.setattr(
-            ekran_modul._PowiazDialog, "exec", lambda self: QDialog.DialogCode.Accepted
-        )
-        monkeypatch.setattr(
-            ekran_modul._PowiazDialog, "encja_typ", lambda self: "srodek_trwaly"
-        )
-        monkeypatch.setattr(ekran_modul._PowiazDialog, "encja_id", lambda self: srodek_id)
+        def _wybierz_srodek(self):
+            # Prawdziwe widżety: rodzaj z listy, potem wiersz z odczytu encji. `encja_typ()` i `encja_id()` działają
+            # tak jak w oknie, więc zapis w bazie dowodzi, że okno wiąże właściwy rodzaj i id.
+            self._typ.setCurrentIndex(self._typ.findData("srodek_trwaly"))
+            qtbot.waitUntil(lambda: self._tabela.rowCount() == 1, timeout=5000)
+            self._tabela.selectRow(0)
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(ekran_modul._PowiazDialog, "exec", _wybierz_srodek)
 
         ekran._powiaz()
         qtbot.waitUntil(lambda: ekran._tabela_lezace.rowCount() == 0, timeout=5000)
@@ -675,6 +692,285 @@ def test_powiazanie_z_ekranu_mutuje_i_odswieza(
         conn_sprawdz.close()
         assert wiersz[0] == "srodek_trwaly"
         assert wiersz[1] == srodek_id
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_powiaz_bez_domyslnego_wyboru_i_z_zaznaczeniem_wlacza_przycisk(qtbot):
+    """Okno „Powiąż…": na starcie nie ma rodzaju encji ani zaznaczonego wiersza, więc przycisk jest wyłączony.
+    Wybór rodzaju zleca listę dla rodzaju dokumentu, a zaznaczenie wiersza ją włącza. Id nie wpisuje się z ręki."""
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi.dokumenty import EncjaDoPowiazania, ListaEncjiDoPowiazania
+
+    dokument = SimpleNamespace(id=5, rodzaj="faktura_zakupu", numer_dokumentu="FZ/9", data_dokumentu="2026-09-03")
+    zlecenia: list[tuple[str, str]] = []
+    dialog = ekran_modul._PowiazDialog(dokument, zadaj_liste=lambda typ, rodzaj: zlecenia.append((typ, rodzaj)))
+    qtbot.addWidget(dialog)
+
+    assert dialog.encja_typ() == ""
+    assert not dialog._ok.isEnabled()
+    assert zlecenia == []
+
+    dialog._typ.setCurrentIndex(dialog._typ.findData("faktura_zakupu"))
+    assert zlecenia == [("faktura_zakupu", "faktura_zakupu")]
+
+    dialog.ustaw_encje(
+        ListaEncjiDoPowiazania(
+            encja_typ="faktura_zakupu",
+            rodzaj_dokumentu="faktura_zakupu",
+            pozycje=(
+                EncjaDoPowiazania(
+                    encja_id=7, numer="FZ/7", kontrahent="Dostawca", data="2026-09-01", kwota=Decimal("1230.00")
+                ),
+            ),
+            razem=1,
+        )
+    )
+    assert dialog._tabela.rowCount() == 1
+    assert not dialog._ok.isEnabled()
+
+    dialog._tabela.selectRow(0)
+    assert dialog._ok.isEnabled()
+    assert dialog.encja_id() == 7
+
+
+def test_lista_encji_starego_rodzaju_nie_trafia_pod_nowy_wybor(qtbot):
+    """Wynik listy wysłany przed zmianą rodzaju encji nie wolno pokazać pod nowym wyborem: po wyborze
+    `srodek_trwaly` odpowiedź na `faktura_zakupu` jest odrzucana, a lista zostaje pusta."""
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi.dokumenty import EncjaDoPowiazania, ListaEncjiDoPowiazania
+
+    dokument = SimpleNamespace(id=5, rodzaj="faktura_zakupu", numer_dokumentu="FZ/9", data_dokumentu="2026-09-03")
+    zlecenia: list[tuple[str, str]] = []
+    dialog = ekran_modul._PowiazDialog(dokument, zadaj_liste=lambda typ, rodzaj: zlecenia.append((typ, rodzaj)))
+    qtbot.addWidget(dialog)
+
+    dialog._typ.setCurrentIndex(dialog._typ.findData("faktura_zakupu"))
+    dialog._typ.setCurrentIndex(dialog._typ.findData("srodek_trwaly"))
+    assert dialog.encja_typ() == "srodek_trwaly"
+
+    stara = ListaEncjiDoPowiazania(
+        encja_typ="faktura_zakupu",
+        rodzaj_dokumentu="faktura_zakupu",
+        pozycje=(EncjaDoPowiazania(encja_id=7, numer="FZ/7", kontrahent="D", data="2026-09-01", kwota=None),),
+        razem=1,
+    )
+    dialog.ustaw_encje(stara)
+    assert dialog._tabela.rowCount() == 0
+    assert not dialog._ok.isEnabled()
+
+    dialog.ustaw_encje(
+        ListaEncjiDoPowiazania(
+            encja_typ="srodek_trwaly",
+            rodzaj_dokumentu="faktura_zakupu",
+            pozycje=(EncjaDoPowiazania(encja_id=3, numer="SRD/3", kontrahent="", data="2026-01-02", kwota=None),),
+            razem=1,
+        )
+    )
+    assert dialog._tabela.rowCount() == 1
+
+
+def test_lista_encji_ucieta_pokazuje_ile_jest_razem(qtbot):
+    """Lista ucięta do 500 pozycji mówi, ile encji jest razem: 500 z 512, a nie cicha lista bez końca."""
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi.dokumenty import EncjaDoPowiazania, ListaEncjiDoPowiazania
+
+    dokument = SimpleNamespace(id=5, rodzaj="faktura_zakupu", numer_dokumentu="FZ/9", data_dokumentu="2026-09-03")
+    dialog = ekran_modul._PowiazDialog(dokument, zadaj_liste=lambda typ, rodzaj: None)
+    qtbot.addWidget(dialog)
+    dialog._typ.setCurrentIndex(dialog._typ.findData("faktura_zakupu"))
+
+    pozycje = tuple(
+        EncjaDoPowiazania(encja_id=i, numer=f"FZ/{i}", kontrahent="D", data="2026-09-01", kwota=None)
+        for i in range(1, 501)
+    )
+    dialog.ustaw_encje(
+        ListaEncjiDoPowiazania(
+            encja_typ="faktura_zakupu", rodzaj_dokumentu="faktura_zakupu", pozycje=pozycje, razem=512
+        )
+    )
+    assert dialog._tabela.rowCount() == 500
+    assert "500 z 512" in dialog._stan.text()
+    assert "ucięta" in dialog._stan.text()
+
+
+def test_blad_listy_zostaje_w_oknie_powiazania(qtbot):
+    """Błąd odczytu listy nie zostawia dialogu w „Ładowanie listy…”: stan mówi, że lista się nie wczytała."""
+    from types import SimpleNamespace
+
+    dokument = SimpleNamespace(id=5, rodzaj="faktura_zakupu", numer_dokumentu="FZ/9", data_dokumentu="2026-09-03")
+    dialog = ekran_modul._PowiazDialog(dokument, zadaj_liste=lambda typ, rodzaj: None)
+    qtbot.addWidget(dialog)
+    dialog._typ.setCurrentIndex(dialog._typ.findData("faktura_zakupu"))
+    assert "Ładowanie" in dialog._stan.text()
+
+    dialog.pokaz_blad_listy()
+    assert "Nie udało się wczytać listy" in dialog._stan.text()
+    assert not dialog._ok.isEnabled()
+
+
+def test_adapter_listy_encji_przyjmuje_kontekst_z_watku(qtbot, tmp_path, conn, kontekst):
+    """Wątek okna zawsze podaje `kontekst=` do adaptera odczytu. Przed poprawką adapter go nie przyjmował i każde
+    zlecenie listy kończyło się TypeError, więc z okna nie dało się powiązać żadnego dokumentu."""
+    cfg = _cfg(tmp_path)
+    _dodaj_srodek_trwaly(conn)
+    lista = polecenia.pobierz_encje_do_powiazania(
+        cfg, conn, rodzaj_dokumentu="faktura_zakupu", encja_typ="srodek_trwaly", kontekst=kontekst
+    )
+    assert lista.encja_typ == "srodek_trwaly"
+    assert lista.razem == 1
+    assert lista.ucieta is False
+    assert len(lista.pozycje) == 1
+
+
+def _przygotuj_powiazanie_srodkiem(conn) -> None:
+    """Dokument z datą, powiązany z prawdziwym środkiem trwałym (bez zapisu w księgach): do odwiązania w oknie."""
+    from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+
+    srodek = _dodaj_srodek_trwaly(conn)
+    dokument = _dodaj_lezacy_dokument(conn, sciezka="powiazany.pdf", data_dokumentu=f"{OKRES}-05")
+    uslugi_dokumenty.powiaz_z_encja(
+        conn, dokument, encja_typ="srodek_trwaly", encja_id=srodek, kontekst=kontekst_testowy("przygotowanie testu")
+    )
+
+
+def _wiersz_powiazania(sciezka_bazy) -> tuple:
+    """(id, encja_typ, encja_id) dokumentu, który ma powiązanie; pusta krotka, gdy żadnego nie ma."""
+    polaczenie = db.polacz(sciezka_bazy)
+    try:
+        wiersz = polaczenie.execute(
+            "SELECT id, encja_typ, encja_id FROM dokument WHERE encja_typ IS NOT NULL"
+        ).fetchone()
+        return tuple(wiersz) if wiersz is not None else ()
+    finally:
+        polaczenie.close()
+
+
+def _liczba_wpisow_dziennika(sciezka_bazy, operacja: str) -> int:
+    polaczenie = db.polacz(sciezka_bazy)
+    try:
+        return int(
+            polaczenie.execute(
+                "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)
+            ).fetchone()[0]
+        )
+    finally:
+        polaczenie.close()
+
+
+def test_odwiazanie_po_potwierdzeniu_zdejmuje_powiazanie_i_pisze_dziennik(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Okno „Dokumenty powiązane”: po „Odwiąż…” i potwierdzeniu powiązanie znika z bazy, dziennik dostaje
+    `dokument_odwiazany`, a dokument wraca do leżących. Pytanie niesie numer dokumentu i nazwę encji."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, przygotuj=_przygotuj_powiazanie_srodkiem
+    )
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+        pytania = []
+        monkeypatch.setattr(
+            QMessageBox,
+            "question",
+            lambda *a, **k: pytania.append(a) or QMessageBox.StandardButton.Yes,
+        )
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_powiazane.rowCount() == 1, timeout=5000)
+        assert "Testowy środek trwały" in ekran._tabela_powiazane.item(0, 4).text()
+
+        ekran._tabela_powiazane.selectRow(0)
+        assert ekran._przycisk_odwiaz.isEnabled()
+        ekran._odwiaz()
+
+        assert len(pytania) == 1
+        tresc = pytania[0][2]
+        assert "FZ/2026/0001" in tresc
+        assert "Testowy środek trwały" in tresc
+
+        qtbot.waitUntil(lambda: ekran._tabela_powiazane.rowCount() == 0, timeout=5000)
+        qtbot.waitUntil(lambda: ekran._tabela_lezace.rowCount() == 1, timeout=5000)
+        assert _wiersz_powiazania(sciezka_bazy) == ()
+        assert _liczba_wpisow_dziennika(sciezka_bazy, "dokument_odwiazany") == 1
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odpowiedz_nie_nie_zmienia_powiazania(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """„Nie” w pytaniu o odwiązanie nie wysyła nic: powiązanie zostaje w bazie, dziennik bez wpisu."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, przygotuj=_przygotuj_powiazanie_srodkiem
+    )
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+        monkeypatch.setattr(
+            QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No
+        )
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_powiazane.rowCount() == 1, timeout=5000)
+        ekran._tabela_powiazane.selectRow(0)
+        powiazany_przed = _wiersz_powiazania(sciezka_bazy)
+
+        ekran._odwiaz()
+
+        assert ekran._przycisk_pokaz.isEnabled()
+        assert ekran._tabela_powiazane.rowCount() == 1
+        assert _wiersz_powiazania(sciezka_bazy) == powiazany_przed
+        assert _liczba_wpisow_dziennika(sciezka_bazy, "dokument_odwiazany") == 0
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_odwiazania_pokazuje_komunikat_i_odblokowuje_ekran(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Dokument przypięty do wpłaty: usługa odmawia. Okno pokazuje komunikat (router błędów zna polecenie
+    odwiązania), a ekran działa dalej: „Pokaż” znów włączone, powiązanie zostaje, dziennik bez wpisu."""
+
+    def przygotuj(conn) -> None:
+        conn.execute(
+            "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, hash_sha256, "
+            "sciezka, zrodlo, encja_typ, encja_id) "
+            "VALUES ('faktura_zakupu', 'FZ/WPL/1', '1111111111', ?, 'hash-wplata', 'wplata.pdf', 'recznie', "
+            "'wplata', 1)",
+            (f"{OKRES}-05",),
+        )
+        conn.commit()
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=przygotuj)
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+        odmowy = []
+        monkeypatch.setattr(
+            ekran_modul, "pokaz_blad_domenowy", lambda rodzic, wyjatek: odmowy.append(str(wyjatek))
+        )
+        monkeypatch.setattr(
+            QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes
+        )
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_powiazane.rowCount() == 1, timeout=5000)
+        ekran._tabela_powiazane.selectRow(0)
+        powiazany_przed = _wiersz_powiazania(sciezka_bazy)
+
+        ekran._odwiaz()
+        qtbot.waitUntil(lambda: len(odmowy) == 1, timeout=5000)
+
+        assert "przypięty do wpisu" in odmowy[0]
+        qtbot.waitUntil(lambda: ekran._przycisk_pokaz.isEnabled(), timeout=5000)
+        assert ekran._pole_okres.isEnabled()
+        assert _wiersz_powiazania(sciezka_bazy) == powiazany_przed
+        assert _liczba_wpisow_dziennika(sciezka_bazy, "dokument_odwiazany") == 0
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -737,3 +1033,120 @@ def test_teka_zly_okres_odmawia_w_oknie_bez_zlecania(qtbot, watek_gotowy, monkey
 
     assert len(ostrzezenia) == 1
     assert "RRRR-MM" in ostrzezenia[0][2]
+
+
+def test_okno_ustaw_date_bez_daty_nie_podstawia_dzisiejszej(qtbot, tmp_path, conn, monkeypatch):
+    """C103#3: dokument bez daty otwiera okno z PUSTYM polem (reguła 5). Przed poprawką pole podstawiało
+    dzisiejszą datę, więc OK zapisywało ją bez wyboru właściciela. Po poprawce OK bez daty nic nie
+    zapisuje i ostrzega."""
+    dokument = model.po_id(conn, _dodaj_lezacy_dokument(conn, sciezka="h.pdf", data_dokumentu=None))
+    dialog = ekran_modul._UstawDateDialog(dokument)
+    qtbot.addWidget(dialog)
+
+    assert dialog.data_dokumentu() is None
+
+    ostrzezenia = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda *a, **k: ostrzezenia.append(a) or QMessageBox.StandardButton.Ok,
+    )
+    dialog._zatwierdz()
+    assert len(ostrzezenia) == 1
+    assert dialog.result() != QDialog.DialogCode.Accepted
+
+    dialog._data.setDate(QDate(2026, 9, 15))
+    assert dialog.data_dokumentu() == "2026-09-15"
+
+
+def test_okno_porownania_pokazuje_wartosci_obu_dokumentow(qtbot, tmp_path, conn, kontekst):
+    """C103#8: „Porównaj” ma pokazać wartości pól obu dokumentów, a nie same nazwy pól. Fixture: kwoty 100.00
+    i 150.00 (różnią się kwotą brutto), numer, NIP, data, rodzaj i źródło są zgodne."""
+    cfg = _cfg(tmp_path)
+    a_id, b_id = _dodaj_pare_duplikatu(conn, data_dokumentu=f"{OKRES}-05")
+    porownanie = polecenia.porownaj_duplikat_dokumentow(cfg, conn, a_id, b_id, kontekst=kontekst)
+
+    dialog = ekran_modul._PorownanieDialog(porownanie)
+    qtbot.addWidget(dialog)
+
+    tabela = dialog._tabela
+    wiersze = {
+        tabela.item(w, 0).text(): (
+            tabela.item(w, 1).text(),
+            tabela.item(w, 2).text(),
+            tabela.item(w, 3).text(),
+        )
+        for w in range(tabela.rowCount())
+    }
+    assert wiersze["Kwota brutto (zł)"] == ("100.00", "150.00", "nie")
+    assert wiersze["Numer dokumentu"] == ("FV/DUP/2026", "FV/DUP/2026", "tak")
+
+
+def test_pokaz_zlego_okresu_odmawia_bez_zlecania(qtbot, watek_gotowy, monkeypatch):
+    """C103#4: „Pokaż” z zapisem „2026-9” nie może dać wyniku „nie znalazł nieprawidłowości”. Okno pokazuje
+    odmowę usługi i nie zleca odczytów, więc pusta lista nie udaje czystego wyniku."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranDokumenty(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    odmowy = []
+    monkeypatch.setattr(
+        ekran_modul,
+        "pokaz_blad_domenowy",
+        lambda rodzic, wyjatek: odmowy.append(str(wyjatek)),
+    )
+
+    ekran._pole_okres.setText("2026-9")
+    ekran._pokaz()
+
+    assert len(odmowy) == 1
+    assert "2026-9" in odmowy[0]
+    assert ekran._tabela_problemow.rowCount() == 0
+    assert "nie znalazł" not in ekran._werdykt.text()
+
+
+def _rozstrzygniecia_duplikatow(sciezka_bazy) -> list[str]:
+    polaczenie = db.polacz(sciezka_bazy)
+    try:
+        return [r[0] for r in polaczenie.execute(
+            "SELECT rozstrzygniecie FROM rozstrzygniecie_duplikatu ORDER BY id"
+        ).fetchall()]
+    finally:
+        polaczenie.close()
+
+
+def _werdykty(conn) -> list[str]:
+    return [r[0] for r in conn.execute(
+        "SELECT rozstrzygniecie FROM rozstrzygniecie_duplikatu ORDER BY id"
+    ).fetchall()]
+
+
+def test_oznaczenie_roznych_z_ekranu_usuwa_pare_i_zapisuje_nie_duplikat(
+    qtbot, tmp_path, pomost_zadan
+):
+    """Dowód na poziomie ekranu dla „To różne dokumenty” (`_oznacz_rozne`), bez dialogu potwierdzenia.
+    Po kliknięciu para znika z panelu, a w tabeli rozstrzygnięć stoi `nie_duplikat`. Test pilnuje,
+    że przycisk zapisuje właściwy werdykt, nie odwrotny."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pare_duplikatu(conn, data_dokumentu=f"{OKRES}-05"),
+    )
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_duplikaty.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_duplikaty.selectRow(0)
+        qtbot.waitUntil(lambda: ekran._przycisk_to_rozne.isEnabled(), timeout=5000)
+
+        ekran._oznacz_rozne()
+        qtbot.waitUntil(lambda: ekran._tabela_duplikaty.rowCount() == 0, timeout=5000)
+        assert "brak" in ekran._etykieta_duplikaty.text().lower()
+        assert _rozstrzygniecia_duplikatow(sciezka_bazy) == ["nie_duplikat"]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

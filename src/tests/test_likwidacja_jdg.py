@@ -539,7 +539,7 @@ def test_skrzynka_zostawia_zaliczke_kwartalna_po_zakonczeniu_w_lipcu(tmp_path, c
     terminy = uslugi_skrzynka.terminy_podmiotu(_cfg(tmp_path, zakonczenie=koniec), conn, date(2027, 8, 1))
 
     zaliczki = [(t.data, t.opis) for t in terminy if t.opis.startswith("Zaliczka PIT-36L")]
-    assert zaliczki == [(date(2027, 10, 20), "Zaliczka PIT-36L za III kwartał 2027")]
+    assert zaliczki == [(date(2027, 10, 20), "Zaliczka PIT-36L za kwartał")]
 
 
 def test_p33_w_deklaracji_kwartalnej_sumuje_miesiace_kwartalu(conn: sqlite3.Connection):
@@ -566,6 +566,10 @@ def test_jpk_v7m_09_2027_niesie_p33_i_przechodzi_xsd(conn: sqlite3.Connection):
         conn,
         [kpir_model.PozycjaRemanentu("Towar 23", Decimal("1"), "szt", Decimal("4000"), "oba", stawka_vat="23")],
         Decimal("4000"),
+    )
+    # Sierpień nie ma deklaracji w programie, więc P_39 za wrzesień wpisuje się jawnie (zero: brak nadwyżki).
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        conn, "2027-09", "0", kontekst=kontekst_testowy("P_39 września: zero z deklaracji poza programem")
     )
     dane = jpk_dane.zbierz(conn, "2027-09")
 

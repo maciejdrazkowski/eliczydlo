@@ -63,11 +63,11 @@ def test_zaplanuj_zamyka_biezacy_profil_dniem_poprzedzajacym(klient, konto, csrf
         csrf_sesji,
         "/profile-podatkowe/zaplanuj",
         token=TOKEN + "z",
-        obowiazuje_od="2026-07-01",
+        obowiazuje_od="2027-01-01",
         forma_opodatkowania="skala",
     )
     assert odp.status_code == 200 and "Zaplanowano zmianę profilu" in odp.text
-    assert wiersze(ustawienia, PROFILE) == [("2026-01-01", "2026-06-30", "liniowy"), ("2026-07-01", None, "skala")]
+    assert wiersze(ustawienia, PROFILE) == [("2026-01-01", "2026-12-31", "liniowy"), ("2027-01-01", None, "skala")]
     assert liczba_dziennika(ustawienia, "profil_podatkowy_zmiana_zaplanowana") == 1
 
 
@@ -863,7 +863,7 @@ def test_wybor_profilu_do_metody_kasowej_nie_zaznacza_najnowszego(klient, konto,
     for dzien in ("2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01", "2026-07-01"):
         odp = _post(
             klient, csrf_sesji, "/profile-podatkowe/zaplanuj", token=operacje.nowy_token(),
-            obowiazuje_od=dzien, forma_opodatkowania="skala",
+            obowiazuje_od=dzien,
         )
         assert "Zaplanowano zmianę profilu" in odp.text
     strona = klient.get("/profile-podatkowe").text
@@ -1025,6 +1025,65 @@ def test_popraw_ze_strony_pokazuje_zapisane_wartosci_i_czysci_nip_tylko_jawnie(k
     )
     assert "Poprawiono profil nr" in odp.text
     assert wiersze(ustawienia, "SELECT nip_urzedu, metoda_kasowa FROM profil_podatkowy") == [(None, 1)]
+
+
+def test_strona_ma_wyczyszczenie_i_podstawe_w_zmianie_i_korekcie(klient, konto, csrf_sesji):
+    """Wyczyszczenie NIP i odpowiedzi o wyłączeniach to jawne zaznaczenia w formularzu zmiany i w korekcie, a podstawa
+    przejścia jest w obu. Formularz dodania ich nie ma, bo nie zmienia zapisanego profilu."""
+    tekst = klient.get("/profile-podatkowe").text
+    assert tekst.count('name="wyczysc_nip"') == 2
+    assert tekst.count('name="wyczysc_wylaczenia_art113"') == 2
+    assert tekst.count("Podstawa przejścia (powrót z kwartalnych na miesięczne") == 2
+
+
+@pokrywa_mutacje("zaplanuj_zmiane_profilu_podatkowego")
+def test_zaplanuj_ze_strony_dziedziczy_nip_a_wyczyszczenie_idzie_flaga(klient, konto, csrf_sesji, ustawienia):
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", nip_urzedu="1234567890")
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/zaplanuj", token=operacje.nowy_token(), obowiazuje_od="2026-07-01",
+    )
+    assert "Zaplanowano zmianę profilu" in odp.text
+    assert wiersze(ustawienia, "SELECT obowiazuje_od, nip_urzedu FROM profil_podatkowy ORDER BY obowiazuje_od") == [
+        ("2026-01-01", "1234567890"), ("2026-07-01", "1234567890"),
+    ]
+
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/zaplanuj", token=operacje.nowy_token(),
+        obowiazuje_od="2026-10-01", wyczysc_nip="tak",
+    )
+    assert "Zaplanowano zmianę profilu" in odp.text
+    assert wiersze(ustawienia, "SELECT obowiazuje_od, nip_urzedu FROM profil_podatkowy ORDER BY obowiazuje_od") == [
+        ("2026-01-01", "1234567890"), ("2026-07-01", "1234567890"), ("2026-10-01", None),
+    ]
+
+
+@pokrywa_mutacje("popraw_profil_podatkowy")
+def test_popraw_powrotu_ze_strony_wymaga_podstawy_i_ja_przyjmuje(klient, konto, csrf_sesji, ustawienia):
+    """Seria kwartalna od 1.07.2025 i profil od 1.01.2026: korekta na miesięczne bez podstawy odmawia (4 kwartały od
+    1.07.2025), a z podstawą progu załącznika nr 15 zapisuje zmianę w miejscu."""
+    _post(
+        klient, csrf_sesji, "/profile-podatkowe/dodaj", obowiazuje_od="2025-07-01", status_vat="czynny",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa="nie",
+    )
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/zaplanuj", token=operacje.nowy_token(),
+        obowiazuje_od="2026-01-01", status_vat="czynny", czestotliwosc_jpk="kwartalna", metoda_kasowa="nie",
+    )
+    assert "Zaplanowano zmianę profilu" in odp.text
+    _, drugi = [r[0] for r in wiersze(ustawienia, "SELECT id FROM profil_podatkowy ORDER BY obowiazuje_od")]
+    korekta = dict(profil_id=str(drugi), czestotliwosc_jpk="miesieczna", status_vat="czynny", metoda_kasowa="")
+    zapytanie = "SELECT obowiazuje_od, czestotliwosc_jpk FROM profil_podatkowy ORDER BY obowiazuje_od"
+
+    odp = _post(klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(), **korekta)
+    assert "komunikat-blad" in odp.text and "najwcześniej od 2026-07-01" in odp.text
+    assert wiersze(ustawienia, zapytanie) == [("2025-07-01", "kwartalna"), ("2026-01-01", "kwartalna")]
+
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        podstawa_przejscia="prog_zal15", **korekta,
+    )
+    assert "Poprawiono profil nr" in odp.text
+    assert wiersze(ustawienia, zapytanie) == [("2025-07-01", "kwartalna"), ("2026-01-01", "miesieczna")]
 
 
 def test_formularz_dodania_profilu_ma_wplaty_ryczaltu_miesieczne_zaznaczone(klient, konto, csrf_sesji, ustawienia):

@@ -1285,6 +1285,7 @@ def test_zapis_pit8ar_w_oknie_zapisuje_plik_za_zakonczony_rok(qtbot, watek, monk
     panel: list[list[str]] = []
     monkeypatch.setattr(ekran._panel_pit8ar, "ustaw_pliki", lambda sciezki: panel.append([str(s) for s in sciezki]))
 
+    ekran._terminowosc_pit8ar.setText("03:tak")
     ekran._zapisz_pit8ar()
     _czekaj(qtbot, ekran)
 
@@ -1323,6 +1324,23 @@ def test_wpis_pit8ar_wiersz_6_w_oknie_zapisuje_kwote_bez_listy(qtbot, watek, mon
     finally:
         conn.close()
     assert [tuple(w) for w in wpisy] == [(6, 3, "100.00")]
+
+
+def test_odpowiedzi_o_terminowosci_znikaja_po_zmianie_roku_i_podmiotu(qtbot, watek):
+    # Odpowiedź „03:tak” dotyczy PIT-8AR za 2026 r. i tego podmiotu. Po zmianie roku albo podmiotu pole jest puste,
+    # więc nie trafi do zapisu innego roku ani innej firmy: program znów pyta o każdy miesiąc z wpłatą do potwierdzenia.
+    cfg, kolejka, _ = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    ekran._terminowosc_pit8ar.setText("03:tak")
+
+    ekran._pole_rok.setText("2027")
+    assert ekran._terminowosc_pit8ar.text() == ""
+
+    ekran._terminowosc_pit8ar.setText("03:tak")
+    ekran._podmiot_zmieniony("inny-podmiot")
+    assert ekran._terminowosc_pit8ar.text() == ""
 
 
 def _kod_urzedu_przyjmowany() -> str:
