@@ -703,7 +703,8 @@ def wywoz_do_okresu(
     Dostawa, która za `okres` wchodzi ze stawką krajową, a stawki dla pozycji nie ma, to odmowa okresu
     (`NieprawidloweDaneError`) z numerem dokumentu i poleceniem uzupełnienia, jak przy przemieszczeniach
     (art. 42 ust. 12 ustawy o VAT). Nie pomija się jej po cichu, bo to zaniżałoby podatek. `dla_jpk=False`
-    dla VAT-UE: informacja VAT-UE nie niesie stawki krajowej, więc taka dostawa w niej nie wchodzi i nie odmawia.
+    dla VAT-UE: informacja VAT-UE nie niesie stawki krajowej, więc taka dostawa w niej nie wchodzi, nie odmawia
+    i trafia do uwag z numerem dokumentu (tak jak pozycje do potwierdzenia).
 
     Wiersz faktury z dostawą albo eksportem może nieść też zwykłą sprzedaż (kolumny K z
     `_KOLUMNY_ZWYKLEJ_SPRZEDAZY`). Ta część należy do okresu powstania obowiązku, a JPK czyta ten
@@ -733,6 +734,10 @@ def wywoz_do_okresu(
                         f"Wpisz: {_KOMENDA_STAWKI.format(faktura=w['faktura_sprzedazy_id'])}.",
                         kod="rejestr_vat.stawka_krajowa_okres",
                     )
+                odmowy.append(
+                    f"{_zdanie_brak_stawki_vat_ue(w['dowod_sprzedazy'], rodzaj, okres, bez_stawki)} "
+                    f"Wpisz: {_KOMENDA_STAWKI.format(faktura=w['faktura_sprzedazy_id'])}."
+                )
                 continue
             do_potwierdzenia = [poz for poz in pozycje if poz.do_potwierdzenia]
             if do_potwierdzenia:
@@ -881,6 +886,14 @@ def _zdanie_brak_stawki(numer: str, rodzaj: str, okres: str, bez_stawki: list[_P
     return (
         f"Faktura {numer} ({rodzaj}) idzie do JPK za {okres} ze stawką krajową, a stawki nie ma dla pozycji: "
         f"{_lista_pozycji(bez_stawki)}. Dostawa nie wchodzi do JPK, dopóki stawki nie wpiszesz."
+    )
+
+
+def _zdanie_brak_stawki_vat_ue(numer: str, rodzaj: str, okres: str, bez_stawki: list[_PozycjaWywozu]) -> str:
+    return (
+        f"Faktura {numer} ({rodzaj}) za {okres} wchodzi ze stawką krajową, a stawki nie ma dla pozycji: "
+        f"{_lista_pozycji(bez_stawki)}. Dostawa nie wchodzi do informacji VAT-UE za {okres}, bo VAT-UE nie niesie "
+        "stawki krajowej."
     )
 
 

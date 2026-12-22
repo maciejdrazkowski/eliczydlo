@@ -1581,6 +1581,34 @@ def test_kwartalny_bez_dowodu_wchodzi_w_trzeci_kwartal_ze_stawka(cfg_i_baza):
     assert dane.zbierz(conn, "2027-06", z_nadwyzka=False).k_19 == Decimal("0")
 
 
+def test_vat_ue_pomija_wdt_bez_stawki_z_ostrzezeniem_a_jpk_odmawia(cfg_i_baza):
+    # Liczby policzone RĘCZNIE. A: WDT 20 000,00 zł z 15.03.2027, obowiązek 15.04.2027, bez dowodu, więc stawka krajowa
+    # za 2027-06 (art. 42 ust. 12 pkt 2 ustawy o VAT). B: WDT 5 000,00 zł z 15.05.2027, obowiązek 15.06.2027, dowód
+    # 20.07.2027, przed terminem za czerwiec (26.07.2027), więc 0 % w 2027-06. Za czerwiec JPK odmawia (A bez stawki),
+    # a VAT-UE powstaje z samym B: 5 000 zł, grupa 1, DE 123456789, bez A. A wypada z ostrzeżeniem z numerem WEW/2027/0001.
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    wdt_b = _wdt(cfg, conn, data="2027-05-15", wartosc="5000,00")
+    _dowod(conn, numer=wdt_b.dowod, data=date(2027, 7, 20))
+
+    with pytest.raises(NieprawidloweDaneError, match=r"przemieszczenie-stawka --numer WEW/2027/0001"):
+        dane.zbierz(conn, "2027-06")
+
+    stan = vat_dane.zbierz(conn, "2027-06")
+    assert stan.pozycje == {("WDT", "DE", "123456789", 1): 5000}
+    assert stan.wykluczone == ()
+    assert len(stan.ostrzezenia) == 1
+    assert "WEW/2027/0001" in stan.ostrzezenia[0]
+    assert "20000" in stan.ostrzezenia[0]
+
+    wynik = uslugi_vat_ue.generuj(cfg, conn, "2027-06", "VAT-UE", kontekst=_kontekst(), data_wytworzenia=_WYTWORZONO)
+    xml = wynik.sciezka_xml.read_bytes()
+    assert WalidatorXSD(_XSD / vat_xml.PLIK_XSD_VAT_UE).waliduj(xml).ok
+    assert b"<P_Dc>5000</P_Dc>" in xml
+    assert b"<P_Dc>20000</P_Dc>" not in xml
+    assert wynik.ostrzezenia == stan.ostrzezenia
+
+
 def test_stawka_krajowa_odmawia_bez_zapisu(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _wdt(cfg, conn)

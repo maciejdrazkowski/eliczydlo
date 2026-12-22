@@ -27,6 +27,9 @@ Odmowy (wyjątek, nie cicha pozycja):
 WDT bez dowodu wywozu za okres (poza pośrednikiem w trójstronnej) nie wchodzi do
 pozycji, ale nie znika po cichu: idzie do `wykluczone` z numerem i kwotą, a `generuj`
 odmawia, dopóki takie wiersze są. Korekta do takiej faktury idzie tym samym tropem.
+WDT, która za okres wchodzi ze stawką krajową (brak dowodu do terminu deklaracji), a stawki krajowej nie ma, nie
+odmawia: pomija się ją z uwagą z numerem dokumentu w `ostrzezenia`, bo VAT-UE nie niesie stawki krajowej (odmawia
+tylko JPK).
 
 Pozycja zaokrąglona do zera (suma niezerowa groszowo) NIE wchodzi do informacji
 i trafia do ostrzeżeń: nie znika po cichu, a pusta pozycja nie jest składana.
@@ -93,9 +96,10 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     # WDT wchodzi do informacji za miesiąc powstania obowiązku (art. 100 ust. 3 ustawy o VAT), także gdy
     # podatnik rozlicza się kwartalnie. Dowód wywozu decyduje tylko o stawce 0 %, nie o miesiącu.
     # Informacja VAT-UE nie niesie stawki krajowej, więc brak stawki nie odmawia tu okresu (to robi JPK).
-    wiersze_wywozu, _ = rv_nabycie.wywoz_do_okresu(
+    wiersze_wywozu, ostrzezenia_wywozu = rv_nabycie.wywoz_do_okresu(
         conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres), dla_jpk=False
     )
+    pominiete: list[str] = list(ostrzezenia_wywozu)
     wdt_zerowe = {w["faktura_sprzedazy_id"] for w, kwoty in wiersze_wywozu if "k_21" in kwoty}
     # WDT z numerem VAT UE nabywcy bez dowodu wywozu za ten okres wypada z informacji. Wyjątek: pośrednik w
     # trójstronnej procedurze (art. 136 ust. 1-2 ustawy o VAT), którego towar nie wywozi się z Polski. Wypada
@@ -172,12 +176,14 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
 
     # Przemieszczenia bez faktury: WDT (art. 13 ust. 3) grupa 1 z numerem VAT UE podatnika w tym
     # kraju, WNT (art. 11 ust. 1) grupa 2. Numer z prefiksem kraju; w kluczu bez prefiksu.
-    # WDT z przemieszczenia idzie do informacji tylko z dowodem wywozu (0 %). Dostawa ze stawką krajową wypada,
-    # a jej powód trafia do ostrzeżeń (art. 42 ust. 12 i 12a ustawy o VAT).
-    wdt_przem, ostrzezenia_przem = rv_przemieszczenia.wdt_do_okresu(
-        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres)
+    # WDT z przemieszczenia idzie do informacji tylko z dowodem wywozu (0 %). Dostawa bez dowodu w miesiącu obowiązku
+    # wypada do `wykluczone` (odmowa), a dostawa, która za dany okres wchodzi ze stawką krajową, wypada z uwagą
+    # (art. 42 ust. 12 i 12a ustawy o VAT).
+    wdt_przem, ostrzezenia_przem, pominiete_przem = rv_przemieszczenia.wdt_do_okresu(
+        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres), dla_jpk=False
     )
     wykluczone.extend(ostrzezenia_przem)
+    pominiete.extend(pominiete_przem)
     for w in wdt_przem:
         if w.zerowa:
             _dodaj(sumy, (GRUPA_WDT, prefiks_vat_ue(w.kraj), w.nr_vat_ue[2:], FLAGA_ZWYKLA), w.wartosc)
@@ -207,7 +213,7 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     ).fetchall():
         _dodaj(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_CO_POWROT), Decimal(1))
 
-    ostrzezenia: list[str] = list(wykluczone)
+    ostrzezenia: list[str] = [*wykluczone, *pominiete]
     pozycje: dict[Klucz, int] = {}
     for klucz in sorted(sumy, key=klucz_sortowania):
         suma = sumy[klucz]

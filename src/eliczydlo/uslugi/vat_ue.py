@@ -268,7 +268,7 @@ def _sprawdz_przed_vat_ue(conn: sqlite3.Connection, okres: str, jest: vat_dane.S
     if not jest.pozycje:
         raise VatUeError(
             f"Za {okres} nie ma WDT ani usług art. 28b na rzecz podatnika UE: "
-            "informacja VAT-UE nie powstaje.",
+            "informacja VAT-UE nie powstaje." + "".join(f"\n- {uwaga}" for uwaga in jest.ostrzezenia),
             kod="vat_ue.brak_transakcji",
         )
 

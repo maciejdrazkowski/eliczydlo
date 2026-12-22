@@ -900,18 +900,22 @@ class WdtWOkresie:
 
 
 def wdt_do_okresu(
-    conn: sqlite3.Connection, okres: str, *, kwartalny: bool
-) -> tuple[tuple[WdtWOkresie, ...], tuple[str, ...]]:
-    """WDT z przemieszczenia wykazane w `okres` oraz ostrzeżenia o tych, które w nim nie wchodzą.
+    conn: sqlite3.Connection, okres: str, *, kwartalny: bool, dla_jpk: bool = True
+) -> tuple[tuple[WdtWOkresie, ...], tuple[str, ...], tuple[str, ...]]:
+    """WDT z przemieszczenia wykazane w `okres`, ostrzeżenia o tych, które w nim nie wchodzą, oraz ostrzeżenia o WDT
+    pominiętych z braku stawki krajowej (tylko dla VAT-UE, `dla_jpk=False`).
 
     Reguła ta sama co dla WDT z faktury (`rejestr_vat.nabycie.wykazania`, art. 42 ust. 12 i 12a ustawy o VAT):
     dowód przed terminem deklaracji za miesiąc obowiązku daje 0 % w tym miesiącu; dowód po tym terminie wraca
     korektą do miesiąca obowiązku; bez dowodu WDT idzie ze stawką krajową w okresie następnym (kwartał następny,
     a przy miesięcznym kolejny po następnym miesiącu). Stawki krajowej program nie zna: podaje ją użytkownik.
-    Okres, w którym dostawa ma wejść ze stawką krajową, bez stawki to odmowa tego okresu z komunikatem.
+    Okres, w którym dostawa ma wejść ze stawką krajową, bez stawki: dla JPK (`dla_jpk=True`) to odmowa okresu.
+    Dla VAT-UE dostawy nie ma w informacji (art. 100 ust. 1 pkt 1 ustawy o VAT obejmuje WDT z art. 42 ust. 1, a VAT-UE
+    nie niesie stawki krajowej), więc wypada z ostrzeżeniem, bez odmowy.
     """
     wiersze: list[WdtWOkresie] = []
     ostrzezenia: list[str] = []
+    pominiete: list[str] = []
     for numer, okres_obowiazku, data, kraj, nr_vat, wartosc_tekst, stawka, dowod_data in conn.execute(_SQL_WDT).fetchall():
         wartosc = Decimal(wartosc_tekst)
         dowod = date.fromisoformat(dowod_data) if dowod_data is not None else None
@@ -924,19 +928,26 @@ def wdt_do_okresu(
                 wiersze.append(WdtWOkresie(numer, data, kraj, nr_vat, wartosc, True, {"k_21": wartosc}))
                 continue
             if stawka is None:
-                raise NieprawidloweDaneError(
-                    f"Za {okres} nie można złożyć JPK ani VAT-UE: WDT {numer} z {okres_obowiazku} nie ma dowodu wywozu "
-                    "do terminu deklaracji, więc wchodzi ze stawką krajową, a stawki krajowej nie ma. Podaj ją: "
-                    f"`rejestr-vat przemieszczenie-stawka --numer {numer} --stawka 23|8|5`.",
-                    kod="rejestr_vat.przemieszczenie_stawka_krajowa",
+                if dla_jpk:
+                    raise NieprawidloweDaneError(
+                        f"Za {okres} nie można złożyć JPK: WDT {numer} z {okres_obowiazku} nie ma dowodu wywozu "
+                        "do terminu deklaracji, więc wchodzi ze stawką krajową, a stawki krajowej nie ma. Podaj ją: "
+                        f"`rejestr-vat przemieszczenie-stawka --numer {numer} --stawka 23|8|5`.",
+                        kod="rejestr_vat.przemieszczenie_stawka_krajowa",
+                    )
+                pominiete.append(
+                    f"WDT {numer} ({wartosc} zł) z {okres_obowiazku} wchodzi za {okres} ze stawką krajową, a stawki "
+                    f"krajowej nie ma, więc nie wchodzi do informacji VAT-UE za {okres}. Podaj stawkę: "
+                    f"`rejestr-vat przemieszczenie-stawka --numer {numer} --stawka 23|8|5`."
                 )
+                continue
             kolumna_podstawy, kolumna_podatku = _KOLUMNY_KRAJOWE_WDT[stawka]
             podatek = _zaokr(wartosc * Decimal(stawka) / Decimal("100"))
             wiersze.append(
                 WdtWOkresie(numer, data, kraj, nr_vat, wartosc, False, {kolumna_podstawy: wartosc, kolumna_podatku: podatek})
             )
         ostrzezenia.extend(_ostrzezenia_wdt(numer, okres, okres_obowiazku, okres_bez_dowodu, wartosc, dowod, wykazanie))
-    return tuple(wiersze), tuple(ostrzezenia)
+    return tuple(wiersze), tuple(ostrzezenia), tuple(pominiete)
 
 
 def _ostrzezenia_wdt(

@@ -204,6 +204,26 @@ def test_wdt_bez_dowodu_wywozu_wypada_z_ostrzezeniem_i_odmowa(cfg_i_baza):
     assert "FV/2026/1" in str(blad.value)
 
 
+def test_wdt_z_faktury_bez_stawki_krajowej_pomija_dostawe_z_ostrzezeniem(cfg_i_baza):
+    # 1000 zł WDT z 15.09.2026 bez dowodu: obowiązek we wrześniu, stawka krajowa za listopad (art. 42 ust. 12 pkt 2).
+    # Za listopad JPK odmawia, a VAT-UE nie odmawia: dostawy nie ma w informacji i jest ostrzeżenie z numerem FV/2026/1.
+    cfg, conn = cfg_i_baza
+    _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),), z_dowodem=False)
+
+    stan = vat_dane.zbierz(conn, "2026-11")
+    assert stan.pozycje == {}
+    assert stan.wykluczone == ()
+    assert len(stan.ostrzezenia) == 1
+    assert "FV/2026/1" in stan.ostrzezenia[0]
+    assert "1000" in stan.ostrzezenia[0]
+    assert uslugi_vat_ue.informacja_wymagana(conn, "2026-11") is False
+
+    with pytest.raises(VatUeError) as blad:
+        uslugi_vat_ue.generuj(cfg, conn, "2026-11", "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    assert blad.value.kod == "vat_ue.brak_transakcji"
+    assert "FV/2026/1" in str(blad.value)
+
+
 def test_posrednik_trojstronnej_wchodzi_bez_dowodu_wywozu(cfg_i_baza):
     # Pośrednik (P_Dd=2) nie wywozi towaru z Polski, więc brak dowodu wywozu go nie wyłącza: 500 zł wchodzi.
     _cfg, conn = cfg_i_baza
