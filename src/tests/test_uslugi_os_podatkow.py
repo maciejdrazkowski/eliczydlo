@@ -479,8 +479,8 @@ def test_spolka_odmawia(tmp_path, conn):
 
 
 def test_brak_zbiegu_tytulow_odmawia_tylko_pozycji_dochodowych(tmp_path, conn):
-    # Zamknięte miesiące bez kartoteki ubezpieczonych: dochód byłby
-    # zgadnięty (składki społeczne „zero" bez potwierdzenia zbiegu).
+    # Zamknięte miesiące bez kartoteki ubezpieczonych: składki nie ma skąd wziąć, więc dochód byłby
+    # zgadnięty (składki „zero"). Oś odmawia wtedy tylko pozycji dochodowych.
     _profil(conn, forma="skala", status_vat="zwolniony")
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
@@ -850,18 +850,21 @@ def test_vat_porownanie_co_do_grosza_bez_zaokraglenia_do_zlotych(uzycie, status)
 
 
 def test_skladka_spoleczna_odejmowana_za_kazdy_zamkniety_miesiac(tmp_path, conn, monkeypatch):
-    # Składka społeczna z działalności to kwota MIESIĘCZNA: przy trzech zamkniętych
-    # miesiącach odejmuje się ją trzy razy. Dziś stawka wynosi 0, więc błąd był niewidoczny.
+    # Składka z toru zaliczki (`odliczenie_miesiaca`) to kwota MIESIĘCZNA, więc przy trzech zamkniętych
+    # miesiącach odejmuje się ją trzy razy: 3 × 20 000 zł − 3 × 250 zł = 59 250 zł. Stała modułu stawek
+    # (0 zł przy zbiegu) nie wchodzi do wyniku, bo oś jej nie czyta: test ustawia kwotę odliczenia.
+    from types import SimpleNamespace
+
     _rok_skala(conn, przychod="20000.00")
     monkeypatch.setattr(
-        os_podatkow.stawki.pobierz_modul_stawek(ROK),
-        "SKLADKI_SPOLECZNE_Z_DZIALALNOSCI",
-        Decimal("100.00"),
+        os_podatkow.podatki_skladki_spoleczne,
+        "odliczenie_miesiaca",
+        lambda conn, miesiac: SimpleNamespace(odliczenie_pit=Decimal("250.00")),
     )
 
     skala = _pozycja(os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ), "skali")
 
-    assert skala.uzycie == Decimal("59700.00")
+    assert skala.uzycie == Decimal("59250.00")
 
 
 @pytest.mark.parametrize(

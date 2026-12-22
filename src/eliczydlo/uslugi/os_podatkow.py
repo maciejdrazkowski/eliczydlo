@@ -29,7 +29,7 @@ odczytu obcięty do roku osi.
 Dochód dla skali i daniny ma JEDNĄ definicję z silnikiem zaliczki: przychód
 minus koszty (kol. 12, 13, 16) minus składki społeczne z modułu stawek (kwota
 miesięczna, mnożona przez liczbę zamkniętych miesięcy), po ZAMKNIĘTYCH
-miesiącach. Bez potwierdzonego zbiegu tytułów (`wymagaj_zbiegu_tytulow`)
+miesiącach. Bez składki za każdy miesiąc (`odliczenie_miesiaca`)
 dochodu nie ma. Dochód z księgi to dolne oszacowanie: danina sumuje dochody
 ze wszystkich źródeł, a program zna tylko księgę (zastrzeżenie w
 `PozycjaProgu.zastrzezenie`, widoczne w każdym wyjściu).
@@ -49,16 +49,16 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import obliczenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import stawki
 from eliczydlo.podatki import wplaty
-from eliczydlo.podatki.ubezpieczenie import wymagaj_zbiegu_tytulow
 from eliczydlo.terminarz.model import Termin
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -1064,32 +1064,20 @@ def _pozycja_vat(
     )
 
 
-def _powod_zbiegu(conn: sqlite3.Connection, zamkniete: tuple[str, ...]) -> str | None:
-    """Powód braku potwierdzonego zbiegu tytułów za zamknięte miesiące, albo None.
-
-    Dochód z księgi bez zbiegu byłby zgadnięty (składki społeczne „zero"), więc
-    zbiegu wymagają tylko pozycje dochodowe. Reszta osi się nie zatrzymuje."""
-    try:
-        wymagaj_zbiegu_tytulow(conn, zamkniete[0], zamkniete[-1])
-    except PodatkiError as blad:
-        return str(blad)
-    return None
-
-
 def _dochod_z_ksiegi(
     conn: sqlite3.Connection, rok: int, zamkniete: tuple[str, ...], forma: str
 ) -> tuple[Decimal | None, str | None]:
     """Dochód z księgi za zamknięte miesiące (dolne oszacowanie) albo powód,
     czemu go nie ma. Liczy się tylko dla form, w których silnik liczy dochód.
 
-    Bez potwierdzonego zbiegu tytułów zwraca powód zamiast kwoty (tak jak przy
-    braku modułu stawek): pozycje dochodowe dostają „nieznany", reszta osi liczy się dalej.
-    Składka społeczna z modułu stawek jest kwotą MIESIĘCZNĄ (`skladki_spoleczne_miesiac`
-    w deklaracji), więc odejmuje się ją za każdy zamknięty miesiąc."""
+    Składka społeczna za każdy zamknięty miesiąc to ta sama kwota co w zaliczce
+    (`skladki_spoleczne.odliczenie_miesiaca`). Gdy za któryś miesiąc program jej nie zna (brak kartoteki,
+    zbieg bez podstawy z etatu), zwraca powód zamiast kwoty, tak jak przy braku modułu stawek: pozycje
+    dochodowe dostają „nieznany”, reszta osi liczy się dalej."""
     if forma not in _FORMY_Z_DOCHODEM:
         return None, None
     try:
-        modul_stawek = stawki.pobierz_modul_stawek(rok)
+        stawki.pobierz_modul_stawek(rok)  # brak stawek roku to powód zamiast kwoty, poniżej
     except PodatkiError as blad:
         if blad.kod != KOD_BRAK_STAWEK_DLA_ROKU:
             raise
@@ -1103,16 +1091,18 @@ def _dochod_z_ksiegi(
             "brak zamkniętych miesięcy księgi w tym roku: nie ma dochodu do porównania, "
             "a wpisy z miesięcy otwartych nie są liczone"
         )
-    powod_zbiegu = _powod_zbiegu(conn, zamkniete)
-    if powod_zbiegu is not None:
-        return None, powod_zbiegu
     przychod = Decimal("0")
     koszty = Decimal("0")
+    skladki = Decimal("0")
     for okres in zamkniete:
+        try:
+            skladki_m = podatki_skladki_spoleczne.odliczenie_miesiaca(conn, okres).odliczenie_pit
+        except (PodatkiError, NieprawidloweDaneError) as blad:
+            return None, str(blad)
         przychod_m, koszty_m = _sumy_miesiaca(conn, okres)
         przychod += przychod_m
         koszty += koszty_m
-    skladki = modul_stawek.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI * len(zamkniete)
+        skladki += skladki_m
     dochod = obliczenia.dochod(przychod, koszty, Decimal("0"), Decimal("0"), skladki)
     return dochod.quantize(_GROSZ), None
 
@@ -1123,7 +1113,7 @@ def os_podatkow(
     """Komplet osi progów roku `rok` na dzień `dzisiaj` — czysty odczyt.
 
     Odmowy w górę (bez zamiany na kwoty): `uslugi.kpir.wymagaj_kpir` dla ksiąg
-    handlowych. Brak zbiegu tytułów (`wymagaj_zbiegu_tytulow`) nie odmawia osi:
+    handlowych. Brak składki za miesiąc (`odliczenie_miesiaca`) nie odmawia osi:
     pozycje dochodowe (skala, danina) dostają „nieznany" z powodem, a VAT i terminy
     liczą się dalej.
 
