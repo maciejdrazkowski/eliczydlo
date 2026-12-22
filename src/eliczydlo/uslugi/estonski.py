@@ -820,7 +820,8 @@ def cit8e(
     istnieje = sciezka.exists()
     if istnieje and not nadpisz:
         raise NieprawidloweDaneError(
-            f"Plik {sciezka.name} już istnieje. Nie nadpisuję go po cichu: podaj --nadpisz.",
+            f"Plik {sciezka.name} już istnieje. Nie nadpisuję go po cichu: podaj --nadpisz "
+            "w CLI albo zaznacz „nadpisz” na stronie.",
             kod="podatki.cit8e_plik_istnieje",
         )
     sha256 = hashlib.sha256(xml_bytes).hexdigest()
