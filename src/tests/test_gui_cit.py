@@ -1106,7 +1106,7 @@ def test_odmowa_nkupu_samochodu_zostaje_pod_przyciskiem(
 
         assert "Brak kartoteki samochodu za ten okres." in ekran._etykieta_roznica_stan.text()
         assert bledy_dialogu == []
-        assert ekran._zaslona.isHidden()
+        assert not ekran._zaslona.isVisibleTo(ekran)
     finally:
         watek.zatrzymaj()
         watek.wait()
