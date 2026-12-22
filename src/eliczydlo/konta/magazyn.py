@@ -15,6 +15,10 @@ proces padł w trakcie”. Strona pokazuje wtedy stan, a nie wykonuje
 operacji drugi raz. Rozstrzyga człowiek, bo skutek pierwszej próby
 widać w bazie księgowej.
 
+Klucz rezerwacji to `operacja:token`, a przy danych formularza `operacja:token:skrót` (`web.operacje`).
+Inne dane z tym samym tokenem czekają, gdy próba z tej rodziny trwa albo skończyła się niepewnie
+(znacznik `niepewny` w wyniku).
+
 Operacje sieciowe nie używają tych tokenów: idempotencję daje im
 `UNIQUE(token_operacji)` w `kolejka_zadan` (`uslugi.kolejka.zlec`).
 
@@ -216,27 +220,44 @@ class StanTokenu:
     """`nowy` — wolno wykonać operację; `w_toku` — pierwszy POST trwa albo
     padł; `zakonczony` — `wynik` pierwszego POST-a do pokazania."""
 
-    stan: Literal["nowy", "w_toku", "zakonczony"]
+    stan: Literal["nowy", "w_toku", "zakonczony", "zablokowany"]
     wynik: dict[str, Any] | None = None
 
 
-def zarezerwuj_token(conn: sqlite3.Connection, token: str) -> StanTokenu:
-    if len(token) < 16:
+def _blokuje(wiersz: tuple[str, str, str | None]) -> bool:
+    """Próba z tej samej rodziny, która nie pozwala wykonać innych danych: trwa albo skończyła się
+    niepewnie (`niepewny` w zapisanym wyniku). Pewna odmowa i pewny wynik nie blokują."""
+    if wiersz[1] == "w_toku":
+        return True
+    return wiersz[2] is not None and bool(json.loads(wiersz[2]).get("niepewny"))
+
+
+def zarezerwuj_token(conn: sqlite3.Connection, klucz: str, rodzina: str) -> StanTokenu:
+    """Rezerwuje `klucz`: `operacja:token`, a przy niepustych danych formularza `operacja:token:skrót`.
+    `rodzina` to `operacja:token` bez skrótu. Ten sam klucz to powtórka wyniku. Inny klucz z tej
+    rodziny to nowy zapis, chyba że któraś próba z rodziny trwa albo skończyła się niepewnie: wtedy
+    `zablokowany`, bez wstawiania wiersza."""
+    if len(klucz) < 16:
         raise KontoError("Token operacji jest za krótki (co najmniej 16 znaków).", kod="konto.magazyn")
     conn.execute("BEGIN IMMEDIATE")
     try:
-        wiersz = conn.execute(
-            "SELECT stan, wynik FROM token_operacji WHERE token = ?", (token,)
-        ).fetchone()
-        if wiersz is None:
-            conn.execute(
-                "INSERT INTO token_operacji (token, stan) VALUES (?, 'w_toku')", (token,)
-            )
-            wynik = StanTokenu("nowy")
-        elif wiersz[0] == "w_toku":
-            wynik = StanTokenu("w_toku")
+        # Rodzina to przedział kluczy `rodzina:…`. Tokeny mają tylko litery, cyfry, `_` i `-`, więc
+        # `:` (0x3A) i `;` (0x3B) ograniczają go dokładnie. Nie wolno tu LIKE: `_` byłoby symbolem wieloznacznym.
+        wiersze = conn.execute(
+            "SELECT token, stan, wynik FROM token_operacji WHERE token = ? OR (token >= ? AND token < ?)",
+            (rodzina, rodzina + ":", rodzina + ";"),
+        ).fetchall()
+        znany = next((w for w in wiersze if w[0] == klucz), None)
+        if znany is not None:
+            if znany[1] == "w_toku":
+                wynik = StanTokenu("w_toku")
+            else:
+                wynik = StanTokenu("zakonczony", json.loads(znany[2]))
+        elif any(_blokuje(w) for w in wiersze):
+            wynik = StanTokenu("zablokowany")
         else:
-            wynik = StanTokenu("zakonczony", json.loads(wiersz[1]))
+            conn.execute("INSERT INTO token_operacji (token, stan) VALUES (?, 'w_toku')", (klucz,))
+            wynik = StanTokenu("nowy")
     except BaseException:
         conn.execute("ROLLBACK")
         raise

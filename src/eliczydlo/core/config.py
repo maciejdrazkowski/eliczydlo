@@ -370,7 +370,8 @@ class Konfiguracja:
         data_rozpoczecia — tomllib parsuje literał TOML `YYYY-MM-DD`
         wprost do `datetime.date`. Wyznacza miesiąc startowy do liczenia
         zaliczki PIT narastająco (podatki.deklaracja)."""
-        wartosc = self.dane_surowe["dzialalnosc"]["data_rozpoczecia"]
+        # Brak sekcji [dzialalnosc] to ta sama odmowa co pusta data: surowy KeyError zrywałby komunikat dla właściciela.
+        wartosc = self.dane_surowe.get("dzialalnosc", {}).get("data_rozpoczecia")
         # Wzór serwera zostawia datę pustą do uzupełnienia: pusta albo nie-data to odmowa, nie data domyślna.
         if isinstance(wartosc, date):
             return wartosc
@@ -405,7 +406,7 @@ class Konfiguracja:
         Brak klucza nie jest błędem i nie zmienia istniejących baz; tylko
         klucz obecny wyłącza terminy po tym dniu i wymusza remanent na ten
         dzień. Data musi przypadać nie wcześniej niż rozpoczęcie działalności."""
-        wartosc = self.dane_surowe["dzialalnosc"].get("data_zakonczenia")
+        wartosc = self.dane_surowe.get("dzialalnosc", {}).get("data_zakonczenia")
         if wartosc is None:
             return None
         if not isinstance(wartosc, date):

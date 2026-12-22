@@ -43,7 +43,7 @@
   {% if do_waluty %}
   <details class="sekcja">
     <summary>Ustaw walutę rachunku</summary>
-    <p class="przytlumiony">Dotyczy rachunku bez waluty (wyciąg CSV jej nie podaje). Znanej waluty program nie zmienia; kod ISO 4217 wielkimi literami, np. EUR.</p>
+    <p class="przytlumiony">Rachunek bez waluty dostaje ją tutaj (wyciąg CSV jej nie podaje). Znaną walutę zmienia się tylko przy rachunku bez pozycji i wyciągu; kod ISO 4217 wielkimi literami, np. EUR.</p>
     {% call formularz("/rachunki-bankowe/waluta", "wynik-waluta", token_waluta, "Ustaw walutę") %}
       {{ wybor("rachunek_id", "Rachunek", do_waluty, prefiks="waluta-") }}
       {{ pole("waluta", "Waluta (ISO 4217)", podpowiedz="np. EUR") }}

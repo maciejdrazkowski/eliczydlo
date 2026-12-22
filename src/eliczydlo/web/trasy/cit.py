@@ -563,7 +563,7 @@ def potwierdz_stawke(
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
-    return fragment_zadania(request, zadanie, nowy_token=("token-stawka", operacje.nowy_token()))
+    return fragment_zadania(request, zadanie, odnow_token="tok-stawka")
 
 
 @router.post("/cit/art38ae/odpowiedz")
@@ -616,7 +616,7 @@ def kurs_art38ae(request: Request, token_operacji: str = Form(""), okres_id: str
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
-    return fragment_zadania(request, zadanie, nowy_token=("token-kurs-38ae", operacje.nowy_token()))
+    return fragment_zadania(request, zadanie, odnow_token="tok-kurs-progu")
 
 
 @router.get(EKRAN.sciezka)

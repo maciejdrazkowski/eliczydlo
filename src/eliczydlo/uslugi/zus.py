@@ -41,7 +41,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.zlozenia.model import klucz_rodzaju
-from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_w_zakresie_dzialalnosci
+from eliczydlo.uslugi.okres_dzialalnosci import koniec_jdg, sprawdz_okres_w_zakresie_dzialalnosci
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zus import kedu
 from eliczydlo.zus import kedu_platnika
@@ -182,6 +182,22 @@ def _okres_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> podatki
     siebie (art. 36a ust. 3 u.s.u.s.), a tytuł wspólnika trwa niezależnie (art. 8 ust. 6 pkt 4), więc jego składka zdrowotna idzie
     do DRA także wtedy."""
     return podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, date(int(okres[:4]), int(okres[5:7]), 1))
+
+
+def _koniec_w_miesiacu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
+    """Dzień końca działalności, gdy wypada w `okres` albo gdy po nim w `okres` trwa okres wspólnika, inaczej `None`.
+    W miesiącu końca okres ubezpieczenia zamknięty w tym dniu nie jest dziurą w kartotece, więc składki liczą się za dni
+    podlegania. Po końcu wybór tytułu nie rozstrzyga i liczą się składki wspólnika. Rozjazd dat końca to odmowa."""
+    try:
+        koniec = koniec_jdg(cfg, conn)
+    except KpirError as blad:
+        raise NieprawidloweDaneError(str(blad), kod="zus.koniec_dzialalnosci_rozjazd") from blad
+    if koniec is None or okres < koniec.strftime("%Y-%m"):
+        return None
+    if koniec.strftime("%Y-%m") == okres:
+        return koniec
+    pierwszy = date(int(okres[:4]), int(okres[5:7]), 1)
+    return koniec if podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, pierwszy) is not None else None
 
 
 def wakacje_wlasciciela(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
@@ -626,7 +642,9 @@ def _zbuduj_dra(
     # czy pełne społeczne (pełny ZUS 05 10/05 12 z podstawą, preferencyjna
     # 05 70/05 72, Mały ZUS Plus 05 90/05 92). Brak okresu i 05 11
     # (współpracujący) odmawiają w środku, zanim cokolwiek trafi do pliku.
-    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(
+        conn, okres, data_zakonczenia=_koniec_w_miesiacu(cfg, conn, okres)
+    )
     if tryb.budzet_suma != 0:
         # Wakacje składkowe: obok DRA są dwa imienne raporty RCA (z budżetu i ubezpieczonego, art. 47 ust. 2fa
         # ustawy o systemie ubezpieczeń społecznych). Tej funkcji nie wolno zbudować pliku bez nich, więc `dra_kedu`
@@ -683,7 +701,7 @@ def _zbuduj_dra(
         dochod_podstawy=dochod_podstawy,
         podstawa=podstawa,
         skladka=skladka,
-        fp_fs=tryb.fp_fs,
+        fp_fs=tryb.fp_fs_kwota,
         # Składki społeczne i podstawy bloku X — pełny ZUS (05 10/05 12
         # bez zbiegu, 05 70/05 72, 05 90/05 92) daje kwoty niezerowe;
         # przy zbiegu i uldze na start tryb ma je zerowe i te same
@@ -1203,7 +1221,9 @@ def _platnik_jdg(
     imie, nazwisko, _ = _dane_podatnika(cfg)
     platnik = _platnik(conn)
     tozsamosc = _tozsamosc_platnika_jdg(cfg, platnik)
-    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(
+        conn, okres, data_zakonczenia=_koniec_w_miesiacu(cfg, conn, okres)
+    )
     pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
     # Zdrowotna wspólnika idzie do DRA właściciela (`_zbuduj_dra`), a RCA płatnika jej nie niesie. Bez odmowy
     # plik miałby zaniżone IX.02 i składka zniknęłaby z płatności, więc program odmawia.
@@ -1275,7 +1295,7 @@ def _platnik_jdg(
     if okres.endswith("-04"):
         wlasciciel.roczna, uwaga_roczna = _roczna_dla_dra(cfg, conn, okres, dzis, do_pliku=do_pliku)
     cz2 = _dra_cz2(conn, okres, platnik, tryb)
-    return tozsamosc, wlasciciel, tryb.fp_fs, tryb.fgsp, cz2, uwaga_roczna
+    return tozsamosc, wlasciciel, tryb.fp_fs_kwota, tryb.fgsp, cz2, uwaga_roczna
 
 
 def _blok_e_wlasciciela(
@@ -1850,10 +1870,12 @@ def _dane_platnika(
     return dane, uwaga_roczna
 
 
-def skladki_spoleczne_jdg_do_zaplaty(conn: sqlite3.Connection, okres: str) -> Decimal:
+def skladki_spoleczne_jdg_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> Decimal:
     """Składki społeczne właściciela JDG za `okres` poza DRA: kwota z `tryb_skladek_w_miesiacu` bez częścią z budżetu,
     plus FP i FS (`suma_do_zaplaty`). To ta sama kwota, co składki właściciela w IX.02 DRA. Odmowa kartoteki wychodzi wyjątkiem."""
-    return podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres).suma_do_zaplaty
+    return podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(
+        conn, okres, data_zakonczenia=_koniec_w_miesiacu(cfg, conn, okres)
+    ).suma_do_zaplaty
 
 
 def kwota_dra_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date) -> Decimal:
@@ -2702,7 +2724,9 @@ def zgloszenie_wspolnika(
     """ZUA od dnia wpisu do KRS albo ZWUA z ostatniego dnia wspólnika (dzień wykreślenia, włącznie) z kartoteki
     `okres_wspolnika` właściciela, z kodem 05 43 00. Termin 7 dni liczy ta sama funkcja co dla innych osób.
     Tytuł wspólnika niesie ZUA (składki społeczne i zdrowotna), tytuł jdg niesie ZZA (sama zdrowotna, bo składki
-    społeczne płaci JDG). ZWUA bez wykreślenia to odmowa, bo tytuł jeszcze trwa."""
+    społeczne płaci JDG). Podstawa z etatu co najmniej minimalnej czyni składki społeczne dobrowolnymi: wtedy ZUA
+    odmawia ze wskazówką na ZZA, a ZZA idzie bez względu na tytuł. Po zakończeniu JDG tytuł nie rozstrzyga: ZUA idzie
+    bez wyboru, a ZZA odmawia. ZWUA bez wykreślenia to odmowa, bo tytuł jeszcze trwa."""
     if rodzaj not in ("ZUA", "ZZA", "ZWUA"):
         raise NieprawidloweDaneError(
             f"Dla wspólnika jednoosobowej spółki z o.o. zgłasza się ZUA (tytuł wspólnika), ZZA (tytuł jdg) albo ZWUA, "
@@ -2710,25 +2734,39 @@ def zgloszenie_wspolnika(
             kod="zus.zgloszenie_dane",
         )
     okres = podatki_wspolnik.okres_do_zgloszenia(conn)
+    po_koncu = False
+    tytul_skladek: str | None = None
+    dobrowolne: podatki_skladki_spoleczne.DobrowolneSkladkiWspolnika | None = None
     if rodzaj in ("ZUA", "ZZA"):
-        # Ten sam wybór co DRA (`skladki_spoleczne`): zbieg z JDG bez tytułu to odmowa. Tytuł z miesiąca wpisu:
-        # zgłoszenie jest za dzień wpisu, a tytuł może się potem zmienić od innego miesiąca.
-        tytul_skladek = podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres.id, okres.obowiazuje_od)
-        if tytul_skladek is None:
-            raise NieprawidloweDaneError(
-                "Okres wspólnika nakłada się na działalność z JDG, a nie wybrano tytułu składek. Bez niego program nie wie, "
-                "czy zgłosić składki społeczne z tytułu wspólnika. Wybierz: `podatki wspolnik-okres --tytul-skladek jdg|wspolnik`.",
-                kod=podatki_wspolnik.KOD_TYTUL_NIEUSTALONY,
-            )
+        # Po zakończeniu JDG tytuł nie rozstrzyga zbiegu (`skladki_spoleczne._skladki_miesiaca_bez_limitu`), więc
+        # brak wyboru nie blokuje zgłoszenia. Przed końcem JDG tytuł z miesiąca wpisu: zgłoszenie jest za dzień wpisu,
+        # a tytuł może się potem zmienić od innego miesiąca.
+        po_koncu = podatki_skladki_spoleczne.po_zakonczeniu(okres.obowiazuje_od.strftime("%Y-%m"), cfg.data_zakonczenia)
+        if not po_koncu:
+            tytul_skladek = podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres.id, okres.obowiazuje_od)
+            if tytul_skladek is None:
+                raise NieprawidloweDaneError(
+                    "Okres wspólnika nakłada się na działalność z JDG, a nie wybrano tytułu składek. Bez niego program nie wie, "
+                    "czy zgłosić składki społeczne z tytułu wspólnika. Wybierz: `podatki wspolnik-okres --tytul-skladek jdg|wspolnik`.",
+                    kod=podatki_wspolnik.KOD_TYTUL_NIEUSTALONY,
+                )
+        # Podstawa z etatu co najmniej minimalnej czyni składki społeczne wspólnika dobrowolnymi (art. 9 ust. 1 u.s.u.s.):
+        # wtedy zgłasza się tylko zdrowotną (ZZA), niezależnie od tytułu.
+        dobrowolne = podatki_skladki_spoleczne.dobrowolne_skladki_wspolnika(conn, okres.obowiazuje_od)
     if rodzaj == "ZUA":
-        if tytul_skladek != podatki_wspolnik.TYTUL_WSPOLNIK:
+        if dobrowolne is not None:
+            raise NieprawidloweDaneError(
+                f"Podstawa z etatu {dobrowolne.etat} zł za {okres.obowiazuje_od.strftime('%Y-%m')} nie jest niższa niż "
+                f"minimalne wynagrodzenie {dobrowolne.minimum} zł, więc składki społeczne wspólnika są dobrowolne "
+                "(art. 9 ust. 1 u.s.u.s.) i ZUA ich nie zgłasza. Wspólnik zgłasza się tylko do ubezpieczenia zdrowotnego: to ZZA.",
+                kod=podatki_wspolnik.KOD_WSPOLNIK_DOBROWOLNY,
+            )
+        if not po_koncu and tytul_skladek != podatki_wspolnik.TYTUL_WSPOLNIK:
             raise NieprawidloweDaneError(
                 "Przy tytule jdg składki społeczne płaci JDG, więc wspólnik zgłasza się tylko do ubezpieczenia "
                 "zdrowotnego: to ZZA, nie ZUA.",
                 kod="zus.zgloszenie_dane",
             )
-        # Zgłoszenie z emerytalnymi i rentowymi to obowiązek, którego przy etacie co najmniej minimalnym nie ma (art. 9 ust. 1).
-        podatki_skladki_spoleczne.wymagaj_wspolnika_bez_etatu_art_9_ust_1(conn, okres.obowiazuje_od)
         # Wniosek o dobrowolne chorobowe zaczyna się od `obowiazuje_od` (`zgloszenie_do_ubezpieczen` daje tam
         # `dobrowolne_chorobowe_od`), więc bierze odpowiedź obowiązującą w tym dniu. Ta sama funkcja liczy
         # chorobową w DRA za ten miesiąc (`_skladki_wspolnika`), więc wniosek i składka nie mogą się rozjechać.
@@ -2753,11 +2791,15 @@ def zgloszenie_wspolnika(
         )
         return wynik
     if rodzaj == "ZZA":
-        if tytul_skladek != podatki_wspolnik.TYTUL_JDG:
-            raise NieprawidloweDaneError(
-                "Przy tytule wspólnika zgłasza się ZUA (składki społeczne i zdrowotna), nie ZZA.",
-                kod="zus.zgloszenie_dane",
-            )
+        if dobrowolne is None and (po_koncu or tytul_skladek != podatki_wspolnik.TYTUL_JDG):
+            if po_koncu:
+                komunikat = (
+                    "Po zakończeniu JDG składki społeczne wspólnika są obowiązkowe, więc zgłasza się je ZUA. "
+                    "ZZA zgłasza samo zdrowotną, a przy obowiązkowych składkach społecznych to za mało."
+                )
+            else:
+                komunikat = "Przy tytule wspólnika zgłasza się ZUA (składki społeczne i zdrowotna), nie ZZA."
+            raise NieprawidloweDaneError(komunikat, kod="zus.zgloszenie_dane")
         wynik = zgloszenie_do_ubezpieczen(
             cfg, conn, rodzaj="ZZA", umowa_id=None, dzis=dzis,
             kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_od, klucz_pliku="wspolnik",

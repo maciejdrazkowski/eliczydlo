@@ -83,12 +83,12 @@ def _zapisy_ryczaltu(conn) -> list[tuple]:
 
 def _zlecenie(
     cfg, conn, kontekst, nr: int, naleznosc: str | None, *,
-    imie: str = "Anna", nazwisko: str = "Testowa", do_tekst: str | None = None,
+    imie: str = "Anna", nazwisko: str = "Testowa",
 ) -> int:
     return uslugi_place.zapisz_umowe_placowa(
         cfg, conn, kontekst=kontekst,
         imie=imie, nazwisko=nazwisko, pesel=_pesel(nr),
-        rodzaj="umowa_zlecenia", obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=do_tekst,
+        rodzaj="umowa_zlecenia", obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None,
         wynagradzany=True, kod_tytulu="041100", kup="procent20", zarzad_inny_platnik=None,
         pit2=False, ppk="nie_uczestniczy", dobrowolne_chorobowe=False, wymiar_etatu=None,
         naleznosc_umowy_tekst=naleznosc,
@@ -278,8 +278,17 @@ def test_migracja_0404_uzupelnia_stare_wiersze_progiem_podstawa_i_etatem(tmp_pat
         cfg, conn, kontekst=kontekst, odbiorca="Ola Obca", osoba="fizyczna", kraj="DE",
         ubezpieczony_id=osoba_nierezydenta,
     )
-    # Zlecenie kończy się 15 grudnia, a od 16 grudnia ta sama osoba ma umowę o pracę: etat jest w miesiącu należności.
-    zlecenie_z_etatem = _zlecenie(cfg, conn, kontekst, 15, "150,00", do_tekst="2026-12-15")
+    zlecenie_z_etatem = _zlecenie(cfg, conn, kontekst, 15, "150,00")
+
+    _pozycja(cfg, conn, kontekst, lista_id=lista, umowa_id=zlecenie_200, brutto="200,00", godziny="5")
+    _pozycja(cfg, conn, kontekst, lista_id=lista, umowa_id=zlecenie_200_01, brutto="200,01", godziny="5")
+    _pozycja(cfg, conn, kontekst, lista_id=lista, umowa_id=dzielo_150, brutto="150,00", godziny="")
+    _pozycja(cfg, conn, kontekst, lista_id=lista, umowa_id=zlecenie_nierezydenta, brutto="150,00", godziny="4")
+    _pozycja(cfg, conn, kontekst, lista_id=lista, umowa_id=zlecenie_z_etatem, brutto="150,00", godziny="4")
+    # Pozycja powstała, gdy zlecenie obejmowało cały grudzień. Zlecenie skrócono do 15 grudnia wprost w bazie, jak w
+    # starych wierszach, a od 16 grudnia ta sama osoba ma umowę o pracę: etat jest w miesiącu należności.
+    conn.execute("UPDATE umowa_placowa SET obowiazuje_do = '2026-12-15' WHERE id = ?", (zlecenie_z_etatem,))
+    conn.commit()
     uslugi_place.zapisz_umowe_placowa(
         cfg, conn, kontekst=kontekst,
         imie="Anna", nazwisko="Testowa", pesel=_pesel(15),
@@ -287,12 +296,6 @@ def test_migracja_0404_uzupelnia_stare_wiersze_progiem_podstawa_i_etatem(tmp_pat
         wynagradzany=True, kod_tytulu="011000", kup="podstawowe", pit2=True, ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False, wymiar_etatu="1/1",
     )
-
-    _pozycja(cfg, conn, kontekst, lista_id=lista, umowa_id=zlecenie_200, brutto="200,00", godziny="5")
-    _pozycja(cfg, conn, kontekst, lista_id=lista, umowa_id=zlecenie_200_01, brutto="200,01", godziny="5")
-    _pozycja(cfg, conn, kontekst, lista_id=lista, umowa_id=dzielo_150, brutto="150,00", godziny="")
-    _pozycja(cfg, conn, kontekst, lista_id=lista, umowa_id=zlecenie_nierezydenta, brutto="150,00", godziny="4")
-    _pozycja(cfg, conn, kontekst, lista_id=lista, umowa_id=zlecenie_z_etatem, brutto="150,00", godziny="4")
 
     _cofnij_0333_i_0404(conn)
     assert {NOWA, ZAPIS_RYCZALTU} <= set(db.migruj(conn))

@@ -16,7 +16,7 @@
   {{ wybor("forma_opodatkowania", "Forma opodatkowania", formy, prefiks=prefiks) }}
   {{ wybor("status_vat", "Status VAT", statusy_vat, prefiks=prefiks) }}
   {{ wybor("czestotliwosc_jpk", "Częstotliwość JPK", czestotliwosci_jpk, prefiks=prefiks) }}
-  {{ wybor("wplaty_ryczaltu", "Wpłaty ryczałtu (art. 21 ust. 1 i 1a)", wplaty_ryczaltu, prefiks=prefiks, wymagane=not zmiana, radio_do=0 if zmiana else 4, pusta="— bez zmian —" if zmiana else "") }}
+  {{ wybor("wplaty_ryczaltu", "Wpłaty ryczałtu (art. 21 ust. 1 i 1a)", wplaty_ryczaltu, wybrana="" if zmiana else "miesieczna", prefiks=prefiks, wymagane=not zmiana, radio_do=0 if zmiana else 4, pusta="— bez zmian —" if zmiana else "") }}
   {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21), tylko przy kwartalnym JPK", metody_kasowe, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if korekta else "— brak odpowiedzi (miesięczny JPK) —") }}
   {{ wybor("zaliczki_sposob", "Sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT)", sposoby_zaliczek, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— brak wyboru: zaliczki miesięczne —") }}
   {{ wybor("posrednik", "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, limit 45 000 euro)", tak_nie, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— nie dotyczy —") }}

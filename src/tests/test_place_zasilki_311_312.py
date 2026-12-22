@@ -1096,7 +1096,8 @@ def test_wyrownanie_w_miesiacu_wyplaty_dra_odmawia_bez_pliku_zrodlo_nie_podaje_o
             wyrownanie_do_100=True,
         ),
     )
-    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
+    # DRA odmawia za umowę z kodem, której nie ma na zatwierdzonej liście za grudzień, więc lista ma wszystkie 21 osób.
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")] + [(u, "5000.00") for u in umowy[1:]])
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-01", dzis=DZIS)
     assert blad.value.kod == "zus.wyrownanie_rsa"
@@ -1315,7 +1316,7 @@ def test_wyrownanie_798_18_ta_sama_kwota_w_liscie_pit_i_odmowie_rsa_dra(tmp_path
         miesiac_naleznosci="2026-12",
         data_porodu_tekst="2025-11-20",
     )
-    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")] + [(u, "5000.00") for u in umowy[1:]])
     zasilek_listy = conn.execute(
         "SELECT p.zasilek_platnika FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "WHERE l.miesiac_naleznosci = '2026-12' AND p.umowa_placowa_id = ?",
@@ -1416,7 +1417,7 @@ def test_cofniecie_wniosku_bez_wpisu_zeruje_wyrownanie_i_odblokowuje_dra(tmp_pat
         "SELECT wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci FROM nieobecnosc_zus_rsa"
     ).fetchall() == [(None, None)]
     assert uslugi_place.nieobecnosci_miesiaca_dra(conn, "2027-01") == ()
-    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")] + [(u, "5000.00") for u in umowy[1:]])
     wynik_dra = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-01", dzis=DZIS)
     assert wynik_dra.okres == "2027-01"
     assert wynik_dra.sciezka.exists()

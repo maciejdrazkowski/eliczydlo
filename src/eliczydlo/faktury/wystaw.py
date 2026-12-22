@@ -978,7 +978,7 @@ def wystaw(
                 str(dane.netto_do_przychodu),
                 str(sciezka_xml),
                 dane.waluta,
-                str(dane.netto_pln_kpir),
+                None if dane.netto_pln_kpir is None else str(dane.netto_pln_kpir),
                 str(dane.kurs.kurs) if dane.kurs is not None else None,
                 dane.kurs.tabela if dane.kurs is not None else None,
                 dane.kurs.data_publikacji.isoformat() if dane.kurs is not None else None,

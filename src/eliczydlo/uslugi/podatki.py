@@ -318,6 +318,9 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
     zdanie_zerowe = _zdanie_o_zerowych_skladkach(
         wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac, wynik.skladki_wakacje
     )
+    zdanie_wspolnika = skladki_spoleczne.zdanie_o_dobrowolnych_skladkach_wspolnika(
+        conn, wynik.miesiac, wynik.kod_tytulu_skladek
+    )
     # Miesiąc 3 kwartału po końcu nie ma tytułu do ubezpieczenia: bez kodu DRA i bez składek.
     return DaneZaliczki(
         wynik=wynik,
@@ -325,7 +328,7 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
         skladki_spoleczne_wyjasnienie=(
             tekst_skladki_po_zakonczeniu(koniec, miesiac_docelowy)
             if koniec is not None and po_koncu
-            else _tekst_skladek_zaliczki(wynik) + zdanie_zerowe
+            else _tekst_skladek_zaliczki(wynik) + zdanie_zerowe + zdanie_wspolnika
         ),
         odliczenie_skladki_zdrowotnej=odliczenie,
         kod_tytulu_ubezpieczenia_dra=(
@@ -1463,6 +1466,9 @@ def dane_skladki_zdrowotnej(
         wyjasnienie_skladek_spolecznych=_tekst_skladek_karty(wynik)
         + _zdanie_o_zerowych_skladkach(
             wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac, wynik.skladki_wakacje
+        )
+        + skladki_spoleczne.zdanie_o_dobrowolnych_skladkach_wspolnika(
+            conn, wynik.miesiac, wynik.kod_tytulu_skladek
         ),
         zastrzezenie_skladka_zdrowotna=(
             deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA if liniowiec else ""
@@ -1865,6 +1871,7 @@ def odbiorca_urzedu_skarbowego(
 def pit_kwartal_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
     """Miesiąc zakończenia, gdy `okres` jest miesiącem 3 kwartału po końcu działalności przy kwartalnych zaliczkach
     PIT (skala albo liniowy). Ryczałt ma własne wpłaty w `uslugi.ryczalt`, więc tu nie wchodzi."""
+    uslugi_kpir.wymagaj_kpir(cfg)
     if _miesiac_na_ryczalcie(conn, okres, cfg.data_rozpoczecia):
         return None
     dzien = podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
@@ -1950,7 +1957,28 @@ def dane_platnosci(
         if koniec_dzialalnosci is not None and not sp_cywilna
         else None
     )
-    if koniec_dzialalnosci is not None and kwartal_pit is None and not sp_cywilna:
+    # Ryczałt kwartalny za kwartał zakończenia jest należny w jego miesiącu 3, także po końcu działalności.
+    ryczalt_kwartalu = (
+        koniec_dzialalnosci is not None
+        and not sp_cywilna
+        and _miesiac_na_ryczalcie(conn, okres, cfg.data_rozpoczecia)
+        and kwartal_po_zakonczeniu(
+            cfg, conn, okres, kwartalne=uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres)
+        )
+        is not None
+    )
+    termin_pit = termin_us
+    if ryczalt_kwartalu and koniec_dzialalnosci is not None:
+        kwota_skladka = Decimal("0")
+        powod_skladki = tekst_skladki_po_zakonczeniu(koniec_dzialalnosci, okres)
+        try:
+            kwartalna = uslugi_ryczalt.zaliczka_kwartalna(
+                cfg, conn, rok=rok, kwartal=miesiac // 3, kurs_euro=None
+            )
+            kwota_pit, termin_pit = kwartalna.zaliczka, kwartalna.termin
+        except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
+            powod_pit = str(blad)
+    elif koniec_dzialalnosci is not None and kwartal_pit is None and not sp_cywilna:
         # Po końcu działalności nie ma zaliczki PIT ani składki za ten miesiąc: znane zero, które
         # `_pozycja_kwotowa` pokaże jako „Nie dotyczy”, z tekstem w instrukcji. VAT liczy się dalej.
         kwota_pit = Decimal("0")
@@ -1985,9 +2013,17 @@ def dane_platnosci(
             # `rozliczenie._dane_pit_lub_powod`).
             powod_pit = powod_skladki = str(blad)
 
-    wplacono_pit = wplaty.sumy_po_okresach(
-        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok
-    ).get(okres, Decimal("0"))
+    if ryczalt_kwartalu:
+        # Wpłata kwartalna to jeden wpis na dowolny miesiąc kwartału, więc suma idzie po trzech miesiącach.
+        sumy_ryczaltu = wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU, rok=rok)
+        wplacono_pit = sum(
+            (sumy_ryczaltu.get(f"{rok}-{m:02d}", Decimal("0")) for m in range(miesiac - 2, miesiac + 1)),
+            Decimal("0"),
+        )
+    else:
+        wplacono_pit = wplaty.sumy_po_okresach(
+            conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok
+        ).get(okres, Decimal("0"))
     wplacono_skladka = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok
     ).get(okres, Decimal("0"))
@@ -2061,7 +2097,12 @@ def dane_platnosci(
         instrukcja_vat = powod_vat or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)
 
     kwota_pit_str, wplac_pit_str, do_pit_str, termin_pit_str, status_pit = _pozycja_kwotowa(
-        kwota_pit, wplacono_pit, termin_us
+        kwota_pit, wplacono_pit, termin_pit
+    )
+    rodzaj_pit, nazwa_pit, formularz_pit = (
+        (wplaty.RODZAJ_ZALICZKA_RYCZALTU, "Zaliczka ryczałtu za kwartał (PIT-28)", "PIT-28")
+        if ryczalt_kwartalu
+        else (wplaty.RODZAJ_ZALICZKA_PIT, "PIT-36L", "PIT-36L")
     )
     kwota_skl_str, wplac_skl_str, do_skl_str, termin_skl_str, status_skl = _pozycja_kwotowa(
         kwota_skladka, wplacono_skladka, termin_us
@@ -2076,8 +2117,8 @@ def dane_platnosci(
 
     zobowiazania: tuple[Zobowiazanie, ...] = (
         Zobowiazanie(
-            rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
-            nazwa="PIT-36L",
+            rodzaj=rodzaj_pit,
+            nazwa=nazwa_pit,
             kwota=kwota_pit_str,
             wplacono=wplac_pit_str,
             do_zaplaty=do_pit_str,
@@ -2085,7 +2126,7 @@ def dane_platnosci(
             status=status_pit,
             odbiorca=odbiorca_us,
             nip=nip,
-            symbol_formularza="PIT-36L",
+            symbol_formularza=formularz_pit,
             instrukcja_rachunku=powod_pit or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip),
             kwota_dec=dec_pit[0],
             wplacono_dec=dec_pit[1],
@@ -2135,7 +2176,7 @@ def dane_platnosci(
     # z nazwą brakującej kwoty, a nie cichą sumą reszty.
     naleznosci: list[tuple[str, Decimal | None, Decimal, date]] = []
     if not sp_cywilna:
-        naleznosci.append(("PIT", kwota_pit, wplacono_pit, termin_us))
+        naleznosci.append(("ryczałt" if ryczalt_kwartalu else "PIT", kwota_pit, wplacono_pit, termin_pit))
         naleznosci.append(("składka zdrowotna", kwota_skladka, wplacono_skladka, termin_us))
     naleznosci.append(("VAT", kwota_vat, wplacono_vat, termin_vat))
     nieznane = [nazwa for nazwa, kwota, _wplacono, _termin in naleznosci if kwota is None]

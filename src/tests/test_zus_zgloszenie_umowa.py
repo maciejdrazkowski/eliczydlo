@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from lxml import etree
@@ -895,23 +896,25 @@ def test_zwua_po_zmianie_statusu_w_umowie_niesie_emeryture_a_zua_nie(tmp_path, c
 PESEL_WLASCICIELA = "75031500005"
 
 
-def _wspolnik_z_wlascicielem(cfg, conn, kontekst, *, tytul: str, chorobowa: bool | None) -> None:
+def _wspolnik_z_wlascicielem(
+    cfg, conn, kontekst, *, tytul: str | None, chorobowa: bool | None, etat: str | None = None,
+    jdg_do: date | None = None,
+) -> None:
+    """Właściciel z okresem JDG 05 10 00 od 14.07.2026 (`jdg_do` to koniec JDG, bez niego trwa). Bez okresu JDG
+    `zapisz_okres` wspólnika odmawia (`_ma_jdg`), więc zgłoszenie nie dochodzi do testowanego kodu."""
     uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIELA, rola="wlasciciel"
     )
     assert uid is not None
-    # Wspólnik jednoosobowej spółki z o.o. jest zapisywany w kartotece przez swoją działalność (JDG, `_ma_jdg`,
-    # b808cf458): okres 05 10 00 od 14.07.2026 nakłada się na wspólnictwo od 1.09.2026, więc tytuł składek jest wymagany
-    # i wybiera go test.
     podatki_ubezpieczenie.zapisz_okres(
         conn,
         ubezpieczony_id=uid,
         kod_tytulu="05 10 00",
         obowiazuje_od=date(2026, 7, 14),
-        obowiazuje_do=None,
+        obowiazuje_do=jdg_do,
         podstawa_zdrowotnej="dochod",
         podstawa_deklarowana=None,
-        zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe", "zdrowotne"),
+        zakres_skladek=("zdrowotne",),
     )
     _dane_osoby(cfg, conn, kontekst, pesel=PESEL_WLASCICIELA)
     podatki_wspolnik.zapisz_okres(
@@ -919,6 +922,10 @@ def _wspolnik_z_wlascicielem(cfg, conn, kontekst, *, tytul: str, chorobowa: bool
     )
     if chorobowa is not None:
         podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
+    if etat is not None:
+        podatki_ubezpieczenie.zapisz_podstawe_etatu(
+            conn, ubezpieczony_id=uid, miesiac_od="2026-09", miesiac_do=None, kwota=Decimal(etat)
+        )
     conn.commit()
 
 
@@ -986,3 +993,58 @@ def test_wspolnik_z_tytulem_jdg_zua_odmawia(tmp_path, conn, kontekst):
     assert blad.value.kod == "zus.zgloszenie_dane"
     assert "ZZA" in str(blad.value)
     assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
+
+
+@pytest.mark.parametrize("tytul", ["jdg", "wspolnik"])
+def test_wspolnik_z_etatem_od_minimalnej_zua_odmawia_a_zza_idzie(tmp_path, conn, kontekst, tytul):
+    """Etat 5 000,00 zł ponad minimalne 4 806,00 zł: składki społeczne wspólnika są dobrowolne (art. 9 ust. 1 u.s.u.s.),
+    więc ZUA odmawia ze wskazówką na ZZA i nie zapisuje pliku. ZZA (sama zdrowotna) powstaje przy każdym tytule.
+    Przed poprawką ZZA przy tytule `wspolnik` odmawiało, a ZUA odmawiało też, więc przy tym tytule nie było żadnej
+    drogi zgłoszenia."""
+    cfg = _cfg(tmp_path)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul=tytul, chorobowa=None, etat="5000.00")
+
+    with pytest.raises(NieprawidloweDaneError) as zua:
+        uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=date(2026, 9, 3))
+    assert zua.value.kod == podatki_wspolnik.KOD_WSPOLNIK_DOBROWOLNY
+    assert "ZZA" in str(zua.value)
+    assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
+    assert conn.execute("SELECT COUNT(*) FROM wspolnik_zgloszenie").fetchone()[0] == 0
+
+    wynik = uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZZA", kod_przyczyny="", dzis=date(2026, 9, 3))
+    assert wynik.rodzaj == "ZZA" and wynik.kod_tytulu == "054300"
+    _zxsd_ok(cfg, wynik.sciezka)
+    root = etree.fromstring(wynik.xml)
+    assert root.findtext("k:ZUSZZA/k:VI/k:p1", namespaces=NS) == "2026-09-01"
+    assert root.find("k:ZUSZUA", namespaces=NS) is None
+    assert [tuple(w) for w in conn.execute("SELECT rodzaj FROM wspolnik_zgloszenie")] == [("ZZA",)]
+
+
+def test_po_zakonczeniu_jdg_zua_bez_wyboru_tytulu_nie_odmawia(tmp_path, conn, kontekst):
+    """JDG zakończona 31.08.2026, wpis wspólnika 1.09.2026 bez wybranego tytułu. Po zakończeniu JDG tytuł nie
+    rozstrzyga (`po_zakonczeniu`), a składki społeczne są obowiązkowe (brak etatu), więc ZUA idzie bez wyboru.
+    Przed poprawką odmowa `podatki.wspolnik_tytul_nieustalony` nie miała wyjścia: tytuł ustawia się tylko od bieżącego miesiąca."""
+    cfg = _cfg(tmp_path)
+    cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 8, 31)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul=None, chorobowa=False, jdg_do=date(2026, 8, 31))
+
+    wynik = uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=date(2026, 9, 3))
+
+    assert wynik.rodzaj == "ZUA" and wynik.kod_tytulu == "054300"
+    _zxsd_ok(cfg, wynik.sciezka)
+    root = etree.fromstring(wynik.xml)
+    assert root.findtext("k:ZUSZUA/k:VI/k:p2", namespaces=NS) == "true"
+
+
+def test_po_zakonczeniu_jdg_zza_bez_etatu_odmawia_ze_wskazaniem_zua(tmp_path, conn, kontekst):
+    """Po zakończeniu JDG bez etatu składki społeczne wspólnika są obowiązkowe, więc ZZA (sama zdrowotna) odmawia
+    i wskazuje ZUA. Bez wiersza `wspolnik_zgloszenie`."""
+    cfg = _cfg(tmp_path)
+    cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 8, 31)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul="jdg", chorobowa=None, jdg_do=date(2026, 8, 31))
+
+    with pytest.raises(NieprawidloweDaneError) as zza:
+        uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZZA", kod_przyczyny="", dzis=date(2026, 9, 3))
+    assert zza.value.kod == "zus.zgloszenie_dane"
+    assert "ZUA" in str(zza.value)
+    assert conn.execute("SELECT COUNT(*) FROM wspolnik_zgloszenie").fetchone()[0] == 0
