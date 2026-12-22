@@ -5222,6 +5222,32 @@ def _pozycje_srodkow_do_przyjecia(conn: sqlite3.Connection) -> tuple[PozycjaSkrz
     )
 
 
+def _pozycje_wynagrodzenia_platnika_nieujetego(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Wynagrodzenie płatnika od zasiłków (V.02) za DRA, które nie weszło do ksiąg, bo miesiąc był zamknięty
+    albo działalność się skończyła (`przyczyna_braku`), a nikt go jeszcze nie oznaczył jako ujęte ręcznie.
+    Pozycja zamyka się ujęciem w księgach (`kpir_wpis_id` albo `dekret_id`) albo oznaczeniem
+    `zus dra-rca-kedu-ujeto-recznie`. Bez tego wiersz zostaje w bazie, a Skrzynka go nie pokazuje."""
+    wiersze = conn.execute(
+        "SELECT okres, kwota, przyczyna_braku FROM wynagrodzenie_platnika_dra "
+        "WHERE kpir_wpis_id IS NULL AND dekret_id IS NULL AND ujete_recznie_ts IS NULL ORDER BY okres"
+    ).fetchall()
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"kontrola:wynagrodzenie-platnika:{okres}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul=f"Wynagrodzenie płatnika {Decimal(kwota):.2f} zł nie jest w księgach",
+            zdanie=f"{przyczyna}. Ujmij je ręcznie w księdze, a potem oznacz tę pozycję jako ujętą ręcznie.",
+            termin=None,
+            termin_tekst="",
+            zrodlo="Wynagrodzenie płatnika",
+            cel_nawigacji="DRA i RCA płatnika",
+            naprawa=f"python -m eliczydlo zus dra-rca-kedu-ujeto-recznie --okres {okres}",
+        )
+        for okres, kwota, przyczyna in wiersze
+    )
+
+
 def _pozycje_polityki_rowna_podatkowej(
     conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -5584,7 +5610,11 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
     """
     return tuple(
         PozycjaSkrzynki(
-            identyfikator=f"wywoz:{b.faktura_sprzedazy_id}:{b.rodzaj_pozycji}",
+            identyfikator=(
+                f"wywoz:{b.faktura_sprzedazy_id}:{b.rodzaj_pozycji}"
+                if b.numer_przemieszczenia is None
+                else f"wywoz:{b.numer_przemieszczenia}:{b.rodzaj_pozycji}"
+            ),
             kategoria="Do zatwierdzenia",
             waga="Wysoki",
             tytul=_TYTUL_WYWOZU[b.rodzaj_pozycji],
@@ -5595,7 +5625,10 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
             cel_nawigacji="VAT i JPK",
             naprawa=b.naprawa,
         )
-        for b in rv_nabycie.brakujace_wywozu(conn, dzisiaj)
+        for b in (
+            *rv_nabycie.brakujace_wywozu(conn, dzisiaj),
+            *rv_nabycie.brakujace_wywozu_przemieszczen(conn, dzisiaj),
+        )
     )
 
 
@@ -6527,6 +6560,7 @@ def skrzynka_pracy(
         ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
         ("Kursy zakupu", lambda: _pozycje_kursow_zakupu(conn)),
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
+        ("Wynagrodzenie płatnika", lambda: _pozycje_wynagrodzenia_platnika_nieujetego(conn)),
         ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),
         ("VAT-UE", lambda: _pozycje_vat_ue(cfg, conn, okres, dzisiaj)),
         ("OSS", lambda: _pozycje_oss(conn, dzisiaj)),

@@ -127,6 +127,8 @@ MAPA: dict[str, Wpis] = {
     "zamknij_wylaczenie": Wpis("faktury_zakup", "2"),
     "ustanie_wylaczenia": Wpis("faktury_zakup", "2"),
     "anuluj_przemieszczenie": Wpis("faktury_zakup", "2"),
+    "zapisz_dowod_przemieszczenia": Wpis("faktury_zakup", "2"),
+    "zapisz_stawke_przemieszczenia": Wpis("faktury_zakup", "2"),
     "anuluj_call_off": Wpis("faktury_zakup", "2"),
     "anuluj_zdarzenie_call_off": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
@@ -358,8 +360,13 @@ MAPA: dict[str, Wpis] = {
     "zapisz_profil_ubezpieczonego": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
+    # Kartoteka płacowa (`/kartoteka-placowa/podstawa-etatu-zamknij`) woła tę samą funkcję; jej test HTTP też ma
+    # `@pokrywa_mutacje`, a mapa trzyma jeden ekran na funkcję.
+    "zamknij_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_skladke_reczna": Wpis("profile_ubezpieczeniowe", "5"),
     "zamknij_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
+    "dezaktywuj_osobe_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
+    "przywroc_osobe_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "popraw_podstawe_okresu": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_podstawe_mzp": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_ulge_skladkowa": Wpis("profile_ubezpieczeniowe", "5"),
@@ -421,6 +428,8 @@ MAPA: dict[str, Wpis] = {
     # `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika*.py`.
     "zapisz_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
     "odnotuj_zlozenie_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
+    # Wynagrodzenie płatnika bez ujęcia w księgach oznaczone ręcznie: ten sam ekran co odnotowanie DRA.
+    "oznacz_wynagrodzenie_ujete_recznie": Wpis("dra_rca_platnika", "5c"),
     # Lista nieobecności DRA: usunięcie wpisu z roboczej listy i zasiłku ZUS przed złożeniem DRA.
     "usun_nieobecnosc_listy_plac": Wpis("dra_rca_platnika", "5c"),
     "usun_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),
@@ -525,6 +534,8 @@ MAPA: dict[str, Wpis] = {
     # Wspólnik jednoosobowej spółki z o.o.: panel Podatki pod zgłoszeniami ZUS (wpis, wykreślenie, tytuł składek).
     "zapisz_okres_wspolnika": Wpis("podatki", "w3"),
     "zamknij_okres_wspolnika": Wpis("podatki", "w3"),
+    "popraw_okres_wspolnika": Wpis("podatki", "w3"),
+    "usun_okres_wspolnika": Wpis("podatki", "w3"),
     "ustaw_tytul_skladek_wspolnika": Wpis("podatki", "w3"),
     "ustaw_chorobowa_wspolnika": Wpis("podatki", "w3"),
     "zeznanie_pit28_ryczalt_xml": Wpis("ryczalt", "2"),

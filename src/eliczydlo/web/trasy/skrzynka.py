@@ -74,7 +74,9 @@ CELE_SKRZYNKI: dict[str, str] = {
     "Bank": "bank",
     "Centrum systemu": "centrum_diagnostyka",
     "Dokumenty": "dokumenty",
+    "DRA i RCA płatnika": "podatki",
     "Korespondencja z urzędem": "korespondencja_urzedu",
+    "Rachunki bankowe": "rachunki_bankowe",
     "Faktury sprzedaży": "faktury_sprzedaz",
     "Faktury zakupu": "faktury_zakup",
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
@@ -102,6 +104,7 @@ CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Dziennik": "ksiegi_dziennik",
     "Księgi": "ksiegi_obroty_salda",
     "Podatek CIT": "cit",
+    "DRA i RCA płatnika": "dra_rca_platnika",
     "Podatki lokalne": None,
 }
 
@@ -111,6 +114,7 @@ CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
 CELE_SKRZYNKI_SPOLKA_CYWILNA: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
+    "DRA i RCA płatnika": "dra_rca_platnika",
 }
 
 

@@ -59,6 +59,8 @@ def sprawdz_wpis(
     *,
     rodzaj: str,
     rok_obrotowy: int,
+    poczatek_roku: date | None,
+    koniec_roku: date,
     uchwala: date,
     dzien_dywidendy: date | None,
     podstawa_zaliczki_grosze: int | None,
@@ -69,7 +71,9 @@ def sprawdz_wpis(
     """Odmowa, gdy wpis narusza przepis albo brakuje daty, bez której nie ma podatku.
 
     `rok_obrotowy` to rok, za który wypłata, a `zaliczki_roku_grosze` to suma zaliczek wszystkich
-    wspólników za ten rok obrotowy, zapisanych wcześniej.
+    wspólników za ten rok obrotowy, zapisanych wcześniej. `poczatek_roku` i `koniec_roku` to okres ksiąg za
+    ten rok, wyznaczony przez usługę. `poczatek_roku` jest None, gdy ksiąg za ten rok nie ma: wtedy
+    koniec to 31.12.
     Zwraca dzień wypłaty po sprawdzeniu. Każdy komunikat mówi, co trzeba poprawić. Program nie
     wypełnia brakującej daty wartością domyślną, bo wtedy wypłata i termin wpłaty byłyby zgadnięte."""
     if rodzaj not in RODZAJE:
@@ -91,11 +95,19 @@ def sprawdz_wpis(
         )
 
     if rodzaj == RODZAJ_DYWIDENDA:
-        if uchwala <= date(rok_obrotowy, 12, 31):
+        if uchwala <= koniec_roku:
+            if poczatek_roku is None:
+                okres = (
+                    f"Ksiąg za rok obrotowy {rok_obrotowy} nie ma, więc przyjęto koniec roku {koniec_roku:%d.%m.%Y}."
+                )
+            else:
+                okres = (
+                    f"Okres ksiąg za ten rok trwa od {poczatek_roku:%d.%m.%Y} do {koniec_roku:%d.%m.%Y}."
+                )
             raise NieprawidloweDaneError(
-                f"Dywidenda za rok obrotowy {rok_obrotowy} wymaga uchwały po jego końcu (31.12.{rok_obrotowy}), "
-                f"a uchwała jest z {uchwala.isoformat()}. Uchwała o podziale zysku zapada po zakończeniu roku "
-                "obrotowego (KSH art. 231 § 1 i § 2 pkt 2); za rok, który trwa, wpisz zaliczkę.",
+                f"Dywidenda za rok obrotowy {rok_obrotowy} wymaga uchwały po końcu tego roku, "
+                f"a uchwała jest z {uchwala.isoformat()}. {okres} Uchwała o podziale zysku zapada po "
+                "zakończeniu roku obrotowego (KSH art. 231 § 1 i § 2 pkt 2); za rok, który trwa, wpisz zaliczkę.",
                 kod="dywidenda.uchwala_przed_koncem_roku",
             )
         if dzien_dywidendy is None:
