@@ -65,6 +65,11 @@ _BRAK_OKRESU_ROZNICE = (
     "Nie ma żadnego okresu obrotowego, więc nie ma ewidencji różnic do pokazania. "
     "Okres zakłada polecenie `ksiegi okres otworz`."
 )
+#: Okresy są, ale żaden nie jest wybrany w adresie strony: program nie wybiera go sam.
+_WYBIERZ_OKRES_ROZNICE = (
+    "Wybierz okres obrotowy, żeby zobaczyć jego ewidencję różnic. "
+    "Korekta zapisze się w wybranym okresie."
+)
 _ROZNICE_PUSTE = (
     "Ewidencja różnic tego okresu jest pusta — dochód podatkowy równa się wynikowi rachunkowemu "
     "(poza różnicą amortyzacyjną, liczoną z kartotek środków trwałych)."
@@ -75,8 +80,10 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
     kontekst = kon.kontekst("CIT: odczyt")
     profil = polecenia.pobierz_profil_cit(kon.cfg, kon.conn, kontekst=kontekst)
     historia = polecenia.pobierz_historie_cit(kon.cfg, kon.conn, kontekst=kontekst)
-    roznice = polecenia.pobierz_roznice_cit(kon.cfg, kon.conn, kontekst=kontekst)
     okresy = polecenia.pobierz_okresy_obrotowe(kon.cfg, kon.conn, kontekst=kontekst)
+    roznice = polecenia.pobierz_roznice_cit(
+        kon.cfg, kon.conn, kontekst=kontekst, okres_obrotowy_id=okres_id
+    )
     widok: dict[str, Any] = {
         "brak_profilu": _brak_profilu(kon.teraz.date()),
         "stawka_obnizona": rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, kon.teraz.date()),
@@ -107,7 +114,7 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         ],
         "stawka": None,
         "okres_roznic": roznice.okres_nazwa,
-        "brak_okresu": _BRAK_OKRESU_ROZNICE,
+        "brak_okresu": _WYBIERZ_OKRES_ROZNICE if okresy else _BRAK_OKRESU_ROZNICE,
         "roznice_puste": _ROZNICE_PUSTE,
         "kolumny_roznic": _KOLUMNY_ROZNIC,
         "roznice": [

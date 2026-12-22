@@ -313,6 +313,7 @@ def _dane_zagraniczne(csrf: str, **zmiany: str) -> dict[str, str]:
         "waluta": "EUR",
         "kwota_netto": "180,00",
         "kwota_vat": "",
+        "stawka_vat": "23",
         "kurs_nbp": "4,3100",
         "tabela_nbp": "173/A/NBP/2026",
         "kurs_vat": "4,3100",
@@ -672,7 +673,11 @@ def test_przemieszczenie_naprawa_bez_wdt_ma_powod_i_brak_kwot(klient, csrf_sesji
 
 @pokrywa_mutacje("zapisz_call_off", "przejecie_call_off", "rozlicz_call_off")
 @JDG
-def test_call_off_zapis_przejecie_i_rozliczenie_po_terminie(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+def test_call_off_zapis_przejecie_i_rozliczenie_po_terminie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
+):
+    # Rozliczenie z 11.01.2028 jest w przyszłości względem zegara maszyny, więc dzisiaj ustawiam na 1.06.2028.
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2028, 6, 1))
     dane = {
         **_podstawa(csrf_sesji, "token-call-off-dodaj-0123456789"),
         "nazwa_nabywcy": "Muster GmbH",
@@ -1330,6 +1335,25 @@ def test_podpowiedz_reguly_na_szczegolach_trafia_mimo_innej_pisowni_nip(
     html = klient.get("/faktury-zakup/1?rok=2026").text
 
     assert "Reguła zakupu dla NIP 1112223344 podpowiada wartości poniżej" in html
+
+
+@JDG
+def test_reprezentacja_na_szczegolach_jest_w_kpir(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Oznaczenie reprezentacji idzie przez `wymagaj_ksiege_podatkowej`, więc na księgach handlowych
+    formularz nie jest ofertą. W KPiR jest."""
+    wstaw_fakture_zakupu(baza_ksiegowa)
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+    assert "Oznacz jako reprezentację" in html
+
+
+@SPOLKA
+def test_reprezentacja_na_szczegolach_nie_jest_oferta_dla_spolki(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    wstaw_fakture_zakupu(baza_ksiegowa)
+    odp = klient.get("/faktury-zakup/1?rok=2026")
+    assert odp.status_code == 200, odp.text
+    assert "Oznacz jako reprezentację" not in odp.text
 
 
 @pokrywa_mutacje("usun_regule_zakupu")

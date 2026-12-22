@@ -426,6 +426,7 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
     print(f"nowe faktury: {len(wynik.nowe)}")
     print(f"kwarantanna (błąd XSD): {len(wynik.kwarantanna)}")
     print(f"pominięte (już znane): {wynik.juz_znane_pominiete}")
+    print(f"konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}")
     for ostrzezenie in wynik.ostrzezenia_bezpieczenstwa:
         print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for blad in wynik.zbiorcze_bledy:
@@ -436,6 +437,8 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
             print(f"  NOWA        {nr}")
         for nr in wynik.kwarantanna:
             print(f"  KWARANTANNA {nr}")
+        for opis in wynik.konflikty_rejestru:
+            print(f"  KONFLIKT    {opis}")
 
     return 0
 
@@ -504,14 +507,10 @@ def _wypisz_ciaglosc_remanentow(ciaglosc) -> None:
     nie miał jak się dowiedzieć o niezgodności inaczej niż czytając
     dziennik zdarzeń wprost. `'pierwszy_rok'` milczy celowo — nie ma
     poprzednika, nie ma o czym mówić."""
+    from eliczydlo.kpir import model as kpir_model
+
     if ciaglosc.stan == "niezgodne":
-        print(
-            f"  UWAGA: remanent początkowy {ciaglosc.rok} "
-            f"({ciaglosc.remanent_poczatkowy} zł) NIE zgadza się z remanentem "
-            f"końcowym {ciaglosc.rok_poprzedni} "
-            f"({ciaglosc.remanent_koncowy_poprzedni} zł) — różnica "
-            f"{ciaglosc.roznica} zł."
-        )
+        print(f"  UWAGA: {kpir_model.tekst_niezgodnosci_ciaglosci(ciaglosc)}")
     elif ciaglosc.stan == "zgodne":
         print(
             f"  ciągłość remanentów {ciaglosc.rok_poprzedni}->{ciaglosc.rok}: zgodna."
@@ -1100,8 +1099,8 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
     print(f"Okres obrotowy „{args.nazwa}” (id {okres_id}) otwarty: {args.od} — {args.do} ({dni} dni).")
     if dni > 366:
         print(
-            "  Okres dłuższy niż rok — to jest dopuszczalne (pierwszy okres "
-            "wolno połączyć z rokiem następnym)."
+            "  Okres dłuższy niż rok: dopuszczalny tylko jako pierwszy okres spółki z drugiej połowy roku "
+            "albo po zmianie roku obrotowego (art. 3 ust. 1 pkt 9 UoR). Tego warunku program nie sprawdza."
         )
     conn.close()
     return 0
@@ -4985,6 +4984,7 @@ def _polecenie_podatki_lokalne_zapisz(args: argparse.Namespace) -> int:
             args.dokument,
             "\n".join(args.rata),
             kontekst=_kontekst(cfg, "podatki-lokalne zapisz"),
+            korekta=args.korekta,
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
@@ -8560,7 +8560,7 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
                 identyfikator=args.identyfikator,
                 kontekst=_kontekst(cfg, f"oss zloz {args.rok}-K{args.kwartal}"),
             )
-            print(f"Złożenie VIU-DO odnotowane: wpis rejestru złożeń id={id_wpisu}.")
+            print(f"Złożenie VIU-DO odnotowane za {args.kwartal}. kwartał {args.rok} r.: wpis rejestru złożeń id={id_wpisu}.")
         elif args.oss_polecenie == "ioss-stan":
             na_dzien = args.na_dzien or date.today().isoformat()
             print(polecenia.stan_ioss(cfg, conn, na_dzien=na_dzien, kontekst=_kontekst(cfg, f"oss ioss-stan {na_dzien}")))
@@ -9159,6 +9159,8 @@ def _polecenie_bank_import(args: argparse.Namespace) -> int:
     print(f"Wyciąg {sciezka_pliku.name}: {wynik.liczba_pozycji} pozycji w pliku.")
     print(f"  zaimportowane:        {len(wynik.zaimportowane)}")
     print(f"  pominięte duplikaty:  {wynik.pominiete_duplikaty}")
+    if wynik.ostrzezenie_eksportu:
+        print(f"OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}")
     _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0
@@ -12373,6 +12375,8 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
             zestawienie = uslugi_estonski.zestawienie(conn, rok=args.rok)
             for zaw in zestawienie.zawiadomienia:
                 print(f"ZAW-RD od {zaw.okres_od.isoformat()}: złożone {zaw.data_zlozenia.isoformat()}.")
+                for kod, spelnia in sorted(zestawienie.oswiadczenia.get(zaw.okres_od.isoformat(), {}).items()):
+                    print(f"  {kod}: {'tak' if spelnia else 'nie'}")
             if not zestawienie.zawiadomienia:
                 print(f"Brak zawiadomienia ZAW-RD za {args.rok} rok.")
             if zestawienie.status_stawki is None:
@@ -12423,9 +12427,7 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
             if args.rr_polecenie == "wystaw":
                 try:
                     data_nabycia = date.fromisoformat(args.data_nabycia)
-                    data_wystawienia = (
-                        data_nabycia if args.data_wystawienia is None else date.fromisoformat(args.data_wystawienia)
-                    )
+                    data_wystawienia = date.fromisoformat(args.data_wystawienia)
                 except ValueError:
                     print("BŁĄD: data w zapisie RRRR-MM-DD nie jest poprawną datą.")
                     return 1
@@ -12540,13 +12542,15 @@ def _polecenie_rr_rolnik(args: argparse.Namespace) -> int:
     except ValueError:
         print(f"BŁĄD: --data-oswiadczenia {args.data_oswiadczenia!r} nie jest datą w zapisie RRRR-MM-DD.")
         return 1
+    # PESEL nie idzie argumentem: zostaje w historii powłoki i w dzienniku systemd-run (jak w `place`).
+    pesel = None if args.nip else _pesel_z_wejscia(None)
     cfg, conn = _otworz_baze(args)
     try:
         rolnik_id = uslugi_vat_rr.dodaj_rolnika(
             conn,
             nazwa=args.nazwa,
             adres=args.adres,
-            pesel=args.pesel,
+            pesel=pesel,
             nip=args.nip,
             rachunek=args.rachunek,
             data_oswiadczenia=data_oswiadczenia,
@@ -13825,6 +13829,7 @@ def _polecenie_place_umowa_zwolnienie(args: argparse.Namespace) -> int:
             data_tekst=args.data,
             rok_od_tekst=args.rok_od,
             dzieci_tekst=args.dzieci,
+            skasuj=args.skasuj,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -14979,9 +14984,9 @@ def _polecenie_place_rezydencja_ustaw(args: argparse.Namespace) -> int:
 def _polecenie_place_rezydencja_lista(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 
-    cfg, conn = _otworz_baze(args)
+    _, conn = _otworz_baze(args)
     try:
-        wiersze = uslugi_rezydencja.lista(cfg, conn)
+        wiersze = uslugi_rezydencja.lista(conn)
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
         return 1
@@ -15966,9 +15971,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zagraniczny_parser.add_argument("--data-wystawienia", required=True, metavar="YYYY-MM-DD")
     zagraniczny_parser.add_argument(
         "--data-zaplaty",
-        required=True,
+        default="",
         metavar="YYYY-MM-DD",
-        help="data zapłaty; wcześniejsza z nią i datą wykonania to dzień obowiązku VAT",
+        help=(
+            "data zapłaty; wcześniejsza z nią i datą wykonania to dzień obowiązku VAT. Przy dostawie towaru "
+            "(--towar-art17) można ją pominąć, gdy faktura jeszcze nie jest zapłacona; import usług ją wymaga"
+        ),
     )
     zagraniczny_parser.add_argument(
         "--data-wykonania",
@@ -16022,7 +16030,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--stawka",
         default=None,
         choices=["23", "8", "5"],
-        help="stawka VAT dostawy towaru z --towar-art17 (program nie zna klasyfikacji towaru)",
+        help=(
+            "stawka VAT: wymagana przy imporcie usługi (bez domyślnej), a przy --towar-art17 stawka dostawy towaru "
+            "(program nie zna klasyfikacji towaru)"
+        ),
     )
     zagraniczny_parser.add_argument(
         "--oswiadczenie-art17",
@@ -17069,7 +17080,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="leasing spalinowego: emisja CO2 silnika w g/km",
     )
     cit_samochod_nkup.add_argument(
-        "--wartosc", default=None, help="leasing: wartość samochodu w złotych"
+        "--wartosc", default=None, help="leasing: wartość samochodu z VAT nieodliczonym w złotych"
     )
     cit_samochod_nkup.add_argument(
         "--czesc", default=None,
@@ -17387,7 +17398,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ord_int_doreczenie.add_argument("--id", required=True, type=int)
     ord_int_doreczenie.add_argument(
         "--data", required=True, metavar="RRRR-MM-DD",
-        help="dzień doręczenia; przy e-doręczeniu dzień dowodu wysłania (art. 14d § 2)",
+        help="dzień doręczenia; przy e-doręczeniu dzień odebrania, a bez odebrania dzień po 14 dniach od wpłynięcia (art. 144a § 2)",
     )
     ord_int_wydanie = ord_int_sub.add_parser("wydanie", help="wpisz datę wydania interpretacji (art. 14d § 1)")
     ord_int_wydanie.add_argument("--id", required=True, type=int)
@@ -18563,7 +18574,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wystaw_parser.add_argument(
         "--fp",
         action="store_true",
-        help="faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO, więc nie wchodzi do sum deklaracji; wymaga NIP nabywcy",
+        help="faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO, więc nie wchodzi do sum deklaracji; nabywca z NIP na paragonie albo konsument (brak_id)",
     )
     wystaw_parser.add_argument(
         "--vat-ue-posrednik",
@@ -19474,6 +19485,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         metavar="RRRR-MM-DD;KWOTA",
         help="rata: termin i kwota po średniku, np. 15.05.2027;1234,56; powtórz dla każdej raty",
+    )
+    pl_zapisz.add_argument(
+        "--korekta",
+        action="store_true",
+        help="zastępuje wszystkie raty tego podatku za rok; bez tej flagi istniejący wpis zostaje",
     )
     pl_stan = podatki_lokalne_sub.add_parser("stan", help="pokaż decyzje i raty za rok")
     pl_stan.add_argument("--rok", type=int, required=True)
@@ -21166,7 +21182,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_zakoncz.add_argument("--do", required=True, metavar="RRRR-MM-DD")
     place_umowa_zwolnienie = place_umowa_sub.add_parser(
         "zwolnienie",
-        help="zwolnienie z art. 21 ust. 1 pkt 152–154 z oświadczenia pracownika; bez --rodzaj kasuje je",
+        help="zwolnienie z art. 21 ust. 1 pkt 152–154 z oświadczenia pracownika; z --skasuj kasuje je",
     )
     place_umowa_zwolnienie.add_argument("--id", type=int, required=True, help="numer z `place umowa lista`")
     place_umowa_zwolnienie.add_argument(
@@ -21182,6 +21198,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_zwolnienie.add_argument(
         "--dzieci", default=None, metavar="LICZBA", help="pkt 153: liczba dzieci w roku, co najmniej 4",
+    )
+    place_umowa_zwolnienie.add_argument(
+        "--skasuj", action="store_true", help="kasuje zwolnienie z umowy; bez innych danych i bez --rodzaj",
     )
     place_umowa_skoryguj = place_umowa_sub.add_parser(
         "skoryguj",
@@ -22101,8 +22120,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rr_rolnik_dodaj = rr_rolnik_sub.add_parser("dodaj", help="zapisz rolnika (PESEL albo NIP)")
     rr_rolnik_dodaj.add_argument("--nazwa", required=True, help="imię i nazwisko albo nazwa rolnika")
     rr_rolnik_dodaj.add_argument("--adres", required=True, help="adres zamieszkania rolnika")
-    rr_rolnik_dodaj.add_argument("--pesel", default=None, help="PESEL rolnika (11 cyfr)")
-    rr_rolnik_dodaj.add_argument("--nip", default=None, help="NIP rolnika (10 cyfr)")
+    rr_rolnik_dodaj.add_argument(
+        "--nip", default=None, help="NIP rolnika (10 cyfr); bez niego PESEL czyta się z wejścia standardowego"
+    )
     rr_rolnik_dodaj.add_argument(
         "--rachunek", default=None, help="numer NRB rolnika (26 cyfr), bez niego zwrot nie wchodzi do odliczenia"
     )
@@ -22119,7 +22139,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rr_wystaw.add_argument("--rolnik", required=True, type=int, help="numer rolnika (`rr rolnik dodaj`)")
     rr_wystaw.add_argument("--data-nabycia", required=True, metavar="YYYY-MM-DD", help="dzień nabycia produktów")
     rr_wystaw.add_argument(
-        "--data-wystawienia", default=None, metavar="YYYY-MM-DD", help="data wystawienia (domyślnie dzień nabycia)"
+        "--data-wystawienia", required=True, metavar="YYYY-MM-DD",
+        help="data wystawienia faktury RR: od niej zależy seria numeru i miesiąc kosztu w KPiR",
     )
     rr_wystaw.add_argument("--produkt", required=True, help="nazwa produktu rolnego, np. pszenica konsumpcyjna")
     rr_wystaw.add_argument(
@@ -22229,8 +22250,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="KURS",
         help=(
-            "kurs NBP euro z ostatniego dnia roku poprzedniego, np. 4,3770; wymagany, gdy działalność "
-            "nie zaczęła się w tym roku"
+            "kurs NBP euro z pierwszego dnia roboczego października roku poprzedniego, np. 4,3770; wymagany, gdy "
+            "działalność nie zaczęła się w tym roku"
         ),
     )
     ryczalt_zdrowotna_parser = ryczalt_sub.add_parser(

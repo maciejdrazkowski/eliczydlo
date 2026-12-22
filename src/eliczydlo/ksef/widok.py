@@ -101,6 +101,18 @@ class WierszFakturyZakupu:
     potrzebuje_kursu: bool = False
 
 
+def _status_ksiegowania(conn: sqlite3.Connection, w: sqlite3.Row) -> str:
+    """Czy faktura zakupu jest ujęta w księgach.
+
+    Spółka dekretuje zakup w dzienniku (`uslugi.ksiegi_dokumenty`), a kolumna `status_ksiegowania`
+    należy do KPiR, który spółka nie prowadzi. Dlatego liczy się czynny dekret. Stan jest czytany
+    przy każdym odczycie, a nie zapisywany: storno dekretu, także poleceniem `ksiegi dekret storno`,
+    cofa go bez żadnego dodatkowego zapisu."""
+    if ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, w["id"]):
+        return "zaksiegowana"
+    return w["status_ksiegowania"]
+
+
 def _potrzebuje_kursu(w: sqlite3.Row) -> bool:
     """Faktura w walucie obcej bez kursu PIT albo z brakującym kursem VAT (dzień tabeli VAT inny niż PIT)."""
     if w["waluta"] == "PLN":
@@ -140,6 +152,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
         """,
         (str(rok),),
     ).fetchall()
+    statusy = {w["id"]: _status_ksiegowania(conn, w) for w in wiersze}
     return tuple(
         WierszFakturyZakupu(
             id=w["id"],
@@ -153,19 +166,18 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
             vat=Decimal(w["vat"]),
             brutto=Decimal(w["brutto"]),
             status_walidacji_xsd=w["status_walidacji_xsd"],
-            status_ksiegowania=w["status_ksiegowania"],
+            status_ksiegowania=statusy[w["id"]],
             status_opis=_opis_statusu(
                 w["status_walidacji_xsd"],
-                w["status_ksiegowania"],
+                statusy[w["id"]],
                 w["powod_pominiecia"] or "",
                 w["zrodlo"],
             ),
             sciezka_xml=w["sciezka_xml"],
             mozna_zaksiegowac=(
                 w["status_walidacji_xsd"] == "ok"
-                and w["status_ksiegowania"] == "niezaksiegowana"
+                and statusy[w["id"]] == "niezaksiegowana"
                 and not w["powod_pominiecia"]
-                and not ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, w["id"])
             ),
             pominieta=bool(w["powod_pominiecia"]),
             powod_pominiecia=w["powod_pominiecia"] or "",

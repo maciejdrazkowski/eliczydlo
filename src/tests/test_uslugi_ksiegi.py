@@ -382,6 +382,77 @@ def _zapis_faktury(conn: sqlite3.Connection, kontekst) -> tuple[str, int]:
     return konto, int(wiersz["id"])
 
 
+def test_storno_faktury_przez_uslugi_domyka_rozrachunek(gotowa: sqlite3.Connection):
+    """Faktura 1230 zł, storno dekretu przez `uslugi.ksiegi.stornuj_dekret` (ta sama droga co CLI,
+    okno i strona). Rozrachunek zostaje zamknięty zapisem storna: pozostało 0,00 zł, a suma
+    otwartych rozrachunków równa się saldu konta 200 (0,00 zł). Przed poprawką storno zostawiało
+    rozrachunek otwarty na 1230,00 zł i różnicę -1230,00 zł."""
+    kontekst = kontekst_testowy("faktura")
+    _, zapis_faktury = _zapis_faktury(gotowa, kontekst)
+    rozrachunek_id = uslugi_ksiegi.otworz_rozrachunek(
+        gotowa, kontekst=kontekst, zapis_id=zapis_faktury, termin=date(2027, 3, 15)
+    )
+    dekret_faktury = int(
+        gotowa.execute("SELECT dekret_id FROM zapis WHERE id = ?", (zapis_faktury,)).fetchone()[0]
+    )
+
+    uslugi_ksiegi.stornuj_dekret(
+        gotowa,
+        kontekst=kontekst_testowy("storno FV"),
+        dekret_id=dekret_faktury,
+        data_zaksiegowania=date(2027, 4, 1),
+        opis="storno FV 1/2027",
+    )
+
+    assert uslugi_ksiegi.rozrachunek(gotowa, rozrachunek_id).pozostalo == Decimal("0.00")
+    assert uslugi_ksiegi.rozliczenia_rozrachunku(gotowa, rozrachunek_id)[0].kwota == Decimal("1230.00")
+    zgodnosc = uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(gotowa, na_dzien=date(2027, 4, 1))
+    assert zgodnosc.zgodne, zgodnosc.roznica
+
+
+def test_storno_wplaty_przez_uslugi_cofa_rozliczenie_faktury(gotowa: sqlite3.Connection):
+    """Wpłata 1230 zł rozlicza fakturę 1230 zł (pozostało 0,00). Storno wpłaty przez usługę
+    usuwa powiązanie rozliczenia, więc faktura wraca do otwartych: pozostało 1230,00 zł, bez
+    rozliczeń. Przed poprawką rozliczenie zostawało i faktura wyglądała na zapłaconą."""
+    kontekst = kontekst_testowy("faktura i wpłata")
+    konto, zapis_faktury = _zapis_faktury(gotowa, kontekst)
+    rozrachunek_id = uslugi_ksiegi.otworz_rozrachunek(
+        gotowa, kontekst=kontekst, zapis_id=zapis_faktury, termin=date(2027, 3, 15)
+    )
+    dekret_wplaty = uslugi_ksiegi.zaksieguj_dekret(
+        gotowa,
+        kontekst=kontekst,
+        data_operacji=date(2027, 3, 20),
+        data_zaksiegowania=date(2027, 3, 20),
+        opis="Wpłata za FV 1/2027",
+        pozycje=[
+            PozycjaDekretu("130", "Wn", Decimal("1230.00")),
+            PozycjaDekretu(konto, "Ma", Decimal("1230.00")),
+        ],
+    )
+    zapis_wplaty = int(
+        gotowa.execute(
+            "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?",
+            (dekret_wplaty, konto),
+        ).fetchone()[0]
+    )
+    uslugi_ksiegi.rozlicz_rozrachunek(
+        gotowa, kontekst=kontekst, rozrachunek_id=rozrachunek_id, zapis_id=zapis_wplaty
+    )
+    assert uslugi_ksiegi.rozrachunek(gotowa, rozrachunek_id).pozostalo == Decimal("0.00")
+
+    uslugi_ksiegi.stornuj_dekret(
+        gotowa,
+        kontekst=kontekst_testowy("storno wpłaty"),
+        dekret_id=dekret_wplaty,
+        data_zaksiegowania=date(2027, 3, 25),
+        opis="storno wpłaty",
+    )
+
+    assert uslugi_ksiegi.rozrachunek(gotowa, rozrachunek_id).pozostalo == Decimal("1230.00")
+    assert uslugi_ksiegi.rozliczenia_rozrachunku(gotowa, rozrachunek_id) == []
+
+
 def test_rozrachunek_na_cudzej_bazie_odmawia(gotowa: sqlite3.Connection):
     _, zapis_id = _zapis_faktury(gotowa, kontekst_testowy("przygotowanie"))
     obcy = kontekst_testowy("cudza baza", nip="1111111111")

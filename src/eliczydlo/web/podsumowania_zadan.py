@@ -90,8 +90,11 @@ def _ksef_pull(wynik: dict[str, Any]) -> list[str]:
     else:
         linie.append(f"Nowe faktury: {len(nowe)}. Kwarantanna (błąd XSD): {len(kwarantanna)}.")
     linie.append(f"Pominięte (już znane): {tekst(wynik.get('juz_znane_pominiete'))}.")
+    konflikty = _lista(wynik.get("konflikty_rejestru"))
+    linie.append(f"Konflikt z rejestrem dokumentów (nie wstawiono): {len(konflikty)}.")
     linie += [f"NOWA {numer}" for numer in nowe]
     linie += [f"KWARANTANNA {numer}" for numer in kwarantanna]
+    linie += [f"KONFLIKT {opis}" for opis in konflikty]
     linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(wynik.get("ostrzezenia_bezpieczenstwa"))]
     linie += [f"OSTRZEŻENIE (identyfikatory zbiorcze): {o}" for o in _lista(wynik.get("zbiorcze_bledy"))]
     return linie

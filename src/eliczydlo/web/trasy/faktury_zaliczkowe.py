@@ -106,7 +106,7 @@ def wystaw(
     pozycja_ilosc: str = Form("1"),
     pozycja_jm: str = Form("szt"),
     pozycja_cena_netto: str = Form(""),
-    pozycja_stawka_vat: str = Form("23"),
+    pozycja_stawka_vat: str = Form(""),
     kwota_zaplaty: str = Form(""),
     stawka_zaliczki: str = Form(""),
     data_otrzymania: str = Form(""),

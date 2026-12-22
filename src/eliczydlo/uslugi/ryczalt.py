@@ -33,7 +33,7 @@ from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.core.plik_wyniku import PlikWynikuError, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import ewp as jpk_ewp
-from eliczydlo.kursy.nbp import przelicz_euro
+from eliczydlo.kursy.nbp import przelicz_na_zlote
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import pit28_xml
@@ -64,6 +64,7 @@ _ROK_PIERWSZEGO_OBOWIAZKU = 2026
 _ROK_OBOWIAZKU_DLA_WSZYSTKICH = 2027
 _FORMA_RYCZALT = "ryczalt"
 #: Limit przychodu roku poprzedniego, do którego wolno wpłacać ryczałt co kwartał (art. 21 ust. 1b).
+#: Przeliczany do grosza: ustawa nie przewiduje zaokrąglenia do 1000 zł (zaokrąglało `przelicz_euro`).
 _LIMIT_WPLAT_KWARTALNYCH_EURO = Decimal("200000")
 _KOLUMNY_WIERSZA = (
     "id, data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, korygowany_id, podmiot_powiazany, "
@@ -922,9 +923,10 @@ def _zaliczki_roku_do(conn: sqlite3.Connection, rok: int, nr: int) -> list[Zalic
 
 
 def _sposob_wplat(conn: sqlite3.Connection, rok: int, nr: int) -> str:
-    """`miesieczna` albo `kwartalna` z profilu obowiązującego pierwszego dnia miesiąca."""
-    _wymaga_formy_ryczalt(conn, date(rok, nr, 1))
-    return podatki_profil.obowiazujacy(conn, date(rok, nr, 1)).wplaty_ryczaltu
+    """`miesieczna` albo `kwartalna` z profilu obowiązującego dnia rozstrzygnięcia miesiąca."""
+    dzien = _dzien_formy(conn, f"{rok:04d}-{nr:02d}")
+    _wymaga_formy_ryczalt(conn, dzien)
+    return podatki_profil.obowiazujacy(conn, dzien).wplaty_ryczaltu
 
 
 def _do_zlotych(kwota: Decimal) -> Decimal:
@@ -994,22 +996,62 @@ def _przychod_roku_bez_korekt(conn: sqlite3.Connection, rok: int) -> Decimal:
     return sum((Decimal(str(r[0])) for r in rows), Decimal("0"))
 
 
+def _dzien_formy(conn: sqlite3.Connection, okres: str) -> date:
+    """Dzień, którym rozstrzyga się forma za `okres` (RRRR-MM): tak jak w składkach i PIT
+    (`profil.dzien_profilu_w_okresie`), z początkiem działalności z profilu. W miesiącu startu to dzień startu."""
+    return podatki_profil.dzien_profilu_w_okresie(okres, podatki_profil.poczatek_dzialalnosci(conn, None))
+
+
+def _przed_startem(conn: sqlite3.Connection, rok: int, nr: int) -> bool:
+    """Czy miesiąc `rok`-`nr` kończy się przed rozpoczęciem działalności: wtedy nie ma formy ani składki."""
+    return _ostatni_dzien_miesiaca(rok, nr) < podatki_profil.poczatek_dzialalnosci(conn, None)
+
+
+def _pierwszy_dzien_roku(conn: sqlite3.Connection, rok: int) -> date:
+    """1 stycznia roku albo dzień rozpoczęcia działalności, gdy przypada później (art. 7)."""
+    return max(date(rok, 1, 1), podatki_profil.poczatek_dzialalnosci(conn, None))
+
+
+def _przychod_roku_znany(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy program ma cały przychód roku `rok` z działalności (art. 21 ust. 1b): każdy miesiąc od startu
+    jest na ryczałcie i ewidencja ma wpisy. Inna forma albo brak wpisów znaczy, że część przychodu jest poza
+    programem, a suma z ewidencji byłaby zgadywaniem."""
+    for m in range(1, 13):
+        if _przed_startem(conn, rok, m):
+            continue
+        if podatki_deklaracja.forma_w_okresie(conn, f"{rok:04d}-{m:02d}") != _FORMA_RYCZALT:
+            return False
+    wpis = conn.execute(
+        "SELECT 1 FROM ryczalt_przychod WHERE korygowany_id IS NULL AND data_uzyskania BETWEEN ? AND ? LIMIT 1",
+        (date(rok, 1, 1).isoformat(), date(rok, 12, 31).isoformat()),
+    ).fetchone()
+    return wpis is not None
+
+
 def _podstawa_wplat_kwartalnych(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, kurs_euro: Decimal | None
 ) -> str:
     """Prawo do wpłat kwartalnych (art. 21 ust. 1b): rozpoczęcie działalności w roku (art. 7) albo
-    przychód roku poprzedniego do 200 000 euro. Drugi warunek wymaga kursu NBP z ostatniego dnia roku
-    poprzedniego, który podaje człowiek: program nie pobiera go sam i nie zgaduje."""
+    przychód roku poprzedniego do 200 000 euro. Drugi warunek wymaga kursu NBP z pierwszego dnia roboczego
+    października roku poprzedniego (art. 4 ust. 2 ustawy), który podaje człowiek: program nie pobiera go sam
+    i nie zgaduje. Przychodu roku poprzedniego nie wolno sumować z samej ewidencji ryczałtu, jeśli rok nie był w całości na ryczałcie."""
     if cfg.data_rozpoczecia.year == rok:
         return f"rozpoczęcie działalności w {rok} r. (art. 21 ust. 1b w zw. z art. 7)"
     if kurs_euro is None:
         raise NieprawidloweDaneError(
             f"Wpłaty kwartalne przy działalności rozpoczętej przed {rok} r. wymagają sprawdzenia limitu "
-            f"200 000 euro za {rok - 1} r. (art. 21 ust. 1b). Podaj kurs NBP euro z ostatniego dnia roku "
-            f"{rok - 1} (`--kurs-euro`).",
+            f"200 000 euro za {rok - 1} r. (art. 21 ust. 1b). Podaj kurs NBP euro z pierwszego dnia roboczego "
+            f"października {rok - 1} r. (`--kurs-euro`).",
             kod="ryczalt.kurs_wymagany",
         )
-    limit_zl = przelicz_euro(_LIMIT_WPLAT_KWARTALNYCH_EURO, kurs_euro)
+    if not _przychod_roku_znany(conn, rok - 1):
+        raise PodatkiError(
+            f"Program nie zna całego przychodu za {rok - 1} r.: rok nie był w całości na ryczałcie z ewidencją "
+            "w programie. Limit 200 000 euro liczy przychody ze wszystkich źródeł (art. 21 ust. 1b), więc program "
+            "nie zgaduje sumy. Wpłaty kwartalne nie są przyznane, zostają miesięczne.",
+            kod="ryczalt.przychod_roku_poprzedniego_nieznany",
+        )
+    limit_zl = przelicz_na_zlote(_LIMIT_WPLAT_KWARTALNYCH_EURO, kurs_euro)
     przychod = _przychod_roku_bez_korekt(conn, rok - 1)
     if przychod > limit_zl:
         raise PodatkiError(
@@ -1101,7 +1143,7 @@ def skladka_zdrowotna_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> Skl
     """Składka zdrowotna ryczałtu należna za `miesiac` (RRRR-MM), liczona od podstawy progu
     (`przychod_do_progu`) narastająco od stycznia do końca tego miesiąca (art. 81 ust. 2f). Czysty odczyt."""
     rok, nr = _rok_i_miesiac(miesiac)
-    _wymaga_formy_ryczalt(conn, date(rok, nr, 1))
+    _wymaga_formy_ryczalt(conn, _dzien_formy(conn, miesiac))
     przychod = _suma_kwot(_wiersze(conn, date(rok, 1, 1), _ostatni_dzien_miesiaca(rok, nr)))
     do_progu = przychod_do_progu(conn, do_miesiaca=miesiac)
     podstawa = podatki_ryczalt.podstawa_zdrowotna_ryczalt_miesieczna(rok, do_progu)
@@ -1122,7 +1164,7 @@ def rozliczenie_zdrowotnej_roku(
     """Roczna składka zdrowotna ryczałtu (art. 81 ust. 2e i 2g) i dopłata względem wpłat
     roku. `miesiace` to liczba miesięcy podlegania ubezpieczeniu w roku; program nie wyprowadza
     jej z ewidencji, więc podaje ją wołający. Czysty odczyt."""
-    _wymaga_formy_ryczalt(conn, date(rok, 1, 1))
+    _wymaga_formy_ryczalt(conn, _pierwszy_dzien_roku(conn, rok))
     przychod = _suma_kwot(_wiersze(conn, date(rok, 1, 1), date(rok, 12, 31)))
     do_progu = przychod_do_progu(conn, do_miesiaca=f"{rok}-12")
     skladka_roczna = podatki_ryczalt.skladka_roczna_zdrowotna_ryczalt(rok, miesiace, do_progu)
@@ -1173,8 +1215,8 @@ KOD_PIT28_XML_ADRES = "ryczalt.pit28_xml_brak_adresu"
 
 def _miesiace_ryczaltu(conn: sqlite3.Connection, rok: int) -> list[str]:
     """Miesiące `rok` z formą ryczałtu. Tylko za nie składki społeczne wchodzą do PIT-28,
-    więc tylko za nie kontroluje się zapłatę."""
-    miesiace = [f"{rok:04d}-{m:02d}" for m in range(1, 13)]
+    więc tylko za nie kontroluje się zapłatę. Miesiące przed rozpoczęciem działalności nie mają profilu i nie są w zeznaniu."""
+    miesiace = [f"{rok:04d}-{m:02d}" for m in range(1, 13) if not _przed_startem(conn, rok, m)]
     return [m for m in miesiace if podatki_deklaracja.forma_w_okresie(conn, m) == _FORMA_RYCZALT]
 
 
@@ -1217,9 +1259,9 @@ def _wplacone_zaliczki_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal
 def pit28_roczny(conn: sqlite3.Connection, *, rok: int) -> Pit28Ryczaltu:
     """Dane do PIT-28 za `rok` z ewidencji: przychód, suma zaliczek miesięcznych i odliczenie
     składki, a przy zeznaniu XML także przychód według stawek. Czysty odczyt; wymaga formy
-    ryczałtu na 1 stycznia roku. Odmawia, gdy składka społeczna za miesiąc na ryczałcie nie
+    ryczałtu od 1 stycznia roku albo od startu działalności. Odmawia, gdy składka społeczna za miesiąc na ryczałcie nie
     jest zapłacona w całości, tak jak PIT-36L: inaczej poz. 98 byłaby zaniżona bez ostrzeżenia."""
-    _wymaga_formy_ryczalt(conn, date(rok, 1, 1))
+    _wymaga_formy_ryczalt(conn, _pierwszy_dzien_roku(conn, rok))
     podatki_skladki_spoleczne.sprawdz_zaplacone_za_miesiace(
         conn, rok=rok, miesiace=_miesiace_ryczaltu(conn, rok)
     )
