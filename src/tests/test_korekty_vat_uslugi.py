@@ -15,12 +15,14 @@ from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.rejestr_vat import korekty as rv_korekty
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
+from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.test_uslugi_skrzynka import cfg  # noqa: F401 (fikstura konfiguracji dla skrzynki pracy)
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
@@ -2703,3 +2705,116 @@ def test_zmiana_przed_oddaniem_odmawia_tylko_swojego_okresu_jpk(conn):
         "2030-01": Decimal("-920"),
         "2031-01": Decimal("-920"),
     }
+
+
+def _zaplata_gotowka(conn, faktura, data, kwota):
+    conn.execute(
+        "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) VALUES (?, ?, ?)",
+        (faktura, data, kwota),
+    )
+    conn.commit()
+
+
+def _zasiej_kpir_2026(conn):
+    # Zakup zagraniczny księguje się w KPiR: remanent i tytuły jak w fiksturze testów zakupów zagranicznych.
+    zasiej_zbieg_tytulow(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+
+
+def _import_uslug_niemiec(cfg, conn):
+    # Import usług od niemieckiego usługodawcy bez numeru VAT UE (BRAK): wystawienie i wykonanie 08.09.2026,
+    # netto 10 000 zł, stawka 23 %, VAT 2 300 zł.
+    return zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
+        cfg, conn, kontekst=kontekst_testowy(), numer_faktury="DE-IMP-1", nazwa_dostawcy="Kleinunternehmer Beispiel",
+        kraj_dostawcy="DE", nr_vat_dostawcy="BRAK", data_wystawienia="2026-09-08", data_wykonania="2026-09-08",
+        data_zaplaty="2026-09-08", waluta="PLN", kwota_netto="10000.00", odliczenie="pelne", stawka_vat="23",
+        potwierdzam_art_28b=True,
+    )
+
+
+def _dostawa_art17_niemiec(cfg, conn):
+    # Dostawa towaru z art. 17 od niemieckiego dostawcy: wystawienie i dostawa 08.09.2026, netto 10 000 zł, VAT 2 300 zł.
+    return zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
+        cfg, conn, kontekst=kontekst_testowy(), numer_faktury="DE-ART17-1", nazwa_dostawcy="Dostawca Rhein GmbH",
+        kraj_dostawcy="DE", nr_vat_dostawcy="DE123456789", data_wystawienia="2026-09-08",
+        data_wykonania="2026-09-08", data_zaplaty="2026-09-08", waluta="PLN", kwota_netto="10000,00",
+        odliczenie="pelne", towar_art17=True, stawka_vat="23", oswiadczenie_art17=True,
+    )
+
+
+def test_brak_xml_przed_uplywem_90_dni_od_wystawienia_nie_daje_pozycji(conn):
+    # Faktura 04.01.2027 bez XML, bez zapłaty. Od 04.01 do 31.01 jest 27 dni, do 28.02 jest 55, do 31.03 jest 86,
+    # więc 90. dzień to 04.04.2027. Okres 2027-03 kończy się 31.03, przed tym dniem: pozycji nie ma. Okres 2027-04
+    # kończy się 30.04, po nim: pozycja jest.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_bez_xml(conn, None)
+
+    assert korekty_vat.wyjasnienia_okresu(conn, "2027-03") == ()
+    assert [(w.faktura_id, w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
+        (faktura, "brak_xml", Decimal("230.00"))
+    ]
+
+
+@pytest.mark.parametrize("data_zaplaty", ["2027-03-01", "2027-04-04"])
+def test_brak_xml_zaplacona_w_calosci_do_dnia_90_znika(conn, data_zaplaty):
+    # Brutto 1230 zł zapłacone gotówką 01.03.2027 albo 04.04.2027. Dzień 04.04 to 90. dzień od 04.01 (patrz test
+    # wyżej), więc ostatnia zapłata nie jest później niż granica i okres 2027-04 nie dostaje pozycji (art. 89b ust. 1a).
+    oznacz_profil_vat(conn)
+    faktura = _zakup_bez_xml(conn, None)
+    _zaplata_gotowka(conn, faktura, data_zaplaty, "1230.00")
+
+    assert korekty_vat.wyjasnienia_okresu(conn, "2027-04") == ()
+
+
+def test_brak_xml_zaplacona_po_dniu_90_zostaje(conn):
+    # Brutto 1230 zł zapłacone 05.04.2027, dzień po 90. dniu (04.04.2027). Zapłata późniejsza nie znosi pozycji.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_bez_xml(conn, None)
+    _zaplata_gotowka(conn, faktura, "2027-04-05", "1230.00")
+
+    assert [(w.faktura_id, w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
+        (faktura, "brak_xml", Decimal("230.00"))
+    ]
+
+
+def test_brak_xml_czesciowo_zaplacona_zostaje(conn):
+    # 615 zł z 1230 zł brutto zapłacone 01.03.2027, w terminie. Faktura nie jest zapłacona w całości: pozycja zostaje.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_bez_xml(conn, None)
+    _zaplata_gotowka(conn, faktura, "2027-03-01", "615.00")
+
+    assert [(w.faktura_id, w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
+        (faktura, "brak_xml", Decimal("230.00"))
+    ]
+
+
+def test_brak_xml_krajowa_niezaplacona_po_90_dniach_daje_pozycje_w_kolejnych_okresach(conn):
+    # Faktura krajowa 04.01.2027 bez XML i bez zapłaty. Po 04.04.2027 pozycja jest w okresie 2027-04 (koniec 30.04)
+    # i w 2027-05 (koniec 31.05).
+    oznacz_profil_vat(conn)
+    faktura = _zakup_bez_xml(conn, None)
+
+    for okres in ("2027-04", "2027-05"):
+        assert [(w.faktura_id, w.rodzaj) for w in korekty_vat.wyjasnienia_okresu(conn, okres)] == [(faktura, "brak_xml")]
+
+
+def test_brak_xml_import_uslug_nie_daje_pozycji(cfg, conn):
+    # Wystawienie 08.09.2026 plus 90 dni: wrzesień 22 dni do 30.09, październik 31 (53), listopad 30 (83), grudzień 7
+    # (90), czyli 07.12.2026. Okres 2026-12 kończy się 31.12, po tym dniu, więc bez wyłączenia dałby pozycję.
+    oznacz_profil_vat(conn)
+    _zasiej_kpir_2026(conn)
+    _import_uslug_niemiec(cfg, conn)
+
+    assert korekty_vat.wyjasnienia_okresu(conn, "2026-12") == ()
+    assert korekty_vat.wyjasnienia_okresu(conn, "2027-01") == ()
+
+
+def test_brak_xml_art17_nie_daje_pozycji(cfg, conn):
+    # Dostawa z art. 17 z 08.09.2026: 90. dzień od wystawienia to 07.12.2026, jak przy imporcie usług. Okres 2026-12
+    # kończy się po nim, ale odwrotne obciążenie nie dostaje pozycji z terminu płatności.
+    oznacz_profil_vat(conn)
+    _zasiej_kpir_2026(conn)
+    _dostawa_art17_niemiec(cfg, conn)
+
+    assert korekty_vat.wyjasnienia_okresu(conn, "2026-12") == ()
+    assert korekty_vat.wyjasnienia_okresu(conn, "2027-01") == ()

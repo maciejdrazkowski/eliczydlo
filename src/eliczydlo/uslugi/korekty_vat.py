@@ -1871,7 +1871,8 @@ def _zakup_zle_dlugi(
 
     Kandydaci to faktury zakupu z ostatnich dwóch lat: 90 dni od terminu nie wypada dalej
     od wystawienia. Faktury bez terminu w dokumencie nie dostają korekty (brak terminu), a takie,
-    których XML nie da się przeczytać, to odmowa. Metoda kasowa (`kasowa = 1`) nie ma korekty:
+    których XML nie da się przeczytać, to odmowa. Bez XML pozycja `brak_xml` zostaje, chyba że
+    `_brak_xml_pomijany` ją wyklucza. Metoda kasowa (`kasowa = 1`) nie ma korekty:
     VAT odliczono dopiero przy zapłacie.
 
     Zapłaty biorą się z `_zaplaty_zakupu_pelne`. Nieuregulowana część VAT na koniec miesiąca
@@ -1885,7 +1886,8 @@ def _zakup_zle_dlugi(
         conn, poczatek_okna, _koniec_miesiaca(_koniec_kwartalu(okres)), okres, wyjasnienia
     )
     kandydaci = conn.execute(
-        "SELECT r.*, f.brutto AS brutto_faktury FROM rejestr_vat_zakup r "
+        "SELECT r.*, f.brutto AS brutto_faktury, f.data_wystawienia AS data_wystawienia_faktury, "
+        "f.art17_dostawa FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
         "WHERE r.prawo_do_odliczenia != 'brak' AND r.kasowa = 0 "
         "AND r.data_zakupu >= ? AND r.data_zakupu <= ? ORDER BY r.faktura_zakupu_id",
@@ -1920,7 +1922,10 @@ def _zakup_zle_dlugi(
             )
             continue
         except _BrakXmlZakupuError as blad:
-            # Bez XML program nie zna terminu i nie liczy K_46. Pozycja idzie do wyjaśnień, a JPK się składa.
+            # Bez XML program nie zna terminu i nie liczy K_46. Pozycja idzie do wyjaśnień, a JPK się składa,
+            # chyba że 90 dni nie mogło upłynąć w tym okresie, faktura jest odwrotnym obciążeniem albo już zapłacona.
+            if _brak_xml_pomijany(conn, r, okres):
+                continue
             wyjasnienia.append(
                 WyjasnienieKorekty(
                     okres=okres,
@@ -2015,6 +2020,46 @@ def _zakup_zle_dlugi(
     return wiersze
 
 
+def _koniec_okresu_jpk(conn: sqlite3.Connection, okres: str) -> date | None:
+    """Ostatni dzień okresu JPK, do którego należy `okres`: miesiąc, a dla kwartalnego jego kwartał. `None`, gdy
+    metody nie da się ustalić z profilu."""
+    kwartalny = podatki_profil.jpk_kwartalny(conn, okres, date.min)
+    if kwartalny is None:
+        return None
+    return _koniec_miesiaca(_koniec_kwartalu(okres) if kwartalny else okres)
+
+
+def _brak_xml_pomijany(conn: sqlite3.Connection, r: sqlite3.Row, okres: str) -> bool:
+    """Czy faktura zakupu bez XML nie daje w `okres` pozycji `brak_xml`.
+
+    Termin płatności nie jest wcześniejszy niż faktura, więc 90 dni od terminu nie może się skończyć przed
+    wystawieniem plus 90 dni (art. 89b ust. 1). Pomijane są:
+    - odwrotne obciążenie, czyli dostawa z art. 17 (`faktura_zakupu.art17_dostawa`) i import usług (wiersz
+      `rejestr_vat_import_uslug`): dla nich pozycja z terminu płatności nie powstaje;
+    - okres, którego koniec jest przed wystawieniem plus 90 dni;
+    - faktura zapłacona w całości według ewidencji, z ostatnią zapłatą nie później niż w dniu wystawienia plus
+      90 dni (art. 89b ust. 1a). Zapłata późniejsza albo częściowa pozycji nie usuwa.
+
+    Data wystawienia jest zawsze znana (`faktura_zakupu.data_wystawienia` jest NOT NULL). Gdy metody JPK nie da się
+    ustalić z profilu, koniec okresu jest nieznany i pozycja zostaje: program nie zgaduje."""
+    faktura_id = int(r["faktura_zakupu_id"])
+    if r["art17_dostawa"] == 1:
+        return True
+    if conn.execute(
+        "SELECT 1 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (faktura_id,)
+    ).fetchone() is not None:
+        return True
+    dzien_90 = date.fromisoformat(r["data_wystawienia_faktury"]) + timedelta(days=90)
+    koniec = _koniec_okresu_jpk(conn, okres)
+    if koniec is not None and koniec < dzien_90:
+        return True
+    zaplaty = podatki_vat_kasowy.zaplaty_zakupu(conn, faktura_id)
+    if not zaplaty:
+        return False
+    zaplacone = sum((kwota for _, kwota in zaplaty), _ZERO)
+    return zaplacone >= _dec(r["brutto_faktury"]) and max(data for data, _ in zaplaty) <= dzien_90
+
+
 class _BrakXmlZakupuError(ValueError):
     """Faktura zakupu bez czytelnego XML: bez terminu nie ma 90 dni, więc K_46 się nie liczy. Nie jest to odmowa
     JPK, tylko pozycja do wyjaśnienia (`rodzaj` `brak_xml`)."""
@@ -2034,14 +2079,18 @@ def _termin_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | N
         ).fetchone()[0]
         if not sciezka:
             raise _BrakXmlZakupuError(
-                f"Faktura zakupu #{faktura_zakupu_id} nie ma zapisanego XML (spoza KSeF albo bez ścieżki), więc nie "
-                "wiadomo, czy minęło 90 dni od terminu (art. 89b ust. 1a). K_46 nie jest liczony: dołącz XML albo "
-                "rozlicz ręcznie."
+                f"Faktura zakupu #{faktura_zakupu_id} nie ma zapisanego XML (spoza KSeF albo bez ścieżki), więc program "
+                "nie zna terminu płatności i nie wie, czy minęło 90 dni (art. 89b ust. 1). K_46 nie jest liczony. "
+                "Sprawdź na fakturze termin i datę zapłaty. Zapłata w całości najpóźniej w dniu wystawienia plus "
+                "90 dni, zapisana w ewidencji (`kontrahenci zaplata-bez-rachunku` albo dopasowanie wpłaty z wyciągu), "
+                "zamyka pozycję; inaczej pozycja zostaje w wyjaśnieniach okresu, bo program nie wpisuje K_46 ręcznie."
             ) from blad
         if not Path(sciezka).is_file():
             raise _BrakXmlZakupuError(
                 f"Brak pliku XML faktury zakupu #{faktura_zakupu_id} ({sciezka}), więc nie wiadomo, czy minęło 90 dni "
-                "od terminu (art. 89b ust. 1a). K_46 nie jest liczony: przywróć plik albo rozlicz ręcznie."
+                "od terminu (art. 89b ust. 1). K_46 nie jest liczony. Program nie ma polecenia, które odtwarza brakujący "
+                "plik: sprawdź go w katalogu faktur albo w kopii zapasowej. Zapłata w całości zapisana w ewidencji, "
+                "najpóźniej w dniu wystawienia plus 90 dni, zamyka pozycję."
             ) from blad
         raise NieprawidloweDaneError(
             f"Nie da się odczytać XML faktury zakupu #{faktura_zakupu_id}: {blad}. Bez terminu nie ma "
