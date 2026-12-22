@@ -237,3 +237,33 @@ def test_strona_mowi_gdzie_wpisac_spis_ponad_limit_wierszy(klient, konto, zegar,
     assert odp.status_code == 200
     assert "Strona przyjmuje do 50 pozycji spisu" in odp.text
     assert "Okno nie ma limitu pozycji." in odp.text
+
+
+def test_po_odmowie_podgladu_wraca_wpisana_data_spisu_poczatkowego(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Spis na 15.05: 10 × 2,50 zł = 25,00 zł, arkusz 26,00 zł, wiec odmowa. Data 15.05 wraca do formularza,
+    a nie 1 stycznia, inaczej poprawiony wiersz zapisze remanent z 1 stycznia."""
+    csrf = zaloguj(klient, zegar)
+    zle = [("Mąka", "10", "kg", "2,50", "26,00")]
+    odp = klient.post("/remanenty/podglad", data={**_pola(zle, data_spisu=f"{ROK}-05-15"), "csrf": csrf})
+    assert odp.status_code == 400
+    assert "ilość × cena daje 25,00 zł" in odp.text
+    assert f'id="data-spisu-poczatkowy" name="data_spisu" value="{ROK}-05-15"' in odp.text
+    assert f'id="data-spisu-poczatkowy" name="data_spisu" value="{ROK}-01-01"' not in odp.text
+
+
+def test_po_odmowie_podgladu_zostaje_zaznaczenie_spisu_pustego(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Zaznaczony spis pusty przy wpisanych pozycjach to odmowa; zaznaczenie wraca do formularza."""
+    csrf = zaloguj(klient, zegar)
+    zle = [("Mąka", "10", "kg", "2,50", "")]
+    odp = klient.post("/remanenty/podglad", data={**_pola(zle, spis_pusty="tak"), "csrf": csrf})
+    assert odp.status_code == 400
+    assert 'name="spis_pusty" value="tak" checked' in odp.text
+
+
+def test_wpis_krs_ostrzega_o_nieodwracalnosci(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    zaloguj(klient, zegar)
+    odp = klient.get(f"/remanenty?rok={ROK}")
+    assert odp.status_code == 200
+    assert 'class="przeksztalcenie-data nieodwracalne"' in odp.text
+    assert "Wpis daty do KRS jest NIEODWRACALNY." in odp.text
+    assert '<button type="submit" class="nieodwracalny">Zapisz wpis przekształcenia</button>' in odp.text
