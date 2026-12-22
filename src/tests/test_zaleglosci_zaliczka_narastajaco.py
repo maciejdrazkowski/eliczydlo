@@ -25,7 +25,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import pit36l_roczny
+from eliczydlo.podatki import pit36l_roczny, pit37
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty, zeznanie_plik
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -82,7 +82,8 @@ def _cfg_z_zakonczeniem(tmp_path, koniec: date) -> Konfiguracja:
 def _zeznanie_zlozone(conn: sqlite3.Connection, podatek: str, zlozono: str) -> None:
     # Plik PIT-36L zapisuje program z podatkiem należnym (migracja 0305), a złożenie niesie jego skrót.
     zeznanie_plik.zapisz(
-        conn, rodzaj="PIT-36L", rok=2027, cel_zlozenia=1, sha256="b" * 64, zobowiazanie=Decimal(podatek)
+        conn, rodzaj="PIT-36L", rok=2027, cel_zlozenia=1, sha256="b" * 64, zobowiazanie=Decimal(podatek),
+        zaliczki_nie_przez_podatnika=Decimal("0"),
     )
     zlozenia_model.zapisz(
         conn,
@@ -251,11 +252,13 @@ def test_odsetki_zaliczki_stoja_do_zlozenia_zeznania_a_doplata_zdejmuje_najstars
     assert "Program nie zna podatku z tego zeznania" in _zaliczki(wynik)[0].zdanie
 
 
-def _zeznanie_z_podatkiem(conn, *, podatek: str, doplata: str) -> None:
+def _zeznanie_z_podatkiem(conn, *, podatek: str, doplata: str, zaliczki_platnikow: str = "0") -> None:
     # Zeznanie PIT-36L za 2027 z zapisanym podatkiem, złożone 10.04.2028 tym samym plikiem, i dopłata z tego dnia.
+    # `zaliczki_platnikow` to suma zaliczek PIT-11 i małżonka, których podatnik nie wpłacał (migracja 0483).
     sha256 = "a" * 64
     zeznanie_plik.zapisz(
-        conn, rodzaj="PIT-36L", rok=2027, cel_zlozenia=1, sha256=sha256, zobowiazanie=Decimal(podatek)
+        conn, rodzaj="PIT-36L", rok=2027, cel_zlozenia=1, sha256=sha256, zobowiazanie=Decimal(podatek),
+        zaliczki_nie_przez_podatnika=Decimal(zaliczki_platnikow),
     )
     zlozenia_model.zapisz(
         conn, kanal="inny", rodzaj="PIT-36L", zlozono="2028-04-10", okres="2027", sha256_pliku=sha256
@@ -269,30 +272,35 @@ def _zeznanie_z_podatkiem(conn, *, podatek: str, doplata: str) -> None:
     )
 
 
-def test_zaplacony_nizszy_podatek_z_zeznania_zamyka_zaleglosc_zaliczek(tmp_path, conn):
+def test_zaplacony_nizszy_podatek_z_zeznania_zostawia_same_odsetki_od_zaliczek(tmp_path, conn):
     # Zaliczki 19 000 zł bez wpłat. Podatek w zeznaniu 15 000 zł (np. po IKZE), zapłacony w całości dopłatą.
-    # Ponad 15 000 zł nic się nie należy, więc zaległości nie ma. Sama dopłata zostawiała 4 000 zł.
+    # Ponad 15 000 zł nic się nie należy, więc należności z zeznania nie ma. Zostają odsetki od zaliczek w prawidłowej
+    # wysokości do dnia złożenia zeznania (art. 53a § 1 OP): 1 900 zł od 22.02.2027 (413 dni) i 17 100 zł od 20.12.2027
+    # (112 dni) do 10.04.2028. (1 900 × 413 + 17 100 × 112) × 10,50 % / 365 = 2 699 900 × 0,105 / 365 = 776,68, czyli 777 zł.
     _przygotuj_rok(conn, koszt_lutego=None)
     _zaksieguj_listopad(conn, "90000")
     _zeznanie_z_podatkiem(conn, podatek="15000", doplata="15000")
 
     wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
 
-    assert _zaliczki(wynik) == []
+    assert [(p.czego_brak, p.okres, p.brakuje, p.odsetki) for p in _zaliczki(wynik)] == [
+        ("odsetki", "2027-01", Decimal("0"), Decimal("777"))
+    ]
 
 
 def test_czesciowa_doplata_nizszego_podatku_zostawia_reszte_podatku_z_zeznania(tmp_path, conn):
-    # Podatek z zeznania 15 000 zł, dopłata 5 000 zł: brakuje 10 000 zł. Dopłata zdejmuje transzę 1 900 zł
-    # z 22.02.2027 i 3 100 zł z transzy z 20.12.2027, a niższy podatek kolejne 4 000 zł z tej drugiej.
-    # Odsetki od 20.12.2027 do 10.04.2028, 112 dni: 10 000 × 10,50 % × 112 / 365 = 322,19 zł, czyli 322 zł.
+    # Podatek z zeznania 15 000 zł, dopłata 5 000 zł: brakuje 10 000 zł. Odsetki od zaliczek do dnia złożenia zeznania
+    # to 777 zł, jak w teście wyżej. Odsetki od należności biegną od terminu zeznania 02.05.2028 do 01.06.2028, 30 dni:
+    # 10 000 × 10,50 % × 30 / 365 = 86,30 zł, czyli 86 zł.
     _przygotuj_rok(conn, koszt_lutego=None)
     _zaksieguj_listopad(conn, "90000")
     _zeznanie_z_podatkiem(conn, podatek="15000", doplata="5000")
 
     wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
 
-    assert [(p.okres, p.brakuje, p.odsetki) for p in _zaliczki(wynik)] == [
-        ("2027-01", Decimal("10000"), Decimal("322"))
+    assert [(p.czego_brak, p.okres, p.brakuje, p.odsetki) for p in _zaliczki(wynik)] == [
+        ("odsetki", "2027-01", Decimal("0"), Decimal("777")),
+        ("wpłata", "2027-12", Decimal("10000"), Decimal("86")),
     ]
 
 
@@ -837,3 +845,157 @@ def test_dra_wlasciciela_nie_zada_sie_za_miesiac_po_koncu_dzialalnosci(tmp_path,
 
     dra = {z.okres for z in wynik.pozycje if z.obowiazek == "ZUS DRA" and z.czego_brak == "złożenie"}
     assert dra == {"2026-01", "2026-02"}
+
+
+def _zeznanie_bez_pliku(conn: sqlite3.Connection) -> None:
+    # Złożenie PIT-36L za 2027 bez pliku w rejestrze: program nie zna podatku z zeznania i liczy go wyliczeniem.
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="PIT-36L", zlozono="2028-04-10", okres="2027")
+
+
+def test_naleznosc_z_zeznania_odejmuje_zaliczki_platnikow_i_malzonka(tmp_path, conn):
+    # Uwaga 1, przykład z zapisu: podatek z zeznania 17 200 zł, własne zaliczki 3 600 zł (1 900 zł za styczeń w terminie,
+    # 1 700 zł na 10.03.2027 za luty, bez zaliczki za luty), zaliczki płatników (PIT-11) 6 000 zł, dopłata 7 600 zł.
+    # Należność: 17 200 − 3 600 − 6 000 − 7 600 = 0. Zaliczka za styczeń zapłacona w terminie, więc odsetek nie ma.
+    _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="10000")
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2027, 2, 10), okres="2027-01", kwota=Decimal("1900")
+    )
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2027, 3, 10), okres="2027-02", kwota=Decimal("1700")
+    )
+    _zeznanie_z_podatkiem(conn, podatek="17200", doplata="7600", zaliczki_platnikow="6000")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
+
+    assert _zaliczki(wynik) == []
+
+
+def test_bez_zaliczek_platnikow_naleznosc_z_zeznania_zostaje_w_calosci(tmp_path, conn):
+    # Ta sama sytuacja co wyżej, ale bez zaliczek płatników w pliku: 17 200 − 3 600 − 0 − 7 600 = 6 000 zł do zapłaty.
+    # Termin 02.05.2028 (30.04 niedziela, 1.05 święto). Pokazuje, że zaliczki płatników są w należności, a nie w tle.
+    _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="10000")
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2027, 2, 10), okres="2027-01", kwota=Decimal("1900")
+    )
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2027, 3, 10), okres="2027-02", kwota=Decimal("1700")
+    )
+    _zeznanie_z_podatkiem(conn, podatek="17200", doplata="7600", zaliczki_platnikow="0")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
+
+    doplaty = [p for p in wynik.pozycje if p.obowiazek == "Dopłata z zeznania"]
+    assert [(p.okres, p.brakuje, p.termin) for p in doplaty] == [("2027-12", Decimal("6000"), date(2028, 5, 2))]
+
+
+def test_wyliczenie_bez_pliku_zeznania_mowi_ze_liczy_sie_bez_ulg_i_malzonka(tmp_path, conn):
+    # Uwaga 2. Liniowy, dochód 100 000 zł, zeznanie złożone bez pliku w rejestrze. Wyliczenie programu: 100 000 × 19 % =
+    # 19 000 zł. Zaliczka 19 000 zł niezapłacona, więc dopłata z wyliczenia to 19 000 zł. Zdanie mówi, że to wyliczenie
+    # bez ulg i małżonka, a nie kwota z zeznania. Bez ulg i małżonka w programie wyliczenie nie odmawia.
+    _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="100000")
+    _zeznanie_bez_pliku(conn)
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
+
+    doplaty = [p for p in wynik.pozycje if p.obowiazek == "Dopłata z zeznania"]
+    assert [(p.okres, p.brakuje) for p in doplaty] == [("2027-12", Decimal("19000"))]
+    assert "wyliczenie programu bez ulg i małżonka" in doplaty[0].zdanie
+    assert [n for n in wynik.nie_sprawdzono if n.obowiazek == "Dopłata z zeznania"] == []
+
+
+def test_odmowa_wyliczenia_zostawia_zaliczki_na_liscie_z_zastrzezeniem(tmp_path, conn):
+    # Uwaga 3 i 2. Liniowy, dochód 100 000 zł, zaliczka 19 000 zł niezapłacona, termin 22.02.2027. W programie jest PIT-11
+    # z dochodem 50 000 zł: liniowe wyliczenie go nie obejmuje, więc odmawia. Zaliczki nie znikają z listy: zostają jako
+    # dopłata z zastrzeżeniem (podatku z zeznania program nie zna), a odmowa idzie do nie_sprawdzono z powodem.
+    _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="100000")
+    pit37.zapisz(
+        conn,
+        rok=2027,
+        rodzaj_informacji="PIT-11",
+        platnik_nazwa="Pracodawca testowy",
+        platnik_nip="5252248481",
+        zrodlo=pit37.ZRODLO_STOSUNEK_PRACY,
+        przychod=Decimal("50000"),
+        koszty_uzyskania=Decimal("0"),
+        dochod=Decimal("50000"),
+        zaliczka=Decimal("9500"),
+        skladki_spoleczne=Decimal("0"),
+        dzisiaj=date(2028, 1, 31),
+    )
+    _zeznanie_bez_pliku(conn)
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
+
+    doplaty = [p for p in wynik.pozycje if p.obowiazek == "Dopłata z zeznania"]
+    assert [(p.okres, p.brakuje) for p in doplaty] == [("2027-12", Decimal("19000"))]
+    assert "nieznany, więc program nie zna należności z zeznania" in doplaty[0].zdanie
+    assert any(n.obowiazek == "Dopłata z zeznania" and "PIT-11" in n.powod for n in wynik.nie_sprawdzono)
+
+
+def test_wplata_odsetek_po_zeznaniu_zdejmuje_odsetki_a_nie_naleznosc(tmp_path, conn):
+    # Uwaga 4. Zaliczka 19 000 zł (dochód 100 000 zł × 19 %), termin 22.02.2027, bez wpłat. Zeznanie 10.04.2028 z podatkiem
+    # 19 000 zł z pliku, bez zaliczek płatników, więc dopłata 19 000 zł. Odsetki od zaliczki do 10.04.2028: 413 dni,
+    # 19 000 × 10,50 % × 413 / 365 = 2 257,36 zł, czyli 2 257 zł. Wpłata 100 zł na odsetki (20.04.2028, rodzaj
+    # odsetki_zaliczek_pit) zdejmuje je: 2 257 − 100 = 2 157 zł. Dopłata 19 000 zł zostaje: wpłata na odsetki nie wchodzi
+    # do zeznania ani do zaliczek.
+    _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="100000")
+    _zeznanie_zlozone(conn, "19000", "2028-04-10")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ODSETKI_ZALICZEK_PIT,
+        data_wplaty=date(2028, 4, 20),
+        okres="2027-12",
+        kwota=Decimal("100"),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
+
+    odsetki = [p for p in _zaliczki(wynik) if p.czego_brak == "odsetki"]
+    assert [(p.okres, p.odsetki) for p in odsetki] == [("2027-01", Decimal("2157"))]
+    assert "odsetki_zaliczek_pit" in odsetki[0].naprawa and "2027-12" in odsetki[0].naprawa
+    doplaty = [p for p in wynik.pozycje if p.obowiazek == "Dopłata z zeznania"]
+    assert [p.brakuje for p in doplaty] == [Decimal("19000")]
+
+
+def test_podzial_wplaty_po_zeznaniu_proporcjonalnie_na_zaleglosc_i_odsetki(conn):
+    # Uwaga 5, art. 55 § 2 OP. Zaległość 10 000 zł, odsetki 1 000 zł, wpłata 5 000 zł: na odsetki 5 000 × 1 000 / 11 000 =
+    # 454,55 zł, na zaległość 4 545,45 zł. Zostaje zaległość 5 454,55 zł i odsetki 545,45 zł.
+    pokryte, zostalo = uslugi_zaleglosci._podzial_wplat_po_zeznaniu(
+        [(date(2028, 5, 3), Decimal("5000"))], Decimal("10000"), Decimal("1000")
+    )
+    assert (pokryte, zostalo) == (Decimal("454.55"), Decimal("5454.55"))
+
+    # Wpłata 15 000 zł zamyka i zaległość, i odsetki; nadwyżka (4 000 zł) nie wchodzi do podziału, tylko do należności.
+    pokryte, zostalo = uslugi_zaleglosci._podzial_wplat_po_zeznaniu(
+        [(date(2028, 5, 3), Decimal("15000"))], Decimal("10000"), Decimal("1000")
+    )
+    assert (pokryte, zostalo) == (Decimal("1000"), Decimal("0"))
+
+    pokryte, zostalo = uslugi_zaleglosci._podzial_wplat_po_zeznaniu([], Decimal("10000"), Decimal("1000"))
+    assert (pokryte, zostalo) == (Decimal("0"), Decimal("10000"))
+
+
+def test_plik_zeznania_sprzed_migracji_0483_bez_sumy_zaliczek_idzie_do_nie_sprawdzono(tmp_path, conn):
+    # Uwaga 1. Plik zapisany przed migracją 0483 nie ma sumy zaliczek płatników i małżonka (NULL). Zaliczka 19 000 zł
+    # niezapłacona, plik z podatkiem 19 000 zł. Bez sumy program nie podaje należności: zero by ją zaniżyło. Odmowa idzie do
+    # nie_sprawdzono z powodem, a zaliczka zostaje na liście jako dopłata z zastrzeżeniem (uwaga 3), bez kwoty z zeznania.
+    _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="100000")
+    _zeznanie_zlozone(conn, "19000", "2028-04-10")
+    conn.execute("UPDATE zeznanie_pit_plik SET zaliczki_nie_przez_podatnika = NULL")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
+
+    doplaty = [p for p in wynik.pozycje if p.obowiazek == "Dopłata z zeznania"]
+    assert [(p.okres, p.brakuje) for p in doplaty] == [("2027-12", Decimal("19000"))]
+    assert "nieznany, więc program nie zna należności z zeznania" in doplaty[0].zdanie
+    assert any("przed sumą zaliczek" in n.powod for n in wynik.nie_sprawdzono)
+
+    # Ponowne wygenerowanie tego samego pliku dopisuje brakującą sumę do tego samego wiersza: należność jest już znana.
+    zeznanie_plik.zapisz(
+        conn, rodzaj="PIT-36L", rok=2027, cel_zlozenia=1, sha256="b" * 64, zobowiazanie=Decimal("19000"),
+        zaliczki_nie_przez_podatnika=Decimal("0"),
+    )
+    wiersz = conn.execute("SELECT COUNT(*), MAX(zaliczki_nie_przez_podatnika) FROM zeznanie_pit_plik").fetchone()
+    assert tuple(wiersz) == (1, "0")
+    po = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
+    assert not any("przed sumą zaliczek" in n.powod for n in po.nie_sprawdzono)
