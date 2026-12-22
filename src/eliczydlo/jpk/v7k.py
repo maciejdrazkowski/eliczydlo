@@ -49,7 +49,7 @@ from eliczydlo.jpk.dane import DaneKwartaluV7K
 from eliczydlo.podatki import korekta as podatki_korekta
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import postepowania as podatki_postepowania
-from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.zlozenia.model import WARUNEK_JPK_V7K
 
 #: Przestrzeń nazw wzoru JPK_V7K(3) — różni się od V7M ostatnim składnikiem
@@ -149,22 +149,19 @@ def ostrzezenie_kwartalne(
     pierwszy_miesiac_kwartalu = ((miesiac - 1) // 3) * 3 + 1
     pierwszy = date(rok, pierwszy_miesiac_kwartalu, 1)
     dzien = max(pierwszy, od_dzialalnosci)
-    try:
-        profil = podatki_profil.obowiazujacy(conn, dzien)
-    except PodatkiError as blad:
-        if blad.kod != "podatki.brak_profilu":
-            raise
+    kartoteka = kartoteka_vat.na_dzien(conn, dzien)
+    if kartoteka is None:
         return (
-            f"UWAGA: żaden profil podatkowy nie obejmuje dnia {dzien.isoformat()}, "
+            f"UWAGA: żadna kartoteka VAT nie obejmuje dnia {dzien.isoformat()}, "
             "więc program nie może sprawdzić, czy 12 miesięcy od rejestracji jako "
             "czynny podatnik VAT minęło (art. 99 ust. 3a pkt 1 ustawy o VAT, t.j. "
             "Dz.U. 2026 poz. 1263). Uzupełnij profil albo sprawdź datę rejestracji "
             "w CEIDG lub w urzędzie skarbowym."
         )
-    if profil.status_vat != "czynny":
+    if kartoteka.status_vat != "czynny":
         return (
-            f"UWAGA: profil obejmujący dzień {dzien.isoformat()} nie ma statusu "
-            f"czynnego podatnika VAT (status: {profil.status_vat}). Program nie wie, od "
+            f"UWAGA: kartoteka VAT obejmująca dzień {dzien.isoformat()} nie ma statusu "
+            f"czynnego podatnika VAT (status: {kartoteka.status_vat}). Program nie wie, od "
             "kiedy podatnik jest czynny, więc nie może sprawdzić, czy 12 miesięcy od "
             "rejestracji (art. 99 ust. 3a pkt 1 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263) "
             "minęło. Sprawdź datę rejestracji w CEIDG albo w urzędzie skarbowym."
@@ -174,11 +171,11 @@ def ostrzezenie_kwartalne(
     # 12 miesięcy po miesiącu początku wiersza profilu. Porównanie dzienne byłoby
     # błędne: rejestracja 15.10.2025 nie jest "przed" 1.10.2025 z punktu widzenia miesiąca.
     przed_12 = date(rok - 1, pierwszy_miesiac_kwartalu, 1)
-    if profil.obowiazuje_od.replace(day=1) <= przed_12:
+    if kartoteka.obowiazuje_od.replace(day=1) <= przed_12:
         return ""
     return (
-        f"UWAGA: wiersz profilu czynnego obejmujący dzień {dzien.isoformat()} zaczyna się "
-        f"{profil.obowiazuje_od.isoformat()}, czyli mniej niż 12 miesięcy przed pierwszym "
+        f"UWAGA: wiersz kartoteki czynnego podatnika obejmujący dzień {dzien.isoformat()} zaczyna się "
+        f"{kartoteka.obowiazuje_od.isoformat()}, czyli mniej niż 12 miesięcy przed pierwszym "
         f"dniem kwartału ({pierwszy.isoformat()}). Profil to deklaracja podatnika, a nowy "
         "wiersz profilu powstaje też przy zmianie profilu (np. urzędu), więc to może "
         "nie być rejestracja VAT. Wyłączenie z art. 99 ust. 3a pkt 1 ustawy o VAT (t.j. "

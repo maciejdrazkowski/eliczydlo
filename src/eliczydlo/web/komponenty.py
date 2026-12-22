@@ -64,8 +64,10 @@ def plakietka_statusu_sprzedazy(status: str, opis: str) -> Markup:
 
 def plakietka_statusu_zakupu(w: Any) -> Markup:
     """Status faktury zakupu z wiersza adaptera; kolejność jak w
-    `ksef.widok._opis_statusu` (kwarantanna XSD wygrywa z pominięciem)."""
-    if w.status_walidacji_xsd == "blad":
+    `ksef.widok._opis_statusu` (wycofana wygrywa, potem kwarantanna XSD, a pominięcie dopiero potem)."""
+    if w.wycofana:
+        rodzaj = "neutralny"
+    elif w.status_walidacji_xsd == "blad":
         rodzaj = "blad"
     elif w.status_walidacji_xsd == "nieznany":
         rodzaj = "uwaga"

@@ -30,15 +30,15 @@ def data_operacji_zakupu(data_wystawienia: date, data_wykonania: date | None) ->
     return min(data_wystawienia, data_wykonania)
 
 
-def przesuwa_na_wystawienie(
-    conn: sqlite3.Connection, *, data_wystawienia: date, data_operacji: date, waluta: str
-) -> bool:
-    """Czy zakup w złotych, którego dzień operacji leży w okresie obrotowym już zamkniętym, wchodzi dniem wystawienia.
+def przesuwa_na_wystawienie(conn: sqlite3.Connection, *, data_wystawienia: date, data_operacji: date) -> bool:
+    """Czy zakup, którego dzień operacji leży w okresie obrotowym już zamkniętym, wchodzi dniem wystawienia.
 
+    Dotyczy złotych i walut tak samo: przesunięcie zmienia tylko dzień zapisu w księgach. Kurs waluty zostaje
+    z dnia operacji (`ksiegi_dokumenty._kurs_zakupu_w_walucie`), więc przy walucie program nie zgaduje kursu.
     Dekret odmawia takiej faktury bez `--w-biezacym-okresie`, a z tą decyzją datuje ją wystawieniem. Kontrole
     zamknięcia (okresu i miesiąca) liczą ją w tym samym okresie, w którym dekret ją postawi. Dzień spoza
     żadnego okresu nie jest zamknięty."""
-    if waluta != "PLN" or data_operacji == data_wystawienia:
+    if data_operacji == data_wystawienia:
         return False
     okres = ksiegi_model.okres_dla_daty(conn, data_operacji)
     return okres is not None and okres.status == "zamkniety"
@@ -64,6 +64,7 @@ def _opis_statusu(
     status_ksiegowania: str,
     powod_pominiecia: str = "",
     zrodlo: str = "ksef",
+    wycofana: bool = False,
 ) -> str:
     """Kolejność gałęzi jest regułą, nie przypadkiem: kwarantanna XSD
     WYGRYWA z pominięciem. Faktura, której XML nie przeszedł walidacji,
@@ -72,6 +73,9 @@ def _opis_statusu(
     wadę dowodu za decyzją o dowodzie. Pominięcie wygrywa dopiero
     z „niezaksięgowana", bo tam zastępuje stan, który przestał być
     prawdą o oczekiwaniu."""
+    if wycofana:
+        # Dostawa wycofana po zapisie (art. 17) nie wchodzi już do ewidencji, więc ten stan wygrywa z pozostałymi.
+        return "wycofana"
     if zrodlo == "poza_ksef":
         # Faktura spoza KSeF nie ma XML, więc nie ma czego walidować; jest
         # księgowana razem z dodaniem (`uslugi.zakupy_zagraniczne`).
@@ -117,6 +121,8 @@ class WierszFakturyZakupu:
     #: `status_opis` i do eksportu `dane/eksport/faktury-zakup.csv` —
     #: odpowiedź dla urzędu ma istnieć poza plikiem `.db`.
     powod_pominiecia: str = ""
+    #: Faktura wycofana po zapisie (art. 17): `status_opis` to „wycofana”, a znacznik idzie też do eksportu CSV.
+    wycofana: bool = False
     #: 'ksef' albo 'poza_ksef' (import usług, migracja 0050): druga nie ma
     #: pliku XML, więc ekran nie pokazuje „Pobierz XML".
     zrodlo: str = "ksef"
@@ -162,7 +168,7 @@ def data_ksiegowa_zakupu(conn: sqlite3.Connection, faktura: WierszFakturyZakupu)
     zamknięcia (okresu i miesiąca) biorą datę stąd, żeby żadna nie liczyła zakupu według innej daty niż dekret."""
     wystawienie = date.fromisoformat(faktura.data_wystawienia[:10])
     if faktura.rodzaj_faktury == "ZAL" or przesuwa_na_wystawienie(
-        conn, data_wystawienia=wystawienie, data_operacji=faktura.data_operacji, waluta=faktura.waluta
+        conn, data_wystawienia=wystawienie, data_operacji=faktura.data_operacji
     ):
         return wystawienie
     return faktura.data_operacji
@@ -231,7 +237,8 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
                f.netto, f.vat, f.brutto, f.status_walidacji_xsd,
                f.status_ksiegowania, f.sciezka_xml,
                f.zrodlo, f.waluta, f.kurs_nbp, f.kurs_vat, f.data_wykonania, f.data_zaplaty,
-               f.data_obowiazku, f.sprzedawca_adres, f.rodzaj_faktury, p.powod AS powod_pominiecia,
+               f.data_obowiazku, f.sprzedawca_adres, f.anulowany_powod, f.rodzaj_faktury,
+               p.powod AS powod_pominiecia,
                EXISTS (
                    SELECT 1
                      FROM dokument AS dok
@@ -269,8 +276,10 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
                 _status_ksiegowania(w),
                 w["powod_pominiecia"] or "",
                 w["zrodlo"],
+                wycofana=w["anulowany_powod"] is not None,
             ),
             sciezka_xml=w["sciezka_xml"],
+            wycofana=w["anulowany_powod"] is not None,
             mozna_zaksiegowac=(
                 w["status_walidacji_xsd"] == "ok"
                 and _status_ksiegowania(w) == "niezaksiegowana"

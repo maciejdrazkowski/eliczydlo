@@ -267,9 +267,10 @@ def test_status_roku_poprzedniego_podany_liczy_kategorie_i_zostawia_slad(spolka,
     )
     ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
     assert ocena.kategoria == "mikro"
-    assert conn.execute(
+    # `Row` z połączenia nie równa się krotce: porównujemy wartości wiersza, nie jego typ.
+    assert tuple(conn.execute(
         "SELECT kategoria, osoba, dzien FROM status_poprzedniego_roku WHERE okres_id = ?", (okres_2027,)
-    ).fetchone() == ("mikro", "Anna Testowa", "2027-12-31")
+    ).fetchone()) == ("mikro", "Anna Testowa", "2027-12-31")
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'status_roku_poprzedniego'"
     ).fetchone()[0] == 1

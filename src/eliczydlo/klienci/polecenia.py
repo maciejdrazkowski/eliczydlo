@@ -3692,7 +3692,8 @@ def ustal_okres_wplaty_cit(
 
 def usun_wplate(
     cfg: Konfiguracja, conn: sqlite3.Connection, id_wplaty: int, *, kontekst: Kontekst
-) -> None:
+) -> str | None:
+    """Usunięcie wpłaty: CLI, okno i strona wołają tę samą funkcję. Zwraca zdanie o nkup, jeśli usunięcie je ma."""
     return uslugi_podatki.usun_wplate(cfg, conn, id_wplaty, kontekst=kontekst)
 
 
@@ -3766,9 +3767,12 @@ def ustal_kartoteke_vat_spolki(
     obowiazuje_od_tekst: str,
     status_vat: str,
     podstawa: str,
+    czestotliwosc_jpk: str | None,
+    metoda_kasowa: bool | None,
 ) -> int:
     """„Zapisz status VAT spółki” z okna i strony: ta sama usługa co CLI
-    `vat-spolki ustal`. Data przychodzi jako napis RRRR-MM-DD z formularza."""
+    `vat-spolki ustal`. Data przychodzi jako napis RRRR-MM-DD z formularza, a odpowiedzi
+    o częstotliwość i metodę kasową jako wartości (`None` to brak odpowiedzi)."""
     try:
         obowiazuje_od = date.fromisoformat(obowiazuje_od_tekst.strip())
     except ValueError:
@@ -3783,6 +3787,8 @@ def ustal_kartoteke_vat_spolki(
         obowiazuje_od=obowiazuje_od,
         status_vat=status_vat,
         podstawa=podstawa,
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        metoda_kasowa=metoda_kasowa,
     )
 
 
@@ -3794,6 +3800,8 @@ def popraw_kartoteke_vat_spolki(
     obowiazuje_od_tekst: str,
     status_vat: str,
     podstawa: str,
+    czestotliwosc_jpk: str | None,
+    metoda_kasowa: bool | None,
     powod: str,
     nowy_od_tekst: str = "",
 ) -> int:
@@ -3822,6 +3830,8 @@ def popraw_kartoteke_vat_spolki(
         obowiazuje_od=obowiazuje_od,
         status_vat=status_vat,
         podstawa=podstawa,
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        metoda_kasowa=metoda_kasowa,
         powod=powod,
         nowy_od=nowy_od,
     )
@@ -8605,11 +8615,11 @@ def odrzuc_propozycje_bankowa(
 
 def cofnij_decyzje_propozycji_bankowa(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
-) -> None:
+) -> str | None:
     """Mutacja — `uslugi.bank.cofnij_decyzje_propozycji`: cofa zatwierdzenie
     albo odrzucenie. Wpłatę utworzoną przez zatwierdzenie usuwa, wpłatę tylko
-    dowiązaną odpina; pozycja wraca do nierozliczonych."""
-    uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=kontekst)
+    dowiązaną odpina; pozycja wraca do nierozliczonych. Zwraca zdanie o nkup, jeśli usunięcie wpłat je ma."""
+    return uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=kontekst)
 
 
 def rozstrzygnij_rozjazd_salda_bankowy(
@@ -13056,6 +13066,27 @@ def zapisz_stawke_przemieszczenia(
     )
 
 
+def wycofaj_dostawe_art17(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    data_storna: str,
+    powod: str,
+) -> str:
+    """Wycofanie dostawy z art. 17 po id faktury zakupu: ta sama funkcja co `rejestr-vat dostawa-art17-anuluj`,
+    okno i strona."""
+    return uslugi_rejestr_vat.wycofaj_dostawe_art17(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_zakupu_id=faktura_zakupu_id,
+        data_storna=data_storna,
+        powod=powod,
+    )
+
+
 def anuluj_call_off(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, powod: str
 ) -> str:
@@ -13195,8 +13226,8 @@ def korekta_rejestracji_oss(
     wynik = uslugi_oss.korekta_rejestracji(
         conn,
         kontekst=kontekst,
-        data_rejestracji=_data_oss(data_rejestracji, "data_rejestracji") if (data_rejestracji or "").strip() else None,
-        data_zakonczenia=_data_oss(data_zakonczenia, "data_zakonczenia") if (data_zakonczenia or "").strip() else None,
+        data_rejestracji=_data_oss(data_rejestracji, "data_rejestracji") if data_rejestracji and data_rejestracji.strip() else None,
+        data_zakonczenia=_data_oss(data_zakonczenia, "data_zakonczenia") if data_zakonczenia and data_zakonczenia.strip() else None,
         usun_zakonczenie=usun_zakonczenie,
         potwierdz_zamkniete=potwierdz_zamkniete,
     )

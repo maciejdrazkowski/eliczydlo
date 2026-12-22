@@ -254,7 +254,7 @@ def rejestr_2027(monkeypatch):
 
 
 def _umowa(cfg, conn, *, pesel: str, rodzaj: str, kod_tytulu: str, kup: str, wymiar_etatu, pit2: bool,
-           zarzad_inny_platnik=None) -> int:
+           zarzad_inny_platnik=None, naleznosc_nieokreslona: bool = False) -> int:
     return uslugi_place.zapisz_umowe_placowa(
         cfg,
         conn,
@@ -273,6 +273,7 @@ def _umowa(cfg, conn, *, pesel: str, rodzaj: str, kod_tytulu: str, kup: str, wym
         dobrowolne_chorobowe=False,
         wymiar_etatu=wymiar_etatu,
         zarzad_inny_platnik=zarzad_inny_platnik,
+        naleznosc_nieokreslona=naleznosc_nieokreslona,
     )
 
 
@@ -337,7 +338,7 @@ def test_usluga_powolanie_bez_umowy_o_prace_zostaje_przy_9_procent(spolka, rejes
     _stopa(cfg, conn)
     umowa_id = _umowa(
         cfg, conn, pesel=PESEL_ZARZAD, rodzaj="powolanie", kod_tytulu="225000", kup="podstawowe",
-        wymiar_etatu=None, pit2=True, zarzad_inny_platnik=False,
+        wymiar_etatu=None, pit2=True, zarzad_inny_platnik=False, naleznosc_nieokreslona=True,
     )
     assert _zdrowotna_pozycji(cfg, conn, umowa_id=umowa_id, brutto="500") == Decimal("45.00")
 

@@ -1733,8 +1733,8 @@ class KreatorFakturyDialog(QDialog):
 
         if isinstance(wyjatek, OssError) and wyjatek.kod == "oss.prog_przesuniety":
             # Odmowa przed numerem: zlecenie wraca do formularza, a potwierdzenie idzie tymi samymi danymi.
-            modal = ModalProguOssDialog(str(wyjatek), parent=self)
-            if modal.exec() == QDialog.DialogCode.Accepted:
+            modal_progu = ModalProguOssDialog(str(wyjatek), parent=self)
+            if modal_progu.exec() == QDialog.DialogCode.Accepted:
                 self._wyslij_ostatnia(potwierdzono_9a=False, potwierdzono_przesuniecie_progu_oss=True)
             return
 

@@ -249,7 +249,7 @@ def zbuduj_raport(
             continue
         # Zapłata o nieznanym pokryciu: faktura stoi w swojej kwocie, a jej korekty są osobnymi pozycjami.
         if uwaga is not None:
-            kwota_pozycji = _dec(f["brutto"])
+            kwota_pozycji: Decimal | None = _dec(f["brutto"])
         else:
             kwota_pozycji = reszta if nadplata is None else -nadplata
         if kwota_pozycji is None:
