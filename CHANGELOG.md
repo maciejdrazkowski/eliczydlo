@@ -38,6 +38,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Okno Faktur zakupu: ustanie wyłączenia (WDT do JPK_V7M i VAT-UE) pyta o potwierdzenie przed zapisem, tak jak w trybie zdalnym; wcześniej zapis szedł bez pytania, a zdalny odmawiał bez potwierdzenia.
 - Wysyłka JPK w oknie: gdy nadwyżka z poprzedniej deklaracji (P_39) nie jest znana, wysyłka odmawia z powodem w oknie, zamiast błędu programu przy otwieraniu potwierdzenia.
 - Płace: uzupełnienie wymiaru 1/1 w umowie sprzed migracji 0104 sprawdza tylko DRA, w których ta umowa ma pozycję na liście. Wcześniej odmawiało z powodu DRA, w której figurowała inna osoba.
+- Okno JPK: „Zapisz nadwyżkę” zapisuje P_39 za okres z pola okresu, a nie za okres nierozstrzygniętej próby wysyłki, która została zamknięta. Wcześniej kwota mogła pójść za inny miesiąc.
 - Płatności kwartalnika: drugi i trzeci miesiąc kwartału nie wymagają nadwyżki z poprzedniej deklaracji, więc status i zakładka Płatności nie kończą się wyjątkiem.
 - Zaległości: odmowa obniżenia w kwartale zostaje w pozycji „nie sprawdzono” dla tego okresu, zamiast przerywać całą listę.
 - JPK_KR_PD: dekret bez dokumentu z numerem dowodu wpisanym przy księgowaniu niesie ten numer, rodzaj z typu dowodu i datę dowodu, a nie „DW-<numer>”. Wcześniej taki dekret odmawiał całego pliku za rok.
