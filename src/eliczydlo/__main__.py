@@ -12515,10 +12515,10 @@ def _polecenie_rr_rolnik(args: argparse.Namespace) -> int:
     except ValueError:
         print(f"BŁĄD: --data-oswiadczenia {args.data_oswiadczenia!r} nie jest datą w zapisie RRRR-MM-DD.")
         return 1
-    cfg, conn = _otworz_baze(args)
-    try:
     # PESEL nie idzie argumentem: zostaje w historii powłoki i w dzienniku systemd-run (jak w `place`).
     pesel = None if args.nip else _pesel_z_wejscia(None)
+    cfg, conn = _otworz_baze(args)
+    try:
         rolnik_id = uslugi_vat_rr.dodaj_rolnika(
             conn,
             nazwa=args.nazwa,
