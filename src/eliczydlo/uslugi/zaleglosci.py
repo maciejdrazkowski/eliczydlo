@@ -86,8 +86,10 @@ P_51 deklaracji kwartalnej (`jpk.dane.zbierz_kwartal`) sprawdzana jest
 za ostatni miesiąc kwartału; miesiące 1 i 2 wpłaty nie mają.
 
 Spółka: JPK_V7M i VAT, złożenie DRA i RCA za miesiące z osobami zgłoszonymi
-(wyżej). Zaliczki CIT ten moduł jeszcze nie sprawdza (miesiące zaliczek
-zależy od kartoteki podatkowej).
+(wyżej). Zaliczka CIT liczy się narastająco od początku roku podatkowego, tak jak
+zaliczka PIT: na rok przypada jedna pozycja z kwotą z ostatniego miesiąca, którego
+termin minął, a miesiące i próg bierze się z kartoteki podatkowej i z rejestru reguł.
+Po odnotowanym złożeniu CIT-8 zaliczek roku już się nie sprawdza.
 
 Odsetki za zwłokę (`Zaleglosc.odsetki`) liczy ten sam moduł od każdej pozycji z
 kwotą: od dnia po terminie do dziś, według stawki z dnia. Składki mają próg z 1%
@@ -100,22 +102,26 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError, nazwa_bledu
+from eliczydlo.bledy import KonfiguracjaError, KsiegiError, NieprawidloweDaneError, PodatkiError, nazwa_bledu
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.zlozenia.model import (
+    WARUNEK_CIT8,
     WARUNEK_DRA,
     WARUNEK_JPK,
     WARUNEK_JPK_V7K,
@@ -519,6 +525,66 @@ def _z_przedawnieniem(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
     )
 
 
+def _zalegle_zaliczki_cit(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[list[Zaleglosc], list[Nieustalone]]:
+    """Zaliczki CIT po terminie: jedna pozycja na rok podatkowy (opis w docstringu modułu).
+
+    Okres i termin pozycji to pierwszy miesiąc, za który na dzień terminu brakowało więcej niż próg i za który
+    do dziś brakuje. Od tego terminu liczą się odsetki."""
+    pozycje: list[Zaleglosc] = []
+    nie_sprawdzono: list[Nieustalone] = []
+    wczoraj = dzisiaj - timedelta(days=1)
+    for okres in ksiegi_model.okresy(conn):
+        terminy = dict(terminarz_model.wystapienia(okres.data_od, wczoraj, terminarz_model.REGULA_ZALICZKA_CIT))
+        if not terminy or zlozono_warunkiem(conn, WARUNEK_CIT8, str(okres.data_od.year)):
+            continue
+        pierwszy = f"{okres.data_od:%Y-%m}"
+        zalegly: tuple[str, terminarz_model.Termin] | None = None
+        niewplacone = Decimal("0")
+        try:
+            for miesiac in uslugi_cit.miesiace_zaliczek(conn, okres_id=okres.id):
+                if miesiac not in terminy:
+                    break
+                zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres.id, miesiac=miesiac)
+                if zaliczka.zwolniona_z_zaliczek:
+                    break
+                w_terminie = wplaty.suma_zaplacona_za_okresy_do(
+                    conn,
+                    rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+                    rok=okres.data_od.year,
+                    od_miesiaca=pierwszy,
+                    do_miesiaca=miesiac,
+                    do_dnia=terminy[miesiac].data,
+                    okres_obrotowy_id=okres.id,
+                )
+                prog = zaliczka.prog_nie_wplacania or Decimal("0")
+                brakowalo = zaliczka.podatek_narastajaco - w_terminie > prog
+                # Podatek narastająco zawiera wcześniejsze miesiące, więc kwota ostatniego zastępuje poprzednie.
+                niewplacone = zaliczka.podatek_narastajaco - zaliczka.zaplacono if brakowalo else Decimal("0")
+                if niewplacone <= 0:
+                    zalegly = None
+                elif zalegly is None:
+                    zalegly = (miesiac, terminy[miesiac])
+        except (PodatkiError, NieprawidloweDaneError, KsiegiError) as blad:
+            nie_sprawdzono.append(Nieustalone(pierwszy, "zaliczka CIT", f"zaliczka CIT: {blad}"))
+            continue
+        if zalegly is not None:
+            miesiac, termin = zalegly
+            pozycje.append(
+                _pozycja(
+                    "Zaliczka CIT",
+                    "wpłata",
+                    miesiac,
+                    termin,
+                    dzisiaj,
+                    _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_CIT, miesiac),
+                    brakuje=niewplacone,
+                )
+            )
+    return pozycje, nie_sprawdzono
+
+
 def zaleglosci(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date | None = None
 ) -> Zaleglosci:
@@ -740,35 +806,40 @@ def zaleglosci(
                 )
             )
 
-        for okres, termin in terminarz_model.wystapienia(
-            start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)
-        ):
-            # Bez zatwierdzonej listy z wypłatą w tym miesiącu DRA nie ma składek do
-            # zapłaty (`uslugi.zus.dra_za_okres`): zero, nie „nie sprawdzono”.
-            if not uslugi_zus.dra_za_okres(conn, okres):
-                continue
-            try:
+        zalegle_cit, nieustalone_cit = _zalegle_zaliczki_cit(cfg, conn, dzisiaj)
+        pozycje.extend(zalegle_cit)
+        nie_sprawdzono.extend(nieustalone_cit)
+
+    # Wpłata DRA jest w obu torach: składki z zatwierdzonych list płac, a bez nich składki właściciela JDG
+    # za miesiąc, w którym jest też wspólnikiem jednoosobowej spółki. Kwoty jak w płatnościach miesiąca.
+    for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
+        try:
+            if uslugi_zus.dra_za_okres(conn, okres):
                 nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzisiaj)
-            except (NieprawidloweDaneError, KonfiguracjaError) as blad:
-                nie_sprawdzono.append(
-                    Nieustalone(okres, "ZUS DRA wpłata", f"ZUS DRA wpłata: {blad}")
-                )
+            elif not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(
+                cfg
+            ) and uslugi_rozliczenie.okres_wspolnika_w_miesiacu(conn, okres):
+                nalezne = uslugi_zus.skladki_zus_wlasciciela_do_zaplaty(cfg, conn, okres, dzisiaj)
+            else:
+                # Bez listy z wypłatą w tym miesiącu DRA nie ma składek do zapłaty: zero, nie „nie sprawdzono”.
                 continue
-            brakuje = nalezne - _wplacono(conn, wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, okres)
-            if brakuje <= 0:
-                continue
-            pozycje.append(
-                _pozycja(
-                    "ZUS DRA",
-                    "wpłata",
-                    okres,
-                    termin,
-                    dzisiaj,
-                    "python -m eliczydlo place wplata --okres "
-                    f"{okres} --data <data wpłaty> --kwota <kwota z przelewu>",
-                    brakuje=brakuje,
-                )
+        except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+            nie_sprawdzono.append(Nieustalone(okres, "ZUS DRA wpłata", f"ZUS DRA wpłata: {blad}"))
+            continue
+        brakuje = nalezne - _wplacono(conn, wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, okres)
+        if brakuje <= 0:
+            continue
+        pozycje.append(
+            _pozycja(
+                "ZUS DRA",
+                "wpłata",
+                okres,
+                termin,
+                dzisiaj,
+                f"python -m eliczydlo place wplata --okres {okres} --data <data wpłaty> --kwota <kwota z przelewu>",
+                brakuje=brakuje,
             )
+        )
 
     # Zaliczki PIT płatnika (PIT-4) są w obu torach: wypłata z zatwierdzonej listy
     # to zaliczka pobrana przez płatnika, niezależnie od rodzaju księgi (art. 42 ust. 1).

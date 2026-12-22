@@ -59,6 +59,8 @@ class WynikOtwarcia:
     okres_likwidacji_nazwa: str
     #: Ostatni dzień pierwszego okresu likwidacji.
     koniec_okresu_likwidacji: date
+    #: Dekrety z datą od dnia otwarcia, przypisane do okresu likwidacji z zachowaniem numerów.
+    przeniesione_dekrety: int
 
 
 @dataclass(frozen=True)
@@ -122,22 +124,37 @@ def _parsuj_date(tekst: str, czego: str = "otwarcia likwidacji") -> date:
         ) from blad
 
 
-def _wymagaj_brak_zapisow_po(conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy, dzien: date) -> None:
-    """Skrócenie okresu nie może zostawić zapisów poza nim. Program ich nie przenosi:
-    to decyzja człowieka, bo każdy zapis ma datę operacji i numer dowodu."""
+def _wymagaj_zapisow_do_konca(
+    conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy, koniec: date
+) -> None:
+    """Zapisy od dnia otwarcia przechodzą do okresu likwidacji, więc muszą się w nim zmieścić. Dłuższy rok
+    obrotowy może mieć zapisy po końcu pierwszego okresu likwidacji, a na nie okresu jeszcze nie ma."""
     wiersz = conn.execute(
         "SELECT numer, data_operacji FROM dekret WHERE okres_id = ? AND data_operacji > ? "
         "ORDER BY data_operacji, numer LIMIT 1",
-        (okres.id, dzien.isoformat()),
+        (okres.id, koniec.isoformat()),
     ).fetchone()
     if wiersz is not None:
         raise NieprawidloweDaneError(
-            f"W okresie „{okres.nazwa}” jest zapis po dniu {dzien.isoformat()} "
-            f"(dekret nr {wiersz[0]} z {wiersz[1]}). Okres likwidacji nie może zostawić zapisów "
-            "poza zamkniętym rokiem. Popraw datę tego zapisu albo przenieś go na właściwy okres, "
-            "a potem wpisz otwarcie likwidacji.",
+            f"Dekret nr {wiersz[0]} z {wiersz[1]} w okresie „{okres.nazwa}” leży po {koniec.isoformat()}, "
+            "ostatnim dniu pierwszego okresu likwidacji. Program nie rozdziela zapisów roku na więcej niż dwa "
+            "okresy, więc takiej likwidacji nie otworzy.",
             kod="likwidacja.zapisy_po_dniu",
         )
+
+
+def _przenies_zapisy(conn: sqlite3.Connection, *, z_okresu: int, do_okresu: int, od: date) -> int:
+    """Przypisuje do okresu likwidacji dekrety i różnice podatkowe z datą od dnia otwarcia. Numery dekretów,
+    daty i kwoty zostają (wyzwalacz z migracji 0293 nie dopuszcza innej zmiany). Zwraca liczbę dekretów."""
+    ile = conn.execute(
+        "UPDATE dekret SET okres_id = ? WHERE okres_id = ? AND data_operacji >= ?",
+        (do_okresu, z_okresu, od.isoformat()),
+    ).rowcount
+    conn.execute(
+        "UPDATE roznica_podatkowa SET okres_id = ? WHERE okres_id = ? AND data_ujecia >= ?",
+        (do_okresu, z_okresu, od.isoformat()),
+    )
+    return ile
 
 
 def _wymagaj_nie_z_przyszlosci(data: date, dzis: date) -> None:
@@ -161,7 +178,8 @@ def otworz(
     dzis: date | None = None,
 ) -> WynikOtwarcia:
     """Wpisuje otwarcie likwidacji: skraca okres kończący się dniem przed `data_tekst` do tego
-    dnia i zakłada okres likwidacji od tej daty. Zapisuje też podstawę. Okresu przed otwarciem
+    dnia i zakłada okres likwidacji od tej daty. Zapisy z datą od dnia otwarcia przechodzą do okresu
+    likwidacji. Zapisuje też podstawę. Okresu przed otwarciem
     nie zamyka: przeksięgowanie wyniku i pieczęć to osobne polecenie `ksiegi zamknij`.
 
     Data nie może być późniejsza niż `dzis` (bez niego dzisiejsza). Odmowy przychodzą
@@ -176,6 +194,7 @@ def otworz(
             kod="likwidacja.brak_podstawy",
         )
     dzien_przed = data - timedelta(days=1)
+    koniec = date(data.year, 12, 31)
 
     with operacja(conn, kontekst), transakcja(conn):
         otwarta = stan(conn)
@@ -201,7 +220,7 @@ def otworz(
                 kod="likwidacja.okres_zamkniety",
             )
         if okres.data_do > dzien_przed:
-            _wymagaj_brak_zapisow_po(conn, okres, dzien_przed)
+            _wymagaj_zapisow_do_konca(conn, okres, koniec)
             conn.execute("UPDATE okres_obrotowy SET data_do = ? WHERE id = ?", (dzien_przed.isoformat(), okres.id))
             dziennik.zapisz(
                 conn,
@@ -212,11 +231,11 @@ def otworz(
                 dane_po={"data_do": dzien_przed.isoformat(), "powod": "otwarcie likwidacji"},
             )
 
-        koniec = date(data.year, 12, 31)
         nazwa_likwidacji = f"Likwidacja od {data.strftime('%d.%m.%Y')} do {koniec.strftime('%d.%m.%Y')}"
         okres_likwidacji_id = ksiegi_model.otworz_okres(
             conn, nazwa=nazwa_likwidacji, data_od=data, data_do=koniec
         )
+        przeniesione = _przenies_zapisy(conn, z_okresu=okres.id, do_okresu=okres_likwidacji_id, od=data)
         likwidacja_id = wymagany_lastrowid(
             conn.execute(
                 # `entity_id` podaje się od razu: trigger uzupełniający go po wstawieniu zmieniłby
@@ -237,6 +256,7 @@ def otworz(
                 "ostatni_dzien_okresu_przed": dzien_przed.isoformat(),
                 "okres_przed": okres.nazwa,
                 "okres_likwidacji": nazwa_likwidacji,
+                "przeniesione_dekrety": przeniesione,
             },
         )
         okres_przed_id = okres.id
@@ -252,6 +272,7 @@ def otworz(
         okres_przed_zamkniety=okres_przed_zamkniety,
         okres_likwidacji_nazwa=nazwa_likwidacji,
         koniec_okresu_likwidacji=koniec,
+        przeniesione_dekrety=przeniesione,
     )
 
 

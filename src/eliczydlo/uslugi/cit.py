@@ -910,9 +910,12 @@ def miesiace_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> tuple[str, 
     """Miesiące, za które okres płaci zaliczkę — wedle częstotliwości z
     kartoteki podatkowej. Odmawia, gdy kartoteki nie ma: kalendarz
     zaliczek zbudowany bez niej byłby zgadywaniem, czy spółka rozlicza
-    się miesięcznie, czy kwartalnie."""
+    się miesięcznie, czy kwartalnie. Spółka na ryczałcie od dochodów spółek
+    zaliczek z art. 25 ustawy o CIT nie płaci, więc jej lista jest pusta."""
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     karta = podatki_cit.profil(conn, okres.data_do)
+    if karta.status_podatnika == "ryczalt":
+        return ()
     return podatki_cit.miesiace_zaliczek(okres, karta.czestotliwosc_zaliczek)
 
 

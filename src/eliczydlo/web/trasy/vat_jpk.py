@@ -48,7 +48,7 @@ from eliczydlo.web.formaty import kwota, opis_odmowy
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 from eliczydlo.web.akcje import uruchom
 from eliczydlo.web.okres import okres_z_napisu
-from eliczydlo.web.okres_miesiaca import nawigacja_okresu, nazwa_miesiaca, poprzedni_miesiac
+from eliczydlo.web.okres_miesiaca import nawigacja_okresu, nazwa_miesiaca, odczyt_lub_odmowa, poprzedni_miesiac
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
 from eliczydlo.web.trasy.zadania import fragment_zadania
@@ -260,6 +260,18 @@ def _widok(
         if widok["kwartalna"]:
             widok["ostrzezenie_v7k"] = polecenia.ostrzezenie_jpk_v7k(kon.cfg, kon.conn, okres)
             widok["wykluczenia_v7k"] = polecenia.wykluczenia_jpk_v7k()
+            plik, widok["odmowa_v7k"] = odczyt_lub_odmowa(
+                lambda: polecenia.pobierz_dane_kwartalu_v7k(kon.cfg, kon.conn, okres, kontekst=kontekst)
+            )
+            if plik is not None and plik.z_deklaracja:
+                kwartal = plik.kwartal_dane
+                widok["sumy_v7k"] = [
+                    ("P_38 (należny)", kwota(kwartal.p_38_podatek_nalezny)),
+                    ("P_48 (naliczony)", kwota(kwartal.p_48_podatek_naliczony)),
+                    ("P_51 (do zapłaty)", kwota(kwartal.p_51_do_zaplaty)),
+                    ("P_54 (zwrot)", kwota(kwartal.p_54_zwrot)),
+                    ("P_62 (do przeniesienia)", kwota(kwartal.p_62_do_przeniesienia)),
+                ]
         widok["ostatni_miesiac_kwartalu"] = int(okres[5:7]) % 3 == 0
         widok["fraza_wysylki"] = f"WYSLIJ JPK {okres}"
         widok["fraza_wysylki_v7k"] = f"WYSLIJ JPK_V7K {okres}"

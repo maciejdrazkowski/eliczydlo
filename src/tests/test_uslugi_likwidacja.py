@@ -376,28 +376,38 @@ def test_druga_likwidacja_odmawia_bez_zmian(spolka):
     assert _okresy(conn) == przed
 
 
-def test_zapis_po_dniu_przed_otwarciem_odmawia_bez_skrocenia(spolka):
-    """Dekret z 5.10.2027 leży po 29.09.2027: okres nie może się skrócić ani zamknąć nad nim.
-    Odmowa przychodzi przed jakąkolwiek zmianą granic."""
+def test_zapis_po_dniu_przed_otwarciem_przechodzi_do_okresu_likwidacji(spolka):
+    """Likwidacja od 30.09.2027 wpisana po fakcie. Dekret z 10.09 zostaje w roku 2027, zatwierdzony dekret
+    z 5.10 przechodzi do okresu likwidacji z tym samym numerem i kwotą."""
     cfg, conn = spolka
     with operacja(conn, _kontekst()):
-        ksiegi_dziennik.zaksieguj(
-            conn,
-            data_operacji=date(2027, 10, 5),
-            data_zaksiegowania=date(2027, 10, 5),
-            opis="przelew testowy po otwarciu",
-            pozycje=[
-                PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("100"), opis=None),
-                PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("100"), opis=None),
-            ],
-            typ_dowodu="wewnetrzny",
-        )
-    przed = _okresy(conn)
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        _otworz(cfg, conn)
-    assert blad.value.kod == "likwidacja.zapisy_po_dniu"
-    assert _okresy(conn) == przed
-    assert uslugi_likwidacja.stan(conn) is None
+        for dzien, opis in ((date(2027, 9, 10), "przed otwarciem"), (date(2027, 10, 5), "po otwarciu")):
+            ksiegi_dziennik.zaksieguj(
+                conn,
+                data_operacji=dzien,
+                data_zaksiegowania=dzien,
+                opis=opis,
+                pozycje=[
+                    PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("100"), opis=None),
+                    PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("100"), opis=None),
+                ],
+                typ_dowodu="wewnetrzny",
+            )
+
+    wynik = _otworz(cfg, conn)
+
+    assert wynik.przeniesione_dekrety == 1
+    zapisy = conn.execute(
+        "SELECT o.nazwa, d.numer, d.data_operacji, d.status FROM dekret AS d "
+        "JOIN okres_obrotowy AS o ON o.id = d.okres_id ORDER BY d.data_operacji"
+    ).fetchall()
+    assert [tuple(z) for z in zapisy] == [
+        ("2027", 1, "2027-09-10", "zatwierdzony"),
+        (wynik.okres_likwidacji_nazwa, 2, "2027-10-05", "zatwierdzony"),
+    ]
+    # Poza skróceniem okresu zatwierdzony dekret dalej nie zmienia przypisania.
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE dekret SET okres_id = ? WHERE numer = 1", (uslugi_likwidacja.stan(conn).okres_id,))
 
 
 def test_dzien_bez_okresu_odmawia(spolka):

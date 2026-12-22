@@ -1,5 +1,14 @@
+{% from "wspolne/makra.html" import komunikat with context %}
 {#- Wysyłka JPK_V7K: tylko dla czynnego podatnika VAT. Zlecenie trafia do kolejki, sieć ma worker. Odpowiednik _wysylka.html dla podatnika kwartalnego (art. 99 ust. 2 i 3 ustawy o VAT). -#}
 <p>Środowisko bramki JPK tej wysyłki (z `[jpk]`): <strong>{{ srodowisko }}</strong>. Wysyłka jest NIEODWRACALNA i idzie przez kolejkę workera.</p>
+{% if odmowa_v7k %}
+{{ komunikat("blad", odmowa_v7k) }}
+{% elif sumy_v7k %}
+<p>Deklaracja za cały kwartał w tym pliku:</p>
+<ul>{% for nazwa, wartosc in sumy_v7k %}<li>{{ nazwa }}: <strong>{{ wartosc }}</strong></li>{% endfor %}</ul>
+{% else %}
+<p>Plik za ten miesiąc nie zawiera deklaracji, tylko ewidencję miesiąca (art. 99 ust. 2 ustawy o VAT). Deklaracja kwartalna pójdzie w pliku za ostatni miesiąc kwartału.</p>
+{% endif %}
 <form method="post" action="/vat-jpk/wyslij-v7k" hx-post="/vat-jpk/wyslij-v7k" hx-target="#zadanie-wysylki-v7k" class="nieodwracalne">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="token_operacji" value="{{ token_wysylki_v7k }}">

@@ -1090,6 +1090,8 @@ def _polecenie_ksiegi_likwidacja_otworz(args: argparse.Namespace) -> int:
         f"  Okres „{wynik.okres_przed_nazwa}” kończy się {wynik.ostatni_dzien_okresu_przed.isoformat()} i {stan_przed}.\n"
         f"  Okres „{wynik.okres_likwidacji_nazwa}” do {wynik.koniec_okresu_likwidacji.isoformat()}."
     )
+    if wynik.przeniesione_dekrety:
+        print(f"  Dekrety z datą od dnia otwarcia przypisane do okresu likwidacji: {wynik.przeniesione_dekrety}.")
     conn.close()
     return 0
 

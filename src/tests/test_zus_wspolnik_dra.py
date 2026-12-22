@@ -23,6 +23,7 @@ from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.podatki.wplaty import RODZAJ_SKLADKI_ZUS_PLATNIKA
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import XSD_DIR
 from tests.test_zus_kedu import DZIS, _baza, _pole, _sciezka
@@ -129,6 +130,21 @@ def test_pozycja_zus_platnosci_rowna_ix02_bez_zdrowotnej_jdg(tmp_path, przecietn
     assert pozycja.kwota == wynik.do_zaplaty - wynik.skladka
     # W składzie pozycji jest zdrowotna wspólnika 810,00 zł, a resztę dają składki z tytułu 05 43 00 i FP/FS.
     assert pozycja.kwota > Decimal("810.00")
+
+
+def test_niezaplacone_skladki_wspolnika_sa_zalegloscia(tmp_path, przecietne_2026):
+    """Termin wpłaty za wrzesień 2026 to 20.10.2026. Dzień później brakuje całej kwoty z płatności miesiąca."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    _wspolnik_od_wrzesnia(conn, "wspolnik")
+    dzien = date(2026, 10, 21)
+
+    pozycja = uslugi_rozliczenie._zobowiazanie_skladek_wspolnika(cfg, conn, "2026-09", dzien)
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzien)
+    conn.close()
+
+    assert pozycja is not None and pozycja.kwota is not None
+    wplaty_zus = [(z.okres, z.termin, z.brakuje) for z in wynik.pozycje if (z.obowiazek, z.czego_brak) == ("ZUS DRA", "wpłata")]
+    assert wplaty_zus == [("2026-09", date(2026, 10, 20), pozycja.kwota)]
 
 
 def test_bez_okresu_wspolnika_brak_pozycji_zus(tmp_path, przecietne_2026):

@@ -1506,7 +1506,7 @@ def stawka_cit(
 ) -> Decimal:
     """Stawka CIT, którą liczy się podatek na dzień `na_dzien` okresu.
 
-    Forma „ryczalt” (estoński CIT) jest poza programem: odmowa, a nie stawka.
+    Forma „ryczalt” (estoński CIT) nie ma tej stawki, jej podatek liczy `uslugi.estonski`: odmowa.
     Spółka „pozostała” płaci 19%. Mały podatnik i rozpoczynający (art. 19 ust.
     1d i 1e) płacą 9% tylko gdy: człowiek potwierdził brak wyłączeń z ust. 1a
     i 1c oraz brak zysków kapitałowych, kurs jest z pierwszego dnia roboczego
@@ -1518,7 +1518,8 @@ def stawka_cit(
     if karta.status_podatnika == "ryczalt":
         raise PodatkiError(
             "Kartoteka CIT ma formę ryczałtu od dochodów spółek (estoński CIT). "
-            "Program nie liczy CIT klasycznego, więc zaliczki i CIT-8 są poza programem.",
+            "Zaliczek CIT i zeznania CIT-8 za ten okres nie ma: podatek i deklarację CIT-8E prowadzi ekran "
+            "„Estoński CIT” (`estonski`).",
             kod="podatki.cit_forma_ryczalt",
         )
     ocena = _ocena_art38ae(

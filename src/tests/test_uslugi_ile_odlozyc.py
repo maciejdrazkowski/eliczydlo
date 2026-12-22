@@ -47,6 +47,8 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.ksiegi import PozycjaDekretu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.pomocnicze_ile_odlozyc import (
@@ -610,6 +612,61 @@ def test_zestawienie_spolki_cit_nalezne_to_podatek_a_zaliczka_odejmuje_sie_raz(t
     assert cit.nalezne.status == "kwota" and cit.nalezne.kwota == Decimal("900.00")
     assert cit.wplacone == Decimal("300.00")
     assert cit.roznica_tekst == "brakuje 600,00 zł"
+
+
+def test_zalegla_zaliczka_cit_jest_w_zaleglosciach_i_w_prognozie(tmp_path, spolka):
+    """Marzec: 10 000 × 9% = 900 zł, nie więcej niż próg 1000 zł, więc wpłaty nie ma. Kwiecień: narastająco
+    20 000 × 9% = 1800 zł, termin 20.05.2027. Jedna pozycja 1800 zł, a po wpłacie 1800 zł żadnej."""
+    cfg = _cfg_spolki(tmp_path / "spolka")
+    ustal_kartoteke_cit(spolka)
+    uslugi_ksiegi.zaksieguj_dekret(
+        spolka,
+        kontekst=kontekst_testowy("sprzedaż kwietnia"),
+        data_operacji=date(2027, 4, 12),
+        data_zaksiegowania=date(2027, 4, 12),
+        opis="Faktura sprzedaży 2/2027",
+        pozycje=[
+            PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("10000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("10000.00")),
+        ],
+    )
+    dzien = date(2027, 6, 1)
+
+    def zalegle() -> list[tuple[str, date, Decimal | None]]:
+        wynik = uslugi_zaleglosci.zaleglosci(cfg, spolka, dzisiaj=dzien)
+        return [(z.okres, z.termin, z.brakuje) for z in wynik.pozycje if z.obowiazek == "Zaliczka CIT"]
+
+    assert zalegle() == [("2027-04", date(2027, 5, 20), Decimal("1800"))]
+    prognoza = uslugi_prognoza.prognoza_gotowki(cfg, spolka, dzisiaj=dzien)
+    assert ("Zaliczka CIT (po terminie)", Decimal("1800")) in [(w.nazwa, w.pozostalo) for w in prognoza.wplaty]
+
+    wplaty.zapisz(
+        spolka,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+        data_wplaty=date(2027, 5, 25),
+        okres="2027-04",
+        kwota=Decimal("1800.00"),
+    )
+    assert zalegle() == []
+
+
+def test_spolka_na_ryczalcie_nie_ma_zaliczek_cit(tmp_path, spolka):
+    """Ryczałt od dochodów spółek nie zna zaliczek z art. 25 ustawy o CIT: brak miesięcy i brak zaległości."""
+    cfg = _cfg_spolki(tmp_path / "spolka")
+    uslugi_cit.ustal_profil(
+        spolka,
+        kontekst=kontekst_testowy("kartoteka CIT"),
+        obowiazuje_od=START_SPOLKI,
+        status_podatnika="ryczalt",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="ZAW-RD, art. 28j ust. 1 pkt 7 ustawy o CIT",
+    )
+    (okres_id,) = [int(w[0]) for w in spolka.execute("SELECT id FROM okres_obrotowy")]
+
+    assert uslugi_cit.miesiace_zaliczek(spolka, okres_id=okres_id) == ()
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, spolka, dzisiaj=date(2027, 6, 1))
+    assert not [z for z in wynik.pozycje if z.obowiazek == "Zaliczka CIT"]
+    assert not [n for n in wynik.nie_sprawdzono if n.obowiazek == "zaliczka CIT"]
 
 
 def test_cit_okres_dluzszy_niz_rok_wplaty_z_tego_samego_okresu_odejmuja_sie(tmp_path):

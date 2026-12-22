@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from datetime import date, datetime
 from pathlib import Path
 
@@ -30,8 +31,10 @@ from decimal import Decimal
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web.srodowisko_ksef import srodowisko_domyslne
+from tests.pomocnicze_ile_odlozyc import faktura_z_vatem
 from tests.test_vat_utrata_cd import _scenariusz_utraty
 from tests.web.dane_ekranow import ROK, liczba, rok_gotowy_do_zamkniecia
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -290,6 +293,31 @@ def test_strona_v7k_pokazuje_wykluczenia_z_art_99_dla_kwartalnika(klient, konto,
     strona = klient.get(f"/vat-jpk?okres={OKRES}")
     assert strona.status_code == 200
     assert "Metody kwartalnej NIE wolno stosować" in strona.text
+
+
+def test_strona_v7k_pokazuje_przed_wysylka_kwoty_kwartalu(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Sprzedaż 1000 zł netto i 230 zł VAT w lipcu. Plik za wrzesień niesie deklarację całego kwartału, więc
+    P_38 wynosi 230 zł, choć we wrześniu sprzedaży nie ma. Plik za lipiec deklaracji nie ma."""
+    zaloguj(klient, zegar)
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2025, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    rejestr_vat.zasilanie_sprzedaz(
+        baza_ksiegowa, faktura_z_vatem(baza_ksiegowa, numer="FV/2026/7", data="2026-07-10")
+    )
+    baza_ksiegowa.commit()
+
+    wrzesien = html.unescape(klient.get("/vat-jpk?okres=2026-09").text)
+    assert re.search(r"P_38 \(należny\): <strong>230[ ,]", wrzesien), wrzesien
+    lipiec = html.unescape(klient.get("/vat-jpk?okres=2026-07").text)
+    assert "Plik za ten miesiąc nie zawiera deklaracji" in lipiec
 
 
 @pokrywa_mutacje("generuj_jpk_st")
