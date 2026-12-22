@@ -17,17 +17,25 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web.dane_faktur import TOKEN, liczba, wiersze
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
 NIP_NABYWCY = "1111111111"
 FRAZA = f"WYSLIJ TEST {NIP_NABYWCY}"
+# Separator tysięcy w kwotach strony (U+202F), jak w `web.formaty.kwota`.
+SEPARATOR = "\u202f"
 
 _POLA = {
     "data_wystawienia": "2026-10-01",
@@ -73,11 +81,100 @@ def _wstaw_plan(baza_ksiegowa: Any, **zmiany) -> int:
     )
 
 
+def _dane_zrodla(numer: str) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip=NIP_TESTOWY, nazwa="PIASKOWNICA STRONY", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"),
+        nabywca=Podmiot(nip=NIP_NABYWCY, nazwa="Najemca Sp. z o.o.", adres_l1="ul. Najemcy 2", adres_l2="00-002 Warszawa"),
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Najem biura", ilosc=Decimal("1"), jm="mies", cena_netto=Decimal("3000.00"), stawka_vat="zw"
+            ),
+        ),
+    )
+
+
+def _biala_lista_nabywcy(request: httpx.Request) -> httpx.Response:
+    if "/api/search/nip/" not in request.url.path:
+        raise AssertionError(f"Nieoczekiwane zapytanie w mocku: {request.method} {request.url.path}")
+    return httpx.Response(
+        200,
+        json={
+            "result": {
+                "requestId": "WEB-PLANY-BL-1",
+                "requestDateTime": "2026-08-25T09:00:00",
+                "subject": {
+                    "name": "Najemca Sp. z o.o.",
+                    "statusVat": "Czynny",
+                    "workingAddress": "ul. Najemcy 2, 00-002 Warszawa",
+                    "accountNumbers": [],
+                },
+            }
+        },
+    )
+
+
+def _zasiej_fakture_zrodlowa(baza_ksiegowa: Any, cfg: Konfiguracja) -> None:
+    """Prawdziwa faktura FV/2026/1 przez usługę, tak jak w oknie i w CLI (tryb offline, bez wysyłki).
+    Plan „podobnej” czyta ją z XML, więc sam wiersz `plan_faktury` nie wystarcza."""
+    wstaw_rachunek_wlasny_domyslny(baza_ksiegowa)
+    if not kpir_model.czy_remanent_istnieje(baza_ksiegowa, 2026, "poczatkowy"):
+        kpir_model.zapisz_remanent_poczatkowy(
+            baza_ksiegowa, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
+        )
+    with httpx.Client(transport=httpx.MockTransport(_biala_lista_nabywcy)) as klient_bl:
+        uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            baza_ksiegowa,
+            _dane_zrodla,
+            kontekst=kontekst_testowy(),
+            rok=2026,
+            nabywca_nip=NIP_NABYWCY,
+            tryb="offline",
+            http=klient_bl,
+        )
+
+
+@pokrywa_mutacje("zaplanuj_podobna")
+def test_plan_podobnej_z_formularza_zapisuje_plan_z_datami_gtu_i_tp(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Sukces przycisku: 200, jeden wiersz planu w stanie `czeka` z datami, GTU i TP z formularza.
+    Faktura źródłowa jest tylko odczytana, nie powstaje nowa."""
+    _zasiej_fakture_zrodlowa(baza_ksiegowa, ustawienia.cfg)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/podobna",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "numer_zrodlowy": "FV/2026/1",
+            "data_wystawienia": "2026-10-05",
+            "data_sprzedazy": "2026-10-06",
+            "gtu": "12",
+            "tp": "true",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Plan nr 1 zapisany (stan: czeka)" in odp.text
+    assert wiersze(ustawienia, "SELECT zrodlo, numer_zrodlowy, gtu, tp, status FROM plan_faktury") == [
+        ("podobna", "FV/2026/1", "12", 1, "czeka")
+    ]
+    pola = json.loads(wiersze(ustawienia, "SELECT pola FROM plan_faktury")[0][0])
+    assert (pola["data_wystawienia"], pola["data_sprzedazy"]) == ("2026-10-05", "2026-10-06")
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 1
+
+
 @pokrywa_mutacje("zaplanuj_podobna")
 def test_plan_podobnej_z_formularza_odmawia_zlej_daty_bez_zapisu(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):
-    _wstaw_plan(baza_ksiegowa)
+    """Zła data to odmowa z nazwanym powodem, a nie cicha data dzisiejsza. Faktura źródłowa jest,
+    więc odmowę wywołuje tylko data."""
+    _zasiej_fakture_zrodlowa(baza_ksiegowa, ustawienia.cfg)
     przed = liczba(ustawienia, "SELECT count(*) FROM plan_faktury")
     odp = klient.post(
         "/faktury-sprzedaz/plany/podobna",
@@ -89,6 +186,7 @@ def test_plan_podobnej_z_formularza_odmawia_zlej_daty_bez_zapisu(
         },
     )
     assert odp.status_code == 400, odp.text
+    assert "2026-13-45" in odp.text and "nie ma postaci RRRR-MM-DD" in odp.text, odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury") == przed
 
 
@@ -107,6 +205,29 @@ def test_cykliczne_z_formularza_bez_szablonow_nie_dopisuje_planow(
     assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury") == przed
 
 
+@pokrywa_mutacje("przygotuj_plany_cykliczne")
+def test_cykliczne_z_szablonem_na_prawdziwym_adapterze_zapisuje_terminy(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Szablon od 5.01.2026, co miesiąc, dnia 5: do 31.03.2026 są trzy terminy. Dwa sprzed 1.03 są
+    zaległe, więc bez potwierdzenia zapis odmawia i nic nie dopisuje. Z potwierdzeniem wpisuje trzy plany."""
+    szablon_id = _szablon_w_bazie(baza_ksiegowa)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "do_dnia": "2026-03-31"}
+    odp = klient.post("/faktury-sprzedaz/plany/cykliczne", data=dane)
+    assert odp.status_code == 400, odp.text
+    assert "Zaległe terminy szablonów do 2026-03-31" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury") == 0
+
+    odp = klient.post("/faktury-sprzedaz/plany/cykliczne", data={**dane, "potwierdzam_zalegle": "on"})
+    assert odp.status_code == 200, odp.text
+    assert "Przygotowano 3 planów" in odp.text
+    assert wiersze(
+        ustawienia,
+        "SELECT termin, status FROM plan_faktury WHERE szablon_id = ? ORDER BY termin",
+        (szablon_id,),
+    ) == [("2026-01-05", "czeka"), ("2026-02-05", "czeka"), ("2026-03-05", "czeka")]
+
+
 def test_strona_planow_pokazuje_podglad_i_frazy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _wstaw_plan(baza_ksiegowa)
     odp = klient.get("/faktury-sprzedaz/plany")
@@ -115,6 +236,8 @@ def test_strona_planow_pokazuje_podglad_i_frazy(klient, csrf_sesji, ustawienia, 
     assert "Plan nr 1" in html and "podobna z FV/2026/1" in html
     assert "Najemca Sp. z o.o." in html and FRAZA in html
     assert "14 dni od daty wystawienia" in html and "3000.00" in html
+    # Dwie pozycje po 3000,00 zł, stawka 23 %: netto 6000,00, VAT 1380,00, brutto 7380,00 (ręcznie).
+    assert f"netto 6{SEPARATOR}000,00 zł, VAT 1{SEPARATOR}380,00 zł, brutto 7{SEPARATOR}380,00 zł" in html
     # Wpis na liście faktur sprzedaży nadal pokazuje liczbę planów.
     glowna = klient.get("/faktury-sprzedaz")
     assert "Plany do zatwierdzenia (1)" in glowna.text
