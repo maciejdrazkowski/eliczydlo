@@ -1207,42 +1207,60 @@ def _zapisz_wynik_wysylki(
 
     status = "przetworzone" if wynik.przetworzone else "wyslane"
     with transakcja(conn):
-        # Zamknięcie próby najpierw: wiersz rejestru powstaje tylko z zamknięcia, które się udało. Próba
-        # zamknięta w międzyczasie (ręcznie, z innego procesu) nie dostaje drugiego wiersza za ten sam plik. Wtedy
-        # wynik bramki zna tylko ten komunikat, więc podaje go do sprawdzenia w e-Urzędzie.
-        zamknieto = conn.execute(
+        # Przyjęcie bramki wygrywa z zamknięciem ręcznym. Próba otwarta albo zamknięta ręcznie bez numeru
+        # (`odrzucone`) dostaje wynik bramki. Próba zamknięta ręcznie z numerem (`wyslane`) zostaje jak jest,
+        # a jej wiersz rejestru niżej dostaje UPO. Drugie przyjęcie tej samej próby też nie zmienia jej wyniku.
+        conn.execute(
             f"""
             UPDATE {tabele.proba} SET
                 zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
                 wynik = ?, numer_referencyjny = ?
-            WHERE id = ? AND zakonczono_ts IS NULL
+            WHERE id = ? AND (zakonczono_ts IS NULL OR wynik = 'odrzucone')
             """,
             (status, wynik.numer_referencyjny, proba_id),
-        ).rowcount == 1
-        if not zamknieto:
-            raise VatJpkError(
-                f"Próba wysyłki {tabele.rodzaj} za {okres} została zamknięta, zanim wynik bramki ({status}, "
-                f"numer referencyjny {wynik.numer_referencyjny or 'brak'}) został zapisany. Program nie dopisał "
-                "wiersza rejestru ani UPO. Sprawdź w e-Urzędzie Skarbowym, czy deklaracja jest zarejestrowana.",
-                kod="jpk.proba_juz_zamknieta",
-            )
-        # P_51, skrót i moment wysyłki bierzą się z próby, czyli z pliku, który poszedł do urzędu.
-        conn.execute(
-            f"INSERT INTO {tabele.wysylka} (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, "
-            f"sciezka_upo, skrot_pliku, p_51_do_zaplaty, wyslano_ts) "
-            f"SELECT ?, ?, ?, ?, ?, ?, ?, skrot_pliku, p_51_do_zaplaty, rozpoczeto_ts "
-            f"FROM {tabele.proba} WHERE id = ?",
-            (
-                okres,
-                tryb_autoryzacji,
-                srodowisko,
-                status,
-                wynik.numer_referencyjny,
-                wynik.upo_ref,
-                str(sciezka_upo) if sciezka_upo else None,
-                proba_id,
-            ),
         )
+        # Na przyjętą próbę jest dokładnie jeden wiersz rejestru. Zamknięcie ręczne z numerem już go założyło,
+        # więc wtedy wiersz się uzupełnia. Wiąże je z próbą moment wysyłki: `wyslano_ts` wiersza to `rozpoczeto_ts`
+        # próby. Transakcja otwiera `BEGIN IMMEDIATE`, więc odczyt i zapis nie wyścigują się z innym procesem.
+        wiersz = conn.execute(
+            f"SELECT id, status FROM {tabele.wysylka} WHERE okres = ? AND srodowisko = ? "
+            f"AND wyslano_ts = (SELECT rozpoczeto_ts FROM {tabele.proba} WHERE id = ?) "
+            "ORDER BY id DESC LIMIT 1",
+            (okres, srodowisko, proba_id),
+        ).fetchone()
+        if wiersz is None:
+            # P_51, skrót i moment wysyłki bierzą się z próby, czyli z pliku, który poszedł do urzędu.
+            conn.execute(
+                f"INSERT INTO {tabele.wysylka} (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, "
+                f"upo_ref, sciezka_upo, skrot_pliku, p_51_do_zaplaty, wyslano_ts) "
+                f"SELECT ?, ?, ?, ?, ?, ?, ?, skrot_pliku, p_51_do_zaplaty, rozpoczeto_ts "
+                f"FROM {tabele.proba} WHERE id = ?",
+                (
+                    okres,
+                    tryb_autoryzacji,
+                    srodowisko,
+                    status,
+                    wynik.numer_referencyjny,
+                    wynik.upo_ref,
+                    str(sciezka_upo) if sciezka_upo else None,
+                    proba_id,
+                ),
+            )
+        else:
+            # Wiersz z ręcznego zamknięcia ma `przetworzone` albo `wyslane`. Przyjęcie go nie cofa: dopisuje numer,
+            # UPO i ewentualnie przetworzenie.
+            status = "przetworzone" if "przetworzone" in (status, wiersz[1]) else "wyslane"
+            conn.execute(
+                f"UPDATE {tabele.wysylka} SET status = ?, numer_referencyjny = ?, "
+                "upo_ref = COALESCE(?, upo_ref), sciezka_upo = COALESCE(?, sciezka_upo) WHERE id = ?",
+                (
+                    status,
+                    wynik.numer_referencyjny,
+                    wynik.upo_ref,
+                    str(sciezka_upo) if sciezka_upo else None,
+                    wiersz[0],
+                ),
+            )
         dane_po = {
             "okres": okres,
             "status": status,

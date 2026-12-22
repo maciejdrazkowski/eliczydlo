@@ -2412,3 +2412,71 @@ def test_dopytanie_proby_bez_zapisanego_sufiksu_odmawia_bez_zgadywania(tmp_path,
 
     assert blad.value.kod == "jpk.proba_bez_danych_pliku"
     assert conn.execute("SELECT zakonczono_ts FROM proba_wysylki_jpk").fetchone()[0] is None
+
+
+def _bramka_z_recznym_zamknieciem(conn, kontekst, numer_recznie: str, *, upo: bytes | None = None, odrzuca=False):
+    """Bramka, która przed pierwszą odpowiedzią na Status zamyka próbę ręcznie tym samym połączeniem
+    (`zamknij_probe`). Odpowiedź bramki przychodzi więc już po zamknięciu próby. `odrzuca=True` to decyzja
+    odmowna (kod 300), `upo` to przyjęcie z UPO."""
+    zamknieto: list[int] = []
+    przyjecie = _upo_z_bramki(upo)
+
+    def obsluz(request: httpx.Request) -> httpx.Response:
+        if not request.url.path.startswith("/api/Storage/Status/"):
+            return _mock_handler_sukces(request)
+        if not zamknieto:
+            zamknieto.append(
+                uslugi_jpk.zamknij_probe(
+                    conn, "2026-08", "prod", numer_referencyjny=numer_recznie, kontekst=kontekst
+                )
+            )
+        if odrzuca:
+            return httpx.Response(400, json={"Code": 300, "Description": "Nieznany numer", "Details": "brak sesji"})
+        return przyjecie(request)
+
+    return obsluz
+
+
+@pytest.mark.parametrize(
+    ("numer_recznie", "wynik_proby"),
+    [("NR-RECZNY", "wyslane"), ("", "przetworzone")],
+    ids=["zamknieta_z_numerem", "zamknieta_bez_numeru"],
+)
+def test_przyjecie_bramki_po_recznym_zamknieciu_probe_nie_przepada(
+    tmp_path, conn, kontekst, numer_recznie, wynik_proby
+):
+    """Operator zamknął próbę ręcznie w trakcie wysyłki: z numerem (przyjęta) albo bez (odrzucona). Przyjęcie bramki,
+    które przychodzi potem, nie przepada: wysyłka zwraca przyjęcie, UPO zostaje zapisane, a rejestr ma dokładnie jeden
+    wiersz za ten plik. Bez poprawki `_zapisz_wynik_wysylki` rzucał `jpk.proba_juz_zamknieta` i nie zapisywał ani wiersza,
+    ani UPO. Przy zamknięciu z numerem wiersz z ręcznego zamknięcia zostaje uzupełniony, a przy zamknięciu bez numeru
+    wiersza brakuje, więc przyjęcie go zakłada."""
+    cfg = _przygotuj_droge("v7m", tmp_path, conn, kontekst)
+    upo = b"<UPO>PO-RECZNYM-ZAMKNIECIU</UPO>"
+    bramka = _bramka_z_recznym_zamknieciem(conn, kontekst, numer_recznie, upo=upo)
+    with httpx.Client(transport=httpx.MockTransport(bramka)) as client:
+        wynik = _wyslij_na_prod("v7m", cfg, conn, kontekst, client)
+
+    assert wynik.status == "przetworzone"
+    assert wynik.sciezka_upo is not None
+    assert wynik.sciezka_upo.read_bytes() == upo
+    rejestr = conn.execute("SELECT status, sciezka_upo FROM jpk_v7m_wysylka").fetchall()
+    assert len(rejestr) == 1
+    assert rejestr[0][0] == "przetworzone"
+    assert rejestr[0][1] == str(wynik.sciezka_upo)
+    assert conn.execute("SELECT wynik FROM proba_wysylki_jpk").fetchone()[0] == wynik_proby
+
+
+def test_odrzucenie_bramki_nie_nadpisuje_recznego_zamkniecia_z_numerem(tmp_path, conn, kontekst):
+    """Operator zamknął próbę z numerem (`wyslane`), a bramka potem odmawia decyzją. Odrzucenie nie nadpisuje ręcznego
+    zamknięcia: próba zostaje `wyslane`, rejestr ma jeden wiersz z zamknięcia, a UPO nie powstaje. Test przechodzi
+    też przed poprawką, bo to zachowanie jest zamierzone i poprawka go nie zmienia."""
+    cfg = _przygotuj_droge("v7m", tmp_path, conn, kontekst)
+    bramka = _bramka_z_recznym_zamknieciem(conn, kontekst, "NR-RECZNY", odrzuca=True)
+    with httpx.Client(transport=httpx.MockTransport(bramka)) as client:
+        with pytest.raises(VatJpkError) as blad:
+            _wyslij_na_prod("v7m", cfg, conn, kontekst, client)
+
+    assert blad.value.kod == "jpk.bramka.odrzucenie"
+    assert conn.execute("SELECT wynik FROM proba_wysylki_jpk").fetchone()[0] == "wyslane"
+    assert [w[0] for w in conn.execute("SELECT status FROM jpk_v7m_wysylka").fetchall()] == ["przetworzone"]
+    assert not (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7M_2026-08-UPO.xml").exists()
