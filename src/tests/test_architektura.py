@@ -1454,6 +1454,13 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         podstawa_prawna="art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
         byly_pracodawca=False,
     ),
+    "usun_ulge_skladkowa": lambda cfg, conn: uslugi_podatki.usun_ulge_skladkowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        ulga_id=1,
+        potwierdzam_korekte_dra=False,
+    ),
     "pobierz_historie_ubezpieczenia": (
         lambda cfg, conn: uslugi_podatki.pobierz_historie_ubezpieczenia(cfg, conn, 1)
     ),
@@ -1884,8 +1891,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 42 and len(_R8_JAWNIE_WSPOLNE) == 17, (
-        "Zestawienie wylicza 41 funkcji pod bramą i 17 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 43 and len(_R8_JAWNIE_WSPOLNE) == 17, (
+        "Zestawienie wylicza 43 funkcje pod bramą i 17 jawnie wspólnych; "
         "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są wspólne, "
         "bo kartoteka jest o osobie, a zleceniobiorca spółki w zbiegu ją też potrzebuje; "
         "napisowy zapis danych zeznania PIT-36 (`zapisz_dane_pit36_z_napisow`) i jego odczyt "
@@ -1947,6 +1954,9 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
 #: odmowy przyszedł inny wyjątek.
 _R8_KPIR_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
     "zaksieguj_odpis_i_eksportuj": lambda cfg, conn: uslugi_kpir.zaksieguj_odpis_i_eksportuj(
+        cfg, conn, 1, _R8_OKRES, kontekst=kontekst_testowy("reguła 8 KPiR")
+    ),
+    "stornuj_odpis_i_eksportuj": lambda cfg, conn: uslugi_kpir.stornuj_odpis_i_eksportuj(
         cfg, conn, 1, _R8_OKRES, kontekst=kontekst_testowy("reguła 8 KPiR")
     ),
     "zaksieguj_przychod_i_eksportuj": lambda cfg, conn: uslugi_kpir.zaksieguj_przychod_i_eksportuj(
