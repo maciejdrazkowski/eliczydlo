@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -234,7 +235,7 @@ def test_wplata_tym_samym_tokenem_z_inna_kwota_to_odmowa_a_nie_wynik_pierwszej(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):
     """Ta sama wpłata (ten sam token i dane) to powtórka. Tym samym tokenem z INNĄ kwotą to odmowa: wynik
-    pierwszej wpłaty nie odpowiada nowym danym. Po udanej wpłacie strona się przeładowuje (HX-Refresh)."""
+    pierwszej wpłaty nie odpowiada nowym danym. Po udanej wpłacie nie ma przeładowania: formularz dostaje nowy token."""
     _przygotuj(ustawienia, baza_ksiegowa)
     pola = {"okres": OKRES, "data_wplaty": "2027-01-20", "kwota_wplaty": "4876,67"}
 
@@ -244,7 +245,7 @@ def test_wplata_tym_samym_tokenem_z_inna_kwota_to_odmowa_a_nie_wynik_pierwszej(
     )
 
     assert odp.status_code == 200, odp.text
-    assert odp.headers.get("HX-Refresh") == "true"
+    assert "HX-Refresh" not in odp.headers
     assert "innymi danymi" in inna.text
     assert _liczba_wplat_platnika(baza_ksiegowa) == 1
 
@@ -732,3 +733,54 @@ def test_jdg_mzp_rok_2026_otwarty_odmawia_w_cli_i_na_stronie(
     assert "Plik DRA i RCA płatnika nie powstał" in tekst_strony(odp)
     assert "kpir zamknij-rok" in tekst_strony(odp)
     assert not uslugi_zus.sciezka_pliku_platnika(ustawienia.cfg, OKRES_MZP).exists()
+
+
+@pokrywa_mutacje("zaplac_skladki_platnika")
+def test_wplata_przy_zamknietym_miesiacu_komunikat_w_odpowiedzi_bez_przeladowania(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Miesiąc należności 2026-11 zamknięty: wpłata wchodzi do rejestru, a kol. 15 trzeba ująć ręcznie. Komunikat
+    wraca w odpowiedzi bez HX-Refresh (przeładowanie zgubiłoby go), a formularz dostaje nowy token przez `tok-wplata-platnika`."""
+    _przygotuj(ustawienia, baza_ksiegowa)
+    kpir_zamkniecie.zamknij_miesiac(baza_ksiegowa, "2026-11")
+    baza_ksiegowa.commit()
+    kpir_przed = baza_ksiegowa.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0]
+
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dra-rca-platnika/wplata",
+        token=TOKEN_2,
+        okres=OKRES,
+        data_wplaty="2027-01-20",
+        kwota_wplaty="4876,67",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert "miesiąc 2026-11 jest zamknięty, wpis trzeba ująć ręcznie" in tekst_strony(odp)
+    assert _liczba_wplat_platnika(baza_ksiegowa) == 1
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == kpir_przed
+    nowy = re.search(r'id="tok-wplata-platnika" name="token_operacji" value="([A-Za-z0-9_-]+)"', odp.text)
+    assert nowy is not None and nowy.group(1) != TOKEN_2
+
+
+@pokrywa_mutacje("zaplac_skladki_platnika")
+def test_odmowa_wplaty_zwalnia_token_a_poprawiony_formularz_zapisuje_sie_tym_samym_tokenem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Kwota 0,00 to odmowa przed zapisem: token wraca do puli, więc poprawiony formularz wysłany tym samym tokenem
+    się zapisuje. Bez zwolnienia odmowa zostałaby przy tokenie i poprawka dostałaby odmowę "innymi danymi"."""
+    _przygotuj(ustawienia, baza_ksiegowa)
+    pola = {"okres": OKRES, "data_wplaty": "2027-01-20"}
+
+    odmowa = _post(klient, csrf_sesji, "/dra-rca-platnika/wplata", token=TOKEN_2, kwota_wplaty="0,00", **pola)
+    assert odmowa.status_code == 200, odmowa.text
+    assert 'class="blad"' in odmowa.text
+    assert _liczba_wplat_platnika(baza_ksiegowa) == 0
+
+    poprawka = _post(klient, csrf_sesji, "/dra-rca-platnika/wplata", token=TOKEN_2, kwota_wplaty="4876,67", **pola)
+    assert poprawka.status_code == 200, poprawka.text
+    assert "innymi danymi" not in poprawka.text
+    assert "zapisana" in tekst_strony(poprawka)
+    assert _liczba_wplat_platnika(baza_ksiegowa) == 1

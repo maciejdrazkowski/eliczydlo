@@ -16,7 +16,7 @@
   <h4>Wpłata składek płatnika</h4>
   <form method="post" action="/dra-rca-platnika/wplata" hx-post="/dra-rca-platnika/wplata" hx-encoding="multipart/form-data" enctype="multipart/form-data" hx-target="#wynik-wplaty-platnika">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ dra_rca.token_wplaty }}">
+    <input type="hidden" id="tok-wplata-platnika" name="token_operacji" value="{{ dra_rca.token_wplaty }}">
     <input type="hidden" name="okres" value="{{ miesiac }}">
     <div class="pola-wplaty">
       <div class="pole">
