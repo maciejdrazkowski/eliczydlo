@@ -18,6 +18,7 @@ from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
@@ -422,6 +423,37 @@ def test_korekta_bledu_w_miesiacu_otrzymania_odmowa_z_miesiacem_pierwotnym(
         "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (korekta,)
     ).fetchone()[0]
     assert liczba == 0
+
+
+def test_korekta_bledu_przy_zamknietym_miesiacu_pierwotnym_wchodzi_w_otrzymania_z_zerem(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path
+):
+    # Zakup 1000 zł netto w 12.2026, miesiąc zamknięty. Korekta błędu -300 zł przyjęta 10.03.2027: program nie zmienia
+    # zamkniętego 12.2026, więc wpis idzie w 2027-03 z kosztem zero, a wynik mówi, że koszt 12.2026 zmniejsza się
+    # o 300,00 zł do poprawy w PIT. Wpis w 2026-12 jest odmową, nie cichą zmianą zamkniętego miesiąca.
+    _pierwotna_w_kpir(conn_uslugi, cfg, kontekst)
+    kpir_zamkniecie.zamknij_miesiac(conn_uslugi, "2026-12")
+    korekta = _korekta_z_xml(conn_uslugi, tmp_path, nr_ksef="KOR-BLAD", korygowana="ZAK-PIER")
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+            przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+        )
+    assert blad.value.kod == "kpir.korekta_bledu_pierwotny_zamkniety"
+    assert "2027-03" in str(blad.value)
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", odliczenie="pelne",
+        przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+    )
+
+    wpis = _kolumny(conn_uslugi, wynik.wpis_id)
+    assert wpis["miesiac"] == "2027-03"
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == ZERO
+    assert Decimal(wpis["kol10_pozostale_przychody"]) == ZERO
+    assert kpir_model.suma_kosztow_do_dochodu(conn_uslugi, "2026-12") == Decimal("1000.00")
+    assert "zmniejsza koszt za 2026-12 o 300,00 zł" in wynik.opis_kosztu
 
 
 def test_korekta_bez_przyczyny_odmowa_bez_wpisu(

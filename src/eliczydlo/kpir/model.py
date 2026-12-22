@@ -577,6 +577,9 @@ class WynikKsiegowaniaFaktury:
     #: Przychód z nadwyżki korekty kosztu ponad koszty miesiąca (art. 22 ust. 7d
     #: ustawy o PIT). Zero poza korektą zmniejszającą koszt.
     przychod_w_kpir: Decimal = Decimal("0")
+    #: Miesiąc kosztu pierwotnego (zamknięty) i kwota zmiany kosztu, której program w nim nie zapisał. `None`, gdy
+    #: korekta nie dotyczy zamkniętego miesiąca. Kwota ujemna to zmniejszenie kosztu.
+    poprawa_pierwotnego: tuple[str, Decimal] | None = None
 
 
 def _nazwa_sprzedawcy(row: sqlite3.Row) -> str:
@@ -605,6 +608,7 @@ def zaksieguj_fakture_zakupu(
     ograniczenie_kosztu: Callable[[Decimal], Decimal] | None = None,
     opis_poza_ksef: str = "Import usług — ",
     korekta_bledu: bool = False,
+    miesiac_pierwotny_zamkniety: str | None = None,
 ) -> WynikKsiegowaniaFaktury | None:
     """Księguje jedną fakturę zakupu jako
     wpis KPIR — wpis per faktura, bez zestawień zbiorczych.
@@ -633,6 +637,10 @@ def zaksieguj_fakture_zakupu(
     w którym poniesiono koszt pierwotny, a nie w miesiącu otrzymania (art. 22 ust. 7c ustawy o PIT
     tej korekty nie obejmuje). Wołający podaje ten miesiąc i sprawdza go wobec faktury pierwotnej.
     Opis wpisu mówi, że to korekta błędu. Przy zwykłej fakturze flaga odmawia.
+
+    `miesiac_pierwotny_zamkniety`: miesiąc kosztu pierwotnego, gdy jest zamknięty. Wtedy wpis idzie w `miesiac`
+    (miesiąc otrzymania) z kosztem zero, a zmiana kosztu wraca w `poprawa_pierwotnego`, bo program nie zmienia
+    zamkniętego miesiąca. Bez `korekta_bledu` flaga odmawia.
 
     Zwykła faktura (KSeF albo spoza KSeF) wchodzi do KPiR w roku wystawienia i nie
     wcześniej niż w miesiącu wystawienia: koszt potrąca się w roku poniesienia (art. 22 ust. 4
@@ -665,6 +673,8 @@ def zaksieguj_fakture_zakupu(
     # razem z netto), ale środek z korektą nie ma wartości początkowej do policzenia.
     if srodek_trwaly and vat_nieodliczony < 0:
         raise ValueError(f"VAT nieodliczony nie może być ujemny: {vat_nieodliczony}")
+    if miesiac_pierwotny_zamkniety is not None and not korekta_bledu:
+        raise ValueError("miesiac_pierwotny_zamkniety dotyczy tylko korekty z błędu rachunkowego")
 
     # Odczyt faktury, kontrola `status_ksiegowania`, remanent i otwartość
     # miesiąca czytają stan bazy — poza transakcją dwa równoległe wywołania
@@ -776,6 +786,12 @@ def zaksieguj_fakture_zakupu(
                     kod="kpir.ograniczenie_korekta_nieobslugiwana",
                 )
             kwota_kosztu = ograniczenie_kosztu(kwota_kosztu)
+        # Korekta błędu przy zamkniętym miesiącu kosztu pierwotnego: program tego miesiąca nie zmienia, więc wpis
+        # w miesiącu otrzymania ma koszt zero, a zmiana kosztu wraca w wyniku (`poprawa_pierwotnego`).
+        poprawa_pierwotnego: tuple[str, Decimal] | None = None
+        if miesiac_pierwotny_zamkniety is not None:
+            poprawa_pierwotnego = (miesiac_pierwotny_zamkniety, kwota_kosztu)
+            kwota_kosztu = zero
         przychod_z_korekty = zero
         if korekta and kwota_kosztu < zero:
             # Koszt miesiąca nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów,
@@ -812,6 +828,11 @@ def zaksieguj_fakture_zakupu(
             )
             if przychod_z_korekty:
                 ogon_korekty += f", przychód {formatuj_kwote(przychod_z_korekty)} zł (art. 22 ust. 7d)"
+            if poprawa_pierwotnego is not None:
+                ogon_korekty += (
+                    f", zmiana kosztu {formatuj_kwote(poprawa_pierwotnego[1])} zł przypada na "
+                    f"{poprawa_pierwotnego[0]} (miesiąc zamknięty, koszt do poprawy w PIT)"
+                )
         if poza_ksef:
             kol3 = None
             kol5 = row["dostawca_nr_vat"]
@@ -903,6 +924,7 @@ def zaksieguj_fakture_zakupu(
         wartosc_poczatkowa=wartosc_do_progu if srodek_trwaly else None,
         wartosc_powyzej_progu=wartosc_powyzej_progu,
         przychod_w_kpir=przychod_z_korekty,
+        poprawa_pierwotnego=poprawa_pierwotnego,
     )
 
 
