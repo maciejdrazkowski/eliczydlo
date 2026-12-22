@@ -941,6 +941,116 @@ def test_przyjete_usuniecie_straty_usuwa_wiersz(
         watek.wait()
 
 
+def _przyjmij_pola(monkeypatch, **pola: str) -> None:
+    """Formularz straty przyjmuje się z wpisanymi polami. Działa dla każdego dialogu tego okna."""
+
+    def _przyjmij(self):
+        for klucz, tekst in pola.items():
+            self._pola[klucz].setText(tekst)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ekran_modul._FormularzStratyDialog, "exec", _przyjmij)
+
+
+def _odlicz_50000_w_oknie(qtbot, pomost_zadan, ekran, monkeypatch) -> None:
+    """Odliczenie 50 000 zł za 2026 (ręcznie: 50% z 100 000 zł), bez jednorazowego: wiersz nr 1 w `strata_odliczenie`."""
+    _przyjmij_pola(monkeypatch, kwota="50000")
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_STRATY_ZAPIS, ekran_modul._POL_DANE, ekran_modul._POL_STRATY
+    ):
+        ekran._przycisk_odlicz.click()
+
+
+def test_anulowane_usuniecie_odliczenia_zostawia_wiersz(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """C334#2: „Usuń odliczenie…” z odrzuconym potwierdzeniem zostawia wiersz odliczenia 50 000 zł za 2026.
+
+    MUTACJA-DOWOD: usunięcie `if not potwierdz_nieodwracalne(...): return` w `_usun_odliczenie`: odliczenie
+    znika mimo odmowy użytkownika.
+    """
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(qtbot, pomost_zadan, tmp_path)
+    try:
+        _odlicz_50000_w_oknie(qtbot, pomost_zadan, ekran, monkeypatch)
+        assert _odliczenia_w_bazie(sciezka_bazy) == [(1, "50000.00", 2026, 0)]
+        _przyjmij_pola(monkeypatch, odliczenie="1")
+        monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *args, **kwargs: False)
+        ekran._przycisk_usun_odliczenie.click()
+        qtbot.wait(100)
+        assert _odliczenia_w_bazie(sciezka_bazy) == [(1, "50000.00", 2026, 0)]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_przyjete_usuniecie_odliczenia_usuwa_wiersz(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """C334#2: przyjęte potwierdzenie „Usuń odliczenie…” usuwa wiersz odliczenia, a strata 100 000 zł zostaje.
+
+    MUTACJA-DOWOD: zastąpienie `potwierdzone_w_dialogu(self._watek, polecenia.usun_odliczenie_straty)` pustym
+    wywołaniem bez funkcji usuwającej: wiersz odliczenia zostaje.
+    """
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(qtbot, pomost_zadan, tmp_path)
+    try:
+        _odlicz_50000_w_oknie(qtbot, pomost_zadan, ekran, monkeypatch)
+        assert _odliczenia_w_bazie(sciezka_bazy) == [(1, "50000.00", 2026, 0)]
+        _przyjmij_pola(monkeypatch, odliczenie="1")
+        monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *args, **kwargs: True)
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_STRATY_ZAPIS):
+            ekran._przycisk_usun_odliczenie.click()
+        assert _odliczenia_w_bazie(sciezka_bazy) == []
+        assert _lata_strat_w_bazie(sciezka_bazy) == [2025]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_wylicz_z_ksiag_za_rok_z_dochodem_odmawia_bez_straty(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """C334#2: „Wylicz z ksiąg…” za 2026 rok (zamknięty, dochód +80 000 zł) nie wylicza straty i odmawia kodem
+    `podatki.strata_brak_w_roku`. Wiersz `strata_z_lat` zostaje bez zmian.
+
+    MUTACJA-DOWOD: podpięcie `_przycisk_z_ksiag` pod `_dodaj_strate` albo pod `polecenia.dodaj_strate`: nowa strata
+    powstaje albo okno pokazuje inny kod.
+    """
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(qtbot, pomost_zadan, tmp_path)
+    try:
+        _przyjmij_pola(monkeypatch, rok="2026", odliczono_przed="0")
+        with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+            ekran._przycisk_z_ksiag.click()
+        assert len(zapadka_okien_bledu) == 1
+        assert zapadka_okien_bledu[0].tytul == "podatki.strata_brak_w_roku"
+        assert _lata_strat_w_bazie(sciezka_bazy) == [2025]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odliczenie_jednorazowe_zapisuje_flage(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """C334#2: pole „Jednorazowo” trafia do bazy jako `jednorazowe = 1`. Ręcznie: limit jednorazowy to
+    min(5 000 000 zł, 100 000 zł nieodliczonej straty, 80 000 zł dochodu 2026) = 80 000 zł, więc 50 000 zł się mieści.
+
+    MUTACJA-DOWOD: `polecenia.odlicz_strate(..., jednorazowe=dialog.jednorazowe())` zamienione na `jednorazowe=False`:
+    kolumna zostaje 0 i test pada.
+    """
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(qtbot, pomost_zadan, tmp_path)
+    try:
+        _przyjmij_pola(monkeypatch, kwota="50000")
+        monkeypatch.setattr(ekran_modul._FormularzStratyDialog, "jednorazowe", lambda self: True)
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_STRATY_ZAPIS, ekran_modul._POL_DANE, ekran_modul._POL_STRATY
+        ):
+            ekran._przycisk_odlicz.click()
+        assert _odliczenia_w_bazie(sciezka_bazy) == [(1, "50000.00", 2026, 1)]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_odliczenie_ponad_polowe_odmowa_w_oknie_nie_zapisuje(
     qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
