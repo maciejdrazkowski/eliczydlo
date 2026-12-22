@@ -353,6 +353,18 @@ def test_skrot_danych_wplaty_inne_dane_to_zapis_a_te_same_to_powtorka(
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(zapisow,)]
 
 
+def test_odmowa_wplaty_zwalnia_token_i_poprawiona_kwota_sie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    """Zła kwota to odmowa bez wiersza. Poprawiona, wysłana tym samym tokenem, zapisuje jedną wpłatę, a jej
+    powtórka nie dopisuje drugiej."""
+    zla = klient.post("/podatki/wplata", data=_wplata(csrf_sesji, kwota_wplaty="abc"))
+    assert "nie jest poprawną kwotą" in zla.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(0,)]
+    dobra = klient.post("/podatki/wplata", data=_wplata(csrf_sesji))
+    assert dobra.status_code == 200 and "Zapisano wpłatę" in dobra.text
+    klient.post("/podatki/wplata", data=_wplata(csrf_sesji))
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(1,)]
+
+
 def test_usuniecie_nieistniejacej_wplaty_zwalnia_token_i_poprawka_usuwa_wplate(klient, csrf_sesji, baza_ksiegowa):
     assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji, token_operacji=TOKEN + "w")).status_code == 200
     (id_wplaty,) = wiersze(baza_ksiegowa, "SELECT id FROM wplata")[0]

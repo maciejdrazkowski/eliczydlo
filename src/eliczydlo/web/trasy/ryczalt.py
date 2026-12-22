@@ -593,10 +593,15 @@ def post_pit28_xml(
             )
             return {"tekst": uslugi_ryczalt.tekst_zeznania_pit28(zeznanie, miejsce=zeznanie.sciezka.name)}
 
-        # Bez `odmowa_zwalnia_token`: odmowa zmienia nazwę poprzedniego pliku XML na dysku, więc nie jest
-        # czystą odmową przed zapisem.
+        # Odmowa zwalnia token: brakujące dane (np. adres) uzupełnia się na innym ekranie i wysyła ten sam formularz.
+        # Ponowne wykonanie nadpisuje jeden plik roku, więc nie ma drugiego skutku.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "ryczalt_pit28_xml", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "ryczalt_pit28_xml",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         return _strona(
             request,
@@ -625,9 +630,14 @@ def post_pit28_xml_plik(
             )
             return {"plik": str(zeznanie.sciezka)}
 
-        # Bez `odmowa_zwalnia_token` z tego samego powodu co `/ryczalt/pit28-xml`.
+        # Odmowa zwalnia token z tego samego powodu co w `/ryczalt/pit28-xml`.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "ryczalt_pit28_xml_plik", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "ryczalt_pit28_xml_plik",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         if "plik" not in wynik:
             return _strona(

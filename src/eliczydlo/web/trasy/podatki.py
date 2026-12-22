@@ -492,10 +492,15 @@ def zapisz_wplate(
             # `zdanie` niesie numer wpisu i rok, w którym wpis jest w ewidencji (te same słowa co okno i CLI).
             return {"tekst": f"{wynik.zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
 
-        # Bez `odmowa_zwalnia_token`: wpłata jest już zatwierdzona, a tytuł przelewu czyta się po niej,
-        # więc odmowa po zapisie nie może zwolnić tokenu (drugi wpis).
+        # Odmowa zwalnia token: wszystkie padają przed zatwierdzeniem wpłaty. Tytuł przelewu czyta się po nim,
+        # ale jego brak usługa podaje w zdaniu, a nie odmową.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "podatki_wplata", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "podatki_wplata",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
     return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
 

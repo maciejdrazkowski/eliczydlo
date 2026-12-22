@@ -182,13 +182,15 @@ def przygotuj_rozliczenie(
                 f"Eksporty: {', '.join(p.name for p in wynik.eksport)}."
             }
 
-        # Bez `odmowa_zwalnia_token`: rok jest zamknięty po zatwierdzeniu transakcji, a eksporty idą po niej.
+        # Odmowa zwalnia token: bramki gotowości i zamknięcie są w jednej transakcji, a błąd eksportu po niej to
+        # `BazaError`, który tokenu nie zwalnia. Zamkniętego roku usługa drugi raz nie zamyka.
         wynik, stan = operacje.jednorazowo(
             kon.ust,
             "rozliczenie_zamknij_rok",
             token_operacji,
             wykonaj,
             skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, f"Rozliczenie roczne {rok_i}")
         return _strona(request, kon, rok_i, wynik=opis, status=kod)

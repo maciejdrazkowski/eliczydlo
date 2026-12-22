@@ -489,6 +489,12 @@ def test_zeznanie_pit28_xml_zapisuje_plik_z_pozycjami_i_dziennikiem(klient, csrf
         dzisiaj=date(2027, 1, 10),
     )
     zasiej_zus_wlasciciela(baza_ksiegowa, rok=2026)
+    # Bez adresu jest odmowa. Adres wpisuje się na innym ekranie, a ten sam formularz ma potem zadziałać.
+    bez_adresu = klient.post(
+        "/ryczalt/pit28-xml",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rok": "2026"},
+    )
+    assert "Wpisz go w danych zeznania PIT-36 za 2026 na ekranie Podatki" in bez_adresu.text
     uslugi_podatki.zapisz_dane_pit36(ustawienia.cfg, baza_ksiegowa, 2026, adres=_ADRES, malzonek=None)
 
     odp = klient.post(
@@ -510,6 +516,7 @@ def test_zeznanie_pit28_xml_zapisuje_plik_z_pozycjami_i_dziennikiem(klient, csrf
 def test_strona_pokazuje_do_zaplaty_po_wplacie_zaliczki_ryczaltu(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     # Ta sama ewidencja co wyżej: ryczałt 9 425 zł. Wpłacone 6 000 zł za marzec, do zapłaty 9 425 − 6 000 = 3 425 zł.
     uslugi_ryczalt.dodaj_przychod(
+        ustawienia.cfg,
         baza_ksiegowa,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 3, 1),
