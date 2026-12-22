@@ -20,7 +20,7 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.harmonogram import ostrzezenie_dla_pulpitu
 from eliczydlo.bledy import nazwa_bledu
-from eliczydlo.uslugi.rozliczenie import _blokady_uzytkownika, _miesiace_okresu_obrotowego
+from eliczydlo.uslugi.rozliczenie import _blokady_uzytkownika, _miesiace_okresu_obrotowego, _odmowa_profilu
 
 #: Napisy `Konfiguracja.rodzaj_ksiegi` — brane z `core.config
 #: .RODZAJ_KSIEGI`, czyli z tego samego słownika, który tłumaczy formę
@@ -348,6 +348,10 @@ def dane_pulpitu(
             )
 
     blokady = _blokady_uzytkownika(cfg, conn, dzisiaj)
+    # Pulpit nie czyta stanu miesiąca, więc odmowę profilu bieżącego miesiąca dokłada tu, a nie w stanie.
+    odmowa = _odmowa_profilu(cfg, conn, dzisiaj)
+    if odmowa is not None:
+        blokady = (*blokady, odmowa)
 
     return DanePulpitu(
         rok=rok,
