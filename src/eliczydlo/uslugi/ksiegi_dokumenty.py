@@ -1096,10 +1096,10 @@ def _sprawdz_dekret_przed_numerem(
     elif seria == "ZAL" and dane.zaliczka is not None:
         data_zaplaty = dane.zaliczka.data_otrzymania if data_zdarzenia is None else data_zdarzenia
         data_zaksiegowania_zal = max(data_zaplaty, dane.data_wystawienia)
-        kroki = [
-            ("zaliczka_wplata", kwoty_dokumentu, data_zaplaty, data_zaksiegowania_zal, None),
-            ("zaliczka_faktura", kwoty_dokumentu, data_zaplaty, data_zaksiegowania_zal, None),
-        ]
+        kroki = [("zaliczka_faktura", kwoty_dokumentu, data_zaplaty, data_zaksiegowania_zal, None)]
+        if data_zdarzenia is None:
+            # Wpłatę zaliczki księguje tylko wystawienie; korekta jej nie rusza (patrz koryguj_zadekretuj_i_zasil_rejestr).
+            kroki.insert(0, ("zaliczka_wplata", kwoty_dokumentu, data_zaplaty, data_zaksiegowania_zal, None))
     elif seria == "ROZ" and termin is not None:
         kroki = [
             (
@@ -1165,7 +1165,7 @@ def _zadekretuj_fakture(
 
     FV: sprzedaż krajowa (netto, VAT, brutto z faktury).
 
-    ZAL: wpłata zaliczki na rachunek (bez dokumentu, bo wpłata to zdarzenie kasowe), a na
+    ZAL: wpłata zaliczki na rachunek (bez dokumentu, bo wpłata to zdarzenie kasowe; korekta jej nie zapisuje), a na
     dokumencie faktury VAT należny od zaliczki. Data operacji obu to dzień otrzymania zapłaty
     (art. 19a ust. 8 ustawy o VAT). Kwoty z `DaneZaliczki`, ten sam wzór co w XML i rejestrze.
 
@@ -1208,16 +1208,20 @@ def _zadekretuj_fakture(
             )
         data_zaplaty = zaliczka.data_otrzymania if data_zdarzenia is None else data_zdarzenia
         data_zaksiegowania_zal = max(data_zaplaty, dane.data_wystawienia)
-        wplata = ksiegi_dekretacja.zadekretuj(
-            conn,
-            wzor=ksiegi_dekretacja.schemat("zaliczka_wplata"),
-            kwoty=kwoty,
-            data_operacji=data_zaplaty,
-            data_zaksiegowania=data_zaksiegowania_zal,
-            opis=f"Wpłata zaliczki na fakturę {numer}",
-            dokument_id=None,
-            konta=konta,
-        )
+        # Korekta (`data_zdarzenia`) nie zapisuje wpłaty: ta zostaje tak, jak ją zaksięgowano przy wystawieniu.
+        wplaty_ids: tuple[int, ...] = ()
+        if data_zdarzenia is None:
+            wplata = ksiegi_dekretacja.zadekretuj(
+                conn,
+                wzor=ksiegi_dekretacja.schemat("zaliczka_wplata"),
+                kwoty=kwoty,
+                data_operacji=data_zaplaty,
+                data_zaksiegowania=data_zaksiegowania_zal,
+                opis=f"Wpłata zaliczki na fakturę {numer}",
+                dokument_id=None,
+                konta=konta,
+            )
+            wplaty_ids = (wplata.dekret_id,)
         dekret = ksiegi_dekretacja.zadekretuj(
             conn,
             wzor=ksiegi_dekretacja.schemat("zaliczka_faktura"),
@@ -1228,7 +1232,7 @@ def _zadekretuj_fakture(
             dokument_id=dokument_id,
             konta=konta,
         )
-        return dekret, (wplata.dekret_id,)
+        return dekret, wplaty_ids
     if seria != "ROZ":
         raise KsiegiError(
             f"Seria {seria} nie ma dekretu w księgach spółki.", kod="ksiegi.dokument_niespojny"
@@ -1742,7 +1746,10 @@ def koryguj_zadekretuj_i_zasil_rejestr(
             f"Faktura {numer_korygowanej} nie ma czynnego dekretu — nie ma czego stornować.",
             kod="ksiegi.dokument_bez_dekretu",
         )
-    rola = _ROLA_POMOCNICZA.get(plan.seria)
+    # Wpłata zaliczki (130 / 201) nie zmienia się przy korekcie ZAL: pieniądze są na rachunku, a
+    # nadwyżka nad nową kwotą zostaje zobowiązaniem wobec nabywcy aż do zwrotu z wyciągu. Storno i
+    # ponowne zapisanie wpłaty zdejmowały z konta 130 kwotę, której bank nie oddał.
+    rola = _ROLA_POMOCNICZA["ROZ"] if plan.seria == "ROZ" else None
     pomocniczy_id: int | None = None
     if rola is not None:
         pomocniczy_id = ksiegi_dekretacja.pomocniczy_czynny(
