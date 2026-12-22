@@ -484,6 +484,13 @@ class EkranObrotySalda(QWidget):
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia == _POL_OBROTY:
+            # Zestawienie poprzedniego okresu nie zostaje pod nowym wyborem: po nieudanym odczycie tabela, panel
+            # szczegółów i etykieta okresu są puste, tak jak etykieta stanu mówi, że zestawienia nie wczytano.
+            self._wiersze = ()
+            self._tabela.setRowCount(0)
+            self._etykieta_okres.setText("Okres obrotowy: —")
+            self._ustaw_szczegoly(None)
         self._przycisk_odswiez.setEnabled(True)
         self._zaslona.ukryj()
         self._etykieta_stan.setText("Nie udało się wczytać zestawienia.")

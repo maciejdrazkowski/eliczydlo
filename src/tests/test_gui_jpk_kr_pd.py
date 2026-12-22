@@ -115,6 +115,36 @@ def test_potwierdz_zakres_bez_okresu_nie_wysyla_zlecenia(ekran, monkeypatch):
 # --- odpowiedź w pytaniu: „Nie” nie wysyła nic, „Tak” wysyła dokładnie jedno zlecenie ---
 
 
+def test_zmiana_okresu_czysci_plik_i_korekte(ekran, monkeypatch):
+    """Plik za 2026 i zaznaczona korekta nie przechodzą na 2025: przycisk „Otwórz plik” nie wskazuje już pliku,
+    a korekta wraca do odznaczonej. Bez tego „Otwórz plik” pokazałby plik za inny okres."""
+    monkeypatch.setattr(ekran, "_odswiez_stan", lambda okres_id: None)
+    ekran._wybor_okresu.addItem("— wybierz okres —", None)
+    ekran._wybor_okresu.addItem("2026", 7)
+    ekran._wybor_okresu.addItem("2025", 6)
+    ekran._wybor_okresu.setCurrentIndex(1)
+    ekran._otworz_plik.ustaw_plik("eksport/JPK_KR_PD_2026.xml")
+    ekran._checkbox_korekta.setChecked(True)
+
+    ekran._wybor_okresu.setCurrentIndex(2)
+
+    assert ekran._otworz_plik._sciezka is None
+    assert not ekran._checkbox_korekta.isChecked()
+
+
+def test_zmiana_podmiotu_czysci_plik_korekte_i_zapis(ekran):
+    """Zmiana podmiotu zdejmuje wszystko, co dotyczy poprzedniej spółki: plik, korektę i napis „Zapisano”."""
+    ekran._otworz_plik.ustaw_plik("eksport/JPK_KR_PD_2026.xml")
+    ekran._checkbox_korekta.setChecked(True)
+    ekran._etykieta_zapisu.setText("Zapisano JPK_KR_PD_2026.xml")
+
+    ekran._podmiot_zmieniony("podmiot-drugi")
+
+    assert ekran._otworz_plik._sciezka is None
+    assert not ekran._checkbox_korekta.isChecked()
+    assert ekran._etykieta_zapisu.text() == ""
+
+
 def _pytania_zwracaja(monkeypatch, odpowiedz) -> list[str]:
     """Podmienia `QMessageBox.question` na odpowiedź `odpowiedz`; zwraca tytuły pytań, które padły."""
     tytuly: list[str] = []

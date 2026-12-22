@@ -47,7 +47,8 @@ def _wybrany(lista: tuple[uslugi_spolka.Wspolnik, ...], wybrany: str) -> uslugi_
     return lista[0]
 
 
-_MIESIAC = re.compile(r"[0-9]{4}-[0-9]{2}")
+#: Ta sama reguła co `uslugi.spolka_cywilna`: miesiąc `2027-13` to odmowa na stronie, a nie pusty odczyt.
+_MIESIAC = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 
 
 def _odmowa_miesiaca(miesiac: str) -> str:
@@ -307,9 +308,11 @@ def skladki_zapisz(
         tytul="Wspólnicy spółki cywilnej",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
+        # Wynik niesie kwoty, więc przeładowanie by je zgubiło: odsyłacz na miesiąc. Skrót danych sprawia, że
+        # kolejny zapis z tego formularza (inny miesiąc albo kwota) to nowy zapis, a nie powtórka.
+        odswiez=_odswiez_miesiac(miesiac),
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 

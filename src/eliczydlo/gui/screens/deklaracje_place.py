@@ -56,7 +56,7 @@ from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.podatki.pcc import POZYCZKA_DLA_WSPOLNIKA
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI, WynikPozyczkiWspolnika
-from eliczydlo.uslugi.rezydencja import OSOBY as OSOBY_REZYDENCJI, Rezydencja
+from eliczydlo.uslugi.rezydencja import OSOBY as OSOBY_REZYDENCJI, Rezydencja, ZDANIE_BRAK_REZYDENCJI
 from eliczydlo.uslugi.place import PlikPit4R, PlikPit8ar, WierszPit11, WynikWystawieniaPit11
 
 if TYPE_CHECKING:
@@ -81,6 +81,8 @@ _POL_USUN_POZYCZKE = "deklaracje_place_usun_pozyczke"
 _POL_REZYDENCJA = "deklaracje_place_rezydencja_odbiorcy"
 _POL_LISTA_REZYDENCJI = "deklaracje_place_lista_rezydencji"
 _POL_IFT = "deklaracje_place_zestawienie_ift"
+#: Pozycja pusta na liście osób rezydencji: od osoby zależy formularz, więc program nie wybiera jej za ciebie.
+_BEZ_WYBORU_OSOBY = "(bez wyboru)"
 _POL_WPISZ_PIT8AR = "deklaracje_place_wpisz_pit8ar"
 _POL_ZAPISZ_PIT8AR = "deklaracje_place_zapisz_pit8ar"
 _POL_USUN_PIT8AR = "deklaracje_place_usun_pit8ar"
@@ -190,7 +192,9 @@ class EkranDeklaracjePlace(QWidget):
         self._tabela_pit11 = QTableWidget(0, len(_KOLUMNY_PIT11))
         self._tabela_pit11.setHorizontalHeaderLabels(_KOLUMNY_PIT11)
         zastosuj_wyglad_tabeli(self._tabela_pit11)
-        self._tabela_pit11.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        # Zaznaczony wiersz to osoba, dla której przycisk zapisze PIT-11, więc zaznaczenie jest pojedyncze i całe.
+        self._tabela_pit11.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._tabela_pit11.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._tabela_pit11.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
 
         self._przycisk_zapisz = QPushButton("Zapisz PIT-4R…")
@@ -372,6 +376,7 @@ class EkranDeklaracjePlace(QWidget):
             _POL_LISTA_POZYCZEK,
             _POL_USUN_POZYCZKE,
             _POL_REZYDENCJA,
+            _POL_LISTA_REZYDENCJI,
             _POL_IFT,
             _POL_WPISZ_PIT8AR,
             _POL_USUN_PIT8AR,
@@ -480,7 +485,8 @@ class EkranDeklaracjePlace(QWidget):
         elif id_polecenia == _POL_REZYDENCJA:
             self._pokaz_rezydencje(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_LISTA_REZYDENCJI:
-            self._pokaz_linie(wynik)  # type: ignore[arg-type]
+            # Pusta lista mówi to samo co CLI, a nie pustym polem, które wygląda na przycisk bez działania.
+            self._pokaz_linie(wynik or (ZDANIE_BRAK_REZYDENCJI,))  # type: ignore[arg-type]
         elif id_polecenia == _POL_IFT:
             self._pokaz_linie(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_PRZYCHODY_PIT8AR:
@@ -1204,9 +1210,12 @@ class EkranDeklaracjePlace(QWidget):
             if not ok:
                 return
             wpisane[klucz] = tekst
-        opisy = list(OSOBY_REZYDENCJI)
+        opisy = [_BEZ_WYBORU_OSOBY, *OSOBY_REZYDENCJI]
         wybor, ok = QInputDialog.getItem(self, "Rezydencja odbiorcy", "Osoba:", opisy, 0, False)
         if not ok:
+            return
+        if wybor == _BEZ_WYBORU_OSOBY:
+            QMessageBox.warning(self, "Rezydencja odbiorcy", "Wybierz osobę: fizyczna albo prawna.")
             return
         powiazanie, ok = QInputDialog.getItem(
             self, "Rezydencja odbiorcy", "Powiązanie z kartoteką płacową:", ["zostaw", "zdejmij"], 0, False

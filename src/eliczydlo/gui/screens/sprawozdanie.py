@@ -314,10 +314,22 @@ class EkranSprawozdanie(QWidget):
         return self._wybor_okresu.currentData()
 
     def _okres_zmieniony(self, _indeks: int) -> None:
-        # Kategoria jednostki dotyczyła poprzedniego okresu.
+        # Kurs NBP i kategoria jednostki dotyczyły poprzedniego okresu. Tabele i wynik też: gdy nowy okres
+        # odmówi, ekran nie może pokazywać kwot z poprzedniego.
+        self._kurs_eur.clear()
         self._etykieta_progi.setText("Kategoria jednostki: —")
         self._etykieta_pozycje.setText("")
+        self._wyczysc_wynik()
         self.odswiez()
+
+    def _wyczysc_wynik(self) -> None:
+        self._etykieta_okres.setText("Okres obrotowy: —")
+        self._etykieta_polityka.setText("")
+        self._etykieta_wynik.setText("")
+        self._etykieta_stan.setText("")
+        self._etykieta_werdykt.setText("")
+        for tabela in (self._tabela_aktywa, self._tabela_pasywa, self._tabela_rzis):
+            tabela.setRowCount(0)
 
     def _ustaw_okresy(self, okresy: tuple[WierszOkresuObrotowego, ...]) -> None:
         """Wypełnia listę bez zmiany wyboru; pierwszy odczyt wybiera najnowszy, ten sam co `None`."""
@@ -487,6 +499,8 @@ class EkranSprawozdanie(QWidget):
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._dane = None
         self._dzien_dokumentacji = None
+        # Kurs NBP wpisany dla poprzedniego podmiotu nie może policzyć progu nowego.
+        self._kurs_eur.clear()
         self._ustaw_okresy(())
         self._etykieta_okres.setText("Okres obrotowy: —")
         self._etykieta_polityka.setText("")
