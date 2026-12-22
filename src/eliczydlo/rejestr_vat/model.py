@@ -1524,6 +1524,12 @@ def zasilanie_zakup(
         faktura = _faktura_zakupu(conn, faktura_zakupu_id)
         if istniejacy is None and faktura["sprzedawca_nazwa"] == NAZWA_SPRZEDAWCY_TESTOWEGO:
             return None
+        # Zakup z KSeF bez pliku XML nie ma odpowiedzi o P_16: odmowa, a nie zgadywanie MK. Wiersz `brak` do JPK
+        # nie wchodzi, więc jego XML nie jest potrzebny.
+        if prawo_do_odliczenia != "brak":
+            faktury_odtworz.wymagaj_xml_zakupu_z_ksef(
+                conn, faktura_zakupu_id, "czy sprzedawca rozlicza VAT metodą kasową (P_16)"
+            )
         dostawca_kasowy = _dostawca_na_metodzie_kasowej(conn, faktura_zakupu_id, dokument_zakupu)
         dokument: DokumentZakupu | None = "MK" if dostawca_kasowy else dokument_zakupu
         # Zakup z KSeF: dzień wpływu to dzień przydzielenia numeru KSeF

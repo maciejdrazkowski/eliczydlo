@@ -1047,3 +1047,41 @@ def test_lista_zakupow_bez_mk_pokazuje_naprawialne_i_zablokowane(conn, cfg, tmp_
     assert len(zdania) == 1
     assert "Poleceniem się nie naprawi" in zdania[0]
     assert "złożono już JPK" in zdania[0]
+
+
+def test_zakup_z_ksef_bez_xml_odmawia_przy_prawie_do_odliczenia(conn):
+    """Zakup z KSeF bez pliku XML: bez XML nie wiadomo, czy sprzedawca ma P_16, więc zasilanie odmawia
+    `faktury.zakup_bez_xml` i nic nie zapisuje. Ręcznie: netto 1000,00 zł, VAT 230,00 zł, zakup z KSeF."""
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-11-10")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = NULL WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    with pytest.raises(VatJpkError) as blad:
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    assert blad.value.kod == "faktury.zakup_bez_xml"
+    assert _krotki(conn, "SELECT COUNT(*) FROM rejestr_vat_zakup") == [(0,)]
+
+
+def test_zakup_z_ksef_bez_xml_przy_prawie_brak_przechodzi(conn):
+    """Prawo `brak` nie wchodzi do JPK, więc brak XML go nie zatrzymuje: wiersz powstaje bez kwot i bez MK."""
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-11-10")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = NULL WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="brak")
+
+    assert _krotki(conn, "SELECT prawo_do_odliczenia, dokument_zakupu FROM rejestr_vat_zakup") == [("brak", None)]
+
+
+def test_zakup_spoza_ksef_bez_xml_idzie_bez_mk(conn):
+    """Faktura spoza KSeF nie ma XML z zasady, więc nie odmawia, a P_16 nie zna. Program nie zgaduje MK:
+    wiersz dostaje `dokument_zakupu` NULL (bez odpowiedzi MK od wołającego)."""
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-11-10")
+    conn.execute(
+        "UPDATE faktura_zakupu SET zrodlo = 'poza_ksef', sciezka_xml = NULL WHERE id = ?", (faktura_id,)
+    )
+    conn.commit()
+
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+
+    assert _krotki(conn, "SELECT kasowa, dokument_zakupu FROM rejestr_vat_zakup") == [(0, None)]

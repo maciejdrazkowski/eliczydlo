@@ -908,6 +908,15 @@ def _fa_z_dokumentu(sciezka: Path, opis: str, cel: str) -> etree._Element:
         raise ValueError(f"Plik XML {opis} ({sciezka}) {blad}") from blad
 
 
+def wymagaj_xml_zakupu_z_ksef(conn: sqlite3.Connection, faktura_zakupu_id: int, cel: str) -> None:
+    """Zakup z KSeF bez pliku XML to odmowa `faktury.zakup_bez_xml`: bez XML nie wiadomo, `cel`, więc program nie
+    zgaduje. Zakup spoza KSeF (`zrodlo = 'poza_ksef'`) nie ma XML z zasady i tu nie odmawia. Nieczytelny XML to
+    osobna sprawa: `odpowiedz_p16_zakupu` daje wtedy brak odpowiedzi."""
+    zakup = _zakup(conn, faktura_zakupu_id)
+    if zakup.zrodlo == "ksef" and (not zakup.sciezka_xml or not Path(zakup.sciezka_xml).is_file()):
+        raise _brak_xml_zakupu(zakup, cel)
+
+
 class ZakupXmlError(VatJpkError, ValueError):
     """XML faktury zakupu nie daje się odczytać: pliku nie ma (`faktury.zakup_bez_xml`) albo plik nie czyta się jako
     FA(3) (`faktury.zakup_xml_nieczytelny`). Kod mówi, który przypadek to był, a komunikat podaje drogę wyjścia.
