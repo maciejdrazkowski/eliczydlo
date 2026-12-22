@@ -295,6 +295,19 @@ def test_usuniecie_pozycji_bez_wplaty_zostaje_w_dzienniku_a_z_wplata_odmawia(
 
 
 @SPOLKA
+def test_cit8e_pobierz_zly_skrot_to_400(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Plik CIT-8E oddaje się tylko z SHA-256 z wyniku przygotowania; zły skrót to 400."""
+    odp = klient.post(
+        "/estonski/cit8e/pobierz",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "p", "rok": "2027",
+            "imie": "Jan", "nazwisko": "Kowalski", "data_wypelnienia": "2028-02-01", "sha256": "nie-skrot",
+        },
+    )
+    assert odp.status_code == 400
+
+
+@SPOLKA
 @pokrywa_mutacje("cit8e_estonski")
 def test_cit8e_zapisuje_plik_i_wpis_w_dzienniku(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
     _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)

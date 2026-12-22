@@ -8,9 +8,11 @@ człowiek, a odmowę (warunek niespełniony, termin, nadpłata, brak imienia) wy
 
 from __future__ import annotations
 
+import hashlib
+import re
 from datetime import date
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.bledy import NieprawidloweDaneError
@@ -20,9 +22,11 @@ from eliczydlo.podatki import estonski as podatki_estonski
 from eliczydlo.web import formaty, operacje
 from eliczydlo.web.akcje import Wynik, uruchom
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 
 router = APIRouter()
 EKRAN = Ekran(klucz="estonski", sciezka="/estonski")
+_SKROT_SHA256 = re.compile(r"[0-9a-f]{64}")
 _TYTUL = "Estoński CIT"
 _TOKENY = ("oswiadczenia", "zawiadomienie", "status", "podstawa", "podstawa_usun", "zaplata", "cit8e")
 
@@ -244,6 +248,38 @@ def zaplata(
     )
 
 
+@router.post("/estonski/cit8e/pobierz")
+def cit8e_pobierz(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    imie: str = Form(""),
+    nazwisko: str = Form(""),
+    data_wypelnienia: str = Form(""),
+    sha256: str = Form(""),
+) -> Response:
+    """Oddaje plik CIT-8E zapisany tą samą funkcją co `/estonski/cit8e`. Plik powstaje od nowa; gdy
+    dane zmieniły się od wydruku (inny SHA-256), plik nie jest oddawany."""
+    if not _SKROT_SHA256.fullmatch(sha256):
+        raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            wynik = polecenia.cit8e_estonski(
+                kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: estoński, CIT-8E za {rok} (pobranie)"),
+                rok=_liczba(rok, "rok"), imie=imie, nazwisko=nazwisko,
+                data_wypelnienia=_data(data_wypelnienia, "data wypełnienia"),
+            )
+        except NieprawidloweDaneError as blad:
+            raise HTTPException(status_code=409, detail=str(blad)) from blad
+        if hashlib.sha256(wynik.xml_bytes).hexdigest() != sha256:
+            raise HTTPException(
+                status_code=409,
+                detail="Dane zmieniły się od wydruku (inny SHA-256). Plik zapisano na nowo; sprawdź go i pobierz ponownie.",
+            )
+        return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
+
+
 @router.post("/estonski/cit8e")
 def cit8e(
     request: Request,
@@ -259,7 +295,10 @@ def cit8e(
             rok=_liczba(rok, "rok"), imie=imie, nazwisko=nazwisko,
             data_wypelnienia=_data(data_wypelnienia, "data wypełnienia"),
         )
-        return Wynik((f"CIT-8E za {wynik.rok} zapisany i zwalidowany schematem: {wynik.sciezka.name}.",))
+        return Wynik((
+            f"CIT-8E za {wynik.rok} zapisany i zwalidowany schematem: {wynik.sciezka.name}.",
+            f"SHA-256: {hashlib.sha256(wynik.xml_bytes).hexdigest()}",
+        ))
 
     return uruchom(
         request, EKRAN, operacja="estonski_cit8e", tytul=_TYTUL, token=token_operacji,
