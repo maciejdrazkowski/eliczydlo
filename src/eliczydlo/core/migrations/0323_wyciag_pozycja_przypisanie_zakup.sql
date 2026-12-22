@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS wyciag_pozycja_przypisanie_zakup (
     pozycja_id INTEGER NOT NULL REFERENCES wyciag_pozycja (id),
     faktura_zakupu_id INTEGER NOT NULL REFERENCES faktura_zakupu (id),
     kwota_grosze INTEGER NOT NULL CHECK (kwota_grosze > 0),
+    entity_id TEXT NOT NULL DEFAULT '',
     UNIQUE (pozycja_id, faktura_zakupu_id)
 );
 
@@ -21,4 +22,15 @@ WHEN (SELECT COALESCE(SUM(kwota_grosze), 0) FROM wyciag_pozycja_przypisanie_zaku
    > (SELECT CAST(ROUND(ABS(CAST(kwota AS REAL)) * 100) AS INTEGER) FROM wyciag_pozycja WHERE id = NEW.pozycja_id)
 BEGIN
     SELECT RAISE(ABORT, 'Przydziały zapłaty przekraczają jej kwotę na wyciągu.');
+END;
+
+-- Znacznik podmiotu jak w 0157: każda tabela biznesowa ma go nieść (test_core_podmiot). Tabela jest nowa,
+-- więc nie ma wierszy do uzupełnienia wstecznie; wyzwalacz wypełnia znacznik dla każdego nowego przydziału.
+CREATE TRIGGER IF NOT EXISTS trg_wyciag_pozycja_przypisanie_zakup_entity_id
+AFTER INSERT ON wyciag_pozycja_przypisanie_zakup
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE wyciag_pozycja_przypisanie_zakup
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
 END;
