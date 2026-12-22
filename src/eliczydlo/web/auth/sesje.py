@@ -46,6 +46,22 @@ def zgodne(a: str, b: str) -> bool:
     return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
 
 
+def csrf_formularza(csrf: str, entity_id: str) -> str:
+    """Token renderowany do formularzy: surowy token sesji z podmiotem, na który formularz
+    narysowano (`<csrf>.<entity_id>`). Po przełączeniu podmiotu formularz z poprzedniego
+    podmiotu nie przechodzi, bo sesja już wskazuje inny podmiot."""
+    return f"{csrf}.{entity_id}"
+
+
+def csrf_formularza_zgodny(podany: str, csrf: str, entity_id: str) -> bool:
+    """Token z podmiotem musi pasować do sesji: surowy token i podmiot z tokenu. Token bez
+    podmiotu (strona narysowana przed wdrożeniem tej zasady) sprawdza się samym tokenem sesji."""
+    surowy, kropka, podmiot = podany.partition(".")
+    if not zgodne(surowy, csrf):
+        return False
+    return not kropka or zgodne(podmiot, entity_id)
+
+
 def csrf_logowania(klucz_sesji: bytes) -> str:
     losowe = secrets.token_urlsafe(24)
     return f"{losowe}.{_podpis(klucz_sesji, losowe)}"
