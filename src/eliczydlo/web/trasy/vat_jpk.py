@@ -342,9 +342,16 @@ def _widok(
             # formularz wysyłki nie pojawia się, bo zlecenie zawsze padłoby w kolejce (C256#9).
             widok["osoba_fizyczna"] = kon.cfg.forma_prawna == "jdg"
         if uzgodnienie:
-            raport = polecenia.uzgodnij_kpir_jpk(kon.cfg, kon.conn, okres, kontekst=kontekst)
-            widok["raport"] = raport.tekst_raportu()
-            widok["raport_zgodne"] = raport.zgodne
+            # Odmowa `zbierz` (np. import usług bez prawa do odliczenia) to treść dla człowieka, nie 500:
+            # CLI i okno pokazują ją tak samo.
+            raport, odmowa_uzgodnienia = odczyt_lub_odmowa(
+                lambda: polecenia.uzgodnij_kpir_jpk(kon.cfg, kon.conn, okres, kontekst=kontekst)
+            )
+            if raport is not None:
+                widok["raport"] = raport.tekst_raportu()
+                widok["raport_zgodne"] = raport.zgodne
+            else:
+                widok["blad"] = " ".join(dict.fromkeys(k for k in (widok["blad"], odmowa_uzgodnienia) if k))
     return widok
 
 
@@ -964,6 +971,7 @@ def generuj_v7k(
             ),
             lambda wynik: wynik.dane.odmowy_pliku,
             "JPK_V7K",
+            ostrzezenie_z=lambda wynik: wynik.ostrzezenie_po_deklaracji,
         )
 
 

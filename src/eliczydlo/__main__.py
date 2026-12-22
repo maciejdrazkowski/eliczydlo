@@ -5496,6 +5496,10 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
         return 1
 
     print(f"JPK_V7K za {wynik.okres} zapisany: {wynik.sciezka_xml}")
+    # Ta sama uwaga o wyłączeniach z metody kwartalnej, co na ekranie VAT i stronie (art. 99 ust. 3e).
+    from eliczydlo.jpk.v7k import WYKLUCZENIA_KWARTALNE
+
+    print(WYKLUCZENIA_KWARTALNE)
     if wynik.ostrzezenie:
         print(wynik.ostrzezenie)
     print(
@@ -12873,6 +12877,7 @@ _POLA_USTAWIEN_FIRMY: dict[str, str] = {
     "dzialalnosc.status_vat": "status_vat",
     "jpk.kod_urzedu_skarbowego": "kod_urzedu_skarbowego",
     "podatnik.email": "email",
+    "spolka.email": "email",
     "firma.pkd": "pkd",
 }
 
@@ -12900,6 +12905,11 @@ def _polecenie_ustawienia_firma(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
+        wlasciwy = uslugi_ustawienia.klucz_emaila(cfg)
+        obcy = [k for k in nowe if k.endswith(".email") and k != wlasciwy]
+        if obcy:
+            print(f"BŁĄD: klucz {obcy[0]!r} nie dotyczy tej formy prawnej; e-mail zapisuje się jako {wlasciwy!r}.")
+            return 1
         dane = uslugi_ustawienia.dane_firmy(cfg)
         zmiany = tuple(
             uslugi_ustawienia.ZmianaUstawienia(
@@ -25262,14 +25272,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
 
     if args.polecenie == "jpk":
-        # Pod bramą stoi WYŁĄCZNIE `pkpir` — struktura JPK_PKPiR(3) jest
+        # Pod bramą stoją `pkpir` i `uzgodnij`: uzgodnienie zestawia KPiR, więc spółka z o.o. dostaje odmowę. Struktura JPK_PKPiR(3) jest
         # księgą przychodów i rozchodów przepisaną do XML-a. Reszta
         # grupy przechodzi dla obu form: `v7m`/`wyslij`/`uzgodnij` to
         # VAT, a `st` to ewidencja środków trwałych, którą składa każdy
         # podatnik obowiązany przesyłać JPK_V7M (patrz nagłówek
         # `jpk/st.py`). Okno mówi to samo: `VAT i JPK` ma domyślne
         # `OBIE_KSIEGI`.
-        if args.jpk_polecenie == "pkpir":
+        if args.jpk_polecenie in ("pkpir", "uzgodnij"):
             odmowa = _brama_ksiege_kpir(args)
             if odmowa is not None:
                 return odmowa
