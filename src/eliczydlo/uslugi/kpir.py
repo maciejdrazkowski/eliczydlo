@@ -261,7 +261,7 @@ def opis_kosztu_zakupu(wynik: kpir_model.WynikKsiegowaniaFaktury) -> str:
             f"{koszt} Wartość początkowa środka {wartosc} zł przekracza {prog} zł "
             "(art. 22d ust. 1 ustawy o PIT): koszt powstanie odpisami, gdy środek "
             "zostanie przyjęty w ewidencji środków trwałych "
-            f"(kpir srodek-trwaly przyjmij --wartosc {wartosc}). Do tego czasu "
+            f"(kpir srodek-trwaly przyjmij --wartosc {wartosc} --faktura-id {wynik.faktura_zakupu_id}). Do tego czasu "
             "pozycja zostaje w skrzynce pracy."
         )
     return (
