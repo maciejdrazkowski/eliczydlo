@@ -67,6 +67,48 @@ def test_pojazd_100_procent_bez_podstawy_to_odmowa_bez_wiersza(klient, csrf_sesj
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
 
 
+def test_zapis_korekty_przeladowuje_widok_zeby_formularz_dostal_nowy_token(klient, csrf_sesji, baza_ksiegowa):
+    """Po udanym zapisie odpowiedź niesie HX-Refresh: strona się przeładowuje i formularz ma nowy token operacji.
+    Bez tego drugie wysłanie z tym samym tokenem i innymi danymi dostałoby wynik pierwszego zapisu."""
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+
+    odp = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "udzial": "50"},
+    )
+
+    assert odp.status_code == 200
+    assert odp.headers.get("HX-Refresh") == "true"
+
+
+def test_odmowa_pojazdu_zwalnia_token_i_poprawione_dane_przechodza(klient, csrf_sesji, baza_ksiegowa):
+    """Odmowa bez zapisu nie zużywa tokenu: 100 % bez podstawy jest odmawiane, a ten sam formularz z 50 % zapisuje
+    pojazd (VAT 230 zł × 1/2 = 115 zł). Dawniej token zamknięty odmową dawał tę samą odmowę jako powtórkę."""
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+
+    odmowa = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "udzial": "100"},
+    )
+    assert "komunikat-blad" in odmowa.text
+
+    poprawka = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "udzial": "50"},
+    )
+
+    assert "Pojazd z faktury zakupu" in poprawka.text
+    assert "komunikat-blad" not in poprawka.text
+    wiersze = baza_ksiegowa.execute(
+        "SELECT udzial FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [("0.5",)]
+
+
 @pokrywa_mutacje("zmiana_przeznaczenia_vat")
 def test_zmiana_przeznaczenia_z_formularza_zapisuje_wpis(klient, csrf_sesji, baza_ksiegowa):
     faktura = _zakup_srodka(baza_ksiegowa, netto="20000.00", vat="4600.00", data="2026-12-10")

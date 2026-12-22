@@ -41,7 +41,7 @@
   </details>
   <details class="sekcja" id="korekty-pojazd">
     <summary>Pojazd z zakupu (art. 86a)</summary>
-    <p class="przytlumiony">Pełne odliczenie tylko przy przewozie co najmniej 10 osób albo wyłącznym użyciu z ewidencją przebiegu; inaczej połowa VAT. Wpisz przed zaksięgowaniem faktury.</p>
+    <p class="przytlumiony">Program przyjmuje 100 % VAT tylko przy przewozie co najmniej 10 osób albo wyłącznym użyciu z ewidencją przebiegu (art. 86a ust. 3 i 4 pkt 1). Inne podstawy ustawy (konstrukcja pojazdu, art. 86a ust. 4 pkt 2 i ust. 9; odprzedaż, najem albo leasing bez ewidencji, ust. 5) program jeszcze nie obsługuje: przy takim pojeździe przyjmuje tylko 50 %. Wpisz przed zaksięgowaniem faktury.</p>
     {% call formularz("/vat-jpk/korekty/pojazd", "wynik-korekty-pojazd", token_pojazd, "Zapisz pojazd") %}
       {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", podpowiedz="numer faktury zakupu", prefiks="korekty-pojazd-") }}
       {{ wybor("udzial", "Udział VAT do odliczenia", [("50", "50 % VAT"), ("100", "100 % VAT")], prefiks="korekty-pojazd-") }}

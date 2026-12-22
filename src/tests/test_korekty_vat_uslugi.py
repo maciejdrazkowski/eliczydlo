@@ -480,6 +480,10 @@ def test_pelne_100_procent_bez_podstawy_odmowa(conn):
             kontekst=kontekst_testowy(),
         )
     assert blad.value.kod == "korekty.pojazd_bez_podstawy"
+    # Inne podstawy 100 % z ustawy program dziś nie obsługuje: komunikat ma to mówić wprost, a odmowa nie zostawia wpisu.
+    assert "konstrukcja pojazdu" in str(blad.value)
+    assert "odprzedaż, najem albo leasing" in str(blad.value)
+    assert conn.execute("SELECT count(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
 
 
 def test_zle_dlugi_termin_10_01_2027_daje_minus_1000_i_230_w_04_2027(conn, monkeypatch):
