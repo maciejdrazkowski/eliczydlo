@@ -375,6 +375,13 @@ def ustal_profil(
             "ustaleniem — a to jest pierwsza rzecz, o którą pyta kontrola "
             f"przy stawce {rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, obowiazuje_od)}%.", kod="podatki.cit_roznica"
         )
+    if status_podatnika == "pozostaly" and czestotliwosc_zaliczek == "kwartalna":
+        raise NieprawidloweDaneError(
+            "Zaliczki kwartalne przysługują tylko rozpoczynającym działalność w pierwszym roku i małym "
+            "podatnikom (art. 25 ust. 1b ustawy o CIT). Pozostały podatnik płaci miesięcznie: ustal kartotekę "
+            "z częstotliwością „miesięczna”.",
+            kod="podatki.cit_kwartalna_pozostaly",
+        )
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         otwarty = conn.execute(
@@ -1932,7 +1939,8 @@ def zaliczka(
         ),
         wersja_regul=rejestr_regul.wersja_regul_cit(na_dzien),
         prog_nie_wplacania=_prog_nie_wplacania(na_dzien),
-        zwolniona_z_zaliczek=cit8_odpowiedzi.zwolnienie_z_zaliczek(conn, rok=okres.data_od.year),
+        # Odpowiedzi CIT-8 idą pod rokiem końca okresu, tak jak `uslugi/cit8.py::_okres_roku` (okres 2026-07 do 2027-06 to rok 2027).
+        zwolniona_z_zaliczek=cit8_odpowiedzi.zwolnienie_z_zaliczek(conn, rok=okres.data_do.year),
         miesiace_do_zaksiegowania=_miesiace_do_zaksiegowania(conn, okres=okres, na_dzien=na_dzien),
     )
 

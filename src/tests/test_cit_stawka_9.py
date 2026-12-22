@@ -414,3 +414,45 @@ def test_przychod_niepodatkowy_schodzi_z_progu_9_procent(spolka):
         podstawa_prawna="art. 12 ust. 4 ustawy o CIT",
     )
     assert uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-06").stawka == Decimal("0.09")
+
+
+def test_zwolnienie_z_zaliczek_czyta_odpowiedz_pod_rokiem_konca_okresu(spolka):
+    """Okres 1.07.2026–30.06.2027 (rok niekalendarzowy). CIT-8 zapisuje odpowiedź „korzysta” pod rokiem końca
+    okresu, czyli 2027, więc tylko ona zwalnia ten okres z zaliczek. Odpowiedź pod 2026 (rok początku) nie zwalnia.
+    Ręcznie: przy odpowiedzi „tak” pod 2027 flaga zwolnienia jest prawdziwa; bez niej, albo z odpowiedzią tylko
+    pod 2026, jest fałszywa. Przed poprawką program czytał rok początku, więc flaga była odwrotna."""
+    cfg, conn, okres_id, _ = spolka
+    okres = dataclasses.replace(
+        ksiegi_model.okres_po_id(conn, okres_id),
+        data_od=date(2026, 7, 1),
+        data_do=date(2027, 6, 30),
+    )
+    conn.execute("INSERT INTO cit8_odpowiedz (rok, pole, wartosc) VALUES (2027, 'P_26_korzysta', '1')")
+    zaliczka = podatki_cit.zaliczka(
+        conn, okres=okres, miesiac="2027-03", poczatek_dzialalnosci=date(2026, 7, 1)
+    )
+    assert zaliczka.zwolniona_z_zaliczek is True
+
+    conn.execute("DELETE FROM cit8_odpowiedz")
+    conn.execute("INSERT INTO cit8_odpowiedz (rok, pole, wartosc) VALUES (2026, 'P_26_korzysta', '1')")
+    zaliczka = podatki_cit.zaliczka(
+        conn, okres=okres, miesiac="2027-03", poczatek_dzialalnosci=date(2026, 7, 1)
+    )
+    assert zaliczka.zwolniona_z_zaliczek is False
+
+
+def test_pozostaly_nie_dostaje_zaliczek_kwartalnych(spolka):
+    """Art. 25 ust. 1b: zaliczki kwartalne tylko dla rozpoczynających w pierwszym roku i małych podatników.
+    Kartoteka „pozostały” z kwartałami jest odmawiana i nie zapisuje wiersza."""
+    cfg, conn, okres_id, _ = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_cit.ustal_profil(
+            conn,
+            obowiazuje_od=date(2028, 1, 1),
+            status_podatnika="pozostaly",
+            czestotliwosc_zaliczek="kwartalna",
+            podstawa="uchwała wspólników 2028-01-02",
+        )
+    assert blad.value.kod == "podatki.cit_kwartalna_pozostaly"
+    liczba = conn.execute("SELECT count(*) FROM profil_cit WHERE status_podatnika = 'pozostaly'").fetchone()[0]
+    assert liczba == 0
