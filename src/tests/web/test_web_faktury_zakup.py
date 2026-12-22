@@ -672,7 +672,11 @@ def test_przemieszczenie_naprawa_bez_wdt_ma_powod_i_brak_kwot(klient, csrf_sesji
 
 @pokrywa_mutacje("zapisz_call_off", "przejecie_call_off", "rozlicz_call_off")
 @JDG
-def test_call_off_zapis_przejecie_i_rozliczenie_po_terminie(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+def test_call_off_zapis_przejecie_i_rozliczenie_po_terminie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
+):
+    # Rozliczenie z 11.01.2028 jest w przyszłości względem zegara maszyny, więc dzisiaj ustawiam na 1.06.2028.
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2028, 6, 1))
     dane = {
         **_podstawa(csrf_sesji, "token-call-off-dodaj-0123456789"),
         "nazwa_nabywcy": "Muster GmbH",
