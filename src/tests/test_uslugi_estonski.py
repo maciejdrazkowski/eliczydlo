@@ -112,6 +112,20 @@ def test_status_sprzeczny_z_zapisanym_ryczaltem_odmawia_i_nie_rusza_pozycji(conn
     assert uslugi_estonski.status_roku(conn, 2026) == "maly"
 
 
+def test_zmiana_oswiadczenia_dziala_na_polaczeniu_bez_row_factory(conn):
+    # CLI i strona otwierają połączenie bez sqlite3.Row: poprzednia odpowiedź musi się czytać po indeksie.
+    conn.row_factory = None
+    uslugi_estonski.zapisz_oswiadczenia(
+        conn, kontekst=kontekst_testowy("oświadczenia"), okres_od=_OKRES, odpowiedzi=dict(_WSZYSTKIE_TAK)
+    )
+
+    uslugi_estonski.zapisz_oswiadczenia(
+        conn, kontekst=kontekst_testowy("oświadczenia"), okres_od=_OKRES, odpowiedzi={"brak_sprawozdan_msr": False}
+    )
+
+    assert uslugi_estonski.oswiadczenia(conn, okres_od=_OKRES)["brak_sprawozdan_msr"] is False
+
+
 def test_zawiadomienie_zapisuje_wybor_w_kartotece_i_dziennik(conn):
     zaw = _ryczalt(conn)
 
