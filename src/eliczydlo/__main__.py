@@ -4735,7 +4735,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 faktura_do_paragonu=args.fp,
             ),
             pozycje,
-            rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
+            rok_rozpoczecia_dzialalnosci=lambda: cfg.data_rozpoczecia.year,
         )
     except BladFormularzaFakturyError as e:
         conn.close()
@@ -5010,7 +5010,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 termin_platnosci=termin,
             ),
             pozycje,
-            rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
+            rok_rozpoczecia_dzialalnosci=lambda: cfg.data_rozpoczecia.year,
         )
     except (BladFormularzaFakturyError, FakturyError, ValueError) as e:
         conn.close()
@@ -7222,6 +7222,27 @@ def _polecenie_faktury_wykonanie_zaliczki(args: argparse.Namespace) -> int:
         print(f"  {zaliczka.numer}: wpis w KPiR id={zaliczka.kpir_wpis_id}, netto {zaliczka.netto} zł")
     for sciezka in wynik.eksport:
         print(f"  eksport: {sciezka}")
+    return 0
+
+
+def _polecenie_faktury_odepnij_zastepowana(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import FakturyError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = klienci_polecenia.odepnij_zastepowana_od_szkicu(
+            cfg, conn, rok=args.rok, seria=args.seria, kontekst=_kontekst(cfg, "faktury odepnij-zastepowana")
+        )
+    except FakturyError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Szkic {wynik.szkic_numer} nie zastępuje już faktury {wynik.odpieta_od_numeru}. "
+        "Numer szkicu zostaje; wystaw fakturę ponownie, a program dokończy ten szkic."
+    )
     return 0
 
 
@@ -21463,6 +21484,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     wykonanie_zaliczki_parser.set_defaults(faktury_polecenie="wykonanie-zaliczki")
 
+    odepnij_parser = faktury_sub.add_parser(
+        "odepnij-zastepowana",
+        help="zdejmij ze szkicu wskazanie zastępowanej faktury (gdy nowa faktura ma innego nabywcę)",
+    )
+    odepnij_parser.add_argument("--rok", type=int, required=True)
+    odepnij_parser.add_argument(
+        "--seria", choices=("FV", "ZAL", "ROZ"), default="FV", help="seria przerwanego szkicu, domyślnie FV"
+    )
+    odepnij_parser.set_defaults(faktury_polecenie="odepnij-zastepowana")
+
     dokoncz_parser = faktury_sub.add_parser(
         "dokoncz-ksiegowanie",
         help="dopisz brakujące wpisy do ksiąg dla wysłanej faktury (bez ponownej wysyłki)",
@@ -25967,6 +25998,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "wykonanie-zaliczki":
         return _polecenie_faktury_wykonanie_zaliczki(args)
+
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "odepnij-zastepowana":
+        return _polecenie_faktury_odepnij_zastepowana(args)
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "email":
         return _polecenie_faktury_email(args)

@@ -5,6 +5,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Faktury: szkic faktury zastępującej odrzuconą nie przenosi już swojego wskazania na fakturę dla innego nabywcy. Gdy nowa treść ma innego nabywcę niż faktura odrzucona, program odmawia przed rezerwacją numeru: zastąpienie wymaga flagi `--zastepuje`, a wskazanie można odpiąć poleceniem `faktury odepnij-zastepowana` (także w oknie i na stronie). Odpięcie zostaje w dzienniku zdarzeń.
+- Faktury: `pierwsza_sprzedaz_wystawiona = true` wstrzymuje wystawianie tylko wtedy, gdy baza nie ma jeszcze żadnej faktury tej serii i roku. Gdy faktura programu już jest, numeracja idzie dalej. Inna wartość niż `true` albo `false` odmawia z komunikatem.
+- Faktury: data rozpoczęcia działalności jest czytana dopiero wtedy, gdy potrzebuje jej metoda kasowa albo zwolnienie z art. 113 ust. 9. Firma bez metody kasowej może wystawiać faktury bez tej daty w configu.
 - Księgi spółki: faktura po zwykłej korekcie nie jest już na liście niezaksięgowanych i nie blokuje zamknięcia okresu. Jej dekret zdjęło storno korekty, a stan po korekcie niesie dekret korekty.
 - Księgi spółki: korekta zaliczki do 0,00 zł (KOR_ZAL) zwraca całą zaliczkę samym storno dekretu i wierszem rejestru VAT. Dawniej pusty dekret odmawiał dopiero po wysyłce do KSeF; teraz takiej korekty nie ma na liście niezaksięgowanych, nie blokuje zamknięcia okresu, a ręczne zadekretowanie jej odmawia.
 - Księgi spółki: korekta faktury do 0,00 zł zwraca całą fakturę tym samym sposobem. Korekta rozliczenia (ROZ) do 0,00 zł odmawia przed numerem i wysyłką, bo po odjęciu zaliczek nic nie zostaje do zapłaty.

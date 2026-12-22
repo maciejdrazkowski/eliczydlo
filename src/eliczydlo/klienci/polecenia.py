@@ -661,6 +661,14 @@ def pobierz_szkic_do_wznowienia(
     return szkic_do_wznowienia(conn, rok)
 
 
+def odepnij_zastepowana_od_szkicu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, seria: uslugi_faktury.Seria, kontekst: Kontekst
+) -> uslugi_faktury.WynikOdpiecia:
+    """Okno, strona i `faktury odepnij-zastepowana`: ta sama usluga. Zdejmuje ze szkicu wskazanie zastępowanej faktury."""
+    del cfg
+    return uslugi_faktury.odepnij_zastepowana_od_szkicu(conn, rok=rok, seria=seria, kontekst=kontekst)
+
+
 def sprawdz_kontrahenta(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -964,7 +972,7 @@ def _przygotuj_dane_z_formularza(
             zwolnienie_sme_kraj=_napis_opcjonalny(pola.get("zwolnienie_sme_kraj")),
         ),
         pozycje_faktury,
-        rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
+        rok_rozpoczecia_dzialalnosci=lambda: cfg.data_rozpoczecia.year,
     )
     return zbuduj_dane, pozycje_faktury
 

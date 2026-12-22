@@ -4,6 +4,15 @@
 {% block akcje %}<a class="przycisk" href="/faktury-sprzedaz?rok={{ rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury sprzedaży {{ rok }}</a>{% endblock %}
 {% block tresc %}
 {% if baner_wznowienia %}<p class="komunikat komunikat-uwaga" role="status" id="baner-wznowienia">{{ baner_wznowienia }}</p>{% endif %}
+{% if odepnij_od %}
+<form method="post" action="/faktury-sprzedaz/nowa/odepnij-zastepowana" hx-post="/faktury-sprzedaz/nowa/odepnij-zastepowana" hx-target="#odepnij-wynik" class="pole">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="token_operacji" value="{{ token_odepnij }}">
+  <input type="hidden" name="rok" value="{{ rok }}">
+  <button type="submit" class="drugorzedny">Odepnij od zastępowanej faktury {{ odepnij_od }}</button>
+</form>
+<div id="odepnij-wynik" aria-live="polite"></div>
+{% endif %}
 {% if blad %}<p class="komunikat komunikat-blad" role="alert" id="blad-formularza">{{ blad }}</p>{% endif %}
 
 <details class="sekcja">

@@ -998,6 +998,48 @@ def test_kurs_vat_i_kurs_pit_z_jednego_ekranu_nie_koliduja(klient, csrf_sesji, u
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 2
 
 
+@pokrywa_mutacje("odepnij_zastepowana_od_szkicu")
+def test_odpiecie_szkicu_na_stronie_zdejmuje_wskazanie_i_baner_nazywa_fakture(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Szkic FV/2026/2 zastępuje odrzuconą FV/2026/1. Baner kreatora nazywa FV/2026/1, a odpięcie (ta sama usługa co
+    `faktury odepnij-zastepowana`) zdejmuje wskazanie i zostawia ślad w dzienniku."""
+    baza_ksiegowa.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy, sprzedawca_nip, nabywca_nip,
+            nabywca_nazwa, nabywca_adres, tryb_vat, netto, vat, brutto, status
+        ) VALUES ('FV/2026/1', 2026, 1, '2026-08-25', '2026-08-25', '1122003017', '1111111111',
+                  'Gmina Testowa', 'ul. Urzędowa 5, 00-002 Testowo', 'vat', '100.00', '23.00', '123.00', 'odrzucona')
+        """
+    )
+    baza_ksiegowa.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy, sprzedawca_nip, nabywca_nip,
+            nabywca_nazwa, nabywca_adres, tryb_vat, netto, vat, brutto, status, zastepuje_fakture_id
+        ) VALUES ('FV/2026/2', 2026, 2, '2026-08-25', '2026-08-25', '1122003017', '1111111111',
+                  'Gmina Testowa', 'ul. Urzędowa 5, 00-002 Testowo', 'vat', '100.00', '23.00', '123.00', 'robocza',
+                  (SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'))
+        """
+    )
+    baza_ksiegowa.commit()
+
+    pokaz = klient.get("/faktury-sprzedaz/nowa?rok=2026")
+    assert pokaz.status_code == 200, pokaz.text
+    assert "Szkic zastępuje fakturę FV/2026/1" in pokaz.text
+    assert "Odepnij od zastępowanej faktury" in pokaz.text
+
+    odp = klient.post(
+        "/faktury-sprzedaz/nowa/odepnij-zastepowana",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "o", "rok": "2026"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert liczba(
+        ustawienia, "SELECT count(*) FROM faktura_sprzedazy WHERE numer = 'FV/2026/2' AND zastepuje_fakture_id IS NULL"
+    ) == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_odpieto_zastepowana'") == 1
+    assert "Szkic zastępuje fakturę" not in klient.get("/faktury-sprzedaz/nowa?rok=2026").text
+
+
 @DWA_TORY
 def test_sprawdzenie_nip_na_kreatorze_odswieza_token_po_odpowiedzi(klient, csrf_sesji, forma_prawna):
     """Drugie sprawdzenie NIP na tym samym ekranie idzie z nowym tokenem. Kolejka odmawia tego samego tokenu przy
