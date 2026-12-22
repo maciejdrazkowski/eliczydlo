@@ -19,6 +19,7 @@ from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QMessageBox, QWidget
 
@@ -495,3 +496,44 @@ def test_odswiezenie_listy_zachowuje_zaznaczenie_po_id_planu(dialog):
     dialog._ustaw_wiersze([_plan(id=6), _plan(id=5)])
 
     assert dialog._zaznaczony_plan().id == 5
+
+
+def test_zerwana_wysylka_odswieza_liste_i_mowi_nie_wiadomo(dialog, zlecenia, monkeypatch):
+    """Zerwane połączenie po wysyłce: plan może być w stanie `wystawiana`, więc lista się odwieża,
+    sygnał idzie jak po sukcesie, a zdanie mówi, że NIE WIADOMO, czy KSeF przyjął fakturę.
+    Zwykły błąd domenowy idzie dalej do `pokaz_blad_domenowy`."""
+    monkeypatch.setattr(dialog._kontekst, "przyjmij", lambda _id: True)
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[2]))
+    bledy_domenowe: list[BaseException] = []
+    monkeypatch.setattr(
+        okno_planow, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy_domenowe.append(wyjatek)
+    )
+    emitowane: list[int] = []
+    dialog.plan_rozstrzygniety.connect(lambda: emitowane.append(1))
+
+    dialog._blad("plany_faktur_wystaw", httpx.ConnectError("zerwane"))
+
+    assert bledy_domenowe == []
+    assert len(ostrzezenia) == 1
+    assert "NIE WIADOMO, czy faktura została przyjęta" in ostrzezenia[0]
+    assert "Nie wystawiaj tego planu drugi raz" in ostrzezenia[0]
+    assert emitowane == [1]
+    assert [z[0] for z in zlecenia] == ["plany_faktur_lista"]
+
+
+def test_blad_domenowy_wznowienia_odswieza_liste_i_pokazuje_komunikat(dialog, zlecenia, monkeypatch):
+    monkeypatch.setattr(dialog._kontekst, "przyjmij", lambda _id: True)
+    bledy_domenowe: list[BaseException] = []
+    monkeypatch.setattr(
+        okno_planow, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy_domenowe.append(wyjatek)
+    )
+    emitowane: list[int] = []
+    dialog.plan_rozstrzygniety.connect(lambda: emitowane.append(1))
+    odmowa = RuntimeError("KSeF odmówił wznowienia")
+
+    dialog._blad("plany_faktur_wznow", odmowa)
+
+    assert bledy_domenowe == [odmowa]
+    assert emitowane == [1]
+    assert [z[0] for z in zlecenia] == ["plany_faktur_lista"]

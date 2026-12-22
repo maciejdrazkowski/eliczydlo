@@ -18,6 +18,7 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any
 
+import httpx
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
@@ -63,6 +64,16 @@ _POLECENIA_OKNA = (
 )
 
 _NAGLOWKI = ("Nr", "Skąd", "Nabywca", "Data wystawienia", "Termin płatności", "Stan")
+
+# To samo zdanie co w kreatorze faktury (`kreator_faktury._blad`), tylko z odesłaniem do wznowienia
+# planu zamiast do przerwanych wysyłek: tu rozstrzyga `Wznów przerwane wystawienie`.
+_ZDANIE_TRANSPORT_PLAN = (
+    "Połączenie z KSeF zerwane. NIE WIADOMO, czy faktura została przyjęta. "
+    "Zerwane połączenie wygląda po tej stronie tak samo niezależnie od tego, co zdążył "
+    "zrobić serwer. Nie wystawiaj tego planu drugi raz, to grozi duplikatem w rejestrze KSeF. "
+    "Jeśli plan ma stan „wystawiana”, użyj „Wznów przerwane wystawienie”: zapyta KSeF o stan "
+    "tej faktury i nie wyśle jej ponownie."
+)
 
 
 def _zrodlo_planu(plan) -> str:
@@ -658,6 +669,16 @@ class PlanyFakturDialog(QDialog):
         if id_polecenia == _POL_PRZED_WYSTAWIENIEM:
             self._oczekujace_wystawienie = None
         self._ustaw_zajety(False)
+        # Przy wystawianiu i wznawianiu plan może zostać w stanie `wystawiana`, więc lista ma
+        # pokazać stan z bazy, a ekran sygnalizuje rozstrzygnięcie tak samo jak po sukcesie.
+        if id_polecenia in (_POL_WYSTAW, _POL_WZNOW):
+            self.odswiez()
+            self.plan_rozstrzygniety.emit()
+        # Zerwane połączenie nie mówi, czy KSeF przyjął fakturę, i w tym miejscu nie wolno
+        # zgadywać tego z surowego komunikatu transportu. Zdanie jak w kreatorze faktury.
+        if id_polecenia in (_POL_WYSTAW, _POL_WZNOW) and isinstance(wyjatek, httpx.TransportError):
+            QMessageBox.warning(self, "Wysyłka niedokończona", _ZDANIE_TRANSPORT_PLAN)
+            return
         pokaz_blad_domenowy(self, wyjatek)
 
 
