@@ -43,7 +43,7 @@ def _zasiej_remanent_poczatkowy(repo: Path) -> None:
         rok=2027,
         data_spisu=date(2027, 1, 1),
         wartosc=Decimal("10000"),
-        pozycje=[kpir_model.PozycjaRemanentu("Towar startowy", Decimal("1"), "szt", Decimal("10000"))],
+        pozycje=[kpir_model.PozycjaRemanentu("Towar startowy", Decimal("1"), "szt", Decimal("10000"), "remanent")],
     )
     conn.close()
 
@@ -83,8 +83,11 @@ def test_spis_i_wykaz_na_dzien_wpisu(repo, capsys):
     assert _uruchom(repo, "przeksztalcenie", "zapisz", "--data", "2027-07-01") == 0
     capsys.readouterr()
 
-    assert _uruchom(repo, "przeksztalcenie", "spis", "--pozycja", "Towar:1:szt:4000:23") == 0
-    assert "Spis z natury na 2027-07-01 zapisany: wartość 4000,00 zł, podatek należny VAT 920,00 zł." in capsys.readouterr().out
+    assert _uruchom(repo, "przeksztalcenie", "spis", "--pozycja", "Towar:1:szt:4000:23:oba") == 0
+    wyjscie = capsys.readouterr().out
+    assert "Spis z natury na 2027-07-01 zapisany: wartość 4000,00 zł, podatek należny VAT 920,00 zł." in wyjscie
+    # Zbiór pozycji pisze ten sam odczyt co okno i strona: towar 23 % w remanencie KPiR i w VAT.
+    assert "  1. Towar: 4000,00 zł, zbiór: KPiR i VAT" in wyjscie
 
     assert _uruchom(repo, "przeksztalcenie", "wykaz") == 0
     wyjscie = capsys.readouterr().out
@@ -94,5 +97,5 @@ def test_spis_i_wykaz_na_dzien_wpisu(repo, capsys):
 def test_spis_bez_wpisu_to_odmowa_bez_remanentu(repo, capsys):
     _zasiej_remanent_poczatkowy(repo)
 
-    assert _uruchom(repo, "przeksztalcenie", "spis", "--pozycja", "Towar:1:szt:4000:23") == 1
+    assert _uruchom(repo, "przeksztalcenie", "spis", "--pozycja", "Towar:1:szt:4000:23:oba") == 1
     assert "przeksztalcenie zapisz" in capsys.readouterr().out

@@ -25,7 +25,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
-from eliczydlo.uslugi.kpir import wymagaj_kpir
+from eliczydlo.uslugi.kpir import wymagaj_kpir, wymagaj_ksiege_podatkowej
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zus.kedu import termin_wyrejestrowania
 
@@ -50,6 +50,8 @@ class StanZakonczenia:
 
     data_zakonczenia: date | None
     konsekwencje: tuple[str, ...]
+    #: Czy podmiot płaci PIT osoby fizycznej. Wykaz składników (art. 24 ust. 3a ustawy o PIT) jest tylko dla niego.
+    placi_pit: bool
 
 
 @dataclass(frozen=True)
@@ -64,9 +66,15 @@ class WynikSpisu:
 def _wymagaj_zakonczenia(cfg: Konfiguracja) -> date:
     koniec = cfg.data_zakonczenia
     if koniec is None:
+        # Zapis daty zakończenia jest tylko dla JDG (`zapisz_zakonczenie`), więc spółce cywilnej podpowiedź
+        # z tą komendą byłaby odmową. Jej datę wpisuje się do configu ręcznie.
+        wskazowka = (
+            "Najpierw wpisz zakończenie: `python -m eliczydlo dzialalnosc zakonczenie --data RRRR-MM-DD`."
+            if uslugi_kpir.placi_pit_osoby_fizycznej(cfg)
+            else "Spółka cywilna wpisuje datę zakończenia do configu ręcznie, program jej nie zapisuje."
+        )
         raise KonfiguracjaError(
-            "Brak [dzialalnosc] data_zakonczenia w config.toml: działalność trwa. Najpierw wpisz "
-            "zakończenie: `python -m eliczydlo dzialalnosc zakonczenie --data RRRR-MM-DD`.",
+            f"Brak [dzialalnosc] data_zakonczenia w config.toml: działalność trwa. {wskazowka}",
             kod="konfiguracja.brak_data_zakonczenia",
         )
     return koniec
@@ -88,7 +96,7 @@ def konsekwencje_zakonczenia(koniec: date) -> tuple[str, ...]:
     )
     pit_termin = terminarz_model.przesun_na_dzien_roboczy(date(koniec.year + 1, 4, 30))
     zdania = [
-        f"Spis z natury na dzień {koniec.isoformat()}: remanent końcowy z pozycjami i stawkami VAT "
+        f"Spis z natury na dzień {koniec.isoformat()}: remanent końcowy z pozycjami, ich zbiorami i stawkami VAT "
         "(`python -m eliczydlo dzialalnosc spis`).",
         f"ZWUA (wyrejestrowanie z ubezpieczeń) do {zwua.isoformat()}: ostatni dzień tytułu {koniec.isoformat()}.",
         f"Wycena spisu z natury do {wycena.isoformat()}.",
@@ -125,6 +133,7 @@ def stan_zakonczenia(cfg: Konfiguracja) -> StanZakonczenia:
     return StanZakonczenia(
         data_zakonczenia=koniec,
         konsekwencje=konsekwencje_zakonczenia(koniec) if koniec is not None else (),
+        placi_pit=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
     )
 
 
@@ -169,20 +178,22 @@ def zapisz_zakonczenie(
 
 
 def pozycje_spisu_z_wierszy(wiersze: tuple[str, ...]) -> tuple[kpir_model.PozycjaRemanentu, ...]:
-    """Pozycje spisu z tekstu `NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT`, jedna w wierszu.
+    """Pozycje spisu z tekstu `NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT:ZBIOR`, jedna w wierszu.
 
-    Stawka VAT jest obowiązkowa w każdej pozycji (art. 14 ust. 5 ustawy o VAT); jej dozwolone
-    wartości pilnuje `kpir.model.zapisz_pozycje_remanentu`. Nazwa nie może zawierać `:`."""
+    `STAWKA_VAT` to 23, 8, 5, 0 albo zw, a `-` znaczy, że składnik nie ma VAT (wtedy `ZBIOR` to
+    `remanent`). `ZBIOR` to `remanent`, `spis_vat` albo `oba` (`kpir.model.ZBIORY_SPISU`). Program nie
+    zgaduje ani zbioru, ani stawki: brak pola to odmowa. Nazwa nie może zawierać `:`."""
     pozycje: list[kpir_model.PozycjaRemanentu] = []
     for numer, wiersz in enumerate(wiersze, start=1):
         czesci = wiersz.split(":")
-        if len(czesci) != 5:
+        if len(czesci) != 6:
             raise NieprawidloweDaneError(
                 f"Pozycja spisu nr {numer} ma zły format. Oczekiwano "
-                "'NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT' (nazwa bez dwukropka).",
+                "'NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT:ZBIOR' (nazwa bez dwukropka); stawka to 23, 8, 5, 0, zw "
+                "albo -, zbiór to remanent, spis_vat albo oba.",
                 kod="zakonczenie.spis_zly_format",
             )
-        nazwa, ilosc, jm, cena, stawka = (czesc.strip() for czesc in czesci)
+        nazwa, ilosc, jm, cena, stawka, zbior = (czesc.strip() for czesc in czesci)
         try:
             ilosc_dec = Decimal(ilosc)
             cena_dec = Decimal(cena)
@@ -191,15 +202,20 @@ def pozycje_spisu_z_wierszy(wiersze: tuple[str, ...]) -> tuple[kpir_model.Pozycj
                 f"Pozycja spisu nr {numer}: ilość {ilosc!r} i cena {cena!r} muszą być liczbami.",
                 kod="zakonczenie.spis_nieliczbowa",
             ) from blad
-        pozycje.append(
-            kpir_model.PozycjaRemanentu(
+        try:
+            pozycja = kpir_model.PozycjaRemanentu(
                 nazwa=nazwa,
                 ilosc=ilosc_dec,
                 jm=jm,
                 cena_jednostkowa=cena_dec,
-                stawka_vat=stawka,
+                zbior=zbior,
+                stawka_vat=None if stawka == "-" else stawka,
             )
-        )
+        except ValueError as blad:
+            raise NieprawidloweDaneError(
+                f"Pozycja spisu nr {numer}: {blad}", kod="zakonczenie.spis_zbior_albo_stawka"
+            ) from blad
+        pozycje.append(pozycja)
     return tuple(pozycje)
 
 
@@ -227,11 +243,13 @@ def zapisz_spis_na_dzien(
     spis_pusty: bool,
 ) -> WynikSpisu:
     """Remanent końcowy na dzień `koniec` (zakończenie albo przekształcenie JDG): wartość to suma
-    pozycji (nie wpisana z zewnątrz), a każda pozycja niesie stawkę VAT. Zapis idzie przez
+    składników w remanencie (nie wpisana z zewnątrz), a składniki spisu VAT niosą stawkę. Zapis idzie przez
     `uslugi.kpir.zapisz_remanent_koncowy_i_eksportuj`, więc obowiązują tam te same odmowy i ten
     sam eksport co przy spisie na 31.12. Spis bez towarów (wartość zero) wymaga jawnego
     `spis_pusty=True`; brak pozycji bez tej zgody to pomyłka formularza, nie spis, więc odmowa."""
-    wymagaj_kpir(cfg)
+    # Spis z natury na dzień zakończenia ma każdy podmiot prowadzący KPiR (także spółka cywilna, art. 14 ust. 5
+    # ustawy o VAT), a PIT od niego płaci JDG albo wspólnicy. Dlatego brama księgi, nie bramka JDG.
+    wymagaj_ksiege_podatkowej(cfg)
     if bool(wiersze) == spis_pusty:
         raise NieprawidloweDaneError(
             "Podaj pozycje spisu albo zaznacz spis bez towarów. Pozycje i zaznaczenie spisu pustego "
@@ -239,7 +257,8 @@ def zapisz_spis_na_dzien(
             kod="zakonczenie.spis_bez_pozycji_ani_zgody",
         )
     pozycje = pozycje_spisu_z_wierszy(wiersze)
-    wartosc = sum((p.wartosc for p in pozycje), Decimal("0"))
+    # Remanent KPiR liczy tylko składniki z § 20 (zbiór remanent albo oba); spis VAT (wyposażenie) idzie tylko do P_33.
+    wartosc = sum((p.wartosc for p in pozycje if p.w_remanencie), Decimal("0"))
     podatek_vat = sum((p.podatek_vat for p in pozycje), Decimal("0"))
     wynik = uslugi_kpir.zapisz_remanent_koncowy_i_eksportuj(
         cfg,
@@ -249,7 +268,7 @@ def zapisz_spis_na_dzien(
         data_spisu=koniec,
         wartosc=wartosc,
         pozycje=list(pozycje),
-        dzien_zakonczenia=koniec,
+        ze_spisu_zakonczenia=True,
     )
     return WynikSpisu(
         remanent_id=wynik.remanent_id,

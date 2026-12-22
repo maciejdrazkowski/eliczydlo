@@ -139,12 +139,15 @@ Skutki w KPiR:
   zakup z faktury (data wystawienia), korekta, remanent początkowy, wynagrodzenia i składki z list
   płac oraz składki z DRA. Dzień zakończenia sam jest dopuszczalny.
 - Spis z natury na dzień zakończenia nie jest wpisem KPiR, więc bramka go nie dotyczy. Zapisuje się
-  w tabeli remanentów: `python -m eliczydlo dzialalnosc spis --pozycja NAZWA:ILOSC:JM:CENA:STAWKA_VAT`
-  (stawka 23, 8, 5, 0 albo zw; każda pozycja ją niesie, art. 14 ust. 5 ustawy o VAT). Spis bez
-  towarów wymaga jawnego `--spis-pusty`. Wartość spisu to suma pozycji. Gdy działalność kończy się
-  31.12, spis tego dnia to spis zakończenia, czyli wymaga stawek.
+  w tabeli remanentów: `python -m eliczydlo dzialalnosc spis --pozycja NAZWA:ILOSC:JM:CENA:STAWKA_VAT:ZBIOR`.
+  Każda pozycja niesie zbiór: `remanent` (składnik remanentu KPiR, § 20 rozporządzenia DU/2025/1299,
+  bez stawki, `-`), `spis_vat` (tylko spis VAT, np. wyposażenie, art. 14 ust. 5 ustawy o VAT) albo `oba`.
+  Stawka 23, 8, 5, 0 albo zw jest wtedy i tylko wtedy, gdy zbiór to `spis_vat` albo `oba`. Spis bez
+  towarów wymaga jawnego `--spis-pusty`. Wartość remanentu to suma składników ze zbiorem `remanent`
+  albo `oba`; podatek od spisu (P_33) to VAT ze wszystkich pozycji ze stawką. Gdy działalność kończy się
+  31.12, spis tego dnia to spis zakończenia.
 - `python -m eliczydlo dzialalnosc wykaz` wypisuje wykaz składników majątku na dzień zakończenia
-  (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt.
+  (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt. Tylko JDG.
 
 ## Przekształcenie JDG w spółkę (`przeksztalcenie`)
 
@@ -211,6 +214,12 @@ idą tą samą drogą, a JPK_PKPiR idzie pod NIP-em spółki (`Podmiot1/OsobaNie
 Podatku dochodowego spółka nie płaci. Dochód dzielą wspólnicy według udziałów, a PIT
 rozlicza każdy z nich. PIT-36L, PIT-37, straty i zaliczki właściciela odmawiają spółce
 kodem `konfiguracja.forma_prawna_bez_pit_spolki`.
+
+Spis z natury na dzień rozwiązania spółki (art. 14 ust. 5 ustawy o VAT) sporządza się przez
+`dzialalnosc spis`, okno Remanenty albo stronę, tak samo jak u JDG. Datę rozwiązania wpisuje człowiek do
+configu `[dzialalnosc] data_zakonczenia`: zapis daty przez `dzialalnosc zakonczenie` jest tylko dla JDG. Wykaz
+składników (art. 24 ust. 3a ustawy o PIT) i `dzialalnosc stan` są tylko dla JDG, więc okno i strona
+społce wykazu nie pokazują.
 
 Wspólników i udziały wpisuje człowiek: `spolka wspolnik dodaj --nazwa N --udzial 1/2 --forma liniowy`
 (udział jako ułamek, suma wszystkich musi dać 1). `spolka zaliczki policz --miesiac RRRR-MM`

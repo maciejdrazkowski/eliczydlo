@@ -24,7 +24,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
-from eliczydlo.uslugi.kpir import wymagaj_kpir
+from eliczydlo.uslugi.kpir import wymagaj_kpir, wymagaj_ksiege_podatkowej
 from eliczydlo.uslugi.wejscie import operacja
 
 #: Termin otwarcia ksiąg na dzień zmiany formy prawnej (art. 12 ust. 1 pkt 3 ustawy o rachunkowości).
@@ -163,8 +163,8 @@ def zapisz_spis(
     kontekst: Kontekst,
     spis_pusty: bool,
 ) -> uslugi_zakonczenie.WynikSpisu:
-    """Remanent końcowy JDG na dzień wpisu: ta sama funkcja co spis przy zakończeniu działalności."""
-    wymagaj_kpir(cfg)
+    """Remanent końcowy na dzień wpisu: ta sama funkcja co spis przy zakończeniu działalności, z tą samą bramą księgi."""
+    wymagaj_ksiege_podatkowej(cfg)
     return uslugi_zakonczenie.zapisz_spis_na_dzien(
         cfg, conn, _wymagaj_wpisu(conn), wiersze, kontekst=kontekst, spis_pusty=spis_pusty
     )

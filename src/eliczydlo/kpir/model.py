@@ -54,6 +54,11 @@ PROG_SRODKA_TRWALEGO = Decimal("10000")
 #: napisy zgodne z kolumną `pozycja_remanentu.stawka_vat` (`zw` to zwolnienie).
 STAWKI_VAT_SPISU = ("23", "8", "5", "0", "zw")
 
+#: Zbiory pozycji spisu z natury (`pozycja_remanentu.zbior`): `remanent` to składnik remanentu KPiR
+#: (§ 20 rozporządzenia DU/2025/1299), `spis_vat` to składnik spisu VAT (art. 14 ust. 5 ustawy o VAT),
+#: który nie jest towarem remanentu (np. wyposażenie), a `oba` to składnik obu zbiorów.
+ZBIORY_SPISU = ("remanent", "spis_vat", "oba")
+
 #: Długość pól K_5A i K_6 w JPK_PKPiR(3) (`TZnakowyJPK`, maxLength 256). Opis
 #: wpisu idzie do obu, więc skracana jest nazwa kontrahenta, a nie opis.
 MAKS_OPIS_KPIR = 256
@@ -280,13 +285,37 @@ class PozycjaRemanentu:
     ilosc: Decimal
     jm: str
     cena_jednostkowa: Decimal
-    #: Stawka VAT towaru (`STAWKI_VAT_SPISU`). Podaje się ją tylko w spisie z dnia
-    #: zakończenia działalności; w spisie na 31.12 zostaje pusta.
+    #: Zbiór pozycji (`ZBIORY_SPISU`). Podaje się go zawsze: program nie zgaduje, do której księgi
+    #: składnik należy.
+    zbior: str
+    #: Stawka VAT towaru (`STAWKI_VAT_SPISU`). Jest wtedy i tylko wtedy, gdy zbiór to `spis_vat` albo
+    #: `oba` (pilnuje `__post_init__`). W spisie na 31.12 i przy składniku tylko remanentu zostaje pusta.
     stawka_vat: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.zbior not in ZBIORY_SPISU:
+            raise ValueError(
+                f"Pozycja {self.nazwa!r}: zbiór {self.zbior!r} nie jest jednym z {', '.join(ZBIORY_SPISU)}."
+            )
+        if self.zbior == "remanent" and self.stawka_vat is not None:
+            raise ValueError(
+                f"Pozycja {self.nazwa!r} należy tylko do remanentu, więc nie niesie stawki VAT. Stawkę podaje "
+                "się przy składniku spisu VAT (zbiór spis_vat albo oba)."
+            )
+        if self.zbior != "remanent" and self.stawka_vat is None:
+            raise ValueError(
+                f"Pozycja {self.nazwa!r} należy do spisu VAT, więc musi mieć stawkę VAT (art. 14 ust. 5 "
+                "ustawy o VAT): 23, 8, 5, 0 albo zw."
+            )
 
     @property
     def wartosc(self) -> Decimal:
         return _zaokraglij(self.ilosc * self.cena_jednostkowa)
+
+    @property
+    def w_remanencie(self) -> bool:
+        """Czy składnik wchodzi do wartości remanentu KPiR. Spis VAT bez remanentu (wyposażenie) nie wchodzi."""
+        return self.zbior in ("remanent", "oba")
 
     @property
     def podatek_vat(self) -> Decimal:
@@ -308,8 +337,9 @@ def zapisz_pozycje_remanentu(
     """Zapisuje pozycje spisu — wołane PO wstawieniu wiersza `remanent`
     (potrzebuje jego `id`), w tej samej transakcji. Pilnuje dokładnie
     tego, co miało pilnować: pozycje DODAJĄ SIĘ do
-    `remanent.wartosc`, nie zastępują jej — suma `pozycja_remanentu.
-    wartosc` musi się zgadzać z `oczekiwana_wartosc` (ta sama liczba,
+    `remanent.wartosc`, nie zastępują jej — suma `wartosc` składników
+    w remanencie (zbiór `remanent` albo `oba`) musi się zgadzać z
+    `oczekiwana_wartosc` (ta sama liczba,
     którą wołający już zapisał do `remanent.wartosc` w tej transakcji).
     Niezgodność jest `ValueError`, wycofującym całą transakcję razem z
     już wstawionym wierszem `remanent`.
@@ -357,12 +387,13 @@ def zapisz_pozycje_remanentu(
                 f"Pozycja {i} ({pozycja.nazwa}): stawka VAT {pozycja.stawka_vat!r} "
                 f"nie jest jedną z {', '.join(STAWKI_VAT_SPISU)}."
             )
-        suma += pozycja.wartosc
+        if pozycja.w_remanencie:
+            suma += pozycja.wartosc
         conn.execute(
             """
             INSERT INTO pozycja_remanentu
-                (remanent_id, lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc, stawka_vat)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (remanent_id, lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc, stawka_vat, zbior)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 remanent_id,
@@ -373,6 +404,7 @@ def zapisz_pozycje_remanentu(
                 _fmt(pozycja.cena_jednostkowa),
                 _fmt(pozycja.wartosc),
                 pozycja.stawka_vat,
+                pozycja.zbior,
             ),
         )
     if _zaokraglij(suma) != _zaokraglij(oczekiwana_wartosc):
@@ -542,6 +574,7 @@ def zaksieguj_fakture_zakupu(
     srodek_trwaly: bool = False,
     vat_nieodliczony: Decimal = Decimal("0"),
     ograniczenie_kosztu: Callable[[Decimal], Decimal] | None = None,
+    opis_poza_ksef: str = "Import usług — ",
 ) -> WynikKsiegowaniaFaktury | None:
     """Księguje jedną fakturę zakupu jako
     wpis KPIR — wpis per faktura, bez zestawień zbiorczych.
@@ -550,6 +583,9 @@ def zaksieguj_fakture_zakupu(
     (art. 23 ust. 1 pkt 47a). Dostaje koszt po VAT nieodliczonym i zwraca koszt po ograniczeniu.
     Liczy je warstwa usług, bo to ona zna dane samochodu; ta funkcja nie zna przepisów.
     Korekta zakupu nie ma ograniczenia w programie, więc z ograniczeniem odmawia.
+
+    `opis_poza_ksef`: prefiks opisu wpisu spoza KSeF. Import usług zostaje domyślny; faktura VAT RR
+    (rolnik ryczałtowy, nie import) podaje swój, bo opis z importem usług to nieprawda w księdze.
 
     `srodek_trwaly` i `vat_nieodliczony`: gdy faktura dotyczy środka trwałego,
     którego wartość początkowa (netto + `vat_nieodliczony`, art. 22g ust. 3
@@ -740,7 +776,7 @@ def zaksieguj_fakture_zakupu(
                     f"(tabela {row['tabela_nbp']})"
                 )
             opis_zdarzenia = _opis_zakupu(
-                "Import usług — ",
+                opis_poza_ksef,
                 _nazwa_sprzedawcy(row),
                 f", faktura {row['numer_faktury']}: {opis_przeliczenia}{ogon_progu}",
             )
@@ -831,6 +867,7 @@ def zaksieguj_zwrot_rr_w_koszcie(
     data_zdarzenia: date,
     numer: str,
     nazwa_rolnika: str,
+    nip_rolnika: str | None,
     kwota: Decimal,
 ) -> int:
     """Zwrot zryczałtowany z faktury VAT RR, którego nabywca nie odlicza, idzie w koszt (art. 23 ust. 1
@@ -842,6 +879,9 @@ def zaksieguj_zwrot_rr_w_koszcie(
     if kwota <= Decimal("0"):
         raise ValueError(f"Zwrot w koszcie musi być dodatni: {kwota}")
     zero = Decimal("0")
+    # Ten sam identyfikator co w wpisie netto z tej faktury (kol. 5 z NIP rolnika), bez NIP-u kol. 5 pusta.
+    kol5 = f"PL{nip_rolnika}" if nip_rolnika else None
+    kolumny.waliduj_regule_5_do_7(kol5, None, None)
     opis = _opis_zakupu(
         "Zwrot zryczałtowany: ", nazwa_rolnika, f", faktura VAT RR {numer} (art. 23 ust. 1 pkt 43 lit. a PIT)"
     )
@@ -852,13 +892,13 @@ def zaksieguj_zwrot_rr_w_koszcie(
         cur = conn.execute(
             """
             INSERT INTO kpir_wpis (
-                rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol8_opis,
+                rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol5_id_podatkowy_kraj, kol8_opis,
                 kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
                 kol11_razem_przychod, kol12_zakup_towarow,
                 kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia,
                 kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br,
                 zrodlo_typ, zrodlo_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'faktura_zakupu', ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'faktura_zakupu', ?)
             """,
             (
                 rok,
@@ -866,6 +906,7 @@ def zaksieguj_zwrot_rr_w_koszcie(
                 miesiac,
                 data_zdarzenia.isoformat(),
                 numer,
+                kol5,
                 opis,
                 _fmt(zero),
                 _fmt(zero),

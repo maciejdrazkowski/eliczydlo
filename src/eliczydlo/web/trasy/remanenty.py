@@ -62,6 +62,7 @@ _KOLUMNY_POZYCJI = (
     Kolumna("jm", "J.m."),
     Kolumna("cena", "Cena", liczba=True),
     Kolumna("wartosc", "Wartość", liczba=True),
+    Kolumna("zbior", "Zbiór"),
 )
 _KOLUMNY_WYKAZU = (
     Kolumna("lp", "Lp", liczba=True),
@@ -95,17 +96,19 @@ def _liczba_wierszy(napis: str | None) -> int:
 
 
 def _widok_zakonczenia(kon: KontekstEkranu, kontekst: Any) -> dict[str, Any]:
-    """Stan zakończenia z configu i wykaz składników (tylko gdy data jest w configu).
-    Czyta wyłącznie gotowe odczyty `polecenia`; zapis idzie osobnymi trasami."""
+    """Stan zakończenia z configu i wykaz składników (tylko gdy data jest w configu i podmiot płaci PIT:
+    wykaz z art. 24 ust. 3a ustawy o PIT nie dotyczy spółki cywilnej). Czyta wyłącznie gotowe odczyty
+    `polecenia`; zapis idzie osobnymi trasami."""
     stan = polecenia.pobierz_stan_zakonczenia(kon.cfg, kon.conn, kontekst=kontekst)
     wykaz = (
         polecenia.pobierz_wykaz_zakonczenia(kon.cfg, kon.conn, kontekst=kontekst)
-        if stan.data_zakonczenia is not None
+        if stan.data_zakonczenia is not None and stan.placi_pit
         else ()
     )
     return {
         "data": stan.data_zakonczenia.isoformat() if stan.data_zakonczenia is not None else "",
         "konsekwencje": list(stan.konsekwencje),
+        "placi_pit": stan.placi_pit,
         "kolumny_wykazu": _KOLUMNY_WYKAZU,
         "wykaz": [
             {
@@ -185,6 +188,7 @@ def _widok(
                 "jm": p.jm,
                 "cena": f"{p.cena_jednostkowa_tekst} zł",
                 "wartosc": f"{p.wartosc_tekst} zł",
+                "zbior": p.zbior_tekst,
             }
             for p in polecenia.pobierz_pozycje_remanentu(kon.cfg, kon.conn, int(remanent_id), kontekst=kontekst)
         ]
@@ -345,6 +349,7 @@ def podglad(
                 "jm": p.jm,
                 "cena": kwota(p.cena_jednostkowa),
                 "wartosc": kwota(p.wartosc),
+                "zbior": polecenia.opis_zbioru(p.zbior),
             }
             for nr, p in enumerate(spis.pozycje, start=1)
         ]
@@ -509,7 +514,7 @@ def zakonczenie_spis(
     spis_pusty: str = Form(""),
     potwierdzenie: str = Form(""),
 ) -> Response:
-    """Spis z natury na dzień zakończenia: jedna pozycja w wierszu, `NAZWA:ILOSC:JM:CENA:STAWKA_VAT`."""
+    """Spis z natury na dzień zakończenia: jedna pozycja w wierszu, `NAZWA:ILOSC:JM:CENA:STAWKA_VAT:ZBIOR`."""
     with otworz(request, EKRAN) as kon:
         sprawdz_potwierdzenie(potwierdzenie, _FRAZA_SPISU_ZAKONCZENIA)
         wiersze = tuple(linia.strip() for linia in pozycje.splitlines() if linia.strip())

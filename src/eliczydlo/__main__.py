@@ -3535,13 +3535,14 @@ def _parsuj_pozycje_remanentu(wpisy: list[str]) -> list[kpir_model.PozycjaRemane
 
     pozycje = []
     for wpis in wpisy:
-        czesci = wpis.split(":", 4)
-        if len(czesci) not in (4, 5):
+        czesci = wpis.split(":")
+        if len(czesci) != 4:
             raise ValueError(
                 f"--pozycja {wpis!r} ma zły format — oczekiwano "
-                "'NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA[:STAWKA_VAT]' (nazwa nie może zawierać ':')."
+                "'NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA' (nazwa nie może zawierać ':'). Stawkę VAT i zbiór "
+                "podaje się tylko w spisie z dnia zakończenia działalności (`dzialalnosc spis`)."
             )
-        nazwa, ilosc_str, jm, cena_str, *stawka = czesci
+        nazwa, ilosc_str, jm, cena_str = czesci
         try:
             ilosc = Decimal(ilosc_str)
             cena_jednostkowa = Decimal(cena_str)
@@ -3555,7 +3556,7 @@ def _parsuj_pozycje_remanentu(wpisy: list[str]) -> list[kpir_model.PozycjaRemane
                 ilosc=ilosc,
                 jm=jm,
                 cena_jednostkowa=cena_jednostkowa,
-                stawka_vat=stawka[0] if stawka else None,
+                zbior="remanent",
             )
         )
     return pozycje
@@ -7024,6 +7025,15 @@ def _polecenie_dzialalnosc_zakonczenie(args: argparse.Namespace) -> int:
     return 0
 
 
+def _wypisz_pozycje_spisu(cfg, conn, remanent_id: int, opis: str) -> None:
+    """Pozycje zapisanego spisu z jego zbiorem. Ten sam odczyt co okno i strona (`klienci.polecenia`),
+    więc zbiór pisze się tak samo we wszystkich trzech klientach."""
+    from eliczydlo.klienci import polecenia
+
+    for p in polecenia.pobierz_pozycje_remanentu(cfg, conn, remanent_id, kontekst=_kontekst(cfg, opis)):
+        print(f"  {p.lp}. {p.nazwa}: {p.wartosc_tekst} zł, zbiór: {p.zbior_tekst}")
+
+
 def _polecenie_dzialalnosc_spis(args: argparse.Namespace) -> int:
     """`dzialalnosc spis`: spis z natury na dzień zakończenia, każda pozycja z
     stawką VAT (art. 14 ust. 5 ustawy o VAT). Ta sama funkcja co okno i strona."""
@@ -7048,6 +7058,7 @@ def _polecenie_dzialalnosc_spis(args: argparse.Namespace) -> int:
         f"Spis z natury na {wynik.dzien.isoformat()} zapisany: wartość "
         f"{formatuj_kwote(wynik.wartosc)} zł, podatek należny VAT {formatuj_kwote(wynik.podatek_vat)} zł."
     )
+    _wypisz_pozycje_spisu(cfg, conn, wynik.remanent_id, "dzialalnosc spis: odczyt pozycji")
     conn.close()
     return 0
 
@@ -7136,6 +7147,7 @@ def _polecenie_przeksztalcenie(args: argparse.Namespace) -> int:
                 f"{formatuj_kwote(wynik_spisu.wartosc)} zł, podatek należny VAT "
                 f"{formatuj_kwote(wynik_spisu.podatek_vat)} zł."
             )
+            _wypisz_pozycje_spisu(cfg, conn, wynik_spisu.remanent_id, "przeksztalcenie spis: odczyt pozycji")
             return 0
         wiersze = uslugi_przeksztalcenie.wykaz(cfg, conn)
         print("lp;nazwa;data_nabycia;wydatki;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow")
@@ -19516,7 +19528,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     est_cit8e.add_argument("--nadpisz", action="store_true", help="zastąp istniejący plik za rok")
     # --- edeklaracje (parser) ---
     dzialalnosc_parser = subparsers.add_parser(
-        "dzialalnosc", help="zakończenie działalności JDG: data i wykaz składników majątku"
+        "dzialalnosc", help="zakończenie działalności: data i wykaz składników majątku (JDG), spis z natury też dla spółki cywilnej"
     )
     dzialalnosc_sub = dzialalnosc_parser.add_subparsers(dest="dzialalnosc_polecenie")
     dzialalnosc_zakonczenie_parser = dzialalnosc_sub.add_parser(
@@ -19533,8 +19545,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     dzialalnosc_spis_parser.add_argument(
         "--pozycja",
         action="append",
-        metavar="NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT",
-        help="pozycja spisu, można podać wiele razy; stawka z 23, 8, 5, 0 albo zw",
+        metavar="NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT:ZBIOR",
+        help=(
+            "pozycja spisu, można podać wiele razy; stawka 23, 8, 5, 0 albo zw, a - gdy składnik nie ma VAT; "
+            "zbiór remanent (w remanencie KPiR), spis_vat (tylko spis VAT, np. wyposażenie) albo oba"
+        ),
     )
     dzialalnosc_spis_parser.add_argument(
         "--spis-pusty",
@@ -19567,8 +19582,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     przeksztalcenie_spis_parser.add_argument(
         "--pozycja",
         action="append",
-        metavar="NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT",
-        help="pozycja spisu, można podać wiele razy; stawka z 23, 8, 5, 0 albo zw",
+        metavar="NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT:ZBIOR",
+        help=(
+            "pozycja spisu, można podać wiele razy; stawka 23, 8, 5, 0 albo zw, a - gdy składnik nie ma VAT; "
+            "zbiór remanent (w remanencie KPiR), spis_vat (tylko spis VAT, np. wyposażenie) albo oba"
+        ),
     )
     przeksztalcenie_spis_parser.add_argument(
         "--spis-pusty",
@@ -20798,7 +20816,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         return _polecenie_estonski(args)
 
     if args.polecenie == "dzialalnosc" and args.dzialalnosc_polecenie is not None:
-        odmowa = _brama_kpir(args)
+        # Spis z natury na dzień zakończenia sporządza też spółka cywilna (art. 14 ust. 5 ustawy o VAT),
+        # więc idzie bramą księgi. Zakończenie, stan i wykaz (art. 24 ust. 3a ustawy o PIT) zostają przy PIT.
+        brama = _brama_ksiege_kpir if args.dzialalnosc_polecenie == "spis" else _brama_kpir
+        odmowa = brama(args)
         if odmowa is not None:
             return odmowa
         if args.dzialalnosc_polecenie == "zakonczenie":

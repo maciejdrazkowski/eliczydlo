@@ -294,10 +294,36 @@ def _kontrahent_zagraniczny(
     return rekord[0] or "", rekord[1] or ""
 
 
+def _rolnik_rr(
+    conn: sqlite3.Connection,
+    *,
+    zrodlo_typ: str | None,
+    zrodlo_id: int | None,
+) -> tuple[str, str] | None:
+    """K_5A i K_5B wiersza z faktury VAT RR: nazwa i adres rolnika z `rolnik_ryczaltowy`. Dotyczy
+    rolnika z NIP-em i bez (wtedy K_4 jest pusty), bo rolnik zwykle nie jest w cache kontrahentów,
+    a jego dane zapisane na fakturze RR są jedynym źródłem. Zwraca `None` dla każdego innego wiersza."""
+    if zrodlo_typ != "faktura_zakupu" or zrodlo_id is None:
+        return None
+    # Faktury zapłacone przed migracją 0244 nie mają `faktura_zakupu_wystawienia_id`, a ich wpis KPiR
+    # wisi na `faktura_zakupu_id`, więc tę kolumnę trzeba sprawdzić jako drugą.
+    rekord = conn.execute(
+        "SELECT r.nazwa, r.adres FROM faktura_rr f JOIN rolnik_ryczaltowy r ON r.id = f.rolnik_id "
+        "WHERE COALESCE(f.faktura_zakupu_wystawienia_id, f.faktura_zakupu_id) = ?",
+        (zrodlo_id,),
+    ).fetchone()
+    if rekord is None:
+        return None
+    return rekord[0], rekord[1]
+
+
 def _wiersz_pkpir(conn: sqlite3.Connection, cfg: Konfiguracja, w: sqlite3.Row) -> WierszPKPIR:
     """Jeden wiersz KPiR z bazy do obiektu w pamięci (K_5A/K_5B ustalane tu, nie w bazie)."""
     kraj, _ = _rozbij_identyfikator(w["kol5_id_podatkowy_kraj"])
-    if kraj is not None and kraj != "PL":
+    rolnik = _rolnik_rr(conn, zrodlo_typ=w["zrodlo_typ"], zrodlo_id=w["zrodlo_id"])
+    if rolnik is not None:
+        kol6_nazwa, kol7_adres = rolnik
+    elif kraj is not None and kraj != "PL":
         kol6_nazwa, kol7_adres = _kontrahent_zagraniczny(
             conn,
             lp=w["lp"],

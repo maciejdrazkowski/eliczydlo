@@ -92,7 +92,7 @@ def test_spis_zakonczenia_liczy_wartosc_i_vat_z_pozycji(klient, konto, zegar, us
         data={
             "csrf": csrf,
             "token_operacji": TOKEN,
-            "pozycje": "Towar A:1:szt:4000:23\nTowar B:2:szt:500:8\n",
+            "pozycje": "Towar A:1:szt:4000:23:oba\nTowar B:2:szt:500:8:oba\n",
             "potwierdzenie": FRAZA_SPISU,
         },
     )
@@ -161,3 +161,43 @@ def test_spis_z_pozycja_bez_stawki_vat_nie_zapisuje(klient, konto, zegar, ustawi
 
     assert odp.status_code != 200
     assert _remanent_koncowy(baza_ksiegowa) is None
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_spolka_cywilna_z_data_pokazuje_formularz_spisu_bez_wykazu(klient, konto, zegar, ustawienia):
+    """Spółka cywilna z datą w configu: strona się otwiera (dawniej 503 z odmową PIT), jest formularz
+    spisu, a wykazu z art. 24 ust. 3a ustawy o PIT nie ma, bo PIT płacą wspólnicy."""
+    zaloguj(klient, zegar)
+
+    odp = klient.get("/remanenty")
+
+    assert odp.status_code == 200, odp.text
+    assert f"Działalność kończy się {KONIEC}" in odp.text
+    assert "(art. 24 ust. 3a ustawy o PIT)" not in odp.text
+    assert 'action="/remanenty/zakonczenie/spis"' in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_spolka_cywilna_spis_zakonczenia_zapisuje_remanent_przez_strone(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Ręcznie: towar 1 000 zł przy 23 % daje VAT 230 zł; narzędzie 300 zł bez VAT wchodzi do remanentu.
+    Remanent 1 000 + 300 = 1 300 zł."""
+    _zasiej_poczatkowy(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/remanenty/zakonczenie/spis",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN + "s",
+            "pozycje": "Towar:1:szt:1000:23:oba\nNarzedzie:1:szt:300:-:remanent\n",
+            "potwierdzenie": FRAZA_SPISU,
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert kwota(Decimal("230")) in odp.text
+    data, wartosc = _remanent_koncowy(baza_ksiegowa)
+    assert data == KONIEC
+    assert Decimal(wartosc) == Decimal("1300")

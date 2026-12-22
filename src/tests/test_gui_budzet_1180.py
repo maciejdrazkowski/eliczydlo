@@ -313,10 +313,10 @@ def test_remanenty_tabela_bez_scrolla_poziomego(qtbot, watek_gotowy, pomost_zada
         conn.execute(
             """
             INSERT INTO pozycja_remanentu
-                (remanent_id, lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                (remanent_id, lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc, zbior)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (remanent_id, 1, "Towar testowy o długiej nazwie", "12.500", "szt.", "99.90", "1248.75"),
+            (remanent_id, 1, "Towar testowy o długiej nazwie", "12.500", "szt.", "99.90", "1248.75", "remanent"),
         )
         conn.commit()
     finally:

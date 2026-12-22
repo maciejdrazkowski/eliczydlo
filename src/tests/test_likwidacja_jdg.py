@@ -48,7 +48,7 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _cfg(tmp_path, *, zakonczenie: date | None = None) -> Konfiguracja:
+def _cfg(tmp_path, *, zakonczenie: date | None = None, forma: str = "jdg") -> Konfiguracja:
     dzialalnosc: dict = {"data_rozpoczecia": date(2026, 7, 14), "status_vat": "czynny"}
     if zakonczenie is not None:
         dzialalnosc["data_zakonczenia"] = zakonczenie
@@ -57,7 +57,7 @@ def _cfg(tmp_path, *, zakonczenie: date | None = None) -> Konfiguracja:
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": forma},
             "dzialalnosc": dzialalnosc,
             "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "jpk": {},
@@ -76,7 +76,7 @@ def _zapisz_poczatkowy(conn: sqlite3.Connection) -> None:
         rok=2027,
         data_spisu=date(2027, 1, 1),
         wartosc=Decimal("10000"),
-        pozycje=[kpir_model.PozycjaRemanentu("Towar startowy", Decimal("1"), "szt", Decimal("10000"))],
+        pozycje=[kpir_model.PozycjaRemanentu("Towar startowy", Decimal("1"), "szt", Decimal("10000"), "remanent")],
     )
 
 
@@ -94,7 +94,8 @@ def _spis_likwidacyjny(
         KONIEC,
         wartosc,
         pozycje=pozycje,
-        dzien_zakonczenia=KONIEC,
+        dni_spisu_zakonczenia=frozenset({KONIEC}),
+        ze_spisu_zakonczenia=True,
     )
 
 
@@ -110,16 +111,21 @@ def test_data_zakonczenia_przed_rozpoczeciem_to_odmowa_konfiguracji(tmp_path):
     assert blad.value.kod == "konfiguracja.data_zakonczenia"
 
 
-def test_spis_likwidacyjny_bez_stawki_vat_jest_odmowa(conn: sqlite3.Connection):
+def test_skladnik_spisu_vat_bez_stawki_jest_odmowa_a_skladnik_remanentu_bez_vat_przechodzi(conn: sqlite3.Connection):
+    """Stawki VAT wymaga tylko składnik spisu VAT (zbiór spis_vat albo oba). Towar tylko z remanentu
+    (bez odliczonego VAT) nie ma podatku należnego, więc jego brak stawki nie jest błędem."""
+    with pytest.raises(ValueError, match="musi mieć stawkę VAT"):
+        kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("4000"), "oba")
+
     _zapisz_poczatkowy(conn)
     _zamknij_miesiace_do_zakonczenia(conn)
-
-    with pytest.raises(ValueError, match="wymaga stawki VAT"):
-        _spis_likwidacyjny(
-            conn,
-            [kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("4000"))],
-            Decimal("4000"),
-        )
+    _spis_likwidacyjny(
+        conn,
+        [kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("4000"), "remanent")],
+        Decimal("4000"),
+    )
+    wartosc = conn.execute("SELECT wartosc FROM remanent WHERE rok = 2027 AND typ = 'koncowy'").fetchone()[0]
+    assert Decimal(wartosc) == Decimal("4000")
 
 
 def test_spis_na_31_12_nie_niesie_stawki_vat(conn: sqlite3.Connection):
@@ -134,7 +140,7 @@ def test_spis_na_31_12_nie_niesie_stawki_vat(conn: sqlite3.Connection):
             date(2027, 12, 31),
             Decimal("4000"),
             pozycje=[
-                kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("4000"), stawka_vat="23")
+                kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("4000"), "oba", stawka_vat="23")
             ],
         )
 
@@ -144,7 +150,7 @@ def test_remanent_likwidacyjny_obniza_dochod_o_6000_i_rok_zamyka_sie_do_zakoncze
     _zamknij_miesiace_do_zakonczenia(conn)
     _spis_likwidacyjny(
         conn,
-        [kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("4000"), stawka_vat="23")],
+        [kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("4000"), "oba", stawka_vat="23")],
         Decimal("4000"),
     )
 
@@ -161,7 +167,7 @@ def test_rok_likwidacji_bez_zamknietego_miesiaca_do_zakonczenia_odmawia(conn: sq
     conn.execute("DELETE FROM zamkniecie_miesiaca WHERE okres = '2027-09'")
     _spis_likwidacyjny(
         conn,
-        [kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("4000"), stawka_vat="23")],
+        [kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("4000"), "oba", stawka_vat="23")],
         Decimal("4000"),
     )
 
@@ -174,9 +180,9 @@ def test_p33_spisu_zaprzestania_liczy_podatek_z_pozycji_i_wchodzi_do_p38(conn: s
     _spis_likwidacyjny(
         conn,
         [
-            kpir_model.PozycjaRemanentu("Towar 23", Decimal("1"), "szt", Decimal("4000"), stawka_vat="23"),
-            kpir_model.PozycjaRemanentu("Żywność", Decimal("1"), "szt", Decimal("1000"), stawka_vat="8"),
-            kpir_model.PozycjaRemanentu("Książka", Decimal("1"), "szt", Decimal("500"), stawka_vat="zw"),
+            kpir_model.PozycjaRemanentu("Towar 23", Decimal("1"), "szt", Decimal("4000"), "oba", stawka_vat="23"),
+            kpir_model.PozycjaRemanentu("Żywność", Decimal("1"), "szt", Decimal("1000"), "oba", stawka_vat="8"),
+            kpir_model.PozycjaRemanentu("Książka", Decimal("1"), "szt", Decimal("500"), "oba", stawka_vat="zw"),
         ],
         Decimal("5500"),
     )
@@ -356,7 +362,7 @@ def test_spis_na_dzien_zakonczenia_liczy_wartosc_i_vat_z_pozycji(tmp_path, conn:
     wynik = uslugi_zakonczenie.zapisz_spis_zakonczenia(
         cfg,
         conn,
-        ("Towar A:1:szt:4000:23", "Towar B:2:szt:500:8"),
+        ("Towar A:1:szt:4000:23:oba", "Towar B:2:szt:500:8:oba"),
         kontekst=kontekst,
         spis_pusty=False,
     )
@@ -385,7 +391,7 @@ def test_spis_pusty_wymaga_zgody_a_pozycje_bez_zgody_to_odmowa(tmp_path, conn: s
     assert brak.value.kod == "zakonczenie.spis_bez_pozycji_ani_zgody"
     with pytest.raises(NieprawidloweDaneError):
         uslugi_zakonczenie.zapisz_spis_zakonczenia(
-            cfg, conn, ("Towar:1:szt:10:23",), kontekst=kontekst, spis_pusty=True
+            cfg, conn, ("Towar:1:szt:10:23:oba",), kontekst=kontekst, spis_pusty=True
         )
     assert not kpir_model.czy_remanent_istnieje(conn, 2027, "koncowy")
 
@@ -400,10 +406,10 @@ def test_pozycja_spisu_bez_stawki_vat_albo_z_przecinkiem_to_odmowa():
     assert zly_format.value.kod == "zakonczenie.spis_zly_format"
 
     with pytest.raises(NieprawidloweDaneError) as przecinek:
-        uslugi_zakonczenie.pozycje_spisu_z_wierszy(("Towar:2,5:kg:4:23",))
+        uslugi_zakonczenie.pozycje_spisu_z_wierszy(("Towar:2,5:kg:4:23:oba",))
     assert przecinek.value.kod == "zakonczenie.spis_nieliczbowa"
 
-    pozycje = uslugi_zakonczenie.pozycje_spisu_z_wierszy(("A:1:szt:10:zw", "B:3:m:2:0"))
+    pozycje = uslugi_zakonczenie.pozycje_spisu_z_wierszy(("A:1:szt:10:zw:oba", "B:3:m:2:0:oba"))
     assert [p.stawka_vat for p in pozycje] == ["zw", "0"]
 
 
@@ -433,7 +439,7 @@ def test_p33_w_deklaracji_kwartalnej_sumuje_miesiace_kwartalu(conn: sqlite3.Conn
     _zapisz_poczatkowy(conn)
     _spis_likwidacyjny(
         conn,
-        [kpir_model.PozycjaRemanentu("Towar 23", Decimal("1"), "szt", Decimal("4000"), stawka_vat="23")],
+        [kpir_model.PozycjaRemanentu("Towar 23", Decimal("1"), "szt", Decimal("4000"), "oba", stawka_vat="23")],
         Decimal("4000"),
     )
 
@@ -450,7 +456,7 @@ def test_jpk_v7m_09_2027_niesie_p33_i_przechodzi_xsd(conn: sqlite3.Connection):
     _zapisz_poczatkowy(conn)
     _spis_likwidacyjny(
         conn,
-        [kpir_model.PozycjaRemanentu("Towar 23", Decimal("1"), "szt", Decimal("4000"), stawka_vat="23")],
+        [kpir_model.PozycjaRemanentu("Towar 23", Decimal("1"), "szt", Decimal("4000"), "oba", stawka_vat="23")],
         Decimal("4000"),
     )
     dane = jpk_dane.zbierz(conn, "2027-09")
@@ -468,6 +474,169 @@ def test_jpk_v7m_09_2027_niesie_p33_i_przechodzi_xsd(conn: sqlite3.Connection):
 
     assert b"<P_33>920</P_33>" in xml
     WalidatorXSD(XSD_JPK_V7M).waliduj_lub_wyjatek(xml)
+
+
+def test_remanent_kpir_i_p33_rozdzielaja_skladniki_spisu(conn: sqlite3.Connection):
+    """Towar 1 000 zł (remanent i spis VAT) i laptop 4 000 zł (tylko spis VAT), oba z VAT 23 %.
+    Remanent KPiR to 1 000 zł: laptop nie zawyża dochodu. P_33 to 230 zł + 920 zł = 1 150 zł
+    (art. 14 ust. 5 ustawy o VAT): laptop nie znika z podatku od spisu."""
+    _zapisz_poczatkowy(conn)
+    _spis_likwidacyjny(
+        conn,
+        [
+            kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("1000"), "oba", stawka_vat="23"),
+            kpir_model.PozycjaRemanentu("Laptop", Decimal("1"), "szt", Decimal("4000"), "spis_vat", stawka_vat="23"),
+        ],
+        Decimal("1000"),
+    )
+
+    wartosc = conn.execute("SELECT wartosc FROM remanent WHERE rok = 2027 AND typ = 'koncowy'").fetchone()[0]
+    assert Decimal(wartosc) == Decimal("1000")
+    assert jpk_dane.zbierz(conn, "2027-09").p_33_spis_zaprzestania == Decimal("1150")
+
+
+def test_spis_zakonczenia_liczy_remanent_bez_skladnika_spisu_vat(tmp_path, conn: sqlite3.Connection, kontekst):
+    """Towar 1 000 zł (oba) i laptop 4 000 zł (spis_vat), oba z VAT 23 %, przez drogę spisu zakończenia.
+    Remanent KPiR to 1 000 zł, bo laptop nie wchodzi do remanentu. Podatek od spisu to 230 zł + 920 zł = 1 150 zł
+    (art. 14 ust. 5 ustawy o VAT)."""
+    cfg = _cfg(tmp_path, zakonczenie=KONIEC)
+    _zapisz_poczatkowy(conn)
+    _zamknij_miesiace_do_zakonczenia(conn)
+
+    wynik = uslugi_zakonczenie.zapisz_spis_zakonczenia(
+        cfg,
+        conn,
+        ("Towar:1:szt:1000:23:oba", "Laptop:1:szt:4000:23:spis_vat"),
+        kontekst=kontekst,
+        spis_pusty=False,
+    )
+
+    assert wynik.wartosc == Decimal("1000")
+    assert wynik.podatek_vat == Decimal("1150")
+    wartosc = conn.execute("SELECT wartosc FROM remanent WHERE rok = 2027 AND typ = 'koncowy'").fetchone()[0]
+    assert Decimal(wartosc) == Decimal("1000")
+
+
+@pytest.mark.parametrize("dzien", [date(2027, 12, 31), KONIEC])
+def test_remanent_roczny_na_dzien_zakonczenia_odmawia_przed_zapisem(
+    tmp_path, conn: sqlite3.Connection, kontekst, dzien: date
+):
+    """Okno, strona i `kpir remanent-koncowy` nadają składnikom zbiór `remanent` bez stawki. Na dzień
+    zakończenia taki zapis dałby spis bez podatku od spisu (art. 14 ust. 5 ustawy o VAT), więc odmowa idzie
+    przed zapisem, a spis ma iść drogą `dzialalnosc spis`."""
+    cfg = _cfg(tmp_path, zakonczenie=dzien)
+    _zapisz_poczatkowy(conn)
+
+    with pytest.raises(ValueError, match="dzialalnosc spis"):
+        uslugi_kpir.zapisz_remanent_koncowy_i_eksportuj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            rok=2027,
+            data_spisu=dzien,
+            wartosc=Decimal("4000"),
+            pozycje=[kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("4000"), "remanent")],
+        )
+    assert not kpir_model.czy_remanent_istnieje(conn, 2027, "koncowy")
+
+
+def test_roczny_remanent_na_31_12_przy_zakonczeniu_w_roku_odmawia_i_nie_blokuje_spisu(
+    tmp_path, conn: sqlite3.Connection, kontekst
+):
+    """Zakończenie 30.09.2027: remanent roczny na 31.12 bez stawek nie zastępuje spisu na 30.09 (art. 14 ust. 5
+    ustawy o VAT). Przed tą poprawką zapisywał się i blokował spis na 30.09 jako drugi remanent końcowy roku.
+    Po odmowie spis na 30.09 z towarem 4 000 zł przy 23 %: VAT 920 zł (ręcznie: 4 000 × 23 %)."""
+    cfg = _cfg(tmp_path, zakonczenie=KONIEC)
+    _zapisz_poczatkowy(conn)
+    _zamknij_miesiace_do_zakonczenia(conn)
+
+    with pytest.raises(ValueError, match="nie zastępuje spisu"):
+        uslugi_kpir.zapisz_remanent_koncowy_i_eksportuj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            rok=2027,
+            data_spisu=date(2027, 12, 31),
+            wartosc=Decimal("4000"),
+            pozycje=[kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("4000"), "remanent")],
+        )
+    assert not kpir_model.czy_remanent_istnieje(conn, 2027, "koncowy")
+
+    wynik = uslugi_zakonczenie.zapisz_spis_zakonczenia(
+        cfg,
+        conn,
+        ("Towar:1:szt:4000:23:oba",),
+        kontekst=kontekst,
+        spis_pusty=False,
+    )
+    assert wynik.dzien == KONIEC
+    assert wynik.podatek_vat == Decimal("920")
+
+
+def test_spolka_cywilna_zapisuje_spis_na_dzien_zakonczenia(tmp_path, conn: sqlite3.Connection, kontekst):
+    """Spółka cywilna rozwiązana 30.09.2027 sporządza spis z natury na ten dzień (art. 14 ust. 1 pkt 1 i ust. 5
+    ustawy o VAT; obowiązek spisu przy likwidacji działalności z § 20 ust. 1 rozporządzenia DU/2025/1299). Odmowa „sp_cywilna nie płaci podatku dochodowego”
+    blokowała tę drogę. Ręcznie: towar 1 000 zł przy 23 % (oba) daje VAT 230 zł; narzędzie 300 zł bez VAT
+    (remanent) wchodzi do remanentu, nie do podatku. Remanent 1 000 + 300 = 1 300 zł."""
+    cfg = _cfg(tmp_path, zakonczenie=KONIEC, forma="sp_cywilna")
+    _zapisz_poczatkowy(conn)
+    _zamknij_miesiace_do_zakonczenia(conn)
+
+    wynik = uslugi_zakonczenie.zapisz_spis_zakonczenia(
+        cfg,
+        conn,
+        ("Towar:1:szt:1000:23:oba", "Narzedzie:1:szt:300:-:remanent"),
+        kontekst=kontekst,
+        spis_pusty=False,
+    )
+
+    assert wynik.wartosc == Decimal("1300")
+    assert wynik.podatek_vat == Decimal("230")
+    wiersz = conn.execute("SELECT wartosc, data FROM remanent WHERE rok = 2027 AND typ = 'koncowy'").fetchone()
+    assert Decimal(wiersz[0]) == Decimal("1300")
+    assert wiersz[1] == "2027-09-30"
+
+
+def test_spis_zakonczenia_na_31_12_zapisuje_remanent_i_vat(tmp_path, conn: sqlite3.Connection, kontekst):
+    """Ta sama data, co w odmowie wyżej, idzie drogą spisu zakończenia: towar 4 000 zł z VAT 23 % daje 920 zł."""
+    cfg = _cfg(tmp_path, zakonczenie=date(2027, 12, 31))
+    _zapisz_poczatkowy(conn)
+    for miesiac in range(1, 13):
+        kpir_zamkniecie.zamknij_miesiac(conn, f"2027-{miesiac:02d}")
+
+    wynik = uslugi_zakonczenie.zapisz_spis_zakonczenia(
+        cfg,
+        conn,
+        ("Towar:1:szt:4000:23:oba",),
+        kontekst=kontekst,
+        spis_pusty=False,
+    )
+
+    assert wynik.dzien == date(2027, 12, 31)
+    assert wynik.wartosc == Decimal("4000")
+    assert wynik.podatek_vat == Decimal("920")
+
+
+def test_kpir_remanent_nie_przyjmuje_stawki_vat_w_pozycji():
+    """Stawkę VAT i zbiór podaje się tylko w spisie z dnia zakończenia. Pozycja remanentu rocznego ma cztery pola."""
+    from eliczydlo.__main__ import _parsuj_pozycje_remanentu
+
+    with pytest.raises(ValueError, match="dzialalnosc spis"):
+        _parsuj_pozycje_remanentu(["Towar:1:szt:4000:23"])
+    pozycje = _parsuj_pozycje_remanentu(["Towar:1:szt:4000"])
+    assert [(p.zbior, p.stawka_vat) for p in pozycje] == [("remanent", None)]
+
+
+def test_zbior_pozycji_spisu_odmawia_sprzecznej_stawki():
+    """Składnik tylko remanentu nie ma VAT (stawka `-`), a składnik spisu VAT musi go mieć. Brak zbioru to odmowa."""
+    pozycje = uslugi_zakonczenie.pozycje_spisu_z_wierszy(("Ziemia:2:szt:10:-:remanent",))
+    assert pozycje[0].stawka_vat is None
+    assert pozycje[0].w_remanencie
+
+    for wiersz in ("Towar:1:szt:10:23:remanent", "Towar:1:szt:10:-:spis_vat", "Towar:1:szt:10:23:inne"):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_zakonczenie.pozycje_spisu_z_wierszy((wiersz,))
+        assert blad.value.kod == "zakonczenie.spis_zbior_albo_stawka"
 
 
 def test_zakonczenie_2027_zastepuje_vat_z_wnioskiem_ceidg_w_skrzynce(tmp_path, conn: sqlite3.Connection, kontekst):

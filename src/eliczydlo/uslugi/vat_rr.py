@@ -355,7 +355,7 @@ def _zaksieguj_netto(
             tabela_vat, netto_vat_pln, usluga_zwolniona,
             prawo_do_odliczenia_importu, proporcja_odliczenia_importu
         ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PLN', '',
-                  'poza_ksef', 'PL', NULL, NULL, NULL,
+                  'poza_ksef', 'PL', ?, NULL, NULL,
                   NULL, ?, ?, 0,
                   NULL, ?, ?, NULL,
                   NULL, NULL, NULL,
@@ -373,6 +373,9 @@ def _zaksieguj_netto(
             str(netto),
             str(zwrot),
             str(netto + zwrot),
+            # Identyfikator rolnika z NIP-em (kol. 5 KPiR i K_4 JPK); bez NIP-u zostaje pusty, a nazwę i adres
+            # niesie `rolnik_ryczaltowy` (JPK_PKPiR bierze je stamtąd, nie z cache kontrahentów).
+            f"PL{rolnik[3]}" if rolnik[3] else None,
             str(netto),
             str(zwrot),
             data_nabycia.isoformat(),
@@ -380,7 +383,9 @@ def _zaksieguj_netto(
         ),
     )
     fz_id = int(cursor.lastrowid or 0)
-    ksiegowanie = kpir_model.zaksieguj_fakture_zakupu(conn, fz_id, miesiac=miesiac, kolumna_kosztu="12")
+    ksiegowanie = kpir_model.zaksieguj_fakture_zakupu(
+        conn, fz_id, miesiac=miesiac, kolumna_kosztu="12", opis_poza_ksef="Zakup od rolnika — "
+    )
     if ksiegowanie is None:
         raise RuntimeError("Księgowanie faktury RR zwróciło brak wpisu. To błąd programu, nie danych.")
     conn.execute(
@@ -533,6 +538,7 @@ def zaplac_fakture(
                 data_zdarzenia=data_wystawienia,
                 numer=numer,
                 nazwa_rolnika=rolnik[0],
+                nip_rolnika=rolnik[3],
                 kwota=zwrot,
             )
             zwrot_w_kpir = zwrot

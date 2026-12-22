@@ -1,9 +1,9 @@
-"""Zakończenie działalności JDG na ekranie Remanenty: data, spis z natury na ten dzień
+"""Zakończenie działalności na ekranie Remanenty: data, spis z natury na ten dzień
 ze stawką VAT i wykaz składników majątku (art. 24 ust. 3a ustawy o PIT).
 
 Każdy przycisk woła tę samą funkcję co `python -m eliczydlo dzialalnosc ...` i strona
 (`klienci.polecenia`). Okno niczego nie liczy: pozycje spisu idą jako tekst
-`NAZWA:ILOSC:JM:CENA:STAWKA_VAT`, który parsuje usługa, a kwoty wracają gotowe do pokazania.
+`NAZWA:ILOSC:JM:CENA:STAWKA_VAT:ZBIOR`, który parsuje usługa, a kwoty wracają gotowe do pokazania.
 Data zakończenia trafia do dziennika, a config.toml zmienia człowiek, więc okno pokazuje
 blok do wklejenia zamiast go zapisywać."""
 
@@ -49,8 +49,8 @@ _POL_PRZ_WYKAZ = "przeksztalcenie_wykaz"
 _IDY_PRZ = (_POL_PRZ_STAN, _POL_PRZ_ZAPISZ, _POL_PRZ_SPIS, _POL_PRZ_WYKAZ)
 
 _PODPOWIEDZ_SPISU = (
-    "Jedna pozycja w wierszu: NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT, stawka 23, 8, 5, 0 albo zw. "
-    "Nazwa nie może zawierać dwukropka."
+    "Jedna pozycja w wierszu: NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT:ZBIOR, stawka 23, 8, 5, 0 albo zw "
+    "(a - gdy składnik nie ma VAT), zbiór remanent, spis_vat albo oba. Nazwa nie może zawierać dwukropka."
 )
 
 
@@ -162,8 +162,16 @@ class SekcjaZakonczenia(QGroupBox):
         )
         self._przycisk_spis.setEnabled(gotowe and ma_date)
         self._przycisk_spis.setToolTip("" if ma_date else "Najpierw zapisz datę zakończenia.")
-        self._przycisk_wykaz.setEnabled(gotowe and ma_date)
-        self._przycisk_wykaz.setToolTip("" if ma_date else "Wykaz liczy się na dzień zakończenia.")
+        # Wykaz (art. 24 ust. 3a ustawy o PIT) liczy się tylko dla podmiotu płacącego PIT; spisu to nie dotyczy.
+        placi_pit = stan is not None and stan.placi_pit
+        self._przycisk_wykaz.setEnabled(gotowe and ma_date and placi_pit)
+        if not ma_date:
+            tekst_wykazu = "Wykaz liczy się na dzień zakończenia."
+        elif not placi_pit:
+            tekst_wykazu = "Wykaz składników dotyczy podmiotu płacącego PIT (art. 24 ust. 3a ustawy o PIT)."
+        else:
+            tekst_wykazu = ""
+        self._przycisk_wykaz.setToolTip(tekst_wykazu)
 
     def _pokaz_stan(self, stan: StanZakonczenia) -> None:
         self._stan = stan

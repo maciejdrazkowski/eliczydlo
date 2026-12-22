@@ -1327,6 +1327,18 @@ class WynikRemanentuKoncowego:
     ciaglosc: kpir_model.CiaglaoscRemanentow
 
 
+def _dni_spisow_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> frozenset[date]:
+    """Dni, na które spis z natury idzie drogą spisu zakończenia: koniec działalności z configu
+    i wpis przekształcenia. Na te dni remanent roczny odmawia przed zapisem."""
+    dni: set[date] = set()
+    if cfg.data_zakonczenia is not None:
+        dni.add(cfg.data_zakonczenia)
+    wpis = podatki_cit.wpis_przeksztalcenia(conn)
+    if wpis is not None:
+        dni.add(wpis)
+    return frozenset(dni)
+
+
 def zapisz_remanent_koncowy_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1339,7 +1351,7 @@ def zapisz_remanent_koncowy_i_eksportuj(
     # — patrz `zapisz_remanent_i_eksportuj` wyżej dla pełnego
     # wyjaśnienia `None`/odmowy na punkcie wejścia.
     pozycje: list[kpir_model.PozycjaRemanentu] | None = None,
-    dzien_zakonczenia: date | None = None,
+    ze_spisu_zakonczenia: bool = False,
 ) -> WynikRemanentuKoncowego:
     """Remanent końcowy na 31.12 + eksport audytowy.
 
@@ -1347,8 +1359,9 @@ def zapisz_remanent_koncowy_i_eksportuj(
     ust. 2 ustawy o PIT) — więc jego zapis podlega temu samemu
     inwariantowi co każda inna mutacja księgi: po nim powstaje eksport.
 
-    `dzien_zakonczenia` to dzień spisu z natury przy zakończeniu albo przekształceniu JDG; brak
-    oznacza `cfg.data_zakonczenia`."""
+    `ze_spisu_zakonczenia` to droga spisu z natury na dzień zakończenia albo przekształcenia JDG
+    (`dzialalnosc spis`, `przeksztalcenie spis`). Bez niej remanent roczny na dzień zakończenia jest
+    odmową (patrz `kpir.zamkniecie_roku.zapisz_remanent_koncowy`)."""
     wymagaj_ksiege_podatkowej(cfg)
     from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 
@@ -1361,7 +1374,8 @@ def zapisz_remanent_koncowy_i_eksportuj(
             sciezka_dokumentu=sciezka_dokumentu,
             pierwszy_rok_dzialalnosci=cfg.data_rozpoczecia.year,
             pozycje=pozycje,
-            dzien_zakonczenia=cfg.data_zakonczenia if dzien_zakonczenia is None else dzien_zakonczenia,
+            dni_spisu_zakonczenia=_dni_spisow_zakonczenia(cfg, conn),
+            ze_spisu_zakonczenia=ze_spisu_zakonczenia,
         )
         # Jw. `zapisz_remanent_i_eksportuj` — czysty odczyt, ślad (jeśli
         # jest) zostawiony już wewnątrz `zapisz_remanent_koncowy`.

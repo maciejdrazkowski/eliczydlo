@@ -7144,7 +7144,7 @@ def zapisz_remanent_poczatkowy(
 # --- Zakończenie działalności: data, spis z natury na ten dzień, wykaz ---
 #
 # Te same funkcje co `python -m eliczydlo dzialalnosc ...` (`uslugi.zakonczenie`).
-# Spis przyjmuje pozycje jako teksty `NAZWA:ILOSC:JM:CENA:STAWKA_VAT`, nie obiekty:
+# Spis przyjmuje pozycje jako teksty `NAZWA:ILOSC:JM:CENA:STAWKA_VAT:ZBIOR`, nie obiekty:
 # tekst przechodzi przez łącze zdalne bez rejestru typów, a parsuje go ta sama
 # funkcja usługi, co w CLI.
 
@@ -7280,6 +7280,7 @@ class PozycjaRemanentuWidok:
     jm: str
     cena_jednostkowa_tekst: str
     wartosc_tekst: str
+    zbior_tekst: str
 
 
 @dataclass(frozen=True)
@@ -7387,6 +7388,15 @@ def pobierz_remanenty_roku(
     )
 
 
+#: Napisy zbiorów dla okna i strony: co składnik znaczy dla remanentu KPiR i dla VAT. To prezentacja,
+#: więc leży w kliencie, a nie w domenie. Nieznany zbiór to błąd danych, nie domyślna wartość.
+_OPISY_ZBIOROW = {"remanent": "KPiR", "spis_vat": "VAT", "oba": "KPiR i VAT"}
+
+
+def opis_zbioru(zbior: str) -> str:
+    return _OPISY_ZBIOROW[zbior]
+
+
 def pobierz_pozycje_remanentu(
     cfg: Konfiguracja, conn: sqlite3.Connection, remanent_id: int, *, kontekst: Kontekst
 ) -> list[PozycjaRemanentuWidok]:
@@ -7398,6 +7408,7 @@ def pobierz_pozycje_remanentu(
             jm=p.jm,
             cena_jednostkowa_tekst=formatuj_kwote(p.cena_jednostkowa),
             wartosc_tekst=formatuj_kwote(p.wartosc),
+            zbior_tekst=opis_zbioru(p.zbior),
         )
         for p in kpir_widok.pozycje_remanentu(conn, remanent_id)
     ]
