@@ -104,6 +104,16 @@ przycisk „Wyceń zobowiązania walutowe…”; strona: formularz „Wycena zob
 Zapłata po dniu bilansowym nie zdejmuje blokady, jeśli nie ma wyceny. Zapłata przed dniem
 bilansowym zdejmuje pozycję ze stanu na ten dzień, więc jej nie blokuje.
 
+Zapłata z datą przed dniem bilansowym, wpisana PO wycenie, zmienia resztę na ten dzień. Wtedy
+zapisana różnica nie odpowiada zobowiązaniu i zamknięcie odmawia (`ksiegi.zamkniecie_wycena_nieaktualna`),
+z poleceniem cofnięcia wyceny i ponownej wyceny. Odmowa obejmuje też pozycję już zapłaconą w całości,
+bo wycena zostaje w księdze.
+
+Wycenę na stronie zleca się zadaniem workera `wycena_zobowiazan_walutowych` (strona nie ma sieci,
+kursy NBP pobiera worker). Wynik albo odmowa domeny wraca jako stan zadania. Lista wycen wybranego okresu
+jest w oknie (sekcja „Okres obrotowy”) i na stronie (`/zamkniecia?okres_wycen=`), a cofnięcie wybiera
+wycenę z listy. Odczyt listy niczego nie zapisuje.
+
 Należności w walucie obcej zamknięcie nie blokuje (sprawdza tylko `rodzaj == "zobowiazanie"`),
 więc wycena ich nie obejmuje.
 

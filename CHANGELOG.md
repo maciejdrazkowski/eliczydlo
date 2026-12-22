@@ -9,7 +9,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
-- Zamknięcie roku odmawia tylko przy zobowiązaniach w walucie obcej bez wyceny na dzień bilansowy. Odmowa podaje numery rozrachunków i polecenie wyceny. Wyceniona pozycja nie blokuje zamknięcia, a kontrola zgodności z księgą widzi zapisaną wycenę.
+- Zamknięcie roku odmawia tylko przy zobowiązaniach w walucie obcej bez wyceny na dzień bilansowy. Odmowa podaje numery rozrachunków i polecenie wyceny. Wyceniona pozycja nie blokuje zamknięcia, a kontrola zgodności z księgą widzi zapisaną wycenę. Zapłata wpisana po wycenie, z datą przed dniem bilansowym, zmienia resztę na ten dzień: zamknięcie odmawia, aż wycena zostanie cofnięta i wyceniona ponownie.
+- Wycena zobowiązań ze strony idzie przez kolejkę do workera, bo kursy NBP pobiera worker. Kursy są pobierane przed transakcją zapisu, więc baza nie czeka na NBP. Okno i strona pokazują listę wycen wybranego okresu i cofają wycenę wybraną z listy.
 - Zwolnienie SME: ponowny zapis państwa po rezygnacji i nowy numer EX nie kasują już historii. Wcześniej rezygnacja zamknięta datami wypadała przy nowym numerze, a nowy okres państwa nadpisywał stary. Migracja 0432 przenosi istniejące wiersze bez zmiany znaczenia.
 - Zwolnienie SME: informacja kwartalna za kwartał przed nadaniem numeru EX (od daty uprzedniego powiadomienia, art. 113b ust. 16) jest dopuszczona i ma swój termin. Stary profil bez daty program o nią prosi.
 - Zwolnienie SME: dezaktywacja numeru EX postanowieniem naczelnika (art. 113b ust. 12) zamyka okresy z datą, a po niej można wpisać nowy numer. Korekta kursu euro EBC roku z powodem idzie do dziennika, z ostrzeżeniem o fakturach w złotych tak jak przy kursie waluty (`sme kurs-popraw`).
