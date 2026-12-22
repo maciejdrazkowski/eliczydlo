@@ -4,7 +4,7 @@
 Odczyt: `polecenia.lista_umow_placowych`, `polecenia.stan_stop_wypadkowych` i `polecenia.lista_podstaw_etatu`.
 Czynności jak w oknie: dodanie osoby z umową, korekta umowy, zakończenie umowy
 otwartej, dodanie stopy, zakończenie stopy i korekta stopy, podstawa z etatu (zapis i zamknięcie) i zgłoszenia ZUS w KEDU
-5.7 (ZUA, ZZA, ZWUA, ZPA). Strona niczego nie liczy; odmowy usługi (w tym odmowa zmiany okresu
+5.7 (ZUA, ZZA, ZWUA). Strona niczego nie liczy; odmowy usługi (w tym odmowa zmiany okresu
 rozliczonego w DRA) wracają jako komunikat. PESEL przychodzi w formularzach w treści żądania, nigdy w adresie
 strony. Na stronie wraca zamaskowany, a pełny tylko w polu danych zgłoszenia po wczytaniu tej osoby.
 
@@ -1285,10 +1285,10 @@ def skoryguj_stope(
     )
 
 
-# --- Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA, ZPA (tor OBA: JDG i spółka) ---
+# --- Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA (tor OBA: JDG i spółka) ---
 #
-# `POST /kartoteka-placowa/zgloszenie-zus` zapisuje plik tą samą usługą co CLI (`zus zgloszenie`, `zus wyrejestrowanie`,
-# `zus zgloszenie-platnika`) i pokazuje wydruk kontrolny z SHA-256. `POST /kartoteka-placowa/zgloszenie-zus/pobierz` oddaje
+# `POST /kartoteka-placowa/zgloszenie-zus` zapisuje plik tą samą usługą co CLI (`zus zgloszenie`, `zus wyrejestrowanie`)
+# i pokazuje wydruk kontrolny z SHA-256. `POST /kartoteka-placowa/zgloszenie-zus/pobierz` oddaje
 # plik zapisany na nowo; inny SHA-256 niż na wydruku to 409, jak przy DRA. Wysyłkę i wpis w rejestrze robi człowiek.
 
 _ODMOWA_ZGLOSZENIA = "Zgłoszenie nie powstało. "
@@ -1296,7 +1296,6 @@ _POLECENIE_CLI_ZGLOSZENIA = {
     "ZUA": "zus zgloszenie",
     "ZZA": "zus zgloszenie",
     "ZWUA": "zus wyrejestrowanie",
-    "ZPA": "zus zgloszenie-platnika",
 }
 
 
@@ -1310,7 +1309,7 @@ def _umowa_z_formularza(osoba: str) -> int | None:
 
 
 def _pola_zgloszenia(
-    rodzaj: str, osoba: str, kod_przyczyny: str, okres: str, data_wpisu: str, organ: str, data_skladek: str
+    rodzaj: str, osoba: str, kod_przyczyny: str, okres: str
 ) -> dict[str, str]:
     """Pola formularza w postaci, w jakiej wracają do przycisku „Pobierz” (ukryte pola)."""
     return {
@@ -1318,9 +1317,6 @@ def _pola_zgloszenia(
         "osoba": osoba.strip(),
         "kod_przyczyny": kod_przyczyny.strip(),
         "okres": okres.strip(),
-        "data_wpisu": data_wpisu.strip(),
-        "organ": organ.strip(),
-        "data_skladek": data_skladek.strip(),
     }
 
 
@@ -1343,9 +1339,6 @@ def _argumenty_zgloszenia(pola: dict[str, str]) -> dict[str, Any]:
         "umowa_id": None if wspolnik else _umowa_z_formularza(pola["osoba"]),
         "kod_przyczyny": pola["kod_przyczyny"],
         "okres_id": _okres_z_formularza(pola["okres"]),
-        "data_wpisu_tekst": pola["data_wpisu"],
-        "organ": pola["organ"],
-        "data_skladek_tekst": pola["data_skladek"],
         "wspolnik": wspolnik,
     }
 
@@ -1378,12 +1371,9 @@ def plik_zgloszenia_zus(
     osoba: str = Form(""),
     kod_przyczyny: str = Form(""),
     okres: str = Form(""),
-    data_wpisu: str = Form(""),
-    organ: str = Form(""),
-    data_skladek: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
-    pola = _pola_zgloszenia(rodzaj, osoba, kod_przyczyny, okres, data_wpisu, organ, data_skladek)
+    pola = _pola_zgloszenia(rodzaj, osoba, kod_przyczyny, okres)
     argumenty = _argumenty_zgloszenia(pola)
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
@@ -1408,14 +1398,11 @@ def pobierz_zgloszenie_zus(
     osoba: str = Form(""),
     kod_przyczyny: str = Form(""),
     okres: str = Form(""),
-    data_wpisu: str = Form(""),
-    organ: str = Form(""),
-    data_skladek: str = Form(""),
     sha256: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Oddaje plik zgłoszenia zapisany na nowo tą samą usługą; inny SHA-256 niż na wydruku to 409 z nowym wydrukiem."""
-    pola = _pola_zgloszenia(rodzaj, osoba, kod_przyczyny, okres, data_wpisu, organ, data_skladek)
+    pola = _pola_zgloszenia(rodzaj, osoba, kod_przyczyny, okres)
     argumenty = _argumenty_zgloszenia(pola)
     if not SKROT_SHA256.fullmatch(sha256):
         raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")

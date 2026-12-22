@@ -147,8 +147,12 @@ MAPA: dict[str, Wpis] = {
     "uzupelnij_kurs_zakupu": Wpis("faktury_zakup", "2"),
     # Faktury VAT RR (art. 116 ustawy o VAT): rolnik, wystawienie i zapłata na ekranie zakupów.
     "dodaj_rolnika_rr": Wpis("faktury_zakup", "2"),
+    "zmien_rolnika_rr": Wpis("faktury_zakup", "2"),
     "wystaw_fakture_rr": Wpis("faktury_zakup", "2"),
     "zaplac_fakture_rr": Wpis("faktury_zakup", "2"),
+    "cofnij_zaplate_rr": Wpis("faktury_zakup", "2"),
+    "skoryguj_fakture_rr": Wpis("faktury_zakup", "2"),
+    "rozlicz_korekte_rr": Wpis("faktury_zakup", "2"),
     "wystaw_wezwanie_do_zaplaty": Wpis("faktury_sprzedaz", "2"),
     "pomin_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "oznacz_zakup_jako_reprezentacje": Wpis("faktury_zakup", "2"),
@@ -220,7 +224,7 @@ MAPA: dict[str, Wpis] = {
     "usun_ulge_pit36": Wpis("podatki", "3"),
     # --- plik DRA w KEDU 5.7 i odnotowanie jego złożenia ---
     "zapisz_dra_kedu": Wpis("podatki", "3"),
-    # Zgłoszenia ZUS (ZUA, ZZA, ZWUA, ZPA) w kartotece „Osoby i umowy”, dla każdej formy; okno i strona wołają tę samą usługę.
+    # Zgłoszenia ZUS (ZUA, ZZA, ZWUA) w kartotece „Osoby i umowy”, dla każdej formy; okno i strona wołają tę samą usługę.
     "zapisz_zgloszenie_zus": Wpis("kartoteka_placowa", "5"),
     "odnotuj_zlozenie_dra_kedu": Wpis("podatki", "3"),
     "oznacz_kontrole_zakonczona": Wpis("kontrola_miesiaca", "3"),
@@ -289,6 +293,7 @@ MAPA: dict[str, Wpis] = {
     "popraw_kartoteke_vat_spolki": Wpis("vat_jpk", "4"),
     "wpisz_pojazd_vat": Wpis("vat_jpk", "4"),
     "uzupelnij_zrodlo_proporcji_vat": Wpis("vat_jpk", "4"),
+    "zapisz_dane_srodka_vat": Wpis("vat_jpk", "4"),
     "zmiana_przeznaczenia_vat": Wpis("vat_jpk", "4"),
     "zastosuj_ulge_zle_dlugi_vat": Wpis("vat_jpk", "4"),
     "generuj_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),

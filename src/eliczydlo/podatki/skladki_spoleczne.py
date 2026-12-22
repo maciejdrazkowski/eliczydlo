@@ -150,6 +150,18 @@ class SkladkiSpoleczne:
     budzet_rentowe: Decimal = Decimal("0.00")
     budzet_chorobowe: Decimal = Decimal("0.00")
     budzet_wypadkowe: Decimal = Decimal("0.00")
+    #: Podstawa E i R po rocznym limicie 30-krotności (art. 19 ust. 3 u.s.u.s.); `None`, gdy limit nie obciął miesiąca.
+    er_po_limicie: Decimal | None = None
+
+    @property
+    def podstawa_er(self) -> Decimal:
+        """Podstawa E i R wpisywana do III.B p4: po limicie, a bez limitu równa `podstawa`."""
+        return self.podstawa if self.er_po_limicie is None else self.er_po_limicie
+
+    @property
+    def przekroczenie_limitu(self) -> bool:
+        """Czy roczny limit 30-krotności obciął E i R w tym miesiącu (III.B p2 raportu, w którym jest ta składka)."""
+        return self.er_po_limicie is not None
 
     @property
     def budzet_suma(self) -> Decimal:
@@ -1178,6 +1190,7 @@ def odliczenie_zaplacone_w_roku(
     *,
     rok: int,
     miesiac_startowy: str,
+    miesiac_koncowy: str | None = None,
     data_zakonczenia: date | None = None,
 ) -> Decimal:
     """Składki społeczne właściciela odliczane od dochodu roku `rok` (art. 26 ust. 1
@@ -1188,19 +1201,23 @@ def odliczenie_zaplacone_w_roku(
     `rok` liczy się kwota wpłacona w tym roku, najwyżej składka należna za ten okres.
     Nadpłata za okres nie zwiększa odliczenia, ani wpłata za okres, który odliczyły lata wcześniejsze.
 
-    Odmawia, gdy składka należna za miesiąc roku `rok` (od `miesiac_startowy`) nie
-    jest zapłacona w całości (`sprawdz_zaplacone_za_miesiace`). Miesiące po `data_zakonczenia`
-    nie mają składki należnej ani kartoteki, więc nie odmawiają. Wpłata za miesiąc do zakończenia,
-    dokonana już po zakończeniu w tym samym roku, nadal wchodzi do odliczenia (liczy się dzień wpłaty).
+    Odmawia, gdy składka należna za miesiąc roku `rok` (od `miesiac_startowy` do
+    `miesiac_koncowy` włącznie) nie jest zapłacona w całości (`sprawdz_zaplacone_za_miesiace`).
+    `miesiac_koncowy` to miesiąc zakończenia działalności w roku zamkniętym przed grudniem
+    (remanent końcowy); bez niego zakres sięga grudnia, jak w roku pełnym. Miesiące po zakończeniu
+    (`miesiac_koncowy` albo `data_zakonczenia`) nie mają składki należnej ani kartoteki, więc nie odmawiają.
+    Wpłata za miesiąc do zakończenia, dokonana już po zakończeniu w tym samym roku, nadal wchodzi do
+    odliczenia (liczy się dzień wpłaty).
     """
     rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
+    koniec = miesiac_koncowy or f"{rok:04d}-12"
     sprawdz_zaplacone_za_miesiace(
         conn,
         rok=rok,
         miesiace=[
             miesiac
             for miesiac in (f"{rok:04d}-{m:02d}" for m in range(1, 13))
-            if miesiac >= miesiac_startowy
+            if miesiac_startowy <= miesiac <= koniec
         ],
         data_zakonczenia=data_zakonczenia,
     )
@@ -1329,6 +1346,7 @@ def _przytnij_er_do_limitu(
         rentowe=rentowe,
         budzet_emerytalne=min(wynik.budzet_emerytalne, emerytalne),
         budzet_rentowe=min(wynik.budzet_rentowe, rentowe),
+        er_po_limicie=podstawa_er,
     )
 
 

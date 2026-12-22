@@ -206,6 +206,36 @@ def test_zbycie_walidacja_i_jedno_zbycie(klient, konto, zegar, ustawienia, baza_
 
 
 @pokrywa_mutacje("zbadz_skladnik")
+def test_zbycie_likwidacji_samochodu_wymaga_odpowiedzi_o_ubezpieczeniu(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Ręcznie: 60 000 zł × 20 % / 12 = 1 000,00 zł; odpis za luty 1 000,00 zł; wartość niezamortyzowana 59 000,00 zł.
+    # Bez odpowiedzi strona odmawia i nic nie zapisuje; z „nie” koszt wynosi 0, a odpowiedź trafia do ewidencji.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Ciężarówka", kst="742", wartosc="60000,00", stawka="20")
+    _remanent_poczatkowy(baza_ksiegowa)
+    polecenia.zaksieguj_odpis(ustawienia.cfg, baza_ksiegowa, srodek, f"{ROK}-02", kontekst=_kontekst(ustawienia))
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(
+        csrf,
+        id=str(srodek),
+        data_zbycia=f"{ROK}-02-28",
+        przyczyna="I",
+        powod_innego="likwidacja",
+        dokument="Protokół likwidacji 1/2026",
+        przychod="0,00",
+        potwierdzenie=f"ZBYCIE SKLADNIKA {srodek}",
+    )
+
+    odmowa = klient.post("/srodki-trwale/zbycie", data=dane)
+    assert "objęty ubezpieczeniem dobrowolnym" in odmowa.text
+    assert baza_ksiegowa.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek,)).fetchone()[0] is None
+
+    odp = klient.post("/srodki-trwale/zbycie", data={**dane, "token_operacji": TOKEN + "x", "ubezpieczony_dobrowolnie": "nie"})
+    assert odp.status_code == 200, odp.text
+    assert tuple(
+        baza_ksiegowa.execute("SELECT data_zbycia, ubezpieczony_przy_zbyciu FROM srodek_trwaly WHERE id = ?", (srodek,)).fetchone()
+    ) == (f"{ROK}-02-28", 0)
+
+
+@pokrywa_mutacje("zbadz_skladnik")
 def test_zbycie_sprzedazy_z_faktury_wskazuje_wpis_kpir_z_listy(klient, konto, zegar, ustawienia, baza_ksiegowa):
     srodek = _przyjmij(ustawienia, baza_ksiegowa)
     _remanent_poczatkowy(baza_ksiegowa)

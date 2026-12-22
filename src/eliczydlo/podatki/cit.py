@@ -284,6 +284,33 @@ class ProfilCit:
             return rejestr_regul.CIT_STAWKA_PODSTAWOWA
         return rejestr_regul.CIT_STAWKA_OBNIZONA
 
+    def status_potwierdzony_w(self, okres: OkresObrotowy | None) -> bool:
+        """Czy status z tej kartoteki wystarcza do stawki w `okres`, czyli w roku podatkowym.
+
+        Mały podatnik i rozpoczynający płacą 9% tylko przy warunkach, które człowiek potwierdza na
+        rok podatkowy: program nie wie, czy spółka dalej mieści się w progu przychodu z art. 4a pkt 10
+        ustawy o CIT. Rok podatkowy to okres obrotowy z ksiąg, nie rok kalendarzowy: okres od 1 września
+        2026 do 31 grudnia 2027 ma jedną potwierdzoną kartotekę na cały swój rok. Status potwierdza
+        kartoteka, która zaczyna się w tym okresie. Kartoteka z okresu poprzedniego nie wystarcza.
+        `None` (brak roku podatkowego) nie potwierdza statusu obniżonego. Pozostały i ryczałt nie zależą od roku."""
+        if okres is None:
+            return self.status_podatnika not in NAZWY_STATUSU_OBNIZONEJ_STAWKI
+        return self.status_potwierdzony_w_roku(okres.data_od, okres.data_do)
+
+    def status_potwierdzony_w_roku(self, rok_od: date, rok_do: date) -> bool:
+        """Ta sama reguła co w `status_potwierdzony_w`, dla roku podatkowego podanego datami `rok_od`..`rok_do`.
+        Używa jej kontrola, gdy rok jest przewidywany (`rok_podatkowy_dla_dnia`), a nie okresem z ksiąg."""
+        if self.status_podatnika not in NAZWY_STATUSU_OBNIZONEJ_STAWKI:
+            return True
+        return rok_od <= self.obowiazuje_od <= rok_do
+
+
+#: Nazwy statusów z obniżoną stawką do komunikatów (klucze to `STATUSY_PODATNIKA`).
+NAZWY_STATUSU_OBNIZONEJ_STAWKI: dict[str, str] = {
+    "maly": "mały podatnik",
+    "rozpoczynajacy": "podatnik rozpoczynający działalność",
+}
+
 
 def _profil_z_wiersza(w: sqlite3.Row) -> ProfilCit:
     do = w["obowiazuje_do"]
@@ -1672,6 +1699,29 @@ def koniec_wylaczenia_9_procent(conn: sqlite3.Connection, wpis: date) -> date | 
     return poczatek_drugiego.replace(year=poczatek_drugiego.year + 1) - timedelta(days=1)
 
 
+def rok_podatkowy_dla_dnia(conn: sqlite3.Connection, dzien: date) -> tuple[date, date] | None:
+    """`(od, do)` roku podatkowego, do którego należy `dzien`.
+
+    Rok to okres obrotowy z ksiąg. Gdy żaden okres dnia nie obejmuje, rok jest przewidywany: kolejne
+    dwanaście miesięcy od dnia po końcu ostatniego okresu (ta sama miara co `koniec_wylaczenia_9_procent`).
+    Bez żadnego okresu rok jest kalendarzowy. `None` dla dnia przed pierwszym okresem albo w przerwie między
+    okresami: program nie wie, którego roku dzień dotyczy, więc nie zgaduje."""
+    okresy = ksiegi_model.okresy(conn)
+    for okres in okresy:
+        if okres.data_od <= dzien <= okres.data_do:
+            return okres.data_od, okres.data_do
+    if not okresy:
+        return date(dzien.year, 1, 1), date(dzien.year, 12, 31)
+    od = max(okres.data_do for okres in okresy) + timedelta(days=1)
+    if dzien < od:
+        return None
+    while True:
+        do = ksiegi_model.koniec_okresu_miesiecy(od, 12)
+        if dzien <= do:
+            return od, do
+        od = do + timedelta(days=1)
+
+
 def stawka_cit(
     conn: sqlite3.Connection,
     *,
@@ -1688,7 +1738,8 @@ def stawka_cit(
 
     Forma „ryczalt” (estoński CIT) nie ma tej stawki, jej podatek liczy `uslugi.estonski`: odmowa.
     Spółka „pozostała” płaci 19%. Mały podatnik i rozpoczynający (art. 19 ust.
-    1d i 1e) płacą 9% tylko gdy: człowiek potwierdził brak wyłączeń z ust. 1a
+    1d i 1e) płacą 9% tylko gdy: status jest potwierdzony na rok podatkowy `okres`
+    (`ProfilCit.status_potwierdzony_w`), człowiek potwierdził brak wyłączeń z ust. 1a
     i 1c, kurs jest z pierwszego dnia roboczego roku, a przychód narastająco do
     `na_dzien` mieści się w limicie roku. Przy zyskach kapitałowych w limicie
     program odmawia (9% nie rozdziela źródeł), a ponad limitem 19% jest jednoznaczne.
@@ -1734,6 +1785,19 @@ def stawka_cit(
         )
     if potwierdzenie.ust_1a or potwierdzenie.ust_1c:
         return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
+    # Potwierdzenie okresu nie pyta o status, a status z poprzedniego okresu nie mówi nic o tym roku podatkowym.
+    # Bez statusu potwierdzonego na ten rok 9% to zgadywanie, więc odmowa zamiast cichego 9%.
+    if not karta.status_potwierdzony_w(okres):
+        nazwa = NAZWY_STATUSU_OBNIZONEJ_STAWKI[karta.status_podatnika]
+        raise PodatkiError(
+            f"Kartoteka CIT od {karta.obowiazuje_od.isoformat()} ma status „{nazwa}”, który nie jest "
+            f"potwierdzony na rok podatkowy „{okres.nazwa}” ({okres.data_od.isoformat()} do "
+            f"{okres.data_do.isoformat()}). Program nie przenosi statusu z poprzedniego roku podatkowego, "
+            "więc 9% na podstawie tej kartoteki nie przysługuje. CO ZROBIĆ: zapisz kartotekę od "
+            f"{okres.data_od.isoformat()} poleceniem `cit profil ustal` z potwierdzonym statusem "
+            "(albo w oknie i na stronie).",
+            kod="podatki.cit_status_niepotwierdzony_na_rok",
+        )
     dzien_wymagany = pierwszy_dzien_roboczy(okres.data_od)
     if potwierdzenie.dzien_kursu != dzien_wymagany:
         raise PodatkiError(

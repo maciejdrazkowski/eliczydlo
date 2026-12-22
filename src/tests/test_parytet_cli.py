@@ -695,7 +695,11 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "terminy_vat26_pojazdow"),
         (_MODUL_ADAPTERA, "lista_faktur_rr"),
         (_MODUL_ADAPTERA, "lista_rolnikow_rr"),
+        (_MODUL_ADAPTERA, "zmien_rolnika_rr"),
         (_MODUL_ADAPTERA, "pdf_faktury_rr"),
+        (_MODUL_ADAPTERA, "cofnij_zaplate_rr"),
+        (_MODUL_ADAPTERA, "skoryguj_fakture_rr"),
+        (_MODUL_ADAPTERA, "rozlicz_korekte_rr"),
         # `bank import-mt940` idzie przez adapter z dysku, tak jak `import-csv`.
         (_MODUL_ADAPTERA, "importuj_mt940_wyciagu"),
         (_MODUL_ADAPTERA, "wpisz_przychod_pit8ar"),

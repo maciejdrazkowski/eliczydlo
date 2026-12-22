@@ -375,12 +375,28 @@ STOPNIE_NIEPELNOSPRAWNOSCI: tuple[str, ...] = ("0", "1", "2", "3", "4")
 
 def status_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, miesiac: str) -> tuple[str, str]:
     """`(prawo emerytury lub renty, stopień niepełnosprawności)` obowiązujące w miesiącu `miesiac` (RRRR-MM):
-    wpis z najpóźniejszą datą od nie późniejszą niż pierwszy dzień miesiąca (migracja 0302)."""
+    wpis z najpóźniejszą datą od nie późniejszą niż pierwszy dzień miesiąca (migracja 0302).
+    Osoba bez żadnego wpisu historii ma status z karty, jak przed wprowadzeniem historii. Gdy wpisy są, ale żaden
+    nie obowiązuje w tym miesiącu, odmowa: karta trzyma najnowszy status, więc nie wolno jej podać za wcześniejszy miesiąc."""
     wiersz = conn.execute(
         "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony_status_historia "
         "WHERE ubezpieczony_id = ? AND od_dnia <= ? ORDER BY od_dnia DESC LIMIT 1",
         (ubezpieczony_id, f"{miesiac}-01"),
     ).fetchone()
+    if wiersz is None:
+        ma_historie = conn.execute(
+            "SELECT 1 FROM ubezpieczony_status_historia WHERE ubezpieczony_id = ? LIMIT 1", (ubezpieczony_id,)
+        ).fetchone()
+        if ma_historie is not None:
+            raise NieprawidloweDaneError(
+                f"Status osoby za {miesiac} nie jest znany: najwcześniejszy wpis obowiązuje później. Program nie zgaduje "
+                "statusu sprzed pierwszego wpisu.",
+                kod="place.status",
+            )
+        wiersz = conn.execute(
+            "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony WHERE id = ?",
+            (ubezpieczony_id,),
+        ).fetchone()
     if wiersz is None:
         raise NieprawidloweDaneError("Nie ma takiej osoby w kartotece.", kod="place.osoba")
     return str(wiersz[0]), str(wiersz[1])
@@ -399,7 +415,7 @@ def ustaw_status_osoby(
     conn: sqlite3.Connection, ubezpieczony_id: int, *, prawo: str, stopien: str, od_dnia: date
 ) -> None:
     """Wpis statusu od `od_dnia` (pierwszego dnia miesiąca). Ponowny wpis na ten dzień zastępuje poprzedni.
-    Karta osoby (`ubezpieczony`) dostaje wpis najpoźniejszy, jak dotychczas."""
+    Karta osoby (`ubezpieczony`) dostaje najnowszy wpis: ten sam status, co wpisany ostatnio, z dowolną datą od."""
     conn.execute(
         "INSERT INTO ubezpieczony_status_historia "
         "(ubezpieczony_id, od_dnia, prawo_emerytury_renty, stopien_niepelnosprawnosci) VALUES (?, ?, ?, ?) "

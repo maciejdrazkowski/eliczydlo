@@ -605,9 +605,9 @@ def _prawo_zakupu(
                 f"proporcją {proporcja_wpisu} i źródłem {podstawa_wpisu}, a podano {odliczenie}, "
                 f"proporcję {proporcja} i źródło {podstawa_czesciowego}. Prawo ustala się przed księgowaniem, "
                 "a księgowanie go nie zmienia: zostaw wybór pusty albo podaj to samo prawo, proporcję i źródło. "
-                f"Wiersz bez źródła (sprzed migracji 0407) dostaje je przez `uzupelnij_podstawe_czesciowego` "
-                f"(komenda `korekty-vat zrodlo uzupelnij --faktura-zakup {faktura_zakupu_id} --podstawa ŹRÓDŁO`, "
-                "źródło: art90 albo szacunek_ust8).",
+                f"Wiersz bez źródła (sprzed migracji 0407) dostaje je poleceniem `korekty-vat zrodlo uzupelnij "
+                f"--faktura-zakup {faktura_zakupu_id} --podstawa ŹRÓDŁO` (źródło: "
+                f"{', '.join(rv_model.PODSTAWY_CZESCIOWEGO)}).",
                 kod="kpir.prawo_rozni_sie_od_rejestru",
             )
     elif podstawa_czesciowego is not None and podstawa_czesciowego != podstawa_wpisu:
@@ -1522,6 +1522,7 @@ def zbadz_skladnik_i_eksportuj(
     przychod: Decimal = Decimal("0"),
     przychod_z_kpir_wpisu_id: int | None = None,
     powod_innego: str | None = None,
+    ubezpieczony_dobrowolnie: bool | None = None,
 ) -> WynikZbyciaSkladnika:
     """Zbycie składnika majątku razem z eksportem audytowym — ten sam
     wzorzec co `zaksieguj_odpis_i_eksportuj` wyżej. Zbycie dopisuje wiersz
@@ -1538,6 +1539,7 @@ def zbadz_skladnik_i_eksportuj(
             przychod=przychod,
             przychod_z_kpir_wpisu_id=przychod_z_kpir_wpisu_id,
             powod_innego=powod_innego,
+            ubezpieczony_dobrowolnie=ubezpieczony_dobrowolnie,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_zbycia.year)
         return WynikZbyciaSkladnika(zbycie=wynik, eksport=eksport)

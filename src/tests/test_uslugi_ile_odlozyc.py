@@ -48,6 +48,7 @@ from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import okres_dzialalnosci as uslugi_okres
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
@@ -389,6 +390,10 @@ def test_zestawienie_miesiace_przyszle_nie_sa_wliczane(tmp_path, conn):
     kwoty tylko w marcu; uwaga mówi do kiedy liczono."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
+    # Deklaracji za styczeń i luty w programie nie ma, więc P_39 lutego i marca wpisuje człowiek (zero), jak w
+    # `zaksieguj_marzec`. Bez tego zestawienie odmawia kwoty należnej.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-02", "0", kontekst=kontekst_testowy("nadwyżka lutego"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-03", "0", kontekst=kontekst_testowy("nadwyżka marca"))
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
 

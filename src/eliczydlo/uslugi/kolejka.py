@@ -187,6 +187,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "typ_korekty": "int",
         "data_wystawienia": "str",
         "termin": "str?",
+        "przyczyna_od_wystawienia": "bool?",
+        "data_przyczyny": "str?",
     },
     "ksef_rozstrzygnij_probe": {"proba_id": "int"},
     "jpk_wyslij_v7m": {"okres": "str", "srodowisko": "str", "tryb_autoryzacji": "str?"},
@@ -233,6 +235,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "srodek_trwaly": "bool",
         "konto_zaliczek": "str?",
         "zaliczki": "lista_int?",
+        "nie_rozlicza_zaliczek": "bool?",
+        "w_biezacym_okresie": "bool?",
     },
     "maly_podatnik_kurs": {"rok": "int"},
     # Metoda jednorazowa liczy limit z kursu euro z NBP (art. 22k ust. 12), więc przyjęcie idzie z sieci.
