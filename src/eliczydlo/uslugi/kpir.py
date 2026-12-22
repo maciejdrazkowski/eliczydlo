@@ -917,6 +917,33 @@ def _samochod_pierwotnej(
     return miesiac, rodzaj, None if wartosc is None else Decimal(wartosc)
 
 
+def limit_kosztu_zakupu_nowego(
+    *,
+    leasing: kpir_srodki_trwale.LeasingSamochodu | None,
+    samochod: kpir_srodki_trwale.SamochodZakupu | None,
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None,
+    miesiac: str,
+) -> tuple[Callable[[Decimal], Decimal] | None, str, Decimal | None]:
+    """Limit kosztu zakupu, który nie jest korektą: ograniczenie z art. 23 ust. 1 pkt 46, 46a, 47 i 47a ustawy o PIT,
+    rodzaj i wartość do ubezpieczenia do wpisu KPiR. Wołają go księgowanie zakupu z faktury, importu usług i towaru
+    art. 17. Odliczenie z podstawą pojazd_86a bez rodzaju samochodu to odmowa: program nie zna użytku samochodu, więc nie
+    zakłada ani pełnego kosztu, ani limitu. Zakup bez limitu dostaje rodzaj `bez_limitu`."""
+    if leasing is not None:
+        return _ograniczenie_leasingu(leasing, miesiac), "leasing", None
+    if samochod is not None:
+        return _ograniczenie_samochodu(samochod, miesiac), samochod.rodzaj, samochod.wartosc_ubezpieczenia
+    if podstawa_czesciowego == "pojazd_86a":
+        raise NieprawidloweDaneError(
+            "Odliczenie z podstawą pojazd_86a (art. 86a ustawy o VAT) dotyczy samochodu, a limit kosztu z art. 23 "
+            "ust. 1 pkt 46, 46a i 47 PIT zależy od jego użytku, którego program nie zna. Podaj rodzaj poleceniem "
+            "`--samochod`: ubezpieczenie, uzywanie_mieszane albo poza_majatkiem. Gdy zakup nie jest samochodem "
+            "osobowym, którego limit dotyczy, podaj `--samochod bez_limitu`. Program nie zakłada ani pełnego kosztu, "
+            "ani limitu.",
+            kod="kpir.pojazd_86a_bez_rodzaju_samochodu",
+        )
+    return None, kpir_srodki_trwale.RODZAJ_BEZ_LIMITU, None
+
+
 def _limit_kosztu_zakupu(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -931,20 +958,9 @@ def _limit_kosztu_zakupu(
     ubezpieczenia, które trafiają do wpisu KPiR. Korekta nie ma własnego wyboru: bierze limit z faktury pierwotnej
     i stosuje ten sam ułamek, liczony na miesiąc tej faktury. Kwota ujemna dostaje ułamek tak samo."""
     if przyczyna_korekty is None:
-        if leasing is not None:
-            return _ograniczenie_leasingu(leasing, miesiac), "leasing", None
-        if samochod is not None:
-            return _ograniczenie_samochodu(samochod, miesiac), samochod.rodzaj, samochod.wartosc_ubezpieczenia
-        if podstawa_czesciowego == "pojazd_86a":
-            raise NieprawidloweDaneError(
-                "Odliczenie z podstawą pojazd_86a (art. 86a ustawy o VAT) dotyczy samochodu, a limit kosztu z art. 23 "
-                "ust. 1 pkt 46, 46a i 47 PIT zależy od jego użytku, którego program nie zna. Podaj rodzaj poleceniem "
-                "`--samochod`: ubezpieczenie, uzywanie_mieszane albo poza_majatkiem. Gdy zakup nie jest samochodem "
-                "osobowym, którego limit dotyczy, podaj `--samochod bez_limitu`. Program nie zakłada ani pełnego kosztu, "
-                "ani limitu.",
-                kod="kpir.pojazd_86a_bez_rodzaju_samochodu",
-            )
-        return None, kpir_srodki_trwale.RODZAJ_BEZ_LIMITU, None
+        return limit_kosztu_zakupu_nowego(
+            leasing=leasing, samochod=samochod, podstawa_czesciowego=podstawa_czesciowego, miesiac=miesiac
+        )
     if leasing is not None:
         raise NieprawidloweDaneError(
             "Korekta zakupu, której dotyczy limit leasingu (pkt 47a), nie jest obsługiwana: program nie wylicza "
