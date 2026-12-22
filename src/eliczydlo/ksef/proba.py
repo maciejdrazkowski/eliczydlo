@@ -23,11 +23,18 @@ otwartych prób zajmuje się `ksef.rozstrzygnij`.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+
+from lxml import etree
 
 from eliczydlo.bledy import KsefError
 
 from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.plik_wyniku import zalegly_zapis
 from eliczydlo.core.transakcja import wymagaj_aktywnej
 
 #: Podpis kolizji z częściowym indeksem unikalnym `uq_proba_wysylki_ksef
@@ -53,6 +60,14 @@ PODPIS_KOLIZJI_OTWARTEJ_PROBY = (
 #: dokument o tym numerze i nie wiadomo, czy to ta sama faktura. Tylko próba z tym kodem może zostać
 #: rozstrzygnięta jako „numer zajęty przez inny dokument” (`ksef.rozstrzygnij.odrzuc_numer_zajety`).
 KOD_DUPLIKATU_W_KSEF = "ksef.duplikat_w_ksef"
+
+#: Odmowa, gdy wznowiony szkic ma inną treść niż ta, którą wysłano w próbie, która nie ma wyniku. Kod
+#: idzie przed każdą wysyłką, zapisem dokumentu i zapisem pliku XML, więc żadna z tych rzeczy się nie dzieje.
+KOD_INNA_TRESC = "ksef.inna_tresc_po_probie"
+
+#: Odmowa, gdy nie da się ustalić skrótu XML wysłanego w próbie (brak wpisu w dzienniku, brak pliku, plik
+#: nieczytelny albo z inną treścią niż wpis). Program nie zgaduje, którą treść wysłano.
+KOD_BRAK_SKROTU_PROBY = "ksef.brak_skrotu_proby"
 
 
 def dostala_duplikat(proba: sqlite3.Row) -> bool:
@@ -227,3 +242,113 @@ def otworz_probe(
         raise KsefError(
             komunikat_odmowy(numer, istniejaca), kod="ksef.nierozstrzygnieta_wysylka") from kolizja
     return wymagany_lastrowid(kursor)
+
+
+def _ma_probe(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Czy faktura kiedykolwiek wyszła do KSeF (otwarta albo zamknięta próba)."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM proba_wysylki_ksef WHERE faktura_id = ? LIMIT 1", (faktura_id,)
+        ).fetchone()
+        is not None
+    )
+
+
+def _zapisana_tresc(conn: sqlite3.Connection, faktura_id: int) -> tuple[str, Path]:
+    """SHA-256 (hex) i ścieżka XML OSTATNIEGO zapisu treści faktury, z dziennika zdarzeń.
+
+    Źródłem jest wpis `faktura_zbudowana`, nie `dokument` ani plik. Wpis powstaje w tej samej transakcji co
+    każdy zapis treści i nigdy nie jest nadpisywany. Wiersz `dokument` jest kasowany i pisany od nowa przy
+    każdym wznowieniu szkicu, a plik XML trafia na dysk dopiero po commicie (`plik_oczekujacy`), więc w obu
+    może leżeć treść, której próba nigdy nie widziała. Brak wpisu to odmowa, nie zgadywanie."""
+    wiersz = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'faktura_zbudowana' AND encja = 'faktura_sprzedazy' "
+        "AND json_extract(dane_po, '$.faktura_id') = ? ORDER BY id DESC LIMIT 1",
+        (faktura_id,),
+    ).fetchone()
+    opis = None if wiersz is None else json.loads(wiersz[0]).get("plik_wynikowy")
+    if not opis:
+        raise KsefError(
+            f"Nie ma w dzienniku zapisu treści faktury id={faktura_id}, więc nie da się ustalić, jaka "
+            "treść była wysłana w próbie. Program nie zgaduje: sprawdź fakturę w aplikacji KSeF i "
+            "rozstrzygnij próbę (`python -m eliczydlo ksef proby`).",
+            kod=KOD_BRAK_SKROTU_PROBY,
+        )
+    return str(opis["sha256"]), Path(str(opis["sciezka"]))
+
+
+def zapisany_xml(conn: sqlite3.Connection, faktura_id: int) -> bytes:
+    """Bajty XML, które wysłano w próbie tej faktury, sprawdzone skrótem z dziennika.
+
+    Plik, który czeka w `plik_oczekujacy`, jest starszy od wpisu dziennika, więc go nie czytamy. Plik, którego
+    skrót nie zgadza się z dziennikiem, też nie. W obu przypadkach odmowa."""
+    sha, sciezka = _zapisana_tresc(conn, faktura_id)
+    if zalegly_zapis(conn, sciezka):
+        raise KsefError(
+            f"Plik XML faktury id={faktura_id} ({sciezka}) ma zapis czekający w `plik_oczekujacy`, więc "
+            "na dysku nie ma jeszcze wysłanej treści. Najpierw `python -m eliczydlo plik ponow`.",
+            kod=KOD_BRAK_SKROTU_PROBY,
+        )
+    if not sciezka.is_file():
+        raise KsefError(
+            f"Nie ma pliku XML wysłanej treści faktury id={faktura_id} ({sciezka}), więc nie da się "
+            "sprawdzić, co poszło do KSeF.",
+            kod=KOD_BRAK_SKROTU_PROBY,
+        )
+    bajty = sciezka.read_bytes()
+    if hashlib.sha256(bajty).hexdigest() != sha:
+        raise KsefError(
+            f"Plik XML faktury id={faktura_id} ({sciezka}) nie zgadza się z wpisem dziennika (inny skrót), "
+            "więc nie wiadomo, która treść poszła do KSeF. Program nie wysyła ani nie zgaduje.",
+            kod=KOD_BRAK_SKROTU_PROBY,
+        )
+    return bajty
+
+
+def data_wytworzenia_z_proby(conn: sqlite3.Connection, faktura_id: int) -> datetime | None:
+    """`DataWytworzeniaFa` z XML wysłanej w próbie, albo `None`, gdy próby nie było.
+
+    Bez tego pola ta sama treść zbudowana ponownie ma inny skrót (nagłówek bierze czas z zegara), więc
+    wznowienie buduje XML z czasem z zapisanego dokumentu i porównanie skrótu zostaje dokładne."""
+    if not _ma_probe(conn, faktura_id):
+        return None
+    tekst = etree.fromstring(zapisany_xml(conn, faktura_id)).xpath(
+        "/*/*[local-name()='DataWytworzeniaFa']/text()"
+    )
+    if not tekst:
+        raise KsefError(
+            f"Zapisany XML faktury id={faktura_id} nie ma DataWytworzeniaFa, więc nie da się odtworzyć "
+            "tej samej treści.",
+            kod=KOD_BRAK_SKROTU_PROBY,
+        )
+    return datetime.strptime(str(tekst[0]), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def komunikat_innej_tresci(numer: str, faktura_id: int) -> str:
+    """Treść odmowy przy wznowieniu szkicu z inną treścią niż wysłana w próbie. Podaje drogę dalej dosłownie."""
+    return (
+        f"Szkic {numer} (id={faktura_id}) był już wysyłany do KSeF, a próba nie ma wyniku albo została "
+        "zamknięta jako nie doszła. Wznowiona faktura ma INNĄ treść niż wysłana (inny XML: kwota, data, "
+        "pozycje, nabywca, rachunek albo inne pole, które trafia do XML). Program jej nie wysyła i niczego "
+        "nie zapisuje. Ta sama numeracja z inną treścią mogłaby dać w KSeF dwie różne faktury o numerze "
+        f"{numer}.\n"
+        "CO ZROBIĆ: wyślij zapisaną treść bez zmian:\n"
+        f"    python -m eliczydlo faktury ponow-wysylke --id {faktura_id}\n"
+        "Gdy KSeF ją przyjmie, zmianę zrobi korekta (`python -m eliczydlo faktury koryguj`). "
+        f"Gdy ją odrzuci, zmianę zrobi faktura zastępcza (`python -m eliczydlo faktury wystaw ... --zastepuje {numer}`)."
+    )
+
+
+def odmow_gdy_inna_tresc(
+    conn: sqlite3.Connection, faktura_id: int, numer: str, xml_bytes: bytes
+) -> None:
+    """Straż na każdej drodze wystawienia: po próbie bez wyniku wolno zapisać tylko TĘ SAMĄ treść.
+
+    Wołać PRZED zapisem dokumentu i pliku nowej treści, bo wtedy wpis dziennika wciąż opisuje treść wysłaną.
+    Szkic bez żadnej próby nie ma tu nic do pilnowania i przyjmuje każdą zmianę, jak dotąd."""
+    if not _ma_probe(conn, faktura_id):
+        return
+    sha_wyslany, _ = _zapisana_tresc(conn, faktura_id)
+    if hashlib.sha256(xml_bytes).hexdigest() != sha_wyslany:
+        raise KsefError(komunikat_innej_tresci(numer, faktura_id), kod=KOD_INNA_TRESC)

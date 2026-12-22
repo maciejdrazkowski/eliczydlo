@@ -735,6 +735,7 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "wykonaj_ksef_pull": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     # Dosyłka faktur offline: klienta KSeF dokłada serwer, tak jak przy wystawieniu; wysyłka jest nieodwracalna (lista niżej).
     "wykonaj_ksef_dosylke": OpisZapisu(dokladane_na_serwerze=("http",)),
+    "ponow_wysylke_zapisanej": OpisZapisu(dokladane_na_serwerze=("http",)),
     # Identyfikator zbiorczy KSeF: wysyłka do KSeF, więc klienta HTTP dokłada serwer (jak przy dosyłce).
     "wykonaj_ksef_identyfikator_zbiorczy": OpisZapisu(dokladane_na_serwerze=("http",)),
     # Wniosek o certyfikat KSeF: siec jak pull i wysylka wychodzi z serwera,
@@ -835,6 +836,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "wystaw_fakture_z_planu",
         "wznow_plan_faktury",
         "wykonaj_ksef_dosylke",
+        "ponow_wysylke_zapisanej",
         "wykonaj_ksef_identyfikator_zbiorczy",
         "wyslij_jpk_v7k",
         "wystaw_zaliczke_z_formularza",
