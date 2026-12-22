@@ -287,10 +287,10 @@ class _ProfilDialog(QDialog):
         uklad_formularza.addRow(
             "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, 45 000 euro):", self._posrednik
         )
-        uklad_formularza.addRow(
-            f"{PYTANIE_WCZESNIEJSZA_DZIALALNOSC}:",
-            self._wczesniejsza_dzialalnosc,
-        )
+        # Pytanie ma ok. 260 znaków: etykieta zawija się w szerokości okna, zamiast rozciągać okno poza ekran.
+        etykieta_wczesniejsza = QLabel(f"{PYTANIE_WCZESNIEJSZA_DZIALALNOSC}:")
+        etykieta_wczesniejsza.setWordWrap(True)
+        uklad_formularza.addRow(etykieta_wczesniejsza, self._wczesniejsza_dzialalnosc)
         uklad_formularza.addRow("Kod urzędu skarbowego:", self._kod_urzedu)
         uklad_formularza.addRow("Nazwa urzędu:", self._nazwa_urzedu)
         uklad_formularza.addRow("Adres urzędu:", self._adres_urzedu)

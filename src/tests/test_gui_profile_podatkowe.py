@@ -1224,8 +1224,10 @@ def test_okno_zakonczenia_anuluj_nic_nie_zapisuje(qtbot, watek_gotowy, monkeypat
 def test_okno_pyta_o_wczesniejsza_dzialalnosc_w_jednym_brzmieniu(qtbot):
     dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
     qtbot.addWidget(dialog)
-    etykiety = [etykieta.text() for etykieta in dialog.findChildren(QLabel) if etykieta.text().startswith("Czy w roku")]
-    assert etykiety == [PYTANIE_WCZESNIEJSZA_DZIALALNOSC + ":"]
+    etykiety = [etykieta for etykieta in dialog.findChildren(QLabel) if etykieta.text().startswith("Czy w roku")]
+    assert [etykieta.text() for etykieta in etykiety] == [PYTANIE_WCZESNIEJSZA_DZIALALNOSC + ":"]
+    # Etykieta zawija się w oknie: bez tego pytanie ok. 260 znaków rozciąga okno poza ekran.
+    assert etykiety[0].wordWrap()
 
 
 def test_dialog_poczatek_profilu_startuje_bez_daty(qtbot):
