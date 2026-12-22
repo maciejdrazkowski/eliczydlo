@@ -2537,6 +2537,25 @@ def test_wykreslona_spolka_po_koncu_dra_tylko_za_miesiac_z_wyplata(tmp_path, con
     assert [okres for obowiazek, okres in _klucze(wynik, "złożenie") if obowiazek == "ZUS DRA"] == ["2026-09"]
 
 
+def test_wykreslona_spolka_z_umowa_bez_konca_dra_tylko_za_miesiac_z_wyplata_na_prawdziwych_wierszach(
+    tmp_path, conn, kontekst
+):
+    # ZK4 (ZA5): bez podmiany `czy_platnik_skladek`. Umowa o pracę bez daty końca (od 1.01.2026, do odwołania) i zatwierdzona lista
+    # za wrzesień z wypłatą w październiku. Spółka wykreślona z KRS 30.09.2026. Październik ma DRA, bo wypłata z zatwierdzonej
+    # listy go tworzy. Listopad ma umowę, ale bez wypłaty DRA nie ma: po wykreśleniu liczy się tylko `tylko_wyplaty`. Bez tej
+    # reguły listopad dostałby złożenie, bo umowa bez końca trwa. Termin DRA za listopad (15.12) minął przed 16.12.2026.
+    oznacz_podmiot(conn)
+    cfg = _cfg_platnika(tmp_path, forma="sp_zoo", koniec=date(2026, 9, 30))
+    _stopa(cfg, conn, kontekst)
+    _zatwierdzona_wrzesniowa_lista(cfg, conn, kontekst, umowa_do=None)
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wykreslenie", data=date(2026, 9, 30), kontekst=kontekst)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 12, 16))
+
+    assert "złożenie" in _dra_za(wynik, "2026-10")
+    assert _dra_za(wynik, "2026-11") == set()
+
+
 def test_spolka_konczy_sie_wykresleniem_z_krs_a_nie_data_zakonczenia(tmp_path, conn, kontekst):
     # Spółka VAT czynna od 1.01.2026, data zakończenia działalności 30.09.2026, dzień 16.12.2026. Do wykreślenia z KRS
     # spółka istnieje, więc JPK_V7M za październik (termin 25.11.2026) jest zaległy. Po wpisaniu wykreślenia z
