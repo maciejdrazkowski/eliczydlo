@@ -839,6 +839,25 @@ def test_zaokraglenia_udzialow_nie_przekrocza_pomniejszenia_od_calego_podzialu(c
     assert _liczba(conn, "SELECT SUM(pomniejszenie_grosze) FROM dywidenda") == 900
 
 
+def test_p31_liczy_ryczalt_z_sumy_dochodu_nie_z_zaokraglonych_pozycji(conn, cfg):
+    """Dwa ukryte zyski po 1 004 zł w marcu 2027, stawka 10 %. Każda pozycja ma ryczzałt 100,40 zł, zaokrąglony
+    do 100 zł, więc suma pozycji to 200 zł. Wzór stosuje stawkę do dochodu 2 008 zł (poz. 30 XSD): 200,80 zł,
+    zaokrąglone do 201 zł. Blok marca (P_50 dochodu, P_51 należny) ma więc 201 zł w P_51, a nie 200."""
+    _ryczalt(conn)
+    for _ in range(2):
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2027, 3, 15),
+            kwota=Decimal("1004"), opis="Wydatek nieuznany, marzec 2027",
+        )
+
+    wynik = uslugi_estonski.cit8e(
+        cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+        data_wypelnienia=date(2028, 1, 10),
+    )
+    assert b"<P_50>2008.00</P_50>" in wynik.xml_bytes
+    assert b"<P_51>201</P_51>" in wynik.xml_bytes
+
+
 def test_ryczalt_od_lipca_numeruje_bloki_od_lipca(conn, cfg):
     """Ryczałt od 1.07.2027 (ZAW-RD z tym okresem, data rozpoczęcia tego samego dnia). Ukryty zysk 10 000 zł
     z 10.07.2027 to pierwszy miesiąc roku podatkowego: P_40 = 10000.00, należny ryczałt 1 000 zł w P_41.

@@ -82,7 +82,7 @@ def _kwota2(grosze: int) -> str:
     return f"{Decimal(grosze) / 100:.2f}"
 
 
-def _zaokraglenie_zl(grosze: int) -> int:
+def zaokraglenie_zl(grosze: int) -> int:
     """Grosze zaokrąglone do pełnych złotych (połówki w górę), zwrócone w groszach."""
     return int((Decimal(grosze) / 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP)) * 100
 
@@ -148,7 +148,7 @@ def buduj_xml(dane: DaneCit8E, *, data_od: date, data_do: date, katalog_xsd: Pat
     el(szczegoly, "P_23", "1" if dane.status_stawki == "rozpoczynajacy" else "2")
     el(szczegoly, "P_26", "2")
 
-    podzial_zl = _zaokraglenie_zl(dane.podzial_grosze)
+    podzial_zl = zaokraglenie_zl(dane.podzial_grosze)
     ryczalt_zl = dane.podzial_ryczalt_grosze
     zaplacono_zl = dane.podzial_zaplacono_grosze
     el(szczegoly, "P_27", _kwota2(dane.podzial_grosze))

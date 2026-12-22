@@ -802,10 +802,13 @@ def cit8e(
     okres_od = max(date(rok, 1, 1), zaw.okres_od)
     sumy: dict[int, list[int]] = {}
     for p in miesieczne:
-        s = sumy.setdefault(_numer_miesiaca_roku(p.data, okres_od), [0, 0, 0])
+        s = sumy.setdefault(_numer_miesiaca_roku(p.data, okres_od), [0, 0])
         s[0] += p.kwota_grosze
-        s[1] += p.ryczalt_grosze
-        s[2] += p.zaplacono_grosze
+        s[1] += p.zaplacono_grosze
+    podzial_grosze = sum(p.kwota_grosze for p in podzial)
+    # Należny ryczałt formularza liczy się z sumy dochodu pola, a nie z sumy ryczałtów pozycji zaokrąglonych
+    # osobno (XSD: stawka do dochodu z poz. 30 i do dochodu miesiąca). Pozycje ewidencji dalej ograniczają wpłaty,
+    # więc różnica względem sumy pozycji to najwyżej 0,50 zł na pozycję.
     dane = cit8e_xml.DaneCit8E(
         rok=rok,
         status_stawki=status,
@@ -814,12 +817,17 @@ def cit8e(
         imie=imie_c,
         nazwisko=nazwisko_c,
         data_wypelnienia=data_wypelnienia,
-        podzial_grosze=sum(p.kwota_grosze for p in podzial),
-        podzial_ryczalt_grosze=sum(p.ryczalt_grosze for p in podzial),
+        podzial_grosze=podzial_grosze,
+        podzial_ryczalt_grosze=podatki_estonski.podatek_ryczaltu_grosze(
+            cit8e_xml.zaokraglenie_zl(podzial_grosze), status, rok_koniec
+        ),
         podzial_zaplacono_grosze=sum(p.zaplacono_grosze for p in podzial),
         miesiace=tuple(
             cit8e_xml.MiesiacCit8E(
-                numer=m, dochod_grosze=s[0], ryczalt_grosze=s[1], zaplacono_grosze=s[2]
+                numer=m,
+                dochod_grosze=s[0],
+                ryczalt_grosze=podatki_estonski.podatek_ryczaltu_grosze(s[0], status, rok_koniec),
+                zaplacono_grosze=s[1],
             )
             for m, s in sorted(sumy.items())
         ),
