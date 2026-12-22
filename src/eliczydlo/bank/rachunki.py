@@ -61,8 +61,16 @@ _DLUGOSC_MIN_ISO13616 = 15
 _DLUGOSC_MAX_ISO13616 = 34
 
 
-def _tylko_alfanumeryczne_wielkimi(iban: str) -> str:
-    return "".join(znak for znak in iban.upper() if znak.isalnum())
+def kanoniczny_iban(iban: str) -> str:
+    """Postać numeru zapisywana w kartotece: same wielkie litery i cyfry. Spacje (także niełamliwe),
+    myślniki i kropki znikają; każdy inny znak to odmowa, a nie cicha zamiana."""
+    znaki = re.sub(r"[\s.\-]", "", iban).upper()
+    if not re.fullmatch(r"[A-Z0-9]*", znaki):
+        raise BankError(
+            f"Numer rachunku {iban!r} zawiera znak spoza liter i cyfr. Dopuszczalne są tylko spacje i myślniki.",
+            kod="bank.rachunek_bankowy",
+        )
+    return znaki
 
 
 def znormalizuj_rachunek_wlasny(tekst: str) -> str:
@@ -92,7 +100,7 @@ def waliduj_iban(iban: str) -> None:
     liczbę i sprawdź `% 97 == 1`. Ta sama suma łapie przestawienie dwóch
     cyfr i pojedynczą literówkę z prawdopodobieństwem bliskim 100% —
     dokładnie klasa błędów, przed którą ten moduł ma chronić."""
-    znormalizowany = _tylko_alfanumeryczne_wielkimi(iban)
+    znormalizowany = kanoniczny_iban(iban)
 
     if not (_DLUGOSC_MIN_ISO13616 <= len(znormalizowany) <= _DLUGOSC_MAX_ISO13616):
         raise BankError(
@@ -117,12 +125,7 @@ def waliduj_iban(iban: str) -> None:
         )
 
     przestawiony = znormalizowany[4:] + znormalizowany[:4]
-    try:
-        cyfrowo = "".join(str(int(znak, 36)) for znak in przestawiony)
-    except ValueError as blad:
-        raise BankError(
-            f"Numer rachunku {iban!r} zawiera znak spoza liter/cyfr.", kod="bank.rachunek_bankowy"
-        ) from blad
+    cyfrowo = "".join(str(int(znak, 36)) for znak in przestawiony)
 
     if int(cyfrowo) % 97 != 1:
         raise BankError(
@@ -194,7 +197,10 @@ def wstaw_rachunek(
             kod="bank.rachunek_bankowy"
         )
 
-    waliduj_iban(iban)
+    kanon = kanoniczny_iban(iban)
+    waliduj_iban(kanon)
+    # Klucz jak kolumna `iban_znormalizowany` (migracja 0026): kanoniczny numer bez prefiksu PL.
+    klucz = kanon[2:] if kanon.startswith("PL") else kanon
 
     # Rachunek o tym samym IBAN (po normalizacji identycznej z kolumną
     # generowaną `iban_znormalizowany`, migracja 0026) MOŻE już być w
@@ -209,20 +215,25 @@ def wstaw_rachunek(
     # próbą wstawienia, nie `except IntegrityError` po niej — czytelniej
     # i bez zgadywania, KTÓRY z kilku możliwych więzów odmówił.
     istniejacy = conn.execute(
-        "SELECT id, aktywny FROM rachunek_bankowy WHERE iban_znormalizowany = "
-        "(CASE WHEN upper(replace(replace(replace(?, ' ', ''), '-', ''), '.', '')) LIKE 'PL%' "
-        "THEN substr(upper(replace(replace(replace(?, ' ', ''), '-', ''), '.', '')), 3) "
-        "ELSE upper(replace(replace(replace(?, ' ', ''), '-', ''), '.', '')) END)",
-        (iban, iban, iban),
+        "SELECT id, aktywny, waluta FROM rachunek_bankowy WHERE iban_znormalizowany = ?",
+        (klucz,),
     ).fetchone()
 
     if istniejacy is not None:
-        istniejacy_id, istniejacy_aktywny = int(istniejacy[0]), istniejacy[1]
+        istniejacy_id, istniejacy_aktywny, istniejacy_waluta = int(istniejacy[0]), istniejacy[1], istniejacy[2]
         if istniejacy_aktywny:
             raise BankError(
-                f"Rachunek {iban!r} już jest w kartotece jako AKTYWNY "
+                f"Rachunek {kanon} już jest w kartotece jako AKTYWNY "
                 f"(#{istniejacy_id}) — IBAN musi być unikalny "
                 "(uq_rachunek_bankowy_iban, migracja 0026).", kod="bank.rachunek_bankowy"
+            )
+        # Znanej waluty nie zmienia się przy reaktywacji: dopasowania liczono w niej (jak w
+        # `ustaw_walute_rachunku`). Waluta NULL jest nieznana, więc podana zostaje.
+        if istniejacy_waluta is not None and istniejacy_waluta != waluta:
+            raise BankError(
+                f"Rachunek {kanon} w kartotece (#{istniejacy_id}) ma walutę {istniejacy_waluta}. "
+                f"Reaktywacja w walucie {waluta} odmawia: znanej waluty się nie zmienia.",
+                kod="bank.rachunek_bankowy",
             )
         # Nieaktywny wiersz o tym IBAN — REAKTYWACJA (nadpisanie danych
         # najnowszymi podanymi przez wołającego), nie nowy wiersz: nowy
@@ -241,7 +252,7 @@ def wstaw_rachunek(
                 wlasciciel_typ,
                 wlasciciel_nip,
                 wlasciciel_nazwa,
-                iban.strip(),
+                kanon,
                 nazwa_banku,
                 waluta,
                 zrodlo,
@@ -265,7 +276,7 @@ def wstaw_rachunek(
             wlasciciel_typ,
             wlasciciel_nip,
             wlasciciel_nazwa,
-            iban.strip(),
+            kanon,
             nazwa_banku,
             waluta,
             zrodlo,
