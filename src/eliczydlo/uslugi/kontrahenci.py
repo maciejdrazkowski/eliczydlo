@@ -903,8 +903,17 @@ def zapisz_zaplate_bez_rachunku(
     Faktury VAT RR nie przyjmują tu gotówki: jej zapis należy do zapłaty RR
     (`rr zaplac --forma gotowka`), która rozstrzyga też odliczenie i zwrot.
     Wpis z tej drogi zablokowałby potem tę zapłatę nadpłatą."""
-    rr_id = _id_faktury_rr(conn, faktura_zakupu_id)
-    if rr_id is not None:
+    rr = _id_faktury_rr(conn, faktura_zakupu_id)
+    if rr is not None:
+        rr_id, rodzaj = rr
+        if rodzaj == "korekta":
+            # Wiersz VATRRK to rozliczenie zwrotu albo dopłaty korekty, a nie zapłata faktury: gotówkę zapisuje
+            # `rr rozlicz-korekte`, który ustala odliczenie i kwotę w KPiR.
+            raise NieprawidloweDaneError(
+                f"Faktura zakupu id={faktura_zakupu_id} to rozliczenie korekty VAT RR (rr id={rr_id}). Gotówkę za nią "
+                f"zapisuje `rr rozlicz-korekte --id {rr_id} --data RRRR-MM-DD`.",
+                kod="zaplata.rozliczenie_rr",
+            )
         raise NieprawidloweDaneError(
             f"Faktura zakupu id={faktura_zakupu_id} to faktura VAT RR (rr id={rr_id}). Gotówkę za nią zapisuje "
             f"`rr zaplac --id {rr_id} --data RRRR-MM-DD --forma gotowka`.",
@@ -931,13 +940,16 @@ def zapisz_gotowke_rr(
     )
 
 
-def _id_faktury_rr(conn: sqlite3.Connection, faktura_zakupu_id: int) -> int | None:
-    """Id faktury VAT RR, do której należy faktura zakupu (przy wystawieniu albo przy zapłacie); `None` dla zwykłej."""
+def _id_faktury_rr(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[int, str] | None:
+    """Id wiersza VAT RR (faktura albo korekta), do którego należy faktura zakupu, i jego rodzaj. Dotyczy wystawienia,
+    zapłaty faktury oraz wiersza VATRRK, czyli rozliczenia zwrotu albo dopłaty korekty (`rozliczenie_zakup_id`).
+    `None` dla zwykłej faktury zakupu."""
     wiersz = conn.execute(
-        "SELECT id FROM faktura_rr WHERE faktura_zakupu_wystawienia_id = ? OR faktura_zakupu_id = ? LIMIT 1",
-        (faktura_zakupu_id, faktura_zakupu_id),
+        "SELECT id, rodzaj FROM faktura_rr WHERE faktura_zakupu_wystawienia_id = ? OR faktura_zakupu_id = ? "
+        "OR rozliczenie_zakup_id = ? LIMIT 1",
+        (faktura_zakupu_id, faktura_zakupu_id, faktura_zakupu_id),
     ).fetchone()
-    return None if wiersz is None else int(wiersz[0])
+    return None if wiersz is None else (int(wiersz[0]), str(wiersz[1]))
 
 
 def _zapisz_zaplate_bez_rachunku(
