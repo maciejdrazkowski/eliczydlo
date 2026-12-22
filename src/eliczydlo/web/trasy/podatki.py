@@ -1183,15 +1183,18 @@ def skladka_wspolnika_strona(request: Request, miesiac: str = Form("")) -> Respo
     return odpowiedz_wyniku(request, "Składka zdrowotna wspólnika", {"tekst": tekst}, "wykonano")
 
 
-def _odpowiedz_zlecenia(request: Request, zlec: Callable[[], kolejka.Zadanie]) -> Response:
-    """Fragment stanu zadania albo odmowa kolejki (409 konflikt tokenu, 400 reszta)."""
+def _odpowiedz_zlecenia(
+    request: Request, zlec: Callable[[], kolejka.Zadanie], *, odnow_token: str = ""
+) -> Response:
+    """Fragment stanu zadania albo odmowa kolejki (409 konflikt tokenu, 400 reszta). `odnow_token` daje
+    formularzowi nowy token, gdy zadanie się zakończyło (patrz `fragment_zadania`)."""
     try:
         zadanie = zlec()
     except KolejkaError as blad:
         if blad.kod == "kolejka.konflikt_tokenu":
             return fragment_zadania(request, None, blad=str(blad), status=409)
         return fragment_zadania(request, None, blad=str(blad), status=400)
-    return fragment_zadania(request, zadanie)
+    return fragment_zadania(request, zadanie, odnow_token=odnow_token)
 
 
 @router.post("/podatki/edeklaracje/wyslij")
@@ -1247,6 +1250,7 @@ def wyslij_edeklaracje(
                 parametry,
                 kontekst=kon.kontekst(f"strona: wysyłka zeznania {zeznanie.nazwa} do bramki testowej"),
             ),
+            odnow_token="tok-wyslij-edeklaracje",
         )
 
 
@@ -1281,6 +1285,7 @@ def status_edeklaracji(
                 {"ref_id": numer, "sciezka_xml": str(zeznanie.sciezka), "okres": str(rok_zeznania)},
                 kontekst=kon.kontekst(f"strona: status zeznania {zeznanie.nazwa} w bramce testowej"),
             ),
+            odnow_token="tok-status-edeklaracji",
         )
 
 
