@@ -11,12 +11,14 @@ odmawia wpisów sprzecznych i że nie milczy, gdy nie umie się odczytać.
 from __future__ import annotations
 
 import os
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.bledy import RejestrError
-from eliczydlo.uslugi import rejestr_podmiotow
+from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
+from tests.conftest import kontekst_testowy
 
 NIP_A = "1122003017"
 NIP_B = "1132988888"
@@ -97,15 +99,43 @@ def test_dwa_podmioty_zyja_w_jednym_rejestrze(tmp_path: Path) -> None:
     assert len({w.plik_config for w in wpisy}) == 2
 
 
-def test_rejestr_lezy_poza_katalogami_podmiotow(tmp_path: Path) -> None:
+def test_rejestr_lezy_poza_katalogami_podmiotow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Sedno: spis, który leży w katalogu jednej z firm, znika
-    razem z nią i zakłada, że ta firma jest w jakimś sensie pierwsza."""
-    plik = _rejestr(tmp_path)
+    razem z nią i zakłada, że ta firma jest w jakimś sensie pierwsza.
+
+    Test zakłada dwa podmioty procedurą `zaloz_podmiot` BEZ wskazania
+    rejestru, więc zapis idzie tam, dokąd program sam kieruje spis. Sprawdza
+    wprost, że to jest domyślny plik (`sciezka_rejestru()`), że fizycznie
+    tam powstał i że leży poza katalogami obu firm. Test, który sprawdza
+    tylko własne ścieżki, nie pilnuje tej reguły."""
+    monkeypatch.delenv(rejestr_podmiotow.ZMIENNA_REJESTR)
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
     katalog_a = tmp_path / "firma-a"
     katalog_b = tmp_path / "firma-b"
-    rejestr_podmiotow.dopisz(NIP_A, "A", katalog_a / "config.toml", sciezka=plik)
-    rejestr_podmiotow.dopisz(NIP_B, "B", katalog_b / "config.toml", sciezka=plik)
 
+    inicjacja.zaloz_podmiot(
+        katalog_a,
+        kontekst=kontekst_testowy("rejestr: podmiot A", nip=NIP_A),
+        nip=NIP_A,
+        nazwa="Firma A",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="jdg",
+    )
+    inicjacja.zaloz_podmiot(
+        katalog_b,
+        kontekst=kontekst_testowy("rejestr: podmiot B", nip=NIP_B),
+        nip=NIP_B,
+        nazwa="Firma B",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="jdg",
+    )
+
+    plik = rejestr_podmiotow.sciezka_rejestru()
+    assert plik == tmp_path / "appdata" / "eliczydlo" / "podmioty.toml"
+    assert plik.is_file(), "zakładanie podmiotu ma zapisać domyślny rejestr"
+    assert [w.entity_id for w in rejestr_podmiotow.wczytaj()] == [NIP_A, NIP_B]
     assert katalog_a not in plik.parents
     assert katalog_b not in plik.parents
 

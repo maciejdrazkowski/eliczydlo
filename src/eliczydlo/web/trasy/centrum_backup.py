@@ -114,7 +114,7 @@ def utworz_kopie(request: Request, token_operacji: str = Form("")) -> Response:
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
+        odnow_token="tok-wynik-kopii",
     )
 
 
@@ -125,7 +125,13 @@ def sprawdz_integralnosc(request: Request, token_operacji: str = Form("")) -> Re
         return f"Wynik PRAGMA integrity_check: {wynik}"
 
     return uruchom(
-        request, EKRAN, operacja="backup_integralnosc", tytul="Integralność bazy", token=token_operacji, wykonaj=wykonaj
+        request,
+        EKRAN,
+        operacja="backup_integralnosc",
+        tytul="Integralność bazy",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odnow_token="tok-wynik-integralnosci",
     )
 
 
@@ -156,6 +162,7 @@ def testuj_odtworzenie(request: Request, token_operacji: str = Form(""), potwier
         odmowa_zwalnia_token=True,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-odtworzenia",
     )
 
 

@@ -1052,6 +1052,56 @@ def test_ryczaltowiec_faktura_nie_jest_na_liscie_niezaksiegowanych(cfg, conn, ks
     assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
 
 
+def _zmien_forme_na_ryczalt_od(conn, od: date) -> None:
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def test_korekta_typ2_po_zmianie_na_ryczalt_nie_wraca_na_liste_niezaksiegowanych(cfg, conn, ksef, fv2):
+    """Ręcznie: FV/2026/2 na 600,00 zł netto z 10.10.2026 jest w KPiR na skali (bez profilu ryczałtu). Od 1.11.2026
+    podatnik jest na ryczałcie. Korekta TypKorekty=2 z 5.11.2026 księguje się w dniu wystawienia, czyli na ryczałcie:
+    nie idzie do KPiR i lista niezaksięgowanych jej nie pokazuje. Wcześniej lista liczyła ją z daty sprzedaży
+    korygowanej (10.10, skala), więc brakowało jej wpisu KPiR, którego `dokoncz-ksiegowanie` nie można było zapisać."""
+    kpir_przed = conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0]
+    _zmien_forme_na_ryczalt_od(conn, date(2026, 11, 1))
+
+    wynik = _koryguj(
+        cfg, conn, ksef, typ_korekty=2, data_wystawienia=date(2026, 11, 5), termin_platnosci=date(2026, 11, 12)
+    )
+
+    assert wynik.wystawienie.numer.startswith("FK/")
+    assert wynik.kpir_wpis_id is None
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == kpir_przed
+    assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
+
+
+def test_korekta_typ1_po_zmianie_na_ryczalt_nie_omija_odmowy_miesiaca_kpir(cfg, conn, ksef, fv2):
+    """Ręcznie: FV/2026/2 z 10.10.2026 jest w KPiR w październiku (skala). Od 1.11.2026 podatnik jest na ryczałcie.
+    Korekta TypKorekty=1 z 5.11.2026 ma skutek w dacie ujęcia faktury pierwotnej, więc jej wpis KPiR jest w październiku.
+    Forma liczona z 5.11 kierowała ją na ryczałt i korekta wychodziła do KSeF bez odmowy. Teraz forma idzie za
+    dniem korygowanej, wpis jest poza miesiącem korekty, więc program odmawia przed numerem."""
+    przed = _liczba_faktur(conn)
+    _zmien_forme_na_ryczalt_od(conn, date(2026, 11, 1))
+
+    with pytest.raises(FakturyError) as blad:
+        _koryguj(
+            cfg, conn, ksef, typ_korekty=1, data_wystawienia=date(2026, 11, 5), termin_platnosci=date(2026, 11, 12)
+        )
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert _liczba_faktur(conn) == przed
+
+
 def test_korekta_faktury_brakid_z_flaga_budowlana_nie_jest_odmawiana(cfg, conn, ksef, monkeypatch):
     """Faktura BrakID z flagą usługi budowlanej zapisana przed kontrolą odmowy: ta kontrola odmawia tylko zwykłej
     fakturze, nie jej korekcie, bo korekta dziedziczy flagę z korygowanej (art. 106j ust. 1 ustawy o VAT).

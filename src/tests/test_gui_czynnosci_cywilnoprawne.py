@@ -191,3 +191,60 @@ def test_lista_okna_nazywa_pozyczke_od_wspolnika_w_mianowniku(qtbot, watek):
     assert ekran._wynik.toPlainText() == (
         "10.03.2027: pożyczka od wspólnika (zmiana umowy spółki), wartość 1000,00 zł, PCC 5 zł"
     )
+
+
+def test_wycofanie_z_okna_usuwa_wybrana_czynnosc_i_zostawia_slad(qtbot, watek, monkeypatch):
+    """Wybór numeru z listy okna i potwierdzenie w dialogu: skutek to wiersz usunięty i wpis w dzienniku."""
+    cfg, watek_, sciezka = watek
+    ekran = EkranCzynnosciCywilnoprawne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("zakup_od_osoby_prywatnej"))
+    ekran._data.setDate(QDate(2027, 3, 10))
+    ekran._wartosc.setText("3500")
+    ekran._zapisz()
+    qtbot.waitUntil(lambda: _liczba_czynnosci(sciezka) == 1, timeout=5000)
+    qtbot.waitUntil(ekran._przycisk_wycofaj.isEnabled, timeout=5000)
+
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox, "question", lambda *_a, **_k: ekran_modul.QMessageBox.StandardButton.Yes
+    )
+    ekran._wybor_wycofania.setCurrentIndex(0)
+    ekran._wycofaj()
+
+    qtbot.waitUntil(lambda: _liczba_czynnosci(sciezka) == 0, timeout=5000)
+    conn = db.polacz(sciezka)
+    try:
+        wycofania = [w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA_WYCOFANIA]
+    finally:
+        conn.close()
+    assert len(wycofania) == 1
+
+
+def test_wycofanie_bez_zgody_w_dialogu_nie_rusza_wiersza(qtbot, watek, monkeypatch):
+    cfg, watek_, sciezka = watek
+    ekran = EkranCzynnosciCywilnoprawne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("zakup_od_osoby_prywatnej"))
+    ekran._data.setDate(QDate(2027, 3, 10))
+    ekran._wartosc.setText("3500")
+    ekran._zapisz()
+    qtbot.waitUntil(lambda: _liczba_czynnosci(sciezka) == 1, timeout=5000)
+    qtbot.waitUntil(ekran._przycisk_wycofaj.isEnabled, timeout=5000)
+
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox, "question", lambda *_a, **_k: ekran_modul.QMessageBox.StandardButton.No
+    )
+    ekran._wybor_wycofania.setCurrentIndex(0)
+    ekran._wycofaj()
+
+    assert _liczba_czynnosci(sciezka) == 1
+
+
+def test_przycisk_wycofania_wylaczony_bez_czynnosci(qtbot, watek):
+    cfg, watek_, sciezka = watek
+    ekran = EkranCzynnosciCywilnoprawne(cfg, watek_)
+    qtbot.addWidget(ekran)
+
+    ekran._pokaz_stan(())
+
+    assert not ekran._przycisk_wycofaj.isEnabled()

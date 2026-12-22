@@ -90,6 +90,16 @@ def _tak_albo_pusto(tekst: str, nazwa: str) -> bool:
     return wartosc == "tak"
 
 
+def _tak_nie_albo_brak(tekst: str) -> bool | None:
+    """Odpowiedź tak/nie z formularza; pusta to brak odpowiedzi (`None`), a nie „nie”. Inny napis to odmowa."""
+    odpowiedz = tekst.strip().lower()
+    if not odpowiedz:
+        return None
+    if odpowiedz not in ("tak", "nie"):
+        raise ValueError("Pole podatnika VAT: wpisz tak albo nie.")
+    return odpowiedz == "tak"
+
+
 def _liczba_albo_brak(tekst: str, nazwa: str) -> int | None:
     """Liczba całkowita albo brak (pusty tekst); zły napis to odmowa z nazwą pola."""
     if not tekst.strip():
@@ -241,10 +251,12 @@ def zapisz_pit4r(request: Request, token_operacji: str = Form(""), rok: str = Fo
         request,
         EKRAN,
         operacja="deklaracje_pit4r_zapisz",
+        odmowa_zwalnia_token=True,
         tytul="PIT-4R",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-pit4r-zapisz",
     )
 
 
@@ -294,10 +306,12 @@ def wpisz_pit8ar(
         request,
         EKRAN,
         operacja="deklaracje_pit8ar_wpisz",
+        odmowa_zwalnia_token=True,
         tytul="PIT-8AR",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -333,6 +347,7 @@ def usun_pit8ar(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -359,6 +374,7 @@ def zapisz_pit8ar(request: Request, token_operacji: str = Form(""), rok: str = F
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-pit8ar-zapisz",
     )
 
 
@@ -413,10 +429,12 @@ async def odnotuj_pit4r(
         request,
         EKRAN,
         operacja="deklaracje_pit4r_odnotuj",
+        odmowa_zwalnia_token=True,
         tytul="Odnotowanie PIT-4R",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -465,10 +483,12 @@ def ustaw_adres_pit11(
         request,
         EKRAN,
         operacja="deklaracje_pit11_adres",
+        odmowa_zwalnia_token=True,
         tytul="Adres do PIT-11",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -504,10 +524,12 @@ def zapisz_wniosek_pit11(
         request,
         EKRAN,
         operacja="deklaracje_pit11_wniosek",
+        odmowa_zwalnia_token=True,
         tytul="Wniosek o PIT-11",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-pit11-wniosek",
     )
 
 
@@ -548,6 +570,7 @@ def wystaw_pit11(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-pit11-wystaw",
     )
 
 
@@ -633,11 +656,12 @@ def zapisz_dywidende(
         request,
         EKRAN,
         operacja="deklaracje_dywidenda_zapisz",
+        odmowa_zwalnia_token=True,
         tytul="Dywidenda",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-dywidenda",
     )
 
 
@@ -670,6 +694,7 @@ def usun_wyplate_wspolnika(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -682,6 +707,7 @@ def zapisz_pozyczke_wspolnika(
     wspolnik: str = Form(""),
     data: str = Form(""),
     kwota: str = Form(""),
+    podatnik_vat: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"wspólnik": wspolnik, "data": data, "kwota": kwota})
@@ -693,6 +719,7 @@ def zapisz_pozyczke_wspolnika(
             wspolnik=wspolnik,
             data=_data_wymagana(data, "data umowy"),
             kwota=parsuj_kwote(kwota),
+            podatnik_vat=_tak_nie_albo_brak(podatnik_vat),
         )
         return (
             f"Zapisano pożyczkę z {wynik.data.strftime('%d.%m.%Y')}, {wynik.kwota:.2f} zł. "
@@ -703,10 +730,12 @@ def zapisz_pozyczke_wspolnika(
         request,
         EKRAN,
         operacja="deklaracje_pozyczka_wspolnika",
+        odmowa_zwalnia_token=True,
         tytul="Pożyczka z wspólnikiem",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-pozyczka",
     )
 
 
@@ -742,10 +771,12 @@ def zapisz_rezydencje_odbiorcy(
         request,
         EKRAN,
         operacja="deklaracje_rezydencja_odbiorcy",
+        odmowa_zwalnia_token=True,
         tytul="Rezydencja odbiorcy",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-rezydencja",
     )
 
 
@@ -780,9 +811,10 @@ def zapisz_odsetki_wspolnika(
         request,
         EKRAN,
         operacja="deklaracje_odsetki_wspolnika",
+        odmowa_zwalnia_token=True,
         tytul="Odsetki od pożyczki wspólnika",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-odsetki",
     )

@@ -172,12 +172,13 @@
   {% endif %}
 
   <h3>Pożyczka między spółką a wspólnikiem</h3>
-  <p class="przypis">Wspólnik pożycza spółce: pożyczka zwolniona z PCC (art. 9 pkt 10 lit. i ustawy o PCC). Spółka pożycza wspólnikowi: spółka nie ma pozycji PCC, a podatek {{ stawka_pcc_pozyczki }} % płaci wspólnik (art. 4 pkt 7). Program nie tworzy terminu zapłaty.</p>
+  <p class="przypis">Wspólnik pożycza spółce: pożyczka zwolniona z PCC (art. 9 pkt 10 lit. i ustawy o PCC). Spółka pożycza wspólnikowi: gdy spółka jest podatnikiem VAT, pożyczka jest zwolniona z PCC (art. 2 pkt 4 lit. b ustawy o PCC). Gdy nie jest, podatek {{ stawka_pcc_pozyczki }} % płaci wspólnik (art. 4 pkt 7), a pożyczka do 1000 zł jest zwolniona (art. 9 pkt 10 lit. d). Program pyta o podatnika VAT i tego nie zgaduje. Program nie tworzy terminu zapłaty.</p>
   {% call formularz("/deklaracje-place/pozyczka/zapisz", "wynik-pozyczka", token_pozyczka, "Zapisz pożyczkę") %}
     {{ pole("kierunek", "Kto pożycza", podpowiedz="od_wspolnika albo dla_wspolnika", prefiks="pozyczka-") }}
     {{ pole("wspolnik", "Wspólnik", prefiks="pozyczka-") }}
     {{ pole("data", "Data umowy", podpowiedz="RRRR-MM-DD", prefiks="pozyczka-") }}
     {{ pole("kwota", "Kwota pożyczki", podpowiedz="zł", prefiks="pozyczka-") }}
+    {{ pole("podatnik_vat", "Spółka udziela jako podatnik VAT", podpowiedz="tak albo nie, tylko gdy spółka pożycza wspólnikowi", wymagane=False, prefiks="pozyczka-") }}
   {% endcall %}
 </section>
 {% endif %}

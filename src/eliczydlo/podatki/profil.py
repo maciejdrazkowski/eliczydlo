@@ -1263,7 +1263,18 @@ def _zdarzenie_vat_w_zawieszeniu(
         " UNION ALL ".join(zapytania) + " LIMIT 1",
         (pierwszy, ostatni) * len(zapytania),
     ).fetchone()
-    return wiersz is not None
+    if wiersz is not None:
+        return True
+    # Zapłata przy metodzie kasowej nie ma wiersza w tych tabelach: podatek należny z zapłaty (albo z 180.
+    # dnia) powstaje dopiero w `vat_kasowy.wiersze_okresu`, więc pytamy o niego miesiąc po miesiącu.
+    # Import w funkcji, bo `vat_kasowy` sam importuje ten moduł i na poziomie modułu powstałby cykl.
+    from eliczydlo.podatki import vat_kasowy
+
+    rok = int(pierwszy[:4])
+    for miesiac in range(int(pierwszy[5:7]), int(ostatni[5:7]) + 1):
+        if vat_kasowy.wiersze_okresu(conn, f"{rok:04d}-{miesiac:02d}"):
+            return True
+    return False
 
 
 def jpk_dotyczy_okresu(
@@ -1616,3 +1627,14 @@ def na_dzien_albo_brak(conn: sqlite3.Connection, na_dzien: date) -> ProfilPodatk
         if blad.kod != "podatki.brak_profilu":
             raise
         return None
+
+
+def forma_ryczalt_dnia(conn: sqlite3.Connection, dzien: date) -> bool:
+    """Czy podatnik płaci ryczałt w dniu `dzien`. Ryczałt nie prowadzi KPiR: przychód jego faktury nie idzie do KPiR,
+    tylko do ewidencji przychodów ryczałtu, którą podatnik prowadzi sam. Punkt art. 12 ustawy o ryczałcie wybiera
+    podatnik, więc program go nie zgaduje i wpisu za niego nie robi.
+
+    To jedyny predykat formy dla dróg faktury (plan, zwykłe wystawienie, zaliczka, korekta, lista niezaksięgowanych),
+    żeby każda z nich odróżniała ryczałt tak samo."""
+    profil = na_dzien_albo_brak(conn, dzien)
+    return profil is not None and profil.forma_opodatkowania == "ryczalt"

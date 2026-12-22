@@ -87,3 +87,70 @@ def test_zamkniecie_otwartej_proby_oznacza_ja_odrzucona_i_zostawia_wpis_w_dzienn
         polaczenie.close()
     assert wynik[0] == "odrzucone"
     assert wpisy == 1
+
+
+def _dwie_otwarte_proby(repo: Path) -> None:
+    """Za 2026-08 na bramkę test wiszą próby V7M i V7K naraz (deklaracje obu rodzajów istnieją)."""
+    polaczenie = db.polacz(repo / "dane" / "k.db")
+    try:
+        polaczenie.execute(
+            "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+            "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+            "VALUES ('2026-08', 'JPK_V7M_2026-08.xml', '0', '0', '0', '0', '0', '0')"
+        )
+        polaczenie.execute(
+            "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-08', 1, 'JPK_V7K_2026-08.xml')"
+        )
+        polaczenie.execute(
+            "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) VALUES ('2026-08', 'test', 'dane_autoryzujace')"
+        )
+        polaczenie.execute(
+            "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) "
+            "VALUES ('2026-08', 'test', 'dane_autoryzujace')"
+        )
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+
+
+def test_dwie_otwarte_proby_odmawiaja_bez_rodzaju_i_zamykaja_wskazana(repo: Path, capsys):
+    # Pierwsze wywołanie tworzy bazę (migracje) i nie znajduje jeszcze prób.
+    assert _zamknij(repo, "--potwierdzam-odrzucenie") == 1
+    capsys.readouterr()
+    _dwie_otwarte_proby(repo)
+
+    kod = _zamknij(repo, "--potwierdzam-odrzucenie")
+
+    assert kod == 1
+    assert "--rodzaj" in capsys.readouterr().out
+    assert _zamknij(repo, "--potwierdzam-odrzucenie", "--rodzaj", "JPK_V7K") == 0
+    capsys.readouterr()
+    polaczenie = db.polacz(repo / "dane" / "k.db")
+    try:
+        zamknieta = polaczenie.execute("SELECT wynik FROM proba_wysylki_jpk_v7k").fetchone()[0]
+        otwarta = polaczenie.execute("SELECT zakonczono_ts FROM proba_wysylki_jpk").fetchone()[0]
+    finally:
+        polaczenie.close()
+    assert zamknieta == "odrzucone"
+    assert otwarta is None
+
+
+def test_dopytanie_przy_bledzie_sieci_pisze_czytelny_komunikat_bez_sladu(repo: Path, capsys, monkeypatch):
+    """Awaria sieci przy dopytaniu nie rozstrzyga wyniku: CLI mówi, że próba zostaje otwarta, i kończy się kodem 1,
+    zamiast pokazać ślad stosu z `httpx`."""
+    import httpx
+
+    from eliczydlo.klienci import polecenia
+
+    def brak_sieci(*_args, **_kwargs):
+        raise httpx.ConnectError("brak połączenia z bramką", request=httpx.Request("GET", "https://bramka.test"))
+
+    monkeypatch.setattr(polecenia, "dopytaj_status_jpk", brak_sieci)
+
+    kod = _uruchom(repo, "jpk", "dopytaj-status", "--okres", "2026-08", "--srodowisko", "test")
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "nie udało się połączyć z bramką" in wyjscie
+    assert "zostaje otwarta" in wyjscie
+    assert "Traceback" not in wyjscie

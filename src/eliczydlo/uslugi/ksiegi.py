@@ -143,6 +143,8 @@ __all__ = [
     "sprawozdanie",
     "stornuj_dekret",
     "stornuj_dekret_i_eksportuj",
+    "uzupelnij_dowod_dekretu",
+    "uzupelnij_dowod_dekretu_i_eksportuj",
     "zaksieguj_dekret_i_eksportuj",
     "progi_jednostki",
     "ustal_polityke_rachunkowosci",
@@ -405,9 +407,10 @@ def stornuj_dekret(
     `ksiegi.dziennik`.
 
     Storno zdejmuje też to, co wisi na dekrecie (domknięcie otwartych rozrachunków,
-    cofnięcie rozliczeń, odpięcie listy płac), tą samą drogą co storno dokumentu
-    (`ksiegi.dekretacja.stornuj_dekret`), więc CLI, okno i strona dają ten sam
-    stan ksiąg."""
+    zdjęcie rozliczeń, których zapisem jest ten dekret, odpięcie listy płac), tą samą
+    drogą co storno dokumentu (`ksiegi.dekretacja.stornuj_dekret`), więc CLI, okno
+    i strona dają ten sam stan ksiąg. Rozrachunek z tego dekretu zdjęty choćby
+    częściowo wpłatą albo zapłatą to odmowa przed zapisem."""
     # Dekret zaliczki zakupu już rozliczonej albo dekret rozliczenia (lub faktury końcowej) storno zdjąłby
     # bez cofnięcia rozliczenia zaliczki, więc odmowa przed zapisem.
     powiazany = conn.execute(
@@ -493,6 +496,49 @@ def stornuj_dekret_i_eksportuj(
         opis=opis,
     )
     return storno_id, _eksport_po_dekrecie(cfg, conn, storno_id)
+
+
+def uzupelnij_dowod_dekretu(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dekret_id: int,
+    numer_dowodu: str,
+    data_dowodu: date,
+    typ_dowodu: TypDowodu,
+) -> None:
+    """Uzupełnia puste pola dowodu zatwierdzonego dekretu (`ksiegi.dziennik.uzupelnij_dowod`): numer, datę i typ.
+    Kwoty, konta i daty dekretu zostają bez zmian; ślad to wpis w dzienniku zdarzeń."""
+    with operacja(conn, kontekst):
+        ksiegi_dziennik.uzupelnij_dowod(
+            conn,
+            dekret_id,
+            numer_dowodu=numer_dowodu,
+            data_dowodu=data_dowodu,
+            typ_dowodu=typ_dowodu,
+        )
+
+
+def uzupelnij_dowod_dekretu_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dekret_id: int,
+    numer_dowodu: str,
+    data_dowodu: date,
+    typ_dowodu: TypDowodu,
+) -> list[Path]:
+    """`uzupelnij_dowod_dekretu` i eksport po zmianie: dowód stoi w dzienniku i w księgach, więc pliki za rok się zmieniają."""
+    uzupelnij_dowod_dekretu(
+        conn,
+        kontekst=kontekst,
+        dekret_id=dekret_id,
+        numer_dowodu=numer_dowodu,
+        data_dowodu=data_dowodu,
+        typ_dowodu=typ_dowodu,
+    )
+    return _eksport_po_dekrecie(cfg, conn, dekret_id)
 
 
 def _eksport_po_dekrecie(cfg: Konfiguracja, conn: sqlite3.Connection, dekret_id: int) -> list[Path]:
@@ -1482,7 +1528,9 @@ def _ocena(
 ) -> OcenaJednostki:
     """Status i badanie jednostki z rejestru reguł. Dla roku poprzedniego bierze
     wielkości z kolumny roku poprzedniego sprawozdania, a zatrudnienie z jego okresu."""
-    na_dzien = okres.data_do
+    # Progi wielkości i badania są progami roku obrotowego, który się zaczyna (art. 14 ust. 2-3 ustawy
+    # z 6.12.2024, DU/2024/1863), a nie roku, który się kończy.
+    na_dzien = okres.data_od
     mikro = ksiegi_sprawozdanie.Progi(
         aktywa=rejestr_regul.wartosc(rejestr_regul.UOR_MIKRO_AKTYWA_ZL, na_dzien),
         przychody=rejestr_regul.wartosc(rejestr_regul.UOR_MIKRO_PRZYCHODY_ZL, na_dzien),
@@ -1510,15 +1558,14 @@ def _ocena(
                 "(art. 3 ust. 2 ustawy o rachunkowości), progi w euro nie da się przeliczyć"
             )
         else:
-            dzien_poprz = sprawozdanie.okres_poprzedni.data_do
             badanie = ksiegi_sprawozdanie.Progi(
                 aktywa=przelicz_euro(
-                    rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_AKTYWA_EURO, dzien_poprz), kurs_eur
+                    rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_AKTYWA_EURO, na_dzien), kurs_eur
                 ),
                 przychody=przelicz_euro(
-                    rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_PRZYCHODY_EURO, dzien_poprz), kurs_eur
+                    rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_PRZYCHODY_EURO, na_dzien), kurs_eur
                 ),
-                zatrudnienie=rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_ZATRUDNIENIE, dzien_poprz),
+                zatrudnienie=rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_ZATRUDNIENIE, na_dzien),
             )
             obowiazek = ksiegi_sprawozdanie.obowiazek_badania(poprzedni, badanie)
     kategoria = ksiegi_sprawozdanie.kategoria_jednostki(biezacy, poprzedni, mikro=mikro, mala=mala)

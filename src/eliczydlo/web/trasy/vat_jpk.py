@@ -245,6 +245,7 @@ def _widok(
         ),
         "token_wysylki": operacje.nowy_token(),
         "token_zamknij_probe": operacje.nowy_token(),
+        "token_dopytaj_status": operacje.nowy_token(),
         "token_nadwyzka": operacje.nowy_token(),
         "token_podgladu": operacje.nowy_token(),
     }
@@ -962,11 +963,12 @@ def zamknij_probe(
     okres: str = Form(""),
     potwierdzenie: str = Form(""),
     numer_referencyjny: str = Form(""),
+    rodzaj: str = Form(""),
 ) -> Response:
-    """Zamknięcie nierozstrzygniętej próby wysyłki JPK_V7M za okres: ta sama funkcja co CLI
-    `jpk zamknij-probe`. Niepusty `numer_referencyjny` to urząd przyjął deklarację, pusty to deklaracji
-    nie ma w urzędzie. Odmowa bez pisemnego potwierdzenia frazy `ZAMKNIJ PROBE JPK RRRR-MM` i bez
-    otwartej próby (409 z powodem)."""
+    """Zamknięcie nierozstrzygniętej próby wysyłki za okres: ta sama funkcja co CLI `jpk zamknij-probe`.
+    Niepusty `numer_referencyjny` to urząd przyjął deklarację, pusty to deklaracji nie ma w urzędzie.
+    `rodzaj` (JPK_V7M albo JPK_V7K) wskazuje próbę, gdy za okres są dwie otwarte. Odmowa bez pisemnego
+    potwierdzenia frazy `ZAMKNIJ PROBE JPK RRRR-MM` i bez otwartej próby (409 z powodem)."""
     operacje.sprawdz_token(token_operacji)
     napis = okres_z_napisu(okres)
     with otworz(request, EKRAN) as kon:
@@ -979,10 +981,39 @@ def zamknij_probe(
                 okres=napis,
                 srodowisko=srodowisko_wysylki_jpk(kon.cfg),
                 numer_referencyjny=numer_referencyjny,
+                rodzaj=rodzaj or None,
             )
         except Exception as blad:  # noqa: BLE001 — odmowa domeny wraca na stronę, nie jest awarią
             return _strona(request, kon, napis, kon.rok_biezacy, blad=opis_odmowy(blad), status=409)
         return _strona(request, kon, napis, kon.rok_biezacy)
+
+
+@router.post("/vat-jpk/dopytaj-status")
+def dopytaj_status(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+) -> Response:
+    """Dopytanie bramki o status wysyłki JPK za okres, która przerwała się po otwarciu sesji.
+    Zadanie idzie do kolejki workera (sieci nie ma w procesie strony), ta sama funkcja co CLI
+    `jpk dopytaj-status`. Bez potwierdzenia: nic nie idzie do urzędu, bramka tylko odpowiada statusem."""
+    token = operacje.sprawdz_token(token_operacji)
+    napis = okres_z_napisu(okres)
+    with otworz(request, EKRAN) as kon:
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "jpk_dopytaj_status",
+                {"okres": napis, "srodowisko": srodowisko_wysylki_jpk(kon.cfg)},
+                kontekst=kon.kontekst(f"strona: dopytanie o status JPK za {napis}"),
+            )
+        except KolejkaError as blad:
+            if blad.kod == "kolejka.konflikt_tokenu":
+                return fragment_zadania(request, None, blad=str(blad), status=409)
+            return fragment_zadania(request, None, blad=str(blad), status=400)
+
+    return fragment_zadania(request, zadanie)
 
 
 @router.post("/vat-jpk/nadwyzka-otwarcia")

@@ -54,6 +54,7 @@ import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal
 
+from eliczydlo.bank import dopasowanie
 from eliczydlo.bledy import BankError, KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import wymagany_lastrowid
@@ -66,7 +67,15 @@ RODZAJE = ("podatek", "zus", "prowizja")
 #: „podatek" — dokładnie te z `wplaty.RODZAJE`, które PŁACI osoba
 #: fizyczna na mikrorachunek. Składka zdrowotna (`zus`) ma rodzaj na
 #: stałe i go nie obejmuje.
-RODZAJE_WPLAT_PODATKU = ("zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_ryczaltu", "zaliczka_pit4", "doplata_z_zeznania")
+RODZAJE_WPLAT_PODATKU = (
+    "zaliczka_pit",
+    "vat",
+    "zaliczka_cit",
+    "zaliczka_ryczaltu",
+    "zaliczka_pit4",
+    "zaliczka_pit8ar",
+    "doplata_z_zeznania",
+)
 
 #: Rodzaje wpłat na rachunek składkowy ZUS. Przelew na ten rachunek nie ma rodzaju z tytułu: obejmuje składki różnych
 #: rodzajów, więc właściciel podaje rodzaj przy zatwierdzeniu, a program nie zgaduje.
@@ -75,14 +84,21 @@ RODZAJE_WPLAT_ZUS = ("skladka_zdrowotna", "skladki_spoleczne_wlasciciela", "skla
 #: Wszystko, co zatwierdzenie propozycji może zapisać jako wpłatę (podatek i ZUS).
 RODZAJE_WPLAT_ZATWIERDZANE = RODZAJE_WPLAT_PODATKU + RODZAJE_WPLAT_ZUS
 
-_RODZAJE_PODATKU_JDG = ("zaliczka_pit", "vat", "zaliczka_ryczaltu", "zaliczka_pit4", "doplata_z_zeznania")
-_RODZAJE_PODATKU_SPOLKA = ("vat", "zaliczka_cit", "zaliczka_pit4")
+_RODZAJE_PODATKU_JDG = (
+    "zaliczka_pit",
+    "vat",
+    "zaliczka_ryczaltu",
+    "zaliczka_pit4",
+    "zaliczka_pit8ar",
+    "doplata_z_zeznania",
+)
+_RODZAJE_PODATKU_SPOLKA = ("vat", "zaliczka_cit", "zaliczka_pit4", "zaliczka_pit8ar")
 _RODZAJE_ZUS_SPOLKA = ("skladki_zus_platnika",)
 
 
 def rodzaje_podatku_dla_formy(forma_prawna: str) -> tuple[str, ...]:
-    """Rodzaje wpłat na mikrorachunek, które płaci podmiot tej formy. JDG płaci PIT, ryczałt i jako płatnik PIT-4
-    oraz dopłatę z zeznania; spółka CIT, VAT i jako płatnik PIT-4. Rodzaj spoza listy odmawia zatwierdzenia."""
+    """Rodzaje wpłat na mikrorachunek, które płaci podmiot tej formy. JDG płaci PIT, ryczałt i jako płatnik PIT-4 i PIT-8AR 
+    oraz dopłatę z zeznania; spółka CIT, VAT i jako płatnik PIT-4 oraz PIT-8AR. Rodzaj spoza listy odmawia zatwierdzenia."""
     return _RODZAJE_PODATKU_JDG if forma_prawna == "jdg" else _RODZAJE_PODATKU_SPOLKA
 
 
@@ -92,6 +108,14 @@ def rodzaje_zus_dla_formy(forma_prawna: str) -> tuple[str, ...]:
     return RODZAJE_WPLAT_ZUS if forma_prawna == "jdg" else _RODZAJE_ZUS_SPOLKA
 
 _WSPACE = re.compile(r"\s+")
+
+#: Symbole formularzy w tytule, znormalizowane do porównania z tokenem (`casefold`).
+_SYMBOL_PPL = mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY.casefold()
+_SYMBOL_PIT = mikrorachunek.SYMBOL_ZALICZKA_PIT_SKALA.casefold()
+_SYMBOL_CIT = mikrorachunek.SYMBOL_ZALICZKA_CIT.casefold()
+_SYMBOL_PPE = mikrorachunek.SYMBOL_ZALICZKA_RYCZALTU.casefold()
+_SYMBOL_VAT_M = mikrorachunek.SYMBOL_VAT_MIESIECZNY.casefold()
+_SYMBOL_VAT_K = mikrorachunek.SYMBOL_VAT_KWARTALNY.casefold()
 
 #: Okres przelewu podatkowego „RRM M" (np. `26M11`) — objaśnienia do wzoru
 #: polecenia przelewu na rachunek organu podatkowego (rozporządzenie MF
@@ -158,20 +182,21 @@ def _klasy_symboli(tytul_znorm: str) -> set[str]:
     klasy: set[str] = set()
     for i, token in enumerate(tokeny):
         nastepny = tokeny[i + 1] if i + 1 < len(tokeny) else ""
-        if token == "ppl" or (
-            token == "pit"
+        # Symbole formularzy są te same co w kodzie QR programu (`mikrorachunek.SYMBOL_*`), więc
+        # zmiana symbolu w mikrorachunku przenosi się tu bez osobnej kopii.
+        if token == _SYMBOL_PPL or (
+            token == _SYMBOL_PIT
             and (_TOKEN_OKRES_MIESIECZNY.fullmatch(nastepny) or _TOKEN_OKRES_KWARTALNY.fullmatch(nastepny))
         ):
             klasy.add("zaliczka_pit")
-        elif token == "cit" and _TOKEN_OKRES_MIESIECZNY.fullmatch(nastepny):
-            # Tym symbolem program sam opisuje zaliczkę CIT w kodzie QR (`mikrorachunek.SYMBOL_ZALICZKA_CIT`).
+        elif token == _SYMBOL_CIT and _TOKEN_OKRES_MIESIECZNY.fullmatch(nastepny):
             klasy.add("zaliczka_cit")
-        elif token == "ppe" and (
+        elif token == _SYMBOL_PPE and (
             _TOKEN_OKRES_MIESIECZNY.fullmatch(nastepny) or _TOKEN_OKRES_KWARTALNY.fullmatch(nastepny)
         ):
             # Zaliczka ryczałtu (wykaz MF, część II, Lp. 21). Okres kwartału rozstrzyga `_z_tytulu`.
             klasy.add("zaliczka_ryczaltu")
-        elif token in ("jpk-v7m", "jpk-v7k") or (token == "jpk" and nastepny in ("v7m", "v7k")):
+        elif token in (_SYMBOL_VAT_M, _SYMBOL_VAT_K) or (token == "jpk" and nastepny in ("v7m", "v7k")):
             klasy.add("vat")
         elif token in ("vat-7", "vat-7k") or (token == "vat" and nastepny in ("7", "7k")):
             klasy.add("vat")
@@ -504,6 +529,22 @@ def zbadaj(
     )
 
 
+def powod_braku_pln(conn: sqlite3.Connection, rachunek_wlasny: str) -> str:
+    """Powód, dla którego z tego rachunku własnego nie powstaje propozycja wpisu, albo pusty napis,
+    gdy jego waluta to PLN. Propozycja podaje kwotę w złotych, więc waluta obca i nieznana to odmowa:
+    program nie przelicza kwoty z EUR i nie zgaduje PLN (migracja 0026)."""
+    powod = dopasowanie.powod_braku_waluty(conn, rachunek_wlasny)
+    if powod:
+        return powod
+    waluta = dopasowanie.waluta_wyciagu(conn, rachunek_wlasny)
+    if waluta == "PLN":
+        return ""
+    return (
+        f"rachunek własny ma walutę {waluta}, a propozycja wpisu jest tylko w złotych; "
+        "program nie przelicza kwot z innej waluty, więc rozlicz ją ręcznie w złotych"
+    )
+
+
 def _pozycje_bez_faktury(
     conn: sqlite3.Connection, *, okres: str | None
 ) -> list[sqlite3.Row]:
@@ -514,7 +555,7 @@ def _pozycje_bez_faktury(
     czego jej jeszcze brak."""
     conn.row_factory = sqlite3.Row
     sql = """
-        SELECT id, data_waluty, kwota, opis, kontrahent_rachunek
+        SELECT id, data_waluty, kwota, opis, kontrahent_rachunek, rachunek_wlasny
         FROM wyciag_pozycja
         WHERE faktura_sprzedazy_id IS NULL
           AND faktura_zakupu_id IS NULL
@@ -536,9 +577,12 @@ def propozycje(
     `bank.dopasowanie`). `okres` ('RRRR-MM') zawęża do miesiąca daty
     waluty, jak reszta ekranów kroku 2."""
     reguly_list = reguly(conn)
-    do_przejrzenia = tuple(
-        prop
-        for wiersz in _pozycje_bez_faktury(conn, okres=okres)
-        if (prop := zbadaj(cfg, wiersz, reguly_list)) is not None
-    )
-    return do_przejrzenia
+    do_przejrzenia: list[PropozycjaWpisu] = []
+    for wiersz in _pozycje_bez_faktury(conn, okres=okres):
+        # Pozycja z rachunku bez PLN nie ma propozycji: kwota nie idzie do ewidencji w złotych.
+        if powod_braku_pln(conn, wiersz["rachunek_wlasny"]):
+            continue
+        prop = zbadaj(cfg, wiersz, reguly_list)
+        if prop is not None:
+            do_przejrzenia.append(prop)
+    return tuple(do_przejrzenia)

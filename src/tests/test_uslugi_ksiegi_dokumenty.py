@@ -38,7 +38,6 @@ import pytest
 from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import (
     BazaError,
-    BladFormularzaFakturyError,
     FakturyError,
     KonfiguracjaError,
     KsefError,
@@ -1900,6 +1899,31 @@ def test_dokonczenie_zasila_rejestr_gtu_i_tp_zapisane_przy_wystawieniu(
     assert (wiersz["gtu_12"], wiersz["gtu_10"], wiersz["tp"]) == (1, 0, 1)
 
 
+def test_dokonczenie_dekretacji_z_odmowa_pdf_wynikiem_zostaje_niedokonczone(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dekret zapisany, PDF odmówiony wynikiem (zła sekcja, brak certyfikatu). Dokończenie spółki ma to odnotować
+    jak wyjątek: `nie_dokonczono` niepuste, więc CLI kończy kodem 1 zamiast „Domknięto”. Bez poprawki pole zostaje
+    `None`, bo odmowa wraca tylko w `wizualizacja.powod_odmowy`, a to pole sprawdza tylko wyjątek."""
+    from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji
+
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "eliczydlo.uslugi.faktury.odswiez_pdf_po_zatwierdzeniu",
+        lambda *a, **k: OdswiezenieWizualizacji(powod_odmowy="ZDANIE O PDF-ie"),
+    )
+
+    wynik = ksiegi_dokumenty.dokoncz_dekretacje(
+        cfg, conn, faktura_id, kontekst=kontekst_testowy("dokonczenie dekretacji"), termin=date(2027, 4, 10)
+    )
+
+    assert wynik.nie_dokonczono == "ZDANIE O PDF-ie"
+    assert wynik.rejestr_vat_id is not None
+
+
 def test_dokonczenie_z_podanymi_oznaczeniami_zapisuje_je_przy_fakturze_i_zasila_rejestr(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
     monkeypatch: pytest.MonkeyPatch,
@@ -2913,10 +2937,10 @@ def test_zaliczka_z_czesciowym_odliczeniem_zgadza_222_z_rejestrem(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
     """C195#11: prawo częściowe, proporcja 0,5. Zaliczka 1000,00 + VAT 230,00: nieodliczone 115,00, odliczone 115,00.
-    Końcowa 1500,00 + 345,00: różnica VAT 115,00, z niej odliczone 58,00 (0,5 x 115 = 57,50, zaokrąglone w górę),
-    nieodliczone 57,00. Rejestr: K_43 115,00 + 58,00 = 173,00 i tyle samo na 222 netto. Dekret zaliczki:
-    Wn 240 1115,00, Wn 222 115,00. Dekret końcowej: Wn 402 1672,00 (1500 + 172), Wn 222 173,00.
-    Bez poprawki zaliczka jest odmawiana, więc test jest czerwony."""
+    Końcowa 1500,00 + 345,00: różnica VAT 115,00, z niej odliczone 57,50 (0,5 x 115 = 57,50), nieodliczone 57,50.
+    Art. 90 ust. 4 ustawy o VAT zaokrągla w górę proporcję (procent), a nie kwotę odliczenia, więc kwota idzie do grosza.
+    Rejestr: K_43 115,00 + 57,50 = 172,50 i tyle samo na 222 netto. Dekret zaliczki: Wn 240 1115,00, Wn 222 115,00.
+    Dekret końcowej: Wn 402 1672,50 (1500 + 172,50 nieodliczonego VAT), Wn 222 172,50."""
     cfg, conn = spolka
     zal_id, wynik_zal, fv_id, wynik_fv = _rozlicz_zaliczke_pelna(
         cfg, conn, odliczenie="czesciowe", proporcja=Decimal("0.5")
@@ -2927,15 +2951,15 @@ def test_zaliczka_z_czesciowym_odliczeniem_zgadza_222_z_rejestrem(
         (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 123000,
     }
     assert _sumy_dekretu(conn, wynik_fv.dekret_id) == {
-        ("402", "Wn"): 167200,
-        ("222", "Wn"): 17300,
+        ("402", "Wn"): 167250,
+        ("222", "Wn"): 17250,
         (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 184500,
     }
     k43 = [
         conn.execute("SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (i,)).fetchone()[0]
         for i in (zal_id, fv_id)
     ]
-    assert [Decimal(str(x)) for x in k43] == [Decimal("115.00"), Decimal("58.00")]
+    assert [Decimal(str(x)) for x in k43] == [Decimal("115.00"), Decimal("57.50")]
     # Saldo 222 po wszystkich trzech dekretach, czyli Wn minus Ma: musi zgadzać się z rejestrem.
     saldo_222 = conn.execute(
         "SELECT SUM(CASE strona WHEN 'Wn' THEN kwota_grosze ELSE -kwota_grosze END) FROM zapis WHERE konto_numer = '222'"

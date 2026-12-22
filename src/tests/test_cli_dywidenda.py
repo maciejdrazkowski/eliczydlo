@@ -172,7 +172,7 @@ def test_cli_pozyczka_dla_wspolnika_mowi_ze_placi_wspolnik(tmp_path: Path, capsy
     kod = main(
         _argv(
             plik, "pozyczka-wspolnika", "--kierunek", "dla_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
-            "--data", "2027-03-10", "--kwota", "50000,50",
+            "--data", "2027-03-10", "--kwota", "50000,50", "--podatnik-vat", "nie",
         )
     )
 
@@ -180,6 +180,42 @@ def test_cli_pozyczka_dla_wspolnika_mowi_ze_placi_wspolnik(tmp_path: Path, capsy
     assert kod == 0, wyjscie
     assert "spółka nie ma pozycji PCC" in wyjscie
     assert "płaci wspólnik (art. 4 pkt 7" in wyjscie
+
+
+def test_cli_pozyczka_dla_wspolnika_bez_podatnika_vat_to_odmowa_bez_zapisu(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    kod = main(
+        _argv(
+            plik, "pozyczka-wspolnika", "--kierunek", "dla_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+            "--data", "2027-03-10", "--kwota", "100000",
+        )
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "ODMOWA: Wpisz, czy spółka udziela pożyczki jako podatnik VAT" in wyjscie
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM pozyczka_wspolnika").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_cli_pozyczka_dla_wspolnika_podatnik_vat_zwalnia_z_pcc(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    kod = main(
+        _argv(
+            plik, "pozyczka-wspolnika", "--kierunek", "dla_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+            "--data", "2027-03-10", "--kwota", "100000", "--podatnik-vat", "tak",
+        )
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "art. 2 pkt 4 lit. b" in wyjscie
+    assert "płaci wspólnik (art. 4 pkt 7" not in wyjscie
 
 
 def test_cli_pozyczka_nieznany_kierunek_to_odmowa_bez_zapisu(tmp_path: Path, capsys) -> None:

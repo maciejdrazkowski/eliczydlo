@@ -893,9 +893,12 @@ class EkranFakturyZakupu(QWidget):
             )
         elif id_polecenia == _POL_CALL_OFF_ZDARZENIE:
             self._ustaw_zajety(False)
-            # Przejęcie i powrót nie zwracają nic, ustanie i rozliczenie zwracają (id, numer WEW).
-            dokument = f" Dokument: {wynik[1]}." if isinstance(wynik, tuple) else ""
-            QMessageBox.information(self, "Magazyn call-off", f"Zapisano zdarzenie wysyłki call-off.{dokument}")
+            # Przejęcie i powrót zwracają numer zdarzenia (do anulowania), ustanie i rozliczenie (id, numer WEW).
+            if isinstance(wynik, tuple):
+                tekst = f"Zapisano zdarzenie wysyłki call-off. Dokument: {wynik[1]}."
+            else:
+                tekst = f"Zapisano zdarzenie wysyłki call-off, numer zdarzenia {wynik} (do anulowania)."
+            QMessageBox.information(self, "Magazyn call-off", tekst)
         elif id_polecenia == _POL_CALL_OFF_LISTA:
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Otwarte wysyłki call-off", self._opis_otwartych(wynik))
@@ -1038,8 +1041,9 @@ class EkranFakturyZakupu(QWidget):
             wolny and wiersz is not None and wiersz.zrodlo == "poza_ksef"
         )
         # Adres K_5B wymaga JPK_PKPiR; bez niego program odmawia wiersza, więc okno pozwala go uzupełnić.
+        # Gdy adres już jest, przycisk nie działa: usługa nie nadpisuje adresu z dokumentu.
         self._przycisk_adres_dostawcy.setEnabled(
-            wolny and wiersz is not None and wiersz.zrodlo == "poza_ksef"
+            wolny and wiersz is not None and wiersz.adres_dostawcy_brak
         )
         self._przycisk_wewnetrzny.setEnabled(wolny)
         self._przycisk_anuluj_wewnetrzny.setEnabled(wolny)
@@ -1294,7 +1298,7 @@ class EkranFakturyZakupu(QWidget):
 
     def _uzupelnij_adres_dostawcy(self) -> None:
         wiersz = self._zaznaczony_wiersz()
-        if wiersz is None or wiersz.zrodlo != "poza_ksef":
+        if wiersz is None or not wiersz.adres_dostawcy_brak:
             return
         dialog = AdresDostawcyDialog(wiersz.numer_faktury, parent=self)
         if dialog.exec() != AdresDostawcyDialog.DialogCode.Accepted:
@@ -1580,6 +1584,9 @@ class EkranFakturyZakupu(QWidget):
                 data_wysylki=parametry["data_wysylki"],
                 data_wprowadzenia=parametry["data_wprowadzenia"],
                 wartosc=parametry["wartosc"],
+                adres_magazynu=parametry["adres_magazynu"],
+                opis=parametry["opis"],
+                ilosc=parametry["ilosc"],
             ),
             opis="Magazyn call-off (wysyłka do magazynu)",
         )
@@ -1606,10 +1613,17 @@ class EkranFakturyZakupu(QWidget):
             )
         elif p["rodzaj"] == "ustanie":
             wykonanie = partial(
-                polecenia.ustanie_call_off, call_off_id=numer, data=dzien, powod=p["powod"], wartosc=p["wartosc"]
+                polecenia.ustanie_call_off,
+                call_off_id=numer,
+                data=dzien,
+                powod=p["powod"],
+                wartosc=p["wartosc"],
+                nr_vat_wlasny=p["nr_vat_wlasny"],
             )
         elif p["rodzaj"] == "rozlicz":
-            wykonanie = partial(polecenia.rozlicz_call_off, call_off_id=numer, na_dzien=dzien)
+            wykonanie = partial(
+                polecenia.rozlicz_call_off, call_off_id=numer, na_dzien=dzien, nr_vat_wlasny=p["nr_vat_wlasny"]
+            )
         else:
             QMessageBox.warning(self, "Zdarzenie wysyłki", "Wybierz rodzaj zdarzenia.")
             return
@@ -1634,11 +1648,17 @@ class EkranFakturyZakupu(QWidget):
     def _opis_otwartych(wysylki) -> str:
         if not wysylki:
             return "Brak otwartych wysyłek call-off."
-        return "\n".join(
-            f"id={w.id}, nabywca {w.nazwa_nabywcy} ({w.nr_vat_nabywcy}), pozostało {w.pozostalo} zł, "
-            f"termin {w.termin.isoformat()}, WDT z art. 13 ust. 3 dnia {w.konwersja.isoformat()}"
-            for w in wysylki
-        )
+        wiersze: list[str] = []
+        for w in wysylki:
+            wiersze.append(
+                f"id={w.id}, nabywca {w.nazwa_nabywcy} ({w.nr_vat_nabywcy}), pozostało {w.pozostalo} zł, "
+                f"termin {w.termin.isoformat()}, WDT z art. 13 ust. 3 dnia {w.konwersja.isoformat()}"
+            )
+            # Numer zdarzenia podaje się do anulowania przejęcia albo powrotu.
+            wiersze.extend(
+                f"  zdarzenie {z.id}: {z.rodzaj} {z.data.isoformat()}, {z.wartosc} zł" for z in w.zdarzenia
+            )
+        return "\n".join(wiersze)
 
     def _pokaz_wynik_przemieszczenia(self, wynik) -> None:
         QMessageBox.information(self, "Przemieszczenie towaru", wynik.opis)
@@ -1709,15 +1729,27 @@ class EkranFakturyZakupu(QWidget):
         nr_vat_ue, ok = QInputDialog.getText(self, tytul, "Numer VAT UE podatnika w kraju wyłączenia:")
         if not ok or not nr_vat_ue.strip():
             return
+        # WDT z ustania wyłączenia trafia do JPK_V7M i VAT-UE, a cofnięcia nie ma: pytamy przed zleceniem.
+        odpowiedz = QMessageBox.question(
+            self,
+            tytul,
+            f"Ustanie wyłączenia {dowod.strip()} tworzy WDT za {dzien.strip()} w JPK_V7M i VAT-UE "
+            f"(nr {nr_vat_ue.strip()}). Cofnięcia nie ma. Zapisać?",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_USTANIE_WYLACZENIA,
-            partial(
-                polecenia.ustanie_wylaczenia,
-                dowod=dowod.strip(),
-                na_dzien=dzien.strip(),
-                nr_vat_ue=nr_vat_ue.strip(),
+            potwierdzone_w_dialogu(
+                self._watek,
+                partial(
+                    polecenia.ustanie_wylaczenia,
+                    dowod=dowod.strip(),
+                    na_dzien=dzien.strip(),
+                    nr_vat_ue=nr_vat_ue.strip(),
+                ),
             ),
             opis=f"{tytul} {dowod.strip()}",
         )

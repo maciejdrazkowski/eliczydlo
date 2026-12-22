@@ -953,7 +953,7 @@ def test_ksiegi_rozrachunki_nie_pisza_do_tabel_banku(conn: sqlite3.Connection):
 
 
 # =====================================================================
-# 7. Storno z klientów: domknięcie rozrachunków i cofnięcie rozliczeń
+# 7. Storno z klientów: domknięcie rozrachunków i odmowa przy rozliczeniu
 # =====================================================================
 
 
@@ -972,33 +972,38 @@ def _storno_z_klienta(conn: sqlite3.Connection, dekret_id: int) -> int:
     )
 
 
-def test_storno_faktury_z_klienta_domyka_rozrachunek(conn: sqlite3.Connection):
-    """Faktura 1230, wpłata 600 zdjęła część. Ręcznie: 1230 - 600 = 630 otwarte przed
-    storno. Storno domyka rozrachunek zapisem storna na 1230 (nie na 630), więc nic nie
-    zostaje otwarte. Wpłata 600 wraca do nierozliczonych."""
+def test_storno_faktury_z_klienta_przy_czesciowej_wplacie_odmawia_przed_zapisem(
+    conn: sqlite3.Connection,
+):
+    """Faktura 1230, wpłata 600 zdjęła część. Ręcznie: 1230 - 600 = 630 otwarte. Storno faktury
+    odmawia przed zapisem: domknięcie reszty ukryłoby nadpłatę 600. Nie przybywa dekretu,
+    rozliczenie wpłaty zostaje, a otwarte jest nadal 630."""
     zapis_faktury = _sprzedaz(conn)
     rid = rozr.otworz_rozrachunek(conn, zapis_id=zapis_faktury, termin=_TERMIN)
     zapis_wplaty = _wplata(conn, kwota="600.00")
     rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=zapis_wplaty)
+    dekretow_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as exc:
+        _storno_z_klienta(conn, _dekret_zapisu(conn, zapis_faktury))
+
+    assert exc.value.kod == "ksiegi.rozrachunek_rozliczony"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekretow_przed
+    assert [r.zapis_id for r in rozr.rozliczenia(conn, rid)] == [zapis_wplaty]
     assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("630.00")
 
-    _storno_z_klienta(conn, _dekret_zapisu(conn, zapis_faktury))
 
-    assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("0")
-    assert rozr.rozrachunki(conn, tylko_otwarte=True) == []
-    assert zapis_wplaty not in [r.zapis_id for r in rozr.rozliczenia(conn, rid)]
-
-
-def test_po_stornie_faktury_jedna_naleznosc_i_wplata_do_ponownego_rozliczenia(
+def test_po_stornie_wplaty_i_faktury_zostaje_jedna_naleznosc_z_nowej_faktury(
     conn: sqlite3.Connection,
 ):
-    """Stara faktura 1230 zamknięta stornem nie zostaje na liście otwartych obok nowej
-    faktury 1230 (przed poprawką byłyby 630 + 1230). Wpłata 600 da się rozliczyć na nową
-    fakturę: 1230 - 600 = 630 otwarte."""
+    """Droga, którą wskazuje odmowa: najpierw storno wpłaty 600, potem faktury 1230. Stara
+    faktura nie zostaje na liście otwartych obok nowej faktury 1230. Ponowna wpłata 600 na
+    nową fakturę: 1230 - 600 = 630 otwarte."""
     zapis_stary = _sprzedaz(conn)
     rid_stary = rozr.otworz_rozrachunek(conn, zapis_id=zapis_stary, termin=_TERMIN)
     zapis_wplaty = _wplata(conn, kwota="600.00")
     rozr.rozlicz(conn, rozrachunek_id=rid_stary, zapis_id=zapis_wplaty)
+    _storno_z_klienta(conn, _dekret_zapisu(conn, zapis_wplaty))
     _storno_z_klienta(conn, _dekret_zapisu(conn, zapis_stary))
 
     zapis_nowy = _sprzedaz(conn, data=date(2027, 3, 26))
@@ -1007,7 +1012,9 @@ def test_po_stornie_faktury_jedna_naleznosc_i_wplata_do_ponownego_rozliczenia(
         (rid_nowy, Decimal("1230.00"))
     ]
 
-    rozr.rozlicz(conn, rozrachunek_id=rid_nowy, zapis_id=zapis_wplaty)
+    rozr.rozlicz(
+        conn, rozrachunek_id=rid_nowy, zapis_id=_wplata(conn, kwota="600.00", data=date(2027, 3, 26))
+    )
     assert rozr.rozrachunek(conn, rid_nowy).pozostalo == Decimal("630.00")
 
 

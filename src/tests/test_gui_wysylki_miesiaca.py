@@ -673,6 +673,36 @@ def test_potwierdzenie_wysylki_pokazuje_p54_zamiast_p62_przy_zwrocie(
         watek.wait()
 
 
+def test_wyslij_bez_p39_odmawia_powodem_zamiast_okna_potwierdzenia(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Bez znanej nadwyżki (P_39) generator nie zrobił pliku, a przycisk może być aktywny. Okno potwierdzenia czyta
+    P_39, więc bez tej odmowy wyjątek poleciałby w slocie Qt. Wysyłka ma pokazać `p_39_powod` i nie otworzyć okna."""
+    powod = "W programie nie ma deklaracji za 2026-07, więc nadwyżka do przeniesienia za 2026-08 nie jest znana."
+    cfg, watek, _ = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, przygotuj=_przygotuj_deklaracje_ze_zwrotem(tmp_path)
+    )
+    try:
+        ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        ekran._dane_jpk = replace(ekran._dane_jpk, p_39_nadwyzka_z_poprzedniej=None, p_39_powod=powod)
+
+        ostrzezenia: list[str] = []
+        monkeypatch.setattr(QMessageBox, "warning", lambda _okno, _tytul, tekst, *a, **k: ostrzezenia.append(tekst))
+        otwarte: list[object] = []
+        monkeypatch.setattr(
+            PotwierdzenieWysylkiJPKDialog,
+            "exec",
+            lambda self: otwarte.append(self) or QDialog.DialogCode.Rejected,
+        )
+
+        ekran._wyslij()
+        assert ostrzezenia == [powod]
+        assert otwarte == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_zmiana_statusu_z_okna_woła_te_sama_usluge_co_cli(
     qtbot, tmp_path, pomost_zadan, monkeypatch
 ):
