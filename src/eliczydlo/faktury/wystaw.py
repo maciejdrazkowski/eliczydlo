@@ -1235,7 +1235,13 @@ def wystaw(
         _wymagaj_szkicu(conn, szkic)
         odmow_gdy_otwarta(conn, szkic.id, szkic.numer)
         # Przed zapisem dokumentu i pliku: wpis dziennika `faktura_zbudowana` wciąż opisuje treść wysłaną w próbie.
-        odmow_gdy_inna_tresc(conn, szkic.id, szkic.numer, xml_bytes)
+        odmow_gdy_inna_tresc(
+            conn,
+            szkic.id,
+            szkic.numer,
+            xml_bytes,
+            polecenie_zastepcze=POLECENIE_ZASTEPCZEJ[seria].format(numer=szkic.numer),
+        )
         conn.execute(
             """
             UPDATE faktura_sprzedazy SET

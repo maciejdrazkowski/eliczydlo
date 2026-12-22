@@ -63,3 +63,15 @@ def test_zajety_szkic_przy_ponowieniu_mowi_o_innym_procesie_bez_zachety_do_noweg
     assert "NIE wystawiaj nowej faktury" in str(odmowa.value)
     assert "Sprawdź listę faktur i powtórz polecenie" not in str(odmowa.value)
     assert len(wysylki) == 1
+
+
+def test_komunikat_innej_tresci_podaje_polecenie_wlasciwe_dla_serii():
+    """Korekta nie wystawia się `faktury wystaw --zastepuje`: komunikat niesie polecenie przekazane dla jej serii."""
+    from eliczydlo.ksef import proba as ksef_proba
+
+    tekst = ksef_proba.komunikat_innej_tresci(
+        "FK/2026/1", 7, "faktury koryguj --faktura FV/2026/1 ... (ponowna korekta tej samej faktury)"
+    )
+
+    assert "faktury koryguj --faktura FV/2026/1" in tekst
+    assert "faktury wystaw ... --zastepuje FK/2026/1" not in tekst

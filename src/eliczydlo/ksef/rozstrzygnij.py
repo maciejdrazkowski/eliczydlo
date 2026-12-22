@@ -794,7 +794,7 @@ def zamknij_szkic_nie_do_ponowienia(
     powod = (
         f"Szkic {numer} po próbie wysyłki bez wyniku, której nie da się ponowić. KSeF ({srodowisko}) nie zna faktury "
         f"w oknie ±{int(_OKNO_MARGINES.total_seconds() // 3600)} h wokół próby ({proba['rozpoczeto_ts']}). "
-        "Faktura nie jest w obrocie; zastępuje ją `faktury wystaw --zastepuje`."
+        "Faktura nie jest w obrocie; zastępuje ją nowe wystawienie tej serii (`--zastepuje`)."
     )
     with transakcja(conn):
         # Stan czytany W transakcji: między odpytaniem a zapisem ktoś mógł zamknąć próbę albo nadać numer KSeF.

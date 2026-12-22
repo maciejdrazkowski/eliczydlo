@@ -7486,12 +7486,13 @@ def _polecenie_faktury_zamknij_szkic(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    conn.close()
     rozstrzygniecie = wynik.rozstrzygniecie
+    seria = conn.execute("SELECT seria FROM faktura_sprzedazy WHERE id = ?", (rozstrzygniecie.faktura_id,)).fetchone()[0]
+    conn.close()
     print(f"Szkic {rozstrzygniecie.numer} (id={rozstrzygniecie.faktura_id}) zamknięty jako odrzucona.")
     print(
-        "  faktura nie jest w obrocie; zastępcza: `python -m eliczydlo faktury wystaw --zastepuje "
-        f"{rozstrzygniecie.numer} ...`."
+        "  faktura nie jest w obrocie; zamiast niej wystaw poleceniem "
+        f"`python -m eliczydlo {faktury_wystaw.POLECENIE_ZASTEPCZEJ[seria].format(numer=rozstrzygniecie.numer)}`."
     )
     return 0
 
@@ -9035,6 +9036,7 @@ def _polecenie_ksef_odrzuc_numer_zajety(args: argparse.Namespace) -> int:
     """`ksef odrzuc-numer-zajety` — próba z 440, pod numerem faktury jest INNY dokument. Faktura staje się
     'odrzucona' z powodem i wystawia się zastępczą. Ta sama funkcja co okno i strona:
     `uslugi.ksef.odrzuc_numer_zajety`."""
+    from eliczydlo.faktury import wystaw as faktury_wystaw
     from eliczydlo.uslugi import ksef as uslugi_ksef
 
     cfg, conn = _otworz_baze(args)
@@ -9050,6 +9052,7 @@ def _polecenie_ksef_odrzuc_numer_zajety(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
+    seria = conn.execute("SELECT seria FROM faktura_sprzedazy WHERE id = ?", (wynik.faktura_id,)).fetchone()[0]
     conn.close()
 
     print(
@@ -9058,8 +9061,8 @@ def _polecenie_ksef_odrzuc_numer_zajety(args: argparse.Namespace) -> int:
     )
     print(f"  uzasadnienie: {args.uzasadnienie}")
     print(
-        "  W dzienniku zdarzeń zapisane jako faktura_numer_zajety_recznie. Fakturę zastępczą "
-        f"wystaw poleceniem `faktury wystaw ... --zastepuje {wynik.numer}`."
+        "  W dzienniku zdarzeń zapisane jako faktura_numer_zajety_recznie. Zamiast tej faktury wystaw poleceniem "
+        f"`{faktury_wystaw.POLECENIE_ZASTEPCZEJ[seria].format(numer=wynik.numer)}`."
     )
     return 0
 

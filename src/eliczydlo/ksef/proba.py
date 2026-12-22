@@ -381,8 +381,11 @@ def data_wytworzenia_z_proby(conn: sqlite3.Connection, faktura_id: int) -> datet
     return datetime.strptime(str(tekst[0]), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
 
 
-def komunikat_innej_tresci(numer: str, faktura_id: int) -> str:
-    """Treść odmowy przy wznowieniu szkicu z inną treścią niż wysłana w próbie. Podaje drogę dalej dosłownie."""
+def komunikat_innej_tresci(numer: str, faktura_id: int, polecenie_zastepcze: str) -> str:
+    """Treść odmowy przy wznowieniu szkicu z inną treścią niż wysłana w próbie. Podaje drogę dalej dosłownie.
+
+    `polecenie_zastepcze` to polecenie właściwe dla serii faktury (`POLECENIE_ZASTEPCZEJ` z `faktury.wystaw`), bo korekta
+    i rozliczenie nie wystawiają się zwykłym `wystaw --zastepuje`. Moduł `ksef` nie importuje `faktury`, więc wołający je podaje."""
     return (
         f"Szkic {numer} (id={faktura_id}) był już wysyłany do KSeF, a próba nie ma wyniku albo została "
         "zamknięta jako nie doszła. Wznowiona faktura ma INNĄ treść niż wysłana (inny XML: kwota, data, "
@@ -394,12 +397,12 @@ def komunikat_innej_tresci(numer: str, faktura_id: int) -> str:
         "    strona: szczegóły faktury, „Ponów wysyłkę”\n"
         f"    wiersz poleceń: python -m eliczydlo faktury ponow-wysylke --id {faktura_id}\n"
         "Gdy KSeF ją przyjmie, zmianę zrobi korekta (`python -m eliczydlo faktury koryguj`). "
-        f"Gdy ją odrzuci, zmianę zrobi faktura zastępcza (`python -m eliczydlo faktury wystaw ... --zastepuje {numer}`)."
+        f"Gdy ją odrzuci, zmianę zrobi nowe wystawienie: `python -m eliczydlo {polecenie_zastepcze}`."
     )
 
 
 def odmow_gdy_inna_tresc(
-    conn: sqlite3.Connection, faktura_id: int, numer: str, xml_bytes: bytes
+    conn: sqlite3.Connection, faktura_id: int, numer: str, xml_bytes: bytes, *, polecenie_zastepcze: str
 ) -> None:
     """Straż na każdej drodze wystawienia: po próbie bez wyniku wolno zapisać tylko TĘ SAMĄ treść.
 
@@ -409,4 +412,4 @@ def odmow_gdy_inna_tresc(
         return
     sha_wyslany, _ = _zapisana_tresc(conn, faktura_id)
     if hashlib.sha256(xml_bytes).hexdigest() != sha_wyslany:
-        raise KsefError(komunikat_innej_tresci(numer, faktura_id), kod=KOD_INNA_TRESC)
+        raise KsefError(komunikat_innej_tresci(numer, faktura_id, polecenie_zastepcze), kod=KOD_INNA_TRESC)
