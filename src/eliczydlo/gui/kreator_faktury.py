@@ -130,6 +130,14 @@ _POL_WPIS_ODRZUCENIA = "kreator_wpis_odrzucenia"
 #: oraz wpis odrzucenia przez KSeF; `stan` polecenia podaje ich identyfikatory.
 _OPERACJE_WYSTAWIENIA = ("faktura_wyslana_ksef", "faktura_offline")
 _OPERACJA_ODRZUCENIA = "faktura_odrzucona_ksef"
+#: Wpisy księgowania po wysyłce, które zostawiają fakturę w KSeF bez pełnego zapisu: `.nieudana`
+#: (księgowanie wycofane) i `.nie_dokonczono` (PDF albo eksport po zatwierdzonym zapisie).
+_OPERACJE_NIEDOKONCZONEGO_ZAPISU = ("faktura_zaksiegowanie.nieudana", "faktura_zaksiegowanie.nie_dokonczono")
+_ZDANIE_NIEDOKONCZONY_ZAPIS = (
+    "Faktura JEST w KSeF, ale program nie dokończył zapisu po wysyłce. "
+    "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF. "
+    "CO ZROBIĆ: na ekranie Faktury sprzedaży użyj „Dokończ księgowanie”, który dopisze brakujące ogniwa."
+)
 _ZDANIE_WYSTAWIONA_BEZ_NUMERU = (
     "Serwer wykonał to polecenie — faktura ZOSTAŁA wystawiona. Zamknij kreator i "
     "sprawdź ją na liście faktur sprzedaży (lista odświeży się z kopii serwera)."
@@ -1174,7 +1182,10 @@ class KreatorFakturyDialog(QDialog):
             wpisy = [w for w in odpowiedz.get("wpisy") or [] if isinstance(w, dict)]
             wystawienie = next((w for w in wpisy if w.get("operacja") in _OPERACJE_WYSTAWIENIA), None)
             odrzucenie = next((w for w in wpisy if w.get("operacja") == _OPERACJA_ODRZUCENIA), None)
-            if wystawienie is not None:
+            niedokonczony = any(w.get("operacja") in _OPERACJE_NIEDOKONCZONEGO_ZAPISU for w in wpisy)
+            if wystawienie is not None and niedokonczony:
+                self._pokaz_niedokonczony_zapis()
+            elif wystawienie is not None:
                 # Numer faktury leży w danych wpisu dziennika, a `stan` podaje tylko jego
                 # identyfikator. Odczyt idzie z kopii, którą kolejka odświeża tuż przed nim.
                 self._etykieta_siec.setText("Serwer wykonał to polecenie — odczytuję numer wystawionej faktury…")
@@ -1201,6 +1212,15 @@ class KreatorFakturyDialog(QDialog):
                 # Serwer zakończył polecenie bez wpisu o wystawieniu: faktury nie ma w dzienniku
                 # albo wynik jest nieznany. Nie mówimy „wystawiona”, a formularz zostaje zablokowany.
                 self._etykieta_siec.setText(_ZDANIE_BEZ_WPISU_O_WYSTAWIENIU)
+
+    def _pokaz_niedokonczony_zapis(self) -> None:
+        """Faktura jest w KSeF (serwer ma wpis o wystawieniu), a zapis po wysyłce nie został
+        dokończony. Numer i ostrzeżenia z wyniku nie wracają tą drogą, więc okno mówi to, co
+        po `nie_dokonczono` z wyniku: nie wysyłać drugi raz i dokończyć księgowanie."""
+        self._nierozstrzygniete = None
+        QMessageBox.warning(self, "Faktura w KSeF: zapis niedokończony", _ZDANIE_NIEDOKONCZONY_ZAPIS)
+        self.faktura_wystawiona.emit()
+        self.accept()
 
     def _zdejmij_nierozstrzygniete(self) -> None:
         """Stan polecenia rozstrzygnięty tak, że ponowne wystawienie jest bezpieczne:

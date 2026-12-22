@@ -368,3 +368,26 @@ def test_ponowienie_po_modalu_9a_wysyla_to_co_wlasciciel_potwierdzil(qtbot, krea
     bez_flagi_2 = {k: v for k, v in kw_2.items() if k != "potwierdzono_9a"}
     assert bez_flagi_1 == bez_flagi_2
     assert args_1 == args_2
+
+def test_faktura_w_ksef_z_niedokonczonym_ksiegowaniem_nie_pokazuje_sukcesu(qtbot, kreator, pomost_zadan, monkeypatch):
+    """C097#4: serwer wysłał fakturę, a księgowanie padło (wpis `faktura_zaksiegowanie.nieudana`).
+    Okno nie może powiedzieć „Wystawiono fakturę” bez ostrzeżenia: ma napisać, że faktura jest
+    w KSeF, nie wysyłać jej drugi raz i wskazać „Dokończ księgowanie”."""
+    dialog, watek = kreator
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(kreator_modul.QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[2]))
+    _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan)
+    wpisy = [
+        {"id": 999998, "ts": "2026-03-01T10:00:00.000Z", "operacja": "faktura_wyslana_ksef",
+         "encja": "faktura_sprzedazy", "encja_id": None, "source": "gui", "reason": "test"},
+        {"id": 999999, "ts": "2026-03-01T10:00:01.000Z", "operacja": "faktura_zaksiegowanie.nieudana",
+         "encja": "faktura_sprzedazy", "encja_id": None, "source": "gui", "reason": "test"},
+    ]
+    watek.lacze.stan = lambda podmiot, command_id: {"stan": "zakonczone", "wpisy": wpisy}
+
+    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=15000):
+        dialog._przycisk_sprawdz_stan.click()
+
+    assert dialog.komunikaty_testu == [], "bez ostrzeżenia o zapisie nie ma sukcesu"
+    assert len(ostrzezenia) == 1
+    assert "NIE WYSTAWIAJ" in ostrzezenia[0] and "Dokończ księgowanie" in ostrzezenia[0]
