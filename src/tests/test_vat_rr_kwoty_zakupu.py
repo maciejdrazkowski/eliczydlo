@@ -2,8 +2,16 @@
 
 Liczby policzone ręcznie. Faktura VAT RR 10 t po 1000 zł netto: netto 10 000,00 zł, zwrot 7 % = 700,00 zł. Korekta
 po zapłacie z odliczeniem zmienia ilość na 1 t po 1000 zł: netto 1 000,00 zł, zwrot 70,00 zł. Różnica to netto
-−9 000,00 zł i zwrot −630,00 zł, wiersz VATRRK w rejestrze. Wiersz wystawienia po takiej korekcie to 10 000,00 zł
-i 700,00 zł, czyli stan sprzed przepływu, a wiersz korekty niesie różnicę. Razem daje stan bieżący 1 000,00 zł i 70,00 zł.
+−9 000,00 zł i zwrot −630,00 zł.
+
+Trzy stany:
+- korekta przed zapłatą: nie ma osobnej różnicy, zapłata bierze stan po korekcie (1 000 zł i 70 zł);
+- korekta po zapłacie, nierozliczona: wiersz wystawienia zostaje 10 000 zł i 700 zł, bo zwrot jeszcze nie zmniejszył
+  odliczenia; różnicy nie ma w rejestrze ani w sumie;
+- korekta rozliczona zwrotem 10.05.2027: wiersz wystawienia zostaje 10 000 zł i 700 zł, a wiersz VATRRK w maju niesie
+  −9 000 zł i −630 zł. Suma daje 1 000 zł i 70 zł, czyli stan bieżący, bez podwójnego liczenia i bez pominięcia.
+
+Brutto należne to zawsze stan bieżący po korektach (bank, prognoza, próg), niezależnie od tego, czy zwrot rozliczono.
 
 Zakup 500,00 zł netto, VAT 115,00 zł z marca 2026, dopisany do P_48 sierpnia 2026 po decyzji z art. 91 ust. 7d
 ustawy o VAT. Korekta zbiorcza K_45 idzie w okresie dopisania.
@@ -83,8 +91,9 @@ def _fz_wystawienia(conn, faktura_rr_id: int) -> int:
     return int(conn.execute("SELECT faktura_zakupu_wystawienia_id FROM faktura_rr WHERE id = ?", (faktura_rr_id,)).fetchone()[0])
 
 
-def _korekta_po_zaplacie_z_przeplywem(cfg, conn, faktura_rr_id: int) -> None:
-    vat_rr.skoryguj_fakture(
+def _korekta_po_zaplacie(cfg, conn, faktura_rr_id: int):
+    """Korekta 10 t → 1 t po zapłacie z odliczeniem, bez przepływu: wiersz VATRRK powstaje dopiero przy rozliczeniu."""
+    return vat_rr.skoryguj_fakture(
         cfg,
         conn,
         kontekst=_kontekst(),
@@ -93,15 +102,58 @@ def _korekta_po_zaplacie_z_przeplywem(cfg, conn, faktura_rr_id: int) -> None:
         ilosc="1",
         cena="1000",
         oczywista_omylka=False,
-        data_przeplywu=date(2027, 5, 10),
     )
 
 
-def test_lista_zakupow_po_korekcie_z_przeplywem_liczy_korekte_raz(cfg, conn):
-    """Przed poprawką wiersz wystawienia pokazywał stan bieżący (1 000 zł), a wiersz VATRRK różnicę (−9 000 zł),
-    więc suma listy wynosiła −8 000 zł. Po poprawce wiersz wystawienia to 10 000 zł, a suma to 1 000 zł."""
+def _rozlicz_zwrot(cfg, conn, korekta_id: int) -> None:
+    """Rolnik zwraca różnicę zwrotu 10.05.2027: wiersz VATRRK w maju, odliczenie spada (art. 116 ust. 6a pkt 1)."""
+    vat_rr.rozlicz_korekte(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        korekta_id=korekta_id,
+        data_przeplywu=date(2027, 5, 10),
+        rachunek=None,
+        tytul_przelewu=None,
+        dokument_zaplaty=None,
+        dzisiaj=date(2027, 6, 1),
+    )
+
+
+def _rr_w_jpk(conn, okres: str) -> list[tuple[Decimal, Decimal]]:
+    """K_42 i K_43 wierszy VAT RR okresu tak, jak trafiają do JPK: wiersz wystawienia i ewentualny VATRRK."""
+    dane = jpk_dane.zbierz(conn, okres, korekty=jpk_dane.KorektyZakupu(), z_nadwyzka=False)
+    return [(w.kwoty["k_42"], w.kwoty["k_43"]) for w in dane.zakup if w.dokument_zakupu == "VAT_RR"]
+
+
+def _csv_zakupow(cfg, conn) -> list[dict[str, str]]:
+    bajty = ksef_pull.csv_faktur_zakupu(cfg, conn)
+    return list(csv.DictReader(io.StringIO(bajty.decode("utf-8"))))
+
+
+def test_korekta_po_zaplacie_nierozliczona_nie_zmienia_sumy_listy_csv_ani_jpk(cfg, conn):
+    """Stan drugi: korekta po zapłacie z odliczeniem, bez rozliczenia. Zwrot 630 zł jeszcze nie zmniejszył odliczenia,
+    więc wiersz wystawienia zostaje 10 000 zł i 700 zł w każdym źródle: lista, CSV i JPK kwietnia. Maj nie ma wiersza.
+    Gdyby różnica weszła już teraz, suma wyniosłaby 1 000 zł i 70 zł, a JPK kwietnia byłby zaniżony o zwrot przed
+    jego przepływem (art. 116 ust. 6a pkt 1 ustawy o VAT)."""
     rr = _rr_zaplacona(cfg, conn)
-    _korekta_po_zaplacie_z_przeplywem(cfg, conn, rr)
+    _korekta_po_zaplacie(cfg, conn, rr)
+
+    wiersze = ksef_widok.faktury_zakupu_roku(conn, 2027)
+    assert [(w.netto, w.vat) for w in wiersze] == [(Decimal("10000"), Decimal("700"))]
+    csv_wiersze = _csv_zakupow(cfg, conn)
+    assert [(Decimal(w["netto"]), Decimal(w["vat"])) for w in csv_wiersze] == [(Decimal("10000"), Decimal("700"))]
+    assert _rr_w_jpk(conn, "2027-04") == [(Decimal("10000"), Decimal("700"))]
+    assert _rr_w_jpk(conn, "2027-05") == []
+
+
+def test_lista_zakupow_po_rozliczeniu_liczy_korekte_raz(cfg, conn):
+    """Stan trzeci: korekta rozliczona zwrotem. Przed poprawką wiersz wystawienia pokazywał stan bieżący (1 000 zł),
+    a wiersz VATRRK różnicę (−9 000 zł), więc suma listy wynosiła −8 000 zł. Po poprawce wiersz wystawienia to
+    10 000 zł, a suma to 1 000 zł."""
+    rr = _rr_zaplacona(cfg, conn)
+    korekta = _korekta_po_zaplacie(cfg, conn, rr)
+    _rozlicz_zwrot(cfg, conn, korekta.id)
 
     wiersze = ksef_widok.faktury_zakupu_roku(conn, 2027)
 
@@ -110,13 +162,13 @@ def test_lista_zakupow_po_korekcie_z_przeplywem_liczy_korekte_raz(cfg, conn):
     assert sum((w.vat for w in wiersze), Decimal("0")) == Decimal("70")
 
 
-def test_csv_zakupow_po_korekcie_z_przeplywem_liczy_korekte_raz(cfg, conn):
-    """Ta sama reguła w indeksie CSV faktur zakupu: suma netto wierszy to stan bieżący, bez podwójnego liczenia."""
+def test_csv_zakupow_po_rozliczeniu_liczy_korekte_raz(cfg, conn):
+    """Ta sama reguła w indeksie CSV faktur zakupu: suma netto i VAT wierszy to stan bieżący, bez podwójnego liczenia."""
     rr = _rr_zaplacona(cfg, conn)
-    _korekta_po_zaplacie_z_przeplywem(cfg, conn, rr)
+    korekta = _korekta_po_zaplacie(cfg, conn, rr)
+    _rozlicz_zwrot(cfg, conn, korekta.id)
 
-    bajty = ksef_pull.csv_faktur_zakupu(cfg, conn)
-    wiersze = list(csv.DictReader(io.StringIO(bajty.decode("utf-8"))))
+    wiersze = _csv_zakupow(cfg, conn)
 
     assert sum((Decimal(w["netto"]) for w in wiersze), Decimal("0")) == Decimal("1000")
     assert sum((Decimal(w["vat"]) for w in wiersze), Decimal("0")) == Decimal("70")
@@ -148,12 +200,19 @@ def test_korekta_przed_zaplata_wchodzi_do_wiersza_wystawienia_raz(cfg, conn):
     assert [w.vat for w in wiersze] == [Decimal("70")]
 
 
-def test_brutto_nalezne_po_korekcie_z_przeplywem_to_stan_biezacy(cfg, conn):
-    """Bank, prognoza i próg czytają brutto należne (`brutto_nalezne_zakupu`): po korekcie z przepływem to stan
-    bieżący 1 070 zł. Wiersz `faktura_zakupu.brutto` zostaje z wystawienia (10 700 zł), ale nikt go nie czyta."""
+def test_brutto_nalezne_po_korekcie_po_zaplacie_to_stan_biezacy_i_nie_zmienia_sie_po_rozliczeniu(cfg, conn):
+    """Bank, prognoza i próg czytają brutto należne (`brutto_nalezne_zakupu`): po korekcie po zapłacie to stan
+    bieżący 1 070 zł, także przed rozliczeniem zwrotu. Rozliczenie przenosi różnicę VAT do VATRRK, ale brutto
+    należne się nie zmienia, więc różnica nie wchodzi w nie drugi raz. Wiersz `faktura_zakupu.brutto` zostaje z
+    wystawienia (10 700 zł), ale nikt go nie czyta."""
     rr = _rr_zaplacona(cfg, conn)
-    _korekta_po_zaplacie_z_przeplywem(cfg, conn, rr)
+    korekta = _korekta_po_zaplacie(cfg, conn, rr)
     fz = _fz_wystawienia(conn, rr)
+
+    assert rv.kwoty_nalezne_zakupu(conn, fz) == (Decimal("1000"), Decimal("70"), Decimal("1070"))
+    assert rv.brutto_nalezne_zakupu(conn, fz) == Decimal("1070")
+
+    _rozlicz_zwrot(cfg, conn, korekta.id)
 
     assert rv.kwoty_nalezne_zakupu(conn, fz) == (Decimal("1000"), Decimal("70"), Decimal("1070"))
     assert rv.brutto_nalezne_zakupu(conn, fz) == Decimal("1070")

@@ -651,20 +651,27 @@ def stan_rr_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> StanRR |
     """Wiersz `faktura_zakupu` faktury VAT RR, gdy `faktura_zakupu_id` jest jej wystawieniem; `None` dla zwykłej
     faktury zakupu.
 
-    Wiersz wystawienia niesie stan po korektach bez przepływu, czyli po korektach przed zapłatą i po zapłacie,
-    dopóki nie ma zwrotu ani dopłaty. Korekta z przepływem (`data_przeplywu`, a z nim wiersz VATRRK w rejestrze)
-    ma własny wiersz z różnicą, więc jej różnica jest odjęta tutaj. Lista zakupów i suma rejestru liczą ją raz."""
+    Lista zakupów, CSV, JPK i VAT w zwolnieniu czytają ten stan. Różnicę korekty po zapłacie z odliczeniem niesie
+    dopiero wiersz VATRRK, który powstaje przy `rozlicz_korekte` (zwrot albo dopłata w okresie przepływu, art. 116
+    ust. 6a pkt 1 i ust. 6b ustawy o VAT). Dlatego wiersz wystawienia odejmuje różnicę każdej korekty po zapłacie:
+    nierozliczonej też, bo jej zwrot jeszcze nie zmniejszył odliczenia. Suma wiersza i VATRRK daje stan bieżący
+    dopiero po rozliczeniu. Korekta przed zapłatą nie jest po zapłacie, więc wchodzi do wiersza wystawienia.
+
+    Bez prawa do odliczenia zwrot idzie w KPiR od razu, a wiersz VAT nie niesie kwot (patrz `jpk.dane`), więc
+    wtedy wynikiem jest stan bieżący."""
     wiersz = conn.execute(
-        "SELECT id FROM faktura_rr WHERE faktura_zakupu_wystawienia_id = ?", (faktura_zakupu_id,)
+        "SELECT id, ma_prawo_odliczenia FROM faktura_rr WHERE faktura_zakupu_wystawienia_id = ?", (faktura_zakupu_id,)
     ).fetchone()
     if wiersz is None:
         return None
     rr_id = int(wiersz[0])
     biezacy = stan_biezacy_rr(conn, rr_id)
+    if wiersz[1] != 1:
+        return biezacy
     netto, zwrot = biezacy.netto, biezacy.zwrot
     for netto_po, netto_przed, zwrot_po, zwrot_przed in conn.execute(
         "SELECT wartosc_netto, wartosc_netto_przed, kwota_zwrotu, kwota_zwrotu_przed FROM faktura_rr "
-        "WHERE korygowana_id = ? AND rodzaj = 'korekta' AND data_przeplywu IS NOT NULL",
+        "WHERE korygowana_id = ? AND rodzaj = 'korekta' AND po_zaplacie = 1",
         (rr_id,),
     ).fetchall():
         netto -= Decimal(str(netto_po)) - Decimal(str(netto_przed))
