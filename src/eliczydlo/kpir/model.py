@@ -801,8 +801,14 @@ def zaksieguj_fakture_zakupu(
             # bo JPK czyta kod z dwóch pierwszych znaków. Numer z prefiksem (IE1234567FA) zostaje jak był.
             kraj = row["kraj_dostawcy"]
             nr = row["dostawca_nr_vat"]
-            if kraj and kraj != "PL" and nr and not nr[:2].isalpha():
-                kol5 = kraj + nr
+            if kraj and kraj != "PL" and nr:
+                # Ta sama reguła co JPK_PKPiR (`jpk/pkpir.py`): kod kraju dostawcy plus numer bez kodu. Przedrostek
+                # VAT UE (EL dla Grecji) rozpoznaje klasyfikator, a nie to, czy dwa pierwsze znaki są literami.
+                # Import leniwy: `rejestr_vat` czyta `kpir`, więc import na poziomie modułu tworzyłby cykl.
+                from eliczydlo.rejestr_vat.import_uslug import klasyfikuj_dostawce
+
+                dostawca = klasyfikuj_dostawce(kraj, nr)
+                kol5 = (dostawca.kod_kraju_tin or dostawca.kraj) + dostawca.nr_bez_kodu
             else:
                 kol5 = nr
             if row["waluta"] == "PLN":
