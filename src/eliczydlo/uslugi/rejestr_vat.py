@@ -33,6 +33,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
@@ -319,14 +320,17 @@ def _zdanie_zamknietego_miesiaca(okres: str, jpk_zlozony: bool) -> str:
 
 
 def jpk_zlozony_za_okres(conn: sqlite3.Connection, miesiac: str) -> bool:
-    """Czy urząd przyjął JPK za `miesiac`: JPK_V7M tego miesiąca albo JPK_V7K z tym miesiącem pliku.
-    Plik JPK_V7K jest miesięczny (`jpk_v7k_deklaracja.okres`, miesiąc pliku). Za miesiąc 1 i 2 kwartału niesie
-    ewidencję tylko tego miesiąca, a za miesiąc 3 ewidencję tego miesiąca i deklarację kwartalną. Dokument z
-    października albo listopada nie jest więc w pliku za grudzień."""
+    """Czy urząd przyjął JPK obejmujący `miesiac`. Plik JPK_V7M obejmuje tylko swój miesiąc. Plik JPK_V7K
+    wysłany przez program niesie ewidencję tylko swojego miesiąca, a plik za ostatni miesiąc kwartału niesie też
+    deklarację kwartalną, więc obejmuje cały kwartał. Wpis ręczny (kanał inny) nie mówi, za który miesiąc jest,
+    więc obejmuje cały kwartał."""
+    pierwszy, ostatni = podatki_postepowania.okres_kwartalu(miesiac)
     wiersz = conn.execute(
-        "SELECT 1 FROM v_zlozenie WHERE status = 'przyjete' AND okres = ? AND ("
-        "(kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M') OR (kanal = 'jpk_v7k' OR rodzaj = 'JPK_V7K')) LIMIT 1",
-        (miesiac,),
+        "SELECT 1 FROM v_zlozenie WHERE status = 'przyjete' AND ("
+        "((kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M') AND okres = :miesiac) "
+        "OR (kanal = 'jpk_v7k' AND okres IN (:miesiac, :ostatni)) "
+        "OR (kanal <> 'jpk_v7k' AND rodzaj = 'JPK_V7K' AND okres BETWEEN :pierwszy AND :ostatni)) LIMIT 1",
+        {"miesiac": miesiac, "ostatni": ostatni, "pierwszy": pierwszy},
     ).fetchone()
     return wiersz is not None
 

@@ -385,13 +385,21 @@ def test_anulowanie_za_miesiac_z_przyjetym_jpk_przypomina_o_korekcie(cfg, conn):
     )
 
 
-def test_anulowanie_za_grudzien_z_v7k_za_listopad_nie_przypomina_o_korekcie(cfg, conn):
-    """JPK_V7K za listopad niesie ewidencję tylko za listopad. Dokument z 10.12.2026 nie jest w tym pliku,
+def test_anulowanie_za_grudzien_z_plikiem_programu_v7k_za_listopad_nie_przypomina_o_korekcie(cfg, conn):
+    """Plik programu za listopad niesie ewidencję tylko listopada. Dokument z 10.12.2026 nie jest w tym pliku,
     więc nie ma czego korygować: zdania o korekcie nie ma."""
+    pomylka = _zapisz(cfg, conn, rodzaj="przekazanie", wartosc="5000,00", stawka="23", odliczenie="tak")
+    _zloz_v7k_z_programu(conn, "2026-11")
+
+    assert "14 dni" not in _anuluj(cfg, conn, pomylka.dowod)
+
+
+def test_anulowanie_za_grudzien_z_wpisem_recznym_v7k_za_listopad_przypomina_o_korekcie(cfg, conn):
+    """Wpis ręczny nie mówi, za który miesiąc jest, więc obejmuje cały kwartał (październik-grudzień)."""
     pomylka = _zapisz(cfg, conn, rodzaj="przekazanie", wartosc="5000,00", stawka="23", odliczenie="tak")
     _zloz_jpk(conn, "JPK_V7K", "2026-11")
 
-    assert "14 dni" not in _anuluj(cfg, conn, pomylka.dowod)
+    assert "14 dni" in _anuluj(cfg, conn, pomylka.dowod)
 
 
 def test_anulowanie_za_grudzien_z_przyjetym_v7k_za_grudzien_przypomina_o_korekcie(cfg, conn):
@@ -421,14 +429,14 @@ def test_v7k_wyslany_przez_program_za_kwiecien_nie_oznacza_maja(cfg, conn):
     assert uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, "2026-06") is False
 
 
-def test_v7k_wyslany_przez_program_za_ostatni_miesiac_kwartalu_nie_obejmuje_pozostalych(cfg, conn):
-    """Plik JPK_V7K jest miesięczny: ten za czerwiec niesie ewidencję czerwca i deklarację kwartalną, a kwietnia
-    i maja nie obejmuje."""
+def test_v7k_wyslany_przez_program_za_ostatni_miesiac_kwartalu_obejmuje_caly_kwartal(cfg, conn):
+    """Plik za czerwiec niesie deklarację kwartalną, więc obejmuje kwartał kwietniowy i majowy, a lipca nie."""
     _zloz_v7k_z_programu(conn, "2026-06")
 
     assert uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, "2026-06") is True
-    assert uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, "2026-04") is False
-    assert uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, "2026-05") is False
+    assert uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, "2026-04") is True
+    assert uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, "2026-05") is True
+    assert uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, "2026-07") is False
 
 
 def test_limit_roczny_liczy_tylko_te_osobe(cfg, conn):
