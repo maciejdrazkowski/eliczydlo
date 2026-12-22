@@ -876,9 +876,15 @@ def _plec_i_urodzenie(pesel: str) -> tuple[str, date]:
     return plec, urodzenie
 
 
-class _BrakStawkiFpFs(PodatkiError):
-    """Stawki FP albo FS nie ma w rejestrze na rok, bo ustawa budżetowa jeszcze nie weszła w życie.
-    Nie przerywa liczenia składek: `_z_fp_fs` zostawia kwotę FP nieznaną, a odmowę zgłasza `fp_fs_kwota`."""
+class _BrakStawkiFpFs(Exception):
+    """Sygnał wewnątrz `_skladka_fp_fs`: stawki FP albo FS nie ma w rejestrze na rok, bo ustawa budżetowa jeszcze
+    nie weszła w życie. Niesie odmowę rejestru, którą `_z_fp_fs` wkłada do `odmowa_fp_fs`. Nie dziedziczy po
+    `PodatkiError`: do ekranu idzie tylko ta odmowa, a nie sygnał. Nie przerywa liczenia składek: `fp_fs_kwota`
+    zgłasza odmowę dopiero miejscu, które kwoty FP potrzebuje."""
+
+    def __init__(self, odmowa: PodatkiError) -> None:
+        super().__init__(str(odmowa))
+        self.odmowa = odmowa
 
 
 def _skladka_fp_fs(
@@ -918,7 +924,7 @@ def _skladka_fp_fs(
         stawka_fp = rejestr_regul.wartosc(rejestr_regul.FP_STAWKA, poczatek)
         stawka_fs = rejestr_regul.wartosc(rejestr_regul.FS_STAWKA, poczatek)
     except PodatkiError as brak:
-        raise _BrakStawkiFpFs(str(brak), kod=brak.kod) from brak
+        raise _BrakStawkiFpFs(brak) from brak
     return _kwota_skladki(podstawa, stawka_fp + stawka_fs)
 
 
@@ -936,7 +942,7 @@ def _z_fp_fs(
     try:
         fp_fs = _skladka_fp_fs(conn, podstawa, poczatek, podstawa_miesieczna=podstawa_miesieczna)
     except _BrakStawkiFpFs as brak:
-        return replace(wynik, fp_fs=None, odmowa_fp_fs=brak)
+        return replace(wynik, fp_fs=None, odmowa_fp_fs=brak.odmowa)
     return replace(wynik, fp_fs=fp_fs, odmowa_fp_fs=None)
 
 
