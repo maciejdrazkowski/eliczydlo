@@ -68,6 +68,13 @@ def _id(tekst: str, nazwa: str) -> int:
     return int(tekst)
 
 
+def _odswiez_listy(lista_id: str) -> str:
+    """Adres widoku po czynności na liście. Z numerem listy, bo bez niego widok pokazuje najnowszą listę
+    (`listy[0]`, po id malejąco), a nie tę, na której użytkownik pracował."""
+    lid = lista_id.strip()
+    return f"{EKRAN.sciezka}?lista={lid}" if lid.isdigit() else EKRAN.sciezka
+
+
 def _ksiegowanie(lista: ListaPlac) -> str:
     if czy_zaksiegowana(lista):
         return "księgi (dekret)" if lista.dekret_id is not None else "KPiR"
@@ -215,7 +222,10 @@ def utworz_liste(
         tytul="Nowa lista płac",
         token=token_operacji,
         wykonaj=wykonaj,
+        # Bez ?lista=: nowa lista ma najwyższe id, więc widok po odświeżeniu pokaże właśnie ją.
         odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-utworz",
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -263,7 +273,9 @@ def dodaj_pozycje(
         tytul="Pozycja listy płac",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=_odswiez_listy(lista_id),
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -321,7 +333,9 @@ def dodaj_nieobecnosc(
         tytul="Nieobecność na liście płac",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=_odswiez_listy(lista_id),
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -357,7 +371,9 @@ def zapisz_ewidencje(
         tytul="Ewidencja czasu pracy na liście płac",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=_odswiez_listy(lista_id),
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -393,7 +409,9 @@ def zapisz_ekwiwalent(
         tytul="Ekwiwalent za urlop na liście płac",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=_odswiez_listy(lista_id),
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -422,7 +440,9 @@ def przekazanie_ppk_listy(
         tytul="Przekazanie wpłat PPK",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=_odswiez_listy(lista_id),
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -449,7 +469,9 @@ def zatwierdz_liste(
         tytul="Zatwierdzenie listy płac",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=_odswiez_listy(lista_id),
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -477,6 +499,8 @@ def usun_liste(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -504,6 +528,8 @@ def usun_pozycje(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -530,5 +556,6 @@ def zaksieguj_liste(
         tytul="Zaksięgowanie listy płac",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=_odswiez_listy(lista_id),
+        odswiez_sam=True,
     )

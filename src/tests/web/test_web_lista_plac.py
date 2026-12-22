@@ -477,3 +477,63 @@ def test_pole_dni_przepracowane_idzie_do_uslugi(klient, konto, csrf_sesji, ustaw
                    brutto="2600,00", dni_przepracowane="16")
     assert "Dodano pozycję" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT dni_przepracowane FROM pozycja_listy_plac") == [(16,)]
+
+
+@pokrywa_mutacje("dodaj_pozycje_listy_plac")
+def test_pozycja_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, konto, csrf_sesji, ustawienia):
+    """Odmowa usługi przed zapisem zwalnia token: poprawiony formularz z tym samym tokenem dodaje pozycję.
+    Bez tego ta sama wysyłka dostaje starą odmowę. Kwota jak w test_strona_listy_pokazuje_pozycje_z_kwotami_z_uslugi:
+    6000,00 − 822,60 − 465,97 − 291,00 = 4420,43."""
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odmowa = _pozycja(klient, csrf_sesji, TOKEN + "q", lista_id, _id_umowy(ustawienia), godziny="90")
+    assert "komunikat-blad" in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM pozycja_listy_plac") == [(0,)]
+
+    poprawka = _pozycja(klient, csrf_sesji, TOKEN + "q", lista_id, _id_umowy(ustawienia))
+    assert "Dodano pozycję" in poprawka.text, poprawka.text
+    assert wiersze(ustawienia, "SELECT netto FROM pozycja_listy_plac") == [("4420.43",)]
+
+
+def test_udana_pozycja_przeladowuje_widok_i_daje_nowy_token(klient, konto, csrf_sesji, ustawienia):
+    """Po udanym dodaniu pozycji odpowiedź przeładowuje widok (HX-Refresh): formularz dostaje nowy token,
+    a kolejne wysłanie z innymi danymi jest nowym zapisem, nie powtórką pierwszego."""
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "h", lista_id, _id_umowy(ustawienia))
+    assert "Dodano pozycję" in odp.text, odp.text
+    assert odp.headers.get("HX-Refresh") == "true"
+
+
+def test_pozycja_na_starszej_liscie_odsyla_do_niej_a_nie_do_najnowszej(klient, konto, csrf_sesji, ustawienia):
+    """Lista A jest starsza, B nowsza (inny miesiąc). Po pozycji na A link „Odśwież widok” wskazuje A.
+    Bez `?lista=` widok pokazałby B, a „Zatwierdź” zatwierdziłby niepełną B."""
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    lista_a = _utworz(klient, csrf_sesji, TOKEN + "a", ustawienia)
+    utworz_b = klient.post(
+        f"{URL}/utworz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "b",
+            "miesiac": "2026-12",
+            "data_wyplaty": "2027-01-10",
+            "numer": "12/2026",
+            "nieobecnosci": "brak",
+        },
+    )
+    assert "Utworzono listę płac" in utworz_b.text, utworz_b.text
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "p", lista_a, _id_umowy(ustawienia))
+    assert "Dodano pozycję" in odp.text, odp.text
+    assert f'href="{URL}?lista={lista_a}"' in odp.text
+    assert wiersze(ustawienia, "SELECT lista_plac_id FROM pozycja_listy_plac") == [(lista_a,)]
+
+
+def test_przycisk_zatwierdzenia_nazywa_liste_numerem_i_miesiacem(klient, konto, csrf_sesji, ustawienia):
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+
+    odp = klient.get(f"{URL}?lista={lista_id}")
+
+    assert "Zatwierdź listę nr 11/2026 za 2026-11" in odp.text

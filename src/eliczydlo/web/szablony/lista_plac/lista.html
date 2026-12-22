@@ -154,7 +154,7 @@
   <details class="sekcja">
     <summary>Zatwierdź listę</summary>
     <p class="przytlumiony">Po zatwierdzeniu pozycje się nie zmieniają, a kod tytułu każdej umowy zostaje przybity z kartoteki na dzień zatwierdzenia.</p>
-    {% call formularz("/lista-plac/zatwierdz", "wynik-zatwierdz", token_zatwierdz, "Zatwierdź listę") %}
+    {% call formularz("/lista-plac/zatwierdz", "wynik-zatwierdz", token_zatwierdz, "Zatwierdź listę nr " ~ (wybrana.numer or wybrana.id) ~ " za " ~ wybrana.miesiac_naleznosci) %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
     {% endcall %}
   </details>
@@ -175,7 +175,7 @@
   <details class="sekcja">
     <summary>Zaksięgłać listę</summary>
     <p class="przytlumiony">Księgowanie tworzy wpis KPiR albo dekret i nie da się go powtórzyć. Tor księgowy wybiera program.</p>
-    {% call formularz("/lista-plac/zaksieguj", "wynik-zaksieguj", token_zaksieguj, "Zaksięguj listę") %}
+    {% call formularz("/lista-plac/zaksieguj", "wynik-zaksieguj", token_zaksieguj, "Zaksięguj listę nr " ~ (wybrana.numer or wybrana.id) ~ " za " ~ wybrana.miesiac_naleznosci) %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
     {% endcall %}
   </details>
