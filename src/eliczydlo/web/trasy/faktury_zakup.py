@@ -577,6 +577,7 @@ def adres_dostawcy_zakupu(
 
         def wykonaj() -> dict[str, Any]:
             polecenia.uzupelnij_adres_dostawcy_zakupu(
+                kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst(f"strona: adres dostawcy faktury {faktura_id.strip()}"),
                 faktura_id=int(faktura_id),

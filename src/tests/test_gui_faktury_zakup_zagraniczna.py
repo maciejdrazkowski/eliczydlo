@@ -33,11 +33,13 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.ksef import widok as ksef_widok
 from tests.conftest import oznacz_podmiot, oznacz_profil_vat
 from tests.test_jpk_v7m import _zapisz_config
 
 _NUMER = "DA-0001"
 _POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
+_ADRES_DOSTAWCY = "Ermou 10, 10563 Athens"
 
 
 @pytest.fixture
@@ -349,14 +351,15 @@ def test_przycisk_odliczenia_importu_tylko_dla_faktury_spoza_ksef(qtbot, watek_g
 
     def _wiersz(zrodlo):
         return SimpleNamespace(
-            id=1, zrodlo=zrodlo, numer_faktury=_NUMER, pominieta=False,
+            id=7, zrodlo=zrodlo, numer_faktury=_NUMER, pominieta=False,
             status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, mozna_pominac=False,
             sciezka_xml="", waluta="PLN", kurs_nbp=None, potrzebuje_kursu=False,
+            adres_dostawcy_brak=False,
         )
 
-    ekran._zaznaczony_wiersz = lambda: _wiersz("poza_ksef")
+    ekran._zaznaczony_wiersz = lambda: _wiersz("ksef")
     ekran._ustaw_stan_przyciskow()
-    assert ekran._przycisk_odliczenie_importu.isEnabled()
+    assert not ekran._przycisk_odliczenie_importu.isEnabled()
     ekran._zaznaczony_wiersz = lambda: _wiersz("ksef")
     ekran._ustaw_stan_przyciskow()
     assert not ekran._przycisk_odliczenie_importu.isEnabled()
@@ -372,42 +375,50 @@ def test_dialog_zakupu_zagranicznego_niesie_adres_dostawcy_albo_brak(qtbot, wate
     assert dialog.parametry()["adres_dostawcy"] == "Ermou 10, 10563 Athens"
 
 
-def test_przycisk_adresu_dostawcy_wysyla_adres_do_uslugi_tylko_dla_faktury_spoza_ksef(
-    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+def test_przycisk_adresu_dostawcy_zapisuje_adres_przez_prawdziwy_adapter(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
-    """Okno nie zapisuje adresu samo: wpisany tekst idzie tą samą funkcją co CLI i strona."""
-    cfg, watek, _sciezka = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
-    ekran = EkranFakturyZakupu(cfg, watek, stan)
-    qtbot.addWidget(ekran)
+    """Faktura spoza KSeF bez adresu: przycisk jest aktywny i wysyła do wątku bazy prawdziwy adapter
+    `polecenia.uzupelnij_adres_dostawcy_zakupu` (cfg, conn, ...). Adres ląduje w bazie, a okno nie pokazuje
+    błędu wywołania. Atrapa wywołania nie złapałaby tu TypeError z niezgodnej sygnatury."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zapisz_profil_vat_czynny(sciezka_bazy)
+    ekran, _otwarte = _ekran_z_oknem(qtbot, cfg, watek, pomost_zadan, monkeypatch, z_kursem=True)
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == _POL_ZAGRANICZNY,
+    ):
+        ekran._przycisk_zagraniczny.click()
+    qtbot.waitUntil(
+        lambda: [w[0] for w in pomost_zadan.wyniki].count("faktury_zakupu_lista") >= 2,
+        timeout=5000,
+    )
+    wiersz = _z_dysku(sciezka_bazy, lambda c: ksef_widok.faktury_zakupu_roku(c, 2026)[0])
+    assert wiersz.zrodlo == "poza_ksef"
+    assert wiersz.adres_dostawcy_brak
 
-    def _wiersz(zrodlo):
-        return SimpleNamespace(
-            id=7, zrodlo=zrodlo, numer_faktury=_NUMER, pominieta=False,
-            status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, mozna_pominac=False,
-            sciezka_xml="", waluta="PLN", kurs_nbp=None, potrzebuje_kursu=False,
-        )
-
-    ekran._zaznaczony_wiersz = lambda: _wiersz("ksef")
-    ekran._ustaw_stan_przyciskow()
-    assert not ekran._przycisk_adres_dostawcy.isEnabled()
-
-    ekran._zaznaczony_wiersz = lambda: _wiersz("poza_ksef")
+    ekran._zaznaczony_wiersz = lambda: wiersz
     ekran._ustaw_stan_przyciskow()
     assert ekran._przycisk_adres_dostawcy.isEnabled()
     monkeypatch.setattr(dialogi_ksef_modul.AdresDostawcyDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
-    monkeypatch.setattr(
-        dialogi_ksef_modul.AdresDostawcyDialog, "adres", lambda self: "Ermou 10, 10563 Athens"
+    monkeypatch.setattr(dialogi_ksef_modul.AdresDostawcyDialog, "adres", lambda self: _ADRES_DOSTAWCY)
+
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == ekran_modul._POL_ADRES_DOSTAWCY,
+    ):
+        ekran._uzupelnij_adres_dostawcy()
+
+    assert len(zapadka_okien_bledu) == 0
+    adres = _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute("SELECT sprzedawca_adres FROM faktura_zakupu WHERE id = ?", (wiersz.id,)).fetchone()[0],
     )
-    wyslane = []
-    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda _watek, pole, funkcja, **_: wyslane.append((pole, funkcja)))
-
-    ekran._uzupelnij_adres_dostawcy()
-
-    assert len(wyslane) == 1
-    pole, funkcja = wyslane[0]
-    assert pole == ekran_modul._POL_ADRES_DOSTAWCY
-    assert funkcja.keywords == {"faktura_id": 7, "adres": "Ermou 10, 10563 Athens"}
+    assert adres == _ADRES_DOSTAWCY
+    po_zapisie = _z_dysku(sciezka_bazy, lambda c: ksef_widok.faktury_zakupu_roku(c, 2026)[0])
+    assert not po_zapisie.adres_dostawcy_brak
 
 
 def test_dialog_przemieszczenia_bez_domyslnych_wartosci(qtbot):
