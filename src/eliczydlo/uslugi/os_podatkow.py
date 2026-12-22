@@ -53,11 +53,13 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.podatki import danina_solidarnosciowa
 from eliczydlo.podatki import obliczenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import stawki
+from eliczydlo.podatki import straty
 from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz.model import Termin
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
@@ -261,6 +263,33 @@ def _sumy_miesiaca(conn: sqlite3.Connection, miesiac: str) -> tuple[Decimal, Dec
     return przychod, koszty
 
 
+def _otwarte_miesiace_z_wpisami(
+    conn: sqlite3.Connection, rok: int, zamkniete: tuple[str, ...]
+) -> tuple[str, ...]:
+    """Miesiące `rok` bez zamknięcia, w których są wpisy księgi. Ich dochód nie wchodzi do
+    dochodu z zamkniętych miesięcy, więc opis roku zakończonego ma je wskazać."""
+    otwarte: list[str] = []
+    for numer in range(1, 13):
+        okres = f"{rok}-{numer:02d}"
+        if okres in zamkniete:
+            continue
+        przychod, koszty = _sumy_miesiaca(conn, okres)
+        if przychod != _ZERO or koszty != _ZERO:
+            otwarte.append(okres)
+    return tuple(otwarte)
+
+
+def _dopisek_otwartych(otwarte: tuple[str, ...]) -> str:
+    """Zdanie do opisu roku zakończonego: kwota obejmuje tylko zamknięte miesiące."""
+    if not otwarte:
+        return ""
+    return (
+        "; kwota obejmuje tylko zamknięte miesiące, a w otwartych są wpisy: "
+        + ", ".join(otwarte)
+        + ". Ich dochód nie wchodzi do wyniku; zamknij te miesiące, żeby go uwzględnić"
+    )
+
+
 def _granica_wplat_zdrowotnych(rok: int, dzisiaj: date) -> str | None:
     """Miesiąc graniczny wpłat składki zdrowotnej do dnia odczytu: rok bieżący
     — bieżący miesiąc (ziarnisto, miesiącami), rok miniony — cały rok, rok
@@ -299,7 +328,7 @@ def _prog_z_rejestru(klucz: str, rok: int) -> tuple[Decimal | None, str | None]:
 def _suma_wplat_zamknietych(
     conn: sqlite3.Connection, rok: int, zamkniete: tuple[str, ...]
 ) -> Decimal:
-    """Suma wpłat składki zdrowotnej, których DZIEŃ WPŁATY należy do zamkniętych
+    """Suma wpłat składki zdrowotnej liniowca, których DZIEŃ WPŁATY należy do zamkniętych
     miesięcy roku. Każdy miesiąc to różnica wpłat skumulowanych do niego i do
     poprzedniego miesiąca kalendarzowego, więc otwarty miesiąc w środku roku
     (luka) nie wchodzi do sumy, a sumę dzieli się przez liczbę zamkniętych."""
@@ -308,10 +337,10 @@ def _suma_wplat_zamknietych(
         rok_m, miesiac_m = int(okres[:4]), int(okres[5:7])
         poprzedni = f"{rok_m - 1:04d}-12" if miesiac_m == 1 else f"{rok_m:04d}-{miesiac_m - 1:02d}"
         do_teraz = wplaty.suma_zaplacona_do_miesiaca(
-            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=okres
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=okres, forma="liniowy"
         )
         do_poprzedni = wplaty.suma_zaplacona_do_miesiaca(
-            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=poprzedni
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=poprzedni, forma="liniowy"
         )
         suma += do_teraz - do_poprzedni
     return suma.quantize(_GROSZ)
@@ -422,6 +451,7 @@ def _prognoza(
     dopelnienie_biezacego: Decimal = _ZERO,
     rok_zakonczony: bool = False,
     seria: _SeriaDaniny | None = None,
+    otwarte_z_wpisami: tuple[str, ...] = (),
 ) -> tuple[Decimal | None, str | None, str | None]:
     """(prognoza_konca_roku, miesiac_przekroczenia, opis), zawsze spójne ze
     statusem. Bez zamkniętych miesięcy tempa nie ma, więc nie ma prognozy.
@@ -439,12 +469,13 @@ def _prognoza(
     if rok_zakonczony:
         # Rok miniony: nie ma czego prognozować. Wynik roku to zużycie, a miesiąc
         # przekroczenia (jeśli był) już minął, więc nie wskazuje się go jako przyszłego.
+        dopisek = _dopisek_otwartych(otwarte_z_wpisami)
         if status in _STATUSY_PO:
             return uzycie.quantize(_GROSZ), None, (
-                "próg przekroczony w roku, który się zakończył"
+                "próg przekroczony w roku, który się zakończył" + dopisek
             )
         return uzycie.quantize(_GROSZ), None, (
-            "rok zakończony: zużycie to wynik roku, bez prognozy"
+            "rok zakończony: zużycie to wynik roku, bez prognozy" + dopisek
         )
     if seria is not None:
         # Danina liniowa: kwota, miesiąc i tempo z jednej serii `_SeriaDaniny`.
@@ -559,6 +590,7 @@ def _pozycja_z_prog(
     dopelnienie_biezacego: Decimal = _ZERO,
     rok_zakonczony: bool = False,
     seria: _SeriaDaniny | None = None,
+    otwarte_z_wpisami: tuple[str, ...] = (),
 ) -> PozycjaProgu:
     """Pozycja liczbowa: status z porównania PEŁNEGO zużycia z progiem, zapas i
     prognoza z tempa (`baza` z zamkniętych miesięcy).
@@ -599,6 +631,7 @@ def _pozycja_z_prog(
         dopelnienie_biezacego=dopelnienie_biezacego,
         rok_zakonczony=rok_zakonczony,
         seria=seria,
+        otwarte_z_wpisami=otwarte_z_wpisami,
     )
     return PozycjaProgu(
         nazwa=nazwa,
@@ -628,6 +661,7 @@ def _pozycja_prog_skaly(
     ostatni: int,
     rok: int,
     rok_zakonczony: bool,
+    otwarte_z_wpisami: tuple[str, ...] = (),
 ) -> PozycjaProgu:
     nazwa = "Próg skali podatkowej"
     klucz = rejestr_regul.PIT_SKALA_PROG
@@ -679,7 +713,8 @@ def _pozycja_prog_skaly(
         przepis=przepis,
         uzycie_opis=(
             "dochód narastająco za zamknięte miesiące księgi (kol. 11 − kol. 12/13/16 "
-            "− składki społeczne), zaokrąglony do pełnych złotych jak w rocznym silniku PIT"
+            "− składki społeczne − straty z lat ubiegłych, najwyżej do dochodu), zaokrąglony do pełnych "
+            "złotych jak w rocznym silniku PIT"
         ),
         uzycie=dochod,
         baza=dochod,
@@ -690,6 +725,7 @@ def _pozycja_prog_skaly(
         z_ksiegi=True,
         zastrzezenie=_ZASTRZEZENIE_KSIEGA,
         rok_zakonczony=rok_zakonczony,
+        otwarte_z_wpisami=otwarte_z_wpisami,
     )
 
 
@@ -741,22 +777,43 @@ def _pozycja_limit_zdrowotnej(
             powod=powod_progu or "—",
         )
     granica = _granica_wplat_zdrowotnych(rok, dzisiaj)
-    uzycie = (
-        wplaty.suma_zaplacona_do_miesiaca(
-            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=granica
+    try:
+        uzycie = (
+            wplaty.suma_zaplacona_do_miesiaca(
+                conn,
+                rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+                rok=rok,
+                do_miesiaca=granica,
+                forma="liniowy",
+            )
+            if granica is not None
+            else _ZERO
         )
-        if granica is not None
-        else _ZERO
-    )
-    baza = _suma_wplat_zamknietych(conn, rok, zamkniete)
-    ostatni_wpisany = max(
-        _ostatni_numer(zamkniete),
-        wplaty.ostatni_miesiac_wplat(
-            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=granica
+        baza = _suma_wplat_zamknietych(conn, rok, zamkniete)
+        ostatni_wpisany = max(
+            _ostatni_numer(zamkniete),
+            wplaty.ostatni_miesiac_wplat(
+                conn,
+                rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+                rok=rok,
+                do_miesiaca=granica,
+                forma="liniowy",
+            )
+            if granica is not None
+            else 0,
         )
-        if granica is not None
-        else 0,
-    )
+    except PodatkiError as blad:
+        # Wpłata za okres bez profilu nie wiadomo, czy należy do formy liniowej: pozycja jest nieznana.
+        if blad.kod != KOD_BRAK_PROFILU:
+            raise
+        return _pozycja_bez_liczb(
+            status=STATUS_NIEZNANY,
+            nazwa=nazwa,
+            klucz=klucz,
+            przepis=przepis,
+            miesiace=miesiace,
+            powod=str(blad),
+        )
     return _pozycja_z_prog(
         nazwa=nazwa,
         klucz=klucz,
@@ -798,14 +855,23 @@ def _odliczenie_zdrowotnej(
     if limit is None:
         return None, None, None, None, powod or "—"
     granica = _granica_wplat_zdrowotnych(rok, dzisiaj)
-    zaplacona_do_dnia = (
-        wplaty.suma_zaplacona_do_miesiaca(
-            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=granica
+    try:
+        zaplacona_do_dnia = (
+            wplaty.suma_zaplacona_do_miesiaca(
+                conn,
+                rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+                rok=rok,
+                do_miesiaca=granica,
+                forma="liniowy",
+            )
+            if granica is not None
+            else _ZERO
         )
-        if granica is not None
-        else _ZERO
-    )
-    zaplacona_zamknietych = _suma_wplat_zamknietych(conn, rok, zamkniete)
+        zaplacona_zamknietych = _suma_wplat_zamknietych(conn, rok, zamkniete)
+    except PodatkiError as blad:
+        if blad.kod != KOD_BRAK_PROFILU:
+            raise
+        return None, None, None, None, str(blad)
     odliczenie_zamknietych = obliczenia.odliczenie_skladki_zdrowotnej(
         zaplacona_zamknietych, limit_roczny=limit
     )
@@ -832,6 +898,7 @@ def _pozycja_danina(
     ostatni: int,
     rok: int,
     rok_zakonczony: bool,
+    otwarte_z_wpisami: tuple[str, ...] = (),
 ) -> PozycjaProgu:
     nazwa = "Danina solidarnościowa"
     klucz = rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_PROG
@@ -931,7 +998,13 @@ def _pozycja_danina(
         klucz=klucz,
         przepis=przepis,
         uzycie_opis=(
-            "dochód narastająco za zamknięte miesiące księgi — DOLNE oszacowanie: "
+            "dochód narastająco za zamknięte miesiące księgi"
+            + (
+                " po odliczeniu strat z lat ubiegłych"
+                if rok >= danina_solidarnosciowa.ROK_PIERWSZEJ_DANINY_ZE_STRATA
+                else " przed stratą z lat ubiegłych"
+            )
+            + " — DOLNE oszacowanie: "
             "art. 30h ust. 2 ustawy o PIT sumuje dochody ze WSZYSTKICH źródeł (także "
             "etat, najem), a program zna tylko działalność z księgi" + dopisek
         ),
@@ -947,6 +1020,7 @@ def _pozycja_danina(
         ),
         rok_zakonczony=rok_zakonczony,
         seria=seria,
+        otwarte_z_wpisami=otwarte_z_wpisami,
     )
 
 
@@ -1064,6 +1138,21 @@ def _pozycja_vat(
     )
 
 
+def _dochod_po_stracie(
+    conn: sqlite3.Connection, rok: int, dochod: Decimal | None, powod: str | None
+) -> tuple[Decimal | None, str | None]:
+    """Dochód z księgi pomniejszony o stratę z lat ubiegłych odliczoną w `rok`, najwyżej do wysokości
+    dochodu. Tak liczy zaliczka (`deklaracja.wylicz_narastajaco`): odliczenie nie wyprowadza podstawy poniżej
+    zera. Ewidencja strat, która nie przechodzi kontroli, to odmowa pozycji z powodem."""
+    if dochod is None:
+        return None, powod
+    try:
+        odliczenie = min(straty.suma_odliczen_roku(conn, rok), max(dochod, _ZERO))
+    except PodatkiError as blad:
+        return None, str(blad)
+    return (dochod - odliczenie).quantize(_GROSZ), None
+
+
 def _dochod_z_ksiegi(
     conn: sqlite3.Connection, rok: int, zamkniete: tuple[str, ...], forma: str
 ) -> tuple[Decimal | None, str | None]:
@@ -1128,6 +1217,13 @@ def os_podatkow(
     miesiace = len(zamkniete)
     ostatni = _ostatni_numer(zamkniete)
     dochod, powod_dochodu = _dochod_z_ksiegi(conn, rok, zamkniete, forma)
+    dochod_po_stracie, powod_po_stracie = _dochod_po_stracie(conn, rok, dochod, powod_dochodu)
+    # Danina od 2027 odlicza stratę z art. 9 (art. 30h ust. 2 pkt 1 lit. a w brzmieniu Dz.U. 2026 poz. 1585),
+    # za 2026 podstawa jest przed stratą, tak jak w `danina_solidarnosciowa.wylicz`.
+    if rok >= danina_solidarnosciowa.ROK_PIERWSZEJ_DANINY_ZE_STRATA:
+        dochod_daniny, powod_daniny = dochod_po_stracie, powod_po_stracie
+    else:
+        dochod_daniny, powod_daniny = dochod, powod_dochodu
     (
         odliczenie_do_dnia,
         odliczenie_zamknietych,
@@ -1139,23 +1235,25 @@ def os_podatkow(
     )
 
     rok_zakonczony = rok < dzisiaj.year
+    otwarte_z_wpisami = _otwarte_miesiace_z_wpisami(conn, rok, zamkniete) if rok_zakonczony else ()
     pozycje = (
         _pozycja_prog_skaly(
             forma=forma,
-            dochod=dochod,
-            powod_dochodu=powod_dochodu,
+            dochod=dochod_po_stracie,
+            powod_dochodu=powod_po_stracie,
             miesiace=miesiace,
             ostatni=ostatni,
             rok=rok,
             rok_zakonczony=rok_zakonczony,
+            otwarte_z_wpisami=otwarte_z_wpisami,
         ),
         _pozycja_limit_zdrowotnej(
             conn=conn, forma=forma, rok=rok, dzisiaj=dzisiaj, zamkniete=zamkniete
         ),
         _pozycja_danina(
             forma=forma,
-            dochod=dochod,
-            powod_dochodu=powod_dochodu,
+            dochod=dochod_daniny,
+            powod_dochodu=powod_daniny,
             odliczenie_do_dnia=odliczenie_do_dnia,
             odliczenie_zamknietych=odliczenie_zamknietych,
             zaplacona_zamknietych=zaplacona_zamknietych,
@@ -1165,6 +1263,7 @@ def os_podatkow(
             ostatni=ostatni,
             rok=rok,
             rok_zakonczony=rok_zakonczony,
+            otwarte_z_wpisami=otwarte_z_wpisami,
         ),
         _pozycja_vat(conn=conn, cfg=cfg, rok=rok, dzisiaj=dzisiaj, zamkniete=zamkniete),
     )

@@ -37,6 +37,7 @@ from eliczydlo.gui.screens.profile_ubezpieczeniowe import (
     _ProfilUbezpieczonegoDialog,
     _PodstawaMzpDialog,
     _UlgaDialog,
+    _UsunUlgeDialog,
 )
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -957,3 +958,45 @@ def test_dialog_okresu_z_podstawa_z_przecinkiem_zapisuje_okres(qtbot, watek_goto
     ).fetchone()[0]
     assert zapisana == "5652.00"
     conn.close()
+
+
+def test_usuniecie_ulgi_z_ekranu_kasuje_wiersz_w_bazie(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """„Usuń ulgę…" na ekranie bierze numer ulgi z widoku (`UlgaSkladkowa.id`) i kasuje wiersz
+    `ulga_skladkowa`. Bez numeru w widoku slot rzuca AttributeError i ulga zostaje w bazie."""
+
+    def przygotuj(conn):
+        osoba = _zapisz_osobe_wprost(conn)
+        okres = _zapisz_okres_wprost(conn, ubezpieczony_id=osoba)
+        podatki_ubezpieczenie.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=okres,
+            rodzaj="ulga_na_start",
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=date(2026, 6, 30),
+            podstawa_prawna="art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
+            byly_pracodawca=False,
+        )
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=przygotuj)
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_okresy.rowCount() == 1, timeout=5000)
+    ekran._tabela_okresy.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_ulgi.rowCount() == 1, timeout=5000)
+    ekran._tabela_ulgi.selectRow(0)
+    _monkeypatch_dialog(
+        monkeypatch, _UsunUlgeDialog,
+        wynik=QDialog.DialogCode.Accepted,
+        potwierdzam_korekte_dra=False,
+    )
+
+    ekran._usun_ulge()
+
+    qtbot.waitUntil(lambda: ekran._tabela_ulgi.rowCount() == 0, timeout=5000)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM ulga_skladkowa").fetchone()[0] == 0
+    finally:
+        conn.close()
