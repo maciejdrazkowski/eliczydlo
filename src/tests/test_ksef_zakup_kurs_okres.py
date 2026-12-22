@@ -226,9 +226,9 @@ def _faktura_zakupu(
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, zrodlo,
-            netto_pln, kurs_nbp, tabela_nbp, data_wykonania
+            netto_pln, kurs_nbp, tabela_nbp, data_wykonania, status_walidacji_xsd
         ) VALUES (?, ?, ?, 'Dostawca Testowy', '1122003017', ?, ?, ?, ?, ?, '0.00', ?,
-                  ?, 'zakup.xml', 'ksef', ?, ?, ?, ?)
+                  ?, 'zakup.xml', 'ksef', ?, ?, ?, ?, 'ok')
         """,
         (
             nr,

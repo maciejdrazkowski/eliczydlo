@@ -168,13 +168,18 @@ def test_klucz_adresu():
 
 
 def test_udane_logowanie_zeruje_dlawienie(klient, konto, zegar):
+    """Trzy błędy o t0 dają opóźnienie 5 s, które udane logowanie o t0+5 s kasuje. Po kolejnych 30 s
+    błędne hasła pod rząd dostają 401, a 4. błąd dopiero po 5 s czekania. Bez zerowania pierwsze z nich
+    byłoby 4. błędem (opóźnienie 5 s już minęło), a drugie 5. błędem z opóźnieniem 10 s od pierwszego, czyli 429."""
     for _ in range(3):
         _zle_haslo(klient, ADRES)
     zegar.przesun(seconds=5)
     zaloguj(klient, zegar)
     klient.cookies.clear()
     zegar.przesun(seconds=30)
-    assert _zle_haslo(klient, ADRES).status_code == 401  # licznik od zera, nie 429
+    assert _zle_haslo(klient, ADRES).status_code == 401  # 1. błąd po sukcesie: licznik od zera
+    assert _zle_haslo(klient, ADRES).status_code == 401  # 2. błąd, bez opóźnienia
+    assert _zle_haslo(klient, ADRES).status_code == 401  # 3. błąd: przed czwartym czeka 5 s
 
 
 # --- X-Real-IP: jedyne źródło adresu -------------------------------------------

@@ -171,6 +171,13 @@ def test_mdr_schemat_art_86b_30_dni_od_zdarzenia_z_przesunieciem():
     assert r.termin_mdr_schemat(date(2026, 10, 1)) == date(2026, 11, 2)
 
 
+def test_mdr_schemat_po_informacji_14_dni_od_otrzymania_art_86c_par_5():
+    # Otrzymanie 10.05.2027 (pon) + 14 dni, dzień otrzymania się nie wlicza: 24.05.2027 (pon, nie święto).
+    assert r.termin_mdr_schemat_po_informacji(date(2027, 5, 10)) == date(2027, 5, 24)
+    # Otrzymanie 13.03.2027 (sob) + 14 dni: 27.03.2027 (sob), więc 29.03.2027 (pon), art. 12 § 5.
+    assert r.termin_mdr_schemat_po_informacji(date(2027, 3, 13)) == date(2027, 3, 29)
+
+
 @pytest.mark.parametrize(
     ("do", "odwolanie", "na_dzien", "oczekiwany"),
     [

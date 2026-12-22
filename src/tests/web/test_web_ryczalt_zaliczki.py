@@ -41,8 +41,9 @@ def profil_ryczalt(baza_ksiegowa):
     )
 
 
-def _przychod_2026(baza_ksiegowa, *, kwota: str, punkt: str = "2b", dowod: str = "FV/1") -> None:
+def _przychod_2026(cfg, baza_ksiegowa, *, kwota: str, punkt: str = "2b", dowod: str = "FV/1") -> None:
     uslugi_ryczalt.dodaj_przychod(
+        cfg,
         baza_ksiegowa,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 3, 1),
@@ -94,8 +95,8 @@ def test_zaliczka_kwartalna_zla_liczba_pokazuje_odmowe_bez_500(klient, csrf_sesj
     assert "musi być liczbą" in odp.text
 
 
-def test_zaliczka_za_miesiac_liczy_12_procent_z_ewidencji(klient, csrf_sesji, baza_ksiegowa):
-    _przychod_2026(baza_ksiegowa, kwota="1000")
+def test_zaliczka_za_miesiac_liczy_12_procent_z_ewidencji(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    _przychod_2026(ustawienia.cfg, baza_ksiegowa, kwota="1000")
     odp = klient.post(
         "/ryczalt/zaliczka",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN_ZALICZKA, "miesiac": "2026-03"},
@@ -106,7 +107,7 @@ def test_zaliczka_za_miesiac_liczy_12_procent_z_ewidencji(klient, csrf_sesji, ba
     assert "odliczenie 50 % składki zdrowotnej" in odp.text
 
 
-def test_zaliczka_pokazuje_udzial_odliczenia_z_rejestru(klient, csrf_sesji, baza_ksiegowa, monkeypatch):
+def test_zaliczka_pokazuje_udzial_odliczenia_z_rejestru(klient, csrf_sesji, baza_ksiegowa, ustawienia, monkeypatch):
     """Procent na stronie idzie z rejestru reguł: zmieniona wartość w rejestrze zmienia tekst strony."""
     from dataclasses import replace
 
@@ -117,7 +118,7 @@ def test_zaliczka_pokazuje_udzial_odliczenia_z_rejestru(klient, csrf_sesji, baza
         for r in rejestr_regul.REGULY
     )
     monkeypatch.setattr(rejestr_regul, "REGULY", zmienione)
-    _przychod_2026(baza_ksiegowa, kwota="1000")
+    _przychod_2026(ustawienia.cfg, baza_ksiegowa, kwota="1000")
     odp = klient.post(
         "/ryczalt/zaliczka",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN_ZALICZKA, "miesiac": "2026-03"},
@@ -146,8 +147,8 @@ def test_strona_ryczaltu_czyta_udzial_odliczenia_z_rejestru(klient, csrf_sesji, 
     assert "po odliczeniu 40 % składki zdrowotnej" in odp.text
 
 
-def test_skladka_zdrowotna_miesieczna_z_przychodu_narastajaco(klient, csrf_sesji, baza_ksiegowa):
-    _przychod_2026(baza_ksiegowa, kwota="1000")
+def test_skladka_zdrowotna_miesieczna_z_przychodu_narastajaco(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    _przychod_2026(ustawienia.cfg, baza_ksiegowa, kwota="1000")
     odp = klient.post(
         "/ryczalt/zdrowotna",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN_ZDROWOTNA, "miesiac": "2026-03"},
@@ -156,10 +157,10 @@ def test_skladka_zdrowotna_miesieczna_z_przychodu_narastajaco(klient, csrf_sesji
     assert "498,35" in odp.text
 
 
-def test_rozliczenie_roczne_zdrowotnej_pokazuje_dopłate(klient, csrf_sesji, baza_ksiegowa):
+def test_rozliczenie_roczne_zdrowotnej_pokazuje_dopłate(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     # Ręcznie: przychód 10 000 zł, składka roczna 5 980,16 zł (jak w docstringu pliku), zapłacono 1 000,00 zł
     # za styczeń, dopłata 5 980,16 minus 1 000,00 = 4 980,16 zł. Fragmenty z separatorem tysięcy i walutą.
-    _przychod_2026(baza_ksiegowa, kwota="10000")
+    _przychod_2026(ustawienia.cfg, baza_ksiegowa, kwota="10000")
     wplaty.zapisz(
         baza_ksiegowa,
         rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
@@ -234,8 +235,8 @@ def test_strona_pokazuje_formularz_wydruku_pit28(klient, csrf_sesji):
     assert 'action="/ryczalt/pit28"' in odp.text
 
 
-def test_wydruk_pit28_pokazuje_sumy_z_ewidencji_i_symbol_ppe(klient, csrf_sesji, baza_ksiegowa):
-    _przychod_2026(baza_ksiegowa, kwota="10000")
+def test_wydruk_pit28_pokazuje_sumy_z_ewidencji_i_symbol_ppe(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    _przychod_2026(ustawienia.cfg, baza_ksiegowa, kwota="10000")
     zasiej_zus_wlasciciela(baza_ksiegowa, rok=2026)
     odp = klient.post(
         "/ryczalt/pit28",
@@ -257,11 +258,15 @@ def test_wydruk_pit28_zla_liczba_pokazuje_odmowe_bez_500(klient, csrf_sesji):
     assert "musi być liczbą" in odp.text
 
 
-def test_zaliczka_kwartalna_na_stronie_pokazuje_kwote_termin_i_podstawe(klient, csrf_sesji, baza_ksiegowa):
+def test_zaliczka_kwartalna_na_stronie_pokazuje_kwote_termin_i_podstawe(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     # Profil kwartalny od 1.01.2026 zamyka miesięczny z fixture (art. 21 ust. 1a). Ręcznie, pkt 2b, 12 %:
     # sty 10 000 zł = 1 200,00 zł, lut 2 500,50 zł = 300,06 zł, razem 1 500,06 zł, do pełnych złotych 1 500 zł
     # (art. 63 § 1 Ordynacji). Termin 20.04.2026 (art. 21 ust. 1a). Rok 2026 to rok rozpoczęcia działalności w
     # konfiguracji testowej, więc limit 200 000 euro nie dotyczy; kurs 4,2345 idzie formularzem.
+    # Fixture zakłada otwarty profil miesięczny od 2025. Profil od 1.01.2026 nie może na niego nachodzić, więc
+    # poprzedni okres domykamy datą zakończenia, tak jak wymaga program (`podatki.nakladanie_okresow_profilu`).
+    baza_ksiegowa.execute("UPDATE profil_podatkowy SET obowiazuje_do = ? WHERE obowiazuje_do IS NULL", ("2025-12-31",))
+    baza_ksiegowa.commit()
     podatki_profil.zapisz(
         baza_ksiegowa,
         obowiazuje_od=date(2026, 1, 1),
@@ -275,6 +280,7 @@ def test_zaliczka_kwartalna_na_stronie_pokazuje_kwote_termin_i_podstawe(klient, 
     )
     for dzien, kwota, dowod in ((date(2026, 1, 10), "10000", "FV/KW1"), (date(2026, 2, 10), "2500.50", "FV/KW2")):
         uslugi_ryczalt.dodaj_przychod(
+            ustawienia.cfg,
             baza_ksiegowa,
             kontekst=kontekst_testowy(),
             data_uzyskania=dzien,

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Generator
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -95,9 +96,19 @@ def baza(tmp_path: Path) -> Generator[sqlite3.Connection, None, None]:
     conn = db.polacz(tmp_path / "eliczydlo.db")
     db.migruj(conn)
     oznacz_podmiot(conn, nip=NIP_FIRMY, nazwa=NAZWA_FIRMY)
+    # Firma jest niezarejestrowana do 31.08.2026 i czynnym podatnikiem VAT od 1.09.2026 (scenariusze
+    # września i października). Bez wiersza czynnego JPK_V7M za wrzesień odmawia w bramce `uslugi.jpk`.
     oznacz_profil_vat(
         conn,
         status_vat="niezarejestrowany",
+        obowiazuje_do=date(2026, 8, 31),
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
+    )
+    oznacz_profil_vat(
+        conn,
+        status_vat="czynny",
+        obowiazuje_od=date(2026, 9, 1),
         kod_urzedu_skarbowego="0202",
         nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
     )

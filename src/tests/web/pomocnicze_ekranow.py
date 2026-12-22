@@ -43,6 +43,14 @@ def tekst_widoczny(html: str) -> str:
     return re.sub(r"[^\S\u202f]+", " ", re.sub(r"<[^>]+>", " ", html))
 
 
+def odnowiony_token(html: str, id_pola: str) -> str:
+    """Nowy token z pola, które odpowiedź wstawia przez `hx-swap-oob` (`odnow_token`). Bez niego formularz
+    zostaje ze starym tokenem i kolejne wysłanie z innymi danymi wraca jako powtórka wyniku pierwszego."""
+    znacznik = f'id="{id_pola}" name="token_operacji" value="'
+    assert znacznik in html and 'hx-swap-oob="true"' in html, html
+    return html.split(znacznik, 1)[1].split('"', 1)[0]
+
+
 def zasiej_ksiegi(conn: Any, nip: str, rok: int = 2026) -> None:
     """Okres obrotowy, plan kont, polityka, bilans otwarcia i trzy dekrety
     (ten sam scenariusz co `test_gui_sprawozdanie._zasiej_sprawozdanie`:

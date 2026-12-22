@@ -30,6 +30,7 @@ from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+from eliczydlo.uslugi.zawieszenie import WARUNEK_ART_22
 from eliczydlo.uslugi.skrzynka import KATEGORIE
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import plik_po_operacji
@@ -56,6 +57,7 @@ _OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
 #: Pisemne potwierdzenia zapisu wpisu przekształcenia i usunięcia zawieszenia. Frazy podaje trasa.
 FRAZA_PRZEKSZTALCENIA = "ZAPISZ WPIS PRZEKSZTAŁCENIA"
+FRAZA_KOREKTY_PRZEKSZTALCENIA = "KORYGUJ WPIS PRZEKSZTAŁCENIA"
 FRAZA_USUNIECIA_ZAWIESZENIA = "USUŃ ZAWIESZENIE"
 FRAZA_LIKWIDACJI = "OTWORZ LIKWIDACJE"
 KOLUMNY_ZAWIESZEN = (
@@ -72,7 +74,9 @@ CELE_SKRZYNKI: dict[str, str] = {
     "Bank": "bank",
     "Centrum systemu": "centrum_diagnostyka",
     "Dokumenty": "dokumenty",
+    "DRA i RCA płatnika": "podatki",
     "Korespondencja z urzędem": "korespondencja_urzedu",
+    "Rachunki bankowe": "rachunki_bankowe",
     "Faktury sprzedaży": "faktury_sprzedaz",
     "Faktury zakupu": "faktury_zakup",
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
@@ -100,6 +104,7 @@ CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Dziennik": "ksiegi_dziennik",
     "Księgi": "ksiegi_obroty_salda",
     "Podatek CIT": "cit",
+    "DRA i RCA płatnika": "dra_rca_platnika",
     "Podatki lokalne": None,
 }
 
@@ -109,6 +114,7 @@ CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
 CELE_SKRZYNKI_SPOLKA_CYWILNA: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
+    "DRA i RCA płatnika": "dra_rca_platnika",
 }
 
 
@@ -213,7 +219,7 @@ def _widoki_obnizen(obnizenia: tuple[uslugi_rachunek_vat.ObnizenieVat, ...]) -> 
             "zrodlo": o.zrodlo_stopy,
             "obnizenie": str(o.obnizenie),
             "nieaktualne": o.nieaktualne,
-            "p_51": str(o.p_51_deklaracji),
+            "p_51": str(o.p_51_niezgodny),
             "id": o.id,
             "token_usun": operacje.nowy_token(),
         }
@@ -236,6 +242,8 @@ def _widok_przeksztalcenia(kon: KontekstEkranu) -> dict[str, Any]:
         "data": stan.data_wpisu.isoformat() if stan.data_wpisu is not None else "",
         "konsekwencje": list(stan.konsekwencje),
         "token": operacje.nowy_token(),
+        "token_korekty": operacje.nowy_token(),
+        "fraza_korekty": FRAZA_KOREKTY_PRZEKSZTALCENIA,
     }
 
 
@@ -337,9 +345,11 @@ def skrzynka(request: Request) -> Response:
                 (z["nr"], f"{z['nr']}: od {z['od']} do {z['do']}") for z in zawieszenia
             ],
             "token_usun_zawieszenia": operacje.nowy_token(),
+            "token_wznow_zawieszenia": operacje.nowy_token(),
             "fraza_usun_zawieszenia": FRAZA_USUNIECIA_ZAWIESZENIA,
             "kalendarz_od": date(kon.teraz.year, 1, 1).isoformat(),
             "kalendarz_do": date(kon.teraz.year, 12, 31).isoformat(),
+            "warunek_art_22": WARUNEK_ART_22,
             "zawieszenie_min_dni": rejestr_regul.liczba_tekst(
                 rejestr_regul.ZAWIESZENIE_MINIMALNY_OKRES_DNI, kon.teraz.date()
             ),
@@ -616,11 +626,13 @@ def likwidacja_otworz(
     token_operacji: str = Form(""),
     data: str = Form(""),
     podstawa: str = Form(""),
+    koniec_roku: str = Form(""),
     potwierdzenie: str = Form(""),
 ) -> Response:
     """Otwiera likwidację spółki: TA SAMA usługa co okno i CLI
-    (`klienci.polecenia.otworz_likwidacje`). Zły napis daty to 400, odmowa przepisu
-    (okres, zapisy po dniu przed otwarciem, druga likwidacja) to 409 bez zapisu i zwalnia
+    (`klienci.polecenia.otworz_likwidacje`). Pole `koniec_roku` (koniec przyjętego roku) idzie tylko wtedy,
+    gdy program o niego poprosi. Zły napis daty to 400, odmowa przepisu
+    (okres, zapisy po dniu przed otwarciem, druga likwidacja, brak końca roku) to 409 bez zapisu i zwalnia
     token, żeby poprawiony formularz mógł wykonać się ponownie. Otwarcie zamyka okres obrotowy
     nieodwracalnie, więc wymaga pisemnego potwierdzenia z datą: brak albo zły napis to 400 bez zapisu."""
     operacje.sprawdz_token(token_operacji)
@@ -638,6 +650,7 @@ def likwidacja_otworz(
                 kontekst=kon.kontekst("strona: otwarcie likwidacji"),
                 data_tekst=data,
                 podstawa=podstawa,
+                koniec_roku_tekst=koniec_roku.strip() or None,
             )
             return {"tekst": f"Otwarto likwidację od dnia {data}."}
 
@@ -698,6 +711,7 @@ def zawieszenie_dodaj(
     od: str = Form(""),
     do: str = Form(""),
     podstawa: str = Form(""),
+    urlopy: str = Form(""),
 ) -> Response:
     """Wpisuje zawieszenie działalności: TA SAMA usługa co okno i CLI
     (`klienci.polecenia.zapisz_zawieszenie`). Spółka wpisuje je do KRS z datą końca,
@@ -722,6 +736,7 @@ def zawieszenie_dodaj(
                 od_tekst=od,
                 do_tekst=do,
                 podstawa=podstawa,
+                urlopy_tekst=urlopy,
             )
             return {"tekst": f"Zapisano zawieszenie od dnia {od.strip()}."}
 
@@ -767,6 +782,42 @@ def przeksztalcenie_data(
     return _przekierowanie_albo_409(wynik)
 
 
+@router.post(f"{EKRAN.sciezka}/przeksztalcenie/korekta")
+def przeksztalcenie_korekta(
+    request: Request,
+    token_operacji: str = Form(""),
+    data: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Poprawia datę wpisu spółki do KRS: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.korekta_przeksztalcenia`). Brak frazy albo zła data to 400 przed zmianą; odmowa
+    usługi zwalnia token, jak przy zapisie."""
+    operacje.sprawdz_token(token_operacji)
+    sprawdz_potwierdzenie(potwierdzenie, FRAZA_KOREKTY_PRZEKSZTALCENIA)
+    try:
+        nowa = date.fromisoformat(data.strip())
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail="Data wpisu do KRS w zapisie RRRR-MM-DD.") from blad
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.korekta_przeksztalcenia(
+                kon.cfg,
+                kon.conn,
+                nowa,
+                kontekst=kon.kontekst(f"strona: korekta wpisu przekształcenia na {nowa.isoformat()}"),
+            )
+            return {
+                "tekst": f"Poprawiono wpis przekształcenia z {wynik.data_poprzednia.isoformat()} "
+                f"na {wynik.data_wpisu.isoformat()}. " + " ".join(wynik.konsekwencje)
+            }
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_przeksztalcenie_korekta", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
+
+
 @router.post(f"{EKRAN.sciezka}/zawieszenie/usun")
 def zawieszenie_usun(
     request: Request,
@@ -793,6 +844,36 @@ def zawieszenie_usun(
 
         wynik, _stan = operacje.jednorazowo(
             kon.ust, "skrzynka_usun_zawieszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
+
+
+@router.post(f"{EKRAN.sciezka}/zawieszenie/wznow")
+def zawieszenie_wznow(
+    request: Request,
+    token_operacji: str = Form(""),
+    zawieszenie_id: str = Form(""),
+    data_wznowienia: str = Form(""),
+) -> Response:
+    """Wznawia działalność w zawieszeniu: TA SAMĄ usługą co okno i CLI (`klienci.polecenia.wznow_zawieszenie`).
+    Zły numer to 400 przed zapisem; odmowa usługi (wznowienie poza okresem, za krótki okres, zła data) to
+    409 bez zmiany i zwalnia token."""
+    operacje.sprawdz_token(token_operacji)
+    numer = _liczba_formularza(zawieszenie_id, "Numer okresu zawieszenia")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.wznow_zawieszenie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: wznowienie zawieszenia nr {numer}"),
+                zawieszenie_id=numer,
+                data_wznowienia_tekst=data_wznowienia,
+            )
+            return {"tekst": f"Wznowiono działalność w zawieszeniu nr {numer} od {data_wznowienia.strip()}."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_wznow_zawieszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return _przekierowanie_albo_409(wynik)
 

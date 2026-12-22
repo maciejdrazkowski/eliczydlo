@@ -2,7 +2,8 @@
 
 Oczekiwane kwoty liczone ręcznie: import 10 000 zł netto w PLN, VAT 23 % = 2 300 zł.
   - `brak`: nic nie odliczasz, koszt 10 000 + 2 300 = 12 300 zł;
-  - `pojazd-50`: połowa VAT odliczona, koszt 10 000 + 1 150 = 11 150 zł;
+  - `pojazd-50`: połowa VAT odliczona przy proporcji 100 %, koszt 10 000 + 1 150 = 11 150 zł;
+  - `pojazd-50` przy proporcji 60 %: odliczasz 2 300 × 0,5 × 0,6 = 690 zł, koszt 10 000 + 1 610 = 11 610 zł;
   - proporcja 60 %: odliczasz 1 380 zł, koszt 10 000 + 920 = 10 920 zł.
 Środek trwały 9 000 zł z `brak`: wartość początkowa 9 000 + 2 070 = 11 070 zł, więc koszt
 w KPiR zostaje zerem, a koszt idzie odpisami.
@@ -33,7 +34,9 @@ _IMPORT_9000_SRODEK = ("2026-09-08", "DA-SRODEK-1", _DOSTAWCA_A, "PLN", "9000.00
     ("odliczenie", "oczekiwany_koszt"),
     [("brak", "12300.00"), ("pojazd-50", "11150.00")],
 )
-def test_nieodliczony_vat_importu_wchodzi_do_kosztu_kpir(cfg, conn, odliczenie, oczekiwany_koszt):
+def test_nieodliczony_vat_importu_wchodzi_do_kosztu_kpir(cfg, conn, monkeypatch, odliczenie, oczekiwany_koszt):
+    # Proporcja art. 90 ustawiona na 100 %: pojazd-50 odlicza połowę VAT, a brak nie odlicza nic.
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
     oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie=odliczenie)
 
@@ -52,6 +55,19 @@ def test_nieodliczony_vat_przy_proporcji_art90_wchodzi_do_kosztu(cfg, conn, monk
     assert [tuple(w) for w in conn.execute(
         "SELECT k_42, k_43 FROM rejestr_vat_zakup"
     ).fetchall()] == [("10000.00", "1380.00")]
+
+
+def test_pojazd_50_przy_proporcji_60_proc_odlicza_udzial_razy_proporcja(cfg, conn, monkeypatch):
+    # Ręcznie: VAT 2 300 zł, pojazd 50 % i proporcja 60 %: 2 300 × 0,5 × 0,6 = 690 zł odliczone. Koszt 10 000 +
+    # (2 300 − 690) = 11 610 zł. Samo 50 % dawałoby 1 150 zł odliczone, czyli koszt 11 150 zł.
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("0.60")))
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pojazd-50")
+
+    assert _koszty_kpir(conn, wynik.okres) == Decimal("11610.00")
+    assert [tuple(w) for w in conn.execute(
+        "SELECT k_42, k_43 FROM rejestr_vat_zakup"
+    ).fetchall()] == [("10000.00", "690.00")]
 
 
 def test_srodek_z_importem_brak_idzie_z_vat_do_wartosci_poczatkowej(cfg, conn):

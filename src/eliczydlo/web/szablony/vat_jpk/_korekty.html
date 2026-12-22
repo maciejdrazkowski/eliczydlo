@@ -28,7 +28,7 @@
       {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", podpowiedz="numer faktury zakupu", prefiks="korekty-pojazd-") }}
       {{ pole("numer_pojazdu", "Numer rejestracyjny albo VIN", typ="text", podpowiedz="identyfikuje auto w terminarzu VAT-26", prefiks="korekty-pojazd-") }}
       {{ wybor("udzial", "Udział VAT do odliczenia", [("50", "50 % VAT"), ("100", "100 % VAT")], prefiks="korekty-pojazd-") }}
-      {{ pole("szacunek", "Szacunek proporcji (art. 90 ust. 8, tylko bez obrotu roku poprzedniego)", wymagane=False, podpowiedz="np. 0,8 albo 80%", prefiks="korekty-pojazd-") }}
+      {{ pole("szacunek", "Szacunek proporcji (art. 90 ust. 8, tylko gdy program nie zna proporcji: bez obrotu roku poprzedniego albo przy np I obok zwolnionej)", wymagane=False, podpowiedz="np. 0,8 albo 80%", prefiks="korekty-pojazd-") }}
       {{ wybor("rodzaj_wiersza", "Rodzaj wiersza", [("nabycie", "nabycie pojazdu (zmiana wykorzystania daje korektę art. 90b)"), ("wydatek", "wydatek na pojazd, np. paliwo (bez korekty)")], pusta="wybierz", radio_do=0, prefiks="korekty-pojazd-") }}
       {{ zaznaczane("przebieg", "Podstawa 100 % (tylko przy 100 %)", [("1", "ewidencja przebiegu, wyłączne użycie")]) }}
       {{ zaznaczane("przewoz", "Przewóz (tylko przy 100 %)", [("1", "co najmniej 10 osób łącznie z kierowcą")]) }}

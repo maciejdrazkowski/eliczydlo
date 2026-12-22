@@ -47,6 +47,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 KORZEN_REPO = Path(__file__).resolve().parents[2]
 DOMYSLNE_WYJSCIE = KORZEN_REPO / "docs" / "zrzuty"
@@ -70,6 +71,7 @@ from eliczydlo.web.ustawienia import UstawieniaWeb, teraz_utc, ustawienia_kont  
 
 # Import bez kropki: `scripts/` nie jest pakietem (patrz `_zrzuty_stany.py`).
 import _zrzuty_dane  # noqa: E402
+import _zrzuty_kontrola  # noqa: E402
 
 LOGIN = "jkowalski"
 #: Hasło i sekret TOTP żyją tylko w piaskownicy tego uruchomienia.
@@ -263,21 +265,29 @@ class Przegladarka:
         return wynik.get("result", {}).get("value")
 
     def _ustalona(self) -> None:
-        """Czeka, aż dokument się wczyta i HTMX skończy doładowywać fragmenty."""
-        koniec = time.monotonic() + 15
-        while time.monotonic() < koniec:
-            if self.js(
-                "document.readyState === 'complete' && !document.querySelector('.htmx-request')"
-            ):
-                break
-            time.sleep(0.2)
+        """Czeka, aż dokument się wczyta i HTMX skończy doliczanie fragmentów. Po 15 s to błąd."""
+        _zrzuty_kontrola.czekaj_ustalona(
+            lambda: bool(
+                self.js("document.readyState === 'complete' && !document.querySelector('.htmx-request')")
+            ),
+            time.monotonic,
+            time.sleep,
+            15,
+        )
         time.sleep(0.8)
+
+    def _status_strony(self) -> Any:
+        return self.js("(performance.getEntriesByType('navigation')[0] || {}).responseStatus ?? null")
 
     def idz(self, adres: str) -> None:
         self._zdarzenia.clear()
-        self.strona("Page.navigate", {"url": adres})
+        wynik = self.strona("Page.navigate", {"url": adres})
+        _zrzuty_kontrola.blad_nawigacji(adres, wynik.get("errorText"))
         self._czekaj_na_zdarzenie("Page.loadEventFired")
         self._ustalona()
+        _zrzuty_kontrola.sprawdz_odpowiedz(
+            urlsplit(adres).path, self._status_strony(), self.js("location.pathname")
+        )
 
     def wyslij_formularz(self, selektor_pola: str) -> None:
         """Wysyła formularz zawierający pole `selektor_pola` i czeka na nową stronę."""
@@ -285,6 +295,7 @@ class Przegladarka:
         self.js(f"document.querySelector({json.dumps(selektor_pola)}).form.requestSubmit()")
         self._czekaj_na_zdarzenie("Page.loadEventFired")
         self._ustalona()
+        _zrzuty_kontrola.sprawdz_status(f"Wysłanie formularza {selektor_pola}", self._status_strony())
 
     def wpisz(self, pola: dict[str, str]) -> None:
         for selektor, wartosc in pola.items():
@@ -355,12 +366,14 @@ def _zrzuty(przegladarka: Przegladarka, adres: str, adres_firmy: str) -> list[st
             "[name=poz_cena_netto]": "9500,00",
         }
     )
-    przegladarka.js(
+    pola = przegladarka.js(
         "(() => { const t = document.querySelector('input[name=tryb_vat][value=vat]');"
         " if (t) { t.checked = true; t.dispatchEvent(new Event('change', {bubbles: true})); }"
         " const s = document.querySelector('input[name^=stawka_][value=\"23\"]');"
-        " if (s) { s.checked = true; s.dispatchEvent(new Event('change', {bubbles: true})); } })()"
+        " if (s) { s.checked = true; s.dispatchEvent(new Event('change', {bubbles: true})); }"
+        " return {tryb_vat: !!t, stawka: !!s}; })()"
     )
+    _zrzuty_kontrola.pola_formularza_obecne(pola)
     # Kadr kończy się na statusie VAT sprzedawcy; dalsze pola formularza
     # (znaczniki JPK, kody GTU) pokazuje następny kadr tylko od adresu sprzedawcy.
     # Granicą jest góra następnego pola: odstęp między polami jest za mały,

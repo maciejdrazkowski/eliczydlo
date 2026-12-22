@@ -36,12 +36,38 @@
         <option value="tak">zgłoszona (2,45%)</option>
       </select>
     </label>
+    <label>Zmiana obowiązuje od (pierwszy dzień miesiąca z wniosku złożonego w ZUS; puste przy pierwszej odpowiedzi w okresie)
+      <input type="date" name="od_miesiaca"></label>
+    <label class="zaznacz"><input type="checkbox" name="potwierdzam_date_z_wniosku" value="1"> Potwierdzam, że ta data to dzień z wniosku złożonego w ZUS, także gdy jest przed dzisiejszą datą</label>
+    <label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące, które ta zmiana przelicza</label>
     <button type="submit">Zapisz odpowiedź o chorobową</button>
+  </form>
+  <form method="post" action="/podatki/wspolnik/popraw">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wspolnik_popraw }}">
+    <label>Okres wspólnika do poprawki
+      <select name="okres_id" required>
+        {% for o in wspolnik_okresy %}<option value="{{ o.id }}">nr {{ o.id }}: od {{ o.od }}, do {{ o.do }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Poprawiony wpis do KRS <input type="date" name="obowiazuje_od" required></label>
+    <label>Poprawione wykreślenie (puste, gdy okres trwa) <input type="date" name="obowiazuje_do"></label>
+    <button type="submit">Popraw okres wspólnika</button>
+  </form>
+  <form method="post" action="/podatki/wspolnik/usun">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wspolnik_usun }}">
+    <label>Okres wspólnika wpisany przez pomyłkę
+      <select name="okres_id" required>
+        {% for o in wspolnik_okresy %}<option value="{{ o.id }}">nr {{ o.id }}: od {{ o.od }}, do {{ o.do }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">Usuń okres wspólnika</button>
   </form>
   <form method="post" action="/podatki/wspolnik/skladka">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Miesiąc składki (RRRR-MM) <input type="text" name="miesiac" pattern="[0-9]{4}-[0-9]{2}" required></label>
     <button type="submit">Pokaż składkę zdrowotną wspólnika</button>
   </form>
-  <p class="przytlumiony">Składka zdrowotna wspólnika jest odrębna od składki JDG. Program nie wysyła niczego do ZUS; zgłoszenie ZUA i ZWUA robi sekcja „Zgłoszenia ZUS” na ekranie Osoby i umowy (osoba: wspólnik).</p>
+  <p class="przytlumiony">Składka zdrowotna wspólnika jest odrębna od składki JDG. Program nie wysyła niczego do ZUS; zgłoszenia ZUA, ZZA i ZWUA robi sekcja „Zgłoszenia ZUS” na ekranie Osoby i umowy (osoba: wspólnik).</p>
 </div>

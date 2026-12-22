@@ -77,6 +77,8 @@ def vat_ue(request: Request, okres: str = "", faktura: str = "") -> Response:
             "token_wnt": operacje.nowy_token(),
             "token_odliczenie": operacje.nowy_token(),
             "token_usun": operacje.nowy_token(),
+            "token_wycofaj_nabycie": operacje.nowy_token(),
+            "token_wycofaj_dowod": operacje.nowy_token(),
             "token_import": operacje.nowy_token(),
             "token_dowod": operacje.nowy_token(),
             "token_stawka_krajowa": operacje.nowy_token(),
@@ -159,6 +161,7 @@ def nabycie_wnt(
     odliczenie: str = Form(""),
     kurs: str = Form(""),
     tabela: str = Form(""),
+    proporcja_szacunkowa: str = Form(""),
     srodek_trwaly: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
@@ -179,6 +182,7 @@ def nabycie_wnt(
             odliczenie or None,
             srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: WNT"),
+            proporcja_szacunkowa=proporcja_szacunkowa or None,
         )
         return [
             f"WNT zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
@@ -206,6 +210,7 @@ def nabycie_import(
     kwota: str = Form(""),
     stawka: str = Form(""),
     odliczenie: str = Form(""),
+    proporcja_szacunkowa: str = Form(""),
     srodek_trwaly: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
@@ -220,6 +225,7 @@ def nabycie_import(
             odliczenie or None,
             srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: import art. 33a"),
+            proporcja_szacunkowa=proporcja_szacunkowa or None,
         )
         return [
             f"Import zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
@@ -307,12 +313,84 @@ def nabycie_usun(
     )
 
 
+@router.post(f"{EKRAN.sciezka}/nabycie-wycofaj")
+def nabycie_wycofaj(
+    request: Request,
+    token_operacji: str = Form(""),
+    nabycie_id: str = Form(""),
+    uzasadnienie: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        if not nabycie_id.strip().isdigit():
+            raise VatUeError(
+                "Podaj id nabycia (liczbę) przed wycofaniem wpisu.",
+                kod="vat_ue.nabycie_id",
+            )
+        return [
+            polecenia.wycofaj_nabycie_ue(
+                kon.cfg,
+                kon.conn,
+                int(nabycie_id),
+                uzasadnienie,
+                kontekst=kon.kontekst("vat-ue: wycofanie nabycia"),
+            )
+        ]
+
+    # Odmowa (brak uzasadnienia, zły id) nic nie zmienia, więc token wraca do poprawki.
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_wycofaj_nabycie",
+        tytul="Wycofanie nabycia",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/dowod-wycofaj")
+def dowod_wycofaj(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_id: str = Form(""),
+    uzasadnienie: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        if not faktura_id.strip().isdigit():
+            raise VatUeError(
+                "Podaj id faktury sprzedaży (liczbę) przed wycofaniem dowodu wywozu.",
+                kod="vat_ue.faktura_id",
+            )
+        return [
+            polecenia.wycofaj_dowod_ue(
+                kon.cfg,
+                kon.conn,
+                int(faktura_id),
+                uzasadnienie,
+                kontekst=kon.kontekst("vat-ue: wycofanie dowodu"),
+            )
+        ]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_wycofaj_dowod",
+        tytul="Wycofanie dowodu wywozu",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+    )
+
+
 @router.post(f"{EKRAN.sciezka}/nabycie-odliczenie")
 def nabycie_odliczenie(
     request: Request,
     token_operacji: str = Form(""),
     nabycie_id: str = Form(""),
     odliczenie: str = Form(""),
+    proporcja_szacunkowa: str = Form(""),
     srodek_trwaly: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
@@ -328,6 +406,7 @@ def nabycie_odliczenie(
             odliczenie or None,
             srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: prawo do odliczenia"),
+            proporcja_szacunkowa=proporcja_szacunkowa or None,
         )
         return [f"Prawo do odliczenia zapisane dla nabycia {nabycie_id.strip()}."]
 

@@ -65,6 +65,7 @@ def _zbuduj_baze(
     status_vat: str = "czynny",
     czestotliwosc: str = "miesieczna",
     obowiazuje_od: date = date(2025, 1, 1),
+    wplaty_ryczaltu: str = "miesieczna",
 ):
     """Baza z podmiotem i profilem podatkowym od 1.01.2025. Domyślny profil to ryczałt
     płatnika JPK_V7M, więc obowiązek JPK_EWP za 2026 r. jest spełniony."""
@@ -82,6 +83,7 @@ def _zbuduj_baze(
         kod_urzedu_skarbowego="0202",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1",
+        wplaty_ryczaltu=wplaty_ryczaltu,
     )
     return cfg, conn
 
@@ -94,6 +96,7 @@ def baza(tmp_path):
 
 
 def _dodaj(
+    cfg,
     conn,
     *,
     kwota: str = "1000",
@@ -108,6 +111,7 @@ def _dodaj(
     # Domyślnie wpis tego samego dnia co uzyskanie: data wpisu nie może być
     # wcześniejsza niż data uzyskania (`ryczalt.data_uzyskania_po_wpisie`).
     wpis = uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         data_uzyskania=data_uzyskania,
@@ -150,6 +154,7 @@ def _zapisz(
 
 
 def _skoryguj(
+    cfg,
     conn,
     id_wpisu: int,
     *,
@@ -159,7 +164,9 @@ def _skoryguj(
     data_wpisu=date(2026, 3, 5),
     dzisiaj=DZISIAJ,
 ):
-    return uslugi_ryczalt.skoryguj_przychod(
+    # Te testy korygują wpis bez podziału punktu 4, więc korekta to dokładnie jeden wiersz.
+    (wiersz,) = uslugi_ryczalt.skoryguj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         id_wpisu=id_wpisu,
@@ -169,6 +176,7 @@ def _skoryguj(
         data_wpisu=data_wpisu,
         dzisiaj=dzisiaj,
     )
+    return wiersz
 
 
 def _cel_w_pliku(sciezka) -> str:
@@ -182,7 +190,7 @@ def _liczba(conn, sql: str) -> int:
 def test_jpk_ewp_odmawia_wpisu_2026_bez_danych_kontrahenta(baza):
     # Wpis z 1.03.2026 bez deklaracji kolumn 5-7 nie wchodzi do JPK_EWP: odmowa z numerem wpisu, bez pliku.
     cfg, conn = baza
-    wpis = _dodaj(conn, kwota="1000", punkt="1", dowod="FV/1", kontrahent=False)
+    wpis = _dodaj(cfg, conn, kwota="1000", punkt="1", dowod="FV/1", kontrahent=False)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zapisz(cfg, conn)
@@ -195,7 +203,7 @@ def test_ustaw_dane_kontrahenta_wpisuje_kolumny_i_zamyka_odmowe_jpk(baza):
     # Faktura w KSeF za 1 000 zł: numer KSeF, kraj PL i NIP nabywcy trafiają do wpisu, JPK przechodzi,
     # a zmiana zostaje w dzienniku.
     cfg, conn = baza
-    wpis = _dodaj(conn, kwota="1000", punkt="1", dowod="FV/1", kontrahent=False)
+    wpis = _dodaj(cfg, conn, kwota="1000", punkt="1", dowod="FV/1", kontrahent=False)
 
     uslugi_ryczalt.ustaw_dane_kontrahenta(
         conn,
@@ -217,8 +225,8 @@ def test_ustaw_dane_kontrahenta_wpisuje_kolumny_i_zamyka_odmowe_jpk(baza):
 
 
 def test_ustaw_dane_kontrahenta_odmawia_zlego_kraju_i_braku_danych(baza):
-    _cfg_, conn = baza
-    wpis = _dodaj(conn, kwota="1000", punkt="1", dowod="FV/1", kontrahent=False)
+    cfg, conn = baza
+    wpis = _dodaj(cfg, conn, kwota="1000", punkt="1", dowod="FV/1", kontrahent=False)
 
     with pytest.raises(NieprawidloweDaneError) as zly_kraj:
         uslugi_ryczalt.ustaw_dane_kontrahenta(
@@ -235,8 +243,8 @@ def test_ustaw_dane_kontrahenta_odmawia_zlego_kraju_i_braku_danych(baza):
 
 
 def test_wpis_zapisuje_stawke_z_dnia_uzyskania_i_dziennik(baza):
-    _cfg_, conn = baza
-    wpis = _dodaj(conn, kwota="1000.5", punkt=" 1 ", dowod=" FV/1 ")
+    cfg, conn = baza
+    wpis = _dodaj(cfg, conn, kwota="1000.5", punkt=" 1 ", dowod=" FV/1 ")
     assert wpis.stawka_procent == "17"
     assert wpis.kwota == Decimal("1000.50")
     assert wpis.numer_dowodu == "FV/1"
@@ -247,9 +255,9 @@ def test_wpis_zapisuje_stawke_z_dnia_uzyskania_i_dziennik(baza):
 
 @pytest.mark.parametrize("punkt", ["8", "9"])
 def test_odmowa_punktu_nie_zostawia_wiersza(baza, punkt):
-    _cfg_, conn = baza
+    cfg, conn = baza
     with pytest.raises(PodatkiError):
-        _dodaj(conn, punkt=punkt)
+        _dodaj(cfg, conn, punkt=punkt)
     assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 0
 
 
@@ -266,17 +274,17 @@ def test_odmowa_punktu_nie_zostawia_wiersza(baza, punkt):
     ],
 )
 def test_zla_kwota_odmawia_przed_zapisem(baza, kwota, kod):
-    _cfg_, conn = baza
+    cfg, conn = baza
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _dodaj(conn, kwota=kwota)
+        _dodaj(cfg, conn, kwota=kwota)
     assert blad.value.kod == kod
     assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 0
 
 
 def test_suma_okresu_powyzej_18_cyfr_odmawia_bez_pliku(baza, tmp_path):
     cfg, conn = baza
-    _dodaj(conn, kwota="9999999999999999.99", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-    _dodaj(conn, kwota="9999999999999999.99", dowod="FV/2", data_uzyskania=date(2026, 3, 2))
+    _dodaj(cfg, conn, kwota="9999999999999999.99", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _dodaj(cfg, conn, kwota="9999999999999999.99", dowod="FV/2", data_uzyskania=date(2026, 3, 2))
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zapisz(cfg, conn)
     assert blad.value.kod == "ryczalt.suma_za_duza"
@@ -284,9 +292,9 @@ def test_suma_okresu_powyzej_18_cyfr_odmawia_bez_pliku(baza, tmp_path):
 
 
 def test_pusty_numer_dowodu_odmawia(baza):
-    _cfg_, conn = baza
+    cfg, conn = baza
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _dodaj(conn, dowod="   ")
+        _dodaj(cfg, conn, dowod="   ")
     assert blad.value.kod == "ryczalt.numer_dowodu_pusty"
 
 
@@ -294,7 +302,7 @@ def test_stawka_z_dnia_uzyskania_a_nie_z_dnia_wpisu(baza, monkeypatch):
     """Granica 31.12.2026/1.01.2027. Wartości obu reguł podmieniono na inne tylko
     w tym teście, żeby było widać, która działa. Przychód z 31.12 bierze stawkę
     starej reguły, nawet wpisany dopiero 2.01.2027."""
-    _cfg_, conn = baza
+    cfg, conn = baza
     przed = rr.obowiazujaca(rr.RYCZALT_STAWKA_PKT_1, date(2026, 12, 31))
     po = rr.obowiazujaca(rr.RYCZALT_STAWKA_PKT_1, date(2027, 1, 1))
     inne = tuple(r for r in rr.REGULY if r.klucz != rr.RYCZALT_STAWKA_PKT_1)
@@ -304,6 +312,7 @@ def test_stawka_z_dnia_uzyskania_a_nie_z_dnia_wpisu(baza, monkeypatch):
         inne + (replace(przed, wartosc=Decimal("0.17")), replace(po, wartosc=Decimal("0.18"))),
     )
     z_granicy = uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 12, 31),
@@ -314,6 +323,7 @@ def test_stawka_z_dnia_uzyskania_a_nie_z_dnia_wpisu(baza, monkeypatch):
         dzisiaj=date(2027, 1, 2),
     )
     od_granicy = uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2027, 1, 1),
@@ -328,10 +338,10 @@ def test_stawka_z_dnia_uzyskania_a_nie_z_dnia_wpisu(baza, monkeypatch):
 
 
 def test_ewidencja_roku_od_najstarszego_i_suma(baza):
-    _cfg_, conn = baza
-    _dodaj(conn, kwota="200", dowod="FV/2", data_uzyskania=date(2026, 5, 1))
-    _dodaj(conn, kwota="100", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-    _dodaj(conn, kwota="50", dowod="FV/3", data_uzyskania=date(2025, 12, 31))
+    cfg, conn = baza
+    _dodaj(cfg, conn, kwota="200", dowod="FV/2", data_uzyskania=date(2026, 5, 1))
+    _dodaj(cfg, conn, kwota="100", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _dodaj(cfg, conn, kwota="50", dowod="FV/3", data_uzyskania=date(2025, 12, 31))
     ewidencja = uslugi_ryczalt.ewidencja(conn, 2026)
     assert [w.numer_dowodu for w in ewidencja.wiersze] == ["FV/1", "FV/2"]
     assert ewidencja.suma == Decimal("300")
@@ -339,8 +349,8 @@ def test_ewidencja_roku_od_najstarszego_i_suma(baza):
 
 def test_jpk_ewp_zapisuje_plik_zgodny_z_dziennikiem(baza):
     cfg, conn = baza
-    _dodaj(conn, kwota="1000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-    _dodaj(conn, kwota="250.50", punkt="2", dowod="FV/2", data_uzyskania=date(2026, 3, 4))
+    _dodaj(cfg, conn, kwota="1000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _dodaj(cfg, conn, kwota="250.50", punkt="2", dowod="FV/2", data_uzyskania=date(2026, 3, 4))
     wynik = _zapisz(cfg, conn)
     assert wynik.liczba_wierszy == 2
     assert wynik.suma == Decimal("1250.50")
@@ -360,9 +370,9 @@ def test_jpk_ewp_zapisuje_plik_zgodny_z_dziennikiem(baza):
 
 def test_regeneracja_nadpisuje_plik_i_dziennik_ma_dwa_wpisy(baza):
     cfg, conn = baza
-    _dodaj(conn, kwota="100", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _dodaj(cfg, conn, kwota="100", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
     pierwszy = _zapisz(cfg, conn)
-    _dodaj(conn, kwota="200", dowod="FV/2", data_uzyskania=date(2026, 3, 4))
+    _dodaj(cfg, conn, kwota="200", dowod="FV/2", data_uzyskania=date(2026, 3, 4))
     drugi = _zapisz(cfg, conn)
     assert drugi.sciezka == pierwszy.sciezka
     assert (pierwszy.liczba_wierszy, drugi.liczba_wierszy) == (1, 2)
@@ -374,7 +384,7 @@ def test_regeneracja_nadpisuje_plik_i_dziennik_ma_dwa_wpisy(baza):
 
 def test_jpk_ewp_okres_bez_wpisow_odmawia_bez_pliku(baza, tmp_path):
     cfg, conn = baza
-    _dodaj(conn, data_uzyskania=date(2026, 3, 1))
+    _dodaj(cfg, conn, data_uzyskania=date(2026, 3, 1))
     with pytest.raises(PodatkiError) as blad:
         _zapisz(cfg, conn, od=date(2025, 1, 1), do=date(2025, 12, 31))
     assert blad.value.kod == "ryczalt.jpk_ewp_brak_wpisow"
@@ -401,19 +411,20 @@ def test_punkty_do_wyboru_w_kolejnosci_artykulu_z_odmowami_widocznymi():
 
 
 def test_wpis_odmawia_gdy_profil_nie_ma_formy_ryczalt(tmp_path):
-    _cfg_, conn = _zbuduj_baze(tmp_path, forma="liniowy")
+    cfg, conn = _zbuduj_baze(tmp_path, forma="liniowy")
     with pytest.raises(PodatkiError) as blad:
-        _dodaj(conn)
+        _dodaj(cfg, conn)
     assert blad.value.kod == "ryczalt.forma_nie_ryczalt"
     assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 0
 
 
 def test_wpis_bez_profilu_odmawia_zamiast_zgadywac_formy(tmp_path):
+    cfg = _cfg(tmp_path)
     conn = db.polacz(tmp_path / "test.db")
     db.migruj(conn)
     oznacz_podmiot(conn)
     with pytest.raises(PodatkiError) as blad:
-        _dodaj(conn)
+        _dodaj(cfg, conn)
     assert blad.value.kod == "podatki.brak_profilu"
     assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 0
     conn.close()
@@ -423,17 +434,17 @@ def test_wpis_bez_profilu_odmawia_zamiast_zgadywac_formy(tmp_path):
 
 
 def test_data_wpisu_z_przyszlosci_odmawia(baza):
-    _cfg_, conn = baza
+    cfg, conn = baza
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _dodaj(conn, data_wpisu=date(2027, 1, 11))
+        _dodaj(cfg, conn, data_wpisu=date(2027, 1, 11))
     assert blad.value.kod == "ryczalt.data_wpisu_z_przyszlosci"
     assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 0
 
 
 def test_data_uzyskania_po_dacie_wpisu_odmawia(baza):
-    _cfg_, conn = baza
+    cfg, conn = baza
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _dodaj(conn, data_uzyskania=date(2026, 3, 5), data_wpisu=date(2026, 3, 2))
+        _dodaj(cfg, conn, data_uzyskania=date(2026, 3, 5), data_wpisu=date(2026, 3, 2))
     assert blad.value.kod == "ryczalt.data_uzyskania_po_wpisie"
     assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 0
 
@@ -442,9 +453,9 @@ def test_plik_roku_wybiera_wpisy_po_dacie_uzyskania_nie_wpisu(baza):
     """MEDIUM 3: przychód z 31.12.2026 wpisany 15.01.2027 jest w pliku 2026, a z 31.12.2025
     wpisany 2.01.2026 nie jest w pliku 2026. Zamiana filtra na datę wpisu łamie oba."""
     cfg, conn = baza
-    _dodaj(conn, kwota="100", dowod="FV/XII", data_uzyskania=date(2026, 12, 31), data_wpisu=date(2027, 1, 15), dzisiaj=date(2027, 1, 20))
-    _dodaj(conn, kwota="200", dowod="FV/I", data_uzyskania=date(2027, 1, 4), data_wpisu=date(2027, 1, 15), dzisiaj=date(2027, 1, 20))
-    _dodaj(conn, kwota="50", dowod="FV/2025", data_uzyskania=date(2025, 12, 31), data_wpisu=date(2026, 1, 2), dzisiaj=date(2027, 1, 20))
+    _dodaj(cfg, conn, kwota="100", dowod="FV/XII", data_uzyskania=date(2026, 12, 31), data_wpisu=date(2027, 1, 15), dzisiaj=date(2027, 1, 20))
+    _dodaj(cfg, conn, kwota="200", dowod="FV/I", data_uzyskania=date(2027, 1, 4), data_wpisu=date(2027, 1, 15), dzisiaj=date(2027, 1, 20))
+    _dodaj(cfg, conn, kwota="50", dowod="FV/2025", data_uzyskania=date(2025, 12, 31), data_wpisu=date(2026, 1, 2), dzisiaj=date(2027, 1, 20))
     rok_2026 = _zapisz(cfg, conn, od=date(2026, 1, 1), do=date(2026, 12, 31), dzisiaj=date(2027, 1, 20))
     assert (rok_2026.liczba_wierszy, rok_2026.suma) == (1, Decimal("100"))
     rok_2027 = _zapisz(cfg, conn, od=date(2027, 1, 1), do=date(2027, 12, 31), dzisiaj=date(2027, 1, 20))
@@ -455,8 +466,8 @@ def test_lp_numeruje_w_kolejnosci_wpisu_a_nie_daty_uzyskania(baza):
     """LOW 3: wpis wsteczny (uzyskanie 1.03 po 10.03) dostaje kolejny numer wpisu, a wiersze
     plik niesie w kolejności `id`."""
     cfg, conn = baza
-    _dodaj(conn, kwota="100", dowod="FV/B", data_uzyskania=date(2026, 3, 10), data_wpisu=date(2026, 3, 10))
-    _dodaj(conn, kwota="50", dowod="FV/A", data_uzyskania=date(2026, 3, 1), data_wpisu=date(2026, 3, 11))
+    _dodaj(cfg, conn, kwota="100", dowod="FV/B", data_uzyskania=date(2026, 3, 10), data_wpisu=date(2026, 3, 10))
+    _dodaj(cfg, conn, kwota="50", dowod="FV/A", data_uzyskania=date(2026, 3, 1), data_wpisu=date(2026, 3, 11))
     wynik = _zapisz(cfg, conn)
     wiersze = etree.fromstring(wynik.sciezka.read_bytes()).findall("jpk:EWPWiersz", namespaces=_NS)
     assert [w.findtext("jpk:K_1", namespaces=_NS) for w in wiersze] == ["1", "2"]
@@ -468,7 +479,7 @@ def test_lp_numeruje_w_kolejnosci_wpisu_a_nie_daty_uzyskania(baza):
 
 def test_zwykle_zlozenie_ma_cel_zero(baza):
     cfg, conn = baza
-    _dodaj(conn)
+    _dodaj(cfg, conn)
     wynik = _zapisz(cfg, conn)
     assert wynik.cel_zlozenia == 0
     assert _cel_w_pliku(wynik.sciezka) == "0"
@@ -476,7 +487,7 @@ def test_zwykle_zlozenie_ma_cel_zero(baza):
 
 def test_pierwsze_zlozenie_pelnego_zakonczonego_roku_z_obowiazkiem_ma_cel_jeden(baza):
     cfg, conn = baza
-    _dodaj(conn)
+    _dodaj(cfg, conn)
     wynik = _zapisz(cfg, conn, pierwsze_zlozenie=True)
     assert wynik.cel_zlozenia == 1
     assert _cel_w_pliku(wynik.sciezka) == "1"
@@ -484,7 +495,7 @@ def test_pierwsze_zlozenie_pelnego_zakonczonego_roku_z_obowiazkiem_ma_cel_jeden(
 
 def test_pierwsze_zlozenie_odmawia_okres_czesciowy_bez_pliku(baza, tmp_path):
     cfg, conn = baza
-    _dodaj(conn)
+    _dodaj(cfg, conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zapisz(cfg, conn, od=date(2026, 1, 1), do=date(2026, 3, 31), pierwsze_zlozenie=True)
     assert blad.value.kod == "ryczalt.pierwsze_zlozenie_niepelny_rok"
@@ -494,7 +505,7 @@ def test_pierwsze_zlozenie_odmawia_okres_czesciowy_bez_pliku(baza, tmp_path):
 
 def test_pierwsze_zlozenie_odmawia_rok_jeszcze_niezakonczony(baza, tmp_path):
     cfg, conn = baza
-    _dodaj(conn)
+    _dodaj(cfg, conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zapisz(cfg, conn, pierwsze_zlozenie=True, dzisiaj=date(2026, 12, 31))
     assert blad.value.kod == "ryczalt.pierwsze_zlozenie_rok_niezakonczony"
@@ -504,7 +515,7 @@ def test_pierwsze_zlozenie_odmawia_rok_jeszcze_niezakonczony(baza, tmp_path):
 def test_pierwsze_zlozenie_odmawia_za_2026_bez_obowiazku_jpk_v7m(tmp_path):
     """Za 2026 r. obowiązek mają tylko płatnicy JPK_V7M (VAT czynny, rozliczenie miesięczne)."""
     cfg, conn = _zbuduj_baze(tmp_path, status_vat="zwolniony", czestotliwosc="kwartalna")
-    _dodaj(conn)
+    _dodaj(cfg, conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zapisz(cfg, conn, pierwsze_zlozenie=True)
     assert blad.value.kod == "ryczalt.pierwsze_zlozenie_bez_obowiazku"
@@ -513,7 +524,7 @@ def test_pierwsze_zlozenie_odmawia_za_2026_bez_obowiazku_jpk_v7m(tmp_path):
 
 def test_od_2027_obowiazek_dotyczy_kazdego_podatnika_ryczaltu(tmp_path):
     cfg, conn = _zbuduj_baze(tmp_path, status_vat="zwolniony", czestotliwosc="kwartalna")
-    _dodaj(conn, data_uzyskania=date(2027, 3, 1), data_wpisu=date(2027, 3, 2), dzisiaj=date(2028, 1, 10))
+    _dodaj(cfg, conn, data_uzyskania=date(2027, 3, 1), data_wpisu=date(2027, 3, 2), dzisiaj=date(2028, 1, 10))
     wynik = _zapisz(cfg, conn, od=date(2027, 1, 1), do=date(2027, 12, 31), pierwsze_zlozenie=True, dzisiaj=date(2028, 1, 10))
     assert _cel_w_pliku(wynik.sciezka) == "1"
 
@@ -522,9 +533,9 @@ def test_od_2027_obowiazek_dotyczy_kazdego_podatnika_ryczaltu(tmp_path):
 
 
 def test_korekta_zapisuje_ujemna_kwote_wskazuje_wpis_i_kopiuje_punkt(baza):
-    _cfg_, conn = baza
-    pierwotny = _dodaj(conn, kwota="1000", punkt="2", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-    korekta = _skoryguj(conn, pierwotny.id, kwota="250")
+    cfg, conn = baza
+    pierwotny = _dodaj(cfg, conn, kwota="1000", punkt="2", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    korekta = _skoryguj(cfg, conn, pierwotny.id, kwota="250")
     assert korekta.kwota == Decimal("-250.00")
     assert korekta.korygowany_id == pierwotny.id
     assert (korekta.punkt, korekta.stawka_procent) == (pierwotny.punkt, pierwotny.stawka_procent)
@@ -537,8 +548,8 @@ def test_korekta_zapisuje_ujemna_kwote_wskazuje_wpis_i_kopiuje_punkt(baza):
 
 def test_korekta_obniza_sume_roku_i_plik_niesie_ujemne_k_8(baza):
     cfg, conn = baza
-    pierwotny = _dodaj(conn, kwota="1000", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-    _skoryguj(conn, pierwotny.id, kwota="250", data_uzyskania=date(2026, 3, 5))
+    pierwotny = _dodaj(cfg, conn, kwota="1000", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _skoryguj(cfg, conn, pierwotny.id, kwota="250", data_uzyskania=date(2026, 3, 5))
     assert uslugi_ryczalt.ewidencja(conn, 2026).suma == Decimal("750")
     wynik = _zapisz(cfg, conn)
     assert wynik.suma == Decimal("750")
@@ -551,23 +562,23 @@ def test_korekta_obniza_sume_roku_i_plik_niesie_ujemne_k_8(baza):
 
 
 def test_korekta_ponad_pozostala_kwote_odmawia_a_rowna_pozostalej_przechodzi(baza):
-    _cfg_, conn = baza
-    pierwotny = _dodaj(conn, kwota="1000")
-    _skoryguj(conn, pierwotny.id, kwota="800")
+    cfg, conn = baza
+    pierwotny = _dodaj(cfg, conn, kwota="1000")
+    _skoryguj(cfg, conn, pierwotny.id, kwota="800")
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _skoryguj(conn, pierwotny.id, kwota="201", dowod="KFV/2")
+        _skoryguj(cfg, conn, pierwotny.id, kwota="201", dowod="KFV/2")
     assert blad.value.kod == "ryczalt.korekta_ponad_wpis"
     assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 2
-    _skoryguj(conn, pierwotny.id, kwota="200", dowod="KFV/3")
+    _skoryguj(cfg, conn, pierwotny.id, kwota="200", dowod="KFV/3")
     assert uslugi_ryczalt.ewidencja(conn, 2026).suma == Decimal("0")
 
 
 def test_korekty_korekty_odmawia(baza):
-    _cfg_, conn = baza
-    pierwotny = _dodaj(conn, kwota="1000")
-    korekta = _skoryguj(conn, pierwotny.id, kwota="100")
+    cfg, conn = baza
+    pierwotny = _dodaj(cfg, conn, kwota="1000")
+    korekta = _skoryguj(cfg, conn, pierwotny.id, kwota="100")
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _skoryguj(conn, korekta.id, kwota="10", dowod="KFV/2")
+        _skoryguj(cfg, conn, korekta.id, kwota="10", dowod="KFV/2")
     assert blad.value.kod == "ryczalt.korekta_korekty"
 
 
@@ -575,8 +586,8 @@ def test_korekta_z_data_w_nastepnym_roku_trafia_do_pliku_tego_roku(tmp_path):
     """Korekta przychodu 2026 wykryta w 2027 ma datę uzyskania z 2027 (K_3 zgodne ze
     zdarzeniem). Wiersz trafia do pliku 2027, a plik 2026 go nie zawiera."""
     cfg, conn = _zbuduj_baze(tmp_path)
-    pierwotny = _dodaj(conn, kwota="1000", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-    korekta = _skoryguj(conn, pierwotny.id, kwota="100", data_uzyskania=date(2027, 1, 4), data_wpisu=date(2027, 1, 4))
+    pierwotny = _dodaj(cfg, conn, kwota="1000", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    korekta = _skoryguj(cfg, conn, pierwotny.id, kwota="100", data_uzyskania=date(2027, 1, 4), data_wpisu=date(2027, 1, 4))
     assert korekta.data_uzyskania == date(2027, 1, 4)
     assert korekta.stawka_procent == pierwotny.stawka_procent
     assert uslugi_ryczalt.ewidencja(conn, 2026).suma == Decimal("1000")
@@ -591,13 +602,13 @@ def test_korekta_z_data_w_nastepnym_roku_trafia_do_pliku_tego_roku(tmp_path):
 
 
 def test_korekta_przed_wpisem_odmawia_a_rowna_dacie_wpisu_przechodzi(baza):
-    _cfg_, conn = baza
-    pierwotny = _dodaj(conn, kwota="1000", data_uzyskania=date(2026, 3, 10))
+    cfg, conn = baza
+    pierwotny = _dodaj(cfg, conn, kwota="1000", data_uzyskania=date(2026, 3, 10))
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _skoryguj(conn, pierwotny.id, kwota="10", data_uzyskania=date(2026, 3, 9), data_wpisu=date(2026, 3, 9))
+        _skoryguj(cfg, conn, pierwotny.id, kwota="10", data_uzyskania=date(2026, 3, 9), data_wpisu=date(2026, 3, 9))
     assert blad.value.kod == "ryczalt.korekta_przed_wpisem"
     assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 1
-    korekta = _skoryguj(conn, pierwotny.id, kwota="10", data_uzyskania=date(2026, 3, 10), data_wpisu=date(2026, 3, 10))
+    korekta = _skoryguj(cfg, conn, pierwotny.id, kwota="10", data_uzyskania=date(2026, 3, 10), data_wpisu=date(2026, 3, 10))
     assert korekta.data_uzyskania == date(2026, 3, 10)
 
 
@@ -606,7 +617,7 @@ def test_pierwsze_zlozenie_liczy_obowiazek_wg_profilu_na_koniec_roku(tmp_path):
     2026 r. ocenia się na koniec roku, więc plik CelZlozenia 1 przechodzi, o ile profil
     z 31.12 to VAT czynny z miesięcznym rozliczeniem. Przed zmianą tu było brak_profilu."""
     cfg, conn = _zbuduj_baze(tmp_path, obowiazuje_od=date(2026, 7, 14))
-    _dodaj(conn, data_uzyskania=date(2026, 7, 20), dowod="FV/1")
+    _dodaj(cfg, conn, data_uzyskania=date(2026, 7, 20), dowod="FV/1")
     wynik = _zapisz(cfg, conn, pierwsze_zlozenie=True)
     assert wynik.cel_zlozenia == 1
     assert wynik.sciezka.name == "JPK_EWP_2026-01-01_2026-12-31_cel1.xml"
@@ -627,7 +638,7 @@ def test_profil_zamkniety_przed_koncem_roku_nie_blokuje_pliku(tmp_path):
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1",
     )
-    _dodaj(conn, data_uzyskania=date(2026, 3, 1), dowod="FV/1")
+    _dodaj(cfg, conn, data_uzyskania=date(2026, 3, 1), dowod="FV/1")
     wynik = _zapisz(cfg, conn)
     assert wynik.liczba_wierszy == 1
     assert wynik.cel_zlozenia == 0
@@ -637,7 +648,7 @@ def test_wiersz_z_czasu_bez_ryczaltu_odmawia_pliku_przed_zapisem(tmp_path):
     """Wpis z 10 marca 2026 zostaje w bazie, a profil zmieniono na liniowy od 1.03.2026
     (retroaktywnie). Plik za rok ma wtedy odmówić `forma_nie_ryczalt`, bez pliku i wpisu."""
     cfg, conn = _zbuduj_baze(tmp_path, obowiazuje_od=date(2026, 1, 1))
-    _dodaj(conn, data_uzyskania=date(2026, 3, 10), dowod="FV/1")
+    _dodaj(cfg, conn, data_uzyskania=date(2026, 3, 10), dowod="FV/1")
     podatki_profil.zaplanuj_zmiane(
         conn,
         obowiazuje_od=date(2026, 3, 1),
@@ -656,9 +667,9 @@ def test_wiersz_z_czasu_bez_ryczaltu_odmawia_pliku_przed_zapisem(tmp_path):
 
 
 def test_korekta_nieistniejacego_wpisu_odmawia(baza):
-    _cfg_, conn = baza
+    cfg, conn = baza
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _skoryguj(conn, 999, kwota="10")
+        _skoryguj(cfg, conn, 999, kwota="10")
     assert blad.value.kod == "ryczalt.korekta_brak_wpisu"
 
 
@@ -666,9 +677,9 @@ def test_korekta_nieistniejacego_wpisu_odmawia(baza):
 
 
 def test_numer_dowodu_ze_znakiem_sterujacym_odmawia_przed_zapisem(baza):
-    _cfg_, conn = baza
+    cfg, conn = baza
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _dodaj(conn, dowod="FV\x0b1")
+        _dodaj(cfg, conn, dowod="FV\x0b1")
     assert blad.value.kod == "ryczalt.numer_dowodu_znak_niedozwolony"
     assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 0
 
@@ -679,7 +690,7 @@ def test_blad_zapisu_pliku_zostawia_wpis_i_bajty_do_ponowienia(baza):
     z kodem, a wpis czeka na ponowienie. Po usunięciu przeszkody ponowienie zapisuje plik
     z bazy i nie dopisuje drugiego wpisu."""
     cfg, conn = baza
-    _dodaj(conn)
+    _dodaj(cfg, conn)
     cfg.sciezka("biezace").mkdir(parents=True, exist_ok=True)
     przeszkoda = cfg.sciezka("biezace") / "2026"
     przeszkoda.write_text("nie katalog", encoding="utf-8")
@@ -702,13 +713,13 @@ def test_blad_zapisu_pliku_zostawia_wpis_i_bajty_do_ponowienia(baza):
 def test_lista_roku_wybiera_po_dacie_uzyskania_nie_wpisu(baza):
     """Lista roku (`ewidencja`, CLI, okno, strona) filtruje po dacie uzyskania tak jak plik JPK.
     Wpis z 31.12.2026 zapisany 15.01.2027 jest w roku 2026, a wpis z 4.01.2027 nie."""
-    _cfg_, conn = baza
+    cfg, conn = baza
     _dodaj(
-        conn, kwota="100", dowod="FV/1", data_uzyskania=date(2026, 12, 31), data_wpisu=date(2027, 1, 15),
+        cfg, conn, kwota="100", dowod="FV/1", data_uzyskania=date(2026, 12, 31), data_wpisu=date(2027, 1, 15),
         dzisiaj=date(2027, 1, 15),
     )
     _dodaj(
-        conn, kwota="200", dowod="FV/2", data_uzyskania=date(2027, 1, 4), data_wpisu=date(2027, 1, 15),
+        cfg, conn, kwota="200", dowod="FV/2", data_uzyskania=date(2027, 1, 4), data_wpisu=date(2027, 1, 15),
         dzisiaj=date(2027, 1, 15),
     )
     lista_2026 = uslugi_ryczalt.ewidencja(conn, 2026)
@@ -720,7 +731,7 @@ def test_lista_roku_wybiera_po_dacie_uzyskania_nie_wpisu(baza):
 
 def test_korekta_po_pierwszym_zlozeniu_ma_cel_dwa_i_wpis_w_dzienniku(baza):
     cfg, conn = baza
-    _dodaj(conn)
+    _dodaj(cfg, conn)
     _zapisz(cfg, conn, pierwsze_zlozenie=True)
     wynik = _zapisz(cfg, conn, korekta=True)
     assert wynik.cel_zlozenia == 2
@@ -730,7 +741,7 @@ def test_korekta_po_pierwszym_zlozeniu_ma_cel_dwa_i_wpis_w_dzienniku(baza):
 
 def test_korekta_bez_pierwszego_pliku_odmawia_bez_pliku(baza, tmp_path):
     cfg, conn = baza
-    _dodaj(conn)
+    _dodaj(cfg, conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zapisz(cfg, conn, korekta=True)
     assert blad.value.kod == "ryczalt.korekta_bez_pierwotnego"
@@ -741,7 +752,7 @@ def test_korekta_bez_pierwszego_pliku_odmawia_bez_pliku(baza, tmp_path):
 def test_korekta_nie_uznaje_pliku_na_zadanie_za_pierwotny(baza, tmp_path):
     """Plik CelZlozenia 0 za ten rok to nie pierwsze złożenie: korekta bez CelZlozenia 1 odmawia."""
     cfg, conn = baza
-    _dodaj(conn)
+    _dodaj(cfg, conn)
     _zapisz(cfg, conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zapisz(cfg, conn, korekta=True)
@@ -750,7 +761,7 @@ def test_korekta_nie_uznaje_pliku_na_zadanie_za_pierwotny(baza, tmp_path):
 
 def test_korekta_odmawia_okres_czesciowy(baza, tmp_path):
     cfg, conn = baza
-    _dodaj(conn)
+    _dodaj(cfg, conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zapisz(cfg, conn, od=date(2026, 1, 1), do=date(2026, 3, 31), korekta=True)
     assert blad.value.kod == "ryczalt.korekta_niepelny_rok"
@@ -759,7 +770,7 @@ def test_korekta_odmawia_okres_czesciowy(baza, tmp_path):
 
 def test_korekta_odmawia_rok_jeszcze_niezakonczony(baza, tmp_path):
     cfg, conn = baza
-    _dodaj(conn)
+    _dodaj(cfg, conn)
     _zapisz(cfg, conn, pierwsze_zlozenie=True)
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zapisz(cfg, conn, korekta=True, dzisiaj=date(2026, 12, 31))
@@ -768,7 +779,7 @@ def test_korekta_odmawia_rok_jeszcze_niezakonczony(baza, tmp_path):
 
 def test_korekta_odmawia_za_2026_bez_obowiazku_jpk_v7m(tmp_path):
     cfg, conn = _zbuduj_baze(tmp_path, status_vat="zwolniony", czestotliwosc="kwartalna")
-    _dodaj(conn)
+    _dodaj(cfg, conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zapisz(cfg, conn, korekta=True)
     assert blad.value.kod == "ryczalt.korekta_bez_obowiazku"
@@ -777,7 +788,7 @@ def test_korekta_odmawia_za_2026_bez_obowiazku_jpk_v7m(tmp_path):
 
 def test_pierwsze_zlozenie_razem_z_korekta_odmawia(baza, tmp_path):
     cfg, conn = baza
-    _dodaj(conn)
+    _dodaj(cfg, conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zapisz(cfg, conn, pierwsze_zlozenie=True, korekta=True)
     assert blad.value.kod == "ryczalt.cel_sprzeczny"
@@ -788,8 +799,8 @@ def test_lista_roku_odcina_wpis_z_pierwszego_dnia_nastepnego_roku(baza):
     """LOW 5: `ewidencja` (lista roku w oknie, CLI i na stronie) filtruje po dacie uzyskania.
     Wpis z 31.12 należy do roku, wpis z 1.01 następnego roku już nie."""
     cfg, conn = baza
-    _dodaj(conn, data_uzyskania=date(2026, 12, 31), dowod="FV/26")
-    _dodaj(conn, data_uzyskania=date(2027, 1, 1), dowod="FV/27")
+    _dodaj(cfg, conn, data_uzyskania=date(2026, 12, 31), dowod="FV/26")
+    _dodaj(cfg, conn, data_uzyskania=date(2027, 1, 1), dowod="FV/27")
     assert [w.numer_dowodu for w in uslugi_ryczalt.ewidencja(conn, 2026).wiersze] == ["FV/26"]
     assert [w.numer_dowodu for w in uslugi_ryczalt.ewidencja(conn, 2027).wiersze] == ["FV/27"]
 
@@ -797,8 +808,8 @@ def test_lista_roku_odcina_wpis_z_pierwszego_dnia_nastepnego_roku(baza):
 def test_zaliczka_miesiaca_odlicza_polowe_zaplaconej_zdrowotnej(baza):
     # 10 000 zł w marcu, pkt 2b (12 %). Składka za luty zapłacona 20.03 (498,35 zł): odliczenie
     # 249,18 zł, podatek (10 000 minus 249,18) × 12 % = 1 170,10 zł (art. 11 ust. 1a, art. 21 ust. 1).
-    _cfg, conn = baza
-    _dodaj(conn, kwota="10000", punkt="2b", data_uzyskania=date(2026, 3, 1))
+    cfg, conn = baza
+    _dodaj(cfg, conn, kwota="10000", punkt="2b", data_uzyskania=date(2026, 3, 1))
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
@@ -814,17 +825,17 @@ def test_zaliczka_miesiaca_odlicza_polowe_zaplaconej_zdrowotnej(baza):
 
 
 def test_zaliczka_miesiaca_bez_wplaty_nie_odlicza(baza):
-    _cfg, conn = baza
-    _dodaj(conn, kwota="10000", punkt="2b", data_uzyskania=date(2026, 3, 1))
+    cfg, conn = baza
+    _dodaj(cfg, conn, kwota="10000", punkt="2b", data_uzyskania=date(2026, 3, 1))
     wynik = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")
     assert wynik.odliczenie_zdrowotnej == Decimal("0")
     assert wynik.zaliczka == Decimal("1200.00")
 
 
 def test_skladka_zdrowotna_miesiaca_liczy_od_przychodu_narastajaco(baza):
-    _cfg, conn = baza
+    cfg, conn = baza
     for m in range(1, 8):
-        _dodaj(conn, kwota="5000" if m <= 6 else "50000", punkt="2b", data_uzyskania=date(2026, m, 1), dowod=f"FV/{m}")
+        _dodaj(cfg, conn, kwota="5000" if m <= 6 else "50000", punkt="2b", data_uzyskania=date(2026, m, 1), dowod=f"FV/{m}")
     wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-07")
     assert wynik.przychod_narastajaco == Decimal("80000")
     assert wynik.skladka == Decimal("830.58")
@@ -832,9 +843,9 @@ def test_skladka_zdrowotna_miesiaca_liczy_od_przychodu_narastajaco(baza):
 
 def test_rozliczenie_zdrowotnej_roku_z_przychodem_330000(baza):
     # 8 638,04 zł należnych w miesiącach, roczna 17 940,48 zł, wpłacone 8 638,04 zł: dopłata 9 302,44 zł.
-    _cfg, conn = baza
+    cfg, conn = baza
     for m in range(1, 13):
-        _dodaj(conn, kwota="5000" if m <= 6 else "50000", punkt="2b", data_uzyskania=date(2026, m, 1), dowod=f"FV/{m}")
+        _dodaj(cfg, conn, kwota="5000" if m <= 6 else "50000", punkt="2b", data_uzyskania=date(2026, m, 1), dowod=f"FV/{m}")
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
@@ -849,7 +860,7 @@ def test_rozliczenie_zdrowotnej_roku_z_przychodem_330000(baza):
 
 
 def test_rozliczenie_zdrowotnej_2027_odmawia_bez_przecietnego_wynagrodzenia(baza):
-    _cfg, conn = baza
+    cfg, conn = baza
     with pytest.raises(PodatkiError) as blad:
         uslugi_ryczalt.rozliczenie_zdrowotnej_roku(conn, rok=2027, miesiace=12)
     assert blad.value.kod == "podatki.brak_reguly"
@@ -858,10 +869,10 @@ def test_rozliczenie_zdrowotnej_2027_odmawia_bez_przecietnego_wynagrodzenia(baza
 def test_pit28_roczny_sumuje_zaliczki_miesieczne_i_polowe_skladki(baza):
     # Ten sam przykład co dla dopłaty: 330 000 zł, zapłacone 8 638,04 zł. Połowa składki
     # odliczona od przychodu roku to 4 319,02 zł; zaliczki to suma dwunastu miesięcy z ewidencji.
-    _cfg, conn = baza
+    cfg, conn = baza
     zasiej_zus_wlasciciela(conn, rok=2026)
     for m in range(1, 13):
-        _dodaj(conn, kwota="5000" if m <= 6 else "50000", punkt="2b", data_uzyskania=date(2026, m, 1), dowod=f"FV/{m}")
+        _dodaj(cfg, conn, kwota="5000" if m <= 6 else "50000", punkt="2b", data_uzyskania=date(2026, m, 1), dowod=f"FV/{m}")
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
@@ -907,12 +918,12 @@ def _zdrowotna(conn, *, data_wplaty: date, okres: str, kwota: str) -> None:
     )
 
 
-def _przychod_2026(conn, *, grudzien: str | None) -> None:
+def _przychod_2026(cfg, conn, *, grudzien: str | None) -> None:
     """Przychód 10 000 zł w każdym miesiącu 2026 r. (pkt 2b, 12 %), a grudzień tylko gdy podany."""
     for m in range(1, 12):
-        _dodaj(conn, kwota="10000", punkt="2b", dowod=f"FV/{m}", data_uzyskania=date(2026, m, 1))
+        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod=f"FV/{m}", data_uzyskania=date(2026, m, 1))
     if grudzien is not None:
-        _dodaj(conn, kwota=grudzien, punkt="2b", dowod="FV/12", data_uzyskania=date(2026, 12, 1))
+        _dodaj(cfg, conn, kwota=grudzien, punkt="2b", dowod="FV/12", data_uzyskania=date(2026, 12, 1))
 
 
 def _skladki_2026(conn) -> None:
@@ -940,9 +951,9 @@ def test_poz_105_liczy_sie_z_roku_a_nie_z_miesiecy(baza):
     # poz. 105 = 2 500 zł. Składki społeczne 12 × 1 788,29 zł (poz. 98) też schodzą z podstawy:
     # 120 000 − 21 459,48 − 2 500 = 96 040,52 zł, zaokrąglone do złotego 96 041 zł, × 12 % = 11 524,92 zł,
     # czyli 11 525 zł. Miesięczne zaliczki (14 100 zł) są bez składek społecznych, bo wchodzą tylko do zeznania.
-    _cfg, conn = baza
+    cfg, conn = baza
     zasiej_zus_wlasciciela(conn, rok=2026)
-    _przychod_2026(conn, grudzien="10000")
+    _przychod_2026(cfg, conn, grudzien="10000")
     _skladki_2026(conn)
     wynik = uslugi_ryczalt.pit28_roczny(conn, rok=2026)
     assert wynik.odliczenie_zdrowotnej_roku == Decimal("2500.00")
@@ -955,9 +966,9 @@ def test_grudzien_bez_przychodu_nie_traci_odliczenia_rocznego(baza):
     # Podstawa po składkach społecznych (poz. 98, 21 459,48 zł) i zdrowotnej: 110 000 − 21 459,48 − 2 500 =
     # 86 040,52 zł, zaokrąglone do złotego 86 041 zł, ryczałt 10 325 zł. Miesięczne zaliczki sumują się
     # do 12 924 zł, więc nadpłata to 2 599 zł.
-    _cfg, conn = baza
+    cfg, conn = baza
     zasiej_zus_wlasciciela(conn, rok=2026)
-    _przychod_2026(conn, grudzien=None)
+    _przychod_2026(cfg, conn, grudzien=None)
     _skladki_2026(conn)
     wynik = uslugi_ryczalt.pit28_roczny(conn, rok=2026)
     assert wynik.odliczenie_zdrowotnej_roku == Decimal("2500.00")
@@ -989,13 +1000,40 @@ def test_rok_na_ryczalcie_ma_pozycje_pit28_a_nie_pit36l(tmp_path):
             adres_urzedu="ul. Testowa 1",
         )
         zasiej_zus_wlasciciela(conn, rok=2026)
-        _przychod_2026(conn, grudzien="10000")
+        _przychod_2026(cfg, conn, grudzien="10000")
         _skladki_2026(conn)
         pozycja = uslugi_podatki._pozycja_pit36l(
             conn, 2026, stawki_dostepne=True, od_dzialalnosci=cfg.data_rozpoczecia
         )
         assert pozycja.nazwa == "PIT-28"
         assert pozycja.status == uslugi_podatki.STATUS_GOTOWE, pozycja.powod
+    finally:
+        conn.close()
+
+
+def test_formy_roku_liczy_miesiace_od_startu_dzialalnosci_a_nie_z_kpir(tmp_path):
+    # Liniowy do 30.06.2026, ryczałt od 1.07.2026, działalność od 14.07.2026. Rok 2026 nie ma wpisów KPiR (ewidencja
+    # ryczałtu go nie prowadzi), więc liczą się miesiące od startu: sam ryczałt. Start od 1.01.2026 dorzuca liniowy
+    # z pierwszego półrocza. Forma roku nie jest odmową, mimo braku KPiR.
+    from eliczydlo.podatki import pit36_roczny
+
+    cfg, conn = _zbuduj_baze(tmp_path, forma="liniowy", obowiazuje_od=date(2025, 1, 1))
+    try:
+        podatki_profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 7, 1),
+            forma_opodatkowania="ryczalt",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1",
+        )
+        assert pit36_roczny.formy_wystepujace_w_roku(conn, 2026, od_dzialalnosci=cfg.data_rozpoczecia) == {"ryczalt"}
+        assert pit36_roczny.formy_wystepujace_w_roku(conn, 2026, od_dzialalnosci=date(2026, 1, 1)) == {
+            "liniowy",
+            "ryczalt",
+        }
     finally:
         conn.close()
 
@@ -1017,7 +1055,7 @@ def test_skladka_za_okres_na_liniowym_nie_wchodzi_do_ryczaltu(tmp_path):
             adres_urzedu="ul. Testowa 1",
         )
         zasiej_zus_wlasciciela(conn, rok=2026)
-        _przychod_2026(conn, grudzien="10000")
+        _przychod_2026(cfg, conn, grudzien="10000")
         _skladki_2026(conn)
         wynik = uslugi_ryczalt.pit28_roczny(conn, rok=2026)
         assert wynik.odliczenie_zdrowotnej_roku == Decimal("2200.00")
@@ -1027,30 +1065,62 @@ def test_skladka_za_okres_na_liniowym_nie_wchodzi_do_ryczaltu(tmp_path):
 
 
 def test_krok_6_miesiaca_na_ryczalcie_chce_zaliczki_ryczaltu_a_nie_pit(baza):
-    # Przychód 10 000 zł z pkt 2b (12 %) i zero składki zdrowotnej: zaliczka 10 000 × 12 % = 1 200 zł
-    # (art. 21 ust. 1 ustawy o zryczałtowanym podatku). Krok 6 ma pokazać tę zaliczkę jako
-    # `zaliczka_ryczaltu` (PPE), a nie PIT-36L. Zaliczka PIT wpisana za miesiąc na ryczałcie nie zamyka kroku.
+    # Przychód 10 000 zł z pkt 2b (12 %): zaliczka 10 000 × 12 % = 1 200 zł (art. 21 ust. 1 ustawy o
+    # zryczałtowanym podatku). Krok 6 ma pokazać tę zaliczkę jako `zaliczka_ryczaltu` (PPE), a nie PIT-36L.
+    # Zaliczka PIT wpisana za miesiąc na ryczałcie nie zamyka kroku.
+    # Miesiąc to sierpień: fikstura zaczyna działalność 14.07.2026, a krok 6 miesiąca sprzed startu zostaje
+    # „Oczekuje” (`stan_miesiaca`, `poza_zakresem`). Składka zdrowotna za sierpień: 9 228,64 zł × 60 % = 5 537,18 zł,
+    # × 9 % = 498,35 zł (przychód narastająco 10 000 zł poniżej progu 60 000 zł, art. 81 ust. 2e-2f).
+    # Składki społeczne właściciela za sierpień, poza DRA: 1 788,29 zł (IV.37) + FP 2,45 % z 5 652 zł = 138,47 zł,
+    # razem 1 926,76 zł. Bez kartoteki ZUS właściciela ta pozycja nie ma kwoty, więc krok zostaje „Oczekuje”.
     from eliczydlo.uslugi import rozliczenie
 
     cfg, conn = baza
-    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-    platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
+    zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=(8,))
+    _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/8", data_uzyskania=date(2026, 8, 1))
+    platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 10))
     pozycja = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
     assert pozycja.kwota == Decimal("1200")
     assert not any(p.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT for p in platnosci.pozycje)
 
     def krok_6() -> str:
-        stan = rozliczenie.stan_miesiaca(cfg, conn, "2026-03")
+        stan = rozliczenie.stan_miesiaca(cfg, conn, "2026-08")
         return next(k.status for k in stan.kroki if k.numer == 6)
 
-    _zdrowotna(conn, data_wplaty=date(2026, 4, 20), okres="2026-03", kwota="498.35")
+    _zdrowotna(conn, data_wplaty=date(2026, 9, 20), okres="2026-08", kwota="498.35")
     wplaty.zapisz(
-        conn, rodzaj=wplaty.RODZAJ_VAT, data_wplaty=date(2026, 4, 25), okres="2026-03", kwota=Decimal("50")
+        conn, rodzaj=wplaty.RODZAJ_VAT, data_wplaty=date(2026, 9, 25), okres="2026-08", kwota=Decimal("50")
     )
     wplaty.zapisz(
-        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 4, 20), okres="2026-03", kwota=Decimal("1200")
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 9, 20), okres="2026-08", kwota=Decimal("1200")
     )
     assert krok_6() == "Oczekuje"
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        data_wplaty=date(2026, 9, 20),
+        okres="2026-08",
+        kwota=Decimal("1200"),
+    )
+    assert krok_6() == "Oczekuje"
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 9, 10),
+        okres="2026-08",
+        kwota=Decimal("1926.76"),
+    )
+    assert krok_6() == "Zakończone"
+
+
+def test_zarejestrowano_liczy_wplate_zaliczki_ryczaltu(baza):
+    # Ryczałt miesięczny, przychód 10 000 zł pkt 2b (12 %) w marcu 2026: zaliczka 1 200 zł (art. 21 ust. 1).
+    # Wpłata 1 200 zł jako zaliczka ryczałtu (PPE) ma być w „Zarejestrowano” i w zapłaconym pozycji.
+    # Dawniej suma czytała wpłaty PIT-36L, więc zostawało 0,00 zł.
+    from eliczydlo.uslugi import rozliczenie
+
+    cfg, conn = baza
+    _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
@@ -1058,7 +1128,109 @@ def test_krok_6_miesiaca_na_ryczalcie_chce_zaliczki_ryczaltu_a_nie_pit(baza):
         okres="2026-03",
         kwota=Decimal("1200"),
     )
-    assert krok_6() == "Zakończone"
+    platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 21))
+    pozycja = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
+    assert pozycja.zaplacono == Decimal("1200")
+    assert platnosci.zarejestrowano == Decimal("1200")
+
+
+def test_krok_6_kwartalnika_pokazuje_kwote_kwartalu_tylko_w_miesiacu_3(tmp_path):
+    # Ryczałt z wpłatami kwartalnymi (art. 21 ust. 1a), 2026 r. (działalność z 2026 r., więc bez kursu NBP).
+    # Pkt 1 = 17 %, po 1 000 zł przychodu w każdym miesiącu I kwartału: 3 × 170,00 zł = 510,00 zł.
+    # Miesiące 1 i 2 nie mają zobowiązania, zdanie informacyjne to mówi. W marcu: kwota kwartału, termin
+    # 20.04.2026 i tytuł PPE 26K01. Wpłata 200 zł zostawia 310 zł, a kod QR niesie ten tytuł kwartalny.
+    from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+    from eliczydlo.uslugi import rozliczenie
+
+    cfg, conn = _zbuduj_baze(tmp_path, wplaty_ryczaltu="kwartalna")
+    try:
+        for m in (1, 2, 3):
+            _dodaj(cfg, conn, kwota="1000", punkt="1", dowod=f"FV/{m}", data_uzyskania=date(2026, m, 10))
+        styczen = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-01", dzisiaj=date(2026, 2, 1))
+        assert not any(p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU for p in styczen.pozycje)
+        assert any("miesięcu 3" in zdanie for zdanie in styczen.informacje)
+
+        marzec = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
+        pozycja = next(p for p in marzec.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
+        assert pozycja.kwota == Decimal("510")
+        assert pozycja.termin == "2026-04-20"
+        assert pozycja.tytul_przelewu.startswith("PPE 26K01")
+
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            data_wplaty=date(2026, 4, 15),
+            okres="2026-03",
+            kwota=Decimal("200"),
+        )
+        kod = uslugi_przelew_qr.generuj(
+            cfg,
+            conn,
+            "2026-03",
+            wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            kontekst=kontekst_testowy("kod QR ryczaltu kwartalnego"),
+            dzisiaj=date(2026, 4, 10),
+        )
+        assert kod.kwota == Decimal("310")
+        assert "PPE 26K01" in kod.lancuch
+    finally:
+        conn.close()
+
+
+def test_krok_6_kwartalnika_wplata_na_styczen_liczy_sie_w_marcu(tmp_path):
+    # Ryczałt kwartalny, 2026 r. (działalność z 2026 r., bez kursu NBP). Pkt 1 = 17 %, po 1 000 zł w każdym miesiącu
+    # I kwartału: 3 × 170,00 zł = 510,00 zł. Wpłata 300 zł zapisana na styczeń (jeden wpis na dowolny miesiąc kwartału).
+    # W marcu pozycja ma zapłacone 300 zł, a kod QR niesie resztkę 510 - 300 = 210 zł.
+    from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+    from eliczydlo.uslugi import rozliczenie
+
+    cfg, conn = _zbuduj_baze(tmp_path, wplaty_ryczaltu="kwartalna")
+    try:
+        for m in (1, 2, 3):
+            _dodaj(cfg, conn, kwota="1000", punkt="1", dowod=f"FV/{m}", data_uzyskania=date(2026, m, 10))
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            data_wplaty=date(2026, 2, 15),
+            okres="2026-01",
+            kwota=Decimal("300"),
+        )
+        marzec = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
+        pozycja = next(p for p in marzec.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
+        assert pozycja.kwota == Decimal("510")
+        assert pozycja.zaplacono == Decimal("300")
+        kod = uslugi_przelew_qr.generuj(
+            cfg,
+            conn,
+            "2026-03",
+            wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            kontekst=kontekst_testowy("kod QR ryczaltu kwartalnego, wplata na styczen"),
+            dzisiaj=date(2026, 4, 10),
+        )
+        assert kod.kwota == Decimal("210")
+    finally:
+        conn.close()
+
+
+def test_kod_qr_zaliczki_ryczaltu_miesiecznej_niesie_symbol_ppe_i_kwote_kroku_6(baza):
+    # Ta sama baza co krok 6: 10 000 zł z pkt 2b (12 %) w sierpniu 2026 r. daje zaliczkę 1 200 zł. Symbol
+    # zaliczki ryczałtu w mikrorachunku to PPE (wykaz MF), więc tytuł kodu to „PPE 26M08 / NIP nip”, a kwota ta
+    # sama co w kroku 6, bo kod bierze kwotę z tej samej pozycji.
+    from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+
+    cfg, conn = baza
+    zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=(8,))
+    _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/8", data_uzyskania=date(2026, 8, 1))
+    kod = uslugi_przelew_qr.generuj(
+        cfg,
+        conn,
+        "2026-08",
+        wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        kontekst=kontekst_testowy("kod QR ryczaltu miesiecznego"),
+        dzisiaj=date(2026, 9, 10),
+    )
+    assert kod.kwota == Decimal("1200")
+    assert kod.tytul == f"PPE 26M08 / NIP {cfg.firma_nip}"
 
 
 def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
@@ -1077,7 +1249,10 @@ def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
     assert "'ryczalt'" in pit.instrukcja_rachunku
     assert "'ryczalt'" in skladka.instrukcja_rachunku
     assert vat.kwota_dec == Decimal("230.00")
-    assert dane.do_zaplaty_razem_dec == Decimal("230.00")
+    # Suma bez PIT i składki nie jest pełna: program nazywa brakujące kwoty zamiast pokazać sam VAT.
+    assert dane.do_zaplaty_razem_dec is None
+    assert "suma niepełna" in dane.do_zaplaty_razem
+    assert "PIT, składka zdrowotna" in dane.do_zaplaty_razem
 
 
 def _zaplacona_skladka_lipca(conn) -> None:
@@ -1146,10 +1321,10 @@ def test_najem_prywatny_nie_dostaje_odliczenia_ani_nie_podnosi_limitu(baza):
     # Składka 498,35 zł za luty zapłacona 20.03 daje połowę 249,18 zł. Odliczenie to najwyżej przychód
     # z art. 6 ust. 1, czyli 100 zł; najem 5 000 zł go nie podnosi. Zaliczka: (100 − 100) × 12 % = 0 zł
     # i 5 000 × 8,5 % = 425 zł od najmu bez odliczenia.
-    _cfg, conn = baza
-    _dodaj(conn, kwota="100", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    cfg, conn = baza
+    _dodaj(cfg, conn, kwota="100", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
     _dodaj(
-        conn, kwota="5000", punkt="4", dowod="FV/N", data_uzyskania=date(2026, 3, 2), najem_prywatny=True
+        cfg, conn, kwota="5000", punkt="4", dowod="FV/N", data_uzyskania=date(2026, 3, 2), najem_prywatny=True
     )
     _zdrowotna(conn, data_wplaty=date(2026, 3, 20), okres="2026-02", kwota="498.35")
     wynik = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")
@@ -1161,8 +1336,8 @@ def test_prog_skladki_zdrowotnej_pomniejsza_przychod_o_skladki_spoleczne(baza):
     # Art. 81 ust. 2g: przychody pomniejsza się o zapłacone składki społeczne. Przychód 65 000 zł, zapłacone
     # składki społeczne 10 000 zł: podstawa progu 55 000 zł, a to poniżej 60 000 zł, więc 60 % przeciętnego
     # wynagrodzenia i składka 9 % z 5 537,20 zł = 498,35 zł (przed zmianą 830,58 zł, z pełnego przychodu).
-    _cfg, conn = baza
-    _dodaj(conn, kwota="65000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
+    cfg, conn = baza
+    _dodaj(cfg, conn, kwota="65000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
@@ -1179,10 +1354,10 @@ def test_prog_skladki_zdrowotnej_pomniejsza_przychod_o_skladki_spoleczne(baza):
 def test_najem_prywatny_nie_wchodzi_do_progu_skladki_zdrowotnej(baza):
     # Działalność 50 000 zł i najem prywatny 20 000 zł: próg liczy się z 50 000 zł (60 %), składka 498,35 zł,
     # a nie z 70 000 zł (830,58 zł).
-    _cfg, conn = baza
-    _dodaj(conn, kwota="50000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
+    cfg, conn = baza
+    _dodaj(cfg, conn, kwota="50000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
     _dodaj(
-        conn, kwota="20000", punkt="4", dowod="FV/N", data_uzyskania=date(2026, 1, 16), najem_prywatny=True
+        cfg, conn, kwota="20000", punkt="4", dowod="FV/N", data_uzyskania=date(2026, 1, 16), najem_prywatny=True
     )
     wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-06")
     assert wynik.przychod_do_progu == Decimal("50000")
@@ -1193,9 +1368,9 @@ def test_dzialalnosc_punktu_4_dostaje_odliczenie_a_najem_nie(baza):
     # Noclegi (pkt 4 lit. c) to działalność, nie najem prywatny (art. 6 ust. 1a), więc wchodzą w odliczenie
     # połowy składki (art. 11 ust. 1a). Ręcznie: składka 498,35 zł, odliczenie 249,18 zł, zaliczka
     # (10 000 − 249,18) × 8,5 % = 828,82 zł. Przed poprawką odliczenia nie było, a zaliczka wynosiła 850,00 zł.
-    _cfg, conn = baza
+    cfg, conn = baza
     _dodaj(
-        conn, kwota="10000", punkt="4", dowod="FV/noclegi", data_uzyskania=date(2026, 3, 2), najem_prywatny=False
+        cfg, conn, kwota="10000", punkt="4", dowod="FV/noclegi", data_uzyskania=date(2026, 3, 2), najem_prywatny=False
     )
     _zdrowotna(conn, data_wplaty=date(2026, 3, 20), okres="2026-02", kwota="498.35")
     wynik = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")
@@ -1205,19 +1380,19 @@ def test_dzialalnosc_punktu_4_dostaje_odliczenie_a_najem_nie(baza):
 
 
 def test_punkt_4_bez_cechy_najmu_odmawia_przed_zapisem(baza):
-    _cfg, conn = baza
+    cfg, conn = baza
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _dodaj(conn, kwota="1000", punkt="4", dowod="FV/x", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="1000", punkt="4", dowod="FV/x", data_uzyskania=date(2026, 3, 1))
     assert blad.value.kod == "ryczalt.najem_brak_cechy"
     with pytest.raises(NieprawidloweDaneError) as blad_innego:
-        _dodaj(conn, kwota="1000", punkt="2b", dowod="FV/y", data_uzyskania=date(2026, 3, 1), najem_prywatny=True)
+        _dodaj(cfg, conn, kwota="1000", punkt="2b", dowod="FV/y", data_uzyskania=date(2026, 3, 1), najem_prywatny=True)
     assert blad_innego.value.kod == "ryczalt.najem_nie_dotyczy"
 
 
 def test_wpis_punktu_4_sprzed_migracji_blokuje_liczenie_do_ustalenia_cechy(baza):
     # Wpis punktu 4 bez cechy (sprzed migracji 0252) nie dostaje cichej wartości: zaliczka odmawia z nazwą
     # polecenia, a po `ustaw_najem_prywatny` liczy się jak wpis z cechą.
-    _cfg, conn = baza
+    cfg, conn = baza
     wpis = uslugi_ryczalt._wstaw_wiersz(
         conn,
         data_wpisu=date(2026, 3, 2),
@@ -1227,6 +1402,7 @@ def test_wpis_punktu_4_sprzed_migracji_blokuje_liczenie_do_ustalenia_cechy(baza)
         punkt="4",
         stawka_procent="8.5",
         korygowany_id=None,
+        zdjeto_z_id=None,
         podmiot_powiazany=False,
         najem_prywatny=None,
         dane_kontrahenta=uslugi_ryczalt.DaneKontrahenta(None, None, None, None),
@@ -1266,7 +1442,7 @@ def test_roczna_zdrowotna_liczy_wplaty_za_okresy_a_nie_dzien_przelewu(tmp_path):
             nazwa_urzedu="Urząd Skarbowy Testowy",
             adres_urzedu="ul. Testowa 1",
         )
-        _dodaj(conn, kwota="50000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="50000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         _zdrowotna(conn, data_wplaty=date(2026, 1, 20), okres="2025-12", kwota="498.35")
         for m in range(1, 13):
             data_wplaty = date(2026, m + 1, 20) if m < 12 else date(2027, 1, 20)
@@ -1282,8 +1458,8 @@ def test_roczna_zdrowotna_liczy_wplaty_za_okresy_a_nie_dzien_przelewu(tmp_path):
 def test_skladki_spoleczne_ida_do_zeznania_a_nie_do_zaliczek(baza):
     # Pełne składki społeczne właściciela za 2026 r., 12 × 1 788,29 zł (poz. 98), wchodzą do zeznania,
     # a nie do miesięcznej zaliczki: za marzec to nadal 10 000 × 12 % = 1 200 zł.
-    _cfg, conn = baza
-    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    cfg, conn = baza
+    _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
     zasiej_zus_wlasciciela(conn, rok=2026)
     wynik = uslugi_ryczalt.pit28_roczny(conn, rok=2026)
     assert wynik.skladki_spoleczne_roku == Decimal("21459.48")
@@ -1294,7 +1470,7 @@ def test_pit28_bez_wplaty_skladki_odmawia_tym_samym_kodem_co_pit36l(baza):
     # Kartoteka każe płacić składkę za każdy miesiąc 2026 r., a za marzec nie ma wpłaty. PIT-36L liczy
     # odliczenie funkcją `odliczenie_zaplacone_w_roku` i tą funkcją odmawia (pit36l_roczny), więc PIT-28
     # musi odmawiać tym samym kodem i tym samym tekstem.
-    _cfg, conn = baza
+    cfg, conn = baza
     zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=(3,))
     with pytest.raises(PodatkiError) as blad_pit28:
         uslugi_ryczalt.pit28_roczny(conn, rok=2026)
@@ -1307,7 +1483,7 @@ def test_pit28_bez_wplaty_skladki_odmawia_tym_samym_kodem_co_pit36l(baza):
 
 def test_pit28_bez_kartoteki_ubezpieczen_odmawia(baza):
     # Bez kartoteki program nie wie, czy za miesiące ryczałtu jest składka do zapłacenia, więc nie liczy zeznania.
-    _cfg, conn = baza
+    cfg, conn = baza
     with pytest.raises(PodatkiError):
         uslugi_ryczalt.pit28_roczny(conn, rok=2026)
 
@@ -1316,7 +1492,7 @@ def test_pit28_nie_kontroluje_skladki_za_miesiac_na_innej_formie(baza):
     # Ryczałt do 30.06.2026, potem liniowy. Składki za miesiące od lipca do grudnia są na liniowym, więc ich odliczenie
     # należy do PIT-36L i brak wpłat za te miesiące nie blokuje PIT-28. Za pierwsze sześć miesięcy wpłaty są
     # pełne: poz. 98 = 6 × 1 788,29 zł = 10 729,74 zł.
-    _cfg, conn = baza
+    cfg, conn = baza
     podatki_profil.zaplanuj_zmiane(
         conn,
         obowiazuje_od=date(2026, 7, 1),
@@ -1335,8 +1511,8 @@ def test_pit28_nie_kontroluje_skladki_za_miesiac_na_innej_formie(baza):
 def test_miesiac_startu_dzialalnosci_liczy_sie_od_dnia_startu(tmp_path):
     # Profil ryczałtu od 15.03.2026 (start działalności). Na 1.03 profilu nie ma, więc marzec rozstrzyga się
     # dniem startu (profil.dzien_profilu_w_okresie), a styczeń i luty są przed startem i nie mają formy.
-    _cfg_, conn = _zbuduj_baze(tmp_path, obowiazuje_od=date(2026, 3, 15))
-    _dodaj(conn, kwota="10000", punkt="2b", data_uzyskania=date(2026, 3, 20))
+    cfg, conn = _zbuduj_baze(tmp_path, obowiazuje_od=date(2026, 3, 15))
+    _dodaj(cfg, conn, kwota="10000", punkt="2b", data_uzyskania=date(2026, 3, 20))
     # 10 000 zł × 12 % = 1 200,00 zł, bez odliczenia składki (brak wpłat).
     assert uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03").zaliczka == Decimal("1200.00")
     assert uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-03").przychod_narastajaco == Decimal("10000")

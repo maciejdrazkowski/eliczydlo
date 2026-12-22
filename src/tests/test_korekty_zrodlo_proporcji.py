@@ -168,15 +168,19 @@ def test_podstawa_spoza_kodow_programu_to_odmowa_bez_zapisu(conn):
 
 def test_pojazd_86a_uzupelniony_nie_daje_k45_ani_wyjasnienia(conn):
     oznacz_profil_vat(conn)
-    # Zakup 2026: VAT 230 zł, połowa odliczenia (50 %). Połowa VAT z art. 86a nie podlega proporcji z art. 90, więc
-    # korekta roczna za 2026 jest zero i wiersz nie wraca do wyjaśnień w 01.2027.
+    # Zakup 2026: VAT 230 zł, proporcja 50 %. Źródło pojazd_86a wpisane tą drogą nie daje udziału pojazdu przy wierszu
+    # (`udzial_pojazdu` puste), więc korekta roczna go nie bierze i wiersz nie wraca do wyjaśnień w 01.2027.
+    # Z przepisu to nie jest oczywiste: art. 86a ust. 1 daje 50 % VAT (115 zł) jako podatek naliczony, a art. 90 i art. 91
+    # ust. 1 stosują proporcję do tej kwoty. Jeżeli 50 % wiersza to sam udział pojazdu przy proporcji wstępnej 100 %, to przy
+    # proporcji roku 60 % odliczenie wynosi 115 × 0,6 = 69 zł, czyli korekta −46 zł. Wiersz bez udziału nie mówi, czy tak
+    # jest, więc program tej kwoty nie liczy; rozstrzygnięcie należy do właściciela.
     faktura = _zakup_bez_zrodla(conn)
     _sprzedaz_2026_proporcja_60(conn)
 
     zdanie = _uzupelnij(conn, faktura, "pojazd_86a")
 
     assert _podstawa(conn, faktura) == "pojazd_86a"
-    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {}
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {}
     _, zakup_styczen = korekty_vat.wiersze_okresu(conn, "2027-01")
     assert zakup_styczen == ()
     assert list(korekty_vat.wyjasnienia_okresu(conn, "2027-01")) == []
@@ -196,7 +200,7 @@ def test_prewspolczynnik_idzie_do_wyjasnien_tylko_w_okresie_korekty(conn):
     assert _podstawa(conn, faktura) == "prewspolczynnik_86_2a"
     assert "w okresie korekty rocznej 2027-01" in zdanie
     assert "po tym okresie nie wraca" in zdanie
-    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {}
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {}
     styczen = list(korekty_vat.wyjasnienia_okresu(conn, "2027-01"))
     assert [(w.rodzaj, w.faktura_id, w.kwota) for w in styczen] == [("podstawa_nieznana", faktura, Decimal("230.00"))]
     assert "art. 86 ust. 2a" in styczen[0].powod
@@ -213,13 +217,28 @@ def test_korekta_roczna_po_uzupelnieniu_zrodla_policzona_recznie(conn):
     _sprzedaz_2026_proporcja_60(conn)
 
     # Bez źródła wiersz idzie do wyjaśnień, a nie do kwoty K_45.
-    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {}
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {}
 
     _uzupelnij(conn, faktura, "art90")
 
-    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {faktura: Decimal("23.00")}
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {faktura: Decimal("23.00")}
     _, zakup_styczen = korekty_vat.wiersze_okresu(conn, "2027-01")
     assert [w.kwoty for w in zakup_styczen] == [{"k_45": Decimal("23.00")}]
+
+
+def test_uzupelnienie_art90_zdejmuje_nieznany_udzial_i_korekta_liczy_wiersz(conn):
+    oznacz_profil_vat(conn)
+    # Wiersz importu sprzed udziału pojazdu (migracja 0452): źródło art. 90 odpowiada, że to nie pojazd-50,
+    # więc liczy się jak wyżej: 115 − 92 = +23 zł.
+    faktura = _zakup_bez_zrodla(conn)
+    conn.execute("UPDATE rejestr_vat_zakup SET udzial_pojazdu = 'nieznany' WHERE faktura_zakupu_id = ?", (faktura,))
+    _sprzedaz_2026_proporcja_60(conn)
+
+    _uzupelnij(conn, faktura, "art90")
+
+    wynik = korekty_vat.korekty_roczne(conn, 2026)
+    assert wynik.zakup == {faktura: Decimal("23.00")}
+    assert wynik.nieznane == ()
 
 
 def test_zlozony_jpk_nie_blokuje_uzupelnienia_i_mowi_o_korekcie_poza_programem(conn):
@@ -237,7 +256,7 @@ def test_zlozony_jpk_nie_blokuje_uzupelnienia_i_mowi_o_korekcie_poza_programem(c
     zdanie = _uzupelnij(conn, faktura, "art90")
 
     assert _podstawa(conn, faktura) == "art90"
-    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {faktura: Decimal("23.00")}
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {faktura: Decimal("23.00")}
     assert "Za 2027-01 złożono już JPK" in zdanie
     assert "poza programem" in zdanie
 
@@ -272,7 +291,7 @@ def test_korekta_roczna_pojazdu_z_szacunku_policzona_recznie(conn):
     # Zakup: udział 50 % × 0,4 odliczenia → nieodliczone 230 × 0,6 = 138 zł.
     # Rok zakończony: udział 50 % × proporcja roku 0,6 = 0,3 → nieodliczone 230 × 0,7 = 161 zł.
     # Korekta art. 91 ust. 1: 138 − 161 = −23 zł (odliczono mniej, niż wynika z proporcji roku).
-    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {faktura: Decimal("-23.00")}
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {faktura: Decimal("-23.00")}
 
 
 def test_szacunek_zly_poza_zakresem_to_odmowa_bez_zapisu(conn):
@@ -412,6 +431,40 @@ def test_srodek_bez_danych_oddania_to_pozycja_do_wyjasnien_a_nie_zero(conn):
         ("podstawa_nieznana", faktura, Decimal("11500.00"))
     ]
     assert "Brak danych środka" in wyjasnienia[0].powod
+
+
+def test_srodek_z_nieznanym_udzialem_pojazdu_to_wyjasnienie_a_nie_k44(conn):
+    # Środek 50 000 zł netto, VAT 11 500 zł, częściowe prawo sprzed udziału pojazdu (migracja 0452): nie wiadomo, czy to
+    # pojazd-50, więc K_44 nie ma, a w 01.2027 jest pozycja do wyjaśnień na cały VAT z faktury.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_z_proporcja(conn, netto="50000.00", vat="11500.00")
+    conn.execute("UPDATE rejestr_vat_zakup SET udzial_pojazdu = 'nieznany' WHERE faktura_zakupu_id = ?", (faktura,))
+    conn.commit()
+    _sprzedaz_2026_proporcja_80(conn)
+
+    assert _k44_w_okresie(conn, "2027-01") == []
+    wyjasnienia = list(korekty_vat.wyjasnienia_okresu(conn, "2027-01"))
+    assert [(w.rodzaj, w.faktura_id, w.kwota) for w in wyjasnienia] == [
+        ("udzial_nieznany", faktura, Decimal("11500.00"))
+    ]
+
+
+def test_srodek_bez_zrodla_z_nieznanym_udzialem_nie_ginie_z_wyjasnien(conn):
+    # Ten sam środek bez źródła proporcji: korekta roczna K_45 środków nie czyta, więc pozycję musi podać lista
+    # wierszy bez źródła.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_bez_danych(conn, netto="50000.00", vat="11500.00")
+    conn.execute(
+        "UPDATE rejestr_vat_zakup SET podstawa_czesciowego = NULL, udzial_pojazdu = 'nieznany' "
+        "WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    )
+    conn.commit()
+
+    wyjasnienia = list(korekty_vat.wyjasnienia_okresu(conn, "2027-01"))
+    assert [(w.rodzaj, w.faktura_id, w.kwota) for w in wyjasnienia] == [
+        ("podstawa_nieznana", faktura, Decimal("11500.00"))
+    ]
 
 
 def test_srodek_powyzej_15000_bez_rodzaju_to_pozycja_do_wyjasnien_a_nie_blad_jpk(conn):
@@ -646,3 +699,66 @@ def test_dane_srodka_zakupu_bez_srodka_trwalego_to_odmowa(conn):
         _zapisz_dane(conn, faktura, rok=2026, nieruchomosc=False)
 
     assert blad.value.kod == "korekty.nie_srodek_trwaly"
+
+
+def _np_i_obok_zwolnionej_2026(conn) -> None:
+    # 2026: 100 000 zł „np I” (K_11 bez K_12) i 100 000 zł zwolnione (K_10). Czy np I dałoby prawo w kraju, program
+    # nie wie, więc proporcji za 2027 nie liczy. Proporcja roku nie istnieje, dopóki podatnik nie poda szacunku.
+    rv.zasilanie_sprzedaz(
+        conn, _dodaj_fakture_sprzedazy(conn, pozycje=(("np I", "100000.00", "0.00"),), data="2026-06-10")
+    )
+    rv.zasilanie_sprzedaz(
+        conn, _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", pozycje=(("zw", "100000.00", "0.00"),), data="2026-07-10")
+    )
+
+
+def test_np_bez_wskazania_pojazd_bez_szacunku_odmawia_bez_wpisu(conn):
+    oznacz_profil_vat(conn)
+    _np_i_obok_zwolnionej_2026(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-03-10", przyjecie_ksef="2027-03-10")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.wejscie_pojazdu(
+            conn,
+            faktura_zakupu_id=faktura,
+            numer_pojazdu="WA00001",
+            udzial_procent=100,
+            ewidencja_przebiegu=True,
+            przewoz_10_osob=False,
+            srodek_trwaly=False,
+            rodzaj_wiersza="nabycie",
+            kontekst=kontekst_testowy(),
+        )
+
+    assert blad.value.kod == "korekty.np_bez_wskazania"
+    assert "np II" not in str(blad.value).replace("bez oznaczenia np II", "")
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+
+
+def test_np_bez_wskazania_pojazd_z_szacunkiem_zapisuje_zrodlo_szacunek(conn):
+    # Pojazd 100 % z ewidencją na zakupie 2027 i szacunek 80 %: odlicza 230 zł × 0,8 = 184 zł, źródło to szacunek.
+    oznacz_profil_vat(conn)
+    _np_i_obok_zwolnionej_2026(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-03-10", przyjecie_ksef="2027-03-10")
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        numer_pojazdu="WA00001",
+        udzial_procent=100,
+        ewidencja_przebiegu=True,
+        przewoz_10_osob=False,
+        srodek_trwaly=False,
+        rodzaj_wiersza="nabycie",
+        kontekst=kontekst_testowy(),
+        proporcja_szacunkowa=Decimal("0.8"),
+    )
+
+    prawo, proporcja, k_43, podstawa = conn.execute(
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, k_43, podstawa_czesciowego "
+        "FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchone()
+    assert prawo == "czesciowe"
+    assert Decimal(proporcja) == Decimal("0.8")
+    assert Decimal(k_43) == Decimal("184.00")
+    assert podstawa == "szacunek_ust8"

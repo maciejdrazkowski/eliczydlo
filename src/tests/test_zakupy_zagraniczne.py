@@ -29,6 +29,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import pkpir as jpk_pkpir
 from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.podatki import deklaracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import import_uslug
@@ -864,6 +865,8 @@ def test_zmiana_prawa_faktury_sprzed_poprawki_nie_zdejmuje_vat_z_kosztu(cfg, con
 def test_zmiana_pojazd_na_brak_dla_faktury_sprzed_poprawki_dopisuje_caly_vat(cfg, conn, monkeypatch):
     # Zapis sprzed poprawki: koszt 10 000 zł bez VAT. Zmiana z "pojazd-50" na "brak" dopisuje do kosztu
     # cały VAT 2 300 zł (wynik 12 300 zł), a nie 2 300 - 1 150 = 1 150 zł: 1 150 zł nigdy nie weszło do kosztu.
+    # Proporcja art. 90 ustawiona na 100 %: udział 50 % daje połowę VAT, czyli 1 150 zł.
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
     oznacz_profil_vat(conn, status_vat="czynny")
     _zaksieguj_bez_vat_w_koszcie(monkeypatch)
     wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pojazd-50")
@@ -879,6 +882,29 @@ def test_zmiana_pojazd_na_brak_dla_faktury_sprzed_poprawki_dopisuje_caly_vat(cfg
 
     assert _koszty_kpir(conn, "2026-09") == Decimal("12300.00")
     assert _wpisy_korekty_kosztu(conn) == [(Decimal("0"), Decimal("2300"))]
+
+
+def test_zmiana_samej_proporcji_w_zamknietym_okresie_pyta_o_rodzaj(cfg, conn, monkeypatch):
+    # Import z 09.2026 zapisany z "pojazd-50" przy proporcji roku 100 %: K_43 liczy 50 % VAT, czyli proporcja 0,5. Ponowny
+    # wybór "proporcja-art90" przy proporcji 40 % nie zmienia prawa ("czesciowe" w obu), ale zmienia odliczenie w
+    # zamkniętym okresie: 2 300 × 0,4 = 920 zł zamiast 1 150 zł. Bez rodzaju zmiany program ma odmówić, jak przy zmianie prawa.
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _zaksieguj_bez_vat_w_koszcie(monkeypatch)
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pojazd-50")
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("0.4")))
+
+    with pytest.raises(NieprawidloweDaneError):
+        zakupy_zagraniczne.ustaw_odliczenie(
+            conn,
+            kontekst=_kontekst(),
+            faktura_zakupu_id=wynik.faktura_zakupu_id,
+            odliczenie="proporcja-art90",
+        )
+    proporcja = conn.execute(
+        "SELECT proporcja_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()[0]
+    assert proporcja == "0.5"
 
 
 def test_zmiana_prawa_po_zaksiegowaniu_w_tej_galezi_zdejmuje_i_dopisuje_vat(cfg, conn):
@@ -1059,6 +1085,23 @@ def test_zakup_poza_ksef_z_ue_ma_prefiks_kraju_i_nazwe_z_faktury(cfg, conn):
     assert element.findtext("K_5B") == "Unit 4, Dublin 2, Irlandia"
 
 
+# Usługodawca z Grecji: numer VAT UE „EL123456789” (prefiks EL), a kod kraju w JPK_PKPiR to ISO „GR”. Dane syntetyczne.
+_FAKTURA_GR = ("2026-10-05", "GR-2026/10", ("Hellas Services AE", "GR", "EL123456789"), "PLN", "500.00", None, None, None, None)
+_ADRES_GR = "Ermou 10, 10563 Athens, Grecja"
+
+
+def test_zakup_poza_ksef_z_grecji_ma_kod_iso_a_nie_prefiks_vat_ue(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _FAKTURA_GR, adres_dostawcy=_ADRES_GR)
+
+    element = _wiersz_jpk_zakupu(conn, wynik.kpir_wpis_id)
+    # K_4A przyjmuje tylko kody z TKodKraju (GR), a „EL” to prefiks numeru VAT UE, więc nie może tu trafić.
+    assert element.findtext("K_4A") == "GR"
+    assert element.findtext("K_4B") == "123456789"
+    assert element.findtext("K_5A") == "Hellas Services AE"
+    assert element.findtext("K_5B") == _ADRES_GR
+
+
 def test_zakup_poza_ksef_bez_adresu_odmawia_jpk_z_poleceniem(cfg, conn):
     oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _FAKTURA_USA)
@@ -1080,6 +1123,31 @@ def test_uzupelniony_adres_dostawcy_odblokowuje_wiersz_jpk(cfg, conn):
     element = _wiersz_jpk_zakupu(conn, wynik.kpir_wpis_id)
     assert element.findtext("K_5B") == _ADRES_USA
     assert element.findtext("K_4B") == "123456789"
+
+
+def test_adres_dostawcy_z_dokumentu_nie_jest_nadpisywany(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _FAKTURA_USA, adres_dostawcy=_ADRES_USA)
+
+    with pytest.raises(NieprawidloweDaneError, match="już adres"):
+        zakupy_zagraniczne.uzupelnij_adres_dostawcy(
+            conn, kontekst=_kontekst(), faktura_id=wynik.faktura_zakupu_id, adres="Inna 1, Miasto"
+        )
+    assert conn.execute(
+        "SELECT sprzedawca_adres FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()[0] == _ADRES_USA
+
+
+def test_okno_faktur_zaznacza_brak_adresu_tylko_dla_faktury_spoza_ksef_bez_adresu(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    bez_adresu = _dodaj(cfg, conn, _FAKTURA_USA)
+    z_adresem = _dodaj(
+        cfg, conn, ("2026-10-06", "US-2026/11", ("Atlas Consulting Inc.", "US", "123456789"), "PLN", "500.00", None, None, None, None),
+        adres_dostawcy=_ADRES_USA,
+    )
+
+    brak = {w.id: w.adres_dostawcy_brak for w in ksef_widok.faktury_zakupu_roku(conn, 2026)}
+    assert brak == {bez_adresu.faktura_zakupu_id: True, z_adresem.faktura_zakupu_id: False}
 
 
 def test_uzupelnienie_adresu_pustym_tekstem_to_odmowa_bez_zapisu(cfg, conn):

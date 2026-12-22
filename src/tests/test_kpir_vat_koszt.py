@@ -66,9 +66,9 @@ def _faktura(
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, zrodlo
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, zrodlo, status_walidacji_xsd
         ) VALUES (?, ?, ?, 'Dostawca Testowy', '1122003017', '2026-08-05', '2026-08-05',
-                  '2026-08-05', '2026-08-05', ?, ?, ?, 'PLN', 'zakup.xml', ?)
+                  '2026-08-05', '2026-08-05', ?, ?, ?, 'PLN', 'zakup.xml', ?, 'ok')
         """,
         (nr, f"FV/{nr}", NIP_DOSTAWCY, netto, vat, str(Decimal(netto) + Decimal(vat)), zrodlo),
     )
@@ -318,6 +318,9 @@ def test_pojazd_50_proc_bez_wyboru_zostaje_w_koszcie_a_jawne_pelne_odmawia(conn,
             odliczenie="pelne",
         )
     assert blad.value.kod == "kpir.prawo_rozni_sie_od_rejestru"
+    # Wiersz z częściowym prawem bez źródła ma wskazać komendę, którą użytkownik wpisze, a nie nazwę funkcji.
+    assert "uzupelnij_podstawe_czesciowego" not in str(blad.value)
+    assert f"korekty-vat zrodlo uzupelnij --faktura-zakup {druga} --podstawa" in str(blad.value)
     assert conn.execute(
         "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (druga,)
     ).fetchone()[0] == 0

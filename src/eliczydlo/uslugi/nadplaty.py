@@ -3,12 +3,14 @@
 Nadpłata powstaje, gdy wpłacony VAT za okres przewyższa należność z deklaracji po korekcie
 (`jpk_v7m_deklaracja.p_51_do_zaplaty`). Kwotę bierze się wyłącznie z tych dwóch miejsc.
 Brak zapisanej deklaracji po korekcie daje pozycję bez kwoty z opisem, a nie zgadniętą kwotę.
+Nieaktualne obniżenie z art. 108d daje pozycję bez kwoty tylko dla swojego okresu; pozostałe okresy liczą się normalnie.
 
 Termin zwrotu (art. 77 § 2 pkt 3 OP i § 1 pkt 6 lit. a OP w brzmieniu z ustawy z 29.05.2026, Dz.U. 2026 poz. 846):
 - korekta złożona do upływu terminu na deklarację: 3 miesiące od jej złożenia (§ 2 pkt 3);
 - korekta po terminie złożona przed 1.10.2026: 3 miesiące od jej złożenia (§ 2 pkt 3, art. 22 tej ustawy);
-- korekta po terminie złożona od 1.10.2026: 2 miesiące od jej złożenia, nie wcześniej niż 3 miesiące od złożenia
-  deklaracji pierwotnej (§ 1 pkt 6 lit. a).
+- korekta po terminie złożona od 1.10.2026: 2 miesiące od jej złożenia. Dolnej granicy 3 miesięcy od deklaracji
+  pierwotnej nie ma: § 1 pkt 6 lit. a odnosi ją tylko do zeznań i deklaracji z art. 73 § 2 OP, a deklaracji VAT
+  tam nie ma (art. 73 § 2 wymienia zeznanie roczne PIT, deklarację akcyzową i deklarację o wpłatach z zysku).
 Termin przypadający w dzień wolny przesuwa się na dzień roboczy (art. 12 § 5 OP).
 Program liczy termin tylko z korekty. Wniosek o stwierdzenie nadpłaty (w dawnym brzmieniu art. 77 § 1 pkt 6:
 2 miesiące od wniosku, nie wcześniej niż 3 miesiące od deklaracji, w przypadkach z art. 75 § 3) program
@@ -26,6 +28,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
@@ -49,6 +52,8 @@ class Nadplata:
     #: `None` razem z `kwota`: bez kwoty nie ma terminu do pokazania.
     termin: date | None
     opis: str
+    #: Pozycja bez kwoty przez nieaktualne obniżenie z art. 108d: naprawa to wpis obniżenia, nie deklaracja.
+    obnizenie_nieaktualne: bool = False
 
 
 def _dodaj_miesiace(dzien: date, miesiace: int) -> date:
@@ -85,21 +90,19 @@ def _podstawa_zwrotu(korekta: date, okres: str) -> str:
             "Dz.U. 2026 poz. 846)"
         )
     return (
-        "art. 77 § 1 pkt 6 lit. a OP: 2 miesiące od korekty, nie wcześniej niż 3 miesiące "
-        "od deklaracji pierwotnej"
+        "art. 77 § 1 pkt 6 lit. a OP: 2 miesiące od korekty; dolnej granicy od deklaracji pierwotnej "
+        "dla VAT nie ma (art. 73 § 2 OP)"
     )
 
 
-def _termin_zwrotu(korekta: date, pierwotna: date, okres: str) -> date:
+def _termin_zwrotu(korekta: date, okres: str) -> date:
+    """Termin zwrotu nadpłaty VAT z korekty. Po terminie od 1.10.2026 liczy się tylko od korekty: dolnej
+    granicy od deklaracji pierwotnej art. 77 § 1 pkt 6 OP nie dotyczy VAT (zob. docstring modułu)."""
     mies_zlozenia = int(rejestr_regul.wartosc(rejestr_regul.ZWROT_NADPLATY_MIESIECY_ZLOZENIA, korekta))
     if korekta <= _termin_deklaracji(okres) or not _nowe_zasady_zwrotu(korekta):
         return przesun_na_dzien_roboczy(_dodaj_miesiace(korekta, mies_zlozenia))
     mies_korekta = int(rejestr_regul.wartosc(rejestr_regul.ZWROT_NADPLATY_MIESIECY_KOREKTA, korekta))
-    najpozniejszy = max(
-        _dodaj_miesiace(korekta, mies_korekta),
-        _dodaj_miesiace(pierwotna, mies_zlozenia),
-    )
-    return przesun_na_dzien_roboczy(najpozniejszy)
+    return przesun_na_dzien_roboczy(_dodaj_miesiace(korekta, mies_korekta))
 
 
 def pozycje(conn: sqlite3.Connection) -> tuple[Nadplata, ...]:
@@ -142,15 +145,32 @@ def pozycje(conn: sqlite3.Connection) -> tuple[Nadplata, ...]:
                 )
             )
             continue
-        # Należność po obniżeniu z art. 108d: wpłata P_51 pomniejszonej o S nie jest nadpłatą.
-        nalezne = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, Decimal(wiersz[0]))
+        # Należność po obniżeniu z art. 108d: wpłata P_51 pomniejszona o S nie jest nadpłatą.
+        try:
+            nalezne = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, Decimal(wiersz[0]))
+        except NieprawidloweDaneError as blad:
+            if blad.kod != jpk_dane.KOD_OBNIZENIE_NIEAKTUALNE:
+                raise
+            # Odmowa dotyczy tego jednego okresu: jego nieaktualny wpis nie chowa nadpłat z innych okresów.
+            wynik.append(
+                Nadplata(
+                    okres=okres,
+                    korekta_zlozona=korekta,
+                    pierwotna_zlozona=pierwotna,
+                    kwota=None,
+                    termin=None,
+                    opis=f"Nadpłata VAT za {okres} nie jest policzona. {blad}",
+                    obnizenie_nieaktualne=True,
+                )
+            )
+            continue
         wplacono = wplaty.sumy_po_okresach(
             conn, rodzaj=wplaty.RODZAJ_VAT, rok=int(okres[:4])
         ).get(okres, Decimal("0"))
         kwota = wplacono - nalezne
         if kwota <= 0:
             continue
-        termin = _termin_zwrotu(korekta, pierwotna, okres)
+        termin = _termin_zwrotu(korekta, okres)
         wynik.append(
             Nadplata(
                 okres=okres,

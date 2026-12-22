@@ -577,6 +577,10 @@ def test_zerwanie_przy_quit_po_przyjeciu_listu_nie_jest_bledem(
     [
         (smtplib.SMTPServerDisconnected("Connection unexpectedly closed"), True),
         (smtplib.SMTPRecipientsRefused({"a@test.example": (550, b"5.1.1 user unknown")}), False),
+        # Odrzucenie nadawcy (MAIL FROM), HELO i brak SMTPUTF8 przychodzą przed treścią listu: nic nie wyszło.
+        (smtplib.SMTPSenderRefused(553, b"5.7.1 sender not allowed", "nadawca@test.example"), False),
+        (smtplib.SMTPHeloError(501, b"bad HELO"), False),
+        (smtplib.SMTPNotSupportedError("SMTPUTF8 not supported"), False),
     ],
 )
 def test_komunikat_mowi_czy_list_mogl_dojsc(
