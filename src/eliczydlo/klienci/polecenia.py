@@ -8126,6 +8126,18 @@ def pobierz_propozycje_bankowe(
     return uslugi_bank.propozycje_wpisow(cfg, conn, okres=okres)
 
 
+def pobierz_pominiete_propozycje_bankowe(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str | None = None,
+    *,
+    kontekst: Kontekst,
+) -> tuple[bank_reguly.PominietaPozycja, ...]:
+    """Czysty odczyt pozycji, których propozycji nie ma przez rachunek bez złotych, z powodem
+    (`uslugi.bank.pominiete_propozycje_wpisow`)."""
+    return uslugi_bank.pominiete_propozycje_wpisow(cfg, conn, okres=okres)
+
+
 def pobierz_decyzje_propozycji_bankowe(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

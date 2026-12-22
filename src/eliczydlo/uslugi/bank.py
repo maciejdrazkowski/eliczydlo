@@ -38,7 +38,7 @@ from decimal import Decimal
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
-from eliczydlo.bank.reguly import PropozycjaWpisu, Regula
+from eliczydlo.bank.reguly import PominietaPozycja, PropozycjaWpisu, Regula
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bledy import BankError, BladProgramuError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
@@ -708,6 +708,16 @@ def propozycje_wpisow(
     from eliczydlo.bank import reguly as bank_reguly
 
     return bank_reguly.propozycje(cfg, conn, okres=okres)
+
+
+def pominiete_propozycje_wpisow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str | None = None
+) -> tuple[PominietaPozycja, ...]:
+    """Pozycje, których propozycja odpadła, bo rachunek własny nie daje złotych, z powodem. Czysty ODCZYT, także
+    dla okna i strony: każdy klient pokazuje ten sam powód, a nie pustą listę."""
+    from eliczydlo.bank import reguly as bank_reguly
+
+    return bank_reguly.pominiete(cfg, conn, okres=okres)
 
 
 def rozjazdy_sald(conn: sqlite3.Connection) -> tuple[RozjazdSalda, ...]:

@@ -10822,6 +10822,13 @@ def _polecenie_bank_propozycje(args: argparse.Namespace) -> int:
         )
         print(f"  tytuł: {p.opis}")
         print(f"  uzasadnienie: {p.uzasadnienie}")
+    pominiete = uslugi_bank.pominiete_propozycje_wpisow(cfg, conn, okres=args.okres)
+    if pominiete:
+        print(f"Pominięte, bo rachunek własny nie daje złotych ({len(pominiete)}):")
+    for m in pominiete:
+        print(f"pozycja #{m.pozycja_id} z {m.data_waluty}, kwota {formatuj_kwote(m.kwota)}")
+        print(f"  tytuł: {m.opis}")
+        print(f"  powód: {m.powod}")
     conn.close()
     return 0
 

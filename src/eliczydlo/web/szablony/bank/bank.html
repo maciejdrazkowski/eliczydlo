@@ -146,6 +146,7 @@
   </div>
   <p class="przytlumiony">Pozycje bez dopasowanej faktury rozpoznane po twardych cechach: mikrorachunek podatkowy z NIP, rachunek składkowy ZUS albo reguła tytułu. Program niczego tu nie księguje — zatwierdzenie tworzy wpłatę w ewidencji wpłat (dla prowizji samą klasyfikację), odrzucenie zdejmuje pozycję z listy.</p>
   {% if odmowy.propozycje %}{{ komunikat("blad", "Nie udało się odczytać propozycji wpisów: " ~ odmowy.propozycje) }}{% endif %}
+  {% if odmowy.pominiete %}{{ komunikat("blad", "Nie udało się odczytać pominiętych propozycji: " ~ odmowy.pominiete) }}{% endif %}
   {% if propozycje %}
     <div class="tabela-przewijana">
       <table class="tabela tabela-rozwijana" id="propozycje-wpisow">
@@ -222,6 +223,14 @@
     <p class="pusty-stan">Nie udało się odczytać propozycji wpisów, więc nie wiadomo, czy jakieś są.</p>
   {% else %}
     <p class="pusty-stan">Brak propozycji: pozycje bez faktury nie pasują do mikrorachunku podatkowego, rachunku składkowego ani żadnej reguły tytułu.</p>
+  {% endif %}
+  {% if pominiete %}
+    <h3>Pominięte, bo rachunek własny nie daje złotych ({{ pominiete|length }})</h3>
+    <ul id="pominiete-propozycje">
+      {% for m in pominiete %}
+      <li>pozycja #{{ m.id }} z {{ m.data }}, kwota {{ m.kwota }}: {{ m.opis }}. Powód: {{ m.powod }}</li>
+      {% endfor %}
+    </ul>
   {% endif %}
 </section>
 
