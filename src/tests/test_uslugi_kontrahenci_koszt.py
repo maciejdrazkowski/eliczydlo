@@ -628,3 +628,83 @@ def test_cofnij_bez_zapisu_i_bez_powodu_odmowa(conn):
         )
     assert bez_powodu.value.kod == "zaplata.brak_powodu"
     assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
+
+
+def _zasiej_sprawdzenie_rachunku(conn, rachunek: str, dzien: str, przypisany: int) -> None:
+    """Wiersz sprawdzenia rachunku w wykazie: `przypisany` 1 to pozytywne, 0 to odmowne."""
+    conn.execute(
+        """
+        INSERT INTO weryfikacja_rachunku
+            (nip, rachunek, rachunek_znormalizowany, data_sprawdzenia,
+             przypisany, request_id)
+        VALUES (?, ?, ?, ?, ?, 'MF-TEST-0003')
+        """,
+        (_NIP_DOSTAWCY, rachunek, rachunek, dzien, przypisany),
+    )
+    conn.commit()
+
+
+def test_odmowne_sprawdzenie_z_dnia_zaplaty_nie_potwierdza_rachunku(conn):
+    """Faktura 15.12.2026 na 20 000 zł, zapłata 15.12.2026 na rachunek spoza wykazu. Wykaz tego dnia odmówił
+    przypisania rachunku (przypisany = 0). Odmowa nie potwierdza rachunku, więc koszt 20 000 zł wypada w 12.2026."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/W1")
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-15", 0)
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-w1")
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
+
+
+def test_pozytywne_sprawdzenie_z_dnia_wczesniejszego_nie_potwierdza_zaplaty(conn):
+    """Faktura 15.12.2026 na 20 000 zł. Rachunek był w wykazie 14.12.2026, a zapłata 15.12.2026 poszła na niego.
+    Potwierdzenie z innego dnia nie wystarcza: koszt 20 000 zł wypada w 12.2026."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/W2")
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_pozytywne_sprawdzenie(conn, _RACHUNEK_SPOZA, "2026-12-14")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-w2")
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
+
+
+def test_zaw_nr_innego_rachunku_nie_przywraca_kosztu(conn):
+    """Zapłata 15.12.2026 na 20 000 zł na rachunek spoza wykazu. ZAW-NR z 18.12.2026 dotyczy innego rachunku (z wykazu),
+    więc nie liczy się do tej zapłaty: koszt 20 000 zł wypada w 12.2026."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/W3")
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-w3")
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek=_RACHUNEK_WYKAZ,
+        data_zlozenia=date(2026, 12, 18),
+        kontekst=kontekst_testowy("zaw-nr innego rachunku"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
+
+
+def test_zaw_nr_sprzed_zaplaty_nie_zastepuje_pozniejszego_poza_terminem(conn):
+    """Zapłata 10.02.2027 na 20 000 zł na rachunek spoza wykazu, faktura z 15.12.2026. ZAW-NR z 5.01.2027 jest sprzed
+    zapłaty, więc się do niej nie liczy. ZAW-NR z 20.02.2027 jest 10 dni od zlecenia, czyli poza 7-dniowym terminem:
+    koszt 20 000 zł wypada w 02.2027."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/W4")
+    _zasiej_status_vat(conn, "2027-02-10")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2027-02-10", _RACHUNEK_SPOZA, "h-w4")
+    for data_zlozenia in (date(2027, 1, 5), date(2027, 2, 20)):
+        uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+            conn,
+            nip=_NIP_DOSTAWCY,
+            rachunek=_RACHUNEK_SPOZA,
+            data_zlozenia=data_zlozenia,
+            kontekst=kontekst_testowy("zaw-nr sprzed i poza terminem"),
+        )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ((2027, 2, Decimal("20000.00")),)
