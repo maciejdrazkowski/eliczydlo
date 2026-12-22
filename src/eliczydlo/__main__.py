@@ -14025,6 +14025,7 @@ def _polecenie_faktury_cykliczne_dodaj(args: argparse.Namespace) -> int:
                 co_ile_miesiecy=args.co_ile_miesiecy,
                 dzien_wystawienia=args.dzien,
                 od=od,
+                **_znaczniki_podmiotu(args),
                 kontekst=_kontekst(cfg, "faktury cykliczne dodaj"),
             )
         except (FakturyError, NieprawidloweDaneError) as e:
@@ -14041,6 +14042,35 @@ def _polecenie_faktury_cykliczne_dodaj(args: argparse.Namespace) -> int:
           "przygotowuje plany w bazie, wysyłka biegnie przez "
           "`faktury wystaw-z-planu --plan <nr>`.")
     return 0
+
+
+def _polecenie_faktury_cykliczne_znaczniki(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        szablon = klienci_polecenia.ustaw_znaczniki_szablonu_cyklicznego(
+            cfg,
+            conn,
+            args.id,
+            kontekst=_kontekst(cfg, "faktury cykliczne znaczniki"),
+            **_znaczniki_podmiotu(args),
+        )
+    except (FakturyError, NieprawidloweDaneError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Szablon nr {szablon.id} ({szablon.nazwa}): JST {_odpowiedz_znacznika_tekst(szablon.jst)}, "
+        f"GV {_odpowiedz_znacznika_tekst(szablon.gv)}."
+    )
+    return 0
+
+
+def _odpowiedz_znacznika_tekst(odpowiedz: bool | None) -> str:
+    return "brak odpowiedzi" if odpowiedz is None else ("tak" if odpowiedz else "nie")
 
 
 def _polecenie_faktury_cykliczne_lista(args: argparse.Namespace) -> int:
@@ -19806,6 +19836,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--od", required=True, metavar="YYYY-MM-DD", help="data PIERWSZEGO terminu wystawienia"
     )
 
+    _dodaj_znaczniki_podmiotu(cykliczne_dodaj_parser)
+
+    cykliczne_znaczniki_parser = cykliczne_sub.add_parser(
+        "znaczniki",
+        help=(
+            "odpowiedzi szablonu na JST i GV (Podmiot3): wymagane przy zakładaniu, a stare szablony "
+            "dostają je tym poleceniem; bez nich wystawienie z szablonu odmawia"
+        ),
+    )
+    cykliczne_znaczniki_parser.add_argument("--id", type=int, required=True, metavar="NR")
+    _dodaj_znaczniki_podmiotu(cykliczne_znaczniki_parser)
+
     cykliczne_lista_parser = cykliczne_sub.add_parser(
         "lista", help="szablony cykliczne, od najnowszych"
     )
@@ -24077,6 +24119,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_faktury_cykliczne_stan(args, zatrzymaj=False)
         if args.cykliczne_polecenie == "uruchom":
             return _polecenie_faktury_cykliczne_uruchom(args)
+        if args.cykliczne_polecenie == "znaczniki":
+            return _polecenie_faktury_cykliczne_znaczniki(args)
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "plan":
         if args.plan_polecenie == "lista":

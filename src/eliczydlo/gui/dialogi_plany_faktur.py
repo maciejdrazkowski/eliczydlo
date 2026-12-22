@@ -693,6 +693,7 @@ _POL_SZABLONY_LISTA = "szablony_cykliczne_lista"
 _POL_SZABLONY_DODAJ = "szablony_cykliczne_dodaj"
 _POL_SZABLONY_ZATRZYMAJ = "szablony_cykliczne_zatrzymaj"
 _POL_SZABLONY_WZNOW = "szablony_cykliczne_wznow"
+_POL_SZABLONY_ZNACZNIKI = "szablony_cykliczne_znaczniki"
 
 _WYBORY_TAK_NIE: tuple[tuple[str, str], ...] = (("tak", "tak"), ("nie", "nie"))
 _WYBORY_STAWEK: tuple[tuple[str, str], ...] = tuple((stawka, stawka) for stawka in STAWKI_DOPUSZCZONE)
@@ -709,6 +710,15 @@ _POLA_POZYCJI_KARTOTEKI = (
 _POLA_CENY_POZYCJI = (Pole("cena_netto", "Nowa cena netto", "np. 150,00"),)
 
 _NAGLOWKI_SZABLONOW = ("Nr", "Nazwa", "Nabywca", "NIP nabywcy", "Co ile mies.", "Dzień", "Od", "Stan")
+# Odpowiedzi na JST i GV z Podmiot3 jak w formularzu faktury: wybór tak/nie jest wymagany, NIP i nazwa tylko przy „tak”.
+_POLA_ZNACZNIKOW_PODMIOTU = (
+    Pole("jst", "Jednostka podrzędna JST (wymagane: tak albo nie)", wybory=_WYBORY_TAK_NIE),
+    Pole("jst_nip", "NIP jednostki JST (przy tak; Podmiot3, rola 8)", "bez myślników", opcjonalne=True),
+    Pole("jst_nazwa", "Nazwa jednostki JST (przy tak)", opcjonalne=True),
+    Pole("gv", "Członek grupy VAT (wymagane: tak albo nie)", wybory=_WYBORY_TAK_NIE),
+    Pole("gv_nip", "NIP członka grupy VAT (przy tak; Podmiot3, rola 10)", "bez myślników", opcjonalne=True),
+    Pole("gv_nazwa", "Nazwa członka grupy VAT (przy tak)", opcjonalne=True),
+)
 _POLA_SZABLONU_CYKLICZNEGO = (
     Pole("nazwa", "Nazwa szablonu", "np. Abonament miesięczny"),
     Pole("nabywca_nip", "NIP nabywcy", "bez myślników"),
@@ -721,6 +731,7 @@ _POLA_SZABLONU_CYKLICZNEGO = (
     Pole("gtu", "Kody GTU", "np. 12 albo 12,13; puste: bez GTU", opcjonalne=True),
     Pole("tp", "Nabywca jest podmiotem powiązanym (TP)", wybory=_WYBORY_TAK_NIE),
     Pole("usluga_budowlana", "Usługa budowlana lub budowlano-montażowa", wybory=_WYBORY_TAK_NIE),
+    *_POLA_ZNACZNIKOW_PODMIOTU,
     Pole("miejsce_wystawienia", "Miejsce wystawienia"),
     Pole("sprzedawca_adres_l1", "Adres sprzedawcy, linia 1"),
     Pole("sprzedawca_adres_l2", "Adres sprzedawcy, linia 2", "kod i miejscowość"),
@@ -969,6 +980,8 @@ class SzablonyCykliczneDialog(QDialog):
         self._przycisk_zatrzymaj.clicked.connect(self._zatrzymaj)
         self._przycisk_wznow = QPushButton("Wznów")
         self._przycisk_wznow.clicked.connect(self._wznow)
+        self._przycisk_znaczniki = QPushButton("Znaczniki JST i GV…")
+        self._przycisk_znaczniki.clicked.connect(self._znaczniki)
         self._przycisk_odswiez = QPushButton("Odśwież")
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         przycisk_zamknij = QPushButton("Zamknij")
@@ -977,7 +990,12 @@ class SzablonyCykliczneDialog(QDialog):
         self._etykieta.setWordWrap(True)
 
         pasek = QHBoxLayout()
-        for przycisk in (self._przycisk_dodaj, self._przycisk_zatrzymaj, self._przycisk_wznow):
+        for przycisk in (
+            self._przycisk_dodaj,
+            self._przycisk_zatrzymaj,
+            self._przycisk_wznow,
+            self._przycisk_znaczniki,
+        ):
             pasek.addWidget(przycisk)
         pasek.addStretch()
         for przycisk in (self._przycisk_odswiez, przycisk_zamknij):
@@ -996,6 +1014,7 @@ class SzablonyCykliczneDialog(QDialog):
             _POL_SZABLONY_DODAJ,
             _POL_SZABLONY_ZATRZYMAJ,
             _POL_SZABLONY_WZNOW,
+            _POL_SZABLONY_ZNACZNIKI,
         ):
             self._watek.router_bledow.zarejestruj(id_polecenia, self._blad)
         # Dialog otwiera się na każde kliknięcie nową instancją z tymi samymi id: bez wyrejestrowania
@@ -1051,6 +1070,7 @@ class SzablonyCykliczneDialog(QDialog):
         wolny = not self._zajety
         self._przycisk_zatrzymaj.setEnabled(wolny and szablon is not None and szablon.aktywny)
         self._przycisk_wznow.setEnabled(wolny and szablon is not None and not szablon.aktywny)
+        self._przycisk_znaczniki.setEnabled(wolny and szablon is not None)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._zajety = zajety
@@ -1114,6 +1134,35 @@ class SzablonyCykliczneDialog(QDialog):
             gtu=w["gtu"],
             tp=w["tp"] == "tak",
             usluga_budowlana=w["usluga_budowlana"] == "tak",
+            jst=w["jst"],
+            jst_nip=w["jst_nip"],
+            jst_nazwa=w["jst_nazwa"],
+            gv=w["gv"],
+            gv_nip=w["gv_nip"],
+            gv_nazwa=w["gv_nazwa"],
+        )
+
+    def _znaczniki(self) -> None:
+        szablon = self._zaznaczony_szablon()
+        if szablon is None:
+            return
+        dialog = FormularzZapisu(
+            f"Znaczniki JST i GV szablonu nr {szablon.id}", _POLA_ZNACZNIKOW_PODMIOTU, self
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        w = dialog.wartosci()
+        self._wyslij(
+            _POL_SZABLONY_ZNACZNIKI,
+            polecenia.ustaw_znaczniki_szablonu_cyklicznego,
+            szablon.id,
+            opis=f"Odpowiedzi JST i GV szablonu cyklicznego nr {szablon.id}.",
+            jst=w["jst"],
+            jst_nip=w["jst_nip"],
+            jst_nazwa=w["jst_nazwa"],
+            gv=w["gv"],
+            gv_nip=w["gv_nip"],
+            gv_nazwa=w["gv_nazwa"],
         )
 
     def _zatrzymaj(self) -> None:
@@ -1156,6 +1205,10 @@ class SzablonyCykliczneDialog(QDialog):
         elif id_polecenia == _POL_SZABLONY_WZNOW:
             QMessageBox.information(
                 self, "Szablon cykliczny", f"Szablon nr {wynik.id} ({wynik.nazwa}) wznowiony."
+            )
+        elif id_polecenia == _POL_SZABLONY_ZNACZNIKI:
+            QMessageBox.information(
+                self, "Szablon cykliczny", f"Zapisano odpowiedzi JST i GV szablonu nr {wynik.id} ({wynik.nazwa})."
             )
         self.odswiez()
 

@@ -727,6 +727,9 @@ def plany_faktur(request: Request) -> Response:
                 "nazwa": s.nazwa,
                 "stan": "aktywny" if s.aktywny else "zatrzymany",
                 "token": operacje.nowy_token(),
+                "token_znaczniki": operacje.nowy_token(),
+                "jst": s.jst,
+                "gv": s.gv,
             }
             for s in polecenia.lista_szablonow_cyklicznych(kon.cfg, kon.conn, kontekst=kon.kontekst("plany: szablony"))
         ]
@@ -1887,6 +1890,44 @@ def wznow_szablon_cykliczny(
     return odpowiedz_operacji(request, "Wznowienie szablonu", wynik, stan_operacji)
 
 
+@router.post("/faktury-sprzedaz/szablony/{szablon_id}/znaczniki")
+def ustaw_znaczniki_szablonu_cyklicznego(
+    request: Request,
+    szablon_id: str,
+    token_operacji: str = Form(""),
+    jst: str = Form(""),
+    jst_nip: str = Form(""),
+    jst_nazwa: str = Form(""),
+    gv: str = Form(""),
+    gv_nip: str = Form(""),
+    gv_nazwa: str = Form(""),
+) -> Response:
+    """Odpowiedzi JST i GV szablonu cyklicznego (Podmiot3): ta sama usluga co `faktury cykliczne znaczniki` i okno.
+    Puste wybory tak/nie przechodza do uslugi jako brak odpowiedzi, a usluga odmawia z komunikatem."""
+    identyfikator = liczba_calkowita(szablon_id, "szablon")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            szablon = polecenia.ustaw_znaczniki_szablonu_cyklicznego(
+                kon.cfg,
+                kon.conn,
+                identyfikator,
+                kontekst=kon.kontekst(f"strona: znaczniki szablonu cyklicznego nr {identyfikator}"),
+                jst=jst.strip(),
+                jst_nip=jst_nip.strip(),
+                jst_nazwa=jst_nazwa.strip(),
+                gv=gv.strip(),
+                gv_nip=gv_nip.strip(),
+                gv_nazwa=gv_nazwa.strip(),
+            )
+            return {"wynik": f"Zapisano odpowiedzi JST i GV szablonu nr {szablon.id} ({szablon.nazwa})."}
+
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, f"szablon_znaczniki:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Znaczniki szablonu", wynik, stan_operacji)
+
+
 @router.post("/faktury-sprzedaz/pozycje/dodaj")
 def dodaj_pozycje_kartoteki(
     request: Request,
@@ -1994,6 +2035,12 @@ def dodaj_szablon_cykliczny(
     gtu: str = Form(""),
     tp: str = Form(""),
     usluga_budowlana: str = Form(""),
+    jst: str = Form(""),
+    jst_nip: str = Form(""),
+    jst_nazwa: str = Form(""),
+    gv: str = Form(""),
+    gv_nip: str = Form(""),
+    gv_nazwa: str = Form(""),
     pozycja_nazwa: str = Form(""),
     pozycja_ilosc: str = Form(""),
     pozycja_jm: str = Form(""),
@@ -2045,6 +2092,12 @@ def dodaj_szablon_cykliczny(
                 gtu=gtu.strip(),
                 tp=tp_wybor,
                 usluga_budowlana=usluga_wybor,
+                jst=jst.strip(),
+                jst_nip=jst_nip.strip(),
+                jst_nazwa=jst_nazwa.strip(),
+                gv=gv.strip(),
+                gv_nip=gv_nip.strip(),
+                gv_nazwa=gv_nazwa.strip(),
             )
             return {"wynik": f"Zapisano szablon cykliczny nr {szablon_id}: {nazwa.strip()}."}
 

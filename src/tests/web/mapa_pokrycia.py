@@ -105,6 +105,7 @@ MAPA: dict[str, Wpis] = {
     "zatrzymaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
     "wznow_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
     "dodaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
+    "ustaw_znaczniki_szablonu_cyklicznego": Wpis("faktury_sprzedaz", "2"),
     # Kartoteka pozycji na stronie planów: dodanie, zmiana ceny, aktywacja (ta sama usługa co CLI `pozycje`).
     "dodaj_pozycje_kartoteki": Wpis("faktury_sprzedaz", "2"),
     "ustaw_cene_pozycji_kartoteki": Wpis("faktury_sprzedaz", "2"),
