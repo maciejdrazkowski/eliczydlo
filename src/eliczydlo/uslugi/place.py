@@ -2376,7 +2376,9 @@ def _licz_pozycje(
             raise NieprawidloweDaneError(
                 f"Umowa nr {umowa.id} skończyła się {umowa.obowiazuje_do.isoformat()}, przed miesiącem należności, "
                 f"a pozycja ma tylko przychód PPK z przekazania ({przychod_ppk} zł). Zaliczki od tego przychodu "
-                "nie ma z czego pobrać: program nie ustala, kto ją pobiera, więc pozycji nie zapisuje.",
+                "nie ma z czego pobrać: program nie ustala, kto ją pobiera, więc pozycji nie zapisuje. Jeśli "
+                "uczestnik złożył wniosek z art. 31c PIT (niepobieranie zaliczek), zaznacz go w kartotece umowy: "
+                "przy dochodzie u tego płatnika w roku nie większym niż próg pozycja przejdzie bez zaliczki.",
                 kod="place.ppk",
             )
         raise NieprawidloweDaneError(
