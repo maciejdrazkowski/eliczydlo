@@ -7,6 +7,7 @@ Oczekiwane kwoty policzone RĘCZNIE, nie testowaną funkcją."""
 from __future__ import annotations
 
 from eliczydlo.bledy import KpirError, PodatkiError
+import dataclasses
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -182,7 +183,7 @@ def test_podstawa_powyzej_progu_uzywa_drugiej_stawki(conn: sqlite3.Connection):
     assert dane.podatek_nalezny_roczny == Decimal("20400")
 
 
-def test_odmawia_dla_roku_liniowego(conn: sqlite3.Connection):
+def test_odmawia_bez_profilu_nie_zaklada_formy(conn: sqlite3.Connection):
     """Bez profilu w bazie PIT-36 nie zakłada formy: odmowa kodem
     `podatki.brak_profilu`, nie wynik policzony wg cudzej formy."""
     rok = 2026
@@ -193,6 +194,22 @@ def test_odmawia_dla_roku_liniowego(conn: sqlite3.Connection):
     with pytest.raises(PodatkiError) as blad:
         pit36_roczny.wylicz(conn, rok)
     assert blad.value.kod == "podatki.brak_profilu"
+
+
+@pytest.mark.parametrize("forma", ["liniowy", "ryczalt"])
+def test_odmawia_dla_roku_w_calosci_nieskalowego(conn: sqlite3.Connection, forma: str):
+    """Jednolita forma inna niż skala przez cały rok, księga zamknięta: PIT-36 odmawia kodem
+    `podatki.rok_o_formie_niejednolitej` i nie liczy podatku skalą."""
+    rok = 2026
+    _profil_skala(conn, forma_opodatkowania=forma)
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
+    _zamknij_rok(conn, rok)
+
+    with pytest.raises(PodatkiError) as blad:
+        pit36_roczny.wylicz(conn, rok)
+    assert blad.value.kod == "podatki.rok_o_formie_niejednolitej"
+    assert forma in str(blad.value)
 
 
 def test_odmawia_dla_roku_o_formie_mieszanej(conn: sqlite3.Connection):
@@ -259,6 +276,54 @@ def test_formatuj_wydruk_zawiera_kluczowe_kwoty(conn: sqlite3.Connection):
     assert str(dane.dochod_roczny) in wydruk
     assert str(dane.podatek_nalezny_roczny) in wydruk
     assert "składka zdrowotna" in wydruk.lower()
+
+
+def _dane_do_wydruku(**zmiany: Decimal) -> pit36_roczny.DaneRoczneP36:
+    """Kwoty wpisane z ręki. Rok 2026: przychód 50 000,00 zł, bez kosztów i remanentów, dochód 50 000,00 zł,
+    podatek na skali 50 000 × 12% − 3 600 = 2 400 zł, bez zaliczek płatnika i bez zapłaconych zaliczek."""
+    dane = pit36_roczny.DaneRoczneP36(
+        rok=2026,
+        przychod_roczny=Decimal("50000.00"),
+        koszty_roczne=Decimal("0.00"),
+        remanent_poczatkowy=Decimal("0.00"),
+        remanent_koncowy=Decimal("0.00"),
+        korekta_remanentowa=Decimal("0.00"),
+        dochod_roczny=Decimal("50000.00"),
+        odliczenie_skladek_spolecznych=Decimal("0.00"),
+        dochod_dzialalnosci=Decimal("50000.00"),
+        podstawa_przed_strata=Decimal("50000"),
+        strata_odliczona=Decimal("0.00"),
+        podstawa_opodatkowania=Decimal("50000"),
+        podatek_nalezny_roczny=Decimal("2400"),
+        zaliczki_nalezne_rocznie=Decimal("2400"),
+        zaliczki_zaplacone_rocznie=Decimal("0.00"),
+        skladka_zdrowotna_zaplacona_w_roku=Decimal("0.00"),
+        podstawa_z_pracy=Decimal("0.00"),
+        zaliczki_z_pracy=Decimal("0.00"),
+        kwota_do_doplaty=Decimal("2400"),
+    )
+    return dataclasses.replace(dane, **zmiany)
+
+
+def test_wydruk_doplaty_ma_kwoty_w_swoich_wierszach():
+    wiersze = pit36_roczny.formatuj_wydruk(_dane_do_wydruku()).splitlines()
+
+    assert "| Przychód roczny | 50000.00 zł |" in wiersze
+    assert "| **Dochód roczny (po korekcie remanentowej)** | **50000.00 zł** |" in wiersze
+    assert "| **Podatek należny roczny** | **2400 zł** |" in wiersze
+    assert "| **DOPŁATA do urzędu** | **2400 zł** |" in wiersze
+    assert "NADPŁATA" not in "\n".join(wiersze)
+
+
+def test_wydruk_nadplaty_ma_kierunek_zwrotu():
+    # Ręcznie: podatek 2 400 zł, zapłacone zaliczki 3 000 zł, do zapłaty 2 400 − 3 000 = −600 zł, czyli zwrot 600 zł.
+    dane = _dane_do_wydruku(zaliczki_zaplacone_rocznie=Decimal("3000"), kwota_do_doplaty=Decimal("-600"))
+    wydruk = pit36_roczny.formatuj_wydruk(dane)
+    wiersze = wydruk.splitlines()
+
+    assert "| Zaliczki ZAPŁACONE za okresy roku (ewidencja wpłat) | 3000 zł |" in wiersze
+    assert "| **NADPŁATA (zwrot)** | **600 zł** |" in wiersze
+    assert "DOPŁATA do urzędu" not in wydruk
 
 
 def test_zaliczki_zaplacone_wchodza_do_rozliczenia_per_okres(conn: sqlite3.Connection):
