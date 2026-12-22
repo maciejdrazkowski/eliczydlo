@@ -154,6 +154,9 @@ def test_panel_dra_czyta_stopy_zasilku_z_rejestru(klient, konto, csrf_sesji, ust
     _podmien(monkeypatch, rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, Decimal("0.75"))
     _podmien(monkeypatch, rejestr_regul.ZASILEK_TERMIN_WNIOSKU_30A_DNI, Decimal("14"))
     _podmien(monkeypatch, rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, Decimal("6"))
+    # Stawki 100 % w panelu (ciąża, dawca, wyrównanie do 100 %) też idą z rejestru, a nie ze stałej w szablonie.
+    _podmien(monkeypatch, rejestr_regul.ZASILEK_CHOROBOWY_STOPA_100, Decimal("0.90"))
+    _podmien(monkeypatch, rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_100, Decimal("0.95"))
     _przygotuj_liste(klient, csrf_sesji, ustawienia)
 
     odp = klient.get("/dra-rca-platnika?okres=2026-12")
@@ -163,6 +166,9 @@ def test_panel_dra_czyta_stopy_zasilku_z_rejestru(klient, konto, csrf_sesji, ust
     assert "Czas pracy za 6 miesięcy przed miesiącem należności" in odp.text
     assert "bez wniosku 75 %" in odp.text
     assert "81,5" not in odp.text
+    assert "niezdolność w ciąży: 90 %" in odp.text
+    assert "badania albo pobranie dla dawcy: 90 %" in odp.text
+    assert "wyrównanie do 95 %" in odp.text
 
 
 @SPOLKA
