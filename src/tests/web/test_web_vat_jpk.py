@@ -34,6 +34,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rejestr_vat
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.web.srodowisko_ksef import srodowisko_domyslne
@@ -1793,6 +1794,49 @@ def test_ostrzezenie_po_deklaracji_pokazuje_strone_ze_sciezka_zamiast_pobrania(
     assert uwaga in odp.text
     assert str(plik) in odp.text
     assert 'href="/vat-jpk/pobierz?okres=2026-10&amp;rodzaj=JPK_V7K"' in odp.text
+
+
+def test_strona_v7k_pokazuje_numer_wnt_bez_daty_zaplaty_na_metodzie_kasowej(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Kwartalnik: WNT z 10.09.2026 zapisany bez daty, gdy metoda kasowa była wyłączona, a potem ją włączono. Strona
+    POST-a JPK_V7K za wrzesień pokazuje numer dokumentu w ostrzeżeniu zamiast pobrania. Ręcznie: 1 000,00 zł netto, VAT 230,00 zł."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
+    rv_nabycie.zapisz_wnt(
+        baza_ksiegowa,
+        dowod="DE-FV/2026/9",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2026, 9, 10),
+        data_wystawienia=date(2026, 9, 10),
+        waluta="PLN",
+        kwota=Decimal("1000"),
+        stawka_vat="23",
+        prawo_do_odliczenia="pelne",
+        srodek_trwaly=False,
+    )
+    (profil_id,) = baza_ksiegowa.execute("SELECT id FROM profil_podatkowy ORDER BY id").fetchone()
+    podatki_profil.ustaw_metode_kasowa(baza_ksiegowa, profil_id=profil_id, metoda_kasowa=True)
+    baza_ksiegowa.commit()
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post("/vat-jpk/generuj-v7k", data=_dane(csrf, okres=OKRES))
+
+    assert odp.status_code == 200, odp.text[:300]
+    assert "Content-Disposition" not in odp.headers
+    assert "DE-FV/2026/9 (nabycie) od Muster GmbH" in odp.text
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])

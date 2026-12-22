@@ -297,3 +297,69 @@ def test_nabycie_korekta_z_wiersza_polecen_w_zlozonym_okresie_z_potwierdzeniem(r
         (1, None, "2026-09", "DE-FV/2026/9", "2026-09-10", "2026-09-10", "4300.00", "989.00"),
         (2, 1, "2026-09", "DE-KOR/2026/1", "2026-09-20", "2026-09-25", "-860.00", "-197.80"),
     ]
+
+
+def test_data_zaplaty_z_wiersza_polecen_idzie_do_kolumny_we_wszystkich_trzech_poleceniach(repo, capsys):
+    # WNT 1000 EUR po 4,30 (4300,00 zł) zapłacony 30.09.2026 przez `nabycie-wnt --data-zaplaty`. Import 7400 zł złożony
+    # z zapłatą 30.09.2026 przez `nabycie-import`. Drugi import bez prawa i bez daty, potem `nabycie-odliczenie` z pełnym
+    # prawem i datą 30.09.2026: wiersz dostaje datę zapłaty razem z prawem do odliczenia.
+    argv_wnt = [
+        "rejestr-vat", "nabycie-wnt",
+        "--dowod", "DE-FV/2026/9",
+        "--dostawca", "Muster GmbH",
+        "--kraj", "DE",
+        "--nr-vat", "DE123456789",
+        "--data-dostawy", "2026-09-10",
+        "--data-wystawienia", "2026-09-10",
+        "--waluta", "EUR",
+        "--kwota", "1000",
+        "--stawka", "23",
+        "--odliczenie", "pelne",
+        "--srodek-trwaly", "nie",
+        "--kurs", "4,30",
+        "--tabela", "173/A/NBP/2026",
+        "--data-zaplaty", "2026-09-30",
+    ]
+    assert _uruchom(repo, *argv_wnt) == 0
+    argv_import = [
+        "rejestr-vat", "nabycie-import",
+        "--dowod", "23PL123456789012ABC",
+        "--dostawca", "Shenzhen Parts Ltd",
+        "--data-dopuszczenia", "2026-09-05",
+        "--kwota", "7400",
+        "--stawka", "23",
+        "--odliczenie", "pelne",
+        "--srodek-trwaly", "nie",
+        "--data-zaplaty", "2026-09-30",
+    ]
+    assert _uruchom(repo, *argv_import) == 0
+    argv_bez_prawa = [
+        "rejestr-vat", "nabycie-import",
+        "--dowod", "23PL123456789099ZZZ",
+        "--dostawca", "Shenzhen Parts Ltd",
+        "--data-dopuszczenia", "2026-09-05",
+        "--kwota", "7400",
+        "--stawka", "23",
+        "--odliczenie", "brak",
+        "--srodek-trwaly", "nie",
+    ]
+    assert _uruchom(repo, *argv_bez_prawa) == 0
+    capsys.readouterr()
+
+    assert _uruchom(
+        repo, "rejestr-vat", "nabycie-odliczenie", "--id", "3", "--odliczenie", "pelne",
+        "--srodek-trwaly", "nie", "--data-zaplaty", "2026-09-30",
+    ) == 0
+
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        wiersze = conn.execute(
+            "SELECT id, rodzaj, prawo_do_odliczenia, data_zaplaty FROM rejestr_vat_nabycie_towarow ORDER BY id"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [
+        (1, "WNT", "pelne", "2026-09-30"),
+        (2, "IMP", "pelne", "2026-09-30"),
+        (3, "IMP", "pelne", "2026-09-30"),
+    ]

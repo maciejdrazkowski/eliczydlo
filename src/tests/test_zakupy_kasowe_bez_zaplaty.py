@@ -9,12 +9,12 @@ przy zmianie prawa, a odmowa bez niej wskazuje opcję `--data-zaplaty`. Kwoty po
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
 
-from eliczydlo.bledy import VatJpkError
+from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.kontekst import Kontekst
@@ -24,6 +24,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
+from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 from eliczydlo.uslugi import zakupy_zagraniczne
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.test_jpk_v7m import _zapisz_config
@@ -152,6 +153,7 @@ def test_import_bez_zaplaty_na_metodzie_kasowej_odmawia_bez_zapisu(cfg, conn):
     assert blad.value.kod == _KOD
     assert "art. 86 ust. 10e" in str(blad.value)
     assert "K_29/K_30" in str(blad.value)
+    assert "KPiR" in str(blad.value)
     assert "VAT należny trzeba wykazać na czas" in str(blad.value)
     assert "Nic nie zapisano." in str(blad.value)
     assert _liczniki(conn) == przed
@@ -221,6 +223,8 @@ def test_zmiana_brak_na_pelne_przy_metodzie_kasowej_bez_zaplaty_odmawia(cfg, con
     assert blad.value.kod == _KOD
     # VAT należny jest już w rejestrze, więc odmowa nie każe wykazać go drugi raz poza programem.
     assert "także VAT należny" in str(blad.value)
+    assert "nie da się dopisać" in str(blad.value)
+    assert "--data-zaplaty" not in str(blad.value)
     assert "trzeba wykazać" not in str(blad.value)
     assert conn.execute("SELECT prawo_do_odliczenia_importu FROM faktura_zakupu").fetchone()[0] == "brak"
     assert conn.execute("SELECT prawo_do_odliczenia FROM rejestr_vat_zakup").fetchone()[0] == "brak"
@@ -259,6 +263,7 @@ def test_dostawa_art17_bez_zaplaty_na_metodzie_kasowej_odmawia_bez_zapisu(cfg, c
 
     assert blad.value.kod == _KOD
     assert "K_31/K_32" in str(blad.value)
+    assert "KPiR" in str(blad.value)
     assert _liczniki(conn) == przed
 
 
@@ -286,6 +291,8 @@ def test_wnt_przy_metodzie_kasowej_z_prawem_odmawia_bez_zapisu(cfg, conn):
 
     assert blad.value.kod == _KOD
     assert "K_23/K_24" in str(blad.value)
+    assert "VAT-UE" in str(blad.value)
+    assert "KPiR" not in str(blad.value)
     assert "--data-zaplaty" in str(blad.value)
     assert "Nic nie zapisano." in str(blad.value)
     assert _liczniki(conn) == przed
@@ -413,6 +420,7 @@ def test_import_towarow_bez_daty_odmawia_bez_zapisu(cfg, conn):
     assert blad.value.kod == _KOD
     assert "--data-zaplaty" in str(blad.value)
     assert "K_25/K_26" in str(blad.value)
+    assert "VAT-UE" not in str(blad.value)
     assert _liczniki(conn) == przed
 
 
@@ -515,3 +523,211 @@ def test_ostrzezenie_jpk_wymienia_nabycie_bez_daty_a_z_data_w_kwartale_nie(cfg, 
 
     assert "DE-FV/2027/1 (nabycie)" in tekst
     assert "DE-FV/2027/2" not in tekst
+
+
+# --- JPK_V7K: ostrzeżenie kasowe i plik za kwartał ---
+
+
+def test_v7k_za_kwartal_z_wnt_bez_daty_przed_metoda_kasowa_podaje_numer_i_pisze_plik(cfg, conn):
+    # WNT 1 000,00 zł netto, VAT 230,00 zł, zapisany 15.02.2027 przy wyłączonej metodzie kasowej, bez daty zapłaty.
+    # Plik za marzec 2027 niesie deklarację kwartału. Numer dokumentu idzie do obu ostrzeżeń, a plik powstaje.
+    _metoda_kasowa(conn, False)
+    _wnt(conn)
+    _metoda_kasowa(conn, True)
+    jpk_dane.zapisz_nadwyzke_otwarcia(conn, "2027-03", Decimal("0"))
+
+    wynik = v7k.generuj(conn, cfg, "2027-03", data_wytworzenia=datetime(2027, 4, 10, 8, 0, 0))
+
+    assert "DE-FV/2027/1 (nabycie)" in wynik.ostrzezenie_kasowe
+    assert "DE-FV/2027/1 (nabycie)" in wynik.ostrzezenie
+    assert wynik.sciezka_xml.exists()
+
+
+def test_ostrzezenie_nie_zna_daty_zaplaty_podaje_polecenie_i_znika_po_dopisaniu(cfg, conn):
+    # WNT 1 000,00 zł z 15.02.2027 zapisany przy wyłączonej metodzie, bez daty. Ostrzeżenie mówi, jak dopisać datę.
+    # Po dopisaniu daty z tego samego kwartału (20.03.2027) z tym samym prawem pełnym ostrzeżenie jest puste.
+    _metoda_kasowa(conn, False)
+    wynik = _wnt(conn)
+    _metoda_kasowa(conn, True)
+
+    tekst = v7k.ostrzezenie_kasowe_bez_zaplaty(conn, "2027-03")
+
+    assert "nie zna daty zapłaty" in tekst
+    assert "rejestr-vat nabycie-odliczenie" in tekst
+    assert "--data-zaplaty" in tekst
+    assert f"id {wynik.id}" in tekst
+
+    rv_nabycie.ustaw_odliczenie(
+        conn, nabycie_id=wynik.id, prawo_do_odliczenia="pelne", proporcja=None, data_zaplaty=date(2027, 3, 20)
+    )
+
+    assert v7k.ostrzezenie_kasowe_bez_zaplaty(conn, "2027-03") == ""
+
+
+def test_ostrzezenie_wiersz_z_data_w_pozniejszym_kwartale_ma_tylko_druga_grupe(cfg, conn):
+    # WNT z 15.02.2027 zapłacony 02.04.2027 (II kwartał) zapisany przy wyłączonej metodzie. Ostrzeżenie mówi o późniejszym
+    # kwartale, a nie o braku daty.
+    _metoda_kasowa(conn, False)
+    _wnt(conn, dowod="DE-FV/2027/2", data_zaplaty=date(2027, 4, 2))
+    _metoda_kasowa(conn, True)
+
+    tekst = v7k.ostrzezenie_kasowe_bez_zaplaty(conn, "2027-03")
+
+    assert "DE-FV/2027/2" in tekst
+    assert "w późniejszym kwartale" in tekst
+    assert "nie zna daty zapłaty" not in tekst
+
+
+def test_wnt_z_dwiema_stawkami_jest_w_ostrzezeniu_raz_z_nazwa_dostawcy(cfg, conn):
+    # Ten sam dokument WNT 1 000,00 zł netto: raz 23 % (230,00 zł VAT), raz 8 % (80,00 zł VAT), bez daty zapłaty.
+    _metoda_kasowa(conn, False)
+    _wnt(conn, stawka_vat="23")
+    _wnt(conn, stawka_vat="8")
+    _metoda_kasowa(conn, True)
+
+    tekst = v7k.ostrzezenie_kasowe_bez_zaplaty(conn, "2027-03")
+
+    assert tekst.count("DE-FV/2027/1") == 1
+    assert "DE-FV/2027/1 (nabycie) od Muster GmbH" in tekst
+
+
+# --- zmiana prawa importu usług zapisanego bez wierszy rejestru ---
+
+
+def test_zmiana_na_pelne_bez_wiersza_rejestru_odmawia_komunikatem_o_braku_wiersza(cfg, conn):
+    # Import 1 000,00 zł netto, VAT 230,00 zł, zapisany 15.02.2027, gdy podatnik był zwolniony: wiersza rejestru nie ma.
+    # Po zmianie statusu na czynny i przy metodzie kasowej bez zapłaty zmiana na pełne wprowadziłaby VAT należny,
+    # którego w rejestrze nie ma. Odmowa nie może mówić o wpisie, który nie istnieje.
+    _metoda_kasowa(conn, True)
+    conn.execute("UPDATE profil_podatkowy SET status_vat = 'zwolniony'")
+    conn.commit()
+    wynik = _zakup(cfg, conn, odliczenie=None)
+    conn.execute("UPDATE profil_podatkowy SET status_vat = 'czynny'")
+    conn.commit()
+    przed = _liczniki(conn)
+
+    with pytest.raises(VatJpkError) as blad:
+        zakupy_zagraniczne.ustaw_odliczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(),
+            faktura_zakupu_id=wynik.faktura_zakupu_id,
+            odliczenie="pelne",
+            rodzaj_zmiany="poprawa_bledu",
+        )
+
+    assert blad.value.kod == _KOD
+    assert "Tego zakupu nie ma w rejestrze VAT" in str(blad.value)
+    assert "Należny wykaż" in str(blad.value)
+    assert "Dotychczasowy wpis zostaje bez zmian" not in str(blad.value)
+    assert _liczniki(conn) == przed
+
+
+# --- usługa zwolniona u usługodawcy: odmowa z kodem odliczenia, nie kasowym ---
+
+
+def test_zwolniona_usluga_bez_daty_na_metodzie_kasowej_odmawia_kodem_odliczenia(cfg, conn):
+    # Usługa zwolniona u usługodawcy nie ma VAT do odliczenia, więc wybrane prawo jest zbędne: to odmowa z kodem
+    # odliczenia importu, a nie zapis kasowy, który szukałby daty zapłaty.
+    _metoda_kasowa(conn, True)
+    przed = _liczniki(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zakup(cfg, conn, usluga_zwolniona=True)
+
+    assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
+    assert blad.value.kod != _KOD
+    assert _liczniki(conn) == przed
+
+
+# --- data zapłaty z przyszłości i zły format w usłudze towary UE ---
+
+
+def _wnt_przez_usluge(conn, **zmiany):
+    """WNT z Niemiec przez usługę (tekst z formularza), 15.02.2027, 1 000 zł, 23 %, prawo pełne, bez środka trwałego."""
+    dane = dict(
+        kontekst=_kontekst(),
+        dowod="DE-FV/2027/1",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy="2027-02-15",
+        data_wystawienia="2027-02-15",
+        waluta="PLN",
+        kwota="1000",
+        stawka_vat="23",
+        odliczenie="pelne",
+        srodek_trwaly="nie",
+    )
+    dane.update(zmiany)
+    return uslugi_towary_ue.zapisz_wnt(conn, **dane)
+
+
+def _import_przez_usluge(conn, **zmiany):
+    """Import towarów przez usługę, dopuszczenie 15.02.2027, 1 000 zł, 23 %, prawo pełne, bez środka trwałego."""
+    dane = dict(
+        kontekst=_kontekst(),
+        dowod="MRN-2027-001",
+        nazwa_dostawcy="Dostawca Beta",
+        data_dopuszczenia="2027-02-15",
+        kwota="1000",
+        stawka_vat="23",
+        odliczenie="pelne",
+        srodek_trwaly="nie",
+    )
+    dane.update(zmiany)
+    return uslugi_towary_ue.zapisz_import(conn, **dane)
+
+
+def test_data_zaplaty_w_zlym_formacie_odmawia_bez_wiersza(cfg, conn, monkeypatch):
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 20, 10, 0, tzinfo=UTC))
+    przed = _liczniki(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wnt_przez_usluge(conn, data_zaplaty="20.03.2027")
+
+    assert blad.value.kod == "rejestr_vat.nabycie_dane"
+    assert _liczniki(conn) == przed
+
+
+def test_data_zaplaty_z_jutra_odmawia_w_wnt_i_imporcie_bez_wiersza(cfg, conn, monkeypatch):
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 20, 10, 0, tzinfo=UTC))
+    przed = _liczniki(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad_wnt:
+        _wnt_przez_usluge(conn, data_zaplaty="2027-03-21")
+    with pytest.raises(NieprawidloweDaneError) as blad_importu:
+        _import_przez_usluge(conn, data_zaplaty="2027-03-21")
+
+    assert blad_wnt.value.kod == "rejestr_vat.data_zaplaty_przyszla"
+    assert blad_importu.value.kod == "rejestr_vat.data_zaplaty_przyszla"
+    assert _liczniki(conn) == przed
+
+
+def test_data_zaplaty_z_jutra_odmawia_przy_zmianie_prawa_i_zostawia_prawo(cfg, conn, monkeypatch):
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 20, 10, 0, tzinfo=UTC))
+    wynik = _wnt_przez_usluge(conn, data_zaplaty="2027-03-20")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_towary_ue.ustaw_odliczenie(
+            conn,
+            kontekst=_kontekst(),
+            nabycie_id=wynik.id,
+            odliczenie="brak",
+            srodek_trwaly="nie",
+            data_zaplaty="2027-03-21",
+        )
+
+    assert blad.value.kod == "rejestr_vat.data_zaplaty_przyszla"
+    assert conn.execute("SELECT prawo_do_odliczenia FROM rejestr_vat_nabycie_towarow").fetchone()[0] == "pelne"
+
+
+def test_data_zaplaty_z_dzisiaj_przechodzi_i_zapisuje_date(cfg, conn, monkeypatch):
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 20, 10, 0, tzinfo=UTC))
+
+    wynik = _wnt_przez_usluge(conn, data_zaplaty="2027-03-20")
+
+    assert wynik.okres == "2027-02"
+    assert [tuple(w) for w in conn.execute("SELECT data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchall()] == [
+        ("2027-03-20",)
+    ]

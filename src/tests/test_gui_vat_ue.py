@@ -31,8 +31,9 @@ from eliczydlo.gui.screens.vat_ue import (  # noqa: E402
     EkranVatUe,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
+from eliczydlo.podatki import profil as podatki_profil  # noqa: E402
 from eliczydlo.rejestr_vat import nabycie  # noqa: E402
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat  # noqa: E402
 from tests.test_rejestr_vat_nabycie_towarow import _faktura  # noqa: E402
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy  # noqa: E402
 
@@ -725,3 +726,42 @@ def test_pole_daty_zaplaty_ma_podpowiedz_i_dymek_z_warunkiem_kasowym(qtbot, wate
         pole = formularz.pola["data_zaplaty"]
         assert pole.placeholderText() == "RRRR-MM-DD"
         assert "kwartale obowiązku albo wcześniej" in pole.toolTip()
+
+
+def test_wnt_na_metodzie_kasowej_bez_daty_i_z_data_w_pozniejszym_kwartale_zostawia_pola(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan
+):
+    """Odmowa WNT na metodzie kasowej: najpierw bez daty zapłaty, potem z datą w późniejszym kwartale (WNT z 10.09.2026,
+    zapłata 20.10.2026). Po każdej odmowie pola zostają wypełnione, z datą zapłaty włącznie, zasłona się zdejmuje
+    i żaden wiersz nie powstaje."""
+    cfg, watek = watek_gotowy
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        oznacz_podmiot(conn)
+        oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+        (profil_id,) = conn.execute("SELECT id FROM profil_podatkowy ORDER BY id").fetchone()
+        podatki_profil.ustaw_metode_kasowa(conn, profil_id=profil_id, metoda_kasowa=True)
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _wypelnij_wnt(ekran)
+
+    with pomost_zadan.czekaj_na_blad(qtbot, _POL_WNT):
+        ekran.zapisz_wnt()
+
+    assert "Nie wpisuję tego zakupu" in ekran._wynik.toPlainText()
+    assert ekran._wnt.pola["dowod"].text() == "DE-FV/2026/9"
+    assert ekran._zajetosc.isHidden()
+    assert _wiersze(tmp_path / "test.db", "SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow") == [(0,)]
+
+    ekran._wnt.pola["data_zaplaty"].setText("2026-10-20")
+    with pomost_zadan.czekaj_na_blad(qtbot, _POL_WNT):
+        ekran.zapisz_wnt()
+
+    assert "w późniejszym kwartale" in ekran._wynik.toPlainText()
+    assert ekran._wnt.pola["dowod"].text() == "DE-FV/2026/9"
+    assert ekran._wnt.pola["data_zaplaty"].text() == "2026-10-20"
+    assert ekran._zajetosc.isHidden()
+    assert _wiersze(tmp_path / "test.db", "SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow") == [(0,)]
