@@ -4515,6 +4515,36 @@ def _sprawdz_inna_robocza_tej_osoby(conn: sqlite3.Connection, lista: lista_plac.
         )
 
 
+def _sprawdz_dwie_umowy_przez_prog(
+    conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy], prog_skali: Decimal
+) -> None:
+    """Dwie umowy jednej osoby na tej samej liście: każda pozycja liczy próg skali z dochodu ZATWIERDZONYCH
+    list, więc druga umowa nie widzi dochodu pierwszej. Gdy dopiero suma obu pozycji przekracza próg, obie mają
+    złą zaliczkę, a zatwierdzenie jej nie przelicza. Gdy próg już był przekroczony albo nie jest przekroczony, błędu nie ma.
+    Odmowa z drogą wyjścia: druga umowa idzie na następną listę po zatwierdzeniu pierwszej."""
+    umowy: dict[int, set[int]] = {}
+    podstawy: dict[int, Decimal] = {}
+    for pozycja in pozycje:
+        umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        if umowa is None:
+            continue
+        umowy.setdefault(umowa.ubezpieczony_id, set()).add(umowa.id)
+        podstawy[umowa.ubezpieczony_id] = podstawy.get(umowa.ubezpieczony_id, Decimal(0)) + pozycja.podstawa_pit
+    for ubezpieczony_id, zbior in umowy.items():
+        if len(zbior) < 2:
+            continue
+        zatwierdzony = lista_plac.dochod_pit_narastajaco_osoby(conn, ubezpieczony_id, rok=lista.data_wyplaty.year)
+        if zatwierdzony < prog_skali < zatwierdzony + podstawy[ubezpieczony_id]:
+            raise NieprawidloweDaneError(
+                f"Osoba ma na tej liście pozycje z {len(zbior)} umów. Próg skali (art. 27 ust. 1 ustawy o PIT) "
+                f"przekracza się dopiero łącznie: zatwierdzony dochód {zatwierdzony} zł, pozycje tej listy "
+                f"{podstawy[ubezpieczony_id]} zł, próg {prog_skali} zł. Każda pozycja liczyła zaliczkę bez drugiej, "
+                "więc lista się nie zatwierdzi. Zatwierdź najpierw listę z jedną z umów, a drugą dopisz na nowej "
+                "liście po tym zatwierdzeniu: pozycji dodanej wcześniej program nie przelicza.",
+                kod="place.prog",
+            )
+
+
 def zatwierdz_liste_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4651,6 +4681,7 @@ def zatwierdz_liste_plac(
                 "wcześniejszą listę, a potem dodaj pozycje tej listy ponownie.",
                 kod="place.zwolnienie",
             )
+    _sprawdz_dwie_umowy_przez_prog(conn, lista, pozycje, stawki.prog_skali)
 
     with operacja(conn, kontekst), transakcja(conn):
         for pozycja in pozycje:
