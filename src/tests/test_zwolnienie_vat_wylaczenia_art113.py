@@ -27,7 +27,7 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zwolnienie_vat
 from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
-from tests.test_uslugi_zwolnienie_vat import _cfg, _faktura_do_ostrzezenia, _profil_zwolniony, _sprzedaz
+from tests.test_uslugi_zwolnienie_vat import _cfg, _faktura_do_ostrzezenia, _profil_zwolniony, _sprzedaz, _zw_113
 
 DZISIAJ = date(2026, 8, 29)
 
@@ -199,6 +199,97 @@ def test_ostrzezenie_po_niepewnym_zbyciu_mowi_o_fakturze_a_nie_o_profilu(conn, t
     assert len(ostrzezenia) == 1
     assert "kilka pozycji" in ostrzezenia[0]
     assert "profil" not in ostrzezenia[0]
+
+
+def test_niepewne_zbycie_nie_daje_granicy_zw_po_utracie_ani_pewnego_prawa(conn, tmp_path: Path):
+    # Ręcznie: 230 000,00 zł sprzedaży (FV/2026/1) + FV/2026/2 z 20.09.2026: 15 000,00 + 15 000,00 zł, zbycie
+    # składnika. Suma 260 000,00 zł > 240 000,00 zł, ale kwota składnika jest nieznana, więc dzień utraty nie jest
+    # pewny: FV/2026/3 z 5.10 (zw, 1 000,00 zł) nie trafia do "zw po utracie", a zakup z 1.10 nie dostaje pewnego prawa.
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "zw", "230000.00", numer="FV/2026/1", data="2026-03-10")
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn,
+        numer="FV/2026/2",
+        data="2026-09-20",
+        pozycje=(("zw", "15000.00", "0.00"), ("zw", "15000.00", "0.00")),
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET tryb_vat = 'zwolniony_113' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _srodek_sprzedany_z_faktury(conn, faktura_id)
+    _zw_113(conn, numer="FV/2026/3", data="2026-10-05", netto="1000.00")
+    cfg = _cfg(tmp_path)
+
+    licznik = zwolnienie_vat.licznik(cfg, conn, rok=2026, dzisiaj=DZISIAJ)
+    assert isinstance(licznik, zwolnienie_vat.NieustalonaUtrata)
+    assert licznik.powod is not None
+    assert zwolnienie_vat.zw_po_utracie(cfg, conn, 2026) == ()
+    assert zwolnienie_vat.prawo_domyslne_zakupu(cfg, conn, date(2026, 10, 1)) == "nieustalony"
+
+    wynik = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 10, 5))
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
+    assert pozycja.tytul.startswith("Zbycie składnika")
+    assert "Dopisz w profilu" not in pozycja.naprawa
+    assert "składnika" in pozycja.naprawa
+
+
+def test_niepewna_suma_roku_poprzedniego_daje_nieustalony_a_nie_utrate(conn, tmp_path: Path):
+    # Ręcznie: 2026 r.: 225 000,00 zł sprzedaży (FV/2026/1) + FV/2026/2 z 20.09.2026: samochód 30 000,00 zł (zbycie
+    # składnika) i towar 1 000,00 zł. Suma 256 000,00 zł > 240 000,00 zł, a bez FV/2026/2 jest 225 000,00 zł, czyli w limicie.
+    # Kwota składnika jest nieznana, więc w 2027 r. nie ma pewnej utraty, tylko stan nieustalony z powodem.
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "zw", "225000.00", numer="FV/2026/1", data="2026-03-10")
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn,
+        numer="FV/2026/2",
+        data="2026-09-20",
+        pozycje=(("zw", "30000.00", "0.00"), ("zw", "1000.00", "0.00")),
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET tryb_vat = 'zwolniony_113' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _srodek_sprzedany_z_faktury(conn, faktura_id)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
+    dzien = date(2027, 1, 5)
+
+    niepewna = zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2027)
+
+    assert isinstance(niepewna, zwolnienie_vat.NieustalonaUtrata)
+    assert niepewna.przekroczenie.numer == "FV/2026/2"
+    assert "w fakturze z kilkoma pozycjami w 2026 r. (FV/2026/2)" in niepewna.zdanie()
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, dzien) == "nieustalony"
+    assert isinstance(
+        zwolnienie_vat.licznik(cfg, conn, rok=2027, dzisiaj=dzien), zwolnienie_vat.NieustalonaUtrata
+    )
+    assert zwolnienie_vat.odmowa_zw_po_przekroczeniu(cfg, conn, _faktura_do_ostrzezenia(dzien, "1000.00")) is None
+    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(cfg, conn, _faktura_do_ostrzezenia(dzien, "1000.00"))
+    assert len(ostrzezenia) == 1
+    assert "w fakturze z kilkoma pozycjami w 2026 r." in ostrzezenia[0]
+    assert zwolnienie_vat.prawo_domyslne_zakupu(cfg, conn, dzien) == "nieustalony"
+
+
+def test_pewna_suma_roku_poprzedniego_nadal_daje_utrate(conn, tmp_path: Path):
+    # Ręcznie: 2026 r.: 241 000,00 zł sprzedaży (FV/2026/1) + FV/2026/2 z samochódem 30 000,00 zł i towarem 1 000,00 zł.
+    # Bez FV/2026/2 suma to 241 000,00 zł > 240 000,00 zł, więc utrata jest pewna. Suma roku z całą fakturą: 272 000,00 zł.
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "zw", "241000.00", numer="FV/2026/1", data="2026-03-10")
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn,
+        numer="FV/2026/2",
+        data="2026-09-20",
+        pozycje=(("zw", "30000.00", "0.00"), ("zw", "1000.00", "0.00")),
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET tryb_vat = 'zwolniony_113' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _srodek_sprzedany_z_faktury(conn, faktura_id)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
+
+    utrata = zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2027)
+
+    assert isinstance(utrata, zwolnienie_vat.UtrataPrawaWRoku)
+    assert utrata.suma == Decimal("272000.00")
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2027, 1, 5)) == "utrata"
 
 
 # --- VAT-R w terminarzu (art. 96 ust. 5 ustawy o VAT) ----------------------------

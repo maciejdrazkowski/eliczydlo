@@ -4754,8 +4754,28 @@ def _pozycja_utraty_w_roku(
 def _pozycja_nieustalona(
     rok: int, nieustalona: uslugi_zwolnienie_vat.NieustalonaUtrata
 ) -> PozycjaSkrzynki:
-    """Przekroczenie bez pokrycia w profilach: program nie wie, czy w dniu
-    przekroczenia firma była zwolniona, i nie zgaduje tego."""
+    """Przekroczenie bez pokrycia w profilach albo zbycie składnika fakturą z kilkoma pozycjami:
+    program nie wie, czy zwolnienie działało, i nie zgaduje tego."""
+    if nieustalona.powod is not None:
+        return PozycjaSkrzynki(
+            identyfikator=f"vat-limit:{rok}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul=(
+                "Zbycie składnika fakturą z kilkoma pozycjami: nie wiadomo, czy zwolnienie z VAT działa "
+                f"w {rok} r."
+            ),
+            zdanie=_WARUNEK_REJESTRU + nieustalona.zdanie(),
+            termin=None,
+            termin_tekst="",
+            zrodlo="VAT",
+            cel_nawigacji="VAT i JPK",
+            naprawa=(
+                "Ustal, ile z wartości faktury z kilkoma pozycjami to sama sprzedaż składnika majątkowego, "
+                "i sprawdź, czy suma bez tej kwoty przekracza limit. Program kwoty składnika nie zna "
+                "i nie wyłącza jej z sumy, więc sam tego nie rozstrzygnie."
+            ),
+        )
     dzien = nieustalona.przekroczenie.data.isoformat()
     return PozycjaSkrzynki(
         identyfikator=f"vat-limit:{rok}",
