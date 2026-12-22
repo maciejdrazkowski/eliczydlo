@@ -795,16 +795,50 @@ def _termin_zakupu(
     return termin, None
 
 
+def _korekty_zakupu(conn: sqlite3.Connection, wiersze: list[sqlite3.Row]) -> dict[int, list[int]]:
+    """Korekty zakupu wskazujące jedną z nieopłaconych faktur: id pierwotnej -> id korekt. Wskazanie to
+    `NrKSeFFaKorygowanej` z XML korekty. Gdy XML podaje więcej niż jedno wskazanie, numer nie trafia w dokładnie
+    jedną nieopłaconą fakturę tej samej waluty, albo XML nie czyta się, korekta zostaje samodzielna: program nie
+    zgaduje, którą fakturę koryguje."""
+    po_nr_ksef: dict[str, list[int]] = {}
+    for w in wiersze:
+        if w["nr_ksef"]:
+            po_nr_ksef.setdefault(str(w["nr_ksef"]), []).append(int(w["id"]))
+    waluty = {int(w["id"]): str(w["waluta"]) for w in wiersze}
+    wskazania: dict[int, int] = {}
+    for w in wiersze:
+        korekta_id = int(w["id"])
+        try:
+            numery = faktury_odtworz.korygowane_zakupu_z_xml(conn, korekta_id)
+        except (ValueError, OSError):
+            continue
+        if len(numery) != 1 or numery[0] is None:
+            continue
+        kandydaci = po_nr_ksef.get(numery[0], [])
+        if len(kandydaci) != 1 or kandydaci[0] == korekta_id or waluty[kandydaci[0]] != waluty[korekta_id]:
+            continue
+        wskazania[korekta_id] = kandydaci[0]
+    # Korekta korekty nie składa się w łańcuch: korekta, którą ktoś koryguje, zostaje samodzielna.
+    grupy: dict[int, list[int]] = {}
+    for korekta_id, pierwotna_id in wskazania.items():
+        if pierwotna_id not in wskazania:
+            grupy.setdefault(pierwotna_id, []).append(korekta_id)
+    return grupy
+
+
 def _zakupy_prognozy(
     conn: sqlite3.Connection, na_dzien: date
 ) -> tuple[ZakupNieoplaccony, ...]:
     """Nieopłacone faktury zakupu: bez dopasowanej pozycji wyciągu i bez
     pominięcia. Termin czyta z dokumentu KSeF (`_termin_zakupu`), tak jak
-    raport rozrachunków czyta termin sprzedaży; bez terminu nie ma daty."""
+    raport rozrachunków czyta termin sprzedaży; bez terminu nie ma daty.
+    Korekta bez własnej płatności wchodzi w należność faktury, którą koryguje, tak jak w sprzedaży
+    (`bank.rozrachunki`): jedna pozycja z kwotą brutto obu dokumentów i terminem pierwotnej. Korekta zerująca
+    należność znika z prognozy; korekta większa od faktury zostaje osobno, jak nadpłata."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         """
-        SELECT id, numer_faktury, sprzedawca_nazwa, brutto, waluta
+        SELECT id, nr_ksef, numer_faktury, sprzedawca_nazwa, brutto, waluta
           FROM faktura_zakupu AS f
          WHERE NOT EXISTS (
                    SELECT 1 FROM wyciag_pozycja AS w
@@ -817,10 +851,22 @@ def _zakupy_prognozy(
          ORDER BY f.data_wystawienia, f.id
         """
     ).fetchall()
+    brutto_po_id = {int(w["id"]): _dec(w["brutto"]) for w in wiersze}
+    wlaczone: dict[int, Decimal] = {}
+    pominiete: set[int] = set()
+    for pierwotna_id, korekty in _korekty_zakupu(conn, wiersze).items():
+        naleznosc = brutto_po_id[pierwotna_id] + sum((brutto_po_id[k] for k in korekty), Decimal("0"))
+        if naleznosc == 0:
+            pominiete.update({pierwotna_id, *korekty})
+        elif (naleznosc > 0) == (brutto_po_id[pierwotna_id] > 0):
+            wlaczone[pierwotna_id] = naleznosc
+            pominiete.update(korekty)
     wynik: list[ZakupNieoplaccony] = []
     for w in wiersze:
+        if int(w["id"]) in pominiete:
+            continue
         termin, powod = _termin_zakupu(conn, int(w["id"]))
-        brutto = _dec(w["brutto"])
+        brutto = wlaczone.get(int(w["id"]), brutto_po_id[int(w["id"])])
         wynik.append(
             ZakupNieoplaccony(
                 numer=str(w["numer_faktury"]),

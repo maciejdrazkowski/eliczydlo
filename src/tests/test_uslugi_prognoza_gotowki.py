@@ -1054,6 +1054,70 @@ def test_granice_okien_zakupu_z_terminem_z_xml(tmp_path, conn):
     assert dane.okno_30.zaleglosci_ksiegi == Decimal("123.00")
 
 
+_SZABLON_XML_KOREKTY_ZAKUPU = (
+    '<?xml version="1.0" encoding="UTF-8"?>'
+    '<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">'
+    '<Fa id="FA"><RodzajFaktury>KOR</RodzajFaktury>'
+    "<DaneFaKorygowanej><DataWystFaKorygowanej>2026-11-20</DataWystFaKorygowanej>"
+    "<NrFaKorygowanej>{numer}</NrFaKorygowanej>"
+    "<NrKSeFFaKorygowanej>{nr_ksef}</NrKSeFFaKorygowanej></DaneFaKorygowanej></Fa></Faktura>"
+)
+
+
+def _dopisz_xml_korekty_zakupu(conn, katalog: Path, numer: str, nr_ksef_korygowanej: str) -> None:
+    """Dopisuje korekcie zakupu XML KOR z `DaneFaKorygowanej` i bez elementu terminu płatności."""
+    wiersz = conn.execute(
+        "SELECT id FROM faktura_zakupu WHERE numer_faktury = ?", (numer,)
+    ).fetchone()
+    sciezka = katalog / f"{numer.replace('/', '_')}_zakup.xml"
+    sciezka.write_bytes(
+        _SZABLON_XML_KOREKTY_ZAKUPU.format(numer=numer, nr_ksef=nr_ksef_korygowanej).encode("utf-8")
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (str(sciezka), wiersz[0]),
+    )
+    conn.commit()
+
+
+def test_korekta_zerujaca_zakup_nie_zawyza_wydatkow_okna(tmp_path, conn):
+    """C206#7 w zakupach: faktura 12 300,00 zł z terminem 2026-12-20 i korekta -12 300,00 zł bez terminu
+    płatności, wskazująca fakturę przez NrKSeFFaKorygowanej. Należność to 12 300,00 - 12 300,00 = 0,00 zł,
+    więc zakupu nie ma w prognozie, a wydatki okna 30 nie rosną. Przed poprawką pierwotna wchodziła w okno
+    w pełnej kwocie (+12 300,00 zł), a korekta stała osobno w „bez terminu”."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    bez = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+    _faktura_zakupu(conn, numer="FZ/2026/Z1", data="2026-11-20", brutto="12300.00")
+    _dopisz_xml_zakupu(conn, tmp_path, "FZ/2026/Z1", "2026-12-20")
+    _faktura_zakupu(conn, numer="FZ/2026/Z1-K", data="2026-12-01", brutto="-12300.00")
+    _dopisz_xml_korekty_zakupu(conn, tmp_path, "FZ/2026/Z1-K", "KSEF-FZ/2026/Z1")
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    assert dane.zakupy == ()
+    assert dane.okno_30.wydatki - bez.okno_30.wydatki == Decimal("0.00")
+
+
+def test_korekta_czesciowa_zakupu_bez_terminu_pomniejsza_fakture_w_oknie(tmp_path, conn):
+    """C206#7 w zakupach: faktura 1 230,00 zł z terminem 2026-12-20 i korekta -123,00 zł bez terminu.
+    Jedna pozycja 1 230,00 - 123,00 = 1 107,00 zł z terminem faktury, w oknie 30 (termin mieści się
+    w oknie od 2026-12-07 do 2027-01-06). Przed poprawką okno niosło 1 230,00 zł, a korekta stała osobno
+    w „bez terminu” i niczego nie pomniejszała."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    bez = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+    _faktura_zakupu(conn, numer="FZ/2026/C1", data="2026-11-20", brutto="1230.00")
+    _dopisz_xml_zakupu(conn, tmp_path, "FZ/2026/C1", "2026-12-20")
+    _faktura_zakupu(conn, numer="FZ/2026/C1-K", data="2026-12-01", brutto="-123.00")
+    _dopisz_xml_korekty_zakupu(conn, tmp_path, "FZ/2026/C1-K", "KSEF-FZ/2026/C1")
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    assert {z.numer: (z.brutto, z.okno) for z in dane.zakupy} == {"FZ/2026/C1": (Decimal("1107.00"), "30")}
+    assert dane.okno_30.wydatki - bez.okno_30.wydatki == Decimal("1107.00")
+
+
 def test_granica_terminu_wplaty_w_dniu_terminu_wchodzi_do_okna_30(tmp_path, conn):
     """Składka zdrowotna za listopad (zamknięty) ma termin ustawowy 2026-12-20,
     czyli niedzielę. `platnosci_miesiaca` przesuwa go na dzień roboczy
