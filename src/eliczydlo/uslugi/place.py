@@ -5870,7 +5870,7 @@ def _zaksiegowana_kol15_dra(conn: sqlite3.Connection, okres: str) -> Decimal:
         (
             Decimal(str(kol15))
             for (kol15,) in conn.execute(
-                "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE numer_dowodu = ?", (f"DRA {okres}",)
+                "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE kol4_nr_dowodu = ?", (f"DRA {okres}",)
             )
         ),
         Decimal("0"),
