@@ -1496,6 +1496,33 @@ def _polecenie_ksiegi_rozrachunki_domknij(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_rozrachunki_zaliczka(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki zaliczka-z-wyciagu` — zwrot nadpłaty zaliczki albo dopłata do niej z pozycji wyciągu."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import ksiegi_dokumenty
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "ksiegi rozrachunki zaliczka-z-wyciagu"),
+            pozycja_id=args.pozycja,
+            faktura_id=args.faktura,
+        )
+    except BladProgramuError as blad:
+        print(blad)
+        return 1
+    finally:
+        conn.close()
+    rodzaj = "zwrot nadpłaty" if wynik.rodzaj == "zwrot" else "dopłata"
+    print(
+        f"Pozycja {wynik.pozycja_id}: {rodzaj} {wynik.kwota} zł na zaliczkę {wynik.faktura_id} "
+        f"zaksięgowana dekretem {wynik.dekret_id}."
+    )
+    return 0
+
+
 def _polecenie_ksiegi_bilans_otwarcia(args: argparse.Namespace) -> int:
     """Bilans otwarcia jako PIERWSZY dekret spółki.
 
@@ -16792,6 +16819,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--do", default=None, metavar="YYYY-MM-DD", help="górna granica daty wyciągu (domyślnie bez granicy)"
     )
 
+    ksiegi_rozrachunki_zaliczka = ksiegi_rozrachunki_sub.add_parser(
+        "zaliczka-z-wyciagu",
+        help=(
+            "zwrot nadpłaty zaliczki albo dopłata do zaliczki z pozycji wyciągu "
+            "(kwota ujemna to zwrot, dodatnia dopłata)"
+        ),
+    )
+    ksiegi_rozrachunki_zaliczka.add_argument(
+        "--pozycja", type=int, required=True, help="id pozycji wyciągu"
+    )
+    ksiegi_rozrachunki_zaliczka.add_argument(
+        "--faktura",
+        type=int,
+        required=True,
+        help="id faktury zaliczkowej ZAL albo jej korekty (KOR_ZAL), której dotyczy ruch",
+    )
+
     ksiegi_bilans_otwarcia = ksiegi_sub.add_parser(
         "bilans-otwarcia",
         help=(
@@ -22984,6 +23028,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.ksiegi_polecenie == "rozrachunki":
             if args.ksiegi_rozrachunki_polecenie == "domknij":
                 return _polecenie_ksiegi_rozrachunki_domknij(args)
+            if args.ksiegi_rozrachunki_polecenie == "zaliczka-z-wyciagu":
+                return _polecenie_ksiegi_rozrachunki_zaliczka(args)
         if args.ksiegi_polecenie == "bilans-otwarcia":
             return _polecenie_ksiegi_bilans_otwarcia(args)
         if args.ksiegi_polecenie == "amortyzacja":

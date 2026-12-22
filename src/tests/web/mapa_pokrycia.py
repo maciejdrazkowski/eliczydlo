@@ -221,6 +221,7 @@ MAPA: dict[str, Wpis] = {
     "zatwierdz_dopasowanie": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
     "domknij_rozrachunki_z_wyciagu": Wpis("bank", "3"),
+    "ksieguj_ruch_zaliczki_z_wyciagu": Wpis("bank", "3"),
     "zatwierdz_propozycje_bankowa": Wpis("bank", "3"),
     "odrzuc_propozycje_bankowa": Wpis("bank", "3"),
     "cofnij_decyzje_propozycji_bankowa": Wpis("bank", "3"),

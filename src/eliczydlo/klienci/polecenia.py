@@ -5537,6 +5537,21 @@ def domknij_rozrachunki_z_wyciagu(
     )
 
 
+def ksieguj_ruch_zaliczki_z_wyciagu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+    faktura_id: int,
+) -> uslugi_ksiegi_dokumenty.RuchZaliczkiZWyciagu:
+    """Zwrot nadpłaty zaliczki albo dopłata do niej z pozycji wyciągu (kwota ujemna to zwrot).
+    Ta sama usługa co `ksiegi rozrachunki zaliczka-z-wyciagu`, okno i strona."""
+    return uslugi_ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id, faktura_id=faktura_id
+    )
+
+
 def importuj_mt940_wyciagu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
