@@ -1212,9 +1212,10 @@ def _termin_zaliczki_kwartalnej(rok: int, kwartal: int) -> date:
 
 def _przychod_roku_do_limitu(conn: sqlite3.Connection, rok: int) -> Decimal:
     """Przychód roku z działalności do limitu z art. 21 ust. 1b: wpisy minus korekty wpisami (korekta niesie
-    kwotę ujemną). Najem prywatny (punkt 4 z cechą najmu) odpada, bo limit dotyczy przychodów z działalności
-    prowadzonej samodzielnie, a najem prywatny to najem składników majątku niezwiązanych z działalnością
-    gospodarczą (art. 6 ust. 1ba).
+    kwotę ujemną). Najem prywatny (punkt 4 z cechą najmu, art. 6 ust. 1a) odpada, bo limit dotyczy przychodów
+    z działalności prowadzonej samodzielnie, a najem prywatny to najem składników majątku niezwiązanych
+    z działalnością gospodarczą. Punkt 4 bez ustalonej cechy odmawia (`_podzial_najmu`), bo bez niej nie wiadomo,
+    co odjąć od limitu.
     Kwot zmniejszeń z art. 11 ust. 4, 5, 8 i 9 ustawa nie uwzględnia w limicie, a program nie prowadzi ich jako
     osobnego rodzaju wpisu: korekta wpisem to zwykła korekta i obniża przychód roku."""
     dzialalnosc, _najem = _podzial_najmu(_wiersze(conn, date(rok, 1, 1), date(rok, 12, 31)))
@@ -1272,8 +1273,8 @@ def _podstawa_wplat_kwartalnych(
     if not _przychod_roku_znany(conn, rok - 1):
         raise PodatkiError(
             f"Program nie zna całego przychodu za {rok - 1} r.: rok nie był w całości na ryczałcie z ewidencją "
-            "w programie. Limit 200 000 euro liczy przychody ze wszystkich źródeł (art. 21 ust. 1b), więc program "
-            "nie zgaduje sumy. Wpłaty kwartalne nie są przyznane, zostają miesięczne.",
+            "w programie. Limit 200 000 euro liczy przychody z działalności prowadzonej samodzielnie "
+            "(art. 21 ust. 1b), więc program nie zgaduje sumy. Wpłaty kwartalne nie są przyznane, zostają miesięczne.",
             kod="ryczalt.przychod_roku_poprzedniego_nieznany",
         )
     limit_zl = przelicz_na_zlote(_LIMIT_WPLAT_KWARTALNYCH_EURO, kurs_euro)

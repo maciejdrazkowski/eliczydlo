@@ -312,6 +312,7 @@ def test_kwartalna_odmawia_gdy_rok_poprzedni_na_ryczalcie_nie_ma_ewidencji(kwart
     with pytest.raises(PodatkiError) as blad:
         uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
     assert blad.value.kod == "ryczalt.przychod_roku_poprzedniego_nieznany"
+    assert "z działalności prowadzonej samodzielnie" in str(blad.value)
 
 
 def test_zaliczka_kwartalna_drugi_kwartal_liczy_tylko_kwiecien_maj_czerwiec(kwartalna):
