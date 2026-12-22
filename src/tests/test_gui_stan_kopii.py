@@ -75,5 +75,5 @@ def test_historia_opisuje_wpisy_zdalne_po_ludzku_a_inne_zostawia():
     from eliczydlo.gui.screens.historia import opis_operacji
 
     assert "przyjęte" in opis_operacji("zdalne.rezerwacja")
-    assert opis_operacji("zdalne.zakonczenie.nieudana").endswith("(nieudane)")
+    assert opis_operacji("zdalne.zakonczenie") == "Zlecenie z okna: zakończone"
     assert opis_operacji("faktura.wystaw") == "faktura.wystaw"

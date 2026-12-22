@@ -716,7 +716,8 @@ class Konfiguracja:
     def status_vat_do_uzupelnienia(self) -> bool:
         """Czy właściciel nie podał jeszcze statusu VAT. Taki config zakłada program przy tworzeniu
         firmy: pusty napis zamiast zgadniętej wartości."""
-        return self.dane_surowe.get("dzialalnosc", {}).get("status_vat") == ""
+        wartosc: object = self.dane_surowe.get("dzialalnosc", {}).get("status_vat")
+        return wartosc == ""
 
     @property
     def status_vat(self) -> str:

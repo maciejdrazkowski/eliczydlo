@@ -16,6 +16,15 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.podatki import rejestr_regul
 
+_DWA_MIEJSCA = Decimal("0.01")
+
+
+def zaokraglij_etaty(etaty: Decimal) -> Decimal:
+    """Etaty w DEK-I-0 (poz. 16, 17 i 32) wykazuje się z dokładnością do dwóch miejsc po przecinku, z połówką
+    w górę (wyjaśnienia PFRON do DEK-I-0, pozycja 16 i blok D). Bez tego 30,0322… etatu daje grosze wpłaty."""
+    return etaty.quantize(_DWA_MIEJSCA, rounding=ROUND_HALF_UP)
+
+
 #: Wpłata zaokrąglana do pełnych złotych: art. 49 ust. 1 ustawy o rehabilitacji odsyła do przepisów OP, a art. 63 § 1 OP
 #: zaokrągla kwoty do pełnych złotych (końcówka poniżej 50 gr pomijana, 50 gr i więcej podwyższana).
 _PELNY_ZLOTY = Decimal("1")
@@ -39,6 +48,9 @@ class WplataPfron:
     wylaczone_etaty: Decimal = Decimal("0")
     #: Z tych wyłączonych etatów te osób z orzeczeniem (urlop bezpłatny). Wychodzą też z licznika niepełnosprawnych.
     wylaczone_z_orzeczeniem: Decimal = Decimal("0")
+    #: Zastrzeżenie przy każdej wpłacie: program nie zna rodzaju jednostki (ust. 2a, 2b, 2e), certyfikatu dostępności (ust. 8),
+    #: obniżenia z art. 22 ani schorzeń szczególnych (art. 21 ust. 4). Pusty, gdy obowiązku nie ma i nie ma wpłaty.
+    zastrzezenie: str = ""
 
 
 def wymaga_wylaczen(etaty_zatrudnienia: Decimal, dzien: date) -> bool:
@@ -61,6 +73,7 @@ def oblicz(
     dzien: date,
     wylaczone_etaty: Decimal = Decimal("0"),
     wylaczone_z_orzeczeniem: Decimal = Decimal("0"),
+    niepelnosprawni_ze_stopniem: int = 0,
 ) -> WplataPfron:
     """Wpłata za `okres` (RRRR-MM). `dzien` wybiera wartości z rejestru: pierwszy dzień miesiąca,
     bo kwartalny komunikat GUS wchodzi od pierwszego dnia miesiąca. Brak wartości z rejestru
@@ -70,6 +83,8 @@ def oblicz(
     Licznik osób niepełnosprawnych pomniejsza się o `wylaczone_z_orzeczeniem`: osoba z orzeczeniem wyłączona
     ze stanu wychodzi też z licznika. Wołający sprawdza, że 0 <= wylaczone_z_orzeczeniem <= wylaczone_etaty
     i wylaczone_z_orzeczeniem <= etaty_niepelnosprawnych."""
+    etaty_zatrudnienia = zaokraglij_etaty(etaty_zatrudnienia)
+    etaty_niepelnosprawnych = zaokraglij_etaty(etaty_niepelnosprawnych)
     prog = rejestr_regul.wartosc(rejestr_regul.PFRON_PROG_ZATRUDNIENIA, dzien)
     do_wskaznika = etaty_zatrudnienia - wylaczone_etaty
     niepelnosprawni = etaty_niepelnosprawnych - wylaczone_z_orzeczeniem
@@ -93,7 +108,7 @@ def oblicz(
             wylaczone_etaty=wylaczone_etaty,
             wylaczone_z_orzeczeniem=wylaczone_z_orzeczeniem,
         )
-    brakujace = wymagane - niepelnosprawni
+    brakujace = zaokraglij_etaty(wymagane - niepelnosprawni)
     przecietne = rejestr_regul.wartosc(rejestr_regul.PRZECIETNE_KWARTALNE_PFRON, dzien)
     stawka = rejestr_regul.wartosc(rejestr_regul.PFRON_STAWKA_WPLATY, dzien)
     kwota = (przecietne * stawka * brakujace).quantize(_PELNY_ZLOTY, rounding=ROUND_HALF_UP)
@@ -109,6 +124,34 @@ def oblicz(
         powod_braku="",
         wylaczone_etaty=wylaczone_etaty,
         wylaczone_z_orzeczeniem=wylaczone_z_orzeczeniem,
+        zastrzezenie=_zastrzezenie_wplaty(niepelnosprawni_ze_stopniem),
+    )
+
+
+_ZASTRZEZENIE_OBNIZEN = (
+    "program liczy wskaźnik 6 % i pełną wpłatę; nie uwzględnia wskaźnika 2 % dla niektórych jednostek "
+    "(art. 21 ust. 2a i 2b ustawy o rehabilitacji), zwolnienia niedziałających dla zysku (ust. 2e), "
+    "obniżenia o 5 % przy certyfikacie dostępności (ust. 8) ani obniżenia z art. 22; jeśli któreś z tego "
+    "dotyczy pracodawcy, wpłata jest za wysoka."
+)
+
+
+def _zastrzezenie_wplaty(ze_stopniem: int) -> str:
+    """Każda wpłata niesie zastrzeżenie o obniżeniach, których program nie zna. Schorzenia dokłada się tylko
+    wtedy, gdy są osoby ze stopniem, bo tylko one mogą je mieć."""
+    schorzenia = _zastrzezenie_schorzen(ze_stopniem)
+    return _ZASTRZEZENIE_OBNIZEN + (f" {schorzenia}" if schorzenia else "")
+
+
+def _zastrzezenie_schorzen(ze_stopniem: int) -> str:
+    """Wzór DEK-I-0 (poz. 32) liczy osobę ze schorzeniem szczególnym w stopniu znacznym trzy razy, a w umiarkowanym
+    dwa razy (poz. 20 i 22). Program tych schorzeń nie zapisuje, więc kwota zakłada, że ich nie ma: przy osobach
+    ze stopniem wpis to zastrzeżenie, a nie cicha kwota."""
+    if ze_stopniem == 0:
+        return ""
+    return (
+        f"program nie zna schorzeń szczególnych (art. 21 ust. 4 ustawy o rehabilitacji) u {ze_stopniem} os. ze stopniem "
+        "znacznym albo umiarkowanym; jeśli któraś ma takie schorzenie, wpłata jest za wysoka (poz. 32 DEK-I-0 liczy ją 3 albo 2 razy)"
     )
 
 

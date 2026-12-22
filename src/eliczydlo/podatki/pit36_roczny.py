@@ -64,6 +64,7 @@ from decimal import Decimal
 
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import deklaracja, obliczenia, pit37, rejestr_regul, skladki_spoleczne, stawki, straty
+from eliczydlo.podatki import profil as podatki_profil
 
 
 @dataclass(frozen=True)
@@ -127,12 +128,16 @@ class DaneRoczneP36:
         return abs(self.kwota_do_doplaty)
 
 
-def formy_wystepujace_w_roku(conn: sqlite3.Connection, rok: int) -> set[str]:
-    """Zbiór form opodatkowania obowiązujących w którymkolwiek miesiącu
-    `rok` (od miesiąca startowego księgi do grudnia) — jeden odczyt na
-    miesiąc przez `deklaracja.forma_na_dzien` (pierwszy dzień miesiąca),
-    ten sam wzorzec co `skladka_roczna.wylicz`'s `formy_wystepujace`,
-    tylko po miesiącach roku KALENDARZOWEGO zamiast roku SKŁADKOWEGO.
+def formy_wystepujace_w_roku(
+    conn: sqlite3.Connection, rok: int, *, od_dzialalnosci: date | None
+) -> set[str]:
+    """Zbiór form opodatkowania obowiązujących w miesiącach `rok`, w których działalność trwała:
+    od jej rozpoczęcia (`od_dzialalnosci` z configu, a bez niego dzień najstarszego profilu) do grudnia.
+    Jeden odczyt na miesiąc przez `deklaracja.forma_w_okresie`.
+
+    Miesiące bierze się z działalności, a nie z wpisów KPiR: rok na ryczałcie prowadzi ewidencję, nie
+    KPiR, więc `kpir_zamkniecie_roku.miesiace_roku` rzucałby brak wpisów i rok nie miałby formy. Rok
+    sprzed rozpoczęcia działalności to odmowa, bo nie ma w nim nic do rozliczenia.
 
     Publiczna (bez `_`) od: `podatki.danina_solidarnosciowa` potrzebuje
     DOKŁADNIE tego samego rozstrzygnięcia — „jaka forma/formy obowiązywały
@@ -142,9 +147,17 @@ def formy_wystepujace_w_roku(conn: sqlite3.Connection, rok: int) -> set[str]:
     WYŁĄCZNIE 'skala'). Druga niezależna kopia tej samej pętli po
     miesiącach byłaby trzecim miejscem liczącym to samo pytanie — stąd
     ta funkcja, nie nowa."""
+    start = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
+    if start.year > rok:
+        raise PodatkiError(
+            f"Rok {rok} jest przed rozpoczęciem działalności ({start.isoformat()}), "
+            "więc nie ma w nim formy do rozliczenia.",
+            kod="podatki.przed_rozpoczeciem",
+        )
+    poczatek = max(start, date(rok, 1, 1))
     return {
-        deklaracja.forma_w_okresie(conn, m)
-        for m in kpir_zamkniecie_roku.miesiace_roku(conn, rok)
+        deklaracja.forma_w_okresie(conn, f"{rok:04d}-{m:02d}", od_dzialalnosci)
+        for m in range(poczatek.month, 13)
     }
 
 
@@ -166,7 +179,7 @@ def wylicz(
     modul = stawki.pobierz_modul_stawek(rok)
     kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok)
 
-    formy = formy_wystepujace_w_roku(conn, rok)
+    formy = formy_wystepujace_w_roku(conn, rok, od_dzialalnosci=od_dzialalnosci)
     if formy != {"skala"}:
         raise PodatkiError(
             f"Rok {rok} obejmuje formę/formy opodatkowania {sorted(formy)!r}, "

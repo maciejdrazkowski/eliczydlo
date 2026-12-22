@@ -306,7 +306,8 @@ def test_ulga_na_zle_dlugi_bez_terminu_nie_zapisuje_korekty(klient, csrf_sesji, 
 def test_ulga_na_zle_dlugi_z_formularza_zapisuje_wiersz_w_okresie_z_terminu(klient, csrf_sesji, baza_ksiegowa, monkeypatch):
     # Faktura z 29.01.2026: netto 1 000,00 zł, VAT 230,00 zł (23 %), brutto 1 230,00 zł, nabywca NIP czynny na wykazie.
     # Termin płatności 2.02.2026 z XML. 90 dni od terminu: luty 26 dni (do 28.02), marzec 31, kwiecień 30, maj 3,
-    # czyli koniec 3.05.2026, więc ulga wchodzi w deklaracji za 2026-05: netto -1 000,00 zł, VAT -230,00 zł.
+    # czyli koniec 3.05.2026, więc ulga wchodzi w deklaracji za 2026-05: netto 1 000,00 zł, VAT 230,00 zł w rejestrze
+    # (minus nadaje dopiero deklaracja, `_sprzedaz_zle_dlugi`).
     # Test zakłada uruchomienie po 3.05.2026 (strona podaje dzień dzisiejszy).
     monkeypatch.setattr(faktury_odtworz, "termin_platnosci_z_xml", lambda _conn, _id: date(2026, 2, 2))
     faktura = _dodaj_fakture_sprzedazy(baza_ksiegowa, data="2026-01-29")
@@ -328,8 +329,9 @@ def test_ulga_na_zle_dlugi_z_formularza_zapisuje_wiersz_w_okresie_z_terminu(klie
     wiersze = baza_ksiegowa.execute(
         "SELECT stawka, okres, netto, vat FROM rejestr_vat_zle_dlugi WHERE faktura_sprzedazy_id = ?", (faktura,)
     ).fetchall()
+    # Tabela trzyma wartości bezwzględne ulgi; minus wchodzi do deklaracji przy odczycie (`_sprzedaz_zle_dlugi`).
     assert [(w[0], w[1], Decimal(w[2]), Decimal(w[3])) for w in wiersze] == [
-        ("23", "2026-05", Decimal("-1000.00"), Decimal("-230.00")),
+        ("23", "2026-05", Decimal("1000.00"), Decimal("230.00")),
     ]
 
 
@@ -455,3 +457,33 @@ def test_trzy_wpisy_korekt_maja_formularze_na_stronie_vat_i_jpk(klient, csrf_ses
     assert 'action="/vat-jpk/korekty/ulga"' in strona
     assert 'action="/vat-jpk/korekty/proporcja"' in strona
     assert 'action="/vat-jpk/korekty/harmonogram"' in strona
+
+
+def test_pojazd_z_faktury_w_kwarantannie_xsd_odmawia_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    """Faktura z KSeF ze statusem walidacji XSD 'blad' nie dostaje wpisu pojazdu: odliczenie z dokumentu
+    o błędnej strukturze trafiłoby do JPK. Odmowa idzie przed zapisem, a komunikat wskazuje wpis dziennika."""
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    baza_ksiegowa.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'blad' WHERE id = ?", (faktura,))
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001",
+            "rodzaj_wiersza": "nabycie",
+            "udzial": "50",
+        },
+    )
+
+    assert "komunikat-blad" in odp.text
+    assert "kwarantannie" in odp.text
+    assert "ksef_pull_kwarantanna" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()[0] == 0

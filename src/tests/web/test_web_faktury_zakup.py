@@ -95,8 +95,60 @@ def test_kwarantanna_xsd_nie_ma_ksiegowania_ani_pominiecia_bez_decyzji(klient, c
     assert "kwarantanna" in tekst
 
 
+@JDG
+def test_kwarantanna_xsd_nie_ksieguje_do_kpir_przez_post(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Ręczny POST księgowania faktury w kwarantannie (status_walidacji_xsd='blad') odmawia przed zapisem:
+    bez wpisu KPiR, bez wiersza rejestru VAT i bez zmiany statusu księgowania."""
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'blad' WHERE id = 1")
+    baza_ksiegowa.commit()
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+
+    odp = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji))
+
+    assert odp.status_code == 400 and "walidacji XSD" in odp.text, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup") == 0
+    assert wiersz(ustawienia, "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = 1") == ("niezaksiegowana",)
+
+
+@SPOLKA
+def test_kwarantanna_xsd_nie_zadekretuje_przez_zadanie(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Dekretacja faktury w kwarantannie: strona przyjmuje zlecenie (poprawne pola), a zadanie kończy się
+    błędem bez dekretu i bez wiersza rejestru VAT."""
+    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'blad' WHERE id = 1")
+    baza_ksiegowa.commit()
+
+    assert klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji)).status_code == 200
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+
+    assert zadanie is not None and zadanie.stan == "blad", zadanie
+    assert "walidacji XSD" in zadanie.wynik["blad"]
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 0
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup") == 0
+
+
 def test_nieznana_faktura_to_404(klient, csrf_sesji):
     assert klient.get("/faktury-zakup/999?rok=2026").status_code == 404
+
+
+def _przelacz_srodowisko(klient, csrf: str, ustawienia) -> str:
+    """Zmienia środowisko KSeF sesji na inne niż domyślne z configu, tą samą drogą co użytkownik (potwierdzenie
+    w `/ustawienia`). Zwraca nazwę nowego środowiska."""
+    domyslne = ustawienia.cfg.ksef_srodowisko_domyslne
+    inne = "prod" if domyslne == "test" else "test"
+    odp = klient.post(
+        "/ustawienia/srodowisko-ksef",
+        data={
+            "csrf": csrf,
+            "token_operacji": "token-srodowisko-0123456789abcdef",
+            "nowe": inne,
+            "potwierdzenie": f"ZMIEN NA {inne.upper()}",
+        },
+    )
+    assert odp.status_code == 200 and f"{domyslne.upper()} → {inne.upper()}" in odp.text, odp.text
+    return inne
 
 
 @DWA_TORY
@@ -116,6 +168,7 @@ def test_formularz_kpir_bez_reguly_nie_zaznacza_zadnego_wyboru(klient, csrf_sesj
 def test_pobranie_zleca_pull_ze_srodowiskiem_sesji_jeden_raz_na_token(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    inne = _przelacz_srodowisko(klient, csrf_sesji, ustawienia)
     dane = {**_podstawa(csrf_sesji), "od_daty": "2026-09-01"}
     pierwszy = klient.post("/faktury-zakup/pobierz", data=dane)
     drugi = klient.post("/faktury-zakup/pobierz", data=dane)
@@ -124,7 +177,7 @@ def test_pobranie_zleca_pull_ze_srodowiskiem_sesji_jeden_raz_na_token(
     zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
     assert [(r, s) for r, s, _ in zadania] == [("ksef_pull", "oczekuje")]
     parametry = json.loads(zadania[0][2])
-    assert parametry["srodowisko"] in ("test", "prod") and parametry["od_daty"] == "2026-09-01"
+    assert parametry["srodowisko"] == inne and parametry["od_daty"] == "2026-09-01"
 
 
 def test_pobranie_bez_daty_nie_wysyla_daty_a_zla_data_to_400(klient, csrf_sesji, ustawienia):
@@ -157,10 +210,12 @@ def test_cala_droga_pull_strona_kolejka_worker_i_zdania_wyniku(
         )
 
     monkeypatch.setattr(polecenia, "wykonaj_ksef_pull", adapter)
+    inne = _przelacz_srodowisko(klient, csrf_sesji, ustawienia)
     odp = klient.post("/faktury-zakup/pobierz", data={**_podstawa(csrf_sesji), "od_daty": "2026-09-01"})
     zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
     assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
     assert wywolania[0]["od_daty"].isoformat() == "2026-09-01"
+    assert wywolania[0]["srodowisko"] == inne
 
     token = odp.text.split("/zadania/")[1].split('"')[0]
     tekst = tekst_widoczny(klient.get(f"/zadania/{token}").text)
@@ -982,6 +1037,12 @@ def test_dekretacja_zleca_zadanie_i_worker_zapisuje_dekret_jeden_raz_na_token(
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") == 1
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
     assert "Zadekretowano: dekret" in klient.get(f"/zadania/{TOKEN}").text
+    # Ręcznie: netto 1000,00 zł na koncie kosztu 402, VAT 230,00 zł na 222 (prawo pełne); K_42 i K_43 tak samo.
+    zapisy = wiersze(ustawienia, "SELECT konto_numer, strona, kwota_grosze FROM zapis")
+    assert ("402", "Wn", 100000) in zapisy and ("222", "Wn", 23000) in zapisy, zapisy
+    k_42, k_43 = wiersz(ustawienia, "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1")
+    assert Decimal(k_42) == Decimal("1000.00") and Decimal(k_43) == Decimal("230.00")
+    assert wiersz(ustawienia, "SELECT termin FROM rozrachunek") == ("2026-09-04",)
 
 
 @SPOLKA
@@ -1028,6 +1089,13 @@ def test_zakup_w_walucie_obcej_z_kursem_z_faktury_zadekretuje_w_zlotych(
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") == 1
     assert liczba(ustawienia, "SELECT count(*) FROM dekret_kurs_waluty") == 1
+    # Ręcznie: kurs 4,31 zł. Netto 1000 EUR = 4310,00 zł na koncie kosztu 402, VAT 230 EUR = 991,30 zł na 222
+    # (odliczony). Rejestr VAT ma te same złotówki w K_42 i K_43, a rozrachunek nosi termin z formularza.
+    zapisy = wiersze(ustawienia, "SELECT konto_numer, strona, kwota_grosze FROM zapis")
+    assert ("402", "Wn", 431000) in zapisy and ("222", "Wn", 99130) in zapisy, zapisy
+    k_42, k_43 = wiersz(ustawienia, "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1")
+    assert Decimal(k_42) == Decimal("4310.00") and Decimal(k_43) == Decimal("991.30")
+    assert wiersz(ustawienia, "SELECT termin FROM rozrachunek") == ("2026-09-04",)
 
 
 @SPOLKA
@@ -1156,6 +1224,20 @@ def test_reprezentacja_oznacza_przed_ksiegowaniem_zapisem_w_bazie(
 # --- XML ----------------------------------------------------------------
 
 
+@JDG
+def test_zaksiegowanie_z_kolumna_12_ksieguje_zakup_towarow(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Kolumna kosztu z formularza idzie do KPiR: zakup towarów zostaje w kol. 12, a nie w pozostałych wydatkach
+    (kol. 15). Ręcznie: netto 1000,00 zł, prawo pełne, koszt 1000,00 zł w kol. 12, kol. 15 zero."""
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    odp = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, kolumna_kosztu="12"))
+    assert odp.status_code == 200, odp.text
+    kol12, kol15 = wiersz(
+        ustawienia,
+        "SELECT kol12_zakup_towarow, kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = 1",
+    )
+    assert Decimal(kol12) == Decimal("1000.00") and Decimal(kol15) == Decimal("0")
+
+
 def test_xml_faktury_idzie_jako_zalacznik_z_katalogu_danych(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     biezace = ustawienia.cfg.sciezka("biezace") / "2026" / "koszty"
     biezace.mkdir(parents=True, exist_ok=True)
@@ -1243,6 +1325,41 @@ def test_podsumowanie_pull_pokazuje_bledy_identyfikatorow_zbiorczych():
     linie = podsumuj("ksef_pull", wynik)
 
     assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie: HTTP 403" in linie
+
+
+def test_podsumowanie_pull_pokazuje_skrot_niezgodny_osobno_od_xsd():
+    """Strona pokazuje fakturę z niezgodnym skrótem i naprawiony wiersz osobno od kwarantanny XSD."""
+    from eliczydlo.web.podsumowania_zadan import podsumuj
+
+    wynik = {
+        "wynik": {
+            "srodowisko": "test",
+            "okno_od": "2026-08-01",
+            "okno_do": "2026-08-20",
+            "nowe": [],
+            "kwarantanna": [],
+            "juz_znane_pominiete": 0,
+            "bez_zmian": False,
+            "konflikty_rejestru": [],
+            "skrot_niezgodny": [
+                "1111111111-A1: skrót nie zgadza się z KSeF; faktura nie trafiła do bazy, "
+                "następne pobranie spróbuje ponownie"
+            ],
+            "naprawione": ["2222222222-B2"],
+            "ostrzezenia_bezpieczenstwa": [],
+            "zbiorcze_bledy": [],
+        }
+    }
+
+    linie = podsumuj("ksef_pull", wynik)
+
+    assert "Skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): 1." in linie
+    assert "Naprawione (zgodny skrót z KSeF): 1." in linie
+    assert "NAPRAWIONA 2222222222-B2" in linie
+    assert (
+        "SKRÓT 1111111111-A1: skrót nie zgadza się z KSeF; faktura nie trafiła do bazy, "
+        "następne pobranie spróbuje ponownie"
+    ) in linie
 
 
 @pokrywa_mutacje("pobierz_kurs_nbp")
