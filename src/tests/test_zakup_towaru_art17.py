@@ -628,6 +628,20 @@ def test_zamkniety_miesiac_kpir_to_odmowa_bez_zapisu(cfg, conn):
     assert _rzad(conn, "SELECT count(*) FROM kpir_wpis") == [(1,)]
 
 
+def test_zamkniety_miesiac_obowiazku_vat_to_odmowa_bez_zapisu_takze_ze_stornem_pozniej(cfg, conn):
+    """Obowiązek VAT dostawy to 2026-10. Po zamknięciu października storno w otwartym listopadzie nie pomaga: wiersze
+    rejestru leżą w zamkniętym miesiącu. Żaden wiersz bazy się nie zmienia."""
+    wynik = _dodaj(cfg, conn)
+    zamkniecie.zamknij_miesiac(conn, "2026-10")
+    przed = list(conn.iterdump())
+
+    with pytest.raises(NieprawidloweDaneError, match="zamknięty") as blad:
+        _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2026-11-03")
+
+    assert blad.value.kod == "rejestr_vat.zamkniety_miesiac"
+    assert list(conn.iterdump()) == przed
+
+
 def test_zlozony_jpk_nie_blokuje_wycofania_tylko_mowi_o_korekcie(cfg, conn):
     wynik = _dodaj(cfg, conn)
     zlozenia_model.zapisz(

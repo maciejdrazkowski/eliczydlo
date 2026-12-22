@@ -1012,8 +1012,8 @@ def wycofaj_dostawe_art17(
     `rejestr-vat dostawa-art17-anuluj`, okno i strona.
 
     Odmowy, bez zapisu: pusty powód, zła data, faktura, która nie jest dostawą z art. 17, dostawa już wycofana,
-    data przed wystawieniem faktury, zamknięty miesiąc storna albo storna różnicy kursowej, faktura w ewidencji
-    środków trwałych.
+    data przed wystawieniem faktury, zamknięty miesiąc storna albo storna różnicy kursowej, zamknięty miesiąc
+    obowiązku VAT dostawy, faktura w ewidencji środków trwałych.
     Złożony JPK za okres dostawy nie blokuje wycofania: tak jak przy anulowaniu przemieszczenia komunikat mówi,
     że trzeba wysłać korektę ewidencji (art. 109 ust. 3e ustawy o VAT)."""
     powod_tekst = (powod or "").strip()
@@ -1061,6 +1061,11 @@ def wycofaj_dostawe_art17(
                     "nie wycofaniem z inną datą. Nic nie wycofano.",
                     kod="kpir.miesiac_zamkniety",
                 )
+            # Wycofanie to omyłka w ewidencji, a omyłkę koryguje się w jej miesiącu: wiersze rejestru leżą w miesiącu
+            # obowiązku VAT, więc zamknięty miesiąc odmawia tak jak przy dokumencie WEW.
+            _wymagaj_otwartego_miesiaca(
+                cfg, conn, obowiazek[:7], "Wycofanie dostawy z art. 17", jpk=True, vat_ue=False
+            )
             if conn.execute(
                 "SELECT 1 FROM srodek_trwaly WHERE faktura_zakupu_id = ? LIMIT 1", (faktura_zakupu_id,)
             ).fetchone():
