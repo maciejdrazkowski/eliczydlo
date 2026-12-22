@@ -154,6 +154,8 @@ class PanelKorektVat(QGroupBox):
         # Każdy wiersz mieści się w szerokości ekranu VAT i JPK (stos 928 px przy oknie 1180 px).
         # Pojazd, zmiana przeznaczenia i odczyt K_44 dzielą się na dwa wiersze, bo w jednym
         # ich minimalna szerokość przekraczała stos i ekran dostawał poziome przewijanie.
+        # Cechy pojazdu idą pionowo: pole wyboru nie zawija tekstu, więc w jednym rzędzie
+        # minimum to suma długich napisów (ok. 1640 px) zamiast najdłuższego z nich.
         uklad_pojazd = QHBoxLayout()
         uklad_pojazd.addWidget(QLabel("Pojazd, faktura zakupu:"))
         uklad_pojazd.addWidget(self._pojazd_faktura)
@@ -161,13 +163,12 @@ class PanelKorektVat(QGroupBox):
         uklad_pojazd.addWidget(self._pojazd_udzial)
         uklad_pojazd.addWidget(self._przycisk_pojazd)
 
-        uklad_pojazd_cechy = QHBoxLayout()
+        uklad_pojazd_cechy = QVBoxLayout()
         uklad_pojazd_cechy.addWidget(self._pojazd_przebieg)
         uklad_pojazd_cechy.addWidget(self._pojazd_przewoz)
         uklad_pojazd_cechy.addWidget(self._pojazd_konstrukcja)
         uklad_pojazd_cechy.addWidget(self._pojazd_odprzedaz)
         uklad_pojazd_cechy.addWidget(self._pojazd_srodek)
-        uklad_pojazd_cechy.addStretch()
 
         uklad_zmiana = QHBoxLayout()
         uklad_zmiana.addWidget(QLabel("Zmiana przeznaczenia, faktura:"))
