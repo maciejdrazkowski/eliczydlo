@@ -145,7 +145,13 @@ class UdawaneLacze:
 
     def _wymagaj_sieci(self) -> None:
         if self.rozlaczone:
-            raise OknoError("Nie połączono z serwerem: udawane łącze jest rozłączone.")
+            # Jak `KlientZdalny` przy braku połączenia: kod `okno.brak_polaczenia` to to, po czym ekran
+            # rozpoznaje stan „wymaga połączenia” (banner), a nie okno błędu.
+            raise OknoError(
+                "Nie połączono z serwerem: udawane łącze jest rozłączone. Nic nie zostało wykonane.",
+                wyslano=False,
+                kod="okno.brak_polaczenia",
+            )
 
     def _wymagaj_podmiotu(self, podmiot: str) -> None:
         """Udawany serwer ma jedną bazę, czyli jeden podmiot. Inny podmiot odmawia, jak `_cfg_podmiotu`
