@@ -79,6 +79,7 @@ from tests.test_zus_kedu_platnika import (
     _wlasciciel_jdg,
 )
 from tests.test_zus_kedu_platnika import _cfg as _cfg_dra
+from tests.test_zus_kedu_platnika import _budzet_wakacje_wlasciciela, _ustaw_tryb_wakacji
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -1382,6 +1383,21 @@ def test_cli_zlozenia_dodaj_odmawia_zus_dra_przy_pliku_platnika(spolka, capsys):
     assert kod == 1
     assert "zus dra-rca-kedu-zlozenie" in capsys.readouterr().err
     assert _liczba(conn, "SELECT COUNT(*) FROM zlozenie") == 0
+
+
+def test_zlozenie_dra_spolki_nie_zalezy_od_wakacji(spolka, monkeypatch):
+    """Wakacje składkowe (art. 17a) dotyczą tylko właściciela JDG: spółka z budżetem w trybie składek nie dostaje
+    odmowy, a ręczny wpis „ZUS DRA” za ten miesiąc zapisuje się jak dotąd."""
+    cfg, conn = spolka
+    _ustaw_tryb_wakacji(monkeypatch, _budzet_wakacje_wlasciciela())
+    kod = main(
+        [
+            "--config", str(cfg.plik_config), "zlozenia", "dodaj", "--kanal", "zus_dra", "--rodzaj", "ZUS DRA",
+            "--okres", "2026-12", "--zlozono", _ZLOZONO_DRA,
+        ]
+    )
+    assert kod == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM zlozenie WHERE kanal = 'zus_dra' AND okres = '2026-12'") == 1
 
 
 def test_odnotowanie_platnika_z_innym_skrotem_nie_zostawia_wpisu(spolka):
