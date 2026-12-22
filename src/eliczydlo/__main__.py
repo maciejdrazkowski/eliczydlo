@@ -428,6 +428,8 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
     print(f"pominięte (już znane): {wynik.juz_znane_pominiete}")
     for ostrzezenie in wynik.ostrzezenia_bezpieczenstwa:
         print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
+    for blad in wynik.zbiorcze_bledy:
+        print(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}")
 
     if args.raport:
         for nr in wynik.nowe:

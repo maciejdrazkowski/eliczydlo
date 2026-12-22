@@ -93,6 +93,7 @@ def _ksef_pull(wynik: dict[str, Any]) -> list[str]:
     linie += [f"NOWA {numer}" for numer in nowe]
     linie += [f"KWARANTANNA {numer}" for numer in kwarantanna]
     linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(wynik.get("ostrzezenia_bezpieczenstwa"))]
+    linie += [f"OSTRZEŻENIE (identyfikatory zbiorcze): {o}" for o in _lista(wynik.get("zbiorcze_bledy"))]
     return linie
 
 

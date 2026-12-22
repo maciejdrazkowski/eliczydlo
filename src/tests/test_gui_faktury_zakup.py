@@ -22,7 +22,7 @@ from decimal import Decimal
 import httpx
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QListWidget
+from PySide6.QtWidgets import QDialog, QLabel, QListWidget
 
 from eliczydlo.core import db
 from eliczydlo.bledy import KsefError
@@ -295,6 +295,18 @@ def test_pobierz_z_ksef_pokazuje_raport(qtbot, watek_gotowy, pomost_zadan, monke
     assert lista.count() == 2
     assert lista.item(0).text() == "NOWA        KSEF-NOWA-1"
     assert lista.item(1).text() == "KWARANTANNA KSEF-KWAR-1"
+
+def test_raport_pull_pokazuje_bledy_identyfikatorow_zbiorczych(qtbot):
+    """C104#4. Błąd sprawdzania identyfikatorów zbiorczych zostaje na raporcie pobrania, a nie znika po cichu.
+    Czyta prawdziwą, zbudowaną instancję dialogu (bez atrapy `__init__`)."""
+    wynik = _wynik_pull_stub()
+    wynik.zbiorcze_bledy = ["KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403"]
+    dialog = dialogi_ksef_modul.RaportPullDialog(wynik)
+    qtbot.addWidget(dialog)
+
+    etykiety = [etykieta.text() for etykieta in dialog.findChildren(QLabel)]
+    assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403" in etykiety
+
 
 def test_pobierz_z_ksef_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     """Połowa druga: DOWÓD ODŚWIEŻENIA.
