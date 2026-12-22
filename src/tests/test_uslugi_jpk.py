@@ -1297,6 +1297,81 @@ def test_wysylka_nie_nadpisuje_istniejacego_upo(tmp_path, conn, kontekst, rodzaj
     assert plik.read_bytes() == b"<UPO>STARE</UPO>"
 
 
+@pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
+def test_brak_kwoty_przychodu_odmawia_przed_wierszem_proby(tmp_path, conn, kontekst, rodzaj):
+    """C205#6: brak `[jpk] kwota_przychodu_<rok-2>` to odmowa przed InitUpload. Wiersz próby
+    nie może powstać: nic nie wyszło, a zostawiony wiersz po uzupełnieniu configu dawał
+    `jpk.nierozstrzygnieta_wysylka` i blokował miesiąc. Atrapa bramki zgłasza każde żądanie
+    jako błąd, więc żądania do bramki też nie ma."""
+    cfg = _cfg(tmp_path)
+    # Konfiguracja bez kwoty z roku N-2 (2024 w `_cfg`): program ma odmówić, nie zgadywać.
+    cfg_bez_kwoty = _cfg(tmp_path)
+    del cfg_bez_kwoty.dane_surowe["jpk"]["kwota_przychodu_2024"]
+    if rodzaj == "v7m":
+        _wstaw_deklaracje(conn, tmp_path, "2026-08")
+
+        def wyslij(client):
+            return uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg_bez_kwoty, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
+            )
+    else:
+        _profil_v7k(conn, czestotliwosc="kwartalna")
+        uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
+
+        def wyslij(client):
+            return uslugi_jpk.wyslij_v7k_i_zapisz(
+                cfg_bez_kwoty, conn, "2026-10", srodowisko="test", client=client, kontekst=kontekst
+            )
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(KonfiguracjaError) as info:
+            wyslij(client)
+
+    assert info.value.kod == "konfiguracja.kwota_przychodu_brak"
+    for tabela in ("proba_wysylki_jpk", "proba_wysylki_jpk_v7k"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
+def test_numer_referencyjny_zostaje_w_probie_gdy_wysylka_przerwie_sie(tmp_path, conn, kontekst, rodzaj):
+    """C205#7: bramka przyjmuje otwarcie sesji (InitUpload z numerem), a magazyn odrzuca część
+    (Put Blob 500). Próba zostaje otwarta, a numer referencyjny jest w jej wierszu, nie tylko w
+    treści błędu: po nim da się dopytać bramkę. Odpowiedź 500 to `jpk.bramka`, nie odrzucenie."""
+    cfg = _cfg(tmp_path)
+    if rodzaj == "v7m":
+        _wstaw_deklaracje(conn, tmp_path, "2026-08")
+        tabela = "proba_wysylki_jpk"
+
+        def wyslij(client):
+            return uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
+            )
+    else:
+        _profil_v7k(conn, czestotliwosc="kwartalna")
+        uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
+        tabela = "proba_wysylki_jpk_v7k"
+
+        def wyslij(client):
+            return uslugi_jpk.wyslij_v7k_i_zapisz(
+                cfg, conn, "2026-10", srodowisko="test", client=client, kontekst=kontekst
+            )
+
+    def _magazyn_pada(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/Storage/InitUploadSigned":
+            return _odpowiedz_init()
+        if request.url.path.endswith(".zip"):
+            return httpx.Response(500, text="magazyn niedostępny")
+        raise AssertionError(f"nieoczekiwane żądanie: {request.method} {request.url}")
+
+    with httpx.Client(transport=httpx.MockTransport(_magazyn_pada)) as client:
+        with pytest.raises(VatJpkError) as info:
+            wyslij(client)
+
+    assert info.value.kod == jpk_bramka.KOD_BRAMKA
+    wiersz = conn.execute(f"SELECT numer_referencyjny, zakonczono_ts FROM {tabela}").fetchone()
+    assert (wiersz[0], wiersz[1]) == (_REF, None)
+
+
 @pytest.mark.parametrize(
     ("kod", "zamknieta", "wiersz_odrzucenia"),
     [
@@ -1471,3 +1546,32 @@ def test_zamknij_probe_zamyka_tez_probe_v7k(tmp_path, conn, kontekst):
         "SELECT encja FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'"
     ).fetchone()
     assert encja[0] == "proba_wysylki_jpk_v7k"
+
+
+def test_otwarte_proby_wysylki_wskazuja_rodzaj_i_znikaja_po_zamknieciu(conn, kontekst):
+    """Okno czyta z bazy, która próba wisi za okres i środowisko: V7M, V7K, a po zamknięciu nic.
+    Próba na innej bramce albo za inny okres nie wchodzi w wynik."""
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-09', 1, 'v7k.xml')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-09', 'test', 'dane_autoryzujace', 'TimeoutError')"
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-08', 'v7m.xml', '0', '0', '0', '0', '0', '0')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-08', 'test', 'dane_autoryzujace', 'TimeoutError')"
+    )
+    conn.commit()
+
+    assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "test") == ("JPK_V7M",)
+    assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-09", "test") == ("JPK_V7K",)
+    assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "prod") == ()
+
+    uslugi_jpk.zamknij_probe_odrzucona(conn, "2026-08", "test", kontekst=kontekst)
+    assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "test") == ()

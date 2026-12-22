@@ -51,13 +51,15 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.podatki.kody_tytulu import sformatuj_do_czytania, znormalizuj
 from eliczydlo.zlozenia import model as zlozenia_model
+from eliczydlo.zus.kedu import pesel_ma_poprawna_cyfre_kontrolna
 
 ROLE: tuple[str, ...] = ("wlasciciel", "osoba_wspolpracujaca", "pracownik")
 PODSTAWY_ZDROWOTNEJ: tuple[str, ...] = ("dochod", "przychod", "ryczalt")
@@ -211,6 +213,11 @@ def zapisz_ubezpieczonego(
         raise NieprawidloweDaneError(
             f"PESEL „{pesel}” nie ma kształtu jedenastu cyfr.", kod="podatki.ubezpieczony"
         )
+    if not pesel_ma_poprawna_cyfre_kontrolna(pesel_oczyszczony):
+        raise NieprawidloweDaneError(
+            "PESEL ma błędną cyfrę kontrolną, więc to prawdopodobnie literówka. Popraw numer i zapisz ponownie.",
+            kod="podatki.ubezpieczony",
+        )
     with transakcja(conn):
         try:
             kursor = conn.execute(
@@ -273,14 +280,7 @@ def _zweryfikuj_podstawe_deklarowana(
     do czytelnika w zrozumiałej formie. `nazwa` wstawia się do komunikatu."""
     if podstawa_deklarowana is None:
         return None
-    oczyszczona = podstawa_deklarowana.replace(" ", "").replace("zł", "")
-    try:
-        kwota = Decimal(oczyszczona)
-    except InvalidOperation:
-        raise NieprawidloweDaneError(
-            f"{nazwa} „{podstawa_deklarowana}” nie jest liczbą "
-            "— zapisz kwotę dziesiętnie, np. 1441.80.", kod="podatki.okres_ubezpieczenia"
-        ) from None
+    kwota = parsuj_kwote(podstawa_deklarowana.replace("zł", ""))
     if kwota <= 0:
         raise NieprawidloweDaneError(
             f"{nazwa} {kwota} zł jest pusta albo ujemna — "

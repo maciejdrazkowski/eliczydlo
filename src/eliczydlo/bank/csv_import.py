@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 from eliczydlo.bank.model import PozycjaWyciagu
+from eliczydlo.bank.rachunki import znormalizuj_rachunek_wlasny
 from eliczydlo.bledy import NieprawidloweDaneError
 
 #: ISO-8859-2 jest kodowaniem "totalnym" — każdy bajt 0x00-0xFF ma w nim
@@ -258,7 +259,7 @@ def parsuj(
 
         pozycje.append(
             PozycjaWyciagu(
-                rachunek_wlasny=re.sub(r"[\s-]", "", rachunek_wlasny).upper(),
+                rachunek_wlasny=znormalizuj_rachunek_wlasny(rachunek_wlasny),
                 data_waluty=data_waluty,
                 data_ksiegowania=data_ksiegowania,
                 kwota=kwota,

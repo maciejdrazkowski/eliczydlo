@@ -33,7 +33,7 @@
     <p>Odpis miesięczny: <strong class="kwota-duza">{{ wybrany.odpis_miesieczny }}</strong></p>
     <h3>Samochód osobowy (KŚT 741): napęd i emisja CO2</h3>
     <p class="przypis">Limit odpisu z art. 16 ust. 1 pkt 4 ustawy o CIT zależy od napędu i emisji silnika spalinowego. Bez tych danych odpis od samochodu nie zostanie zaksięgowany.</p>
-    <form method="post" action="/srodki-trwale/samochod" hx-post="/srodki-trwale/samochod" hx-target="#wynik-samochodu">
+    <form method="post" action="/srodki-trwale/samochod">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_samochodu }}">
       <input type="hidden" name="id" value="{{ wybrany.id }}">
@@ -47,7 +47,6 @@
       <input type="text" id="samochod-co2" name="emisja_co2" inputmode="numeric" placeholder="np. 120" autocomplete="off">
       <button type="submit">Zapisz dane samochodu</button>
     </form>
-    <div id="wynik-samochodu" aria-live="polite"></div>
     <form method="post" action="/srodki-trwale/odpis" class="nieodwracalne">
       <h3>Odpis jest wpisem w księdze</h3>
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -199,7 +198,7 @@
   {% else %}
   <p class="pusty-stan">Ewidencja wyposażenia jest pusta.</p>
   {% endif %}
-  <form method="post" action="/srodki-trwale/wyposazenie" hx-post="/srodki-trwale/wyposazenie" hx-target="#wynik-wyposazenie">
+  <form method="post" action="/srodki-trwale/wyposazenie">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wyposazenie }}">
     {{ pole("nazwa", "Nazwa") }}
@@ -210,6 +209,5 @@
     {{ pole("uwagi", "Uwagi", wymagane=False) }}
     <button type="submit">Dodaj wyposażenie</button>
   </form>
-  <div id="wynik-wyposazenie" aria-live="polite"></div>
 </section>
 {% endblock %}

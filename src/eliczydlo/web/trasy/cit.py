@@ -20,7 +20,7 @@ from typing import Any
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
-from eliczydlo.bledy import KolejkaError
+from eliczydlo.bledy import KolejkaError, KsiegiError
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
@@ -83,9 +83,15 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
     profil = polecenia.pobierz_profil_cit(kon.cfg, kon.conn, kontekst=kontekst)
     historia = polecenia.pobierz_historie_cit(kon.cfg, kon.conn, kontekst=kontekst)
     okresy = polecenia.pobierz_okresy_obrotowe(kon.cfg, kon.conn, kontekst=kontekst)
-    roznice = polecenia.pobierz_roznice_cit(
-        kon.cfg, kon.conn, kontekst=kontekst, okres_obrotowy_id=okres_id
-    )
+    odmowa_okresu = ""
+    try:
+        roznice = polecenia.pobierz_roznice_cit(
+            kon.cfg, kon.conn, kontekst=kontekst, okres_obrotowy_id=okres_id
+        )
+    except KsiegiError as blad:
+        # Okres, którego nie ma, to odmowa usługi: strona pokazuje ją ze statusem 409, a nie wyjątkiem.
+        roznice = polecenia.DaneRoznicCit("", (), None)
+        odmowa_okresu = opis_odmowy(blad)
     widok: dict[str, Any] = {
         "brak_profilu": _brak_profilu(kon.teraz.date()),
         "stawka_obnizona": rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, kon.teraz.date()),
@@ -171,6 +177,9 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
     status = 200
     if profil is None and (miesiac or okres_id is not None):
         widok["blad"] = _brak_profilu(kon.teraz.date())
+        return widok, 409
+    if odmowa_okresu:
+        widok["blad"] = odmowa_okresu
         return widok, 409
     try:
         if okres_id is not None:
@@ -732,6 +741,35 @@ def usun_odliczenie_straty_cit8_strona(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "cit8_usun_odliczenie", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Odliczenie straty CIT za {rok_zeznania}")
+        return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
+
+
+@router.post("/cit/cit8/usun")
+def usun_strate_cit8_strona(
+    request: Request,
+    rok_powstania: str = Form(""),
+    rok: str = Form(""),
+    potwierdzenie: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Usuwa stratę CIT z lat ubiegłych. Ta sama funkcja co `cit cit8 strata usun`."""
+    rok_zeznania = _rok_cit8(rok)
+    rok_straty = _rok_cit8(rok_powstania)
+    sprawdz_potwierdzenie(potwierdzenie, f"USUŃ STRATĘ CIT Z {rok_straty}")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.usun_strate_cit8(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: usunięcie straty CIT z {rok_straty}"),
+                rok_powstania=rok_straty,
+            )
+            return {"tekst": f"Usunięto stratę z {rok_straty} roku."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_usun_strate", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Strata CIT z {rok_straty}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 
 

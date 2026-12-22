@@ -326,9 +326,12 @@ def test_dra_juz_zlozona_z_innym_plikiem_to_409_a_plik_zostaje(
 
 def test_zly_pesel_platnika_to_409_bez_wartosci_peselu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     zly = "44051401459"  # PESEL testowy z zepsutą cyfrą kontrolną
+    # Zapis odmawia PESEL-a z błędną cyfrą kontrolną, więc osobę zapisujemy poprawną, a zły numer wpisujemy
+    # wprost, bo test sprawdza odmowę DRA, nie zapis.
     uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
-        baza_ksiegowa, imie="Jan", nazwisko="Platnikowy", pesel=zly, rola="wlasciciel"
+        baza_ksiegowa, imie="Jan", nazwisko="Platnikowy", pesel="44051401458", rola="wlasciciel"
     )
+    baza_ksiegowa.execute("UPDATE ubezpieczony SET pesel = ? WHERE id = ?", (zly, uid))
     podatki_ubezpieczenie.zapisz_okres(
         baza_ksiegowa,
         ubezpieczony_id=uid,

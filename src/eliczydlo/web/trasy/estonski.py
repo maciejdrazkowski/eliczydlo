@@ -28,7 +28,7 @@ router = APIRouter()
 EKRAN = Ekran(klucz="estonski", sciezka="/estonski")
 _SKROT_SHA256 = re.compile(r"[0-9a-f]{64}")
 _TYTUL = "Estoński CIT"
-_TOKENY = ("oswiadczenia", "zawiadomienie", "status", "podstawa", "podstawa_usun", "zaplata", "cit8e")
+_TOKENY = ("oswiadczenia", "zawiadomienie", "status", "podstawa", "podstawa_usun", "zaplata", "wplata_cofnij", "cit8e")
 
 
 def _data(napis: str, nazwa: str) -> date:
@@ -278,6 +278,31 @@ def cit8e_pobierz(
                 detail="Dane zmieniły się od wydruku (inny SHA-256). Plik zapisano na nowo; sprawdź go i pobierz ponownie.",
             )
         return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
+
+
+@router.post("/estonski/wplata/cofnij")
+def wplata_cofnij(
+    request: Request,
+    token_operacji: str = Form(""),
+    podstawa_id: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        pozycja = polecenia.cofnij_wplate_estonski(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: estoński, cofnięcie wpłaty ryczałtu"),
+            podstawa_id=_liczba(podstawa_id, "pozycja"), kwota_zl=_liczba(kwota, "kwota"),
+        )
+        return Wynik((
+            (
+                f"Wpłata cofnięta: pozycja nr {pozycja.id}, zapłacono "
+                f"{formaty.kwota(kwota_groszy(pozycja.zaplacono_grosze))} z {formaty.kwota(kwota_groszy(pozycja.ryczalt_grosze))}."
+            ),
+        ))
+
+    return uruchom(
+        request, EKRAN, operacja="estonski_wplata_cofnij", tytul=_TYTUL, token=token_operacji,
+        wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+    )
 
 
 @router.post("/estonski/cit8e")

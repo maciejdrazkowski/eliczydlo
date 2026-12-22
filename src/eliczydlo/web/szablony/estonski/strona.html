@@ -37,6 +37,7 @@
     {{ pole("data_zlozenia", "Data złożenia ZAW-RD (RRRR-MM-DD)", "", podpowiedz="do końca pierwszego miesiąca roku") }}
     <p class="pole"><label for="stawka">Status stawki</label>
     <select id="stawka" name="stawka" required>
+      <option value="" selected disabled>— wybierz stawkę —</option>
       {% for kod, nazwa in statusy %}
       <option value="{{ kod }}">{{ nazwa }}</option>
       {% endfor %}
@@ -58,6 +59,7 @@
   {% call formularz("/estonski/podstawa", "wynik-estonski-podstawa", tokeny.podstawa, "Dodaj pozycję") %}
     <p class="pole"><label for="rodzaj">Rodzaj</label>
     <select id="rodzaj" name="rodzaj" required>
+      <option value="" selected disabled>— wybierz rodzaj —</option>
       {% for kod, nazwa in rodzaje %}
       <option value="{{ kod }}">{{ nazwa }}</option>
       {% endfor %}
@@ -70,6 +72,10 @@
   {% call formularz("/estonski/zaplata", "wynik-estonski-zaplata", tokeny.zaplata, "Zapisz wpłatę") %}
     {{ pole("podstawa_id", "Nr pozycji", "", typ="number") }}
     {{ pole("kwota", "Wpłata w pełnych zł", "", typ="number") }}
+  {% endcall %}
+  {% call formularz("/estonski/wplata/cofnij", "wynik-estonski-wplata-cofnij", tokeny.wplata_cofnij, "Cofnij wpłatę") %}
+    {{ pole("podstawa_id", "Nr pozycji, od której cofa się wpłatę", "", typ="number") }}
+    {{ pole("kwota", "Cofana kwota w pełnych zł", "", typ="number") }}
   {% endcall %}
   {% call formularz("/estonski/podstawa/usun", "wynik-estonski-podstawa-usun", tokeny.podstawa_usun, "Usuń pozycję") %}
     {{ pole("podstawa_id", "Nr pozycji do usunięcia (bez wpłaty i bez dywidendy)", "", typ="number") }}
