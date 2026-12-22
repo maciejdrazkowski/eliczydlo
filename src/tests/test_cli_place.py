@@ -522,6 +522,23 @@ def test_pit2_platnikow_bez_oswiadczenia_odmawia(repo, monkeypatch, capsys):
     assert _zapytaj(repo, "SELECT COUNT(*) FROM umowa_placowa")[0][0] == 0
 
 
+def test_skoryguj_pit2_tak_bez_platnikow_odmawia_przed_zapisem(repo, monkeypatch, capsys):
+    """Umowa bez PIT-2 ma w zapisie 1 płatnika jako wartość domyślną. Włączenie PIT-2 bez `--pit2-platnikow`
+    odmawia tym samym komunikatem co `place umowa dodaj` i nie zmienia wiersza, bo zapis po cichu dawałby 1/12."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    sql = "SELECT pit2, pit2_platnikow FROM umowa_placowa"
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [(0, 1)]
+
+    assert _uruchom(repo, "place", "umowa", "skoryguj", "--id", "1", "--pit2", "tak") == 1
+    assert "BŁĄD: przy --pit2 tak podaj --pit2-platnikow 1, 2 albo 3" in capsys.readouterr().out
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [(0, 1)]
+
+
 def test_natura_samochod_i_autorskie_na_pozycji_przez_cli(repo, monkeypatch, capsys):
     """Natura 300 zł i samochód do 60 kW przez 10 dni (250 × 10 / 30 = 83,33), udział autorski 1000 zł."""
     assert _dodaj_umowe(

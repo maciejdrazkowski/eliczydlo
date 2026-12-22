@@ -16288,6 +16288,11 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
         # rodzaju nie przechodzą.
         ten_sam = rodzaj == umowa.rodzaj
         pit2 = bool(tak_nie(args.pit2, umowa.pit2))
+        # Liczba płatników zapisana przy umowie bez PIT-2 to wartość domyślna 1, a nie wybór osoby: przy
+        # włączeniu PIT-2 trzeba ją podać, inaczej program po cichu wpisałby 1/12. Odmowa jak w `place umowa dodaj`.
+        if pit2 and not umowa.pit2 and args.pit2_platnikow is None:
+            print("BŁĄD: przy --pit2 tak podaj --pit2-platnikow 1, 2 albo 3 (1/12, 1/24 albo 1/36).")
+            return 1
         ppk = args.ppk or umowa.ppk
         oswiadczenie = args.oswiadczenie or (umowa.oswiadczenie if ten_sam else None)
         oswiadczenie = None if oswiadczenie == "brak" else oswiadczenie
@@ -24220,7 +24225,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_skoryguj.add_argument("--pit2", default=None, choices=["tak", "nie"])
     place_umowa_skoryguj.add_argument(
         "--pit2-platnikow", type=int, default=None, choices=[1, 2, 3],
-        help="ilu płatników obejmuje oświadczenie PIT-2 (1/12, 1/24 albo 1/36); bez PIT-2 zostaw 1",
+        help="ilu płatników obejmuje oświadczenie PIT-2 (1/12, 1/24 albo 1/36); przy --pit2 tak na umowie bez PIT-2 "
+        "wymagane, bez tego odmowa; bez PIT-2 zostaw 1",
     )
     place_umowa_skoryguj.add_argument(
         "--wniosek-31c", default=None, choices=["tak", "nie"],
