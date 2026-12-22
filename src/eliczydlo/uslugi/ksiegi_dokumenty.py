@@ -405,14 +405,19 @@ def _data(wartosc: object) -> date:
     return date.fromisoformat(str(wartosc)[:10])
 
 
+#: Korekta `fk` sprowadza dokument `zal` do 0,00. Wiersz FK niesie różnicę „po minus przed”, więc zero po korekcie
+#: to suma brutto obu wierszy, a nie brutto samej korekty. Dokument ma najwyżej jedną korektę.
+_STAN_PO_KOREKCIE_ZERO_SQL = "ABS(CAST(fk.brutto AS REAL) + CAST(zal.brutto AS REAL)) < 0.005"
+
+
 def _korekta_do_zera(conn: sqlite3.Connection, faktura_id: int) -> bool:
-    """Czy faktura jest FK do zaliczki ZAL albo faktury FV z brutto 0,00. Taka korekta nie ma dekretu."""
+    """Czy faktura jest FK, która sprowadza zaliczkę ZAL albo fakturę FV do 0,00. Taka korekta nie ma dekretu."""
     wiersz = conn.execute(
-        """
+        f"""
         SELECT 1
           FROM faktura_sprzedazy AS fk
           JOIN faktura_sprzedazy AS zal ON zal.id = fk.koryguje_fakture_id
-         WHERE fk.id = ? AND fk.seria = 'FK' AND zal.seria IN ('ZAL', 'FV') AND CAST(fk.brutto AS REAL) = 0
+         WHERE fk.id = ? AND fk.seria = 'FK' AND zal.seria IN ('ZAL', 'FV') AND {_STAN_PO_KOREKCIE_ZERO_SQL}
         """,
         (faktura_id,),
     ).fetchone()
@@ -585,7 +590,7 @@ def zadekretuj_fakture_sprzedazy(
 #: dekret z definicji nie powstaje, a storno dekretu i wiersz rejestru VAT korekty już ujmują całość. Wymaga on
 #: wiersza rejestru VAT korekty i zdjętego dekretu korygowanego. Zwykła faktura bez dekretu, faktura ze stornem
 #: bez zaksięgowanej korekty i korekta bez dekretu dalej są na liście.
-_BRAK_DEKRETU_SQL = """(
+_BRAK_DEKRETU_SQL = f"""(
     NOT EXISTS (
         SELECT 1
           FROM dokument AS dok
@@ -617,7 +622,7 @@ _BRAK_DEKRETU_SQL = """(
          WHERE fk.seria = 'FK'
            AND fk.status IN ('wyslana', 'przyjeta', 'offline')
            AND zal.seria IN ('ZAL', 'FV')
-           AND CAST(fk.brutto AS REAL) = 0
+           AND {_STAN_PO_KOREKCIE_ZERO_SQL}
            AND (fk.id = f.id OR zal.id = f.id)
            AND NOT EXISTS (
                SELECT 1
@@ -2408,7 +2413,8 @@ def koryguj_zadekretuj_i_zasil_rejestr(
         ksiegi_model.wymagaj_okres_otwarty(conn, dzien_storna)
     lp_zmienione = tuple(sorted(nowe_netto)) if nowe_netto is not None else ()
     probe = plan.zbuduj_dane("PROBA")
-    zerowa_korekta = plan.seria in ("ZAL", "FV") and probe.brutto == 0
+    # Sumy korekty są różnicą „po minus przed”, więc zero po korekcie to suma z brutto dokumentu korygowanego.
+    zerowa_korekta = plan.seria in ("ZAL", "FV") and plan.korygowana.brutto + probe.brutto == 0
     if zerowa_korekta:
         # Korekta do 0,00 zwraca cały dokument: storno zdejmuje dekret, a nowy nie ma zapisów. Zaliczka 0 bez
         # korekty odmawia `DaneFaktury`, a faktura 0 dałaby pusty dekret dopiero po wysyłce do KSeF. Przed numerem
