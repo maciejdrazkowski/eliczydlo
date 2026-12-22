@@ -18,7 +18,7 @@ from eliczydlo.bledy import KpirError
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import remanent_miesieczny
-from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.kpir import zamkniecie, zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import deklaracja, profil as podatki_profil
 from tests.conftest import zasiej_zbieg_tytulow
 
@@ -204,3 +204,167 @@ def test_zapis_zostaje_w_dzienniku(conn: sqlite3.Connection):
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'remanent_miesieczny'"
     ).fetchone()[0]
     assert liczba == 1
+
+
+def _profil_kwartalny(conn: sqlite3.Connection, forma: str) -> None:
+    """Jak `_profil_liniowy`, ale zaliczki kwartalne (art. 44 ust. 6 PIT); start w 2026, więc limit małego podatnika
+    nie dotyczy."""
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania=forma,
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+        zaliczki_sposob="kwartalne",
+    )
+
+
+def test_wycofanie_usuwa_stan_i_zapisuje_wartosc_sprzed_w_dzienniku(conn: sqlite3.Connection):
+    """Ręcznie: zapas 50 000 zł na koniec czerwca zapisany omyłkowo. Wycofanie zwraca 50 000 zł, wiersz znika,
+    a dziennik ma wartość i miesiąc sprzed usunięcia w `dane_przed`."""
+    _firma_z_przychodem_i_poczatkowym(conn)
+    remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000"))
+
+    assert remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac="2026-06") == Decimal("50000")
+    assert remanent_miesieczny.zapisane_miesiace(conn, 2026) == []
+    wpisy = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'remanent_miesieczny_wycofanie'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    assert '"wartosc": "50000"' in wpisy[0][0]
+    assert '"miesiac": "2026-06"' in wpisy[0][0]
+
+
+def test_po_wycofaniu_zapis_przyjmuje_poprawna_kwote(conn: sqlite3.Connection):
+    """Ręcznie: 50 000 zł omyłkowo, wycofanie, potem 70 000 zł. Różnica czerwca to 70 000 zł, nie 120 000 zł."""
+    _firma_z_przychodem_i_poczatkowym(conn)
+    remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000"))
+    remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac="2026-06")
+    remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("70000"))
+
+    assert remanent_miesieczny.roznice_remanentowe_roku(conn, 2026) == {"2026-06": Decimal("70000")}
+
+
+def test_wycofanie_bez_wpisu_odmawia(conn: sqlite3.Connection):
+    _firma_z_przychodem_i_poczatkowym(conn)
+    with pytest.raises(KpirError) as blad:
+        remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac="2026-06")
+    assert blad.value.kod == "kpir.remanent_miesieczny_brak"
+
+
+def test_wycofanie_w_zamknietym_miesiacu_odmawia_i_zostawia_wpis(conn: sqlite3.Connection):
+    _firma_z_przychodem_i_poczatkowym(conn)
+    remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000"))
+    zamkniecie.zamknij_miesiac(conn, "2026-06")
+    with pytest.raises(KpirError) as blad:
+        remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac="2026-06")
+    assert blad.value.kod == "kpir.miesiac_zamkniety"
+    assert remanent_miesieczny.zapisane_miesiace(conn, 2026) == [("2026-06", "50000")]
+
+
+def test_wycofanie_w_zamknietym_roku_odmawia(conn: sqlite3.Connection):
+    _firma_z_przychodem_i_poczatkowym(conn)
+    remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000"))
+    conn.execute(
+        "INSERT INTO zamkniecie_roku (rok, suma_kontrolna, dochod_roczny, remanent_poczatkowy, remanent_koncowy) "
+        "VALUES (2026, 'test', '0', '0', '0')"
+    )
+    with pytest.raises(KpirError) as blad:
+        remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac="2026-06")
+    assert blad.value.kod == "kpir.rok_zamkniety"
+
+
+def test_zapis_odmawia_gdy_pozniejszy_miesiac_jest_zamkniety(conn: sqlite3.Connection):
+    """Zamknięty sierpień: remanent na czerwiec zmieniłby jego dochód przez różnicę przesuniętą w łańcuchu."""
+    _firma_z_przychodem_i_poczatkowym(conn)
+    zamkniecie.zamknij_miesiac(conn, "2026-08")
+    with pytest.raises(KpirError) as blad:
+        remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000"))
+    assert blad.value.kod == "kpir.miesiac_zamkniety"
+
+
+def test_wycofanie_gdy_pozniejszy_miesiac_jest_zamkniety_odmawia(conn: sqlite3.Connection):
+    _firma_z_przychodem_i_poczatkowym(conn)
+    remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000"))
+    zamkniecie.zamknij_miesiac(conn, "2026-08")
+    with pytest.raises(KpirError) as blad:
+        remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac="2026-06")
+    assert blad.value.kod == "kpir.miesiac_zamkniety"
+
+
+def test_remanent_po_koncowym_podaje_droge_wycofania(conn: sqlite3.Connection):
+    """Ręcznie: wpis sierpnia 40 000 zł, potem remanent końcowy 15.07 (50 000 zł). Stany odmawiają z drogą wycofania
+    wpisu sierpniowego. Po wycofaniu zostaje tylko remanent końcowy: różnica lipca 50 000 zł − 0 zł."""
+    _firma_z_przychodem_i_poczatkowym(conn)
+    remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-08", wartosc=Decimal("40000"))
+    _remanent_koncowy(conn, "2026-07-15", "50000")
+
+    with pytest.raises(KpirError) as blad:
+        remanent_miesieczny.roznice_remanentowe_roku(conn, 2026)
+    assert blad.value.kod == "kpir.remanent_po_koncowym"
+    assert "kpir remanent-miesieczny-wycofaj --miesiac 2026-08 --potwierdzam" in str(blad.value)
+
+    remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac="2026-08")
+    assert remanent_miesieczny.roznice_remanentowe_roku(conn, 2026) == {"2026-07": Decimal("50000")}
+
+
+def test_remanent_miesieczny_w_kwartale_wchodzi_do_zaliczki_kwartalnej_raz(conn: sqlite3.Connection):
+    """Ręcznie: liniowy, zaliczki kwartalne, start 2026. Przychód 100 000 zł w styczniu. Stany: koniec stycznia
+    30 000 zł, lutego 50 000 zł, marca 60 000 zł (remanent początkowy 0 zł). Różnice: sty +30 000, lut +20 000,
+    mar +10 000, suma 60 000 zł. Dochód miesięczny: sty 130 000, lut 20 000, mar 10 000; narastająco do marca
+    160 000 zł, czyli 100 000 + 60 000: każda różnica weszła raz. Zaliczka narastająco do marca 19 % × 160 000 =
+    30 400 zł, płatna w marcu (koniec kwartału). W styczniu i lutym zaliczka bieżąca 0 zł (19 % × 130 000 = 24 700 zł
+    i 19 % × 150 000 = 28 500 zł narastająco, nieopłacane)."""
+    _profil_kwartalny(conn, "liniowy")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2025, 12, 31), wartosc=Decimal("0"))
+    _przychod(conn, "2026-01", "100000")
+    for miesiac, wartosc in (("2026-01", "30000"), ("2026-02", "50000"), ("2026-03", "60000")):
+        remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac=miesiac, wartosc=Decimal(wartosc))
+    assert remanent_miesieczny.roznice_remanentowe_roku(conn, 2026) == {
+        "2026-01": Decimal("30000"),
+        "2026-02": Decimal("20000"),
+        "2026-03": Decimal("10000"),
+    }
+
+    od = date(2026, 1, 1)
+    sty = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-01", od_dzialalnosci=od)
+    assert sty.dochod_narastajaco == Decimal("130000")
+    assert sty.zaliczka_biezaca == Decimal("0")
+    lut = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-02", od_dzialalnosci=od)
+    assert lut.dochod_narastajaco == Decimal("150000")
+    assert lut.zaliczka_biezaca == Decimal("0")
+    mar = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-03", od_dzialalnosci=od)
+    assert mar.dochod_narastajaco == Decimal("160000")
+    assert mar.zaliczka_narastajaco == Decimal("30400")
+    assert mar.zaliczka_biezaca == Decimal("30400")
+    assert mar.zaliczka_do_zaplaty == Decimal("30400")
+
+
+def test_remanent_miesieczny_w_kwartale_wchodzi_do_zaliczki_skali_raz(conn: sqlite3.Connection):
+    """Ręcznie, skala: 12 % do 120 000 zł, 32 % powyżej, kwota zmniejszająca podatek 3 600 zł rocznie. Ten sam
+    przebieg co test liniowy, dochody narastająco 130 000, 150 000, 160 000 zł. Podatek narastająco: 130 000 zł to
+    14 400 + 3 200 − 3 600 = 14 000 zł; 150 000 zł to 14 400 + 9 600 − 3 600 = 20 400 zł; 160 000 zł to
+    14 400 + 12 800 − 3 600 = 23 600 zł. Zaliczka kwartalna płatna w marcu: 23 600 zł, w lutym 0 zł."""
+    _profil_kwartalny(conn, "skala")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2025, 12, 31), wartosc=Decimal("0"))
+    _przychod(conn, "2026-01", "100000")
+    for miesiac, wartosc in (("2026-01", "30000"), ("2026-02", "50000"), ("2026-03", "60000")):
+        remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac=miesiac, wartosc=Decimal(wartosc))
+
+    od = date(2026, 1, 1)
+    sty = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-01", od_dzialalnosci=od)
+    assert sty.dochod_narastajaco == Decimal("130000")
+    assert sty.zaliczka_narastajaco == Decimal("14000")
+    assert sty.zaliczka_biezaca == Decimal("0")
+    lut = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-02", od_dzialalnosci=od)
+    assert lut.dochod_narastajaco == Decimal("150000")
+    assert lut.zaliczka_biezaca == Decimal("0")
+    mar = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-03", od_dzialalnosci=od)
+    assert mar.dochod_narastajaco == Decimal("160000")
+    assert mar.zaliczka_narastajaco == Decimal("23600")
+    assert mar.zaliczka_biezaca == Decimal("23600")
+    assert mar.zaliczka_do_zaplaty == Decimal("23600")

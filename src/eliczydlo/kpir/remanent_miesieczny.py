@@ -53,7 +53,8 @@ def _zapisane_stany(conn: sqlite3.Connection, rok: int) -> dict[str, Decimal]:
                 raise KpirError(
                     f"Remanent na koniec {miesiac} jest zapisany po remanencie końcowym roku {rok} "
                     f"(na {koncowy[0]}) albo na tym samym miesiącu. Remanent końcowy kończy łańcuch "
-                    "stanów roku, więc wpis miesięczny trzeba usunąć.",
+                    f"stanów roku, więc ten wpis trzeba wycofać: `kpir remanent-miesieczny-wycofaj "
+                    f"--miesiac {miesiac} --potwierdzam`.",
                     kod="kpir.remanent_po_koncowym",
                 )
         stany[miesiac_koncowego] = Decimal(koncowy[1])
@@ -92,6 +93,16 @@ def korekta_remanentowa_miesiaca(conn: sqlite3.Connection, miesiac: str) -> Deci
     return roznice_remanentowe_roku(conn, int(miesiac[:4])).get(miesiac, Decimal("0"))
 
 
+def _pozniejszy_zamkniety_miesiac(conn: sqlite3.Connection, miesiac: str) -> str | None:
+    """Pierwszy zamknięty miesiąc roku po `miesiac` albo `None`. Zapis i wycofanie zmieniają różnicę
+    tego miesiąca i każdego następnego, więc zamknięty miesiąc po nim nie może zostać przeliczony po cichu."""
+    row = conn.execute(
+        "SELECT okres FROM zamkniecie_miesiaca WHERE okres > ? AND okres LIKE ? ORDER BY okres LIMIT 1",
+        (miesiac, f"{miesiac[:4]}-%"),
+    ).fetchone()
+    return None if row is None else row[0]
+
+
 def zapisane_miesiace(conn: sqlite3.Connection, rok: int) -> list[tuple[str, str]]:
     """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`, po miesiącu, do wyświetlenia."""
     return [
@@ -101,6 +112,49 @@ def zapisane_miesiace(conn: sqlite3.Connection, rok: int) -> list[tuple[str, str
             (f"{rok:04d}-%",),
         ).fetchall()
     ]
+
+
+def wycofaj_remanent_miesieczny(conn: sqlite3.Connection, *, miesiac: str) -> Decimal:
+    """Wycofuje zapisany remanent miesięczny na koniec `miesiac` (RRRR-MM) i zwraca jego wartość.
+
+    Usuwa wiersz w transakcji i zapisuje wartość sprzed usunięcia w dzienniku (`dane_przed`), jak
+    `czynnosci_cywilnoprawne.wycofaj`. Różnice roku liczą się od poprzedniego stanu, więc po wycofaniu
+    łańcuch przelicza się sam, a poprawny wpis zapisuje się ponownie. Odmawia: nieprawidłowy miesiąc,
+    miesiąc zamknięty, rok zamknięty, zamknięty miesiąc po nim, brak takiego wpisu."""
+    kpir_model.wymagaj_miesiac_otwarty(conn, miesiac)
+    rok = int(miesiac[:4])
+    if kpir_zamkniecie_roku.czy_rok_zamkniety(conn, rok):
+        raise KpirError(
+            f"Rok {rok} jest zamknięty: remanentu nie wycofuje się po zamknięciu roku.",
+            kod="kpir.rok_zamkniety",
+        )
+    pozniejszy = _pozniejszy_zamkniety_miesiac(conn, miesiac)
+    if pozniejszy is not None:
+        raise KpirError(
+            f"Miesiąc {pozniejszy} jest zamknięty: wycofanie remanentu na koniec {miesiac} zmieniłoby jego dochód, "
+            "więc program odmawia.",
+            kod="kpir.miesiac_zamkniety",
+        )
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id, wartosc, data FROM remanent_miesieczny WHERE miesiac = ?", (miesiac,)
+        ).fetchone()
+        if wiersz is None:
+            raise KpirError(
+                f"Nie ma zapisanego remanentu na koniec {miesiac}, więc nie ma czego wycofać. "
+                "Listę zapisanych podaje `kpir remanent-miesieczny --rok`.",
+                kod="kpir.remanent_miesieczny_brak",
+            )
+        wartosc = Decimal(wiersz[1])
+        conn.execute("DELETE FROM remanent_miesieczny WHERE id = ?", (wiersz[0],))
+        dziennik.zapisz(
+            conn,
+            operacja="remanent_miesieczny_wycofanie",
+            encja="remanent_miesieczny",
+            dane_przed={"miesiac": miesiac, "data": wiersz[2], "wartosc": wiersz[1]},
+            encja_id=wiersz[0],
+        )
+    return wartosc
 
 
 def zapisz_remanent_miesieczny(conn: sqlite3.Connection, *, miesiac: str, wartosc: Decimal) -> int:
@@ -144,8 +198,17 @@ def zapisz_remanent_miesieczny(conn: sqlite3.Connection, *, miesiac: str, wartos
             )
         if miesiac in _zapisane_stany(conn, rok):
             raise KpirError(
-                f"Remanent na koniec {miesiac} jest już zapisany. Program nie zmienia zapisanego stanu.",
+                f"Remanent na koniec {miesiac} jest już zapisany. Program nie zmienia zapisanego stanu: "
+                f"błędny wpis wycofaj (`kpir remanent-miesieczny-wycofaj --miesiac {miesiac} --potwierdzam`) "
+                "i zapisz go ponownie.",
                 kod="kpir.remanent_miesieczny_zapisany",
+            )
+        pozniejszy = _pozniejszy_zamkniety_miesiac(conn, miesiac)
+        if pozniejszy is not None:
+            raise KpirError(
+                f"Miesiąc {pozniejszy} jest zamknięty: remanent na koniec {miesiac} zmieniłby jego dochód, "
+                "więc program odmawia.",
+                kod="kpir.miesiac_zamkniety",
             )
         cur = conn.execute(
             "INSERT INTO remanent_miesieczny (miesiac, wartosc, data) VALUES (?, ?, ?)",

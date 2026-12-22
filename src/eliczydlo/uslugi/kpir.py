@@ -1495,6 +1495,22 @@ def zapisz_remanent_miesieczny(
         )
 
 
+def wycofaj_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+) -> Decimal:
+    """Wycofanie błędnie zapisanego remanentu miesięcznego (art. 44 ust. 2 PIT). Jedyna droga dla CLI,
+    okna i strony: reguły, odmowy i ślad w dzienniku są w `kpir.remanent_miesieczny.wycofaj_remanent_miesieczny`."""
+    wymagaj_ksiege_podatkowej(cfg)
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    with operacja(conn, kontekst):
+        return kpir_remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac=miesiac)
+
+
 def zapisane_remanenty_miesieczne(conn: sqlite3.Connection, rok: int) -> list[tuple[str, str]]:
     """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt."""
     from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny

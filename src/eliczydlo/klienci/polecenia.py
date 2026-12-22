@@ -8102,6 +8102,17 @@ def zapisz_remanent_miesieczny(
     )
 
 
+def wycofaj_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    miesiac: str,
+    *,
+    kontekst: Kontekst,
+) -> Decimal:
+    """Wycofanie błędnie zapisanego remanentu miesięcznego dla okna i strony. Ta sama usługa co CLI."""
+    return uslugi_kpir.wycofaj_remanent_miesieczny(cfg, conn, kontekst=kontekst, miesiac=miesiac)
+
+
 # ---: Księgowość > Remanenty -----------------------
 
 
@@ -8169,6 +8180,8 @@ class RemanentyRoku:
     blokada_koncowy: str
     #: Stan 9 — brak `cfg.sciezka("eksport")`; pusty, gdy katalog jest.
     brak_eksportu: str
+    #: Zapisane remanenty miesięczne roku jako (miesiąc, wartość tekstem), po miesiącu. Ta sama lista co CLI.
+    miesieczne: tuple[tuple[str, str], ...]
 
 
 #: Etykiety kolumny `Typ` — jedyne dwie, które dopuszcza `CHECK` migracji
@@ -8252,6 +8265,10 @@ def pobierz_remanenty_roku(
         blokada_poczatkowy=blokada_poczatkowy,
         blokada_koncowy=blokada_koncowy,
         brak_eksportu=brak_eksportu,
+        miesieczne=tuple(
+            (miesiac, formatuj_kwote(Decimal(wartosc)))
+            for miesiac, wartosc in uslugi_kpir.zapisane_remanenty_miesieczne(conn, rok)
+        ),
     )
 
 

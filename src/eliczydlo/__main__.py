@@ -7893,6 +7893,35 @@ def _polecenie_kpir_remanent_miesieczny(args: argparse.Namespace) -> int:
         conn.close()
 
 
+def _polecenie_kpir_remanent_miesieczny_wycofaj(args: argparse.Namespace) -> int:
+    """Wycofanie błędnie zapisanego remanentu miesięcznego. Bez `--potwierdzam` odmawia: wycofanie usuwa stan
+    z łańcucha różnic roku. Ta sama usługa co okno i strona (`uslugi.kpir.wycofaj_remanent_miesieczny`)."""
+    from eliczydlo.bledy import KpirError
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    if not args.potwierdzam:
+        print("BŁĄD: wycofanie usuwa remanent z łańcucha różnic roku. Dodaj --potwierdzam, żeby je wykonać.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        try:
+            wartosc = uslugi_kpir.wycofaj_remanent_miesieczny(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, "kpir remanent-miesieczny-wycofaj"),
+                miesiac=args.miesiac,
+            )
+        except KpirError as e:
+            print(f"BŁĄD: {e}")
+            return 1
+        print(
+            f"Wycofano remanent na koniec {args.miesiac}, {wartosc} zł. Ślad zostaje w dzienniku zdarzeń."
+        )
+        return 0
+    finally:
+        conn.close()
+
+
 def _polecenie_kpir_remanent_koncowy(args: argparse.Namespace) -> int:
     from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -16283,6 +16312,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
     remanent_miesieczny_parser.add_argument(
         "--wartosc", default=None, help="wartość spisu z natury na koniec miesiąca w zł (z --miesiac)"
     )
+    remanent_miesieczny_wycofaj_parser = kpir_sub.add_parser(
+        "remanent-miesieczny-wycofaj",
+        help="wycofaj błędnie zapisany remanent na koniec miesiąca (--miesiac RRRR-MM)",
+    )
+    remanent_miesieczny_wycofaj_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
+    remanent_miesieczny_wycofaj_parser.add_argument(
+        "--potwierdzam",
+        action="store_true",
+        help="wymagane: wycofanie usuwa stan z łańcucha różnic roku, ślad zostaje w dzienniku",
+    )
     remanent_parser = kpir_sub.add_parser(
         "remanent", help="zapisz remanent początkowy jako pozycję 1 księgi"
     )
@@ -23319,6 +23358,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_kpir_remanent_koncowy(args)
         if args.kpir_polecenie == "remanent-miesieczny":
             return _polecenie_kpir_remanent_miesieczny(args)
+        if args.kpir_polecenie == "remanent-miesieczny-wycofaj":
+            return _polecenie_kpir_remanent_miesieczny_wycofaj(args)
         if args.kpir_polecenie == "zamknij-rok":
             return _polecenie_kpir_zamknij_rok(args)
         if args.kpir_polecenie == "wydruk":

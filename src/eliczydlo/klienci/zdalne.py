@@ -562,6 +562,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_profil_ubezpieczonego",
     "zapisz_remanent_koncowy",
     "zapisz_remanent_miesieczny",
+    "wycofaj_remanent_miesieczny",
     "zapisz_decyzje_podatku_lokalnego",
     "policz_zaliczki_wspolnikow",
     "cofnij_zaliczki_wspolnikow",
@@ -779,6 +780,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "cofnij_zaplate_kasowa",
         # Wycofanie czynności PCC usuwa wpis z rejestru i pozycję w skrzynce, więc potwierdza się je przed zapisem.
         "wycofaj_czynnosc_cywilnoprawna",
+        # Wycofanie remanentu miesięcznego usuwa stan z łańcucha różnic roku, więc potwierdza się je przed zapisem.
+        "wycofaj_remanent_miesieczny",
         # Zasianie planu kont zakłada wszystkie konta spółki naraz, więc potwierdza się je jak zamknięcie roku.
         "zasiej_plan_kont",
         # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.
