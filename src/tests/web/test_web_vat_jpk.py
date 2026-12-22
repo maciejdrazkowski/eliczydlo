@@ -864,3 +864,32 @@ def test_wysylka_v7m_za_okres_czynny_nie_zalezy_od_dzisiejszego_statusu_vat(
     (wiersz,) = _zadania(baza_ksiegowa)
     assert wiersz[0] == "jpk_wyslij_v7m"
     assert json.loads(wiersz[1])["okres"] == OKRES
+
+
+def test_zakupy_przed_utrata_na_stronie_biora_rok_okresu_a_nie_roku_z_zegara(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Scenariusz z `test_vat_utrata_cd`: utrata 05.08.2026, zakup Z1 (wpływ 03.08, VAT 920,00) sprzed utraty.
+    Strona za sierpień 2026, otwarta 15.01.2027 (zegar 1.10.2026 + 106 dni), ma w sekcji zakupów pokazać Z1,
+    bo korekta z art. 91 ust. 7d idzie w deklaracji za okres zmiany. Przed poprawką lista brała rok z zegara
+    (2027) i była pusta."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy W Bolęslawcu",
+        adres_urzedu="ul. Testowa 1",
+    )
+    _scenariusz_utraty(baza_ksiegowa)
+    zegar.przesun(days=106)
+    zaloguj(klient, zegar)
+
+    strona = klient.get("/vat-jpk?okres=2026-08")
+
+    assert strona.status_code == 200
+    sekcja = re.search(r'id="zakupy-przed-utrata".*?</section>', strona.text, re.S)
+    assert sekcja is not None, "brak sekcji zakupów sprzed utraty"
+    assert "F/Z1" in sekcja.group(0)

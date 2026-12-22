@@ -173,6 +173,9 @@ def _widok(
 ) -> dict[str, Any]:
     kontekst = kon.kontekst("VAT i JPK: odczyt")
     status = polecenia.pobierz_status_vat_biezacy(kon.cfg, kon.conn, kontekst=kontekst)
+    # Zakupy idą za rok wybranego okresu, nie za rok z zegara ani z `?rok=`: korekta z art. 91 ust. 7d
+    # wchodzi w deklarację za okres, w którym nastąpiła zmiana, także gdy strona jest otwarta rok później.
+    rok_zakupow = int(okres[:4]) if okres else rok
     widok: dict[str, Any] = {
         "rok": str(rok),
         "okres": okres or "",
@@ -200,7 +203,7 @@ def _widok(
         "token_wysylki_v7k": operacje.nowy_token(),
         "token_pkpir": operacje.nowy_token(),
         "token_st": operacje.nowy_token(),
-        "zakupy_przed_utrata": _zakupy_przed_utrata(kon, rok),
+        "zakupy_przed_utrata": _zakupy_przed_utrata(kon, rok_zakupow),
         "prog_uzasadnienia_korekty": kwota(
             polecenia.pobierz_prog_uzasadnienia_korekty(kon.cfg, kon.conn, kontekst=kontekst)
         ),
