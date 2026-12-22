@@ -57,7 +57,7 @@ from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.podatki.pcc import POZYCZKA_DLA_WSPOLNIKA
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI, WynikPozyczkiWspolnika
 from eliczydlo.uslugi.rezydencja import OSOBY as OSOBY_REZYDENCJI, Rezydencja
-from eliczydlo.uslugi.place import PlikPit4R, PlikPit8ar, WierszPit11, WynikPit11
+from eliczydlo.uslugi.place import PlikPit4R, PlikPit8ar, WierszPit11, WynikWystawieniaPit11
 
 if TYPE_CHECKING:
     # Tylko adnotacje: reguła 3 zakazuje `decimal` w `gui/**` w czasie działania.
@@ -576,15 +576,23 @@ class EkranDeklaracjePlace(QWidget):
         self._panel_pit8ar.ustaw_pliki([plik.sciezka])
         self._wydruk_pit8ar.setPlainText(plik.wydruk)
 
-    def _pokaz_wystawione(self, wyniki: list[WynikPit11]) -> None:
+    def _pokaz_wystawione(self, wystawienie: WynikWystawieniaPit11) -> None:
         tryb = self._watek.tryb_zdalny
-        linie = [f"Wystawiono PIT-11: {len(wyniki)} plik(ów)."]
+        linie = [f"Wystawiono PIT-11: {len(wystawienie.wyniki)} plik(ów)."]
         linie.extend(
-            f"{opis_pliku(w.sciezka, tryb_zdalny=tryb)}, SHA-256 {w.sha256}" for w in wyniki
+            f"{opis_pliku(w.sciezka, tryb_zdalny=tryb)}, SHA-256 {w.sha256}" for w in wystawienie.wyniki
+        )
+        linie.extend(
+            f"Pominięto {w.imie} {w.nazwisko} (PESEL {w.pesel_zamaskowany}): PIT-11 już wydany."
+            for w in wystawienie.pominiete
+        )
+        linie.extend(
+            f"Nie wystawiono PIT-11 dla {z.imie} {z.nazwisko} (PESEL {z.pesel_zamaskowany}): {z.powod}"
+            for z in wystawienie.zablokowane
         )
         linie.append("Informację wysyła płatnik do urzędu i podatnika; wysyłkę odnotuj ręcznie.")
         self._werdykt_wyniku.setText("\n".join(linie))
-        self._panel_pit11.ustaw_pliki([w.sciezka for w in wyniki])
+        self._panel_pit11.ustaw_pliki([w.sciezka for w in wystawienie.wyniki])
 
     def _przychody_pit8ar_odczytane(self, wpisy: dict[tuple[int, int], Decimal]) -> None:
         rok = self._rok_pit8ar

@@ -325,6 +325,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "wprowadz_bilans_otwarcia",
     "ustal_stawke_amortyzacji_bilansowej",
     "zasiej_plan_kont",
+    "potwierdz_zerowa_sprzedaz_vat",
+    "cofnij_zerowa_sprzedaz_vat",
     "dodaj_konto",
     "ustaw_konto_sprawozdania",
     "ustaw_znacznik_jpk_kr",

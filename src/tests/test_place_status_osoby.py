@@ -24,8 +24,12 @@ from tests.test_zus_kedu_platnika import (
     _anna_zatwierdzona,
     _blok_rca,
     _cfg,
+    _godziny_zlecenia,
+    _lista,
     _pole,
     _profil_liniowy,
+    _stopa,
+    _umowa,
     _wlasciciel_jdg,
 )
 
@@ -41,7 +45,9 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _ustaw(cfg, conn, kontekst, *, prawo="emerytura", stopien="3", pesel=PESEL_PRACOWNIK) -> None:
+def _ustaw(
+    cfg, conn, kontekst, *, prawo="emerytura", stopien="3", pesel=PESEL_PRACOWNIK, od_dnia_tekst="2026-11-01"
+) -> None:
     uslugi_place.zapisz_status_osoby(
         cfg,
         conn,
@@ -49,15 +55,30 @@ def _ustaw(cfg, conn, kontekst, *, prawo="emerytura", stopien="3", pesel=PESEL_P
         pesel_tekst=pesel,
         prawo_emerytury_renty=prawo,
         stopien_tekst=stopien,
+        od_dnia_tekst=od_dnia_tekst,
     )
+
+
+def _anna_ze_statusem(cfg, conn, kontekst, *, prawo: str, stopien: str) -> None:
+    """Anna jak w `_anna_zatwierdzona`, ale status od 1.11.2026 wpisany przed zatwierdzeniem listy za listopad:
+    zatwierdzona lista blokuje zmianę statusu na te miesiące, więc status idzie przed listą."""
+    _stopa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    _ustaw(cfg, conn, kontekst, prawo=prawo, stopien=stopien, od_dnia_tekst="2026-11-01")
+    lista_id = _lista(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="6000.00",
+        godziny_tekst=_godziny_zlecenia(conn, umowa_id, "6000.00"),
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
 
 def test_status_emeryta_trafia_do_kodu_w_dra(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path, forma="jdg")
     _profil_liniowy(conn)
     _wlasciciel_jdg(conn)
-    _anna_zatwierdzona(cfg, conn, kontekst)
-    _ustaw(cfg, conn, kontekst, prawo="emerytura", stopien="3")
+    _anna_ze_statusem(cfg, conn, kontekst, prawo="emerytura", stopien="3")
 
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
@@ -72,8 +93,7 @@ def test_renta_bez_orzeczenia_daje_dwojke_i_zero(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path, forma="jdg")
     _profil_liniowy(conn)
     _wlasciciel_jdg(conn)
-    _anna_zatwierdzona(cfg, conn, kontekst)
-    _ustaw(cfg, conn, kontekst, prawo="renta", stopien="0")
+    _anna_ze_statusem(cfg, conn, kontekst, prawo="renta", stopien="0")
 
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
@@ -99,7 +119,7 @@ def test_bez_statusu_kod_jak_dotad(tmp_path, conn, kontekst):
 def test_status_zapisuje_karte_i_dziennik(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path, forma="jdg")
     _wlasciciel_jdg(conn)
-    _anna_zatwierdzona(cfg, conn, kontekst)
+    _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
     _ustaw(cfg, conn, kontekst, prawo="emerytura", stopien="2")
 
     karta = conn.execute(
@@ -132,6 +152,49 @@ def test_zle_dane_statusu_odmawiaja_bez_zmiany_karty(tmp_path, conn, kontekst, p
         (PESEL_PRACOWNIK,),
     ).fetchone()
     assert tuple(karta) == ("0", "0")
+
+
+def test_status_od_srodka_miesiaca_odmawia(tmp_path, conn, kontekst):
+    # Kod tytułu w DRA jest jeden na miesiąc: status od 15.11 nie mówi, który kod dostaje listopad. Odmowa bez wpisu.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _ustaw(cfg, conn, kontekst, od_dnia_tekst="2026-11-15")
+    assert blad.value.kod == "place.status"
+    assert conn.execute("SELECT COUNT(*) FROM ubezpieczony_status_historia WHERE od_dnia = '2026-11-15'").fetchone() == (0,)
+
+
+def test_zatwierdzona_lista_blokuje_status_wstecz(tmp_path, conn, kontekst):
+    # Lista za listopad zatwierdzona bez statusu. Status od 1.11.2026 nie zmieni tej listy ani jej DRA: odmowa, karta bez zmian.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _ustaw(cfg, conn, kontekst, prawo="emerytura", stopien="3", od_dnia_tekst="2026-11-01")
+    assert blad.value.kod == "place.status"
+    karta = conn.execute(
+        "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony WHERE pesel = ?", (PESEL_PRACOWNIK,)
+    ).fetchone()
+    assert tuple(karta) == ("0", "0")
+
+
+def test_status_od_grudnia_nie_zmienia_dra_za_listopadowa_pozycje(tmp_path, conn, kontekst):
+    # Pozycja z listopada niesie status obowiązujący w listopadzie, czyli 0 0. Status od 1.12.2026 idzie na pozycje grudnia,
+    # więc DRA za grudzień z listopadową pozycją pokazuje kod 011000 jak przed wpisem.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _profil_liniowy(conn)
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    _ustaw(cfg, conn, kontekst, prawo="emerytura", stopien="3", od_dnia_tekst="2026-12-01")
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    anna = _blok_rca(etree.fromstring(wynik.xml), PESEL_PRACOWNIK)
+    assert _pole(anna, "k:B/k:p1/k:p2") == "0"
+    assert _pole(anna, "k:B/k:p1/k:p3") == "0"
 
 
 def test_osoba_bez_umowy_odmawia(tmp_path, conn, kontekst):

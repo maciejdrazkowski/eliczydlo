@@ -335,8 +335,11 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0418_znacznik_podmiotu_chorobowa_wspolnika",
         "0419_podzial_korekty_zakupu",
         "0421_remanent_miesieczny",
+        "0422_podzial_przelewu_zus",
         "0424_dowod_wywozu_przemieszczenia",
+        "0427_zerowa_sprzedaz_vat",
         "0428_mdr_data_otrzymania_informacji",
+        "0434_konta_kredytow_i_kapitalow_rezerwowych",
         "0439_naleznosc_od_uczestnika_ppk",
         "0452_udzial_pojazdu_nabycia",
     ]

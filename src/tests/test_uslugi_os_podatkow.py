@@ -561,6 +561,7 @@ def test_brak_kartoteki_odmawia_tylko_pozycji_dochodowych(tmp_path, conn):
     conn.execute("DELETE FROM ulga_skladkowa")
     conn.execute("DELETE FROM okres_ubezpieczenia")
     conn.execute("DELETE FROM podstawa_etatu")
+    conn.execute("DELETE FROM ubezpieczony_status_historia")
     conn.execute("DELETE FROM ubezpieczony")
     conn.commit()
 
@@ -873,6 +874,7 @@ def test_ryczalt_dostaje_os_bez_zbiegu_tytulow(tmp_path, conn):
     conn.execute("DELETE FROM ulga_skladkowa")
     conn.execute("DELETE FROM okres_ubezpieczenia")
     conn.execute("DELETE FROM podstawa_etatu")
+    conn.execute("DELETE FROM ubezpieczony_status_historia")
     conn.execute("DELETE FROM ubezpieczony")
     conn.commit()
 
@@ -960,6 +962,7 @@ def _wyczysc_kartoteke(conn: sqlite3.Connection) -> None:
     conn.execute("DELETE FROM ulga_skladkowa")
     conn.execute("DELETE FROM okres_ubezpieczenia")
     conn.execute("DELETE FROM podstawa_etatu")
+    conn.execute("DELETE FROM ubezpieczony_status_historia")
     conn.execute("DELETE FROM ubezpieczony")
     conn.commit()
 

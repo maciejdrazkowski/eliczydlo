@@ -1751,6 +1751,8 @@ def zadekretuj(
     konto_kosztu: str = Form(""),
     konto_zaliczek: str = Form(""),
     zaliczki: str = Form(""),
+    nie_rozlicza_zaliczek: str = Form(""),
+    w_biezacym_okresie: str = Form(""),
     termin: str = Form(""),
     odliczenie: str = Form(""),
     proporcja: str = Form(""),
@@ -1792,6 +1794,10 @@ def zadekretuj(
         parametry["konto_zaliczek"] = konto_zal
     if zaliczki_ids:
         parametry["zaliczki"] = list(zaliczki_ids)
+    if nie_rozlicza_zaliczek.strip() == "tak":
+        parametry["nie_rozlicza_zaliczek"] = True
+    if w_biezacym_okresie.strip() == "tak":
+        parametry["w_biezacym_okresie"] = True
     if prawo == "czesciowe":
         parametry["proporcja"] = proporcja.strip()
         parametry["podstawa_czesciowego"] = zrodlo

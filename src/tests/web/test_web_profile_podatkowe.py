@@ -323,6 +323,55 @@ def test_kurs_malego_podatnika_zleca_kolejke_a_worker_zapisuje_kurs(
     assert liczba_dziennika(ustawienia, OPERACJA_KURS_MALEGO) == przed + 1
 
 
+@pokrywa_mutacje("potwierdz_zerowa_sprzedaz_vat")
+def test_zerowa_sprzedaz_ze_strony_zapisuje_potwierdzenie_i_dziennik(klient, konto, csrf_sesji, ustawienia):
+    """Przycisk na stronie zapisuje zerową sprzedaż za rok bez sieci. Dowodem są wiersz i wpis dziennika."""
+    przed = liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_potwierdzona")
+    odp = klient.post(
+        "/profile-podatkowe/zerowa-sprzedaz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "z", "rok": "2026"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT rok FROM zerowa_sprzedaz_vat") == [(2026,)]
+    assert liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_potwierdzona") == przed + 1
+
+
+@pokrywa_mutacje("potwierdz_zerowa_sprzedaz_vat")
+def test_zerowa_sprzedaz_z_wpisem_sprzedazy_odmawia_bez_zapisu(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Raport kasy za 2026 r. (brutto 1230,00 zł) to wpis sprzedaży, więc zero za ten rok nie zostaje potwierdzone."""
+    baza_ksiegowa.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2026-05', 'RO/2026/0001', '2026-05-31', '23', '1230.00', '1000.00', "
+        "'230.00', '1000.00', '230.00')"
+    )
+    baza_ksiegowa.commit()
+    odp = klient.post(
+        "/profile-podatkowe/zerowa-sprzedaz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "o", "rok": "2026"},
+    )
+    assert "komunikat-blad" in odp.text
+    assert "wpisy sprzedaży" in odp.text
+    assert wiersze(ustawienia, "SELECT rok FROM zerowa_sprzedaz_vat") == []
+
+
+@pokrywa_mutacje("cofnij_zerowa_sprzedaz_vat")
+def test_cofnij_zerowa_sprzedaz_ze_strony_usuwa_wiersz_i_zostawia_wpis(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        "/profile-podatkowe/zerowa-sprzedaz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "z", "rok": "2026"},
+    )
+    przed = liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_cofnieta")
+    odp = klient.post(
+        "/profile-podatkowe/zerowa-sprzedaz/cofnij",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "c", "rok": "2026"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT rok FROM zerowa_sprzedaz_vat") == []
+    assert liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_cofnieta") == przed + 1
+
+
 def test_kurs_z_nieczytelnym_rokiem_to_400_i_nic_nie_jest_zlecane(klient, konto, csrf_sesji, ustawienia):
     odp = klient.post(
         "/profile-podatkowe/kurs",
