@@ -155,7 +155,9 @@ def marka_z_konfiguracji(cfg: Konfiguracja) -> Marka:
         return KonfiguracjaError(f"config.toml [faktura] {klucz} = {sekcja[klucz]!r}: {co}")
 
     def obraz(klucz: str) -> Path | None:
-        if klucz not in sekcja:
+        # Pusty wpis to brak obrazu, a nie błąd: wzór serwera zostawia logo i znak wodny do uzupełnienia,
+        # a faktura bez nich to zwykła faktura w czerni.
+        if klucz not in sekcja or sekcja[klucz] == "":
             return None
         if not isinstance(sekcja[klucz], str):
             raise odmowa(klucz, "podaj ścieżkę do pliku obrazu w cudzysłowie.")
