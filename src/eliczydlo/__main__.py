@@ -10873,6 +10873,8 @@ def _polecenie_bank_roznica_popraw(args: argparse.Namespace) -> int:
         )
     else:
         print(f"Wiersz {args.wiersz}: kwota w walucie faktury ustawiona na {args.kwota_waluty}; KPiR przeliczony.")
+        for ostrzezenie in wynik.ostrzezenia:
+            print(f"OSTRZEŻENIE: {ostrzezenie}")
         _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0

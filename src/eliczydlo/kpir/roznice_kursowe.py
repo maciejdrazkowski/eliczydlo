@@ -143,6 +143,18 @@ def _srodek_przed_przyjeciem(typ: str, faktura: _Faktura, data_platnosci: date) 
     return typ == "zakup" and faktura.przyjecie_srodka is not None and data_platnosci <= faktura.przyjecie_srodka
 
 
+def _ostrzezenie_srodek(faktura: _Faktura, data_platnosci: date, roznica: Decimal) -> str:
+    """Treść ostrzeżenia o zapłacie za środek przed przyjęciem: kwota do doliczenia do ceny nabycia."""
+    przyjecie = faktura.przyjecie_srodka
+    assert przyjecie is not None
+    return (
+        f"Zapłata za środek trwały {faktura.numer} była przed jego przyjęciem do używania ({przyjecie.isoformat()}, "
+        f"zapłata {data_platnosci.isoformat()}). Różnica kursowa {formatuj_kwote(roznica)} zł nie idzie do KPiR. "
+        f"Do doliczenia do ceny nabycia środka: {formatuj_kwote(roznica)} zł (ujemna kwota oznacza odjęcie), "
+        "art. 22g ust. 5 ustawy o PIT."
+    )
+
+
 def _czesc_netto_i_roznica(
     faktura: _Faktura, pokryte_razem: Decimal, nbp_wczesniej: Decimal, wartosc_platnosci: Decimal
 ) -> tuple[Decimal, Decimal]:
@@ -378,11 +390,7 @@ def zaksieguj_pare(
                 "bez wpisu KPiR. Przypisanie nie zostało zapisane.",
                 kod="bank.roznica_srodek_trwaly",
             )
-        ostrzezenia.append(
-            f"Zapłata za środek trwały {faktura.numer} była przed jego przyjęciem do używania ({przyjecie.isoformat()}). "
-            f"Różnica kursowa {formatuj_kwote(roznica)} zł nie idzie do KPiR. Do doliczenia do ceny nabycia środka: "
-            f"{formatuj_kwote(roznica)} zł (ujemna kwota oznacza odjęcie), art. 22g ust. 5 ustawy o PIT."
-        )
+        ostrzezenia.append(_ostrzezenie_srodek(faktura, data_platnosci, roznica))
     # Wiersz zostaje nawet przy zerowej różnicy, bo jego kwota w walucie zajmuje część faktury,
     # a bez niego kolejna zapłata nie widziałaby, ile już pokryto. Wpisu KPiR nie ma przy reprezentacji
     # i pominięciu oraz za środek zapłacony przed przyjęciem (to koryguje cenę nabycia, nie koszt).
@@ -534,7 +542,7 @@ def wiersze_do_poprawy(conn: sqlite3.Connection) -> tuple[WierszDoPoprawy, ...]:
     return tuple(wynik)
 
 
-def popraw_kwote_waluty(conn: sqlite3.Connection, *, roznica_id: int, kwota_waluty: Decimal) -> bool:
+def popraw_kwote_waluty(conn: sqlite3.Connection, *, roznica_id: int, kwota_waluty: Decimal) -> tuple[str, ...] | None:
     """Ustawia część faktury w jej walucie, jaką pokrywa zapłata z rachunku w złotych, i przelicza
     różnicę tego wiersza. Program nie zgaduje kwoty: podaje ją człowiek.
 
@@ -542,7 +550,9 @@ def popraw_kwote_waluty(conn: sqlite3.Connection, *, roznica_id: int, kwota_walu
     transakcji: stare wpisy KPiR zostają i dostają storno o tej samej kwocie w tym samym miesiącu,
     a nowa różnica idzie jako nowy wpis. Przy zerowej różnicy zostaje samo storno. Miesiąc zamknięty
     odmawia przed jakimkolwiek zapisem. Gdy kwota w walucie, część NBP i wartość płatności są równe zapisanym,
-    nic nie zapisuje i zwraca `False`; zwraca `True`, gdy zapisano poprawkę.
+    nic nie zapisuje i zwraca `None`. Po zapisaniu zwraca ostrzeżenia tak jak `zaksieguj_pare`: gdy zapłata
+    za środek przed przyjęciem nadal ma niezerową różnicę, to ta sama kwota do doliczenia do ceny nabycia, już z nową
+    wartością. Poprawki takiej zgody nie pyta, bo wiersz już powstał z decyzją z pierwszego zapisu.
     """
     with transakcja(conn):
         wiersz = conn.execute(
@@ -608,7 +618,7 @@ def popraw_kwote_waluty(conn: sqlite3.Connection, *, roznica_id: int, kwota_walu
             and wartosc_platnosci == Decimal(stara_platnosc)
         ):
             # Storno i identyczny wpis dawałyby tylko zbędne wiersze KPiR i dziennika.
-            return False
+            return None
 
         if kpir_wpis_id is not None:
             _storno_wpisu_roznicy(conn, kpir_wpis_id)
@@ -641,4 +651,6 @@ def popraw_kwote_waluty(conn: sqlite3.Connection, *, roznica_id: int, kwota_walu
                 "kpir_wpis_id": nowy_wpis_id,
             },
         )
-        return True
+        if _srodek_przed_przyjeciem(typ, faktura, data) and roznica != 0:
+            return (_ostrzezenie_srodek(faktura, data, roznica),)
+        return ()

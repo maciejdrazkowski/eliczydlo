@@ -755,7 +755,11 @@ def popraw_roznice(
                 return {
                     "tekst": f"Wiersz różnicy #{wiersz}: nie ma zmiany. Kwota w walucie faktury, część NBP i wartość płatności są już takie; nic nie zapisano."
                 }
-            return {"tekst": f"Wiersz różnicy #{wiersz}: kwota w walucie faktury ustawiona na {kwota_waluty.strip()}; KPiR przeliczony."}
+            tekst = f"Wiersz różnicy #{wiersz}: kwota w walucie faktury ustawiona na {kwota_waluty.strip()}; KPiR przeliczony."
+            # Ostrzeżenie z nową kwotą idzie w tekście odpowiedzi, a nie tylko w logu.
+            for ostrzezenie in poprawa.ostrzezenia:
+                tekst += f" OSTRZEŻENIE: {ostrzezenie}"
+            return {"tekst": tekst, "ostrzezenia": bool(poprawa.ostrzezenia)}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -765,7 +769,15 @@ def popraw_roznice(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_wyniku(request, "Poprawka różnicy kursowej", wynik, stan, odswiez_widok=True)
+    # Z ostrzeżeniem nie przeładowujemy widoku: HX-Refresh zgubiłby treść, którą właściciel ma przeczytać.
+    return odpowiedz_wyniku(
+        request,
+        "Poprawka różnicy kursowej",
+        wynik,
+        stan,
+        odswiez_widok=not wynik.get("ostrzezenia"),
+        odswiez=_adres_widoku(request) if wynik.get("ostrzezenia") else "",
+    )
 
 
 @router.post("/bank/rozdziel")

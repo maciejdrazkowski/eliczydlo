@@ -564,6 +564,7 @@ def wiersze_roznic_do_poprawy(conn: sqlite3.Connection) -> tuple["WierszDoPopraw
 class WynikPoprawyRoznicy:
     zmieniono: bool  # False: kwota i obie wartości były już takie, nic nie zapisano i nie ma pliku do przepisania
     eksport: list[Path]
+    ostrzezenia: tuple[str, ...] = ()  # zapłata za środek przed przyjęciem: kwota do doliczenia do ceny nabycia
 
 
 def popraw_kwote_roznicy(
@@ -576,12 +577,13 @@ def popraw_kwote_roznicy(
     from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
     with operacja(conn, kontekst):
-        if not roznice_kursowe.popraw_kwote_waluty(conn, roznica_id=roznica_id, kwota_waluty=kwota_waluty):
+        ostrzezenia = roznice_kursowe.popraw_kwote_waluty(conn, roznica_id=roznica_id, kwota_waluty=kwota_waluty)
+        if ostrzezenia is None:
             return WynikPoprawyRoznicy(zmieniono=False, eksport=[])
         rok = int(
             conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE id = ?", (roznica_id,)).fetchone()[0][:4]
         )
-        return WynikPoprawyRoznicy(zmieniono=True, eksport=eksportuj_po_zmianie(cfg, conn, rok))
+        return WynikPoprawyRoznicy(zmieniono=True, eksport=eksportuj_po_zmianie(cfg, conn, rok), ostrzezenia=ostrzezenia)
 
 
 def dodaj_rachunek(
