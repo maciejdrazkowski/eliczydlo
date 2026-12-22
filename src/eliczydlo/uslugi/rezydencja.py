@@ -27,6 +27,8 @@ from eliczydlo.uslugi.wejscie import operacja
 
 KRAJ_POLSKA = "PL"
 OSOBY: tuple[str, ...] = ("fizyczna", "prawna")
+#: Zdanie na pustą listę rezydencji. CLI wypisuje je zamiast pustej odpowiedzi, okno pokazuje to samo.
+ZDANIE_BRAK_REZYDENCJI = "Nie ma wpisanej rezydencji żadnego odbiorcy wypłat."
 _PLIK_KODOW_KRAJOW = SCHEMATY_XSD_DOMYSLNE / "CountryCode.xsd"
 _RE_KOD_KRAJU = re.compile(r'<enumeration value="([A-Z]{2})"/>')
 

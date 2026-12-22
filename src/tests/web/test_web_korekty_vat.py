@@ -422,6 +422,30 @@ def test_zmiana_przeznaczenia_z_formularza_zapisuje_wpis(klient, csrf_sesji, baz
     assert [tuple(w) for w in dane] == [(2026, 0)]
 
 
+@pokrywa_mutacje("zmiana_przeznaczenia_vat")
+def test_odmowa_zmiany_zwalnia_token_i_poprawiona_data_zapisuje_sie_tym_samym_tokenem(klient, csrf_sesji, baza_ksiegowa):
+    """Zła data zmiany to odmowa przed zapisem. Poprawiona data z tym samym tokenem zapisuje zmianę, a nie wraca
+    stara odmowa. Odczyt harmonogramu idzie po zapisie i jego odmowa nie zwalnia tokenu."""
+    faktura = _zakup_srodka(baza_ksiegowa, netto="20000.00", vat="4600.00", data="2026-12-10")
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "faktura_zakupu": str(faktura),
+        "prawo": "pelne",
+        "proporcja": "",
+        "rok_oddania": "2026",
+        "nieruchomosc": "nie",
+    }
+
+    zla = klient.post("/vat-jpk/korekty/zmiana", data={**dane, "data_zmiany": "2027-13-01"})
+    assert "komunikat-blad" in zla.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+    dobra = klient.post("/vat-jpk/korekty/zmiana", data={**dane, "data_zmiany": "2027-01-01"})
+    assert dobra.status_code == 200 and "Zmiana przeznaczenia zapisana" in dobra.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
+
+
 def test_zmiana_z_formularza_bez_roku_oddania_to_odmowa_bez_wpisu(klient, csrf_sesji, baza_ksiegowa):
     # Środka nie ma w ewidencji, więc rok oddania musi przyjść z formularza (art. 91 ust. 2).
     faktura = _zakup_srodka(baza_ksiegowa, netto="20000.00", vat="4600.00", data="2026-12-10")

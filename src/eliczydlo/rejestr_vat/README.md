@@ -169,11 +169,19 @@ wołający:
   i 3): za każdy rok k od roku oddania Y do Y+4 (do Y+9 dla nieruchomości) liczy się różnicę odliczenia tego roku, czyli
   nieodliczony VAT przy proporcji roku k minus przy proporcji zakupu, a w pierwszym okresie roku k+1 wchodzi jej jedna
   piąta (dziesiąta). Ostatni rok bierze resztę zaokrągleń, więc przy stałej proporcji suma części równa się całości co do
-  grosza. Rok bez obrotu nie ma proporcji: jego część to pozycja do wyjaśnień w okresie, w którym by weszła. Środek z udziałem
-  pojazdu `nieznany` (migracja 0452) nie dostaje kwoty, tylko pozycję do wyjaśnień w pierwszym okresie roku po zakupie.
-  Środek trwały z udziałem pojazdu (wiersz pojazdu albo źródło `pojazd_86a`) i środek z WNT albo importu towarów z częściowym
-  prawem też idą do wyjaśnień w pierwszym okresie roku następnego (rodzaje `srodek_pojazd` i `srodek_nabycia`), bez kwoty K_44:
-  program nie liczy ich korekty z proporcji, a wpis nabycia nie niesie roku oddania. Kwot K_44 dla nabycia program jeszcze nie liczy.
+  grosza. Rok bez obrotu nie ma proporcji: jego część to pozycja do wyjaśnień w okresie, w którym by weszła. Samochód będący
+  środkiem trwałym (wpis pojazdu w `rejestr_vat_pojazd` albo udział zapisany przy wierszu) liczy się z udziałem z art. 86a
+  ust. 1: proporcja roku razy udział, także przy prawie pełnym. Art. 90b tu nie wchodzi, bo dotyczy zmiany wykorzystania,
+  a nie proporcji. Środek z udziałem pojazdu `nieznany` (migracja 0452) albo ze źródłem `pojazd_86a` bez zapisanego udziału
+  nie dostaje kwoty, tylko jedną pozycję do wyjaśnień w pierwszym okresie roku po zakupie.
+  Środek z WNT albo importu towarów z częściowym prawem liczy się tym samym wzorem z danych wpisanych poleceniem
+  `korekty-vat dane-srodka-nabycia` (rok oddania, miesiąc, rodzaj); bez nich albo przy udziale `nieznany` idzie do wyjaśnień
+  (rodzaj `srodek_nabycia`) bez kwoty K_44.
+  Zbycie środka z ewidencji z częściowym odliczeniem, a samochodu z wpisem pojazdu także z pełnym, idzie do wyjaśnień w
+  miesiącu zbycia (rodzaj `zbycie_w_okresie_korekty`), bez kwoty. Po sprzedaży (przyczyna `S` albo wkład niepieniężny `N`)
+  wszystkich środków z faktury o wartości początkowej powyżej 15 000 zł program nie nalicza części rocznych za rok
+  sprzedaży i lata następne: korekta za ten okres jest jednorazowa (art. 91 ust. 4 i 5), a program jej nie liczy. Przy
+  innej przyczynie zbycia części roczne liczą się dalej.
   Korekta roczna K_45 bierze wyłącznie zakupy bez środków trwałych, a ta wyłącznie środki trwałe. Poprawka
   danych (`korekty-vat dane-srodka` przy wpisanych danych) przechodzi, dopóki JPK od tego okresu nie jest złożony, nie
   ma wysyłki bez wyniku i faktura nie ma zmiany przeznaczenia; ślad w dzienniku ma dane przed i po.
