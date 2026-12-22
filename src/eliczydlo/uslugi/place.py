@@ -173,16 +173,21 @@ def _odejmij(a: tuple[date, date | None], b: tuple[date, date | None]) -> list[t
     return wynik
 
 
-def _okresy_dra_z_listami(conn: sqlite3.Connection, przedzial: tuple[date, date | None]) -> list[str]:
-    """Okresy DRA płatnika, w których leżą listy nachodzące przedział. Plik DRA za `RRRR-MM` niesie listy
-    wypłacone w tym miesiącu, a ich należność jest zwykle z miesiąca poprzedniego. Sam miesiąc należności nie
-    jest więc okresem DRA: III.B p3 osoby leży w pliku miesiąca wypłaty, więc to jego trzeba odczytać."""
+def _okresy_dra_umowy(conn: sqlite3.Connection, przedzial: tuple[date, date | None]) -> list[str]:
+    """Złożone DRA płatnika, których okres `RRRR-MM` nachodzi przedział, albo które niosą listę nachodzącą
+    przedział. Plik DRA za `RRRR-MM` niesie listy wypłacone w tym miesiącu, a ich należność jest zwykle z
+    miesiąca poprzedniego, więc sama lista nie wystarcza: DRA za miesiąc samej umowy też jest jej DRA
+    (tak samo liczy `_okresy_dra_nachodzace` przy zmianie pól). Miesiąc należności nie jest okresem DRA."""
     okresy_dra = {
         z.okres
         for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
         if z.okres and z.status != STAN_ODRZUCONE and _OKRES_MIESIECZNY_DRA.fullmatch(z.okres)
     }
-    wynik: set[str] = set()
+    wynik: set[str] = {
+        okres
+        for okres in okresy_dra
+        if _nachodzi(*przedzial, *kartoteka.granice_miesiaca(okres))
+    }
     for lista in lista_plac.lista_list(conn):
         if lista.status != STATUS_ZATWIERDZONA:
             continue
@@ -588,7 +593,8 @@ def _slownik_umowy(
     pit2_platnikow: int,
     wniosek_31c: bool,
 ) -> dict[str, object]:
-    """Stan umowy do dziennika. PESEL tu nie trafia."""
+    """Stan umowy do dziennika. PESEL tu nie trafia. Zakres to zbiór: baza zwraca go posortowany,
+    a program w kolejności `kartoteka.SKLADKI`, więc porównanie przed i po musi iść po posortowanej postaci."""
     return {
         "ubezpieczony_id": ubezpieczony_id,
         "rodzaj": rodzaj,
@@ -605,7 +611,7 @@ def _slownik_umowy(
         "zarzad_inny_platnik": zarzad_inny_platnik,
         "dzielo_na_rzecz_pracodawcy": dzielo_na_rzecz_pracodawcy,
         "wymiar_etatu": wymiar_etatu,
-        "zakres": list(zakres),
+        "zakres": sorted(zakres),
         "pit2_platnikow": pit2_platnikow,
         "wniosek_31c": wniosek_31c,
     }
@@ -689,7 +695,7 @@ def _sprawdz_wymiar_w_zlozonej_dra(
     """Uzupełnienie wymiaru NULL na 1/1 przechodzi, gdy każda złożona DRA za okres tej umowy wykazuje dla
     osoby III.B p3 1/1. Brak p3 tej osoby, inny wymiar albo brak złożonego pliku to odmowa: wymiar DRA
     zmienia się tylko korektą w ePłatniku, a program jej nie robi (korekta DRA jest poza zakresem)."""
-    for okres in _okresy_dra_z_listami(conn, przedzial):
+    for okres in _okresy_dra_umowy(conn, przedzial):
         wymiary = _wymiary_osoby_w_zlozonej_dra(cfg, conn, okres, pesel=pesel, kod=kod)
         wykazane = [w for w in wymiary if w is not None]
         if not wykazane or len(wykazane) != len(wymiary):
