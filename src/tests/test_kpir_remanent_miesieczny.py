@@ -9,10 +9,11 @@ poprzedniego miesiąca.
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
+from lxml import etree
 
 from eliczydlo.bledy import KpirError
 from eliczydlo.core import db
@@ -409,6 +410,43 @@ def test_dochod_spolki_wlicza_remanent_raz_i_dzieli_go_wedlug_udzialow(conn: sql
     dochod_grudzien = podatki_wspolnicy.dochod_spolki_narastajaco(conn, "2026-12")
     assert dochod_grudzien == Decimal("80000")
     assert dochod_grudzien * Decimal("0.5") == Decimal("40000")
+
+
+def test_eksport_remanentow_zawiera_spis_miesieczny(conn: sqlite3.Connection, tmp_path):
+    """Uwaga 1.4 (eksport). Ręcznie: spis miesięczny 50 000 zł za czerwiec. W `remanenty.csv` jest wiersz `miesieczny`
+    z datą spisu 30.06 i kwotą 50000, tak jak wiersze roczne z tabeli `remanent`."""
+    _firma_z_przychodem_i_poczatkowym(conn)
+    remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000"))
+    from eliczydlo.kpir import eksport as kpir_eksport
+
+    plik = kpir_eksport.eksportuj_remanenty(conn, tmp_path / "remanenty.csv")
+    assert "2026,miesieczny,2026-06-30,50000," in plik.read_text(encoding="utf-8")
+
+
+def test_jpk_pkpir_wpisuje_spis_miesieczny_do_pkpirspis_bez_zmiany_p2(conn: sqlite3.Connection):
+    """Uwaga 1.4 (JPK_PKPiR). Ręcznie: spis miesięczny 50 000 zł na 30.06 idzie do elementu PKPIRSpis (P_5A data,
+    P_5B 50000). P_2 nadal czyta tylko spis roczny: 80 000 zł, a nie 130 000 zł."""
+    from eliczydlo.jpk import pkpir as jpk_pkpir
+
+    dane = jpk_pkpir.DaneRokuPKPIR(
+        rok=2026,
+        wiersze=(),
+        remanent_poczatkowy=Decimal("0"),
+        remanent_koncowy=Decimal("80000"),
+        koszty_razem=Decimal("0"),
+        dochod=Decimal("180000"),
+        spisy_miesieczne=((date(2026, 6, 30), Decimal("50000")),),
+    )
+    xml = jpk_pkpir.buduj_xml(
+        dane, nip="1122003017", kod_urzedu="1435", data_wytworzenia=datetime(2027, 1, 10, 12, 0, 0)
+    )
+    korzen = etree.fromstring(xml)
+    spisy = [e for e in korzen.iter() if etree.QName(e).localname == "PKPIRSpis"]
+    assert len(spisy) == 1
+    assert spisy[0].findtext("{*}P_5A") == "2026-06-30"
+    assert spisy[0].findtext("{*}P_5B") == "50000"
+    p2 = [e for e in korzen.iter() if etree.QName(e).localname == "P_2"]
+    assert [e.text for e in p2] == ["80000"]
 
 
 def test_spis_likwidacyjny_w_miesiacu_stanu_zastepuje_stan_miesieczny(conn: sqlite3.Connection):

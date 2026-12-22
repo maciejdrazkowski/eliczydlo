@@ -119,6 +119,18 @@ def zapisane_miesiace(conn: sqlite3.Connection, rok: int) -> list[tuple[str, str
     ]
 
 
+def spisy_roku(conn: sqlite3.Connection, rok: int) -> tuple[tuple[date, Decimal], ...]:
+    """Zapisane remanenty miesięczne roku jako `(data spisu, wartość)`, po miesiącu. Wchodzą do JPK_PKPiR
+    (`PKPIRSpis`) i do eksportu remanentów; sam spis roczny stoi w P_2 i nie jest tu liczony."""
+    return tuple(
+        (date.fromisoformat(data), Decimal(wartosc))
+        for data, wartosc in conn.execute(
+            "SELECT data, wartosc FROM remanent_miesieczny WHERE miesiac LIKE ? ORDER BY miesiac",
+            (f"{rok:04d}-%",),
+        ).fetchall()
+    )
+
+
 def wycofaj_remanent_miesieczny(conn: sqlite3.Connection, *, miesiac: str) -> Decimal:
     """Wycofuje zapisany remanent miesięczny na koniec `miesiac` (RRRR-MM) i zwraca jego wartość.
 
