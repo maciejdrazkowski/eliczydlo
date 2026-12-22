@@ -1088,7 +1088,7 @@ def _wymagaj_roku_oddania(rok_oddania: int) -> None:
 
 
 def _odmowa_zmiany_przed_oddaniem(
-    conn: sqlite3.Connection, faktura_zakupu_id: int, rok: int, miesiac: int | None
+    conn: sqlite3.Connection, faktura_zakupu_id: int, rok: int, miesiac: int | None, *, z_ewidencja: bool
 ) -> None:
     """Oddanie, przed którym leży zmiana przeznaczenia, nie zostaje zapisane. Dla dużego środka okres liczy się
     od roku oddania, dla małego od miesiąca (art. 91 ust. 2 i 7c), więc zmiana w tym roku (albo w tym miesiącu
@@ -1107,6 +1107,14 @@ def _odmowa_zmiany_przed_oddaniem(
     if date.fromisoformat(wczesniejsza) >= poczatek:
         return
     oddanie = f"{rok}" if miesiac is None else f"{rok}-{miesiac:02d}"
+    if z_ewidencja:
+        # Przyjęcie z ewidencji wyznacza oddanie, więc `oddanie-popraw` tu nie pomaga. Zmiana przed przyjęciem
+        # to ust. 7d, której program nie liczy, a odmowa może to powiedzieć wprost.
+        raise NieprawidloweDaneError(
+            f"Zmiana z {wczesniejsza} jest przed przyjęciem środka do użytkowania ({oddanie}). To korekta z "
+            "art. 91 ust. 7d ustawy o VAT, której program nie liczy. Nic nie zapisano.",
+            kod="korekty.zmiana_przed_oddaniem",
+        )
     raise NieprawidloweDaneError(
         f"Zmiana z {wczesniejsza} jest przed oddaniem środka do użytkowania ({oddanie}). Okres korekty liczy się "
         "od oddania, a korekty przed nim program nie liczy. Nic nie zapisano. Podaj oddanie nie późniejsze niż "
@@ -1171,7 +1179,7 @@ def popraw_oddanie_korekty(
                     kod="korekty.oddanie_inne_niz_ewidencja",
                 )
             _odmowa_zmiany_przed_oddaniem(
-                conn, faktura_zakupu_id, data_ewidencji.year, data_ewidencji.month if maly else None
+                conn, faktura_zakupu_id, data_ewidencji.year, data_ewidencji.month if maly else None, z_ewidencja=True
             )
             rok_zapis, miesiac_zapis = None, None
         else:
@@ -1181,7 +1189,9 @@ def popraw_oddanie_korekty(
                     "tylko rok. Podaj też miesiąc, od którego liczy się 12 miesięcy. Program nie zgaduje.",
                     kod="korekty.brak_miesiaca_oddania",
                 )
-            _odmowa_zmiany_przed_oddaniem(conn, faktura_zakupu_id, rok_oddania, miesiac_oddania if maly else None)
+            _odmowa_zmiany_przed_oddaniem(
+                conn, faktura_zakupu_id, rok_oddania, miesiac_oddania if maly else None, z_ewidencja=False
+            )
             rok_zapis, miesiac_zapis = rok_oddania, miesiac_oddania
         conn.execute(
             "UPDATE rejestr_vat_srodek_korekty SET rok_oddania = ?, miesiac_oddania = ? WHERE faktura_zakupu_id = ?",
@@ -1487,6 +1497,11 @@ def korekty_zmiany_przeznaczenia(
     udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
     wynik: dict[str, Decimal] = {}
     odmowy: dict[str, NieprawidloweDaneError] = {}
+    # Z ewidencji oddanie to przyjęcie, które `oddanie-popraw` odmawia tak samo, więc polecenia nie ma.
+    wskazowka = (
+        "" if _data_przyjecia_z_ewidencji(conn, faktura_zakupu_id) is not None
+        else "Jeśli oddanie jest błędne, popraw je `korekty-vat oddanie-popraw` (oddanie nie późniejsze niż zmiana). "
+    )
     for zmiana in zmiany:
         nowy = _udzial_prawa(zmiana["prawo_do_odliczenia"], zmiana["proporcja_odliczenia"])
         roznica = _zaokr(vat * (nowy - udzial))
@@ -1498,8 +1513,7 @@ def korekty_zmiany_przeznaczenia(
                 NieprawidloweDaneError(
                     f"Zmiana z {zmiana['data_zmiany']} jest przed oddaniem środka do użytkowania ({dane.rok_oddania}). "
                     "Okres korekty z art. 91 ust. 2 liczy się od roku oddania, a korekta przed nim (ust. 7d) nie jest "
-                    "liczona przez program. Jeśli oddanie jest błędne, popraw je `korekty-vat oddanie-popraw` "
-                    "(oddanie nie późniejsze niż zmiana). Okres tej zmiany nie wchodzi do JPK.",
+                    f"liczona przez program. {wskazowka}Okres tej zmiany nie wchodzi do JPK.",
                     kod="korekty.zmiana_przed_oddaniem",
                 ),
             )

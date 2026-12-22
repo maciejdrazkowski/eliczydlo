@@ -155,7 +155,9 @@ def _sprawdz_rodzaj_stawki(
             )
 
 
-def _sprawdz_zgodnosc_z_korekta_vat(conn: sqlite3.Connection, faktura_zakupu_id: int, data_przyjecia: date) -> None:
+def _sprawdz_zgodnosc_z_korekta_vat(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, data_przyjecia: date, wartosc_poczatkowa: Decimal
+) -> None:
     """Oddanie zapisane przy zmianie przeznaczenia (`rejestr_vat_srodek_korekty`) musi zgadzać się z datą przyjęcia,
     którą zapisuje ewidencja. Rozjazd zablokowałby każdy JPK, więc program odmawia przed zapisem środka. Wyrównanie
     to `korekty-vat oddanie-popraw` (`uslugi.korekty_vat.popraw_oddanie_korekty`), przed zapisem środka."""
@@ -168,6 +170,21 @@ def _sprawdz_zgodnosc_z_korekta_vat(conn: sqlite3.Connection, faktura_zakupu_id:
     rok, miesiac = zapisane[0], zapisane[1]
     if rok == data_przyjecia.year and (miesiac is None or miesiac == data_przyjecia.month):
         return
+    wczesniejsza = conn.execute(
+        "SELECT MIN(data_zmiany) FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()[0]
+    if wczesniejsza is not None and date.fromisoformat(wczesniejsza) < _poczatek_okresu_korekty(
+        conn, faktura_zakupu_id, data_przyjecia, wartosc_poczatkowa
+    ):
+        # Zmiana przed początkiem okresu korekty z przyjęcia: `oddanie-popraw` odmawia tak samo, więc polecenia nie
+        # ma. To ust. 7d, której program nie liczy.
+        raise KpirError(
+            f"Zmiana przeznaczenia z {wczesniejsza} jest przed przyjęciem środka do użytkowania "
+            f"({data_przyjecia.isoformat()}). To korekta z art. 91 ust. 7d ustawy o VAT, której program nie liczy. "
+            "Nic nie zapisano.",
+            kod="kpir.srodek_kolidje_z_korekta_vat",
+        )
     raise KpirError(
         f"Faktura #{faktura_zakupu_id} ma korektę zmiany przeznaczenia z oddaniem {rok}"
         f"{'' if miesiac is None else f'-{miesiac:02d}'}, a środek ma przyjęcie {data_przyjecia.isoformat()}. "
@@ -176,6 +193,21 @@ def _sprawdz_zgodnosc_z_korekta_vat(conn: sqlite3.Connection, faktura_zakupu_id:
         f"--miesiac-oddania {data_przyjecia.month}`, potem przyjmij środek.",
         kod="kpir.srodek_kolidje_z_korekta_vat",
     )
+
+
+def _poczatek_okresu_korekty(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, data_przyjecia: date, wartosc_poczatkowa: Decimal
+) -> date:
+    """Pierwszy dzień okresu korekty z przyjęcia, tak jak liczy go `uslugi.korekty_vat`: dla małego środka (do progu
+    z reguł, art. 91 ust. 7c) miesiąc przyjęcia, dla dużego rok (art. 91 ust. 2). Kpir nie importuje usług, więc to ta sama
+    reguła na tych samych danych: data zakupu z rejestru VAT i wartość przyjmowana do ewidencji."""
+    data_zakupu = conn.execute(
+        "SELECT data_zakupu FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ).fetchone()[0]
+    prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.fromisoformat(data_zakupu))
+    if wartosc_poczatkowa <= prog:
+        return date(data_przyjecia.year, data_przyjecia.month, 1)
+    return date(data_przyjecia.year, 1, 1)
 
 
 def _sprawdz_stawke_wykazu(
@@ -377,7 +409,7 @@ def przyjmij_srodek_trwaly(
         _sprawdz_okres_uzywanego(kst, wartosc_poczatkowa, stawka)
 
     if faktura_zakupu_id is not None:
-        _sprawdz_zgodnosc_z_korekta_vat(conn, faktura_zakupu_id, data_przyjecia)
+        _sprawdz_zgodnosc_z_korekta_vat(conn, faktura_zakupu_id, data_przyjecia, wartosc_poczatkowa)
 
     with transakcja(conn):
         cur = conn.execute(
