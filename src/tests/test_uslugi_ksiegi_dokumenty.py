@@ -3201,6 +3201,75 @@ def test_faktura_oss_zadekretowana_recznie_niesie_vat_panstwa_na_225(
     }
 
 
+def test_dzien_wykonania_w_zamknietym_okresie_odmawia_a_decyzja_ksieguje_data_wystawienia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: faktura w złotych wykonana 20.12.2027 (okres 2027 zamknięty), wystawiona 05.01.2028 (okres 2028 otwarty).
+    Bez decyzji odmowa kodem ksiegi.okres_wykonania_zamkniety i zero dekretów. Z decyzją `w_biezacym_okresie` dekret
+    idzie datą wystawienia 05.01.2028: Wn 402 1000,00, Wn 222 230,00, Ma dostawca 1230,00. Bez poprawki dekret wychodzi
+    na dacie wykonania (albo odmawia innym kodem), więc test jest czerwony."""
+    cfg, conn = spolka
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst_testowy("polityka rachunkowości"),
+        obowiazuje_od=_START,
+        uchwala_data=date(2026, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    okres = uslugi_ksiegi.okresy(conn)[0]
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamkniecie"), okres_id=okres.id)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres 2028"), nazwa="2028", data_od=date(2028, 1, 1), data_do=date(2028, 12, 31)
+    )
+    fv_id = _wstaw_fakture_zakupu(conn)
+    conn.execute(
+        "UPDATE faktura_zakupu SET data_wystawienia = ?, data_wykonania = ? WHERE id = ?",
+        ("2028-01-05", "2027-12-20", fv_id),
+    )
+    conn.commit()
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("dzień wykonania bez decyzji"),
+            faktura_id=fv_id,
+            konto_kosztu="402",
+            konto_zaliczek=None,
+            termin=date(2028, 2, 10),
+            odliczenie="pelne",
+            proporcja=None,
+            srodek_trwaly=False,
+        )
+    assert blad.value.kod == "ksiegi.okres_wykonania_zamkniety"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dzień wykonania z decyzją"),
+        faktura_id=fv_id,
+        konto_kosztu="402",
+        konto_zaliczek=None,
+        termin=date(2028, 2, 10),
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+        w_biezacym_okresie=True,
+    )
+    assert conn.execute("SELECT data_operacji FROM dekret WHERE id = ?", (wynik.dekret_id,)).fetchone()[0] == "2028-01-05"
+    assert _sumy_dekretu(conn, wynik.dekret_id) == {
+        ("402", "Wn"): 100000,
+        ("222", "Wn"): 23000,
+        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 123000,
+    }
+
+
 def test_faktura_koncowa_bez_wskazania_zaliczki_odmawia(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

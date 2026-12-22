@@ -1446,6 +1446,7 @@ def _polecenie_ksiegi_dekret_zakup(args: argparse.Namespace) -> int:
             konto_zaliczek=args.konto_zaliczek,
             zaliczki=tuple(args.zaliczki or ()),
             nie_rozlicza_zaliczek=args.nie_rozlicza_zaliczek,
+            w_biezacym_okresie=args.w_biezacym_okresie,
         )
     except (BladFormularzaFakturyError, FakturyError) as e:
         conn.close()
@@ -17398,6 +17399,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="faktura od dostawcy z otwartą zaliczką, która jej nie dotyczy (inna dostawa); bez tej decyzji i bez "
         "--zaliczka program odmawia",
+    )
+    ksiegi_dekret_zakup.add_argument(
+        "--w-biezacym-okresie",
+        action="store_true",
+        help="faktura w złotych z dniem wykonania w zamkniętym okresie: zaksięguj datą wystawienia w okresie bieżącym",
     )
     ksiegi_dekret_zakup.add_argument(
         "--termin", required=True, metavar="YYYY-MM-DD"

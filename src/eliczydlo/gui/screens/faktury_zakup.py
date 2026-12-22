@@ -1371,6 +1371,7 @@ class EkranFakturyZakupu(QWidget):
             konto_zaliczek=dialog.konto_zaliczek(),
             zaliczki=zaliczki,
             nie_rozlicza_zaliczek=dialog.nie_rozlicza_zaliczek(),
+            w_biezacym_okresie=dialog.w_biezacym_okresie(),
         )
 
     def _zaplata_kasowa(self) -> None:

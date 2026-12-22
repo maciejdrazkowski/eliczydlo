@@ -974,6 +974,12 @@ def _wymagaj_braku_otwartych_zaliczek(conn: sqlite3.Connection, *, faktura: sqli
         )
 
 
+def _okres_dnia_zamkniety(conn: sqlite3.Connection, dzien: date) -> bool:
+    """Czy dzień leży w okresie obrotowym już zamkniętym. Dzień spoza żadnego okresu nie jest zamknięty."""
+    okres = ksiegi_model.okres_dla_daty(conn, dzien)
+    return okres is not None and okres.status == "zamkniety"
+
+
 def _zaliczka_do_rozliczenia(
     conn: sqlite3.Connection,
     *,
@@ -1213,6 +1219,9 @@ def zadekretuj_fakture_zakupu(
     # Tylko dla faktury końcowej: decyzja, że ta faktura nie rozlicza zaliczek tego dostawcy, bo dotyczy innej dostawy.
     # Bez niej i bez `zaliczki` odmowa, bo otwarta zaliczka tego dostawcy wymaga wskazania albo tej decyzji.
     nie_rozlicza_zaliczek: bool = False,
+    # Tylko faktura w złotych z dniem wykonania w zamkniętym okresie: decyzja, że dekret idzie datą wystawienia
+    # w okresie bieżącym. Bez niej odmowa, bo program nie przenosi kosztu do innego okresu sam.
+    w_biezacym_okresie: bool = False,
     # Klient HTTP tylko dla kursu NBP z dnia operacji (testy); poza testami `None`.
     kursy_client: httpx.Client | None = None,
 ) -> WynikDekretacjiZakupu:
@@ -1336,6 +1345,19 @@ def zadekretuj_fakture_zakupu(
     data_operacji = data_wystawienia
     if faktura["data_wykonania"] is not None:
         data_operacji = min(data_wystawienia, _data(faktura["data_wykonania"]))
+    if (
+        str(faktura["waluta"]) == "PLN"
+        and data_operacji != data_wystawienia
+        and _okres_dnia_zamkniety(conn, data_operacji)
+    ):
+        if not w_biezacym_okresie:
+            raise KsiegiError(
+                f"Dzień wykonania {data_operacji.isoformat()} leży w zamkniętym okresie, a dekret zakupu nie przechodzi "
+                "do okresu bieżącego bez decyzji. CO ZROBIĆ: podaj `--w-biezacym-okresie`, a faktura w złotych pójdzie "
+                f"datą wystawienia {data_wystawienia.isoformat()} w otwartym okresie. Dekret NIE POWSTAŁ.",
+                kod="ksiegi.okres_wykonania_zamkniety",
+            )
+        data_operacji = data_wystawienia
     kurs: KursDekretu | None = None
     if str(faktura["waluta"]) != "PLN":
         dzien_operacji = _dzien_operacji_zakupu(faktura)
