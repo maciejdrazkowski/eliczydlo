@@ -260,6 +260,19 @@ def test_po_odmowie_podgladu_zostaje_zaznaczenie_spisu_pustego(klient, konto, ze
     assert 'name="spis_pusty" value="tak" checked' in odp.text
 
 
+def test_formularze_spisu_maja_50_wierszy_bez_odsylacza_przeladowujacego(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Każdy renderowany formularz spisu ma od razu 50 wierszy (n formularzy × 50 bloków „Pozycja”). Formularz
+    końcowy bywa zablokowany, więc liczymy te, które są na stronie. Bez odsyłacza, który przeładowywał stronę
+    i gubił wpisane pozycje."""
+    zaloguj(klient, zegar)
+    odp = klient.get(f"/remanenty?rok={ROK}")
+    assert odp.status_code == 200
+    formularze = odp.text.count('class="spis-remanentu"')
+    assert formularze >= 1
+    assert odp.text.count("<legend>Pozycja ") == 50 * formularze
+    assert "wiersze=50" not in odp.text
+
+
 def test_wpis_krs_ostrzega_o_nieodwracalnosci(klient, konto, zegar, ustawienia, baza_ksiegowa):
     zaloguj(klient, zegar)
     odp = klient.get(f"/remanenty?rok={ROK}")

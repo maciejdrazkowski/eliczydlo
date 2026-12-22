@@ -80,7 +80,6 @@ _FRAZA_ZAKONCZENIA = "ZAPISZ ZAKOŃCZENIE"
 _FRAZA_SPISU_ZAKONCZENIA = "ZAPISZ SPIS ZAKOŃCZENIA"
 _FRAZA_PRZEKSZTALCENIA = "ZAPISZ WPIS PRZEKSZTAŁCENIA"
 _FRAZA_SPISU_PRZEKSZTALCENIA = "ZAPISZ SPIS PRZEKSZTAŁCENIA"
-_WIERSZE_DOMYSLNIE = 10
 _WIERSZE_MAKS = 50
 
 
@@ -88,12 +87,11 @@ def _puste_wiersze(ile: int) -> list[dict[str, str]]:
     return [{"nazwa": "", "ilosc": "", "jm": "", "cena": "", "arkusz": ""} for _ in range(ile)]
 
 
-def _liczba_wierszy(napis: str | None) -> int:
-    if napis is None or not napis.strip():
-        return _WIERSZE_DOMYSLNIE
-    if not napis.strip().isdigit() or not (_WIERSZE_DOMYSLNIE <= int(napis) <= _WIERSZE_MAKS):
-        raise HTTPException(status_code=400, detail=f"Liczba wierszy spisu: {_WIERSZE_DOMYSLNIE}–{_WIERSZE_MAKS}.")
-    return int(napis)
+def _wiersze_formularza(wpisane: list[dict[str, str]] | None) -> list[dict[str, str]]:
+    """Formularz spisu ma zawsze `_WIERSZE_MAKS` wierszy: wpisane zostają, reszta to puste. Bez odsyłacza
+    „Więcej wierszy”, który przeładowywał stronę i gubił wpisane dane."""
+    wpisane = wpisane or []
+    return wpisane + _puste_wiersze(_WIERSZE_MAKS - len(wpisane))
 
 
 def _widok_zakonczenia(kon: KontekstEkranu, kontekst: Any) -> dict[str, Any]:
@@ -172,7 +170,6 @@ def _widok(
     remanent_id: str | None = None,
     wpisane_formularze: dict[str, dict[str, Any]] | None = None,
     wpisane_spisy: dict[str, dict[str, Any]] | None = None,
-    liczba_wierszy: int = _WIERSZE_DOMYSLNIE,
     wynik: dict[str, str] | None = None,
     blad_formularza: dict[str, str] | None = None,
 ) -> dict[str, Any]:
@@ -235,15 +232,13 @@ def _widok(
                     "data_spisu", f"{rok}-01-01" if rodzaj == "poczatkowy" else ""
                 ),
                 "spis_pusty": wpisane.get(rodzaj, {}).get("spis_pusty", False),
-                "wiersze": wpisane.get(rodzaj, {}).get("wiersze") or _puste_wiersze(liczba_wierszy),
+                "wiersze": _wiersze_formularza(wpisane.get(rodzaj, {}).get("wiersze")),
             }
             for rodzaj, opis, blokada in (
                 ("poczatkowy", _RODZAJE["poczatkowy"], dane.blokada_poczatkowy or dane.brak_eksportu),
                 ("koncowy", _RODZAJE["koncowy"], dane.blokada_koncowy or dane.brak_eksportu),
             )
         ],
-        "liczba_wierszy": liczba_wierszy,
-        "wiecej_wierszy": liczba_wierszy < _WIERSZE_MAKS,
         "wiersze_maks": _WIERSZE_MAKS,
         "zakonczenie": _widok_zakonczenia(kon, kontekst),
         "przeksztalcenie": _widok_przeksztalcenia(kon, kontekst),
@@ -266,7 +261,6 @@ def remanenty(request: Request) -> Response:
             kon,
             rok,
             remanent_id=request.query_params.get("remanent"),
-            liczba_wierszy=_liczba_wierszy(request.query_params.get("wiersze")),
         )
         return _strona(request, kon, "remanenty/strona.html", widok)
 
@@ -352,7 +346,6 @@ def podglad(
                 wpisane_formularze={
                     rodzaj: {"wiersze": wiersze, "data_spisu": data.isoformat(), "spis_pusty": bool(spis_pusty)}
                 },
-                liczba_wierszy=max(len(wiersze), _WIERSZE_DOMYSLNIE),
                 blad_formularza={"rodzaj": rodzaj, "tekst": str(blad)},
             )
             return _strona(request, kon, "remanenty/strona.html", widok, status=400)
