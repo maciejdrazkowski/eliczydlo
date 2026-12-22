@@ -857,8 +857,8 @@ class EkranRemanenty(QWidget):
         odpowiedz = QMessageBox.question(
             self,
             "Zapis remanentu miesięcznego",
-            f"Zapisać remanent na koniec {miesiac} na {wartosc} zł? Różnica z poprzednim stanem wejdzie "
-            "do dochodu tego miesiąca.",
+            f"Zapisać remanent na koniec {miesiac} na {wartosc} zł? Różnica z remanentem początkowym roku "
+            "wejdzie do dochodu narastającego tylko za ten miesiąc; bez spisu na koniec miesiąca wynosi zero.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:

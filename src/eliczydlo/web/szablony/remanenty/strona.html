@@ -26,7 +26,7 @@
 
 <section aria-labelledby="naglowek-miesieczny">
   <div class="karta-naglowek"><h2 id="naglowek-miesieczny"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Remanent na koniec miesiąca</h2></div>
-  <p class="podtytul">Stan spisu na koniec miesiąca (art. 44 ust. 2 ustawy o PIT): różnica z poprzednim stanem wchodzi do dochodu tego miesiąca. Grudzień wpisuje się jako remanent roczny powyżej.</p>
+  <p class="podtytul">Stan spisu na koniec miesiąca (art. 44 ust. 2 ustawy o PIT): różnica z remanentem początkowym roku wchodzi do dochodu narastającego tylko za ten miesiąc. Bez spisu na koniec miesiąca różnica wynosi zero. Grudzień wpisuje się jako remanent roczny powyżej.</p>
   <form method="post" action="/remanenty/miesieczny" class="remanent-miesieczny">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="rok" value="{{ rok }}">

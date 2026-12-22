@@ -1,18 +1,17 @@
 """Remanent na koniec miesiąca (art. 44 ust. 2 ustawy o PIT).
 
-Podatnik, który na koniec miesiąca sporządza remanent, ustala dochód tego miesiąca wg art. 24 ust. 2:
-różnica między remanentem końcowym a początkowym wchodzi do dochodu miesiąca, na którego koniec
-zapisano remanent. Tę różnicę podaje `korekta_remanentowa_miesiaca`. Zaliczka miesięczna
-(`podatki.deklaracja.wylicz_narastajaco`) i podstawa składki zdrowotnej (`dochod_podstawy_skladki`,
-art. 81 ust. 2c pkt 5 ustawy o świadczeniach opieki zdrowotnej) czytają ją z tego samego miejsca.
+Podatnik, który na koniec miesiąca sporządza remanent, ustala dochód wg art. 24 ust. 2 ustawy o PIT
+(art. 44 ust. 2): różnica między stanem na koniec miesiąca a remanentem początkowym roku wchodzi do
+dochodu narastającego od początku roku, ale tylko wtedy, gdy na koniec tego miesiąca jest spis. Bez spisu
+na koniec miesiąca różnica wynosi zero, więc spis z czerwca nie zostaje w dochodzie lipca.
 
-Łańcuch różnic w roku: remanent początkowy roku, potem stany zapisane w kolejności miesięcy. Każdy stan
-odnosi się do poprzedniego w roku, a pierwszy do początkowego. Suma różnic roku równa się
-`koncowy - poczatkowy`, więc remanent roczny na 31.12 (tabela `remanent`, typ `koncowy`) nie liczy się
-dwa razy: zaliczka grudnia dostaje ją przez ten łańcuch, a zeznanie roczne czyta tę samą różnicę wprost
-(`kpir.zamkniecie_roku.dochod_roczny`) i nie dodaje do niej niczego z miesięcy.
+`roznica_narastajaco` podaje tę wartość za miesiąc (dla grudnia remanent roczny na 31.12, tabela
+`remanent`, typ `koncowy`). `korekta_remanentowa_miesiaca` to przyrost tej wartości względem poprzedniego
+miesiąca roku: suma przyrostów od stycznia równa się wartości narastającej, więc zaliczka miesięczna,
+kwartalna i podstawa składki zdrowotnej (art. 81 ust. 2c pkt 5 ustawy o świadczeniach opieki zdrowotnej)
+liczą ją raz. Ta sama funkcja czyta spółka cywilna (`podatki.wspolnicy.dochod_spolki_narastajaco`).
+Zeznanie roczne czyta remanent roczny wprost (`kpir.zamkniecie_roku.dochod_roczny`).
 
-Grudzień nie ma remanentu miesięcznego: koniec roku wpisuje się wyłącznie jako remanent roczny.
 Brak zapisanego stanu w roku daje różnicę zero, czyli wynik taki jak przed tym modułem.
 """
 
@@ -61,14 +60,19 @@ def _zapisane_stany(conn: sqlite3.Connection, rok: int) -> dict[str, Decimal]:
     return dict(sorted(stany.items()))
 
 
-def roznice_remanentowe_roku(conn: sqlite3.Connection, rok: int) -> dict[str, Decimal]:
-    """Różnica remanentowa każdego miesiąca roku z zapisanym stanem, do dochodu tego miesiąca.
+def roznica_narastajaco(conn: sqlite3.Connection, miesiac: str) -> Decimal:
+    """Różnica remanentowa (art. 24 ust. 2 ustawy o PIT) wchodząca do dochodu narastającego od początku
+    roku do `miesiac` włącznie, RRRR-MM.
 
-    Pusty wynik znaczy brak zapisanych stanów w roku. Stan bez remanentu początkowego roku
-    odmawia: różnicy nie da się policzyć, a program nie zakłada zera."""
+    Stan na koniec `miesiac` minus remanent początkowy roku, ale tylko wtedy, gdy na koniec `miesiac`
+    jest spis (miesięczny albo roczny na 31.12). Bez spisu na koniec miesiąca wynosi zero: art. 44 ust. 2
+    ustawy o PIT wiąże korektę z tym, że podatnik na koniec miesiąca sporządza remanent. Dodatnia, gdy
+    zapas wzrósł; ujemna, gdy spadł. Brak zapisanych stanów w roku daje zero."""
+    kpir_model.wymagaj_format_miesiaca(miesiac)
+    rok = int(miesiac[:4])
     stany = _zapisane_stany(conn, rok)
     if not stany:
-        return {}
+        return Decimal("0")
     poczatkowy = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "poczatkowy")
     if poczatkowy is None:
         raise KpirError(
@@ -77,20 +81,21 @@ def roznice_remanentowe_roku(conn: sqlite3.Connection, rok: int) -> dict[str, De
             f"(`kpir remanent --rok {rok}`).",
             kod="kpir.remanent_wymagany",
         )
-    roznice: dict[str, Decimal] = {}
-    poprzedni = poczatkowy
-    for miesiac, stan in stany.items():
-        roznice[miesiac] = stan - poprzedni
-        poprzedni = stan
-    return roznice
+    if miesiac not in stany:
+        return Decimal("0")
+    return stany[miesiac] - poczatkowy
 
 
 def korekta_remanentowa_miesiaca(conn: sqlite3.Connection, miesiac: str) -> Decimal:
-    """Różnica remanentowa (art. 24 ust. 2 ustawy o PIT) wchodząca do dochodu `miesiac`, RRRR-MM.
-
-    Zero, gdy miesiąc nie ma zapisanego stanu. Dodatnia, gdy zapas wzrósł; ujemna, gdy spadł."""
+    """Różnica remanentowa wchodząca do dochodu samego `miesiac`, RRRR-MM: przyrost wartości narastającej
+    względem poprzedniego miesiąca roku. Suma przyrostów od stycznia równa się `roznica_narastajaco`, więc
+    narastające sumy (zaliczka, składka) liczą każdą korektę raz. Od stycznia poprzednia wartość to zero."""
     kpir_model.wymagaj_format_miesiaca(miesiac)
-    return roznice_remanentowe_roku(conn, int(miesiac[:4])).get(miesiac, Decimal("0"))
+    rok, numer = int(miesiac[:4]), int(miesiac[5:7])
+    biezaca = roznica_narastajaco(conn, miesiac)
+    if numer == 1:
+        return biezaca
+    return biezaca - roznica_narastajaco(conn, f"{rok:04d}-{numer - 1:02d}")
 
 
 def _pozniejszy_zamkniety_miesiac(conn: sqlite3.Connection, miesiac: str) -> str | None:

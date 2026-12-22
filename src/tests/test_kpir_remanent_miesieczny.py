@@ -20,6 +20,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import remanent_miesieczny
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import deklaracja, profil as podatki_profil
+from eliczydlo.podatki import wspolnicy as podatki_wspolnicy
 from tests.conftest import zasiej_zbieg_tytulow
 
 
@@ -122,16 +123,17 @@ def test_remanent_miesieczny_w_czerwcu_wchodzi_do_dochodu_czerwca_i_zaliczki(con
     assert wynik.zaliczka_biezaca == Decimal("9500")
 
 
-def test_spadek_zapasu_obniza_dochod_miesiaca_a_zaliczka_nie_bywa_ujemna(conn: sqlite3.Connection):
-    """Ręcznie: zapas 50 000 zł w czerwcu, 20 000 zł na 31.12, czyli spadek o 30 000 zł w grudniu.
-    Dochód grudnia −30 000 zł, narastająco 120 000 zł, zaliczka narastająco 22 800 zł. Zaliczka
-    grudnia 22 800 − 28 500 = −5 700 zł, więc 0 zł: nadpłata zostaje w sumie zaliczek."""
+def test_zapas_z_czerwca_nie_zostaje_w_dochodzie_grudnia(conn: sqlite3.Connection):
+    """Ręcznie: zapas 50 000 zł na koniec czerwca, 20 000 zł na 31.12 (remanent roczny). Dochód narastający grudnia:
+    100 000 + (20 000 − 0) = 120 000 zł, czerwcowy spis nie zostaje na koniec roku. Dochód grudnia = 120 000 − 100 000 =
+    20 000 zł. Zaliczka narastająco 22 800 zł. Zaliczka grudnia 22 800 − 28 500 = −5 700 zł, więc 0 zł: nadpłata zostaje
+    w sumie zaliczek."""
     _firma_z_przychodem_i_poczatkowym(conn)
     remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000"))
     _remanent_koncowy(conn, "2026-12-31", "20000")
 
     wynik = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-12")
-    assert wynik.dochod == Decimal("-30000")
+    assert wynik.dochod == Decimal("20000")
     assert wynik.dochod_narastajaco == Decimal("120000")
     assert wynik.zaliczka_narastajaco == Decimal("22800")
     assert wynik.zaliczka_biezaca == Decimal("0")
@@ -149,15 +151,21 @@ def test_brak_remanentu_nie_zmienia_wyniku(conn: sqlite3.Connection):
 def test_zeznanie_roczne_liczy_remanent_roczny_raz(conn: sqlite3.Connection):
     """Decyzja 4: zeznanie roczne czyta `dochod_roczny` (przychód − koszty + koncowy − poczatkowy).
     Stany miesięczne nie wchodzą do niego osobno. Ręcznie: 100 000 + (80 000 − 0) = 180 000 zł,
-    a suma różnic miesięcznych w zaliczkach też równa się 80 000 zł: czerwiec 50 000 + grudzień 30 000."""
+    a suma przyrostów miesięcznych też równa się 80 000 zł: czerwiec +50 000, lipiec −50 000, grudzień +80 000."""
     _firma_z_przychodem_i_poczatkowym(conn)
     remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000"))
     _remanent_koncowy(conn, "2026-12-31", "80000")
 
     assert kpir_zamkniecie_roku.dochod_roczny(conn, 2026) == Decimal("180000")
-    roznice = remanent_miesieczny.roznice_remanentowe_roku(conn, 2026)
-    assert roznice == {"2026-06": Decimal("50000"), "2026-12": Decimal("30000")}
-    assert sum(roznice.values(), Decimal("0")) == Decimal("80000")
+    assert remanent_miesieczny.roznica_narastajaco(conn, "2026-12") == Decimal("80000")
+    korekty = {
+        miesiac: remanent_miesieczny.korekta_remanentowa_miesiaca(conn, miesiac)
+        for miesiac in (f"2026-{numer:02d}" for numer in range(1, 13))
+    }
+    assert korekty["2026-06"] == Decimal("50000")
+    assert korekty["2026-07"] == Decimal("-50000")
+    assert korekty["2026-12"] == Decimal("80000")
+    assert sum(korekty.values(), Decimal("0")) == Decimal("80000")
 
 
 def test_zapis_grudnia_odmawia_remanentem_rocznym(conn: sqlite3.Connection):
@@ -246,7 +254,7 @@ def test_po_wycofaniu_zapis_przyjmuje_poprawna_kwote(conn: sqlite3.Connection):
     remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac="2026-06")
     remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("70000"))
 
-    assert remanent_miesieczny.roznice_remanentowe_roku(conn, 2026) == {"2026-06": Decimal("70000")}
+    assert remanent_miesieczny.roznica_narastajaco(conn, "2026-06") == Decimal("70000")
 
 
 def test_wycofanie_bez_wpisu_odmawia(conn: sqlite3.Connection):
@@ -304,12 +312,12 @@ def test_remanent_po_koncowym_podaje_droge_wycofania(conn: sqlite3.Connection):
     _remanent_koncowy(conn, "2026-07-15", "50000")
 
     with pytest.raises(KpirError) as blad:
-        remanent_miesieczny.roznice_remanentowe_roku(conn, 2026)
+        remanent_miesieczny.roznica_narastajaco(conn, "2026-07")
     assert blad.value.kod == "kpir.remanent_po_koncowym"
     assert "kpir remanent-miesieczny-wycofaj --miesiac 2026-08 --potwierdzam" in str(blad.value)
 
     remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac="2026-08")
-    assert remanent_miesieczny.roznice_remanentowe_roku(conn, 2026) == {"2026-07": Decimal("50000")}
+    assert remanent_miesieczny.roznica_narastajaco(conn, "2026-07") == Decimal("50000")
 
 
 def test_remanent_miesieczny_w_kwartale_wchodzi_do_zaliczki_kwartalnej_raz(conn: sqlite3.Connection):
@@ -324,11 +332,8 @@ def test_remanent_miesieczny_w_kwartale_wchodzi_do_zaliczki_kwartalnej_raz(conn:
     _przychod(conn, "2026-01", "100000")
     for miesiac, wartosc in (("2026-01", "30000"), ("2026-02", "50000"), ("2026-03", "60000")):
         remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac=miesiac, wartosc=Decimal(wartosc))
-    assert remanent_miesieczny.roznice_remanentowe_roku(conn, 2026) == {
-        "2026-01": Decimal("30000"),
-        "2026-02": Decimal("20000"),
-        "2026-03": Decimal("10000"),
-    }
+    korekty = [remanent_miesieczny.korekta_remanentowa_miesiaca(conn, m) for m in ("2026-01", "2026-02", "2026-03")]
+    assert korekty == [Decimal("30000"), Decimal("20000"), Decimal("10000")]
 
     od = date(2026, 1, 1)
     sty = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-01", od_dzialalnosci=od)
@@ -368,3 +373,39 @@ def test_remanent_miesieczny_w_kwartale_wchodzi_do_zaliczki_skali_raz(conn: sqli
     assert mar.zaliczka_narastajaco == Decimal("23600")
     assert mar.zaliczka_biezaca == Decimal("23600")
     assert mar.zaliczka_do_zaplaty == Decimal("23600")
+
+
+def test_zapas_bez_spisu_na_koniec_miesiaca_nie_wchodzi_do_dochodu_narastajacego(conn: sqlite3.Connection):
+    """Uwaga 1.3, przykład z uwagi. Ręcznie: remanent początkowy 0 zł, przychód 100 000 zł w styczniu, spis 50 000 zł
+    na koniec czerwca, przychód 50 000 zł w sierpniu bez spisu. Dochód narastający: czerwiec 100 000 + 50 000 =
+    150 000 zł; lipiec 100 000 zł, bo na koniec lipca nie ma spisu i różnica czerwca nie zostaje; sierpień
+    100 000 + 50 000 = 150 000 zł. Zaliczka sierpnia: 19 % × 150 000 zł = 28 500 zł minus 28 500 zł zapłaconych
+    (19 000 zł styczeń + 9 500 zł czerwiec) = 0 zł."""
+    _firma_z_przychodem_i_poczatkowym(conn)
+    _przychod(conn, "2026-08", "50000")
+    remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000"))
+
+    assert deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-06").dochod_narastajaco == Decimal("150000")
+    assert deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-07").dochod_narastajaco == Decimal("100000")
+    sierpien = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-08")
+    assert sierpien.dochod_narastajaco == Decimal("150000")
+    assert sierpien.zaliczka_biezaca == Decimal("0")
+
+
+def test_dochod_spolki_wlicza_remanent_raz_i_dzieli_go_wedlug_udzialow(conn: sqlite3.Connection):
+    """Uwaga 2.4. Ręcznie: spółka cywilna, remanent początkowy 0 zł, spis 50 000 zł na 30.06, bez przychodów w KPiR.
+    Dochód spółki na 30.06 = 50 000 zł, dwóch wspólników po 50 % dostaje po 25 000 zł. Na 31.07 bez spisu różnica to 0 zł.
+    Z remanentem rocznym 80 000 zł na 31.12 dochód spółki = 80 000 zł (czerwiec nie dublowany), udział 40 000 zł."""
+    _profil_liniowy(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2025, 12, 31), wartosc=Decimal("0"))
+    remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000"))
+
+    dochod_czerwiec = podatki_wspolnicy.dochod_spolki_narastajaco(conn, "2026-06")
+    assert dochod_czerwiec == Decimal("50000")
+    assert dochod_czerwiec * Decimal("0.5") == Decimal("25000")
+    assert podatki_wspolnicy.dochod_spolki_narastajaco(conn, "2026-07") == Decimal("0")
+
+    _remanent_koncowy(conn, "2026-12-31", "80000")
+    dochod_grudzien = podatki_wspolnicy.dochod_spolki_narastajaco(conn, "2026-12")
+    assert dochod_grudzien == Decimal("80000")
+    assert dochod_grudzien * Decimal("0.5") == Decimal("40000")
