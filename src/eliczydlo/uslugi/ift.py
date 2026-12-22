@@ -67,6 +67,8 @@ class ZestawienieIft:
     rozbiezne: tuple[uslugi_dywidenda.WyplataWspolnika, ...]
     #: Osoba prawna nierezydent z wypłatą poza każdym okresem obrotowym: nie wiadomo, do którego IFT-2R.
     bez_okresu: tuple[uslugi_dywidenda.WyplataWspolnika, ...] = ()
+    #: Id pozycji zatwierdzonych list bez rodzaju umowy w oknie zestawienia. Pusta, gdy zestawienie odmawia (domyślnie).
+    bez_rodzaju: tuple[int, ...] = ()
 
 
 def _zl(kwota: Decimal) -> Decimal:
@@ -79,7 +81,6 @@ def _wyplaty_umow_cywilnych(
 ) -> tuple[uslugi_dywidenda.WyplataWspolnika, ...]:
     """Zlecenie, dzieło i powołanie z zatwierdzonych list z datami wypłaty od `od` do `do`, po dacie wypłaty. Kwota to
     brutto pozycji, podatek to zaliczka zapisana na pozycji listy (faktycznie potrącona), a podstawa to ta zapisana na pozycji."""
-    lista_plac.odmow_bez_rodzaju(conn, wyplaty_od=od, wyplaty_do=do)
     rodzaje = ", ".join(f"'{rodzaj}'" for rodzaj in lista_plac.RODZAJE_RYCZALTU_NIEREZYDENTA)
     wiersze = conn.execute(
         "SELECT p.rodzaj_umowy, ub.id, ub.imie, ub.nazwisko, l.data_wyplaty, p.brutto, p.zaliczka, p.podstawa_zaliczki "
@@ -120,11 +121,32 @@ def termin_ift2r(okres: ksiegi_model.OkresObrotowy) -> date:
     return date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
 
 
-def zestawienie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> ZestawienieIft:
+def _pozycje_bez_rodzaju(conn: sqlite3.Connection, od: date, do: date) -> tuple[int, ...]:
+    """Id pozycji zatwierdzonych list bez rodzaju umowy z wypłatą od `od` do `do`: te same, które odmawia
+    `place.lista.odmow_bez_rodzaju`. Nie zgadujemy rodzaju z karty, więc taka pozycja nie wchodzi do zestawienia."""
+    wiersze = conn.execute(
+        "SELECT p.id FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.status = 'zatwierdzona' AND p.rodzaj_umowy IS NULL AND l.data_wyplaty BETWEEN ? AND ? ORDER BY p.id",
+        (od.isoformat(), do.isoformat()),
+    ).fetchall()
+    return tuple(int(wiersz[0]) for wiersz in wiersze)
+
+
+def zestawienie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, pomin_bez_rodzaju: bool = False
+) -> ZestawienieIft:
+    """Zestawienie roku. Pozycja zatwierdzonej listy bez rodzaju umowy: domyślnie odmowa z poleceniem naprawy (CLI, okno,
+    strona). Skrzynka podaje `pomin_bez_rodzaju=True`: wtedy zestawienie nie liczy takiej pozycji i zwraca jej id w
+    `bez_rodzaju`, a reszta terminów zostaje."""
     okresy_2r = tuple(o for o in ksiegi_model.okresy(conn) if o.data_do.year == rok)
     # Wypłaty dla IFT-2R mogą leżeć w roku poprzednim (lipiec–grudzień w okresie kończącym się w `rok`), więc okno jest szersze.
     od = min((date(rok, 1, 1), *(o.data_od for o in okresy_2r)))
     do = max((date(rok, 12, 31), *(o.data_do for o in okresy_2r)))
+    if pomin_bez_rodzaju:
+        bez_rodzaju = _pozycje_bez_rodzaju(conn, od, do)
+    else:
+        lista_plac.odmow_bez_rodzaju(conn, wyplaty_od=od, wyplaty_do=do)
+        bez_rodzaju = ()
     # Dywidendy i odsetki są tylko spółki (`wymagaj_spolki_wspolnika`), więc JDG dostaje z zestawienia wypłaty z umów.
     wspolnicy = uslugi_dywidenda.wyplaty_wspolnikow_miedzy(cfg, conn, od, do) if prowadzi_ksiegi_handlowe(cfg) else ()
     wyplaty = sorted(
@@ -173,6 +195,7 @@ def zestawienie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Zestaw
         bez_rezydencji=tuple(bez),
         rozbiezne=tuple(rozbiezne),
         bez_okresu=tuple(bez_okresu),
+        bez_rodzaju=bez_rodzaju,
     )
 
 

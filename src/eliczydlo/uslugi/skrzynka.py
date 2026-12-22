@@ -2399,11 +2399,14 @@ def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
     termin_1r = terminarz_model.przesun_na_dzien_roboczy(
         date(dzisiaj.year, 2, calendar.monthrange(dzisiaj.year, 2)[1])
     )
-    zestawienie = uslugi_ift.zestawienie(cfg, conn, rok)
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, rok, pomin_bez_rodzaju=True)
     pozycje: list[PozycjaSkrzynki] = []
     if zestawienie.ift1r:
         pozycje.append(_pozycja_ift1r_nierezydent(zestawienie.ift1r, rok, termin_1r, dzisiaj))
     pozycje.extend(_pozycje_ift2r(cfg, conn, dzisiaj))
+    bez_rodzaju = _ift_bez_rodzaju(cfg, conn, dzisiaj)
+    if bez_rodzaju:
+        pozycje.append(_pozycja_ift_bez_rodzaju(bez_rodzaju, termin_1r, dzisiaj))
     if zestawienie.bez_rezydencji:
         pozycje.append(_pozycja_ift_bez_rezydencji(zestawienie.bez_rezydencji, rok, termin_1r, dzisiaj))
     if zestawienie.rozbiezne:
@@ -2417,12 +2420,49 @@ def _pozycje_ift2r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
     kończy się dziś, nie ma pozycji: jego wypłaty są jeszcze niepełne."""
     pozycje: list[PozycjaSkrzynki] = []
     for rok in (dzisiaj.year - 1, dzisiaj.year):
-        for grupa in uslugi_ift.zestawienie(cfg, conn, rok).ift2r:
+        for grupa in uslugi_ift.zestawienie(cfg, conn, rok, pomin_bez_rodzaju=True).ift2r:
             if grupa.okres.data_do >= dzisiaj:
                 continue
             termin = terminarz_model.przesun_na_dzien_roboczy(grupa.termin)
             pozycje.append(_pozycja_ift2r_nierezydent(grupa, termin, dzisiaj))
     return pozycje
+
+
+def _ift_bez_rodzaju(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> tuple[int, ...]:
+    """Id pozycji zatwierdzonych list bez rodzaju umowy w oknach IFT poprzedniego i bieżącego roku. Te pozycje nie
+    wchodzą do zestawienia; reszta terminów IFT zostaje w skrzynce."""
+    return tuple(
+        sorted(
+            {
+                *uslugi_ift.zestawienie(cfg, conn, dzisiaj.year - 1, pomin_bez_rodzaju=True).bez_rodzaju,
+                *uslugi_ift.zestawienie(cfg, conn, dzisiaj.year, pomin_bez_rodzaju=True).bez_rodzaju,
+            }
+        )
+    )
+
+
+def _pozycja_ift_bez_rodzaju(pozycje: tuple[int, ...], termin: date, dzisiaj: date) -> PozycjaSkrzynki:
+    """Jedna pozycja za wszystkie wypłaty bez rodzaju: program nie zgaduje rodzaju z karty, więc kwoty tych pozycji
+    nie ma w IFT. Naprawa wpisuje rodzaj z dokumentów, po czym zestawienie wraca do pełnej kwoty."""
+    numery = ", ".join(str(p) for p in pozycje)
+    naprawa = "; ".join(
+        f"python -m eliczydlo place lista pozycja-rodzaj --id {p} --rodzaj R" for p in pozycje
+    )
+    return PozycjaSkrzynki(
+        identyfikator="ift:bez-rodzaju",
+        kategoria="Do zatwierdzenia",
+        waga="Wysoki",
+        tytul="IFT: pozycje list płac bez rodzaju umowy",
+        zdanie=(
+            f"Zatwierdzone pozycje list nr {numery} nie mają rodzaju umowy, więc ich wypłat nie ma w zestawieniu IFT. "
+            "Wpisz rodzaj z dokumentów, a potem sprawdź zestawienie `place ift1r zestawienie`."
+        ),
+        termin=termin,
+        termin_tekst=_termin_tekst(termin, dzisiaj),
+        zrodlo="Podatki",
+        cel_nawigacji="Wypłaty wspólników i z umów",
+        naprawa=naprawa,
+    )
 
 
 def _pozycja_ift_rozbiezne(

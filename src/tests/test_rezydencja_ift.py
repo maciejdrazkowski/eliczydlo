@@ -1014,3 +1014,23 @@ def test_rozbieznosc_po_terminie_ift1r_zostaje_w_skrzynce(spolka):
     assert pozycje[0].termin == date(2027, 3, 1)
     assert pozycje[0].termin_tekst == "Po terminie od 19 dni"
     assert "600" in pozycje[0].zdanie
+
+
+def test_pozycja_listy_bez_rodzaju_zostawia_pozostale_terminy_ift(spolka):
+    """Dywidenda 10 000 zł dla nierezydenta osoby fizycznej daje IFT-1R do 1.03.2027 (19 % = 1 900 zł). Zatwierdzona lista
+    za czerwiec 2026 ma pozycję bez rodzaju umowy. Zamiast odmowy, która zabierała całe Terminarz, Skrzynka pokazuje jedną
+    pozycję `ift:bez-rodzaju` z poleceniem `place lista pozycja-rodzaj`, a IFT-1R zostaje."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn)
+    _dywidenda(cfg, conn)
+    umowa_id = _umowa_dzielo(cfg, conn)
+    _wyplac_z_listy(cfg, conn, umowa_id, "3000.00")
+    pozycja_id = conn.execute("SELECT id FROM pozycja_listy_plac").fetchone()[0]
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, DZIEN_ZESTAWIENIA)
+
+    assert [p.identyfikator for p in pozycje] == ["placowe:ift1r:2026:nierezydent", "ift:bez-rodzaju"]
+    assert pozycje[0].termin == date(2027, 3, 1)
+    assert pozycje[1].kategoria == "Do zatwierdzenia"
+    assert pozycje[1].naprawa == f"python -m eliczydlo place lista pozycja-rodzaj --id {pozycja_id} --rodzaj R"
