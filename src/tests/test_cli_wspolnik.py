@@ -87,6 +87,12 @@ def test_wpis_wspolnika_i_zua_przez_cli(repo, monkeypatch, capsys):
     assert [tuple(w) for w in wiersze] == [("2027-03-01", None)]
     assert len(_dziennik(repo, "okres_wspolnika_zapisany")) == 1
 
+    assert _uruchom(
+        repo, "place", "osoba", "dane",
+        "--pesel", PESEL_WLASCICIELA, "--nazwisko-rodowe", "Testowy", "--obywatelstwo", "polskie",
+    ) == 0
+    capsys.readouterr()
+
     assert _uruchom(repo, "zus", "zgloszenie-wspolnika", "--rodzaj", "ZUA") == 0
     plik = repo / "dane" / "eksport" / "ZUA-wspolnik-2027-03-01.xml"
     assert plik.is_file()
