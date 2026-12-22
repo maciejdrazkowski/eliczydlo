@@ -415,18 +415,18 @@ def _podatek_z_zeznania(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, f
             kod="podatki.zeznanie_wyliczenie_nieobejmuje",
         )
     if rodzaj == "PIT-36L":
-        dane = pit36l_roczny.wylicz(
+        liniowy = pit36l_roczny.wylicz(
             conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
         )
         return _PodatekZeznania(
-            podatek=dane.podatek_nalezny_roczny, zaliczki_nie_przez_podatnika=Decimal("0"), z_pliku=False
+            podatek=liniowy.podatek_nalezny_roczny, zaliczki_nie_przez_podatnika=Decimal("0"), z_pliku=False
         )
-    dane = pit36_roczny.wylicz(
+    skala = pit36_roczny.wylicz(
         conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
     )
     # PIT-11 wchodzi do wyliczenia skali (`pit36_roczny`), więc jego zaliczki odejmują się od podatku tutaj.
     return _PodatekZeznania(
-        podatek=dane.podatek_nalezny_roczny, zaliczki_nie_przez_podatnika=dane.zaliczki_z_pracy, z_pliku=False
+        podatek=skala.podatek_nalezny_roczny, zaliczki_nie_przez_podatnika=skala.zaliczki_z_pracy, z_pliku=False
     )
 
 

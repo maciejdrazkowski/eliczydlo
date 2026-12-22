@@ -787,7 +787,7 @@ class OstrzezenieZaplaty:
     brutto: Decimal
     waluta: str
     rachunek: str
-    #: Tylko dla `inny_rachunek`: rachunek poprzedniej płatności.
+    #: Tylko dla `inny_rachunek`: rachunki wcześniejszych płatności, po przecinku.
     rachunek_poprzedni: str | None = None
 
 
