@@ -721,6 +721,52 @@ def test_oznacz_bez_dopasowania_nieznana_pozycje_rzuca_blad(conn):
         dop.oznacz_bez_dopasowania(conn, 999999)
 
 
+def _kasowa_z_zaplata_reczna(conn, faktura_id: int, kwota_reczna: str) -> None:
+    """Faktura na metodzie kasowej (wiersz kasowy w rejestrze) z zapłatą wpisaną ręcznie."""
+    conn.execute(
+        "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod_sprzedazy, data_wystawienia, data_sprzedazy, k_19, k_20, kasowa, nabywca_czynny) "
+        "VALUES ('2026-09', ?, '1111111111', 'Gmina Testowa', 'FV/2026/1', '2026-09-05', '2026-09-05', "
+        "'1000.00', '230.00', 1, 1)",
+        (faktura_id,),
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2026-09-05', ?)",
+        (faktura_id, kwota_reczna),
+    )
+    conn.commit()
+
+
+def test_automat_nie_przypisuje_wplaty_ponad_brutto_faktury_kasowej(conn):
+    """Ręczna zapłata 1230,00 zł pokrywa fakturę kasową 1230,00 zł brutto. Przelew 1230,00 zł z numerem
+    w opisie (zwykle 'pewne') dałby 2460,00 zł przy brutto 1230,00 zł, a `rozloz` odmawia takiego JPK za
+    wszystkie okresy. Automat zostawia pozycję do przejrzenia."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    _kasowa_z_zaplata_reczna(conn, faktura_id, "1230.00")
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert raport.dopasowane_automatycznie == ()
+    assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+    (wiersz,) = [w for w in raport.do_przejrzenia if w.pozycja_id == pozycja_id]
+    assert "przekroczy" in wiersz.kandydat.powod
+
+
+def test_zatwierdz_odmawia_wplaty_ponad_brutto_faktury_kasowej_z_numerem_faktury(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    _kasowa_z_zaplata_reczna(conn, faktura_id, "1230.00")
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="wplata bez tytulu")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz")
+
+    assert blad.value.kod == "bank.kasowa_przekroczenie_brutto"
+    assert str(blad.value).startswith("Faktura FV/2026/1: brutto 1230.00 zł, zapłacone już 1230.00 zł.")
+    assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+
+
 def test_zatwierdz_dopasowanie_zly_typ_rzuca_blad(conn):
     pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="wplata bez tytulu")
     with pytest.raises(ValueError):
