@@ -304,6 +304,28 @@ def test_zwua_wlasciciela_bez_tytulu_idzie_za_zakonczony_okres(tmp_path, conn):
     _zxsd_ok(cfg, wynik.sciezka)
 
 
+def test_zwua_nie_wyrejestrowuje_przedluzonego_tytulu(tmp_path, conn):
+    """Zmiana podstawy: 05 10 do 31.03.2026 i 05 10 od 1.04.2026 (otwarty). To jeden tytuł, więc ZWUA nie ma:
+    zakończony okres jest przedłużony następnym z tym samym kodem i zakresem. Bez poprawki ZWUA szedło z 31.03.2026."""
+    cfg = _cfg(tmp_path)
+    podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="75031500005", rola="wlasciciel"
+    )
+    uid = conn.execute("SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel'").fetchone()[0]
+    for od, do in ((date(2026, 1, 1), date(2026, 3, 31)), (date(2026, 4, 1), None)):
+        podatki_ubezpieczenie.zapisz_okres(
+            conn, ubezpieczony_id=uid, kod_tytulu="05 10 00", obowiazuje_od=od, obowiazuje_do=do,
+            podstawa_zdrowotnej="dochod", zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe", "zdrowotne"),
+            podstawa_deklarowana=None,
+        )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.wyrejestrowanie_zwua(cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2026, 6, 1))
+    assert blad.value.kod == "zus.zgloszenie_tytul_trwa"
+    assert not any(cfg.sciezka("eksport").glob("ZWUA-*"))
+
+
 def _zlecenie_z_chorobowym(cfg, conn, kontekst, od: str = "2027-01-04") -> int:
     umowa_id = uslugi_place.zapisz_umowe_placowa(
         cfg, conn, kontekst=kontekst, imie="Anna", nazwisko="Testowa", pesel=PESEL_PRACOWNIK,

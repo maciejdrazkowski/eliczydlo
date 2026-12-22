@@ -2070,11 +2070,23 @@ def _koniec_tytulu_wlasciciela(cfg: Konfiguracja, z_kartoteki: date | None) -> d
     return koniec
 
 
+def _przedluzenie_tytulu(okres: podatki_ubezpieczenie.OkresUbezpieczenia, nastepny: podatki_ubezpieczenie.OkresUbezpieczenia, do: date) -> bool:
+    """Czy `nastepny` (okres nowszy, od dnia po `do`) przedłuża ten sam tytuł z tym samym kodem i zakresem."""
+    return (
+        nastepny.obowiazuje_od == do + timedelta(days=1)
+        and nastepny.kod_tytulu == okres.kod_tytulu
+        and set(nastepny.zakres_skladek) == set(okres.zakres_skladek)
+    )
+
+
 def _okres_wlasciciela_do_wyrejestrowania(cfg: Konfiguracja, conn: sqlite3.Connection) -> _Zgloszona:
     """Okres właściciela, z którego idzie ZWUA bez podanego tytułu: najnowszy okres z datą końca, za którą ZWUA
     jeszcze nie jest złożony. Otwarty okres po zakończonym (zmiana tytułu: 05 10 do 31.12, potem 05 70 od 1.01) nie jest
     wyrejestrowywany: zakończony tytuł dostaje ZWUA, a nowy zgłasza się ZUA albo ZZA (art. 36 ust. 14 u.s.u.s.).
-    Koniec z configu (`data_zakonczenia`) dotyczy tylko najnowszego okresu: koniec działalności zamyka bieżący tytuł."""
+    Koniec z configu (`data_zakonczenia`) dotyczy tylko najnowszego okresu: koniec działalności zamyka bieżący tytuł.
+    Okres przedłużony następnym okresem tego samego tytułu (ten sam kod i zakres, od dnia po końcu) nie wygasł, więc jest
+    pomijany. Szukanie zatrzymuje się na najnowszym zakończonym tytule: jeśli jego ZWUA jest złożone, starsze okresy nie
+    wchodzą w grę, bo ich wyrejestrowanie poszło przy ich zakończeniu."""
     osoba = _platnik(conn)
     okresy = podatki_ubezpieczenie.okresy_osoby(conn, osoba.id)
     if not okresy:
@@ -2082,22 +2094,21 @@ def _okres_wlasciciela_do_wyrejestrowania(cfg: Konfiguracja, conn: sqlite3.Conne
             "Kartoteka nie ma okresu ubezpieczenia właściciela, więc nie ma kodu tytułu do zgłoszenia. "
             "Dodaj okres w profilu ubezpieczeniowym.", kod="zus.zgloszenie_brak_tytulu"
         )
-    zakonczone_zlozone = False
     for indeks, okres in enumerate(okresy):
         do = _koniec_tytulu_wlasciciela(cfg, okres.obowiazuje_do) if indeks == 0 else okres.obowiazuje_do
         if do is None:
             continue
-        if zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", klucz="wlasciciel", data=do + timedelta(days=1)):
-            zakonczone_zlozone = True
+        if indeks > 0 and _przedluzenie_tytulu(okres, okresy[indeks - 1], do):
             continue
+        if zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", klucz="wlasciciel", data=do + timedelta(days=1)):
+            raise NieprawidloweDaneError(
+                f"Najnowszy zakończony tytuł właściciela (do {do.isoformat()}) ma już złożone ZWUA. Starsze tytuły "
+                "nie są wyrejestrowywane tym poleceniem, więc nie ma czego zgłaszać.",
+                kod="zus.zgloszenie_zlozone",
+            )
         return _zgloszona(
             conn, osoba, okres.kod_tytulu, okres.obowiazuje_od, do, "wlasciciel", okres.zakres_skladek,
             pracownik=False,
-        )
-    if zakonczone_zlozone:
-        raise NieprawidloweDaneError(
-            "Każdy zakończony okres właściciela ma już złożone ZWUA: nie ma czego wyrejestrować.",
-            kod="zus.zgloszenie_zlozone",
         )
     raise NieprawidloweDaneError(
         "Tytuł nie ma daty końca w kartotece, więc nie ma ostatniego dnia do wyrejestrowania. "
