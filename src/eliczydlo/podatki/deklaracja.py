@@ -165,10 +165,6 @@ class WynikMiesiaca:
     skladki_reczne: bool = False
     #: Wakacje składkowe za `miesiac` (art. 17a): składki z budżetu, odliczenie z działalności to zero.
     skladki_wakacje: bool = False
-    #: Wpłata zaliczki PIT za `miesiac` wg art. 44 ust. 15 ustawy o PIT: należne narastająco minus
-    #: zapłacone za okresy do poprzedniego miesiąca, gdy ta różnica przekracza 1000 zł. Zaległość
-    #: z poprzednich miesięcy jest osobno w `zaleglosc_zaliczek`. Należność `zaliczka_biezaca` zostaje.
-    zaliczka_do_zaplaty: Decimal = Decimal("0")
 
     @property
     def zaliczki_nalezne_narastajaco(self) -> Decimal:
@@ -772,6 +768,9 @@ def wylicz_narastajaco(
             "narastająco jednym sposobem dla całego przebiegu.",
             kod="podatki.sposob_zaliczek_nieobslugiwany",
         )
+    # Rok, w którym profile mają sprzeczne sposoby zaliczek, nie ma zaliczek ani za ten przebieg, ani za inne
+    # miesiące tego roku: program odmawia, dopóki profile nie będą zgodne (`podatki.profil.wymagaj_zgodnego_sposobu_zaliczek`).
+    podatki_profil.wymagaj_zgodnego_sposobu_zaliczek(conn, int(miesiac_docelowy[:4]))
     sposob = sposob_zaliczek_za_okres(conn, miesiac_docelowy, od_dzialalnosci)
     rok_startu = od_dzialalnosci.year if od_dzialalnosci is not None else None
     roczna_uproszczona = Decimal("0")
@@ -940,23 +939,11 @@ def wylicz_narastajaco(
                 zaliczka_biezaca = Decimal("0")
 
         if miesiac == miesiac_docelowy:
-            uproszczona = sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE
             # Zaległość liczy się do miesiąca POPRZEDNIEGO: składka i
             # zaliczka za `miesiac` mają termin 20. dnia miesiąca
             # następnego, więc w chwili liczenia jeszcze nie są zaległe.
             # Pierwszy miesiąc działalności nie ma poprzednika — zaległość
             # jest wtedy z definicji zerowa, a nie „cała należna".
-            # Zapłacone zaliczki za okresy do poprzedniego miesiąca (art. 44 ust. 15 ustawy o PIT).
-            wplacone_zaliczki_poprzednie = (
-                Decimal("0")
-                if miesiac_poprzedni is None
-                else wplaty.suma_zaplacona_za_okresy_do(
-                    conn,
-                    rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
-                    rok=rok_efektywny,
-                    do_miesiaca=miesiac_poprzedni,
-                )
-            )
             if miesiac_poprzedni is None:
                 zaleglosc_skladki = Decimal("0")
                 zaleglosc_zaliczek = Decimal("0")
@@ -971,35 +958,16 @@ def wylicz_narastajaco(
                     ),
                     Decimal("0"),
                 )
-                # Zaległość to niewpłacona reszta poprzednich miesięcy, ale tylko gdy sama przekracza próg
-                # (art. 44 ust. 15). Reszta do progu włącznie nie jest zaległością: wejdzie we wpłatę
-                # tego miesiąca, gdy narastająco przekroczy próg.
-                niewplacone_poprzednie = max(
-                    suma_naleznych_poprzednich - wplacone_zaliczki_poprzednie, Decimal("0")
+                zaleglosc_zaliczek = max(
+                    suma_naleznych_poprzednich
+                    - wplaty.suma_zaplacona_za_okresy_do(
+                        conn,
+                        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+                        rok=rok_efektywny,
+                        do_miesiaca=miesiac_poprzedni,
+                    ),
+                    Decimal("0"),
                 )
-                zaleglosc_zaliczek = (
-                    niewplacone_poprzednie
-                    if obliczenia.podlega_wplacie_zaliczki(niewplacone_poprzednie, uproszczona=uproszczona)
-                    else Decimal("0")
-                )
-
-            # Wpłata za `miesiac` (art. 44 ust. 15): należne narastająco minus zapłacone za okresy do
-            # poprzedniego miesiąca, gdy ta różnica przekracza próg. Zaległość jest już osobno, więc
-            # się ją odejmuje, żeby nie wpisać jej dwa razy. Zaliczka kwartalna płatna tylko po kwartale.
-            do_wplaty_narastajaco = zaliczka_narastajaco_calk - wplacone_zaliczki_poprzednie
-            platna_w_miesiacu = (
-                not zawieszony
-                and not (
-                    sposob == zaliczki_sposob.SPOSOB_KWARTALNE
-                    and not zaliczki_sposob.koniec_kwartalu(miesiac)
-                )
-                and obliczenia.podlega_wplacie_zaliczki(do_wplaty_narastajaco, uproszczona=uproszczona)
-            )
-            zaliczka_do_zaplaty = (
-                max(do_wplaty_narastajaco - zaleglosc_zaliczek, Decimal("0"))
-                if platna_w_miesiacu
-                else Decimal("0")
-            )
 
             wynik_docelowy = WynikMiesiaca(
                 miesiac=miesiac,
@@ -1014,7 +982,6 @@ def wylicz_narastajaco(
                 skladka_zdrowotna_narastajaco=skladka_narastajaco,
                 zaliczka_narastajaco=zaliczka_narastajaco_calk,
                 zaliczka_biezaca=zaliczka_biezaca,
-                zaliczka_do_zaplaty=zaliczka_do_zaplaty,
                 zaliczki_nalezne_wczesniej=suma_naleznych_poprzednich,
                 skladka_zdrowotna_zaplacona_narastajaco=skladka_zaplacona_narastajaco,
                 zaliczki_zaplacone_narastajaco=wplaty.suma_zaplacona_za_okresy_do(
@@ -1210,7 +1177,7 @@ wypełnienia deklaracji.
 | Zaliczka narastająco ({modul.PIT_LINIOWY_STAWKA * 100}%, zaokrąglona do pełnych zł) | {w.zaliczka_narastajaco} zł |
 | Zaliczka należna za poprzednie miesiące | {w.zaliczki_nalezne_wczesniej} zł |
 | Zaliczki ZAPŁACONE za okresy do {w.miesiac} (ewidencja wpłat) | {w.zaliczki_zaplacone_narastajaco} zł |
-| **Zaliczka do zapłaty za {w.miesiac}** | **{w.zaliczka_do_zaplaty} zł** |
+| **Zaliczka do zapłaty za {w.miesiac}** | **{w.zaliczka_biezaca} zł** |
 
 Wpłata: przelew na **mikrorachunek podatkowy** (generowany na
 podatki.gov.pl z NIP {nip_firmy}) — **bez żadnej deklaracji** (PIT-5/PIT-5L

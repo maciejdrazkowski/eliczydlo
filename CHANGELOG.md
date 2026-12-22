@@ -7,6 +7,24 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ### Naprawiono
 - Zaległości na ryczałcie: składka zdrowotna i zaliczka ryczałtu są sprawdzane za każdy miesiąc (przy wpłatach kwartalnych za kwartał, z terminem po kwartale), a nie są już zbywane jednym zdaniem „nie sprawdzono”. Kwoty idą z ewidencji ryczałtu, a wpłaty z zapisanych wpłat.
 - Zaliczki PIT kwartalne w roku rozpoczęcia działalności nie mają już terminu, kwoty ani tytułu przelewu, dopóki nie ma odpowiedzi o wcześniejszej działalności. Terminarz, skrzynka, zaległości, tytuł przelewu i zeznania PIT-36 oraz PIT-36L pokazują ten sam powód odmowy.
+- Ryczałt z wpłatami kwartalnymi: krok 6 nie czekał na zaliczkę w miesiącach 1 i 2 kwartału, a w miesiącu 3 pokazuje kwotę, termin i tytuł kwartału; kod QR niesie tytuł kwartalny (PPE RRKk).
+- Krok 6 ryczałtu: „Razem”, „Pozostało” i „Zarejestrowano” liczyły wynik PIT-36L i wpłaty PIT, więc zapłacona zaliczka ryczałtu nie była widoczna jako zarejestrowana; teraz czytają pozycję ryczałtu.
+- Zaliczka CIT na ekranie Płatności i w kodzie QR liczy resztę po wpłatach: po wpłacie częściowej kod QR i kolumna „Kwota do zapłaty” pokazują pozostałą kwotę, a nie całą należność.
+- PIT-11: wniosek pracownika złożony po końcu roku (np. w stycznia) jest przyjmowany, a 14 dni z art. 39 ust. 2 liczy się od jego daty. Wcześniejszy termin z art. 42g pozostaje widoczny w skrzynce.
+- Księgi: wynagrodzenie wypłacone w późniejszym roku niż dekret trafia do korekty K_6 z rokiem ujęcia w księgach (koszt lat ubiegłych), a nie do K_8, w JPK_KR_PD.
+- Płace: ryczałt 12 % zlecenia i dzieła jest zapisany przy pozycji w chwili liczenia listy. Umowa o pracę dopisana później nie przenosi już pobranego podatku z PIT-8AR do PIT-4R ani do PIT-11 (migracja 0404).
+- Płace: zatwierdzenie listy nie odmawia już z powodu progu skali, gdy osoba ma zlecenie albo dzieło obok jednej umowy o pracę; do progu liczą się tylko umowy o pracę.
+- Zmiana odpowiedzi o dobrowolną chorobową wspólnika obowiązuje od pierwszego dnia miesiąca z wniosku złożonego w ZUS (art. 14 ust. 1 ustawy o systemie ubezpieczeń społecznych); miesiące wcześniejsze zostają przy poprzedniej odpowiedzi. Data przeszła wymaga potwierdzenia, że to dzień z wniosku, a zmiana w środku miesiąca jest odmawiana, bo program nie liczy chorobowej za część miesiąca. Zmiana przelicza opłacone albo zgłoszone w DRA miesiące tylko po potwierdzeniu korekty DRA, a program wymienia te miesiące (`podatki wspolnik-okres --chorobowa tak|nie --chorobowa-od RRRR-MM-DD`). Migracja 0406.
+- Ewidencja wpłat podmiotu prowadzącego księgi handlowe oferuje rodzaj zaliczka CIT, więc pole okresu obrotowego w oknie i na stronie działa.
+- Rok w całości na ryczałcie bez wpisów KPiR nie jest już pokazywany jako pusty księgowo; lista kontrolna wskazuje PIT-28.
+- Zaliczka ryczałtu za rok po złożeniu PIT-28 nie da się usunąć ani dopisać, a miesiąc startu w połowie miesiąca dostaje formę i sposób zaliczek z dnia startu, jak składka i krok 6.
+- Składka zdrowotna za miesiąc po zakończeniu działalności kończyła się błędem strony; teraz program odmawia czytelnie, a zaliczka PIT za taki miesiąc też nie jest liczona.
+- Faktura podatnika na ryczałcie (FV, ROZ, korekta) nie jest już odmawiana: idzie do KSeF i rejestru VAT, a przychód wpisuje się w ewidencji ryczałtu, nie w KPiR; wynik wystawienia o tym przypomina.
+- Zdjęcie ujęcia odrzuconej faktury nie omija JPK: wiersz rejestru, którego okres niesie złożony albo wysłany bez wyniku JPK, blokuje zastępczą i dokończenie przed zapisem.
+- Wykonanie zaliczki: kilka zaliczek jednego zamówienia pokrywa je razem, gdy suma brutto równa się brutto zamówienia; w CLI podajesz je jako `--zaliczka ID [ID ...]`, w oknie i na stronie zaznaczasz je na liście. Zaliczka z otwartą wysyłką korekty albo ROZ jest odmawiana.
+- Dokończenie księgowania: błąd eksportu albo PDF-u zostaje w dzienniku, więc kolejne `faktury dokoncz-ksiegowanie` go domyka; okno i strona pokazują błąd PDF-u i eksportu, a nie tylko odmowę KPiR.
+- Zapis śladu po wysyłce do KSeF nie wyrzuca wyjątku, gdy sama baza jest przyczyną; zdanie z numerem KSeF zawsze wraca.
+- Korekta JPK: zmiana faktury nie przechodzi, gdy wysyłka JPK za jej okres nie ma wyniku (tak jak złożony plik).
 - Korekta PIT-36 (CelZlozenia 2) kończyła się błędem zamiast zeznania; teraz program składa ją obok złożonego pliku, a blokadę z kontroli albo postępowania sprawdza tak samo jak przy PIT-36L (art. 81b Ordynacji).
 - Okno: dokończenie księgowania faktury sprzedaży, gdy faktura nie ma zapisanych GTU albo TP, nie wysyłało się do serwera; zbiór kodów GTU przechodzi łączem.
 - Strona skrzynki: ekran z listą zdarzeń podmiotu do wycofania nie otwierał się po błędzie bazy (zamknięte połączenie).
@@ -14,6 +32,18 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Płatności, krok 6 na ryczałcie: składka zdrowotna JDG pokazuje kwotę z ewidencji ryczałtu (art. 81 ust. 2f), a nie odmowę PIT-36L. Krok 6 staje się „Zakończone” po zapłaceniu zaliczki ryczałtu i składki, a zaliczka PIT wpisana za miesiąc na ryczałcie go nie zamyka.
 - Wznowienie planu faktury spółki, której dekretacja odmówiła w zamkniętym okresie, nie podpowiada już polecenia z `--termin`. Wynik mówi, że dokończenie odmówi także z terminem, a plan zostaje `wystawiana`.
 - Miesiąc sprzed rozpoczęcia działalności nie przerywa już stanu miesiąca (kontrola, skrzynka, zamknięcie): krok 6 pokazuje „Oczekuje”, a wyliczenie płatności tego miesiąca odmawia z powodem zamiast wyjątku programu.
+- JPK: zamknięcie nierozstrzygniętej próby numerem referencyjnym zapisuje przyjętą wysyłkę w rejestrze złożeń. Kolejny plik za ten okres idzie jako korekta (CelZlozenia 2), a ponowna wysyłka tego samego pliku odmawia. Próba sprzed tej zmiany nie ma zapisanego skrótu pliku, więc wpis w rejestrze też go nie ma.
+- JPK: `jpk przenies-upo` przenosi testowe UPO z wysyłki V7K tak samo jak z V7M.
+- JPK_KR_PD: korekta zapisuje się obok złożonego pliku (`_korekta`, `_korekta2`) i nie nadpisuje go. Flaga nadpisania dotyczy tylko pliku złożenia.
+- JPK_V7M: WNT z częściowym prawem do odliczenia trafia do ewidencji zakupu, a kod kraju Grecji w JPK to EL.
+- Płatności kwartalnika: drugi i trzeci miesiąc kwartału nie wymagają nadwyżki z poprzedniej deklaracji, więc status i zakładka Płatności nie kończą się wyjątkiem.
+- Zaległości: odmowa obniżenia w kwartale zostaje w pozycji „nie sprawdzono” dla tego okresu, zamiast przerywać całą listę.
+- JPK_KR_PD: dekret bez dokumentu z numerem dowodu wpisanym przy księgowaniu niesie ten numer, rodzaj z typu dowodu i datę dowodu, a nie „DW-<numer>”. Wcześniej taki dekret odmawiał całego pliku za rok.
+- JPK_KR_PD: konto, którego zapisy w roku znoszą się storno czerwonym, wchodzi do zestawienia obrotów i sald (ZOiS). Wcześniej plik miał zapis dziennika na konto, którego nie było w ZOiS.
+- JPK_KR_PD: zapłata z wyciągu bez referencji banku (zaślepka NONREF z MT940) nie trafia do pliku jako numer dowodu. Program odmawia i wskazuje dokument wyciągu z numerem przypisany do dekretu.
+- JPK_PKPiR: faktura spoza KSeF od usługodawcy z Grecji ma w K_4A kod kraju GR, a nie prefiks VAT UE EL. Wcześniej jedna taka faktura odrzucała cały roczny plik na XSD.
+- Uzgodnienie KPiR z JPK: faktura do paragonu (FP) nie jest już liczona drugi raz obok raportu kasy RO i nie pokazuje się jako brak wpisu w KPiR. Wcześniej `jpk uzgodnij` zgłaszało rozbieżność tam, gdzie kwoty się zgadzały.
+- Okno: faktura zagraniczna spoza KSeF ma pole adresu dostawcy (K_5B w JPK_PKPiR), a faktura zapisana bez adresu dostaje przycisk „Adres dostawcy…”. Wcześniej bez adresu JPK_PKPiR odmawiał wiersza, a okno nie dawało sposobu, żeby go uzupełnić.
 
 ## 0.2.0 (2026-12-XX)
 

@@ -688,9 +688,8 @@ def test_minimum_roczne_liczy_miesiace_do_zakonczenia_dzialalnosci(tmp_path):
     Nadpłata 1 453,08 − 1 297,62 = 155,46 zł. Liczone do grudnia: 6 × 432,54 = 2 595,24 zł, fałszywa
     dopłata 1 142,16 zł."""
     conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 7, 1))
-    _profil(conn, forma_opodatkowania="liniowy")
     try:
-        _rok_2026_pelny(conn, {"2026-07": "12000"})
+        _rok_2026_z_dochodami(conn, {"2026-07": "12000"})
         r = skladka_roczna.wylicz(
             conn,
             rok_skladkowy=2026,

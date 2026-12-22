@@ -73,11 +73,13 @@ importu modułu `faktury`.
 
 Zmiana przypadku po wystawieniu i data zakończenia przyczyny:
 `python -m eliczydlo ksef przypadek --faktura ID [--awaria awaria|niedostepnosc|komunikat]
-[--zakonczono RRRR-MM-DD]` — jedna funkcja `uslugi.ksef.zadeklaruj_przypadek_offline` (reguła 4),
+[--zakonczono RRRR-MM-DD] [--poczatek RRRR-MM-DD]` — jedna funkcja `uslugi.ksef.zadeklaruj_przypadek_offline` (reguła 4),
 kolumny `offline_przypadek`/`offline_przypadek_zakonczono` (migracja 0052/0053) i dziennik zdarzeń
 zmieniają się razem. Data zakończenia pochodzi z komunikatu MF (art. 106ne ust. 1 i 4) i jest
 walidowana: nie z przyszłości, nie przed datą wystawienia, tylko dla przypadków z dosyłką liczoną
-od zakończenia. Termin liczy `terminarz.swieta.dzien_roboczy_numer`: awaria — 7. dzień roboczy od
+od zakończenia. Przejście offline24 na `niedostepnosc` wymaga `--poczatek` (data początku niedostępności
+z komunikatu MF): faktura musi być wystawiona w okresie niedostępności (początek nie później niż wystawienie,
+art. 106nh ust. 1), a art. 106nha przenosi tylko na awarię i komunikat. Bez daty program odmawia i zostawia termin offline24. Termin liczy `terminarz.swieta.dzien_roboczy_numer`: awaria — 7. dzień roboczy od
 zakończenia (art. 106nf ust. 4), niedostępność i offline24 — następny dzień roboczy (art. 106nh
 ust. 2, art. 106nda ust. 2). `dosylka` tej daty nie wymaga — wysyłka przed terminem jest legalna.
 Skrzynka pracy pokazuje awarię i niedostępność bez daty jako pozycję bez terminu („Do decyzji"),
@@ -274,8 +276,20 @@ self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
   Teraz" z `pobieranie-faktur/hwm.md` (CIRFMF/ksef-api) — duplikaty odfiltrowane po `nr_ksef`.
 - **Idempotencja**: `nr_ksef` jest kluczem naturalnym (`UNIQUE` w `faktura_zakupu`); faktura już
   obecna w bazie nigdy nie jest pobierana ponownie.
-- **Kwarantanna**: faktura niezgodna z XSD FA(3) jest mimo to zapisana (oryginał = dowód) i
-  oznaczona `status_walidacji_xsd='blad'` z listą błędów — nie przerywa reszty pull-a.
+- **Kwarantanna**: faktura niezgodna z XSD FA(3) jest mimo to zapisana (oryginał = dowód) i oznaczona
+  `status_walidacji_xsd='blad'` z listą błędów — nie przerywa reszty pull-a.
+- **Niezgodny skrót**: faktura, której bajty nie zgadzają się z własnym skrótem SHA-256 z nagłówka KSeF
+  (`x-ms-meta-hash`), NIE trafia do `faktura_zakupu` ani do kwarantanny XSD. Bajty zostają na dysku jako
+  dowód w `20_BIEZACE/{rok}/koszty/skrot-niezgodny/{nr_ksef}-{skrót bajtów}.xml` (nazwa niesie skrót,
+  więc ponowna próba z innymi bajtami nie nadpisuje dowodu). Pull zwraca ją w `skrot_niezgodny`
+  z powodem; CLI, okno i strona pokazują ją osobno od błędów XSD. Punkt ciągłości nie przesuwa się za
+  nią (jak przy konflikcie z rejestrem), więc następny pull pobiera ją ponownie, a pozostałe faktury z tego
+  pobrania wchodzą normalnie.
+- **Naprawa wiersza**: wiersz już w bazie z `hash_sha256_zgodny = 0` pull pobiera ponownie po numerze KSeF.
+  Gdy KSeF podaje zgodne bajty, a faktura nie jest zaksięgowana (ani w KPiR, ani w dzienniku, ani w rejestrze
+  VAT, ani jako środek trwały), bajty w `koszty/` zastępują się nowymi, poprzednie idą do dowodu,
+  a skrót wiersza i dokumentu w rejestrze dostaje wartość z nowych bajtów (`naprawione`). Zaksięgowany wiersz
+  zostaje bez zmian i jest zgłoszony na liście `skrot_niezgodny`. Naprawa nie wymaga migracji.
 - **Kurs i okres**: faktura w walucie obcej dostaje przy odbiorze kurs średni NBP z ostatniego dnia
   roboczego przed wystawieniem (`kurs_nbp`, `tabela_nbp`, `netto_pln`, art. 11a ust. 2 PIT). Brak
   kursu (NBP nie odpowiedział) nie wycofuje odbioru; KPiR odmówi księgowania tej faktury, dopóki
@@ -286,7 +300,7 @@ self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
 - **Wyjście**: XML w `20_BIEZACE/{rok}/koszty/{nr_ksef}.xml`, rekord w `faktura_zakupu`, indeks w
   `dane/eksport/faktury-zakup.csv` (deterministyczny, regenerowany po każdym pull-u), wpisy w
   `dziennik_zdarzen` (`ksef_pull_start`, `ksef_pull_faktura`/`ksef_pull_kwarantanna`,
-  `ksef_pull_koniec`).
+  `ksef_pull_skrot_niezgodny` (dowód), `ksef_pull_naprawa_skrotu`, `ksef_pull_koniec`).
 
 ### Harmonogram Windows
 

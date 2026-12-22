@@ -30,7 +30,15 @@ function odmowa([status, typ, tresc, zywy]) {
   zd["htmx:beforeSwap"].forEach(f => f({detail: szczegoly}));
   return [szczegoly.shouldSwap, cel.d ? cel.d.textContent : null, formularz.po ? formularz.po.textContent : null];
 }
-console.log(JSON.stringify(JSON.parse(process.argv[3]).map(odmowa)));
+// htmx:sendError (brak połączenia): wiersz ["brak", zywy] odpala nasłuch zdarzenia sendError z ui.js.
+function brakPolaczenia(zywy) {
+  const cel = el(); if (zywy) cel.attrs["aria-live"] = "polite";
+  const formularz = el();
+  const szczegoly = {target: cel, requestConfig: {elt: formularz}};
+  zd["htmx:sendError"].forEach(f => f({detail: szczegoly}));
+  return [cel.d ? cel.d.textContent : null, formularz.po ? formularz.po.textContent : null];
+}
+console.log(JSON.stringify(JSON.parse(process.argv[3]).map(w => w[0] === "brak" ? brakPolaczenia(w[1]) : odmowa(w))));
 """
 
 
@@ -46,6 +54,8 @@ def test_odmowa_serwera_zawsze_zostawia_slad_na_stronie(tmp_path: Path):
         (409, html_typ, "<p>W toku</p>", True),
         (403, html_typ, "<!doctype html><html><body></body></html>", True),
         (500, "text/plain", "Internal Server Error", True),
+        ["brak", True],
+        ["brak", False],
     ]
     bieg = subprocess.run(
         ["node", str(skrypt), str(_UI_JS), json.dumps(odpowiedzi)],
@@ -60,3 +70,8 @@ def test_odmowa_serwera_zawsze_zostawia_slad_na_stronie(tmp_path: Path):
     assert wyniki[3] == [True, None, None]
     assert wyniki[4][0] is False and "403" in wyniki[4][1]
     assert wyniki[5][0] is False and "sprawdź, czy operacja została zapisana" in wyniki[5][1]
+    # Brak połączenia z serwerem (htmx:sendError) zostawia ślad tak samo jak odmowa: w celu z aria-live albo pod
+    # formularzem. Bez nasłuchu sendError w ui.js atrapa rzuca wyjątek, więc test jest wtedy czerwony.
+    brak = "Brak połączenia z serwerem. Odśwież stronę i sprawdź, czy operacja została zapisana, zanim ją powtórzysz."
+    assert wyniki[6] == [brak, None]
+    assert wyniki[7] == [None, brak]

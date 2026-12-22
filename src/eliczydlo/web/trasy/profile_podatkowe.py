@@ -21,8 +21,9 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.uslugi import kolejka
+from eliczydlo.uslugi.podatki import ProfilPodatkowy
 from eliczydlo.web import operacje
-from eliczydlo.web.akcje import data_z_napisu, fragment_historii, uruchom, uzupelnij
+from eliczydlo.web.akcje import Wynik, data_z_napisu, fragment_historii, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi.maly_podatnik import zdanie_kursu
@@ -55,6 +56,18 @@ def _metoda_z_formularza(wartosc: str) -> bool | None:
     """`tak`/`nie` z formularza; puste pole to brak odpowiedzi (`None`). Czy profil jej wymaga,
     rozstrzyga usługa, nie formularz."""
     return {"tak": True, "nie": False}.get(wartosc)
+
+
+def _opcja_profilu_popraw(profil: ProfilPodatkowy) -> str:
+    """Etykieta profilu w formularzu korekty: zapisane NIP, wyłączenia i metoda kasowa, żeby było widać,
+    co zostaje, gdy pole zostanie puste."""
+    nip = profil.nip_urzedu or "brak"
+    wylaczenia = "nie podano" if profil.wylaczenia_art113 is None else ",".join(profil.wylaczenia_art113) or "brak"
+    metoda = "nie podano" if profil.metoda_kasowa is None else ("tak" if profil.metoda_kasowa else "nie")
+    return (
+        f"{profil.obowiazuje_od.isoformat()} — {profil.etykieta_formy}; NIP urzędu: {nip}; "
+        f"wyłączenia art. 113: {wylaczenia}; metoda kasowa: {metoda}"
+    )
 
 KOLUMNY_ZAWIESZEN = (
     Kolumna("id", "Nr"),
@@ -116,6 +129,7 @@ def profile_podatkowe(request: Request) -> Response:
             for p in dane.profile
         ]
         profile_do_historii = [(str(p.id), f"{p.obowiazuje_od.isoformat()} — {p.etykieta_formy}") for p in dane.profile]
+        profile_do_popraw = [(str(p.id), _opcja_profilu_popraw(p)) for p in dane.profile]
         otwarte = sum(1 for p in dane.profile if p.obowiazuje_do is None)
         kafelki = (
             ("Profili", str(len(dane.profile))),
@@ -180,6 +194,7 @@ def profile_podatkowe(request: Request) -> Response:
             "na_dzien": na_dzien.isoformat(),
             "dzisiaj": dzisiaj.isoformat(),
             "profile_do_historii": profile_do_historii,
+            "profile_do_popraw": profile_do_popraw,
             "formy": FORMY,
             "statusy_vat": STATUSY_VAT,
             "czestotliwosci_jpk": CZESTOTLIWOSCI_JPK,
@@ -190,6 +205,7 @@ def profile_podatkowe(request: Request) -> Response:
             "wylaczenia_kody": tuple(WYLACZENIA_ART113_UST13.items()),
             "token_dodaj": operacje.nowy_token(),
             "token_zaplanuj": operacje.nowy_token(),
+            "token_popraw": operacje.nowy_token(),
             "zawieszenia": zawieszenia,
             "zawieszenie_minimalne_dni": uslugi_zawieszenie.minimalny_okres_dni(dzisiaj),
             "opcje_zawieszen": opcje_zawieszen,
@@ -284,7 +300,7 @@ def dodaj(
     posrednik: str = Form(""),
     wczesniejsza_dzialalnosc: str = Form(""),
 ) -> Response:
-    def wykonaj(kon: KontekstEkranu) -> list[str]:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
         uzupelnij(
             {
                 "kod urzędu skarbowego": kod_urzedu_skarbowego,
@@ -311,7 +327,10 @@ def dodaj(
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
             wczesniejsza_dzialalnosc=_metoda_z_formularza(wczesniejsza_dzialalnosc),
         )
-        return [f"Zapisano profil podatkowy nr {wynik.profil_id}.", *wynik.ostrzezenia]
+        return Wynik(
+            (f"Zapisano profil podatkowy nr {wynik.profil_id}.", *wynik.ostrzezenia),
+            ostrzezenia=bool(wynik.ostrzezenia),
+        )
 
     return uruchom(
         request,
@@ -320,7 +339,8 @@ def dodaj(
         tytul="Dodanie profilu podatkowego",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-dodaj",
     )
 
 
@@ -362,8 +382,19 @@ def kurs(request: Request, token_operacji: str = Form(""), rok: str = Form("")) 
                 kontekst=kon.kontekst(f"strona: kurs euro dla małego podatnika na {rok_podatkowy}"),
             )
         except KolejkaError as blad:
-            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
-            return fragment_zadania(request, None, blad=str(blad), status=status)
+            if blad.kod == "kolejka.konflikt_tokenu":
+                # Ten sam token z innym rokiem nie zleca nic. Odpowiedź niesie nowy token (hx-swap-oob), więc
+                # poprawione wysłanie zleca nowe zadanie, a formularz nie zostaje na tym konflikcie.
+                return SZABLONY.TemplateResponse(
+                    request,
+                    "kartoteki/_wynik.html",
+                    {
+                        "tytul": "Kurs euro", "linie": [], "blok": "", "blad": str(blad), "powtorka": False,
+                        "odswiez": "", "odnow": {"id": "tok-wynik-kurs", "token": operacje.nowy_token()},
+                    },
+                    status_code=409,
+                )
+            return fragment_zadania(request, None, blad=str(blad), status=400)
     return fragment_zadania(request, zadanie)
 
 
@@ -394,7 +425,7 @@ def zaliczka_uproszczona(
         tytul="Podstawa zaliczek uproszczonych",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -428,7 +459,7 @@ def metoda_kasowa(
         tytul="Metoda kasowa w profilu",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -451,7 +482,7 @@ def zaplanuj(
     posrednik: str = Form(""),
     wczesniejsza_dzialalnosc: str = Form(""),
 ) -> Response:
-    def wykonaj(kon: KontekstEkranu) -> list[str]:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
         uzupelnij(
             {
                 "kod urzędu skarbowego": kod_urzedu_skarbowego,
@@ -478,7 +509,10 @@ def zaplanuj(
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
             wczesniejsza_dzialalnosc=_metoda_z_formularza(wczesniejsza_dzialalnosc),
         )
-        return [f"Zaplanowano zmianę profilu: nowy profil nr {wynik.profil_id}.", *wynik.ostrzezenia]
+        return Wynik(
+            (f"Zaplanowano zmianę profilu: nowy profil nr {wynik.profil_id}.", *wynik.ostrzezenia),
+            ostrzezenia=bool(wynik.ostrzezenia),
+        )
 
     return uruchom(
         request,
@@ -487,7 +521,74 @@ def zaplanuj(
         tytul="Zmiana profilu podatkowego",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-zaplanuj",
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/popraw")
+def popraw(
+    request: Request,
+    token_operacji: str = Form(""),
+    profil_id: int = Form(0),
+    forma_opodatkowania: str = Form(""),
+    status_vat: str = Form(""),
+    czestotliwosc_jpk: str = Form(""),
+    kod_urzedu_skarbowego: str = Form(""),
+    nazwa_urzedu: str = Form(""),
+    adres_urzedu: str = Form(""),
+    nip_urzedu: str = Form(""),
+    wylaczenia_art113: str = Form(""),
+    wplaty_ryczaltu: str = Form(""),
+    zaliczki_sposob: str = Form(""),
+    posrednik: str = Form(""),
+    metoda_kasowa: str = Form(""),
+    wyczysc_nip: str = Form(""),
+    wyczysc_wylaczenia_art113: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        uzupelnij(
+            {
+                "profil": str(profil_id) if profil_id else "",
+                "kod urzędu skarbowego": kod_urzedu_skarbowego,
+                "nazwa urzędu": nazwa_urzedu,
+                "adres urzędu": adres_urzedu,
+            }
+        )
+        wynik = polecenia.popraw_profil_podatkowy(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: poprawienie profilu podatkowego nr {profil_id}"),
+            profil_id=profil_id,
+            forma_opodatkowania=forma_opodatkowania,
+            status_vat=status_vat,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego.strip(),
+            nazwa_urzedu=nazwa_urzedu.strip(),
+            adres_urzedu=adres_urzedu.strip(),
+            nip_urzedu=nip_urzedu.strip() or None,
+            wyczysc_nip=wyczysc_nip == "tak",
+            wylaczenia_art113=wylaczenia_art113_z_tekstu(wylaczenia_art113),
+            wyczysc_wylaczenia_art113=wyczysc_wylaczenia_art113 == "tak",
+            metoda_kasowa=_metoda_z_formularza(metoda_kasowa),
+            wplaty_ryczaltu=wplaty_ryczaltu.strip() or None,
+            zaliczki_sposob=zaliczki_sposob.strip() or None,
+            posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
+        )
+        return Wynik(
+            (f"Poprawiono profil nr {wynik.profil_id}. Okres bez zmian.", *wynik.ostrzezenia),
+            ostrzezenia=bool(wynik.ostrzezenia),
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="profil_podatkowy_poprawiony",
+        tytul="Popraw profil podatkowy",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-popraw",
     )
 
 
@@ -517,7 +618,7 @@ def dodaj_zawieszenie(
         tytul="Zawieszenie działalności",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -546,7 +647,7 @@ def kasowe_zawieszenie(
         tytul="Metoda kasowa w okresie zawieszenia",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -592,7 +693,7 @@ def dodaj_postepowanie(
         tytul="Kontrola albo postępowanie podatkowe",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -627,7 +728,7 @@ def zakoncz_postepowanie(
         tytul="Zakończenie kontroli albo postępowania",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -656,7 +757,7 @@ def doreczenie_postepowania(
         tytul="Doręczenie zawiadomienia z art. 200 § 3",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -690,7 +791,7 @@ def kontrahent_powiazany(
         tytul="Podmiot powiązany kontrahenta",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -716,5 +817,5 @@ def usun_zawieszenie(
         tytul="Usunięcie zawieszenia działalności",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )

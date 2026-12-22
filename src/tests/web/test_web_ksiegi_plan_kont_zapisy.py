@@ -150,7 +150,7 @@ def test_konto_w_sprawozdaniu_zapisuje_sie_i_odmawia_innego_rodzaju(
 
     zle = klient.post(
         f"{ADRES}/sprawozdanie",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "numer": "410", "jak": "200"},
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "numer": "410", "jak": "020"},
     )
     assert "tego samego rodzaju" in zle.text
     assert wiersze(ustawienia, pytanie) == [(None,)]

@@ -121,7 +121,7 @@ from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import obliczenia, rejestr_regul, wplaty
+from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -215,6 +215,12 @@ class Zaleglosci:
 
 
 
+
+#: Próg wpłaty zaliczki: art. 44 ust. 15 ustawy o PIT (t.j. Dz.U. 2026 poz.
+#: 592) — różnica do 1000 zł włącznie nie musi
+#: być wpłacona, powyżej wpłacie podlega cała różnica. Próg dotyczy zaliczek
+#: z ust. 3 i 3f–3h; uproszczone (ust. 6b–6j) go nie mają.
+_PROG_ZALICZKI_PIT = Decimal("1000")
 
 #: Nazwa obowiązku składki zdrowotnej w `Zaleglosc.obowiazek`. Prognoza
 #: rozpoznaje po niej zaległą składkę: stoi poza sumą, z własną linią.
@@ -637,7 +643,7 @@ def _zalegle_zaliczki_cit(
         zalegly: tuple[str, terminarz_model.Termin] | None = None
         niewplacone = Decimal("0")
         try:
-            for miesiac in uslugi_cit.miesiace_zaliczek(conn, okres_id=okres.id):
+            for miesiac in uslugi_cit.miesiace_zaliczek(cfg, conn, okres_id=okres.id):
                 if miesiac not in terminy:
                     break
                 zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres.id, miesiac=miesiac)
@@ -900,9 +906,9 @@ def zaleglosci(
                 continue
             podatek_narastajaco = wynik.zaliczka_narastajaco
             wplacono_w_terminie = _wplacono_zaliczek_do_dnia(conn, okres, termin_zaliczki.data)
-            przekroczono = obliczenia.podlega_wplacie_zaliczki(
-                podatek_narastajaco - wplacono_w_terminie, uproszczona=okres in okresy_uproszczone
-            )
+            # Zaliczka uproszczona progu nie ma, więc wpłacie podlega każda dodatnia różnica.
+            prog = Decimal("0") if okres in okresy_uproszczone else _PROG_ZALICZKI_PIT
+            przekroczono = podatek_narastajaco - wplacono_w_terminie > prog
             # Wymagane narastająco na ten termin: cały podatek narastająco, gdy próg przekroczony, inaczej to,
             # co już wpłacono. Wymagalna kwota nie maleje: strata w kolejnym miesiącu obniża podatek, ale nie
             # cofa zaliczki, która minęła niezapłacona (art. 51 § 2 OP). Dlatego przyrost to nadwyżka nad
@@ -1201,10 +1207,15 @@ def zaleglosci(
             # w ogóle, więc nie trafiają ani do pozycji, ani do
             # `nie_sprawdzono`.
             if int(okres[5:7]) % 3 == 0:
+                # P_51 kwartału czyta się w tym samym `try`: brak P_39 to pozycja „nie sprawdzono” z powodem,
+                # a nie wyjątek, który wywraca cały ekran zaległości.
                 try:
                     kwartal = jpk_dane.zbierz_kwartal(
-                        conn, okres, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+                        conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
                     )
+                    # Odmowa obniżenia (P_51 nie zgadza się z zapisanym wpisem) dotyczy tylko tego okresu:
+                    # wyjątek ma trafić do `nie_sprawdzono`, a nie zrywać całej listy zaległości.
+                    nalezny_vat = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwartal.kwartal_dane.p_51_do_zaplaty)
                 except Exception as blad:  # noqa: BLE001 — szeroko celowo, jak wyżej
                     nie_sprawdzono.append(
                         Nieustalone(
@@ -1215,7 +1226,6 @@ def zaleglosci(
                         )
                     )
                     continue
-                nalezny_vat = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwartal.kwartal_dane.p_51_do_zaplaty)
                 brakuje_vat = nalezny_vat - _wplacono(conn, wplaty.RODZAJ_VAT, okres)
                 if nalezny_vat > 0 and brakuje_vat > 0:
                     pozycje.append(
@@ -1248,7 +1258,7 @@ def zaleglosci(
                 conn,
                 okres,
                 jpk_dane.zbierz(
-                    conn, okres, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
+                    conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
                 ).p_51_do_zaplaty,
             )
         except Exception as blad:  # noqa: BLE001 — szeroko celowo, jak wyżej

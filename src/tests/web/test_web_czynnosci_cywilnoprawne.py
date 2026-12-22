@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pytest
 
+from eliczydlo.konta import magazyn
 from tests.web.dane_ekranow import liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
@@ -132,4 +133,21 @@ def test_pozyczka_wspolnika_w_jdg_nie_zostawia_wiersza(klient, csrf_sesji, baza_
     odp = _zapisz(klient, csrf_sesji, rodzaj="pozyczka_zaciagnieta", wartosc="1000", pozyczkodawca="wspolnik")
 
     assert "JDG nie ma wspólników" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == przed
+
+
+def test_w_toku_nie_daje_nowego_tokenu_i_powtorka_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa, web_db):
+    """Operacja z tym tokenem jeszcze trwa (rezerwacja bez zakończenia). Odpowiedź 409 „w_toku” nie niesie nowego
+    tokenu: formularz zostaje przy starym, więc ponowne wysłanie też trafia w rezerwację i nie zapisuje drugiego
+    wiersza. Ręcznie: rezerwacja nie ma wyniku, więc liczba czynności przed i po jest taka sama."""
+    magazyn.zarezerwuj_token(web_db, f"czynnosc_cywilnoprawna_zapisz:{TOKEN}")
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna")
+
+    odp = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
+
+    assert odp.status_code == 409
+    assert 'id="tok-wynik-czynnosci-cywilnoprawne"' not in odp.text
+    assert TOKEN not in odp.text
+    ponowne = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
+    assert ponowne.status_code == 409
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == przed

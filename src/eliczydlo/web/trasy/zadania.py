@@ -63,12 +63,16 @@ def fragment_zadania(
     *,
     blad: str = "",
     status: int = 200,
+    nowy_token: tuple[str, str] | None = None,
     odnow_token: str = "",
 ) -> Response:
     """Fragment HTMX stanu zadania kolejki (`_zadanie.html`): odpytuje sam
-    siebie co 2 s do stanu końcowego. Wspólny dla wszystkich ekranów — trasa
+    siebie co 2 s do stanu końcowego (`kolejka.stan`). Wspólny dla wszystkich ekranów — trasa
     ekranu zleca `kolejka.zlec` i zwraca ten fragment; stan odpytuje
     `GET /zadania/{token}` (dowolny rodzaj zadania).
+
+    `nowy_token` (id pola, token) podmienia w formularzu pole tokenu operacji po zleceniu.
+    Bez tego po przyjęciu zadania ten sam token daje odmowę konfliktu przy poprawionych danych.
 
     `odnow_token` (id pola `token_operacji` formularza) dostaje nowy token przez `hx-swap-oob`
     dopiero, gdy zadanie `zakonczone`: kolejne zlecenie jest wtedy nowym zadaniem. W toku formularz
@@ -76,7 +80,10 @@ def fragment_zadania(
     sprawdzić listę i odświeżyć stronę, zanim ponowi się operację."""
     widok = widok_zadania(zadanie, odnow_token=odnow_token)
     return SZABLONY.TemplateResponse(
-        request, "_zadanie.html", {"z": widok, "blad": blad}, status_code=status
+        request,
+        "_zadanie.html",
+        {"z": widok, "blad": blad, "nowy_token": nowy_token},
+        status_code=status,
     )
 
 

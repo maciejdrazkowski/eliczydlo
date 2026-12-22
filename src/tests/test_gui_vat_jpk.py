@@ -32,8 +32,10 @@ from eliczydlo.gui.screens.vat_jpk import EkranVatJpk
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
+from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import REPO_ROOT, XSD_DIR, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from tests.test_jpk_podglad import (
@@ -96,7 +98,7 @@ srodowisko_domyslne = "test"
 base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
 
 [jpk]
-kwota_przychodu_2024 = "50000.00"
+kwota_przychodu_{date.today().year - 2} = "50000.00"
 kod_urzedu_skarbowego = "{_KOD_URZEDU_TESTOWY}"
 srodowisko_domyslne = "test"
 
@@ -137,6 +139,15 @@ def _pokaz_okres(qtbot, ekran, okres: str) -> None:
     ekran._pole_okres.setText(okres)
     ekran._przycisk_pokaz.click()
     qtbot.waitUntil(lambda: ekran._kwartalna is not None, timeout=5000)
+
+
+def _nadwyzka_zero(watek, cfg, *okresy: str) -> None:
+    """Firma czynna bez deklaracji JPK w programie: P_39 okresu to nadwyżka wpisana jawnie przez usługę jako zero,
+    a nie domyślne zero. Bez wpisu odczyt P_39 odmawia (`jpk.brak_nadwyzki_otwarcia`) i generacja nie dochodzi do pliku."""
+    for okres in okresy:
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(
+            watek.conn, okres, "0", kontekst=sesja_bazy.nowy_kontekst(cfg.firma_nip, zrodlo="test", powod="test")
+        )
 
 
 @pytest.fixture
@@ -440,6 +451,7 @@ def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
     qtbot, tmp_path, watek_z_profilem, pomost_zadan, monkeypatch
 ):
     cfg, watek = watek_z_profilem
+    _nadwyzka_zero(watek, cfg, "2026-10")
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
@@ -484,7 +496,7 @@ def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
     )
 
     # Wysyłka idzie danymi autoryzującymi z configu (`[podatnik]`,
-    # `[jpk] kwota_przychodu_2024`) — bramka e-Dokumenty nie czyta
+    # `[jpk] kwota_przychodu_<rok - 2>`) — bramka e-Dokumenty nie czyta
     # sekretów, więc `secrets.toml` nie jest tu potrzebny.
     monkeypatch.setattr(
         "eliczydlo.gui.screens.vat_jpk.QMessageBox.information", lambda *a, **k: None
@@ -781,6 +793,7 @@ def test_uzgodnienie_pokazuje_raport_pozycja_po_pozycji(
     kpir_model.zapisz_remanent_poczatkowy(
         watek.conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
+    faktura = _dodaj_fakture_sprzedazy(watek.conn, numer="FV/2026/1", data="2026-10-05")
     kpir_model.zaksieguj_przychod(
         watek.conn,
         rok=2026,
@@ -792,6 +805,7 @@ def test_uzgodnienie_pokazuje_raport_pozycja_po_pozycji(
         opis="Faktura testowa",
         kwota_netto=Decimal("500.00"),
         nip_pracodawcow=[],
+        zrodlo_id=faktura,
     )
 
     wywolania = []
@@ -807,7 +821,10 @@ def test_uzgodnienie_pokazuje_raport_pozycja_po_pozycji(
     assert len(wywolania) == 1
     tekst = wywolania[0]
     assert "ROZBIEŻNOŚĆ" in tekst
-    assert "500" in tekst
+    # Linia konkretnej pozycji, a nie sama kwota: kwotę 500 niesie też nagłówek sumy KPiR.
+    assert "kpir_wpis id=" in tekst
+    assert "(Faktura testowa): 500.00 zł, faktura_sprzedazy_id=" in tekst
+    assert "BRAK w rejestrze VAT" in tekst
 
 
 def test_generowanie_jpk_st_pisze_plik(qtbot, watek_gotowy, pomost_zadan):
@@ -841,6 +858,7 @@ def test_podglad_jpk_pokazuje_kontrole_p_wobec_k(
     do urzędu. Kontrola zgodności jest częścią tekstu, nie osobnym
     komunikatem."""
     cfg, watek = watek_z_profilem
+    _nadwyzka_zero(watek, cfg, "2026-10")
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
@@ -999,6 +1017,7 @@ def test_generowanie_v7m_pokazuje_pozycje_poza_jpk(qtbot, watek_z_profilem, pomo
     """WDT bez dowodu i bez stawki krajowej nie wchodzi do JPK za okres. Okno mówi o tym
     w komunikacie po wygenerowaniu, zamiast pominąć pozycję po cichu."""
     cfg, watek = watek_z_profilem
+    _nadwyzka_zero(watek, cfg, "2026-12")
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_wdt = _dodaj_fakture_sprzedazy(
@@ -1075,6 +1094,7 @@ def test_zwrot_wybrany_w_oknie_idzie_do_v7k_i_do_potwierdzenia(
     a 920,00 wraca do P_62 i do potwierdzenia.
     """
     cfg, watek = watek_kwartalny
+    _nadwyzka_zero(watek, cfg, "2026-12")
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
@@ -1115,6 +1135,110 @@ def test_zwrot_wybrany_w_oknie_idzie_do_v7k_i_do_potwierdzenia(
     assert "(P_62)" not in tresc
 
 
+@pytest.mark.parametrize(
+    ("cel_zlozenia", "z_deklaracja", "korekta"),
+    [(1, True, False), (2, True, True), (2, False, True)],
+    ids=["pierwszy_plik_z_deklaracja", "korekta_z_deklaracja", "korekta_v7k_bez_deklaracji"],
+)
+def test_potwierdzenie_nazywa_korekte_po_celu_zlozenia(qtbot, cel_zlozenia, z_deklaracja, korekta):
+    """Potwierdzenie nieodwracalnej wysyłki mówi, że plik jest korektą, gdy CelZlozenia == 2, i nie mówi tego przy
+    pierwszym pliku. Liczby policzone ręcznie: należny 230,00 minus naliczony 150,00 = do zapłaty 80,00 zł.
+    Atrapa `DaneOkresuJPK` niesie tylko pola, które czyta okno."""
+    from types import SimpleNamespace
+
+    dane = SimpleNamespace(
+        cel_zlozenia=cel_zlozenia,
+        p_38_podatek_nalezny=Decimal("230.00"),
+        p_48_podatek_naliczony=Decimal("150.00"),
+        p_51_do_zaplaty=Decimal("80.00"),
+        zwrot_termin=None,
+        p_54_zwrot=Decimal("0"),
+        p_62_do_przeniesienia=Decimal("0"),
+    )
+    okno = PotwierdzenieWysylkiJPKDialog(
+        "2026-09", dane, "test", forma_prawna="jdg", z_deklaracja=z_deklaracja
+    )
+    qtbot.addWidget(okno)
+
+    tresc = "\n".join(etykieta.text() for etykieta in okno.findChildren(QLabel))
+    if z_deklaracja:
+        assert "Do zapłaty (P_51): 80,00 zł" in tresc
+    assert ("To jest KOREKTA" in tresc) is korekta
+
+
+def test_kwartalna_generacja_i_wysylka_v7k_z_okna(qtbot, watek_kwartalny, pomost_zadan, monkeypatch):
+    """Okno kwartalnika za grudzień (ostatni miesiąc kwartału): przycisk „Generuj JPK_V7K” zapisuje plik, potwierdzenie
+    pokazuje kwotę kwartału (P_51 = 230,00 zł), a wysyłka idzie adapterem `wyslij_jpk_v7k` do atrapy bramki i zapisuje
+    wiersz `jpk_v7k_wysylka` ze statusem przetworzone i numerem z bramki. Sprzedaż 1000,00 zł netto + 230,00 zł VAT
+    w grudniu, bez zakupów, więc P_38 = 230,00 zł i P_51 = 230,00 zł (C293#3)."""
+    import sqlite3
+
+    cfg, watek = watek_kwartalny
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+
+    f_sprzedaz = _dodaj_fakture_sprzedazy(
+        watek.conn, numer="FV/2026/1", data="2026-12-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(watek.conn, f_sprzedaz)
+    # Wysyłka sprawdza, czy miesiąc ma księgę KPiR zgodną z ewidencją (jak przy V7M).
+    kpir_model.zapisz_remanent_poczatkowy(
+        watek.conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        watek.conn,
+        rok=2026,
+        miesiac="2026-12",
+        data_zdarzenia=date(2026, 12, 5),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Faktura FV/2026/1",
+        kwota_netto=Decimal("1000.00"),
+        nip_pracodawcow=[],
+        nr_ksef=None,
+        zrodlo_id=f_sprzedaz,
+    )
+
+    monkeypatch.setattr("eliczydlo.gui.screens.vat_jpk.QMessageBox.information", lambda *a, **k: None)
+    pokazane: list[PotwierdzenieWysylkiJPKDialog] = []
+    monkeypatch.setattr(
+        PotwierdzenieWysylkiJPKDialog,
+        "exec",
+        lambda self: pokazane.append(self) or QDialog.DialogCode.Accepted,
+    )
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
+        ekran = EkranVatJpk(cfg, watek, stan, http_klient_testowy=client)
+        qtbot.addWidget(ekran)
+        qtbot.waitUntil(
+            lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+            timeout=5000,
+        )
+        _pokaz_okres(qtbot, ekran, "2026-12")
+        with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
+            ekran._przycisk_generuj_v7m.click()
+
+        assert ekran._ostatni_wynik_v7k is not None
+        assert ekran._ostatni_wynik_v7k.dane.kwartal_dane.p_51_do_zaplaty == Decimal("230.00")
+
+        with pomost_zadan.czekaj_na(qtbot, "vat_jpk_wyslij"):
+            ekran._przycisk_wyslij.click()
+        qtbot.waitUntil(lambda: "nowej generacji" in ekran._przycisk_wyslij.toolTip(), timeout=5000)
+        assert not ekran._przycisk_wyslij.isEnabled()
+
+    assert len(pokazane) == 1
+    tresc = "\n".join(etykieta.text() for etykieta in pokazane[0].findChildren(QLabel))
+    assert "230,00 zł" in tresc
+
+    watek.conn.row_factory = sqlite3.Row
+    wiersz = watek.conn.execute(
+        "SELECT * FROM jpk_v7k_wysylka WHERE okres = ?", ("2026-12",)
+    ).fetchone()
+    assert wiersz is not None
+    assert wiersz["status"] == "przetworzone"
+    assert wiersz["numer_referencyjny"] == _REF
+
+
 def test_napis_pola_uzasadnienia_niesie_prog_z_uslugi(qtbot, watek_gotowy, monkeypatch):
     """Próg w napisie pola idzie z usługi: po podmianie odczytu pokazuje nową kwotę."""
     monkeypatch.setattr(
@@ -1150,8 +1274,10 @@ def test_zamkniecie_probe_po_nierozstrzygnietej_wysylce_wola_adapter_po_potwierd
 
     wolania: list[dict] = []
 
-    def _spy_adapter(cfg_, conn, *, kontekst, okres, srodowisko, numer_referencyjny):
-        wolania.append({"okres": okres, "srodowisko": srodowisko, "numer_referencyjny": numer_referencyjny})
+    def _spy_adapter(cfg_, conn, *, kontekst, okres, srodowisko, numer_referencyjny, rodzaj=None):
+        wolania.append(
+            {"okres": okres, "srodowisko": srodowisko, "numer_referencyjny": numer_referencyjny, "rodzaj": rodzaj}
+        )
         return 5
 
     monkeypatch.setattr(polecenia, "zamknij_probe_jpk", _spy_adapter)
@@ -1162,7 +1288,40 @@ def test_zamkniecie_probe_po_nierozstrzygnietej_wysylce_wola_adapter_po_potwierd
     ekran._przycisk_zamknij_probe.click()
     qtbot.waitUntil(lambda: ekran._przycisk_zamknij_probe.isEnabled() and bool(wolania), timeout=10000)
 
-    assert wolania == [{"okres": "2026-08", "srodowisko": srodowisko_wysylki_jpk(cfg), "numer_referencyjny": ""}]
+    assert wolania == [
+        {"okres": "2026-08", "srodowisko": srodowisko_wysylki_jpk(cfg), "numer_referencyjny": "", "rodzaj": None}
+    ]
+
+
+def test_zamkniecie_probe_odpowiedz_nie_nie_wola_adaptera_i_zostawia_przycisk(qtbot, watek_gotowy, monkeypatch):
+    """Odpowiedź „Nie” w dialogu zamknięcia próby nie zamyka jej: adapter `zamknij_probe_jpk` nie dostaje wywołania,
+    a przycisk zostaje aktywny i widoczny. Bez tej gałęzi kliknięcie zamykałoby próbę jako odrzuconą i odblokowywało
+    drugą wysyłkę za ten sam okres. Test pilnuje strażnika `if odpowiedz != Yes: return` (C293#2)."""
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    ekran._pokaz_wysylke_nierozstrzygnieta(
+        RuntimeError("bramka nie odpowiedziała"), okres="2026-08", rodzaj="JPK_V7M"
+    )
+    assert not ekran._przycisk_zamknij_probe.isHidden()
+    assert ekran._przycisk_zamknij_probe.isEnabled()
+
+    wolania: list[dict] = []
+    monkeypatch.setattr(polecenia, "zamknij_probe_jpk", lambda *_a, **k: wolania.append(k) or 5)
+    monkeypatch.setattr(vat_modul.QInputDialog, "getText", staticmethod(lambda *_a, **_k: ("", True)))
+    monkeypatch.setattr(
+        vat_modul.QMessageBox, "question", staticmethod(lambda *_a, **_k: QMessageBox.StandardButton.No)
+    )
+
+    ekran._przycisk_zamknij_probe.click()
+    qtbot.wait(100)
+
+    assert wolania == []
+    assert ekran._przycisk_zamknij_probe.isEnabled()
+    assert not ekran._przycisk_zamknij_probe.isHidden()
 
 
 def test_blad_decyzji_o_zakupie_i_listy_zakupow_idzie_do_okna(qtbot, watek_z_profilem, monkeypatch):
@@ -1323,6 +1482,36 @@ def test_suma_podatnika_kwartalnego_nie_nazywa_p51_kwota_do_zaplaty(qtbot, watek
     assert "P_38 (należny) za miesiąc: 230,00 zł" in tekst
 
 
+def test_kwartalnik_ogladajacy_miesiac_widzi_naliczony_miesiaca_bez_p39(qtbot, watek_kwartalny):
+    """Kwartalnik ogląda grudzień bez wpisu nadwyżki z poprzedniego kwartału. Nadwyżka do miesiąca nie należy, więc
+    okno nie pokazuje powodu o nieznanym P_39 ani nie prosi o wpis za miesiąc. Ręcznie: sprzedaż 1000,00 zł netto
+    z VAT 230,00 zł daje należny 230,00 zł; zakup 1000,00 zł netto z VAT 230,00 zł z pełnym prawem do odliczenia
+    daje podatek naliczony miesiąca 230,00 zł. Bez P_48, P_51, P_53 i P_62 (to kwoty kwartału)."""
+    cfg, watek = watek_kwartalny
+    f_sprzedaz = _dodaj_fakture_sprzedazy(
+        watek.conn, numer="FV/2026/7", data="2026-12-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(watek.conn, f_sprzedaz)
+    f_zakup = _dodaj_fakture_zakupu(watek.conn, netto="1000.00", vat="230.00", data="2026-12-10")
+    rv.zasilanie_zakup(watek.conn, f_zakup, prawo_do_odliczenia="pelne")
+
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    _pokaz_okres(qtbot, ekran, "2026-12")
+    qtbot.waitUntil(lambda: "Ewidencja miesiąca" in ekran._etykieta_sumy.text(), timeout=5000)
+
+    tekst = ekran._etykieta_sumy.text()
+    assert "nieznane" not in tekst
+    assert "P_39" not in tekst
+    assert "P_48" not in tekst
+    assert "P_51" not in tekst
+    assert "P_53" not in tekst
+    assert "P_62" not in tekst
+    assert "P_37 (podstawa): 1000,00 zł" in tekst
+    assert "P_38 (należny) za miesiąc: 230,00 zł" in tekst
+    assert "Podatek naliczony miesiąca (bez nadwyżki z poprzedniego kwartału): 230,00 zł" in tekst
+
+
 def test_zmiana_okresu_czysci_zwrot_i_uzasadnienie(qtbot, watek_kwartalny):
     """Zwrot nadwyżki i uzasadnienie korekty są dla jednego okresu. Zmiana okresu wraca je do pustych, żeby nie
     przeszły do pliku za inny miesiąc (C098#7)."""
@@ -1366,3 +1555,78 @@ def test_komunikat_po_generacji_pokazuje_p54_z_terminem(qtbot, watek_z_profilem,
         ekran._przycisk_generuj_v7m.click()
 
     assert any("Zwrot nadwyżki (P_54): 230,00 zł, wskazany w polu P_56" in tekst for tekst in komunikaty)
+
+
+def test_dwie_probe_za_okres_pytaja_o_rodzaj_i_przekazuja_go_do_zamkniecia(qtbot, watek_gotowy, monkeypatch):
+    """Za okres wiszą próby V7M i V7K naraz. Program nie zgaduje, którą zamknąć: okno pyta o rodzaj przed
+    potwierdzeniem i przekazuje wybór do adaptera. Ta sama funkcja co `jpk zamknij-probe --rodzaj`.
+   """
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+
+    cfg, watek = watek_gotowy
+    _wstaw_wiszaca_probe(watek, "2026-08")
+    watek.conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-08', 1, 'JPK_V7K.xml')"
+    )
+    watek.conn.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) "
+        "VALUES ('2026-08', 'test', 'dane_autoryzujace')"
+    )
+    watek.conn.commit()
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    ekran._pole_okres.setText("2026-08")
+    ekran._okres_zapytania_stanu = "2026-08"
+    ekran._pokaz_stan_prob(("JPK_V7M", "JPK_V7K"))
+
+    wolania: list[dict] = []
+
+    def _spy_adapter(cfg_, conn, *, kontekst, okres, srodowisko, numer_referencyjny, rodzaj=None):
+        wolania.append({"okres": okres, "numer_referencyjny": numer_referencyjny, "rodzaj": rodzaj})
+        return 5
+
+    monkeypatch.setattr(polecenia, "zamknij_probe_jpk", _spy_adapter)
+    monkeypatch.setattr(vat_modul.QInputDialog, "getItem", staticmethod(lambda *_a, **_k: ("JPK_V7K", True)))
+    monkeypatch.setattr(vat_modul.QInputDialog, "getText", staticmethod(lambda *_a, **_k: ("", True)))
+    monkeypatch.setattr(vat_modul.QMessageBox, "question", staticmethod(lambda *_a, **_k: QMessageBox.StandardButton.Yes))
+    monkeypatch.setattr(vat_modul.QMessageBox, "information", staticmethod(lambda *_a, **_k: None))
+
+    ekran._przycisk_zamknij_probe.click()
+    qtbot.waitUntil(lambda: ekran._przycisk_zamknij_probe.isEnabled() and bool(wolania), timeout=10000)
+
+    assert wolania == [{"okres": "2026-08", "numer_referencyjny": "", "rodzaj": "JPK_V7K"}]
+
+
+def test_odrzucenie_przy_dopytaniu_odswieza_stan_z_bazy(qtbot, watek_gotowy, monkeypatch):
+    """Dopytanie zwraca odrzucenie: bramka zamyka próbę w bazie. Okno dalej pokazywało „nie ma rozstrzygnięcia”
+    i blokowało wysyłkę. Po błędzie okno czyta stan z bazy, tak jak po błędzie wysyłki, a wyjątek idzie na ekran."""
+    from eliczydlo.bledy import VatJpkError
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+
+    cfg, watek = watek_gotowy
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    ekran._pokaz_wysylke_nierozstrzygnieta(
+        RuntimeError("bramka nie odpowiedziała"), okres="2026-08", rodzaj="JPK_V7M"
+    )
+    zapytania: list[str | None] = []
+    monkeypatch.setattr(ekran, "_zapytaj_o_stan_prob", lambda okres=None: zapytania.append(okres))
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+    odrzucenie = VatJpkError("Bramka odrzuciła deklarację.", kod="jpk.bramka.odrzucenie")
+
+    ekran._blad_dopytania_status(vat_modul._POL_DOPYTAJ_STATUS, odrzucenie)
+
+    assert zapytania == ["2026-08"]
+    assert ekran._blad_wysylki_oczekujacy is odrzucenie
+    assert ekran._przycisk_dopytaj_status.isEnabled()
+
+    # Próba jest już zamknięta w bazie: odczyt stanu nie pokazuje nic, zdejmuje zdanie i pokazuje odrzucenie.
+    pokazane: list[tuple] = []
+    monkeypatch.setattr(vat_modul, "pokaz_blad_domenowy", lambda *a, **k: pokazane.append(a))
+    ekran._pole_okres.setText("2026-08")
+    ekran._okres_zapytania_stanu = "2026-08"
+    ekran._pokaz_stan_prob(())
+
+    assert pokazane == [(ekran, odrzucenie)]
+    assert ekran._etykieta_stan_wysylki.isHidden()
+    assert ekran._przycisk_wyslij.isEnabled()

@@ -20,6 +20,7 @@ jest pełny (art. 113 ust. 9 nie dotyczy), żeby liczby poniżej były ręczne.
 
 from __future__ import annotations
 
+import dataclasses
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -33,11 +34,13 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import podsumowanie
+from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.test_rachunek_vat import RACHUNEK_VAT
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 OKRES = "2026-08"
@@ -102,10 +105,18 @@ def _sprzedaz(
 
 
 def _zakup(
-    conn: sqlite3.Connection, *, numer: str, wplyw: str, netto: str, vat: str, w_rejestrze: bool = True
+    conn: sqlite3.Connection,
+    *,
+    numer: str,
+    wplyw: str,
+    netto: str,
+    vat: str,
+    w_rejestrze: bool = True,
+    srodek_trwaly: bool = False,
 ) -> int:
     """Faktura zakupu z prawem do odliczenia w pełni, zasilona do rejestru zakupu (chyba że
-    `w_rejestrze=False`: wtedy księguje ją usługa KPiR, która sama wpisuje rejestr).
+    `w_rejestrze=False`: wtedy księguje ją usługa KPiR, która sama wpisuje rejestr). `srodek_trwaly`
+    oznacza flagę środka trwałego w rejestrze (K_40/K_41), jeszcze bez wiersza ewidencji.
     `wplyw` to dzień otrzymania (`data_przyjecia_ksef`), od którego liczy się
     okres prawa do odliczenia (art. 86 ust. 10b pkt 1)."""
     cur = conn.execute(
@@ -113,8 +124,8 @@ def _zakup(
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
-        ) VALUES (?, ?, '1112223344', 'Dostawca Sp. z o.o.', '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', 'x.xml')
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
+        ) VALUES (?, ?, '1112223344', 'Dostawca Sp. z o.o.', '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', 'x.xml', 'ok')
         """,
         (
             f"9999999999-{wplyw.replace('-', '')}-{numer.replace('/', '')}-A1",
@@ -125,7 +136,7 @@ def _zakup(
     conn.commit()
     faktura_id = db.wymagany_lastrowid(cur)
     if w_rejestrze:
-        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne", srodek_trwaly=srodek_trwaly)
     return faktura_id
 
 
@@ -295,6 +306,23 @@ def test_ustalony_zakup_z_wczesniejszego_okresu_przechodzi_do_p48_miesiaca_utrat
     assert sierpien.dopisane == frozenset({z0})
     dane_okresu = jpk_dane.zbierz(conn, OKRES, korekty=sierpien)
     assert dane_okresu.p_48_podatek_naliczony == Decimal("805")
+    # Ewidencja: VAT Z0 (115) idzie zbiorczo w K_45 jako dowód WEW (art. 91 ust. 7d, objasnienie 10 do
+    # rozporzadzenia), a K_43 zostaje na zakupach sierpnia Z2 (460) i Z3 (230), bez wiersza Z0.
+    assert dane_okresu.k_43 == Decimal("690")
+    assert dane_okresu.k_45 == Decimal("115")
+    assert dane_okresu.p_45 == Decimal("115")
+    korekty_zakupu = [w for w in dane_okresu.zakup if "k_45" in w.kwoty]
+    assert len(korekty_zakupu) == 1
+    assert korekty_zakupu[0].dokument_zakupu == "WEW"
+    assert korekty_zakupu[0].faktura_zakupu_id is None
+    assert len(dane_okresu.zakup) == 3
+    # Udział MPP (art. 108c ust. 2): VAT Z0 zapłacony w MPP w całości liczy się jak zakup, z którego pochodzi
+    # (115 z 115), a nie znika razem z wierszem zakupu.
+    z_mpp = dataclasses.replace(
+        dane_okresu,
+        zaplacone_mpp=(jpk_dane.ZaplataMpp(faktura_zakupu_id=z0, vat_mpp=Decimal("115"), vat_faktury=Decimal("115")),),
+    )
+    assert z_mpp.vat_naliczony_zaplacony_mpp == Decimal("115")
     assert _pozycja_vat(cfg, conn, OKRES).kwota == Decimal("10695")
 
 
@@ -438,3 +466,90 @@ def test_zaleglosc_vat_za_trzeci_kwartal_po_utracie_zwolnienia_liczy_zakup_przed
 
     uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst_testowy("decyzja kwartalna"))
     assert zaleglosc_vat_kwartalna() == Decimal("9890")
+
+
+def _id_zakupu(conn: sqlite3.Connection, numer: str) -> int:
+    return conn.execute(
+        "SELECT faktura_zakupu_id FROM rejestr_vat_zakup WHERE dowod_zakupu = ?", (numer,)
+    ).fetchone()[0]
+
+
+def _zaplata_mpp(conn: sqlite3.Connection, *, faktura_id: int, vat: str, nr: int) -> None:
+    """Zapłata z wyciągu oznaczona MPP, z podpolem `/VAT/` jak komunikat banku (art. 108c ust. 2)."""
+    conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+        "hash_pozycji, faktura_zakupu_id, zaplata_mpp) VALUES (?, '2026-09-10', ?, ?, 'test.csv', 'csv', ?, ?, 1)",
+        (RACHUNEK_VAT, f"-{vat}", f"Zapłata /VAT/{vat}", f"hash-mpp-{nr}", faktura_id),
+    )
+    conn.commit()
+
+
+def test_kwartal_udzial_mpp_liczy_zakup_dopisany_po_decyzji(cfg_conn):
+    """Liczby ręcznie. III kwartał 2026 (deklaracja za wrzesień). Scenariusz utraty jak wyżej: Z1 (VAT 920)
+    bez decyzji zostaje wyłączony. Z0 z 10.03 (VAT 115) dostaje decyzję i dopisuje się do P_48 sierpnia,
+    czyli miesiąca utraty, a ten jest w tym kwartale. Z2 (VAT 460), Z3 (VAT 230) i Z0 zapłacone w MPP.
+    P_48 kwartału = 460 + 230 + 115 = 805. Licznik MPP = 805 z 805: 100,00 %.
+    Bez przekazania korekt do kwartału licznik wynosi 690 (460 + 230), czyli 85,71 %."""
+    cfg, conn = cfg_conn
+    _scenariusz_utraty(conn)
+    z0 = _zakup(conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z0, kontekst=kontekst_testowy("zakup z marca"))
+    _zaplata_mpp(conn, faktura_id=_id_zakupu(conn, "F/Z2"), vat="460.00", nr=2)
+    _zaplata_mpp(conn, faktura_id=_id_zakupu(conn, "F/Z3"), vat="230.00", nr=3)
+    _zaplata_mpp(conn, faktura_id=z0, vat="115.00", nr=0)
+
+    kwartal = jpk_dane.zbierz_kwartal(
+        conn, "2026-09", korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, "2026-09")
+    ).kwartal_dane
+    assert kwartal.p_48_podatek_naliczony == Decimal("805")
+    assert kwartal.vat_naliczony_zaplacony_mpp == Decimal("805")
+
+    conn.execute("UPDATE profil_podatkowy SET czestotliwosc_jpk = 'kwartalna', metoda_kasowa = 0")
+    conn.commit()
+    udzial = uslugi_rachunek_vat.udzial_mpp_okresu(cfg, conn, "2026-09")
+    assert udzial is not None
+    assert udzial.naliczony == Decimal("805")
+    assert udzial.z_mpp == Decimal("805")
+    assert udzial.procent == Decimal("100.00")
+
+
+def test_decyzja_odmawia_zakupu_srodka_trwalego_z_flaga_bez_wiersza(cfg_conn):
+    """Liczby ręcznie. Zakup z wpływem 03.08.2026, przed utratą 05.08: netto 20 000,00 zł, VAT 4 600,00 zł (23 %),
+    oznaczony w rejestrze jako środek trwały, jeszcze nieprzyjęty do ewidencji. Korekta dla środka trwałego idzie
+    wg art. 91 ust. 7a w zw. z ust. 2 i 3 ustawy o VAT, rozłożona na okres, a program jej nie liczy, więc decyzja
+    jest odmawiana bez względu na wartość. Odmowa nie zostawia wiersza decyzji ani wiersza ewidencji."""
+    cfg, conn = cfg_conn
+    _scenariusz_utraty(conn)
+    srodek = _zakup(conn, numer="F/SRT", wplyw="2026-08-03", netto="20000.00", vat="4600.00", srodek_trwaly=True)
+
+    with pytest.raises(NieprawidloweDaneError, match="środka trwałego"):
+        uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, srodek, kontekst=kontekst_testowy("środek"))
+    assert conn.execute("SELECT COUNT(*) FROM zakup_zwiazany_ze_sprzedaza").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_cofniecie_decyzji_zakupu_ktory_zostal_srodkiem_trwalym_przechodzi(cfg_conn):
+    """Decyzja zapisana, zanim zakup oznaczono jako środek trwały. Od chwili oznaczenia ustawienie odmawia, więc
+    decyzję wpisuje się wprost do tabeli (jak zapisana wcześniej), a potem zakup trafia do ewidencji (flaga i wiersz
+    `srodek_trwaly`). Cofnięcie tej błędnej decyzji ma przejść. Liczby ręcznie: po cofnięciu zakup 4 600 zł VAT jest
+    poza P_48 sierpnia, więc P_48 = 460 + 230 = 690 (Z1 bez decyzji nadal wyłączony)."""
+    cfg, conn = cfg_conn
+    _scenariusz_utraty(conn)
+    srodek = _zakup(conn, numer="F/SRT", wplyw="2026-08-03", netto="20000.00", vat="4600.00", srodek_trwaly=True)
+    conn.execute(
+        "INSERT INTO zakup_zwiazany_ze_sprzedaza (faktura_zakupu_id, data_decyzji) VALUES (?, '2026-08-06')",
+        (srodek,),
+    )
+    conn.execute(
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna, "
+        "faktura_zakupu_id) VALUES ('Maszyna', '4010', '2026-08-03', '20000.00', '0.20', ?)",
+        (srodek,),
+    )
+    conn.commit()
+
+    uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(cfg, conn, srodek, kontekst=kontekst_testowy("cofnięcie"))
+
+    assert conn.execute("SELECT COUNT(*) FROM zakup_zwiazany_ze_sprzedaza").fetchone()[0] == 0
+    korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, OKRES)
+    assert srodek in korekty.wykluczone
+    assert jpk_dane.zbierz(conn, OKRES, korekty=korekty).p_48_podatek_naliczony == Decimal("690")

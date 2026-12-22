@@ -175,13 +175,15 @@ def test_odmowa_dokonczenia_zwalnia_token(klient, csrf_sesji, ustawienia, baza_k
     adres = f"/faktury-sprzedaz/{szkic}/dokoncz"
     token = "odmowa-dokonczenia-0001"
 
+    # Zasiew JDG wpisuje własną historię KPiR, więc odmowa ma nie dopisać ani jednego wiersza ponad stan sprzed.
+    kpir_przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
     pierwsza = klient.post(adres, data=_podstawa(csrf_sesji, token=token))
     druga = klient.post(adres, data=_podstawa(csrf_sesji, token=token))
 
     assert "nie ma niedokończonego księgowania" in pierwsza.text
     assert "nie ma niedokończonego księgowania" in druga.text
     assert "nie została wykonana drugi raz" not in druga.text
-    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == 0
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == kpir_przed
 
 
 # --- zadekretuj ---------------------------------------------------------

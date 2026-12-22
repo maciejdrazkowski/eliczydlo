@@ -22,9 +22,11 @@ from decimal import Decimal
 import pytest
 from PySide6.QtWidgets import QMessageBox
 
+from eliczydlo.bledy import KpirError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens import podatki as podatki_modul
 from eliczydlo.gui.screens.podatki import (
     _ZDANIE_PLATNOSCI_NIEAKTUALNE,
@@ -38,6 +40,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja, wplaty
 from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.test_pit36l_xml import _dane
 
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -670,3 +673,129 @@ def test_ewidencja_pusta_pokazuje_pusty_stan_nie_gola_tabele(qtbot, watek_gotowy
     assert "odliczenie" in ekran._pusty_stan_wplat._opis.text().lower()
     # Podpis pod stosem nie powtarza tego samego zdania drugi raz.
     assert ekran._etykieta_podsumowanie_wplat.text() == ""
+
+
+@pytest.mark.parametrize("rok_odmowy", [2030, 2027])
+def test_pit36l_odmowa_czysci_wynik_poprzedniego_roku(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, rok_odmowy
+):
+    """Rok 2026 liczy się na wyniku z `_dane` (tests/test_pit36l_xml.py): przychód 60 000,00 zł,
+    koszty 10 000,50 zł, dochód 60 000,00 − 10 000,50 = 49 999,50 zł. Rok 2030 nie ma stawek, więc
+    odmawia bramka `czy_dostepne` bez wołania usługi; rok 2027 odmawia usługa (brak remanentu końcowego).
+    Po obu odmowach żadna kwota roku 2026 nie może zostać pod polem."""
+    cfg, watek = watek_gotowy
+    ekran = EkranPodatki(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[1]) or QMessageBox.StandardButton.Ok
+    )
+    bez_okien: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "exec", lambda self: bez_okien.append(self.text()) or QMessageBox.StandardButton.Ok
+    )
+
+    def pit36l_roczny(cfg_, conn, rok, *, kontekst):
+        if rok == 2026:
+            return _dane(2026)
+        raise KpirError(f"Brak remanentu końcowego dla roku {rok}.", kod="kpir.rok_niekompletny")
+
+    monkeypatch.setattr(polecenia, "pobierz_dane_pit36l_roczny", pit36l_roczny)
+
+    ekran._selektor_rok_pit36l.setValue(2026)
+    with pomost_zadan.czekaj_na(qtbot, podatki_modul._POL_PIT36L, timeout=5000):
+        ekran._przycisk_pit36l.click()
+    assert ekran._etykieta_przychod_roczny.text() == "60000,00 zł"  # kontrola pozytywna
+    assert ekran._etykieta_dochod_roczny.text() == "49999,50 zł"
+
+    ekran._selektor_rok_pit36l.setValue(rok_odmowy)
+    ekran._przycisk_pit36l.click()
+    qtbot.waitUntil(lambda: len(ostrzezenia) + len(bez_okien) == 1, timeout=10000)
+    qtbot.waitUntil(ekran._przycisk_pit36l.isEnabled, timeout=5000)
+
+    for etykieta in (
+        ekran._etykieta_przychod_roczny,
+        ekran._etykieta_dochod_roczny,
+        ekran._etykieta_kwota_doplata,
+    ):
+        assert etykieta.text() == "—"
+
+
+def test_skladka_odmowa_czysci_wynik_poprzedniego_miesiaca(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Miesiąc 2026-08 liczy się prawdziwą usługą (jak w teście składki wyżej). Miesiąc 2030-08 nie ma
+    stawek: bramka `czy_dostepne` odmawia oknem, a żadna część wyniku 2026-08 nie może zostać na ekranie."""
+    cfg, watek = watek_gotowy
+    ekran = EkranPodatki(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[1]) or QMessageBox.StandardButton.Ok
+    )
+
+    ekran._pole_miesiac_skladka.setText("2026-08")
+    with pomost_zadan.czekaj_na(qtbot, podatki_modul._POL_SKLADKA_ZDROWOTNA, timeout=5000):
+        ekran._przycisk_przelicz_skladke.click()
+    assert ekran._tabela_wyliczenie_skladki.rowCount() > 0  # kontrola pozytywna
+    assert ekran._etykieta_skladka_do_zaplaty.text() != "—"
+
+    ekran._pole_miesiac_skladka.setText("2030-08")
+    ekran._przycisk_przelicz_skladke.click()
+    assert ostrzezenia == ["Stawki niedostępne"]
+
+    assert ekran._tabela_wyliczenie_skladki.rowCount() == 0
+    assert ekran._tabela_miesiace_skladki.rowCount() == 0
+    assert ekran._etykieta_skladka_do_zaplaty.text() == "—"
+    assert ekran._etykieta_skladka_termin.text() == "—"
+    assert ekran._etykieta_skladka_status.text() == "—"
+    assert ekran._etykieta_dra_skladka.text() == ""
+    assert ekran._etykieta_wyliczenie_skladki_puste.text() == _ZDANIE_WYLICZENIE_NIEPOLICZONE
+
+
+def test_platnosci_odmowa_czysci_zobowiazania_poprzedniego_miesiaca(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Miesiąc 2026-08 pokazuje trzy zobowiązania prawdziwą usługą. Miesiąc 2030-08 odmawia: fałszywka
+    podnosi `podatki.brak_stawek_dla_roku`, bo testowana jest ścieżka odmowy, a nie reguła stawek.
+    Po odmowie tabela i kwoty zobowiązań nie mogą zostać z 2026-08."""
+    cfg, watek = watek_gotowy
+    ekran = EkranPodatki(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+
+    bez_okien: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "exec", lambda self: bez_okien.append(self.text()) or QMessageBox.StandardButton.Ok
+    )
+    prawdziwe = polecenia.pobierz_dane_platnosci
+
+    def platnosci(cfg_, conn, okres, *, kontekst):
+        if okres.startswith("2030"):
+            raise PodatkiError(
+                "Brak zakodowanych stawek podatkowych dla roku 2030.",
+                kod="podatki.brak_stawek_dla_roku",
+            )
+        return prawdziwe(cfg_, conn, okres, kontekst=kontekst)
+
+    monkeypatch.setattr(polecenia, "pobierz_dane_platnosci", platnosci)
+
+    ekran._pole_miesiac_platnosci.setText("2026-08")
+    with pomost_zadan.czekaj_na(qtbot, podatki_modul._POL_PLATNOSCI, timeout=5000):
+        ekran._przycisk_pokaz_platnosci.click()
+    assert ekran._tabela_platnosci.rowCount() == 3  # kontrola pozytywna
+
+    ekran._pole_miesiac_platnosci.setText("2030-08")
+    ekran._przycisk_pokaz_platnosci.click()
+    qtbot.waitUntil(lambda: len(bez_okien) == 1, timeout=10000)
+    qtbot.waitUntil(ekran._przycisk_pokaz_platnosci.isEnabled, timeout=5000)
+
+    assert ekran._tabela_platnosci.rowCount() == 0
+    assert ekran._etykieta_platnosci_puste.text() == _ZDANIE_PLATNOSCI_NIEPOLICZONE
+    for etykieta in (
+        ekran._etykieta_do_zaplaty_razem,
+        ekran._etykieta_po_terminie_razem,
+        ekran._etykieta_uzgodnione_w_banku,
+    ):
+        assert etykieta.text() == "—"

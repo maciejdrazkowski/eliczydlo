@@ -151,6 +151,8 @@ def spolka(tmp_path: Path):
 def spolka_bez_okresu(tmp_path: Path):
     """Spółka BEZ okresu obrotowego — stan bazy tuż po `podmiot zaloz`."""
     podmiot = _zaloz(tmp_path, "sp_zoo", "spolka-bez-okresu", NIP_TESTOWY_SPOLKA)
+    # Program nie zgaduje statusu VAT (config startu zostawia go pusty), więc profil mówi wprost: niezarejestrowana.
+    _profil_vat_spolki(podmiot, "miesieczna", status_vat="niezarejestrowany")
     yield podmiot
     podmiot.conn.close()
 
@@ -164,6 +166,9 @@ def _spolka_po_pierwszym_roku(tmp_path: Path, nazwa: str, status_podatnika: str)
     liczyły się wyłącznie z okresu OTWARTEGO zawierającego dziś, więc
     znikały z ekranu dokładnie wtedy, gdy stawały się prawdziwe."""
     podmiot = _zaloz(tmp_path, "sp_zoo", nazwa, NIP_TESTOWY_SPOLKA)
+    _profil_vat_spolki(
+        podmiot, "miesieczna", status_vat="niezarejestrowany", obowiazuje_od=date(2025, 1, 1)
+    )
     kontekst = kontekst_testowy("przygotowanie ksiąg", nip=NIP_TESTOWY_SPOLKA)
     uslugi_ksiegi.zasiej_plan_kont(
         podmiot.conn, kontekst=kontekst, obowiazuje_od=date(2025, 1, 1)
@@ -372,9 +377,8 @@ def test_termin_sprawozdania_nie_przesuwa_sie_na_dzien_roboczy() -> None:
     (czwartek), a dla roku kończącego się 30.11.2025 — 28.02.2026, czyli
     SOBOTA. Bierzemy ten drugi.
 
-    MUTACJA-DOWOD: przeniesienie sprawozdania z `terminy_
-    jednorazowe_nieprzesuwane` do `terminy_jednorazowe` czerwieni ten
-    test — data wskoczyłaby na poniedziałek 02.03.2026."""
+    Ten test pilnuje samej reguły `najblizsze`: sprawozdanie bez przesunięcia zostaje w sobocie. Pozycję
+    w `_terminy_spolki` pilnuje `test_sprawozdanie_spolki_nie_przesuwa_sie_w_terminach_podmiotu` na końcu pliku."""
     ustawowa = uslugi_skrzynka._termin_sprawozdania(date(2025, 11, 30))
     assert ustawowa == date(2026, 2, 28)
     assert ustawowa.weekday() == 5, "pomiar stracił sens — to już nie sobota"
@@ -394,7 +398,7 @@ def test_skrzynka_spolki_ma_termin_sprawozdania_bez_pozycji_jpk_kr_bez_daty(
     spolka_po_pierwszym_roku: Podmiot,
 ) -> None:
     """Sprawozdanie ma termin i zdanie, że program go nie wytwarza. JPK_KR_PD
-    nie wisi już jako pozycja bez daty: spolka bez profilu VAT (config: niezarejestrowana)
+    nie wisi już jako pozycja bez daty: spółka z profilem VAT niezarejestrowana
     nie ma obowiązku za 2026, a termin liczy `_terminy_jpk_kr_pd`."""
     pozycje = _skrzynka_w_dniu(spolka_po_pierwszym_roku, date(2026, 2, 10)).pozycje
     sprawozdanie = [p for p in pozycje if "Sprawozdanie finansowe" in p.tytul]
@@ -449,6 +453,21 @@ def test_miesiecznik_dostaje_termin_zaliczki_za_lipiec(spolka: Podmiot) -> None:
     assert len(terminy) == 1, [t.opis for t in terminy]
     assert terminy[0].data == date(2026, 8, 20), terminy[0]
     assert "2026-07" in terminy[0].opis, terminy[0].opis
+
+
+def test_spolka_bez_statusu_vat_nie_ma_zgadnietego_terminu_jpk_v7_jest_brak(
+    spolka_bez_kartoteki: Podmiot,
+) -> None:
+    """Status VAT w configu pusty, profilu brak: JPK_V7 nie dostaje zgadniętego terminu, tylko jeden
+    brak z naprawą profilu. Najbliższy termin JPK_V7 to 25.08.2026, więc okres to lipiec 2026."""
+    assert not any("JPK_V7" in t.opis for t in _terminy(spolka_bez_kartoteki, _DZISIAJ))
+    pozycje = _skrzynka(spolka_bez_kartoteki).pozycje
+    assert [p for p in pozycje if p.termin is not None and "JPK_V7" in p.tytul] == []
+    braki = [p for p in pozycje if p.identyfikator == "termin:jpk-vat-nieustalony:2026-07"]
+    assert len(braki) == 1, [p.identyfikator for p in pozycje]
+    assert braki[0].kategoria == "Zablokowane"
+    assert braki[0].termin is None
+    assert "podatki profil zapisz" in braki[0].naprawa, braki[0].naprawa
 
 
 def test_bez_kartoteki_zaden_termin_zaliczki_tylko_powod(
@@ -515,12 +534,14 @@ def test_zadna_naprawa_spolki_nie_wola_kpir_zamknij(spolka: Podmiot) -> None:
     assert winne == [], winne
 
 
-def _profil_vat_spolki(podmiot: Podmiot, czestotliwosc: str) -> None:
+def _profil_vat_spolki(
+    podmiot: Podmiot, czestotliwosc: str, *, status_vat: str = "czynny", obowiazuje_od: date = _START
+) -> None:
     podatki_profil.zapisz(
         podmiot.conn,
-        obowiazuje_od=_START,
+        obowiazuje_od=obowiazuje_od,
         forma_opodatkowania="liniowy",
-        status_vat="czynny",
+        status_vat=status_vat,
         czestotliwosc_jpk=czestotliwosc,
         metoda_kasowa=False,
         kod_urzedu_skarbowego="0202",
@@ -724,7 +745,7 @@ def test_bez_okresu_obrotowego_jedna_pozycja_ostrzegawcza(
     assert [p for p in pozycje if p.termin is not None and "CIT-8" in p.tytul] == []
     # Żadnej DATY zaliczki CIT — ani jednej pozycji z terminem.
     assert [p for p in pozycje if "Zaliczka CIT" in p.tytul and p.termin is not None] == []
-    # Żadnego terminu JPK_V7: config startu mówi „niezarejestrowany", więc
+    # Żadnego terminu JPK_V7: profil VAT od startu mówi „niezarejestrowany”, więc
     # VAT nie dotyczy i reguły z kalendarza nie ma (`_reguly_jpk`).
     assert not any("JPK_V7" in p.tytul for p in pozycje), [p.tytul for p in pozycje]
 
@@ -1060,10 +1081,15 @@ def test_spolka_dostaje_vat_r_i_zawiadomienie_kwartalne(spolka: Podmiot) -> None
     żadnego z nich, bo oba terminy były tylko w gałęzi JDG.
 
     MUTACJA-DOWOD: usunięcie `_terminy_vat_r` albo `_terminy_zawiadomienia_kwartalnego` z gałęzi spółki gubi tę datę."""
-    for od, status, czestotliwosc in ((date(2026, 6, 1), "zwolniony", "miesieczna"), (date(2027, 1, 1), "czynny", "kwartalna")):
+    # Pierwszy profil domyka się 31.12.2026: profil bez końca nachodziłby na drugi i baza by go odrzuciła.
+    for od, do, status, czestotliwosc in (
+        (date(2026, 6, 1), date(2026, 12, 31), "zwolniony", "miesieczna"),
+        (date(2027, 1, 1), None, "czynny", "kwartalna"),
+    ):
         podatki_profil.zapisz(
             spolka.conn,
             obowiazuje_od=od,
+            obowiazuje_do=do,
             forma_opodatkowania="liniowy",
             status_vat=status,
             czestotliwosc_jpk=czestotliwosc,
@@ -1106,3 +1132,35 @@ def test_drugi_identyczny_wpis_zdarzenia_odmawia_bez_zapisu(spolka: Podmiot) -> 
 
     uslugi_zdarzenia.zapisz_zdarzenie(spolka.conn, rodzaj="wykreslenie", data=date(2028, 3, 21), kontekst=kontekst)
     assert len(uslugi_zdarzenia.odczytaj(spolka.conn, "wykreslenie")) == 2
+
+
+@pytest.fixture
+def spolka_z_okresem_do_listopada(tmp_path: Path):
+    """Spółka z zakończonym okresem 01.12.2024–30.11.2025, bez kartoteki i bez zamknięcia okresu. Sprawozdanie
+    za ten okres ma ustawowy termin 28.02.2026, czyli sobotę."""
+    podmiot = _zaloz(tmp_path, "sp_zoo", "spolka-listopadowa", NIP_TESTOWY_SPOLKA)
+    kontekst = kontekst_testowy("przygotowanie ksiąg", nip=NIP_TESTOWY_SPOLKA)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        podmiot.conn, kontekst=kontekst, nazwa="2025", data_od=date(2024, 12, 1), data_do=date(2025, 11, 30)
+    )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=date(2024, 12, 1))
+    uslugi_ksiegi.zasiej_plan_kont(podmiot.conn, kontekst=kontekst, obowiazuje_od=date(2024, 12, 1))
+    yield podmiot
+    podmiot.conn.close()
+
+
+def test_sprawozdanie_spolki_nie_przesuwa_sie_w_terminach_podmiotu(spolka_z_okresem_do_listopada: Podmiot) -> None:
+    """Termin sprawozdania za okres 2025 (dzień bilansowy 30.11.2025) podaje `terminy_podmiotu`, czyli
+    `_terminy_spolki`, a nie sam `terminarz.najblizsze`. 28.02.2026 to sobota i zostaje na tym dniu: sprawozdanie
+    to obowiązek z ustawy o rachunkowości, a nie termin podatkowy z art. 12 Ordynacji podatkowej.
+
+    MUTACJA-DOWOD: przeniesienie sprawozdania z `terminy_jednorazowe_nieprzesuwane` do `terminy_jednorazowe`
+    w `_terminy_spolki` czerwieni ten test, bo data wskoczy na poniedziałek 02.03.2026."""
+    sprawozdanie = [
+        t
+        for t in _terminy(spolka_z_okresem_do_listopada, date(2026, 1, 10))
+        if t.opis.startswith("Sprawozdanie finansowe za okres obrotowy 2025")
+    ]
+
+    assert [t.data for t in sprawozdanie] == [date(2026, 2, 28)], sprawozdanie
+    assert sprawozdanie[0].data.weekday() == 5, "pomiar stracił sens: termin nie wypada w sobotę"
