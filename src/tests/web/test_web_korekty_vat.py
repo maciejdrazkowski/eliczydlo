@@ -53,6 +53,33 @@ def test_pojazd_z_formularza_zapisuje_wiersz_rejestru(klient, csrf_sesji, baza_k
     assert [tuple(w) for w in wiersze] == [("0.5", 0, 0)]
 
 
+@pokrywa_mutacje("wpisz_pojazd_vat")
+def test_pojazd_100_procent_z_konstrukcja_z_formularza_zapisuje_podstawe(klient, csrf_sesji, baza_ksiegowa):
+    """Zaznaczona „konstrukcja” daje 100 % bez przewozu i ewidencji. Wiersz niesie flagę, a odmowy nie ma."""
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+
+    odp = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "udzial": "100",
+            "konstrukcja": "1",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text[:300]
+    wiersze = baza_ksiegowa.execute(
+        "SELECT udzial, konstrukcja_wyklucza_prywatne, odprzedaz_najem_bez_ewidencji "
+        "FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [("1", 1, 0)]
+
+
 def test_pojazd_100_procent_bez_podstawy_to_odmowa_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
     faktura = _dodaj_fakture_zakupu(
         baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"

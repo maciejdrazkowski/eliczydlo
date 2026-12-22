@@ -555,6 +555,8 @@ def korekty_pojazd(
     przebieg: str = Form(""),
     przewoz: str = Form(""),
     srodek: str = Form(""),
+    konstrukcja: str = Form(""),
+    odprzedaz: str = Form(""),
 ) -> Response:
     """Pojazd z zakupu (art. 86a). Ta sama usługa co CLI `korekty-vat pojazd` i okno."""
     faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
@@ -569,6 +571,8 @@ def korekty_pojazd(
             ewidencja_przebiegu=bool(przebieg),
             przewoz_10_osob=bool(przewoz),
             srodek_trwaly=bool(srodek),
+            konstrukcja_wyklucza_prywatne=bool(konstrukcja),
+            odprzedaz_najem_bez_ewidencji=bool(odprzedaz),
             kontekst=kon.kontekst(f"strona: pojazd z faktury zakupu {faktura}"),
         )
         return f"Pojazd z faktury zakupu {faktura} zapisany: odliczenie {udzial_procent} % VAT."

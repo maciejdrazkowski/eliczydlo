@@ -2354,6 +2354,8 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 ewidencja_przebiegu=args.ewidencja_przebiegu,
                 przewoz_10_osob=args.przewoz_10_osob,
                 srodek_trwaly=args.srodek_trwaly,
+                konstrukcja_wyklucza_prywatne=args.konstrukcja_wyklucza_prywatne,
+                odprzedaz_najem_bez_ewidencji=args.odprzedaz_najem_bez_ewidencji,
                 kontekst=_kontekst(cfg, "korekty-vat pojazd"),
             )
             print(f"Pojazd z faktury zakupu #{args.faktura_zakup}: odliczenie {args.udzial} % VAT.")
@@ -17146,6 +17148,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kv_pojazd.add_argument("--udzial", type=int, choices=[50, 100], required=True, help="procent VAT")
     kv_pojazd.add_argument("--ewidencja-przebiegu", action="store_true")
     kv_pojazd.add_argument("--przewoz-10-osob", action="store_true")
+    kv_pojazd.add_argument(
+        "--konstrukcja-wyklucza-prywatne", action="store_true",
+        help="100 %%: konstrukcja wyklucza użycie prywatne (art. 86a ust. 4 pkt 2 i ust. 9; zaświadczenie z ust. 10)",
+    )
+    kv_pojazd.add_argument(
+        "--odprzedaz-najem-bez-ewidencji", action="store_true",
+        help="100 %%: przeznaczony wyłącznie do odprzedaży albo najmu, dzierżawy, leasingu (art. 86a ust. 5 pkt 1)",
+    )
     kv_pojazd.add_argument("--srodek-trwaly", action="store_true")
     kv_zmiana = korekty_vat_sub.add_parser(
         "zmiana-przeznaczenia", help="zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b)"

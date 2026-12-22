@@ -4164,6 +4164,8 @@ def wpisz_pojazd_vat(
     przewoz_10_osob: bool,
     srodek_trwaly: bool,
     kontekst: Kontekst,
+    konstrukcja_wyklucza_prywatne: bool = False,
+    odprzedaz_najem_bez_ewidencji: bool = False,
 ) -> None:
     """Pojazd z zakupu i udział VAT do odliczenia (art. 86a): ta sama usługa co CLI
     `korekty-vat pojazd`, okno i strona."""
@@ -4175,6 +4177,8 @@ def wpisz_pojazd_vat(
         przewoz_10_osob=przewoz_10_osob,
         srodek_trwaly=srodek_trwaly,
         kontekst=kontekst,
+        konstrukcja_wyklucza_prywatne=konstrukcja_wyklucza_prywatne,
+        odprzedaz_najem_bez_ewidencji=odprzedaz_najem_bez_ewidencji,
     )
 
 
