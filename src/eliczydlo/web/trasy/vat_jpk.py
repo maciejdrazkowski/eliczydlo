@@ -57,6 +57,7 @@ from eliczydlo.web.okres_miesiaca import (
     wykonaj_lub_409,
 )
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi.jpk import NAZWA_NALICZONEGO_MIESIACA, srodowisko_wysylki_jpk
 from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.strony import SZABLONY
@@ -114,7 +115,23 @@ _BANER_VAT_INNY = (
 NIE_DOTYCZY_WYSYLKI = podatki_profil.TEKST_VAT_NIE_DOTYCZY
 
 
-def _blad_wysylki(stan: str) -> str:
+def _brak_metody_wysylki(cfg: Konfiguracja) -> str:
+    """Tekst braku metody za okres. JDG dostaje dotychczasowy tekst z profilem podatkowym, spółka wskazanie
+    kartoteki statusu VAT (ekran „VAT i JPK”, `vat-spolki popraw` albo `vat-spolki ustal`)."""
+    if cfg.rodzaj_ksiegi == "ksiegi_handlowe":
+        return (
+            "Metoda rozliczenia VAT nieznana (brak profilu obejmującego cały okres) — "
+            "wysyłka JPK jest wyłączona. Uzupełnij kartotekę statusu VAT spółki na ekranie „VAT i JPK” "
+            "(`vat-spolki popraw` albo `vat-spolki ustal`). " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
+        )
+    return (
+        "Metoda rozliczenia VAT nieznana (brak profilu obejmującego cały okres) — "
+        "wysyłka JPK jest wyłączona. Uzupełnij profil na ekranie kartoteki "
+        "„Profile podatkowe”. " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
+    )
+
+
+def _blad_wysylki(stan: str, cfg: Konfiguracja) -> str:
     """Zdanie odmowy wysyłki JPK_V7M, gdy stan metody z okresu nie jest `miesieczna`:
     tekst z profilu dla VAT nie dotyczy, ostrzeżenie o brakującym profilu, a dla
     kwartalnika wskazanie toru JPK_V7K."""
@@ -122,24 +139,17 @@ def _blad_wysylki(stan: str) -> str:
         return NIE_DOTYCZY_WYSYLKI
     if stan == "kwartalna":
         return "Za ten okres program składa JPK_V7K (metoda kwartalna): wyślij go z ekranu JPK_V7K."
-    return _BRAK_METODY_WYSYLKI
+    return _brak_metody_wysylki(cfg)
 
 
-def _blad_wysylki_v7k(stan: str) -> str:
+def _blad_wysylki_v7k(stan: str, cfg: Konfiguracja) -> str:
     """Odmowa wysyłki JPK_V7K, gdy stan z okresu nie jest `kwartalna`: odwrotny tor
     wobec `_blad_wysylki`, ta sama treść o VAT nie dotyczy i o braku profilu."""
     if stan == "nie_dotyczy":
         return NIE_DOTYCZY_WYSYLKI
     if stan == "miesieczna":
         return "Za ten okres program składa JPK_V7M (metoda miesięczna): wyślij go z ekranu JPK_V7M."
-    return _BRAK_METODY_WYSYLKI
-
-
-_BRAK_METODY_WYSYLKI = (
-    "Metoda rozliczenia VAT nieznana (brak profilu obejmującego cały okres) — "
-    "wysyłka JPK jest wyłączona. Uzupełnij profil na ekranie kartoteki "
-    "„Profile podatkowe”. " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
-)
+    return _brak_metody_wysylki(cfg)
 
 
 def _sumy_okresu(dane: Any, *, kwartalna: bool) -> list[tuple[str, str]]:
@@ -231,6 +241,7 @@ def _widok(
         "baner": _BANER_VAT.get(status, _BANER_VAT_INNY),
         "wysylka_dotyczy": status in STATUSY_WYSYLKI,
         "nie_dotyczy_wysylki": NIE_DOTYCZY_WYSYLKI,
+        "brak_metody": _brak_metody_wysylki(kon.cfg),
         "pkpir": dostepny(ekrany_gui.TOR_KPIR, kon.cfg),
         "kolumny_sprzedazy": _KOLUMNY_SPRZEDAZY,
         "kolumny_zakupu": _KOLUMNY_ZAKUPU,
@@ -1167,7 +1178,7 @@ def wyslij(
             kon.cfg, kon.conn, napis, kontekst=kon.kontekst(f"VAT i JPK: metoda za {napis}")
         )
         if stan != "miesieczna":
-            return fragment_zadania(request, None, blad=_blad_wysylki(stan), status=409)
+            return fragment_zadania(request, None, blad=_blad_wysylki(stan, kon.cfg), status=409)
         sprawdz_potwierdzenie(potwierdzenie, f"WYSLIJ JPK {napis}")
         try:
             zadanie = kolejka.zlec(
@@ -1290,7 +1301,7 @@ def wyslij_v7k(
             kon.cfg, kon.conn, napis, kontekst=kon.kontekst(f"VAT i JPK: metoda za {napis}")
         )
         if stan != "kwartalna":
-            return fragment_zadania(request, None, blad=_blad_wysylki_v7k(stan), status=409)
+            return fragment_zadania(request, None, blad=_blad_wysylki_v7k(stan, kon.cfg), status=409)
         sprawdz_potwierdzenie(potwierdzenie, f"WYSLIJ JPK_V7K {napis}")
         try:
             zadanie = kolejka.zlec(

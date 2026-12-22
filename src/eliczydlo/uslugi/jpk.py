@@ -385,7 +385,7 @@ def _wymagaj_metody_kasowej_jpk(
         # Metoda kasowa: JPK wychodzi z zapłat, o ile profil jest kwartalny i podatnik mały.
         try:
             podatki_vat_kasowy.wymagaj_metody_kasowej(
-                conn, dzien=dni[0], jpk=nazwa, od_dzialalnosci=cfg.data_rozpoczecia
+                conn, dni=dni, jpk=nazwa, od_dzialalnosci=cfg.data_rozpoczecia
             )
         except PodatkiError as blad:
             raise VatJpkError(
@@ -393,7 +393,7 @@ def _wymagaj_metody_kasowej_jpk(
                 kod=f"jpk.{nazwa.lower()}_metoda_kasowa",
             ) from blad
         return
-    zdanie = podatki_profil.komunikat_metody_kasowej(metoda)
+    zdanie = podatki_profil.komunikat_metody_kasowej(conn, metoda)
     if zdanie is not None:
         raise VatJpkError(
             f"JPK_{nazwa} za {okres} nie powstaje. {zdanie}",
@@ -503,6 +503,23 @@ def _miejsce_metody_jpk(cfg: Konfiguracja) -> str:
     return "ekran kartoteki „Profile podatkowe”"
 
 
+def _co_uzupelnic(cfg: Konfiguracja, nazwa: str, *, kwartalna: bool) -> str:
+    """Zdanie „CO UZUPEŁNIĆ” odmowy JPK za `nazwa` (V7M albo V7K). Spółka uzupełnia kartotekę statusu VAT: wpis
+    bez odpowiedzi poprawia `vat-spolki popraw` z częstotliwością JPK i metodą kasową, a okres bez wpisu dodaje
+    `vat-spolki ustal`. Profilu podatkowego spółka nie ma, więc tekst o nim zostaje tylko dla JDG."""
+    if cfg.rodzaj_ksiegi == "ksiegi_handlowe":
+        return (
+            "CO UZUPEŁNIĆ: kartoteka statusu VAT spółki na ekranie „VAT i JPK”: `vat-spolki popraw` z częstotliwością "
+            "JPK i metodą kasową dla wpisu bez odpowiedzi albo `vat-spolki ustal` dla okresu bez wpisu, "
+            f"po czym wygeneruj {nazwa} ponownie.\n"
+        )
+    czestotliwosc = " „kwartalna”" if kwartalna else ""
+    return (
+        "CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj wpis czynnego podatnika VAT "
+        f"z częstotliwością JPK{czestotliwosc}, obejmujący ten okres, po czym wygeneruj {nazwa} ponownie.\n"
+    )
+
+
 def _wymagaj_metody_kwartalnej(
     conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
 ) -> None:
@@ -536,9 +553,7 @@ def _wymagaj_metody_kwartalnej(
             f"Brak profilu podatkowego obejmującego cały okres {okres} — program nie "
             "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
             "ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
-            f"CO UZUPEŁNIĆ: {_miejsce_metody_jpk(cfg)} — dodaj wpis czynnego podatnika VAT "
-            "z częstotliwością JPK „kwartalna”, obejmujący ten okres, po czym wygeneruj "
-            "JPK_V7K ponownie.\n"
+            + _co_uzupelnic(cfg, "JPK_V7K", kwartalna=True)
             + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
             kod="jpk.v7k_brak_profilu",
         )
@@ -587,8 +602,7 @@ def _wymagaj_metody_miesiecznej(
             f"Brak profilu podatkowego obejmującego cały okres {okres} — program nie "
             "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
             "ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
-            f"CO UZUPEŁNIĆ: {_miejsce_metody_jpk(cfg)} — dodaj wpis czynnego podatnika VAT "
-            "z częstotliwością JPK, obejmujący ten okres, po czym wygeneruj JPK_V7M ponownie.\n"
+            + _co_uzupelnic(cfg, "JPK_V7M", kwartalna=False)
             + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
             kod="jpk.v7m_brak_profilu",
         )

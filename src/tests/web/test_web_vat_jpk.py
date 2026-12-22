@@ -1817,6 +1817,43 @@ def test_spolka_bez_odpowiedzi_o_metode_odmawia_i_wskazuje_kartoteke_spolki(
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_strona_spolki_bez_metody_nieznanej_wskazuje_kartoteke_spolki(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Wiersz spółki bez częstotliwości JPK (metoda nieznana): strona mówi, gdzie ją uzupełnić, czyli ekran „VAT i JPK”
+    i `vat-spolki popraw`. Słowo „Profile podatkowe” zostaje tylko dla JDG, bo spółka profilu nie ma."""
+    zaloguj(klient, zegar)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
+    baza_ksiegowa.execute(
+        "INSERT INTO profil_vat_spolki (obowiazuje_od, obowiazuje_do, status_vat, podstawa) "
+        "VALUES ('2026-01-01', NULL, 'czynny', 'zgłoszenie VAT-R')"
+    )
+    baza_ksiegowa.commit()
+
+    tekst = html.unescape(klient.get(f"/vat-jpk?okres={OKRES}").text)
+
+    assert "metoda rozliczenia VAT nieznana" in tekst
+    assert "vat-spolki popraw" in tekst
+    assert "VAT i JPK" in tekst
+    assert "Profile podatkowe" not in tekst
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg"])
+def test_jdg_bez_metody_nieznanej_wskazuje_profil_podatkowy(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """JDG bez profilu obejmującego okres: strona wskazuje profil podatkowy, nie kartotekę spółki."""
+    zaloguj(klient, zegar)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
+
+    tekst = html.unescape(klient.get(f"/vat-jpk?okres={OKRES}").text)
+
+    assert "metoda rozliczenia VAT nieznana" in tekst
+    assert "Profile podatkowe" in tekst
+    assert "vat-spolki popraw" not in tekst
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_spolka_stary_wiersz_bez_odpowiedzi_daje_sie_poprawic_na_stronie(
     klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
