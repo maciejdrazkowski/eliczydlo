@@ -24,6 +24,7 @@ from eliczydlo.place import lista as lista_plac
 from eliczydlo.place import pit11 as place_pit11
 from eliczydlo.place import pit8ar as place_pit8ar
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 NOWA = "0333_naleznosc_umowy_ryczalt"
@@ -80,11 +81,14 @@ def _zapisy_ryczaltu(conn) -> list[tuple]:
     )]
 
 
-def _zlecenie(cfg, conn, kontekst, nr: int, naleznosc: str | None) -> int:
+def _zlecenie(
+    cfg, conn, kontekst, nr: int, naleznosc: str | None, *,
+    imie: str = "Anna", nazwisko: str = "Testowa", do_tekst: str | None = None,
+) -> int:
     return uslugi_place.zapisz_umowe_placowa(
         cfg, conn, kontekst=kontekst,
-        imie="Anna", nazwisko="Testowa", pesel=_pesel(nr),
-        rodzaj="umowa_zlecenia", obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None,
+        imie=imie, nazwisko=nazwisko, pesel=_pesel(nr),
+        rodzaj="umowa_zlecenia", obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=do_tekst,
         wynagradzany=True, kod_tytulu="041100", kup="procent20", zarzad_inny_platnik=None,
         pit2=False, ppk="nie_uczestniczy", dobrowolne_chorobowe=False, wymiar_etatu=None,
         naleznosc_umowy_tekst=naleznosc,
@@ -243,3 +247,62 @@ def test_pozycja_sprzed_migracji_bez_kwoty_zatwierdza_sie_wedlug_zapisu(tmp_path
 
     assert [tuple(w) for w in conn.execute("SELECT status FROM lista_plac")] == [("zatwierdzona",)]
     assert lista_plac.ryczalt_po_miesiacu_wyplaty(conn) == {"2027-01": Decimal("150")}
+
+
+def test_migracja_0404_uzupelnia_stare_wiersze_progiem_podstawa_i_etatem(tmp_path, kontekst):
+    """Wiersze sprzed 0404 dostają flagę z tego samego warunku, którym program je czytał: zlecenie albo dzieło,
+    podstawa rezydenta, brutto dodatnie i nie większe niż 200 zł, bez umowy o pracę w miesiącu należności.
+    Każdy wiersz dodaje usługa, bez wstawiania wprost do bazy. Ręcznie: 200,00 nie przekracza progu, 200,01 już tak;
+    dzieło 150 zł idzie ryczałtem; zlecenie nierezydenta idzie 20 %, a nie 12 %; zlecenie osoby z etatem w miesiącu
+    należności idzie skalą."""
+    cfg = _cfg(tmp_path)
+    conn = _baza(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    lista = _lista(cfg, conn, kontekst)
+
+    zlecenie_200 = _zlecenie(cfg, conn, kontekst, 11, "200,00")
+    zlecenie_200_01 = _zlecenie(cfg, conn, kontekst, 12, "200,01")
+    dzielo_150 = uslugi_place.zapisz_umowe_placowa(
+        cfg, conn, kontekst=kontekst,
+        imie="Anna", nazwisko="Testowa", pesel=_pesel(13),
+        rodzaj="umowa_o_dzielo", obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None,
+        wynagradzany=True, kod_tytulu=None, kup="tworca", pit2=False, ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False, wymiar_etatu=None, dzielo_na_rzecz_pracodawcy=False,
+        naleznosc_umowy_tekst="150,00",
+    )
+    zlecenie_nierezydenta = _zlecenie(cfg, conn, kontekst, 14, "150,00", imie="Ola", nazwisko="Obca")
+    osoba_nierezydenta = conn.execute(
+        "SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", (zlecenie_nierezydenta,)
+    ).fetchone()[0]
+    uslugi_rezydencja.ustaw(
+        cfg, conn, kontekst=kontekst, odbiorca="Ola Obca", osoba="fizyczna", kraj="DE",
+        ubezpieczony_id=osoba_nierezydenta,
+    )
+    # Zlecenie kończy się 15 grudnia, a od 16 grudnia ta sama osoba ma umowę o pracę: etat jest w miesiącu należności.
+    zlecenie_z_etatem = _zlecenie(cfg, conn, kontekst, 15, "150,00", do_tekst="2026-12-15")
+    uslugi_place.zapisz_umowe_placowa(
+        cfg, conn, kontekst=kontekst,
+        imie="Anna", nazwisko="Testowa", pesel=_pesel(15),
+        rodzaj="umowa_o_prace", obowiazuje_od_tekst="2026-12-16", obowiazuje_do_tekst=None,
+        wynagradzany=True, kod_tytulu="011000", kup="podstawowe", pit2=True, ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False, wymiar_etatu="1/1",
+    )
+
+    _pozycja(cfg, conn, kontekst, lista_id=lista, umowa_id=zlecenie_200, brutto="200,00", godziny="5")
+    _pozycja(cfg, conn, kontekst, lista_id=lista, umowa_id=zlecenie_200_01, brutto="200,01", godziny="5")
+    _pozycja(cfg, conn, kontekst, lista_id=lista, umowa_id=dzielo_150, brutto="150,00", godziny="")
+    _pozycja(cfg, conn, kontekst, lista_id=lista, umowa_id=zlecenie_nierezydenta, brutto="150,00", godziny="4")
+    _pozycja(cfg, conn, kontekst, lista_id=lista, umowa_id=zlecenie_z_etatem, brutto="150,00", godziny="4")
+
+    _cofnij_0333_i_0404(conn)
+    assert {NOWA, ZAPIS_RYCZALTU} <= set(db.migruj(conn))
+
+    # Ręcznie: 200,00 nie przekracza 200 zł, więc 1; 200,01 przekracza, więc 0; dzieło 150 zł idzie ryczałtem, więc 1.
+    # Zlecenie nierezydenta dostaje podstawę 20 %, a zlecenie osoby z etatem w miesiącu należności idzie skalą: oba 0.
+    assert _zapisy_ryczaltu(conn) == [
+        (zlecenie_200, 1),
+        (zlecenie_200_01, 0),
+        (dzielo_150, 1),
+        (zlecenie_nierezydenta, 0),
+        (zlecenie_z_etatem, 0),
+    ]
