@@ -221,7 +221,10 @@ def test_ryczalt_kwartalny_od_2027_zdejmuje_miesieczne_i_daje_kwartalna(tmp_path
     po_terminie = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 21))
     wplaty = [(t.data, t.opis) for t in po_terminie if t.opis.startswith("Ryczałt od przychodów")]
     assert wplaty == [(date(2027, 4, 20), "Ryczałt od przychodów ewidencjonowanych za I kwartał 2027")]
-    assert date(2027, 2, 20) not in {t.data_ustawowa for t in po_terminie}
+    # 20.02.2027 niesie tylko termin ZUS (DRA za styczeń), a nie miesięczny ryczałt: ten termin jest poprawny.
+    assert [t.opis for t in po_terminie if t.data_ustawowa == date(2027, 2, 20)] == [
+        "ZUS DRA i składka zdrowotna za poprzedni miesiąc"
+    ]
 
 
 def test_brak_profilu_na_1_stycznia_zeznania_daje_brak_a_nie_pit_36l(tmp_path, conn):

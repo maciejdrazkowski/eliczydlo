@@ -191,3 +191,31 @@ def test_korekta_dziedziczy_flage_i_stawke_punktu_4(baza):
     assert korekta.podmiot_powiazany is True
     assert korekta.korygowany_id == wpis.id
     assert oryginal.id != wpis.id
+
+
+def test_prog_pkt_4_liczy_tylko_biezacy_rok_nie_poprzedni(baza):
+    # Ręcznie: 2026 r. 100 000 zł, cały w progu, 8,5 %. Próg jest roczny: 2027 r. zaczyna od zera, więc
+    # 10 000 zł to 8,5 % (850 zł). Gdyby suma sięgała do 2026 r., wpis 2027 r. miałby 12,5 %.
+    _cfg, conn = baza
+    assert _wpisz(conn, data=date(2026, 3, 1), kwota="100000", punkt="4", dowod="FV/a").stawka_procent == "8.5"
+    assert _wpisz(conn, data=date(2027, 1, 5), kwota="10000", punkt="4", dowod="FV/b").stawka_procent == "8.5"
+
+
+def test_korekta_zmniejszajaca_sume_przywraca_nizsza_stawke_kolejnemu_wpisowi(baza):
+    # Ręcznie: 2026 r. wpis 100 000 zł (8,5 %), korekta -50 000 zł: suma roku 50 000 zł. Kolejny wpis 50 000 zł:
+    # narastająco 50 000 + 50 000 = 100 000 zł, cały w progu, 8,5 %. Bez korekty w sumie suma byłaby 100 000 zł
+    # przed wpisem, a cały wpis 50 000 zł ponad próg, czyli 12,5 %.
+    _cfg, conn = baza
+    pierwszy = _wpisz(conn, data=date(2026, 1, 10), kwota="100000", punkt="4", dowod="FV/a")
+    uslugi_ryczalt.skoryguj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        id_wpisu=pierwszy.id,
+        kwota=Decimal("50000"),
+        numer_dowodu="FV/a-k",
+        data_uzyskania=date(2026, 3, 5),
+        data_wpisu=date(2026, 3, 5),
+        dzisiaj=DZISIAJ_2027,
+    )
+    kolejny = _wpisz(conn, data=date(2026, 6, 1), kwota="50000", punkt="4", dowod="FV/b")
+    assert kolejny.stawka_procent == "8.5"

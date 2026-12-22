@@ -189,13 +189,38 @@ def zloz_deklaracje_ioss(
     rok: int,
     miesiac: int,
     zlozono: date,
+    dzisiaj: date,
     identyfikator: str | None = None,
 ) -> int:
-    """Odnotowuje złożenie deklaracji IOSS za miesiąc (wpis w rejestrze złożeń, kanał `inny`). Zwraca id wpisu."""
-    if not 1 <= miesiac <= 12:
-        raise OssError(f"Miesiąc to 1-12, nie {miesiac}.", kod="ioss.miesiac")
+    """Odnotowuje złożenie deklaracji IOSS za miesiąc (wpis w rejestrze złożeń, kanał `inny`). Zwraca id wpisu.
+
+    Odmawia, gdy miesiąc jeszcze się nie skończył według zegara programu (`dzisiaj`), gdy data złożenia nie
+    leży po końcu miesiąca i nie jest z przyszłości, gdy nie ma zgłoszenia IOSS, gdy za miesiąc nie ma ani wpisów
+    zestawienia, ani potwierdzonego braku sprzedaży (wtedy deklaracja zerowa nie ma podstawy), oraz gdy VIOSS-DO za
+    ten miesiąc jest już odnotowana. Odmowa przed wpisem: w rejestrze złożeń nie powstaje wiersz."""
+    _sprawdz_miesiac(rok, miesiac)
+    koniec = koniec_miesiaca(rok, miesiac)
+    if dzisiaj <= koniec:
+        raise OssError(
+            f"Deklarację za {miesiac:02d}.{rok} można odnotować dopiero po jej końcu ({koniec.isoformat()}), "
+            f"a dziś jest {dzisiaj.isoformat()}.",
+            kod="ioss.za_wczesnie",
+        )
+    if not koniec < zlozono <= dzisiaj:
+        raise OssError(
+            f"Data złożenia to dzień po końcu miesiąca ({koniec.isoformat()}) i nie później niż dziś "
+            f"({dzisiaj.isoformat()}), a podano {zlozono.isoformat()}.",
+            kod="ioss.data_zlozenia",
+        )
     okres = f"{rok:04d}-{miesiac:02d}"
     with operacja(conn, kontekst), transakcja(conn):
+        _sprawdz_okres_zapisu(conn, rok, miesiac)
+        if not sprzedaz.zestawienia_ioss(conn, rok, miesiac) and sprzedaz.brak_sprzedazy_ioss(conn, rok, miesiac) is None:
+            raise OssError(
+                f"Za {miesiac:02d}.{rok} nie ma ani wpisów IOSS, ani potwierdzenia braku sprzedaży: deklaracji "
+                "nie odnotowuję bez jednego z nich (`oss ioss-zestawienie-dodaj` albo `oss ioss-brak-sprzedazy`).",
+                kod="ioss.brak_zestawienia",
+            )
         return uslugi_zlozenia.odnotuj(
             conn,
             kontekst=kontekst,
@@ -255,28 +280,15 @@ def stan_ioss(conn: sqlite3.Connection, na_dzien: date) -> tuple[sprzedaz.Zglosz
     return zgloszenie, prog
 
 
-def ewidencja_ioss(conn: sqlite3.Connection, rok: int) -> tuple[sprzedaz.WpisEwidencjiIoss, ...]:
-    return sprzedaz.ewidencja_ioss(conn, rok)
-
-
-def wydruk_ewidencji_ioss(
-    wpisy: tuple[sprzedaz.WpisEwidencjiIoss, ...],
-    zestawienia: tuple[sprzedaz.ZestawienieIoss, ...],
-    rok: int,
-) -> str:
-    """Zestawienie IOSS za rok, tekstem: jedna linia na fakture i jedna na wpis zestawienia miesięcznego.
+def wydruk_ewidencji_ioss(zestawienia: tuple[sprzedaz.ZestawienieIoss, ...], rok: int) -> str:
+    """Zestawienie IOSS za rok, tekstem: jedna linia na wpis zestawienia miesięcznego.
     To nie jest ewidencja z art. 138h ust. 1 ustawy o VAT: ta wymaga pól z art. 63c ust. 2 rozporządzenia
-    282/2011, których program nie prowadzi."""
+    282/2011, których program nie prowadzi, a zestawienie ich nie niesie. Faktur IOSS program nie wystawia."""
     linie = [
         f"Zestawienie IOSS za {rok} (pomocnicze, nie ewidencja z art. 138h; kwoty w walucie wpisu, netto)."
     ]
-    if not wpisy and not zestawienia:
+    if not zestawienia:
         linie.append("Brak transakcji IOSS w tym roku.")
-    for wpis in wpisy:
-        linie.append(
-            f"{wpis.data_sprzedazy.isoformat()} {wpis.numer_faktury} {wpis.kraj}, "
-            f"stawka {wpis.stawka_panstwa}%: netto {wpis.netto} {wpis.waluta}"
-        )
     for zapis in zestawienia:
         kurs = "" if zapis.kurs_pln is None else f", kurs {zapis.kurs_pln} zł za euro"
         linie.append(
@@ -452,9 +464,9 @@ def potwierdz_brak_sprzedazy_ioss(
         )
     with operacja(conn, kontekst), transakcja(conn):
         _sprawdz_okres_zapisu(conn, rok, miesiac)
-        if sprzedaz.zestawienia_ioss(conn, rok, miesiac) or sprzedaz.sprzedaz_ioss_na_fakturach(conn, rok, miesiac):
+        if sprzedaz.zestawienia_ioss(conn, rok, miesiac):
             raise OssError(
-                f"Za {miesiac:02d}.{rok} są wpisy IOSS (zestawienie albo faktury), więc sprzedaż była. "
+                f"Za {miesiac:02d}.{rok} są wpisy zestawienia IOSS, więc sprzedaż była. "
                 "Brak sprzedaży nie da się potwierdzić.",
                 kod="ioss.sa_wpisy",
             )

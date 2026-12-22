@@ -216,6 +216,7 @@ def test_import_33a_k25_k26_i_imp_w_zakupie_przechodzi_xsd(cfg_i_baza):
         kwota=Decimal("7400"),
         stawka_vat="23",
         prawo_do_odliczenia="pelne",
+        srodek_trwaly=False,
     )
     # Podstawa 7400,00 zł z dokumentu celnego; 23 % z 7400 = 1702,00 zł (K_26 = K_43).
     assert (wynik.netto_pln, wynik.podatek_pln) == (Decimal("7400.00"), Decimal("1702.00"))
