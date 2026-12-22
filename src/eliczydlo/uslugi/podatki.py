@@ -3508,7 +3508,7 @@ def _pozycja_srodki_trwale(conn: sqlite3.Connection) -> PozycjaListyKontrolnej:
 def _pozycja_zaplacone_zaliczki(
     conn: sqlite3.Connection, rok: int
 ) -> PozycjaListyKontrolnej:
-    """`podatki.wplaty.lista(conn, rodzaj='zaliczka_pit', rok=rok)`.
+    """Wpłaty zaliczki PIT za okresy roku `rok` (nie wpłacone w tym roku).
 
     Status jest ZAWSZE „Do weryfikacji”, nigdy „Gotowe” — i to nie jest
     ostrożność, tylko granica tego, co program wie. Ewidencja wpłat jest
@@ -3518,14 +3518,20 @@ def _pozycja_zaplacone_zaliczki(
     właściwym okresie. „Gotowe” znaczyłoby „urząd ma te pieniądze”, a to
     jest zdanie, którego program nie ma prawa wypowiedzieć. Dlatego ekran
     pokazuje tu plakietkę 🕐`Do weryfikacji`."""
-    lista_wplat = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok)
+    # Zaliczka za grudzień zapłacona w styczniu należy do roku okresu (`wplaty.sumy_po_okresach`),
+    # więc filtr idzie po okresie, a nie po dacie wpłaty (`wplaty.lista(rok=...)`).
+    lista_wplat = [
+        wplata
+        for wplata in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)
+        if wplata.okres[:4] == f"{rok:04d}"
+    ]
     suma = sum((wplata.kwota for wplata in lista_wplat), Decimal("0"))
     return PozycjaListyKontrolnej(
         nazwa=POZYCJA_ZAPLACONE_ZALICZKI,
         opis=OPISY_POZYCJI[POZYCJA_ZAPLACONE_ZALICZKI],
         status=STATUS_DO_WERYFIKACJI,
         powod=(
-            f"W ewidencji wpłat jest {len(lista_wplat)} wpłat zaliczki PIT z "
+            f"W ewidencji wpłat jest {len(lista_wplat)} wpłat zaliczki PIT za okresy "
             f"roku {rok}, razem {formatuj_kwote(suma)} zł. Zgodność z historią "
             "mikrorachunku sprawdza właściciel — program nie czyta rachunku "
             "urzędu i nie potwierdzi, że urząd te wpłaty zaksięgował."

@@ -1455,7 +1455,9 @@ def stan_miesiaca(
         rodzaje_toru = wplaty.RODZAJE_TORU_RYCZALT
     else:
         rodzaje_toru = wplaty.RODZAJE_TORU_PIT
-    zaplacone = {w.rodzaj for w in wplaty.lista(conn, rok=rok) if w.okres == okres}
+    # Filtr po `okres`, a nie po roku daty wpłaty: grudniowa zaliczka zapłacona w styczniu
+    # jest zapłacona za ten grudzień (ta sama zasada co w `_pozycja_zaplacone_zaliczki`).
+    zaplacone = {w.rodzaj for w in wplaty.lista(conn) if w.okres == okres}
     status_6: Status = "Zakończone" if set(rodzaje_toru) <= zaplacone else "Oczekuje"
 
     problemy = tuple(problemy_1 + problemy_2 + problemy_3 + problemy_5)
