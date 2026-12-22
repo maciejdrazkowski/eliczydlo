@@ -86,6 +86,16 @@ def kartoteka_spolki(conn: sqlite3.Connection) -> tuple[OkresVat, ...]:
     return _czytaj(conn, _TABELA_SPOLKI)
 
 
+def podstawa_okresu_spolki(conn: sqlite3.Connection, obowiazuje_od: date) -> str | None:
+    """Podstawa wpisu kartoteki spółki, którego okres zaczyna się `obowiazuje_od`; `None`, gdy takiego wpisu nie ma.
+    `OkresVat` odczytu statusu podstawy nie niesie, a korekta ją porównuje, więc pyta o nią tutaj."""
+    wiersz = conn.execute(
+        f"SELECT podstawa FROM {_TABELA_SPOLKI} WHERE obowiazuje_od = ?",  # noqa: S608
+        (obowiazuje_od.isoformat(),),
+    ).fetchone()
+    return None if wiersz is None else str(wiersz[0])
+
+
 def okresy(conn: sqlite3.Connection) -> tuple[OkresVat, ...]:
     """Wszystkie okresy statusu VAT podmiotu, od najstarszego: z profilu
     podatkowego (JDG) albo z kartoteki spółki. Pusta krotka: brak obu.

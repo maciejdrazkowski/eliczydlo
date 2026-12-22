@@ -24,6 +24,7 @@ from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_ksiegi_handlowe
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zlozenia import model as zlozenia_model
 
 
 @dataclass(frozen=True)
@@ -90,6 +91,58 @@ def _sprawdz_jpk(status_vat: str, czestotliwosc_jpk: str | None, metoda_kasowa: 
     )
 
 
+def _uzupelnia_puste_pola(
+    conn: sqlite3.Connection,
+    okres: podatki_status_vat.OkresVat,
+    *,
+    podstawa: str,
+    status_vat: str,
+    czestotliwosc_jpk: str | None,
+    metoda_kasowa: bool | None,
+    nowy_od: date | None,
+) -> bool:
+    """Czy poprawka tylko wypełnia puste (NULL) częstotliwość JPK albo metodę kasową wpisu, za który złożono JPK.
+    Wpisy sprzed migracji 0480 mają te pola puste, a sama odpowiedź nie zmienia złożonego pliku, o ile status,
+    podstawa i daty zostają. Wypełnionej odpowiedzi nie wolno zmienić: wtedy odmowa, jak przy każdej zmianie okresu
+    rozliczonego."""
+    if nowy_od is not None and nowy_od != okres.obowiazuje_od:
+        return False
+    if status_vat != okres.status_vat or podstawa.strip() != podatki_status_vat.podstawa_okresu_spolki(
+        conn, okres.obowiazuje_od
+    ):
+        return False
+    wypelnia_czestotliwosc = okres.czestotliwosc_jpk is None and czestotliwosc_jpk is not None
+    wypelnia_metode = okres.metoda_kasowa is None and metoda_kasowa is not None
+    if not (wypelnia_czestotliwosc or wypelnia_metode):
+        return False
+    if okres.czestotliwosc_jpk is not None and czestotliwosc_jpk != okres.czestotliwosc_jpk:
+        return False
+    return okres.metoda_kasowa is None or metoda_kasowa == okres.metoda_kasowa
+
+
+def _sprawdz_zgodnosc_z_zlozonym(
+    conn: sqlite3.Connection, okres: podatki_status_vat.OkresVat, czestotliwosc_jpk: str
+) -> None:
+    """Uzupełniana częstotliwość nie może przeczyć plikowi, który już póšł za miesiące wpisu: kwartalna przy złożonym
+    JPK_V7M, miesięczna przy złożonym JPK_V7K. Rodzaj pliku czyta się z `zlozenie` (predykaty `zlozenia.model`).
+    Miesiące bez złożenia nie mają czego przeczyć, więc przechodzą."""
+    od = f"{okres.obowiazuje_od:%Y-%m}"
+    do = None if okres.obowiazuje_do is None else f"{okres.obowiazuje_do:%Y-%m}"
+    if czestotliwosc_jpk == "kwartalna":
+        rodzaj = "JPK_V7M"
+        warunek = zlozenia_model.WARUNEK_JPK
+    else:
+        rodzaj = "JPK_V7K"
+        warunek = zlozenia_model.WARUNEK_JPK_V7K
+    przeczace = zlozenia_model.okresy_zlozone_warunkiem(conn, warunek, od=od, do=do)
+    if przeczace:
+        raise PodatkiError(
+            f"Częstotliwość JPK „{czestotliwosc_jpk}” przeczy złożonemu {rodzaj} za {min(przeczace)}: plik ten okres już "
+            "niesie. Program nie zmienia złożonego pliku, a korektę składa się poza programem.",
+            kod="podatki.status_vat_spolki_rozliczony",
+        )
+
+
 def ustal(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -133,7 +186,9 @@ def popraw(
     `nowy_od` przesuwa początek (błędną datę) ostatniego okresu. Przesunięcie zmienia dni poprzedniego
     okresu, więc granicą odmowy jest wcześniejsza z obu dat.
     Odmawia okresu rozliczonego: tak samo jak wiersz rejestru VAT, okres, który niesie złożony
-    JPK za swój miesiąc albo późniejszy, zmienia się tylko poza programem. Odmowa jest przed zapisem."""
+    JPK za swój miesiąc albo późniejszy, zmienia się tylko poza programem. Wyjątkiem jest uzupełnienie
+    pustych pól przy tym samym statusie, podstawie i datach (`_uzupelnia_puste_pola`), sprawdzone z rodzajem złożonego
+    pliku. Odmowa jest przed zapisem."""
     wymagaj_ksiegi_handlowe(cfg)
     _sprawdz_jpk(status_vat, czestotliwosc_jpk, metoda_kasowa)
     with operacja(conn, kontekst):
@@ -143,12 +198,23 @@ def popraw(
                 continue
             miesiac = f"{poczatek.year:04d}-{poczatek.month:02d}"
             if rv.jpk_zlozony_od(conn, miesiac):
-                raise PodatkiError(
-                    f"Okres statusu VAT spółki od {obowiazuje_od.isoformat()} jest już rozliczony: "
-                    f"za {miesiac} albo za późniejszy miesiąc złożono JPK, który go niesie. "
-                    "Program nie zmienia okresu w złożonym pliku. Korektę składa się poza programem.",
-                    kod="podatki.status_vat_spolki_rozliczony",
-                )
+                if not _uzupelnia_puste_pola(
+                    conn,
+                    okres,
+                    podstawa=podstawa,
+                    status_vat=status_vat,
+                    czestotliwosc_jpk=czestotliwosc_jpk,
+                    metoda_kasowa=metoda_kasowa,
+                    nowy_od=nowy_od,
+                ):
+                    raise PodatkiError(
+                        f"Okres statusu VAT spółki od {obowiazuje_od.isoformat()} jest już rozliczony: "
+                        f"za {miesiac} albo za późniejszy miesiąc złożono JPK, który go niesie. "
+                        "Program nie zmienia okresu w złożonym pliku. Korektę składa się poza programem.",
+                        kod="podatki.status_vat_spolki_rozliczony",
+                    )
+                if okres.czestotliwosc_jpk is None and czestotliwosc_jpk is not None:
+                    _sprawdz_zgodnosc_z_zlozonym(conn, okres, czestotliwosc_jpk)
         return podatki_status_vat.popraw_spolki(
             conn,
             obowiazuje_od=obowiazuje_od,
