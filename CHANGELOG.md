@@ -7,6 +7,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ### Naprawiono
 - Działalność po zakończeniu: za miesiąc po dacie zakończenia PIT i składka zdrowotna są „nie dotyczy”, a VAT liczy się dalej. Płatności, krok 4 i 6, prognoza gotówki i „Ile odłożyć” nie odmawiają już w całości; zestawienie roczne kończy PIT i składkę na miesiącu zakończenia.
 - Zaległości zaliczki PIT: miesiąc po zakończeniu działalności nie kasuje już zaległości z miesięcy przed końcem, która wcześniej znikała z listy.
+- Odpowiedź o chorobową wspólnika: poprawka pierwszej odpowiedzi (od początku okresu) idzie przez kontrolę korekty DRA. Gdy zmienia składkę rozliczonych miesięcy, program odmawia bez potwierdzenia `--potwierdzam-korekte-dra` i wymienia te miesiące, zamiast odsyłać do zakazu zmiany.
+- Krok 4 (Wyliczenia i rozliczenie miesiąca): odmowa ewidencji VAT, np. nieaktualne obniżenie albo import usług bez prawa do odliczenia, blokuje krok z powodem. Wcześniej wyjątek przerywał cały ekran rozliczenia.
 - Kreator faktury, okno i strona: „Sprawdź NIP” sprawdza kontrahenta na datę sprzedaży z pola „Data sprzedaży”, a nie na dzisiaj, więc status potrzebny przy metodzie kasowej trafia pod właściwy dzień. Dla daty z przyszłości program nie pyta wykazu i mówi, w którym dniu sprawdzić.
 - Okres ubezpieczenia: zamknięty okres z błędną datą końca można poprawić (okno, strona, CLI). Zmiana przelicza tylko miesiące w poprawianym zakresie, a rozliczony miesiąc wymaga potwierdzenia korekty DRA, tak jak przy zamknięciu.
 - Okres ubezpieczenia: zamknięcie okresu z DRA za rozliczone miesiące wymaga potwierdzenia korekty DRA, a nie odmawia bezwarunkowo; program nie cofa złożonej DRA.
