@@ -377,14 +377,15 @@ def wiersze_do_poprawy(conn: sqlite3.Connection) -> tuple[WierszDoPoprawy, ...]:
     return tuple(wynik)
 
 
-def popraw_kwote_waluty(conn: sqlite3.Connection, *, roznica_id: int, kwota_waluty: Decimal) -> None:
+def popraw_kwote_waluty(conn: sqlite3.Connection, *, roznica_id: int, kwota_waluty: Decimal) -> bool:
     """Ustawia część faktury w jej walucie, jaką pokrywa zapłata z rachunku w złotych, i przelicza
     różnicę tego wiersza. Program nie zgaduje kwoty: podaje ją człowiek.
 
     Poprawia tylko ostatni wiersz faktury (późniejsze zapłaty liczą się z wcześniejszych), w jednej
     transakcji: stare wpisy KPiR zostają i dostają storno o tej samej kwocie w tym samym miesiącu,
     a nowa różnica idzie jako nowy wpis. Przy zerowej różnicy zostaje samo storno. Miesiąc zamknięty
-    odmawia przed jakimkolwiek zapisem.
+    odmawia przed jakimkolwiek zapisem. Gdy kwota w walucie, część NBP i wartość płatności są równe zapisanym,
+    nic nie zapisuje i zwraca `False`; zwraca `True`, gdy zapisano poprawkę.
     """
     with transakcja(conn):
         wiersz = conn.execute(
@@ -445,6 +446,13 @@ def popraw_kwote_waluty(conn: sqlite3.Connection, *, roznica_id: int, kwota_walu
         wartosc_platnosci = _zaokr(faktura.netto * abs(Decimal(kwota_pozycji)) / faktura.brutto)
         netto_pln_czesci = _zaokr(faktura.netto_pln * (pokryte_inne + kwota_waluty) / faktura.brutto) - nbp_inne
         roznica = wartosc_platnosci - netto_pln_czesci
+        if (
+            kwota_waluty == Decimal(stara_kwota)
+            and netto_pln_czesci == Decimal(stara_nbp)
+            and wartosc_platnosci == Decimal(stara_platnosc)
+        ):
+            # Storno i identyczny wpis dawałyby tylko zbędne wiersze KPiR i dziennika.
+            return False
 
         if kpir_wpis_id is not None:
             stary_kol10, stary_kol15 = conn.execute(
@@ -486,3 +494,4 @@ def popraw_kwote_waluty(conn: sqlite3.Connection, *, roznica_id: int, kwota_walu
                 "kpir_wpis_id": nowy_wpis_id,
             },
         )
+        return True

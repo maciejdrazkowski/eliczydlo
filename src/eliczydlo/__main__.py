@@ -9423,7 +9423,7 @@ def _polecenie_bank_roznica_popraw(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     powod = f"bank roznica-kursowa popraw --wiersz {args.wiersz}"
     try:
-        eksport = uslugi_bank.popraw_kwote_roznicy(
+        wynik = uslugi_bank.popraw_kwote_roznicy(
             cfg,
             conn,
             args.wiersz,
@@ -9434,8 +9434,14 @@ def _polecenie_bank_roznica_popraw(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    print(f"Wiersz {args.wiersz}: kwota w walucie faktury ustawiona na {args.kwota_waluty}; KPiR przeliczony.")
-    _wypisz_eksport(eksport)
+    if not wynik.zmieniono:
+        print(
+            f"Wiersz {args.wiersz}: nie ma zmiany. Kwota w walucie faktury, część NBP i wartość płatności "
+            "są już takie; nic nie zapisano."
+        )
+    else:
+        print(f"Wiersz {args.wiersz}: kwota w walucie faktury ustawiona na {args.kwota_waluty}; KPiR przeliczony.")
+        _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0
 

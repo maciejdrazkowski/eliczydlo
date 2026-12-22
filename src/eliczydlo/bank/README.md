@@ -306,7 +306,8 @@ python -m eliczydlo bank roznica-kursowa popraw --wiersz ID --kwota-waluty KWOTA
     kwotą z przelewu; program jej nie zgaduje. Poprawić można tylko ostatni wiersz faktury, a kwota nie może
     przekroczyć tego, co zostało z faktury. Poprawka przelicza różnicę, storno starego wpisu KPiR i nowy wpis
     w jednej transakcji, potem przepisuje `kpir-RRRR.csv` roku płatności; zerowa różnica zostawia samo storno.
-    Zamknięty miesiąc odmawia bez zmiany.
+    Zamknięty miesiąc odmawia bez zmiany. Gdy kwota, część NBP i wartość płatności zostają takie same,
+    nic nie zapisuje i mówi, że zmiany nie ma.
 
 python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --faktura-zakup ID | --brak-dopasowania) [--kurs KURS] [--kwota-waluty KWOTA] [--mpp tak|nie]
     Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —

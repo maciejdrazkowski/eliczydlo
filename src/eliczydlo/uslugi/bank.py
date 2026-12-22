@@ -341,21 +341,28 @@ def wiersze_roznic_do_poprawy(conn: sqlite3.Connection) -> tuple["WierszDoPopraw
     return roznice_kursowe.wiersze_do_poprawy(conn)
 
 
+@dataclass(frozen=True)
+class WynikPoprawyRoznicy:
+    zmieniono: bool  # False: kwota i obie wartości były już takie, nic nie zapisano i nie ma pliku do przepisania
+    eksport: list[Path]
+
+
 def popraw_kwote_roznicy(
     cfg: Konfiguracja, conn: sqlite3.Connection, roznica_id: int, kwota_waluty: Decimal, *, kontekst: Kontekst
-) -> list[Path]:
+) -> WynikPoprawyRoznicy:
     """Poprawia kwotę w walucie faktury wiersza różnicy kursowej (migracja 0280 wpisała brutto) i przelicza
     KPiR stornem i nowym wpisem w jednej transakcji, a potem przepisuje `kpir-RRRR.csv` roku płatności.
-    Szczegóły i odmowy w `kpir.roznice_kursowe`."""
+    Gdy nic się nie zmienia, nic nie zapisuje. Szczegóły i odmowy w `kpir.roznice_kursowe`."""
     from eliczydlo.kpir import roznice_kursowe
     from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
     with operacja(conn, kontekst):
-        roznice_kursowe.popraw_kwote_waluty(conn, roznica_id=roznica_id, kwota_waluty=kwota_waluty)
+        if not roznice_kursowe.popraw_kwote_waluty(conn, roznica_id=roznica_id, kwota_waluty=kwota_waluty):
+            return WynikPoprawyRoznicy(zmieniono=False, eksport=[])
         rok = int(
             conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE id = ?", (roznica_id,)).fetchone()[0][:4]
         )
-        return eksportuj_po_zmianie(cfg, conn, rok)
+        return WynikPoprawyRoznicy(zmieniono=True, eksport=eksportuj_po_zmianie(cfg, conn, rok))
 
 
 def dodaj_rachunek(

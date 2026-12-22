@@ -102,6 +102,7 @@ from eliczydlo.uslugi.bank import (
     WierszDoPoprawy,
     WynikDopasowania,
     WynikImportu,
+    WynikPoprawyRoznicy,
     WynikRozstrzygniecia,
     WynikZatwierdzeniaPropozycji,
 )
@@ -967,6 +968,12 @@ class EkranBank(QWidget):
             self._ustaw_roznice(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ROZNICA_POPRAW:
             self._ustaw_zajety(False)
+            if isinstance(wynik, WynikPoprawyRoznicy) and not wynik.zmieniono:
+                QMessageBox.information(
+                    self,
+                    "Bez zmiany",
+                    "Kwota w walucie faktury, część NBP i wartość płatności są już takie. Nic nie zapisano.",
+                )
             self._pokaz()
         elif id_polecenia == _POL_SALDA:
             self._ustaw_zajety(False)

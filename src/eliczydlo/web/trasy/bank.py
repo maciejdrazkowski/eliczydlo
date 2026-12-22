@@ -398,13 +398,17 @@ def popraw_roznice(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            polecenia.popraw_kwote_roznicy(
+            poprawa = polecenia.popraw_kwote_roznicy(
                 kon.cfg,
                 kon.conn,
                 wiersz,
                 kwota_waluty=kwota_waluty.strip(),
                 kontekst=kon.kontekst(f"strona: różnica kursowa wiersz #{wiersz}, kwota w walucie"),
             )
+            if not poprawa.zmieniono:
+                return {
+                    "tekst": f"Wiersz różnicy #{wiersz}: nie ma zmiany. Kwota w walucie faktury, część NBP i wartość płatności są już takie; nic nie zapisano."
+                }
             return {"tekst": f"Wiersz różnicy #{wiersz}: kwota w walucie faktury ustawiona na {kwota_waluty.strip()}; KPiR przeliczony."}
 
         wynik, stan = operacje.jednorazowo(

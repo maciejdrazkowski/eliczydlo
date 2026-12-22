@@ -938,3 +938,25 @@ def test_zatwierdzenie_zaplaty_z_roznica_przepisuje_kpir_csv(conn, tmp_path):
     )
 
     assert "2210.00" in _kol10_kpir_csv(cfg)
+
+
+def test_poprawka_na_te_same_wartosci_nic_nie_zapisuje(conn, tmp_path):
+    """Kwota 1000,00 EUR jest już zapisana, a część NBP (4310,00 zł) i wartość płatności (2100,00 zł) są takie
+    same. Poprawka nie robi storna ani nowego wpisu, nie zostawia wpisu w dzienniku i zgłasza brak zmiany. Liczba
+    wpisów KPiR zostaje jedna."""
+    cfg = _cfg(tmp_path)
+    _, pozycja_id = _stan_sprzed_poprawki(conn)
+    roznica_id = _wiersz_roznicy(conn, pozycja_id)
+    kpir_przed = _kpir(conn)
+    roznice_przed = _roznice(conn)
+    dziennik_przed = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
+    assert len(kpir_przed) == 1
+
+    wynik = uslugi_bank.popraw_kwote_roznicy(cfg, conn, roznica_id, Decimal("1000.00"), kontekst=kontekst_testowy())
+
+    assert wynik.zmieniono is False
+    assert wynik.eksport == []
+    assert len(_kpir(conn)) == 1
+    assert _kpir(conn) == kpir_przed
+    assert _roznice(conn) == roznice_przed
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == dziennik_przed
