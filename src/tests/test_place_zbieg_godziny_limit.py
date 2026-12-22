@@ -484,7 +484,7 @@ def test_stawka_godzinowa_2025_granica_30_50(tmp_path, conn, kontekst, brutto, z
         pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
             cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
             brutto_tekst=brutto, godziny_tekst="100",
-        )
+        ).id
         assert _kolumna(conn, pozycja_id, "emerytalne_ubezpieczonego") == "297.68"
     else:
         with pytest.raises(NieprawidloweDaneError) as blad:

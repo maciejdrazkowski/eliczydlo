@@ -1485,7 +1485,7 @@ def test_prog_fp_obnizony_o_dni_choroby_przez_usluge_wchodzi_fp(tmp_path, conn, 
     _gotowa_choroba(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-01", do="2026-11-05")
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="4806,00",
-    )
+    ).id
     kwoty = _kwoty(conn, pozycja_id)
     assert Decimal(kwoty["podstawa_spoeczna"]) == Decimal("4006.00")
     assert kwoty["fp_fs"] == "98.15"
