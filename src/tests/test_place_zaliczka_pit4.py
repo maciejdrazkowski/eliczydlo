@@ -862,3 +862,20 @@ def test_rok_z_ryczaltem_w_miesiacu_bez_rodzaju_ma_roczny_pit8ar(spolka):
     assert uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn) == {}
     assert skrzynka._lata_pit8ar(conn) == [2026]
     assert [d for d, _opis in skrzynka._terminy_pit8ar_roczne(conn, None)] == [date(2027, 1, 31)]
+
+
+def test_wplata_pit8ar_za_miesiac_bez_rodzaju_wchodzi_do_zaplaconych_wspolnego_wiersza(spolka):
+    # Pozycja bez rodzaju z listy za 2026-11 zabiera kwotę PIT-4 i PIT-8AR za 2026-12. Wpłata PIT-8AR 24 zł za ten
+    # miesiąc ma się pokazać w zapłaconych wspólnego wiersza, tak jak wpłata PIT-4, a nie znikać.
+    cfg, conn = spolka
+    _lista_z_pozycja_bez_rodzaju(cfg, conn)
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,
+        data_wplaty=date(2027, 1, 15),
+        okres="2026-12",
+        kwota=_RYCZALT_PODATEK,
+    )
+    wspolny = _pozycja_platnika(_krok6(cfg, conn, date(2027, 1, 21)), podatki_wplaty.RODZAJ_ZALICZKA_PIT4)
+    assert wspolny.kwota is None
+    assert wspolny.zaplacono == Decimal("24")
