@@ -6660,6 +6660,25 @@ def zapisz_odsetki_wspolnika(
     )
 
 
+def wpisy_wspolnikow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> tuple[uslugi_dywidenda.WpisWspolnika, ...]:
+    """Lista dywidend, zaliczek i odsetek z wypłatą w roku, z numerami do usunięcia. `cfg` jak przy dywidendzie."""
+    return uslugi_dywidenda.wpisy_wspolnikow(cfg, conn, rok=rok)
+
+
+def usun_wpis_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    tabela: str,
+    wpis_id: int,
+) -> uslugi_dywidenda.WpisWspolnika:
+    """Usunięcie wpisu wypłaty wspólnikowi, ze śladem w dzienniku. `cfg` jak przy dywidendzie."""
+    return uslugi_dywidenda.usun_wpis(cfg, conn, kontekst=kontekst, tabela=tabela, wpis_id=wpis_id)
+
+
 def zapisz_rezydencje_odbiorcy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

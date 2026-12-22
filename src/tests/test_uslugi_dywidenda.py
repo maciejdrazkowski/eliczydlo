@@ -10,6 +10,7 @@ a odmowa dla JDG sprawdzana jest na jej bazie: wiersz nie powstaje.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -23,6 +24,8 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
+from eliczydlo.uslugi import skrzynka
+from eliczydlo.uslugi import zamkniecie_okresu
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 from tests.web.pomocnicze_ekranow import zasiej_ksiegi
 
@@ -65,6 +68,17 @@ def _dywidenda(cfg, conn, nip=NIP_TESTOWY_SPOLKA, **zmiany):
 
 def _wiersze(conn, tabela):
     return conn.execute(f"SELECT * FROM {tabela}").fetchall()
+
+
+def _odsetki(cfg, conn, **zmiany):
+    dane = dict(
+        kontekst=kontekst_testowy("odsetki wspolnika", nip=NIP_TESTOWY_SPOLKA),
+        wspolnik="Wspólnik Pierwszy",
+        kwota=Decimal("5000"),
+        data_wyplaty=date(2027, 3, 10),
+    )
+    dane.update(zmiany)
+    return uslugi_dywidenda.zapisz_odsetki_wspolnika(cfg, conn, **dane)
 
 
 def test_dywidenda_zapisuje_pit_termin_i_wiersz_pit8ar(spolka):
@@ -324,3 +338,91 @@ def test_odsetki_bez_daty_wyplaty_odmawiaja(spolka):
             data_wyplaty=None,
         )
     assert _wiersze(conn, "odsetki_wspolnika") == []
+
+
+def test_ta_sama_wyplata_drugi_raz_odmawia_bez_drugiego_wiersza(spolka):
+    """Ten sam wspólnik, dzień wypłaty 15.07.2027 i kwota 10 000 zł. Drugi wpis dałby drugie 1 900 zł PIT."""
+    cfg, conn = spolka
+    _dywidenda(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dywidenda(cfg, conn)
+
+    assert blad.value.kod == "dywidenda.duplikat"
+    assert len(_wiersze(conn, "dywidenda")) == 1
+
+
+def test_ta_sama_odsetki_drugi_raz_odmawia_bez_drugiego_wiersza(spolka):
+    cfg, conn = spolka
+    _odsetki(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _odsetki(cfg, conn)
+
+    assert blad.value.kod == "dywidenda.duplikat"
+    assert len(_wiersze(conn, "odsetki_wspolnika")) == 1
+
+
+def test_lista_wyplat_roku_pokazuje_numery_do_usuniecia(spolka):
+    """Odsetki 5 000 zł, wypłata 10.03.2027, PIT 950 zł, wpłata do 20.04.2027. Dywidenda 10 000 zł, wypłata
+    15.07.2027, PIT 1 900 zł, wpłata do 20.08.2027. Lista idzie po dacie wypłaty, a rok 2026 jest pusty."""
+    cfg, conn = spolka
+    _odsetki(cfg, conn)
+    _dywidenda(cfg, conn)
+
+    wpisy = uslugi_dywidenda.wpisy_wspolnikow(cfg, conn, rok=2027)
+
+    assert [(w.tabela, w.rodzaj, w.kwota, w.pit, w.termin_wplaty) for w in wpisy] == [
+        ("odsetki", "odsetki", Decimal("5000"), Decimal("950"), date(2027, 4, 20)),
+        ("dywidenda", "dywidenda", Decimal("10000"), Decimal("1900"), date(2027, 8, 20)),
+    ]
+    assert uslugi_dywidenda.wpisy_wspolnikow(cfg, conn, rok=2026) == ()
+
+
+def test_usuniecie_wpisu_zostawia_slad_w_dzienniku(spolka):
+    cfg, conn = spolka
+    wynik = _dywidenda(cfg, conn)
+
+    usuniety = uslugi_dywidenda.usun_wpis(
+        cfg, conn, kontekst=kontekst_testowy("usuni\u0119cie wpisu", nip=NIP_TESTOWY_SPOLKA),
+        tabela="dywidenda", wpis_id=wynik.id,
+    )
+
+    assert usuniety.kwota == Decimal("10000")
+    assert _wiersze(conn, "dywidenda") == []
+    slad = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'wyplata_wspolnika_usuniecie'"
+    ).fetchall()
+    assert len(slad) == 1
+    assert json.loads(slad[0][0])["pit"] == "1900"
+
+
+def test_usuniecie_w_zamknietym_miesiacu_odmawia_i_wpis_zostaje(spolka, monkeypatch):
+    cfg, conn = spolka
+    wynik = _dywidenda(cfg, conn)
+    monkeypatch.setattr(
+        zamkniecie_okresu, "czy_miesiac_zamkniety", lambda cfg, conn, miesiac: miesiac == "2027-07"
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_dywidenda.usun_wpis(
+            cfg, conn, kontekst=kontekst_testowy("usuni\u0119cie wpisu", nip=NIP_TESTOWY_SPOLKA),
+            tabela="dywidenda", wpis_id=wynik.id,
+        )
+
+    assert blad.value.kod == "dywidenda.okres_zamkniety"
+    assert len(_wiersze(conn, "dywidenda")) == 1
+
+
+def test_wplata_od_wyplaty_dywidendy_jest_w_skrzynce_do_terminu(spolka):
+    cfg, conn = spolka
+    _dywidenda(cfg, conn)
+
+    pozycje = skrzynka._pozycje_wplat_wspolnikow(cfg, conn, date(2027, 7, 20))
+
+    assert len(pozycje) == 1
+    assert pozycje[0].termin == date(2027, 8, 20)
+    assert pozycje[0].kategoria == "Terminy"
+    assert "1900.00 z\u0142" in pozycje[0].zdanie
+    assert skrzynka._pozycje_wplat_wspolnikow(cfg, conn, date(2027, 8, 21)) == ()
+

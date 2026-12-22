@@ -32,6 +32,7 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import estonski as uslugi_estonski
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
+from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_spolki_wspolnika
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -132,6 +133,30 @@ def _sprawdz_udzialy_w_podziale(conn: sqlite3.Connection, *, podzial_id: int, ws
             f"Udziały wspólników w podziale nr {podzial_id} razem przekroczyłyby 100 %. Wpis z udziałem "
             f"{bps / 100:.2f} % nie przejdzie, bo inni wspólnicy mają już {inne / 100:.2f} %.",
             kod="dywidenda.udzial_suma",
+        )
+
+
+def _wymagaj_bez_duplikatu(
+    conn: sqlite3.Connection, *, wspolnik: str, data_wyplaty: date, kwota_grosze: int, rodzaj: str | None
+) -> None:
+    """Ta sama wypłata, czyli ten sam wspólnik, dzień wypłaty i kwota (a dla dywidendy i zaliczki także rodzaj),
+    już jest w rejestrze. Drugi wpis podwoiłby podatek, a w ryczałcie zjadłby limit podziału. Odmowa, zanim
+    zostanie wiersz."""
+    if rodzaj is None:
+        wiersz = conn.execute(
+            "SELECT id FROM odsetki_wspolnika WHERE wspolnik = ? AND data_wyplaty = ? AND kwota_grosze = ?",
+            (wspolnik, data_wyplaty.isoformat(), kwota_grosze),
+        ).fetchone()
+    else:
+        wiersz = conn.execute(
+            "SELECT id FROM dywidenda WHERE rodzaj = ? AND wspolnik = ? AND data_wyplaty = ? AND kwota_grosze = ?",
+            (rodzaj, wspolnik, data_wyplaty.isoformat(), kwota_grosze),
+        ).fetchone()
+    if wiersz is not None:
+        raise NieprawidloweDaneError(
+            f"Taka wypłata już jest w rejestrze (wpis {wiersz[0]}): ten sam wspólnik, dzień wypłaty i kwota. "
+            f"Jeśli to błąd, usuń wpis {wiersz[0]} (`place wyplata-usun`) i zapisz wypłatę ponownie.",
+            kod="dywidenda.duplikat",
         )
 
 
@@ -363,6 +388,9 @@ def zapisz_dywidende(
         data_wyplaty=data_wyplaty,
         zaliczki_roku_grosze=zaliczki_roku_g,
     )
+    _wymagaj_bez_duplikatu(
+        conn, wspolnik=wspolnik_n, data_wyplaty=dzien_wyplaty, kwota_grosze=kwota_g, rodzaj=rodzaj
+    )
     _wymagaj_poza_likwidacja(conn, dzien_wyplaty)
     limit_g, podzial_n, udzial_bps = _pomniejszenie_estonskie(
         conn,
@@ -475,6 +503,7 @@ def zapisz_odsetki_wspolnika(
             kod="dywidenda.brak_daty_wyplaty",
         )
 
+    _wymagaj_bez_duplikatu(conn, wspolnik=wspolnik_n, data_wyplaty=data_wyplaty, kwota_grosze=kwota_g, rodzaj=None)
     rezydencja = uslugi_rezydencja.dla_odbiorcy(conn, wspolnik_n)
     if rezydencja is not None and rezydencja.osoba == "prawna":
         raise NieprawidloweDaneError(
@@ -577,3 +606,144 @@ def wyplaty_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) ->
         )
         for w in wiersze
     )
+
+
+#: Nazwy tabel wpisów wspólnika, jakie przyjmuje usunięcie: dywidenda (i zaliczka) oraz odsetki od pożyczki.
+_TABELE_WPISOW = {"dywidenda": "dywidenda", "odsetki": "odsetki_wspolnika"}
+
+
+@dataclass(frozen=True)
+class WpisWspolnika:
+    """Zapisany wpis wypłaty wspólnikowi, z numerem w tabeli `tabela` ("dywidenda" albo "odsetki"), do listy
+    i usunięcia. `rodzaj` to dywidenda, zaliczka albo odsetki."""
+
+    tabela: str
+    id: int
+    rodzaj: str
+    wspolnik: str
+    data_wyplaty: date
+    kwota: Decimal
+    pit: Decimal
+    termin_wplaty: date
+    podzial_id: int | None
+
+
+def _wpisy(conn: sqlite3.Connection, *, warunek: str, parametry: tuple[object, ...]) -> tuple[WpisWspolnika, ...]:
+    """Wpisy dywidend, zaliczek i odsetek spełniające `warunek` (ten sam dla obu tabel: data wypłaty albo termin
+    wpłaty). Posortowane po dacie wypłaty, potem wspólniku i numerze."""
+    dywidendy = conn.execute(
+        "SELECT id, rodzaj, wspolnik, data_wyplaty, kwota_grosze, pit_grosze, termin_wplaty, podzial_id "
+        f"FROM dywidenda WHERE {warunek}",
+        parametry,
+    ).fetchall()
+    odsetki = conn.execute(
+        "SELECT id, wspolnik, data_wyplaty, kwota_grosze, pit_grosze, termin_wplaty "
+        f"FROM odsetki_wspolnika WHERE {warunek}",
+        parametry,
+    ).fetchall()
+    wpisy = [
+        WpisWspolnika(
+            tabela="dywidenda",
+            id=int(w[0]),
+            rodzaj=str(w[1]),
+            wspolnik=str(w[2]),
+            data_wyplaty=date.fromisoformat(str(w[3])),
+            kwota=Decimal(int(w[4])) / 100,
+            pit=Decimal(int(w[5])) / 100,
+            termin_wplaty=date.fromisoformat(str(w[6])),
+            podzial_id=None if w[7] is None else int(w[7]),
+        )
+        for w in dywidendy
+    ]
+    wpisy += [
+        WpisWspolnika(
+            tabela="odsetki",
+            id=int(w[0]),
+            rodzaj="odsetki",
+            wspolnik=str(w[1]),
+            data_wyplaty=date.fromisoformat(str(w[2])),
+            kwota=Decimal(int(w[3])) / 100,
+            pit=Decimal(int(w[4])) / 100,
+            termin_wplaty=date.fromisoformat(str(w[5])),
+            podzial_id=None,
+        )
+        for w in odsetki
+    ]
+    return tuple(sorted(wpisy, key=lambda w: (w.data_wyplaty, w.wspolnik, w.tabela, w.id)))
+
+
+def wpisy_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int) -> tuple[WpisWspolnika, ...]:
+    """Lista wpisów dywidend, zaliczek i odsetek z wypłatą w `rok`, z numerami do usunięcia. Czysty odczyt."""
+    wymagaj_spolki_wspolnika(cfg)
+    return _wpisy(conn, warunek="substr(data_wyplaty, 1, 4) = ?", parametry=(str(rok),))
+
+
+def wplaty_do_terminu(cfg: Konfiguracja, conn: sqlite3.Connection, *, od: date) -> tuple[WpisWspolnika, ...]:
+    """Wpisy, których termin wpłaty podatku (20. dnia po wypłacie) przypada na `od` albo później. Program nie wie,
+    czy wpłata poszła, więc wpis zostaje na liście do terminu. Czysty odczyt."""
+    wymagaj_spolki_wspolnika(cfg)
+    return _wpisy(conn, warunek="termin_wplaty >= ?", parametry=(od.isoformat(),))
+
+
+def usun_wpis(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    tabela: str,
+    wpis_id: int,
+) -> WpisWspolnika:
+    """Usuwa wpis wypłaty wspólnikowi i zapisuje w dzienniku dane, które były przed usunięciem.
+
+    Odmowa, gdy wypłata przypada w zamkniętym miesiącu (usunięcie zmieniłoby podatek już rozliczony), i gdy
+    późniejszy wpis z tego samego podziału zysku liczy pomniejszenie od tego wpisu: najpierw usuwa się późniejsze.
+    Poprawienie wpisu to usunięcie i zapisanie na nowo, bo zmiana kwoty przepisałaby podatek i pomniejszenie."""
+    wymagaj_spolki_wspolnika(cfg)
+    if tabela not in _TABELE_WPISOW:
+        raise NieprawidloweDaneError(
+            f"Nie ma wpisów w tabeli {tabela!r}: podaj dywidenda (także zaliczkę) albo odsetki.",
+            kod="dywidenda.tabela",
+        )
+    znalezione = [w for w in _wpisy(conn, warunek="id = ?", parametry=(wpis_id,)) if w.tabela == tabela]
+    if not znalezione:
+        raise NieprawidloweDaneError(
+            f"Nie ma wpisu {wpis_id} w rejestrze {tabela}. Listę pokazuje `place wyplaty-lista --rok RRRR`.",
+            kod="dywidenda.wpis_brak",
+        )
+    wpis = znalezione[0]
+    miesiac = wpis.data_wyplaty.strftime("%Y-%m")
+    if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac):
+        raise NieprawidloweDaneError(
+            f"Wypłata {wpis.wspolnik} z {wpis.data_wyplaty:%d.%m.%Y} przypada w zamkniętym miesiącu {miesiac}. "
+            "Usunięcie zmieniłoby podatek już rozliczony, więc wpis zostaje.\n"
+            "CO ZROBIĆ: cofnięcie możliwe po otwarciu okresu.",
+            kod="dywidenda.okres_zamkniety",
+        )
+    if wpis.podzial_id is not None:
+        pozniejsze = conn.execute(
+            "SELECT COUNT(*) FROM dywidenda WHERE podzial_id = ? AND id > ?", (wpis.podzial_id, wpis.id)
+        ).fetchone()[0]
+        if pozniejsze:
+            raise NieprawidloweDaneError(
+                f"Późniejsze wypłaty z podziału nr {wpis.podzial_id} liczą pomniejszenie od tego wpisu: "
+                f"usuń najpierw {pozniejsze} późniejszych wpisów z tego podziału.",
+                kod="dywidenda.podzial_uzyty",
+            )
+    with operacja(conn, kontekst), transakcja(conn):
+        conn.execute(f"DELETE FROM {_TABELE_WPISOW[tabela]} WHERE id = ?", (wpis.id,))
+        dziennik.zapisz(
+            conn,
+            operacja="wyplata_wspolnika_usuniecie",
+            encja=_TABELE_WPISOW[tabela],
+            encja_id=wpis.id,
+            dane_przed={
+                "rodzaj": wpis.rodzaj,
+                "wspolnik": wpis.wspolnik,
+                "data_wyplaty": wpis.data_wyplaty.isoformat(),
+                "kwota": str(wpis.kwota),
+                "pit": str(wpis.pit),
+                "termin_wplaty": wpis.termin_wplaty.isoformat(),
+                "podzial_id": wpis.podzial_id,
+            },
+        )
+    return wpis

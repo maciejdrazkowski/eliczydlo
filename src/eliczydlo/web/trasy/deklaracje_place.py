@@ -141,6 +141,19 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             if rok_ok and prowadzi_ksiegi_handlowe(kon.cfg)
             else []
         )
+        # Lista wypłat wspólnikom za rok strony: numer wpisu wpisuje się w formularzu usunięcia.
+        opisy_wplat_wspolnikow = (
+            [
+                f"{w.tabela} nr {w.id}: wypłata {w.data_wyplaty.isoformat()}, {w.rodzaj}, {w.wspolnik}, "
+                f"kwota {formatuj_kwote(w.kwota)} zł, podatek {formatuj_kwote(w.pit)} zł, "
+                f"wpłata do {w.termin_wplaty.isoformat()}"
+                for w in polecenia.wpisy_wspolnikow(
+                    kon.cfg, kon.conn, kontekst=kon.kontekst("deklaracje: wypłaty wspólników"), rok=int(rok)
+                )
+            ]
+            if rok_ok and prowadzi_ksiegi_handlowe(kon.cfg)
+            else []
+        )
         przychody_pit8ar = (
             polecenia.przychody_pit8ar(
                 kon.cfg, kon.conn, kontekst=kon.kontekst("PIT-8AR: wpisane kwoty"), rok=int(rok)
@@ -183,11 +196,13 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "token_wniosek": operacje.nowy_token(),
             "token_dywidenda": operacje.nowy_token(),
             "token_odsetki": operacje.nowy_token(),
+            "token_usun_wyplate": operacje.nowy_token(),
             "token_rezydencja": operacje.nowy_token(),
             "token_pozyczka": operacje.nowy_token(),
             "spolka": spolka,
             "ift_linie": ift_linie,
             "opisy_podzialow": opisy_podzialow,
+            "opisy_wplat_wspolnikow": opisy_wplat_wspolnikow,
             "limit_pliku": f"{polecenia.LIMIT_PLIKU_ZEZNANIA // 1024} KiB",
         },
     )
@@ -605,6 +620,38 @@ def zapisz_dywidende(
         EKRAN,
         operacja="deklaracje_dywidenda_zapisz",
         tytul="Dywidenda",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/wyplata/usun")
+def usun_wyplate_wspolnika(
+    request: Request,
+    token_operacji: str = Form(""),
+    tabela: str = Form(""),
+    wpis: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"rejestr": tabela, "numer wpisu": wpis})
+        usuniety = polecenia.usun_wpis_wspolnika(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie wypłaty wspólnika {tabela.strip()} nr {wpis.strip()}"),
+            tabela=tabela.strip(),
+            wpis_id=_liczba(wpis, "numer wpisu"),
+        )
+        return (
+            f"Usunięto wpis {usuniety.id} ({usuniety.tabela}): {usuniety.wspolnik}, wypłata "
+            f"{usuniety.data_wyplaty.strftime('%d.%m.%Y')}. Ślad usunięcia jest w dzienniku."
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_wyplata_usun",
+        tytul="Wypłata wspólnikowi",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

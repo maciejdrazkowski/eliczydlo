@@ -132,6 +132,16 @@
     {{ pole("zysk_spoza_ryczaltu", "Zysk spoza ryczałtu", podpowiedz="tak, gdy wypłata idzie z zysku sprzed ryczałtu", wymagane=False, prefiks="dyw-") }}
   {% endcall %}
 
+  {% if opisy_wplat_wspolnikow %}
+  <p class="przypis">Wypłaty wspólnikom z datą w {{ rok }} r. (numer wpisu do usunięcia):</p>
+  <ul>{% for opis in opisy_wplat_wspolnikow %}<li>{{ opis }}</li>{% endfor %}</ul>
+  {% endif %}
+  <p class="przypis">Błędny wpis usuwa się z zostawieniem śladu w dzienniku. Nie usuwa się wpisu z zamkniętego miesiąca ani wcześniejszego wpisu z podziału, do którego są późniejsze wypłaty. Zmianę kwoty robi się przez usunięcie i zapisanie wypłaty na nowo.</p>
+  {% call formularz("/deklaracje-place/wyplata/usun", "wynik-usun-wyplate", token_usun_wyplate, "Usuń wpis wypłaty") %}
+    {{ pole("tabela", "Rejestr", podpowiedz="dywidenda albo odsetki", prefiks="usun-") }}
+    {{ pole("wpis", "Numer wpisu", podpowiedz="z listy powyżej", prefiks="usun-") }}
+  {% endcall %}
+
   <h3>Odsetki od pożyczki wspólnika</h3>
   <p class="przypis">Odsetki od pożyczki udzielonej spółce przez wspólnika: {{ stawka_odsetek }} % przy wypłacie (art. 30a ust. 1 pkt 1 ustawy o PIT).</p>
   {% call formularz("/deklaracje-place/odsetki/zapisz", "wynik-odsetki", token_odsetki, "Zapisz odsetki") %}

@@ -3596,6 +3596,17 @@ def test_regula_8_vat_spolki_listy_wyczerpuja_publiczne_funkcje():
 #: Funkcje `uslugi.dywidenda` i `uslugi.pozyczka_wspolnika` pod bramą spółki: każda odmawia JDG.
 _WSPOLNIK_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
     "dywidenda.wyplaty_wspolnikow": lambda cfg, conn: uslugi_dywidenda.wyplaty_wspolnikow(cfg, conn, 2026),
+    "dywidenda.wpisy_wspolnikow": lambda cfg, conn: uslugi_dywidenda.wpisy_wspolnikow(cfg, conn, rok=2027),
+    "dywidenda.wplaty_do_terminu": lambda cfg, conn: uslugi_dywidenda.wplaty_do_terminu(
+        cfg, conn, od=date(2027, 1, 1)
+    ),
+    "dywidenda.usun_wpis": lambda cfg, conn: uslugi_dywidenda.usun_wpis(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("wspólnik: usunięcie wpisu"),
+        tabela="dywidenda",
+        wpis_id=1,
+    ),
     "dywidenda.zapisz_dywidende": lambda cfg, conn: uslugi_dywidenda.zapisz_dywidende(
         cfg,
         conn,

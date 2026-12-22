@@ -50,7 +50,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import PlikZLaptopa
-from eliczydlo.uslugi.dywidenda import StanRyczaltu, WynikDywidendy, WynikOdsetek
+from eliczydlo.uslugi.dywidenda import StanRyczaltu, WpisWspolnika, WynikDywidendy, WynikOdsetek
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI, WynikPozyczkiWspolnika
@@ -67,6 +67,8 @@ _POL_WNIOSEK = "deklaracje_place_wniosek_pit11"
 _POL_DYWIDENDA = "deklaracje_place_dywidenda"
 _POL_RYCZALT = "deklaracje_place_stan_ryczaltu_dywidendy"
 _POL_ODSETKI = "deklaracje_place_odsetki_wspolnika"
+_POL_WPISY = "deklaracje_place_wyplaty_wspolnikow"
+_POL_USUN_WYPLATE = "deklaracje_place_usun_wyplate"
 _POL_POZYCZKA = "deklaracje_place_pozyczka_wspolnika"
 _POL_REZYDENCJA = "deklaracje_place_rezydencja_odbiorcy"
 _POL_IFT = "deklaracje_place_zestawienie_ift"
@@ -191,6 +193,10 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_dywidenda.clicked.connect(self._dywidenda)
         self._przycisk_odsetki = QPushButton("Odsetki od pożyczki wspólnika…")
         self._przycisk_odsetki.clicked.connect(self._odsetki_wspolnika)
+        self._przycisk_wyplaty = QPushButton("Wypłaty wspólnikom…")
+        self._przycisk_wyplaty.clicked.connect(self._lista_wyplat)
+        self._przycisk_usun_wyplate = QPushButton("Usuń wpis wypłaty…")
+        self._przycisk_usun_wyplate.clicked.connect(self._usun_wyplate)
         self._przycisk_pozyczka = QPushButton("Pożyczka z wspólnikiem…")
         self._przycisk_pozyczka.clicked.connect(self._pozyczka_wspolnika)
         self._przycisk_rezydencja = QPushButton("Rezydencja odbiorcy…")
@@ -267,6 +273,8 @@ class EkranDeklaracjePlace(QWidget):
         pasek_wspolnika.addWidget(self._przycisk_pozyczka)
         pasek_wspolnika.addWidget(self._przycisk_rezydencja)
         pasek_wspolnika.addWidget(self._przycisk_ift)
+        pasek_wspolnika.addWidget(self._przycisk_wyplaty)
+        pasek_wspolnika.addWidget(self._przycisk_usun_wyplate)
         pasek_wspolnika.addStretch()
 
         # Dywidenda i pożyczka ze wspólnikiem dotyczą tylko spółki z o.o.; u JDG karta by kusiła do czynności, która zawsze kończy się odmową.
@@ -307,6 +315,8 @@ class EkranDeklaracjePlace(QWidget):
             _POL_RYCZALT,
             _POL_DYWIDENDA,
             _POL_ODSETKI,
+            _POL_WPISY,
+            _POL_USUN_WYPLATE,
             _POL_POZYCZKA,
             _POL_REZYDENCJA,
             _POL_IFT,
@@ -387,6 +397,12 @@ class EkranDeklaracjePlace(QWidget):
             self._pokaz_dywidende(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ODSETKI:
             self._pokaz_odsetki(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_WPISY:
+            self._pokaz_wpisy(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_USUN_WYPLATE:
+            self._werdykt_wyniku.setText(
+                f"Usunięto wpis {wynik.id} ({wynik.tabela}): {wynik.wspolnik}. Ślad usunięcia jest w dzienniku."  # type: ignore[attr-defined]
+            )
         elif id_polecenia == _POL_POZYCZKA:
             self._pokaz_pozyczke(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_REZYDENCJA:
@@ -500,6 +516,8 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_pozyczka.setEnabled(wolne)
         self._przycisk_rezydencja.setEnabled(wolne)
         self._przycisk_ift.setEnabled(wolne)
+        self._przycisk_wyplaty.setEnabled(wolne)
+        self._przycisk_usun_wyplate.setEnabled(wolne)
         self._przycisk_wpisz_pit8ar.setEnabled(wolne)
         self._przycisk_usun_pit8ar.setEnabled(wolne)
         self._przycisk_zapisz_pit8ar.setEnabled(wolne)
@@ -821,6 +839,63 @@ class EkranDeklaracjePlace(QWidget):
             wspolnik=wpisane["wspolnik"],
             kwota=kwota,
             data_wyplaty=wyplata,
+        )
+
+    def _lista_wyplat(self) -> None:
+        rok = self._rok_albo_komunikat()
+        if rok is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WPISY,
+            polecenia.wpisy_wspolnikow,
+            opis=f"Wypłaty wspólnikom za {rok} r.",
+            rok=rok,
+        )
+
+    def _pokaz_wpisy(self, wpisy: tuple[WpisWspolnika, ...]) -> None:
+        if not wpisy:
+            self._werdykt_wyniku.setText("Brak wypłat wspólnikom z datą w tym roku.")
+            return
+        wiersze = [
+            f"{w.tabela} nr {w.id}: wypłata {w.data_wyplaty.isoformat()}, {w.rodzaj}, {w.wspolnik}, "
+            f"kwota {w.kwota:.2f} zł, podatek {w.pit:.2f} zł, wpłata do {w.termin_wplaty.isoformat()}"
+            for w in wpisy
+        ]
+        QMessageBox.information(self, "Wypłaty wspólnikom", "\n".join(wiersze))
+
+    def _usun_wyplate(self) -> None:
+        wybor, ok = QInputDialog.getItem(
+            self, "Usuń wpis wypłaty", "Rejestr:", ["dywidenda", "odsetki"], 0, False
+        )
+        if not ok:
+            return
+        numer_tekst, ok = QInputDialog.getText(
+            self, "Usuń wpis wypłaty", "Numer wpisu (z listy wypłat, w tym roku):"
+        )
+        if not ok:
+            return
+        try:
+            numer = int(numer_tekst.strip())
+        except ValueError:
+            QMessageBox.warning(self, "Usuń wpis wypłaty", "Popraw pole: podaj numer wpisu, np. 3.")
+            return
+        potwierdzenie = QMessageBox.question(
+            self,
+            "Usuń wpis wypłaty",
+            f"Usunąć wpis {numer} ({wybor})? Zostaje ślad w dzienniku zdarzeń.",
+        )
+        if potwierdzenie != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_WYPLATE,
+            polecenia.usun_wpis_wspolnika,
+            opis=f"Usunięcie wpisu {numer} ({wybor}).",
+            tabela=wybor,
+            wpis_id=numer,
         )
 
     def _pozyczka_wspolnika(self) -> None:

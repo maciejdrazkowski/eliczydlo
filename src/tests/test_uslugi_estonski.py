@@ -932,3 +932,35 @@ def test_zaokraglenia_udzialow_nie_przekrocza_pomniejszenia_od_calego_podzialu(c
     assert pierwszy.pomniejszenie == Decimal("5")
     assert drugi.pomniejszenie == Decimal("4")
     assert _liczba(conn, "SELECT SUM(pomniejszenie_grosze) FROM dywidenda") == 900
+
+
+def test_usuniecie_wczesniejszego_wpisu_z_podzialu_odmawia_gdy_sa_pozniejsze(conn, cfg):
+    """Podzia\u0142 100 000 z\u0142, rycza\u0142t 10 000 z\u0142 (stawka 10 %). Dw\u00f3ch wsp\u00f3lnik\u00f3w po 50 % wyp\u0142aca po 50 000 z\u0142.
+    Pomniejszenie ka\u017cdego: 90 % \u00d7 50 % \u00d7 10 000 z\u0142 = 4 500 z\u0142, a PIT 9 500 z\u0142 - 4 500 z\u0142 = 5 000 z\u0142. P\u00f3\u017aniejszy wpis
+    liczy limit od wcze\u015bniejszego, wi\u0119c wcze\u015bniejszego nie wolno usun\u0105\u0107, dop\u00f3ki p\u00f3\u017aniejszy istnieje."""
+    _ryczalt(conn)
+    podzial = _podzial(conn)
+    wspolnicy = []
+    for wspolnik in ("Wsp\u00f3lnik Pierwszy", "Wsp\u00f3lnik Drugi"):
+        wspolnicy.append(
+            uslugi_dywidenda.zapisz_dywidende(
+                cfg, conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik=wspolnik,
+                rok_obrotowy=2026, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 7, 1),
+                kwota=Decimal("50000"), data_wyplaty=date(2027, 7, 15), podzial_id=podzial.id, udzial=Decimal("50"),
+            )
+        )
+    wczesniejszy, pozniejszy = wspolnicy
+    assert wczesniejszy.pit == Decimal("5000")
+    assert pozniejszy.pit == Decimal("5000")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_dywidenda.usun_wpis(
+            cfg, conn, kontekst=kontekst_testowy("usuni\u0119cie"), tabela="dywidenda", wpis_id=wczesniejszy.id,
+        )
+    assert blad.value.kod == "dywidenda.podzial_uzyty"
+    assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 2
+
+    uslugi_dywidenda.usun_wpis(
+        cfg, conn, kontekst=kontekst_testowy("usuni\u0119cie"), tabela="dywidenda", wpis_id=pozniejszy.id,
+    )
+    assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 1

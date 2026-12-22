@@ -326,6 +326,32 @@ def test_dywidenda_bez_daty_wyplaty_to_odmowa_bez_wiersza(klient, konto, csrf_se
     assert wiersze(ustawienia, "SELECT count(*) FROM dywidenda") == [(0,)]
 
 
+@pokrywa_mutacje("usun_wpis_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_usuniecie_wyplaty_wspolnika_zostawia_slad_i_usuwa_wiersz(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dywidenda/zapisz",
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2026",
+        uchwala="2027-06-30",
+        dzien_dywidendy="2027-07-01",
+        kwota="10000",
+        wyplata="2027-07-15",
+    )
+    assert odp.status_code == 200, odp.text
+    numer = wiersze(ustawienia, "SELECT id FROM dywidenda")[0][0]
+
+    odp = _post(klient, csrf_sesji, "/wyplata/usun", tabela="dywidenda", wpis=str(numer))
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM dywidenda") == [(0,)]
+    assert wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'wyplata_wspolnika_usuniecie'") == [(1,)]
+
+
 def _likwidacja_otwarta_30_09_2026(ustawienia, baza_ksiegowa) -> None:
     """Okres 2026, polityka i otwarcie likwidacji 30.09.2026, wpisane tą samą usługą co CLI."""
     kontekst = kontekst_testowy("przygotowanie likwidacji")
