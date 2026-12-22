@@ -689,6 +689,8 @@ def test_przycisk_nkupu_bez_dra_przekazuje_pusty_dra_i_zwykly_komunikat(
     try:
         ekran = okno._ekran_cit
         assert ekran is not None
+        # Okres przychodzi z listy okresów asynchronicznie; bez niego ewidencja i przycisk czekają na okres.
+        qtbot.waitUntil(lambda: ekran._okres_roznice_id is not None, timeout=10000)
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
             ekran.odswiez_roznice()
 
@@ -734,6 +736,7 @@ def test_odmowa_nkupu_na_ekranie_nie_zostawia_wiersza(
     try:
         ekran = okno._ekran_cit
         assert ekran is not None
+        qtbot.waitUntil(lambda: ekran._okres_roznice_id is not None, timeout=10000)
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
             ekran.odswiez_roznice()
 

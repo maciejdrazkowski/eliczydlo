@@ -1727,6 +1727,17 @@ def wznow_plan_faktury(
             kod="kartoteka.wznow_stan_faktury",
         )
 
+    # Numer KSeF z sesji zostaje zapisany, ale kolumna 3 KPiR i PDF nie zawsze są za nim: wpis KPiR już istnieje,
+    # więc `dokoncz_ksiegowanie` niżej go nie uzupełni. Domykamy tu. Błąd zatrzymuje wznowienie, a kolejne wznowienie
+    # ponawia domknięcie (jest idempotentne).
+    domkniecie = uslugi_ksef.domknij_ksiegi_po_numerze(cfg, conn, faktura_id, kontekst=kontekst)
+    if domkniecie.blad is not None:
+        raise FakturyError(
+            f"Faktura {numer} ma numer KSeF, ale księga nie jest domknięta: {domkniecie.blad}. "
+            "Wznów plan ponownie, żeby ponowić domknięcie.",
+            kod="kartoteka.wznow_ksiegi_niedomkniete",
+        )
+
     # Domknięcie księgowania TORU FAKTURY: wpisu KPiR dokonuje
     # `uslugi.faktury.dokoncz_ksiegowanie`, dekretu z rozrachunkiem
     # `uslugi.ksiegi_dokumenty.dokoncz_dekretacje` (jej `termin` jest
@@ -2352,6 +2363,7 @@ def dodaj_zakup_zagraniczny(
     towar_art17: bool = False,
     stawka_vat: str | None = None,
     oswiadczenie_art17: bool | None = None,
+    potwierdzam_art_28b: bool = False,
 ) -> uslugi_zakupy_zagraniczne.WynikZakupuZagranicznego:
     """Faktura zakupu spoza KSeF od zagranicznego usługodawcy: ta sama
     funkcja usługowa, którą woła `kpir zaksieguj zakup-zagraniczny` (reguła 4).
@@ -2387,6 +2399,7 @@ def dodaj_zakup_zagraniczny(
         towar_art17=towar_art17,
         stawka_vat=stawka_vat,
         oswiadczenie_art17=oswiadczenie_art17,
+        potwierdzam_art_28b=potwierdzam_art_28b,
     )
 
 
@@ -3422,6 +3435,35 @@ def zaplac_zakup_kasowo(
         faktura_zakupu_id=faktura_zakupu_id,
         data_zaplaty=data_zaplaty,
         kwota=kwota,
+    )
+
+
+def lista_zaplat_kasowych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_vat_kasowy.ZaplataReczna, ...]:
+    """Zapłaty spoza wyciągu wpisane ręcznie, sprzedaż i zakup: ta sama lista co `podatki vat-kasowy lista`,
+    okno i strona. Czysty odczyt."""
+    return uslugi_vat_kasowy.lista_zaplat(conn)
+
+
+def cofnij_zaplate_kasowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    zaplata_id: int,
+) -> uslugi_vat_kasowy.ZaplataReczna:
+    """Usuwa błędnie wpisaną zapłatę spoza wyciągu: ta sama usługa co `podatki vat-kasowy cofnij`, okno i strona.
+    Rodzaj to `sprzedaz` albo `zakup`; inny napis to odmowa przed szukaniem zapłaty."""
+    if rodzaj == "sprzedaz":
+        return uslugi_vat_kasowy.cofnij_zaplate(
+            cfg, conn, kontekst=kontekst, rodzaj="sprzedaz", zaplata_id=zaplata_id
+        )
+    if rodzaj == "zakup":
+        return uslugi_vat_kasowy.cofnij_zaplate(cfg, conn, kontekst=kontekst, rodzaj="zakup", zaplata_id=zaplata_id)
+    raise NieprawidloweDaneError(
+        f"Rodzaj zapłaty {rodzaj!r}: podaj sprzedaz albo zakup.", kod="podatki.vat_kasowy_rodzaj"
     )
 
 
@@ -6321,6 +6363,7 @@ def ujmij_zly_dlug(
         kontekst=kontekst,
         rozrachunek_id=rozrachunek_id,
         na_dzien=date.today(),
+        dzisiaj=date.today(),
         potwierdzam_warunki=potwierdzam_warunki,
         koszt_tekst=koszt_tekst,
     )
@@ -6669,10 +6712,12 @@ def zapisz_rezydencje_odbiorcy(
     cert_data: date | None = None,
     cert_wazny_do: date | None = None,
     ubezpieczony_id: int | None = None,
+    odlacz: bool = False,
 ) -> uslugi_rezydencja.Rezydencja:
     """Rezydencja podatkowa odbiorcy wypłat (wspólnik albo osoba z umowy): kraj ISO i certyfikat. Program nie
     zgaduje kraju, więc wpisuje go człowiek. `ubezpieczony_id` łączy wpis z osobą z kartoteki płacowej, której
-    wypłaty idą z umowy zlecenia albo dzieła. `cfg` jak przy dywidendzie."""
+    wypłaty idą z umowy zlecenia albo dzieła; `odlacz` zdejmuje to powiązanie (okno i strona: pole „zdejmij”).
+    `cfg` jak przy dywidendzie."""
     return uslugi_rezydencja.ustaw(
         cfg,
         conn,
@@ -6683,7 +6728,13 @@ def zapisz_rezydencje_odbiorcy(
         cert_data=cert_data,
         cert_wazny_do=cert_wazny_do,
         ubezpieczony_id=ubezpieczony_id,
+        odlacz=odlacz,
     )
+
+
+def lista_rezydencji_odbiorcow(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[str, ...]:
+    """Lista rezydencji odbiorców wypłat (okno, strona i CLI `place rezydencja lista`): czysty odczyt."""
+    return uslugi_rezydencja.linie_listy(uslugi_rezydencja.lista(conn))
 
 
 def zestawienie_ift1r(
@@ -11080,6 +11131,7 @@ def zapisz_przemieszczenie(
     wyłączenie z art. 13 ust. 4): ta sama funkcja co `rejestr-vat przemieszczenie` i strona.
     `cfg` stoi pierwszy, bo wątek roboczy okna woła każde zlecenie jako `(cfg, conn, ...)`."""
     return uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
         conn,
         kontekst=kontekst,
         rodzaj=rodzaj,
@@ -11109,6 +11161,7 @@ def zapisz_call_off(
     """Wysyłka do magazynu call-off z Polski: ta sama funkcja co `rejestr-vat call-off dodaj`
     i strona."""
     return uslugi_rejestr_vat.zapisz_call_off(
+        cfg,
         conn,
         kontekst=kontekst,
         nazwa_nabywcy=nazwa_nabywcy,
@@ -11164,7 +11217,7 @@ def ustanie_call_off(
     """Warunki call-off ustły przed terminem dla całego albo części towaru (art. 13k): ta sama funkcja co
     `rejestr-vat call-off ustanie`."""
     return uslugi_rejestr_vat.ustanie_call_off(
-        conn, kontekst=kontekst, call_off_id=call_off_id, data=data, powod=powod, wartosc=wartosc
+        cfg, conn, kontekst=kontekst, call_off_id=call_off_id, data=data, powod=powod, wartosc=wartosc
     )
 
 
@@ -11180,7 +11233,7 @@ def rozlicz_call_off(
 ) -> tuple[int, str]:
     """Rozliczenie wysyłki po terminie (WDT z art. 13 ust. 3 dnia następnego po terminie): ta sama
     funkcja co `rejestr-vat call-off rozlicz` i strona."""
-    return uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=kontekst, call_off_id=call_off_id, na_dzien=na_dzien)
+    return uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=kontekst, call_off_id=call_off_id, na_dzien=na_dzien)
 
 
 def _data_oss(napis: str, pole: str) -> date:

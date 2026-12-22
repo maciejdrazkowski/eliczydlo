@@ -1532,3 +1532,43 @@ def test_raty_zaliczki_pit_wlasciciela_nie_kryja_zaliczki_pit4():
 
     assert uslugi_zaleglosci._pasuje_do_decyzji("zaliczka-pit", pozycja("Zaliczka PIT-36L"))
     assert not uslugi_zaleglosci._pasuje_do_decyzji("zaliczka-pit", pozycja("Zaliczka PIT-4"))
+
+
+def _cfg_sp_cywilna(tmp_path) -> Konfiguracja:
+    return Konfiguracja(katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Spółka", "nip": "1122003017", "forma_prawna": "sp_cywilna"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14), "status_vat": "niezarejestrowany"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+def test_spolka_cywilna_bez_osob_nie_ma_dra_zdrowotnej_zaliczki_ani_zeznania(tmp_path, conn):
+    # Spółka cywilna prowadzi KPiR, ale PIT i składkę zdrowotną płacą wspólnicy (art. 8 ust. 1 ustawy o PIT).
+    # Bez osób zgłoszonych płatnik składek nie składa DRA (art. 4 pkt 2 u.s.u.s.). Tor JDG jej nie dotyczy:
+    # ani DRA za każdy miesiąc, ani zdrowotnej, ani zaliczki PIT, ani zeznania PIT-36L po 30.04.2027.
+    cfg = _cfg_sp_cywilna(tmp_path)
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1))
+    assert [z for z in wynik.pozycje if z.obowiazek == "ZUS DRA"] == []
+    assert not any(
+        z.obowiazek.startswith(("Zeznanie", "Zaliczka PIT", "Składka zdrowotna")) for z in wynik.pozycje
+    )
+
+
+def test_dra_wlasciciela_za_miesiace_zawieszenia_w_calosci_nie_jest_zalegla(tmp_path, conn):
+    # JDG bez pracowników zawieszona od 01.01.2027 do 31.05.2027: za te pięć miesięcy DRA za siebie się
+    # nie należy (art. 36a ust. 3 u.s.u.s.), więc zaległości nie pokazują złożenia. Miesiąc poza zawieszeniem
+    # (2026-12, termin 20.01.2027) dalej jest zaległy.
+    cfg = _cfg(tmp_path)
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2027-01-01", "2027-05-31", "wniosek testowy"),
+    )
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 6, 25))
+    zlozenia = {z.okres for z in wynik.pozycje if z.obowiazek == "ZUS DRA" and z.czego_brak == "złożenie"}
+    assert zlozenia & {"2027-01", "2027-02", "2027-03", "2027-04", "2027-05"} == set()
+    assert "2026-12" in zlozenia

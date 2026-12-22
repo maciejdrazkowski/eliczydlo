@@ -63,6 +63,7 @@ def _faktura(
     rodzaj: str = "vat_ue",
     pozycje: tuple[tuple[str, str], ...] = (("0 WDT", "1000.00"),),
     posrednik: int = 0,
+    z_dowodem: bool = True,
 ) -> int:
     """Faktura sprzedaży w PLN z pozycjami, zasilona rejestrem tak jak w
     produkcji (`rv.zasilanie_sprzedaz`). Data wystawienia = data sprzedaży,
@@ -93,7 +94,7 @@ def _faktura(
         )
     conn.commit()
     rv.zasilanie_sprzedaz(conn, faktura_id)
-    if any(stawka == "0 WDT" for stawka, _netto in pozycje):
+    if z_dowodem and any(stawka == "0 WDT" for stawka, _netto in pozycje):
         # Bez dowodu WDT nie wykazuje się jako 0 % w okresie powstania obowiązku. Dowód przychodzi
         # 20. dnia miesiąca po sprzedaży, czyli przed terminem deklaracji za miesiąc sprzedaży.
         miesiac_sprzedazy = date.fromisoformat(data)
@@ -181,6 +182,60 @@ def test_pozycja_zaokraglona_do_zera_jest_pominieta_z_ostrzezeniem(cfg_i_baza):
     stan = vat_dane.zbierz(conn, _OKRES)
     assert stan.pozycje == {}
     assert len(stan.ostrzezenia) == 1
+
+
+def test_wdt_bez_dowodu_wywozu_wypada_z_ostrzezeniem_i_odmowa(cfg_i_baza):
+    # 1000 zł WDT bez dowodu wywozu: poza pozycjami, ale z treścią w wykluczone (ostrzeżenia też) i z odmową.
+    cfg, conn = cfg_i_baza
+    _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),), z_dowodem=False)
+
+    stan = vat_dane.zbierz(conn, _OKRES)
+    assert stan.pozycje == {}
+    assert len(stan.wykluczone) == 1
+    assert "FV/2026/1" in stan.wykluczone[0]
+    assert "1000" in stan.wykluczone[0]
+    assert stan.ostrzezenia == stan.wykluczone
+    assert uslugi_vat_ue.informacja_wymagana(conn, _OKRES) is True
+
+    with pytest.raises(VatUeError) as blad:
+        uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    assert blad.value.kod == "vat_ue.wdt_bez_dowodu"
+    assert "FV/2026/1" in str(blad.value)
+
+
+def test_posrednik_trojstronnej_wchodzi_bez_dowodu_wywozu(cfg_i_baza):
+    # Pośrednik (P_Dd=2) nie wywozi towaru z Polski, więc brak dowodu wywozu go nie wyłącza: 500 zł wchodzi.
+    _cfg, conn = cfg_i_baza
+    _faktura(
+        conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "500.00"),), posrednik=1, z_dowodem=False
+    )
+
+    stan = vat_dane.zbierz(conn, _OKRES)
+    assert stan.pozycje == {("WDT", "DE", "123456789", 2): 500}
+    assert stan.wykluczone == ()
+
+
+def test_korekta_wdt_bez_dowodu_u_korzenia_nie_wchodzi(cfg_i_baza):
+    # Faktura A 1000 zł bez dowodu (wypada), B 5000 zł z dowodem, korekta A -400 zł: informacja to 5000 zł,
+    # nie 4600 zł. Bez korekty wypadającej razem z korzeniem suma byłaby -400 zł i blokowała cały okres.
+    _cfg, conn = cfg_i_baza
+    korzen_a = _faktura(
+        conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),), z_dowodem=False
+    )
+    _faktura(conn, 2, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "5000.00"),))
+    korekta = _faktura(
+        conn, 3, data="2026-09-20", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "-400.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET koryguje_fakture_id = ?, seria = 'FK', typ_korekty = 2 WHERE id = ?",
+        (korzen_a, korekta),
+    )
+    conn.commit()
+
+    stan = vat_dane.zbierz(conn, _OKRES)
+    assert stan.pozycje == {("WDT", "DE", "123456789", 1): 5000}
+    assert len(stan.wykluczone) == 2
+    assert any("FV/2026/3" in w for w in stan.wykluczone)
 
 
 def test_wdt_bez_numeru_vat_ue_jest_odmowa(cfg_i_baza):

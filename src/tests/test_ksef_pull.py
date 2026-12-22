@@ -634,8 +634,11 @@ def test_pull_scala_faktury_z_wielu_stron_odpowiedzi(cfg):
     assert stan["ostatnia_data_do"].startswith("2026-08-03")
 
 
-def test_pull_od_daty_nadpisuje_punkt_ciaglosci(cfg):
-    zapytane_od = []
+def test_pull_od_daty_pozniejszy_niz_punkt_ciaglosci_nie_przesuwa_go(cfg):
+    """C104#3. Zapisany punkt to 2026-08-10 (HWM pierwszego pobrania). Ręczny start 2026-08-20 jest
+    późniejszy: okno go nie obejmuje (10.08 do 20.08), więc punkt zostaje na 10.08 i kolejne zwykłe
+    pobranie pobierze tę lukę. Zegar testu stoi na 2026-08-26; bez poprawki punkt wynosiłby 2026-08-26."""
+    zapytane_od: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         odp = _auth_handlers(request)
@@ -645,14 +648,23 @@ def test_pull_od_daty_nadpisuje_punkt_ciaglosci(cfg):
             import json
 
             zapytane_od.append(json.loads(request.content)["dateRange"]["from"])
-            return httpx.Response(200, json={"hasMore": False, "isTruncated": False, "invoices": []})
+            return httpx.Response(
+                200,
+                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": "2026-08-10T00:00:00+00:00", "invoices": []},
+            )
         raise AssertionError(request.url)
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    from datetime import date
+    _pull(cfg, srodowisko="test", client=client)
+    _pull(cfg, srodowisko="test", od_daty=date(2026, 8, 20), client=client)
 
-    _pull(cfg, srodowisko="test", od_daty=date(2026, 8, 1), client=client)
-    assert zapytane_od[0].startswith("2026-08-01")
+    assert zapytane_od[1].startswith("2026-08-20")
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        punkt = ksef_pull._pobierz_stan(conn, "test")
+    finally:
+        conn.close()
+    assert punkt == datetime(2026, 8, 10, tzinfo=timezone.utc)
 
 
 def test_eksport_csv_ma_sciezke_wzgledna_nie_dyskowa(cfg):
