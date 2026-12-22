@@ -68,6 +68,7 @@ def _przygotuj_podatek(repo: Path) -> int:
             conn,
             kwota=Decimal("-1073.00"),
             opis="PPL 26M11 / NIP 1122003017",
+            rachunek_wlasny=_IBAN,
             kontrahent_rachunek=_MIKRO,
             data_waluty="2026-11-07",
         )
@@ -83,6 +84,7 @@ def _przygotuj_zus(repo: Path) -> int:
             conn,
             kwota=Decimal("-314.96"),
             opis="ZUS składki za 11.2026",
+            rachunek_wlasny=_IBAN,
             kontrahent_rachunek=_NRS_CYFRY,
             data_waluty="2026-12-07",
         )

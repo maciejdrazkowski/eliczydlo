@@ -40,7 +40,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.bank import EkranBank, _DialogRozstrzygniecia, _ImportCsvDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
-from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
+from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
 
 ROK = 2026
 OKRES = f"{ROK}-01"
@@ -685,6 +685,7 @@ def test_zatwierdzenie_zus_z_ekranu_przekazuje_kwote_zdrowotnej(qtbot, tmp_path,
     from eliczydlo.podatki import wplaty
 
     def przygotuj(conn: sqlite3.Connection) -> None:
+        _rachunek_wlasny(conn, "PL0", "PLN")
         _dodaj_pozycje(
             conn,
             kwota=Decimal("-314.96"),
@@ -735,6 +736,7 @@ def test_cofniecie_decyzji_z_ekranu_usuwa_wplate_utworzona(qtbot, tmp_path, pomo
     from eliczydlo.uslugi import bank as uslugi_bank
 
     def przygotuj(conn: sqlite3.Connection) -> None:
+        _rachunek_wlasny(conn, "PL0", "PLN")
         pozycja_id = _dodaj_pozycje(
             conn,
             kwota=Decimal("-1073.00"),
@@ -1015,6 +1017,7 @@ def test_propozycje_wpisow_widoczne_na_ekranie_i_niczego_nie_ksieguja_sam(
     from eliczydlo.podatki import mikrorachunek
 
     def przygotuj(conn: sqlite3.Connection) -> None:
+        _rachunek_wlasny(conn, "PL0", "PLN")
         _dodaj_pozycje(
             conn,
             kwota=Decimal("-1073.00"),

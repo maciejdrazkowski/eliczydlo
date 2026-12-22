@@ -664,6 +664,12 @@ def _pozycja_do_decyzji(conn: sqlite3.Connection, pozycja_id: int) -> sqlite3.Ro
             f"Pozycja wyciągu id={pozycja_id} ma już rozstrzygniętą propozycję.",
             kod="bank.propozycja_rozstrzygnieta",
         )
+    powod = bank_reguly.powod_braku_pln(conn, wiersz["rachunek_wlasny"])
+    if powod:
+        raise BankError(
+            f"Pozycja wyciągu id={pozycja_id} nie dostaje propozycji wpisu: {powod}.",
+            kod="bank.propozycja_waluta",
+        )
     return wiersz
 
 

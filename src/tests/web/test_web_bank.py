@@ -421,6 +421,7 @@ def test_widok_pokazuje_propozycje_rozjazdy_i_puste_reguly(klient, csrf_sesji, u
     from eliczydlo.bank import model as bank_model
 
     opis = "PPL 26M11 / NIP 1122003017"
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-1073.00"),
@@ -488,6 +489,7 @@ def test_widok_pokazuje_propozycje_rozjazdy_i_puste_reguly(klient, csrf_sesji, u
 def test_zatwierdzenie_propozycji_tworzy_wplate_i_decyzje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     from eliczydlo.podatki import wplaty
 
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-1073.00"),
@@ -529,6 +531,7 @@ def test_odrzucenie_propozycji_zdejmuje_pozycje_z_listy(klient, csrf_sesji, usta
     """Propozycja z reguły tytułu (bez rachunku odbiorcy) po odrzuceniu
     znika z listy i nigdy nie wraca, dopóki decyzja leży w bazie."""
     opis = "DRA 26M09 bez rachunku"
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-15.00"), opis=opis)
     klient.post(
         "/bank/regula-dodaj",
@@ -608,6 +611,7 @@ def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_se
     """Tytuł bez okresu i bez korekty w formularzu: odmowa z komunikatem,
     wpłaty nie ma, propozycja zostaje na liście — program nie zapisuje
     wpłaty za pusty okres i nie zgaduje."""
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-1073.00"),
@@ -640,6 +644,7 @@ def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klie
     from eliczydlo.podatki import wplaty
 
     bank_reguly.wstaw_regule(baza_ksiegowa, wzorzec="skladka zdrowotna", rodzaj="zus", etykieta="")
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-314.96"),
@@ -681,6 +686,7 @@ def test_cofniecie_zatwierdzenia_na_stronie_usuwa_wplate_i_wraca_pozycje(klient,
     a cofnięcie usuwa wpłatę utworzoną przez zatwierdzenie i zwraca pozycję do propozycji."""
     from eliczydlo.podatki import wplaty
 
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-1073.00"),

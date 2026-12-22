@@ -320,7 +320,9 @@ python -m eliczydlo bank rozrachunki [--dzien YYYY-MM-DD]
 
 python -m eliczydlo bank propozycje lista
     Wypisuje aktualne propozycje wpisów dla pozycji bez faktury
-    (`uslugi.bank.propozycje_wpisow`, czysty odczyt).
+    (`uslugi.bank.propozycje_wpisow`, czysty odczyt). Propozycja podaje kwotę w złotych,
+    więc pozycja z rachunku własnego w innej walucie albo bez waluty w kartotece nie ma
+    propozycji; zatwierdzenie i odrzucenie takiej pozycji odmawiają z powodem.
 
 python -m eliczydlo bank propozycje zatwierdz --pozycja ID [--okres RRRR-MM] [--rodzaj R] [--data YYYY-MM-DD] [--kwota-zdrowotnej KWOTA]
     Zatwierdza propozycję: wpłata (podatek albo składka zdrowotna) albo
