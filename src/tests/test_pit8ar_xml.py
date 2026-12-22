@@ -141,7 +141,7 @@ def test_zapisz_nazywa_plik_skrotem_tresci(tmp_path, conn):
     _wpisz_rok(conn)
     cfg = _cfg(tmp_path)
     plik = uslugi_place.zapisz_pit8ar(
-        cfg, conn, kontekst=kontekst_testowy(), rok=ROK, dzisiaj=date(2026, 1, 15)
+        cfg, conn, kontekst=kontekst_testowy(), rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc=TERMINOWO
     )
 
     assert plik.sciezka.parent == cfg.sciezka("biezace") / str(ROK) / "pit8ar"
@@ -720,6 +720,77 @@ def test_brak_wplaty_i_odpowiedzi_to_odmowa_z_lista_miesiecy(tmp_path, conn):
 
     assert blad.value.kod == "place.pit8ar_terminowosc"
     assert "03, 07, 12" in str(blad.value)
+
+
+@pytest.mark.parametrize("kwota", ["213.00", "214.00"])
+def test_wplata_w_terminie_rowna_sie_podatkowi_pomniejszonemu_o_wynagrodzenie_albo_wieksza(tmp_path, conn, kwota):
+    # Marzec 2025: podatek 214 zł, wynagrodzenie 214 × 0,3 % = 0,642 → 1 zł, więc do wpłaty w terminie 214 − 1 = 213 zł.
+    # Wpłata 213 zł albo 214 zł z 10.04.2025 (termin 22.04.2025) jest terminowa: wynagrodzenie 1 zł, bez odpowiedzi.
+    _wpisz_rok(conn)
+    _wplata_pit8ar(conn, "2025-03", date(2025, 4, 10), kwota)
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(
+        _cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc="07:tak,12:tak"
+    )
+
+    pola = _pola(xml)
+    assert pola[444] == "1"  # wynagrodzenie marca: wpłacono w terminie
+    assert pola[456] == "213.00"  # do przekazania marca: 214 − 1
+
+
+def test_wplata_212_w_terminie_bez_odpowiedzi_to_odmowa_z_miesiacem(tmp_path, conn):
+    # Marzec 2025: podatek 214 zł, wynagrodzenie 1 zł, do terminu potrzeba 213 zł. Wpłacono 212 zł w terminie,
+    # a reszty program nie zna. Bez odpowiedzi nie wolno przyjąć wynagrodzenia 0 po cichu: odmowa z kodem i miesiącem.
+    _wpisz_rok(conn)
+    _wplata_pit8ar(conn, "2025-03", date(2025, 4, 10), "212.00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zbuduj_pit8ar(
+            _cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc="07:tak,12:tak"
+        )
+    assert blad.value.kod == "place.pit8ar_terminowosc"
+    assert "03 (zapisano 212.00 zł, do terminu potrzeba 213.00 zł)" in str(blad.value)
+
+
+def test_wplata_212_w_terminie_z_odpowiedzia_nie_daje_wynagrodzenie_0(tmp_path, conn):
+    # Ta sama wpłata 212 zł. Jawna odpowiedź „nie” jest decyzją użytkownika, więc wynagrodzenie marca 0, a do
+    # przekazania cały podatek 214 zł. Odpowiedź „tak” przy tej wpłacie jest sprzeczna i daje odmowę.
+    _wpisz_rok(conn)
+    _wplata_pit8ar(conn, "2025-03", date(2025, 4, 10), "212.00")
+
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(
+        _cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc="03:nie,07:tak,12:tak"
+    )
+    pola = _pola(xml)
+    assert pola[444] == "0"  # wynagrodzenie marca: odpowiedź „nie”
+    assert pola[456] == "214.00"  # do przekazania marca: cały podatek
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zbuduj_pit8ar(
+            _cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc="03:tak,07:tak,12:tak"
+        )
+    assert blad.value.kod == "place.pit8ar_terminowosc"
+    assert "nie wpłynęła w całości do terminu" in str(blad.value)
+
+
+def test_miesiac_z_dywidenda_wplacony_innym_rodzajem_to_odmowa_bez_odpowiedzi(tmp_path, conn):
+    # Marzec 2025 ma wiersze 14 i 17 (190 zł i 24 zł, razem 214 zł). Wpłatę 214 zł zapisano jako zaliczkę PIT-4,
+    # nie jako zaliczkę PIT-8AR. Za PIT-8AR program nie widzi tej wpłaty, więc bez odpowiedzi odmawia z miesiącem 03
+    # i nie daje wynagrodzenia 0.
+    _wpisz_rok(conn)
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+        data_wplaty=date(2025, 4, 10),
+        okres="2025-03",
+        kwota=Decimal("214.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zbuduj_pit8ar(
+            _cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc="07:tak,12:tak"
+        )
+    assert blad.value.kod == "place.pit8ar_terminowosc"
+    assert "Za miesiące 03 (2025 r.) nie ma zapisanej wpłaty PIT-8AR" in str(blad.value)
 
 
 def test_odpowiedz_o_terminowosci_ma_postac_mm_tak_albo_nie():

@@ -6892,17 +6892,29 @@ def odczytaj_terminowosc_pit8ar(tekst: str | None) -> dict[int, bool]:
     return wynik
 
 
+def _wynagrodzenie_za_miesiac(podatek_grosze: int, rok: int, miesiac: int) -> int:
+    """Wynagrodzenie płatnika (zł) za miesiąc wypłaty `miesiac`: stawka z rejestru obowiązująca pierwszego dnia tego
+    miesiąca razy pobrany podatek w groszach. Jedna funkcja dla progu terminowości i dla wiersza 37, żeby kwota
+    „do wpłaty w terminie” i wynagrodzenie nie rozjechały się."""
+    stawka = rejestr_regul.wartosc(rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA, date(rok, miesiac, 1))
+    return _wynagrodzenie_platnika(Decimal(podatek_grosze) / 100, stawka)
+
+
 def _wplacono_pit8ar_w_terminie(
     conn: sqlite3.Connection, rok: int, podatek_miesiecy: list[int], odpowiedzi: dict[int, bool]
 ) -> list[bool]:
     """Czy pobrany PIT-8AR za każdy miesiąc wypłat `rok` wpłacono do terminu (art. 28 § 1 Ordynacji podatkowej).
 
     Źródłem jest zapisana wpłata zaliczki PIT-8AR za ten miesiąc, liczona do terminu z
-    `terminarz_model.termin_pit8ar_zlecen`. Bez zapisanej wpłaty rozstrzyga odpowiedź użytkownika, a bez niej
-    odmowa: program nie zgaduje. Odpowiedź sprzeczna z zapisaną wpłatą też jest odmową. Miesiąc bez pobranego
-    podatku nie ma wynagrodzenia i nie wymaga odpowiedzi."""
+    `terminarz_model.termin_pit8ar_zlecen`. Płatnik wpłaca podatek pomniejszony o swoje wynagrodzenie, więc w terminie
+    trzeba wpłacić `podatek - wynagrodzenie`. Wpłata w pełnej kwocie, ale po terminie, daje „nie” bez odpowiedzi.
+    Wpłata, która razem nie pokrywa tej kwoty, bez odpowiedzi jest odmową: program nie wie, czy reszty nie zapisano,
+    i nie przyjmuje po cichu wynagrodzenia 0. Bez zapisanej wpłaty rozstrzyga odpowiedź użytkownika, a bez niej
+    odmowa. Odpowiedź sprzeczna z zapisaną wpłatą też jest odmową. Miesiąc bez pobranego podatku nie ma
+    wynagrodzenia i nie wymaga odpowiedzi."""
     wynik: list[bool] = []
     brak: list[str] = []
+    czesciowe: list[str] = []
     for miesiac in range(1, 13):
         podatek = podatek_miesiecy[miesiac - 1]
         if podatek == 0:
@@ -6922,7 +6934,17 @@ def _wplacono_pit8ar_w_terminie(
                 do_miesiaca=okres,
                 do_dnia=termin,
             )
-            tak = do_terminu * 100 >= podatek
+            # Wszystkie wpłaty za miesiąc, także po terminie: odróżniają wpłatę pełną, ale spóźnioną (rozstrzygnięta)
+            # od wpłaty niepełnej (brakuje reszty, której program nie zna).
+            wszystkie = podatki_wplaty.suma_zaplacona_za_okresy_do(
+                conn,
+                rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,
+                rok=rok,
+                od_miesiaca=okres,
+                do_miesiaca=okres,
+            )
+            wymagane = podatek - _wynagrodzenie_za_miesiac(podatek, rok, miesiac) * 100
+            tak = do_terminu * 100 >= wymagane
             if odpowiedz is not None and odpowiedz != tak:
                 zapis = (
                     f"wpłynęła w całości do terminu {termin:%d.%m.%Y}"
@@ -6933,6 +6955,10 @@ def _wplacono_pit8ar_w_terminie(
                     f"Odpowiedź dla miesiąca {miesiac:02d} mówi „{'tak' if odpowiedz else 'nie'}”, a zapisana "
                     f"wpłata PIT-8AR {zapis}. Program nie wybiera między nimi: popraw wpłatę albo odpowiedź.",
                     kod="place.pit8ar_terminowosc",
+                )
+            if odpowiedz is None and wszystkie * 100 < wymagane:
+                czesciowe.append(
+                    f"{miesiac:02d} (zapisano {wszystkie:.2f} zł, do terminu potrzeba {Decimal(wymagane) / 100:.2f} zł)"
                 )
             wynik.append(tak)
         elif odpowiedz is None:
@@ -6946,6 +6972,14 @@ def _wplacono_pit8ar_w_terminie(
             "wpłacono w terminie. Wynagrodzenie płatnika przysługuje tylko za terminową wpłatę (art. 28 § 1 "
             "Ordynacji podatkowej). Podaj odpowiedź dla każdego z tych miesięcy: MM:tak (wpłacono w terminie) "
             "albo MM:nie (po terminie), np. " + ",".join(f"{m}:tak" for m in brak) + " (CLI: --terminowo).",
+            kod="place.pit8ar_terminowosc",
+        )
+    if czesciowe:
+        raise NieprawidloweDaneError(
+            f"Za miesiące ({rok} r.): {'; '.join(czesciowe)}. Zapisana wpłata PIT-8AR nie pokrywa podatku "
+            "pomniejszonego o wynagrodzenie płatnika, a program nie wie, czy reszta wpłynęła w terminie, więc nie "
+            "przyjmuje wynagrodzenia 0. Podaj odpowiedź MM:tak (wpłacono w terminie) albo MM:nie (po terminie) dla "
+            "tych miesięcy (CLI: --terminowo).",
             kod="place.pit8ar_terminowosc",
         )
     return wynik
@@ -7012,13 +7046,7 @@ def zbuduj_pit8ar(
         conn, rok, podatek_miesiecy, odczytaj_terminowosc_pit8ar(terminowosc)
     )
     wynagrodzenia = [
-        _wynagrodzenie_platnika(
-            Decimal(podatek_miesiecy[m]) / 100,
-            rejestr_regul.wartosc(rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA, date(rok, m + 1, 1)),
-        )
-        if w_terminie[m]
-        else 0
-        for m in range(12)
+        _wynagrodzenie_za_miesiac(podatek_miesiecy[m], rok, m + 1) if w_terminie[m] else 0 for m in range(12)
     ]
 
     platnik: pit4r.Platnik
