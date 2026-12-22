@@ -318,11 +318,11 @@ def test_od_2027_dostawa_niezwolniona_idzie_do_k31_k32(cfg, conn):
     assert _rzad(conn, "SELECT k_31, k_32 FROM rejestr_vat_dostawa_art17") == [("10000.00", "2300.00")]
 
 
-def test_faktura_korygujaca_na_minus_to_odmowa_z_korekta_reczna(cfg, conn):
-    """Program nie wpisuje korekty dostawy na minus, a odmowa mówi, że korektę rejestru i kosztu wykonuje się ręcznie."""
+def test_faktura_korygujaca_na_minus_to_odmowa_z_wycofaniem(cfg, conn):
+    """Program nie wpisuje korekty dostawy na minus, a odmowa wskazuje wycofanie dostawy i wpisanie jej od nowa."""
     _dodaj(cfg, conn)
 
-    with pytest.raises(NieprawidloweDaneError, match="wykonuje się ręcznie"):
+    with pytest.raises(NieprawidloweDaneError, match="dostawa-art17-anuluj"):
         _dodaj(cfg, conn, numer_faktury="DE-0002", kwota_netto="-1000,00")
     assert conn.execute("SELECT count(*) FROM rejestr_vat_dostawa_art17").fetchone()[0] == 1
 
@@ -696,6 +696,21 @@ def test_wycofanie_przed_dniem_wystawienia_to_odmowa(cfg, conn):
         _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2026-09-30")
 
     assert _rzad(conn, "SELECT anulowany_powod FROM faktura_zakupu") == [(None,)]
+
+
+def test_wycofanie_w_zamknietym_miesiacu_vat_mowi_usun_z_jpk_nie_dopisz(cfg, conn):
+    """Miesiąc obowiązku VAT dostawy zamknięty, storno w otwartym listopadzie: odmowa dotyczy miesiąca VAT, a droga
+    wyjścia mówi, że wpis trzeba z JPK usunąć poza programem, a nie dopisać. Nic nie zapisano."""
+    wynik = _dodaj(cfg, conn)
+    zamkniecie.zamknij_miesiac(conn, "2026-10")
+
+    with pytest.raises(NieprawidloweDaneError, match="zamknięty") as blad:
+        _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2026-11-03")
+
+    assert blad.value.kod == "rejestr_vat.zamkniety_miesiac"
+    assert "usuń ją z tego JPK poza programem" in str(blad.value)
+    assert "dopisz" not in str(blad.value)
+    assert _rzad(conn, "SELECT anulowany_powod FROM rejestr_vat_dostawa_art17") == [(None,)]
 
 
 def test_zamkniety_miesiac_kpir_to_odmowa_bez_zapisu(cfg, conn):

@@ -219,8 +219,8 @@ def przygotuj(
         )
     if kwota_netto <= 0:
         raise NieprawidloweDaneError(
-            "Kwota netto musi być większa od zera. Zapisanej dostawy program nie koryguje ani nie anuluje: "
-            "korektę rejestru VAT i kosztu KPiR po dostawie art. 17 wykonuje się ręcznie.",
+            "Kwota netto musi być większa od zera. Zapisanej dostawy program nie koryguje kwotą: błędną dostawę "
+            "wycofuje się poleceniem `rejestr-vat dostawa-art17-anuluj` i wpisuje od nowa.",
             kod=_KOD,
         )
     if kwota_vat_obcego != 0:

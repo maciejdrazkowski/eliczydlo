@@ -792,7 +792,14 @@ def _dopisz_uwage(tekst: str, uwaga: str | None) -> str:
 
 
 def _wymagaj_otwartego_miesiaca(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, sprawa: str, *, jpk: bool, vat_ue: bool
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    sprawa: str,
+    *,
+    jpk: bool,
+    vat_ue: bool,
+    wycofanie: bool = False,
 ) -> None:
     """Zapis albo anulowanie wpisu WEW lub przemieszczenia w zamkniętym miesiącu zmieniłoby rozliczony rejestr VAT,
     więc program odmawia tak jak przy raporcie kasy i podaje drogę wyjścia. `sprawa` to opis po polsku. Odmowa
@@ -800,17 +807,20 @@ def _wymagaj_otwartego_miesiaca(
     if not czy_miesiac_zamkniety(cfg, conn, okres):
         return
     droga: list[str] = []
+    # Wycofanie usuwa wpis z JPK, więc poza programem wpis z JPK się usuwa, a nie dopisuje.
+    poprawka_jpk = "usuń ją z tego JPK poza programem" if wycofanie else "dopisz ją do tego JPK poza programem"
+    poprawka_korekty = "usuń ją w korekcie poza programem" if wycofanie else "wpisz ją w korekcie poza programem"
     if jpk:
         if jpk_zlozony_za_okres(conn, okres):
             droga.append(
                 f"JPK za {okres} jest już przyjęty, więc korektę ewidencji trzeba wysłać w ciągu 14 dni "
                 "(art. 109 ust. 3e ustawy o VAT). Plik korekty z programu nie obejmie tej sprawy, bo zamknięty miesiąc "
-                "nie przyjmuje zapisu: wpisz ją w korekcie poza programem."
+                f"nie przyjmuje zapisu: {poprawka_korekty}."
             )
         else:
             droga.append(
                 f"JPK za {okres} nie jest złożony. Plik JPK z programu nie obejmie tej sprawy, bo zamknięty miesiąc "
-                "nie przyjmuje zapisu: dopisz ją do tego JPK poza programem, przed złożeniem."
+                f"nie przyjmuje zapisu: {poprawka_jpk}, przed złożeniem."
             )
     if vat_ue and uslugi_vat_ue.zlozona(conn, okres):
         droga.append(
@@ -1067,7 +1077,7 @@ def wycofaj_dostawe_art17(
             # Wycofanie to omyłka w ewidencji, a omyłkę koryguje się w jej miesiącu: wiersze rejestru leżą w miesiącu
             # obowiązku VAT, więc zamknięty miesiąc odmawia tak jak przy dokumencie WEW.
             _wymagaj_otwartego_miesiaca(
-                cfg, conn, obowiazek[:7], "Wycofanie dostawy z art. 17", jpk=True, vat_ue=False
+                cfg, conn, obowiazek[:7], "Wycofanie dostawy z art. 17", jpk=True, vat_ue=False, wycofanie=True
             )
             if conn.execute(
                 "SELECT 1 FROM srodek_trwaly WHERE faktura_zakupu_id = ? LIMIT 1", (faktura_zakupu_id,)

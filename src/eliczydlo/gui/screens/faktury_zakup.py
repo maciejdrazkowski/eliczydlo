@@ -2064,8 +2064,8 @@ class EkranFakturyZakupu(QWidget):
             self,
             tytul,
             "Data wycofania (RRRR-MM-DD). Storno kosztu wchodzi w ten miesiąc, który musi być otwarty: koszty do ich "
-            "wysokości, nadwyżka do przychodu (kol. 10). Omyłkę koryguje się w miesiącu zakupu, nie wycofaniem z inną "
-            "datą. Zapłaty z wyciągu są rozpinane, a ich różnice kursowe stornują się w miesiącu późniejszej z dat: "
+            "wysokości, nadwyżka do przychodu (kol. 10). Odmowa, gdy miesiąc obowiązku VAT dostawy albo miesiąc storna "
+            "jest zamknięty. Zapłaty z wyciągu są rozpinane, a ich różnice kursowe stornują się w miesiącu późniejszej z dat: "
             "wycofania albo zapłaty:",
         )
         if not ok or not tekst_daty.strip():
