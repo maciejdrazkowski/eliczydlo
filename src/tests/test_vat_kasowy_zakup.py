@@ -241,13 +241,14 @@ def test_jpk_v7k_wykazuje_zakup_w_okresie_zaplaty_z_oznaczeniem_mk(conn, cfg):
         cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
         data_zaplaty=date(2027, 5, 10), kwota="6150,00",
     )
-    # Ewidencja pliku to miesiąc pliku: w marcu zakup bez zapłaty nie ma żadnego wiersza z DokumentZakupu.
+    # Ewidencja pliku to miesiąc pliku: w marcu zakup bez zapłaty nie ma żadnego wiersza zakupu w ogóle.
+    # Zwykły wiersz (bez metody kasowej) nie ma DokumentZakupu, więc sprawdzenie po tym elemencie go nie widzi.
     marzec = etree.fromstring(v7k.generuj(conn, cfg, "2027-03", data_wytworzenia=_WYTWORZENIE).xml_bytes)
-    assert marzec.find(f".//{_NS}DokumentZakupu") is None
+    assert list(marzec.iter(f"{_NS}ZakupWiersz")) == []
 
-    # Maj: część z zapłaty 10.05, oznaczona MK, z K_42 i K_43 do odliczenia.
+    # Maj: dokładnie jeden wiersz zakupu w całym pliku, część z zapłaty 10.05, oznaczona MK, z K_42 i K_43.
     maj = etree.fromstring(v7k.generuj(conn, cfg, "2027-05", data_wytworzenia=_WYTWORZENIE).xml_bytes)
-    wiersze = [w for w in maj.iter(f"{_NS}ZakupWiersz") if w.find(f"{_NS}DokumentZakupu") is not None]
+    wiersze = list(maj.iter(f"{_NS}ZakupWiersz"))
     assert len(wiersze) == 1
     assert wiersze[0].find(f"{_NS}DokumentZakupu").text == "MK"
     assert wiersze[0].find(f"{_NS}K_43").text == "1150.00"
@@ -264,6 +265,36 @@ def test_przedplata_przed_otrzymaniem_faktury_odlicza_sie_w_okresie_wplywu(conn)
     )
     assert vat_kasowy.zakupy_okresu(conn, "2027-02") == []
     assert [kwoty for _, kwoty in vat_kasowy.zakupy_okresu(conn, "2027-03")] == [{"k_42": NETTO, "k_43": VAT}]
+
+
+def _zakup_kasowy_srodek(conn) -> int:
+    """Zakup środka trwałego z 15.03.2027 na metodzie kasowej nabywcy: netto w K_40, VAT w K_41."""
+    _profil(conn, metoda_kasowa=True)
+    faktura_id = _dodaj_fakture_zakupu(
+        conn, netto="10000.00", vat="2300.00", data="2027-03-15", przyjecie_ksef="2027-03-15"
+    )
+    rv.zasilanie_zakup(conn, faktura_id, srodek_trwaly=True)
+    return faktura_id
+
+
+def test_zakup_srodka_trwalego_na_metodzie_kasowej_idzie_do_k_40_i_k_41(conn, cfg):
+    # Netto 10 000,00 zł, VAT 2 300,00 zł, brutto 12 300,00 zł. Zapłata 6 150,00 zł to połowa:
+    # K_40 = 10 000 × 6 150 / 12 300 = 5 000,00 zł, K_41 = 2 300 × 6 150 / 12 300 = 1 150,00 zł.
+    faktura_id = _zakup_kasowy_srodek(conn)
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 5, 10), kwota="6150,00",
+    )
+    wiersze = vat_kasowy.zakupy_okresu(conn, "2027-05")
+    assert [kwoty for _, kwoty in wiersze] == [{"k_40": Decimal("5000.00"), "k_41": Decimal("1150.00")}]
+
+    maj = etree.fromstring(v7k.generuj(conn, cfg, "2027-05", data_wytworzenia=_WYTWORZENIE).xml_bytes)
+    (wiersz,) = list(maj.iter(f"{_NS}ZakupWiersz"))
+    assert wiersz.find(f"{_NS}DokumentZakupu").text == "MK"
+    assert wiersz.find(f"{_NS}K_40").text == "5000.00"
+    assert wiersz.find(f"{_NS}K_41").text == "1150.00"
+    assert wiersz.find(f"{_NS}K_42") is None
+    assert wiersz.find(f"{_NS}K_43") is None
 
 
 def test_zaplata_zakupu_czyta_sume_w_tej_samej_transakcji_co_zapis(conn, cfg, monkeypatch):
