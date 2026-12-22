@@ -734,8 +734,8 @@ def test_zbycie_bez_wpisu_kpir_pokazuje_ostrzezenie_o_koszcie(klient, konto, zeg
 
 
 def test_wyposazenie_powtorka_pokazuje_ze_wynik_jest_wczesniejszy(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
-    # Drugie wysłanie tego samego tokenu (powrót w przeglądarce) nie zapisuje nic. Strona ma to
-    # powiedzieć, zamiast pokazać zwykły sukces dla innej pozycji.
+    # Drugie wysłanie tych samych danych tym samym tokenem (powrót w przeglądarce) nie zapisuje nic i strona to mówi.
+    # Inna pozycja z tego samego formularza to nowy zapis, a nie wynik pierwszej.
     dane = {
         "csrf": csrf_sesji,
         "token_operacji": TOKEN + "p",
@@ -747,10 +747,15 @@ def test_wyposazenie_powtorka_pokazuje_ze_wynik_jest_wczesniejszy(klient, konto,
         "uwagi": "",
     }
     assert klient.post("/srodki-trwale/wyposazenie", data=dane).status_code == 200
-    odp = klient.post("/srodki-trwale/wyposazenie", data={**dane, "nazwa": "Drugi monitor"})
+    odp = klient.post("/srodki-trwale/wyposazenie", data=dane)
     assert odp.status_code == 200, odp.text
-    assert "To wynik wcześniejszego wysłania tego samego formularza" in odp.text
+    assert "nic nie zapisano drugi raz" in odp.text
     assert wiersze(ustawienia, "SELECT count(*) FROM wyposazenie") == [(1,)]
+
+    inna = klient.post("/srodki-trwale/wyposazenie", data={**dane, "nazwa": "Drugi monitor"})
+    assert inna.status_code == 200, inna.text
+    assert "nic nie zapisano drugi raz" not in inna.text
+    assert wiersze(ustawienia, "SELECT nazwa FROM wyposazenie ORDER BY lp") == [("Monitor 27 cali",), ("Drugi monitor",)]
 
 
 # --- C034#11: rodzaj i rodzaj WNiP przy przyjęciu w formularzu; C246#7 i C246#8: formularze strony ---
