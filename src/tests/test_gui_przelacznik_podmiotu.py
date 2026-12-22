@@ -716,7 +716,7 @@ def test_uszkodzony_rejestr_pokazuje_ostrzezenie_w_pasku_naglowka(
     """Okno, które wstaje z uszkodzonym rejestrem, ma to powiedzieć w pasku statusu nagłówka.
     Sam zwrot z `pozycje_podmiotow` nie wystarcza: bez wpisu na pasku właściciel widzi jedną
     firmę bez słowa wyjaśnienia."""
-    from eliczydlo.gui.powloka import STAN_BLAD
+    from eliczydlo.gui.powloka import STAN_BLAD, STAN_ZAKONCZONO
 
     a, _b, _rejestr = dwa_podmioty
     cfg = core_config.wczytaj(sciezka_config=a.plik_config)
@@ -734,6 +734,9 @@ def test_uszkodzony_rejestr_pokazuje_ostrzezenie_w_pasku_naglowka(
         przelacznik.zbuduj_okno()
         okno = przelacznik.okno
         assert okno is not None
+        # Pulpit wraca z wątku asynchronicznie i kończy się „Gotowe” (`status.gotowe`), a potem stopka przechodzi
+        # w „dane na dzień”. Czekamy na stopkę, żeby sprawdzić pasek PO odpowiedzi, a nie przed nią.
+        qtbot.waitUntil(lambda: okno._stopka.stan() == STAN_ZAKONCZONO, timeout=5000)
         # `text()` zwraca napis przycięty do szerokości paska, a `pelny_tekst()` to ostrzeżenie w całości.
         assert okno._naglowek.status.pelny_tekst() == ostrzezenie
         assert okno._naglowek.status.stan() == STAN_BLAD

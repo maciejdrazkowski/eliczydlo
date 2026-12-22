@@ -1653,8 +1653,8 @@ class OknoGlowne(QMainWindow):
         (`gui.przelaczanie.pozycje_podmiotow`). Nie okno komunikatu:
         program jest sprawny, tylko lista firm w nagłówku jest krótsza
         niż powinna, a modal na starcie kazałby to odklikać, zanim
-        cokolwiek widać."""
-        self._naglowek.status.blad(tekst)
+        cokolwiek widać. Ostrzeżenie jest przypięte: odpowiedzi „gotowe” z wątku go nie zasłaniają."""
+        self._naglowek.status.przypnij(tekst)
 
     def _podmiot_wybrany_w_naglowku(self, entity_id: str) -> None:
         """Użytkownik wskazał podmiot na liście w nagłówku.
