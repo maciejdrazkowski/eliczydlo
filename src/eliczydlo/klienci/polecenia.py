@@ -1255,6 +1255,7 @@ def podsumuj_zaliczkowa_z_formularza(
         vat=sumy.vat,
         brutto=sumy.brutto,
         mpp_obowiazkowy_opis=sumy.mpp_obowiazkowy_opis,
+        ostrzezenie_9a=_ostrzezenie_9a(cfg, nabywca_nip),
     )
 
 
@@ -6153,7 +6154,9 @@ def zapisz_znacznik_niepelnosprawnosci(
     )
 
 
-def lista_znacznikow_niepelnosprawnosci(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst):
+def lista_znacznikow_niepelnosprawnosci(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[uslugi_place.ZnacznikNiepelnosprawnosci]:
     """Znaczniki wszystkich osób z numerem, którym zamyka się albo usuwa znacznik."""
     return uslugi_place.lista_znacznikow_niepelnosprawnosci(conn)
 
@@ -9277,6 +9280,8 @@ class ObrotyISalda:
     #: widoku: zestawienie, które się nie domyka, jest właśnie tym, po co
     #: się je robi (patrz `uslugi.ksiegi.obroty_i_salda`).
     zgadza_sie: bool
+    #: Okres, którego dotyczy zestawienie; `None`, gdy okresu nie ma.
+    okres_id: int | None
 
 
 def zapisz_zestawienie_obrotow_csv(
@@ -9338,7 +9343,7 @@ def pobierz_obroty_i_salda(
     """Zestawienie obrotów i sald okresu wskazanego na ekranie (bez wskazania ostatniego)."""
     okres = _okres_wybrany(conn, okres_id)
     if okres is None:
-        return ObrotyISalda("", "", (), None, True)
+        return ObrotyISalda("", "", (), None, True, None)
     zestawienie = uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id)
     wiersze = tuple(
         WierszObrotow(
@@ -9377,6 +9382,7 @@ def pobierz_obroty_i_salda(
         wiersze=wiersze,
         sumy=sumy,
         zgadza_sie=zestawienie.zgadza_sie,
+        okres_id=okres.id,
     )
 
 
