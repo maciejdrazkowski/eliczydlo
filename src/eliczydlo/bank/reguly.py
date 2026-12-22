@@ -504,7 +504,7 @@ def powod_braku_pln(conn: sqlite3.Connection, rachunek_wlasny: str) -> str:
         return ""
     return (
         f"rachunek własny ma walutę {waluta}, a propozycja wpisu jest tylko w złotych; "
-        "kwoty z innej waluty program nie przelicza"
+        "program nie przelicza kwot z innej waluty, więc rozlicz ją ręcznie w złotych"
     )
 
 

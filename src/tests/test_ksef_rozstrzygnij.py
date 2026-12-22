@@ -1001,6 +1001,56 @@ def test_brama_uslug_domyka_ksiege_tak_samo_jak_dosylka(cfg, conn, monkeypatch, 
     assert wynik.kpir.uzupelniono_teraz is False
     assert uslugi_ksef.otwarte_proby(conn) == []
 
+def test_opis_ksiegi_po_doszlej_mowi_co_zostalo_w_ksiedze():
+    """Okno i strona dostają ten sam opis stanu księgi po „doszła”.
+
+    Ręcznie: wpis KPiR bez kolumny 3 daje „NIE MA w KPiR”; brak dekretu daje „NIE MA w księgach”;
+    wpis z uzupełnioną kolumną 3 daje zdanie o uzupełnieniu bez „NIE MA”; stan pusty to napis pusty.
+    Bez tej funkcji nie ma wspólnego tekstu dla okna i strony (test czerwony)."""
+    from eliczydlo.uslugi.ksef import UzupelnienieKolumny3, opis_ksiegi_po_doszlej
+
+    assert "NIE MA w KPiR" in opis_ksiegi_po_doszlej(UzupelnienieKolumny3(brak_wpisu_kpir=True))
+    assert "NIE MA w księgach" in opis_ksiegi_po_doszlej(UzupelnienieKolumny3(brak_dekretu=True))
+    uzupelniona = opis_ksiegi_po_doszlej(
+        UzupelnienieKolumny3(kpir_wpis_id=7, uzupelniono_teraz=True)
+    )
+    assert "uzupełniona numerem KSeF" in uzupelniona
+    assert "NIE MA" not in uzupelniona
+    assert opis_ksiegi_po_doszlej(UzupelnienieKolumny3()) == ""
+
+
+def test_rozstrzygniecie_doszlej_faktury_w_spolce_wskazuje_brak_dekretu(cfg, conn, monkeypatch, kontekst):
+    """Spółka nie prowadzi KPiR, więc brak wpisu KPiR nie jest jej brakiem: brakuje dekretu.
+
+    Ten sam przypadek co wyżej (faktura doszła, księgowanie nie dobiegło końca), ale wynik
+    niesie `brak_dekretu`, a `brak_wpisu_kpir` zostaje `False`. Przed poprawką spółka dostawała
+    `brak_wpisu_kpir=True`, czyli komunikat o KPiR, którego spółka nie ma.
+
+    Ręcznie: jedna faktura z numerem KSeF i zero dekretów w księdze, więc
+    `niezaksiegowane_w_ksiegach` zwraca tę fakturę."""
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+    from eliczydlo.uslugi import ksiegi_dokumenty
+
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    monkeypatch.setattr(ksiegi_dokumenty, "prowadzi_ksiegi_handlowe", lambda _cfg: True)
+
+    with _klient_metadanych(
+        [
+            {
+                "invoiceNumber": "FV/2026/1",
+                "ksefNumber": _KSEF_NUMBER,
+                "seller": {"nip": _NASZ_NIP},
+            }
+        ]
+    ) as klient:
+        wynik = uslugi_ksef.rozstrzygnij_probe(cfg, conn, proba_id, http=klient, kontekst=kontekst)
+
+    assert wynik.rozstrzygniecie.wynik == "doszla"
+    assert wynik.kpir.brak_wpisu_kpir is False
+    assert wynik.kpir.brak_dekretu is True
+    assert wynik.kpir.uzupelniono_teraz is False
+
+
 def test_rozstrzygnij_po_wyczerpaniu_prob_na_429_zostaje_nierozstrzygniete(cfg, conn, monkeypatch):
     """KSeF przeciążony ponad limit: zapytanie o metadane czeka wg
     `Retry-After` (zegar i sen podstawione), a po wyczerpaniu limitu

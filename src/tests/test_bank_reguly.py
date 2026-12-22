@@ -390,6 +390,25 @@ def test_propozycje_zawezaja_okresem_daty_waluty(cfg, conn):
 # --- decyzje użytkownika (usługi) ---------------------------------------
 
 
+def test_zatwierdzenie_podatku_z_rachunku_w_euro_odmawia_bez_wplaty(cfg, conn):
+    """Przelew 1073,00 z rachunku w euro to kwota w EUR. Wpłata podatku jest w złotych i program nie przelicza
+    kwot, więc zatwierdzenie odmawia: bez wpłaty i bez decyzji. Przed poprawką wpłata 1073,00 zł powstawała."""
+    _rachunek_wlasny(conn, "PL9", "EUR")
+    pozycja_id = _dodaj_pozycje(
+        conn,
+        rachunek_wlasny="PL9",
+        kwota=Decimal("-1073.00"),
+        opis="PPL 26M11 / NIP 1122003017",
+        kontrahent_rachunek=MIKRO,
+        data_waluty="2026-11-07",
+    )
+    with pytest.raises(BankError, match="nie przelicza kwot") as wyjatek:
+        uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=kontekst_testowy("przelew w euro"))
+    assert wyjatek.value.kod == "bank.propozycja_waluta"
+    assert wplaty.lista(conn) == []
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+
+
 def test_zatwierdzenie_ppe_tworzy_zaliczke_ryczaltu(cfg, conn):
     # Symbol PPE (wykaz MF, część II, Lp. 21) z okresem miesięcznym to zaliczka ryczałtu: propozycja
     # ma rodzaj `zaliczka_ryczaltu` i zatwierdzenie tworzy wpłatę tego rodzaju, a nie zaliczkę PIT.

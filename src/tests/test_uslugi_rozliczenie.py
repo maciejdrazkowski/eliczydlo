@@ -46,7 +46,7 @@ def _cfg(data_rozpoczecia: date = date(2026, 1, 1)) -> Konfiguracja:
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nazwa": "Test", "nip": "1111111111"},
+            "firma": {"nazwa": "Test", "nip": "1111111111", "forma_prawna": "jdg"},
             "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
             "dzialalnosc": {"data_rozpoczecia": data_rozpoczecia},
             "podatki": {},
@@ -609,6 +609,34 @@ def test_brak_stawek_na_rok_blokuje_wyliczenia_zamiast_pokazac_zero(conn):
     assert _krok(stan, 4).status == "Zablokowane"
     assert "2099" in _krok(stan, 4).powod_blokady
 
+def test_jdg_bez_pracodawcow_wymaga_jawnej_deklaracji_a_nie_zmyslonego_nip(conn):
+    """Pusta lista `nip_pracodawcow` nie jest deklaracją, że podatnik nigdy nie miał pracodawcy. Bez
+    pola `brak_pracodawcow` braki wymagają wpisu, a z deklaracją pracodawców nie ma. Zestaw braku NIP-u
+    i innych pól JDG jest ten sam co dotychczas (pięć pozycji w `_cfg()`).
+    Dawniej pusta lista była brakiem zawsze, a deklaracja nie istniała."""
+    cfg = _cfg()
+    braki = rozliczenie._blokady_uzytkownika(cfg, conn, date(2026, 8, 1))
+    assert len(braki) == 5
+    assert any("nip_pracodawcow" in brak for brak in braki)
+
+    z_deklaracja = Konfiguracja(
+        katalog_glowny=cfg.katalog_glowny,
+        dane_surowe={**cfg.dane_surowe, "podatki": {"brak_pracodawcow": True}},
+    )
+    braki_z_deklaracja = rozliczenie._blokady_uzytkownika(z_deklaracja, conn, date(2026, 8, 1))
+    assert len(braki_z_deklaracja) == 4
+    assert not any("nip_pracodawcow" in brak for brak in braki_z_deklaracja)
+
+    sprzeczna = Konfiguracja(
+        katalog_glowny=cfg.katalog_glowny,
+        dane_surowe={
+            **cfg.dane_surowe,
+            "podatki": {"brak_pracodawcow": True, "nip_pracodawcow": ["1234563218"]},
+        },
+    )
+    braki_sprzeczne = rozliczenie._blokady_uzytkownika(sprzeczna, conn, date(2026, 8, 1))
+    assert any("wykluczaj" in brak for brak in braki_sprzeczne)
+
 def test_platnosci_nigdy_nie_blokuja_zamkniecia(conn):
     """Decyzja kontraktu: wpłata podatku jest faktem gospodarczym,
     wolno jej dokonać przed złożeniem deklaracji. Brak wpłaty nie jest
@@ -619,11 +647,13 @@ def test_platnosci_nigdy_nie_blokuja_zamkniecia(conn):
     assert _krok(stan, 6).problemy == ()
     assert stan.mozna_zamknac is True
 
-def test_obie_wplaty_za_okres_koncza_krok_platnosci(conn):
+def test_wplaty_bez_naleznej_kwoty_nie_koncza_kroku_platnosci(conn):
+    """Bez KPiR nie ma zaliczki PIT, więc pozycja toru PIT nie ma kwoty (odmowa wyliczenia) i wpłaty
+    tego rodzaju nie domykają kroku 6: zostaje „Oczekuje”. Dawniej sama obecność wpłaty każdego
+    rodzaju za okres dawała „Zakończone”, nawet 100,00 zł przy należnej kwocie, której program nie zna.
+    Dopłata z zeznania ma okres roczny, więc nie należy do toru miesiąca."""
     from eliczydlo.podatki import wplaty
 
-    # Tor PIT krok 6 czeka na swoje rodzaje w okresie. Dopłata z zeznania ma okres roczny,
-    # więc nie należy do tego zbioru.
     for rodzaj in wplaty.RODZAJE_TORU_PIT:
         wplaty.zapisz(
             conn,
@@ -636,7 +666,7 @@ def test_obie_wplaty_za_okres_koncza_krok_platnosci(conn):
 
     stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
 
-    assert _krok(stan, 6).status == "Zakończone"
+    assert _krok(stan, 6).status == "Oczekuje"
 
 # --------------------------------------------------------------------
 # Komunikaty
