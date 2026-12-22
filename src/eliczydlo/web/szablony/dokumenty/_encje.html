@@ -1,0 +1,9 @@
+{% if pozycje %}
+<label for="encja-{{ dokument_id }}">Encja</label>
+<select id="encja-{{ dokument_id }}" name="encja_id" required>
+  {% for p in pozycje %}<option value="{{ p.id }}">{{ p.opis }}</option>{% endfor %}
+</select>
+<p class="przytlumiony">{% if ucieta %}Pokazano {{ pokazano }} z {{ razem }} encji tego rodzaju: lista jest ucięta. Najnowsze są na górze.{% else %}Encji tego rodzaju razem: {{ razem }}.{% endif %}</p>
+{% else %}
+<p class="przytlumiony">Brak encji tego rodzaju do wyboru. Rodzaj musi pasować do dokumentu, a encja musi istnieć.</p>
+{% endif %}

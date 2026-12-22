@@ -242,6 +242,70 @@ def test_oznacz_duplikat_wymaga_pisemnego_potwierdzenia(klient, csrf_sesji, baza
     assert _liczba(ustawienia, "SELECT count(*) FROM rozstrzygniecie_duplikatu") == 0
 
 
+@pokrywa_mutacje("powiaz_dokument_z_encja")
+def test_lista_encji_z_bazy_i_wybor_zapisuje_powiazanie(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    """Po wyborze rodzaju fragment listy pokazuje encję z bazy, a formularz z wybranym id zapisuje powiązanie (ta
+    sama usługa co okno i CLI). Strona nie wymaga już wpisania numeru encji z pamięci."""
+    dokument = _dokument(baza_ksiegowa, numer="FZ/40", data="2026-10-03")
+    srodek = srodki_trwale.przyjmij_srodek_trwaly(
+        baza_ksiegowa,
+        nazwa="Środek z listy",
+        kst="491",
+        data_przyjecia=date(2026, 10, 1),
+        wartosc_poczatkowa=Decimal("1000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+    strona = klient.get(f"/dokumenty?okres={OKRES}")
+    assert strona.status_code == 200, strona.text
+    assert f'hx-get="/dokumenty/encje?dokument_id={dokument}&amp;encja_typ=srodek_trwaly"' in strona.text
+
+    odp = klient.get(f"/dokumenty/encje?dokument_id={dokument}&encja_typ=srodek_trwaly")
+    assert odp.status_code == 200, odp.text
+    assert f'<option value="{srodek}">' in odp.text
+    assert "Środek z listy" in odp.text
+
+    odp = klient.post(
+        "/dokumenty/powiaz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "l",
+            "dokument_id": str(dokument),
+            "encja_typ": "srodek_trwaly",
+            "encja_id": str(srodek),
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert _wiersz(ustawienia, "SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument,)) == (
+        "srodek_trwaly",
+        srodek,
+    )
+
+
+def test_lista_encji_ucieta_mowi_ile_pozycji_widac(klient, baza_ksiegowa):
+    """Lista ucięta do 500 pozycji mówi, ile widać i ile jest razem, a nie udaje pełnej listy."""
+    dokument = _dokument(baza_ksiegowa, numer="FZ/41", data="2026-10-03")
+    for numer in range(501):
+        srodki_trwale.przyjmij_srodek_trwaly(
+            baza_ksiegowa,
+            nazwa=f"Środek {numer}",
+            kst="491",
+            data_przyjecia=date(2026, 10, 1),
+            wartosc_poczatkowa=Decimal("1000"),
+            stawka_amortyzacji_roczna=Decimal("0.20"),
+        )
+
+    odp = klient.get(f"/dokumenty/encje?dokument_id={dokument}&encja_typ=srodek_trwaly")
+    assert odp.status_code == 200, odp.text
+    assert odp.text.count("<option ") == 500
+    assert "Pokazano 500 z 501 encji tego rodzaju: lista ucięta." in odp.text
+
+
+def test_lista_encji_odmawia_rodzaju_spoza_wyboru(klient, baza_ksiegowa):
+    dokument = _dokument(baza_ksiegowa, numer="FZ/42", data="2026-10-03")
+    assert klient.get(f"/dokumenty/encje?dokument_id={dokument}&encja_typ=wplata").status_code == 400
+
+
 @pokrywa_mutacje("oznacz_dokumenty_rozne")
 def test_oznacz_rozne_zapisuje_rozstrzygniecie(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     a, b = _para_duplikatow(baza_ksiegowa)

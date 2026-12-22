@@ -77,7 +77,11 @@ daje im osobne, działające panele zamiast tylko je nazwać:
 
 Czwarta sekcja, poza okresem: rejestr umów i polis. Nie zależy od "Pokaż", bo umowa obowiązuje
 ponad miesiącami. Okno dodaje i zamyka umowę tymi samymi adapterami co `umowy dodaj` i `umowy zamknij`;
-zamknięcie idzie po numerze z listy, a skan jest opcjonalny."""
+zamknięcie idzie po numerze z listy, a skan jest opcjonalny.
+
+Piąta sekcja, też poza okresem: dokumenty już powiązane z encją („Powiązane”). Błędne wskazanie
+cofa się tu przyciskiem „Odwiąż…” po potwierdzeniu z numerem dokumentu i nazwą encji. To ta sama
+usługa co CLI `dokumenty odwiaz` i strona; odmowa usługi pokazuje komunikat i odblokowuje ekran."""
 
 from __future__ import annotations
 
@@ -127,6 +131,7 @@ from eliczydlo.gui.powloka import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.uslugi.dokumenty import (
+    DokumentPowiazany,
     EncjaDoPowiazania,
     ListaEncjiDoPowiazania,
     PorownanieDuplikatu,
@@ -147,11 +152,14 @@ _POL_TEKA = "dokumenty_teka"
 _POL_UMOWY = "dokumenty_umowy"
 _POL_UMOWA_DODAJ = "dokumenty_umowa_dodaj"
 _POL_UMOWA_ZAMKNIJ = "dokumenty_umowa_zamknij"
+_POL_POWIAZANE = "dokumenty_powiazane"
+_POL_ODWIAZ = "dokumenty_odwiaz"
 
 _KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Działanie")
 _KOLUMNY_LEZACE = ("Stan", "Rodzaj", "Numer", "Kontrahent NIP", "Data dokumentu")
 _KOLUMNY_DUPLIKATY = ("Dokument A", "Dokument B", "Kontrahent / numer", "Powód")
 _KOLUMNY_UMOW = ("Id", "Rodzaj", "Nazwa", "Kontrahent", "Numer", "Wygasa", "Stan")
+_KOLUMNY_POWIAZANE = ("Id dokumentu", "Rodzaj", "Numer", "Data dokumentu", "Encja")
 _WYBORY_RODZAJU_UMOWY: tuple[tuple[str, str], ...] = tuple((rodzaj, rodzaj) for rodzaj in RODZAJE_UMOW)
 _WYBORY_TAK_NIE: tuple[tuple[str, str], ...] = (("tak", "tak"), ("nie", "nie"))
 _POLA_UMOWY = (
@@ -182,6 +190,13 @@ _TYPY_ENCJI: tuple[tuple[str, str], ...] = (
     ("wyciag_bankowy", "Wyciąg bankowy"),
     ("srodek_trwaly", "Środek trwały"),
 )
+#: Etykiety wszystkich czterech typów encji oraz dwóch, które wiąże tylko wpis: lista „Powiązane” pokazuje wszystkie.
+_ETYKIETY_ENCJI: dict[str, str] = {**dict(_TYPY_ENCJI), "wplata": "Wpłata", "umowa": "Umowa"}
+
+
+def _opis_encji(dokument: DokumentPowiazany) -> str:
+    opis = f"{_ETYKIETY_ENCJI.get(dokument.encja_typ, dokument.encja_typ)} nr {dokument.encja_id}"
+    return f"{opis} ({dokument.encja_nazwa})" if dokument.encja_nazwa else opis
 
 
 def _opis_dokumentu(dokument: Dokument) -> str:
@@ -506,6 +521,7 @@ class EkranDokumenty(QWidget):
         self._stan: StanRozliczenia | None = None
         self._lezace: list[Dokument] = []
         self._duplikaty: list[tuple[Dokument, Dokument]] = []
+        self._powiazane: tuple[DokumentPowiazany, ...] = ()
 
         # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
         # gołego `QLabel` + `<h2>` — stopień/grubość/kolor mają brać się
@@ -621,6 +637,27 @@ class EkranDokumenty(QWidget):
         pasek_duplikaty.addStretch()
         karta_duplikaty.uklad.addLayout(pasek_duplikaty)
 
+        # --- dokumenty już powiązane z encją: tu zdejmuje się błędne powiązanie (poza okresem, jak rejestr umów) ---
+        self._tabela_powiazane = QTableWidget(0, len(_KOLUMNY_POWIAZANE))
+        self._tabela_powiazane.setHorizontalHeaderLabels(_KOLUMNY_POWIAZANE)
+        zastosuj_wyglad_tabeli(self._tabela_powiazane)
+        self._tabela_powiazane.selectionModel().selectionChanged.connect(
+            self._selekcja_powiazane_zmieniona
+        )
+        self._przycisk_odwiaz = QPushButton("Odwiąż…")
+        self._przycisk_odwiaz.setEnabled(False)
+        self._przycisk_odwiaz.clicked.connect(self._odwiaz)
+        self._etykieta_powiazane = QLabel()
+        self._etykieta_powiazane.setWordWrap(True)
+
+        karta_powiazane = Karta("Dokumenty powiązane z encjami (błędne wskazanie cofa się tutaj)")
+        karta_powiazane.dodaj(self._tabela_powiazane)
+        karta_powiazane.dodaj(self._etykieta_powiazane)
+        pasek_powiazane = QHBoxLayout()
+        pasek_powiazane.addWidget(self._przycisk_odwiaz)
+        pasek_powiazane.addStretch()
+        karta_powiazane.uklad.addLayout(pasek_powiazane)
+
         # --- rejestr umów i polis: poza okresem, czytany przy pierwszym pokazaniu ekranu ---
         self._umowy: tuple = ()
         self._umowy_wczytane = False
@@ -675,6 +712,7 @@ class EkranDokumenty(QWidget):
         uklad.addWidget(karta_bramka)
         uklad.addWidget(karta_lezace)
         uklad.addWidget(karta_duplikaty)
+        uklad.addWidget(karta_powiazane)
         uklad.addWidget(karta_umowy)
 
         # Rodzic jest `self` (żyje tak długo, jak ekran) — patrz pułapka
@@ -697,10 +735,12 @@ class EkranDokumenty(QWidget):
             _POL_UMOWY,
             _POL_UMOWA_DODAJ,
             _POL_UMOWA_ZAMKNIJ,
+            _POL_POWIAZANE,
+            _POL_ODWIAZ,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
-        self._karty_wynikow = (karta_bramka, karta_lezace, karta_duplikaty)
+        self._karty_wynikow = (karta_bramka, karta_lezace, karta_duplikaty, karta_powiazane)
         self._pokazano_wyniki(False)
 
     def _pokazano_wyniki(self, pokazano: bool) -> None:
@@ -741,14 +781,18 @@ class EkranDokumenty(QWidget):
             polecenia.pobierz_nierozstrzygniete_duplikaty_okresu,
             okres,
         )
+        self._kontekst.wyslij(self._watek, _POL_POWIAZANE, polecenia.pobierz_dokumenty_powiazane)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._stan = None
         self._lezace = []
         self._duplikaty = []
+        self._powiazane = ()
         self._tabela_problemow.setRowCount(0)
         self._tabela_lezace.setRowCount(0)
         self._tabela_duplikaty.setRowCount(0)
+        self._tabela_powiazane.setRowCount(0)
+        self._etykieta_powiazane.setText("")
         self._tabela_umow.setRowCount(0)
         self._umowy = ()
         self._umowy_wczytane = False
@@ -791,6 +835,13 @@ class EkranDokumenty(QWidget):
         elif id_polecenia == _POL_POROWNAJ:
             self._ustaw_zajety(False)
             self._pokaz_porownanie(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_POWIAZANE:
+            self._ustaw_zajety(False)
+            self._pokaz_powiazane(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ODWIAZ:
+            # Po odwiązaniu lista i stan okresu czytają się od nowa: dokument wraca do leżących.
+            self._ustaw_zajety(False)
+            self._pokaz()
         elif id_polecenia in (_POL_OZNACZ_DUP, _POL_OZNACZ_NIE_DUP):
             self._ustaw_zajety(False)
             self._pokaz()
@@ -909,6 +960,26 @@ class EkranDokumenty(QWidget):
     def _pokaz_porownanie(self, porownanie: PorownanieDuplikatu) -> None:
         _PorownanieDialog(porownanie, parent=self).exec()
 
+    def _pokaz_powiazane(self, powiazane: tuple[DokumentPowiazany, ...]) -> None:
+        self._powiazane = powiazane
+        self._tabela_powiazane.setRowCount(len(powiazane))
+        for wiersz, dokument in enumerate(powiazane):
+            kolumny = (
+                str(dokument.dokument_id),
+                dokument.rodzaj,
+                dokument.numer,
+                dokument.data,
+                _opis_encji(dokument),
+            )
+            for kolumna, tekst in enumerate(kolumny):
+                self._tabela_powiazane.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+        self._etykieta_powiazane.setText(
+            "Nie ma dokumentów powiązanych z encjami."
+            if not powiazane
+            else f"Powiązanych dokumentów: {len(powiazane)}. Odwiązany dokument wraca do leżących bez księgowania."
+        )
+        self._selekcja_powiazane_zmieniona()
+
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         #: `_wynik_gotowy` wyżej ma tę zapadkę, `_blad` jej nie
         # miała — błąd zaległego zlecenia (z podmiotu, który właściciel
@@ -955,6 +1026,16 @@ class EkranDokumenty(QWidget):
         self._przycisk_ustaw_date.setEnabled(brak_daty)
         self._przycisk_powiaz.setEnabled(not brak_daty)
 
+    def _zaznaczony_powiazany(self) -> DokumentPowiazany | None:
+        indeksy = self._tabela_powiazane.selectionModel().selectedRows()
+        if not indeksy:
+            return None
+        wiersz = indeksy[0].row()
+        return self._powiazane[wiersz] if wiersz < len(self._powiazane) else None
+
+    def _selekcja_powiazane_zmieniona(self) -> None:
+        self._przycisk_odwiaz.setEnabled(self._zaznaczony_powiazany() is not None)
+
     def _selekcja_duplikaty_zmieniona(self) -> None:
         wybrana = self._zaznaczona_para_duplikatu() is not None
         self._przycisk_porownaj.setEnabled(wybrana)
@@ -977,9 +1058,11 @@ class EkranDokumenty(QWidget):
             self._przycisk_porownaj.setEnabled(False)
             self._przycisk_to_duplikat.setEnabled(False)
             self._przycisk_to_rozne.setEnabled(False)
+            self._przycisk_odwiaz.setEnabled(False)
         else:
             self._selekcja_lezace_zmieniona()
             self._selekcja_duplikaty_zmieniona()
+            self._selekcja_powiazane_zmieniona()
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._ustaw_stan_przyciskow(zajety)
@@ -1089,6 +1172,33 @@ class EkranDokumenty(QWidget):
             para[0].id,
             para[1].id,
             opis=f"Oznaczenie dokumentów #{para[0].id}/#{para[1].id} jako różnych.",
+        )
+
+    def _odwiaz(self) -> None:
+        dokument = self._zaznaczony_powiazany()
+        if dokument is None:
+            return
+        tresc = (
+            f"Dokument #{dokument.dokument_id}, numer {dokument.numer or 'bez numeru'}, zostanie odwiązany od "
+            f"encji {_opis_encji(dokument)}. Dokument wróci do leżących bez księgowania.\n\n"
+            "Program odmawia, gdy faktura ma zapis w księgach albo dokument jest przypięty do wpłaty lub umowy."
+        )
+        odpowiedz = QMessageBox.question(
+            self,
+            "Odwiązać dokument?",
+            tresc,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ODWIAZ,
+            polecenia.odwiaz_dokument_z_encja,
+            dokument.dokument_id,
+            opis=f"Odwiązanie dokumentu #{dokument.dokument_id} od {dokument.encja_typ} nr {dokument.encja_id}.",
         )
 
     def _teka(self) -> None:

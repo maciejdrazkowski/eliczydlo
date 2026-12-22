@@ -5612,6 +5612,26 @@ def pobierz_encje_do_powiazania(
     return uslugi_dokumenty.encje_do_powiazania(conn, rodzaj_dokumentu=rodzaj_dokumentu, encja_typ=encja_typ)
 
 
+def pobierz_encje_dla_dokumentu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    dokument_id: int,
+    *,
+    encja_typ: str,
+    kontekst: Kontekst,
+) -> uslugi_dokumenty.ListaEncjiDoPowiazania:
+    """Lista encji do wyboru dla dokumentu podanego po id (strona: `GET /dokumenty/encje`). Ta sama odpowiedź co
+    `pobierz_encje_do_powiazania`, z rodzajem dokumentu czytanym z rejestru. Odczyt, nic nie zapisuje."""
+    return uslugi_dokumenty.encje_dla_dokumentu(conn, dokument_id, encja_typ=encja_typ)
+
+
+def pobierz_dokumenty_powiazane(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_dokumenty.DokumentPowiazany, ...]:
+    """Wszystkie dokumenty już powiązane z encją, do listy „Powiązane” w oknie (odwiązanie przyciskiem). Odczyt."""
+    return uslugi_dokumenty.powiazane(conn)
+
+
 def powiaz_dokument_z_encja(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

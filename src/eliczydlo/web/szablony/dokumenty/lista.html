@@ -65,11 +65,10 @@
               <input type="hidden" name="dokument_id" value="{{ d.id }}">
               <fieldset class="pole wybor-segmenty"><legend>Powiąż {{ d.opis }} z</legend>
                 <div class="segmenty-radio">
-                  {% for wartosc, etykieta in typy_encji %}<label><input type="radio" name="encja_typ" value="{{ wartosc }}" required><span>{{ etykieta }}</span></label>{% endfor %}
+                  {% for wartosc, etykieta in typy_encji %}<label><input type="radio" name="encja_typ" value="{{ wartosc }}" required hx-get="/dokumenty/encje?dokument_id={{ d.id }}&amp;encja_typ={{ wartosc }}" hx-target="#encje-{{ d.id }}"><span>{{ etykieta }}</span></label>{% endfor %}
                 </div>
               </fieldset>
-              <div class="pole"><label for="encja-{{ d.id }}">Id encji</label>
-              <input type="text" id="encja-{{ d.id }}" name="encja_id" inputmode="numeric" pattern="[0-9]+" required></div>
+              <div class="pole" id="encje-{{ d.id }}" aria-live="polite"><p class="przytlumiony">Wybierz rodzaj encji, żeby zobaczyć listę do wyboru.</p></div>
               <button type="submit">Powiąż</button>
             </form>
             {% endif %}

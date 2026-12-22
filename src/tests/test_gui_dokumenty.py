@@ -827,6 +827,155 @@ def test_adapter_listy_encji_przyjmuje_kontekst_z_watku(qtbot, tmp_path, conn, k
     assert len(lista.pozycje) == 1
 
 
+def _przygotuj_powiazanie_srodkiem(conn) -> None:
+    """Dokument z datą, powiązany z prawdziwym środkiem trwałym (bez zapisu w księgach): do odwiązania w oknie."""
+    from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+
+    srodek = _dodaj_srodek_trwaly(conn)
+    dokument = _dodaj_lezacy_dokument(conn, sciezka="powiazany.pdf", data_dokumentu=f"{OKRES}-05")
+    uslugi_dokumenty.powiaz_z_encja(
+        conn, dokument, encja_typ="srodek_trwaly", encja_id=srodek, kontekst=kontekst_testowy("przygotowanie testu")
+    )
+
+
+def _wiersz_powiazania(sciezka_bazy) -> tuple:
+    """(id, encja_typ, encja_id) dokumentu, który ma powiązanie; pusta krotka, gdy żadnego nie ma."""
+    polaczenie = db.polacz(sciezka_bazy)
+    try:
+        wiersz = polaczenie.execute(
+            "SELECT id, encja_typ, encja_id FROM dokument WHERE encja_typ IS NOT NULL"
+        ).fetchone()
+        return tuple(wiersz) if wiersz is not None else ()
+    finally:
+        polaczenie.close()
+
+
+def _liczba_wpisow_dziennika(sciezka_bazy, operacja: str) -> int:
+    polaczenie = db.polacz(sciezka_bazy)
+    try:
+        return int(
+            polaczenie.execute(
+                "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)
+            ).fetchone()[0]
+        )
+    finally:
+        polaczenie.close()
+
+
+def test_odwiazanie_po_potwierdzeniu_zdejmuje_powiazanie_i_pisze_dziennik(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Okno „Dokumenty powiązane”: po „Odwiąż…” i potwierdzeniu powiązanie znika z bazy, dziennik dostaje
+    `dokument_odwiazany`, a dokument wraca do leżących. Pytanie niesie numer dokumentu i nazwę encji."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, przygotuj=_przygotuj_powiazanie_srodkiem
+    )
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+        pytania = []
+        monkeypatch.setattr(
+            QMessageBox,
+            "question",
+            lambda *a, **k: pytania.append(a) or QMessageBox.StandardButton.Yes,
+        )
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_powiazane.rowCount() == 1, timeout=5000)
+        assert "Testowy środek trwały" in ekran._tabela_powiazane.item(0, 4).text()
+
+        ekran._tabela_powiazane.selectRow(0)
+        assert ekran._przycisk_odwiaz.isEnabled()
+        ekran._odwiaz()
+
+        assert len(pytania) == 1
+        tresc = pytania[0][2]
+        assert "FZ/2026/0001" in tresc
+        assert "Testowy środek trwały" in tresc
+
+        qtbot.waitUntil(lambda: ekran._tabela_powiazane.rowCount() == 0, timeout=5000)
+        qtbot.waitUntil(lambda: ekran._tabela_lezace.rowCount() == 1, timeout=5000)
+        assert _wiersz_powiazania(sciezka_bazy) == ()
+        assert _liczba_wpisow_dziennika(sciezka_bazy, "dokument_odwiazany") == 1
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odpowiedz_nie_nie_zmienia_powiazania(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """„Nie” w pytaniu o odwiązanie nie wysyła nic: powiązanie zostaje w bazie, dziennik bez wpisu."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, przygotuj=_przygotuj_powiazanie_srodkiem
+    )
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+        monkeypatch.setattr(
+            QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No
+        )
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_powiazane.rowCount() == 1, timeout=5000)
+        ekran._tabela_powiazane.selectRow(0)
+        powiazany_przed = _wiersz_powiazania(sciezka_bazy)
+
+        ekran._odwiaz()
+
+        assert ekran._przycisk_pokaz.isEnabled()
+        assert ekran._tabela_powiazane.rowCount() == 1
+        assert _wiersz_powiazania(sciezka_bazy) == powiazany_przed
+        assert _liczba_wpisow_dziennika(sciezka_bazy, "dokument_odwiazany") == 0
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_odwiazania_pokazuje_komunikat_i_odblokowuje_ekran(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Dokument przypięty do wpłaty: usługa odmawia. Okno pokazuje komunikat (router błędów zna polecenie
+    odwiązania), a ekran działa dalej: „Pokaż” znów włączone, powiązanie zostaje, dziennik bez wpisu."""
+
+    def przygotuj(conn) -> None:
+        conn.execute(
+            "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, hash_sha256, "
+            "sciezka, zrodlo, encja_typ, encja_id) "
+            "VALUES ('faktura_zakupu', 'FZ/WPL/1', '1111111111', ?, 'hash-wplata', 'wplata.pdf', 'recznie', "
+            "'wplata', 1)",
+            (f"{OKRES}-05",),
+        )
+        conn.commit()
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=przygotuj)
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+        odmowy = []
+        monkeypatch.setattr(
+            ekran_modul, "pokaz_blad_domenowy", lambda rodzic, wyjatek: odmowy.append(str(wyjatek))
+        )
+        monkeypatch.setattr(
+            QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes
+        )
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_powiazane.rowCount() == 1, timeout=5000)
+        ekran._tabela_powiazane.selectRow(0)
+        powiazany_przed = _wiersz_powiazania(sciezka_bazy)
+
+        ekran._odwiaz()
+        qtbot.waitUntil(lambda: len(odmowy) == 1, timeout=5000)
+
+        assert "przypięty do wpisu" in odmowy[0]
+        qtbot.waitUntil(lambda: ekran._przycisk_pokaz.isEnabled(), timeout=5000)
+        assert ekran._pole_okres.isEnabled()
+        assert _wiersz_powiazania(sciezka_bazy) == powiazany_przed
+        assert _liczba_wpisow_dziennika(sciezka_bazy, "dokument_odwiazany") == 0
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_teka_dla_ksiegowej_buduje_zip_przez_adapter_okna(
     qtbot, watek_gotowy, monkeypatch
 ):

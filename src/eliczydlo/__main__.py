@@ -7282,18 +7282,11 @@ def _polecenie_dokumenty_odwiaz(args: argparse.Namespace) -> int:
 def _polecenie_dokumenty_encje(args: argparse.Namespace) -> int:
     """`dokumenty encje` — lista encji do wyboru dla dokumentu, ta sama co w oknie i na stronie. Podaje, ile
     encji jest razem; gdy lista jest ucięta do 500 pozycji, mówi to wprost."""
-    from eliczydlo.dokumenty import model as dokumenty_model
     from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 
-    cfg, conn = _otworz_baze(args)
+    _, conn = _otworz_baze(args)
     try:
-        dokument = dokumenty_model.po_id(conn, args.id)
-        if dokument is None:
-            print(f"BŁĄD: Nie ma dokumentu #{args.id} w rejestrze.")
-            return 1
-        lista = uslugi_dokumenty.encje_do_powiazania(
-            conn, rodzaj_dokumentu=dokument.rodzaj, encja_typ=args.encja_typ
-        )
+        lista = uslugi_dokumenty.encje_dla_dokumentu(conn, args.id, encja_typ=args.encja_typ)
     except (ValueError, DokumentyError) as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -7307,6 +7300,28 @@ def _polecenie_dokumenty_encje(args: argparse.Namespace) -> int:
         print(f"Pokazano {len(lista.pozycje)} z {lista.razem} encji tego rodzaju: lista jest ucięta.")
     else:
         print(f"Encji tego rodzaju razem: {lista.razem}.")
+    return 0
+
+
+def _polecenie_dokumenty_powiazane(args: argparse.Namespace) -> int:
+    """`dokumenty powiazane` — dokumenty już wskazujące na encję, z numerem encji do `dokumenty odwiaz`. Ta sama
+    lista co okno „Powiązane”."""
+    from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+
+    _, conn = _otworz_baze(args)
+    try:
+        powiazane = uslugi_dokumenty.powiazane(conn)
+    finally:
+        conn.close()
+
+    if not powiazane:
+        print("Nie ma dokumentów powiązanych z encjami.")
+        return 0
+    for d in powiazane:
+        print(
+            f"  #{d.dokument_id} {d.rodzaj} {d.numer or '(bez numeru)'} {d.data} "
+            f"-> {d.encja_typ} nr {d.encja_id} {d.encja_nazwa}".rstrip()
+        )
     return 0
 
 
@@ -20456,6 +20471,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["faktura_sprzedazy", "faktura_zakupu", "wyciag_bankowy", "srodek_trwaly"],
         help="rodzaj encji do wyboru",
     )
+    dokumenty_sub.add_parser(
+        "powiazane",
+        help="dokumenty już powiązane z encjami, z ich numerami (do `odwiaz`)",
+    )
 
     # --- harmonogram ---
     harmonogram_parser = subparsers.add_parser(
@@ -24341,6 +24360,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_dokumenty_odwiaz(args)
         if getattr(args, "dokumenty_polecenie", None) == "encje":
             return _polecenie_dokumenty_encje(args)
+        if getattr(args, "dokumenty_polecenie", None) == "powiazane":
+            return _polecenie_dokumenty_powiazane(args)
 
     if args.polecenie == "harmonogram":
         if getattr(args, "harmonogram_polecenie", None) == "pokaz":

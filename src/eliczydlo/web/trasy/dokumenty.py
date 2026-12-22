@@ -32,7 +32,9 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import Wynik, uruchom
 from eliczydlo.web.ekrany import LIMIT_MT940, Ekran, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
+from eliczydlo.web.formaty import kwota
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
+from eliczydlo.web.strony import SZABLONY
 from eliczydlo.web.wgrywanie import wczytaj_plik
 from eliczydlo.web.wynik_operacji import data_iso, liczba_calkowita, odpowiedz_operacji, okres_z_napisu
 
@@ -173,6 +175,46 @@ def porownanie(request: Request, a: str = "", b: str = "") -> Response:
             "roznice": ", ".join(wynik.roznice) or "brak",
         }
     return strona_ekranu(request, kon, "dokumenty/porownanie.html", {"p": widok, "okres": request.query_params.get("okres", "")})
+
+
+@router.get("/dokumenty/encje")
+def encje_do_powiazania(request: Request, dokument_id: str = Query(""), encja_typ: str = Query("")) -> Response:
+    """Lista encji do wyboru w formularzu „Powiąż”, jako fragment wstawiany po wyborze rodzaju. Ta sama usługa co
+    CLI `dokumenty encje` i okno. Tylko czyta, więc to GET; zapis robi `POST /dokumenty/powiaz` z wybranym id."""
+    identyfikator = liczba_calkowita(dokument_id, "dokument")
+    typ = encja_typ.strip()
+    if typ not in _WARTOSCI_ENCJI:
+        raise HTTPException(status_code=400, detail=f"Nieznany rodzaj encji: {typ!r}.")
+    with otworz(request, EKRAN) as kon:
+        lista = polecenia.pobierz_encje_dla_dokumentu(
+            kon.cfg,
+            kon.conn,
+            identyfikator,
+            encja_typ=typ,
+            kontekst=kon.kontekst(f"strona: lista encji typu {typ} dla dokumentu #{identyfikator}"),
+        )
+    return SZABLONY.TemplateResponse(
+        request,
+        "dokumenty/_encje.html",
+        {
+            "dokument_id": str(identyfikator),
+            "encja_typ": typ,
+            "pozycje": [
+                {
+                    "id": str(encja.encja_id),
+                    "opis": ", ".join(
+                        czesc
+                        for czesc in (f"nr {encja.encja_id}", encja.numer, encja.kontrahent, encja.data, kwota(encja.kwota))
+                        if czesc
+                    ),
+                }
+                for encja in lista.pozycje
+            ],
+            "pokazano": str(len(lista.pozycje)),
+            "razem": str(lista.razem),
+            "ucieta": lista.ucieta,
+        },
+    )
 
 
 @router.post("/dokumenty/ustaw-date")

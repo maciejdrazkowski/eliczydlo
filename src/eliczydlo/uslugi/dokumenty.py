@@ -551,6 +551,70 @@ def encje_do_powiazania(
     return ListaEncjiDoPowiazania(encja_typ, rodzaj_dokumentu, pozycje, razem)
 
 
+def encje_dla_dokumentu(conn: sqlite3.Connection, dokument_id: int, *, encja_typ: str) -> ListaEncjiDoPowiazania:
+    """`encje_do_powiazania` z rodzajem dokumentu odczytanym z rejestru: CLI `dokumenty encje` i strona nie znają
+    rodzaju dokumentu, a dokument bez wpisu w rejestrze to odmowa, nie pusta lista."""
+    dokument = model.po_id(conn, dokument_id)
+    if dokument is None:
+        raise ValueError(f"Nie ma dokumentu #{dokument_id} w rejestrze.")
+    return encje_do_powiazania(conn, rodzaj_dokumentu=dokument.rodzaj, encja_typ=encja_typ)
+
+
+@dataclass(frozen=True)
+class DokumentPowiazany:
+    """Dokument już powiązany z encją: wiersz listy „Powiązane” w oknie i w CLI `dokumenty powiazane`.
+    `encja_nazwa` to numer albo nazwa z tabeli encji (pusty, gdy encji już nie ma)."""
+
+    dokument_id: int
+    rodzaj: str
+    numer: str
+    data: str
+    encja_typ: str
+    encja_id: int
+    encja_nazwa: str
+
+
+#: Wszystkie dokumenty z `encja_typ` ustawionym, z nazwą encji z jej tabeli: jedno zapytanie zamiast osobnego
+#: odczytu na każdy typ. Wpłata i umowa są tu też, bo ich odwiązanie ma być odmową, a nie cichym pominięciem.
+_ZAPYTANIE_POWIAZANYCH = """
+    SELECT d.id, d.rodzaj, COALESCE(d.numer_dokumentu, ''), COALESCE(d.data_dokumentu, ''),
+           d.encja_typ, d.encja_id,
+           CASE d.encja_typ
+               WHEN 'faktura_sprzedazy' THEN
+                   (SELECT COALESCE(f.numer, '') FROM faktura_sprzedazy f WHERE f.id = d.encja_id)
+               WHEN 'faktura_zakupu' THEN
+                   (SELECT COALESCE(f.numer_faktury, '') FROM faktura_zakupu f WHERE f.id = d.encja_id)
+               WHEN 'wyciag_bankowy' THEN
+                   (SELECT 'poz. ' || p.id FROM wyciag_pozycja p WHERE p.id = d.encja_id)
+               WHEN 'srodek_trwaly' THEN
+                   (SELECT COALESCE(s.nazwa, '') FROM srodek_trwaly s WHERE s.id = d.encja_id)
+               WHEN 'wplata' THEN
+                   (SELECT 'z dnia ' || w.data_wplaty FROM wplata w WHERE w.id = d.encja_id)
+               WHEN 'umowa' THEN
+                   (SELECT COALESCE(u.nazwa, '') FROM umowa u WHERE u.id = d.encja_id)
+           END
+      FROM dokument d
+     WHERE d.encja_typ IS NOT NULL
+     ORDER BY COALESCE(d.data_dokumentu, '') DESC, d.id DESC
+"""
+
+
+def powiazane(conn: sqlite3.Connection) -> tuple[DokumentPowiazany, ...]:
+    """Dokumenty powiązane z encją, najnowsze pierwsze. Czysty odczyt: lista do odwiązania w oknie i w CLI."""
+    return tuple(
+        DokumentPowiazany(
+            dokument_id=int(w[0]),
+            rodzaj=str(w[1]),
+            numer=str(w[2]),
+            data=str(w[3]),
+            encja_typ=str(w[4]),
+            encja_id=int(w[5]),
+            encja_nazwa=str(w[6] or ""),
+        )
+        for w in conn.execute(_ZAPYTANIE_POWIAZANYCH).fetchall()
+    )
+
+
 def powiaz_z_encja(
     conn: sqlite3.Connection,
     dokument_id: int,
