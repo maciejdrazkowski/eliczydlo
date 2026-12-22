@@ -9,6 +9,7 @@ Wartości liczone ręcznie: remanent końcowy na dzień zakończenia, wykaz bez 
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -17,10 +18,15 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton  # noqa: E402
+from PySide6.QtCore import QDate  # noqa: E402
+from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox, QPushButton  # noqa: E402
 
+from eliczydlo.core import config as core_config  # noqa: E402
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core.config import Konfiguracja  # noqa: E402
+from eliczydlo.gui import okno_glowne as okno_glowne_modul  # noqa: E402
+from eliczydlo.gui.okno_glowne import OknoGlowne  # noqa: E402
+from eliczydlo.gui.stan_aplikacji import StanAplikacji  # noqa: E402
 from eliczydlo.gui import zakonczenie_dzialalnosci as ekran_zakonczenia  # noqa: E402
 from eliczydlo.gui.screens.remanenty import EkranRemanenty  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
@@ -147,6 +153,18 @@ def test_zapis_zakonczenia_przez_dialog_zostawia_slad_w_dzienniku(
     qtbot.waitUntil(lambda: any("data_zakonczenia" in t for t in komunikaty), timeout=5000)
     assert any("Wklej do config.toml" in t for t in komunikaty)
 
+    # Komunikat to stała tekstowa, więc sam nie dowodzi zapisu: wpis ma być w bazie, dokładnie jeden,
+    # z datą zakończenia 2026-12-31 (KONIEC).
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        wpisy = conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'dzialalnosc_zakonczenie' AND encja = 'dzialalnosc'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert len(wpisy) == 1
+    assert json.loads(wpisy[0][0]) == {"data_zakonczenia": KONIEC.isoformat()}
+
 
 def test_wykaz_bez_skladnikow_mowi_zdaniem(qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch):
     cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=True)
@@ -243,12 +261,12 @@ def test_zapis_spisu_zapisuje_remanent_koncowy_i_pokazuje_wartosc_i_vat(
     assert stawki == ["23", "8"]
 
 
-def test_spolka_cywilna_z_data_zapisuje_spis_a_wykaz_jest_wylaczony(
+def test_spolka_cywilna_z_data_zapisuje_spis_i_wykaz_pyta_o_kwote_wspolnikom(
     qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
 ):
     # Ręcznie: towar 1 000 zł przy VAT 23 % daje 230 zł; narzędzie 300 zł bez VAT wchodzi tylko do remanentu.
-    # Remanent 1 000 + 300 = 1 300 zł. Wykaz z art. 24 ust. 3a PIT dotyczy podmiotu płacącego PIT, więc
-    # dla spółki cywilnej przycisk jest wyłączony, a spis działa.
+    # Remanent 1 000 + 300 = 1 300 zł. Wykaz z art. 24 ust. 3a PIT dotyczy też spółki cywilnej, więc przycisk
+    # jest włączony, a spis działa.
     cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=True, forma="sp_cywilna")
     conn = db.polacz(tmp_path / "test.db")
     try:
@@ -261,7 +279,7 @@ def test_spolka_cywilna_z_data_zapisuje_spis_a_wykaz_jest_wylaczony(
 
     przyciski = _przyciski(ekran)
     assert przyciski["spis"].isEnabled()
-    assert not przyciski["wykaz"].isEnabled()
+    assert przyciski["wykaz"].isEnabled()
 
     monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "exec", lambda self: QDialog.DialogCode.Accepted)
     monkeypatch.setattr(
@@ -289,3 +307,130 @@ def test_spolka_cywilna_z_data_zapisuje_spis_a_wykaz_jest_wylaczony(
         conn.close()
     assert remanent[0] == KONIEC.isoformat()
     assert Decimal(remanent[1]) == Decimal("1300")
+
+
+def test_wykaz_spolki_pyta_o_wyplate_wspolnikom_i_wypisuje_kwote(
+    qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
+):
+    """Wykaz spółki cywilnej (art. 24 ust. 3a PIT) pyta o kwotę wypłaconą wspólnikom, bo program jej nie zna.
+    Bez środków trwałych w ewidencji wykaz to zdanie o braku składników, a pod nim kwota wpisana w oknie: 250,50 zł."""
+    cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=True, forma="sp_cywilna")
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("250,50", True))
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: komunikaty.append(a[2]))
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_WYKAZ):
+        ekran._zakonczenie._pokaz_wykaz()
+
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    assert komunikaty == [
+        "Na dzień zakończenia nie ma składników majątku w ewidencji.\n"
+        "Wypłacone środki pieniężne należne wspólnikom na dzień zakończenia: 250,50 zł."
+    ]
+
+
+def test_okno_wczytuje_zakonczenie_na_remanentach_bez_recznego_odswiez(
+    qtbot, pomost_zadan, dwa_podmioty_jdg_i_spolka
+):
+    """C120#3: konstruktor okna woła `_odswiez_dane`, a ten ma odświeżyć ekran Remanenty. Sekcja
+    zakończenia sama czyta stan z configu i bazy, więc bez ręcznego `odswiez` ma dojść do `_stan`.
+    Przed poprawką `_stan` zostawał `None` (napis „Wczytywanie stanu…”), a test dostawał timeout."""
+    cfg = core_config.wczytaj(sciezka_config=dwa_podmioty_jdg_i_spolka.jdg.plik_config)
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        with pomost_zadan.czekaj_na(qtbot, okno_glowne_modul._POL_PULPIT):
+            okno = OknoGlowne(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+            qtbot.addWidget(okno)
+
+        ekran_remanentow = okno._ekran_remanenty
+        assert ekran_remanentow is not None
+        qtbot.waitUntil(lambda: ekran_remanentow._zakonczenie._stan is not None, timeout=5000)
+        assert ekran_remanentow._zakonczenie._opis.text() != "Wczytywanie stanu zakończenia…"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_spisu_przywraca_wpisane_pozycje_w_dialogu(
+    qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
+):
+    # C120#4: us\u0142uga odmawia pozycji z przecinkiem w ilo\u015bci (\u201e2,5\u201d). Dialog spisu jest tworzony na nowo przy
+    # ka\u017cdym klikni\u0119ciu, wi\u0119c bez zapami\u0119tania tekst znika\u0142. R\u0119cznie: jedna pozycja \u201eTowar:2,5:kg:4:23:oba\u201d
+    # odrzucona przez `zakonczenie.spis_nieliczbowa`; kolejne otwarcie dialogu ma te same wiersze.
+    cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=True)
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
+    finally:
+        conn.close()
+
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+
+    wpisane = "Towar:2,5:kg:4:23:oba"
+    odmowy: list[BaseException] = []
+    monkeypatch.setattr(ekran_zakonczenia, "pokaz_blad_domenowy", lambda rodzic, wyjatek: odmowy.append(wyjatek))
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "exec", lambda self: QDialog.DialogCode.Accepted)
+    # Wiersze idą z prawdziwego pola tekstowego dialogu, nie z monkeypatcha: odmowa ma wrócić z usługi.
+    monkeypatch.setattr(
+        ekran_zakonczenia._DialogSpisu,
+        "wiersze",
+        lambda self: tuple(linia.strip() for linia in wpisane.splitlines() if linia.strip()),
+    )
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "spis_pusty", lambda self: False)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_ZAPISZ_SPIS):
+        ekran._zakonczenie._zapisz_spis()
+    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+    assert "spis_nieliczbowa" in getattr(odmowy[0], "kod", "")
+
+    # Zapami\u0119tane wiersze po odmowie: kolejny dialog startuje z tekstem z pierwszej pr\u00f3by.
+    assert ekran._zakonczenie._spis_w_toku == ((wpisane,), False)
+    kolejny = ekran_zakonczenia._DialogSpisu(ekran._zakonczenie, poprzednie=ekran._zakonczenie._spis_w_toku)
+    assert kolejny._pozycje.toPlainText() == wpisane
+
+
+def test_dialog_daty_startuje_pusty_i_zamyka_sie_dopiero_z_wybrana_data(qtbot):
+    dialog = ekran_zakonczenia._DialogDaty()
+    qtbot.addWidget(dialog)
+    assert dialog._data.wartosc() is None
+    dialog._data.setDate(QDate(ROK, 12, 31))
+    dialog.accept()
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert dialog.data() == KONIEC
+
+
+def test_zapis_zakonczenia_bez_wybranej_daty_nie_pyta_i_nie_zapisuje(
+    qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
+):
+    """Dzisiejsza data nie jest podstawiona za właściciela: bez wyboru dialog odmawia w `accept()`, nie pyta o zapis
+    i nie zostawia wpisu w dzienniku zdarzeń. `exec` woła `accept` tak jak przycisk OK, bez pętli modalnej."""
+    cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=False)
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+    monkeypatch.setattr(ekran_zakonczenia._DialogDaty, "exec", lambda self: (self.accept(), self.result())[1])
+    pytania: list[str] = []
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: (pytania.append(a[1]), QMessageBox.StandardButton.Yes)[1])
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[2]))
+
+    ekran._zakonczenie._zapisz_zakonczenie()
+
+    assert pytania == []
+    assert len(ostrzezenia) == 1
+    assert "Nie wybrano daty" in ostrzezenia[0]
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        wpisy = conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'dzialalnosc_zakonczenie'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert wpisy == 0

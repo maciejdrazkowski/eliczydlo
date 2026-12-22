@@ -459,15 +459,16 @@ def _pit_i_zdrowotna_miesiaca(
     try:
         koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, conn, okres)
     except KpirError as blad:
-        return Skladnik.nieznana(str(blad)), Skladnik.nieznana(str(blad))
+        return Skladnik.nieznana(str(blad)), Skladnik.nieznana(str(blad)), False
     if koniec_dzialalnosci is not None:
         if uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) is None:
             # Za miesiąc po końcu działalności PIT i składka to prawdziwe zero, nie brak wiedzy: nic nie należy.
             zdanie = tekst_po_zakonczeniu(koniec_dzialalnosci, okres)
-            kwartalna = _zaliczka_ryczaltu_kwartalu(cfg, conn, okres)
-            if kwartalna is None:
+            zaliczka_ryczaltu = _zaliczka_ryczaltu_kwartalu(cfg, conn, okres)
+            if zaliczka_ryczaltu is None:
                 return Skladnik.nie_dotyczy(zdanie), Skladnik.nie_dotyczy(zdanie), False
-            return kwartalna, Skladnik.nie_dotyczy(tekst_skladki_po_zakonczeniu(koniec_dzialalnosci, okres)), False
+            zdanie_skladki = tekst_skladki_po_zakonczeniu(koniec_dzialalnosci, okres)
+            return zaliczka_ryczaltu, Skladnik.nie_dotyczy(zdanie_skladki), False
         # Miesiąc 3 kwartału niesie zaliczkę za kwartał, a składki za ten miesiąc nie ma.
         zdanie_skladki = tekst_skladki_po_zakonczeniu(koniec_dzialalnosci, okres)
         try:

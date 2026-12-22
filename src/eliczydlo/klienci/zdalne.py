@@ -225,6 +225,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_potwierdzenie_stawki_cit",
         "pobierz_profil_cit",
         "pobierz_propozycje_bankowe",
+        "pobierz_pominiete_propozycje_bankowe",
         "pobierz_propozycje_regul_zakupu",
         "pobierz_reguly_bankowe",
         "pobierz_regule_obowiazujaca",
@@ -707,6 +708,7 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "sprawdz_kontrahenta": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "pobierz_kurs_nbp": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "uzupelnij_kurs_zakupu": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    "uzupelnij_kurs_sprzedazy": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     # Kurs euro małego podatnika z NBP: sieć po stronie serwera, okno przesyła tylko rok.
     "potwierdz_kurs_malego_podatnika": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "potwierdz_stawke_cit": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),

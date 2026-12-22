@@ -2619,6 +2619,25 @@ def dzien_obowiazku_importu(data_wykonania: str, data_wystawienia: str, data_zap
     return uslugi_zakupy_zagraniczne.dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
 
 
+def zaplata_zakupu_zagranicznego(data_zaplaty: str, *, niezaplacona: bool) -> str:
+    """Data zapłaty faktury spoza KSeF z formularza albo "" przy jawnym znaczniku „niezapłacona”.
+
+    Pusta data bez znacznika i data razem ze znacznikiem to odmowa: od tego wyboru zależy dzień obowiązku
+    VAT (art. 19a ust. 1 i 8 ustawy o VAT), a program nie zgaduje. Zapis faktury i kurs VAT ze strony idą
+    tą samą kontrolą."""
+    zaplata = data_zaplaty.strip()
+    if zaplata and niezaplacona:
+        raise NieprawidloweDaneError(
+            "Podaj albo datę zapłaty, albo „niezapłacona”, nie oba naraz.", kod="rejestr_vat.zakup_poza_ksef"
+        )
+    if not zaplata and not niezaplacona:
+        raise NieprawidloweDaneError(
+            "Podaj datę zapłaty albo zaznacz, że faktura jest niezapłacona (obowiązek VAT zależy od tej decyzji).",
+            kod="rejestr_vat.zakup_poza_ksef",
+        )
+    return "" if niezaplacona else zaplata
+
+
 def uzupelnij_adres_dostawcy_zakupu(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_id: int, adres: str
 ) -> None:
@@ -2719,6 +2738,7 @@ def ustaw_odliczenie_zakupu_zagranicznego(
     w innym miesiącu niż import; bez niego usługa pyta odmową. `vat_zaksiegowany` to kwota VAT w koszcie
     KPiR przy księgowaniu, o którą usługa prosi, gdy wpis sprzed zapisu tej kwoty nie daje się odtworzyć."""
     uslugi_zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
         conn,
         kontekst=kontekst,
         faktura_zakupu_id=faktura_zakupu_id,
@@ -3060,6 +3080,23 @@ def uzupelnij_kurs_zakupu(
         tabela_vat_reczna=tabela_vat,
         z_nbp=z_nbp,
         client=client,
+    )
+
+
+def uzupelnij_kurs_sprzedazy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+    z_nbp: bool = False,
+    client: "httpx.Client | None" = None,
+) -> uslugi_kursy.WynikUzupelnieniaKursuSprzedazy:
+    """Kurs KPiR faktury sprzedaży w walucie wystawionej bez niego (usługa okresowa przed końcem okresu).
+    CLI `kurs uzupelnij --sprzedaz`, okno i strona (kolejka `faktura_sprzedazy_kurs_uzupelnij`) wołają tę
+    samą funkcję."""
+    return uslugi_kursy.uzupelnij_kurs_sprzedazy(
+        cfg, conn, faktura_id, kontekst=kontekst, z_nbp=z_nbp, client=client
     )
 
 
@@ -6479,7 +6516,7 @@ def ustaw_walute_rachunku(
     kontekst: Kontekst,
 ) -> None:
     """Waluta rachunku własnego, który jej nie ma (wyciąg CSV jej nie podaje). Okno, strona
-    i `bank rachunek ustaw-walute` wołają tę samą usługę; znanej waluty usługa nie zmienia."""
+    i `bank rachunek ustaw-walute` wołają tę samą usługę; znaną walutę usługa zmienia tylko przy rachunku bez pozycji i wyciągu."""
     del cfg
     uslugi_bank.ustaw_walute_rachunku(conn, rachunek_id, waluta, kontekst=kontekst)
 
@@ -8129,6 +8166,18 @@ def pobierz_propozycje_bankowe(
     return uslugi_bank.propozycje_wpisow(cfg, conn, okres=okres)
 
 
+def pobierz_pominiete_propozycje_bankowe(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str | None = None,
+    *,
+    kontekst: Kontekst,
+) -> tuple[bank_reguly.PominietaPozycja, ...]:
+    """Czysty odczyt pozycji, których propozycji nie ma przez rachunek bez złotych, z powodem
+    (`uslugi.bank.pominiete_propozycje_wpisow`)."""
+    return uslugi_bank.pominiete_propozycje_wpisow(cfg, conn, okres=okres)
+
+
 def pobierz_decyzje_propozycji_bankowe(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -8866,7 +8915,7 @@ def zapisz_remanent_poczatkowy(
 def pobierz_stan_zakonczenia(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> uslugi_zakonczenie.StanZakonczenia:
-    return uslugi_zakonczenie.stan_zakonczenia(cfg)
+    return uslugi_zakonczenie.stan_zakonczenia(cfg, conn)
 
 
 def zapisz_zakonczenie_dzialalnosci(
@@ -8893,9 +8942,20 @@ def zapisz_spis_zakonczenia(
 
 
 def pobierz_wykaz_zakonczenia(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
-) -> tuple[kpir_srodki_trwale.WierszWykazu, ...]:
-    return uslugi_zakonczenie.wykaz_skladnikow(cfg, conn)
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wyplacone_wspolnikom: str | None = None,
+) -> uslugi_zakonczenie.WykazZakonczenia:
+    """Kwota wypłaconych wspólnikom przychodzi tekstem z pola okna, strony albo CLI i jest zamieniana
+    tu, tak jak kwoty w pozostałych adapterach. Pusty tekst to brak kwoty."""
+    kwota = (
+        parsuj_kwote(wyplacone_wspolnikom)
+        if wyplacone_wspolnikom is not None and wyplacone_wspolnikom.strip()
+        else None
+    )
+    return uslugi_zakonczenie.wykaz_skladnikow(cfg, conn, wyplacone_wspolnikom=kwota)
 
 
 def pobierz_stan_przeksztalcenia(
@@ -9151,7 +9211,7 @@ def pobierz_remanenty_roku(
         brak_eksportu=brak_eksportu,
         miesieczne=tuple(
             (miesiac, formatuj_kwote(wartosc))
-            for miesiac, wartosc in uslugi_kpir.zapisane_remanenty_miesieczne(conn, rok)
+            for miesiac, wartosc in uslugi_kpir.zapisane_remanenty_miesieczne(cfg, conn, rok)
         ),
     )
 

@@ -36,6 +36,7 @@ ADAPTERY: dict[str, str] = {
     "kurs_nbp_pobierz": "pobierz_kurs_nbp",
     "wycena_zobowiazan_walutowych": "wycen_zobowiazania_walutowe",
     "faktura_kurs_uzupelnij": "uzupelnij_kurs_zakupu",
+    "faktura_sprzedazy_kurs_uzupelnij": "uzupelnij_kurs_sprzedazy",
     "faktura_zakup_zadekretuj": "zadekretuj_fakture_zakupu_z_formularza",
     "maly_podatnik_kurs": "potwierdz_kurs_malego_podatnika",
     "cit_stawka_potwierdz": "potwierdz_stawke_cit",

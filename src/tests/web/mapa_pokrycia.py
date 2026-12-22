@@ -60,6 +60,8 @@ MAPA: dict[str, Wpis] = {
     "sprawdz_integralnosc_bazy": Wpis("pulpit", "1e"),
     # --- etap: KSeF i faktury ---
     "dokoncz_ksiegowanie": Wpis("faktury_sprzedaz", "2"),
+    # Kurs KPiR faktury sprzedaży bez kursu: strona zleca przez kolejkę (`faktura_sprzedazy_kurs_uzupelnij`).
+    "uzupelnij_kurs_sprzedazy": Wpis("faktury_sprzedaz", "2"),
     "wystaw_fakture": Wpis("faktury_sprzedaz", "2"),
     # Odpowiednik z napisami formularza (rodzaj kolejki `faktura_wystaw`): woła `wystaw_fakture`.
     "wystaw_fakture_z_formularza": Wpis("faktury_sprzedaz", "2"),

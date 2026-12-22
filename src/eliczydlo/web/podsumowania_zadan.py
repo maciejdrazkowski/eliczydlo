@@ -292,6 +292,15 @@ def _faktura_kurs_uzupelnij(wynik: dict[str, Any]) -> list[str]:
     return linie
 
 
+def _faktura_sprzedazy_kurs_uzupelnij(wynik: dict[str, Any]) -> list[str]:
+    return [
+        f"Uzupełniono kurs KPiR faktury sprzedaży {tekst(wynik.get('numer_faktury'))}: {tekst(wynik.get('kurs'))} "
+        f"(z NBP, tabela {tekst(wynik.get('tabela'))} z dnia {tekst(wynik.get('data_publikacji'))}).",
+        f"Netto w złotych dla KPiR: {tekst(wynik.get('netto_pln_kpir'))} zł.",
+        "Wpis do KPiR dopisuje „Dokończ księgowanie” w szczegółach faktury.",
+    ]
+
+
 def _faktura_zakup_zadekretuj(wynik: dict[str, Any]) -> list[str]:
     linie = [f"Zadekretowano: dekret {tekst(wynik.get('dekret_id'))}."]
     kurs = wynik.get("kurs")
@@ -434,6 +443,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "kurs_nbp_pobierz": _kurs_nbp_pobierz,
     "wycena_zobowiazan_walutowych": _wycena_zobowiazan_walutowych,
     "faktura_kurs_uzupelnij": _faktura_kurs_uzupelnij,
+    "faktura_sprzedazy_kurs_uzupelnij": _faktura_sprzedazy_kurs_uzupelnij,
     "faktura_zakup_zadekretuj": _faktura_zakup_zadekretuj,
     "maly_podatnik_kurs": _maly_podatnik_kurs,
     "cit_stawka_potwierdz": _cit_stawka_potwierdz,

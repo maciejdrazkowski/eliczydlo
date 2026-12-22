@@ -171,6 +171,8 @@ class _DialogOdnotujZlozenie(QDialog):
         self._kanal = QComboBox()
         for kanal in KANALY:
             self._kanal.addItem(kanal)
+        # Bez domyślnego kanału i statusu: złożenie wybiera człowiek, a pusty wybór odmawia w usłudze.
+        self._kanal.setCurrentIndex(-1)
         self._rodzaj = QComboBox()
         self._rodzaj.setEditable(True)
         for rodzaj in _PODPOWIEDZI_RODZAJU:
@@ -183,6 +185,7 @@ class _DialogOdnotujZlozenie(QDialog):
         self._status = QComboBox()
         for status in STATUSY:
             self._status.addItem(status)
+        self._status.setCurrentIndex(-1)
         self._identyfikator = QLineEdit()
         self._identyfikator.setPlaceholderText("numer nadany przez urząd albo portal")
         self._kwota = QLineEdit()
@@ -217,6 +220,29 @@ class _DialogOdnotujZlozenie(QDialog):
         uklad.addLayout(formularz)
         uklad.addWidget(wyjasnienie)
         uklad.addWidget(przyciski)
+
+    def accept(self) -> None:
+        """Brak kanału, nazwy dokumentu, daty złożenia albo statusu zatrzymuje się przed zamknięciem: dialog zostaje
+        z wpisanymi polami i mówi, czego brakuje. Wartości domyślnej nie ma, bo złożenie wybiera człowiek."""
+        dane = self.dane()
+        brakuje = [
+            etykieta
+            for etykieta, wartosc in (
+                ("kanału", dane["kanal"]),
+                ("nazwy dokumentu", dane["rodzaj"]),
+                ("daty złożenia", dane["zlozono"]),
+                ("statusu", dane["status"]),
+            )
+            if not wartosc
+        ]
+        if brakuje:
+            QMessageBox.warning(
+                self,
+                "Brak danych",
+                "Brakuje: " + ", ".join(brakuje) + ". Przepisz je z potwierdzenia urzędu.",
+            )
+            return
+        super().accept()
 
     def dane(self) -> dict[str, str | None]:
         """Wartości pól; puste pola oddaje jako `None`, nie jako `""`.
@@ -266,6 +292,8 @@ class EkranWysylkiMiesiaca(QWidget):
         self._dane_kwartalu: DaneKwartaluV7K | None = None
         self._problemy: tuple[Problem, ...] = ()
         self._zlozenia: tuple[Zlozenie, ...] = ()
+        #: Zapytania bieżącego okresu, na które nie przyszła jeszcze odpowiedź (C119#5).
+        self._czeka: set[object] = set()
 
         self._naglowek = naglowek_ekranu("Rozliczenie miesiąca — Wysyłki (krok 5 z 7)")
 
@@ -464,6 +492,14 @@ class EkranWysylkiMiesiaca(QWidget):
         if okres is None:
             return
         self._pokazano_wyniki(True)
+        # Dane poprzedniego okresu schodzą od razu: inaczej nowy stan łączy się z kwotami starego okresu (C119#5).
+        self._stan = None
+        self._wysylki = None
+        self._dane_jpk = None
+        self._dane_kwartalu = None
+        self._problemy = ()
+        self._zlozenia = ()
+        self._czeka = {_POL_STAN, _POL_WYSYLKI, _POL_DANE_JPK, _POL_DANE_KWARTAL, _POL_ZLOZENIA}
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek, _POL_STAN, polecenia.pobierz_stan_rozliczenia_miesiaca, okres
@@ -501,6 +537,7 @@ class EkranWysylkiMiesiaca(QWidget):
         self._zlozenia = ()
         self._tabela_zlozen.setRowCount(0)
         self._etykieta_usluga_niedostepna.setText("")
+        self._czeka.clear()
         # Naprawa: odpowiedź w locie po zmianie podmiotu ginie w
         # `PowlokaEkranu` (rewizja się zmieniła, `_wynik_gotowy` ją
         # odrzuca) — nic już nie zdejmie zasłony za nas, trzeba tu.
@@ -514,20 +551,19 @@ class EkranWysylkiMiesiaca(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia == _POL_STAN:
-            self._ustaw_zajety(False)
+            self._odebrano(id_polecenia)
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_WYSYLKI:
-            self._ustaw_zajety(False)
+            self._odebrano(id_polecenia)
             self._pokaz_wysylki(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_DANE_JPK:
-            self._ustaw_zajety(False)
             self._dane_jpk = wynik  # type: ignore[assignment]
+            self._odebrano(id_polecenia)
         elif id_polecenia == _POL_DANE_KWARTAL:
-            self._ustaw_zajety(False)
             self._dane_kwartalu = wynik  # type: ignore[assignment]
-            self._ustaw_stan_przyciskow()
+            self._odebrano(id_polecenia)
         elif id_polecenia == _POL_ZLOZENIA:
-            self._ustaw_zajety(False)
+            self._odebrano(id_polecenia)
             self._pokaz_zlozenia(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ODNOTUJ:
             self._ustaw_zajety(False)
@@ -649,7 +685,7 @@ class EkranWysylkiMiesiaca(QWidget):
         # dotyczy podmiotu widocznego już na ekranie.
         if not self._kontekst.przyjmij(id_polecenia):
             return
-        self._ustaw_zajety(False)
+        self._odebrano(id_polecenia)
 
         if id_polecenia == _POL_WYSLIJ:
             if getattr(wyjatek, "kod", None) == KOD_WYNIK_NIEZNANY:
@@ -720,7 +756,14 @@ class EkranWysylkiMiesiaca(QWidget):
 
     # --- stan przycisków ---
 
+    def _odebrano(self, id_polecenia: object) -> None:
+        """Zdejmuje oczekiwanie na odpowiedź `id_polecenia`. Zasłona schodzi dopiero, gdy przyszły wszystkie
+        odpowiedzi tego okresu (C119#5): wcześniej przyciski i nowy stan łączyłyby się z danymi starego okresu."""
+        self._czeka.discard(id_polecenia)
+        self._ustaw_zajety(bool(self._czeka))
+
     def _ustaw_stan_przyciskow(self, zajety: bool = False) -> None:
+        zajety = zajety or bool(self._czeka)
         self._przycisk_pokaz.setEnabled(not zajety)
         self._pole_okres.setEnabled(not zajety)
 
@@ -762,13 +805,6 @@ class EkranWysylkiMiesiaca(QWidget):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         dane = dialog.dane()
-        if not dane["rodzaj"] or not dane["zlozono"]:
-            QMessageBox.warning(
-                self,
-                "Brak danych",
-                "Podaj nazwę dokumentu i datę złożenia z potwierdzenia urzędu.",
-            )
-            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
