@@ -663,10 +663,40 @@ def test_spolka_na_ryczalcie_nie_ma_zaliczek_cit(tmp_path, spolka):
     )
     (okres_id,) = [int(w[0]) for w in spolka.execute("SELECT id FROM okres_obrotowy")]
 
-    assert uslugi_cit.miesiace_zaliczek(spolka, okres_id=okres_id) == ()
+    assert uslugi_cit.miesiace_zaliczek(cfg, spolka, okres_id=okres_id) == ()
     wynik = uslugi_zaleglosci.zaleglosci(cfg, spolka, dzisiaj=date(2027, 6, 1))
     assert not [z for z in wynik.pozycje if z.obowiazek == "Zaliczka CIT"]
     assert not [n for n in wynik.nie_sprawdzono if n.obowiazek == "zaliczka CIT"]
+
+
+@pytest.mark.parametrize(
+    ("start", "oczekiwane"),
+    [
+        # Rok rozpoczęcia to 2027 (okres 1.01-31.12.2027): kwartały kalendarzowe, granice w marcu, czerwcu,
+        # wrześniu i grudniu (art. 25 ust. 1b).
+        (date(2027, 1, 1), ("2027-03", "2027-06", "2027-09", "2027-12")),
+        # Spółka zaczęła w 2026, więc 2027 to rok poza rozpoczęciem: kwartały nie przysługują, zaliczki
+        # miesięczne, czyli 12 miesięcy (art. 25 ust. 1a).
+        (date(2026, 6, 1), tuple(f"2027-{m:02d}" for m in range(1, 13))),
+    ],
+)
+def test_rozpoczynajacy_kwartalne_zaliczki_tylko_w_roku_rozpoczecia(tmp_path, spolka, start, oczekiwane):
+    """C062#6: kartoteka „rozpoczynający” z zaliczkami kwartalnymi dawała kwartały także w drugim roku. Lista
+    miesięcy (`uslugi.cit.miesiace_zaliczek`) teraz zależy od daty rozpoczęcia z configu. Dla 2027 ręcznie:
+    kwartały kalendarzowe kończą się w marcu, czerwcu, wrześniu i grudniu, czyli 4 miesiące. Dla roku poza
+    rozpoczęciem 12 miesięcy. Bez poprawki drugi przypadek dostawał 4 miesiące i test jest czerwony."""
+    cfg = _cfg_spolki(tmp_path / "spolka", start=start)
+    uslugi_cit.ustal_profil(
+        spolka,
+        kontekst=kontekst_testowy("kartoteka CIT"),
+        obowiazuje_od=START_SPOLKI,
+        status_podatnika="rozpoczynajacy",
+        czestotliwosc_zaliczek="kwartalna",
+        podstawa="Rozpoczęcie działalności, art. 25 ust. 1b ustawy o CIT",
+    )
+    (okres_id,) = [int(w[0]) for w in spolka.execute("SELECT id FROM okres_obrotowy")]
+
+    assert uslugi_cit.miesiace_zaliczek(cfg, spolka, okres_id=okres_id) == oczekiwane
 
 
 def test_cit_okres_dluzszy_niz_rok_wplaty_z_tego_samego_okresu_odejmuja_sie(tmp_path):

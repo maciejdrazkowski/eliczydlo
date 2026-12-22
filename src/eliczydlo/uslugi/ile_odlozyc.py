@@ -625,9 +625,7 @@ def _cit_wiersz(
             Decimal("0"),
         )
     try:
-        miesiace = uslugi_cit.miesiace_zaliczek(
-            conn, okres_id=okres_obrotowy.id
-        )
+        miesiace = uslugi_cit.miesiace_zaliczek(cfg, conn, okres_id=okres_obrotowy.id)
         zaliczka_months = [m for m in miesiace if m <= ostatni_miesiac]
         if not zaliczka_months:
             return Skladnik.kwota_z(Decimal("0")), Decimal("0")

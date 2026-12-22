@@ -1114,22 +1114,31 @@ def zaliczka(
     )
 
 
-def miesiace_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> tuple[str, ...]:
+def miesiace_zaliczek(cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: int) -> tuple[str, ...]:
     """Miesiące, za które okres płaci zaliczkę — wedle częstotliwości z
     kartoteki podatkowej. Odmawia, gdy kartoteki nie ma: kalendarz
     zaliczek zbudowany bez niej byłby zgadywaniem, czy spółka rozlicza
     się miesięcznie, czy kwartalnie. Spółka na ryczałcie od dochodów spółek
-    zaliczek z art. 25 ustawy o CIT nie płaci, więc jej lista jest pusta."""
+    zaliczek z art. 25 ustawy o CIT nie płaci, więc jej lista jest pusta.
+
+    Kwartalne zaliczki rozpoczynającego przysługują tylko w roku rozpoczęcia (art. 25 ust. 1b).
+    Poza tym rokiem, albo bez znanej daty rozpoczęcia, program nie przyjmuje tego przywileju
+    i liczy miesięcznie, tak jak zwykły płatnik (art. 25 ust. 1a)."""
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     karta = podatki_cit.profil(conn, okres.data_do)
     if karta.status_podatnika == "ryczalt":
         return ()
-    return podatki_cit.miesiace_zaliczek(okres, karta.czestotliwosc_zaliczek)
+    czestotliwosc = karta.czestotliwosc_zaliczek
+    if karta.status_podatnika == "rozpoczynajacy":
+        poczatek = zdarzenia_podmiotu.poczatek_spolki(cfg, conn)
+        if poczatek is None or not okres.data_od <= poczatek <= okres.data_do:
+            czestotliwosc = "miesieczna"
+    return podatki_cit.miesiace_zaliczek(okres, czestotliwosc)
 
 
 def czestotliwosc_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> str:
-    """`miesieczna` albo `kwartalna` z kartoteki podatkowej obowiązującej na koniec okresu, tej samej co
-    w `miesiace_zaliczek`. Odmawia, gdy kartoteki nie ma."""
+    """`miesieczna` albo `kwartalna` z kartoteki podatkowej obowiązującej na koniec okresu. Odmawia, gdy
+    kartoteki nie ma. Lista miesięcy (`miesiace_zaliczek`) może z tej wartości odstąpić dla rozpoczynającego."""
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     return podatki_cit.profil(conn, okres.data_do).czestotliwosc_zaliczek
 

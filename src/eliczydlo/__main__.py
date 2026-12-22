@@ -2967,7 +2967,7 @@ def _polecenie_cit_roczne(args: argparse.Namespace) -> int:
         if args.wydruk
         else None
     )
-    miesiace = uslugi_cit.miesiace_zaliczek(conn, okres_id=args.okres)
+    miesiace = uslugi_cit.miesiace_zaliczek(cfg, conn, okres_id=args.okres)
     conn.close()
 
     print(
