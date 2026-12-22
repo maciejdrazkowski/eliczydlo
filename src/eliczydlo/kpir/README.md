@@ -59,7 +59,8 @@ nie obejmuje). Zwykła faktura z przyczyną jest odmawiana kodem `kpir.przyczyna
 - `pozostale`: korekta wchodzi do KPiR w miesiącu, w którym ją otrzymano. Dzień nadania numeru KSeF,
   liczony w dniu polskim, to ten sam okres, który rejestr VAT bierze do prawa do odliczenia (art. 106na
   ust. 3 ustawy o VAT). Inny miesiąc jest odmawiany kodem `kpir.korekta_poza_miesiacem_otrzymania`.
-  Wpis korekty ma rok miesiąca otrzymania, nie rok jej wystawienia.
+  Wpis korekty ma rok miesiąca otrzymania, nie rok jej wystawienia. Gdy korektę otrzymano po zakończeniu działalności,
+wchodzi ona do ostatniego miesiąca działalności (art. 22 ust. 7f ustawy o PIT), a inny miesiąc jest odmawiany.
 - `blad_rachunkowy`: błąd rachunkowy albo oczywista omyłka. Program czyta numer KSeF faktury korygowanej
   z XML korekty i miesiąc z wpisu KPiR tej faktury. Inny miesiąc jest odmawiany kodem
   `kpir.korekta_bledu_poza_miesiacem_pierwotnym`. Odmowa też, gdy faktura pierwotna nie jest w KPiR
@@ -152,9 +153,11 @@ Druga data przy ustawionej już dacie to odmowa.
 Skutki w KPiR:
 
 - Wpis KPiR z datą po dniu zakończenia nie powstaje. Odmowa ma kod `kpir.po_zakonczeniu`.
-  Bramka `uslugi.kpir.wymagaj_przed_zakonczeniem` stoi przed każdym zapisem wpisu: przychód,
+  Bramka `uslugi.kpir.wymagaj_przed_zakonczeniem` stoi przed zapisem wpisu: przychód,
   zakup z faktury (data wystawienia), korekta, remanent początkowy, wynagrodzenia i składki z list
-  płac oraz składki z DRA. Dzień zakończenia sam jest dopuszczalny.
+  płac oraz składki z DRA. Wyjątek: korekta zakupu z KSeF otrzymana po zakończeniu nie przechodzi przez
+  bramkę, wchodzi do ostatniego miesiąca (patrz wyżej). Różnica kursowa z `bank rozstrzygnij` bramki nie ma,
+  więc zapłatę po zakończeniu trzeba sprawdzić ręcznie. Dzień zakończenia sam jest dopuszczalny.
 - Spis z natury na dzień zakończenia nie jest wpisem KPiR, więc bramka go nie dotyczy. Zapisuje się
   w tabeli remanentów: `python -m eliczydlo dzialalnosc spis --pozycja NAZWA:ILOSC:JM:CENA:STAWKA_VAT:ZBIOR`.
   Każda pozycja niesie zbiór: `remanent` (składnik remanentu KPiR, § 20 rozporządzenia DU/2025/1299,
