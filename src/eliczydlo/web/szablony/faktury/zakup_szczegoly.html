@@ -22,6 +22,7 @@
     <input type="hidden" name="tryb" value="nbp">
     <button type="submit" class="drugorzedny">Pobierz kurs z NBP</button>
   </form>
+  {% if not f.tylko_nbp %}
   <form method="post" action="/faktury-zakup/{{ f.id }}/kurs" hx-post="/faktury-zakup/{{ f.id }}/kurs" hx-target="#wynik-kurs">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_kurs }}">
@@ -32,6 +33,7 @@
     <input type="text" id="tabela_reczna" name="tabela" required>
     <button type="submit">Zapisz kurs</button>
   </form>
+  {% endif %}
   <div id="wynik-kurs" aria-live="polite"></div>
 </section>
 {% endif %}

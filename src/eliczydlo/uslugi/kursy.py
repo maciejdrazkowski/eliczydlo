@@ -25,6 +25,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kursy import nbp
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi.wejscie import operacja
 
 
@@ -39,10 +40,9 @@ def pobierz_kurs_nbp(
 ) -> nbp.WynikKursu:
     """Kurs średni NBP tabeli A z ostatniego dnia roboczego poprzedzającego
     `na_dzien` (bez podania — dziś; mówią o tym help CLI `kurs nbp` i
-    komunikat wyniku), z numerem tabeli i datą publikacji —
-    PROPOZYCJA do zatwierdzenia, nigdy zapis do dokumentu. Błąd sieci albo
-    brak tabeli wraca w `wynik.blad`, nie wyjątkiem (jak
-    `kontrahenci.bialalista`)."""
+    komunikat wyniku), z numerem tabeli i datą publikacji — PROPOZYCJA do
+    zatwierdzenia, nigdy zapis do dokumentu. Błąd sieci albo brak tabeli
+    wraca w `wynik.blad`, nie wyjątkiem (jak `kontrahenci.bialalista`)."""
     # `cfg` jest tu dla jednolitej sygnatury usług (jak w
     # `uslugi.kontrahenci.sprawdz_i_zapisz_cache`, która też go nie czyta):
     # sieć do NBP nie potrzebuje configu, baza służy dziennikowi.
@@ -69,20 +69,26 @@ def pobierz_kurs_nbp(
         return wynik
 
 
-
-
 @dataclass(frozen=True)
 class WynikUzupelnieniaKursu:
     faktura_zakupu_id: int
     numer_faktury: str
     waluta: str
+    #: Kurs PIT faktury (kurs z dnia przed wystawieniem). Gdy był zapisany wcześniej,
+    #: `zrodlo` to `zapisany` i wartość pochodzi z bazy.
     kurs: Decimal
     tabela: str
     netto_pln: Decimal
-    #: `nbp` gdy kurs pobrano z API NBP na to polecenie, `reczny` gdy człowiek przepisał kurs.
+    #: `nbp` gdy kurs pobrano z API NBP na to polecenie, `reczny` gdy człowiek przepisał kurs,
+    #: `zapisany` gdy kurs PIT był już w fakturze i tego wywołania nie dotyczył.
     zrodlo: str
-    #: Dzień publikacji tabeli. `None` przy wpisie ręcznym, bo wtedy program go nie zna.
+    #: Dzień publikacji tabeli. `None` przy wpisie ręcznym albo kursie zapisanym wcześniej.
     data_publikacji: date | None
+    #: Kurs VAT (art. 31a ustawy o VAT) zapisany w tym wywołaniu; `None`, gdy dzień tabeli VAT
+    #: to dzień tabeli PIT (wtedy rejestr VAT bierze kurs PIT) albo gdy nie był potrzebny.
+    kurs_vat: Decimal | None = None
+    tabela_vat: str | None = None
+    data_publikacji_vat: date | None = None
 
 
 def uzupelnij_kurs_zakupu(
@@ -97,9 +103,13 @@ def uzupelnij_kurs_zakupu(
     client: httpx.Client | None = None,
 ) -> WynikUzupelnieniaKursu:
     """Uzupełnia kurs NBP faktury zakupu w walucie obcej, którego nie zdążył pobrać odbiór
-    z KSeF (NBP nie odpowiedział). Dokładnie jeden tryb: `z_nbp` pobiera kurs z dnia roboczego
-    przed wystawieniem (art. 11a ust. 2 PIT, ten sam dzień co przy odbiorze), a `kurs` z `tabela`
-    to wpis człowieka z tab NBP. Brak kursu albo błąd sieci to odmowa bez zapisu. Netto w złotych
+    z KSeF (NBP nie odpowiedział). Dokładnie jeden tryb: `z_nbp` pobiera kursy z NBP, a `kurs`
+    z `tabela` to wpis człowieka z tab NBP i dotyczy tylko kursu PIT (art. 11a ust. 2 PIT,
+    dzień roboczy przed wystawieniem).
+
+    Kurs VAT (art. 31a ustawy o VAT) pobiera tryb `z_nbp`, gdy jego dzień tabeli różni się od
+    dnia kursu PIT. Rejestr VAT przelicza VAT i netto zakupu właśnie tym kursem, więc bez niego
+    zakup się nie zaksięguje. Brak kursu albo błąd sieci to odmowa bez zapisu. Netto w złotych
     liczy się tak samo jak przy odbiorze, więc KPiR dostaje tę samą kwotę."""
     if z_nbp == (kurs is not None or tabela is not None):
         raise NieprawidloweDaneError(
@@ -110,7 +120,8 @@ def uzupelnij_kurs_zakupu(
     conn.row_factory = sqlite3.Row
     try:
         wiersz = conn.execute(
-            "SELECT numer_faktury, waluta, netto, data_wystawienia, kurs_nbp "
+            "SELECT numer_faktury, waluta, netto, data_wystawienia, data_wykonania, data_zaplaty, "
+            "kurs_nbp, tabela_nbp, netto_pln, kurs_vat, data_obowiazku "
             "FROM faktura_zakupu WHERE id = ?",
             (faktura_id,),
         ).fetchone()
@@ -123,63 +134,121 @@ def uzupelnij_kurs_zakupu(
             f"Faktura {wiersz['numer_faktury']} jest w złotych, kurs jej nie dotyczy.",
             kod="kurs.faktura_pln",
         )
-    if wiersz["kurs_nbp"] is not None:
+    pit_zapisany = wiersz["kurs_nbp"] is not None
+    if not z_nbp and pit_zapisany:
         raise NieprawidloweDaneError(
             f"Faktura {wiersz['numer_faktury']} ma już kurs NBP; program nie nadpisuje zapisanego kursu.",
             kod="kurs.juz_jest",
         )
 
+    dni = rv_model.dni_kursu_vat_zakupu(
+        date.fromisoformat(wiersz["data_wystawienia"]),
+        date.fromisoformat(wiersz["data_wykonania"] or wiersz["data_wystawienia"]),
+        date.fromisoformat(wiersz["data_zaplaty"]) if wiersz["data_zaplaty"] else None,
+    )
+    pit_potrzebny = not pit_zapisany
+    vat_potrzebny = rv_model.kurs_vat_brakuje(wiersz)
+    if z_nbp and not pit_potrzebny and not vat_potrzebny:
+        raise NieprawidloweDaneError(
+            f"Faktura {wiersz['numer_faktury']} ma już kurs NBP i kurs VAT, jeśli jest potrzebny; "
+            "program nie nadpisuje zapisanych kursów.",
+            kod="kurs.juz_jest",
+        )
+
     # Pobranie z sieci przed transakcją: blokada zapisu nie czeka na NBP.
     with operacja(conn, kontekst):
-        if z_nbp:
-            wynik = nbp.pobierz(wiersz["waluta"], date.fromisoformat(wiersz["data_wystawienia"]), client=client)
-            if wynik.blad is not None or wynik.kurs is None or wynik.tabela is None or wynik.data_publikacji is None:
+        if pit_potrzebny:
+            if z_nbp:
+                wynik = nbp.pobierz(wiersz["waluta"], date.fromisoformat(wiersz["data_wystawienia"]), client=client)
+                if wynik.blad is not None or wynik.kurs is None or wynik.tabela is None or wynik.data_publikacji is None:
+                    raise NieprawidloweDaneError(
+                        f"NIE POBRANO kursu {wiersz['waluta']} z NBP: {wynik.blad}. Nic nie zapisano; "
+                        "ponów albo wpisz kurs i tabelę z tab NBP.",
+                        kod="kurs.nbp_niedostepny",
+                    )
+                kurs_pit, tabela_pit = wynik.kurs, wynik.tabela
+                zrodlo, publikacja = "nbp", wynik.data_publikacji
+            else:
+                if kurs is None or kurs <= 0:
+                    raise NieprawidloweDaneError("Kurs musi być dodatni.", kod="kurs.zle_dane")
+                if tabela is None or not tabela.strip():
+                    raise NieprawidloweDaneError(
+                        "Podaj numer tabeli NBP, np. 173/A/NBP/2026.", kod="kurs.zle_dane"
+                    )
+                kurs_pit, tabela_pit = kurs, tabela.strip()
+                zrodlo, publikacja = "reczny", None
+            netto_pln = nbp.przelicz_na_zlote(Decimal(wiersz["netto"]), kurs_pit)
+        else:
+            kurs_pit = Decimal(str(wiersz["kurs_nbp"]).replace(",", "."))
+            tabela_pit = wiersz["tabela_nbp"]
+            netto_pln = Decimal(str(wiersz["netto_pln"]))
+            zrodlo, publikacja = "zapisany", None
+
+        kurs_vat: Decimal | None = None
+        tabela_vat: str | None = None
+        publikacja_vat: date | None = None
+        if vat_potrzebny and z_nbp:
+            wynik_vat = nbp.kurs_dnia(wiersz["waluta"], dni.dzien_tabeli_vat, client=client)
+            if wynik_vat.blad is not None or wynik_vat.kurs is None or wynik_vat.tabela is None:
                 raise NieprawidloweDaneError(
-                    f"NIE POBRANO kursu {wiersz['waluta']} z NBP: {wynik.blad}. Nic nie zapisano; "
-                    "ponów albo wpisz kurs i tabelę z tab NBP.",
+                    f"NIE POBRANO kursu VAT {wiersz['waluta']} z NBP z dnia {dni.dzien_tabeli_vat.isoformat()}: "
+                    f"{wynik_vat.blad}. Nic nie zapisano; ponów polecenie za chwilę.",
                     kod="kurs.nbp_niedostepny",
                 )
-            kurs_wartosc, tabela_wartosc = wynik.kurs, wynik.tabela
-            zrodlo, publikacja = "nbp", wynik.data_publikacji
-        else:
-            if kurs is None or kurs <= 0:
-                raise NieprawidloweDaneError("Kurs musi być dodatni.", kod="kurs.zle_dane")
-            if tabela is None or not tabela.strip():
-                raise NieprawidloweDaneError(
-                    "Podaj numer tabeli NBP, np. 173/A/NBP/2026.", kod="kurs.zle_dane"
-                )
-            kurs_wartosc, tabela_wartosc = kurs, tabela.strip()
-            zrodlo, publikacja = "reczny", None
+            kurs_vat, tabela_vat, publikacja_vat = wynik_vat.kurs, wynik_vat.tabela, wynik_vat.data_publikacji
 
-        netto_pln = nbp.przelicz_na_zlote(Decimal(wiersz["netto"]), kurs_wartosc)
-        kurs_tekst = str(kurs_wartosc).replace(".", ",")
         with transakcja(conn):
-            conn.execute(
-                "UPDATE faktura_zakupu SET kurs_nbp = ?, tabela_nbp = ?, netto_pln = ? "
-                "WHERE id = ? AND kurs_nbp IS NULL",
-                (kurs_tekst, tabela_wartosc, str(netto_pln), faktura_id),
-            )
-            dziennik.zapisz(
-                conn,
-                operacja="faktura_zakupu_kurs_uzupelniony",
-                encja="faktura_zakupu",
-                encja_id=faktura_id,
-                dane_po={
-                    "kurs_nbp": kurs_tekst,
-                    "tabela_nbp": tabela_wartosc,
-                    "netto_pln": str(netto_pln),
-                    "zrodlo": zrodlo,
-                    "data_publikacji": publikacja.isoformat() if publikacja else None,
-                },
-            )
+            if pit_potrzebny:
+                kurs_tekst = str(kurs_pit).replace(".", ",")
+                conn.execute(
+                    "UPDATE faktura_zakupu SET kurs_nbp = ?, tabela_nbp = ?, netto_pln = ? "
+                    "WHERE id = ? AND kurs_nbp IS NULL",
+                    (kurs_tekst, tabela_pit, str(netto_pln), faktura_id),
+                )
+                dziennik.zapisz(
+                    conn,
+                    operacja="faktura_zakupu_kurs_uzupelniony",
+                    encja="faktura_zakupu",
+                    encja_id=faktura_id,
+                    dane_po={
+                        "kurs_nbp": kurs_tekst,
+                        "tabela_nbp": tabela_pit,
+                        "netto_pln": str(netto_pln),
+                        "zrodlo": zrodlo,
+                        "data_publikacji": publikacja.isoformat() if publikacja else None,
+                    },
+                )
+            if kurs_vat is not None:
+                kurs_vat_tekst = str(kurs_vat).replace(".", ",")
+                # Dzień obowiązku zapisany obok kursu: zapłata przesuwająca obowiązek unieważnia kurs.
+                conn.execute(
+                    "UPDATE faktura_zakupu SET kurs_vat = ?, tabela_vat = ?, data_obowiazku = ? WHERE id = ?",
+                    (kurs_vat_tekst, tabela_vat, dni.obowiazek.isoformat(), faktura_id),
+                )
+                dziennik.zapisz(
+                    conn,
+                    operacja="faktura_zakupu_kurs_vat_uzupelniony",
+                    encja="faktura_zakupu",
+                    encja_id=faktura_id,
+                    dane_po={
+                        "kurs_vat": kurs_vat_tekst,
+                        "tabela_vat": tabela_vat,
+                        "dzien_tabeli_vat": dni.dzien_tabeli_vat.isoformat(),
+                        "data_obowiazku": dni.obowiazek.isoformat(),
+                        "data_publikacji": publikacja_vat.isoformat() if publikacja_vat else None,
+                    },
+                )
 
     return WynikUzupelnieniaKursu(
         faktura_zakupu_id=faktura_id,
         numer_faktury=wiersz["numer_faktury"],
         waluta=wiersz["waluta"],
-        kurs=kurs_wartosc,
-        tabela=tabela_wartosc,
+        kurs=kurs_pit,
+        tabela=tabela_pit,
         netto_pln=netto_pln,
         zrodlo=zrodlo,
         data_publikacji=publikacja,
+        kurs_vat=kurs_vat,
+        tabela_vat=tabela_vat,
+        data_publikacji_vat=publikacja_vat,
     )

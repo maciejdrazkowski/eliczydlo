@@ -20,6 +20,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.faktury.odtworz import nr_ksef_korygowanych_zakupu
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
@@ -280,11 +281,142 @@ def _wiersze(conn: sqlite3.Connection, sql: str) -> list[dict]:
     return [dict(zip(kolumny, wiersz)) for wiersz in kursor.fetchall()]
 
 
+def _pierwotne_korekty(conn: sqlite3.Connection, korekta: dict) -> list[tuple[int, Decimal, bool]]:
+    """Faktury pierwotne korekty zakupu: dla każdego `DaneFaKorygowanej` z XML korekty (id, brutto, czy była na
+    metodzie kasowej wg wiersza rejestru). Fakturę wskazuje numer KSeF; bez wskazania, bez jednej pewnej
+    faktury albo bez wiersza rejestru program odmawia, nie zgaduje."""
+    dowod = f"{korekta['dowod_zakupu']} (faktura zakupu id={korekta['faktura_zakupu_id']})"
+    try:
+        numery = nr_ksef_korygowanych_zakupu(conn, korekta["faktura_zakupu_id"])
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Korekta zakupu {dowod}: nie da się odczytać, które faktury koryguje. {blad}",
+            kod="podatki.vat_kasowy_korekta_bez_faktury",
+        ) from blad
+    if not numery:
+        raise NieprawidloweDaneError(
+            f"Korekta zakupu {dowod} nie wskazuje faktury korygowanej (NrKSeFFaKorygowanej w XML), więc program "
+            "nie wie, czy VAT z tego zakupu został odliczony.",
+            kod="podatki.vat_kasowy_korekta_bez_faktury",
+        )
+    if any(nr is None for nr in numery):
+        raise NieprawidloweDaneError(
+            f"Korekta zakupu {dowod} koryguje fakturę spoza KSeF (bez NrKSeFFaKorygowanej). Program nie zna jej "
+            "zapisu VAT, więc nie liczy zmniejszenia.",
+            kod="podatki.vat_kasowy_korekta_bez_faktury",
+        )
+    wynik: list[tuple[int, Decimal, bool]] = []
+    for nr_ksef in numery:
+        pierwotne = conn.execute("SELECT id, brutto FROM faktura_zakupu WHERE nr_ksef = ?", (nr_ksef,)).fetchall()
+        if len(pierwotne) != 1:
+            raise NieprawidloweDaneError(
+                f"Korekta zakupu {dowod} koryguje fakturę {nr_ksef}, a takich faktur w bazie jest {len(pierwotne)}. "
+                "Bez jednej pewnej faktury pierwotnej program nie liczy odliczenia.",
+                kod="podatki.vat_kasowy_korekta_bez_faktury",
+            )
+        pierwotna_id, brutto = pierwotne[0]
+        rejestr = conn.execute(
+            "SELECT kasowa FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (pierwotna_id,)
+        ).fetchone()
+        if rejestr is None:
+            raise NieprawidloweDaneError(
+                f"Korekta zakupu {dowod} koryguje fakturę {nr_ksef} (id={pierwotna_id}), która nie ma wiersza "
+                "rejestru VAT zakupu. Bez niego program nie wie, czy była na metodzie kasowej.",
+                kod="podatki.vat_kasowy_korekta_bez_faktury",
+            )
+        wynik.append((pierwotna_id, Decimal(str(brutto)), bool(rejestr[0])))
+    return wynik
+
+
+def _zaplacono_do(zaplaty: Sequence[tuple[date, Decimal]], okres: str) -> Decimal:
+    """Suma zapłat do końca miesiąca `okres`."""
+    return sum((kwota for data, kwota in zaplaty if okres_miesieczny(data) <= okres), Decimal("0"))
+
+
+def _wczesniejsze_korekty(conn: sqlite3.Connection, korekta: dict, pierwotna_id: int, wiersze: Sequence[dict]) -> Decimal:
+    """Suma brutto (bez znaku) wcześniejszych korekt tej samej faktury pierwotnej na metodzie kasowej. Korekta,
+    której XML nie da się odczytać albo która jest zbiorcza, odmawia sama w swoim okresie, więc tu jej się nie liczy."""
+    klucz = (korekta["okres"], korekta["faktura_zakupu_id"])
+    nr_ksef = conn.execute("SELECT nr_ksef FROM faktura_zakupu WHERE id = ?", (pierwotna_id,)).fetchone()[0]
+    suma = Decimal("0")
+    for inna in wiersze:
+        brutto = Decimal(inna["brutto_faktury"])
+        if brutto >= 0 or (inna["okres"], inna["faktura_zakupu_id"]) >= klucz:
+            continue
+        try:
+            numery = nr_ksef_korygowanych_zakupu(conn, inna["faktura_zakupu_id"])
+        except ValueError:
+            continue
+        if numery == [nr_ksef]:
+            suma += -brutto
+    return suma
+
+
+def _zmniejszenie_w_okresie(
+    conn: sqlite3.Connection, korekta: dict, wiersze: Sequence[dict], okres: str
+) -> tuple[Decimal, Decimal]:
+    """Zmniejszenie odliczenia z korekty zakupu narastająco: (do końca poprzedniego miesiąca, do końca `okres`),
+    w złotych brutto, od zera do kwoty korekty bez znaku.
+
+    Na metodzie kasowej odlicza się tyle, ile zapłacono (art. 86 ust. 10e ustawy o VAT), a korekta zmniejsza tylko
+    VAT już odliczony (art. 86 ust. 19a). Po korekcie do zapłaty zostaje brutto pierwotnej pomniejszone o korektę,
+    więc zapłaty idą najpierw na tę należność, a zmniejszeniem jest ich część ponad nią. Zakup 1230 zł z korektą
+    -123 zł i zapłatą 1107 zł daje odliczenie od 1107 zł i nie ma czego zmniejszać; zapłata 1230 zł daje
+    zmniejszenie o całą korektę. Kolejne korekty tej samej faktury obniżają należność po kolei. Pierwotna bez metody
+    kasowej ma VAT odliczony przy wpływie, więc liczy się jak zapłacona w całości.
+
+    Korekta zbiorcza nie dzieli kwoty między faktury. Gdy każdy podział daje to samo (nic nie zapłacono albo
+    zapłacono wszystko), program liczy. Gdy wynik zależy od podziału, a w `okres` coś się zmieniło, odmawia."""
+    k = korekta["okres"]
+    kwota = -Decimal(korekta["brutto_faktury"])
+    if okres < k:
+        return Decimal("0"), Decimal("0")
+    poprzedni = okres_miesieczny(date.fromisoformat(f"{okres}-01") - timedelta(days=1))
+    try:
+        pierwotne = _pierwotne_korekty(conn, korekta)
+    except NieprawidloweDaneError:
+        # Nieznana faktura pierwotna zatrzymuje JPK za okres korekty, a nie każdy następny.
+        if okres == k:
+            raise
+        return Decimal("0"), Decimal("0")
+    zaplaty = {id_: zaplaty_zakupu(conn, id_) for id_, _, kasowa in pierwotne if kasowa}
+
+    def zaplacono(miesiac: str) -> Decimal:
+        return sum(
+            (_zaplacono_do(zaplaty[id_], miesiac) if kasowa else brutto for id_, brutto, kasowa in pierwotne),
+            Decimal("0"),
+        )
+
+    naleznosc = sum((brutto for _, brutto, _ in pierwotne), Decimal("0")) - kwota
+    if len(pierwotne) == 1:
+        naleznosc -= _wczesniejsze_korekty(conn, korekta, pierwotne[0][0], wiersze)
+
+    def zmniejszenie(miesiac: str) -> Decimal:
+        return min(kwota, max(Decimal("0"), zaplacono(miesiac) - naleznosc))
+
+    przed = zmniejszenie(poprzedni) if poprzedni >= k else Decimal("0")
+    if len(pierwotne) > 1 and (okres == k or zaplacono(okres) != zaplacono(poprzedni)):
+        for miesiac in (okres,) if okres == k else (poprzedni, okres):
+            if zmniejszenie(miesiac) != min(kwota, zaplacono(miesiac)):
+                raise NieprawidloweDaneError(
+                    f"Korekta zakupu {korekta['dowod_zakupu']} (faktura zakupu id={korekta['faktura_zakupu_id']}) "
+                    f"koryguje {len(pierwotne)} faktury, a zapłacono tylko część należności z nich ({miesiac}). XML nie "
+                    "dzieli kwoty korekty między faktury, więc program nie wie, ile odliczonego VAT korekta zmniejsza. "
+                    f"Odliczenie z tej korekty za {okres} rozlicz ręcznie.",
+                    kod="podatki.vat_kasowy_korekta_zbiorcza_niezaplacona",
+                )
+    return przed, zmniejszenie(okres)
+
+
 def zakupy_okresu(conn: sqlite3.Connection, okres: str) -> list[tuple[dict, dict]]:
     """Wiersze JPK z zakupu na metodzie kasowej za `okres`: pary (dane wiersza rejestru zakupu,
     kwoty K części). Odliczenie powstaje w okresie zapłaty, więc okres części to miesiąc zapłaty.
 
-    Zapłaty przekraczające brutto faktury to błąd danych: nadpłaty nie ma w tej metodzie."""
+    Zapłaty przekraczające brutto faktury to błąd danych: nadpłaty nie ma w tej metodzie.
+
+    Korekta zakupu z ujemnym brutto nie ma własnych zapłat, które by ją rozkładały. Jej kwoty (ujemne) idą w tej
+    części, w jakiej zapłaty faktury pierwotnej przekraczają należność po korekcie, w okresie, w którym to się stało
+    (`_zmniejszenie_w_okresie`). Korekta z własnymi zapłatami to odmowa."""
     wynik: list[tuple[dict, dict]] = []
     wiersze = _wiersze(
         conn,
@@ -297,6 +429,24 @@ def zakupy_okresu(conn: sqlite3.Connection, okres: str) -> list[tuple[dict, dict
         kolumna_netto, kolumna_vat = ("k_40", "k_41") if wiersz["srodek_trwaly"] else ("k_42", "k_43")
         kwoty = {kolumna_netto: Decimal(wiersz[kolumna_netto]), kolumna_vat: Decimal(wiersz[kolumna_vat])}
         zaplaty = zaplaty_zakupu(conn, wiersz["faktura_zakupu_id"])
+        if brutto < 0:
+            if zaplaty:
+                raise NieprawidloweDaneError(
+                    f"Korekta zakupu {wiersz['dowod_zakupu']} (faktura zakupu id={wiersz['faktura_zakupu_id']}) "
+                    "ma zapłaty, a metoda kasowa ich dla korekty nie rozkłada. Usuń zapłaty korekty "
+                    "albo zaksięguj ją bez metody kasowej.",
+                    kod="podatki.vat_kasowy_korekta_zaplata",
+                )
+            if not any(kwoty.values()):
+                continue
+            przed, po = _zmniejszenie_w_okresie(conn, wiersz, wiersze, okres)
+            kwoty_korekty = {
+                k: _czesc(v, po, -brutto) - _czesc(v, przed, -brutto) for k, v in kwoty.items()
+            }
+            kwoty_korekty = {k: v for k, v in kwoty_korekty.items() if v != 0}
+            if kwoty_korekty:
+                wynik.append((wiersz, kwoty_korekty))
+            continue
         if sum((kwota for _, kwota in zaplaty), Decimal("0")) > brutto:
             raise NieprawidloweDaneError(
                 f"Zakup {wiersz['dowod_zakupu']} (faktura zakupu id={wiersz['faktura_zakupu_id']}): zapłaty "

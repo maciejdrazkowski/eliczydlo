@@ -93,6 +93,14 @@
       <option value="proporcja-art90">proporcja z art. 90</option>
       <option value="brak">brak prawa (art. 88)</option>
     </select>
+    <label for="oi-rodzaj">Rodzaj zmiany (tylko gdy zmiana jest w innym miesiącu niż import)</label>
+    <select id="oi-rodzaj" name="rodzaj">
+      <option value="">nie dotyczy (ten sam miesiąc)</option>
+      <option value="poprawa-bledu">poprawa błędu (rejestr i KPiR w miesiącu importu)</option>
+      <option value="zmiana-przeznaczenia">zmiana przeznaczenia (art. 91, program odmawia)</option>
+    </select>
+    <label for="oi-vat-zaksiegowany">VAT w koszcie KPiR, zł (puste, chyba że program o to poprosi)</label>
+    <input type="text" id="oi-vat-zaksiegowany" name="vat_zaksiegowany" autocomplete="off">
     <button type="submit">Zapisz prawo do odliczenia</button>
   </form>
   <div id="wynik-odliczenie-importu" aria-live="polite"></div>

@@ -5632,14 +5632,24 @@ def _polecenie_kurs_uzupelnij(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     kurs = str(wynik.kurs).replace(".", ",")
-    if wynik.zrodlo == "nbp":
-        # Kurs z NBP zawsze niesie dzień tabeli, wpis ręczny go nie ma.
-        assert wynik.data_publikacji is not None
-        zrodlo = f"z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}"
+    if wynik.zrodlo == "zapisany":
+        print(f"Faktura {wynik.numer_faktury}: kurs PIT był już zapisany ({kurs}, tabela {wynik.tabela}).")
     else:
-        zrodlo = f"wpisany ręcznie, tabela {wynik.tabela}"
-    print(f"Uzupełniono kurs faktury {wynik.numer_faktury}: {kurs} ({zrodlo}).")
+        if wynik.zrodlo == "nbp":
+            # Kurs z NBP zawsze niesie dzień tabeli, wpis ręczny go nie ma.
+            assert wynik.data_publikacji is not None
+            zrodlo = f"z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}"
+        else:
+            zrodlo = f"wpisany ręcznie, tabela {wynik.tabela}"
+        print(f"Uzupełniono kurs faktury {wynik.numer_faktury}: {kurs} ({zrodlo}).")
     print(f"  netto w złotych dla KPiR: {wynik.netto_pln} zł")
+    if wynik.kurs_vat is not None:
+        # Kurs VAT (art. 31a ustawy o VAT) zapisuje się tylko z NBP, gdy dzień tabeli VAT różni się od dnia PIT.
+        assert wynik.data_publikacji_vat is not None
+        print(
+            f"  kurs VAT (art. 31a ustawy o VAT): {str(wynik.kurs_vat).replace('.', ',')} "
+            f"(z NBP, tabela {wynik.tabela_vat} z dnia {wynik.data_publikacji_vat.isoformat()})."
+        )
     return 0
 
 
@@ -9259,6 +9269,8 @@ def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> 
             kontekst=_kontekst(cfg, f"rejestr-vat import-uslug-odliczenie {args.faktura}"),
             faktura_zakupu_id=args.faktura,
             odliczenie=args.odliczenie,
+            rodzaj_zmiany=args.rodzaj.replace("-", "_") if args.rodzaj else None,
+            vat_zaksiegowany=args.vat_zaksiegowany,
         )
         print(f"Prawo do odliczenia importu usług zapisane dla faktury zakupu id={args.faktura}: {args.odliczenie}.")
     finally:
@@ -19156,6 +19168,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
         help="prawo do odliczenia VAT (jak przy zakup-zagraniczny)",
+    )
+    import_uslug_odliczenie_parser.add_argument(
+        "--rodzaj",
+        choices=["poprawa-bledu", "zmiana-przeznaczenia"],
+        default=None,
+        help="tylko gdy zmiana jest w innym miesiącu niż import: poprawa błędu (rejestr i KPiR w miesiącu "
+        "importu) albo zmiana przeznaczenia (art. 91, program jej nie obsługuje i odmawia)",
+    )
+    import_uslug_odliczenie_parser.add_argument(
+        "--vat-zaksiegowany",
+        default=None,
+        metavar="KWOTA",
+        help="VAT nieodliczony, który przy księgowaniu wszedł do kosztu KPiR (0 albo kwota do VAT importu); "
+        "podaj tylko wtedy, gdy polecenie o to poprosi",
     )
     dowod_wdt_parser = rejestr_vat_sub.add_parser(
         "dowod-wdt",

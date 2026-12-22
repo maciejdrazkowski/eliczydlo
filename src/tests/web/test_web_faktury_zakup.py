@@ -341,6 +341,7 @@ def test_faktura_zagraniczna_zostawia_koszt_w_zlotych_i_vat_po_obu_stronach_jede
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
     dane = _dane_zagraniczne(csrf_sesji)
 
     pierwszy = klient.post("/faktury-zakup/zagraniczna", data=dane)
@@ -375,6 +376,7 @@ def test_odliczenie_importu_dopisane_do_faktury_sprzed_migracji_odblokowuje_jpk(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
     assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji)).status_code == 200
     # Faktura sprzed migracji 0216: prawo puste, więc JPK za jej okres odmawia.
     _zmien_baze(ustawienia, "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = NULL WHERE zrodlo = 'poza_ksef'")
@@ -394,6 +396,7 @@ def test_odliczenie_importu_dopisane_do_faktury_sprzed_migracji_odblokowuje_jpk(
 def test_odliczenie_importu_faktury_sprzed_0144_daje_k42_k43_jak_dawny_wiersz(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
     # Faktura sprzed migracji 0144 nie ma dnia obowiązku ani podstawy VAT w PLN: rok bierze się z okresu
     # wiersza rejestru, a K_42/K_43 z wiersza sprzedaży importu (775,80 zł i 178,43 zł jak przy zapisie).
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
@@ -433,6 +436,7 @@ def test_faktura_zagraniczna_bez_kursu_to_odmowa_i_brak_zapisu(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
 
     odp = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, kurs_nbp="", tabela_nbp=""))
 

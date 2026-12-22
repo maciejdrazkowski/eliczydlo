@@ -292,7 +292,7 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
     wiersze = conn.execute(
         """
         SELECT f.id, f.numer_faktury, f.sprzedawca_nazwa, f.data_wystawienia,
-               f.netto, f.vat, r.prawo_do_odliczenia, r.proporcja_odliczenia
+               r.prawo_do_odliczenia, r.proporcja_odliczenia
           FROM faktura_zakupu f
           JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
           JOIN kpir_wpis k ON k.zrodlo_typ = 'faktura_zakupu' AND k.zrodlo_id = f.id
@@ -312,9 +312,10 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
         """
     ).fetchall()
     otwarte: list[ZakupSrodkaDoPrzyjecia] = []
-    for faktura_id, numer, sprzedawca, data_wystawienia, netto, vat, prawo, proporcja in wiersze:
-        wartosc = Decimal(netto) + rv_model.vat_nieodliczony(
-            Decimal(vat),
+    for faktura_id, numer, sprzedawca, data_wystawienia, prawo, proporcja in wiersze:
+        netto, vat = rv_model.netto_i_vat_zakupu_pln(conn, faktura_id)
+        wartosc = netto + rv_model.vat_nieodliczony(
+            vat,
             prawo,
             Decimal(proporcja) if proporcja is not None else None,
         )
@@ -577,8 +578,11 @@ def _vat_nieodliczony_z_faktury(
     ).fetchone()
     if wiersz is None:
         return Decimal("0")
+    # Faktura KSeF w walucie: VAT w złotych po kursie VAT (art. 31a ustawy o VAT), ten sam
+    # co w rejestrze VAT. Brak kursu odmawia tu, przed zapisem wpisu KPiR.
+    vat_pln = rv_model.kwoty_zakupu_pln(conn, faktura_zakupu_id)[1] if wiersz[0] == "ksef" else Decimal(wiersz[2])
     try:
-        nieodliczony = rv_model.vat_nieodliczony(Decimal(wiersz[2]), odliczenie, proporcja)
+        nieodliczony = rv_model.vat_nieodliczony(vat_pln, odliczenie, proporcja)
     except ValueError as e:
         raise NieprawidloweDaneError(str(e), kod="kpir.blad_rejestru_vat") from e
     if wiersz[0] != "ksef":
@@ -653,9 +657,17 @@ def zaksieguj_zakup_i_eksportuj(
     # rozbieżności wykryć.
     wymagaj_ksiege_podatkowej(cfg)
     wiersz_faktury = conn.execute(
-        "SELECT data_wystawienia FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+        "SELECT data_wystawienia, zrodlo FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
     ).fetchone()
     if wiersz_faktury is not None:
+        # Faktura spoza KSeF ma VAT importu, którego ten tor nie zna: jego zapis idzie przez
+        # import usług, który wpisuje też stronę zakupową rejestru.
+        if wiersz_faktury[1] == "poza_ksef":
+            raise NieprawidloweDaneError(
+                "Faktura spoza KSeF księguje się poleceniem `kpir zaksięguj zakup-zagraniczny`, "
+                "które zapisuje VAT importu w rejestrze. Ten tor nie zna tego VAT.",
+                kod="kpir.zakup_spoza_ksef_inna_droga",
+            )
         wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(wiersz_faktury[0]))
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -1469,10 +1481,9 @@ def wartosc_zakupu_jako_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int)
     niższa nie."""
     wiersz = conn.execute(
         """
-        SELECT f.netto, f.vat, r.prawo_do_odliczenia, r.proporcja_odliczenia
-          FROM faktura_zakupu f
-          JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
-         WHERE f.id = ? AND r.srodek_trwaly = 1
+        SELECT r.prawo_do_odliczenia, r.proporcja_odliczenia
+          FROM rejestr_vat_zakup r
+         WHERE r.faktura_zakupu_id = ? AND r.srodek_trwaly = 1
         """,
         (faktura_zakupu_id,),
     ).fetchone()
@@ -1482,9 +1493,10 @@ def wartosc_zakupu_jako_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int)
             "w rejestrze VAT, więc nie ma do czego przypisać środka.",
             kod="kpir.srodek_bez_faktury",
         )
-    netto, vat, prawo, proporcja = wiersz
-    return Decimal(netto) + rv_model.vat_nieodliczony(
-        Decimal(vat), prawo, Decimal(proporcja) if proporcja is not None else None
+    prawo, proporcja = wiersz
+    netto, vat = rv_model.netto_i_vat_zakupu_pln(conn, faktura_zakupu_id)
+    return netto + rv_model.vat_nieodliczony(
+        vat, prawo, Decimal(proporcja) if proporcja is not None else None
     )
 
 

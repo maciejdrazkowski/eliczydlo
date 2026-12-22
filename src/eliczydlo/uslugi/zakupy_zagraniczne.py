@@ -12,7 +12,11 @@ zamknięty, brak remanentu) pada przed zapisem albo wycofuje cały zapis.
 
 Prawo do odliczenia VAT z importu (pełne, pojazd 50 %, proporcja z art. 90, brak)
 wybiera człowiek przy zapisie i zapisuje na fakturze; faktury sprzed migracji 0216 go
-nie mają, więc ich JPK odmawia do chwili `ustaw_odliczenie`.
+nie mają, więc ich JPK odmawia do chwili `ustaw_odliczenie`. Podatnik nieczynny w VAT
+(zwolniony albo niezarejestrowany, art. 88 ust. 4 ustawy o VAT) nie odlicza tego VAT:
+koszt w KPiR zawiera go w całości, a VAT należny wykazuje się w VAT-9M (art. 99 ust. 9),
+bez wiersza rejestru i bez JPK. Zmiana prawa po zaksięgowaniu przelicza koszt KPiR
+jawnym wpisem korygującym.
 
 Dostępna tylko dla podmiotu prowadzącego KPiR (`wymagaj_ksiege_podatkowej`): tor ksiąg
 handlowych nie ma jeszcze dekretu importu usług."""
@@ -22,7 +26,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from eliczydlo.core.config import Konfiguracja
@@ -31,8 +35,11 @@ from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.podatki import status_vat as kartoteka_vat
+from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 from eliczydlo.uslugi import prawo_odliczenia
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.kpir import opis_kosztu_zakupu, wymagaj_ksiege_podatkowej, wymagaj_przed_zakonczeniem
@@ -65,6 +72,9 @@ class WynikZakupuZagranicznego:
     opis_kosztu: str
     #: Jedyny tekst o VAT importu dla CLI, okna i strony.
     opis_vat: str
+    #: Podatnik nieczynny: VAT należny do wykazania w VAT-9M (art. 99 ust. 9 ustawy o VAT); `None` przy czynnym.
+    vat_9m_pln: Decimal | None = None
+    termin_vat_9m: date | None = None
 
 
 def _opcjonalna_kwota(tekst: str | None) -> Decimal | None:
@@ -80,11 +90,31 @@ def dzien_obowiazku(data_wykonania: str, data_wystawienia: str, data_zaplaty: st
     return import_uslug.dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
 
 
-def _opis_vat(zakup: import_uslug.ZakupPozaKSeF, pola_jpk: str | None, podatek: Decimal | None) -> str:
+def _termin_vat_9m(dzien_obowiazku: date) -> date:
+    """Termin deklaracji VAT-9M podatnika nieczynnego: 25. dzień miesiąca po miesiącu powstania
+    obowiązku (art. 99 ust. 9 ustawy o VAT). Gdy 25. przypada na sobotę, niedzielę albo święto, termin
+    przechodzi na następny dzień roboczy (art. 12 § 5 Ordynacji podatkowej), jak w pozostałych terminach VAT."""
+    if dzien_obowiazku.month == 12:
+        ustawowy = date(dzien_obowiazku.year + 1, 1, 25)
+    else:
+        ustawowy = date(dzien_obowiazku.year, dzien_obowiazku.month + 1, 25)
+    return przesun_na_dzien_roboczy(ustawowy)
+
+
+def _opis_vat(
+    zakup: import_uslug.ZakupPozaKSeF, pola_jpk: str | None, podatek: Decimal | None, *, nieczynny: bool
+) -> str:
     if not zakup.ma_import_vat:
         return (
             "Usługa zwolniona u usługodawcy (art. 17 ust. 1k ustawy o VAT): "
             "brak importu w JPK_V7M, brak K_27–K_30 i K_42/K_43."
+        )
+    if nieczynny:
+        return (
+            f"VAT należny z importu usług {podatek} zł do wykazania w VAT-9M za "
+            f"{zakup.data_obowiazku.strftime('%Y-%m')}, termin {_termin_vat_9m(zakup.data_obowiazku).isoformat()} "
+            "(art. 99 ust. 9 ustawy o VAT). Podatnik nieczynny nie odlicza tego VAT (art. 88 ust. 4), "
+            "więc koszt w KPiR zawiera go w całości, a wiersz rejestru VAT i JPK_V7M nie powstają."
         )
     if zakup.vat_do_odliczenia_pln is None:
         odliczenie = "bez prawa do odliczenia, K_43 pusty"
@@ -97,17 +127,56 @@ def _opis_vat(zakup: import_uslug.ZakupPozaKSeF, pola_jpk: str | None, podatek: 
     )
 
 
+def _nieczynny_na(conn: sqlite3.Connection, dzien: date) -> bool:
+    """Podatnik nieczynny w VAT (zwolniony albo niezarejestrowany) na dzień obowiązku. Brak okresu
+    statusu to odmowa: program nie zgaduje, czy VAT z importu się odlicza."""
+    okres = kartoteka_vat.na_dzien(conn, dzien)
+    if okres is None:
+        raise NieprawidloweDaneError(
+            f"Brak statusu VAT na dzień obowiązku {dzien.isoformat()}. Bez niego nie wiadomo, czy VAT z importu "
+            "usługi odlicza się (art. 88 ust. 4 ustawy o VAT). Uzupełnij profil podatkowy dla tego dnia.",
+            kod="rejestr_vat.status_vat_brak",
+        )
+    return okres.status_vat != "czynny"
+
+
+def _odrzuc_odliczenie_nieczynnego(odliczenie: str | None) -> None:
+    if odliczenie not in (None, "brak"):
+        raise NieprawidloweDaneError(
+            "Podatnik nieczynny w VAT nie odlicza VAT z importu usług (art. 88 ust. 4 ustawy o VAT), "
+            "więc wybór odliczenia jest sprzeczny z przepisem. Zostaw prawo puste albo wybierz „brak”.",
+            kod="rejestr_vat.import_uslug_odliczenie",
+        )
+
+
+def _wymagaj_zapisu_nieczynnego(conn: sqlite3.Connection, faktura_zakupu_id: int) -> None:
+    """Nieczynny nie odlicza VAT z importu, więc zapisane prawo ma być „brak”. Import zapisany, gdy podatnik
+    był czynny, ma wiersz rejestru z K_43 i prawo „pelne”. Program go nie usuwa ani nie wycofuje z JPK,
+    więc nie udaje, że prawo zmieniono: odmowa mówi, co z wierszem zrobić. Prawo „brak” już zapisane to
+    stan zgodny, nie ma czego zmieniać."""
+    zapisane = conn.execute(
+        "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()[0]
+    if zapisane == "brak":
+        return
+    raise NieprawidloweDaneError(
+        f"Podatnik jest nieczynny w VAT na dzień obowiązku, a faktura ma zapisane prawo do odliczenia "
+        f"„{zapisane or 'nie wybrane'}”. Prawo nie zmienia się po cichu: wiersz rejestru VAT tej faktury "
+        "trzeba wycofać albo skorygować ręcznie, zanim prawo zostanie ustawione na „brak”.",
+        kod="rejestr_vat.import_uslug_odliczenie",
+    )
+
+
 def _prawo_importu(
     conn: sqlite3.Connection,
     odliczenie: str | None,
-    data_wykonania: str,
-    data_wystawienia: str,
-    data_zaplaty: str,
+    dzien: date,
     usluga_zwolniona: bool | None,
+    nieczynny: bool,
 ) -> tuple[rv.PrawoDoOdliczenia | None, Decimal | None]:
     """Prawo i proporcja importu. Usługa zwolniona nie ma VAT do odliczenia, więc wybór byłby
     zbędny i jest odmową; przy VAT wybór jest wymagany, a proporcja z art. 90 liczy się z roku
-    obowiązku podatkowego."""
+    obowiązku podatkowego. Podatnik nieczynny nie odlicza VAT wcale."""
     if usluga_zwolniona is True:
         if odliczenie is not None:
             raise NieprawidloweDaneError(
@@ -115,8 +184,203 @@ def _prawo_importu(
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
         return None, None
-    rok = dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty).year
-    return prawo_odliczenia.prawo_do_odliczenia(conn, odliczenie, rok)
+    if nieczynny:
+        _odrzuc_odliczenie_nieczynnego(odliczenie)
+        return "brak", None
+    return prawo_odliczenia.prawo_do_odliczenia(conn, odliczenie, dzien.year)
+
+
+def _vat_nieodliczony_wg_prawa(podatek: Decimal, prawo: str | None, proporcja: str | None) -> Decimal:
+    """VAT importu, którego nie odliczasz przy tym prawie. Ta sama reguła co
+    `ZakupPozaKSeF.vat_nieodliczony_pln`: cały przy `brak`, zero przy `pelne`, reszta po proporcji."""
+    if prawo == "brak":
+        return podatek
+    if prawo == "pelne":
+        return Decimal("0")
+    if prawo is None or proporcja is None:
+        raise NieprawidloweDaneError(
+            "Prawo do odliczenia importu nie jest wybrane, więc nie wiadomo, ile VAT wchodzi do kosztu.",
+            kod="rejestr_vat.import_uslug_odliczenie",
+        )
+    return podatek - (podatek * Decimal(proporcja)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+_KOLUMNY_KOSZTU_KPIR: tuple[str, ...] = ("12", "13", "14", "15")
+
+
+def _vat_nieodliczony_z_wierszy(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, wpis_id: int, kolumna: str, podatek: Decimal
+) -> Decimal | None:
+    """VAT nieodliczony, który przy księgowaniu wszedł do kosztu, odtworzony z wiersza KPiR i wiersza rejestru.
+
+    Wpis sprzed zapisu `vat_nieodliczony` w dzienniku ma w kolumnie kosztu samo netto (koszt = netto, tak jak
+    księgował go `kpir.model`), więc różnica kolumna minus netto to VAT w koszcie. Netto to netto z faktury, z
+    kursem PIT i ewentualnym VAT obcym, tak jak przy księgowaniu. Wiersz rejestru z K_43 potwierdza wynik: VAT
+    nieodliczony to podatek minus K_43. Gdy różnica wypada poza przedział 0..podatek, albo wiersze się nie
+    zgadzają (np. koszt zerowy przy reprezentacji), zwraca `None`: program nie zgaduje."""
+    kpir = conn.execute(
+        "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia, kol15_pozostale_wydatki "
+        "FROM kpir_wpis WHERE id = ?",
+        (wpis_id,),
+    ).fetchone()
+    faktura = conn.execute(
+        "SELECT netto_pln, vat_obcy_pln, vat_obcy_do_kosztow FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if kpir is None or faktura is None or faktura[0] is None or kolumna not in _KOLUMNY_KOSZTU_KPIR:
+        return None
+    koszt_kolumny = kpir[_KOLUMNY_KOSZTU_KPIR.index(kolumna)]
+    if koszt_kolumny is None:
+        return None
+    netto = Decimal(str(faktura[0]))
+    if faktura[2]:
+        netto += Decimal(str(faktura[1]))
+    nieodliczony = Decimal(str(koszt_kolumny)) - netto
+    if not Decimal("0") <= nieodliczony <= podatek:
+        return None
+    zakup = conn.execute(
+        "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if zakup is not None and zakup[0] is not None and podatek - Decimal(str(zakup[0])) != nieodliczony:
+        return None
+    return nieodliczony
+
+
+def _vat_zaksiegowany(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, podatek: Decimal, vat_podany: Decimal | None
+) -> Decimal:
+    """VAT nieodliczony, który jest w koszcie KPiR tej faktury: kwota zapisana przy księgowaniu
+    (dziennik, `vat_nieodliczony`) minus korekty tej faktury po zmianie prawa do odliczenia.
+    Faktura zaksięgowana przed tą zmianą ma 0, bo wtedy VAT nie wchodził do kosztu. Program czyta więc
+    to, co faktycznie zaksięgowano, a nie to, co wynikałoby z dzisiejszego prawa do odliczenia.
+
+    Wpis bez klucza `vat_nieodliczony` (sprzed tego zapisu) odtwarza się z wierszy KPiR i rejestru. Gdy się nie da,
+    program odmawia i prosi o kwotę, a podaną przyjmuje. Podana kwota, sprzeczna z zapisem albo wierszami, to odmowa."""
+    zapis = conn.execute(
+        "SELECT json_extract(dane_po, '$.vat_nieodliczony'), json_extract(dane_po, '$.kpir_wpis_id'), "
+        "json_extract(dane_po, '$.kolumna_kosztu') FROM dziennik_zdarzen "
+        "WHERE operacja = 'ksiegowanie_faktury_zakupu' AND encja = 'kpir_wpis' "
+        "AND json_extract(dane_po, '$.faktura_zakupu_id') = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if zapis is None:
+        raise NieprawidloweDaneError(
+            f"Brak zapisu księgowania faktury id={faktura_zakupu_id}, więc nie wiadomo, ile VAT jest w koszcie KPiR. "
+            "Program tego nie zgaduje.",
+            kod="kpir.brak_zapisu_vat",
+        )
+    if vat_podany is not None and not Decimal("0") <= vat_podany <= podatek:
+        raise NieprawidloweDaneError(
+            f"Podana kwota VAT w koszcie KPiR ({vat_podany} zł) jest poza zakresem od 0,00 do {podatek} zł "
+            f"(VAT importu faktury id={faktura_zakupu_id}).",
+            kod="kpir.vat_zaksiegowany_zly",
+        )
+    if zapis[0] is not None:
+        wpis: Decimal | None = Decimal(str(zapis[0]))
+    else:
+        wpis = _vat_nieodliczony_z_wierszy(conn, faktura_zakupu_id, zapis[1], zapis[2], podatek)
+    if wpis is None:
+        if vat_podany is None:
+            raise NieprawidloweDaneError(
+                f"Wpis KPiR faktury id={faktura_zakupu_id} sprzed zapisu tej kwoty nie mówi, ile VAT nieodliczonego "
+                "weszło do kosztu, a wierszy KPiR i rejestru nie da się z tym pogodzić. Podaj tę kwotę w zł, od 0,00 do "
+                f"{podatek} zł: 0,00, jeśli VAT nie wszedł do kosztu, {podatek} zł, jeśli wszedł w całości. "
+                "Program przyjmie podaną kwotę.",
+                kod="kpir.vat_zaksiegowany_wymagany",
+            )
+        wpis = vat_podany
+    elif vat_podany is not None and vat_podany != wpis:
+        raise NieprawidloweDaneError(
+            f"Podana kwota VAT w koszcie KPiR ({vat_podany} zł) nie zgadza się z zapisem księgowania faktury "
+            f"id={faktura_zakupu_id} ({wpis} zł). Podaj kwotę zgodną z zapisem albo ją pomiń.",
+            kod="kpir.vat_zaksiegowany_zly",
+        )
+    korekty = conn.execute(
+        "SELECT json_extract(dane_po, '$.kwota_vat') FROM dziennik_zdarzen "
+        "WHERE operacja = 'korekta_kosztu_vat_po_utracie' AND encja = 'kpir_wpis' "
+        "AND json_extract(dane_po, '$.faktura_zakupu_id') = ?",
+        (faktura_zakupu_id,),
+    ).fetchall()
+    return wpis - sum((Decimal(kwota[0]) for kwota in korekty), Decimal("0"))
+
+
+def _rozstrzygnij_zmiane_w_innym_okresie(okres_importu: str, biezacy: str, rodzaj: str | None) -> None:
+    """Zmiana prawa po miesiącu importu: program pyta, czym jest, i nie zgaduje. Poprawa błędu idzie
+    w miesiąc importu (rejestr i KPiR), zmiana przeznaczenia (art. 91 ust. 7c-7d ustawy o VAT) jest
+    odmawiana, bo program nie liczy jej korekty w bieżącym okresie."""
+    if rodzaj is None:
+        raise NieprawidloweDaneError(
+            f"Prawo do odliczenia zapisane na imporcie z {okres_importu} zmienia się w {biezacy}. Program nie "
+            "zgaduje, czym to jest: poprawa błędnego wyboru (rejestr i KPiR w miesiącu importu) czy zmiana "
+            "przeznaczenia (art. 91 ust. 7c-7d ustawy o VAT). Podaj `--rodzaj poprawa-bledu` albo "
+            "`--rodzaj zmiana-przeznaczenia`. Nic nie zapisano.",
+            kod="rejestr_vat.rodzaj_zmiany_wymagany",
+        )
+    if rodzaj == "zmiana_przeznaczenia":
+        raise NieprawidloweDaneError(
+            f"Zmiana przeznaczenia importu z {okres_importu} w {biezacy} (art. 91 ust. 7c-7d ustawy o VAT) nie jest "
+            "obsługiwana: program nie liczy korekty w bieżącym okresie. Nic nie zapisano.",
+            kod="rejestr_vat.zmiana_przeznaczenia_nieobslugiwana",
+        )
+    if rodzaj != "poprawa_bledu":
+        raise NieprawidloweDaneError(
+            f"Nieznany rodzaj zmiany prawa do odliczenia: {rodzaj!r}. Nic nie zapisano.",
+            kod="rejestr_vat.rodzaj_zmiany_zly",
+        )
+
+
+def _korekta_kosztu_po_zmianie(
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    prawo: str,
+    proporcja: Decimal | None,
+    *,
+    miesiac: str,
+    vat_podany: Decimal | None,
+) -> None:
+    """Zmiana prawa do odliczenia zaksięgowanego importu przelicza koszt KPiR jawnym wpisem korygującym
+    (`kpir.model.zaksieguj_korekte_kosztu_vat`, ten sam mechanizm co korekta po utracie zwolnienia).
+    VAT, który przestaje być odliczony, wchodzi do kosztu; VAT, który wraca do odliczenia, z kosztu schodzi.
+    Wpis idzie w miesiącu importu, któremu koszt dotyczy (poprawa błędu). Zamknięty miesiąc odmawia komunikatem z `wymagaj_miesiac_otwarty`.
+    Zakup spoza KSeF bez wpisu KPiR nie ma czego korygować. Ile VAT jest w koszcie, czyta się z zapisu
+    księgowania i poprzednich korekt tej faktury (`_vat_zaksiegowany`), a nie z dzisiejszego prawa."""
+    wiersz = conn.execute(
+        "SELECT status_ksiegowania, podatek_import_pln, numer_faktury FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None or wiersz[0] != "zaksiegowana" or wiersz[1] is None:
+        return
+    srodek = conn.execute(
+        "SELECT srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if srodek is not None and srodek[0]:
+        raise NieprawidloweDaneError(
+            f"Faktura {wiersz[2]} jest środkiem trwałym, a zmiana prawa do odliczenia po zaksięgowaniu zmienia "
+            "jego wartość początkową. Program nie liczy takiej korekty: rozstrzyga ją się ręcznie.",
+            kod="kpir.korekta_srodka_trwalego",
+        )
+    podatek = Decimal(wiersz[1])
+    v_przed = _vat_zaksiegowany(conn, faktura_zakupu_id, podatek, vat_podany)
+    v_po = _vat_nieodliczony_wg_prawa(podatek, prawo, None if proporcja is None else str(proporcja))
+    # Dodatnia kwota zmniejsza koszt (VAT znów odliczony), ujemna go zwiększa (VAT przestał być odliczony).
+    zmiana = v_przed - v_po
+    if zmiana == 0:
+        return
+    dzis = date.today()
+    kwota = abs(zmiana)
+    kierunek = "zmniejszenie" if zmiana > 0 else "zwiększenie"
+    kpir_model.zaksieguj_korekte_kosztu_vat(
+        conn,
+        rok=int(miesiac[:4]),
+        miesiac=miesiac,
+        data_zdarzenia=dzis,
+        kwota_vat=zmiana,
+        faktura_zakupu_id=faktura_zakupu_id,
+        opis=(
+            f"Korekta kosztu o VAT importu usług (zmiana prawa do odliczenia), faktura {wiersz[2]}: "
+            f"{kierunek} o {kwota} zł"
+        ),
+    )
 
 
 def ustaw_odliczenie(
@@ -125,14 +389,24 @@ def ustaw_odliczenie(
     kontekst: Kontekst,
     faktura_zakupu_id: int,
     odliczenie: str | None,
+    rodzaj_zmiany: str | None = None,
+    vat_zaksiegowany: str | None = None,
 ) -> None:
     """Prawo do odliczenia importu usług dla faktury zapisanej bez niego (sprzed migracji 0216)
     albo jego zmiana. Ta sama funkcja dla CLI, okna i strony (reguła 4 `AGENTS.md`).
 
+    `vat_zaksiegowany`: VAT nieodliczony, który przy księgowaniu wszedł do kosztu KPiR. Potrzebny tylko,
+    gdy wpis KPiR sprzed zapisu tej kwoty nie daje się odtworzyć z wierszy; wtedy odmowa o niego prosi.
+
+    Zmiana prawa zapisanego na imporcie w innym miesiącu niż miesiąc importu to albo poprawa błędu
+    (`poprawa_bledu`: rejestr i KPiR w miesiącu importu), albo zmiana przeznaczenia z art. 91 ust. 7c-7d
+    ustawy o VAT (`zmiana_przeznaczenia`), której program nie obsługuje. Program nie zgaduje: bez
+    `rodzaj_zmiany` pyta odmową, a zmiany przeznaczenia odmawia.
+
     Rok do proporcji z art. 90 to rok obowiązku podatkowego. Faktura sprzed migracji 0144 go nie ma,
     więc bierze się okres jej wiersza w rejestrze VAT: miesiąc, w którym import wykazano w JPK.
     Brak obu to odmowa, bo program nie zgaduje roku."""
-    with operacja(conn, kontekst):
+    with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
             "SELECT data_obowiazku FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
         ).fetchone()
@@ -140,15 +414,37 @@ def ustaw_odliczenie(
             "SELECT okres FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
         ).fetchone()
         if wiersz is not None and wiersz[0] is not None:
-            rok = date.fromisoformat(wiersz[0]).year
+            dzien = date.fromisoformat(wiersz[0])
+            rok = dzien.year
+            okres_importu = wiersz[0][:7]
+            # Status VAT na dzień obowiązku: nieczynny nie odlicza, więc zapisane prawo musi być „brak”.
+            if _nieczynny_na(conn, dzien):
+                _odrzuc_odliczenie_nieczynnego(odliczenie)
+                _wymagaj_zapisu_nieczynnego(conn, faktura_zakupu_id)
+                return
         elif okres_wiersza is not None:
             rok = int(okres_wiersza[0][:4])
+            okres_importu = okres_wiersza[0]
         else:
             raise NieprawidloweDaneError(
                 f"Brak faktury zakupu id={faktura_zakupu_id} z obowiązkiem podatkowym VAT.",
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
         prawo, proporcja = prawo_odliczenia.prawo_do_odliczenia(conn, odliczenie, rok)
+        zapisane = conn.execute(
+            "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+        ).fetchone()[0]
+        biezacy = okres_miesieczny(date.today())
+        if zapisane is not None and zapisane != prawo and okres_importu != biezacy:
+            _rozstrzygnij_zmiane_w_innym_okresie(okres_importu, biezacy, rodzaj_zmiany)
+        _korekta_kosztu_po_zmianie(
+            conn,
+            faktura_zakupu_id,
+            prawo,
+            proporcja,
+            miesiac=okres_importu,
+            vat_podany=_opcjonalna_kwota(vat_zaksiegowany),
+        )
         import_uslug.ustaw_odliczenie(
             conn, faktura_zakupu_id=faktura_zakupu_id, prawo_do_odliczenia=prawo, proporcja=proporcja
         )
@@ -207,7 +503,9 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     vat = _opcjonalna_kwota(kwota_vat) or Decimal("0")
     kurs = _opcjonalna_kwota(kurs_nbp)
     kurs_v = _opcjonalna_kwota(kurs_vat)
-    prawo, proporcja = _prawo_importu(conn, odliczenie, data_wykonania, data_wystawienia, data_zaplaty, usluga_zwolniona)
+    dzien = dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
+    nieczynny = usluga_zwolniona is not True and _nieczynny_na(conn, dzien)
+    prawo, proporcja = _prawo_importu(conn, odliczenie, dzien, usluga_zwolniona, nieczynny)
 
     zakup = import_uslug.przygotuj(
         numer_faktury=numer_faktury,
@@ -242,22 +540,28 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
                 miesiac=okres,
                 kolumna_kosztu=kolumna_kosztu,
                 srodek_trwaly=srodek_trwaly,
+                vat_nieodliczony=zakup.vat_nieodliczony_pln,
             )
             if ksiegowanie is None:
                 raise RuntimeError(
                     "Księgowanie faktury spoza KSeF zwróciło brak wpisu — to błąd programu, "
                     "nie danych."
                 )
-            rejestr_import_id, rejestr_zakup_id = import_uslug.zasilanie_import_uslug(
-                conn, faktura_id, srodek_trwaly=srodek_trwaly
-            )
+            # Nieczynny nie ma wiersza rejestru VAT: jego VAT idzie w VAT-9M, a nie w JPK_V7M.
+            if nieczynny:
+                rejestr_import_id, rejestr_zakup_id = None, None
+            else:
+                rejestr_import_id, rejestr_zakup_id = import_uslug.zasilanie_import_uslug(
+                    conn, faktura_id, srodek_trwaly=srodek_trwaly
+                )
         # Eksport obejmuje rok wystawienia (KPiR) i rok obowiązku (VAT), gdy różnią się.
         lata = sorted({zakup.data_wystawienia.year, zakup.data_obowiazku.year})
         eksport = [sciezka for rok in lata for sciezka in eksportuj_po_zmianie(cfg, conn, rok)]
 
     pola_jpk: str | None = None
-    if zakup.ma_import_vat:
+    if zakup.ma_import_vat and not nieczynny:
         pola_jpk = "K_29/K_30" if zakup.dostawca.z_ue else "K_27/K_28"
+    vat_9m = zakup.podatek_import_pln if nieczynny and zakup.ma_import_vat else None
     return WynikZakupuZagranicznego(
         faktura_zakupu_id=faktura_id,
         kpir_wpis_id=ksiegowanie.wpis_id,
@@ -271,5 +575,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
         podatek_import_pln=zakup.podatek_import_pln,
         eksport=eksport,
         opis_kosztu=opis_kosztu_zakupu(ksiegowanie),
-        opis_vat=_opis_vat(zakup, pola_jpk, zakup.podatek_import_pln),
+        opis_vat=_opis_vat(zakup, pola_jpk, zakup.podatek_import_pln, nieczynny=nieczynny),
+        vat_9m_pln=vat_9m,
+        termin_vat_9m=_termin_vat_9m(zakup.data_obowiazku) if vat_9m is not None else None,
     )

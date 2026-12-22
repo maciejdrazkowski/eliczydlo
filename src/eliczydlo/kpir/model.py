@@ -687,11 +687,13 @@ def zaksieguj_fakture_zakupu(
                 )
 
         poza_ksef = row["zrodlo"] == "poza_ksef"
-        if poza_ksef and vat_nieodliczony != 0:
+        # Nieodliczony VAT spoza KSeF to VAT importu usług (art. 23 ust. 1 pkt 43 lit. a ustawy
+        # o PIT), więc wymaga importu na fakturze. Polski VAT sprzedawcy idzie wyłącznie przez
+        # `vat_obcy_do_kosztow`, nie tym argumentem.
+        if poza_ksef and vat_nieodliczony != 0 and row["podatek_import_pln"] is None:
             raise KpirError(
-                "VAT do kosztu zakupu spoza KSeF idzie z `vat_obcy_do_kosztow`, "
-                "nie z `vat_nieodliczony`.",
-                kod="kpir.vat_obcy_do_kosztow",
+                "Faktura spoza KSeF nie ma importu VAT, więc nie ma nieodliczonego VAT do kosztu.",
+                kod="kpir.brak_importu_vat",
             )
         if poza_ksef:
             # Faktura spoza KSeF (import usług, migracja 0050): koszt liczy się
@@ -952,22 +954,33 @@ def zaksieguj_korekte_kosztu_vat(
     data_zdarzenia: date,
     kwota_vat: Decimal,
     opis: str,
+    faktura_zakupu_id: int | None = None,
 ) -> WynikKorektyKosztuVat:
-    """Korekta kosztu o VAT odliczony po utracie zwolnienia (objaśnienie 15 do rozporządzenia
-    o KPiR). Zmniejsza koszty miesiąca o `kwota_vat`, ale nie poniżej zera: to, czego koszty
-    miesiąca nie pokrywają, idzie do przychodu w kol. 10, tak jak przy korekcie kosztu
-    (art. 22 ust. 7d ustawy o PIT). Ujemny koszt w KPiR jest tylko tą korektą, nie zakupem."""
-    if kwota_vat <= Decimal("0"):
-        raise ValueError(f"Korekta kosztu o VAT musi być dodatnia: {kwota_vat}")
+    """Korekta kosztu o VAT (objaśnienie 15 do rozporządzenia o KPiR). Dodatnia `kwota_vat`
+    zmniejsza koszty miesiąca, ale nie poniżej zera: to, czego koszty miesiąca nie pokrywają, idzie
+    do przychodu w kol. 10, tak jak przy korekcie kosztu (art. 22 ust. 7d ustawy o PIT). Ujemna
+    `kwota_vat` zwiększa koszt o jej wartość bezwzględną, np. gdy VAT przestał być odliczony
+    i wchodzi do kosztu (art. 23 ust. 1 pkt 43 lit. a ustawy o PIT). Ujemny koszt w KPiR jest
+    tylko tą korektą, nie zakupem.
+
+    `faktura_zakupu_id` wpisuje się w dzienniku: po nim czyta się, ile VAT z danej faktury jest
+    w koszcie po kolejnych zmianach prawa do odliczenia."""
+    if kwota_vat == Decimal("0"):
+        raise ValueError("Korekta kosztu o VAT nie może mieć zerowej kwoty.")
     zero = Decimal("0")
     with transakcja(conn):
         _ustaw_row_factory(conn)
         wymagaj_remanent(conn, rok)
         wymagaj_miesiac_otwarty(conn, miesiac)
-        koszty = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
-        redukcja = min(kwota_vat, koszty)
-        przychod = kwota_vat - redukcja
-        kol15 = zero - redukcja
+        if kwota_vat > zero:
+            koszty = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
+            redukcja = min(kwota_vat, koszty)
+            przychod = kwota_vat - redukcja
+            kol15 = zero - redukcja
+        else:
+            redukcja = zero
+            przychod = zero
+            kol15 = -kwota_vat
         kolumny.waliduj_razem_wydatki(zero, kol15, kol15)
         kolumny.waliduj_razem_przychod(zero, przychod, przychod)
         lp = _nastepny_lp(conn, rok)
@@ -1009,6 +1022,7 @@ def zaksieguj_korekte_kosztu_vat(
                 "kwota_vat": _fmt(kwota_vat),
                 "redukcja": _fmt(redukcja),
                 "przychod": _fmt(przychod),
+                "faktura_zakupu_id": faktura_zakupu_id,
             },
         )
     return WynikKorektyKosztuVat(wpis_id=wpis_id, redukcja=redukcja, przychod=przychod)

@@ -90,6 +90,20 @@ def walidator() -> WalidatorXSD:
     return WalidatorXSD(_XSD)
 
 
+class _DzisZamrozone(date):
+    """Dzisiaj ustalone na 20.12.2026: korekta kosztu idzie w miesiącu zmiany, a wynik testu nie może
+    zależeć od daty, w której bieg się odbywa (remanent zasiany jest tylko za 2026)."""
+
+    @classmethod
+    def today(cls) -> date:
+        return date(2026, 12, 20)
+
+
+@pytest.fixture(autouse=True)
+def _dzis_zamrozone(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(zakupy_zagraniczne, "date", _DzisZamrozone)
+
+
 def _kontekst() -> Kontekst:
     return Kontekst.nowy(entity_id=NIP_TESTOWY, source="cli", reason="test: zakup zagraniczny")
 
@@ -127,7 +141,7 @@ def _dodaj_wszystkie(cfg, conn) -> None:
 def test_zakup_zagraniczny_powyzej_progu_bez_flagi_ostrzega_w_wyniku(cfg, conn):
     """MEDIUM 4: import usług nie ma flagi środka, więc zakup powyżej 10 000 zł
     idzie w całości do kosztów. Wynik ma to powiedzieć wprost."""
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(
         cfg,
         conn,
@@ -138,7 +152,7 @@ def test_zakup_zagraniczny_powyzej_progu_bez_flagi_ostrzega_w_wyniku(cfg, conn):
 
 
 def test_zakup_zagraniczny_ponizej_progu_nie_ostrzega(cfg, conn):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(
         cfg,
         conn,
@@ -168,7 +182,7 @@ def _wiersze_xml(xml: bytes, element: str) -> list[dict[str, str]]:
 
 
 def test_faktura_w_euro_po_kursie_nbp_koszt_i_vat_importu(cfg, conn):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     # 180,00 EUR × 4,3100 = 775,80 zł; VAT 23% = 178,43 zł (178,434 -> grosz).
     wynik = _dodaj(cfg, conn, _FAKTURY[0])
 
@@ -184,7 +198,7 @@ def test_faktura_w_euro_po_kursie_nbp_koszt_i_vat_importu(cfg, conn):
 
 
 def test_faktura_w_dolarach_dwa_miejsca_po_kursie(cfg, conn):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _FAKTURY[3])
 
     assert wynik.koszt_pln == Decimal("77.77")
@@ -192,7 +206,7 @@ def test_faktura_w_dolarach_dwa_miejsca_po_kursie(cfg, conn):
 
 
 def test_wybor_vat_do_kosztow_podnosi_koszt_do_954_23(cfg, conn):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     # Polski VAT od sprzedawcy: 41,40 EUR × 4,3100 = 178,43 zł. Wliczony do
     # kosztów daje 775,80 + 178,43 = 954,23; niewliczony zostawia 775,80.
     wynik = _dodaj(cfg, conn, _FAKTURY[0], kwota_vat="41.40", vat_do_kosztow=True)
@@ -204,7 +218,7 @@ def test_wybor_vat_do_kosztow_podnosi_koszt_do_954_23(cfg, conn):
 
 
 def test_vat_od_sprzedawcy_bez_decyzji_odmowa(cfg, conn):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     with pytest.raises(NieprawidloweDaneError):
         _dodaj(cfg, conn, _FAKTURY[0], kwota_vat="41.40")
 
@@ -213,7 +227,7 @@ def test_vat_od_sprzedawcy_bez_decyzji_odmowa(cfg, conn):
 
 
 def test_sumy_miesiecy_z_wyboru_wlasciciela(cfg, conn):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     _dodaj_wszystkie(cfg, conn)
 
     for miesiac, oczekiwany in _KOSZTY_MIESIECY.items():
@@ -232,7 +246,7 @@ def test_sumy_miesiecy_z_wyboru_wlasciciela(cfg, conn):
 
 
 def test_zaliczka_pit_za_pazdziernik_0_a_za_listopad_107(cfg, conn):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     # Przychód narastająco: 07-10 3 000 zł, 07-11 6 000 zł. Koszty narastająco
     # (tylko faktury zagraniczne): 07-10 3 105,82; 07-11 5 437,62.
     # Dochód 07-10 < 0 -> zaliczka 0; dochód 07-11 562,38 × 19% = 106,85 -> 107.
@@ -259,7 +273,7 @@ def test_zaliczka_pit_za_pazdziernik_0_a_za_listopad_107(cfg, conn):
 
 
 def test_jpk_pazdziernika_ma_import_po_obu_stronach_i_przechodzi_xsd(cfg, conn, walidator):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     _dodaj_wszystkie(cfg, conn)
 
     wynik = _jpk(conn, cfg, "2026-10")
@@ -303,7 +317,7 @@ def test_jpk_pazdziernika_ma_import_po_obu_stronach_i_przechodzi_xsd(cfg, conn, 
 
 
 def test_p51_bez_zmian_po_imporcie_uslug(cfg, conn, walidator):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     # Sprzedaż krajowa 3 000 zł netto = 690 zł VAT należnego w październiku.
     # Import podnosi P_38 i P_48 o tę samą kwotę, więc P_51 zostaje 690.
     rv.zasilanie_sprzedaz(
@@ -326,7 +340,7 @@ def test_p51_bez_zmian_po_imporcie_uslug(cfg, conn, walidator):
 
 
 def test_korekta_za_okres_ze_zlozeniem_przyjetym_ma_cel_zlozenia_2(cfg, conn, walidator):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     _dodaj(cfg, conn, _FAKTURY[0])
     pierwotna = _jpk(conn, cfg, "2026-09")
     assert pierwotna.dane.cel_zlozenia == 1
@@ -351,7 +365,7 @@ def test_korekta_za_okres_ze_zlozeniem_przyjetym_ma_cel_zlozenia_2(cfg, conn, wa
 
 
 def test_ta_sama_faktura_drugi_raz_odmowa_bez_podwojenia_kosztu(cfg, conn):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     _dodaj(cfg, conn, _FAKTURY[0])
 
     with pytest.raises(NieprawidloweDaneError, match="jest już w programie"):
@@ -393,6 +407,7 @@ def test_import_usluga_za_11_2026_zaplacona_12_2026_ma_okres_vat_z_wykonania(cfg
     z ostatniego dnia roboczego przed 30.11, czyli 27.11 (kurs 4,2000). Kurs kosztu PIT
     z dnia przed wystawieniem, 2.12 (kurs 4,3000). Ręcznie: VAT 1000 x 4,2000 = 4200,00 zł,
     23% = 966,00 zł; koszt 1000 x 4,3000 = 4300,00 zł w KPiR za 12.2026."""
+    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj_z_datami(
         cfg, conn, wystawienia="2026-12-03", wykonania="2026-11-30", zaplaty="2026-12-03",
         numer="DA-VAT-1", kurs_nbp="4,3000", tabela_nbp="233/A/NBP/2026",
@@ -413,6 +428,7 @@ def test_import_usluga_za_11_2026_zaplacona_12_2026_ma_okres_vat_z_wykonania(cfg
 
 def test_zaplata_10_12_2026_daje_ten_sam_okres_vat(cfg, conn):
     # Zapłata po wykonaniu (30.11) nie przesuwa obowiązku: wynik jak przy zapłacie w dniu wystawienia.
+    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj_z_datami(
         cfg, conn, wystawienia="2026-12-03", wykonania="2026-11-30", zaplaty="2026-12-10",
         numer="DA-VAT-2", kurs_nbp="4,3000", tabela_nbp="233/A/NBP/2026",
@@ -426,6 +442,7 @@ def test_zaplata_przed_wykonaniem_przesuwa_okres_vat_i_wymaga_kursu_z_tego_dnia(
     """Zapłata 25.11, usługa 2.12, faktura 3.12: obowiązek powstaje z zapłatą (art. 19a ust. 8),
     więc okres VAT 11.2026, a kurs VAT z ostatniego dnia roboczego przed 25.11. Bez tego kursu
     odmowa, która podaje datę obowiązku."""
+    oznacz_profil_vat(conn, status_vat="czynny")
     with pytest.raises(NieprawidloweDaneError, match="2026-11-25"):
         _dodaj_z_datami(
             cfg, conn, wystawienia="2026-12-03", wykonania="2026-12-02", zaplaty="2026-11-25",
@@ -448,6 +465,7 @@ def test_zmiana_stawki_importu_zmienia_podatek_w_tym_samym_scenariuszu(cfg, conn
     """Ten sam scenariusz co w teście 11.2026 (netto VAT 1000 x 4,2000 = 4200,00 zł). Ze stawką 23%
     VAT to 966,00 zł; z podmienioną wartością klucza 22% ma wyjść 4200,00 x 22% = 924,00 zł.
     Dowód, że wynik czyta rejestr, a nie stałą wpisaną w kod."""
+    oznacz_profil_vat(conn, status_vat="czynny")
     monkeypatch.setattr(
         rejestr_regul,
         "REGULY",
@@ -481,6 +499,7 @@ def test_od_2027_usluga_zwolniona_u_dostawcy_wylacza_import_koszt_zostaje(cfg, c
     """Usługa finansowa za 500 zł (PLN), obowiązek 4.01.2027, zwolniona u usługodawcy: art. 17
     ust. 1k ustawy o VAT. Brak K_27-K_30 i K_42/K_43; koszt 500,00 zł zostaje w KPiR za 01.2027.
     Bez odpowiedzi o zwolnieniu odmowa."""
+    oznacz_profil_vat(conn, status_vat="czynny")
     _remanent_2027(conn)
     with pytest.raises(NieprawidloweDaneError, match="Podaj, czy"):
         _dodaj_z_datami(
@@ -501,7 +520,8 @@ def test_od_2027_usluga_zwolniona_u_dostawcy_wylacza_import_koszt_zostaje(cfg, c
 
 
 def test_od_2027_bez_zwolnienia_jest_import_k_29_k_30(cfg, conn):
-    # Bez zwolnienia (nie) import działa jak dotąd: 500 zł netto, VAT 23% = 115,00 zł.
+    # Bez zwolnienia (nie) import działa jak dotychczas: 500 zł netto, VAT 23% = 115,00 zł.
+    oznacz_profil_vat(conn, status_vat="czynny")
     _remanent_2027(conn)
     wynik = _dodaj_z_datami(
         cfg, conn, wystawienia="2027-01-04", wykonania="2027-01-04", zaplaty="2027-01-04",
@@ -517,6 +537,7 @@ def test_od_2027_bez_zwolnienia_jest_import_k_29_k_30(cfg, conn):
 
 
 def test_zwolnienie_przed_2027_i_kurs_vat_przy_pln_to_odmowa(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
     with pytest.raises(NieprawidloweDaneError, match="od 1.01.2027"):
         _dodaj_z_datami(
             cfg, conn, wystawienia="2026-09-08", wykonania="2026-09-08", zaplaty="2026-09-08",
@@ -531,7 +552,7 @@ def test_zwolnienie_przed_2027_i_kurs_vat_przy_pln_to_odmowa(cfg, conn):
 
 
 def test_waluta_obca_bez_kursu_odmowa_i_brak_zapisu(cfg, conn):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     faktura = _FAKTURY[0]
     with pytest.raises(NieprawidloweDaneError, match="kurs"):
         zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
@@ -561,6 +582,7 @@ def test_cli_zaksieguj_zakup_zagraniczny_drukuje_kwoty_i_zapisuje_koszt(cfg, tmp
     db.migruj(baza)
     zasiej_zbieg_tytulow(baza)
     oznacz_podmiot(baza)
+    oznacz_profil_vat(baza, status_vat="czynny")
     kpir_model.zapisz_remanent_poczatkowy(
         baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -595,6 +617,7 @@ def test_cli_zakup_zagraniczny_odmowa_zdaniem_bez_tracebacku(cfg, tmp_path, caps
     db.migruj(baza)
     zasiej_zbieg_tytulow(baza)
     oznacz_podmiot(baza)
+    oznacz_profil_vat(baza, status_vat="czynny")
     kpir_model.zapisz_remanent_poczatkowy(
         baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -621,7 +644,7 @@ _IMPORT_10000 = ("2026-09-08", "DA-ODL-1", _DOSTAWCA_A, "PLN", "10000.00", None,
 def test_import_uslugi_pelne_odliczenie_daje_naliczony_rowny_naleznemu(cfg, conn):
     # Import usługi 10 000 zł netto w PLN, stawka 23 %: należny 10 000 × 23 % = 2 300 zł (art. 28b i 41 ust. 1).
     # Przy pełnym prawie naliczony też 2 300 zł (art. 86 ust. 2 pkt 4 lit. a), K_42 to 10 000 zł.
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne")
     assert wynik.podatek_import_pln == Decimal("2300.00")
     assert [tuple(w) for w in conn.execute(
@@ -634,7 +657,7 @@ def test_import_uslugi_proporcja_40_proc_daje_920_naliczonego(cfg, conn, monkeyp
     # Proporcja z art. 90 ust. 4 (zaokrąglona w górę) podana jako 40 %. Naliczony z 2 300 zł:
     # 2 300 × 40 % = 920 zł (art. 90 ust. 2). K_42 zostaje w pełnej wysokości, 10 000 zł.
     monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("0.40")))
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="proporcja-art90")
     assert [tuple(w) for w in conn.execute(
         "SELECT k_42, k_43, prawo_do_odliczenia, proporcja_odliczenia FROM rejestr_vat_zakup"
@@ -643,7 +666,7 @@ def test_import_uslugi_proporcja_40_proc_daje_920_naliczonego(cfg, conn, monkeyp
 
 
 def test_import_uslugi_bez_wyboru_odliczenia_to_odmowa_bez_zapisu(cfg, conn):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     with pytest.raises(NieprawidloweDaneError, match="Wybierz prawo do odliczenia") as blad:
         _dodaj(cfg, conn, _IMPORT_10000, odliczenie=None)
     assert blad.value.kod == "rejestr_vat.nabycie_odliczenie"
@@ -666,7 +689,7 @@ def test_usluga_zwolniona_z_prawem_do_odliczenia_to_odmowa(cfg, conn):
 def test_faktura_sprzed_migracji_bez_prawa_blokuje_jpk_do_wyboru(cfg, conn):
     # Faktura zapisana przed migracją 0216 nie ma wyboru (NULL): program nie zgaduje prawa, więc JPK za jej
     # okres odmawia i podaje polecenie. Po wyborze JPK ma K_42/K_43 jak przy zapisie z wyborem.
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne")
     conn.execute(
         "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = NULL WHERE id = ?", (wynik.faktura_zakupu_id,)
@@ -682,13 +705,110 @@ def test_faktura_sprzed_migracji_bez_prawa_blokuje_jpk_do_wyboru(cfg, conn):
     )
     assert jpk_dane.zbierz(conn, "2026-09").k_43 == Decimal("0")
 
+    # Zmiana z „brak” na „pelne” w innym miesiącu niż import to poprawa błędu (rodzaj wymagany od 362546fe).
     zakupy_zagraniczne.ustaw_odliczenie(
-        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="pelne",
+        rodzaj_zmiany="poprawa_bledu",
     )
     dane = jpk_dane.zbierz(conn, "2026-09")
     assert (dane.k_29, dane.k_30, dane.k_42, dane.k_43) == (
         Decimal("10000.00"), Decimal("2300.00"), Decimal("10000.00"), Decimal("2300.00"),
     )
+
+
+def _zaksieguj_bez_vat_w_koszcie(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Księgowanie tak, jak działało przed tą poprawką: VAT nieodliczony nie wchodził do kosztu KPiR,
+    a w dzienniku stoi 0. Taka faktura ma ten sam stan co zapis sprzed zmiany."""
+    zaksieguj = kpir_model.zaksieguj_fakture_zakupu
+
+    def bez_vat(conn, faktura_zakupu_id, **kwargs):
+        kwargs["vat_nieodliczony"] = Decimal("0")
+        return zaksieguj(conn, faktura_zakupu_id, **kwargs)
+
+    monkeypatch.setattr(kpir_model, "zaksieguj_fakture_zakupu", bez_vat)
+
+
+def _wpisy_korekty_kosztu(conn: sqlite3.Connection) -> list[tuple[Decimal, Decimal]]:
+    """(kol. 10 przychod, kol. 15 koszt) wpisów korekty kosztu o VAT, w kolejności zapisu."""
+    return [
+        (Decimal(przychod), Decimal(koszt))
+        for przychod, koszt in conn.execute(
+            "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis "
+            "WHERE zrodlo_typ = 'dowod_wewnetrzny' ORDER BY id"
+        ).fetchall()
+    ]
+
+
+def test_zmiana_prawa_faktury_sprzed_poprawki_nie_zdejmuje_vat_z_kosztu(cfg, conn, monkeypatch):
+    # Zapis sprzed poprawki ma koszt netto 10 000 zł, bo VAT nieodliczony do KPiR nie wchodził. Zmiana na
+    # "pełne" nie zmienia zapisanego kosztu: nie ma czego zdjąć, więc nie ma korekty.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _zaksieguj_bez_vat_w_koszcie(monkeypatch)
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="brak")
+    assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="pelne",
+        rodzaj_zmiany="poprawa_bledu",
+    )
+
+    assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
+    assert _wpisy_korekty_kosztu(conn) == []
+
+
+def test_zmiana_pojazd_na_brak_dla_faktury_sprzed_poprawki_dopisuje_caly_vat(cfg, conn, monkeypatch):
+    # Zapis sprzed poprawki: koszt 10 000 zł bez VAT. Zmiana z "pojazd-50" na "brak" dopisuje do kosztu
+    # cały VAT 2 300 zł (wynik 12 300 zł), a nie 2 300 - 1 150 = 1 150 zł: 1 150 zł nigdy nie weszło do kosztu.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _zaksieguj_bez_vat_w_koszcie(monkeypatch)
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pojazd-50")
+    assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="brak",
+        rodzaj_zmiany="poprawa_bledu",
+    )
+
+    assert _koszty_kpir(conn, "2026-09") == Decimal("12300.00")
+    assert _wpisy_korekty_kosztu(conn) == [(Decimal("0"), Decimal("2300"))]
+
+
+def test_zmiana_prawa_po_zaksiegowaniu_w_tej_galezi_zdejmuje_i_dopisuje_vat(cfg, conn):
+    # Zapis w tej gałęzi: "brak" daje koszt 12 300 zł (netto i cały VAT). Zmiana na "pełne" zdejmuje 2 300 zł,
+    # a powrót na "brak" dopisuje je z powrotem. Druga zmiana czyta VAT po pierwszej korekcie, nie zapis sprzed niej.
+    # Korekta idzie w miesiąc importu (wrzesień 2026), a nie w miesiąc zmiany: tam są koszty, więc zdjęcie VAT
+    # zmniejsza kol. 15 (bez przychodu w kol. 10), a powrót na „brak” dopisuje go z powrotem do kol. 15.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="brak")
+    assert _koszty_kpir(conn, "2026-09") == Decimal("12300.00")
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="pelne",
+        rodzaj_zmiany="poprawa_bledu",
+    )
+    assert _wpisy_korekty_kosztu(conn) == [(Decimal("0"), Decimal("-2300"))]
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="brak",
+        rodzaj_zmiany="poprawa_bledu",
+    )
+    assert _wpisy_korekty_kosztu(conn) == [(Decimal("0"), Decimal("-2300")), (Decimal("0"), Decimal("2300"))]
+    assert _koszty_kpir(conn, "2026-09") == Decimal("12300.00")
 
 
 def _zasiej_stan_sprzed_0144(conn: sqlite3.Connection, faktura_zakupu_id: int) -> None:
@@ -707,7 +827,7 @@ def test_faktura_sprzed_0144_bez_dnia_obowiazku_odlicza_sie_jak_dawny_wiersz(cfg
     # Import 10 000 zł netto w PLN, stawka 23 % (art. 28b i 41 ust. 1): należny 2 300 zł. Dawny wiersz
     # miał K_42 = podstawę 10 000 zł i K_43 = VAT 2 300 zł (pełne odliczenie). Po wyborze pełnego JPK ma
     # to samo: K_42/K_43 równe K_29/K_30 z wiersza sprzedaży.
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne")
     _zasiej_stan_sprzed_0144(conn, wynik.faktura_zakupu_id)
 
@@ -738,7 +858,7 @@ def test_faktura_sprzed_0144_proporcja_art90_bierze_rok_z_okresu_wiersza(cfg, co
         return SimpleNamespace(proporcja=Decimal("0.40"))
 
     monkeypatch.setattr(korekty_vat, "proporcja_roku", proporcja_roku)
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne")
     _zasiej_stan_sprzed_0144(conn, wynik.faktura_zakupu_id)
 
@@ -753,7 +873,7 @@ def test_faktura_sprzed_0144_proporcja_art90_bierze_rok_z_okresu_wiersza(cfg, co
 
 def test_faktura_bez_dnia_obowiazku_i_bez_wiersza_importu_to_odmowa_bez_zapisu(cfg, conn):
     # Brak obu źródeł roku to odmowa, nie zgadywanie roku i nie zapis prawa.
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne")
     _zasiej_stan_sprzed_0144(conn, wynik.faktura_zakupu_id)
     conn.execute("DELETE FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (wynik.faktura_zakupu_id,))
@@ -776,7 +896,7 @@ def test_cli_import_uslug_odliczenie_uzupelnia_fakture_sprzed_migracji(cfg, tmp_
     db.migruj(baza)
     zasiej_zbieg_tytulow(baza)
     oznacz_podmiot(baza)
-    oznacz_profil_vat(baza, status_vat="niezarejestrowany")
+    oznacz_profil_vat(baza, status_vat="czynny")
     kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
     wynik = _dodaj(cfg, baza, _IMPORT_10000, odliczenie="pelne")
     _zasiej_stan_sprzed_0144(baza, wynik.faktura_zakupu_id)
