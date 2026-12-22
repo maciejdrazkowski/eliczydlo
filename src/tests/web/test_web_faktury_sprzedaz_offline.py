@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import httpx
+import pytest
 
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.kpir import model as kpir_model
