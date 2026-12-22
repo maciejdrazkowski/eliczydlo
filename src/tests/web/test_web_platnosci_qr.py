@@ -161,14 +161,19 @@ def test_odmowa_wyrownanego_zobowiazania_i_zlego_rodzaju(klient, csrf_sesji, ust
 def test_bez_profilu_kod_qr_vat_to_409_i_zaden_plik(
     klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
 ):
-    """Bez profilu metoda VAT jest nieznana (tri-stan): kwoty nie ma, więc odmowa
-    (409) ma nazwać profil, a pliku PNG nie może być."""
+    """Bez profilu metoda VAT jest nieznana (tri-stan): kwoty nie ma, więc odmowa (409) ma nazwać profil,
+    a pliku PNG nie może być. Config piaskownicy mówi „niezarejestrowany”, a wtedy program odmawia wcześniej,
+    z innym powodem („VAT nie dotyczy”). Dlatego status ustawiamy na „czynny” w tym samym obiekcie configu,
+    który czyta aplikacja (`ustawienia.cfg`)."""
+    ustawienia.cfg.dane_surowe.setdefault("dzialalnosc", {})["status_vat"] = "czynny"
     _zasiej_vat(baza_ksiegowa, z_profilem=False)
 
     odp = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="vat")
 
     assert odp.status_code == 409
-    assert "profil" in odp.text
+    assert "nie da się policzyć" in odp.text
+    assert "Brak profilu podatkowego" in odp.text
+    assert "VAT nie dotyczy" not in odp.text
     assert not _plik(ustawienia.cfg).exists()
 
 
