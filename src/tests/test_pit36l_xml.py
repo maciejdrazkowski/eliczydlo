@@ -35,6 +35,7 @@ from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki.wzory_pit36l import wzor_dla_roku
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import REPO_ROOT, oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from tests.test_podatki_pit36_roczny import _dzialalnosc_zakonczona_w_czerwcu
 
 _GOLDEN = REPO_ROOT / "src" / "tests" / "golden"
 _GOLDEN_2025 = _GOLDEN / "PIT-36L_2025_syntetyczny.xml"
@@ -1007,6 +1008,35 @@ def test_zaliczki_uproszczone_zaznaczone_w_p18_i_stale_jedna_dwunasta_podatku(co
     assert [_wartosc(xml, p) for p in ("P_110", "P_111", "P_112", "P_113", "P_114")] == [
         _D("1900")
     ] * 5
+
+
+@pytest.fixture
+def conn_zamkniety_w_czerwcu(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "zamkniety_w_czerwcu.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def test_zamkniecie_w_czerwcu_zaliczki_do_grudnia_z_zerami_po_zakonczeniu_i_xml_przechodzi_xsd(
+    conn_zamkniety_w_czerwcu,
+):
+    """Działalność zakończona 30.06: lista zaliczek ma wiersze od I do XII, a VII–XII są zerowe (nic nie
+    przybywa do należnych po zakończeniu). XSD wzoru 2026 (PIT-36L(21) v2-0E) nie wymaga wierszy po
+    zakończeniu: grupy miesięczne są opcjonalne (`minOccurs="0"`). Gdy grupa XII jest obecna, P_114 i P_135
+    są wymagane, więc kod wpisuje wszystkie dwanaście miesięcy, a zera po zakończeniu są dopuszczalne.
+    `buduj_xml` waliduje XSD przed zwróceniem pliku, więc samo wywołanie dowodzi zgodności."""
+    conn = conn_zamkniety_w_czerwcu
+    _dzialalnosc_zakonczona_w_czerwcu(conn, 2026, forma="liniowy")
+
+    dane, zaliczki, xml = _zeznanie_z_bazy(conn)
+
+    assert [z.miesiac for z in zaliczki] == list(range(1, 13))
+    assert all(z.nalezna == _D("0") and z.zaplacona == _D("0") for z in zaliczki if z.miesiac >= 7)
+    assert sum((z.nalezna for z in zaliczki), _D("0")) == dane.zaliczki_nalezne_rocznie
+    # Wiersze po zakończeniu (VII–XII) są w XML jako zera: należna P_109–P_114, zapłacona P_130–P_135.
+    for poz in ("P_109", "P_110", "P_111", "P_112", "P_113", "P_114", "P_130", "P_131", "P_132", "P_133", "P_134", "P_135"):
+        assert _wartosc(xml, poz) == _D("0")
 
 
 def test_zaliczki_miesieczne_nie_zglaszaja_sposobu_w_zeznaniu(conn):
