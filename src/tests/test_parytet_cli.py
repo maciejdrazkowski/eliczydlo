@@ -84,6 +84,10 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.kpir", "powod_trwania_roku"): (
+        "zdanie z powodem, że rok jeszcze trwa; tylko odczyt, bez transakcji i zapisu. Okno i strona pokazują je "
+        "przy roku w toku. CLI dostaje tę samą odmowę z `zamknij_rok_i_eksportuj`, która sprawdza ją przed zapisem."
+    ),
     ("eliczydlo.oss.sprzedaz", "sprawdz_sprzedaz"): (
         "sprawdzenie progu OSS tylko czyta (SELECT, bez transakcji i zapisu). Podsumowanie kreatora woła je "
         "przez `_ostrzezenie_przesuniecia_oss` przed numerem. CLI dochodzi do niej przez `faktury.wystaw.wystaw` "
@@ -102,6 +106,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.jpk", "sciezka_zapisanego_pliku"): (
         "odczyt ścieżki zapisanego pliku JPK z wiersza deklaracji (SELECT); tylko odczyt. Strona oddaje ten plik "
         "po odmowie generatora. CLI `jpk v7m` i `jpk v7k` podają tę samą ścieżkę w wyniku generacji."
+    ),
+    ("eliczydlo.uslugi.jpk", "sciezka_zapisanego_st"): (
+        "odczyt ścieżki zapisanego JPK_ST za rok (sprawdzenie pliku na dysku i kolejki zapisu, bez zapisu); strona "
+        "oddaje ten plik po ostrzeżeniu generatora. CLI `jpk st` podaje tę samą ścieżkę w wyniku generacji"
     ),
     ("eliczydlo.uslugi.podatki", "zaliczki_cit_bez_okresu"): (
         "odczyt wpłat zaliczki CIT czekających na wskazanie okresu (SELECT). Okno i strona czytają ją przed "
@@ -182,11 +190,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "predykat „DRA i RCA płatnika wchodzi za miesiąc” (okno i strona pokazują zdanie przed "
         "plikiem); tylko odczyt. CLI `zus dra-rca-kedu` dostaje ten sam powód jako odmowę "
         "`dra_rca_kedu_platnika`, bo ta funkcja sprawdza wymóg pierwsza."
-    ),
-    ("eliczydlo.uslugi.ksiegi_dokumenty", "konta_i_schemat_wplaty_zaliczki"): (
-        "funkcja czysta: mapuje formę zapłaty zaliczki na konta i schemat zapisu, bez bazy i bez zapisu. Okno, "
-        "strona i CLI wystawiają ZAL przez `wystaw_zaliczke_lub_rozliczenie` przed numerem (`faktury zaliczka`), "
-        "więc odmowa braku formy jest ta sama wszędzie."
     ),
     ("eliczydlo.uslugi.zus", "wakacje_wlasciciela"): (
         "predykat „właściciel ma wakacje składkowe za okres” (art. 17a); tylko odczyt. Okno wybiera nim drogę "
@@ -415,10 +418,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.kontrahenci", "faktury_do_sprawdzenia_rachunku"): (
         "lista faktur zakupu powyżej progu, z której strona bierze fakturę przy zleceniu sprawdzenia "
         "rachunku; tylko odczyt. Sprawdzenie jednego rachunku CLI robi przez `kontrahenci sprawdz-rachunek`"
-    ),
-    ("eliczydlo.uslugi.kontrahenci", "faktury_z_zaplata_bez_rachunku"): (
-        "lista zapłat bez rachunku do cofnięcia na ekranie Kontrahenci (okno i strona); tylko odczyt. "
-        "CLI cofa wprost po id faktury i wpisu przez `kontrahenci zaplata-bez-rachunku-cofnij --faktura --wpis`"
     ),
     ("eliczydlo.uslugi.ksiegi", "historia_polityki"): (
         "historia wersji polityki rachunkowości na ekranie Polityka rachunkowości (okno i strona); "
@@ -763,6 +762,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "uzupelnij_zrodlo_proporcji_vat"),
         # `korekty-vat dane-srodka` woła adapter wprost; odmowy rodzaju i roku są w usłudze, przed zapisem.
         (_MODUL_ADAPTERA, "zapisz_dane_srodka_vat"),
+        (_MODUL_ADAPTERA, "zapisz_dane_srodka_nabycia_vat"),
         (_MODUL_ADAPTERA, "zdania_zakupow_bez_zrodla_vat"),
         (_MODUL_ADAPTERA, "zmiana_przeznaczenia_vat"),
         (_MODUL_ADAPTERA, "popraw_oddanie_korekty_vat"),

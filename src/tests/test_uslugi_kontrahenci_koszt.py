@@ -166,13 +166,13 @@ def test_przydzial_rozdzialu_jest_zaplata_w_komunikacie_kosztu(conn):
     )
     conn.commit()
 
-    bez_znacznika = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    bez_znacznika = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
     assert bez_znacznika.wylaczenia == ((2026, 12, Decimal("18000.00")),)
 
     conn.execute("UPDATE wyciag_pozycja_przypisanie_zakup SET zaplata_mpp = 1 WHERE pozycja_id = ?", (pozycja,))
     conn.commit()
 
-    z_mpp = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    z_mpp = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
     assert z_mpp.wylaczenia == ()
 
 
@@ -355,6 +355,37 @@ def test_zaplata_bez_rachunku_waluta_obca_odmawia_dopiero_przy_pokryciu_faktury(
     assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
 
 
+def test_zaplata_bez_rachunku_waluta_obca_odmawia_gdy_wyciag_juz_pokrywa_w_walucie(conn):
+    """Faktura 5 000 EUR, brutto 5 000 EUR. Kurs NBP faktury 4,2000 (zapłaty w złotych), kurs VAT 4,3000 z dnia
+    wykonania 10.02.2027, więc brutto po kursie VAT to 21 500 zł. Przelew z rachunku w euro pokrywa 5 000 EUR. Gotówka
+    100 zł to nadpłata: faktura jest pokryta w walucie. Porównanie w złotych (21 000 zł wobec 21 500 zł) by ją przepuściło,
+    bo idzie dwoma kursami. Przed poprawką wiersz 100 zł powstawał."""
+    faktura_id = _zasiej_fakture(conn, "5000.00", "2027-02-20", "FZ/EUR-DWA-KURSY")
+    conn.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', netto = '5000.00', vat = '0.00', kurs_nbp = '4,2000', "
+        "kurs_vat = '4,3000', data_wykonania = '2027-02-10', data_obowiazku = '2027-02-10' WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+    _zasiej_rachunek_wlasny(conn, _RACHUNEK_WLASNY_EUR, "EUR")
+    _zasiej_zaplate_z_wyciagu(
+        conn, faktura_id, "5000.00", "2027-02-25", _RACHUNEK_SPOZA, "h-dwa-kursy", rachunek_wlasny=_RACHUNEK_WLASNY_EUR
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="nadpłaty") as blad:
+        uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+            conn,
+            faktura_zakupu_id=faktura_id,
+            data=date(2027, 3, 1),
+            kwota_tekst="100,00",
+            kontekst=kontekst_testowy("gotowka po pokryciu w walucie"),
+            dzisiaj=date(2027, 3, 1),
+        )
+
+    assert blad.value.kod == "zaplata.nadplata"
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 0
+
+
 def test_ta_sama_gotowka_za_fakture_w_walucie_drugi_raz_odmawia(conn):
     """Faktura 5 000 EUR, brutto po kursie VAT 4,30 to 21 500 zł. Gotówka 21 000 zł (kurs dnia zapłaty 4,20) nie pokrywa
     jeszcze tej kwoty, więc powtórzony wpis przechodził i podwajał wyłączenie kosztu do 42 000 zł."""
@@ -394,6 +425,25 @@ def test_zaplata_bez_rachunku_zwraca_kwote_z_napisu_z_formularza(conn):
     assert zwrot == Decimal("1234.56")
     zapisana = conn.execute("SELECT kwota FROM zaplata_bez_rachunku").fetchone()[0]
     assert zapisana == "1234.56"
+
+
+def test_srodek_bez_wiersza_rejestru_vat_dostaje_zdanie_o_odpisach(conn):
+    """Środek trwały u nabywcy bez prawa do odliczenia, czyli bez wiersza rejestru VAT. Faktura 20 000 zł zapłacona
+    poza wyciągiem na rachunek spoza wykazu. Koszt idzie przez odpisy, więc komunikat ma mówić, że przy zapłacie bez
+    rachunku trzeba wyłączyć część odpisów (art. 22p ust. 3 pkt 1 PIT, w spółce art. 15d ust. 1 CIT), a nie że zapłata
+    nie zmienia kosztów. Środek rozpoznaje `kpir.czy_zakup_srodkiem` z `srodek_trwaly_bez_rejestru`. Przed poprawką
+    srodek liczył się tylko z wiersza rejestru, więc zdanie nie padało."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/SRODEK")
+    conn.execute("UPDATE faktura_zakupu SET srodek_trwaly_bez_rejestru = 1 WHERE id = ?", (faktura_id,))
+    conn.commit()
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-srodek")
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
+
+    assert "Środek trwały: koszt wchodzi do KPiR przez odpisy" in wynik.tekst
+    assert "art. 22p ust. 3 pkt 1 ustawy o PIT" in wynik.tekst
+    assert "art. 15d ust. 1 ustawy o CIT" in wynik.tekst
+    assert "Nie wiadomo, jaka część faktury wchodzi do kosztów" not in wynik.tekst
 
 
 def test_zaw_nr_odrzuca_rachunek_bez_26_cyfr(conn):

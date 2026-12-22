@@ -44,7 +44,7 @@ from eliczydlo.gui.screens.bank import EkranBank, _DialogRozstrzygniecia, _Impor
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy
-from eliczydlo.uslugi.bank import DecyzjaPropozycji
+from eliczydlo.uslugi.bank import DecyzjaPropozycji, WplataZatwierdzenia, WynikZatwierdzeniaPropozycji
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
 from tests.test_bank_roznice_kursowe import _rachunek, _stan_sprzed_poprawki
@@ -644,6 +644,8 @@ def test_zatwierdz_dopasowanie_z_adaptera_mutuje_do_bazy(tmp_path, conn, konteks
     `test_zatwierdz_dopasowanie_z_adaptera_regeneruje_plik_eksportu`
     niżej."""
     cfg = _cfg(tmp_path)
+    # Usługa bierze walutę wyciągu z rachunku w kartotece i bez niej odmawia przypisania.
+    _rachunek_wlasny(conn, "PL0", "PLN")
     faktura_id = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),)
     )
@@ -674,6 +676,8 @@ def test_zatwierdz_dopasowanie_z_adaptera_regeneruje_plik_eksportu(tmp_path, con
     mutację), żeby `tresc_przed` odzwierciedlała stan „jeszcze
     niedopasowane", nie plik przypadkiem sprzed innego zapisu."""
     cfg = _cfg(tmp_path)
+    # Usługa bierze walutę wyciągu z rachunku w kartotece i bez niej odmawia przypisania.
+    _rachunek_wlasny(conn, "PL0", "PLN")
     faktura_id = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),)
     )
@@ -1053,14 +1057,15 @@ def test_rozstrzygniecie_do_faktury_sprzedazy_z_ekranu_mutuje_i_odswieza(
     klik „Rozstrzygnij…" po wybraniu „sprzedaż" w oknie -> ekran
     woła `polecenia.zatwierdz_dopasowanie` przez wątek roboczy -> pozycja
     znika z OBU tabel bez powtórnego „Dopasuj automatycznie”."""
-    cfg, watek, sciezka_bazy = _uruchom_watek(
-        qtbot,
-        pomost_zadan,
-        tmp_path,
-        lambda conn: _dodaj_pozycje(
+
+    def przygotuj(conn):
+        # Usługa bierze walutę wyciągu z rachunku w kartotece i bez niej odmawia przypisania.
+        _rachunek_wlasny(conn, "PL0", "PLN")
+        _dodaj_pozycje(
             conn, data_waluty=f"{OKRES}-10", kwota=Decimal("500.00"), opis="przelew bez tytułu"
-        ),
-    )
+        )
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj)
     try:
         conn_setup = db.polacz(sciezka_bazy)
         faktura_id = _dodaj_fakture_sprzedazy(
@@ -1359,6 +1364,30 @@ def test_rozstrzygniecie_z_kursem_z_ekranu_przekazuje_kurs_do_uslugi(qtbot, tmp_
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_okno_po_zatwierdzeniu_skladek_platnika_pokazuje_zdanie(qtbot, watek_gotowy, monkeypatch):
+    """Okno po zatwierdzeniu pokazuje zdanie z zapisu wpłaty składek płatnika (nkup, korekta CIT-8), a nie tylko id wpłaty."""
+    cfg, watek, _sciezka = watek_gotowy
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _rodzic, _tytul, tresc: komunikaty.append(tresc))
+    zdanie = "Nkup za DRA 2026-11 nie został ujęty: test."
+    wynik = WynikZatwierdzeniaPropozycji(
+        pozycja_id=3,
+        rodzaj="zus",
+        okres="2026-11",
+        wplaty=(
+            WplataZatwierdzenia(
+                wplata_id=7, rodzaj="skladki_zus_platnika", kwota=Decimal("2000.00"), dowiazana=False, zdanie=zdanie
+            ),
+        ),
+    )
+
+    ekran._po_decyzji_propozycji(wynik)
+
+    assert len(komunikaty) == 1 and "id=7" in komunikaty[0] and zdanie in komunikaty[0]
 
 
 def test_rozstrzygniecie_z_kwota_waluty_z_ekranu_przekazuje_kwote_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):
@@ -1721,6 +1750,46 @@ def test_rozlicz_rozrachunek_z_okna_zapisuje_wiersz_po_cofnieciu(qtbot, tmp_path
             assert ksiegi_rozrachunki.rozrachunek(polaczenie, rozrachunek_id).rozliczony
         finally:
             polaczenie.close()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_rozlicz_rozrachunek_z_okna_przekazuje_pozycje_wyciagu(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno „Rozlicz rozrachunek…” pyta o id pozycji wyciągu, tak jak strona i CLI, i przekazuje je do usługi.
+    Podana pozycja idzie jako `wyciag_pozycja_id = 77`. Bez pytania domknięcie z wyciągu zaksięgowałoby tę
+    wpłatę drugi raz."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    cfg_spolki = _cfg(tmp_path, "sp_zoo")
+    cfg, watek, _sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _zobowiazanie_eur_w_spolce(cfg_spolki, conn, "-5350.00"),
+        forma_prawna="sp_zoo",
+    )
+    przekazane: dict[str, object] = {}
+
+    def _zapamietaj(cfg_, conn_, **kwargs):
+        przekazane.update(kwargs)
+        return 1
+
+    monkeypatch.setattr(gui_polecenia, "rozlicz_rozrachunek", _zapamietaj)
+    _nie_pokazuj_okien(monkeypatch)
+    odpowiedzi_liczb = iter([(5, True), (9, True)])
+    odpowiedzi_tekstu = iter([("77", True), ("", True)])
+    monkeypatch.setattr(QInputDialog, "getInt", lambda *_a, **_k: next(odpowiedzi_liczb))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_k: next(odpowiedzi_tekstu))
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        ekran._rozlicz_rozrachunek()
+        qtbot.waitUntil(lambda: przekazane.get("wyciag_pozycja_id") == 77, timeout=5000)
+        assert przekazane["rozrachunek_id"] == 5 and przekazane["zapis_id"] == 9
+        assert przekazane["kwota"] is None
     finally:
         watek.zatrzymaj()
         watek.wait()

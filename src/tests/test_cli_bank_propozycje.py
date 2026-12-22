@@ -178,6 +178,27 @@ def test_zatwierdz_podatek_z_podzialem_skladek_odmawia(repo, capsys):
     assert "wyłącznie przelewu na rachunek składkowy ZUS" in capsys.readouterr().out
 
 
+def test_zatwierdz_skladki_platnika_wypisuje_zdanie_z_zapisu(repo, capsys, monkeypatch):
+    """Zdanie z zapisu wpłaty składek płatnika (nkup, korekta CIT-8) jest w wydruku zatwierdzenia, a nie tylko id wpłaty."""
+    from dataclasses import replace
+
+    from eliczydlo.uslugi import place as uslugi_place
+
+    prawdziwa = uslugi_place.zaplac_skladki_platnika
+    zdanie = "Nkup za DRA 2026-11 nie został ujęty: test."
+    monkeypatch.setattr(
+        uslugi_place, "zaplac_skladki_platnika", lambda *args, **kwargs: replace(prawdziwa(*args, **kwargs), komunikat=zdanie)
+    )
+    pozycja_id = _przygotuj_zus(repo, "-2000.00")
+    capsys.readouterr()
+    kod = _uruchom(
+        repo, "bank", "propozycje", "zatwierdz", "--pozycja", str(pozycja_id), "--okres", "2026-11",
+        "--skladka", "skladki_zus_platnika=2000,00",
+    )
+    assert kod == 0
+    assert zdanie in capsys.readouterr().out
+
+
 def test_cofnij_zatwierdzenie_podzialu_usuwa_cale_rozbicie_i_zwraca_pozycje(repo, capsys):
     pozycja_id = _przygotuj_zus(repo, "-2000.00")
     assert (

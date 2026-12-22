@@ -135,12 +135,28 @@ def rozloz(
     return tuple(zdarzenia)
 
 
+def _pierwszy_dzien_czynny(conn: sqlite3.Connection, dni: tuple[date, date]) -> date | None:
+    """Pierwszy dzień z przedziału `dni` (włącznie), w którym kartoteka VAT jest czynna; `None`, gdy takiego nie ma."""
+    dzien = dni[0]
+    while dzien <= dni[1]:
+        okres = kartoteka_vat.na_dzien(conn, dzien)
+        if okres is not None and okres.status_vat == "czynny":
+            return dzien
+        dzien += timedelta(days=1)
+    return None
+
+
 def wymagaj_metody_kasowej(
-    conn: sqlite3.Connection, *, dzien: date, jpk: str | None = None, od_dzialalnosci: date | None = None
+    conn: sqlite3.Connection, *, dni: tuple[date, date], jpk: str | None = None, od_dzialalnosci: date | None = None
 ) -> None:
-    """Odmowa, gdy profil obowiązujący `dzien` nie pozwala na metodę kasową: profil musi być
-    kwartalny (art. 99 ust. 2 ustawy o VAT), a podatnik mały (art. 2 pkt 25). `jpk` to nazwa pliku
-    ("V7M" albo "V7K") przy generowaniu JPK; przy wystawianiu faktury `None`."""
+    """Odmowa, gdy kartoteka VAT pierwszego dnia CZYNNEGO w `dni` (pierwszy i ostatni dzień okresu albo jeden dzień
+    faktury) nie pozwala na metodę kasową: kartoteka musi być kwartalna (art. 99 ust. 2 ustawy o VAT), a podatnik
+    mały (art. 2 pkt 25). Dni nieczynne pomija: wiersz zwolnionego przed rejestracją nie ma częstotliwości i nie
+    rozstrzyga metody. Bez dnia czynnego nie ma metody do sprawdzenia. `jpk` to nazwa pliku ("V7M" albo "V7K") przy
+    generowaniu JPK; przy wystawianiu faktury `None`."""
+    dzien = _pierwszy_dzien_czynny(conn, dni)
+    if dzien is None:
+        return
     kartoteka = kartoteka_vat.wymagaj_na_dzien(conn, dzien)
     if kartoteka.czestotliwosc_jpk is None:
         # Stary wiersz spółki bez częstotliwości: program nie wie, czy metoda kasowa jest dopuszczalna.

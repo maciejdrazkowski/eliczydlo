@@ -18,7 +18,7 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
-from eliczydlo.podatki import deklaracja
+from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import pit36l_xml
 from eliczydlo.podatki import profil as podatki_profil
@@ -26,6 +26,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import zaliczki_sposob as podatki_zaliczki
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaliczki_sposob as uslugi_zaliczki
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 
 
@@ -102,17 +103,93 @@ def test_kwartalne_odmawia_podatnikowi_ponad_limit_malego(conn):
             rok=2026,
             rok_startu=2020,
             przychod_roku_poprzedniego=Decimal("10000000"),
+            wczesniejsza_dzialalnosc=None,
         )
     assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
 
 
-def test_kwartalne_przysluguje_w_pierwszym_roku_dzialalnosci(conn):
-    # Nowy przedsiębiorca: zaliczki kwartalne bez badania limitu (art. 44 ust. 3h).
+def test_kwartalne_przysluguje_malemu_podatnikowi_ponizej_limitu(conn):
+    # Limit 2 000 000 euro x kurs 4,2500 = 8 500 000 zl. Przychod 5 000 000 zl go nie przekracza.
+    podatki_maly.zapisz_kurs(
+        conn,
+        rok=2026,
+        kurs=Decimal("4.2500"),
+        tabela="193/A/NBP/2025",
+        data_publikacji=date(2025, 10, 1),
+    )
+    podatki_zaliczki.kwartalne_dopuszczone(
+        conn,
+        rok=2026,
+        rok_startu=2020,
+        przychod_roku_poprzedniego=Decimal("5000000"),
+        wczesniejsza_dzialalnosc=None,
+    )
+
+
+def _kurs_2026(conn):
+    # Limit małego podatnika na 2026: 2 000 000 euro x 4,2500 = 8 500 000 zł.
+    podatki_maly.zapisz_kurs(
+        conn,
+        rok=2026,
+        kurs=Decimal("4.2500"),
+        tabela="193/A/NBP/2025",
+        data_publikacji=date(2025, 10, 1),
+    )
+
+
+def test_kwartalne_w_roku_startu_bez_odpowiedzi_nie_przepuszcza_ponad_limit(conn):
+    # Przychód 10 000 000 zł przekracza 8 500 000 zł, więc podatnik nie jest małym. Bez odpowiedzi o wcześniejszą
+    # działalność program odmawia: nie zakłada „nie”.
+    _kurs_2026(conn)
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.kwartalne_dopuszczone(
+            conn,
+            rok=2026,
+            rok_startu=2026,
+            przychod_roku_poprzedniego=Decimal("10000000"),
+            wczesniejsza_dzialalnosc=None,
+        )
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
+    assert "wczesniejsza-dzialalnosc" in str(blad.value)
+
+
+def test_kwartalne_w_roku_startu_bez_odpowiedzi_przepuszcza_malego_podatnika(conn):
+    # Przychód 0 zł w roku poprzednim mieści się w limicie: zaliczki kwartalne przysługują jako małemu podatnikowi,
+    # bez względu na odpowiedź o wcześniejszą działalność (przepisy liczą tę ścieżkę pierwszą).
+    _kurs_2026(conn)
+    podatki_zaliczki.kwartalne_dopuszczone(
+        conn,
+        rok=2026,
+        rok_startu=2026,
+        przychod_roku_poprzedniego=Decimal("0"),
+        wczesniejsza_dzialalnosc=None,
+    )
+
+
+def test_kwartalne_w_roku_startu_z_wczesniejsza_dzialalnoscia_odmawia_ponad_limit(conn):
+    # Podatnik prowadził działalność w ciągu dwóch lat przed startem i przychód 10 000 000 zł przekracza limit:
+    # nie jest nowym przedsiębiorcą ani małym podatnikiem, więc odmowa.
+    _kurs_2026(conn)
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.kwartalne_dopuszczone(
+            conn,
+            rok=2026,
+            rok_startu=2026,
+            przychod_roku_poprzedniego=Decimal("10000000"),
+            wczesniejsza_dzialalnosc=True,
+        )
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
+
+
+def test_kwartalne_przysluguje_w_pierwszym_roku_dzialalnosci_bez_wczesniejszej(conn):
+    # Nowy przedsiebiorca bez wczesniejszej dzialalnosci: kwartalne bez badania limitu (art. 44 ust. 3h).
+    # Przychod 10 000 000 zl nie wplywa na wynik: dla nowego przedsiebiorcy bramka konczy sie przed limitem.
     podatki_zaliczki.kwartalne_dopuszczone(
         conn,
         rok=2026,
         rok_startu=2026,
         przychod_roku_poprzedniego=Decimal("10000000"),
+        wczesniejsza_dzialalnosc=False,
     )
 
 
@@ -241,38 +318,37 @@ def test_usluga_zapisuje_podstawe_i_kwote_z_przecinkiem(conn):
 # --- terminy kwartalnych zaliczek --------------------------------------------------------------
 
 
-def test_zaliczka_kwartalna_platna_tylko_za_ostatni_miesiac_kwartalu(conn):
-    _profil(conn, zaliczki_sposob="kwartalne")
-    assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-03", date(2026, 1, 1))
-    assert not podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-04", date(2026, 1, 1))
-    assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-06", date(2026, 1, 1))
+def test_zaliczka_kwartalna_platna_tylko_za_ostatni_miesiac_kwartalu():
+    assert podatki_zaliczki.zaliczka_platna_za_okres("kwartalne", "2026-03")
+    assert not podatki_zaliczki.zaliczka_platna_za_okres("kwartalne", "2026-04")
+    assert podatki_zaliczki.zaliczka_platna_za_okres("kwartalne", "2026-06")
 
 
 def test_skrzynka_zaliczka_kwartalna_od_polowy_miesiaca_startu(conn):
     # Ten sam błąd co w zaległościach: sposób z 1.05 (przed startem) dałby miesięczną wpłatę w maju.
-    _profil(conn, od=date(2026, 5, 15), zaliczki_sposob="kwartalne")
+    _profil(conn, od=date(2026, 5, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=False)
     profil = podatki_profil.obowiazujacy(conn, date(2026, 5, 15))
     cfg = SimpleNamespace(data_rozpoczecia=date(2026, 5, 15))
     assert uslugi_skrzynka._wplata_za_okres(cfg, conn, "2026-05", profil) is None
 
 
-def test_zaliczka_miesieczna_platna_za_kazdy_miesiac(conn):
-    _profil(conn)
-    assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-04", date(2026, 1, 1))
+def test_zaliczka_miesieczna_platna_za_kazdy_miesiac():
+    assert podatki_zaliczki.zaliczka_platna_za_okres("miesieczne", "2026-04")
 
 
 def test_zaliczka_kwartalna_od_polowy_miesiaca_startu_bierze_profil_z_dnia_startu(conn):
     # Start 15.05.2026 z zaliczkami kwartalnymi. Maj nie kończy kwartału, więc zaliczki za maj nie ma.
     # Gdyby sposób brano z 1.05 (przed profilem), wyszłoby miesięczne i płatne, czyli błąd.
-    _profil(conn, od=date(2026, 5, 15), zaliczki_sposob="kwartalne")
-    assert not podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-05", date(2026, 5, 15))
-    assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-06", date(2026, 5, 15))
+    _profil(conn, od=date(2026, 5, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=False)
+    sposob = podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-05", date(2026, 5, 15))
+    assert not podatki_zaliczki.zaliczka_platna_za_okres(sposob, "2026-05")
+    assert podatki_zaliczki.zaliczka_platna_za_okres(sposob, "2026-06")
 
 
 def test_sposob_roku_startu_w_polowie_miesiaca_nie_daje_mieszanki(conn, monkeypatch):
     # Start 15.03.2026 z zaliczkami kwartalnymi: marzec bierze profil z 15.03 (nie z 1.03, przed profilem),
     # więc cały rok ma jeden sposób i zeznanie nie odmawia.
-    _profil(conn, od=date(2026, 3, 15), zaliczki_sposob="kwartalne")
+    _profil(conn, od=date(2026, 3, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=False)
     _remanenty_roku_2026(conn)
     monkeypatch.setattr(
         pit36l_xml.kpir_zamkniecie_roku,
@@ -295,14 +371,15 @@ def test_zapis_samego_r2_nie_kasuje_r1(conn):
 def test_zaliczka_kwartalna_od_polowy_miesiaca_startu_czyta_profil_dnia_startu(conn):
     # Profil kwartalny od 15.01.2026: 1.01 profilu nie ma, więc styczniowy dzień dałby zaliczkę miesięczną.
     # Styczeń nie kończy kwartału, więc zaliczki za niego nie ma; marzec (koniec I kwartału) jest płatny.
-    _profil(conn, od=date(2026, 1, 15), zaliczki_sposob="kwartalne")
-    assert not podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-01", od_dzialalnosci=date(2026, 1, 15))
-    assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-03", od_dzialalnosci=date(2026, 1, 15))
+    _profil(conn, od=date(2026, 1, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=False)
+    sposob = podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-01", date(2026, 1, 15))
+    assert not podatki_zaliczki.zaliczka_platna_za_okres(sposob, "2026-01")
+    assert podatki_zaliczki.zaliczka_platna_za_okres(sposob, "2026-03")
 
 
 def test_wplata_zaliczki_od_polowy_miesiaca_startu_nie_jest_miesieczna(conn):
     # Ta sama zasada w terminarzu i skrzynce: sposob z profilu dnia startu, nie z 1. dnia miesiąca.
-    _profil(conn, od=date(2026, 1, 15), zaliczki_sposob="kwartalne")
+    _profil(conn, od=date(2026, 1, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=False)
     cfg = SimpleNamespace(data_rozpoczecia=date(2026, 1, 15))
     profil = podatki_profil.na_dzien_albo_brak(conn, date(2026, 1, 15))
     assert uslugi_skrzynka._wplata_za_okres(cfg, conn, "2026-01", profil) is None
@@ -314,9 +391,9 @@ def test_sposob_zaliczek_roku_czyta_profil_dnia_startu(conn, monkeypatch):
     monkeypatch.setattr(
         kpir_zamkniecie_roku, "miesiace_roku", lambda _conn, _rok: ["2026-03", "2026-04"]
     )
-    _profil(conn, od=date(2026, 3, 15), zaliczki_sposob="kwartalne")
+    _profil(conn, od=date(2026, 3, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=False)
     _remanenty_roku_2026(conn)
-    assert pit36l_xml.sposob_zaliczek_roku(conn, 2026) == "kwartalne"
+    assert pit36l_xml.sposob_zaliczek_roku(conn, 2026, date(2026, 3, 15)) == "kwartalne"
 
 
 # --- próg VAT: klucz zależy od cechy podatnika, nie od kwoty ------------------------------------
@@ -354,11 +431,11 @@ def test_prog_czynnego_vat_liczy_sprzedaz_brutto(conn):
     podatki_maly.zapisz_kurs(
         conn, rok=2026, kurs=Decimal("4.2500"), tabela="193/A/NBP/2025", data_publikacji=date(2025, 10, 1)
     )
-    przychod = deklaracja._przychod_roku_do_progu(conn, 2025)
+    przychod = podatki_deklaracja._przychod_roku_do_progu(conn, 2025)
     assert przychod == Decimal("8610000.00")
     with pytest.raises(PodatkiError) as blad:
         podatki_zaliczki.kwartalne_dopuszczone(
-            conn, rok=2026, rok_startu=2020, przychod_roku_poprzedniego=przychod
+            conn, rok=2026, rok_startu=2020, przychod_roku_poprzedniego=przychod, wczesniejsza_dzialalnosc=None
         )
     assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
 
@@ -379,12 +456,387 @@ def test_prog_zwolnionego_z_vat_liczy_przychod_kpir(conn):
         kwota_netto=Decimal("7000000"),
         nip_pracodawcow=[],
     )
-    assert deklaracja._przychod_roku_do_progu(conn, 2025) == Decimal("7000000")
+    assert podatki_deklaracja._przychod_roku_do_progu(conn, 2025) == Decimal("7000000")
 
 
-def test_brak_danych_za_rok_poprzedni_odmawia_zamiast_zerowego_przychodu(conn):
-    """Pusta baza: brak KPiR, zamknięcia i rejestru za 2025 r. Przychód 0 zł dałby podatnikowi
-    status małego podatnika bez podstawy, więc program odmawia."""
+def test_brak_danych_za_rok_poprzedni_nie_daje_zerowego_przychodu(conn):
+    """Pusta baza: brak KPiR, zamknięcia i rejestru za 2025 r. i brak potwierdzenia kwotą. Przychód 0 zł dałby
+    podatnikowi status małego podatnika bez podstawy, więc jest `None`, a bramka odmawia."""
+    assert podatki_deklaracja._przychod_roku_do_progu(conn, 2025) is None
+
+
+# --- bez ewidencji za rok poprzedni: NULL, „nie”, „tak” z kwotą albo bez niej ---------------------------
+
+
+def test_bez_danych_za_2025_null_daje_brak_odpowiedzi_zanim_program_zapyta_o_przychod(conn):
+    # Start 15.01.2026, baza bez KPiR, zamknięcia i rejestru za 2025, bez potwierdzenia kwotą. Odpowiedzi NULL
+    # kończy się kodem braku odpowiedzi, a nie żądaniem przychodu.
+    _profil(conn, od=date(2026, 1, 15), zaliczki_sposob="kwartalne")
     with pytest.raises(PodatkiError) as blad:
-        deklaracja._przychod_roku_do_progu(conn, 2025)
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 1, 15))
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
+
+
+def test_bez_danych_za_2025_nie_przepuszcza_bez_pytania_o_przychod(conn):
+    _profil(conn, od=date(2026, 1, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=False)
+    assert podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 1, 15)) == "kwartalne"
+
+
+def test_bez_danych_za_2025_tak_bez_kwoty_odmawia_i_wskazuje_polecenie_zapisu(conn):
+    _profil(conn, od=date(2026, 1, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=True)
+    with pytest.raises(PodatkiError) as blad:
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 1, 15))
     assert blad.value.kod == "podatki.przychod_roku_nieznany"
+    assert "maly-podatnik przychod zapisz --rok 2025 --kwota KWOTA" in str(blad.value)
+    assert "wczesniejsza" not in str(blad.value)
+
+
+def test_w_roku_po_starcie_bez_danych_komunikat_nie_radzi_odpowiedzi_nie(conn):
+    # Start 2025, okres w 2026: odpowiedź „nie” nie zmienia tu niczego, więc komunikat jej nie podaje.
+    _profil(conn, od=date(2025, 1, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=True)
+    with pytest.raises(PodatkiError) as blad:
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2025, 1, 15))
+    assert blad.value.kod == "podatki.przychod_roku_nieznany"
+    assert "wczesniejsza" not in str(blad.value)
+    assert "maly-podatnik przychod zapisz --rok 2025" in str(blad.value)
+
+
+def test_tak_z_kwota_ponizej_limitu_przepuszcza(conn):
+    # Limit 2026 przy kursie 4,2500: 2 000 000 euro × 4,2500 = 8 500 000 zł. Przychód 2025 wpisany 5 000 000 zł.
+    _kurs_2026(conn)
+    _profil(conn, od=date(2026, 1, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=True)
+    podatki_maly.zapisz_przychod(conn, rok=2025, kwota=Decimal("5000000"))
+    assert podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 1, 15)) == "kwartalne"
+
+
+def test_tak_z_kwota_powyzej_limitu_odmawia_z_powodem_limitu(conn):
+    # Start 2025, okres w 2026: limit 2026 to 8 500 000 zł. Przychód 2025 wpisany 9 000 000 zł go przekracza.
+    _kurs_2026(conn)
+    _profil(conn, od=date(2025, 1, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=True)
+    podatki_maly.zapisz_przychod(conn, rok=2025, kwota=Decimal("9000000"))
+    with pytest.raises(PodatkiError) as blad:
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2025, 1, 15))
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
+    assert "przekracza limit" in str(blad.value)
+
+
+@pytest.mark.parametrize("kwota", [Decimal("-1"), Decimal("NaN"), Decimal("Infinity")])
+def test_przychod_ujemny_albo_nieskonczony_odmawia_przed_zapisem(conn, kwota):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_maly.zapisz_przychod(conn, rok=2025, kwota=kwota)
+    assert blad.value.kod == "podatki.maly_podatnik_przychod_nieprawidlowy"
+    assert podatki_maly.przychod_potwierdzony(conn, 2025) is None
+
+
+def test_przychod_ponizej_ewidencji_odmawia_zapisu(conn):
+    # Raport kasy za 2025 r. w bazie: 8 610 000 zł brutto wchodzi do limitu. Wpisane 5 000 000 zł jest niższe, więc
+    # nic nie zostaje zapisane, a odmowa podaje obie kwoty.
+    _profil(conn, od=date(2020, 1, 1))
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2025-06', 'RO/2025/0001', '2025-06-10', '23', '8610000.00', "
+        "'7000000.00', '1610000.00', '7000000.00', '1610000.00')"
+    )
+    conn.commit()
+    with pytest.raises(PodatkiError) as blad:
+        podatki_maly.zapisz_przychod(conn, rok=2025, kwota=Decimal("5000000"))
+    assert blad.value.kod == "podatki.maly_podatnik_przychod_ponizej_ewidencji"
+    assert "Wpisana kwota 5000000,00 zł" in str(blad.value)
+    assert "8610000,00 zł" in str(blad.value)
+    assert podatki_maly.przychod_potwierdzony(conn, 2025) is None
+
+
+# --- bramka art. 22k ust. 11 jest w jednym miejscu: silnik, terminarz, zaległości i zeznania czytają ją stąd ---
+
+
+def test_bramka_odmawia_kwartalnych_w_roku_startu_bez_odpowiedzi(conn, monkeypatch):
+    # Przychód roku poprzedniego 10 000 000 zł przekracza limit, więc bez odpowiedzi o wcześniejszej działalności
+    # program odmawia i nie zakłada „nie”.
+    _kurs_2026(conn)
+    monkeypatch.setattr(podatki_deklaracja, "_przychod_roku_do_progu", lambda _conn, _rok: Decimal("10000000"))
+    _profil(conn, od=date(2026, 1, 15), zaliczki_sposob="kwartalne")
+    with pytest.raises(PodatkiError) as blad:
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 1, 15))
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
+
+
+def test_skrzynka_kwartalna_bez_odpowiedzi_daje_odmowe_zamiast_terminu(conn, monkeypatch):
+    # Wpłata kwartalna za III kwartał 2026 płatna 20.10.2026. Bez odpowiedzi program nie podaje ani terminu,
+    # ani kwoty kwartalnej: zwraca powód odmowy.
+    _kurs_2026(conn)
+    monkeypatch.setattr(podatki_deklaracja, "_przychod_roku_do_progu", lambda _conn, _rok: Decimal("10000000"))
+    _profil(conn, zaliczki_sposob="kwartalne")
+    cfg = SimpleNamespace(data_rozpoczecia=date(2026, 1, 1), data_zakonczenia=None)
+    terminy, brak, odmowa = uslugi_skrzynka._wplaty_pit_i_ryczaltu(cfg, conn, date(2026, 9, 1))
+    assert terminy == []
+    assert brak is None
+    assert odmowa is not None
+    assert odmowa.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
+
+
+def test_skrzynka_w_marcu_bez_kursu_na_rok_nastepny_nie_pokazuje_odmowy(conn, monkeypatch):
+    # Mały podatnik z kwartalnym sposobem, kurs potwierdzony tylko na 2026. Najbliższa wpłata kwartalna, za marzec
+    # z terminem 20.04.2026, jest poprawna. Od stycznia 2027 bramka odmawia bez kursu, ale ta odmowa nie należy
+    # do najbliższego terminu, więc skrzynka jej nie pokazuje.
+    _kurs_2026(conn)
+    monkeypatch.setattr(podatki_deklaracja, "_przychod_roku_do_progu", lambda _conn, _rok: Decimal("10000"))
+    _profil(conn, zaliczki_sposob="kwartalne")
+    cfg = SimpleNamespace(data_rozpoczecia=date(2025, 1, 1), data_zakonczenia=None)
+
+    terminy, brak, odmowa = uslugi_skrzynka._wplaty_pit_i_ryczaltu(cfg, conn, date(2026, 3, 1))
+
+    assert odmowa is None
+    assert brak is None
+    assert [termin.data for termin in terminy] == [date(2026, 4, 20)]
+
+
+# --- stary profil bez wyłączeń art. 113 i metody kasowej przyjmuje samą odpowiedź o wcześniejszej działalności ---
+
+
+def _stary_profil_zwolniony_kwartalny(conn) -> int:
+    # Zapis sprzed pytania nie wymagał wyłączeń art. 113 ani metody kasowej, więc wiersz ma je puste.
+    pid = _profil(
+        conn, od=date(2026, 3, 15), status_vat="zwolniony", czestotliwosc_jpk="kwartalna", wylaczenia_art113=()
+    )
+    conn.execute("UPDATE profil_podatkowy SET wylaczenia_art113 = NULL, metoda_kasowa = NULL WHERE id = ?", (pid,))
+    conn.commit()
+    return pid
+
+
+def test_korekta_samej_odpowiedzi_przechodzi_w_starym_profilu_z_pustymi_polami(conn):
+    pid = _stary_profil_zwolniony_kwartalny(conn)
+    assert conn.execute(
+        "SELECT wylaczenia_art113, metoda_kasowa FROM profil_podatkowy WHERE id = ?", (pid,)
+    ).fetchone() == (None, None)
+
+    _korekta(
+        conn, pid, status_vat="zwolniony", czestotliwosc_jpk="kwartalna", wczesniejsza_dzialalnosc=False
+    )
+
+    assert _odpowiedz_w_wierszu(conn, pid) == 0
+    assert conn.execute(
+        "SELECT wylaczenia_art113, metoda_kasowa FROM profil_podatkowy WHERE id = ?", (pid,)
+    ).fetchone() == (None, None)
+
+
+def test_korekta_z_inna_zmiana_w_starym_profilu_nadal_zada_pol(conn):
+    # Zmiana urzędu to nie tylko odpowiedź, więc pełne sprawdzenie profilu działa jak dotąd: brak odpowiedzi
+    # o wyłączenia art. 113 przy statusie zwolnionym odmawia i zostawia wiersz bez zmian.
+    pid = _stary_profil_zwolniony_kwartalny(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _korekta(
+            conn,
+            pid,
+            status_vat="zwolniony",
+            czestotliwosc_jpk="kwartalna",
+            nazwa_urzedu="Inny Urząd",
+            wczesniejsza_dzialalnosc=False,
+        )
+    assert blad.value.kod == "podatki.profil.brak_odpowiedzi_art113"
+    assert _odpowiedz_w_wierszu(conn, pid) is None
+
+
+# --- komunikat odmowy wskazuje zmianę od nowego roku przez zaplanuj-zmiane, a popraw tylko dla błędnego wpisu ---
+
+
+def test_odmowa_po_starcie_wskazuje_zaplanuj_zmiane_od_nowego_roku(conn):
+    _kurs_2026(conn)
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.kwartalne_dopuszczone(
+            conn,
+            rok=2026,
+            rok_startu=2020,
+            przychod_roku_poprzedniego=Decimal("10000000"),
+            wczesniejsza_dzialalnosc=None,
+        )
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
+    komunikat = str(blad.value)
+    assert "`podatki profil zaplanuj-zmiane --od 2026-01-01 --zaliczki miesieczne`" in komunikat
+    assert "--forma-opodatkowania, --status-vat, --czestotliwosc-jpk, --kod-urzedu-skarbowego" in komunikat
+    assert "popraw --zaliczki" not in komunikat
+
+
+def test_odmowa_w_roku_startu_wskazuje_popraw_z_id_i_kompletem_pol(conn):
+    _kurs_2026(conn)
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.kwartalne_dopuszczone(
+            conn,
+            rok=2026,
+            rok_startu=2026,
+            przychod_roku_poprzedniego=Decimal("10000000"),
+            wczesniejsza_dzialalnosc=True,
+        )
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
+    komunikat = str(blad.value)
+    assert "`podatki profil popraw --id N --zaliczki miesieczne`" in komunikat
+    assert "zaplanuj-zmiane" not in komunikat
+
+
+def test_brak_odpowiedzi_podaje_popraw_z_id_i_kompletem_pol(conn):
+    _kurs_2026(conn)
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.kwartalne_dopuszczone(
+            conn, rok=2026, rok_startu=2026, przychod_roku_poprzedniego=Decimal("10000000"), wczesniejsza_dzialalnosc=None
+        )
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
+    komunikat = str(blad.value)
+    assert "`podatki profil popraw --id N --wczesniejsza-dzialalnosc tak|nie`" in komunikat
+    assert "--forma-opodatkowania, --status-vat, --czestotliwosc-jpk, --kod-urzedu-skarbowego, --nazwa-urzedu, --adres-urzedu" in komunikat
+
+
+# --- jedno brzmienie pytania o wcześniejszą działalność w komunikacie braku odpowiedzi ---
+
+
+def test_komunikat_braku_odpowiedzi_nosi_pytanie_w_jednym_brzmieniu(conn):
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.kwartalne_dopuszczone(
+            conn, rok=2026, rok_startu=2026, przychod_roku_poprzedniego=None, wczesniejsza_dzialalnosc=None
+        )
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
+    assert (
+        "Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził inną, "
+        "wcześniejszą niż rozpoczynana, działalność gospodarczą samodzielnie albo jako wspólnik spółki "
+        "niebędącej osobą prawną, także małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT)"
+    ) in str(blad.value)
+
+
+# --- korekta odpowiedzi o wcześniejszej działalności (profil.popraw) ---------------------
+
+
+def _korekta(conn, pid: int, **nadpisz) -> None:
+    """Korekta w miejscu z polami, które wypełnia okno i strona; reszta zostaje jak była zapisana."""
+    pola = dict(
+        profil_id=pid,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    pola.update(nadpisz)
+    podatki_profil.popraw(conn, **pola)
+
+
+def _odpowiedz_w_wierszu(conn, pid: int) -> int | None:
+    wartosc = conn.execute("SELECT wczesniejsza_dzialalnosc FROM profil_podatkowy WHERE id = ?", (pid,)).fetchone()[0]
+    return None if wartosc is None else int(wartosc)
+
+
+def test_korekta_z_braku_odpowiedzi_na_nie_otwiera_kwartalne(conn):
+    # Profil kwartalny w roku startu bez odpowiedzi: bramka odmawia. Korekta „nie” zapisuje 0 w wierszu
+    # i bramka przechodzi, bo nowy przedsiębiorca nie ma badania limitu.
+    pid = _profil(conn, od=date(2026, 3, 15), zaliczki_sposob="kwartalne")
+    with pytest.raises(PodatkiError) as blad:
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 3, 15))
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
+
+    _korekta(conn, pid, wczesniejsza_dzialalnosc=False)
+
+    assert _odpowiedz_w_wierszu(conn, pid) == 0
+    assert podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 3, 15)) == "kwartalne"
+
+
+# --- przychód potwierdzony a ewidencja (CR1, CR2) --------------------------------------------------------
+
+
+def test_potwierdzone_9_mln_z_kosztem_w_kpir_nadal_odmawia_kwartalnych(conn):
+    # Człowiek potwierdza 9 000 000 zł za 2025 r., a potem w KPiR pojawia się jeden koszt tego roku. Ewidencja
+    # jest wtedy niższa od potwierdzenia, a do limitu wchodzi większa z kwot, więc kwartalne dalej odmawia.
+    _profil(conn, od=date(2020, 1, 1), zaliczki_sposob="kwartalne")
+    _kurs_2026(conn)
+    podatki_maly.zapisz_przychod(conn, rok=2025, kwota=Decimal("9000000"))
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2025, data_spisu=date(2025, 1, 1), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_roznice_kursowa(
+        conn,
+        rok=2025,
+        miesiac="2025-06",
+        data_zdarzenia=date(2025, 6, 10),
+        numer_dowodu="RK/2025/1",
+        opis="Koszt za 2025 r.",
+        kol10=Decimal("0"),
+        kol15=Decimal("1000.00"),
+    )
+    assert podatki_deklaracja._przychod_roku_do_progu(conn, 2025) == Decimal("9000000")
+    with pytest.raises(PodatkiError) as blad:
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2020, 1, 1))
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
+    assert "9000000,00 zł, pochodzi z wpisu ręcznego" in str(blad.value)
+    assert "maly-podatnik przychod zapisz --rok 2025 --kwota KWOTA" in str(blad.value)
+
+
+def test_odmowa_z_ewidencji_mowi_ze_zrodlo_to_ewidencja(conn):
+    # Raport kasy za 2025 r. (8 610 000 zł brutto) przekracza limit 8 500 000 zł przy kursie 4,2500. Odmowa
+    # podaje ewidencję jako źródło i mówi, że potwierdzenie kwotą tego nie zmniejszy.
+    _profil(conn, od=date(2020, 1, 1), zaliczki_sposob="kwartalne")
+    _kurs_2026(conn)
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2025-06', 'RO/2025/0001', '2025-06-10', '23', '8610000.00', "
+        "'7000000.00', '1610000.00', '7000000.00', '1610000.00')"
+    )
+    with pytest.raises(PodatkiError) as blad:
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2020, 1, 1))
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
+    assert "8610000,00 zł, pochodzi z ewidencji" in str(blad.value)
+    assert "nie zmniejszy" in str(blad.value)
+
+
+def test_zawyzone_potwierdzenie_obnizasz_do_ewidencji_nie_nizej(conn):
+    # Potwierdzenie 9 000 000 zł jest za wysokie. Można je obniżyć do ewidencji 8 610 000 zł, ale nie niżej.
+    _profil(conn, od=date(2020, 1, 1))
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2025-06', 'RO/2025/0001', '2025-06-10', '23', '8610000.00', "
+        "'7000000.00', '1610000.00', '7000000.00', '1610000.00')"
+    )
+    podatki_maly.zapisz_przychod(conn, rok=2025, kwota=Decimal("9000000"))
+    podatki_maly.zapisz_przychod(conn, rok=2025, kwota=Decimal("8610000"))
+    assert podatki_maly.przychod_potwierdzony(conn, 2025) == Decimal("8610000")
+    with pytest.raises(PodatkiError) as blad:
+        podatki_maly.zapisz_przychod(conn, rok=2025, kwota=Decimal("8609999"))
+    assert blad.value.kod == "podatki.maly_podatnik_przychod_ponizej_ewidencji"
+    assert podatki_maly.przychod_potwierdzony(conn, 2025) == Decimal("8610000")
+
+
+def test_korekta_tak_na_nie_zdejmuje_odmowe_kwartalnych(conn):
+    # „Tak” w roku startu wymaga przychodu roku poprzedniego, którego w tej bazie nie ma. Korekta na „nie”
+    # zdejmuje ten wymóg bez przychodu.
+    pid = _profil(conn, od=date(2026, 3, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=True)
+    with pytest.raises(PodatkiError) as blad:
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 3, 15))
+    assert blad.value.kod == "podatki.przychod_roku_nieznany"
+
+    _korekta(conn, pid, wczesniejsza_dzialalnosc=False)
+
+    assert _odpowiedz_w_wierszu(conn, pid) == 0
+    assert podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 3, 15)) == "kwartalne"
+
+
+def test_korekta_odpowiedzi_przechodzi_po_zlozonym_jpk_a_zmiana_pola_z_pliku_odmawia(conn):
+    # Złożony JPK_V7M za okres profilu niesie formę i urząd, a nie odpowiedź o wcześniejszej działalności.
+    # Zmiana urzędu za ten okres nadal odmawia i zostawia wiersz bez zmian; sama odpowiedź przechodzi.
+    pid = _profil(conn, od=date(2026, 3, 15), zaliczki_sposob="kwartalne")
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-04-25", status="przyjete", okres="2026-03"
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        _korekta(conn, pid, nazwa_urzedu="Inny Urząd")
+    assert blad.value.kod == "podatki.profil.okres_zlozony"
+    assert _odpowiedz_w_wierszu(conn, pid) is None
+
+    # Zmiana nazwy urzędu i odpowiedzi w jednej korekcie po złożeniu: pole z pliku odmawia całej korekty,
+    # więc odpowiedź też nie zostaje zapisana.
+    with pytest.raises(PodatkiError) as blad:
+        _korekta(conn, pid, nazwa_urzedu="Inny Urząd", wczesniejsza_dzialalnosc=False)
+    assert blad.value.kod == "podatki.profil.okres_zlozony"
+    assert _odpowiedz_w_wierszu(conn, pid) is None
+    assert conn.execute("SELECT nazwa_urzedu FROM profil_podatkowy WHERE id = ?", (pid,)).fetchone()[0] == (
+        "Urząd Skarbowy Warszawa-Śródmieście"
+    )
+
+    _korekta(conn, pid, wczesniejsza_dzialalnosc=False)
+
+    assert _odpowiedz_w_wierszu(conn, pid) == 0
+    assert podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 3, 15)) == "kwartalne"

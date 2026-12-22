@@ -14,11 +14,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from eliczydlo.bledy import FakturyError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import FakturyError, NieprawidloweDaneError, PodatkiError, VatJpkError
 from eliczydlo.core import db
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.podatki import profil
+from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import jpk as uslugi_jpk
@@ -99,8 +100,8 @@ def test_etykieta_pola_nie_udaje_odpowiedzi_przy_braku():
     assert profil.etykieta_metody_kasowej(False) == "nie"
 
 
-def test_tak_cytuje_art_21_i_99_ust_2_i_wymaga_profilu_kwartalnego():
-    tekst = profil.komunikat_metody_kasowej(True)
+def test_tak_cytuje_art_21_i_99_ust_2_i_wymaga_profilu_kwartalnego(conn):
+    tekst = profil.komunikat_metody_kasowej(conn, True)
     assert "art. 21 ust. 1" in tekst
     assert "art. 99 ust. 2" in tekst
     assert "Profil miesięczny nie może mieć odpowiedzi" in tekst
@@ -108,12 +109,12 @@ def test_tak_cytuje_art_21_i_99_ust_2_i_wymaga_profilu_kwartalnego():
     assert "3.28" not in tekst
 
 
-def test_brak_odpowiedzi_podaje_polecenie_wpisu():
-    assert "podatki profil ustaw-metode-kasowa" in profil.komunikat_metody_kasowej(None)
+def test_brak_odpowiedzi_podaje_polecenie_wpisu(conn):
+    assert "podatki profil ustaw-metode-kasowa" in profil.komunikat_metody_kasowej(conn, None)
 
 
-def test_nie_nie_blokuje():
-    assert profil.komunikat_metody_kasowej(False) is None
+def test_nie_nie_blokuje(conn):
+    assert profil.komunikat_metody_kasowej(conn, False) is None
 
 
 # --- stan z dni okresu: profil kwartalny ---
@@ -379,3 +380,70 @@ def test_wystawienie_kasowe_odmawia_gdy_wykaz_nie_pytal_o_dzien_dostawy(conn):
         conn, nip=nip, dzien=date(2026, 6, 1), status_vat="Czynny", request_id="REQ-TEST"
     )
     assert faktury_wystaw._sprawdz_metode_kasowa_faktury(conn, probe) is True
+
+
+# --- kartoteka spółki bez odpowiedzi: komunikat wskazuje `vat-spolki popraw` i ekran „VAT i JPK”, nie profil ---
+
+
+def _spolka_bez_odpowiedzi(conn) -> None:
+    """Wiersz kartoteki spółki sprzed migracji 0480: czynny od 1.01.2026, częstotliwość JPK i metoda kasowa puste."""
+    podatki_status_vat.ustal_spolki(
+        conn, obowiazuje_od=date(2026, 1, 1), status_vat="czynny", podstawa="zgłoszenie VAT-R"
+    )
+
+
+def test_spolka_bez_odpowiedzi_odmawia_jpk_i_wskazuje_kartoteke_spolki(conn):
+    _spolka_bez_odpowiedzi(conn)
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk._wymagaj_metody_kasowej_jpk(conn, KONFIG, "2026-06", "V7M")
+
+    assert "vat-spolki popraw" in str(blad.value)
+    assert "VAT i JPK" in str(blad.value)
+    assert "Profile podatkowe" not in str(blad.value)
+    assert "podatki profil" not in str(blad.value)
+
+
+def test_spolka_bez_odpowiedzi_nie_wystawia_faktury_i_wskazuje_kartoteke_spolki(conn):
+    _spolka_bez_odpowiedzi(conn)
+
+    with pytest.raises(FakturyError) as blad:
+        faktury_wystaw._sprawdz_metode_kasowa_faktury(conn, _probe(date(2026, 6, 1)))
+
+    assert blad.value.kod == "faktury.metoda_kasowa"
+    assert "vat-spolki popraw" in str(blad.value)
+    assert "Profile podatkowe" not in str(blad.value)
+
+
+def test_co_uzupelnic_spolki_wskazuje_popraw_i_ustal_a_jdg_zostaje_przy_profilu():
+    spolka = SimpleNamespace(rodzaj_ksiegi="ksiegi_handlowe")
+    jdg = SimpleNamespace(rodzaj_ksiegi="jdg")
+
+    tekst_spolki = uslugi_jpk._co_uzupelnic(spolka, "JPK_V7K", kwartalna=True)
+    tekst_jdg = uslugi_jpk._co_uzupelnic(jdg, "JPK_V7K", kwartalna=True)
+
+    assert "`vat-spolki popraw`" in tekst_spolki and "`vat-spolki ustal`" in tekst_spolki
+    assert "VAT i JPK" in tekst_spolki and "Profile podatkowe" not in tekst_spolki
+    assert tekst_jdg == (
+        "CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj wpis czynnego podatnika VAT "
+        "z częstotliwością JPK „kwartalna”, obejmujący ten okres, po czym wygeneruj JPK_V7K ponownie.\n"
+    )
+
+
+def test_spolka_czynna_od_15_dnia_miesiaca_przechodzi_kontrole_metody_kasowej(conn):
+    """Kartoteka: zwolniony do 14.06.2026, od 15.06.2026 czynny, kwartalna, metoda kasowa tak. Pierwszy dzień czerwca
+    (1.06) trafia w wiersz zwolniony z pustą częstotliwością, który nie rozstrzyga metody. Kontrola idzie od
+    pierwszego dnia CZYNNEGO (15.06), więc JPK_V7K za czerwiec przechodzi bez odmowy (`dni` okresu: 1.06 i 30.06)."""
+    podatki_status_vat.ustal_spolki(
+        conn, obowiazuje_od=date(2026, 1, 1), status_vat="zwolniony", podstawa="zwolnienie z art. 113"
+    )
+    podatki_status_vat.ustal_spolki(
+        conn,
+        obowiazuje_od=date(2026, 6, 15),
+        status_vat="czynny",
+        podstawa="VAT-R",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=True,
+    )
+
+    uslugi_jpk._wymagaj_metody_kasowej_jpk(conn, KONFIG, "2026-06", "V7K")

@@ -70,7 +70,7 @@ _SQL_UMOWY = (
     "u.pit2, u.ppk, u.oswiadczenie_innego_tytulu, u.oswiadczenie_data, "
     "u.zarzad_inny_platnik, u.wymiar_etatu, u.pit2_platnikow, u.wniosek_31c, u.ppk_rezygnacja, "
     "z.rodzaj, z.data_oswiadczenia, z.rok_od, z.dzieci, u.dzielo_na_rzecz_pracodawcy, "
-    "u.naleznosc_umowy, u.naleznosc_nieokreslona "
+    "u.naleznosc_umowy, u.naleznosc_nieokreslona, u.zwolnienie_fp, u.zwolnienie_fp_data "
     "FROM umowa_placowa AS u JOIN ubezpieczony AS p ON p.id = u.ubezpieczony_id "
     "LEFT JOIN umowa_zwolnienie_art21 AS z ON z.umowa_placowa_id = u.id "
 )
@@ -123,6 +123,10 @@ class UmowaPlacowa:
     naleznosc_umowy: Decimal | None = None
     #: Odpowiedź „w umowie kwota nie jest określona”. Razem z `naleznosc_umowy` równe `None`: brak odpowiedzi.
     naleznosc_nieokreslona: bool = False
+    #: Zwolnienie umowy o pracę z FP i FGŚP (`ZWOLNIENIA_FP` w `obliczenia`); `None`, gdy go nie ma.
+    zwolnienie_fp: str | None = None
+    #: Zdarzenie, od którego liczy się okres zwolnienia: powrót z urlopu albo zawarcie umowy o pracę.
+    zwolnienie_fp_data: date | None = None
 
 
 @dataclass(frozen=True)
@@ -356,6 +360,8 @@ def _z_wiersza(conn: sqlite3.Connection, w: tuple) -> UmowaPlacowa:
         dzielo_na_rzecz_pracodawcy=None if w[24] is None else bool(w[24]),
         naleznosc_umowy=None if w[25] is None else Decimal(w[25]),
         naleznosc_nieokreslona=bool(w[26]),
+        zwolnienie_fp=w[27],
+        zwolnienie_fp_data=None if w[28] is None else date.fromisoformat(w[28]),
     )
 
 
@@ -713,7 +719,9 @@ def przychod_ppk_po_ustaniu_umowy(
     )
 
 
-def czy_platnik_skladek(conn: sqlite3.Connection, okres: str, *, z_roboczymi: bool = False) -> bool:
+def czy_platnik_skladek(
+    conn: sqlite3.Connection, okres: str, *, z_roboczymi: bool = False, tylko_wyplaty: bool = False
+) -> bool:
     """Czy w tym miesiącu płatnik ma kogoś do zgłoszenia w DRA.
 
     True, gdy umowa z kodem tytułu nachodzi na miesiąc albo zatwierdzona lista z pozycją z kodem
@@ -721,6 +729,8 @@ def czy_platnik_skladek(conn: sqlite3.Connection, okres: str, *, z_roboczymi: bo
     DRA za ten miesiąc wymaga osoby także wtedy, gdy jej umowa już się skończyła (wypłata po końcu
     umowy). Nieodpłatne powołanie (bez kodu) nie liczy się. Właściciel JDG też się nie liczy: jego
     tytuł żyje w `okres_ubezpieczenia`, nie tutaj.
+
+    `tylko_wyplaty=True` (spółka po wykreśleniu z KRS) liczy wyłącznie zatwierdzoną wypłatę w tym miesiącu, bez umowy.
 
     Pozycja z samym przychodem PPK po ustaniu umowy (`przychod_ppk_po_ustaniu_umowy`) nie czyni płatnikiem.
     Listy robocze liczą się tylko z `z_roboczymi=True`: tak liczy termin DRA w Skrzynce i odmowę DRA z powodem,
@@ -732,7 +742,7 @@ def czy_platnik_skladek(conn: sqlite3.Connection, okres: str, *, z_roboczymi: bo
     właściciela (art. 36a ust. 3 ustawy o systemie ubezpieczeń), a osoby z umową z kodem tytułu
     dalej są zgłaszane przez płatnika."""
     pierwszy, ostatni = granice_miesiaca(okres)
-    umowa = conn.execute(
+    umowa = None if tylko_wyplaty else conn.execute(
         "SELECT 1 FROM umowa_placowa WHERE kod_tytulu IS NOT NULL "
         "AND obowiazuje_od <= ? AND COALESCE(obowiazuje_do, ?) >= ? LIMIT 1",
         (ostatni.isoformat(), _KONIEC_SWIATA, pierwszy.isoformat()),
@@ -786,6 +796,8 @@ def wstaw_umowe(
     dzielo_na_rzecz_pracodawcy: bool | None,
     naleznosc_umowy: Decimal | None = None,
     naleznosc_nieokreslona: bool = False,
+    zwolnienie_fp: str | None = None,
+    zwolnienie_fp_data: date | None = None,
 ) -> int:
     """Zapisuje umowę i jej zakres składek. Wywołuje to wyłącznie `uslugi.place`
     w jednej transakcji z osobą i dziennikiem."""
@@ -794,8 +806,8 @@ def wstaw_umowe(
         "obowiazuje_do, wynagradzany, kod_tytulu, kup, pit2, ppk, "
         "oswiadczenie_innego_tytulu, oswiadczenie_data, zarzad_inny_platnik, wymiar_etatu, "
         "pit2_platnikow, wniosek_31c, ppk_rezygnacja, dzielo_na_rzecz_pracodawcy, "
-        "naleznosc_umowy, naleznosc_nieokreslona) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "naleznosc_umowy, naleznosc_nieokreslona, zwolnienie_fp, zwolnienie_fp_data) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             ubezpieczony_id,
             rodzaj,
@@ -816,6 +828,8 @@ def wstaw_umowe(
             None if dzielo_na_rzecz_pracodawcy is None else int(dzielo_na_rzecz_pracodawcy),
             _kwota_umowy_do_bazy(naleznosc_umowy),
             int(naleznosc_nieokreslona),
+            zwolnienie_fp,
+            None if zwolnienie_fp_data is None else zwolnienie_fp_data.isoformat(),
         ),
     )
     umowa_id = wymagany_lastrowid(kursor)
@@ -849,6 +863,8 @@ def aktualizuj_umowe(
     dzielo_na_rzecz_pracodawcy: bool | None,
     naleznosc_umowy: Decimal | None = None,
     naleznosc_nieokreslona: bool = False,
+    zwolnienie_fp: str | None = None,
+    zwolnienie_fp_data: date | None = None,
 ) -> None:
     """Korekta pól umowy i jej zakresu. Wyzwalacz nakładania pilnuje zmiany dat
     i rodzaju; usługa pilnuje reszty przed zapisem. Zakres wymienia się w całości."""
@@ -857,7 +873,8 @@ def aktualizuj_umowe(
         "wynagradzany = ?, kod_tytulu = ?, kup = ?, pit2 = ?, ppk = ?, "
         "oswiadczenie_innego_tytulu = ?, oswiadczenie_data = ?, zarzad_inny_platnik = ?, "
         "wymiar_etatu = ?, pit2_platnikow = ?, wniosek_31c = ?, ppk_rezygnacja = ?, "
-        "dzielo_na_rzecz_pracodawcy = ?, naleznosc_umowy = ?, naleznosc_nieokreslona = ? WHERE id = ?",
+        "dzielo_na_rzecz_pracodawcy = ?, naleznosc_umowy = ?, naleznosc_nieokreslona = ?, zwolnienie_fp = ?, "
+        "zwolnienie_fp_data = ? WHERE id = ?",
         (
             rodzaj,
             od.isoformat(),
@@ -877,6 +894,8 @@ def aktualizuj_umowe(
             None if dzielo_na_rzecz_pracodawcy is None else int(dzielo_na_rzecz_pracodawcy),
             _kwota_umowy_do_bazy(naleznosc_umowy),
             int(naleznosc_nieokreslona),
+            zwolnienie_fp,
+            None if zwolnienie_fp_data is None else zwolnienie_fp_data.isoformat(),
             umowa_id,
         ),
     )

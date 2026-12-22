@@ -111,6 +111,7 @@ def uruchom(
     odmowa_zwalnia_token: bool = False,
     skrot_danych: bool = True,
     pobierz: str = "",
+    id_tokenu: str = "",
 ) -> Response:
     """Operacja lokalna najwyżej raz na `token` (powtórka dostaje wynik
     pierwszego wykonania). Odmowa operacji jest wynikiem (klasa `blad`),
@@ -129,7 +130,10 @@ def uruchom(
     a nie wraca stara odmowa. Przy `w_toku` (operacja jeszcze trwa albo się przerwała)
     formularz zostaje przy tokenie, więc ponowne kliknięcie trafia w tę samą rezerwację i nie wykonuje operacji
     drugi raz. `pobierz` (adres pliku, który operacja zapisała) daje pod wynikiem link „Pobierz plik”;
-    pusty znaczy brak linku."""
+    pusty znaczy brak linku.
+    `id_tokenu` (id pola `token_operacji` formularza) dostaje nowy token przez `hx-swap-oob` dopiero po wykonaniu zapisu
+    (`wykonano`, bez `blad`): kolejne wysłanie tego formularza to nowa operacja. Po odmowie, powtórce i błędzie,
+    także niepewnym, token zostaje, bo zapis może już istnieć i nowy token oddałby drugi taki sam."""
     with otworz(request, ekran) as kon:
 
         def zrob() -> dict[str, object]:
@@ -154,6 +158,9 @@ def uruchom(
             "powtorka": stan == "powtorka",
             "odswiez": odswiez if "blad" not in wynik else "",
             "pobierz": pobierz,
+            "odnow": {"id": id_tokenu, "token": operacje.nowy_token()}
+            if id_tokenu and stan == "wykonano" and "blad" not in wynik
+            else None,
         },
         status_code=409 if stan == "w_toku" else 200,
     )

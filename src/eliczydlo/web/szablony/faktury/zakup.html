@@ -86,6 +86,16 @@
     </select>
     <label for="z_proporcja">Proporcja szacunkowa (art. 90 ust. 8), ułamek; tylko przy „proporcja z art. 90” albo „pojazd”, gdy program nie zna proporcji</label>
     <input type="text" id="z_proporcja" name="proporcja_szacunkowa" inputmode="decimal" placeholder="np. 0,6">
+    <label for="z_samochod">Samochód osobowy, limit kosztu (pkt 46, 46a, 47); przy „pojazd” program wymaga wyboru, bez_limitu to zakup, którego limit nie dotyczy</label>
+    <select id="z_samochod" name="samochod_rodzaj">
+      <option value="" selected>— brak —</option>
+      <option value="ubezpieczenie">składka na ubezpieczenie samochodu (pkt 47)</option>
+      <option value="uzywanie_mieszane">koszt używania, samochód także do celów prywatnych (pkt 46a)</option>
+      <option value="poza_majatkiem">samochód spoza majątku firmy, koszty w 20 % (pkt 46)</option>
+      <option value="bez_limitu">zakup, którego limit nie dotyczy (np. nie samochód osobowy)</option>
+    </select>
+    <label for="z_samochod_wartosc">Wartość samochodu do ubezpieczenia (zł, tylko przy składce)</label>
+    <input type="text" id="z_samochod_wartosc" name="samochod_wartosc_ubezpieczenia" inputmode="decimal" placeholder="np. 200000">
     {{ wybor_segmentow("kolumna_kosztu", "Kolumna kosztu", kolumny_kosztu, "15") }}
     <label><input type="checkbox" name="srodek_trwaly" value="tak"> Faktura dotyczy środka trwałego (powyżej 10 000 zł koszt odpisami)</label>
     <label for="z_opis">Opis (opcjonalnie)</label>
