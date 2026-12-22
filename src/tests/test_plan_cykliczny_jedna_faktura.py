@@ -52,6 +52,13 @@ def _plan_cykliczny(conn) -> int:
         co_ile_miesiecy=1,
         dzien_wystawienia=25,
         od=date(2026, 8, 25),
+        # Odpowiedzi JST i GV są wymagane: „nie” bez podmiotu to odpowiedź, a brak odpowiedzi to odmowa.
+        jst=False,
+        jst_nip=None,
+        jst_nazwa=None,
+        gv=False,
+        gv_nip=None,
+        gv_nazwa=None,
     )
     return fak_kartoteka.wstaw_plan(
         conn,
