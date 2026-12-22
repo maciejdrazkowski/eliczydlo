@@ -850,3 +850,40 @@ def test_cli_koryguj_po_odmowie_kpir_drukuje_zakaz_i_konczy_kodem_1(tmp_path, mo
     assert "KSEF-KOREKTA-1" in wydruk
     assert "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE" in wydruk
     assert "zasilono rejestr VAT" in wydruk
+
+
+def test_korekta_bez_odpowiedzi_ksef_nie_idzie_drugi_raz_po_zmianie_roku(cfg, conn, monkeypatch):
+    """Ręcznie: FV/2026/2 na 600,00 zł netto. Korekta TypKorekty=2 z 31.12.2026 podnosi ją do 900,00 zł netto,
+    czyli +300,00 zł netto i 69,00 zł VAT (23 %). Odpowiedź KSeF ginie (ReadTimeout), więc szkic FK/2026/1
+    zostaje 'robocza' z otwartą próbą. Ponowienie z 04.01.2027 nie może zarezerwować FK/2027/1 ani wysłać
+    drugiej korekty: odmowa przed numerem i zero żądań do KSeF."""
+    inny = Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo")
+    zadania: list[str] = []
+    mock = _KSeF([_KSEF_FV1, _KSEF_FV2, _KSEF_FK1, "1122003017-20261020-0F0F0F000000-3B"])
+
+    def licz_zadania(request: httpx.Request) -> httpx.Response:
+        zadania.append(request.url.path)
+        return mock(request)
+
+    def utrata_odpowiedzi(*_a, **_k):
+        raise httpx.ReadTimeout("brak odpowiedzi KSeF")
+
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2026, 12, 31), wartosc=Decimal("0"))
+    with httpx.Client(transport=httpx.MockTransport(licz_zadania)) as client:
+        _wystaw_fv(cfg, conn, client, nabywca=inny, netto="100.00", dzien=date(2026, 10, 7),
+                   termin=date(2026, 10, 14), tp=False)
+        _wystaw_fv(cfg, conn, client, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
+                   termin=date(2026, 10, 17), tp=True)
+        monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", utrata_odpowiedzi)
+        with pytest.raises(httpx.ReadTimeout):
+            _koryguj(cfg, conn, client, typ_korekty=2, nowe_netto={1: Decimal("900.00")},
+                     data_wystawienia=date(2026, 12, 31), termin_platnosci=date(2026, 12, 31))
+        przed = len(zadania)
+
+        with pytest.raises(KsefError) as blad:
+            _koryguj(cfg, conn, client, typ_korekty=2, nowe_netto={1: Decimal("900.00")},
+                     data_wystawienia=date(2027, 1, 4), termin_platnosci=date(2027, 1, 4))
+    assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"
+    assert "FK/2026/1" in str(blad.value)
+    assert len(zadania) == przed
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'FK'").fetchone()[0] == 1

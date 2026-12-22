@@ -43,6 +43,7 @@ from eliczydlo.faktury.wystaw import (
 )
 from eliczydlo.core import zegar
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.ksef.proba import odmow_gdy_otwarta
 from eliczydlo.podatki.momenty import data_przychodu_pit, dzien_przychodu_faktury, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.terminarz import model as terminarz_model
@@ -1482,6 +1483,17 @@ def _przygotuj_korekte(
             "obsługiwana: program nie odtwarza z XML waluty ani identyfikatora nabywcy "
             "zagranicznego. Nic nie zostało wysłane ani zarezerwowane.",
             kod="faktury.korekta_niedozwolona")
+    # Korekta z nierozstrzygniętą wysyłką (utracona odpowiedź KSeF) blokuje kolejną niezależnie od roku i statusu
+    # szkicu. Straż przy wystawieniu (`odmow_gdy_otwarta`) patrzy tylko na szkic roku wystawienia, więc po zmianie
+    # roku zarezerwowałaby nowy numer FK/RRRR/1 i wysłała drugą korektę tej samej faktury.
+    otwarta = conn.execute(
+        "SELECT k.id, k.numer FROM faktura_sprzedazy AS k "
+        "WHERE k.koryguje_fakture_id = ? AND EXISTS ("
+        "SELECT 1 FROM proba_wysylki_ksef AS p WHERE p.faktura_id = k.id AND p.zakonczono_ts IS NULL)",
+        (f["id"],),
+    ).fetchone()
+    if otwarta is not None:
+        odmow_gdy_otwarta(conn, otwarta["id"], otwarta["numer"])
     juz = conn.execute(
         "SELECT numer, status FROM faktura_sprzedazy "
         "WHERE koryguje_fakture_id = ? AND status IN ('wyslana', 'przyjeta', 'offline')",
