@@ -712,6 +712,149 @@ def odrzuc_numer_zajety(
     )
 
 
+def zamknij_szkic_nie_do_ponowienia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    uzasadnienie: str,
+    potwierdzono: bool = False,
+    http: httpx.Client | None = None,
+    teraz: datetime | None = None,
+) -> WynikRozstrzygniecia:
+    """Zamyka szkic po próbie bez wyniku, którego nie da się ponowić, jako `odrzucona` z powodem.
+
+    Zostaje istniejący stan `odrzucona`, więc faktury nie ma w obrocie i zastępuje ją `faktury wystaw --zastepuje`.
+    Bez nowego statusu i bez migracji. Najpierw to samo odpytanie KSeF o próbę, którego program używa przy `rozstrzygnij`:
+    gdy KSeF zna fakturę, gdy nie odpowiada albo gdy karencja jeszcze trwa, odmowa i nic nie zapisane. Dopiero pewny
+    brak faktury w pełnym oknie pozwala zamknąć. Zamknięcie wymaga jawnego potwierdzenia i uzasadnienia, a zapisuje się
+    w jednej transakcji ze świeżym odczytem, wraz z dziennikiem stanu przed i po."""
+    if not potwierdzono:
+        raise KsefError(
+            "Zamknięcie szkicu nie do ponowienia odrzuca fakturę, więc wymaga jawnego potwierdzenia "
+            "(`--potwierdzam`).", kod="ksef.zamknij_szkic")
+    if not uzasadnienie.strip():
+        raise KsefError(
+            "Zamknięcie szkicu wymaga uzasadnienia: co sprawdzono i dlaczego szkicu nie da się ponowić "
+            "(`--uzasadnienie \"...\"`).", kod="ksef.zamknij_szkic")
+
+    wiersz = conn.execute(
+        "SELECT p.id FROM proba_wysylki_ksef AS p WHERE p.faktura_id = ? ORDER BY p.id DESC LIMIT 1",
+        (faktura_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise KsefError(
+            f"Faktura id={faktura_id} nie ma próby wysyłki, więc nie jest szkicem po próbie. Zwykły szkic porzuca się "
+            "tylko bez wysyłki i nie tą drogą.", kod="ksef.zamknij_szkic")
+    proba_id = int(wiersz[0])
+    # `wczytaj_probe` odmawia zamkniętej próby, więc zamknięta ostatnia próba kończy się jego własnym komunikatem.
+    proba = wczytaj_probe(conn, proba_id)
+    numer = proba["numer"]
+    srodowisko = proba["srodowisko"]
+    rozpoczeto = datetime.fromisoformat(proba["rozpoczeto_ts"].replace("Z", "+00:00"))
+    if rozpoczeto.tzinfo is None:
+        rozpoczeto = rozpoczeto.replace(tzinfo=timezone.utc)
+    teraz = teraz or datetime.now(timezone.utc)
+
+    # Pytanie do KSeF tą samą drogą co `rozstrzygnij`: błąd albo brak odpowiedzi to odmowa, nigdy „nie doszła”.
+    wlasny_klient = http is None
+    klient = http or httpx.Client(timeout=_HTTP_TIMEOUT_S)
+    try:
+        sesja = auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=klient, conn=conn)
+        faktury = _zapytaj_o_nasze_faktury(
+            klient,
+            cfg.ksef_base_url(srodowisko),
+            sesja,
+            rozpoczeto - _OKNO_MARGINES,
+            rozpoczeto + _OKNO_MARGINES,
+            conn,
+        )
+    except Exception as blad:
+        raise KsefError(
+            f"Nie udało się zapytać KSeF ({srodowisko}) o fakturę {numer}: {nazwa_bledu(blad)}: {blad}. "
+            "Szkic zostaje bez zmian, bo bez pewnej odpowiedzi nie wolno go zamknąć.",
+            kod="ksef.zamknij_szkic",
+        ) from blad
+    finally:
+        if wlasny_klient:
+            klient.close()
+
+    dopasowania = _dopasuj(faktury, numer, cfg.firma_nip)
+    if dopasowania:
+        numery_ksef = ", ".join(str(m.get("ksefNumber")) for m in dopasowania)
+        raise KsefError(
+            f"KSeF zna fakturę {numer} (numer KSeF {numery_ksef}), więc nie wolno jej zamknąć jako odrzuconej: "
+            "mogła dojść. Rozstrzygnij ją `ksef rozstrzygnij`, a nie zamykaj.", kod="ksef.zamknij_szkic")
+    if teraz - rozpoczeto < KARENCJA_ROZSTRZYGANIA:
+        minuty = int(KARENCJA_ROZSTRZYGANIA.total_seconds() // 60)
+        raise KsefError(
+            f"Od próby wysyłki faktury {numer} nie minęło {minuty} minut. KSeF udostępnia metadane z opóźnieniem, "
+            "więc brak faktury jeszcze nie dowodzi, że nie doszła. Spróbuj później.", kod="ksef.zamknij_szkic")
+
+    powod = (
+        f"Szkic {numer} po próbie wysyłki bez wyniku, której nie da się ponowić. KSeF ({srodowisko}) nie zna faktury "
+        f"w oknie ±{int(_OKNO_MARGINES.total_seconds() // 3600)} h wokół próby ({proba['rozpoczeto_ts']}). "
+        "Faktura nie jest w obrocie; zastępuje ją `faktury wystaw --zastepuje`."
+    )
+    with transakcja(conn):
+        # Stan czytany W transakcji: między odpytaniem a zapisem ktoś mógł zamknąć próbę albo nadać numer KSeF.
+        swiezy = conn.execute(
+            "SELECT p.zakonczono_ts, f.status, f.nr_ksef FROM proba_wysylki_ksef AS p "
+            "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id WHERE p.id = ?",
+            (proba_id,),
+        ).fetchone()
+        if swiezy[0] is not None or swiezy[2] is not None:
+            raise KsefError(
+                f"Stan faktury {numer} zmienił się w czasie zapytania do KSeF (próba zamknięta albo numer KSeF). "
+                "Nic nie zapisano.", kod="ksef.zamknij_szkic")
+        if swiezy[1] != "robocza":
+            raise KsefError(
+                f"Faktura {numer} ma status {swiezy[1]!r}, a zamknąć można tylko szkic 'robocza'. Nic nie zapisano.",
+                kod="ksef.zamknij_szkic")
+        dane_przed = {"status": "robocza", "proba_id": proba_id, "proba_otwarta": True}
+        cur = conn.execute(
+            "UPDATE faktura_sprzedazy SET status = 'odrzucona', powod_odrzucenia = ?, "
+            "zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
+            "WHERE id = ? AND status = 'robocza' AND nr_ksef IS NULL",
+            (powod, faktura_id),
+        )
+        if not cur.rowcount:
+            raise KsefError(f"Faktura {numer} nie jest już szkicem do zamknięcia. Nic nie zapisano.", kod="ksef.zamknij_szkic")
+        cur = conn.execute(
+            "UPDATE proba_wysylki_ksef SET zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), "
+            "wynik = 'odrzucona', szczegoly = ? WHERE id = ? AND zakonczono_ts IS NULL",
+            (f"{powod} | uzasadnienie: {uzasadnienie.strip()}", proba_id),
+        )
+        if not cur.rowcount:
+            raise KsefError(f"Próba id={proba_id} nie jest już otwarta. Nic nie zapisano.", kod="ksef.zamknij_szkic")
+        dziennik.zapisz(
+            conn,
+            operacja="faktura_szkic_zamkniety",
+            encja="faktura_sprzedazy",
+            dane_przed=dane_przed,
+            dane_po={
+                "status": "odrzucona",
+                "faktura_id": faktura_id,
+                "numer": numer,
+                "proba_id": proba_id,
+                "srodowisko": srodowisko,
+                "sposob": "reczny",
+                "powod": powod,
+                "uzasadnienie": uzasadnienie.strip(),
+            },
+            encja_id=faktura_id,
+        )
+    return WynikRozstrzygniecia(
+        proba_id=proba_id,
+        faktura_id=faktura_id,
+        numer=numer,
+        wynik="odrzucona",
+        nr_ksef=None,
+        powod=powod,
+        reczne=True,
+    )
+
+
 def przyjmij_nr_ksef_z_sesji(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

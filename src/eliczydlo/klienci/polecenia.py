@@ -2550,6 +2550,29 @@ def rozstrzygnij_probe_ksef_recznie(
     )
 
 
+def zamknij_szkic_nie_do_ponowienia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+    uzasadnienie: str,
+    potwierdzono: bool,
+    client: httpx.Client | None = None,
+) -> uslugi_ksef.WynikRozstrzygnieciaProby:
+    """Zamknięcie szkicu po próbie, której nie da się ponowić: ta sama usługa co `faktury zamknij-szkic`, okno i strona.
+    `potwierdzono` zbiera klient (CLI flagą `--potwierdzam`, okno i strona własnym dialogiem), a usługa odmawia bez niego."""
+    return uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst,
+        uzasadnienie=uzasadnienie,
+        potwierdzono=potwierdzono,
+        http=client,
+    )
+
+
 def odrzuc_numer_zajety(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

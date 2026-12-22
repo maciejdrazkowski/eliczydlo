@@ -1,0 +1,232 @@
+"""Zamknięcie szkicu po próbie bez wyniku, którego nie da się ponowić.
+
+Szkic zamyka się jako `odrzucona` z powodem, po tym jak KSeF został zapytany o tę próbę. Sieć KSeF jest zatrzaśnięta
+atrapą: liczy się, ile razy poszło zapytanie o metadane i jakie wiersze zostały w bazie. Odmowy stoją przed
+jakimkolwiek zapisem, więc przy każdej z nich stan bazy ma być taki jak przed wywołaniem.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from eliczydlo.bledy import KsefError
+from eliczydlo.ksef import auth as ksef_auth
+from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
+from eliczydlo.uslugi import ksef as uslugi_ksef
+from tests.test_ksef_tresc_po_probie import (  # noqa: F401  (fixtury pytest)
+    _ProcesZabityWTrakcieZadania,
+    _biala_lista_bez_sieci,
+    _proba_niedoszla,
+    _wystaw,
+    _ustaw_zegar,
+    cfg,
+    conn,
+    wysylki,
+)
+from tests.conftest import kontekst_testowy
+
+_PROBA_ROZPOCZETA = datetime(2026, 8, 25, 10, 0, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def zapytania(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
+    """Atrapa odpytania KSeF: liczba żądań i wynik, który zwróci (lista faktur albo wyjątek)."""
+    stan: dict[str, object] = {"liczba": 0, "faktury": [], "blad": None}
+    monkeypatch.setattr(
+        ksef_auth, "uwierzytelnij", lambda *_a, **_k: SimpleNamespace(ostrzezenia_bezpieczenstwa=())
+    )
+
+    def _zapytaj(*_a, **_k):
+        stan["liczba"] = int(stan["liczba"]) + 1
+        if stan["blad"] is not None:
+            raise stan["blad"]  # type: ignore[misc]
+        return list(stan["faktury"])  # type: ignore[arg-type]
+
+    monkeypatch.setattr(ksef_rozstrzygnij, "_zapytaj_o_nasze_faktury", _zapytaj)
+    return stan
+
+
+def _szkic_po_probie(cfg, conn, wysylki, monkeypatch) -> int:
+    """Szkic z OTWARTĄ próbą bez wyniku: wysyłka pada zerwaniem, a próba nie została zamknięta. To jest stan wejściowy
+    zamknięcia szkicu. Zwraca id faktury."""
+    _ustaw_zegar(monkeypatch, godzina=10)
+    with pytest.raises(_ProcesZabityWTrakcieZadania):
+        _wystaw(cfg, conn, "500.00")
+    return int(conn.execute("SELECT faktura_id FROM proba_wysylki_ksef ORDER BY id DESC LIMIT 1").fetchone()[0])
+
+
+def _stan(conn, faktura_id: int) -> tuple:
+    """Wiersz faktury i wiersze prób oraz dziennika, których odmowa nie może ruszyć."""
+    faktura = conn.execute(
+        "SELECT numer, status, powod_odrzucenia, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    proba = conn.execute(
+        "SELECT zakonczono_ts, wynik FROM proba_wysylki_ksef WHERE faktura_id = ? ORDER BY id DESC LIMIT 1",
+        (faktura_id,),
+    ).fetchone()
+    dziennik = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_szkic_zamkniety'"
+    ).fetchone()[0]
+    return tuple(faktura), tuple(proba), dziennik
+
+
+def _teraz_po_karencji() -> datetime:
+    return _PROBA_ROZPOCZETA + timedelta(hours=2)
+
+
+def test_bez_potwierdzenia_odmawia_przed_kontaktem_z_ksef(cfg, conn, wysylki, monkeypatch, zapytania):
+    faktura_id = _szkic_po_probie(cfg, conn, wysylki, monkeypatch)
+    przed = _stan(conn, faktura_id)
+
+    with pytest.raises(KsefError) as odmowa:
+        uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+            cfg, conn, faktura_id, kontekst=kontekst_testowy(), uzasadnienie="sprawdzono", potwierdzono=False
+        )
+
+    assert odmowa.value.kod == "ksef.zamknij_szkic"
+    assert zapytania["liczba"] == 0, "bez potwierdzenia nie wolno pytać KSeF"
+    assert _stan(conn, faktura_id) == przed
+
+
+def test_bez_uzasadnienia_odmawia_przed_kontaktem_z_ksef(cfg, conn, wysylki, monkeypatch, zapytania):
+    faktura_id = _szkic_po_probie(cfg, conn, wysylki, monkeypatch)
+    przed = _stan(conn, faktura_id)
+
+    with pytest.raises(KsefError) as odmowa:
+        uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+            cfg, conn, faktura_id, kontekst=kontekst_testowy(), uzasadnienie="   ", potwierdzono=True
+        )
+
+    assert odmowa.value.kod == "ksef.zamknij_szkic"
+    assert zapytania["liczba"] == 0
+    assert _stan(conn, faktura_id) == przed
+
+
+def test_ksef_zna_fakture_odmawia_i_nic_nie_zamyka(cfg, conn, wysylki, monkeypatch, zapytania):
+    faktura_id = _szkic_po_probie(cfg, conn, wysylki, monkeypatch)
+    przed = _stan(conn, faktura_id)
+    zapytania["faktury"] = [
+        {"ksefNumber": "1122003017-260825-ABCDEF123456-01", "invoiceNumber": "FV/2026/1", "sellerNip": "1122003017"}
+    ]
+    monkeypatch.setattr(ksef_rozstrzygnij, "_dopasuj", lambda faktury, numer, nip: list(faktury))
+
+    with pytest.raises(KsefError) as odmowa:
+        uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+            cfg,
+            conn,
+            faktura_id,
+            kontekst=kontekst_testowy(),
+            uzasadnienie="sprawdzono w aplikacji",
+            potwierdzono=True,
+            teraz=_teraz_po_karencji(),
+        )
+
+    assert odmowa.value.kod == "ksef.zamknij_szkic"
+    assert zapytania["liczba"] == 1
+    assert _stan(conn, faktura_id) == przed, "przy znalezionej fakturze nic nie wolno zapisać"
+
+
+def test_ksef_nie_odpowiada_odmawia_i_nic_nie_zamyka(cfg, conn, wysylki, monkeypatch, zapytania):
+    faktura_id = _szkic_po_probie(cfg, conn, wysylki, monkeypatch)
+    przed = _stan(conn, faktura_id)
+    zapytania["blad"] = ConnectionError("brak połączenia z KSeF")
+
+    with pytest.raises(KsefError) as odmowa:
+        uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+            cfg, conn, faktura_id, kontekst=kontekst_testowy(), uzasadnienie="sprawdzono", potwierdzono=True
+        )
+
+    assert odmowa.value.kod == "ksef.zamknij_szkic"
+    assert zapytania["liczba"] == 1
+    assert _stan(conn, faktura_id) == przed, "bez pewnej odpowiedzi szkic zostaje bez zmian"
+
+
+def test_przed_karencja_odmawia_nawet_gdy_faktury_nie_ma(cfg, conn, wysylki, monkeypatch, zapytania):
+    faktura_id = _szkic_po_probie(cfg, conn, wysylki, monkeypatch)
+    przed = _stan(conn, faktura_id)
+    zapytania["faktury"] = []
+
+    with pytest.raises(KsefError) as odmowa:
+        uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+            cfg,
+            conn,
+            faktura_id,
+            kontekst=kontekst_testowy(),
+            uzasadnienie="sprawdzono",
+            potwierdzono=True,
+            teraz=_PROBA_ROZPOCZETA + timedelta(minutes=5),
+        )
+
+    assert odmowa.value.kod == "ksef.zamknij_szkic"
+    assert _stan(conn, faktura_id) == przed
+
+
+def test_pewny_brak_faktury_zamyka_szkic_jako_odrzucona_i_zapisuje_dziennik(cfg, conn, wysylki, monkeypatch, zapytania):
+    faktura_id = _szkic_po_probie(cfg, conn, wysylki, monkeypatch)
+    zapytania["faktury"] = []
+
+    wynik = uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy(),
+        uzasadnienie="sprawdzono w aplikacji KSeF: faktury nie ma w oknie",
+        potwierdzono=True,
+        teraz=_teraz_po_karencji(),
+    )
+
+    assert wynik.rozstrzygniecie.wynik == "odrzucona"
+    assert zapytania["liczba"] == 1
+    assert len(wysylki) == 1, "zamknięcie szkicu nie wysyła faktury ponownie"
+    status, powod, nr_ksef = conn.execute(
+        "SELECT status, powod_odrzucenia, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    assert status == "odrzucona"
+    assert powod and "nie da się ponowić" in powod
+    assert nr_ksef is None
+    proba_wynik, proba_zamknieta = conn.execute(
+        "SELECT wynik, zakonczono_ts FROM proba_wysylki_ksef WHERE faktura_id = ? ORDER BY id DESC LIMIT 1",
+        (faktura_id,),
+    ).fetchone()
+    assert proba_wynik == "odrzucona"
+    assert proba_zamknieta is not None
+    wpisy = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'faktura_szkic_zamkniety'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    assert '"robocza"' in wpisy[0][0] and '"odrzucona"' in wpisy[0][1]
+    assert "sprawdzono w aplikacji KSeF" in wpisy[0][1]
+
+
+def test_zamkniety_szkic_nie_blokuje_zastepczej_i_nie_zamyka_sie_drugi_raz(cfg, conn, wysylki, monkeypatch, zapytania):
+    faktura_id = _szkic_po_probie(cfg, conn, wysylki, monkeypatch)
+    zapytania["faktury"] = []
+    uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy(),
+        uzasadnienie="sprawdzono",
+        potwierdzono=True,
+        teraz=_teraz_po_karencji(),
+    )
+    przed = _stan(conn, faktura_id)
+
+    with pytest.raises(KsefError) as drugi:
+        uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+            cfg,
+            conn,
+            faktura_id,
+            kontekst=kontekst_testowy(),
+            uzasadnienie="sprawdzono",
+            potwierdzono=True,
+            teraz=_teraz_po_karencji(),
+        )
+
+    assert drugi.value.kod == "ksef.zamknij_szkic"
+    assert _stan(conn, faktura_id) == przed
+    assert len(wysylki) == 1

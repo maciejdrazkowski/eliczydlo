@@ -7383,29 +7383,116 @@ def _wypisz_pozycje_dosylki(pozycje: list) -> None:
 
 def _polecenie_faktury_ponow_wysylke(args: argparse.Namespace) -> int:
     """`faktury ponow-wysylke --id N`: wysyła szkic po próbie bez wyniku tą samą treścią, którą wysłano
-    wtedy. Ta sama funkcja co okno i strona (`klienci.polecenia.ponow_wysylke_zapisanej`)."""
-    from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, KsefError
+    wtedy. Ta sama usługa co okno i strona (`uslugi.faktury.ponow_wysylke_zapisanej` przez adapter). Przed wysyłką
+    pokazuje numer, środowisko próby i datę wystawienia; dla `prod` wymaga `--potwierdzam-srodowisko`."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.faktury import odtworz as faktury_odtworz
+    from eliczydlo.faktury import wystaw as faktury_wystaw
     from eliczydlo.klienci import polecenia as klienci_polecenia
+    from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 
     cfg, conn = _otworz_baze(args)
+    try:
+        podsumowanie = faktury_wystaw.podsumowanie_ponowienia(conn, args.id, dzisiaj=date.today())
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    data_txt = podsumowanie.data_wystawienia.isoformat() if podsumowanie.data_wystawienia else "brak"
+    print(
+        f"Ponowienie wysyłki faktury {podsumowanie.numer} (id={args.id}): środowisko próby "
+        f"{podsumowanie.srodowisko or 'brak próby'}, data wystawienia (P_1) {data_txt}."
+    )
+    if podsumowanie.ostrzezenie_daty:
+        print(f"  OSTRZEŻENIE: {podsumowanie.ostrzezenie_daty}")
+    if podsumowanie.srodowisko == "prod" and not args.potwierdzam_srodowisko:
+        print(
+            "ODMOWA: próba poszła do środowiska prod. Podaj --potwierdzam-srodowisko, żeby jawnie potwierdzić "
+            "wysyłkę do produkcyjnego KSeF. Nic nie wysłano."
+        )
+        conn.close()
+        return 1
     try:
         wynik = klienci_polecenia.ponow_wysylke_zapisanej(
             cfg, conn, args.id, kontekst=_kontekst(cfg, f"faktury ponow-wysylke {args.id}")
         )
-    except (FakturaOdrzuconaError, FakturyError, KsefError) as e:
+    except BladProgramuError as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    conn.close()
-    print(f"Faktura {wynik.numer} (id={wynik.faktura_id}): wysłano zapisaną treść bez zmian, status {wynik.status}.")
+    print(
+        f"Faktura {wynik.numer} (id={wynik.faktura_id}): wysłano zapisaną treść bez zmian do środowiska "
+        f"{wynik.srodowisko}, status {wynik.status}."
+    )
     if wynik.nr_ksef:
         print(f"  numer KSeF: {wynik.nr_ksef}")
-    print("  księgowanie domknij: `python -m eliczydlo faktury dokoncz-ksiegowanie`.")
+    if wynik.ostrzezenie_pliku_upo:
+        print(f"  OSTRZEŻENIE (plik UPO): {wynik.ostrzezenie_pliku_upo}")
+    for ostrzezenie in wynik.ostrzezenia_bezpieczenstwa:
+        print(f"  OSTRZEŻENIE (bezpieczeństwo): {ostrzezenie}")
+    termin_txt = ""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        termin = faktury_odtworz.termin_platnosci_z_xml(conn, wynik.faktura_id)
+        termin_txt = f" --termin {termin.isoformat()}" if termin is not None else " --termin RRRR-MM-DD"
+    conn.close()
+    print(
+        f"  księgowanie domknij: `python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {wynik.faktura_id}"
+        f"{termin_txt}`."
+    )
     if wynik.plan_do_wznowienia is not None:
         print(
             f"  plan cykliczny nr {wynik.plan_do_wznowienia} stoi w `wystawiana`: "
             f"`python -m eliczydlo faktury plan wznow --id {wynik.plan_do_wznowienia}` domknie go bez wysyłki."
         )
+    return 0
+
+
+def _polecenie_faktury_zamknij_szkic(args: argparse.Namespace) -> int:
+    """`faktury zamknij-szkic --id N --uzasadnienie "..." --potwierdzam`: szkic po próbie bez wyniku, którego nie da się
+    ponowić, zamyka się jako `odrzucona` po ponownym zapytaniu KSeF. Ta sama usługa co okno i strona
+    (`klienci.polecenia.zamknij_szkic_nie_do_ponowienia`). Bramka `prod` jak przy ponowieniu: bez flagi odmowa przed KSeF."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.faktury import wystaw as faktury_wystaw
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        podsumowanie = faktury_wystaw.podsumowanie_ponowienia(conn, args.id, dzisiaj=date.today())
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Zamykanie szkicu {podsumowanie.numer} (id={args.id}): próba w środowisku "
+        f"{podsumowanie.srodowisko or 'brak próby'}."
+    )
+    if podsumowanie.srodowisko == "prod" and not args.potwierdzam_srodowisko:
+        print(
+            "ODMOWA: próba poszła do środowiska prod. Podaj --potwierdzam-srodowisko, żeby jawnie potwierdzić "
+            "odpytanie produkcyjnego KSeF. Nic nie zapisano."
+        )
+        conn.close()
+        return 1
+    try:
+        wynik = klienci_polecenia.zamknij_szkic_nie_do_ponowienia(
+            cfg,
+            conn,
+            args.id,
+            kontekst=_kontekst(cfg, f"faktury zamknij-szkic {args.id}"),
+            uzasadnienie=args.uzasadnienie,
+            potwierdzono=args.potwierdzam,
+        )
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    conn.close()
+    rozstrzygniecie = wynik.rozstrzygniecie
+    print(f"Szkic {rozstrzygniecie.numer} (id={rozstrzygniecie.faktura_id}) zamknięty jako odrzucona.")
+    print(
+        "  faktura nie jest w obrocie; zastępcza: `python -m eliczydlo faktury wystaw --zastepuje "
+        f"{rozstrzygniecie.numer} ...`."
+    )
     return 0
 
 
@@ -22579,6 +22666,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     ponow_parser.add_argument("--id", required=True, type=int, help="id szkicu faktury sprzedaży")
+    ponow_parser.add_argument(
+        "--potwierdzam-srodowisko",
+        dest="potwierdzam_srodowisko",
+        action="store_true",
+        help=(
+            "wymagane, gdy próba szkicu poszła do środowiska prod: jawne potwierdzenie wysyłki "
+            "do produkcyjnego KSeF (ta sama flaga co przy `faktury wystaw`)"
+        ),
+    )
     wystaw_parser = faktury_sub.add_parser(
         "wystaw", help="wystaw fakturę sprzedaży (jedna lub więcej pozycji) i wyślij do KSeF (albo offline24)"
     )
@@ -23315,6 +23411,33 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--seria", choices=("FV", "ZAL", "ROZ"), default="FV", help="seria przerwanego szkicu, domyślnie FV"
     )
     odepnij_parser.set_defaults(faktury_polecenie="odepnij-zastepowana")
+
+    zamknij_szkic_parser = faktury_sub.add_parser(
+        "zamknij-szkic",
+        help=(
+            "zamknij szkic po próbie bez wyniku, którego nie da się ponowić (brak albo zmiana XML): "
+            "po ponownym zapytaniu KSeF faktura staje się odrzucona i można wystawić zastępczą"
+        ),
+    )
+    zamknij_szkic_parser.add_argument("--id", type=int, required=True, metavar="ID", help="id szkicu faktury sprzedaży")
+    zamknij_szkic_parser.add_argument(
+        "--uzasadnienie", required=True, help="co sprawdzono i dlaczego szkicu nie da się ponowić"
+    )
+    zamknij_szkic_parser.add_argument(
+        "--potwierdzam",
+        dest="potwierdzam",
+        action="store_true",
+        help="jawne potwierdzenie zamknięcia szkicu (faktura przestaje być w obrocie)",
+    )
+    zamknij_szkic_parser.add_argument(
+        "--potwierdzam-srodowisko",
+        dest="potwierdzam_srodowisko",
+        action="store_true",
+        help=(
+            "wymagane, gdy próba szkicu poszła do środowiska prod: odpytanie KSeF idzie do produkcyjnego KSeF"
+        ),
+    )
+    zamknij_szkic_parser.set_defaults(faktury_polecenie="zamknij-szkic")
 
     dokoncz_parser = faktury_sub.add_parser(
         "dokoncz-ksiegowanie",
@@ -28092,6 +28215,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "ponow-wysylke":
         return _polecenie_faktury_ponow_wysylke(args)
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "zamknij-szkic":
+        return _polecenie_faktury_zamknij_szkic(args)
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "wystaw":
         return _polecenie_faktury_wystaw(args)
 
