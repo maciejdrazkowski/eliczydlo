@@ -276,7 +276,8 @@ def test_ewidencja_roznic_idzie_za_wybranym_okresem_a_nie_ostatnim(
         data_od=date(ROK + 1, 1, 1),
         data_do=date(ROK + 1, 12, 31),
     )
-    zaloguj(klient, zegar)
+    # Sesja z fixture `csrf_sesji` już jest zalogowana. Drugie logowanie w tym samym kroku TOTP
+    # odrzuca program jako już użyty kod, więc tu go nie powtarzamy.
     odp_2026 = klient.get(f"/cit?okres_id={okres_2026}")
     assert "Dywidenda" in html.unescape(odp_2026.text)
     kontekst = _kontekst(ustawienia)
