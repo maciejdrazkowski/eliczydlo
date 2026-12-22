@@ -5114,7 +5114,7 @@ def _pozycja_vat_ue(za: str, dzisiaj: date) -> PozycjaSkrzynki:
         cel_nawigacji="VAT i JPK",
         naprawa=(
             f"python -m eliczydlo vat-ue generuj --okres {za} --rodzaj VAT-UE; "
-            f"po złożeniu: python -m eliczydlo vat-ue zloz --okres {za} --sha256 <skrót>"
+            f"po złożeniu: python -m eliczydlo vat-ue zloz --okres {za} --zlozono RRRR-MM-DD --sha256 <skrót>"
         ),
     )
 
