@@ -325,9 +325,9 @@ def zapisz_doreczenie_interpretacji(
     Data zapisuje się raz, bo od niej liczy się ochrona z art. 14k i 14m."""
     with operacja(conn, kontekst), transakcja(conn):
         _nie_uniewazniony(conn, "interpretacja_indywidualna", wpis_id, "Wniosek")
-        zlozenie_s, wydanie_s, dor_s, zamkniecie_s = _wiersz(
+        zlozenie_s, wydanie_s, dor_s, zamkniecie_s, zmiana_s = _wiersz(
             conn, "interpretacja_indywidualna", wpis_id,
-            "data_zlozenia, data_wydania, data_doreczenia, zamkniecie", "interpretacji indywidualnej",
+            "data_zlozenia, data_wydania, data_doreczenia, zamkniecie, data_zmiany", "interpretacji indywidualnej",
         )
         if zamkniecie_s is not None:
             raise NieprawidloweDaneError(
@@ -349,6 +349,14 @@ def zapisz_doreczenie_interpretacji(
             raise NieprawidloweDaneError(
                 f"Doręczenie {doreczenie.isoformat()} jest przed wydaniem {wydanie_s}.",
                 kod="ordynacja.doreczenie_przed_wydaniem",
+            )
+        # Zmiana wpisana przed doręczeniem (milcząca) nie może mieć doręczenia po sobie: CHECK
+        # `data_zmiany >= data_doreczenia` w migracji 0242. Odmowa zamiast błędu bazy.
+        if zmiana_s is not None and doreczenie > date.fromisoformat(zmiana_s):
+            raise NieprawidloweDaneError(
+                f"Doręczenie {doreczenie.isoformat()} jest po zmianie interpretacji {zmiana_s}, więc nie wchodzi "
+                "do wpisu. Doręczona zmiana wymaga daty zmiany nie wcześniejszej niż doręczenie.",
+                kod="ordynacja.doreczenie_po_zmianie",
             )
         conn.execute(
             "UPDATE interpretacja_indywidualna SET data_doreczenia = ? WHERE id = ?",
@@ -466,6 +474,12 @@ def zapisz_zmiane_interpretacji(
             None if dor_s is None else date.fromisoformat(dor_s),
         )
         zmiana = _data(data_zmiany, "Data zmiany")
+        if wydanie_s is not None and zmiana < date.fromisoformat(wydanie_s):
+            raise NieprawidloweDaneError(
+                f"Zmiana {zmiana.isoformat()} jest przed wydaniem interpretacji {wydanie_s}. Zmiana dotyczy wydanej "
+                "interpretacji, więc jej data nie może być wcześniejsza.",
+                kod="ordynacja.zmiana_przed_wydaniem",
+            )
         if dor_s is not None:
             if zmiana < date.fromisoformat(dor_s):
                 raise NieprawidloweDaneError(
@@ -808,14 +822,18 @@ def zapisz_mdr_schemat(
     rola: str,
     data_zdarzenia: str,
     podstawa: str | None = None,
+    data_otrzymania: str | None = None,
 ) -> int:
     """Wpisuje schemat podatkowy do przekazania w 30 dni (MDR-1). `data_zdarzenia` to najwcześniejsze
-    z art. 86b § 1 pkt 1 i 2 (udostępnienie, przygotowanie, pierwsza czynność) albo art. 86c § 1."""
+    z art. 86b § 1 pkt 1 i 2 (udostępnienie, przygotowanie, pierwsza czynność) albo art. 86c § 1.
+    `data_otrzymania` to dzień, w którym korzystający otrzymał informację o obowiązku od promotora (art. 86c § 5).
+    Wymagana przy podstawie `poinformowany_o_obowiazku`, zabroniona przy innych; nie może być przed zdarzeniem."""
     if rola not in ("promotor", "korzystajacy"):
         raise NieprawidloweDaneError(
             "Rola to „promotor” albo „korzystajacy”.", kod="ordynacja.zla_rola_mdr"
         )
     zdarzenie = _data(data_zdarzenia, "Data zdarzenia")
+    otrzymano = _data_opcjonalna(data_otrzymania, "Data otrzymania informacji")
     if rola == "korzystajacy":
         if podstawa not in podatki_ordynacja.PODSTAWY_KORZYSTAJACEGO:
             raise NieprawidloweDaneError(
@@ -828,18 +846,76 @@ def zapisz_mdr_schemat(
             "Podstawa dotyczy tylko korzystającego (art. 86c § 1), promotor jej nie wpisuje.",
             kod="ordynacja.podstawa_tylko_korzystajacego",
         )
+    if podstawa == "poinformowany_o_obowiazku":
+        if otrzymano is None:
+            raise NieprawidloweDaneError(
+                "Przy poinformowaniu o obowiązku podaj datę otrzymania informacji od promotora: od niej liczy się "
+                "termin 14 dni (art. 86c § 5 Ordynacji).",
+                kod="ordynacja.brak_daty_otrzymania",
+            )
+        if otrzymano < zdarzenie:
+            raise NieprawidloweDaneError(
+                f"Otrzymanie informacji {otrzymano.isoformat()} jest przed zdarzeniem {zdarzenie.isoformat()}.",
+                kod="ordynacja.otrzymanie_przed_zdarzeniem",
+            )
+    elif otrzymano is not None:
+        raise NieprawidloweDaneError(
+            "Data otrzymania dotyczy tylko korzystającego poinformowanego o obowiązku (art. 86c § 1 pkt 3, § 5).",
+            kod="ordynacja.otrzymanie_tylko_poinformowanego",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = wymagany_lastrowid(
             conn.execute(
-                "INSERT INTO mdr_informacja (rodzaj, rola, podstawa, data_zdarzenia) VALUES ('schemat', ?, ?, ?)",
-                (rola, podstawa, zdarzenie.isoformat()),
+                "INSERT INTO mdr_informacja (rodzaj, rola, podstawa, data_zdarzenia, otrzymano) "
+                "VALUES ('schemat', ?, ?, ?, ?)",
+                (rola, podstawa, zdarzenie.isoformat(), None if otrzymano is None else otrzymano.isoformat()),
             )
         )
         _dziennik(
             conn, "mdr_schemat_dodany", ENCJA_MDR, id_nowy,
             rola=rola, podstawa=podstawa, data_zdarzenia=zdarzenie.isoformat(),
+            otrzymano=None if otrzymano is None else otrzymano.isoformat(),
         )
     return id_nowy
+
+
+def zapisz_mdr_otrzymano(conn: sqlite3.Connection, kontekst: Kontekst, *, wpis_id: int, data_otrzymania: str) -> None:
+    """Uzupełnia datę otrzymania informacji o obowiązku dla wpisu sprzed migracji 0428 (art. 86c § 5). Tylko
+    korzystający poinformowany o obowiązku, przed przekazaniem, i raz: wpis z datą nie jest nadpisywany."""
+    with operacja(conn, kontekst), transakcja(conn):
+        _nie_uniewazniony(conn, "mdr_informacja", wpis_id, "Informacja MDR")
+        rola_s, podstawa_s, zdarzenie_s, otrzymano_s, przekazano_s = _wiersz(
+            conn, "mdr_informacja", wpis_id, "rola, podstawa, data_zdarzenia, otrzymano, przekazano",
+            "informacji MDR",
+        )
+        if rola_s != "korzystajacy" or podstawa_s != "poinformowany_o_obowiazku":
+            raise NieprawidloweDaneError(
+                "Data otrzymania dotyczy tylko korzystającego poinformowanego o obowiązku.",
+                kod="ordynacja.otrzymanie_tylko_poinformowanego",
+            )
+        if otrzymano_s is not None:
+            raise NieprawidloweDaneError(
+                f"Informacja nr {wpis_id} ma już datę otrzymania {otrzymano_s}.", kod="ordynacja.otrzymanie_juz_wpisane",
+            )
+        if przekazano_s is not None:
+            raise NieprawidloweDaneError(
+                f"Informacja nr {wpis_id} ma już datę przekazania {przekazano_s}.", kod="ordynacja.mdr_juz_przekazana",
+            )
+        otrzymano = _data(data_otrzymania, "Data otrzymania informacji")
+        if otrzymano < date.fromisoformat(zdarzenie_s):
+            raise NieprawidloweDaneError(
+                f"Otrzymanie informacji {otrzymano.isoformat()} jest przed zdarzeniem {zdarzenie_s}.",
+                kod="ordynacja.otrzymanie_przed_zdarzeniem",
+            )
+        conn.execute("UPDATE mdr_informacja SET otrzymano = ? WHERE id = ?", (otrzymano.isoformat(), wpis_id))
+        dziennik.zapisz(
+            conn,
+            operacja="mdr_otrzymanie_wpisane",
+            encja=ENCJA_MDR,
+            encja_id=wpis_id,
+            dane_przed={"otrzymano": None},
+            dane_po={"otrzymano": otrzymano.isoformat()},
+        )
 
 
 def zapisz_mdr_stosowanie(
@@ -855,6 +931,11 @@ def zapisz_mdr_stosowanie(
         try:
             kwota = Decimal(korzysc.strip().replace(",", "."))
         except InvalidOperation:
+            raise NieprawidloweDaneError(
+                f"„{korzysc}” nie jest kwotą w złotych, wpisz np. 1500,00.", kod="ordynacja.zla_kwota"
+            )
+        # `Decimal` przyjmuje NaN i Infinity bez wyjątku; takiej kwoty nie wolno zapisać w rejestrze.
+        if not kwota.is_finite():
             raise NieprawidloweDaneError(
                 f"„{korzysc}” nie jest kwotą w złotych, wpisz np. 1500,00.", kod="ordynacja.zla_kwota"
             )

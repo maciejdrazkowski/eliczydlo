@@ -22,6 +22,7 @@ skrzynkę przez `uslugi.skrzynka._pozycje_call_off`, CLI przez `main(argv)`."""
 from __future__ import annotations
 
 from datetime import date, datetime
+import csv
 from decimal import Decimal
 
 import pytest
@@ -34,6 +35,7 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.rejestr_vat import eksport as rv_eksport
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
@@ -497,6 +499,7 @@ def test_numeracja_wew_przemieszczenie_przed_dokumentem_wewnetrznym_dostaje_0002
     cfg, conn = cfg_i_baza
     _wdt(cfg, conn)
     uslugi_rejestr_vat.zapisz_dokument_wewnetrzny(
+        cfg,
         conn,
         kontekst=_kontekst(),
         rodzaj="przekazanie",
@@ -1103,6 +1106,7 @@ def test_anulowany_wdt_znika_z_jpk_i_zostaje_z_numerem(cfg_i_baza):
     assert dane.zbierz(conn, "2027-04").k_21 == Decimal("20000.00")
 
     numer = uslugi_rejestr_vat.anuluj_przemieszczenie(
+        cfg,
         conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka: zła kwota"
     )
 
@@ -1122,6 +1126,7 @@ def test_drugi_identyczny_wpis_po_anulowaniu_pierwszego_zostaje_jeden(cfg_i_baza
     assert dane.zbierz(conn, "2027-04").k_21 == Decimal("40000.00")
 
     uslugi_rejestr_vat.anuluj_przemieszczenie(
+        cfg,
         conn, kontekst=_kontekst(), dowod="WEW/2027/0002", powod="podwójny wpis"
     )
 
@@ -1133,12 +1138,12 @@ def test_anulowanie_bez_powodu_i_drugi_raz_jest_odmowa(cfg_i_baza):
     _wdt(cfg, conn)
     _dowod(conn, "WEW/2027/0001", "2027-05-10")
     with pytest.raises(NieprawidloweDaneError, match="wymaga powodu"):
-        uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="  ")
+        uslugi_rejestr_vat.anuluj_przemieszczenie(cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="  ")
     assert dane.zbierz(conn, "2027-04").k_21 == Decimal("20000.00")
 
-    uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka")
+    uslugi_rejestr_vat.anuluj_przemieszczenie(cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka")
     with pytest.raises(NieprawidloweDaneError, match="został już anulowany"):
-        uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="znowu")
+        uslugi_rejestr_vat.anuluj_przemieszczenie(cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="znowu")
     assert conn.execute("SELECT anulowany_powod FROM rejestr_vat_przemieszczenie").fetchone() == ("pomyłka",)
 
 
@@ -1149,6 +1154,7 @@ def test_anulowanie_wdt_po_rozliczeniu_otwiera_wysylke_z_powrotem(cfg_i_baza):
     assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).zamknieta
 
     uslugi_rejestr_vat.anuluj_przemieszczenie(
+        cfg,
         conn, kontekst=_kontekst(), dowod="WEW/2028/0001", powod="rozliczono omyłkowo"
     )
 
@@ -1179,6 +1185,210 @@ def test_anulowanie_wysylki_bez_zdarzen_zdejmuje_ja_z_vat_ue(cfg_i_baza):
 
     assert vat_dane.zbierz(conn, "2027-01").pozycje == {}
     assert rv_przemieszczenia.otwarte(conn) == ()
+
+
+def test_zapis_wnt_w_zamknietym_miesiacu_odmawia_bez_wiersza(cfg_i_baza):
+    """WNT z 20.04.2027 ma obowiązek 15.05, więc wchodzi w maj. Maj zamknięty: odmowa, bez wiersza i bez numeru WEW."""
+    cfg, conn = cfg_i_baza
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2027-05')")
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError, match="jest zamknięty") as blad:
+        uslugi_rejestr_vat.zapisz_przemieszczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(),
+            rodzaj="wnt",
+            data="2027-04-20",
+            kraj="DE",
+            nr_vat_ue="DE123456789",
+            wartosc="100000,00",
+            stawka="23",
+            odliczenie="tak",
+        )
+
+    assert blad.value.kod == "rejestr_vat.zamkniety_miesiac"
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
+
+
+def _wiersze_csv(sciezka) -> list[dict[str, str]]:
+    with sciezka.open(encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def test_eksport_rejestru_ma_wnt_z_przemieszczenia_z_kwotami_jpk(cfg_i_baza, tmp_path):
+    """WNT 100 000 zl z 20.04.2027 (23 %, prawo pelne) ma obowiazek 15.05, wiec okres 2027-05. Kwoty liczone recznie:
+    100 000,00 x 23 % = 23 000,00. Eksport sprzedazy i zakupu ma te same kwoty co JPK, a rok z samym przemieszczeniem daje plik."""
+    cfg, conn = cfg_i_baza
+    uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        rodzaj="wnt",
+        data="2027-04-20",
+        kraj="DE",
+        nr_vat_ue="DE123456789",
+        wartosc="100000,00",
+        stawka="23",
+        odliczenie="tak",
+    )
+    jpk = dane.zbierz(conn, "2027-05")
+    [sprzedaz_csv] = uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn)
+    [zakup_csv] = uslugi_rejestr_vat.eksportuj_zakup(cfg, conn)
+
+    assert [(w["k_23"], w["k_24"]) for w in _wiersze_csv(sprzedaz_csv)] == [("100000.00", "23000.00")]
+    assert [(w["k_42"], w["k_43"]) for w in _wiersze_csv(zakup_csv)] == [("100000.00", "23000.00")]
+    assert (jpk.k_23, jpk.k_24, jpk.k_42, jpk.k_43) == (
+        Decimal("100000.00"),
+        Decimal("23000.00"),
+        Decimal("100000.00"),
+        Decimal("23000.00"),
+    )
+
+    miesieczny = rv_eksport.eksportuj_zakup_okres(conn, "2027-05", tmp_path / "zakup-maj.csv")
+    assert [w["k_43"] for w in _wiersze_csv(miesieczny)] == ["23000.00"]
+
+
+def test_eksport_bez_nieanulowanego_wnt_nie_ma_pliku_roku(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        rodzaj="wnt",
+        data="2027-04-20",
+        kraj="DE",
+        nr_vat_ue="DE123456789",
+        wartosc="100000,00",
+        stawka="23",
+        odliczenie="tak",
+    )
+    uslugi_rejestr_vat.anuluj_przemieszczenie(
+        cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka"
+    )
+
+    assert uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn) == []
+    assert uslugi_rejestr_vat.eksportuj_zakup(cfg, conn) == []
+
+
+def _suma_csv(wiersze: list[dict[str, str]], kolumna: str) -> Decimal:
+    return sum((Decimal(w[kolumna]) for w in wiersze if w[kolumna]), Decimal("0"))
+
+
+def test_eksport_wdt_z_dowodem_w_terminie_to_k21_w_okresie_obowiazku(cfg_i_baza, tmp_path):
+    """WDT 15.03.2027 ma obowiązek w kwietniu 2027. Dowód 10.05.2027 jest przed terminem 25.05.2027, więc 0 % w kwietniu.
+    Ręcznie: K_21 = 10 000,00 zł. Eksport kwietnia i roku niesie ten wiersz, a suma równa się K_21 JPK za kwiecień."""
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn, wartosc="10000,00")
+    _dowod(conn, "WEW/2027/0001", "2027-05-10")
+
+    kwiecien = _wiersze_csv(rv_eksport.eksportuj_sprzedaz_okres(conn, "2027-04", tmp_path / "kwiecien.csv"))
+    assert [(w["okres"], w["dowod_sprzedazy"], w["k_21"], w["k_19"]) for w in kwiecien] == [
+        ("2027-04", "WEW/2027/0001", "10000.00", "")
+    ]
+    assert _suma_csv(kwiecien, "k_21") == dane.zbierz(conn, "2027-04").k_21 == Decimal("10000.00")
+    assert _wiersze_csv(rv_eksport.eksportuj_sprzedaz_okres(conn, "2027-06", tmp_path / "czerwiec.csv")) == []
+
+    [rocznik] = uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn)
+    assert [w["okres"] for w in _wiersze_csv(rocznik)] == ["2027-04"]
+
+
+def test_eksport_wdt_bez_stawki_krajowej_nie_wchodzi_jak_do_jpk(cfg_i_baza, tmp_path):
+    """Bez dowodu i bez stawki WDT nie ma w JPK (pozycja do uzupełnienia), więc nie ma też w eksporcie."""
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn, wartosc="10000,00")
+
+    assert _wiersze_csv(rv_eksport.eksportuj_sprzedaz_okres(conn, "2027-06", tmp_path / "czerwiec.csv")) == []
+    assert len(dane.zbierz(conn, "2027-06").odmowy_pozycji) == 1
+
+
+def test_eksport_wdt_bez_dowodu_ze_stawka_23_to_k19_i_k20_dwa_okresy_dalej(cfg_i_baza, tmp_path):
+    """Bez dowodu kwiecień nie ma 0 %, a dostawa wykazuje się ze stawką krajową w czerwcu (art. 42 ust. 12 pkt 2).
+    Ręcznie: 10 000,00 zł × 23 % = 2 300,00 zł VAT. Eksport kwietnia jest pusty, czerwiec niesie K_19 i K_20 i zgadza się z JPK."""
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn, wartosc="10000,00")
+    uslugi_rejestr_vat.zapisz_stawke_przemieszczenia(
+        conn, kontekst=_kontekst(), numer="WEW/2027/0001", stawka_vat="23"
+    )
+
+    assert _wiersze_csv(rv_eksport.eksportuj_sprzedaz_okres(conn, "2027-04", tmp_path / "kwiecien.csv")) == []
+    czerwiec = _wiersze_csv(rv_eksport.eksportuj_sprzedaz_okres(conn, "2027-06", tmp_path / "czerwiec.csv"))
+    assert [(w["dowod_sprzedazy"], w["k_19"], w["k_20"], w["k_21"]) for w in czerwiec] == [
+        ("WEW/2027/0001", "10000.00", "2300.00", "")
+    ]
+    jpk = dane.zbierz(conn, "2027-06")
+    assert (jpk.k_19, jpk.k_20) == (Decimal("10000.00"), Decimal("2300.00"))
+    assert (_suma_csv(czerwiec, "k_19"), _suma_csv(czerwiec, "k_20")) == (jpk.k_19, jpk.k_20)
+
+
+def test_eksport_rok_z_wdt_wykazanym_dopiero_w_nastepnym_roku_daje_plik_tylko_dla_tego_roku(cfg_i_baza):
+    """WDT 15.11.2027 ma obowiązek w grudniu 2027. Bez dowodu wykazuje się ze stawką krajową w lutym 2028 (grudzień + 2).
+    Rok 2027 nie ma wiersza WDT, więc plik za 2027 nie powstaje. Plik za 2028 niesie K_19 5 000,00 i K_20 1 150,00 (5 000,00 × 23 %)."""
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn, data="2027-11-15", wartosc="5000,00")
+    uslugi_rejestr_vat.zapisz_stawke_przemieszczenia(
+        conn, kontekst=_kontekst(), numer="WEW/2027/0001", stawka_vat="23"
+    )
+
+    pliki = uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn)
+
+    assert [p.name for p in pliki] == ["rejestr-vat-sprzedaz-2028.csv"]
+    assert [(w["okres"], w["k_19"], w["k_20"]) for w in _wiersze_csv(pliki[0])] == [("2028-02", "5000.00", "1150.00")]
+
+
+def _zloz_recznie(conn, rodzaj: str, okres: str) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', ?, ?, '2027-04-20', 'przyjete', 'recznie')",
+        (rodzaj, okres),
+    )
+    conn.commit()
+
+
+def test_anulowanie_wysylki_z_marca_przy_zlozonym_vat_ue_mowi_o_korekcie_vat_ue_nie_jpk(cfg_i_baza, monkeypatch):
+    """JPK za marzec jest też złożony, a komunikat i tak mówi tylko o VAT-UE: wysyłka call-off idzie do grupy 4
+    VAT-UE, a nie do ewidencji JPK."""
+    cfg, conn = cfg_i_baza
+    _zloz_recznie(conn, "JPK_V7M", "2027-03")
+    monkeypatch.setattr(uslugi_vat_ue, "zlozona", lambda _conn, okres: okres == "2027-03")
+    _wysylka(cfg, conn, data_wysylki="2027-03-10", data_wprowadzenia="2027-03-10")
+
+    komunikat = uslugi_rejestr_vat.anuluj_call_off(conn, kontekst=_kontekst(), call_off_id=1, powod="zły nabywca")
+
+    assert "korektę VAT-UE" in komunikat
+    assert "(art. 101 ustawy o VAT)" in komunikat
+    assert "JPK" not in komunikat
+    assert "art. 109" not in komunikat
+
+
+def test_anulowanie_wysylki_z_marca_bez_zlozonego_vat_ue_nie_dopisuje_korekty(cfg_i_baza, monkeypatch):
+    cfg, conn = cfg_i_baza
+    _zloz_recznie(conn, "JPK_V7M", "2027-03")
+    monkeypatch.setattr(uslugi_vat_ue, "zlozona", lambda _conn, _okres: False)
+    _wysylka(cfg, conn, data_wysylki="2027-03-10", data_wprowadzenia="2027-03-10")
+
+    komunikat = uslugi_rejestr_vat.anuluj_call_off(conn, kontekst=_kontekst(), call_off_id=1, powod="zły nabywca")
+
+    assert komunikat == "Anulowano wysyłkę call-off 1."
+
+
+def test_anulowanie_wylaczenia_nie_dopisuje_zdania_o_jpk_ani_vat_ue(cfg_i_baza, monkeypatch):
+    """Wyłączenie z art. 13 ust. 4 nie ma kwot i nie wchodzi do JPK ani VAT-UE, więc komunikat nie mówi o korekcie."""
+    cfg, conn = cfg_i_baza
+    uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
+        conn, kontekst=_kontekst(), rodzaj="wylaczenie", data="2027-05-02", kraj="DE", wartosc="3000,00",
+        punkt="6", opis="Maszyna", ilosc="1 szt.",
+    )
+    _zloz_recznie(conn, "JPK_V7M", "2027-05")
+    monkeypatch.setattr(uslugi_vat_ue, "zlozona", lambda _conn, _okres: True)
+
+    komunikat = uslugi_rejestr_vat.anuluj_przemieszczenie(
+        cfg,
+        conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka"
+    )
+
+    assert komunikat == "Anulowano przemieszczenie WEW/2027/0001."
 
 
 def test_anulowany_powrot_wraca_do_pozostalej_wartosci_wysylki(cfg_i_baza):
@@ -1352,10 +1562,11 @@ def test_wylaczenie_z_zywym_ustaniem_nie_anuluje_sie_bez_wdt(cfg_i_baza):
     )
     with pytest.raises(NieprawidloweDaneError, match="Najpierw anuluj ten WDT"):
         uslugi_rejestr_vat.anuluj_przemieszczenie(
+            cfg,
             conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka"
         )
 
-    uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0002", powod="pomyłka")
+    uslugi_rejestr_vat.anuluj_przemieszczenie(cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0002", powod="pomyłka")
     assert uslugi_rejestr_vat.otwarte_wylaczenia(conn).startswith("WEW/2027/0001  wyjazd 2027-02-10")
     assert dane.zbierz(conn, "2027-03").k_21 == Decimal("0")
 

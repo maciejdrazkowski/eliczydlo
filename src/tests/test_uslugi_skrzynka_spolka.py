@@ -264,14 +264,18 @@ def _skrzynka(podmiot: Podmiot) -> uslugi_skrzynka.Skrzynka:
 
 
 def test_ryczalt_nie_ma_cit8_ani_zaliczek_cit_w_skrzynce(spolka_ryczalt_po_roku: Podmiot) -> None:
-    """Spółka na ryczałcie od dochodów spółek (art. 28h ust. 1 ustawy o CIT) rozlicza CIT poza programem: nie ma
-    jej CIT-8 za 2025 (termin 31.03.2026) ani zaliczek CIT. Przed poprawką termin CIT-8 wisiał na liście, a zaliczka
-    dawała zdanie o braku kolejnej zaliczki. Zostaje jeden brak z powodem."""
-    tytuly = [p.tytul for p in _skrzynka_w_dniu(spolka_ryczalt_po_roku, date(2026, 2, 10)).pozycje]
+    """Spółka na ryczałcie od dochodów spółek (art. 28h ust. 1 ustawy o CIT) nie ma CIT-8 ani zaliczek CIT. Zamiast CIT-8
+    ma CIT-8E za 2025 (art. 28r ust. 1), termin 31.03.2026. Brak zaliczek to fakt, który program zna, więc nie jest
+    pozycją „Zablokowane" i nie zostaje w Skrzynce na stałe."""
+    pozycje = _skrzynka_w_dniu(spolka_ryczalt_po_roku, date(2026, 2, 10)).pozycje
+    tytuly = [p.tytul for p in pozycje]
 
     assert not [t for t in tytuly if t.startswith("CIT-8 za okres obrotowy")], tytuly
     assert not [t for t in tytuly if t.startswith("Brak kolejnej zaliczki CIT")], tytuly
-    assert [t for t in tytuly if t.startswith("Ryczałt od dochodów spółek")], tytuly
+    assert not [p for p in pozycje if p.kategoria == "Zablokowane" and "ryczałt" in p.tytul.lower()], tytuly
+    cit8e = [p for p in pozycje if p.tytul.startswith("CIT-8E za 2025 r.")]
+    assert len(cit8e) == 1
+    assert cit8e[0].termin == date(2026, 3, 31)
 
 
 def _skrzynka_w_dniu(podmiot: Podmiot, dzisiaj: date) -> uslugi_skrzynka.Skrzynka:

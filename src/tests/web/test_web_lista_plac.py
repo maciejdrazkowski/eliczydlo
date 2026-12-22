@@ -8,6 +8,7 @@ umowa o pracę, PIT-2, KUP 250, stopa 1,67%).
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -230,6 +231,47 @@ def test_nieobecnosc_331_ze_strony_i_z_cli_to_ten_sam_wiersz(
     ) == [
         (anna, "331", "2026-11-01", "2026-11-10", 10, "1600.00"),
         (jan, "331", "2026-11-01", "2026-11-10", 10, "1600.00"),
+    ]
+
+
+@pokrywa_mutacje("dodaj_nieobecnosc_listy_plac")
+def test_zwykla_choroba_z_pustym_polem_podstawy_zapisuje_sie_bez_wymagania(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """„Podstawa przejęta od płatnika” jest potrzebna tylko przy kontynuacji. Zwykła choroba zostawia pole puste:
+    przeglądarka go nie wymaga (w znaczniku nie ma `required`), a nieobecność zapisuje się z podstawą z 12 list."""
+    _umowa(klient, csrf_sesji, od="2025-01-01")
+    _stopa(klient, csrf_sesji)
+    kontekst = kontekst_testowy("zwykla choroba bez podstawy przejetej")
+    anna = _id_umowy(ustawienia)
+    _historia_12(ustawienia.cfg, baza_ksiegowa, kontekst, anna)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia, nieobecnosci="wystepuja")
+    _ewidencja_uslugi(ustawienia.cfg, baza_ksiegowa, kontekst, lista_id, anna)
+    baza_ksiegowa.commit()
+
+    html = klient.get(f"{URL}?lista={lista_id}").text
+    znacznik = re.search(r'<input[^>]*name="podstawa_przejeta"[^>]*>', html)
+    assert znacznik is not None
+    assert "required" not in znacznik.group(0)
+
+    odp = klient.post(
+        f"{URL}/nieobecnosc",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "n",
+            "lista_id": str(lista_id),
+            "umowa_id": str(anna),
+            "okres_od": "2026-11-01",
+            "okres_do": "2026-11-10",
+            "przyczyna": "brak",
+            "czas_pracy": czas_pracy_tak("2026-11"),
+            "dni_u_innych": "0",
+            "podstawa_przejeta": "",
+        },
+    )
+    assert "Dopisano nieobecność" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT kod_swiadczenia, liczba_dni, kwota FROM nieobecnosc_listy_plac") == [
+        ("331", 10, "1600.00")
     ]
 
 
@@ -608,15 +650,16 @@ def test_pozycja_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, konto, csrf_s
     assert wiersze(ustawienia, "SELECT netto FROM pozycja_listy_plac") == [("4420.43",)]
 
 
-def test_udana_pozycja_przeladowuje_widok_bez_nowego_tokenu(klient, konto, csrf_sesji, ustawienia):
-    """Po udanym dodaniu pozycji odpowiedź przeładowuje widok (HX-Refresh), a formularz zostaje przy tym samym tokenie.
-    Kolejne wysłanie z innymi danymi jest nowym zapisem (skrót danych w kluczu operacji)."""
+def test_udana_pozycja_zostaje_na_ekranie_z_odsylaczem(klient, konto, csrf_sesji, ustawienia):
+    """Potwierdzenie z numerem listy i kwotami nie przeładowuje widoku: przeładowanie zgubiłoby wynik, więc zostaje
+    na ekranie z odsyłaczem „Odśwież widok” do tej samej listy."""
     _umowa(klient, csrf_sesji)
     _stopa(klient, csrf_sesji)
     lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
     odp = _pozycja(klient, csrf_sesji, TOKEN + "h", lista_id, _id_umowy(ustawienia))
     assert "Dodano pozycję" in odp.text, odp.text
-    assert odp.headers.get("HX-Refresh") == "true"
+    assert "HX-Refresh" not in odp.headers
+    assert f'href="{URL}?lista={lista_id}"' in odp.text
 
 
 def test_pozycja_na_starszej_liscie_odsyla_do_niej_a_nie_do_najnowszej(klient, konto, csrf_sesji, ustawienia):

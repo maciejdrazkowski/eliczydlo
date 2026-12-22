@@ -832,6 +832,16 @@ def pozycje(conn: sqlite3.Connection, *, rok: int) -> tuple[Podstawa, ...]:
     return tuple(_podstawa_z_wiersza(w) for w in wiersze)
 
 
+def niezaplacone(conn: sqlite3.Connection) -> tuple[Podstawa, ...]:
+    """Pozycje podstawy, od których wpłacono mniej niż należny ryczałt, według terminu wpłaty. Czysty odczyt."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        f"SELECT {_KOLUMNY_PODSTAWY} FROM estonski_podstawa WHERE zaplacono_grosze < ryczalt_grosze "
+        "ORDER BY termin_wplaty, id",
+    ).fetchall()
+    return tuple(_podstawa_z_wiersza(w) for w in wiersze)
+
+
 def zestawienie(conn: sqlite3.Connection, *, rok: int) -> Zestawienie:
     """Stan ryczałtu za rok: zawiadomienia, oświadczenia i pozycje. Czysty odczyt.
 

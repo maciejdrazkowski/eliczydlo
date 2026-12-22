@@ -335,7 +335,7 @@ def test_zmiana_chorobowej_od_dnia_zostawia_skladke_wczesniejszych_miesiecy(tmp_
 def test_zmiana_chorobowej_odmawia_bez_dnia_zlego_miesiaca_i_daty_bez_potwierdzenia(tmp_path, przecietne_2026):
     """Zmiana, która już działa, wymaga pierwszego dnia miesiąca z wniosku. Data w środku miesiąca i data
     spoza okresu odmawiają kodem okresu. Data przeszła bez potwierdzenia, że to dzień z wniosku, odmawia kodem daty.
-    Pierwsza odpowiedź nie przyjmuje dnia wcale."""
+    Poprawka od początku okresu bez dnia idzie przez kontrolę korekty DRA."""
     _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
     _zmiana_chorobowej_z_oplata_grudnia(conn)
 
@@ -351,10 +351,36 @@ def test_zmiana_chorobowej_odmawia_bez_dnia_zlego_miesiaca_i_daty_bez_potwierdze
             )
         return blad.value.kod
 
-    assert odmowa(None) == podatki_wspolnik.KOD_CHOROBOWA_OD
+    # Bez dnia poprawka od początku okresu idzie przez kontrolę korekty DRA, bo grudzień jest opłacony.
+    assert odmowa(None) == "podatki.korekta_dra_bez_potwierdzenia"
+    assert odmowa("2026-09-01") == "podatki.korekta_dra_bez_potwierdzenia"
     assert odmowa("2026-11-01") == podatki_wspolnik.KOD_CHOROBOWA_DATA_PRZESZLA
     assert odmowa("2026-12-15") == podatki_wspolnik.KOD_CHOROBOWA_OD
-    assert odmowa("2026-09-01") == podatki_wspolnik.KOD_CHOROBOWA_OD
+    conn.close()
+
+
+def test_poprawka_pierwszej_odpowiedzi_z_oplacona_skladka_odmawia_bez_korekty_dra(tmp_path, przecietne_2026):
+    """Pierwsza odpowiedź „tak” od 1.09 i wpłacona składka za grudzień. Poprawka na „nie” bez dnia zmienia składkę
+    grudnia (chorobowa 0,00 zł zamiast liczonej), więc bez potwierdzenia odmawia kodem korekty DRA i wymienia grudzień.
+    Nic nie zapisuje do okresu ani dziennika. Ręcznie: poprawka zmienia tylko grudzień, bo wrzesień bez wpłaty nie jest rozliczony."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    _zmiana_chorobowej_z_oplata_grudnia(conn)
+    okres_id = podatki_wspolnik.okres_do_zgloszenia(conn).id
+    # Poprawka od początku okresu: `_zmiana_chorobowej_z_oplata_grudnia` ustawia odpowiedź „tak” od razu, bez zmian
+    # z dniem, więc poprawka idzie bez `od_miesiaca_tekst` i liczy rozliczone miesiące okresu.
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.ustaw_chorobowa_wspolnika(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("chorobowa"),
+            chorobowa_tekst="nie",
+            dzisiaj=date(2026, 11, 20),
+        )
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2026-12" in str(blad.value)
+    assert podatki_wspolnik.okres_do_zgloszenia(conn).chorobowa is True
+    assert podatki_wspolnik.zmiany_chorobowej(conn, okres_id) == ()
     conn.close()
 
 
@@ -452,6 +478,46 @@ def test_poprawka_pierwszej_odpowiedzi_bez_rozliczen_przechodzi_bez_dnia(tmp_pat
 
     assert "Poprawiono" in komunikat
     assert podatki_wspolnik.okres_do_zgloszenia(conn).chorobowa is True
+    conn.close()
+
+
+def test_poprawka_pierwszej_odpowiedzi_z_oplaconym_miesiacem_wymaga_korekty_dra(tmp_path, przecietne_2026):
+    """Pierwsza odpowiedź „tak” poprawiona na „nie” bez dnia zmienia składkę grudnia 2026, który jest już opłacony.
+    Bez potwierdzenia usługa odmawia, wymienia grudzień i nic nie zapisuje. Z `potwierdzam_korekte_dra` poprawka idzie,
+    a grudzień trafia do komunikatu i do dziennika jako miesiąc do korekty DRA."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    _zmiana_chorobowej_z_oplata_grudnia(conn)
+    okres_id = podatki_wspolnik.okres_do_zgloszenia(conn).id
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.ustaw_chorobowa_wspolnika(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("chorobowa"),
+            chorobowa_tekst="nie",
+            dzisiaj=date(2026, 11, 20),
+        )
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2026-12" in str(blad.value)
+    assert podatki_wspolnik.okres_do_zgloszenia(conn).chorobowa is True
+    assert podatki_wspolnik.zmiany_chorobowej(conn, okres_id) == ()
+
+    komunikat = uslugi_podatki.ustaw_chorobowa_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("chorobowa"),
+        chorobowa_tekst="nie",
+        potwierdzam_korekte_dra=True,
+        dzisiaj=date(2026, 11, 20),
+    )
+    assert "Poprawiono" in komunikat
+    assert "2026-12" in komunikat
+    assert "korektę DRA" in komunikat
+    assert podatki_wspolnik.okres_do_zgloszenia(conn).chorobowa is False
+    dane_po = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_chorobowa' ORDER BY id DESC LIMIT 1"
+    ).fetchone()[0]
+    assert "2026-12" in dane_po
     conn.close()
 
 

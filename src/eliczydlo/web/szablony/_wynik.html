@@ -1,4 +1,5 @@
 <div class="wynik">
   <p><strong>{{ tytul }}:</strong> <span{% if blad %} class="blad"{% endif %}>{{ tekst }}</span></p>
+  {% if odswiez %}<p><a class="przycisk" href="{{ odswiez }}">Odśwież widok</a></p>{% endif %}
   {% if powtorka %}<p class="przytlumiony">To wynik wcześniejszego zapisu tych samych danych: nic nie zapisano drugi raz. Żeby dodać drugi identyczny wpis, odśwież stronę.</p>{% endif %}
 </div>

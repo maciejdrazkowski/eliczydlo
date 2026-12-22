@@ -23,7 +23,7 @@ from tests.conftest import kontekst_testowy
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027
 from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ, _lista, _stopa
 from tests.test_place_lista import _umowa as _umowa_placowa
-from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem
+from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem, zasiej_osobe_blokowana_ppk
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, bez_nowego_tokenu, liczba_dziennika, tekst_widoczny, wiersze
 
@@ -49,20 +49,34 @@ def _post(klient, csrf, sciezka, token=TOKEN, **pola):
     return klient.post(f"{URL}{sciezka}", data={"csrf": csrf, "token_operacji": token, **pola})
 
 
-def _zatwierdzona_lista_zlecenia_2026(ustawienia, conn) -> None:
-    """Zlecenie 200 zł wypłacone 20.11.2026 na zatwierdzonej liście: płatnik ma wypłatę w roku 2026."""
+def _umowa_zlecenia_jdg(ustawienia, conn) -> tuple[int, int]:
+    """Zleceniobiorca JDG: stopa i umowa zlecenia, bez listy. Zwraca numer umowy i numer osoby z kartoteki."""
     cfg = ustawienia.cfg
     kontekst = kontekst_testowy(reason="zasiew strony PIT-4R", nip=cfg.firma_nip)
     _stopa(cfg, conn, kontekst)
     umowa_id = _umowa_placowa(
         cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", naleznosc_umowy_tekst="200,00",
     )
+    osoba_id = int(conn.execute("SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone()[0])
+    return umowa_id, osoba_id
+
+
+def _zatwierdz_liste_zlecenia_2026(ustawienia, conn, umowa_id: int) -> None:
+    """Zlecenie 200 zł wypłacone 20.11.2026 na zatwierdzonej liście: płatnik ma wypłatę w roku 2026."""
+    cfg = ustawienia.cfg
+    kontekst = kontekst_testowy(reason="zasiew strony PIT-4R", nip=cfg.firma_nip)
     lista_id = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-11-20", numer="11/2026")
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="200,00", godziny_tekst="4",
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def _zatwierdzona_lista_zlecenia_2026(ustawienia, conn) -> None:
+    """Zlecenie 200 zł wypłacone 20.11.2026 na zatwierdzonej liście: płatnik ma wypłatę w roku 2026."""
+    umowa_id, _ = _umowa_zlecenia_jdg(ustawienia, conn)
+    _zatwierdz_liste_zlecenia_2026(ustawienia, conn, umowa_id)
 
 
 def _umowa(klient, csrf) -> None:
@@ -226,6 +240,45 @@ def test_wystawienie_pit11_bez_zatwierdzonych_wyplat_nie_zapisuje_plikow(
     assert wiersze(ustawienia, "SELECT count(*) FROM informacja_pit11_wydana") == [(0,)]
 
 
+@pokrywa_mutacje("wystaw_pit11")
+def test_wystawienie_pit11_pokazuje_zablokowana_osobe_obok_wystawionej(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Strona wypisuje osobę zablokowaną z powodem i PESEL-em zamaskowanym, a pozostała osoba dostaje plik."""
+    zasiej_osobe_blokowana_ppk(ustawienia.cfg, baza_ksiegowa, kontekst_testowy())
+    baza_ksiegowa.execute(
+        "INSERT INTO wniosek_pit11 (rok, ubezpieczony_id, data_wniosku) SELECT 2026, id, '2026-12-20' FROM ubezpieczony"
+    )
+    baza_ksiegowa.commit()
+
+    odp = _post(klient, csrf_sesji, "/pit11/wystaw", rok="2026", pesel="")
+
+    assert odp.status_code == 200, odp.text
+    tekst = tekst_widoczny(odp.text)
+    assert "Wystawiono PIT-11 za 2026 r.: 1 plik(ów)." in tekst
+    assert (
+        "Nie wystawiono PIT-11 dla Jan Drugi (PESEL 850202" + "•" * 5 + "): PIT-11 za 2026 r. dla tej osoby nie powstaje"
+        in tekst
+    )
+    assert len(list((ustawienia.cfg.sciezka("biezace") / "2026" / "pit11").glob("PIT-11_2026_*.xml"))) == 1
+
+
+@pokrywa_mutacje("wystaw_pit11")
+def test_wystawienie_pit11_bez_nikogo_do_wystawienia_to_komunikat_bledu(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Gdy jedyna osoba z wypłatą jest zablokowana, strona pokazuje błąd, a nie wynik bez plików."""
+    zasiej_osobe_blokowana_ppk(ustawienia.cfg, baza_ksiegowa, kontekst_testowy(), z_pracownikiem=False)
+
+    odp = _post(klient, csrf_sesji, "/pit11/wystaw", rok="2026", pesel="")
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" in odp.text
+    assert "żadnej osobie" in tekst_widoczny(odp.text)
+    assert not list(ustawienia.cfg.sciezka("biezace").rglob("*.xml"))
+    assert wiersze(ustawienia, "SELECT count(*) FROM informacja_pit11_wydana") == [(0,)]
+
+
 @pokrywa_mutacje("zapisz_wniosek_pit11")
 def test_wniosek_pit11_zapisuje_date_i_podaje_termin(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     # Wypłata za 2026 musi istnieć, inaczej wniosek to odmowa. Termin: 14 dni od 20.11.2026 = 04.12.2026.
@@ -339,6 +392,46 @@ def test_dywidenda_zapisuje_wiersz_z_podatkiem_i_terminem(klient, konto, csrf_se
     assert "wpłata do 20.08.2027" in tekst
     assert "komunikat-blad" not in odp.text
     assert wiersze(ustawienia, "SELECT pit_grosze, termin_wplaty FROM dywidenda") == [(190000, "2027-08-20")]
+
+
+@pokrywa_mutacje("zapisz_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_dywidenda_pokazuje_okres_roku_obrotowego_innego_niz_kalendarzowy(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Okres 1.07.2026 do 30.06.2027 wpisany jako rok 2026. Uchwała 1.07.2027 (dzień po końcu okresu) zapisuje
+    wypłatę i strona podaje, za który okres. Ta sama usługa co okno i CLI."""
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=kontekst_testowy("okres"), nazwa="2026/2027",
+        data_od=date(2026, 7, 1), data_do=date(2027, 6, 30),
+    )
+    baza_ksiegowa.commit()
+
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dywidenda/zapisz",
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2026",
+        uchwala="2027-07-01",
+        dzien_dywidendy="2027-07-01",
+        kwota="10000",
+        wyplata="2027-07-15",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text
+    assert "Rok obrotowy 2026 to okres od 01.07.2026 do 30.06.2027." in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT rok_obrotowy, pit_grosze FROM dywidenda") == [(2026, 190000)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_strona_nazywa_rok_obrotowy_rokiem_konca_okresu(klient, konto, csrf_sesji, ustawienia):
+    odp = klient.get(f"{URL}?rok=2026")
+
+    assert odp.status_code == 200
+    assert "Rok, w którym kończy się rok obrotowy" in tekst_widoczny(odp.text)
 
 
 @pokrywa_mutacje("zapisz_dywidende")
@@ -612,7 +705,7 @@ def test_pozyczka_dla_wspolnika_mowi_ze_placi_wspolnik(klient, konto, csrf_sesji
         wspolnik="Wspólnik Pierwszy",
         data="2027-03-10",
         kwota="50000,50",
-        podatnik_vat="nie",
+        oprocentowana="nie",
     )
 
     assert odp.status_code == 200, odp.text
@@ -622,7 +715,7 @@ def test_pozyczka_dla_wspolnika_mowi_ze_placi_wspolnik(klient, konto, csrf_sesji
 
 @pokrywa_mutacje("zapisz_pozyczke_wspolnika")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_pozyczka_dla_wspolnika_od_podatnika_vat_jest_zwolniona_przy_100_000_zl(klient, konto, csrf_sesji, ustawienia):
+def test_pozyczka_dla_wspolnika_oprocentowana_jest_zwolniona_przy_100_000_zl(klient, konto, csrf_sesji, ustawienia):
     odp = _post(
         klient,
         csrf_sesji,
@@ -631,19 +724,19 @@ def test_pozyczka_dla_wspolnika_od_podatnika_vat_jest_zwolniona_przy_100_000_zl(
         wspolnik="Wspólnik Pierwszy",
         data="2027-03-10",
         kwota="100000",
-        podatnik_vat="tak",
+        oprocentowana="tak",
     )
 
     assert odp.status_code == 200, odp.text
     assert "komunikat-blad" not in odp.text
-    assert "zwolniona z PCC" in tekst_widoczny(odp.text)
+    assert "nie podlega PCC" in tekst_widoczny(odp.text)
     assert "płaci wspólnik" not in tekst_widoczny(odp.text)
     assert wiersze(ustawienia, "SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika") == [("dla_wspolnika", 10000000)]
 
 
 @pokrywa_mutacje("zapisz_pozyczke_wspolnika")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_pozyczka_dla_wspolnika_bez_odpowiedzi_o_podatniku_vat_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+def test_pozyczka_dla_wspolnika_bez_oprocentowania_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
     odp = _post(
         klient,
         csrf_sesji,
@@ -651,12 +744,36 @@ def test_pozyczka_dla_wspolnika_bez_odpowiedzi_o_podatniku_vat_to_odmowa(klient,
         kierunek="dla_wspolnika",
         wspolnik="Wspólnik Pierwszy",
         data="2027-03-10",
-        kwota="100000",
+        kwota="50000,50",
     )
 
     assert "komunikat-blad" in odp.text, odp.text
-    assert "podatnik VAT" in tekst_widoczny(odp.text)
+    assert "Podaj, czy pożyczka dla wspólnika jest oprocentowana" in tekst_widoczny(odp.text)
     assert wiersze(ustawienia, "SELECT count(*) FROM pozyczka_wspolnika") == [(0,)]
+
+
+@pokrywa_mutacje("usun_pozyczke_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_usuniecie_pozyczki_ze_strony_znika_z_listy_i_zostawia_slad(klient, konto, csrf_sesji, ustawienia):
+    _post(
+        klient,
+        csrf_sesji,
+        "/pozyczka/zapisz",
+        kierunek="od_wspolnika",
+        wspolnik="Wspólnik Pierwszy",
+        data="2027-03-10",
+        kwota="20000",
+    )
+    assert "nr 1: od_wspolnika, wspólnik Wspólnik Pierwszy, z 10.03.2027, 20000.00 zł" in tekst_widoczny(
+        klient.get(URL).text
+    )
+
+    odp = _post(klient, csrf_sesji, "/pozyczka/usun", wpis_id="1")
+
+    assert odp.status_code == 200, odp.text
+    assert "Usunięto pożyczkę nr 1." in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT count(*) FROM pozyczka_wspolnika") == [(0,)]
+    assert wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'pozyczka_wspolnika_usuniecie'") == [(1,)]
 
 
 @pokrywa_mutacje("zapisz_pozyczke_wspolnika")
@@ -714,11 +831,6 @@ _WSPOLNIK_U_JDG = [
         "/pozyczka/zapisz",
         {"kierunek": "od_wspolnika", "wspolnik": "Wspólnik Pierwszy", "data": "2027-03-10", "kwota": "20000"},
         "pozyczka_wspolnika",
-    ),
-    (
-        "/rezydencja/zapisz",
-        {"odbiorca": "Wspólnik Pierwszy", "osoba": "fizyczna", "kraj": "DE"},
-        "rezydencja_odbiorcy",
     ),
 ]
 
@@ -778,6 +890,65 @@ def test_wspolnik_u_jdg_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawie
     assert "komunikat-blad" in odp.text, odp.text
     assert "dotyczą spółki z o.o." in tekst_widoczny(odp.text)
     assert wiersze(ustawienia, f"SELECT count(*) FROM {tabela}") == [(0,)]
+
+
+@pokrywa_mutacje("zapisz_rezydencje_odbiorcy")
+def test_rezydencja_jdg_bez_numeru_osoby_odmawia_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(klient, csrf_sesji, "/rezydencja/zapisz", odbiorca="Anna Testowa", osoba="fizyczna", kraj="DE")
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "Jednoosobowa działalność nie ma wspólników" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT count(*) FROM rezydencja_odbiorcy") == [(0,)]
+
+
+@pokrywa_mutacje("zapisz_rezydencje_odbiorcy")
+def test_jdg_ustawia_rezydencje_zleceniobiorcy_i_widzi_ift1r_za_rok(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    # Rezydencja idzie przed listą: podstawa zaliczki zapisuje się przy pozycji, więc późniejsza rezydencja
+    # zostawiłaby wypłatę w rozbieżnościach zamiast w IFT-1R.
+    umowa_id, osoba_id = _umowa_zlecenia_jdg(ustawienia, baza_ksiegowa)
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/rezydencja/zapisz",
+        odbiorca="Anna Testowa",
+        osoba="fizyczna",
+        kraj="DE",
+        ubezpieczony=str(osoba_id),
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text
+    assert wiersze(ustawienia, "SELECT odbiorca, osoba, kraj, ubezpieczony_id FROM rezydencja_odbiorcy") == [
+        ("Anna Testowa", "fizyczna", "DE", osoba_id)
+    ]
+    _zatwierdz_liste_zlecenia_2026(ustawienia, baza_ksiegowa, umowa_id)
+
+    strona = klient.get(f"{URL}?rok=2026")
+
+    assert strona.status_code == 200, strona.text
+    widoczny = tekst_widoczny(strona.text)
+    assert "Zestawienie IFT za 2026 r." in widoczny
+    assert "IFT-1R za 2026 r." in widoczny
+    assert "kraj DE" in widoczny
+    # Dywidenda i odsetki zostają tylko dla spółki, także na stronie.
+    assert "Odsetki od pożyczki wspólnika" not in widoczny
+
+
+@pokrywa_mutacje("zapisz_rezydencje_odbiorcy")
+def test_jdg_lista_przed_rezydencja_pokazuje_pytanie_o_wyplate_z_umowy(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    # Scenariusz z uwagi: lista zatwierdzona bez wpisu rezydencji. Strona pokazuje zestawienie i pytanie o wypłatę.
+    _zatwierdzona_lista_zlecenia_2026(ustawienia, baza_ksiegowa)
+
+    strona = klient.get(f"{URL}?rok=2026")
+
+    assert strona.status_code == 200, strona.text
+    widoczny = tekst_widoczny(strona.text)
+    assert "Zestawienie IFT za 2026 r." in widoczny
+    assert "Wypłaty z umów zlecenia, dzieła albo powołania bez wpisanej rezydencji w 2026 r." in widoczny
 
 
 # Wynik z wydrukiem, SHA-256 albo podatkiem nie przeładowuje widoku (inaczej ginie w odpowiedzi), a formularz
@@ -861,8 +1032,8 @@ def test_odsetki_bez_przeladowania_pokazuja_podatek_i_nowy_token(klient, konto, 
 
 @pokrywa_mutacje("zapisz_pozyczke_wspolnika")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_pozyczka_od_wspolnika_przechodzi_bez_pola_podatnik_vat(klient, konto, csrf_sesji, ustawienia):
-    # Pole o podatniku VAT dotyczy tylko pożyczki dla wspólnika, więc od wspólnika formularz przechodzi bez niego.
+def test_pozyczka_od_wspolnika_przechodzi_bez_pola_oprocentowana(klient, konto, csrf_sesji, ustawienia):
+    # Pytanie o oprocentowanie dotyczy tylko pożyczki dla wspólnika, więc od wspólnika formularz przechodzi bez niego.
     odp = _post(
         klient,
         csrf_sesji,

@@ -180,7 +180,7 @@
 
 <section aria-labelledby="naglowek-pit28">
   <div class="karta-naglowek"><h2 id="naglowek-pit28">Wydruk PIT-28</h2></div>
-  <p class="przytlumiony">Sumy z ewidencji za rok. Zeznanie XML (wzór 14369 za 2026 r.) zapisuje się do katalogu eksportu i jest pobierane od razu; sumy, które w nim są, pokazuje wydruk powyżej.</p>
+  <p class="przytlumiony">Sumy z ewidencji za rok. Zeznanie XML (wzór 14369 za 2026 r.) zapisuje się do katalogu eksportu. Po zapisie strona pokazuje pozycje 232 do 238, a plik pobiera się osobnym przyciskiem.</p>
   {% if wynik_pit28 %}{% if wynik_pit28.blad %}{{ komunikat("blad", wynik_pit28.tekst) }}{% else %}<pre id="wydruk-pit28">{{ wynik_pit28.tekst }}</pre>{% endif %}{% endif %}
   <form method="post" action="/ryczalt/pit28">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -189,13 +189,20 @@
     <input type="text" id="pit28-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2026">
     <button type="submit" id="przycisk-pit28">Pokaż wydruk PIT-28</button>
   </form>
-  {% if wynik_pit28_xml %}{{ komunikat("blad", wynik_pit28_xml.tekst) }}{% endif %}
+  {% if wynik_pit28_xml %}{{ komunikat("blad" if wynik_pit28_xml.blad else "ok", wynik_pit28_xml.tekst) }}{% endif %}
   <form method="post" action="/ryczalt/pit28-xml">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_pit28_xml }}">
     <label for="pit28-xml-rok">Rok</label>
     <input type="text" id="pit28-xml-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2026">
-    <button type="submit" id="przycisk-pit28-xml">Zapisz i pobierz zeznanie PIT-28 (XML)</button>
+    <button type="submit" id="przycisk-pit28-xml">Zapisz zeznanie PIT-28 (XML) i pokaż pozycje 232 do 238</button>
+  </form>
+  <form method="post" action="/ryczalt/pit28-xml/plik">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_pit28_xml_plik }}">
+    <label for="pit28-plik-rok">Rok</label>
+    <input type="text" id="pit28-plik-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2026">
+    <button type="submit" id="przycisk-pit28-xml-plik">Pobierz plik zeznania PIT-28 (XML)</button>
   </form>
 </section>
 {% endblock %}

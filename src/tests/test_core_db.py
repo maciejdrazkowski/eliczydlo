@@ -331,9 +331,13 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0413_regula_zakupu_podstawa",
         "0414_uzupelnienie_dowodu_dekretu",
         "0417_call_off_nr_wlasny_nieobowiazkowy",
+        "0418_znacznik_podmiotu_chorobowa_wspolnika",
         "0419_podzial_korekty_zakupu",
         "0421_remanent_miesieczny",
+        "0422_podzial_przelewu_zus",
         "0424_dowod_wywozu_przemieszczenia",
+        "0427_zerowa_sprzedaz_vat",
+        "0428_mdr_data_otrzymania_informacji",
         "0439_naleznosc_od_uczestnika_ppk",
         "0452_udzial_pojazdu_nabycia",
     ]
@@ -938,6 +942,8 @@ def test_migracja_0280_zachowuje_zaplaty_i_daje_brutto_jako_kwote_waluty(tmp_pat
         "wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id, utworzono_ts, entity_id "
         "FROM roznica_kursowa ORDER BY id"
     )
+    # Zapis KPiR ustawia `sqlite3.Row`, a `Row` nie równa się krotce: dalej czytamy zwykłe krotki.
+    conn.row_factory = None
     przed = conn.execute(kolumny_bez_kwoty).fetchall()
     assert [w[0] for w in przed] == [1, 2]
 

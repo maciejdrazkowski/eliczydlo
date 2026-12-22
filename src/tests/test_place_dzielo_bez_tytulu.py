@@ -148,6 +148,23 @@ def test_dzielo_bez_tytulu_przechodzi_zatwierdzenie_i_nie_trafia_do_dra(jdg, rej
     assert (wiersz.brutto, wiersz.kup, wiersz.zaliczka) == (Decimal("5000"), Decimal("1000"), 480)
 
 
+def test_dzielo_bez_tytulu_koniec_umowy_po_wyplacie_przechodzi(jdg, rejestr_2027):
+    """Dzieło bez kodu tytułu nie ma składek do DRA, więc koniec umowy, który wycina miesiąc wypłaty (kwiecień 2027),
+    nie jest blokowany. Przy umowie z kodem ta sama zmiana odmawia (`test_place_lista`)."""
+    cfg, conn = jdg
+    umowa = _dzielo(cfg, conn)
+    lista = _lista(cfg, conn)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
+    )
+    _zatwierdz(cfg, conn, lista)
+
+    uslugi_place.zakoncz_umowe_placowa(
+        cfg, conn, kontekst=kontekst_testowy("koniec"), umowa_id=umowa, obowiazuje_do_tekst="2027-03-31"
+    )
+    assert conn.execute("SELECT obowiazuje_do FROM umowa_placowa").fetchone() == ("2027-03-31",)
+
+
 def test_dzielo_z_wlasnym_pracodawca_odmawia_przy_zapisie(jdg, rejestr_2027):
     """Osoba z umową o pracę u tego płatnika w tym okresie: dzieło to zatrudnienie (art. 8 ust. 2a),
     więc program go nie zapisuje i nie zgaduje, że jest bez tytułu."""
