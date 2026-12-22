@@ -543,6 +543,15 @@ def test_krok_6_spolki_domyka_sie_po_naleznych_kwotach_toru_cit(spolka) -> None:
 
     Dawniej wystarczało, że za okres była jakakolwiek wpłata każdego rodzaju z toru, więc 100,00 zł
     przy należnej kwocie większej niż 100,00 zł już zamykało krok. Pozycje czyta ten sam kod co ekran Płatności."""
+    # Sprzedaż sierpniowa: 1000,00 zł netto, VAT 230,00 zł. Bez niej VAT wynosi 0 i nie ma czego domykać.
+    faktura_id = _wstaw_fakture_sprzedazy(spolka.conn)
+    ksiegi_dokumenty.dokoncz_dekretacje(
+        spolka.cfg,
+        spolka.conn,
+        faktura_id,
+        kontekst=kontekst_testowy("sprzedaż sierpniowa do ksiąg"),
+        termin=_TERMIN,
+    )
     platnosci = uslugi_rozliczenie.platnosci_miesiaca(
         spolka.cfg, spolka.conn, _OKRES, dzisiaj=date(2026, 9, 1)
     )
@@ -551,7 +560,8 @@ def test_krok_6_spolki_domyka_sie_po_naleznych_kwotach_toru_cit(spolka) -> None:
         wplaty.RODZAJ_VAT,
     )
     cit, vat = platnosci.pozycje
-    assert cit.kwota is not None and vat.kwota is not None
+    assert vat.kwota == Decimal("230.00")
+    assert cit.kwota is not None and cit.kwota > 0
 
     def krok_6() -> str:
         return uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES).kroki[5].status
