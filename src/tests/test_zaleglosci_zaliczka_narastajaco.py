@@ -538,6 +538,51 @@ def test_uklad_zaliczkowy_i_uklad_doplaty_nie_zdejmuja_tej_samej_kwoty_dwa_razy(
     ]
 
 
+def test_wplata_zaliczki_po_zeznaniu_pokrywa_odsetki_i_zdejmuje_ich_pozycje(tmp_path, conn):
+    # Art. 53a § 1 OP. Zaliczki jak w teście odsetek do złożenia zeznania: 1 900 zł od 22.02.2027 i 17 100 zł od 20.12.2027,
+    # zeznanie złożone 10.04.2028, podatek 19 000 zł. Odsetki do 10.04.2028 to 777 zł (jak w tym teście). Wpłata zaliczki
+    # 777 zł z 11.04.2028 jest po dniu złożenia, więc najpierw pokrywa odsetki: pozycja odsetek znika, a należność z zeznania
+    # zostaje 19 000 − 777 + 777 = 19 000 zł. Bez tej reguły należność spadłaby do 18 223 zł, a odsetki zostałyby 777 zł.
+    # Dzisiaj 03.05.2028: termin zeznania 02.05.2028 minął, więc należność jest już pozycją.
+    _przygotuj_rok(conn, koszt_lutego=None)
+    _zaksieguj_listopad(conn, "90000")
+    _zeznanie_zlozone(conn, "19000", "2028-04-10 10:00")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2028, 4, 11),
+        okres="2027-11",
+        kwota=Decimal("777"),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 5, 3))
+
+    assert [p for p in wynik.pozycje if p.czego_brak == "odsetki"] == []
+    assert [(p.okres, p.brakuje) for p in wynik.pozycje if p.obowiazek == "Dopłata z zeznania"] == [
+        ("2027-12", Decimal("19000"))
+    ]
+
+
+def test_zeznanie_po_terminie_tnie_odsetki_od_zaliczek_w_terminie_zeznania(tmp_path, conn):
+    # Art. 53a § 1 OP: odsetki od zaliczek liczą się do wcześniejszego z dni, złożenia zeznania (10.05.2028) albo jego terminu
+    # (30.04.2028 to niedziela, 1.05 święto, więc 02.05.2028). Odcięcie to 02.05.2028, nie 10.05.2028.
+    # Zaliczki bez wpłat: 1 900 zł od 22.02.2027 (435 dni do 02.05.2028) i 17 100 zł od 20.12.2027 (134 dni).
+    # Odsetki: (1 900 × 435 + 17 100 × 134) × 10,50 % / 365 = 3 117 900 × 0,105 / 365 = 896,93 zł, czyli 897 zł.
+    # Należność 19 000 zł ma termin 02.05.2028 i jest po terminie 11.05.2028.
+    _przygotuj_rok(conn, koszt_lutego=None)
+    _zaksieguj_listopad(conn, "90000")
+    _zeznanie_zlozone(conn, "19000", "2028-05-10 10:00")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 5, 11))
+
+    odsetki = [p for p in wynik.pozycje if p.czego_brak == "odsetki"]
+    assert [(p.okres, p.odsetki) for p in odsetki] == [("2027-01", Decimal("897"))]
+    doplaty = [p for p in wynik.pozycje if p.obowiazek == "Dopłata z zeznania"]
+    assert [(p.okres, p.brakuje, p.termin) for p in doplaty] == [
+        ("2027-12", Decimal("19000"), date(2028, 5, 2))
+    ]
+
+
 def test_odsetki_od_dwoch_transz_po_wplacie_czesciowej_wynosza_658_zl(tmp_path, conn):
     # Zaliczka 1 900 zł za styczeń (termin 22.02.2027). Wpłata 1 000 zł 10.03.2027 jest po terminie, więc nie zmniejsza
     # wymagalności; przy zeznaniu zdejmuje najstarszą transzę: zostaje 900 zł od 22.02.2027. Listopad: dochód narastająco

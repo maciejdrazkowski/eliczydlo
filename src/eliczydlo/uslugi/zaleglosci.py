@@ -217,6 +217,8 @@ class Zaleglosc:
     #: Część `brakuje` dopłaty z zeznania, która jest niezapłaconą zaliczką PIT (art. 53a OP). Układ zaliczkowy
     #: zdejmuje z dopłaty najwyżej tę część. 0: pozycja bez zaliczki w należności.
     zaliczkowa: Decimal = Decimal("0")
+    #: Odsetki od zaliczek już pokryte wpłatą zaliczki po złożeniu zeznania (art. 53a OP). Zdejmowane z `odsetki`.
+    odsetki_zaplacone: Decimal = Decimal("0")
 
 
 @dataclass(frozen=True)
@@ -571,6 +573,7 @@ def _z_odsetkami(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
                 f"{zaleglosc.zdanie} Odsetek za zwłokę program nie liczy: {blad}"
             ),
         )
+    odsetki = max(odsetki - zaleglosc.odsetki_zaplacone, Decimal("0"))
     if odsetki == 0:
         return replace(zaleglosc, odsetki=odsetki)
     # Każde okno stawki, przez które przechodzi naliczanie, z dniem wejścia: zmiana stopy lombardowej NBP działa
@@ -1392,32 +1395,53 @@ def zaleglosci(
                     )
                 )
                 continue
-            # Po złożeniu zeznania (art. 53a § 1 OP) odsetki od niezapłaconych w terminie zaliczek liczą się do dnia
-            # złożenia, a należność z zeznania (podatek roczny minus wpłaty i dopłata) ma własny termin 30.04 i własne
-            # odsetki od następnego dnia. Ta sama kwota nie idzie dwa razy: zaliczkowa część należności liczy się od
-            # dnia złożenia, a nie od 30.04, więc dni między nimi nie nakładają się na tę samą kwotę.
+            # Po złożeniu zeznania (art. 53a § 1 OP) odsetki od niezapłaconych w terminie zaliczek liczą się do
+            # wcześniejszego z dni: złożenia zeznania albo ostatniego dnia jego terminu. Tym dniem tnie się też wpłaty
+            # zaliczek, które zdejmują transze przed odsetkami.
             zeznanie = zlozono_zeznanie
+            odsetki_do_zeznania = min(zeznanie, termin_zeznania_roku)
             niezaplacone_w_zeznaniu = _zdejmij_najstarsze(
-                tuple(przyrosty), _wplacono_zaliczek_do_dnia(conn, f"{rok_zaliczek}-12", zeznanie)
+                tuple(przyrosty), _wplacono_zaliczek_do_dnia(conn, f"{rok_zaliczek}-12", odsetki_do_zeznania)
             )
+            wplacono_zaliczek = _wplacono_zaliczek_do_dnia(conn, f"{rok_zaliczek}-12", dzisiaj)
+            # Wpłata zaliczki po tym dniu najpierw pokrywa odsetki od zaliczek, a dopiero reszta zmniejsza należność z
+            # zeznania. Suma do zapłaty się nie zmienia: pozycja odsetek maleje o to, co pokryła wpłata.
+            odsetki_zaplacone = Decimal("0")
             if niezaplacone_w_zeznaniu and pierwszy is not None:
                 okres_pozycji, termin_pozycji = pierwszy
+                pozycja_odsetek = Zaleglosc(
+                    obowiazek=obowiazek,
+                    czego_brak="odsetki",
+                    okres=okres_pozycji,
+                    termin=termin_pozycji.data,
+                    termin_ustawowy=termin_pozycji.data_ustawowa,
+                    dni_po_terminie=(dzisiaj - termin_pozycji.data).days,
+                    brakuje=Decimal("0"),
+                    zdanie="",
+                    naprawa=_naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_PIT, okres_pozycji),
+                    transze=niezaplacone_w_zeznaniu,
+                    odsetki_do=odsetki_do_zeznania,
+                )
+                naliczone = _z_odsetkami(pozycja_odsetek, dzisiaj).odsetki or Decimal("0")
+                po_odsetkach = wplacono_zaliczek - _wplacono_zaliczek_do_dnia(
+                    conn, f"{rok_zaliczek}-12", odsetki_do_zeznania
+                )
+                odsetki_zaplacone = min(po_odsetkach, naliczone)
+                dopisek = (
+                    f" Wpłata zaliczki po tym dniu pokryła {formatuj_kwote(odsetki_zaplacone)} zł tych odsetek "
+                    "(art. 53a OP), reszta zmniejszyła należność z zeznania."
+                    if odsetki_zaplacone > 0
+                    else ""
+                )
                 pozycje.append(
-                    Zaleglosc(
-                        obowiazek=obowiazek,
-                        czego_brak="odsetki",
-                        okres=okres_pozycji,
-                        termin=termin_pozycji.data,
-                        termin_ustawowy=termin_pozycji.data_ustawowa,
-                        dni_po_terminie=(dzisiaj - termin_pozycji.data).days,
-                        brakuje=Decimal("0"),
+                    replace(
+                        pozycja_odsetek,
+                        odsetki_zaplacone=odsetki_zaplacone,
                         zdanie=(
                             f"{obowiazek} za {okres_pozycji}: odsetki od zaliczek niezapłaconych w terminie, liczone "
-                            f"do dnia złożenia zeznania {zeznanie:%d.%m.%Y} (art. 53a § 1 OP)."
+                            f"do {odsetki_do_zeznania:%d.%m.%Y}, czyli do złożenia zeznania albo ostatniego dnia "
+                            f"jego terminu, co wcześniej (art. 53a § 1 OP).{dopisek}"
                         ),
-                        naprawa=_naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_PIT, okres_pozycji),
-                        transze=niezaplacone_w_zeznaniu,
-                        odsetki_do=zeznanie,
                     )
                 )
             elif niezaplacone_w_zeznaniu:
@@ -1441,8 +1465,7 @@ def zaleglosci(
                     )
                 )
                 continue
-            wplacono_zaliczek = _wplacono_zaliczek_do_dnia(conn, f"{rok_zaliczek}-12", dzisiaj)
-            naleznosc = max(podatek_roczny - wplacono_zaliczek - doplata, Decimal("0"))
+            naleznosc = max(podatek_roczny - wplacono_zaliczek - doplata + odsetki_zaplacone, Decimal("0"))
             if naleznosc <= 0 or termin_zeznania_roku > wczoraj:
                 continue
             termin_naleznosci = terminarz_model.Termin(
@@ -1450,19 +1473,10 @@ def zaleglosci(
                 opis=f"Zeznanie roczne za {rok_zaliczek}",
                 data_ustawowa=date(rok_zaliczek + 1, 4, 30),
             )
-            # Część należności, która jest niezapłaconą zaliczką, liczy odsetki od dnia złożenia (tak jak wyżej),
-            # a reszta od terminu zeznania. Kwota zaliczkowa nie dostaje w ten sposób drugiego naliczenia.
+            # Odsetki od zaliczek kończą się w `odsetki_do_zeznania`, więc cała należność z zeznania liczy odsetki od
+            # terminu (art. 53a § 1 OP). Część zaliczkowa nie ma drugiego naliczenia: jest w pozycji odsetek tylko do tego dnia.
             zaliczkowa = min(naleznosc, sum((kwota for _, kwota in niezaplacone_w_zeznaniu), Decimal("0")))
-            transze_naleznosci = tuple(
-                sorted(
-                    transza
-                    for transza in (
-                        (termin_zeznania_roku, naleznosc - zaliczkowa),
-                        (max(zeznanie, termin_zeznania_roku), zaliczkowa),
-                    )
-                    if transza[1] > 0
-                )
-            )
+            transze_naleznosci = ((termin_zeznania_roku, naleznosc),)
             # Należność z zeznania to dopłata: obowiązek i okres (RRRR-12) jak w wpłacie `RODZAJ_DOPLATA_Z_ZEZNANIA`,
             # a decyzja organu rozkłada ją po tej samej nazwie i roku, więc kwota nie pojawia się w dwóch pozycjach.
             obowiazek_doplaty = uslugi_decyzje.NAZWY_ZOBOWIAZAN["doplata-zeznania"]
