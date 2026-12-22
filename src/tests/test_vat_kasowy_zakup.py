@@ -328,17 +328,78 @@ def test_zaplata_sprzedazy_czyta_sume_w_tej_samej_transakcji_co_zapis(conn, cfg,
         "UPDATE rejestr_vat_sprzedaz SET kasowa = 1, nabywca_czynny = 0 WHERE faktura_sprzedazy_id = ?",
         (faktura_id,),
     )
-    oryginal = uslugi_vat_kasowy._zaplacone
+    oryginal = vat_kasowy.zaplaty_sprzedazy
     stan_transakcji = []
 
     def szpieg(polaczenie, faktura):
         stan_transakcji.append(polaczenie.in_transaction)
         return oryginal(polaczenie, faktura)
 
-    monkeypatch.setattr(uslugi_vat_kasowy, "_zaplacone", szpieg)
+    monkeypatch.setattr(vat_kasowy, "zaplaty_sprzedazy", szpieg)
     uslugi_vat_kasowy.zaplac_fakture(
         cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id,
         data_zaplaty=date(2026, 9, 20), kwota="600,00",
     )
     assert stan_transakcji == [True]
+    assert _krotki(conn, "SELECT count(*) FROM vat_kasowy_zaplata") == [(1,)]
+
+
+def _sprzedaz_kasowa(conn, numer: str = "FV/2026/1") -> int:
+    """Sprzedaż 1230,00 zł brutto (netto 1000,00 + VAT 230,00) na metodzie kasowej, nabywca niezarejestrowany."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer=numer)
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET kasowa = 1, nabywca_czynny = 0 WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+    return faktura_id
+
+
+def _pozycja_wyciagu(conn, *, data: str, kwota: str, hash_pozycji: str) -> int:
+    return conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, "
+        "typ_zrodla, hash_pozycji) VALUES ('PL61', ?, ?, 'wpłata', 'w.mt940', 'mt940', ?)",
+        (data, kwota, hash_pozycji),
+    ).lastrowid
+
+
+def test_reczna_zaplata_uwzglednia_przydzial_rozdzielonej_wplaty(conn, cfg):
+    """Wpłata 1000,00 zł z wyciągu rozdzielona przydziałem 1000,00 zł na fakturę 1230,00 zł brutto.
+    Zapłacone to 1000,00 zł (przydział, FK na pozycji jest NULL). Ręczna zapłata 300,00 zł daje
+    1000,00 + 300,00 = 1300,00 zł, czyli 70,00 zł ponad brutto: odmowa, bo nadpłata blokuje JPK."""
+    faktura_id = _sprzedaz_kasowa(conn)
+    pozycja_id = _pozycja_wyciagu(conn, data="2026-09-10", kwota="1000.00", hash_pozycji="hash-u5-nadplata")
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, ?, 100000)",
+        (pozycja_id, faktura_id),
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_kasowy.zaplac_fakture(
+            cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id,
+            data_zaplaty=date(2026, 9, 20), kwota="300,00",
+        )
+    assert blad.value.kod == "podatki.vat_kasowy_nadplata"
+    assert _krotki(conn, "SELECT count(*) FROM vat_kasowy_zaplata") == [(0,)]
+
+
+def test_reczna_zaplata_nie_traktuje_rozdzielonej_pozycji_jak_niedopasowanej(conn, cfg):
+    """Wpłata 600,00 zł z wyciągu rozdzielona na inną fakturę (przydział 60000 gr) nie jest niedopasowaną
+    pozycją. Ręczna zapłata 600,00 zł za fakturę 1230,00 zł tego samego dnia to inna wpłata: zapisuje się."""
+    faktura_id = _sprzedaz_kasowa(conn)
+    inna_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", nr_ksef=None)
+    pozycja_id = _pozycja_wyciagu(conn, data="2026-09-20", kwota="600.00", hash_pozycji="hash-u5-rozdzial")
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, ?, 60000)",
+        (pozycja_id, inna_id),
+    )
+    conn.commit()
+
+    uslugi_vat_kasowy.zaplac_fakture(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id,
+        data_zaplaty=date(2026, 9, 20), kwota="600,00",
+    )
+
     assert _krotki(conn, "SELECT count(*) FROM vat_kasowy_zaplata") == [(1,)]

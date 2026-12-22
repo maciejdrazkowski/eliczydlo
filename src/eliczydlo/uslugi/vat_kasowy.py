@@ -33,27 +33,13 @@ def _kwota(tekst: str) -> Decimal:
         ) from None
 
 
-def _zaplacone(conn: sqlite3.Connection, faktura_id: int) -> Decimal:
-    """Suma zapłat brutto już wpisanych za fakturę: z wyciągu (wpływy) i ręcznych."""
-    suma = Decimal("0")
-    for (kwota,) in conn.execute(
-        "SELECT kwota FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ?", (faktura_id,)
-    ):
-        if Decimal(kwota) > 0:
-            suma += Decimal(kwota)
-    for (kwota,) in conn.execute(
-        "SELECT kwota_brutto FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?", (faktura_id,)
-    ):
-        suma += Decimal(kwota)
-    return suma
-
-
 def _sprawdz_brak_wplaty_na_wyciagu(conn: sqlite3.Connection, data_zaplaty: date, kwota: Decimal, *, sprzedaz: bool) -> None:
     """Zapłata ręczna o tej samej kwocie i dniu co niedopasowana pozycja wyciągu policzyłaby się dwa razy, gdy ta
     pozycja potem trafi do faktury. Odmowa wskazuje pozycję: dopasować ją do faktury zamiast wpisywać ręcznie."""
     for pozycja_id, kwota_wyciagu in conn.execute(
         "SELECT id, kwota FROM wyciag_pozycja WHERE data_waluty = ? AND faktura_sprzedazy_id IS NULL "
-        "AND faktura_zakupu_id IS NULL AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_bez_dopasowania)",
+        "AND faktura_zakupu_id IS NULL AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_bez_dopasowania) "
+        "AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie)",
         (data_zaplaty.isoformat(),),
     ).fetchall():
         if Decimal(kwota_wyciagu) == (kwota if sprzedaz else -kwota):
@@ -109,7 +95,7 @@ def zaplac_fakture(
     with operacja(conn, kontekst), transakcja(conn):
         # Suma i jej sprawdzenie idą w tej samej transakcji co INSERT (BEGIN IMMEDIATE): dwie zapłaty naraz
         # nie mogą obie przejść na stanie sprzed zapisu, bo wtedy JPK liczy nadpłatę.
-        zaplacone = _zaplacone(conn, faktura_id)
+        zaplacone = sum((kwota for _, kwota in podatki_vat_kasowy.zaplaty_sprzedazy(conn, faktura_id)), Decimal("0"))
         if zaplacone + kwota_zl > brutto:
             raise NieprawidloweDaneError(
                 f"Faktura {numer}: brutto {brutto} zł, zapłacone już {zaplacone} zł. Zapłata {kwota} zł "
