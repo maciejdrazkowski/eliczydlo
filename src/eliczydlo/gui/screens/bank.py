@@ -81,7 +81,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia
-from eliczydlo.bank.reguly import PropozycjaWpisu, Regula
+from eliczydlo.bank.reguly import RODZAJE_WPLAT_ZATWIERDZANE, PropozycjaWpisu, Regula
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -101,6 +101,7 @@ from eliczydlo.uslugi.bank import (
     DecyzjaPropozycji,
     WynikDopasowania,
     WynikImportu,
+    WynikRozstrzygniecia,
     WynikZatwierdzeniaPropozycji,
 )
 from eliczydlo.uslugi.ksiegi_dokumenty import WynikDomkniecia, prowadzi_ksiegi_handlowe
@@ -111,6 +112,7 @@ _POL_NIEROZLICZONE = "bank_nierozliczone"
 _POL_DOPASUJ = "bank_dopasuj"
 _POL_ROZSTRZYGNIJ = "bank_rozstrzygnij"
 _POL_DOMKNIJ = "bank_domknij_rozrachunki"
+_POL_ZALICZKA = "bank_zaliczka_z_wyciagu"
 _POL_PROPOZYCJE = "bank_propozycje"
 _POL_ZATWIERDZ = "bank_zatwierdz_propozycje"
 _POL_ODRZUC = "bank_odrzucz_propozycje"
@@ -132,7 +134,7 @@ _KOLUMNY_PROPOZYCJI = ("Data", "Kwota", "Opis", "Propozycja")
 _KOLUMNY_DECYZJI = ("Data", "Kwota", "Opis", "Decyzja", "Wpłata")
 _KOLUMNY_REGUL = ("Wzorzec", "Rodzaj", "Etykieta")
 _KOLUMNY_SALD = ("Wyciąg", "Rachunek", "Różnica")
-_RODZAJE_WPLAT_DLG = ("", "zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_ryczaltu", "skladka_zdrowotna")
+_RODZAJE_WPLAT_DLG = ("", *RODZAJE_WPLAT_ZATWIERDZANE)
 _RODZAJE_REGUL_DLG = ("prowizja", "podatek", "zus")
 
 
@@ -196,8 +198,7 @@ class _DialogZatwierdzeniaPropozycji(QDialog):
         # Przelew ZUS: składka zdrowotna z tego przelewu, bez wartości domyślnej.
         zus = propozycja.rodzaj == "zus"
         etykieta_kwota = QLabel(
-            "Składka zdrowotna z tego przelewu (wymagana; przelew może obejmować też składki "
-            "społeczne):"
+            "Kwota składki wybranego rodzaju (wymagana; musi być równa całemu przelewowi):"
         )
         etykieta_kwota.setWordWrap(True)
         self._kwota_zdrowotnej = QLineEdit("")
@@ -298,7 +299,8 @@ def _opis_kandydata(wiersz: WierszDoPrzejrzenia) -> str:
     kandydat = wiersz.kandydat
     if kandydat is None:
         return wiersz.powod_braku or "brak propozycji"
-    return f"faktura {kandydat.typ} {kandydat.numer} ({kandydat.pewnosc}, {kandydat.powod})"
+    # Id faktury idzie do opisu: pole „id” w oknie przyjmuje id, a nie numer.
+    return f"faktura {kandydat.typ} {kandydat.numer} (id {kandydat.faktura_id}, {kandydat.pewnosc}, {kandydat.powod})"
 
 
 class _DialogRozstrzygniecia(QDialog):
@@ -357,13 +359,8 @@ class _DialogRozstrzygniecia(QDialog):
         grupa.addButton(self._rb_zakup)
         grupa.addButton(self._rb_brak)
 
-        kandydat = wiersz.kandydat
-        if kandydat is not None and kandydat.typ == "sprzedaz":
-            self._rb_sprzedaz.setChecked(True)
-            self._pole_sprzedaz.setText(str(kandydat.faktura_id))
-        elif kandydat is not None and kandydat.typ == "zakup":
-            self._rb_zakup.setChecked(True)
-            self._pole_zakup.setText(str(kandydat.faktura_id))
+        # Kandydat z automatu jest tylko podpowiedzią (pozycja niepewna): nie zaznaczam go ani nie wpisuję jego id,
+        # żeby jeden Enter nie zapisał dopasowania bez potwierdzenia. Podpowiedź jest w etykiecie nad polami.
 
         wiersz_sprzedaz = QHBoxLayout()
         wiersz_sprzedaz.addWidget(self._rb_sprzedaz)
@@ -575,6 +572,9 @@ class EkranBank(QWidget):
         self._przycisk_domknij = QPushButton("Domknij rozrachunki")
         self._przycisk_domknij.clicked.connect(self._domknij_rozrachunki)
         self._przycisk_domknij.setVisible(self._ksiegi_handlowe)
+        self._przycisk_zaliczka = QPushButton("Zwrot lub dopłata zaliczki…")
+        self._przycisk_zaliczka.clicked.connect(self._zaliczka_z_wyciagu)
+        self._przycisk_zaliczka.setVisible(self._ksiegi_handlowe)
         self._przycisk_import_csv = QPushButton("Importuj wyciąg CSV…")
         self._przycisk_import_csv.clicked.connect(self._importuj_csv)
         self._przycisk_import_mt940 = QPushButton("Importuj wyciąg MT940…")
@@ -588,6 +588,7 @@ class EkranBank(QWidget):
         pasek_nierozliczone = QHBoxLayout()
         pasek_nierozliczone.addWidget(self._przycisk_dopasuj)
         pasek_nierozliczone.addWidget(self._przycisk_domknij)
+        pasek_nierozliczone.addWidget(self._przycisk_zaliczka)
         pasek_nierozliczone.addWidget(self._przycisk_import_csv)
         pasek_nierozliczone.addWidget(self._przycisk_import_mt940)
         pasek_nierozliczone.addStretch()
@@ -778,6 +779,7 @@ class EkranBank(QWidget):
             _POL_DOPASUJ,
             _POL_ROZSTRZYGNIJ,
             _POL_DOMKNIJ,
+            _POL_ZALICZKA,
             _POL_PROPOZYCJE,
             _POL_ZATWIERDZ,
             _POL_ODRZUC,
@@ -916,9 +918,15 @@ class EkranBank(QWidget):
         elif id_polecenia == _POL_ROZSTRZYGNIJ:
             self._ustaw_zajety(False)
             self._po_rozstrzygnieciu()
+            if isinstance(wynik, WynikRozstrzygniecia) and wynik.uwagi:
+                QMessageBox.information(self, "Uwagi przy dopasowaniu", wynik.uwagi)
         elif id_polecenia == _POL_DOMKNIJ:
             self._ustaw_zajety(False)
             self._pokaz_wynik_domkniecia(wynik)  # type: ignore[arg-type]
+            self._pokaz()
+        elif id_polecenia == _POL_ZALICZKA:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_zaliczki(wynik)
             self._pokaz()
         elif id_polecenia == _POL_PROPOZYCJE:
             self._ustaw_zajety(False)
@@ -1155,7 +1163,7 @@ class EkranBank(QWidget):
         for w, r in enumerate(rozjazdy):
             self._tabela_sald.setItem(w, 0, QTableWidgetItem(f"#{r.wyciag_id}"))
             self._tabela_sald.setItem(w, 1, QTableWidgetItem(r.rachunek_wlasny))
-            self._tabela_sald.setItem(w, 2, QTableWidgetItem(f"{formatuj_kwote(r.roznica)} zł"))
+            self._tabela_sald.setItem(w, 2, QTableWidgetItem(r.roznica_tekst))
         if rozjazdy:
             self._etykieta_sald.setText("\n\n".join(r.opis for r in rozjazdy))
         else:
@@ -1353,6 +1361,7 @@ class EkranBank(QWidget):
         self._pole_okres.setEnabled(not zajety)
         self._przycisk_dopasuj.setEnabled(not zajety)
         self._przycisk_domknij.setEnabled(not zajety)
+        self._przycisk_zaliczka.setEnabled(not zajety)
         self._przycisk_import_csv.setEnabled(not zajety)
         self._przycisk_import_mt940.setEnabled(not zajety)
         self._przycisk_dodaj_regule.setEnabled(not zajety)
@@ -1487,6 +1496,39 @@ class EkranBank(QWidget):
             _POL_DOMKNIJ,
             polecenia.domknij_rozrachunki_z_wyciagu,
             opis="Domknięcie rozrachunków po dopasowaniu bankowym.",
+        )
+
+    def _zaliczka_z_wyciagu(self) -> None:
+        """Zwrot nadpłaty zaliczki albo dopłata do niej z pozycji wyciągu: ta sama usługa co
+        `ksiegi rozrachunki zaliczka-z-wyciagu` i strona. Pozycja zwrotu nie ma dopasowania
+        bankowego, więc lista nierozliczonych jej nie pokazuje; numery podaje się wprost."""
+        pozycja, ok = QInputDialog.getInt(
+            self, "Zwrot albo dopłata zaliczki", "Id pozycji wyciągu (kwota ujemna to zwrot):", 1, 1, 2147483647
+        )
+        if not ok:
+            return
+        faktura, ok = QInputDialog.getInt(
+            self, "Zwrot albo dopłata zaliczki", "Id faktury zaliczkowej ZAL albo jej korekty:", 1, 1, 2147483647
+        )
+        if not ok:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZALICZKA,
+            polecenia.ksieguj_ruch_zaliczki_z_wyciagu,
+            opis=f"Zwrot albo dopłata zaliczki: pozycja wyciągu #{pozycja}, faktura #{faktura}.",
+            pozycja_id=pozycja,
+            faktura_id=faktura,
+        )
+
+    def _pokaz_wynik_zaliczki(self, wynik) -> None:
+        rodzaj = "zwrot nadpłaty" if wynik.rodzaj == "zwrot" else "dopłata"
+        QMessageBox.information(
+            self,
+            "Zwrot albo dopłata zaliczki",
+            f"Pozycja #{wynik.pozycja_id}: {rodzaj} {wynik.kwota} zł na zaliczkę #{wynik.faktura_id}, "
+            f"dekret {wynik.dekret_id}.",
         )
 
     def _pokaz_wynik_domkniecia(self, wynik: WynikDomkniecia) -> None:

@@ -6,8 +6,8 @@ Wartości oczekiwane liczone ręcznie z przepisów:
   i art. 12 ust. 1 pkt 3 UoR, który otwiera księgi na dzień zmiany formy).
 - otwarcie ksiąg w ciągu 15 dni od 1.07.2027: 1 + 15 = 16.07.2027.
 - spis 4 000 zł przy stawce VAT 23 %: 4 000 × 23 % = 920 zł do P_33 (art. 14 ust. 5 ustawy o VAT).
-- art. 19 ust. 1a pkt 2 ustawy o CIT: bez stawki 9 % w roku utworzenia (2027) i w roku po nim
-  (2028); od 2029 stawka 9 % wraca tylko po potwierdzeniu człowieka.
+- art. 19 ust. 1a pkt 2 ustawy o CIT: bez stawki 9 % w dwóch pierwszych latach podatkowych spółki, z okresów
+  obrotowych w księgach (rok od 1.07.2027: do 30.06.2029); potem stawka 9 % wraca tylko po potwierdzeniu człowieka.
 """
 
 from __future__ import annotations
@@ -116,6 +116,35 @@ def test_data_przed_rozpoczeciem_dzialalnosci_to_odmowa_w_bazie_jdg(tmp_path, co
     assert podatki_cit.wpis_przeksztalcenia(conn) is None
 
 
+def test_data_wpisu_nie_moze_wypasc_na_wpis_kpir_ani_po_nim(tmp_path, conn: sqlite3.Connection):
+    """Przychód KPiR z 5.09.2027 odmawia wpisu z 1.07.2027 (`WPIS`): księga JDG kończy się dzień przed wpisem,
+    a ten wpis jest po dacie wpisu. Wpis z 6.09.2027, dzień po ostatnim przychodzie, już przechodzi."""
+    cfg = _cfg(tmp_path)
+    _remanent_poczatkowy(conn)
+    uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("przychod"),
+        rok=2027,
+        miesiac="2027-09",
+        data_zdarzenia=date(2027, 9, 5),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Faktura 2",
+        kwota_netto=Decimal("500.50"),
+        nip_pracodawcow=[],
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz_wpis(cfg, conn)
+    assert blad.value.kod == "przeksztalcenie.kpir_po_dacie"
+    assert "2027-09-05" in str(blad.value)
+    assert podatki_cit.wpis_przeksztalcenia(conn) is None
+
+    _zapisz_wpis(cfg, conn, date(2027, 9, 6))
+    assert podatki_cit.wpis_przeksztalcenia(conn) == date(2027, 9, 6)
+
+
 def test_spis_bez_wpisu_to_odmowa_z_kodem(tmp_path, conn: sqlite3.Connection):
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_przeksztalcenie.zapisz_spis(
@@ -214,17 +243,38 @@ def test_wpis_w_bazie_spolki_daje_skutki_ksiag_i_cit(tmp_path, conn: sqlite3.Con
 
     zdania = " ".join(wynik.konsekwencje)
     assert "do 2027-07-16" in zdania
-    assert "9 % nie stosuje się w 2027 i 2028" in zdania
+    assert "nie stosuje się w dwóch pierwszych latach podatkowych" in zdania
+    assert "2027 i 2028" not in zdania
     assert "KPiR" not in zdania
 
 
-def test_wylaczenie_9_procent_obejmuje_rok_wpisu_i_nastepny(tmp_path, conn: sqlite3.Connection):
+def _zaloz_dwa_lata_spolki(conn: sqlite3.Connection) -> None:
+    """Spółka z rokiem podatkowym od 1.07: 1.07.2027–30.06.2028 i 1.07.2028–30.06.2029."""
+    ksiegi_model.otworz_okres(conn, nazwa="2027/2028", data_od=WPIS, data_do=date(2028, 6, 30))
+    ksiegi_model.otworz_okres(conn, nazwa="2028/2029", data_od=date(2028, 7, 1), data_do=date(2029, 6, 30))
+
+
+def test_wylaczenie_9_procent_obejmuje_dwa_lata_podatkowe_spolki(tmp_path, conn: sqlite3.Connection):
+    """Wyręczne dane: wpis 1.07.2027, pierwszy rok 1.07.2027–30.06.2028, drugi 1.07.2028–30.06.2029.
+    Wyłączenie trwa do 30.06.2029 (art. 19 ust. 1a pkt 2 i art. 8 ust. 2a CIT), a nie do końca 2028 roku."""
+    _zapisz_wpis(_cfg(tmp_path, forma="sp_zoo"), conn)
+    _zaloz_dwa_lata_spolki(conn)
+
+    assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2027, 6, 30))
+    assert podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2027, 9, 30))
+    assert podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2028, 12, 31))
+    assert podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2029, 6, 30))
+    assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2029, 7, 1))
+
+
+def test_bez_okresu_od_wpisu_wylaczenie_9_procent_odmawia(tmp_path, conn: sqlite3.Connection):
+    """Bez założonego okresu program nie zna lat podatkowych spółki, więc odmawia zamiast przyjmować rok kalendarzowy."""
     _zapisz_wpis(_cfg(tmp_path, forma="sp_zoo"), conn)
 
+    with pytest.raises(PodatkiError) as blad:
+        podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2027, 9, 30))
+    assert blad.value.kod == "podatki.przeksztalcenie_brak_okresu"
     assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2026, 12, 31))
-    assert podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2027, 12, 31))
-    assert podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2028, 6, 30))
-    assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2029, 1, 1))
 
 
 def test_wylaczenie_9_procent_liczy_lata_podatkowe_z_ksiag(tmp_path, conn: sqlite3.Connection):
@@ -260,6 +310,7 @@ def _karta_maly() -> podatki_cit.ProfilCit:
 
 def test_stawka_cit_w_roku_wpisu_i_nastepnym_to_19_procent(tmp_path, conn: sqlite3.Connection):
     _zapisz_wpis(_cfg(tmp_path, forma="sp_zoo"), conn)
+    _zaloz_dwa_lata_spolki(conn)
     okres = _okres(date(2027, 7, 1), date(2028, 6, 30))
 
     for dzien in (date(2027, 9, 30), date(2028, 3, 31)):
@@ -272,14 +323,15 @@ def test_stawka_cit_w_roku_wpisu_i_nastepnym_to_19_procent(tmp_path, conn: sqlit
 
 def test_stawka_cit_od_2029_bez_potwierdzenia_to_odmowa(tmp_path, conn: sqlite3.Connection):
     _zapisz_wpis(_cfg(tmp_path, forma="sp_zoo"), conn)
-    okres = _okres(date(2029, 1, 1), date(2029, 12, 31))
+    _zaloz_dwa_lata_spolki(conn)
+    okres = _okres(date(2029, 7, 1), date(2030, 6, 30))
 
     with pytest.raises(PodatkiError) as blad:
         podatki_cit.stawka_cit(
             conn,
             okres=okres,
             karta=_karta_maly(),
-            na_dzien=date(2029, 3, 31),
+            na_dzien=date(2029, 7, 1),
             poczatek_dzialalnosci=WPIS,
         )
     assert blad.value.kod == "podatki.cit_brak_potwierdzenia_stawki"

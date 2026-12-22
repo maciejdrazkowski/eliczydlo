@@ -201,6 +201,31 @@ def test_nieudane_operacje_filtruje_tylko_sufiks(conn: sqlite3.Connection):
     assert operacje == {"backup_wyslij.nieudana", "ksef_pull_start.nieudana"}
 
 
+def test_nieudana_operacja_zamyka_sie_udanym_biegiem_tej_samej_operacji_na_tym_samym_obiekcie(
+    conn: sqlite3.Connection,
+):
+    """Sześć wpisów, w kolejności id. Zostają dwa: `faktura_zaksiegowanie.nieudana` (sukces dotyczy innej
+    faktury, encja_id 6 zamiast 5) i `kpir.zaksieguj.nieudana` (sukces był PRZED porażką). Porażka
+    `backup_wyslij.nieudana` znika po późniejszym `backup_wyslij` na tej samej encji `backup`."""
+    wpisy = [
+        ("backup_wyslij.nieudana", "backup", None),
+        ("backup_wyslij", "backup", None),
+        ("faktura_zaksiegowanie.nieudana", "faktura", 5),
+        ("faktura_zaksiegowanie", "faktura", 6),
+        ("kpir.zaksieguj", "kpir", None),
+        ("kpir.zaksieguj.nieudana", "kpir", None),
+    ]
+    for operacja, encja, encja_id in wpisy:
+        conn.execute(
+            "INSERT INTO dziennik_zdarzen (ts, operacja, encja, encja_id) VALUES ('2026-08-27T09:00:00.000Z', ?, ?, ?)",
+            (operacja, encja, encja_id),
+        )
+    conn.commit()
+
+    otwarte = {w["operacja"] for w in diagnostyka.nieudane_operacje(conn)}
+    assert otwarte == {"faktura_zaksiegowanie.nieudana", "kpir.zaksieguj.nieudana"}
+
+
 def test_wersje_regul_zamknietych_rozroznia_null(conn: sqlite3.Connection):
     conn.execute(
         "INSERT INTO zamkniecie_miesiaca (okres, wersja_regul) VALUES "

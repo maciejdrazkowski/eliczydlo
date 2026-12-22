@@ -882,16 +882,42 @@ def _liczba(conn, zapytanie: str) -> int:
 
 
 def test_wniosek_pit11_zapisuje_date_i_termin_14_dni_w_skrzynce(tmp_path, conn, kontekst):
-    # Art. 39 ust. 2 ustawy o PIT: wniosek z 3.03.2027 daje informację w 14 dni, czyli do 17.03.2027.
+    # Art. 39 ust. 2 ustawy o PIT: wniosek z 20.11.2026 za 2026 daje informację w 14 dni, czyli do 04.12.2026.
     cfg = _cfg(tmp_path)
     _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
     termin = uslugi_place.zapisz_wniosek_pit11(
-        conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2027, 3, 3)
+        conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2026, 11, 20)
     )
-    assert termin == date(2027, 3, 17)
-    terminy = skrzynka.terminy_podmiotu(cfg, conn, date(2027, 3, 4))
-    na_wniosek = [t for t in terminy if t.opis.startswith("PIT-11 po wniosku z 03.03.2027")]
-    assert [(t.data, t.data_ustawowa) for t in na_wniosek] == [(date(2027, 3, 17), date(2027, 3, 17))]
+    assert termin == date(2026, 12, 4)
+    terminy = skrzynka.terminy_podmiotu(cfg, conn, date(2026, 11, 21))
+    na_wniosek = [t for t in terminy if t.opis.startswith("PIT-11 po wniosku z 20.11.2026")]
+    assert [(t.data, t.data_ustawowa) for t in na_wniosek] == [(date(2026, 12, 4), date(2026, 12, 4))]
+
+
+def test_wniosek_pit11_po_koncu_roku_to_odmowa_z_terminem_42g(tmp_path, conn, kontekst):
+    # Wniosek z 3.03.2027 za 2026, dzisiaj 1.04.2027: 14 dni z art. 39 ust. 2 nie dotyczy roku po jego końcu.
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zapisz_wniosek_pit11(
+            conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK,
+            data_wniosku=date(2027, 3, 3), dzisiaj=date(2027, 4, 1),
+        )
+    assert blad.value.kod == "place.pit11_po_roku"
+    assert "art. 42g" in str(blad.value)
+    assert _liczba(conn, "SELECT COUNT(*) FROM wniosek_pit11") == 0
+
+
+def test_wniosek_pit11_z_przyszlosci_to_odmowa(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zapisz_wniosek_pit11(
+            conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK,
+            data_wniosku=date(2026, 12, 23), dzisiaj=date(2026, 12, 22),
+        )
+    assert blad.value.kod == "place.pit11_data"
+    assert _liczba(conn, "SELECT COUNT(*) FROM wniosek_pit11") == 0
 
 
 def test_wniosek_pit11_bez_wyplaty_w_roku_i_nieznana_osoba_to_odmowa(tmp_path, conn, kontekst):
@@ -914,11 +940,11 @@ def test_drugi_wniosek_za_ten_sam_rok_to_odmowa(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
     uslugi_place.zapisz_wniosek_pit11(
-        conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2027, 3, 3)
+        conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2026, 11, 20)
     )
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place.zapisz_wniosek_pit11(
-            conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2027, 3, 5)
+            conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2026, 11, 25)
         )
     assert blad.value.kod == "place.pit11"
     assert _liczba(conn, "SELECT COUNT(*) FROM wniosek_pit11") == 1
@@ -928,11 +954,11 @@ def test_wydana_informacja_gasi_termin_wniosku(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
     uslugi_place.zapisz_wniosek_pit11(
-        conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2027, 3, 3)
+        conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2026, 11, 20)
     )
     _adres_pracownika(cfg, conn, kontekst)
     uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
-    terminy = skrzynka.terminy_podmiotu(cfg, conn, date(2027, 3, 4))
+    terminy = skrzynka.terminy_podmiotu(cfg, conn, date(2026, 11, 21))
     assert not [t for t in terminy if "PIT-11 po wniosku" in t.opis]
 
 

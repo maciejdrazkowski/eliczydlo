@@ -367,6 +367,24 @@ def test_suma_zaokraglana_raz_polowka_w_gore(
     assert dane.podstawa_zrodlowa == podstawa
 
 
+def test_liniowa_suma_zaokraglana_raz_grosze_w_obu_skladnikach(conn: sqlite3.Connection):
+    """Na liniowym grosze są w obu składnikach naraz: z działalności (1 000 000,50)
+    i z PIT-11 (1 000,70 - 0,20 = 1 000,50). Podstawę zaokrągla się RAZ, z sumy.
+    Ręcznie: 1 000 000,50 + 1 000,50 = 1 001 001,00, więc 1 001 001. Zaokrąglenie
+    składników osobno dałoby 1 000 001 + 1 001 = 1 001 002 (ROUND_HALF_UP na każdym).
+    Forma liniowa, bo tylko na niej program liczy sumę z dwóch zaokrągleń osobno
+    (na skali podstawę PIT-36 zaokrągla już wcześniej, z sumy)."""
+    rok = 2026
+    _rok_dzialalnosci(conn, rok, forma="liniowy", przychod="1000000.50")
+    _umowa_pit11(conn, rok, dochod="1000.70", skladki="0.20")
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert dane.podstawa_dzialalnosci == Decimal("1000000.50")
+    assert dane.podstawa_pit11 == Decimal("1000.50")
+    assert dane.podstawa_zrodlowa == Decimal("1001001")
+
+
 @pytest.mark.parametrize(
     ("nadwyzka", "danina"),
     [
@@ -784,12 +802,12 @@ def conn_bez_zbiegu(tmp_path):
     polaczenie.close()
 
 
-def test_odmawia_dla_innego_tytulu_ubezpieczenia_nie_podaje_kwoty(
+def test_bez_podstawy_pod_05_70_odmawia_i_nie_zeruje_skladek(
     conn_bez_zbiegu: sqlite3.Connection,
 ):
-    """Składki społeczne z działalności są zerem tylko przy zbiegu tytułów
-    05 10. Przy innym kodzie program nie podaje daniny z zerowymi składkami:
-    `wylicz` odmawia kodem, którym odmawia zaliczka PIT i DRA."""
+    """Kod 05 70 bez zapisanej podstawy preferencyjnej to odmowa (`skladki_spoleczne`), a nie zerowe
+    składki: program nie przyjmuje najniższej kwoty za twierdzenie bez pokrycia. Test nie dowodzi,
+    że składki z innego tytułu są zerem; zbieg 05 10 liczy `skladki_spoleczne` osobno."""
     rok = 2026
     _rok_dzialalnosci(conn_bez_zbiegu, rok, przychod="1200000.00")
 
@@ -797,3 +815,42 @@ def test_odmawia_dla_innego_tytulu_ubezpieczenia_nie_podaje_kwoty(
         danina_solidarnosciowa.wylicz(conn_bez_zbiegu, rok)
 
     assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+
+
+def _danina_do_wydruku(rok: int, skladki: str, strata: str) -> danina_solidarnosciowa.DaninaSolidarnosciowa:
+    """Dane daniny z liczb podanych wprost: test sprawdza tabelę wydruku, nie silnik."""
+    return danina_solidarnosciowa.DaninaSolidarnosciowa(
+        rok=rok,
+        forma="skala",
+        podstawa_dzialalnosci=Decimal("1050000"),
+        podstawa_pit11=Decimal("0"),
+        podstawa_zrodlowa=Decimal("1050000"),
+        prog=Decimal("1000000"),
+        stawka=Decimal("0.04"),
+        nadwyzka=Decimal("50000"),
+        danina_nalezna=Decimal("2000"),
+        skladki_spoleczne_odliczone=Decimal(skladki),
+        strata_odliczona=Decimal(strata),
+    )
+
+
+def test_wydruk_pokazuje_zaplacone_skladki_a_nie_zero():
+    """Składki zapłacone 12 000 zł są odliczone przed podstawą i mają własny wiersz. Wydruk
+    nie mówi, że program przyjmuje składki jako zero (C071#3)."""
+    wydruk = danina_solidarnosciowa.formatuj_wydruk(_danina_do_wydruku(2026, "12000", "0"))
+
+    assert "| Składki społeczne z działalności odliczone w roku (art. 26 ust. 1 pkt 2 lit. a, zapłacone) | 12000.00 zł |" in wydruk
+    assert "przyjmuje je jako zero" not in wydruk
+    assert "Składki społeczne z działalności (art. 26 ust. 1 pkt 2 i 2a) są odliczone tylko w kwocie" in wydruk
+
+
+def test_wydruk_2027_pokazuje_strate_odjeta_od_daniny():
+    wydruk = danina_solidarnosciowa.formatuj_wydruk(_danina_do_wydruku(2027, "0", "5000"))
+
+    assert "| Strata z lat ubiegłych odliczona od podstawy (art. 30h ust. 2 pkt 1 lit. a) | 5000.00 zł |" in wydruk
+
+
+def test_wydruk_2026_nie_pokazuje_straty_bo_nie_pomniejsza_daniny():
+    wydruk = danina_solidarnosciowa.formatuj_wydruk(_danina_do_wydruku(2026, "0", "5000"))
+
+    assert "| Strata z lat" not in wydruk

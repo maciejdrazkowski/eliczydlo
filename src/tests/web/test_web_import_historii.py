@@ -9,6 +9,8 @@ sam adapter co okno (`polecenia.zatwierdz_import_faktur`).
 
 from __future__ import annotations
 
+import hashlib
+from datetime import date
 from pathlib import Path
 
 from eliczydlo.uslugi.import_historii import FRAZA_POTWIERDZENIA, zatwierdz_faktury_fa3
@@ -36,10 +38,25 @@ def _wgraj(klient, csrf: str, nazwy_i_bajty: list[tuple[str, bytes]], **pola: st
     )
 
 
-def _zatwierdz(klient, csrf: str, nazwy_i_bajty: list[tuple[str, bytes]], token: str = TOKEN):
+def _zatwierdz(
+    klient,
+    csrf: str,
+    nazwy_i_bajty: list[tuple[str, bytes]],
+    token: str = TOKEN,
+    skroty: list[str] | None = None,
+):
+    """Formularz zatwierdzenia: skróty SHA-256 z podglądu tych samych plików (domyślnie podgląd
+    właśnie je pokazał). `skroty` podmienia je, żeby zasymulować inną partię."""
+    if skroty is None:
+        skroty = [hashlib.sha256(bajty).hexdigest() for _, bajty in nazwy_i_bajty]
     return klient.post(
         "/import-historii/zatwierdz",
-        data={"csrf": csrf, "token_operacji": token, "potwierdzenie": FRAZA_POTWIERDZENIA},
+        data={
+            "csrf": csrf,
+            "token_operacji": token,
+            "potwierdzenie": FRAZA_POTWIERDZENIA,
+            "sha256": skroty,
+        },
         files=[("pliki", (nazwa, bajty, "application/xml")) for nazwa, bajty in nazwy_i_bajty],
     )
 
@@ -63,19 +80,30 @@ def test_strona_pokazuje_rejestr_formularze_i_wiersz_podmiotu(klient, csrf_sesji
 
 
 def test_strona_zakladki_roku_wskazuja_wiersz_i_wszystkie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Dwie faktury z różnych lat: zakładka zawęża rejestr, a nie tylko podświetla siebie.
     zatwierdz_faktury_fa3(
         ustawienia.cfg,
         baza_ksiegowa,
-        [("a.xml", faktura_xml("FV/2024/12"))],
+        [
+            ("a.xml", faktura_xml("FV/2024/12", data_wystawienia=date(2024, 12, 20))),
+            ("b.xml", faktura_xml("FV/2025/1", data_wystawienia=date(2025, 3, 14))),
+        ],
         kontekst=kontekst_testowy(),
     )
 
     wszystko = klient.get("/import-historii")
     assert 'aria-current="page" class="aktywna">wszystkie</a>' in wszystko.text
+    assert "FV/2024/12" in wszystko.text and "FV/2025/1" in wszystko.text
     zawezony = klient.get("/import-historii", params={"rok": "2024"})
     assert zawezony.status_code == 200
     assert 'aria-current="page" class="aktywna">2024</a>' in zawezony.text
     assert 'aria-current="page" class="aktywna">wszystkie</a>' not in zawezony.text
+    assert "FV/2024/12" in zawezony.text
+    assert "FV/2025/1" not in zawezony.text
+    zawezony_2025 = klient.get("/import-historii", params={"rok": "2025"})
+    assert zawezony_2025.status_code == 200
+    assert "FV/2025/1" in zawezony_2025.text
+    assert "FV/2024/12" not in zawezony_2025.text
     zly_rok = klient.get("/import-historii", params={"rok": "20x5"})
     assert zly_rok.status_code == 400
 
@@ -201,3 +229,30 @@ def test_zatwierdzenie_konfliktu_numeru_zwraca_odmowe_strony(klient, csrf_sesji,
     assert odp.status_code == 200, odp.text
     assert "numer już w rejestrze dla innego nabywcy" in odp.text
     assert _liczba(baza_ksiegowa, "SELECT count(*) FROM faktura_import") == 1
+
+
+def test_zatwierdzenie_innej_partii_niz_w_podgladzie_odmawia(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Podgląd pokazał plik A; formularz zatwierdzenia z plikiem B i skrótem A to odmowa, nie zapis."""
+    podgladany = faktura_xml("FV/2025/1")
+    odp_podgladu = _wgraj(klient, csrf_sesji, [("a.xml", podgladany)])
+    assert odp_podgladu.status_code == 200, odp_podgladu.text
+
+    odp = _zatwierdz(
+        klient,
+        csrf_sesji,
+        [("b.xml", faktura_xml("FV/2025/2"))],
+        token=TOKEN + "b",
+        skroty=[hashlib.sha256(podgladany).hexdigest()],
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "nie są tymi, które pokazał podgląd" in odp.text
+    assert _liczba(baza_ksiegowa, "SELECT count(*) FROM faktura_import") == 0
+
+
+def test_zatwierdzenie_bez_podgladu_odmawia(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    odp = _zatwierdz(klient, csrf_sesji, [("a.xml", faktura_xml("FV/2025/1"))], skroty=[])
+
+    assert odp.status_code == 200, odp.text
+    assert "nie są tymi, które pokazał podgląd" in odp.text
+    assert _liczba(baza_ksiegowa, "SELECT count(*) FROM faktura_import") == 0

@@ -159,6 +159,20 @@ def test_zawiadomienie_po_terminie_odmawia_bez_wiersza(klient, csrf_sesji, ustaw
 
 
 @SPOLKA
+def test_zawiadomienie_w_pierwszym_dniu_roboczym_po_weekendzie_przechodzi_na_stronie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+
+    # 31.01.2026 to sobota: art. 12 § 5 OP przenosi termin na poniedziałek 2.02.2026, więc 2.02 jest w terminie.
+    odp = _zloz_zawiadomienie(klient, csrf_sesji, data_zlozenia="2026-02-02")
+
+    assert "jest po terminie" not in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie") == 1
+
+
+@SPOLKA
 @pokrywa_mutacje("zapisz_status_roku_estonski")
 def test_status_roku_z_formularza_zapisuje_stawke_i_przepuszcza_pozycje(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
@@ -346,21 +360,8 @@ def test_usuniecie_pozycji_bez_wplaty_zostaje_w_dzienniku_a_z_wplata_odmawia(
 
 
 @SPOLKA
-def test_cit8e_pobierz_zly_skrot_to_400(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
-    """Plik CIT-8E oddaje się tylko z SHA-256 z wyniku przygotowania; zły skrót to 400."""
-    odp = klient.post(
-        "/estonski/cit8e/pobierz",
-        data={
-            "csrf": csrf_sesji, "token_operacji": TOKEN + "p", "rok": "2027",
-            "imie": "Jan", "nazwisko": "Kowalski", "data_wypelnienia": "2028-02-01", "sha256": "nie-skrot",
-        },
-    )
-    assert odp.status_code == 400
-
-
-@SPOLKA
 @pokrywa_mutacje("cit8e_estonski")
-def test_cit8e_zapisuje_plik_i_wpis_w_dzienniku(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+def test_cit8e_oddaje_plik_i_zapisuje_wpis_w_dzienniku(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
     _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
     _zapisz_warunki(klient, csrf_sesji)
     _zloz_zawiadomienie(klient, csrf_sesji)
@@ -374,12 +375,51 @@ def test_cit8e_zapisuje_plik_i_wpis_w_dzienniku(klient, csrf_sesji, ustawienia, 
         },
     )
 
-    assert "CIT-8E za 2027 zapisany i zwalidowany schematem: CIT-8E_2027.xml." in odp.text
     plik = ustawienia.cfg.sciezka("biezace") / "2027" / "cit" / "CIT-8E_2027.xml"
-    assert plik.exists()
-    assert b"<P_224>Jan</P_224>" in plik.read_bytes()
+    assert odp.status_code == 200, odp.text
+    assert "attachment" in odp.headers["content-disposition"]
+    assert "CIT-8E_2027.xml" in odp.headers["content-disposition"]
+    assert odp.content == plik.read_bytes()
+    assert b"<P_224>Jan</P_224>" in odp.content
     assert liczba(
         baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", "estonski.cit8e.generuj"
+    ) == 1
+
+
+@SPOLKA
+def test_ekran_daje_pobranie_cit8e_z_polem_nadpisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    strona = klient.get("/estonski")
+
+    assert strona.status_code == 200
+    assert 'action="/estonski/cit8e"' in strona.text
+    assert 'name="nadpisz"' in strona.text
+    assert "Pobierz XML CIT-8E" in strona.text
+
+
+@SPOLKA
+def test_cit8e_drugie_pobranie_bez_nadpisz_odmawia_a_z_nadpisz_oddaje_plik(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+    _zloz_zawiadomienie(klient, csrf_sesji)
+    _status_2027(ustawienia, baza_ksiegowa)
+    dane = {"csrf": csrf_sesji, "rok": "2027", "imie": "Jan", "nazwisko": "Kowalski", "data_wypelnienia": "2028-02-01"}
+
+    pierwsze = klient.post("/estonski/cit8e", data={**dane, "token_operacji": TOKEN + "c3"})
+    assert pierwsze.status_code == 200, pierwsze.text
+
+    bez_zgody = klient.post("/estonski/cit8e", data={**dane, "token_operacji": TOKEN + "c4"})
+    assert bez_zgody.status_code == 409
+    assert "nadpisz" in bez_zgody.text
+    assert "attachment" not in bez_zgody.headers.get("content-disposition", "")
+
+    z_zgoda = klient.post("/estonski/cit8e", data={**dane, "token_operacji": TOKEN + "c5", "nadpisz": "1"})
+    assert z_zgoda.status_code == 200, z_zgoda.text
+    assert "CIT-8E_2027.xml" in z_zgoda.headers["content-disposition"]
+    assert liczba(
+        baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", "estonski.cit8e.nadpisanie"
     ) == 1
 
 
@@ -400,3 +440,39 @@ def test_cit8e_za_2026_odmawia_bez_pliku(klient, csrf_sesji, ustawienia, baza_ks
 
     assert "rozpoczętego po 31.12.2026" in odp.text
     assert not (ustawienia.cfg.sciezka("biezace") / "2026" / "cit").exists()
+
+
+@SPOLKA
+def test_ekran_ma_wybor_roku_i_pokazuje_wybrany_rok(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    # Zegar strony to 1.10.2026, a za 2027 rok nie ma jeszcze podstawy: sam wybór roku w formularzu
+    # musi przełączyć ekran na 2027, bez ręcznej zmiany adresu.
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+
+    strona = klient.get("/estonski?rok=2027")
+
+    assert strona.status_code == 200
+    assert '<form method="get" action="/estonski"' in strona.text
+    assert '<input type="number" id="rok-estonski" name="rok" value="2027" required>' in strona.text
+    assert "Za 2027 r. nie ma wpisanej podstawy." in strona.text
+
+
+@SPOLKA
+def test_spolka_rozpoczynajaca_bez_kartoteki_wybiera_zaliczki_na_stronie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Konfiguracja: rozpoczęcie 1.01.2026. Bez kartoteki CIT przed tym dniem zawiadomienie bierze zaliczki z formularza.
+    baza_ksiegowa.execute("DELETE FROM profil_cit")
+    baza_ksiegowa.commit()
+    _zapisz_warunki(klient, csrf_sesji)
+
+    odp = klient.post(
+        "/estonski/zawiadomienie",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "zaw", "od": "2026-01-01",
+            "data_zlozenia": "2026-01-20", "stawka": "maly", "zaliczki": "kwartalna",
+        },
+    )
+
+    assert "Zawiadomienie ZAW-RD zapisane: ryczałt od 2026-01-01." in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie") == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM profil_cit WHERE czestotliwosc_zaliczek = 'kwartalna'") == 1

@@ -108,7 +108,7 @@ def zaksieguj_przychod_z_faktury(
     # dacie wystawienia — przy usłudze wykonanej pod koniec miesiąca i
     # zafakturowanej w następnym przychód lądował o miesiąc za późno.
     dzien_przychodu = data_przychodu_pit(
-        dane.data_sprzedazy, dane.data_wystawienia
+        dane.data_sprzedazy, dane.data_wystawienia, okresowa=dane.usluga_okresowa
     )
     _wymagaj_przed_zakonczeniem(cfg, conn, dzien_przychodu)
     return kpir_model.zaksieguj_przychod(
@@ -308,6 +308,7 @@ SELECT
     f.rok               AS rok,
     f.data_wystawienia  AS data_wystawienia,
     f.data_sprzedazy    AS data_sprzedazy,
+    f.usluga_okresowa   AS usluga_okresowa,
     f.status            AS status,
     f.nr_ksef           AS nr_ksef,
     COALESCE(f.netto_pln_kpir, f.netto_przychodu, f.netto) AS netto,
@@ -396,9 +397,11 @@ def _faktury_z_wierszy(
             date.fromisoformat(surowa_sprzedaz) if surowa_sprzedaz is not None else None
         )
         # Miesiąc wpisu KPiR to miesiąc dnia przychodu, nie wystawienia (art. 14 ust. 1c PIT).
+        # Usługa okresowa bez daty sprzedaży nie ma dnia przychodu (koniec okresu): wiersz zostaje bez miesiąca.
+        okresowa = bool(w["usluga_okresowa"])
         miesiac = (
-            okres_miesieczny(dzien_przychodu_faktury(data_sprzedazy, data_wystawienia))
-            if data_wystawienia
+            okres_miesieczny(dzien_przychodu_faktury(data_sprzedazy, data_wystawienia, okresowa=okresowa))
+            if data_wystawienia and (data_sprzedazy is not None or not okresowa)
             else None
         )
         wynik.append(
@@ -539,6 +542,15 @@ def dokoncz_ksiegowanie(
         # Dzień przychodu liczy się z dat faktury tą samą funkcją co przy
         # zwykłym wystawieniu (art. 14 ust. 1c PIT), nie z daty wystawienia:
         # po rozdzieleniu dat domknięcie wpisywało przychód w miesiącu wystawienia.
+        okresowa = bool(
+            conn.execute("SELECT usluga_okresowa FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+        )
+        if okresowa and faktura.data_sprzedazy is None:
+            raise FakturyError(
+                f"Faktura {faktura.numer} (id={faktura.faktura_id}) jest rozliczana w okresach, ale nie ma daty "
+                "sprzedaży, czyli końca okresu rozliczeniowego. Uzupełnij datę sprzedaży na fakturze.",
+                kod="faktury.okresowa_bez_daty_sprzedazy",
+            )
         # Oznaczenia GTU i TP sprawdza się PRZED transakcją: brak ich to odmowa, która nie może zostawić
         # wpisu KPiR bez rejestru VAT. Przy fakturze zapisują się w transakcji tylko wtedy, gdy zasilamy rejestr.
         gtu_rejestru: frozenset[str] = frozenset()
@@ -549,7 +561,7 @@ def dokoncz_ksiegowanie(
             # Rejestr VAT jest już zasilony: podane oznaczenia tylko się sprawdzają, niczego nie zapisują.
             rv_model.gtu_i_tp_faktury(conn, faktura.faktura_id, gtu=gtu, tp=tp)
 
-        dzien_przychodu = dzien_przychodu_faktury(faktura.data_sprzedazy, data_wystawienia)
+        dzien_przychodu = dzien_przychodu_faktury(faktura.data_sprzedazy, data_wystawienia, okresowa=okresowa)
         miesiac = okres_miesieczny(dzien_przychodu)
 
         kpir_wpis_id: int | None = None
@@ -667,6 +679,22 @@ def _certyfikat_kod_ii_przy_wystawieniu(
         return None
 
 
+def _srodowisko_faktury(conn: sqlite3.Connection, faktura_id: int) -> str | None:
+    """Środowisko KSeF, w którym faktura jest albo ma być: z przyjętej (albo wysłanej) próby, a dla faktury
+    offline z zapisu wystawienia albo dosyłki (`srodowisko_offline`, migracja 0277). `None`, gdy żadnego nie
+    ma. Program nie zgaduje: stopka i certyfikat KOD II zależą od tego środowiska, a domyślne z configu
+    bywa inne niż to, w którym faktura poszła."""
+    proba = conn.execute(
+        "SELECT srodowisko FROM proba_wysylki_ksef WHERE faktura_id = ? AND zakonczono_ts IS NOT NULL "
+        "AND wynik IN ('przyjeta', 'wyslana') ORDER BY id DESC LIMIT 1",
+        (faktura_id,),
+    ).fetchone()
+    if proba is not None:
+        return proba[0]
+    wiersz = conn.execute("SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    return wiersz[0] if wiersz is not None else None
+
+
 def odswiez_wizualizacje(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int
 ) -> OdswiezenieWizualizacji:
@@ -688,8 +716,8 @@ def odswiez_wizualizacje(
     się potwierdzić, kończy się ODMOWĄ: ten PDF idzie do kontrahenta i
     nie wolno mu się różnić od dokumentu w rejestrze krajowym.
 
-    Środowisko na stopce bierze się z domyślnego z konfiguracji — tak
-    samo jak przy wystawieniu, gdy wołający nie podał go jawnie."""
+    Środowisko na stopce i w certyfikacie KOD II bierze się z zapisu próby wysyłki albo
+    `srodowisko_offline`, a nie z domyślnego z konfiguracji. Bez takiego zapisu odmowa."""
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
         "SELECT numer, nr_ksef, sciezka_xml, sciezka_pdf, tryb_wystawienia FROM faktura_sprzedazy "
@@ -740,8 +768,17 @@ def odswiez_wizualizacje(
         )
     sciezka_pdf = sciezka_xml.with_suffix(".pdf")
     offline = wiersz["tryb_wystawienia"] == "offline"
+    srodowisko = _srodowisko_faktury(conn, faktura_id)
+    if srodowisko is None:
+        return OdswiezenieWizualizacji(
+            sciezka=Path(wiersz["sciezka_pdf"]) if wiersz["sciezka_pdf"] else None,
+            powod_odmowy=(
+                f"PDF faktury {wiersz['numer']} został BEZ ZMIAN: nie wiadomo, w którym środowisku KSeF "
+                "jest faktura. Ustal je poleceniem `ksef srodowisko-offline` i powtórz."
+            ),
+        )
     try:
-        kod_ii = _certyfikat_kod_ii(cfg, cfg.ksef_srodowisko_domyslne, offline=offline)
+        kod_ii = _certyfikat_kod_ii(cfg, srodowisko, offline=offline)
     except (KonfiguracjaError, SekretyError) as blad:
         return OdswiezenieWizualizacji(
             sciezka=Path(wiersz["sciezka_pdf"]) if wiersz["sciezka_pdf"] else None,
@@ -765,7 +802,7 @@ def odswiez_wizualizacje(
             lambda: wizualizacja.generuj_pdf(
                 dane,
                 xml_bytes,
-                srodowisko=cfg.ksef_srodowisko_domyslne,
+                srodowisko=srodowisko,
                 nr_ksef=wiersz["nr_ksef"],
                 sciezka_wyjsciowa=sciezka_pdf,
                 marka=marka,
@@ -937,7 +974,7 @@ def _ostrzezenie_zapisu_przychodu(dane: DaneFaktury, kpir_wpis_id: int | None) -
     if kpir_wpis_id is None:
         return None
     return terminarz_model.ostrzezenie_zapisu_przychodu(
-        okres_miesieczny(data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia)),
+        okres_miesieczny(data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia, okresowa=dane.usluga_okresowa)),
         zegar.teraz().date(),
     )
 
@@ -1082,8 +1119,9 @@ def _sprawdz_przychod_kpir_przed_numerem(cfg: Konfiguracja, conn: sqlite3.Connec
         conn,
         data_sprzedazy=dane.data_sprzedazy,
         data_wystawienia=dane.data_wystawienia,
+        okresowa=dane.usluga_okresowa,
     )
-    _wymagaj_nie_ryczalt(conn, data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia))
+    _wymagaj_nie_ryczalt(conn, data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia, okresowa=dane.usluga_okresowa))
 
 
 def wystaw_i_zaksieguj(
@@ -1224,7 +1262,7 @@ def wystaw_i_zaksieguj(
                     except (KpirError, FakturyError) as blad:
                         # Faktura jest już w KSeF: odmowa wraca wynikiem, rejestr VAT i PDF zostają.
                         # KPiR w złotych: dla faktury w walucie to przychód po kursie art. 11a ustawy o PIT.
-                        dzien_przychodu = data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia)
+                        dzien_przychodu = data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia, okresowa=dane.usluga_okresowa)
                         odmowa_kpir = _odmowa_kpir_po_wysylce(
                             blad,
                             faktura_id=wynik.faktura_id,
@@ -1273,7 +1311,7 @@ def wystaw_i_zaksieguj(
             eksport: list[Path] = []
             try:
                 # Rok numeru i rok dnia przychodu bywają różne (przełom roku), więc eksport obu lat.
-                lata = sorted({int(wynik.numer.split("/")[1]), data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia).year})
+                lata = sorted({int(wynik.numer.split("/")[1]), data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia, okresowa=dane.usluga_okresowa).year})
                 eksport = [plik for rok_pliku in lata for plik in eksportuj_po_zmianie(cfg, conn, rok_pliku)]
             except Exception as blad_eksportu:
                 niedokonczone.append(
@@ -1464,6 +1502,7 @@ def _przygotuj_korekte(
     data_wystawienia: date,
     termin_platnosci: date | None,
     kpir: bool = True,
+    srodowisko: str | None = None,
 ) -> _PlanKorekty:
     """Wszystkie odmowy korekty — przed rezerwacją numeru (reguła 8).
 
@@ -1499,6 +1538,20 @@ def _przygotuj_korekte(
             "'przyjeta', z numerem KSeF) — korekta wskazuje ją numerem KSeF. "
             "Faktura odrzucona dostaje fakturę zastępczą (`faktury wystaw --zastepuje`), "
             "nie korektę.", kod="faktury.korekta_niedozwolona")
+    # Korekta idzie do tego samego środowiska KSeF, w którym przyjęto fakturę korygowaną. Numer KSeF z jednego
+    # środowiska w drugim nie istnieje, a wysłanej korekty nie da się cofnąć, więc odmowa idzie przed numerem.
+    przyjeta_w = conn.execute(
+        "SELECT srodowisko FROM proba_wysylki_ksef WHERE faktura_id = ? AND zakonczono_ts IS NOT NULL "
+        "AND wynik IN ('przyjeta', 'wyslana') ORDER BY id DESC LIMIT 1",
+        (f["id"],),
+    ).fetchone()
+    docelowe = srodowisko or cfg.ksef_srodowisko_domyslne
+    if przyjeta_w is not None and przyjeta_w["srodowisko"] != docelowe:
+        raise FakturyError(
+            f"Faktura {numer_korygowanej} została przyjęta w KSeF środowiska {przyjeta_w['srodowisko']!r}, "
+            f"a korekta szłaby do {docelowe!r}. Korekta idzie tam, gdzie faktura korygowana: podaj "
+            f"--srodowisko {przyjeta_w['srodowisko']}.",
+            kod="faktury.korekta_niedozwolona")
     # Odtworzenie treści z XML nie czyta waluty ani identyfikatora nabywcy
     # zagranicznego, więc stan „przed” byłby zbudowany z PLN i polskiego NIP-u.
     # Odmowa przed rezerwacją numeru, nie błąd po wysyłce.
@@ -1543,6 +1596,17 @@ def _przygotuj_korekte(
                 f"Zaliczka {numer_korygowanej} jest już ujęta w KPiR przy wykonaniu zamówienia. "
                 "Korekta zaliczki po wykonaniu zmieniłaby przychód, którego program nie przelicza.",
                 kod="faktury.korekta_niedozwolona")
+        # ROZ z nierozstrzygniętą wysyłką (utracona odpowiedź KSeF) mogła zostać przyjęta, choć jej szkic stoi w
+        # `robocza`. Odmowa jak przy korekcie faktury: program nie zgaduje, czy ROZ już odjęło zaliczkę.
+        otwarta_roz = conn.execute(
+            "SELECT r.id, r.numer FROM rozliczenie_zaliczki AS rz "
+            "JOIN faktura_sprzedazy AS r ON r.id = rz.rozliczenie_id "
+            "WHERE rz.zaliczka_id = ? AND EXISTS ("
+            "SELECT 1 FROM proba_wysylki_ksef AS p WHERE p.faktura_id = r.id AND p.zakonczono_ts IS NULL)",
+            (f["id"],),
+        ).fetchone()
+        if otwarta_roz is not None:
+            odmow_gdy_otwarta(conn, otwarta_roz["id"], otwarta_roz["numer"])
         # Zaliczka rozliczona fakturą ROZ: korekta zmieniłaby kwotę, którą ROZ już odjęło.
         rozliczona = conn.execute(
             "SELECT r.numer FROM rozliczenie_zaliczki AS rz "
@@ -1710,6 +1774,7 @@ def koryguj_i_zaksieguj(
         typ_korekty=typ_korekty,
         data_wystawienia=data_wystawienia,
         termin_platnosci=termin_platnosci,
+        srodowisko=srodowisko,
     )
     marka = wizualizacja.marka_z_konfiguracji(cfg)
     zbuduj_dane = plan.zbuduj_dane
