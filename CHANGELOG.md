@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Okres zasiłkowy od 1.01.2027 (art. 9 ust. 4 ustawy zasiłkowej) liczy niezdolności ze wszystkich umów tej osoby, a nie tylko z jednej: zasiłek chorobowy nie przekroczy 182 dni z poprzedniej i nowej umowy razem. Kontynuacja bez przerwy przejmuje podstawę z poprzedniej umowy, bez ustalania jej na nowo (art. 43).
 - Roczny limit KUP twórcy (art. 22 ust. 9a) nie liczy zasiłku macierzyńskiego zwolnionego z umowy o pracę: zasiłek zajmował limit dwa razy. Zatwierdzona pozycja sprzed migracji 0267 bez podziału zwolnienia blokuje wyliczenie limitu zamiast liczyć zerem.
 - Lista płac: druga lista tej samej osoby za ten sam miesiąc nie zeruje już zasiłku płatnika ani przychodu PPK, gdy niesie je tylko robocza lista. Po usunięciu tamtej zasiłek i przychód zostają na tej liście; gdy zatwierdzona lista już je wypłaciła, zatwierdzenie drugiej odmawia z drogą wyjścia.
 - Korekta PIT-36 (CelZlozenia 2) kończyła się błędem zamiast zeznania; teraz program składa ją obok złożonego pliku, a blokadę z kontroli albo postępowania sprawdza tak samo jak przy PIT-36L (art. 81b Ordynacji).

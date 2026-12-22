@@ -3033,13 +3033,17 @@ def _przeniesiona_podstawa(
     (wpis sprzed migracji 0267 albo zasiłek wypłacany przez ZUS) bierze podstawę podaną przez płatnika; bez niej to
     odmowa, bo program nie zgaduje. Podana podstawa przy zapisanej musi być tą samą kwotą. Podana podstawa bez
     kontynuacji (brak poprzedniej niezdolności albo przerwa dłuższa niż miesiąc) to odmowa, a nie ciche pominięcie."""
+    # Kontynuacja idzie przez te same umowy, co wynagrodzenie w podstawie: nowa umowa bez przerwy to ten sam zasiłek
+    # (art. 43 nie różnicuje tytułów), więc jej podstawa nie jest ustalana na nowo.
+    umowy = sorted(_umowy_bez_przerwy(conn, umowa_id))
+    marki = ", ".join("?" * len(umowy))
     wiersz = conn.execute(
         "SELECT okres_do, podstawa FROM ("
-        "SELECT okres_do, podstawa_wymiaru AS podstawa FROM nieobecnosc_listy_plac WHERE umowa_placowa_id = ? "
+        f"SELECT okres_do, podstawa_wymiaru AS podstawa FROM nieobecnosc_listy_plac WHERE umowa_placowa_id IN ({marki}) "
         "UNION ALL "
-        "SELECT okres_do, podstawa_wymiaru FROM nieobecnosc_zus_rsa WHERE umowa_placowa_id = ?"
+        f"SELECT okres_do, podstawa_wymiaru FROM nieobecnosc_zus_rsa WHERE umowa_placowa_id IN ({marki}) "
         ") WHERE okres_do < ? ORDER BY okres_do DESC LIMIT 1",
-        (umowa_id, umowa_id, okres_od.isoformat()),
+        (*umowy, *umowy, okres_od.isoformat()),
     ).fetchone()
     if wiersz is None:
         if podstawa_przejeta is not None:
@@ -3742,14 +3746,30 @@ def _sprawdz_wniosek_30a(
     return wniosek, porod
 
 
+#: Art. 9 ust. 4 ustawy zasiłkowej (wejście w życie z 1.01.2027): niezależnie od liczby tytułów ubezpieczenia
+#: chorobowego ustala się jeden okres zasiłkowy. Przed tą datą okres liczy się w ramach jednej umowy.
+_JEDEN_OKRES_ZASILKOWY_OD = date(2027, 1, 1)
+
+
+def _umowy_okresu_zasilkowego(conn: sqlite3.Connection, umowa_id: int, okres_od: date) -> frozenset[int]:
+    """Umowy, z których niezdolności wchodzą do okresu zasiłkowego nowej niezdolności z dnia `okres_od`: od
+    1.01.2027 wszystkie tytuły tej osoby (art. 9 ust. 4), wcześniej sama ta umowa."""
+    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+    if okres_od < _JEDEN_OKRES_ZASILKOWY_OD or umowa is None:
+        return frozenset({umowa_id})
+    return frozenset(u.id for u in kartoteka.lista_umow(conn) if u.ubezpieczony_id == umowa.ubezpieczony_id)
+
+
 def _sprawdz_okres_zasilkowy(
     conn: sqlite3.Connection, umowa_id: int, okres_od: date, okres_do: date, przyczyna_100: str | None
 ) -> None:
-    """Art. 8 i 9 ustawy zasiłkowej: zasiłek chorobowy tej umowy z dnia `okres_od` nie przekracza limitu okresu
-    zasiłkowego. Wchodzą zasiłki 313 i dni wynagrodzenia za chorobę (331) zapisane w programie; niezdolności sprzed
-    wdrożenia programu w bazie nie ma."""
-    wczesniej = [(z.okres_od, z.okres_do, z.przyczyna_100) for z in place_zasilek_zus.chorobowe_umowy(conn, umowa_id)]
-    wczesniej += [(od, do, None) for od, do in lista_plac.okresy_choroby_wynagrodzenia_umowy(conn, umowa_id)]
+    """Art. 8 i 9 ustawy zasiłkowej: zasiłek chorobowy z dnia `okres_od` nie przekracza limitu okresu zasiłkowego.
+    Wchodzą zasiłki 313 i dni wynagrodzenia za chorobę (331) zapisane w programie; niezdolności sprzed wdrożenia
+    programu w bazie nie ma. Od 1.01.2027 liczone są ze wszystkich umów tej osoby."""
+    wczesniej: list[tuple[date, date, str | None]] = []
+    for id_umowy in sorted(_umowy_okresu_zasilkowego(conn, umowa_id, okres_od)):
+        wczesniej += [(z.okres_od, z.okres_do, z.przyczyna_100) for z in place_zasilek_zus.chorobowe_umowy(conn, id_umowy)]
+        wczesniej += [(od, do, None) for od, do in lista_plac.okresy_choroby_wynagrodzenia_umowy(conn, id_umowy)]
     place_zasilki.sprawdz_okres_zasilkowy(wczesniej, okres_od, okres_do, przyczyna_100)
 
 
