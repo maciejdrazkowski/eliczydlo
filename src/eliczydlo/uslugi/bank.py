@@ -134,7 +134,8 @@ def sprawdz_walute_wyciagu(conn: sqlite3.Connection, wyciag: "WyciagBankowy") ->
         raise NieprawidloweDaneError(
             f"Wyciąg w walucie {wyciag.waluta} dla rachunku {wyciag.rachunek_wlasny}, "
             f"a w kartotece rachunek ma walutę {znana}. Plik nie został zaimportowany: "
-            "popraw walutę rachunku w kartotece albo wybierz właściwy wyciąg.",
+            "popraw walutę rachunku w kartotece (zmiana jest możliwa, gdy rachunek nie ma jeszcze pozycji ani wyciągu) "
+            "albo wybierz właściwy wyciąg.",
             kod="bank.waluta_rachunku",
         )
 
@@ -470,9 +471,9 @@ def dodaj_rachunek(
 def ustaw_walute_rachunku(
     conn: sqlite3.Connection, rachunek_id: int, waluta: str, *, kontekst: Kontekst
 ) -> None:
-    """Ustawia walutę rachunku własnego, który jej nie ma. Waluta NULL to odmowa dopasowania,
-    a nie zgadywany PLN (migracja 0026), więc użytkownik podaje ją jawnie. Znanej waluty nie
-    zmienia się w miejscu: dopasowania już policzono w tej walucie."""
+    """Ustawia walutę rachunku własnego. Waluta NULL to odmowa dopasowania, a nie zgadywany PLN (migracja 0026),
+    więc użytkownik podaje ją jawnie. Znaną walutę zmienia się tylko przy rachunku bez pozycji i wyciągu, bo
+    dopasowania liczy się w tej walucie (`bank.rachunki.ustaw_walute_rachunku`)."""
     from eliczydlo.bank import rachunki as bank_rachunki
 
     with operacja(conn, kontekst):

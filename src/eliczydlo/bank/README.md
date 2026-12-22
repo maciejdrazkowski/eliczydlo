@@ -297,8 +297,9 @@ python -m eliczydlo bank import-csv <plik.csv> [--rachunek IBAN]
     Bank („Wgraj wyciąg MT940”) idą przez `uslugi.bank.importuj_mt940_i_eksportuj`.
 
 python -m eliczydlo bank rachunek ustaw-walute --id ID --waluta KOD
-    Ustawia walutę rachunku własnego, który jej nie ma (wyciąg CSV jej nie podaje).
-    Znanej waluty nie zmienia i odmawia. Okno Rachunki bankowe i strona robią to samo.
+    Ustawia walutę rachunku własnego (wyciąg CSV jej nie podaje). Rachunek bez waluty dostaje ją zawsze.
+    Znaną walutę zmienia tylko przy rachunku bez pozycji i wyciągu; z pozycjami odmawia z powodem.
+    Okno Rachunki bankowe i strona robią to samo.
 
 python -m eliczydlo bank dopasuj
     `bank.dopasowanie.dopasuj_wszystkie()` na wszystkich niedopasowanych

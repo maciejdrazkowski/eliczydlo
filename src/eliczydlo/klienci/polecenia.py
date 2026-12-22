@@ -6476,7 +6476,7 @@ def ustaw_walute_rachunku(
     kontekst: Kontekst,
 ) -> None:
     """Waluta rachunku własnego, który jej nie ma (wyciąg CSV jej nie podaje). Okno, strona
-    i `bank rachunek ustaw-walute` wołają tę samą usługę; znanej waluty usługa nie zmienia."""
+    i `bank rachunek ustaw-walute` wołają tę samą usługę; znaną walutę usługa zmienia tylko przy rachunku bez pozycji i wyciągu."""
     del cfg
     uslugi_bank.ustaw_walute_rachunku(conn, rachunek_id, waluta, kontekst=kontekst)
 

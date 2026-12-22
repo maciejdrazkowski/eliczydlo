@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Bank: walutę rachunku można zmienić (okno, strona, `bank rachunek ustaw-walute`), gdy rachunek nie ma jeszcze pozycji ani wyciągu. Z pozycjami albo wyciągiem odmowa mówi, dlaczego. Ta sama usługa obsługuje reaktywację nieaktywnego rachunku w innej walucie.
 - Bank: dwie identyczne operacje bez salda w jednym pliku nie giną przez wspólny klucz, także gdy mają tę samą referencję banku. Druga dostaje numer kolejny, a ponowny import nic nie dopisuje.
 - Bank: ponowny import wyciągu zapisanego starszym parserem nie dubluje pozycji. Rozpoznawane są wiersze z rachunkiem z ukośnikiem albo walutą, opisem z łamaniem linii `:86:` i pustym kontrahentem. Dwie identyczne operacje z jednego pliku nadal dają dwie pozycje.
 - Księgi spółki: faktura po zwykłej korekcie nie jest już na liście niezaksięgowanych i nie blokuje zamknięcia okresu. Jej dekret zdjęło storno korekty, a stan po korekcie niesie dekret korekty.
