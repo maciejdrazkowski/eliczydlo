@@ -95,8 +95,9 @@ wymaga **podwójnego potwierdzenia jednocześnie**:
 - **Zakup** (zapłata dostawcy, `kwota < 0`): numer faktury dostawcy (do 3 znaków tylko razem z NIP) LUB
   numer KSeF faktury w opisie **ORAZ** kwota zgodna co do grosza z `brutto`
   dokładnie jednej takiej faktury. Sam NIP dostawcy daje `niepewne`: abonament
-  płaci tę samą kwotę za każdą fakturę tego dostawcy. Faktury opłacone
-  gotówką (`zaplata_bez_rachunku`) i pominięte nie są kandydatami.
+  płaci tę samą kwotę za każdą fakturę tego dostawcy. Faktury pominięte
+  nie są kandydatami. Faktura opłacona gotówką (`zaplata_bez_rachunku`) jest kandydatem tylko wtedy, gdy opis wskazuje
+  ją numerem, a nie wskazuje żadnej nieopłaconej: zawsze `niepewne`, z powodem, że nie ma już czego zapłacić.
 
 Rachunek kontrahenta (IBAN) **nie jest** samodzielnym kryterium — obecny
 model danych nie przechowuje rachunku kontrahenta per fakturę (tylko
