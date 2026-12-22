@@ -312,6 +312,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0372_znacznik_podmiotu_pit36_sprawozdanie",
         "0373_pit36_malzonek_sposob_zaliczek",
         "0374_pit36_stan_cywilny",
+        "0435_zlozenie_vat26_i_srodek_bez_rejestru",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -1027,3 +1028,39 @@ def test_migracja_0254_przenosi_status_z_zawiadomienia_do_roku_i_usuwa_kolumne(t
     ]
     kolumny = {wiersz[1] for wiersz in conn.execute("PRAGMA table_info(estonski_zawiadomienie)")}
     assert "status_stawki" not in kolumny
+
+
+def test_migracja_0435_dodaje_kolumny_bazie_z_0335_scal08(tmp_path):
+    """0335 jest już na scal-08, więc dwie kolumny z gałęzi (data złożenia VAT-26 i flaga środka bez wiersza
+    rejestru) idą do 0435. Baza z migracjami przed 0435 i z danymi nie ma ich wcale, a po 0435 dostaje je
+    z wartościami domyślnymi: NULL przy zmianie przeznaczenia i 0 przy fakturze zakupu."""
+    katalog = tmp_path / "przed0435"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0435_zlozenie_vat26_i_srodek_bez_rejestru":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0435.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO faktura_zakupu ("
+        "    nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,"
+        "    data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,"
+        "    data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, rodzaj_faktury, status_walidacji_xsd"
+        ") VALUES ('KSEF-0435', 'FV/0435', '1112223344', 'Dostawca Testowy', '1122003017',"
+        "          '2026-06-15', '2026-06-15', '2026-06-15', '2026-06-15',"
+        "          '1000.00', '230.00', '1230.00', 'PLN', 'x.xml', NULL, 'ok')"
+    )
+    conn.execute(
+        "INSERT INTO rejestr_vat_zmiana_przeznaczenia (faktura_zakupu_id, data_zmiany, prawo_do_odliczenia) "
+        "VALUES (1, '2026-06-15', 'brak')"
+    )
+    conn.commit()
+    kolumny_przed = {wiersz[1] for wiersz in conn.execute("PRAGMA table_info(faktura_zakupu)")}
+    assert "srodek_trwaly_bez_rejestru" not in kolumny_przed
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT srodek_trwaly_bez_rejestru FROM faktura_zakupu").fetchall() == [(0,)]
+    assert conn.execute("SELECT data_zlozenia_vat26 FROM rejestr_vat_zmiana_przeznaczenia").fetchall() == [
+        (None,)
+    ]
