@@ -40,7 +40,15 @@ from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import model, osoba, plan_kont
-from eliczydlo.ksiegi.model import TYPY_DOWODU, RodzajDekretu, Strona, TypDowodu, na_grosze, z_groszy
+from eliczydlo.ksiegi.model import (
+    PODSTAWA_NKUP_LIMIT_ODPISU,
+    TYPY_DOWODU,
+    RodzajDekretu,
+    Strona,
+    TypDowodu,
+    na_grosze,
+    z_groszy,
+)
 
 
 @dataclass(frozen=True)
@@ -384,16 +392,19 @@ def _zwolnij_miesiac_odpisu(conn: sqlite3.Connection, dekret_id: int) -> None:
 def _zwolnij_nkup_z_limitu(conn: sqlite3.Connection, dekret_id: int) -> None:
     """Storno dekretu odpisu zdejmuje nkup z limitu samochodu, który ten dekret wywołał.
 
-    Nkup z limitu (`uslugi.ksiegi._ujmij_nkup_z_limitu_odpisu`) wskazuje dekret odpisu i tylko
-    ten dekret. Po stornie nie ma odpisu, który by go uzasadniał, a zostawiony wiersz dopisałby
-    drugi nkup przy ponownym zaksięgowaniu miesiąca. Wiersz znika w tej samej transakcji, ślad
-    zostaje w dzienniku zdarzeń. Zamknięty okres nie dojdzie tu do DELETE: wyzwalacz migracji
-    0037 i wyzwalacz dekretu odmawiają wcześniej.
+    Nkup z limitu (`uslugi.ksiegi._ujmij_nkup_z_limitu_odpisu`) wskazuje dekret odpisu i ma
+    podstawę `PODSTAWA_NKUP_LIMIT_ODPISU`. Po stornie nie ma odpisu, który by go uzasadniał,
+    a zostawiony wiersz dopisałby drugi nkup przy ponownym zaksięgowaniu miesiąca. Wiersz
+    znika w tej samej transakcji, ślad zostaje w dzienniku zdarzeń. Nkup wpisany RĘCZNIE
+    na ten sam dekret (`cit roznica dodaj --dekret`) ma własną podstawę i zostaje: storno
+    nie zna jego podstawy, więc go nie rusza. Zamknięty okres nie dojdzie tu do DELETE:
+    wyzwalacz migracji 0037 i wyzwalacz dekretu odmawiają wcześniej.
     """
     wiersze = conn.execute(
         "SELECT id, okres_id, data_ujecia, kwota_grosze, opis, podstawa_prawna "
-        "FROM roznica_podatkowa WHERE dekret_id = ? AND rodzaj = 'nkup'",
-        (dekret_id,),
+        "FROM roznica_podatkowa "
+        "WHERE dekret_id = ? AND rodzaj = 'nkup' AND podstawa_prawna = ?",
+        (dekret_id, PODSTAWA_NKUP_LIMIT_ODPISU),
     ).fetchall()
     for roznica_id, okres_id, data_ujecia, kwota_grosze, opis, podstawa_prawna in wiersze:
         conn.execute("DELETE FROM roznica_podatkowa WHERE id = ?", (roznica_id,))

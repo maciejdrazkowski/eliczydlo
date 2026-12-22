@@ -83,6 +83,14 @@ TYPY_DOWODU: tuple[str, ...] = get_args(TypDowodu)
 #: obroty zaniżone o kwotę storna i księgę główną bez śladu po korekcie.
 STATUSY_W_KSIEGACH: tuple[str, ...] = ("zatwierdzony", "stornowany")
 
+#: Podstawa nkup z limitu odpisu. Literał, bo to przepis, a nie wartość: sama kwota limitu
+#: siedzi w rejestrze reguł, a ten napis tylko wskazuje, skąd bierze się korekta. Storno
+#: dekretu odpisu zdejmuje po tej podstawie wyłącznie nkup z limitu, nie ręczne wpisy.
+PODSTAWA_NKUP_LIMIT_ODPISU = (
+    "art. 16 ust. 1 pkt 4 ustawy o CIT: odpis od samochodu osobowego w części przewyższającej "
+    "limit z lit. a–c nie jest kosztem uzyskania przychodów"
+)
+
 _STO = Decimal("100")
 
 

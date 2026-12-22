@@ -53,7 +53,7 @@ from eliczydlo.ksiegi.amortyzacja import RataAmortyzacji, WynikOdpisu
 from eliczydlo.ksiegi.bilans_otwarcia import PozycjaBilansuOtwarcia, SaldoKapitalu
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi.ksiega_glowna import KsiegaKonta
-from eliczydlo.ksiegi.model import OkresObrotowy, RodzajKonta, TypDowodu, TypSalda
+from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU, OkresObrotowy, RodzajKonta, TypDowodu, TypSalda
 from eliczydlo.ksiegi.obroty_salda import ZestawienieObrotowISald
 from eliczydlo.ksiegi.plan_kont import Konto
 from eliczydlo.ksiegi.polityka import (
@@ -771,14 +771,6 @@ def plan_amortyzacji(
     wierszu, z oznaczeniem rat już zaksięgowanych. Czysty odczyt — plan
     jest liczony, nie przechowywany."""
     return ksiegi_amortyzacja.plan_amortyzacji(conn, srodek_trwaly_id)
-
-
-#: Podstawa nkup z limitu odpisu. Literał, bo to przepis, a nie wartość: sama kwota limitu
-#: siedzi w rejestrze reguł, a ten napis tylko wskazuje, skąd bierze się korekta.
-PODSTAWA_NKUP_LIMIT_ODPISU = (
-    "art. 16 ust. 1 pkt 4 ustawy o CIT: odpis od samochodu osobowego w części przewyższającej "
-    "limit z lit. a–c nie jest kosztem uzyskania przychodów"
-)
 
 
 def zaksieguj_odpis_amortyzacyjny(

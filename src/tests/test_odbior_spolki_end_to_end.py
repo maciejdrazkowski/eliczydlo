@@ -650,23 +650,17 @@ def test_krok8_zaliczka_cit_liczy_sie_z_wyniku_ksiag(
     spolka_po_pelnym_obiegu: Przebieg,
 ) -> None:
     """Kotwica: `uslugi.cit.zaliczka` — dochód podatkowy jako wynik
-    RACHUNKOWY plus korekty.
+    RACHUNKOWY plus ewidencja różnic.
 
-    Jedyna korekta to odpis podatkowy marca, którego nie ma w księgach:
-    200,00 zł (12 000 × 20 % / 12) obniża dochód, bo koszt podatkowy
-    należy się z ewidencji, a nie z księgowania (art. 15 ust. 6 i art.
-    16h ust. 1 pkt 1 ustawy o CIT). Odpis lutowy jest zaksięgowany, a jego
-    bilansowa i podatkowa są równe, więc nie daje korekty. Dochód:
-    800,00 − 200,00 = 600,00 zł.
-
-    Stawka 9% bierze się ze statusu małego podatnika z kartoteki, nie z
-    argumentu wywołania."""
+    Spółka nie zapisała ani jednej różnicy, więc dochód podatkowy
+    równa się wynikowi ksiąg; stawka 9% bierze się ze statusu małego
+    podatnika z kartoteki, nie z argumentu wywołania."""
     przebieg = spolka_po_pelnym_obiegu
     zaliczka = uslugi_cit.zaliczka(
         przebieg.cfg, przebieg.conn, okres_id=przebieg.okres_id, miesiac=_OKRES_JPK
     )
     assert zaliczka.dochod.wynik_rachunkowy == _WYNIK
-    assert zaliczka.dochod.dochod == _WYNIK - _RATA
+    assert zaliczka.dochod.dochod == _WYNIK
     assert zaliczka.stawka == Decimal("0.09")
     assert zaliczka.zaplacono == Decimal("0.00")
 

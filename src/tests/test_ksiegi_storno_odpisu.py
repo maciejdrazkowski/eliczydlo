@@ -17,6 +17,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import osoba
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
@@ -204,6 +205,44 @@ def _nkupy_z_limitu(conn: sqlite3.Connection) -> list[tuple[int, int]]:
             "SELECT dekret_id, kwota_grosze FROM roznica_podatkowa WHERE rodzaj = 'nkup' ORDER BY id"
         ).fetchall()
     ]
+
+
+def test_storno_nie_zdejmuje_nkupu_wpisanego_recznie_na_dekret(spolka) -> None:
+    """Nkup wpisany RECZNIE na dekret odpisu (`cit roznica dodaj --dekret`) ma własną podstawę,
+    więc storno go nie rusza. Zdejmuje tylko nkup z limitu samochodu (podstawa z
+    `PODSTAWA_NKUP_LIMIT_ODPISU`). Liczba ręczna: wpis 150,00 zł zostaje po stornie."""
+    conn = spolka
+    srodek_id = _srodek(conn)
+    wynik = _odpis(conn, srodek_id, _LUTY)
+    okres_id = _liczba(conn, "SELECT id FROM okres_obrotowy WHERE nazwa = '2027'")
+    podatki_cit.zapisz_roznice(
+        conn,
+        okres_id=okres_id,
+        data_ujecia=date(2027, 2, 28),
+        rodzaj="nkup",
+        kwota=Decimal("150.00"),
+        opis="Ręczny nkup od odpisu",
+        podstawa_prawna="wpis ręczny: podstawa wpisana przez użytkownika",
+        dekret_id=wynik.dekret_id,
+    )
+
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno odpisu lutego"),
+        dekret_id=wynik.dekret_id,
+        data_zaksiegowania=date(2027, 3, 1),
+        opis="storno odpisu lutego",
+    )
+    assert _liczba(
+        conn,
+        "SELECT COUNT(*) FROM roznica_podatkowa WHERE dekret_id = ? AND rodzaj = 'nkup'",
+        wynik.dekret_id,
+    ) == 1
+    assert _liczba(
+        conn,
+        "SELECT kwota_grosze FROM roznica_podatkowa WHERE dekret_id = ? AND rodzaj = 'nkup'",
+        wynik.dekret_id,
+    ) == 15000
 
 
 def test_storno_odpisu_samochodu_zdejmuje_nkup_a_ponowne_ksiegowanie_daje_jeden(spolka) -> None:
