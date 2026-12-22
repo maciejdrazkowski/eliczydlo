@@ -1700,6 +1700,7 @@ def koryguj_zadekretuj_i_zasil_rejestr(
     srodowisko: str | None = None,
     konta: Mapping[str, str] | None = None,
     http: httpx.Client | None = None,
+    przyczyna_od_wystawienia: bool | None = None,
 ) -> WynikWystawieniaIZadekretowania:
     """Faktura korygująca (FK) w księgach spółki: storno dekretów faktury korygowanej i nowy
     dekret według stanu PO korekcie, wszystko datowane dniem wystawienia korekty.
@@ -1721,6 +1722,7 @@ def koryguj_zadekretuj_i_zasil_rejestr(
         data_wystawienia=data_wystawienia,
         termin_platnosci=termin_platnosci,
         kpir=False,
+        przyczyna_od_wystawienia=przyczyna_od_wystawienia,
     )
     # FV i ROZ otwierają rozrachunek na nowo, więc termin jest potrzebny przed numerem.
     if plan.seria != "ZAL" and termin_platnosci is None:

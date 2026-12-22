@@ -130,6 +130,36 @@ def _dane_korekty(
         raise FakturyError(str(blad), kod="faktury.korekta_niedozwolona") from blad
 
 
+def _sprawdz_podwyzke_z_innego_miesiaca(
+    data_korygowanej: date,
+    data_korekty: date,
+    *,
+    typ: int,
+    podwyzka: bool,
+    przyczyna_od_wystawienia: bool | None,
+) -> None:
+    """Podwyższenie wartości w innym miesiącu niż wystawienie faktury (TypKorekty=2) wymaga wskazania przyczyny.
+    Przyczyna istniejąca od wystawienia należy do okresu faktury pierwotnej (art. 29a ust. 17 ustawy o VAT), więc
+    program nie księguje jej w miesiącu korekty: odmowa z instrukcją korekty JPK. Przyczyna nowa idzie TypKorekty=2.
+    Brak wskazania to odmowa, bo program nie zgaduje (reguła 5)."""
+    if typ != 2 or not podwyzka:
+        return
+    if (data_korekty.year, data_korekty.month) == (data_korygowanej.year, data_korygowanej.month):
+        return
+    if przyczyna_od_wystawienia is None:
+        raise FakturyError(
+            "Korekta podwyższa wartość w innym miesiącu niż data faktury korygowanej. Program nie zgaduje, kiedy "
+            "powstała przyczyna: podaj, czy istniała już przy wystawieniu faktury (wtedy korekta idzie w JPK za "
+            "miesiąc faktury, poza programem), czy powstała później (wtedy TypKorekty=2 jest właściwy).",
+            kod="faktury.korekta_niedozwolona")
+    if przyczyna_od_wystawienia:
+        raise FakturyError(
+            "Przyczyna podwyższenia istniała od wystawienia faktury, więc zwiększenie podstawy należy do okresu "
+            "faktury pierwotnej (art. 29a ust. 17 ustawy o VAT). Program nie księguje tego w innym miesiącu: "
+            "złóż korektę deklaracji JPK_V7 za miesiąc faktury poza programem.",
+            kod="faktury.korekta_niedozwolona")
+
+
 def przygotuj_korekte_zaliczki(
     korygowana: DaneFaktury,
     *,
@@ -139,6 +169,7 @@ def przygotuj_korekte_zaliczki(
     typ_korekty: int,
     data_wystawienia: date,
     termin_platnosci: date | None,
+    przyczyna_od_wystawienia: bool | None = None,
 ) -> Callable[[str], DaneFaktury]:
     """Sprawdza korektę faktury zaliczkowej (KOR_ZAL) i zwraca `zbuduj_dane(numer)`.
 
@@ -156,10 +187,10 @@ def przygotuj_korekte_zaliczki(
     if przed is None:
         raise FakturyError(
             f"{korygowana.numer} nie jest fakturą zaliczkową.", kod="faktury.korekta_niedozwolona")
-    if nowa_kwota_zaplaty <= 0 or nowa_kwota_zaplaty != nowa_kwota_zaplaty.quantize(_GROSZ):
+    if nowa_kwota_zaplaty < 0 or nowa_kwota_zaplaty != nowa_kwota_zaplaty.quantize(_GROSZ):
         raise FakturyError(
-            f"Nowa kwota zapłaty ({nowa_kwota_zaplaty}) musi być dodatnią kwotą z co najwyżej "
-            "dwoma miejscami po przecinku.", kod="faktury.korekta_niedozwolona")
+            f"Nowa kwota zapłaty ({nowa_kwota_zaplaty}) nie może być ujemna i ma mieć co najwyżej "
+            "dwa miejsca po przecinku (0,00 zwraca całą zaliczkę).", kod="faktury.korekta_niedozwolona")
     if nowa_kwota_zaplaty == przed.kwota_zaplaty:
         raise FakturyError(
             f"Zaliczka {korygowana.numer} ma już kwotę {nowa_kwota_zaplaty} — nie ma czego "
@@ -169,6 +200,13 @@ def przygotuj_korekte_zaliczki(
             "Korekta obniżająca zaliczkę nie może mieć TypKorekty=1 (skutek w dacie faktury "
             "pierwotnej): obniżenie podstawy rozlicza się za okres przesłania korekty do KSeF "
             "(art. 29a ust. 13 ustawy o VAT). Użyj TypKorekty=2.", kod="faktury.korekta_niedozwolona")
+    _sprawdz_podwyzke_z_innego_miesiaca(
+        korygowana.data_wystawienia,
+        data_wystawienia,
+        typ=typ,
+        podwyzka=nowa_kwota_zaplaty > przed.kwota_zaplaty,
+        przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+    )
     zaliczka_po = replace(przed, kwota_zaplaty=nowa_kwota_zaplaty)
     korekta = _dane_korekty(
         korygowana,
@@ -219,6 +257,7 @@ def przygotuj_korekte(
     typ_korekty: int,
     data_wystawienia: date,
     termin_platnosci: date | None,
+    przyczyna_od_wystawienia: bool | None = None,
 ) -> Callable[[str], DaneFaktury]:
     """Sprawdza treść korekty i zwraca `zbuduj_dane(numer)` dla
     `faktury.wystaw.wystaw(..., seria="FK")`.
@@ -248,6 +287,13 @@ def przygotuj_korekte(
             "dacie faktury pierwotnej): obniżenie podstawy rozlicza się za okres "
             "przesłania korekty do KSeF (art. 29a ust. 13 ustawy o VAT). Użyj "
             "TypKorekty=2.", kod="faktury.korekta_niedozwolona")
+    _sprawdz_podwyzke_z_innego_miesiaca(
+        korygowana.data_wystawienia,
+        data_wystawienia,
+        typ=typ,
+        podwyzka=any(nowe_netto[lp] > korygowana.pozycje[lp - 1].wartosc_netto for lp in nowe_netto),
+        przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+    )
     korekta = _dane_korekty(
         korygowana,
         nr_ksef_korygowanej=nr_ksef_korygowanej,

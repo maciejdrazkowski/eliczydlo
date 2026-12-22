@@ -1452,6 +1452,7 @@ def _przygotuj_korekte(
     data_wystawienia: date,
     termin_platnosci: date | None,
     kpir: bool = True,
+    przyczyna_od_wystawienia: bool | None = None,
 ) -> _PlanKorekty:
     """Wszystkie odmowy korekty — przed rezerwacją numeru (reguła 8).
 
@@ -1567,6 +1568,7 @@ def _przygotuj_korekte(
             typ_korekty=typ_korekty,
             data_wystawienia=data_wystawienia,
             termin_platnosci=termin_platnosci,
+            przyczyna_od_wystawienia=przyczyna_od_wystawienia,
         )
     else:
         assert nowe_netto is not None
@@ -1578,6 +1580,7 @@ def _przygotuj_korekte(
             typ_korekty=typ_korekty,
             data_wystawienia=data_wystawienia,
             termin_platnosci=termin_platnosci,
+            przyczyna_od_wystawienia=przyczyna_od_wystawienia,
         )
 
     if not kpir or f["seria"] == "ZAL" or f["faktura_do_paragonu"]:
@@ -1669,6 +1672,7 @@ def koryguj_i_zaksieguj(
     termin_platnosci: date | None = None,
     srodowisko: str | None = None,
     http: httpx.Client | None = None,
+    przyczyna_od_wystawienia: bool | None = None,
 ) -> WynikWystawieniaIZaksiegowania:
     """Faktura korygująca sprzedaży FA(3) (`RodzajFaktury=KOR`, seria
     `FK/{rok}/{nr}`): wystawienie, wysyłka do KSeF, PDF, wpis KPiR z
@@ -1678,6 +1682,9 @@ def koryguj_i_zaksieguj(
     `nowe_netto` — nowa wartość netto pozycji korygowanej, po numerze
     pozycji (`NrWierszaFa` faktury korygowanej). Ilość, jednostka, nazwa i
     stawka zostają; cena jednostkowa wynika z nowej wartości.
+
+    `przyczyna_od_wystawienia` — przy podwyżce w innym miesiącu niż faktura korygowana (TypKorekty=2)
+    obowiązkowe: True, gdy przyczyna istniała już przy wystawieniu (odmowa), False, gdy powstała później.
 
     Odmowy (`FakturyError`, kod `faktury.korekta_niedozwolona`) padają PRZED rezerwacją numeru i
     wysyłką (reguła 8) — `_przygotuj_korekte`. Wysyłka wyłącznie w trybie
@@ -1698,6 +1705,7 @@ def koryguj_i_zaksieguj(
         typ_korekty=typ_korekty,
         data_wystawienia=data_wystawienia,
         termin_platnosci=termin_platnosci,
+        przyczyna_od_wystawienia=przyczyna_od_wystawienia,
     )
     marka = wizualizacja.marka_z_konfiguracji(cfg)
     zbuduj_dane = plan.zbuduj_dane

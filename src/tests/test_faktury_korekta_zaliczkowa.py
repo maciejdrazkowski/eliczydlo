@@ -218,7 +218,7 @@ def test_przygotuj_korekte_zaliczki_daje_kor_zal_z_roznica_i_przechodzi_xsd():
     WalidatorXSD(_XSD).waliduj_lub_wyjatek(buduj_fa3(dane))
 
 
-def test_przygotuj_korekte_zaliczki_odmawia_zera_braku_zmiany_i_obnizenia_z_typem_1():
+def test_przygotuj_korekte_zaliczki_odmawia_braku_zmiany_i_obnizenia_z_typem_1():
     korygowana = _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=_DATA_ZAL))
 
     def proba(kwota: str, typ: int = 2):
@@ -234,10 +234,70 @@ def test_przygotuj_korekte_zaliczki_odmawia_zera_braku_zmiany_i_obnizenia_z_type
 
     with pytest.raises(FakturyError, match="nie ma czego"):
         proba("1230.00")
-    with pytest.raises(FakturyError, match="dodatni"):
-        proba("0.00")
+    with pytest.raises(FakturyError, match="ujemna"):
+        proba("-1.00")
     with pytest.raises(FakturyError, match="TypKorekty=1"):
         proba("615.00", typ=1)
+
+
+def test_zwrot_calej_zaliczki_do_zera_jest_korekta_a_nie_odmowa():
+    """Zaliczka 12300,00 zł brutto (23 %) zwrócona w całości: nowa kwota 0,00 to KOR_ZAL, nie odmowa.
+    Rachunek ręczny: netto 12300,00 / 1,23 = 10000,00; VAT 12300,00 - 10000,00 = 2300,00.
+    Różnica: P_15 = -12300,00, netto -10000,00, VAT -2300,00. Stan po zaliczka 0,00; odtworzenie z XML bajt w bajt."""
+    korygowana = _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("12300.00"), stawka="23", data_otrzymania=_DATA_ZAL))
+    dane = faktury_korekta.przygotuj_korekte_zaliczki(
+        korygowana,
+        nr_ksef_korygowanej=_KSEF_ZAL,
+        nowa_kwota_zaplaty=Decimal("0.00"),
+        przyczyna="Rezygnacja z zamówienia, zwrot zaliczki",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOR,
+        termin_platnosci=None,
+    )("FK/2026/3")
+    assert dane.zaliczka.kwota_zaplaty == Decimal("0.00")
+    assert dane.netto == Decimal("-10000.00")
+    assert dane.vat == Decimal("-2300.00")
+    xml = buduj_fa3(dane)
+    fa = etree.fromstring(xml).find("f:Fa", _NS)
+    assert fa.findtext("f:P_15", namespaces=_NS) == "-12300.00"
+    assert fa.findtext("f:P_15ZK", namespaces=_NS) == "12300.00"
+    WalidatorXSD(_XSD).waliduj_lub_wyjatek(xml)
+    odtworzona = dane_z_fa3(xml, zalacznik_15_wierszy=[False, False], usluga_budowlana=False)
+    assert odtworzona.zaliczka.kwota_zaplaty == Decimal("0.00")
+    sprawdz_odtworzenie(odtworzona, xml)
+
+
+def _podwyzka_zal(przyczyna_od_wystawienia):
+    """ZAL 1230,00 zł z 10.03.2026 podniesiona do 2460,00 zł korektą z 02.04.2026 (inny miesiąc, TypKorekty=2)."""
+    korygowana = _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=_DATA_ZAL))
+    return faktury_korekta.przygotuj_korekte_zaliczki(
+        korygowana,
+        nr_ksef_korygowanej=_KSEF_ZAL,
+        nowa_kwota_zaplaty=Decimal("2460.00"),
+        przyczyna="Zwiększenie zaliczki",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOR,
+        termin_platnosci=None,
+        przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+    )
+
+
+def test_podwyzka_z_innego_miesiaca_bez_wskazania_przyczyny_odmawia():
+    with pytest.raises(FakturyError, match="nie zgaduje") as blad:
+        _podwyzka_zal(None)
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+
+
+def test_podwyzka_z_innego_miesiaca_przyczyna_od_wystawienia_odmawia_z_instrukcja_jpk():
+    with pytest.raises(FakturyError, match="JPK_V7") as blad:
+        _podwyzka_zal(True)
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+
+
+def test_podwyzka_z_innego_miesiaca_nowa_przyczyna_idzie_korekta():
+    dane = _podwyzka_zal(False)("FK/2026/4")
+    assert dane.zaliczka.kwota_zaplaty == Decimal("2460.00")
+    assert dane.korekta.typ == 2
 
 
 def test_przygotuj_korekte_roz_daje_kor_roz_z_roznica_pozycji():

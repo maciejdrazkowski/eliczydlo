@@ -1265,6 +1265,7 @@ def koryguj_fakture(
     termin_platnosci: date | None = None,
     srodowisko: str | None = None,
     http: httpx.Client | None = None,
+    przyczyna_od_wystawienia: bool | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """WYJĄTEK 9 z dziewięciu od zasady „zero decyzji" tego pliku (lista w nagłówku modułu).
 
@@ -1287,6 +1288,7 @@ def koryguj_fakture(
             termin_platnosci=termin_platnosci,
             srodowisko=srodowisko,
             http=http,
+            przyczyna_od_wystawienia=przyczyna_od_wystawienia,
         )
     return uslugi_faktury.koryguj_i_zaksieguj(
         cfg,
@@ -1301,6 +1303,7 @@ def koryguj_fakture(
         termin_platnosci=termin_platnosci,
         srodowisko=srodowisko,
         http=http,
+        przyczyna_od_wystawienia=przyczyna_od_wystawienia,
     )
 
 
@@ -1318,6 +1321,7 @@ def koryguj_fakture_z_formularza(
     data_wystawienia: str,
     termin: str | None = None,
     http: httpx.Client | None = None,
+    przyczyna_od_wystawienia: bool | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """Korekta z NAPISÓW (okno zdalne, strona i kolejka `faktura_korekta`): napisy zamienia na
     typy PRZED rezerwacją numeru, a potem woła `koryguj_fakture` — ta sama droga co CLI.
@@ -1341,6 +1345,7 @@ def koryguj_fakture_z_formularza(
         termin_platnosci=_data_terminu(termin or ""),
         srodowisko=srodowisko,
         http=http,
+        przyczyna_od_wystawienia=przyczyna_od_wystawienia,
     )
 
 
