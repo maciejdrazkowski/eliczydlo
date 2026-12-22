@@ -161,13 +161,17 @@ def ustaw_dane_samochodu(
     srodek_trwaly_id: int,
     emisja_co2: int | None,
     naped: str,
+    odpisy_ponad_limit: list[dict[str, str | int]],
 ) -> None:
     """Wpisuje składnikowi rodzaj napędu i emisję CO2 samochodu osobowego.
 
     Dane są wejściem człowieka: z dokumentu zakupu program ich nie zna, a limit odpisu z
     art. 16 ust. 1 pkt 4 ustawy o CIT zależy od obu. Walidację (samochód, napęd z listy,
     emisja przy spalinowym) robi usługa, która ma dostęp do słownika KŚT. Tu zapis i ślad
-    w dzienniku ze stanem przed i po; odpisy już zaksięgowane zostają nietknięte."""
+    w dzienniku ze stanem przed i po; odpisy już zaksięgowane zostają nietknięte.
+
+    `odpisy_ponad_limit` to miesiące i kwoty nadwyżki, które usługa policzyła przed zapisem; dziennik
+    zapisuje je w tej samej operacji. Ta funkcja niczego nie liczy."""
     with transakcja(conn):
         wiersz = _skladnik(conn, srodek_trwaly_id)
         przed = {
@@ -175,11 +179,10 @@ def ustaw_dane_samochodu(
             "naped_samochodu": wiersz["naped_samochodu"],
             "samochod_osobowy": wiersz["samochod_osobowy"],
         }
-        # Napęd podany dla KŚT 745 bez odpowiedzi jest odpowiedzią „osobowy”: człowiek wpisał dane samochodu osobowego.
-        # `COALESCE` nie rusza odpowiedzi zapisanej wcześniej; usługa już odmówiła, gdy była „nieosobowy”.
+        # Napęd oznacza samochód osobowy: KŚT 741 jest osobowy z samego symbolu, a KŚT 745 bez odpowiedzi albo z
+        # „nieosobowy” bez odpisów dostaje odpowiedź „osobowy” wprost (usługa odmówiła, gdy były odpisy).
         conn.execute(
-            "UPDATE srodek_trwaly SET emisja_co2 = ?, naped_samochodu = ?, "
-            "samochod_osobowy = COALESCE(samochod_osobowy, 1) WHERE id = ?",
+            "UPDATE srodek_trwaly SET emisja_co2 = ?, naped_samochodu = ?, samochod_osobowy = 1 WHERE id = ?",
             (emisja_co2, naped, srodek_trwaly_id),
         )
         core_dziennik.zapisz(
@@ -191,7 +194,8 @@ def ustaw_dane_samochodu(
             dane_po={
                 "emisja_co2": None if emisja_co2 is None else str(emisja_co2),
                 "naped_samochodu": naped,
-                "samochod_osobowy": 1 if wiersz["samochod_osobowy"] is None else wiersz["samochod_osobowy"],
+                "samochod_osobowy": 1,
+                "odpisy_ponad_limit": odpisy_ponad_limit,
             },
         )
 

@@ -465,7 +465,7 @@ def ustaw_dane_samochodu(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            polecenia.ustaw_dane_samochodu(
+            zdanie = polecenia.ustaw_dane_samochodu(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst(f"strona: dane samochodu środka {srodek}"),
@@ -473,7 +473,8 @@ def ustaw_dane_samochodu(
                 emisja_co2_tekst=emisja_co2,
                 naped=naped,
             )
-            return {"tekst": f"Zapisano napęd {naped} i emisję CO2 samochodu."}
+            tekst = f"Zapisano napęd {naped} i emisję CO2 samochodu."
+            return {"tekst": tekst if zdanie is None else f"{tekst} {zdanie}"}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,

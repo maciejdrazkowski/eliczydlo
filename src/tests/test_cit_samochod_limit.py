@@ -10,6 +10,7 @@ Każda wartość oczekiwana jest policzona ręcznie z przepisu, w komentarzu prz
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -20,6 +21,7 @@ import pytest
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.kpir import srodki_trwale
+from eliczydlo.ksiegi.amortyzacja import RataAmortyzacji
 from eliczydlo.ksiegi import osoba
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul
@@ -471,3 +473,194 @@ def test_odpis_745_bez_odpowiedzi_podaje_wykonalne_polecenia(spolka) -> None:
     assert f"ksiegi amortyzacja samochod --srodek {srodek_id} --naped" in str(blad.value)
     assert "--kategoria-samochodu nie_osobowy --rok-eksportu RRRR`" in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def test_745_bez_odpowiedzi_ponizej_najnizszego_limitu_ksieguje_bez_nkup(spolka) -> None:
+    # Wartość 60 000 zł nie przekracza najniższego limitu (lit. c, 100 000 zł): każda odpowiedź daje pełny koszt.
+    # Rata 60 000 × 0,20 / 12 = 1 000 zł idzie w koszt w całości, nkup zero, odpis w księgach.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst="745", wartosc="60000", stawka="0.20")
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn, kontekst=kontekst_testowy("odpis"), srodek_trwaly_id=srodek_id, miesiac=_MIESIAC
+    )
+    assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny").fetchone()[0] == 1
+    assert _nkupy(conn, okres_id) == []
+
+
+def test_745_bez_odpowiedzi_powyzej_najnizszego_limitu_odmawia_bez_zapisu(spolka) -> None:
+    # Wartość 300 000 zł przekracza 100 000 zł: bez odpowiedzi odpis odmawia i nic nie zapisuje.
+    conn, _ = spolka
+    srodek_id = _przyjmij(conn, kst="745", wartosc="300000", stawka="0.20")
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn, kontekst=kontekst_testowy("odpis"), srodek_trwaly_id=srodek_id, miesiac=_MIESIAC
+        )
+    assert blad.value.kod == "ksiegi.samochod_bez_odpowiedzi"
+    assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny").fetchone()[0] == 0
+
+
+def test_korekta_cit_745_bez_odpowiedzi_ponizej_limitu_daje_pelny_koszt(spolka) -> None:
+    # Rata podatkowa 1 000 zł: przy wartości 60 000 zł (poniżej 100 000 zł) koszt pełny, bez odmowy.
+    # Ta sama rata przy wartości 300 000 zł odmawia, bo limit obowiązuje, a odpowiedzi nie ma.
+    conn, _ = spolka
+    mala = _przyjmij(conn, kst="745", wartosc="60000", stawka="0.20")
+    duza = _przyjmij(conn, kst="745", wartosc="300000", stawka="0.20")
+    conn.row_factory = sqlite3.Row
+    rata = RataAmortyzacji(
+        miesiac=_MIESIAC,
+        kwota_bilansowa=Decimal("0"),
+        kwota_podatkowa=Decimal("1000.00"),
+        zaksiegowany=False,
+        dekret_id=None,
+    )
+    skladnik_maly = conn.execute("SELECT * FROM srodek_trwaly WHERE id = ?", (mala,)).fetchone()
+    skladnik_duzy = conn.execute("SELECT * FROM srodek_trwaly WHERE id = ?", (duza,)).fetchone()
+    assert podatki_cit._koszt_podatkowy_raty(skladnik_maly, rata) == Decimal("1000.00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_cit._koszt_podatkowy_raty(skladnik_duzy, rata)
+    assert blad.value.kod == "podatki.cit_samochod_bez_odpowiedzi"
+
+
+# ---------------------------------------------------------------------
+# Napęd podany po odpisach sprzed limitu (stan 0.1.0): zdanie, dziennik, ewidencja bez nowych wierszy
+# ---------------------------------------------------------------------
+
+
+def _ustaw_naped(conn: sqlite3.Connection, srodek_id: int, *, naped: str, co2: int | None = None) -> str | None:
+    return uslugi_ksiegi.ustaw_dane_samochodu(
+        conn, kontekst=kontekst_testowy("dane samochodu"), srodek_trwaly_id=srodek_id,
+        emisja_co2=co2, naped=naped,
+    )
+
+
+def _zdejmij_naped_i_odpowiedz(conn: sqlite3.Connection, srodek_id: int) -> None:
+    """Stan 0.1.0: napęd, emisja i odpowiedź o osobowy wracają do NULL, a odpisy zostają. 0.1.0 nie wpisywał napędu
+    przed odpisem, więc taki stan robi się wprost w bazie."""
+    conn.execute(
+        "UPDATE srodek_trwaly SET naped_samochodu = NULL, emisja_co2 = NULL, samochod_osobowy = NULL WHERE id = ?",
+        (srodek_id,),
+    )
+    conn.commit()
+
+
+def _dane_po_ostatniego_ustawienia(conn: sqlite3.Connection) -> dict[str, object]:
+    wiersz = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'ustawienie_danych_samochodu' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    return json.loads(wiersz[0])
+
+
+def test_naped_po_odpisach_sprzed_limitu_wymienia_miesiace_i_kwoty(spolka) -> None:
+    # Stan 0.1.0: KŚT 745, 300 000 zł, stawka 20 %. Trzy odpisy (luty–kwiecień 2027) bez nkup, bo napędu nie było.
+    # Ręcznie: rata 300 000 × 0,20 / 12 = 5 000 zł; udział 225 000 / 300 000 = 0,75; koszt 5 000 × 0,75 = 3 750 zł;
+    # nkup 5 000 − 3 750 = 1 250 zł za miesiąc, 3 750 zł razem.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst="745", wartosc="300000", stawka="0.20")
+    assert _ustaw_naped(conn, srodek_id, naped="elektryczny") is None
+    for miesiac in ("2027-02", "2027-03", "2027-04"):
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn, kontekst=kontekst_testowy(f"odpis {miesiac}"), srodek_trwaly_id=srodek_id, miesiac=miesiac
+        )
+    _zdejmij_naped_i_odpowiedz(conn, srodek_id)
+    conn.execute("DELETE FROM roznica_podatkowa WHERE rodzaj = 'nkup'")
+    conn.commit()
+    wierszy_przed = conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0]
+
+    zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    assert zdanie is not None
+    for miesiac in ("2027-02", "2027-03", "2027-04"):
+        assert f"{miesiac} (1250,00 zł)" in zdanie
+    assert "łącznie 3750,00 zł" in zdanie
+    assert "`cit roznica dodaj --okres" in zdanie
+    dane_po = _dane_po_ostatniego_ustawienia(conn)
+    assert [o["miesiac"] for o in dane_po["odpisy_ponad_limit"]] == ["2027-02", "2027-03", "2027-04"]
+    assert [o["kwota"] for o in dane_po["odpisy_ponad_limit"]] == ["1250.00"] * 3
+    assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0] == wierszy_przed
+    assert _nkupy(conn, okres_id) == []
+
+
+def test_miesiac_z_nkup_i_wystornowany_odpis_nie_trafiaja_na_liste(spolka) -> None:
+    # Odpisy luty, marzec i kwiecień bez napędu nie istnieją; tu wszystkie trzy księgujemy z napędem, potem kwiecień
+    # stornujemy (storno zdejmuje jego odpis i nkup). Stan 0.1.0 zostawia luty z nkup, a marzec bez nkup.
+    # Na listę wchodzi tylko marzec: luty ma już nkup, kwiecień nie ma odpisu. Marzec: 1 250 zł (jak wyżej).
+    conn, _ = spolka
+    srodek_id = _przyjmij(conn, kst="745", wartosc="300000", stawka="0.20")
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+    odpisy = {
+        miesiac: uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn, kontekst=kontekst_testowy(f"odpis {miesiac}"), srodek_trwaly_id=srodek_id, miesiac=miesiac
+        )
+        for miesiac in ("2027-02", "2027-03", "2027-04")
+    }
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno odpisu kwietnia"),
+        dekret_id=odpisy["2027-04"].dekret_id,
+        data_zaksiegowania=date(2027, 4, 30),
+        opis="storno odpisu kwietnia",
+    )
+    _zdejmij_naped_i_odpowiedz(conn, srodek_id)
+    conn.execute("DELETE FROM roznica_podatkowa WHERE dekret_id = ?", (odpisy["2027-03"].dekret_id,))
+    conn.commit()
+
+    zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    assert zdanie is not None
+    assert "2027-03 (1250,00 zł)" in zdanie
+    assert "2027-02" not in zdanie
+    assert "2027-04" not in zdanie
+    assert "łącznie 1250,00 zł" in zdanie
+
+
+def test_samochod_bez_odpisow_daje_none_i_pusta_liste_w_dzienniku(spolka) -> None:
+    conn, _ = spolka
+    srodek_id = _przyjmij(conn, kst="745", wartosc="300000", stawka="0.20")
+    assert _ustaw_naped(conn, srodek_id, naped="elektryczny") is None
+    assert _dane_po_ostatniego_ustawienia(conn)["odpisy_ponad_limit"] == []
+
+
+def test_nieosobowy_745_bez_odpisow_przechodzi_na_osobowy_z_dziennikiem(spolka) -> None:
+    # Pomyłka „nie_osobowy” (0) przy KŚT 745 bez żadnego odpisu: napęd zmienia odpowiedź na 1, dziennik ma stan przed i po.
+    conn, _ = spolka
+    srodek_id = _przyjmij(conn, kst="745", wartosc="300000", stawka="0.20")
+    conn.execute("UPDATE srodek_trwaly SET samochod_osobowy = 0 WHERE id = ?", (srodek_id,))
+    conn.commit()
+
+    assert _ustaw_naped(conn, srodek_id, naped="elektryczny") is None
+
+    assert tuple(
+        conn.execute("SELECT samochod_osobowy, naped_samochodu FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()
+    ) == (1, "elektryczny")
+    przed, po = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'ustawienie_danych_samochodu' "
+        "ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert json.loads(przed)["samochod_osobowy"] == 0
+    assert json.loads(po)["samochod_osobowy"] == 1
+
+
+def test_nieosobowy_745_z_odpisem_odmawia_i_nic_nie_zmienia(spolka) -> None:
+    # Odpis zaksięgowany przy odpowiedzi „nieosobowy” (bez limitu) zostaje w księgach: zmiana odpowiedzi odmawia.
+    conn, _ = spolka
+    srodek_id = _przyjmij(conn, kst="745", wartosc="300000", stawka="0.20")
+    conn.execute("UPDATE srodek_trwaly SET samochod_osobowy = 0 WHERE id = ?", (srodek_id,))
+    conn.commit()
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn, kontekst=kontekst_testowy("odpis"), srodek_trwaly_id=srodek_id, miesiac=_MIESIAC
+    )
+    wpisow_przed = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ustawienie_danych_samochodu'"
+    ).fetchone()[0]
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    assert blad.value.kod == "ksiegi.nieosobowy_z_odpisami"
+    assert "Napęd dotyczy samochodu osobowego (KŚT 741 albo 745 z odpowiedzią osobowy). Składnik" in str(blad.value)
+    assert tuple(
+        conn.execute("SELECT samochod_osobowy, naped_samochodu FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()
+    ) == (0, None)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ustawienie_danych_samochodu'"
+    ).fetchone()[0] == wpisow_przed

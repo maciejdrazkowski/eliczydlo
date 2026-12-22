@@ -433,11 +433,11 @@ class EkranSrodkiTrwale(QWidget):
             self.odswiez()
         elif id_polecenia == _POL_SAMOCHOD:
             self._ustaw_zajety(False)
-            QMessageBox.information(
-                self,
-                "Dane samochodu",
-                "Zapisano rodzaj napędu i emisję CO2. Odpis od samochodu liczy się z tych danych.",
-            )
+            komunikat = "Zapisano rodzaj napędu i emisję CO2. Odpis od samochodu liczy się z tych danych."
+            if isinstance(wynik, str):
+                # Zdanie z usługi: odpisy zaksięgowane przed napędem, których nadwyżka wymaga dopisania.
+                komunikat = f"{komunikat} {wynik}"
+            QMessageBox.information(self, "Dane samochodu", komunikat)
         elif id_polecenia == _POL_ZMIEN_STAWKE:
             self._ustaw_zajety(False)
             QMessageBox.information(

@@ -8354,10 +8354,11 @@ def ustaw_dane_samochodu(
     srodek_trwaly_id: int,
     emisja_co2_tekst: str,
     naped: str,
-) -> None:
+) -> str | None:
     """Rodzaj napędu i emisja CO2 samochodu spółki dla okna i strony (CLI woła tę samą
-    funkcję domenową wprost). Emisja przychodzi jako napis i jest parsowana tutaj."""
-    uslugi_ksiegi.ustaw_dane_samochodu(
+    funkcję domenową wprost). Emisja przychodzi jako napis i jest parsowana tutaj. Zwraca gotowe
+    zdanie o odpisach do dopisania w ewidencji różnic albo `None`."""
+    return uslugi_ksiegi.ustaw_dane_samochodu(
         conn,
         kontekst=kontekst,
         srodek_trwaly_id=srodek_trwaly_id,

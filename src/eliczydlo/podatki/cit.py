@@ -183,15 +183,23 @@ def kategoria_limitu_samochodu(naped: str | None, emisja_co2: int | None) -> str
     return "c"
 
 
-def klucz_limitu_samochodu(naped: str | None, emisja_co2: int | None, data_przyjecia: date) -> str:
-    """Klucz rejestru reguł limitu CIT dla samochodu osobowego (patrz `kategoria_limitu_samochodu`).
-
-    Lit. c wprowadzona do ewidencji przed 1.01.2026 ma dotychczasowe 150 000 zł (art. 30 ustawy
+def _klucz_limitu_kategorii(kategoria: str, data_przyjecia: date) -> str:
+    """Lit. c wprowadzona do ewidencji przed 1.01.2026 ma dotychczasowe 150 000 zł (art. 30 ustawy
     z 2.12.2021), więc o kluczu decyduje data wprowadzenia, a nie miesiąc odpisu."""
-    kategoria = kategoria_limitu_samochodu(naped, emisja_co2)
     if kategoria == "c" and data_przyjecia < rejestr_regul.NOWE_LIMITY_SAMOCHODU_OD:
         return rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_C_PRZED_2026
     return KLUCZE_LIMITU_CIT[kategoria]
+
+
+def klucz_limitu_samochodu(naped: str | None, emisja_co2: int | None, data_przyjecia: date) -> str:
+    """Klucz rejestru reguł limitu CIT dla samochodu osobowego (patrz `kategoria_limitu_samochodu`)."""
+    return _klucz_limitu_kategorii(kategoria_limitu_samochodu(naped, emisja_co2), data_przyjecia)
+
+
+def najnizszy_limit_samochodu(data_przyjecia: date, na_dzien: date) -> Decimal:
+    """Najniższy limit samochodu osobowego (lit. c) obowiązujący na dzień. Od tego limitu zależy, czy składnik
+    KŚT 745 bez odpowiedzi o samochód osobowy wymaga odpowiedzi: poniżej niego każda odpowiedź daje pełny koszt."""
+    return rejestr_regul.wartosc(_klucz_limitu_kategorii("c", data_przyjecia), na_dzien)
 
 
 @dataclass(frozen=True)
@@ -938,8 +946,14 @@ def _koszt_podatkowy_raty(
     )
     if rata.kwota_podatkowa == 0 or osobowy is False:
         return rata.kwota_podatkowa
+    rok, miesiac = int(rata.miesiac[:4]), int(rata.miesiac[5:7])
+    dzien = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
+    data_przyjecia = date.fromisoformat(skladnik["data_przyjecia"])
     if osobowy is None:
-        # KST 745 bez odpowiedzi: NULL nie jest „nieosobowy”, a bez odpowiedzi nie wiadomo, czy limit obowiązuje.
+        # KST 745 bez odpowiedzi: NULL nie jest „nieosobowy”. Poniżej najniższego limitu każda odpowiedź daje pełny
+        # koszt, więc rata idzie w całości; powyżej nie wiadomo, czy limit obowiązuje.
+        if Decimal(str(skladnik["wartosc_poczatkowa"])) <= najnizszy_limit_samochodu(data_przyjecia, dzien):
+            return rata.kwota_podatkowa
         raise NieprawidloweDaneError(
             f"Składnik {skladnik['id']} (KŚT 745) nie ma odpowiedzi, czy samochód jest osobowy, więc korekta CIT nie "
             f"może policzyć limitu odpisu za {rata.miesiac}. Podaj napęd dla samochodu osobowego "
@@ -948,15 +962,13 @@ def _koszt_podatkowy_raty(
             "samochodu nieosobowego.",
             kod="podatki.cit_samochod_bez_odpowiedzi",
         )
-    rok, miesiac = int(rata.miesiac[:4]), int(rata.miesiac[5:7])
-    dzien = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
     return kpir_srodki_trwale.koszt_samochodu(
         rata.kwota_podatkowa,
         Decimal(str(skladnik["wartosc_poczatkowa"])),
         klucz_limitu_samochodu(
             skladnik["naped_samochodu"],
             skladnik["emisja_co2"],
-            date.fromisoformat(skladnik["data_przyjecia"]),
+            data_przyjecia,
         ),
         dzien,
     )
