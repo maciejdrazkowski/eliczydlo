@@ -4993,14 +4993,18 @@ def uzupelnij_zrodlo_proporcji_vat(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
-    faktura_zakupu_id: int,
+    faktura_zakupu_id: int | str,
     podstawa: str,
     kontekst: Kontekst,
 ) -> str:
     """Źródło proporcji (art. 90 ust. 4 albo 8) zakupowi z częściowym odliczeniem sprzed migracji 0407: ta sama
-    usługa co CLI `korekty-vat zrodlo uzupelnij`, okno i strona. Zwraca zdanie o zapisie."""
+    usługa co CLI `korekty-vat zrodlo uzupelnij`, okno i strona. Napis z formularza to numer z faktury albo numer
+    w programie, tak jak w `zapisz_dane_srodka_vat`; liczba (CLI, strona) to numer w programie. Zwraca zdanie o zapisie."""
     return uslugi_korekty_vat.uzupelnij_zrodlo_proporcji(
-        conn, faktura_zakupu_id=faktura_zakupu_id, podstawa=podstawa, kontekst=kontekst
+        conn,
+        faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
+        podstawa=podstawa,
+        kontekst=kontekst,
     )
 
 
