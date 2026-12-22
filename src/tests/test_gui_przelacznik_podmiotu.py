@@ -411,6 +411,36 @@ def test_rejestr_wskazujacy_config_innej_firmy_jest_odmowa(
     assert przelacznik.cfg.firma_nip == NIP_A
 
 
+def test_odmowa_wyboru_z_listy_naglowka_cofa_liste_i_powloke_na_firme_otwarta(
+    qtbot, tmp_path, dwa_podmioty, przelacznik_na_a
+):
+    """Wybór firmy B z listy w nagłówku zostaje odrzucony (rejestr wskazuje dla B config
+    firmy A). Firma A jest nadal otwarta, więc lista i `KontekstPowloki` mają wskazywać A.
+
+    Ręcznie: lista ma dwie pozycje (A na indeksie 0, B na indeksie 1). Po odmowie bieżąca
+    pozycja to 0, a powyższy wybór B znika. Bez poprawki lista zostaje na B (indeks 1), powiększając
+    kontekst do B, a ponowny wybór B nie emituje sygnału, bo indeks się nie zmienił."""
+    a, _b, _rejestr = dwa_podmioty
+    klamiacy = tmp_path / "klamiacy.toml"
+    rejestr_podmiotow.dopisz(NIP_B, "Firma B", a.plik_config, sciezka=klamiacy)
+    przelacznik = przelacznik_na_a
+    przelacznik._rejestr = klamiacy
+    okno = przelacznik.okno
+    assert okno is not None
+    lista = okno._naglowek.wybor_podmiotu._lista
+    indeks_b = lista.findData(NIP_B)
+    assert indeks_b >= 0
+
+    with qtbot.waitSignal(przelacznik.przelaczenie_nieudane, timeout=5000) as blok:
+        lista.setCurrentIndex(indeks_b)
+
+    assert isinstance(blok.args[0], OknoError)
+    assert przelacznik.okno is okno
+    assert przelacznik.cfg.firma_nip == NIP_A
+    assert lista.itemData(lista.currentIndex()) == NIP_A
+    assert okno.kontekst_powloki.entity_id == NIP_A
+
+
 # --- fallback entity_id zniknął ------------------------------------
 
 

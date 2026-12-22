@@ -277,6 +277,10 @@ class PrzelacznikPodmiotu(QObject):
         try:
             nowy_cfg = self._nowy_config(entity_id)
         except OknoError as e:
+            # Okno przeżywa odmowę, więc lista i powłoka mają wskazywać firmę, która
+            # nadal jest otwarta. Wybór z listy został zapisany, zanim padła prośba.
+            if self._okno is not None:
+                self._okno.przywroc_podmiot(self._cfg.firma_nip)
             self.przelaczenie_nieudane.emit(e)
             return
 

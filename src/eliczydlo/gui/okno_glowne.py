@@ -1610,6 +1610,13 @@ class OknoGlowne(QMainWindow):
         if self.kontekst_powloki.przelacz_podmiot(entity_id):
             self.zadano_przelaczenie_podmiotu.emit(entity_id)
 
+    def przywroc_podmiot(self, entity_id: str) -> None:
+        """Odmowa przełączenia (`OknoError`) zostawia otwartą firmę, której wybór
+        już wpisał się w listę nagłówka i w `KontekstPowloki`. Lista wraca na nią
+        bez sygnałów, a powłoka przechodzi z powrotem, co odświeża okno."""
+        self._naglowek.wybor_podmiotu.ustaw_podmiot(entity_id)
+        self.kontekst_powloki.przelacz_podmiot(entity_id)
+
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         """Wywoływane PO podbiciu rewizji przez `KontekstPowloki`, więc w
         chwili wejścia tutaj wszystkie zlecenia w locie są już nieaktualne

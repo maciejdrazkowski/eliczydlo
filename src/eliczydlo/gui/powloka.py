@@ -1646,7 +1646,13 @@ class WyborPodmiotu(QWidget):
         dlatego, że zapamiętany podmiot zniknął z listy."""
         indeks = self._lista.findData(entity_id)
         if indeks >= 0:
-            self._lista.setCurrentIndex(indeks)
+            # Sygnały zablokowane: zmiana pozycji z zewnątrz nie może wrócić jako wybór
+            # użytkownika, bo zapętliłoby przełączanie firmy.
+            self._lista.blockSignals(True)
+            try:
+                self._lista.setCurrentIndex(indeks)
+            finally:
+                self._lista.blockSignals(False)
 
 
 class StatusSynchronizacji(EtykietaElidowana):
