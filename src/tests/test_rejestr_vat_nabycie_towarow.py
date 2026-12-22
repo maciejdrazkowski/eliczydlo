@@ -309,16 +309,21 @@ def test_skrzynka_dowod_wdt_po_terminie_wskazuje_vat_ue_nie_tylko_korekte(cfg_i_
     # WDT 50 000 zł z 15.01.2027, miesięcznie, dowód 10.05.2027. Zakładamy, że VAT-UE za styczeń nie została złożona:
     # bez dowodu WDT nie weszła do informacji. Skrzynka ma więc wskazać złożenie VAT-UE za styczeń, a nie tylko
     # korektę VAT-UEK, która wymaga złożonej informacji. Marzec dostaje tylko korektę JPK.
-    _cfg, conn = cfg_i_baza
+    cfg, conn = cfg_i_baza
     faktura = _faktura(conn, 2, data="2027-01-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "50000.00"),))
     nabycie.zapisz_dowod(
         conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 5, 10), dokument="CMR 3/2027"
     )
-    naprawy = [p.naprawa for p in uslugi_skrzynka._pozycje_wywozu(conn, date(2027, 5, 10))]
-    assert naprawy == [
-        "złóż korektę JPK za 2027-01; złóż VAT-UE za 2027-01, a jeśli była już złożona, korektę VAT-UEK za 2027-01",
-        "złóż korektę JPK za 2027-03",
-    ]
+    # Publiczna skrzynka, nie prywatna funkcja: sprawdza, czy źródło „Wywóz towarów UE” jest podpięte.
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 5, 10))
+    assert "Wywóz towarów UE" not in [nazwa for nazwa, _komunikat in skrzynka.bledy_zrodel]
+    naprawy = [p.naprawa for p in skrzynka.pozycje if p.identyfikator.startswith("wywoz:")]
+    assert sorted(naprawy) == sorted(
+        [
+            "złóż korektę JPK za 2027-01; złóż VAT-UE za 2027-01, a jeśli była już złożona, korektę VAT-UEK za 2027-01",
+            "złóż korektę JPK za 2027-03",
+        ]
+    )
 
 
 def test_vat_ue_nie_odmawia_wierszem_bez_prawa_do_odliczenia(cfg_i_baza):
