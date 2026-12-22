@@ -173,10 +173,26 @@ def _pamiec_pusta() -> dict:
     return {eli: sprawdz_przepisy.StanAktu(None, None, frozenset()) for eli in sprawdz_przepisy.AKTY_BAZOWE}
 
 
+def _pamiec_jak_w_rejestrze() -> dict:
+    """Pamięć, jaką zapisuje `--zapisz-odnosniki` po obejrzeniu zmian: odnośniki z datą przed oknem `OD`
+    są w niej od dawna, więc nie wracają jako nowe. Odnośnik z datą od `OD` albo bez daty zostaje poza pamięcią."""
+    pamiec = _pamiec_pusta()
+    for strona in ("eli-changes-acts-since.json", "eli-changes-acts-since-strona2.json"):
+        for pozycja in _zloty_json(strona)["items"]:
+            zmiana = pozycja.get("ELI")
+            for klucz in sprawdz_przepisy.KLUCZE_ODNOSNIKOW:
+                for odnosnik in (pozycja.get("references") or {}).get(klucz) or []:
+                    akt, data = odnosnik.get("id"), odnosnik.get("date")
+                    if akt in pamiec and isinstance(data, str) and data[:10] < OD[:10]:
+                        stan = pamiec[akt]
+                        pamiec[akt] = sprawdz_przepisy.StanAktu(stan.z_dnia, stan.w_zyciu_od, stan.odnosniki | {zmiana})
+    return pamiec
+
+
 @pytest.fixture(autouse=True)
 def pamiec_odnosnikow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plik = tmp_path / "przepisy_odnosniki.json"
-    sprawdz_przepisy.zapisz_odnosniki(_pamiec_pusta(), plik)
+    sprawdz_przepisy.zapisz_odnosniki(_pamiec_jak_w_rejestrze(), plik)
     monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
 
 
@@ -329,15 +345,28 @@ def test_powtorzony_wpis_zlozony_w_jedno_zgloszenie() -> None:
 def test_stara_nowelizacja_podbita_w_rejestrze_nie_daje_zgloszenia() -> None:
     """DU/2021/2376 i DU/2020/568 zmieniały akt bazowy latami temu; rejestr podbił ich metadane.
 
-    Data wejścia w życie zmiany sprzed okna zamyka sprawę, inaczej te same
-    akty wracałyby zgłoszeniem bieg po biegu. Nowelizacja z datą w oknie
-    zostaje.
+    Odnośnik zapamiętany w rejestrze nie wraca zgłoszeniem bieg po biegu, bo pamięć o nim już jest.
+    Nowelizacja z datą w oknie zostaje.
     """
     zrodla = zrodla_zmian_eli()
     raport = _czujka.Raport()
     sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
     assert not any("(DU/2021/2376)" in z.tresc for z in raport.zmiany)
     assert not any("(DU/2020/568)" in z.tresc for z in raport.zmiany)
+    assert any("(DU/2026/1556)" in z.tresc for z in raport.zmiany)
+
+
+def test_nowelizacja_z_moca_wsteczna_spoza_pamieci_daje_zgloszenie() -> None:
+    """Ustawa ogłoszona w oknie z mocą od 1 stycznia: ELI podaje datę zmiany sprzed okna, a odnośnika nie ma
+    w pamięci. To nowość, więc zgłoszenie musi się pojawić; data sprzed okna dawniej zamykała sprawę po cichu."""
+    zrodla = zrodla_zmian_eli()
+    dane = _zloty_json("eli-changes-acts-since.json")
+    zmiana = next(i for i in dane["items"] if i.get("ELI") == "DU/2026/1556")
+    for odnosnik in zmiana["references"]["Akty zmienione"]:
+        odnosnik["date"] = "2026-01-01"
+    zrodla.dodaj(sprawdz_przepisy.adres_zmian(OD), json.dumps(dane).encode())
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD, zapamietane=_pamiec_pusta())
     assert any("(DU/2026/1556)" in z.tresc for z in raport.zmiany)
 
 
@@ -1352,6 +1381,6 @@ def test_zmiana_ustawy_o_rynku_pracy_z_1728_nie_zglasza_ponownie_w_repo() -> Non
     assert "DU/2026/1728" in zapamietane["DU/2025/620"].odnosniki
     referencje = {"Akty zmienione": [{"id": "DU/2025/620", "date": "2028-01-01"}]}
     dotkniete = sprawdz_przepisy.dotkniete_akty(
-        referencje, sprawdz_przepisy.AKTY_BAZOWE, "2026-12-18T00:00:00", zapamietane, "DU/2026/1728"
+        referencje, sprawdz_przepisy.AKTY_BAZOWE, zapamietane, "DU/2026/1728"
     )
     assert dotkniete == []

@@ -292,6 +292,8 @@ def dzien_powstania_kursu_vat(
     *,
     usluga_budowlana: bool,
     wdt: bool = False,
+    usluga_art19a_5pkt4: bool = False,
+    termin_platnosci: date | None = None,
 ) -> date:
     """Dzień, przed którym liczy się kurs VAT (art. 31a ust. 1 i 2 ustawy o VAT):
     wcześniejszy z dnia powstania obowiązku podatkowego (`momenty.data_obowiazku_vat`)
@@ -306,6 +308,8 @@ def dzien_powstania_kursu_vat(
         data_wystawienia,
         usluga_budowlana=usluga_budowlana,
         wewnatrzwspolnotowa_dostawa=wdt,
+        usluga_art19a_5pkt4=usluga_art19a_5pkt4,
+        termin_platnosci=termin_platnosci,
     )
     return min(obowiazek, data_wystawienia)
 
@@ -316,26 +320,39 @@ def dzien_kursu_vat(
     *,
     usluga_budowlana: bool,
     wdt: bool = False,
+    usluga_art19a_5pkt4: bool = False,
+    termin_platnosci: date | None = None,
 ) -> date:
     """Data tabeli NBP, z której musi pochodzić kurs VAT: ostatni dzień roboczy przed
     `dzien_powstania_kursu_vat` (art. 31a ust. 1 i 2 ustawy o VAT)."""
     return ostatni_dzien_roboczy_przed(
         dzien_powstania_kursu_vat(
-            data_sprzedazy, data_wystawienia, usluga_budowlana=usluga_budowlana, wdt=wdt
+            data_sprzedazy,
+            data_wystawienia,
+            usluga_budowlana=usluga_budowlana,
+            wdt=wdt,
+            usluga_art19a_5pkt4=usluga_art19a_5pkt4,
+            termin_platnosci=termin_platnosci,
         )
     )
 
 
-def dzien_powstania_kursu_pit(data_sprzedazy: date, data_wystawienia: date) -> date:
+def dzien_powstania_kursu_pit(
+    data_sprzedazy: date, data_wystawienia: date, *, okresowa: bool = False
+) -> date:
     """Dzień uzyskania przychodu w PIT (`momenty.data_przychodu_pit`), przed którym
     liczy się kurs KPiR. Tak jak przy VAT, kurs pochodzi z dnia roboczego przed nim."""
-    return data_przychodu_pit(data_sprzedazy, data_wystawienia)
+    return data_przychodu_pit(data_sprzedazy, data_wystawienia, okresowa=okresowa)
 
 
-def dzien_kursu_pit(data_sprzedazy: date, data_wystawienia: date) -> date:
+def dzien_kursu_pit(
+    data_sprzedazy: date, data_wystawienia: date, *, okresowa: bool = False
+) -> date:
     """Data tabeli NBP dla KPiR: ostatni dzień roboczy przed dniem uzyskania przychodu
     (art. 11a ust. 1 ustawy o PIT)."""
-    return ostatni_dzien_roboczy_przed(dzien_powstania_kursu_pit(data_sprzedazy, data_wystawienia))
+    return ostatni_dzien_roboczy_przed(
+        dzien_powstania_kursu_pit(data_sprzedazy, data_wystawienia, okresowa=okresowa)
+    )
 
 
 @dataclass(frozen=True)
@@ -659,6 +676,13 @@ class DaneFaktury:
     #: to, co nie jest usługą budowlaną w rozumieniu art. 19a.
     #: Domyślnie `False`, czyli zasada ogólna — bezpiecznie wstecz.
     usluga_budowlana: bool = False
+    #: Usługa z art. 19a ust. 5 pkt 4 (najem, dzierżawa, leasing, stała obsługa prawna i biurowa,
+    #: telekomunikacja, ochrona, dystrybucja). Obowiązek VAT powstaje z wystawieniem faktury, a przy spóźnieniu
+    #: z upływem terminu płatności (art. 19a ust. 7). Wymaga `termin_platnosci`; program nie zgaduje daty.
+    usluga_art19a_5pkt4: bool = False
+    #: Usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e PIT): przychód powstaje na koniec okresu,
+    #: czyli w dniu sprzedaży na fakturze, a nie z wystawienia.
+    usluga_okresowa: bool = False
     #: Metoda kasowa (art. 21 ust. 1 ustawy o VAT): `P_16` = 1 w FA(3). Ustala ją
     #: `faktury.wystaw` z profilu, a nie wpisuje wołający.
     metoda_kasowa: bool = False
@@ -732,6 +756,15 @@ class DaneFaktury:
     def __post_init__(self) -> None:
         if not self.pozycje:
             raise ValueError("Faktura musi mieć co najmniej jedną pozycję.")
+        if self.usluga_art19a_5pkt4 and self.usluga_budowlana:
+            raise ValueError(
+                "Usługa budowlana i usługa z art. 19a ust. 5 pkt 4 to różne rodzaje: wybierz jeden znacznik."
+            )
+        if self.usluga_art19a_5pkt4 and self.termin_platnosci is None:
+            raise ValueError(
+                "Usługa z art. 19a ust. 5 pkt 4 wymaga terminu płatności: od niego zależy obowiązek VAT, "
+                "a program nie zgaduje daty. Podaj termin płatności na fakturze."
+            )
         self._sprawdz_walute()
         self._sprawdz_nabywce_wzgledem_stawek()
         self._sprawdz_fakture_do_paragonu()
@@ -849,8 +882,11 @@ class DaneFaktury:
         Korekta wystawiana jest w innym momencie niż faktura podstawowa, więc jej nie dotyczy."""
         if self.korekta is not None:
             return ()
-        termin = termin_wystawienia_faktury(self.data_sprzedazy, usluga_budowlana=self.usluga_budowlana)
-        if self.data_wystawienia <= termin:
+        if self.usluga_art19a_5pkt4:
+            termin = self.termin_platnosci
+        else:
+            termin = termin_wystawienia_faktury(self.data_sprzedazy, usluga_budowlana=self.usluga_budowlana)
+        if termin is None or self.data_wystawienia <= termin:
             return ()
         return (
             f"faktura wystawiona {self.data_wystawienia.isoformat()} po terminie "
@@ -964,6 +1000,8 @@ class DaneFaktury:
             self.data_wystawienia,
             usluga_budowlana=self.usluga_budowlana,
             wdt=wdt,
+            usluga_art19a_5pkt4=self.usluga_art19a_5pkt4,
+            termin_platnosci=self.termin_platnosci,
         )
         if self.kurs.data_publikacji != oczekiwany_vat:
             raise ValueError(
@@ -974,7 +1012,9 @@ class DaneFaktury:
             )
         # Kurs KPiR: tabela z ostatniego dnia roboczego przed dniem uzyskania
         # przychodu (art. 11a ust. 1 ustawy o PIT).
-        oczekiwany_pit = dzien_kursu_pit(self.data_sprzedazy, self.data_wystawienia)
+        oczekiwany_pit = dzien_kursu_pit(
+            self.data_sprzedazy, self.data_wystawienia, okresowa=self.usluga_okresowa
+        )
         if self.kurs_pit.data_publikacji != oczekiwany_pit:
             raise ValueError(
                 f"Kurs KPiR musi pochodzić z tabeli NBP z dnia {oczekiwany_pit.isoformat()} "
@@ -1129,6 +1169,14 @@ class DaneFaktury:
     @property
     def brutto(self) -> Decimal:
         return self._sumy.brutto
+
+    @property
+    def brutto_pln(self) -> Decimal:
+        """Brutto w złotych po kursie VAT: podstawa i VAT jak w rejestrze, podatek państwa (OSS) tym samym kursem.
+        Dla PLN to kwota faktury."""
+        if self.kurs is None:
+            return self.brutto
+        return self.netto_pln + self.vat_pln + przelicz_na_pln(self.vat_panstwa, self.kurs.kurs)
 
     @property
     def czy_mpp_obowiazkowy(self) -> bool:

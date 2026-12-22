@@ -91,6 +91,8 @@ class SzablonCykliczny:
     gtu: str
     tp: bool
     usluga_budowlana: bool
+    usluga_art19a_5pkt4: bool
+    usluga_okresowa: bool
     co_ile_miesiecy: int
     dzien_wystawienia: int
     #: Data PIERWSZEGO terminu wystawienia.
@@ -483,6 +485,8 @@ def _szablon_z_wiersza(wiersz: sqlite3.Row) -> SzablonCykliczny:
         gtu=wiersz["gtu"],
         tp=bool(wiersz["tp"]),
         usluga_budowlana=bool(wiersz["usluga_budowlana"]),
+        usluga_art19a_5pkt4=bool(wiersz["usluga_art19a_5pkt4"]),
+        usluga_okresowa=bool(wiersz["usluga_okresowa"]),
         co_ile_miesiecy=int(wiersz["co_ile_miesiecy"]),
         dzien_wystawienia=int(wiersz["dzien_wystawienia"]),
         od=date.fromisoformat(wiersz["od"]),
@@ -509,6 +513,8 @@ def dodaj_szablon(
     gtu: str,
     tp: bool,
     usluga_budowlana: bool,
+    usluga_art19a_5pkt4: bool,
+    usluga_okresowa: bool,
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
     od: date,
@@ -555,6 +561,17 @@ def dodaj_szablon(
             "być ten sam dzień, bo `od` jest pierwszym terminem cyklu.",
             kod="kartoteka.zle_dane",
         )
+    if usluga_budowlana and usluga_art19a_5pkt4:
+        raise NieprawidloweDaneError(
+            "Usługa budowlana i usługa z art. 19a ust. 5 pkt 4 to różne rodzaje: wybierz jeden znacznik.",
+            kod="kartoteka.zle_dane",
+        )
+    if usluga_art19a_5pkt4 and termin_platnosci_dni is None:
+        raise NieprawidloweDaneError(
+            "Usługa z art. 19a ust. 5 pkt 4 wymaga terminu płatności: od niego zależy obowiązek VAT, "
+            "a program nie zgaduje daty. Podaj termin płatności w dniach.",
+            kod="kartoteka.zle_dane",
+        )
     pozycje_tekst = _pozycje_szablonu_do_tekstu(pozycje)
     try:
         sprawdz_tryb_stawek(tryb_vat, [str(wiersz.get("stawka_vat", "")) for wiersz in pozycje])
@@ -566,9 +583,10 @@ def dodaj_szablon(
             nazwa, nabywca_nip, nabywca_nazwa, nabywca_adres_l1, nabywca_adres_l2,
             tryb_vat, miejsce_wystawienia, sprzedawca_adres_l1, sprzedawca_adres_l2,
             termin_platnosci_dni, pozycje, gtu, tp, usluga_budowlana,
+            usluga_art19a_5pkt4, usluga_okresowa,
             co_ile_miesiecy, dzien_wystawienia, od
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             nazwa_wzor,
@@ -585,6 +603,8 @@ def dodaj_szablon(
             gtu,
             1 if tp else 0,
             1 if usluga_budowlana else 0,
+            1 if usluga_art19a_5pkt4 else 0,
+            1 if usluga_okresowa else 0,
             co_ile_miesiecy,
             dzien_wystawienia,
             od.isoformat(),

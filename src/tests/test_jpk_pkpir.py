@@ -481,6 +481,9 @@ def test_generuj_syntetyczny_rok_przechodzi_xsd(conn: sqlite3.Connection, cfg):
     wynik = pkpir.generuj(conn, cfg, rok, data_wytworzenia=_ZNACZNIK)
     assert not wynik.sciezka_xml.exists(), "generator niczego nie zapisuje; plik zapisuje usługa"
     assert wynik.xml_bytes == _GOLDEN.read_bytes()
+    from eliczydlo.core.xsd import WalidatorXSD
+
+    assert WalidatorXSD(_XSD_SCIEZKA).waliduj(wynik.xml_bytes).ok
 
 
 def test_generuj_remanent_poczatkowy_wiekszy_dochod_ujemny_przechodzi_xsd(
@@ -501,6 +504,9 @@ def test_generuj_remanent_poczatkowy_wiekszy_dochod_ujemny_przechodzi_xsd(
     wynik = pkpir.generuj(conn, cfg, rok, data_wytworzenia=_ZNACZNIK)
     assert wynik.dane.dochod == Decimal("-800.00")
     assert b"<P_4>-800.00</P_4>" in wynik.xml_bytes
+    from eliczydlo.core.xsd import WalidatorXSD
+
+    assert WalidatorXSD(_XSD_SCIEZKA).waliduj(wynik.xml_bytes).ok
 
 
 def test_jpk_nie_niesie_polecenia_i_miesci_dlugi_opis_srodka(conn: sqlite3.Connection, cfg):
@@ -578,3 +584,16 @@ def test_podglad_pkpir_nie_wywraca_sie_na_sygnaturze_zbierz(tmp_path, capsys):
 
     assert kod == 1
     assert "BŁĄD" in capsys.readouterr().out
+
+
+def test_generuj_odmawia_xml_niezgodnego_ze_schema(conn: sqlite3.Connection, cfg, monkeypatch):
+    """Walidacja XSD należy do `generuj`: XML spoza schematu nie wychodzi z generatora.
+    Atrapa buduje dokument z obcym korzeniem, którego JPK_PKPiR(3) nie dopuszcza."""
+    import xmlschema
+
+    rok = _zbuduj_rok_syntetyczny(conn)
+    _uzupelnij_kontrahentow_cache(conn)
+    monkeypatch.setattr(pkpir, "buduj_xml", lambda *args, **kwargs: b"<JPK/>")
+
+    with pytest.raises(xmlschema.XMLSchemaValidationError):
+        pkpir.generuj(conn, cfg, rok, data_wytworzenia=_ZNACZNIK)

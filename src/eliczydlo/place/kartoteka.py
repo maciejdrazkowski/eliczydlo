@@ -730,6 +730,12 @@ def termin_ponownego_zapisu_ppk(dzien: date) -> date:
         rok += 1
 
 
+def wznowienie_wplat_ppk(dzien_rezygnacji: date) -> date:
+    """Pierwszy dzień, od którego wpłaty PPK wracają po rezygnacji złożonej `dzien_rezygnacji`: 1 kwietnia
+    roku cyklu, który wypada po terminie informacji (art. 23 ust. 5 i 6 ustawy o PPK)."""
+    return date(termin_ponownego_zapisu_ppk(dzien_rezygnacji).year, 4, 1)
+
+
 def ustaw_zwolnienie_umowy(
     conn: sqlite3.Connection,
     umowa_id: int,
