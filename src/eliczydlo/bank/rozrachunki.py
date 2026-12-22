@@ -90,19 +90,40 @@ def reszta_zakupu_do_zaplaty(conn: sqlite3.Connection, faktura_id: int, brutto: 
     Faktura bez żadnej zapłaty ma cały brutto, także w walucie obcej. Z zapłatą resztę liczy się tylko w złotych:
     wpłaty z wyciągu są w walucie rachunku, a gotówka i ręczne zapłaty są w złotych, więc w walucie obcej reszty nie
     da się odjąć i faktura jest `None`."""
+    zaplaty = zaplaty_zakupu(conn, faktura_id)
+    if not zaplaty:
+        return _dec(brutto)
+    reszta = _saldo_zaplat(brutto, waluta, zaplaty)
+    return reszta if reszta is not None and reszta > 0 else None
+
+
+def saldo_zakupu(conn: sqlite3.Connection, faktura_id: int, brutto: Decimal, waluta: str) -> Decimal | None:
+    """Brutto minus wszystkie zapłaty faktury zakupu, ze znakiem: `0` to zapłacona dokładnie, wartość ujemna to
+    nadpłata. Bez żadnej zapłaty zwraca brutto, także ujemne (korekta bez zapłaty). `None`, gdy zapłaty są, a waluta
+    nie jest PLN, tak jak w `reszta_zakupu_do_zaplaty`."""
+    zaplaty = zaplaty_zakupu(conn, faktura_id)
+    if not zaplaty:
+        return _dec(brutto)
+    return _saldo_zaplat(brutto, waluta, zaplaty)
+
+
+def zaplaty_zakupu(conn: sqlite3.Connection, faktura_id: int) -> list[Decimal]:
+    """Zapłaty faktury zakupu, które odejmuje się od brutto: wpłaty z wyciągu, przydziały rozdziału, gotówka
+    i ręczne zapłaty na metodzie kasowej. Wpłaty są w walucie rachunku, reszta w złotych."""
     wplacone = [abs(_dec(w[0])) for w in conn.execute(
         "SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_id,)
     )]
     rozdzielone = [_dec(w[0]).scaleb(-2) for w in conn.execute(
         "SELECT kwota_grosze FROM wyciag_pozycja_przypisanie_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)
     )]
-    reczne = _reczne_zaplaty_zakupu(conn, faktura_id)
-    if not wplacone and not rozdzielone and not reczne:
-        return _dec(brutto)
+    return wplacone + rozdzielone + _reczne_zaplaty_zakupu(conn, faktura_id)
+
+
+def _saldo_zaplat(brutto: Decimal, waluta: str, zaplaty: list[Decimal]) -> Decimal | None:
+    """Reszta z brutto minus zapłaty. Z zapłatą liczy się tylko w złotych: w walucie obcej `None`."""
     if (waluta or "").strip().upper() != "PLN":
         return None
-    reszta = _dec(brutto) - sum(wplacone + rozdzielone + reczne, Decimal("0"))
-    return reszta if reszta > 0 else None
+    return _dec(brutto) - sum(zaplaty, Decimal("0"))
 
 
 def _reczne_zaplaty_zakupu(conn: sqlite3.Connection, faktura_id: int) -> list[Decimal]:
