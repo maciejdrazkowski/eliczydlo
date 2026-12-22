@@ -513,11 +513,28 @@ def czy_zlozono_bezokresowo_od(conn: sqlite3.Connection, *, rodzaj: str, od: dat
 def wpisy_ift_zlego_okresu(conn: sqlite3.Connection) -> int:
     """Liczba nieodrzuconych wpisów IFT-1R i IFT-2R, których okres nie ma kształtu z `_okres_ift_ma_ksztalt`
     (zapisane przed tą regułą: IFT-2R z rokiem, IFT-1R albo IFT bez okresu). Predykaty ich nie dopasowują, więc nie
-    zamykają pozycji; skrzynka to pokazuje, zamiast pomijać je po cichu."""
+    zamykają pozycji; skrzynka to pokazuje, zamiast pomijać je po cichu. Stary wpis z rokiem nie jest liczony, gdy
+    poprawny wpis tego samego rodzaju za ten sam rok został złożony nie wcześniej niż stary: odnotowanie poprawione
+    zastępuje stare, więc pozycja ma znikać."""
     wiersze = conn.execute(
-        f"SELECT rodzaj, okres FROM v_zlozenie WHERE status <> 'odrzucone' AND (({WARUNEK_IFT1R}) OR ({WARUNEK_IFT2R}))"
+        f"SELECT rodzaj, okres, zlozono FROM v_zlozenie WHERE status <> 'odrzucone' AND (({WARUNEK_IFT1R}) OR ({WARUNEK_IFT2R}))"
     ).fetchall()
-    return sum(1 for rodzaj, okres in wiersze if not _okres_ift_ma_ksztalt(rodzaj, okres))
+    poprawne = [
+        (klucz_rodzaju(rodzaj), okres[:4], zlozono)
+        for rodzaj, okres, zlozono in wiersze
+        if okres is not None and _okres_ift_ma_ksztalt(rodzaj, okres)
+    ]
+    liczba = 0
+    for rodzaj, okres, zlozono in wiersze:
+        if _okres_ift_ma_ksztalt(rodzaj, okres):
+            continue
+        klucz = klucz_rodzaju(rodzaj)
+        if okres is not None and any(
+            k == klucz and rok == okres[:4] and z >= zlozono for k, rok, z in poprawne
+        ):
+            continue
+        liczba += 1
+    return liczba
 
 
 def sha256_zlozonych(conn: sqlite3.Connection, warunek: str, okres: str) -> frozenset[str]:

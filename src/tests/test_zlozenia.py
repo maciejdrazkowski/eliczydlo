@@ -350,7 +350,8 @@ def test_ift2r_zamyka_okres_po_miesiacu_jego_konca(conn: sqlite3.Connection) -> 
 
 def test_wpisy_ift_w_starym_ksztalcie_sa_liczone(conn: sqlite3.Connection) -> None:
     """Wpisy zapisane przed regułą okresu (IFT-2R z rokiem, IFT-1R bez okresu) `zapisz` dziś odrzuca, więc test wstawia je
-    wprost. Licznik je obejmuje, a poprawny wpis IFT-2R za 2026-12 nie."""
+    wprost. IFT-1R bez okresu zostaje w liczniku. IFT-2R z rokiem 2026 nie: poprawny IFT-2R za 2026-12 złożono tego samego
+    dnia, więc go zastępuje i pozycja ma znikać (przed poprawką licznik dawał 2)."""
     conn.execute(
         "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
         "VALUES ('inny', 'IFT-2R', '2026', '2027-03-19', 'przyjete', 'recznie')"
@@ -361,4 +362,31 @@ def test_wpisy_ift_w_starym_ksztalcie_sa_liczone(conn: sqlite3.Connection) -> No
     )
     model.zapisz(conn, kanal="inny", rodzaj="IFT-2R", okres="2026-12", zlozono="2027-03-19")
 
-    assert model.wpisy_ift_zlego_okresu(conn) == 2
+    assert model.wpisy_ift_zlego_okresu(conn) == 1
+
+
+def test_ift_w_starym_ksztalcie_znika_po_poprawnym_odnotowaniu_za_ten_sam_rok(conn: sqlite3.Connection) -> None:
+    """Stary IFT-2R z rokiem 2026 (złożony 19.03.2027) i poprawny IFT-2R za 2026-12 (złożony 20.03.2027). Licznik
+    dla samego starego wpisu wynosi 1, dla starego i poprawnego 0. Poprawny za inny rok (2027-06) nie zdejmuje starego z 2026."""
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'IFT-2R', '2026', '2027-03-19', 'przyjete', 'recznie')"
+    )
+    assert model.wpisy_ift_zlego_okresu(conn) == 1
+
+    model.zapisz(conn, kanal="inny", rodzaj="IFT-2R", okres="2026-12", zlozono="2027-03-20")
+    assert model.wpisy_ift_zlego_okresu(conn) == 0
+
+    model.zapisz(conn, kanal="inny", rodzaj="IFT-2R", okres="2027-06", zlozono="2027-03-21")
+    assert model.wpisy_ift_zlego_okresu(conn) == 0
+
+
+def test_ift_w_starym_ksztalcie_poprawny_za_inny_rok_nie_zdejmuje_starego(conn: sqlite3.Connection) -> None:
+    """Stary IFT-2R z rokiem 2026 zostaje w liczniku, gdy jedyny poprawny wpis IFT-2R jest za 2027-06: rok musi się zgadzać."""
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'IFT-2R', '2026', '2027-03-19', 'przyjete', 'recznie')"
+    )
+    model.zapisz(conn, kanal="inny", rodzaj="IFT-2R", okres="2027-06", zlozono="2027-07-01")
+
+    assert model.wpisy_ift_zlego_okresu(conn) == 1
