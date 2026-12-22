@@ -143,6 +143,20 @@ def test_zaliczki_zapisane_w_bazie_i_czytane_z_niej(conn, cfg):
     assert [z.nazwa for z in zapisane] == ["Wspólnik A", "Wspólnik B"]
 
 
+def test_zaliczka_mowi_wprost_ze_nie_uwzglednia_skladek_wspolnika(conn, cfg):
+    # Program nie zna składek wspólnika, a art. 30c ust. 2 ustawy o PIT pozwala je odjąć: każda zaliczka niesie
+    # zastrzeżenie, które idzie na CLI, okno i stronę razem z kwotą, więc kwota nie wygląda na pełną.
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+
+    wynik = uslugi_spolka.policz_zaliczki(
+        cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01"
+    )
+
+    assert all("art. 30c ust. 2" in z.zastrzezenie for z in wynik)
+    assert all("składek" in z.zastrzezenie for z in uslugi_spolka.zaliczki(cfg, conn, "2027-01"))
+
+
 def test_ponowne_liczenie_tego_samego_miesiaca_odmawia_bez_drugiego_zapisu(conn, cfg):
     _przychod(conn, "2027-01", "20000.00")
     _dwoch_wspolnikow(cfg, conn)

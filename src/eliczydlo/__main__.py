@@ -23646,6 +23646,8 @@ def _polecenie_spolka_zaliczki_policz(args: argparse.Namespace) -> int:
             f"podstawa narastająco {z.podstawa_narastajaco_zl} zł, "
             f"zaliczka {formatuj_kwote(z.zaliczka)} zł (stawka {z.stawka * 100}%)"
         )
+    if wynik:
+        print(wynik[0].zastrzezenie)
     conn.close()
     return 0
 
