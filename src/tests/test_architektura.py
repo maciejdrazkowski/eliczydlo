@@ -1724,35 +1724,59 @@ def test_regula_8_faktury_pod_brama_odmawia_spolce(nazwa, spolka_r8):
     )
 
 
+#: Nazwy bram reguły 8 w źródle funkcji. `wymagaj_kpir` (PIT) i `wymagaj_ksiege_podatkowej`
+#: (KPiR) stoją w `uslugi.kpir`, a `_wymagaj_kpir` to brama toru KPiR w `uslugi.faktury` i
+#: `uslugi.czynnosci_cywilnoprawne`. Wszystkie trzy są sprawdzane: każda może zostać
+#: dopisana do funkcji „bez bramy”.
+_NAZWY_BRAM_R8: tuple[str, ...] = ("wymagaj_kpir(", "wymagaj_ksiege_podatkowej(", "_wymagaj_kpir(")
+
+#: Funkcje, które SAME są bramami (ich `def` zawiera nazwę), więc nie podlegają sprawdzeniu.
+_FUNKCJE_BRAM_R8 = frozenset({"wymagaj_kpir", "wymagaj_ksiege_podatkowej"})
+
+
+def _wola_bramy_r8(zrodlo: str) -> list[str]:
+    return [brama for brama in _NAZWY_BRAM_R8 if brama in zrodlo]
+
+
 @pytest.mark.parametrize(
-    ("modul", "bez_bramy", "wywolanie_bramy"),
+    ("modul", "bez_bramy"),
     [
-        (uslugi_kpir, _R8_KPIR_BEZ_BRAMY, "wymagaj_ksiege_podatkowej("),
-        (uslugi_faktury, _R8_FAKTURY_BEZ_BRAMY, "_wymagaj_kpir("),
+        (uslugi_kpir, _R8_KPIR_BEZ_BRAMY),
+        (uslugi_faktury, _R8_FAKTURY_BEZ_BRAMY),
     ],
     ids=["uslugi.kpir", "uslugi.faktury"],
 )
-def test_regula_8_funkcje_bez_bramy_naprawde_jej_nie_maja(
-    modul, bez_bramy, wywolanie_bramy
-):
+def test_regula_8_funkcje_bez_bramy_naprawde_jej_nie_maja(modul, bez_bramy):
     """Druga strona listy: funkcja opisana jako „bez bramy” ma jej
     NAPRAWDĘ nie mieć. Bez tej asercji lista degenerowałaby się do
     komentarza — dopisanie bramy do funkcji wspólnej (np. do eksportu
     ewidencji środków trwałych, którą spółka realnie prowadzi) przeszłoby
-    niezauważone."""
+    niezauważone. Sprawdzane są wszystkie nazwy bram, także PIT-owa `wymagaj_kpir(`."""
     for nazwa in sorted(bez_bramy):
-        if nazwa in ("wymagaj_kpir", wywolanie_bramy.rstrip("(").lstrip("_")):
-            # `wymagaj_kpir` (PIT) jest bramą osobną od bramy KPiR i sam deleguje do niej dla spółki cywilnej.
-            # Sama brama zawiera swoją nazwę w linii `def` — pytanie
-            # „czy woła bramę” nie ma dla niej sensu.
+        if nazwa in _FUNKCJE_BRAM_R8:
             continue
         zrodlo = inspect.getsource(getattr(modul, nazwa))
-        assert wywolanie_bramy not in zrodlo, (
+        wola = _wola_bramy_r8(zrodlo)
+        assert not wola, (
             f"`{modul.__name__}.{nazwa}` jest opisana jako funkcja BEZ bramy "
-            f"(powód: {bez_bramy[nazwa]}), a woła `{wywolanie_bramy}`. Jedno z "
+            f"(powód: {bez_bramy[nazwa]}), a woła {wola}. Jedno z "
             "dwojga jest nieaktualne — rozstrzygnij, które, zamiast poprawiać "
             "test."
         )
+
+
+@pytest.mark.parametrize(
+    "zrodlo, oczekiwana",
+    [
+        ("    wymagaj_kpir(cfg)\n", "wymagaj_kpir("),
+        ("    wymagaj_ksiege_podatkowej(cfg)\n", "wymagaj_ksiege_podatkowej("),
+        ("    _wymagaj_kpir(cfg)\n", "_wymagaj_kpir("),
+    ],
+)
+def test_wykrywanie_bramy_r8_widzi_kazda_nazwe(zrodlo, oczekiwana):
+    """Detektor widzi każdą z trzech nazw. Sam napis `wymagaj_kpir(` z PIT-owej bramy
+    nie był sprawdzany przez starą listę, więc ten przypadek jest tu wprost."""
+    assert oczekiwana in _wola_bramy_r8(zrodlo)
 
 
 @pytest.mark.parametrize(
