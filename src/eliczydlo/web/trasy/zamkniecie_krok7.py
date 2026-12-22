@@ -153,6 +153,9 @@ def _odpowiedz_po_domknieciu(
     token_operacji: str,
     wykonaj: Callable[[], dict[str, str]],
 ) -> Response:
+    # Domknięcie miesiąca w kroku 7 jest nieodwracalne, więc skrót danych zostaje w kluczu operacji: cel jest we frazie
+    # potwierdzenia, a ponowne domknięcie tego samego okresu odmawia usługa. Inny okres pod tym samym tokenem to osobna
+    # operacja, nie powtórka.
     wynik, stan = operacje.jednorazowo(
         kon.ust,
         f"zamkniecie:{okres}",

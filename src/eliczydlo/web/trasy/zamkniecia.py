@@ -220,6 +220,9 @@ def zamkniecia(request: Request) -> Response:
         return _strona(request, kon, rok, request.query_params.get("okres"))
 
 
+# Zamknięcia miesiąca, roku i okresu są nieodwracalne, a skrót danych zostaje w kluczu operacji: cel jest już we
+# frazie potwierdzenia, a ponowne zamknięcie tego samego celu odmawia usługa. Skrót oddziela inny cel pod tym samym
+# tokenem od powtórki poprzedniego wyniku, więc każdy z tych celów to osobna operacja.
 @router.post("/zamkniecia/miesiac")
 def zamknij_miesiac(
     request: Request,
