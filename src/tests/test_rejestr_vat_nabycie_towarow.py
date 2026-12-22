@@ -687,15 +687,16 @@ def test_stawka_do_potwierdzenia_blokuje_jpk_i_stoi_w_skrzynce_do_wpisu(cfg_i_ba
     assert not [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "potwierdzenie_stawki"]
 
 
-def _bez_migracji_od_0285(_katalog, nazwy):
-    return [nazwa for nazwa in nazwy if nazwa[:4].isdigit() and int(nazwa[:4]) >= 285]
+def _bez_migracji_0285(_katalog, nazwy):
+    # Bez samej 0285: faktury zapisuje dzisiejszy kod, więc potrzebuje kolumn z późniejszych migracji (0340).
+    return [nazwa for nazwa in nazwy if nazwa.startswith("0285_")]
 
 
 def test_migracja_0285_flaga_potwierdzenia_tylko_dla_faktury_z_kilkoma_pozycjami(tmp_path):
-    # Baza sprzed 0285: stara stawka z 0146 jest jedna na fakturę. Faktura A ma dwie pozycje wywozu, więc obie
+    # Baza bez 0285: stara stawka z 0146 jest jedna na fakturę. Faktura A ma dwie pozycje wywozu, więc obie
     # dostają stawkę 23 z flagą do potwierdzenia. Faktura B ma jedną pozycję, więc dostaje stawkę 8 bez flagi.
     katalog = tmp_path / "migracje"
-    shutil.copytree(db.MIGRACJE_DIR, katalog, ignore=_bez_migracji_od_0285)
+    shutil.copytree(db.MIGRACJE_DIR, katalog, ignore=_bez_migracji_0285)
     conn = db.polacz(tmp_path / "stara.db")
     try:
         db.migruj(conn, katalog)
