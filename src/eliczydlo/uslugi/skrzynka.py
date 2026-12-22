@@ -2057,7 +2057,7 @@ def terminy_podmiotu(
     # `terminarz.model.roczne_kpir` (zeznanie wg formy na 1.01 roku zeznania); JPK_PKPiR wchodzi
     # tylko za rok, którego obowiązek profil rozstrzyga; JPK_ST dochodzi do tego terminu, gdy za
     # ten rok zwolnienie nie obowiązuje.
-    koniec = cfg.data_zakonczenia
+    koniec = uslugi_zaleglosci.koniec_podmiotu(cfg, conn)
     jpk_kpir, _brak = _termin_jpk_kpir(cfg, conn, dzisiaj)
     jpk_za_rok, jpk_uwaga = jpk_kpir if jpk_kpir is not None else (None, "")
     przesuwane, nieprzesuwane_roczne = terminarz_model.roczne_kpir(
@@ -3232,8 +3232,8 @@ def _braki_toru_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date)
     braki = [
         _brak_konca_dzialalnosci(cfg, conn),
         _termin_jpk_kpir(cfg, conn, dzisiaj)[1],
-        _brak_jpk_vat(cfg, conn, dzisiaj, cfg.data_zakonczenia),
-        _brak_zeznania(cfg, conn, dzisiaj, cfg.data_zakonczenia),
+        _brak_jpk_vat(cfg, conn, dzisiaj, uslugi_zaleglosci.koniec_podmiotu(cfg, conn)),
+        _brak_zeznania(cfg, conn, dzisiaj, uslugi_zaleglosci.koniec_podmiotu(cfg, conn)),
         None if brak_wplaty is None else _brak_wplaty(brak_wplaty),
         None if odmowa_wplaty is None else _brak_sposobu_zaliczek(odmowa_wplaty),
     ]
@@ -6215,7 +6215,7 @@ def _pozycje_progu_skali(
             dzisiaj=dzisiaj,
             miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia),
             od_dzialalnosci=cfg.data_rozpoczecia,
-            data_zakonczenia=cfg.data_zakonczenia,
+            data_zakonczenia=uslugi_zaleglosci.koniec_podmiotu(cfg, conn),
         )
     except PodatkiError as blad:
         if blad.kod != "podatki.brak_profilu":
