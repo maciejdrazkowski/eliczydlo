@@ -260,6 +260,26 @@ def test_zamkniecie_roku_niegotowego_odmawia_i_nic_nie_zapisuje(klient, konto, z
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_roku") == 0
 
 
+def test_odmowa_zamkniecia_roku_zwalnia_token_i_ten_sam_token_po_kompletnosci_zamyka_rok(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    # Niegotowy rok odmawia przed zapisem, więc token zostaje zwolniony. Po uzupełnieniu roku ten sam token ma zamknąć
+    # rok, a nie oddać zapamiętaną odmowę. Pusta baza na start, bez wcześniejszego wpisu, żeby nie kolidować z `rok_gotowy_do_zamkniecia`.
+    csrf = zaloguj(klient, zegar)
+    dane = {"csrf": csrf, "token_operacji": TOKEN, "rok": str(ROK), "potwierdzenie": f"ZAMKNIJ ROK {ROK}"}
+
+    odmowa = klient.post("/zamkniecia/rok", data=dane)
+
+    assert odmowa.status_code == 409, odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_roku") == 0
+
+    rok_gotowy_do_zamkniecia(baza_ksiegowa)
+    poprawiony = klient.post("/zamkniecia/rok", data=dane)
+
+    assert poprawiony.status_code == 200, poprawiony.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_roku WHERE rok = ?", ROK) == 1
+
+
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_tor_spolki_nie_ma_pieczeci_a_akcje_odpowiadaja_404(klient, konto, zegar, ustawienia, forma_prawna):
     csrf = zaloguj(klient, zegar)
