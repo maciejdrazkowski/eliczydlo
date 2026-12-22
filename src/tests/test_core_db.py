@@ -303,6 +303,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0345_zakup_poza_ksef_adres_dostawcy",
         "0352_raport_kasy_storno",
         "0354_waluta_wyciagu_skladki_wspolnika",
+        "0358_dokument_zaplaty_rr",
         "0367_zwolnienie_sme_daty",
         "0368_anulowanie_przemieszczen_call_off",
         "0369_kod_nfz_i_rezydencja_na_wyplacie",
