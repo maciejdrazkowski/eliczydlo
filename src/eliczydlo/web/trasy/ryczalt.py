@@ -92,6 +92,7 @@ def _strona(
     wynik_przychodu: dict[str, Any] | None = None,
     wynik_korekty: dict[str, Any] | None = None,
     wynik_najem: dict[str, Any] | None = None,
+    wynik_kontrahenta: dict[str, Any] | None = None,
     wynik_jpk: dict[str, Any] | None = None,
     wynik_zaliczki: dict[str, Any] | None = None,
     wynik_zdrowotnej: dict[str, Any] | None = None,
@@ -121,6 +122,7 @@ def _strona(
         "token_przychod": operacje.nowy_token(),
         "token_korekta": operacje.nowy_token(),
         "token_najem": operacje.nowy_token(),
+        "token_kontrahent": operacje.nowy_token(),
         "token_jpk": operacje.nowy_token(),
         "token_zaliczka": operacje.nowy_token(),
         "token_zdrowotna": operacje.nowy_token(),
@@ -142,6 +144,8 @@ def _strona(
         kontekst["wynik_korekty"] = wynik_korekty
     if wynik_najem is not None:
         kontekst["wynik_najem"] = wynik_najem
+    if wynik_kontrahenta is not None:
+        kontekst["wynik_kontrahenta"] = wynik_kontrahenta
     if wynik_jpk is not None:
         kontekst["wynik_jpk"] = wynik_jpk
     if wynik_zaliczki is not None:
@@ -285,6 +289,47 @@ def post_najem(
             request,
             kon,
             wynik_najem=_widok_wyniku(wynik, stan),
+            status=409 if stan == "w_toku" else 200,
+        )
+
+
+@router.post("/ryczalt/kontrahent")
+def post_kontrahent(
+    request: Request,
+    nr: str = Form(""),
+    nr_ksef: str = Form(""),
+    kraj: str = Form(""),
+    identyfikator: str = Form(""),
+    bez_kontrahenta: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Dane kontrahenta wpisu ewidencji, kolumny 5-7 JPK_EWP (ta sama usługa co CLI `ryczalt przychod kontrahent`)."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wpis = polecenia.ustaw_dane_kontrahenta_ryczalt(
+                kon.cfg,
+                kon.conn,
+                id_wpisu=_nr_wpisu(nr),
+                nr_ksef=nr_ksef,
+                kraj=kraj,
+                identyfikator=identyfikator,
+                bez_kontrahenta=bez_kontrahenta == "tak",
+                kontekst=kon.kontekst("strona: dane kontrahenta wpisu ryczałtu"),
+            )
+            opis = (
+                "dowód bez kontrahenta"
+                if wpis.bez_kontrahenta
+                else f"kontrahent {wpis.kontrahent_kraj} {wpis.kontrahent_id}"
+            )
+            return {"tekst": f"Zapisano dane wpisu nr {wpis.id}: {opis}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_kontrahent", token_operacji, wykonaj)
+        return _strona(
+            request,
+            kon,
+            wynik_kontrahenta=_widok_wyniku(wynik, stan),
             status=409 if stan == "w_toku" else 200,
         )
 

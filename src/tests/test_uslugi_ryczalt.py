@@ -99,10 +99,11 @@ def _dodaj(
     data_wpisu=None,
     dzisiaj=DZISIAJ,
     najem_prywatny: bool | None = None,
+    kontrahent: bool = True,
 ):
     # Domyślnie wpis tego samego dnia co uzyskanie: data wpisu nie może być
     # wcześniejsza niż data uzyskania (`ryczalt.data_uzyskania_po_wpisie`).
-    return uslugi_ryczalt.dodaj_przychod(
+    wpis = uslugi_ryczalt.dodaj_przychod(
         conn,
         kontekst=kontekst_testowy(),
         data_uzyskania=data_uzyskania,
@@ -113,6 +114,12 @@ def _dodaj(
         dzisiaj=dzisiaj,
         najem_prywatny=najem_prywatny,
     )
+    # Wzór ewidencji od 1.01.2026 wymaga kolumn 5-7 (kontrahent PL z NIP-em testowym), chyba że test bada brak.
+    if kontrahent:
+        uslugi_ryczalt.ustaw_dane_kontrahenta(
+            conn, kontekst=kontekst_testowy(), id_wpisu=wpis.id, kraj="PL", identyfikator="5260000000",
+        )
+    return wpis
 
 
 def _zapisz(
@@ -166,6 +173,61 @@ def _cel_w_pliku(sciezka) -> str:
 
 def _liczba(conn, sql: str) -> int:
     return int(conn.execute(sql).fetchone()[0])
+
+
+def test_jpk_ewp_odmawia_wpisu_2026_bez_danych_kontrahenta(baza):
+    # Wpis z 1.03.2026 bez deklaracji kolumn 5-7 nie wchodzi do JPK_EWP: odmowa z numerem wpisu, bez pliku.
+    cfg, conn = baza
+    wpis = _dodaj(conn, kwota="1000", punkt="1", dowod="FV/1", kontrahent=False)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn)
+
+    assert blad.value.kod == "ryczalt.jpk_ewp_brak_kontrahenta"
+    assert f"wpisy nr {wpis.id}" in str(blad.value)
+
+
+def test_ustaw_dane_kontrahenta_wpisuje_kolumny_i_zamyka_odmowe_jpk(baza):
+    # Faktura w KSeF za 1 000 zł: numer KSeF, kraj PL i NIP nabywcy trafiają do wpisu, JPK przechodzi,
+    # a zmiana zostaje w dzienniku.
+    cfg, conn = baza
+    wpis = _dodaj(conn, kwota="1000", punkt="1", dowod="FV/1", kontrahent=False)
+
+    uslugi_ryczalt.ustaw_dane_kontrahenta(
+        conn,
+        kontekst=kontekst_testowy(),
+        id_wpisu=wpis.id,
+        nr_ksef="5260000000-20260115-0123AB-456CDE-7F",
+        kraj="pl",
+        identyfikator="5260000000",
+    )
+
+    assert tuple(conn.execute(
+        "SELECT nr_ksef, kontrahent_kraj, kontrahent_id, bez_kontrahenta FROM ryczalt_przychod WHERE id = ?",
+        (wpis.id,),
+    ).fetchone()) == ("5260000000-20260115-0123AB-456CDE-7F", "PL", "5260000000", 0)
+    assert _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_przychod_kontrahent'"
+    ) == 1
+    _zapisz(cfg, conn)
+
+
+def test_ustaw_dane_kontrahenta_odmawia_zlego_kraju_i_braku_danych(baza):
+    _cfg_, conn = baza
+    wpis = _dodaj(conn, kwota="1000", punkt="1", dowod="FV/1", kontrahent=False)
+
+    with pytest.raises(NieprawidloweDaneError) as zly_kraj:
+        uslugi_ryczalt.ustaw_dane_kontrahenta(
+            conn, kontekst=kontekst_testowy(), id_wpisu=wpis.id, kraj="P", identyfikator="5260000000",
+        )
+    assert zly_kraj.value.kod == "ryczalt.kontrahent_kraj"
+
+    with pytest.raises(NieprawidloweDaneError) as brak:
+        uslugi_ryczalt.ustaw_dane_kontrahenta(conn, kontekst=kontekst_testowy(), id_wpisu=wpis.id)
+    assert brak.value.kod == "ryczalt.kontrahent_brak"
+    assert _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_przychod_kontrahent'"
+    ) == 0
 
 
 def test_wpis_zapisuje_stawke_z_dnia_uzyskania_i_dziennik(baza):

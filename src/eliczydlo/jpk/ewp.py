@@ -59,6 +59,11 @@ class WierszEWP:
     kwota: Decimal
     #: Stawka w procentach jako napis (`17`, `8.5`), tak jak w K_9.
     stawka_procent: str
+    #: K_5-K_7: wypełnia się tylko dla faktury (numer KSeF, kod kraju i identyfikator kontrahenta).
+    #: `None` daje brak elementu, co schemat przyjmuje, a dowód wewnętrzny i raport fiskalny go nie mają.
+    nr_ksef: str | None = None
+    kontrahent_kraj: str | None = None
+    kontrahent_id: str | None = None
 
 
 def _el(parent: etree._Element, tag: str, text: object = None, **attrib: str) -> etree._Element:
@@ -125,6 +130,12 @@ def _wiersz(parent: etree._Element, w: WierszEWP) -> None:
     _el(el, "K_2", w.data_wpisu.isoformat())
     _el(el, "K_3", w.data_uzyskania.isoformat())
     _el(el, "K_4", w.numer_dowodu)
+    if w.nr_ksef is not None:
+        _el(el, "K_5", w.nr_ksef)
+    if w.kontrahent_kraj is not None:
+        _el(el, "K_6", w.kontrahent_kraj)
+    if w.kontrahent_id is not None:
+        _el(el, "K_7", w.kontrahent_id)
     _el(el, "K_8", _kwota(w.kwota))
     _el(el, "K_9", w.stawka_procent)
 

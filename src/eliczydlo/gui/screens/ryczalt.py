@@ -66,6 +66,7 @@ _POL_DODAJ = "ryczalt_dodaj_przychod"
 _POL_JPK = "ryczalt_jpk_ewp"
 _POL_KORYGUJ = "ryczalt_korekta"
 _POL_NAJEM = "ryczalt_najem_ustaw"
+_POL_KONTRAHENT = "ryczalt_kontrahent"
 _POL_ZALICZKA = "ryczalt_zaliczka"
 _POL_ZDROWOTNA = "ryczalt_zdrowotna"
 _POL_ROCZNA = "ryczalt_zdrowotna_roczna"
@@ -318,6 +319,57 @@ class _NajemDialog(QDialog):
         return None if wartosc is None else bool(wartosc)
 
 
+class _KontrahentDialog(QDialog):
+    """Dane kontrahenta wpisu do JPK_EWP (kolumny 5-7): nr z kolumny „Nr”, numer KSeF, kraj i identyfikator albo
+    zaznaczenie dowodu bez kontrahenta. Puste pola nie dostają wartości domyślnej: odmawia usługa."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Dane kontrahenta wpisu ewidencji")
+
+        self._nr = QLineEdit()
+        self._nr.setPlaceholderText("np. 12")
+        self._nr_ksef = QLineEdit()
+        self._nr_ksef.setPlaceholderText("tylko faktura w KSeF")
+        self._kraj = QLineEdit()
+        self._kraj.setPlaceholderText("np. PL")
+        self._identyfikator = QLineEdit()
+        self._identyfikator.setPlaceholderText("NIP albo identyfikator podatkowy")
+        self._bez = QCheckBox("Dowód wewnętrzny albo raport fiskalny (bez kontrahenta)")
+
+        formularz = QFormLayout()
+        formularz.addRow("Nr wpisu (kolumna Nr)", self._nr)
+        formularz.addRow("Numer KSeF", self._nr_ksef)
+        formularz.addRow("Kod kraju kontrahenta", self._kraj)
+        formularz.addRow("Identyfikator kontrahenta", self._identyfikator)
+        formularz.addRow("", self._bez)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def nr(self) -> str:
+        return self._nr.text().strip()
+
+    def nr_ksef(self) -> str | None:
+        return self._nr_ksef.text().strip() or None
+
+    def kraj(self) -> str | None:
+        return self._kraj.text().strip() or None
+
+    def identyfikator(self) -> str | None:
+        return self._identyfikator.text().strip() or None
+
+    def bez_kontrahenta(self) -> bool:
+        return self._bez.isChecked()
+
+
 class _KorektaDialog(QDialog):
     """Korekta wpisu: nr wpisu z kolumny „Nr”, kwota dodatnia (program zapisze ją ze znakiem minus)."""
 
@@ -514,6 +566,8 @@ class EkranRyczalt(QWidget):
         self._przycisk_korekta.clicked.connect(self._skoryguj)
         self._przycisk_najem = QPushButton("Cecha najmu wpisu…")
         self._przycisk_najem.clicked.connect(self._najem)
+        self._przycisk_kontrahent = QPushButton("Dane kontrahenta wpisu…")
+        self._przycisk_kontrahent.clicked.connect(self._kontrahent)
         self._przycisk_jpk = QPushButton("JPK_EWP(4)…")
         self._przycisk_jpk.clicked.connect(self._jpk_ewp)
         self._przycisk_zaliczka = QPushButton("Zaliczka za miesiąc…")
@@ -533,6 +587,7 @@ class EkranRyczalt(QWidget):
         pasek_akcji.addWidget(self._przycisk_przychod)
         pasek_akcji.addWidget(self._przycisk_korekta)
         pasek_akcji.addWidget(self._przycisk_najem)
+        pasek_akcji.addWidget(self._przycisk_kontrahent)
         pasek_akcji.addWidget(self._przycisk_jpk)
         pasek_akcji.addWidget(self._przycisk_zaliczka)
         pasek_akcji.addWidget(self._przycisk_zdrowotna)
@@ -569,6 +624,7 @@ class EkranRyczalt(QWidget):
             _POL_DODAJ,
             _POL_KORYGUJ,
             _POL_NAJEM,
+            _POL_KONTRAHENT,
             _POL_JPK,
             _POL_ZALICZKA,
             _POL_ZDROWOTNA,
@@ -759,6 +815,27 @@ class EkranRyczalt(QWidget):
             najem_prywatny=najem,
         )
 
+    def _kontrahent(self) -> None:
+        dialog = _KontrahentDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            nr = int(dialog.nr())
+        except ValueError:
+            QMessageBox.warning(self, "Dane kontrahenta", "Nr wpisu musi być liczbą z kolumny „Nr”.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KONTRAHENT,
+            polecenia.ustaw_dane_kontrahenta_ryczalt,
+            id_wpisu=nr,
+            nr_ksef=dialog.nr_ksef(),
+            kraj=dialog.kraj(),
+            identyfikator=dialog.identyfikator(),
+            bez_kontrahenta=dialog.bez_kontrahenta(),
+        )
+
     def _jpk_ewp(self) -> None:
         dialog = _OkresJpkDialog(self._rok, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -811,6 +888,18 @@ class EkranRyczalt(QWidget):
                 "Od tej cechy zależy odliczenie składki, zaliczka i próg składki zdrowotnej.",
             )
             self.odswiez()
+        elif id_polecenia == _POL_KONTRAHENT:
+            wpis_kontrahenta: PrzychodRyczaltu = wynik  # type: ignore[assignment]
+            self._ustaw_zajety(False)
+            opis = (
+                "dowód bez kontrahenta."
+                if wpis_kontrahenta.bez_kontrahenta
+                else f"kontrahent {wpis_kontrahenta.kontrahent_kraj} {wpis_kontrahenta.kontrahent_id}."
+            )
+            QMessageBox.information(
+                self, "Dane kontrahenta zapisane", f"Wpis nr {wpis_kontrahenta.id}: {opis}"
+            )
+            self.odswiez()
         elif id_polecenia == _POL_JPK:
             plik: WynikJpkEwp = wynik  # type: ignore[assignment]
             self._ustaw_zajety(False)
@@ -850,6 +939,7 @@ class EkranRyczalt(QWidget):
         self._przycisk_przychod.setEnabled(not zajety)
         self._przycisk_korekta.setEnabled(not zajety)
         self._przycisk_najem.setEnabled(not zajety)
+        self._przycisk_kontrahent.setEnabled(not zajety)
         self._przycisk_jpk.setEnabled(not zajety)
         self._przycisk_zaliczka.setEnabled(not zajety)
         self._przycisk_zdrowotna.setEnabled(not zajety)

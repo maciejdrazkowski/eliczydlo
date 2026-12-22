@@ -83,6 +83,26 @@
   </form>
 </section>
 
+<section aria-labelledby="naglowek-kontrahent">
+  <div class="karta-naglowek"><h2 id="naglowek-kontrahent">Dane kontrahenta wpisu (JPK_EWP, kolumny 5-7)</h2></div>
+  <p class="przytlumiony">Wpis z 2026 r. bez tych danych nie wchodzi do JPK_EWP. Podaj kod kraju i identyfikator kontrahenta, numer KSeF tylko dla faktury w KSeF, albo zaznacz dowód bez kontrahenta: program nie zgaduje.</p>
+  {% if wynik_kontrahenta %}{{ komunikat("blad" if wynik_kontrahenta.blad else "ok", wynik_kontrahenta.tekst) }}{% endif %}
+  <form method="post" action="/ryczalt/kontrahent">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_kontrahent }}">
+    <label for="kontrahent-nr">Nr wpisu (kolumna Nr)</label>
+    <input type="text" id="kontrahent-nr" name="nr" required inputmode="numeric" autocomplete="off">
+    <label for="kontrahent-nr-ksef">Numer KSeF (tylko faktura w KSeF)</label>
+    <input type="text" id="kontrahent-nr-ksef" name="nr_ksef" autocomplete="off">
+    <label for="kontrahent-kraj">Kod kraju kontrahenta, np. PL</label>
+    <input type="text" id="kontrahent-kraj" name="kraj" maxlength="2" autocomplete="off">
+    <label for="kontrahent-id">Identyfikator kontrahenta (NIP albo identyfikator podatkowy)</label>
+    <input type="text" id="kontrahent-id" name="identyfikator" autocomplete="off">
+    <label><input type="checkbox" name="bez_kontrahenta" value="tak"> Dowód wewnętrzny albo raport fiskalny (bez kontrahenta)</label>
+    <button type="submit" id="przycisk-kontrahent">Zapisz dane kontrahenta</button>
+  </form>
+</section>
+
 <section aria-labelledby="naglowek-jpk">
   <div class="karta-naglowek"><h2 id="naglowek-jpk">JPK_EWP(4) za okres</h2></div>
   <p class="przytlumiony">Plik powstaje lokalnie w katalogu bieżących plików i przed zapisem przechodzi walidację wobec schematu MF. Okres bez wpisów jest odmową: schemat nie przyjmuje pustego pliku.</p>
