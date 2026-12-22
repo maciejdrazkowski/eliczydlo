@@ -18,12 +18,13 @@ import json
 import re
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 
-
+import eliczydlo
 from eliczydlo.klienci import polecenia
 from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.kursy import nbp
@@ -150,6 +151,18 @@ def _przelacz_srodowisko(klient, csrf: str, ustawienia) -> str:
     return inne
 
 
+@DWA_TORY
+def test_formularz_kpir_bez_reguly_nie_zaznacza_zadnego_wyboru(klient, csrf_sesji, baza_ksiegowa, forma_prawna):
+    """C250#10: bez reguły zakupu formularz KPiR nie zaznacza kolumny kosztu, prawa do odliczenia ani
+    'nie' przy środku trwałym. Dawniej: kolumna 15, pełne odliczenie i 'nie' były zaznaczone z góry, więc
+    klik bez czytania odliczał 100 % VAT."""
+    if forma_prawna != "jdg":
+        pytest.skip("formularz KPiR jest tylko w torze JDG")
+    _zasiej_zakup(baza_ksiegowa)
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+    assert re.findall(r'name="(kolumna_kosztu|odliczenie|srodek_trwaly)" value="[^"]*" checked', html) == []
+
+
 @pokrywa_mutacje("wykonaj_ksef_pull")
 @DWA_TORY
 def test_pobranie_zleca_pull_ze_srodowiskiem_sesji_jeden_raz_na_token(
@@ -178,19 +191,6 @@ def test_pobranie_bez_daty_nie_wysyla_daty_a_zla_data_to_400(klient, csrf_sesji,
 def test_pobranie_bez_tokenu_to_400(klient, csrf_sesji, ustawienia):
     assert klient.post("/faktury-zakup/pobierz", data={"csrf": csrf_sesji, "od_daty": ""}).status_code == 400
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
-
-
-def test_po_zleceniu_pull_formularz_dostaje_nowy_token(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
-    """C233#6: przyjęte zlecenie odsyła formularzowi nowy token. Kolejne pobranie bez daty z tej strony to
-    nowe zadanie, a nie ponowne oddanie pierwszego, także gdy już się zakończyło albo nie udało."""
-    pierwszy = klient.post("/faktury-zakup/pobierz", data={**_podstawa(csrf_sesji), "od_daty": ""})
-    assert pierwszy.status_code == 200, pierwszy.text
-    nowy = re.search(r'id="token-pull" name="token_operacji" value="([^"]+)"', pierwszy.text)
-    assert nowy is not None and nowy.group(1) != TOKEN
-
-    drugi = klient.post("/faktury-zakup/pobierz", data={"csrf": csrf_sesji, "token_operacji": nowy.group(1), "od_daty": ""})
-    assert drugi.status_code == 200, drugi.text
-    assert [r for (r,) in wiersze(ustawienia, "SELECT rodzaj FROM kolejka_zadan ORDER BY id")] == ["ksef_pull", "ksef_pull"]
 
 
 def test_cala_droga_pull_strona_kolejka_worker_i_zdania_wyniku(
@@ -746,11 +746,32 @@ def test_przemieszczenie_wnt_bez_odliczenia_jest_odmowa_i_brak_zapisu(klient, cs
 
 @pokrywa_mutacje("zapisz_przemieszczenie")
 @JDG
+def test_przemieszczenie_wnt_czesciowe_z_proporcja_zapisuje_k_43_1380(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """WNT 10 000,00 zł × 23 % = 2 300,00 zł; proporcja 0,6 daje K_43 = 1 380,00 zł."""
+    oznacz_profil_vat(baza_ksiegowa)
+    dane = _dane_przemieszczenia(csrf_sesji, rodzaj="wnt", stawka="23", odliczenie="czesciowe", wartosc="10000,00")
+    dane["proporcja"] = "0,6"
+
+    odp = klient.post("/faktury-zakup/przemieszczenie", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert wiersz(ustawienia, "SELECT k_24, k_43, proporcja_odliczenia FROM rejestr_vat_przemieszczenie") == (
+        "2300.00",
+        "1380.00",
+        "0.6",
+    )
+
+
+@pokrywa_mutacje("zapisz_przemieszczenie")
+@JDG
 def test_przemieszczenie_naprawa_bez_wdt_ma_powod_i_brak_kwot(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     oznacz_profil_vat(baza_ksiegowa)
     dane = _dane_przemieszczenia(
         csrf_sesji, rodzaj="wylaczenie", kraj="DE", nr_vat_ue="", wartosc="3000,00", punkt="6", data_powrotu="2027-05-20"
     )
+    dane |= {"opis": "Maszyna do naprawy", "ilosc": "1 szt."}
 
     odp = klient.post("/faktury-zakup/przemieszczenie", data=dane)
 
@@ -778,6 +799,9 @@ def test_call_off_zapis_przejecie_i_rozliczenie_po_terminie(
         "data_wysylki": "2027-01-10",
         "data_wprowadzenia": "2027-01-10",
         "wartosc": "15000,00",
+        "adres_magazynu": "Lagerstrasse 1, 10115 Berlin",
+        "opis": "pompy hydrauliczne",
+        "ilosc": "120 sztuk",
     }
     zapis = klient.post("/faktury-zakup/call-off", data=dane)
     assert zapis.status_code == 200, zapis.text
@@ -814,6 +838,9 @@ def _zapisz_call_off_na_stronie(klient, csrf_sesji, token: str):
             "data_wysylki": "2027-01-10",
             "data_wprowadzenia": "2027-01-10",
             "wartosc": "15000,00",
+            "adres_magazynu": "Lagerstrasse 1, 10115 Berlin",
+            "opis": "pompy hydrauliczne",
+            "ilosc": "120 sztuk",
         },
     )
 
@@ -1315,20 +1342,6 @@ def test_pobranie_kursu_zleca_zadanie_do_kolejki_i_jest_jednorazowe(
     assert parametry == {"waluta": "EUR", "na_dzien": "2026-12-01"}
 
 
-def test_po_zleceniu_kursu_formularz_dostaje_nowy_token(klient, csrf_sesji, ustawienia):
-    """C233#6: po przyjęciu zlecenia kursu formularz dostaje nowy token. Ponowienie tego samego kursu (np. po
-    awarii NBP) to nowe zadanie, a nie ponowne oddanie nieudanego."""
-    dane = _dane_kursu(csrf_sesji)
-    pierwszy = klient.post("/faktury-zakup/kurs-nbp", data=dane)
-    assert pierwszy.status_code == 200, pierwszy.text
-    nowy = re.search(r'id="token-kurs-nbp" name="token_kurs_nbp" value="([^"]+)"', pierwszy.text)
-    assert nowy is not None and nowy.group(1) != dane["token_kurs_nbp"]
-
-    drugi = klient.post("/faktury-zakup/kurs-nbp", data={**dane, "token_kurs_nbp": nowy.group(1)})
-    assert drugi.status_code == 200, drugi.text
-    assert [r for (r,) in wiersze(ustawienia, "SELECT rodzaj FROM kolejka_zadan ORDER BY id")] == ["kurs_nbp_pobierz", "kurs_nbp_pobierz"]
-
-
 def test_pobranie_kursu_bez_waluty_albo_daty_to_400_i_pusto_w_kolejce(
     klient, csrf_sesji, baza_ksiegowa, ustawienia
 ):
@@ -1681,3 +1694,274 @@ def test_formularz_leasingu_na_fakturze_zakupu_nie_podaje_limitu_sprzed_2026(
     assert 'name="leasing_kategoria"' in html
     assert "(emisja CO2 od 50 g/km)" in html
     assert "wprowadzony przed 1.01.2026" not in html
+
+
+@pokrywa_mutacje("zapisz_przemieszczenie", "anuluj_przemieszczenie")
+@JDG
+def test_anulowanie_przemieszczenia_na_stronie_zdejmuje_wpis_z_jpk(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    oznacz_profil_vat(baza_ksiegowa)
+    assert klient.post("/faktury-zakup/przemieszczenie", data=_dane_przemieszczenia(csrf_sesji)).status_code == 200
+
+    # Zły potwierdzenie (inny numer) to odmowa przed zapisem: wpis zostaje bez anulowania.
+    zle = klient.post(
+        "/faktury-zakup/przemieszczenie/anuluj",
+        data={
+            **_podstawa(csrf_sesji, "token-anuluj-przemieszczenie-zle"),
+            "dowod": "WEW/2027/0001",
+            "powod": "pomyłka",
+            "potwierdzenie": "ANULUJ WEW/2027/0002",
+        },
+    )
+    assert zle.status_code == 400, zle.text
+    assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_przemieszczenie") == (None,)
+
+    odp = klient.post(
+        "/faktury-zakup/przemieszczenie/anuluj",
+        data={
+            **_podstawa(csrf_sesji, "token-anuluj-przemieszczenie"),
+            "dowod": "WEW/2027/0001",
+            "powod": "pomyłka",
+            "potwierdzenie": "ANULUJ WEW/2027/0001",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Anulowano przemieszczenie WEW/2027/0001" in odp.text
+    assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_przemieszczenie") == ("pomyłka",)
+    assert liczba(
+        ustawienia,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat.przemieszczenie.anulowanie'",
+    ) == 1
+
+
+@pokrywa_mutacje("zapisz_call_off", "powrot_call_off", "anuluj_call_off", "anuluj_zdarzenie_call_off")
+@JDG
+def test_anulowanie_powrotu_i_wysylki_na_stronie_zostaje_w_bazie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    oznacz_profil_vat(baza_ksiegowa)
+    assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-anuluj-call-off-dodaj").status_code == 200
+    powrot = klient.post(
+        "/faktury-zakup/call-off/powrot",
+        data={
+            **_podstawa(csrf_sesji, "token-anuluj-call-off-powrot"),
+            "call_off_id": "1",
+            "data": "2027-08-15",
+            "wartosc": "4000,00",
+        },
+    )
+    assert powrot.status_code == 200, powrot.text
+
+    zdarzenie = klient.post(
+        "/faktury-zakup/call-off/anuluj-zdarzenie",
+        data={
+            **_podstawa(csrf_sesji, "token-anuluj-zdarzenie"),
+            "zdarzenie_id": "1",
+            "powod": "zła kwota",
+            "potwierdzenie": "ANULUJ ZDARZENIE 1",
+        },
+    )
+    assert zdarzenie.status_code == 200, zdarzenie.text
+    assert "Anulowano zdarzenie 1" in zdarzenie.text
+    assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_call_off_zdarzenie") == ("zła kwota",)
+
+    wysylka = klient.post(
+        "/faktury-zakup/call-off/anuluj",
+        data={
+            **_podstawa(csrf_sesji, "token-anuluj-call-off"),
+            "call_off_id": "1",
+            "powod": "zły nabywca",
+            "potwierdzenie": "ANULUJ WYSYŁKA 1",
+        },
+    )
+    assert wysylka.status_code == 200, wysylka.text
+    assert "Anulowano wysyłkę call-off 1" in wysylka.text
+    assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_call_off") == ("zły nabywca",)
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_call_off WHERE anulowany_powod IS NULL") == 0
+
+
+# --- odmowa zwalnia token, zapis wymienia token (C243#1, C243#2) -----------
+
+
+@JDG
+def test_faktura_zagraniczna_po_odmowie_bez_kursu_przyjmuje_poprawke_tym_samym_tokenem(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """C243#1: odmowa usługi (EUR bez kursu NBP) wycofuje zapis, więc token zostaje wolny i poprawiony formularz
+    tym samym tokenem się zapisuje. Ręcznie: 180,00 EUR × 4,3100 = 775,80 zł koszt, VAT 23 % = 178,43 zł."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+
+    odmowa = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, kurs_nbp="", tabela_nbp=""))
+    poprawka = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
+
+    assert odmowa.status_code == 400, odmowa.text
+    assert poprawka.status_code == 200, poprawka.text
+    assert "Koszt w KPiR: 775.80 zł." in poprawka.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 1
+    assert wiersz(ustawienia, "SELECT k_29, k_30 FROM rejestr_vat_import_uslug") == ("775.80", "178.43")
+
+
+@JDG
+def test_faktura_zagraniczna_po_zapisie_daje_nowy_token_i_druga_faktura_sie_zapisuje(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """C243#2: po zapisie formularz dostaje nowy token (hx-swap-oob), więc druga faktura z innymi danymi jest nowym
+    zapisem, a nie powtórką pierwszej. Ręcznie: 100,00 EUR × 4,3100 = 431,00 zł koszt."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+
+    pierwszy = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
+    assert pierwszy.status_code == 200, pierwszy.text
+    znacznik = 'id="tok-zagraniczna" name="token_operacji" value="'
+    assert znacznik in pierwszy.text and 'hx-swap-oob="true"' in pierwszy.text
+    nowy_token = pierwszy.text.split(znacznik, 1)[1].split('"', 1)[0]
+    assert nowy_token != TOKEN
+
+    drugi = klient.post(
+        "/faktury-zakup/zagraniczna",
+        data=_dane_zagraniczne(csrf_sesji, numer_faktury="DA-0002", kwota_netto="100,00", token_operacji=nowy_token),
+    )
+    assert drugi.status_code == 200, drugi.text
+    assert "Koszt w KPiR: 431.00 zł." in drugi.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 2
+
+
+@JDG
+def test_dokument_wewnetrzny_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """C243#1: brak wyboru odliczenia to odmowa bez numeru; poprawka tym samym tokenem zapisuje dokument.
+    Ręcznie: 500,00 zł × 23 % = 115,00 zł VAT należny."""
+    odmowa = klient.post("/faktury-zakup/dokument-wewnetrzny", data=_dane_wewnetrzne(csrf_sesji, odliczenie=""))
+    poprawka = klient.post("/faktury-zakup/dokument-wewnetrzny", data=_dane_wewnetrzne(csrf_sesji))
+
+    assert odmowa.status_code == 400, odmowa.text
+    assert poprawka.status_code == 200, poprawka.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_wewnetrzny") == 1
+    assert wiersz(ustawienia, "SELECT k_19, k_20 FROM rejestr_vat_wewnetrzny") == ("500.00", "115.00")
+
+
+@JDG
+def test_dokument_wewnetrzny_po_zapisie_daje_nowy_token_i_drugi_dokument_sie_zapisuje(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """C243#2: po zapisie dokumentu formularz dostaje nowy token. Drugi dokument z innym towarem to nowy zapis.
+    Ręcznie: 300,00 zł × 23 % = 69,00 zł VAT należny."""
+    pierwszy = klient.post("/faktury-zakup/dokument-wewnetrzny", data=_dane_wewnetrzne(csrf_sesji))
+    assert pierwszy.status_code == 200, pierwszy.text
+    znacznik = 'id="tok-wewnetrzny" name="token_operacji" value="'
+    assert znacznik in pierwszy.text and 'hx-swap-oob="true"' in pierwszy.text
+    nowy_token = pierwszy.text.split(znacznik, 1)[1].split('"', 1)[0]
+
+    drugi = klient.post(
+        "/faktury-zakup/dokument-wewnetrzny",
+        data=_dane_wewnetrzne(csrf_sesji, wartosc="300,00", token_operacji=nowy_token),
+    )
+    assert drugi.status_code == 200, drugi.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_wewnetrzny") == 2
+    assert wiersz(ustawienia, "SELECT k_19, k_20 FROM rejestr_vat_wewnetrzny ORDER BY id DESC LIMIT 1") == ("300.00", "69.00")
+
+
+@JDG
+def test_odliczenie_importu_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """C243#1: pusty wybór prawa do odliczenia to odmowa, która zwalnia token; poprawka tym samym tokenem ustawia
+    „pełne”. Ręcznie: 775,80 zł netto importu, VAT 23 % = 178,43 zł w K_43."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+    assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji)).status_code == 200
+    _zmien_baze(ustawienia, "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = NULL WHERE zrodlo = 'poza_ksef'")
+    dane = {**_podstawa(csrf_sesji, "token-odliczenie-importu-4"), "faktura_id": "1", "odliczenie": ""}
+
+    odmowa = klient.post("/faktury-zakup/zagraniczna-odliczenie", data=dane)
+    poprawka = klient.post("/faktury-zakup/zagraniczna-odliczenie", data={**dane, "odliczenie": "pelne"})
+
+    assert odmowa.status_code == 400, odmowa.text
+    assert poprawka.status_code == 200, poprawka.text
+    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = 1") == ("pelne",)
+    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup") == ("pelne", "775.80", "178.43")
+
+
+@JDG
+def test_adres_dostawcy_po_odmowie_przyjmuje_poprawke_i_daje_nowy_token(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """C243#1 i C243#2: adres z samych spacji to odmowa (token zostaje wolny), poprawka tym samym tokenem zapisuje
+    adres, a odpowiedź niesie nowy token dla formularza adresu."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+    assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji)).status_code == 200
+    dane = {**_podstawa(csrf_sesji, "token-adres-dostawcy-0123456789"), "faktura_id": "1"}
+
+    odmowa = klient.post("/faktury-zakup/zagraniczna-adres", data={**dane, "adres": " "})
+    poprawka = klient.post("/faktury-zakup/zagraniczna-adres", data={**dane, "adres": "Main Street 1, Dublin"})
+
+    assert odmowa.status_code == 400, odmowa.text
+    assert poprawka.status_code == 200, poprawka.text
+    assert wiersz(ustawienia, "SELECT sprzedawca_adres FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == (
+        "Main Street 1, Dublin",
+    )
+    assert 'id="tok-adres-dostawcy" name="token_operacji" value="' in poprawka.text
+
+
+@JDG
+def test_pobranie_po_zakonczeniu_daje_nowy_token_a_kolejne_pobranie_jest_nowym_zadaniem(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
+):
+    """C243#2: token pobrania wraca przez hx-swap-oob dopiero po zakończeniu zadania. W toku formularz trzyma token,
+    więc ponowny klik trafia w to samo zadanie. Po `zakonczone` pobranie z pustą datą to nowe zadanie."""
+
+    def adapter(cfg, conn, *, kontekst, srodowisko, od_daty=None, client=None):
+        return WynikPull(
+            srodowisko=srodowisko,
+            okno_od=datetime(2026, 9, 1, tzinfo=timezone.utc),
+            okno_do=datetime(2026, 10, 1, tzinfo=timezone.utc),
+            nowe=[],
+            kwarantanna=[],
+            juz_znane_pominiete=0,
+        )
+
+    monkeypatch.setattr(polecenia, "wykonaj_ksef_pull", adapter)
+    pierwszy = klient.post("/faktury-zakup/pobierz", data={**_podstawa(csrf_sesji), "od_daty": ""})
+    assert pierwszy.status_code == 200, pierwszy.text
+    assert 'id="tok-pull"' not in pierwszy.text
+    assert "?odnow=tok-pull" in pierwszy.text
+
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is not None
+    (token_zadania,) = wiersz(ustawienia, "SELECT token_operacji FROM kolejka_zadan")
+    odp = klient.get(f"/zadania/{token_zadania}?odnow=tok-pull")
+    assert odp.status_code == 200, odp.text
+    znacznik = 'id="tok-pull" name="token_operacji" value="'
+    assert znacznik in odp.text and 'hx-swap-oob="true"' in odp.text
+    nowy_token = odp.text.split(znacznik, 1)[1].split('"', 1)[0]
+    assert nowy_token != TOKEN
+
+    drugie = klient.post("/faktury-zakup/pobierz", data={**_podstawa(csrf_sesji, nowy_token), "od_daty": ""})
+    assert drugie.status_code == 200, drugie.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'ksef_pull'") == 2
+
+
+def test_oba_przyciski_kursu_nbp_na_zakupie_odswiezaja_token(klient, csrf_sesji, baza_ksiegowa):
+    """C243#3: PIT i VAT dzielą pole `token_kurs_nbp`, a kolejka odmawia drugiego zlecenia tym samym tokenem z innym
+    dniem albo walutą (409). Oba przyciski dostają więc `data-nowy-token-kurs`, żeby `ui.js` podstawił nowy token po
+    każdej odpowiedzi. Bez atrybutu drugi klik trafia w konflikt, którego ekran nie pokazuje."""
+    html = klient.get("/faktury-zakup?rok=2026").text
+    przyciski = re.findall(r'<button[^>]*hx-post="/faktury-zakup/kurs-nbp"[^>]*>', html)
+    assert len(przyciski) == 2, przyciski
+    assert all("data-nowy-token-kurs" in przycisk for przycisk in przyciski)
+
+
+def test_kazdy_cel_wyniku_na_ekranach_zakupu_ma_aria_live():
+    """C233#1 i C250#3: odmowa 4xx trafia przez `ui.js` tylko do celu z `aria-live`, a inny cel zostaje bez śladu.
+    Każdy `hx-target` na obu ekranach zakupu musi być takim celem. Sprawdzamy szablony, nie stronę, bo część celów
+    siedzi za warunkami toru księgowego i stanu faktury, a strona w teście ich nie pokaże."""
+    katalog = Path(eliczydlo.__file__).parent / "web" / "szablony" / "faktury"
+    for nazwa in ("zakup.html", "zakup_szczegoly.html"):
+        szablon = (katalog / nazwa).read_text(encoding="utf-8")
+        cele = set(re.findall(r'hx-target="#([\w-]+)"', szablon))
+        assert cele, nazwa
+        for cel in sorted(cele):
+            assert re.search(rf'<[^>]*\bid="{cel}"[^>]*aria-live="polite"', szablon), (nazwa, cel)

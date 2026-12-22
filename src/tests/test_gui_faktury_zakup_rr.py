@@ -49,6 +49,7 @@ def _zapisz_config_z_adresem(tmp_path: Path) -> Path:
     (`cfg.firma_adres`), a program nie zgaduje brakującego adresu, więc bez tego pola wydruk odmawia."""
     plik = _zapisz_config(tmp_path)
     tekst = plik.read_text(encoding="utf-8")
+    tekst = tekst.replace("[dzialalnosc]\n", '[dzialalnosc]\nstatus_vat = "czynny"\n', 1)
     plik.write_text(
         tekst.replace('forma_prawna = "jdg"\n', 'forma_prawna = "jdg"\nadres = "ul. Testowa 1, 00-001 Testowo"\n', 1),
         encoding="utf-8",
@@ -103,6 +104,7 @@ def _zaloz_rolnika_i_fakture(cfg, sciezka_bazy) -> int:
             ilosc="10",
             cena="1000,00",
             zwiazane_z_dostawa=True,
+            dostawa_ciagla=False,
             klasa_jakosc="klasa I",
             kontekst=kontekst_testowy("okno RR: faktura"),
         )
@@ -312,6 +314,7 @@ def test_udane_wystawienie_rr_zdejmuje_zaslone_i_pokazuje_jedna_fakture(
             "ilosc": "10",
             "cena": "1000,00",
             "zwiazane_z_dostawa": True,
+            "dostawa_ciagla": False,
         },
     )
 

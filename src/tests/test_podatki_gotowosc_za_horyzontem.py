@@ -130,6 +130,7 @@ def test_inwentarz_nazywa_brakujace_reguly_na_luty_2028():
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.MINIMALNE_WYNAGRODZENIE,
         rejestr_regul.MINIMALNA_STAWKA_GODZINOWA,
+        rejestr_regul.PIT_IKZE_LIMIT_JDG,
         rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
         rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE,
         rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW,
@@ -143,7 +144,7 @@ def test_inwentarz_nazywa_brakujace_reguly_na_luty_2028():
         "pracowniczych), którą 06.12.2026 jeszcze nie ogłoszono (trzy klucze); "
         "przeciętne wynagrodzenie GUS za IV kwartał 2027 r. (jeden klucz, obwieszczenie w styczniu 2028 r.); "
         "próg sprzedaży konsumentom z rozporządzenia o kasach kończy się razem ze "
-        "zwolnieniem 31.12.2027 (jeden klucz); stawki ustawowe "
+        "zwolnieniem 31.12.2027 (jeden klucz); limit wpłat na IKZE JDG na 2028 r. (okno 2027 zamknięte 31.12.2027, jeden klucz); stawki ustawowe "
         "(19%, 4,9%, 9%) są bezterminowe"
     )
 
@@ -216,6 +217,7 @@ def test_styczen_2028_zna_jeszcze_minimum_skladki_nie_zna_limitu():
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.MINIMALNA_STAWKA_GODZINOWA,
         rejestr_regul.MINIMALNE_WYNAGRODZENIE,
+        rejestr_regul.PIT_IKZE_LIMIT_JDG,
         rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW,
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
         rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
@@ -223,7 +225,7 @@ def test_styczen_2028_zna_jeszcze_minimum_skladki_nie_zna_limitu():
     ), (
         "w styczniu 2028 brakuje już minimalnego wynagrodzenia i minimalnej stawki godzinowej na 2028 r., "
         "przeciętnego wynagrodzenia GUS do składki ryczałtu na 2028 r., "
-        "limitu odliczenia, limitu VAT (wszystkie idzą za rokiem "
+        "limitu odliczenia, limitu wpłat na IKZE JDG na 2028 r., limitu VAT (wszystkie idzą za rokiem "
         "kalendarzowym), próg sprzedaży konsumentom (zwolnienie do 31.12.2027), FP+FS (okno reguły zamknięte na 2026 r.) oraz "
         "prognozy i kwoty ograniczenia (zakodowane do 2027 r.), ale "
         "minimalna składka i jej podstawa są jeszcze znane"

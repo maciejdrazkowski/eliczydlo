@@ -422,17 +422,15 @@ Dotkniecie = tuple[str, str, str | None]
 def dotkniete_akty(
     referencje: object,
     akty: Mapping[str, AktBazowy],
-    od: str,
     zapamietane: Mapping[str, StanAktu],
     eli_zmiany: str,
 ) -> list[Dotkniecie]:
     """Odnośniki metadanych ELI do aktów bazowych, których czujka jeszcze nie zapamiętała.
 
-    Odnośnik liczy się, gdy data wejścia w życie zmiany nie jest sprzed
-    początku okna `od`; odnośnik bez daty zostaje, bo nie da się udowodnić,
-    że jest stary. Porównanie po dziesięciu znakach porównuje same daty:
-    znacznik `od` ma godzinę, odnośnik ELI tylko dzień. Akt bazowy bez
-    zapamiętanego stanu jest pomijany, bo bez niego każdy odnośnik wyglądałby na nowy.
+    O nowości rozstrzyga wyłącznie pamięć odnośników: data wejścia w życie zmiany
+    nie decyduje. Nowelizacja z mocą wsteczną ma datę sprzed okna, a mimo to jest nowa,
+    gdy jej odnośnika nie ma w pamięci. Akt bazowy bez zapamiętanego stanu jest pomijany,
+    bo bez niego każdy odnośnik wyglądałby na nowy.
     """
     if not isinstance(referencje, dict):
         return []
@@ -448,8 +446,6 @@ def dotkniete_akty(
             if eli not in akty:
                 continue
             data = odnosnik.get("date")
-            if isinstance(data, str) and data[:10] < od[:10]:
-                continue
             stan = zapamietane.get(eli)
             if stan is None or eli_zmiany in stan.odnosniki:
                 continue
@@ -985,7 +981,7 @@ def sprawdz_zmiany_eli(
             raport.sprawdzone.append(
                 f"metadane aktu bazowego {eli} w rejestrze zmian: bez zgłoszenia z tej pozycji, nowe odnośniki zgłasza pozycja ich aktu"
             )
-        dotkniete = dotkniete_akty(pozycja.get("references"), akty, od, zapamietane, eli)
+        dotkniete = dotkniete_akty(pozycja.get("references"), akty, zapamietane, eli)
         if not dotkniete:
             continue
         if status not in STATUSY_ZGLOSZENIA:

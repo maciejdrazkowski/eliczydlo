@@ -21,7 +21,7 @@ from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import deklaracja, rejestr_regul, skladka_roczna, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladki_spoleczne
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import zasiej_zbieg_tytulow, zasiej_zus_wlasciciela
 
 #: Dzień po końcu roku składkowego 2026/2027 — od niego rozliczenie w
 #: ogóle wolno policzyć.
@@ -221,8 +221,8 @@ def test_styczen_nastepnego_roku_wchodzi_do_sumy(conn: sqlite3.Connection):
     assert r.roczna_podstawa == Decimal("17000.00")
 
 
-def test_dochod_ponizej_minimum_daje_doplate(conn: sqlite3.Connection):
-    """Kierunek ujemny: składka roczna wyższa od sumy miesięcznych.
+def test_dochod_ponizej_minimum_daje_nadplate(conn: sqlite3.Connection):
+    """Kierunek dodatni (nadpłata): składka roczna niższa od sumy miesięcznych.
 
     Ręcznie: dochód roczny 2026 = 3 000 (jeden miesiąc). Składki
     miesięczne: siedem miesięcy, z czego za sierpień podstawą jest lipcowe
@@ -242,7 +242,7 @@ def test_dochod_ponizej_minimum_daje_doplate(conn: sqlite3.Connection):
     assert r.skladka_roczna == Decimal("2595.24")
     assert r.roznica == Decimal("432.54")
     assert r.kierunek == "nadpłata"
-    # Wariant z poradnika ZUS liczy minimum z siedmiu miesięcy roku
+    # Wariant z art. 79a ust. 1 pkt 2 liczy minimum z siedmiu miesięcy roku
     # składkowego: 9% * 7 * 4 806 = 3 027,78 — i wtedy różnicy nie ma.
     assert r.skladka_roczna_wariant_zus == Decimal("3027.78")
     assert r.rozbieznosc_interpretacyjna is True
@@ -418,15 +418,6 @@ def _polacz_z_kartoteka_od(tmp_path, od: date) -> sqlite3.Connection:
     db.migruj(polaczenie)
     zasiej_zbieg_tytulow(polaczenie, od=od)
     return polaczenie
-
-
-def test_wylicz_odmawia_gdy_caly_rok_jest_na_skali(conn: sqlite3.Connection):
-    """Rozliczenie ROCZNE (art. 79a ust. 1 pkt 2) jest dziś napisane
-    wyłącznie pod liniowca (nieukończone) — tylko naprawia tor
-    miesięczny, więc rozliczenie roczne dla skali musi ODMÓWIĆ, zamiast
-    po cichu zmieszać sumę miesięczną liczoną wg profilu ze wzorem
-    rocznym, który wciąż zakłada 4,9%."""
-    _rok_2026_z_dochodami(conn, {"2026-07": "40000"}, forma_opodatkowania="skala")
 
 
 def _rok_2026_pelny(conn: sqlite3.Connection, dochody: dict[str, str]) -> None:
@@ -640,6 +631,9 @@ def test_zmiana_formy_od_stycznia_nie_blokuje_rozliczenia_poprzedniego_roku(conn
 
     # 4,9 % × 72 000 zł = 3 528 zł, więcej niż minimum (432,54 zł za miesiąc).
     assert r.skladka_roczna == Decimal("3528.00")
+    # Ręcznie: 6 × 432,54 (VII, IX–I) + 588,00 (VIII, od lipcowego dochodu 12 000 zł po 4,9 %) = 3 183,24.
+    # 3 183,24 − 3 528,00 = −344,76: to dopłata, a nie nadpłata.
+    assert (r.kierunek, r.roznica) == ("dopłata", Decimal("-344.76"))
     assert (styczen.miesiac, styczen.forma, styczen.dochod_podstawy) == ("2027-01", "skala", Decimal("0"))
     assert styczen.skladka == rejestr_regul.wartosc(rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, date(2027, 1, 1))
 
@@ -656,3 +650,76 @@ def test_miesiace_po_zakonczeniu_dzialalnosci_nie_maja_skladki(conn: sqlite3.Con
     )
 
     assert [m.miesiac for m in miesiace] == ["2026-07", "2026-08", "2026-09"]
+
+
+def test_skladki_spoleczne_pomniejszaja_roczna_podstawe(tmp_path):
+    """Art. 81 ust. 2 ustawy o świadczeniach: dochód pomniejsza się o składki na ubezpieczenia
+    emerytalne, rentowe, chorobowe i wypadkowe opłacone w roku. Właściciel z pełnym ZUS (05 10 00).
+
+    Ręcznie: dochód 2026 = 100 000,48 zł; składki społeczne za 12 miesięcy = 12 × 1 788,29 = 21 459,48 zł.
+    Roczna podstawa = 100 000,48 − 21 459,48 = 78 541,00 zł; 4,9 % z niej = 3 848,509, czyli 3 848,51 zł.
+    Minimum 12 × 4 806,00 zł × 9 % = 5 190,48 zł jest wyższe, więc składka roczna = 5 190,48 zł.
+    Bez odliczenia składka od dochodu wyniosłaby 4,9 % × 100 000,48 = 4 900,02 zł."""
+    conn = db.polacz(tmp_path / "zus.db")
+    db.migruj(conn)
+    zasiej_zus_wlasciciela(conn, rok=2026)
+    _profil(conn, forma_opodatkowania="liniowy")
+    try:
+        _rok_2026_pelny(conn, {"2026-06": "100000.48"})
+        r = skladka_roczna.wylicz(
+            conn, rok_skladkowy=2026, miesiac_startowy="2026-01", dzis=PO_KONCU_OKRESU
+        )
+    finally:
+        conn.close()
+
+    assert r.skladki_spoleczne_odliczone == Decimal("21459.48")
+    assert r.roczna_podstawa == Decimal("78541.00")
+    assert r.skladka_od_dochodu == Decimal("3848.51")
+    assert r.skladka_roczna == Decimal("5190.48")
+
+
+def test_minimum_roczne_liczy_miesiace_do_zakonczenia_dzialalnosci(tmp_path):
+    """Okres w kartotece nie ma daty końca, a działalność kończy się 30.09.2026 (config). Minimum z art. 81
+    ust. 2b liczy miesiące podlegania do tej daty, tak jak składki miesięczne.
+
+    Ręcznie: przychód 12 000 zł w lipcu. Składki VII–IX: lipiec i wrzesień po 432,54 zł (minimum, podstawa
+    zerowa), sierpień 588,00 zł (4,9 % z lipcowego dochodu). Razem 1 453,08 zł.
+    Minimum: 3 × 4 806,00 × 9 % = 1 297,62 zł, większe od 4,9 % z 12 000 (588,00 zł), więc składka roczna = 1 297,62 zł.
+    Nadpłata 1 453,08 − 1 297,62 = 155,46 zł. Liczone do grudnia: 6 × 432,54 = 2 595,24 zł, fałszywa
+    dopłata 1 142,16 zł."""
+    conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 7, 1))
+    _profil(conn, forma_opodatkowania="liniowy")
+    try:
+        _rok_2026_pelny(conn, {"2026-07": "12000"})
+        r = skladka_roczna.wylicz(
+            conn,
+            rok_skladkowy=2026,
+            miesiac_startowy="2026-07",
+            dzis=PO_KONCU_OKRESU,
+            data_zakonczenia=date(2026, 9, 30),
+        )
+    finally:
+        conn.close()
+
+    assert r.miesiecy_podlegania_w_roku_dochodu == 3
+    assert r.suma_skladek_naleznych == Decimal("1453.08")
+    assert r.skladka_roczna == Decimal("1297.62")
+    assert (r.kierunek, r.roznica) == ("nadpłata", Decimal("155.46"))
+
+
+def test_wydruk_rozbieznosci_podaje_obie_podstawy_bez_poradnika(conn: sqlite3.Connection):
+    """Rozbieżność w wydruku cytuje oba przepisy: art. 81 ust. 2b (rok kalendarzowy) i art. 79a ust. 1 pkt 2
+    (rok składkowy). Ani jeden nie jest „poradnikiem”.
+
+    Dane jak w test_dochod_ponizej_minimum_daje_nadplate: 3 000 zł w lipcu. Minimum z 6 miesięcy
+    (art. 81 ust. 2b) to 2 595,24 zł; z 7 miesięcy (art. 79a pkt 2) to 3 027,78 zł."""
+    _rok_2026_z_dochodami(conn, {"2026-07": "3000"})
+    r = skladka_roczna.wylicz(
+        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+    )
+
+    tekst = skladka_roczna.formatuj_wydruk(r)
+
+    assert "| ustawa, art. 81 ust. 2b („w roku kalendarzowym”) | 6 | 2595.24 zł |" in tekst
+    assert "| ustawa, art. 79a ust. 1 pkt 2 („w roku składkowym”) | 7 | 3027.78 zł |" in tekst
+    assert "poradnik" not in tekst
