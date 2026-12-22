@@ -905,3 +905,145 @@ def test_reczna_zaplata_nie_traktuje_rozdzielonej_pozycji_jak_niedopasowanej(con
     )
 
     assert _krotki(conn, "SELECT count(*) FROM vat_kasowy_zaplata") == [(1,)]
+
+def _zakup_bez_mk_w_kpir(conn, tmp_path: Path, cfg) -> int:
+    """JDG na miesięcznym JPK: zakup od dostawcy na metodzie kasowej (P_16 = 1), wpływ w listopadzie 2027, wiersz
+    zapisany PRZED regułą MK (`dokument_zakupu` NULL, `kasowa` 0), a zakup zaksięgowany w KPiR.
+
+    Ręcznie: netto 1000,00 zł, VAT 230,00 zł, brutto 1230,00 zł; zapłata 615,00 zł w grudniu = połowa brutto, więc
+    K_42 = 1000 × 615 / 1230 = 500,00 zł i K_43 = 230 × 615 / 1230 = 115,00 zł."""
+    _profil_miesieczny(conn)
+    faktura_id = _zakup_od_dostawcy(conn, tmp_path, dostawca_kasowy=True)
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    conn.execute(
+        "UPDATE rejestr_vat_zakup SET kasowa = 0, dokument_zakupu = NULL WHERE faktura_zakupu_id = ?", (faktura_id,)
+    )
+    conn.commit()
+    uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy(),
+        miesiac="2027-11",
+        kolumna_kosztu="13",
+        odliczenie="pelne",
+        srodek_trwaly=False,
+    )
+    return faktura_id
+
+
+def test_jdg_z_wpisem_kpir_naprawa_mk_nie_rusza_kwot_ani_kpir(conn, cfg, tmp_path):
+    """Naprawa wiersza sprzed reguły MK w JDG z wpisem KPiR: zmienia `kasowa` i `dokument_zakupu`, nic więcej.
+    Kwoty K_42/K_43 i wpis KPiR zostają takie same, a zmiana idzie do dziennika z wartościami przed i po."""
+    faktura_id = _zakup_bez_mk_w_kpir(conn, tmp_path, cfg)
+    kpir_przed = _krotki(conn, "SELECT lp, kol8_opis FROM kpir_wpis ORDER BY id")
+    kwoty_przed = _krotki(conn, "SELECT k_42, k_43, prawo_do_odliczenia FROM rejestr_vat_zakup")
+
+    zdanie = uslugi_vat_kasowy.uzupelnij_mk_zakupu(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id
+    )
+
+    assert "MK" in zdanie
+    assert _krotki(conn, "SELECT kasowa, dokument_zakupu FROM rejestr_vat_zakup") == [(1, "MK")]
+    assert _krotki(conn, "SELECT k_42, k_43, prawo_do_odliczenia FROM rejestr_vat_zakup") == kwoty_przed
+    assert _krotki(conn, "SELECT lp, kol8_opis FROM kpir_wpis ORDER BY id") == kpir_przed
+    wpis = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_zakup_mk_uzupelnij'"
+    ).fetchone()
+    assert wpis is not None
+    assert '"dokument_zakupu": null' in wpis[0] and '"kasowa": false' in wpis[0]
+    assert '"dokument_zakupu": "MK"' in wpis[1] and '"kasowa": true' in wpis[1]
+
+
+def test_jdg_naprawa_mk_odblokowuje_jpk_za_okres_zaplaty(conn, cfg, tmp_path):
+    """Po naprawie JPK za grudzień bierze część z zapłaty 615,00 zł z DokumentZakupu MK: K_42 500,00 zł, K_43 115,00 zł.
+    Listopad, okres wpływu, nie ma wiersza zakupu. Przed naprawą JPK za listopad odmawiał, a za grudzień nie miał MK."""
+    faktura_id = _zakup_bez_mk_w_kpir(conn, tmp_path, cfg)
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-12-05', '615.00')",
+        (faktura_id,),
+    )
+    conn.commit()
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        jpk_dane.zbierz(conn, "2027-11", cfg=cfg)
+    assert blad.value.kod == "jpk.zakup_bez_mk"
+    assert "korekty-vat mk uzupelnij" in str(blad.value)
+
+    uslugi_vat_kasowy.uzupelnij_mk_zakupu(cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id)
+
+    listopad = jpk_dane.zbierz(conn, "2027-11", cfg=cfg)
+    grudzien = jpk_dane.zbierz(conn, "2027-12", cfg=cfg)
+    assert listopad.zakup == ()
+    assert [(w.dokument_zakupu, w.kwoty) for w in grudzien.zakup] == [
+        ("MK", {"k_42": Decimal("500.00"), "k_43": Decimal("115.00")})
+    ]
+
+
+def test_naprawa_mk_odmawia_zakupu_bez_p16_w_xml(conn, cfg, tmp_path):
+    """Zakup z XML bez P_16 = 1 (dostawca nie na metodzie kasowej) nie dostaje MK poleceniem. Program nie zgaduje."""
+    _profil_miesieczny(conn)
+    faktura_id = _zakup_od_dostawcy(conn, tmp_path, dostawca_kasowy=False)
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_kasowy.uzupelnij_mk_zakupu(cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id)
+    assert blad.value.kod == "rejestr_vat.mk_bez_p16"
+    assert _krotki(conn, "SELECT kasowa, dokument_zakupu FROM rejestr_vat_zakup") == [(0, None)]
+
+
+def test_naprawa_mk_odmawia_zakupu_w_walucie_obcej(conn, cfg, tmp_path):
+    """Zakup w EUR od dostawcy na metodzie kasowej nie dostaje MK poleceniem: kurs zapłaty program nie zna."""
+    _profil_miesieczny(conn)
+    faktura_id = _zakup_od_dostawcy(conn, tmp_path, dostawca_kasowy=True)
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    conn.execute(
+        "UPDATE rejestr_vat_zakup SET kasowa = 0, dokument_zakupu = NULL WHERE faktura_zakupu_id = ?", (faktura_id,)
+    )
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_kasowy.uzupelnij_mk_zakupu(cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id)
+    assert blad.value.kod == "rejestr_vat.mk_nienaprawialne"
+    assert "walucie obcej" in str(blad.value)
+
+
+def test_okres_zlozony_nie_odmawia_jpk_tylko_idzie_z_uwaga(conn, cfg, tmp_path):
+    """JPK za okres wpływu już złożony: budowa korekty nie odmawia. Wiersz idzie jak dotąd, bez MK, a pozycja trafia
+    do `uwagi_pozycji` z powodem i zdaniem, że korektę rozlicza człowiek. Naprawy poleceniem nie ma."""
+    faktura_id = _zakup_bez_mk_w_kpir(conn, tmp_path, cfg)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) VALUES "
+        "('inny', 'JPK_V7M', '2027-11', '2027-12-20', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    dane = jpk_dane.zbierz(conn, "2027-11", cfg=cfg)
+
+    assert [w.dokument_zakupu for w in dane.zakup] == [None]
+    assert any("korektę rozlicza człowiek" in uwaga for uwaga in dane.uwagi_pozycji)
+    assert any("złożono już JPK" in uwaga for uwaga in dane.uwagi_pozycji)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_kasowy.uzupelnij_mk_zakupu(cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id)
+    assert "złożono już JPK" in str(blad.value)
+    assert _krotki(conn, "SELECT kasowa, dokument_zakupu FROM rejestr_vat_zakup") == [(0, None)]
+
+
+def test_lista_zakupow_bez_mk_pokazuje_naprawialne_i_zablokowane(conn, cfg, tmp_path):
+    """Odczyt bez argumentu: wiersz naprawialny dostaje polecenie, zakup za złożony okres dostaje powód. Zakup spoza
+    P_16 = 1 nie trafia na listę. Pusta lista to jedno zdanie, a nie pusta odpowiedź."""
+    assert uslugi_vat_kasowy.zdania_zakupow_bez_mk(conn) == (uslugi_vat_kasowy.ZDANIE_BRAK_ZAKUPOW_BEZ_MK,)
+
+    naprawialny = _zakup_bez_mk_w_kpir(conn, tmp_path, cfg)
+    zdania = uslugi_vat_kasowy.zdania_zakupow_bez_mk(conn)
+    assert len(zdania) == 1
+    assert f"korekty-vat mk uzupelnij --faktura-zakup {naprawialny}" in zdania[0]
+
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) VALUES "
+        "('inny', 'JPK_V7M', '2027-11', '2027-12-20', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+    zdania = uslugi_vat_kasowy.zdania_zakupow_bez_mk(conn)
+    assert len(zdania) == 1
+    assert "Poleceniem się nie naprawi" in zdania[0]
+    assert "złożono już JPK" in zdania[0]

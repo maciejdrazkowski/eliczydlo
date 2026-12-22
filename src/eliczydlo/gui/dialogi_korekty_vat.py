@@ -42,6 +42,8 @@ _POL_TERMINY = "terminy"
 _POL_ZRODLO = "zrodlo"
 _POL_ZRODLO_LISTA = "zrodlo_lista"
 _POL_DANE = "dane_srodka"
+_POL_MK = "mk"
+_POL_MK_LISTA = "mk_lista"
 _POL_DANE_NABYCIE = "dane_srodka_nabycia"
 
 
@@ -161,6 +163,15 @@ class PanelKorektVat(QGroupBox):
         self._przycisk_zrodlo.setObjectName("korekty_zrodlo_zapisz")
         self._przycisk_zrodlo_lista = QPushButton("Pokaż zakupy bez źródła")
         self._przycisk_zrodlo_lista.setObjectName("korekty_zrodlo_pokaz")
+
+        # --- MK zakupu od dostawcy na metodzie kasowej (P_16 = 1 w XML), wiersz sprzed poprawki bez DokumentZakupu ---
+        self._mk_faktura = QLineEdit()
+        self._mk_faktura.setObjectName("korekty_mk_faktura")
+        self._mk_faktura.setPlaceholderText("numer faktury zakupu z listy")
+        self._przycisk_mk = QPushButton("Uzupełnij MK")
+        self._przycisk_mk.setObjectName("korekty_mk_zapisz")
+        self._przycisk_mk_lista = QPushButton("Pokaż zakupy bez MK")
+        self._przycisk_mk_lista.setObjectName("korekty_mk_pokaz")
 
         # --- dane środka do korekty z proporcji (art. 91 ust. 1-3): ewidencja nie niesie rodzaju, więc wpisuje go człowiek ---
         self._dane_faktura = QLineEdit()
@@ -319,6 +330,14 @@ class PanelKorektVat(QGroupBox):
         uklad_zrodlo_lista = QHBoxLayout()
         uklad_zrodlo_lista.addWidget(self._przycisk_zrodlo_lista)
         uklad.addLayout(uklad_zrodlo_lista)
+        uklad_mk_faktura = QHBoxLayout()
+        uklad_mk_faktura.addWidget(QLabel("Zakup bez MK, faktura:"))
+        uklad_mk_faktura.addWidget(self._mk_faktura)
+        uklad_mk_faktura.addWidget(self._przycisk_mk)
+        uklad.addLayout(uklad_mk_faktura)
+        uklad_mk_lista = QHBoxLayout()
+        uklad_mk_lista.addWidget(self._przycisk_mk_lista)
+        uklad.addLayout(uklad_mk_lista)
         uklad_dane_faktura = QHBoxLayout()
         uklad_dane_faktura.addWidget(QLabel("Dane środka, faktura zakupu:"))
         uklad_dane_faktura.addWidget(self._dane_faktura)
@@ -352,12 +371,14 @@ class PanelKorektVat(QGroupBox):
         self._przycisk_terminy.clicked.connect(self._pokaz_terminy)
         self._przycisk_zrodlo.clicked.connect(self._zapisz_zrodlo)
         self._przycisk_zrodlo_lista.clicked.connect(self._pokaz_zrodla)
+        self._przycisk_mk.clicked.connect(self._zapisz_mk)
+        self._przycisk_mk_lista.clicked.connect(self._pokaz_mk)
         self._przycisk_dane.clicked.connect(self._zapisz_dane_srodka)
         self._przycisk_dane_nabycie.clicked.connect(self._zapisz_dane_srodka_nabycia)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         for pole in (
             _POL_POJAZD, _POL_ZMIANA, _POL_ODDANIE, _POL_ULGA, _POL_PROPORCJA, _POL_HARMONOGRAM, _POL_TERMINY,
-            _POL_ZRODLO, _POL_ZRODLO_LISTA, _POL_DANE, _POL_DANE_NABYCIE,
+            _POL_ZRODLO, _POL_ZRODLO_LISTA, _POL_DANE, _POL_DANE_NABYCIE, _POL_MK, _POL_MK_LISTA,
         ):
             self._watek.router_bledow.zarejestruj(self._id(pole), self._blad)
 
@@ -429,6 +450,28 @@ class PanelKorektVat(QGroupBox):
             miesiac_oddania_tekst=self._dane_miesiac.text(),
             nieruchomosc_tekst=str(self._dane_nieruchomosc.currentData() or ""),
             opis="Dane środka z nabycia do korekty z proporcji",
+        )
+
+    def _zapisz_mk(self) -> None:
+        faktura = self._wskazanie(self._mk_faktura.text(), "Numer faktury zakupu")
+        if faktura is None:
+            return
+        self._przycisk_mk.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_MK),
+            polecenia.uzupelnij_mk_zakupu_vat,
+            faktura_zakupu_id=faktura,
+            opis="MK zakupu od dostawcy na metodzie kasowej",
+        )
+
+    def _pokaz_mk(self) -> None:
+        self._przycisk_mk_lista.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_MK_LISTA),
+            polecenia.zdania_zakupow_bez_mk_vat,
+            opis="Zakupy od dostawców na metodzie kasowej bez MK",
         )
 
     def _pokaz_zrodla(self) -> None:
@@ -534,6 +577,8 @@ class PanelKorektVat(QGroupBox):
             self._wynik.setText(f"Pojazd zapisany. {wynik}")
         elif pole == _POL_ZRODLO:
             self._wynik.setText(str(wynik))
+        elif pole == _POL_MK:
+            self._wynik.setText(str(wynik))
         elif pole == _POL_DANE:
             self._wynik.setText(
                 "Dane środka zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy."
@@ -546,7 +591,7 @@ class PanelKorektVat(QGroupBox):
             self._wynik.setText(f"Zmiana przeznaczenia zapisana (id {wynik}). Korekta idzie do K_44 w JPK.")
         elif pole == _POL_ODDANIE:
             self._wynik.setText("Oddanie korekty wyrównane do ewidencji. Zapisz teraz środek, jeśli jeszcze nie jest w ewidencji.")
-        elif pole in (_POL_PROPORCJA, _POL_HARMONOGRAM, _POL_ZRODLO_LISTA):
+        elif pole in (_POL_PROPORCJA, _POL_HARMONOGRAM, _POL_ZRODLO_LISTA, _POL_MK_LISTA):
             assert isinstance(wynik, tuple)
             self._wynik.setText("\n".join(str(zdanie) for zdanie in wynik))
         elif pole == _POL_TERMINY:
@@ -587,6 +632,10 @@ class PanelKorektVat(QGroupBox):
             self._przycisk_zrodlo.setEnabled(True)
         elif pole == _POL_ZRODLO_LISTA:
             self._przycisk_zrodlo_lista.setEnabled(True)
+        elif pole == _POL_MK:
+            self._przycisk_mk.setEnabled(True)
+        elif pole == _POL_MK_LISTA:
+            self._przycisk_mk_lista.setEnabled(True)
         else:
             self._przycisk_ulga.setEnabled(True)
 

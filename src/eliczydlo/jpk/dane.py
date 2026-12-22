@@ -577,28 +577,29 @@ def _dec(wartosc: object) -> Decimal:
     return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
 
 
-def _odmow_zakupu_bez_mk(
-    conn: sqlite3.Connection,
-    w: Mapping[str, Any],
-    okres: str,
-) -> None:
-    """Zakup od dostawcy na metodzie kasowej (`P_16` = 1 w XML) idzie do JPK z DokumentZakupu MK. Wiersz zapisany przed
-    tą regułą ma `kasowa = 0` albo bez MK, więc JPK za `okres` nie może go wykazać po cichu. Odmowa wskazuje fakturę
-    i poprawkę. XML czyta się tylko dla wierszy budowanego okresu. Nieczytelny XML nie daje odpowiedzi, więc wiersz
-    idzie jak dotąd: program nie zgaduje MK."""
-    if w["dokument_zakupu"] == "MK":
+def _sprawdz_mk_zakupu(conn: sqlite3.Connection, w: Mapping[str, Any], okres: str, uwagi: list[str]) -> None:
+    """Zakup od dostawcy na metodzie kasowej (`P_16` = 1 w XML) niesie DokumentZakupu MK. Wiersz bez MK za `okres`:
+    gdy da się go naprawić poleceniem `korekty-vat mk uzupelnij`, JPK odmawia i podaje to polecenie. Gdy naprawy nie ma
+    (okres złożony albo w drodze, waluta obca, wycofany), JPK idzie dalej jak dotąd, a wiersz trafia do `uwagi`, żeby
+    człowiek go rozliczył poza programem. Program nie zgaduje MK. XML czyta się tylko dla wierszy budowanego okresu."""
+    if w["dokument_zakupu"] is not None:
         return
-    faktura_id = w["faktura_zakupu_id"]
+    faktura_id = int(w["faktura_zakupu_id"])
     if faktury_odtworz.odpowiedz_p16_zakupu(conn, faktura_id) is not True:
         return
-    raise NieprawidloweDaneError(
+    powod = rv_model.powod_braku_naprawy_mk(conn, faktura_id, okres)
+    if powod is None:
+        raise NieprawidloweDaneError(
+            f"Zakup {w['dowod_zakupu']} (faktura zakupu id={faktura_id}) jest od dostawcy na metodzie kasowej "
+            f"(P_16 = 1 w XML), a wiersz rejestru nie ma DokumentZakupu MK, więc JPK za {okres} nie powstaje. "
+            f"Popraw: `korekty-vat mk uzupelnij --faktura-zakup {faktura_id}`. Polecenie wpisuje metodę kasową i MK; "
+            "kwoty, prawo do odliczenia i wpis KPiR zostają. Potem ponów JPK.",
+            kod="jpk.zakup_bez_mk",
+        )
+    uwagi.append(
         f"Zakup {w['dowod_zakupu']} (faktura zakupu id={faktura_id}) jest od dostawcy na metodzie kasowej "
-        f"(P_16 = 1 w XML), ale wiersz rejestru nie ma DokumentZakupu MK, więc JPK za {okres} nie powstaje. "
-        f"Popraw: storno dekretu tej faktury (`ksiegi dekret storno --dekret NR`, NR dekretu z listy dekretów), "
-        f"potem `ksiegi dekret zakup --faktura-id {faktura_id}`, wiersz dostanie MK. "
-        "Gdy wiersz ma wpis KPiR, środek trwały, złożony JPK albo zamknięty okres, program tego nie poprawi "
-        "i potrzebna jest korekta poza programem.",
-        kod="jpk.zakup_bez_mk",
+        f"(P_16 = 1 w XML), a wiersz nie ma DokumentZakupu MK. Tego nie poprawi program: {powod}. Wiersz idzie do "
+        "JPK jak dotąd; korektę rozlicza człowiek poza programem."
     )
 
 
@@ -1244,8 +1245,9 @@ def _zbierz(
                 kod="rejestr_vat.import_uslug_bez_odliczenia",
             )
     # Numer LpZakupu ciągły z wierszami WNT przemieszczenia wyżej, a nie od nowa (JPK_V7M: unikalny LpZakupu).
+    uwagi_mk: list[str] = []
     for w in wiersze_zakup:
-        _odmow_zakupu_bez_mk(conn, w, okres)
+        _sprawdz_mk_zakupu(conn, w, okres, uwagi_mk)
         kwoty = _kwoty_zakupu(conn, w)
         zakup.append(
             WierszZakupu(
@@ -1275,7 +1277,7 @@ def _zbierz(
     # w tym okresie. DokumentZakupu MK niesie wiersz od dostawcy na metodzie kasowej (TDowoduZakupu w XSD), a zakup
     # nabywcy z fakturą od zwykłego dostawcy idzie bez MK.
     for w, kwoty_czesci in vat_kasowy.zakupy_okresu(conn, okres):
-        _odmow_zakupu_bez_mk(conn, w, okres)
+        _sprawdz_mk_zakupu(conn, w, okres, uwagi_mk)
         zakup.append(
             WierszZakupu(
                 lp=len(zakup) + 1,
@@ -1386,7 +1388,7 @@ def _zbierz(
         cel_zlozenia=2 if zlozone else 1,
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=odmowy_pozycji,
-        uwagi_pozycji=uwagi_pozycji,
+        uwagi_pozycji=(*uwagi_pozycji, *uwagi_mk),
         zaplacone_mpp=_zaplaty_mpp(conn),
         zakupy_bez_znacznika_mpp=_zakupy_bez_znacznika_mpp(conn),
         obnizenie_108d=_ma_obnizenie(conn, okres),

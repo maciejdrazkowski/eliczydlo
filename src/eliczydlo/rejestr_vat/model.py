@@ -1191,6 +1191,23 @@ def powod_zamkniecia_okresu(conn: sqlite3.Connection, okres: str) -> str | None:
     return None
 
 
+def powod_braku_naprawy_mk(conn: sqlite3.Connection, faktura_zakupu_id: int, okres: str) -> str | None:
+    """Dlaczego wiersz zakupu bez DokumentZakupu MK nie da się uzupełnić poleceniem `korekty-vat mk uzupelnij`,
+    albo `None`, gdy się da. Ten sam warunek czytają lista, polecenie i odmowa JPK, żeby nie rozjechały się w ocenie.
+    Naprawa zmienia tylko `kasowa` i `dokument_zakupu`, więc nie może to być zakup wycofany, w walucie obcej (kurs zapłaty
+    nie jest znany, odliczenia z zapłat nie da się policzyć) ani za okres, który już jest w złożonym JPK albo w drodze."""
+    faktura = conn.execute("SELECT waluta, anulowany_powod FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()
+    if faktura is None:
+        raise ValueError(f"Nie ma faktury zakupu #{faktura_zakupu_id}.")
+    if faktura[1] is not None:
+        return f"faktura jest wycofana ({faktura[1]})"
+    if faktura[0] != "PLN":
+        return (
+            "zakup w walucie obcej, a kurs zapłaty program nie zna, więc odliczenie nie wejdzie z zapłat"
+        )
+    return powod_zamkniecia_okresu(conn, okres)
+
+
 def _odmow_jesli_wiersz_zamkniety(conn: sqlite3.Connection, faktura: sqlite3.Row, okres: str) -> None:
     """Wiersz, którego nie wolno poprawić po stornie: JPK już poszedł albo jego wysyłka nie ma wyniku,
     faktura jest w KPiR, ma środek trwały w ewidencji, korektę przeznaczenia albo wiersz pojazdu. Każdy

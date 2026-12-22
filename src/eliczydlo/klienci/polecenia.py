@@ -5285,6 +5285,30 @@ def uzupelnij_zrodlo_proporcji_vat(
     )
 
 
+def zdania_zakupow_bez_mk_vat(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[str, ...]:
+    """Zakupy od dostawców na metodzie kasowej bez DokumentZakupu MK, jako zdania. Odczyt, ta sama usługa co CLI
+    `korekty-vat mk uzupelnij` bez `--faktura-zakup`, okno i strona. Czyta XML zakupów, więc idzie przez serwer."""
+    return uslugi_vat_kasowy.zdania_zakupow_bez_mk(conn)
+
+
+def uzupelnij_mk_zakupu_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int | str,
+    kontekst: Kontekst,
+) -> str:
+    """Dopisuje DokumentZakupu MK i metodę kasową zakupowi od dostawcy na metodzie kasowej (P_16 = 1 w XML), którego
+    wiersz tego nie niesie. Ta sama usługa co CLI `korekty-vat mk uzupelnij`, okno i strona. Napis z formularza to
+    numer z faktury albo numer w programie; liczba (CLI, strona) to numer w programie. Zwraca zdanie o zapisie."""
+    return uslugi_vat_kasowy.uzupelnij_mk_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
+    )
+
+
 def _rok_oddania_z_tekstu(tekst: str) -> int | None:
     """Rok oddania z formularza: pusty to None (rok bierze się z ewidencji), liczba przechodzi, reszta to odmowa."""
     if not tekst.strip():
