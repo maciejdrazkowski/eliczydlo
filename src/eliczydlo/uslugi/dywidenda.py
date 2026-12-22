@@ -483,8 +483,9 @@ class WpisDywidendy:
     data_wyplaty: date
 
 
-def wpis_dywidendy(conn: sqlite3.Connection, dywidenda_id: int) -> WpisDywidendy:
+def wpis_dywidendy(cfg: Konfiguracja, conn: sqlite3.Connection, dywidenda_id: int) -> WpisDywidendy:
     """Czysty odczyt wpisu o numerze z zapisu, żeby okno pokazało, co cofa. Brak wpisu to odmowa."""
+    wymagaj_spolki_wspolnika(cfg)
     wiersz = conn.execute(
         "SELECT rodzaj, wspolnik, kwota_grosze, data_wyplaty FROM dywidenda WHERE id = ?",
         (dywidenda_id,),

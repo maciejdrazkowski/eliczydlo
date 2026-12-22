@@ -4278,6 +4278,10 @@ _WSPOLNIK_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], obje
         kwota=Decimal("5000"),
         data_wyplaty=date(2027, 3, 10),
     ),
+    "dywidenda.cofnij_dywidende": lambda cfg, conn: uslugi_dywidenda.cofnij_dywidende(
+        cfg, conn, kontekst=kontekst_testowy("wspólnik: cofnięcie"), dywidenda_id=1
+    ),
+    "dywidenda.wpis_dywidendy": lambda cfg, conn: uslugi_dywidenda.wpis_dywidendy(cfg, conn, 1),
     "dywidenda.stan_ryczaltu": lambda cfg, conn: uslugi_dywidenda.stan_ryczaltu(
         cfg, conn, na_dzien=date(2027, 7, 15), rok=2027
     ),
