@@ -1175,26 +1175,38 @@ def _sprawdz_gus_z_mockiem(
 
 def test_dodaj_kontrahenta_z_ekranu_zapisuje_do_cache_i_dziennika(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     """Okno woła `polecenia.zapisz_kontrahenta` przez prawdziwy `WatekBazy`: wiersz w cache
-    i wpis `kontrahent_zapisany_recznie`. Dialog podmieniony tylko w getterach pól."""
+    z nazwą i adresem z PRAWDZIWYCH pól dialogu oraz wpis `kontrahent_zapisany_recznie`."""
     cfg, watek = watek_gotowy
     ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     qtbot.waitUntil(lambda: ekran._model.rowCount() == 0 and not ekran._zaslona.isVisible(), timeout=5000)
 
-    monkeypatch.setattr(_DodajKontrahentaDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
-    monkeypatch.setattr(_DodajKontrahentaDialog, "nip", lambda self: "1112223344")
-    monkeypatch.setattr(_DodajKontrahentaDialog, "nazwa", lambda self: "Ręczny Kontrahent")
-    monkeypatch.setattr(_DodajKontrahentaDialog, "adres", lambda self: "ul. Ręczna 2")
+    def _wypelnij_i_zatwierdz(self):
+        # Teksty wpisane w prawdziwe pola dialogu: zamiana nazwy z adresem zmieni wynik testu.
+        self._nip.setText("1112223344")
+        self._nazwa.setText("Ręczny Kontrahent")
+        self._adres.setText("ul. Ręczna 2")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_DodajKontrahentaDialog, "exec", _wypelnij_i_zatwierdz)
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **kw: None)
 
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_DODAJ, timeout=5000):
         ekran._dodaj_kontrahenta()
 
+    sciezka_bazy = cfg.katalog_glowny / "test.db"
     wpisy = _z_dysku(
-        cfg.katalog_glowny / "test.db",
-        lambda c: c.execute("SELECT nip, nazwa FROM kontrahenci_cache WHERE nip = '1112223344'").fetchall(),
+        sciezka_bazy,
+        lambda c: c.execute("SELECT nip, nazwa, adres FROM kontrahenci_cache WHERE nip = '1112223344'").fetchall(),
     )
-    assert wpisy == [("1112223344", "Ręczny Kontrahent")]
+    assert wpisy == [("1112223344", "Ręczny Kontrahent", "ul. Ręczna 2")]
+    dziennik = _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute(
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kontrahent_zapisany_recznie'"
+        ).fetchone()[0],
+    )
+    assert dziennik == 1
 
 
 def test_przycisk_dodaj_kontrahenta_jest_w_ukladzie_ekranu(qtbot, watek_gotowy):
