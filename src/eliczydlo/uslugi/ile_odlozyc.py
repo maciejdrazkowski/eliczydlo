@@ -90,6 +90,8 @@ _KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(
         "podatki.cit_art38ae_poza_programem",
         "podatki.cit_stawka_bilansowa_nieustalona",
         "podatki.cit_wplata_na_granicy_okresow",
+        "podatki.cit_zyski_kapitalowe",
+        "podatki.cit_rozpoczynajacy_poza_rokiem",
         *ksiegi_zamkniecie.KODY_ODMOWY_PRZYCHODU_CIT,
     }
 )
