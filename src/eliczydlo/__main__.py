@@ -7754,7 +7754,7 @@ def _polecenie_dzialalnosc_zakonczenie(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(f"Zakończenie zapisane w dzienniku (id={wynik.dziennik_id}).")
-    print("Wklej do config.toml (program pliku nie zmienia sam):")
+    print("Wklej do config.toml w sekcji [dzialalnosc] (program pliku nie zmienia sam):")
     print(wynik.do_recznego_wklejenia)
     print("Z tej daty wynika:")
     for zdanie in wynik.konsekwencje:
@@ -7806,7 +7806,7 @@ def _polecenie_dzialalnosc_stan(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 
     cfg, conn = _otworz_baze(args)
-    stan = uslugi_zakonczenie.stan_zakonczenia(cfg)
+    stan = uslugi_zakonczenie.stan_zakonczenia(cfg, conn)
     conn.close()
     if stan.data_zakonczenia is None:
         print("Działalność trwa: w configu nie ma data_zakonczenia.")

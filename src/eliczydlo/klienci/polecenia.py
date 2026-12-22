@@ -7659,7 +7659,7 @@ def zapisz_remanent_poczatkowy(
 def pobierz_stan_zakonczenia(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> uslugi_zakonczenie.StanZakonczenia:
-    return uslugi_zakonczenie.stan_zakonczenia(cfg)
+    return uslugi_zakonczenie.stan_zakonczenia(cfg, conn)
 
 
 def zapisz_zakonczenie_dzialalnosci(

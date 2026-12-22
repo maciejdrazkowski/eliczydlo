@@ -62,7 +62,7 @@ def _zasiej_remanent_poczatkowy(repo: Path, rok: int) -> None:
 def test_zakonczenie_wypisuje_blok_do_wklejenia_i_drugi_zapis_to_odmowa(repo, capsys):
     assert _uruchom(repo, "dzialalnosc", "zakonczenie", "--data", KONIEC_2026) == 0
     wyjscie = capsys.readouterr().out
-    assert "[dzialalnosc]\ndata_zakonczenia = 2026-12-31" in wyjscie
+    assert "\ndata_zakonczenia = 2026-12-31\n" in wyjscie
     assert "ZWUA" in wyjscie
 
     _wklej_zakonczenie(repo, KONIEC_2026)

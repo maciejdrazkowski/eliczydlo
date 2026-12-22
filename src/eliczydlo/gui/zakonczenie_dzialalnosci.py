@@ -265,7 +265,7 @@ class SekcjaZakonczenia(QGroupBox):
                 self,
                 "Zakończenie zapisane",
                 "Zakończenie zapisane w dzienniku zdarzeń.\n\n"
-                f"Wklej do config.toml:\n{wynik.do_recznego_wklejenia}\n\n"
+                f"Wklej do config.toml w sekcji [dzialalnosc]:\n{wynik.do_recznego_wklejenia}\n\n"
                 + "\n".join(wynik.konsekwencje),
             )
         elif id_polecenia == _POL_ZAPISZ_SPIS:

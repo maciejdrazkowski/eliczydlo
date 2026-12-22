@@ -442,9 +442,9 @@ def zakonczenie_data(
         def wykonaj() -> dict[str, Any]:
             kontekst = kon.kontekst(f"strona: zakończenie działalności {koniec.isoformat()}")
             wynik = polecenia.zapisz_zakonczenie_dzialalnosci(kon.cfg, kon.conn, koniec, kontekst=kontekst)
-            blok = wynik.do_recznego_wklejenia.replace("\n", " ")
+            blok = wynik.do_recznego_wklejenia
             return {
-                "tekst": f"Zakończenie {koniec.isoformat()} zapisane w dzienniku. Wklej do config.toml: "
+                "tekst": f"Zakończenie {koniec.isoformat()} zapisane w dzienniku. Wklej do config.toml w sekcji [dzialalnosc]: "
                 f"{blok}. " + " ".join(wynik.konsekwencje)
             }
 
