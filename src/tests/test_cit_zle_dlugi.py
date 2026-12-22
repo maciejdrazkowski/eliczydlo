@@ -495,7 +495,7 @@ def test_zobowiazanie_bez_kosztu_odmowa_bez_zapisu(spolka) -> None:
 def test_koszt_zerowy_albo_ponad_baze_odmowa_bez_zapisu(spolka) -> None:
     cfg, conn, _okres_id = spolka
     rozrachunek_id = _zadekretuj(cfg, conn)
-    for zly in ("0", "0,00", "1230,01", "1000,001"):
+    for zly in ("0", "0,00", "1230,01", "999,999"):
         with pytest.raises(NieprawidloweDaneError) as blad:
             uslugi_cit.ujmij_zly_dlug(
                 conn,
