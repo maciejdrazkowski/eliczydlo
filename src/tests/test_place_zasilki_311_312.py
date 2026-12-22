@@ -1013,6 +1013,52 @@ def test_311_wyrownanie_z_wnioskiem_idzie_na_liste_miesiaca_wniosku_nie_w_kwocie
     assert Decimal(zasilek_grudnia) == Decimal("4314.50")
 
 
+def test_wyrownanie_w_miesiacu_wyplaty_dra_odmawia_bez_pliku_zrodlo_nie_podaje_okresu(tmp_path, conn, kontekst):
+    # Ten sam scenariusz co wyżej: wyrównanie 798,18 (4314,50 × 30 × 0,185 / 30) idzie na listę grudnia 2026, wypłata
+    # 10.01.2027. Źródła (DU/2026/518, zał. 24 cz. XI) podają kod 315 wyrównania, ale nie podają okresu ani liczby dni
+    # tego wiersza w RSA. Program nie zgaduje: DRA za 2027-01 odmawia, a pliku nie ma na dysku.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowy[0], "5000.00")])
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            miesiac_naleznosci="2026-12",
+            okres_od_tekst="2026-12-01",
+            okres_do_tekst="2026-12-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+            wyrownanie_do_100=True,
+        ),
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-01", dzis=DZIS)
+    assert blad.value.kod == "zus.wyrownanie_rsa"
+    assert "798.18" in str(blad.value)
+    assert "315" in str(blad.value)
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2027-01").exists()
+
+
 def test_311_wyrownanie_przed_pierwszym_rokiem_zycia_odmawia_bez_wiersza(tmp_path, conn, kontekst):
     # Poród 1.06.2026: pierwszy rok kończy się 1.06.2027, a zasiłek jest w listopadzie 2026. Wyrównanie wcześniej odmawia.
     cfg = _cfg(tmp_path)
