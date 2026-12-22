@@ -1,0 +1,117 @@
+# Aktualizacja bazy: zasiew STARĄ wersją programu, migracja NOWĄ wersją, porównanie wyników.
+# Macierz: dwie stare wersje (tag v0.1.0 i commit 0434a7cd, czyli produkcja) x dwa podmioty
+# (JDG, spółka) x dwa warianty (podstawowe: zwykłe dane; graniczne: przypadki z migracji).
+# Każdy bieg ma osobne venv: starą wersję instaluje się z jej zamków i kodu, nową z tego drzewa.
+# Start ręczny, albo push na gałąź `aktual-*`. Nowy workflow nie da się uruchomić ręcznie,
+# dopóki nie ma go na `main`, dlatego push. Nowy push na tę samą gałąź anuluje poprzedni bieg.
+name: Aktualizacja bazy
+run-name: "Aktualizacja: ${{ matrix.stara }} do nowej, ${{ matrix.podmiot }}, ${{ matrix.wariant }}"
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "aktual-*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aktualizacja-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  aktualizacja:
+    name: ${{ matrix.stara }} / ${{ matrix.podmiot }} / ${{ matrix.wariant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        stara:
+          - v0.1.0
+          - 0434a7cdfb351d02352af6dd0bd420587b1f2fa1
+        podmiot:
+          - jdg
+          - spolka
+        wariant:
+          - podstawowe
+          - graniczne
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - name: Pobranie repozytorium z historią
+        # Pełna historia i tagi: potrzebny tag v0.1.0 i commit 0434a7cd dla starej wersji.
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Python 3.14 (wersja produkcyjna)
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+
+      - name: Stara wersja w worktree poza repozytorium
+        env:
+          STARA: ${{ matrix.stara }}
+        run: |
+          set -euo pipefail
+          git cat-file -e "$STARA^{commit}"
+          katalog="$RUNNER_TEMP/stara"
+          git worktree add --detach "$katalog" "$STARA"
+          test -f "$katalog/src/requirements.lock"
+          grep -q 'requires-python = ">=3.14,<3.15"' "$katalog/src/pyproject.toml"
+          echo "Stara wersja: $(git -C "$katalog" rev-parse --short HEAD)"
+
+      - name: Venv starej wersji (jej zamki i jej kod)
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/venv-stara"
+          "$RUNNER_TEMP/venv-stara/bin/python" -m pip install -r "$RUNNER_TEMP/stara/src/requirements.lock"
+          "$RUNNER_TEMP/venv-stara/bin/python" -m pip install --no-deps -e "$RUNNER_TEMP/stara/src"
+
+      - name: Venv nowej wersji (zamki i kod z tego drzewa)
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/venv-nowa"
+          "$RUNNER_TEMP/venv-nowa/bin/python" -m pip install -r src/requirements.lock
+          "$RUNNER_TEMP/venv-nowa/bin/python" -m pip install --no-deps -e src
+
+      - name: Zasiew bazy starą wersją
+        env:
+          PODMIOT: ${{ matrix.podmiot }}
+          WARIANT: ${{ matrix.wariant }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/venv-stara/bin/python" src/scripts/aktualizacja_zasiej.py \
+            "$PODMIOT" "$RUNNER_TEMP/zasiew-$PODMIOT-$WARIANT" \
+            --wariant "$WARIANT" --stare-drzewo "$RUNNER_TEMP/stara"
+
+      - name: Migracja i sprawdzenie nową wersją
+        env:
+          PODMIOT: ${{ matrix.podmiot }}
+          WARIANT: ${{ matrix.wariant }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/venv-nowa/bin/python" src/scripts/aktualizacja_sprawdz.py \
+            "$RUNNER_TEMP/zasiew-$PODMIOT-$WARIANT"
+
+      - name: Kontrola negatywna (porównanie musi wykryć psutą kwotę na kopii)
+        # Bez tego kroku zielone porównanie nic by nie dowodziło. Tryb psuje kwotę na kopii bazy
+        # i zwraca 1 tylko wtedy, gdy porównanie wykryło tę komórkę. Każdy inny kod to porażka.
+        if: ${{ !cancelled() }}
+        env:
+          PODMIOT: ${{ matrix.podmiot }}
+          WARIANT: ${{ matrix.wariant }}
+        run: |
+          set -uo pipefail
+          "$RUNNER_TEMP/venv-nowa/bin/python" src/scripts/aktualizacja_sprawdz.py \
+            --kontrola-negatywna "$RUNNER_TEMP/zasiew-$PODMIOT-$WARIANT"
+          rc=$?
+          if [ "$rc" -ne 1 ]; then
+            echo "::error::Kontrola negatywna zwróciła $rc, oczekiwano 1: porównanie nie wykryło psutej kwoty albo kontrola nie ruszyła."
+            exit 1
+          fi
