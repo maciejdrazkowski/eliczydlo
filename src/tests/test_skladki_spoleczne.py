@@ -881,6 +881,18 @@ def test_wakacje_pelny_zus_podstawa_60_procent_z_budzetu(tmp_path: Path):
     assert wynik.rentowe == Decimal("452.16")
     assert wynik.budzet_emerytalne == Decimal("1103.27")
     assert wynik.budzet_rentowe == Decimal("452.16")
+
+
+def test_odliczenie_miesiaca_z_wakacjami_ma_flage_i_zero(tmp_path: Path):
+    """Ten sam miesiąc 12.2026 co wyżej: składki idą do budżetu, więc odliczenie z działalności
+    to 0,00 zł. Flaga `wakacje` mówi wołającym, że zero ma powód inny niż zbieg czy ulga na start."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2025, 1, 1))
+    _ulga(conn, okres, "wakacje_skladkowe", od=date(2026, 12, 1), do=date(2026, 12, 31))
+    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2026-12")
+    conn.close()
+    assert odliczenie.wakacje is True
+    assert odliczenie.odliczenie_pit == Decimal("0")
     assert wynik.suma == Decimal("0.00")
     assert wynik.odliczenie_pit == Decimal("0.00")
     assert wynik.fp_fs == Decimal("0.00")

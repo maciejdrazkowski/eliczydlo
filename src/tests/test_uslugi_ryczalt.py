@@ -23,8 +23,12 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladki_spoleczne
 from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import rejestr_regul as rr
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.rejestr_vat import model as rejestr_vat_model
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from tests.conftest import kontekst_testowy, oznacz_podmiot, zasiej_zus_wlasciciela
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 _NS = {"jpk": "http://jpk.mf.gov.pl/wzor/2024/10/30/10301/"}
 _WYTWORZONO = datetime(2027, 1, 10, 9, 0, 0, tzinfo=UTC)
@@ -941,6 +945,71 @@ def test_krok_6_miesiaca_na_ryczalcie_chce_zaliczki_ryczaltu_a_nie_pit(baza):
     platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
     pozycja = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
     assert pozycja.kwota == Decimal("1200")
+
+
+def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
+    # Ryczałt, VAT miesięczny czynny. Jedna faktura sierpniowa 1000,00 zł netto i 230,00 zł VAT, więc
+    # P_51 za 2026-08 to 230,00 zł. Zaliczka PIT i składka nie mają wyliczenia dla ryczałtu: zostają
+    # z kwotą „—” i powodem, a VAT dostaje swoją kwotę zamiast zastąpienia całej zakładki komunikatem.
+    cfg, conn = baza
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/8", data="2026-08-05")
+    rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 1))
+
+    pit, skladka, vat = dane.zobowiazania
+    assert pit.kwota == "—"
+    assert skladka.kwota == "—"
+    assert "'ryczalt'" in pit.instrukcja_rachunku
+    assert "'ryczalt'" in skladka.instrukcja_rachunku
+    assert vat.kwota_dec == Decimal("230.00")
+    assert dane.do_zaplaty_razem_dec == Decimal("230.00")
+
+
+def _zaplacona_skladka_lipca(conn) -> None:
+    # Składka zdrowotna za lipiec zapłacona 20.08.2026, więc wchodzi do odliczenia narastająco za sierpień.
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 8, 20),
+        okres="2026-07",
+        kwota=Decimal("300"),
+    )
+
+
+def test_zaliczka_na_skali_nie_odlicza_skladki_zdrowotnej(tmp_path):
+    # Skala: zaliczka za sierpień 2026 nie odlicza składki z ewidencji (art. 30c ust. 2 dotyczy liniowca),
+    # więc odliczenie to 0,00 zł, a zastrzeżenie o odliczaniu nie wchodzi.
+    cfg, conn = _zbuduj_baze(tmp_path, forma="skala", obowiazuje_od=date(2026, 1, 1))
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(
+            conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+        )
+        _zaplacona_skladka_lipca(conn)
+
+        dane = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
+    finally:
+        conn.close()
+
+    assert dane.odliczenie_skladki_zdrowotnej == Decimal("0")
+    assert dane.zastrzezenie_skladka_zdrowotna == ""
+
+
+def test_zaliczka_na_liniowym_odlicza_zaplacona_skladke_zdrowotna(tmp_path):
+    # Ten sam przypadek na liniowym: zapłacone 300,00 zł mieści się w rocznym limicie, więc odlicza się w całości.
+    cfg, conn = _zbuduj_baze(tmp_path, forma="liniowy", obowiazuje_od=date(2026, 1, 1))
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(
+            conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+        )
+        _zaplacona_skladka_lipca(conn)
+
+        dane = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
+    finally:
+        conn.close()
+
+    assert dane.odliczenie_skladki_zdrowotnej == Decimal("300")
+    assert dane.zastrzezenie_skladka_zdrowotna != ""
     assert not any(p.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT for p in platnosci.pozycje)
 
     def krok_6() -> str:

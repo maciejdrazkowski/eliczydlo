@@ -939,6 +939,8 @@ class OdliczenieMiesiaca:
     kod_tytulu: str
     odliczenie_pit: Decimal
     reczna: bool
+    #: Wakacje składkowe (art. 17a) za miesiąc: składki finansuje budżet, więc odliczenie z działalności to zero.
+    wakacje: bool = False
 
 
 def odliczenie_miesiaca(conn: sqlite3.Connection, miesiac: str) -> OdliczenieMiesiaca:
@@ -955,7 +957,13 @@ def odliczenie_miesiaca(conn: sqlite3.Connection, miesiac: str) -> OdliczenieMie
         if kwota is None:
             raise
         return OdliczenieMiesiaca(miesiac, odmowa.kod_tytulu, kwota, reczna=True)
-    return OdliczenieMiesiaca(miesiac, tryb.kod_tytulu, tryb.odliczenie_pit, reczna=False)
+    return OdliczenieMiesiaca(
+        miesiac,
+        tryb.kod_tytulu,
+        tryb.odliczenie_pit,
+        reczna=False,
+        wakacje=tryb.budzet_suma != 0,
+    )
 
 
 #: Kod odmowy, gdy składka należna za miesiąc nie jest zapłacona w całości.
