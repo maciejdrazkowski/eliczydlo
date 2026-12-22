@@ -84,6 +84,10 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.dokumenty", "encje_do_powiazania"): (
+        "lista encji do wskazania dla rodzaju dokumentu z okna „Powiąż”; tylko odczyt. CLI podaje tę samą listę "
+        "przez `dokumenty encje --id`, które czyta rodzaj z rejestru (`encje_dla_dokumentu`), więc nie ma drugiej drogi"
+    ),
     ("eliczydlo.uslugi.kpir", "powod_trwania_roku"): (
         "zdanie z powodem, że rok jeszcze trwa; tylko odczyt, bez transakcji i zapisu. Okno i strona pokazują je "
         "przy roku w toku. CLI dostaje tę samą odmowę z `zamknij_rok_i_eksportuj`, która sprawdza ją przed zapisem."

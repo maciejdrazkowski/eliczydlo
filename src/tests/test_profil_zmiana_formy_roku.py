@@ -8,7 +8,7 @@ from datetime import date
 
 import pytest
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -214,22 +214,29 @@ def test_podstawa_przejscia_przy_korekcie_w_miejscu_jest_w_dzienniku(tmp_path, c
     assert json.loads(po)["podstawa_przejscia"] == "prog_zal15"
 
 
-def test_metoda_kasowa_nie_przechodzi_na_profil_miesieczny(tmp_path, conn, kontekst):
-    """Metoda kasowa wymaga profilu kwartalnego. Zmiana na miesięczne od 1.07 bez podanej metody przechodzi, a nowy
-    profil nie ma odpowiedzi „tak” przejętej z zamykanego."""
+def test_metoda_kasowa_tak_nie_przechodzi_po_cichu_na_profil_miesieczny(tmp_path, conn, kontekst):
+    """Odpowiedź „tak” z kwartalnego profilu nie przechodzi na miesięczny. Przed poprawką zaplanowanie zostawiało
+    odpowiedź pustą, czyli kasowało zapisane „tak” bez wiedzy podatnika. Teraz zmiana odmawia bez zapisu, a jawne „nie”
+    przechodzi. Po odmowie zostaje jeden wiersz, po jawnym „nie” kolumna `metoda_kasowa` ma wartość 0."""
     cfg = _cfg(tmp_path)
     uslugi_podatki.zapisz_profil_podatkowy(
         cfg, conn, kontekst=kontekst, metoda_kasowa=True, **_pola(od="2026-01-01", jpk="kwartalna")
     )
 
+    with pytest.raises(NieprawidloweDaneError, match="nie przechodzi na ten profil"):
+        uslugi_podatki.zaplanuj_zmiane_profilu(
+            cfg, conn, kontekst=kontekst, **_pola(od="2026-07-01", jpk="miesieczna")
+        )
+    assert conn.execute("SELECT COUNT(*) FROM profil_podatkowy").fetchone()[0] == 1
+
     wynik = uslugi_podatki.zaplanuj_zmiane_profilu(
-        cfg, conn, kontekst=kontekst, **_pola(od="2026-07-01", jpk="miesieczna")
+        cfg, conn, kontekst=kontekst, metoda_kasowa=False, **_pola(od="2026-07-01", jpk="miesieczna")
     )
 
     wiersz = conn.execute(
         "SELECT czestotliwosc_jpk, metoda_kasowa FROM profil_podatkowy WHERE id = ?", (wynik.profil_id,)
     ).fetchone()
-    assert tuple(wiersz) == ("miesieczna", None)
+    assert tuple(wiersz) == ("miesieczna", 0)
 
 
 def test_odmowa_w_trakcie_cofa_profile_i_dziennik(tmp_path, conn, kontekst):

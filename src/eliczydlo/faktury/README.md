@@ -36,7 +36,7 @@ Kilka adnotacji FA(3) zależy od wyboru człowieka, którego program nie zgaduje
 - **Prefiks PL** przed NIP sprzedawcy przy WDT, np II i pośredniku (art. 97 ust. 10 pkt 2 i 3, art. 136 ust. 1 pkt 3).
 - **Kwota podatku w wierszu** (`P_11Vat`) przy stawkach z podatkiem, tak jak sumy `P_14`.
 - **Metoda kasowa** (art. 21 ust. 1 ustawy o VAT, P_16 = 1): program rozlicza na niej tylko stawki 23, 8, 5, 0 i zw. WDT (0 WDT) nie jest na metodzie kasowej (art. 21 ust. 6 pkt 2 lit. b): faktura z WDT dostaje P_16 = 2, nie czyta profilu, a w rejestrze VAT ma `kasowa = 0` i obowiązek liczy się zwykłą drogą (funkcja `metoda_kasowa_dotyczy` w `faktury/model.py`, z której korzystają wystawienie i rejestr). Faktura z np I, np II albo eksportem (0 EX) odmawia przed rezerwacją numeru, bo `podatki.vat_kasowy` nie rozkłada tych kwot na zapłaty. Korekta (poza WDT) i faktura zaliczkowa albo rozliczeniowa na metodzie kasowej też odmawiają przed numerem. Nabywca z numerem VAT UE, nr_id albo bez identyfikatora nie jest sprawdzany w wykazie NIP, bo wykaz zna tylko polskie NIP: w rejestrze dostaje `nabywca_czynny = 0`, czyli pkt 2 (180 dni od wykonania). Krajowy nabywca z NIP musi mieć odpowiedź wykazu na dzień dostawy (czynny albo nie), inaczej odmowa przed numerem.
-- **Termin wystawienia** (art. 106i ust. 1 i 3): 15. dzień miesiąca następnego po dostawie, a przy usłudze budowlanej 30 dni od wykonania. Po terminie faktura się wystawia, ale wynik niesie ostrzeżenie.
+- **Termin wystawienia** (art. 106i ust. 1 i 3): 15. dzień miesiąca następnego po dostawie, a przy usłudze budowlanej 30 dni od wykonania. Gdy termin wypada w sobotę lub dzień wolny, przechodzi na następny dzień roboczy. Po terminie faktura się wystawia, ale wynik niesie ostrzeżenie.
 
 ## Model sprzedaży: B2B/B2G i sprzedaż konsumentom
 
@@ -61,27 +61,27 @@ modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w 
   „DO ZAPŁATY”. Bez terminu PDF mówi „ZAPŁACONO” i „Zapłata: paragonem”.
 - **Kasa fiskalna:** program nie prowadzi ewidencji kasy. Dobowy raport z kasy (RO) wpisuje człowiek,
   `rejestr-vat raport-kasy`; szczegóły w `rejestr_vat/README.md`.
-- **Zwolnienie z obowiązku kas** (DU/2024/1902 § 3 ust. 1 pkt 1, 20 000 zł) program tylko
-  ostrzega przy zapisie raportu; decyzję podejmuje człowiek.
+- **Zwolnienie z obowiązku kas** (DU/2024/1902 § 3 ust. 1, 20 000 zł; w roku rozpoczęcia działalności proporcjonalnie do dni) program tylko
+  sygnalizuje w Skrzynce pracy i przy zapisie raportu; decyzję podejmuje człowiek.
 
-## Stawki 23 % i 8 % z rejestru
+## Stawki 23 %, 8 % i 5 % z rejestru
 
-Procent stawki podstawowej (23 %) i obniżonej (8 %) czyta `rejestr_regul` na dzień P_6
+Procent stawki podstawowej (23 %), obniżonej (8 %) i stawki 5 % czyta `rejestr_regul` na dzień P_6
 (`faktury.model.procent_stawki`), nie z liczby wpisanej w kod. Zmiana wartości w rejestrze zmienia
 kwotę VAT każdej faktury wystawionej od tego dnia. Brak reguły na P_6 to odmowa przed rezerwacją
 numeru, bez zgadywania. Okna: 1.01.2011 do 31.12.2018 (art. 146a pkt 1 i 2 ustawy o VAT), 1.01.2019
 do 31.12.2022 (art. 146aa ust. 1 pkt 1 i 2, ust. 1a: niedłużej niż do końca 2022 r.), 1.01.2023 do
 31.12.2023 (art. 146ea pkt 1 i 2), od 1.01.2024 (art. 146ef ust. 1). Okna przylegają bez przerwy, więc
 faktura z 2023 r. czyta 23 % i 8 % z art. 146ea. Przed 1.01.2011 reguły nie ma i faktura odmawia.
-Stawka 5 % i stawki 0 / zw / zagraniczne nie wchodzą do rejestru i nie
+Stawka 5 % ma regułę od 1.01.2011 bez daty końca (art. 41 ust. 2a ustawy o VAT). Stawki 0, zw i zagraniczne nie wchodzą do rejestru i nie
 zależą od daty. Kwota VAT pozycji zapisuje się w `pozycja_faktury_sprzedazy`, więc zmiana rejestru
 nie przelicza wystawionych faktur.
 
 ## Zależności
 
-`faktury` NIE zależy od `kpir` — wywołuje wyłącznie `core.stop_9a` (współdzielone z
-`kpir`) i `ksef.wyslij`/`ksef.auth`. Zaksięgowanie przychodu w KPIR po udanym wystawieniu jest
-sklejką na poziomie CLI (`eliczydlo.__main__._zaksieguj_przychod_z_faktury`), analogicznie do wzorca
+`faktury` NIE zależy od `kpir`. Wywołuje `core.stop_9a` (współdzielone z
+`kpir`) i `ksef.wyslij`/`ksef.auth`, a `faktury/wystaw.py` importuje też `kontrahenci`, `oss`, `podatki` i `dokumenty`. Zaksięgowanie przychodu w KPIR po udanym wystawieniu jest
+sklejką w warstwie usług (`uslugi.faktury.wystaw_i_zaksieguj`, wspólną dla wiersza poleceń, okna i strony), analogicznie do wzorca
 `podatki`/`kpir` — **zbudowane**. `faktury wystaw` woła ją automatycznie po każdym wystawieniu, więc
 faktura zawsze ląduje w KPIR w tej samej operacji: numer KSeF (jeśli już znany, tryb `online`) trafia
 od razu do kolumny 3, a dla trybu `offline` wpis powstaje z pustą kolumną 3, uzupełnianą później przez
@@ -117,8 +117,9 @@ Faktura podatnika na ryczałcie (FV, ROZ, korekta) idzie do KSeF i do rejestru V
   wysyłki — dosłanie to osobne polecenie `ksef dosylka`, patrz `ksef/README.md`). Tryb offline bez
   przypadku to offline24 (art. 106nda ust. 1-2 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263): legalny
   w każdym roku, z dosyłką do KSeF niepóźniej niż w następnym dniu roboczym po dniu wystawienia;
-  okresowy wyjątek pozwalający NIE dosyłać (sprzedaż do 10 000 zł w miesiącu, art. 145m ustawy
-  o VAT, Dz.U. 2025 poz. 1203) obowiązuje do 31.12.2026. Zadeklarowaną awarię podaje opcja
+  każdą fakturę offline z programu dosyła się w terminie (`ksef dosylka`), poza przypadkiem `komunikat`. Okresowy wyjątek z art. 145m ustawy
+  o VAT (sprzedaż do 10 000 zł w miesiącu, do 31.12.2026) dotyczy tylko faktur elektronicznych i papierowych
+  wystawianych poza KSeF. Program takich faktur nie wystawia i limitu nie liczy. Zadeklarowaną awarię podaje opcja
   `--awaria` o wartości: `awaria` (ogłoszona w Biuletynie Informacji Publicznej, art. 106ne ust. 1
   w zw. z art. 106nf, dosyłka 7 dni roboczych od zakończenia), `niedostepnosc` (art. 106nh, dosyłka
   następny dzień roboczy po zakończeniu) albo `komunikat` (ogłoszona w środkach przekazu,

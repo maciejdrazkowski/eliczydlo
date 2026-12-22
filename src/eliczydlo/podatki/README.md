@@ -18,8 +18,8 @@ Samochód wprowadzony do ewidencji przed 1.01.2026 (art. 30 ustawy z 2.12.2021, 
 ma w lit. c dotychczasowe 150 000 zł. Liczy się data wprowadzenia, nie miesiąc odpisu. Leasing operacyjny
 i najem (pkt 49a) tego wyboru nie robi: taki samochód nie jest w ewidencji podatnika, a art. 30 go nie obejmuje.
 
-Odpis ponad limit nie jest kosztem; nadwyżka idzie do nkup poleceniem
-`cit samochod nkup` (`--rodzaj leasing` albo `uzywanie`):
+Odpis ponad limit nie jest kosztem. Program sam dopisuje nadwyżkę do nkup, gdy księguje odpis (`ksiegi amortyzacja ksieguj`, `srodki-trwale odpis`).
+Polecenie `cit samochod nkup` (`--rodzaj leasing` albo `uzywanie`) liczy nkup tylko od opłat leasingu lub najmu i od wydatków na używanie:
 
 - **leasing, najem i dzierżawa (pkt 49a)**: podajesz wartość samochodu, napęd,
   emisję i część opłaty objętą limitem (spłata wartości z harmonogramu, ust. 5c).
@@ -66,29 +66,29 @@ kwota kosztowa poza zakresem albo zerowa (`cit.zly_dlug_koszt_zakres`); kwota ko
 podana dla należności albo etapu rozliczenia (`cit.zly_dlug_koszt_nie_dotyczy`); warunki niepotwierdzone (`cit.zly_dlug_warunki`); 90. dzień
 jeszcze nie minął (`cit.zly_dlug_przed_90`); od wystawienia minęły 2 lata
 licząc od końca roku (`cit.zly_dlug_2_lata`, ust. 10 pkt 2); rozrachunek już
-zapłacony przed 90. dniem (`cit.zly_dlug_zaplacony`); okres zamknięty
+zapłacony w chwili pierwszego wpisu, także po 90. dniu (`cit.zly_dlug_zaplacony`); gdy zapłata przyszła po złożeniu zeznania, korektę zeznania zrób poza programem; okres zamknięty
 (`cit.zly_dlug_okres_zamkniety`), bo korekta wchodzi do zeznania za ten rok.
 
 Każdy wpis to wiersz `roznica_podatkowa` plus wiersz w `zly_dlug_cit`
 (migracja 0196), który wiąże go z rozrachunkiem i etapem. Jeden rozrachunek ma
-co najwyżej jeden wpis na etap. Wiersz `zly_dlug_cit` nie zmienia się po zapisie, z jednym wyjątkiem: pusty znacznik podmiotu (`entity_id`) może zostać uzupełniony (migracja 0372).
+co najwyżej jeden wpis etapu `dzien_90` i po jednym wpisie `rozliczenie` na każdą wpłatę (migracja 0310). Wiersz `zly_dlug_cit` nie zmienia się po zapisie, z jednym wyjątkiem: pusty znacznik podmiotu (`entity_id`) może zostać uzupełniony (migracja 0372).
 
 ### Wybory za właściciela
 
 - Wpis ujmuje korektę na 90. dzień od terminu, a nie na dzień wpisu, bo ust. 1
   każe ją ująć w zeznaniu roku, w którym minęło 90 dni.
-- Korekta odwrotna ma datę zapłaty rozrachunku (dekret, który go zdjął).
+- Datę korekty odwrotnej ustala art. 18f ust. 5–8 i art. 25 ust. 21–23. Wpłata przed terminem zaliczki za okres 90. dnia: data 90. dnia. Później w tym samym roku: data wpłaty. Po końcu roku, a przed złożeniem zeznania: ostatni dzień roku (albo 90. dzień); podaj `--zlozenie-zeznania RRRR-MM-DD`, bez tego odmowa `cit.zly_dlug_brak_zlozenia`. Po złożeniu zeznania: data wpłaty.
 - Rozrachunek zapłacony przed 90. dniem nie dostaje korekty i nie pojawia się
   wśród kandydatów.
-- Program nie łączy ulgi z VAT: korektę VAT (art. 89a i 89b ustawy o VAT) pokazuje
-  Skrzynka pracy w tej samej pozycji, bez wpisu.
+- Ulga CIT nie zapisuje korekt VAT. Korektę nabywcy (art. 89b, K_46/K_47) program sam dodaje do JPK_V7 z dat i zapłat (nie dodawaj jej drugi raz). Ulgę wierzyciela (art. 89a) stosujesz poleceniem `korekty-vat ulga-zle-dlugi --faktura-sprzedaz ID`.
+  Skrzynka pracy pokazuje VAT w osobnej pozycji.
 
 ## Stan cywilny i ulga na dzieci w PIT-36 (art. 27f ust. 2 pkt 1 ustawy o PIT)
 
 Stan cywilny za rok ma trzy wartości (`pit36_xml.STANY_CYWILNE`), a próg ulgi na jedno dziecko zależy od niego:
 
 - `malzenstwo_caly_rok`: małżeństwo przez cały rok, próg 112 000 zł łącznie z dochodem małżonka (lit. a);
-- `slub_w_trakcie_roku`: małżeństwo zawarte w trakcie roku, próg 56 000 zł z dochodu samego podatnika (lit. b, „w tym również przez część roku”); dochód małżonka do progu nie wchodzi;
+- `slub_w_trakcie_roku`: małżeństwo zawarte w trakcie roku, próg 56 000 zł z dochodu samego podatnika (lit. b, „w tym również przez część roku”); dochód małżonka do progu nie wchodzi; także tu flaga samotnego wychowywania (art. 6 ust. 4c) podnosi próg do 112 000 zł, a przy dochodzie 56 000–112 000 zł bez tej odpowiedzi program odmawia;
 - `inny`: próg 56 000 zł z dochodu podatnika, a samotne wychowywanie (art. 6 ust. 4c) to flaga dziecka w `pit36_ulgi`.
 
 Wspólne rozliczenie przy ślubie w trakcie roku jest dozwolone (art. 6 ust. 2 pkt 2) i wymaga danych małżonka; rozliczenie osobne nie wymaga jego dochodu. Brak stanu przy uldze na dzieci to odmowa, a program nie zgaduje progu. Okno, strona i CLI wołają te same funkcje. Stan zapisany przed migracją 0411 zostaje (ta sama tabela `zeznanie_pit36_dane`, przebudowana z nowym CHECK).

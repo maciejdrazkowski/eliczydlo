@@ -1549,7 +1549,10 @@ def _koszt_w_kpir(
         "WHERE faktura_zakupu_id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
-    if wiersz is not None and wiersz["srodek_trwaly"]:
+    # Środek bez wiersza rejestru VAT (nabywca bez prawa do odliczenia) też idzie przez odpisy, więc nie ma netto.
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    if uslugi_kpir.czy_zakup_srodkiem(conn, faktura_zakupu_id):
         return None
     # Zaksięgowana faktura ma w KPiR kwotę, którą wpisała księga: reprezentacja, limit kosztu samochodu i korekty
     # już w niej są. Liczenie od netto dałoby kwotę, której w KPiR nie ma, i fałszywe polecenie zmniejszenia kosztów.

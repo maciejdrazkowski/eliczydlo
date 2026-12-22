@@ -103,20 +103,19 @@ def wczesniejsza_dzialalnosc_na_dzien(conn: sqlite3.Connection, dzien: date) -> 
     return None if profil is None else profil.wczesniejsza_dzialalnosc
 
 
-#: Flagi, bez których `podatki profil popraw` i `zaplanuj-zmiane` odmówią zapisu: komplet pól profilu.
-_FLAGI_KOMPLETU_PROFILU = (
-    "--forma-opodatkowania, --status-vat, --czestotliwosc-jpk, --kod-urzedu-skarbowego, --nazwa-urzedu, "
-    "--adres-urzedu"
-)
-
-
-def _brak_odpowiedzi(rok: int) -> PodatkiError:
+def _brak_odpowiedzi(rok: int, profil: podatki_profil.ProfilPodatkowy | None) -> PodatkiError:
+    """Odpowiedź jest per profil, więc odmowa podaje numer i daty profilu, w którym jej brakuje. Bez profilu (brak
+    zapisanego) zostaje symbol N, bo nie ma czego wskazać."""
+    if profil is None:
+        wpis = "`podatki profil popraw --id N --wczesniejsza-dzialalnosc tak|nie` (N podaje `podatki profil pokaz`)"
+        gdzie = ""
+    else:
+        wpis = f"`podatki profil popraw --id {profil.id} --wczesniejsza-dzialalnosc tak|nie`"
+        gdzie = f" Brakuje jej: {podatki_profil.opis_profilu(profil)}."
     return PodatkiError(
         f"Zaliczki kwartalne za {rok} rok w roku rozpoczęcia działalności wymagają odpowiedzi na pytanie: "
-        f"{PYTANIE_WCZESNIEJSZA_DZIALALNOSC}? "
-        "Program nie zgaduje tego. Odpowiedź wpisz poleceniem `podatki profil popraw --id N "
-        "--wczesniejsza-dzialalnosc tak|nie` z kompletem pól profilu ("
-        f"{_FLAGI_KOMPLETU_PROFILU}); N podaje `podatki profil pokaz`. "
+        f"{PYTANIE_WCZESNIEJSZA_DZIALALNOSC}?{gdzie} "
+        f"Program nie zgaduje tego. Odpowiedź wpisz poleceniem {wpis}. "
         "Odpowiedź przechodzi także po złożeniu pliku, bo nie wchodzi do żadnego złożonego JPK ani PIT.",
         kod="podatki.zaliczki_kwartalne_brak_odpowiedzi",
     )
@@ -129,11 +128,11 @@ def _wskazowka_na_miesieczne(rok: int, rok_startu: int) -> str:
     if rok_startu == rok:
         return (
             "Jeśli profil wpisano błędnie, ustaw zaliczki miesięczne poleceniem `podatki profil popraw --id N "
-            f"--zaliczki miesieczne` z kompletem pól ({_FLAGI_KOMPLETU_PROFILU}); N podaje `podatki profil pokaz`."
+            "--zaliczki miesieczne`; N podaje `podatki profil pokaz`."
         )
     return (
         f"Zaliczki miesięczne od 1 stycznia {rok} ustawia `podatki profil zaplanuj-zmiane --od {rok}-01-01 "
-        f"--zaliczki miesieczne` z kompletem pól ({_FLAGI_KOMPLETU_PROFILU}). "
+        "--zaliczki miesieczne`. "
         "`popraw --id N` służy tylko do błędnego wpisu: zmienia cały profil, także za lata już rozliczone."
     )
 
@@ -169,8 +168,10 @@ def kwartalne_dopuszczone(
     rok_startu: int,
     przychod_roku_poprzedniego: Decimal | None,
     wczesniejsza_dzialalnosc: bool | None,
+    profil: podatki_profil.ProfilPodatkowy | None = None,
 ) -> None:
-    """Odmowa, gdy zaliczki kwartalne nie przysługują za rok `rok`.
+    """Odmowa, gdy zaliczki kwartalne nie przysługują za rok `rok`. `profil` to profil, z którego wzięto odpowiedź,
+    potrzebny tylko do wskazania, któremu profilowi brakuje odpowiedzi.
 
     Przysługują małemu podatnikowi (limit PIT z rejestru, przeliczony kursem potwierdzonym
     przez człowieka) oraz nowemu przedsiębiorcy z art. 22k ust. 11 w roku rozpoczęcia. Ten nowy
@@ -188,7 +189,7 @@ def kwartalne_dopuszczone(
         return
     if przychod_roku_poprzedniego is None:
         if rok_startu == rok and wczesniejsza_dzialalnosc is None:
-            raise _brak_odpowiedzi(rok)
+            raise _brak_odpowiedzi(rok, profil)
         raise PodatkiError(
             f"Zaliczki kwartalne za {rok} rok wymagają przychodu za {rok - 1} r. (limit małego podatnika), a "
             f"program go nie zna: brak KPiR, zamknięcia roku i rejestru VAT za {rok - 1} r. Program nie zgaduje "
@@ -206,7 +207,7 @@ def kwartalne_dopuszczone(
     ):
         return
     if rok_startu == rok and wczesniejsza_dzialalnosc is None:
-        raise _brak_odpowiedzi(rok)
+        raise _brak_odpowiedzi(rok, profil)
     if rok_startu == rok:
         przyczyna = (
             "W roku rozpoczęcia działalności przysługują tylko małemu podatnikowi albo nowemu przedsiębiorcy, "

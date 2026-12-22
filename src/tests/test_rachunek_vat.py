@@ -1388,3 +1388,91 @@ def test_pozycja_skrzynki_108c_nie_powstaje_gdy_vat_zaplacony_mimo_udzialu_0_pro
 
     po_terminie = skrzynka._pozycje_rachunku_vat(cfg, conn_czynny, date(2027, 3, 10))
     assert not [p for p in po_terminie if p.identyfikator == "rachunek-vat-108c:2027-01"]
+
+
+# --- okres z zaległością, za który program nie orzeka o progu: pozycja z powodem, a nie ciche pominięcie ---
+
+
+def _pozycje_bez_orzeczenia(monkeypatch, cfg, conn, udzial):
+    monkeypatch.setattr(skrzynka, "_okresy_vat_z_zaleglascia", lambda _cfg, _conn, _dzisiaj: ("2027-01",))
+    monkeypatch.setattr(ur, "udzial_mpp_okresu", lambda _cfg, _conn, _okres: udzial)
+    return [
+        p for p in skrzynka._pozycje_rachunku_vat(cfg, conn, date(2027, 3, 10))
+        if p.identyfikator.startswith("rachunek-vat-108c")
+    ]
+
+
+def test_nieznana_metoda_jpk_daje_pozycje_z_powodem_i_droga_naprawy(monkeypatch, conn_czynny, cfg):
+    """Czynny podatnik bez metody JPK za 2027-01: udział nie ma naliczonego ani procentu, a powód niesie silnik.
+    Pozycja ma ten sam powód i tę samą drogę naprawy co odmowa zapisu obniżenia. Kwoty nie ma: program jej nie zna,
+    a zero zł zamiast nieznanej byłoby zgadywaniem. Liczby: jeden okres, jedna pozycja.
+
+    MUTACJA-DOWÓD: bez nowej gałęzi w `_pozycje_rachunku_vat` lista jest pusta i asercja długości czerwieni się."""
+    powod = ur._powod_nieznanej_metody("2027-01")
+    udzial = ur.UdzialMpp(
+        okres="2027-01", naliczony=None, z_mpp=Decimal("0"), z_mpp_najwyzej=Decimal("0"),
+        procent=None, spelniony=None, powod_braku=powod,
+    )
+
+    pozycje = _pozycje_bez_orzeczenia(monkeypatch, cfg, conn_czynny, udzial)
+
+    assert len(pozycje) == 1
+    (pozycja,) = pozycje
+    assert pozycja.identyfikator == "rachunek-vat-108c-brak:2027-01"
+    assert powod in pozycja.zdanie
+    assert pozycja.naprawa == "Uzupełnij profil podatkowy, a w spółce kartotekę statusu VAT."
+    assert "zł" not in pozycja.zdanie
+
+
+def test_nieznana_nadwyzka_p39_daje_pozycje_z_poleceniem_z_powodu(monkeypatch, conn_czynny, cfg):
+    """Brak P_39 za 2027-01 (nie ma deklaracji za grudzień w programie): pozycja niesie polecenie `jpk nadwyzka-otwarcia`
+    z powodu, a nie kwotę. Droga naprawy to odesłanie do treści powodu, bo odmowa zapisu go nie zgłasza.
+
+    MUTACJA-DOWÓD: bez nowej gałęzi pozycja nie powstaje i asercja `len == 1` czerwieni się."""
+    powod = (
+        "W programie nie ma deklaracji za 2026-12, więc nadwyżka do przeniesienia (P_39) za 2027-01 nie jest znana. "
+        "Wpisz ją z deklaracji złożonej poza programem: jpk nadwyzka-otwarcia --okres 2027-01 --kwota KWOTA "
+        "(0, gdy nie ma nadwyżki)."
+    )
+    udzial = ur.UdzialMpp(
+        okres="2027-01", naliczony=None, z_mpp=Decimal("0"), z_mpp_najwyzej=Decimal("0"),
+        procent=None, spelniony=None, powod_braku=powod,
+    )
+
+    pozycje = _pozycje_bez_orzeczenia(monkeypatch, cfg, conn_czynny, udzial)
+
+    assert len(pozycje) == 1
+    assert "jpk nadwyzka-otwarcia --okres 2027-01" in pozycje[0].zdanie
+    assert pozycje[0].naprawa == "Usuń przyczynę podaną w powodzie, a próg program policzy sam."
+
+
+def test_ujemne_korekty_k46_daja_pozycje_bez_zgadywanej_kwoty(monkeypatch, conn_czynny, cfg):
+    """Naliczony jest znany (-50,00 zł), ale K_46 ujemne: mianownik nie jest podatkiem z faktur okresu, więc progu nie
+    ma. Dotąd ta gałąź pomijała okres bez słowa (`procent` jest `None`). Pozycja nie pokazuje kwoty -50,00 zł.
+
+    MUTACJA-DOWÓD: wrócenie warunku `if udzial.procent is None or ...: continue` bez nowej gałęzi gubi pozycję."""
+    powod = (
+        "w podatku naliczonym są ujemne korekty (K_46), więc mianownik nie jest podatkiem z faktur okresu. "
+        "Program nie orzeka o progu 95 %; sprawdź korekty okresu."
+    )
+    udzial = ur.UdzialMpp(
+        okres="2027-01", naliczony=Decimal("-50.00"), z_mpp=Decimal("0"), z_mpp_najwyzej=Decimal("0"),
+        procent=None, spelniony=None, powod_braku=powod,
+    )
+
+    pozycje = _pozycje_bez_orzeczenia(monkeypatch, cfg, conn_czynny, udzial)
+
+    assert len(pozycje) == 1
+    assert powod in pozycje[0].zdanie
+    assert "-50" not in pozycje[0].zdanie
+
+
+def test_okres_z_orzeczeniem_o_progu_nie_daje_pozycji_z_powodem(monkeypatch, conn_czynny, cfg):
+    """Udział 100 % z naliczonym 230,00 zł i spełnionym progiem: próg orzeczony, bez powodu braku, więc nowa gałąź
+    nie daje pozycji. Liczby: 230 / 230 = 100 %, próg 95 % spełniony."""
+    udzial = ur.UdzialMpp(
+        okres="2027-01", naliczony=Decimal("230.00"), z_mpp=Decimal("230.00"), z_mpp_najwyzej=Decimal("230.00"),
+        procent=Decimal("100"), spelniony=True, powod_braku=None,
+    )
+
+    assert _pozycje_bez_orzeczenia(monkeypatch, cfg, conn_czynny, udzial) == []

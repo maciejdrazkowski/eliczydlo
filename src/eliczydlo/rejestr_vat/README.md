@@ -3,8 +3,8 @@
 Rejestry sprzedaży i zakupu z kompletem pól wymaganych przez JPK_V7M(3)
 (`eliczydlo/core/schematy_xsd/JPK_V7M(3)_schemat.xsd`).
 
-Czysty konsument: zasilany z `faktura_sprzedazy` +
-`pozycja_faktury_sprzedazy` i `faktura_zakupu`. Nigdy
+Czysty konsument: zasilany z faktur sprzedaży i zakupu (`faktura_sprzedazy`,
+`pozycja_faktury_sprzedazy`, `faktura_zakupu`) oraz z wpisów ręcznych: raportów kasy, dokumentów WEW, nabyć WNT i importu towarów, przemieszczeń i call-off. Nigdy
 nie pisze do `kpir_wpis` — jedyny moduł piszący do KPIR to `kpir`.
 
 ## Ustalenia zweryfikowane wprost w schemie (nie z pamięci)
@@ -37,7 +37,7 @@ reżimy — ten pierwszy przetrwał zniesienie drugiego. Tabele `rejestr_vat_*`
   (`oss_procedura`), a JPK go pomija. „W procedurze" znaczy WSTO/TBE ze stawką państwa z dnia sprzedaży
   w rejestracji OSS (`oss.sprzedaz.rejestracja_na`); sprzedaż przed rejestracją albo po jej zakończeniu idzie do K_11
   jak `np I`. Deklaracja VIU-DO jest poza rejestrem, w poleceniu `oss`. Wiersz niesie `oss_netto`: netto w złotych pozycji OSS wyjęte z K przy zasileniu (wiersze sprzed migracji 0343 mają 0). Uzgodnienie KPiR z JPK i proporcja art. 90 czytają ją z wiersza, a nie z dat rejestracji. Wiersz sprzed migracji 0343 (albo po zmianie dat bez przeliczenia) czeka na `oss przelicz-wiersze`: JPK za otwarty okres takiego wiersza nie buduje się, dopóki wiersz nie zostanie przeliczony, bo K_11 niósłby sprzedaż z procedury. Wiersz w złożonym JPK albo z wysyłką bez wyniku zostaje jak jest i trafia na listę korekty poza programem.
-  Poza zakresem tej wersji (bez marży i bonów) jest tylko `TP` (powiązania,
+  Z oznaczeń procedur program zapisuje w JPK tylko `WSTO_EE` i `TP`. Pozostałych (`IED`, `TT_WNT`, `TT_D`, `MR_T`, `MR_UZ`, `I_42`, `I_63`, `B_SPV`, `B_SPV_DOSTAWA`, `B_MPV_PROWIZJA`) nie zapisuje, więc takie transakcje trzeba rozliczyć poza programem. Marży i bonów nie obsługuje. `TP` (powiązania,
   art. 32 ust. 2 pkt 1 ustawy o VAT) — kolumna `tp` istnieje, domyślnie `0`
   (nabywca będący podmiotem powiązanym ze sprzedawcą dostaje fakturę
   z `tp=1`). Znacznik
@@ -47,7 +47,7 @@ reżimy — ten pierwszy przetrwał zniesienie drugiego. Tabele `rejestr_vat_*`
 
 ### GTU_10 — dotyczy DOSTAWY, nie usługi budowlanej
 
-GTU_10 ( ust. 3 pkt 10 rozporządzenia MF z 15.10.2019 w sprawie
+GTU_10 (§ 10 ust. 3 rozporządzenia MF z 15.10.2019 w sprawie
 szczegółowego zakresu danych zawartych w deklaracjach i w ewidencji VAT)
 obejmuje **dostawę** budynków, budowli i gruntów oraz ich części i udziałów w
 nich (art. 43 ust. 1 pkt 10 i 10a oraz art. 113 ust. 13 pkt 1 lit. c ustawy o
@@ -65,7 +65,7 @@ sztywno.
 Rejestr VAT trzyma złotówki. `zasilanie_zakup(kwoty_pln=(netto, vat))` przyjmuje
 kwoty już przeliczone na złote kursem dekretu zakupu; ten sam przelicznik idzie do
 dekretu, więc kwota podatku w księdze i w rejestrze jest jedna. Bez `kwoty_pln`
-rejestr bierze kwoty wprost z faktury, czyli zakłada, że są w złotych.
+rejestr bierze kwoty z faktury. Fakturę w walucie obcej sam przelicza kursem VAT (art. 31a), a bez tego kursu odmawia przed zapisem.
 
 ### Odliczenie VAT — pełne/częściowe/brak
 
@@ -132,7 +132,7 @@ wołający:
   do odliczenia przez obrót ogółem i zaokrągla w górę do pełnego procenta.
   `uslugi.korekty_vat.proporcja_roku` liczy ją z rejestru sprzedaży roku
   poprzedniego. Z prawem: K_13 (0 %), K_15, K_17, K_19 (stawki), K_21 (WDT),
-  K_22 (eksport) i „np II” (K_12, art. 100 ust. 1 pkt 4, który jest też w K_11).
+  K_22 (eksport), netto raportów kasy (RO), sprzedaż OSS w procedurze (WSTO, TBE) i „np II” (K_12, art. 100 ust. 1 pkt 4, który jest też w K_11).
   Bez prawa: K_10 (zw). „np I” to K_11 bez K_12: dawałoby prawo tylko przy
   czynności opodatkowanej w kraju (art. 86 ust. 8 pkt 1), a tego program nie wie.
   Bez zwolnień w roku wlicza się z prawem; przy zwolnieniach proporcji nie liczy
@@ -212,8 +212,8 @@ wołający:
   się od roku oddania, a program tej korekty nie liczy. Kwoty wchodzą do JPK przez `jpk.dane.zbierz`.
 - **Ulga na złe długi wierzyciela** (art. 89a ust. 1): `korekty-vat
   ulga-zle-dlugi` stosuje ulgę do faktury sprzedaży po 90 dniach od terminu
-  płatności, bez zapłaty w dopasowaniach bankowych. Korekta idzie do K_19 i K_20
-  ze znakiem minus w okresie z `okres_ulgi_zle_dlugi`; zapłata późniejsza daje
+  płatności, gdy faktura nie jest zapłacona w całości. Ulga obejmuje część niezapłaconą (liczą się wyciąg, gotówka i ręczne wpisy). Korekta idzie ze znakiem minus do pól stawki faktury (23 %: K_19 i K_20; 8 %: K_17 i K_18; 5 %: K_15 i K_16)
+  w okresie z `okres_ulgi_zle_dlugi`; zapłata późniejsza daje
   plus w okresie zapłaty (art. 89a ust. 4). Tabela `rejestr_vat_zle_dlugi`
   (migracja 0165).
 - **Korekta nabywcy** (art. 89b ust. 1 i 4): faktura zakupu bez zapłaty w 90 dni
@@ -302,8 +302,8 @@ Uzupełnienie obu wyborw naraz: `rejestr-vat nabycie-odliczenie --id N --odlicze
 Informacja VAT-UE nie zależy od prawa do odliczenia i nie odmawia z tego powodu.
 
 Stawka 23, 8 albo 5 % wynika z rodzaju towaru i wpisuje ją użytkownik; inne
-stawki są odmową. Kurs i numer tabeli A podaje użytkownik (program nie ma dostępu
-do NBP); bez nich dla waluty innej niż PLN odmowa.
+stawki są odmową. Kurs i numer tabeli A podaje użytkownik. Program nie pobiera ich tu sam; propozycję daje `kurs nbp WALUTA --data RRRR-MM-DD`.
+Bez nich dla waluty innej niż PLN odmowa.
 
 Kilka stawek w jednym dokumencie (np. 23 % i 5 % na fakturze z UE): osobny wiersz na stawkę, bo klucz
 unikalny to rodzaj, kontrahent, dowód i stawka wśród wierszy niewycofanych (migracja 0476). Druga stawka musi mieć te same daty,
@@ -409,7 +409,7 @@ z numerem faktury.
 Wejście: `rejestr-vat nabycie-wnt`, `rejestr-vat nabycie-import`, `rejestr-vat nabycie-odliczenie`,
 `rejestr-vat import-uslug-odliczenie`, `rejestr-vat dowod-wdt`, `rejestr-vat stawka-krajowa`, `rejestr-vat nabycie-korekta`,
 `rejestr-vat nabycie-usun`, `rejestr-vat nabycie-wycofaj` i `rejestr-vat dowod-wycofaj` w CLI. W oknie i na stronie „VAT-UE” są
-te same formularze, o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.md`).
+te same formularze, o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.md`). Wyjątek: prawo do odliczenia importu usług ustawia się w „Faktury zakupu”.
 
 Wycofanie wpisu z błędem: `rejestr-vat nabycie-wycofaj --id ID --uzasadnienie TEKST` i
 `rejestr-vat dowod-wycofaj --faktura ID --uzasadnienie TEKST` (okno i strona wołają te same funkcje).
@@ -417,7 +417,8 @@ Wiersz zostaje w tabeli z `wycofane_dnia` i uzasadnieniem, a ślad idzie do dzie
 Wycofany wpis nie wchodzi do VAT-UE, JPK, rejestru, korekt ani do listy brakujących dowodów; ten sam numer
 dokumentu można wpisać od nowa (częściowe UNIQUE na wiersze nieskreślone, migracja 0356, ze stawką od 0476).
 Działa także po złożeniu okresu: korektę VAT-UEK albo JPK składa się ręcznie, program jej nie wysyła.
-`nabycie-usun` zostaje dla pomyłki przed złożeniem; pełny wiersz zapisuje w dzienniku.
+Data otrzymania dowodu nie może być z przyszłości. `nabycie-usun` zostaje dla pomyłki przed złożeniem: usuwa
+wiersz z rejestru, a jego pełna treść zostaje w dzienniku (`rejestr_vat_nabycie_usuniete`).
 ## Import usług spoza KSeF: dzień obowiązku i dwa kursy
 
 - Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT; `podatki.momenty.data_obowiazku_vat`). Od niego zależy okres JPK_V7M (K_29/K_30 i K_42/K_43) i dzień kursu VAT: ostatni dzień roboczy przed nim (art. 31a ust. 1).
@@ -553,7 +554,7 @@ Program odmawia, gdy brakuje warunku, którego nie umie ustalić: stawki 23, 8 a
 
 Zapisanej dostawy program nie koryguje kwotą: nie ma faktury korygującej na minus (netto musi być dodatnie). Błędną dostawę wycofuje się w całości poleceniem `rejestr-vat dostawa-art17-anuluj` (niżej) i wpisuje od nowa; korekta JPK_V7M za okres dostawy składa się w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT).
 
-Dostawa z art. 17 wchodzi do limitu zwolnienia z art. 99 ust. 7a jako zdarzenie z art. 99 ust. 7b pkt 3 (`podatki.profil`).
+Dostawa z art. 17 znosi zwolnienie z JPK w czasie zawieszenia działalności (art. 99 ust. 7a i 7b pkt 3), więc za okres z taką dostawą trzeba złożyć JPK (`podatki.profil`).
 
 Wycofanie dostawy po zapisie: `rejestr-vat dostawa-art17-anuluj --id FAKTURA_ID --data RRRR-MM-DD --powod TEKST` (CLI, okno i strona wołają tę samą funkcję `uslugi.rejestr_vat.wycofaj_dostawe_art17`). Okno pyta tak/nie z numerem faktury i datą, strona wymaga potwierdzenia `ANULUJ DOSTAWĘ ART17 <id>` przed zapisem (zdalne okno: `zdalne.WYMAGAJA_POTWIERDZENIA`), a CLI, jak pozostałe anulowania, przyjmuje same argumenty. Brak albo zła fraza nic nie zapisuje. Oba wiersze rejestru (`rejestr_vat_dostawa_art17` i `rejestr_vat_zakup`) i faktura dostają znacznik z powodem i datą, a faktura traci klucz KSeF (zostaje ślad z jej id), więc tę samą dostawę można wpisać ponownie. Wiersze nie znikają, bo JPK może już pójść. Zamknięty miesiąc obowiązku VAT dostawy odmawia wycofania (`rejestr_vat.zamkniety_miesiac`), tak jak przy dokumencie WEW: omyłkę koryguje się w jej miesiącu. Zamknięty miesiąc storna w KPiR też odmawia (`kpir.miesiac_zamkniety`), bo program go nie otwiera. Storno kosztu idzie do KPiR w miesiącu wycofania (`kpir.model.zaksieguj_storno_zakupu`): dzieli kwotę jak korektę, czyli koszty tego miesiąca zmniejsza najwyżej do ich wysokości, a nadwyżkę daje do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Pierwotny wpis zostaje. Zapłaty z wyciągu tej dostawy są rozpinane (`_rozepnij_zaplaty`): pozycje wracają do nierozliczonych, a każda różnica kursowa stornuje się wpisem KPiR w miesiącu późniejszej z dat: wycofania albo zapłaty. Kosztowa część takiego storna dzieli pulę kosztów miesiąca razem ze storno zakupu (`kpir.model.zaksieguj_storno_roznicy_kursowej`), więc łączne zmniejszenie nie schodzi poniżej zera. Gdy ten miesiąc jest zamknięty, wycofanie odmawia całości, bez zapisu, i nie podpowiada innej daty: program nie otwiera zamkniętego miesiąca, a omyłkę koryguje się w miesiącu zakupu. Komunikat wycofania wymienia osobno pozycje wyciągu (wracają do nierozliczonych) i zapłaty gotówkowe bez rachunku (zostają przy fakturze), każdą z datą i kwotą. Dostawa przyjęta jako środek trwały nie ma storna: program odmawia i nic nie zapisuje, bo nie cofa odpisów. Wycofanej faktury nie księguje się w KPiR i nie zmienia się jej prawa do odliczenia: `uslugi.kpir.zaksieguj_zakup_i_eksportuj` odmawia przed zapisem (`kpir.faktura_wycofana`), a lista faktur do księgowania jej nie pokazuje.
 
@@ -604,6 +605,6 @@ Dowód wywozu WDT z przemieszczenia (art. 13 ust. 3, art. 42 ust. 14 ustawy o VA
 Status VAT: WDT i WNT z przemieszczenia, wysyłka call-off oraz WDT z ustania i rozliczenia call-off wymagają statusu czynnego VAT na dzień zdarzenia (kartoteka `podatki.profil`). Dla podatnika zwolnionego z art. 113 program odmawia bez zapisu, także gdy WNT chce wpisać z prawem do odliczenia: progu WNT dla zwolnionego nie liczy. Wyłączenie z art. 13 ust. 4 nie jest WDT, więc status go nie blokuje.
 Dostawa towarów z art. 17 ust. 1 pkt 5 ma osobną ścieżkę (sekcja „Dostawa towaru od podatnika bez siedziby w Polsce”).
 
-WNT z przemieszczenia (`rejestr-vat przemieszczenie --rodzaj wnt --odliczenie`): `tak` to pełne prawo (cały VAT do K_43), `nie` to brak. `czesciowe` (proporcja z art. 90 albo 86a) program odmawia bez zapisu: ewidencja WEW nie ma pola proporcji, więc nie zgaduje K_43. Zapłata towaru z art. 17 wcześniejsza niż dzień dostawy też jest odmową (art. 19a ust. 8 ustawy o VAT dotyczy otrzymanej kwoty, a program kwoty zaliczki nie zna).
+WNT z przemieszczenia (`rejestr-vat przemieszczenie --rodzaj wnt --odliczenie`): `tak` to pełne prawo (cały VAT do K_43), `nie` to brak. `czesciowe` wymaga `--proporcja` (ułamek między 0 a 1, np. 0,6 albo 60%): K_42 to pełna wartość, a K_43 to VAT razy proporcja. Bez proporcji program odmawia bez zapisu. Zapłata towaru z art. 17 przed dniem dostawy przechodzi tylko z `--zaplata-calosc` (zapłacono całą fakturę). Bez tego potwierdzenia to odmowa.
 
 Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): zakup zapisany w czasie metody kasowej dostaje `kasowa = 1` (migracja 0239), a jego kwoty są kwotami całej faktury. Odliczenie idzie w okresie zapłaty, więc JPK nie bierze tego wiersza z okresu wpływu, tylko części z zapłat (`podatki.vat_kasowy.zakupy_okresu`) bez oznaczenia MK, chyba że dostawca jest na metodzie kasowej (niżej). Zakup w walucie obcej na metodzie kasowej z prawem do odliczenia odmawia wpisu, bo kursu zapłaty program nie zna. Przy prawie `brak` wiersz do JPK nie wchodzi, więc waluta obca nie odmawia z tego powodu, a odpowiedź z XML nie daje `kasowa` ani MK. Metoda kasowa sprzedawcy (P_16 = 1 w XML zakupu, art. 21 ust. 1 i art. 86 ust. 10 w zw. z ust. 10e) daje `kasowa = 1` i `DokumentZakupu` = MK tak samo, także gdy profil nabywcy jest memoriałowy, bo odliczenie idzie z zapłat z `podatki.vat_kasowy`. MK bierze się tylko z P_16 dostawcy albo z jawnie podanego `dokument_zakupu = 'MK'` dla faktury spoza KSeF. Wiersz zapisany przed tą regułą bez MK naprawia `korekty-vat mk uzupelnij --faktura-zakup NR` (`uslugi.vat_kasowy.uzupelnij_mk_zakupu`): wpisuje tylko `kasowa = 1` i MK, zostawia kwoty i KPiR, a odmawia, gdy okres jest już w złożonym JPK, zakup jest w walucie obcej albo XML nie mówi P_16 = 1. `uslugi.vat_kasowy.zaplac_zakup` wymaga tylko wiersza z `kasowa = 1`, nie metody w profilu nabywcy. Zakup z KSeF bez czytelnego pliku XML przy prawie do odliczenia odmawia zasilania (`faktury.zakup_bez_xml` przy braku pliku, `faktury.zakup_xml_nieczytelny` przy pliku, którego nie da się czytać jako FA(3)), bo bez XML nie wiadomo, czy sprzedawca ma P_16. Przy prawie `brak` XML nie jest czytany. Zakup spoza KSeF bez pliku nie ma odpowiedzi o P_16: idzie bez MK i bez zgadywania. Korekta zakupu z ujemnym brutto zmniejsza odliczenie w tej części, w jakiej zapłaty faktury pierwotnej przekraczają należność po korekcie: zakup 1230 zł z korektą -123 zł i zapłatą 1107 zł nie ma czego zmniejszać, a przy zapłacie 1230 zł zmniejszenie to cała korekta, w okresie korekty albo późniejszej zapłaty. Pierwotna (numery KSeF z każdego `DaneFaKorygowanej` w XML korekty) bez metody kasowej liczy się jak zapłacona. Korekta zbiorcza odmawia JPK tylko wtedy, gdy zapłacono część należności i wynik zależy od podziału kwoty, którego XML nie podaje.

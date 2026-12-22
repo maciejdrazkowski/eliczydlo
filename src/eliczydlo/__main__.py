@@ -4510,8 +4510,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(
-        f"Zaplanowano zmianę profilu: {args.forma_opodatkowania}, "
-        f"VAT {args.status_vat}, JPK {args.czestotliwosc_jpk}, obowiązuje od {args.od}. "
+        f"Zaplanowano zmianę profilu, obowiązuje od {args.od}. "
         "Zakończone miesiące nie są przeliczane wstecz; zmiana formy od 1 stycznia przestawia też profile tego roku."
     )
     for zdanie in wynik.zmiany:
@@ -4558,8 +4557,7 @@ def _polecenie_podatki_profil_popraw(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(
-        f"Poprawiono profil nr {wynik.profil_id}: {args.forma_opodatkowania}, VAT {args.status_vat}, "
-        f"JPK {args.czestotliwosc_jpk}. Okres profilu bez zmian; zapisano stan przed i po w dzienniku."
+        f"Poprawiono profil nr {wynik.profil_id}. Okres profilu bez zmian; zapisano stan przed i po w dzienniku."
     )
     for zdanie in wynik.zmiany:
         print(f"  {zdanie}")
@@ -11907,6 +11905,8 @@ def _polecenie_rejestr_vat_nabycie_usun(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
+        # Opis przed skutkiem, tak jak pyta okno: operator widzi, co znika, zanim nabycie zniknie.
+        print(uslugi_towary_ue.opis_nabycia_do_potwierdzenia(conn, nabycie_id=args.id))
         okres = uslugi_towary_ue.usun_nabycie(
             conn, kontekst=_kontekst(cfg, f"rejestr-vat nabycie-usun {args.id}"), nabycie_id=args.id
         )
@@ -11955,6 +11955,7 @@ def _polecenie_rejestr_vat_dowod_wycofaj(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
+        print(uslugi_towary_ue.opis_dowodu_do_potwierdzenia(conn, faktura_sprzedazy_id=args.faktura))
         print(
             uslugi_towary_ue.wycofaj_dowod(
                 conn,
@@ -22131,17 +22132,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--od", required=True, metavar="RRRR-MM-DD", help="nowy profil obowiązuje od"
     )
     profil_zaplanuj.add_argument(
-        "--forma-opodatkowania", required=True, choices=["liniowy", "skala", "ryczalt"]
+        "--forma-opodatkowania", default=None, choices=["liniowy", "skala", "ryczalt"],
+        help="forma; brak wyboru zostawia formę zastępowanego profilu",
     )
     profil_zaplanuj.add_argument(
-        "--status-vat", required=True, choices=["czynny", "zwolniony", "niezarejestrowany"]
+        "--status-vat", default=None, choices=["czynny", "zwolniony", "niezarejestrowany"],
+        help="status VAT; brak wyboru zostawia status zastępowanego profilu",
     )
     profil_zaplanuj.add_argument(
-        "--czestotliwosc-jpk", required=True, choices=["miesieczna", "kwartalna"]
+        "--czestotliwosc-jpk", default=None, choices=["miesieczna", "kwartalna"],
+        help="częstotliwość JPK; brak wyboru zostawia częstotliwość zastępowanego profilu",
     )
-    profil_zaplanuj.add_argument("--kod-urzedu-skarbowego", required=True, metavar="KOD")
-    profil_zaplanuj.add_argument("--nazwa-urzedu", required=True)
-    profil_zaplanuj.add_argument("--adres-urzedu", required=True)
+    profil_zaplanuj.add_argument(
+        "--kod-urzedu-skarbowego", default=None, metavar="KOD",
+        help="kod urzędu; brak wyboru zostawia urząd zastępowanego profilu",
+    )
+    profil_zaplanuj.add_argument(
+        "--nazwa-urzedu", default=None, help="nazwa urzędu; brak wyboru zostawia zastępowany profil bez zmian",
+    )
+    profil_zaplanuj.add_argument(
+        "--adres-urzedu", default=None, help="adres urzędu; brak wyboru zostawia zastępowany profil bez zmian",
+    )
     profil_zaplanuj.add_argument(
         "--nip-urzedu", default=None, metavar="NIP", help="NIP urzędu — opcjonalny"
     )
@@ -22200,17 +22211,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     profil_popraw.add_argument("--id", type=int, required=True, help="nr profilu z `podatki profil pokaz`")
     profil_popraw.add_argument(
-        "--forma-opodatkowania", required=True, choices=["liniowy", "skala", "ryczalt"]
+        "--forma-opodatkowania", default=None, choices=["liniowy", "skala", "ryczalt"],
+        help="forma; brak wyboru zostawia zapisaną formę",
     )
     profil_popraw.add_argument(
-        "--status-vat", required=True, choices=["czynny", "zwolniony", "niezarejestrowany"]
+        "--status-vat", default=None, choices=["czynny", "zwolniony", "niezarejestrowany"],
+        help="status VAT; brak wyboru zostawia zapisany status",
     )
     profil_popraw.add_argument(
-        "--czestotliwosc-jpk", required=True, choices=["miesieczna", "kwartalna"]
+        "--czestotliwosc-jpk", default=None, choices=["miesieczna", "kwartalna"],
+        help="częstotliwość JPK; brak wyboru zostawia zapisaną",
     )
-    profil_popraw.add_argument("--kod-urzedu-skarbowego", required=True, metavar="KOD")
-    profil_popraw.add_argument("--nazwa-urzedu", required=True)
-    profil_popraw.add_argument("--adres-urzedu", required=True)
+    profil_popraw.add_argument(
+        "--kod-urzedu-skarbowego", default=None, metavar="KOD",
+        help="kod urzędu; brak wyboru zostawia zapisany urząd",
+    )
+    profil_popraw.add_argument(
+        "--nazwa-urzedu", default=None, help="nazwa urzędu; brak wyboru zostawia zapisaną",
+    )
+    profil_popraw.add_argument(
+        "--adres-urzedu", default=None, help="adres urzędu; brak wyboru zostawia zapisany",
+    )
     profil_popraw.add_argument(
         "--nip-urzedu", default=None, metavar="NIP", help="NIP urzędu — opcjonalny"
     )
