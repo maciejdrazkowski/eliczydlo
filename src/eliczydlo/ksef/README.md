@@ -286,7 +286,7 @@ self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
   Zakres `(HWM, teraz]` jest świadomie sprawdzany ponownie przy każdym pull-u — scenariusz "do
   Teraz" z `pobieranie-faktur/hwm.md` (CIRFMF/ksef-api) — duplikaty odfiltrowane po `nr_ksef`.
 - **Idempotencja**: `nr_ksef` jest kluczem naturalnym (`UNIQUE` w `faktura_zakupu`); faktura już
-  obecna w bazie nigdy nie jest pobierana ponownie.
+  obecna w bazie nie jest pobierana ponownie, poza wierszem z niezgodnym skrótem (patrz „Naprawa wiersza”).
 - **Kwarantanna**: faktura niezgodna z XSD FA(3) jest mimo to zapisana (oryginał = dowód) i oznaczona
   `status_walidacji_xsd='blad'` z listą błędów — nie przerywa reszty pull-a.
 - **Niezgodny skrót**: faktura, której bajty nie zgadzają się z własnym skrótem SHA-256 z nagłówka KSeF
