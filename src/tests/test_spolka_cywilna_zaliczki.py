@@ -206,6 +206,16 @@ def test_zdrowotna_odliczana_tylko_do_limitu_rocznego(conn, cfg):
     assert [z.zaliczka for z in wynik] == [Decimal("6631.00"), Decimal("9500.00")]
 
 
+@pytest.mark.parametrize("miesiac", ["2027-13", "2027-00"])
+def test_miesiac_poza_zakresem_01_12_odmawia_bez_bledu_z_kalendarza(conn, cfg, miesiac):
+    """Miesiąc 13 albo 00 ma być odmową `NieprawidloweDaneError`, a nie `ValueError` z `calendar.monthrange`.
+    Przed poprawką walidacja przepuszczała 2027-13 i błąd wylatywał z kalendarza."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac=miesiac)
+
+    assert blad.value.kod == "spolka.miesiac_zly_format"
+
+
 def test_brak_wpisu_skladek_za_miesiac_odmawia_przed_zapisem(conn, cfg):
     _przychod(conn, "2027-01", "20000.00")
     _dwoch_wspolnikow(cfg, conn, skladki_zero=False)

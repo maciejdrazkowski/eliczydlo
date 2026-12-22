@@ -83,6 +83,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
         "dzien_obowiazku_importu",
+        # Skrzynka bez połączenia z serwerem: te same pozycje z kopii, bez certyfikatu KSeF (leży na serwerze).
+        "pobierz_skrzynke_pracy_z_kopii",
         "liczba_miesiecy_okresu",
         "podsumuj_zaliczkowa_z_formularza",
         "lista_stop_wypadkowych",
@@ -155,6 +157,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "rozliczenie_zdrowotnej_ryczalt_roku",
         "pobierz_dane_profili_podatkowych",
         "lista_postepowan_podatkowych",
+        "lista_pozyczek_wspolnika",
         "lista_pelnomocnictw",
         "lista_interpretacji",
         "lista_pism",
@@ -229,7 +232,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_roznice_cit",
         "zaliczki_cit_bez_okresu",
         "pobierz_rozjazdy_sald",
-        "pobierz_skrzynke_pracy",
         "pobierz_slowniki_historii",
         "pobierz_sprawozdanie",
         "pobierz_srodki_trwale",
@@ -304,6 +306,10 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "zdarzenia_podmiotu_z_id",
         # Próba wysyłki leży w bazie serwera; w kopii okna mogłoby jej jeszcze nie być.
         "otwarte_proby_wysylki_jpk",
+        # Skrzynka czyta certyfikat KSeF z katalogu sekretów serwera; kopia laptopa sekretów nie ma,
+        # więc policzona lokalnie skrzynka ukrywałaby wygasający certyfikat zamiast go pokazać.
+        # Bez połączenia okno woła `pobierz_skrzynke_pracy_z_kopii`, który to źródło zgłasza jako niesprawdzone.
+        "pobierz_skrzynke_pracy",
     }
 )
 
@@ -340,6 +346,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_odsetki_wspolnika",
     "usun_wpis_wspolnika",
     "zapisz_pozyczke_wspolnika",
+    "usun_pozyczke_wspolnika",
     "zapisz_rezydencje_odbiorcy",
     "zapisz_oswiadczenia_estonski",
     "zapisz_status_roku_estonski",
@@ -560,8 +567,10 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_profil_podatkowy",
     "zapisz_zawieszenie",
     "usun_zawieszenie",
+    "wznow_zawieszenie",
     "zapisz_postepowanie_podatkowe",
     "zakoncz_postepowanie_podatkowe",
+    "anuluj_zakonczenie_postepowania",
     "zapisz_doreczenie_postepowania",
     "zapisz_pelnomocnictwo",
     "odwolaj_pelnomocnictwo",
@@ -577,6 +586,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "uniewaznij_wpis",
     "zalatw_pismo",
     "zapisz_mdr_schemat",
+    "zapisz_mdr_otrzymano",
     "zapisz_mdr_stosowanie",
     "zapisz_przekazanie_mdr",
     "zapisz_podstawe_zaliczek_uproszczonych",
@@ -823,6 +833,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "ustanie_wylaczenia",
         # Usunięcie raportu kasy zmienia rejestr VAT (RO wchodzi do JPK_V7M), więc potwierdza się je przed zapisem.
         "usun_raport_kasy",
+        # Usunięcie pożyczki wspólnika znika z rejestru (dziennik trzyma tylko stan sprzed), a cofnięcia nie ma.
+        "usun_pozyczke_wspolnika",
         # Storno wpisuje do rejestru VAT ujemny RO (wchodzi do JPK_V7M), więc potwierdza się je przed zapisem.
         "storno_raportu_kasy",
         # Cofnięcie zapłaty kasowej usuwa wiersz VAT z kwotą, od której liczy się JPK, więc potwierdza się je przed zapisem.

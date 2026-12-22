@@ -166,6 +166,20 @@ def parsuj_proporcje_ulamek(tekst: str) -> Decimal:
     return ulamek
 
 
+def parsuj_liste_id(tekst: str) -> tuple[int, ...]:
+    """Numery id z pola formularza, np. `7, 9` albo `7 9`: jak `--zaliczka ID` w CLI, każdy numer osobno.
+    Pusty napis to pusta lista. Fragment, który nie jest liczbą całkowitą, to odmowa, zanim cokolwiek pójdzie
+    do dekretu."""
+    czesci = tekst.replace(",", " ").split()
+    try:
+        return tuple(int(czesc) for czesc in czesci)
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Numery id podaj liczbami oddzielonymi przecinkiem, a w polu jest {tekst.strip()!r}.",
+            kod="kwoty.lista_id",
+        ) from blad
+
+
 def parsuj_udzial_procent(tekst: str) -> Decimal:
     """Zamienia napis wpisany jako udział w procentach (np. `"50"`, `"49,5%"`) na liczbę procentów
     `Decimal` (`50`, `49.5`), bez zamiany na ułamek. Usługa dywidendy przyjmuje udział w procentach

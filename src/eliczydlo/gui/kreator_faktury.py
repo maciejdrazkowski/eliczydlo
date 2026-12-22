@@ -86,6 +86,7 @@ from eliczydlo.bledy import (
     FakturaOdrzuconaError,
     FakturyError,
     NieprawidloweDaneError,
+    OknoError,
     PodatkiError,
     WynikNierozstrzygniety,
 )
@@ -113,6 +114,8 @@ from eliczydlo.klienci.formularze_faktury import (
     przygotuj_dane_faktury,
     sprzedawca_z_konfiguracji,
 )
+from eliczydlo.klienci.wykonawca_zdalny import KOD_COMMAND_ID_ZREALIZOWANY, KOD_KOPIA_NIEAKTUALNA
+from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from eliczydlo.oss.model import OssPozycja
 from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania, zastrzezenie_po_wysylce
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
@@ -542,6 +545,10 @@ class KreatorFakturyDialog(QDialog):
         #: `WynikNierozstrzygniety` ostatniej wysyłki, dopóki serwer nie
         #: potwierdzi, że polecenia nie wykonał.
         self._nierozstrzygniete: WynikNierozstrzygniety | None = None
+        #: Identyfikator, z którym ponawiamy polecenie, którego serwer nie wykonał (`brak`). Zostaje, gdy nic nie
+        #: zapisano albo wynik jest nieznany (brak odpowiedzi, kopia nieaktualna, zerwane połączenie z KSeF). Każda inna
+        #: odpowiedź serwera zeruje go: jej wpis jest już w dzienniku, więc kolejne wysłanie dostałoby „już wykonane”.
+        self._ponow_command_id: str | None = None
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._etykieta_status)
@@ -1023,12 +1030,15 @@ class KreatorFakturyDialog(QDialog):
                 return
             zlecenie = zlecenie_lokalne
         self._ostatnia_wysylka = zlecenie
-        self._wyslij_ostatnia(potwierdzono_9a=potwierdzono_9a)
+        # Nie zużywamy id przy wysyłce: nieudana próba mogła mimo to dotrzeć do serwera, a nowy id zdubluje fakturę.
+        self._wyslij_ostatnia(potwierdzono_9a=potwierdzono_9a, command_id=self._ponow_command_id)
 
-    def _wyslij_ostatnia(self, *, potwierdzono_9a: bool) -> None:
+    def _wyslij_ostatnia(self, *, potwierdzono_9a: bool, command_id: str | None = None) -> None:
         """Wysyła zlecenie zapamiętane przy potwierdzeniu. Ponowienie po modalu 9a idzie
         dokładnie tymi danymi, które właściciel widział w potwierdzeniu, a nie tym, co
-        formularz ma w chwili zatwierdzenia modalu: pola są edytowalne przez całą wysyłkę."""
+        formularz ma w chwili zatwierdzenia modalu: pola są edytowalne przez całą wysyłkę.
+        `command_id` nie należy do zlecenia: niesie go ponowienie po `brak` (i kolejne próby tej wysyłki). Po każdej
+        odmowie, która wpisała to id do dziennika, ponowienie (także po modalu 9a) dostaje nowy."""
         zlecenie = self._ostatnia_wysylka
         assert zlecenie is not None
         self._ustaw_zajety(True, "Wysyłanie faktury do KSeF…")
@@ -1039,6 +1049,7 @@ class KreatorFakturyDialog(QDialog):
             zlecenie.polecenie,
             *zlecenie.args,
             opis=zlecenie.opis,
+            command_id=command_id,
             potwierdzono_9a=potwierdzono_9a,
             **zlecenie.kwargs,
         )
@@ -1246,11 +1257,13 @@ class KreatorFakturyDialog(QDialog):
         self._etykieta_status.setText("")
         stan = odpowiedz.get("stan")
         if stan == "brak":
-            # Serwer nie ma śladu polecenia: nic nie powstało, ponowienie jest bezpieczne.
+            # Serwer nie ma śladu polecenia: nic nie powstało, ponowienie jest bezpieczne. Idzie z tym samym
+            # `command_id`, więc gdyby pierwsza próba jednak ruszyła po odpowiedzi, serwer odmowi drugiego wykonania.
+            self._ponow_command_id = self._nierozstrzygniete.command_id
             self._zdejmij_nierozstrzygniete()
             self._etykieta_siec.setText(
                 "Serwer nie ma śladu tego polecenia — faktura NIE została wystawiona. "
-                "Możesz ją wystawić ponownie."
+                "Możesz ją wystawić ponownie; serwer nie wykona jej dwa razy."
             )
             self._ustaw_zajety(False)
         elif stan == "w_toku":
@@ -1280,6 +1293,8 @@ class KreatorFakturyDialog(QDialog):
                     opis="Odczyt wpisu dziennika o wystawieniu faktury",
                 )
             elif odrzucenie is not None:
+                # KSeF odrzucił fakturę, polecenie jest wykonane: poprawiona faktura to nowe zlecenie, więc nowy id.
+                self._ponow_command_id = None
                 # Numer i powód odmowy leżą w danych wpisu, jak numer przy wystawieniu wyżej.
                 self._etykieta_siec.setText(
                     "Serwer wykonał to polecenie, ale KSeF ODRZUCIŁ fakturę. Odczytuję powód odmowy…"
@@ -1591,7 +1606,26 @@ class KreatorFakturyDialog(QDialog):
             self._ustaw_nierozstrzygniete(wyjatek)
             return
 
+        if (
+            isinstance(wyjatek, OdmowaSerweraError)
+            and wyjatek.kod == KOD_COMMAND_ID_ZREALIZOWANY
+            and self._ponow_command_id is not None
+            and isinstance(self._watek, WatekZdalny)
+        ):
+            # Wpis tego id jest już w dzienniku serwera (późna pierwsza próba). Kolejne wysłanie dostałoby to samo
+            # „już wykonane”, a faktura może być w KSeF, więc rozstrzyga pytanie o stan z tym id.
+            self._ustaw_nierozstrzygniete(
+                WynikNierozstrzygniety(
+                    str(wyjatek),
+                    command_id=self._ponow_command_id,
+                    podmiot=self._watek.podmiot,
+                    nazwa="wystaw_fakture_z_formularza",
+                )
+            )
+            return
+
         if isinstance(wyjatek, httpx.TransportError):
+            # Wynik nieznany: id zostaje, bo wpis mógł już powstać po stronie serwera, a nowy UUID zdublowałby fakturę.
             self._ustaw_ksef_niedostepny(
                 "Połączenie z KSeF zerwane w trakcie wysyłki — NIE WIADOMO, czy "
                 "faktura została przyjęta. Zerwane połączenie wygląda po tej "
@@ -1602,6 +1636,15 @@ class KreatorFakturyDialog(QDialog):
                 "przycisk zapyta KSeF o stan tej próby i rozstrzygnie go."
             )
             return
+
+        # Odmowa serwera i wyjątek adaptera zostawiają id w dzienniku, jeśli doszły do rezerwacji, a nie odróżniamy
+        # tego po stronie okna. Ponowienie z tym id dostałoby „już wykonane”, więc zerujemy przy każdej odmowie, także
+        # przy odmowie 9a, której właściciel nie potwierdzi. Brak odpowiedzi i kopia nieaktualna nic nie zapisują: id zostaje.
+        nic_nie_zapisano = isinstance(wyjatek, OknoError) or (
+            isinstance(wyjatek, OdmowaSerweraError) and wyjatek.kod == KOD_KOPIA_NIEAKTUALNA
+        )
+        if not nic_nie_zapisano:
+            self._ponow_command_id = None
 
         if isinstance(wyjatek, PodatkiError) and wyjatek.kod == "podatki.ryzyko_utraty_liniowego":
             modal = Modal9aDialog(str(wyjatek), parent=self)

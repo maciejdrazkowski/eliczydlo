@@ -8,9 +8,10 @@ wysyła poczty. Adres serwera przychodzi z `config.toml [mail]`, hasło z
 `core.sekrety` (szyfrogram DPAPI albo poświadczenie systemd) — nigdy z
 configu, nigdy z argumentu wiersza poleceń.
 
-DOWÓD wysyłki to wpis `faktura_email_wyslana` w `dziennik_zdarzen`
-(plus wpis `.nieudana` z `zapisz_probe` przy porażce), nie napis na
-ekranie. Wpis powstaje w TEJ SAMEJ transakcji co pomyślna wysyłka.
+DOWÓD wysyłki to wpis `faktura_email_wyslana` w `dziennik_zdarzen`, nie napis na
+ekranie. Ślad próby (`.proba`) idzie do dziennika PRZED połączeniem z serwerem, a przy
+porażce wpis `.nieudana` idzie we własnej transakcji po wysyłce. Każdy wpis to osobna
+transakcja; wpis sukcesu powstaje po pomyślnej wysyłce, też w osobnej transakcji.
 
 W załączniku idą OBA pliki: PDF (wizualizacja) i XML (oryginał FA(3),
 który poszedł albo miał pójść do KSeF). PDF bez XML pokazywałby
@@ -445,7 +446,7 @@ def wyslij_fakture(
 class _AwariaSmtp(Exception):
     """Rozmowa SMTP nie dała wyniku. `stan_nieznany` jest prawdziwy tylko dla awarii w `send_message`,
     która nie jest odmową serwera: list mógł dojść, a połączenie zerwało się przed odpowiedzią (C196#13).
-    Błąd połączenia, logowania i odmowa serwera (`SMTPRecipientsRefused`, `SMTPDataError`) znaczą, że
+    Błąd połączenia, logowania i odmowa serwera (adresata, nadawcy, HELO, SMTPUTF8, treści) znaczą, że
     nic nie wyszło."""
 
     def __init__(self, przyczyna: BaseException, *, stan_nieznany: bool) -> None:
@@ -479,7 +480,13 @@ def _rozmowa(
         raise _AwariaSmtp(awaria, stan_nieznany=False) from awaria
     try:
         return sesja.send_message(wiadomosc)
-    except (smtplib.SMTPRecipientsRefused, smtplib.SMTPDataError) as odmowa:
+    except (
+        smtplib.SMTPRecipientsRefused,
+        smtplib.SMTPSenderRefused,
+        smtplib.SMTPNotSupportedError,
+        smtplib.SMTPHeloError,
+        smtplib.SMTPDataError,
+    ) as odmowa:
         raise _AwariaSmtp(odmowa, stan_nieznany=False) from odmowa
     except (smtplib.SMTPException, OSError) as awaria:
         raise _AwariaSmtp(awaria, stan_nieznany=True) from awaria
