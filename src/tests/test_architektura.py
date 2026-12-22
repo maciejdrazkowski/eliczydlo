@@ -341,11 +341,29 @@ def _funkcje_mutujace() -> set[tuple[str, str]]:
     return znalezione
 
 
+def _nazwa_pelna(wezel: ast.AST) -> str:
+    """`a.b.c` dla łańcucha `Attribute` o głowie `Name`; pusty napis, gdy głową
+    jest coś innego (np. wynik wywołania)."""
+    czesci: list[str] = []
+    while isinstance(wezel, ast.Attribute):
+        czesci.append(wezel.attr)
+        wezel = wezel.value
+    if not isinstance(wezel, ast.Name):
+        return ""
+    czesci.append(wezel.id)
+    return ".".join(reversed(czesci))
+
+
 def _wywolania_mutacji(sciezka: Path, mutujace: set[tuple[str, str]]) -> set[str]:
-    """Wywołania funkcji mutujących w jednym pliku klienckim.
+    """Odwołania do funkcji mutujących w jednym pliku klienckim.
+
+    Odwołaniem jest każde użycie nazwy funkcji w kontekście odczytu, nie tylko
+    wywołanie: okno podaje funkcję jako wartość (`wyslij(watek, id, f)`), a
+    operacja wykonuje się tak samo. Łańcuch `a.b.c.f` rozwiązuje się przez
+    alias modułu albo przez pełną nazwę z `import a.b.c` bez aliasu.
 
     Rozwiązuje moduł odbiorcy z importów (`from M import f`, `from M
-    import f as g`, `import M as X` + `X.f`). Wywołania, których
+    import f as g`, `import M as X` + `X.f`). Odwołania, których
     modułu NIE DA SIĘ rozwiązać statycznie, są POMIJANE — reguła woli
     przepuścić naruszenie niż zgłosić fałszywe. Bez tego `dziennik.zapisz`
     (nazwa `zapisz` występuje też w `podatki.wplaty`) byłby raportowany
@@ -369,15 +387,16 @@ def _wywolania_mutacji(sciezka: Path, mutujace: set[tuple[str, str]]) -> set[str
 
     naruszenia: set[str] = set()
     for node in ast.walk(drzewo):
-        if not isinstance(node, ast.Call):
-            continue
-        cel = node.func
-        if isinstance(cel, ast.Name) and cel.id in bezposrednie:
-            naruszenia.add(bezposrednie[cel.id])
-        elif isinstance(cel, ast.Attribute) and isinstance(cel.value, ast.Name):
-            modul = modulowe.get(cel.value.id)
-            if modul is not None and (modul, cel.attr) in mutujace:
-                naruszenia.add(f"{modul}.{cel.attr}")
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in bezposrednie:
+            naruszenia.add(bezposrednie[node.id])
+        elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+            pelna = _nazwa_pelna(node)
+            glowa, _, reszta = pelna.partition(".")
+            if glowa in modulowe:
+                pelna = f"{modulowe[glowa]}.{reszta}"
+            modul, _, nazwa = pelna.rpartition(".")
+            if (modul, nazwa) in mutujace:
+                naruszenia.add(pelna)
     return naruszenia
 
 
@@ -441,6 +460,57 @@ def test_regula_1_klienci_mutuja_baze_wylacznie_przez_uslugi():
         "`_DLUG_MUTACJE_POZA_USLUGAMI`, żeby zapadka się zacisnęła:\n  "
         + "\n  ".join(f"{p} -> {f}" for p, f in sorted(naprawione))
     )
+
+
+_MUTUJACE_TESTOWE: set[tuple[str, str]] = {("eliczydlo.kpir.model", "zaksieguj_przychod")}
+
+
+def test_wywolania_mutacji_widzi_funkcje_podana_bez_wywolania(tmp_path):
+    """Okno podaje operację jako wartość (`kontekst.wyslij(watek, id, f)`), bez wywołania w tym
+    miejscu. Stary kod patrzył tylko na `ast.Call`, więc taka mutacja była niewidoczna. Dwa
+    sposoby odwołania do tej samej funkcji (przez alias modułu i przez `from ... import ... as`)
+    dają jeden wpis w zbiorze."""
+    plik = tmp_path / "ekran.py"
+    plik.write_text(
+        "from eliczydlo.kpir import model as kpir_model\n"
+        "from eliczydlo.kpir.model import zaksieguj_przychod as przychod\n"
+        "\n"
+        "def ekran(kontekst, watek):\n"
+        "    kontekst.wyslij(watek, 'POL', kpir_model.zaksieguj_przychod)\n"
+        "    kontekst.wyslij(watek, 'POL', przychod)\n",
+        encoding="utf-8",
+    )
+    assert _wywolania_mutacji(plik, _MUTUJACE_TESTOWE) == {"eliczydlo.kpir.model.zaksieguj_przychod"}
+
+
+def test_wywolania_mutacji_rozwiazuje_import_bez_aliasu(tmp_path):
+    """`import eliczydlo.kpir.model` bez aliasu wiąże nazwę `eliczydlo`. Wywołanie przez pełną
+    ścieżkę `eliczydlo.kpir.model.zaksieguj_przychod(conn)` to mutacja, której stary kod nie
+    rozpoznawał, bo jego `cel.value` musiał być `Name`, a tu jest łańcuchem `Attribute`."""
+    plik = tmp_path / "klient.py"
+    plik.write_text(
+        "import eliczydlo.kpir.model\n"
+        "\n"
+        "def ekran(conn):\n"
+        "    eliczydlo.kpir.model.zaksieguj_przychod(conn)\n",
+        encoding="utf-8",
+    )
+    assert _wywolania_mutacji(plik, _MUTUJACE_TESTOWE) == {"eliczydlo.kpir.model.zaksieguj_przychod"}
+
+
+def test_wywolania_mutacji_nie_zglasza_funkcji_odczytowej(tmp_path):
+    """Strażnik nadgorliwości: odwołanie przez alias do funkcji spoza zbioru mutujących
+    (`czytaj_wpisy`, tylko odczyt) nie jest naruszeniem, także gdy występuje bez wywołania."""
+    plik = tmp_path / "klient.py"
+    plik.write_text(
+        "from eliczydlo.kpir import model as kpir_model\n"
+        "\n"
+        "def ekran(conn):\n"
+        "    filtr = kpir_model.czytaj_wpisy\n"
+        "    return filtr(conn)\n",
+        encoding="utf-8",
+    )
+    assert _wywolania_mutacji(plik, _MUTUJACE_TESTOWE) == set()
 
 
 def test_regula_2_zaden_modul_domenowy_nie_importuje_gui():
