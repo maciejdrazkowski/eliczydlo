@@ -978,11 +978,11 @@ def zbierz(
                 gtu=(),
                 tp=False,
                 kwoty=kwoty_sprzedazy,
-                kod_kraju_tin=p["kraj"] if p["rodzaj"] == "wnt" else None,
+                kod_kraju_tin=prefiks_vat_ue(p["kraj"]) if p["rodzaj"] == "wnt" else None,
                 znacznik="DI",
             )
         )
-        if p["rodzaj"] == "wnt" and p["prawo_do_odliczenia"] == "pelne":
+        if p["rodzaj"] == "wnt" and p["prawo_do_odliczenia"] in ("pelne", "czesciowe"):
             zakup_przemieszczen.append(
                 WierszZakupu(
                     lp=0,
@@ -996,7 +996,7 @@ def zbierz(
                     imp=False,
                     srodek_trwaly=False,
                     kwoty={"k_42": _dec(p["k_42"]), "k_43": _dec(p["k_43"])},
-                    kod_kraju_tin=p["kraj"],
+                    kod_kraju_tin=prefiks_vat_ue(p["kraj"]),
                     znacznik="DI",
                 )
             )
