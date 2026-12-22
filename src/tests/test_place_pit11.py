@@ -1294,9 +1294,10 @@ def test_p_34_przy_wyczerpanym_limicie_kup_nie_obejmuje_nowej_pozycji(tmp_path, 
 
 
 def test_zmiana_karty_po_zatwierdzeniu_nie_przenosi_pozycji_do_innego_wiersza_pit11(tmp_path, conn, kontekst):
-    # Umowa o pracę, lista za listopad 2026 zatwierdzona (8000,00 brutto). Potem karta zmieniona na zlecenie (od 2027-01-01).
-    # Rodzaj z chwili naliczenia zostaje na pozycji, więc PIT-11 za 2026 wykazuje 8000,00 w wierszu 1 (P_29), a wiersza 6
-    # (P_58) nie ma. Przed poprawką PIT-11 czytał rodzaj z karty i wpisywał tę kwotę do wiersza 6.
+    # Umowa o pracę, lista za listopad 2026 zatwierdzona (8000,00 brutto). Potem karta zmieniona na zlecenie bez zmiany dat:
+    # zmiana dat wycinająca zatwierdzony miesiąc jest odmową (`_sprawdz_zatwierdzone_poza_okresem`), więc korekta idzie tylko
+    # rodzajem. Rodzaj z chwili naliczenia zostaje na pozycji, więc PIT-11 za 2026 wykazuje 8000,00 w wierszu 1 (P_29),
+    # a wiersza 6 (P_58) nie ma. Przed poprawką PIT-11 czytał rodzaj z karty i wpisywał tę kwotę do wiersza 6.
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
     umowa = _umowa(cfg, conn, kontekst)
@@ -1307,10 +1308,11 @@ def test_zmiana_karty_po_zatwierdzeniu_nie_przenosi_pozycji_do_innego_wiersza_pi
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
     uslugi_place.skoryguj_umowe_placowa(
         cfg, conn, kontekst=kontekst, umowa_id=umowa, rodzaj="umowa_zlecenia",
-        obowiazuje_od_tekst="2027-01-01", obowiazuje_do_tekst=None, wynagradzany=True,
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None, wynagradzany=True,
         kod_tytulu="041100", kup="procent20", pit2=False, ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False, pit2_platnikow=1, wniosek_31c=False, wymiar_etatu=None,
     )
+    assert kartoteka.pobierz_umowe(conn, umowa).rodzaj == "umowa_zlecenia"
     _adres_pracownika(cfg, conn, kontekst)
 
     wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
