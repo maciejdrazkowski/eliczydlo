@@ -89,7 +89,7 @@ def test_zaplanuj_zmiane_domyka_poprzedni_dniem_wczesniejszym(tmp_path, conn):
 
     nowy_id = profil.zaplanuj_zmiane(
         conn,
-        obowiazuje_od=date(2026, 7, 1),
+        obowiazuje_od=date(2027, 1, 1),
         forma_opodatkowania="skala",
         status_vat="czynny",
         czestotliwosc_jpk="miesieczna",
@@ -102,9 +102,27 @@ def test_zaplanuj_zmiane_domyka_poprzedni_dniem_wczesniejszym(tmp_path, conn):
     assert len(wszystkie) == 2
     stary = next(p for p in wszystkie if p.id != nowy_id)
     nowy = next(p for p in wszystkie if p.id == nowy_id)
-    assert stary.obowiazuje_do == date(2026, 6, 30)
+    assert stary.obowiazuje_do == date(2026, 12, 31)
     assert nowy.obowiazuje_do is None
     assert nowy.forma_opodatkowania == "skala"
+
+
+@pytest.mark.parametrize(("poprzednia", "nowa"), [("liniowy", "skala"), ("skala", "liniowy")])
+def test_zaplanuj_zmiane_miedzy_liniowym_a_skala_w_srodku_roku_odmawia(tmp_path, conn, poprzednia, nowa):
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None, forma_opodatkowania=poprzednia)
+
+    with pytest.raises(NieprawidloweDaneError, match="tylko od 1 stycznia"):
+        profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 7, 1),
+            forma_opodatkowania=nowa,
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="US",
+            adres_urzedu="X",
+        )
+    assert [p.forma_opodatkowania for p in profil.lista(conn)] == [poprzednia]
 
 
 def test_zaplanuj_zmiane_bez_odpowiedzi_zostawia_sposob_wplat_i_posrednika(conn):
