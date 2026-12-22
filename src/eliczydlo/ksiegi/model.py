@@ -92,6 +92,12 @@ PODSTAWA_NKUP_LIMIT_ODPISU = (
     "limit z lit. a–c nie jest kosztem uzyskania przychodów"
 )
 
+#: Wynagrodzenie pracownika jest kosztem miesiąca należności tylko przy wypłacie w terminie (art. 15 ust. 4g), a
+#: niewypłacone nie jest kosztem (art. 16 ust. 1 pkt 57, także zlecenie, dzieło i zarząd z art. 13 ustawy o PIT).
+#: Literał przepisu, a nie wartość. Stoi w `ksiegi`, bo storno dekretu listy czyta ją z dziennika, a moduł
+#: ksiąg nie importuje usług (księguje ją `uslugi.place`).
+PODSTAWA_POZNEJ_WYPLATY = "art. 15 ust. 4g i art. 16 ust. 1 pkt 57 ustawy o CIT"
+
 _STO = Decimal("100")
 
 
