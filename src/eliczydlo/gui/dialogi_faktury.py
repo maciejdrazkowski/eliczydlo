@@ -49,6 +49,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.faktury.model import PodgladZaliczki, Sumy
 from eliczydlo.gui.dialogi import OknoPotwierdzenia
+from eliczydlo.gui.uklady import PoleWyboruZawijane
 
 if TYPE_CHECKING:
     from decimal import Decimal
@@ -125,7 +126,7 @@ class Modal9aDialog(QDialog):
         etykieta.setProperty("blad", "true")
         uklad.addWidget(etykieta)
 
-        self._checkbox = QCheckBox(
+        self._checkbox = PoleWyboruZawijane(
             "Potwierdzam świadomie, że zakres świadczonych usług NIE pokrywa się "
             "z czynnościami wykonywanymi w ramach stosunku pracy u tego kontrahenta."
         )

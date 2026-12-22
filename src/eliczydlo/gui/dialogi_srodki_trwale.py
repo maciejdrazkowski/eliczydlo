@@ -24,7 +24,6 @@ from typing import Any
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
 
-    QCheckBox,
     QComboBox,
     QDateEdit,
     QDialog,
@@ -579,6 +578,9 @@ class UzupelnijDaneJpkStDialog(QDialog):
             self._sposob.addItem(opis, kod)
 
         self._kategoria = QComboBox()
+        # Pozycje z limitami mają ~90 znaków: szerokość listy idzie za stałą długością, nie za najdłuższym zdaniem.
+        self._kategoria.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._kategoria.setMinimumContentsLength(40)
         self._kategoria.addItem(self._BRAK, None)
         _dodaj_kategorie_samochodu(self._kategoria, z_nie_osobowym=False)
 
@@ -591,7 +593,7 @@ class UzupelnijDaneJpkStDialog(QDialog):
         self._pole_wydatki = QLineEdit()
         self._pole_wydatki.setPlaceholderText("np. 12 000,00; 0,00 dla darowizny")
 
-        self._placowka = QCheckBox(
+        self._placowka = PoleWyboruZawijane(
             "KST 110: potwierdzam, że budynek należy do placówki opiekuńczo-wychowawczej albo domu opieki "
             "społecznej bez opieki medycznej (bez tego potwierdzenia odpis nie jest księgowany)"
         )
