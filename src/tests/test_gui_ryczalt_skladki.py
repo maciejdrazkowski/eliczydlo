@@ -26,6 +26,7 @@ def test_tekst_zaliczki_niesie_odliczenie_i_zaliczke():
         miesiac="2026-03",
         przychod=Decimal("1000.00"),
         odliczenie_zdrowotnej=Decimal("0.00"),
+        podatek=Decimal("120.00"),
         zaliczka=Decimal("120.00"),
     )
     tekst = ekran.tekst_zaliczki(wynik)
@@ -49,6 +50,7 @@ def test_tekst_zaliczki_czyta_udzial_odliczenia_z_rejestru(monkeypatch: pytest.M
         miesiac="2026-03",
         przychod=Decimal("1000.00"),
         odliczenie_zdrowotnej=Decimal("0.00"),
+        podatek=Decimal("120.00"),
         zaliczka=Decimal("120.00"),
     )
     assert "odliczenie 40 % składki zdrowotnej" in ekran.tekst_zaliczki(wynik)
