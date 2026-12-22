@@ -20,6 +20,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.rejestr_vat import korekty as rv_korekty
 from eliczydlo.kpir import srodki_trwale
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
@@ -3021,6 +3022,60 @@ def test_srodek_ze_zrodlem_pojazd_86a_idzie_do_wyjasnien(conn):
     assert korekty_vat.wiersze_okresu(conn, "2027-01")[1] == ()
     pozycje = korekty_vat.wyjasnienia_okresu(conn, "2027-01")
     assert [(p.rodzaj, p.faktura_id, p.kwota) for p in pozycje] == [("srodek_pojazd", faktura, Decimal("230.00"))]
+
+
+def test_nieczytelny_xml_zakupu_daje_odmowe_predykatu_z_powodem_a_zawieszenie_nie_przewraca_listy(conn, tmp_path, cfg):
+    # Zakup 1230 zł brutto (VAT 230), wpis w XML wskazuje plik, którego nie da się przeczytać jako FA(3). Termin 90 dni
+    # (art. 89b ust. 1a) nie jest znany, więc program nie zgaduje K_46: odmowa `korekty.brak_terminu_zakupu`.
+    # Predykat zawieszenia nie rzuca wtedy wyjątkiem: zwraca `None` z tym samym powodem, a generator JPK odmawia.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    sciezka = tmp_path / "zepsuty.xml"
+    sciezka.write_text("to nie jest xml faktury", encoding="utf-8")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura))
+    # Zawieszenie obejmuje kwiecień w całości, więc predykat idzie ścieżką zawieszenia (art. 99 ust. 7b pkt 5).
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2027-04-01", "2027-06-30", "wniosek testowy"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.czy_korekty_zle_dlugi_w_okresie(conn, "2027-04")
+    assert blad.value.kod == "korekty.brak_terminu_zakupu"
+
+    dotyczy, powod = podatki_profil.jpk_dotyczy_okresu_z_powodem(cfg, conn, "2027-04", date(2026, 1, 1))
+    assert dotyczy is None
+    assert "korekty.brak_terminu_zakupu" not in powod
+    assert "XML" in powod
+
+
+def test_nierozstrzygniety_okres_zawieszenia_odmawia_generatora_i_nie_przepada_w_zaleglosciach(conn, tmp_path, cfg, monkeypatch):
+    # Kwiecień zawieszony w całości (art. 99 ust. 7b pkt 5). Zakup 1230 zł brutto z plikiem XML, którego nie da się przeczytać:
+    # termin 90 dni (art. 89b ust. 1a) nieznany, więc K_46 w 04.2027 nie da się policzyć i zawieszenie nie rozstrzyga okresu.
+    # Zachowania: generator V7M odmawia `jpk.v7m_nieustalony` (a nie cicho pomija), a zaległości pokazują okres jako
+    # nierozstrzygnięty (`nie_sprawdzono`), nie go nie ma.
+    from eliczydlo.bledy import VatJpkError
+    from eliczydlo.uslugi import jpk as uslugi_jpk
+    from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+
+    oznacz_profil_vat(conn)
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2027-04-01", "2027-06-30", "wniosek testowy"),
+    )
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    sciezka = tmp_path / "zepsuty.xml"
+    sciezka.write_text("nie xml", encoding="utf-8")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura))
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2027-04", kontekst=kontekst_testowy())
+    assert blad.value.kod == "jpk.v7m_nieustalony"
+
+    zaleglosci = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 20))
+    assert any(n.okres == "2027-04" for n in zaleglosci.nie_sprawdzono)
 
 
 def test_zakup_pojazd_86a_bez_wiersza_pojazdu_idzie_do_wyjasnien_a_nie_cicho(conn):

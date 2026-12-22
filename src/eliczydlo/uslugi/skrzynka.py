@@ -1872,7 +1872,8 @@ def _brak_jpk_vat(
     `None`, gdy status jest znany (także wtedy, gdy VAT nie dotyczy) albo gdy reguła już minęła
     po `koniec`. Zgadnięty miesięczny JPK_V7 byłby dokładnie tym, czego program nie wpisuje."""
     okres = _okres_najblizszego_jpk(dzisiaj)
-    if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is not None:
+    dotyczy, powod = podatki_profil.jpk_dotyczy_okresu_z_powodem(cfg, conn, okres, cfg.data_rozpoczecia)
+    if dotyczy is not None:
         return None
     if koniec is not None and not terminarz_model.regula_obowiazuje_do(
         terminarz_model.REGULA_JPK_VAT, dzisiaj, koniec
@@ -1884,6 +1885,7 @@ def _brak_jpk_vat(
         zdanie=(
             f"Profil podatkowy nie mówi, czy za {okres} firma jest czynnym podatnikiem VAT, a od tego "
             "zależy, czy składa JPK_V7 i wpłatę VAT. Program nie wpisuje terminu zgadywanego."
+            + (f" Przyczyna: {powod}" if powod else "")
         ),
         cel_nawigacji="Podatki i deklaracje",
         naprawa=_NAPRAWA_PROFILU,

@@ -1241,7 +1241,7 @@ def _deklaracja_kwartalna_bez_dnia_czynnego(
 
 def _zdarzenie_vat_w_zawieszeniu(
     conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
-) -> bool:
+) -> tuple[bool | None, str]:
     """Czy w okresie rozliczeniowym `okres` jest zdarzenie, które znosi zwolnienie
     z art. 99 ust. 7a ustawy o VAT (art. 99 ust. 7b): WNT z rejestru nabyć towarów UE
     (pkt 2), import usług z rejestru VAT albo dostawę towarów z art. 17 ust. 1 pkt 5, w której
@@ -1274,7 +1274,7 @@ def _zdarzenie_vat_w_zawieszeniu(
         (pierwszy, ostatni) * len(zapytania),
     ).fetchone()
     if wiersz is not None:
-        return True
+        return True, ""
     # Zapłata przy metodzie kasowej nie ma wiersza w tych tabelach: podatek należny z zapłaty (albo z 180.
     # dnia) powstaje dopiero w `vat_kasowy.wiersze_okresu`, więc pytamy o niego miesiąc po miesiącu.
     # Import w funkcji, bo `vat_kasowy` i `korekty_vat` sami importują ten moduł i na poziomie modułu powstałby cykl.
@@ -1282,13 +1282,21 @@ def _zdarzenie_vat_w_zawieszeniu(
     from eliczydlo.uslugi import korekty_vat
 
     rok = int(pierwszy[:4])
+    nieustalone = ""
     for miesiac in range(int(pierwszy[5:7]), int(ostatni[5:7]) + 1):
         okres_miesiaca = f"{rok:04d}-{miesiac:02d}"
         if vat_kasowy.wiersze_okresu(conn, okres_miesiaca):
-            return True
-        if korekty_vat.czy_korekty_zle_dlugi_w_okresie(conn, okres_miesiaca):
-            return True
-    return False
+            return True, ""
+        try:
+            if korekty_vat.czy_korekty_zle_dlugi_w_okresie(conn, okres_miesiaca):
+                return True, ""
+        except NieprawidloweDaneError as blad:
+            # Odmowa z danych korekt (np. nieczytelny XML faktury) nie może zgubić JPK ani przewrócić listy: okres zostaje
+            # nierozstrzygnięty (`None`), a generator JPK odmawia z tym powodem.
+            nieustalone = nieustalone or str(blad)
+    if nieustalone:
+        return None, nieustalone
+    return False, ""
 
 
 def jpk_dotyczy_okresu(
@@ -1305,10 +1313,24 @@ def jpk_dotyczy_okresu(
     Okres objęty zawieszeniem w całości nie ma JPK (art. 99 ust. 7a ustawy o VAT),
     chyba że w okresie jest import usług (art. 99 ust. 7b pkt 3), wtedy JPK składany jest.
     Wołający NIE zamienia `None` na `False` (reguła twarda 5)."""
-    if _zawieszony_caly_okres_jpk(conn, okres, od_dzialalnosci) and not (
-        _zdarzenie_vat_w_zawieszeniu(conn, okres, od_dzialalnosci)
-    ):
-        return False
+    return jpk_dotyczy_okresu_z_powodem(cfg, conn, okres, od_dzialalnosci)[0]
+
+
+def jpk_dotyczy_okresu_z_powodem(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    od_dzialalnosci: date,
+) -> tuple[bool | None, str]:
+    """Ten sam predykat co `jpk_dotyczy_okresu`, z powodem. Powód jest niepusty tylko przy `None` z zawieszenia, gdy
+    odmowy z danych korekt art. 89a i 89b nie da się rozstrzygnąć. Generator JPK odmawia z tym powodem; listy pokazują
+    okres jako nierozstrzygnięty i nie przepadają w całości."""
+    if _zawieszony_caly_okres_jpk(conn, okres, od_dzialalnosci):
+        zdarzenie, powod = _zdarzenie_vat_w_zawieszeniu(conn, okres, od_dzialalnosci)
+        if zdarzenie is None:
+            return None, powod
+        if zdarzenie is False:
+            return False, ""
     pierwszy, ostatni = dni_okresu(okres, od_dzialalnosci)
     wynik = czynny_w_okresie(
         cfg,
@@ -1318,8 +1340,8 @@ def jpk_dotyczy_okresu(
         od_dzialalnosci=od_dzialalnosci,
     )
     if wynik is False and _deklaracja_kwartalna_bez_dnia_czynnego(cfg, conn, okres, od_dzialalnosci):
-        return True
-    return wynik
+        return True, ""
+    return wynik, ""
 
 
 def jpk_kwartalny(

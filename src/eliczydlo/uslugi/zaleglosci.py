@@ -1360,13 +1360,14 @@ def zaleglosci(
     for okres, termin in terminarz_model.wystapienia(
         start, wczoraj, terminarz_model.REGULA_JPK_VAT
     ):
-        dotyczy = podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, start)
+        dotyczy, powod = podatki_profil.jpk_dotyczy_okresu_z_powodem(cfg, conn, okres, start)
         if dotyczy is None:
             nie_sprawdzono.append(
                 Nieustalone(
                     okres,
                     "JPK_V7M",
-                    "JPK_V7M: program nie umiał rozstrzygnąć stanu VAT tego "
+                    powod
+                    or "JPK_V7M: program nie umiał rozstrzygnąć stanu VAT tego "
                     "okresu — część dni nie ma profilu podatkowego, a przy "
                     "dniach z profilem program nie czyta statusu z configu "
                     "(ekran „Profile podatkowe”: profil obejmujący cały "

@@ -10,6 +10,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 - Korekta roczna VAT: środek trwały z udziałem pojazdu (wpis pojazdu albo źródło `pojazd_86a`) i środek z WNT albo importu towarów z częściowym prawem nie znikają już z korekty po cichu. Idą do wyjaśnień w pierwszym okresie roku następnego, bez kwoty, z powodem. Kwot K_44 dla nabycia program jeszcze nie liczy.
+- Zawieszenie: okres, którego korekty art. 89a i 89b nie dają się policzyć (np. nieczytelny XML faktury), nie znika z zaległości ani ze skrzynki i nie przewraca listy. Zaległości pokazują go jako nierozstrzygnięty z przyczyną, a generator JPK V7M i V7K odmawia z tym samym powodem.
 - Zakup z połową VAT z art. 86a (źródło `pojazd_86a`) bez wiersza pojazdu nie znika z korekty po cichu: idzie do wyjaśnień w pierwszym okresie roku następnego, z powodem.
 - Zbiorcza korekta zakupu w metodzie kasowej: podział kwoty między faktury pierwotne jest też w oknie (Faktury zakupu, przycisk „Podział korekty”), tak samo jak w poleceniu `podatki vat-kasowy podziel-korekte` i na stronie.
 - Środek trwały z WNT albo importu towarów z częściowym prawem dostaje korektę K_44 z proporcji jak zakup krajowy: rok oddania wpisuje się poleceniem `korekty-vat dane-srodka-nabycia`, w oknie albo na stronie. Bez roku program odmawia. Nabycie bez danych albo z nieznanym udziałem idzie do wyjaśnień, nie do zera.
