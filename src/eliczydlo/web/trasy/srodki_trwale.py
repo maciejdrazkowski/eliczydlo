@@ -248,7 +248,12 @@ def eksport(request: Request, token_operacji: str = Form("")) -> Response:
             return {"plik": str(sciezka)}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "srodek_eksport", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "srodek_eksport",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         return odpowiedz_wyniku_pliku(request, wynik, stan, "Eksport środków trwałych", dozwolone_korzenie(kon.cfg))
 
@@ -387,7 +392,12 @@ def przyjmij(
             return {"tekst": f"Przyjęto do ewidencji: „{nazwa}”, numer {nowy}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "srodek_przyjmij", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "srodek_przyjmij",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, "Przyjęcie środka trwałego")
         return _strona(request, kon, None, wynik=opis, status=kod)
@@ -454,7 +464,12 @@ def ustaw_dane_samochodu(
             return {"tekst": f"Zapisano napęd {naped} i emisję CO2 samochodu."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "srodek_samochod", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "srodek_samochod",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, "Dane samochodu")
         return _strona(request, kon, srodek, wynik=opis, status=kod)
@@ -486,7 +501,12 @@ def zaksieguj_odpis(
             return {"tekst": f"Zaksięgowano odpis za {okres}. {_slad_odpisu(wynik)}"}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "srodek_odpis", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "srodek_odpis",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, f"Odpis amortyzacyjny {okres}")
         return _strona(request, kon, srodek, wynik=opis, status=kod)
@@ -518,7 +538,12 @@ def stornuj_odpis(
             return {"tekst": f"Stornowano odpis za {okres}: wpis KPiR id={wynik.kpir_wpis_id}, odpis zszedł z planu."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "srodek_odpis_storno", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "srodek_odpis_storno",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, f"Storno odpisu {okres}")
         return _strona(request, kon, srodek, wynik=opis, status=kod)
@@ -620,7 +645,12 @@ def zbadz_skladnik(
             }
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "srodek_zbycie", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "srodek_zbycie",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, "Zbycie składnika")
         return _strona(request, kon, srodek, wynik=opis, status=kod)
@@ -672,7 +702,12 @@ def uzupelnij_dane_jpk_st(
             return {"tekst": f"Metadane JPK_ST uzupełnione. Eksporty: {', '.join(p.name for p in pliki)}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "srodek_jpk_st", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "srodek_jpk_st",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, "Metadane JPK_ST")
         return _strona(request, kon, srodek, wynik=opis, status=kod)

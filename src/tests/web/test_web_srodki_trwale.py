@@ -17,7 +17,7 @@ MUTACJA-DOWOD: w `web/trasy/srodki_trwale.py::zaksieguj_odpis`
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
@@ -139,6 +139,31 @@ def test_odpis_kpir_zostawia_wpis_w_kolumnie_15_i_dziennik(klient, konto, zegar,
     assert "nic nie zapisano drugi raz" in klient.post("/srodki-trwale/odpis", data=dane).text
     nowy = klient.post("/srodki-trwale/odpis", data={**dane, "token_operacji": TOKEN + "x"})
     assert nowy.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 1
+
+
+def test_odmowa_odpisu_za_przyszly_miesiac_zwalnia_token_i_poprawiony_odpis_sie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch
+):
+    # Odpis za miesiąc przyszły odmawia przed zapisem, więc token zostaje zwolniony. Poprawiony miesiąc pod tym
+    # samym tokenem ma zapisać jeden odpis, a nie oddać zapamiętaną odmowę. Zegar rdzenia zamrożony w 2026 r.,
+    # żeby ROK-02 był miniony niezależnie od daty uruchomienia testu.
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 10, 1, 10, 0, tzinfo=UTC))
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    _remanent_poczatkowy(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    przyszly = "2027-01"
+    dane = _dane(csrf, id=str(srodek), miesiac=przyszly, potwierdzenie=f"ODPIS {przyszly}")
+
+    odmowa = klient.post("/srodki-trwale/odpis", data=dane)
+
+    assert odmowa.status_code == 409, odmowa.text
+    assert "miesiąc przyszły" in odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 0
+
+    poprawiony = klient.post("/srodki-trwale/odpis", data={**dane, "miesiac": f"{ROK}-02", "potwierdzenie": f"ODPIS {ROK}-02"})
+
+    assert poprawiony.status_code == 200, poprawiony.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 1
 
 
