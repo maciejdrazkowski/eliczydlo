@@ -55,8 +55,13 @@ def uzupelnij(pola: dict[str, str]) -> None:
 
 def koniec_miesiaca_okna(miesiac_do: str, trwa: str) -> str | None:
     """Ostatni miesiąc okna podstawy z etatu; zaznaczone „okno trwa” to `None`.
-    Pusty miesiąc bez zaznaczenia to odmowa, nie okno bez końca."""
+    Pusty miesiąc bez zaznaczenia to odmowa, nie okno bez końca. Miesiąc wpisany przy zaznaczonym
+    „okno trwa” to też odmowa: inaczej miesiąc byłby po cichu zgubiony."""
     if trwa:
+        if miesiac_do.strip():
+            raise ValueError(
+                "Wpisano miesiąc końca, a zaznaczono „Okno trwa (bez końca)”. Odznacz jedno z dwóch."
+            )
         return None
     if not miesiac_do.strip():
         raise ValueError("Podaj miesiąc końca albo zaznacz „Okno trwa (bez końca)”.")
