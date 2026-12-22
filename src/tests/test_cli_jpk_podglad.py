@@ -85,6 +85,8 @@ def _zasiej_i_wygeneruj(repo: Path) -> Path:
     rv.zasilanie_sprzedaz(polaczenie, f_zwolniona)
     rv.zasilanie_zakup(polaczenie, f_zakup, prawo_do_odliczenia="pelne")
     polaczenie.close()
+    # Firma od 14.07.2026 nie ma w programie deklaracji za wrzesień, więc P_39 października wpisuje człowiek (zero).
+    assert _uruchom(repo, "jpk", "nadwyzka-otwarcia", "--okres", _OKRES, "--kwota", "0") == 0
     assert _uruchom(repo, "jpk", "v7m", "--okres", _OKRES) == 0
     wiersz = _polacz(repo).execute(
         "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (_OKRES,)
@@ -239,6 +241,22 @@ def test_podglad_okresu_bez_wygenerowanego_pliku_odmawia(repo, capsys):
     assert "BŁĄD" in wyjscie
     assert "nie ma wygenerowanego JPK_V7M" in wyjscie
     assert "2026-12" in wyjscie
+
+
+def test_podglad_wygenerowanego_bez_pliku_na_dysku_odmawia(repo, capsys):
+    _zasiej_i_wygeneruj(repo)
+    polaczenie = _polacz(repo)
+    sciezka = Path(
+        polaczenie.execute("SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (_OKRES,)).fetchone()[0]
+    )
+    polaczenie.close()
+    sciezka.unlink()
+    kod = _uruchom(repo, "jpk", "podglad", "--okres", _OKRES)
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD" in wyjscie
+    assert "nie jest na dysku" in wyjscie
+    assert "jpk v7m --okres 2026-10" in wyjscie
 
 
 def test_podglad_upo_z_pliku(repo, capsys):

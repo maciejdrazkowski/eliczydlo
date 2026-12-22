@@ -7,6 +7,8 @@
 # „bez GUI” = zwykłe pytest + mypy; dowód
 #
 # Checkout: /var/lib/eliczydlo-ci/<sha>/ (klon bundla jako użytkownik eliczydlo, osobno od runtime).
+# Instalacja venv (krok 2) też jako eliczydlo, z tą samą izolacją co bieg; sieć tylko na czas instalacji,
+# bo backend budowania z commita to kod z commita, nie kod roota.
 # Bieg: `systemd-run` jako eliczydlo z limitami (MemoryMax=1500M, CPUQuota=150%, Nice=10, IOSchedulingClass=idle),
 # sieć: własne puste loopback (PrivateNetwork=yes: porty loopbacku hosta, np. innych usług bez hasła, są
 # niewidoczne; testy są offline, to druga zapora obok `addopts` i blokady httpx w conftest), bez /opt,
@@ -59,23 +61,34 @@ fi
 runuser -u eliczydlo -- git -C "$repo" checkout --quiet --detach "$sha"
 [ "$(runuser -u eliczydlo -- git -C "$repo" rev-parse HEAD)" = "$sha" ] || blad "checkout nie jest na $sha"
 
-# 2. venv CI (root tworzy, eliczydlo tylko czyta): zależności z locków + pakiet z checkoutu w trybie
-#    edytowalnym (więc testy i podprocesy `python -m eliczydlo` widzą dokładnie pliki
-#    tego commita. To venv CI, nie runtime: produkcja ma koło bez -e (instaluj.sh).
+# 2. venv CI: zależności z locków + pakiet z checkoutu w trybie edytowalnym (więc testy i podprocesy
+#    `python -m eliczydlo` widzą dokładnie pliki tego commita). To venv CI, nie runtime: produkcja ma koło
+#    bez -e (instaluj.sh). Root tylko przygotowuje katalogi i oddaje repo; każde polecenie uv idzie przez
+#    systemd-run jako eliczydlo, bo `pip install -e` uruchamia backend budowania z commita. uv i interpreter
+#    venv muszą leżeć poza /root, bo jednostka ukrywa /root tak jak bieg.
+# Każdy python z venv (także sprawdzenie PySide6 poniżej) idzie przez tę jednostkę jako eliczydlo, nie jako root:
+# backend budowania z commita mógłby zmienić pliki venv, a root wykonałby je z uprawnieniami.
+instalacja=(systemd-run --quiet --wait --pipe --collect --service-type=exec --expand-environment=no
+	-p User=eliczydlo -p Group=eliczydlo
+	-p ProtectSystem=strict -p "ReadWritePaths=$katalog $venv /dev/shm" -p PrivateTmp=yes -p ProtectHome=yes
+	-p "InaccessiblePaths=/opt /srv /root -/var/lib/eliczydlo -/etc/eliczydlo"
+	-p NoNewPrivileges=yes -p "WorkingDirectory=$katalog"
+	-E "HOME=$katalog" -E "UV_CACHE_DIR=$katalog/uv-cache" -E UV_NO_PROGRESS=1 -E UV_PYTHON_DOWNLOADS=never)
 if [ ! -f "$venv/.gotowe" ]; then
 	rm -rf "$venv"
-	UV_PYTHON_DOWNLOADS=never "$UV" venv --quiet --python "$PY" "$venv"
+	install -d -o eliczydlo -g eliczydlo -m 0750 "$venv"
 	locki=(-r "$repo/src/requirements-web.lock")
 	[ "$tryb" = gui ] && locki+=(-r "$repo/src/requirements-gui.lock")
-	UV_NO_PROGRESS=1 "$UV" pip install --quiet --python "$venv/bin/python" "${locki[@]}"
+	"${instalacja[@]}" "$UV" venv --quiet --python "$PY" "$venv"
+	"${instalacja[@]}" "$UV" pip install --quiet --python "$venv/bin/python" "${locki[@]}"
 	# mypy sprawdza eliczydlo/mcp, a pakietu mcp nie niesie żaden lock. Ta sama wersja co w tests.yml.
-	UV_NO_PROGRESS=1 "$UV" pip install --quiet --python "$venv/bin/python" -c "$repo/src/requirements-web.lock" "mcp==1.30.0"
-	UV_NO_PROGRESS=1 "$UV" pip install --quiet --python "$venv/bin/python" --no-deps -e "$repo/src"
+	"${instalacja[@]}" "$UV" pip install --quiet --python "$venv/bin/python" -c "$repo/src/requirements-web.lock" "mcp==1.30.0"
+	"${instalacja[@]}" "$UV" pip install --quiet --python "$venv/bin/python" --no-deps -e "$repo/src"
 	chown -R eliczydlo:eliczydlo "$repo"
 	chmod -R u=rwX,go=rX "$venv"
-	touch "$venv/.gotowe"
+	runuser -u eliczydlo -- touch "$venv/.gotowe"
 fi
-if [ "$tryb" = bez-gui ] && "$venv/bin/python" -c 'import PySide6' 2>/dev/null; then
+if [ "$tryb" = bez-gui ] && "${instalacja[@]}" "$venv/bin/python" -c 'import PySide6' 2>/dev/null; then
 	blad "venv bez-gui ma PySide6"
 fi
 
@@ -101,11 +114,10 @@ systemd-run --quiet --wait --pipe --collect --service-type=exec --expand-environ
 	-p "WorkingDirectory=$repo/src" \
 	"${srodowisko[@]}" \
 	/bin/sh -c 'mkdir -p "$TMPDIR" && "$0" -m pytest --version && exec "$0" scripts/bramka.py' "$venv/bin/python" \
-	2>&1 | tee "$log"
+	2>&1 | runuser -u eliczydlo -- tee "$log"
 kod="${PIPESTATUS[0]}"
 set -e
 rm -rf "$tmp"
-chown eliczydlo:eliczydlo "$log"
-pominiete="$(grep -Eo '[0-9]+ skipped' "$log" | tail -n 1 || true)"
+pominiete="$(runuser -u eliczydlo -- grep -Eo '[0-9]+ skipped' "$log" | tail -n 1 || true)"
 info "koniec: tryb=$tryb kod=$kod ${pominiete:+pominięte: $pominiete}"
 exit "$kod"

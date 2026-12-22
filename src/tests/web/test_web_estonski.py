@@ -17,6 +17,7 @@ from eliczydlo.uslugi import estonski as uslugi_estonski
 from tests.web.dane_ekranow import liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
+from tests.web.pomocnicze_ekranow import bez_nowego_tokenu, tekst_widoczny
 
 TOKEN = "tokenTestowyEstonski01"
 SPOLKA = pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -117,16 +118,17 @@ def test_oswiadczenia_zostaja_w_tabeli_i_w_dzienniku(klient, csrf_sesji, ustawie
 
 
 @SPOLKA
-def test_niespelniony_warunek_odmawia_i_nie_zostawia_zawiadomienia(
+def test_zatrudnienie_nie_w_roku_rozpoczecia_nie_blokuje_zawiadomienia(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
+    # Konfiguracja ma start 1.01.2026, a formularz wysyła okres od 2026-01-01: to rok rozpoczęcia, w którym
+    # warunek zatrudnienia nie dotyczy (art. 28j ust. 2 pkt 2). Odmowa dla tego roku byłaby błędem.
     _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
     _zapisz_warunki(klient, csrf_sesji, odpowiedzi=dict(WARUNKI, zatrudnienie_lub_wydatki="nie"))
 
-    odp = _zloz_zawiadomienie(klient, csrf_sesji)
+    _zloz_zawiadomienie(klient, csrf_sesji)
 
-    assert "Warunek wejścia w ryczałt nie jest spełniony: zatrudnienie_lub_wydatki" in odp.text
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie") == 0
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie") == 1
 
 
 @SPOLKA
@@ -279,6 +281,68 @@ def test_cofniecie_wplaty_odmawia_ponad_wplacone_i_zeruje_zaplacone(
         data={"csrf": csrf_sesji, "token_operacji": TOKEN + "c2", "podstawa_id": "1", "kwota": "10"},
     )
     assert liczba(baza_ksiegowa, "SELECT zaplacono_grosze FROM estonski_podstawa WHERE id = 1") == 0
+
+
+@SPOLKA
+@pokrywa_mutacje("dodaj_podstawe_estonski")
+def test_podstawa_bez_przeladowania_daje_wynik_bez_nowego_tokenu(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+    _zloz_zawiadomienie(klient, csrf_sesji)
+    _status_2027(ustawienia, baza_ksiegowa)
+
+    odp = klient.post(
+        "/estonski/podstawa",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "poz2", "rodzaj": "ukryte_zyski",
+            "data": "2026-03-15", "kwota": "5000", "rok_zysku": "", "opis": "Wypłata bez uchwały",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert "Pozycja nr 1: ryczałt 500,00 zł, wpłata do 20.04.2026." in tekst_widoczny(odp.text)
+    bez_nowego_tokenu(odp.text)
+
+
+@SPOLKA
+@pokrywa_mutacje("cofnij_wplate_estonski")
+def test_cofniecie_wplaty_przeladowuje_widok_a_odmowa_zostaje_przy_tokenie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Ukryte zyski 5 000 zł: ryczałt 500 zł, wpłacono 10 zł. Cofnięcie 11 zł odmawia bez przeładowania,
+    # cofnięcie 10 zł przechodzi i przeładowuje widok, bo wynik to samo potwierdzenie.
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+    _zloz_zawiadomienie(klient, csrf_sesji)
+    _status_2027(ustawienia, baza_ksiegowa)
+    klient.post(
+        "/estonski/podstawa",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "poz", "rodzaj": "ukryte_zyski",
+            "data": "2026-03-15", "kwota": "5000", "rok_zysku": "", "opis": "x",
+        },
+    )
+    klient.post(
+        "/estonski/zaplata",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "wp", "podstawa_id": "1", "kwota": "10"},
+    )
+
+    odmowa = klient.post(
+        "/estonski/wplata/cofnij",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "c1", "podstawa_id": "1", "kwota": "11"},
+    )
+    assert "Nie cofa się więcej" in odmowa.text
+    assert "HX-Refresh" not in odmowa.headers
+    bez_nowego_tokenu(odmowa.text)
+
+    sukces = klient.post(
+        "/estonski/wplata/cofnij",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "c2", "podstawa_id": "1", "kwota": "10"},
+    )
+    assert sukces.status_code == 200, sukces.text
+    assert "Wpłata cofnięta: pozycja nr 1" in tekst_widoczny(sukces.text)
+    assert sukces.headers.get("HX-Refresh") == "true"
 
 
 @SPOLKA
@@ -454,6 +518,23 @@ def test_ekran_ma_wybor_roku_i_pokazuje_wybrany_rok(klient, csrf_sesji, ustawien
     assert '<form method="get" action="/estonski"' in strona.text
     assert '<input type="number" id="rok-estonski" name="rok" value="2027" required>' in strona.text
     assert "Za 2027 r. nie ma wpisanej podstawy." in strona.text
+
+
+@SPOLKA
+def test_formularze_estonskiego_nie_powtarzaja_identyfikatorow_pol(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Każde pole formularza ma id z prefiksem tego formularza. Bez prefiksu `od`, `rok`, `kwota` i `podstawa_id`
+    powtarzały się w trzech albo czterech formularzach, a etykieta prowadziła do pola z innego formularza."""
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+
+    strona = klient.get("/estonski?rok=2027").text
+
+    identyfikatory = re.findall(r'<(?:input|select|textarea)\b[^>]*\sid="([^"]+)"', strona)
+    assert sorted({i for i in identyfikatory if identyfikatory.count(i) > 1}) == []
+    for id_pola in (
+        "oswiadczenia-od", "status-rok", "zawiadomienie-od", "podstawa-kwota", "zaplata-kwota",
+        "wplata-cofnij-kwota", "podstawa-usun-podstawa_id", "cit8e-rok",
+    ):
+        assert f'id="{id_pola}"' in strona, id_pola
 
 
 @SPOLKA

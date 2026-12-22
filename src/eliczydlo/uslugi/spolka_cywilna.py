@@ -7,6 +7,7 @@ i nie płaci zaliczek wspólnika, a sp. z o.o. płaci CIT, nie PIT wspólników.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from datetime import date
 from fractions import Fraction
@@ -162,8 +163,12 @@ def usun_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kon
     return podatki_wspolnicy.usun_wspolnika(conn, wspolnik_id=wspolnik_id, kontekst=kontekst)
 
 
+#: Miesiąc `RRRR-MM` z miesiącem 01-12. Cyfry tylko ASCII, bo wzór ma odrzucić każdy zapis, którego kalendarz nie zrozumie.
+_MIESIAC = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
+
+
 def _sprawdz_miesiac(miesiac: str) -> None:
-    if len(miesiac) != 7 or miesiac[4] != "-" or not miesiac.replace("-", "").isdigit():
+    if _MIESIAC.fullmatch(miesiac) is None:
         raise NieprawidloweDaneError(
             f"Miesiąc {miesiac!r} w formacie RRRR-MM, np. 2027-01.",
             kod="spolka.miesiac_zly_format",

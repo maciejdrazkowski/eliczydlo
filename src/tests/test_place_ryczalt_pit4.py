@@ -20,8 +20,10 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
+from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
@@ -87,10 +89,10 @@ def lista_z_ryczaltem(tmp_path, kontekst):
         kontekst=kontekst,
         pesel=PESEL_ZLECENIUSZ,
         rodzaj="umowa_zlecenia",
-        kwota_naleznosci="200,00",
         kod_tytulu="041100",
         kup="procent20",
         pit2=False,
+        naleznosc_umowy_tekst="200,00",
         wymiar_etatu=None,
         **wspolne,
     )
@@ -145,6 +147,86 @@ def test_pit4r_wiersz_zlecen_grudnia_bez_ryczaltu(lista_z_ryczaltem):
     assert pola["P_81"] == "291"
 
 
+def test_ryczalt_zapisany_przy_liczeniu_nie_przenosi_sie_po_umowie_o_prace(tmp_path, kontekst):
+    """Zlecenie cały listopad 2026 na 200 zł idzie ryczałtem 12 %: 200 × 12 % = 24 zł, zatwierdzone przed
+    umową o pracę. Pozycja listy płac liczy się tylko za pełny miesiąc umowy (`uslugi.place`, odmowa
+    niepełnego miesiąca), więc zlecenie obejmuje cały listopad. Od 1 grudnia ta sama osoba ma umowę o pracę
+    obejmującą cały miesiąc należności, więc bieżąca kartoteka mówi już „pracownik płatnika”.
+    Ryczałt zostaje przy pozycji: 24 zł idzie do PIT-8AR (wiersz 6), a zaliczki PIT-4 go nie zawierają.
+    Bez zapisu flagi przy liczeniu PIT-8AR traci 24 zł, a PIT-4 dostaje je jako zaliczkę."""
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    wspolne = {
+        "imie": "Anna",
+        "nazwisko": "Testowa",
+        "obowiazuje_od_tekst": "2026-01-01",
+        "obowiazuje_do_tekst": None,
+        "wynagradzany": True,
+        "ppk": "nie_uczestniczy",
+        "dobrowolne_chorobowe": False,
+        "zarzad_inny_platnik": None,
+    }
+    zlecenie = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_ZLECENIUSZ,
+        rodzaj="umowa_zlecenia",
+        kod_tytulu="041100",
+        kup="procent20",
+        pit2=False,
+        wymiar_etatu=None,
+        naleznosc_umowy_tekst="200,00",
+        **{**wspolne, "obowiazuje_do_tekst": "2026-11-30"},
+    )
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-11",
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=zlecenie, brutto_tekst="200,00", godziny_tekst="5",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    assert conn.execute(
+        "SELECT ryczalt_zlecenia FROM pozycja_listy_plac WHERE umowa_placowa_id = ?", (zlecenie,)
+    ).fetchone()[0] == 1
+
+    uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_ZLECENIUSZ,
+        rodzaj="umowa_o_prace",
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=True,
+        wymiar_etatu="1/1",
+        **{**wspolne, "obowiazuje_od_tekst": "2026-12-01"},
+    )
+
+    assert place_lista.ryczalt_po_miesiacu_wyplaty(conn) == {"2026-12": Decimal("200")}
+    assert place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn) == {"2026-12": Decimal("24")}
+    assert place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn) == {}
+    _xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    assert "razem: podatek 24.00 zł" in wydruk
+    conn.close()
+
+
 # Osoba do 26. roku życia bez etatu u płatnika (ur. 2005-06-15, PESEL z poprawną sumą kontrolną, jak w
 # test_place_lista.py). Zlecenie 200 zł idzie ryczałtem, więc art. 30 ust. 10 ustawy o PIT wyłącza pkt 148.
 PESEL_MLODY_ZLECENIOBIORCA = "05261500209"
@@ -171,10 +253,10 @@ def lista_zlecenia_mlodego(tmp_path, kontekst):
         kontekst=kontekst,
         pesel=PESEL_MLODY_ZLECENIOBIORCA,
         rodzaj="umowa_zlecenia",
-        kwota_naleznosci="200,00",
         kod_tytulu="041100",
         kup="procent20",
         pit2=False,
+        naleznosc_umowy_tekst="200,00",
         wymiar_etatu=None,
         imie="Ola",
         nazwisko="Testowa",
@@ -217,3 +299,114 @@ def test_zlecenie_ryczaltem_nie_zwalnia_sie_z_pkt_148_u_osoby_do_26_lat(lista_zl
     assert place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn) == {"2026-12": Decimal("24")}
     _xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
     assert "razem: podatek 24.00 zł" in wydruk
+
+
+def _zlecenie_z_rata(tmp_path, kontekst, *, naleznosc_umowy_tekst: str | None):
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    zlecenie = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_ZLECENIUSZ,
+        rodzaj="umowa_zlecenia",
+        kod_tytulu="041100",
+        kup="procent20",
+        pit2=False,
+        wymiar_etatu=None,
+        imie="Anna",
+        nazwisko="Testowa",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        zarzad_inny_platnik=None,
+        naleznosc_umowy_tekst=naleznosc_umowy_tekst,
+    )
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-11",
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026",
+    )
+    return cfg, conn, zlecenie, lista_id
+
+
+def test_rata_zlecenia_nie_idzie_ryczaltem_gdy_naleznosc_umowy_przekracza_prog(tmp_path, kontekst):
+    # Art. 30 ust. 1 pkt 5a PIT: próg 200 zł dotyczy kwoty należności z UMOWY. Umowa na 600 zł w ratach po 200 zł
+    # nie idzie ryczałtem w żadnej racie: 600 > 200. Przed poprawką rata 200 ≤ 200 dawała ryczałt 24 zł.
+    cfg, conn, zlecenie, lista_id = _zlecenie_z_rata(tmp_path, kontekst, naleznosc_umowy_tekst="600,00")
+    try:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=zlecenie,
+            brutto_tekst="200,00", godziny_tekst="5",
+        )
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+        assert place_lista.ryczalt_po_miesiacu_wyplaty(conn) == {}
+        assert place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn) == {}
+    finally:
+        conn.close()
+
+
+def test_zlecenie_bez_kwoty_naleznosci_odmawia_pozycji_zamiast_zgadywac_stawki(tmp_path, kontekst):
+    # Bez kwoty z umowy i bez odpowiedzi „nieokreślona” program nie wie, czy ryczałt 12 % się należy, więc odmawia.
+    cfg, conn, zlecenie, lista_id = _zlecenie_z_rata(tmp_path, kontekst, naleznosc_umowy_tekst=None)
+    try:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_place.dodaj_pozycje_listy_plac(
+                cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=zlecenie,
+                brutto_tekst="200,00", godziny_tekst="5",
+            )
+        assert blad.value.kod == "place.naleznosc"
+    finally:
+        conn.close()
+
+
+def test_korekta_bez_wartosci_zostawia_naleznosc_a_nieokreslona_dziala_przy_zapisanej_kwocie(tmp_path, kontekst):
+    # Korekta bez kwoty (także z pustym tekstem) zostawia zapisaną należność; odpowiedź „nieokreślona” czyści kwotę
+    # i działa przy zapisanej kwocie. Ten test sprawdza usługę; mapowanie flag i pól na nią pilnują testy CLI,
+    # okna i strony (`--naleznosc-nieokreslona`, pole „nieokreślona”).
+    cfg, conn, zlecenie, _ = _zlecenie_z_rata(tmp_path, kontekst, naleznosc_umowy_tekst="600,00")
+
+    def skoryguj(**kwargs) -> None:
+        uslugi_place.skoryguj_umowe_placowa(
+            cfg, conn, kontekst=kontekst, umowa_id=zlecenie, rodzaj="umowa_zlecenia",
+            obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None, wynagradzany=True,
+            kod_tytulu="041100", kup="procent20", pit2=False, ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False, pit2_platnikow=1, wniosek_31c=False, **kwargs,
+        )
+
+    try:
+        skoryguj()
+        umowa = place_kartoteka.pobierz_umowe(conn, zlecenie)
+        assert umowa.naleznosc_umowy == Decimal("600")
+        assert umowa.naleznosc_nieokreslona is False
+
+        skoryguj(naleznosc_umowy_tekst="")
+        assert place_kartoteka.pobierz_umowe(conn, zlecenie).naleznosc_umowy == Decimal("600")
+
+        skoryguj(naleznosc_nieokreslona=True)
+        umowa = place_kartoteka.pobierz_umowe(conn, zlecenie)
+        assert umowa.naleznosc_umowy is None
+        assert umowa.naleznosc_nieokreslona is True
+
+        skoryguj(naleznosc_umowy_tekst="200,00")
+        umowa = place_kartoteka.pobierz_umowe(conn, zlecenie)
+        assert umowa.naleznosc_umowy == Decimal("200")
+        assert umowa.naleznosc_nieokreslona is False
+    finally:
+        conn.close()

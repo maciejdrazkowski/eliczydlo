@@ -157,6 +157,22 @@ def test_stawka_krajowa_bez_numeru_faktury_nie_idzie_do_bazy(qtbot, watek_gotowy
     assert ekran._przycisk_stawka.isEnabled()
 
 
+def test_wycofanie_nabycia_i_dowodu_wylaczone_w_trakcie_pracy(qtbot, watek_gotowy):
+    """Drugie kliknięcie „Wycofaj” w trakcie pracy kończyłoby się odmową, która zastąpiłaby ostrzeżenie
+    o korekcie. Oba przyciski wyłączają się razem z resztą ekranu i wracają po zakończeniu pracy."""
+    cfg, watek = watek_gotowy
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._ustaw_zajety(True)
+    assert not ekran._przycisk_wycofanie_nabycia.isEnabled()
+    assert not ekran._przycisk_wycofanie_dowodu.isEnabled()
+
+    ekran._ustaw_zajety(False)
+    assert ekran._przycisk_wycofanie_nabycia.isEnabled()
+    assert ekran._przycisk_wycofanie_dowodu.isEnabled()
+
+
 def test_pozycje_wywozu_z_okna_pokazuja_id_nazwe_i_netto(qtbot, tmp_path, watek_gotowy, pomost_zadan):
     """Przycisk „Pokaż pozycje faktury” idzie przez `pozycje_wywozu_ue` i pokazuje id, nazwę i netto każdej pozycji."""
     cfg, watek = watek_gotowy

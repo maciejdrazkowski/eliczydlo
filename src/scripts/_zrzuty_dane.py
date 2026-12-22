@@ -39,6 +39,7 @@ from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
@@ -417,6 +418,10 @@ def _zasiej_rozliczenia(cfg: core_config.Konfiguracja, conn: sqlite3.Connection)
                 status="przyjete",
                 okres=okres,
             )
+        # Brak JPK w zasiewie: P_39 miesiąca to nadwyżka wpisana usługą jako zero, a nie domyślne zero.
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(
+            conn, okres, "0", kontekst=_kontekst_zasiewu(cfg, f"nadwyżka otwarcia {okres}")
+        )
         wynik = uslugi_podatki.dane_zaliczki(cfg, conn, okres).wynik
         do_wplaty = (
             (wplaty.RODZAJ_SKLADKA_ZDROWOTNA, wynik.skladka_zdrowotna, "Składka zdrowotna"),

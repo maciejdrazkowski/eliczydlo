@@ -195,7 +195,7 @@ def _zatwierdzona_lista_zlecenia(plik: Path) -> None:
         kontekst = kontekst_testowy(reason="zasiew CLI PIT-8AR")
         _stopa(cfg, conn, kontekst)
         umowa_id = _umowa(
-            cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kwota_naleznosci="200,00",
+            cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", naleznosc_umowy_tekst="200,00",
         )
         lista_id = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-11-20", numer="11/2026")
         uslugi_place.dodaj_pozycje_listy_plac(

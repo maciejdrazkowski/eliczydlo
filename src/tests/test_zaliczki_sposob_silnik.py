@@ -136,6 +136,17 @@ def test_przebieg_mieszany_sposobow_odmawia(conn):
     assert blad.value.kod == "podatki.sposob_zaliczek_nieobslugiwany"
 
 
+def test_rok_z_uproszczonym_i_miesiecznym_odmawia_takze_przed_zmiana(conn):
+    # Uproszczone do 31 marca, miesięczne od 1 kwietnia. Przebieg styczeń–luty ma jeden sposób, więc to nie jest
+    # odmowa z przebiegu mieszanego, ale rok ma dwa sposoby i zaliczek za cały rok nie liczy się.
+    _profil(conn, zaliczki_sposob="uproszczone", obowiazuje_do=date(2026, 3, 31))
+    _profil(conn, obowiazuje_od=date(2026, 4, 1), zaliczki_sposob="miesieczne")
+    _remanent(conn)
+    with pytest.raises(PodatkiError) as blad:
+        deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-02", rok=2026, od_dzialalnosci=date(2020, 1, 1))
+    assert blad.value.kod == "podatki.profil.sposob_zaliczek_sprzeczny"
+
+
 def test_miesieczne_bez_wyboru_licza_jak_dotychczas(conn):
     _profil(conn)
     _remanent(conn)

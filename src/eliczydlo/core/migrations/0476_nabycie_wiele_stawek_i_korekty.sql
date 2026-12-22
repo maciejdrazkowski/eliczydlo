@@ -1,0 +1,86 @@
+-- Migracja 0476: nabycie z UE z kilkoma stawkami w jednym dokumencie i korekta nabycia.
+--
+-- Klucz unikalny obejmuje stawkę: faktura dostawcy z dwiema stawkami (np. 23 % i 5 %) ma dwa wiersze
+-- o tym samym dowodzie, a JPK łączy je w jeden wiersz dokumentu (`rejestr_vat.nabycie.zgrupuj_dokumenty`).
+-- `koryguje_id` wskazuje pierwotne nabycie, gdy wiersz jest korektą (kwoty ujemne, ten sam okres).
+-- Klucz z 0356 jest indeksem częściowym na wiersze nieskreślone i taki zostaje, tylko ze stawką: wycofany
+-- dokument można wpisać od nowa.
+--
+-- Migracja stoi po 0356 i 0452, które przebudowują i rozszerzają tę tabelę: przebudowa o niższym numerze
+-- zgubiłaby ich kolumny. Tabela idzie przez kopię z pełną listą kolumn po 0452 (także `srodek_trwaly` z 0321, `wycofane_*` z 0356
+-- i `udzial_pojazdu` z 0452). Dane przepisane bez zmian, licznik id przeniesiony, żeby id usuniętego wpisu
+-- nie wróciło do użycia. Nic poza tą tabelą nie wskazuje na jej wiersze.
+
+ALTER TABLE rejestr_vat_nabycie_towarow RENAME TO rejestr_vat_nabycie_towarow_przed_0476;
+
+CREATE TABLE rejestr_vat_nabycie_towarow (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    okres TEXT NOT NULL,                          -- 'YYYY-MM', wg obowiązku podatkowego
+    rodzaj TEXT NOT NULL CHECK (rodzaj IN ('WNT', 'IMP')),
+    kod_kraju_tin TEXT,                           -- WNT: prefiks numeru VAT UE dostawcy; IMP: NULL
+    nr_kontrahenta TEXT NOT NULL,                 -- WNT: numer VAT UE dostawcy bez kodu kraju; IMP: 'BRAK'
+    nazwa_kontrahenta TEXT NOT NULL,
+    dowod TEXT NOT NULL,                          -- WNT: numer faktury dostawcy; IMP: numer zgłoszenia celnego
+    data_wystawienia TEXT NOT NULL,               -- WNT: wystawienie faktury; IMP: dzień dopuszczenia
+    data_obowiazku TEXT NOT NULL,
+    waluta TEXT NOT NULL,
+    kwota_waluty TEXT NOT NULL,                   -- przy korekcie ujemna
+    kurs TEXT,                                    -- NULL dla PLN
+    tabela_nbp TEXT,                              -- NULL dla PLN
+    netto_pln TEXT NOT NULL,                      -- podstawa w złotych: K_23 albo K_25, K_42; przy korekcie ujemna
+    stawka_vat TEXT NOT NULL CHECK (stawka_vat IN ('23', '8', '5')),
+    podatek_pln TEXT NOT NULL,                    -- K_24 albo K_26, K_43; przy korekcie ujemna
+    entity_id TEXT NOT NULL DEFAULT '',
+    prawo_do_odliczenia TEXT
+        CHECK (prawo_do_odliczenia IN ('pelne', 'czesciowe', 'brak')),
+    proporcja_odliczenia TEXT
+        CHECK (proporcja_odliczenia IS NULL OR prawo_do_odliczenia = 'czesciowe'),
+    vat_do_odliczenia_pln TEXT,
+    srodek_trwaly INTEGER
+        CHECK (srodek_trwaly IS NULL OR srodek_trwaly IN (0, 1)),
+    wycofane_dnia TEXT,
+    wycofane_uzasadnienie TEXT,
+    udzial_pojazdu TEXT
+        CHECK (udzial_pojazdu IS NULL OR udzial_pojazdu = 'nieznany'
+               OR (CAST(udzial_pojazdu AS REAL) > 0 AND CAST(udzial_pojazdu AS REAL) <= 1)),
+    koryguje_id INTEGER REFERENCES rejestr_vat_nabycie_towarow (id),
+    CHECK ((rodzaj = 'WNT' AND kod_kraju_tin IS NOT NULL)
+        OR (rodzaj = 'IMP' AND kod_kraju_tin IS NULL)),
+    CHECK ((wycofane_dnia IS NULL) = (wycofane_uzasadnienie IS NULL))
+);
+
+INSERT INTO rejestr_vat_nabycie_towarow (
+    id, okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, dowod,
+    data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp,
+    netto_pln, stawka_vat, podatek_pln, entity_id,
+    prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly,
+    wycofane_dnia, wycofane_uzasadnienie, udzial_pojazdu
+)
+    SELECT
+    id, okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, dowod,
+    data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp,
+    netto_pln, stawka_vat, podatek_pln, entity_id,
+    prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly,
+    wycofane_dnia, wycofane_uzasadnienie, udzial_pojazdu
+      FROM rejestr_vat_nabycie_towarow_przed_0476;
+
+DELETE FROM sqlite_sequence WHERE name = 'rejestr_vat_nabycie_towarow';
+INSERT INTO sqlite_sequence (name, seq)
+    SELECT 'rejestr_vat_nabycie_towarow', seq FROM sqlite_sequence
+     WHERE name = 'rejestr_vat_nabycie_towarow_przed_0476';
+
+DROP TABLE rejestr_vat_nabycie_towarow_przed_0476;
+
+CREATE INDEX idx_rejestr_vat_nabycie_towarow_okres ON rejestr_vat_nabycie_towarow (okres);
+
+CREATE UNIQUE INDEX uq_rejestr_vat_nabycie_towarow_aktywny
+    ON rejestr_vat_nabycie_towarow (rodzaj, nr_kontrahenta, dowod, stawka_vat) WHERE wycofane_dnia IS NULL;
+
+CREATE TRIGGER trg_rejestr_vat_nabycie_towarow_entity_id
+AFTER INSERT ON rejestr_vat_nabycie_towarow
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE rejestr_vat_nabycie_towarow
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;

@@ -154,7 +154,9 @@ def test_okno_pokazuje_komu_i_ile_wlasciciel_jest_winien_za_miesiac(
     (PIT-36L, Składka zdrowotna, VAT), każdy z nazwą urzędu tam, gdzie
      potrafi ją rozstrzygnąć — kolumna „Odbiorca" pokazuje PRAWDZIWĄ
     nazwę z wykazu, nie sam kod, nie pustkę, nie wyjątek."""
-    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    # Suma „Razem” czyta kwotę VAT, a ta wymaga wpisanej nadwyżki P_39 (firma od 14.07 nie ma deklaracji za lipiec).
+    _zasiej_nadwyzke_zero(sciezka_bazy)
     try:
         ekran = EkranPlatnosciMiesiaca(cfg, watek)
         qtbot.addWidget(ekran)
@@ -368,9 +370,22 @@ def test_podmiot_zmieniony_w_trakcie_ladowania_zdejmuje_zaslone(qtbot, tmp_path,
 # --- Kod QR ----------------------------------------------------------------
 
 
+def _zasiej_nadwyzke_zero(sciezka_bazy) -> None:
+    """P_39 za `OKRES` wpisane zerem przez `uslugi.jpk.ustaw_nadwyzke_otwarcia` (to samo, co CLI
+    `jpk nadwyzka-otwarcia --kwota 0`). Firma startuje 14.07, więc deklaracji za lipiec w programie nie ma
+    i bez tego wpisu kwota VAT za sierpień jest nieznana, a z nią suma „Razem”."""
+    from eliczydlo.uslugi import jpk as uslugi_jpk
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
+    finally:
+        conn.close()
+
+
 def _zasiej_vat_okresu(sciezka_bazy) -> None:
     """Faktura sprzedaży 1000 netto / 230 VAT w `OKRES` — pozycja VAT kroku 6
-    dostaje kwotę „do zapłaty” 230,00 zł (zasiew jak w `test_przelew_qr.py`)."""
+    dostaje kwotę „do zapłaty” 230,00 zł (zasiew jak w `test_przelew_qr.py`), z nadwyżką P_39 zerem."""
     from eliczydlo.rejestr_vat import model as rv
     from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
@@ -380,6 +395,7 @@ def _zasiej_vat_okresu(sciezka_bazy) -> None:
         rv.zasilanie_sprzedaz(conn, faktura_id)
     finally:
         conn.close()
+    _zasiej_nadwyzke_zero(sciezka_bazy)
 
 
 def _zasiej_przychod_okresu(sciezka_bazy) -> None:
@@ -419,6 +435,10 @@ def test_adapter_zapisz_kod_qr_przelewu_zapisuje_png(tmp_path, conn, kontekst):
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/8", data="2026-08-05")
     rv.zasilanie_sprzedaz(conn, faktura_id)
 
+    from eliczydlo.uslugi import jpk as uslugi_jpk
+
+    # Kwota VAT za OKRES wymaga nadwyżki P_39; firma od 14.07 nie ma deklaracji za lipiec, więc wpisujemy zero.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst)
     wynik = polecenia.zapisz_kod_qr_przelewu(cfg, conn, OKRES, "vat", kontekst=kontekst)
 
     assert wynik.okres == OKRES and wynik.rodzaj == "vat"

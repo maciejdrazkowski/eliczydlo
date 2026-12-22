@@ -9,6 +9,7 @@ daje pozycję bez kwoty z opisem, a nie zgadniętą kwotę.
 JPK_V7K (podatnik kwartalny): deklaracja kwartalna jest w pliku za ostatni miesiąc kwartału (3, 6, 9, 12),
 więc tylko złożenia tych miesięcy niosą P_51. Pozycja ma okres tego miesiąca, a wpłatę kwartału czyta się
 za ten sam okres, tak jak `zaleglosci` (art. 103 ust. 2 ustawy o VAT: jedna wpłata za kwartał).
+Nieaktualne obniżenie z art. 108d daje pozycję bez kwoty tylko dla swojego okresu; pozostałe okresy liczą się normalnie.
 
 Termin zwrotu (art. 77 § 2 pkt 3 OP i § 1 pkt 6 lit. a OP w brzmieniu z ustawy z 29.05.2026, Dz.U. 2026 poz. 846):
 - korekta złożona do upływu terminu na deklarację: 3 miesiące od jej złożenia (§ 2 pkt 3);
@@ -33,6 +34,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
@@ -58,6 +60,8 @@ class Nadplata:
     #: `None` razem z `kwota`: bez kwoty nie ma terminu do pokazania.
     termin: date | None
     opis: str
+    #: Pozycja bez kwoty przez nieaktualne obniżenie z art. 108d: naprawa to wpis obniżenia, nie deklaracja.
+    obnizenie_nieaktualne: bool = False
 
 
 def _dodaj_miesiace(dzien: date, miesiace: int) -> date:
@@ -208,8 +212,26 @@ def _pozycje_rodzaju(conn: sqlite3.Connection, rodzaj: str, warunek: str, tabela
                 )
             )
             continue
-        # Należność po obniżeniu z art. 108d: wpłata P_51 pomniejszonej o S nie jest nadpłatą.
-        nalezne = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwota_korekty)
+        # Należność po obniżeniu z art. 108d: wpłata P_51 pomniejszona o S nie jest nadpłatą.
+        try:
+            nalezne = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwota_korekty)
+        except NieprawidloweDaneError as blad:
+            if blad.kod != jpk_dane.KOD_OBNIZENIE_NIEAKTUALNE:
+                raise
+            # Odmowa dotyczy tego jednego okresu: jego nieaktualny wpis nie chowa nadpłat z innych okresów.
+            wynik.append(
+                Nadplata(
+                    okres=okres,
+                    rodzaj=rodzaj,
+                    korekta_zlozona=korekta,
+                    pierwotna_zlozona=pierwotna,
+                    kwota=None,
+                    termin=None,
+                    opis=f"Nadpłata VAT za {okres_opis} nie jest policzona. {blad}",
+                    obnizenie_nieaktualne=True,
+                )
+            )
+            continue
         wplacono = wplaty.sumy_po_okresach(
             conn, rodzaj=wplaty.RODZAJ_VAT, rok=int(okres[:4])
         ).get(okres, Decimal("0"))

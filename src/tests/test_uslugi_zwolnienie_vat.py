@@ -994,13 +994,16 @@ def _sprzedaz_przed_i_po_15_wrzesnia(conn: sqlite3.Connection) -> None:
 
 
 def _faktura_do_ostrzezenia(dzien: date, netto: str, tryb: str = "zwolniony_113") -> SimpleNamespace:
-    """`ostrzezenia_dla_faktury` czyta z `DaneFaktury` tylko pięć pól; reszta
-    faktury nie wpływa na ostrzeżenie o limicie."""
+    """Atrapa `DaneFaktury` dla ostrzeżeń i odmowy zw. Pola, które czyta `_dzien_obowiazku_faktury`,
+    mają wartości prawdziwe dla zwykłej sprzedaży zw: bez usługi z art. 19a ust. 5 pkt 4 i bez terminu płatności,
+    tak jak domyślne wartości `DaneFaktury`."""
     return SimpleNamespace(
         tryb_vat=tryb,
         data_sprzedazy=dzien,
         data_wystawienia=dzien,
         usluga_budowlana=False,
+        usluga_art19a_5pkt4=False,
+        termin_platnosci=None,
         netto=Decimal(netto),
         # Owijacz sprawdza też zwolnienie SME (`uslugi.sme.zastosuj_zwolnienie`); bez SME faktura go nie ma.
         zwolnienie_sme_kraj=None,
@@ -1333,3 +1336,105 @@ def test_czynny_od_lat_nad_limitem_nie_daje_utraty_w_roku(conn, tmp_path: Path):
 
     assert zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2026) is None
     assert zwolnienie_vat.licznik(cfg, conn, rok=2026, dzisiaj=date(2026, 3, 10)) is None
+
+
+def _czynny_do_konca_roku(conn: sqlite3.Connection, *, od: date, do: date) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        obowiazuje_do=do,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+    )
+
+
+def test_korekta_w_tym_samym_roku_ponizej_limitu_nie_odbiera_zwolnienia_od_stycznia(conn, tmp_path: Path):
+    # Ręcznie: 250 000,00 zł w czerwcu i −20 000,00 zł we wrześniu 2026 r. dają za rok 230 000,00 zł, czyli mniej niż
+    # limit 240 000,00 zł. W ciągu roku suma była wyższa od limitu, ale o roku 2027 decyduje wartość całego roku.
+    _czynny_do_konca_roku(conn, od=date(2020, 1, 1), do=date(2026, 12, 31))
+    _profil_zwolniony(conn, od=date(2027, 1, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2026/1", data="2026-06-10")
+    _sprzedaz(conn, "23", "-20000.00", numer="FV/2026/2", data="2026-09-10")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2020, 1, 1))
+
+    assert zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2027) is None
+
+
+def test_sprzedaz_ponad_limit_w_2026_odbiera_zwolnienie_od_2027_mimo_czynnosci_w_2026(conn, tmp_path: Path):
+    # Ręcznie: sprzedaż 2026 r. 900 000,00 zł netto (K_19) > limit 2026 z rejestru 240 000,00 zł. Firma czynna
+    # do 31.12.2026, od 1.01.2027 zwolniona. Zwolnienia w 2027 r. nie ma: art. 113 ust. 1 wymaga, by sprzedaż
+    # roku poprzedniego nie przekroczyła limitu, niezależnie od tego, czy firma była wtedy czynna.
+    _czynny_do_konca_roku(conn, od=date(2020, 1, 1), do=date(2026, 12, 31))
+    _profil_zwolniony(conn, od=date(2027, 1, 1))
+    _sprzedaz(conn, "23", "900000.00", numer="FV/2026/1", data="2026-06-10")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2020, 1, 1))
+
+    utrata = zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2027)
+
+    assert isinstance(utrata, zwolnienie_vat.UtrataPrawaWRoku)
+    assert utrata.suma == Decimal("900000.00")
+    assert utrata.limit == Decimal("240000.00")
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2027, 1, 5)) == "utrata"
+    odmowa = zwolnienie_vat.odmowa_zw_po_przekroczeniu(
+        cfg, conn, _faktura_do_ostrzezenia(date(2027, 1, 5), "1000.00")
+    )
+    assert odmowa is not None
+    assert "nie przysługuje w 2027 r." in odmowa
+
+
+def test_firma_czynna_w_obu_latach_nie_dostaje_utraty(conn, tmp_path: Path):
+    # Ręcznie: sprzedaż 2026 r. 900 000,00 zł netto, ale firma czynna przez cały 2026 i 2027 r. Zwolnienia nie
+    # było, więc nie ma czego utracić: ani pozycji, ani statusu `utrata`, ani odmowy zw.
+    _profil_czynny_od(conn, date(2020, 1, 1))
+    _sprzedaz(conn, "23", "900000.00", numer="FV/2026/1", data="2026-06-10")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2020, 1, 1), status_vat="czynny")
+
+    assert zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2027) is None
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2027, 1, 5)) == "czynny"
+    assert zwolnienie_vat.licznik(cfg, conn, rok=2027, dzisiaj=date(2027, 1, 5)) is None
+
+
+def test_pusty_status_w_configu_bez_profilu_to_nieustalony_nie_zgadniety(conn, tmp_path: Path):
+    # Start firmy zostawia `[dzialalnosc] status_vat = ""` (uslugi/inicjacja.py), a profilu jeszcze nie ma.
+    # Status na dzień nie jest ani czynny, ani zwolniony, ani niezarejestrowany: program go nie zgaduje.
+    cfg = _cfg(tmp_path, status_vat="")
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 9, 5)) == "nieustalony"
+
+
+def test_najem_art19a_ust5_pkt4_liczy_limit_dniem_wystawienia_a_zwykla_usluga_dniem_wykonania(conn):
+    # Najem (art. 19a ust. 5 pkt 4 lit. b) ma obowiązek z wystawieniem faktury. Faktura za grudzień 2026 r.
+    # wystawiona w terminie 5.01.2027 r. (termin płatności 20.01.2027 r.) ma obowiązek 5.01.2027 r., więc wchodzi
+    # do limitu 2027 r., jak w rejestrze VAT.
+    # Zwykła usługa z tymi samymi datami (ust. 1) ma obowiązek w dniu wykonania: 31.12.2026 r.
+    najem = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2027/1", data="2027-01-05", pozycje=(("zw", "1000.00", "0.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET tryb_vat = 'zwolniony_113', data_sprzedazy = '2026-12-31', "
+        "usluga_art19a_5pkt4 = 1, termin_platnosci = '2027-01-20' WHERE id = ?",
+        (najem,),
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, najem)
+
+    zwykla = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2027/2", data="2027-01-05", pozycje=(("zw", "500.00", "0.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET tryb_vat = 'zwolniony_113', data_sprzedazy = '2026-12-31', "
+        "termin_platnosci = '2027-01-20' WHERE id = ?",
+        (zwykla,),
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, zwykla)
+
+    assert [(w.numer, w.dzien, w.netto) for w in zwolnienie_vat._wiersze_roku(conn, 2027)] == [
+        ("FV/2027/1", date(2027, 1, 5), Decimal("1000.00"))
+    ]
+    assert [(w.numer, w.dzien, w.netto) for w in zwolnienie_vat._wiersze_roku(conn, 2026)] == [
+        ("FV/2027/2", date(2026, 12, 31), Decimal("500.00"))
+    ]

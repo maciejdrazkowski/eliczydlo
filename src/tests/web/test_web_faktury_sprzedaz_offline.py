@@ -15,10 +15,14 @@ from decimal import Decimal
 import httpx
 import pytest
 
+from eliczydlo.bledy import KsefError
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import dosylka as ksef_dosylka
+from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.worker import petla
@@ -255,7 +259,8 @@ def test_blad_domkniecia_nie_przerywa_partii_i_wraca_w_wyniku(baza_ksiegowa, ust
     )
 
     assert [p.dosylka.faktura_id for p in pozycje] == [pierwsza, druga]
-    assert pozycje[0].blad_domkniecia is not None and "OSError" in pozycje[0].blad_domkniecia
+    assert pozycje[0].blad_domkniecia is None
+    assert pozycje[0].blad_eksportu is not None and "OSError" in pozycje[0].blad_eksportu
     assert pozycje[1].blad_domkniecia is None and pozycje[1].uzupelniono_teraz
     assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", druga) == [("przyjeta",)]
 
@@ -284,6 +289,119 @@ def test_wyjatek_wysylki_w_srodku_partii_oddaje_zapisane_pozycje(baza_ksiegowa, 
     assert [p.dosylka.faktura_id for p in blad.value.pozycje] == [pierwsza]
     assert blad.value.pozycje[0].kpir_wpis_id is not None
     assert wiersze(baza_ksiegowa, "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_id = ?", pierwsza) == [(_NR_KSEF,)]
+
+
+def test_odmowa_przed_wysylka_zostaje_pierwotnym_kodem(baza_ksiegowa, ustawienia, monkeypatch):
+    """E088. Otwarta próba blokuje dosyłkę przed pierwszą wysyłką: nic nie poszło, więc wyjątek nie jest
+    opakowany w `DosylkaPrzerwanaError` i zachowuje kod odmowy. Dane fikcyjne."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    numer = wiersze(baza_ksiegowa, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", faktura_id)[0][0]
+    _podstaw_ksef(monkeypatch)
+    with transakcja(baza_ksiegowa):
+        ksef_proba.otworz_probe(baza_ksiegowa, faktura_id, numer, "test")
+
+    with pytest.raises(KsefError) as blad:
+        uslugi_ksef.dosylka_i_eksportuj(
+            ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+        )
+
+    assert not isinstance(blad.value, uslugi_ksef.DosylkaPrzerwanaError)
+    assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"
+
+
+def test_blad_na_drugiej_fakturze_podaje_pierwsza_z_numerem_ksef(baza_ksiegowa, ustawienia, monkeypatch):
+    """E088. Pierwsza faktura jest już w KSeF z numerem, druga kończy się błędem sieci. Strona i okno widzą tylko
+    komunikat wyjątku, więc musi on nieść numer pierwszej i wskazać otwartą próbę drugiej bez rady o ponowieniu."""
+    pierwsza = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    _kolejna_faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    _podstaw_ksef(monkeypatch)
+    wyslane: list[int] = []
+
+    def wyslij_druga_pada(*args, **kwargs):
+        wyslane.append(1)
+        if len(wyslane) == 2:
+            raise httpx.ConnectError("brak polaczenia")
+        return _WynikPrzyjety()
+
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", wyslij_druga_pada)
+    with pytest.raises(uslugi_ksef.DosylkaPrzerwanaError) as blad:
+        uslugi_ksef.dosylka_i_eksportuj(
+            ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+        )
+
+    numer_pierwszej = wiersze(baza_ksiegowa, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", pierwsza)[0][0]
+    komunikat = str(blad.value)
+    assert f"{numer_pierwszej} (numer KSeF {_NR_KSEF})" in komunikat
+    assert "ksef rozstrzygnij --proba" in komunikat
+    assert "Ponów" not in komunikat
+
+
+def test_blad_pdf_nie_jest_bledem_kolumny_3(baza_ksiegowa, ustawienia, monkeypatch):
+    """E088. Błąd zapisu PDF po przyjęciu numeru KSeF nie udaje błędu kolumny 3: kolumna jest zapisana, a odmowa
+    PDF-u wraca w wizualizacji i idzie do dziennika, skąd `faktury dokoncz-ksiegowanie` odtworzy dokument."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    _podstaw_ksef(monkeypatch)
+
+    def pdf_z_bledem(*args, **kwargs):
+        raise OSError("dysk pełny")
+
+    monkeypatch.setattr(uslugi_faktury, "odswiez_wizualizacje", pdf_z_bledem)
+    (pozycja,) = uslugi_ksef.dosylka_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    )
+
+    assert pozycja.blad_domkniecia is None and pozycja.blad_eksportu is None
+    assert pozycja.wizualizacja.powod_odmowy is not None and "OSError" in pozycja.wizualizacja.powod_odmowy
+    assert wiersze(baza_ksiegowa, "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_id = ?", faktura_id) == [(_NR_KSEF,)]
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_dosylka_ksef.nie_dokonczono'",
+    ) == [(1,)]
+
+
+def test_blad_eksportu_zostawia_kolumne_3_i_nazywa_droge_naprawy(baza_ksiegowa, ustawienia, monkeypatch):
+    """E088. Kolumna 3 jest zapisana, więc dosyłka jej nie ponowi. Eksport KPiR ma w komunikacie drogę, która
+    naprawdę działa: `faktury dokoncz-ksiegowanie`, czyli odtworzenie z dziennika bez wysyłki."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    _podstaw_ksef(monkeypatch)
+
+    def eksport_pada(*args, **kwargs):
+        raise OSError("eksport zablokowany")
+
+    monkeypatch.setattr(uslugi_ksef, "eksportuj_po_zmianie", eksport_pada)
+    (pozycja,) = uslugi_ksef.dosylka_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    )
+
+    assert pozycja.blad_domkniecia is None
+    assert pozycja.blad_eksportu is not None and "eksport KPiR NIE wykonany" in pozycja.blad_eksportu
+    assert f"faktury dokoncz-ksiegowanie --faktura {faktura_id}" in pozycja.blad_eksportu
+    assert wiersze(baza_ksiegowa, "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_id = ?", faktura_id) == [(_NR_KSEF,)]
+
+
+def test_blad_kolumny_3_nadrabia_nastepna_dosylka(baza_ksiegowa, ustawienia, monkeypatch):
+    """E088. Zapis kolumny 3 nie powiódł się: kolumna zostaje pusta, a następna dosyłka ją nadrabia, tak jak
+    obiecuje komunikat."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    _podstaw_ksef(monkeypatch)
+    oryginalny = kpir_zamkniecie.uzupelnij_nr_ksef
+
+    def kolumna_3_pada(*args, **kwargs):
+        raise OSError("zapis kolumny 3")
+
+    monkeypatch.setattr(kpir_zamkniecie, "uzupelnij_nr_ksef", kolumna_3_pada)
+    (pierwsza,) = uslugi_ksef.dosylka_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    )
+    assert pierwsza.blad_domkniecia is not None and "zapis kolumny 3" in pierwsza.blad_domkniecia
+    assert wiersze(baza_ksiegowa, "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_id = ?", faktura_id) == [(None,)]
+
+    monkeypatch.setattr(kpir_zamkniecie, "uzupelnij_nr_ksef", oryginalny)
+    (nadrobiona,) = uslugi_ksef.dosylka_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    )
+    assert nadrobiona.nadrobienie and nadrobiona.blad_domkniecia is None
+    assert wiersze(baza_ksiegowa, "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_id = ?", faktura_id) == [(_NR_KSEF,)]
 
 
 def test_domkniecie_po_numerze_z_sesji_uzupelnia_kolumne_3(baza_ksiegowa, ustawienia):
@@ -393,7 +511,7 @@ def test_odmowa_przypadku_wraca_409_i_nic_nie_zapisuje(klient, csrf_sesji, ustaw
             "zakonczono": "2026-08-25",
         },
     )
-    assert "nie została wykonana drugi raz" not in tekst_widoczny(poprawiony.text)
+    assert "nic nie zapisano drugi raz" not in tekst_widoczny(poprawiony.text)
     assert wiersze(
         baza_ksiegowa,
         "SELECT offline_przypadek, offline_przypadek_zakonczono FROM faktura_sprzedazy WHERE id = ?",
@@ -463,6 +581,19 @@ def test_zapisanego_srodowiska_strona_poprawia_dopoki_offline(klient, csrf_sesji
     assert wiersze(
         baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id
     ) == [("prod",)]
+
+
+def test_karta_offline_pokazuje_zapisane_srodowisko_nad_wyborem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Faktura offline ma zapisane środowisko 'test'. Karta pokazuje je nad wyborem i nie mówi, że go brakuje.
+    Bez tego użytkownik wybrałby 'prod', nadpisał zapis, a dosyłka wysłałaby fakturę do produkcyjnego KSeF."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+
+    strona = klient.get(f"/faktury-sprzedaz/{faktura_id}")
+
+    assert strona.status_code == 200
+    assert "Zapisane środowisko tej faktury: test." in strona.text
+    assert "Faktura sprzed migracji 0277" not in strona.text
+    assert f'action="/faktury-sprzedaz/{faktura_id}/srodowisko-offline"' in strona.text
 
 
 @pokrywa_mutacje("ustaw_srodowisko_offline")

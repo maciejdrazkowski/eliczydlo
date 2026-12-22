@@ -153,6 +153,40 @@ def test_potwierdzony_przycisk_zleca_korekte_adapterem_z_napisami(
     assert wolania[0]["srodowisko"] == "prod"
 
 
+@pytest.mark.parametrize(
+    "przyczyna_od_wystawienia, data_przyczyny, oczekiwana_przyczyna, oczekiwana_data",
+    [("nie", "2026-10-15", False, "2026-10-15"), ("", "", None, None)],
+)
+def test_przyczyna_od_wystawienia_i_data_przyczyny_trafiaja_do_adaptera(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch,
+    przyczyna_od_wystawienia, data_przyczyny, oczekiwana_przyczyna, oczekiwana_data,
+):
+    """Wybór „nie” w pytaniu o przyczynę od wystawienia i data, w której przyczyna powstała, idą z okna do adaptera:
+    „nie” jako False, a pusty wybór i pusta data jako None (okno zamienia pusty napis na None)."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek, srodowisko="prod")
+    _wypelnij(ekran)
+    ekran._przyczyna_od_wystawienia.setCurrentIndex(ekran._przyczyna_od_wystawienia.findData(przyczyna_od_wystawienia))
+    ekran._data_przyczyny.setText(data_przyczyny)
+
+    wolania: list[dict] = []
+
+    def _przechwyc(*args, **kwargs):
+        wolania.append(kwargs)
+        return _wynik()
+
+    monkeypatch.setattr(polecenia, "koryguj_fakture_z_formularza", _przechwyc)
+    monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *a, **k: True)
+
+    _wybierz_typ(ekran, 2)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_KORYGUJ, timeout=5000):
+        ekran._przycisk_koryguj.click()
+
+    assert len(wolania) == 1
+    assert wolania[0]["przyczyna_od_wystawienia"] is oczekiwana_przyczyna
+    assert wolania[0]["data_przyczyny"] == oczekiwana_data
+
+
 def test_anulowane_potwierdzenie_nie_zleca_korekty(qtbot, watek_gotowy, monkeypatch):
     cfg, watek = watek_gotowy
     ekran = _ekran(qtbot, cfg, watek)

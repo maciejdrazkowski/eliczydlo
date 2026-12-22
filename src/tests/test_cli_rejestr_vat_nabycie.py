@@ -206,3 +206,32 @@ def test_stawka_krajowa_dla_nieistniejacej_faktury_odmawia(repo, capsys):
     argv = ["rejestr-vat", "stawka-krajowa", "--faktura", "999", "--cena", "netto", "--stawka", "23"]
     assert _uruchom(repo, *argv) == 1
     assert capsys.readouterr().out.startswith("BŁĄD: ")
+
+
+def test_nabycie_wycofaj_z_wiersza_polecen_zostawia_wpis_ze_sladem(repo, capsys):
+    # Import 7400 zł z 05.09.2026 (okres 2026-09), potem wycofanie: wpis zostaje, komunikat mówi które nabycie.
+    argv_zapis = [
+        "rejestr-vat", "nabycie-import",
+        "--dowod", "23PL123456789012ABC",
+        "--dostawca", "Shenzhen Parts Ltd",
+        "--data-dopuszczenia", "2026-09-05",
+        "--kwota", "7400",
+        "--stawka", "23",
+        "--odliczenie", "pelne",
+        "--srodek-trwaly", "nie",
+    ]
+    assert _uruchom(repo, *argv_zapis) == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "rejestr-vat", "nabycie-wycofaj", "--id", "1", "--uzasadnienie", "zły dokument") == 0
+
+    assert capsys.readouterr().out.strip() == "Wycofano nabycie id=1 za 2026-09."
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        wiersz = conn.execute(
+            "SELECT wycofane_dnia, wycofane_uzasadnienie FROM rejestr_vat_nabycie_towarow WHERE id = 1"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert wiersz[1] == "zły dokument"
+    assert wiersz[0] is not None

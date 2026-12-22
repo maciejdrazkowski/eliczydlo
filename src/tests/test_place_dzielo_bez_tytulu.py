@@ -97,6 +97,7 @@ def _dzielo(cfg, conn, dzielo_na_rzecz_pracodawcy: bool | None = False) -> int:
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
+        naleznosc_umowy_tekst="5000,00",
     )
 
 
@@ -123,7 +124,7 @@ def test_dzielo_bez_tytulu_przechodzi_zatwierdzenie_i_nie_trafia_do_dra(jdg, rej
     lista = _lista(cfg, conn)
     pozycja = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
-    )
+    ).id
     _zatwierdz(cfg, conn, lista)
 
     assert uslugi_place.odczytaj_liste_plac(conn, lista).status == "zatwierdzona"
@@ -145,6 +146,23 @@ def test_dzielo_bez_tytulu_przechodzi_zatwierdzenie_i_nie_trafia_do_dra(jdg, rej
     (wiersz,) = place_pit11.pozycje_zatwierdzone_roku(conn, 2027)
     assert wiersz.rodzaj == "umowa_o_dzielo"
     assert (wiersz.brutto, wiersz.kup, wiersz.zaliczka) == (Decimal("5000"), Decimal("1000"), 480)
+
+
+def test_dzielo_bez_tytulu_koniec_umowy_po_wyplacie_przechodzi(jdg, rejestr_2027):
+    """Dzieło bez kodu tytułu nie ma składek do DRA, więc koniec umowy, który wycina miesiąc wypłaty (kwiecień 2027),
+    nie jest blokowany. Przy umowie z kodem ta sama zmiana odmawia (`test_place_lista`)."""
+    cfg, conn = jdg
+    umowa = _dzielo(cfg, conn)
+    lista = _lista(cfg, conn)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
+    )
+    _zatwierdz(cfg, conn, lista)
+
+    uslugi_place.zakoncz_umowe_placowa(
+        cfg, conn, kontekst=kontekst_testowy("koniec"), umowa_id=umowa, obowiazuje_do_tekst="2027-03-31"
+    )
+    assert conn.execute("SELECT obowiazuje_do FROM umowa_placowa").fetchone() == ("2027-03-31",)
 
 
 def test_dzielo_z_wlasnym_pracodawca_odmawia_przy_zapisie(jdg, rejestr_2027):
@@ -245,6 +263,7 @@ def test_zatwierdzenie_odmawia_gdy_wykonawca_wskaze_pracodawce_po_pozycji(jdg, r
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         dzielo_na_rzecz_pracodawcy=True,
+        naleznosc_umowy_tekst="5000,00",
         pit2_platnikow=1,
         wniosek_31c=False,
     )
@@ -282,6 +301,7 @@ def test_dzielo_sprzed_migracji_bez_odpowiedzi_odmawia_liste_z_poleceniem(jdg, r
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         dzielo_na_rzecz_pracodawcy=False,
+        naleznosc_umowy_tekst="5000,00",
         pit2_platnikow=1,
         wniosek_31c=False,
     )

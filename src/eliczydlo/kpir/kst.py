@@ -170,15 +170,9 @@ def _reszta(symbol: str, pasujace: list[rejestr_regul.WierszWykazu]) -> list[rej
     ]
 
 
-def stawka_z_wykazu(kst: str, na_dzien: date) -> Decimal:
-    """Roczna stawka amortyzacyjna z Wykazu dla symbolu KŚT na dany dzień.
-
-    Bierze najdłuższy symbol Wykazu, który jest początkiem symbolu KŚT.
-    Gdy ten najdłuższy symbol występuje w dwóch pozycjach z różnymi
-    stawkami (np. 745: 14 % i 18 %), program nie wybiera: odmawia, a
-    stawkę podaje wołający wprost. Wiersz węższy niż rodzaj (`wezszy_niz_rodzaj`,
-    np. kioski w 103) też jest odmową: jego stawka nie należy do całego rodzaju.
-    Brak symbolu w Wykazie to odmowa, nigdy stawka domyślna."""
+def _stawki_symbolu(kst: str, na_dzien: date) -> set[Decimal]:
+    """Stawki wierszy o najdłuższym symbolu Wykazu, który jest początkiem symbolu KŚT. Wiersz węższy
+    niż rodzaj (`wezszy_niz_rodzaj`, np. kioski w 103) jest odmową: jego stawka nie należy do całego rodzaju."""
     pasujace = _pasujace_wiersze(kst, na_dzien)
     najdluzszy = max(len(w.symbol_kst) for w in pasujace)
     najlepsze = [w for w in pasujace if len(w.symbol_kst) == najdluzszy]
@@ -189,7 +183,19 @@ def stawka_z_wykazu(kst: str, na_dzien: date) -> Decimal:
             _komunikat_wezszego_wyjatku(kst, wezsze, pasujace),
             kod="kpir.kst_wezszy_wyjatek",
         )
-    kandydaci = {w.stawka for w in najlepsze}
+    return {w.stawka for w in najlepsze}
+
+
+def stawka_z_wykazu(kst: str, na_dzien: date) -> Decimal:
+    """Roczna stawka amortyzacyjna z Wykazu dla symbolu KŚT na dany dzień.
+
+    Bierze najdłuższy symbol Wykazu, który jest początkiem symbolu KŚT.
+    Gdy ten najdłuższy symbol występuje w dwóch pozycjach z różnymi
+    stawkami (np. 745: 14 % i 18 %), program nie wybiera: odmawia, a
+    stawkę podaje wołający wprost. Wiersz węższy niż rodzaj (`wezszy_niz_rodzaj`,
+    np. kioski w 103) też jest odmową: jego stawka nie należy do całego rodzaju.
+    Brak symbolu w Wykazie to odmowa, nigdy stawka domyślna."""
+    kandydaci = _stawki_symbolu(kst, na_dzien)
     if len(kandydaci) > 1:
         opcje = ", ".join(f"{(s * 100).normalize():f} %" for s in sorted(kandydaci))
         raise KpirError(
@@ -198,6 +204,19 @@ def stawka_z_wykazu(kst: str, na_dzien: date) -> Decimal:
             kod="kpir.kst_niejednoznaczny",
         )
     return kandydaci.pop()
+
+
+def stawka_obnizki_odniesienia(kst: str, na_dzien: date, samochod_osobowy: bool) -> Decimal:
+    """Stawka Wykazu, od której liczy się obniżka stawki (art. 22i ust. 5 ustawy o PIT, art. 16i ust. 5 CIT).
+
+    Symbol z jedną stawką to ta stawka. Symbol z dwiema (745: trolejbusy i samochody ciężarowe 14 %,
+    pozostałe samochody 18 %) ma dwie pozycje: samochód osobowy należy do pozycji „pozostałe”, czyli
+    do wyższej stawki. Bez kategorii program nie wie, której pozycji składnik należy, więc obniżka
+    musi być niższa od obu (niższa stawka). Nie zgaduje."""
+    kandydaci = _stawki_symbolu(kst, na_dzien)
+    if len(kandydaci) == 1:
+        return next(iter(kandydaci))
+    return max(kandydaci) if samochod_osobowy else min(kandydaci)
 
 
 def stawka_do_zmiany_na_rok(kst: str, stawka_skladnika: Decimal, na_dzien: date) -> Decimal:

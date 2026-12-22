@@ -26,10 +26,13 @@ from pathlib import Path
 
 import pytest
 
+from cryptography.hazmat.primitives.asymmetric import ec
+
 from eliczydlo.__main__ import main
 from eliczydlo.bledy import FakturyError, KsiegiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.sekrety import CertyfikatOffline
 from eliczydlo.faktury import kartoteka as fak_kartoteka
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
@@ -98,6 +101,11 @@ def _szablon(conn, **nadpisania):
         co_ile_miesiecy=1,
         dzien_wystawienia=5,
         od=date(2026, 1, 5),
+        # Znaczniki usługi nie mają wartości domyślnych w usłudze, więc test podaje je wprost.
+        tp=False,
+        usluga_budowlana=False,
+        usluga_art19a_5pkt4=False,
+        usluga_okresowa=False,
     )
     parametry.update(nadpisania)
     return uslugi_kartoteka.dodaj_szablon(conn, kontekst=kontekst_testowy("szablon"), **parametry)
@@ -763,6 +771,58 @@ def test_plan_kpir_z_przychodem_po_zakonczeniu_odmawia_przed_numerem(tmp_path, c
         tmp_path,
         dzialalnosc={"data_rozpoczecia": date(2026, 1, 1), "data_zakonczenia": date(2027, 9, 30)},
     )
+    with pytest.raises(KpirError) as blad:
+        uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
+            cfg, conn, data_sprzedazy=date(2027, 10, 1), data_wystawienia=date(2027, 10, 1), okresowa=False
+        )
+    assert blad.value.kod == "kpir.po_zakonczeniu"
+
+
+def _zapisz_ryczalt(conn: sqlite3.Connection, *, od: date) -> None:
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+
+def test_plan_ryczaltowca_bez_remanentu_nie_odmawia_przed_numerem(tmp_path, conn):
+    """Ryczałt nie prowadzi KPiR, więc brak remanentu początkowego 2027 nie blokuje planu: przychód idzie do
+    ewidencji ryczałtu. Ten sam plan bez profilu ryczałtu odmawia `kpir.remanent_wymagany`, więc o odmowie
+    decyduje forma, a nie stan remanentu. Bez poprawki plan ryczałtowca odmawiał przed numerem."""
+    from eliczydlo.bledy import KpirError
+
+    cfg = _cfg(tmp_path)
+    data = date(2027, 3, 10)
+    with pytest.raises(KpirError) as blad:
+        uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
+            cfg, conn, data_sprzedazy=data, data_wystawienia=data, okresowa=False
+        )
+    assert blad.value.kod == "kpir.remanent_wymagany"
+
+    _zapisz_ryczalt(conn, od=date(2026, 1, 1))
+    uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
+        cfg, conn, data_sprzedazy=data, data_wystawienia=data, okresowa=False
+    )
+
+
+def test_plan_ryczaltowca_po_zakonczeniu_odmawia_przed_numerem(tmp_path, conn):
+    """Bramka końca działalności obowiązuje też ryczałtowca: przychód 1.10.2027 po zakończeniu 30.09.2027
+    odmawia `kpir.po_zakonczeniu`, mimo że dla ryczałtu remanent i miesiąc KPiR nie są sprawdzane."""
+    from eliczydlo.bledy import KpirError
+
+    cfg = _cfg(
+        tmp_path,
+        dzialalnosc={"data_rozpoczecia": date(2026, 1, 1), "data_zakonczenia": date(2027, 9, 30)},
+    )
+    _zapisz_ryczalt(conn, od=date(2026, 1, 1))
     with pytest.raises(KpirError) as blad:
         uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
             cfg, conn, data_sprzedazy=date(2027, 10, 1), data_wystawienia=date(2027, 10, 1), okresowa=False
@@ -1452,6 +1512,14 @@ def test_wznow_offline_domyka_ksiegi_bez_wysylki(repo, capsys, monkeypatch):
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiana"
     monkeypatch.undo()
     _postarz_plan(repo)
+    # PDF offline bez numeru KSeF wymaga certyfikatu KOD II (`pdf_bez_kodu_ii`). Scena go wczytuje przed
+    # wznowieniem, więc domknięcie kończy się PDF-em, a nie odmową. Przed wystawieniem certyfikatu nie było.
+    monkeypatch.setattr(
+        uslugi_faktury, "wczytaj_certyfikat_offline_ksef",
+        lambda _cfg, _srodowisko: CertyfikatOffline(
+            klucz=ec.generate_private_key(ec.SECP256R1()), numer_seryjny="5EF1A2B3"
+        ),
+    )
 
     wyslano: list[object] = []
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
@@ -1688,8 +1756,9 @@ def test_wznow_wyslana_z_numerem_z_sesji_domyka_bez_wysylki(repo, capsys, monkey
     _mock_metadanych(monkeypatch, [])
     polaczenie = sqlite3.connect(repo / "dane" / "k.db")
     try:
-        # Próba zamknięta (nie otwarta): wznowienie nie rozstrzyga, tylko czyta numer z sesji.
-        polaczenie.execute("UPDATE proba_wysylki_ksef SET zakonczono_ts = rozpoczeto_ts, wynik = 'blad'")
+        # Próba zamknięta jako `wyslana` (tak zostawia wysyłkę faktura w stanie `wyslana`): wznowienie nie rozstrzyga,
+        # tylko czyta numer z sesji, a środowisko PDF-u bierze z tej próby.
+        polaczenie.execute("UPDATE proba_wysylki_ksef SET zakonczono_ts = rozpoczeto_ts, wynik = 'wyslana'")
         polaczenie.execute("UPDATE faktura_sprzedazy SET status = 'wyslana', ksef_session_ref = 'SESJA-TESTOWA' WHERE numer = 'FV/2026/2'")
         polaczenie.commit()
     finally:

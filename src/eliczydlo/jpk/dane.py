@@ -19,7 +19,7 @@ import calendar
 import json
 import re
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -31,6 +31,7 @@ from eliczydlo.bank.przelew_mpp import kwota_vat_w_opisie
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import prefiks_vat_ue
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
@@ -40,6 +41,11 @@ from eliczydlo.zlozenia.model import WARUNEK_JPK, WARUNEK_JPK_V7K
 
 _ZERO = Decimal("0")
 _ZLOTY = Decimal("1")
+
+#: Kod odmowy, gdy P_39 nie jest znane (brak deklaracji za poprzedni okres i brak wpisu). Usługi łapią tylko ten kod.
+KOD_BRAK_NADWYZKI_OTWARCIA = "jpk.brak_nadwyzki_otwarcia"
+#: Kod odmowy, gdy obniżenie zobowiązania (art. 108d) liczy się z innego P_51 niż bieżący. Zestawienia pokazują wtedy VAT jako nieznany.
+KOD_OBNIZENIE_NIEAKTUALNE = "jpk.obnizenie_nieaktualne"
 
 #: Znacznik dowodu bez numeru KSeF w ewidencji: wybór `NrKSeF|OFF|BFK|DI` w schemacie JPK_V7M i V7K.
 ZnacznikDowodu = Literal["OFF", "BFK", "DI"]
@@ -132,6 +138,8 @@ class WierszSprzedazy:
     termin_platnosci: str | None = None
     #: Korekta z zapłaty po złożeniu deklaracji (art. 89a ust. 4): dzień zapłaty, czyli `DataZaplaty`.
     data_zaplaty: str | None = None
+    #: Faktura sprzedaży, z której pochodzi wiersz (krajowy, WDT/eksport, część kasowa); `None` bez faktury (RO, WEW).
+    faktura_sprzedazy_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -159,10 +167,15 @@ class DaneOkresuJPK:
     okres: str
     sprzedaz: tuple[WierszSprzedazy, ...]
     zakup: tuple[WierszZakupu, ...]
-    p_39_nadwyzka_z_poprzedniej: Decimal
+    #: P_39 (nadwyżka z poprzedniej deklaracji). `None`, gdy program jej nie zna. Wtedy `p_39_powod` mówi dlaczego,
+    #: a każdy odczyt kwoty zależnej od P_39 odmawia tym powodem (`p_39`). Zera zastępczego nie ma.
+    p_39_nadwyzka_z_poprzedniej: Decimal | None
     #: `CelZlozenia` (P_7): 1 = złożenie pierwotne, 2 = korekta okresu, za który
     #: istnieje złożenie przyjęte przez urząd (`zbierz` ustala to z `v_zlozenie`).
     cel_zlozenia: int = 1
+    #: Powód, dla którego P_39 nie jest znane (pusty napis, gdy jest znane). Ten sam komunikat, który
+    #: niosłaby odmowa przy zbieraniu.
+    p_39_powod: str = ""
     #: Wybrany zwrot nadwyżki (klucz z `ZWROTY_NADWYZKI`) albo None: bez wyboru nadwyżka
     #: idzie do przeniesienia (P_62), a z wyborem cała nadwyżka z P_53 idzie do zwrotu (P_54).
     zwrot_termin: str | None = None
@@ -449,20 +462,39 @@ class DaneOkresuJPK:
     def p_47(self) -> Decimal:
         return pole_deklaracji(self.k_47)
 
+    def _blad_p_39(self) -> NieprawidloweDaneError:
+        return NieprawidloweDaneError(self.p_39_powod, kod=KOD_BRAK_NADWYZKI_OTWARCIA)
+
+    def wymagaj_p_39(self) -> None:
+        """Odmowa, gdy P_39 nieznane. Generator deklaracji woła to przed utworzeniem pliku i zapisem do bazy."""
+        if self.p_39_nadwyzka_z_poprzedniej is None:
+            raise self._blad_p_39()
+
     @property
-    def p_48_podatek_naliczony(self) -> Decimal:
-        """"Suma kwot z P_39, P_41, P_43, P_44, P_45, P_46 i P_47" — każde pole w pełnych
-        złotych, sumowane po zaokrągleniu, jak pozostałe pola sumowe."""
+    def p_39(self) -> Decimal:
+        """P_39 pliku. Gdy nieznane, odczyt odmawia powodem z `p_39_powod`, a nie zwraca zera."""
+        if self.p_39_nadwyzka_z_poprzedniej is None:
+            raise self._blad_p_39()
+        return self.p_39_nadwyzka_z_poprzedniej
+
+    @property
+    def podatek_naliczony_okresu(self) -> Decimal:
+        """Podatek naliczony samego okresu, bez P_39: K_41 i K_43 do K_47, każde pole w pełnych złotych, sumowane
+        po zaokrągleniu. Nie zależy od P_39, więc nieznana nadwyżka jej nie blokuje. Ewidencja miesiąca
+        kwartalnika pokazuje tę kwotę, bo nadwyżka z poprzedniego kwartału do miesiąca nie należy."""
         return sum(
             (
                 pole_deklaracji(k)
-                for k in (
-                    self.p_39_nadwyzka_z_poprzedniej, self.k_41, self.k_43,
-                    self.k_44, self.k_45, self.k_46, self.k_47,
-                )
+                for k in (self.k_41, self.k_43, self.k_44, self.k_45, self.k_46, self.k_47)
             ),
             _ZERO,
         )
+
+    @property
+    def p_48_podatek_naliczony(self) -> Decimal:
+        """"Suma kwot z P_39, P_41, P_43, P_44, P_45, P_46 i P_47" — P_39 w pełnych złotych plus
+        `podatek_naliczony_okresu`, czyli każde pole zaokrąglone przed sumowaniem, jak pozostałe pola sumowe."""
+        return pole_deklaracji(self.p_39) + self.podatek_naliczony_okresu
 
     @property
     def p_51_do_zaplaty(self) -> Decimal:
@@ -537,10 +569,11 @@ def _dec(wartosc: object) -> Decimal:
     return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
 
 
-def _kwoty_zakupu(w: sqlite3.Row) -> dict[str, Decimal]:
+def _kwoty_zakupu(conn: sqlite3.Connection, w: sqlite3.Row) -> dict[str, Decimal]:
     """K_40-K_43 wiersza rejestru zakupu. Zakup `brak` nie ma kwot w rejestrze, a wchodzi do JPK
     tylko dopisany do P_48 po decyzji (art. 91 ust. 7d): wtedy netto i VAT biorą się z faktury
-    w złotych, jak przy `pelne`."""
+    w złotych, jak przy `pelne`. Faktura VAT RR bierze stan po korektach, bo wiersz faktury zostaje
+    z wystawienia."""
     if w["prawo_do_odliczenia"] != "brak":
         return {k: _dec(w[k]) for k in _KOLUMNY_ZAKUP_K if w[k] is not None}
     if w["f_waluta"] != "PLN":
@@ -550,8 +583,13 @@ def _kwoty_zakupu(w: sqlite3.Row) -> dict[str, Decimal]:
             kod="jpk.zakup_bez_prawa_waluta",
         )
     grosz = Decimal("0.01")
-    netto = _dec(w["f_netto"]).quantize(grosz, rounding=ROUND_HALF_UP)
-    vat = _dec(w["f_vat"]).quantize(grosz, rounding=ROUND_HALF_UP)
+    stan = rv_model.stan_rr_zakupu(conn, w["faktura_zakupu_id"])
+    if stan is not None:
+        netto, vat = stan.netto, stan.zwrot
+    else:
+        netto, vat = _dec(w["f_netto"]), _dec(w["f_vat"])
+    netto = netto.quantize(grosz, rounding=ROUND_HALF_UP)
+    vat = vat.quantize(grosz, rounding=ROUND_HALF_UP)
     if w["srodek_trwaly"]:
         return {"k_40": netto, "k_41": vat}
     return {"k_42": netto, "k_43": vat}
@@ -626,17 +664,31 @@ def _przed_czynnym_statusem(cfg: Konfiguracja | None, conn: sqlite3.Connection, 
     return wynik is False
 
 
-def _p39_okresu(conn: sqlite3.Connection, cfg: Konfiguracja | None, okres: str, poprzedni: str) -> Decimal:
+def odczyt_lub_powod(czytaj: Callable[[], Decimal]) -> tuple[Decimal | None, str]:
+    """Kwota z `czytaj` jako `(kwota, "")`, a gdy brak P_39, `(None, powód)`. Inne odmowy lecą dalej: nie są
+    łapane po cichu, bo tylko brak nadwyżki ma być pokazany jako pozycja z powodem."""
+    try:
+        return czytaj(), ""
+    except NieprawidloweDaneError as blad:
+        if blad.kod != KOD_BRAK_NADWYZKI_OTWARCIA:
+            raise
+        return None, str(blad)
+
+
+def _p39_okresu(
+    conn: sqlite3.Connection, cfg: Konfiguracja | None, okres: str, poprzedni: str
+) -> tuple[Decimal | None, str]:
     """P_39 pliku za `okres`: P_62 deklaracji za `poprzedni`, czyli za okres bezpośrednio przed `okres`
     (miesiąc przed nim w JPK_V7M, ostatni miesiąc poprzedniego kwartału w JPK_V7K). Deklaracja za `poprzedni`
     może leżeć w `jpk_v7k_deklaracja` (z_deklaracja = 1, po przejściu z metody kwartalnej na miesięczną
-    albo po powrocie w trakcie kwartału, art. 99 ust. 4 i 5 ustawy o VAT) albo w `jpk_v7m_deklaracja`.
+    albo po powrocie na miesiące, art. 99 ust. 3c–3e, 5 i 6 ustawy o VAT) albo w `jpk_v7m_deklaracja`.
 
     Gdy takiej deklaracji w programie nie ma (nowy podatnik, miesiąc nie wygenerowany w programie), program
     nie zgaduje nadwyżki z wcześniejszej deklaracji: bierze kwotę wpisaną przez człowieka za `okres`
     (`zapisz_nadwyzke_otwarcia`, także zero). Gdy cały `poprzedni` leży przed startem działalności albo przed
     statusem czynnym (`_przed_czynnym_statusem`), poprzedniej deklaracji nie było i P_39 to zero bez wpisu.
-    Bez wpisu i bez takiej pewności odmowa z komunikatem."""
+    Bez wpisu i bez takiej pewności zwraca `(None, powód)`: odmowę niesie dopiero odczyt kwoty
+    (`DaneOkresuJPK.p_39`), a zbieranie danych nie rzuca, bo P_38 i ewidencja tej nadwyżki nie potrzebują."""
     wiersz = conn.execute(
         "SELECT p_62 FROM ("
         "SELECT p_62_do_przeniesienia AS p_62, 0 AS zrodlo FROM jpk_v7k_deklaracja "
@@ -647,17 +699,16 @@ def _p39_okresu(conn: sqlite3.Connection, cfg: Konfiguracja | None, okres: str, 
         (poprzedni, poprzedni),
     ).fetchone()
     if wiersz is not None:
-        return _dec(wiersz[0])
+        return _dec(wiersz[0]), ""
     wpisana = nadwyzka_otwarcia(conn, okres)
     if wpisana is not None:
-        return wpisana
+        return wpisana, ""
     if _przed_czynnym_statusem(cfg, conn, poprzedni):
-        return _ZERO
-    raise NieprawidloweDaneError(
+        return _ZERO, ""
+    return None, (
         f"W programie nie ma deklaracji za {poprzedni}, więc nadwyżka do przeniesienia (P_39) za {okres} "
         "nie jest znana. Wpisz ją z deklaracji złożonej poza programem: "
-        f"jpk nadwyzka-otwarcia --okres {okres} --kwota KWOTA (0, gdy nie ma nadwyżki).",
-        kod="jpk.brak_nadwyzki_otwarcia",
+        f"jpk nadwyzka-otwarcia --okres {okres} --kwota KWOTA (0, gdy nie ma nadwyżki)."
     )
 
 
@@ -742,12 +793,14 @@ def znacznik_zakupu(*, nr_ksef: str | None, bfk: bool, dokument_zakupu: str | No
     return "BFK" if bfk else None
 
 
-def _vat_zakupu_ujety(w: sqlite3.Row) -> Decimal:
+def _vat_zakupu_ujety(conn: sqlite3.Connection, w: sqlite3.Row) -> Decimal:
     """VAT wiersza zakupu wchodzący do P_48: K_41 dla środków trwałych, K_43 dla pozostałych."""
-    return _kwoty_zakupu(w).get("k_41" if w["srodek_trwaly"] else "k_43", _ZERO)
+    return _kwoty_zakupu(conn, w).get("k_41" if w["srodek_trwaly"] else "k_43", _ZERO)
 
 
-def _korekty_zakupu_dopisanych(okres: str, wiersze: list[sqlite3.Row]) -> list[WierszZakupu]:
+def _korekty_zakupu_dopisanych(
+    conn: sqlite3.Connection, okres: str, wiersze: list[sqlite3.Row]
+) -> list[WierszZakupu]:
     """Zbiorcza korekta podatku naliczonego (art. 91 ust. 7d) za zakupy dopisane do P_48 okresu `okres`.
 
     Objaśnienie 10 do rozporządzenia z 15.10.2019 (Dz.U. 2019 poz. 1988): korekty z art. 90a-90c i 91 ujmuje się
@@ -755,7 +808,7 @@ def _korekty_zakupu_dopisanych(okres: str, wiersze: list[sqlite3.Row]) -> list[W
     kontrahenta; data to ostatni dzień okresu, w którym korekta wchodzi do deklaracji. Grupa bez VAT nie daje wiersza."""
     grupy: dict[str, list[Decimal]] = {"k_44": [], "k_45": []}
     for w in wiersze:
-        grupy["k_44" if w["srodek_trwaly"] else "k_45"].append(_vat_zakupu_ujety(w))
+        grupy["k_44" if w["srodek_trwaly"] else "k_45"].append(_vat_zakupu_ujety(conn, w))
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     koniec = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1]).isoformat()
     return [
@@ -790,13 +843,32 @@ def zbierz(
     """Zbiera wszystkie wiersze `rejestr_vat_sprzedaz`/`rejestr_vat_zakup`
     danego okresu ('YYYY-MM') i P_39 (nadwyżka z poprzedniej deklaracji —
     P_62 deklaracji za miesiąc przed okresem, zob. `_p39_okresu`; bez takiej
-    deklaracji w programie P_39 to wpis `zapisz_nadwyzke_otwarcia`, a bez wpisu odmowa).
+    deklaracji w programie P_39 to wpis `zapisz_nadwyzke_otwarcia`). Bez wpisu P_39 jest nieznane i `zbierz` tego
+    NIE rzuca: ewidencja, P_37 i P_38 powstają, a odmowa przychodzi przy odczycie kwoty zależnej od P_39.
     `z_nadwyzka=False` pomija P_39 (zbiera tylko ewidencję; `zbierz_kwartal` tak zbiera miesiące kwartału).
+    Dla okresu kwartalnego P_39 należy do deklaracji kwartalnej, którą liczy `zbierz_kwartal`, więc `zbierz` go nie szuka.
 
     `korekty` wyłącza z P_48 i ewidencji zakupy okresu i dopisuje zakupy z innych
     okresów (wylicza `uslugi.zwolnienie_vat.korekty_zakupu`). Wywołania spoza warstwy
     usług bez utraty zwolnienia zostawiają `BRAK_KOREKT`."""
+    # Połączenie jest wołającego (często czyta krotkami), więc `row_factory` wraca do jego wartości.
+    poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
+    try:
+        return _zbierz(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin, cfg=cfg, z_nadwyzka=z_nadwyzka)
+    finally:
+        conn.row_factory = poprzednie
+
+
+def _zbierz(
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    korekty: KorektyZakupu,
+    zwrot_termin: str | None,
+    cfg: Konfiguracja | None,
+    z_nadwyzka: bool,
+) -> DaneOkresuJPK:
     # Przemieszczenie bez rozliczonego call-off po terminie nie ma WDT w okresie, więc JPK
     # za ten okres nie powstaje, dopóki wysyłka nie zostanie rozliczona.
     rv_przemieszczenia.sprawdz_zaleglosci(conn, okres)
@@ -818,6 +890,7 @@ def zbierz(
         ).fetchall()
     ]
     wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(conn, okres)
+    kwartalny = rv_nabycie.okres_kwartalny(conn, okres)
     wiersze_sprzedaz.extend(wywoz)
     # Metoda kasowa: faktura wchodzi do JPK częściami, w okresie zapłaty albo 180. dnia (art. 21 ust. 1).
     wiersze_sprzedaz.extend(vat_kasowy.wiersze_okresu(conn, okres))
@@ -844,6 +917,7 @@ def zbierz(
                 znacznik=znacznik_sprzedazy(
                     nr_ksef=nr_ksef, off=w["off"], offline_przypadek=w["offline_przypadek"]
                 ),
+                faktura_sprzedazy_id=w["faktura_sprzedazy_id"],
             )
         )
 
@@ -952,19 +1026,25 @@ def zbierz(
     # Przemieszczenia bez faktury (art. 11 ust. 1 i 13 ust. 3 ustawy o VAT): WDT i WNT z dokumentem
     # WEW. Wylaczenie z art. 13 ust. 4 nie ma kwot, więc nie wchodzi do wierszy (ma tylko ewidencję).
     zakup_przemieszczen: list[WierszZakupu] = []
-    for p in conn.execute(
-        "SELECT * FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj IN ('wdt', 'wnt') AND anulowany_powod IS NULL ORDER BY id",
-        (okres,),
-    ).fetchall():
+    # WDT z przemieszczenia wykazuje się jak WDT z faktury (art. 42 ust. 12 i 14 ustawy o VAT): ze stawką 0 % w okresie
+    # obowiązku, albo ze stawką krajową w późniejszym okresie, albo wcale, gdy dowodu i stawki brak.
+    wdt_przemieszczen, odmowy_przemieszczen = rv_nabycie.wywoz_przemieszczen_do_okresu(
+        conn, okres, kwartalny=kwartalny
+    )
+    odmowy_pozycji = (*odmowy_pozycji, *odmowy_przemieszczen)
+    wnt_przemieszczen = [
+        (p, {"k_23": _dec(p["k_23"]), "k_24": _dec(p["k_24"])})
+        for p in conn.execute(
+            "SELECT * FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj = 'wnt' AND anulowany_powod IS NULL ORDER BY id",
+            (okres,),
+        ).fetchall()
+    ]
+    # Kolejność wierszy po id przemieszczenia, jak wcześniej (WDT i WNT w jednym ciągu).
+    for p, kwoty_sprzedazy in sorted([*wnt_przemieszczen, *wdt_przemieszczen], key=lambda para: para[0]["id"]):
         nazwa = (
             f"Przemieszczenie własnego towaru do {p['kraj']}"
             if p["rodzaj"] == "wdt"
             else f"Przemieszczenie własnego towaru z {p['kraj']}"
-        )
-        kwoty_sprzedazy = (
-            {"k_21": _dec(p["k_21"])}
-            if p["rodzaj"] == "wdt"
-            else {"k_23": _dec(p["k_23"]), "k_24": _dec(p["k_24"])}
         )
         sprzedaz.append(
             WierszSprzedazy(
@@ -979,11 +1059,11 @@ def zbierz(
                 gtu=(),
                 tp=False,
                 kwoty=kwoty_sprzedazy,
-                kod_kraju_tin=p["kraj"] if p["rodzaj"] == "wnt" else None,
+                kod_kraju_tin=prefiks_vat_ue(p["kraj"]) if p["rodzaj"] == "wnt" else None,
                 znacznik="DI",
             )
         )
-        if p["rodzaj"] == "wnt" and p["prawo_do_odliczenia"] == "pelne":
+        if p["rodzaj"] == "wnt" and p["prawo_do_odliczenia"] in ("pelne", "czesciowe"):
             zakup_przemieszczen.append(
                 WierszZakupu(
                     lp=0,
@@ -997,7 +1077,7 @@ def zbierz(
                     imp=False,
                     srodek_trwaly=False,
                     kwoty={"k_42": _dec(p["k_42"]), "k_43": _dec(p["k_43"])},
-                    kod_kraju_tin=p["kraj"],
+                    kod_kraju_tin=prefiks_vat_ue(p["kraj"]),
                     znacznik="DI",
                 )
             )
@@ -1057,7 +1137,7 @@ def zbierz(
     # Faktury zakupu BEZ prawa do odliczenia nie wchodzą do ewidencji JPK
     # (rejestr_vat/README.md — brak podstawy do wykazania K_40-K_43).
     # Zakup dopisany do P_48 po decyzji z art. 91 ust. 7d wchodzi także z prawem `brak`: przy `brak`
-    # rejestr nie ma kwot, więc `_kwoty_zakupu` bierze je z faktury.
+    # rejestr nie ma kwot, więc `_kwoty_zakupu` bierze je z faktury (RR: stan po korektach).
     wiersze_zakup = conn.execute(
         "SELECT r.*, f.netto AS f_netto, f.vat AS f_vat, f.waluta AS f_waluta FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
@@ -1100,7 +1180,7 @@ def zbierz(
             )
     # Numer LpZakupu ciągły z wierszami WNT przemieszczenia wyżej, a nie od nowa (JPK_V7M: unikalny LpZakupu).
     for w in wiersze_zakup:
-        kwoty = _kwoty_zakupu(w)
+        kwoty = _kwoty_zakupu(conn, w)
         zakup.append(
             WierszZakupu(
                 lp=len(zakup) + 1,
@@ -1122,7 +1202,7 @@ def zbierz(
             )
         )
 
-    for korekta_dopisana in _korekty_zakupu_dopisanych(okres, wiersze_dopisane):
+    for korekta_dopisana in _korekty_zakupu_dopisanych(conn, okres, wiersze_dopisane):
         zakup.append(replace(korekta_dopisana, lp=len(zakup) + 1))
 
     # Zakup na metodzie kasowej (art. 86 ust. 10e ustawy o VAT) wchodzi do ewidencji częściami z zapłat
@@ -1202,31 +1282,42 @@ def zbierz(
             )
         )
 
-    p_39 = _p39_okresu(conn, cfg, okres, _miesiac_przed(okres)) if z_nadwyzka else _ZERO
+    # Miesiąc kwartalnika niesie w ewidencji tylko swoje wiersze, bez P_39: nadwyżka do przeniesienia to
+    # pole deklaracji kwartalnej, a ta czyta własny poprzedni kwartał w `zbierz_kwartal`.
+    if not z_nadwyzka:
+        p_39, p_39_powod = None, f"P_39 za {okres} nie był zbierany w tym odczycie (tylko ewidencja)."
+    elif kwartalny:
+        p_39, p_39_powod = None, f"P_39 za {okres} należy do deklaracji kwartalnej, a nie do miesiąca."
+    else:
+        p_39, p_39_powod = _p39_okresu(conn, cfg, okres, _miesiac_przed(okres))
 
-    # Korekta (CelZlozenia 2): za okres istnieje złożenie JPK_V7M przyjęte przez
-    # urząd (UPO) — z toru programu (`jpk_v7m_wysylka`, środowisko prod) albo
-    # odnotowane ręcznie (`zlozenia dodaj --kanal inny --rodzaj JPK_V7M`). Ten sam
-    # warunek na rodzaj co w `uslugi.zaleglosci`. Okres bez złożenia to złożenie
-    # pierwotne (1).
-    zlozone = conn.execute(
-        f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK}) "
-        "AND okres = ? AND status = 'przyjete' LIMIT 1",
-        (okres,),
-    ).fetchone()
+    # Korekta (CelZlozenia 2): za okres istnieje złożenie JPK_V7M przyjęte przez urząd — próba
+    # programu na bramkę prod (ta sama, z której czyta odmowę `jpk.juz_przyjeta`; kwotę korekty niesie
+    # wiersz rejestru, patrz `nadplata_korekty`) albo
+    # odnotowane ręcznie (`zlozenia dodaj --kanal inny --rodzaj JPK_V7M`). Ten sam warunek na rodzaj co
+    # w `uslugi.zaleglosci`. Okres bez złożenia to złożenie pierwotne (1).
+    zlozone = bool(przyjete_proby_programu(conn, okres, "proba_wysylki_jpk")) or (
+        conn.execute(
+            f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK}) "
+            "AND okres = ? AND status = 'przyjete' LIMIT 1",
+            (okres,),
+        ).fetchone()
+        is not None
+    )
 
     return DaneOkresuJPK(
         okres=okres,
         sprzedaz=tuple(sprzedaz),
         zakup=tuple(zakup),
         p_39_nadwyzka_z_poprzedniej=p_39,
-        cel_zlozenia=2 if zlozone is not None else 1,
+        p_39_powod=p_39_powod,
+        cel_zlozenia=2 if zlozone else 1,
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=odmowy_pozycji,
         zaplacone_mpp=_zaplaty_mpp(conn),
         zakupy_bez_znacznika_mpp=_zakupy_bez_znacznika_mpp(conn),
         obnizenie_108d=_ma_obnizenie(conn, okres),
-        korekty_vat_zakupu=tuple((int(w["faktura_zakupu_id"]), _vat_zakupu_ujety(w)) for w in wiersze_dopisane),
+        korekty_vat_zakupu=tuple((int(w["faktura_zakupu_id"]), _vat_zakupu_ujety(conn, w)) for w in wiersze_dopisane),
     )
 
 
@@ -1365,8 +1456,9 @@ def nalezny_vat_po_obnizeniu(conn: sqlite3.Connection, okres: str, p_51: Decimal
     if zobowiazanie is not None and Decimal(zobowiazanie[0]) != p_51:
         raise NieprawidloweDaneError(
             f"Obniżenie za {okres} liczy się z Z = {zobowiazanie[0]} zł, a P_51 wynosi {p_51} zł: wpis jest do "
-            "przeliczenia. Usuń go poleceniem obnizenie-usun i wpisz ponownie z bieżącą kwotą.",
-            kod="jpk.obnizenie_nieaktualne",
+            "przeliczenia. Najpierw wygeneruj JPK za ten okres ponownie, bo zapisany P_51 może pochodzić z wcześniejszych "
+            "danych. Jeśli Z nadal się nie zgadza, usuń wpis poleceniem obnizenie-usun i wpisz go ponownie z bieżącą kwotą.",
+            kod=KOD_OBNIZENIE_NIEAKTUALNE,
         )
     return max(p_51 - zapisane_obnizenie(conn, okres), _ZERO)
 
@@ -1458,19 +1550,26 @@ def zbierz_kwartal(
     z_deklaracja = miesiac in _MIESIACE_DEKLARACJI
 
     # Deklaracja kwartalna niesie P_39 z poprzedniego kwartału (art. 99 ust. 3 i 4): z V7K z_deklaracja = 1,
-    # a po przejściu z metody miesięcznej z V7M za ostatni miesiąc tego kwartału. Brak obu: wpis, a bez wpisu odmowa.
-    p_39 = (
-        _p39_okresu(conn, cfg, okres, _ostatni_miesiac_poprzedniego_kwartalu(okres)) if z_deklaracja else _ZERO
-    )
+    # a po przejściu z metody miesięcznej z V7M za ostatni miesiąc tego kwartału. Brak obu: wpis, a bez wpisu P_39
+    # jest nieznane i odmawia dopiero odczyt kwoty deklaracji. Plik bez deklaracji P_39 nie potrzebuje.
+    if z_deklaracja:
+        p_39, p_39_powod = _p39_okresu(conn, cfg, okres, _ostatni_miesiac_poprzedniego_kwartalu(okres))
+    else:
+        p_39, p_39_powod = None, (
+            "P_39 należy do deklaracji kwartalnej (ostatni miesiąc kwartału), a ten plik jej nie niesie."
+        )
 
     # Korekta (CelZlozenia 2) dotyczy PLIKU za okres — także pliku
     # z samą ewidencją (miesiące 1 i 2 kwartału podlegają korekcie
     # osobno).
-    zlozone = conn.execute(
-        f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK_V7K}) "
-        "AND okres = ? AND status = 'przyjete' LIMIT 1",
-        (okres,),
-    ).fetchone()
+    zlozone = bool(przyjete_proby_programu(conn, okres, "proba_wysylki_jpk_v7k")) or (
+        conn.execute(
+            f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK_V7K}) "
+            "AND okres = ? AND status = 'przyjete' LIMIT 1",
+            (okres,),
+        ).fetchone()
+        is not None
+    )
 
     # Wiersz spisu z natury (K_33) każdego miesiąca wchodzi do ewidencji kwartału razem z pozostałymi wierszami.
     kwartal_dane = DaneOkresuJPK(
@@ -1478,7 +1577,8 @@ def zbierz_kwartal(
         sprzedaz=tuple(w for d in dane_miesiecy for w in d.sprzedaz),
         zakup=tuple(w for d in dane_miesiecy for w in d.zakup),
         p_39_nadwyzka_z_poprzedniej=p_39,
-        cel_zlozenia=2 if zlozone is not None else 1,
+        p_39_powod=p_39_powod,
+        cel_zlozenia=2 if zlozone else 1,
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=tuple(o for d in dane_miesiecy for o in d.odmowy_pozycji),
         # Zakup dopisany po decyzji (art. 91 ust. 7d) trafia do kwartału jako wiersz zbiorczy bez faktury, więc jego
@@ -1498,18 +1598,37 @@ def zbierz_kwartal(
     )
 
 
+def przyjete_proby_programu(conn: sqlite3.Connection, okres: str, tabela: str) -> list[sqlite3.Row]:
+    """Próby wysyłki za `okres` na bramkę produkcyjną, które urząd przyjął: wynik `wyslane` (przyjęta bez
+    UPO) albo `przetworzone`, także zamknięte ręcznie z numerem. To jedno źródło przyjęcia dla generatora
+    (CelZlozenia 2) i odmowy `jpk.juz_przyjeta`. Najnowsza pierwsza. `tabela` to nazwa z tych
+    stałych: `proba_wysylki_jpk` (V7M) albo `proba_wysylki_jpk_v7k` (V7K)."""
+    conn.row_factory = sqlite3.Row
+    return conn.execute(
+        f"SELECT id, skrot_pliku, p_51_do_zaplaty, rozpoczeto_ts FROM {tabela} "
+        "WHERE okres = ? AND srodowisko = 'prod' AND zakonczono_ts IS NOT NULL "
+        "AND wynik IN ('wyslane', 'przetworzone') ORDER BY id DESC",
+        (okres,),
+    ).fetchall()
+
+
 def nadplata_korekty(
     conn: sqlite3.Connection, okres: str, p_51_korekty: Decimal, *, kwartalny: bool = False
 ) -> Decimal | None:
     """Nadpłata z korekty JPK_V7: P_51 ostatniego przyjętego pliku minus P_51 korekty, najmniej zero.
 
-    P_53 nadpłatą nie jest: to nadwyżka naliczonego, która przechodzi na następny okres albo do zwrotu.
-    `None`, gdy kwoty złożonego pliku program nie zna: złożono go poza programem albo wysłano przed
-    migracją 0294 i wygenerowano ponownie."""
-    tabela, warunek = ("jpk_v7k_wysylka", WARUNEK_JPK_V7K) if kwartalny else ("jpk_v7m_wysylka", WARUNEK_JPK)
+    Kwotę bierze się z wiersza rejestru złożeń (`jpk_v7m_wysylka` albo `jpk_v7k_wysylka`) przyjętego pliku
+    na bramce `prod`, a nie z próby: próba sprzed zapisu P_51 ma NULL, a wiersz rejestru tego samego złożenia
+    ma kwotę. P_53 nadpłatą nie jest: to nadwyżka naliczonego, która przechodzi na następny okres albo do zwrotu.
+    `None`, gdy kwoty złożonego pliku program nie zna: złożono go poza programem, przed migracją 0294 albo
+    z wierszem bez P_51. Program nie zgaduje kwoty z innego źródła."""
+    tabela_wysylki, warunek = (
+        ("jpk_v7k_wysylka", WARUNEK_JPK_V7K) if kwartalny else ("jpk_v7m_wysylka", WARUNEK_JPK)
+    )
     wyslany = conn.execute(
-        f"SELECT p_51_do_zaplaty, wyslano_ts FROM {tabela} "
-        "WHERE okres = ? AND srodowisko = 'prod' AND status = 'przetworzone' ORDER BY id DESC LIMIT 1",
+        f"SELECT p_51_do_zaplaty, wyslano_ts FROM {tabela_wysylki} "
+        "WHERE okres = ? AND srodowisko = 'prod' AND status IN ('wyslane', 'przetworzone') "
+        "ORDER BY id DESC LIMIT 1",
         (okres,),
     ).fetchone()
     if wyslany is None or wyslany[0] is None:

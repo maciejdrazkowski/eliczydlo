@@ -32,6 +32,7 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import estonski as uslugi_estonski
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
+from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_spolki_wspolnika
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -51,6 +52,8 @@ class WynikDywidendy:
     ostrzezenia: tuple[str, ...]
     #: Pomniejszenie PIT z art. 30a ust. 19 przy dywidendzie z zysku ryczałtowego, zł (0 poza ryczałtem).
     pomniejszenie: Decimal = Decimal("0")
+    #: Zdanie o okresie ksiąg, gdy rok obrotowy nie kończy się 31.12; przy roku kalendarzowym pusty tekst.
+    okres_opis: str = ""
 
 
 @dataclass(frozen=True)
@@ -128,6 +131,71 @@ def _sprawdz_udzialy_w_podziale(conn: sqlite3.Connection, *, podzial_id: int, ws
         )
 
 
+def _wymagaj_bez_duplikatu_dywidendy(
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    wspolnik: str,
+    data_wyplaty: date,
+    kwota_grosze: int,
+    uchwala: date,
+    okres: _OkresRoku,
+    podzial_id: int | None,
+) -> None:
+    """Ta sama wypłata dywidendy albo zaliczki: ten sam rodzaj, wspólnik, dzień wypłaty i kwota, z tej samej
+    uchwały, w tym samym okresie ksiąg i z tego samego podziału (`IS ?`, bo brak podziału to NULL). Okres każdego
+    zapisanego wiersza wyznacza `_okres_roku` z jego roku, uchwały i rodzaju, więc ten sam okres wpisany raz jako
+    2026, raz jako 2027 to duplikat. Drugi taki wpis podwoiłby podatek, a w ryczałcie zjadłby limit podziału.
+    Dwie legalne wypłaty tego samego dnia i kwoty z różnych uchwał, podziałów albo okresów przechodzą.
+    Odmowa, zanim zostanie wiersz."""
+    kandydaci = conn.execute(
+        "SELECT id, rok_obrotowy FROM dywidenda WHERE rodzaj = ? AND wspolnik = ? AND data_wyplaty = ? "
+        "AND kwota_grosze = ? AND uchwala_data = ? AND podzial_id IS ?",
+        (rodzaj, wspolnik, data_wyplaty.isoformat(), kwota_grosze, uchwala.isoformat(), podzial_id),
+    ).fetchall()
+    for wpis_id, rok_wpisu in kandydaci:
+        if _okres_roku(conn, int(rok_wpisu), uchwala, rodzaj).klucz == okres.klucz:
+            raise NieprawidloweDaneError(
+                f"Taka wypłata już jest w rejestrze (wpis {wpis_id}): ten sam wspólnik, dzień wypłaty, kwota, "
+                f"uchwała, okres ksiąg i podział. Jeśli to błąd, usuń wpis {wpis_id} (`place wyplata-usun`) i zapisz "
+                "wypłatę ponownie.",
+                kod="dywidenda.duplikat",
+            )
+
+
+def _sprawdz_duplikat_odsetek(
+    conn: sqlite3.Connection, *, wspolnik: str, data_wyplaty: date, kwota_grosze: int, druga_wyplata: bool
+) -> None:
+    """Odsetki z tym samym wspólnikiem, dniem wypłaty i kwotą już są w rejestrze. Druga taka wypłata jest legalna,
+    ale tylko gdy wpisujący ją jawnie potwierdzi (`druga_wyplata=True`); bez potwierdzenia odmowa, zanim zostanie
+    wiersz. Potwierdzenie bez wcześniejszej wypłaty odmawia: nie ma wtedy czego potwierdzać, więc to pomyłka wpisu."""
+    wiersz = conn.execute(
+        "SELECT id FROM odsetki_wspolnika WHERE wspolnik = ? AND data_wyplaty = ? AND kwota_grosze = ?",
+        (wspolnik, data_wyplaty.isoformat(), kwota_grosze),
+    ).fetchone()
+    if wiersz is None and druga_wyplata:
+        raise NieprawidloweDaneError(
+            "Potwierdzono drugą wypłatę odsetek, ale taka wypłata (ten sam wspólnik, dzień i kwota) nie jest w rejestrze. "
+            "Zdejmij potwierdzenie albo popraw datę lub kwotę.",
+            kod="dywidenda.druga_bez_pierwszej",
+        )
+    if wiersz is not None and not druga_wyplata:
+        raise NieprawidloweDaneError(
+            f"Taka wypłata odsetek już jest w rejestrze (wpis {wiersz[0]}): ten sam wspólnik, dzień wypłaty i kwota. "
+            "Jeśli to druga, odrębna wypłata tego samego dnia i kwoty, potwierdź ją jawnie (`--druga-wyplata`). "
+            f"Jeśli to błąd, usuń wpis {wiersz[0]} (`place wyplata-usun`).",
+            kod="dywidenda.duplikat",
+        )
+
+
+def _sa_podzialy_ryczaltu(conn: sqlite3.Connection) -> bool:
+    """Czy w bazie jest chociaż jeden podział zysku z okresu ryczałtu (niezależnie od tego, czy spółka jest
+    na ryczałcie dziś). Od tego zależy, czy wypłata bez podziału wymaga oznaczenia zysku."""
+    return conn.execute(
+        "SELECT 1 FROM estonski_podstawa WHERE rodzaj = ? LIMIT 1", (podatki_estonski.RODZAJ_PODZIELONY_ZYSK,)
+    ).fetchone() is not None
+
+
 def _pomniejszenie_estonskie(
     conn: sqlite3.Connection,
     *,
@@ -138,36 +206,65 @@ def _pomniejszenie_estonskie(
     podzial_id: int | None,
     udzial: Decimal | None,
     wspolnik: str,
+    zysk_spoza_ryczaltu: bool,
 ) -> tuple[int, int | None, int | None]:
     """Limit pomniejszenia PIT z art. 30a ust. 19 w groszach, z numerem podziału i udziałem w bps.
 
-    Poza ryczałtem (kartoteka CIT na dzień wypłaty) podział i udział nie mają sensu, więc ich podanie to
-    odmowa. W ryczałcie dywidenda musi wskazywać podział z uchwały o tej samej dacie, a łączne wypłaty z tego
-    podziału nie mogą przekroczyć jego kwoty. Zaliczka na dywidendę w ryczałcie odmawia: art. 28p ust. 3.
+    Prawo do pomniejszenia zależy od tego, skąd jest zysk, a nie od formy spółki w dniu wypłaty: wypłata
+    z podziału zysku z okresu ryczałtu (`estonski_podstawa`, rodzaj podzielony_zysk) dostaje pomniejszenie
+    także po wyjściu z ryczałtu. Program nie zgaduje pochodzenia zysku. Gdy spółka ma podziały z ryczałtu,
+    a wypłata ich nie wskazuje, trzeba ją oznaczyć jako zysk spoza ryczałtu; bez tego odmowa. Zysk spoza
+    ryczałtu nie dostaje pomniejszenia i nie wymaga podziału. Zaliczka na dywidendę nie ma podziału, a na
+    ryczałcie odmawia: art. 28p ust. 3.
 
     Limit to należne pomniejszenie wspólnika od całego podziału (90 % albo 70 % iloczynu udziału i ryczałtu)
     minus to, co odjęły wcześniejsze raty tego wspólnika z tego podziału. Suma pomniejszeń wszystkich rat
     nie przekracza więc pomniejszenia od podziału. Przycięcie do PIT tej raty robi wołający."""
+    if rodzaj != podatki_dywidenda.RODZAJ_DYWIDENDA and (
+        podzial_id is not None or udzial is not None or zysk_spoza_ryczaltu
+    ):
+        raise NieprawidloweDaneError(
+            "Pomniejszenie z art. 30a ust. 19 PIT dotyczy wypłaty dywidendy z podziału zysku. Zaliczka na dywidendę "
+            "nie ma podziału ani oznaczenia zysku: podaj ją bez tych pól.",
+            kod="dywidenda.zaliczka_podzial",
+        )
+    if zysk_spoza_ryczaltu and (podzial_id is not None or udzial is not None):
+        raise NieprawidloweDaneError(
+            "Wypłata nie może jednocześnie wskazywać podziału zysku z ryczałtu i być zyskiem spoza ryczałtu.",
+            kod="dywidenda.zysk_i_podzial",
+        )
     profil = uslugi_cit.profil_lub_brak(conn, na_dzien=data_wyplaty)
-    if profil is None or profil.status_podatnika != "ryczalt":
-        if podzial_id is not None or udzial is not None:
-            raise NieprawidloweDaneError(
-                "Podział i udział podaje się tylko przy zysku z ryczałtu od dochodów spółek. Kartoteka CIT na dzień "
-                "wypłaty wskazuje inną formę.",
-                kod="dywidenda.podzial_bez_ryczaltu",
-            )
-        return 0, None, None
-    if rodzaj != podatki_dywidenda.RODZAJ_DYWIDENDA:
+    ryczalt = profil is not None and profil.status_podatnika == "ryczalt"
+    if ryczalt and rodzaj != podatki_dywidenda.RODZAJ_DYWIDENDA:
         raise NieprawidloweDaneError(
             "Zaliczka na dywidendę ze spółki na ryczałcie wymaga odliczenia ryczałtu z art. 28p ust. 3 ustawy o CIT, "
             "którego program nie liczy: rozlicza się ją poza programem.",
             kod="dywidenda.zaliczka_ryczalt",
         )
+    if zysk_spoza_ryczaltu:
+        return 0, None, None
+    if podzial_id is None and udzial is None:
+        if ryczalt:
+            raise NieprawidloweDaneError(
+                "Dywidenda z zysku na ryczałcie wymaga podziału (numer pozycji ryczałtu z uchwały, `estonski podstawa dodaj`) "
+                "i udziału wspólnika w zysku w procentach. Od nich zależy pomniejszenie PIT z art. 30a ust. 19. "
+                "Gdy wypłata idzie z zysku sprzed ryczałtu, oznacz ją jako zysk spoza ryczałtu.",
+                kod="dywidenda.ryczalt_brak_podzialu",
+            )
+        # Zaliczka nie ma podziału, więc pytanie o źródło zysku dotyczy tylko dywidendy.
+        if rodzaj == podatki_dywidenda.RODZAJ_DYWIDENDA and _sa_podzialy_ryczaltu(conn):
+            raise NieprawidloweDaneError(
+                "Spółka ma podziały zysku z okresu ryczałtu, więc program nie wie, czy ta wypłata idzie z takiego zysku. "
+                "Podaj podział i udział wspólnika w zysku (art. 30a ust. 19 PIT), albo oznacz wypłatę jako zysk "
+                "spoza ryczałtu.",
+                kod="dywidenda.zysk_bez_wskazania",
+            )
+        return 0, None, None
     if podzial_id is None or udzial is None:
         raise NieprawidloweDaneError(
-            "Dywidenda z zysku na ryczałcie wymaga podziału (numer pozycji ryczałtu z uchwały, `estonski podstawa dodaj`) "
-            "i udziału wspólnika w zysku w procentach. Od nich zależy pomniejszenie PIT z art. 30a ust. 19.",
-            kod="dywidenda.ryczalt_brak_podzialu",
+            "Podział zysku i udział wspólnika podaje się razem: podział (`estonski podstawa dodaj`) bez udziału "
+            "albo udział bez podziału nie wyznaczają pomniejszenia.",
+            kod="dywidenda.podzial_udzial_razem",
         )
     wiersz = conn.execute(
         "SELECT rodzaj, data, kwota_grosze, ryczalt_grosze FROM estonski_podstawa WHERE id = ?", (podzial_id,)
@@ -211,18 +308,88 @@ def _pomniejszenie_estonskie(
     return max(0, min(nalezne - juz_wspolnika, od_calego_podzialu - juz_podzialu)), podzial_id, bps
 
 
-def _ostrzezenia_art233(conn: sqlite3.Connection, rok_obrotowy: int) -> tuple[str, ...]:
-    """Ostrzeżenie z bilansu za rok obrotowy, albo komunikat, że bilansu nie ma i nie sprawdzono."""
-    okres = ksiegi_model.okres_dla_daty(conn, date(rok_obrotowy, 12, 31))
-    if okres is None:
+@dataclass(frozen=True)
+class _OkresRoku:
+    """Okres ksiąg za rok obrotowy `rok`. `okres` to None, gdy ksiąg za ten rok nie ma; wtedy koniec roku to 31.12."""
+
+    rok: int
+    okres: ksiegi_model.OkresObrotowy | None
+
+    @property
+    def poczatek(self) -> date | None:
+        return None if self.okres is None else self.okres.data_od
+
+    @property
+    def koniec(self) -> date:
+        return date(self.rok, 12, 31) if self.okres is None else self.okres.data_do
+
+    @property
+    def klucz(self) -> tuple[object, ...]:
+        """Identyfikator okresu do porównań: id okresu ksiąg. Bez ksiąg zostaje rok, bo tylko on jest wiadomy."""
+        return ("rok", self.rok) if self.okres is None else ("okres", self.okres.id)
+
+
+def _okres_roku(conn: sqlite3.Connection, rok: int, uchwala: date, rodzaj: str) -> _OkresRoku:
+    """Okres ksiąg za wypłatę wpisaną z rokiem obrotowym `rok`, dniem uchwały `uchwala` i rodzajem `rodzaj`.
+
+    Okres pasuje do roku, gdy się w nim kończy albo zaczyna (`data_do.year` albo `data_od.year` równe `rok`).
+    Dla zaliczki pierwszeństwo ma pasujący okres, w którym mieści się dzień uchwały: zaliczkę wypłaca się w trakcie
+    roku obrotowego, więc uchwała dotyczy okresu, który trwa. Okresy ksiąg nie nachodzą na siebie (trigger bazy),
+    więc takich okresów jest co najwyżej jeden. Gdy żaden pasujący okres nie zawiera uchwały, zostaje reguła dla
+    dywidendy.
+
+    Reguła dla dywidendy: gdy w `rok` kończą się dwa okresy (zmiana roku obrotowego), bierze się ostatni zakończony
+    przed uchwałą, a gdy żaden, pierwszy z nich. Gdy żaden się nie kończy, a któryś zaczyna w `rok` (pierwszy rok spółki
+    od 1.07.2026 do 30.06.2027 wpisany jako 2026), bierze się ten okres. Gdy takiego okresu nie ma, nie ma ksiąg."""
+    okresy = ksiegi_model.okresy(conn)
+    if rodzaj == podatki_dywidenda.RODZAJ_ZALICZKA:
+        for okres in okresy:
+            if rok in (okres.data_do.year, okres.data_od.year) and okres.data_od <= uchwala <= okres.data_do:
+                return _OkresRoku(rok, okres)
+    konczace = sorted((o for o in okresy if o.data_do.year == rok), key=lambda o: o.data_do)
+    if konczace:
+        zakonczone_przed_uchwala = [o for o in konczace if o.data_do < uchwala]
+        return _OkresRoku(rok, zakonczone_przed_uchwala[-1] if zakonczone_przed_uchwala else konczace[0])
+    zaczynajace = sorted((o for o in okresy if o.data_od.year == rok), key=lambda o: o.data_od)
+    return _OkresRoku(rok, zaczynajace[0] if zaczynajace else None)
+
+
+def _suma_zaliczek_okresu(conn: sqlite3.Connection, okres: _OkresRoku) -> int:
+    """Suma zapisanych zaliczek w groszach za ten okres ksiąg. Okres każdego wiersza wyznacza `_okres_roku` z jego
+    roku, uchwały i rodzaju: zaliczka zapisana przed założeniem okresu liczy się do limitu po jego założeniu,
+    a zaliczka wpisana z numerem roku 2026 albo 2027 trafia w ten sam okres, gdy daty tak wskazują."""
+    wiersze = conn.execute(
+        "SELECT rok_obrotowy, uchwala_data, kwota_grosze FROM dywidenda WHERE rodzaj = ?",
+        (podatki_dywidenda.RODZAJ_ZALICZKA,),
+    ).fetchall()
+    return sum(
+        int(kwota)
+        for rok_wpisu, uchwala_wpisu, kwota in wiersze
+        if _okres_roku(
+            conn, int(rok_wpisu), date.fromisoformat(str(uchwala_wpisu)), podatki_dywidenda.RODZAJ_ZALICZKA
+        ).klucz == okres.klucz
+    )
+
+
+def _zdanie_o_okresie(okres: _OkresRoku) -> str:
+    """Zdanie, za który okres zapisano wypłatę. Przy roku kalendarzowym i przy braku ksiąg nic nie dopisuje:
+    odmowa i ostrzeżenie art. 233 już mówią, co przyjęto."""
+    if okres.okres is None or (okres.poczatek == date(okres.rok, 1, 1) and okres.koniec == date(okres.rok, 12, 31)):
+        return ""
+    return f"Rok obrotowy {okres.rok} to okres od {okres.poczatek:%d.%m.%Y} do {okres.koniec:%d.%m.%Y}."
+
+
+def _ostrzezenia_art233(conn: sqlite3.Connection, okres: _OkresRoku) -> tuple[str, ...]:
+    """Ostrzeżenie z bilansu okresu za rok obrotowy, albo komunikat, że bilansu nie ma i nie sprawdzono."""
+    if okres.okres is None:
         return (
             (
-                f"Brak ksiąg za rok {rok_obrotowy}: ostrzeżenie z KSH art. 233 § 1 nie zostało "
+                f"Brak ksiąg za rok {okres.rok}: ostrzeżenie z KSH art. 233 § 1 nie zostało "
                 "sprawdzone z bilansu."
             ),
         )
     try:
-        sprawozdanie = ksiegi_sprawozdanie.sporzadz(conn, okres=okres)
+        sprawozdanie = ksiegi_sprawozdanie.sporzadz(conn, okres=okres.okres)
     except KsiegiError as blad:
         # To ostrzeżenie, a nie warunek wypłaty: brak bilansu nie zabiera wpisu, podatku ani terminu.
         return (f"Ostrzeżenie z KSH art. 233 § 1 nie zostało sprawdzone z bilansu: {blad}",)
@@ -233,9 +400,12 @@ def _ostrzezenia_art233(conn: sqlite3.Connection, rok_obrotowy: int) -> tuple[st
 
 @dataclass(frozen=True)
 class StanRyczaltu:
-    """Czy wypłata z dnia wypłaty idzie z ryczałtu i, gdy tak, jakie podziały zysku można wskazać."""
+    """Czy formularz pyta o podział zysku i udział wspólnika, i jakie podziały można wskazać.
 
-    ryczalt: bool
+    Pyta, gdy spółka jest na ryczałcie na dzień wypłaty albo ma w bazie podziały zysku z okresu ryczałtu: wtedy
+    wypłata z takiego zysku może być po wyjściu z ryczałtu."""
+
+    pola_podzialu: bool
     podzialy: tuple[uslugi_estonski.Podstawa, ...]
 
 
@@ -250,13 +420,14 @@ def podzialy_zysku_ryczaltu(
 
 
 def stan_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: date, rok: int) -> StanRyczaltu:
-    """Kartoteka CIT na dzień wypłaty. Przy ryczałcie dołącza podziały zysku za `rok`, żeby wpisujący
-    wybrał podział i udział. Czysty odczyt: nie odmawia wpisu, odmowę wydaje zapis."""
+    """Kartoteka CIT na dzień wypłaty. Gdy formularz pyta o podział, dołącza podziały zysku za `rok`, żeby
+    wpisujący wybrał podział i udział. Czysty odczyt: nie odmawia wpisu, odmowę wydaje zapis."""
     wymagaj_spolki_wspolnika(cfg)
     profil = uslugi_cit.profil_lub_brak(conn, na_dzien=na_dzien)
-    if profil is None or profil.status_podatnika != "ryczalt":
-        return StanRyczaltu(ryczalt=False, podzialy=())
-    return StanRyczaltu(ryczalt=True, podzialy=podzialy_zysku_ryczaltu(cfg, conn, rok=rok))
+    ryczalt = profil is not None and profil.status_podatnika == "ryczalt"
+    if not ryczalt and not _sa_podzialy_ryczaltu(conn):
+        return StanRyczaltu(pola_podzialu=False, podzialy=())
+    return StanRyczaltu(pola_podzialu=True, podzialy=podzialy_zysku_ryczaltu(cfg, conn, rok=rok))
 
 
 def _termin_pit8ar(rok_wyplaty: int) -> date:
@@ -282,22 +453,56 @@ def zapisz_dywidende(
     podstawa_zaliczki: Decimal | None = None,
     podzial_id: int | None = None,
     udzial: Decimal | None = None,
+    zysk_spoza_ryczaltu: bool = False,
 ) -> WynikDywidendy:
     """Wpis dywidendy albo zaliczki wspólnikowi: podatek 19 % przy wypłacie, termin wpłaty i
-    wiersz PIT-8AR. Odmowa, gdy podmiot nie jest spółką z o.o., gdy brakuje daty wypłaty, gdy wypłata
-    przypada w likwidacji (KSH art. 275 § 2) albo gdy wpis łamie KSH art. 193-195. Na ryczałcie od dochodów spółek dywidenda pomniejsza PIT o ryczałt od swojego
-    podziału (art. 30a ust. 19)."""
+    wiersz PIT-8AR. Odmowa, gdy podmiot nie jest spółką z o.o., gdy wspólnik jest osobą prawną (jego dywidenda
+    idzie z CIT, art. 22 CIT, a nie z PIT), gdy brakuje daty wypłaty, gdy wypłata przypada w likwidacji
+    (KSH art. 275 § 2), gdy dywidenda ma uchwałę przed końcem roku obrotowego (KSH art. 231) albo gdy wpis
+    łamie KSH art. 193-195. Okres ksiąg wyznacza `_okres_roku` z roku, uchwały i rodzaju;
+    limit zaliczek i duplikat liczą się po tym okresie, nie po numerze roku. Bez ksiąg za ten rok koniec roku to 31.12.
+    Pomniejszenie PIT o ryczałt z podziału (art. 30a ust. 19) dostaje dywidenda z podziału zysku z okresu ryczałtu,
+    także po wyjściu z ryczałtu. Wypłata z zysku spoza ryczałtu idzie z
+    `zysk_spoza_ryczaltu=True`, bez pomniejszenia."""
     wymagaj_spolki_wspolnika(cfg)
     wspolnik_n = _wspolnik(wspolnik)
+    rezydencja = uslugi_rezydencja.dla_odbiorcy(conn, wspolnik_n)
+    if rezydencja is not None and rezydencja.osoba == "prawna":
+        raise NieprawidloweDaneError(
+            "Dywidenda wspólnika będącego osobą prawną nie podlega 19 % z PIT: ta stawka dotyczy osób fizycznych "
+            "(art. 30a ust. 1 pkt 1 PIT). Dla spółki podatek to CIT (art. 22 ust. 1 CIT), a zwolnienie z art. 22 ust. 4 "
+            "CIT zależy od udziału i okresu posiadania. Program tego nie liczy: rozlicz dywidendę poza programem.",
+            kod="dywidenda.osoba_prawna",
+        )
     kwota_g = _grosze(kwota)
     podstawa_g = None if podstawa_zaliczki is None else _grosze(podstawa_zaliczki)
+    okres = _okres_roku(conn, rok_obrotowy, uchwala, rodzaj)
+    zaliczki_roku_g = 0
+    if rodzaj == podatki_dywidenda.RODZAJ_ZALICZKA:
+        # Połowa zysku dotyczy wszystkich wspólników razem (KSH art. 195 § 1), więc liczy się suma zaliczek za ten
+        # sam okres ksiąg, a nie za ten sam numer roku.
+        zaliczki_roku_g = _suma_zaliczek_okresu(conn, okres)
     dzien_wyplaty = podatki_dywidenda.sprawdz_wpis(
         rodzaj=rodzaj,
+        rok_obrotowy=rok_obrotowy,
+        poczatek_roku=okres.poczatek,
+        koniec_roku=okres.koniec,
         uchwala=uchwala,
         dzien_dywidendy=dzien_dywidendy,
         podstawa_zaliczki_grosze=podstawa_g,
         kwota_grosze=kwota_g,
         data_wyplaty=data_wyplaty,
+        zaliczki_roku_grosze=zaliczki_roku_g,
+    )
+    _wymagaj_bez_duplikatu_dywidendy(
+        conn,
+        rodzaj=rodzaj,
+        wspolnik=wspolnik_n,
+        data_wyplaty=dzien_wyplaty,
+        kwota_grosze=kwota_g,
+        uchwala=uchwala,
+        okres=okres,
+        podzial_id=podzial_id,
     )
     _wymagaj_poza_likwidacja(conn, dzien_wyplaty)
     limit_g, podzial_n, udzial_bps = _pomniejszenie_estonskie(
@@ -309,20 +514,21 @@ def zapisz_dywidende(
         podzial_id=podzial_id,
         udzial=udzial,
         wspolnik=wspolnik_n,
+        zysk_spoza_ryczaltu=zysk_spoza_ryczaltu,
     )
     stawka = rejestr_regul.wartosc(rejestr_regul.DYWIDENDA_PIT_STAWKA, dzien_wyplaty)
-    wiersz_przed = pit8ar.wiersz_pit8ar(przychod=kwota, stawka=stawka)
+    # Podstawa w pełnych złotych przed stawką (art. 63 § 1 OP), potem podatek zaokrąglony do złotych.
+    wiersz_przed = pit8ar.wiersz_pit8ar(przychod=podatki_dywidenda.podstawa_zlote(kwota), stawka=stawka)
     # Pomniejszenie nie zejdzie PIT poniżej zera: zapisuje się kwotę faktycznie odjętą.
     pomniejszenie_g = min(limit_g, int(wiersz_przed.podatek * 100))
     wiersz = pit8ar.WierszPit8ar(
-        przychod=kwota,
+        przychod=wiersz_przed.przychod,
         stawka=stawka,
         podatek=wiersz_przed.podatek - Decimal(pomniejszenie_g) / 100,
     )
     termin = terminarz_model.termin_zryczaltowanego_podatku(dzien_wyplaty).data
     termin_8ar = _termin_pit8ar(dzien_wyplaty.year)
-    ostrzezenia = _ostrzezenia_art233(conn, rok_obrotowy)
-    rezydencja = uslugi_rezydencja.dla_odbiorcy(conn, wspolnik_n)
+    ostrzezenia = _ostrzezenia_art233(conn, okres)
     if rezydencja is not None:
         tekst = uslugi_rezydencja.ostrzezenie_certyfikatu(rezydencja, dzien_wyplaty)
         if tekst is not None:
@@ -383,6 +589,7 @@ def zapisz_dywidende(
         wiersz=wiersz,
         ostrzezenia=ostrzezenia,
         pomniejszenie=Decimal(pomniejszenie_g) / 100,
+        okres_opis=_zdanie_o_okresie(okres),
     )
 
 
@@ -394,10 +601,12 @@ def zapisz_odsetki_wspolnika(
     wspolnik: str,
     kwota: Decimal,
     data_wyplaty: date | None,
+    druga_wyplata: bool = False,
 ) -> WynikOdsetek:
     """Wpis odsetek, które spółka wypłaca wspólnikowi od jego pożyczki: 19 % przy wypłacie
     (PIT art. 30a ust. 1 pkt 1). Odmowa, gdy podmiot nie jest spółką z o.o., gdy odbiorca jest osobą prawną
-    (jego odsetki idą z CIT, nie z PIT) i bez daty wypłaty, bo od niej liczy się termin wpłaty."""
+    (jego odsetki idą z CIT, nie z PIT) i bez daty wypłaty, bo od niej liczy się termin wpłaty. Taka sama wypłata
+    jak zapisana wcześniej odmawia, chyba że `druga_wyplata=True` potwierdza drugą, odrębną wypłatę."""
     wymagaj_spolki_wspolnika(cfg)
     wspolnik_n = _wspolnik(wspolnik)
     kwota_g = _grosze(kwota)
@@ -409,6 +618,9 @@ def zapisz_odsetki_wspolnika(
             kod="dywidenda.brak_daty_wyplaty",
         )
 
+    _sprawdz_duplikat_odsetek(
+        conn, wspolnik=wspolnik_n, data_wyplaty=data_wyplaty, kwota_grosze=kwota_g, druga_wyplata=druga_wyplata
+    )
     rezydencja = uslugi_rezydencja.dla_odbiorcy(conn, wspolnik_n)
     if rezydencja is not None and rezydencja.osoba == "prawna":
         raise NieprawidloweDaneError(
@@ -518,3 +730,154 @@ def wyplaty_wspolnikow_miedzy(
         )
         for w in wiersze
     )
+
+
+#: Nazwy tabel wpisów wspólnika, jakie przyjmuje usunięcie: dywidenda (i zaliczka) oraz odsetki od pożyczki.
+_TABELE_WPISOW = {"dywidenda": "dywidenda", "odsetki": "odsetki_wspolnika"}
+
+
+@dataclass(frozen=True)
+class WpisWspolnika:
+    """Zapisany wpis wypłaty wspólnikowi, z numerem w tabeli `tabela` ("dywidenda" albo "odsetki"), do listy
+    i usunięcia. `rodzaj` to dywidenda, zaliczka albo odsetki."""
+
+    tabela: str
+    id: int
+    rodzaj: str
+    wspolnik: str
+    data_wyplaty: date
+    kwota: Decimal
+    pit: Decimal
+    termin_wplaty: date
+    podzial_id: int | None
+
+
+def _wpisy(conn: sqlite3.Connection, *, warunek: str, parametry: tuple[object, ...]) -> tuple[WpisWspolnika, ...]:
+    """Wpisy dywidend, zaliczek i odsetek spełniające `warunek` (ten sam dla obu tabel: data wypłaty albo termin
+    wpłaty). Posortowane po dacie wypłaty, potem wspólniku i numerze."""
+    dywidendy = conn.execute(
+        "SELECT id, rodzaj, wspolnik, data_wyplaty, kwota_grosze, pit_grosze, termin_wplaty, podzial_id "
+        f"FROM dywidenda WHERE {warunek}",
+        parametry,
+    ).fetchall()
+    odsetki = conn.execute(
+        "SELECT id, wspolnik, data_wyplaty, kwota_grosze, pit_grosze, termin_wplaty "
+        f"FROM odsetki_wspolnika WHERE {warunek}",
+        parametry,
+    ).fetchall()
+    wpisy = [
+        WpisWspolnika(
+            tabela="dywidenda",
+            id=int(w[0]),
+            rodzaj=str(w[1]),
+            wspolnik=str(w[2]),
+            data_wyplaty=date.fromisoformat(str(w[3])),
+            kwota=Decimal(int(w[4])) / 100,
+            pit=Decimal(int(w[5])) / 100,
+            termin_wplaty=date.fromisoformat(str(w[6])),
+            podzial_id=None if w[7] is None else int(w[7]),
+        )
+        for w in dywidendy
+    ]
+    wpisy += [
+        WpisWspolnika(
+            tabela="odsetki",
+            id=int(w[0]),
+            rodzaj="odsetki",
+            wspolnik=str(w[1]),
+            data_wyplaty=date.fromisoformat(str(w[2])),
+            kwota=Decimal(int(w[3])) / 100,
+            pit=Decimal(int(w[4])) / 100,
+            termin_wplaty=date.fromisoformat(str(w[5])),
+            podzial_id=None,
+        )
+        for w in odsetki
+    ]
+    return tuple(sorted(wpisy, key=lambda w: (w.data_wyplaty, w.wspolnik, w.tabela, w.id)))
+
+
+def lata_z_pit(conn: sqlite3.Connection) -> frozenset[int]:
+    """Lata, w których wypłacono dywidendę, zaliczkę albo odsetki z pobranym PIT, czyli za które płatnik składa
+    PIT-8AR (art. 42 ust. 1a ustawy o PIT). Czysty odczyt."""
+    wiersze = conn.execute(
+        "SELECT data_wyplaty FROM dywidenda WHERE pit_grosze > 0 "
+        "UNION SELECT data_wyplaty FROM odsetki_wspolnika WHERE pit_grosze > 0"
+    ).fetchall()
+    return frozenset(int(str(w[0])[:4]) for w in wiersze)
+
+
+def wpisy_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int) -> tuple[WpisWspolnika, ...]:
+    """Lista wpisów dywidend, zaliczek i odsetek z wypłatą w `rok`, z numerami do usunięcia. Czysty odczyt."""
+    wymagaj_spolki_wspolnika(cfg)
+    return _wpisy(conn, warunek="substr(data_wyplaty, 1, 4) = ?", parametry=(str(rok),))
+
+
+def wplaty_do_terminu(cfg: Konfiguracja, conn: sqlite3.Connection, *, od: date) -> tuple[WpisWspolnika, ...]:
+    """Wpisy, których termin wpłaty podatku (20. dnia po wypłacie) przypada na `od` albo później. Program nie wie,
+    czy wpłata poszła, więc wpis zostaje na liście do terminu. Czysty odczyt."""
+    wymagaj_spolki_wspolnika(cfg)
+    return _wpisy(conn, warunek="termin_wplaty >= ?", parametry=(od.isoformat(),))
+
+
+def usun_wpis(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    tabela: str,
+    wpis_id: int,
+) -> WpisWspolnika:
+    """Usuwa wpis wypłaty wspólnikowi i zapisuje w dzienniku dane, które były przed usunięciem.
+
+    Odmowa, gdy wypłata przypada w zamkniętym miesiącu (usunięcie zmieniłoby podatek już rozliczony), i gdy
+    późniejszy wpis z tego samego podziału zysku liczy pomniejszenie od tego wpisu: najpierw usuwa się późniejsze.
+    Poprawienie wpisu to usunięcie i zapisanie na nowo, bo zmiana kwoty przepisałaby podatek i pomniejszenie."""
+    wymagaj_spolki_wspolnika(cfg)
+    if tabela not in _TABELE_WPISOW:
+        raise NieprawidloweDaneError(
+            f"Nie ma wpisów w tabeli {tabela!r}: podaj dywidenda (także zaliczkę) albo odsetki.",
+            kod="dywidenda.tabela",
+        )
+    znalezione = [w for w in _wpisy(conn, warunek="id = ?", parametry=(wpis_id,)) if w.tabela == tabela]
+    if not znalezione:
+        raise NieprawidloweDaneError(
+            f"Nie ma wpisu {wpis_id} w rejestrze {tabela}. Listę pokazuje `place wyplaty-lista --rok RRRR`.",
+            kod="dywidenda.wpis_brak",
+        )
+    wpis = znalezione[0]
+    miesiac = wpis.data_wyplaty.strftime("%Y-%m")
+    if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac):
+        raise NieprawidloweDaneError(
+            f"Wypłata {wpis.wspolnik} z {wpis.data_wyplaty:%d.%m.%Y} przypada w zamkniętym miesiącu {miesiac}. "
+            "Usunięcie zmieniłoby podatek już rozliczony, więc wpis zostaje.\n"
+            "CO ZROBIĆ: cofnięcie możliwe po otwarciu okresu.",
+            kod="dywidenda.okres_zamkniety",
+        )
+    if wpis.podzial_id is not None:
+        pozniejsze = conn.execute(
+            "SELECT COUNT(*) FROM dywidenda WHERE podzial_id = ? AND id > ?", (wpis.podzial_id, wpis.id)
+        ).fetchone()[0]
+        if pozniejsze:
+            raise NieprawidloweDaneError(
+                f"Późniejsze wypłaty z podziału nr {wpis.podzial_id} liczą pomniejszenie od tego wpisu: "
+                f"usuń najpierw {pozniejsze} późniejszych wpisów z tego podziału.",
+                kod="dywidenda.podzial_uzyty",
+            )
+    with operacja(conn, kontekst), transakcja(conn):
+        conn.execute(f"DELETE FROM {_TABELE_WPISOW[tabela]} WHERE id = ?", (wpis.id,))
+        dziennik.zapisz(
+            conn,
+            operacja="wyplata_wspolnika_usuniecie",
+            encja=_TABELE_WPISOW[tabela],
+            encja_id=wpis.id,
+            dane_przed={
+                "rodzaj": wpis.rodzaj,
+                "wspolnik": wpis.wspolnik,
+                "data_wyplaty": wpis.data_wyplaty.isoformat(),
+                "kwota": str(wpis.kwota),
+                "pit": str(wpis.pit),
+                "termin_wplaty": wpis.termin_wplaty.isoformat(),
+                "podzial_id": wpis.podzial_id,
+            },
+        )
+    return wpis

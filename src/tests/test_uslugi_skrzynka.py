@@ -1133,8 +1133,10 @@ def test_nadplata_z_korekty_jest_w_skrzynce_z_kwota_i_terminem(
     cfg: Konfiguracja, conn: sqlite3.Connection
 ):
     """Za 2026-12 wpłacono 2000,00 zł VAT, korekta (złożona 10.02.2027, po terminie 25.01.2027) ma
-    P_51 = 800,00 zł odnotowane przy złożeniu: nadpłata 1200,00 zł. Termin zwrotu 26.04.2027, bo 25.04.2027
-    to niedziela (ten sam wynik co w test_decyzje_organu.py)."""
+    P_51 = 800,00 zł odnotowane przy złożeniu: nadpłata 1200,00 zł. Korekta po terminie złożona od 1.10.2026 zwraca się
+    w 2 miesiące od jej złożenia (art. 77 § 1 pkt 6 lit. a OP, art. 35 ustawy Dz.U. 2026 poz. 846). Dolnej granicy
+    3 miesięcy od deklaracji dla VAT nie ma. 10.04.2027 to sobota, więc zwrot 12.04.2027 (art. 12 § 5 OP). Ten sam
+    wynik co w test_decyzje_organu.py."""
     for dzien, kwota in (("2027-01-25", None), ("2027-02-10", "800")):
         conn.execute(
             "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo, kwota) "
@@ -1162,7 +1164,7 @@ def test_nadplata_z_korekty_jest_w_skrzynce_z_kwota_i_terminem(
     (pozycja,) = [p for p in wynik.pozycje if p.identyfikator.startswith("nadplata:")]
     assert pozycja.identyfikator == "nadplata:2026-12:2027-02-10"
     assert pozycja.tytul == "Zwrot nadpłaty VAT za 2026-12: 1200,00 zł"
-    assert pozycja.termin == date(2027, 4, 26)
+    assert pozycja.termin == date(2027, 4, 12)
 
 
 def test_wplata_pit_nie_wstawia_miesiaca_sprzed_rozpoczecia_dzialalnosci(
@@ -1218,3 +1220,19 @@ def test_certyfikat_offline_wygasa_osobna_pozycja(cfg: Konfiguracja, tmp_path: P
     assert pozycja.waga == "Wysoki"
     assert pozycja.termin == date(2026, 9, 1)
     assert pozycja.naprawa == "python -m eliczydlo ksef certyfikat-wniosek --typ offline"
+
+
+def test_bez_certyfikatu_zrodlo_zglasza_niesprawdzone_i_nie_czyta_sekretow(cfg: Konfiguracja, conn, monkeypatch):
+    """Liczenie na kopii (`certyfikat_sprawdzony=False`) nie czyta sekretów serwera. Źródło certyfikatu
+    trafia do `bledy_zrodel` z powodem, a nie znika po cichu: brak pozycji certyfikatu nie dowodzi tu, że
+    certyfikatu nie ma."""
+
+    def nie_czytaj_sekretow(_cfg, _srodowisko):
+        raise AssertionError("na kopii nie czytamy sekretów serwera")
+
+    monkeypatch.setattr(skrzynka.uslugi_diagnostyka, "stan_sekretow", nie_czytaj_sekretow)
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ, certyfikat_sprawdzony=False)
+
+    (powod,) = [powod for nazwa, powod in wynik.bledy_zrodel if nazwa == "Certyfikat KSeF"]
+    assert powod == skrzynka.POWOD_CERTYFIKAT_NIESPRAWDZONY

@@ -1,9 +1,9 @@
 """Ekran „VAT-UE” na stronie: informacja podsumowująca i korekta VAT-UEK za
-miesiąc z rejestru sprzedaży, rejestr złożeń i flaga pośrednika na WDT.
+miesiąc z rejestru sprzedaży, rejestr złożeń, nabycia WNT i importu usług oraz dowody WDT.
 
 Ekran niczego nie liczy: stan i wydruk przychodzą z tych samych funkcji co
-okno i CLI `vat-ue` (`polecenia.*_vat_ue`). Trzy operacje zapisu (generowanie
-pliku, odnotowanie złożenia, flaga pośrednika) są lokalne: jednorazowy token i
+okno i CLI `vat-ue` (`polecenia.*_vat_ue`). Operacje zapisu (generowanie
+pliku, odnotowanie złożenia, nabycia, stawka krajowa, dowody WDT) są lokalne: jednorazowy token i
 `uruchom`, bez sieci i bez kolejki. Program niczego nie wysyła do urzędu; plik
 składa się w e-formularzu MF albo w e-Urzędzie Skarbowym.
 """
@@ -76,12 +76,13 @@ def vat_ue(request: Request, okres: str = "", faktura: str = "") -> Response:
             "token_odnotuj": operacje.nowy_token(),
             "token_wnt": operacje.nowy_token(),
             "token_odliczenie": operacje.nowy_token(),
+            "token_wycofaj_nabycie": operacje.nowy_token(),
+            "token_wycofaj_dowod": operacje.nowy_token(),
             "token_import": operacje.nowy_token(),
             "token_dowod": operacje.nowy_token(),
             "token_stawka_krajowa": operacje.nowy_token(),
             "token_korekta": operacje.nowy_token(),
             "token_usun_nabycie": operacje.nowy_token(),
-            "token_usun_dowod": operacje.nowy_token(),
             "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
             "pojazd_udzial": rejestr_regul.procent_tekst(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, kon.teraz.date()),
         }
@@ -161,6 +162,7 @@ def nabycie_wnt(
     odliczenie: str = Form(""),
     kurs: str = Form(""),
     tabela: str = Form(""),
+    proporcja_szacunkowa: str = Form(""),
     srodek_trwaly: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
@@ -181,6 +183,7 @@ def nabycie_wnt(
             odliczenie or None,
             srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: WNT"),
+            proporcja_szacunkowa=proporcja_szacunkowa or None,
         )
         return [
             f"WNT zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
@@ -208,6 +211,7 @@ def nabycie_import(
     kwota: str = Form(""),
     stawka: str = Form(""),
     odliczenie: str = Form(""),
+    proporcja_szacunkowa: str = Form(""),
     srodek_trwaly: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
@@ -222,6 +226,7 @@ def nabycie_import(
             odliczenie or None,
             srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: import art. 33a"),
+            proporcja_szacunkowa=proporcja_szacunkowa or None,
         )
         return [
             f"Import zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
@@ -311,12 +316,84 @@ def nabycie_usun(
     )
 
 
+@router.post(f"{EKRAN.sciezka}/nabycie-wycofaj")
+def nabycie_wycofaj(
+    request: Request,
+    token_operacji: str = Form(""),
+    nabycie_id: str = Form(""),
+    uzasadnienie: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        if not nabycie_id.strip().isdigit():
+            raise VatUeError(
+                "Podaj id nabycia (liczbę) przed wycofaniem wpisu.",
+                kod="vat_ue.nabycie_id",
+            )
+        return [
+            polecenia.wycofaj_nabycie_ue(
+                kon.cfg,
+                kon.conn,
+                int(nabycie_id),
+                uzasadnienie,
+                kontekst=kon.kontekst("vat-ue: wycofanie nabycia"),
+            )
+        ]
+
+    # Odmowa (brak uzasadnienia, zły id) nic nie zmienia, więc token wraca do poprawki.
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_wycofaj_nabycie",
+        tytul="Wycofanie nabycia",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/dowod-wycofaj")
+def dowod_wycofaj(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_id: str = Form(""),
+    uzasadnienie: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        if not faktura_id.strip().isdigit():
+            raise VatUeError(
+                "Podaj id faktury sprzedaży (liczbę) przed wycofaniem dowodu wywozu.",
+                kod="vat_ue.faktura_id",
+            )
+        return [
+            polecenia.wycofaj_dowod_ue(
+                kon.cfg,
+                kon.conn,
+                int(faktura_id),
+                uzasadnienie,
+                kontekst=kon.kontekst("vat-ue: wycofanie dowodu"),
+            )
+        ]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_wycofaj_dowod",
+        tytul="Wycofanie dowodu wywozu",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+    )
+
+
 @router.post(f"{EKRAN.sciezka}/nabycie-odliczenie")
 def nabycie_odliczenie(
     request: Request,
     token_operacji: str = Form(""),
     nabycie_id: str = Form(""),
     odliczenie: str = Form(""),
+    proporcja_szacunkowa: str = Form(""),
     srodek_trwaly: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
@@ -332,6 +409,7 @@ def nabycie_odliczenie(
             odliczenie or None,
             srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: prawo do odliczenia"),
+            proporcja_szacunkowa=proporcja_szacunkowa or None,
         )
         return [f"Prawo do odliczenia zapisane dla nabycia {nabycie_id.strip()}."]
 
@@ -381,37 +459,6 @@ def korekta_nabycia(
         EKRAN,
         operacja="vat_ue_korekta_nabycia",
         tytul="Korekta nabycia z UE",
-        token=token_operacji,
-        wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
-    )
-
-
-@router.post(f"{EKRAN.sciezka}/usun-dowod")
-def usun_dowod(
-    request: Request,
-    token_operacji: str = Form(""),
-    faktura_id: str = Form(""),
-) -> Response:
-    def wykonaj(kon: KontekstEkranu) -> list[str]:
-        if not faktura_id.strip().isdigit():
-            raise VatUeError(
-                "Podaj id faktury sprzedaży (liczbę), której dowód chcesz usunąć.",
-                kod="vat_ue.faktura_id",
-            )
-        polecenia.usun_dowod_wdt_ue(
-            kon.cfg,
-            kon.conn,
-            int(faktura_id),
-            kontekst=kon.kontekst("vat-ue: usunięcie dowodu wywozu"),
-        )
-        return [f"Dowód wywozu faktury {faktura_id.strip()} usunięty; pełny wiersz jest w dzienniku."]
-
-    return uruchom(
-        request,
-        EKRAN,
-        operacja="vat_ue_usun_dowod",
-        tytul="Usunięcie dowodu wywozu",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

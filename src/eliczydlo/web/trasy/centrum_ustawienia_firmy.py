@@ -25,7 +25,7 @@ from fastapi.responses import Response
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
-from eliczydlo.uslugi.ustawienia import ZmianaUstawienia
+from eliczydlo.uslugi.ustawienia import ZmianaUstawienia, klucz_emaila
 from eliczydlo.web import ekrany_gui, operacje
 from eliczydlo.web.akcje import Wynik, uruchom
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, dostepny, otworz, strona_ekranu
@@ -34,6 +34,7 @@ router = APIRouter()
 EKRAN = Ekran(klucz="centrum_ustawienia_firmy", sciezka="/centrum/ustawienia-firmy")
 
 #: (nazwa pola formularza, etykieta, klucz `sekcja.pole` w config.toml, pole `DaneFirmy`)
+#: Klucz e-maila (`podatnik.email` albo `spolka.email`) zależy od formy: przy zapisie wybiera go `klucz_emaila`.
 #: — jedyna lista kluczy, które ta strona w ogóle przyjmuje.
 POLA: tuple[tuple[str, str, str, str], ...] = (
     ("firma_nazwa", "Nazwa firmy", "firma.nazwa", "nazwa"),
@@ -125,6 +126,8 @@ def zapisz(
         biezace = polecenia.pobierz_dane_firmy(kon.cfg, kon.conn, kontekst=kon.kontekst("ustawienia firmy: stan przed zapisem"))
         zmiany: list[ZmianaUstawienia] = []
         for nazwa, etykieta, klucz, atrybut in POLA:
+            if atrybut == "email":
+                klucz = klucz_emaila(kon.cfg)
             obecna = getattr(biezace, atrybut)
             nowa = nowe[nazwa].strip()
             if nowa == obecna:
@@ -157,7 +160,7 @@ def zapisz(
         operacja="ustawienia_firmy_zapisz",
         tytul="Zmiana danych firmy",
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-ustawienia-firmy",
+        skrot_danych=True,
         token=token_operacji,
         wykonaj=wykonaj,
     )
@@ -194,7 +197,7 @@ def zmiana_danych(
         operacja="zmiana_danych_podmiotu_zapisz",
         tytul="Zmiana danych w CEIDG i NIP-8",
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-zmiana-danych",
+        skrot_danych=True,
         token=token_operacji,
         wykonaj=wykonaj,
     )

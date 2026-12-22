@@ -42,7 +42,7 @@ import hashlib
 import json
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
@@ -196,6 +196,23 @@ def zapisz_remanent_koncowy(
             raise ValueError(f"Remanent końcowy dla roku {rok} już istnieje.")
         if wartosc < 0:
             raise ValueError("Wartość remanentu nie może być ujemna.")
+        # Kwota idzie do JPK_PKPiR, którego schemat dopuszcza tylko pełne grosze.
+        if wartosc != wartosc.quantize(Decimal("0.01")):
+            raise ValueError(f"Kwota remanentu {wartosc} ma więcej niż dwa miejsca po przecinku.")
+
+        # Stan miesięczny późniejszy niż ten remanent byłby w łańcuchu stanów roku ponad remanentem końcowym:
+        # odmowa przed zapisem, zamiast wiersza, którego każde wyliczenie roku potem odrzuca. Ten sam miesiąc zastępuje stan.
+        pozniejszy = conn.execute(
+            "SELECT miesiac FROM remanent_miesieczny WHERE miesiac > ? AND miesiac LIKE ? ORDER BY miesiac LIMIT 1",
+            (data_spisu.isoformat()[:7], f"{rok:04d}-%"),
+        ).fetchone()
+        if pozniejszy is not None:
+            raise KpirError(
+                f"Jest zapisany remanent na koniec {pozniejszy[0]}, czyli po dacie remanentu końcowego "
+                f"({data_spisu.isoformat()}). Najpierw go wycofaj: `kpir remanent-miesieczny-wycofaj "
+                f"--miesiac {pozniejszy[0]} --potwierdzam`.",
+                kod="kpir.remanent_miesieczny_pozniejszy",
+            )
 
         cur = conn.execute(
             """
@@ -238,6 +255,84 @@ def miesiace_roku(conn: sqlite3.Connection, rok: int) -> list[str]:
     startowy = miesiac_startowy_roku(conn, rok)
     _, mies_od = (int(x) for x in startowy.split("-"))
     return [f"{rok:04d}-{m:02d}" for m in range(mies_od, 13)]
+
+
+def _wpis_przeksztalcenia(conn: sqlite3.Connection) -> date | None:
+    """Data wpisu przekształcenia JDG do KRS (migracja 0199). To ten sam odczyt co
+    `podatki.cit.wpis_przeksztalcenia`; tu powtórzony, bo `podatki.cit` importuje `kpir`."""
+    wiersz = conn.execute("SELECT data_wpisu_krs FROM przeksztalcenie WHERE id = 1").fetchone()
+    return None if wiersz is None else date.fromisoformat(str(wiersz[0]))
+
+
+def _data_remanentu_koncowego(conn: sqlite3.Connection, rok: int) -> date:
+    row = conn.execute(
+        "SELECT data FROM remanent WHERE rok = ? AND typ = 'koncowy'", (rok,)
+    ).fetchone()
+    if row is None:
+        raise KpirError(f"Brak remanentu końcowego dla roku {rok}.", kod="kpir.rok_niekompletny")
+    return date.fromisoformat(str(row[0])[:10])
+
+
+def koniec_dzialalnosci(conn: sqlite3.Connection, data_zakonczenia: date | None) -> date | None:
+    """Ostatni dzień działalności JDG według danych programu: dzień PRZED wpisem przekształcenia do KRS,
+    a bez wpisu data zakończenia z configu. `None`, gdy nic nie kończy działalności (działa do końca roku).
+
+    Od wpisu księgi prowadzi spółka, więc JDG działa do dnia poprzedzającego wpis. Gdy config i wpis podają
+    różne dni, program odmawia z obiema datami, zamiast wybrać jedną z nich."""
+    wpis = _wpis_przeksztalcenia(conn)
+    if wpis is None:
+        return data_zakonczenia
+    koniec = wpis - timedelta(days=1)
+    if data_zakonczenia is not None and data_zakonczenia != koniec:
+        raise KpirError(
+            f"Data zakończenia działalności w configu to {data_zakonczenia.isoformat()}, a wpis przekształcenia "
+            f"{wpis.isoformat()} daje koniec {koniec.isoformat()} (dzień przed wpisem). "
+            "CO ZROBIĆ: popraw `data_zakonczenia` w config.toml na tę datę, albo popraw wpis poleceniem "
+            "`przeksztalcenie zapisz --data RRRR-MM-DD`.",
+            kod="kpir.rozjazd_konca_dzialalnosci",
+        )
+    return koniec
+
+
+def ostatni_dzien_jdg(conn: sqlite3.Connection, rok: int) -> date:
+    """Ostatni dzień działalności JDG w roku `rok`, wyznaczony z remanentu końcowego i wpisu przekształcenia.
+
+    Bez wpisu przekształcenia w tym roku liczy się dzień remanentu końcowego: 31.12 albo dzień zakończenia,
+    na który spis idzie drogą spisu zakończenia. Wpis w tym roku przesuwa koniec na dzień przed wpisem i wymaga,
+    by remanent końcowy był na dzień wpisu (`przeksztalcenie spis`): ten spis zamyka JDG. Wpis 1 stycznia
+    zamyka działalność w poprzednim roku, więc rok wpisu nie ma JDG i to jest odmowa."""
+    remanent = _data_remanentu_koncowego(conn, rok)
+    wpis = _wpis_przeksztalcenia(conn)
+    if wpis is None or wpis.year != rok:
+        return remanent
+    if remanent != wpis:
+        raise KpirError(
+            f"Remanent końcowy za {rok} jest na {remanent.isoformat()}, a wpis przekształcenia na "
+            f"{wpis.isoformat()}. Spis zamykający JDG idzie na dzień wpisu. CO ZROBIĆ: zrób spis na dzień "
+            "wpisu (`przeksztalcenie spis`) albo popraw wpis (`przeksztalcenie zapisz --data`).",
+            kod="kpir.rozjazd_konca_dzialalnosci",
+        )
+    koniec = wpis - timedelta(days=1)
+    if koniec.year != rok:
+        raise KpirError(
+            f"Wpis przekształcenia {wpis.isoformat()} daje koniec działalności {koniec.isoformat()}, czyli przed "
+            f"rokiem {rok}: JDG nie działała w {rok} i nie ma tu czego rozliczać.",
+            kod="kpir.rozjazd_konca_dzialalnosci",
+        )
+    return koniec
+
+
+def miesiac_koncowy_roku(conn: sqlite3.Connection, rok: int) -> str:
+    """Ostatni miesiąc roku w księdze: miesiąc ostatniego dnia działalności JDG (`ostatni_dzien_jdg`).
+    Miesiące po nim nie istnieją w KPiR, więc nie ma dla nich składek do liczenia. PIT-36, PIT-36L,
+    kompletność roku i odliczenie składek czytają ten sam koniec."""
+    return ostatni_dzien_jdg(conn, rok).strftime("%Y-%m")
+
+
+def miesiace_do_zamkniecia(conn: sqlite3.Connection, rok: int) -> list[str]:
+    """Miesiące roku od startu do `miesiac_koncowy_roku` włącznie: zakres, którego dotyczy zeznanie."""
+    koniec = miesiac_koncowy_roku(conn, rok)
+    return [m for m in miesiace_roku(conn, rok) if m <= koniec]
 
 
 def suma_przychodu_rok(conn: sqlite3.Connection, rok: int) -> Decimal:
@@ -300,10 +395,7 @@ def waliduj_kompletnosc_roku(conn: sqlite3.Connection, rok: int) -> None:
             "zakończenia działalności).",
             kod="kpir.rok_niekompletny",
         )
-    data_koncowego = conn.execute(
-        "SELECT data FROM remanent WHERE rok = ? AND typ = 'koncowy'", (rok,)
-    ).fetchone()[0]
-    koniec = data_koncowego[:7]
+    koniec = miesiac_koncowy_roku(conn, rok)
     brakujace = [
         m
         for m in miesiace_roku(conn, rok)
@@ -336,8 +428,8 @@ _GROSZ = Decimal("0.01")
 #: Kolumny `kpir_wpis` wchodzące do pieczęci zamknięcia roku, w STAŁEJ
 # kolejności.
 #: Celowo BEZ `id` (autoincrement, techniczny) i `utworzono_ts`
-#: (znacznik zapisu, nie treść zdarzenia gospodarczego) — pieczęć ma
-#: wykrywać zmianę TREŚCI wpisu, nie artefaktów przechowywania.
+#: (znacznik zapisu, nie treść zdarzenia gospodarczego) — pieczęć utrwala
+#: TREŚĆ wpisu w chwili zamknięcia, nie artefakty przechowywania.
 _KOLUMNY_KPIR_DO_PIECZECI: tuple[str, ...] = (
     "rok", "lp", "miesiac", "data_zdarzenia",
     "kol3_nr_ksef", "kol4_nr_dowodu", "kol5_id_podatkowy_kraj",
@@ -506,7 +598,12 @@ def hash_tresci_roku(conn: sqlite3.Connection, rok: int) -> str:
     opisu, przesunięcie kwoty między kolumnami, ALBO dopisanie jednego
     wpisu i odjęcie innego o identycznej kwocie (przypadek, który starą
     sumę kontrolną zostawiał bez zmian, bo dochód wychodził ten sam) —
-    każde z tych zmienia ten skrót."""
+    każde z tych zmienia ten skrót.
+
+    Program nie porównuje tego skrótu z pieczęcią przy późniejszych odczytach:
+    `uzupelnij_nr_ksef` legalnie wpisuje kolumnę 3 w zamkniętym miesiącu, więc
+    zgodność z pieczęcią nie dowodzi, że treść się nie zmieniła, a niezgodność
+    nie dowodzi, że ją zmieniono. Pieczęć jest odciskiem chwili zamknięcia."""
     tresc = tresc_ksiegi_do_hashowania(conn, rok)
     return hashlib.sha256(tresc.encode("utf-8")).hexdigest()
 
@@ -548,7 +645,7 @@ def zamknij_rok(conn: sqlite3.Connection, rok: int) -> WynikZamknieciaRoku:
         skrot = hash_tresci_roku(conn, rok)
         # Pieczęcią jest `sha256=...` (patrz `hash_tresci_roku`) — dochód i
         # remanenty dopisane obok WYŁĄCZNIE jako czytelny kontekst dla
-        # człowieka, nie jako część mechanizmu wykrywania zmian.
+        # człowieka, nie jako część skrótu.
         suma_kontrolna = (
             f"sha256={skrot};dochod={dochod};remanent_poczatkowy={remanent_poczatkowy};"
             f"remanent_koncowy={remanent_koncowy}"

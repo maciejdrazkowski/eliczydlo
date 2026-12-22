@@ -247,6 +247,8 @@ def _koryguj(cfg, conn, client, **zmiany):
         http=client,
     )
     argumenty.update(zmiany)
+    # Korekta online idzie do KSeF w dniu wystawienia, więc „dzisiaj” to jej data, chyba że test podaje inaczej.
+    argumenty.setdefault("dzisiaj", argumenty["data_wystawienia"])
     return uslugi_faktury.koryguj_i_zaksieguj(cfg, conn, **argumenty)
 
 def _liczba_faktur(conn) -> int:
@@ -344,6 +346,7 @@ def test_korekta_faktury_sme_niesie_p_19c_z_numerem_ex_i_panstwem():
         typ_korekty=2,
         data_wystawienia=date(2027, 3, 19),
         termin_platnosci=date(2027, 3, 23),
+        okres_obowiazku="2027-03",
     )
 
     korekta = zbuduj("FK/2027/1")
@@ -478,6 +481,82 @@ def test_korekta_fv_2026_2_pierwsze_uzycie(cfg, conn, ksef, fv2, monkeypatch):
 
     # Faktura i korekta nie zostały na liście niezaksięgowanych.
     assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
+
+def test_korekta_pozycji_2_zmienia_tylko_pozycje_2_stawki_8_procent():
+    # Ręcznie: FV/2026/2 ma dwie pozycje. Poz. 1: 1000,00 zł netto, 23 % (VAT 230,00 zł). Poz. 2: 500,00 zł netto,
+    # 8 % (VAT 40,00 zł). Korekta TypKorekty=2 obniża tylko poz. 2 do 400,00 zł netto: −0,00 na poz. 1, −100,00 zł
+    # netto na poz. 2 i −8,00 zł VAT (8 % z 100,00). W stanie po korekcie poz. 1 zostaje 1000,00 zł przy 23 %,
+    # a poz. 2 ma 400,00 zł netto przy 8 % (VAT 32,00 zł). Test pada, gdy korekta wyliczy lp inaczej.
+    dwie_pozycje = (
+        PozycjaFaktury(nazwa="Dokumentacja", ilosc=Decimal("1"), jm="usł.", cena_netto=Decimal("1000.00"),
+                       stawka_vat="23"),
+        PozycjaFaktury(nazwa="Szkolenie", ilosc=Decimal("1"), jm="usł.", cena_netto=Decimal("500.00"),
+                       stawka_vat="8"),
+    )
+    korygowana = replace(
+        _fv("FV/2026/2", nabywca=_POWIAZANY, netto="1000.00", dzien=date(2026, 10, 10), termin=date(2026, 10, 17)),
+        pozycje=dwie_pozycje,
+    )
+    zbuduj = faktury_korekta.przygotuj_korekte(
+        korygowana, nr_ksef_korygowanej=_KSEF_FV2, nowe_netto={2: Decimal("400.00")}, przyczyna=_PRZYCZYNA,
+        typ_korekty=2, data_wystawienia=date(2026, 10, 19), termin_platnosci=None, okres_obowiazku="2026-10",
+    )
+    korekta = zbuduj("FK/2026/1")
+    assert len(korekta.pozycje) == 2  # jedna zmieniona pozycja = wiersz przed i wiersz po
+
+    po = faktury_korekta.stan_po_korekcie(korygowana, korekta, (2,))
+    assert [p.wartosc_netto for p in po.pozycje] == [Decimal("1000.00"), Decimal("400.00")]
+    assert [p.stawka_vat for p in po.pozycje] == ["23", "8"]
+
+
+def test_korekta_typ_2_w_innym_miesiacu_ksieguje_sie_w_miesiacu_korekty(cfg, conn):
+    """Ręcznie: FV/2026/1 z 10.09.2026 na 600,00 zł netto (VAT 138,00). Korekta TypKorekty=2 z 19.10.2026
+    obniża ją do 500,00 zł netto (VAT 115,00): różnica -100,00 zł netto i -23,00 zł VAT (23 %).
+    Skutek idzie w miesiącu wystawienia korekty: KPiR 2026-10 (data zdarzenia 19.10), rejestr VAT i JPK_V7M
+    za 2026-10. Wrzesień zostaje bez zmian: rejestr VAT faktury 600,00 / 138,00 w okresie 2026-09 i JPK za
+    2026-09 bez korekty. Miesiące są różne, więc zamiana typów 1 i 2 zmienia wynik i test to wychwyci."""
+    with httpx.Client(transport=httpx.MockTransport(_KSeF([_KSEF_FV1, _KSEF_FK1]))) as client:
+        nabywca = Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo")
+        fv = _wystaw_fv(cfg, conn, client, nabywca=nabywca, netto="600.00", dzien=date(2026, 9, 10),
+                        termin=date(2026, 9, 17), tp=False).wystawienie
+        assert fv.numer == "FV/2026/1"
+
+        kor = _koryguj(cfg, conn, client, numer_korygowanej="FV/2026/1", typ_korekty=2,
+                       nowe_netto={1: Decimal("500.00")})
+        assert kor.wystawienie.numer == "FK/2026/1"
+        assert (kor.dane.netto, kor.dane.vat) == (Decimal("-100.00"), Decimal("-23.00"))
+
+    conn.row_factory = sqlite3.Row
+    kpir = conn.execute(
+        "SELECT miesiac, data_zdarzenia, kol11_razem_przychod FROM kpir_wpis WHERE id = ?",
+        (kor.kpir_wpis_id,),
+    ).fetchone()
+    assert (kpir["miesiac"], kpir["data_zdarzenia"], kpir["kol11_razem_przychod"]) == ("2026-10", "2026-10-19", "-100.00")
+    rv_kor = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE id = ?", (kor.rejestr_vat_id,)
+    ).fetchone()
+    assert (rv_kor["okres"], rv_kor["k_19"], rv_kor["k_20"]) == ("2026-10", "-100.00", "-23.00")
+    rv_fv = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (fv.faktura_id,)
+    ).fetchone()
+    assert (rv_fv["okres"], rv_fv["k_19"], rv_fv["k_20"]) == ("2026-09", "600.00", "138.00")
+
+    def wiersze_jpk(okres: str) -> dict[str, tuple[str | None, str | None]]:
+        xml = v7m.generuj(conn, cfg, okres).sciezka_xml.read_bytes()
+        WalidatorXSD(_XSD_JPK).waliduj_lub_wyjatek(xml)
+        korzen = etree.fromstring(xml)
+        ns = {"j": korzen.nsmap[None]}
+        return {
+            w.findtext("j:DowodSprzedazy", namespaces=ns): (
+                w.findtext("j:K_19", namespaces=ns),
+                w.findtext("j:K_20", namespaces=ns),
+            )
+            for w in korzen.iterfind(".//j:SprzedazWiersz", ns)
+        }
+
+    assert wiersze_jpk("2026-10") == {"FK/2026/1": ("-100.00", "-23.00")}
+    assert wiersze_jpk("2026-09") == {"FV/2026/1": ("600.00", "138.00")}
+
 
 def test_jpk_v7m_z_korekta_przechodzi_xsd(cfg, conn, ksef, fv2):
     _koryguj(cfg, conn, ksef)
@@ -703,6 +782,16 @@ def test_odmowa_gdy_miesiac_korekty_zamkniety(cfg, conn, ksef, fv2):
         _koryguj(cfg, conn, ksef)
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
 
+# Tekst odmowy z `uslugi.faktury` (korekta, JPK za okres wiersza złożony albo wysłany bez wyniku).
+_ODMOWA_ZLOZONEGO_JPK = "JPK obejmujący okres 2026-10 jest złożony albo wysłany bez znanego wyniku"
+
+
+def _odmowa_zlozonego_jpk(cfg, conn, ksef) -> None:
+    with pytest.raises(FakturyError, match=_ODMOWA_ZLOZONEGO_JPK) as blad:
+        _koryguj(cfg, conn, ksef)
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+
+
 def test_odmowa_gdy_jpk_okresu_wyslany(cfg, conn, ksef, fv2):
     _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     v7m.generuj(conn, cfg, "2026-10")
@@ -710,8 +799,7 @@ def test_odmowa_gdy_jpk_okresu_wyslany(cfg, conn, ksef, fv2):
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
         "VALUES ('2026-10', 'dane_autoryzujace', 'prod', 'przetworzone')"
     )
-    with pytest.raises(FakturyError, match="Złożony JPK obejmuje okres 2026-10"):
-        _koryguj(cfg, conn, ksef)
+    _odmowa_zlozonego_jpk(cfg, conn, ksef)
 
 def test_wysylka_jpk_na_bramke_testowa_nie_blokuje_korekty(cfg, conn, ksef, fv2):
     """Wysyłka testowa nie jest złożeniem (jak w `v_zlozenie`, migracja 0042)."""
@@ -738,30 +826,26 @@ def test_odmowa_gdy_jpk_v7k_miesiaca_korekty_wyslany(cfg, conn, ksef, fv2):
     października. Wysłany JPK_V7K za 2026-10 nie może dostać takiej zmiany bez korekty pliku."""
     przed = _liczba_faktur(conn)
     _wysylka_jpk_v7k(conn, "2026-10", "przetworzone")
-    with pytest.raises(FakturyError, match="Złożony JPK obejmuje okres 2026-10"):
-        _koryguj(cfg, conn, ksef)
+    _odmowa_zlozonego_jpk(cfg, conn, ksef)
     assert _liczba_faktur(conn) == przed
 
 def test_odmowa_gdy_jpk_v7k_kwartalu_zlozony_w_koncu_kwartalu(cfg, conn, ksef, fv2):
     """Deklaracja kwartalna siedzi w pliku za ostatni miesiąc kwartału. Plik za 2026-12 sumuje
     październik (IV kwartał 2026), więc blokuje korektę z 2026-10 tak samo jak plik za 2026-10."""
     _wysylka_jpk_v7k(conn, "2026-12", "przetworzone")
-    with pytest.raises(FakturyError, match="Złożony JPK obejmuje okres 2026-10"):
-        _koryguj(cfg, conn, ksef)
+    _odmowa_zlozonego_jpk(cfg, conn, ksef)
 
 def test_odmowa_gdy_reczne_zlozenie_jpk_v7m_okresu(cfg, conn, ksef, fv2):
     zlozenia_model.zapisz(
         conn, kanal="inny", rodzaj="JPK_V7M", okres="2026-10", zlozono="2026-11-25", status="przyjete"
     )
-    with pytest.raises(FakturyError, match="Złożony JPK obejmuje okres 2026-10"):
-        _koryguj(cfg, conn, ksef)
+    _odmowa_zlozonego_jpk(cfg, conn, ksef)
 
 def test_odmowa_gdy_reczne_zlozenie_jpk_v7k_okresu(cfg, conn, ksef, fv2):
     zlozenia_model.zapisz(
         conn, kanal="inny", rodzaj="JPK_V7K", okres="2026-10", zlozono="2026-11-25", status="przyjete"
     )
-    with pytest.raises(FakturyError, match="Złożony JPK obejmuje okres 2026-10"):
-        _koryguj(cfg, conn, ksef)
+    _odmowa_zlozonego_jpk(cfg, conn, ksef)
 
 def test_odrzucone_zlozenie_jpk_nie_blokuje_korekty(cfg, conn, ksef, fv2):
     zlozenia_model.zapisz(
@@ -811,7 +895,7 @@ def test_cli_koryguj_przekazuje_argumenty_do_uslugi(tmp_path, wywolania, capsys)
 
     plik = _podmiot_cli(tmp_path, "jdg")
     assert main(["--config", str(plik), *_ARGV_KORYGUJ]) == 1
-    assert "ODMOWA: odmowa z testu" in capsys.readouterr().out
+    assert "BŁĄD: odmowa z testu" in capsys.readouterr().out
     [kwargs] = wywolania
     assert kwargs["numer_korygowanej"] == "FV/2026/2"
     assert kwargs["nowe_netto"] == {1: Decimal("900.00")}
@@ -842,6 +926,20 @@ def test_cli_koryguj_zly_zapis_pozycji(tmp_path, wywolania, capsys, pozycja):
     argv[argv.index("1:900.00")] = pozycja
     assert main(["--config", str(plik), *argv]) == 1
     assert "BŁĄD: --pozycja" in capsys.readouterr().out
+    assert wywolania == []
+
+
+def test_cli_koryguj_ta_sama_pozycja_dwa_razy_odmawia_przed_usluga(tmp_path, wywolania, capsys):
+    """`--pozycja 1:900.00 --pozycja 1:90.00` to sprzeczność. Bez odmowy CLI wzięłby ostatnią wartość (90,00 zł)
+    i poszedłby do KSeF, więc usługa nie może zostać wywołana."""
+    from eliczydlo.__main__ import main
+
+    plik = _podmiot_cli(tmp_path, "jdg")
+    argv = [*_ARGV_KORYGUJ, "--pozycja", "1:90.00"]
+    assert main(["--config", str(plik), *argv]) == 1
+    out = capsys.readouterr().out
+    assert "BŁĄD: --pozycja" in out
+    assert "podana dwa razy" in out
     assert wywolania == []
 
 
@@ -894,7 +992,9 @@ def test_cli_koryguj_po_awarii_przed_danymi_nie_czyta_kwot_z_none(tmp_path, monk
 
     plik = _podmiot_cli(tmp_path, "jdg")
     assert main(["--config", str(plik), *_ARGV_KORYGUJ]) == 1
-    assert "różnica" not in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "JEST w KSeF" in out
+    assert "różnica" not in out
 
 
 def test_cli_koryguj_po_odmowie_kpir_drukuje_zakaz_i_konczy_kodem_1(tmp_path, monkeypatch, capsys):
@@ -945,7 +1045,9 @@ def test_korekta_bez_odpowiedzi_ksef_nie_idzie_drugi_raz_po_zmianie_roku(cfg, co
         monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", utrata_odpowiedzi)
         with pytest.raises(httpx.ReadTimeout):
             _koryguj(cfg, conn, client, typ_korekty=2, nowe_netto={1: Decimal("900.00")},
-                     data_wystawienia=date(2026, 12, 31), termin_platnosci=date(2026, 12, 31))
+                     data_wystawienia=date(2026, 12, 31), termin_platnosci=date(2026, 12, 31),
+                     przyczyna_od_wystawienia=False,
+                     data_przyczyny=date(2026, 12, 31))
         przed = len(zadania)
 
         with pytest.raises(KsefError) as blad:
@@ -1009,49 +1111,214 @@ def _przelacz_na_ryczalt(conn) -> None:
     )
 
 
-def test_ryczaltowiec_nie_wystawia_faktury_przed_numerem_i_wysylka(cfg, conn, ksef, monkeypatch):
-    """Ręcznie: podatnik na ryczałcie wystawia FV na 600,00 zł netto, VAT 138,00 zł. Jego przychód nie idzie do
-    KPiR, a ewidencji ryczałtu program nie zasila, bo punkt art. 12 wybiera podatnik. Odmowa przed numerem i wysyłką."""
+def test_ryczaltowiec_wystawia_fakture_zasila_rejestr_vat_bez_wpisu_kpir(cfg, conn, ksef):
+    """Ręcznie: podatnik na ryczałcie wystawia FV na 600,00 zł netto, VAT 138,00 zł (23 %). Obowiązek faktury wynika
+    z art. 106b ust. 1 pkt 1 ustawy o VAT, niezależnie od formy PIT, więc faktura idzie do KSeF i do rejestru VAT.
+    Przychód nie idzie do KPiR (ryczałt jej nie prowadzi); wynik każe wpisać go w ewidencji ryczałtu."""
     _przelacz_na_ryczalt(conn)
-
-    def nie_wysylaj(*_a, **_k):
-        raise AssertionError("wysyłka przed odmową dla ryczałtu")
-
-    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", nie_wysylaj)
     przed = _liczba_faktur(conn)
-    with pytest.raises(FakturyError) as blad:
-        _wystaw_fv(cfg, conn, ksef, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
-                   termin=date(2026, 10, 17), tp=False)
-    assert blad.value.kod == "faktury.forma_ryczalt"
-    assert "ryczalt przychod dodaj" in str(blad.value)
-    assert _liczba_faktur(conn) == przed
-    assert numeracja.niedokonczony_szkic(conn, 2026) is None
+    # Fixture `conn` zapisuje remanent początkowy jako wiersz kpir_wpis, więc liczy się przyrost, nie zero.
+    kpir_przed = conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0]
+    wynik = _wystaw_fv(cfg, conn, ksef, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
+                       termin=date(2026, 10, 17), tp=False)
+
+    assert wynik.wystawienie.numer == "FV/2026/1"
+    assert _liczba_faktur(conn) == przed + 1
+    assert wynik.kpir_wpis_id is None
+    assert wynik.rejestr_vat_id is not None
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == kpir_przed
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 1
+    assert wynik.ostrzezenie_zapisu is not None
+    assert "ryczalt przychod dodaj" in wynik.ostrzezenie_zapisu
 
 
-def test_ryczaltowiec_nie_koryguje_faktury_przed_numerem_i_wysylka(cfg, conn, ksef, fv2, monkeypatch):
+def test_ryczaltowiec_koryguje_fakture_bez_wpisu_kpir(cfg, conn, ksef, fv2):
     """Ręcznie: korekta FV/2026/2 z 600,00 zł na 900,00 zł netto to +300,00 zł netto i +69,00 zł VAT (23 %).
-    Przy profilu ryczałtu jej przychód nie idzie do KPiR, więc odmowa przed numerem i wysyłką."""
+    Podatnik na ryczałcie: korekta idzie do KSeF i do rejestru VAT, a do KPiR nie dopisuje się nic."""
     _przelacz_na_ryczalt(conn)
+    kpir_przed = conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0]
+
+    wynik = _koryguj(cfg, conn, ksef)
+
+    assert wynik.wystawienie.numer.startswith("FK/")
+    assert wynik.kpir_wpis_id is None
+    assert wynik.rejestr_vat_id is not None
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == kpir_przed
+
+
+def test_ryczaltowiec_faktura_nie_jest_na_liscie_niezaksiegowanych(cfg, conn, ksef):
+    """Faktura ryczałtu ma wpis VAT i nie ma wpisu KPiR, z którego programu nie zamierza korzystać. Nie wolno jej
+    pokazywać jako niedokończonego księgowania, bo `dokoncz-ksiegowanie` wpisałby ją do KPiR."""
+    _przelacz_na_ryczalt(conn)
+    _wystaw_fv(cfg, conn, ksef, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
+               termin=date(2026, 10, 17), tp=False)
+
+    assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
+
+
+def _zmien_forme_na_ryczalt_od(conn, od: date) -> None:
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def test_korekta_typ2_po_zmianie_na_ryczalt_nie_wraca_na_liste_niezaksiegowanych(cfg, conn, ksef, fv2):
+    """Ręcznie: FV/2026/2 na 600,00 zł netto z 10.10.2026 jest w KPiR na skali (bez profilu ryczałtu). Od 1.11.2026
+    podatnik jest na ryczałcie. Korekta TypKorekty=2 z 5.11.2026 księguje się w dniu wystawienia, czyli na ryczałcie:
+    nie idzie do KPiR i lista niezaksięgowanych jej nie pokazuje. Wcześniej lista liczyła ją z daty sprzedaży
+    korygowanej (10.10, skala), więc brakowało jej wpisu KPiR, którego `dokoncz-ksiegowanie` nie można było zapisać."""
+    kpir_przed = conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0]
+    _zmien_forme_na_ryczalt_od(conn, date(2026, 11, 1))
+
+    wynik = _koryguj(
+        cfg, conn, ksef, typ_korekty=2, data_wystawienia=date(2026, 11, 5), termin_platnosci=date(2026, 11, 12)
+    )
+
+    assert wynik.wystawienie.numer.startswith("FK/")
+    assert wynik.kpir_wpis_id is None
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == kpir_przed
+    assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
+
+
+def test_korekta_typ1_po_zmianie_na_ryczalt_nie_omija_odmowy_miesiaca_kpir(cfg, conn, ksef, fv2):
+    """Ręcznie: FV/2026/2 z 10.10.2026 jest w KPiR w październiku (skala). Od 1.11.2026 podatnik jest na ryczałcie.
+    Korekta TypKorekty=1 z 5.11.2026 ma skutek w dacie ujęcia faktury pierwotnej, więc jej wpis KPiR jest w październiku.
+    Forma liczona z 5.11 kierowała ją na ryczałt i korekta wychodziła do KSeF bez odmowy. Teraz forma idzie za
+    dniem korygowanej, wpis jest poza miesiącem korekty, więc program odmawia przed numerem."""
+    przed = _liczba_faktur(conn)
+    _zmien_forme_na_ryczalt_od(conn, date(2026, 11, 1))
+
+    with pytest.raises(FakturyError) as blad:
+        _koryguj(
+            cfg, conn, ksef, typ_korekty=1, data_wystawienia=date(2026, 11, 5), termin_platnosci=date(2026, 11, 12)
+        )
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert _liczba_faktur(conn) == przed
+
+
+def test_korekta_faktury_brakid_z_flaga_budowlana_nie_jest_odmawiana(cfg, conn, ksef, monkeypatch):
+    """Faktura BrakID z flagą usługi budowlanej zapisana przed kontrolą odmowy: ta kontrola odmawia tylko zwykłej
+    fakturze, nie jej korekcie, bo korekta dziedziczy flagę z korygowanej (art. 106j ust. 1 ustawy o VAT).
+    Ręcznie: FV/2026/1 na 600,00 zł netto, VAT 23 % = 138,00 zł, brutto 738,00 zł. Korekta do 900,00 zł netto
+    to +300,00 zł netto, +69,00 zł VAT, +369,00 zł brutto."""
+    konsument = Podmiot(
+        nip="", nazwa="Jan Nowak", adres_l1="ul. Lipowa 3", adres_l2="00-002 Warszawa", rodzaj_id="brak_id",
+    )
+    # Faktura zapisana przed kontrolą odmowy: wystawiona z jej ominięciem.
+    monkeypatch.setattr(faktury_wystaw, "_sprawdz_budowlana_nabywca", lambda _dane: None)
+    pierwotna = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg,
+        conn,
+        lambda numer: replace(
+            _fv(numer, nabywca=konsument, netto="600.00", dzien=date(2026, 10, 10), termin=date(2026, 10, 17)),
+            usluga_budowlana=True,
+        ),
+        kontekst=kontekst_testowy("korekta"),
+        rok=2026,
+        nabywca_nip="",
+        srodowisko="test",
+        tp=False,
+        http=ksef,
+    )
+    monkeypatch.undo()
+    assert pierwotna.wystawienie.status == "przyjeta"
+
+    wynik = _koryguj(cfg, conn, ksef, numer_korygowanej="FV/2026/1", nowe_netto={1: Decimal("900.00")})
+
+    assert (wynik.wystawienie.numer, wynik.wystawienie.status) == ("FK/2026/1", "przyjeta")
+    assert (wynik.dane.netto, wynik.dane.vat, wynik.dane.brutto) == (
+        Decimal("300.00"), Decimal("69.00"), Decimal("369.00")
+    )
+    flaga = conn.execute(
+        "SELECT usluga_budowlana FROM faktura_sprzedazy WHERE id = ?", (wynik.wystawienie.faktura_id,)
+    ).fetchone()[0]
+    assert flaga == 1
+    assert b"<BrakID>1</BrakID>" in wynik.wystawienie.sciezka_xml.read_bytes()
+
+
+def test_cena_korekty_zaokraglona_do_8_miejsc_przechodzi_gdy_netto_zgadza_sie_do_grosza():
+    # Ręcznie: 3 szt. po 100,00 zł netto (300,00). Korekta do 200,00 zł netto: cena 200 / 3 = 66,66666667
+    # (8 miejsc, zaokrąglenie połówkowe w górę), 3 × 66,66666667 = 200,00000001, po zaokrągleniu do grosza 200,00.
+    korygowana = DaneFaktury(
+        numer="FV/2026/3",
+        data_wystawienia=date(2026, 10, 10),
+        data_sprzedazy=date(2026, 10, 10),
+        miejsce_wystawienia="Wejherowo",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_POWIAZANY,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Dostawa towaru", ilosc=Decimal("3"), jm="szt.", cena_netto=Decimal("100.00"),
+                stawka_vat="23",
+            ),
+        ),
+        termin_platnosci=date(2026, 10, 17),
+    )
+    zbuduj = faktury_korekta.przygotuj_korekte(
+        korygowana,
+        nr_ksef_korygowanej=_KSEF_FV2,
+        nowe_netto={1: Decimal("200.00")},
+        przyczyna=_PRZYCZYNA,
+        typ_korekty=2,
+        data_wystawienia=date(2026, 10, 19),
+        termin_platnosci=None,
+        okres_obowiazku="2026-10",
+    )
+    nowa = zbuduj("FK/2026/1").pozycje[1]
+    assert nowa.cena_netto == Decimal("66.66666667")
+    assert nowa.wartosc_netto == Decimal("200.00")
+
+
+@pytest.mark.parametrize("data_korekty, dzisiaj", [(date(2026, 11, 30), date(2026, 12, 2)), (date(2026, 12, 3), date(2026, 12, 2))])
+def test_korekta_online_z_data_innej_niz_dzis_odmawia_przed_numerem_i_wysylka(cfg, conn, ksef, fv2, monkeypatch, data_korekty, dzisiaj):
+    """Ręcznie: FV/2026/2 na 600,00 zł netto (VAT 138,00 zł). Korekta TypKorekty=2 podnosi ją do 900,00 zł netto,
+    czyli +300,00 zł netto i +69,00 zł VAT (23 %). Wysyłka dziń (2.12.2026) z datą 30.11 albo 3.12 wpisałaby VAT
+    do innego miesiąca niż ten, w którym faktura idzie do KSeF. Odmowa przed numerem i przed wysyłką."""
 
     def nie_wysylaj(*_a, **_k):
-        raise AssertionError("wysyłka korekty przed odmową dla ryczałtu")
+        raise AssertionError("wysyłka korekty z datą innej niż dzisiejsza")
 
     monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", nie_wysylaj)
     przed = _liczba_faktur(conn)
-    with pytest.raises(FakturyError) as blad:
-        _koryguj(cfg, conn, ksef)
-    assert blad.value.kod == "faktury.forma_ryczalt"
+    with pytest.raises(FakturyError, match="dzisiejsza") as blad:
+        _koryguj(cfg, conn, ksef, typ_korekty=2, data_wystawienia=data_korekty, termin_platnosci=None,
+                 dzisiaj=dzisiaj)
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
     assert _liczba_faktur(conn) == przed
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
 
 
 # --- Korekta FV z usługą z art. 19a ust. 5 pkt 4 bez terminu (KPiR) ------
 
-def test_korekta_fv_art19a_bez_terminu_odmawia_przed_numerem(cfg, conn, fv_art19a):
+class _DzienKorekty(date):
+    """Dzień wysyłki korekty: adapter bierze go z zegara, a korekta online ma datę wystawienia równą dzisiejszej."""
+
+    @classmethod
+    def today(cls) -> date:
+        return date(2026, 10, 19)
+
+    @classmethod
+    def fromisoformat(cls, napis: str) -> date:
+        return date.fromisoformat(napis)
+
+
+def test_korekta_fv_art19a_bez_terminu_odmawia_przed_numerem(cfg, conn, fv_art19a, monkeypatch):
     """Korekta FV/2026/1 (usługa z art. 19a ust. 5 pkt 4) bez terminu na KPiR: odmowa `FakturyError` przed numerem,
     a nie `ValueError` z treści faktury. Okno i strona wołają tę samą funkcję co CLI (`koryguj_fakture_z_formularza`)."""
     from eliczydlo.klienci import polecenia
 
+    monkeypatch.setattr(polecenia, "date", _DzienKorekty)
     przed = _liczba_faktur(conn)
     with pytest.raises(FakturyError, match="Termin płatności") as blad:
         polecenia.koryguj_fakture_z_formularza(
@@ -1074,11 +1341,12 @@ def test_korekta_fv_art19a_bez_terminu_odmawia_przed_numerem(cfg, conn, fv_art19
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
 
 
-def test_korekta_fv_art19a_z_terminem_przechodzi(cfg, conn, fv_art19a):
+def test_korekta_fv_art19a_z_terminem_przechodzi(cfg, conn, fv_art19a, monkeypatch):
     """Ta sama korekta z terminem 2026-10-23 idzie do KSeF. Ręcznie: 900,00 − 600,00 = 300,00 zł netto,
     VAT 23 %: 207,00 − 138,00 = 69,00 zł, brutto 1107,00 − 738,00 = 369,00 zł."""
     from eliczydlo.klienci import polecenia
 
+    monkeypatch.setattr(polecenia, "date", _DzienKorekty)
     wynik = polecenia.koryguj_fakture_z_formularza(
         cfg,
         conn,
@@ -1105,7 +1373,14 @@ def test_cli_koryguj_fv_art19a_bez_terminu_odmawia_a_z_terminem_przechodzi(jdg, 
     komunikatem o terminie (kod 1, bez śladu stosu) i nie rezerwuje numeru FK. Z `--termin 2026-10-23` korekta przechodzi."""
     from eliczydlo.__main__ import main
     from eliczydlo.core import config as core_config
+    from eliczydlo.klienci import polecenia
 
+    monkeypatch.setattr(polecenia, "date", _DzienKorekty)
+    # Wystawienie FV sprawdza układ certyfikatu, a program nie wybiera źródła sekretów sam: fixture JDG go nie zapisuje.
+    with jdg.open("a", encoding="utf-8") as plik:
+        plik.write(f'\n[sekrety]\nzrodlo = "dpapi"\nkatalog = "{(jdg.parent / "sekrety-nieistniejace").as_posix()}"\n')
+        # Fixture `jdg` ma tylko przełącznik środowiska; wysyłka FV bierze adres bramki z tej sekcji.
+        plik.write('\n[ksef.srodowiska.test]\nbase_url = "https://mock-ksef.test/api/v2"\n')
     cfg = core_config.wczytaj(sciezka_config=jdg)
     transport = httpx.MockTransport(_KSeF([_KSEF_FV1, _KSEF_FK1]))
     conn = db.polacz(jdg.parent / "dane" / "k.db")
@@ -1128,7 +1403,7 @@ def test_cli_koryguj_fv_art19a_bez_terminu_odmawia_a_z_terminem_przechodzi(jdg, 
     ]
     assert main(argv) == 1
     wyjscie = capsys.readouterr().out
-    assert "ODMOWA" in wyjscie
+    assert "BŁĄD" in wyjscie
     assert "--termin" in wyjscie
 
     conn = db.polacz(jdg.parent / "dane" / "k.db")
