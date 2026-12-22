@@ -664,6 +664,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zapisz_zestawienie_obrotow_csv"),
         (_MODUL_ADAPTERA, "zapisz_ksiege_glowna_csv"),
         (_MODUL_ADAPTERA, "zamknij_probe_jpk"),
+        (_MODUL_ADAPTERA, "ustaw_nadwyzke_otwarcia_jpk"),
         (_MODUL_ADAPTERA, "zamknij_okres"),
         # `zdarzenia lista`: CLI czyta daty z id wpisu przez ten adapter, a on woła `odczytaj_z_id`.
         (_MODUL_ADAPTERA, "zdarzenia_podmiotu_z_id"),

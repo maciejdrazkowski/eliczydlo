@@ -220,6 +220,7 @@ def _widok(
         ),
         "token_wysylki": operacje.nowy_token(),
         "token_zamknij_probe": operacje.nowy_token(),
+        "token_nadwyzka": operacje.nowy_token(),
         "token_podgladu": operacje.nowy_token(),
     }
     if okres:
@@ -956,6 +957,31 @@ def zamknij_probe(
                 okres=napis,
                 srodowisko=srodowisko_wysylki_jpk(kon.cfg),
                 numer_referencyjny=numer_referencyjny,
+            )
+        except Exception as blad:  # noqa: BLE001 — odmowa domeny wraca na stronę, nie jest awarią
+            return _strona(request, kon, napis, kon.rok_biezacy, blad=opis_odmowy(blad), status=409)
+        return _strona(request, kon, napis, kon.rok_biezacy)
+
+
+@router.post("/vat-jpk/nadwyzka-otwarcia")
+def ustaw_nadwyzke_otwarcia(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    """Nadwyżka z poprzedniej deklaracji (P_39) za okres, wpisana z deklaracji złożonej poza programem (także 0):
+    ta sama funkcja co CLI `jpk nadwyzka-otwarcia`. Zła kwota odmawia i wraca na stronę z komunikatem (409)."""
+    operacje.sprawdz_token(token_operacji)
+    napis = okres_z_napisu(okres)
+    with otworz(request, EKRAN) as kon:
+        try:
+            polecenia.ustaw_nadwyzke_otwarcia_jpk(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: nadwyżka z poprzedniej deklaracji za {napis}"),
+                okres=napis,
+                kwota=kwota,
             )
         except Exception as blad:  # noqa: BLE001 — odmowa domeny wraca na stronę, nie jest awarią
             return _strona(request, kon, napis, kon.rok_biezacy, blad=opis_odmowy(blad), status=409)

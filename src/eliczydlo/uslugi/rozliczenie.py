@@ -2345,11 +2345,11 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
         wynik = dane.wynik
         pit = PozycjaWyliczenia(
             nazwa="PIT-36L",
-            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
+            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_do_zaplaty)} zł",
             podstawa_tekst=f"{formatuj_kwote(wynik.dochod_narastajaco)} zł",
             odliczenia_tekst=f"{formatuj_kwote(dane.odliczenie_skladki_zdrowotnej)} zł",
             zastrzezenie=dane.zastrzezenie_zaliczki,
-            kwota=wynik.zaliczka_biezaca,
+            kwota=wynik.zaliczka_do_zaplaty,
             podstawa=wynik.dochod_narastajaco,
             odliczenia=dane.odliczenie_skladki_zdrowotnej,
         )
@@ -2368,7 +2368,7 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     razem: Decimal | None = None
     kwota_vat = kwoty_vat[0]
     if dane is not None and kwota_vat is not None:
-        razem = dane.wynik.zaliczka_biezaca + dane.wynik.skladka_zdrowotna + kwota_vat
+        razem = dane.wynik.zaliczka_do_zaplaty + dane.wynik.skladka_zdrowotna + kwota_vat
     razem_tekst = _KWOTA_NIEZNANA if razem is None else f"{formatuj_kwote(razem)} zł"
     wersja = rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01"))
 
@@ -3983,14 +3983,14 @@ def _platnosci_miesiaca_jdg(
         pit = ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
             nazwa="PIT-36L",
-            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
+            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_do_zaplaty)} zł",
             termin=termin_pit_zus,
             odbiorca=odbiorca_urzedu,
             rachunek=mikrorachunek,
             tytul_przelewu=_tytul_zaliczki_pit(cfg, conn, okres, nip),
             zaplacono_tekst=f"{formatuj_kwote(wplacono_pit)} zł",
-            status=_status_zobowiazania(wynik.zaliczka_biezaca, wplacono_pit),
-            kwota=wynik.zaliczka_biezaca,
+            status=_status_zobowiazania(wynik.zaliczka_do_zaplaty, wplacono_pit),
+            kwota=wynik.zaliczka_do_zaplaty,
             zaplacono=wplacono_pit,
         )
 
@@ -4071,9 +4071,9 @@ def _platnosci_miesiaca_jdg(
         razem_tekst = _KWOTA_NIEZNANA
         pozostalo_tekst = _KWOTA_NIEZNANA
     else:
-        razem = wynik.zaliczka_biezaca + skladka_kwota + kwota_vat + kwota_zus + kwota_spolecznie
+        razem = wynik.zaliczka_do_zaplaty + skladka_kwota + kwota_vat + kwota_zus + kwota_spolecznie
         pozostalo = (
-            max(wynik.zaliczka_biezaca - wplacono_pit, Decimal("0"))
+            max(wynik.zaliczka_do_zaplaty - wplacono_pit, Decimal("0"))
             + max(skladka_kwota - wplacono_skladka, Decimal("0"))
             + max(kwota_vat - wplacono_vat, Decimal("0"))
             + max(kwota_zus - wplacono_zus, Decimal("0"))

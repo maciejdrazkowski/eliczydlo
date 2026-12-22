@@ -5565,6 +5565,33 @@ def _polecenie_jpk_przenies_upo(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_jpk_nadwyzka_otwarcia(args: argparse.Namespace) -> int:
+    """`jpk nadwyzka-otwarcia` — P_39 za okres z deklaracji złożonej poza programem. Program bierze tę kwotę,
+    gdy w programie nie ma deklaracji za miesiąc przed okresem, i nie zgaduje jej: bez wpisu JPK odmawia.
+    Ta sama funkcja usługi co okno i strona."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        poprzednia = polecenia.ustaw_nadwyzke_otwarcia_jpk(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "jpk nadwyzka-otwarcia"),
+            okres=args.okres,
+            kwota=args.kwota,
+        )
+    except (VatJpkError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD (JPK): {e}")
+        return 1
+    finally:
+        conn.close()
+    if poprzednia is not None:
+        print(f"Nadwyżka za {args.okres} była {poprzednia} zł i została zmieniona na {args.kwota} zł.")
+    else:
+        print(f"Zapisano nadwyżkę z poprzedniej deklaracji za {args.okres}: {args.kwota} zł.")
+    return 0
+
+
 def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
     """`jpk zamknij-probe` — zamyka nierozstrzygniętą próbę wysyłki tak, jak rozstrzygnął ją urząd.
     `--przyjeta NUMER`: urząd przyjął deklarację pod tym numerem referencyjnym. `--potwierdzam-odrzucenie`:
@@ -9715,10 +9742,11 @@ def _polecenie_rejestr_vat_nabycie_wnt(args: argparse.Namespace) -> int:
             odliczenie=args.odliczenie,
             kurs=args.kurs,
             tabela_nbp=args.tabela,
+            srodek_trwaly=args.srodek_trwaly,
         )
         print(
             f"WNT zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
-            f"(K_23, K_42), VAT {wynik.podatek_pln} zł (K_24), {wynik.opis_odliczenia}."
+            f"(K_23), VAT {wynik.podatek_pln} zł (K_24), {wynik.opis_odliczenia}."
         )
     finally:
         conn.close()
@@ -9741,10 +9769,11 @@ def _polecenie_rejestr_vat_nabycie_import(args: argparse.Namespace) -> int:
             kwota=args.kwota,
             stawka_vat=args.stawka,
             odliczenie=args.odliczenie,
+            srodek_trwaly=args.srodek_trwaly,
         )
         print(
             f"Import zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
-            f"(K_25, K_42), VAT {wynik.podatek_pln} zł (K_26), {wynik.opis_odliczenia}."
+            f"(K_25), VAT {wynik.podatek_pln} zł (K_26), {wynik.opis_odliczenia}."
         )
     finally:
         conn.close()
@@ -9763,6 +9792,7 @@ def _polecenie_rejestr_vat_nabycie_odliczenie(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"rejestr-vat nabycie-odliczenie {args.id}"),
             nabycie_id=args.id,
             odliczenie=args.odliczenie,
+            srodek_trwaly=args.srodek_trwaly,
         )
         print(f"Prawo do odliczenia zapisane dla nabycia id={args.id}: {args.odliczenie}.")
     finally:
@@ -20143,6 +20173,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="bez --przyjeta: sprawdziłeś w e-Urzędzie Skarbowym, że deklaracja nie jest zarejestrowana",
     )
 
+    jpk_nadwyzka_parser = jpk_sub.add_parser(
+        "nadwyzka-otwarcia",
+        help="wpisz P_39 za okres z deklaracji złożonej poza programem (także 0), gdy za miesiąc przed okresem nie ma deklaracji w programie",
+    )
+    jpk_nadwyzka_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_nadwyzka_parser.add_argument(
+        "--kwota", required=True, metavar="ZŁ", help="nadwyżka do przeniesienia z deklaracji poza programem; 0 też"
+    )
+
     jpk_pkpir_parser = jpk_sub.add_parser(
         "pkpir", help="wygeneruj JPK_PKPiR(3) za rok podatkowy z tabeli kpir_wpis"
     )
@@ -20797,6 +20836,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kurs", default=None, help="kurs średni NBP z dnia poprzedzającego obowiązek (poza PLN)"
     )
     nabycie_wnt_parser.add_argument("--tabela", default=None, help="numer tabeli A, np. 173/A/NBP/2026")
+    nabycie_wnt_parser.add_argument(
+        "--srodek-trwaly", required=True, choices=["tak", "nie"],
+        help="czy nabycie jest środkiem trwałym: tak wchodzi do K_40/K_41, nie do K_42/K_43",
+    )
     nabycie_import_parser = rejestr_vat_sub.add_parser(
         "nabycie-import",
         help="import towarów rozliczany w deklaracji (art. 33a): K_25/K_26, K_42/K_43",
@@ -20815,6 +20858,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="prawo do odliczenia VAT: pelne; pojazd-50 (połowa VAT, art. 86a); "
         "proporcja-art90 (współczynnik z obrotu roku poprzedniego, art. 90); brak (art. 88)",
     )
+    nabycie_import_parser.add_argument(
+        "--srodek-trwaly", required=True, choices=["tak", "nie"],
+        help="czy towar jest środkiem trwałym: tak wchodzi do K_40/K_41, nie do K_42/K_43",
+    )
     nabycie_odliczenie_parser = rejestr_vat_sub.add_parser(
         "nabycie-odliczenie",
         help="prawo do odliczenia dla nabycia z UE zapisanego bez niego: bez tego JPK za jego okres odmawia",
@@ -20827,6 +20874,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
         help="prawo do odliczenia VAT (jak przy nabycie-wnt)",
+    )
+    nabycie_odliczenie_parser.add_argument(
+        "--srodek-trwaly", required=True, choices=["tak", "nie"],
+        help="czy nabycie jest środkiem trwałym (jak przy nabycie-wnt); bez tego JPK za jego okres odmawia",
     )
     nabycie_usun_parser = rejestr_vat_sub.add_parser(
         "nabycie-usun",
@@ -23875,6 +23926,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_jpk_przenies_upo(args)
         if args.jpk_polecenie == "zamknij-probe":
             return _polecenie_jpk_zamknij_probe(args)
+        if args.jpk_polecenie == "nadwyzka-otwarcia":
+            return _polecenie_jpk_nadwyzka_otwarcia(args)
         if args.jpk_polecenie == "kr-pd" and args.jpk_kr_pd_polecenie == "generuj":
             return _jpk_kr_pd_generuj(args)
         if args.jpk_polecenie == "kr-pd" and args.jpk_kr_pd_polecenie == "podglad":

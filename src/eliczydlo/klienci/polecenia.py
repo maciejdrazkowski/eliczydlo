@@ -60,6 +60,7 @@ from typing import Any
 import hashlib
 import re
 import sqlite3
+from decimal import Decimal
 import tempfile
 from datetime import UTC, date, datetime
 from glob import escape as glob_escape
@@ -4551,6 +4552,14 @@ def stan_metody_jpk(
     if metoda is None:
         return "nieznana"
     return "kwartalna" if metoda else "miesieczna"
+
+
+def ustaw_nadwyzke_otwarcia_jpk(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres: str, kwota: str
+) -> Decimal | None:
+    """Nadwyżka z deklaracji złożonej poza programem (P_39) za `okres`: ta sama funkcja usługi co CLI
+    `jpk nadwyzka-otwarcia`, okno i strona. Zwraca poprzednio wpisaną kwotę albo None."""
+    return uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, kwota, kontekst=kontekst)
 
 
 def zamknij_probe_jpk(
@@ -11837,6 +11846,7 @@ def zapisz_wnt_ue(
     tabela_nbp: str | None,
     odliczenie: str | None,
     *,
+    srodek_trwaly: str | None,
     kontekst: Kontekst,
 ) -> rv_nabycie.WynikNabycia:
     """WNT z faktury dostawcy z UE: rejestr VAT (K_23/K_24, K_42/K_43 wg prawa do odliczenia) i VAT-UE grupa 2."""
@@ -11855,6 +11865,7 @@ def zapisz_wnt_ue(
         odliczenie=odliczenie,
         kurs=kurs,
         tabela_nbp=tabela_nbp,
+        srodek_trwaly=srodek_trwaly,
     )
 
 
@@ -11868,6 +11879,7 @@ def zapisz_import_ue(
     stawka_vat: str,
     odliczenie: str | None,
     *,
+    srodek_trwaly: str | None,
     kontekst: Kontekst,
 ) -> rv_nabycie.WynikNabycia:
     """Import towarów z art. 33a: rejestr VAT (K_25/K_26, K_42/K_43 wg prawa do odliczenia)."""
@@ -11880,6 +11892,7 @@ def zapisz_import_ue(
         kwota=kwota,
         stawka_vat=stawka_vat,
         odliczenie=odliczenie,
+        srodek_trwaly=srodek_trwaly,
     )
 
 
@@ -11889,11 +11902,12 @@ def ustaw_odliczenie_nabycia_ue(
     nabycie_id: int,
     odliczenie: str | None,
     *,
+    srodek_trwaly: str | None,
     kontekst: Kontekst,
 ) -> None:
     """Prawo do odliczenia dla nabycia z UE zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana."""
     uslugi_towary_ue.ustaw_odliczenie(
-        conn, kontekst=kontekst, nabycie_id=nabycie_id, odliczenie=odliczenie
+        conn, kontekst=kontekst, nabycie_id=nabycie_id, odliczenie=odliczenie, srodek_trwaly=srodek_trwaly
     )
 
 
