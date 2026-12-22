@@ -88,10 +88,14 @@ def _opcjonalna_kwota(tekst: str | None) -> Decimal | None:
     return parsuj_kwote(tekst)
 
 
-def dzien_obowiazku(data_wykonania: str, data_wystawienia: str, data_zaplaty: str) -> date:
-    """Dzień obowiązku podatkowego importu usług (wcześniejsza z dat wykonania
-    i zapłaty). Kurs VAT bierze się z ostatniego dnia roboczego przed tym dniem;
-    okno, strona i CLI pytają o kurs właśnie tym dniem."""
+def dzien_obowiazku(
+    data_wykonania: str, data_wystawienia: str, data_zaplaty: str, *, art17: bool = False
+) -> date:
+    """Dzień obowiązku podatkowego (wcześniejsza z dat wykonania i zapłaty). Kurs VAT bierze się z ostatniego dnia
+    roboczego przed tym dniem; okno, strona i CLI pytają o kurs właśnie tym dniem. Dostawa towaru z art. 17 (`art17=True`)
+    liczy się z dnia dostawy i zapłaty, a zapłaty może nie być: wtedy obowiązek przypada w dniu dostawy."""
+    if art17:
+        return towar_art17.dzien_obowiazku(data_wykonania, data_zaplaty)
     return import_uslug.dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
 
 

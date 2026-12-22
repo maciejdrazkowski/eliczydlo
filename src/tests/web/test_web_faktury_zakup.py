@@ -1387,6 +1387,18 @@ def test_kurs_vat_liczy_dzien_obowiazku_z_wykonania_i_zaplaty(
     assert json.loads(zadania[0][0]) == {"waluta": "EUR", "na_dzien": "2026-11-30"}
 
 
+def test_kurs_vat_dostawy_art17_bez_zaplaty_liczy_dzien_dostawy(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    # E124 a: dostawa towaru z art. 17 bez daty zapłaty (jeszcze nie zapłacono). Obowiązek przypada w dniu dostawy
+    # 3.12.2026, więc zlecenie kursu idzie na ten dzień (worker NBP szuka kursu z ostatniego dnia roboczego przed nim).
+    dane = {**_dane_kursu(csrf_sesji, cel="vat", data_wykonania="2026-12-03", data_zaplaty=""), "towar_art17": "tak"}
+
+    odp = klient.post("/faktury-zakup/kurs-nbp", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    assert json.loads(zadania[0][0]) == {"waluta": "EUR", "na_dzien": "2026-12-03"}
+
+
 def test_podsumowanie_pull_pokazuje_bledy_identyfikatorow_zbiorczych():
     """C104#4. Strona pokazuje błąd sprawdzania identyfikatorów zbiorczych z pobrania z KSeF."""
     from eliczydlo.web.podsumowania_zadan import podsumuj

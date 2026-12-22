@@ -1509,18 +1509,23 @@ class ZakupZagranicznyDialog(QDialog):
 
     def _dzien_obowiazku_vat(self) -> date:
         """Dzień obowiązku podatkowego z formularza. Liczy go usługa
-        (`polecenia.dzien_obowiazku_importu`); okno tylko przekazuje daty."""
+        (`polecenia.dzien_obowiazku_importu`); okno tylko przekazuje daty. Dostawa towaru z art. 17 liczy się bez daty
+        zapłaty, bo obowiązek przypada wtedy w dniu dostawy."""
         wykonania = self._data_wykonania.wartosc()
         wystawienia = self._data_wystawienia.wartosc()
         zaplaty = self._data_zaplaty.wartosc()
-        if wykonania is None or wystawienia is None or zaplaty is None:
+        art17 = self._towar_art17.isChecked()
+        if wykonania is None or (not art17 and (wystawienia is None or zaplaty is None)):
             raise NieprawidloweDaneError(
-                "Podaj datę wykonania usługi, wystawienia i zapłaty: dzień obowiązku to "
-                "wcześniejsza z dat wykonania i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT), a od niego "
+                "Podaj datę wykonania (dostawy). Przy imporcie usług trzeba też datę wystawienia i zapłaty: dzień "
+                "obowiązku to wcześniejsza z dat wykonania i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT), a od niego "
                 "zależy kurs VAT."
             )
         return polecenia.dzien_obowiazku_importu(
-            wykonania.isoformat(), wystawienia.isoformat(), zaplaty.isoformat()
+            wykonania.isoformat(),
+            wystawienia.isoformat() if wystawienia is not None else "",
+            zaplaty.isoformat() if zaplaty is not None else "",
+            art17=art17,
         )
 
     def _biezace_zapytanie(self, cel: str) -> tuple[str, date | None]:

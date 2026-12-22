@@ -2593,11 +2593,13 @@ def odrzuc_propozycje_reguly(
     uslugi_kpir.odrzuc_propozycje_reguly(cfg, conn, sprzedawca_nip, kontekst=kontekst)
 
 
-def dzien_obowiazku_importu(data_wykonania: str, data_wystawienia: str, data_zaplaty: str) -> date:
-    """Dzień obowiązku podatkowego importu usług: od niego kurs VAT bierze się z
-    ostatniego dnia roboczego przed tym dniem. Okno i strona pobierają kurs VAT dla
-    tego dnia (ta sama funkcja usługowa co CLI, reguła 4)."""
-    return uslugi_zakupy_zagraniczne.dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
+def dzien_obowiazku_importu(
+    data_wykonania: str, data_wystawienia: str, data_zaplaty: str, *, art17: bool = False
+) -> date:
+    """Dzień obowiązku podatkowego importu usług albo dostawy towaru z art. 17 (`art17`): od niego kurs VAT bierze się
+    z ostatniego dnia roboczego przed tym dniem. Okno i strona pobierają kurs VAT dla tego dnia (ta sama funkcja usługowa
+    co CLI, reguła 4)."""
+    return uslugi_zakupy_zagraniczne.dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty, art17=art17)
 
 
 def uzupelnij_adres_dostawcy_zakupu(

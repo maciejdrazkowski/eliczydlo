@@ -312,6 +312,7 @@ def pobierz_kurs_nbp(
     data_wykonania: str = Form(""),
     data_zaplaty: str = Form(""),
     cel: str = Form("pit"),
+    towar_art17: str = Form(""),
 ) -> Response:
     """Kurs NBP do formularza faktury zagranicznej: ZLECENIE workerowi
     (strona nie ma sieci), wynik to propozycja do RĘCZNEGO przepisania —
@@ -320,7 +321,7 @@ def pobierz_kurs_nbp(
     `cel` = `pit`: kurs kosztu z dnia przed wystawieniem (art. 11a ustawy
     o PIT); `cel` = `vat`: kurs VAT z dnia przed dniem obowiązku podatkowego
     (art. 31a ust. 1 ustawy o VAT), liczony przez usługę z dat wykonania
-    i zapłaty. Trasa nie liczy dnia sama.
+    i zapłaty; przy dostawie towaru z art. 17 (`towar_art17=tak`) zapłaty może nie być). Trasa nie liczy dnia sama.
     Osobny token `token_kurs_nbp` — taki sam jak `token_operacji`
     księgowania utknąłby w konflikcie przy zapisie faktury."""
     token = operacje.sprawdz_token(token_kurs_nbp)
@@ -334,7 +335,7 @@ def pobierz_kurs_nbp(
     try:
         if cel == "vat":
             dzien = polecenia.dzien_obowiazku_importu(
-                data_wykonania, data_wystawienia, data_zaplaty
+                data_wykonania, data_wystawienia, data_zaplaty, art17=towar_art17 == "tak"
             ).isoformat()
         else:
             dzien = data_wystawienia.strip()
