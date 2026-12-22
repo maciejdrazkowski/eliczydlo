@@ -537,6 +537,42 @@ def test_zaksieguj_zatwierdzona_lista_zapisuje_wpis_kpir_z_brutto(klient, konto,
     assert [(data, Decimal(kwota)) for data, kwota in wpisy] == [("2026-11-30", Decimal("6000"))]
 
 
+@pokrywa_mutacje("zaksieguj_liste_plac")
+def test_zaksieguj_po_odmowie_poprawiony_identyfikator_z_tym_samym_tokenem_zapisuje_wpis(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Pusty identyfikator listy to odmowa przed księgowaniem, więc ten sam token wykonuje poprawione zaksięgowanie.
+    Ponowne wysłanie tych samych danych nie dopisuje drugiego wpisu KPiR."""
+    # Księgowanie listy wymaga remanentu początkowego roku (pozycja 1 księgi). Remanent zerowy jest dopuszczalny.
+    kpir_model.zapisz_remanent_poczatkowy(baza_ksiegowa, rok=2026, data_spisu=date(2026, 1, 4), wartosc=Decimal("0"))
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    odp = klient.post(
+        f"{URL}/zatwierdz", data={"csrf": csrf_sesji, "lista_id": str(lista_id), "token_operacji": TOKEN + "zz"}
+    )
+    assert "Zatwierdzono listę płac" in odp.text, odp.text
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "zk-po-odmowie"}
+
+    odmowa = klient.post(f"{URL}/zaksieguj", data={**dane, "lista_id": ""})
+    assert "komunikat-blad" in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT kpir_wpis_pracownikow_id FROM lista_plac WHERE id = ?", (lista_id,)) == [
+        (None,)
+    ]
+
+    poprawka = klient.post(f"{URL}/zaksieguj", data={**dane, "lista_id": str(lista_id)})
+    assert "Zaksięgowano listę płac" in poprawka.text, poprawka.text
+    wpisy = wiersze(
+        ustawienia,
+        "SELECT k.data_zdarzenia, k.kol14_wynagrodzenia FROM lista_plac AS l "
+        "JOIN kpir_wpis AS k ON k.id = l.kpir_wpis_pracownikow_id WHERE l.id = ?",
+        (lista_id,),
+    )
+    assert [(data, Decimal(kwota)) for data, kwota in wpisy] == [("2026-11-30", Decimal("6000"))]
+    przed = wiersze(ustawienia, "SELECT COUNT(*) FROM kpir_wpis")
+
+    klient.post(f"{URL}/zaksieguj", data={**dane, "lista_id": str(lista_id)})
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM kpir_wpis") == przed
+
+
 def test_pusty_identyfikator_listy_to_komunikat_bez_zapisu(klient, konto, csrf_sesji, ustawienia):
     odp = klient.post(
         f"{URL}/zatwierdz",

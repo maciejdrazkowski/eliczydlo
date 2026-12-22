@@ -75,6 +75,26 @@ def test_dodaj_kontrahenta_zapisuje_wiersz_i_dziennik(klient, csrf_sesji, ustawi
 
 
 @DWA_TORY
+@pytest.mark.parametrize(("nazwa", "zapisow"), [("Ręczny poprawiony", 2), ("Ręczny", 1)])
+def test_dodaj_kontrahenta_ten_sam_token_nowe_dane_to_kolejny_zapis_a_te_same_powtorka(
+    klient, csrf_sesji, ustawienia, forma_prawna, nazwa, zapisow
+):
+    """Skrót danych wiąże wynik z formularzem: ten sam token z inną nazwą to kolejny zapis karty, a te same dane to powtórka."""
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "nip": "1112223344",
+        "nazwa": "Ręczny",
+        "adres": "ul. Ręczna 2",
+    }
+    assert klient.post("/kontrahenci/dodaj", data=dane).status_code == 200
+    drugi = klient.post("/kontrahenci/dodaj", data={**dane, "nazwa": nazwa})
+    assert drugi.status_code == 200, drugi.text
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kontrahent_zapisany_recznie'") == zapisow
+    assert wiersz(ustawienia, "SELECT nazwa FROM kontrahenci_cache WHERE nip = '1112223344'") == (nazwa,)
+
+
+@DWA_TORY
 def test_odczyt_zgodny_z_adapterami_okna(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     _zasiej(baza_ksiegowa)
     odp = klient.get("/kontrahenci")
@@ -488,7 +508,7 @@ def test_zaplata_bez_rachunku_bez_przeladowania_daje_komunikat_bez_nowego_tokenu
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     # Komunikat kosztu jest tylko w tej odpowiedzi, więc widok się nie przeładuje. Formularz zostaje przy tym
-    # samym tokenie: kolejny zapis z innym wyborem faktury to nowy zapis (skrót danych).
+    # samym tokenie. Skrót danych czyni z tej samej wysyłki powtórkę, a inny wybór faktury to nowy zapis.
     _zasiej(baza_ksiegowa)
 
     odp = klient.post(

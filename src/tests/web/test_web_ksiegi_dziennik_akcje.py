@@ -64,6 +64,30 @@ def test_osoba_zapisuje_sie_od_poczatku_okresu_i_druga_odmawia(
 
 @pokrywa_mutacje("ustal_osobe_odpowiedzialna")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_pustej_nazwy_zwalnia_token_i_poprawiona_osoba_sie_zapisuje(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Pusta nazwa odmawia przed zapisem, więc token zostaje zwolniony. Poprawiona nazwa pod tym samym tokenem
+    # ma się zapisać, a nie oddać zapamiętaną odmowę (zablokowany token).
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    baza_ksiegowa.execute("DELETE FROM osoba_odpowiedzialna_ksiag")
+    baza_ksiegowa.commit()
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN}
+
+    odmowa = klient.post("/ksiegi/dziennik/osoba", data={**dane, "nazwa": ""})
+
+    assert "musi mieć nazwę" in odmowa.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM osoba_odpowiedzialna_ksiag")[0][0] == 0
+
+    poprawiona = klient.post("/ksiegi/dziennik/osoba", data={**dane, "nazwa": "Anna Testowa"})
+
+    assert poprawiona.status_code == 200, poprawiona.text
+    assert "Osoba odpowiedzialna za zapisy od 2026-01-01: Anna Testowa." in poprawiona.text
+    assert wiersze(ustawienia, "SELECT nazwa, od FROM osoba_odpowiedzialna_ksiag") == [("Anna Testowa", "2026-01-01")]
+
+
+@pokrywa_mutacje("ustal_osobe_odpowiedzialna")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_osoba_idzie_do_okresu_wybranego_na_stronie(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
@@ -109,3 +133,39 @@ def test_wydruk_dziennika_zapisuje_plik_i_wpis_dziennika(
     tekst = odp.content.decode("utf-8")
     assert "Strona 1 z 1, pierwsza strona, ostatnia strona" in tekst
     assert liczba_dziennika(ustawienia, "dziennik_wydruk") == 1
+
+
+def _srodek(conn) -> int:
+    """Składnik z ewidencji bez stawki bilansowej, tak jak po przyjęciu środka."""
+    kursor = conn.execute(
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, "
+        "stawka_amortyzacji_roczna, rodzaj_skladnika) VALUES ('Komputer', '491', '2026-02-01', '12000.00', '0.20', 'srodek_trwaly')"
+    )
+    conn.commit()
+    return int(kursor.lastrowid)
+
+
+@pokrywa_mutacje("ustal_stawke_amortyzacji_bilansowej")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_stawka_bilansowa_inne_dane_tym_samym_tokenem_to_drugi_zapis_a_powtorka_nie(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    srodek = _srodek(baza_ksiegowa)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "srodek": str(srodek)}
+
+    pierwsza = klient.post("/ksiegi/dziennik/stawka", data={**dane, "stawka": "0,20"})
+    assert pierwsza.status_code == 200, pierwsza.text
+    assert "zapisana" in pierwsza.text
+
+    # Inna stawka pod tym samym tokenem to nowe dane formularza: drugi zapis w bazie.
+    druga = klient.post("/ksiegi/dziennik/stawka", data={**dane, "stawka": "0,25"})
+    assert druga.status_code == 200, druga.text
+    assert wiersze(ustawienia, "SELECT stawka_amortyzacji_bilansowa FROM srodek_trwaly WHERE id = ?", (srodek,)) == [("0.25",)]
+    assert liczba_dziennika(ustawienia, "ustalenie_stawki_amortyzacji_bilansowej") == 2
+
+    # Te same dane i ten sam token to powtórka wyniku: trzeciego zapisu w bazie nie ma.
+    powtorka = klient.post("/ksiegi/dziennik/stawka", data={**dane, "stawka": "0,25"})
+    assert "nic nie zapisano drugi raz" in powtorka.text
+    assert wiersze(ustawienia, "SELECT stawka_amortyzacji_bilansowa FROM srodek_trwaly WHERE id = ?", (srodek,)) == [("0.25",)]
+    assert liczba_dziennika(ustawienia, "ustalenie_stawki_amortyzacji_bilansowej") == 2

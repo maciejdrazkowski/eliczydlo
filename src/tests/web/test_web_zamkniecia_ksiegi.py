@@ -62,8 +62,77 @@ def test_otwarcie_okresu_zapisuje_wiersz_raz(klient, konto, zegar, ustawienia, b
     powtorka = klient.post("/zamkniecia/okres-otworz", data=dane)
     assert powtorka.status_code == 200
     assert f"Okres „{ROK + 1}” (id 2) otwarty" in powtorka.text
-    assert "wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy") == 2
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_za_dlugiego_okresu_bez_podstawy_zwalnia_token_i_poprawiony_okres_sie_otwiera(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Okres dłuższy niż 12 miesięcy bez podstawy odmawia przed zapisem, więc poprawiony okres z tym samym tokenem ma się otworzyć.
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    csrf = zaloguj(klient, zegar)
+    zly = {"csrf": csrf, "token_operacji": TOKEN_2, "nazwa": "2030", "od": "2030-01-01", "do": "2031-06-30"}
+
+    odmowa = klient.post("/zamkniecia/okres-otworz", data=zly)
+
+    assert odmowa.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa = '2030'") == 0
+
+    poprawiony = klient.post("/zamkniecia/okres-otworz", data={**zly, "do": "2030-12-31"})
+
+    assert poprawiony.status_code == 200, poprawiony.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa = '2030'") == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_zamkniecia_przed_koncem_okresu_zwalnia_token_i_zamkniecie_po_koncu_sie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    # Okres 2026 jeszcze trwa, więc zamknięcie odmawia przed zapisem i zwalnia token. Po dniu bilansowym ten sam
+    # token ma zamknąć okres, a nie oddać zapamiętaną odmowę. Konftest zamraża `_dzis` na przyszłość; tu przywracam
+    # dzień przed końcem okresu tylko na czas tego testu.
+    from datetime import date as _data
+
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi_modul
+
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    okres_id = baza_ksiegowa.execute("SELECT id FROM okres_obrotowy WHERE nazwa = '2026'").fetchone()[0]
+    csrf = zaloguj(klient, zegar)
+    dane = {"csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id), "potwierdzenie": f"ZAMKNIJ OKRES {okres_id}"}
+
+    monkeypatch.setattr(uslugi_ksiegi_modul, "_dzis", lambda: _data(2026, 6, 30))
+    odmowa = klient.post("/zamkniecia/okres-zamknij", data=dane)
+
+    assert odmowa.status_code == 409, odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_okresu") == 0
+
+    monkeypatch.setattr(uslugi_ksiegi_modul, "_dzis", lambda: _data(2027, 1, 15))
+    poprawiony = klient.post("/zamkniecia/okres-zamknij", data=dane)
+
+    assert poprawiony.status_code == 200, poprawiony.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_okresu") == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_ten_sam_token_z_innymi_datami_otwiera_kolejny_okres(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # Skrót danych wiąże wynik z formularzem: inne daty pod tym samym tokenem to kolejny okres, a nie powtórka.
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    csrf = zaloguj(klient, zegar)
+
+    pierwszy = klient.post(
+        "/zamkniecia/okres-otworz",
+        data={"csrf": csrf, "token_operacji": TOKEN, "nazwa": "2030", "od": "2030-01-01", "do": "2030-12-31"},
+    )
+    drugi = klient.post(
+        "/zamkniecia/okres-otworz",
+        data={"csrf": csrf, "token_operacji": TOKEN, "nazwa": "2031", "od": "2031-01-01", "do": "2031-12-31"},
+    )
+
+    assert pierwszy.status_code == 200, pierwszy.text
+    assert drugi.status_code == 200, drugi.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa IN ('2030', '2031')") == 2
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -302,4 +371,4 @@ def test_cofniecie_nieistniejacej_wyceny_daje_odmowe_domeny_i_zwalnia_token(
         data={"csrf": csrf, "token_operacji": TOKEN_2, "wycena_id": "999"},
     )
     assert "Nie ma wyceny o numerze 999" in ponownie.text
-    assert "wykonana drugi raz" not in ponownie.text
+    assert "nic nie zapisano drugi raz" not in ponownie.text

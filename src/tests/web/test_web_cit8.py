@@ -158,7 +158,7 @@ def test_powtorka_odliczenia_tym_samym_tokenem_nie_dubluje(klient, konto, zegar,
     powtorka = _post(klient, csrf, "/cit/cit8/odlicz", rok_powstania="2025", rok="2026", kwota="15000,00", jednorazowe="")
     assert pierwsze.status_code == 200
     assert powtorka.status_code == 200
-    assert "wcześniejszego wysłania" in powtorka.text
+    assert "wcześniejszego zapisu tych samych danych" in powtorka.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_odliczenie_straty") == 1
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit_strata_odliczona'") == 1
 
@@ -185,7 +185,7 @@ def test_powtorka_straty_nie_zapisuje_drugi_raz(klient, konto, zegar, ustawienia
     _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota="30000,00", rok="2026")
     powtorka = _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota="30000,00", rok="2026")
     assert powtorka.status_code == 200
-    assert "wcześniejszego wysłania" in powtorka.text
+    assert "wcześniejszego zapisu tych samych danych" in powtorka.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit_strata_zapisana'") == 1
 
 
@@ -210,7 +210,7 @@ def test_kazde_pytanie_ma_wlasny_token(klient, konto, zegar, ustawienia, baza_ks
     assert klient.post("/cit/cit8/odpowiedz", data=dane).status_code == 200
     powtorka = klient.post("/cit/cit8/odpowiedz", data=dane)
     assert powtorka.status_code == 200
-    assert "wcześniejszego wysłania" in powtorka.text
+    assert "wcześniejszego zapisu tych samych danych" in powtorka.text
     assert liczba(
         baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit8_odpowiedz_zapisana'"
     ) == 1
@@ -353,3 +353,119 @@ def test_eksport_za_rok_ze_strony_zapisuje_plik_pokazuje_skrot_i_wpis_w_dziennik
     (podatek,) = etree.fromstring(xml).xpath("//d:PozycjeSzczegolowe/d:P_146", namespaces=ns)
     assert podatek.text == "3600.00"
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit8_eksport'") == 1
+
+
+@SPOLKA
+@pytest.mark.parametrize(
+    ("kwota", "zapisow", "kwota_grosze", "komunikat"),
+    [("25000,00", 2, 2500000, None), ("30000,00", 1, 3000000, "wcześniejszego zapisu tych samych danych")],
+)
+def test_strata_ten_sam_token_nowe_dane_to_kolejny_zapis_a_te_same_powtorka(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, kwota, zapisow, kwota_grosze, komunikat
+):
+    """Skrót danych wiąże wynik z formularzem: ten sam token z inną kwotą straty to kolejny zapis, a te same dane
+    to powtórka, która nic nie zapisuje."""
+    csrf = zaloguj(klient, zegar)
+    _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota="30000,00", rok="2026")
+    drugi = _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota=kwota, rok="2026")
+    assert drugi.status_code == 200, drugi.text
+    if komunikat is not None:
+        assert komunikat in drugi.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_strata") == 1
+    assert liczba(baza_ksiegowa, "SELECT kwota_grosze FROM cit_strata WHERE rok_powstania = 2025") == kwota_grosze
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit_strata_zapisana'") == zapisow
+
+
+@SPOLKA
+def test_odpowiedz_po_odmowie_wykonuje_poprawione_wysylanie_tym_samym_tokenem(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    csrf = zaloguj(klient, zegar)
+    zla = _post(klient, csrf, "/cit/cit8/odpowiedz", rok="2026", pole="P_999", wartosc="2")
+    assert zla.status_code == 409
+    poprawna = _post(klient, csrf, "/cit/cit8/odpowiedz", rok="2026", pole="P_20", wartosc="2")
+    assert poprawna.status_code == 200, poprawna.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit8_odpowiedz WHERE rok = 2026 AND pole = 'P_20'") == 1
+
+
+@SPOLKA
+def test_strata_po_odmowie_wykonuje_poprawione_wysylanie_tym_samym_tokenem(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    csrf = zaloguj(klient, zegar)
+    zla = _post(klient, csrf, "/cit/cit8/strata", rok_powstania="1999", kwota="30000,00", rok="2026")
+    assert zla.status_code == 409
+    poprawna = _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota="30000,00", rok="2026")
+    assert poprawna.status_code == 200, poprawna.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_strata WHERE rok_powstania = 2025 AND kwota_grosze = 3000000") == 1
+
+
+@SPOLKA
+def test_odliczenie_po_odmowie_wykonuje_poprawione_wysylanie_tym_samym_tokenem(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    csrf = zaloguj(klient, zegar)
+    _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota="30000,00", rok="2026")
+    zle = _post(klient, csrf, "/cit/cit8/odlicz", rok_powstania="2025", rok="2026", kwota="15000,01", jednorazowe="")
+    assert zle.status_code == 409
+    assert "przekracza" in zle.text
+    poprawne = _post(klient, csrf, "/cit/cit8/odlicz", rok_powstania="2025", rok="2026", kwota="15000,00", jednorazowe="")
+    assert poprawne.status_code == 200, poprawne.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_odliczenie_straty") == 1
+
+
+@SPOLKA
+def test_usuniecie_odliczenia_po_odmowie_wykonuje_poprawione_wysylanie_tym_samym_tokenem(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    csrf = zaloguj(klient, zegar)
+    _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota="30000,00", rok="2026")
+    _post(klient, csrf, "/cit/cit8/odlicz", rok_powstania="2025", rok="2026", kwota="15000,00", jednorazowe="")
+    zle = _post(
+        klient, csrf, "/cit/cit8/usun-odliczenie", rok_powstania="2025", rok="2027",
+        potwierdzenie="USUŃ ODLICZENIE CIT ZA 2027", token_operacji=TOKEN_DRUGI,
+    )
+    assert zle.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_odliczenie_straty") == 1
+    poprawne = _post(
+        klient, csrf, "/cit/cit8/usun-odliczenie", rok_powstania="2025", rok="2026",
+        potwierdzenie="USUŃ ODLICZENIE CIT ZA 2026", token_operacji=TOKEN_DRUGI,
+    )
+    assert poprawne.status_code == 200, poprawne.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_odliczenie_straty") == 0
+
+
+@SPOLKA
+def test_usuniecie_straty_po_odmowie_wykonuje_poprawione_wysylanie_tym_samym_tokenem(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    csrf = zaloguj(klient, zegar)
+    _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota="30000,00", rok="2026")
+    zle = _post(
+        klient, csrf, "/cit/cit8/usun", rok_powstania="2024", rok="2026",
+        potwierdzenie="USUŃ STRATĘ CIT Z 2024", token_operacji=TOKEN_DRUGI,
+    )
+    assert zle.status_code == 409
+    assert "Brak straty za 2024" in zle.text
+    poprawne = _post(
+        klient, csrf, "/cit/cit8/usun", rok_powstania="2025", rok="2026",
+        potwierdzenie="USUŃ STRATĘ CIT Z 2025", token_operacji=TOKEN_DRUGI,
+    )
+    assert poprawne.status_code == 200, poprawne.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_strata") == 0
+
+
+@SPOLKA
+def test_eksport_po_odmowie_nadpisania_wykonuje_poprawione_wysylanie_tym_samym_tokenem(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    _zeznanie_spolki_za_rok(ustawienia, baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    pierwszy = _post(klient, csrf, "/cit/cit8/eksport", rok=str(ROK))
+    assert pierwszy.status_code == 200, pierwszy.text
+    zly = _post(klient, csrf, "/cit/cit8/eksport", rok=str(ROK), token_operacji=TOKEN_DRUGI)
+    assert zly.status_code == 409
+    assert "już istnieje" in zly.text
+    poprawny = _post(klient, csrf, "/cit/cit8/eksport", rok=str(ROK), nadpisz="1", token_operacji=TOKEN_DRUGI)
+    assert poprawny.status_code == 200, poprawny.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit8_eksport'") == 2
