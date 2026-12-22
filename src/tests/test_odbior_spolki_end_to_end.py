@@ -443,15 +443,13 @@ def test_krok1_podmiot_zalozony_procedura_prowadzi_ksiegi_handlowe(
 def test_krok2_bilans_otwarcia_stawia_kapital_zakladowy_po_stronie_ma(
     spolka_po_pelnym_obiegu: Przebieg,
 ) -> None:
-    """Kotwica: `ksiegi.bilans_otwarcia.wprowadz_bilans_otwarcia` +
-    `ksiegi.bilans_otwarcia.kapitaly`.
+    """Kotwica: `ksiegi.bilans_otwarcia.wprowadz_bilans_otwarcia`.
 
     Kapitał zakładowy nie ma własnej tabeli i mieć nie będzie — jego
-    kwota JEST saldem konta 800 (`uslugi.ksiegi.kapitaly`)."""
+    kwota JEST saldem konta 800 (`uslugi.ksiegi.saldo_konta`). Kapitał stoi
+    po stronie Ma, więc saldo ze znakiem (plus = Wn) wynosi minus kapitał."""
     przebieg = spolka_po_pelnym_obiegu
-    salda = uslugi_ksiegi.kapitaly(przebieg.conn, na_dzien=_START)
-    kapital = next(s for s in salda if s.konto_numer == "800")
-    assert kapital.saldo == _KAPITAL
+    assert uslugi_ksiegi.saldo_konta(przebieg.conn, konto_numer="800", na_dzien=_START) == -_KAPITAL
 
 # ---------------------------------------------------------------------
 # Krok 3 — faktura sprzedaży: wystawienie, dekret, rejestr VAT, rozrachunek

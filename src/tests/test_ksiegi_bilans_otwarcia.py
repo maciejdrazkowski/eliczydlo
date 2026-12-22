@@ -279,9 +279,9 @@ def test_bilans_otwarcia_niezbilansowany_nie_zostawia_wiersza(spolka) -> None:
 
 
 def test_kapital_zakladowy_jest_saldem_konta_a_nie_kartoteka(spolka) -> None:
-    """Kapitał zakładowy nie ma w tym programie własnej tabeli. Odczyt
-    kapitałów czyta salda zespołu 8 — druga kopia tej liczby rozjechałaby
-    się przy pierwszym podwyższeniu kapitału."""
+    """Kapitał zakładowy nie ma w tym programie własnej tabeli. Jego kwota
+    jest saldem konta 800 — druga kopia tej liczby rozjechałaby się przy
+    pierwszym podwyższeniu kapitału."""
     conn, okres_id = spolka
     uslugi_ksiegi.wprowadz_bilans_otwarcia(
         conn,
@@ -290,8 +290,6 @@ def test_kapital_zakladowy_jest_saldem_konta_a_nie_kartoteka(spolka) -> None:
         pozycje=_pozycje_kapitalu(),
     )
 
-    kapitaly = uslugi_ksiegi.kapitaly(conn, na_dzien=_KONIEC)
-    assert [(k.konto_numer, k.saldo) for k in kapitaly] == [("800", _KAPITAL)]
     # Saldo kapitału jest DODATNIE po stronie Ma — odwrotnie niż w
     # `saldo_konta`, gdzie plus znaczy Wn. Kapitał pokazany jako liczba
     # ujemna byłby wierny konwencji i nieprawdziwy wobec bilansu.
