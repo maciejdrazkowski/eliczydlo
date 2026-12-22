@@ -161,6 +161,10 @@ def _zakupy_przed_utrata(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
     ]
 
 
+#: Pola P_ zapisanego pliku JPK_V7M, które formularz wysyłki pokazuje: kwoty, na których podatnik płaci.
+_POLA_ZAPISANEGO_PLIKU = frozenset({"P_37", "P_38", "P_48", "P_51", "P_53", "P_62"})
+
+
 def _widok(
     kon: KontekstEkranu,
     okres: str | None,
@@ -278,6 +282,20 @@ def _widok(
         widok["ostatni_miesiac_kwartalu"] = int(okres[5:7]) % 3 == 0
         widok["fraza_wysylki"] = f"WYSLIJ JPK {okres}"
         widok["fraza_wysylki_v7k"] = f"WYSLIJ JPK_V7K {okres}"
+        if stan == "miesieczna":
+            # Formularz V7M pokazuje plik, który pójdzie do urzędu: datę powstania i kwoty z zapisanego pliku.
+            zapisany, widok["odmowa_zapisu"] = odczyt_lub_odmowa(
+                lambda: polecenia.podglad_jpk_wygenerowanego(kon.cfg, kon.conn, okres, kontekst=kontekst)
+            )
+            if zapisany is not None:
+                widok["zapisany_plik"] = {
+                    "data_wytworzenia": dict(zapisany.naglowek).get("Data wytworzenia JPK", ""),
+                    "sumy": [
+                        (pole.kod, pole.wartosc)
+                        for pole in zapisany.deklaracja
+                        if pole.kod in _POLA_ZAPISANEGO_PLIKU
+                    ],
+                }
         if widok["wysylka_dotyczy"]:
             widok["srodowisko"] = srodowisko_wysylki_jpk(kon.cfg)
         if uzgodnienie:

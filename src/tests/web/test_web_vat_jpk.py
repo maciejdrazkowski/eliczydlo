@@ -893,3 +893,24 @@ def test_zakupy_przed_utrata_na_stronie_biora_rok_okresu_a_nie_roku_z_zegara(
     sekcja = re.search(r'id="zakupy-przed-utrata".*?</section>', strona.text, re.S)
     assert sekcja is not None, "brak sekcji zakupów sprzed utraty"
     assert "F/Z1" in sekcja.group(0)
+
+
+def test_formularz_wysylki_pokazuje_date_i_sumy_zapisanego_pliku(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie, firma_czynna
+):
+    """Sprzedaż za wrzesień 2026: 1000,00 zł netto i 230,00 zł VAT (23 %), bez zakupów. Plik za wrzesień
+    zapisany z zamrożonym zegarem (1.10.2026) niesie P_37 = 1000, P_38 = 230, P_48 = 0 i P_51 = 230 (do zapłaty:
+    należny 230 minus naliczony 0). Formularz wysyłki ma pokazać datę powstania pliku i te kwoty z pliku.
+    Przed poprawką sekcji nie było."""
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, "2026-09-10", "1000.00", "230.00")
+    csrf = zaloguj(klient, zegar)
+    assert klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES)).status_code == 200
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    sekcja = re.search(r'id="zapisany-plik-v7m".*?</section>', strona.text, re.S)
+    assert sekcja is not None, strona.text[:300]
+    assert "wygenerowano 2026-10-01" in sekcja.group(0)
+    assert "P_37: <strong>1000 zł</strong>" in sekcja.group(0)
+    assert "P_51: <strong>230 zł</strong>" in sekcja.group(0)
