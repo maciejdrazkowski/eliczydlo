@@ -344,8 +344,9 @@ def tytul_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, 
     funkcji QR i krok 6 mogłyby złożyć tytuł różnie."""
     symbol = symbol_zaliczki_pit(cfg, conn, okres)
     rok, miesiac = int(okres[:4]), int(okres[5:7])
+    # Sposób z bramką art. 22k ust. 11: kwartalny tytuł bez odpowiedzi o wcześniejszej działalności to odmowa.
     kwartalna = (
-        podatki_zaliczki_sposob.sposob_na_dzien(conn, date(rok, miesiac, 1))
+        deklaracja.sposob_zaliczek_za_okres(conn, okres, cfg.data_rozpoczecia)
         == podatki_zaliczki_sposob.SPOSOB_KWARTALNE
     )
     return podatki_mikrorachunek.tytul_zaliczki(

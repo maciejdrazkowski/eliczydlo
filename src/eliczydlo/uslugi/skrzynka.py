@@ -1969,13 +1969,25 @@ def _wplata_za_okres(
         if profil_kwartalu.wplaty_ryczaltu != "kwartalna":
             return None
         return "kwartalna", f"{zaliczka} za {terminarz_model.opis_kwartalu(okres)}"
-    # Sposob z tego samego profilu co forma (`profil` z `_profil_okresu`), nie z 1. dnia miesiąca.
-    sposob = profil.zaliczki_sposob or zaliczki_sposob.SPOSOB_MIESIECZNE
+    # Sposób z bramką art. 22k ust. 11, tą samą funkcją co silnik zaliczek. Odmowa nie daje terminu ani kwoty.
+    try:
+        sposob = podatki_deklaracja.sposob_zaliczek_za_okres(conn, okres, cfg.data_rozpoczecia)
+    except PodatkiError as blad:
+        raise _OdmowaSposobu(blad) from blad
     if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
         if not zaliczki_sposob.koniec_kwartalu(okres):
             return None
         return "kwartalna", f"{zaliczka} za kwartał"
     return "miesieczna", f"{zaliczka} za poprzedni miesiąc"
+
+
+class _OdmowaSposobu(Exception):
+    """Sposob zaliczek PIT nie przysługuje albo brak odpowiedzi o wcześniejszej działalności: wpłata nie ma
+    terminu ani kwoty kwartalnej, jest powod odmowy z silnika."""
+
+    def __init__(self, blad: PodatkiError) -> None:
+        super().__init__(str(blad))
+        self.blad = blad
 
 
 class _BrakProfiluWplaty(Exception):
@@ -1988,7 +2000,7 @@ class _BrakProfiluWplaty(Exception):
 
 def _wplaty_pit_i_ryczaltu(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
-) -> tuple[list[terminarz_model.Termin], date | None]:
+) -> tuple[list[terminarz_model.Termin], date | None, PodatkiError | None]:
     """Najbliższa wpłata miesięczna i najbliższa kwartalna zaliczki PIT albo ryczałtu osoby fizycznej
     (art. 44 ust. 6 ustawy o PIT, art. 21 ust. 1 i 1a ustawy o ryczałcie); każda z nich wg formy z
     profilu na pierwszy dzień swojego okresu. Zmiana formy albo sposobu wpłat od 1 stycznia zmienia
@@ -2000,6 +2012,7 @@ def _wplaty_pit_i_ryczaltu(
     od = (dzisiaj.replace(day=1) - timedelta(days=1)).replace(day=1)
     wynik: dict[str, terminarz_model.Termin] = {}
     brak: date | None = None
+    odmowa: PodatkiError | None = None
     for okres, termin in terminarz_model.wystapienia(
         od, dzisiaj + timedelta(days=400), terminarz_model.REGULA_ZALICZKA_PIT
     ):
@@ -2020,6 +2033,9 @@ def _wplaty_pit_i_ryczaltu(
         except _BrakProfiluWplaty as blad:
             brak = brak or blad.dzien
             continue
+        except _OdmowaSposobu as blad:
+            odmowa = odmowa or blad.blad
+            continue
         if wplata is None or wplata[0] in wynik:
             continue
         rodzaj, opis = wplata
@@ -2028,7 +2044,19 @@ def _wplaty_pit_i_ryczaltu(
         )
         if len(wynik) == 2:
             break
-    return list(wynik.values()), brak
+    return list(wynik.values()), brak, odmowa
+
+
+def _brak_sposobu_zaliczek(blad: PodatkiError) -> _BrakTerminu:
+    """Zaliczka PIT kwartalna, której sposób odmawia (art. 22k ust. 11): program nie podaje terminu ani kwoty
+    kwartalnej, tylko powód z silnika, np. brak odpowiedzi o wcześniejszej działalności w roku startu."""
+    return _BrakTerminu(
+        identyfikator="termin:wplata-sposob-zaliczek",
+        tytul="Wpłata zaliczki PIT kwartalnej: program nie wie, czy sposób przysługuje",
+        zdanie=str(blad),
+        cel_nawigacji="Podatki i deklaracje",
+        naprawa=_NAPRAWA_PROFILU,
+    )
 
 
 def _brak_wplaty(dzien: date) -> _BrakTerminu:
@@ -2769,11 +2797,12 @@ def _pozycje_likwidacji_bez_terminu(
 def _braki_toru_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> list[_BrakTerminu]:
     """Terminy toru KPiR, których program nie umie policzyć: brak JPK_PKPiR za rok, brak profilu na
     zeznanie roczne i brak profilu na wpłatę zaliczki albo ryczałtu."""
-    brak_wplaty = _wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[1]
+    brak_wplaty, odmowa_wplaty = _wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[1:]
     braki = [
         _termin_jpk_kpir(cfg, conn, dzisiaj)[1],
         _brak_zeznania(cfg, conn, dzisiaj, cfg.data_zakonczenia),
         None if brak_wplaty is None else _brak_wplaty(brak_wplaty),
+        None if odmowa_wplaty is None else _brak_sposobu_zaliczek(odmowa_wplaty),
     ]
     return [b for b in braki if b is not None]
 

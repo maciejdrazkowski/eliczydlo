@@ -20,6 +20,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ryczalt as podatki_ryczalt
 from eliczydlo.terminarz import model as terminarz_model
@@ -360,6 +361,15 @@ def test_zaleglosc_zeznania_ryczaltu_zdejmuje_zlozenie_pit_28(tmp_path, conn):
 def test_liniowy_z_kwartalnymi_zaliczkami_ma_wplate_za_kwartal_a_nie_miesieczna(tmp_path, conn):
     cfg = _cfg(tmp_path)
     _profil(conn, od=date(2026, 7, 14), forma="liniowy", zaliczki="kwartalne")
+    # Rok 2027 jest po roku startu: bramka art. 22k ust. 11 liczy limit małego podatnika z kursem NBP, który
+    # program musi mieć potwierdzony. Przychód 2026 r. to 0 zł, więc limit nie jest przekroczony.
+    podatki_maly.zapisz_kurs(
+        conn,
+        rok=2027,
+        kurs=Decimal("4.2500"),
+        tabela="250/A/NBP/2026",
+        data_publikacji=date(2026, 10, 1),
+    )
 
     opisy = _pary(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 5, 1)))
 

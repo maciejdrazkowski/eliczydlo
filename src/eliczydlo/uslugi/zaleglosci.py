@@ -119,6 +119,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
+from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.podatki import zaliczki_sposob
@@ -823,13 +824,16 @@ def zaleglosci(
         pozycje.extend(_zalegle_dra_platnika(cfg, conn, start, wczoraj, dzisiaj))
     elif not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         # Termin zaliczki PIT ma własną regułę (nie DRA), choć dziś oba to 20.
-        terminy_zaliczki = {
-            okres: termin
-            for okres, termin in terminarz_model.wystapienia(
-                start, wczoraj, terminarz_model.REGULA_ZALICZKA_PIT
-            )
-            if zaliczki_sposob.zaliczka_platna_za_okres(conn, okres, od_dzialalnosci=start)
-        }
+        terminy_zaliczki: dict[str, terminarz_model.Termin] = {}
+        for okres, termin in terminarz_model.wystapienia(start, wczoraj, terminarz_model.REGULA_ZALICZKA_PIT):
+            try:
+                sposob = podatki_deklaracja.sposob_zaliczek_za_okres(conn, okres, start)
+            except PodatkiError:
+                # Odmowa sposobu (np. kwartalne bez odpowiedzi o wcześniejszej działalności) nie daje terminu.
+                # Powód wychodzi z wyliczenia tego okresu w pętli poniżej, do `nie_sprawdzono`.
+                continue
+            if zaliczki_sposob.zaliczka_platna_za_okres(sposob, okres):
+                terminy_zaliczki[okres] = termin
         for okres, termin in terminarz_model.wystapienia(
             start, wczoraj, terminarz_model.REGULA_DRA
         ):

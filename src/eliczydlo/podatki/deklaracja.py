@@ -561,6 +561,39 @@ def _przychod_do_progu_pit(conn: sqlite3.Connection, *, rok_limitu: int) -> Deci
     return _przychod_roku(conn, rok_limitu - 1)
 
 
+def sposob_zaliczek_za_okres(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date | None) -> str:
+    """Sposób wpłacania zaliczek PIT za `okres` (RRRR-MM) z profilu obowiązującego dzień rozstrzygnięcia okresu.
+
+    To jedyne miejsce, które stosuje bramkę art. 22k ust. 11 dla zaliczek kwartalnych (`kwartalne_dopuszczone`).
+    Silnik zaliczek, terminarz, zaległości, skrzynka, tytuł przelewu i zeznania PIT-36 oraz PIT-36L wołają tę
+    funkcję, więc żadne z nich nie pokaże kwartalnego terminu ani kwoty bez odpowiedzi o wcześniejszej działalności.
+    Odmowa to `PodatkiError` z powodem, a wołający pokazuje ją zamiast terminu. Sposób miesięczny nie wymaga roku
+    rozpoczęcia działalności."""
+    od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
+    dzien = podatki_profil.dzien_profilu_w_okresie(okres, od)
+    sposob = zaliczki_sposob.sposob_na_dzien(conn, dzien)
+    if sposob == zaliczki_sposob.SPOSOB_MIESIECZNE:
+        return sposob
+    if od_dzialalnosci is None:
+        # Kwartalne i uproszczone zależą od roku rozpoczęcia działalności (art. 44 ust. 3h, 6e).
+        # Program nie zgaduje go z przebiegu: brak daty to odmowa, a wołający podaje ją z konfiguracji.
+        raise PodatkiError(
+            "Zaliczki " + sposob + " wymagają roku rozpoczęcia działalności, a ten przebieg go nie podaje. "
+            "Podaj go z konfiguracji podmiotu.",
+            kod="podatki.zaliczki_brak_roku_startu",
+        )
+    if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
+        rok = int(okres[:4])
+        zaliczki_sposob.kwartalne_dopuszczone(
+            conn,
+            rok=rok,
+            rok_startu=od_dzialalnosci.year,
+            przychod_roku_poprzedniego=_przychod_do_progu_pit(conn, rok_limitu=rok),
+            wczesniejsza_dzialalnosc=zaliczki_sposob.wczesniejsza_dzialalnosc_na_dzien(conn, dzien),
+        )
+    return sposob
+
+
 def wylicz_narastajaco(
     conn: sqlite3.Connection,
     miesiac_startowy: str,
@@ -700,28 +733,8 @@ def wylicz_narastajaco(
             "narastająco jednym sposobem dla całego przebiegu.",
             kod="podatki.sposob_zaliczek_nieobslugiwany",
         )
-    sposob = zaliczki_sposob.sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(miesiac_docelowy, od))
+    sposob = sposob_zaliczek_za_okres(conn, miesiac_docelowy, od_dzialalnosci)
     rok_startu = od_dzialalnosci.year if od_dzialalnosci is not None else None
-    if sposob != zaliczki_sposob.SPOSOB_MIESIECZNE and rok_startu is None:
-        # Kwartalne i uproszczone zależą od roku rozpoczęcia działalności (art. 44 ust. 3h, 6e).
-        # Program nie zgaduje go z przebiegu: brak daty to odmowa, a wołający podaje ją z konfiguracji.
-        raise PodatkiError(
-            "Zaliczki " + sposob + " wymagają roku rozpoczęcia działalności, a ten przebieg go nie podaje. "
-            "Podaj go z konfiguracji podmiotu.",
-            kod="podatki.zaliczki_brak_roku_startu",
-        )
-    # Brak roku przy sposobie innym niż miesięczny odrzuca się wyżej, więc warunek poniżej
-    # tylko zawęża typ `rok_startu` do `int`.
-    if sposob == zaliczki_sposob.SPOSOB_KWARTALNE and rok_startu is not None:
-        zaliczki_sposob.kwartalne_dopuszczone(
-            conn,
-            rok=rok_efektywny,
-            rok_startu=rok_startu,
-            przychod_roku_poprzedniego=_przychod_do_progu_pit(conn, rok_limitu=rok_efektywny),
-            wczesniejsza_dzialalnosc=zaliczki_sposob.wczesniejsza_dzialalnosc_na_dzien(
-                conn, podatki_profil.dzien_profilu_w_okresie(miesiac_docelowy, od)
-            ),
-        )
     roczna_uproszczona = Decimal("0")
     if sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE and rok_startu is not None:
         if rok_startu >= rok_efektywny - 1:
