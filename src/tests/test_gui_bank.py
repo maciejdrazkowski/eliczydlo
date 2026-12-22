@@ -33,6 +33,8 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
 from decimal import Decimal
 
 from eliczydlo.bank.dopasowanie import WierszDoPrzejrzenia
+from eliczydlo.bank.reguly import PropozycjaWpisu, Regula
+from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -40,6 +42,8 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.bank import EkranBank, _DialogRozstrzygniecia, _ImportCsvDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy
+from eliczydlo.uslugi.bank import DecyzjaPropozycji
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
 
@@ -1285,3 +1289,110 @@ def test_rozstrzygniecie_zakupu_z_nieliczbowym_id_nie_zamyka_okna(qtbot, monkeyp
         okno._sprobuj_zaakceptowac()
 
     assert ostrzezenia == ["Nieprawidłowy id"]
+
+
+def test_podmiot_zmieniony_czysci_wszystkie_listy_ekranu(qtbot, tmp_path, pomost_zadan):
+    """Przełączenie podmiotu zabiera każdą listę, z której przyciski biorą `pozycja_id` albo id wiersza do zapisu:
+    do przejrzenia, propozycje, decyzje, reguły, rozjazdy sald i różnice kursowe. Listy wypełnia sam ekran jego
+    własnymi `_ustaw_*` (te same, które wstawiają dane z odczytu), więc test nie zależy od łańcucha usług.
+    Bez czyszczenia w `_podmiot_zmieniony` któraś asercja poniżej jest czerwona."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        ekran._ustaw_do_przejrzenia(
+            (WierszDoPrzejrzenia(pozycja_id=1, kwota=Decimal("-500.00"), opis="przelew za fakture", kandydat=None),)
+        )
+        ekran._ustaw_propozycje(
+            (
+                PropozycjaWpisu(
+                    pozycja_id=2,
+                    rodzaj="podatek",
+                    rodzaj_wplaty=None,
+                    okres="2026-11",
+                    kwota=Decimal("100.00"),
+                    data_wplaty="2026-12-10",
+                    opis="PODATEK",
+                    uzasadnienie="mikrorachunek",
+                ),
+            )
+        )
+        ekran._ustaw_decyzje(
+            (
+                DecyzjaPropozycji(
+                    pozycja_id=3,
+                    data="2026-12-10",
+                    kwota=Decimal("100.00"),
+                    opis="ZUS",
+                    decyzja="odrzucona",
+                    rodzaj=None,
+                    rodzaj_wplaty=None,
+                    okres=None,
+                    wplata_id=None,
+                    wplata_utworzona=False,
+                ),
+            )
+        )
+        ekran._ustaw_reguly(
+            (Regula(regula_id=1, wzorzec="prowizja", rodzaj="prowizja", etykieta="Prowizja", aktywna=True),)
+        )
+        ekran._ustaw_salda(
+            (
+                RozjazdSalda(
+                    wyciag_id=4,
+                    poprzedni_wyciag_id=5,
+                    rachunek_wlasny=RACHUNEK_WLASNY_CSV,
+                    numer="2",
+                    data_zamkniecia="2026-11-30",
+                    saldo_otwarcia=Decimal("10.00"),
+                    saldo_zamkniecia=Decimal("9.00"),
+                    roznica=Decimal("1.00"),
+                    opis="Otwarcie różni się od zamknięcia poprzedniego wyciągu o 1,00 zł.",
+                    waluta="PLN",
+                    roznica_tekst="1,00 PLN",
+                ),
+            )
+        )
+        ekran._ustaw_roznice(
+            (
+                WierszDoPoprawy(
+                    roznica_id=6,
+                    pozycja_id=7,
+                    typ="zakup",
+                    numer_faktury="FV/1/2026",
+                    waluta="EUR",
+                    brutto=Decimal("1000.00"),
+                    data_platnosci=date(2026, 12, 10),
+                    kwota_waluty=Decimal("1000.00"),
+                    poprawialny=True,
+                ),
+            )
+        )
+
+        listy = (
+            ekran._do_przejrzenia,
+            ekran._propozycje,
+            ekran._decyzje,
+            ekran._reguly,
+            ekran._rozjazdy,
+            ekran._wiersze_roznic,
+        )
+        tabele = (
+            ekran._tabela_do_przejrzenia,
+            ekran._tabela_propozycji,
+            ekran._tabela_decyzji,
+            ekran._tabela_regul,
+            ekran._tabela_sald,
+            ekran._tabela_roznic,
+        )
+        assert all(len(lista) == 1 for lista in listy)
+        assert all(tabela.rowCount() == 1 for tabela in tabele)
+
+        ekran._podmiot_zmieniony(NIP_TESTOWY)
+
+        assert all(lista == () for lista in listy)
+        assert all(tabela.rowCount() == 0 for tabela in tabele)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
