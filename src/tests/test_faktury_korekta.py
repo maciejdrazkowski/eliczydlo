@@ -218,6 +218,8 @@ def _koryguj(cfg, conn, client, **zmiany):
         http=client,
     )
     argumenty.update(zmiany)
+    # Korekta online idzie do KSeF w dniu wystawienia, więc „dzisiaj” to jej data, chyba że test podaje inaczej.
+    argumenty.setdefault("dzisiaj", argumenty["data_wystawienia"])
     return uslugi_faktury.koryguj_i_zaksieguj(cfg, conn, **argumenty)
 
 def _liczba_faktur(conn) -> int:
@@ -996,3 +998,22 @@ def test_cena_korekty_zaokraglona_do_8_miejsc_przechodzi_gdy_netto_zgadza_sie_do
     nowa = zbuduj("FK/2026/1").pozycje[1]
     assert nowa.cena_netto == Decimal("66.66666667")
     assert nowa.wartosc_netto == Decimal("200.00")
+
+
+@pytest.mark.parametrize("data_korekty, dzisiaj", [(date(2026, 11, 30), date(2026, 12, 2)), (date(2026, 12, 3), date(2026, 12, 2))])
+def test_korekta_online_z_data_innej_niz_dzis_odmawia_przed_numerem_i_wysylka(cfg, conn, ksef, fv2, monkeypatch, data_korekty, dzisiaj):
+    """Ręcznie: FV/2026/2 na 600,00 zł netto (VAT 138,00 zł). Korekta TypKorekty=2 podnosi ją do 900,00 zł netto,
+    czyli +300,00 zł netto i +69,00 zł VAT (23 %). Wysyłka dziń (2.12.2026) z datą 30.11 albo 3.12 wpisałaby VAT
+    do innego miesiąca niż ten, w którym faktura idzie do KSeF. Odmowa przed numerem i przed wysyłką."""
+
+    def nie_wysylaj(*_a, **_k):
+        raise AssertionError("wysyłka korekty z datą innej niż dzisiejsza")
+
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", nie_wysylaj)
+    przed = _liczba_faktur(conn)
+    with pytest.raises(FakturyError, match="dzisiejsza") as blad:
+        _koryguj(cfg, conn, ksef, typ_korekty=2, data_wystawienia=data_korekty, termin_platnosci=None,
+                 dzisiaj=dzisiaj)
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert _liczba_faktur(conn) == przed
+    assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None

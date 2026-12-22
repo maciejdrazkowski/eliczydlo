@@ -546,6 +546,7 @@ def test_korekta_zaliczki_po_rozliczeniu_odmawia_i_wskazuje_kor_roz(conn, tmp_pa
             przyczyna="Zaniżona kwota zaliczki",
             typ_korekty=2,
             data_wystawienia=date(2026, 4, 2),
+            dzisiaj=date(2026, 4, 2),
             termin_platnosci=None,
         )
 

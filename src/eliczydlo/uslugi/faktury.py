@@ -1463,6 +1463,7 @@ def _przygotuj_korekte(
     typ_korekty: int,
     data_wystawienia: date,
     termin_platnosci: date | None,
+    dzisiaj: date,
     kpir: bool = True,
     przyczyna_od_wystawienia: bool | None = None,
 ) -> _PlanKorekty:
@@ -1509,6 +1510,14 @@ def _przygotuj_korekte(
             f"nabywcy spoza Polski ({f['nabywca_kod_kraju']!r}) nie jest jeszcze "
             "obsługiwana: program nie odtwarza z XML waluty ani identyfikatora nabywcy "
             "zagranicznego. Nic nie zostało wysłane ani zarezerwowane.",
+            kod="faktury.korekta_niedozwolona")
+    # Korekta idzie do KSeF w tym samym wywołaniu, więc jej data wystawienia to dzień wysyłki. Data z innego dnia
+    # wsteczna albo przyszła: wysyłka i rozliczenie w okresie VAT (art. 29a ust. 13c ustawy o VAT) by się rozjechały.
+    if data_wystawienia != dzisiaj:
+        raise FakturyError(
+            f"Korekta idzie do KSeF od razu, więc jej data wystawienia musi być dzisiejsza ({dzisiaj.isoformat()}), "
+            f"a podano {data_wystawienia.isoformat()}. Korekta z innej daty wymagałaby wysyłki w innym dniu niż "
+            "wystawienie, a program tego nie wykonuje. Wystaw korektę z dzisiejszą datą.",
             kod="faktury.korekta_niedozwolona")
     # Korekta z nierozstrzygniętą wysyłką (utracona odpowiedź KSeF) blokuje kolejną niezależnie od roku i statusu
     # szkicu. Straż przy wystawieniu (`odmow_gdy_otwarta`) patrzy tylko na szkic roku wystawienia, więc po zmianie
@@ -1685,6 +1694,7 @@ def koryguj_i_zaksieguj(
     srodowisko: str | None = None,
     http: httpx.Client | None = None,
     przyczyna_od_wystawienia: bool | None = None,
+    dzisiaj: date,
 ) -> WynikWystawieniaIZaksiegowania:
     """Faktura korygująca sprzedaży FA(3) (`RodzajFaktury=KOR`, seria
     `FK/{rok}/{nr}`): wystawienie, wysyłka do KSeF, PDF, wpis KPiR z
@@ -1697,6 +1707,8 @@ def koryguj_i_zaksieguj(
 
     `przyczyna_od_wystawienia` — przy podwyżce w innym miesiącu niż faktura korygowana (TypKorekty=2)
     obowiązkowe: True, gdy przyczyna istniała już przy wystawieniu (odmowa), False, gdy powstała później.
+
+    `dzisiaj` — dzień wysyłki (wołający podaje dzisiejszą datę): korekta online ma datę wystawienia równą dzisiejszej.
 
     Odmowy (`FakturyError`, kod `faktury.korekta_niedozwolona`) padają PRZED rezerwacją numeru i
     wysyłką (reguła 8) — `_przygotuj_korekte`. Wysyłka wyłącznie w trybie
@@ -1718,6 +1730,7 @@ def koryguj_i_zaksieguj(
         data_wystawienia=data_wystawienia,
         termin_platnosci=termin_platnosci,
         przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+        dzisiaj=dzisiaj,
     )
     marka = wizualizacja.marka_z_konfiguracji(cfg)
     zbuduj_dane = plan.zbuduj_dane

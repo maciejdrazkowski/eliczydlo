@@ -1296,6 +1296,7 @@ def koryguj_fakture(
             srodowisko=srodowisko,
             http=http,
             przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+            dzisiaj=date.today(),
         )
     return uslugi_faktury.koryguj_i_zaksieguj(
         cfg,
@@ -1311,6 +1312,7 @@ def koryguj_fakture(
         srodowisko=srodowisko,
         http=http,
         przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+        dzisiaj=date.today(),
     )
 
 

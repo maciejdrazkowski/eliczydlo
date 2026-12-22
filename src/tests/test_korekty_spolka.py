@@ -134,6 +134,7 @@ def test_korekta_zal_storno_i_nowa_wplata_wedlug_stanu_po_korekcie(spolka, ksef)
         przyczyna="zmniejszenie zaliczki",
         typ_korekty=2,
         data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
         http=ksef,
     )
 
@@ -203,6 +204,7 @@ def test_korekta_roz_storno_domyka_rozrachunek_i_otwiera_nowy(spolka, ksef) -> N
         przyczyna="zmniejszenie zamówienia",
         typ_korekty=2,
         data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
         termin_platnosci=_TERMIN,
         http=ksef,
     )
@@ -256,6 +258,7 @@ def test_korekta_roz_bez_terminu_odmawia_przed_numerem(spolka, ksef) -> None:
             przyczyna="zmniejszenie zamówienia",
             typ_korekty=2,
             data_wystawienia=_DATA_KOREKTY,
+            dzisiaj=_DATA_KOREKTY,
             termin_platnosci=None,
             http=ksef,
         )
@@ -302,6 +305,7 @@ def test_korekta_odmawia_przed_numerem_gdy_okres_stornowanego_dekretu_zamkniety(
             przyczyna="zmniejszenie zaliczki",
             typ_korekty=2,
             data_wystawienia=_DATA_KOREKTY,
+            dzisiaj=_DATA_KOREKTY,
             http=ksef,
         )
 
