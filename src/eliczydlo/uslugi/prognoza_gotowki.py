@@ -315,8 +315,9 @@ def _miesiace_okien(na_dzien: date) -> list[str]:
 
 
 def _klucz_rachunku(rachunek: str) -> str:
-    """Numer rachunku bez spacji, myślników, kropek i przedrostka PL."""
-    klucz = "".join(z for z in rachunek if z not in " -.").upper()
+    """Numer rachunku bez ukośników, spacji, myślników, kropek i przedrostka PL. Bank pisze ukośnik przed
+    numerem w polu :25: MT940, a stare wiersze wyciągów mają go w bazie, więc klucz go zdejmuje."""
+    klucz = "".join(z for z in rachunek if z not in " -./").upper()
     return klucz[2:] if klucz.startswith("PL") else klucz
 
 
@@ -336,6 +337,17 @@ def _ostatnia_operacja(pozycje: list[sqlite3.Row]) -> sqlite3.Row:
     return koncowe[0] if len(koncowe) == 1 else max(dnia, key=lambda p: int(p["id"]))
 
 
+def _waluty_rachunkow_wlasnych(conn: sqlite3.Connection) -> dict[str, str | None]:
+    """Waluta rachunków własnych z kartoteki po kluczu `_klucz_rachunku`, więc zapis wyciągu z ukośnikiem,
+    spacjami albo bez PL trafia w ten sam rachunek. Brak waluty w kartotece to `None`."""
+    return {
+        _klucz_rachunku(str(r[0])): (None if r[1] is None else str(r[1]))
+        for r in conn.execute(
+            "SELECT iban, waluta FROM rachunek_bankowy WHERE wlasciciel_typ = 'wlasny'"
+        ).fetchall()
+    }
+
+
 def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal | None, str]:
     """Salda z wyciągów: najświeższe `saldo_po` per rachunek własny.
 
@@ -348,14 +360,7 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
     wiersze = conn.execute(
         """
         SELECT w.id, w.rachunek_wlasny, w.saldo_po, w.kwota,
-               COALESCE(w.data_ksiegowania, w.data_waluty) AS data_sort,
-               (SELECT rb.waluta FROM rachunek_bankowy AS rb
-                 WHERE rb.iban_znormalizowany = (
-                           CASE WHEN upper(replace(replace(replace(w.rachunek_wlasny, ' ', ''), '-', ''), '.', '')) LIKE 'PL%'
-                                THEN substr(upper(replace(replace(replace(w.rachunek_wlasny, ' ', ''), '-', ''), '.', '')), 3)
-                                ELSE upper(replace(replace(replace(w.rachunek_wlasny, ' ', ''), '-', ''), '.', ''))
-                           END)
-                   AND rb.wlasciciel_typ = 'wlasny') AS waluta
+               COALESCE(w.data_ksiegowania, w.data_waluty) AS data_sort
           FROM wyciag_pozycja AS w
          WHERE w.saldo_po IS NOT NULL
          ORDER BY w.rachunek_wlasny, data_sort, w.id
@@ -378,12 +383,13 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
         grupy.setdefault(_klucz_rachunku(str(wiersz["rachunek_wlasny"])), []).append(wiersz)
     najnowsze = {str(g[-1]["rachunek_wlasny"]): _ostatnia_operacja(g) for g in grupy.values()}
     rachunki = list(najnowsze)
+    waluty = _waluty_rachunkow_wlasnych(conn)
 
     salda: list[SaldoRachunku] = []
     znane: list[Decimal] = []
     for rachunek in rachunki:
         wiersz = najnowsze[rachunek]
-        waluta = wiersz["waluta"]
+        waluta = waluty.get(_klucz_rachunku(rachunek))
         if waluta is not None and waluta != "PLN":
             salda.append(
                 SaldoRachunku(

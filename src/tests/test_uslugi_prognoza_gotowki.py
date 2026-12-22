@@ -1288,3 +1288,20 @@ def test_jeden_rachunek_w_dwoch_zapisach_liczy_sie_raz(conn):
 
     assert len(salda) == 1
     assert razem == Decimal("520.00")
+
+
+def test_rachunek_z_ukosnikiem_w_wyciagu_bierze_walute_z_kartoteki(conn):
+    """C206#9: wiersz wyciągu z `/PL...` (zapis z pola :25: sprzed poprawki parsera) trafia w rachunek z kartoteki.
+    Rachunek w EUR z saldem 10 000,00 nie wchodzi do sumy w zł, więc `razem` zostaje None. Przed poprawką
+    waluta nie znajdowała się i saldo liczyło się jako 10 000 zł."""
+    _rachunek_kartoteki(conn, "PL61109010140000071219812874", "EUR")
+    bank_model.importuj(
+        conn,
+        [_operacja("/PL61109010140000071219812874", "2026-12-21", "100.00", "10000.00")],
+    )
+
+    salda, razem, _ = uslugi_prognoza._salda(conn)
+
+    assert razem is None
+    assert [s.saldo for s in salda] == [None]
+    assert "rachunek w walucie EUR" in salda[0].powod
