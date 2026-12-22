@@ -255,10 +255,18 @@ def _dopasuj_sprzedaz(
             powod=f"więcej niż jedna faktura z opisu pasuje kwotą: {numery}",
         )
 
+    ostrzezenie = ""
     if numery_w_opisie:
         z_numeru = _podpowiedz_z_numeru(conn, kwota_abs, numery_w_opisie, waluta)
         if z_numeru is not None:
-            return z_numeru
+            przypisana = conn.execute(
+                "SELECT 1 FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ?", (z_numeru.faktura_id,)
+            ).fetchone()
+            if przypisana is None or not kandydaci_kwota:
+                return z_numeru
+            # Faktura z tytułu jest już opłacona, a czeka inna o tej samej kwocie (stały abonament z tytułem
+            # z poprzedniego miesiąca): kandydatem jest ta czekająca, a ostrzeżenie idzie do powodu.
+            ostrzezenie = f"; {z_numeru.powod}"
 
     if not kandydaci_kwota:
         return None
@@ -270,7 +278,7 @@ def _dopasuj_sprzedaz(
             typ="sprzedaz",
             numer=w["numer"],
             pewnosc="niepewne",
-            powod=f"jedyna faktura z pasującą kwotą {kwota_abs}, ale jej numer nie wystąpił w opisie operacji",
+            powod=f"jedyna faktura z pasującą kwotą {kwota_abs}, ale jej numer nie wystąpił w opisie operacji{ostrzezenie}",
         )
 
     w = kandydaci_kwota[0]
@@ -279,7 +287,7 @@ def _dopasuj_sprzedaz(
         typ="sprzedaz",
         numer=w["numer"],
         pewnosc="niepewne",
-        powod=f"{len(kandydaci_kwota)} faktur sprzedaży pasuje kwotą {kwota_abs} — opis nie rozstrzyga jednoznacznie",
+        powod=f"{len(kandydaci_kwota)} faktur sprzedaży pasuje kwotą {kwota_abs} — opis nie rozstrzyga jednoznacznie{ostrzezenie}",
     )
 
 def tytul_przelewu_za_fakture_zakupu(nr_ksef: str, numer_faktury: str) -> str:
@@ -531,11 +539,19 @@ def _caly_numer(numer: str, opis: str) -> bool:
     )
 
 
-def _zakup_z_przypisanym_numerem(conn: sqlite3.Connection, opis: str, waluta: str) -> Kandydat | None:
+def _zakup_z_przypisanym_numerem(
+    conn: sqlite3.Connection, opis: str, waluta: str, numer_kandydata: str = ""
+) -> Kandydat | None:
     """Numer faktury zakupu stoi w opisie, ale faktura jest już przypisana do innej pozycji wyciągu:
     druga zapłata za ten sam dokument. Tak jak w sprzedaży (`_podpowiedz_z_numeru`) program nie
-    proponuje jej jako kandydata do zapisu, tylko zgłasza ją do przejrzenia z ostrzeżeniem."""
+    proponuje jej jako kandydata do zapisu, tylko zgłasza ją do przejrzenia z ostrzeżeniem.
+
+    `numer_kandydata` to numer faktury z pasującą kwotą. Gdy stoi w opisie, tłumaczy każdy numer, który się w nim
+    zawiera, więc opłacona faktura innego dostawcy o tym samym numerze nie daje fałszywego ostrzeżenia."""
     opis_fold = opis.casefold()
+    wyjasniony = numer_kandydata.casefold().strip()
+    if not wyjasniony or not _caly_numer(wyjasniony, opis_fold):
+        wyjasniony = ""
     przypisane = conn.execute(
         "SELECT id, numer_faktury, "
         "(SELECT p.id FROM wyciag_pozycja p WHERE p.faktura_zakupu_id = faktura_zakupu.id LIMIT 1) AS pozycja_id "
@@ -547,7 +563,7 @@ def _zakup_z_przypisanym_numerem(conn: sqlite3.Connection, opis: str, waluta: st
     for w in przypisane:
         numer = w["numer_faktury"].casefold().strip()
         # Ten sam próg co przy `numer_ok` w `_dopasuj_zakup`: krótki numer trafia w datę albo inny numer.
-        if len(numer) > 3 and _caly_numer(numer, opis_fold):
+        if len(numer) > 3 and _caly_numer(numer, opis_fold) and not _caly_numer(numer, wyjasniony):
             return Kandydat(
                 faktura_id=w["id"],
                 typ="zakup",
@@ -589,7 +605,7 @@ def _dopasuj_zakup(
         return _zakup_z_przypisanym_numerem(conn, opis, waluta)
 
     kandydat = _kandydat_zakupu_z_kwota(conn, kandydaci, kwota_abs, opis, data_waluty)
-    przypisana = _zakup_z_przypisanym_numerem(conn, opis, waluta)
+    przypisana = _zakup_z_przypisanym_numerem(conn, opis, waluta, kandydat.numer)
     if przypisana is None:
         return kandydat
     # Druga zapłata za ten sam dokument nie zastępuje kandydata z pasującą kwotą: on zostaje, a ostrzeżenie

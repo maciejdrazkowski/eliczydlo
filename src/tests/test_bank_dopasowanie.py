@@ -487,7 +487,9 @@ def test_zaplacona_faktura_z_numerem_w_opisie_nie_zastepuje_kandydata_z_kwota(co
     conn.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = ? WHERE id = ?", (zaplacona_id, wplata_id))
     conn.commit()
 
-    nieoplacona_id = _dodaj_fakture_zakupu(conn, netto="500.00", vat="0.00")
+    nieoplacona_id = _dodaj_fakture_zakupu(
+        conn, netto="500.00", vat="0.00", nr_ksef="9999999999-20260905-ABCDEF654321-A1"
+    )
     conn.execute("UPDATE faktura_zakupu SET numer_faktury = 'FV 55' WHERE id = ?", (nieoplacona_id,))
     conn.commit()
     czynsz_id = _dodaj_pozycje(conn, kwota=Decimal("-500.00"), opis="czynsz 10/2026", data_waluty="2026-10-05")
@@ -498,6 +500,45 @@ def test_zaplacona_faktura_z_numerem_w_opisie_nie_zastepuje_kandydata_z_kwota(co
     assert kandydat.pewnosc == "niepewne"
     assert "możliwa podwójna zapłata" in kandydat.powod
     assert "10/2026" in kandydat.powod
+
+
+def test_oplacona_faktura_innego_dostawcy_o_tym_samym_numerze_nie_odbiera_pewnosci(conn):
+    """Dostawca A ma opłaconą fakturę „1/09/2026” na 1230,00 zł, dostawca B otwartą o tym samym numerze na 500,00 zł.
+    Przelew 500,00 zł z numerem w tytule to zapłata dla B: numer i kwota pasują, więc „pewne” i bez ostrzeżenia."""
+    oplacona_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    otwarta_id = _dodaj_fakture_zakupu(
+        conn, netto="500.00", vat="0.00", nr_ksef="9999999999-20260905-ABCDEF654321-A1"
+    )
+    conn.execute("UPDATE faktura_zakupu SET numer_faktury = '1/09/2026' WHERE id IN (?, ?)", (oplacona_id, otwarta_id))
+    pierwsza_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="za 1/09/2026", data_waluty="2026-09-10")
+    conn.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = ? WHERE id = ?", (oplacona_id, pierwsza_id))
+    conn.commit()
+    druga_id = _dodaj_pozycje(conn, kwota=Decimal("-500.00"), opis="za 1/09/2026", data_waluty="2026-09-12")
+
+    kandydat = dop.dopasuj_pozycje(conn, druga_id)
+
+    assert kandydat is not None
+    assert kandydat.faktura_id == otwarta_id
+    assert kandydat.pewnosc == "pewne"
+    assert "podwójna zapłata" not in kandydat.powod
+
+
+def test_wplata_z_numerem_oplaconej_faktury_wskazuje_czekajaca_o_tej_samej_kwocie(conn):
+    """Stały abonament 1230,00 zł: FV/2026/1 jest opłacona, FV/2026/2 czeka. Klient płaci drugą tytułem z poprzedniego
+    miesiąca. Kandydatem jest FV/2026/2 („niepewne”), a powód ostrzega o numerze opłaconej faktury."""
+    pierwsza_faktura = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    druga_faktura = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", pozycje=(("23", "1000.00", "230.00"),))
+    pierwsza_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1", data_waluty="2026-09-05")
+    conn.execute("UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ? WHERE id = ?", (pierwsza_faktura, pierwsza_id))
+    conn.commit()
+    druga_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1", data_waluty="2026-10-05")
+
+    kandydat = dop.dopasuj_pozycje(conn, druga_id)
+
+    assert kandydat is not None
+    assert kandydat.faktura_id == druga_faktura
+    assert kandydat.pewnosc == "niepewne"
+    assert "FV/2026/1" in kandydat.powod and "możliwa podwójna zapłata" in kandydat.powod
 
 
 # --- dopasuj_wszystkie (zbiorczo, z zapisem) ---
