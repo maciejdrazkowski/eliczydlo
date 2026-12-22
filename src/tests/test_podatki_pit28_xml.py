@@ -126,12 +126,15 @@ def test_zaliczki_w_pelnych_zlotych_i_nadplata():
 
 
 def test_wplaty_kwartalne_wpisuja_sume_kwartalu_w_miesiac_trzeci():
-    zaliczki = ["100"] * 12
+    # Zaliczki 1..12 zł, każda inna, żeby błędny wycinek (np. `miesieczne[numer : numer + 3]`) dał inną sumę.
+    # Ręcznie: I kw. 1+2+3 = 6, II kw. 4+5+6 = 15, III kw. 7+8+9 = 24, IV kw. 10+11+12 = 33, razem 78 (P_236).
+    zaliczki = [str(m) for m in range(1, 13)]
     obl = pit28_xml.wylicz(_dane(przychody={Decimal("3"): Decimal("10000")}, zaliczki=zaliczki, kwartalnie=True))
-    assert obl.poz["P_241"] == Decimal("300")
-    assert obl.poz["P_244"] == Decimal("300")
-    assert obl.poz["P_247"] == Decimal("300")
-    assert obl.poz["P_250"] == Decimal("300")
+    assert obl.poz["P_241"] == Decimal("6")
+    assert obl.poz["P_244"] == Decimal("15")
+    assert obl.poz["P_247"] == Decimal("24")
+    assert obl.poz["P_250"] == Decimal("33")
+    assert obl.poz["P_236"] == Decimal("78")
     assert "P_239" not in obl.poz
     assert obl.poz["P_267"] == Decimal("1")
 
