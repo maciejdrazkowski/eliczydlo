@@ -1316,6 +1316,25 @@ def _rozlicz_zaliczki_zakupu(
         )
 
 
+def droga_korekty_zaliczki(faktura_id: int) -> str:
+    """Droga ręczna dla korekty zaliczki (KOR_ZAL), której program jeszcze nie księguje.
+
+    Tę samą treść piszą odmowa dekretu, kontrola zamknięcia okresu i bramka miesiąca, żeby żadna nie
+    odsyłała gdzie indziej. Dekret ręczny zachowuje kwotę korekty, ale nie zasila rejestru VAT zakupu.
+    Pominięcie nie księguje kwoty wcale, bo to tylko odnotowana decyzja."""
+    return (
+        "Droga ręczna: (1) zaksięguj korektę własnym dekretem na dowód tej faktury: "
+        "`python -m eliczydlo ksiegi dekret ksieguj --dokument-id D --data-operacji RRRR-MM-DD "
+        "--data-ksiegowania RRRR-MM-DD --opis OPIS --pozycja KONTO:Wn:KWOTA --pozycja KONTO:Ma:KWOTA`, "
+        "gdzie D to id dokumentu tej faktury z `python -m eliczydlo dokumenty lezace`. Ten dekret nie zasila "
+        "rejestru VAT zakupu i nie otwiera rozrachunku z dostawcą, więc VAT korekty i rozliczenie z dostawcą "
+        "trzeba uwzględnić osobno. "
+        "Albo (2) odnotuj, że korekty nie księgujesz: "
+        f"`python -m eliczydlo ksef pomin --faktura-id {faktura_id} --powod '…'`; wtedy kwota korekty "
+        "nie wchodzi do ksiąg."
+    )
+
+
 def zadekretuj_fakture_zakupu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1432,7 +1451,8 @@ def zadekretuj_fakture_zakupu(
     if rodzaj == "KOR_ZAL":
         raise KsiegiError(
             f"Faktura zakupu {faktura['numer_faktury']} jest korektą zaliczki od dostawcy (KOR_ZAL). Korekta "
-            "zmienia saldo zaliczki, a program takiej korekty jeszcze nie zdejmuje. Dekret NIE POWSTAŁ.",
+            "zmienia saldo zaliczki, a program takiej korekty jeszcze nie zdejmuje. Dekret NIE POWSTAŁ. "
+            + droga_korekty_zaliczki(faktura_id),
             kod="ksiegi.zakup_korekta_zaliczki_nieobslugiwana",
         )
     if rodzaj == "ZAL":
@@ -1475,24 +1495,25 @@ def zadekretuj_fakture_zakupu(
         None if faktura["data_wykonania"] is None else _data(faktura["data_wykonania"]),
     )
     if ksef_widok.przesuwa_na_wystawienie(
-        conn, data_wystawienia=data_wystawienia, data_operacji=data_operacji, waluta=str(faktura["waluta"])
+        conn, data_wystawienia=data_wystawienia, data_operacji=data_operacji
     ):
         if not w_biezacym_okresie:
             raise KsiegiError(
                 f"Dzień wykonania {data_operacji.isoformat()} leży w zamkniętym okresie, a dekret zakupu nie przechodzi "
-                "do okresu bieżącego bez decyzji. CO ZROBIĆ: podaj `--w-biezacym-okresie`, a faktura w złotych pójdzie "
+                "do okresu bieżącego bez decyzji. CO ZROBIĆ: podaj `--w-biezacym-okresie`, a faktura pójdzie "
                 f"datą wystawienia {data_wystawienia.isoformat()} w otwartym okresie. Dekret NIE POWSTAŁ.",
                 kod="ksiegi.okres_wykonania_zamkniety",
             )
         data_operacji = data_wystawienia
     kurs: KursDekretu | None = None
     if str(faktura["waluta"]) != "PLN":
+        # Kurs bierze się z dnia operacji, także gdy dekret idzie datą wystawienia: przesunięcie zmienia tylko
+        # dzień zapisu, a dzień kursu zostaje ten sam.
         dzien_operacji = _dzien_operacji_zakupu(faktura)
         kurs = _kurs_zakupu_w_walucie(faktura, dzien_operacji, kursy_client)
         netto = kursy_nbp.przelicz_na_zlote(netto, kurs.kurs)
         vat = kursy_nbp.przelicz_na_zlote(vat, kurs.kurs)
         brutto = netto + vat
-        data_operacji = dzien_operacji
     # VAT, którego program nie odlicza, jest częścią ceny nabycia (art. 28 ust. 2 UoR), więc idzie
     # na konto kosztu razem z netto, a na 222 zostaje tylko część odliczana. Tę samą kwotę liczy
     # rejestr VAT (K_43), więc 222 i deklaracja zgadzają się co do grosza. Brutto się nie zmienia.

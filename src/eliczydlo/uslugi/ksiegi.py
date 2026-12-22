@@ -1396,9 +1396,15 @@ def _wymagaj_kompletnych_ksiag(conn: sqlite3.Connection, okres: OkresObrotowy) -
     ]
     if zakupy:
         numery = ", ".join(z.numer_faktury for z in zakupy)
+        # Korekta zaliczki (KOR_ZAL) nie ma dekretu, który program zdejmuje, więc kontrola nazywa drogę ręczną.
+        korekty = "".join(
+            f" Korekta zaliczki {z.numer_faktury} (KOR_ZAL): {uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(z.id)}"
+            for z in zakupy
+            if z.rodzaj_faktury == "KOR_ZAL"
+        )
         raise KsiegiError(
             f"W okresie „{okres.nazwa}” zostały faktury zakupu pobrane z KSeF, jeszcze niezaksięgowane: "
-            f"{numery}. Po zamknięciu koszt nie wejdzie do ksiąg tego okresu. Zadekretuj je przed zamknięciem.",
+            f"{numery}. Po zamknięciu koszt nie wejdzie do ksiąg tego okresu. Zadekretuj je przed zamknięciem.{korekty}",
             kod="ksiegi.okres_faktury_zakupu_niezaksiegowane",
         )
 

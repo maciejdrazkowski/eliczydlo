@@ -725,6 +725,9 @@ def _problemy_dokumenty(
                 blokuje_wysylke=True,
                 obchodzalna=False,
                 rozwiazanie=(
+                    uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(faktura.id)
+                    if ksiegi_handlowe and faktura.rodzaj_faktury == "KOR_ZAL"
+                    else (
                     (
                         "zadekretuj tę fakturę w dzienniku — dopóki nie wejdzie "
                         "do ksiąg, blokuje domknięcie miesiąca i wysyłkę:\n"
@@ -744,6 +747,7 @@ def _problemy_dokumenty(
                         "księgi, blokuje zamknięcie miesiąca i wysyłkę:\n"
                         "        python -m eliczydlo kpir zaksieguj zakup "
                         f"--faktura-id {faktura.id} --miesiac {okres}"
+                    )
                     )
                 ),
             )

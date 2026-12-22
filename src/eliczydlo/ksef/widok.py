@@ -30,15 +30,15 @@ def data_operacji_zakupu(data_wystawienia: date, data_wykonania: date | None) ->
     return min(data_wystawienia, data_wykonania)
 
 
-def przesuwa_na_wystawienie(
-    conn: sqlite3.Connection, *, data_wystawienia: date, data_operacji: date, waluta: str
-) -> bool:
-    """Czy zakup w złotych, którego dzień operacji leży w okresie obrotowym już zamkniętym, wchodzi dniem wystawienia.
+def przesuwa_na_wystawienie(conn: sqlite3.Connection, *, data_wystawienia: date, data_operacji: date) -> bool:
+    """Czy zakup, którego dzień operacji leży w okresie obrotowym już zamkniętym, wchodzi dniem wystawienia.
 
+    Dotyczy złotych i walut tak samo: przesunięcie zmienia tylko dzień zapisu w księgach. Kurs waluty zostaje
+    z dnia operacji (`ksiegi_dokumenty._kurs_zakupu_w_walucie`), więc przy walucie program nie zgaduje kursu.
     Dekret odmawia takiej faktury bez `--w-biezacym-okresie`, a z tą decyzją datuje ją wystawieniem. Kontrole
     zamknięcia (okresu i miesiąca) liczą ją w tym samym okresie, w którym dekret ją postawi. Dzień spoza
     żadnego okresu nie jest zamknięty."""
-    if waluta != "PLN" or data_operacji == data_wystawienia:
+    if data_operacji == data_wystawienia:
         return False
     okres = ksiegi_model.okres_dla_daty(conn, data_operacji)
     return okres is not None and okres.status == "zamkniety"
@@ -162,7 +162,7 @@ def data_ksiegowa_zakupu(conn: sqlite3.Connection, faktura: WierszFakturyZakupu)
     zamknięcia (okresu i miesiąca) biorą datę stąd, żeby żadna nie liczyła zakupu według innej daty niż dekret."""
     wystawienie = date.fromisoformat(faktura.data_wystawienia[:10])
     if faktura.rodzaj_faktury == "ZAL" or przesuwa_na_wystawienie(
-        conn, data_wystawienia=wystawienie, data_operacji=faktura.data_operacji, waluta=faktura.waluta
+        conn, data_wystawienia=wystawienie, data_operacji=faktura.data_operacji
     ):
         return wystawienie
     return faktura.data_operacji
