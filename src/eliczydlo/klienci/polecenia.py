@@ -11260,6 +11260,8 @@ def zapisz_przemieszczenie(
     odliczenie: str = "",
     punkt: str = "",
     data_powrotu: str = "",
+    opis: str = "",
+    ilosc: str = "",
 ) -> uslugi_rejestr_vat.WynikPrzemieszczenia:
     """Przemieszczenie własnego towaru bez faktury (WDT z art. 13 ust. 3, WNT z art. 11 ust. 1,
     wyłączenie z art. 13 ust. 4): ta sama funkcja co `rejestr-vat przemieszczenie` i strona.
@@ -11277,6 +11279,8 @@ def zapisz_przemieszczenie(
         odliczenie=odliczenie,
         punkt=punkt,
         data_powrotu=data_powrotu,
+        opis=opis,
+        ilosc=ilosc,
     )
 
 
@@ -11379,6 +11383,36 @@ def anuluj_zdarzenie_call_off(
     return uslugi_rejestr_vat.anuluj_zdarzenie_call_off(
         conn, kontekst=kontekst, zdarzenie_id=zdarzenie_id, powod=powod
     )
+
+
+def zamknij_wylaczenie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, na_dzien: str
+) -> str:
+    """Zapisuje powrót towaru z wyłączenia z art. 13 ust. 4: ta sama funkcja co `rejestr-vat wylaczenie powrot`,
+    okno i strona. `cfg` stoi pierwszy, jak w pozostałych poleceniach rejestru VAT."""
+    return uslugi_rejestr_vat.zamknij_wylaczenie(conn, kontekst=kontekst, dowod=dowod, na_dzien=na_dzien)
+
+
+def ustanie_wylaczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dowod: str,
+    na_dzien: str,
+    nr_vat_ue: str,
+) -> str:
+    """Ustanie warunków wyłączenia z art. 13 ust. 4 (WDT z obowiązkiem w dniu ustania): ta sama funkcja co
+    `rejestr-vat wylaczenie ustanie`, okno i strona."""
+    return uslugi_rejestr_vat.ustanie_wylaczenia(
+        cfg, conn, kontekst=kontekst, dowod=dowod, na_dzien=na_dzien, nr_vat_ue=nr_vat_ue
+    )
+
+
+def otwarte_wylaczenia(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> str:
+    """Lista wyłączeń bez powrotu i ustania: ta sama funkcja co `rejestr-vat wylaczenie otwarte`, okno i strona.
+    `kontekst` dostaje każde zlecenie z okna (`watek_zdalny`), nawet odczyt."""
+    return uslugi_rejestr_vat.otwarte_wylaczenia(conn)
 
 
 def otwarte_call_off(

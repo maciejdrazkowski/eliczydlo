@@ -127,6 +127,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pozycje_wywozu_ue",
         # Lista otwartych wysyłek czyta kopię bazy; okno i strona pokazują ją przed przejęciem, powrotem albo ustaniem.
         "otwarte_call_off",
+        # Lista wyłączeń bez powrotu i ustania tylko czyta rejestr.
+        "otwarte_wylaczenia",
         # Odczyty OSS: stan progu i wydruk VIU-DO czytają kopię bazy, bez zapisu.
         "stan_oss",
         "wydruk_viu_do",
@@ -367,6 +369,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_dokument_wewnetrzny",
     "anuluj_dokument_wewnetrzny",
     "zapisz_przemieszczenie",
+    "zamknij_wylaczenie",
     "zapisz_call_off",
     "przejecie_call_off",
     "powrot_call_off",
@@ -769,6 +772,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "anuluj_przemieszczenie",
         "anuluj_call_off",
         "anuluj_zdarzenie_call_off",
+        # Ustanie wyłączenia dodaje WDT do JPK_V7M i VAT-UE, a cofnięcia nie ma.
+        "ustanie_wylaczenia",
         # Usunięcie raportu kasy zmienia rejestr VAT (RO wchodzi do JPK_V7M), więc potwierdza się je przed zapisem.
         "usun_raport_kasy",
         # Storno wpisuje do rejestru VAT ujemny RO (wchodzi do JPK_V7M), więc potwierdza się je przed zapisem.

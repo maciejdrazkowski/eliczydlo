@@ -33,7 +33,7 @@ from typing import Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
-from markupsafe import Markup
+from markupsafe import Markup, escape
 
 from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
@@ -247,6 +247,8 @@ def faktury_zakup(request: Request) -> Response:
             "token_anulowania_przemieszczenia": operacje.nowy_token(),
             "token_anulowania_call_off": operacje.nowy_token(),
             "token_anulowania_zdarzenia": operacje.nowy_token(),
+            "token_powrot_wylaczenia": operacje.nowy_token(),
+            "token_ustanie_wylaczenia": operacje.nowy_token(),
             "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
             "pojazd_udzial": rejestr_regul.procent_tekst(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, kon.teraz.date()),
             "tor_kpir": dostepny(TOR_KPIR, kon.cfg),
@@ -680,6 +682,71 @@ def anuluj_przemieszczenie(
     return odpowiedz_operacji(request, "Anulowanie przemieszczenia", wynik, stan)
 
 
+@router.get("/faktury-zakup/wylaczenia-otwarte")
+def lista_wylaczen_otwartych(request: Request) -> Response:
+    """Wyłączenia z art. 13 ust. 4 bez powrotu i bez ustania: ta sama funkcja co `rejestr-vat wylaczenie otwarte`
+    i okno. Tekst idzie przez `escape`, bo opis towaru wpisuje człowiek."""
+    with otworz(request, EKRAN) as kon:
+        tekst = polecenia.otwarte_wylaczenia(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: otwarte wyłączenia")
+        )
+    return Response(content=f"<pre>{escape(tekst)}</pre>", media_type="text/html")
+
+
+@router.post("/faktury-zakup/wylaczenie/powrot")
+def powrot_wylaczenia(
+    request: Request,
+    token_operacji: str = Form(""),
+    dowod: str = Form(""),
+    data: str = Form(""),
+) -> Response:
+    """Dzień powrotu towaru z wyłączenia z art. 13 ust. 4: ta sama funkcja co `rejestr-vat wylaczenie powrot`
+    i okno (`klienci.polecenia.zamknij_wylaczenie`)."""
+    with otworz(request, EKRAN) as kon:
+        numer = dowod.strip()
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.zamknij_wylaczenie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: powrót z wyłączenia {numer}"),
+                dowod=numer,
+                na_dzien=data.strip(),
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_wylaczenie", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Powrót towaru z wyłączenia", wynik, stan)
+
+
+@router.post("/faktury-zakup/wylaczenie/ustanie")
+def ustanie_wylaczenia(
+    request: Request,
+    token_operacji: str = Form(""),
+    dowod: str = Form(""),
+    data: str = Form(""),
+    nr_vat_ue: str = Form(""),
+) -> Response:
+    """Ustanie warunków wyłączenia z art. 13 ust. 4 (WDT z obowiązkiem w dniu ustania): ta sama funkcja co
+    `rejestr-vat wylaczenie ustanie` i okno (`klienci.polecenia.ustanie_wylaczenia`)."""
+    with otworz(request, EKRAN) as kon:
+        numer = dowod.strip()
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.ustanie_wylaczenia(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: ustanie wyłączenia {numer}"),
+                dowod=numer,
+                na_dzien=data.strip(),
+                nr_vat_ue=nr_vat_ue.strip(),
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ustanie_wylaczenia", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Ustanie wyłączenia (WDT)", wynik, stan)
+
+
 @router.post("/faktury-zakup/call-off/anuluj")
 def anuluj_call_off(
     request: Request,
@@ -749,6 +816,8 @@ def dodaj_przemieszczenie(
     odliczenie: str = Form(""),
     punkt: str = Form(""),
     data_powrotu: str = Form(""),
+    opis: str = Form(""),
+    ilosc: str = Form(""),
 ) -> Response:
     """Przemieszczenie własnego towaru bez faktury (art. 11 ust. 1, art. 13 ust. 3 i 4): ta sama
     funkcja co `rejestr-vat przemieszczenie` i okno (reguła 4). Pusty wybór zostaje pusty, a usługa
@@ -769,6 +838,8 @@ def dodaj_przemieszczenie(
                 odliczenie=odliczenie.strip(),
                 punkt=punkt.strip(),
                 data_powrotu=data_powrotu.strip(),
+                opis=opis.strip(),
+                ilosc=ilosc.strip(),
             )
             return {"wynik": wynik.opis}
 

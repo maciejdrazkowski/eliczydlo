@@ -41,7 +41,7 @@ from __future__ import annotations
 import calendar
 import re
 import sqlite3
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -173,12 +173,18 @@ class DokumentPrzemieszczenia:
     podatek: Decimal = Decimal("0")
     kwoty: dict[str, Decimal] = field(default_factory=dict)
     powod_braku_vat: str | None = None
+    #: Opis i ilość towaru: wymagane tylko dla wyłączenia (art. 109 ust. 9 ustawy o VAT).
+    opis: str | None = None
+    ilosc: str | None = None
+    #: WDT dnia ustania wyłączenia (art. 13 ust. 5): obowiązek w dniu ustania, nie 15. dnia następnego miesiąca.
+    ustanie: bool = False
 
     @property
     def okres(self) -> str:
         """Okres JPK i VAT-UE. WDT i WNT bez faktury: obowiązek podatkowy z art. 20 (15. dzień następnego
-        miesiąca), nie dzień przemieszczenia. Wyłączenie nie ma obowiązku, więc zostaje miesiąc ruchu."""
-        if self.rodzaj == "wylaczenie":
+        miesiąca), nie dzień przemieszczenia. Wyłączenie nie ma obowiązku, więc zostaje miesiąc ruchu.
+        WDT z ustania wyłączenia ma obowiązek w dniu ustania (art. 20 ust. 4), więc okres to miesiąc tego dnia."""
+        if self.rodzaj == "wylaczenie" or self.ustanie:
             return okres_miesieczny(self.data)
         return okres_miesieczny(obowiazek_bez_faktury(self.data))
 
@@ -194,6 +200,8 @@ def przygotuj(
     prawo_do_odliczenia: str | None = None,
     punkt: str | None = None,
     data_powrotu: date | None = None,
+    opis: str | None = None,
+    ilosc: str | None = None,
 ) -> DokumentPrzemieszczenia:
     """Waliduje przemieszczenie i liczy kwoty K_xx. Brak danych, których przepis wymaga
     (numer VAT UE, stawka, prawo do odliczenia, punkt art. 13 ust. 4), to odmowa, nie
@@ -220,6 +228,13 @@ def przygotuj(
             )
         if nr_vat_ue is not None or stawka is not None or prawo_do_odliczenia is not None:
             raise _odmowa("Wyłączenie z art. 13 ust. 4 nie ma numeru VAT UE, stawki ani prawa do odliczenia.")
+        opis_tekst = (opis or "").strip()
+        ilosc_tekst = (ilosc or "").strip()
+        if not opis_tekst or not ilosc_tekst:
+            raise _odmowa(
+                "Wyłączenie wymaga opisu towaru i jego ilości: ewidencja z art. 109 ust. 9 ustawy o VAT ma "
+                "pozwalać na identyfikację towaru. Podaj obie wartości."
+            )
         if punkt == "8" and data_powrotu is not None and data_powrotu > _dodaj_miesiace(data, 24):
             raise _odmowa(
                 "Pkt 8 obejmuje czasowe użycie najwyżej przez 24 miesiące (art. 13 ust. 4 pkt 8 ustawy o VAT). "
@@ -240,10 +255,12 @@ def przygotuj(
                 f"Przemieszczenie z {PUNKTY_WYLACZEN[punkt]} nie jest WDT, bo towar ma wrócić "
                 "do Polski (ewidencja z art. 109 ust. 9 i 10 albo 9a i 10a ustawy o VAT)."
             ),
+            opis=opis_tekst,
+            ilosc=ilosc_tekst,
         )
 
-    if punkt is not None or data_powrotu is not None:
-        raise _odmowa("Punkt art. 13 ust. 4 i data powrotu dotyczą tylko wyłączenia.")
+    if punkt is not None or data_powrotu is not None or opis is not None or ilosc is not None:
+        raise _odmowa("Punkt art. 13 ust. 4, data powrotu, opis i ilość dotyczą tylko wyłączenia.")
     if not nr_vat_ue:
         raise _odmowa(
             "Podaj numer VAT UE podatnika w tym państwie (WDT i WNT: art. 100 ust. 1 pkt 1 i 2 "
@@ -297,17 +314,23 @@ def przygotuj(
     )
 
 
-def zapisz(conn: sqlite3.Connection, dokument: DokumentPrzemieszczenia, *, call_off_id: int | None = None) -> tuple[int, str]:
+def zapisz(
+    conn: sqlite3.Connection,
+    dokument: DokumentPrzemieszczenia,
+    *,
+    call_off_id: int | None = None,
+    wylaczenie_id: int | None = None,
+) -> tuple[int, str]:
     """Zapisuje przemieszczenie i nadaje mu numer WEW w roku przemieszczenia. Zwraca (id, numer).
-    Wywołujący trzyma transakcję."""
+    `wylaczenie_id` wskazuje wyłączenie, z którego powstało WDT dnia ustania. Wywołujący trzyma transakcję."""
     dowod = nastepny_dowod_wew(conn, dokument.data.year)
     cur = conn.execute(
         """
         INSERT INTO rejestr_vat_przemieszczenie (
             okres, dowod_sprzedazy, data_przemieszczenia, rodzaj, podstawa, kraj, nr_vat_ue,
             wartosc, stawka, prawo_do_odliczenia, data_powrotu, powod_braku_vat, call_off_id,
-            k_21, k_23, k_24, k_42, k_43
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            k_21, k_23, k_24, k_42, k_43, opis, ilosc, wylaczenie_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             dokument.okres,
@@ -324,9 +347,137 @@ def zapisz(conn: sqlite3.Connection, dokument: DokumentPrzemieszczenia, *, call_
             dokument.powod_braku_vat,
             call_off_id,
             *(str(dokument.kwoty[k]) if k in dokument.kwoty else None for k in _KOLUMNY_KWOT),
+            dokument.opis,
+            dokument.ilosc,
+            wylaczenie_id,
         ),
     )
     return wymagany_lastrowid(cur), dowod
+
+
+_SQL_WDT_Z_USTANIA = "SELECT 1 FROM rejestr_vat_przemieszczenie WHERE wylaczenie_id = ? AND anulowany_powod IS NULL"
+
+
+def _wylaczenie_do_zmiany(conn: sqlite3.Connection, numer: str) -> tuple[int, date, str, Decimal, str]:
+    """Wyłączenie po numerze WEW, które jeszcze nie wróciło i nie zakończyło się ustaniem. Zwraca
+    (id, data wyjazdu, kraj, wartość, podstawa). Każda inna sytuacja to odmowa z powodem."""
+    wiersz = conn.execute(
+        """
+        SELECT id, data_przemieszczenia, kraj, wartosc, podstawa, data_powrotu, anulowany_powod
+        FROM rejestr_vat_przemieszczenie WHERE dowod_sprzedazy = ? AND rodzaj = 'wylaczenie'
+        """,
+        (numer,),
+    ).fetchone()
+    if wiersz is None:
+        raise _odmowa(f"Brak wyłączenia o numerze {numer}. Numer ma postać WEW/RRRR/NNNN, jak przy zapisie.")
+    id_wiersza, wyjazd, kraj, wartosc, podstawa, powrot, anulowany = wiersz
+    if anulowany is not None:
+        raise _odmowa(f"Wyłączenie {numer} jest anulowane.")
+    if powrot is not None:
+        raise _odmowa(f"Wyłączenie {numer} ma już powrót z dnia {powrot}: towar wrócił, więc nie ma ustania.")
+    if conn.execute(_SQL_WDT_Z_USTANIA, (id_wiersza,)).fetchone() is not None:
+        raise _odmowa(f"Wyłączenie {numer} jest już zakończone WDT z ustania.")
+    return id_wiersza, date.fromisoformat(wyjazd), kraj, Decimal(wartosc), podstawa
+
+
+def _termin_pkt_8_odmowa(numer: str, wyjazd: date, data: date) -> None:
+    """Pkt 8 obejmuje czasowe użycie najwyżej przez 24 miesiące. Data po terminie to nie zdarzenie wylączenia,
+    a program nie zgaduje, więc odmawia i wskazuje dzień terminu jako dzień obowiązku."""
+    termin = _dodaj_miesiace(wyjazd, 24)
+    if data > termin:
+        raise _odmowa(
+            f"Wyłączenie {numer} z art. 13 ust. 4 pkt 8 trwa najwyżej 24 miesiące, do {termin.isoformat()}. "
+            f"Data {data.isoformat()} jest po terminie: obowiązek powstał w tym terminie. Wpisz dzień {termin.isoformat()}."
+        )
+
+
+def zamknij_wylaczenie_powrotem(conn: sqlite3.Connection, *, dowod: str, data_powrotu: date) -> None:
+    """Zapisuje datę powrotu towaru z wyłączenia (art. 13 ust. 4 pkt 6-8). Wyłączenie wpisane bez daty
+    powrotu dostaje ją później, tym poleceniem. Ta sama data co przy przygotowaniu: nie wcześniej niż wyjazd,
+    nie w przyszłości i w 24 miesiące dla pkt 8."""
+    numer = dowod.strip()
+    id_wiersza, wyjazd, _kraj, _wartosc, podstawa = _wylaczenie_do_zmiany(conn, numer)
+    if data_powrotu < wyjazd:
+        raise _odmowa("Data powrotu nie może być wcześniejsza niż data wyjazdu.")
+    if data_powrotu > _dzisiaj():
+        raise _odmowa("Data powrotu nie może być w przyszłości: wpisz ten dzień, kiedy towar wrócił.")
+    if podstawa == PUNKTY_WYLACZEN["8"]:
+        _termin_pkt_8_odmowa(numer, wyjazd, data_powrotu)
+    conn.execute(
+        "UPDATE rejestr_vat_przemieszczenie SET data_powrotu = ? WHERE id = ?",
+        (data_powrotu.isoformat(), id_wiersza),
+    )
+
+
+def ustanie_wylaczenia(conn: sqlite3.Connection, *, dowod: str, data: date, nr_vat_ue: str) -> tuple[int, str]:
+    """Ustanie warunków wyłączenia z art. 13 ust. 4 (art. 13 ust. 5): towar nie wrócił do Polski, bo został
+    zbyty, zniszczony albo dalej wysłany. Powstaje WDT z art. 13 ust. 3 z obowiązkiem w dniu ustania (art. 20 ust. 4),
+    o kwocie wyłączenia i z numerem VAT UE podatnika w kraju wyłączenia. Zwraca (id WDT, numer WEW)."""
+    numer = dowod.strip()
+    id_wiersza, wyjazd, kraj, wartosc, podstawa = _wylaczenie_do_zmiany(conn, numer)
+    if data < wyjazd:
+        raise _odmowa("Data ustania nie może być wcześniejsza niż data wyjazdu.")
+    if data > _dzisiaj():
+        raise _odmowa("Data ustania nie może być w przyszłości: ustanie to zdarzenie, które już nastąpiło.")
+    if podstawa == PUNKTY_WYLACZEN["8"]:
+        _termin_pkt_8_odmowa(numer, wyjazd, data)
+    dokument = przygotuj(
+        rodzaj="wdt",
+        data=data,
+        kraj=kraj,
+        wartosc=wartosc,
+        nr_vat_ue=nr_vat_ue,
+    )
+    dokument = replace(dokument, podstawa="art. 13 ust. 5", ustanie=True)
+    return zapisz(conn, dokument, wylaczenie_id=id_wiersza)
+
+
+@dataclass(frozen=True)
+class OtwarteWylaczenie:
+    """Wyłączenie, które nie wróciło i nie ustało: do ręcznego pilnowania przy kontroli i przy powrocie."""
+
+    numer: str
+    data: date
+    kraj: str
+    wartosc: Decimal
+    punkt: str
+    opis: str | None
+    ilosc: str | None
+    termin_pkt_8: date | None
+
+
+def otwarte_wylaczenia(conn: sqlite3.Connection) -> tuple[OtwarteWylaczenie, ...]:
+    """Wyłączenia bez daty powrotu, bez anulowania i bez WDT z ustania, po dacie wyjazdu."""
+    wiersze = conn.execute(
+        """
+        SELECT w.dowod_sprzedazy, w.data_przemieszczenia, w.kraj, w.wartosc, w.podstawa, w.opis, w.ilosc
+        FROM rejestr_vat_przemieszczenie w
+        WHERE w.rodzaj = 'wylaczenie' AND w.anulowany_powod IS NULL AND w.data_powrotu IS NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM rejestr_vat_przemieszczenie u
+              WHERE u.wylaczenie_id = w.id AND u.anulowany_powod IS NULL
+          )
+        ORDER BY w.data_przemieszczenia, w.dowod_sprzedazy
+        """
+    ).fetchall()
+    wynik: list[OtwarteWylaczenie] = []
+    for numer, data, kraj, wartosc, podstawa, opis, ilosc in wiersze:
+        punkt = next(p for p, opisany in PUNKTY_WYLACZEN.items() if opisany == podstawa)
+        wyjazd = date.fromisoformat(data)
+        termin = _dodaj_miesiace(wyjazd, 24) if punkt == "8" else None
+        wynik.append(
+            OtwarteWylaczenie(
+                numer=numer,
+                data=wyjazd,
+                kraj=kraj,
+                wartosc=Decimal(wartosc),
+                punkt=punkt,
+                opis=opis,
+                ilosc=ilosc,
+                termin_pkt_8=termin,
+            )
+        )
+    return tuple(wynik)
 
 
 @dataclass(frozen=True)
@@ -723,6 +874,10 @@ def anuluj_przemieszczenie(conn: sqlite3.Connection, *, dowod: str, powod: str) 
     ).fetchone()
     if wiersz is None:
         raise _odmowa(f"Brak przemieszczenia o numerze {numer}. Numer ma postać WEW/RRRR/NNNN, jak przy zapisie.")
+    if conn.execute(_SQL_WDT_Z_USTANIA, (int(wiersz[0]),)).fetchone() is not None:
+        raise _odmowa(
+            f"Przemieszczenie {numer} ma WDT z ustania wyłączenia. Najpierw anuluj ten WDT, potem wyłączenie."
+        )
     _anuluj_wiersz(
         conn,
         tabela="rejestr_vat_przemieszczenie",

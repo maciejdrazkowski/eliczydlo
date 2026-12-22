@@ -683,6 +683,7 @@ def test_przemieszczenie_naprawa_bez_wdt_ma_powod_i_brak_kwot(klient, csrf_sesji
     dane = _dane_przemieszczenia(
         csrf_sesji, rodzaj="wylaczenie", kraj="DE", nr_vat_ue="", wartosc="3000,00", punkt="6", data_powrotu="2027-05-20"
     )
+    dane |= {"opis": "Maszyna do naprawy", "ilosc": "1 szt."}
 
     odp = klient.post("/faktury-zakup/przemieszczenie", data=dane)
 

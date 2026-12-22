@@ -399,6 +399,8 @@ Tabela `rejestr_vat_przemieszczenie` (migracja 0243) ma trzy rodzaje:
   więc datą powrotu późniejszą odmawia. Inne punkty art. 13 ust. 4
   idą fakturą i program ich nie przyjmuje tym dokumentem.
 
+Wyłączenie wymaga opisu towaru i jego ilości (migracja 0368, kolumny `opis` i `ilosc`); bez nich program odmawia. Dzień powrotu, którego nie znano przy wpisie, zapisuje `rejestr-vat wylaczenie powrot --dowod WEW/RRRR/NNNN --data RRRR-MM-DD` (ta sama data reguły co przy wpisie, nie w przyszłości, pkt 8 w 24 miesiące). Gdy warunki wyłączenia ustały przed powrotem (zbycie, zniszczenie, dalsza wysyłka), `rejestr-vat wylaczenie ustanie --dowod ... --data ... --nr-vat-ue ...` wpisuje WDT z kwotą wyłączenia i obowiązkiem w dniu ustania (art. 13 ust. 5 i art. 20 ust. 4 ustawy o VAT); WDT ma wiersz `wylaczenie_id` na wyłączenie, a wyłączenie z WDT nie daje się już zamknąć powrotem. Anulowanie wyłączenia z żywym WDT z ustania jest odmową, więc najpierw anuluje się WDT. `rejestr-vat wylaczenie otwarte` pokazuje wyłączenia bez powrotu i bez ustania. Ta sama lista jest w oknie (Faktury zakupu) i na stronie (`/faktury-zakup/wylaczenia-otwarte`).
+
 Magazyn call-off wysłany z Polski (art. 13h-13l) to tabela `rejestr_vat_call_off`:
 wysyłka jest ewidencjonowana (art. 109 ust. 11c), a termin przejęcia to 12 miesięcy od
 wprowadzenia do magazynu (art. 13i). Przejęcie w terminie zamyka wysyłkę. Po terminie bez

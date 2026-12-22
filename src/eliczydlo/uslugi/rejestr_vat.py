@@ -467,6 +467,8 @@ def zapisz_przemieszczenie(
     odliczenie: str = "",
     punkt: str = "",
     data_powrotu: str = "",
+    opis: str = "",
+    ilosc: str = "",
 ) -> WynikPrzemieszczenia:
     """Przemieszczenie własnego towaru (WDT z art. 13 ust. 3, WNT z art. 11 ust. 1, wyłączenie z
     art. 13 ust. 4). Ta sama funkcja dla CLI, okna i strony (reguła 4 `AGENTS.md`). Pola
@@ -502,6 +504,8 @@ def zapisz_przemieszczenie(
                 prawo_do_odliczenia=prawo,
                 punkt=punkt_wybor,
                 data_powrotu=powrot,
+                opis=opis.strip() or None,
+                ilosc=ilosc.strip() or None,
             )
             if dokument.rodzaj in ("wdt", "wnt"):
                 _wymagaj_czynnego_vat(cfg, conn, dzien, f"Przemieszczenie {dokument.rodzaj.upper()}")
@@ -651,3 +655,42 @@ def anuluj_zdarzenie_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, z
             ).fetchone()
             jpk_zlozony = rodzaj == "powrot" and _jpk_zlozony_za_okres(conn, data[:7])
     return _komunikat_anulowania(f"Anulowano zdarzenie {zdarzenie_id} ({rodzaj}) wysyłki call-off.", jpk_zlozony)
+
+
+def zamknij_wylaczenie(conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, na_dzien: str) -> str:
+    """Zapisuje powrót towaru z wyłączenia z art. 13 ust. 4 (pkt 6-8), gdy data powrotu nie była znana przy wpisie.
+    Ta sama funkcja co `rejestr-vat wylaczenie powrot`, okno i strona."""
+    dzien = _data_przemieszczenia(na_dzien, "Data powrotu")
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            rv_przemieszczenia.zamknij_wylaczenie_powrotem(conn, dowod=dowod, data_powrotu=dzien)
+    return f"Zapisano powrót towaru z wyłączenia {dowod.strip()} z dnia {dzien.isoformat()}."
+
+
+def ustanie_wylaczenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, na_dzien: str, nr_vat_ue: str
+) -> str:
+    """Ustanie warunków wyłączenia z art. 13 ust. 4 (art. 13 ust. 5): WDT z obowiązkiem w dniu ustania. Status VAT
+    na ten dzień jak przy każdym WDT. Ta sama funkcja co `rejestr-vat wylaczenie ustanie`, okno i strona."""
+    dzien = _data_przemieszczenia(na_dzien, "Dzień ustania")
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            _wymagaj_czynnego_vat(cfg, conn, dzien, "WDT z ustania wyłączenia")
+            _, numer = rv_przemieszczenia.ustanie_wylaczenia(conn, dowod=dowod, data=dzien, nr_vat_ue=nr_vat_ue)
+    return f"Ustanie wyłączenia {dowod.strip()}: WDT {numer} z dnia {dzien.isoformat()}, okres {dzien.strftime('%Y-%m')}."
+
+
+def otwarte_wylaczenia(conn: sqlite3.Connection) -> str:
+    """Lista wyłączeń bez powrotu i bez ustania, jeden wiersz na wyłączenie. Ta sama funkcja co
+    `rejestr-vat wylaczenie otwarte`, okno i strona."""
+    wiersze = rv_przemieszczenia.otwarte_wylaczenia(conn)
+    if not wiersze:
+        return "Brak otwartych wyłączeń z art. 13 ust. 4."
+    linie = []
+    for w in wiersze:
+        termin = "" if w.termin_pkt_8 is None else f", termin pkt 8: {w.termin_pkt_8.isoformat()}"
+        linie.append(
+            f"{w.numer}  wyjazd {w.data.isoformat()}  {w.kraj}  {w.wartosc} PLN  pkt {w.punkt}{termin}  "
+            f"opis: {w.opis or 'brak'}  ilość: {w.ilosc or 'brak'}"
+        )
+    return "\n".join(linie)

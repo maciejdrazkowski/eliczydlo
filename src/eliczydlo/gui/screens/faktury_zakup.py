@@ -80,6 +80,9 @@ _POL_ANULUJ_WEWNETRZNY = "faktury_zakupu_anuluj_dokument_wewnetrzny"
 _POL_ANULUJ_PRZEMIESZCZENIE = "faktury_zakupu_anuluj_przemieszczenie"
 _POL_ANULUJ_CALL_OFF = "faktury_zakupu_anuluj_call_off"
 _POL_ANULUJ_ZDARZENIE_CALL_OFF = "faktury_zakupu_anuluj_zdarzenie_call_off"
+_POL_ZAMKNIJ_WYLACZENIE = "faktury_zakupu_zamknij_wylaczenie"
+_POL_USTANIE_WYLACZENIA = "faktury_zakupu_ustanie_wylaczenia"
+_POL_OTWARTE_WYLACZENIA = "faktury_zakupu_otwarte_wylaczenia"
 _POL_PRZEMIESZCZENIE = "faktury_zakupu_przemieszczenie"
 _POL_CALL_OFF = "faktury_zakupu_call_off"
 _POL_CALL_OFF_ZDARZENIE = "faktury_zakupu_call_off_zdarzenie"
@@ -119,6 +122,9 @@ _POLECENIA_ZAJMUJACE = (
     _POL_ANULUJ_PRZEMIESZCZENIE,
     _POL_ANULUJ_CALL_OFF,
     _POL_ANULUJ_ZDARZENIE_CALL_OFF,
+    _POL_ZAMKNIJ_WYLACZENIE,
+    _POL_USTANIE_WYLACZENIA,
+    _POL_OTWARTE_WYLACZENIA,
     _POL_PRZEMIESZCZENIE,
     _POL_CALL_OFF,
     _POL_CALL_OFF_ZDARZENIE,
@@ -248,6 +254,9 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_anuluj_przemieszczenie = QPushButton("Anuluj przemieszczenie…")
         self._przycisk_anuluj_call_off = QPushButton("Anuluj wysyłkę call-off…")
         self._przycisk_anuluj_zdarzenie_call_off = QPushButton("Anuluj przejęcie albo powrót call-off…")
+        self._przycisk_powrot_wylaczenia = QPushButton("Powrót towaru z wyłączenia…")
+        self._przycisk_ustanie_wylaczenia = QPushButton("Ustanie wyłączenia (WDT)…")
+        self._przycisk_otwarte_wylaczenia = QPushButton("Otwarte wyłączenia")
         self._przycisk_przemieszczenie = QPushButton("Przemieszczenie towaru (UE)")
         self._przycisk_call_off = QPushButton("Magazyn call-off (wysyłka)")
         self._przycisk_call_off_zdarzenie = QPushButton("Magazyn call-off (przejęcie, powrót, ustanie)")
@@ -295,6 +304,9 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_anuluj_przemieszczenie)
         pasek.addWidget(self._przycisk_anuluj_call_off)
         pasek.addWidget(self._przycisk_anuluj_zdarzenie_call_off)
+        pasek.addWidget(self._przycisk_powrot_wylaczenia)
+        pasek.addWidget(self._przycisk_ustanie_wylaczenia)
+        pasek.addWidget(self._przycisk_otwarte_wylaczenia)
         pasek.addWidget(self._przycisk_przemieszczenie)
         pasek.addWidget(self._przycisk_call_off)
         pasek.addWidget(self._przycisk_call_off_zdarzenie)
@@ -378,6 +390,9 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_anuluj_przemieszczenie.clicked.connect(self._anuluj_przemieszczenie)
         self._przycisk_anuluj_call_off.clicked.connect(self._anuluj_call_off)
         self._przycisk_anuluj_zdarzenie_call_off.clicked.connect(self._anuluj_zdarzenie_call_off)
+        self._przycisk_powrot_wylaczenia.clicked.connect(self._powrot_wylaczenia)
+        self._przycisk_ustanie_wylaczenia.clicked.connect(self._ustanie_wylaczenia)
+        self._przycisk_otwarte_wylaczenia.clicked.connect(self._otwarte_wylaczenia)
         self._przycisk_przemieszczenie.clicked.connect(self._dodaj_przemieszczenie)
         self._przycisk_call_off.clicked.connect(self._dodaj_call_off)
         self._przycisk_call_off_zdarzenie.clicked.connect(self._zdarzenie_call_off)
@@ -856,6 +871,9 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia in (_POL_ANULUJ_PRZEMIESZCZENIE, _POL_ANULUJ_CALL_OFF, _POL_ANULUJ_ZDARZENIE_CALL_OFF):
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowanie", str(wynik))
+        elif id_polecenia in (_POL_ZAMKNIJ_WYLACZENIE, _POL_USTANIE_WYLACZENIA, _POL_OTWARTE_WYLACZENIA):
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Wyłączenia z art. 13 ust. 4", str(wynik))
         elif id_polecenia == _POL_PRZEMIESZCZENIE:
             self._ustaw_zajety(False)
             self._pokaz_wynik_przemieszczenia(wynik)
@@ -1015,6 +1033,9 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_anuluj_przemieszczenie.setEnabled(wolny)
         self._przycisk_anuluj_call_off.setEnabled(wolny)
         self._przycisk_anuluj_zdarzenie_call_off.setEnabled(wolny)
+        self._przycisk_powrot_wylaczenia.setEnabled(wolny)
+        self._przycisk_ustanie_wylaczenia.setEnabled(wolny)
+        self._przycisk_otwarte_wylaczenia.setEnabled(wolny)
         self._przycisk_przemieszczenie.setEnabled(wolny)
         self._przycisk_call_off.setEnabled(wolny)
         self._przycisk_call_off_zdarzenie.setEnabled(wolny)
@@ -1503,6 +1524,8 @@ class EkranFakturyZakupu(QWidget):
                 odliczenie=parametry["odliczenie"],
                 punkt=parametry["punkt"],
                 data_powrotu=parametry["data_powrotu"],
+                opis=parametry["opis"],
+                ilosc=parametry["ilosc"],
             ),
             opis=f"Przemieszczenie towaru ({parametry['rodzaj'] or 'bez rodzaju'})",
         )
@@ -1624,6 +1647,55 @@ class EkranFakturyZakupu(QWidget):
                 ),
             ),
             opis=f"Anulowanie dokumentu wewnętrznego {numer.strip()}",
+        )
+
+    def _powrot_wylaczenia(self) -> None:
+        tytul = "Powrót towaru z wyłączenia"
+        dowod, ok = QInputDialog.getText(self, tytul, "Numer wyłączenia (WEW/RRRR/NNNN):")
+        if not ok or not dowod.strip():
+            return
+        dzien, ok = QInputDialog.getText(self, tytul, "Dzień powrotu towaru do Polski (RRRR-MM-DD):")
+        if not ok or not dzien.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAMKNIJ_WYLACZENIE,
+            partial(polecenia.zamknij_wylaczenie, dowod=dowod.strip(), na_dzien=dzien.strip()),
+            opis=f"{tytul} {dowod.strip()}",
+        )
+
+    def _ustanie_wylaczenia(self) -> None:
+        tytul = "Ustanie wyłączenia (WDT)"
+        dowod, ok = QInputDialog.getText(self, tytul, "Numer wyłączenia (WEW/RRRR/NNNN):")
+        if not ok or not dowod.strip():
+            return
+        dzien, ok = QInputDialog.getText(self, tytul, "Dzień ustania warunków (RRRR-MM-DD), WDT powstaje tego dnia:")
+        if not ok or not dzien.strip():
+            return
+        nr_vat_ue, ok = QInputDialog.getText(self, tytul, "Numer VAT UE podatnika w kraju wyłączenia:")
+        if not ok or not nr_vat_ue.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USTANIE_WYLACZENIA,
+            partial(
+                polecenia.ustanie_wylaczenia,
+                dowod=dowod.strip(),
+                na_dzien=dzien.strip(),
+                nr_vat_ue=nr_vat_ue.strip(),
+            ),
+            opis=f"{tytul} {dowod.strip()}",
+        )
+
+    def _otwarte_wylaczenia(self) -> None:
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_OTWARTE_WYLACZENIA,
+            polecenia.otwarte_wylaczenia,
+            opis="Otwarte wyłączenia",
         )
 
     def _anuluj_wpis(

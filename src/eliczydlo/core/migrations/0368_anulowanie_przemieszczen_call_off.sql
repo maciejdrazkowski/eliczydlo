@@ -15,4 +15,15 @@ ALTER TABLE rejestr_vat_call_off ADD COLUMN anulowany_powod TEXT
 ALTER TABLE rejestr_vat_call_off_zdarzenie ADD COLUMN anulowany_powod TEXT
     CHECK (anulowany_powod IS NULL OR length(trim(anulowany_powod)) > 0);
 
+-- Wyłączenie z art. 13 ust. 4 (uwagi R006#6 i R006#7): opis i ilość towaru to dane identyfikacji z art. 109 ust. 9
+-- pkt 1 ustawy o VAT. `wylaczenie_id` wskazuje wyłączenie, z którego powstało WDT dnia ustania (art. 13 ust. 5 i
+-- art. 20 ust. 4). Wyłączenia zapisane przed migracją mają NULL w opisie i ilości (program ich nie zgaduje).
+ALTER TABLE rejestr_vat_przemieszczenie ADD COLUMN opis TEXT
+    CHECK (opis IS NULL OR length(trim(opis)) > 0);
+
+ALTER TABLE rejestr_vat_przemieszczenie ADD COLUMN ilosc TEXT
+    CHECK (ilosc IS NULL OR length(trim(ilosc)) > 0);
+
+ALTER TABLE rejestr_vat_przemieszczenie ADD COLUMN wylaczenie_id INTEGER REFERENCES rejestr_vat_przemieszczenie (id);
+
 COMMIT;

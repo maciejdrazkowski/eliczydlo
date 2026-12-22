@@ -124,6 +124,8 @@ MAPA: dict[str, Wpis] = {
     "rozlicz_call_off": Wpis("faktury_zakup", "2"),
     "powrot_call_off": Wpis("faktury_zakup", "2"),
     "ustanie_call_off": Wpis("faktury_zakup", "2"),
+    "zamknij_wylaczenie": Wpis("faktury_zakup", "2"),
+    "ustanie_wylaczenia": Wpis("faktury_zakup", "2"),
     "anuluj_przemieszczenie": Wpis("faktury_zakup", "2"),
     "anuluj_call_off": Wpis("faktury_zakup", "2"),
     "anuluj_zdarzenie_call_off": Wpis("faktury_zakup", "2"),

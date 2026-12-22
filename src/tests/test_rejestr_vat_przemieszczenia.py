@@ -264,6 +264,8 @@ def test_przemieszczenie_do_naprawy_nie_jest_wdt_i_ma_ewidencje(cfg_i_baza):
         wartosc="3000,00",
         punkt="6",
         data_powrotu="2027-05-20",
+        opis="Maszyna do naprawy",
+        ilosc="1 szt.",
     )
 
     assert wynik.podstawa == "art. 13 ust. 4 pkt 6"
@@ -287,14 +289,14 @@ def test_wylaczenie_pkt_8_ponad_24_miesiace_to_odmowa(cfg_i_baza):
         uslugi_rejestr_vat.zapisz_przemieszczenie(
             cfg,
             conn, kontekst=_kontekst(), rodzaj="wylaczenie", data="2027-05-02", kraj="DE", wartosc="3000,00",
-            punkt="8", data_powrotu="2029-11-02",
+            punkt="8", data_powrotu="2029-11-02", opis="Maszyna", ilosc="1 szt.",
         )
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
 
     uslugi_rejestr_vat.zapisz_przemieszczenie(
         cfg,
         conn, kontekst=_kontekst(), rodzaj="wylaczenie", data="2027-05-02", kraj="DE", wartosc="3000,00",
-        punkt="8", data_powrotu="2029-05-02",
+        punkt="8", data_powrotu="2029-05-02", opis="Maszyna", ilosc="1 szt.",
     )
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 1
 
@@ -884,6 +886,8 @@ def test_wylaczenie_firmy_zwolnionej_zostaje_zapisane(tmp_path):
             kraj="DE",
             wartosc="5000,00",
             punkt="6",
+            opis="Pompa",
+            ilosc="1 szt.",
         )
         assert wynik.rodzaj == "wylaczenie"
         assert _liczba(conn, "rejestr_vat_przemieszczenie") == 1
@@ -1055,3 +1059,149 @@ def test_cli_call_off_anuluj_zdejmuje_wysylke_z_listy(repo, capsys):
     assert main(argumenty + ["anuluj", "--id", "1", "--powod", "zły nabywca"]) == 0
     assert main(argumenty + ["lista"]) == 0
     assert "Brak otwartych wysyłek call-off." in capsys.readouterr().out
+
+
+# --- Wyłączenie z art. 13 ust. 4: opis, powrót i ustanie (uwagi R006#6 i R006#7) ----------
+
+# Liczby policzone ręcznie: pompa 5 000,00 zł (K_21 = 5 000,00 zł przy WDT z ustania), wyjazd 10.02.2027,
+# ustanie 10.03.2027 (obowiązek w dniu ustania, okres 2027-03). Zwykły WDT z 10.03 dałby okres 2027-04.
+
+
+def _wylaczenie(cfg, conn, *, data="2027-02-10", punkt="6", wartosc="5000,00", data_powrotu="",
+                opis="Pompa hydrauliczna", ilosc="1 szt."):
+    return uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        rodzaj="wylaczenie",
+        data=data,
+        kraj="DE",
+        wartosc=wartosc,
+        punkt=punkt,
+        data_powrotu=data_powrotu,
+        opis=opis,
+        ilosc=ilosc,
+    )
+
+
+def test_wylaczenie_bez_opisu_albo_ilosci_to_odmowa_bez_zapisu(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    with pytest.raises(NieprawidloweDaneError, match="opisu towaru i jego ilości"):
+        _wylaczenie(cfg, conn, opis="  ")
+    with pytest.raises(NieprawidloweDaneError, match="opisu towaru i jego ilości"):
+        _wylaczenie(cfg, conn, ilosc="")
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
+
+
+def test_ustanie_wylaczenia_to_wdt_z_obowiazkiem_w_dniu_ustania(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wylaczenie(cfg, conn)
+    komunikat = uslugi_rejestr_vat.ustanie_wylaczenia(
+        cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0001", na_dzien="2027-03-10", nr_vat_ue="DE123456789"
+    )
+    assert komunikat == "Ustanie wyłączenia WEW/2027/0001: WDT WEW/2027/0002 z dnia 2027-03-10, okres 2027-03."
+    assert conn.execute(
+        "SELECT rodzaj, okres, podstawa, wylaczenie_id, k_21 FROM rejestr_vat_przemieszczenie ORDER BY id"
+    ).fetchall() == [
+        ("wylaczenie", "2027-02", "art. 13 ust. 4 pkt 6", None, None),
+        ("wdt", "2027-03", "art. 13 ust. 5", 1, "5000.00"),
+    ]
+    assert dane.zbierz(conn, "2027-03").k_21 == Decimal("5000.00")
+    assert dane.zbierz(conn, "2027-04").k_21 == Decimal("0")
+    assert uslugi_rejestr_vat.otwarte_wylaczenia(conn) == "Brak otwartych wyłączeń z art. 13 ust. 4."
+
+
+def test_ustanie_po_powrocie_i_drugie_ustanie_to_odmowa(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wylaczenie(cfg, conn, data_powrotu="2027-02-20")
+    with pytest.raises(NieprawidloweDaneError, match="ma już powrót"):
+        uslugi_rejestr_vat.ustanie_wylaczenia(
+            cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0001", na_dzien="2027-03-10", nr_vat_ue="DE123456789"
+        )
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 1
+
+    _wylaczenie(cfg, conn, data="2027-03-01")
+    uslugi_rejestr_vat.ustanie_wylaczenia(
+        cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0002", na_dzien="2027-03-10", nr_vat_ue="DE123456789"
+    )
+    with pytest.raises(NieprawidloweDaneError, match="już zakończone"):
+        uslugi_rejestr_vat.ustanie_wylaczenia(
+            cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0002", na_dzien="2027-03-11", nr_vat_ue="DE123456789"
+        )
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 3
+
+
+def test_ustanie_pkt_8_po_24_miesiacach_to_odmowa_a_w_terminie_przechodzi(cfg_i_baza):
+    """Pkt 8 z wyjazdem 2.05.2026 trwa najwyżej do 2.05.2028. Ustanie 3.05.2028 to odmowa, 2.05.2028
+    (ostatni dzień terminu) to WDT z okresem 2028-05 i kwotą 3 000,00 zł."""
+    cfg, conn = cfg_i_baza
+    _wylaczenie(cfg, conn, data="2026-05-02", punkt="8", wartosc="3000,00")
+    with pytest.raises(NieprawidloweDaneError, match="24 miesiące, do 2028-05-02"):
+        uslugi_rejestr_vat.ustanie_wylaczenia(
+            cfg, conn, kontekst=_kontekst(), dowod="WEW/2026/0001", na_dzien="2028-05-03", nr_vat_ue="DE123456789"
+        )
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 1
+
+    uslugi_rejestr_vat.ustanie_wylaczenia(
+        cfg, conn, kontekst=_kontekst(), dowod="WEW/2026/0001", na_dzien="2028-05-02", nr_vat_ue="DE123456789"
+    )
+    assert conn.execute(
+        "SELECT okres, k_21 FROM rejestr_vat_przemieszczenie WHERE rodzaj = 'wdt'"
+    ).fetchall() == [("2028-05", "3000.00")]
+
+
+def test_powrot_wpisany_pozniej_zamyka_pozycje_na_liscie(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wylaczenie(cfg, conn, data="2027-03-01")
+    assert uslugi_rejestr_vat.otwarte_wylaczenia(conn) == (
+        "WEW/2027/0001  wyjazd 2027-03-01  DE  5000.00 PLN  pkt 6  opis: Pompa hydrauliczna  ilość: 1 szt."
+    )
+    with pytest.raises(NieprawidloweDaneError, match="nie może być wcześniejsza"):
+        uslugi_rejestr_vat.zamknij_wylaczenie(
+            conn, kontekst=_kontekst(), dowod="WEW/2027/0001", na_dzien="2027-02-28"
+        )
+
+    komunikat = uslugi_rejestr_vat.zamknij_wylaczenie(
+        conn, kontekst=_kontekst(), dowod="WEW/2027/0001", na_dzien="2027-03-20"
+    )
+    assert komunikat == "Zapisano powrót towaru z wyłączenia WEW/2027/0001 z dnia 2027-03-20."
+    assert conn.execute("SELECT data_powrotu FROM rejestr_vat_przemieszczenie").fetchone() == ("2027-03-20",)
+    assert uslugi_rejestr_vat.otwarte_wylaczenia(conn) == "Brak otwartych wyłączeń z art. 13 ust. 4."
+    with pytest.raises(NieprawidloweDaneError, match="ma już powrót"):
+        uslugi_rejestr_vat.zamknij_wylaczenie(
+            conn, kontekst=_kontekst(), dowod="WEW/2027/0001", na_dzien="2027-03-25"
+        )
+
+
+def test_wylaczenie_z_zywym_ustaniem_nie_anuluje_sie_bez_wdt(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wylaczenie(cfg, conn)
+    uslugi_rejestr_vat.ustanie_wylaczenia(
+        cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0001", na_dzien="2027-03-10", nr_vat_ue="DE123456789"
+    )
+    with pytest.raises(NieprawidloweDaneError, match="Najpierw anuluj ten WDT"):
+        uslugi_rejestr_vat.anuluj_przemieszczenie(
+            conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka"
+        )
+
+    uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0002", powod="pomyłka")
+    assert uslugi_rejestr_vat.otwarte_wylaczenia(conn).startswith("WEW/2027/0001  wyjazd 2027-02-10")
+    assert dane.zbierz(conn, "2027-03").k_21 == Decimal("0")
+
+
+def test_cli_wylaczenie_opis_powrot_ustanie_i_lista(repo, capsys):
+    _profil_vat_w_repo(repo)
+    argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat"]
+    assert main(argumenty + ["przemieszczenie", "--rodzaj", "wylaczenie", "--data", "2027-02-10", "--kraj", "DE",
+                             "--wartosc", "5000,00", "--punkt", "6", "--opis", "Pompa hydrauliczna",
+                             "--ilosc", "1 szt."]) == 0
+    assert main(argumenty + ["przemieszczenie", "--rodzaj", "wylaczenie", "--data", "2027-02-11", "--kraj", "DE",
+                             "--wartosc", "900,00", "--punkt", "7"]) == 1
+    capsys.readouterr()
+
+    assert main(argumenty + ["wylaczenie", "otwarte"]) == 0
+    assert "WEW/2027/0001  wyjazd 2027-02-10  DE  5000.00 PLN  pkt 6" in capsys.readouterr().out
+    assert main(argumenty + ["wylaczenie", "powrot", "--dowod", "WEW/2027/0001", "--data", "2027-02-20"]) == 0
+    assert main(argumenty + ["wylaczenie", "ustanie", "--dowod", "WEW/2027/0001", "--data", "2027-03-10",
+                             "--nr-vat-ue", "DE123456789"]) == 1
+    assert "ma już powrót" in capsys.readouterr().out

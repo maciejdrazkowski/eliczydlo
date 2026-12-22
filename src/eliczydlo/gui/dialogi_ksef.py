@@ -870,6 +870,10 @@ class PrzemieszczenieDialog(QDialog):
         self._punkt = _lista_wyboru([("", "— wybierz —"), *OPISY_PUNKTOW_WYLACZEN])
         self._data_powrotu = QLineEdit()
         self._data_powrotu.setPlaceholderText("RRRR-MM-DD: tylko wyłączenie, dzień powrotu")
+        self._opis = QLineEdit()
+        self._opis.setPlaceholderText("tylko wyłączenie: co to za towar, np. maszyna do naprawy")
+        self._ilosc = QLineEdit()
+        self._ilosc.setPlaceholderText("tylko wyłączenie: np. 2 szt.")
         formularz.addRow("Rodzaj przemieszczenia", self._rodzaj)
         formularz.addRow("Dzień przemieszczenia", self._data)
         formularz.addRow("Kraj UE", self._kraj)
@@ -879,6 +883,8 @@ class PrzemieszczenieDialog(QDialog):
         formularz.addRow("Prawo do odliczenia (tylko WNT)", self._odliczenie)
         formularz.addRow("Punkt art. 13 ust. 4 (tylko wyłączenie)", self._punkt)
         formularz.addRow("Data powrotu (tylko wyłączenie)", self._data_powrotu)
+        formularz.addRow("Opis towaru (wyłączenie, wymagany)", self._opis)
+        formularz.addRow("Ilość towaru (wyłączenie, wymagana)", self._ilosc)
         uklad.addLayout(formularz)
 
         przyciski = QDialogButtonBox(
@@ -901,6 +907,8 @@ class PrzemieszczenieDialog(QDialog):
             "odliczenie": self._odliczenie.currentData(),
             "punkt": self._punkt.currentData(),
             "data_powrotu": self._data_powrotu.text().strip(),
+            "opis": self._opis.text().strip(),
+            "ilosc": self._ilosc.text().strip(),
         }
 
 

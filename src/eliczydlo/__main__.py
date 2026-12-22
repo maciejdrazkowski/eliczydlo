@@ -9496,6 +9496,8 @@ def _polecenie_rejestr_vat_przemieszczenie(args: argparse.Namespace) -> int:
             odliczenie=args.odliczenie,
             punkt=args.punkt,
             data_powrotu=args.data_powrotu,
+            opis=args.opis,
+            ilosc=args.ilosc,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -9503,6 +9505,68 @@ def _polecenie_rejestr_vat_przemieszczenie(args: argparse.Namespace) -> int:
         return 1
 
     print(wynik.opis)
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_wylaczenie_powrot(args: argparse.Namespace) -> int:
+    """`rejestr-vat wylaczenie powrot`: dzień powrotu towaru z wyłączenia, gdy nie był znany przy wpisie. Ta sama
+    funkcja co okno i strona (`klienci.polecenia.zamknij_wylaczenie`)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = polecenia.zamknij_wylaczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat wylaczenie powrot"),
+            dowod=args.dowod,
+            na_dzien=args.data,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(komunikat)
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_wylaczenie_ustanie(args: argparse.Namespace) -> int:
+    """`rejestr-vat wylaczenie ustanie`: ustanie warunków wyłączenia, WDT z obowiązkiem w dniu ustania. Ta sama
+    funkcja co okno i strona (`klienci.polecenia.ustanie_wylaczenia`)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = polecenia.ustanie_wylaczenia(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat wylaczenie ustanie"),
+            dowod=args.dowod,
+            na_dzien=args.data,
+            nr_vat_ue=args.nr_vat_ue,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(komunikat)
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_wylaczenie_otwarte(args: argparse.Namespace) -> int:
+    """`rejestr-vat wylaczenie otwarte`: wyłączenia bez powrotu i bez ustania. Ta sama funkcja co okno i strona
+    (`klienci.polecenia.otwarte_wylaczenia`)."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    print(polecenia.otwarte_wylaczenia(cfg, conn, kontekst=_kontekst(cfg, "rejestr-vat wylaczenie otwarte")))
     conn.close()
     return 0
 
@@ -20467,6 +20531,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
     przemieszczenie_parser.add_argument(
         "--data-powrotu", default="", metavar="YYYY-MM-DD", help="wylaczenie: dzień powrotu towaru do Polski"
     )
+    przemieszczenie_parser.add_argument(
+        "--opis", default="", help="wylaczenie: opis towaru (wymagany, art. 109 ust. 9 ustawy o VAT)"
+    )
+    przemieszczenie_parser.add_argument(
+        "--ilosc", default="", help="wylaczenie: ilość towaru, np. '2 szt.' (wymagana)"
+    )
+
+    wylaczenie_parser = rejestr_vat_sub.add_parser(
+        "wylaczenie",
+        help="wyłączenie z art. 13 ust. 4 (pkt 6-8): powrót towaru, ustanie warunków i lista otwartych",
+    )
+    wylaczenie_sub = wylaczenie_parser.add_subparsers(dest="wylaczenie_polecenie", required=True)
+    wylaczenie_powrot = wylaczenie_sub.add_parser("powrot", help="zapisuje dzień powrotu towaru z wyłączenia")
+    wylaczenie_powrot.add_argument("--dowod", required=True, metavar="WEW/RRRR/NNNN", help="numer wyłączenia z WEW")
+    wylaczenie_powrot.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień powrotu towaru do Polski")
+    wylaczenie_ustanie = wylaczenie_sub.add_parser(
+        "ustanie", help="ustanie warunków wyłączenia: WDT z obowiązkiem w dniu ustania (art. 13 ust. 5)"
+    )
+    wylaczenie_ustanie.add_argument("--dowod", required=True, metavar="WEW/RRRR/NNNN", help="numer wyłączenia z WEW")
+    wylaczenie_ustanie.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień ustania warunków")
+    wylaczenie_ustanie.add_argument(
+        "--nr-vat-ue", required=True, metavar="NR", help="numer VAT UE podatnika w kraju wyłączenia"
+    )
+    wylaczenie_sub.add_parser("otwarte", help="lista wyłączeń bez powrotu i bez ustania")
 
     call_off_parser = rejestr_vat_sub.add_parser(
         "call-off",
@@ -23718,6 +23806,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_rejestr_vat_call_off_anuluj_zdarzenie(args)
             if args.call_off_polecenie == "lista":
                 return _polecenie_rejestr_vat_call_off_lista(args)
+        if args.rejestr_vat_polecenie == "wylaczenie":
+            if args.wylaczenie_polecenie == "powrot":
+                return _polecenie_rejestr_vat_wylaczenie_powrot(args)
+            if args.wylaczenie_polecenie == "ustanie":
+                return _polecenie_rejestr_vat_wylaczenie_ustanie(args)
+            if args.wylaczenie_polecenie == "otwarte":
+                return _polecenie_rejestr_vat_wylaczenie_otwarte(args)
         if args.rejestr_vat_polecenie == "nabycie-wnt":
             return _polecenie_rejestr_vat_nabycie_wnt(args)
         if args.rejestr_vat_polecenie == "nabycie-import":
