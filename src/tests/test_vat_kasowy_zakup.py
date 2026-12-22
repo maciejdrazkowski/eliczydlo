@@ -739,7 +739,7 @@ def test_jpk_v7k_wykazuje_zakup_nabywcy_w_okresie_zaplaty_bez_mk(conn, cfg):
     maj = etree.fromstring(v7k.generuj(conn, cfg, "2027-05", data_wytworzenia=_WYTWORZENIE).xml_bytes)
     wiersze = list(maj.iter(f"{_NS}ZakupWiersz"))
     assert len(wiersze) == 1
-    # Dostawca `x.xml` nie jest na metodzie kasowej (XML nie daje P_16), więc zakup nabywcy idzie bez MK.
+    # Dostawca ma XML z P_16 = 2 (`plik_xml_zakupu`), nie jest na metodzie kasowej, więc zakup nabywcy idzie bez MK.
     assert wiersze[0].find(f"{_NS}DokumentZakupu") is None
     assert wiersze[0].find(f"{_NS}K_43").text == "1150.00"
     assert wiersze[0].find(f"{_NS}K_42").text == "5000.00"
