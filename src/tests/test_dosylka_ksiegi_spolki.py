@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import KsiegiError
+from eliczydlo.bledy import FakturyError, KsiegiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -253,3 +253,28 @@ def test_nieudany_storno_zostawia_odrzucenie_i_pozycje_w_skrzynce(spolka, monkey
     assert [p.identyfikator for p in uslugi_skrzynka._pozycje_odrzuconych_w_ksiegach(conn)] == [
         f"odrzucona-w-ksiegach:{zal.wystawienie.faktura_id}"
     ]
+
+
+def test_blad_dowodu_przy_stornie_nie_zatrzymuje_partii(spolka, monkeypatch):
+    """FakturyError z `_dowod_faktury` przy stornie odrzuconej faktury (tu atrapa: brak wiersza dokumentu) nie
+    przerywa dosyłki. Pierwsza faktura dostaje 'odrzucona' z powodem w wyniku, druga w tej samej partii idzie do
+    KSeF i zostaje 'przyjeta'. Bez poprawki wyjątek zatrzymywał partię, więc test jest czerwony."""
+    cfg, conn = spolka
+    pierwsza = _wystaw_zal(cfg, conn).wystawienie.faktura_id
+    druga = _wystaw_zal(cfg, conn).wystawienie.faktura_id
+    odpowiedzi = iter([_Wynik(None, odrzucona=True), _Wynik("SPOLKA-KSEF-0002")])
+    _podstaw_ksef(monkeypatch, lambda *a, **k: next(odpowiedzi))
+    oryginalny_dowod = ksiegi_dokumenty._dowod_faktury
+
+    def dowod_bez_wiersza_dla_pierwszej(conn_, *, encja_typ, encja_id):
+        if encja_id == pierwsza:
+            raise FakturyError("Test: brak wiersza dokumentu.", kod="faktury.faktura_bez_dowodu")
+        return oryginalny_dowod(conn_, encja_typ=encja_typ, encja_id=encja_id)
+
+    monkeypatch.setattr(ksiegi_dokumenty, "_dowod_faktury", dowod_bez_wiersza_dla_pierwszej)
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(cfg, conn, kontekst=kontekst_testowy("dosyłka"))
+
+    assert [(p.dosylka.faktura_id, p.dosylka.status) for p in pozycje] == [(pierwsza, "odrzucona"), (druga, "przyjeta")]
+    assert "Test: brak wiersza dokumentu." in pozycje[0].dosylka.storno_nieudane
+    assert _scalar(conn, "SELECT COUNT(*) FROM faktura_sprzedazy WHERE id = ? AND status = 'przyjeta'", druga) == 1
