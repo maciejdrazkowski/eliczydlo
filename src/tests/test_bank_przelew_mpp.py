@@ -200,36 +200,59 @@ def test_platnosc_31_12_2026_bez_ostrzezenia_wielu_faktur(conn):
     assert "faktur zakupu z numerem KSeF" not in kandydat.powod
 
 
-def test_zakup_z_p18a_1_od_2027_dostaje_uwage_105a(conn, tmp_path):
+def test_zakup_z_p18a_1_powyzej_15000_bez_uwagi_105a(conn, tmp_path):
+    # Towar z załącznika nr 15 powyżej 15 000 zł (P_18A = 1) jest wyłączony z art. 105a ust. 1 przez ust. 3 pkt 5.
     _zakup(
         conn,
         nr_ksef="KSEF-C",
         numer="FZ/C",
-        brutto="1230.00",
-        vat="230.00",
+        brutto="24600.00",
+        vat="4000.00",
         sciezka=_xml(tmp_path, "c.xml", "1"),
     )
     pozycja_id = _dodaj_pozycje(
-        conn, kwota=Decimal("-1230.00"), opis="Zapłata KSEF-C", data_waluty="2027-01-04"
+        conn, kwota=Decimal("-24600.00"), opis="Zapłata KSEF-C", data_waluty="2027-01-04"
+    )
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None
+    assert "art. 105a" not in kandydat.powod
+
+
+def test_zakup_z_p18a_2_bez_mpp_dostaje_nieustalony_105a(conn, tmp_path):
+    # Usługa 20 000 zł bez P_18A = 1 i bez MPP: program nie wie, czy to towar z zał. 15 czy usługa z zał. 16.
+    _zakup(
+        conn,
+        nr_ksef="KSEF-C",
+        numer="FZ/C",
+        brutto="20000.00",
+        vat="3000.00",
+        sciezka=_xml(tmp_path, "c.xml", "2"),
+    )
+    pozycja_id = _dodaj_pozycje(
+        conn, kwota=Decimal("-20000.00"), opis="Zapłata KSEF-C", data_waluty="2027-01-04"
     )
 
     kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
 
     assert kandydat is not None
     assert "art. 105a" in kandydat.powod
+    assert "nieustalony" in kandydat.powod
 
 
-def test_zakup_z_p18a_2_bez_uwagi_105a(conn, tmp_path):
+def test_zakup_zaplacony_mpp_bez_uwagi_105a(conn, tmp_path):
+    # Zapłata w MPP (ust. 3 pkt 6): podpole /VAT/ w opisie niesie kwotę VAT tej faktury.
     _zakup(
         conn,
         nr_ksef="KSEF-C",
         numer="FZ/C",
-        brutto="1230.00",
-        vat="230.00",
+        brutto="20000.00",
+        vat="3000.00",
         sciezka=_xml(tmp_path, "c.xml", "2"),
     )
     pozycja_id = _dodaj_pozycje(
-        conn, kwota=Decimal("-1230.00"), opis="Zapłata KSEF-C", data_waluty="2027-01-04"
+        conn, kwota=Decimal("-20000.00"), opis="Zapłata KSEF-C /VAT/3000.00", data_waluty="2027-01-04"
     )
 
     kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
