@@ -2826,7 +2826,7 @@ def test_zwykly_miesiac_bez_przekroczenia_nie_niesie_p2_a_p4_to_pelna_podstawa(t
     assert _pole(blok, "k:B/k:p29") == "1485.31"
 
 
-# --- Wakacje składkowe a DRA właściciela (uwagi 1, 2, 5, 8) ---
+# --- Wakacje składkowe a DRA właściciela ---
 
 
 def _budzet_wakacje_wlasciciela() -> skladki_spoleczne.SkladkiSpoleczne:
@@ -2848,7 +2848,7 @@ def _budzet_wakacje_wlasciciela() -> skladki_spoleczne.SkladkiSpoleczne:
 
 
 def test_dra_sprawdza_okres_i_platnika_zanim_rozpozna_wakacje(tmp_path, monkeypatch):
-    """Uwaga 2: wakacje rozpoznaje się dopiero po sprawdzeniach z `_zbuduj_dra`. Spy na `wakacje_wlasciciela` wybucha,
+    """Wakacje rozpoznaje się dopiero po sprawdzeniach z `_zbuduj_dra`. Spy na `wakacje_wlasciciela` wybucha,
     więc test pada, gdyby wakacje liczono przed okresem, regułami i danymi płatnika. Wtedy odmowa szłaby przez tryb
     składek: innym wyjątkiem i innym komunikatem. Bez poprawki ten test jest czerwony."""
     _plik_config, cfg, conn = _baza(tmp_path, platnik=False)
@@ -2870,7 +2870,7 @@ def test_dra_sprawdza_okres_i_platnika_zanim_rozpozna_wakacje(tmp_path, monkeypa
 
 
 def test_odnotowanie_dra_wakacji_idzie_droga_platnika(tmp_path, monkeypatch):
-    """Uwaga 1: w miesiącu wakacji plik DRA to komplet płatnika (dwa RCA), więc odnotowanie idzie przez
+    """W miesiącu wakacji plik DRA to komplet płatnika (dwa RCA), więc odnotowanie idzie przez
     `odnotuj_zlozenie_dra_rca` z SHA-256 z wydruku i wpisuje się do rejestru. Bez poprawki odmawia zawsze
     (`zus.dra_platnika_inna_droga`), bo plik płatnika już leży na dysku, i nie zostawia wpisu."""
     _plik_config, cfg, conn = _baza(tmp_path)
@@ -2891,7 +2891,7 @@ def test_odnotowanie_dra_wakacji_idzie_droga_platnika(tmp_path, monkeypatch):
 
 
 def test_usuniecie_wakacji_po_komplecie_platnika_chowa_jego_plik(tmp_path):
-    """Uwaga 5, usunięcie ulgi po komplecie: niezłożony plik płatnika za ten miesiąc dostaje `.nieaktualny` po zapisie
+    """Usunięcie ulgi po komplecie: niezłożony plik płatnika za ten miesiąc dostaje `.nieaktualny` po zapisie
     DRA właściciela. Stary komplet nie może zostać pod swoją nazwą i wyglądać jak bieżący."""
     _plik_config, cfg, conn = _baza(tmp_path)
     komplet = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-09")
@@ -2907,7 +2907,7 @@ def test_usuniecie_wakacji_po_komplecie_platnika_chowa_jego_plik(tmp_path):
 
 
 def test_wakacje_wpisane_po_dra_wlasciciela_chowaja_jej_plik(tmp_path, monkeypatch):
-    """Uwaga 5, wpisanie wakacji po DRA: plik właściciela za ten miesiąc, zapisany bez budżetu, dostaje `.nieaktualny`
+    """Wpisanie wakacji po DRA: plik właściciela za ten miesiąc, zapisany bez budżetu, dostaje `.nieaktualny`
     po zapisie kompletu płatnika (dwa RCA)."""
     _plik_config, cfg, conn = _baza(tmp_path)
     wlasciciel = _sciezka(cfg, "2026-12")
@@ -2925,7 +2925,7 @@ def test_wakacje_wpisane_po_dra_wlasciciela_chowaja_jej_plik(tmp_path, monkeypat
 
 
 def test_zlozony_plik_drugiej_drogi_zostaje_pod_swoja_nazwa(tmp_path):
-    """Uwaga 5: złożony komplet płatnika nie dostaje `.nieaktualny` po porządkowaniu drugiej drogi. Porządkowanie
+    """Złożony komplet płatnika nie dostaje `.nieaktualny` po porządkowaniu drugiej drogi. Porządkowanie
     wołane wprost, bo przy złożonym komplecie sam zapis DRA właściciela odmawia wcześniej (`już złożona`)."""
     _plik_config, cfg, conn = _baza(tmp_path)
     oznacz_podmiot(conn)
@@ -2945,7 +2945,7 @@ def test_zlozony_plik_drugiej_drogi_zostaje_pod_swoja_nazwa(tmp_path):
 
 
 def test_jdg_z_lista_tylko_bez_tytulu_nie_odmawia_dra_wlasciciela(tmp_path, conn, kontekst):
-    """Uwaga 8: w JDG zatwierdzona lista z samą umową o dzieło bez tytułu nie zamyka DRA płatnika, bo blok właściciela
+    """W JDG zatwierdzona lista z samą umową o dzieło bez tytułu nie zamyka DRA płatnika, bo blok właściciela
     dokłada się niżej. Odmowa `zus.dra_rca_bez_tytulu` zostaje tylko dla spółki. Test pilnuje braku tej odmowy;
     składanie nie jest tu sprawdzane do końca, bo brak okresu właściciela w tym configu może zatrzymać DRA innym komunikatem."""
     cfg = _cfg(tmp_path, forma="jdg")

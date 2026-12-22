@@ -127,7 +127,7 @@ def test_zlozony_plik_zua_zdejmuje_pozycje(tmp_path, conn, kontekst):
 
 
 def test_zlecenie_w_zbiegu_pokazuje_zza_i_znika_po_zlozeniu_zza(tmp_path, conn, kontekst):
-    """Uwaga 17: zlecenie w zbiegu z etatem niesie tylko składkę zdrowotną, więc ZUA dla niego odmawia i zgłasza się ZZA.
+    """Zlecenie w zbiegu z etatem niesie tylko składkę zdrowotną, więc ZUA dla niego odmawia i zgłasza się ZZA.
     Terminarz i skrzynka pokazują ZZA, a nie ZUA. Pozycja znika po odnotowaniu złożonego pliku ZZA. Bez poprawki
     pokazywała ZUA i nie znikała po ZZA."""
     cfg = _cfg(tmp_path)

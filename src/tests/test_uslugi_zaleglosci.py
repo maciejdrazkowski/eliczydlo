@@ -1655,7 +1655,7 @@ def test_jdg_bez_osob_zalega_skladki_spoleczne_wlasciciela_za_miesiac_bez_wplaty
 
 
 def test_polecenie_zalegle_dra_w_miesiacu_wakacji_wskazuje_droge_platnika(tmp_path, conn, monkeypatch):
-    """Uwaga 4: w miesiącu wakacji składkowych zaległość DRA podaje polecenie płatnika, bo `zlozenia dodaj` (DRA
+    """W miesiącu wakacji składkowych zaległość DRA podaje polecenie płatnika, bo `zlozenia dodaj` (DRA
     właściciela) odmawia przy pliku płatnika. Funkcja prywatna wołana wprost: pełny `zaleglosci` liczy też zaliczki
     i składki, a to nie dotyczy tej pozycji. Bez poprawki wakacyjny miesiąc dostaje `zlozenia dodaj`."""
     cfg = _cfg(tmp_path)
@@ -1667,7 +1667,7 @@ def test_polecenie_zalegle_dra_w_miesiacu_wakacji_wskazuje_droge_platnika(tmp_pa
 
 
 def test_polecenie_zalegle_dra_bez_ustalonego_trybu_podaje_powod(tmp_path, conn, monkeypatch):
-    """Uwaga 4: gdy tryb składek za miesiąc nie daje się ustalić, pozycja niesie powód z wyjątku, a nie zgadniętą drogę.
+    """Gdy tryb składek za miesiąc nie daje się ustalić, pozycja niesie powód z wyjątku, a nie zgadniętą drogę.
     Wyjątek w pętli zaległości przerwałby cały wykaz, więc zamiast niego jest treść powodu."""
     cfg = _cfg(tmp_path)
 
