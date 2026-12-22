@@ -707,9 +707,9 @@ def test_zatwierdzenie_propozycji_tworzy_wplate_i_decyzje(klient, csrf_sesji, us
             (pozycja_id,),
         ).fetchone()
     ) == ("zatwierdzona", "podatek", "2026-11")
-    assert baza_ksiegowa.execute(
+    assert [tuple(r) for r in baza_ksiegowa.execute(
         "SELECT wplata_id FROM bank_propozycja_wplata WHERE pozycja_id = ?", (pozycja_id,)
-    ).fetchall() == [(wiersz[0].id,)]
+    ).fetchall()] == [(wiersz[0].id,)]
     # Ten sam token drugi raz: jeden skutek.
     powtorka = klient.post("/bank/propozycja-zatwierdz", data=dane)
     assert "nic nie zapisano drugi raz" in powtorka.text
