@@ -94,18 +94,19 @@ def _wstaw_fakture_zakupu(plik: Path, *, waluta: str = "PLN") -> int:
         )
         faktura_id = int(cur.lastrowid or 0)
         # Zakup z KSeF dostaje realny plik XML: bez niego zasilanie odmawia odliczenia.
+        sciezka_xml = plik_xml_zakupu(conn, f"zakup-{faktura_id}")
         conn.execute(
             "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
-            (plik_xml_zakupu(conn, f"zakup-{faktura_id}"), faktura_id),
+            (sciezka_xml, faktura_id),
         )
         conn.execute(
             """
             INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo,
                                   encja_typ, encja_id)
-            VALUES ('faktura_zakupu', 'FZ 7/2027', 'zakup.xml', 'ksef',
+            VALUES ('faktura_zakupu', 'FZ 7/2027', ?, 'ksef',
                     'faktura_zakupu', ?)
             """,
-            (faktura_id,),
+            (sciezka_xml, faktura_id),
         )
         conn.commit()
         return faktura_id
@@ -592,18 +593,19 @@ def _wstaw_zakup_eur(plik: Path) -> int:
             ),
         )
         faktura_id = int(cur.lastrowid or 0)
+        sciezka_xml = plik_xml_zakupu(conn, f"zakup-{faktura_id}")
         conn.execute(
             "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
-            (plik_xml_zakupu(conn, f"zakup-{faktura_id}"), faktura_id),
+            (sciezka_xml, faktura_id),
         )
         conn.execute(
             """
             INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo,
                                   encja_typ, encja_id)
-            VALUES ('faktura_zakupu', 'FZ EUR/2027', 'zakup-eur.xml', 'ksef',
+            VALUES ('faktura_zakupu', 'FZ EUR/2027', ?, 'ksef',
                     'faktura_zakupu', ?)
             """,
-            (faktura_id,),
+            (sciezka_xml, faktura_id),
         )
         conn.commit()
         return faktura_id
