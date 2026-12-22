@@ -330,6 +330,9 @@ def test_prog_przesuniety_wymaga_potwierdzenia_i_po_nim_zapisuje_dostawe(cfg_i_b
         sprzedaz.sprawdz_sprzedaz(conn, dostawa)
     assert blad.value.kod == "oss.prog_przesuniety"
     assert "1 z 2027-03-31" in str(blad.value)
+    # Komunikat podaje fakt i numery; sposób potwierdzenia dopisuje klient (CLI, strona, okno).
+    assert "--potwierdzam" not in str(blad.value)
+    assert "Korektę tych faktur wystawia się poza programem" in str(blad.value)
     sprzedaz.sprawdz_sprzedaz(conn, dostawa, potwierdzono_przesuniecie=True)
     _sprzedaz(conn, 2, data="2027-03-01", netto="5000.00", stawka_vat="23", oss_rodzaj="wsto",
               stawka_panstwa=None, zrodlo=None)

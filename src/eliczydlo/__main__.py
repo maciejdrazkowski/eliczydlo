@@ -25,6 +25,7 @@ from eliczydlo.bledy import (
     KpirError,
     KsefError,
     KsiegiError,
+    OssError,
     PodatkiError,
     PrzeniesienieError,
     RejestrError,
@@ -4345,6 +4346,13 @@ def _wystaw_fakture_w_ksiegach(
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
+    except OssError as e:
+        if e.kod != "oss.prog_przesuniety":
+            raise
+        print(f"BŁĄD: {e}")
+        print("Aby wystawić mimo to, dodaj --potwierdzam-przesuniecie-progu-oss.")
+        conn.close()
+        return 1
 
     # Ślad jednorazowego `--srodowisko` — dokładnie jak w torze KPiR
     # (`_zapisz_slad_srodowiska_cli`). Do tej poprawki tor
@@ -4567,6 +4575,13 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
             f"--zastepuje {e.numer}. Numer {e.numer} jest zużyty i nie wraca "
             "do puli."
         )
+        conn.close()
+        return 1
+    except OssError as e:
+        if e.kod != "oss.prog_przesuniety":
+            raise
+        print(f"BŁĄD: {e}")
+        print("Aby wystawić mimo to, dodaj --potwierdzam-przesuniecie-progu-oss.")
         conn.close()
         return 1
     except FakturyError as e:
