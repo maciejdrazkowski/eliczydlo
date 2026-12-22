@@ -576,6 +576,8 @@ class EkranBank(QWidget):
         self._pozycja_w_trakcie_rozstrzygania: int | None = None
         # Rozdział zapłaty zakupu wysłany albo czekający na odpowiedź o MPP: (id pozycji, przydziały). Pusty, gdy nic nie trwa.
         self._rozdzial_czeka: tuple[int, list[tuple[int, str]]] | None = None
+        # Uzupełnienie różnicy, które odmowa `bank.roznica_srodek_trwaly` zatrzymała: ponawiane po zgodzie.
+        self._uzupelnienie_czeka: dict[str, object] | None = None
         self._propozycje: tuple[PropozycjaWpisu, ...] = ()
         self._pominiete: tuple[PominietaPozycja, ...] = ()
         self._decyzje: tuple[DecyzjaPropozycji, ...] = ()
@@ -1210,6 +1212,10 @@ class EkranBank(QWidget):
                     "Bez zmiany",
                     "Kwota w walucie faktury, część NBP i wartość płatności są już takie. Nic nie zapisano.",
                 )
+            elif isinstance(wynik, WynikPoprawyRoznicy):
+                # Ostrzeżenie o kwocie do doliczenia do ceny nabycia z nową kwotą pokazujemy przed odświeżeniem widoku.
+                for ostrzezenie in wynik.ostrzezenia:
+                    QMessageBox.information(self, "Zapłata za środek trwały", ostrzezenie)
             self._pokaz()
         elif id_polecenia == _POL_SALDA:
             self._ustaw_zajety(False)
@@ -1231,6 +1237,10 @@ class EkranBank(QWidget):
             self._pokaz()
         elif id_polecenia == _POL_UZUPELNIJ_ROZNICE:
             self._ustaw_zajety(False)
+            self._uzupelnienie_czeka = None
+            # Ostrzeżenie o kwocie do doliczenia do ceny nabycia pokazujemy, zanim widok się odświeży.
+            for ostrzezenie in wynik.ostrzezenia:  # type: ignore[union-attr]
+                QMessageBox.information(self, "Zapłata za środek trwały", ostrzezenie)
             self._pokaz()
         elif id_polecenia == _POL_REGULY:
             self._ustaw_zajety(False)
@@ -1689,26 +1699,29 @@ class EkranBank(QWidget):
                 "Ustaw walutę rachunku (`bank rachunek ustaw-walute`), a potem uzupełnij różnicę.",
             )
             return
-        rachunek_w_zlotych = para.rachunek_waluta == "PLN"
-        # Zgoda na zapłatę za środek przed przyjęciem: pytanie, a nie domyślna odpowiedź. Domyślne Nie.
-        srodek = QMessageBox.question(
-            self,
-            "Zapłata za środek trwały",
-            "Czy ta zapłata była przed przyjęciem środka trwałego do używania? Jeśli tak, różnica koryguje cenę "
-            "nabycia i nie idzie do KPiR (art. 22g ust. 5 ustawy o PIT). Jeśli nie, wybierz Nie.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
+        rachunek_w_zlotych = para.rachunek_waluty == "PLN"
+        self._wyslij_uzupelnienie(
+            {
+                "pozycja_id": para.pozycja_id,
+                "kurs_platnosci": None if rachunek_w_zlotych else wpisane,
+                "kwota_waluty": wpisane if rachunek_w_zlotych else None,
+            }
         )
+
+    def _wyslij_uzupelnienie(self, argumenty: dict[str, object], *, potwierdz_srodek: bool = False) -> None:
+        """Wysyła uzupełnienie różnicy. Argumenty zostają zapamiętane, bo odmowa `bank.roznica_srodek_trwaly`
+        ma je ponowić z potwierdzeniem, bez ponownego wpisywania kursu."""
+        self._uzupelnienie_czeka = argumenty
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_UZUPELNIJ_ROZNICE,
             polecenia.uzupelnij_roznice_kursowa,
-            para.pozycja_id,
-            opis=f"Uzupełnienie różnicy kursowej dla pozycji wyciągu #{para.pozycja_id}.",
-            kurs_platnosci=None if rachunek_w_zlotych else wpisane,
-            kwota_waluty=wpisane if rachunek_w_zlotych else None,
-            potwierdz_srodek_trwaly=srodek == QMessageBox.StandardButton.Yes,
+            argumenty["pozycja_id"],
+            opis=f"Uzupełnienie różnicy kursowej dla pozycji wyciągu #{argumenty['pozycja_id']}.",
+            kurs_platnosci=argumenty["kurs_platnosci"],
+            kwota_waluty=argumenty["kwota_waluty"],
+            potwierdz_srodek_trwaly=potwierdz_srodek,
         )
 
     def _zatwierdz(self) -> None:
@@ -2020,6 +2033,13 @@ class EkranBank(QWidget):
         # który nie jest już na ekranie.
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia == _POL_UZUPELNIJ_ROZNICE and self._uzupelnienie_czeka is not None:
+            czekajace, self._uzupelnienie_czeka = self._uzupelnienie_czeka, None
+            if isinstance(wyjatek, BankError) and wyjatek.kod == "bank.roznica_srodek_trwaly":
+                # Program nie zgaduje, czy zapłata była za środek przed przyjęciem: pokazuje odmowę i pyta właściciela.
+                if self._zapytaj_o_srodek_roznicy(str(wyjatek)):
+                    self._wyslij_uzupelnienie(czekajace, potwierdz_srodek=True)
+                    return
         if id_polecenia == _POL_ROZDZIEL_ZAKUPU and self._rozdzial_czeka is not None:
             if isinstance(wyjatek, BankError) and wyjatek.kod == "bank.mpp_brak_odpowiedzi":
                 # Program nie zgaduje MPP: pytamy właściciela i ponawiamy ten sam rozdział z jego odpowiedzią.
@@ -2033,6 +2053,20 @@ class EkranBank(QWidget):
         self._pozycja_w_trakcie_rozstrzygania = None
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
+
+    def _zapytaj_o_srodek_roznicy(self, tekst: str) -> bool:
+        """Pytanie o zgodę po odmowie `bank.roznica_srodek_trwaly`. „Nie” zostawia odmowę bez zapisu, a
+        domyślny przycisk to „Nie”, więc Enter nie zgadza się za właściciela."""
+        pytanie = QMessageBox(self)
+        pytanie.setWindowTitle("Zapłata za środek trwały")
+        pytanie.setText(
+            f"{tekst}\n\nCzy ta zapłata była przed przyjęciem środka trwałego do używania? Jeśli tak, zapisz ją bez wpisu KPiR."
+        )
+        przycisk_tak = pytanie.addButton("Tak, zapisz bez KPiR", QMessageBox.ButtonRole.YesRole)
+        przycisk_nie = pytanie.addButton("Nie", QMessageBox.ButtonRole.NoRole)
+        pytanie.setDefaultButton(przycisk_nie)
+        pytanie.exec()
+        return pytanie.clickedButton() is przycisk_tak
 
     def _zapytaj_o_mpp_rozdzialu(self, tekst: str) -> bool | None:
         """Pytanie o MPP po odmowie `bank.mpp_brak_odpowiedzi`. `None`, gdy właściciel anuluje: bez wybranej odpowiedzi
