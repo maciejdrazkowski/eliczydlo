@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Faktury sprzedaży offline: karta faktury pokazuje zapisane środowisko KSeF nad wyborem, a opis o braku środowiska (migracja 0277) pojawia się tylko wtedy, gdy zapisu nie ma. Wcześniej karta udawała, że środowiska brakuje, i można było je nadpisać przez pomyłkę.
 - Estoński CIT: pola każdego formularza mają identyfikatory z jego własnym prefiksem. Etykieta przy polu „Kwota w pełnych zł” i przy innych polach wskazuje teraz pole swojego formularza, a nie pierwsze pole o tym samym numerze.
 - Korespondencja z urzędem: pola każdego formularza mają identyfikatory z jego własnym prefiksem. Etykieta wskazuje teraz pole swojego formularza, a nie pierwsze pole o tym samym numerze na stronie.
 - Profil podatkowy: formularz dodania profilu ma zaznaczone „miesięcznie” przy wpłatach ryczałtu, jak okno i CLI. Przed zmianą pole było puste i wymagało wyboru, nawet przy skali albo podatku liniowym.
