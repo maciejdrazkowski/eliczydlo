@@ -219,6 +219,12 @@ def przygotuj(
             )
         if nr_vat_ue is not None or stawka is not None or prawo_do_odliczenia is not None:
             raise _odmowa("Wyłączenie z art. 13 ust. 4 nie ma numeru VAT UE, stawki ani prawa do odliczenia.")
+        if punkt == "8" and data_powrotu is not None and data_powrotu > _dodaj_miesiace(data, 24):
+            raise _odmowa(
+                "Pkt 8 obejmuje czasowe użycie najwyżej przez 24 miesiące (art. 13 ust. 4 pkt 8 ustawy o VAT). "
+                f"Powrót {data_powrotu.isoformat()} jest później niż {_dodaj_miesiace(data, 24).isoformat()}, "
+                "więc to nie jest wyłączenie: towar wykazuje się jako WDT (art. 13 ust. 3)."
+            )
         return DokumentPrzemieszczenia(
             rodzaj=rodzaj,
             podstawa=PUNKTY_WYLACZEN[punkt],
