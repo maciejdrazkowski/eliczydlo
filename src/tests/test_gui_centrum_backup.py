@@ -538,9 +538,14 @@ def test_wyslij_pliki_bez_celow_backupu_wylaczony_z_powodem(qtbot, watek_gotowy,
     assert "brak aktywnych celów" in ekran._przycisk_pliki.toolTip().lower()
 
 
-def test_wyslij_pliki_bez_potwierdzenia_nie_zleca_wysylki(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+def test_wyslij_pliki_bez_potwierdzenia_nie_zleca_wysylki(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
     """Wysyłka plików wychodzi poza maszynę, więc potwierdzenie (`Wyślij pliki`) ma prawo ją zatrzymać
-    przed zleceniem do wątku bazy."""
+    przed zleceniem do wątku bazy. Atrapa liczy wywołania usługi: odmowa ma zero wywołań, zero
+    błędów w `pomost_zadan.bledy` i żadnego okna błędu. Sam brak wyniku nie dowodzi odmowy:
+    konfiguracja testu nie ma `biezace`, więc prawdziwa usługa rzuciłaby błąd, a ten sam błąd
+    wygląda jak odmowa. Stąd asercja na wywołania atrapy, nie na wyniki."""
     cfg, watek = watek_gotowy
     ekran = EkranCentrumBackup(cfg, watek)
     qtbot.addWidget(ekran)
@@ -551,17 +556,28 @@ def test_wyslij_pliki_bez_potwierdzenia_nie_zleca_wysylki(qtbot, watek_gotowy, p
         wywolania_potwierdzenia.append(kwargs)
         return False
 
+    wywolania_uslugi: list[object] = []
+
+    def _atrapa_wysylki(cfg_, conn, *, kontekst):
+        wywolania_uslugi.append(kontekst)
+        return ("cel-testowy",)
+
     monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", _potwierdz_anuluj)
+    monkeypatch.setattr(ekran_modul.polecenia, "wyslij_pliki_do_celow", _atrapa_wysylki)
 
     ekran._wyslij_pliki()
-    qtbot.wait(50)
+    # Wątek wykonuje zadania po kolei: wynik STAN wraca dopiero po zadaniu zleconym wcześniej,
+    # więc gdyby odmowa została zignorowana, wysyłka zdążyłaby się wykonać przed tym czekaniem.
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_STAN, timeout=5000):
+        ekran.odswiez()
+    qtbot.waitUntil(lambda: ekran._stan_biezacy is not None, timeout=5000)
 
     assert len(wywolania_potwierdzenia) == 1
     assert wywolania_potwierdzenia[0]["napis_potwierdzenia"] == "Wyślij pliki"
     assert "20_BIEZACE" in wywolania_potwierdzenia[0]["skutki"]
-    assert not any(
-        id_zadania == ekran_modul._POL_PLIKI for id_zadania, _ in pomost_zadan.wyniki
-    )
+    assert wywolania_uslugi == []
+    assert not any(id_zadania == ekran_modul._POL_PLIKI for id_zadania, _ in pomost_zadan.bledy)
+    assert len(zapadka_okien_bledu) == 0
 
 
 def test_wyslij_pliki_woła_te_sama_usluge_co_cli_i_pokazuje_cele(
