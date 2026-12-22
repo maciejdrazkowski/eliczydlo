@@ -172,7 +172,7 @@ def zrob_snapshot(cfg: Konfiguracja, sciezka_bazy: Path | None = None) -> Path:
 
     conn = sqlite3.connect(zrodlo)
     try:
-        conn.execute(f"VACUUM INTO '{cel.as_posix()}'")
+        conn.execute("VACUUM INTO ?", (str(cel),))
     finally:
         conn.close()
     return cel

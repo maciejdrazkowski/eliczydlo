@@ -165,6 +165,28 @@ def test_dwa_zrzuty_w_tej_samej_sekundzie_nie_kolidują(cfg, baza_z_ksiega):
     assert pierwszy.exists() and drugi.exists()
 
 
+def test_zrzut_w_katalogu_z_apostrofem_w_nazwie(cfg):
+    """`VACUUM INTO '<ścieżka>'` z apostrofem w nazwie katalogu kończył się błędem składni SQL
+    (C008#10). Ścieżka idzie jako parametr, więc zrzut powstaje i jest odczytywalną bazą."""
+    cfg_z_apostrofem = Konfiguracja(katalog_glowny=cfg.katalog_glowny / "O'Brien", dane_surowe=cfg.dane_surowe)
+    baza = cfg_z_apostrofem.sciezka("baza_danych")
+    baza.parent.mkdir(parents=True, exist_ok=True)
+    conn = db.polacz(baza)
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    conn.close()
+
+    zrzut = backup.zrob_snapshot(cfg_z_apostrofem, baza)
+
+    assert zrzut.is_file()
+    assert "O'Brien" in zrzut.as_posix()
+    kopia = sqlite3.connect(zrzut)
+    try:
+        assert kopia.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    finally:
+        kopia.close()
+
+
 # ---: wykrycie zrzutu nowszego niż ta instalacja ----------------------
 
 
