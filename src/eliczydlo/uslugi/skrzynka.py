@@ -2603,7 +2603,38 @@ def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
         pozycje.append(_pozycja_ift_bez_rezydencji(zestawienie.bez_rezydencji, rok, termin_1r, dzisiaj))
     if zestawienie.rozbiezne:
         pozycje.append(_pozycja_ift_rozbiezne(zestawienie.rozbiezne, rok, termin_1r, dzisiaj))
+    if zestawienie.bez_okresu:
+        pozycje.append(_pozycja_ift_bez_okresu(zestawienie.bez_okresu, rok))
     return tuple(pozycje)
+
+
+def _zakres_wyplat(wyplaty: tuple[uslugi_dywidenda.WyplataWspolnika, ...]) -> str:
+    """Zakres dat wypłat do zdania: program podaje daty, a nie rok, bo wypłaty w pytaniu mogą być z roku poprzedniego."""
+    od = min(w.data_wyplaty for w in wyplaty)
+    do = max(w.data_wyplaty for w in wyplaty)
+    return f"z dnia {od:%d.%m.%Y}" if od == do else f"z dat od {od:%d.%m.%Y} do {do:%d.%m.%Y}"
+
+
+def _pozycja_ift_bez_okresu(wyplaty: tuple[uslugi_dywidenda.WyplataWspolnika, ...], rok: int) -> PozycjaSkrzynki:
+    """Osoba prawna nierezydent z wypłatą poza każdym okresem obrotowym spółki (`uslugi.ift`, `bez_okresu`). Bez okresu
+    nie wiadomo, który IFT-2R, więc termin się nie liczy, a pozycja zostaje, aż ktoś założy okres."""
+    kwota, pit = _kwoty_wyplat(wyplaty)
+    return PozycjaSkrzynki(
+        identyfikator=f"placowe:ift2r:{rok}:bez-okresu",
+        kategoria="Do decyzji",
+        waga="Wysoki",
+        tytul=f"IFT-2R za {rok}: wypłaty dla nierezydenta osoby prawnej poza okresem obrotowym",
+        zdanie=(
+            f"Wypłaty {_zakres_wyplat(wyplaty)} dla nierezydentów (osoby prawne) na kwotę {kwota} zł, podatek {pit} zł, "
+            "nie mieszczą się w żadnym okresie obrotowym spółki. Bez okresu nie wiadomo, który IFT-2R je obejmuje, "
+            "a program nie zgaduje. Załóż okres obrotowy obejmujący dzień wypłaty, a program przypisze wypłatę do IFT-2R."
+        ),
+        termin=None,
+        termin_tekst="",
+        zrodlo="Podatki",
+        cel_nawigacji="Wypłaty wspólników i z umów",
+        naprawa="python -m eliczydlo ksiegi okres otworz",
+    )
 
 
 def _pozycje_wplat_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
@@ -2769,9 +2800,6 @@ def _pozycja_ift_bez_rezydencji(
     kwota, _pit = _kwoty_wyplat(wyplaty)
     # Pytanie obejmuje wypłaty z roku kalendarzowego i z okresu obrotowego kończącego się w tym roku, więc rok
     # kalendarzowy w zdaniu bywa nieprawdziwy. Zdanie podaje zakres dat wypłat, a nie rok.
-    od = min(w.data_wyplaty for w in wyplaty)
-    do = max(w.data_wyplaty for w in wyplaty)
-    zakres = f"z dnia {od:%d.%m.%Y}" if od == do else f"z dat od {od:%d.%m.%Y} do {do:%d.%m.%Y}"
     wspolnicy = [w for w in wyplaty if w.rodzaj not in uslugi_ift.RODZAJE_CYWILNE]
     z_umow = [w for w in wyplaty if w.rodzaj in uslugi_ift.RODZAJE_CYWILNE]
     czesci: list[str] = []
@@ -2793,7 +2821,7 @@ def _pozycja_ift_bez_rezydencji(
         waga="Wysoki",
         tytul=f"IFT za {rok}: wypłaty bez wpisanej rezydencji odbiorcy",
         zdanie=(
-            f"Wypłaty {zakres} bez wpisanej rezydencji to {' i '.join(czesci)} na łączną kwotę {kwota} zł. "
+            f"Wypłaty {_zakres_wyplat(wyplaty)} bez wpisanej rezydencji to {' i '.join(czesci)} na łączną kwotę {kwota} zł. "
             + " ".join(wskazowki)
             + " Bez tego nie wiadomo, czy trzeba złożyć IFT-1R albo IFT-2R, a program nie zgaduje."
         ),

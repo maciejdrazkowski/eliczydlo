@@ -1041,6 +1041,32 @@ def spolka_okres_2025_2026(dwa_podmioty_jdg_i_spolka):
     conn.close()
 
 
+def test_osoba_prawna_bez_okresu_dostaje_pozycje_do_decyzji_w_skrzynce(spolka):
+    """Społka ma okres 2026. Dywidenda 10 000 zł wypłacona 10.02.2027 r. dla spółki z DE nie mieści się w żadnym okresie,
+    podatek 19 % = 1 900 zł (art. 30a ust. 1 pkt 4 PIT). Pozycja pojawia się w Skrzynce w roku 2027 (rok = dzisiaj.year-1
+    dla 2028 r.) z kategorią „Do decyzji” i bez terminu, bo IFT-2R bez okresu nie ma terminu. Przed 1.01.2028 r. pozycji nie ma,
+    bo Skrzynka liczy rok poprzedni (2026 r.), a wypłata jest z 2027 r. Po założeniu okresu 2027 pozycja znika, a pojawia się IFT-2R za ten okres."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
+    _wiersz_osoby_prawnej_sprzed_odmowy(conn, data_wyplaty=date(2027, 2, 10), kwota_zl=10000)
+
+    przed_rokiem = [p.identyfikator for p in uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 12, 31))]
+    assert "placowe:ift2r:2027:bez-okresu" not in przed_rokiem
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2028, 3, 2))
+    assert [p.identyfikator for p in pozycje] == ["placowe:ift2r:2027:bez-okresu"]
+    assert pozycje[0].kategoria == "Do decyzji"
+    assert pozycje[0].termin is None
+    assert "z dnia 10.02.2027" in pozycje[0].zdanie
+    assert "10000" in pozycje[0].zdanie and "1900" in pozycje[0].zdanie
+    assert pozycje[0].cel_nawigacji == "Wypłaty wspólników i z umów"
+
+    ksiegi_model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
+    po_okresie = [p.identyfikator for p in uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2028, 3, 2))]
+    assert "placowe:ift2r:2027:bez-okresu" not in po_okresie
+    assert "placowe:ift2r:2027:nierezydent" in po_okresie
+
+
 def test_pytanie_bez_rezydencji_przy_okresie_obrotowym_podaje_zakres_dat_nie_rok(spolka_okres_2025_2026):
     """Okres 01.07.2025–30.06.2026. Dywidenda 5 000 zł wypłacona 15.10.2025 r. bez wpisanej rezydencji wchodzi do pytania
     za 2026 r., bo okres obrotowy kończy się w 2026 r. Zdanie nie może mówić „W 2026 r. było”, bo wypłata jest z 2025 r.
