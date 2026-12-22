@@ -218,6 +218,13 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - JPK_PKPiR: faktura spoza KSeF od usługodawcy z Grecji ma w K_4A kod kraju GR, a nie prefiks VAT UE EL. Wcześniej jedna taka faktura odrzucała cały roczny plik na XSD.
 - Uzgodnienie KPiR z JPK: faktura do paragonu (FP) nie jest już liczona drugi raz obok raportu kasy RO i nie pokazuje się jako brak wpisu w KPiR. Wcześniej `jpk uzgodnij` zgłaszało rozbieżność tam, gdzie kwoty się zgadzały.
 - Okno: faktura zagraniczna spoza KSeF ma pole adresu dostawcy (K_5B w JPK_PKPiR), a faktura zapisana bez adresu dostaje przycisk „Adres dostawcy…”. Wcześniej bez adresu JPK_PKPiR odmawiał wiersza, a okno nie dawało sposobu, żeby go uzupełnić.
+- Faktury zakupu: reguła zakupu bez środka trwałego zaznacza na szczegółach faktury „Nie”, a nie „Tak”, więc zwykły zakup nie idzie już do K_40/K_41. Reguła ze środkiem trwałym zaznacza „Tak”.
+- Korekty VAT: pola nieruchomości i podstawy pełnego odliczenia przy zmianie przeznaczenia środka nie są wymagane w przeglądarce, więc zmiana zwykłego środka z pełnego na brak odliczenia da się wysłać. Usługa nadal odmawia, gdy pole jest potrzebne albo zbędne.
+- Kartoteka płacowa: zestawienia wpłaty na PFRON i odpisu na ZFŚS liczą wynik od nowa przy każdym wysłaniu. Wcześniej drugie wysłanie z tym samym tokenem pokazywało wynik pierwszego, także po zmianie miesiąca albo roku.
+- Kartoteka płacowa: PESEL do wczytania zapisanych danych osoby idzie w treści żądania, a nie w adresie strony, więc nie zostaje w historii przeglądarki.
+- JPK_KR_PD: zakres, którego program nie wykrywa (jednostka z Załącznika nr 3), jest na stronie podpisany pełnym zdaniem jak w oknie, a nie surowym kodem.
+- Faktury zakupu spoza KSeF: etykieta adresu dostawcy mówi, że przy dostawie towaru z art. 17 pole zostaje puste, a adres wpisuje się niżej, po zapisie faktury.
+- JPK_V7K na stronie: nagłówek sum mówi „Deklaracja kwartalna według bieżącej ewidencji”, bo kwoty nie pochodzą z zapisanego pliku.
 
 ## 0.2.0 (2026-12-XX)
 
