@@ -66,7 +66,15 @@ RODZAJE = ("podatek", "zus", "prowizja")
 #: „podatek" — dokładnie te z `wplaty.RODZAJE`, które PŁACI osoba
 #: fizyczna na mikrorachunek. Składka zdrowotna (`zus`) ma rodzaj na
 #: stałe i go nie obejmuje.
-RODZAJE_WPLAT_PODATKU = ("zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_ryczaltu", "zaliczka_pit4", "doplata_z_zeznania")
+RODZAJE_WPLAT_PODATKU = (
+    "zaliczka_pit",
+    "vat",
+    "zaliczka_cit",
+    "zaliczka_ryczaltu",
+    "zaliczka_pit4",
+    "zaliczka_pit8ar",
+    "doplata_z_zeznania",
+)
 
 #: Rodzaje wpłat na rachunek składkowy ZUS. Przelew na ten rachunek nie ma rodzaju z tytułu: obejmuje składki różnych
 #: rodzajów, więc właściciel podaje rodzaj przy zatwierdzeniu, a program nie zgaduje.
@@ -75,14 +83,21 @@ RODZAJE_WPLAT_ZUS = ("skladka_zdrowotna", "skladki_spoleczne_wlasciciela", "skla
 #: Wszystko, co zatwierdzenie propozycji może zapisać jako wpłatę (podatek i ZUS).
 RODZAJE_WPLAT_ZATWIERDZANE = RODZAJE_WPLAT_PODATKU + RODZAJE_WPLAT_ZUS
 
-_RODZAJE_PODATKU_JDG = ("zaliczka_pit", "vat", "zaliczka_ryczaltu", "zaliczka_pit4", "doplata_z_zeznania")
-_RODZAJE_PODATKU_SPOLKA = ("vat", "zaliczka_cit", "zaliczka_pit4")
+_RODZAJE_PODATKU_JDG = (
+    "zaliczka_pit",
+    "vat",
+    "zaliczka_ryczaltu",
+    "zaliczka_pit4",
+    "zaliczka_pit8ar",
+    "doplata_z_zeznania",
+)
+_RODZAJE_PODATKU_SPOLKA = ("vat", "zaliczka_cit", "zaliczka_pit4", "zaliczka_pit8ar")
 _RODZAJE_ZUS_SPOLKA = ("skladki_zus_platnika",)
 
 
 def rodzaje_podatku_dla_formy(forma_prawna: str) -> tuple[str, ...]:
-    """Rodzaje wpłat na mikrorachunek, które płaci podmiot tej formy. JDG płaci PIT, ryczałt i jako płatnik PIT-4
-    oraz dopłatę z zeznania; spółka CIT, VAT i jako płatnik PIT-4. Rodzaj spoza listy odmawia zatwierdzenia."""
+    """Rodzaje wpłat na mikrorachunek, które płaci podmiot tej formy. JDG płaci PIT, ryczałt i jako płatnik PIT-4 i PIT-8AR 
+    oraz dopłatę z zeznania; spółka CIT, VAT i jako płatnik PIT-4 oraz PIT-8AR. Rodzaj spoza listy odmawia zatwierdzenia."""
     return _RODZAJE_PODATKU_JDG if forma_prawna == "jdg" else _RODZAJE_PODATKU_SPOLKA
 
 

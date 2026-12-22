@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Propozycja bankowa: przelew PIT-8AR (zryczałtowany podatek od zlecenia) da się zatwierdzić jako PIT-8AR w oknie, na stronie i w CLI (`--rodzaj zaliczka_pit8ar`), zarówno dla JDG, jak i dla spółki płatnika.
 - Kod QR przelewu dla zaliczki ryczałtu (symbol PPE) powstaje zamiast odmowy „rodzaj jest nieznany”; tytuł i kwota idą z kroku 6, w tym kwartalny tytuł RRKk.
 - Ryczałt z wpłatami kwartalnymi w roku startu: zaliczka za kwartał pomija miesiące sprzed rozpoczęcia działalności, zamiast odmawiać brakiem profilu. Kwartał cały przed startem jest odmawiany, bo nie ma za niego zaliczki.
 - Korekta wpisu punktu 4 ryczałtu: korekta schodząca pod próg 100 000 zł nie jest już odmawiana, korekta w późniejszym roku niż wpis schodzi ze stawki wpisu, a wiersze podziału wskazują wpis, który korygujesz (migracja 0410). Komunikat podaje łączną kwotę i rozbicie na stawki 8,5 % i 12,5 %, a nie jeden wiersz.

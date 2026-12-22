@@ -20877,6 +20877,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "zaliczka_cit",
             "zaliczka_ryczaltu",
             "zaliczka_pit4",
+            "zaliczka_pit8ar",
             "doplata_z_zeznania",
             "skladka_zdrowotna",
             "skladki_spoleczne_wlasciciela",
