@@ -21678,7 +21678,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--okres",
         default=None,
         metavar="YYYY-MM|YYYY",
-        help="okres dokumentu; pomiń dla dokumentu bezokresowego",
+        help="okres dokumentu: RRRR (IFT-1R, PIT-36L i inne roczne), RRRR-MM (ZUS DRA; IFT-2R: miesiąc końca "
+        "okresu obrotowego); pomiń dla dokumentu bezokresowego",
     )
     zlozenia_dodaj_parser.add_argument(
         "--status", default="wyslane", choices=list(ZLOZENIA_STATUSY)
