@@ -206,6 +206,16 @@ def test_zdrowotna_odliczana_tylko_do_limitu_rocznego(conn, cfg):
     assert [z.zaliczka for z in wynik] == [Decimal("6631.00"), Decimal("9500.00")]
 
 
+@pytest.mark.parametrize("miesiac", ["2027-13", "2027-00"])
+def test_miesiac_poza_zakresem_01_12_odmawia_bez_bledu_z_kalendarza(conn, cfg, miesiac):
+    """Miesiąc 13 albo 00 ma być odmową `NieprawidloweDaneError`, a nie `ValueError` z `calendar.monthrange`.
+    Przed poprawką walidacja przepuszczała 2027-13 i błąd wylatywał z kalendarza."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac=miesiac)
+
+    assert blad.value.kod == "spolka.miesiac_zly_format"
+
+
 def test_brak_wpisu_skladek_za_miesiac_odmawia_przed_zapisem(conn, cfg):
     _przychod(conn, "2027-01", "20000.00")
     _dwoch_wspolnikow(cfg, conn, skladki_zero=False)
@@ -579,3 +589,25 @@ def test_koszty_z_kpir_obnizaja_dochod_i_zaliczke_kazdego_wspolnika(conn, cfg):
     assert [z.dochod_udzialu for z in wynik] == [Decimal("6000.00"), Decimal("6000.00")]
     assert [z.podstawa_narastajaco_zl for z in wynik] == [Decimal("6000"), Decimal("6000")]
     assert [z.zaliczka for z in wynik] == [Decimal("1140"), Decimal("1140")]
+
+
+def test_wynagrodzenie_w_naturze_zmniejsza_dochod_spolki_przed_zaliczka(conn, cfg):
+    """Przychód 20 000,00 zł. Wynagrodzenie 1 000,00 zł w kol. 14 i 16, z tego 400,00 zł w naturze: koszt do dochodu
+    1 000,00 - 400,00 = 600,00 zł, dochód spółki 19 400,00 zł, udział 9 700,00 zł, zaliczka 19 % = 1 843,00 zł.
+    Bez odjęcia natury byłoby 19 000,00 zł, 9 500,00 zł i 1 805,00 zł."""
+    _przychod(conn, "2027-01", "20000.00")
+    cur = conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, kol9_wartosc_sprzedanych_towarow, "
+        "kol10_pozostale_przychody, kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, "
+        "kol14_wynagrodzenia, kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br, zrodlo_typ) "
+        "VALUES (2027, 99, '2027-01', '2027-01-20', 'Wynagrodzenie testowe', '0', '0', '0', '0', '0', "
+        "'1000.00', '0', '1000.00', '0', 'dowod_wewnetrzny')"
+    )
+    conn.commit()
+    kpir_model.ustaw_wynagrodzenie_natura(conn, cur.lastrowid, Decimal("400.00"))
+    _dwoch_wspolnikow(cfg, conn)
+
+    wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    assert [z.dochod_udzialu for z in wynik] == [Decimal("9700.00"), Decimal("9700.00")]
+    assert [z.zaliczka for z in wynik] == [Decimal("1843.00"), Decimal("1843.00")]

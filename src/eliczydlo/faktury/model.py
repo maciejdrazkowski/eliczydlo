@@ -77,6 +77,23 @@ KLUCZE_STAWEK_VAT: dict[str, str] = {
 }
 
 
+def metoda_kasowa_dotyczy(stawki: Iterable[str]) -> bool:
+    """Czy faktura o tych stawkach może iść na metodzie kasowej (art. 21 ust. 1 ustawy o VAT).
+
+    WDT jest poza metodą kasową (art. 21 ust. 6 pkt 2 lit. b, który wyłącza art. 20 ust. 1-4): faktura idzie
+    zwykłą drogą, bez P_16 i bez kasowego wiersza w rejestrze. Wystawienie i rejestr VAT pytają tę samą funkcję,
+    więc odmowa przed numerem i wpis w rejestrze nie mogą się rozjechać."""
+    return not any(stawka == "0 WDT" for stawka in stawki)
+
+
+def nabywca_sprawdzany_w_wykazie(rodzaj_id: str) -> bool:
+    """Czy stan nabywcy na metodzie kasowej bierze się z wykazu podatników VAT (art. 21 ust. 1 pkt 1 ustawy o VAT).
+
+    Wykaz zna tylko polskie NIP. Nabywca z numerem VAT UE, nr_id albo bez identyfikatora nie ma w nim wpisu,
+    więc stosuje się pkt 2 (180 dni od wykonania), a program nie zgaduje jego statusu."""
+    return rodzaj_id == "nip"
+
+
 def procent_stawki(stawka: str, na_dzien: date) -> Decimal:
     """Ułamek podatku dla kodu stawki na dzień (P_6 faktury, dzień otrzymania zaliczki).
 

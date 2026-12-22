@@ -43,6 +43,12 @@ _INDEKS_BRUTTO = 4
 _INDEKS_STATUS = 5
 
 
+def _z_waluta(kwota: str, waluta: str) -> str:
+    """Kwota (już sformatowana przez `formatuj_kwote`) z kodem waluty, gdy faktura nie jest w złotych:
+    20 000,00 EUR nie może wyglądać jak 20 000,00 zł."""
+    return kwota if waluta == "PLN" else f"{kwota} {waluta}"
+
+
 class ModelFaktur(QAbstractTableModel):
     def __init__(self, wiersze: tuple[WierszFaktury, ...] = (), parent=None) -> None:
         super().__init__(parent)
@@ -85,7 +91,7 @@ class ModelFaktur(QAbstractTableModel):
             wiersz.data_wystawienia or "",
             wiersz.nabywca_nazwa or "",
             wiersz.nabywca_nip or "",
-            formatuj_kwote(wiersz.brutto) if wiersz.brutto is not None else "",
+            _z_waluta(formatuj_kwote(wiersz.brutto), wiersz.waluta) if wiersz.brutto is not None else "",
             wiersz.status_opis,
             wiersz.nr_ksef or "",
             f"BRAK: {wiersz.braki_ksiegowania}"

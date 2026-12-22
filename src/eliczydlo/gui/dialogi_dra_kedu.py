@@ -19,8 +19,6 @@ przełączeniu podmiotu, jak `dialogi_pit36l_xml.PanelXmlPit36l`."""
 
 from __future__ import annotations
 
-from datetime import date
-
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -101,9 +99,10 @@ class PanelDraKedu(QGroupBox):
         self._zdanie_importu.setObjectName("dra_kedu_import_wlasciciela")
         self._zdanie_importu.setWordWrap(True)
 
-        self._pole_zlozono = QLineEdit(date.today().isoformat())
+        self._pole_zlozono = QLineEdit()
         self._pole_zlozono.setObjectName("dra_kedu_zlozono")
-        self._pole_zlozono.setToolTip("Data złożenia (RRRR-MM-DD).")
+        self._pole_zlozono.setPlaceholderText("RRRR-MM-DD, wymagane")
+        self._pole_zlozono.setToolTip("Data złożenia (RRRR-MM-DD). Wpisuje ją użytkownik, program jej nie podpowiada.")
         self._pole_identyfikator = QLineEdit()
         self._pole_identyfikator.setObjectName("dra_kedu_identyfikator")
         self._pole_identyfikator.setPlaceholderText("identyfikator (opcjonalnie)")
@@ -153,6 +152,8 @@ class PanelDraKedu(QGroupBox):
         self._sha256.clear()
         self._wydruk.clear()
         self._wynik_odnotowania.clear()
+        self._pole_zlozono.clear()
+        self._pole_identyfikator.clear()
         self._pokaz_wynik(False)
         self._przycisk.setEnabled(True)
 
@@ -172,6 +173,9 @@ class PanelDraKedu(QGroupBox):
         self._otworz_plik.ustaw_plik(None)
         self._przycisk_odnotuj.setEnabled(False)
         self._wynik_odnotowania.clear()
+        # Data i identyfikator dotyczą jednego pliku: nie przechodzą do następnego.
+        self._pole_zlozono.clear()
+        self._pole_identyfikator.clear()
         self._kontekst.wyslij(
             self._watek,
             _POL_DRA_KEDU,

@@ -162,6 +162,7 @@ _POLA_MALZONKA_OSOBNO: tuple[tuple[str, str], ...] = (
 #: Stan cywilny za rok; pierwsza pozycja to „bez zmiany”, czyli zostaje zapisana wartość.
 _STANY_CYWILNE_OPCJE: tuple[tuple[str, str], ...] = (
     ("malzenstwo_caly_rok", "w małżeństwie przez cały rok"),
+    ("slub_w_trakcie_roku", "ślub w trakcie roku"),
     ("inny", "inny"),
 )
 
@@ -201,6 +202,7 @@ class DialogDanePit36(QDialog):
         self._usun_osobno = QCheckBox("Usuń zapisany dochód małżonka rozliczającego się osobno")
         self._usun_osobno.setObjectName("pit36_dane_usun_malzonka_osobno")
         formularz.addRow(self._usun_osobno)
+        self._usun_osobno.toggled.connect(self._przy_usunieciu_osobno)
 
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
@@ -215,6 +217,14 @@ class DialogDanePit36(QDialog):
         pole.setObjectName(f"pit36_dane_{klucz}")
         self._pola[klucz] = pole
         return pole
+
+    def _przy_usunieciu_osobno(self, usun: bool) -> None:
+        """Usunięcie dochodu osobno kasuje też jego pola: usługa odmawia, gdy usunięcie idzie razem z wartościami,
+        więc pola wysyłają się puste. Odznaczenie przywraca zapisane wartości."""
+        for klucz, _etykieta in _POLA_MALZONKA_OSOBNO:
+            pole = self._pola[klucz]
+            pole.setText("" if usun else self._zapisane.get(klucz, ""))
+            pole.setEnabled(not usun)
 
     def wartosci(self) -> dict[str, str]:
         """Wpisane napisy (bez spacji na brzegach) pod nazwami parametrów usługi."""

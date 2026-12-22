@@ -457,6 +457,30 @@ def test_drugie_storno_tego_samego_dekretu_odmawia(
     assert exc.value.kod == "ksiegi.dekret_juz_stornowany"
 
 
+def test_storno_storna_odmawia_i_nie_przywraca_kwot(
+    zatwierdzony: tuple[sqlite3.Connection, int],
+):
+    """Faktura 1230 zł: dekret 200 Wn 1230, storno 200 Wn -1230 (saldo 0). Storno tego storna dałoby
+    200 Wn +1230, czyli obrót Wn 1230 z operacji, której nie ma. Odmowa, obroty zostają zerowe."""
+    conn, dekret_id = zatwierdzony
+    storno_id = dziennik.stornuj_czerwonym(
+        conn, dekret_id=dekret_id, data_zaksiegowania=date(2027, 4, 1), opis="storno FV 1/2027"
+    )
+    with pytest.raises(KsiegiError) as exc:
+        dziennik.stornuj_czerwonym(
+            conn, dekret_id=storno_id, data_zaksiegowania=date(2027, 4, 2), opis="storno storna"
+        )
+    assert exc.value.kod == "ksiegi.storno_storna"
+
+    obroty = conn.execute(
+        "SELECT strona, SUM(kwota_grosze) AS suma FROM zapis"
+        " WHERE konto_numer = '200' GROUP BY strona"
+    ).fetchall()
+    assert [(w["strona"], w["suma"]) for w in obroty] == [("Wn", 0)]
+    assert dziennik.dekret(conn, storno_id)["status"] == "zatwierdzony"
+    assert dziennik.dekret(conn, dekret_id)["status"] == "stornowany"
+
+
 def test_storno_czarne_nie_istnieje_jako_sciezka():
     """Decyzja nie jest tu ustawieniem ani ostrzeżeniem w komentarzu —
     w module NIE MA funkcji, która wytworzyłaby zapis odwrotny po stronie

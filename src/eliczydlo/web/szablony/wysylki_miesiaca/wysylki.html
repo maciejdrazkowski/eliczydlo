@@ -82,7 +82,7 @@
       <h3>Odnotuj złożenie dokumentu</h3>
       <p>Program tych dokumentów nie wysyła (ZUS nie ma API dla płatnika, e-Deklaracje wymagają podpisu). Wpis oznacza: dokument został złożony poza programem, a pola przepisujesz z potwierdzenia urzędu. Wpisu nie da się cofnąć.</p>
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="token_operacji" value="{{ token }}">
+      <input type="hidden" id="tok-odnotuj" name="token_operacji" value="{{ token }}">
       <input type="hidden" name="okres_ekranu" value="{{ okres }}">
       <fieldset class="pole wybor-segmenty">
         <legend>Kanał</legend>
@@ -136,7 +136,7 @@
       <h3>Zmień status złożenia</h3>
       <p>Zmienia się tylko stan wpisu (np. odrzucone po decyzji urzędu). Wpis zostaje w rejestrze, a zmiana idzie do dziennika zdarzeń.</p>
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="token_operacji" value="{{ token }}">
+      <input type="hidden" id="tok-status" name="token_operacji" value="{{ token }}">
       <input type="hidden" name="okres_ekranu" value="{{ okres }}">
       <div class="siatka-pol">
         <div class="pole">

@@ -98,6 +98,11 @@ def _szablon(conn, **nadpisania):
         co_ile_miesiecy=1,
         dzien_wystawienia=5,
         od=date(2026, 1, 5),
+        # Znaczniki usługi nie mają wartości domyślnych w usłudze, więc test podaje je wprost.
+        tp=False,
+        usluga_budowlana=False,
+        usluga_art19a_5pkt4=False,
+        usluga_okresowa=False,
     )
     parametry.update(nadpisania)
     return uslugi_kartoteka.dodaj_szablon(conn, kontekst=kontekst_testowy("szablon"), **parametry)
@@ -763,6 +768,58 @@ def test_plan_kpir_z_przychodem_po_zakonczeniu_odmawia_przed_numerem(tmp_path, c
         tmp_path,
         dzialalnosc={"data_rozpoczecia": date(2026, 1, 1), "data_zakonczenia": date(2027, 9, 30)},
     )
+    with pytest.raises(KpirError) as blad:
+        uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
+            cfg, conn, data_sprzedazy=date(2027, 10, 1), data_wystawienia=date(2027, 10, 1), okresowa=False
+        )
+    assert blad.value.kod == "kpir.po_zakonczeniu"
+
+
+def _zapisz_ryczalt(conn: sqlite3.Connection, *, od: date) -> None:
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+
+def test_plan_ryczaltowca_bez_remanentu_nie_odmawia_przed_numerem(tmp_path, conn):
+    """Ryczałt nie prowadzi KPiR, więc brak remanentu początkowego 2027 nie blokuje planu: przychód idzie do
+    ewidencji ryczałtu. Ten sam plan bez profilu ryczałtu odmawia `kpir.remanent_wymagany`, więc o odmowie
+    decyduje forma, a nie stan remanentu. Bez poprawki plan ryczałtowca odmawiał przed numerem."""
+    from eliczydlo.bledy import KpirError
+
+    cfg = _cfg(tmp_path)
+    data = date(2027, 3, 10)
+    with pytest.raises(KpirError) as blad:
+        uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
+            cfg, conn, data_sprzedazy=data, data_wystawienia=data, okresowa=False
+        )
+    assert blad.value.kod == "kpir.remanent_wymagany"
+
+    _zapisz_ryczalt(conn, od=date(2026, 1, 1))
+    uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
+        cfg, conn, data_sprzedazy=data, data_wystawienia=data, okresowa=False
+    )
+
+
+def test_plan_ryczaltowca_po_zakonczeniu_odmawia_przed_numerem(tmp_path, conn):
+    """Bramka końca działalności obowiązuje też ryczałtowca: przychód 1.10.2027 po zakończeniu 30.09.2027
+    odmawia `kpir.po_zakonczeniu`, mimo że dla ryczałtu remanent i miesiąc KPiR nie są sprawdzane."""
+    from eliczydlo.bledy import KpirError
+
+    cfg = _cfg(
+        tmp_path,
+        dzialalnosc={"data_rozpoczecia": date(2026, 1, 1), "data_zakonczenia": date(2027, 9, 30)},
+    )
+    _zapisz_ryczalt(conn, od=date(2026, 1, 1))
     with pytest.raises(KpirError) as blad:
         uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
             cfg, conn, data_sprzedazy=date(2027, 10, 1), data_wystawienia=date(2027, 10, 1), okresowa=False

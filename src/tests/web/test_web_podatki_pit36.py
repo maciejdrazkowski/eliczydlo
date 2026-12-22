@@ -148,6 +148,14 @@ def test_stan_cywilny_z_formularza_idzie_do_wiersza_i_pole_bez_wyboru_zostawia_g
     assert baza_ksiegowa.execute(stan).fetchone() == ("inny",)
 
 
+@pokrywa_mutacje("zapisz_dane_pit36")
+def test_stan_slub_w_trakcie_roku_z_formularza_zapisuje_sie(klient, csrf_sesji, baza_ksiegowa):
+    stan = "SELECT stan_cywilny FROM zeznanie_pit36_dane WHERE rok = 2026"
+    odp = _dane(klient, csrf_sesji, token="pit36-dane-slub-0001", stan_cywilny="slub_w_trakcie_roku")
+    assert odp.status_code == 200, odp.text
+    assert baza_ksiegowa.execute(stan).fetchone() == ("slub_w_trakcie_roku",)
+
+
 @pokrywa_mutacje("zapisz_xml_pit36")
 def test_xml_bez_danych_odmawia_i_nie_zapisuje_pliku(klient, csrf_sesji, ustawienia, baza_ksiegowa, skala):
     odp = _post(klient, csrf_sesji, "/podatki/pit36-xml", token="pit36-xml-bez-danych", rok="2026")

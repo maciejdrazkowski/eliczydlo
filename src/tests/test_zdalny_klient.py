@@ -542,6 +542,17 @@ def test_plik_spoza_korzeni_to_odmowa_serwera(st: Stanowisko, tmp_path: Path) ->
     assert not (tmp_path / "podreczny" / "obcy.txt").exists()
 
 
+def test_plik_uszkodzony_w_drodze_nie_trafia_do_katalogu(st: Stanowisko, tmp_path: Path) -> None:
+    # Tryb `odpowiedz_uszkodzona` psuje ostatni bajt treści, a nagłówek niesie SHA-256 poprawnego pliku.
+    # Bez sprawdzenia skrótu w `_odbierz` plik trafiłby pod właściwą nazwą do katalogu podręcznego.
+    plik = st.serwer / "dane" / "eksport" / "ksiega.txt"
+    plik.write_bytes(b"fikcyjna ksiega\n" * 1000)
+    podreczny = tmp_path / "podreczny"
+    with pytest.raises(OknoError, match="SHA-256"):
+        st.klient("odpowiedz_uszkodzona").pobierz_plik(NIP_TESTOWY, str(plik), podreczny)
+    assert list(podreczny.iterdir()) == []
+
+
 # --- zapisy i odmowy ----------------------------------------------------------
 
 

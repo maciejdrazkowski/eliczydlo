@@ -64,6 +64,8 @@
       {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy trwa") }}
       {{ wybierz_kup(opcje_kup) }}
       {{ pole("wymiar_etatu", "Wymiar etatu (tylko umowa o pracę, wymagane)", wymagane=False, podpowiedz="licznik/mianownik, np. 1/2") }}
+      {{ pole("naleznosc_umowy", "Kwota należności w umowie (zlecenie, dzieło i powołanie, wymagane)", wymagane=False, podpowiedz="kwota w zł, np. 600,00") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="naleznosc_nieokreslona" value="1"> W umowie kwota należności nie jest określona</label></p>
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, wymagane=False) }}
       {{ wybierz("dzielo_na_rzecz_pracodawcy", "Dzieło wykonywane na rzecz własnego pracodawcy (tylko umowa o dzieło, wymagane)", opcje_dzielo_na_rzecz, wymagane=False) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2) }}
@@ -95,6 +97,8 @@
       {{ pole("obowiazuje_do", "Obowiązuje do", wartosc=wartosci_umowy.obowiazuje_do, wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy trwa", prefiks="skoryguj-") }}
       {{ wybierz_kup(opcje_kup, prefiks="skoryguj-", biezaca=wartosci_umowy.kup, dozwolone=kup_korekty_umowy) }}
       {{ pole("wymiar_etatu", "Wymiar etatu (tylko umowa o pracę, wymagane)", wartosc=wartosci_umowy.wymiar_etatu, wymagane=False, prefiks="skoryguj-", podpowiedz="licznik/mianownik, np. 1/2") }}
+      {{ pole("naleznosc_umowy", "Kwota należności w umowie (zlecenie, dzieło i powołanie, wymagane)", wartosc=wartosci_umowy.naleznosc_umowy, wymagane=False, prefiks="skoryguj-", podpowiedz="kwota w zł, np. 600,00") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="naleznosc_nieokreslona" value="1"{% if wartosci_umowy.naleznosc_nieokreslona %} checked{% endif %}> W umowie kwota należności nie jest określona</label></p>
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.zarzad_inny_platnik) }}
       {{ wybierz("dzielo_na_rzecz_pracodawcy", "Dzieło wykonywane na rzecz własnego pracodawcy (tylko umowa o dzieło, wymagane)", opcje_dzielo_na_rzecz, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.dzielo_na_rzecz_pracodawcy) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2, prefiks="skoryguj-", biezaca=wartosci_umowy.pit2) }}
@@ -196,35 +200,40 @@
   <details class="sekcja">
     <summary>Dane do zgłoszenia ZUA i ZZA: nazwisko rodowe, obywatelstwo, kody i adresy</summary>
     <p class="przytlumiony">Art. 36 ust. 10 ustawy o systemie ubezpieczeń społecznych: dane z dokumentów osoby, wpisuje się je raz na osobę. Bez nich zgłoszenie ZUA i ZZA odmawia. Płeć program czyta z PESEL-u.</p>
+    <form method="get" action="/kartoteka-placowa" class="formularz">
+      <label>PESEL osoby do wczytania zapisanych danych <input name="dane_pesel" value="{{ dane_pesel }}" inputmode="numeric" maxlength="11"></label>
+      <button type="submit">Wczytaj zapisane dane</button>
+    </form>
     {% call formularz("/kartoteka-placowa/dane-osoby", "wynik-dane-osoby", token_dane_osoby, "Zapisz dane") %}
-      {{ pole("pesel", "PESEL", podpowiedz="11 cyfr, pracownik albo właściciel w kartotece", prefiks="dane-") }}
-      {{ pole("nazwisko_rodowe", "Nazwisko rodowe", prefiks="dane-") }}
-      {{ pole("obywatelstwo", "Obywatelstwo", podpowiedz="np. POLSKIE, do 22 znaków", prefiks="dane-") }}
-      {{ pole("kod_zawodu", "Kod wykonywanego zawodu", podpowiedz="6 cyfr", tryb="numeric", wzorzec="[0-9]{6}", prefiks="dane-") }}
-      {{ pole("kod_oddzialu_nfz", "Kod oddziału NFZ", podpowiedz="np. 07R; kody 01R–16R", wzorzec="0[1-9]R|1[0-6]R", prefiks="dane-") }}
+      <input type="hidden" name="wczytano" value="{{ '1' if dane_pesel else '' }}">
+      {{ pole("pesel", "PESEL", podpowiedz="11 cyfr, pracownik albo właściciel w kartotece", wartosc=dane_pesel, prefiks="dane-") }}
+      {{ pole("nazwisko_rodowe", "Nazwisko rodowe", wartosc=dane_osoby.get("nazwisko_rodowe", ""), prefiks="dane-") }}
+      {{ pole("obywatelstwo", "Obywatelstwo", podpowiedz="np. POLSKIE, do 22 znaków", wartosc=dane_osoby.get("obywatelstwo", ""), prefiks="dane-") }}
+      {{ pole("kod_zawodu", "Kod wykonywanego zawodu", podpowiedz="6 cyfr", tryb="numeric", wzorzec="[0-9]{6}", wartosc=dane_osoby.get("kod_zawodu", ""), prefiks="dane-") }}
+      {{ pole("kod_oddzialu_nfz", "Kod oddziału NFZ", podpowiedz="np. 07R; kody 01R–16R", wzorzec="0[1-9]R|1[0-6]R", wartosc=dane_osoby.get("kod_oddzialu_nfz", ""), prefiks="dane-") }}
       <h3>Adres zameldowania</h3>
-      {{ pole("zameldowanie_kod", "Kod pocztowy", podpowiedz="5 cyfr, np. 00-001", prefiks="dane-") }}
-      {{ pole("zameldowanie_miejscowosc", "Miejscowość", podpowiedz="do 26 znaków", prefiks="dane-") }}
-      {{ pole("zameldowanie_gmina", "Gmina / dzielnica", wymagane=False, podpowiedz="do 26 znaków", prefiks="dane-") }}
-      {{ pole("zameldowanie_ulica", "Ulica", wymagane=False, podpowiedz="do 30 znaków, pusta, gdy miejscowość nie ma ulic", prefiks="dane-") }}
-      {{ pole("zameldowanie_dom", "Numer domu", podpowiedz="do 7 znaków", prefiks="dane-") }}
-      {{ pole("zameldowanie_lokal", "Numer lokalu", wymagane=False, podpowiedz="do 7 znaków", prefiks="dane-") }}
-      {{ pole("zameldowanie_telefon", "Telefon", wymagane=False, podpowiedz="do 12 znaków: cyfry, spacje, + i -", prefiks="dane-") }}
+      {{ pole("zameldowanie_kod", "Kod pocztowy", podpowiedz="5 cyfr, np. 00-001", wartosc=dane_osoby.get("zameldowanie_kod", ""), prefiks="dane-") }}
+      {{ pole("zameldowanie_miejscowosc", "Miejscowość", podpowiedz="do 26 znaków", wartosc=dane_osoby.get("zameldowanie_miejscowosc", ""), prefiks="dane-") }}
+      {{ pole("zameldowanie_gmina", "Gmina / dzielnica", wymagane=False, podpowiedz="do 26 znaków", wartosc=dane_osoby.get("zameldowanie_gmina", ""), prefiks="dane-") }}
+      {{ pole("zameldowanie_ulica", "Ulica", wymagane=False, podpowiedz="do 30 znaków, pusta, gdy miejscowość nie ma ulic", wartosc=dane_osoby.get("zameldowanie_ulica", ""), prefiks="dane-") }}
+      {{ pole("zameldowanie_dom", "Numer domu", podpowiedz="do 7 znaków", wartosc=dane_osoby.get("zameldowanie_dom", ""), prefiks="dane-") }}
+      {{ pole("zameldowanie_lokal", "Numer lokalu", wymagane=False, podpowiedz="do 7 znaków", wartosc=dane_osoby.get("zameldowanie_lokal", ""), prefiks="dane-") }}
+      {{ pole("zameldowanie_telefon", "Telefon", wymagane=False, podpowiedz="do 12 znaków: cyfry, spacje, + i -", wartosc=dane_osoby.get("zameldowanie_telefon", ""), prefiks="dane-") }}
       <h3>Adres zamieszkania (tylko gdy inny niż zameldowania)</h3>
-      {{ pole("zamieszkanie_kod", "Kod pocztowy", wymagane=False, podpowiedz="5 cyfr, np. 00-001", prefiks="dane-") }}
-      {{ pole("zamieszkanie_miejscowosc", "Miejscowość", wymagane=False, podpowiedz="do 26 znaków", prefiks="dane-") }}
-      {{ pole("zamieszkanie_gmina", "Gmina / dzielnica", wymagane=False, podpowiedz="do 26 znaków", prefiks="dane-") }}
-      {{ pole("zamieszkanie_ulica", "Ulica", wymagane=False, podpowiedz="do 30 znaków", prefiks="dane-") }}
-      {{ pole("zamieszkanie_dom", "Numer domu", wymagane=False, podpowiedz="do 7 znaków", prefiks="dane-") }}
-      {{ pole("zamieszkanie_lokal", "Numer lokalu", wymagane=False, podpowiedz="do 7 znaków", prefiks="dane-") }}
-      {{ pole("zamieszkanie_telefon", "Telefon", wymagane=False, podpowiedz="do 12 znaków: cyfry, spacje, + i -", prefiks="dane-") }}
+      {{ pole("zamieszkanie_kod", "Kod pocztowy", wymagane=False, podpowiedz="5 cyfr, np. 00-001", wartosc=dane_osoby.get("zamieszkanie_kod", ""), prefiks="dane-") }}
+      {{ pole("zamieszkanie_miejscowosc", "Miejscowość", wymagane=False, podpowiedz="do 26 znaków", wartosc=dane_osoby.get("zamieszkanie_miejscowosc", ""), prefiks="dane-") }}
+      {{ pole("zamieszkanie_gmina", "Gmina / dzielnica", wymagane=False, podpowiedz="do 26 znaków", wartosc=dane_osoby.get("zamieszkanie_gmina", ""), prefiks="dane-") }}
+      {{ pole("zamieszkanie_ulica", "Ulica", wymagane=False, podpowiedz="do 30 znaków", wartosc=dane_osoby.get("zamieszkanie_ulica", ""), prefiks="dane-") }}
+      {{ pole("zamieszkanie_dom", "Numer domu", wymagane=False, podpowiedz="do 7 znaków", wartosc=dane_osoby.get("zamieszkanie_dom", ""), prefiks="dane-") }}
+      {{ pole("zamieszkanie_lokal", "Numer lokalu", wymagane=False, podpowiedz="do 7 znaków", wartosc=dane_osoby.get("zamieszkanie_lokal", ""), prefiks="dane-") }}
+      {{ pole("zamieszkanie_telefon", "Telefon", wymagane=False, podpowiedz="do 12 znaków: cyfry, spacje, + i -", wartosc=dane_osoby.get("zamieszkanie_telefon", ""), prefiks="dane-") }}
       <h3>Adres do korespondencji (tylko gdy inny)</h3>
-      {{ pole("korespondencja_kod", "Kod pocztowy", wymagane=False, podpowiedz="5 cyfr, np. 00-001", prefiks="dane-") }}
-      {{ pole("korespondencja_miejscowosc", "Miejscowość", wymagane=False, podpowiedz="do 26 znaków", prefiks="dane-") }}
-      {{ pole("korespondencja_ulica", "Ulica", wymagane=False, podpowiedz="do 30 znaków", prefiks="dane-") }}
-      {{ pole("korespondencja_dom", "Numer domu", wymagane=False, podpowiedz="do 7 znaków", prefiks="dane-") }}
-      {{ pole("korespondencja_lokal", "Numer lokalu", wymagane=False, podpowiedz="do 7 znaków", prefiks="dane-") }}
-      {{ pole("korespondencja_telefon", "Telefon", wymagane=False, podpowiedz="do 12 znaków: cyfry, spacje, + i -", prefiks="dane-") }}
+      {{ pole("korespondencja_kod", "Kod pocztowy", wymagane=False, podpowiedz="5 cyfr, np. 00-001", wartosc=dane_osoby.get("korespondencja_kod", ""), prefiks="dane-") }}
+      {{ pole("korespondencja_miejscowosc", "Miejscowość", wymagane=False, podpowiedz="do 26 znaków", wartosc=dane_osoby.get("korespondencja_miejscowosc", ""), prefiks="dane-") }}
+      {{ pole("korespondencja_ulica", "Ulica", wymagane=False, podpowiedz="do 30 znaków", wartosc=dane_osoby.get("korespondencja_ulica", ""), prefiks="dane-") }}
+      {{ pole("korespondencja_dom", "Numer domu", wymagane=False, podpowiedz="do 7 znaków", wartosc=dane_osoby.get("korespondencja_dom", ""), prefiks="dane-") }}
+      {{ pole("korespondencja_lokal", "Numer lokalu", wymagane=False, podpowiedz="do 7 znaków", wartosc=dane_osoby.get("korespondencja_lokal", ""), prefiks="dane-") }}
+      {{ pole("korespondencja_telefon", "Telefon", wymagane=False, podpowiedz="do 12 znaków: cyfry, spacje, + i -", wartosc=dane_osoby.get("korespondencja_telefon", ""), prefiks="dane-") }}
     {% endcall %}
   </details>
   <details class="sekcja">
@@ -280,8 +289,13 @@
       {{ wybierz("ubezpieczony_id", "Osoba", osoby_podstawy, prefiks="podstawa-") }}
       {{ pole("miesiac_od", "Miesiąc od", podpowiedz="RRRR-MM, np. 2027-01", prefiks="podstawa-") }}
       {{ pole("miesiac_do", "Miesiąc do", wymagane=False, podpowiedz="RRRR-MM, ostatni miesiąc włącznie", prefiks="podstawa-") }}
-      <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1" checked> Okno trwa (bez końca)</label></p>
-      {{ pole("kwota", "Kwota za miesiąc (zł)", podpowiedz="np. 4950,00; nie niższa niż minimalne wynagrodzenie", prefiks="podstawa-") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1"> Okno trwa (bez końca)</label></p>
+      {{ pole("kwota", "Kwota za miesiąc (zł)", podpowiedz="np. 4950,00; rzeczywista podstawa z etatu za miesiąc; poniżej minimalnego wynagrodzenia program odmawia", prefiks="podstawa-") }}
+    {% endcall %}
+    {% call formularz("/kartoteka-placowa/podstawa-etatu-zamknij", "wynik-podstawa-etatu-zamknij", token_podstawa_etatu_zamknij, "Zamknij podstawę z etatu") %}
+      {{ wybierz("ubezpieczony_id", "Osoba", osoby_podstawy, prefiks="zamknij-podstawa-") }}
+      {{ pole("miesiac_do", "Ostatni miesiąc okna", prefiks="zamknij-podstawa-", podpowiedz="RRRR-MM, np. 2027-12") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące po końcu okna, które zamknięcie przelicza (bez zaznaczenia zamknięcie odmawia)</label></p>
     {% endcall %}
   </details>
 </section>

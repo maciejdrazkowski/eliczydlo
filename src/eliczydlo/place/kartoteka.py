@@ -69,7 +69,8 @@ _SQL_UMOWY = (
     "u.obowiazuje_od, u.obowiazuje_do, u.wynagradzany, u.kod_tytulu, u.kup, "
     "u.pit2, u.ppk, u.oswiadczenie_innego_tytulu, u.oswiadczenie_data, "
     "u.zarzad_inny_platnik, u.wymiar_etatu, u.pit2_platnikow, u.wniosek_31c, u.ppk_rezygnacja, "
-    "z.rodzaj, z.data_oswiadczenia, z.rok_od, z.dzieci, u.dzielo_na_rzecz_pracodawcy "
+    "z.rodzaj, z.data_oswiadczenia, z.rok_od, z.dzieci, u.dzielo_na_rzecz_pracodawcy, "
+    "u.naleznosc_umowy, u.naleznosc_nieokreslona "
     "FROM umowa_placowa AS u JOIN ubezpieczony AS p ON p.id = u.ubezpieczony_id "
     "LEFT JOIN umowa_zwolnienie_art21 AS z ON z.umowa_placowa_id = u.id "
 )
@@ -117,6 +118,11 @@ class UmowaPlacowa:
     #: Dzieło wykonywane na rzecz własnego pracodawcy (art. 8 ust. 2a); `None` przy innym rodzaju
     #: i przy dziele bez odpowiedzi sprzed migracji 0219.
     dzielo_na_rzecz_pracodawcy: bool | None = None
+    #: Kwota należności określona w umowie zlecenia, dzieła albo powołania, od której zależy ryczałt 12 % (art. 30
+    #: ust. 1 pkt 5a ustawy o PIT). `None` przy odpowiedzi „nieokreślona” i przy braku odpowiedzi.
+    naleznosc_umowy: Decimal | None = None
+    #: Odpowiedź „w umowie kwota nie jest określona”. Razem z `naleznosc_umowy` równe `None`: brak odpowiedzi.
+    naleznosc_nieokreslona: bool = False
 
 
 @dataclass(frozen=True)
@@ -339,6 +345,8 @@ def _z_wiersza(conn: sqlite3.Connection, w: tuple) -> UmowaPlacowa:
         zwolnienie_rok_od=None if w[22] is None else int(w[22]),
         zwolnienie_dzieci=None if w[23] is None else int(w[23]),
         dzielo_na_rzecz_pracodawcy=None if w[24] is None else bool(w[24]),
+        naleznosc_umowy=None if w[25] is None else Decimal(w[25]),
+        naleznosc_nieokreslona=bool(w[26]),
     )
 
 
@@ -489,24 +497,82 @@ def ma_umowe_o_prace_w_miesiacu(conn: sqlite3.Connection, ubezpieczony_id: int, 
     )
 
 
+def _kwota_umowy_do_bazy(kwota: Decimal | None) -> str | None:
+    """Kwota należności z umowy jako tekst z dwoma miejscami po przecinku, jak kwoty pozycji."""
+    return None if kwota is None else str(kwota.quantize(Decimal("0.01")))
+
+
+def ryczalt_wedlug_umowy(
+    conn: sqlite3.Connection,
+    *,
+    umowa_id: int,
+    miesiac_naleznosci: str,
+    brutto: Decimal,
+) -> bool | None:
+    """Predykat ryczałtu 12 % (art. 30 ust. 1 pkt 5a) z kwotą należności z UMOWY, nie z pozycji (pozycja może być
+    jedną z rat). Osobą pracownika płatnika jest ta, która ma umowę o pracę w tym miesiącu. `brutto` to
+    wynagrodzenie pozycji w gotówce, bez natury; 12 % liczy się od całego przychodu z naturą.
+
+    `None` to brak rozstrzygnięcia: zlecenie albo dzieło z wynagrodzeniem dodatnim, a powołanie z wynagrodzeniem
+    w progu, bez kwoty i bez odpowiedzi „nieokreślona”. Program nie wybiera wtedy stawki za użytkownika; wołający
+    decyduje, czy odmówić (dodanie pozycji) czy uznać zapis pozycji sprzed migracji (zatwierdzenie).
+
+    Wynagrodzenie większe od kwoty z umowy, która mieści się w progu, to odmowa i przy dodaniu, i przy
+    zatwierdzeniu: kwota jest nieaktualna, a od niej zależy ryczałt."""
+    wiersz = conn.execute(
+        "SELECT rodzaj, ubezpieczony_id, naleznosc_umowy, naleznosc_nieokreslona FROM umowa_placowa WHERE id = ?",
+        (umowa_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma umowy nr {umowa_id}.", kod="place.umowa")
+    rodzaj, ubezpieczony_id, naleznosc_tekst, nieokreslona = wiersz
+    pierwszy, ostatni = granice_miesiaca(miesiac_naleznosci)
+    prog = rejestr_regul.wartosc(rejestr_regul.RYCZALT_ZLECENIA_PROG, pierwszy)
+    pracownik = ma_umowe_o_prace_w_miesiacu(conn, int(ubezpieczony_id), pierwszy, ostatni)
+    naleznosc = None if naleznosc_tekst is None else Decimal(naleznosc_tekst)
+    if (
+        naleznosc is None
+        and not int(nieokreslona)
+        and not pracownik
+        and brutto > Decimal("0")
+        and (rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") or (rodzaj == "powolanie" and brutto <= prog))
+    ):
+        return None
+    if not pracownik and naleznosc is not None and naleznosc <= prog and brutto > naleznosc:
+        raise NieprawidloweDaneError(
+            f"Wynagrodzenie pozycji {brutto} zł przekracza kwotę należności z umowy nr {umowa_id} "
+            f"({naleznosc} zł), a ta kwota mieści się w progu {prog} zł, od którego zależy ryczałt 12 % "
+            "(art. 30 ust. 1 pkt 5a ustawy o PIT). Kwota z umowy jest nieaktualna: program nie wybiera między nią "
+            f"a pozycją. Popraw kwotę należności (`place umowa skoryguj --id {umowa_id} --naleznosc KWOTA`, "
+            "w oknie albo na stronie) i dopiero potem dodaj pozycję; gdy już jest na liście, zatwierdź listę ponownie.",
+            kod="place.naleznosc",
+        )
+    return obliczenia.czy_ryczalt_zlecenia(
+        rodzaj, brutto, naleznosc, prog, pracownik_platnika=pracownik
+    )
+
+
 def pozycja_idzie_ryczaltem(
     conn: sqlite3.Connection,
     *,
-    ubezpieczony_id: int,
-    rodzaj: str,
+    umowa_id: int,
     miesiac_naleznosci: str,
-    przychod: Decimal,
+    brutto: Decimal,
 ) -> bool:
-    """Jedna reguła ryczałtu dla listy, PIT-8AR i PIT-11: próg z rejestru na dzień miesiąca należności,
-    a osobą pracownika płatnika jest ta, która ma umowę o pracę w tym miesiącu."""
-    pierwszy, ostatni = granice_miesiaca(miesiac_naleznosci)
-    prog = rejestr_regul.wartosc(rejestr_regul.RYCZALT_ZLECENIA_PROG, pierwszy)
-    return obliczenia.czy_ryczalt_zlecenia(
-        rodzaj,
-        przychod,
-        prog,
-        pracownik_platnika=ma_umowe_o_prace_w_miesiacu(conn, ubezpieczony_id, pierwszy, ostatni),
+    """Predykat ryczałtu przy DODANIU pozycji. Brak rozstrzygnięcia z `ryczalt_wedlug_umowy` (umowa bez kwoty
+    i bez odpowiedzi „nieokreślona”) odmawia z komunikatem: program nie wybiera stawki za użytkownika."""
+    wynik = ryczalt_wedlug_umowy(
+        conn, umowa_id=umowa_id, miesiac_naleznosci=miesiac_naleznosci, brutto=brutto
     )
+    if wynik is None:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa_id} nie ma kwoty należności ani odpowiedzi, że nie jest określona. Od tej kwoty "
+            "zależy ryczałt 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT), więc program nie wybiera stawki. "
+            f"Uzupełnij umowę: place umowa skoryguj --id {umowa_id} --naleznosc KWOTA "
+            "albo --naleznosc-nieokreslona.",
+            kod="place.naleznosc",
+        )
+    return wynik
 
 
 def pobierz_umowe(conn: sqlite3.Connection, umowa_id: int) -> UmowaPlacowa | None:
@@ -622,6 +688,8 @@ def wstaw_umowe(
     pit2_platnikow: int = 1,
     wniosek_31c: bool = False,
     dzielo_na_rzecz_pracodawcy: bool | None,
+    naleznosc_umowy: Decimal | None = None,
+    naleznosc_nieokreslona: bool = False,
 ) -> int:
     """Zapisuje umowę i jej zakres składek. Wywołuje to wyłącznie `uslugi.place`
     w jednej transakcji z osobą i dziennikiem."""
@@ -629,8 +697,9 @@ def wstaw_umowe(
         "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, "
         "obowiazuje_do, wynagradzany, kod_tytulu, kup, pit2, ppk, "
         "oswiadczenie_innego_tytulu, oswiadczenie_data, zarzad_inny_platnik, wymiar_etatu, "
-        "pit2_platnikow, wniosek_31c, ppk_rezygnacja, dzielo_na_rzecz_pracodawcy) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "pit2_platnikow, wniosek_31c, ppk_rezygnacja, dzielo_na_rzecz_pracodawcy, "
+        "naleznosc_umowy, naleznosc_nieokreslona) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             ubezpieczony_id,
             rodzaj,
@@ -649,6 +718,8 @@ def wstaw_umowe(
             int(wniosek_31c),
             None if ppk_rezygnacja is None else ppk_rezygnacja.isoformat(),
             None if dzielo_na_rzecz_pracodawcy is None else int(dzielo_na_rzecz_pracodawcy),
+            _kwota_umowy_do_bazy(naleznosc_umowy),
+            int(naleznosc_nieokreslona),
         ),
     )
     umowa_id = wymagany_lastrowid(kursor)
@@ -680,6 +751,8 @@ def aktualizuj_umowe(
     pit2_platnikow: int = 1,
     wniosek_31c: bool = False,
     dzielo_na_rzecz_pracodawcy: bool | None,
+    naleznosc_umowy: Decimal | None = None,
+    naleznosc_nieokreslona: bool = False,
 ) -> None:
     """Korekta pól umowy i jej zakresu. Wyzwalacz nakładania pilnuje zmiany dat
     i rodzaju; usługa pilnuje reszty przed zapisem. Zakres wymienia się w całości."""
@@ -688,7 +761,7 @@ def aktualizuj_umowe(
         "wynagradzany = ?, kod_tytulu = ?, kup = ?, pit2 = ?, ppk = ?, "
         "oswiadczenie_innego_tytulu = ?, oswiadczenie_data = ?, zarzad_inny_platnik = ?, "
         "wymiar_etatu = ?, pit2_platnikow = ?, wniosek_31c = ?, ppk_rezygnacja = ?, "
-        "dzielo_na_rzecz_pracodawcy = ? WHERE id = ?",
+        "dzielo_na_rzecz_pracodawcy = ?, naleznosc_umowy = ?, naleznosc_nieokreslona = ? WHERE id = ?",
         (
             rodzaj,
             od.isoformat(),
@@ -706,6 +779,8 @@ def aktualizuj_umowe(
             int(wniosek_31c),
             None if ppk_rezygnacja is None else ppk_rezygnacja.isoformat(),
             None if dzielo_na_rzecz_pracodawcy is None else int(dzielo_na_rzecz_pracodawcy),
+            _kwota_umowy_do_bazy(naleznosc_umowy),
+            int(naleznosc_nieokreslona),
             umowa_id,
         ),
     )
@@ -837,7 +912,8 @@ def _ubezpieczeni_roku(
     zgloszone: list[UmowaPlacowa], rok: int, dodatkowe_miesiace: frozenset[int] = frozenset()
 ) -> tuple[int, int]:
     """`(suma ubezpieczonych do wypadkowego z miesięcy, liczba miesięcy ze zgłoszeniem)` jednego roku.
-    `dodatkowe_miesiace` to miesiące, w których płatnik był zgłoszony bez żadnej umowy (właściciel JDG)."""
+    `dodatkowe_miesiace` to miesiące, w których właściciel JDG podlega ubezpieczeniu wypadkowemu. Liczy się tam jako
+    jedna osoba, bo jego składkę wypadkową niesie okres ubezpieczenia (art. 28 ust. 3 ustawy wypadkowej)."""
     miesiace = 0
     ubezpieczonych = 0
     for miesiac in range(1, 13):
@@ -851,12 +927,20 @@ def _ubezpieczeni_roku(
             continue
         miesiace += 1
         ubezpieczonych += len({u.ubezpieczony_id for u in nachodzace if "wypadkowe" in u.zakres})
+        if miesiac in dodatkowe_miesiace:
+            ubezpieczonych += 1
     return ubezpieczonych, miesiace
 
 
 def _miesiace_wlasciciela_roku(conn: sqlite3.Connection, rok: int) -> frozenset[int]:
-    """Miesiące roku, w których właściciel JDG ma okres ubezpieczenia (`okres_ubezpieczenia`)."""
-    okresy = conn.execute("SELECT obowiazuje_od, obowiazuje_do FROM okres_ubezpieczenia").fetchall()
+    """Miesiące roku, w których właściciel JDG podlega ubezpieczeniu wypadkowemu: jego okres ubezpieczenia
+    obejmuje miesiąc i ma składkę wypadkową w zakresie (`zakres_skladek_okresu`). Okres bez wypadkowego (zdrowotna
+    sama, ulga na start, zbieg z etatem) nie daje ani osoby, ani miesiąca w średniej."""
+    okresy = conn.execute(
+        "SELECT o.obowiazuje_od, o.obowiazuje_do FROM okres_ubezpieczenia o "
+        "WHERE EXISTS (SELECT 1 FROM zakres_skladek_okresu z "
+        "WHERE z.okres_ubezpieczenia_id = o.id AND z.skladka = 'wypadkowe')"
+    ).fetchall()
     return frozenset(
         m
         for m in range(1, 13)
@@ -877,7 +961,6 @@ def liczba_ubezpieczonych_do_stopy(
     zgłoszenia w tamtym roku ma liczbę z miesiąca, w którym zgłosił się pierwszy raz. Właściciela JDG
     nie ma w umowach, więc `dolicz_wlasciciela` dodaje jedną osobę w każdym miesiącu."""
     zgloszone = [u for u in lista_umow(conn) if u.kod_tytulu is not None]
-    wlasciciel = 1 if dolicz_wlasciciela else 0
     rok = (dzien.year if dzien.month >= 4 else dzien.year - 1) - 1
     miesiace_wlasciciela: frozenset[int] = frozenset()
     poczatki = [u.obowiazuje_od for u in zgloszone]
@@ -887,11 +970,26 @@ def liczba_ubezpieczonych_do_stopy(
         miesiace_wlasciciela = _miesiace_wlasciciela_roku(conn, rok)
     suma, miesiace = _ubezpieczeni_roku(zgloszone, rok, miesiace_wlasciciela)
     if miesiace:
-        return Fraction(suma, miesiace) + wlasciciel
+        return Fraction(suma, miesiace)
     if not poczatki:
-        return Fraction(wlasciciel)
+        return Fraction(0)
     pierwszy, ostatni = granice_miesiaca(min(poczatki).strftime("%Y-%m"))
-    return Fraction(liczba_zgloszonych_do_wypadkowego(conn, pierwszy, ostatni) + wlasciciel)
+    wlasciciel_w_pierwszym = 1 if dolicz_wlasciciela and _wlasciciel_wypadkowy_w(conn, pierwszy, ostatni) else 0
+    return Fraction(liczba_zgloszonych_do_wypadkowego(conn, pierwszy, ostatni) + wlasciciel_w_pierwszym)
+
+
+def _wlasciciel_wypadkowy_w(conn: sqlite3.Connection, pierwszy: date, ostatni: date) -> bool:
+    """Czy właściciel JDG podlega ubezpieczeniu wypadkowemu w jakimkolwiek dniu z `pierwszy`..`ostatni`."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM okres_ubezpieczenia o "
+            "WHERE o.obowiazuje_od <= ? AND COALESCE(o.obowiazuje_do, ?) >= ? "
+            "AND EXISTS (SELECT 1 FROM zakres_skladek_okresu z "
+            "WHERE z.okres_ubezpieczenia_id = o.id AND z.skladka = 'wypadkowe') LIMIT 1",
+            (ostatni.isoformat(), _KONIEC_SWIATA, pierwszy.isoformat()),
+        ).fetchone()
+        is not None
+    )
 
 
 def lata_z_informacja_iwa(
@@ -916,7 +1014,6 @@ def lata_z_informacja_iwa(
     for rok in range(min(u.obowiazuje_od.year for u in zgloszone), dzisiaj.year + 1):
         miesiace_wlasciciela = _miesiace_wlasciciela_roku(conn, rok) if dolicz_wlasciciela else frozenset()
         ubezpieczonych, miesiace = _ubezpieczeni_roku(zgloszone, rok, miesiace_wlasciciela)
-        ubezpieczonych += len(miesiace_wlasciciela)
         # Próg z art. 28 ust. 2 ustawy wypadkowej: płatnik zgłaszający co najmniej tylu ubezpieczonych ma stopę ustalaną
         # przez ZUS i przekazuje informację ZUS-IWA (art. 31 ust. 6).
         prog = int(rejestr_regul.wartosc(rejestr_regul.WYPADKOWA_PROG_IWA_UBEZPIECZONYCH, date(rok, 1, 1)))

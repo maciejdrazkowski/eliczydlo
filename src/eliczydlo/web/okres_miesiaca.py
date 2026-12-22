@@ -278,8 +278,9 @@ def odpowiedz_wyniku(
 ) -> Response:
     """Fragment `_wynik.html` dla operacji lokalnej z tokenem:
     odmowa (`blad` w wyniku) ma status 200 jak w pulpicie, a trwająca
-    operacja (`w_toku`) 409. `odswiez_widok` po udanej zmianie przeładowuje
-    widok przez `HX-Refresh`, żeby lista na nim nie czekała na kliknięcie.
+    operacja (`w_toku`) 409. `odswiez_widok` (domyślnie wyłączone) po udanej
+    zmianie przeładowuje widok przez `HX-Refresh`; włącza go tylko trasa, której wynik jest samym potwierdzeniem,
+    bez kwoty, pliku, skrótu i ostrzeżenia.
     `odnow_token` (id pola `token_operacji` formularza) dostaje nowy token po każdym wyniku, poza `w_toku`:
     token zużyty przez operację lokalną daje przy kolejnym wysłaniu powtórkę, a nie nowy zapis."""
     odpowiedz = SZABLONY.TemplateResponse(

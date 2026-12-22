@@ -796,7 +796,8 @@ def test_pulpit_pokazuje_odsetki_i_odmowe_odsetek(qtbot):
                 na_dzien=date(2026, 12, 21),
                 pozycje=(
                     _z_odsetkami(zaleglosc("10000", date(2026, 11, 20)), date(2026, 12, 21)),
-                    _z_odsetkami(zaleglosc("500", date(2026, 2, 20)), date(2026, 3, 20)),
+                    # Termin przed 8.05.2025: brak okna stawki w rejestrze, więc odsetki to odmowa.
+                    _z_odsetkami(zaleglosc("500", date(2025, 5, 6)), date(2026, 3, 20)),
                 ),
                 nie_sprawdzono=(),
             ),

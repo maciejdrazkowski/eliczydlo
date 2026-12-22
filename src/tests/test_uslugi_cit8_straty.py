@@ -201,14 +201,17 @@ def test_termin_cit8_za_2026_to_31_03_2027():
 
 
 def test_odliczona_wczesniej_w_cit8o_to_suma_odliczen_z_lat_przed_rokiem(spolka):
-    # Strata z 2023 r. 100 000 zł: 50 000 zł za 2024 r. przed 2026 r. Załącznik CIT-8/O za 2026 r.
-    # pokazuje 50 000 zł odliczone wcześniej i 50 000 zł do odliczenia.
+    # Strata z 2023 r. 100 000 zł. Wcześniej: 30 000 zł za 2024 r. i 15 000 zł za 2025 r., razem 45 000 zł.
+    # Za 2026 r.: 40 000 zł. Załącznik CIT-8/O za 2026 r. pokazuje 40 000 zł w roku i 45 000 zł wcześniej.
+    # Limity ręcznie: 50% z 100 000 zł to 50 000 zł w roku; po 2025 r. zostaje 55 000 zł, więc 40 000 zł mieści się.
+    # Suma wcześniejszych (45 000) różni się od kwoty jednego roku (15 000 albo 30 000) i od kwoty za 2026 r.
     conn, cfg = spolka
     _zapisz(conn, cfg, 2023, "100000,00")
-    _odlicz(conn, cfg, rok_powstania=2023, rok=2024, kwota="50000,00")
-    _odlicz(conn, cfg, rok_powstania=2023, rok=2026, kwota="50000,00")
+    _odlicz(conn, cfg, rok_powstania=2023, rok=2024, kwota="30000,00")
+    _odlicz(conn, cfg, rok_powstania=2023, rok=2025, kwota="15000,00")
+    _odlicz(conn, cfg, rok_powstania=2023, rok=2026, kwota="40000,00")
     rzedy = [(s.rok_powstania, k, w) for s, k, w in cit_straty.odliczenia_roku(conn, 2026)]
-    assert rzedy == [(2023, Decimal("50000"), Decimal("50000"))]
+    assert rzedy == [(2023, Decimal("40000"), Decimal("45000"))]
 
 
 def test_odliczenie_za_2026_po_dwoch_odliczeniach_po_50_odmowa_bez_zapisu(spolka):
@@ -377,6 +380,18 @@ def test_usuniecie_straty_z_zamknietego_roku_odmawia_bez_zmiany(spolka):
     assert blad.value.kod == "podatki.cit_strata_zamknieta"
     assert _straty(conn) == [(2026, 3000000, "zamkniety_rok")]
     assert _dziennik(conn, "cit_strata_usunieta") == 0
+
+
+def test_reczny_zapis_straty_z_zamknietego_roku_odmawia_bez_zmiany(spolka):
+    # Strata 30 000 zł z 2026 r. przyszła z eksportu zamkniętego zeznania. Ręczny wpis 1 000 zł za ten sam rok
+    # odmawia: kwota i źródło zostają bez zmiany, a dziennik nie dostaje wpisu o zapisie.
+    conn, cfg = spolka
+    _uzgodnij(conn, na_dzien=date(2027, 4, 1), dochod="-30000")
+    with pytest.raises(PodatkiError) as blad:
+        _zapisz(conn, cfg, 2026, "1000,00")
+    assert blad.value.kod == "podatki.cit_strata_zamknieta"
+    assert _straty(conn) == [(2026, 3000000, "zamkniety_rok")]
+    assert _dziennik(conn, "cit_strata_zapisana") == 0
 
 
 def test_usuniecie_nieistniejacej_straty_odmawia(spolka):

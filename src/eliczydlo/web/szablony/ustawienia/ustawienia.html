@@ -13,7 +13,7 @@
     </div>
     <p>Środowisko tej sesji: <strong>{{ biezace|upper }}</strong></p>
     <p class="przytlumiony">Wybór dotyczy tej sesji i tego podmiotu; nowe logowanie zaczyna od środowiska domyślnego z config.toml. Operacje wysyłane do KSeF (pobranie, wysyłka faktur i JPK) biorą środowisko z chwili zlecenia.</p>
-    {{ komunikat("uwaga", skutek) }}
+    {{ komunikat("uwaga", "Po przełączeniu na " ~ (docelowe|upper) ~ ": " ~ skutek) }}
     {% call formularz("/ustawienia/srodowisko-ksef", "wynik-srodowiska", token_srodowiska, "Zmień środowisko KSeF na " ~ (docelowe|upper)) %}
       <input type="hidden" name="nowe" value="{{ docelowe }}">
       <p class="pole"><label for="potwierdzenie">Aby potwierdzić, wpisz: <code>{{ fraza }}</code></label>

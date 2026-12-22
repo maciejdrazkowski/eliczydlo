@@ -86,7 +86,7 @@ class ListaZaplatKasowychDialog(QDialog):
         self._tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         for wiersz, z in enumerate(self._zaplaty):
             komorki = (
-                "sprzedaż" if z.rodzaj == "sprzedaz" else "zakup",
+                {"sprzedaz": "sprzedaż", "zakup": "zakup", "bez_rachunku": "zakup, gotówka"}[z.rodzaj],
                 str(z.id),
                 z.data_zaplaty,
                 f"{z.kwota_brutto} zł",

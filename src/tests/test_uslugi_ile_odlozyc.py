@@ -48,6 +48,7 @@ from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import okres_dzialalnosci as uslugi_okres
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
@@ -67,14 +68,17 @@ from tests.pomocnicze_ile_odlozyc import (
 _DZISIAJ = date(2026, 3, 25)
 
 
-def _cfg(tmp_path, *, od: date = date(2026, 1, 1)) -> Konfiguracja:
+def _cfg(tmp_path, *, od: date = date(2026, 1, 1), koniec: date | None = None) -> Konfiguracja:
+    dzialalnosc = {"data_rozpoczecia": od}
+    if koniec is not None:
+        dzialalnosc["data_zakonczenia"] = koniec
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
             "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
-            "dzialalnosc": {"data_rozpoczecia": od},
+            "dzialalnosc": dzialalnosc,
             "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "jpk": {},
         },
@@ -301,6 +305,85 @@ def test_zestawienie_wplacone_odejmuje_od_naleznych(tmp_path, conn):
     assert zdrowotna.roznica == Decimal("747.50")
 
 
+def test_zestawienie_bez_wpisu_p39_za_luty_daje_nieznany_wiersz_vat(tmp_path, conn):
+    """Brak wpisu P_39 za luty to jeden nieznany miesiąc: wiersz VAT jest „nieznany” z powodem, a zestawienie
+    nie wywraca się w całości. Wiersze pozostałe (PIT, składka, CIT) zostają w odpowiedzi."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    conn.execute("DELETE FROM jpk_nadwyzka_otwarcia WHERE okres = '2026-02'")
+    conn.commit()
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    assert len(dane.wiersze) == 4
+    vat = dane.wiersze[0]
+    assert vat.nalezne.status == "nieznana"
+    assert "za 2026-02" in vat.nalezne.powod
+    assert vat.nalezne.napis() == "—"
+
+
+def test_zestawienie_obnizenie_nieaktualne_daje_nieznany_wiersz_vat_a_reszta_zostaje(tmp_path, conn, monkeypatch):
+    """Obniżenie art. 108d liczone z innego P_51 odmawia (`jpk.obnizenie_nieaktualne`). Przy marcu P_51 to 230 zł
+    (jak w teście wpłat), więc wpis z Z = 100 zł jest nieaktualny. Odmowa idzie do wiersza VAT jako „nieznana” z powodem,
+    a PIT zostaje policzony: zestawienie nie pada w całości."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 4, 15),
+        okres="2026-03",
+        kwota=Decimal("190.00"),
+    )
+
+    def obnizenie_nieaktualne(*_a, **_k):
+        raise NieprawidloweDaneError(
+            "Obniżenie za 2026-03 liczy się z Z = 100 zł, a P_51 wynosi 230 zł.",
+            kod="jpk.obnizenie_nieaktualne",
+        )
+
+    monkeypatch.setattr(jpk_dane, "nalezny_vat_po_obnizeniu", obnizenie_nieaktualne)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    vat, pit, _zdrowotna, _cit = dane.wiersze
+    assert vat.nalezne.status == "nieznana"
+    assert "Z = 100 zł" in vat.nalezne.powod
+    assert vat.roznica is None
+    assert pit.roznica_tekst == "wyrównane"
+def test_zestawienie_po_zakonczeniu_nie_liczy_pit_i_skladki_za_miesiace_po_koncu(tmp_path, conn):
+    """Działalność kończy się 28.02.2026, a faktura z marca (wystawiona po zakończeniu) niesie VAT 230,00 zł.
+    Zestawienie na 2026-03-25 zostawia VAT do marca. PIT liczy się tylko do lutego, a dochodu w styczniu i lutym nie ma,
+    więc 0,00 zł. Składka: styczeń 314,96 zł (minimum) + luty 432,54 zł = 747,50 zł. Składki za marzec (432,54 zł) nie ma.
+    Wcześniej odmowa za marzec psuła całe zestawienie."""
+    cfg = _cfg(tmp_path, koniec=date(2026, 2, 28))
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    vat, pit, zdrowotna, _cit = dane.wiersze
+    assert vat.nalezne.kwota == Decimal("230.00")
+    assert pit.nalezne.kwota == Decimal("0.00")
+    assert zdrowotna.nalezne.kwota == Decimal("747.50")
+
+
+def test_ile_odlozyc_po_zakonczeniu_pit_i_zdrowotna_nie_dotycza(tmp_path, conn):
+    """Za marzec 2026 przy zakończeniu 28.02.2026 zaliczka PIT i składka zdrowotna to „nie dotyczy”, czyli prawdziwe
+    zero, a nie „—”. Zdanie z powodem jest to samo co na Płatnościach."""
+    cfg = _cfg(tmp_path, koniec=date(2026, 2, 28))
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.pit.status == "nie_dotyczy"
+    assert dane.zdrowotna.status == "nie_dotyczy"
+    assert dane.pit.powod == uslugi_okres.tekst_po_zakonczeniu(date(2026, 2, 28), "2026-03")
+
+
 def test_zestawienie_miesiace_przyszle_nie_sa_wliczane(tmp_path, conn):
     """Na 2026-03-25 należne liczone są do marca, choć rejestr VAT ma
     kwoty tylko w marcu; uwaga mówi do kiedy liczono."""
@@ -350,6 +433,7 @@ def _profil_kwartalny(conn, *, od: date) -> None:
         forma_opodatkowania="liniowy",
         status_vat="czynny",
         czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
         adres_urzedu="ul. Jagiellońska 15, 03-719 Warszawa",

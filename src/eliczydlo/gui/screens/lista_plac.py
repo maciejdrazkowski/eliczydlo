@@ -503,7 +503,9 @@ class EkranListaPlac(QWidget):
         super().__init__(parent)
         self._cfg = cfg
         self._watek = watek
-        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
+        self._kontekst = PowlokaEkranu(
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony, na_odswiezenie_kopii=self._pokaz
+        )
         self._listy: tuple[ListaPlac, ...] = ()
         # Tekst stanu księgowania każdej listy z usługi (`listy_ze_stanem_ksiegowania`), po id listy.
         self._stany: dict[int, str] = {}
@@ -739,6 +741,11 @@ class EkranListaPlac(QWidget):
             _POL_USUN_POZYCJE,
         ):
             # Zapis przeładowuje listy, umowy i wybraną listę; zasłona zdejmie się po nich.
+            if id_polecenia == _POL_DODAJ_POZYCJE:
+                # Uwagi bez odmowy (np. zero wpłat PPK 55+ bez wniosku) wracają w wyniku, więc okno je pokazuje.
+                uwagi: tuple[str, ...] = wynik.uwagi  # type: ignore[attr-defined]
+                if uwagi:
+                    QMessageBox.information(self, "Pozycja listy płac", "\n".join(uwagi))
             if id_polecenia == _POL_DODAJ_NIEOBECNOSC:
                 _pokaz_wynik_nieobecnosci(self, wynik)  # type: ignore[arg-type]
             if id_polecenia == _POL_DODAJ_EKWIWALENT:
