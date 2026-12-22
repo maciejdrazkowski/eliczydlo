@@ -125,7 +125,8 @@ def test_pojazd_z_formularza_z_szacunkiem_zapisuje_zrodlo_szacunku(klient, csrf_
     )
 
     assert odp.status_code == 200
-    assert "proporcja 40 %" in odp.text
+    assert "odliczenie 40 %" in odp.text
+    assert "proporcja art. 90 80 %" in odp.text
     assert "szacunek z art. 90 ust. 8" in odp.text
     k_43, podstawa = baza_ksiegowa.execute(
         "SELECT k_43, podstawa_czesciowego FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)

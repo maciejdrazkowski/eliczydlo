@@ -484,7 +484,9 @@ def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
         "FROM rejestr_vat_zmiana_przeznaczenia z "
         "JOIN rejestr_vat_pojazd p ON p.faktura_zakupu_id = z.faktura_zakupu_id "
         "JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = z.faktura_zakupu_id "
-        "WHERE z.prawo_do_odliczenia = 'pelne' AND z.podstawa_pelnego = 'ewidencja'"
+        # Podstawę pełnego użycia zapisuje się także przy proporcji poniżej 100 % (wtedy prawo to `czesciowe` z
+        # odliczeniem udział × proporcja), więc rozpoznaje ją podstawa, a nie prawo.
+        "WHERE z.podstawa_pelnego = 'ewidencja'"
     ).fetchall():
         dzien = date.fromisoformat(w["data_zmiany"])
         zdarzenia.append(
@@ -1479,6 +1481,7 @@ def _zapisz_zmiane_pojazdu(
     # Bez metody JPK program nie wie, w której deklaracji wejdzie korekta (art. 90b ust. 4): odmowa przed zapisem.
     _okres_rozliczeniowy(conn, data_zmiany)
     # Efektywny udział 1 to pełne odliczenie, a każdy inny (np. 50 % razy proporcja 80 %) to częściowe z tą proporcją.
+    # Podstawa pełnego użycia zostaje zapisana także przy `czesciowe`: rozpoznaje ją VAT-26 i odczyt pojazdu.
     cur = conn.execute(
         "INSERT INTO rejestr_vat_zmiana_przeznaczenia (faktura_zakupu_id, data_zmiany, "
         "prawo_do_odliczenia, proporcja_odliczenia, podstawa_pelnego) VALUES (?, ?, ?, ?, ?)",
@@ -2439,7 +2442,6 @@ ZDANIE_WYBORU_ZRODLA = (
     "Źródło wpisz poleceniem `korekty-vat zrodlo uzupelnij --faktura-zakup <numer> --podstawa <źródło>`, gdzie "
     "źródło to art90, szacunek_ust8, pojazd_86a albo prewspolczynnik_86_2a. Kwoty wiersza się nie zmienią."
 )
-_PRAWO_TEKST = {"pelne": "pełne", "czesciowe": "częściowe", "brak": "brak"}
 
 
 @dataclass(frozen=True)
@@ -2566,8 +2568,10 @@ def _zdanie_po_uzupelnieniu(conn: sqlite3.Connection, faktura_zakupu_id: int) ->
 
 
 def zdanie_pojazdu_vat(conn: sqlite3.Connection, faktura_zakupu_id: int) -> str:
-    """Odczyt pojazdu zapisanego przez `wejscie_pojazdu`: udział, prawo do odliczenia i proporcja ze źródłem, z wiersza
-    rejestru. Ta sama treść w CLI, oknie i na stronie, więc zapis i odczyt widać w tej samej rozmowie."""
+    """Odczyt pojazdu zapisanego przez `wejscie_pojazdu` i jego zmiany (art. 90b): udział VAT, odliczenie i proporcję
+    art. 90 z chwili nabycia. Zapisane odliczenie to udział razy proporcja (art. 86a ust. 1 i 3 w związku z art. 90),
+    więc proporcję wyciąga się dzieląc odliczenie przez udział. Gdy pojazd zmienił wykorzystanie, zdanie podaje
+    udział po zmianie z tej samej proporcji. Ta sama treść w CLI, oknie i na stronie."""
     wiersz = conn.execute(
         "SELECT p.udzial, r.prawo_do_odliczenia, r.proporcja_odliczenia, r.podstawa_czesciowego "
         "FROM rejestr_vat_pojazd p JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = p.faktura_zakupu_id "
@@ -2579,14 +2583,25 @@ def zdanie_pojazdu_vat(conn: sqlite3.Connection, faktura_zakupu_id: int) -> str:
             f"Faktura zakupu #{faktura_zakupu_id} nie ma zapisanego pojazdu.", kod="korekty.pojazd_brak"
         )
     udzial, prawo, proporcja, podstawa = wiersz
-    zdanie = (
-        f"Pojazd z faktury zakupu #{faktura_zakupu_id}: udział {_procent_tekst(_dec(udzial))} % VAT, "
-        f"prawo do odliczenia {_PRAWO_TEKST[prawo]}"
+    udzial_wpisu = _dec(udzial)
+    odliczenie = _udzial_prawa(prawo, proporcja)
+    proporcja_art90 = odliczenie / udzial_wpisu
+    zmiana = conn.execute(
+        "SELECT data_zmiany, prawo_do_odliczenia, proporcja_odliczenia FROM rejestr_vat_zmiana_przeznaczenia "
+        "WHERE faktura_zakupu_id = ? ORDER BY data_zmiany DESC, id DESC LIMIT 1",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    zdanie = f"Pojazd z faktury zakupu #{faktura_zakupu_id}: udział {_procent_tekst(udzial_wpisu)} % VAT"
+    if zmiana is not None:
+        odliczenie = _udzial_prawa(zmiana[1], zmiana[2])
+        if proporcja_art90 != _ZERO:
+            udzial_po = odliczenie / proporcja_art90
+            zdanie += f" przy zakupie, od {zmiana[0]} udział {_procent_tekst(udzial_po)} %"
+    zdanie += (
+        f", odliczenie {_procent_tekst(odliczenie)} % (udział × proporcja art. 90 {_procent_tekst(proporcja_art90)} %)"
     )
-    if prawo == "czesciowe":
-        zdanie += (
-            f", proporcja {_procent_tekst(_dec(proporcja))} %, źródło: {rv.OPISY_PODSTAW_CZESCIOWEGO[podstawa]}"
-        )
+    if podstawa is not None:
+        zdanie += f", źródło: {rv.OPISY_PODSTAW_CZESCIOWEGO[podstawa]}"
     return zdanie + "."
 
 

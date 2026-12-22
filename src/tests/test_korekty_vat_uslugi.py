@@ -2883,6 +2883,31 @@ def test_pojazd_50_zmiana_na_pelne_z_ewidencja_liczy_korekte_w_gore(conn):
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2027-06": Decimal("67.08")}
 
 
+def test_pojazd_50_z_proporcja_60_zmiana_na_pelne_z_ewidencja_daje_korekte_w_gore_i_termin_vat26(conn):
+    # 2026: 60 000 zł z prawem i 40 000 zł zwolnione, proporcja 60 %. Pojazd 50 % z VAT 230 zł: odliczenie 0,5 × 0,6 = 0,3,
+    # czyli K_43 = 230 × 0,3 = 69,00 zł. Zmiana 15.06.2027 na pełne użycie z ewidencją: odliczenie 1 × 0,6 = 0,6. Proporcja
+    # art. 90 z chwili nabycia (0,6) zostaje (art. 90b ust. 5). Wartość początkowa 1 000 + 230 × 0,7 = 1 161 zł ≤ 15 000 zł,
+    # więc okres korekty to 12 miesięcy; od stycznia do czerwca minęło 5, zostało 7.
+    # Korekta w górę: 230 × (0,6 − 0,3) × 7/12 = 69 × 7/12 = 40,25 zł w 06.2027. Pojazd z ewidencją i pełnym użyciem
+    # wchodzi do VAT-26 od zmiany: termin 30.06.2027, mimo że prawo zapisane jest jako częściowe z proporcją 0,6.
+    oznacz_profil_vat(conn)
+    _sprzedaz_2026_proporcja_60(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    _wejscie_nabycia(conn, faktura, udzial=50)
+    assert tuple(_wiersz_zakupu_pojazdu(conn, faktura)) == ("czesciowe", "0.3", "69.00")
+
+    _zmien(conn, faktura, data_zmiany=date(2027, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2027-06": Decimal("40.25")}
+    (termin,) = korekty_vat.terminy_vat26(conn)
+    assert (termin.faktura_zakupu_id, termin.termin) == (faktura, date(2027, 6, 30))
+    zdanie = korekty_vat.zdanie_pojazdu_vat(conn, faktura)
+    assert zdanie.startswith(
+        f"Pojazd z faktury zakupu #{faktura}: udział 50 % VAT przy zakupie, od 2027-06-15 udział 100 %, "
+        "odliczenie 60 % (udział × proporcja art. 90 60 %), źródło: "
+    )
+
+
 def test_zmiana_pojazdu_przy_kwartalnym_jpk_wchodzi_w_koniec_kwartalu(conn):
     # Podatnik kwartalny: zmiana w lipcu 2027 wchodzi w deklaracji za III kwartał, czyli JPK za 09.2027 (art. 90b ust. 4).
     # Miesiąc 07 nie jest okresem deklaracji, więc klucz to 09. Pozostało 12 - 6 = 6 miesięcy:

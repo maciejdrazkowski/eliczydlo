@@ -6,6 +6,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 - Korekta roczna VAT: środek trwały z udziałem pojazdu (wpis pojazdu albo źródło `pojazd_86a`) i środek z WNT albo importu towarów z częściowym prawem nie znikają już z korekty po cichu. Idą do wyjaśnień w pierwszym okresie roku następnego, bez kwoty, z powodem. Kwot K_44 dla nabycia program jeszcze nie liczy.
+- Pojazd z proporcją art. 90 poniżej 100 %: zmiana na pełne odliczenie z ewidencją daje korektę w górę i termin VAT-26 od zmiany, a opis pojazdu podaje udział i odliczenie (udział × proporcja art. 90), nie sam procent odliczenia jako proporcję.
 - Pojazd (art. 90b): zmiana między 100 % a 50 % liczy korektę z odliczenia z chwili nabycia, także gdy pojazd odliczał proporcję poniżej 100 %. Sprzedaż zwolniona w roku zmiany nie blokuje zapisu. Korekta trafia w deklarację za miesiąc zmiany, a przy JPK kwartalnym za ostatni miesiąc kwartału, tak samo jak jednorazowa korekta środka do 15 000 zł. Bez metody JPK w profilu program odmawia przed zapisem.
 - Etykieta adresu usługodawcy na formularzu zakupu zagranicznego mówi, że bez adresu JPK odmawia wiersza przy imporcie usług, a przy dostawie z art. 17 adres idzie do faktury.
 - Szczegóły faktury zakupu pokazują „Nie”, a nie „Tak”, dla reguły bez środka trwałego. Wcześniej zaznaczenie zamieniało napis „nie” na prawdę, więc wiersz idzie do K_40/K_41 zamiast K_42/K_43.

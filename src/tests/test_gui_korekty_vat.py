@@ -139,7 +139,7 @@ def test_pole_szacunku_w_panelu_pojazdu_zapisuje_szacunek_jak_usluga(qtbot, tmp_
     panel._przycisk_pojazd.click()
     qtbot.waitUntil(lambda: panel._wynik.text().startswith("Pojazd zapisany"), timeout=5000)
 
-    assert "proporcja 40 %" in panel._wynik.text()
+    assert "odliczenie 40 % (udział × proporcja art. 90 80 %)" in panel._wynik.text()
     assert "szacunek z art. 90 ust. 8" in panel._wynik.text()
     conn = db.polacz(sciezka_bazy)
     try:

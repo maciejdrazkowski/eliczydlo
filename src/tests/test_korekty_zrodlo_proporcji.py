@@ -279,8 +279,8 @@ def test_pojazd_50_proc_z_szacunkiem_zapisuje_iloczyn_udzialu_i_zrodlo(conn):
     assert Decimal(k_43) == Decimal("92.00")
     assert podstawa == "szacunek_ust8"
     assert korekty_vat.zdanie_pojazdu_vat(conn, faktura) == (
-        f"Pojazd z faktury zakupu #{faktura}: udział 50 % VAT, prawo do odliczenia częściowe, "
-        "proporcja 40 %, źródło: szacunek z art. 90 ust. 8 (podaje podatnik)."
+        f"Pojazd z faktury zakupu #{faktura}: udział 50 % VAT, odliczenie 40 % "
+        "(udział × proporcja art. 90 80 %), źródło: szacunek z art. 90 ust. 8 (podaje podatnik)."
     )
 
 
