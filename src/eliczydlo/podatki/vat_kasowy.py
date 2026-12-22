@@ -148,6 +148,7 @@ def wymagaj_metody_kasowej(conn: sqlite3.Connection, *, dzien: date, jpk: str | 
             kod="jpk.v7m_metoda_kasowa",
         )
     wymagaj_maly_podatnik_kasowa(conn, rok=dzien.year)
+    wymagaj_nie_przekroczono_w_roku(conn, dzien=dzien)
 
 
 def wymagaj_maly_podatnik_kasowa(conn: sqlite3.Connection, *, rok: int) -> None:
@@ -157,6 +158,18 @@ def wymagaj_maly_podatnik_kasowa(conn: sqlite3.Connection, *, rok: int) -> None:
     obrot = podatki_maly.obrot_sprzedazy_vat_roku(conn, rok - 1)
     if obrot == 0:
         return
+    if not _maly_podatnik_w_limicie(conn, rok=rok, obrot=obrot):
+        raise PodatkiError(
+            f"Sprzedaż z VAT w {rok - 1} r. wynosi {obrot} zł, powyżej limitu małego podatnika na "
+            f"{rok} r. (art. 2 pkt 25 ustawy o VAT). Metody kasowej nie wybiera się, więc faktura "
+            "nie wychodzi z programu z tą odpowiedzią; rozlicz VAT według zasad ogólnych.",
+            kod="podatki.vat_kasowy_nie_maly_podatnik",
+        )
+
+
+def _maly_podatnik_w_limicie(conn: sqlite3.Connection, *, rok: int, obrot: Decimal) -> bool:
+    """Czy `obrot` sprzedaży mieści się w limicie małego podatnika na `rok`. Klucz limitu (zwykły albo pośrednika)
+    bierze się z profilu obowiązującego na 1 stycznia `rok`."""
     try:
         profil = podatki_profil.obowiazujacy(conn, date(rok, 1, 1))
     except PodatkiError:
@@ -166,12 +179,28 @@ def wymagaj_maly_podatnik_kasowa(conn: sqlite3.Connection, *, rok: int) -> None:
         if profil is not None and profil.posrednik_art2pkt25b
         else rejestr_regul.MALY_PODATNIK_VAT_EURO
     )
-    if not podatki_maly.czy_maly_podatnik(conn, klucz=klucz, rok=rok, obrot_roku_poprzedniego=obrot):
+    return podatki_maly.czy_maly_podatnik(conn, klucz=klucz, rok=rok, obrot_roku_poprzedniego=obrot)
+
+
+def wymagaj_nie_przekroczono_w_roku(conn: sqlite3.Connection, *, dzien: date) -> None:
+    """Odmowa, gdy sprzedaż narastająco od 1 stycznia do końca poprzedniego kwartału przekroczyła limit małego
+    podatnika. Mały podatnik traci metodę kasową od rozliczenia za miesiąc następujący po kwartale, w którym
+    przekroczył limit (art. 21 ust. 4 ustawy o VAT), więc dla `dzien` w kwartale K sprawdza się koniec K-1.
+    Dzień w pierwszym kwartale nie ma poprzedniego kwartału w roku: tu sprawdza tylko rok poprzedni."""
+    if dzien.month <= 3:
+        return
+    koniec_kwartalu = 3 * ((dzien.month - 1) // 3)
+    okres_do = f"{dzien.year:04d}-{koniec_kwartalu:02d}"
+    obrot = podatki_maly.obrot_sprzedazy_vat_okresow(conn, od=f"{dzien.year:04d}-01", do=okres_do)
+    if obrot == 0:
+        return
+    if not _maly_podatnik_w_limicie(conn, rok=dzien.year, obrot=obrot):
         raise PodatkiError(
-            f"Sprzedaż z VAT w {rok - 1} r. wynosi {obrot} zł, powyżej limitu małego podatnika na "
-            f"{rok} r. (art. 2 pkt 25 ustawy o VAT). Metody kasowej nie wybiera się, więc faktura "
-            "nie wychodzi z programu z tą odpowiedzią; rozlicz VAT według zasad ogólnych.",
-            kod="podatki.vat_kasowy_nie_maly_podatnik",
+            f"Sprzedaż z VAT od początku {dzien.year} r. do {okres_do} wynosi {obrot} zł, powyżej limitu małego "
+            "podatnika (art. 2 pkt 25 ustawy o VAT). Od rozliczenia za miesiąc po tym kwartale nie rozlicza się "
+            "metodą kasową (art. 21 ust. 4 ustawy o VAT), więc faktury na metodzie kasowej nie wychodzą z programu; "
+            "rozlicz VAT według zasad ogólnych.",
+            kod="podatki.vat_kasowy_utrata_w_roku",
         )
 
 

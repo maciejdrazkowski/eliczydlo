@@ -218,18 +218,23 @@ def wymagaj_maly_podatnik_vat(conn: sqlite3.Connection, *, rok: int) -> None:
 
 
 def obrot_sprzedazy_vat_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
-    """Wartość sprzedaży wraz z VAT z rejestru sprzedaży i raportów dobowych z kasy za rok `rok`
-    (okresy RRRR-MM). Sprzedaż z kasy nie ma faktury, więc stoi tylko w `rejestr_vat_raport_kasy`,
+    """Wartość sprzedaży wraz z VAT za rok `rok` (art. 2 pkt 25 ustawy o VAT); patrz `obrot_sprzedazy_vat_okresow`."""
+    return obrot_sprzedazy_vat_okresow(conn, od=f"{rok:04d}-01", do=f"{rok:04d}-12")
+
+
+def obrot_sprzedazy_vat_okresow(conn: sqlite3.Connection, *, od: str, do: str) -> Decimal:
+    """Wartość sprzedaży wraz z VAT z rejestru sprzedaży i raportów dobowych z kasy za okresy od `od` do `do`
+    włącznie (RRRR-MM). Sprzedaż z kasy nie ma faktury, więc stoi tylko w `rejestr_vat_raport_kasy`,
     a do wartości sprzedaży wchodzi tak samo (art. 2 pkt 25 ustawy o VAT).
 
     Suma w Decimal: kolumny są tekstem, a SQL `SUM` nad tekstem liczyłby na floatach."""
     kolumny = ", ".join(_KOLUMNY_SPRZEDAZY_BRUTTO)
     wiersze = conn.execute(
-        f"SELECT {kolumny} FROM rejestr_vat_sprzedaz WHERE okres LIKE ?",
-        (f"{rok:04d}-%",),
+        f"SELECT {kolumny} FROM rejestr_vat_sprzedaz WHERE okres BETWEEN ? AND ?",
+        (od, do),
     ).fetchall()
     wiersze += conn.execute(
-        "SELECT brutto FROM rejestr_vat_raport_kasy WHERE okres LIKE ?", (f"{rok:04d}-%",)
+        "SELECT brutto FROM rejestr_vat_raport_kasy WHERE okres BETWEEN ? AND ?", (od, do)
     ).fetchall()
     suma = Decimal("0")
     for wiersz in wiersze:
