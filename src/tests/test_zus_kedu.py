@@ -1281,6 +1281,25 @@ def test_zwua_pracownika_odmawia_bo_blok_v_nie_jest_wypelniany():
     assert blad.value.kod == "zus.zgloszenie_brak_bloku_v"
 
 
+@pytest.mark.parametrize(
+    ("powstanie", "kod", "oczekiwany"),
+    [
+        # Mały ZUS Plus od 3.01.2028 (poniedziałek): 3.01 + 7 dni = 10.01 jest wcześniej niż koniec stycznia, więc 31.01.2028.
+        (date(2028, 1, 3), "059000", date(2028, 1, 31)),
+        # Od 26.01.2028 (środa): 26.01 + 7 dni = 2.02 jest później niż koniec stycznia, więc 2.02.2028.
+        (date(2028, 1, 26), "059200", date(2028, 2, 2)),
+        # Zwykły tytuł z tego samego startu: bez reguły stycznia, 3.01 + 7 dni = 10.01.2028.
+        (date(2028, 1, 3), "051000", date(2028, 1, 10)),
+        # Mały ZUS Plus od marca: 6.03 + 7 dni = 13.03.2028.
+        (date(2028, 3, 6), "059000", date(2028, 3, 13)),
+    ],
+)
+def test_termin_zua_maly_zus_plus_startujacego_w_styczniu(powstanie, kod, oczekiwany):
+    # Art. 36 ust. 4b u.s.u.s.: termin to późniejszy z dwóch: koniec stycznia albo 7 dni od powstania obowiązku.
+    # Dni tygodnia liczone ręcznie (1.01.2028 to sobota), bez świąt w tych datach.
+    assert kedu.termin_zgloszenia(powstanie, "ZUA", kod_tytulu=kod) == (oczekiwany, "ZUA")
+
+
 def test_termin_wyrejestrowania_7_dni_od_ostatniego_dnia_tytulu():
     # 30.09.2027 + 7 dni = 7.10.2027, czwartek: termin liczy się od dnia ustania tytułu.
     assert date(2027, 10, 7).weekday() == 3
@@ -1311,6 +1330,16 @@ def test_data_urodzenia_rozna_od_pesel_odmawia():
             nip_platnika="1122003017", producent="p", symbol="s", wersja="1", katalog_xsd=XSD_DIR,
         )
     assert blad.value.kod == "zus.zgloszenie_dane"
+
+
+def test_zua_tylko_ze_zdrowotna_odmawia_bo_to_zza():
+    # Sama zdrowotna nie ma składki społecznej ani wniosku o chorobowe: ZUA z pustym blokiem VI byłoby złym formularzem.
+    # Bez poprawki plik powstawał, a ZZA buduje się osobno.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zgloszenie(podlega=("zdrowotne",))
+    assert blad.value.kod == "zus.zgloszenie_dane"
+    assert "ZZA" in str(blad.value)
+    assert _zgloszenie("ZZA", podlega=("zdrowotne",))
 
 
 def test_kod_tytulu_bez_sześciu_cyfr_odmawia():
@@ -1568,6 +1597,30 @@ def test_zlozona_dra_nie_zmienia_sie_dzien_po_zlozeniu(tmp_path: Path):
     conn.close()
     assert wynik.sciezka.read_bytes() == wynik.xml
     assert not wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny").exists()
+
+
+def test_korekta_dra_odnotowanej_bez_pliku_idzie_z_ostrzezeniem(tmp_path: Path):
+    # DRA wysłana z ePłatnika jest odnotowana bez pliku (wpis bez SHA-256). Korekta nie ma z czym porównać danych,
+    # ale nie może być zablokowana: numer 2 (ostatnia odnotowana + 1), XIII p1 to dzień generowania, a wydruk niesie
+    # ostrzeżenie. Bez poprawki odmowa `zus.dra_zlozona_brak_pliku`, a korekty nie ma.
+    _plik_config, cfg, conn = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst_testowy(),
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-09",
+        zlozono="2026-10-20 10:00",
+    )
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS, korekta=True)
+    conn.close()
+
+    assert wynik.numer == 2
+    assert wynik.sciezka == uslugi_zus.sciezka_pliku(cfg, "2026-09", 2)
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:XIII/k:p1") == DZIS.isoformat()
+    assert wynik.ostrzezenie is not None and "nie została porównana" in wynik.ostrzezenie
+    assert wynik.ostrzezenie in uslugi_zus.opis_wyniku(wynik)
 
 
 def test_kwiecien_bez_dzialalnosci_w_roku_skladkowym_bez_bloku_xii(tmp_path: Path):
