@@ -262,14 +262,24 @@ def test_zalacznik_roczny_z_laptopa_idzie_jako_bajty_bez_sciezki_laptopa(qtbot, 
     zalacznik.write_bytes(PDF + b" umowa")
 
     rodzaj, wynik = _wyslij(
-        okno, qtbot, "z1", polecenia.zarejestruj_zalacznik_roczny, PlikZLaptopa(zalacznik, ROK)
+        okno,
+        qtbot,
+        "z1",
+        polecenia.zarejestruj_zalacznik_roczny,
+        PlikZLaptopa(zalacznik, ROK),
+        data_dokumentu=f"{ROK}-03-15",
     )
 
     assert rodzaj == "wynik", wynik
     ostatnie = okno.lacze.wywolania[-1]
     assert ostatnie[1] == "zarejestruj_zalacznik_roczny_z_bajtow"
     assert ostatnie[2] == ()
-    assert ostatnie[3] == {"rok": ROK, "nazwa": "umowa.pdf", "zawartosc": PDF + b" umowa"}
+    assert ostatnie[3] == {
+        "rok": ROK,
+        "nazwa": "umowa.pdf",
+        "zawartosc": PDF + b" umowa",
+        "data_dokumentu": f"{ROK}-03-15",
+    }
     _nie_ma_sciezki_laptopa(okno, laptop)
     zapisane = list((okno.tmp / "biezace" / str(ROK) / "zalaczniki-roczne").glob("*-umowa.pdf"))
     assert len(zapisane) == 1
