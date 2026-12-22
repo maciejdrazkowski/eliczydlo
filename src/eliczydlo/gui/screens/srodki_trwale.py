@@ -189,7 +189,7 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_eksport.clicked.connect(self._eksportuj_ewidencje)
         self._przycisk_wyposazenie = QPushButton("Wyposażenie…")
         self._przycisk_wyposazenie.setToolTip(
-            "Ewidencja wyposażenia: lista pozycji i dopisanie nowej. Każde pole wpisuje się ęręcznie."
+            "Ewidencja wyposażenia: lista pozycji i dopisanie nowej. Każde pole wpisuje się ręcznie."
         )
         self._przycisk_wyposazenie.clicked.connect(self._otworz_wyposazenie)
         # Ewidencja wyposażenia towarzyszy KPiR: spółka na księgach handlowych przycisku nie widzi.

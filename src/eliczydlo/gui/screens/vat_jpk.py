@@ -146,6 +146,14 @@ _BRAK_METODY_HTML = (
     + podatki_profil.ZDANIE_O_ZMIANIE_METODY
 )
 
+#: Metody JPK za wybrany okres jeszcze nie czytano (otwarcie ekranu, zmiana okresu albo firmy). To nie jest
+#: „brak profilu”: o profilu ekran mówi dopiero po odpowiedzi z bazy.
+_METODA_NIESPRAWDZONA = "niesprawdzona"
+_NIESPRAWDZONA_HTML = (
+    "<br>Metoda JPK (miesięczna albo kwartalna) zostanie odczytana z profilu po kliknięciu „Pokaż rejestry” "
+    "dla wybranego okresu."
+)
+
 #: Dodatek na etykietę statusu VAT, gdy profil mówi zwolniony albo
 #: niezarejestrowany: to samo zdanie co Płatności i Wyliczenia, bez prośby o profil.
 _NIE_DOTYCZY_HTML = (
@@ -652,7 +660,7 @@ class EkranVatJpk(QWidget):
         # utknięty na „Sprawdzanie statusu VAT…").
         # Metoda JPK nie jest znana, dopóki „Pokaż rejestry” jej nie pobierze: przyciski JPK startują wyłączone,
         # a zmiana okresu wyłącza je ponownie (metoda była dla innego miesiąca).
-        self._ustaw_metode(None)
+        self._ustaw_metode(_METODA_NIESPRAWDZONA)
         self._pole_okres.textChanged.connect(self._okres_zmieniony)
         self._zapytaj_o_status_vat()
         self._zapytaj_o_prog_uzasadnienia()
@@ -696,8 +704,8 @@ class EkranVatJpk(QWidget):
 
     def _przelicz_etykieta_status(self) -> None:
         """Jedyne miejsce składające etykietę statusu VAT: podstawowy stan
-        z profilu PLUS dodatek metody (`_BRAK_METODY_HTML` albo
-        `_WYKLUCZENIA_HTML`). Dwie składowe, bo status i metoda wracają
+        z profilu PLUS dodatek metody (`_NIESPRAWDZONA_HTML`, `_BRAK_METODY_HTML`,
+        `_NIE_DOTYCZY_HTML` albo `_WYKLUCZENIA_HTML`). Dwie składowe, bo status i metoda wracają
         osobnymi zleceniami wątku — każde bezpośrednie `setText` nadpisałoby
         dodatek tej drugiej."""
         if self._status_vat is None:
@@ -762,7 +770,7 @@ class EkranVatJpk(QWidget):
         """Metoda dotyczy okresu, który był pokazany: zmiana pola okresu wyłącza przyciski JPK,
         aż „Pokaż rejestry” pobierze metodę dla nowego okresu. Zwrot nadwyżki i uzasadnienie korekty też
         dotyczą jednego okresu, więc wracają do pustych: inaczej przeszłyby do pliku za inny miesiąc (C098#7)."""
-        self._ustaw_metode(None)
+        self._ustaw_metode(_METODA_NIESPRAWDZONA)
         self._wybor_zwrotu.setCurrentIndex(0)
         self._pole_uzasadnienia.clear()
         # Nadwyżka z P_39 też dotyczy jednego miesiąca: kwota z poprzedniego zapisywałaby się jako P_39 za nowy.
@@ -776,7 +784,9 @@ class EkranVatJpk(QWidget):
         `None` = metody NIE WOLNO wybrać — przyciski generacji, podglądu i
         wysyłki JPK są nieczynne, a etykieta mówi, co uzupełnić (reguła
         twarda 5: brak profilu obejmującego okres to odmowa wyboru
-        formularza, nie ciche założenie miesięczne). Przy kwartalnej
+        formularza, nie ciche założenie miesięczne). `_METODA_NIESPRAWDZONA`
+        też wyłącza przyciski, ale mówi tylko, że metody jeszcze nie
+        odczytano. Przy kwartalnej
         etykieta niesie też zdanie o wyłączeniach z metody (art. 99
         ust. 3a-3e), których program nie ma jak sprawdzić."""
         kwartalna = {"kwartalna": True, "miesieczna": False}.get(stan or "")
@@ -785,12 +795,18 @@ class EkranVatJpk(QWidget):
             self._ostatni_wynik_v7k = None
         if kwartalna is None:
             nie_dotyczy = stan == "nie_dotyczy"
-            powod = (
-                "Wyłączony: VAT za ten okres nie dotyczy podatnika."
-                if nie_dotyczy
-                else "Wyłączony, dopóki profil podatkowy nie rozstrzygnie metody JPK za wybrany okres (najpierw „Pokaż rejestry”)."
-            )
-            self._dodatek_metody = _NIE_DOTYCZY_HTML if nie_dotyczy else _BRAK_METODY_HTML
+            if nie_dotyczy:
+                powod = "Wyłączony: VAT za ten okres nie dotyczy podatnika."
+                self._dodatek_metody = _NIE_DOTYCZY_HTML
+                tytul = "Rejestry VAT za okres (VAT nie dotyczy)"
+            elif stan == _METODA_NIESPRAWDZONA:
+                powod = "Wyłączony: najpierw kliknij „Pokaż rejestry” dla wybranego okresu."
+                self._dodatek_metody = _NIESPRAWDZONA_HTML
+                tytul = "Rejestry VAT za okres"
+            else:
+                powod = "Wyłączony, dopóki profil podatkowy nie rozstrzygnie metody JPK za wybrany okres."
+                self._dodatek_metody = _BRAK_METODY_HTML
+                tytul = "Rejestry VAT za okres (metoda JPK nieznana)"
             self._przycisk_generuj_v7m.setText("Generuj JPK")
             self._przycisk_podglad_jpk.setText("Podgląd JPK")
             self._przycisk_generuj_v7m.setEnabled(False)
@@ -798,11 +814,7 @@ class EkranVatJpk(QWidget):
             self._przycisk_wyslij.setEnabled(False)
             self._przycisk_generuj_v7m.setToolTip(powod)
             self._przycisk_wyslij.setToolTip(powod)
-            self._grupa_okres.setTitle(
-                "Rejestry VAT za okres (VAT nie dotyczy)"
-                if nie_dotyczy
-                else "Rejestry VAT za okres (metoda JPK nieznana)"
-            )
+            self._grupa_okres.setTitle(tytul)
         else:
             rodzaj = "JPK_V7K" if kwartalna else "JPK_V7M"
             self._dodatek_metody = _WYKLUCZENIA_HTML if kwartalna else ""
@@ -1172,7 +1184,7 @@ class EkranVatJpk(QWidget):
         self._dane_okresu = None
         self._zlecona_wysylka = None
         # Stan resetu: metoda i status nieznane, dopóki nie wrócą odpowiedzi —
-        # `_ustaw_metode(None)` wyłącza przyciski JPK PO
+        # `_ustaw_metode(_METODA_NIESPRAWDZONA)` wyłącza przyciski JPK PO
         # `_ustaw_przyciski_generowania` (bo ta włącza wszystkie), a
         # `_przelicz_etykieta_status` składa etykietę z pól, nie tekstów.
         self._ustaw_przyciski_generowania()
@@ -1182,7 +1194,7 @@ class EkranVatJpk(QWidget):
         self._okres_zapytania_stanu = None
         self._otwarte_rodzaje = ()
         self._wyczysc_stan_wysylki()
-        self._ustaw_metode(None)
+        self._ustaw_metode(_METODA_NIESPRAWDZONA)
         self._etykieta_pkpir.setText("")
         for panel in (self._panel_v7m, self._panel_upo, self._panel_pkpir, self._panel_st):
             panel.wyczysc()
