@@ -35,6 +35,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.dane_zgloszenia import DANE_OSOBY
 
 PESEL_PRACOWNIKA = "90010100009"
 
@@ -538,6 +539,40 @@ def test_status_osoby_z_okna_zapisuje_karte(qtbot, watek_z_umowa, monkeypatch):
 
     qtbot.waitUntil(lambda: karta() == [("2", "3")], timeout=5000)
     assert karta() == [("2", "3")]
+
+
+def _dane_osoby_w_oknie(monkeypatch, *, pesel: str, nazwisko_rodowe: str, obywatelstwo: str) -> None:
+    def wypelnij_i_zatwierdz(self):
+        self._pesel.setText(pesel)
+        self._nazwisko_rodowe.setText(nazwisko_rodowe)
+        self._obywatelstwo.setText(obywatelstwo)
+        self._kod_zawodu.setText(DANE_OSOBY["kod_zawodu"])
+        self._kod_oddzialu_nfz.setText(DANE_OSOBY["kod_oddzialu_nfz"])
+        for klucz, pole in self._pola_adresu.items():
+            pole.setText(DANE_OSOBY[klucz])
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._DaneZgloszeniaOsobyDialog, "exec", wypelnij_i_zatwierdz)
+
+
+def test_dane_osoby_z_okna_zapisuja_karte(qtbot, watek_z_umowa, monkeypatch):
+    """Nazwisko rodowe i obywatelstwo z okna idą do usługi i zostają w karcie osoby, z której bierze je blok IV ZUA."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _dane_osoby_w_oknie(monkeypatch, pesel=PESEL_PRACOWNIKA, nazwisko_rodowe="Nowak", obywatelstwo="polskie")
+
+    ekran._dane_osoby()
+
+    def karta() -> list[tuple[object, ...]]:
+        baza = db.polacz(sciezka_bazy)
+        try:
+            return baza.execute("SELECT nazwisko_rodowe, obywatelstwo FROM ubezpieczony").fetchall()
+        finally:
+            baza.close()
+
+    qtbot.waitUntil(lambda: karta() == [("Nowak", "polskie")], timeout=5000)
 
 
 def _podstawa_w_oknie(monkeypatch, *, miesiac_od: str, kwota: str, miesiac_do: str = "") -> None:

@@ -793,6 +793,58 @@ class OsobaZgloszenia:
     data_urodzenia: date
 
 
+@dataclass(frozen=True)
+class Adres:
+    """Adres zameldowania albo zamieszkania (`t_ADZMAP`, `t_ADKRAP`): p1 kod pocztowy, p2 miejscowość, p3 gmina,
+    p4 ulica, p5 numer domu, p6 numer lokalu, p7 telefon. Pole `None` albo puste to brak, nie wartość zastępcza.
+    """
+
+    kod_pocztowy: str | None
+    miejscowosc: str | None
+    gmina: str | None
+    ulica: str | None
+    numer_domu: str | None
+    numer_lokalu: str | None
+    telefon: str | None
+
+
+@dataclass(frozen=True)
+class AdresKorespondencyjny:
+    """Adres do korespondencji (`t_ADKB`): p1 kod pocztowy, p2 miejscowość, p3 ulica, p4 numer domu, p5 numer lokalu,
+    p6 skrytka pocztowa (program jej nie wpisuje), p7 telefon. `t_ADKB` nie niesie gminy.
+    """
+
+    kod_pocztowy: str | None
+    miejscowosc: str | None
+    ulica: str | None
+    numer_domu: str | None
+    numer_lokalu: str | None
+    telefon: str | None
+
+
+@dataclass(frozen=True)
+class DaneZgloszenia:
+    """Dane osoby zgłoszenia ZUA i ZZA poza blokiem III, z karty osoby.
+
+    Blok IV (`t_DEOZ`): p2 `Nazwisko` to nazwisko rodowe, p3 `Obywatelstwo`, p4 `Plec` to płeć (`K` albo `M`, jak
+    `PlecTyp` w `osoba.xsd`). Ta kolejność jest też kolejnością art. 36 ust. 10 („nazwisko rodowe, obywatelstwo i
+    płeć”). Imienia p1 program nie wpisuje: kartoteka ma jedno imię, a schemat nie opisuje, czym p1 jest.
+    `kod_zawodu` idzie do ZUA X p1 i ZZA V p2, `kod_oddzialu_nfz` do ZUA VII p2 i ZZA VI p2.
+    `adres_zameldowania` idzie do ZUA XI i ZZA VIII. `adres_zamieszkania` (ZUA XII, ZZA IX) i `adres_korespondencyjny`
+    (ZUA XIII, ZZA X) są `None`, gdy nie ma ich w karcie: wtedy adres jest taki jak zameldowania albo go nie ma.
+    Brak pola odmawia z nazwą pola, bez wartości zastępczej.
+    """
+
+    nazwisko_rodowe: str | None
+    obywatelstwo: str | None
+    plec: str | None
+    kod_zawodu: str | None
+    kod_oddzialu_nfz: str | None
+    adres_zameldowania: Adres
+    adres_zamieszkania: Adres | None
+    adres_korespondencyjny: AdresKorespondencyjny | None
+
+
 def termin_zgloszenia(data_powstania: date, opis: str) -> tuple[date, str]:
     """Termin zgłoszenia ZUA i ZZA: 7 dni od daty powstania obowiązku ubezpieczenia.
 
@@ -869,12 +921,142 @@ def _zapisz_platnika_i_osobe(dokument: etree._Element, nip_platnika: str, osoba:
     _el(blok_iii, "p7", osoba.data_urodzenia.isoformat())
 
 
+def _braki_adresu(
+    etykieta: str, kod: str | None, miejscowosc: str | None, numer_domu: str | None
+) -> list[str]:
+    """Nazwy pól adresu, których brakuje. Adres bez kodu, miejscowości albo numeru domu nie jest adresem. Ulicy nie
+    ma na liście, bo miejscowość może nie mieć ulic."""
+    pola = (
+        ("kod pocztowy", kod),
+        ("miejscowość", miejscowosc),
+        ("numer domu", numer_domu),
+    )
+    return [f"{etykieta}: {nazwa}" for nazwa, wartosc in pola if not (wartosc or "").strip()]
+
+
+def _sprawdz_braki_danych(dane: DaneZgloszenia, *, rodzaj: str, zdrowotne: bool) -> None:
+    """Odmowa, gdy brakuje pola, które trafi do pliku. Komunikat nazywa pola, nie podaje wartości: to dane osobowe,
+    a komunikat trafia na ekran. Kod NFZ jest w pliku zawsze w ZZA (blok VI) i w ZUA, gdy jest ubezpieczenie
+    zdrowotne (blok VII), więc tylko wtedy go wymaga."""
+    braki: list[str] = []
+    if not (dane.nazwisko_rodowe or "").strip():
+        braki.append("nazwisko rodowe (blok IV p2)")
+    if not (dane.obywatelstwo or "").strip():
+        braki.append("obywatelstwo (blok IV p3)")
+    if dane.plec not in ("K", "M"):
+        braki.append("płeć (blok IV p4)")
+    if not (dane.kod_zawodu or "").strip():
+        braki.append("kod wykonywanego zawodu")
+    if (rodzaj == "ZZA" or zdrowotne) and not (dane.kod_oddzialu_nfz or "").strip():
+        braki.append("kod oddziału NFZ")
+    zameldowanie = dane.adres_zameldowania
+    braki += _braki_adresu(
+        "adres zameldowania", zameldowanie.kod_pocztowy, zameldowanie.miejscowosc, zameldowanie.numer_domu,
+    )
+    if dane.adres_zamieszkania is not None:
+        zamieszkanie = dane.adres_zamieszkania
+        braki += _braki_adresu(
+            "adres zamieszkania", zamieszkanie.kod_pocztowy, zamieszkanie.miejscowosc, zamieszkanie.numer_domu,
+        )
+    if dane.adres_korespondencyjny is not None:
+        korespondencja = dane.adres_korespondencyjny
+        braki += _braki_adresu(
+            "adres do korespondencji", korespondencja.kod_pocztowy, korespondencja.miejscowosc,
+            korespondencja.numer_domu,
+        )
+    if braki:
+        raise NieprawidloweDaneError(
+            "W karcie osoby brakuje: " + ", ".join(braki) + ". Uzupełnij je poleceniem `place osoba dane` "
+            "(w oknie: Kartoteka płacowa, „Dane do zgłoszenia ZUS…”; na stronie: Kartoteka płacowa, sekcja "
+            "„Dane do zgłoszenia ZUA i ZZA”), zanim zgłoszenie powstanie.",
+            kod="zus.zgloszenie_brak_danych",
+        )
+
+
+def _zapisz_pola(blok: etree._Element, *pola: str | None) -> None:
+    """Pola bloku w kolejności schematu: pierwsza wartość to p1. Pusta wartość to element pominięty (`minOccurs=0`),
+    ale numer kolejnych pól zostaje, bo każde pole ma swoje miejsce w kolejności."""
+    for numer, wartosc in enumerate(pola, start=1):
+        if wartosc is not None and wartosc.strip():
+            _el(blok, f"p{numer}", wartosc.strip())
+
+
+def _zapisz_dane_osobowe(dokument: etree._Element, dane: DaneZgloszenia) -> None:
+    """Blok IV (`t_DEOZ`): nazwisko rodowe p2, obywatelstwo p3 i płeć p4. Imię p1 zostaje puste.
+    Wołający sprawdza braki przez `_sprawdz_braki_danych`."""
+    blok_iv = _el(dokument, "IV")
+    _zapisz_pola(
+        blok_iv, None, (dane.nazwisko_rodowe or "").upper(), (dane.obywatelstwo or "").upper(), dane.plec
+    )
+
+
+def _zapisz_adres(blok: etree._Element, adres: Adres) -> None:
+    """Adres zameldowania albo zamieszkania (`t_ADZMAP`, `t_ADKRAP`): p1 kod, p2 miejscowość, p3 gmina, p4 ulica,
+    p5 numer domu, p6 numer lokalu, p7 telefon. Program nie wpisuje p8 (państwo i kod zagraniczny): obsługuje tylko
+    adresy w Polsce, a p8 w schemacie jest typu telefonu."""
+    _zapisz_pola(
+        blok, adres.kod_pocztowy, adres.miejscowosc, adres.gmina, adres.ulica, adres.numer_domu,
+        adres.numer_lokalu, adres.telefon,
+    )
+
+
+def _zapisz_adres_korespondencyjny(blok: etree._Element, adres: AdresKorespondencyjny) -> None:
+    """Adres do korespondencji (`t_ADKB`): p1 kod, p2 miejscowość, p3 ulica, p4 numer domu, p5 numer lokalu,
+    p6 skrytka pocztowa (nie wpisywana), p7 telefon."""
+    _zapisz_pola(
+        blok, adres.kod_pocztowy, adres.miejscowosc, adres.ulica, adres.numer_domu, adres.numer_lokalu, None,
+        adres.telefon,
+    )
+
+
+def _zapisz_adresy(dokument: etree._Element, dane: DaneZgloszenia, nazwy: tuple[str, str, str]) -> None:
+    """Adresy zgłoszenia. Zameldowanie zawsze, zamieszkanie i do korespondencji tylko gdy są w karcie: na formularzu
+    wypełnia się je, gdy różnią się od zameldowania. `nazwy` to bloki zameldowania, zamieszkania i korespondencji."""
+    zameldowanie, zamieszkanie, korespondencja = nazwy
+    _zapisz_adres(_el(dokument, zameldowanie), dane.adres_zameldowania)
+    if dane.adres_zamieszkania is not None:
+        _zapisz_adres(_el(dokument, zamieszkanie), dane.adres_zamieszkania)
+    if dane.adres_korespondencyjny is not None:
+        _zapisz_adres_korespondencyjny(_el(dokument, korespondencja), dane.adres_korespondencyjny)
+
+
 def _zapisz_kod_tytulu(blok: etree._Element, kod_tytulu: str) -> None:
     """Pole `p1` typu `t_KodTytuluUbezpieczenia_6` w bloku V (ZUA, ZZA) albo IV (ZWUA)."""
     kod = _el(blok, "p1")
     _el(kod, "p1", kod_tytulu[:4])
     _el(kod, "p2", kod_tytulu[4])
     _el(kod, "p3", kod_tytulu[5])
+
+
+def _zapisz_ubezpieczenia_zua(
+    dokument: etree._Element,
+    podlega: tuple[str, ...],
+    data_powstania: date,
+    dobrowolne_chorobowe_od: date | None,
+    kod_oddzialu_nfz: str,
+) -> None:
+    """Bloki VI, VII i VIII ZUA. VI: data powstania obowiązku i znaczniki obowiązkowych ubezpieczeń (w formularzu
+    X w polu, w XML `true`; pola bez X są puste). VII: data powstania obowiązku zdrowotnego i kod oddziału NFZ.
+    VIII: wniosek o dobrowolne chorobowe, p5 i od dnia p6 (art. 14 ust. 1 i 1a ustawy o systemie ubezpieczeń
+    społecznych); `dobrowolne_chorobowe_od` wybiera wołający według terminu zgłoszenia."""
+    blok_vi = _el(dokument, "VI")
+    _el(blok_vi, "p1", data_powstania.isoformat())
+    for pole, skladka in (
+        ("p2", "emerytalne"),
+        ("p3", "rentowe"),
+        ("p4", "chorobowe"),
+        ("p5", "wypadkowe"),
+    ):
+        if skladka in podlega:
+            _el(blok_vi, pole, "true")
+    if "zdrowotne" in podlega:
+        blok_vii = _el(dokument, "VII")
+        _el(blok_vii, "p1", data_powstania.isoformat())
+        _el(blok_vii, "p2", kod_oddzialu_nfz)
+    if dobrowolne_chorobowe_od is not None:
+        blok_viii = _el(dokument, "VIII")
+        _el(blok_viii, "p5", "true")
+        _el(blok_viii, "p6", dobrowolne_chorobowe_od.isoformat())
 
 
 def _waliduj_kedu(root: etree._Element, rodzaj: str, katalog_xsd: Path) -> bytes:
@@ -894,6 +1076,9 @@ def buduj_zgloszenie_xml(
     kod_tytulu: str,
     data_powstania: date,
     *,
+    dane_osobowe: DaneZgloszenia,
+    podlega: tuple[str, ...],
+    dobrowolne_chorobowe_od: date | None,
     nip_platnika: str,
     producent: str,
     symbol: str,
@@ -902,10 +1087,19 @@ def buduj_zgloszenie_xml(
 ) -> bytes:
     """KEDU z jednym zgłoszeniem ZUA albo ZZA dla `osoba` z kodem `kod_tytulu`.
 
-    `data_powstania` to data powstania obowiązku ubezpieczenia: trafia do bloku I p3 zgłoszenia.
-    Termin, w którym ta data ma zostać zgłoszona, liczy `termin_zgloszenia`. Płatnikiem jest
-    `nip_platnika` (blok II). Blok IV (dane osobowe) i pola klasyfikacji zgłoszenia zostają puste:
-    schemat ich nie wymaga, a ich wartości program nie zna.
+    `data_powstania` to data powstania obowiązku ubezpieczenia. ZUA niesie ją w VI p1 i VII p1 (ubezpieczenie
+    zdrowotne), ZZA w VI p1, a I p1 jest zaznaczone (zgłoszenie do ubezpieczeń). I p3 (data nadania) wypełnia ZUS,
+    więc program jej nie wpisuje. Termin liczy `termin_zgloszenia`. Płatnikiem jest `nip_platnika` (blok II).
+    Blok IV niesie `dane_osobowe` (nazwisko rodowe, obywatelstwo, płeć), a brak pól potrzebnych w pliku odmawia
+    z nazwą pola.
+
+    `podlega` to składki obowiązkowe osoby (`emerytalne`, `rentowe`, `chorobowe`, `wypadkowe`, `zdrowotne`):
+    VI p2–p5 zaznaczają emerytalne, rentowe, chorobowe i wypadkowe. Dobrowolne chorobowe nie jest w `podlega`.
+
+    `dobrowolne_chorobowe_od` to wniosek o dobrowolne chorobowe (ZUA, blok VIII p5 i p6): dzień od którego ma
+    obowiązywać (art. 14 ust. 1 i 1a ustawy o systemie ubezpieczeń społecznych). Wołający podaje dzień
+    powstania obowiązku przy zgłoszeniu w terminie, a dzień złożenia po terminie. `None` to brak wniosku, bo ZZA go nie niesie, a pracownik nie składa go
+    dobrowolnie. Adresy, kod zawodu i kod NFZ idą z `dane_osobowe`; bloku bez tych danych w pliku nie ma.
 
     Wyrejestrowanie buduje `buduj_wyrejestrowanie_xml`, zgłoszenie płatnika `buduj_zgloszenie_platnika_xml`.
     Dla RUD funkcja odmawia z kanałem według zus.pl. Wynik przechodzi walidację XSD przed zwróceniem;
@@ -916,10 +1110,29 @@ def buduj_zgloszenie_xml(
     if rodzaj not in RODZAJE_ZGLOSZEN:
         raise NieprawidloweDaneError(f"Ten generator nie buduje zgłoszenia {rodzaj!r}.", kod="zus.zgloszenie_dane")
     _sprawdz_zgloszenie(osoba, nip_platnika, kod_tytulu)
+    if rodzaj != "ZUA" and dobrowolne_chorobowe_od is not None:
+        raise NieprawidloweDaneError(
+            "Wniosek o dobrowolne chorobowe niesie tylko ZUA (blok VIII).", kod="zus.zgloszenie_dane"
+        )
+    _sprawdz_braki_danych(dane_osobowe, rodzaj=rodzaj, zdrowotne="zdrowotne" in podlega)
     root, dokument = _koperta_kedu(rodzaj, producent=producent, symbol=symbol, wersja=wersja)
-    _el(_el(dokument, "I"), "p3", data_powstania.isoformat())
+    _el(_el(dokument, "I"), "p1", "true")
     _zapisz_platnika_i_osobe(dokument, nip_platnika, osoba)
-    _zapisz_kod_tytulu(_el(dokument, "V"), kod_tytulu)
+    _zapisz_dane_osobowe(dokument, dane_osobowe)
+    blok_v = _el(dokument, "V")
+    _zapisz_kod_tytulu(blok_v, kod_tytulu)
+    kod_zawodu = (dane_osobowe.kod_zawodu or "").strip()
+    kod_nfz = (dane_osobowe.kod_oddzialu_nfz or "").strip()
+    if rodzaj == "ZUA":
+        _zapisz_ubezpieczenia_zua(dokument, podlega, data_powstania, dobrowolne_chorobowe_od, kod_nfz)
+        _el(_el(dokument, "X"), "p1", kod_zawodu)
+        _zapisz_adresy(dokument, dane_osobowe, ("XI", "XII", "XIII"))
+    else:
+        _el(blok_v, "p2", kod_zawodu)
+        blok_vi = _el(dokument, "VI")
+        _el(blok_vi, "p1", data_powstania.isoformat())
+        _el(blok_vi, "p2", kod_nfz)
+        _zapisz_adresy(dokument, dane_osobowe, ("VIII", "IX", "X"))
     return _waliduj_kedu(root, rodzaj, katalog_xsd)
 
 

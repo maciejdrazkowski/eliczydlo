@@ -16,6 +16,7 @@ import pytest
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
 
+from tests.dane_zgloszenia import DANE_OSOBY
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.narzedzia_html import tabele
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze
@@ -613,6 +614,22 @@ def test_status_osoby_ze_strony_zapisuje_karte_i_kod_w_dra(klient, konto, csrf_s
         ("1", "2")
     ]
     assert liczba_dziennika(ustawienia, "status_osoby_zapisany") == 1
+
+
+@pokrywa_mutacje("zapisz_dane_zgloszenia_osoby")
+def test_dane_osoby_ze_strony_zapisuja_nazwisko_rodowe_i_obywatelstwo(klient, konto, csrf_sesji, ustawienia):
+    """Nazwisko rodowe i obywatelstwo z formularza idą na kartę osoby; strona pokazuje zapis."""
+    _umowa(klient, csrf_sesji)
+    odp = klient.post(
+        f"{URL}/dane-osoby",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "dane", "pesel": PESEL, **DANE_OSOBY},
+    )
+    assert "Zapisano dane osoby do zgłoszenia" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT nazwisko_rodowe, obywatelstwo FROM ubezpieczony") == [
+        ("Testowa", "polskie")
+    ]
+    assert wiersze(ustawienia, "SELECT kod_zawodu, zameldowanie_kod FROM ubezpieczony") == [("214301", "00001")]
+    assert liczba_dziennika(ustawienia, "dane_zgloszenia_osoby_zapisane") == 1
 
 
 def test_status_osoby_ze_strony_zla_wartosc_odmawia_bez_zmiany(klient, konto, csrf_sesji, ustawienia):

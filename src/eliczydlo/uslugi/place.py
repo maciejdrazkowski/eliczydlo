@@ -1069,6 +1069,180 @@ def zapisz_status_osoby(
         )
 
 
+#: Kolumny danych zgłoszenia, które wracają do dziennika zdarzeń. Adresów dziennik nie niesie: to dane osobowe,
+#: a zgłoszenie ich potrzebuje, nie historia zmian.
+_KOLUMNY_W_DZIENNIKU: tuple[str, ...] = ("nazwisko_rodowe", "obywatelstwo", "kod_zawodu", "kod_oddzialu_nfz")
+
+_ETYKIETY_ADRESU: dict[str, str] = {
+    "kod": "kod pocztowy",
+    "miejscowosc": "miejscowość",
+    "gmina": "gmina",
+    "ulica": "ulica",
+    "dom": "numer domu",
+    "lokal": "numer lokalu",
+    "telefon": "telefon",
+}
+#: Najwięcej znaków pola adresu w t_ADZMAP, t_ADKRAP i t_ADKB (kedu_5_7.xsd).
+_NAJWIECEJ_ZNAKOW_ADRESU: dict[str, int] = {
+    "miejscowosc": 26,
+    "gmina": 26,
+    "ulica": 30,
+    "dom": 7,
+    "lokal": 7,
+    "telefon": 12,
+}
+#: Pola, bez których adres nie jest adresem. Ulica nie jest wymagana, bo miejscowość może nie mieć ulic.
+_WYMAGANE_W_ADRESIE: tuple[str, ...] = ("kod", "miejscowosc", "dom")
+
+
+def _cyfry(nazwa: str, wartosc: str, ile: int) -> str:
+    """Kod z samych cyfr o stałej długości (kod zawodu, kod oddziału NFZ). Program sprawdza tylko format."""
+    tekst = wartosc.strip()
+    if not tekst:
+        raise NieprawidloweDaneError(
+            f"Brak: {nazwa}. Uzupełnij poleceniem `place osoba dane`.", kod="place.dane_osoby"
+        )
+    if not re.fullmatch(rf"\d{{{ile}}}", tekst):
+        raise NieprawidloweDaneError(f"{nazwa}: {ile} cyfr.", kod="place.dane_osoby")
+    return tekst
+
+
+def _pole_adresu(etykieta: str, klucz: str, wartosc: str) -> str:
+    """Jedno niepuste pole adresu: format i długość. Kod pocztowy 00-001 zapisuje się jako 00001, bo tak
+    wymaga schemat (`\\d{5}`)."""
+    nazwa = f"{etykieta}, {_ETYKIETY_ADRESU[klucz]}"
+    if klucz == "kod":
+        normalny = wartosc.replace("-", "") if re.fullmatch(r"\d{2}-\d{3}", wartosc) else wartosc
+        if not re.fullmatch(r"\d{5}", normalny):
+            raise NieprawidloweDaneError(f"{nazwa}: 5 cyfr, np. 00-001.", kod="place.dane_osoby")
+        return normalny
+    najwiecej = _NAJWIECEJ_ZNAKOW_ADRESU[klucz]
+    if len(wartosc) > najwiecej:
+        raise NieprawidloweDaneError(f"{nazwa}: najwyżej {najwiecej} znaków.", kod="place.dane_osoby")
+    if klucz == "telefon" and not re.fullmatch(r"[0-9+ -]+", wartosc):
+        raise NieprawidloweDaneError(f"{nazwa}: tylko cyfry, spacje, „+” i „-”.", kod="place.dane_osoby")
+    return wartosc
+
+
+def _adres_do_kolumn(
+    etykieta: str, prefiks: str, pola: dict[str, str], *, wymagany: bool
+) -> dict[str, str | None]:
+    """Kolumny adresu z pól formularza. Adres zamieszkania albo do korespondencji bez żadnego pola znaczy to samo
+    co na formularzu: adres jest taki jak zameldowania, więc wszystkie jego kolumny zostają puste."""
+    surowe = {klucz: wartosc.strip() for klucz, wartosc in pola.items()}
+    if not wymagany and not any(surowe.values()):
+        return {f"{prefiks}_{klucz}": None for klucz in surowe}
+    kolumny: dict[str, str | None] = {}
+    for klucz, wartosc in surowe.items():
+        kolumna = f"{prefiks}_{klucz}"
+        if wartosc:
+            kolumny[kolumna] = _pole_adresu(etykieta, klucz, wartosc)
+        elif klucz in _WYMAGANE_W_ADRESIE:
+            raise NieprawidloweDaneError(
+                f"Brak: {etykieta}, {_ETYKIETY_ADRESU[klucz]}. Uzupełnij poleceniem `place osoba dane`.",
+                kod="place.dane_osoby",
+            )
+        else:
+            kolumny[kolumna] = None
+    return kolumny
+
+
+def zapisz_dane_zgloszenia_osoby(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel_tekst: str,
+    nazwisko_rodowe: str,
+    obywatelstwo: str,
+    kod_zawodu: str,
+    kod_oddzialu_nfz: str,
+    zameldowanie_kod: str,
+    zameldowanie_miejscowosc: str,
+    zameldowanie_gmina: str,
+    zameldowanie_ulica: str,
+    zameldowanie_dom: str,
+    zameldowanie_lokal: str,
+    zameldowanie_telefon: str,
+    zamieszkanie_kod: str,
+    zamieszkanie_miejscowosc: str,
+    zamieszkanie_gmina: str,
+    zamieszkanie_ulica: str,
+    zamieszkanie_dom: str,
+    zamieszkanie_lokal: str,
+    zamieszkanie_telefon: str,
+    korespondencja_kod: str,
+    korespondencja_miejscowosc: str,
+    korespondencja_ulica: str,
+    korespondencja_dom: str,
+    korespondencja_lokal: str,
+    korespondencja_telefon: str,
+) -> None:
+    """Karta osoby: dane do bloków zgłoszenia ZUA i ZZA (art. 36 ust. 10 u.s.u.s.): nazwisko rodowe i obywatelstwo
+    (blok IV), kod wykonywanego zawodu, kod oddziału NFZ i adresy. Program ich nie zgaduje i nie podstawia z innego
+    pola: wpisuje je człowiek, a osoba musi już być w kartotece. Płeć do bloku IV program czyta z PESEL-u.
+    Zapis zastępuje wszystkie kolumny naraz: puste adresy zamieszkania i korespondencji zapisują się jako puste."""
+    pesel = kartoteka.sprawdz_pesel(pesel_tekst)
+    nazwisko_rodowe = nazwisko_rodowe.strip()
+    obywatelstwo = obywatelstwo.strip()
+    if not 1 <= len(nazwisko_rodowe) <= 31:
+        raise NieprawidloweDaneError("Nazwisko rodowe: od 1 do 31 znaków.", kod="place.dane_osoby")
+    if not 1 <= len(obywatelstwo) <= 22:
+        raise NieprawidloweDaneError("Obywatelstwo: od 1 do 22 znaków.", kod="place.dane_osoby")
+    kolumny: dict[str, str | None] = {
+        "nazwisko_rodowe": nazwisko_rodowe,
+        "obywatelstwo": obywatelstwo,
+        "kod_zawodu": _cyfry("Kod wykonywanego zawodu", kod_zawodu, 6),
+        "kod_oddzialu_nfz": _cyfry("Kod oddziału NFZ", kod_oddzialu_nfz, 3),
+    }
+    kolumny |= _adres_do_kolumn(
+        "adres zameldowania", "zameldowanie",
+        {
+            "kod": zameldowanie_kod, "miejscowosc": zameldowanie_miejscowosc, "gmina": zameldowanie_gmina,
+            "ulica": zameldowanie_ulica, "dom": zameldowanie_dom, "lokal": zameldowanie_lokal,
+            "telefon": zameldowanie_telefon,
+        },
+        wymagany=True,
+    )
+    kolumny |= _adres_do_kolumn(
+        "adres zamieszkania", "zamieszkanie",
+        {
+            "kod": zamieszkanie_kod, "miejscowosc": zamieszkanie_miejscowosc, "gmina": zamieszkanie_gmina,
+            "ulica": zamieszkanie_ulica, "dom": zamieszkanie_dom, "lokal": zamieszkanie_lokal,
+            "telefon": zamieszkanie_telefon,
+        },
+        wymagany=False,
+    )
+    kolumny |= _adres_do_kolumn(
+        "adres do korespondencji", "korespondencja",
+        {
+            "kod": korespondencja_kod, "miejscowosc": korespondencja_miejscowosc,
+            "ulica": korespondencja_ulica, "dom": korespondencja_dom, "lokal": korespondencja_lokal,
+            "telefon": korespondencja_telefon,
+        },
+        wymagany=False,
+    )
+    osoba = kartoteka.znajdz_osobe(conn, pesel)
+    if osoba is None:
+        raise NieprawidloweDaneError(
+            "Nie ma takiej osoby w kartotece. Najpierw dodaj ją: umowę płacową albo okres właściciela "
+            "w profilu ubezpieczonego.",
+            kod="place.osoba",
+        )
+    ubezpieczony_id, imie, nazwisko, _ = osoba
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = kartoteka.dane_zgloszenia_osoby(conn, ubezpieczony_id)
+        kartoteka.ustaw_dane_zgloszenia_osoby(conn, ubezpieczony_id, kolumny)
+        dziennik.zapisz(
+            conn,
+            operacja="dane_zgloszenia_osoby_zapisane",
+            encja="ubezpieczony",
+            encja_id=ubezpieczony_id,
+            dane_przed={k: przed[k] for k in _KOLUMNY_W_DZIENNIKU},
+            dane_po={"osoba": f"{imie} {nazwisko}", **{k: kolumny[k] for k in _KOLUMNY_W_DZIENNIKU}},
+        )
+
+
 def _liczba_calkowita(tekst: str | None, pole: str) -> int | None:
     if tekst is None or not tekst.strip():
         return None

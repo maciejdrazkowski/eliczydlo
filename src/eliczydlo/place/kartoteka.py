@@ -368,8 +368,8 @@ def status_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[str, s
 
 
 def kod_tytulu_dla_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, kod: str) -> str:
-    """Kod tytułu z DRA albo RCA: pierwsze cztery znaki (podmiot) z kodu umowy, a piąty i szósty
-    to status z karty osoby. Kod umowy niesie 0 0, więc bez wpisu na karcie nic się nie zmienia.
+    """Kod tytułu z DRA, RCA, ZUA i ZWUA: pierwsze cztery znaki (podmiot) z kodu umowy, a piąty i szósty
+    to status z karty osoby (prawo do emerytury lub renty, stopień niepełnosprawności). Kod umowy niesie 0 0, więc bez wpisu na karcie nic się nie zmienia.
     Zakres składek z tego się nie wylicza: status tylko opisuje osobę w dokumencie."""
     prawo, stopien = status_osoby(conn, ubezpieczony_id)
     return kod[:4] + prawo + stopien
@@ -381,6 +381,60 @@ def ustaw_status_osoby(
     conn.execute(
         "UPDATE ubezpieczony SET prawo_emerytury_renty = ?, stopien_niepelnosprawnosci = ? WHERE id = ?",
         (prawo, stopien, ubezpieczony_id),
+    )
+
+
+#: Kolumny danych do zgłoszenia ZUA i ZZA z migracji 0249, w kolejności odczytu i zapisu.
+KOLUMNY_DANYCH_ZGLOSZENIA: tuple[str, ...] = (
+    "nazwisko_rodowe",
+    "obywatelstwo",
+    "kod_zawodu",
+    "kod_oddzialu_nfz",
+    "zameldowanie_kod",
+    "zameldowanie_miejscowosc",
+    "zameldowanie_gmina",
+    "zameldowanie_ulica",
+    "zameldowanie_dom",
+    "zameldowanie_lokal",
+    "zameldowanie_telefon",
+    "zamieszkanie_kod",
+    "zamieszkanie_miejscowosc",
+    "zamieszkanie_gmina",
+    "zamieszkanie_ulica",
+    "zamieszkanie_dom",
+    "zamieszkanie_lokal",
+    "zamieszkanie_telefon",
+    "korespondencja_kod",
+    "korespondencja_miejscowosc",
+    "korespondencja_ulica",
+    "korespondencja_dom",
+    "korespondencja_lokal",
+    "korespondencja_telefon",
+)
+
+
+def dane_zgloszenia_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> dict[str, str | None]:
+    """Kolumny z `KOLUMNY_DANYCH_ZGLOSZENIA` z karty osoby; `None` tam, gdzie człowiek jeszcze nie wpisał."""
+    kursor = conn.execute(
+        f"SELECT {', '.join(KOLUMNY_DANYCH_ZGLOSZENIA)} FROM ubezpieczony WHERE id = ?",
+        (ubezpieczony_id,),
+    )
+    wiersz = kursor.fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError("Nie ma takiej osoby w kartotece.", kod="place.osoba")
+    return dict(zip(KOLUMNY_DANYCH_ZGLOSZENIA, wiersz, strict=True))
+
+
+def ustaw_dane_zgloszenia_osoby(
+    conn: sqlite3.Connection, ubezpieczony_id: int, wartosci: dict[str, str | None]
+) -> None:
+    """Zapisuje wszystkie kolumny danych zgłoszenia naraz. Pusta wartość to NULL: program nie podstawia wartości
+    domyślnej, a adres zamieszkania albo korespondencji pusty znaczy, że jest taki jak zameldowania."""
+    if set(wartosci) != set(KOLUMNY_DANYCH_ZGLOSZENIA):
+        raise ValueError("Zapis danych zgłoszenia musi podać wszystkie kolumny naraz.")
+    conn.execute(
+        f"UPDATE ubezpieczony SET {', '.join(f'{k} = ?' for k in KOLUMNY_DANYCH_ZGLOSZENIA)} WHERE id = ?",
+        (*(wartosci[k] for k in KOLUMNY_DANYCH_ZGLOSZENIA), ubezpieczony_id),
     )
 
 

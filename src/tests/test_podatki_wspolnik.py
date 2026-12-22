@@ -29,6 +29,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
 from tests.conftest import oznacz_podmiot
+from tests.dane_zgloszenia import SQL_DANE_OSOBY
 from tests.test_zus_kedu_platnika import _cfg
 
 PESEL_WLASCICIELA = "75031500005"
@@ -121,6 +122,7 @@ def test_wpis_1_marca_2027_daje_zua_z_kodem_wspolnika_i_terminem_8_marca(tmp_pat
     cfg = _cfg(tmp_path)
     _wlasciciel(conn)
     podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    conn.execute(SQL_DANE_OSOBY)
     conn.commit()
 
     wynik = uslugi_zus.zgloszenie_zus(
@@ -134,7 +136,12 @@ def test_wpis_1_marca_2027_daje_zua_z_kodem_wspolnika_i_terminem_8_marca(tmp_pat
     assert wynik.sciezka.name == "ZUA-wspolnik-2027-03-01.xml"
     _zxsd_ok(cfg, wynik.sciezka)
     root = etree.fromstring(wynik.sciezka.read_bytes())
-    assert root.findtext("k:ZUSZUA/k:I/k:p3", namespaces=NS) == "2027-03-01"
+    # Wspólnik: I p1 zaznaczone, data powstania w VI p1 i VII p1, bez chorobowego (ani obowiązkowego, ani wniosku w VIII).
+    assert root.findtext("k:ZUSZUA/k:I/k:p1", namespaces=NS) == "true"
+    assert root.find("k:ZUSZUA/k:I/k:p3", NS) is None
+    assert root.findtext("k:ZUSZUA/k:VI/k:p1", namespaces=NS) == "2027-03-01"
+    assert root.find("k:ZUSZUA/k:VI/k:p4", NS) is None
+    assert root.find("k:ZUSZUA/k:VIII", NS) is None
     assert root.findtext("k:ZUSZUA/k:V/k:p1/k:p1", namespaces=NS) == "0543"
 
 

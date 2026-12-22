@@ -26,6 +26,7 @@ from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.place import obliczenia as place_obliczenia
 from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.place import lista as place_lista
@@ -54,6 +55,11 @@ KANAL_ZLOZENIA = "zus_dra"
 RODZAJ_ZLOZENIA = "ZUS DRA"
 
 #: Zdanie pod wynikiem i pod odmową w konsoli, oknie i na stronie.
+#: Braki ZUA i ZZA, o których program mówi przy każdym pliku. Drugiego imienia (blok IV p1) kartoteka nie ma.
+ZDANIE_BRAKI_ZUA = (
+    "ZUA i ZZA nie niosą drugiego imienia (blok IV p1): kartoteka ma jedno imię. "
+    "Uzupełnij je w e-Płatniku przed importem."
+)
 ZDANIE_IMPORT_EPLATNIKA = (
     "Program pliku nie wysyła: import do ePłatnika i wysyłkę robi "
     "właściciel. Przyjęcie KEDU 5.7 przez ePłatnik nie jest jeszcze sprawdzone."
@@ -1612,12 +1618,55 @@ def _osoba_po_id(conn: sqlite3.Connection, ubezpieczony_id: int) -> podatki_ubez
     raise NieprawidloweDaneError("Brak osoby o tym numerze w kartotece ubezpieczonych.", kod="zus.zgloszenie_dane")
 
 
+#: Składki wspólnika w programie (`_skladki_wspolnika`): bez chorobowej, bo wspólnik jej nie zgłasza.
+ZAKRES_WSPOLNIKA = ("emerytalne", "rentowe", "wypadkowe", "zdrowotne")
+
+
+@dataclass(frozen=True)
+class _Zgloszona:
+    """Osoba zgłoszenia z tytułem. `podlega` to składki obowiązkowe (ZUA VI p2–p5), a `dobrowolne_chorobowe` to
+    wniosek o chorobowe z zakresu (ZUA VIII). Chorobowe pracownika jest obowiązkowe, więc wniosku nie ma."""
+
+    osoba: podatki_ubezpieczenie.Ubezpieczony
+    kod: str
+    od: date
+    do: date | None
+    klucz: str
+    podlega: tuple[str, ...]
+    dobrowolne_chorobowe: bool
+
+
+def _zgloszona(
+    conn: sqlite3.Connection,
+    osoba: podatki_ubezpieczenie.Ubezpieczony,
+    kod: str,
+    od: date,
+    do: date | None,
+    klucz: str,
+    zakres: tuple[str, ...],
+    *,
+    pracownik: bool,
+) -> _Zgloszona:
+    """Zakres składek osoby rozdzielony na obowiązkowe i wniosek o dobrowolne chorobowe. Kod tytułu idzie przez
+    `kod_tytulu_dla_osoby`, bo prawo do emerytury lub renty i stopień niepełnosprawności są na karcie osoby."""
+    dobrowolne = "chorobowe" in zakres and not pracownik
+    return _Zgloszona(
+        osoba=osoba,
+        kod=place_kartoteka.kod_tytulu_dla_osoby(conn, osoba.id, kod),
+        od=od,
+        do=do,
+        klucz=klucz,
+        podlega=tuple(s for s in zakres if not (s == "chorobowe" and dobrowolne)),
+        dobrowolne_chorobowe=dobrowolne,
+    )
+
+
 def _zgloszona_osoba(
     conn: sqlite3.Connection,
     umowa_id: int | None,
     kod_tytulu: str | None,
     data: date | None,
-) -> tuple[podatki_ubezpieczenie.Ubezpieczony, str, date, date | None, str]:
+) -> _Zgloszona:
     """Osoba, kod tytułu, pierwszy i ostatni dzień tytułu oraz klucz nazwy pliku. Bez `umowa_id` to właściciel,
     z okresu ubezpieczenia najnowszego w kartotece. Z `umowa_id` to osoba umowy z list płac (kod z umowy).
 
@@ -1632,7 +1681,9 @@ def _zgloszona_osoba(
     if umowa_id is None:
         osoba = _platnik(conn)
         if kod_tytulu is not None and data is not None:
-            return osoba, kod_tytulu, data, data, "wlasciciel"
+            return _zgloszona(
+                conn, osoba, kod_tytulu, data, data, "wlasciciel", ZAKRES_WSPOLNIKA, pracownik=False
+            )
         okresy = podatki_ubezpieczenie.okresy_osoby(conn, osoba.id)
         if not okresy:
             raise NieprawidloweDaneError(
@@ -1640,24 +1691,27 @@ def _zgloszona_osoba(
                 "Dodaj okres w profilu ubezpieczeniowym.", kod="zus.zgloszenie_brak_tytulu"
             )
         okres = okresy[0]
-        return osoba, okres.kod_tytulu, okres.obowiazuje_od, okres.obowiazuje_do, "wlasciciel"
+        return _zgloszona(
+            conn, osoba, okres.kod_tytulu, okres.obowiazuje_od, okres.obowiazuje_do, "wlasciciel",
+            okres.zakres_skladek, pracownik=False,
+        )
     umowa = place_kartoteka.pobierz_umowe(conn, umowa_id)
     if umowa is None:
         raise NieprawidloweDaneError("Nie ma umowy o tym numerze w kartotece płacowej.", kod="zus.zgloszenie_brak_umowy")
     osoba = _osoba_po_id(conn, umowa.ubezpieczony_id)
     if kod_tytulu is not None and data is not None:
-        return osoba, kod_tytulu, data, data, f"umowa-{umowa_id}"
+        return _zgloszona(
+            conn, osoba, kod_tytulu, data, data, f"umowa-{umowa_id}", umowa.zakres,
+            pracownik=umowa.rodzaj == "umowa_o_prace",
+        )
     if umowa.kod_tytulu is None:
         raise NieprawidloweDaneError(
             "Ta umowa nie niesie kodu tytułu (nieodpłatne powołanie), więc nie ma czego zgłosić do ubezpieczeń.",
             kod="zus.zgloszenie_brak_tytulu",
         )
-    return (
-        osoba,
-        umowa.kod_tytulu,
-        umowa.obowiazuje_od,
-        umowa.obowiazuje_do,
-        f"umowa-{umowa_id}",
+    return _zgloszona(
+        conn, osoba, umowa.kod_tytulu, umowa.obowiazuje_od, umowa.obowiazuje_do, f"umowa-{umowa_id}",
+        umowa.zakres, pracownik=umowa.rodzaj == "umowa_o_prace",
     )
 
 
@@ -1713,6 +1767,60 @@ def _zapisz_zgloszenie(
     )
 
 
+def _podany_adres(wartosci: dict[str, str | None], prefiks: str) -> bool:
+    """Czy na karcie jest choć jedno pole adresu z tym prefiksem. Bez żadnego adres zamieszkania albo do korespondencji
+    jest taki jak zameldowania, więc bloku nie ma w pliku."""
+    return any(wartosc is not None for klucz, wartosc in wartosci.items() if klucz.startswith(f"{prefiks}_"))
+
+
+def _dane_osobowe_zgloszenia(conn: sqlite3.Connection, osoba: podatki_ubezpieczenie.Ubezpieczony) -> kedu.DaneZgloszenia:
+    """Dane zgłoszenia z karty osoby, wpisane przez człowieka: blok IV, kod zawodu, kod oddziału NFZ i adresy.
+    Płeć z dziesiątej cyfry PESEL-u (ta sama reguła, którą czyta próg wiekowy FP)."""
+    w = place_kartoteka.dane_zgloszenia_osoby(conn, osoba.id)
+    plec = "K" if place_obliczenia.plec_z_pesel(osoba.pesel) == "kobieta" else "M"
+    return kedu.DaneZgloszenia(
+        nazwisko_rodowe=w["nazwisko_rodowe"],
+        obywatelstwo=w["obywatelstwo"],
+        plec=plec,
+        kod_zawodu=w["kod_zawodu"],
+        kod_oddzialu_nfz=w["kod_oddzialu_nfz"],
+        adres_zameldowania=kedu.Adres(
+            kod_pocztowy=w["zameldowanie_kod"],
+            miejscowosc=w["zameldowanie_miejscowosc"],
+            gmina=w["zameldowanie_gmina"],
+            ulica=w["zameldowanie_ulica"],
+            numer_domu=w["zameldowanie_dom"],
+            numer_lokalu=w["zameldowanie_lokal"],
+            telefon=w["zameldowanie_telefon"],
+        ),
+        adres_zamieszkania=(
+            kedu.Adres(
+                kod_pocztowy=w["zamieszkanie_kod"],
+                miejscowosc=w["zamieszkanie_miejscowosc"],
+                gmina=w["zamieszkanie_gmina"],
+                ulica=w["zamieszkanie_ulica"],
+                numer_domu=w["zamieszkanie_dom"],
+                numer_lokalu=w["zamieszkanie_lokal"],
+                telefon=w["zamieszkanie_telefon"],
+            )
+            if _podany_adres(w, "zamieszkanie")
+            else None
+        ),
+        adres_korespondencyjny=(
+            kedu.AdresKorespondencyjny(
+                kod_pocztowy=w["korespondencja_kod"],
+                miejscowosc=w["korespondencja_miejscowosc"],
+                ulica=w["korespondencja_ulica"],
+                numer_domu=w["korespondencja_dom"],
+                numer_lokalu=w["korespondencja_lokal"],
+                telefon=w["korespondencja_telefon"],
+            )
+            if _podany_adres(w, "korespondencja")
+            else None
+        ),
+    )
+
+
 def zgloszenie_do_ubezpieczen(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1733,21 +1841,31 @@ def zgloszenie_do_ubezpieczen(
         raise NieprawidloweDaneError(
             f"Rodzaj zgłoszenia {rodzaj!r} to nie ZUA ani ZZA.", kod="zus.zgloszenie_dane"
         )
-    osoba, kod, od, _do, klucz = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
+    zg = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
+    termin, _opis = kedu.termin_zgloszenia(zg.od, rodzaj)
+    # Wniosek o dobrowolne chorobowe idzie tylko do ZUA. Zgłoszenie w terminie obejmuje chorobowym od dnia wskazanego
+    # we wniosku, także wcześniejszego niż złożenie (art. 14 ust. 1a u.s.u.s.), więc od powstania obowiązku. Po terminie
+    # nie wcześniej niż od dnia złożenia (ust. 1); plik powstaje dziś, więc za dzień złożenia bierze się dziś.
+    chorobowe_od = None
+    if rodzaj == "ZUA" and zg.dobrowolne_chorobowe:
+        chorobowe_od = zg.od if dzis <= termin else dzis
     xml = kedu.buduj_zgloszenie_xml(
         rodzaj,
-        _dane_osoby_zgloszenia(osoba),
-        kod,
-        od,
+        _dane_osoby_zgloszenia(zg.osoba),
+        zg.kod,
+        zg.od,
+        dane_osobowe=_dane_osobowe_zgloszenia(conn, zg.osoba),
+        podlega=zg.podlega,
+        dobrowolne_chorobowe_od=chorobowe_od,
         nip_platnika=cfg.firma_nip,
         producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
         katalog_xsd=cfg.sciezka("xsd"),
     )
-    termin, _opis = kedu.termin_zgloszenia(od, rodzaj)
     return _zapisz_zgloszenie(
-        cfg, rodzaj=rodzaj, klucz=klucz_pliku or klucz, xml=xml, kod_tytulu=kod, data=od, termin=termin, dzis=dzis
+        cfg, rodzaj=rodzaj, klucz=klucz_pliku or zg.klucz, xml=xml, kod_tytulu=zg.kod, data=zg.od, termin=termin,
+        dzis=dzis,
     )
 
 
@@ -1782,7 +1900,8 @@ def wyrejestrowanie_zwua(
     wyrejestrowania to dzień następny po ostatnim dniu; termin 7 dni liczy `kedu.termin_wyrejestrowania`. Tytuł bez
     daty końca to odmowa: program nie zgaduje, kiedy się skończy. Pracownik (grupa 01) odmawia w generatorze.
     Podane `kod_tytulu` i `data` (razem) to kod i ostatni dzień tytułu zamiast kartoteki."""
-    osoba, kod, _od, do, klucz = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
+    zg = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
+    osoba, kod, do, klucz = zg.osoba, zg.kod, zg.do, zg.klucz
     if umowa_id is None and kod_tytulu is None:
         do = _koniec_tytulu_wlasciciela(cfg, do)
     if do is None:
@@ -2020,6 +2139,8 @@ def terminy_zgloszen_zus(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[t
 def opis_zgloszenia(wynik: PlikZgloszeniaKedu) -> str:
     """Tekst po zapisie zgłoszenia: ten sam dla konsoli, okna i strony. Bez PESEL-u i nazwiska."""
     linie = [f"{wynik.rodzaj} (KEDU 5.7)"]
+    if wynik.rodzaj in RODZAJE_ZGLOSZENIA_OSOBY:
+        linie.append(ZDANIE_BRAKI_ZUA)
     if wynik.kod_tytulu:
         linie.append(f"kod tytułu {_kod_z_spacjami(wynik.kod_tytulu)}")
     linie.append(f"data: {wynik.data.isoformat()}")

@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from tests.dane_zgloszenia import SQL_DANE_OSOBY
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import liczba_dziennika
 from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony, uruchom_cli
@@ -81,6 +82,8 @@ def test_zua_wlasciciela_na_stronie_pokazuje_plik_sha256_i_wydruk_jak_w_cli(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, podmiot_web, capsys
 ):
     _platnik(baza_ksiegowa)
+    baza_ksiegowa.execute(SQL_DANE_OSOBY)
+    baza_ksiegowa.commit()
 
     odp = _post(klient, csrf_sesji, URL_ZGLOSZENIA, rodzaj="ZUA", osoba="wlasciciel")
 
@@ -134,6 +137,8 @@ def test_zpa_w_spolce_zapisuje_plik_platnika_i_wpis_w_dzienniku(klient, csrf_ses
 
 def test_pobranie_oddaje_plik_i_odmawia_przy_innym_sha256(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _platnik(baza_ksiegowa)
+    baza_ksiegowa.execute(SQL_DANE_OSOBY)
+    baza_ksiegowa.commit()
     assert _post(klient, csrf_sesji, URL_ZGLOSZENIA, rodzaj="ZUA", osoba="wlasciciel").status_code == 200
     plik = ustawienia.cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14.xml"
     sha = hashlib.sha256(plik.read_bytes()).hexdigest()

@@ -16,6 +16,7 @@ import pytest
 
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
+from tests.dane_zgloszenia import SQL_DANE_OSOBY
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony
 
@@ -137,6 +138,8 @@ def test_skladka_wspolnika_na_stronie_podaje_810_zl(klient, csrf_sesji, ustawien
 
 def test_zua_wspolnika_na_stronie_pokazuje_plik_i_termin(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _wlasciciel_z_jdg(baza_ksiegowa)
+    baza_ksiegowa.execute(SQL_DANE_OSOBY)
+    baza_ksiegowa.commit()
     _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
 
     odp = _post(

@@ -72,6 +72,7 @@ _POL_DODAJ_STOPE = "kartoteka_placowa_dodaj_stope"
 _POL_SKORYGUJ_STOPE = "kartoteka_placowa_skoryguj_stope"
 _POL_ZAKONCZ_STOPE = "kartoteka_placowa_zakoncz_stope"
 _POL_STATUS_OSOBY = "kartoteka_placowa_status_osoby"
+_POL_DANE_OSOBY = "kartoteka_placowa_dane_osoby"
 _POL_ZWOLNIENIE = "kartoteka_placowa_zwolnienie_art21"
 _POL_FEP = "kartoteka_placowa_znacznik_fep"
 _POL_IWA_CIAGLOSC = "kartoteka_placowa_iwa_ciaglosc"
@@ -543,6 +544,97 @@ class _StatusOsobyDialog(QDialog):
         }
 
 
+class _DaneZgloszeniaOsobyDialog(QDialog):
+    """„Dane osoby do zgłoszenia”: blok IV (nazwisko rodowe, obywatelstwo), kod zawodu, kod oddziału NFZ i adresy
+    do ZUA i ZZA. Program ich nie zgaduje: wpisuje je człowiek z dokumentów osoby. Dotyczy pracownika z umową
+    i właściciela. Adres zamieszkania i do korespondencji zostawia się pusty, gdy jest taki jak zameldowania."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Dane osoby do zgłoszenia")
+        self._pesel = QLineEdit()
+        self._pesel.setPlaceholderText("PESEL osoby w kartotece: pracownika albo właściciela")
+        self._nazwisko_rodowe = QLineEdit()
+        self._obywatelstwo = QLineEdit()
+        self._obywatelstwo.setPlaceholderText("np. POLSKIE, do 22 znaków")
+        self._kod_zawodu = QLineEdit()
+        self._kod_zawodu.setPlaceholderText("6 cyfr")
+        self._kod_oddzialu_nfz = QLineEdit()
+        self._kod_oddzialu_nfz.setPlaceholderText("3 cyfry")
+        self._pola_adresu: dict[str, QLineEdit] = {}
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("PESEL:", self._pesel)
+        uklad_formularza.addRow("Nazwisko rodowe:", self._nazwisko_rodowe)
+        uklad_formularza.addRow("Obywatelstwo:", self._obywatelstwo)
+        uklad_formularza.addRow("Kod wykonywanego zawodu:", self._kod_zawodu)
+        uklad_formularza.addRow("Kod oddziału NFZ:", self._kod_oddzialu_nfz)
+        self._dodaj_adres(uklad_formularza, "zameldowanie", "Adres zameldowania (wymagany)", z_gmina=True)
+        self._dodaj_adres(
+            uklad_formularza, "zamieszkanie", "Adres zamieszkania (tylko gdy inny niż zameldowania)", z_gmina=True
+        )
+        self._dodaj_adres(
+            uklad_formularza, "korespondencja", "Adres do korespondencji (tylko gdy inny)", z_gmina=False
+        )
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _dodaj_adres(self, uklad: QFormLayout, prefiks: str, naglowek: str, *, z_gmina: bool) -> None:
+        """Pola adresu pod nazwą `<prefiks>_<pole>`, tak jak przyjmuje je usługa `zapisz_dane_zgloszenia_osoby`."""
+        uklad.addRow(QLabel(naglowek))
+        pola: list[tuple[str, str]] = [("kod", "Kod pocztowy:"), ("miejscowosc", "Miejscowość:")]
+        if z_gmina:
+            pola.append(("gmina", "Gmina / dzielnica:"))
+        pola += [("ulica", "Ulica:"), ("dom", "Numer domu:"), ("lokal", "Numer lokalu:"), ("telefon", "Telefon:")]
+        for klucz, etykieta in pola:
+            pole = QLineEdit()
+            self._pola_adresu[f"{prefiks}_{klucz}"] = pole
+            uklad.addRow(etykieta, pole)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        brakujace: list[str] = []
+        if not self._pesel.text().strip():
+            brakujace.append("PESEL")
+        if not self._nazwisko_rodowe.text().strip():
+            brakujace.append("nazwisko rodowe")
+        if not self._obywatelstwo.text().strip():
+            brakujace.append("obywatelstwo")
+        if not self._kod_zawodu.text().strip():
+            brakujace.append("kod wykonywanego zawodu")
+        if not self._kod_oddzialu_nfz.text().strip():
+            brakujace.append("kod oddziału NFZ")
+        for klucz, nazwa in (
+            ("zameldowanie_kod", "kod pocztowy zameldowania"),
+            ("zameldowanie_miejscowosc", "miejscowość zameldowania"),
+            ("zameldowanie_dom", "numer domu zameldowania"),
+        ):
+            if not self._pola_adresu[klucz].text().strip():
+                brakujace.append(nazwa)
+        if brakujace:
+            QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
+            return
+        self.accept()
+
+    def dane(self) -> dict[str, object]:
+        wynik: dict[str, object] = {
+            "pesel_tekst": self._pesel.text().strip(),
+            "nazwisko_rodowe": self._nazwisko_rodowe.text().strip(),
+            "obywatelstwo": self._obywatelstwo.text().strip(),
+            "kod_zawodu": self._kod_zawodu.text().strip(),
+            "kod_oddzialu_nfz": self._kod_oddzialu_nfz.text().strip(),
+        }
+        wynik.update({klucz: pole.text().strip() for klucz, pole in self._pola_adresu.items()})
+        return wynik
+
+
 _RODZAJE_ZWOLNIENIA_ART21: tuple[tuple[str, str | None], ...] = (
     ("— brak (kasuje zwolnienie) —", None),
     ("pkt 152: powrót z zagranicy", "powrot_152"),
@@ -697,6 +789,8 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_podstawa_etatu.clicked.connect(self._podstawa_etatu)
         self._przycisk_status_osoby = QPushButton("Status osoby…")
         self._przycisk_status_osoby.clicked.connect(self._status_osoby)
+        self._przycisk_dane_osoby = QPushButton("Dane do zgłoszenia ZUS…")
+        self._przycisk_dane_osoby.clicked.connect(self._dane_osoby)
         self._przycisk_iwa = QPushButton("Potwierdź ciągłość ZUS-IWA…")
         self._przycisk_iwa.clicked.connect(self._potwierdz_iwa)
         self._przycisk_dodaj_stope = QPushButton("+ Dodaj stopę wypadkową…")
@@ -717,6 +811,7 @@ class EkranKartotekaPlacowa(QWidget):
         pasek_umow.addWidget(self._przycisk_zwolnienie)
         pasek_umow.addWidget(self._przycisk_podstawa_etatu)
         pasek_umow.addWidget(self._przycisk_status_osoby)
+        pasek_umow.addWidget(self._przycisk_dane_osoby)
         pasek_umow.addWidget(self._przycisk_iwa)
         pasek_umow.addStretch()
 
@@ -778,6 +873,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_SKORYGUJ_STOPE,
             _POL_ZAKONCZ_STOPE,
             _POL_STATUS_OSOBY,
+            _POL_DANE_OSOBY,
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
             _POL_PODSTAWA_ETATU,
@@ -837,6 +933,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_SKORYGUJ_STOPE,
             _POL_ZAKONCZ_STOPE,
             _POL_STATUS_OSOBY,
+            _POL_DANE_OSOBY,
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
             _POL_PODSTAWA_ETATU,
@@ -968,6 +1065,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_dodaj_umowe.setEnabled(not zajety)
         self._przycisk_dodaj_stope.setEnabled(not zajety)
         self._przycisk_status_osoby.setEnabled(not zajety)
+        self._przycisk_dane_osoby.setEnabled(not zajety)
         self._przycisk_iwa.setEnabled(not zajety)
         if zajety:
             self._przycisk_zakoncz.setEnabled(False)
@@ -1101,6 +1199,19 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_STATUS_OSOBY,
             polecenia.zapisz_status_osoby,
             opis="Zapis statusu osoby: emerytura lub renta, niepełnosprawność.",
+            **dialog.dane(),
+        )
+
+    def _dane_osoby(self) -> None:
+        dialog = _DaneZgloszeniaOsobyDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DANE_OSOBY,
+            polecenia.zapisz_dane_zgloszenia_osoby,
+            opis="Zapis danych osoby do zgłoszenia ZUA i ZZA: nazwisko rodowe, obywatelstwo, kody i adresy.",
             **dialog.dane(),
         )
 
