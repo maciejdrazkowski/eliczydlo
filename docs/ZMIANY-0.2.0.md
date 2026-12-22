@@ -855,9 +855,6 @@ To pełna lista zmian wydania 0.2.0, a skrót jest w [CHANGELOG.md](../CHANGELOG
 - Płace, KUP 250 zł miesięcznie liczy się osobno dla każdego tytułu: stosunek pracy i powołanie (art. 22 ust. 2 pkt 1 i ust. 9 pkt 5 ustawy o PIT). Kto ma etat i powołanie w jednym miesiącu, nie traci KUP z jednej z tych umów.
 - Płace, porzucona robocza lista nie zabiera KUP ani pomniejszenia kolejnym listom tego miesiąca. W sumach miesiąca są listy zatwierdzone i lista, która właśnie się liczy. Zatwierdzenie odmawia, gdy inna robocza lista tego miesiąca ma pozycję tej samej osoby: obie liczyły KUP bez siebie.
 - Płace, usuwanie pozycji roboczej listy: `place lista pozycja-usun --id`.
-- Płace, blokada miesiąca przez pozycję sprzed migracji 0268 dotyczy tylko PIT-2, którego pomniejszenia nie zapisano. Zlecenie, dzieło i umowa bez PIT-2 liczą się dalej, a stały KUP starej pozycji wynika z zapisanych kolumn.
-- Płace, zatwierdzenie listy z pozycją studenta do 26 lat policzoną przed migracją 0268 (ze składką zdrowotną) odmawia i każe usunąć pozycję i dodać ją ponownie. Dotychczas przechodziła ze starą składką.
-- Płace, zatwierdzona lista studenta do 26 lat z pozycją policzoną przed migracją 0268 (kod 041100 i zdrowotna) nie wchodzi już po cichu do DRA i RCA. Oba zestawienia za ten miesiąc odmawiają i wymieniają osobę, listę i pozycję z kwotą zdrowotnej. Zatwierdzonej listy program nie przelicza: trzeba ustalić z płatnikiem, czy składki są błędem, i poprawić listę oraz deklarację poza programem.
 ### Naprawiono
 - Anulowanie dokumentu wewnętrznego za miesiąc albo kwartał z przyjętym JPK kończy się przypomnieniem o korekcie ewidencji w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT). Okno, strona i CLI pokazują ten sam komunikat.
 - Wynagrodzenie w naturze można zdjąć: kwota 0 usuwa wpis i zostawia ślad w dzienniku; program pisze „usunięte”.
