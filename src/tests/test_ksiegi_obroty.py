@@ -214,9 +214,10 @@ def test_zapisy_wchodza_w_ksiege_chronologicznie_a_nie_wedlug_numeru(
     conn: sqlite3.Connection, okres: model.OkresObrotowy
 ):
     """Zapisy na koncie idą w kolejności chronologicznej (UoR art. 15 ust. 2), nie w kolejności numerów
-    dekretów. Dekret z kwietnia zaksięgowany pierwszy dostaje numer 1, ale w księdze stoi po dwóch
-    marcowych. Ręcznie: 200 Wn 200,00 (5 marca, nr 2), 200 Ma 150,00 (20 marca, nr 3), 200 Wn 500,00
-    (10 kwietnia, nr 1). Salda narastające 200,00, 50,00 i 550,00. Wg numerów byłoby 500,00, 700,00, 550,00."""
+    dekretów. Dekret z kwietnia zaksięgowany pierwszy ma zapisany numer 1, ale w dzienniku stoi po dwóch
+    marcowych, więc jego numer w księdze to 3 (`nr_w_dzienniku_sql`: data zaksięgowania, potem numer). Ręcznie:
+    200 Wn 200,00 (5 marca, nr 1), 200 Ma 150,00 (20 marca, nr 2), 200 Wn 500,00 (10 kwietnia, nr 3).
+    Salda narastające 200,00, 50,00 i 550,00. Wg zapisanych numerów byłoby 500,00, 700,00, 550,00."""
     _ksieguj(
         conn,
         date(2027, 4, 10),
@@ -249,9 +250,9 @@ def test_zapisy_wchodza_w_ksiege_chronologicznie_a_nie_wedlug_numeru(
     assert [
         (w.data_operacji, w.numer_dekretu, w.strona, w.saldo_narastajaco) for w in ksiega.wiersze
     ] == [
-        (date(2027, 3, 5), 2, "Wn", Decimal("200.00")),
-        (date(2027, 3, 20), 3, "Ma", Decimal("50.00")),
-        (date(2027, 4, 10), 1, "Wn", Decimal("550.00")),
+        (date(2027, 3, 5), 1, "Wn", Decimal("200.00")),
+        (date(2027, 3, 20), 2, "Ma", Decimal("50.00")),
+        (date(2027, 4, 10), 3, "Wn", Decimal("550.00")),
     ]
     assert ksiega.saldo_koncowe == Decimal("550.00")
 
