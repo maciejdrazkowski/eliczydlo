@@ -18,18 +18,19 @@ ODLICZENIA = ("pelne", "pojazd-50", "proporcja-art90", "brak")
 
 def prawo_do_odliczenia(
     conn: sqlite3.Connection, wybor: str | None, rok: int
-) -> tuple[rv.PrawoDoOdliczenia, Decimal | None]:
-    """Prawo i proporcja zapisywane w rejestrze według wyboru z formularza.
+) -> tuple[rv.PrawoDoOdliczenia, Decimal | None, rv.PodstawaCzesciowego | None]:
+    """Prawo, proporcja i źródło proporcji zapisywane w rejestrze według wyboru z formularza.
 
-    `pojazd-50` to połowa VAT z art. 86a ust. 1. `proporcja-art90` to współczynnik z obrotu roku
-    poprzedniego (`korekty_vat.proporcja_roku`). Gdy program go nie ma, odmawia: nie zgaduje.
+    `pojazd-50` to połowa VAT z art. 86a ust. 1 (`pojazd_86a`). `proporcja-art90` to współczynnik z obrotu roku
+    poprzedniego (`korekty_vat.proporcja_roku`, `art90`). Gdy program go nie ma, odmawia: nie zgaduje.
+    Źródło jest tylko przy `czesciowe`; przy `pelne` i `brak` jest `None`.
     """
     if wybor == "pelne":
-        return "pelne", None
+        return "pelne", None, None
     if wybor == "brak":
-        return "brak", None
+        return "brak", None, None
     if wybor == "pojazd-50":
-        return "czesciowe", Decimal("0.5")
+        return "czesciowe", Decimal("0.5"), "pojazd_86a"
     if wybor == "proporcja-art90":
         proporcja = korekty_vat.proporcja_roku(conn, rok).proporcja
         if proporcja is None:
@@ -40,10 +41,10 @@ def prawo_do_odliczenia(
                 kod="rejestr_vat.nabycie_proporcja",
             )
         if proporcja == 1:
-            return "pelne", None
+            return "pelne", None, None
         if proporcja == 0:
-            return "brak", None
-        return "czesciowe", proporcja
+            return "brak", None, None
+        return "czesciowe", proporcja, "art90"
     raise NieprawidloweDaneError(
         f"Wybierz prawo do odliczenia VAT: {', '.join(ODLICZENIA)}. Brak wyboru to odmowa zapisu.",
         kod="rejestr_vat.nabycie_odliczenie",
