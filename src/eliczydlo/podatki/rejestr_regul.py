@@ -912,6 +912,10 @@ ZWROT_NADPLATY_MIESIECY_KOREKTA = "zwrot_nadplaty_miesiecy_korekta"
 #: dolna granica zwrotu po korekcie od 1.10.2026 (art. 77 § 1 pkt 6 lit. a OP) oraz termin po korekcie
 #: złożonej przed 1.10.2026 także po terminie na deklarację (art. 77 § 2 pkt 3 OP, art. 22 ustawy Dz.U. 2026 poz. 846).
 ZWROT_NADPLATY_MIESIECY_ZLOZENIA = "zwrot_nadplaty_miesiecy_zlozenia"
+#: Wniosek RZS-R o zwrot nadpłaty składki zdrowotnej (art. 81 ust. 2m–2n ustawy o świadczeniach). Wartość 1
+#: znaczy, że wniosek za rok dochodu składa się według TERMINU wniosku, który wypada przed 17.09.2027; wartość 0
+#: znaczy, że od tej daty zwrot idzie z urzędu i wniosku nie ma.
+ZWROT_NADPLATY_SKLADKI_WNIOSEK_RZS_R = "zwrot_nadplaty_skladki_wniosek_rzs_r"
 #: Termin zapłaty po doręczeniu decyzji, do którego wraca termin raty po jej niezapłaceniu
 #: (art. 47 § 1 OP, art. 49 § 2 OP).
 ZAPLATA_DNI_OD_DORECZENIA = "zaplata_dni_od_doreczenia"
@@ -4555,6 +4559,40 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(Podstawa("DU/1997/926", "art. 77 § 2"),),
     ),
     Regula(
+        klucz=ZWROT_NADPLATY_SKLADKI_WNIOSEK_RZS_R,
+        wartosc=Decimal("1"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=date(2027, 9, 16),
+        zakres=ZAKRES_TERMINY,
+        zrodlo=(
+            "ustawa z 27.08.2004 o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych (ELI DU/2004/2135), "
+            "art. 81 ust. 2m–2n: zwrot nadpłaty składki zdrowotnej następuje na wniosek RZS-R złożony w terminie miesiąca "
+            "od upływu terminu złożenia zeznania; koniec obowiązku 16.09.2027 według ustawy z 19.11.2026 (Dz.U. 2026 poz. 1713), "
+            "art. 1 pkt 25 lit. c i art. 11 pkt 2. Data sprawdzenia źródła: 22.12.2026."
+        ),
+        podstawy=(
+            Podstawa("DU/2004/2135", "art. 81 ust. 2m"),
+            Podstawa("DU/2004/2135", "art. 81 ust. 2n"),
+        ),
+    ),
+    Regula(
+        klucz=ZWROT_NADPLATY_SKLADKI_WNIOSEK_RZS_R,
+        wartosc=Decimal("0"),
+        obowiazuje_od=date(2027, 9, 17),
+        obowiazuje_do=None,
+        zakres=ZAKRES_TERMINY,
+        zrodlo=(
+            "ustawa z 19.11.2026 o zmianie ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych "
+            "oraz niektórych innych ustaw (Dz.U. 2026 poz. 1713), art. 1 pkt 25 lit. c (uchylenie art. 81 ust. 2n–2p) "
+            "i art. 11 pkt 2 (wejście w życie po 9 miesiącach od ogłoszenia 16.12.2026, czyli 17.09.2027). "
+            "Od tego dnia zwrot idzie z urzędu według art. 81 ust. 2m, bez wniosku. Data sprawdzenia źródła: 22.12.2026."
+        ),
+        podstawy=(
+            Podstawa("DU/2026/1713", "art. 1 pkt 25 lit. c"),
+            Podstawa("DU/2026/1713", "art. 11 pkt 2"),
+        ),
+    ),
+    Regula(
         klucz=ZAPLATA_DNI_OD_DORECZENIA,
         wartosc=Decimal("14"),
         obowiazuje_od=date(2026, 1, 1),
@@ -6169,6 +6207,7 @@ GDZIE_SZUKAC: dict[str, str] = {
     SAMOCHOD_LIMIT_KAT_C_PRZED_2026: "art. 23 ust. 1 pkt 4 lit. c ustawy o PIT w brzmieniu sprzed Dz.U. 2021 poz. 2269, art. 30 tej ustawy (samochód wprowadzony do ewidencji przed 1.01.2026)",
     JPK_ST_PIT_ZWOLNIENIE: "rozporządzenie MFiG z 10.12.2026 (Dz.U. 2026 poz. 1695) § 1 pkt 2 dla ksiąg i Dz.U. 2026 poz. 1697 § 1 dla ryczałtu (zwolnienie za lata 2026–2028), art. 24a ust. 1e ustawy o PIT",
     KSIEGI_ST_CIT_ZWOLNIENIE: "rozporządzenie MFiG z 29.10.2026 (Dz.U. 2026 poz. 1444) § 1 pkt 1 i 2 (zwolnienie za lata 2026–2028), art. 9 ust. 1c ustawy o CIT",
+    ZWROT_NADPLATY_SKLADKI_WNIOSEK_RZS_R: "art. 81 ust. 2n ustawy o świadczeniach opieki zdrowotnej (wniosek RZS-R do 16.09.2027); od 17.09.2027 art. 1 pkt 25 lit. c ustawy z 19.11.2026 (Dz.U. 2026 poz. 1713)",
     SAMOCHOD_LIMIT_UBEZPIECZENIE: "art. 23 ust. 1 pkt 47 ustawy o PIT (limit składek na ubezpieczenie samochodu)",
     SAMOCHOD_UDZIAL_WYLACZONY_46A: "art. 23 ust. 1 pkt 46a ustawy o PIT (udział wyłączony z kosztu w użytku mieszanym)",
     SAMOCHOD_UDZIAL_POZA_MAJATKIEM: "art. 23 ust. 1 pkt 46 ustawy o PIT (samochód spoza majątku firmy, koszty w 20 %)",

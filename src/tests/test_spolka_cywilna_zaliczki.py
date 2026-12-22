@@ -233,6 +233,22 @@ def test_zaliczka_za_wczesniejszy_miesiac_po_pozniejszym_odmawia(conn, cfg):
     assert conn.execute("SELECT DISTINCT miesiac FROM zaliczka_wspolnika").fetchall()[0][0] == "2027-03"
 
 
+def test_zaliczka_za_luty_po_marcu_odmawia_bez_drugiego_zapisu(conn, cfg):
+    """Kolejność z recenzji: najpierw marzec, potem luty. Zaliczka za marzec już obejmuje dochód od stycznia do marca,
+    więc zaliczka za luty policzona po niej opodatkowałaby ten sam dochód drugi raz. Odmowa idzie przed zapisem:
+    zostaje tylko zaliczka za marzec."""
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-03")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-02")
+
+    assert blad.value.kod == "spolka.zaliczka_wczesniejszy_miesiac"
+    miesiace = [m for (m,) in conn.execute("SELECT DISTINCT miesiac FROM zaliczka_wspolnika").fetchall()]
+    assert miesiace == ["2027-03"]
+
+
 def test_cofniecie_od_ostatniego_miesiaca_i_ponowne_liczenie(conn, cfg):
     """Styczeń i luty policzone. Stycznia nie da się cofnąć przed lutym, bo luty odjął jego zaliczkę. Po cofnięciu
     obu i dopisaniu 10 000 zł zaliczka za styczeń wynosi 19 % z 15 000 zł = 2 850 zł każdemu."""
