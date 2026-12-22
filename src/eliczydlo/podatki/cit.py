@@ -1655,9 +1655,10 @@ def stawka_cit(
     Forma „ryczalt” (estoński CIT) nie ma tej stawki, jej podatek liczy `uslugi.estonski`: odmowa.
     Spółka „pozostała” płaci 19%. Mały podatnik i rozpoczynający (art. 19 ust.
     1d i 1e) płacą 9% tylko gdy: człowiek potwierdził brak wyłączeń z ust. 1a
-    i 1c oraz brak zysków kapitałowych, kurs jest z pierwszego dnia roboczego
-    roku, a przychód narastająco do `na_dzien` mieści się w limicie roku. Przy
-    zaliczkach ta sama reguła działa miesiąc po miesiącu (art. 25 ust. 1g),
+    i 1c, kurs jest z pierwszego dnia roboczego roku, a przychód narastająco do
+    `na_dzien` mieści się w limicie roku. Przy zyskach kapitałowych w limicie
+    program odmawia (9% nie rozdziela źródeł), a ponad limitem 19% jest jednoznaczne.
+    Przy zaliczkach ta sama reguła działa miesiąc po miesiącu (art. 25 ust. 1g),
     więc po przekroczeniu limitu zostaje 19% do końca roku.
 
     Brak potwierdzenia albo kursu to odmowa: program nie zgaduje stawki."""
@@ -1699,15 +1700,6 @@ def stawka_cit(
         )
     if potwierdzenie.ust_1a or potwierdzenie.ust_1c:
         return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
-    if potwierdzenie.zyski_kapitalowe:
-        raise PodatkiError(
-            f"Okres „{okres.nazwa}” ma zyski kapitałowe. Art. 19 ust. 1 pkt 2 stosuje 9 % tylko do przychodów "
-            "innych niż z zysków kapitałowych, a program nie rozdziela tych źródeł. Liczenie 19 % na całą "
-            "podstawę mogłoby zawyżyć podatek, więc program nie liczy zaliczki ani zeznania CIT-8. "
-            "CO ZROBIĆ: policz podatek poza programem albo, jeśli pomyłką było „tak”, popraw warunki "
-            "poleceniem `cit stawka potwierdz`.",
-            kod="podatki.cit_zyski_kapitalowe",
-        )
     dzien_wymagany = pierwszy_dzien_roboczy(okres.data_od)
     if potwierdzenie.dzien_kursu != dzien_wymagany:
         raise PodatkiError(
@@ -1721,9 +1713,22 @@ def stawka_cit(
     else:
         limit = limit_przychodow_zl(okres, kurs=potwierdzenie.kurs)
     przychod = przychod_podatkowy_narastajaco(conn, okres=okres, na_dzien=na_dzien)
-    if przychod <= limit:
-        return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_OBNIZONA, na_dzien)
-    return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
+    # Ponad limit 9% przestaje obowiązywać i cała podstawa idzie 19% (art. 19 ust. 1 pkt 1), więc zyski
+    # kapitałowe nie wymagają rozdzielenia źródeł.
+    if przychod > limit:
+        return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
+    # W limicie 9% dotyczy przychodów innych niż z zysków kapitałowych (art. 19 ust. 1 pkt 2), a program ich
+    # nie rozdziela, więc odmawia.
+    if potwierdzenie.zyski_kapitalowe:
+        raise PodatkiError(
+            f"Okres „{okres.nazwa}” ma zyski kapitałowe. Art. 19 ust. 1 pkt 2 stosuje 9 % tylko do przychodów "
+            "innych niż z zysków kapitałowych, a program nie rozdziela tych źródeł. Liczenie 19 % na całą "
+            "podstawę mogłoby zawyżyć podatek, więc program nie liczy zaliczki ani zeznania CIT-8. "
+            "CO ZROBIĆ: policz podatek poza programem albo, jeśli pomyłką było „tak”, popraw warunki "
+            "poleceniem `cit stawka potwierdz`.",
+            kod="podatki.cit_zyski_kapitalowe",
+        )
+    return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_OBNIZONA, na_dzien)
 
 
 def _ostatni_dzien_miesiaca(rok: int, miesiac: int) -> date:

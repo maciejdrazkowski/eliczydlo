@@ -146,6 +146,22 @@ def test_zyski_kapitalowe_odmawiaja_zaliczki_i_zeznania(spolka):
     assert blad_zeznania.value.kod == "podatki.cit_zyski_kapitalowe"
 
 
+def test_zyski_kapitalowe_ponad_limitem_daja_19_procent_bez_odmowy(spolka):
+    """Art. 19 ust. 1 pkt 1 i 2: ponad limit 9% przestaje obowiązywać i cała podstawa idzie 19%, więc zysk
+    kapitałowy nie wymaga rozdzielenia źródeł i program nie odmawia. Ręcznie: kurs 0,0045 daje limit
+    2 000 000 × 0,0045 = 9 000 zł. Przychód marca to 10 000 zł (konto 700), a roku 10 300 zł: oba ponad limit,
+    więc 19%. Przy kursie 0,0055 (limit 11 000 zł) przychód mieści się w limicie i zyski kapitałowe nadal
+    odmawiają."""
+    cfg, conn, okres_id, _ = spolka
+    potwierdz_stawke_cit_testowo(conn, okres_id, kurs="0.0045", zyski_kapitalowe=True)
+    assert uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03").stawka == Decimal("0.19")
+    assert uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id).stawka == Decimal("0.19")
+    potwierdz_stawke_cit_testowo(conn, okres_id, kurs="0.0055", zyski_kapitalowe=True)
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
+    assert blad.value.kod == "podatki.cit_zyski_kapitalowe"
+
+
 def test_zaliczka_po_przekroczeniu_limitu_idzie_19_procent(spolka):
     """Przychód marca (10 000 zł, konto 700) przy limicie 9 000 zł (kurs 0,0045 daje
     2 000 000 × 0,0045 = 9 000 zł) przekracza limit: marzec już 19%, luty jeszcze 9%,
