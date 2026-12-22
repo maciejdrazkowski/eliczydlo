@@ -81,14 +81,14 @@ def test_ten_sam_numer_ksef_to_odmowa_mimo_innych_bajtow(conn, tmp_path):
     Ponowne pobranie tej samej faktury, choćby z inną białą znakową
     otoczką XML-a, jest tym samym dokumentem."""
     _zarejestruj(
-        conn, _plik(tmp_path, "a.xml", b"<F/>"), nr_ksef="1111111111-20260827-AB-01"
+        conn, _plik(tmp_path, "a.xml", b"<F/>"), nr_ksef="1111111111-20260827-0A1B2C-3D4E5F-01"
     )
 
-    with pytest.raises(DuplikatDokumentuError, match="1111111111-20260827-AB-01"):
+    with pytest.raises(DuplikatDokumentuError, match="1111111111-20260827-0A1B2C-3D4E5F-01"):
         _zarejestruj(
             conn,
             _plik(tmp_path, "b.xml", b"<F/>  "),
-            nr_ksef="1111111111-20260827-AB-01",
+            nr_ksef="1111111111-20260827-0A1B2C-3D4E5F-01",
         )
 
 def test_pdf_z_maila_obok_xml_z_ksef_przechodzi_z_ostrzezeniem(conn, tmp_path):
@@ -101,7 +101,7 @@ def test_pdf_z_maila_obok_xml_z_ksef_przechodzi_z_ostrzezeniem(conn, tmp_path):
         _plik(tmp_path, "z-ksef.xml", b"<F/>"),
         numer_dokumentu="FV 123/08/2026",
         kontrahent_nip="1111111111",
-        nr_ksef="1111111111-20260827-AB-01",
+        nr_ksef="1111111111-20260827-0A1B2C-3D4E5F-01",
     )
 
     wynik = _zarejestruj(
@@ -114,7 +114,7 @@ def test_pdf_z_maila_obok_xml_z_ksef_przechodzi_z_ostrzezeniem(conn, tmp_path):
     assert wynik.dokument_id > 0, "dokument ma wejść, nie zostać odrzucony"
     assert len(wynik.ostrzezenia) == 1
     assert "MOŻLIWY DUPLIKAT" in wynik.ostrzezenia[0]
-    assert "KSeF 1111111111-20260827-AB-01" in wynik.ostrzezenia[0]
+    assert "KSeF 1111111111-20260827-0A1B2C-3D4E5F-01" in wynik.ostrzezenia[0]
 
 def test_ten_sam_numer_od_innego_kontrahenta_nie_niepokoi(conn, tmp_path):
     """Numery faktur powtarzają się między firmami na potęgę. Ostrzeżenie
