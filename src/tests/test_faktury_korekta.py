@@ -1340,8 +1340,11 @@ def test_korekta_typ2_po_zmianie_na_ryczalt_nie_wraca_na_liste_niezaksiegowanych
     kpir_przed = conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0]
     _zmien_forme_na_ryczalt_od(conn, date(2026, 11, 1))
 
+    # Podwyżka z innego miesiąca wymaga przyczyny (art. 29a ust. 17 ustawy o VAT, `_sprawdz_podwyzke_z_innego_miesiaca`).
+    # Przyczyna powstała 5.11, czyli w miesiącu korekty, więc korekta idzie w listopadzie, jak opisuje docstring.
     wynik = _koryguj(
-        cfg, conn, ksef, typ_korekty=2, data_wystawienia=date(2026, 11, 5), termin_platnosci=date(2026, 11, 12)
+        cfg, conn, ksef, typ_korekty=2, data_wystawienia=date(2026, 11, 5), termin_platnosci=date(2026, 11, 12),
+        przyczyna_od_wystawienia=False, data_przyczyny=date(2026, 11, 5),
     )
 
     assert wynik.wystawienie.numer.startswith("FK/")
