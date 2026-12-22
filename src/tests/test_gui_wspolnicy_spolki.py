@@ -150,6 +150,36 @@ def test_dopisanie_wspolnika_z_ekranu_zapisuje_wiersz_i_pokazuje_liste(qtbot, po
         watek.wait()
 
 
+def test_po_dopisaniu_forma_wraca_do_wybierz_formy(qtbot, podmioty, pomost_zadan):
+    """Po dopisaniu wspólnika na skali pole formy wraca do pozycji „wybierz formę”. Następny wpis bez wyboru
+    odmawia w usłudze (pusta forma), zamiast cicho dostać „skala” od poprzedniego wspólnika."""
+    _jdg, cywilna = podmioty
+    cfg = core_config.wczytaj(sciezka_config=cywilna.plik_config)
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranWspolnicySpolki(cfg, watek)
+        qtbot.addWidget(ekran)
+        ekran._nazwa.setText("Anna Testowa")
+        ekran._udzial.setText("1/2")
+        ekran._od.setText("2027-01-01")
+        ekran._forma.setCurrentIndex(ekran._forma.findData("skala"))
+        with qtbot.waitSignal(
+            watek.wynik_gotowy,
+            check_params_cb=lambda id_polecenia, _wynik: id_polecenia == _POL_DODAJ,
+            timeout=5000,
+        ):
+            ekran._dodaj()
+        qtbot.waitUntil(lambda: "Anna Testowa" in ekran._lista.toPlainText(), timeout=5000)
+        assert ekran._forma.currentIndex() == 0
+        assert ekran._forma.currentData() == ""
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_zakoncz_wspolnika_z_ekranu_zapisuje_koniec_udzialu(qtbot, podmioty, pomost_zadan):
     """Zakończenie udziału z ekranu idzie tą samą usługą co CLI: koniec okresu trafia do bazy."""
     _jdg, cywilna = podmioty

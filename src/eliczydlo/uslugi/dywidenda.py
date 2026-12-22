@@ -35,13 +35,6 @@ from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_spolki_wspolnika
 from eliczydlo.uslugi.wejscie import operacja
 
-#: Pozycje bilansu pasywów, z których liczy się art. 233 (`ksiegi/zal5` mapowanie).
-_POZYCJA_KAPITAL_ZAKLADOWY = "A.I"
-_POZYCJA_KAPITAL_ZAPASOWY = "A.II"
-_POZYCJA_KAPITAL_REZERWOWY = "A.IV"
-_POZYCJA_ZYSK_Z_LAT = "A.V"
-_POZYCJA_WYNIK_NETTO = "A.VI"
-
 
 @dataclass(frozen=True)
 class WynikDywidendy:
@@ -234,14 +227,7 @@ def _ostrzezenia_art233(conn: sqlite3.Connection, rok_obrotowy: int) -> tuple[st
         # To ostrzeżenie, a nie warunek wypłaty: brak bilansu nie zabiera wpisu, podatku ani terminu.
         return (f"Ostrzeżenie z KSH art. 233 § 1 nie zostało sprawdzone z bilansu: {blad}",)
 
-    def kwota(pozycja: str) -> Decimal:
-        return sum((w.kwota for w in sprawozdanie.pasywa if w.pozycja == pozycja), start=Decimal("0"))
-
-    tekst = art233.ostrzezenie(
-        kapital_zakladowy=kwota(_POZYCJA_KAPITAL_ZAKLADOWY),
-        zapasowy_i_rezerwowe=kwota(_POZYCJA_KAPITAL_ZAPASOWY) + kwota(_POZYCJA_KAPITAL_REZERWOWY),
-        zysk_lub_strata=kwota(_POZYCJA_ZYSK_Z_LAT) + kwota(_POZYCJA_WYNIK_NETTO),
-    )
+    tekst = art233.z_pasywow((w.pozycja, w.kwota) for w in sprawozdanie.pasywa)
     return () if tekst is None else (tekst,)
 
 
@@ -348,8 +334,9 @@ def zapisz_dywidende(
             INSERT INTO dywidenda (
                 rodzaj, rok_obrotowy, wspolnik, uchwala_data, dzien_dywidendy,
                 podstawa_zaliczki_grosze, kwota_grosze, data_wyplaty, pit_grosze, termin_wplaty,
-                podzial_id, udzial_bps, pomniejszenie_grosze
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                podzial_id, udzial_bps, pomniejszenie_grosze,
+                rezydencja_osoba, rezydencja_kraj, rezydencja_cert_data, rezydencja_cert_wazny_do
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 rodzaj,
@@ -365,6 +352,7 @@ def zapisz_dywidende(
                 podzial_n,
                 udzial_bps,
                 pomniejszenie_g,
+                *uslugi_rezydencja.migawka(rezydencja),
             ),
         )
         id_wpisu = db.wymagany_lastrowid(cur)
@@ -443,10 +431,15 @@ def zapisz_odsetki_wspolnika(
     with operacja(conn, kontekst), transakcja(conn):
         cur = conn.execute(
             """
-            INSERT INTO odsetki_wspolnika (wspolnik, kwota_grosze, data_wyplaty, pit_grosze, termin_wplaty)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO odsetki_wspolnika (
+                wspolnik, kwota_grosze, data_wyplaty, pit_grosze, termin_wplaty,
+                rezydencja_osoba, rezydencja_kraj, rezydencja_cert_data, rezydencja_cert_wazny_do
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (wspolnik_n, kwota_g, data_wyplaty.isoformat(), _grosze(wiersz.podatek), termin.isoformat()),
+            (
+                wspolnik_n, kwota_g, data_wyplaty.isoformat(), _grosze(wiersz.podatek), termin.isoformat(),
+                *uslugi_rezydencja.migawka(rezydencja),
+            ),
         )
         id_wpisu = db.wymagany_lastrowid(cur)
         dziennik.zapisz(
@@ -477,7 +470,7 @@ def zapisz_odsetki_wspolnika(
 @dataclass(frozen=True)
 class WyplataWspolnika:
     """Jedna wypłata dla wspólnika w roku: dywidenda, zaliczka na dywidendę albo odsetki od pożyczki.
-    `rezydencja` to `None`, gdy kartoteka nie ma odpowiedzi człowieka dla tego odbiorcy."""
+    `rezydencja` to `None`, gdy wypłata zapisana bez rezydencji (zestawienie pyta o nią)."""
 
     rodzaj: str
     wspolnik: str
@@ -493,15 +486,17 @@ class WyplataWspolnika:
 
 
 def wyplaty_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tuple[WyplataWspolnika, ...]:
-    """Wypłaty dochodów wspólników z datą w `rok`, po dacie, każda z rezydencją odbiorcy z kartoteki."""
+    """Wypłaty dochodów wspólników z datą w `rok`, po dacie. Rezydencja to ta zapisana na wypłacie w dniu wypłaty,
+    a nie bieżąca z kartoteki: zmiana kraju po wypłacie nie przenosi jej do innego roku ani formularza."""
     wymagaj_spolki_wspolnika(cfg)
-    rezydencje = uslugi_rezydencja.wszystkie(conn)
     wiersze = conn.execute(
-        "SELECT rodzaj, wspolnik, data_wyplaty, kwota_grosze, pit_grosze FROM dywidenda "
+        "SELECT rodzaj, wspolnik, data_wyplaty, kwota_grosze, pit_grosze, "
+        "rezydencja_osoba, rezydencja_kraj, rezydencja_cert_data, rezydencja_cert_wazny_do FROM dywidenda "
         "WHERE substr(data_wyplaty, 1, 4) = ? "
         "UNION ALL "
-        "SELECT 'odsetki', wspolnik, data_wyplaty, kwota_grosze, pit_grosze FROM odsetki_wspolnika "
-        "WHERE substr(data_wyplaty, 1, 4) = ? "
+        "SELECT 'odsetki', wspolnik, data_wyplaty, kwota_grosze, pit_grosze, "
+        "rezydencja_osoba, rezydencja_kraj, rezydencja_cert_data, rezydencja_cert_wazny_do "
+        "FROM odsetki_wspolnika WHERE substr(data_wyplaty, 1, 4) = ? "
         "ORDER BY data_wyplaty, wspolnik",
         (str(rok), str(rok)),
     ).fetchall()
@@ -512,7 +507,7 @@ def wyplaty_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) ->
             data_wyplaty=date.fromisoformat(str(w[2])),
             kwota=Decimal(int(w[3])) / 100,
             pit=Decimal(int(w[4])) / 100,
-            rezydencja=rezydencje.get(str(w[1])),
+            rezydencja=uslugi_rezydencja.z_migawki(str(w[1]), w[5], w[6], w[7], w[8]),
         )
         for w in wiersze
     )

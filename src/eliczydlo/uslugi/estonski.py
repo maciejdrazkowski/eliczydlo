@@ -425,13 +425,13 @@ def _ostrzezenie_zysku(conn: sqlite3.Connection, rok_zysku: int, kwota_grosze: i
         )
     wynik = ksiegi_sprawozdanie.sporzadz(conn, okres=okres).wynik_netto
     wynik_grosze = int(wynik * 100)
-    # Limit dotyczy SUMY podziałów roku zysku, nie pojedynczej uchwały: drugi podział tego
-    # samego zysku ma być liczony razem z pierwszym (art. 28m ust. 1 pkt 1 ustawy o CIT).
+    # Limit dotyczy SUMY podziałów i pokryć straty roku zysku, nie pojedynczej uchwały: każda kolejna
+    # uchwała z tego samego zysku liczy się razem z wcześniejszymi (art. 28m ust. 1 pkt 1 lit. a i b ustawy o CIT).
     podzielone_grosze = int(
         conn.execute(
             "SELECT COALESCE(SUM(kwota_grosze), 0) FROM estonski_podstawa "
-            "WHERE rodzaj = 'podzielony_zysk' AND rok_zysku = ?",
-            (rok_zysku,),
+            "WHERE rodzaj IN (?, ?) AND rok_zysku = ?",
+            (*podatki_estonski.RODZAJE_Z_UCHWALA, rok_zysku),
         ).fetchone()[0]
     )
     razem_grosze = podzielone_grosze + kwota_grosze
@@ -495,7 +495,6 @@ def dodaj_podstawe(
                 "podstawą ryczałtu (art. 28m ust. 1 pkt 1). Zysk z okresu przed ryczałtem rozlicza się osobno.",
                 kod="podatki.estonski_zysk_przed_ryczaltem",
             )
-        ostrzezenia = _ostrzezenie_zysku(conn, rok_zysku, kwota_grosze)
     else:
         if rok_zysku is not None:
             raise NieprawidloweDaneError(
@@ -510,6 +509,10 @@ def dodaj_podstawe(
         termin = podatki_estonski.termin_ukrytych_zyskow(data)
 
     with operacja(conn, kontekst), transakcja(conn):
+        # Suma roku zysku czytana w tej samej transakcji, która zapisuje pozycję: równoległy zapis nie
+        # przejdzie między sprawdzeniem limitu a wpisem (BEGIN IMMEDIATE w `transakcja`).
+        if rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA and rok_zysku is not None:
+            ostrzezenia = _ostrzezenie_zysku(conn, rok_zysku, kwota_grosze)
         # Ta sama uchwała wpisana drugi raz to podwójna podstawa, a nie druga pozycja (ryczałt liczy się podwójnie).
         duplikat = conn.execute(
             "SELECT id FROM estonski_podstawa WHERE rodzaj = ? AND data = ? AND rok_zysku IS ? AND kwota_grosze = ?",
@@ -585,11 +588,60 @@ def zaplac(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int, kw
     return _podstawa_z_wiersza(wiersz)
 
 
+def cofnij_wplate(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int, kwota_zl: int) -> Podstawa:
+    """Cofa błędnie zapisaną wpłatę ryczałtu od pozycji, w pełnych złotych.
+
+    Wpłata wpisana na złą pozycję albo w złej kwocie blokuje usunięcie pozycji, a bez tej drogi zostaje
+    tylko nadpłata w CIT-8E. Odmowa, gdy kwota nie jest dodatnia, przekracza wpłacone albo pozycja jest
+    podstawą dywidendy (dywidenda liczy podział kwotą uchwały, więc najpierw cofa się dywidendę)."""
+    if kwota_zl <= 0:
+        raise NieprawidloweDaneError("Cofnięcie wpłaty musi być dodatnie.", kod="podatki.estonski_cofniecie_kwota")
+    conn.row_factory = sqlite3.Row
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            f"SELECT {_KOLUMNY_PODSTAWY} FROM estonski_podstawa WHERE id = ?", (podstawa_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma pozycji ryczałtu nr {podstawa_id}.", kod="podatki.estonski_brak_pozycji"
+            )
+        pozycja = _podstawa_z_wiersza(wiersz)
+        dywidendy = conn.execute("SELECT id FROM dywidenda WHERE podzial_id = ?", (podstawa_id,)).fetchall()
+        if dywidendy:
+            numery = ", ".join(str(w[0]) for w in dywidendy)
+            raise PodatkiError(
+                f"Pozycja nr {podstawa_id} jest podstawą wypłaconej dywidendy (nr {numery}). "
+                "Cofnięcie wpłaty zmieniłoby rozliczenie dywidendy; najpierw cofnij dywidendę.",
+                kod="podatki.estonski_podstawa_dywidenda",
+            )
+        cofniecie = kwota_zl * 100
+        if cofniecie > pozycja.zaplacono_grosze:
+            raise PodatkiError(
+                f"Od pozycji nr {podstawa_id} wpłacono {pozycja.zaplacono_grosze / 100:.2f} zł, a cofnięcie to "
+                f"{kwota_zl:.2f} zł. Nie cofa się więcej, niż wpłacono.",
+                kod="podatki.estonski_cofniecie_ponad_wplate",
+            )
+        nowe = pozycja.zaplacono_grosze - cofniecie
+        conn.execute("UPDATE estonski_podstawa SET zaplacono_grosze = ? WHERE id = ?", (nowe, podstawa_id))
+        dziennik.zapisz(
+            conn,
+            "estonski.wplata_cofnieta",
+            ENCJA_PODSTAWY,
+            dane_przed={"zaplacono": str(Decimal(pozycja.zaplacono_grosze) / 100)},
+            dane_po={"zaplacono": str(Decimal(nowe) / 100), "cofnieta": str(kwota_zl)},
+            encja_id=podstawa_id,
+        )
+        wiersz = conn.execute(
+            f"SELECT {_KOLUMNY_PODSTAWY} FROM estonski_podstawa WHERE id = ?", (podstawa_id,)
+        ).fetchone()
+    return _podstawa_z_wiersza(wiersz)
+
+
 def usun_podstawe(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int) -> Podstawa:
     """Usuwa pozycję podstawy wpisaną błędnie (literówka w kwocie, podwójny wpis).
 
-    Odmowa, gdy od pozycji wpłacono ryczałt (nadpłata i zwrot idą przez CIT-8E, nie przez usunięcie)
-    albo gdy pozycja jest źródłem dywidendy: dywidenda wskazuje podział kwotą uchwały, więc
+    Odmowa, gdy od pozycji wpłacono ryczałt (najpierw cofnięcie wpłaty, `cofnij_wplate`) albo gdy pozycja
+    jest źródłem dywidendy: dywidenda wskazuje podział kwotą uchwały, więc
     usunięcie zmieniłoby limit już wypłaconej dywidendy. Każda usunięta pozycja zostaje w dzienniku z
     pełnym stanem sprzed usunięcia."""
     conn.row_factory = sqlite3.Row
@@ -605,7 +657,7 @@ def usun_podstawe(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: 
         if pozycja.zaplacono_grosze > 0:
             raise PodatkiError(
                 f"Od pozycji nr {podstawa_id} wpłacono już {pozycja.zaplacono_grosze / 100:.2f} zł ryczałtu. "
-                "Pozycji z wpłatą nie usuwa się; nadpłatę rozlicza CIT-8E.",
+                "Najpierw cofnij wpłatę poleceniem `estonski podstawa cofnij-wplate`, potem usuń pozycję.",
                 kod="podatki.estonski_podstawa_zaplacona",
             )
         dywidendy = conn.execute(

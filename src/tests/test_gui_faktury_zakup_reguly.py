@@ -164,6 +164,33 @@ def test_zapisana_regula_wypelnia_pola_dialogu_ksiegowania(
     assert dialog._combo_odliczenie.currentData() == "pelne"
 
 
+def test_bez_reguly_zaksieguj_czeka_na_wybor_odliczenia(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """C104#2. Bez reguly dialog nie wybiera prawa do odliczenia za firme: start na „— wybierz —”, a Zaksięguj jest
+    wyłączone, dopóki nie wybrano prawa. Faktura fikcyjna: netto 1000,00, VAT 230,00. Przed poprawką start był na
+    „z przepisu” (`None`), a kliknięcie bez zmian dawało 100 % odliczenia."""
+    cfg, watek = watek_gotowy
+    _wstaw_fakture_zakupu(watek.conn, netto="1000.00", vat="230.00")
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    ekran._tabela.selectRow(0)
+
+    otwarte: list[ZaksiegujZakupDialog] = []
+
+    def _odrzuc(self) -> QDialog.DialogCode:
+        otwarte.append(self)
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(ZaksiegujZakupDialog, "exec", _odrzuc)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_PODPOWIEDZ_REGULY, timeout=5000):
+        ekran._zaksieguj()
+
+    assert len(otwarte) == 1
+    dialog = otwarte[0]
+    assert dialog._combo_odliczenie.currentData() == "bez-wyboru"
+    assert not dialog._przycisk_zaksieguj.isEnabled()
+    dialog._combo_odliczenie.setCurrentIndex(dialog._combo_odliczenie.findData("pelne"))
+    assert dialog._przycisk_zaksieguj.isEnabled()
+
+
 def test_podpowiedz_reguly_znajduje_regule_gdy_nip_sprzedawcy_ma_inna_pisownie(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):

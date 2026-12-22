@@ -289,7 +289,13 @@ def test_dialog_pozycji_z_powtorzona_umowa_pokazuje_odmowe_bez_wiersza(
         monkeypatch.setattr(
             modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek)
         )
-        monkeypatch.setattr(_DodajPozycjeDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+        tytuly: list[str] = []
+
+        def zatwierdz_zapamietujac_tytul(self: QDialog) -> QDialog.DialogCode:
+            tytuly.append(self.windowTitle())
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(_DodajPozycjeDialog, "exec", zatwierdz_zapamietujac_tytul)
         monkeypatch.setattr(
             _DodajPozycjeDialog,
             "dane",
@@ -298,6 +304,8 @@ def test_dialog_pozycji_z_powtorzona_umowa_pokazuje_odmowe_bez_wiersza(
         ekran._dodaj_pozycje()
         qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
 
+        # Tytuł dialogu nazywa listę, do której pozycja trafi: numer 11/2026 i miesiąc należności 2026-11 z zasiewu.
+        assert tytuly == ["Dodaj pozycję listy płac: lista nr 11/2026, miesiąc należności 2026-11"]
         assert ekran._tabela_pozycji.rowCount() == 1
         conn = db.polacz(sciezka_bazy)
         try:

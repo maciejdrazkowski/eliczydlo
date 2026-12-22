@@ -787,7 +787,7 @@ class KreatorFakturyDialog(QDialog):
             "wystawienia nie została dokończona. Numer zostanie zachowany, gdy wystawisz "
             "fakturę teraz. Dane poniżej wypełniono treścią przerwanego szkicu — sprawdź "
             "je przed wysyłką, w szczególności znaczniki „Zał. 15”, które nigdy nie są "
-            "domyślne."
+            "domyślne. GTU i TP nie są zapisane w szkicu: zaznacz je ponownie."
         )
         self._banner_wznowienie.setVisible(True)
 
@@ -799,6 +799,8 @@ class KreatorFakturyDialog(QDialog):
         self._pole_adres_l2.setText(szkic.nabywca_adres_l2)
         if szkic.tryb_vat:
             self._combo_tryb_vat.setCurrentText(szkic.tryb_vat)
+        if szkic.data_wystawienia:
+            self._data_wystawienia.setDate(QDate.fromString(szkic.data_wystawienia, "yyyy-MM-dd"))
         if szkic.data_sprzedazy:
             self._data_sprzedazy.setDate(QDate.fromString(szkic.data_sprzedazy, "yyyy-MM-dd"))
         if szkic.waluta:

@@ -262,6 +262,8 @@ def test_odczyty_serwera_to_znany_zbior():
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
         "podglad_upo_wysylki",
+        # Nierozstrzygnięta próba wysyłki jest w bazie serwera, a kopia okna może jej jeszcze nie mieć.
+        "otwarte_proby_wysylki_jpk",
     }
 
 

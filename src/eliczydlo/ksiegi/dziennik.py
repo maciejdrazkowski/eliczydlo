@@ -135,6 +135,32 @@ def _wymagaj_dowod(
         )
 
 
+def _dowod_z_wpisu(
+    dokument_id: int | None,
+    numer_dowodu: str | None,
+    data_dowodu: date | None,
+) -> tuple[str | None, date | None]:
+    """Numer i data dowodu wpisane przy księgowaniu: tylko dla dekretu bez dokumentu w kartotece.
+
+    Dokument w kartotece niesie własny numer i datę, więc wpis ręczny obok niego jest odmową,
+    a nie drugim numerem tego samego dowodu. Data bez numeru nie mówi, którego dowodu dotyczy,
+    więc też odmowa. Pusty numer znaczy brak wpisu, nie numer."""
+    numer = None if numer_dowodu is None or not numer_dowodu.strip() else numer_dowodu.strip()
+    if dokument_id is not None and (numer is not None or data_dowodu is not None):
+        raise KsiegiError(
+            "Dekret ma dokument w kartotece, więc numer i datę dowodu bierze z kartoteki. "
+            "Wpis ręczny obok dokumentu dałby dwa numery tego samego dowodu.",
+            kod="ksiegi.dowod_numer_z_kartoteki",
+        )
+    if data_dowodu is not None and numer is None:
+        raise KsiegiError(
+            "Podano datę dowodu bez numeru dowodu. Data bez numeru nie wskazuje, "
+            "którego dowodu dotyczy: podaj numer albo zostaw datę pustą.",
+            kod="ksiegi.dowod_data_bez_numeru",
+        )
+    return numer, data_dowodu
+
+
 def _nastepny_numer(conn: sqlite3.Connection, okres_id: int) -> int:
     _ustaw_row_factory(conn)
     wiersz = conn.execute(
@@ -189,6 +215,8 @@ def utworz_dekret_roboczy(
     typ_dowodu: TypDowodu | None = None,
     uzasadnienie_dowodu: str | None = None,
     wykaz_dowodow: str | None = None,
+    numer_dowodu: str | None = None,
+    data_dowodu: date | None = None,
 ) -> int:
     """Zakłada dekret ROBOCZY wraz z jego zapisami.
 
@@ -219,6 +247,7 @@ def utworz_dekret_roboczy(
             f"wcześniejsza niż data operacji ({data_operacji.isoformat()})."
         )
     _wymagaj_dowod(typ_dowodu, uzasadnienie_dowodu, wykaz_dowodow)
+    numer_wpisany, data_wpisana = _dowod_z_wpisu(dokument_id, numer_dowodu, data_dowodu)
 
     with transakcja(conn):
         okres = model.wymagaj_okres_otwarty(conn, data_operacji)
@@ -237,8 +266,9 @@ def utworz_dekret_roboczy(
             INSERT INTO dekret (
                 okres_id, numer, data_operacji, data_zaksiegowania,
                 dokument_id, opis, status, storno_do_dekretu_id, rodzaj,
-                osoba_odpowiedzialna, typ_dowodu, uzasadnienie_dowodu, wykaz_dowodow
-            ) VALUES (?, ?, ?, ?, ?, ?, 'roboczy', ?, ?, ?, ?, ?, ?)
+                osoba_odpowiedzialna, typ_dowodu, uzasadnienie_dowodu, wykaz_dowodow,
+                numer_dowodu, data_dowodu
+            ) VALUES (?, ?, ?, ?, ?, ?, 'roboczy', ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres.id,
@@ -253,6 +283,8 @@ def utworz_dekret_roboczy(
                 typ_dowodu,
                 None if uzasadnienie_dowodu is None else uzasadnienie_dowodu.strip(),
                 None if wykaz_dowodow is None else wykaz_dowodow.strip(),
+                numer_wpisany,
+                None if data_wpisana is None else data_wpisana.isoformat(),
             ),
         )
         dekret_id = db.wymagany_lastrowid(cur)
@@ -336,6 +368,8 @@ def zaksieguj(
     typ_dowodu: TypDowodu | None = None,
     uzasadnienie_dowodu: str | None = None,
     wykaz_dowodow: str | None = None,
+    numer_dowodu: str | None = None,
+    data_dowodu: date | None = None,
 ) -> int:
     """Dekret roboczy i jego zatwierdzenie w JEDNEJ transakcji.
 
@@ -356,6 +390,8 @@ def zaksieguj(
             typ_dowodu=typ_dowodu,
             uzasadnienie_dowodu=uzasadnienie_dowodu,
             wykaz_dowodow=wykaz_dowodow,
+            numer_dowodu=numer_dowodu,
+            data_dowodu=data_dowodu,
         )
         zatwierdz_dekret(conn, dekret_id)
     return dekret_id
@@ -488,6 +524,12 @@ def stornuj_czerwonym(
             rodzaj="bilans_otwarcia"
             if wiersz["rodzaj"] == "bilans_otwarcia"
             else "zwykly",
+            # Dekret z dokumentem bierze numer z kartoteki, a ręczny niesie własny: storno
+            # tego samego dowodu musi go nieść tak samo, bo kontrola łączy zapis z dowodem.
+            numer_dowodu=None if wiersz["dokument_id"] is not None else wiersz["numer_dowodu"],
+            data_dowodu=None
+            if wiersz["dokument_id"] is not None or wiersz["data_dowodu"] is None
+            else date.fromisoformat(str(wiersz["data_dowodu"])),
         )
         zatwierdz_dekret(conn, storno_id)
         conn.execute(

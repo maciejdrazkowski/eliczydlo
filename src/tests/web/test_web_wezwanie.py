@@ -266,3 +266,34 @@ def test_brak_pliku_xml_to_odmowa_na_stronie_a_nie_500(
 
     assert odp.status_code == 200
     assert "nie istnieje" in odp.text
+
+
+@pokrywa_mutacje("wystaw_wezwanie_do_zaplaty")
+def test_odmowa_wezwania_zwalnia_token_i_poprawione_pola_wykonuja_sie_tym_samym_tokenem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, tmp_path
+):
+    """Odmowa przed terminem nie zapisuje nic, więc zwalnia token (`odmowa_zwalnia_token`). Poprawiony formularz
+    tym samym tokenem wystawia wezwanie. Bez zwolnienia druga próba dostaje zamknięty token i nic nie zapisuje."""
+    faktura_id = _zasiej_nieoplacona(ustawienia, baza_ksiegowa, tmp_path)
+    przed = liczba_dziennika(baza_ksiegowa, "wezwanie_wystawiono")
+    sciezka = f"/faktury-sprzedaz/{faktura_id}/wezwanie/wystaw"
+
+    odmowa = _post(klient, csrf_sesji, sciezka, zalozenia="tak", na_dzien="2026-06-29")
+    assert odmowa.status_code == 400
+    assert liczba_dziennika(baza_ksiegowa, "wezwanie_wystawiono") == przed
+
+    odp = _post(
+        klient,
+        csrf_sesji,
+        sciezka,
+        zalozenia="tak",
+        na_dzien=NA_DZIEN,
+        rekompensata="tak",
+        kurs="4,2322",
+        tabela="103/A/NBP/2026",
+        data_kursu="2026-05-29",
+        termin_dni="7",
+    )
+    assert odp.status_code == 200
+    assert "Zapisano" in odp.text
+    assert liczba_dziennika(baza_ksiegowa, "wezwanie_wystawiono") == przed + 1

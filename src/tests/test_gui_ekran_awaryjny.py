@@ -13,6 +13,7 @@ import sqlite3
 from datetime import date
 
 import pytest
+from PySide6.QtWidgets import QLabel
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import ZMIENNA_ZALOZ_NOWA_BAZE_MIMO_SLADOW
@@ -47,11 +48,21 @@ def test_watek_bazy_emituje_blad_startu_dla_uszkodzonej_bazy(qtbot, tmp_path):
         watek.start()
 
     (wyjatek,) = blok.args
-    assert isinstance(wyjatek, Exception)
+    # Plik, który nie jest bazą, to gałąź `sqlite3.DatabaseError` w `_rozpoznaj_przyczyne`.
+    # Sam typ `Exception` nie pilnuje tej gałęzi: usunięcie jej nie zmieniłoby wyniku testu.
+    assert isinstance(wyjatek, sqlite3.DatabaseError)
 
     ekran = EkranAwaryjny(wyjatek, tmp_path / "gui.log")
     qtbot.addWidget(ekran)
     assert "niedostępna" in ekran.windowTitle().lower()
+    assert "uszkodzony" in _rozpoznaj_przyczyne(wyjatek)
+    # Ten sam opis ma być widoczny na ekranie, nie tylko zwracany przez funkcję.
+    opisy = [
+        etykieta.text()
+        for etykieta in ekran.findChildren(QLabel)
+        if etykieta.property("rola") == "pusty-stan-opis"
+    ]
+    assert opisy and "uszkodzony" in opisy[0]
 
     watek.wait()
 
