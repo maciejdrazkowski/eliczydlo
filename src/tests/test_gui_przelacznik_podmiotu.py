@@ -58,7 +58,7 @@ from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 NIP_A = NIP_TESTOWY
-NIP_B = "1132986013"
+NIP_B = "1132986010"
 ROK = 2026
 
 

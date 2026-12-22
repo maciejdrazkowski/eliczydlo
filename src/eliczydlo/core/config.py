@@ -921,6 +921,14 @@ class Konfiguracja:
         return wartosc
 
 
+def ucieczka_toml(wartosc: str) -> str:
+    """Treść napisu TOML do wstawienia między cudzysłowy: odwrotny ukośnik
+    i cudzysłów dostają ucieczkę. Znaku nowej linii ta funkcja nie zmienia —
+    napis z nową linią nie jest poprawnym napisem podstawowym TOML, więc
+    wołający sprawdza gotowy tekst `tomllib` przed zapisem."""
+    return wartosc.replace("\\", "\\\\").replace('"', '\\"')
+
+
 def wczytaj(
     katalog_glowny: Path | None = None,
     *,
