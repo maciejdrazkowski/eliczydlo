@@ -178,6 +178,7 @@ def test_dokonczenie_w_ksiegach_wymaga_terminu_i_zaklada_dekret(
     odp = klient.post(f"/faktury-sprzedaz/{przyjeta}/dokoncz", data={**_podstawa(csrf_sesji), "termin": "2026-09-04"})
     assert odp.status_code == 200, odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
+    assert wiersze(ustawienia, "SELECT termin FROM rozrachunek") == [("2026-09-04",)]
 
 
 @pokrywa_mutacje("dokoncz_ksiegowanie")
@@ -207,13 +208,17 @@ def test_dekretacja_sprzedazy_zostawia_dekret_jeden_raz_na_token(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
     przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
-    dane = {**_podstawa(csrf_sesji), "konto_przychodu": "700", "termin": "2026-09-04"}
+    # Konto inne niż domyślne 700: po stronie Ma ma zapisać się właśnie 701, a nie schemat.
+    dane = {**_podstawa(csrf_sesji), "konto_przychodu": "701", "termin": "2026-09-04"}
 
     pierwszy = klient.post(f"/faktury-sprzedaz/{przyjeta}/zadekretuj", data=dane)
     drugi = klient.post(f"/faktury-sprzedaz/{przyjeta}/zadekretuj", data=dane)
 
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM zapis WHERE konto_numer = '701' AND strona = 'Ma'") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM zapis WHERE konto_numer = '700'") == 0
+    assert wiersze(ustawienia, "SELECT termin FROM rozrachunek") == [("2026-09-04",)]
     assert "Zadekretowano: dekret" in pierwszy.text
     assert "nie została wykonana drugi raz" in drugi.text
 
