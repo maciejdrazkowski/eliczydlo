@@ -242,3 +242,22 @@ def test_korekta_pit36_nadplata_ponad_prog_bez_uzasadnienia_odmowa_z_uzasadnieni
     ]
     assert "Uzasadnienie korekty" in uslugi_podatki.wydruk_zeznania_pit36(wynik)
     assert "Pomyłka w ulgach" in uslugi_podatki.wydruk_zeznania_pit36(wynik)
+
+
+def test_nazwa_korekty_omija_zlozony_plik(tmp_path):
+    """Korekta złożona nie jest nadpisywana: kolejna dostaje numer 2, a potem 3. Plik roboczy
+    (niezłożony) z wolną nazwą zostaje pod nazwą bazową, bo nadpisanie roboczego jest zwykłym zapisem."""
+    import hashlib
+
+    from eliczydlo.uslugi.podatki import _nazwa_korekty
+
+    baza = "2026-pit36l_korekta.xml"
+    (tmp_path / baza).write_bytes(b"zlozona")
+    (tmp_path / "2026-pit36l_korekta2.xml").write_bytes(b"druga")
+    skrot_pierwszej = hashlib.sha256(b"zlozona").hexdigest()
+    skrot_drugiej = hashlib.sha256(b"druga").hexdigest()
+
+    assert _nazwa_korekty(tmp_path, baza, frozenset({skrot_pierwszej})) == "2026-pit36l_korekta2.xml"
+    assert _nazwa_korekty(tmp_path, baza, frozenset({skrot_pierwszej, skrot_drugiej})) == "2026-pit36l_korekta3.xml"
+    assert _nazwa_korekty(tmp_path, baza, frozenset()) == baza
+    assert _nazwa_korekty(tmp_path / "pusty", baza, frozenset({skrot_pierwszej})) == baza

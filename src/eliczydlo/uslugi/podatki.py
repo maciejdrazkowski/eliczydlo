@@ -4015,6 +4015,19 @@ class ZeznaniePit36LXml:
     cel_zlozenia: int = 1
 
 
+def _nazwa_korekty(katalog: Path, nazwa_bazowa: str, zlozone: frozenset[str]) -> str:
+    """Nazwa pliku korekty, który nie jest złożonym dokumentem. Pierwsza korekta dostaje `nazwa_bazowa`,
+    kolejna z numerem (`…_korekta2.xml`), bo plik o skrócie złożonym poszedł do urzędu: nie wolno go
+    nadpisać ani przemianować. Plik roboczy (niezłożony) z tą nazwą jest nadpisywany jak dotąd."""
+    stem, _, rozszerzenie = nazwa_bazowa.rpartition(".")
+    nazwa = nazwa_bazowa
+    numer = 2
+    while (katalog / nazwa).is_file() and hashlib.sha256((katalog / nazwa).read_bytes()).hexdigest() in zlozone:
+        nazwa = f"{stem}{numer}.{rozszerzenie}"
+        numer += 1
+    return nazwa
+
+
 def zeznanie_pit36l_xml(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4067,8 +4080,23 @@ def zeznanie_pit36l_xml(
             "albo złóż zeznanie pierwotne.",
             kod="podatki.korekta_bez_zlozenia",
         )
-    nazwa = f"{rok}-pit36l.xml" if cel_zlozenia == 1 else f"{rok}-pit36l_korekta.xml"
-    sciezka_pliku = cfg.sciezka("biezace") / str(rok) / "deklaracje" / nazwa
+    # Po odnotowanym złożeniu plik pierwotny jest dowodem tego, co poszło do urzędu: nie nadpisujemy go.
+    if cel_zlozenia == 1 and zlozenia_model.zlozono_warunkiem(
+        conn, zlozenia_model.WARUNEK_PIT36L, str(rok)
+    ):
+        raise PodatkiError(
+            f"Zeznanie PIT-36L za {rok} jest odnotowane jako złożone, więc plik pierwotny nie może zostać "
+            "nadpisany. Zmianę składa się korektą (`--korekta`), która powstaje obok złożonego pliku.",
+            kod="podatki.zeznanie_zlozone",
+        )
+    katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"
+    zlozone = zlozenia_model.sha256_zlozonych(conn, zlozenia_model.WARUNEK_PIT36L, str(rok))
+    nazwa = (
+        f"{rok}-pit36l.xml"
+        if cel_zlozenia == 1
+        else _nazwa_korekty(katalog, f"{rok}-pit36l_korekta.xml", zlozone)
+    )
+    sciezka_pliku = katalog / nazwa
     try:
         return _zeznanie_pit36l_xml_zapisz(
             cfg, conn, rok, dzis, sciezka_pliku, cel_zlozenia, uzasadnienie
@@ -4274,8 +4302,17 @@ def zeznanie_pit36_xml(
             "nadpisany. Zmianę składa się korektą (`--korekta`), która powstaje obok złożonego pliku.",
             kod="podatki.zeznanie_zlozone",
         )
-    nazwa = f"{rok}-pit36.xml" if cel_zlozenia == 1 else f"{rok}-pit36_korekta.xml"
-    sciezka_pliku = cfg.sciezka("biezace") / str(rok) / "deklaracje" / nazwa
+    katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"
+    nazwa = (
+        f"{rok}-pit36.xml"
+        if cel_zlozenia == 1
+        else _nazwa_korekty(
+            katalog,
+            f"{rok}-pit36_korekta.xml",
+            zlozenia_model.sha256_zlozonych(conn, zlozenia_model.WARUNEK_PIT36, str(rok)),
+        )
+    )
+    sciezka_pliku = katalog / nazwa
     try:
         return _zeznanie_pit36_xml_zapisz(
             cfg, conn, rok, dzis, sciezka_pliku, cel_zlozenia, uzasadnienie

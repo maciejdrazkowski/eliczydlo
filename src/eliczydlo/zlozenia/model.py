@@ -438,3 +438,16 @@ def czy_zlozono_bezokresowo_od(conn: sqlite3.Connection, *, rodzaj: str, od: dat
         (klucz_rodzaju(rodzaj), od.isoformat()),
     ).fetchone()
     return wiersz is not None
+
+
+def sha256_zlozonych(conn: sqlite3.Connection, warunek: str, okres: str) -> frozenset[str]:
+    """Skróty plików wszystkich nieodrzuconych złożeń spełniających `warunek` za `okres`.
+
+    Każda złożona korekta ma własny skrót, więc plik, który poszedł do urzędu, poznaje się po
+    treści także wtedy, gdy nie jest ostatnim złożeniem. `warunek` to wyłącznie stała SQL z tego modułu."""
+    wiersze = conn.execute(
+        f"SELECT sha256_pliku FROM v_zlozenie WHERE ({warunek}) AND okres = ? "
+        "AND status <> 'odrzucone' AND sha256_pliku IS NOT NULL",
+        (okres,),
+    ).fetchall()
+    return frozenset(w[0] for w in wiersze)

@@ -441,3 +441,24 @@ def test_zmiana_wplat_uniewaznia_plik_pit36l_i_wydruk_pit36(
     assert "nieaktualne" in panel._komunikat.text()
     assert pit36._wydruk.isHidden()
     assert "nieaktualne" in pit36._komunikat.text()
+
+
+def test_zlozony_pit36l_nie_jest_nadpisywany_zwyklym_zapisem(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    """Po odnotowanym złożeniu zwykły zapis (cel 1) jest odmawiany: plik pierwotny zostaje tym samym
+    bajtem, bez zmiany nazwy na `.nieaktualny`, a komunikat mówi, że zmianę składa się korektą."""
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36l
+    with qtbot.waitSignal(panel.plik_gotowy, timeout=10000):
+        panel._przycisk.click()
+    plik = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
+    bajty = plik.read_bytes()
+    _zloz_pit36l_2026(cfg)
+
+    panel._przycisk.click()
+    qtbot.waitUntil(lambda: "jest odnotowane jako złożone" in panel._komunikat.text(), timeout=10000)
+
+    assert plik.read_bytes() == bajty
+    assert not (plik.parent / "2026-pit36l.xml.nieaktualny").exists()
