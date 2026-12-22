@@ -361,7 +361,7 @@ def deklaracja(conn: sqlite3.Connection, rok: int, kwartal: int) -> Deklaracja:
     if reg is None and wiersze_bazy:
         raise OssError(
             f"Sprzedaż OSS w kwartale {rok} Q{kwartal} jest, a zgłoszenia OSS nie ma. VIU-DO składa się po "
-            "zarejestrowaniu (`oss rejestracja`), a sprzedaż przed zgłoszeniem rozlicza się poza procedurą.",
+            "zarejestrowaniu (`oss zarejestruj`), a sprzedaż przed zgłoszeniem rozlicza się poza procedurą.",
             kod="oss.brak_rejestracji",
         )
     kurs_ebc_dzien: date | None = None
