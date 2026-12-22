@@ -52,11 +52,17 @@ def zapytania(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
 
 def _szkic_po_probie(cfg, conn, wysylki, monkeypatch) -> int:
     """Szkic z OTWARTĄ próbą bez wyniku: wysyłka pada zerwaniem, a próba nie została zamknięta. To jest stan wejściowy
-    zamknięcia szkicu. Zwraca id faktury."""
+    zamknięcia szkicu. Zwraca id faktury. Czas próby jest ustawiony w bazie na `_PROBA_ROZPOCZETA`, żeby karencja nie
+    zależała od zegara systemowego."""
     _ustaw_zegar(monkeypatch, godzina=10)
     with pytest.raises(_ProcesZabityWTrakcieZadania):
         _wystaw(cfg, conn, "500.00")
-    return int(conn.execute("SELECT faktura_id FROM proba_wysylki_ksef ORDER BY id DESC LIMIT 1").fetchone()[0])
+    proba_id = conn.execute("SELECT id FROM proba_wysylki_ksef ORDER BY id DESC LIMIT 1").fetchone()[0]
+    conn.execute(
+        "UPDATE proba_wysylki_ksef SET rozpoczeto_ts = '2026-08-25T10:00:00.000Z' WHERE id = ?", (proba_id,)
+    )
+    conn.commit()
+    return int(conn.execute("SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()[0])
 
 
 def _stan(conn, faktura_id: int) -> tuple:
@@ -254,3 +260,117 @@ def test_szkic_offline_odmawia_przed_pytaniem_ksef_i_mowi_o_zastepczej(cfg, conn
     assert zapytania["liczba"] == 0, "szkic offline nie pyta KSeF"
     assert _stan(conn, faktura_id)[0][1] == "offline"
     assert przed[2] == _stan(conn, faktura_id)[2]
+
+
+def _zamknieta_niedoszla(cfg, conn, wysylki, monkeypatch, zapytania) -> int:
+    """Szkic, którego jedyna próba jest zamknięta jako „nie doszła” (wynik `blad`). Zwraca id faktury."""
+    faktura_id = _szkic_po_probie(cfg, conn, wysylki, monkeypatch)
+    proba_id = conn.execute(
+        "SELECT id FROM proba_wysylki_ksef WHERE faktura_id = ? ORDER BY id DESC LIMIT 1", (faktura_id,)
+    ).fetchone()[0]
+    ksef_rozstrzygnij.rozstrzygnij_recznie(
+        conn, proba_id, doszla=False, uzasadnienie="sprawdzono w aplikacji KSeF", potwierdzono=True
+    )
+    zapytania["faktury"] = []
+    return faktura_id
+
+
+def _wiersz_proby(conn, faktura_id: int) -> tuple:
+    return tuple(
+        conn.execute(
+            "SELECT id, wynik, zakonczono_ts, rozpoczeto_ts, szczegoly FROM proba_wysylki_ksef WHERE faktura_id = ? "
+            "ORDER BY id",
+            (faktura_id,),
+        ).fetchall()
+    )
+
+
+def test_proba_niedoszla_zamyka_szkic_i_nie_zmienia_wiersza_proby(cfg, conn, wysylki, monkeypatch, zapytania):
+    faktura_id = _zamknieta_niedoszla(cfg, conn, wysylki, monkeypatch, zapytania)
+    proba_przed = _wiersz_proby(conn, faktura_id)
+    assert proba_przed[0][1] == "blad"
+
+    wynik = uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy(),
+        uzasadnienie="sprawdzono w aplikacji KSeF: faktury nie ma",
+        potwierdzono=True,
+        teraz=_teraz_po_karencji(),
+    )
+
+    assert wynik.rozstrzygniecie.wynik == "odrzucona"
+    assert conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0] == "odrzucona"
+    assert _wiersz_proby(conn, faktura_id) == proba_przed, "zamknięta próba zostaje z historią: wynik i czas bez zmian"
+    assert zapytania["liczba"] == 1
+    assert len(wysylki) == 1, "zamknięcie szkicu nie wysyła faktury"
+
+
+def test_nowsza_proba_powstala_w_trakcie_odmawia(cfg, conn, wysylki, monkeypatch, zapytania):
+    """Między odpytaniem KSeF a zapisem pojawia się nowsza próba tej faktury: stan się zmienił, więc nic nie zamykamy."""
+    faktura_id = _zamknieta_niedoszla(cfg, conn, wysylki, monkeypatch, zapytania)
+    przed = _stan(conn, faktura_id)
+
+    def _zapytanie_z_nowsza_proba(*_a, **_k):
+        conn.execute(
+            "INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko, rozpoczeto_ts) "
+            "VALUES (?, 'test', '2026-08-25T10:30:00.000Z')",
+            (faktura_id,),
+        )
+        conn.commit()
+        return []
+
+    monkeypatch.setattr(ksef_rozstrzygnij, "_zapytaj_o_nasze_faktury", _zapytanie_z_nowsza_proba)
+    with pytest.raises(KsefError) as odmowa:
+        uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+            cfg,
+            conn,
+            faktura_id,
+            kontekst=kontekst_testowy(),
+            uzasadnienie="sprawdzono",
+            potwierdzono=True,
+            teraz=_teraz_po_karencji(),
+        )
+
+    assert odmowa.value.kod == "ksef.zamknij_szkic"
+    assert conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0] == "robocza"
+    assert _liczba_prob(conn, faktura_id) == 2
+    assert przed[0] == _stan(conn, faktura_id)[0]
+
+
+def _liczba_prob(conn, faktura_id: int) -> int:
+    return conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef WHERE faktura_id = ?", (faktura_id,)).fetchone()[0]
+
+
+def test_dwie_proby_i_ksef_zna_fakture_z_pierwszej_odmawia(cfg, conn, wysylki, monkeypatch, zapytania):
+    """Dwie próby tej samej faktury: pierwsza „nie doszła”, druga otwarta. KSeF zna fakturę z pierwszej próby, więc
+    odmowa, mimo że ostatnia próba jest czysta. Zapytanie obejmuje okno każdej próby."""
+    faktura_id = _zamknieta_niedoszla(cfg, conn, wysylki, monkeypatch, zapytania)
+    conn.execute(
+        "INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko, rozpoczeto_ts) "
+        "VALUES (?, 'test', '2026-08-25T11:00:00.000Z')",
+        (faktura_id,),
+    )
+    conn.commit()
+    przed = _stan(conn, faktura_id)
+    numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    zapytania["faktury"] = [
+        {"ksefNumber": "1122003017-260825-ABCDEF123456-01", "invoiceNumber": numer, "seller": {"nip": "1122003017"}}
+    ]
+    zapytania["blad"] = None
+
+    with pytest.raises(KsefError) as odmowa:
+        uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+            cfg,
+            conn,
+            faktura_id,
+            kontekst=kontekst_testowy(),
+            uzasadnienie="sprawdzono",
+            potwierdzono=True,
+            teraz=datetime(2026, 8, 25, 14, 0, 0, tzinfo=timezone.utc),
+        )
+
+    assert odmowa.value.kod == "ksef.zamknij_szkic"
+    assert zapytania["liczba"] == 1
+    assert _stan(conn, faktura_id) == przed
