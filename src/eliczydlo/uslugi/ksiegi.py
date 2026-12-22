@@ -1360,10 +1360,12 @@ def wycen_zobowiazania_walutowe(
 ) -> ksiegi_wycena.WynikWyceny:
     """Wycena zobowiązań w walucie obcej na dzień bilansowy okresu (`ksiegi wycena zobowiazania`).
 
-    Jedna funkcja dla CLI, okna i strony. W jednej transakcji zapisuje wycenę (dekret na dzień
-    bilansowy, dekret odwracający pierwszego dnia kolejnego okresu, wiersz wyceny) i ewidencję różnic
-    CIT dla obu dni. Art. 15a ust. 2 i 3 ustawy o CIT uznaje różnicę dopiero przy zapłacie, więc
-    wycena i jej odwrócenie są poza podstawą w obu latach. Kursy pobiera `pobierz_kurs`."""
+    Jedna funkcja dla CLI, okna, strony i zadania workera. Kursy NBP idą przez sieć, więc pobiera się je
+    PRZED transakcją zapisu: transakcja nie może czekać na NBP i blokować bazy. Pozycje czyta się ponownie
+    w transakcji (`ksiegi_wycena.wycen`). Dekret odwracający, wiersz wyceny i wpisy ewidencji CIT są w tej
+    samej transakcji: albo wszystkie, albo żadne. Art. 15a ust. 2 i 3 ustawy o CIT uznaje różnicę dopiero
+    przy zapłacie, więc wycena i jej odwrócenie są poza podstawą w obu latach.
+    """
     with operacja(conn, kontekst):
         okres = ksiegi_model.okres_po_id(conn, okres_id)
         if ksiegi_zamkniecie.czy_zamkniety(conn, okres_id):
@@ -1372,16 +1374,21 @@ def wycen_zobowiazania_walutowe(
                 "pieczęć zamknięcia odcina dekrety tego okresu.",
                 kod="ksiegi.wycena_okres_zamkniety",
             )
-        wynik = ksiegi_wycena.wycen(conn, dzien=okres.data_do, pobierz_kurs=pobierz_kurs)
-        for w in wynik.wyceny:
-            if w.roznica == 0 or w.dekret_wyceny_id is None or w.dekret_odwrocenia_id is None:
-                continue
-            _ewidencja_cit_wyceny(
-                conn,
-                w,
-                okres_id=okres.id,
-                okres_odwrocenia_id=_okres_od(conn, w.odwrocenie_dzien),
-            )
+        waluty = ksiegi_wycena.waluty_do_wyceny(conn, dzien=okres.data_do)
+        if waluty:
+            ksiegi_wycena.wymagaj_okresu_nastepnego(conn, dzien=okres.data_do)
+        kursy = {waluta: pobierz_kurs(waluta, okres.data_do) for waluta in waluty}
+        with transakcja(conn):
+            wynik = ksiegi_wycena.wycen(conn, dzien=okres.data_do, kursy=kursy)
+            for w in wynik.wyceny:
+                if w.roznica == 0 or w.dekret_wyceny_id is None or w.dekret_odwrocenia_id is None:
+                    continue
+                _ewidencja_cit_wyceny(
+                    conn,
+                    w,
+                    okres_id=okres.id,
+                    okres_odwrocenia_id=_okres_od(conn, w.odwrocenie_dzien),
+                )
     return wynik
 
 
@@ -1465,9 +1472,12 @@ def cofnij_wycene_zobowiazania(
         return ksiegi_wycena.cofnij(conn, wycena_id=wycena_id)
 
 
-def wyceny_zobowiazan(conn: sqlite3.Connection, *, okres_id: int) -> list[ksiegi_wycena.Wycena]:
-    """Wyceny zapisane na dzień bilansowy okresu (odczyt dla CLI, okna i strony)."""
-    return ksiegi_wycena.wyceny_na_dzien(conn, ksiegi_model.okres_po_id(conn, okres_id).data_do)
+def wyceny_zobowiazan(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int
+) -> list[ksiegi_wycena.Wycena]:
+    """Wyceny zapisane na dzień bilansowy okresu (odczyt dla CLI, okna i strony, bez zapisu)."""
+    with operacja(conn, kontekst):
+        return ksiegi_wycena.wyceny_na_dzien(conn, ksiegi_model.okres_po_id(conn, okres_id).data_do)
 
 
 def rozlicz_wynik_finansowy(

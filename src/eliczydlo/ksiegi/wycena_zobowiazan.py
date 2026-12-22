@@ -28,7 +28,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Callable
+from typing import Mapping
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db
@@ -174,19 +174,48 @@ def kwota_otwarta_w_walucie(r: rozrachunki.Rozrachunek, kwota_faktury: Decimal) 
     return (kwota_faktury * r.pozostalo / r.kwota).quantize(_GROSZ_WALUTY, rounding=ROUND_HALF_UP)
 
 
+def waluty_do_wyceny(conn: sqlite3.Connection, *, dzien: date) -> tuple[str, ...]:
+    """Waluty pozycji otwartych na `dzien`, których jeszcze nie wyceniono: tyle kursów trzeba pobrać.
+
+    Tylko odczyt. Wolno ją wołać przed transakcją i przed siecią, bo nic nie zapisuje."""
+    return tuple(
+        sorted(
+            {
+                waluta
+                for r, waluta, _ in otwarte_zobowiazania_walutowe(conn, dzien=dzien)
+                if not wyceniony(conn, rozrachunek_id=r.id, dzien=dzien)
+            }
+        )
+    )
+
+
+def wymagaj_okresu_nastepnego(conn: sqlite3.Connection, *, dzien: date) -> None:
+    """Dekret odwracający wycenę trafia pierwszego dnia następnego okresu: bez niego wycena odmawia przed zapisem."""
+    odwrocenie = dzien + timedelta(days=1)
+    okres = conn.execute(
+        "SELECT 1 FROM okres_obrotowy WHERE data_od = ?", (odwrocenie.isoformat(),)
+    ).fetchone()
+    if okres is None:
+        raise KsiegiError(
+            f"Brak okresu obrotowego od {odwrocenie.isoformat()}. Dekret odwracający wycenę trafia "
+            "pierwszego dnia następnego okresu, więc najpierw załóż ten okres.",
+            kod="ksiegi.wycena_brak_okresu_nastepnego",
+        )
+
+
 def wycen(
     conn: sqlite3.Connection,
     *,
     dzien: date,
-    pobierz_kurs: Callable[[str, date], WynikKursu],
+    kursy: Mapping[str, WynikKursu],
 ) -> WynikWyceny:
-    """Wycenia otwarte na `dzien` zobowiązania w walucie obcej kursem NBP z tego dnia, waluta po walucie.
+    """Zapisuje wycenę otwartych na `dzien` zobowiązań w walucie, kursami podanymi przez wołającego.
 
-    `pobierz_kurs(waluta, dzien)` daje kurs obowiązujący na dzień (w produkcji
-    `kursy.nbp.kurs_obowiazujacy`). Wszystkie kursy pobiera się PRZED pierwszym zapisem: brak kursu
-    dla jednej waluty odmawia całości, bez częściowej wyceny. Pozycje już wycenione pomija i
-    wymienia w wyniku, a ich nie rusza. Jeśli wszystkie są wycenione, odmawia. Odwracający dekret
-    dostaje pierwszy dzień następnego okresu: gdy go nie ma, wycena odmawia przed zapisem.
+    Kursy pobiera wołający PRZED tą funkcją, poza transakcją, bo pobranie idzie przez sieć. Tutaj
+    pozycje czyta się ponownie, bo mogły się zmienić po pobraniu kursów. Pozycja w walucie, dla której
+    brak kursu w `kursy` albo kurs z błędem, odmawia przed pierwszym zapisem, więc nie zostaje
+    wycena tylko części pozycji. Pozycje już wycenione są pomijane i wymienione w wyniku. Gdy wszystkie
+    są wycenione, wycena odmawia.
     """
     odwrocenie = dzien + timedelta(days=1)
 
@@ -213,9 +242,14 @@ def wycen(
                 kod="ksiegi.wycena_juz_wyceniona",
             )
 
-        kursy: dict[str, WynikKursu] = {}
         for waluta in sorted({w for _, w, _ in do_wyceny}):
-            kurs = pobierz_kurs(waluta, dzien)
+            kurs = kursy.get(waluta)
+            if kurs is None:
+                raise KsiegiError(
+                    f"Brak pobranego kursu NBP {waluta} na dzień bilansowy {dzien.isoformat()}: pozycja w tej "
+                    "walucie pojawiła się po pobraniu kursów. Nic nie zostało zapisane; ponów wycenę.",
+                    kod="ksiegi.wycena_brak_kursu",
+                )
             if kurs.blad is not None or kurs.kurs is None or kurs.tabela is None or kurs.data_publikacji is None:
                 raise KsiegiError(
                     f"Brak kursu NBP {waluta} na dzień bilansowy {dzien.isoformat()}: "
@@ -223,17 +257,7 @@ def wycen(
                     "wycena wymaga kursu z numerem tabeli i datą publikacji.",
                     kod="ksiegi.wycena_brak_kursu",
                 )
-            kursy[waluta] = kurs
-
-        okres_nastepny = conn.execute(
-            "SELECT 1 FROM okres_obrotowy WHERE data_od = ?", (odwrocenie.isoformat(),)
-        ).fetchone()
-        if okres_nastepny is None:
-            raise KsiegiError(
-                f"Brak okresu obrotowego od {odwrocenie.isoformat()}. Dekret odwracający wycenę trafia "
-                "pierwszego dnia następnego okresu, więc najpierw załóż ten okres.",
-                kod="ksiegi.wycena_brak_okresu_nastepnego",
-            )
+        wymagaj_okresu_nastepnego(conn, dzien=dzien)
 
         wyceny: list[Wycena] = []
         for r, waluta, kwota_faktury in do_wyceny:
