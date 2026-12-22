@@ -780,6 +780,26 @@ def test_odinstalowanie_zatrzymuje_slice_przed_usunieciem_jednostek():
     assert SLICE_ZDALNE.startswith("eliczydlo-") and SLICE_ZDALNE.endswith(".slice")
 
 
+def test_slice_rodzica_obniza_cala_galaz_zdalna_wobec_system_slice():
+    """Wagi działają tylko między rodzeństwem. `eliczydlo-zdalne.slice` jest dzieckiem `eliczydlo.slice`,
+    a bez pliku rodzica systemd tworzy go z wagą 100 i gałąź zdalna dzieli procesor z `system.slice` po połowie.
+    Ręcznie, przy pełnym obciążeniu: 100 / (100 + 100) = 50 % bez pliku, 20 / (20 + 100) ≈ 16,7 % z wagą 20."""
+    assert SLICE_ZDALNE.removesuffix("-zdalne.slice") + ".slice" == "eliczydlo.slice"
+    rodzic = _sekcje(SYSTEMD / "eliczydlo.slice")
+    sekcja = dict(rodzic["Slice"])
+    assert sekcja["CPUWeight"] == "20"
+    assert sekcja["IOWeight"] == "20"
+    assert "Service" not in rodzic
+
+
+def test_odinstalowanie_zabiera_tez_slice_rodzica():
+    tekst = (DEPLOY / "instaluj.sh").read_bytes().decode("utf-8")
+    odinstaluj = tekst.split("\nodinstaluj() {\n", 1)[1].split("\n}\n", 1)[0]
+    zatrzymanie = odinstaluj.index("systemctl stop 'eliczydlo-*.slice' eliczydlo.slice")
+    assert zatrzymanie < odinstaluj.index('rm -rf "$UNITY"/eliczydlo-*')
+    assert '"$UNITY"/eliczydlo.slice' in odinstaluj[zatrzymanie:]
+
+
 # Wzorce nie mogą pasować do samych siebie, bo skan obejmuje też ten plik.
 _WZORCE_KLUCZY = (
     r"AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]{20,}",  # Ed25519
