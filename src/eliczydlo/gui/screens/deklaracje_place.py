@@ -12,9 +12,8 @@ from __future__ import annotations
 
 import shutil
 from datetime import date
-from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -40,7 +39,6 @@ from PySide6.QtWidgets import (
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, parsuj_udzial_procent
-from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, PobieraczPlikow, opis_pliku
@@ -59,8 +57,11 @@ from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.podatki.pcc import POZYCZKA_DLA_WSPOLNIKA
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI, WynikPozyczkiWspolnika
 from eliczydlo.uslugi.rezydencja import OSOBY as OSOBY_REZYDENCJI, Rezydencja
-from eliczydlo.uslugi.place import PlikPit4R, WierszPit11, WynikPit11
 from eliczydlo.uslugi.place import PlikPit4R, PlikPit8ar, WierszPit11, WynikPit11
+
+if TYPE_CHECKING:
+    # Tylko adnotacje: reguła 3 zakazuje `decimal` w `gui/**` w czasie działania.
+    from decimal import Decimal
 
 _POL_STAN = "deklaracje_place_stan"
 _POL_ZAPISZ = "deklaracje_place_zapisz_pit4r"
@@ -387,6 +388,10 @@ class EkranDeklaracjePlace(QWidget):
         # je odrzuci), więc zasłona zdejmowana jest jawnie. Wzorzec: `lista_plac.py`.
         self._zaslona.ukryj()
         self._zajety = False
+        # Wpis PIT-8AR z poprzedniej firmy czeka na odczyt kwot i zapisałby się w nowej przy najbliższym
+        # odczycie roku, więc przełączenie podmiotu zeruje go razem z rokiem, którego dotyczył.
+        self._wpis_pit8ar = None
+        self._rok_pit8ar = None
         self._czysc_widoki()
         self._odswiez_przyciski()
 

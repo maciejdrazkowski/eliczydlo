@@ -722,7 +722,7 @@ def test_adres_pit11_w_oknie_idzie_przez_adapter_z_kluczami_dialogu(qtbot, watek
     monkeypatch.setattr(_AdresDialog, "exec", _wypelnij_i_zatwierdz)
     monkeypatch.setattr(ekran, "_rok_albo_komunikat", lambda: 2026)
     monkeypatch.setattr(
-        ekran._kontekst, "wyslij", lambda _watek, _pol, polecenie, **kw: wyslane.append((polecenie, kw))
+        ekran._kontekst, "wyslij", lambda _watek, _pol, polecenie, opis="", **kw: wyslane.append((polecenie, kw))
     )
 
     ekran._ustaw_adres()
@@ -746,7 +746,7 @@ def test_korekta_pit11_w_oknie_idzie_przez_wystaw_z_korekta(qtbot, watek, monkey
     monkeypatch.setattr(ekran, "_rok_albo_komunikat", lambda: 2026)
     monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("44051401458", True))
     monkeypatch.setattr(
-        ekran._kontekst, "wyslij", lambda _watek, _pol, polecenie, **kw: wyslane.append((polecenie, kw))
+        ekran._kontekst, "wyslij", lambda _watek, _pol, polecenie, opis="", **kw: wyslane.append((polecenie, kw))
     )
 
     ekran._koryguj_pit11()
@@ -1050,4 +1050,37 @@ def test_korekta_pit11_w_oknie_po_wystawieniu_daje_plik_z_celem_korekty(qtbot, w
     (korekta,) = katalog.glob("PIT-11_2026_*_korekta1.xml")
     assert _wartosc(korekta.read_bytes(), "CelZlozenia") == "2"
     assert pierwszy.read_bytes() == bajty_pierwszego
+
+
+def test_zmiana_firmy_nie_zapisuje_wpisu_pit8ar_poprzedniej_firmy(qtbot, watek, monkeypatch):
+    """Wpis PIT-8AR czeka na odczyt kwot za wiersz i miesiąc. Jeśli firma zmieni się, zanim ten odczyt
+    wróci, wpis poprzedniej firmy nie może zapisać się w nowej przy najbliższym odczycie roku.
+    Bez zerowania `_wpis_pit8ar` ten test kończy się wierszem w `pit8ar_przychod`."""
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2025")
+    odpowiedzi = iter([("17", True), ("3", True), ("126,32", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+    # Odczyt kwot zostaje zlecony, ale jego odpowiedź nie wraca przed zmianą firmy: zatrzymujemy go tutaj.
+    prawdziwe_wyslij = ekran._kontekst.wyslij
+    wstrzymane: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wstrzymane.append(a))
+
+    ekran._wpisz_pit8ar()
+    assert len(wstrzymane) == 1, "odczyt kwot PIT-8AR nie został zlecony"
+
+    ekran._podmiot_zmieniony("9999999999")
+    monkeypatch.setattr(ekran._kontekst, "wyslij", prawdziwe_wyslij)
+    ekran._pole_rok.setText("2025")
+    ekran._pokaz_rok()
+    _czekaj(qtbot, ekran)
+
+    assert ekran._wpis_pit8ar is None
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wpisy = conn.execute("SELECT wiersz, miesiac, kwota FROM pit8ar_przychod").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wpisy] == []
 
