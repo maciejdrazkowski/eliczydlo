@@ -5,6 +5,12 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Zaległości CIT: zaliczka dzieli się na transze z terminem każdego miesiąca, a odsetki liczą się od terminu każdej transzy, nie od pierwszego zaległego miesiąca. Wpłaty zdejmują najstarsze transze. Odnotowanie CIT-8 nie zdejmuje zaległości: odsetki liczą się do złożenia CIT-8, a bez złożenia do końca jego terminu.
+- Zaległości PIT: po złożonym zeznaniu z niższym podatkiem niż suma zaliczek (np. po IKZE) lista żąda najwyżej podatku z zeznania, a zapłacone zeznanie zamyka zaległość. Gdy program nie zna podatku z zeznania, mówi o tym.
+- Zaległości PIT: spóźniona wpłata zaliczki zdejmuje najstarszą transzę, a nowy miesiąc ma własny termin i własne odsetki.
+- Zaległości: zawieszenie za miesiąc nie zdejmuje z listy DRA płatnika z osobami zgłoszonymi ani zaliczki za kwartał, w którym inny miesiąc nie był zawieszony.
+- Zaległości: zaliczka ryczałtu za kwartał z wpłatami kwartalnymi jest na liście po terminie, także za kwartał zakończenia działalności. Po końcu działalności lista nie żąda DRA właściciela za miesiąc, w którym nie ma składek.
+- Zaległości: zdanie o zaległej zaliczce PIT pisze „minął”, nie „minał”.
 - Ordynacja: korzyść w MDR-3 nie przyjmuje już NaN ani Infinity (odmowa przed zapisem). Zmiana interpretacji datowana przed jej wydaniem jest odmawiana, a doręczenie po zmianie odmawia z komunikatem zamiast błędu bazy.
 - IOSS: usunięcie wpisu zestawienia zostawia ślad w dzienniku z pełnymi danymi wpisu. Komunikat usunięcia i wydruk zestawienia mówią, że korektę sprzedaży już zgłoszonej wpisuje się ręcznie w deklaracji za bieżący miesiąc (art. 138g ust. 5 ustawy o VAT).
 - KPiR: komunikat o braku źródła proporcji zakupu wskazuje funkcję `uzupelnij_podstawe_czesciowego` i komendę `korekty-vat zrodlo uzupelnij --faktura-zakup ID --podstawa ŹRÓDŁO` z numerem tej faktury.
