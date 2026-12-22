@@ -1115,7 +1115,7 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
     if args.podstawa_dluzszego_okresu is not None:
         print(
             f"  Podstawa zapisana w dzienniku: {args.podstawa_dluzszego_okresu.strip()}. "
-            "Warunku z art. 3 ust. 1 pkt 9 UoR program nie sprawdza."
+            "Pozostałych warunków z art. 3 ust. 1 pkt 9 UoR program nie sprawdza."
         )
     conn.close()
     return 0

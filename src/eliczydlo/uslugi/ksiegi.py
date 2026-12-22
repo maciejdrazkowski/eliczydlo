@@ -172,8 +172,10 @@ __all__ = [
 #: (art. 3 ust. 1 pkt 9) nie podaje górnej granicy, a dłuższy okres bywa literówką w dacie (np. 2028 zamiast 2026).
 _NAJDLUZEJ_OKRES_MIESIECY = 23
 
-#: Okres dłuższy niż 12 miesięcy przechodzi tylko z podstawą wpisaną przez człowieka. Program nie sprawdza sam
-#: warunków z art. 3 ust. 1 pkt 9 UoR, więc bez podstawy nie zakłada takiego okresu.
+#: Okres dłuższy niż 12 miesięcy przechodzi tylko z podstawą wpisaną przez człowieka. Bez zmiany roku obrotowego
+#: wolno go też tylko jako pierwszy okres spółki z początkiem w drugiej połowie roku (patrz
+#: `_wymagaj_pierwszy_okres_od_polowy_roku`). Pozostałych warunków z art. 3 ust. 1 pkt 9 UoR program nie sprawdza,
+#: więc podstawa idzie do dziennika.
 _NAJDLUZEJ_OKRES_BEZ_PODSTAWY_MIESIECY = 12
 
 
@@ -200,12 +202,21 @@ def otworz_okres_obrotowy(
     to początek przyjętego roku obrotowego, od którego liczy się „drugą połowę roku” pierwszego okresu.
 
     Okres obejmujący więcej niż `_NAJDLUZEJ_OKRES_MIESIECY` miesięcy odmawia przed zapisem. Okres dłuższy niż
-    12 miesięcy wymaga `podstawa` (niepustego opisu, np. „pierwszy okres spółki od 1.07.2026”): pierwszy okres
-    spółki rozpoczętej w drugiej połowie roku wolno połączyć z rokiem następnym, a pierwszy okres po zmianie roku
-    obrotowego bywa dłuższy (art. 3 ust. 1 pkt 9 UoR). Tego warunku program nie sprawdza, więc podstawa idzie
-    do dziennika zdarzeń jako deklaracja człowieka."""
+    12 miesięcy wymaga `podstawa` (niepustego opisu, np. „pierwszy okres spółki od 1.07.2026”). Bez zmiany roku
+    obrotowego wolno go tylko jako pierwszy okres spółki, który zaczyna się w drugiej połowie roku obrotowego i
+    kończy najpóźniej z końcem roku następnego (art. 3 ust. 1 pkt 9 UoR). Pozostałych warunków tego przepisu
+    program nie sprawdza, więc podstawa idzie do dziennika zdarzeń jako deklaracja człowieka."""
     podstawa_tekst = podstawa.strip() if podstawa is not None else None
-    _wymagaj_dlugosc_okresu(nazwa, data_od, data_do, podstawa_tekst or None)
+    _wymagaj_dlugosc_okresu(
+        conn,
+        nazwa=nazwa,
+        data_od=data_od,
+        data_do=data_do,
+        podstawa_tekst=podstawa_tekst or None,
+        okres_id=None,
+        pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku,
+        poczatek_roku_obrotowego=poczatek_roku_obrotowego,
+    )
     with operacja(conn, kontekst):
         return ksiegi_model.otworz_okres(
             conn,
@@ -218,9 +229,20 @@ def otworz_okres_obrotowy(
         )
 
 
-def _wymagaj_dlugosc_okresu(nazwa: str, data_od: date, data_do: date, podstawa_tekst: str | None) -> None:
+def _wymagaj_dlugosc_okresu(
+    conn: sqlite3.Connection,
+    *,
+    nazwa: str,
+    data_od: date,
+    data_do: date,
+    podstawa_tekst: str | None,
+    okres_id: int | None,
+    pierwszy_po_zmianie_roku: bool,
+    poczatek_roku_obrotowego: date | None,
+) -> None:
     """Odmowa przed zapisem, ta sama przy zakładaniu i przy poprawie: okres ponad `_NAJDLUZEJ_OKRES_MIESIECY`
-    miesięcy, a okres ponad 12 miesięcy bez podstawy."""
+    miesięcy, okres ponad 12 miesięcy bez podstawy i okres ponad 12 miesięcy bez zmiany roku obrotowego, który
+    nie jest pierwszym okresem spółki z początkiem w drugiej połowie roku."""
     miesiace = miesiace_okresu(data_od, data_do)
     if miesiace > _NAJDLUZEJ_OKRES_MIESIECY:
         raise NieprawidloweDaneError(
@@ -237,6 +259,52 @@ def _wymagaj_dlugosc_okresu(nazwa: str, data_od: date, data_do: date, podstawa_t
             "w oknie i na stronie pole Podstawa), np. „pierwszy okres spółki od 1.07.2026”.",
             kod="ksiegi.okres_dlugi_bez_podstawy",
         )
+    if miesiace > _NAJDLUZEJ_OKRES_BEZ_PODSTAWY_MIESIECY and not pierwszy_po_zmianie_roku:
+        _wymagaj_pierwszy_okres_od_polowy_roku(
+            conn,
+            nazwa=nazwa,
+            data_od=data_od,
+            data_do=data_do,
+            okres_id=okres_id,
+            poczatek_roku_obrotowego=poczatek_roku_obrotowego,
+        )
+
+
+def _wymagaj_pierwszy_okres_od_polowy_roku(
+    conn: sqlite3.Connection,
+    *,
+    nazwa: str,
+    data_od: date,
+    data_do: date,
+    okres_id: int | None,
+    poczatek_roku_obrotowego: date | None,
+) -> None:
+    """Okres ponad 12 miesięcy bez zmiany roku obrotowego wolno tylko jako PIERWSZY okres spółki, który zaczyna się
+    w drugiej połowie przyjętego roku obrotowego i kończy najpóźniej z końcem roku następnego: taki pierwszy rok
+    łączy się z następnym (art. 3 ust. 1 pkt 9 UoR). Każdy późniejszy okres ma najwyżej 12 miesięcy."""
+    rok_start = _start_roku_obrotowego(data_od, poczatek_roku_obrotowego)
+    druga_polowa = ksiegi_model.dodaj_miesiace(rok_start, 6)
+    najpozniej = ksiegi_model.koniec_okresu_miesiecy(rok_start, 24)
+    wczesniejsze = [o for o in ksiegi_model.okresy(conn) if o.id != okres_id and o.data_od < data_od]
+    if not wczesniejsze and druga_polowa <= data_od and data_do <= najpozniej:
+        return
+    raise NieprawidloweDaneError(
+        f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) trwa ponad 12 miesięcy bez zmiany roku "
+        "obrotowego. Program przyjmuje taki okres tylko jako pierwszy okres spółki, który zaczyna się w drugiej "
+        f"połowie roku obrotowego (od {druga_polowa.isoformat()}) i kończy najpóźniej {najpozniej.isoformat()} "
+        "(art. 3 ust. 1 pkt 9 UoR). Późniejszy okres ma najwyżej 12 miesięcy.",
+        kod="ksiegi.okres_dlugi_nie_pierwszy_od_polowy_roku",
+    )
+
+
+def _start_roku_obrotowego(data_od: date, poczatek_roku_obrotowego: date | None) -> date:
+    """Początek roku obrotowego, w którym leży `data_od`; bez wpisanego początku rok kalendarzowy."""
+    if poczatek_roku_obrotowego is None:
+        return date(data_od.year, 1, 1)
+    start = date(data_od.year, poczatek_roku_obrotowego.month, poczatek_roku_obrotowego.day)
+    if start > data_od:
+        start = date(data_od.year - 1, poczatek_roku_obrotowego.month, poczatek_roku_obrotowego.day)
+    return start
 
 
 def popraw_okres_obrotowy(
@@ -254,7 +322,17 @@ def popraw_okres_obrotowy(
     Walidacja długości jak przy zakładaniu; reszta (nakładanie, dziura, zamknięcie, powiązania) w modelu.
     Podstawa dłuższego okresu idzie do dziennika poprawy jako deklaracja człowieka."""
     podstawa_tekst = podstawa.strip() if podstawa is not None else None
-    _wymagaj_dlugosc_okresu(nazwa, data_od, data_do, podstawa_tekst or None)
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    _wymagaj_dlugosc_okresu(
+        conn,
+        nazwa=nazwa,
+        data_od=data_od,
+        data_do=data_do,
+        podstawa_tekst=podstawa_tekst or None,
+        okres_id=okres_id,
+        pierwszy_po_zmianie_roku=okres.pierwszy_po_zmianie_roku,
+        poczatek_roku_obrotowego=okres.poczatek_roku_obrotowego,
+    )
     with operacja(conn, kontekst):
         ksiegi_model.popraw_okres(
             conn,

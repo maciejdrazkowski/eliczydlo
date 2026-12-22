@@ -584,7 +584,7 @@ def test_okres_dluzszy_niz_23_miesiace_odmawia_bez_zapisu(conn: sqlite3.Connecti
     if data_do == date(2028, 11, 30):
         uslugi_ksiegi.otworz_okres_obrotowy(
             conn, kontekst=kontekst, nazwa="2027-2028", data_od=_START, data_do=data_do,
-            podstawa="okres po zmianie roku obrotowego (test)",
+            podstawa="okres po zmianie roku obrotowego (test)", pierwszy_po_zmianie_roku=True,
         )
         assert conn.execute("SELECT COUNT(*) FROM okres_obrotowy").fetchone()[0] == 1
         return

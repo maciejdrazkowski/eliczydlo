@@ -124,12 +124,14 @@ def test_uslugi_odmawia_okresu_dluzszego_niz_23_miesiace(conn: sqlite3.Connectio
 
 
 def test_uslugi_przyjmuje_23_miesiace_a_24_odmawia(conn: sqlite3.Connection):
-    """1.01.2026–30.11.2027: (2027−2026)·12 + 11 − 1 + 1 = 23 miesiące, przechodzi.
+    """1.01.2026–30.11.2027: (2027−2026)·12 + 11 − 1 + 1 = 23 miesiące, przechodzi, bo to pierwszy okres po zmianie
+    roku obrotowego (flaga, art. 8 ust. 3 CIT). Bez flagi okres z początkiem 1.01 nie jest z drugiej połowy roku.
     1.01.2028–31.12.2029: (2029−2028)·12 + 12 − 1 + 1 = 24 miesiące, odmowa przed zapisem."""
     oznacz_podmiot(conn)
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst_testowy("okres"), nazwa="23 miesiące",
         data_od=date(2026, 1, 1), data_do=date(2027, 11, 30), podstawa="pierwszy okres spolki od 1.07.2026",
+        pierwszy_po_zmianie_roku=True,
     )
     assert model.okres_po_id(conn, okres_id).data_do == date(2027, 11, 30)
     osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
@@ -157,19 +159,49 @@ def test_okres_ponad_12_miesiecy_bez_podstawy_odmawia_bez_zapisu(conn: sqlite3.C
 
 
 def test_okres_13_miesiecy_z_podstawa_zapisuje_ja_w_dzienniku(conn: sqlite3.Connection):
-    """Ta sama para dat z podstawą: 13 miesięcy przechodzi, a podstawa (bez spacji na brzegach) zostaje
-    w dzienniku otwarcia okresu jako deklaracja człowieka."""
+    """1.07.2026–31.07.2027: 13 miesięcy, pierwszy okres spółki z początkiem w drugiej połowie roku, przechodzi
+    z podstawą (bez spacji na brzegach), która zostaje w dzienniku otwarcia okresu jako deklaracja człowieka."""
     oznacz_podmiot(conn)
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst_testowy("okres"), nazwa="13 miesięcy",
-        data_od=date(2026, 1, 1), data_do=date(2027, 1, 31), podstawa="  pierwszy okres spolki od 1.07.2026  ",
+        data_od=date(2026, 7, 1), data_do=date(2027, 7, 31), podstawa="  pierwszy okres spolki od 1.07.2026  ",
     )
-    assert model.okres_po_id(conn, okres_id).data_do == date(2027, 1, 31)
+    assert model.okres_po_id(conn, okres_id).data_do == date(2027, 7, 31)
     (wpis,) = [
         w for w in core_dziennik.wpisy_encji(conn, encja="okres_obrotowy", encja_id=okres_id)
         if w["operacja"] == "otwarcie_okresu_obrotowego"
     ]
     assert '"podstawa_dluzszego_okresu": "pierwszy okres spolki od 1.07.2026"' in wpis["dane_po"]
+
+
+def test_pierwszy_okres_dluzszy_niz_rok_przed_druga_polowa_roku_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    """1.03.2026–31.12.2027: (2027−2026)·12 + 12 − 3 + 1 = 22 miesiące, start w marcu. Rok obrotowy od 1.01, druga
+    połowa od 1.07.2026, więc pierwszy okres nie może trwać dłużej niż rok. Odmowa przed zapisem, mimo podstawy."""
+    oznacz_podmiot(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres"), nazwa="22 miesiące",
+            data_od=date(2026, 3, 1), data_do=date(2027, 12, 31), podstawa="pierwszy okres spółki od 1.03.2026",
+        )
+    assert blad.value.kod == "ksiegi.okres_dlugi_nie_pierwszy_od_polowy_roku"
+    assert model.okresy(conn) == []
+
+
+def test_dluzszy_okres_po_wczesniejszym_okresie_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    """Pierwszy okres 1.01.2026–30.06.2026 (6 miesięcy), potem 1.07.2026–31.12.2027: (2027−2026)·12 + 12 − 7 + 1 = 18
+    miesięcy, start w drugiej połowie roku. Okres nie jest pierwszy, więc 18 miesięcy bez zmiany roku odmawia."""
+    oznacz_podmiot(conn)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="pierwszy",
+        data_od=date(2026, 1, 1), data_do=date(2026, 6, 30),
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres"), nazwa="18 miesięcy",
+            data_od=date(2026, 7, 1), data_do=date(2027, 12, 31), podstawa="drugi okres bez zmiany roku",
+        )
+    assert blad.value.kod == "ksiegi.okres_dlugi_nie_pierwszy_od_polowy_roku"
+    assert [o.nazwa for o in model.okresy(conn)] == ["pierwszy"]
 
 
 # --- poprawa i usunięcie okresu bez dekretów i powiązań ---
