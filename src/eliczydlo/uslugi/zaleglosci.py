@@ -11,8 +11,9 @@ minął:
 - tor KPiR: złożenie ZUS DRA (rejestr złożeń, kanał `zus_dra`), wpłata
   składki zdrowotnej, wpłata zaliczki PIT-36L, od roku 2026 także złożenie
   rocznego zeznania PIT-36L (niżej);
-- tor ksiąg: złożenie ZUS DRA i RCA za każdy miesiąc, w którym kartoteka
-  płacowa ma kogoś do zgłoszenia (`place.kartoteka.czy_platnik_skladek`) —
+- tor ksiąg: złożenie ZUS DRA i RCA za każdy miesiąc, w którym płatnik ma
+  kogoś do zgłoszenia (`uslugi.zus.platnik_w_miesiacu`: umowa z kodem tytułu
+  albo zatwierdzona lista z wypłatą w tym miesiącu) —
   dzień terminu według formy prawnej płatnika (`uslugi.zus
   .regula_dra_terminu`: 15. osoba prawna, 20. pozostałe), nie według
   rodzaju księgi; podmiot bez osób zgłoszonych nie jest płatnikiem
@@ -312,7 +313,7 @@ _POLECENIE_ZLOZENIA_PLATNIKA = (
 def _polecenie_zlozenia_dra(conn: sqlite3.Connection, okres: str) -> str:
     """Płatnik składek za `okres` składa DRA przez `zus dra-rca-kedu-zlozenie`, bo zlozenia dodaj
     odmawia, gdy płatnik ma osoby zgłoszone (`uslugi.zus.sprawdz_dra_wlasciciela`). Reszta to DRA właściciela."""
-    if place_kartoteka.czy_platnik_skladek(conn, okres):
+    if uslugi_zus.platnik_w_miesiacu(conn, okres):
         return _POLECENIE_ZLOZENIA_PLATNIKA.format(okres=okres)
     return _POLECENIE_ZLOZENIA_WLASCICIELA.format(okres=okres)
 
@@ -745,12 +746,12 @@ def _zalegle_zaliczki_cit(
 def _zalegle_dra_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, start: date, wczoraj: date, dzisiaj: date
 ) -> list[Zaleglosc]:
-    """Złożenie DRA płatnika za miesiące, w których kartoteka płacowa ma kogoś do zgłoszenia.
+    """Złożenie DRA płatnika za miesiące, w których płatnik ma kogoś do zgłoszenia (`uslugi.zus.platnik_w_miesiacu`).
     Płatnik bez osób nie składa DRA (art. 4 pkt 2 u.s.u.s.), więc miesiąc bez nich nie ma pozycji."""
     pozycje: list[Zaleglosc] = []
     # Płatnik składa DRA także po zakończeniu działalności, za miesiące z wypłatą, więc bez filtra końca.
     for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
-        if not place_kartoteka.czy_platnik_skladek(conn, okres):
+        if not uslugi_zus.platnik_w_miesiacu(conn, okres):
             continue
         if zlozono_warunkiem(conn, WARUNEK_DRA, okres):
             continue
@@ -979,7 +980,7 @@ def zaleglosci(
             # Po zakończeniu działalności DRA zostaje tylko płatnika: za miesiąc z wypłatą (art. 4 pkt 2 u.s.u.s.).
             po_koncu = _okres_po_koncu(okres, koniec)
             if (
-                (not po_koncu or place_kartoteka.czy_platnik_skladek(conn, okres))
+                (not po_koncu or uslugi_zus.platnik_w_miesiacu(conn, okres))
                 and not zawieszony
                 and not zlozono_warunkiem(conn, WARUNEK_DRA, okres)
             ):
@@ -1311,12 +1312,12 @@ def zaleglosci(
     for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
         # Po zakończeniu działalności zostaje DRA płatnika (za miesiąc z wypłatą), składki właściciela już nie.
         po_koncu = _okres_po_koncu(okres, koniec)
-        if po_koncu and not place_kartoteka.czy_platnik_skladek(conn, okres):
+        if po_koncu and not uslugi_zus.platnik_w_miesiacu(conn, okres):
             continue
         # Zawieszenie w całości zdejmuje składki właściciela, nie płatnika: miesiąc z osobami zgłoszonymi ma DRA do zapłaty.
         if podatki_profil.zawieszony_caly_okres(
             conn, *place_kartoteka.granice_miesiaca(okres)
-        ) and not place_kartoteka.czy_platnik_skladek(conn, okres):
+        ) and not uslugi_zus.platnik_w_miesiacu(conn, okres):
             continue
         try:
             if uslugi_zus.dra_za_okres(cfg, conn, okres):

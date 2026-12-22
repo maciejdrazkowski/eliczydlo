@@ -25,6 +25,8 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import (
@@ -35,6 +37,7 @@ from tests.conftest import (
     zasiej_zbieg_tytulow,
     zasiej_zus_wlasciciela,
 )
+from tests.test_zus_kedu_platnika import _profil_liniowy, _stopa, _wlasciciel_jdg
 
 DZIS = date(2026, 10, 27)
 
@@ -2132,3 +2135,157 @@ def test_zawieszony_caly_kwartal_ryczaltu_bez_zaliczki_kwartalnej(tmp_path, conn
 
     zaliczka = terminarz_model.opis_formy("ryczalt").zaliczka
     assert [p for p in wynik.pozycje if p.obowiazek == zaliczka] == []
+
+
+# --- HH1: płatnik po zakończeniu działalności, miesiąc z wypłatą z zatwierdzonej listy ---
+
+_PESEL_PRACOWNICA = "90010100009"  # 1990-01-01, jak w test_place_obowiazek.py
+
+
+def _cfg_platnika(tmp_path, *, forma: str, koniec: date | None = None) -> Konfiguracja:
+    dzialalnosc = {"data_rozpoczecia": date(2026, 1, 1), "status_vat": "niezarejestrowany"}
+    if koniec is not None:
+        dzialalnosc["data_zakonczenia"] = koniec
+    dane = {
+        "baza": {"migracja_przy_starcie": True},
+        "harmonogram": {"system": "schtasks"},
+        "firma": {"nazwa": "Testowa", "nip": "1122003017", "forma_prawna": forma},
+        "dzialalnosc": dzialalnosc,
+        "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+        "zus": {"nazwa_skrocona_platnika": "PRZYKLAD SP Z O O", "platnik_pobiera_wynagrodzenie": True},
+        "jpk": {},
+    }
+    if forma == "jdg":
+        dane["podatnik"] = {"imie": "Jan", "nazwisko": "Testowy", "data_urodzenia": date(1975, 3, 15)}
+    return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
+
+
+def _zatwierdzona_wrzesniowa_lista(cfg, conn, kontekst, *, umowa_do: str) -> None:
+    """Umowa o pracę 6000 zł do `umowa_do` i zatwierdzona lista za wrzesień 2026. Wypłata wypada w październiku:
+    termin ustawowy z `termin_wyplaty_wynagrodzenia` (10.10.2026 to sobota, więc ostatni dzień wypłaty to 9.10)."""
+    umowa_id = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=_PESEL_PRACOWNICA,
+        rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=umowa_do,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
+    )
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-09",
+        data_wyplaty_tekst=uslugi_place.termin_wyplaty_wynagrodzenia("2026-09").isoformat(),
+        numer_tekst="09/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        brutto_tekst="6000.00",
+        godziny_tekst=None,
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def _dra_za(wynik, okres: str) -> set[str]:
+    return {p.czego_brak for p in wynik.pozycje if p.obowiazek == "ZUS DRA" and p.okres == okres}
+
+
+def test_jdg_po_koncu_wyplata_pazdziernik_daje_dra_i_pit4_bez_skladek_wlasciciela(tmp_path, conn, kontekst):
+    # Działalność do 30.09.2026, umowa pracownicy do 30.09.2026, lista za wrzesień zatwierdzona, wypłata w październiku.
+    # Płatnik składa DRA za miesiąc wypłaty (art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT, art. 4 pkt 2 u.s.u.s.), więc
+    # w zaległościach są: złożenie DRA za październik, wpłata DRA za październik i zaliczka PIT-4 z tej wypłaty.
+    # Składki i zaliczka właściciela za październik nie wchodzą, bo działalność się skończyła. Za listopad nie ma DRA.
+    # Zaliczka PIT-4 ręcznie: składki społeczne pracownicy 585,60 + 90,00 + 147,00 = 822,60, podstawa 6000 − 822,60 − 250
+    # (KUP) = 4927,40 zł, czyli 4927 zł; 12 % = 591,24, czyli 591 zł. Bez kwoty 300 zł, bo PIT-2 nie jest złożony.
+    oznacz_podmiot(conn)
+    cfg = _cfg_platnika(tmp_path, forma="jdg", koniec=date(2026, 9, 30))
+    _profil_liniowy(conn, od=date(2026, 1, 1))
+    _wlasciciel_jdg(conn)
+    _stopa(cfg, conn, kontekst)
+    _zatwierdzona_wrzesniowa_lista(cfg, conn, kontekst, umowa_do="2026-09-30")
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 12, 16))
+
+    assert _dra_za(wynik, "2026-10") == {"złożenie", "wpłata"}
+    assert _dra_za(wynik, "2026-11") == set()
+    wplaty_dra = [p for p in wynik.pozycje if p.obowiazek == "ZUS DRA" and p.czego_brak == "wpłata"]
+    assert [p.brakuje > 0 for p in wplaty_dra if p.okres == "2026-10"] == [True]
+    pit4 = [p for p in wynik.pozycje if p.obowiazek == "Zaliczka PIT-4"]
+    assert [(p.okres, p.czego_brak, p.brakuje) for p in pit4] == [("2026-10", "wpłata", Decimal("591"))]
+    wlasciciel = {
+        uslugi_zaleglosci.OBOWIAZEK_SKLADKA_ZDROWOTNA,
+        uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA,
+    }
+    assert [
+        p.obowiazek
+        for p in wynik.pozycje
+        if p.okres == "2026-10"
+        and (
+            p.obowiazek in wlasciciel
+            or (p.obowiazek.startswith("Zaliczka PIT") and p.obowiazek != "Zaliczka PIT-4")
+        )
+    ] == []
+
+
+def test_dzialalnosc_trwa_ostatnia_umowa_do_30_09_wyplata_pazdziernik_daje_zlozenie_dra(tmp_path, conn, kontekst):
+    # Działalność trwa, ostatnia umowa do 30.09.2026, lista za wrzesień wypłacona w październiku. Spółka (księgi handlowe,
+    # termin 15. dnia): za październik nie ma umowy, ale zatwierdzona lista z wypłatą tworzy miesiąc płatnika, więc
+    # złożenie DRA za październik jest. Termin: 15.11.2026 to niedziela, więc 16.11.2026.
+    oznacz_podmiot(conn)
+    cfg = _cfg_platnika(tmp_path, forma="sp_zoo")
+    _stopa(cfg, conn, kontekst)
+    _zatwierdzona_wrzesniowa_lista(cfg, conn, kontekst, umowa_do="2026-09-30")
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 12, 16))
+
+    assert "złożenie" in _dra_za(wynik, "2026-10")
+    assert _dra_za(wynik, "2026-11") == set()
+
+
+# --- HH2: zaliczki uproszczone i rok ze stratą: należność z zeznania 0, bez pozycji ---
+
+
+def test_zaliczki_uproszczone_rok_ze_strata_nie_daje_naleznosci_z_zeznania(tmp_path, conn, monkeypatch):
+    # Art. 44 ust. 6b ustawy o PIT (zaliczki uproszczone) i strata 2026: podatek narastająco 0, więc żadna zaliczka
+    # nie przekracza zera, a zeznanie PIT-36L z podatkiem 0 daje należność 0. Bez pozycji zaliczki i bez „Dopłaty z
+    # zeznania”. Podatek narastający ustawia `_nalezne_narastajaco` (jak w teście uproszczonym wyżej), a zobowiązanie
+    # zeznania 0 zł idzie z pliku. Ostatnia asercja pilnuje, że wyliczenie za 2026 nie zakończyło się odmową.
+    _profil_uproszczony(conn)
+    _nalezne_narastajaco(monkeypatch, {})
+    zeznanie_plik.zapisz(
+        conn, rodzaj="PIT-36L", rok=2026, cel_zlozenia=1, sha256="c" * 64, zobowiazanie=Decimal("0")
+    )
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono="2027-04-30 10:00",
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2026",
+        sha256_pliku="c" * 64,
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2027, 5, 4))
+
+    assert [
+        p
+        for p in wynik.pozycje
+        if p.obowiazek.startswith("Zaliczka PIT") or p.obowiazek == "Dopłata z zeznania"
+    ] == []
+    assert [n for n in wynik.nie_sprawdzono if n.okres == "2026-12"] == []

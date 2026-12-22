@@ -148,12 +148,25 @@ def termin_dra(cfg: Konfiguracja, okres: str) -> date:
     raise NieprawidloweDaneError(f"Nie da się ustalić terminu DRA za {okres}.", kod="place.termin")
 
 
+def platnik_w_miesiacu(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy płatnik ma w `okres` (RRRR-MM) kogoś do zgłoszenia w DRA: umowa z kodem tytułu nachodzi na miesiąc
+    albo zatwierdzona lista ma wypłatę w tym miesiącu. Druga droga wiąże też po zakończeniu działalności, bo
+    płatnik składa DRA za miesiąc wypłaty (art. 4 pkt 2 u.s.u.s., art. 38 ust. 1 ustawy o PIT). Obok stoi
+    `place_kartoteka.czy_platnik_skladek`, który patrzy tylko na umowy."""
+    if place_kartoteka.czy_platnik_skladek(conn, okres):
+        return True
+    return any(
+        lista.data_wyplaty.strftime("%Y-%m") == okres and lista.status == place_lista.STATUS_ZATWIERDZONA
+        for lista in place_lista.lista_list(conn)
+    )
+
+
 def dra_za_okres(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
     """Czy za `okres` jest DRA z należnością: płatnik ma kogo zgłosić w tym miesiącu i albo jest JDG,
     której właściciel płaci składki za siebie w każdym miesiącu (art. 46 ust. 1 u.s.u.s.), także bez wypłaty,
     albo jest zatwierdzona lista z wypłatą w tym miesiącu. Spółka bez takiej listy składek do zapłaty nie
     ma — `uslugi.zus` odmawia takiej DRA tak samo."""
-    if not place_kartoteka.czy_platnik_skladek(conn, okres):
+    if not platnik_w_miesiacu(conn, okres):
         return False
     if cfg.forma_prawna == "jdg":
         return True
