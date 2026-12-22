@@ -13,6 +13,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 - Plan „podobnej” faktury z usługą z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 da się wystawić: okres rozliczeniowy podaje się przy zatwierdzeniu (`faktury wystaw-z-planu --okres-od --okres-do`, pola „Okres od” i „Okres do” w oknie i na stronie). Bez okresu odmowa przed numerem mówi, gdzie go podać. Wcześniej taki plan został w stanie czekającym bez możliwości wystawienia.
+- Plan „podobnej” faktury eksportowej 0 EX do nabywcy z UE nie przenosi potwierdzenia wywozu. Potwierdzenie podaje się przy zatwierdzeniu (`faktury wystaw-z-planu --potwierdzenie-wywozu`, pole w oknie i na stronie); bez niego odmowa przed numerem.
 - Odwiązanie dokumentu od zapisu w KPiR (`dokumenty odwiaz`, okno, strona): odmowa w JDG mówi, że zapis stoi w KPiR i w rejestrze VAT, a program go nie zdejmuje. Wcześniej podawała polecenia dekretowe (storno, wycofanie VAT), których JDG nie ma. W spółce odmowa bez zmian.
 - Rozrachunki w oknie dziennika: lista z rozliczeniami otwiera się w przewijanym oknie, więc zapisy do rozliczenia z jej dołu są widoczne i można przepisać ich id. Wcześniej okienko komunikatu obcinało listę za wysokością ekranu.
 - Podział wyniku finansowego: drugi podział z datą wcześniejszą niż poprzedni odmawia przed dekretem. Wcześniej zdejmował ten sam wynik z konta 860 drugi raz.

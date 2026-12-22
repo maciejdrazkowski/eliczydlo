@@ -879,6 +879,7 @@ def wystaw_plan(
     potwierdzam_przesuniecie_oss: str = Form(""),
     okres_od: str = Form(""),
     okres_do: str = Form(""),
+    potwierdzenie_wywozu: str = Form(""),
 ) -> Response:
     """Zatwierdzenie planu: zlecenie workerowi (rodzaj `faktura_wystaw_z_planu`),
     ta sama droga wystawienia co kreator. Odmowy (stan planu; potwierdzenie,
@@ -914,6 +915,9 @@ def wystaw_plan(
             parametry["okres_od"] = okres_od.strip()
         if okres_do.strip():
             parametry["okres_do"] = okres_do.strip()
+        # Potwierdzenie wywozu idzie tylko z tego zatwierdzenia: plan go nie niesie (nowa dostawa, nowy wywóz).
+        if potwierdzenie_wywozu == "tak":
+            parametry["potwierdzenie_wywozu"] = True
         # Skutek w KSeF: bez skrótu danych. Token idzie do kolejki (UNIQUE token_operacji), więc ten sam token
         # z innymi danymi to konflikt, a nie drugie zlecenie wystawienia.
         try:

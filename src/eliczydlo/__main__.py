@@ -16200,6 +16200,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             data_sprzedazy_nadpisana=data_sprzedazy_nadpisana,
             okres_od=okres_od,
             okres_do=okres_do,
+            potwierdzenie_wywozu=args.potwierdzenie_wywozu,
         )
     except PodatkiError as e:
         if e.kod != "podatki.ryzyko_utraty_liniowego":
@@ -23104,6 +23105,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wystaw_z_planu_parser.add_argument(
         "--okres-do", default=None, metavar="YYYY-MM-DD",
         help="koniec okresu rozliczeniowego; musi być równy dacie sprzedaży (`--data-sprzedazy`, a bez niej z planu)",
+    )
+    wystaw_z_planu_parser.add_argument(
+        "--potwierdzenie-wywozu", action="store_true",
+        help=(
+            "eksport 0 EX do nabywcy z UE (numer VAT UE): potwierdzam wywoz towaru poza UE. Plan „podobnej” tego nie niesie, "
+            "więc bez tej flagi 0 EX dla takiego nabywcy odmawia przed numerem"
+        ),
     )
     wystaw_z_planu_parser.add_argument(
         "--potwierdzam-przesuniecie-progu-oss",

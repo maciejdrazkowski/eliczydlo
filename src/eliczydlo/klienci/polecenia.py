@@ -1779,6 +1779,7 @@ def wystaw_fakture_z_planu(
     data_sprzedazy_nadpisana: date | None = None,
     okres_od: date | None = None,
     okres_do: date | None = None,
+    potwierdzenie_wywozu: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """Zatwierdzenie planu (`plan_faktury`, stan `czeka`) — JEDYNA droga
@@ -1800,7 +1801,8 @@ def wystaw_fakture_z_planu(
        .czy_miesiac_zamkniety`, kod `kartoteka.plan_okres_zamkniety`,
        na torze KPiR dochodzi brak remanentu roku przychodu);
     4. okres rozliczeniowy usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 (`okres_od`, `okres_do` przy zatwierdzeniu,
-       albo okres z planu cyklicznego): bez niego odmowa przed numerem, z miejscem, gdzie go podać;
+       albo okres z planu cyklicznego): bez niego odmowa przed numerem, z miejscem, gdzie go podać; tak samo
+       potwierdzenie wywozu poza UE (`potwierdzenie_wywozu`) przy 0 EX do nabywcy z UE, bo plan go nie niesie;
     5. cały formularz i GTU (`_przygotuj_dane_z_formularza`), art. 9a
        i rachunek własny — w `wystaw_fakture`.
 
@@ -1888,6 +1890,9 @@ def wystaw_fakture_z_planu(
         pola["okres_od"] = okres_od.isoformat()
     if okres_do is not None:
         pola["okres_do"] = okres_do.isoformat()
+    # Potwierdzenie wywozu podaje człowiek przy zatwierdzeniu, nie z planu: plan nowej dostawy go nie niesie, a 0 EX bez
+    # niego dla nabywcy z UE odmawia przed numerem.
+    pola["potwierdzenie_wywozu"] = potwierdzenie_wywozu
     okresowa = _wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)) or _wartosc_logiczna(
         "usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)
     )

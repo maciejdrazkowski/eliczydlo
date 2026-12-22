@@ -165,6 +165,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
         # Okres rozliczeniowy usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4: plan „podobnej” go nie niesie.
         "okres_od": "data?",
         "okres_do": "data?",
+        # Potwierdzenie wywozu poza UE dla 0 EX do nabywcy z UE: plan go nie niesie, podaje je przy zatwierdzeniu.
+        "potwierdzenie_wywozu": "bool?",
     },
     "faktura_wznow_planu": {"plan_id": "int"},
     "faktura_zaliczkowa": {

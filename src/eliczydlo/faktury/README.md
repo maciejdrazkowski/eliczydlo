@@ -154,6 +154,7 @@ Plan (`plan_faktury`) to przygotowana faktura, która czeka na zatwierdzenie. Pr
 Plan „podobnej” z usługą z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 nie niesie okresu rozliczeniowego: zatwierdzenie
 przyjmuje go jako `--okres-od` i `--okres-do` (koniec równy dacie sprzedaży, także po `--data-sprzedazy`), a bez okresu
 odmawia przed numerem i mówi, gdzie go podać.
+Tak samo potwierdzenie wywozu (`--potwierdzenie-wywozu`, okno, strona): plan nie niesie go z faktury 0 EX do nabywcy z UE.
 Z faktury w walucie obcej albo z pozycją OSS `faktury podobna` odmawia przy zapisie: kurs i stawka państwa
 konsumenta zależą od dnia nowej faktury, więc taką fakturę wystawia się zwykłym formularzem. `faktury podobna`
 pyta o JST i GV (`--jst tak|nie --gv tak|nie`, przy „tak” `--jst-nip`, `--jst-nazwa`, `--gv-nip`, `--gv-nazwa`) tak
