@@ -312,6 +312,37 @@ def test_wplata_z_ekranu_podbija_zaplacono_pozycji(qtbot, dwa_podmioty_jdg_i_spo
         watek.wait()
 
 
+def test_cofniecie_wplaty_z_ekranu_zeruje_zaplacono_pozycji(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    # Pozycja 100 000 zł ma ryczałt 10 000 zł. Wpłata 10 000 zł, potem cofnięcie 10 000 zł: zapłacone wraca do 0.
+    dwa = dwa_podmioty_jdg_i_spolka
+    pozycja_id = _przygotuj(dwa.spolka, zawiadomienie=True, podstawa=True)
+    assert pozycja_id is not None
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        ekran._nr_pozycji.setText(str(pozycja_id))
+        ekran._kwota_wplaty.setText("10000")
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_ZAPLATA, timeout=10000):
+            ekran._przycisk_zaplata.click()
+        # Po zapisie wpłaty ekran czyści pola, więc cofnięcie wpisuje je ponownie.
+        ekran._nr_pozycji.setText(str(pozycja_id))
+        ekran._kwota_wplaty.setText("10000")
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_COFNIJ, timeout=10000):
+            ekran._przycisk_cofnij.click()
+
+        conn = db.polacz(dwa.spolka.sciezka_bazy)
+        try:
+            zaplacono = conn.execute(
+                "SELECT zaplacono_grosze FROM estonski_podstawa WHERE id = ?", (pozycja_id,)
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        assert zaplacono == 0
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_cit8e_z_ekranu_zapisuje_plik_i_wpis_w_dzienniku(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
     # CIT-8E za 2027 (pierwszy rok wzoru), wypełniony 10.01.2028: plik i wpis w dzienniku są skutkiem.
     dwa = dwa_podmioty_jdg_i_spolka

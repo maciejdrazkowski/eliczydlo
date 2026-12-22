@@ -12332,6 +12332,18 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
                     f"z {pozycja.ryczalt_grosze / 100:.2f} zł ryczałtu."
                 )
                 return 0
+            if args.estonski_podstawa_polecenie == "cofnij-wplate":
+                pozycja = uslugi_estonski.cofnij_wplate(
+                    conn,
+                    kontekst=_kontekst(cfg, "estonski: cofnięcie wpłaty ryczałtu"),
+                    podstawa_id=args.id,
+                    kwota_zl=args.kwota,
+                )
+                print(
+                    f"Wpłata cofnięta: pozycja nr {pozycja.id} ma zapłacone {pozycja.zaplacono_grosze / 100:.2f} zł "
+                    f"z {pozycja.ryczalt_grosze / 100:.2f} zł ryczałtu."
+                )
+                return 0
             if args.estonski_podstawa_polecenie == "usun":
                 pozycja = uslugi_estonski.usun_podstawe(
                     conn,
@@ -21971,6 +21983,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     est_zaplac = est_podstawa_sub.add_parser("zaplac", help="wpłata ryczałtu od pozycji, w pełnych złotych")
     est_zaplac.add_argument("--id", required=True, type=int)
     est_zaplac.add_argument("--kwota", required=True, type=int, metavar="ZŁ")
+    est_cofnij = est_podstawa_sub.add_parser(
+        "cofnij-wplate", help="cofnięcie błędnie wpisanej wpłaty, w pełnych złotych"
+    )
+    est_cofnij.add_argument("--id", required=True, type=int)
+    est_cofnij.add_argument("--kwota", required=True, type=int, metavar="ZŁ")
     est_usun = est_podstawa_sub.add_parser(
         "usun", help="usunięcie błędnie wpisanej pozycji (bez wpłaty i bez dywidendy)"
     )

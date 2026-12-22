@@ -466,6 +466,7 @@ MAPA: dict[str, Wpis] = {
     "dodaj_podstawe_estonski": Wpis("estonski", "5e"),
     "zaplac_podstawe_estonski": Wpis("estonski", "5e"),
     "usun_podstawe_estonski": Wpis("estonski", "5e"),
+    "cofnij_wplate_estonski": Wpis("estonski", "5e"),
     "cit8e_estonski": Wpis("estonski", "5e"),
     # Wspólnicy spółki cywilnej: dopisanie wspólnika i policzenie zaliczek za miesiąc (okno, strona, CLI).
     "dodaj_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),

@@ -115,6 +115,24 @@ def test_wplata_nadplaty_odmawia(tmp_path: Path, capsys) -> None:
     assert "przekroczyłyby należny ryczałt" in capsys.readouterr().out
 
 
+def test_cofniecie_wplaty_odmawia_ponad_wplacone(tmp_path: Path, capsys) -> None:
+    # Ukryte zyski 5 000 zł: ryczałt 500 zł. Wpłata 10 zł, cofnięcie 11 zł odmawia, 10 zł przechodzi.
+    plik = _przygotuj(tmp_path)
+    main(_argv(plik, "oswiadczenia", "--od", "2026-01-01", "--tak", *WARUNKI))
+    main(_argv(plik, "zawiadomienie", "--od", "2026-01-01", "--data-zlozenia", "2026-01-20", "--stawka", "maly"))
+    assert _status_roku(plik, 2027) == 0
+    main(_argv(plik, "podstawa", "dodaj", "--rodzaj", "ukryte_zyski", "--data", "2027-03-15",
+               "--kwota", "5000", "--opis", "wypłata"))
+    assert main(_argv(plik, "podstawa", "zaplac", "--id", "1", "--kwota", "10")) == 0
+    capsys.readouterr()
+
+    assert main(_argv(plik, "podstawa", "cofnij-wplate", "--id", "1", "--kwota", "11")) == 1
+    assert "Nie cofa się więcej" in capsys.readouterr().out
+
+    assert main(_argv(plik, "podstawa", "cofnij-wplate", "--id", "1", "--kwota", "10")) == 0
+    assert "ma zapłacone 0.00 zł z 500.00 zł" in capsys.readouterr().out
+
+
 def test_cit8e_za_rok_2026_odmawia_z_numerem_wzoru(tmp_path: Path, capsys) -> None:
     plik = _przygotuj(tmp_path)
     main(_argv(plik, "oswiadczenia", "--od", "2026-01-01", "--tak", *WARUNKI))

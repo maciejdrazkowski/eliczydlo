@@ -319,6 +319,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_przeksztalcenia",
     "zapisz_spis_przeksztalcenia",
     "zaplac_podstawe_estonski",
+    "cofnij_wplate_estonski",
     "zloz_zawiadomienie_estonski",
     "dodaj_nieobecnosc_listy_plac",
     "dodaj_nieobecnosc_zus_rsa",
