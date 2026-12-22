@@ -552,10 +552,12 @@ class WyjasnienieKorekty:
     obie liczone. `nadwyzka`: zapłaty z XML ponad brutto. `korekta_na_minus`: faktura korygująca bez
     powiązania albo po okresie 90. dnia. `brak_zlozenia`: zapłata po końcu okresu deklaracji, przed jej
     terminem, bez wpisu złożenia (liczona jako przed złożeniem). `wiele_terminow`: faktura zakupu z kilkoma
-    terminami (raty), której nie liczy się K_46, bo nie wiadomo, która część VAT jest nieuregulowana."""
+    terminami (raty), której nie liczy się K_46, bo nie wiadomo, która część VAT jest nieuregulowana.
+    `brak_xml`: faktura zakupu bez czytelnego XML (spoza KSeF, bez ścieżki albo z brakującym plikiem). Nie wiadomo,
+    czy minęło 90 dni od terminu, więc K_46 nie jest liczony, a pozycja zostaje do rozstrzygnięcia."""
 
     okres: str
-    rodzaj: Literal["nadwyzka", "korekta_na_minus", "data_w_xml", "brak_zlozenia", "wiele_terminow"]
+    rodzaj: Literal["nadwyzka", "korekta_na_minus", "data_w_xml", "brak_zlozenia", "wiele_terminow", "brak_xml"]
     strona: Literal["sprzedaz", "zakup"]
     faktura_id: int
     dowod: str
@@ -1832,6 +1834,20 @@ def _zakup_zle_dlugi(
                 )
             )
             continue
+        except _BrakXmlZakupuError as blad:
+            # Bez XML program nie zna terminu i nie liczy K_46. Pozycja idzie do wyjaśnień, a JPK się składa.
+            wyjasnienia.append(
+                WyjasnienieKorekty(
+                    okres=okres,
+                    rodzaj="brak_xml",
+                    strona="zakup",
+                    faktura_id=faktura_id,
+                    dowod=_dowod(conn, "zakup", faktura_id),
+                    kwota=vat,
+                    powod=str(blad),
+                )
+            )
+            continue
         if termin is None:
             continue
         okres_90 = rv_korekty.okres_ulgi_zle_dlugi(termin)
@@ -1914,10 +1930,15 @@ def _zakup_zle_dlugi(
     return wiersze
 
 
+class _BrakXmlZakupuError(ValueError):
+    """Faktura zakupu bez czytelnego XML: bez terminu nie ma 90 dni, więc K_46 się nie liczy. Nie jest to odmowa
+    JPK, tylko pozycja do wyjaśnienia (`rodzaj` `brak_xml`)."""
+
+
 def _termin_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | None:
-    """Termin z XML faktury zakupu. Brak pliku (albo wpisu bez XML) nie daje terminu w dokumencie, więc
-    `None` i bez korekty. Plik, który jest, ale nie daje się odczytać, to odmowa: bez terminu nie ma
-    90 dni (art. 89b ust. 1a), a program nie zgaduje."""
+    """Termin z XML faktury zakupu. `None` znaczy, że dokument nie ma elementu terminu. Brak ścieżki albo pliku to
+    `_BrakXmlZakupuError`: program nie zakłada, że 90 dni nie minęło, i nie pomija faktury po cichu. Plik, który jest,
+    ale nie daje się odczytać, to odmowa: bez terminu nie ma 90 dni (art. 89b ust. 1a), a program nie zgaduje."""
     try:
         return faktury_odtworz.termin_platnosci_zakupu_z_xml(conn, faktura_zakupu_id)
     except faktury_odtworz.WieleTerminowError:
@@ -1926,8 +1947,17 @@ def _termin_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | N
         sciezka = conn.execute(
             "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
         ).fetchone()[0]
-        if not sciezka or not Path(sciezka).is_file():
-            return None
+        if not sciezka:
+            raise _BrakXmlZakupuError(
+                f"Faktura zakupu #{faktura_zakupu_id} nie ma zapisanego XML (spoza KSeF albo bez ścieżki), więc nie "
+                "wiadomo, czy minęło 90 dni od terminu (art. 89b ust. 1a). K_46 nie jest liczony: dołącz XML albo "
+                "rozlicz ręcznie."
+            ) from blad
+        if not Path(sciezka).is_file():
+            raise _BrakXmlZakupuError(
+                f"Brak pliku XML faktury zakupu #{faktura_zakupu_id} ({sciezka}), więc nie wiadomo, czy minęło 90 dni "
+                "od terminu (art. 89b ust. 1a). K_46 nie jest liczony: przywróć plik albo rozlicz ręcznie."
+            ) from blad
         raise NieprawidloweDaneError(
             f"Nie da się odczytać XML faktury zakupu #{faktura_zakupu_id}: {blad}. Bez terminu nie ma "
             "90 dni (art. 89b ust. 1a), a program nie zgaduje.",

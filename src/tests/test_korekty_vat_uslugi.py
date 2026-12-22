@@ -1661,8 +1661,8 @@ def test_zakup_zaplacono_w_xml_bez_daty_to_odmowa(conn, monkeypatch, tmp_path):
     assert blad.value.kod == "korekty.platnosc_xml_nieczytelna"
 
 
-def test_zakup_uszkodzony_xml_to_odmowa_a_brak_pliku_nie_daje_korekty(conn, tmp_path):
-    # Plik, który jest, ale nie jest FA(3), to odmowa: bez terminu nie ma 90 dni.
+def test_zakup_uszkodzony_xml_to_odmowa(conn, tmp_path):
+    # Plik, który jest, ale nie jest FA(3), to odmowa: bez terminu nie ma 90 dni. Brak pliku to inna gałąź (test niżej).
     faktura = _dodaj_fakture_zakupu(
         conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
     )
@@ -1675,6 +1675,42 @@ def test_zakup_uszkodzony_xml_to_odmowa_a_brak_pliku_nie_daje_korekty(conn, tmp_
     with pytest.raises(NieprawidloweDaneError) as blad:
         korekty_vat.wiersze_okresu(conn, "2027-04")
     assert blad.value.kod == "korekty.brak_terminu_zakupu"
+
+
+def _zakup_bez_xml(conn, sciezka):
+    # Zakup 1000 + VAT 230 w 01.2027 z prawem pełnym, bez czytelnego XML: program nie zna terminu.
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (sciezka, faktura))
+    conn.commit()
+    return faktura
+
+
+def test_zakup_bez_sciezki_xml_idzie_do_wyjasnien_a_nie_znika(conn):
+    # Faktura spoza KSeF nie ma XML. Dawniej `termin is None` pomijał ją bez śladów: 90-dniowa korekta art. 89b
+    # przepadała bez komunikatu. Teraz pozycja `brak_xml` jest w wyjaśnieniach, a K_46 nie wchodzi do JPK.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_bez_xml(conn, None)
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+
+    assert zakup_kwiecien == ()
+    assert [(w.faktura_id, w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
+        (faktura, "brak_xml", Decimal("230.00"))
+    ]
+
+
+def test_zakup_z_brakiem_pliku_xml_idzie_do_wyjasnien(conn, tmp_path):
+    # Baza odtworzona z kopii bez plików XML: ścieżka w bazie jest, plik nie ma. Skutek jak przy braku ścieżki.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_bez_xml(conn, str(tmp_path / "nie-ma.xml"))
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+
+    assert zakup_kwiecien == ()
+    assert [(w.faktura_id, w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
+        (faktura, "brak_xml", Decimal("230.00"))
+    ]
 
 
 def test_zakup_zaplacono_w_xml_i_przelew_o_dzien_pozniej_to_jedna_zaplata(conn, monkeypatch, tmp_path):
