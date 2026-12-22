@@ -178,3 +178,51 @@ def test_nazwa_zajeta_odmawia_bez_zapisu(conn: sqlite3.Connection):
     with pytest.raises(KsiegiError, match="już istnieje"):
         model.otworz_okres(conn, nazwa="2027", data_od=date(2028, 1, 1), data_do=date(2028, 12, 31))
     assert [o.nazwa for o in model.okresy(conn)] == ["2027"]
+
+
+def test_okres_konczacy_sie_w_polowie_miesiaca_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    """Koniec 30.12.2027 zostawia 31.12 poza okresami. Program przyjmuje tylko koniec ostatniego dnia miesiąca.
+    Ręcznie: grudzień ma 31 dni, więc 30.12 odpada. Bez poprawki okres był przyjęty: test czerwony."""
+    oznacz_podmiot(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres"), nazwa="2027",
+            data_od=date(2027, 1, 1), data_do=date(2027, 12, 30),
+        )
+    assert blad.value.kod == "ksiegi.okres_nie_konczy_miesiaca"
+    assert model.okresy(conn) == []
+
+
+def test_luka_miedzy_okresami_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    """Okres 2026 kończy się 31.12.2026, następny zaczyna się 2.01.2027: dzień 1.01.2027 wypada z okresów.
+    Bez poprawki drugi okres przechodzi i test jest czerwony."""
+    oznacz_podmiot(conn)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="2026",
+        data_od=date(2026, 1, 1), data_do=date(2026, 12, 31),
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres"), nazwa="2027",
+            data_od=date(2027, 1, 2), data_do=date(2027, 12, 31),
+        )
+    assert blad.value.kod == "ksiegi.okres_luka"
+    assert [o.nazwa for o in model.okresy(conn)] == ["2026"]
+
+
+def test_dlugi_okres_bez_zmiany_roku_odmawia_nawet_z_podstawa(conn: sqlite3.Connection):
+    """Okres 1.01.2027–31.01.2028 to 13 miesięcy po istniejącym 2026. Podstawa nie zastępuje warunku z
+    art. 3 ust. 1 pkt 9 UoR: dłuższy okres wolno tylko jako pierwszy po zmianie roku albo pierwszy okres spółki.
+    Bez poprawki okres przechodzi: test czerwony."""
+    oznacz_podmiot(conn)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="2026",
+        data_od=date(2026, 1, 1), data_do=date(2026, 12, 31),
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres"), nazwa="dlugi",
+            data_od=date(2027, 1, 1), data_do=date(2028, 1, 31), podstawa="pierwszy okres spolki",
+        )
+    assert blad.value.kod == "ksiegi.okres_dlugi_bez_zmiany_roku"
+    assert [o.nazwa for o in model.okresy(conn)] == ["2026"]

@@ -24,7 +24,7 @@ from __future__ import annotations
 import calendar
 import sqlite3
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -181,6 +181,55 @@ def _miesiace_kalendarzowe(data_od: date, data_do: date) -> int:
     return (data_do.year - data_od.year) * 12 + data_do.month - data_od.month + 1
 
 
+def _wymagaj_granic_okresu(
+    conn: sqlite3.Connection,
+    *,
+    nazwa: str,
+    data_od: date,
+    data_do: date,
+    miesiace: int,
+    pierwszy_po_zmianie_roku: bool,
+) -> None:
+    """Granice okresu wg art. 3 ust. 1 pkt 9 UoR: okres kończy się ostatnim dniem miesiąca, nie ma luki
+    między okresami, a okres dłuższy niż 12 miesięcy wolno założyć tylko jako pierwszy okres po zmianie
+    roku albo pierwszy okres spółki. Sprawdzane tu, bo tę funkcję woła CLI, okno i strona; model zostaje
+    bez tych reguł, bo likwidacja (`uslugi/likwidacja.py`) zakłada własny okres do dnia przed otwarciem."""
+    if data_do.day != calendar.monthrange(data_do.year, data_do.month)[1]:
+        raise NieprawidloweDaneError(
+            f"Okres „{nazwa}” kończy się {data_do.isoformat()}, a okres obrotowy kończy się ostatnim dniem "
+            "miesiąca (art. 3 ust. 1 pkt 9 UoR). Sprawdź dzień końca.",
+            kod="ksiegi.okres_nie_konczy_miesiaca",
+        )
+    okresy = ksiegi_model.okresy(conn)
+    poprzedni = [o for o in okresy if o.data_do < data_od]
+    if poprzedni:
+        ostatni = max(poprzedni, key=lambda o: o.data_do)
+        if ostatni.data_do + timedelta(days=1) != data_od:
+            raise NieprawidloweDaneError(
+                f"Okres „{nazwa}” zaczyna się {data_od.isoformat()}, a poprzedni okres „{ostatni.nazwa}” "
+                f"kończy się {ostatni.data_do.isoformat()}. Okresy mają przylegać bez luki: nowy zaczyna się "
+                "dzień po poprzednim.",
+                kod="ksiegi.okres_luka",
+            )
+    nastepne = [o for o in okresy if o.data_od > data_do]
+    if nastepne:
+        pierwszy = min(nastepne, key=lambda o: o.data_od)
+        if pierwszy.data_od != data_do + timedelta(days=1):
+            raise NieprawidloweDaneError(
+                f"Okres „{nazwa}” kończy się {data_do.isoformat()}, a następny okres „{pierwszy.nazwa}” "
+                f"zaczyna się {pierwszy.data_od.isoformat()}. Okresy mają przylegać bez luki.",
+                kod="ksiegi.okres_luka",
+            )
+    if miesiace > 12 and not pierwszy_po_zmianie_roku and okresy:
+        raise NieprawidloweDaneError(
+            f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) obejmuje {miesiace} miesięcy. "
+            "Dłuższy niż 12 miesięcy wolno założyć tylko jako pierwszy okres spółki albo pierwszy okres po "
+            "zmianie roku obrotowego (art. 3 ust. 1 pkt 9 UoR). Zaznacz „pierwszy po zmianie roku” albo "
+            "usuń okres, który go poprzedza.",
+            kod="ksiegi.okres_dlugi_bez_zmiany_roku",
+        )
+
+
 def otworz_okres_obrotowy(
     conn: sqlite3.Connection,
     *,
@@ -220,6 +269,14 @@ def otworz_okres_obrotowy(
             "w oknie i na stronie pole Podstawa), np. „pierwszy okres spółki od 1.07.2026”.",
             kod="ksiegi.okres_dlugi_bez_podstawy",
         )
+    _wymagaj_granic_okresu(
+        conn,
+        nazwa=nazwa,
+        data_od=data_od,
+        data_do=data_do,
+        miesiace=miesiace,
+        pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku,
+    )
     with operacja(conn, kontekst):
         return ksiegi_model.otworz_okres(
             conn,

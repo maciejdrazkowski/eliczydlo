@@ -200,13 +200,10 @@ def test_spolka_miesiac_przeciety_granica_okresow_nalezy_do_okresu_konczacego(sp
     należy do okresu, w którym się KOŃCZY (II, otwartego), nie do I (zamkniętego).
     Gdyby predykat patrzył na pierwszy dzień miesiąca, czerwiec byłby zamknięty."""
     _zamknij_okres_2026(spolka)
-    uslugi_ksiegi.otworz_okres_obrotowy(
-        spolka.conn,
-        kontekst=kontekst_testowy("okres I"),
-        nazwa="2027-I",
-        data_od=date(2027, 1, 1),
-        data_do=date(2027, 6, 15),
-    )
+    from eliczydlo.ksiegi import model as ksiegi_model
+
+    # Granica w połowie czerwca wymaga modelu: usługa przyjmuje okres tylko od końca miesiąca.
+    ksiegi_model.otworz_okres(spolka.conn, nazwa="2027-I", data_od=date(2027, 1, 1), data_do=date(2027, 6, 15))
     osoba.ustal(spolka.conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
     uslugi_ksiegi.zamknij_okres(
         spolka.conn,
@@ -220,6 +217,7 @@ def test_spolka_miesiac_przeciety_granica_okresow_nalezy_do_okresu_konczacego(sp
         data_od=date(2027, 6, 16),
         data_do=date(2028, 6, 30),
         podstawa="okres po zmianie roku obrotowego (test)",
+        pierwszy_po_zmianie_roku=True,
     )
     osoba.ustal(spolka.conn, nazwa="Anna Testowa", od=date(2027, 6, 16))
     czy = zamkniecie_okresu.czy_miesiac_zamkniety
