@@ -115,6 +115,23 @@ def test_nadplata_za_okres_nie_zwieksza_odliczenia(tmp_path: Path):
     assert odliczenie == Decimal("21459.48")
 
 
+def test_wplata_za_okres_odliczona_w_poprzednim_roku_nie_wchodzi_drugi_raz(tmp_path: Path):
+    """C064#11: składka za styczeń 2026 (1 788,29 zł) wpłacona 20.12.2025 poszła do odliczenia 2025. Pomyłkowa druga
+    wpłata za ten sam okres 15.01.2026 nie zwiększa odliczenia 2026. Odliczenie 2026: 11 × 1 788,29 = 19 671,19 zł
+    (luty–grudzień). Zaliczka do stycznia 2026: 1 788,29 − 1 788,29 = 0,00 zł. Przed poprawką: 12 × 1 788,29 = 21 459,48 zł
+    i zaliczka 1 788,29 zł."""
+    conn = _baza(tmp_path)
+    _zaplac(conn, "2026-01", SKLADKA_MIESIECZNA, date(2025, 12, 20))
+    _zaplac(conn, "2026-01", SKLADKA_MIESIECZNA, date(2026, 1, 15))
+    for miesiac in range(2, 13):
+        _zaplac(conn, f"2026-{miesiac:02d}", SKLADKA_MIESIECZNA, date(2026, miesiac, 10))
+    odliczenie = skladki_spoleczne.odliczenie_zaplacone_w_roku(conn, rok=2026, miesiac_startowy="2026-01")
+    zaliczka = skladki_spoleczne.odliczenie_zaplacone_do_miesiaca(conn, rok=2026, do_miesiaca="2026-01")
+    conn.close()
+    assert odliczenie == Decimal("19671.19")
+    assert zaliczka == Decimal("0.00")
+
+
 def test_wplata_w_zeznaniu_zlozonym_jest_blokowana_jak_zdrowotna(tmp_path: Path):
     """Wpłata z datą w roku złożonego PIT-36L wchodzi do tego zeznania, więc usługa ją odmawia."""
     conn = _baza(tmp_path)
@@ -362,3 +379,21 @@ def test_cli_zapisuje_skladki_spoleczne_wlasciciela(repo: Path, capsys):
     finally:
         conn.close()
     assert [(w.okres, w.kwota) for w in zapisane] == [("2026-01", Decimal("1788.29"))]
+
+
+def test_podstawa_skladki_zdrowotnej_odejmuje_zaplacone_a_nie_nalezne(tmp_path: Path):
+    """Składka za styczeń (1 788,29 zł) nie jest zapłacona, przychód stycznia 10 000 zł, bez kosztów.
+    Art. 81 ust. 2c pkt 2 ustawy o świadczeniach opieki zdrowotnej odejmuje składkę opłaconą w miesiącu,
+    więc dochód stycznia to 10 000 zł i jest podstawą składki za luty: 10 000 × 4,9 % = 490,00 zł.
+    Przed poprawką odejmowano należne 1 788,29 zł, podstawa 8 211,71 zł, a składka 402,37 zł (albo minimum)."""
+    conn = _baza(tmp_path)
+    _profil_liniowy(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, "2026-01", "10000", 1)
+    miesiac_podstawy, dochod_podstawy, skladka = deklaracja.skladka_za_miesiac(
+        conn, "2026-02", od_dzialalnosci=date(2020, 1, 1)
+    )
+    conn.close()
+    assert miesiac_podstawy == "2026-01"
+    assert dochod_podstawy == Decimal("10000")
+    assert skladka == Decimal("490.00")

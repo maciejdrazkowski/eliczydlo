@@ -88,6 +88,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PobieraczPlikow, opis_pliku
@@ -318,7 +319,9 @@ class EkranPlatnosciMiesiaca(QWidget):
         self._przyciski_qr.clear()
         for wiersz, pozycja in enumerate(pozycje):
             self._tabela.setItem(wiersz, _INDEKS_NAZWA, QTableWidgetItem(pozycja.nazwa))
-            self._tabela.setItem(wiersz, _INDEKS_KWOTA, QTableWidgetItem(pozycja.kwota_tekst))
+            # Kolumna niesie resztę po wpłatach, tak jak strona i kod QR (`ZobowiazanieDoZaplaty.pozostalo`).
+            kwota = pozycja.kwota_tekst if pozycja.pozostalo is None else f"{formatuj_kwote(pozycja.pozostalo)} zł"
+            self._tabela.setItem(wiersz, _INDEKS_KWOTA, QTableWidgetItem(kwota))
             self._tabela.setItem(
                 wiersz, _INDEKS_ZAPLACONO, QTableWidgetItem(pozycja.zaplacono_tekst)
             )

@@ -73,10 +73,11 @@ def terminy_tpr(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[tuple[date,
 
 def terminy_tpr_spolki(
     conn: sqlite3.Connection, okresy: Sequence[OkresObrotowy]
-) -> tuple[list[tuple[date, str]], date | None]:
+) -> tuple[list[tuple[date, str, str]], date | None]:
     """`(terminy, najwcześniejsza sprzedaż bez okresu)` dla spółki.
 
-    Termin dostaje każdy okres z `okresy`, w którym jest sprzedaż z TP.
+    Każdy termin to `(data ustawowa, opis, rok okresu)`: rok (`RRRR`) wchodzi do polecenia
+    odnotowania, bo rejestr złożeń wymaga okresu. Termin dostaje każdy okres z `okresy`, w którym jest sprzedaż z TP.
     Sprzedaż z TP, której data nie wpada w żaden z `okresy`, nie ma terminu:
     zwraca się jej najwcześniejszą datę, żeby wołający pokazał brak zamiast
     milczeć. `okresy` przychodzą przycięte do dnia zakończenia podmiotu, tak jak
@@ -85,4 +86,8 @@ def terminy_tpr_spolki(
     z_tp = [o for o in okresy if any(o.data_od <= d <= o.data_do for d in daty)]
     bez_okresu = [d for d in daty if not any(o.data_od <= d <= o.data_do for o in okresy)]
     terminy = terminarz_model.tpr_spolka([(o.nazwa, o.data_do) for o in z_tp])
-    return terminy, min(bez_okresu, default=None)
+    wynik = [
+        (data, opis, str(o.data_od.year))
+        for (data, opis), o in zip(terminy, z_tp, strict=True)
+    ]
+    return wynik, min(bez_okresu, default=None)

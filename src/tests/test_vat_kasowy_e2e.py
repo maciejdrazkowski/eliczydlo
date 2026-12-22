@@ -38,7 +38,7 @@ def repo(tmp_path: Path) -> Path:
         "[podatnik]\n"
         'imie = "Jan"\nnazwisko = "Kowalski"\n'
         'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
-        "[dzialalnosc]\ndata_rozpoczecia = 2026-01-01\n"
+        "[dzialalnosc]\ndata_rozpoczecia = 2027-01-01\n"
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n'
         '[ksef]\nsrodowisko_domyslne = "test"\n'
@@ -100,6 +100,15 @@ def _przygotuj_kpir_i_nabywce(repo: Path) -> None:
             "INSERT INTO kontrahenci_cache (nip, nazwa, adres, data_zapisu, status_vat) "
             "VALUES ('1111111111', 'Kontrahent Testowy', 'ul. Nabywcy 2, 00-002 Warszawa', "
             "'2027-03-01', 'niezarejestrowany')"
+        )
+        conn.execute(
+            "INSERT INTO status_vat_dostawcy_na_dzien (nip, dzien, status_vat, request_id) "
+            "VALUES ('1111111111', '2027-03-15', 'niezarejestrowany', 'TEST-E2E-DZIEN-DOSTAWY')"
+        )
+        # Sprzedaż w I kwartale 2027 jest > 0, więc limit małego podatnika w trakcie roku wymaga kursu (art. 21 ust. 4).
+        conn.execute(
+            "INSERT INTO maly_podatnik_kurs (rok, dzien_kursu, kurs, tabela, data_publikacji) "
+            "VALUES (2027, '2026-10-01', '4.30', '193/A/NBP/2026', '2026-10-01')"
         )
         conn.commit()
     finally:

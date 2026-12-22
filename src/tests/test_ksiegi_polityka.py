@@ -61,13 +61,14 @@ def spolka(tmp_path: Path):
     conn.close()
 
 
-def _okres(conn, nazwa: str, od: date, do: date) -> None:
+def _okres(conn, nazwa: str, od: date, do: date, podstawa: str | None = None) -> None:
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn,
         kontekst=kontekst_testowy("okres obrotowy"),
         nazwa=nazwa,
         data_od=od,
         data_do=do,
+        podstawa=podstawa,
     )
 
 
@@ -200,7 +201,13 @@ def test_rok_obrotowy_18_miesiecy_zmiana_tylko_od_jego_poczatku(spolka) -> None:
     """Rok obrotowy 1.07.2027 do 31.12.2028: zmiana od 1.07.2027 z uchwałą
     z 20.07.2027 przyjęta, od 1.01.2028 (środek roku) odmowa."""
     conn = spolka
-    _okres(conn, "2027/2028", date(2027, 7, 1), date(2028, 12, 31))
+    _okres(
+        conn,
+        "2027/2028",
+        date(2027, 7, 1),
+        date(2028, 12, 31),
+        podstawa="pierwszy okres spółki po zmianie roku obrotowego",
+    )
     _ustal(conn, od=date(2027, 7, 1), uchwala=date(2027, 7, 20))
     with pytest.raises(ValueError) as blad:
         _ustal(conn, od=date(2028, 1, 1), uchwala=date(2028, 2, 10))

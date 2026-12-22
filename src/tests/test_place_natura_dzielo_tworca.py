@@ -288,6 +288,28 @@ def test_limit_kup_roku_liczy_tylko_kup_tworcy_pracownika(jdg, rejestr_2027):
     assert lista_plac.obciazenie_limitu_kup_roku(conn, _ubezpieczony_umowy(conn, umowa), rok=2027) == Decimal("862.90")
 
 
+def test_limit_kup_tworcy_roku_przycina_kup_autorski_do_120000(jdg, rejestr_2027):
+    """Art. 22 ust. 9a: KUP z ust. 9 pkt 1–3 w roku nie przekraczają pierwszego przedziału skali (120 000 zł,
+    `PIT_SKALA_PROG`). Dzieło bez składek, więc KUP twórcy = 50 % części autorskiej.
+    Lista 1 (marzec, wypłata 10.04): autorskie 200 000 zł, KUP 100 000 zł; zatwierdzona. Zostaje 120 000 − 100 000 = 20 000 zł.
+    Lista 2 (kwiecień, wypłata 10.05): autorskie 100 000 zł, KUP 50 000 zł, przycięty do 20 000 zł.
+    Obciążenie roku po obu listach: 100 000 + 20 000 = 120 000 zł (dokładnie do progu)."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_DZIELO, rodzaj="umowa_o_dzielo", kup="tworca", kod=None)
+    lista1 = _lista(cfg, conn, miesiac="2027-03", data_wyplaty="2027-04-10")
+    pozycja1 = _pozycja(cfg, conn, lista_id=lista1, umowa_id=umowa, brutto="200000", autorskie_tekst="200000")
+    assert _pozycja_wiersz(conn, pozycja1)["kup_autorski"] == Decimal("100000.00")
+    _zatwierdz(cfg, conn, lista1, date(2027, 4, 10))
+
+    lista2 = _lista(cfg, conn, miesiac="2027-04", data_wyplaty="2027-05-10")
+    pozycja2 = _pozycja(cfg, conn, lista_id=lista2, umowa_id=umowa, brutto="100000", autorskie_tekst="100000")
+    assert _pozycja_wiersz(conn, pozycja2)["kup_autorski"] == Decimal("20000.00")
+    _zatwierdz(cfg, conn, lista2, date(2027, 5, 10))
+    assert lista_plac.obciazenie_limitu_kup_roku(
+        conn, _ubezpieczony_umowy(conn, umowa), rok=2027
+    ) == Decimal("120000")
+
+
 def test_pit2_u_dwoch_platnikow_pomniejsza_o_polowe(jdg, rejestr_2027):
     """Zaliczka u jednego płatnika (1/12 = 300 zł) jest o 150 zł wyższa niż u dwóch (1/24 = 150 zł)."""
     cfg, conn = jdg

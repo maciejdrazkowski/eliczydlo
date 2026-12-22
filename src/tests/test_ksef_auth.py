@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
+from lxml import etree
 
 from eliczydlo.bledy import SekretyError
 from eliczydlo.core import config
@@ -151,12 +152,32 @@ base_url = "https://mock-ksef-prod/api/v2"
     (tmp_path / "config.toml").write_text(toml, encoding="utf-8")
     return config.wczytaj(tmp_path)
 
-def _mock_transport_auth_ok(rejestr_wywolan: list[str]) -> httpx.MockTransport:
+_NS_DSIG = "http://www.w3.org/2000/09/xmldsig#"
+
+
+def _sprawdz_zadanie_podpisu(request: httpx.Request, srodowisko: str) -> None:
+    """Treść `/auth/xades-signature` to podpisany AuthTokenRequest z challengem i NIP-em z configu.
+    `verifyCertificateChain` jest wyłączone tylko na test, na pozostałych środowiskach włączone."""
+    oczekiwany = "false" if srodowisko == "test" else "true"
+    assert request.url.params.get("verifyCertificateChain") == oczekiwany
+    korzen = etree.fromstring(request.content)
+    assert etree.QName(korzen).localname == "AuthTokenRequest"
+    assert korzen.findtext(f"{{{auth.AUTH_NS}}}Challenge") == "test-challenge"
+    assert korzen.findtext(f"{{{auth.AUTH_NS}}}ContextIdentifier/{{{auth.AUTH_NS}}}Nip") == "1122003017"
+    assert korzen.find(f"{{{_NS_DSIG}}}Signature") is not None
+
+
+def _sprawdz_bearer(request: httpx.Request) -> None:
+    assert request.headers.get("Authorization") == "Bearer auth-tok"
+
+
+def _mock_transport_auth_ok(rejestr_wywolan: list[str], srodowisko: str = "test") -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
         rejestr_wywolan.append(f"{request.method} {request.url.path}")
         if request.url.path.endswith("/auth/challenge"):
             return httpx.Response(200, json={"challenge": "test-challenge", "timestamp": "2026-01-01T00:00:00Z"})
         if request.url.path.endswith("/auth/xades-signature"):
+            _sprawdz_zadanie_podpisu(request, srodowisko)
             return httpx.Response(
                 200,
                 json={
@@ -165,8 +186,10 @@ def _mock_transport_auth_ok(rejestr_wywolan: list[str]) -> httpx.MockTransport:
                 },
             )
         if request.url.path.endswith("/auth/REF-1"):
+            _sprawdz_bearer(request)
             return httpx.Response(200, json={"status": {"code": 200, "description": "sukces"}})
         if request.url.path.endswith("/auth/token/redeem"):
+            _sprawdz_bearer(request)
             return httpx.Response(
                 200,
                 json={
@@ -195,6 +218,22 @@ def test_uwierzytelnij_zwraca_sesje(cfg):
     # Self-signed fallback (bez pliku .p12) nie dotyka sekretów w ogóle
     # — nic do zgłoszenia (kontrolna do testu niżej).
     assert sesja.ostrzezenia_bezpieczenstwa == ()
+
+@pytest.mark.parametrize("srodowisko", ["test", "prod"])
+def test_uwierzytelnij_wysyla_podpisany_zadanie_i_token_w_naglowku(cfg, monkeypatch, srodowisko):
+    """R102#4: atrapa sprawdza treść i nagłówki, nie tylko kolejność wywołań. Na prod podpis
+    idzie z weryfikacją łańcucha (`verifyCertificateChain=true`), na test bez niej."""
+    monkeypatch.setattr(
+        auth, "_pozyskaj_certyfikat", lambda _cfg, _srodowisko, nip: (*auth._cert_testowy_ephemeral(nip), None)
+    )
+    wywolania: list[str] = []
+    client = httpx.Client(transport=_mock_transport_auth_ok(wywolania, srodowisko=srodowisko))
+
+    sesja = auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=client)
+
+    assert sesja.access_token.token == "access-tok"
+    assert wywolania[1] == "POST /api/v2/auth/xades-signature"
+
 
 def test_uwierzytelnij_z_jawnym_haslem_p12_niesie_ostrzezenie_w_sesji(
     cfg_z_jawnym_haslem_p12, capsys
