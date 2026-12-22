@@ -28,6 +28,7 @@
     {{ pole("data_sprzedazy", "Data sprzedaży (ZAL: puste albo data otrzymania zapłaty; ROZ: puste = data wystawienia)", typ="date", wymagane=False) }}
     <p class="pole"><label for="tryb_vat">Tryb VAT</label>
     <select id="tryb_vat" name="tryb_vat" required><option value="" selected>— wybierz —</option><option value="vat">VAT</option><option value="zwolniony_113">zwolniony (art. 113)</option></select></p>
+    <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdz_9a" value="tak"> Zakres usług nie pokrywa się z obowiązkami pracowniczymi (art. 9a ust. 3 ustawy o PIT). Dotyczy JDG.</label></p>
     <h3>Pozycja zamówienia</h3>
     {{ pole("pozycja_nazwa", "Nazwa usługi lub towaru") }}
     {{ pole("pozycja_ilosc", "Ilość", wartosc="1", tryb="decimal") }}

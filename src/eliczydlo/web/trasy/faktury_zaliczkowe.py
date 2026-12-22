@@ -120,6 +120,7 @@ def wystaw(
     tp: str = Form(""),
     zalacznik_15: str = Form(""),
     usluga_budowlana: str = Form(""),
+    potwierdz_9a: str = Form(""),
 ) -> Response:
     """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Odmowa rodzaju i potwierdzenia
     wychodzi PRZED kolejką i nie zużywa tokenu. Brak pola zaliczki albo zła data sprzedaży odmawia
@@ -164,6 +165,8 @@ def wystaw(
             "pozycje": pozycje,
             "tp": tp == "tak",
         }
+        if potwierdz_9a == "tak":
+            parametry["potwierdzono_9a"] = True
         if gtu.strip():
             parametry["gtu"] = gtu.strip()
         if rodzaj == "ZAL":

@@ -91,6 +91,9 @@ class EkranFakturyZaliczkowej(QWidget):
         self._zalacznik_15 = QCheckBox("Towar albo usługa z załącznika nr 15")
         self._zalacznik_15.setToolTip("Powyżej 15 000 zł brutto taka faktura ma obowiązkową podzieloną płatność (P_18A).")
         self._usluga_budowlana = QCheckBox("Usługa budowlana lub budowlano-montażowa")
+        self._potwierdz_9a = QCheckBox(
+            "Zakres usług nie pokrywa się z obowiązkami pracowniczymi (art. 9a ust. 3 ustawy o PIT). Dotyczy JDG."
+        )
         self._gtu = QLineEdit()
         self._gtu.setPlaceholderText("np. 12 albo 01,12 (puste: bez GTU)")
         self._tp = QCheckBox("Podmiot powiązany (oznaczenie TP)")
@@ -118,6 +121,7 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("Tryb VAT", self._tryb_vat)
         formularz.addRow("", self._zalacznik_15)
         formularz.addRow("", self._usluga_budowlana)
+        formularz.addRow("", self._potwierdz_9a)
         formularz.addRow("Kody GTU", self._gtu)
         formularz.addRow("", self._tp)
         formularz.addRow("Kwota otrzymanej zapłaty brutto (ZAL)", self._kwota_zaplaty)
@@ -253,6 +257,7 @@ class EkranFakturyZaliczkowej(QWidget):
             "termin": self._termin.text().strip(),
             "gtu": self._gtu.text().strip(),
             "tp": self._tp.isChecked(),
+            "potwierdzono_9a": self._potwierdz_9a.isChecked(),
         }
         # Najpierw kwoty z usługi, potem dialog. Zapis idzie dopiero po zgodzie (C136#1).
         self._przycisk_wystaw.setEnabled(False)
@@ -355,7 +360,7 @@ class EkranFakturyZaliczkowej(QWidget):
         self._pozycja_ilosc.setText(_ILOSC_Z_GORY)
         self._pozycja_jm.setText(_JM_Z_GORY)
         self._tryb_vat.setCurrentIndex(0)
-        for pole_wyboru in (self._zalacznik_15, self._usluga_budowlana, self._tp):
+        for pole_wyboru in (self._zalacznik_15, self._usluga_budowlana, self._tp, self._potwierdz_9a):
             pole_wyboru.setChecked(False)
 
     def _pokaz_potwierdzenie(self, wynik: object) -> None:

@@ -996,6 +996,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     tp: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
+    potwierdzono_9a: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """Faktura zaliczkowa (ZAL) albo rozliczeniowa (ROZ) w podmiocie prowadzącym KPiR
@@ -1026,6 +1027,12 @@ def wystaw_zaliczke_lub_rozliczenie(
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        if potwierdzono_9a:
+            raise FakturyError(
+                "Potwierdzenie art. 9a ust. 3 ustawy o PIT dotyczy JDG. Ten podmiot prowadzi księgi "
+                "rachunkowe i płaci CIT, więc nie ma czego potwierdzać. CO ZROBIĆ: powtórz bez potwierdzenia.",
+                kod="faktury.potwierdzenie_9a_nie_dotyczy",
+            )
         return uslugi_ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
             cfg,
             conn,
@@ -1059,6 +1066,7 @@ def wystaw_zaliczke_lub_rozliczenie(
         zaliczki_ids=zaliczki_ids,
         zastepuje_fakture_id=zastepuje_fakture_id,
         offline_przypadek=offline_przypadek,
+        potwierdzono_9a=potwierdzono_9a,
         http=http,
     )
 
@@ -1149,6 +1157,7 @@ def wystaw_zaliczke_z_formularza(
     gtu: str = "",
     tp: bool = False,
     tryb: TrybWystawienia = "online",
+    potwierdzono_9a: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """ZAL albo ROZ z NAPISÓW formularza: droga strony i kolejki (`faktura_zaliczkowa`), tak jak
@@ -1190,6 +1199,7 @@ def wystaw_zaliczke_z_formularza(
         gtu=kody_gtu,
         tp=tp,
         tryb=tryb,
+        potwierdzono_9a=potwierdzono_9a,
         http=http,
     )
 

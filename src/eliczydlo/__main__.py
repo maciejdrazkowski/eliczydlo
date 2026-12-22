@@ -269,6 +269,14 @@ _KPIR_EKSPORTUJ_POZA_BRAMA: frozenset[str] = frozenset({"srodki-trwale"})
 #:   prawnej: zleceniobiorca w zbiegu z etatem ma tę samą podstawę w obu formach,
 #:   a pozycja listy płac czyta ją z kartoteki. Brama odmawiałaby spółce wpisania
 #:   podstawy, a zbieg bez niej nie przechodzi.
+#:
+#: * `decyzja`, `zwiazek-zakupu`: decyzje organu o ratach (VAT i ZUS DRA) i zakupy sprzed
+#:   utraty zwolnienia z VAT. Okno skrzynki i ekran VAT i JPK wołają dla spółki te same
+#:   usługi (`uslugi.decyzje_organu`, `uslugi.zwolnienie_vat`), które nie mają bramy KPiR.
+#:
+#: * `profil status`: jedyne podpolecenie `profil` poza bramą, status VAT na dzień
+#:   (`uslugi.zwolnienie_vat.status_vat_na_dzien`). Reszta `profil` (zapis, pokaz, historia,
+#:   metoda kasowa) ma bramę KPiR w usłudze i zostaje pod bramą.
 def _pesel_z_wejscia() -> str:
     """PESEL z jednej linii wejścia standardowego (jak `place umowa dodaj`). Argument zostaje w historii
     powłoki i na liście procesów, a na serwerze w dzienniku `systemd-run`, więc PESEL nie idzie argumentem."""
@@ -279,8 +287,18 @@ def _pesel_z_wejscia() -> str:
 
 
 _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
-    {"reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie", "podstawa-etatu", "postepowanie"}
+    {
+        "reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie",
+        "podstawa-etatu", "postepowanie", "decyzja", "zwiazek-zakupu",
+    }
 )
+
+
+def _podatki_poza_brama(args: argparse.Namespace) -> bool:
+    """Czy polecenie `podatki` stoi poza bramą KPiR. Z grupy `profil` poza nią jest tylko `status`."""
+    if args.podatki_polecenie == "profil":
+        return args.profil_polecenie == "status"
+    return args.podatki_polecenie in _PODATKI_POZA_BRAMA
 
 
 def _zmiana_srodowiska_cli(cfg, args: argparse.Namespace, *, dla_jpk: bool = False) -> str | None:
@@ -2946,12 +2964,17 @@ def _polecenie_cit_roczne(args: argparse.Namespace) -> int:
     biegnie ZAWSZE i niezgodność kończy się kodem 1: zestawienie, w
     którym dochód nie zgadza się z sumą korekt, jest gorsze niż jego
     brak."""
-    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.bledy import BladProgramuError
     from eliczydlo.klienci import polecenia
     from eliczydlo.uslugi import cit as uslugi_cit
 
     cfg, conn = _otworz_baze(args)
-    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=args.okres)
+    try:
+        ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=args.okres)
+    except BladProgramuError as blad:
+        conn.close()
+        print(f"BŁĄD: {blad}")
+        return 1
     plik = (
         polecenia.zapisz_wydruk_ewidencji_rocznej_cit(
             cfg, conn, kontekst=_kontekst(cfg, f"cit roczne {args.okres}"), okres_id=args.okres
@@ -2977,15 +3000,10 @@ def _polecenie_cit_roczne(args: argparse.Namespace) -> int:
         print(f"  Zapisano {plik}")
     print(
         "  To zestawienie NIE jest deklaracją CIT-8 — jest danymi, z których "
-        "deklarację wypełnia człowiek. Program nie prowadzi odliczenia "
-        "straty z lat ubiegłych."
+        "deklarację wypełnia człowiek. Odliczenie straty z lat ubiegłych idzie "
+        "z tabeli strat CIT (`cit cit8 strata`); zeznanie w formie XML daje "
+        "`cit cit8 eksport --rok`."
     )
-    try:
-        ewidencja.dochod.sprawdz()
-    except AssertionError as e:
-        print(f"  KOTWICA NIE PRZESZŁA: {e}")
-        return 1
-    print(f"  Kontrola — dochód = wynik rachunkowy + suma korekt: {formatuj_kwote(ewidencja.dochod.suma_korekt)} zgadza się")
     return 0
 
 
@@ -4651,6 +4669,11 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
         help="pozycja ZAMÓWIENIA (art. 106f ust. 1 pkt 4), powtórz --pozycja dla każdej kolejnej",
     )
     parser.add_argument("--tryb-vat", required=True, choices=["vat", "zwolniony_113"])
+    parser.add_argument(
+        "--potwierdz-9a",
+        action="store_true",
+        help="potwierdz świadomie, że zakres usług nie pokrywa się z obowiązkami pracowniczymi (art. 9a ust. 3 ustawy o PIT); dotyczy JDG",
+    )
     parser.add_argument("--tryb", choices=["online", "offline"], default="online")
     parser.add_argument(
         "--awaria", dest="awaria", choices=["awaria", "niedostepnosc", "komunikat"], default=None,
@@ -4768,6 +4791,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             tp=args.tp,
             tryb=args.tryb,
             offline_przypadek=args.awaria,
+            potwierdzono_9a=args.potwierdz_9a,
         )
     except FakturaOdrzuconaError as e:
         print(f"KSeF ODRZUCIŁ fakturę {e.numer}.")
@@ -23342,10 +23366,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         # przedsiębiorcy — spółka płaci CIT i ma dostać odmowę, a nie
         # wyliczenie PIT-u z pustej księgi. Wyjątki i ich powody:
         # `_PODATKI_POZA_BRAMA`.
-        if (
-            args.podatki_polecenie is not None
-            and args.podatki_polecenie not in _PODATKI_POZA_BRAMA
-        ):
+        if args.podatki_polecenie is not None and not _podatki_poza_brama(args):
             odmowa = _brama_kpir(args)
             if odmowa is not None:
                 return odmowa
