@@ -410,7 +410,7 @@ def _wymagaj_miesiecznego_nie_kwartalnego(conn: sqlite3.Connection, okres: str) 
 
     import_rok = conn.execute(
         "SELECT okres FROM rejestr_vat_nabycie_towarow WHERE rodzaj = 'IMP' AND okres BETWEEN ? AND ? "
-        "ORDER BY okres LIMIT 1",
+        "AND wycofane_dnia IS NULL ORDER BY okres LIMIT 1",
         (okno[0], okno[-1]),
     ).fetchone()
     if import_rok is not None:
