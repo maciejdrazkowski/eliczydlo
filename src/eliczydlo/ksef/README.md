@@ -209,7 +209,7 @@ bezpieczne czekają tyle, ile mówi KSeF, i ponawiają.
   Ponawia wyłącznie wywołania z listy `BEZPIECZNE_WYWOLANIA` (metoda i
   ścieżka jak w OpenAPI): uwierzytelnienie (`/auth/*`), certyfikaty MF,
   otwarcie i zamknięcie sesji, status sesji, listy faktur sesji, UPO,
-  `/invoices/query/metadata` i `/invoices/ksef/{ksefNumber}`. Wywołanie
+  `/invoices/query/metadata`, `/invoices/ksef/{ksefNumber}`, `GET /collective-identifiers/ksef/{ksefNumber}`, `POST /collective-identifiers/invoices` (członkowie identyfikatora zbiorczego) oraz `/certificates/limits`, `/certificates/enrollments/data`, `/certificates/enrollments/{referenceNumber}` i `/certificates/retrieve`. Wywołanie
   spoza listy wraca z pierwszą odpowiedzią, także gdy jest to 429.
 - **Nigdy POST faktury:** wysłanie faktury
   (`POST /sessions/online/{referenceNumber}/invoices`) idzie do KSeF wprost,
