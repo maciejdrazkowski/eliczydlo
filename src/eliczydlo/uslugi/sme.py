@@ -744,14 +744,33 @@ def zapisz_wydruk_informacji(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok
     return sciezka
 
 
-def _panstwo_opodatkowania(stawka: str, oss_rodzaj: str | None, kraj_nabywcy: str) -> str:
+def _panstwo_opodatkowania(stawka: str, oss_rodzaj: str | None, kraj_nabywcy: str, zwolnienie_sme: bool) -> str:
     """Państwo, które opodatkowuje pozycję faktury (art. 113a ust. 1 pkt 1 ustawy o VAT). Z pozycji, nie z kraju
     nabywcy: towar wysłany z Polski (0 WDT, 0 EX) i stawki krajowe są w PL, `poza_oss` rozlicza się w Polsce,
-    a WSTO, TBE i IOSS w kraju konsumenta, czyli kraju nabywcy. Usługi (np I, np II) i zwolnienie SME są w kraju
-    nabywcy, bo to tam jest miejsce świadczenia."""
+    a WSTO, TBE i IOSS w kraju konsumenta, czyli kraju nabywcy. Usługi (np I, np II) i zwolnienie SME (P_19C) są w
+    kraju nabywcy, bo to tam jest miejsce świadczenia. Zwykłe zwolnienie krajowe (`zw` bez P_19C) zostaje w Polsce,
+    tak jak w rejestrze VAT (K_10)."""
     if oss_rodzaj == RODZAJ_POZA_OSS or stawka in _STAWKI_OPODATKOWANE_W_PL:
         return "PL"
+    if stawka == "zw" and not zwolnienie_sme:
+        return "PL"
     return kraj_nabywcy
+
+
+def _zwolnienie_sme_faktury(conn: sqlite3.Connection, faktura_id: int, numer: str, kraj_nabywcy: str) -> bool:
+    """Czy zwolniona sprzedaż faktury jest zwolnieniem SME: P_19C w XML (`faktury.odtworz`), a nie sam kod `zw`.
+    Nabywca z Polski to sprzedaż krajowa. Spoza Polski bez XML nie wiadomo, czy to SME, więc odmowa, jak w rejestrze VAT."""
+    if kraj_nabywcy == "PL":
+        return False
+    wiersz = conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    if wiersz is None or wiersz[0] is None or not Path(wiersz[0]).is_file():
+        raise NieprawidloweDaneError(
+            f"Faktura {numer} ma zwolnienie od VAT, nabywca jest spoza Polski, a jej XML nie jest zapisany. Bez XML nie "
+            "wiadomo, czy to zwolnienie SME, więc sprzedaży nie da się przypisać do państwa. CO ZROBIĆ: odtwórz albo "
+            "zapisz XML faktury.",
+            kod="sme.zw_bez_xml",
+        )
+    return faktury_odtworz.zwolnienie_sme_z_bazy(conn, faktura_id) is not None
 
 
 def _eur(conn: sqlite3.Connection, *, numer: str, dzien: date, waluta: str, netto: Decimal) -> Decimal:
@@ -828,8 +847,11 @@ def _sprzedaz_w_przedziale(
                 (stawka, oss_rodzaj, -Decimal(netto) if stan_przed else Decimal(netto))
                 for stawka, oss_rodzaj, netto, stan_przed in pozycje
             ]
+        zw_sme = any(stawka == "zw" for stawka, _oss, _netto in obroty) and _zwolnienie_sme_faktury(
+            conn, faktura_id, numer, kraj_nabywcy
+        )
         for stawka, oss_rodzaj, netto in obroty:
-            panstwo = _panstwo_opodatkowania(stawka, oss_rodzaj, kraj_nabywcy)
+            panstwo = _panstwo_opodatkowania(stawka, oss_rodzaj, kraj_nabywcy, zw_sme)
             if panstwo not in _KRAJE_OBROTU_UE:
                 continue
             try:

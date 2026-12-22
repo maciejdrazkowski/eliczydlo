@@ -13,6 +13,7 @@ Liczby liczone ręcznie:
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -22,6 +23,7 @@ import pytest
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.faktury.fa3 import _NS_MAIN, buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, KursNbp, Podmiot, PozycjaFaktury, ZaliczkaRozliczana
 from eliczydlo.faktury.numeracja import zarezerwuj_numer
 from eliczydlo.klienci import polecenia
@@ -98,7 +100,8 @@ def _sprzedaz_ue(
     waluta: str = "EUR",
     stawka: str = "zw",
 ) -> None:
-    """Wystawiona faktura sprzedaży z kwotą netto, krajem nabywcy, walutą i stawką pozycji (jak po wystawieniu)."""
+    """Wystawiona faktura sprzedaży z kwotą netto, krajem nabywcy, walutą i stawką pozycji (jak po wystawieniu).
+    Zwolniona do kraju spoza PL dostaje XML z P_19C: obrót SME czyta z niego zwolnienie, a nie z samego kodu `zw`."""
     faktura_id = _dodaj_fakture_sprzedazy(
         conn, numer=numer, data=dzien, nr_ksef=None, pozycje=((stawka, netto, "0.00"),)
     )
@@ -107,6 +110,39 @@ def _sprzedaz_ue(
         (netto, kraj, waluta, faktura_id),
     )
     conn.commit()
+    if stawka == "zw" and kraj != "PL":
+        _zapisz_xml_sme(
+            conn, faktura_id, numer=numer, dzien=date.fromisoformat(dzien), kraj=kraj, netto=netto, waluta=waluta
+        )
+
+
+def _zapisz_plik_xml(conn: sqlite3.Connection, faktura_id: int, xml: bytes) -> None:
+    """Zapisuje XML obok bazy testu i wskazuje go na fakturze, jak `faktury.wystaw`."""
+    katalog = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent
+    sciezka = katalog / f"sme-faktura-{faktura_id}.xml"
+    sciezka.write_bytes(xml)
+    conn.execute("UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura_id))
+    conn.commit()
+
+
+def _zapisz_xml_sme(
+    conn: sqlite3.Connection, faktura_id: int, *, numer: str, dzien: date, kraj: str, netto: str, waluta: str
+) -> None:
+    """XML zwolnienia SME z P_19C (numer EX i państwo), ten sam, który buduje `faktury.fa3.buduj_fa3`."""
+    dane = replace(
+        _faktura_sme(numer, dzien=dzien, netto=netto, kraj=kraj, waluta=waluta), zwolnienie_sme_ex=NUMER_EX
+    )
+    _zapisz_plik_xml(conn, faktura_id, buduj_fa3(dane))
+
+
+def _zapisz_xml_bez_sme(conn: sqlite3.Connection, faktura_id: int) -> None:
+    """XML zwykłego zwolnienia z VAT bez P_19C: sprzedaż krajowa, nie SME."""
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<Faktura xmlns="{_NS_MAIN}"><Fa><Adnotacje><Zwolnienie><P_19N>1</P_19N></Zwolnienie></Adnotacje></Fa>'
+        "</Faktura>"
+    )
+    _zapisz_plik_xml(conn, faktura_id, xml.encode("utf-8"))
 
 
 def _raport_kasy(conn: sqlite3.Connection, *, dowod: str, data: str, netto: str, podatek: str, brutto: str) -> None:
@@ -1189,6 +1225,8 @@ def _korygowana_sme(conn: sqlite3.Connection, *, netto_po: str) -> int:
         "UPDATE faktura_sprzedazy SET nabywca_kod_kraju = 'DE', waluta = 'EUR' WHERE id IN (?, ?)", (fv, fk)
     )
     conn.commit()
+    _zapisz_xml_sme(conn, fv, numer="FV/2026/1", dzien=date(2026, 3, 1), kraj="DE", netto="60000.00", waluta="EUR")
+    _zapisz_xml_sme(conn, fk, numer="FK/2026/1", dzien=date(2026, 4, 1), kraj="DE", netto=netto_po, waluta="EUR")
     return fk
 
 
@@ -1302,6 +1340,46 @@ def test_storno_bez_raportu_odmawia(cfg, conn):
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_sme.suma_roku(conn, 2026)
     assert blad.value.kod == "sme.storno_bez_raportu"
+
+
+def test_zwykle_zwolnienie_do_de_i_us_liczy_sie_w_polsce(cfg, conn):
+    """Zwykłe zwolnienie (`zw` bez P_19C) to sprzedaż krajowa, która w rejestrze VAT zostaje w K_10. Nabywca z DE
+    i nabywca z US (oba bez P_19C) liczą się w Polsce: 1 000,00 + 2 000,00 = 3 000,00 euro. Przed poprawką 1 000 euro
+    wypadało jako DE, a sprzedaż do US znikała z obrotu UE."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    de = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-05-10", pozycje=(("zw", "1000.00", "0.00"),))
+    us = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", data="2026-05-11", pozycje=(("zw", "2000.00", "0.00"),))
+    conn.execute("UPDATE faktura_sprzedazy SET nabywca_kod_kraju = 'DE', waluta = 'EUR' WHERE id = ?", (de,))
+    conn.execute("UPDATE faktura_sprzedazy SET nabywca_kod_kraju = 'US', waluta = 'EUR' WHERE id = ?", (us,))
+    conn.commit()
+    _zapisz_xml_bez_sme(conn, de)
+    _zapisz_xml_bez_sme(conn, us)
+
+    informacja = uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2)
+
+    assert dict(informacja.obroty) == {"PL": Decimal("3000.00")}
+
+
+def test_zwolnienie_sme_liczy_sie_w_kraju_nabywcy(cfg, conn):
+    """Zwolnienie SME z P_19C do DE: 1 000,00 euro to obrót DE, a nie PL."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-05-10", netto="1000.00", kraj="DE", waluta="EUR")
+
+    informacja = uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2)
+
+    assert dict(informacja.obroty) == {"DE": Decimal("1000.00")}
+
+
+def test_zwolniona_sprzedaz_spoza_pl_bez_xml_odmawia(cfg, conn):
+    """Zwolniona sprzedaż do nabywcy spoza PL bez XML: nie wiadomo, czy to SME, więc obrót nie przypisuje jej do państwa."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    fv = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-05-10", pozycje=(("zw", "1000.00", "0.00"),))
+    conn.execute("UPDATE faktura_sprzedazy SET nabywca_kod_kraju = 'DE', waluta = 'EUR' WHERE id = ?", (fv,))
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_sme.suma_roku(conn, 2026)
+    assert blad.value.kod == "sme.zw_bez_xml"
 
 
 def test_zaliczka_bez_xml_odmawia_zamiast_liczyc_pozycji(cfg, conn, tmp_path):
