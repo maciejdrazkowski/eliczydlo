@@ -2024,6 +2024,12 @@ def _ocena(
 ) -> OcenaJednostki:
     """Status i badanie jednostki z rejestru reguł. Dla roku poprzedniego bierze
     wielkości z kolumny roku poprzedniego sprawozdania, a zatrudnienie z jego okresu."""
+    if kurs_eur is not None and kurs_eur <= 0:
+        raise NieprawidloweDaneError(
+            f"Kurs euro {kurs_eur} nie może być zerowy ani ujemny: progi w złotych wyszłyby zerowe albo ujemne "
+            "i ocena badania byłaby fałszywa. Podaj kurs NBP z dnia bilansowego roku poprzedniego.",
+            kod="ksiegi.kurs_nieprawidlowy",
+        )
     # Progi wielkości i badania są progami roku obrotowego, który się zaczyna (art. 14 ust. 2-3 ustawy
     # z 6.12.2024, DU/2024/1863), a nie roku, który się kończy.
     na_dzien = okres.data_od
