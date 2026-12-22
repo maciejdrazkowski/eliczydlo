@@ -508,7 +508,7 @@ def test_lista_zatwierdzona_po_recznym_wpisie_odmawia_budowy(tmp_path, conn):
 
 
 def test_zlecenie_powyzej_200_zl_nie_idzie_do_wiersza_6(tmp_path, conn):
-    # Umowa na 1200 zł (kwota ponad progiem), więc pozycja 200,01 zł idzie zwykłą skalą i nie jest przychodem PIT-8AR.
+    # Umowa na 200,01 zł przekracza próg, więc pozycja idzie zwykłą skalą i nie jest przychodem PIT-8AR.
     cfg = _cfg(tmp_path)
     kontekst = kontekst_testowy()
     umowa_id = _zlecenie(cfg, conn, kontekst, naleznosc_umowy_tekst="200,01")
