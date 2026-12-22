@@ -25,11 +25,12 @@ wystawienia albo późniejszym: koszt uproszczony potrąca się w roku poniesien
 PIT). Inny rok odmawia `kpir.rok_inny_niz_wystawienia`, miesiąc przed wystawieniem
 `kpir.miesiac_przed_wystawieniem`. Miesiąc wpisu wybiera człowiek; domyślnie to miesiąc wystawienia.
 
-Ustawa nie daje wyboru metody kosztów dla KPiR. Dla każdego podatnika KPiR dzień poniesienia
+Program obsługuje tylko metodę uproszczoną KPiR. Ustawa dopuszcza też metodę memoriałową (art. 22 ust. 6 PIT,
+pod warunkiem stałości w każdym roku), której program nie prowadzi. W metodzie uproszczonej dzień poniesienia
 kosztu to dzień wystawienia faktury (art. 22 ust. 6b PIT), a koszt potrąca się w roku, w którym
 go poniesiono (ust. 4). Program przyjmuje wpis w późniejszym miesiącu tego samego roku bez odmowy.
 Taki wpis przesuwa koszt w miesiącu, więc zmienia zaliczki miesięczne, a nie roczny koszt.
-Odmowa takich wpisów zmieniłaby działające wpisy, więc zostaje do decyzji właściciela.
+Odmowa takich wpisów zmieniłaby działające wpisy, więc program ich nie odmawia.
 
 Korekta zakupu ma swój miesiąc (ust. 7c, patrz wyżej).
 

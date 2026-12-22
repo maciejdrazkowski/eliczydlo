@@ -611,8 +611,9 @@ def zaksieguj_fakture_zakupu(
 
     Zwykła faktura (KSeF albo spoza KSeF) wchodzi do KPiR w roku wystawienia i nie
     wcześniej niż w miesiącu wystawienia: koszt potrąca się w roku poniesienia (art. 22 ust. 4
-    ustawy o PIT), a dzień poniesienia to dzień wystawienia (art. 22 ust. 6b). Ustawa nie daje
-    wyboru metody, a wpis w późniejszym miesiącu tego roku przechodzi: przesuwa koszt miesięczny,
+    ustawy o PIT), a dzień poniesienia to dzień wystawienia (art. 22 ust. 6b). Program obsługuje tylko
+    metodę uproszczoną (art. 22 ust. 6 PIT dopuszcza też memoriałową, której tu nie ma), więc wpis
+    w późniejszym miesiącu tego roku przechodzi: przesuwa koszt miesięczny,
     nie roczny.
 
     Zwraca `None` (i NIE księguje nic), jeśli sprzedawcą jest
@@ -684,7 +685,8 @@ def zaksieguj_fakture_zakupu(
             if miesiac[:4] != wystawiona[:4]:
                 raise KpirError(
                     f"Faktura {row['numer_faktury']} z {wystawiona} jest kosztem roku {wystawiona[:4]}, "
-                    f"a podano miesiąc {miesiac}. Koszt uproszczony potrąca się w roku poniesienia "
+                    f"a podano miesiąc {miesiac}. Program prowadzi KPiR tylko metodą uproszczoną, w której koszt "
+                    f"potrąca się w roku poniesienia "
                     f"(art. 22 ust. 4 ustawy o PIT): wpis idzie w roku {wystawiona[:4]}, "
                     f"od miesiąca {wystawiona[:7]} do grudnia.",
                     kod="kpir.rok_inny_niz_wystawienia",
