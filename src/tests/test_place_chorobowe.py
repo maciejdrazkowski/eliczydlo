@@ -69,17 +69,20 @@ def test_limit_dni_po_50_roku_zycia():
 
 
 def test_wspolczynnik_ekwiwalentu_2026_pelny_etat():
-    # 2026: 261 dni od poniedziałku do piątku, minus 8 świąt przypadających w dni robocze (w tym Wigilia, dzień
-    # wolny od 2025 r.) = 253.
-    assert place_ekwiwalent.dni_robocze_roku(2026) == 253
-    assert place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1")).quantize(D("0.0000000001")) == (
-        D(253) / D(12)
-    ).quantize(D("0.0000000001"))
+    # 2026: 261 dni od poniedziałku do piątku, minus 8 świąt w dni robocze (w tym Wigilia, dzień wolny od 2025 r.)
+    # i minus 2 święta w sobotę (15.08 i 26.12, art. 130 § 2 KP): 251. Wymiar 2008 godzin. 251 / 12 = 20,9166… -> 20,92.
+    assert place_ekwiwalent.dni_robocze_roku(2026) == 251
+    assert place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1")) == D("20.92")
+
+
+def test_wspolczynnik_ekwiwalentu_2025_swieta_w_sobote_obnizaja_wymiar():
+    # 2025: 261 dni pon.–pt., 10 świąt w dni robocze (w tym 24.12, 26.12) i 2 w soboty (03.05, 01.11): 249.
+    assert place_ekwiwalent.dni_robocze_roku(2025) == 249
 
 
 def test_wspolczynnik_ekwiwalentu_obniza_sie_przy_niepelnym_etacie():
-    wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("0.5"))
-    assert wsp.quantize(D("0.0000000001")) == (D(253) / D(24)).quantize(D("0.0000000001"))
+    # 251 / 24 = 10,4583… -> 10,46.
+    assert place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("0.5")) == D("10.46")
 
 
 def test_wspolczynnik_ekwiwalentu_odmawia_poza_zakresem_etatu():
@@ -89,9 +92,18 @@ def test_wspolczynnik_ekwiwalentu_odmawia_poza_zakresem_etatu():
         place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1.5"))
 
 
-def test_ekwiwalent_72000_za_5_dni_przy_wspolczynniku_253_na_12():
-    wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1")).quantize(D("0.0000000001"))
-    assert place_ekwiwalent.ekwiwalent_za_dni(D("72000"), wsp, 5) == D("17075.10")
+def test_ekwiwalent_podstawa_6000_za_5_dni_przy_wspolczynniku_20_92():
+    # Miesięczna podstawa 6000,00 / 20,92 za dzień × 5 dni = 30000 / 20,92 = 1434,0344 → 1434,03 (wzorzec z W-K3 C051#1).
+    wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1"))
+    assert place_ekwiwalent.ekwiwalent_za_dni(D("6000"), wsp, 5) == D("1434.03")
+
+
+def test_ekwiwalent_suma_12_miesiecy_dalaby_wynik_12_razy_za_wysoki():
+    # Gdyby program przyjmował sumę 12 miesięcy (72000) jako podstawę, wyszedłby ekwiwalent 17208,41 (72000 × 5 / 20,92).
+    # Miesięczna podstawa 6000 daje 1434,03: 12-krotnie za wysoko.
+    wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1"))
+    assert place_ekwiwalent.ekwiwalent_za_dni(D("72000"), wsp, 5) == D("17208.41")
+    assert place_ekwiwalent.ekwiwalent_za_dni(D("72000") / 12, wsp, 5) == D("1434.03")
 
 
 def test_termin_wyplaty_grudzien_2026_przesuniety_z_niedzieli_na_pietek():
@@ -192,6 +204,7 @@ def test_limit_roku_liczy_dni_juz_wpisane_w_roku(tmp_path, conn, kontekst):
         okres_do=date(2026, 1, 30),
         liczba_dni=30,
         kwota=D("4800.00"),
+        podstawa_wymiaru=D("4314.50"),
     )
 
     wynik = _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-01", do="2026-11-05")
@@ -210,10 +223,12 @@ def test_wyczerpany_limit_odmawia_bez_wiersza(tmp_path, conn, kontekst):
     lista_plac.wstaw_nieobecnosc(
         conn, lista_plac_id=lista_id, umowa_id=umowa_id, kod_swiadczenia="331",
         okres_od=date(2026, 1, 1), okres_do=date(2026, 1, 31), liczba_dni=31, kwota=D("4960.00"),
+        podstawa_wymiaru=D("4314.50"),
     )
     lista_plac.wstaw_nieobecnosc(
         conn, lista_plac_id=lista_id, umowa_id=umowa_id, kod_swiadczenia="331",
         okres_od=date(2026, 2, 1), okres_do=date(2026, 2, 2), liczba_dni=2, kwota=D("320.00"),
+        podstawa_wymiaru=D("4314.50"),
     )
 
     with pytest.raises(NieprawidloweDaneError, match="Limit 33"):
@@ -247,6 +262,116 @@ def test_choroba_bez_przyczyny_odmawia(tmp_path, conn, kontekst):
     assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone()[0] == 0
 
 
+def test_kontynuacja_bez_zapisanej_podstawy_przyjmuje_podstawe_od_platnika(tmp_path, conn, kontekst):
+    # Wpis sprzed 0267 bez podstawy (NULL): kontynuacja po 4 dniach przerwy odmawia, dopóki płatnik nie poda podstawy.
+    # Z podstawą 5500,00 od płatnika wpis przechodzi: 5500 × 5 dni × 80 % / 30 = 733,33 zł, a podstawa zapisuje się w wierszu.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+    _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-02", do="2026-11-05")
+    conn.execute("UPDATE nieobecnosc_listy_plac SET podstawa_wymiaru = NULL")
+
+    def wpis(podstawa_przejeta_tekst):
+        return uslugi_place.dodaj_nieobecnosc_listy_plac(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            lista_id=lista_id,
+            umowa_id=umowa_id,
+            rodzaj="choroba",
+            okres_od_tekst="2026-11-10",
+            okres_do_tekst="2026-11-14",
+            przyczyna="brak",
+            czas_pracy_tekst=czas_pracy_tak("2026-11"),
+            podstawa_przejeta_tekst=podstawa_przejeta_tekst,
+        )
+
+    with pytest.raises(NieprawidloweDaneError, match="nie jest zapisana"):
+        wpis(None)
+    wynik = wpis("5500,00")
+    assert wynik.kwota == D("733.33")
+    assert conn.execute(
+        "SELECT podstawa_wymiaru FROM nieobecnosc_listy_plac WHERE id = ?", (wynik.id,)
+    ).fetchone() == ("5500.00",)
+
+
+def _wpis_kontynuacji(cfg, conn, kontekst, lista_id: int, umowa_id: int, podstawa_przejeta_tekst: str | None):
+    return uslugi_place.dodaj_nieobecnosc_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        rodzaj="choroba",
+        okres_od_tekst="2026-11-10",
+        okres_do_tekst="2026-11-14",
+        przyczyna="brak",
+        czas_pracy_tekst=czas_pracy_tak("2026-11"),
+        podstawa_przejeta_tekst=podstawa_przejeta_tekst,
+    )
+
+
+@pytest.mark.parametrize(
+    "tekst, zapisana, kwota",
+    [("5500", "5500.00", "733.33"), ("5000,5", "5000.50", "666.73")],
+)
+def test_podstawa_przejeta_bez_groszy_zapisuje_sie_z_dwoma_miejscami(tmp_path, conn, kontekst, tekst, zapisana, kwota):
+    # Podstawa od płatnika „5500” albo „5000,5” wchodzi do CHECK podstawa_wymiaru jako 5500.00 albo 5000.50.
+    # 5500 × 5 × 80 % / 30 = 733,33; 5000,50 × 5 × 80 % / 30 = 666,7333 → 666,73.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+    _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-02", do="2026-11-05")
+    conn.execute("UPDATE nieobecnosc_listy_plac SET podstawa_wymiaru = NULL")
+
+    wynik = _wpis_kontynuacji(cfg, conn, kontekst, lista_id, umowa_id, tekst)
+
+    assert wynik.kwota == D(kwota)
+    assert conn.execute(
+        "SELECT podstawa_wymiaru FROM nieobecnosc_listy_plac WHERE id = ?", (wynik.id,)
+    ).fetchone() == (zapisana,)
+
+
+def test_podstawa_przejeta_bez_wczesniejszej_niezdolnosci_odmawia(tmp_path, conn, kontekst):
+    # Brak poprzedniej niezdolności w programie: podstawa od płatnika nie ma do czego się odnosić. Odmowa, nie pominięcie.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+
+    with pytest.raises(NieprawidloweDaneError, match="nie ma wcześniejszej niezdolności"):
+        _wpis_kontynuacji(cfg, conn, kontekst, lista_id, umowa_id, "5500,00")
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone() == (0,)
+
+
+def test_podstawa_przejeta_przy_przerwie_dluzszej_niz_miesiac_odmawia(tmp_path, conn, kontekst):
+    # Poprzednia niezdolność w 2026-09 (do 5.09), nowa od 10.11: przerwa 65 dni, więc to nowa niezdolność z 12 miesięcy.
+    # Podstawa od płatnika się jej nie stosuje: odmowa. Bez niej wpis przechodzi z podstawą z historii.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+    conn.execute(
+        "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do) "
+        "VALUES (?, '2026-09', '313', '2026-09-01', '2026-09-05')",
+        (umowa_id,),
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="jest dłuższa niż miesiąc"):
+        _wpis_kontynuacji(cfg, conn, kontekst, lista_id, umowa_id, "5500,00")
+    assert _wpis_kontynuacji(cfg, conn, kontekst, lista_id, umowa_id, None).kwota > 0
+
+
 def test_ekwiwalent_wchodzi_do_brutto_pozycji(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
@@ -255,19 +380,89 @@ def test_ekwiwalent_wchodzi_do_brutto_pozycji(tmp_path, conn, kontekst):
 
     wynik = uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="5", suma_wynagrodzen_tekst="72000,00",
+        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
     )
 
-    assert wynik.kwota == D("17075.10")
-    assert wynik.wspolczynnik == D("21.0833333333")
+    # 2026: współczynnik 251 / 12 = 20,9166… -> 20,92; 6000 × 5 / 20,92 = 1434,03.
+    assert wynik.kwota == D("1434.03")
+    assert wynik.wspolczynnik == D("20.92")
     assert conn.execute(
-        "SELECT dni, kwota, wspolczynnik FROM ekwiwalent_urlopu_listy"
-    ).fetchone() == (5, "17075.10", "21.0833333333")
+        "SELECT dni, podstawa_miesieczna, kwota, wspolczynnik FROM ekwiwalent_urlopu_listy"
+    ).fetchone() == (5, "6000.00", "1434.03", "20.9200000000")
 
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
     )
-    assert conn.execute("SELECT brutto FROM pozycja_listy_plac").fetchone()[0] == "23075.10"
+    assert conn.execute("SELECT brutto FROM pozycja_listy_plac").fetchone()[0] == "7434.03"
+
+
+def test_zatwierdzenie_listy_ze_starym_ekwiwalentem_odmawia(tmp_path, conn, kontekst):
+    # Ekwiwalent sprzed poprawki (bez podstawy, liczony od sumy 12 miesięcy) z pozycją już na liście: zatwierdzenie
+    # odmawia, zanim kwota pójdzie do DRA i PIT. Lista zostaje robocza.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
+    )
+    conn.execute("UPDATE ekwiwalent_urlopu_listy SET podstawa_miesieczna = NULL")
+    with pytest.raises(NieprawidloweDaneError, match="sprzed poprawki") as blad:
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
+    assert blad.value.kod == "place.ekwiwalent"
+    assert "nową listę za ten sam miesiąc" in str(blad.value)
+    assert lista_plac.odczytaj_liste(conn, lista_id).status != "zatwierdzona"
+
+
+def test_nowa_lista_za_ten_sam_miesiac_przyjmuje_ekwiwalent_po_odmowie(tmp_path, conn, kontekst):
+    # Droga z komunikatu: stara robocza lista zostaje, a druga lista za ten sam miesiąc przyjmuje ekwiwalent i pozycję
+    # tej umowy. Ekwiwalent liczy się od miesięcznej podstawy 6000,00 (5 dni): 1434,03, tak samo jak na starej liście.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    stara = _lista_listopad(cfg, conn, kontekst)
+    uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=stara, umowa_id=umowa_id,
+        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=stara, umowa_id=umowa_id, brutto_tekst="6000,00",
+    )
+    nowa = _lista_listopad(cfg, conn, kontekst)
+
+    assert nowa != stara
+    wynik = uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=nowa, umowa_id=umowa_id,
+        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=nowa, umowa_id=umowa_id, brutto_tekst="6000,00",
+    )
+    assert wynik.kwota == D("1434.03")
+    assert lista_plac.odczytaj_liste(conn, nowa).status == "roboczy"
+    assert lista_plac.odczytaj_liste(conn, stara).status == "roboczy"
+
+
+def test_ekwiwalent_sprzed_poprawki_odmawia_pozycji(tmp_path, conn, kontekst):
+    # Wiersz z migracji 0267 bez podstawy (liczony od sumy 12 miesięcy) nie wchodzi do brutto: program nie przelicza go sam.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+    )
+    conn.execute("UPDATE ekwiwalent_urlopu_listy SET podstawa_miesieczna = NULL")
+    with pytest.raises(NieprawidloweDaneError, match="sprzed poprawki"):
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
 
 
 def test_ekwiwalent_ponowny_zapis_poprawia_wpis(tmp_path, conn, kontekst):
@@ -277,11 +472,11 @@ def test_ekwiwalent_ponowny_zapis_poprawia_wpis(tmp_path, conn, kontekst):
     lista_id = _lista_listopad(cfg, conn, kontekst)
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="5", suma_wynagrodzen_tekst="72000,00",
+        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
     )
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="2", suma_wynagrodzen_tekst="72000,00",
+        dni_tekst="2", podstawa_miesieczna_tekst="6000,00",
     )
     assert conn.execute("SELECT COUNT(*) FROM ekwiwalent_urlopu_listy").fetchone()[0] == 1
     assert conn.execute("SELECT dni FROM ekwiwalent_urlopu_listy").fetchone()[0] == 2
@@ -329,11 +524,11 @@ def test_kwoty_bez_czesci_ulamkowej_zapisuja_sie_z_dwoma_miejscami(tmp_path, con
     )
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="5", suma_wynagrodzen_tekst="72000",
+        dni_tekst="5", podstawa_miesieczna_tekst="6000",
     )
     assert conn.execute(
         "SELECT godziny_przepracowane, godziny_wymiaru FROM ewidencja_czasu_pracy_listy"
     ).fetchone() == ("160.00", "160.00")
-    assert conn.execute("SELECT suma_wynagrodzen, kwota FROM ekwiwalent_urlopu_listy").fetchone() == (
-        "72000.00", "17075.10",
+    assert conn.execute("SELECT podstawa_miesieczna, kwota FROM ekwiwalent_urlopu_listy").fetchone() == (
+        "6000.00", "1434.03",
     )

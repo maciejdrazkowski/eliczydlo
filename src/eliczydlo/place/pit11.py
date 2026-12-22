@@ -23,6 +23,9 @@ class PozycjaRoku:
     """Pozycja zatwierdzonej listy wypłaconej w roku, z kwotami do PIT-11."""
 
     ubezpieczony_id: int
+    #: Numer pozycji i miesiąc należności listy, żeby komunikat o braku podziału mógł ją wymienić.
+    pozycja_id: int
+    miesiac_naleznosci: str
     rodzaj: str
     brutto: Decimal
     #: Zasiłek płatnika (przychód z innych źródeł, art. 20 ust. 2 ustawy o PIT), 0 gdy brak.
@@ -35,6 +38,10 @@ class PozycjaRoku:
     skladki_spoleczne: Decimal
     zdrowotna: Decimal
     zaliczka: int
+    #: Część `zwolniony` przypadająca na zasiłek macierzyński z pkt 148 (wzór P_113); `None` przy wpisie bez podziału (sprzed 0267).
+    zwolniony_zasilek_148: Decimal | None
+    #: Część `zwolniony_152_154` przypadająca na zasiłek macierzyński z pkt 152–154 (wzór P_117); `None` jak wyżej.
+    zwolniony_zasilek_152_154: Decimal | None
     #: Przychód zwolniony z art. 21 ust. 1 pkt 148 (wzór P_109), 0 gdy brak.
     zwolniony: Decimal = Decimal("0")
     #: Przychód zwolniony z art. 21 ust. 1 pkt 152–154 (wzór P_114), 0 gdy brak.
@@ -106,6 +113,12 @@ def dane_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[str, str
     return None if w is None else (w[0], w[1], w[2])
 
 
+def _kwota_podzialu(tekst: str | None) -> Decimal | None:
+    """`None` to pozycja sprzed migracji 0267 bez podziału zwolnienia. Nie zamienia się jej na zero: zero
+    udawałoby fakt, którego program nie zna."""
+    return None if tekst is None else Decimal(tekst)
+
+
 def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[PozycjaRoku]:
     """Pozycje list ZATWIERDZONYCH z wypłatą w `rok` (przychód powstaje w dniu wypłaty).
 
@@ -114,9 +127,11 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
     kursor = conn.cursor()
     kursor.row_factory = sqlite3.Row
     wiersze = kursor.execute(
-        "SELECT p.id AS pozycja_id, u.ubezpieczony_id, u.rodzaj, p.brutto, p.zasilek_platnika, "
+        "SELECT p.id AS pozycja_id, l.miesiac_naleznosci AS miesiac, u.ubezpieczony_id, u.rodzaj, p.brutto, "
+        "p.zasilek_platnika, "
         "p.ppk_przychod, p.kup, p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
         "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka, p.zwolniony_art21, p.zwolniony_152_154, "
+        "p.zwolniony_zasilek_148, p.zwolniony_zasilek_152_154, "
         "z.rodzaj AS rodzaj_152_154, l.miesiac_naleznosci AS miesiac_naleznosci "
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
@@ -143,6 +158,8 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
     return [
         PozycjaRoku(
             ubezpieczony_id=int(w["ubezpieczony_id"]),
+            pozycja_id=int(w["pozycja_id"]),
+            miesiac_naleznosci=w["miesiac"],
             rodzaj=w["rodzaj"],
             brutto=Decimal(w["brutto"]),
             zasilek_platnika=Decimal(w["zasilek_platnika"]),
@@ -160,6 +177,8 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
             zaliczka=int(Decimal(w["zaliczka"])),
             zwolniony=Decimal(w["zwolniony_art21"]),
             zwolniony_152_154=Decimal(w["zwolniony_152_154"]),
+            zwolniony_zasilek_148=_kwota_podzialu(w["zwolniony_zasilek_148"]),
+            zwolniony_zasilek_152_154=_kwota_podzialu(w["zwolniony_zasilek_152_154"]),
             rodzaj_152_154=w["rodzaj_152_154"] if Decimal(w["zwolniony_152_154"]) > 0 else None,
         )
         for w in wiersze

@@ -283,6 +283,8 @@ class _DodajNieobecnoscDialog(QDialog):
         self._czas_pracy = QLineEdit()
         miesiecy = rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, date.today())
         self._czas_pracy.setPlaceholderText(f"RRRR-MM:tak:KWOTA;RRRR-MM:nie, {miesiecy} miesięcy przed należnością")
+        self._podstawa_przejeta = QLineEdit()
+        self._podstawa_przejeta.setPlaceholderText("tylko przy kontynuacji bez zapisanej podstawy: podstawa od płatnika, np. 5500,00")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Umowa:", self._umowa)
@@ -290,6 +292,7 @@ class _DodajNieobecnoscDialog(QDialog):
         uklad_formularza.addRow("Do:", self._do)
         uklad_formularza.addRow("Przyczyna:", self._przyczyna)
         uklad_formularza.addRow("Odpowiedzi o czas pracy:", self._czas_pracy)
+        uklad_formularza.addRow("Podstawa przejęta od płatnika:", self._podstawa_przejeta)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -322,6 +325,7 @@ class _DodajNieobecnoscDialog(QDialog):
             "okres_do_tekst": self._do.text().strip(),
             "przyczyna": self._przyczyna.currentData(),
             "czas_pracy_tekst": self._czas_pracy.text().strip(),
+            "podstawa_przejeta_tekst": self._podstawa_przejeta.text().strip() or None,
         }
 
 
@@ -373,7 +377,7 @@ class _DodajEwidencjeDialog(QDialog):
 
 
 class _DodajEkwiwalentDialog(QDialog):
-    """„+ Ekwiwalent za urlop…”: dni niewykorzystanego urlopu i suma 12 miesięcy wynagrodzeń (art. 171 KP)."""
+    """„+ Ekwiwalent za urlop…”: dni niewykorzystanego urlopu i miesięczna podstawa z § 15-17 (art. 171 KP)."""
 
     def __init__(self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -381,13 +385,13 @@ class _DodajEkwiwalentDialog(QDialog):
         self._umowa = _lista_umow(umowy)
         self._dni = QLineEdit()
         self._dni.setPlaceholderText("liczba niewykorzystanych dni urlopu")
-        self._suma = QLineEdit()
-        self._suma.setPlaceholderText("np. 72000,00, suma 12 miesięcy wynagrodzeń (§ 15-17)")
+        self._podstawa = QLineEdit()
+        self._podstawa.setPlaceholderText("np. 6000,00, miesięczna podstawa wynagrodzenia (§ 15-17)")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Umowa:", self._umowa)
         uklad_formularza.addRow("Dni urlopu:", self._dni)
-        uklad_formularza.addRow("Suma wynagrodzeń z 12 miesięcy (zł):", self._suma)
+        uklad_formularza.addRow("Miesięczna podstawa (zł):", self._podstawa)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -403,7 +407,7 @@ class _DodajEkwiwalentDialog(QDialog):
             (
                 ("umowa", self._umowa.currentData() is None),
                 ("dni urlopu", not self._dni.text().strip()),
-                ("suma wynagrodzeń", not self._suma.text().strip()),
+                ("miesięczna podstawa", not self._podstawa.text().strip()),
             )
         )
         if brakujace:
@@ -415,7 +419,7 @@ class _DodajEkwiwalentDialog(QDialog):
         return {
             "umowa_id": self._umowa.currentData(),
             "dni_tekst": self._dni.text().strip(),
-            "suma_wynagrodzen_tekst": self._suma.text().strip(),
+            "podstawa_miesieczna_tekst": self._podstawa.text().strip(),
         }
 
 

@@ -101,6 +101,7 @@
         {% for klucz, opis in przyczyny %}<option value="{{ klucz }}">{{ opis }}</option>{% endfor %}
       </select></p>
       {{ pole("czas_pracy", "Odpowiedzi o czas pracy", podpowiedz="RRRR-MM:tak:KWOTA;RRRR-MM:nie, 12 miesięcy przed należnością") }}
+      {{ pole("podstawa_przejeta", "Podstawa przejęta od płatnika", podpowiedz="tylko przy kontynuacji bez zapisanej podstawy, np. 5500,00") }}
     {% endcall %}
   </details>
 
@@ -121,7 +122,7 @@
 
   <details class="sekcja">
     <summary>Ekwiwalent za niewykorzystany urlop (art. 171 KP)</summary>
-    <p class="przytlumiony">Kwotę liczy program z rozporządzenia urlopowego (§ 18 i 19). Sumę 12 miesięcznych wynagrodzeń z § 15-17 wpisuje płatnik. Ekwiwalent wpisz przed pozycją tej umowy; wchodzi do jej brutto.</p>
+    <p class="przytlumiony">Kwotę liczy program z rozporządzenia urlopowego (§ 18 i 19). Miesięczną podstawę z § 15-17 wpisuje płatnik. Ekwiwalent wpisz przed pozycją tej umowy; wchodzi do jej brutto.</p>
     {% call formularz("/lista-plac/ekwiwalent", "wynik-ekwiwalent", token_ekwiwalent, "Zapisz ekwiwalent") %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
       <p class="pole"><label for="ekwiwalent-umowa">Pracownik i umowa</label>
@@ -130,7 +131,7 @@
         {% for wartosc, napis in osoby %}<option value="{{ wartosc }}">{{ napis }}</option>{% endfor %}
       </select></p>
       {{ pole("dni", "Niewykorzystane dni urlopu", podpowiedz="np. 5") }}
-      {{ pole("suma_wynagrodzen", "Suma 12 miesięcznych wynagrodzeń (zł)", podpowiedz="np. 72000,00") }}
+      {{ pole("podstawa_miesieczna", "Miesięczna podstawa wynagrodzenia (zł)", podpowiedz="np. 6000,00") }}
     {% endcall %}
   </details>
 

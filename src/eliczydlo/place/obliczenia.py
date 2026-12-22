@@ -315,6 +315,10 @@ class WynikPozycji:
     #: Przychód zwolniony z art. 21 ust. 1 pkt 152–154 (powrót, rodzina 4+, praca po wieku emerytalnym);
     #: ten sam limit z ust. 44 co pkt 148, ale w PIT-11 osobna pozycja (P_114).
     zwolniony_152_154: Decimal
+    #: Część `zwolniony_art21` z zasiłku macierzyńskiego (PIT-11 P_113); zasiłek nie jest w brutto.
+    zwolniony_zasilek_148: Decimal
+    #: Część `zwolniony_152_154` z zasiłku macierzyńskiego (PIT-11 P_117).
+    zwolniony_zasilek_152_154: Decimal
     #: Świadczenie w naturze (także samochód służbowy): część brutto, której nie wypłaca się w gotówce.
     natura: Decimal
     #: KUP 50% z praw autorskich (art. 22 ust. 9 pkt 3) w części KUP pozycji; 0 bez udziału.
@@ -469,6 +473,8 @@ def wylicz(
     dochod_narastajaco_przed: Decimal = ZERO,
     zwolniony: Decimal = ZERO,
     zwolniony_152_154: Decimal = ZERO,
+    zwolniony_zasilek_148: Decimal = ZERO,
+    zwolniony_zasilek_152_154: Decimal = ZERO,
     ryczalt: bool = False,
     natura: Decimal = ZERO,
     autorskie: Decimal = ZERO,
@@ -826,6 +832,8 @@ def wylicz(
         zasilek_platnika=zasilek_platnika,
         zwolniony_art21=zwolniony,
         zwolniony_152_154=zwolniony_152_154,
+        zwolniony_zasilek_148=zwolniony_zasilek_148,
+        zwolniony_zasilek_152_154=zwolniony_zasilek_152_154,
         natura=natura,
         kup_autorski=kup_autorski,
         ppk_pracodawcy=ppk_pracodawcy,

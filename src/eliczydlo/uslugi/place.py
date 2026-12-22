@@ -1606,6 +1606,14 @@ def _kwota_grosze(tekst: str, pole: str) -> Decimal:
     return kwota
 
 
+def _podstawa_przejeta(tekst: str | None) -> Decimal | None:
+    """Podstawa wymiaru, od której płatnik przejmuje kontynuację niezdolności; pusty tekst to brak, a nie zero."""
+    if tekst is None or not tekst.strip():
+        return None
+    # Kwota zapisuje się w bazie z dwoma miejscami (CHECK podstawa_wymiaru): „5500” i „5500,5” to 5500.00 i 5500.50.
+    return _kwota_grosze(tekst, "Podstawa wymiaru przejęta od płatnika").quantize(Decimal("0.01"))
+
+
 def _podstawa_z_etatu(conn: sqlite3.Connection, umowa: UmowaPlacowa, pierwszy: date) -> Decimal | None:
     """Podstawa emerytalna i rentowa z etatu za miesiąc listy z kartoteki podstaw tej osoby.
     Kartoteka jest jedynym źródłem tej kwoty: ta sama osoba, którą składki z działalności
@@ -2027,6 +2035,8 @@ def _licz_pozycje(
             stawki=stawki,
             zwolniony=zwolniony,
             zwolniony_152_154=zwolniony_152,
+            zwolniony_zasilek_148=zasilek_zw_148,
+            zwolniony_zasilek_152_154=zasilek_zw_152,
             ryczalt=ryczalt,
             ppk_uczestniczy=umowa.ppk == "uczestniczy",
             ppk_przychod=przychod_ppk,
@@ -2221,6 +2231,12 @@ def dodaj_pozycje_listy_plac(
         dni_przepracowane = int(dni_przepracowane_tekst)
     ekwiwalent = lista_plac.ekwiwalent_listy(conn, lista_id, umowa_id)
     if ekwiwalent is not None:
+        if ekwiwalent.podstawa_miesieczna is None:
+            raise NieprawidloweDaneError(
+                "Ekwiwalent za urlop tej umowy liczono od sumy 12 miesięcy, sprzed poprawki. Wpisz go ponownie "
+                "z miesięczną podstawą (§ 15-17) na tej roboczej liście: program nie przelicza starej kwoty sam.",
+                kod="place.ekwiwalent",
+            )
         # Ekwiwalent za urlop (art. 171 § 4 Kodeksu pracy) to wynagrodzenie tej wypłaty: składki i zaliczka liczą się od sumy.
         brutto += ekwiwalent.kwota
     pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
@@ -2517,6 +2533,91 @@ def _podstawa_zasilku(
     )
 
 
+#: Przerwa między niezdolnościami, przy której podstawa się przenosi (art. 43 ustawy zasiłkowej, „krótsza niż miesiąc
+#: kalendarzowy”). Przerwa do 27 dni jest na pewno krótsza od każdego miesiąca, ponad 31 dni na pewno dłuższa. Przerwa
+#: 28-31 dni zależy od tego, który miesiąc się liczy: program nie rozstrzyga tego sam i odmawia.
+_PRZERWA_KROTSZA_NA_PEWNO_DNI = 27
+_PRZERWA_DLUZSZA_NA_PEWNO_DNI = 31
+
+
+def _przeniesiona_podstawa(
+    conn: sqlite3.Connection, umowa_id: int, okres_od: date, podstawa_przejeta: Decimal | None
+) -> Decimal | None:
+    """Podstawa z poprzedniej niezdolności tej umowy, jeśli `okres_od` jest jej kontynuacją (art. 43).
+
+    Szuka ostatniej nieobecności (zasiłek ZUS albo wynagrodzenie na liście) kończącej się przed `okres_od`. Gdy
+    przerwa jest krótsza niż miesiąc, zwraca jej zapisaną podstawę, żeby nie liczyć nowej z 12 miesięcy. Brak
+    poprzedniej albo przerwa dłuższa niż miesiąc to `None`: nowa podstawa. Kontynuacja bez zapisanej podstawy
+    (wpis sprzed migracji 0267 albo zasiłek wypłacany przez ZUS) bierze podstawę podaną przez płatnika; bez niej to
+    odmowa, bo program nie zgaduje. Podana podstawa przy zapisanej musi być tą samą kwotą. Podana podstawa bez
+    kontynuacji (brak poprzedniej niezdolności albo przerwa dłuższa niż miesiąc) to odmowa, a nie ciche pominięcie."""
+    wiersz = conn.execute(
+        "SELECT okres_do, podstawa FROM ("
+        "SELECT okres_do, podstawa_wymiaru AS podstawa FROM nieobecnosc_listy_plac WHERE umowa_placowa_id = ? "
+        "UNION ALL "
+        "SELECT okres_do, podstawa_wymiaru FROM nieobecnosc_zus_rsa WHERE umowa_placowa_id = ?"
+        ") WHERE okres_do < ? ORDER BY okres_do DESC LIMIT 1",
+        (umowa_id, umowa_id, okres_od.isoformat()),
+    ).fetchone()
+    if wiersz is None:
+        if podstawa_przejeta is not None:
+            raise NieprawidloweDaneError(
+                f"Podstawa przejęta ({podstawa_przejeta}) podana, ale umowa nie ma wcześniejszej niezdolności w programie, "
+                f"więc nie ma kontynuacji, do której by się odnosiła. Program nie pomija jej po cichu: usuń pole.",
+                kod="place.zasilek",
+            )
+        return None
+    przerwa = (okres_od - date.fromisoformat(wiersz[0])).days - 1
+    if przerwa > _PRZERWA_DLUZSZA_NA_PEWNO_DNI:
+        if podstawa_przejeta is not None:
+            raise NieprawidloweDaneError(
+                f"Podstawa przejęta ({podstawa_przejeta}) podana, ale przerwa {przerwa} dni od niezdolności zakończonej "
+                f"{wiersz[0]} jest dłuższa niż miesiąc: to nowa niezdolność z 12 miesięcy, a podstawa przejęta się jej "
+                "nie stosuje. Usuń pole.",
+                kod="place.zasilek",
+            )
+        return None
+    if przerwa > _PRZERWA_KROTSZA_NA_PEWNO_DNI:
+        raise NieprawidloweDaneError(
+            f"Przerwa {przerwa} dni między niezdolnościami (do {wiersz[0]}) jest na granicy miesiąca kalendarzowego "
+            "(art. 43 ustawy zasiłkowej): program nie rozstrzyga, czy jest krótsza niż miesiąc. Odmowa, bez zgadywania.",
+            kod="place.zasilek",
+        )
+    if wiersz[1] is None:
+        if podstawa_przejeta is None:
+            raise NieprawidloweDaneError(
+                f"Niezdolność od {okres_od.isoformat()} jest kontynuacją niezdolności zakończonej {wiersz[0]}, której podstawa "
+                "nie jest zapisana (wpis sprzed poprawki albo zasiłek wypłacany przez ZUS). Program nie zgaduje podstawy: "
+                "podaj podstawę wymiaru przejętą od płatnika (pole „podstawa przejęta”).",
+                kod="place.zasilek",
+            )
+        return podstawa_przejeta
+    zapisana = Decimal(wiersz[1])
+    if podstawa_przejeta is not None and podstawa_przejeta != zapisana:
+        raise NieprawidloweDaneError(
+            f"Podstawa przejęta ({podstawa_przejeta}) różni się od zapisanej przy niezdolności zakończonej {wiersz[0]} "
+            f"({zapisana}). Program nie wybiera między nimi: popraw wpis albo podaj zapisaną kwotę.",
+            kod="place.zasilek",
+        )
+    return zapisana
+
+
+def _podstawa_nieobecnosci(
+    conn: sqlite3.Connection,
+    umowa_id: int,
+    okres_od: date,
+    czas_pracy_tekst: str | None,
+    podstawa_przejeta: Decimal | None,
+) -> Decimal:
+    """Podstawa wymiaru dla nowej niezdolności: przeniesiona w łańcuchu (art. 43), a w pozostałych przypadkach
+    z 12 miesięcy przed miesiącem jej powstania (art. 36 ust. 1), nie przed miesiącem należności."""
+    przeniesiona = _przeniesiona_podstawa(conn, umowa_id, okres_od, podstawa_przejeta)
+    if przeniesiona is not None:
+        return przeniesiona
+    miesiac_powstania = f"{okres_od.year:04d}-{okres_od.month:02d}"
+    return _podstawa_zasilku(conn, umowa_id, miesiac_powstania, okres_od, czas_pracy_tekst)
+
+
 def _pobiera_wynagrodzenie(cfg: Konfiguracja, jawnie: bool | None) -> bool:
     """Przełącznik „ppłatnik pobiera wynagrodzenie” (art. 3 ust. 2 u.s.u.s.): jawna wartość wołającego
     albo domyślna z `[zus] platnik_pobiera_wynagrodzenie`. Brak klucza to odmowa z jego nazwą (reguła 5)."""
@@ -2557,6 +2658,7 @@ def dodaj_nieobecnosc_zus_rsa(
     kwota_zasilku_bezrobotnego_tekst: str | None = None,
     przyczyna_100: str | None = None,
     czas_pracy_tekst: str | None = None,
+    podstawa_przejeta_tekst: str | None = None,
     dni_czesci_drugiego_rodzica_tekst: str | None = None,
     wymiar_pracy_tekst: str | None = None,
     nie_wykorzystano_urlopu_rodzicielskiego: bool | None = None,
@@ -2655,6 +2757,8 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     )
     wniosek_30a, porod = _sprawdz_wniosek_30a(wariant_wniosku, wniosek_30a_data_tekst, data_porodu_tekst)
     place_zasilki.sprawdz_pola_macierzynskiego(kod_swiadczenia, wariant_wniosku, dni_zasilku, pola_macierzynskiego)
+    if kod_swiadczenia == "311" and pola_macierzynskiego.wyrownanie_do_100:
+        _sprawdz_wyrownanie_macierzynskiego(conn, umowa_id, porod, okres_od)
     if kod_swiadczenia == "312" and rodzaj_opieki is not None:
         _sprawdz_limit_opieki(conn, umowa_id, rodzaj_opieki, okres_od, okres_do)
     zgloszonych, podstawa_liczby = _liczba_do_art_61_ust_2(conn, pierwszy.year)
@@ -2662,17 +2766,28 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     liczba_dni: int | None = None
     kwota: Decimal | None = None
     podwyzszenie_art_31: Decimal | None = None
+    wyrownanie_kwota: Decimal | None = None
+    podstawa: Decimal | None = None
+    podstawa_przejeta = _podstawa_przejeta(podstawa_przejeta_tekst)
+    if not platnik_wyplaca and podstawa_przejeta is not None:
+        raise NieprawidloweDaneError(
+            "Podstawa przejęta od płatnika nie ma zastosowania: ZUS wypłaca ten zasiłek, więc program nie liczy "
+            "jego kwoty. Usuń pole.",
+            kod="place.zasilek",
+        )
     if platnik_wyplaca:
         liczba_dni = place_zasilki.liczba_dni_zasilkowych(
             okres_od, okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu(kod_swiadczenia, na_dzien=okres_od)
         )
-        podstawa = _podstawa_zasilku(conn, umowa_id, miesiac_naleznosci, okres_od, czas_pracy_tekst)
+        podstawa = _podstawa_nieobecnosci(conn, umowa_id, okres_od, czas_pracy_tekst, podstawa_przejeta)
         if kod_swiadczenia in place_zasilki.KODY_ZASILKU_MACIERZYNSKIEGO:
             kwota = place_zasilki.kwota_macierzynskiego(
                 podstawa, liczba_dni, kod_swiadczenia, wariant_wniosku, pola_macierzynskiego, na_dzien=okres_od
             )
         else:
             kwota = place_zasilki.kwota_zasilku(podstawa, liczba_dni, stopa, na_dzien=okres_od)
+        if kod_swiadczenia == "311" and pola_macierzynskiego.wyrownanie_do_100:
+            wyrownanie_kwota = place_zasilki.kwota_wyrownania_macierzynskiego(podstawa, liczba_dni, na_dzien=okres_od)
         if kod_swiadczenia in place_zasilki.KODY_ZASILKU_MACIERZYNSKIEGO:
             # Art. 31 ust. 3a i 3c: miesięczna kwota zasiłku poniżej świadczenia rodzicielskiego podwyższana do tej kwoty,
             # za część miesiąca proporcjonalnie. Kwota zasiłku, która idzie do DRA, zawiera podwyższenie (RSA: kod 311).
@@ -2745,10 +2860,12 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             pobiera_zasilek_dla_bezrobotnych=pobiera_zasilek_dla_bezrobotnych,
             kwota_zasilku_bezrobotnego=kwota_bezrobotnego,
             przyczyna_100=przyczyna_100,
+            podstawa_wymiaru=podstawa,
             dni_czesci_drugiego_rodzica=pola_macierzynskiego.dni_czesci_drugiego_rodzica,
             wymiar_pracy=pola_macierzynskiego.wymiar_pracy,
             nie_wykorzystano_urlopu_rodzicielskiego=pola_macierzynskiego.nie_wykorzystano_urlopu_rodzicielskiego,
             wyrownanie_do_100=pola_macierzynskiego.wyrownanie_do_100,
+            wyrownanie_macierzynskiego=wyrownanie_kwota,
         )
         dziennik.zapisz(
             conn,
@@ -2951,6 +3068,33 @@ def _kwota_zasilku_bezrobotnego(pobiera: bool | None, wpisana: str) -> Decimal |
             kod="place.nieobecnosci",
         )
     return place_zasilki.zasilek_bezrobotny_po_zaliczce(parsuj_kwote(wpisana))
+
+
+def _sprawdz_wyrownanie_macierzynskiego(
+    conn: sqlite3.Connection, umowa_id: int, data_porodu: date | None, okres_od: date
+) -> None:
+    """Art. 31 ust. 4: wyrównanie do 100 % płaci się na wniosek po pierwszym roku życia dziecka, gdy w tym roku nie
+    wykorzystano ani jednego dnia zasiłku za urlop rodzicielski (319). Wcześniej program odmawia, nie wypłaca z góry."""
+    if data_porodu is None:
+        raise NieprawidloweDaneError("Wyrównanie do 100 % wymaga daty porodu.", kod="place.nieobecnosci")
+    koniec_roku = place_zasilki.koniec_pierwszego_roku_zycia(data_porodu)
+    if okres_od < koniec_roku:
+        raise NieprawidloweDaneError(
+            f"Wyrównanie do 100 % (art. 31 ust. 4) płaci się po pierwszym roku życia dziecka, czyli od "
+            f"{koniec_roku.isoformat()}. Wcześniej program odmawia.",
+            kod="place.nieobecnosci",
+        )
+    wziete = conn.execute(
+        "SELECT COUNT(*) FROM nieobecnosc_zus_rsa WHERE umowa_placowa_id = ? AND kod_swiadczenia = '319' "
+        "AND okres_od >= ? AND okres_od < ?",
+        (umowa_id, data_porodu.isoformat(), koniec_roku.isoformat()),
+    ).fetchone()[0]
+    if wziete:
+        raise NieprawidloweDaneError(
+            "W pierwszym roku życia dziecka wykorzystano zasiłek za urlop rodzicielski (319): wyrównanie do 100 % "
+            "nie przysługuje (art. 31 ust. 4).",
+            kod="place.nieobecnosci",
+        )
 
 
 def _sprawdz_wniosek_30a(
@@ -3401,6 +3545,7 @@ def dodaj_nieobecnosc_listy_plac(
     okres_do_tekst: str,
     przyczyna: str | None,
     czas_pracy_tekst: str | None,
+    podstawa_przejeta_tekst: str | None = None,
 ) -> WynikNieobecnosci:
     """Wpisuje wynagrodzenie za czas choroby pracownika na roboczej liście „wystepuja”, przed pozycją umowy.
 
@@ -3482,7 +3627,9 @@ def dodaj_nieobecnosc_listy_plac(
             f"({wykorzystane} dni na listach). Art. 92 § 4 Kodeksu pracy: te dni idą na zasiłek ZUS, nie na listę.",
             kod="place.nieobecnosci",
         )
-    podstawa = _podstawa_zasilku(conn, umowa_id, lista.miesiac_naleznosci, okres_od, czas_pracy_tekst)
+    podstawa = _podstawa_nieobecnosci(
+        conn, umowa_id, okres_od, czas_pracy_tekst, _podstawa_przejeta(podstawa_przejeta_tekst)
+    )
     kwota = place_zasilki.kwota_zasilku(podstawa, dni_platnika, stopa, na_dzien=okres_od)
     okres_do_platnika = okres_od + timedelta(days=dni_platnika - 1)
     with operacja(conn, kontekst), transakcja(conn):
@@ -3495,6 +3642,7 @@ def dodaj_nieobecnosc_listy_plac(
             okres_do=okres_do_platnika,
             liczba_dni=dni_platnika,
             kwota=kwota,
+            podstawa_wymiaru=podstawa,
         )
         dziennik.zapisz(
             conn,
@@ -3595,13 +3743,14 @@ def zapisz_ekwiwalent_urlopu_listy(
     lista_id: int,
     umowa_id: int,
     dni_tekst: str,
-    suma_wynagrodzen_tekst: str,
+    podstawa_miesieczna_tekst: str,
 ) -> WynikEkwiwalentu:
     """Wpisuje ekwiwalent za niewykorzystany urlop na roboczej liście, przed pozycją tej umowy (art. 171 § 1 i 4).
 
     Program liczy kwotę z rozporządzenia urlopowego (`place.ekwiwalent`): współczynnik z § 19 dla roku listy
-    i wymiaru etatu z umowy, ekwiwalent za dzień z § 18 ust. 1. Sumę 12 miesięcznych wynagrodzeń z § 15-17 podaje
-    płatnik. Kwota wchodzi do brutto pozycji tej umowy, więc idzie w terminie wypłaty wynagrodzenia.
+    i wymiaru etatu z umowy, ekwiwalent za dzień z § 18 ust. 1. Miesięczną podstawę z § 15-17 (stałe składniki
+    z miesiąca nabycia prawa i średnie) podaje płatnik; suma 12 miesięcy dałaby wynik 12 razy za wysoki. Kwota
+    wchodzi do brutto pozycji tej umowy, więc idzie w terminie wypłaty wynagrodzenia.
     Ponowny zapis poprawia wpis, dopóki lista jest robocza i nie ma pozycji tej umowy.
     """
     lista = _lista_robocza(conn, lista_id)
@@ -3619,15 +3768,13 @@ def zapisz_ekwiwalent_urlopu_listy(
             kod="place.ekwiwalent",
         )
     dni = _dni_tekst(dni_tekst, "Liczba dni urlopu")
-    suma = _nieujemna_kwota(suma_wynagrodzen_tekst, "Suma wynagrodzeń z 12 miesięcy")
+    podstawa = _nieujemna_kwota(podstawa_miesieczna_tekst, "Miesięczna podstawa ekwiwalentu (§ 15-17)")
     licznik, _, mianownik = umowa.wymiar_etatu.partition("/")
     wymiar = Decimal(licznik) / Decimal(mianownik)
     rok = int(lista.miesiac_naleznosci[:4])
-    # Kwota i zapis z tej samej, zaokrąglonej do 10 miejsc wartości współczynnika: wiersz odtwarza się z kolumn.
-    wspolczynnik_zapis = place_ekwiwalent.wspolczynnik_ekwiwalentu(rok, wymiar).quantize(
-        Decimal("0.0000000001"), rounding=ROUND_HALF_UP
-    )
-    kwota = place_ekwiwalent.ekwiwalent_za_dni(suma, wspolczynnik_zapis, dni)
+    # Kwota i zapis z tego samego, już zaokrąglonego do grosza współczynnika: wiersz odtwarza się z kolumn.
+    wspolczynnik_zapis = place_ekwiwalent.wspolczynnik_ekwiwalentu(rok, wymiar)
+    kwota = place_ekwiwalent.ekwiwalent_za_dni(podstawa, wspolczynnik_zapis, dni)
     istniejacy = lista_plac.ekwiwalent_listy(conn, lista_id, umowa_id)
     with operacja(conn, kontekst), transakcja(conn):
         if istniejacy is None:
@@ -3636,7 +3783,7 @@ def zapisz_ekwiwalent_urlopu_listy(
                 lista_plac_id=lista_id,
                 umowa_id=umowa_id,
                 dni=dni,
-                suma_wynagrodzen=suma,
+                podstawa_miesieczna=podstawa,
                 wspolczynnik=wspolczynnik_zapis,
                 kwota=kwota,
             )
@@ -3646,7 +3793,7 @@ def zapisz_ekwiwalent_urlopu_listy(
                 conn,
                 istniejacy.id,
                 dni=dni,
-                suma_wynagrodzen=suma,
+                podstawa_miesieczna=podstawa,
                 wspolczynnik=wspolczynnik_zapis,
                 kwota=kwota,
             )
@@ -3662,7 +3809,7 @@ def zapisz_ekwiwalent_urlopu_listy(
                 "lista_plac_id": lista_id,
                 "umowa_placowa_id": umowa_id,
                 "dni": dni,
-                "suma_wynagrodzen": str(suma),
+                "podstawa_miesieczna": str(podstawa),
                 "wspolczynnik": str(wspolczynnik_zapis),
                 "kwota": str(kwota),
             },
@@ -3806,6 +3953,19 @@ def zatwierdz_liste_plac(
             "z wypłatami, nie pustkę.",
             kod="place.lista",
         )
+    for ekwiwalent in lista_plac.ekwiwalenty_listy(conn, lista_id):
+        # Wpis sprzed 0267 liczono od sumy 12 miesięcy, czyli 12 razy za wysoko: lista z nim nie idzie do DRA ani PIT.
+        if ekwiwalent.podstawa_miesieczna is None:
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} ma ekwiwalent za urlop umowy nr {ekwiwalent.umowa_id} liczony od sumy "
+                "12 miesięcy, sprzed poprawki. Kwota jest 12 razy za wysoka, więc lista się nie zatwierdza. "
+                "Jeśli pozycji tej umowy na liście jeszcze nie ma, wpisz ekwiwalent ponownie z miesięczną podstawą. "
+                "Jeśli pozycja już jest, program nie usuwa jej ani nie przelicza: otwórz nową listę za ten sam miesiąc "
+                "i wpisz na niej ekwiwalent oraz pozycję tej umowy. Starą listę zostaw roboczą i nie zatwierdzaj jej. "
+                "Nieobecności ze starej listy nie przechodzą na nową, a chorobowe z niej nadal liczą się do limitu dni roku: "
+                "przy ich ponownym wpisie na nowej liście limit liczy je dwa razy.",
+                kod="place.ekwiwalent",
+            )
     _sprawdz_nieobecnosci_przed_zatwierdzeniem(conn, lista, pozycje)
     dnia = dzisiaj if dzisiaj is not None else date.today()
     for pozycja in pozycje:
@@ -5193,8 +5353,17 @@ def _informacja(
     zwolnione_zlecenia = Decimal(0)
     zwolnione_pracy_152 = Decimal(0)
     zwolnione_zlecenia_152 = Decimal(0)
+    zasilki_zwolnione_148 = Decimal(0)
+    zasilki_zwolnione_152 = Decimal(0)
     podstawy_152_154: set[str] = set()
+    bez_podzialu: list[place_pit11.PozycjaRoku] = []
     for p in pozycje:
+        zasilek_148 = p.zwolniony_zasilek_148
+        zasilek_152 = p.zwolniony_zasilek_152_154
+        if zasilek_148 is None or zasilek_152 is None:
+            # Wpis sprzed 0267, którego podziału nie wynika z kwot. Odmowa zbiorcza po pętli wymienia wszystkie.
+            bez_podzialu.append(p)
+            continue
         if sum((kwota for _, kwota in p.zasilki), Decimal(0)) != p.zasilek_platnika:
             raise NieprawidloweDaneError(
                 f"{imie} {nazwisko}: zasiłki na liście za {rok} r. nie zgadzają się z kartoteką "
@@ -5203,19 +5372,23 @@ def _informacja(
             )
         numer = podatki_pit11.WIERSZ_ZA_RODZAJEM[p.rodzaj]
         s = sumy.setdefault(numer, [Decimal(0), Decimal(0), Decimal(0)])
-        # Przychód zwolniony z art. 21 ust. 1 pkt 148 idzie do P_109 (P_110 pracy, P_111 zlecenia),
-        # z pkt 152–154 do P_114 (P_115 pracy, P_116 zlecenia); w wierszu zostaje tylko przychód
-        # opodatkowany. Wpłata PPK pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT),
-        # więc wchodzi do wiersza.
-        s[0] += p.brutto - p.zwolniony - p.zwolniony_152_154 + p.ppk_przychod
+        # Zwolnienie zasiłku macierzyńskiego (pkt 148 i 152–154) stoi w `zwolniony*` razem z wynagrodzeniem (limit roczny),
+        # ale zasiłek nie wchodzi do brutto. Wiersz wynagrodzenia odejmuje więc tylko część wynagrodzeniową, a część
+        # zasiłkową odejmuje wiersz 12 (niżej). Wynagrodzenie zwolnione idzie do P_110/P_111 i P_115/P_116, zasiłek do
+        # P_113 i P_117. Wpłata PPK pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT), więc wchodzi do wiersza.
+        wynagrodzenie_148 = p.zwolniony - zasilek_148
+        wynagrodzenie_152 = p.zwolniony_152_154 - zasilek_152
+        s[0] += p.brutto - wynagrodzenie_148 - wynagrodzenie_152 + p.ppk_przychod
+        zasilki_zwolnione_148 += zasilek_148
+        zasilki_zwolnione_152 += zasilek_152
         if p.rodzaj_152_154 is not None:
             podstawy_152_154.add(p.rodzaj_152_154)
         if p.rodzaj == "umowa_o_prace":
-            zwolnione_pracy += p.zwolniony
-            zwolnione_pracy_152 += p.zwolniony_152_154
+            zwolnione_pracy += wynagrodzenie_148
+            zwolnione_pracy_152 += wynagrodzenie_152
         else:
-            zwolnione_zlecenia += p.zwolniony
-            zwolnione_zlecenia_152 += p.zwolniony_152_154
+            zwolnione_zlecenia += wynagrodzenie_148
+            zwolnione_zlecenia_152 += wynagrodzenie_152
         s[1] += p.kup
         s[2] += Decimal(p.zaliczka)
         for kod, kwota in p.zasilki:
@@ -5228,6 +5401,28 @@ def _informacja(
                 podatki_pit11.WIERSZ_ZA_ZASILKIEM[kod], [Decimal(0), Decimal(0), Decimal(0)]
             )
             zasilek[0] += kwota
+    if bez_podzialu:
+        wykaz = ", ".join(f"lista za {p.miesiac_naleznosci} (pozycja nr {p.pozycja_id})" for p in bez_podzialu)
+        raise NieprawidloweDaneError(
+            f"{imie} {nazwisko}: PIT-11 za {rok} r. nie powstaje, bo dla tych pozycji program nie zna podziału "
+            "zwolnienia na zasiłek macierzyński (pkt 148 i 152–154): "
+            f"{wykaz}. Podział nie wynika z kwot tych pozycji: zwolnienie jest większe niż wynagrodzenie i PPK, "
+            "a w RSA za ten miesiąc nie ma zasiłku macierzyńskiego z kwotą na tyle. Co zrobić: sprawdź zasiłki "
+            "tej umowy w RSA za ten miesiąc. Zatwierdzonej listy program nie poprawia, więc jak wpisać podział, "
+            "rozstrzyga właściciel.",
+            kod="place.pit11",
+        )
+    # Zwolniony zasiłek macierzyński odejmuje się od wiersza 12, w którym zasiłek jest przychodem.
+    zasilek_zwolniony = zasilki_zwolnione_148 + zasilki_zwolnione_152
+    if zasilek_zwolniony:
+        numer_macierzynskiego = podatki_pit11.WIERSZ_ZA_ZASILKIEM["311"]
+        if numer_macierzynskiego not in sumy or sumy[numer_macierzynskiego][0] < zasilek_zwolniony:
+            raise NieprawidloweDaneError(
+                f"{imie} {nazwisko}: zwolnienie zasiłku macierzyńskiego za {rok} r. jest większe niż zasiłek w wierszu 12. "
+                "PIT-11 nie powstaje z rozjechanych danych.",
+                kod="place.pit11",
+            )
+        sumy[numer_macierzynskiego][0] -= zasilek_zwolniony
     wiersze = {
         numer: podatki_pit11.Wiersz(przychod=s[0], kup=s[1], zaliczka=int(s[2]))
         for numer, s in sumy.items()
@@ -5257,10 +5452,12 @@ def _informacja(
         skladki_spoleczne=sum((p.skladki_spoleczne for p in pozycje), Decimal(0)),
         zdrowotna=sum((p.zdrowotna for p in pozycje), Decimal(0)),
         zwolnione=podatki_pit11.ZwolnieniePit11(
-            razem=zwolnione_pracy + zwolnione_zlecenia,
+            razem=zwolnione_pracy + zwolnione_zlecenia + zasilki_zwolnione_148,
             stosunek_pracy=zwolnione_pracy,
             zlecenie=zwolnione_zlecenia,
-            razem_152_154=zwolnione_pracy_152 + zwolnione_zlecenia_152,
+            razem_152_154=zwolnione_pracy_152 + zwolnione_zlecenia_152 + zasilki_zwolnione_152,
+            zasilek_148=zasilki_zwolnione_148,
+            zasilek_152_154=zasilki_zwolnione_152,
             stosunek_pracy_152_154=zwolnione_pracy_152,
             zlecenie_152_154=zwolnione_zlecenia_152,
             podstawy_152_154=frozenset(podstawy_152_154),

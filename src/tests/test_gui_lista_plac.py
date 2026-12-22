@@ -437,8 +437,8 @@ def test_ewidencja_z_okna_zapisuje_wiersz_listy(qtbot, tmp_path, pomost_zadan, m
 
 
 def test_ekwiwalent_z_okna_zapisuje_wiersz_listy(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    """Ekwiwalent za urlop z okna: 5 dni przy sumie 72 000 zł daje 17 075,10 zł (art. 171 KP, § 19 rozporządzenia
-    urlopowego, wymiar 1/1). Ta sama liczba co w testach usługi, więc okno nie liczy po swojemu."""
+    """Ekwiwalent za urlop z okna: 5 dni przy miesięcznej podstawie 6 000 zł daje 1 434,03 zł (art. 171 KP, § 19
+    rozporządzenia urlopowego, wymiar 1/1). Ta sama liczba co w testach usługi, więc okno nie liczy po swojemu."""
     cfg = _cfg(tmp_path)
     sciezka_bazy = tmp_path / "test.db"
     lista_id = _zasiej(cfg, sciezka_bazy, z_pozycja=False)
@@ -459,14 +459,14 @@ def test_ekwiwalent_z_okna_zapisuje_wiersz_listy(qtbot, tmp_path, pomost_zadan, 
             _DodajEkwiwalentDialog,
             umowa_id,
             _dni="5",
-            _suma="72000,00",
+            _podstawa="6000,00",
         )
 
         ekran._dodaj_ekwiwalent()
 
-        zapytanie = "SELECT dni, suma_wynagrodzen, kwota FROM ekwiwalent_urlopu_listy"
+        zapytanie = "SELECT dni, podstawa_miesieczna, kwota FROM ekwiwalent_urlopu_listy"
         qtbot.waitUntil(lambda: bool(_wiersze_bazy(sciezka_bazy, zapytanie)), timeout=5000)
-        assert _wiersze_bazy(sciezka_bazy, zapytanie) == [(5, "72000.00", "17075.10")]
+        assert _wiersze_bazy(sciezka_bazy, zapytanie) == [(5, "6000.00", "1434.03")]
     finally:
         watek.zatrzymaj()
         watek.wait()

@@ -60,6 +60,8 @@ KWOTY_POZYCJI: tuple[str, ...] = (
     "zasilek_platnika",
     "zwolniony_art21",
     "zwolniony_152_154",
+    "zwolniony_zasilek_148",
+    "zwolniony_zasilek_152_154",
     "natura",
     "kup_autorski",
     "ppk_pracodawcy",
@@ -134,6 +136,12 @@ class PozycjaListy:
     zasilek_platnika: Decimal
     zwolniony_art21: Decimal
     zwolniony_152_154: Decimal
+    #: Część `zwolniony_art21` przypadająca na zasiłek macierzyński (PIT-11 P_113); reszta to wynagrodzenie.
+    #: None: wpis sprzed migracji 0267 bez podziału, którego program nie zgaduje.
+    zwolniony_zasilek_148: Decimal | None
+    #: Część `zwolniony_152_154` przypadająca na zasiłek macierzyński (PIT-11 P_117); reszta to wynagrodzenie.
+    #: None: jak przy `zwolniony_zasilek_148`.
+    zwolniony_zasilek_152_154: Decimal | None
     natura: Decimal
     kup_autorski: Decimal
     ppk_pracodawcy: Decimal
@@ -270,10 +278,20 @@ def ustaw_kod_tytulu(conn: sqlite3.Connection, pozycja_id: int, kod_tytulu: str)
     )
 
 
+_INDEKS_KWOTY = {nazwa: indeks for indeks, nazwa in enumerate(KWOTY_POZYCJI, start=3)}
+_PODZIAL_ZASILKU = frozenset({"zwolniony_zasilek_148", "zwolniony_zasilek_152_154"})
+
+
+def _kwota_podzialu(surowa: str | None) -> Decimal | None:
+    # NULL to wpis bez podziału zwolnienia: zero udawałoby fakt, którego program nie zna.
+    return None if surowa is None else Decimal(surowa)
+
+
 def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
     wartosci = {
         nazwa: Decimal(w[indeks])
         for indeks, nazwa in enumerate(KWOTY_POZYCJI, start=3)
+        if nazwa not in _PODZIAL_ZASILKU
     }
     # `kod_tytulu`, `data_rachunku` i `dni_przepracowane` są ostatnimi kolumnami zapytania.
     kod_tytulu, data_rachunku, dni = w[-3], w[-2], w[-1]
@@ -282,6 +300,8 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         lista_plac_id=int(w[1]),
         umowa_id=int(w[2]),
         **wartosci,
+        zwolniony_zasilek_148=_kwota_podzialu(w[_INDEKS_KWOTY["zwolniony_zasilek_148"]]),
+        zwolniony_zasilek_152_154=_kwota_podzialu(w[_INDEKS_KWOTY["zwolniony_zasilek_152_154"]]),
         kod_tytulu=None if kod_tytulu is None else str(kod_tytulu),
         data_rachunku=None if data_rachunku is None else date.fromisoformat(data_rachunku),
         dni_przepracowane=None if dni is None else int(dni),
@@ -687,11 +707,12 @@ def wstaw_nieobecnosc(
     okres_do: date,
     liczba_dni: int,
     kwota: Decimal,
+    podstawa_wymiaru: Decimal,
 ) -> int:
     kursor = conn.execute(
         "INSERT INTO nieobecnosc_listy_plac (lista_plac_id, umowa_placowa_id, "
-        "kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota, podstawa_wymiaru) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (
             lista_plac_id,
             umowa_id,
@@ -700,6 +721,7 @@ def wstaw_nieobecnosc(
             okres_do.isoformat(),
             liczba_dni,
             str(kwota),
+            str(podstawa_wymiaru),
         ),
     )
     return wymagany_lastrowid(kursor)
@@ -867,12 +889,13 @@ class EkwiwalentListy:
     lista_plac_id: int
     umowa_id: int
     dni: int
-    suma_wynagrodzen: Decimal
+    #: Miesięczna podstawa z § 15-17. `None` dla wpisu sprzed migracji 0267 (liczonego od sumy 12 miesięcy).
+    podstawa_miesieczna: Decimal | None
     wspolczynnik: Decimal
     kwota: Decimal
 
 
-_KOLUMNY_EKWIWALENTU = "id, lista_plac_id, umowa_placowa_id, dni, suma_wynagrodzen, wspolczynnik, kwota"
+_KOLUMNY_EKWIWALENTU = "id, lista_plac_id, umowa_placowa_id, dni, podstawa_miesieczna, wspolczynnik, kwota"
 
 
 def _z_wiersza_ekwiwalentu(w: tuple) -> EkwiwalentListy:
@@ -881,7 +904,7 @@ def _z_wiersza_ekwiwalentu(w: tuple) -> EkwiwalentListy:
         lista_plac_id=int(w[1]),
         umowa_id=int(w[2]),
         dni=int(w[3]),
-        suma_wynagrodzen=Decimal(w[4]),
+        podstawa_miesieczna=None if w[4] is None else Decimal(w[4]),
         wspolczynnik=Decimal(w[5]),
         kwota=Decimal(w[6]),
     )
@@ -904,20 +927,29 @@ def ekwiwalenty_listy(conn: sqlite3.Connection, lista_id: int) -> list[Ekwiwalen
     return [_z_wiersza_ekwiwalentu(w) for w in wiersze]
 
 
+#: CHECK `wspolczynnik` w migracji 0267 wymaga dokładnie dziesięciu miejsc po przecinku, jak w 0153. Współczynnik
+#: liczony jest i publikowany do grosza (20,92), więc do bazy idzie z dopełnieniem zerami, a kwota z niego liczy się wcześniej.
+_MIEJSC_WSPOLCZYNNIKA = Decimal("0.0000000001")
+
+
+def _wspolczynnik_zapis(wspolczynnik: Decimal) -> str:
+    return format(wspolczynnik.quantize(_MIEJSC_WSPOLCZYNNIKA), "f")
+
+
 def wstaw_ekwiwalent(
     conn: sqlite3.Connection,
     *,
     lista_plac_id: int,
     umowa_id: int,
     dni: int,
-    suma_wynagrodzen: Decimal,
+    podstawa_miesieczna: Decimal,
     wspolczynnik: Decimal,
     kwota: Decimal,
 ) -> int:
     kursor = conn.execute(
-        "INSERT INTO ekwiwalent_urlopu_listy (lista_plac_id, umowa_placowa_id, dni, suma_wynagrodzen, "
+        "INSERT INTO ekwiwalent_urlopu_listy (lista_plac_id, umowa_placowa_id, dni, podstawa_miesieczna, "
         "wspolczynnik, kwota) VALUES (?, ?, ?, ?, ?, ?)",
-        (lista_plac_id, umowa_id, dni, str(suma_wynagrodzen), str(wspolczynnik), str(kwota)),
+        (lista_plac_id, umowa_id, dni, str(podstawa_miesieczna), _wspolczynnik_zapis(wspolczynnik), str(kwota)),
     )
     return wymagany_lastrowid(kursor)
 
@@ -927,13 +959,13 @@ def aktualizuj_ekwiwalent(
     ekwiwalent_id: int,
     *,
     dni: int,
-    suma_wynagrodzen: Decimal,
+    podstawa_miesieczna: Decimal,
     wspolczynnik: Decimal,
     kwota: Decimal,
 ) -> None:
     conn.execute(
-        "UPDATE ekwiwalent_urlopu_listy SET dni = ?, suma_wynagrodzen = ?, wspolczynnik = ?, kwota = ? WHERE id = ?",
-        (dni, str(suma_wynagrodzen), str(wspolczynnik), str(kwota), ekwiwalent_id),
+        "UPDATE ekwiwalent_urlopu_listy SET dni = ?, podstawa_miesieczna = ?, wspolczynnik = ?, kwota = ? WHERE id = ?",
+        (dni, str(podstawa_miesieczna), _wspolczynnik_zapis(wspolczynnik), str(kwota), ekwiwalent_id),
     )
 
 

@@ -61,8 +61,9 @@ def test_319_czesciowo_drugiego_rodzica_wazy_stopy_po_dniach():
     assert kwota == Decimal("4660.00")
 
 
-def test_przypadek_wyrownanie_do_100_dolicza_roznice_za_urlop_macierzynski():
-    # 311 przy wniosku z art. 30a: 81,5 % × 6000 = 4890,00; wyrównanie do 100 % (art. 31 ust. 4) to 18,5 % × 6000 = 1110,00.
+def test_wyrownanie_do_100_nie_wchodzi_do_kwoty_miesiecznej():
+    # 311 przy wniosku z art. 30a: 81,5 % × 6000 = 4890,00 również z wnioskiem o wyrównanie. Wyrównanie do 100 %
+    # (art. 31 ust. 4) to 18,5 % × 6000 = 1110,00, osobna kwota płatna po pierwszym roku życia dziecka.
     bez = zasilki.kwota_macierzynskiego(
         PODSTAWA, 30, "311", "art_30a", _pola(dni_czesci=None, wymiar=None, nie_wykorzystano=None, wyrownanie=False),
         na_dzien=DZIEN,
@@ -72,8 +73,13 @@ def test_przypadek_wyrownanie_do_100_dolicza_roznice_za_urlop_macierzynski():
         na_dzien=DZIEN,
     )
     assert bez == Decimal("4890.00")
-    assert z - bez == Decimal("1110.00")
-    assert z == Decimal("6000.00")
+    assert z == Decimal("4890.00")
+    assert zasilki.kwota_wyrownania_macierzynskiego(PODSTAWA, 30, na_dzien=DZIEN) == Decimal("1110.00")
+
+
+def test_pierwszy_rok_zycia_przechodzi_na_1_marca_po_29_lutego():
+    assert zasilki.koniec_pierwszego_roku_zycia(date(2025, 10, 20)) == date(2026, 10, 20)
+    assert zasilki.koniec_pierwszego_roku_zycia(date(2024, 2, 29)) == date(2025, 3, 1)
 
 
 def test_zmniejszenie_przy_laczeniu_z_praca_pol_etatu_ust_4a():

@@ -5605,6 +5605,7 @@ def dodaj_nieobecnosc_listy_plac(
     okres_do_tekst: str,
     przyczyna: str | None,
     czas_pracy_tekst: str | None,
+    podstawa_przejeta_tekst: str | None = None,
 ) -> uslugi_place.WynikNieobecnosci:
     """Wynagrodzenie za czas choroby (331) na roboczej liście „wystepuja”, przed pozycją tej umowy: ta sama
     funkcja co CLI `place lista nieobecnosc`. Kwotę liczy usługa; okno i strona przekazują napisy z formularza
@@ -5620,6 +5621,7 @@ def dodaj_nieobecnosc_listy_plac(
         okres_do_tekst=okres_do_tekst,
         przyczyna=przyczyna,
         czas_pracy_tekst=czas_pracy_tekst,
+        podstawa_przejeta_tekst=podstawa_przejeta_tekst,
     )
 
 
@@ -5654,7 +5656,7 @@ def zapisz_ekwiwalent_urlopu_listy(
     lista_id: int,
     umowa_id: int,
     dni_tekst: str,
-    suma_wynagrodzen_tekst: str,
+    podstawa_miesieczna_tekst: str,
 ) -> uslugi_place.WynikEkwiwalentu:
     """Ekwiwalent za niewykorzystany urlop na roboczej liście (art. 171 Kodeksu pracy): ta sama funkcja co CLI
     `place lista ekwiwalent`. Okno i strona przekazują napisy z formularza."""
@@ -5665,7 +5667,7 @@ def zapisz_ekwiwalent_urlopu_listy(
         lista_id=lista_id,
         umowa_id=umowa_id,
         dni_tekst=dni_tekst,
-        suma_wynagrodzen_tekst=suma_wynagrodzen_tekst,
+        podstawa_miesieczna_tekst=podstawa_miesieczna_tekst,
     )
 
 
@@ -10314,6 +10316,7 @@ def dodaj_nieobecnosc_zus_rsa(
     kwota_zasilku_bezrobotnego_tekst: str | None = None,
     przyczyna_100: str | None = None,
     czas_pracy_tekst: str | None = None,
+    podstawa_przejeta_tekst: str | None = None,
     dni_czesci_drugiego_rodzica_tekst: str | None = None,
     wymiar_pracy_tekst: str | None = None,
     nie_wykorzystano_urlopu_rodzicielskiego: bool | None = None,
@@ -10347,6 +10350,7 @@ def dodaj_nieobecnosc_zus_rsa(
         kwota_zasilku_bezrobotnego_tekst=kwota_zasilku_bezrobotnego_tekst,
         przyczyna_100=przyczyna_100,
         czas_pracy_tekst=czas_pracy_tekst,
+        podstawa_przejeta_tekst=podstawa_przejeta_tekst,
         dni_czesci_drugiego_rodzica_tekst=dni_czesci_drugiego_rodzica_tekst,
         wymiar_pracy_tekst=wymiar_pracy_tekst,
         nie_wykorzystano_urlopu_rodzicielskiego=nie_wykorzystano_urlopu_rodzicielskiego,

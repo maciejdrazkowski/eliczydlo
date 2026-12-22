@@ -276,6 +276,7 @@ def dodaj_nieobecnosc(
     okres_do: str = Form(""),
     przyczyna: str = Form(""),
     czas_pracy: str = Form(""),
+    podstawa_przejeta: str = Form(""),
 ) -> Response:
     """Wynagrodzenie za czas choroby na liście: ta sama funkcja co CLI `place lista nieobecnosc`. Kwotę i limit
     dni liczy usługa. Rodzaj stały, bo strona ma tylko chorobę; odmowa wraca jako komunikat."""
@@ -294,6 +295,7 @@ def dodaj_nieobecnosc(
             okres_do_tekst=okres_do.strip(),
             przyczyna=przyczyna.strip() or None,
             czas_pracy_tekst=czas_pracy.strip() or None,
+            podstawa_przejeta_tekst=podstawa_przejeta.strip() or None,
         )
         tekst = f"Dopisano nieobecność nr {wynik.id} do listy nr {lid}: płatnik płaci {wynik.dni_platnika} dni."
         if wynik.dni_zasilku:
@@ -354,12 +356,12 @@ def zapisz_ekwiwalent(
     lista_id: str = Form(""),
     umowa_id: str = Form(""),
     dni: str = Form(""),
-    suma_wynagrodzen: str = Form(""),
+    podstawa_miesieczna: str = Form(""),
 ) -> Response:
     """Ekwiwalent za niewykorzystany urlop na liście: ta sama funkcja co CLI `place lista ekwiwalent`."""
 
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"umowa": umowa_id, "dni urlopu": dni, "suma wynagrodzeń": suma_wynagrodzen})
+        uzupelnij({"umowa": umowa_id, "dni urlopu": dni, "miesięczna podstawa": podstawa_miesieczna})
         lid = _id(lista_id, "lista płac")
         wynik = polecenia.zapisz_ekwiwalent_urlopu_listy(
             kon.cfg,
@@ -368,7 +370,7 @@ def zapisz_ekwiwalent(
             lista_id=lid,
             umowa_id=_id(umowa_id, "umowa"),
             dni_tekst=dni.strip(),
-            suma_wynagrodzen_tekst=suma_wynagrodzen.strip(),
+            podstawa_miesieczna_tekst=podstawa_miesieczna.strip(),
         )
         return f"Zapisano ekwiwalent nr {wynik.id} na liście nr {lid}: {wynik.dni} dni."
 

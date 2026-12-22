@@ -13810,6 +13810,7 @@ def _polecenie_place_lista_nieobecnosc(args: argparse.Namespace) -> int:
             okres_do_tekst=args.do,
             przyczyna=args.przyczyna,
             czas_pracy_tekst=args.czas_pracy,
+            podstawa_przejeta_tekst=args.podstawa_przejeta,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -13864,7 +13865,7 @@ def _polecenie_place_lista_ekwiwalent(args: argparse.Namespace) -> int:
             lista_id=args.lista,
             umowa_id=args.umowa,
             dni_tekst=args.dni,
-            suma_wynagrodzen_tekst=args.suma_wynagrodzen,
+            podstawa_miesieczna_tekst=args.podstawa_miesieczna,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -13905,6 +13906,7 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
             kwota_zasilku_bezrobotnego_tekst=args.kwota_zasilku_bezrobotnego,
             przyczyna_100=args.przyczyna_100,
             czas_pracy_tekst=args.czas_pracy,
+            podstawa_przejeta_tekst=args.podstawa_przejeta,
             dni_czesci_drugiego_rodzica_tekst=args.dni_czesci_drugiego_rodzica,
             wymiar_pracy_tekst=args.wymiar_pracy,
             nie_wykorzystano_urlopu_rodzicielskiego=_tak_nie(args.nie_wykorzystano_urlopu_rodzicielskiego),
@@ -20213,6 +20215,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     place_zasilek_dodaj.add_argument(
+        "--podstawa-przejeta",
+        metavar="KWOTA",
+        help=(
+            "przy kontynuacji niezdolności, której poprzedni wpis nie ma zapisanej podstawy (sprzed 0267 albo ZUS): "
+            "podstawa wymiaru od płatnika, art. 43; bez niej odmowa"
+        ),
+    )
+    place_zasilek_dodaj.add_argument(
         "--dni-czesci-drugiego-rodzica",
         metavar="N",
         help=(
@@ -20341,6 +20351,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--czas-pracy", required=True, metavar="ODPOWIEDZI",
         help="za 12 miesięcy przed miesiącem należności, po średniku: RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA]",
     )
+    place_lista_nieobecnosc.add_argument(
+        "--podstawa-przejeta",
+        metavar="KWOTA",
+        help=(
+            "przy kontynuacji niezdolności, której poprzedni wpis nie ma zapisanej podstawy (sprzed 0267 albo ZUS): "
+            "podstawa wymiaru od płatnika, art. 43; bez niej odmowa"
+        ),
+    )
     place_lista_ewidencja = place_lista_sub.add_parser(
         "ewidencja",
         help="ewidencja czasu pracy pracownika za miesiąc listy (art. 149 § 1 KP); bez niej nie ma wynagrodzenia za czas choroby",
@@ -20361,8 +20379,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_ekwiwalent.add_argument("--umowa", type=int, required=True)
     place_lista_ekwiwalent.add_argument("--dni", required=True, metavar="N", help="niewykorzystane dni urlopu")
     place_lista_ekwiwalent.add_argument(
-        "--suma-wynagrodzen", required=True, metavar="KWOTA",
-        help="suma miesięcznych wynagrodzeń z 12 miesięcy (§ 15-17 rozporządzenia urlopowego), np. 72000,00",
+        "--podstawa-miesieczna", required=True, metavar="KWOTA",
+        help="miesięczna podstawa wynagrodzenia (§ 15-17 rozporządzenia urlopowego), np. 6000,00",
     )
     place_lista_nieobecnosc_usun = place_lista_sub.add_parser(
         "nieobecnosc-usun", help="usuń nieobecność z roboczej listy, dopóki nie ma na niej pozycji tej umowy"
