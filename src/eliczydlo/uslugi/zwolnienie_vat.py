@@ -540,15 +540,10 @@ class _Rok:
     ocena: UtrataWRoku | NieustalonaUtrata | None
 
 
-def _niepewna_sprzedaz_skladnika(
-    conn: sqlite3.Connection, rok: int, wiersze: tuple[_Wiersz, ...], przekroczenie: Przekroczenie
-) -> str | None:
-    """Powod, gdy przed dniem przekroczenia (włącznie) jest zbycie składnika fakturą z kilkoma pozycjami.
-
-    Taka faktura wchodzi do sumy w całości, bo program nie zna kwoty samego składnika, więc suma jest
-    zawyżona i dzień przekroczenia może być wcześniejszy niż w rzeczywistości. Wtedy utraty nie orzeka się.
-    Wiersze po przekroczeniu nie zmieniają dnia utraty, więc nie są tu brane pod uwagę. `None`: nic takiego nie ma."""
-    niepewne = {
+def _niepewne_skladniki(conn: sqlite3.Connection, rok: int) -> dict[int, str]:
+    """Wiersze rejestru roku, których faktura jest zbyciem składnika majątkowego i ma kilka pozycji.
+    Kwota składnika jest nieznana, a cała faktura wchodzi do sumy. Zwraca id wiersza i numer faktury."""
+    return {
         int(wiersz[0]): str(wiersz[1])
         for wiersz in conn.execute(
             "SELECT r.id, r.dowod_sprzedazy FROM rejestr_vat_sprzedaz r "
@@ -561,6 +556,17 @@ def _niepewna_sprzedaz_skladnika(
             (f"{rok:04d}-%",),
         ).fetchall()
     }
+
+
+def _niepewna_sprzedaz_skladnika(
+    conn: sqlite3.Connection, rok: int, wiersze: tuple[_Wiersz, ...], przekroczenie: Przekroczenie
+) -> str | None:
+    """Powod, gdy przed dniem przekroczenia (włącznie) jest zbycie składnika fakturą z kilkoma pozycjami.
+
+    Taka faktura wchodzi do sumy w całości, bo program nie zna kwoty samego składnika, więc suma jest
+    zawyżona i dzień przekroczenia może być wcześniejszy niż w rzeczywistości. Wtedy utraty nie orzeka się.
+    Wiersze po przekroczeniu nie zmieniają dnia utraty, więc nie są tu brane pod uwagę. `None`: nic takiego nie ma."""
+    niepewne = _niepewne_skladniki(conn, rok)
     for wiersz in wiersze:
         if wiersz.id in niepewne:
             return (
@@ -617,7 +623,7 @@ def _czynny_od_poczatku_roku(conn: sqlite3.Connection, rok: int) -> bool:
 
 def utrata_z_roku_poprzedniego(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int
-) -> UtrataPrawaWRoku | None:
+) -> UtrataPrawaWRoku | NieustalonaUtrata | None:
     """Zwolnienie z art. 113 ust. 1 nie przysługuje w `rok`, bo suma roku `rok - 1`
     przekroczyła limit (ust. 1 i 11). Jedno źródło dla licznika, statusu na dzień,
     ostrzeżenia przy fakturze, skrzynki i osi progu.
@@ -625,7 +631,8 @@ def utrata_z_roku_poprzedniego(
     Odpowiedź nie zależy od statusu na dziś: rejestracja VAT-R po dniu utraty
     nie przywraca zwolnienia (ust. 11), a `status_vat_na_dzien` czyta statusy
     dni sprzed rejestracji. Brak stawek roku poprzedniego też `None`, a nie
-    zgadywany wynik."""
+    zgadywany wynik. `NieustalonaUtrata` z powodem: suma przekracza limit tylko razem
+    z fakturami z kilkoma pozycjami, które są zbyciem składnika; bez nich mieści się w limicie."""
     if cfg.data_rozpoczecia.year > rok - 1:
         return None
     # VAT obowiązywał już 1 stycznia `rok`: zwolnienia w tym roku nie ma, więc nie ma czego utracić.
@@ -635,17 +642,32 @@ def utrata_z_roku_poprzedniego(
         return None
     try:
         limit_poprzedni = _limit_roku_poprzedniego(cfg, rok - 1)
-        suma_poprzednia = _suma(_wiersze_roku(conn, rok - 1))
+        wiersze = _wiersze_roku(conn, rok - 1)
     except PodatkiError as blad:
         if blad.kod != _KOD_BRAK_STAWEK:
             raise
         return None
-    if suma_poprzednia <= limit_poprzedni:
+    przekroczenie = _pierwsze_przekroczenie(wiersze, limit_poprzedni)
+    if przekroczenie is None:
         return None
+    niepewne = _niepewne_skladniki(conn, rok - 1)
+    suma_bez_niepewnych = _suma(tuple(w for w in wiersze if w.id not in niepewne))
+    if suma_bez_niepewnych <= limit_poprzedni:
+        # Bez faktur ze zbyciem składnika suma mieści się w limicie, a z nimi go przekracza: program nie zna
+        # kwoty składnika, więc nie orzeka o utracie w `rok`.
+        numery = ", ".join(niepewne[w.id] for w in wiersze if w.id in niepewne)
+        return NieustalonaUtrata(
+            przekroczenie=przekroczenie,
+            powod=(
+                f"Zbycie składnika majątkowego w fakturze z kilkoma pozycjami w {rok - 1} r. ({numery}): "
+                "program nie zna kwoty składnika, a suma zawiera całą fakturę. Bez takich faktur suma "
+                f"mieści się w limicie, z nimi go przekracza, więc nie orzeka o utracie zwolnienia w {rok} r."
+            ),
+        )
     return UtrataPrawaWRoku(
         rok=rok,
         rok_utraty=rok - 1,
-        suma=suma_poprzednia,
+        suma=_suma(wiersze),
         limit=limit_poprzedni,
     )
 
@@ -692,7 +714,7 @@ def status_vat_na_dzien(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date
     Bez utraty w roku wynik to status z profilu na `dzien`."""
     utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=dzien.year)
     if utrata_poprzednia is not None:
-        return _status_po_utracie_z_roku_poprzedniego(cfg, conn, dzien)
+        return _status_z_roku_poprzedniego(conn, dzien, utrata_poprzednia)
     try:
         dane = _rok(cfg, conn, dzien.year)
     except PodatkiError as blad:
@@ -702,21 +724,23 @@ def status_vat_na_dzien(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date
     return _status_na_dzien(cfg, conn, dzien, dane)
 
 
-def _status_po_utracie_z_roku_poprzedniego(
-    cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date
+def _status_z_roku_poprzedniego(
+    conn: sqlite3.Connection, dzien: date, utrata: UtrataPrawaWRoku | NieustalonaUtrata
 ) -> str:
-    """Status w roku po utracie zwolnienia z roku poprzedniego (art. 113 ust. 1 i 11).
+    """Status w roku po przekroczeniu limitu w roku poprzednim (art. 113 ust. 1 i 11).
 
     Zwolnienie nie przysługuje przez cały rok (nie tylko od 1 stycznia), więc status
     na `dzien` to status z profilu obowiązującego tego dnia: `czynny`, gdy VAT
-    obowiązuje, a w pozostałych przypadkach `utrata` (zwolnienia nie ma, a VAT-R
-    nie była zgłoszona przed dniem utraty, art. 96 ust. 5 pkt 2). Brak profilu
-    obejmującego `dzien` to `nieustalony`: program nie wie, czym firma była."""
+    obowiązuje. Przy pewnej utracie pozostałe dni to `utrata` (zwolnienia nie ma, a VAT-R
+    nie była zgłoszona przed dniem utraty, art. 96 ust. 5 pkt 2). Przy niepewnej ocenie program
+    nie orzeka: `nieustalony`. Brak profilu obejmującego `dzien` to `nieustalony`."""
     okres = podatki_status_vat.na_dzien(conn, dzien)
     if okres is None:
         return "nieustalony"
     if okres.status_vat == "czynny":
         return "czynny"
+    if isinstance(utrata, NieustalonaUtrata):
+        return "nieustalony"
     return "utrata"
 
 
@@ -768,12 +792,16 @@ def _dzien_obowiazku_faktury(dane: DaneFaktury) -> date:
     )
 
 
-def _ostrzezenie_nieustalone_po_utracie(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> tuple[str, ...]:
-    """Ostrzeżenie dla faktury zwolnionej w roku po utracie zwolnienia z roku poprzedniego,
-    gdy program nie wie, czym firma była tego dnia. Znany status daje odmowę
-    (`odmowa_zw_po_przekroczeniu`), nie ostrzeżenie."""
-    if _status_po_utracie_z_roku_poprzedniego(cfg, conn, dzien) != "nieustalony":
+def _ostrzezenie_nieustalone_po_utracie(
+    conn: sqlite3.Connection, dzien: date, utrata: UtrataPrawaWRoku | NieustalonaUtrata
+) -> tuple[str, ...]:
+    """Ostrzeżenie dla faktury zwolnionej w roku po przekroczeniu limitu w roku poprzednim, gdy program
+    nie wie, czy zwolnienie działa tego dnia. Znany status daje odmowę (`odmowa_zw_po_przekroczeniu`),
+    nie ostrzeżenie."""
+    if _status_z_roku_poprzedniego(conn, dzien, utrata) != "nieustalony":
         return ()
+    if isinstance(utrata, NieustalonaUtrata) and utrata.powod is not None:
+        return (f"{utrata.powod} Sprawdź przed wystawieniem faktury bez VAT.",)
     return (
         f"Nie wiadomo, czym firma była 1 stycznia {dzien.year} r.: suma {dzien.year - 1} r. "
         "przekroczyła limit, a żaden profil nie obejmuje tego dnia. Sprawdź profil, "
@@ -795,8 +823,9 @@ def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: D
         # Faktura SME nie podlega limitowi krajowemu z art. 113 (zob. `odmowa_zw_po_przekroczeniu`).
         return ()
     dzien = _dzien_obowiazku_faktury(dane)
-    if utrata_z_roku_poprzedniego(cfg, conn, rok=dzien.year) is not None:
-        return _ostrzezenie_nieustalone_po_utracie(cfg, conn, dzien)
+    utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=dzien.year)
+    if utrata_poprzednia is not None:
+        return _ostrzezenie_nieustalone_po_utracie(conn, dzien, utrata_poprzednia)
     try:
         rok = _rok(cfg, conn, dzien.year)
     except PodatkiError as blad:
@@ -837,7 +866,9 @@ def odmowa_zw_po_przekroczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, dane
     dzien = _dzien_obowiazku_faktury(dane)
     utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=dzien.year)
     if utrata_poprzednia is not None:
-        if _status_po_utracie_z_roku_poprzedniego(cfg, conn, dzien) == "nieustalony":
+        if isinstance(utrata_poprzednia, NieustalonaUtrata):
+            return None
+        if _status_z_roku_poprzedniego(conn, dzien, utrata_poprzednia) == "nieustalony":
             return None
         return (
             f"Zwolnienie z VAT nie przysługuje w {dzien.year} r. (art. 113 ust. 1 i 11 ustawy "
@@ -970,7 +1001,11 @@ def _granica_bez_zwolnienia(
     Granica to para, nie sama data: w dniu przekroczenia sprzedaż zarejestrowana wcześniej (mniejsze id,
     ten sam porządek co `_wiersze_roku`) była przed czynnością przekraczającą i zwolnienie na niej zostaje.
     `None` też przy niepewnej utracie z powodem (`NieustalonaUtrata.powod`): dzień zależy od kwoty składnika."""
-    if utrata_z_roku_poprzedniego(cfg, conn, rok=rok) is not None:
+    utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=rok)
+    if isinstance(utrata_poprzednia, NieustalonaUtrata):
+        # Niepewna utrata z roku poprzedniego nie daje granicy: program nie wie, czy zwolnienie w ogóle było.
+        return None
+    if utrata_poprzednia is not None:
         return (date(rok, 1, 1), 0)
     try:
         dane = _rok(cfg, conn, rok)
