@@ -386,7 +386,9 @@ def zapisz_blok_cz2(
     blok_iii = _el(dokument, "III")
     _el(blok_iii, "p1", _kwota("Przychód za rok poprzedni (III.1)", cz2.przychod))
     _el(blok_iii, "p2", _kwota("Podstawa na rok (III.2)", cz2.podstawa))
-    _el(blok_iii, "p3", _kwota("Dochód za rok poprzedni (III.3)", cz2.dochod))
+    # Strata za rok poprzedni idzie jako 0,00, tak jak w bloku XI (`dochod_do_bloku_xi`): pole dochodu
+    # zasad ogólnych nie przyjmuje kwoty ujemnej.
+    _el(blok_iii, "p3", _kwota("Dochód za rok poprzedni (III.3)", dochod_do_bloku_xi(cz2.dochod)))
 
     # Karta i ryczałt (p1-p4) nie dotyczą zasad ogólnych: zera, jak w pozostałych blokach DRA.
     blok_iv = _el(dokument, "IV")
@@ -394,7 +396,7 @@ def zapisz_blok_cz2(
     for nr in range(1, 5):
         _el(blok_iv, f"p{nr}", zero)
     _el(blok_iv, "p5", _kwota("Przychód zasady ogólne (IV.5)", cz2.przychod))
-    _el(blok_iv, "p6", _kwota("Dochód zasady ogólne (IV.6)", cz2.dochod))
+    _el(blok_iv, "p6", _kwota("Dochód zasady ogólne (IV.6)", dochod_do_bloku_xi(cz2.dochod)))
 
     _el(_el(dokument, "V"), "p1", data_wypelnienia.isoformat())
 

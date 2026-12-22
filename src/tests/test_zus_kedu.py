@@ -1523,3 +1523,24 @@ def test_dra_cz2_w_generatorze_odmawia_formy_spoza_zasad_ogolnych():
     with pytest.raises(NieprawidloweDaneError) as blad:
         kedu.buduj_xml(dane, katalog_xsd=XSD_DIR)
     assert blad.value.kod == "zus.dra_cz2_forma"
+
+
+def test_dra_cz2_strata_za_rok_idzie_jako_zero_w_iii_3_i_iv_6():
+    """Strata za rok poprzedni: przychód 20 000,00 zł, dochód -12 000,00 zł. Ręcznie: III.3 i IV.6 to 0,00
+    (jak blok XI, ZUS FAQ „Zmiany od 2022 r.”), III.1 i IV.5 to 20 000,00. Przed poprawką generator odmawiał
+    kodem zus.dra_kedu („kwota ujemna”) i DRA za styczeń nie powstawała."""
+    dane = _dane_dra(
+        okres=ROK_DRA_CZ2,
+        dra_cz2=kedu.DaneDraCz2(
+            przychod=Decimal("20000.00"),
+            dochod=Decimal("-12000.00"),
+            podstawa=Decimal(PODSTAWA_MZP),
+            forma="liniowy",
+        ),
+    )
+    xml = kedu.buduj_xml(dane, katalog_xsd=XSD_DIR)
+    cz2 = "/k:KEDU/k:ZUSDRA2"
+    assert _pole(xml, cz2 + "/k:III/k:p1") == "20000.00"
+    assert _pole(xml, cz2 + "/k:III/k:p3") == "0.00"
+    assert _pole(xml, cz2 + "/k:IV/k:p5") == "20000.00"
+    assert _pole(xml, cz2 + "/k:IV/k:p6") == "0.00"
