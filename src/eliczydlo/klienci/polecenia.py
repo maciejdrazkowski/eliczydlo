@@ -97,6 +97,7 @@ from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoP
 from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core import zegar
+from eliczydlo.core.pliki import zapisz_atomowo
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import (
     formatuj_kwote,
@@ -6215,9 +6216,9 @@ def zaplac_skladki_platnika_z_bajtow(
         raise NieprawidloweDaneError(f"Potwierdzenie przelewu „{czysta}” jest puste.", kod="place.wplata")
     katalog = cfg.sciezka("biezace") / "wplaty-platnika"
     sciezka = katalog / f"{hashlib.sha256(zawartosc).hexdigest()[:12]}-{czysta}"
-    if not sciezka.exists():
-        katalog.mkdir(parents=True, exist_ok=True)
-        sciezka.write_bytes(zawartosc)
+    katalog.mkdir(parents=True, exist_ok=True)
+    # Zapis atomowy, zawsze: ucięty plik o tej samej nazwie nie może zostać uznany za kompletny.
+    zapisz_atomowo(sciezka, zawartosc)
     return zaplac_skladki_platnika(
         cfg,
         conn,
@@ -6588,9 +6589,9 @@ def odnotuj_pit4r_z_bajtow(
         raise ValueError(f"Plik PIT-4R „{czysta}” jest pusty.")
     katalog = cfg.sciezka("biezace") / str(rok) / "pit4r"
     sciezka = katalog / f"{hashlib.sha256(zawartosc).hexdigest()[:12]}-{czysta}"
-    if not sciezka.exists():
-        katalog.mkdir(parents=True, exist_ok=True)
-        sciezka.write_bytes(zawartosc)
+    katalog.mkdir(parents=True, exist_ok=True)
+    # Zapis atomowy, zawsze: ucięty plik o tej samej nazwie nie może zostać uznany za kompletny.
+    zapisz_atomowo(sciezka, zawartosc)
     return odnotuj_pit4r(cfg, conn, kontekst=kontekst, rok=rok, plik=sciezka, zlozono=zlozono)
 
 
@@ -7570,6 +7571,8 @@ def domknij_miesiac(
     *,
     kontekst: Kontekst,
     okres: str,
+    mimo_ostrzezen: bool = False,
+    uzasadnienie: str | None = None,
 ) -> WynikDomknieciaMiesiaca:
     """WYJĄTEK 5 z pięciu od zasady „zero decyzji" tego pliku (lista
     w nagłówku modułu;, /).
@@ -7594,7 +7597,7 @@ def domknij_miesiac(
     wyjątkach i co w wierszu poleceń."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         obchodzone = uslugi_rozliczenie.domknij_miesiac(
-            cfg, conn, okres, kontekst=kontekst
+            cfg, conn, okres, kontekst=kontekst, mimo_ostrzezen=mimo_ostrzezen, uzasadnienie=uzasadnienie
         )
         komunikat = (
             f"Miesiąc {okres} został domknięty — dowodem jest wpis "
@@ -7611,7 +7614,9 @@ def domknij_miesiac(
         return WynikDomknieciaMiesiaca(
             okres=okres, nieodwracalne=False, komunikat=komunikat
         )
-    pliki = uslugi_kpir.zamknij_miesiac_i_eksportuj(cfg, conn, okres, kontekst=kontekst)
+    pliki = uslugi_kpir.zamknij_miesiac_i_eksportuj(
+        cfg, conn, okres, kontekst=kontekst, mimo_ostrzezen=mimo_ostrzezen, uzasadnienie=uzasadnienie
+    )
     return WynikDomknieciaMiesiaca(
         okres=okres,
         nieodwracalne=True,
@@ -8085,18 +8090,18 @@ def pobierz_dane_rozliczenia_rocznego(
 
 
 def zarejestruj_zalacznik_roczny(
-    cfg: Konfiguracja, conn: sqlite3.Connection, sciezka: str, *, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, sciezka: str, rok: int, *, kontekst: Kontekst
 ) -> uslugi_dokumenty.WynikRejestracji:
-    """Link `⊕ Dodaj załącznik` panelu „Załączniki roczne" (lista kontrolna roku).
+    """Link `⊕ Dodaj załącznik` w oknie: plik z dysku, ten sam komputer co program.
 
-    `rodzaj='inny'` nie jest wyborem tego adaptera — migracja `0019`
-    dopuszcza dokładnie pięć wartości (`faktura_sprzedazy`,
-    `faktura_zakupu`, `wyciag_bankowy`, `upo`, `inny`) i żadna z
-    czterech pierwszych nie opisuje zestawienia rocznego. Plik NIE jest
-    kopiowany — rejestr wskazuje na to, co leży na dysku
-    (`uslugi.dokumenty.zarejestruj_plik`)."""
-    return uslugi_dokumenty.zarejestruj_plik(
-        conn, Path(sciezka), rodzaj="inny", kontekst=kontekst, zrodlo="recznie"
+    Bajty idą tą samą drogą co na stronie i w zdalnym oknie
+    (`zarejestruj_zalacznik_roczny_z_bajtow`): plik trafia do
+    `20_BIEZACE/<rok>/zalaczniki-roczne/` i jest rejestrowany z datą roku,
+    więc panel „Załączniki roczne" go widzi. Plik oryginalny w dowolnym
+    katalogu nie jest już wskazywany w rejestrze."""
+    plik = Path(sciezka)
+    return zarejestruj_zalacznik_roczny_z_bajtow(
+        cfg, conn, rok, plik.name, plik.read_bytes(), kontekst=kontekst
     )
 
 
@@ -8410,12 +8415,23 @@ def zarejestruj_zalacznik_roczny_z_bajtow(
         raise ValueError(f"Załącznik roczny „{czysta}” nie wygląda na plik {rozszerzenie}: zła zawartość.")
     katalog = cfg.sciezka("biezace") / str(rok) / "zalaczniki-roczne"
     sciezka = katalog / f"{hashlib.sha256(zawartosc).hexdigest()[:12]}-{czysta}"
+    katalog.mkdir(parents=True, exist_ok=True)
+    # Plik, którego nie było, usuwa się po odmowie rejestracji. Istniejący (ta sama treść) zostaje,
+    # a ucięty zapisany wcześniej jest nadpisywany atomowo, zamiast uznawany za kompletny.
     utworzono = not sciezka.exists()
-    if utworzono:
-        katalog.mkdir(parents=True, exist_ok=True)
-        sciezka.write_bytes(zawartosc)
+    if utworzono or sciezka.read_bytes() != zawartosc:
+        zapisz_atomowo(sciezka, zawartosc)
     try:
-        return zarejestruj_zalacznik_roczny(cfg, conn, str(sciezka), kontekst=kontekst)
+        # Rok przypisuje dokument do panelu „Załączniki roczne" (`zalaczniki_roku` po `data_dokumentu`).
+        # Koniec roku to data zastępcza: zestawienie dotyczy całego roku, a nie jednego dnia.
+        return uslugi_dokumenty.zarejestruj_plik(
+            conn,
+            sciezka,
+            rodzaj="inny",
+            kontekst=kontekst,
+            zrodlo="recznie",
+            data_dokumentu=f"{rok}-12-31",
+        )
     except Exception:
         if utworzono:
             sciezka.unlink(missing_ok=True)
