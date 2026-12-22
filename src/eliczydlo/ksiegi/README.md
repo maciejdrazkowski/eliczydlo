@@ -150,8 +150,8 @@ polecenie storna tego dekretu.
 ## Kto księguje dekret i bilans
 
 - Dekret, storno, bilans otwarcia i stawka amortyzacji bilansowej: okno (`gui/screens/ksiegi_dziennik.py`),
-  strona (`web/trasy/ksiegi_dziennik.py`) i wiersz poleceń (`ksiegi dekret ksieguj|storno`, `ksiegi bilans-otwarcia`,
-  `ksiegi amortyzacja stawka`) wołają `klienci/polecenia.py`, a te przechodzą przez `uslugi/ksiegi.py`.
+  strona (`web/trasy/ksiegi_dziennik.py`) wołają `klienci/polecenia.py`, a te przechodzą przez `uslugi/ksiegi.py`. Wiersz poleceń (`ksiegi dekret ksieguj|storno`, `ksiegi bilans-otwarcia`,
+  `ksiegi amortyzacja stawka`) woła `uslugi/ksiegi.py` wprost.
 - Storno nie edytuje dekretu: zapisuje nowy dekret z kwotami ujemnymi po tych samych stronach. Dekret
   niezbilansowany dostaje odmowę przed zapisem. Storno zostawia też wiersz rejestru VAT zakupu, a
   ponowne zadekretowanie po stornie może go poprawić (`rejestr_vat/README.md`). Bilans otwarcia przyjmuje
