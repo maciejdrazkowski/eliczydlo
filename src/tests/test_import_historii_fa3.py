@@ -194,3 +194,17 @@ def test_odmowa_dla_pustego_pliku():
 def test_odmowa_dla_xmlu_spoza_wzoru_faktury():
     with pytest.raises(NieprawidloweDaneError, match="nie jest fakturą FA\\(3\\)"):
         czytaj_fa3(b"<?xml version='1.0'?><inny-dokument/>", sciezka_xsd=_XSD)
+
+
+def test_brak_wymaganego_elementu_jest_odmowa_zgodnosci_ze_schema():
+    """Plik w przestrzeni nazw FA(3) bez wymaganego `Adnotacje` przechodzi czytanie pól
+    (parser go nie czyta), więc odrzuca go wyłącznie walidacja XSD. Usunięcie bloku
+    `WalidatorXSD` z `czytaj_fa3` czerwieni ten test."""
+    drzewo = etree.fromstring(faktura_xml())
+    fa = drzewo.find("f:Fa", _NS)
+    assert fa.find("f:Adnotacje", _NS) is not None
+    fa.remove(fa.find("f:Adnotacje", _NS))
+    xml = etree.tostring(drzewo, xml_declaration=True, encoding="utf-8")
+
+    with pytest.raises(NieprawidloweDaneError, match="zgodny ze schemą FA\\(3\\)"):
+        czytaj_fa3(xml, sciezka_xsd=_XSD)

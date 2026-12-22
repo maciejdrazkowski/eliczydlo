@@ -74,6 +74,68 @@ def test_model_ma_19_kolumn_kpir_plus_dwie_sumy_narastajaco(qtbot, conn):
     assert model.columnCount() == 21  # 19 kolumn KPIR + 2 sumy narastająco
 
 
+def test_kazda_kwota_wraca_w_swojej_kolumnie_ekranu(qtbot):
+    """Każda kwota ma wartość unikalną, więc zamiana dwóch kolumn w `_wartosc_komorki`
+    (np. kol. 12 z kol. 13 albo sumy narastająco między sobą) zmienia napis w danej
+    kolumnie i test to wykrywa. Napisy są wpisane ręcznie: `formatuj_kwote` daje
+    przecinek i dwa miejsca po nim, bez separatora tysięcy."""
+    wiersz = kpir_widok.WierszKpir(
+        id=1,
+        lp=1,
+        miesiac="styczeń",
+        zamkniety=False,
+        data_zdarzenia="2026-01-05",
+        kol3_nr_ksef=None,
+        kol4_nr_dowodu="FV/1",
+        kol5_id_podatkowy_kraj=None,
+        kol6_nazwa="Kontrahent",
+        kol7_adres=None,
+        kol8_opis="Opis",
+        kol9_wartosc_sprzedanych_towarow=Decimal("100.01"),
+        kol10_pozostale_przychody=Decimal("200.02"),
+        kol11_razem_przychod=Decimal("300.03"),
+        kol12_zakup_towarow=Decimal("400.04"),
+        kol13_koszty_uboczne_zakupu=Decimal("500.05"),
+        kol14_wynagrodzenia=Decimal("600.06"),
+        kol15_pozostale_wydatki=Decimal("700.07"),
+        kol16_razem_wydatki=Decimal("800.08"),
+        kol18_koszty_br=Decimal("900.09"),
+        kol19_uwagi=None,
+        przychod_narastajaco=Decimal("1000.10"),
+        koszty_narastajaco=Decimal("1100.11"),
+    )
+    model = ModelKsiegi((wiersz,))
+
+    wyswietlone = [
+        model.data(model.index(0, kolumna), Qt.ItemDataRole.DisplayRole)
+        for kolumna in range(model.columnCount())
+    ]
+
+    assert wyswietlone == [
+        "1",
+        "2026-01-05",
+        "",
+        "FV/1",
+        "",
+        "Kontrahent",
+        "",
+        "Opis",
+        "100,01",
+        "200,02",
+        "300,03",
+        "400,04",
+        "500,05",
+        "600,06",
+        "700,07",
+        "800,08",
+        "",
+        "900,09",
+        "",
+        "1000,10",
+        "1100,11",
+    ]
+
+
 def test_wiersz_poza_zakresem_daje_none_nie_rzuca(qtbot, conn):
     """`ModelKsiegi.wiersz(indeks)` odczytuje wprost z
     `self._wiersze[indeks]` — bez sprawdzenia zakresu `IndexError` leci

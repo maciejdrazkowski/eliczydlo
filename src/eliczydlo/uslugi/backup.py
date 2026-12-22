@@ -35,7 +35,7 @@ import re
 import shutil
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -147,8 +147,8 @@ class ZrzutLokalny:
     data_tekst: str
     rozmiar_tekst: str
     sha256: str
-    #: Puste, dopóki nie ma zapisanej historii wysyłek PER ZRZUT —
-    #: taka historia wymaga nowej tabeli, której schemat dziś nie ma.
+    #: Cele, do których zrzut wysłano (wpisy `backup_wyslij` w dzienniku,
+    #: sumowane bez powtórzeń). Pusta krotka, gdy zrzut nie był wysłany.
     wyslany_do: tuple[str, ...]
 
 
@@ -308,6 +308,24 @@ def _sprawdz_crypt_domyslnie(cfg: Konfiguracja) -> str:
     return ""
 
 
+def _wyslane_do_zrzutow(conn: sqlite3.Connection) -> dict[str, tuple[str, ...]]:
+    """Cele wysyłek per nazwa zrzutu z dziennika `backup_wyslij`, w kolejności
+    pierwszego wysłania. Dziennik jest append-only, więc zrzut wysłany dwa razy
+    ma cele z obu wysyłek bez powtórzeń. Wpisy `.nieudana` nie wchodzą."""
+    wyslane: dict[str, list[str]] = {}
+    wiersze = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id",
+        ("backup_wyslij",),
+    ).fetchall()
+    for (dane_po_tekst,) in wiersze:
+        dane_po = json.loads(dane_po_tekst) if dane_po_tekst else {}
+        if "zrzut" not in dane_po:
+            continue
+        cele = wyslane.setdefault(dane_po["zrzut"], [])
+        cele.extend(cel for cel in dane_po.get("wyslane_do", []) if cel not in cele)
+    return {zrzut: tuple(cele) for zrzut, cele in wyslane.items()}
+
+
 def stan_kopii(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -331,8 +349,12 @@ def stan_kopii(
     if not powod_blokady and any(c.aktywny and c.szyfrowanie_wymagane for c in cele):
         powod_blokady = pytanie(cfg)
 
+    wyslane = _wyslane_do_zrzutow(conn)
+    zrzuty = tuple(
+        replace(zrzut, wyslany_do=wyslane.get(zrzut.nazwa_pliku, ())) for zrzut in lista_zrzutow(cfg)
+    )
     return StanKopii(
-        zrzuty=lista_zrzutow(cfg),
+        zrzuty=zrzuty,
         cele=cele,
         crypt_gotowy=not powod_blokady,
         powod_blokady_wysylki=powod_blokady,

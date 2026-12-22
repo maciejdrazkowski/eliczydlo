@@ -148,6 +148,16 @@ def stawka_wpisu(
     return stawka_punktu(punkt, na_dzien)
 
 
+def prog_pkt_4(na_dzien: date) -> Decimal:
+    """Próg punktu 4 w roku (art. 12 ust. 1 pkt 4): przychód, od którego wyżej płaci się stawkę wyższą."""
+    return rr.wartosc(rr.RYCZALT_PROG_PKT_4, na_dzien)
+
+
+def stawka_niska_pkt_4(na_dzien: date) -> Decimal:
+    """Stawka punktu 4 do progu (w procentach, jak w `stawka_procent` wiersza)."""
+    return rr.wartosc(rr.RYCZALT_STAWKA_PKT_4_NISKA, na_dzien)
+
+
 def _stawka_pkt_4(*, kwota: Decimal, na_dzien: date, podmiot_powiazany: bool, przed: Decimal) -> Decimal:
     """Punkt 4: 8,5% do progu narastająco w roku, 12,5% od nadwyżki, a od 1.01.2027 15% od nadwyżki
     dla podmiotu powiązanego. Wpis, który przekracza próg, odmawia: stawka pliku JPK_EWP(4) jest
