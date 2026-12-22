@@ -917,10 +917,14 @@ def test_okno_dodaje_kontrole_i_pokazuje_ja_w_tabeli(qtbot, watek_gotowy, monkey
 
 
 @pytest.mark.parametrize(
-    "wybrany, oczekiwana",
-    [("Nie", [("2027-04-30", False)]), ("Tak", [("2027-04-30", True)])],
+    "wybrany, rodzaj, oczekiwana",
+    [
+        ("Nie", "kontrola", [("2027-04-30", False)]),
+        # Decyzja określająca zobowiązanie zamyka tylko postępowanie, nie kontrolę (podatki.postepowania).
+        ("Tak", "postepowanie", [("2027-04-30", True)]),
+    ],
 )
-def test_okno_konczy_wpis_i_zapisuje_date_zakonczenia(qtbot, watek_gotowy, monkeypatch, wybrany, oczekiwana):
+def test_okno_konczy_wpis_i_zapisuje_date_zakonczenia(qtbot, watek_gotowy, monkeypatch, wybrany, rodzaj, oczekiwana):
     from eliczydlo.gui.screens import profile_podatkowe as ekran_profili
     from eliczydlo.uslugi import postepowania as uslugi_postepowania
 
@@ -930,7 +934,7 @@ def test_okno_konczy_wpis_i_zapisuje_date_zakonczenia(qtbot, watek_gotowy, monke
     uslugi_postepowania.dodaj(
         conn,
         kontekst_testowy("okno: wpis kontroli", nip=NIP_TESTOWY),
-        rodzaj="kontrola",
+        rodzaj=rodzaj,
         organ="Urząd Skarbowy testowy",
         podatek="VAT",
         okres_od="2026-09",
