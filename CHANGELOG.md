@@ -9,6 +9,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Poprawka danych środka przy złożonym JPK: kontrola sprawdza pełny okres RRRR-MM, więc poprawka przechodzi, gdy złożony JPK jest za wcześniejszy okres, a odmawia dla okresu korekty z komunikatem, który go podaje (wcześniej odmawiała zawsze).
+- Zakup z połową VAT z pojazdu i udziałem 50 % zapisanym przy wierszu liczy się w korekcie rocznej K_45 i nie idzie już do wyjaśnień jako pojazd bez wiersza.
+- Pojazd z wpisem i prawem `brak` (proporcja 0 %) dostaje korektę z proporcji na plus w K_44 (art. 91 ust. 1), a jego zbycie idzie do wyjaśnień.
+- Pozycje do wyjaśnień z korekty z proporcji powstają tylko wtedy, gdy korekta może być różna od zera (różnica proporcji albo rok bez obrotu).
+- Zbycie środka z częściowym prawem liczy okres kwartalny JPK (zbycie w lutym idzie do marca) i pomija zbycie po końcu okresu korekty oraz małego środka zbytego po roku oddania (art. 91 ust. 2, 4, 5 i 7c).
 - Korekta roczna VAT: samochód będący środkiem trwałym dostaje korektę K_44 z proporcji z udziałem pojazdu (art. 86a ust. 1 i art. 91 ust. 1 i 2), także przy udziale 100 %. Bez zapisanego udziału albo bez danych środka idzie do wyjaśnień w pierwszym okresie roku następnego, z powodem. Wcześniej nie pojawiał się nigdzie.
 - Zbycie albo sprzedaż środka trwałego z częściowym odliczeniem (samochodu także z pełnym) idzie do wyjaśnień w miesiącu zbycia, bez kwoty, bo jednorazowej korekty (art. 91 ust. 4 i 5) program nie liczy. Po sprzedaży albo wniesieniu aportem środka powyżej 15 000 zł nie nalicza już części rocznych za rok sprzedaży i lata następne.
 - Zawieszenie: okres, którego korekty art. 89a i 89b nie dają się policzyć (np. nieczytelny XML faktury), nie znika z zaległości ani ze skrzynki i nie przewraca listy. Zaległości pokazują go jako nierozstrzygnięty z przyczyną, a generator JPK V7M i V7K odmawia z tym samym powodem.

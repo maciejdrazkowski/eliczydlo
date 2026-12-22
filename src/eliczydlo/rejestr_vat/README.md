@@ -125,6 +125,9 @@ wołający:
   poniżej 30 000 zł, albo w roku poprzednim jest „np I” obok zwolnionej. Zakup z częściowym odliczeniem sprzed migracji 0407 bez źródła
   dostaje je przez `korekty-vat zrodlo uzupelnij` (`uslugi.korekty_vat.uzupelnij_zrodlo_proporcji`), która zmienia
   pole źródła (i zdejmuje udział `nieznany`): kwoty, proporcja i prawo zostają, a zapis idzie do dziennika zdarzeń.
+  Program nie ma wyboru „pojazd tylko do sprzedaży opodatkowanej” (art. 90 ust. 1): każdy pojazd liczy się z proporcji art. 90,
+  więc przy sprzedaży zwolnionej K_44 na minus nie byłaby za duża. Wpis pojazdu z prawem `brak` (proporcja 0 %) daje korektę
+  na plus, a wiersz zakupu bez wpisu pojazdu z prawem `brak` to zakup bez prawa i korekty nie ma.
 - **Proporcja** (art. 90 ust. 3 i 4): `proporcja_art90` dzieli obrót z prawem
   do odliczenia przez obrót ogółem i zaokrągla w górę do pełnego procenta.
   `uslugi.korekty_vat.proporcja_roku` liczy ją z rejestru sprzedaży roku
@@ -173,7 +176,11 @@ wołający:
   środkiem trwałym (wpis pojazdu w `rejestr_vat_pojazd` albo udział zapisany przy wierszu) liczy się z udziałem z art. 86a
   ust. 1: proporcja roku razy udział, także przy prawie pełnym. Art. 90b tu nie wchodzi, bo dotyczy zmiany wykorzystania,
   a nie proporcji. Środek z udziałem pojazdu `nieznany` (migracja 0452) albo ze źródłem `pojazd_86a` bez zapisanego udziału
-  nie dostaje kwoty, tylko jedną pozycję do wyjaśnień w pierwszym okresie roku po zakupie.
+  nie dostaje kwoty, tylko jedną pozycję do wyjaśnień w pierwszym okresie roku po zakupie. Zakup z połową VAT
+  i zapisanym udziałem 50 % (bez wpisu pojazdu) liczy się w K_45 jak każdy wiersz z udziałem. Pozycja do wyjaśnień dla korekty
+  z proporcji (udział nieznany, brak danych środka, zmiana przeznaczenia, zbycie) powstaje tylko wtedy, gdy korekta może być
+  różna od zera: różnica proporcji albo rok bez obrotu. Gdy proporcja roku równa się wstępnej, pozycji nie ma. Przy udziale
+  nieznanym zera nie da się stwierdzić (zapisana proporcja to już kwota po udziale), więc pozycja zostaje.
   Środek z WNT albo importu towarów z częściowym prawem liczy się tym samym wzorem z danych wpisanych poleceniem
   `korekty-vat dane-srodka-nabycia` (rok oddania, miesiąc, rodzaj); bez nich albo przy udziale `nieznany` idzie do wyjaśnień
   (rodzaj `srodek_nabycia`) bez kwoty K_44.
