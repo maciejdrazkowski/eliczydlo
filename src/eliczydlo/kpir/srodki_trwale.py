@@ -1671,6 +1671,9 @@ class WierszSrodkaTrwalego:
     #: podstawę zaksięgowanym już odpisom.
     data_zbycia: str | None = None
     przyczyna_zbycia: str | None = None
+    #: Kategoria samochodu osobowego (lit. a–c) albo `None`. Czyta ją `jest_samochod_osobowy`, bo
+    #: KŚT 745 jest samochodem osobowym tylko z kategorią.
+    kategoria_samochodu: str | None = None
 
 
 def _dzis() -> date:
@@ -1729,6 +1732,7 @@ def wszystkie_srodki_trwale(conn: sqlite3.Connection) -> tuple[WierszSrodkaTrwal
                 wartosc_netto=wartosc - dotychczasowe,
                 data_zbycia=w["data_zbycia"],
                 przyczyna_zbycia=w["przyczyna_zbycia"],
+                kategoria_samochodu=w["kategoria_samochodu"],
             )
         )
     return tuple(wynik)

@@ -113,7 +113,7 @@ def test_ustaw_date_zapisuje_date_i_dziennik_jeden_raz_na_token(
     assert _wiersz(ustawienia, "SELECT data_dokumentu FROM dokument WHERE id = ?", (dokument,)) == ("2026-10-09",)
     po = _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dokument_data_zmieniona'")
     assert po == przed + 1
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
 
 
 def test_ustaw_date_odmowa_uslugi_to_400_i_nic_nie_zmienia(klient, csrf_sesji, baza_ksiegowa, ustawienia):

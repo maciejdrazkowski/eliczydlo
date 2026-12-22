@@ -24648,7 +24648,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_ekwiwalent.add_argument(
         "--podstawa-miesieczna", required=True, metavar="KWOTA",
         help=(
-            "kwota za jeden miesiąc z § 15-17 rozporządzenia urlopowego: stałe składniki z miesiąca nabycia prawa, "
+            "kwota za jeden miesiąc z § 15-17 rozporządzenia urlopowego: stałe składniki z miesiąca nabycia prawa do ekwiwalentu (miesiąca ustania umowy), "
             "średnia miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16) i średnia miesięczna składników "
             "za okresy dłuższe z 12 poprzednich miesięcy (§ 17); nie suma wypłat z kilku miesięcy; bez nagród "
             "i wynagrodzeń jednorazowych z § 6 (wyłącza je płatnik, § 14); np. 6000,00"

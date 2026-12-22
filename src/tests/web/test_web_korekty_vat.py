@@ -294,9 +294,8 @@ def test_pojazd_z_formularza_bez_rodzaju_to_odmowa_bez_wiersza(klient, csrf_sesj
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
 
 
-def test_zapis_korekty_przeladowuje_widok_zeby_formularz_dostal_nowy_token(klient, csrf_sesji, baza_ksiegowa):
-    """Po udanym zapisie odpowiedź niesie HX-Refresh: strona się przeładowuje i formularz ma nowy token operacji.
-    Bez tego drugie wysłanie z tym samym tokenem i innymi danymi dostałoby wynik pierwszego zapisu."""
+def test_zapis_korekty_przeladowuje_widok(klient, csrf_sesji, baza_ksiegowa):
+    """Po udanym zapisie odpowiedź niesie HX-Refresh: strona się przeładowuje. Formularz zostaje przy tym samym tokenie."""
     zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2027)
     faktura = _dodaj_fakture_zakupu(
         baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
@@ -657,6 +656,18 @@ def test_trzy_wpisy_korekt_maja_formularze_na_stronie_vat_i_jpk(klient, csrf_ses
     assert 'action="/vat-jpk/korekty/ulga"' in strona
     assert 'action="/vat-jpk/korekty/proporcja"' in strona
     assert 'action="/vat-jpk/korekty/harmonogram"' in strona
+
+
+def test_wybory_zmiany_przeznaczenia_nie_maja_required_bo_dotycza_tylko_czesci_zmian(klient, csrf_sesji):
+    """Nieruchomość i podstawa pełnego odliczenia są potrzebne tylko przy części zmian. Select z `required`
+    nie wysłałby formularza z pustą opcją „wybierz”, a wtedy zmiana zwykłego środka z pełnego na brak
+    odliczenia nie dałaby się zapisać. O wymaganiu rozstrzyga usługa po wysłaniu."""
+    strona = klient.get("/vat-jpk").text
+
+    for nazwa in ("nieruchomosc", "podstawa_pelnego"):
+        znacznik = re.search(rf'<select id="korekty-zmiana-{nazwa}"[^>]*>', strona)
+        assert znacznik is not None, nazwa
+        assert "required" not in znacznik.group(0), nazwa
 
 
 def test_pojazd_z_faktury_w_kwarantannie_xsd_odmawia_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
