@@ -16,12 +16,13 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 from eliczydlo.core import db
 from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.podatki import vat_kasowy
 from eliczydlo.rejestr_vat import model as rv_model
 from tests.conftest import oznacz_podmiot
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 NIP_DOSTAWCY = "1112223344"
 
@@ -233,6 +234,7 @@ def test_korekta_bez_pliku_xml_odmawia(conn, tmp_path):
     zakup = _faktura(
         conn, nr="C073-9", data="2027-05-10", netto="1000.00", vat="230.00",
         data_nadania="2027-05-10T10:00:05+00:00",
+        sciezka_xml=plik_xml_zakupu(conn, "C073-9"),
     )
     conn.execute(
         "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
@@ -244,14 +246,32 @@ def test_korekta_bez_pliku_xml_odmawia(conn, tmp_path):
     korekta = _faktura(
         conn, nr="C073-10", data="2027-06-15", netto="-500.00", vat="-115.00",
         data_nadania="2027-06-15T10:00:05+00:00",
-        sciezka_xml=str(tmp_path / "nie-ma-takiego.xml"),
+        sciezka_xml=_xml_korekty(tmp_path, "C073-10.xml", "KSEF-C073-9"),
     )
     _zakup_kasowy(conn, korekta)
+    # Plik korekty znika dopiero po zasileniu: zakupy okresu nie mają z czego odczytać faktury pierwotnej.
+    (tmp_path / "C073-10.xml").unlink()
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         vat_kasowy.zakupy_okresu(conn, "2027-06")
 
     assert blad.value.kod == "podatki.vat_kasowy_korekta_bez_faktury"
+
+
+def test_zasilanie_korekty_bez_pliku_xml_odmawia(conn, tmp_path):
+    """Zakup z KSeF bez pliku XML nie dostaje wiersza rejestru: bez XML nie wiadomo, czy metoda kasowa, więc
+    zasilanie odmawia kodem i nie zapisuje nic. Bez tej odmowy błąd wychodził dopiero w zakupach okresu."""
+    korekta = _faktura(
+        conn, nr="C073-11", data="2027-06-15", netto="-500.00", vat="-115.00",
+        data_nadania="2027-06-15T10:00:05+00:00",
+        sciezka_xml=str(tmp_path / "nie-ma-takiego.xml"),
+    )
+
+    with pytest.raises(VatJpkError) as blad:
+        _zakup_kasowy(conn, korekta)
+
+    assert blad.value.kod == "faktury.zakup_bez_xml"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
 
 
 def _xml_korekty_zbiorczej(katalog: Path, nazwa: str, numery: list[str | None]) -> str:

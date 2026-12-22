@@ -17,6 +17,7 @@ from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kursy import nbp
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 NIP_SPRZEDAWCY = "1112223344"
 
@@ -59,8 +60,14 @@ def _faktura_leasingu(conn: sqlite3.Connection, netto: str) -> int:
         """,
         ("LEASING-1", "LS/1/2026", NIP_SPRZEDAWCY, netto, netto),
     )
+    # Zakup z KSeF dostaje realny plik XML: bez niego zasilanie odmawia odliczenia.
+    faktura_id = db.wymagany_lastrowid(cur)
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (plik_xml_zakupu(conn, f"zakup-{faktura_id}"), faktura_id),
+    )
     conn.commit()
-    return db.wymagany_lastrowid(cur)
+    return faktura_id
 
 
 def _ksieguj_leasing(conn, cfg, faktura_id: int, leasing):

@@ -22,6 +22,7 @@ from eliczydlo.kpir import reguly as kpir_reguly
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 NIP_DOSTAWCY = "1112223344"
 
@@ -73,8 +74,14 @@ def _wstaw_fakture_zakupu(
         """,
         (nr_ksef, f"FV/{nr_ksef}", sprzedawca_nip, sprzedawca_nazwa),
     )
+    # Zakup z KSeF dostaje realny plik XML: bez niego zasilanie odmawia odliczenia.
+    faktura_id = db.wymagany_lastrowid(cur)
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (plik_xml_zakupu(conn, f"zakup-{faktura_id}"), faktura_id),
+    )
     conn.commit()
-    return db.wymagany_lastrowid(cur)
+    return faktura_id
 
 
 def _zaksieguj(

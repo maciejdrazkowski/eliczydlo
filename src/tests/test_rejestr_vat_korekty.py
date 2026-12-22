@@ -14,6 +14,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.rejestr_vat import korekty
 from eliczydlo.rejestr_vat import model as rv
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 
 @pytest.fixture
@@ -37,8 +38,14 @@ def _faktura_zakupu(conn: sqlite3.Connection, *, netto: str, vat: str) -> int:
         ("9999999999-20260905-ABCDEF123456-A1", netto, vat,
          str(Decimal(netto) + Decimal(vat))),
     )
+    # Zakup z KSeF dostaje realny plik XML: bez niego zasilanie odmawia odliczenia.
+    faktura_id = db.wymagany_lastrowid(cur)
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (plik_xml_zakupu(conn, f"zakup-{faktura_id}"), faktura_id),
+    )
     conn.commit()
-    return db.wymagany_lastrowid(cur)
+    return faktura_id
 
 
 def _wiersz_zakupu(conn: sqlite3.Connection, rv_id: int) -> sqlite3.Row:

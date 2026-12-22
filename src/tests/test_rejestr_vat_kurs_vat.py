@@ -21,6 +21,7 @@ from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.conftest import kontekst_testowy
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 from tests.test_kpir_vat_koszt import cfg, conn  # noqa: F401 (fixtury)
 
 NIP_DOSTAWCY = "1112223344"
@@ -59,8 +60,14 @@ def _zakup_eur(
             netto_pln, kurs_nbp, tabela_nbp, data_wykonania, kurs_vat, tabela_vat, data_obowiazku,
         ),
     )
+    # Zakup z KSeF dostaje realny plik XML: bez niego zasilanie odmawia odliczenia.
+    faktura_id = db.wymagany_lastrowid(cur)
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (plik_xml_zakupu(conn, f"zakup-{faktura_id}"), faktura_id),
+    )
     conn.commit()
-    return db.wymagany_lastrowid(cur)
+    return faktura_id
 
 
 def _wiersz_rejestru(conn: sqlite3.Connection, faktura_id: int) -> tuple:
