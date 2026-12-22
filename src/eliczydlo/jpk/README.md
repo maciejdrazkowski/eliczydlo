@@ -102,7 +102,7 @@ rocznego. Za który rok, według art. 66 ust. 1 ustawy zmieniającej: od 2026 dl
 podatnika składającego JPK_V7M, od 2027 dla pozostałych. Termin i rok liczy
 `uslugi.skrzynka._termin_jpk_kpir`. `ZnacznikST=2`
 (ewidencja dla PKPiR); wariant `EWP` (`ZnacznikST=1`, ryczałt) nie jest
-obsługiwany.
+obsługiwany: podatnik na ryczałcie (forma na 31.12) dostaje odmowę `jpk.st_forma_ryczalt`, a nie plik z `ZnacznikST=2`.
 
 **Zwolnienie za lata 2026–2028.** JDG nie składa JPK_ST za te lata: rozporządzenia MFiG
 z Dz.U. 2026 poz. 1695 § 1 pkt 2 (księgi) i poz. 1697 § 1 (ryczałt), w rejestrze klucz
@@ -127,9 +127,12 @@ a `srodek_trwaly.stawka_amortyzacji_roczna` trzyma UŁAMEK (`0.20` = 20%).
 Wpisanie ułamka wprost deklaruje stawkę 0,20% i przechodzi walidację XSD
 bez błędu — osobny test tego pilnuje.
 
-Pola opcjonalne, których program świadomie nie wypełnia: `G_11`, `G_13`,
-`G_16`, `G_17` (aktualizacje wyceny i korekty stawki — program nie zna
-aktualizacji wyceny ani korekt stawki).
+`G_10` to stawka BAZOWA środka. `G_11` (stawka roku zmiany, art. 22i ust. 9 PIT)
+jest w pliku tylko za rok, w którym stawkę zmieniono.
+
+Pola opcjonalne, których program świadomie nie wypełnia: `G_13`, `G_16`,
+`G_17` (aktualizacje wartości początkowej i odpisów — program nie zna
+aktualizacji wyceny).
 
 Sekwencja `G_18`–`G_20` (wykreślenie z ewidencji: data zbycia, przyczyna,
 numer dokumentu) JEST wypełniana od migracji 0024 — nieaktualne od tego

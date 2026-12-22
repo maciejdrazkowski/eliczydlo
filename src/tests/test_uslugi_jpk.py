@@ -1559,6 +1559,11 @@ def test_otwarte_proby_wysylki_wskazuja_rodzaj_i_znikaja_po_zamknieciu(conn, kon
         "VALUES ('2026-09', 'test', 'dane_autoryzujace', 'TimeoutError')"
     )
     conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-08', 'v7m.xml', '0', '0', '0', '0', '0', '0')"
+    )
+    conn.execute(
         "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, szczegoly) "
         "VALUES ('2026-08', 'test', 'dane_autoryzujace', 'TimeoutError')"
     )

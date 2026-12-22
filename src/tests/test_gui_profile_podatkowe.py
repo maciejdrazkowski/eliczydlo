@@ -30,6 +30,8 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.profile_podatkowe import (
     _POL_DANE,
     _POL_METODA,
+    _POL_PODMIOT_POWIAZANY,
+    _POL_PODSTAWA,
     EkranProfilePodatkowe,
     _ProfilDialog,
 )
@@ -583,6 +585,8 @@ def test_dialog_kwartalny_bez_metody_kasowej_odmawia_a_tak_przechodzi(qtbot, mon
     dialog._czestotliwosc_jpk.setCurrentIndex(dialog._czestotliwosc_jpk.findData("kwartalna"))
     dialog._kod_urzedu.setCurrentIndex(dialog._kod_urzedu.findData("0202"))
     dialog._adres_urzedu.setText("ul. Testowa 1, 00-001 Warszawa")
+    dialog._forma.setCurrentIndex(dialog._forma.findData("liniowy"))
+    dialog._status_vat.setCurrentIndex(dialog._status_vat.findData("czynny"))
     ostrzezenia: list[str] = []
     monkeypatch.setattr(
         QMessageBox,
@@ -933,3 +937,96 @@ def test_okno_wpisuje_doreczenie_119g_tylko_dla_wpisu_bez_daty(qtbot, watek_goto
     conn = db.polacz(sciezka_bazy)
     assert [w.data_doreczenia for w in uslugi_postepowania.lista(conn)] == [date(2027, 3, 10)]
     conn.close()
+
+
+def test_podmiot_powiazany_zdejmuje_zaslone_po_zapisie(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Po udanym zapisie „Podmiot powiązany kontrahenta” zasłona „Wczytywanie danych…” ma zniknąć, a przycisk
+    wrócić do użycia. Bez tego `_wynik_gotowy` nie ma gałęzi dla tego polecenia i ekran zostaje zablokowany.
+
+    MUTACJA-DOWOD: usunięcie `_POL_PODMIOT_POWIAZANY` z krotki w `_wynik_gotowy` zostawia zasłonę widoczną
+    i przycisk wyłączony."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    conn.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("PL1234567890", True))
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(
+        QMessageBox,
+        "clickedButton",
+        lambda self: next(b for b in self.buttons() if b.text() == "Tak"),
+    )
+    with pomost_zadan.czekaj_na(qtbot, _POL_PODMIOT_POWIAZANY, _POL_DANE):
+        ekran._przycisk_podmiot_powiazany.click()
+
+    assert not ekran._zaslona.isVisibleTo(ekran)
+    assert ekran._przycisk_podmiot_powiazany.isEnabled()
+
+
+def test_odmowa_podstawy_zaliczek_zdejmuje_zaslone(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Odmowa zapisu podstawy zaliczek (dochód „12o000”, nie jest kwotą) ma trafić do routera tego ekranu
+    i zdjąć zasłonę. Odbiorca domyślny stoi tu w roli `OknoGlowne._blad`, który pokazuje komunikat, ale
+    nie odblokowuje ekranu profili; ma nic nie dostać.
+
+    MUTACJA-DOWOD: usunięcie `_POL_PODSTAWA` z listy `router.zarejestruj` w `__init__` wysyła błąd do odbiorcy
+    domyślnego (`domyslne == [_POL_PODSTAWA]`) i zostawia zasłonę widoczną."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    conn.close()
+
+    domyslne: list[object] = []
+    watek.router_bledow.ustaw_domyslnego(lambda id_polecenia, _wyjatek: domyslne.append(id_polecenia))
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    odpowiedzi = iter([("12o000", True), ("", True)])
+    monkeypatch.setattr(QInputDialog, "getInt", lambda *args, **kwargs: (2027, True))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: next(odpowiedzi))
+    ekran._zapisz_podstawe()
+
+    qtbot.waitUntil(lambda: not ekran._zaslona.isVisibleTo(ekran), timeout=5000)
+    assert domyslne == []
+    assert ekran._przycisk_podstawa.isEnabled()
+
+
+def test_dialog_forma_status_i_jpk_startuja_bez_wyboru(qtbot):
+    """Forma opodatkowania, status VAT i częstotliwość JPK startują bez zaznaczenia: program nie zgaduje pól,
+    od których zależy zaliczka PIT i składka zdrowotna (AGENTS, reguła 5). Getery oddają pusty napis.
+
+    MUTACJA-DOWOD: usunięcie `setCurrentIndex(-1)` przy formie zostawia `liniowy` zaznaczony z góry."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    assert dialog._forma.currentIndex() == -1
+    assert dialog._status_vat.currentIndex() == -1
+    assert dialog._czestotliwosc_jpk.currentIndex() == -1
+    assert dialog.forma_opodatkowania() == ""
+    assert dialog.status_vat() == ""
+    assert dialog.czestotliwosc_jpk() == ""
+
+
+def test_dialog_bez_formy_statusu_i_jpk_odmawia_z_lista_pol(qtbot, monkeypatch):
+    """OK przy pustych formie, statusie VAT i JPK to odmowa „Uzupełnij” z nazwami tych trzech pól, bez zapisu.
+    Urząd i adres są wypełnione, więc komunikat nie wymienia nic więcej.
+
+    MUTACJA-DOWOD: bez `setCurrentIndex(-1)` dialog przechodzi z domyślnymi wartościami, nie ma ostrzeżenia."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    dialog._kod_urzedu.setCurrentIndex(dialog._kod_urzedu.findData("0202"))
+    dialog._adres_urzedu.setText("ul. Testowa 1, 00-001 Warszawa")
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda parent, tytul, tekst, *a, **kw: ostrzezenia.append(tekst),
+    )
+    dialog._sprobuj_zaakceptowac()
+    assert ostrzezenia == ["Uzupełnij: forma opodatkowania, status VAT, częstotliwość JPK."]
+    assert dialog.result() != QDialog.DialogCode.Accepted

@@ -21,6 +21,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from eliczydlo.bledy import KpirError, KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import nip as nip_core
 from eliczydlo.core import dziennik, zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -952,6 +953,14 @@ def zaksieguj_przychod_i_eksportuj(
     bramki."""
     wymagaj_ksiege_podatkowej(cfg)
     wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
+    # NIP kontrahenta jest opcjonalny (raport kasy: brak kontrahenta). Podany musi przejść sumę kontrolną,
+    # bo program nie zapisuje cudzego numeru z literówką.
+    nip = nip_core.oczysc(nip_kontrahenta)
+    if nip and not nip_core.suma_kontrolna_ok(nip):
+        raise NieprawidloweDaneError(
+            "NIP kontrahenta ma błędną sumę kontrolną (dziesięć cyfr, bez kresek).",
+            kod="kpir.nip_kontrahenta",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         if zrodlo_id is not None:
             nr_dowodu = _sprawdz_fakture_przychodu(conn, zrodlo_id, nr_dowodu)
@@ -960,9 +969,9 @@ def zaksieguj_przychod_i_eksportuj(
             rok=rok,
             miesiac=miesiac,
             data_zdarzenia=data_zdarzenia,
-            # Ręczny wpis przychodu przyjmuje tylko NIP (CLI `--nip`): kontrahent krajowy.
+            # Ręczny wpis przychodu przyjmuje NIP kontrahenta krajowego (CLI `--nip`, opcjonalny).
             kraj_kontrahenta="PL",
-            nip_kontrahenta=nip_kontrahenta,
+            nip_kontrahenta=nip,
             nazwa_kontrahenta=nazwa_kontrahenta,
             opis=opis,
             kwota_netto=kwota_netto,

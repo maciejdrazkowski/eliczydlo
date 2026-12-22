@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import inspect
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,11 @@ from eliczydlo.gui.dialogi_pit36_xml import DialogDanePit36, DialogUlgaPit36
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import pit36_dane, pit36_xml
+from eliczydlo.podatki import profil as podatki_profil
+
+NIP_MALZONKA = "5260250274"
+ROK = 2026
 
 
 def test_dialog_oddaje_pola_pod_nazwami_parametrow_uslugi(qtbot):
@@ -253,3 +259,104 @@ def test_wydruk_pit36_bez_danych_odmawia_bez_pliku_i_odblokowuje_przycisk(
 
     assert "Nie zapisano wydruku" in panel._komunikat.text()
     assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.md").exists()
+
+
+def _zasiej_zeznanie(cfg: Konfiguracja) -> pit36_dane.DanePitZeznania:
+    """Profil skali od 1.01 i zapisane dane zeznania z małżonkiem, jak po wcześniejszym wpisaniu w dialogu."""
+    dane = pit36_dane.DanePitZeznania(
+        adres=pit36_xml.AdresPolski(
+            wojewodztwo="mazowieckie",
+            powiat="Testowy",
+            gmina="Testowo",
+            miejscowosc="Testowo",
+            kod_pocztowy="00-001",
+            nr_domu="1",
+            ulica="Testowa",
+        ),
+        malzonek=pit36_xml.DaneMalzonkaP36(
+            identyfikator=NIP_MALZONKA,
+            rodzaj_identyfikatora="nip",
+            imie="Anna",
+            nazwisko="Testowa",
+            data_urodzenia=date(1982, 3, 4),
+            przychod=Decimal("1200.50"),
+            koszty=Decimal("200.00"),
+            zaliczka_pobrana=Decimal("0"),
+            skladki_spoleczne=Decimal("10968.00"),
+        ),
+    )
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        db.migruj(conn)
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=None,
+            forma_opodatkowania="skala",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            metoda_kasowa=False,
+            kod_urzedu_skarbowego="2210",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1",
+        )
+        pit36_dane.zapisz(conn, ROK, dane)
+    finally:
+        conn.close()
+    return dane
+
+
+def _wczytaj_zeznanie(cfg: Konfiguracja) -> pit36_dane.DanePitZeznania:
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        return pit36_dane.wczytaj(conn, ROK)
+    finally:
+        conn.close()
+
+
+def test_dane_zeznania_otwieraja_sie_z_zapisanymi_i_zatwierdzone_bez_zmian_zostawiaja_wiersz(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    """Zapis zastępuje cały wiersz roku, więc dialog musi się otworzyć z danymi z bazy. Test
+    sprawdza to dwa razy: dialog dostał wartości początkowe (a nie puste pola), a zatwierdzenie bez
+    zmian nie zmienia wiersza w bazie."""
+    cfg = _cfg(tmp_path)
+    zapisane = _zasiej_zeznanie(cfg)
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36
+    otwarte: dict[str, str] = {}
+
+    def exec_(self: DialogDanePit36) -> QDialog.DialogCode:
+        otwarte.update(self.wartosci())
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(DialogDanePit36, "exec", exec_)
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=10000,
+        check_params_cb=lambda id_p, _w: id_p == "podatki_pit36_dane",
+    ):
+        panel._przycisk_dane.click()
+
+    assert otwarte["malzonek_nip"] == NIP_MALZONKA
+    assert otwarte["malzonek_imie"] == "Anna"
+    assert otwarte["wojewodztwo"] == "mazowieckie"
+    assert _wczytaj_zeznanie(cfg) == zapisane
+
+
+def test_przycisk_xml_bez_danych_odmawia_i_nie_zapisuje_pliku(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    """Klik przycisku XML idzie do usługi `zapisz_xml_pit36`. Bez profilu i danych usługa odmawia,
+    więc żaden plik XML nie powstaje, a przycisk wraca do stanu gotowego."""
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Ok)
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=10000):
+        panel._przycisk.click()
+    qtbot.waitUntil(lambda: panel._przycisk.isEnabled(), timeout=10000)
+
+    assert list(tmp_path.rglob("*.xml")) == []

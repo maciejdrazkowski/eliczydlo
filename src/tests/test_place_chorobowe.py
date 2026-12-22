@@ -419,6 +419,30 @@ def test_zatwierdzenie_listy_ze_starym_ekwiwalentem_odmawia(tmp_path, conn, kont
     assert lista_plac.odczytaj_liste(conn, lista_id).status != "zatwierdzona"
 
 
+def test_ekwiwalent_bez_pozycji_umowy_odmawia_zatwierdzenia(tmp_path, conn, kontekst):
+    # Ekwiwalent wpisany dla umowy A, a na liście jest tylko pozycja umowy B: kwota nie trafi do DRA ani PIT,
+    # a osobno ekwiwalentu nie usuwa się, więc zatwierdzenie odmawia. Kwota ręcznie: 6000 × 5 / 20,92 = 1434,03 zł
+    # (ta sama wartość co w test_ekwiwalent_wchodzi_do_brutto_pozycji). Przed poprawką lista się zatwierdzała.
+    cfg = _cfg(tmp_path)
+    umowa_a = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    umowa_b = _umowa(cfg, conn, kontekst, pesel="85122000017", od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_a,
+        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_b, brutto_tekst="6000,00",
+    )
+    with pytest.raises(NieprawidloweDaneError, match="nie ma pozycji na tej liście") as blad:
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
+    assert blad.value.kod == "place.ekwiwalent"
+    assert "1434,03" in str(blad.value)
+    assert "usuń roboczą listę" in str(blad.value)
+    assert lista_plac.odczytaj_liste(conn, lista_id).status != "zatwierdzona"
+
+
 def test_nowa_lista_za_ten_sam_miesiac_przyjmuje_ekwiwalent_po_odmowie(tmp_path, conn, kontekst):
     # Droga z komunikatu: stara robocza lista zostaje, a druga lista za ten sam miesiąc przyjmuje ekwiwalent i pozycję
     # tej umowy. Ekwiwalent liczy się od miesięcznej podstawy 6000,00 (5 dni): 1434,03, tak samo jak na starej liście.
@@ -580,6 +604,7 @@ def test_chorobowe_z_listy_nachodzi_na_zasilek_zus_odmawia(tmp_path, conn, konte
         cfg, conn, kontekst=kontekst, **_zasilek(umowa_id, przyczyna_100="brak")
     )
     lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
     with pytest.raises(NieprawidloweDaneError, match="nachodzi na zasiłek ZUS") as blad:
         _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-02", do="2026-11-04")
     assert blad.value.kod == "place.okres"

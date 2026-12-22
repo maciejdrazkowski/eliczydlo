@@ -24,7 +24,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import danina_solidarnosciowa, pit36_roczny, pit36l_roczny, pit37, profil as podatki_profil
+from eliczydlo.podatki import danina_solidarnosciowa, deklaracja, pit36_roczny, pit36l_roczny, pit37, profil as podatki_profil
 from eliczydlo.podatki import skladki_spoleczne, ubezpieczenie, wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.zlozenia import model as zlozenia_model
@@ -134,6 +134,24 @@ def test_wplata_w_zeznaniu_zlozonym_jest_blokowana_jak_zdrowotna(tmp_path: Path)
     assert zeznanie == ("PIT-36L", 2027)
 
 
+def test_zaliczka_odlicza_skladke_zaplacona_a_nie_nalezna(tmp_path: Path):
+    """Składka za styczeń (1 788,29 zł) zapłacona 20.01, za luty bez wpłaty. Przychód 10 000 zł w każdym
+    miesiącu, bez kosztów. Zaliczka za styczeń: 10 000 − 1 788,29 = 8 211,71 zł, podstawa 8 212 zł,
+    19 % = 1 560,28 zł, czyli 1 560 zł. Zaliczka za luty: narastająco 20 000 − 1 788,29 = 18 211,71 zł,
+    podstawa 18 212 zł, 19 % = 3 460,28 zł, czyli 3 460 zł; minus 1 560 zł = 1 900 zł. Gdyby za luty
+    odliczano należną składkę (1 788,29 zł), narastająco wyszłoby 16 423,42 zł, podstawa 16 423 zł,
+    19 % = 3 120,37 zł, czyli 3 120 zł, a zaliczka za luty 1 560 zł."""
+    conn = _baza(tmp_path)
+    _profil_liniowy(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, "2026-01", "10000", 1)
+    _zaksieguj_przychod(conn, "2026-02", "10000", 2)
+    _zaplac(conn, "2026-01", SKLADKA_MIESIECZNA, date(2026, 1, 20))
+    wynik = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-02", rok=2026, od_dzialalnosci=date(2020, 1, 1))
+    conn.close()
+    assert wynik.zaliczka_biezaca == Decimal("1900")
+
+
 # --- zeznanie roczne: PIT-36L i PIT-36 ------------------------------------------
 
 
@@ -233,6 +251,52 @@ def test_skladki_odejmowane_od_sumy_z_pit11_nie_tylko_od_dzialalnosci(tmp_path: 
     assert dane.odliczenie_skladek_spolecznych == Decimal("21459.48")
     assert dane.podstawa_opodatkowania == Decimal("58541")
     assert danina.podstawa_zrodlowa == Decimal("58541")
+
+
+def test_danina_2027_skladki_odejmowane_od_sumy_z_pit11_nie_tylko_od_dzialalnosci(tmp_path: Path):
+    """Ten sam układ co w teście za 2026, ale za rok 2027 (art. 30h ust. 2 pkt 1 lit. b w zw. z
+    Dz.U. 2026 poz. 1585). Działalność 20 000 zł, składki 21 459,48 zł, PIT-11 60 000 zł. Ręcznie:
+    20 000 + 60 000 − 21 459,48 = 58 540,52 zł, podstawa zaokrąglona raz do 58 541 zł. Część z działalności
+    to 58 541 − 60 000 = −1 459 zł (składki przewyższają działalność). Przed poprawką składki odejmowały się od
+    samej działalności (max(20 000 − 21 459,48; 0) = 0), więc podstawa wychodziła 60 000 zł."""
+    rok = 2027
+    conn = _baza(tmp_path, rok=rok)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(rok, 1, 1),
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+    pit37.zapisz(
+        conn,
+        rok=rok,
+        rodzaj_informacji="PIT-11",
+        platnik_nazwa="Pracodawca testowy",
+        platnik_nip="5252248481",
+        zrodlo=pit37.ZRODLO_STOSUNEK_PRACY,
+        przychod=Decimal("60000"),
+        koszty_uzyskania=Decimal("0"),
+        dochod=Decimal("60000"),
+        zaliczka=Decimal("0"),
+        skladki_spoleczne=Decimal("0"),
+        dzisiaj=date(2030, 1, 1),
+    )
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, f"{rok}-01", "20000.00", 1)
+    _zaplac_caly_rok(conn, rok)
+    for miesiac in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"{rok}-{miesiac:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0"))
+
+    danina = danina_solidarnosciowa.wylicz(conn, rok)
+    conn.close()
+    assert danina.forma == "skala"
+    assert danina.podstawa_zrodlowa == Decimal("58541")
+    assert danina.podstawa_dzialalnosci == Decimal("-1459")
 
 
 # --- ewidencja i wybór w oknie/CLI ----------------------------------------------

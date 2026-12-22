@@ -818,7 +818,7 @@ PRZYCZYNA_ODPLATNE_ZBYCIE = "S"
 
 #: Kod „I” obejmuje likwidację i wycofanie na cele osobiste, a los wartości niezamortyzowanej jest przy nich
 #: różny. Strata z likwidacji jest kosztem, chyba że środek stracił przydatność gospodarczą przez zmianę
-#: rodzaju działalności (art. 23 ust. 1 pkt 5 ustawy o PIT). Wycofanie na cele osobiste kosztu nie daje.
+#: rodzaju działalności (art. 23 ust. 1 pkt 6 ustawy o PIT). Wycofanie na cele osobiste kosztu nie daje.
 POWODY_INNEGO_ZBYCIA = {
     "likwidacja": "likwidacja, np. zużycie albo zniszczenie",
     "likwidacja_zmiana_dzialalnosci": "likwidacja przez zmianę rodzaju działalności",
@@ -971,13 +971,15 @@ def zbadz_skladnik(
 
     1. Amortyzacja kończy się z miesiącem zbycia WŁĄCZNIE — art. 22h
        ust. 1 pkt 1 ustawy o PIT („do końca tego miesiąca, w którym
-       [...] zbyto"). Dlatego funkcja odmawia, dopóki wszystkie raty do
-       tego miesiąca nie są zaksięgowane: policzona wcześniej wartość
-       niezamortyzowana byłaby zawyżona o brakujące odpisy.
+       [...] zbyto"). Dlatego funkcja odmawia, dopóki raty za OTWARTE
+       miesiące do tego miesiąca nie są zaksięgowane: policzona wcześniej wartość
+       niezamortyzowana byłaby zawyżona o brakujące odpisy. Raty za miesiące ZAMKNIĘTE
+       nie blokują, bo ich już nie da się zaksięgować; koszt liczy odpisy dokonane, a
+       dziennik zbycia wymienia takie raty.
     2. Przy ODPŁATNYM zbyciu wartość niezamortyzowana jest kosztem —
        art. 23 ust. 1 pkt 1 in fine. Jest kosztem także przy likwidacji,
        chyba że wymusiła ją zmiana rodzaju działalności (art. 23 ust. 1
-       pkt 5). Kod „I” tego nie rozróżnia, więc przy niezamortyzowanej
+       pkt 6). Kod „I” tego nie rozróżnia, więc przy niezamortyzowanej
        wartości trzeba podać `powod_innego` z `POWODY_INNEGO_ZBYCIA`.
        Przy pozostałych przyczynach program kosztu NIE KSIĘGUJE i mówi o
        tym wprost.
@@ -1043,17 +1045,23 @@ def zbadz_skladnik(
         kpir_model.wymagaj_remanent(conn, data_zbycia.year)
         kpir_model.wymagaj_miesiac_otwarty(conn, miesiac)
 
-        brakujace = [
+        niezaksiegowane = [
             p.miesiac
             for p in plan_odpisow(conn, srodek_trwaly_id)
             if p.miesiac <= miesiac and not p.zaksiegowany
         ]
+        # Rata za miesiąc otwarty jeszcze da się zaksięgować, więc zbycie na nią czeka. Rata za miesiąc
+        # zamknięty już nie wróci do księgi, a zamknięcie miesiąca jeszcze nie sprawdza, czy rata jest
+        # zaksięgowana, więc luka w zamkniętym miesiącu jest możliwa. Wtedy zbycie idzie dalej, bo koszt liczy
+        # odpisy DOKONANE (art. 23 ust. 1 pkt 1 in fine), a lukę zapisuje dziennik zbycia.
+        brakujace = [m for m in niezaksiegowane if not kpir_model.czy_miesiac_zamkniety(conn, m)]
+        luki_w_zamknietych = [m for m in niezaksiegowane if m not in brakujace]
         if brakujace:
             raise KpirError(
-                f"Do miesiąca zbycia ({miesiac}) brakuje odpisów za: "
-                f"{', '.join(brakujace)}. Amortyzacja biegnie do końca miesiąca "
-                "zbycia włącznie (art. 22h ust. 1 pkt 1), więc bez tych rat "
-                "wartość niezamortyzowana wyszłaby zawyżona.", kod="kpir.zbycie_niemozliwe")
+                f"Do miesiąca zbycia ({miesiac}) brakuje odpisów za otwarte miesiące: "
+                f"{', '.join(brakujace)}. Zaksięguj je przed zbyciem: amortyzacja biegnie do końca miesiąca "
+                "zbycia włącznie (art. 22h ust. 1 pkt 1), więc bez tych rat wartość niezamortyzowana "
+                "wyszłaby zawyżona.", kod="kpir.zbycie_niemozliwe")
 
         # Straż symetryczna do `brakujace`: odpis za miesiąc PO zbyciu jest
         # kosztem składnika, którego w firmie już nie ma. Nic go wcześniej nie
@@ -1096,7 +1104,7 @@ def zbadz_skladnik(
         if przyczyna == "I" and powod_innego is None and wartosc_niezamortyzowana > 0:
             raise KpirError(
                 f"Składnik ma niezamortyzowane {wartosc_niezamortyzowana} zł. Przy likwidacji to koszt, chyba że "
-                "wymusiła ją zmiana rodzaju działalności (art. 23 ust. 1 pkt 5 ustawy o PIT), a przy wycofaniu na "
+                "wymusiła ją zmiana rodzaju działalności (art. 23 ust. 1 pkt 6 ustawy o PIT), a przy wycofaniu na "
                 "cele osobiste kosztu nie ma. Wskaż powód: likwidacja, likwidacja przez zmianę rodzaju "
                 "działalności albo cele osobiste. Zbycia nie da się cofnąć, więc nic nie zapisano.",
                 kod="kpir.zbycie_bez_powodu",
@@ -1154,7 +1162,7 @@ def zbadz_skladnik(
             koszt_pominiety_powod = (
                 f"Przyczyna zbycia to „{opis_przyczyny}”. Program księguje wartość niezamortyzowaną jako koszt przy "
                 "odpłatnym zbyciu (art. 23 ust. 1 pkt 1 ustawy o PIT) i przy likwidacji, której nie wymusiła "
-                "zmiana rodzaju działalności (art. 23 ust. 1 pkt 5). "
+                "zmiana rodzaju działalności (art. 23 ust. 1 pkt 6). "
                 f"Wartość niezamortyzowana {wartosc_niezamortyzowana} zł została zapisana w ewidencji, ale nie "
                 "trafiła do księgi. Czy przy tej przyczynie jest kosztem, rozstrzyga właściciel."
             )
@@ -1290,6 +1298,7 @@ def zbadz_skladnik(
                 "koszt_zaksiegowany": str(koszt),
                 "kpir_wpis_id": kpir_wpis_id,
                 "wylaczenie_id": wylaczenie_id,
+                "raty_niezaksiegowane_w_zamknietych": luki_w_zamknietych,
             },
         )
 
