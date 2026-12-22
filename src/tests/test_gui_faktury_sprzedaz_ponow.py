@@ -240,3 +240,27 @@ def test_zatwierdzone_ponowienie_wysyla_ten_sam_xml_przez_watek(qtbot, watek_pon
     finally:
         conn.close()
     assert nr == _NR_KSEF
+
+
+def test_okno_pokazuje_plan_do_wznowienia_tylko_gdy_plan_zostal(qtbot, watek_ponow, monkeypatch):
+    """Wynik ponowienia z planem w `wystawiana` mówi o nim w oknie z poleceniem CLI; bez planu komunikat go nie ma."""
+    cfg, watek, _ = watek_ponow
+    ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a[2]))
+    wynik = SimpleNamespace(
+        numer="FV/2026/1",
+        status="przyjeta",
+        nr_ksef=_NR_KSEF,
+        ostrzezenie_pliku_upo=None,
+        ostrzezenia_bezpieczenstwa=[],
+        plan_do_wznowienia=7,
+    )
+
+    ekran._pokaz_wynik_ponowienia(wynik)
+    assert "Plan cykliczny nr 7" in komunikaty[0]
+    assert "faktury plan wznow --id 7" in komunikaty[0]
+
+    ekran._pokaz_wynik_ponowienia(SimpleNamespace(**{**vars(wynik), "plan_do_wznowienia": None}))
+    assert "Plan cykliczny" not in komunikaty[1]

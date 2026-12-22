@@ -530,6 +530,11 @@ class EkranFakturySprzedazy(QWidget):
             linie.append(f"UWAGA: UPO nie zapisano do pliku: {wynik.ostrzezenie_pliku_upo}")
         linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in wynik.ostrzezenia_bezpieczenstwa]
         linie.append("Księgowanie domknij przyciskiem „Dokończ księgowanie”.")
+        if wynik.plan_do_wznowienia is not None:
+            linie.append(
+                f"Plan cykliczny nr {wynik.plan_do_wznowienia} stoi w „wystawiana”: "
+                f"domknij go poleceniem `python -m eliczydlo faktury plan wznow --id {wynik.plan_do_wznowienia}` (bez wysyłki)."
+            )
         QMessageBox.information(
             self, "Ponowienie wysyłki", "\n".join(linie) + "\nDowód: wpisy w dzienniku zdarzeń."
         )

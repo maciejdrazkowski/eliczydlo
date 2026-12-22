@@ -21,6 +21,7 @@ from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
+from eliczydlo.web import podsumowania_zadan
 from eliczydlo.worker import petla
 from tests.conftest import wstaw_rachunek_wlasny_domyslny
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -187,3 +188,23 @@ def test_ponowienie_przez_kolejke_wysyla_ten_sam_xml_bajt_w_bajt(
         baza_ksiegowa, "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", faktura_id
     ) == [("przyjeta", _NR_KSEF)]
     assert Path(wiersze(baza_ksiegowa, "SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", faktura_id)[0][0]).read_bytes() == wysylki[0]
+
+
+def test_podsumowanie_zadania_pokazuje_plan_do_wznowienia_tylko_gdy_plan_zostal():
+    """Strona pokazuje id planu w `wystawiana` z wyniku ponowienia, z poleceniem CLI, a bez planu nie pokazuje nic."""
+    wynik = {
+        "numer": "FV/2026/1",
+        "status": "przyjeta",
+        "nr_ksef": _NR_KSEF,
+        "ostrzezenie_pliku_upo": None,
+        "ostrzezenia_bezpieczenstwa": [],
+        "plan_do_wznowienia": 7,
+    }
+    z_planem = " ".join(podsumowania_zadan.podsumuj("ksef_ponow_wysylke", {"wynik": wynik}))
+    assert "Plan cykliczny nr 7" in z_planem
+    assert "faktury plan wznow --id 7" in z_planem
+
+    bez_planu = " ".join(
+        podsumowania_zadan.podsumuj("ksef_ponow_wysylke", {"wynik": {**wynik, "plan_do_wznowienia": None}})
+    )
+    assert "Plan cykliczny" not in bez_planu

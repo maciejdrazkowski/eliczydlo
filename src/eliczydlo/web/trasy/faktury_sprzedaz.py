@@ -1324,7 +1324,7 @@ def fraza_wysylki(srodowisko: str, nip: str) -> str:
 
 def fraza_ponowienia(srodowisko: str, numer: str) -> str:
     """Pisemne potwierdzenie ponowienia wysyłki szkicu: środowisko próby i numer faktury, budowane po stronie
-    serwera. Ponowienie idzie w to samo środowisko, więc napis muśi je nazywać (produkcja jest nieodwracalna)."""
+    serwera. Ponowienie idzie w to samo środowisko, więc napis musi je nazywać (produkcja jest nieodwracalna)."""
     return f"PONOW {srodowisko.upper()} {numer}"
 
 

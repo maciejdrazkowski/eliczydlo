@@ -450,6 +450,12 @@ def _ksef_ponow_wysylke(wynik: Any) -> list[str]:
     if wynik.get("ostrzezenie_pliku_upo"):
         linie.append(f"UWAGA: UPO nie zapisano do pliku: {tekst(wynik.get('ostrzezenie_pliku_upo'))}")
     linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(wynik.get("ostrzezenia_bezpieczenstwa"))]
+    plan = wynik.get("plan_do_wznowienia")
+    if plan is not None:
+        linie.append(
+            f"Plan cykliczny nr {plan} stoi w „wystawiana”: domknij go poleceniem "
+            f"`python -m eliczydlo faktury plan wznow --id {plan}` (bez wysyłki)."
+        )
     return linie
 
 
