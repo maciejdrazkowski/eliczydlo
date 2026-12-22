@@ -552,8 +552,8 @@ def _kontroluj_odpisy(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> 
     if not bez_mozliwosci:
         return ()
     return (
-        f"Odpisów za {len(bez_mozliwosci)} miesięcy nie da się już zaksięgować (miesiąc zamknięty albo brak "
-        "remanentu za rok), więc nie ma ich w pliku, a G_14 i G_15 liczyą tylko zaksięgowane odpisy: "
+        f"Odpisów: {len(bez_mozliwosci)}, nie da się już zaksięgować (miesiąc zamknięty albo brak "
+        "remanentu za rok), więc nie ma ich w pliku, a G_14 i G_15 liczą tylko zaksięgowane odpisy: "
         + "; ".join(bez_mozliwosci)
         + ". Sprawdź to przed złożeniem pliku.",
     )

@@ -701,7 +701,7 @@ def test_niezaksiegowane_raty_do_grudnia_odmawiaja_generowania(conn, cfg):
 def test_luka_w_zamknietym_miesiacu_daje_plik_z_ostrzezeniem(conn, cfg):
     """Remanent 2026 jest, więc rata za sierpień dałaby się zaksięgować, ale sierpień jest zamknięty: odpisu już
     nie wpiszemy. Plik powstaje bez niego, z ostrzeżeniem z miesiącem. Raty wrzesień–grudzień są zaksięgowane:
-    4 x 150,00 zł = 600,00 zł (G_14 i G_15 liczyą tylko zaksięgowane odpisy)."""
+    4 x 150,00 zł = 600,00 zł (G_14 i G_15 liczą tylko zaksięgowane odpisy)."""
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
     srodek_id = _przyjmij_laptop(conn)
     _dopisz_odpisy(conn, srodek_id, {f"2026-{m:02d}": "150.00" for m in range(9, 13)})
@@ -712,6 +712,9 @@ def test_luka_w_zamknietym_miesiacu_daje_plik_z_ostrzezeniem(conn, cfg):
 
     assert len(wynik.ostrzezenia) == 1
     assert "2026-08" in wynik.ostrzezenia[0]
+    # Liczba to pary środek i miesiąc: tu jeden odpis, a G_14 i G_15 liczą (poprawnie) tylko zaksięgowane odpisy.
+    assert wynik.ostrzezenia[0].startswith("Odpisów: 1, nie da się już zaksięgować")
+    assert "liczą tylko zaksięgowane odpisy" in wynik.ostrzezenia[0]
     korzen = etree.fromstring(wynik.xml_bytes)
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_14") == "600.00"
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_15") == "600.00"
