@@ -293,6 +293,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0316_faktura_gtu_tp",
         "0318_srodek_rodzaj_stawki",
         "0321_jpk_nadwyzka_otwarcia",
+        "0323_wyciag_pozycja_przypisanie_zakup",
         "0325_numer_dowodu_dekretu",
         "0326_ryczalt_ewidencja_kontrahent",
         "0329_faktura_import_klucz_z_data",
