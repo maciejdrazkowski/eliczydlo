@@ -162,6 +162,7 @@ def kontrahenci(request: Request) -> Response:
             "token_vies": operacje.nowy_token(),
             "token_zaw_nr": operacje.nowy_token(),
             "token_zaplata": operacje.nowy_token(),
+            "token_cofnij_zaplate": operacje.nowy_token(),
             "token_dodaj": operacje.nowy_token(),
             "token_identyfikator": operacje.nowy_token(),
             "fraza_identyfikator": fraza_wysylki(srodowisko_ksef(kon.sesja, kon.cfg), kon.cfg.firma_nip),
@@ -391,6 +392,40 @@ def zapisz_zaplate_bez_rachunku(
             kon.ust, f"kontrahenci_zaplata:{faktura_id}", token, wykonaj, odmowa_zwalnia_token=True
         )
     return odpowiedz_operacji(request, "Zapłata bez rachunku", wynik, stan)
+
+
+@router.post("/kontrahenci/zaplata-bez-rachunku/cofnij")
+def cofnij_zaplate_bez_rachunku(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu_id: str = Form(""),
+    powod: str = Form(""),
+) -> Response:
+    """Cofnięcie ostatniej zapłaty gotówką tej faktury: ta sama usługa co `kontrahenci zaplata-bez-rachunku-cofnij`."""
+    token = sprawdz_token(token_operacji)
+    faktura_id = liczba_calkowita(faktura_zakupu_id, "faktura")
+    with otworz(request, EKRAN) as kon:
+        faktura = _faktura_z_listy(kon, faktura_id)
+        if faktura is None:
+            raise HTTPException(status_code=404, detail="Tej faktury nie ma na liście do zapłaty.")
+
+        def wykonaj() -> dict[str, str]:
+            cofnieta = polecenia.cofnij_zaplate_bez_rachunku(
+                kon.cfg,
+                kon.conn,
+                faktura_id,
+                powod,
+                kontekst=kon.kontekst(f"strona: cofnięcie zapłaty bez rachunku za fakturę {faktura.numer_faktury}"),
+            )
+            return {
+                "wynik": f"Cofnięto zapłatę bez rachunku {kwota(cofnieta)} zł za fakturę {faktura.numer_faktury}."
+            }
+
+        # Odmowa usługi (brak zapisu, pusty powód) zwalnia token, bo nic nie zostało zmienione.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"kontrahenci_zaplata_cofnij:{faktura_id}", token, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Cofnięcie zapłaty bez rachunku", wynik, stan)
 
 
 @router.post("/kontrahenci/identyfikator-zbiorczy")

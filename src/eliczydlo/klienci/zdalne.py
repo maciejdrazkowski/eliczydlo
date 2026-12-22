@@ -588,6 +588,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "potwierdz_brak_sprzedazy_ioss",
     "cofnij_brak_sprzedazy_ioss",
     "zapisz_zaplate_bez_rachunku",
+    "cofnij_zaplate_bez_rachunku",
     "zapisz_zawiadomienie_zaw_nr",
     "zapisz_wnt_ue",
     "zapisz_import_ue",
@@ -769,6 +770,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "storno_raportu_kasy",
         # Cofnięcie zapłaty kasowej usuwa wiersz VAT z kwotą, od której liczy się JPK, więc potwierdza się je przed zapisem.
         "cofnij_zaplate_kasowa",
+        # Cofnięcie zapłaty gotówką zmienia koszt w KPiR i zapis dziennika, więc potwierdza się je przed zapisem.
+        "cofnij_zaplate_bez_rachunku",
         # Zasianie planu kont zakłada wszystkie konta spółki naraz, więc potwierdza się je jak zamknięcie roku.
         "zasiej_plan_kont",
         # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.

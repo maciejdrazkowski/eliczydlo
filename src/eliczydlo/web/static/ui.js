@@ -137,12 +137,19 @@
       if (pole) pole.value = nowyToken();
     }, 0);
   });
-  // Formularz htmx z data-nowy-token (sprawdzenie NIP) dostaje nowy token po każdej odpowiedzi, także błędnej. htmx sam
-  // zatrzymuje zdarzenie submit, więc powyższy słuchacz go nie widzi. Kolejka odmawia tego samego tokenu przy innych
-  // danych (409), więc drugie sprawdzenie na ekranie musi mieć nowy token. Zmiana po odpowiedzi nie zmienia wysłanego żądania.
+  // Formularz htmx z data-nowy-token (sprawdzenie NIP, GUS, VIES, rachunku) dostaje nowy token po każdej odpowiedzi, także
+  // błędnej. htmx sam zatrzymuje zdarzenie submit, więc powyższy słuchacz go nie widzi. Kolejka odmawia tego samego tokenu
+  // przy innych danych (409), więc drugie sprawdzenie na ekranie musi mieć nowy token. Zmiana po odpowiedzi nie zmienia wysłanego żądania.
+  // Formularz wysyłki do celów z data-nowy-token-po-konflikcie (identyfikator zbiorczy, kopia, pliki) dostaje nowy token tylko
+  // po odpowiedzi 409: token użyty przy innych danych, a odmowa nic nie zleciła. Po przyjętej albo nieudanej wysyłce token
+  // zostaje, żeby ponowne kliknięcie nie wysłało tego samego drugi raz; stan sprawdza się przez odświeżenie strony.
   document.addEventListener("htmx:afterRequest", function (e) {
     var formularz = e.detail && e.detail.elt;
-    if (!formularz || !formularz.hasAttribute || !formularz.hasAttribute("data-nowy-token")) return;
+    if (!formularz || !formularz.hasAttribute) return;
+    var konflikt = !!e.detail.xhr && e.detail.xhr.status === 409;
+    var odnow = formularz.hasAttribute("data-nowy-token") ||
+      (formularz.hasAttribute("data-nowy-token-po-konflikcie") && konflikt);
+    if (!odnow) return;
     var pole = formularz.querySelector('input[name="token_operacji"]');
     if (pole) pole.value = nowyToken();
   });

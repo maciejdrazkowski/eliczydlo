@@ -2751,6 +2751,23 @@ def zapisz_zaplate_bez_rachunku(
     )
 
 
+def cofnij_zaplate_bez_rachunku(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    powod: str,
+    *,
+    kontekst: Kontekst,
+) -> Decimal:
+    """Cofa ostatnio wpisaną zapłatę gotówką tej faktury; powód zostaje w dzienniku. Zwraca cofniętą kwotę."""
+    return uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura_zakupu_id,
+        powod=powod,
+        kontekst=kontekst,
+    )
+
+
 def uzupelnij_kurs_zakupu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

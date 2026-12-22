@@ -901,25 +901,46 @@ def zapisz_zaplate_bez_rachunku(
     data: date,
     kwota_tekst: str,
     kontekst: Kontekst,
+    dzisiaj: date | None = None,
 ) -> Decimal:
     """Zapisuje zapłatę faktury zakupu bez rachunku płatniczego (gotówka).
 
     Taka zapłata nie przechodzi przez wyciąg, więc bez tego zapisu program
     liczyłby fakturę jako nieopłaconą. Kwota przychodzi jako napis, bo okno
     i strona nie importują `decimal`; zwraca zapisaną wartość, żeby wołający
-    pokazał ją bez ponownego parsowania."""
+    pokazał ją bez ponownego parsowania.
+
+    Odmawia, gdy suma zapłat tej faktury przekroczyłaby brutto w złotych albo gdy dzień zapłaty
+    jest późniejszy niż `dzisiaj` (domyślnie dziś). Brutto w walucie bez kursu NBP program nie zna."""
     kwota = _kwota_zaplaty(kwota_tekst)
     with operacja(conn, kontekst):
         with transakcja(conn):
-            if (
-                conn.execute(
-                    "SELECT 1 FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
-                ).fetchone()
-                is None
-            ):
+            faktura = conn.execute(
+                "SELECT brutto, waluta, kurs_nbp FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+            ).fetchone()
+            if faktura is None:
                 raise NieprawidloweDaneError(
                     f"Nie ma faktury zakupu o id={faktura_zakupu_id}.",
                     kod="zaplata.brak_faktury",
+                )
+            if data > (date.today() if dzisiaj is None else dzisiaj):
+                raise NieprawidloweDaneError(
+                    f"Zapłata z dnia {data.isoformat()} jest z przyszłości. Wpisz dzień, w którym zapłacono.",
+                    kod="zaplata.data_z_przyszlosci",
+                )
+            brutto = _brutto_pln(Decimal(str(faktura[0])), faktura[1], faktura[2])
+            if brutto is None:
+                raise NieprawidloweDaneError(
+                    "Faktura w walucie obcej bez kursu NBP: program nie wie, czy zapłata nie przekracza brutto.",
+                    kod="zaplata.brak_kursu",
+                )
+            zaplacono = _zaplacono(conn, faktura_zakupu_id)
+            if zaplacono + kwota > brutto:
+                raise NieprawidloweDaneError(
+                    f"Zapłaty tej faktury wyniosłyby {formatuj_kwote(zaplacono + kwota)} zł, a brutto to "
+                    f"{formatuj_kwote(brutto)} zł. Wcześniej zapisano {formatuj_kwote(zaplacono)} zł; "
+                    "popraw albo cofnij błędny wpis (`kontrahenci zaplata-bez-rachunku-cofnij`).",
+                    kod="zaplata.ponad_brutto",
                 )
             cursor = conn.execute(
                 "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) "
@@ -938,6 +959,46 @@ def zapisz_zaplate_bez_rachunku(
                 },
             )
     return kwota
+
+
+def cofnij_zaplate_bez_rachunku(
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    powod: str,
+    kontekst: Kontekst,
+) -> Decimal:
+    """Cofa OSTATNIO wpisaną zapłatę gotówką tej faktury zakupu. Wpis znika z `zaplata_bez_rachunku`, a w
+    dzienniku zostaje jego dawny stan (data, kwota) i powód, więc korekta zostawia ślad, a nie ciche usunięcie.
+    Powód jest obowiązkowy. Zwraca cofniętą kwotę."""
+    powod = powod.strip()
+    if not powod:
+        raise NieprawidloweDaneError(
+            "Podaj powód cofnięcia zapłaty; zostaje w dzienniku.",
+            kod="zaplata.brak_powodu",
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            wiersz = conn.execute(
+                "SELECT id, data, kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ? "
+                "ORDER BY id DESC LIMIT 1",
+                (faktura_zakupu_id,),
+            ).fetchone()
+            if wiersz is None:
+                raise NieprawidloweDaneError(
+                    f"Faktura zakupu o id={faktura_zakupu_id} nie ma zapłaty bez rachunku do cofnięcia.",
+                    kod="zaplata.brak_zapisu",
+                )
+            conn.execute("DELETE FROM zaplata_bez_rachunku WHERE id = ?", (wiersz[0],))
+            dziennik.zapisz(
+                conn,
+                operacja="zaplata_bez_rachunku_cofnieta",
+                encja="zaplata_bez_rachunku",
+                encja_id=wiersz[0],
+                dane_przed={"faktura_zakupu_id": faktura_zakupu_id, "data": wiersz[1], "kwota": wiersz[2]},
+                dane_po={"powod": powod},
+            )
+    return Decimal(wiersz[2])
 
 
 def _kwota_zaplaty(tekst: str) -> Decimal:

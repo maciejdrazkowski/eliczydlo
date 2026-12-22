@@ -69,7 +69,7 @@
       {% if powod_kopie %}
         {{ komunikat("uwaga", powod_kopie) }}
       {% else %}
-        {% call formularz("/centrum/backup/wyslij", "wynik-wysylki", tokeny.wysylka, "Wyślij kopię") %}
+        {% call formularz("/centrum/backup/wyslij", "wynik-wysylki", tokeny.wysylka, "Wyślij kopię", "data-nowy-token-po-konflikcie") %}
           {{ wybor("zrzut", "Kopia do wysłania", opcje_zrzutow, prefiks="wysylka-") }}
           <p class="pole"><label for="potwierdzenie-wysylki">Aby potwierdzić, wpisz: <code>{{ fraza_wysylka }}</code></label>
           <input type="text" id="potwierdzenie-wysylki" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
@@ -83,7 +83,7 @@
       {% if powod_pliki %}
         {{ komunikat("uwaga", powod_pliki) }}
       {% else %}
-        {% call formularz("/centrum/backup/pliki", "wynik-plikow", tokeny.pliki, "Wyślij pliki") %}
+        {% call formularz("/centrum/backup/pliki", "wynik-plikow", tokeny.pliki, "Wyślij pliki", "data-nowy-token-po-konflikcie") %}
           <p class="pole"><label for="potwierdzenie-plikow">Aby potwierdzić, wpisz: <code>{{ fraza_pliki }}</code></label>
           <input type="text" id="potwierdzenie-plikow" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
         {% endcall %}

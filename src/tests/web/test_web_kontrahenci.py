@@ -381,20 +381,19 @@ def _tag_formularza(html: str, akcja: str) -> str:
 def test_formularze_sprawdzen_dostaja_nowy_token_a_zapisy_nie(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     """Sprawdzenia GUS, VIES i rachunku przy fakturze tylko czytają wykaz, więc ich formularz dostaje nowy token po
     każdej odpowiedzi (`data-nowy-token`, `ui.js`): drugie sprawdzenie z innymi danymi albo ponowne po awarii MF
-    idzie jako nowe zadanie, a nie jako stare zadanie albo 409. Zapisy (zapłata, ZAW-NR, identyfikator) takiego
+    idzie jako nowe zadanie, a nie jako stare zadanie albo 409. Zapisy (zapłata, ZAW-NR, dodanie) takiego
     atrybutu nie mają: nowy token po zapisie pozwoliłby zapisać to samo drugi raz."""
     _zasiej(baza_ksiegowa)
     odp = klient.get("/kontrahenci")
     assert odp.status_code == 200, odp.text
     for akcja in ("/kontrahenci/sprawdz-gus", "/kontrahenci/sprawdz-vies", "/kontrahenci/sprawdz-rachunek"):
         assert "data-nowy-token" in _tag_formularza(odp.text, akcja), akcja
-    for akcja in (
-        "/kontrahenci/zaw-nr",
-        "/kontrahenci/zaplata-bez-rachunku",
-        "/kontrahenci/identyfikator-zbiorczy",
-        "/kontrahenci/dodaj",
-    ):
+    for akcja in ("/kontrahenci/zaw-nr", "/kontrahenci/zaplata-bez-rachunku", "/kontrahenci/dodaj"):
         assert "data-nowy-token" not in _tag_formularza(odp.text, akcja), akcja
+    # Wysyłka do celu (kolejka) dostaje nowy token dopiero po odpowiedzi 409: tokenu po przyjętej wysyłce nie odnawia.
+    tag_identyfikatora = _tag_formularza(odp.text, "/kontrahenci/identyfikator-zbiorczy")
+    assert "data-nowy-token-po-konflikcie" in tag_identyfikatora
+    assert not re.search(r"\sdata-nowy-token[\s>]", tag_identyfikatora)
 
 
 @pokrywa_mutacje("zapisz_zawiadomienie_zaw_nr")
@@ -448,6 +447,36 @@ def test_zaplata_bez_rachunku_zapisuje_wiersz_i_pokazuje_komunikat_kosztu(
     assert wiersze(ustawienia, "SELECT faktura_zakupu_id, data, kwota FROM zaplata_bez_rachunku") == [
         (7, "2026-10-05", "24600.00")
     ]
+
+
+@pokrywa_mutacje("cofnij_zaplate_bez_rachunku")
+@DWA_TORY
+def test_cofnij_zaplate_bez_rachunku_usuwa_wpis_i_pokazuje_kwote(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej(baza_ksiegowa)
+    zaplata = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "faktura_zakupu_id": "7",
+        "data_zaplaty": "2026-10-05",
+        "kwota": "24600,00",
+    }
+    assert klient.post("/kontrahenci/zaplata-bez-rachunku", data=zaplata).status_code == 200
+
+    odp = klient.post(
+        "/kontrahenci/zaplata-bez-rachunku/cofnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "tok-cofnij-zaplate-0001",
+            "faktura_zakupu_id": "7",
+            "powod": "pomyłka",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Cofnięto zapłatę bez rachunku 24600,00 zł" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 0
 
 
 def test_komunikat_kosztu_na_stronie_to_tekst_adaptera(klient, csrf_sesji, baza_ksiegowa, ustawienia):

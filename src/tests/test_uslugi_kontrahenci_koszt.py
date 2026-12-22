@@ -8,7 +8,7 @@ art. 3 ust. 2 DU/2026/1371)."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -169,6 +169,7 @@ def test_gotowka_zapisana_w_bazie_wyklucza_koszt(conn):
         data=date(2027, 3, 1),
         kwota_tekst="20000,00",
         kontekst=kontekst_testowy("gotowka test"),
+        dzisiaj=date(2027, 3, 1),
     )
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
@@ -224,6 +225,7 @@ def test_zaplata_bez_rachunku_zwraca_kwote_z_napisu_z_formularza(conn):
         data=date(2027, 3, 1),
         kwota_tekst="1 234,56",
         kontekst=kontekst_testowy("gotowka z napisu"),
+        dzisiaj=date(2027, 3, 1),
     )
 
     assert zwrot == Decimal("1234.56")
@@ -542,3 +544,87 @@ def test_czesciowo_zaplacona_faktura_nie_dostaje_pelnego_komunikatu_mpp(conn):
     assert pozycje[0].zaplacona is False
     assert "Zapłacono 10000,00 zł z 24600,00 zł" in pozycje[0].komunikat_mpp
     assert "Pozostało 14600,00 zł" in pozycje[0].komunikat_mpp
+
+
+def _zaplac_gotowke(conn, faktura_id: int, kwota: str, dzien: str) -> None:
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura_id,
+        data=date.fromisoformat(dzien),
+        kwota_tekst=kwota,
+        kontekst=kontekst_testowy("zaplata gotowka"),
+    )
+
+
+def test_zaplata_gotowka_ponad_brutto_odmowa(conn):
+    """Faktura 20 000,00 zł. Pierwsza zapłata gotówką 20 000,00 zł przechodzi (suma równa brutto). Druga taka sama
+    dałaby zapłat 40 000,00 zł przy brutto 20 000,00 zł, więc program odmawia i drugiego wiersza nie zapisuje."""
+    faktura = _zasiej_fakture(conn, "20000.00", "2026-08-20", "FZ/GOT-1")
+    _zaplac_gotowke(conn, faktura, "20000.00", "2026-08-21")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zaplac_gotowke(conn, faktura, "20000.00", "2026-08-21")
+
+    assert blad.value.kod == "zaplata.ponad_brutto"
+    liczba = conn.execute(
+        "SELECT COUNT(*) FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()[0]
+    assert liczba == 1
+
+
+def test_zaplata_gotowka_z_przyszlosci_odmowa(conn):
+    faktura = _zasiej_fakture(conn, "1000.00", "2026-08-20", "FZ/GOT-2")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zaplac_gotowke(conn, faktura, "1000.00", (date.today() + timedelta(days=1)).isoformat())
+
+    assert blad.value.kod == "zaplata.data_z_przyszlosci"
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 0
+
+
+def test_cofnij_ostatnia_zaplate_gotowka_zostawia_slad_w_dzienniku(conn):
+    """Zapłaty gotówką za fakturę 12 000,00 zł: 5 000,00 zł (21.08) i 7 000,00 zł (22.08), suma 12 000,00 zł, bez
+    odmowy. Cofnięcie usuwa późniejszą (7 000,00 zł), zostaje 5 000,00 zł, a dziennik niesie jej dawny stan i powód."""
+    faktura = _zasiej_fakture(conn, "12000.00", "2026-08-20", "FZ/GOT-3")
+    _zaplac_gotowke(conn, faktura, "5000.00", "2026-08-21")
+    _zaplac_gotowke(conn, faktura, "7000.00", "2026-08-22")
+
+    cofnieta = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura,
+        powod="druga zaplata to pomylka",
+        kontekst=kontekst_testowy("cofnij gotowke"),
+    )
+
+    assert cofnieta == Decimal("7000.00")
+    kwoty = [
+        w[0]
+        for w in conn.execute(
+            "SELECT kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ? ORDER BY id", (faktura,)
+        ).fetchall()
+    ]
+    assert kwoty == ["5000.00"]
+    slad = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'zaplata_bez_rachunku_cofnieta'"
+    ).fetchall()
+    assert len(slad) == 1
+    assert "7000.00" in slad[0][0]
+    assert "druga zaplata to pomylka" in slad[0][1]
+
+
+def test_cofnij_bez_zapisu_i_bez_powodu_odmowa(conn):
+    faktura = _zasiej_fakture(conn, "1000.00", "2026-08-20", "FZ/GOT-4")
+
+    with pytest.raises(NieprawidloweDaneError) as bez_zapisu:
+        uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+            conn, faktura_zakupu_id=faktura, powod="pomylka", kontekst=kontekst_testowy("cofnij")
+        )
+    assert bez_zapisu.value.kod == "zaplata.brak_zapisu"
+
+    _zaplac_gotowke(conn, faktura, "1000.00", "2026-08-21")
+    with pytest.raises(NieprawidloweDaneError) as bez_powodu:
+        uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+            conn, faktura_zakupu_id=faktura, powod="   ", kontekst=kontekst_testowy("cofnij")
+        )
+    assert bez_powodu.value.kod == "zaplata.brak_powodu"
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1

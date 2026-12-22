@@ -5836,6 +5836,29 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int
     return 0
 
 
+def _polecenie_kontrahenci_zaplata_bez_rachunku_cofnij(args: argparse.Namespace) -> int:
+    """`kontrahenci zaplata-bez-rachunku-cofnij --faktura ID --powod TEKST`: cofa ostatnio wpisaną zapłatę gotówką
+    tej faktury i zostawia w dzienniku jej dawny stan oraz powód. Okno i strona wołają tę samą usługę."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        kwota = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+            conn,
+            faktura_zakupu_id=args.faktura,
+            powod=args.powod,
+            kontekst=_kontekst(cfg, "kontrahenci zaplata bez rachunku cofnij"),
+        )
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Cofnięto zapłatę bez rachunku {formatuj_kwote(kwota)} zł za fakturę id={args.faktura}.")
+    return 0
+
+
 def _polecenie_kurs_uzupelnij(args: argparse.Namespace) -> int:
     """`kurs uzupelnij --faktura ID (--z-nbp | --kurs K --tabela T)`: uzupełnia kurs NBP
     faktury zakupu w walucie, której odbiór z KSeF go nie zapisał. Okno i strona wołają
@@ -20670,6 +20693,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="dzień zapłaty (domyślnie dziś)",
     )
 
+    cofnij_zaplate_parser = kontrahenci_sub.add_parser(
+        "zaplata-bez-rachunku-cofnij",
+        help="cofnij ostatnio wpisaną zapłatę gotówką tej faktury; powód zostaje w dzienniku",
+    )
+    cofnij_zaplate_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu")
+    cofnij_zaplate_parser.add_argument("--powod", required=True, help="dlaczego cofasz zapłatę (zostaje w dzienniku)")
+
     # --- kursy NBP (api.nbp.pl, wyłącznie na polecenie) ---
     kurs_parser = subparsers.add_parser(
         "kurs", help="kursy średnie NBP do przepisania do faktur walutowych"
@@ -23494,6 +23524,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         getattr(args, "kontrahenci_polecenie", None) == "zaplata-bez-rachunku"
     ):
         return _polecenie_kontrahenci_zaplata_bez_rachunku(args)
+
+    if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "zaplata-bez-rachunku-cofnij"
+    ):
+        return _polecenie_kontrahenci_zaplata_bez_rachunku_cofnij(args)
 
     if args.polecenie == "kurs" and getattr(args, "kurs_polecenie", None) == "uzupelnij":
         return _polecenie_kurs_uzupelnij(args)

@@ -89,8 +89,8 @@ def _bez_sieci(monkeypatch, transport: httpx.MockTransport) -> None:
 
 
 def test_zaplata_bez_rachunku_zapisana_z_wiersza_polecen_wyklucza_koszt(repo, capsys):
-    """Gotówka 20 000 zł za fakturę z 20.08.2026 zapisana 1.03.2027: koszt
-    wyłączony w 03.2027 (art. 22p ust. 1 pkt 1 PIT, płatność bez rachunku
+    """Gotówka 20 000 zł za fakturę z 20.08.2026 zapisana 20.12.2026 (dzień nie może być z przyszłości, więc
+    nie 2027): koszt wyłączony w 12.2026 (art. 22p ust. 1 pkt 1 PIT, płatność bez rachunku
     wyklucza koszt niezależnie od daty faktury)."""
     id_faktury = _zasiej_fakture_zakupu(repo)
 
@@ -103,12 +103,28 @@ def test_zaplata_bez_rachunku_zapisana_z_wiersza_polecen_wyklucza_koszt(repo, ca
         "--kwota",
         "20000",
         "--data",
-        "2027-03-01",
+        "2026-12-20",
     )
 
     wyjscie = capsys.readouterr().out
     assert kod == 0
-    assert "Zmniejsz koszty w miesiącu 03.2027 o 20000,00 zł" in wyjscie
+    assert "Zmniejsz koszty w miesiącu 12.2026 o 20000,00 zł" in wyjscie
+
+
+def test_cofnij_zaplate_bez_rachunku_z_wiersza_polecen(repo, capsys):
+    """Gotówka 20 000 zł zapisana 20.12.2026 i cofnięta z powodem: wyjście 0, komunikat z kwotą i powodem."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+    assert _uruchom(
+        repo, "kontrahenci", "zaplata-bez-rachunku", "--faktura", str(id_faktury), "--kwota", "20000", "--data", "2026-12-20"
+    ) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo, "kontrahenci", "zaplata-bez-rachunku-cofnij", "--faktura", str(id_faktury), "--powod", "pomylka"
+    )
+
+    assert kod == 0
+    assert "Cofnięto zapłatę bez rachunku 20000,00 zł" in capsys.readouterr().out
 
 
 def test_zaw_nr_z_wiersza_polecen_zapisany_i_odrzucony_przy_zlym_rachunku(repo, capsys):
