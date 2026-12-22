@@ -33,6 +33,7 @@ from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import straty as podatki_straty
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import kontrole
@@ -457,7 +458,7 @@ def test_prog_skali_liczy_z_kpir_i_znajduje_miesiac_przekroczenia(
 
     assert prog is not None
     assert prog.miesiac_przekroczenia == "2026-07"
-    assert prog.dochod_narastajaco == Decimal("130000.00")
+    assert prog.dochod_po_stracie_narastajaco == Decimal("130000.00")
     assert prog.pozostalo == Decimal("0.00")
 
 
@@ -478,7 +479,7 @@ def test_prog_skali_przy_kwartalnych_zaliczkach_bierze_date_startu(conn_skala: s
 
     assert prog is not None
     assert prog.miesiac_przekroczenia == "2026-07"
-    assert prog.dochod_narastajaco == Decimal("130000.00")
+    assert prog.dochod_po_stracie_narastajaco == Decimal("130000.00")
 
 
 def test_prog_skali_nie_przekrojony_nie_zna_miesiaca(conn_skala: sqlite3.Connection):
@@ -491,6 +492,26 @@ def test_prog_skali_nie_przekrojony_nie_zna_miesiaca(conn_skala: sqlite3.Connect
     assert prog is not None
     assert prog.miesiac_przekroczenia is None
     assert prog.pozostalo == Decimal("24000.00")
+
+
+def test_prog_skali_liczy_od_dochodu_po_odliczeniu_straty(
+    conn_skala: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+):
+    """Dochód 130 000 zł narastająco minus odliczona strata 50 000 zł za 2026 r. = podstawa 80 000 zł.
+    Próg 120 000 zł nie jest przekroczony, więc miesiąca przekroczenia nie ma, a do progu zostaje 40 000 zł
+    (120 000 − 80 000). Przed poprawką próg liczono z dochodu sprzed straty: przekroczenie w lipcu i zero zostało."""
+    monkeypatch.setattr(podatki_straty, "suma_odliczen_roku", lambda conn, rok: Decimal("50000.00"))
+    _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-06", kwota="115000.00")
+    _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-07", kwota="15000.00")
+
+    prog = kontrole.prog_skali(
+        conn_skala, dzisiaj=date(2026, 7, 20), miesiac_startowy="2026-01"
+    )
+
+    assert prog is not None
+    assert prog.dochod_po_stracie_narastajaco == Decimal("80000.00")
+    assert prog.miesiac_przekroczenia is None
+    assert prog.pozostalo == Decimal("40000.00")
 
 
 # --- kontrolka 17: termin wyboru formy ----------------------------------------
