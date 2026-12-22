@@ -388,6 +388,11 @@ def test_lista_pozycji_pokazuje_opis_pozycji(qtbot, dwa_podmioty_jdg_i_spolka, p
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
         ekran = okno._ekran_estonski
+        # Zestawienie bierze pozycje po roku daty (2027), a ekran domyślnie pokazuje bieżący rok kalendarzowy.
+        # Bez przestawienia roku pozycja nie trafia na listę i test zależy od zegara, więc rok ustawiamy jawnie.
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN):
+            ekran._rok.setValue(2027)
+            ekran.odswiez_stan()
         ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("podzielony_zysk"))
         ekran._data_podstawy.setText("2027-06-30")
         ekran._kwota.setText("100000,00")
