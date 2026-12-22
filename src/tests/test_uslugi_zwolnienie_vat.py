@@ -994,13 +994,16 @@ def _sprzedaz_przed_i_po_15_wrzesnia(conn: sqlite3.Connection) -> None:
 
 
 def _faktura_do_ostrzezenia(dzien: date, netto: str, tryb: str = "zwolniony_113") -> SimpleNamespace:
-    """`ostrzezenia_dla_faktury` czyta z `DaneFaktury` tylko pięć pól; reszta
-    faktury nie wpływa na ostrzeżenie o limicie."""
+    """Atrapa `DaneFaktury` dla ostrzeżeń i odmowy zw. Pola, które czyta `_dzien_obowiazku_faktury`,
+    mają wartości prawdziwe dla zwykłej sprzedaży zw: bez usługi z art. 19a ust. 5 pkt 4 i bez terminu płatności,
+    tak jak domyślne wartości `DaneFaktury`."""
     return SimpleNamespace(
         tryb_vat=tryb,
         data_sprzedazy=dzien,
         data_wystawienia=dzien,
         usluga_budowlana=False,
+        usluga_art19a_5pkt4=False,
+        termin_platnosci=None,
         netto=Decimal(netto),
         # Owijacz sprawdza też zwolnienie SME (`uslugi.sme.zastosuj_zwolnienie`); bez SME faktura go nie ma.
         zwolnienie_sme_kraj=None,
