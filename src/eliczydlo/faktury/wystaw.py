@@ -213,16 +213,29 @@ def _sprawdz_zastepowana(
 
 
 def _wymagaj_szkicu(
-    conn: sqlite3.Connection, szkic: numeracja.SzkicFaktury, xml_bytes: bytes | None = None
+    conn: sqlite3.Connection,
+    szkic: numeracja.SzkicFaktury,
+    xml_bytes: bytes | None = None,
+    *,
+    ponowienie: bool = False,
 ) -> None:
     """Szkic nadal czeka na wystawienie, a przy podanych bajtach XML nadal niesie treść tego wystawienia.
-    Dwa procesy naraz (strona i plan cykliczny) podejmują ten sam szkic, więc drugi musi ustąpić."""
+    Dwa procesy naraz (strona i plan cykliczny) podejmują ten sam szkic, więc drugi musi ustąpić.
+
+    Przy ponowieniu drugi proces wysłał już tę fakturę albo zamknął szkic: powtórka po numer to druga faktura,
+    więc komunikat mówi tylko, żeby sprawdzić status, a nie powtarzać polecenia."""
     status = conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (szkic.id,)).fetchone()[0]
     ta_tresc = xml_bytes is None or conn.execute(
         "SELECT 1 FROM dokument WHERE encja_typ = 'faktura_sprzedazy' AND encja_id = ? AND hash_sha256 = ?",
         (szkic.id, dokumenty_model.skrot(xml_bytes)),
     ).fetchone() is not None
     if status != "robocza" or not ta_tresc:
+        if ponowienie:
+            raise FakturyError(
+                f"Faktura {szkic.numer} (id={szkic.id}) została już obsłużona przez inny proces (drugie kliknięcie "
+                f"albo drugi klient), więc ponowienie nic nie wysłało. Sprawdź jej status w liście faktur. "
+                "NIE wystawiaj nowej faktury za tę sprzedaż: dostałaby kolejny numer i zdublowałaby ją.",
+                kod="faktury.ponowienie_zajete")
         raise FakturyError(
             f"Numer {szkic.numer} zajęło w tej samej chwili drugie wystawianie faktury. Ta faktura nie została "
             "wystawiona ani wysłana. Sprawdź listę faktur i powtórz polecenie, a dostanie kolejny numer.",
@@ -828,7 +841,7 @@ def _wyslij_szkic(
     # sprawdzenie. Dlatego zapis idzie przez `otworz_probe`: kolizję
     # wyłapuje indeks w bazie (migracja 0025), a nie sprawdzenie w kodzie.
     with transakcja(conn):
-        _wymagaj_szkicu(conn, szkic, xml_bytes)
+        _wymagaj_szkicu(conn, szkic, xml_bytes, ponowienie=ponowienie)
         proba_id = otworz_probe(conn, szkic.id, szkic.numer, srodowisko)
 
     try:

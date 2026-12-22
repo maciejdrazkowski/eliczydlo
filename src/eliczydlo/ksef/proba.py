@@ -266,13 +266,34 @@ def _zapisana_tresc(conn: sqlite3.Connection, faktura_id: int) -> tuple[str, Pat
     transakcji co każdy zapis treści i nigdy nie jest nadpisywany. Szkic bez takiego wpisu (starszy niż wpis)
     wznawia się tylko przez `_zapisana_tresc_z_dokumentu`, która sprawdza wiersz `dokument` i plik. Każde inne
     rozstrzygnięcie to odmowa z instrukcją, nie zgadywanie."""
+    # Wysłana jest treść zbudowana PRZED ostatnią próbą. Wpis zbudowania z późniejszego, nieudanego wznowienia
+    # opisuje treść, której nie wysłano, więc odcina się go czasem rozpoczęcia próby (oba znaczniki to UTC w tym
+    # samym formacie, porównanie tekstowe jest poprawne).
     wiersz = conn.execute(
         "SELECT dane_po FROM dziennik_zdarzen "
         "WHERE operacja = 'faktura_zbudowana' AND encja = 'faktura_sprzedazy' "
-        "AND json_extract(dane_po, '$.faktura_id') = ? ORDER BY id DESC LIMIT 1",
-        (faktura_id,),
+        "AND json_extract(dane_po, '$.faktura_id') = ? "
+        "AND ts <= COALESCE((SELECT MAX(rozpoczeto_ts) FROM proba_wysylki_ksef WHERE faktura_id = ?), '9999') "
+        "ORDER BY id DESC LIMIT 1",
+        (faktura_id, faktura_id),
     ).fetchone()
-    opis = None if wiersz is None else json.loads(wiersz[0]).get("plik_wynikowy")
+    if wiersz is None:
+        # Wpis zbudowania jest, ale żaden nie leży przed próbą: dokument z późniejszego wznowienia nie dowodzi, co
+        # poszło, więc odmowa zamiast zejścia do wiersza `dokument`. Szkic bez żadnego wpisu (sprzed wpisu) idzie dalej.
+        if conn.execute(
+            "SELECT 1 FROM dziennik_zdarzen WHERE operacja = 'faktura_zbudowana' AND encja = 'faktura_sprzedazy' "
+            "AND json_extract(dane_po, '$.faktura_id') = ? LIMIT 1",
+            (faktura_id,),
+        ).fetchone() is not None:
+            raise KsefError(
+                f"Dziennik nie ma zapisu treści faktury id={faktura_id} sprzed ostatniej próby wysyłki, a późniejsze "
+                "wznowienia nie były wysłane. Program nie zgaduje, która treść poszła do KSeF. Nic nie wysłano.\n"
+                "CO ZROBIĆ: sprawdź w aplikacji KSeF, czy faktura jest, i zamknij szkic jako nie doszedł albo odrzucony "
+                "(`faktury zamknij-szkic`), a nie wysyłaj ponownie na ślepo.",
+                kod=KOD_BRAK_SKROTU_PROBY,
+            )
+        return _zapisana_tresc_z_dokumentu(conn, faktura_id)
+    opis = json.loads(wiersz[0]).get("plik_wynikowy")
     if not opis:
         return _zapisana_tresc_z_dokumentu(conn, faktura_id)
     return str(opis["sha256"]), Path(str(opis["sciezka"]))
