@@ -1122,11 +1122,41 @@ def test_przycisk_popraw_podstawe_okresu_zapisuje_po_potwierdzeniu_korekty(qtbot
 
 def test_przycisk_skladki_za_miesiac_zapisuje_wiersz_skladki_recznej(qtbot, watek_okna, monkeypatch):
     """R070#2: „+ Składki za miesiąc…” zapisuje wiersz `skladka_reczna_miesiaca` za 2026-07 z kwotą 1234,56 zł
-    (ręcznie: 1234.56, ta sama liczba co w test_adapter_zapisz_skladke_reczna_mutuje)."""
+    (ręcznie: 1234.56, ta sama liczba co w test_adapter_zapisz_skladke_reczna_mutuje). Zasiew jak w tym
+    teście: osoba z okresem Małego ZUS Plus od 13.07.2026 i podstawą MZP 2465,76 na 2026 rok; bez okresu
+    usługa odmawia `podatki.brak_okresu_ubezpieczenia`, więc test nie sprawdzałby zapisu."""
     cfg, watek, sciezka_bazy = watek_okna
     conn = db.polacz(sciezka_bazy)
     try:
-        _zapisz_osobe_wprost(conn)
+        id_osoby = _zapisz_osobe_wprost(conn)
+        okres_id = podatki_ubezpieczenie.zapisz_okres(
+            conn,
+            ubezpieczony_id=id_osoby,
+            kod_tytulu="059000",
+            obowiazuje_od=date(2026, 7, 13),
+            obowiazuje_do=None,
+            podstawa_zdrowotnej="dochod",
+            podstawa_deklarowana=None,
+            zakres_skladek=("emerytalne", "zdrowotne"),
+        )
+        podatki_ubezpieczenie.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=okres_id,
+            rodzaj="maly_zus_plus",
+            obowiazuje_od=date(2026, 7, 13),
+            obowiazuje_do=None,
+            podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń społecznych",
+            byly_pracodawca=None,
+        )
+        polecenia.zapisz_podstawe_mzp(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(),
+            ubezpieczony_id=id_osoby,
+            rok=2026,
+            kwota_tekst="2465,76",
+            potwierdzam_korekte_dra=False,
+        )
     finally:
         conn.close()
     ekran = EkranProfileUbezpieczeniowe(cfg, watek)
