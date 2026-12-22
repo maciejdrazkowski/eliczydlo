@@ -15427,6 +15427,7 @@ def _polecenie_place_osoba_status(args: argparse.Namespace) -> int:
             pesel_tekst=_pesel_z_wejscia(),
             prawo_emerytury_renty=args.prawo,
             stopien_tekst=args.stopien,
+            od_dnia_tekst=args.od,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -15540,7 +15541,7 @@ def _polecenie_place_pit11(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        wyniki = uslugi_place.wystaw_pit11(
+        wystawienie = uslugi_place.wystaw_pit11(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place pit11"),
@@ -15555,8 +15556,18 @@ def _polecenie_place_pit11(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     nazwa = "Korekta PIT-11" if args.korekta else "PIT-11"
-    for wynik in wyniki:
+    for wynik in wystawienie.wyniki:
         print(f"{nazwa} za {args.rok}: {wynik.sciezka} (SHA-256 {wynik.sha256})")
+    for pominieta in wystawienie.pominiete:
+        print(
+            f"Pominięto {pominieta.imie} {pominieta.nazwisko} (PESEL {pominieta.pesel_zamaskowany}): "
+            f"PIT-11 za {args.rok} już wydany; korektę wystaw po PESEL-u tej osoby."
+        )
+    for zablokowana in wystawienie.zablokowane:
+        print(
+            f"Nie wystawiono PIT-11 dla {zablokowana.imie} {zablokowana.nazwisko} "
+            f"(PESEL {zablokowana.pesel_zamaskowany}): {zablokowana.powod}"
+        )
     print("Informację wysyła płatnik do urzędu i podatnika; wysyłkę odnotuj ręcznie.")
     return 0
 
@@ -23052,7 +23063,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--okres",
         default=None,
         metavar="YYYY-MM|YYYY",
-        help="okres dokumentu; pomiń dla dokumentu bezokresowego",
+        help="okres dokumentu: RRRR (IFT-1R, PIT-36L i inne roczne), RRRR-MM (ZUS DRA; IFT-2R: miesiąc końca "
+        "okresu obrotowego); pomiń dla dokumentu bezokresowego",
     )
     zlozenia_dodaj_parser.add_argument(
         "--status", default="wyslane", choices=list(ZLOZENIA_STATUSY)
@@ -23986,6 +23998,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         choices=("0", "1", "2", "3", "4"),
         help="stopień niepełnosprawności z orzeczenia: 0 brak, 1 lekki, 2 umiarkowany, 3 znaczny, 4 do 16. roku życia",
+    )
+    place_osoba_status.add_argument(
+        "--od", required=True, metavar="RRRR-MM-DD",
+        help="pierwszy dzień miesiąca, od którego status obowiązuje (kod tytułu w DRA jest jeden na miesiąc)",
     )
     place_osoba_dane = place_osoba_sub.add_parser(
         "dane",

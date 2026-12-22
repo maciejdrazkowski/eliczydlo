@@ -18,6 +18,7 @@ from eliczydlo.place import pfron as place_pfron
 from eliczydlo.place import zfss as place_zfss
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from tests.conftest import oznacz_podmiot
 from tests.test_zus_kedu_platnika import _cfg, _pesel_nr
@@ -616,6 +617,24 @@ def test_skrzynka_ift1r_po_terminie_zostaje_jako_pytanie(tmp_path, conn):
     pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 2))
     assert [(p.identyfikator, p.kategoria, p.termin, p.termin_tekst) for p in pozycje] == [
         ("placowe:ift1r:2026:bez-rezydencji", "Do decyzji", date(2027, 3, 1), "Po terminie od wczoraj")
+    ]
+
+
+def test_skrzynka_ift1r_zlozony_nie_zdejmuje_pytania_o_rezydencje(tmp_path, conn, kontekst):
+    """Złożony IFT-1R za 2026 nie zamyka pytania o wypłatę bez rezydencji: pytanie zdejmuje wpis rezydencji odbiorcy,
+    a złożenie informacji dotyczy wszystkich odbiorców, nie jednego."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _odsetki(conn, wspolnik="Jan Nierezydent", kwota_grosze=1000000, data="2026-03-10", pit_grosze=190000)
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 2, 21))] == [
+        "placowe:ift1r:2026:bez-rezydencji"
+    ]
+
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="IFT-1R", okres="2026", zlozono="2027-02-20",
+    )
+
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 2, 21))] == [
+        "placowe:ift1r:2026:bez-rezydencji"
     ]
 
 

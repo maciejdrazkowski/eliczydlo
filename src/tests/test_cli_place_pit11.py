@@ -17,7 +17,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
-from tests.test_place_pit11 import _adres_pracownika, _cfg_jdg, _wyplata_60000_z_zasilkiem
+from tests.test_place_pit11 import _adres_pracownika, _cfg_jdg, _wyplata_60000_z_zasilkiem, zasiej_osobe_blokowana_ppk
 from tests.test_place_lista import PESEL_PRACOWNIK
 
 
@@ -65,6 +65,59 @@ def _zasiej_jdg(katalog: Path, *, z_adresem: bool) -> None:
             conn.commit()
     finally:
         conn.close()
+
+
+def _zasiej_blokowana_ppk(katalog: Path, *, z_pracownikiem: bool = True) -> None:
+    cfg = _cfg_jdg(katalog)
+    conn = db.polacz(katalog / "dane" / "k.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    try:
+        kontekst = kontekst_testowy(reason="zasiew CLI PIT-11 z zablokowana osoba")
+        zasiej_osobe_blokowana_ppk(cfg, conn, kontekst, z_pracownikiem=z_pracownikiem)
+        # Wniosek osoby: bez niego PIT-11 za rok, który trwa, nie wychodzi.
+        conn.execute(
+            "INSERT INTO wniosek_pit11 (rok, ubezpieczony_id, data_wniosku) SELECT 2026, id, '2026-12-20' FROM ubezpieczony"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_cli_pit11_pokazuje_zablokowana_osobe_obok_wystawionej(tmp_path: Path, capsys) -> None:
+    """CLI wypisuje osobę zablokowaną z powodem i PESEL-em zamaskowanym, a Anna dostaje plik."""
+    _config_jdg(tmp_path)
+    _zasiej_blokowana_ppk(tmp_path)
+    katalog = tmp_path / "wyjscie"
+
+    kod = main(
+        ["--config", str(tmp_path / "config.toml"), "place", "pit11", "--rok", "2026", "--katalog", str(katalog)]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert len(list(katalog.glob("PIT-11_2026_*.xml"))) == 1
+    assert (
+        "Nie wystawiono PIT-11 dla Jan Drugi (PESEL 850202" + "•" * 5 + "): PIT-11 za 2026 r. dla tej osoby nie powstaje"
+        in wyjscie
+    )
+
+
+def test_cli_pit11_bez_nikogo_do_wystawienia_to_odmowa(tmp_path: Path, capsys) -> None:
+    """Gdy jedyna osoba z wypłatą jest zablokowana, CLI odmawia (kod 1) i nie zapisuje pliku."""
+    _config_jdg(tmp_path)
+    _zasiej_blokowana_ppk(tmp_path, z_pracownikiem=False)
+    katalog = tmp_path / "wyjscie"
+
+    kod = main(
+        ["--config", str(tmp_path / "config.toml"), "place", "pit11", "--rok", "2026", "--katalog", str(katalog)]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "ODMOWA: Nie wystawiono PIT-11 za 2026 r. żadnej osobie." in wyjscie
+    assert "Jan Drugi (PESEL 850202" in wyjscie
+    assert not katalog.exists()
 
 
 def test_cli_pit11_jdg_wystawia_plik_z_platnikiem_osoba_fizyczna(tmp_path: Path, capsys) -> None:

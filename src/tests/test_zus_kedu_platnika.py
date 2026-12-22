@@ -327,6 +327,34 @@ def test_brak_zatwierdzonej_listy_za_okres_odmowa_bez_pliku(tmp_path, conn, kont
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-11").exists()
 
 
+def test_koniec_jedynej_umowy_po_wyplacie_dra_i_rca_za_grudzien_powstaja(tmp_path, conn, kontekst):
+    """Jedyna umowa Anny kończy się 30.11, a lista za listopad wypłacona 10.12 niesie składki z kodem tytułu. Płatnik
+    nie ma już żadnej umowy, a DRA i RCA za grudzień (miesiąc wypłaty) powstają z tej listy. Ręcznie: 6000 zł brutto,
+    składki ubezpieczonego 822,60 (9,76 % + 1,5 % + 2,45 %), płatnika 1075,80 (9,76 % + 6,5 % + 1,67 %), IV.37 =
+    1898,40. Zdrowotna (9 % od 6000 − 822,60) = 465,97. FP+FS 2,45 % i FGŚ 0,1 % = 153,00. IX.02 = 2517,37.
+    Za styczeń nikt nie jest do zgłoszenia, więc DRA odmawia z powodem, a pliku nie ma."""
+    cfg = _cfg(tmp_path)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    umowa_id = conn.execute("SELECT id FROM umowa_placowa").fetchone()[0]
+    uslugi_place.zakoncz_umowe_placowa(cfg, conn, kontekst=kontekst, umowa_id=umowa_id, obowiazuje_do_tekst="2026-11-30")
+
+    assert uslugi_zus.wymog_dra_rca(conn, "2026-12").wymagana is True
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.liczba_osob == 1
+    assert wynik.skladki_spoleczne == Decimal("1898.40")
+    assert wynik.zdrowotna == Decimal("465.97")
+    assert wynik.fp_fs_fgsp == Decimal("153.00")
+    assert wynik.do_zaplaty == Decimal("2517.37")
+    assert _blok_rca(etree.fromstring(wynik.xml), PESEL_PRACOWNIK) is not None
+
+    assert uslugi_zus.wymog_dra_rca(conn, "2027-01").wymagana is False
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-01", dzis=date(2027, 1, 10))
+    assert odmowa.value.kod == "zus.dra_rca_brak_osob"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2027-01").exists()
+
+
 PESEL_DZIELO = "85010100029"  # 1985-01-01, jak w test_place_dzielo_bez_tytulu.py
 
 
@@ -970,7 +998,8 @@ def test_bez_osob_wymog_mowi_nie_jest_wymagana_i_odmowa_ma_ten_sam_powod(tmp_pat
     assert wymog.wymagana is False
     assert wymog.zdanie == (
         "DRA i RCA płatnika za 2026-12 nie jest wymagana: brak osób zgłoszonych, "
-        "bo żadna umowa z kodem tytułu nie obejmuje tego miesiąca."
+        "bo żadna umowa z kodem tytułu nie obejmuje tego miesiąca i nie ma w nim zatwierdzonej listy "
+        "z wypłatą z kodem tytułu."
     )
 
     with pytest.raises(NieprawidloweDaneError) as blad:
