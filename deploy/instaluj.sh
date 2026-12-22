@@ -352,9 +352,10 @@ unity() {
 odinstaluj() {
 	local plik pliki=""
 	systemctl stop 'eliczydlo-*.timer' 'eliczydlo-*.socket' 'eliczydlo-*.service'
-	# Slice wywołań okna zostaje aktywny po usunięciu pliku, dopóki go nie zatrzymamy.
-	systemctl stop 'eliczydlo-*.slice'
-	for plik in "$UNITY"/eliczydlo-*; do
+	# Slice wywołań okna i jego rodzic `eliczydlo.slice` zostają aktywne po usunięciu pliku, dopóki ich nie zatrzymamy.
+	# Wzorzec `eliczydlo-*` nie łapie rodzica, bo nazwa nie ma myślnika.
+	systemctl stop 'eliczydlo-*.slice' eliczydlo.slice
+	for plik in "$UNITY"/eliczydlo-* "$UNITY"/eliczydlo.slice; do
 		[ -e "$plik" ] || continue
 		case "$plik" in *.d) ;; *) pliki="$pliki $(basename "$plik")" ;; esac
 	done
@@ -362,7 +363,7 @@ odinstaluj() {
 		# shellcheck disable=SC2086
 		systemctl disable --quiet $pliki
 	fi
-	rm -rf "$UNITY"/eliczydlo-* /usr/local/bin/eliczydlo /etc/tmpfiles.d/eliczydlo.conf "$LIB"
+	rm -rf "$UNITY"/eliczydlo-* "$UNITY"/eliczydlo.slice /usr/local/bin/eliczydlo /etc/tmpfiles.d/eliczydlo.conf "$LIB"
 	systemctl daemon-reload
 	systemctl reset-failed 'eliczydlo-*'
 	if [ -e /run/netns/eliczydlo ]; then ip netns delete eliczydlo; fi

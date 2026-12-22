@@ -10,6 +10,8 @@ sprawdzenia `entity_id not in znane` → czerwony
 `test_przelaczenie_na_podmiot_spoza_listy_jest_odmowione`; zamiana
 `kon.sesja.skrot_tokenu` na pusty skrót → czerwone
 `test_przelaczenie_zmienia_podmiot_sesji_a_dane_drugiego_zostaja_nietkniete`.
+Przełączenie wymienia token CSRF sesji: formularz z poprzedniego podmiotu dostaje 403
+(`test_formularz_otwarty_przed_przelaczeniem_...`); bez wymiany zapis trafia do bazy spółki.
 Po cofnięciu zielono."""
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ import pytest
 
 from eliczydlo.klienci import sesja as sesja_bazy
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA
-from tests.web.pomocnicze import SEKCJA_WEB
+from tests.web.pomocnicze import SEKCJA_WEB, csrf_z_strony
 from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny
 
 URL = "/centrum/podmioty"
@@ -93,11 +95,12 @@ def test_przelaczenie_zmienia_podmiot_sesji_a_dane_drugiego_zostaja_nietkniete(k
     assert IBAN not in klient.get("/rachunki-bankowe").text
     assert 'href="/ksiegi/dziennik"' in po.text
     # Zapis pod spółką trafia do bazy spółki; baza JDG zostaje bez zmian.
-    assert "Dodano rachunek" in _dodaj_rachunek(klient, csrf_sesji, TOKEN + "2").text
+    csrf = csrf_z_strony(po.text)
+    assert "Dodano rachunek" in _dodaj_rachunek(klient, csrf, TOKEN + "2").text
     assert _rachunki(dwa, "spolka") == [IBAN] and _rachunki(dwa, "jdg") == [IBAN]
     jdg_przed = _rachunki(dwa, "jdg")
     # Powrót na JDG: znów widzi tylko swoje.
-    _przelacz(klient, csrf_sesji, NIP_TESTOWY)
+    _przelacz(klient, csrf, NIP_TESTOWY)
     assert "Firma JDG" in klient.get(URL).text and _rachunki(dwa, "jdg") == jdg_przed
 
 
@@ -106,6 +109,21 @@ def test_przelaczenie_na_podmiot_spoza_listy_jest_odmowione(klient, konto, csrf_
         odp = _przelacz(klient, csrf_sesji, obcy)
         assert odp.status_code == 400
     assert "Firma JDG" in klient.get(URL).text
+
+
+def test_formularz_otwarty_przed_przelaczeniem_nie_zapisuje_pod_nowym_podmiotem(klient, konto, csrf_sesji, dwa_podmioty_jdg_i_spolka):
+    """Formularz z poprzedniego podmiotu nie trafia do bazy podmiotu, na który przełączono sesję.
+
+    Pola formularza są związane z podmiotem, z którego otwarto stronę, a token CSRF sesji nie
+    zmieniał się przy przełączeniu. Bez wymiany tokenu rachunek wpisany w starym formularzu
+    trafiał do bazy spółki: 1 zamiast 0."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    assert _przelacz(klient, csrf_sesji, NIP_TESTOWY_SPOLKA).status_code == 303
+    assert _dodaj_rachunek(klient, csrf_sesji, TOKEN).status_code == 403
+    assert _rachunki(dwa, "spolka") == [] and _rachunki(dwa, "jdg") == []
+    nowy = csrf_z_strony(klient.get(URL).text)
+    assert "Dodano rachunek" in _dodaj_rachunek(klient, nowy, TOKEN + "3").text
+    assert _rachunki(dwa, "spolka") == [IBAN] and _rachunki(dwa, "jdg") == []
 
 
 def test_przelaczenie_dotyczy_tylko_jednej_sesji(klient, konto, csrf_sesji, dwa_podmioty_jdg_i_spolka, web_db):
@@ -119,7 +137,7 @@ def test_przelaczenie_dotyczy_tylko_jednej_sesji(klient, konto, csrf_sesji, dwa_
         (NIP_TESTOWY,),
     )
     web_db.commit()
-    _przelacz(klient, csrf_sesji, NIP_TESTOWY)
+    _przelacz(klient, csrf_z_strony(klient.get(URL).text), NIP_TESTOWY)
     wynik = dict(web_db.execute("SELECT skrot_tokenu, entity_id FROM sesja WHERE stan = 'zalogowana'").fetchall())
     assert wynik["inna-sesja-0123456789"] == NIP_TESTOWY and sorted(set(wynik.values())) == [NIP_TESTOWY]
 

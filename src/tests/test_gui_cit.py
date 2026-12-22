@@ -43,6 +43,7 @@ import pytest
 
 from eliczydlo.ksiegi import osoba
 from eliczydlo.core import db
+from eliczydlo.gui import okno_glowne as okno_glowne_modul
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.okno_glowne import OknoGlowne
 from eliczydlo.gui.screens import cit as cit_modul
@@ -523,6 +524,26 @@ def test_brak_kartoteki_wyszarza_akcje_zaliczki_z_powodem(
 # --- nkup ręczny w zakładce „Różnice”: formularz wiąże się z okresem ekranu ---
 
 
+def _id_okresu(sciezka_bazy: Path, nazwa: str) -> int:
+    conn = db.polacz(sciezka_bazy)
+    try:
+        return next(o.id for o in uslugi_ksiegi.okresy(conn) if o.nazwa == nazwa)
+    finally:
+        conn.close()
+
+
+def _wybierz_okres_roznice(qtbot, pomost_zadan, ekran) -> int:
+    """Zakładka Różnice nie zgaduje okresu: lista najpierw dostaje okresy, potem właściciel wybiera
+    pozycję (tu jedyną, czyli pierwszą po „nie wybrano”), dopiero wtedy idzie odczyt ewidencji."""
+    with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_OKRESY, timeout=10000):
+        ekran.odswiez_okresy()
+    with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
+        ekran._lista_okresow_roznice.setCurrentIndex(1)
+    okres_id = ekran._okres_roznice_id
+    assert okres_id is not None
+    return okres_id
+
+
 def _wypelnij_nkup(ekran, *, data: str, dra: str) -> None:
     ekran._wybor_rodzaju.setCurrentIndex(ekran._wybor_rodzaju.findData("nkup"))
     ekran._pole_roznica_data.setText(data)
@@ -545,6 +566,10 @@ def test_formularz_nkupu_czeka_na_okres_i_komplet_pol(qtbot, dwa_podmioty_jdg_i_
 
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
             ekran.odswiez_roznice()
+        assert ekran._okres_roznice_id is None, "bez wyboru na liście nie ma okresu"
+        assert not ekran._przycisk_dodaj_roznice.isEnabled()
+
+        _wybierz_okres_roznice(qtbot, pomost_zadan, ekran)
         assert isinstance(ekran._okres_roznice_id, int)
         assert not ekran._przycisk_dodaj_roznice.isEnabled()
 
@@ -556,6 +581,51 @@ def test_formularz_nkupu_czeka_na_okres_i_komplet_pol(qtbot, dwa_podmioty_jdg_i_
         assert ekran._przycisk_dodaj_roznice.isEnabled()
         ekran._pole_dra.clear()
         assert ekran._przycisk_dodaj_roznice.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_roznice_pokazuja_okres_wybrany_na_liscie(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Zakładka Różnice czyta ewidencję okresu wybranego na liście, a nie ostatniego okresu. Bez wyboru
+    nie ma odczytu, więc korekta nie trafi do okresu, którego właściciel nie wskazał.
+
+    MUTACJA-DOWÓD: przywróć `okres = _okres_ostatni(conn)` w `klienci/polecenia.py::pobierz_roznice_cit`
+    albo wróć `okres_obrotowy_id` do ekranu bez listy — etykieta „Okres obrotowy: 2027” czerwienieje."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    _otworz_drugi_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    wolania: list[int | None] = []
+    oryginalny_odczyt = polecenia.pobierz_roznice_cit
+
+    def _spy_odczyt(cfg, conn, *, kontekst, okres_obrotowy_id):
+        wolania.append(okres_obrotowy_id)
+        return oryginalny_odczyt(cfg, conn, kontekst=kontekst, okres_obrotowy_id=okres_obrotowy_id)
+
+    monkeypatch.setattr(polecenia, "pobierz_roznice_cit", _spy_odczyt)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        id_2027 = _id_okresu(dwa.spolka.sciezka_bazy, "2027")
+        id_2028 = _id_okresu(dwa.spolka.sciezka_bazy, "2028")
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_OKRESY, timeout=10000):
+            ekran.odswiez_okresy()
+        assert ekran._lista_okresow_roznice.findData(id_2027) > 0
+        assert ekran._lista_okresow_roznice.findData(id_2028) > 0
+
+        numer_2027 = ekran._lista_okresow_roznice.findData(id_2027)
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
+            ekran._lista_okresow_roznice.setCurrentIndex(numer_2027)
+        assert wolania[-1] == id_2027
+        assert ekran._etykieta_okres_roznice.text() == "Okres obrotowy: 2027"
+
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
+            ekran._lista_okresow_roznice.setCurrentIndex(0)
+        assert wolania[-1] is None
+        assert ekran._etykieta_okres_roznice.text() == "Okres obrotowy: —"
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -573,10 +643,7 @@ def test_przycisk_nkupu_przekazuje_napisy_do_adaptera(
     try:
         ekran = okno._ekran_cit
         assert ekran is not None
-        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
-            ekran.odswiez_roznice()
-        okres_id = ekran._okres_roznice_id
-        assert okres_id is not None
+        okres_id = _wybierz_okres_roznice(qtbot, pomost_zadan, ekran)
 
         wolania: list[dict] = []
 
@@ -622,6 +689,8 @@ def test_przycisk_nkupu_bez_dra_przekazuje_pusty_dra_i_zwykly_komunikat(
     try:
         ekran = okno._ekran_cit
         assert ekran is not None
+        # Okres przychodzi z listy okresów asynchronicznie; bez niego ewidencja i przycisk czekają na okres.
+        qtbot.waitUntil(lambda: ekran._okres_roznice_id is not None, timeout=10000)
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
             ekran.odswiez_roznice()
 
@@ -667,6 +736,7 @@ def test_odmowa_nkupu_na_ekranie_nie_zostawia_wiersza(
     try:
         ekran = okno._ekran_cit
         assert ekran is not None
+        qtbot.waitUntil(lambda: ekran._okres_roznice_id is not None, timeout=10000)
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
             ekran.odswiez_roznice()
 
@@ -746,6 +816,53 @@ def test_warunki_stawki_wysylaja_adapter_z_trzema_odpowiedziami(
         watek.wait()
 
 
+def test_odmowa_potwierdzenia_stawki_zdejmuje_zaslone(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Odmowa potwierdzenia warunków stawki 9% (tu brak kursu NBP) wraca na ekran CIT: błąd trafia do
+    `EkranCit._blad`, zasłona „Zapisywanie warunków stawki…” znika, a przycisk wraca. Bez rejestracji
+    `_POL_STAWKA` błąd trafiał do `OknoGlowne._blad`, które zasłony nie zdejmuje, i ekran zostawał zablokowany."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    bledy: list[str] = []
+    monkeypatch.setattr(
+        cit_modul,
+        "pokaz_blad_domenowy",
+        lambda _rodzic, wyjatek: bledy.append(str(wyjatek)),
+    )
+    monkeypatch.setattr(
+        okno_glowne_modul,
+        "pokaz_blad_domenowy",
+        lambda _rodzic, wyjatek: bledy.append(f"OknoGlowne: {wyjatek}"),
+    )
+
+    def adapter(cfg, conn, *, kontekst, okres_id, ust_1a, ust_1c, zyski_kapitalowe, client=None):
+        raise RuntimeError("Brak kursu NBP z pierwszego dnia roku: spróbuj ponownie później.")
+
+    monkeypatch.setattr(polecenia, "potwierdz_stawke_cit", adapter)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_OKRESY, timeout=10000):
+            ekran.odswiez_okresy()
+        ekran._lista_okresow.setCurrentIndex(1)  # jedyny okres: pozycja 0 to „nie wybrano”
+        ekran._wybory_stawki["ust_1a"].setCurrentIndex(1)  # nie
+        ekran._wybory_stawki["ust_1c"].setCurrentIndex(2)  # tak
+        ekran._wybory_stawki["zyski_kapitalowe"].setCurrentIndex(1)  # nie
+        assert ekran._przycisk_stawka.isEnabled()
+
+        ekran._przycisk_stawka.click()
+        qtbot.waitUntil(lambda: len(bledy) == 1, timeout=10000)
+
+        assert bledy == ["Brak kursu NBP z pierwszego dnia roku: spróbuj ponownie później."]
+        assert ekran._zaslona.isHidden()
+        assert ekran._przycisk_stawka.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 # --- koszt samochodu osobowego i ulga z art. 18f: okno wola te same adaptery co CLI i strona ---
 
 
@@ -775,10 +892,7 @@ def test_nkup_samochodu_z_okna_przekazuje_odpowiedzi_do_adaptera(
     try:
         ekran = okno._ekran_cit
         assert ekran is not None
-        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
-            ekran.odswiez_roznice()
-        okres_id = ekran._okres_roznice_id
-        assert okres_id is not None
+        okres_id = _wybierz_okres_roznice(qtbot, pomost_zadan, ekran)
 
         wolania: list[dict] = []
 

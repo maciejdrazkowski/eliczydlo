@@ -397,6 +397,13 @@ def _zapytanie(sciezka_bazy, sql: str) -> list[tuple[object, ...]]:
         baza.close()
 
 
+def _wczytaj_okresy(qtbot, pomost_zadan, ekran) -> None:
+    """Zapis idzie na jawnie wybrany okres: `okres_id=None` przed pierwszym odczytem listy odmawia, gdy okres jest.
+    Użytkownik zapisuje dopiero po wczytaniu listy, więc test czeka na nią tak samo."""
+    with pomost_zadan.czekaj_na(qtbot, sprawozdanie_modul._POL_OKRESY):
+        ekran.odswiez()
+
+
 def test_zatrudnienie_z_okna_zapisuje_oswiadczenie(qtbot, dwie_formy, pomost_zadan, monkeypatch):
     """Oświadczenie kierownika z okna idzie do usługi i nadpisuje zatrudnienie okresu w bazie: 5,50 etatu zamiast 3."""
     _jdg, spolka = dwie_formy
@@ -407,6 +414,7 @@ def test_zatrudnienie_z_okna_zapisuje_oswiadczenie(qtbot, dwie_formy, pomost_zad
         assert ekran is not None
         _zamien_dialog(monkeypatch, ZatrudnienieDialog, ("5,50", "Nowy Kierownik", "2027-01-21"))
 
+        _wczytaj_okresy(qtbot, pomost_zadan, ekran)
         with pomost_zadan.czekaj_na(qtbot, sprawozdanie_modul._POL_ZATRUDNIENIE):
             ekran._wpisz_zatrudnienie()
     finally:
@@ -441,6 +449,7 @@ def test_podpis_z_okna_zapisuje_wiersz(qtbot, dwie_formy, pomost_zadan, monkeypa
             },
         )
 
+        _wczytaj_okresy(qtbot, pomost_zadan, ekran)
         with pomost_zadan.czekaj_na(qtbot, sprawozdanie_modul._POL_PODPIS):
             ekran._wpisz_podpis()
     finally:
@@ -473,6 +482,7 @@ def test_teksty_z_okna_zapisuja_wiersz_roku(qtbot, dwie_formy, pomost_zadan, mon
             },
         )
 
+        _wczytaj_okresy(qtbot, pomost_zadan, ekran)
         with pomost_zadan.czekaj_na(qtbot, sprawozdanie_modul._POL_TEKSTY):
             ekran._wpisz_teksty()
     finally:
@@ -508,6 +518,7 @@ def test_eksport_xml_z_okna_zapisuje_plik_przechodzacy_schemat(qtbot, tmp_path, 
         qtbot.addWidget(ekran)
         ekran._kurs_eur.setText("4,2500")
 
+        _wczytaj_okresy(qtbot, pomost_zadan, ekran)
         with pomost_zadan.czekaj_na(qtbot, sprawozdanie_modul._POL_XML, timeout=10000):
             ekran._eksportuj_xml()
     finally:

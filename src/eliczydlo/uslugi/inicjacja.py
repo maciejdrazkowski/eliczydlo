@@ -108,8 +108,7 @@ osoba_odpowiedzialna = ""
 {opis_daty_rozpoczecia}
 data_rozpoczecia = {data_rozpoczecia}
 pierwsza_sprzedaz_wystawiona = false
-model_sprzedazy = "B2B_B2G"
-# Status VAT NA DZIŁ, nie docelowy. DO UZUPEŁNIENIA: program go nie zgaduje.
+# Status VAT NA DZIŚ, nie docelowy. DO UZUPEŁNIENIA: program go nie zgaduje.
 # Firma nowa wpisuje "niezarejestrowany" i zmienia na "czynny" dopiero PO
 # przyjęciu VAT-R przez urząd; firma już czynna wpisuje "czynny" od razu.
 status_vat = ""  # "niezarejestrowany" | "czynny"
@@ -407,6 +406,17 @@ def zbuduj_config(
     # napisane ręcznie, a nie złożone z kawałków.
     while "\n\n\n" in tekst:
         tekst = tekst.replace("\n\n\n", "\n\n")
+    try:
+        tomllib.loads(tekst)
+    except tomllib.TOMLDecodeError as blad:
+        raise InicjacjaError(
+            f"Nie da się zapisać config.toml z tymi danymi: {blad}.\n"
+            "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku. "
+            "Nazwa i katalog sekretów mogą mieć cudzysłów i ukośnik, nie mogą "
+            "mieć znaku nowej linii ani innych znaków sterujących.\n"
+            "CO ZROBIĆ: popraw nazwę podmiotu albo katalog sekretów.",
+            kod="inicjacja.config_nieczytelny",
+        ) from blad
     return tekst
 
 
@@ -911,26 +921,6 @@ def zaloz_podmiot(
             "sam NIP nie mówi człowiekowi, którą firmę właśnie otworzył.", kod="inicjacja.nazwa_pusta"
         )
 
-    # Tekst configu składa się i sprawdza parserem PRZED `mkdir`: nazwa albo
-    # katalog sekretów ze znakiem nowej linii nie daje poprawnego TOML, a takiego
-    # odkrycia po utworzeniu katalogu nie da się już cofnąć odmową.
-    tekst_configu = zbuduj_config(
-        forma_prawna=forma_prawna,
-        nazwa=nazwa,
-        nip=nip_znormalizowany,
-        data_rozpoczecia=data_rozpoczecia,
-        sekrety_katalog=sekrety_katalog,
-    )
-    try:
-        tomllib.loads(tekst_configu)
-    except tomllib.TOMLDecodeError as e:
-        raise InicjacjaError(
-            f"Nazwa albo katalog sekretów nie daje poprawnego config.toml ({e}). "
-            "Nazwa może mieć cudzysłów i ukośnik, nie może mieć znaku nowej linii.\n"
-            "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku.",
-            kod="inicjacja.config_zly_toml",
-        ) from e
-
     katalog = Path(katalog)
     plik_config_nowy = (katalog / "config.toml").resolve()
     plik_rejestru = rejestr if rejestr is not None else rejestr_podmiotow.sciezka_rejestru()
@@ -956,6 +946,15 @@ def zaloz_podmiot(
     _zapewnij_wolny_katalog(katalog)
     _zapewnij_brak_configu_nadrzednego(katalog)
 
+    # Tekst składa się i sprawdza parserem (`zbuduj_config`) PRZED `mkdir`: odmowa
+    # szablonu ma paść zanim powstanie katalog.
+    tekst_configu = zbuduj_config(
+        forma_prawna=forma_prawna,
+        nazwa=nazwa,
+        nip=nip_znormalizowany,
+        data_rozpoczecia=data_rozpoczecia,
+        sekrety_katalog=sekrety_katalog,
+    )
     katalog.mkdir(parents=True, exist_ok=True)
     plik_config = katalog / "config.toml"
     plik_config.write_text(tekst_configu, encoding="utf-8", newline="\n")
