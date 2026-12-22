@@ -187,7 +187,9 @@ def test_roz_offline_jest_wysylana_po_zal(spolka, monkeypatch):
     """ROZ offline (z rozliczeniem zaliczki) idzie do KSeF razem z ZAL i dostaje 'przyjeta'.
     Bez poprawki ROZ z dekretem pomocniczym był pomijany z powodem."""
     cfg, conn = spolka
-    zal = _wystaw_zal(cfg, conn)
+    # Zaliczka 615,00 brutto zostawia resztę 615,00 do zapłaty. ROZ, który zaliczki kasują całość, program odmawia
+    # przed numerem (`podsumuj_rozliczenie`, reszta brutto musi być dodatnia), więc scena ma resztę.
+    zal = _wystaw_zal_na(cfg, conn, "615.00")
     zal_id = zal.wystawienie.faktura_id
 
     def zbuduj_roz(numer: str) -> DaneFaktury:
