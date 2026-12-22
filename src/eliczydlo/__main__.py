@@ -18008,7 +18008,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     oss_zarejestruj_parser.add_argument("--data", required=True, metavar="RRRR-MM-DD")
     oss_kurs_parser = oss_sub.add_parser(
-        "kurs-ebc", help="kurs EUR z EBC z ostatniego dnia kwartału (art. 130c ust. 7)"
+        "kurs-ebc", help="kurs EUR z EBC z ostatniego dnia kwartału albo IOSS z ostatniego dnia miesiąca; gdy EBC wtedy nie publikował, z pierwszego dnia publikacji po nim (art. 130c ust. 7, art. 138g ust. 7)"
     )
     oss_kurs_parser.add_argument("--dzien", required=True, metavar="RRRR-MM-DD")
     oss_kurs_parser.add_argument("--kurs", required=True, metavar="K", help="złote za jedno euro")

@@ -9,10 +9,11 @@ from __future__ import annotations
 import calendar
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.terminarz.swieta import wielkanoc
 
 RODZAJ_WSTO = "wsto"
 RODZAJ_TBE = "tbe"
@@ -112,6 +113,33 @@ def koniec_kwartalu(rok: int, kwartal: int) -> date:
         raise ValueError(f"Kwartał to 1-4, nie {kwartal}.")
     miesiac = kwartal * 3
     return date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
+
+
+def dzien_publikacji_ebc(dzien: date) -> bool:
+    """Czy EBC publikuje kurs wymiany tego dnia: dni robocze TARGET. Soboty, niedziele i dni wolne TARGET
+    (1 stycznia, Wielki Piątek, Poniedziałek Wielkanocny, 1 maja, 25 i 26 grudnia) kursu nie mają."""
+    if dzien.weekday() >= 5:
+        return False
+    niedziela = wielkanoc(dzien.year)
+    wolne = (
+        date(dzien.year, 1, 1),
+        niedziela - timedelta(days=2),
+        niedziela + timedelta(days=1),
+        date(dzien.year, 5, 1),
+        date(dzien.year, 12, 25),
+        date(dzien.year, 12, 26),
+    )
+    return dzien not in wolne
+
+
+def pierwszy_dzien_publikacji_ebc_po(dzien: date) -> date:
+    """Pierwszy dzień publikacji kursu EBC po `dzien`, pomijając weekendy i dni wolne TARGET. Zapas
+    dla art. 138g ust. 7 i art. 130c ust. 7 ustawy o VAT: kurs z dnia nieopublikowanego zastępuje kurs
+    opublikowany następnego dnia publikacji (w dyrektywie: "on the next day of publication")."""
+    kandydat = dzien + timedelta(days=1)
+    while not dzien_publikacji_ebc(kandydat):
+        kandydat += timedelta(days=1)
+    return kandydat
 
 
 def wartosc_pln(netto: Decimal, waluta: str, kurs_nbp: Decimal | None) -> Decimal:

@@ -685,6 +685,44 @@ def test_zestawienie_w_zlotych_bez_kursu_ebc_w_tabeli_to_odmowa(cfg_i_baza):
     assert uslugi_oss.deklaracja_ioss(conn, 2027, 3).kurs_pln == Decimal("4.25")
 
 
+@pytest.mark.parametrize(
+    ("po", "oczekiwany"),
+    [
+        # 31.07.2027 to sobota, 1.08 niedziela: EBC publikuje 2.08 (poniedziałek).
+        (date(2027, 7, 31), date(2027, 8, 2)),
+        # 30.04.2028 to niedziela, 1.05 to dzień wolny TARGET: pierwszy dzień publikacji to 2.05.
+        (date(2028, 4, 30), date(2028, 5, 2)),
+        # Wielkanoc 28.03.2027: Wielki Piątek 26.03 i Poniedziałek Wielkanocny 29.03 nie są dniami publikacji.
+        (date(2027, 3, 25), date(2027, 3, 30)),
+        # 25 i 26.12 to dni wolne TARGET, 25.12.2027 sobota, 26.12 niedziela.
+        (date(2027, 12, 24), date(2027, 12, 27)),
+        # 1.01.2028 to sobota, 2.01 niedziela: przez zmianę roku do 3.01.
+        (date(2027, 12, 31), date(2028, 1, 3)),
+        (date(2027, 3, 31), date(2027, 4, 1)),
+    ],
+)
+def test_pierwszy_dzien_publikacji_ebc_po_weekendzie_i_swiecie_target(po, oczekiwany):
+    assert oss_model.pierwszy_dzien_publikacji_ebc_po(po) == oczekiwany
+
+
+def test_deklaracja_ioss_w_zlotych_z_kursu_po_weekendzie_konca_miesiaca(cfg_i_baza):
+    # Lipiec 2027: 31.07 to sobota, 1.08 niedziela. Kurs wpisany w niedzielę nie zastępuje kursu z 2.08.
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    _zestawienie(conn, rok=2027, miesiac=7, netto="1000.00", waluta="PLN", kurs="4,25")
+    _kurs_ebc_dnia(conn, date(2027, 8, 1), "9,99")
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.deklaracja_ioss(conn, 2027, 7)
+    assert blad.value.kod == "oss.brak_kursu_ebc"
+    assert "2027-08-02" in str(blad.value)
+    _kurs_ebc_dnia(conn, date(2027, 8, 2), "4,25")
+    dekl = uslugi_oss.deklaracja_ioss(conn, 2027, 7)
+    # 1000 zł / 4,25 = 235,29 EUR netto, VAT 19 % = 44,71 EUR; kurs z 2.08, nie z 31.07.
+    assert dekl.kurs_ebc_dzien == date(2027, 8, 2)
+    assert dekl.kurs_pln == Decimal("4.25")
+    assert dekl.wiersze == (sprzedaz.WierszDeklaracji("DE", Decimal("19"), Decimal("235.29"), Decimal("44.71")),)
+
+
 def test_kurs_wpisow_zgodny_z_ebc_z_konca_miesiaca(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)

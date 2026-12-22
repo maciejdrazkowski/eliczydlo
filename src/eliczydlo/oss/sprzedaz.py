@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 from eliczydlo.bledy import OssError
@@ -24,8 +24,10 @@ from eliczydlo.oss.model import (
     STAWKA_VAT_POZA_KRAJEM,
     cel_zagraniczny,
     czy_konsument_z_ue,
+    dzien_publikacji_ebc,
     koniec_kwartalu,
     koniec_miesiaca,
+    pierwszy_dzien_publikacji_ebc_po,
     prog_ioss_pln,
     prog_pln_na_dzien,
     w_euro,
@@ -38,8 +40,8 @@ from eliczydlo.terminarz.swieta import dzien_roboczy_numer
 #: nie są sprzedażą (odrzucona nie dotarła do KSeF, a szkic nie ma numeru).
 STATUSY_WYSTAWIONE: tuple[str, ...] = ("wyslana", "przyjeta", "offline")
 
-#: Kurs EBC z ostatniego dnia kwartału, a gdy go wtedy nie publikowano, z dnia następnego
-#: (art. 130c ust. 7 ustawy o VAT). Tylko ten jeden dzień zapasowy, bez szerszego okna.
+#: Kurs EBC z ostatniego dnia okresu, a gdy go wtedy nie publikowano, z pierwszego dnia publikacji po nim
+#: (art. 130c ust. 7 i art. 138g ust. 7 ustawy o VAT). Dni publikacji liczy `oss.model` (kalendarz TARGET).
 
 
 @dataclass(frozen=True)
@@ -58,6 +60,7 @@ class Deklaracja:
     kwartal: int
     koniec: date
     kurs_ebc_pln: Decimal | None
+    kurs_ebc_dzien: date | None
     wiersze: tuple[WierszDeklaracji, ...]
     vat_ogolem: Decimal
 
@@ -86,17 +89,23 @@ def _kurs_ebc_z_dnia(conn: sqlite3.Connection, dzien: date) -> Decimal | None:
     return None if wiersz is None else Decimal(wiersz[0])
 
 
-def kurs_ebc_na_koniec(conn: sqlite3.Connection, koniec: date) -> Decimal:
+def kurs_ebc_na_koniec(conn: sqlite3.Connection, koniec: date) -> tuple[date, Decimal]:
     """Kurs EBC z ostatniego dnia okresu (kwartału dla VIU-DO, miesiąca dla IOSS), a gdy wtedy nie
-    publikowano, z dnia następnego (art. 130c ust. 7 i art. 138g ust. 7 ustawy o VAT). Brak kursu
-    to odmowa: program nie zgaduje."""
-    for dzien in (koniec, koniec + timedelta(days=1)):
+    publikowano, z pierwszego dnia publikacji po nim, także po weekendzie i dniu wolnym TARGET
+    (art. 130c ust. 7 i art. 138g ust. 7 ustawy o VAT). Zwraca dzień kursu i kurs. Dzień bez publikacji
+    nie jest kandydatem, więc wpis kursu w sobotę nie zastępuje kursu z poniedziałku. Brak kursu to
+    odmowa: program nie zgaduje."""
+    nastepny = pierwszy_dzien_publikacji_ebc_po(koniec)
+    kandydaci = [koniec, nastepny] if dzien_publikacji_ebc(koniec) else [nastepny]
+    for dzien in kandydaci:
         kurs = _kurs_ebc_z_dnia(conn, dzien)
         if kurs is not None:
-            return kurs
+            return dzien, kurs
+    wymagany = " ani ".join(f"z {dzien.isoformat()}" for dzien in kandydaci)
     raise OssError(
-        f"Brak kursu EBC z {koniec.isoformat()} (ostatni dzień okresu) ani z dnia następnego: "
-        "wpisz go poleceniem `oss kurs-ebc --dzien RRRR-MM-DD --kurs K --zrodlo Z`.",
+        f"Brak kursu EBC {wymagany}: ostatni dzień okresu to {koniec.isoformat()}, a kurs EBC bez publikacji "
+        f"tego dnia przechodzi na pierwszy dzień publikacji po nim, {nastepny.isoformat()}. Wpisz kurs "
+        "poleceniem `oss kurs-ebc --dzien RRRR-MM-DD --kurs K --zrodlo Z`.",
         kod="oss.brak_kursu_ebc",
     )
 
@@ -266,9 +275,10 @@ def deklaracja(conn: sqlite3.Connection, rok: int, kwartal: int) -> Deklaracja:
         [*RODZAJE_PROGOWE, STAWKA_VAT_POZA_KRAJEM, *STATUSY_WYSTAWIONE,
          poczatek.isoformat(), koniec.isoformat()],
     ).fetchall()
-    kurs_ebc = None
+    kurs_ebc_dzien: date | None = None
+    kurs_ebc: Decimal | None = None
     if any(waluta == "PLN" for waluta, *_ in wiersze_bazy):
-        kurs_ebc = kurs_ebc_na_koniec(conn, koniec)
+        kurs_ebc_dzien, kurs_ebc = kurs_ebc_na_koniec(conn, koniec)
     wiersze = _wiersze_z_bazy(
         [(waluta, kraj, stawka_txt, netto_txt) for waluta, _kurs_nbp, kraj, stawka_txt, netto_txt in wiersze_bazy],
         kurs_ebc,
@@ -278,6 +288,7 @@ def deklaracja(conn: sqlite3.Connection, rok: int, kwartal: int) -> Deklaracja:
         kwartal=kwartal,
         koniec=koniec,
         kurs_ebc_pln=kurs_ebc,
+        kurs_ebc_dzien=kurs_ebc_dzien,
         wiersze=wiersze,
         vat_ogolem=sum((w.vat_eur for w in wiersze), Decimal("0")),
     )
@@ -326,6 +337,7 @@ class DeklaracjaIoss:
     miesiac: int
     koniec: date
     kurs_pln: Decimal | None
+    kurs_ebc_dzien: date | None
     wiersze: tuple[WierszDeklaracji, ...]
     vat_ogolem: Decimal
 
@@ -542,7 +554,7 @@ def deklaracja_ioss(conn: sqlite3.Connection, rok: int, miesiac: int) -> Deklara
     w euro. Liczy się sprzedaż z faktur IOSS (kod `np I` i wpisana stawka państwa) i zestawienie
     miesięczne. Miesiąc bez wpisów i bez potwierdzenia braku sprzedaży to odmowa: brak wpisów nie jest
     dowodem zera. Kurs złotego do euro jest jeden za miesiąc (art. 138g ust. 7), z ostatniego dnia
-    miesiąca albo z dnia następnego, gdy wtedy nie publikowano."""
+    miesiąca albo z pierwszego dnia publikacji po nim, gdy wtedy nie publikowano."""
     koniec = koniec_miesiaca(rok, miesiac)
     poczatek = date(rok, miesiac, 1)
     znaki = ",".join("?" * len(STATUSY_WYSTAWIONE))
@@ -572,7 +584,8 @@ def deklaracja_ioss(conn: sqlite3.Connection, rok: int, miesiac: int) -> Deklara
         (wpis.waluta, wpis.kraj, str(wpis.stawka_panstwa), str(wpis.netto), wpis.kurs_pln)
         for wpis in zestawienie
     ]
-    kurs = _kurs_miesiaca(conn, koniec, pozycje)
+    kurs_ebc = _kurs_miesiaca(conn, koniec, pozycje)
+    kurs = None if kurs_ebc is None else kurs_ebc[1]
     pozycje = [(waluta, kraj, stawka, netto, kurs) for waluta, kraj, stawka, netto, _ in pozycje]
     wiersze = _wiersze_w_euro(pozycje)
     return DeklaracjaIoss(
@@ -580,6 +593,7 @@ def deklaracja_ioss(conn: sqlite3.Connection, rok: int, miesiac: int) -> Deklara
         miesiac=miesiac,
         koniec=koniec,
         kurs_pln=kurs,
+        kurs_ebc_dzien=None if kurs_ebc is None else kurs_ebc[0],
         wiersze=wiersze,
         vat_ogolem=sum((w.vat_eur for w in wiersze), Decimal("0")),
     )
@@ -589,11 +603,11 @@ def _kurs_miesiaca(
     conn: sqlite3.Connection,
     koniec: date,
     pozycje: list[tuple[str, str, str, str, Decimal | None]],
-) -> Decimal | None:
-    """Jeden kurs złotego do euro za miesiąc (art. 138g ust. 7 ustawy o VAT). Różne kursy w jednej deklaracji
-    to odmowa. Gdy w miesiącu są pozycje w złotych, kurs musi zgadzać się z kursem EBC z ostatniego dnia
-    miesiąca (albo dnia następnego); brak kursu EBC w tabeli to odmowa `oss.brak_kursu_ebc`, nie pominięcie
-    porównania."""
+) -> tuple[date, Decimal] | None:
+    """Jeden kurs złotego do euro za miesiąc (art. 138g ust. 7 ustawy o VAT), z dniem, z którego pochodzi.
+    Różne kursy w jednej deklaracji to odmowa. Gdy w miesiącu są pozycje w złotych, kurs musi zgadzać się
+    z kursem EBC z ostatniego dnia miesiąca albo z pierwszego dnia publikacji po nim; brak kursu EBC w tabeli to
+    odmowa `oss.brak_kursu_ebc`, nie pominięcie porównania."""
     kursy = {kurs for waluta, _kraj, _stawka, _netto, kurs in pozycje if waluta == "PLN" and kurs is not None}
     if len(kursy) > 1:
         raise OssError(
@@ -604,14 +618,14 @@ def _kurs_miesiaca(
         )
     if not any(waluta == "PLN" for waluta, *_ in pozycje):
         return None
-    ebc = kurs_ebc_na_koniec(conn, koniec)
+    dzien_ebc, ebc = kurs_ebc_na_koniec(conn, koniec)
     if kursy and kursy != {ebc}:
         raise OssError(
             f"Kurs {', '.join(sorted(str(k) for k in kursy))} zł za euro we wpisach IOSS nie zgadza się "
-            f"z kursem EBC {ebc} z ostatniego dnia miesiąca albo z dnia następnego. Popraw wpis albo tabelę kursów.",
+            f"z kursem EBC {ebc} z {dzien_ebc.isoformat()}. Popraw wpis albo tabelę kursów.",
             kod="ioss.kurs_nie_zgadza_sie_z_ebc",
         )
-    return ebc
+    return dzien_ebc, ebc
 
 
 def ewidencja_ioss(conn: sqlite3.Connection, rok: int) -> tuple[WpisEwidencjiIoss, ...]:

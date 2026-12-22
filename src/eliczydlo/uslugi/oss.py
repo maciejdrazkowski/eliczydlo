@@ -108,9 +108,10 @@ def wydruk_deklaracji(dekl: sprzedaz.Deklaracja, nip: str, termin: date) -> str:
         f"VIU-DO za {dekl.kwartal}. kwartał {dekl.rok} (NIP {nip}), kwoty w euro.",
         f"Termin złożenia: {termin.isoformat()} (koniec miesiąca po kwartale, art. 130c ust. 2 ustawy o VAT).",
     ]
-    if dekl.kurs_ebc_pln is not None:
+    if dekl.kurs_ebc_pln is not None and dekl.kurs_ebc_dzien is not None:
         linie.append(
-            f"Kurs EBC z {dekl.koniec.isoformat()}: {dekl.kurs_ebc_pln} zł za euro (art. 130c ust. 7)."
+            f"Kurs EBC z {dekl.kurs_ebc_dzien.isoformat()}: {dekl.kurs_ebc_pln} zł za euro "
+            "(art. 130c ust. 7 ustawy o VAT)."
         )
     if not dekl.wiersze:
         linie.append("Brak sprzedaży w procedurze OSS w tym kwartale: deklaracja zerowa.")
@@ -203,8 +204,11 @@ def wydruk_deklaracji_ioss(dekl: sprzedaz.DeklaracjaIoss, nip: str, termin: date
         f"Termin złożenia: {termin.isoformat()} (koniec miesiąca następującego po miesiącu, "
         "art. 138g ust. 2 ustawy o VAT).",
     ]
-    if dekl.kurs_pln is not None:
-        linie.append(f"Kurs złotego do euro: {dekl.kurs_pln} zł za euro (art. 138g ust. 7).")
+    if dekl.kurs_pln is not None and dekl.kurs_ebc_dzien is not None:
+        linie.append(
+            f"Kurs złotego do euro: {dekl.kurs_pln} zł za euro, EBC z {dekl.kurs_ebc_dzien.isoformat()} "
+            "(art. 138g ust. 7 ustawy o VAT)."
+        )
     if not dekl.wiersze:
         linie.append(
             "Brak sprzedaży w procedurze importu IOSS w tym miesiącu, potwierdzony przez podatnika: "
