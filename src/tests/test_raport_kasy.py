@@ -338,8 +338,9 @@ def test_prog_proporcjonalny_dla_rozpoczetego_w_roku_a_nie_pelne_20_000(conn):
     # proporcjonalny, choć nie przekracza 20 000 zł. Przekroczenie w grudniu: zwolnienie traci moc po lutym, od 1.03.2027.
     _zapisz(conn, data_raportu="2026-12-10", brutto="18450,00", stawka="23")
     pozycje = skrzynka._pozycje_kasy_limitu(_CFG_JDG_ROZPOCZETY_2026, conn, 2026)
-    assert [p.identyfikator for p in pozycje] == ["kasy-limit:2027"]
+    assert [p.identyfikator for p in pozycje] == ["kasy-limit-narastajaco:2026"]
     assert pozycje[0].tytul == "Brak zwolnienia z kas od 01.03.2027"
+    assert "przekroczyła 9369,86 zł w 12.2026" in pozycje[0].zdanie
 
 
 def test_sprzedaz_pod_progiem_proporcjonalnym_nie_daje_pozycji(conn):

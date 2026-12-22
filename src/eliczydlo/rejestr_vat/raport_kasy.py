@@ -386,6 +386,13 @@ def _paragraf_zwolnienia(data_rozpoczecia: date | None, rok: int) -> str:
     return "§ 5 ust. 1 pkt 1"
 
 
+def _paragraf_progu(data_rozpoczecia: date | None, rok: int) -> str:
+    """Przepis § 3 ust. 1 dla sprzedaży roku `rok`: podatnik rozpoczęty w tym roku ma pkt 2 (próg w proporcji)."""
+    if data_rozpoczecia is not None and data_rozpoczecia.year == rok:
+        return "§ 3 ust. 1 pkt 2"
+    return "§ 3 ust. 1 pkt 1"
+
+
 def _dopisek_proporcji(data_rozpoczecia: date | None, rok: int) -> str:
     if data_rozpoczecia is None or data_rozpoczecia.year != rok:
         return ""
@@ -448,6 +455,7 @@ def pozycje_limitu(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tup
             f"Sprzedaż konsumentów w {rok - 1} r. wyniosła {formatuj_kwote(prev)} zł, powyżej "
             f"{formatuj_kwote(prog_do_dnia(rok - 1, data_rozpoczecia, date(rok - 1, 12, 31), _prog_pelny(rok)))} zł. "
             f"Zwolnienie z obowiązku prowadzenia kas nie przysługuje w {rok} r. "
+            f"(DU/2024/1902 {_paragraf_progu(data_rozpoczecia, rok - 1)}) "
             "Suma jest dolną granicą: program liczy raporty RO i faktury do nabywców bez NIP."
             + _dopisek_proporcji(data_rozpoczecia, rok - 1)
         )

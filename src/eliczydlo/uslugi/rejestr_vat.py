@@ -31,7 +31,7 @@ from pathlib import Path
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
+from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
@@ -174,10 +174,10 @@ def _ksiegowanie_raportu(
         return (
             "Przychód z raportu nie trafia do ksiąg sam: zaksięguj go dekretem "
             f"`ksiegi dekret ksieguj --data-operacji {dzien.isoformat()} --data-ksiegowania {dzien.isoformat()} "
-            f"--opis \"Raport kasy {dowod}\" --numer-dowodu {dowod} --typ-dowodu <wg art. 20 ust. 2 UoR> "
-            f"--pozycja <konto należności>:Wn:{raport.brutto} "
-            f"--pozycja <konto przychodu>:Ma:{netto} "
-            f"--pozycja <konto VAT należnego>:Ma:{raport.podatek}`, "
+            f"--opis \"Raport kasy {dowod}\" --typ-dowodu <typ z listy wg art. 20 ust. 2 UoR> "
+            f"--pozycja <konto należności>:Wn:{formatuj_kwote(raport.brutto)} "
+            f"--pozycja <konto przychodu>:Ma:{formatuj_kwote(netto)} "
+            f"--pozycja <konto VAT należnego>:Ma:{formatuj_kwote(raport.podatek)}`, "
             "konta z planu kont podajesz sam, chyba że ta sprzedaż jest już zaksięgowana."
         )
     profil = podatki_profil.na_dzien_albo_brak(conn, dzien)
@@ -246,10 +246,12 @@ def zapisz_raport_kasy(
             rejestr_id, dowod = raport_kasy.zapisz(
                 conn, raport, potwierdzona_druga_kasa=potwierdz_druga_kase
             )
+            # Te same pozycje co skrzynka, bez pozycji o braku daty rozpoczęcia: ta pojawia się przy każdym zapisie
+            # bez daty w konfiguracji, więc zostaje w skrzynce.
             pozycje_kas = [
                 p
                 for p in raport_kasy.pozycje_limitu(cfg, conn, dzien.year)
-                if p.identyfikator.endswith(f":{dzien.year}") and not p.identyfikator.startswith("kasy-limit-bez-daty")
+                if not p.identyfikator.startswith("kasy-limit-bez-daty")
             ]
             jpk_zlozony = _jpk_zlozony_za_okres(conn, raport.okres)
 

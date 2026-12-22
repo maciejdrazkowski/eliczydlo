@@ -154,10 +154,10 @@ def test_wynik_raportu_spolki_idzie_dekretem_a_nie_do_kpir(spolka) -> None:
 
     # Dekret bilansuje się: Wn brutto 1230,00 = Ma netto 1000,00 + Ma VAT 230,00.
     assert "zaksięguj go dekretem `ksiegi dekret ksieguj --data-operacji 2026-12-10 --data-ksiegowania 2026-12-10" in wynik.opis
-    assert '--opis "Raport kasy RO/2026/0001" --numer-dowodu RO/2026/0001' in wynik.opis
+    assert '--opis "Raport kasy RO/2026/0001" --typ-dowodu <typ z listy wg art. 20 ust. 2 UoR>' in wynik.opis
     assert (
-        "--pozycja <konto należności>:Wn:1230.00 --pozycja <konto przychodu>:Ma:1000.00 "
-        "--pozycja <konto VAT należnego>:Ma:230.00`"
+        "--pozycja <konto należności>:Wn:1230,00 --pozycja <konto przychodu>:Ma:1000,00 "
+        "--pozycja <konto VAT należnego>:Ma:230,00`"
     ) in wynik.opis
     assert "kpir zaksieguj" not in wynik.opis
 
