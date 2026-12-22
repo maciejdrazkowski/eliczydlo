@@ -79,14 +79,15 @@ def _wyplaty_umow_cywilnych(
 ) -> tuple[uslugi_dywidenda.WyplataWspolnika, ...]:
     """Zlecenie, dzieło i powołanie z zatwierdzonych list z datami wypłaty od `od` do `do`, po dacie wypłaty. Kwota to
     brutto pozycji, podatek to zaliczka zapisana na pozycji listy (faktycznie potrącona), a podstawa to ta zapisana na pozycji."""
+    lista_plac.odmow_bez_rodzaju(conn)
     rodzaje = ", ".join(f"'{rodzaj}'" for rodzaj in lista_plac.RODZAJE_RYCZALTU_NIEREZYDENTA)
     wiersze = conn.execute(
-        "SELECT u.rodzaj, ub.id, ub.imie, ub.nazwisko, l.data_wyplaty, p.brutto, p.zaliczka, p.podstawa_zaliczki "
+        "SELECT p.rodzaj_umowy, ub.id, ub.imie, ub.nazwisko, l.data_wyplaty, p.brutto, p.zaliczka, p.podstawa_zaliczki "
         "FROM pozycja_listy_plac p "
         "JOIN lista_plac l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa u ON u.id = p.umowa_placowa_id "
         "JOIN ubezpieczony ub ON ub.id = u.ubezpieczony_id "
-        f"WHERE l.status = 'zatwierdzona' AND u.rodzaj IN ({rodzaje}) "
+        f"WHERE l.status = 'zatwierdzona' AND p.rodzaj_umowy IN ({rodzaje}) "
         "AND l.data_wyplaty BETWEEN ? AND ? "
         "ORDER BY l.data_wyplaty, ub.nazwisko, ub.imie",
         (od.isoformat(), do.isoformat()),

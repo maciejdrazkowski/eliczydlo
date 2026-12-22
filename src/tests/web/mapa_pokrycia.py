@@ -373,6 +373,8 @@ MAPA: dict[str, Wpis] = {
     "dodaj_pozycje_listy_plac": Wpis("lista_plac", "5b"),
     # Usunięcie pozycji i roboczej listy: okno, strona i CLI (`place lista pozycja-usun`, `place lista usun`) wołają te same usługi.
     "usun_pozycje_listy_plac": Wpis("lista_plac", "5b"),
+    # Wpis rodzaju umowy pozycji sprzed migracji 0343 (okno, strona i CLI `place lista pozycja-rodzaj` wołają tę usługę).
+    "ustaw_rodzaj_pozycji_listy_plac": Wpis("lista_plac", "5b"),
     "usun_liste_plac": Wpis("lista_plac", "5b"),
     # Nieobecność 331 na roboczej liście (okno i strona, ta sama usługa co `place lista nieobecnosc`).
     "dodaj_nieobecnosc_listy_plac": Wpis("lista_plac", "5b"),

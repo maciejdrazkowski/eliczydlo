@@ -464,6 +464,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "usun_regule_bankowa",
     "usun_nieobecnosc_listy_plac",
     "usun_pozycje_listy_plac",
+    "ustaw_rodzaj_pozycji_listy_plac",
     "usun_liste_plac",
     "usun_nieobecnosc_zus_rsa",
     "usun_regule_zakupu",

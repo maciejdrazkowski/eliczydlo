@@ -15432,6 +15432,27 @@ def _polecenie_place_lista_pozycja_usun(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_lista_pozycja_rodzaj(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.ustaw_rodzaj_pozycji_listy_plac(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place lista pozycja-rodzaj"),
+            pozycja_id=args.id,
+            rodzaj=args.rodzaj,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Pozycji nr {args.id} wpisano rodzaj umowy {args.rodzaj}.")
+    return 0
+
+
 def _polecenie_place_lista_usun(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -23007,6 +23028,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="usuń pozycję z roboczej listy; najpierw późniejsze pozycje tej osoby na tej liście",
     )
     place_lista_pozycja_usun.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
+    place_lista_pozycja_rodzaj = place_lista_sub.add_parser(
+        "pozycja-rodzaj",
+        help="wpisz rodzaj umowy pozycji sprzed migracji 0343, której dziennik nie pozwala uzupełnić z karty",
+    )
+    place_lista_pozycja_rodzaj.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
+    place_lista_pozycja_rodzaj.add_argument(
+        "--rodzaj",
+        required=True,
+        choices=("umowa_o_prace", "umowa_zlecenia", "powolanie", "umowa_o_dzielo"),
+        help="rodzaj umowy z dokumentów z chwili naliczenia; kwot pozycji nie zmienia",
+    )
     place_lista_usun = place_lista_sub.add_parser(
         "usun", help="usuń roboczą listę razem z jej pozycjami (bez nieobecności)"
     )
@@ -24663,6 +24695,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_nieobecnosc_usun(args)
             if args.place_lista_polecenie == "pozycja-usun":
                 return _polecenie_place_lista_pozycja_usun(args)
+            if args.place_lista_polecenie == "pozycja-rodzaj":
+                return _polecenie_place_lista_pozycja_rodzaj(args)
             if args.place_lista_polecenie == "usun":
                 return _polecenie_place_lista_usun(args)
             if args.place_lista_polecenie == "zatwierdz":

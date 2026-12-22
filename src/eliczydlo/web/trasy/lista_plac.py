@@ -180,6 +180,7 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
             "token_zatwierdz": operacje.nowy_token(),
             "token_usun": operacje.nowy_token(),
             "token_pozycja_usun": operacje.nowy_token(),
+            "token_pozycja_rodzaj": operacje.nowy_token(),
             "token_przekazanie_ppk": operacje.nowy_token(),
             "token_zaksieguj": operacje.nowy_token(),
             "samochod_do_60kw": rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_PRYWATNY_DO_60KW, kon.teraz.date()),
@@ -525,6 +526,38 @@ def usun_pozycje(
         EKRAN,
         operacja="lista_plac_pozycja_usun",
         tytul="Usunięcie pozycji listy płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pozycja-rodzaj")
+def ustaw_rodzaj_pozycji(
+    request: Request,
+    token_operacji: str = Form(""),
+    pozycja_id: str = Form(""),
+    rodzaj: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        pid = _id(pozycja_id, "pozycja listy płac")
+        uzupelnij({"rodzaj umowy": rodzaj})
+        polecenia.ustaw_rodzaj_pozycji_listy_plac(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: rodzaj umowy pozycji listy płac nr {pid}"),
+            pozycja_id=pid,
+            rodzaj=rodzaj,
+        )
+        return f"Wpisano rodzaj umowy pozycji listy płac nr {pid}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="lista_plac_pozycja_rodzaj",
+        tytul="Rodzaj umowy pozycji listy płac",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

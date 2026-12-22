@@ -328,6 +328,24 @@ def test_usuniecie_pozycji_roboczej_listy_i_odmowa_dla_zatwierdzonej(klient, kon
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == [(1,)]
 
 
+@pokrywa_mutacje("ustaw_rodzaj_pozycji_listy_plac")
+def test_rodzaj_pozycji_z_strony_odmawia_gdy_rodzaj_jest_zapisany(klient, konto, csrf_sesji, ustawienia):
+    """Pozycja ma rodzaj z chwili naliczenia, więc strona go nie nadpisuje: odmowa, a rodzaj w bazie zostaje."""
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "rp1", lista_id, _id_umowy(ustawienia))
+    assert "Dodano pozycję" in odp.text, odp.text
+    pozycja_id = wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")[0][0]
+    rodzaj_przed = wiersze(ustawienia, "SELECT rodzaj_umowy FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,))
+
+    odp = klient.post(
+        f"{URL}/pozycja-rodzaj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "rp2", "pozycja_id": str(pozycja_id), "rodzaj": "umowa_zlecenia"},
+    )
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "ma już rodzaj" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT rodzaj_umowy FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == rodzaj_przed
+
+
 @pokrywa_mutacje("usun_liste_plac")
 def test_usuniecie_roboczej_listy_w_bazie_i_odmowa_zatwierdzonej(klient, konto, csrf_sesji, ustawienia):
     lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)

@@ -6,8 +6,12 @@
 -- biorą go stąd. Punkt zwolnienia z art. 21 ust. 1 pkt 152–154 stoi na pozycji od migracji 0302
 -- (`rodzaj_152_154`).
 --
--- Pozycje sprzed migracji dostają NULL w `rodzaj_umowy` i nie dostają wartości zgadniętej z karty: PIT-11
--- i PIT-8AR za rok z taką pozycją odmawiają z komunikatem.
+-- Pozycje sprzed migracji dostają rodzaj z karty TYLKO wtedy, gdy `dziennik_zdarzen` nie pokazuje dla tej umowy
+-- zmiany rodzaju (`umowa_placowa_skorygowana`, pole `rodzaj` w `dane_przed` i `dane_po`). Korekta zapisuje rodzaj
+-- w dzienniku od pierwszej wersji (5566d40ca), a jedyny zapis `umowa_placowa.rodzaj` to
+-- `place.kartoteka.aktualizuj_umowe`, więc brak takiego wpisu znaczy, że karta pokazuje rodzaj z chwili naliczenia.
+-- Pozostałe pozycje zostają NULL: PIT-11 i PIT-8AR za rok z taką pozycją odmawiają i podają polecenie
+-- `place lista pozycja-rodzaj`, którym właściciel wpisuje rodzaj z dokumentów. Zatwierdzonej kwoty to nie zmienia.
 
 BEGIN;
 
@@ -32,5 +36,21 @@ ALTER TABLE rejestr_vat_sprzedaz ADD COLUMN wsto_ee INTEGER NOT NULL DEFAULT 0
 -- NULL znaczy, że identyfikacja trwa. Rejestracja sprzed migracji ma NULL.
 ALTER TABLE oss_rejestracja ADD COLUMN data_zakonczenia TEXT
     CHECK (data_zakonczenia IS NULL OR date(data_zakonczenia) IS data_zakonczenia);
+
+-- Uzupełnienie wstecz z karty tylko tam, gdzie dziennik nie pokazuje zmiany rodzaju tej umowy. Zmiana po
+-- zatwierdzeniu listy zostaje w dzienniku, więc jej pozycja zostaje NULL i nie dostaje rodzaju z bieżącej karty.
+UPDATE pozycja_listy_plac
+   SET rodzaj_umowy = (
+       SELECT u.rodzaj FROM umowa_placowa AS u
+        WHERE u.id = pozycja_listy_plac.umowa_placowa_id
+   )
+ WHERE rodzaj_umowy IS NULL
+   AND NOT EXISTS (
+       SELECT 1 FROM dziennik_zdarzen AS d
+        WHERE d.encja = 'umowa_placowa'
+          AND d.encja_id = pozycja_listy_plac.umowa_placowa_id
+          AND d.operacja = 'umowa_placowa_skorygowana'
+          AND json_extract(d.dane_przed, '$.rodzaj') IS NOT json_extract(d.dane_po, '$.rodzaj')
+   );
 
 COMMIT;

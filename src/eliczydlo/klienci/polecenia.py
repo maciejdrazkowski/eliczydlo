@@ -6431,6 +6431,18 @@ def usun_pozycje_listy_plac(
     uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id)
 
 
+def ustaw_rodzaj_pozycji_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+    rodzaj: str,
+) -> None:
+    """Wpisuje rodzaj umowy pozycji sprzed migracji 0343: ta sama funkcja co CLI `place lista pozycja-rodzaj`, okno i strona."""
+    uslugi_place.ustaw_rodzaj_pozycji_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id, rodzaj=rodzaj)
+
+
 def usun_liste_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

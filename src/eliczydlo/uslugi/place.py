@@ -3983,6 +3983,60 @@ def usun_pozycje_listy_plac(
         )
 
 
+def ustaw_rodzaj_pozycji_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+    rodzaj: str,
+) -> None:
+    """Wpisuje rodzaj umowy pozycji, której go brakuje: pozycja sprzed migracji 0343, po której zmieniono rodzaj na
+    karcie (dziennik to pokazuje, więc migracja go nie uzupełnia). Kwot nie rusza, także na zatwierdzonej liście:
+    deklaracje czytają rodzaj z pozycji. Pozycja z rodzajem to odmowa, bo kwoty liczono na tym, który jest zapisany.
+    Zapis idzie do dziennika z dawnym i nowym stanem."""
+    if rodzaj not in kartoteka.RODZAJE_UMOWY:
+        raise NieprawidloweDaneError(
+            f"Rodzaj „{rodzaj}” nie jest znany. Dopuszczalne: " + ", ".join(kartoteka.RODZAJE_UMOWY) + ".",
+            kod="place.rodzaj",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT p.lista_plac_id, p.umowa_placowa_id, p.rodzaj_umowy, u.rodzaj, l.status "
+            "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+            "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id WHERE p.id = ?",
+            (pozycja_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Nie ma pozycji listy nr {pozycja_id}.", kod="place.lista")
+        lista_id, umowa_id, obecny, rodzaj_karty, status = wiersz
+        if obecny is not None:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} ma już rodzaj umowy „{obecny}” zapisany przy naliczeniu. Ten rodzaj "
+                "nie zmienia się poleceniem.",
+                kod="place.rodzaj",
+            )
+        if lista_plac.ustaw_rodzaj_umowy(conn, pozycja_id, rodzaj) != 1:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} zmieniła się w trakcie zapisu rodzaju. Sprawdź ją i spróbuj ponownie.",
+                kod="place.rodzaj",
+            )
+        dziennik.zapisz(
+            conn,
+            operacja="pozycja_listy_plac_rodzaj_umowy",
+            encja="pozycja_listy_plac",
+            encja_id=pozycja_id,
+            dane_przed={"rodzaj_umowy": None},
+            dane_po={
+                "rodzaj_umowy": rodzaj,
+                "rodzaj_na_karcie": rodzaj_karty,
+                "lista_plac_id": lista_id,
+                "umowa_placowa_id": umowa_id,
+                "status_listy": status,
+            },
+        )
+
+
 def usun_liste_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -6003,7 +6057,13 @@ def zbuduj_pit4r(
                     "w kartotece; PIT-4R nie powstaje z niepełnych danych.",
                     kod="place.umowa",
                 )
-            if umowa.rodzaj == "umowa_o_prace":
+            if pozycja.rodzaj_umowy is None:
+                raise NieprawidloweDaneError(
+                    f"Pozycja nr {pozycja.id} nie ma rodzaju umowy z chwili naliczenia, a PIT-4R nie powstaje z niepełnych "
+                    "danych. Wpisz rodzaj poleceniem `place lista pozycja-rodzaj --id N --rodzaj R`.",
+                    kod="place.rodzaj",
+                )
+            if pozycja.rodzaj_umowy == "umowa_o_prace":
                 etat[miesiac] += pozycja.zaliczka
                 osoby[miesiac].add(umowa.ubezpieczony_id)
             elif pozycja.podstawa_zaliczki == lista_plac.PODSTAWA_RYCZALT_NIEREZYDENTA:
@@ -6014,7 +6074,7 @@ def zbuduj_pit4r(
                 if kartoteka.pozycja_idzie_ryczaltem(
                     conn,
                     ubezpieczony_id=umowa.ubezpieczony_id,
-                    rodzaj=umowa.rodzaj,
+                    rodzaj=pozycja.rodzaj_umowy,
                     miesiac_naleznosci=lista.miesiac_naleznosci,
                     przychod=pozycja.brutto,
                 ):
@@ -6396,7 +6456,8 @@ def _informacja(
         raise NieprawidloweDaneError(
             f"{imie} {nazwisko}: PIT-11 za {rok} r. nie powstaje, bo dla tych pozycji nie zapisano rodzaju umowy "
             "z chwili naliczenia (pozycje sprzed migracji 0343): "
-            f"{wykaz_rodzaju}. Program nie zgaduje rodzaju z bieżącej karty umowy, a zatwierdzonej listy nie zmienia.",
+            f"{wykaz_rodzaju}. Program nie zgaduje rodzaju z bieżącej karty umowy. Wpisz rodzaj każdej z tych pozycji "
+            "poleceniem `place lista pozycja-rodzaj --id N --rodzaj R`, a potem wystaw PIT-11 ponownie.",
             kod="place.pit11",
         )
     if bez_podzialu:
@@ -6751,7 +6812,8 @@ def _ryczalt_zlecen_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[int, De
         if poz.rodzaj is None:
             raise NieprawidloweDaneError(
                 f"Lista za {poz.miesiac_naleznosci} sprzed migracji 0343 nie ma zapisanego rodzaju umowy z chwili "
-                "naliczenia. Program nie zgaduje go z bieżącej karty, więc ryczałt 12 % za ten rok nie powstaje.",
+                "naliczenia. Program nie zgaduje go z bieżącej karty. Wpisz rodzaj każdej takiej pozycji poleceniem "
+                "`place lista pozycja-rodzaj --id N --rodzaj R`, a ryczałt 12 % za ten rok powstanie.",
                 kod="place.pit8ar",
             )
         if kartoteka.pozycja_idzie_ryczaltem(
