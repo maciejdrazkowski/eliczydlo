@@ -88,14 +88,10 @@ def _opcjonalna_kwota(tekst: str | None) -> Decimal | None:
     return parsuj_kwote(tekst)
 
 
-def dzien_obowiazku(
-    data_wykonania: str, data_wystawienia: str, data_zaplaty: str, *, art17: bool = False
-) -> date:
-    """Dzień obowiązku podatkowego (wcześniejsza z dat wykonania i zapłaty). Kurs VAT bierze się z ostatniego dnia
-    roboczego przed tym dniem; okno, strona i CLI pytają o kurs właśnie tym dniem. Dostawa towaru z art. 17 (`art17=True`)
-    liczy się z dnia dostawy i zapłaty, a zapłaty może nie być: wtedy obowiązek przypada w dniu dostawy."""
-    if art17:
-        return towar_art17.dzien_obowiazku(data_wykonania, data_zaplaty)
+def dzien_obowiazku(data_wykonania: str, data_wystawienia: str, data_zaplaty: str) -> date:
+    """Dzień obowiązku podatkowego importu usług (wcześniejsza z dat wykonania
+    i zapłaty). Kurs VAT bierze się z ostatniego dnia roboczego przed tym dniem;
+    okno, strona i CLI pytają o kurs właśnie tym dniem."""
     return import_uslug.dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
 
 
@@ -766,8 +762,9 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     rozlicza VAT (art. 17 ust. 1 pkt 5). Wtedy `stawka_vat` (23, 8 albo 5) i `oswiadczenie_art17`
     (`True` po złożeniu oświadczenia dostawcy) są wymagane, `usluga_zwolniona` i `vat_do_kosztow`
     zostają puste, a `kwota_vat` to 0 albo puste. `data_zaplaty` może być pusta, gdy faktura jeszcze
-    nie jest zapłacona: obowiązek wtedy przypada w dniu dostawy. Zapłata przed dniem dostawy wymaga
-    `zaplata_calosc=True` (zapłacono całą fakturę, art. 19a ust. 8): obowiązek przypada wtedy w dniu zapłaty.
+    nie jest zapłacona: obowiązek wtedy przypada w dniu dostawy towaru albo wykonania usługi (art. 19a ust. 1).
+    Zapłata za towar przed dniem dostawy wymaga `zaplata_calosc=True` (zapłacono całą fakturę, art. 19a ust. 8):
+    obowiązek przypada wtedy w dniu zapłaty.
 
     Kwoty i kursy przychodzą jako napisy z formularza (przecinek albo kropka);
     `core.kwoty.parsuj_kwote` jest jedynym parserem, więc okno, strona i CLI
@@ -824,12 +821,6 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
             zaplata_calosc=zaplata_calosc,
             proporcja_szacunkowa=proporcja_szacunkowa,
             adres_dostawcy=adres_dostawcy,
-        )
-    if not (data_zaplaty or "").strip():
-        raise NieprawidloweDaneError(
-            "Podaj datę zapłaty: przy imporcie usług dzień obowiązku liczy się z wcześniejszej z dat wykonania "
-            "i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT). Pusta zapłata jest dopuszczona tylko przy dostawie towaru.",
-            kod="rejestr_vat.zakup_poza_ksef",
         )
     netto = parsuj_kwote(kwota_netto)
     vat = _opcjonalna_kwota(kwota_vat) or Decimal("0")

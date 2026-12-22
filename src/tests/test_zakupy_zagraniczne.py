@@ -10,7 +10,7 @@ programu."""
 from __future__ import annotations
 
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
-from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
+from eliczydlo.bledy import KpirError, NieprawidloweDaneError, VatJpkError
 import dataclasses
 import sqlite3
 from datetime import date, datetime
@@ -173,6 +173,21 @@ def _koszty_kpir(conn: sqlite3.Connection, miesiac: str) -> Decimal:
     return sum((Decimal(w[0]) for w in wiersze), Decimal("0"))
 
 
+def _vat_importu_z_bazy(conn: sqlite3.Connection, okres: str) -> Decimal:
+    """VAT importu usług za okres z bazy: K_28 albo K_30 w `rejestr_vat_import_uslug` (okres dnia obowiązku).
+    Ten sam VAT wchodzi też do K_43 po stronie zakupu (`rejestr_vat_zakup`), więc sumujemy jedną stron
+    i sprawdzamy, że druga ma tę samą kwotę dla każdego wiersza, a nie dodajemy obu."""
+    import_k = conn.execute(
+        "SELECT COALESCE(k_28, k_30) FROM rejestr_vat_import_uslug WHERE okres = ?", (okres,)
+    ).fetchall()
+    zakup_k = conn.execute(
+        "SELECT k_43 FROM rejestr_vat_zakup WHERE okres = ? AND k_43 IS NOT NULL", (okres,)
+    ).fetchall()
+    suma_import = sum((Decimal(w[0]) for w in import_k), Decimal("0"))
+    assert sorted(Decimal(w[0]) for w in zakup_k) == sorted(Decimal(w[0]) for w in import_k)
+    return suma_import
+
+
 def _jpk(conn, cfg, okres, uzasadnienie=None):
     _zapisz_nadwyzke_otwarcia_testu(conn, okres, Decimal("0"))
     return v7m.generuj(
@@ -240,12 +255,10 @@ def test_sumy_miesiecy_z_wyboru_wlasciciela(cfg, conn):
 
     for miesiac, oczekiwany in _KOSZTY_MIESIECY.items():
         assert _koszty_kpir(conn, miesiac) == Decimal(oczekiwany), miesiac
-    vat_importu = {
-        miesiac: sum(
-            Decimal(f[8]) for f in _FAKTURY if f[0].startswith(miesiac)
-        )
-        for miesiac in _KOSZTY_MIESIECY
-    }
+    # VAT importu z bazy: K_28/K_30 (import usług, okres obowiązku) i K_43 (zakup, okres prawa do odliczenia).
+    # Ręcznie z faktur po okresie obowiązku: wrzesień 178,43 + 168,10 = 346,53; październik 168,10 (DA-0003)
+    # + 17,89 (DA-0004) + 168,10 (DA-0005) + 4,68 (DB-0001) + 9,03 (DB-0002) = 367,80; listopad 536,29.
+    vat_importu = {miesiac: _vat_importu_z_bazy(conn, miesiac) for miesiac in _KOSZTY_MIESIECY}
     assert vat_importu == {
         "2026-09": Decimal("346.53"),
         "2026-10": Decimal("367.80"),
@@ -664,6 +677,20 @@ def test_import_uslugi_pelne_odliczenie_daje_naliczony_rowny_naleznemu(cfg, conn
         "SELECT okres, k_42, k_43, prawo_do_odliczenia FROM rejestr_vat_zakup"
     ).fetchall()] == [("2026-09", "10000.00", "2300.00", "pelne")]
     assert "do odliczenia 2300.00 zł (K_43)" in wynik.opis_vat
+
+
+def test_nieczynny_nabywca_nie_dostaje_pelnego_pojazdu_ani_proporcji_importu_uslug(cfg, conn):
+    # C328#2, art. 88 ust. 4 ustawy o VAT: niezarejestrowany nie odlicza VAT z importu usługi. Należny to
+    # 10 000 zł × 23 % = 2 300 zł (ten sam import co wyżej). Każde prawo inne niż „brak” to odmowa bez wiersza
+    # rejestru i bez faktury w bazie; koszt w KPiR też nie powstaje.
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    for odliczenie in ("pelne", "pojazd-50", "proporcja-art90"):
+        with pytest.raises(NieprawidloweDaneError, match="nieczynny") as blad:
+            _dodaj(cfg, conn, _IMPORT_10000, odliczenie=odliczenie)
+        assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+    assert _koszty_kpir(conn, "2026-09") == Decimal("0")
 
 
 def test_import_uslugi_zapisuje_date_sprzedazy_dla_jpk_gdy_wykonanie_przed_wystawieniem(cfg, conn):
@@ -1288,3 +1315,35 @@ def test_cli_import_bez_potwierdzenia_art_28b_to_odmowa_zdaniem(cfg, tmp_path, c
     assert kod == 1
     assert "BŁĄD" in wydruk and "art. 28b" in wydruk
     assert "Traceback" not in wydruk
+
+
+def test_brak_remanentu_po_zapisie_faktury_cofa_koszt_i_rejestry(cfg, conn, monkeypatch):
+    # Rok 2027 nie ma remanentu początkowego (fixture zakłada tylko 2026). Usługa zapisuje fakturę,
+    # a `zaksieguj_fakture_zakupu` odmawia `kpir.remanent_wymagany` dopiero po zapisie. Wyjątek musi
+    # cofnąć wszystko: bez tego zostałaby faktura bez KPiR i bez wierszy rejestru, a ponowne dodanie
+    # odmówiłoby „jest już w programie". Ręcznie: 1000,00 EUR × 4,3000 = 4300,00 zł koszt; VAT 23 % = 989,00 zł.
+    # Fikstura zapisuje remanent początkowy 2026 jako wiersz kpir_wpis, więc wiersze KPiR liczymy bez niego.
+    # Przy usługodawcy bez wskazanego zwolnienia od 2027 usługa odmawia przed zapisem, więc podajemy `False`.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    zapisana_przed_ksiegowaniem: list[int] = []
+    ksieguj_oryginal = kpir_model.zaksieguj_fakture_zakupu
+
+    def ksieguj_z_podgladem(conn_, faktura_id, **kwargs):
+        zapisana_przed_ksiegowaniem.append(conn_.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0])
+        return ksieguj_oryginal(conn_, faktura_id, **kwargs)
+
+    monkeypatch.setattr(kpir_model, "zaksieguj_fakture_zakupu", ksieguj_z_podgladem)
+    with pytest.raises(KpirError) as blad:
+        _dodaj_z_datami(
+            cfg, conn, wystawienia="2027-01-05", wykonania="2027-01-05", zaplaty="2027-01-05",
+            numer="DA-2027-1", kurs_nbp="4,3000", tabela_nbp="1/A/NBP/2027",
+            kurs_vat="4,3000", tabela_vat="1/A/NBP/2027", usluga_zwolniona=False,
+        )
+    assert blad.value.kod == "kpir.remanent_wymagany"
+    # Zapis faktury był już w transakcji, gdy księgowanie odmówiło: bez tego test nie dowodzi cofnięcia.
+    assert zapisana_przed_ksiegowaniem == [1]
+
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ <> 'remanent_poczatkowy'").fetchone()[0] == 0
+    for tabela in ("rejestr_vat_import_uslug", "rejestr_vat_zakup"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0] == 0, tabela

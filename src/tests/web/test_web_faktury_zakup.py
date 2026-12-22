@@ -589,6 +589,54 @@ def test_faktura_zagraniczna_bez_kursu_to_odmowa_i_brak_zapisu(
 
 
 @JDG
+def test_faktura_zagraniczna_niezaplacona_zapisuje_pusta_zaplate_i_obowiazek_z_wykonania(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    # Znacznik „niezapłacona” bez daty: w bazie data zapłaty NULL, obowiązek VAT z wykonania usługi (art. 19a ust. 1).
+    # Ręcznie: 180,00 EUR × 4,3100 = 775,80 zł koszt; VAT importu 23 % = 178,43 zł, okres VAT 2026-09.
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+
+    odp = klient.post(
+        "/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, data_zaplaty="", niezaplacona="tak")
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "775.80" in odp.text
+    assert wiersz(
+        ustawienia, "SELECT data_zaplaty, data_obowiazku, podatek_import_pln FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'"
+    ) == (None, "2026-09-08", "178.43")
+
+
+@JDG
+def test_faktura_zagraniczna_bez_daty_i_znacznika_to_400_i_brak_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+
+    odp = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, data_zaplaty=""))
+
+    assert odp.status_code == 400, odp.text
+    assert "niezapłacona" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu") == 0
+
+
+@JDG
+def test_faktura_zagraniczna_z_data_i_znacznikiem_naraz_to_400_i_brak_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+
+    odp = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, niezaplacona="tak"))
+
+    assert odp.status_code == 400, odp.text
+    assert "nie oba naraz" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu") == 0
+
+
+@JDG
 def test_odliczenie_importu_przekazuje_proporcje_szacunkowa_od_czlowieka(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
@@ -1394,9 +1442,13 @@ def test_kurs_vat_liczy_dzien_obowiazku_z_wykonania_i_zaplaty(
 
 
 def test_kurs_vat_dostawy_art17_bez_zaplaty_liczy_dzien_dostawy(klient, csrf_sesji, baza_ksiegowa, ustawienia):
-    # E124 a: dostawa towaru z art. 17 bez daty zapłaty (jeszcze nie zapłacono). Obowiązek przypada w dniu dostawy
+    # Dostawa towaru z art. 17 jeszcze niezapłacona (pusta data i znacznik). Obowiązek przypada w dniu dostawy
     # 3.12.2026, więc zlecenie kursu idzie na ten dzień (worker NBP szuka kursu z ostatniego dnia roboczego przed nim).
-    dane = {**_dane_kursu(csrf_sesji, cel="vat", data_wykonania="2026-12-03", data_zaplaty=""), "towar_art17": "tak"}
+    dane = {
+        **_dane_kursu(csrf_sesji, cel="vat", data_wykonania="2026-12-03", data_zaplaty=""),
+        "towar_art17": "tak",
+        "niezaplacona": "tak",
+    }
 
     odp = klient.post("/faktury-zakup/kurs-nbp", data=dane)
 

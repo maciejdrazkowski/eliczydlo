@@ -312,8 +312,8 @@ def pobierz_kurs_nbp(
     data_wystawienia: str = Form(""),
     data_wykonania: str = Form(""),
     data_zaplaty: str = Form(""),
+    niezaplacona: str = Form(""),
     cel: str = Form("pit"),
-    towar_art17: str = Form(""),
 ) -> Response:
     """Kurs NBP do formularza faktury zagranicznej: ZLECENIE workerowi
     (strona nie ma sieci), wynik to propozycja do RĘCZNEGO przepisania —
@@ -322,7 +322,7 @@ def pobierz_kurs_nbp(
     `cel` = `pit`: kurs kosztu z dnia przed wystawieniem (art. 11a ustawy
     o PIT); `cel` = `vat`: kurs VAT z dnia przed dniem obowiązku podatkowego
     (art. 31a ust. 1 ustawy o VAT), liczony przez usługę z dat wykonania
-    i zapłaty; przy dostawie towaru z art. 17 (`towar_art17=tak`) zapłaty może nie być). Trasa nie liczy dnia sama.
+    i zapłaty. Trasa nie liczy dnia sama.
     Osobny token `token_kurs_nbp` — taki sam jak `token_operacji`
     księgowania utknąłby w konflikcie przy zapisie faktury."""
     token = operacje.sprawdz_token(token_kurs_nbp)
@@ -335,9 +335,9 @@ def pobierz_kurs_nbp(
         raise HTTPException(status_code=400, detail="Kurs: wybierz cel pit albo vat.")
     try:
         if cel == "vat":
-            dzien = polecenia.dzien_obowiazku_importu(
-                data_wykonania, data_wystawienia, data_zaplaty, art17=towar_art17 == "tak"
-            ).isoformat()
+            # Ta sama kontrola daty zapłaty co przy zapisie: pusta data bez znacznika to odmowa, a nie niezapłacona.
+            zaplata = polecenia.zaplata_zakupu_zagranicznego(data_zaplaty, niezaplacona=niezaplacona.strip() != "")
+            dzien = polecenia.dzien_obowiazku_importu(data_wykonania, data_wystawienia, zaplata).isoformat()
         else:
             dzien = data_wystawienia.strip()
             if not dzien:
@@ -456,6 +456,7 @@ def dodaj_zagraniczna(
     data_wystawienia: str = Form(""),
     data_wykonania: str = Form(""),
     data_zaplaty: str = Form(""),
+    niezaplacona: str = Form(""),
     waluta: str = Form(""),
     kwota_netto: str = Form(""),
     kwota_vat: str = Form(""),
@@ -490,8 +491,11 @@ def dodaj_zagraniczna(
         raise HTTPException(status_code=400, detail="Pole „obcy VAT do kosztów”: wybierz tak albo nie.")
     wystawiona = data_iso(data_wystawienia, "data wystawienia")
     wykonana = data_iso(data_wykonania, "data wykonania usługi")
-    # Pusta zapłata to zakup jeszcze niezapłacony: dostawa towaru art. 17 może jej nie mieć, a import usług odmawia w usłudze.
-    zaplacona = data_iso(data_zaplaty, "data zapłaty") if data_zaplaty.strip() else ""
+    try:
+        zaplata = polecenia.zaplata_zakupu_zagranicznego(data_zaplaty, niezaplacona=niezaplacona.strip() != "")
+    except NieprawidloweDaneError as blad:
+        raise HTTPException(status_code=400, detail=str(blad)) from None
+    zaplacona = data_iso(zaplata, "data zapłaty") if zaplata else ""
     zwolniona_napis = usluga_zwolniona.strip()
     if zwolniona_napis not in ("", "tak", "nie"):
         raise HTTPException(status_code=400, detail="Pole „usługa zwolniona u dostawcy”: wybierz tak albo nie.")
