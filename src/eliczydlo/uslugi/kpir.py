@@ -1014,12 +1014,8 @@ def _limit_kosztu_zakupu(
             kod="kpir.samochod_pierwotnej_nie_zapisany",
         )
     if podstawa_czesciowego == "pojazd_86a":
-        raise NieprawidloweDaneError(
-            "Korekta z podstawą pojazd_86a (art. 86a ustawy o VAT), a faktury pierwotnej program nie ustali z XML i KPiR, "
-            "więc nie zna limitu kosztu z art. 23 ust. 1 pkt 46, 46a i 47 PIT. Podaj rodzaj poleceniem `--samochod`: "
-            "ubezpieczenie, uzywanie_mieszane, poza_majatkiem albo bez_limitu.",
-            kod="kpir.pojazd_86a_bez_rodzaju_samochodu",
-        )
+        # Pierwotnej nie da się ustalić i podstawa to pojazd_86a: odmowa jak przy zakupie, zapada tylko przy kosztcie w KPiR.
+        return _odmowa_pojazd_86a, kpir_srodki_trwale.RODZAJ_BEZ_LIMITU, None
     return None, kpir_srodki_trwale.RODZAJ_BEZ_LIMITU, None
 
 
