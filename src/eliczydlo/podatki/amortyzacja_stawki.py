@@ -11,7 +11,7 @@ i jednorazowy (`rozklad_metody`).
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
@@ -28,6 +28,10 @@ _DWANASCIE = Decimal("12")
 #: Zabezpieczenie przed pętlą planu: przy stawce ułamkowej plan liniowy może się
 #: ciągnąć bardzo długo, więc powyżej tej liczby miesięcy program przerywa.
 MAKS_MIESIECY_PLANU = 1200
+
+#: Wskazuje miesiąc ('RRRR-MM'), za który odpis się nie dokonuje (zawieszenie, art. 22c pkt 5 ustawy o PIT).
+#: Wołający podaje go tylko dla miesięcy, które mają być pominięte w planie.
+PominMiesiac = Callable[[str], bool]
 
 
 @dataclass(frozen=True)
@@ -88,6 +92,22 @@ def _nastepny_miesiac(rok: int, miesiac: int) -> tuple[int, int]:
     return (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
 
 
+def _miesiace_odpisow(rok: int, miesiac: int, pomin: PominMiesiac | None) -> Iterator[tuple[int, int]]:
+    """Kolejne miesiące kalendarzowe od `rok`-`miesiac`, za które odpis się dokonuje: `pomin` wskazuje
+    miesiące zawieszone. Okno to `MAKS_MIESIECY_PLANU` miesięcy kalendarzowych, bo zawieszenie bez końca
+    nie może dać nieskończonego planu."""
+    r, m = rok, miesiac
+    for _ in range(MAKS_MIESIECY_PLANU):
+        if pomin is None or not pomin(f"{r:04d}-{m:02d}"):
+            yield r, m
+        r, m = _nastepny_miesiac(r, m)
+
+
+def _odpisy_roku(rok: int, od_miesiaca: int, pomin: PominMiesiac | None) -> list[int]:
+    """Miesiące roku `rok` od `od_miesiaca` do grudnia, w których odpis się dokonuje (bez pominiętych)."""
+    return [m for m in range(od_miesiaca, 13) if pomin is None or not pomin(f"{rok:04d}-{m:02d}")]
+
+
 def rozklad_liniowy(
     wartosc: Decimal,
     stawka: Decimal,
@@ -95,16 +115,20 @@ def rozklad_liniowy(
     rok: int,
     miesiac: int,
     do_rozlozenia: Decimal | None = None,
+    pomin: PominMiesiac | None = None,
 ) -> list[tuple[str, Decimal]]:
     """Plan liniowy od miesiąca `rok`-`miesiac`: pary (miesiąc 'RRRR-MM', kwota) aż do
-    zrównania sumy z wartością początkową.
+    zrównania sumy z wartością początkową. Miesiące wskazane przez `pomin` (zawieszenie) nie
+    dostają raty: pominięta rata nie przechodzi na inny miesiąc, tylko zostaje w wartości
+    i dokonuje się w kolejnych miesiącach, tak jak przy zwykłym rozkładzie.
 
     Bez zmiany stawki każdy miesiąc to rata `wartość × stawka / 12`, zaokrąglona do
     grosza, a ostatnia rata jest resztą: suma odpisów nie przekracza wartości początkowej
     (art. 22h ust. 1 pkt 1). W roku, którego stawka została zmieniona (`stawki_lat`),
-    rata liczy się z tej stawki, a grudniowa wyrównuje rok do odpisu rocznego
-    `wartość × stawka roku × n / 12` (n to liczba miesięcy roku w planie). Dzięki temu
-    odpis roku zmienionej stawki jest dokładnie tą kwotą, którą wynika z przepisu.
+    rata liczy się z tej stawki, a ostatni odpis roku wyrównuje rok do odpisu rocznego
+    `wartość × stawka roku × n / 12`, gdzie n to liczba miesięcy roku, za które odpis się
+    dokonuje (bez zawieszonych). Dzięki temu odpis roku zmienionej stawki jest dokładnie
+    tą kwotą, którą wynika z przepisu.
 
     `do_rozlozenia` to kwota, którą trzeba jeszcze rozłożyć od tego miesiąca (po odpisach
     już zaksięgowanych). Rata nadal liczy się od wartości początkowej, bo tak stanowi
@@ -115,30 +139,31 @@ def rozklad_liniowy(
         raise ValueError("Rozkład od reszty nie łączy się ze zmianą stawki na rok.")
     wynik: list[tuple[str, Decimal]] = []
     pozostalo = wartosc if do_rozlozenia is None else do_rozlozenia
-    rok_startu, miesiac_startu = rok, miesiac
-    r, m = rok, miesiac
-    while pozostalo > _ZERO:
-        if len(wynik) >= MAKS_MIESIECY_PLANU:
-            raise PodatkiError(
-                "Plan odpisów nie zbiega się w rozsądnym okresie.", kod="podatki.plan_niezbiezny"
-            )
+    odpisy_lat: dict[int, list[int]] = {}
+    for r, m in _miesiace_odpisow(rok, miesiac, pomin):
+        if pozostalo <= _ZERO:
+            break
         zmieniona = r in stawki_lat
         stawka_roku = stawki_lat[r] if zmieniona else stawka
         rata = odpis_miesieczny(wartosc, stawka_roku)
         if rata <= _ZERO:
             break
         kwota = rata
-        if zmieniona and m == 12:
-            od_miesiaca = miesiac_startu if r == rok_startu else 1
-            n = 13 - od_miesiaca
-            roczna = (wartosc * stawka_roku * Decimal(n) / _DWANASCIE).quantize(
-                _GROSZ, rounding=ROUND_HALF_UP
-            )
-            kwota = roczna - rata * (n - 1)
+        if zmieniona:
+            if r not in odpisy_lat:
+                odpisy_lat[r] = _odpisy_roku(r, miesiac if r == rok else 1, pomin)
+            miesiace_roku = odpisy_lat[r]
+            if m == miesiace_roku[-1]:
+                n = len(miesiace_roku)
+                roczna = (wartosc * stawka_roku * Decimal(n) / _DWANASCIE).quantize(
+                    _GROSZ, rounding=ROUND_HALF_UP
+                )
+                kwota = roczna - rata * (n - 1)
         kwota = min(kwota, pozostalo)
         wynik.append((f"{r:04d}-{m:02d}", kwota))
         pozostalo -= kwota
-        r, m = _nastepny_miesiac(r, m)
+    if pozostalo > _ZERO and len(wynik) >= MAKS_MIESIECY_PLANU:
+        raise PodatkiError("Plan odpisów nie zbiega się w rozsądnym okresie.", kod="podatki.plan_niezbiezny")
     return wynik
 
 
@@ -150,7 +175,12 @@ def _podziel_rok(total: Decimal, miesiace: int) -> list[Decimal]:
 
 
 def rozklad_degresywny(
-    wartosc: Decimal, stawka: Decimal, rok: int, miesiac: int, klucz_wspolczynnika: str
+    wartosc: Decimal,
+    stawka: Decimal,
+    rok: int,
+    miesiac: int,
+    klucz_wspolczynnika: str,
+    pomin: PominMiesiac | None = None,
 ) -> list[tuple[str, Decimal]]:
     """Odpisy degresywne (art. 22k ust. 1 ustawy o PIT albo art. 16k ust. 1 ustawy o CIT). Pierwszy rok podatkowy: stawka
     razy współczynnik z rejestru (2,0) od wartości początkowej. Kolejne lata: ta sama
@@ -158,32 +188,41 @@ def rozklad_degresywny(
     pomniejszonej o dotychczasowe odpisy. Gdy ta kwota spadnie poniżej odpisu liniowego
     (wartość początkowa razy stawka, ta sama definicja co `odpis_miesieczny`), odpisy są
     liniowe do zrównania. Ta sama funkcja liczy plan KPiR i plan podatkowy spółki; wołający
-    podaje klucz współczynnika swojego podatku."""
+    podaje klucz współczynnika swojego podatku.
+
+    Roczna kwota dotyczy miesięcy roku, za które odpis się dokonuje (bez zawieszonych, `pomin`):
+    rok dostaje `roczna × n / 12`, gdzie n to liczba takich miesięcy, a niedokonana część zostaje
+    w wartości pozostałej. Pierwszym rokiem jest pierwszy rok z odpisem, więc rok całkowicie
+    zawieszony nie zużywa współczynnika."""
     wspolczynnik = rejestr_regul.wartosc(klucz_wspolczynnika, date(rok, 1, 1))
     liniowa_roczna = wartosc * stawka
     wynik: list[tuple[str, Decimal]] = []
     pozostalo = wartosc
     pierwszy_rok = True
     liniowo = False
-    while pozostalo > _ZERO:
-        miesiace = list(range(miesiac, 13))
-        n = len(miesiace)
-        if pierwszy_rok:
-            roczna = wartosc * stawka * wspolczynnik
-        elif liniowo or pozostalo * stawka * wspolczynnik < liniowa_roczna:
-            liniowo = True
-            roczna = liniowa_roczna
-        else:
-            roczna = pozostalo * stawka * wspolczynnik
-        total = min(pozostalo, (roczna * n / 12).quantize(_GROSZ, rounding=ROUND_HALF_UP))
-        for m, kwota in zip(miesiace, _podziel_rok(total, n)):
-            wynik.append((f"{rok:04d}-{m:02d}", kwota))
-        pozostalo -= total
-        rok, miesiac, pierwszy_rok = rok + 1, 1, False
-        if len(wynik) > MAKS_MIESIECY_PLANU:
-            raise PodatkiError(
-                "Plan odpisów nie zbiega się w rozsądnym okresie.", kod="podatki.plan_niezbiezny"
-            )
+    kalendarz = 0
+    r, m_od = rok, miesiac
+    while pozostalo > _ZERO and kalendarz < MAKS_MIESIECY_PLANU:
+        miesiace_kal = list(range(m_od, 13))[: MAKS_MIESIECY_PLANU - kalendarz]
+        kalendarz += len(miesiace_kal)
+        miesiace = [m for m in miesiace_kal if pomin is None or not pomin(f"{r:04d}-{m:02d}")]
+        if miesiace:
+            n = len(miesiace)
+            if pierwszy_rok:
+                roczna = wartosc * stawka * wspolczynnik
+            elif liniowo or pozostalo * stawka * wspolczynnik < liniowa_roczna:
+                liniowo = True
+                roczna = liniowa_roczna
+            else:
+                roczna = pozostalo * stawka * wspolczynnik
+            total = min(pozostalo, (roczna * n / 12).quantize(_GROSZ, rounding=ROUND_HALF_UP))
+            for m, kwota in zip(miesiace, _podziel_rok(total, n)):
+                wynik.append((f"{r:04d}-{m:02d}", kwota))
+            pozostalo -= total
+            pierwszy_rok = False
+        r, m_od = r + 1, 1
+    if pozostalo > _ZERO and len(wynik) >= MAKS_MIESIECY_PLANU:
+        raise PodatkiError("Plan odpisów nie zbiega się w rozsądnym okresie.", kod="podatki.plan_niezbiezny")
     return wynik
 
 
@@ -195,19 +234,23 @@ def rozklad_metody(
     rok: int,
     miesiac: int,
     klucz_wspolczynnika: str,
+    pomin: PominMiesiac | None = None,
 ) -> list[tuple[str, Decimal]]:
     """Plan odpisów podatkowych według metody z ewidencji, od miesiąca `rok`-`miesiac`.
 
     Miesiąc pierwszego odpisu podaje wołający, bo dla jednorazowego jest inny niż dla
-    pozostałych metod. Jednorazowy odpis to jedna kwota: cała wartość początkowa w tym
-    miesiącu. Stawki zmienione na rok dotyczą tylko metody liniowej. `klucz_wspolczynnika`
-    wskazuje wołający, bo PIT (art. 22k) i CIT (art. 16k) mają osobne reguły współczynnika."""
+    pozostałych metod. Jednorazowy odpis to jedna kwota: cała wartość początkowa w pierwszym
+    miesiącu, za który odpis się dokonuje (zawieszony miesiąc przechodzi dalej). Stawki zmienione na
+    rok dotyczą tylko metody liniowej. `klucz_wspolczynnika` wskazuje wołający, bo PIT (art. 22k) i CIT
+    (art. 16k) mają osobne reguły współczynnika. `pomin` (zawieszenie) działa we wszystkich metodach."""
     if metoda == "liniowa":
-        return rozklad_liniowy(wartosc, stawka, stawki_lat, rok, miesiac)
+        return rozklad_liniowy(wartosc, stawka, stawki_lat, rok, miesiac, pomin=pomin)
     if metoda == "degresywna":
-        return rozklad_degresywny(wartosc, stawka, rok, miesiac, klucz_wspolczynnika)
+        return rozklad_degresywny(wartosc, stawka, rok, miesiac, klucz_wspolczynnika, pomin=pomin)
     if metoda == "jednorazowa":
-        return [(f"{rok:04d}-{miesiac:02d}", wartosc)]
+        for r, m in _miesiace_odpisow(rok, miesiac, pomin):
+            return [(f"{r:04d}-{m:02d}", wartosc)]
+        return []
     raise PodatkiError(f"Nieznana metoda amortyzacji {metoda!r}.", kod="podatki.metoda_nieznana")
 
 

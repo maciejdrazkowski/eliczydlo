@@ -43,7 +43,7 @@ def test_dodaj_rachunek_zapisuje_wiersz_i_wpis_dziennika(klient, konto, csrf_ses
     assert wiersze(ustawienia, RACHUNKI) == [(IBAN_1, "wlasny", 1, 0, "PLN")]
     assert liczba_dziennika(ustawienia, "rachunek_bankowy_dodaj") == 1
     powtorka = _dodaj(klient, csrf_sesji)
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, RACHUNKI)) == 1
 
 

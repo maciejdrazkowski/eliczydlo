@@ -442,7 +442,9 @@ def test_kazde_narzedzie_daje_oczekiwany_wynik_jak_wywolanie_bezposrednie(tmp_pa
     finally:
         conn.close()
     assert odmowa_serwera is None, f"serwer odmówił, wywołanie bezpośrednie nie: {odmowa_serwera}"
-    assert tekst == json.dumps(serwer._do_json(wynik), ensure_ascii=False)
+    # Udany wynik MCP idzie przez usuwanie ścieżek (`_bez_sciezek_w_wyniku`), więc porównanie z wywołaniem
+    # bezpośrednim musi przejść tę samą drogę; surowy wynik niesie ścieżkę zapisu, której klient nie dostaje.
+    assert tekst == json.dumps(serwer._bez_sciezek_w_wyniku(serwer._do_json(wynik), korzenie), ensure_ascii=False)
 
 
 @pytest.mark.parametrize(

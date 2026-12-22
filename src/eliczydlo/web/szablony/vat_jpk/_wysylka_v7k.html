@@ -4,7 +4,7 @@
 {% if odmowa_v7k %}
 {{ komunikat("blad", odmowa_v7k) }}
 {% elif sumy_v7k %}
-<p>Deklaracja za cały kwartał w tym pliku:</p>
+<p>Deklaracja kwartalna według bieżącej ewidencji:</p>
 <ul>{% for nazwa, wartosc in sumy_v7k %}<li>{{ nazwa }}: <strong>{{ wartosc }}</strong></li>{% endfor %}</ul>
 {% else %}
 <p>Plik za ten miesiąc nie zawiera deklaracji, tylko ewidencję miesiąca (art. 99 ust. 2 ustawy o VAT). Deklaracja kwartalna pójdzie w pliku za ostatni miesiąc kwartału.</p>

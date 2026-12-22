@@ -37,7 +37,7 @@ _WYTWORZONO = datetime(2027, 1, 10, 9, 0, 0, tzinfo=UTC)
 DZISIAJ = date(2027, 1, 10)
 
 
-def _cfg(tmp_path) -> Konfiguracja:
+def _cfg(tmp_path, data_rozpoczecia: date = date(2026, 7, 14)) -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
@@ -50,7 +50,7 @@ def _cfg(tmp_path) -> Konfiguracja:
                 "data_urodzenia": date(1990, 1, 1),
                 "email": "eliczydlo@example.test",
             },
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "dzialalnosc": {"data_rozpoczecia": data_rozpoczecia},
             "sciezki": {"eksport": "eksport", "baza_danych": "dane/test.db", "biezace": "biezace"},
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": {},
@@ -67,10 +67,11 @@ def _zbuduj_baze(
     czestotliwosc: str = "miesieczna",
     obowiazuje_od: date = date(2025, 1, 1),
     wplaty_ryczaltu: str = "miesieczna",
+    data_rozpoczecia: date = date(2026, 7, 14),
 ):
     """Baza z podmiotem i profilem podatkowym od 1.01.2025. Domyślny profil to ryczałt
     płatnika JPK_V7M, więc obowiązek JPK_EWP za 2026 r. jest spełniony."""
-    cfg = _cfg(tmp_path)
+    cfg = _cfg(tmp_path, data_rozpoczecia)
     conn = db.polacz(tmp_path / "test.db")
     db.migruj(conn)
     oznacz_podmiot(conn)

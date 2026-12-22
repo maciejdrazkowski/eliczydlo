@@ -49,12 +49,16 @@ RODZAJE_INFORMACJI = ("PIT-11", "PIT-11A", "PIT-40A")
 #: 1–2 ustawy o PIT). Program o tym nie rozstrzyga sam — źródło wybiera
 #: człowiek z dokumentu, tak jak kwoty.
 ZRODLO_STOSUNEK_PRACY = "stosunek_pracy"
+#: Działalność wykonywana osobiście: umowa zlecenia, dzieło (art. 10 ust. 1 pkt 2 ustawy o PIT).
+#: To nie jest stosunek pracy, więc PIT-11 z tej umowy nie spełnia warunku zbiegu tytułów 05 10.
+ZRODLO_DZIALALNOSC_OSOBISTA = "dzialalnosc_osobista"
 ZRODLO_EMERYTURA_RENTA = "emerytura_renta"
 ZRODLO_INNE = "inne_zrodla"
-ZRODLA = (ZRODLO_STOSUNEK_PRACY, ZRODLO_EMERYTURA_RENTA, ZRODLO_INNE)
+ZRODLA = (ZRODLO_STOSUNEK_PRACY, ZRODLO_DZIALALNOSC_OSOBISTA, ZRODLO_EMERYTURA_RENTA, ZRODLO_INNE)
 
 NAZWY_ZRODEL = {
     ZRODLO_STOSUNEK_PRACY: "stosunek pracy",
+    ZRODLO_DZIALALNOSC_OSOBISTA: "działalność wykonywana osobiście (zlecenie, dzieło)",
     ZRODLO_EMERYTURA_RENTA: "emerytury i renty",
     ZRODLO_INNE: "inne źródła (np. zasiłek z ZUS)",
 }
@@ -159,8 +163,13 @@ def zapisz(
     skladki_spoleczne: Decimal,
     dzisiaj: date,
     uwagi: str | None = None,
+    osobna_za_inny_okres: bool = False,
 ) -> int:
     """Zapisuje jedną informację od płatnika i zwraca jej `id`.
+
+    Druga informacja od tego samego płatnika, rodzaju i źródła za ten rok odmawia, chyba że
+    `osobna_za_inny_okres=True`: wtedy to osobny dokument (np. PIT-11 na wniosek w trakcie roku, potem
+    ponowne zatrudnienie), który wchodzi do sumy. Korekta to usunięcie starej informacji i wpisanie nowej.
 
     Każda kwota jest wymagana (bez wartości domyślnych). Ujemny może
     być wyłącznie dochód — gdy koszty przekraczają przychód (strata,
@@ -211,6 +220,24 @@ def zapisz(
         )
 
     with transakcja(conn):
+        # Drugi wpis tego samego płatnika, rodzaju i źródła za ten rok zsumowałby dochód dwa razy
+        # w `skladnik_skali` i w PIT-37. Korekta informacji zastępuje starą, więc program odmawia
+        # i każe usunąć starą, zamiast zgadywać, który wpis jest aktualny.
+        duplikat = conn.execute(
+            "SELECT id FROM informacja_pit WHERE rok = ? AND platnik_nip = ? "
+            "AND rodzaj_informacji = ? AND zrodlo = ?",
+            (rok, nip, rodzaj_informacji, zrodlo),
+        ).fetchone()
+        if duplikat is not None and not osobna_za_inny_okres:
+            raise NieprawidloweDaneError(
+                f"Za {rok} jest już informacja {rodzaj_informacji} od płatnika {nip} "
+                f"w źródle „{NAZWY_ZRODEL[zrodlo]}” (nr {duplikat[0]}). Drugi taki wpis "
+                "zsumowałby dochód dwa razy. Jeśli to korekta, usuń starą informację (w oknie albo "
+                f"`pit37 informacja-usun --id {duplikat[0]}`) i wpisz nową. Jeśli to osobna informacja "
+                "za inny okres (np. drugi PIT-11 po ponownym zatrudnieniu), zaznacz potwierdzenie "
+                "„osobna informacja za inny okres” (w CLI `--osobna-za-inny-okres`).",
+                kod="podatki.pit37_informacja",
+            )
         kursor = conn.execute(
             "INSERT INTO informacja_pit (rok, rodzaj_informacji, platnik_nazwa, "
             "platnik_nip, zrodlo, przychod, koszty_uzyskania, dochod, zaliczka, "

@@ -130,7 +130,8 @@
     <label for="ioss-zest-rok">Rok (RRRR)</label>
     <input type="text" id="ioss-zest-rok" name="rok" inputmode="numeric" required>
     <label for="ioss-zest-miesiac">Miesiąc</label>
-    <select id="ioss-zest-miesiac" name="miesiac">
+    <select id="ioss-zest-miesiac" name="miesiac" required>
+      <option value="">— wybierz —</option>
       {% for m in miesiace %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
     </select>
     <label for="ioss-zest-kraj">Państwo konsumpcji (np. DE)</label>
@@ -155,7 +156,8 @@
     <label for="ioss-brak-rok">Rok (RRRR)</label>
     <input type="text" id="ioss-brak-rok" name="rok" inputmode="numeric" required>
     <label for="ioss-brak-miesiac">Miesiąc</label>
-    <select id="ioss-brak-miesiac" name="miesiac">
+    <select id="ioss-brak-miesiac" name="miesiac" required>
+      <option value="">— wybierz —</option>
       {% for m in miesiace %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
     </select>
     <label for="ioss-brak-dzien">Potwierdzono (RRRR-MM-DD, po końcu miesiąca, nie później niż dziś)</label>
@@ -165,7 +167,8 @@
     <label for="ioss-brak-cofnij-rok">Rok (RRRR)</label>
     <input type="text" id="ioss-brak-cofnij-rok" name="rok" inputmode="numeric" required>
     <label for="ioss-brak-cofnij-miesiac">Miesiąc</label>
-    <select id="ioss-brak-cofnij-miesiac" name="miesiac">
+    <select id="ioss-brak-cofnij-miesiac" name="miesiac" required>
+      <option value="">— wybierz —</option>
       {% for m in miesiace %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
     </select>
   {% endcall %}
@@ -173,7 +176,8 @@
     <label for="ioss-zloz-rok">Rok (RRRR)</label>
     <input type="text" id="ioss-zloz-rok" name="rok" inputmode="numeric" required>
     <label for="ioss-zloz-miesiac">Miesiąc</label>
-    <select id="ioss-zloz-miesiac" name="miesiac">
+    <select id="ioss-zloz-miesiac" name="miesiac" required>
+      <option value="">— wybierz —</option>
       {% for m in miesiace %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
     </select>
     <label for="ioss-zlozono">Data złożenia (RRRR-MM-DD)</label>

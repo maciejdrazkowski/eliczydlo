@@ -100,7 +100,7 @@ def test_dopasowanie_automatyczne_zapisuje_dopasowanie_i_eksport(klient, csrf_se
     drugi = klient.post("/bank/dopasuj", data=dane)
     assert pierwszy.status_code == drugi.status_code == 200
     assert "Dopasowano automatycznie: 1" in tekst_strony(pierwszy)
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     wiersz = baza_ksiegowa.execute(
         "SELECT faktura_sprzedazy_id, pewnosc_dopasowania FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
     ).fetchone()
@@ -298,7 +298,7 @@ def test_domkniecie_rozrachunkow_zapisuje_dekret_wplaty(klient, csrf_sesji, usta
     drugi = klient.post("/bank/domknij-rozrachunki", data=dane)
     assert pierwszy.status_code == drugi.status_code == 200
     assert "Domknięto rozrachunków: 1" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     wiersze = baza_ksiegowa.execute(
         "SELECT rozrachunek_id, wyciag_pozycja_id FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ?",
         (pozycja_id,),
@@ -707,7 +707,7 @@ def test_zatwierdzenie_propozycji_tworzy_wplate_i_decyzje(klient, csrf_sesji, us
     ).fetchall() == [(wiersz[0].id,)]
     # Ten sam token drugi raz: jeden skutek.
     powtorka = klient.post("/bank/propozycja-zatwierdz", data=dane)
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wplaty.lista(baza_ksiegowa, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)) == 1
     # Pozycja po decyzji nie wraca na listę propozycji (sama pozycja
     # zostaje w tabeli „do wyjaśnienia", dopóki nie ma dopasowania).
@@ -858,9 +858,8 @@ def test_dodanie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_s
 
 
 @pokrywa_mutacje("dodaj_regule_bankowa")
-def test_udany_zapis_reguly_przeladowuje_widok_i_daje_nowy_token(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Po udanym dodaniu reguły odpowiedź przeładowuje stronę (HX-Refresh), więc formularz dostaje
-    nowy token. Bez tego drugi wzorzec wysłany tym samym tokenem dostawał „powtórkę” i nie powstawał."""
+def test_udany_zapis_reguly_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Po udanym dodaniu reguły odpowiedź przeładowuje stronę (HX-Refresh). Formularz zostaje przy tym samym tokenie."""
     dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "rh", "rodzaj": "prowizja", "etykieta": "Prowizja bankowa"}
     pierwsza = klient.post("/bank/regula-dodaj", data={**dane, "wzorzec": "Prowizja za prowadzenie"})
     assert pierwsza.headers.get("HX-Refresh") == "true"
@@ -914,7 +913,7 @@ def test_odmowa_dopasowania_zwalnia_token_do_ponowienia(klient, csrf_sesji, usta
     druga = klient.post("/bank/dopasuj", data=dane)
     assert len(wywolania) == 2
     assert "Do ręcznego rozstrzygnięcia: 0" in tekst_strony(druga)
-    assert "nie została wykonana drugi raz" not in druga.text
+    assert "nic nie zapisano drugi raz" not in druga.text
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -941,7 +940,7 @@ def test_odmowa_domkniecia_zwalnia_token_do_ponowienia(klient, csrf_sesji, ustaw
     druga = klient.post("/bank/domknij-rozrachunki", data=dane)
     assert len(wywolania) == 2
     assert "Domknięto rozrachunków: 0." in tekst_strony(druga)
-    assert "nie została wykonana drugi raz" not in druga.text
+    assert "nic nie zapisano drugi raz" not in druga.text
 
 
 def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -1012,7 +1011,7 @@ def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klie
         "/bank/propozycja-zatwierdz",
         data={**dane, "token_operacji": TOKEN, "kwota_skladka_zdrowotna": "200,00"},
     )
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 1
 
 
@@ -1345,12 +1344,12 @@ def test_odmowa_odczytu_pozycji_nie_pokazuje_stanu_rozliczonego(klient, csrf_ses
 
 
 def test_formularz_rozstrzygniecia_pokazuje_odmowy_i_wymaga_wyboru(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Cele HTMX mają data-pokaz-odmowe, więc odpowiedź 400 albo 409 wraca na ekran zamiast zniknąć.
+    """Cele HTMX to div z aria-live, do którego ui.js wstawia odmowę z odpowiedzi 400 albo 409 (test_ui_js_odmowy).
     Radio „wybor” ma required, więc pusty wybór nie wychodzi z przeglądarki."""
     pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-12.34"), opis="oplata c238 required")
     tekst = klient.get(f"/bank?okres={OKRES}").text
 
-    assert f'id="wynik-pozycji-{pozycja_id}" aria-live="polite" data-pokaz-odmowe></div>' in tekst
+    assert f'id="wynik-pozycji-{pozycja_id}" aria-live="polite"></div>' in tekst
     assert 'name="wybor" value="sprzedaz" required>' in tekst
     assert 'name="wybor" value="zakup" required>' in tekst
     assert 'name="wybor" value="brak" required>' in tekst

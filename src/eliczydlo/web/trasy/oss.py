@@ -42,7 +42,7 @@ def _rok_ioss(rok: str) -> int:
 
 def _miesiac_ioss(miesiac: str) -> int:
     if miesiac not in MIESIACE:
-        raise OssError("Miesiąc to 1-12.", kod="ioss.miesiac")
+        raise OssError("Wybierz miesiąc (1-12).", kod="ioss.miesiac")
     return int(miesiac)
 
 
@@ -342,7 +342,7 @@ def ioss_brak_sprzedazy_cofnij(
     request: Request,
     token_operacji: str = Form(""),
     rok: str = Form(""),
-    miesiac: str = Form("1"),
+    miesiac: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         rok_nr = _rok_ioss(rok)
@@ -374,7 +374,7 @@ def ioss_zloz(
     request: Request,
     token_operacji: str = Form(""),
     rok: str = Form(""),
-    miesiac: str = Form("1"),
+    miesiac: str = Form(""),
     zlozono: str = Form(""),
     identyfikator: str = Form(""),
 ) -> Response:
@@ -411,7 +411,7 @@ def ioss_zestawienie_dodaj(
     request: Request,
     token_operacji: str = Form(""),
     rok: str = Form(""),
-    miesiac: str = Form("1"),
+    miesiac: str = Form(""),
     kraj: str = Form(""),
     stawka: str = Form(""),
     netto: str = Form(""),
@@ -483,7 +483,7 @@ def ioss_brak_sprzedazy(
     request: Request,
     token_operacji: str = Form(""),
     rok: str = Form(""),
-    miesiac: str = Form("1"),
+    miesiac: str = Form(""),
     potwierdzono: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:

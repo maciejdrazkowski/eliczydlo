@@ -14,12 +14,13 @@ roku, nie usterką.
 from __future__ import annotations
 
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -102,6 +103,9 @@ class _DodajInformacjeDialog(QDialog):
         self._skladki.setPlaceholderText("składki na ubezpieczenia społeczne")
         self._uwagi = QLineEdit()
         self._uwagi.setPlaceholderText("opcjonalnie")
+        # Osobna informacja za inny okres (np. drugi PIT-11 po ponownym zatrudnieniu) wchodzi do
+        # sumy obok pierwszej; bez tego pola usługa odmawia drugiej informacji tego samego płatnika.
+        self._osobna = QCheckBox("To osobna informacja za inny okres, a nie korekta")
 
         formularz = QFormLayout()
         formularz.addRow("Rodzaj:", self._rodzaj)
@@ -114,6 +118,7 @@ class _DodajInformacjeDialog(QDialog):
         formularz.addRow("Zaliczka pobrana:", self._zaliczka)
         formularz.addRow("Składki społeczne:", self._skladki)
         formularz.addRow("Uwagi:", self._uwagi)
+        formularz.addRow("", self._osobna)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -146,7 +151,7 @@ class _DodajInformacjeDialog(QDialog):
             return
         self.accept()
 
-    def wartosci(self) -> dict[str, str]:
+    def wartosci(self) -> dict[str, Any]:
         return {
             "rodzaj_informacji": str(self._rodzaj.currentData()),
             "platnik_nazwa": self._platnik.text().strip(),
@@ -159,6 +164,7 @@ class _DodajInformacjeDialog(QDialog):
             "skladki_tekst": self._skladki.text().strip(),
             # Pusta uwaga idzie jako napis pusty; usługa zamienia ją na brak (`None`).
             "uwagi": self._uwagi.text().strip(),
+            "osobna_za_inny_okres": self._osobna.isChecked(),
         }
 
 

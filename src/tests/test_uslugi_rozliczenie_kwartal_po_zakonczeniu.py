@@ -27,6 +27,7 @@ from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
 from eliczydlo.uslugi import okres_dzialalnosci as uslugi_okres
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from tests.conftest import kontekst_testowy, oznacz_podmiot, zasiej_koszt_kpir, zasiej_zbieg_tytulow
 
@@ -117,6 +118,20 @@ def test_zaleglosc_zaliczki_kwartalnej_po_terminie_ma_ta_sama_kwote(tmp_path, co
 
     pit = [p for p in wynik.pozycje if p.obowiazek.startswith("Zaliczka PIT")]
     assert [(p.okres, p.termin, p.brakuje) for p in pit] == [("2027-03", date(2027, 4, 20), Decimal("1520"))]
+
+
+def test_skrzynka_pokazuje_zaliczke_za_kwartal_po_koncu_jako_termin_i_zaleglosc_za_marzec(tmp_path, conn):
+    # Koniec 15.02.2027: marzec jest po końcu, ale to miesiąc 3 kwartału i jedyny okres zaliczki za I kwartał.
+    _przygotuj(conn, zaliczki_sposob="kwartalne")
+    cfg = _cfg(tmp_path)
+
+    terminy, _brak = uslugi_skrzynka._wplaty_pit_i_ryczaltu(cfg, conn, date(2027, 3, 1))
+    zalegle = uslugi_skrzynka._pozycje_zaleglosci(cfg, conn, date(2027, 4, 21))
+
+    assert [(t.data, t.opis) for t in terminy] == [(date(2027, 4, 20), "Zaliczka PIT-36L za kwartał")]
+    assert [p.identyfikator for p in zalegle if p.identyfikator.startswith("zalegle:Zaliczka PIT")] == [
+        "zalegle:Zaliczka PIT-36L:2027-03:wpłata"
+    ]
 
 
 def test_platnosci_czerwiec_po_koncu_jest_nie_dotyczy(tmp_path, conn):

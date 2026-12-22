@@ -17,7 +17,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo import __version__
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
@@ -41,7 +41,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.zlozenia.model import klucz_rodzaju
-from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_w_zakresie_dzialalnosci
+from eliczydlo.uslugi.okres_dzialalnosci import koniec_jdg, sprawdz_okres_w_zakresie_dzialalnosci
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zus import kedu
 from eliczydlo.zus import kedu_platnika
@@ -182,6 +182,16 @@ def _okres_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> podatki
     siebie (art. 36a ust. 3 u.s.u.s.), a tytuł wspólnika trwa niezależnie (art. 8 ust. 6 pkt 4), więc jego składka zdrowotna idzie
     do DRA także wtedy."""
     return podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, date(int(okres[:4]), int(okres[5:7]), 1))
+
+
+def _koniec_w_miesiacu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
+    """Dzień końca działalności, gdy wypada w `okres`, inaczej `None`. W tym miesiącu okres ubezpieczenia zamknięty w dniu
+    końca nie jest dziurą w kartotece, więc składki liczą się za dni podlegania. Rozjazd dat końca to odmowa."""
+    try:
+        koniec = koniec_jdg(cfg, conn)
+    except KpirError as blad:
+        raise NieprawidloweDaneError(str(blad), kod="zus.koniec_dzialalnosci_rozjazd") from blad
+    return koniec if koniec is not None and koniec.strftime("%Y-%m") == okres else None
 
 
 def wakacje_wlasciciela(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
@@ -626,7 +636,9 @@ def _zbuduj_dra(
     # czy pełne społeczne (pełny ZUS 05 10/05 12 z podstawą, preferencyjna
     # 05 70/05 72, Mały ZUS Plus 05 90/05 92). Brak okresu i 05 11
     # (współpracujący) odmawiają w środku, zanim cokolwiek trafi do pliku.
-    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(
+        conn, okres, data_zakonczenia=_koniec_w_miesiacu(cfg, conn, okres)
+    )
     if tryb.budzet_suma != 0:
         # Wakacje składkowe: obok DRA są dwa imienne raporty RCA (z budżetu i ubezpieczonego, art. 47 ust. 2fa
         # ustawy o systemie ubezpieczeń społecznych). Tej funkcji nie wolno zbudować pliku bez nich, więc `dra_kedu`
@@ -683,7 +695,7 @@ def _zbuduj_dra(
         dochod_podstawy=dochod_podstawy,
         podstawa=podstawa,
         skladka=skladka,
-        fp_fs=tryb.fp_fs,
+        fp_fs=tryb.fp_fs_kwota,
         # Składki społeczne i podstawy bloku X — pełny ZUS (05 10/05 12
         # bez zbiegu, 05 70/05 72, 05 90/05 92) daje kwoty niezerowe;
         # przy zbiegu i uldze na start tryb ma je zerowe i te same
@@ -1171,6 +1183,22 @@ def _zbierz_osoby(
 _KOD_WAKACYJNY = {"051000": "051400", "057000": "057400", "059000": "059400"}
 
 
+def _tozsamosc_platnika_jdg(
+    cfg: Konfiguracja, platnik: podatki_ubezpieczenie.Ubezpieczony
+) -> kedu_platnika.PlatnikOsoba:
+    """Płatnik JDG jako osoba fizyczna w bloku II DRA i RCA: PESEL z kartoteki, nazwisko, imię i data urodzenia
+    z `[podatnik]`. Zostaje też w miesiącu zawieszenia, bo zawieszenie zdejmuje składki właściciela, a nie płatnika."""
+    if not platnik.pesel:
+        raise NieprawidloweDaneError(
+            "Brak PESEL płatnika w kartotece ubezpieczonych.", kod="zus.dra_kedu"
+        )
+    imie, nazwisko, data_urodzenia = _dane_podatnika(cfg)
+    kedu.sprawdz_pesel(platnik.pesel, data_urodzenia)
+    return kedu_platnika.PlatnikOsoba(
+        pesel=platnik.pesel, nazwisko=nazwisko, imie=imie, data_urodzenia=data_urodzenia
+    )
+
+
 def _platnik_jdg(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date, *, do_pliku: bool = True
 ) -> tuple[kedu_platnika.PlatnikOsoba, _ZbiorOsoby, Decimal, Decimal, kedu.DaneDraCz2 | None, str]:
@@ -1184,14 +1212,12 @@ def _platnik_jdg(
     do wyceny (`do_pliku=False`); przy `do_pliku=True` odmowa rocznego wychodzi wyjątkiem."""
     uslugi_kpir.wymagaj_kpir(cfg)
     sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
-    imie, nazwisko, data_urodzenia = _dane_podatnika(cfg)
+    imie, nazwisko, _ = _dane_podatnika(cfg)
     platnik = _platnik(conn)
-    if not platnik.pesel:
-        raise NieprawidloweDaneError(
-            "Brak PESEL płatnika w kartotece ubezpieczonych.", kod="zus.dra_kedu"
-        )
-    kedu.sprawdz_pesel(platnik.pesel, data_urodzenia)
-    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
+    tozsamosc = _tozsamosc_platnika_jdg(cfg, platnik)
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(
+        conn, okres, data_zakonczenia=_koniec_w_miesiacu(cfg, conn, okres)
+    )
     pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
     # Zdrowotna wspólnika idzie do DRA właściciela (`_zbuduj_dra`), a RCA płatnika jej nie niesie. Bez odmowy
     # plik miałby zaniżone IX.02 i składka zniknęłaby z płatności, więc program odmawia.
@@ -1217,9 +1243,6 @@ def _platnik_jdg(
                 kod="zus.dra_wakacje_rca",
             )
         kod_wakacyjny = _KOD_WAKACYJNY[tryb.kod_tytulu]
-    tozsamosc = kedu_platnika.PlatnikOsoba(
-        pesel=platnik.pesel, nazwisko=nazwisko, imie=imie, data_urodzenia=data_urodzenia
-    )
     wlasciciel = _ZbiorOsoby(
         nazwisko=nazwisko,
         imie=imie,
@@ -1266,7 +1289,7 @@ def _platnik_jdg(
     if okres.endswith("-04"):
         wlasciciel.roczna, uwaga_roczna = _roczna_dla_dra(cfg, conn, okres, dzis, do_pliku=do_pliku)
     cz2 = _dra_cz2(conn, okres, platnik, tryb)
-    return tozsamosc, wlasciciel, tryb.fp_fs, tryb.fgsp, cz2, uwaga_roczna
+    return tozsamosc, wlasciciel, tryb.fp_fs_kwota, tryb.fgsp, cz2, uwaga_roczna
 
 
 def _blok_e_wlasciciela(
@@ -1295,7 +1318,12 @@ def _formy_roku_skladkowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok_skl
     końca działalności z configu). Słownik pusty, gdy działalności w tym roku nie było; `None`, gdy któryś miesiąc nie ma
     profilu, bo wtedy program nie wie, czy rozliczenie jest."""
     poczatek = cfg.data_rozpoczecia.strftime("%Y-%m")
-    koniec = cfg.data_zakonczenia.strftime("%Y-%m") if cfg.data_zakonczenia is not None else "9999-12"
+    try:
+        koniec_dzialalnosci = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia)
+    except KpirError as blad:
+        # Rozjazd daty końca to odmowa tej pozycji, z kodem jak pozostałe odmowy DRA w tym pliku (plik nie powstaje).
+        raise NieprawidloweDaneError(str(blad), kod="zus.dra_rca_roczne_koniec") from blad
+    koniec = koniec_dzialalnosci.strftime("%Y-%m") if koniec_dzialalnosci is not None else "9999-12"
     miesiace = [m for m in skladka_roczna.miesiace_roku_skladkowego(rok_skladkowy) if poczatek <= m <= koniec]
     formy: dict[str, str] = {}
     for miesiac in miesiace:
@@ -1708,9 +1736,10 @@ def _dane_platnika(
     uwaga_roczna = ""
     if cfg.forma_prawna == "jdg" and _jdg_zawieszona_bez_wspolnika(conn, okres):
         # JDG zawieszona w całym miesiącu nie płaci składek za siebie (art. 36a ust. 3 u.s.u.s.), więc blok
-        # właściciela (zdrowotna z minimum, FP, FGŚ, blok II) nie wchodzi do DRA. Program nie wylicza zdrowotnej
-        # z minimum dla miesięca zawieszenia i nie ma kodu tytułu właściciela do wpisania. Osoby na listach idą dalej.
-        platnik_osoba = None
+        # właściciela w RCA (zdrowotna z minimum, FP, FGŚ) nie wchodzi do DRA. Płatnik zostaje w bloku II jako osoba
+        # fizyczna: bez niego plik nie przejdzie `zus.dra_rca_platnik`. Program nie wylicza zdrowotnej z minimum dla
+        # miesiąca zawieszenia i nie ma kodu tytułu właściciela do wpisania. Osoby na listach idą dalej.
+        platnik_osoba = _tozsamosc_platnika_jdg(cfg, _platnik(conn))
     elif cfg.forma_prawna == "jdg":
         platnik_osoba, wlasciciel, fp_wlasciciela, fgsp_wlasciciela, cz2, uwaga_roczna = _platnik_jdg(
             cfg, conn, okres, dzis, do_pliku=do_pliku
@@ -1835,10 +1864,12 @@ def _dane_platnika(
     return dane, uwaga_roczna
 
 
-def skladki_spoleczne_jdg_do_zaplaty(conn: sqlite3.Connection, okres: str) -> Decimal:
+def skladki_spoleczne_jdg_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> Decimal:
     """Składki społeczne właściciela JDG za `okres` poza DRA: kwota z `tryb_skladek_w_miesiacu` bez częścią z budżetu,
     plus FP i FS (`suma_do_zaplaty`). To ta sama kwota, co składki właściciela w IX.02 DRA. Odmowa kartoteki wychodzi wyjątkiem."""
-    return podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres).suma_do_zaplaty
+    return podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(
+        conn, okres, data_zakonczenia=_koniec_w_miesiacu(cfg, conn, okres)
+    ).suma_do_zaplaty
 
 
 def kwota_dra_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date) -> Decimal:
@@ -2169,7 +2200,7 @@ def _zgloszona(
     status_na: date | None = None,
 ) -> _Zgloszona:
     """Zakres składek osoby rozdzielony na obowiązkowe i wniosek o dobrowolne chorobowe. Kod tytułu idzie przez
-    `kod_tytulu_dla_osoby`, bo prawo do emerytury lub renty i stopień niepełnosprawności są na karcie osoby.
+    `kod_tytulu_dla_osoby`, bo prawo do emerytury lub renty i stopień niepełnosprawności są w historii statusu osoby.
     Status bierze się z miesiąca `status_na`, a bez niego z miesiąca `od`: ZUA chce statusu z początku tytułu,
     ZWUA z końca (ostatni dzień tytułu), inaczej wyrejestrowanie niesie kod z dnia, w którym tytułu już nie ma."""
     dobrowolne = "chorobowe" in zakres and not pracownik

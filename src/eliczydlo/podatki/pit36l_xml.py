@@ -165,7 +165,10 @@ def zaliczki_miesieczne(
     ustawy o PIT); zapłacona = wpłaty ZA okres (ewidencja wpłat, reguła
     per okres jak w `pit36l_roczny`). Miesiące przed startem nie mają
     pozycji w zeznaniu."""
+    # Wszystkie miesiące od startu do grudnia: wpłata za okres po zakończeniu działalności (kwartał
+    # zamknięty w połowie, zapłacony później) też należy do roku, więc musi mieć swój wiersz.
     miesiace = kpir_zamkniecie_roku.miesiace_roku(conn, rok)
+    koniec = kpir_zamkniecie_roku.miesiac_koncowy_roku(conn, rok)
     start = miesiace[0]
     wynik: list[ZaliczkaMiesiaca] = []
     zaplacone_poprzednio = _ZERO
@@ -175,16 +178,26 @@ def zaliczki_miesieczne(
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=poprzedni
         )
     for miesiac in miesiace:
-        w = deklaracja.wylicz_narastajaco(
-            conn, start, miesiac, rok=rok, od_dzialalnosci=od_dzialalnosci, data_zakonczenia=data_zakonczenia
-        )
+        # Po zakończeniu działalności nic nie przybywa do należnych: przebieg kończy się miesiącem remanentu.
+        if miesiac > koniec:
+            nalezna = _ZERO
+        else:
+            nalezna = deklaracja.wylicz_narastajaco(
+                conn,
+                start,
+                miesiac,
+                rok=rok,
+                od_dzialalnosci=od_dzialalnosci,
+                koniec_przebiegu=miesiac == koniec,
+                data_zakonczenia=data_zakonczenia,
+            ).zaliczka_biezaca
         zaplacone = wplaty.suma_zaplacona_za_okresy_do(
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=miesiac
         )
         wynik.append(
             ZaliczkaMiesiaca(
                 miesiac=int(miesiac[5:7]),
-                nalezna=w.zaliczka_biezaca,
+                nalezna=nalezna,
                 zaplacona=zaplacone - zaplacone_poprzednio,
             )
         )
@@ -202,8 +215,7 @@ def sposob_zaliczek_roku(
     w `zaliczki_miesieczne`, a rok bez wpisów nie ma zaliczek do zgłoszenia. Każdy miesiąc bierze
     profil z dnia, który rozstrzyga formę (`dzien_profilu_w_okresie`), jak w deklaracji."""
     od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
-    miesiace = kpir_zamkniecie_roku.miesiace_roku(conn, rok)
-    od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
+    miesiace = kpir_zamkniecie_roku.miesiace_do_zamkniecia(conn, rok)
     sposoby = {
         zaliczki_sposob.sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(m, od))
         for m in miesiace
@@ -219,8 +231,14 @@ def sposob_zaliczek_roku(
 
 
 def zbycie_skladnika_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
-    """Czy w roku zaksięgowano przychód ze zbycia środka trwałego z ewidencji
-    (`srodek_trwaly.kpir_wpis_zbycia_id`, migracja 0024) — PIT/B poz. 36.
+    """Czy w roku zbyto składnik majątku z ewidencji z przychodem albo kosztem
+    ze zbycia — PIT/B poz. 36 i 37.
+
+    Źródłem jest `wylaczenie_ze_skladki`, do której `zbadz_skladnik` zapisuje
+    wiersz przy każdym zbyciu z przychodem albo kosztem. Nie używamy
+    `srodek_trwaly.kpir_wpis_zbycia_id`: ten klucz powstaje tylko wtedy, gdy
+    zbycie samo zakłada wpis KPiR (przychód bez faktury albo koszt większy od
+    zera), więc sprzedaż za fakturę bez kosztu go nie ma.
 
     Ograniczenie: brama widzi WYŁĄCZNIE środki trwałe z ewidencji. Nie widzi
     zbycia wyposażenia powyżej 1 500 zł, składników o okresie używania do
@@ -228,9 +246,9 @@ def zbycie_skladnika_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
     powiązania z ewidencją. Dlatego wydruk kontrolny `podatki pit36l-xml`
     pyta wprost, czy w roku było zbycie składnika majątku."""
     wiersz = conn.execute(
-        "SELECT COUNT(*) FROM srodek_trwaly "
-        "WHERE kpir_wpis_zbycia_id IS NOT NULL AND substr(data_zbycia, 1, 4) = ?",
-        (f"{rok:04d}",),
+        "SELECT COUNT(*) FROM wylaczenie_ze_skladki "
+        "WHERE rok = ? AND srodek_trwaly_id IS NOT NULL",
+        (rok,),
     ).fetchone()
     return bool(wiersz[0])
 

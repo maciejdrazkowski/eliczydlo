@@ -1389,8 +1389,10 @@ async def wgraj_zeznanie(
                     return {"blad": str(blad)}
                 return {"tekst": f"Plik „{nazwa}” zapisany w katalogu deklaracji {rok_i}. Odśwież stronę, aby wybrać go z listy."}
 
-            wynik, stan = operacje.jednorazowo(kon.ust, "edeklaracje_plik", token_operacji, wykonaj)
-            return odpowiedz_wyniku(request, "Plik zeznania", wynik, stan, odnow_token="tok-wgranie")
+            wynik, stan = operacje.jednorazowo(
+                kon.ust, "edeklaracje_plik", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            )
+            return odpowiedz_wyniku(request, "Plik zeznania", wynik, stan)
 
     return await run_in_threadpool(zapisz)
 

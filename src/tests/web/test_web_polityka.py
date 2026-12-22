@@ -114,7 +114,7 @@ def test_ustal_zapisuje_wiersz_domyka_poprzednia_i_wpisuje_dziennik(
     assert liczba_dziennika(ustawienia, "ustalenie_polityki_rachunkowosci") == przed + 1
     # Ten sam token to ten sam wynik, a nie drugi wiersz.
     powtorka = _post(klient, csrf_sesji)
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, POLITYKI)) == 2
 
 
