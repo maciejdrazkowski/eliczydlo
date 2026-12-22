@@ -472,6 +472,34 @@ def cofnij_dywidende(
         )
 
 
+@dataclass(frozen=True)
+class WpisDywidendy:
+    """Wpis dywidendy albo zaliczki, o który pyta okno przed cofnięciem: kto, ile i kiedy."""
+
+    id: int
+    rodzaj: str
+    wspolnik: str
+    kwota: Decimal
+    data_wyplaty: date
+
+
+def wpis_dywidendy(conn: sqlite3.Connection, dywidenda_id: int) -> WpisDywidendy:
+    """Czysty odczyt wpisu o numerze z zapisu, żeby okno pokazało, co cofa. Brak wpisu to odmowa."""
+    wiersz = conn.execute(
+        "SELECT rodzaj, wspolnik, kwota_grosze, data_wyplaty FROM dywidenda WHERE id = ?",
+        (dywidenda_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Brak dywidendy nr {dywidenda_id}.", kod="dywidenda.brak")
+    return WpisDywidendy(
+        id=dywidenda_id,
+        rodzaj=str(wiersz[0]),
+        wspolnik=str(wiersz[1]),
+        kwota=Decimal(int(wiersz[2])) / 100,
+        data_wyplaty=date.fromisoformat(str(wiersz[3])),
+    )
+
+
 def zapisz_odsetki_wspolnika(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

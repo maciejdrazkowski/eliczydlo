@@ -304,6 +304,7 @@ def test_dywidenda_zapisuje_wiersz_z_podatkiem_i_terminem(klient, konto, csrf_se
     tekst = tekst_widoczny(odp.text)
     assert "podatek 19 % 1900 zł" in tekst
     assert "wpłata do 20.08.2027" in tekst
+    assert "wpis nr 1" in tekst
     assert "komunikat-blad" not in odp.text
     assert wiersze(ustawienia, "SELECT pit_grosze, termin_wplaty FROM dywidenda") == [(190000, "2027-08-20")]
 

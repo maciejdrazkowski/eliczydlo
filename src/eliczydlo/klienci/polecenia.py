@@ -7078,6 +7078,13 @@ def cofnij_dywidende(
     return uslugi_dywidenda.cofnij_dywidende(cfg, conn, kontekst=kontekst, dywidenda_id=dywidenda_id)
 
 
+def wpis_dywidendy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dywidenda_id: int
+) -> uslugi_dywidenda.WpisDywidendy:
+    """Odczyt wpisu dywidendy do potwierdzenia cofnięcia w oknie. Czysty odczyt: zmiany nie robi."""
+    return uslugi_dywidenda.wpis_dywidendy(conn, dywidenda_id)
+
+
 def zapisz_dywidende(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

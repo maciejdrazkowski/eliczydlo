@@ -52,7 +52,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import PlikZLaptopa
-from eliczydlo.uslugi.dywidenda import StanRyczaltu, WynikDywidendy, WynikOdsetek
+from eliczydlo.uslugi.dywidenda import StanRyczaltu, WpisDywidendy, WynikDywidendy, WynikOdsetek
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI, WynikPozyczkiWspolnika
@@ -77,6 +77,7 @@ _POL_WPISZ_PIT8AR = "deklaracje_place_wpisz_pit8ar"
 _POL_ZAPISZ_PIT8AR = "deklaracje_place_zapisz_pit8ar"
 _POL_USUN_PIT8AR = "deklaracje_place_usun_pit8ar"
 _POL_COFNIJ_DYWIDENDE = "deklaracje_place_cofnij_dywidende"
+_POL_WPIS_DYWIDENDY = "deklaracje_place_wpis_dywidendy"
 _POL_PLIK_PIT11 = "deklaracje_place_plik_pit11"
 
 _KOLUMNY_PIT11 = ("Osoba", "PESEL", "Adres zamieszkania", "Urząd skarbowy", "Informacja wydana")
@@ -322,6 +323,7 @@ class EkranDeklaracjePlace(QWidget):
             _POL_RYCZALT,
             _POL_DYWIDENDA,
             _POL_COFNIJ_DYWIDENDE,
+            _POL_WPIS_DYWIDENDY,
             _POL_ODSETKI,
             _POL_POZYCZKA,
             _POL_REZYDENCJA,
@@ -404,6 +406,8 @@ class EkranDeklaracjePlace(QWidget):
             self._werdykt_wyniku.setText(
                 "Dywidenda cofnięta: wpis usunięty, zapis w dzienniku. Wypłata znika z PIT-8AR i IFT-1R."
             )
+        elif id_polecenia == _POL_WPIS_DYWIDENDY:
+            self._potwierdz_cofniecie(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_DYWIDENDA:
             self._pokaz_dywidende(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ODSETKI:
@@ -435,7 +439,7 @@ class EkranDeklaracjePlace(QWidget):
     def _pokaz_dywidende(self, wynik: WynikDywidendy) -> None:
         ostrzezenia = "".join(f" UWAGA: {tekst}" for tekst in wynik.ostrzezenia)
         self._werdykt_wyniku.setText(
-            f"Zapisano wypłatę ({wynik.rodzaj}): podatek 19 % {wynik.pit} zł, wpłata do "
+            f"Zapisano wypłatę ({wynik.rodzaj}), wpis nr {wynik.id}: podatek 19 % {wynik.pit} zł, wpłata do "
             f"{wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do "
             f"{wynik.termin_pit8ar.strftime('%d.%m.%Y')}.{ostrzezenia}"
         )
@@ -736,18 +740,42 @@ class EkranDeklaracjePlace(QWidget):
         )
 
     def _cofnij_dywidende(self) -> None:
-        nr, ok = QInputDialog.getInt(
-            self, "Cofnij dywidendę", "Numer wpisu dywidendy (z zapisu, np. nr 7):", 1, 1
+        tekst, ok = QInputDialog.getText(
+            self, "Cofnij dywidendę", "Numer wpisu dywidendy (z zapisu, np. nr 7):"
         )
         if not ok:
+            return
+        if not tekst.strip().isdigit():
+            QMessageBox.warning(self, "Cofnij dywidendę", "Podaj numer wpisu dywidendy z zapisu, np. 7.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WPIS_DYWIDENDY,
+            polecenia.wpis_dywidendy,
+            opis=f"Odczyt dywidendy nr {tekst.strip()}",
+            dywidenda_id=int(tekst),
+        )
+
+    def _potwierdz_cofniecie(self, wpis: WpisDywidendy) -> None:
+        odpowiedz = QMessageBox.question(
+            self,
+            "Cofnij dywidendę",
+            f"Cofnąć wpis nr {wpis.id}: wspólnik {wpis.wspolnik}, kwota {wpis.kwota} zł, "
+            f"wypłata {wpis.data_wyplaty.strftime('%d.%m.%Y')}?\n"
+            "Wpis zniknie z PIT-8AR i IFT-1R, a cofnięcie zostanie w dzienniku.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_COFNIJ_DYWIDENDE,
             polecenia.cofnij_dywidende,
-            opis=f"Cofnięcie dywidendy nr {nr}",
-            dywidenda_id=nr,
+            opis=f"Cofnięcie dywidendy nr {wpis.id}",
+            dywidenda_id=wpis.id,
         )
 
     def _dywidenda(self) -> None:

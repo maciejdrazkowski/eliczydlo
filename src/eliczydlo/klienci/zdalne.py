@@ -104,6 +104,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "lista_pit11",
         "plik_pit11",
         "stan_ryczaltu_dywidendy",
+        "wpis_dywidendy",
         "zestawienie_ift1r",
         "lista_rezydencji_odbiorcow",
         "lista_podstaw_etatu",

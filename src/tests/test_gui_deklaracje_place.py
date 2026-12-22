@@ -281,6 +281,7 @@ def test_dywidenda_w_oknie_zapisuje_wplate_i_pokazuje_pit_i_termin(qtbot, watek,
     tekst = ekran._werdykt_wyniku.text()
     assert "podatek 19 % 1900 zł" in tekst
     assert "wpłata do 20.08.2027" in tekst
+    assert "wpis nr 1" in tekst
     conn = db.polacz(sciezka_bazy)
     try:
         wiersze = conn.execute("SELECT pit_grosze FROM dywidenda").fetchall()
@@ -529,7 +530,8 @@ def test_cofnij_dywidende_w_oknie_kasuje_wpis_i_zapisuje_dziennik_z_kwotami(qtbo
     nr = _dywidenda_10000_zl(cfg, sciezka_bazy)
     ekran = EkranDeklaracjePlace(cfg, kolejka)
     qtbot.addWidget(ekran)
-    monkeypatch.setattr(QInputDialog, "getInt", lambda *a, **k: (nr, True))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (str(nr), True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
 
     ekran._cofnij_dywidende()
     _czekaj(qtbot, ekran)
@@ -561,7 +563,8 @@ def test_cofnij_dywidende_w_zlozonym_pit8ar_pokazuje_odmowe_i_nic_nie_zmienia(qt
         conn.close()
     ekran = EkranDeklaracjePlace(cfg, kolejka)
     qtbot.addWidget(ekran)
-    monkeypatch.setattr(QInputDialog, "getInt", lambda *a, **k: (nr, True))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (str(nr), True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     bledy: list[str] = []
     monkeypatch.setattr(modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(str(wyjatek)))
 
@@ -576,6 +579,50 @@ def test_cofnij_dywidende_w_zlozonym_pit8ar_pokazuje_odmowe_i_nic_nie_zmienia(qt
         assert conn.execute("SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dywidenda_cofniecie'").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+def test_cofnij_dywidende_bez_potwierdzenia_nic_nie_zmienia(qtbot, watek, monkeypatch):
+    """Pytanie przed cofnięciem pokazuje wspólnika, kwotę i datę wypłaty. Odpowiedź „Nie” nie zleca zapisu."""
+    cfg, kolejka, sciezka_bazy = watek
+    nr = _dywidenda_10000_zl(cfg, sciezka_bazy)
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (str(nr), True))
+    pytania: list[str] = []
+
+    def nie(_rodzic, _tytul, tekst, *a, **k):
+        pytania.append(tekst)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(QMessageBox, "question", nie)
+
+    ekran._cofnij_dywidende()
+    _czekaj(qtbot, ekran)
+
+    assert len(pytania) == 1
+    assert f"Cofnąć wpis nr {nr}: wspólnik Wspólnik Pierwszy, kwota 10000 zł, wypłata 15.07.2027?" in pytania[0]
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT count(*) FROM dywidenda").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_cofnij_dywidende_bez_liczby_odmawia_bez_odczytu(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    _dywidenda_10000_zl(cfg, sciezka_bazy)
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("siedem", True))
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *a, **k: ostrzezenia.append(tekst)
+    )
+
+    ekran._cofnij_dywidende()
+
+    assert ostrzezenia == ["Podaj numer wpisu dywidendy z zapisu, np. 7."]
+    assert not ekran._zajety
 
 
 def test_pozyczka_wspolnika_zapisuje_wiersz_i_pokazuje_komunikat(qtbot, watek, monkeypatch):
