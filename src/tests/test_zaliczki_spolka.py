@@ -464,6 +464,7 @@ def test_zaliczka_ksiegowana_w_dniu_zaplaty_a_zaksiegowana_po_wystawieniu(
 
     def dane(numer: str) -> DaneFaktury:
         return DaneFaktury(
+            jst=False, gv=False,
             numer=numer,
             data_wystawienia=wystawienie,
             data_sprzedazy=zaplata,

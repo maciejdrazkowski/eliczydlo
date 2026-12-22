@@ -77,10 +77,14 @@ def cfg(tmp_path) -> Konfiguracja:
         },
     )
 
-def _rok_gotowy_do_zamkniecia(conn: sqlite3.Connection) -> None:
+def _rok_gotowy_do_zamkniecia(conn: sqlite3.Connection, *, duplikat_dnia: str | None = None) -> None:
     """Rok kompletny w rozumieniu `waliduj_kompletnosc_roku`: oba
     remanenty, jeden wpis kosztowy i wszystkie dwanaście miesięcy
-    zamkniętych."""
+    zamkniętych.
+
+    Gdy podano `duplikat_dnia`, dwa zaksięgowane dokumenty duplikatu wchodzą do KPiR PRZED zamknięciem ich
+    miesiąca. Zamknięty miesiąc odmawia nowego wpisu (`kpir.model.wymagaj_miesiac_otwarty`), więc tylko tak
+    powstaje stan, w którym duplikat zostaje w zamkniętym miesiącu."""
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
     )
@@ -102,6 +106,8 @@ def _rok_gotowy_do_zamkniecia(conn: sqlite3.Connection) -> None:
         )
         is not None
     )
+    if duplikat_dnia is not None:
+        _dwa_zaksiegowane_dokumenty(conn, data=duplikat_dnia)
     for numer_miesiaca in range(1, 13):
         kpir_zamkniecie.zamknij_miesiac(conn, f"{ROK}-{numer_miesiaca:02d}")
     kpir_zamkniecie_roku.zapisz_remanent_koncowy(
@@ -214,8 +220,7 @@ def test_duplikat_rozstrzygniety_przy_miesiacu_nie_blokuje_roku(cfg, conn, konte
     ten sam zarzut drugi raz — tym razem BEZ furtki i bez możliwości
     powiązania wersji, bo miesiąc jest już zapieczętowany. Rok byłby nie
     do zamknięcia na zawsze."""
-    _rok_gotowy_do_zamkniecia(conn)
-    _dwa_zaksiegowane_dokumenty(conn, data=f"{ROK}-09-15")
+    _rok_gotowy_do_zamkniecia(conn, duplikat_dnia=f"{ROK}-09-15")
 
     # Warunek wstępny: to NAPRAWDĘ jest blokada miesięczna, tylko
     # obchodzalna — bez tego test przechodziłby także wtedy, gdyby
