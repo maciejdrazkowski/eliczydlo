@@ -281,9 +281,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.cit", "historia_profili"): (
         "tabela historii profilu CIT; bieżący profil pokazuje `cit profil pokaz`"
     ),
-    ("eliczydlo.uslugi.dokumenty", "encje_do_powiazania"): (
-        "lista wyboru encji w oknie „Powiąż…” (tylko odczyt); CLI `dokumenty powiaz` przyjmuje id wprost"
-    ),
     ("eliczydlo.uslugi.dokumenty", "nierozstrzygniete_duplikaty_okresu"): (
         "lista par do rozstrzygnięcia; w CLI te same pary zgłasza "
         "`rozliczenie status` (krok 1)"

@@ -142,6 +142,7 @@ def dokumenty(request: Request) -> Response:
             "pary": pary,
             "typy_encji": TYPY_ENCJI,
             "token_teka": operacje.nowy_token(),
+            "token_odwiazania": operacje.nowy_token(),
             "token_umowa": operacje.nowy_token(),
             "umowy": [
                 {
@@ -231,6 +232,30 @@ def powiaz(
             kon.ust, "dokumenty_powiaz", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return odpowiedz_operacji(request, "Powiązanie dokumentu", wynik, stan)
+
+
+@router.post("/dokumenty/odwiaz")
+def odwiaz(
+    request: Request,
+    token_operacji: str = Form(""),
+    dokument_id: str = Form(""),
+) -> Response:
+    identyfikator = liczba_calkowita(dokument_id, "dokument")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.odwiaz_dokument_z_encja(
+                kon.cfg,
+                kon.conn,
+                identyfikator,
+                kontekst=kon.kontekst(f"strona: odwiązanie dokumentu #{identyfikator}"),
+            )
+            return {"wynik": f"Dokument #{identyfikator} odwiązany od encji."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dokumenty_odwiaz", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Odwiązanie dokumentu", wynik, stan)
 
 
 @router.post("/dokumenty/umowa")

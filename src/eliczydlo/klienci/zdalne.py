@@ -430,6 +430,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "potwierdz_monitoring",
     "potwierdz_pkd",
     "powiaz_dokument_z_encja",
+    "odwiaz_dokument_z_encja",
     "porzuc_plan",
     "przygotuj_plany_cykliczne",
     "zapisz_strate_cit8",

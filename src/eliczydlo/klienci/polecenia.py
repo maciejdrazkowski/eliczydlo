@@ -5645,6 +5645,14 @@ def powiaz_dokument_z_encja(
     )
 
 
+def odwiaz_dokument_z_encja(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dokument_id: int, *, kontekst: Kontekst
+) -> None:
+    """Zdejmuje błędne powiązanie dokumentu (`dokumenty odwiaz`, przycisk w oknie, POST na stronie). Odmowa, gdy
+    zapis w księgach jest oparty na tym dokumencie, zanim cokolwiek zmieni."""
+    uslugi_dokumenty.odwiaz(conn, dokument_id, kontekst=kontekst)
+
+
 # --- Bank ---
 #
 # `cel_nawigacji="Bank"` w `Problem`-ach kroku 2 (`uslugi.rozliczenie.

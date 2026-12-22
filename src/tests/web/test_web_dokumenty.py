@@ -156,6 +156,41 @@ def test_powiaz_ustawia_encje_w_bazie(klient, csrf_sesji, baza_ksiegowa, ustawie
     assert _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dokument_powiazany'") == 1
 
 
+@pokrywa_mutacje("odwiaz_dokument_z_encja")
+@DWA_TORY
+def test_odwiaz_zdejmuje_powiazanie_i_zapisuje_dziennik(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Formularz „Odwiąż” zdejmuje błędne powiązanie i zostawia wpis `dokument_odwiazany` w dzienniku."""
+    dokument = _dokument(baza_ksiegowa, numer="FZ/22", data="2026-10-02")
+    srodek = srodki_trwale.przyjmij_srodek_trwaly(
+        baza_ksiegowa,
+        nazwa="Środek do odwiązania",
+        kst="491",
+        data_przyjecia=date(2026, 10, 1),
+        wartosc_poczatkowa=Decimal("1000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    powiaz = klient.post(
+        "/dokumenty/powiaz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "dokument_id": str(dokument),
+            "encja_typ": "srodek_trwaly",
+            "encja_id": str(srodek),
+        },
+    )
+    assert powiaz.status_code == 200, powiaz.text
+
+    odwiaz = klient.post(
+        "/dokumenty/odwiaz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "-odwiaz", "dokument_id": str(dokument)},
+    )
+
+    assert odwiaz.status_code == 200, odwiaz.text
+    assert _wiersz(ustawienia, "SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument,)) == (None, None)
+    assert _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dokument_odwiazany'") == 1
+
+
 def test_powiaz_nieznany_rodzaj_encji_i_zla_liczba_to_400(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     dokument = _dokument(baza_ksiegowa, numer="FZ/21", data="2026-10-02")
     baza = {"csrf": csrf_sesji, "token_operacji": TOKEN, "dokument_id": str(dokument)}

@@ -8,6 +8,7 @@ Zapisy są prawdziwe (dekretacja i storno z `ksiegi.dekretacja`), nie wpisane wp
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -15,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import DokumentyError
 from eliczydlo.core import db
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksiegi import dekretacja, model, osoba, plan_kont
@@ -155,6 +157,48 @@ def test_powiazanie_bez_zapisu_z_werdyktem_duplikat_nie_blokuje(conn):
     uslugi_dokumenty.oznacz_duplikat(conn, dok_a, dok_b, kontekst=kontekst_testowy())
 
     assert uslugi_dokumenty.nierozstrzygniete_duplikaty_okresu(conn, okres="2027-03") == []
+
+
+def test_odwiazanie_zdejmuje_powiazanie_i_zapisuje_wartosci_przed_i_po(conn):
+    """Błędne powiązanie bez zapisu w księgach da się cofnąć. Dziennik niesie wartości przed i po, więc widać,
+    co było powiązane."""
+    faktura = _faktura_zakupu(conn, numer="FZ/2027/6")
+    dokument = _dokument_wskazujacy(conn, faktura_id=faktura, hash_="hash-odwiaz", numer="FZ/2027/6")
+
+    uslugi_dokumenty.odwiaz(conn, dokument, kontekst=kontekst_testowy())
+
+    assert tuple(conn.execute("SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument,)).fetchone()) == (
+        None,
+        None,
+    )
+    dziennik = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'dokument_odwiazany'"
+    ).fetchall()
+    assert len(dziennik) == 1
+    assert json.loads(dziennik[0][0]) == {"encja_typ": "faktura_zakupu", "encja_id": faktura}
+    assert json.loads(dziennik[0][1])["encja_id"] is None
+
+
+def test_odwiazanie_odmawia_gdy_faktura_ma_zapis_w_ksiegach(conn):
+    """Zapis w księgach oparty na dokumencie blokuje odwiązanie: najpierw storno, dopiero potem zdjęcie. Odmowa
+    przed zmianą, więc powiązanie zostaje, a dziennik nie ma wpisu."""
+    faktura = _faktura_zakupu(conn, numer="FZ/2027/7")
+    dokument = _dokument_wskazujacy(conn, faktura_id=faktura, hash_="hash-odwiaz-zapis", numer="FZ/2027/7")
+    _zadekretuj(conn, dokument_id=dokument, opis="Faktura zakupu FZ/2027/7")
+
+    with pytest.raises(DokumentyError) as blad:
+        uslugi_dokumenty.odwiaz(conn, dokument, kontekst=kontekst_testowy())
+
+    assert blad.value.kod == "dokumenty.zapis_w_ksiegach"
+    assert tuple(conn.execute("SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument,)).fetchone()) == (
+        "faktura_zakupu",
+        faktura,
+    )
+    assert conn.execute("SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dokument_odwiazany'").fetchone()[0] == 0
+
+    dekretacja.stornuj_dokument(conn, dokument_id=dokument, data_zaksiegowania=date(2027, 4, 1), opis="Storno")
+    uslugi_dokumenty.odwiaz(conn, dokument, kontekst=kontekst_testowy())
+    assert conn.execute("SELECT encja_typ FROM dokument WHERE id = ?", (dokument,)).fetchone()[0] is None
 
 
 def test_dwa_dokumenty_jednej_faktury_to_jeden_koszt(conn):

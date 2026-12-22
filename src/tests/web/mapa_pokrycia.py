@@ -177,6 +177,7 @@ MAPA: dict[str, Wpis] = {
     "oznacz_dokumenty_rozne": Wpis("dokumenty", "2"),
     "ustaw_date_dokumentu": Wpis("dokumenty", "2"),
     "powiaz_dokument_z_encja": Wpis("dokumenty", "2"),
+    "odwiaz_dokument_z_encja": Wpis("dokumenty", "2"),
     # Rejestr umów i polis na stronie Dokumenty: skan bajtami, zamknięcie po numerze (ta sama usługa co CLI `umowy`).
     "dodaj_umowe": Wpis("dokumenty", "2"),
     "dodaj_umowe_z_bajtow": Wpis("dokumenty", "2"),

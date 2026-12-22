@@ -661,6 +661,43 @@ def powiaz_z_encja(
         )
 
 
+def odwiaz(conn: sqlite3.Connection, dokument_id: int, *, kontekst: Kontekst) -> None:
+    """Zdejmuje błędne powiązanie dokumentu z encją (ten sam wpis, którego `powiaz_z_encja` nie może przepiąć).
+
+    Odmowa, gdy faktura ma zapis w księgach oparty na tym dokumencie: najpierw storno zapisu, potem odwiązanie.
+    Odmowa też, gdy dokument jest przypięty do wpłaty albo umowy, bo wtedy wpis zna dokument i zdjęcie zostawiłoby
+    wpis bez dowodu. Dziennik zapisuje wartości przed i po, żeby dało się odtworzyć, co było powiązane."""
+    with operacja(conn, kontekst), transakcja(conn):
+        dokument = model.po_id(conn, dokument_id)
+        if dokument is None:
+            raise ValueError(f"Nie ma dokumentu #{dokument_id} w rejestrze.")
+        if dokument.encja_typ is None or dokument.encja_id is None:
+            raise DokumentyError(
+                f"Dokument #{dokument_id} nie jest powiązany z żadną encją — nie ma czego odwiązać.",
+                kod="dokumenty.nie_powiazany",
+            )
+        if dokument.encja_typ in _TYPY_WIAZANE_PRZEZ_WPIS or model.wskazania_wpisow(conn, dokument_id):
+            raise DokumentyError(
+                f"Dokument #{dokument_id} jest przypięty do wpisu ({dokument.encja_typ} nr {dokument.encja_id}). "
+                "Odwiązanie zostawiłoby wpis bez dowodu; usuń wpis albo dołącz inny plik.",
+                kod="dokumenty.przypiety_do_wpisu",
+            )
+        if zapisany_w_ksiegach(conn, dokument):
+            raise DokumentyError(
+                f"{dokument.encja_typ} nr {dokument.encja_id} ma zapis w księgach oparty na dokumencie "
+                f"#{dokument_id}. Najpierw storno tego zapisu, potem odwiązanie.",
+                kod="dokumenty.zapis_w_ksiegach",
+            )
+        model.odwiaz(conn, dokument_id)
+        dziennik.zapisz(
+            conn,
+            operacja="dokument_odwiazany",
+            encja="dokument",
+            dane_przed={"encja_typ": dokument.encja_typ, "encja_id": dokument.encja_id},
+            dane_po={"dokument_id": dokument_id, "encja_typ": None, "encja_id": None},
+        )
+
+
 _ZAPIS_DATY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 

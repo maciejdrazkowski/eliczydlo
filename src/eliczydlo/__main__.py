@@ -7261,6 +7261,55 @@ def _polecenie_dokumenty_powiaz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_dokumenty_odwiaz(args: argparse.Namespace) -> int:
+    """`dokumenty odwiaz` — zdejmuje błędne powiązanie dokumentu. Odmawia, gdy faktura ma zapis w księgach oparty
+    na tym dokumencie; wtedy najpierw storno zapisu. Dziennik zapisuje wartości przed i po."""
+    from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_dokumenty.odwiaz(conn, args.id, kontekst=_kontekst(cfg, f"dokumenty odwiaz #{args.id}"))
+    except (ValueError, DokumentyError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+
+    print(f"Dokument #{args.id} odwiązany od encji.")
+    return 0
+
+
+def _polecenie_dokumenty_encje(args: argparse.Namespace) -> int:
+    """`dokumenty encje` — lista encji do wyboru dla dokumentu, ta sama co w oknie i na stronie. Podaje, ile
+    encji jest razem; gdy lista jest ucięta do 500 pozycji, mówi to wprost."""
+    from eliczydlo.dokumenty import model as dokumenty_model
+    from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        dokument = dokumenty_model.po_id(conn, args.id)
+        if dokument is None:
+            print(f"BŁĄD: Nie ma dokumentu #{args.id} w rejestrze.")
+            return 1
+        lista = uslugi_dokumenty.encje_do_powiazania(
+            conn, rodzaj_dokumentu=dokument.rodzaj, encja_typ=args.encja_typ
+        )
+    except (ValueError, DokumentyError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+
+    for encja in lista.pozycje:
+        kwota = "" if encja.kwota is None else str(encja.kwota)
+        print(f"{encja.encja_id}\t{encja.numer}\t{encja.kontrahent}\t{encja.data}\t{kwota}")
+    if lista.ucieta:
+        print(f"Pokazano {len(lista.pozycje)} z {lista.razem} encji tego rodzaju: lista jest ucięta.")
+    else:
+        print(f"Encji tego rodzaju razem: {lista.razem}.")
+    return 0
+
+
 def _polecenie_dokumenty_ustaw_date(args: argparse.Namespace) -> int:
     """`dokumenty ustaw-date` — poprawia/uzupełnia datę dokumentu
     leżącego bez księgowania. Droga, którą wskazuje `problem
@@ -20386,6 +20435,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
         dest="encja_id",
         help="id tej encji w jej własnej tabeli",
     )
+    dokumenty_odwiaz_parser = dokumenty_sub.add_parser(
+        "odwiaz",
+        help="zdejmij błędne powiązanie dokumentu z encją (odmowa, gdy faktura ma zapis w księgach)",
+    )
+    dokumenty_odwiaz_parser.add_argument(
+        "--id", type=int, required=True, help="numer dokumentu w rejestrze"
+    )
+    dokumenty_encje_parser = dokumenty_sub.add_parser(
+        "encje",
+        help="lista encji, które można wskazać dla dokumentu (najwyżej 500, z liczbą wszystkich)",
+    )
+    dokumenty_encje_parser.add_argument(
+        "--id", type=int, required=True, help="numer dokumentu w rejestrze"
+    )
+    dokumenty_encje_parser.add_argument(
+        "--encja-typ",
+        required=True,
+        dest="encja_typ",
+        choices=["faktura_sprzedazy", "faktura_zakupu", "wyciag_bankowy", "srodek_trwaly"],
+        help="rodzaj encji do wyboru",
+    )
 
     # --- harmonogram ---
     harmonogram_parser = subparsers.add_parser(
@@ -24267,6 +24337,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_dokumenty_ustaw_date(args)
         if getattr(args, "dokumenty_polecenie", None) == "powiaz":
             return _polecenie_dokumenty_powiaz(args)
+        if getattr(args, "dokumenty_polecenie", None) == "odwiaz":
+            return _polecenie_dokumenty_odwiaz(args)
+        if getattr(args, "dokumenty_polecenie", None) == "encje":
+            return _polecenie_dokumenty_encje(args)
 
     if args.polecenie == "harmonogram":
         if getattr(args, "harmonogram_polecenie", None) == "pokaz":
