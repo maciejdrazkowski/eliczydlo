@@ -147,8 +147,7 @@ _ZDANIE_ODMOWA_KPIR = (
     "Faktura JEST w KSeF, ale wpisu w KPiR NIE MA: KPiR odmówił przychodu po wysyłce. "
     "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF. "
     "CO ZROBIĆ: przyczyna odmowy jest w dzienniku zdarzeń (`faktura_zaksiegowanie.odmowa_kpir`). "
-    "Gdy przyczyna zniknie, użyj na ekranie Faktury sprzedaży „Dokończ księgowanie”. "
-    "Nie wpisuj przychodu ręcznie do innego miesiąca."
+    "Sposób domknięcia zależy od tej przyczyny. Nie wpisuj przychodu ręcznie do innego miesiąca."
 )
 _ZDANIE_NIEDOKONCZONY_ZAPIS = (
     "Faktura JEST w KSeF, ale program nie dokończył zapisu po wysyłce. "
