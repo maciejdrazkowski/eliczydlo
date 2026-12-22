@@ -102,7 +102,7 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from eliczydlo.bledy import KonfiguracjaError, KsiegiError, NieprawidloweDaneError, PodatkiError, nazwa_bledu
+from eliczydlo.bledy import KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError, PodatkiError, nazwa_bledu
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
@@ -119,6 +119,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import okres_dzialalnosci as uslugi_okres_dzialalnosci
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -669,6 +670,16 @@ def _z_przedawnieniem(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
     )
 
 
+def _ryczalt_kwartalny(conn: sqlite3.Connection, okres: str, start: date) -> bool:
+    """Czy miesiąc `okres` jest płatny zaliczką ryczałtu z wpłatami kwartalnymi. Taką zaliczkę liczy `uslugi.ryczalt`,
+    nie PIT. Spób rozstrzyga ten sam dzień co w `zaliczki_sposob.zaliczka_platna_za_okres`."""
+    if _forma_opodatkowania(conn, okres, start) != "ryczalt":
+        return False
+    od = podatki_profil.poczatek_dzialalnosci(conn, start)
+    dzien = podatki_profil.dzien_profilu_w_okresie(okres, od)
+    return zaliczki_sposob.sposob_na_dzien(conn, dzien) == zaliczki_sposob.SPOSOB_KWARTALNE
+
+
 def _odsetki_do_cit8(conn: sqlite3.Connection, koniec_okresu: date, dzisiaj: date) -> date | None:
     """Dzień, do którego liczą się odsetki od zaliczek CIT (art. 53a OP): złożenie CIT-8, a bez niego ostatni dzień
     jego terminu, czyli koniec trzeciego miesiąca roku następnego (art. 27 ust. 1 ustawy o CIT). Gdy termin jeszcze nie
@@ -887,10 +898,13 @@ def zaleglosci(
             zawieszony_miesiac = podatki_profil.zawieszony_caly_okres(
                 conn, *place_kartoteka.granice_miesiaca(okres)
             )
-            # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości płatnik za siebie DRA nie składa. Płatnik z
-            # osobami zgłoszonymi składa DRA za te osoby, więc zawieszenie go nie zwalnia.
+            koniec_dzialalnosci = uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, okres)
+            # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości albo za miesiąc po końcu działalności (nie ma
+            # wtedy składek) właściciel za siebie DRA nie składa. Płatnik z osobami zgłoszonymi składa DRA za te osoby,
+            # więc ani zawieszenie, ani koniec działalności go nie zwalnia.
+            wlasciciel_bez_dra = zawieszony_miesiac or koniec_dzialalnosci is not None
             if (
-                not zawieszony_miesiac or place_kartoteka.czy_platnik_skladek(conn, okres)
+                not wlasciciel_bez_dra or place_kartoteka.czy_platnik_skladek(conn, okres)
             ) and not zlozono_warunkiem(conn, WARUNEK_DRA, okres):
                 pozycje.append(
                     _pozycja(
@@ -902,7 +916,6 @@ def zaleglosci(
                         _polecenie_zlozenia_dra(conn, okres),
                     )
                 )
-            koniec_dzialalnosci = uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, okres)
             kwartal_pit = (
                 uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres)
                 if koniec_dzialalnosci is not None
@@ -977,6 +990,9 @@ def zaleglosci(
             # i 3f–3h; różnica do 1000 zł włącznie nie podlega wpłacie,
             # powyżej — cała różnica).
             rok = int(okres[:4])
+            if _ryczalt_kwartalny(conn, okres, start):
+                # Zaliczkę ryczałtu za kwartał liczy `uslugi.ryczalt` (art. 21 ust. 1a), nie PIT.
+                continue
             termin_zaliczki = terminy_zaliczki.get(okres)
             if termin_zaliczki is None:
                 # Zaliczka za ten miesiąc nie jest płatna (kwartalne, miesiąc w środku kwartału, art. 44 ust. 3g-3h):
@@ -1111,6 +1127,44 @@ def zaleglosci(
                 )
             )
 
+        # Ryczałt z wpłatami kwartalnymi: zaliczka za kwartał z ewidencji (art. 21 ust. 1a), liczona w `uslugi.ryczalt`.
+        # Zalicza się też kwartał, w którym działalność się kończy; kwartał zaczynający się po zakończeniu działalności nie ma zaliczki.
+        for okres in terminy_zaliczki:
+            if not _ryczalt_kwartalny(conn, okres, start) or okres < f"{start:%Y-%m}":
+                continue
+            rok, kwartal = int(okres[:4]), int(okres[5:7]) // 3
+            if uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, f"{rok}-{kwartal * 3 - 2:02d}") is not None:
+                continue
+            try:
+                kwartalna = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=rok, kwartal=kwartal, kurs_euro=None)
+            except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
+                nie_sprawdzono.append(
+                    Nieustalone(okres, "zaliczka ryczałtu", f"zaliczka ryczałtu za kwartał: {nazwa_bledu(blad)}: {blad}")
+                )
+                continue
+            wplacono = sum(
+                (
+                    _wplacono(conn, wplaty.RODZAJ_ZALICZKA_RYCZALTU, f"{rok}-{m:02d}")
+                    for m in range(kwartal * 3 - 2, kwartal * 3 + 1)
+                ),
+                Decimal("0"),
+            )
+            brakuje = kwartalna.zaliczka - wplacono
+            if brakuje <= 0:
+                continue
+            pozycje.append(
+                _pozycja(
+                    f"{terminarz_model.opis_formy('ryczalt').zaliczka} (kwartał)",
+                    "wpłata",
+                    okres,
+                    terminarz_model.Termin(
+                        data=kwartalna.termin, opis="Zaliczka ryczałtu za kwartał", data_ustawowa=kwartalna.termin
+                    ),
+                    dzisiaj,
+                    _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_RYCZALTU, okres),
+                    brakuje=brakuje,
+                )
+            )
     else:
         # Tor ksiąg: deklaracja rozliczeniowa PŁATNIKA składek. Dzień
         # terminu bierze z formy prawnej podmiotu (art. 47 ust. 1 u.s.u.s.:

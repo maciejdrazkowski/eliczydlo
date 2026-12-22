@@ -28,6 +28,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import zasiej_koszt_kpir, zasiej_zbieg_tytulow
@@ -346,3 +347,45 @@ def test_zaliczki_cit_po_cit8_zostaja_a_odsetki_licza_sie_do_zlozenia_albo_konca
     assert po_zlozeniu.odsetki_do == date(2027, 4, 15)
     assert po_zlozeniu.brakuje == Decimal("60000")
     assert po_zlozeniu.transze == bez_zlozenia.transze
+
+
+def test_zaliczka_ryczaltu_za_kwartal_jest_na_liscie_po_terminie(tmp_path, conn, monkeypatch):
+    # Ryczałt z wpłatami kwartalnymi od 01.01.2026. Zaliczka za I kwartał z ewidencji (uslugi.ryczalt) 4 000 zł, termin
+    # 20.04.2026 (poniedziałek), bez wpłat. Dziś 10.05.2026: zaliczka jest na liście jako zaległa z kwotą z uslugi.ryczalt.
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="ryczalt",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        zaliczki_sposob="kwartalne",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    monkeypatch.setattr(
+        uslugi_ryczalt,
+        "zaliczka_kwartalna",
+        lambda _cfg, _conn, *, rok, kwartal, kurs_euro: SimpleNamespace(
+            zaliczka=Decimal("4000"), termin=date(2026, 4, 20)
+        ),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path, rok=2026), conn, dzisiaj=date(2026, 5, 10))
+
+    ryczalt = [p for p in wynik.pozycje if p.obowiazek.startswith("Ryczałt")]
+    assert [(p.okres, p.termin, p.brakuje) for p in ryczalt] == [
+        ("2026-03", date(2026, 4, 20), Decimal("4000"))
+    ]
+
+
+def test_dra_wlasciciela_nie_zada_sie_za_miesiac_po_koncu_dzialalnosci(tmp_path, conn):
+    # JDG od 01.01.2026 do 28.02.2026, bez osób zgłoszonych. Za styczeń i luty DRA za siebie się należy. Za marzec,
+    # który jest po zakończeniu, termin 20.04.2026 minął, ale DRA nie ma: po końcu nie ma składek za ten miesiąc.
+    wynik = uslugi_zaleglosci.zaleglosci(
+        _cfg(tmp_path, koniec=date(2026, 2, 28), rok=2026), conn, dzisiaj=date(2026, 5, 10)
+    )
+
+    dra = {z.okres for z in wynik.pozycje if z.obowiazek == "ZUS DRA" and z.czego_brak == "złożenie"}
+    assert dra == {"2026-01", "2026-02"}
