@@ -243,3 +243,19 @@ def test_termin_zwua_wlasciciela_wiedzie_do_osoby_i_umowy(tmp_path, conn):
     zwua = [p for p in pozycje if p.tytul.startswith("ZUS ZWUA")]
 
     assert zwua and all(p.cel_nawigacji == "Osoby i umowy" for p in zwua)
+
+
+def test_zaleglosci_z_miesiaca_konca_dzialalnosci_pokazuje_skrzynka(tmp_path, conn, kontekst):
+    """Koniec działalności 30.09.2027. Zaległości za ten miesiąc mają okres `2027-09` (RRRR-MM), więc Skrzynka je
+    pokazuje. Z pełną datą `"2027-09-28" > "2027-09"` odrzucała je jako po końcu podmiotu. ZUA z umowy od 28.09.2027: termin
+    5.10.2027 (wtorek). ZWUA: 30.09 + 7 dni = 7.10.2027 (czwartek). Dzień kontroli: 8.10.2027."""
+    cfg = _jdg_z_okresem(tmp_path, conn, koniec=date(2027, 9, 30))
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-09-28")
+    assert date(2027, 10, 5).weekday() == 1 and date(2027, 10, 7).weekday() == 3
+
+    pozycje = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 10, 8)).pozycje
+
+    zua = [p for p in pozycje if p.tytul == f"Po terminie: ZUS ZUA, umowa nr {umowa_id} za 2027-09"]
+    zwua = [p for p in pozycje if p.tytul == "Po terminie: ZUS ZWUA właściciela za 2027-09"]
+    assert [p.termin for p in zua] == [date(2027, 10, 5)]
+    assert [p.termin for p in zwua] == [date(2027, 10, 7)]

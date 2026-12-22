@@ -714,7 +714,7 @@ def _zalegle_zgloszenia_zus(
             _pozycja(
                 f"ZUS ZUA, umowa nr {umowa.id}",
                 "złożenie",
-                umowa.obowiazuje_od.isoformat(),
+                umowa.obowiazuje_od.strftime("%Y-%m"),
                 terminarz_model.Termin(data=termin, opis=opis, data_ustawowa=ustawowy),
                 dzisiaj,
                 f"Zgłoś: python -m eliczydlo zus zgloszenie --rodzaj ZUA --umowa {umowa.id}; złożone poza programem "
@@ -732,7 +732,7 @@ def _zalegle_zgloszenia_zus(
                 _pozycja(
                     "ZUS ZWUA właściciela",
                     "złożenie",
-                    koniec.isoformat(),
+                    koniec.strftime("%Y-%m"),
                     terminarz_model.Termin(data=termin, opis=opis, data_ustawowa=ustawowy),
                     dzisiaj,
                     "Zgłoś: python -m eliczydlo zus wyrejestrowanie --przyczyna <kod z załącznika nr 24>; złożone poza "
