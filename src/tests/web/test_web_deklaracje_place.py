@@ -695,7 +695,6 @@ def test_odsetki_wspolnika_zapisuja_19_procent(klient, konto, csrf_sesji, ustawi
     assert wiersze(ustawienia, "SELECT pit_grosze FROM odsetki_wspolnika") == [(95000,)]
 
 
-@pokrywa_mutacje("zapisz_odsetki_wspolnika")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_odsetki_od_odbiorcy_z_certyfikatem_pokazuja_ostrzezenie_o_stawce_z_umowy(
     klient, konto, csrf_sesji, ustawienia
@@ -993,7 +992,6 @@ def test_jdg_ustawia_rezydencje_zleceniobiorcy_i_widzi_ift1r_za_rok(
     assert "Odsetki od pożyczki wspólnika" not in widoczny
 
 
-@pokrywa_mutacje("zapisz_rezydencje_odbiorcy")
 def test_jdg_lista_przed_rezydencja_pokazuje_pytanie_o_wyplate_z_umowy(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
 ):
@@ -1012,7 +1010,6 @@ def test_jdg_lista_przed_rezydencja_pokazuje_pytanie_o_wyplate_z_umowy(
 # zostaje przy tym samym tokenie, a kolejne wysłanie z innymi danymi jest nowym zapisem (skrót danych).
 
 
-@pokrywa_mutacje("zapisz_pit4r")
 def test_zapis_pit4r_bez_przeladowania_daje_wydruk_i_nowy_token(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
 ):
@@ -1027,7 +1024,6 @@ def test_zapis_pit4r_bez_przeladowania_daje_wydruk_i_nowy_token(
     bez_nowego_tokenu(odp.text)
 
 
-@pokrywa_mutacje("wystaw_pit11")
 def test_wystawienie_pit11_bez_przeladowania_daje_wynik_i_nowy_token(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
 ):
@@ -1046,7 +1042,6 @@ def test_wystawienie_pit11_bez_przeladowania_daje_wynik_i_nowy_token(
     bez_nowego_tokenu(odp.text)
 
 
-@pokrywa_mutacje("zapisz_dywidende")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_dywidenda_bez_przeladowania_pokazuje_podatek_i_nowy_token(klient, konto, csrf_sesji, ustawienia):
     odp = _post(
@@ -1069,7 +1064,6 @@ def test_dywidenda_bez_przeladowania_pokazuje_podatek_i_nowy_token(klient, konto
     bez_nowego_tokenu(odp.text)
 
 
-@pokrywa_mutacje("zapisz_odsetki_wspolnika")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_odsetki_bez_przeladowania_pokazuja_podatek_i_nowy_token(klient, konto, csrf_sesji, ustawienia):
     odp = _post(

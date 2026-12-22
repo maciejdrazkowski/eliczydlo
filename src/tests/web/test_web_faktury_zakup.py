@@ -2940,7 +2940,6 @@ def test_kazdy_cel_wyniku_na_ekranach_zakupu_ma_aria_live():
             assert re.search(rf'<[^>]*\bid="{cel}"[^>]*aria-live="polite"', szablon), (nazwa, cel)
 
 
-@pokrywa_mutacje("wycofaj_dostawe_art17")
 @JDG
 def test_wycofanie_dostawy_art17_na_stronie_bez_dostawy_to_odmowa_bez_zapisu(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
@@ -2962,7 +2961,6 @@ def test_wycofanie_dostawy_art17_na_stronie_bez_dostawy_to_odmowa_bez_zapisu(
     assert "dostawą z art. 17" in odp.text
 
 
-@pokrywa_mutacje("wycofaj_dostawe_art17")
 @JDG
 def test_wycofanie_dostawy_art17_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
@@ -2987,7 +2985,6 @@ def test_wycofanie_dostawy_art17_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem
     assert "id=998" in druga.text
 
 
-@pokrywa_mutacje("wycofaj_dostawe_art17")
 @JDG
 def _zapisz_dostawe_art17_zagraniczna(klient, csrf_sesji, ustawienia, baza_ksiegowa) -> None:
     """Zakup z art. 17 od dostawcy z Niemiec, netto 10 000,00 zł, jako faktura id 1, z zasianym KPiR."""
@@ -3085,7 +3082,6 @@ def test_wycofanie_dostawy_art17_wyslane_dwa_razy_stornuje_raz(
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed + 1
 
 
-@pokrywa_mutacje("wycofaj_dostawe_art17")
 @JDG
 def test_wycofana_dostawa_ma_znacznik_w_wierszu_listy_zakupow(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna

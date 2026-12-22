@@ -76,6 +76,11 @@ class EkranCzynnosciCywilnoprawne(QWidget):
 
         # Numer czynności bierze się z tej listy, bo tekst wpisu nie pokazuje numeru. Pusta lista wyłącza przycisk.
         self._wybor_wycofania = QComboBox()
+        # Pozycje pochodzą z bazy: bez tego najdłuższa z nich rozpycha całe okno.
+        self._wybor_wycofania.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self._wybor_wycofania.setMinimumContentsLength(24)
         self._przycisk_wycofaj = QPushButton("Wycofaj wybraną czynność")
         self._przycisk_wycofaj.setEnabled(False)
 
