@@ -4425,6 +4425,10 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     # jest po cichu gubiona (reguła 4: rozjazd okno/CLI to defekt).
     data_wystawienia = args.data or date.today()
     data_sprzedazy = args.data_sprzedazy or data_wystawienia
+    if getattr(args, "usluga_okresowa", False) and args.data_sprzedazy is None:
+        conn.close()
+        print("BŁĄD: usługa okresowa wymaga jawnej --data-sprzedazy (koniec okresu rozliczeniowego); program nie zgaduje tej daty.")
+        return 1
     try:
         sprzedawca_nip, sprzedawca_nazwa = formularze_faktury.sprzedawca_z_konfiguracji(cfg)
         zbuduj_dane = formularze_faktury.przygotuj_dane_faktury(
@@ -4443,6 +4447,8 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 tryb_vat=args.tryb_vat,
                 zwolnienie_sme_kraj=args.zwolnienie_sme,
                 usluga_budowlana=bool(getattr(args, "usluga_budowlana", False)),
+                usluga_art19a_5pkt4=bool(getattr(args, "usluga_art19a_5pkt4", False)),
+                usluga_okresowa=bool(getattr(args, "usluga_okresowa", False)),
                 termin_platnosci=args.termin,
                 waluta=args.waluta,
                 nabywca_kod_kraju=args.nabywca_kraj,
@@ -13731,6 +13737,8 @@ def _polecenie_faktury_cykliczne_dodaj(args: argparse.Namespace) -> int:
                 gtu=args.gtu or "",
                 tp=args.tp,
                 usluga_budowlana=args.usluga_budowlana,
+                usluga_art19a_5pkt4=args.usluga_art19a_5pkt4,
+                usluga_okresowa=args.usluga_okresowa,
                 co_ile_miesiecy=args.co_ile_miesiecy,
                 dzien_wystawienia=args.dzien,
                 od=od,
@@ -19181,6 +19189,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     wystaw_parser.add_argument(
+        "--usluga-art19a-5pkt4",
+        action="store_true",
+        help=(
+            "usługa z art. 19a ust. 5 pkt 4 ustawy o VAT (najem, dzierżawa, leasing, stała obsługa prawna "
+            "i biurowa, telekomunikacja, ochrona, dystrybucja): obowiązek z wystawieniem faktury, a przy spóźnieniu "
+            "z terminem płatności (ust. 7). Wymaga --termin. Zaliczka nie rodzi obowiązku (ust. 8 pkt 2)."
+        ),
+    )
+    wystaw_parser.add_argument(
+        "--usluga-okresowa",
+        action="store_true",
+        help=(
+            "usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e ustawy o PIT): przychód w KPiR "
+            "na koniec okresu, czyli w --data-sprzedazy. Wymaga jawnej --data-sprzedazy."
+        ),
+    )
+    wystaw_parser.add_argument(
         "--tp",
         action="store_true",
         help="nabywca jest podmiotem powiązanym (art. 32 ust. 2 pkt 1 ustawy o VAT) — oznaczenie TP w rejestrze VAT",
@@ -19324,6 +19349,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
         dest="usluga_budowlana",
         action="store_true",
         help="pozycje są usługą budowlaną lub budowlano-montażową (obowiązek podatkowy z chwilą wystawienia faktury, art. 19a ust. 5 pkt 3 lit. a ustawy o VAT)",
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--usluga-art19a-5pkt4",
+        dest="usluga_art19a_5pkt4",
+        action="store_true",
+        help="pozycje są usługą z art. 19a ust. 5 pkt 4 ustawy o VAT (najem, dzierżawa, obsługa biurowa i podobne); wymaga --termin-dni",
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--usluga-okresowa",
+        dest="usluga_okresowa",
+        action="store_true",
+        help="pozycje są usługą rozliczaną w okresach rozliczeniowych (art. 14 ust. 1e ustawy o PIT): przychód na koniec okresu, czyli w dacie sprzedaży",
     )
     cykliczne_dodaj_parser.add_argument(
         "--co-ile-miesiecy", type=int, required=True, metavar="N", help="cykl w miesiącach, co najmniej 1"

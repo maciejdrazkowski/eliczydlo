@@ -108,7 +108,7 @@ def zaksieguj_przychod_z_faktury(
     # dacie wystawienia — przy usłudze wykonanej pod koniec miesiąca i
     # zafakturowanej w następnym przychód lądował o miesiąc za późno.
     dzien_przychodu = data_przychodu_pit(
-        dane.data_sprzedazy, dane.data_wystawienia
+        dane.data_sprzedazy, dane.data_wystawienia, okresowa=dane.usluga_okresowa
     )
     _wymagaj_przed_zakonczeniem(cfg, conn, dzien_przychodu)
     return kpir_model.zaksieguj_przychod(
@@ -308,6 +308,7 @@ SELECT
     f.rok               AS rok,
     f.data_wystawienia  AS data_wystawienia,
     f.data_sprzedazy    AS data_sprzedazy,
+    f.usluga_okresowa   AS usluga_okresowa,
     f.status            AS status,
     f.nr_ksef           AS nr_ksef,
     COALESCE(f.netto_pln_kpir, f.netto_przychodu, f.netto) AS netto,
@@ -396,9 +397,11 @@ def _faktury_z_wierszy(
             date.fromisoformat(surowa_sprzedaz) if surowa_sprzedaz is not None else None
         )
         # Miesiąc wpisu KPiR to miesiąc dnia przychodu, nie wystawienia (art. 14 ust. 1c PIT).
+        # Usługa okresowa bez daty sprzedaży nie ma dnia przychodu (koniec okresu): wiersz zostaje bez miesiąca.
+        okresowa = bool(w["usluga_okresowa"])
         miesiac = (
-            okres_miesieczny(dzien_przychodu_faktury(data_sprzedazy, data_wystawienia))
-            if data_wystawienia
+            okres_miesieczny(dzien_przychodu_faktury(data_sprzedazy, data_wystawienia, okresowa=okresowa))
+            if data_wystawienia and (data_sprzedazy is not None or not okresowa)
             else None
         )
         wynik.append(
@@ -539,6 +542,15 @@ def dokoncz_ksiegowanie(
         # Dzień przychodu liczy się z dat faktury tą samą funkcją co przy
         # zwykłym wystawieniu (art. 14 ust. 1c PIT), nie z daty wystawienia:
         # po rozdzieleniu dat domknięcie wpisywało przychód w miesiącu wystawienia.
+        okresowa = bool(
+            conn.execute("SELECT usluga_okresowa FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+        )
+        if okresowa and faktura.data_sprzedazy is None:
+            raise FakturyError(
+                f"Faktura {faktura.numer} (id={faktura.faktura_id}) jest rozliczana w okresach, ale nie ma daty "
+                "sprzedaży, czyli końca okresu rozliczeniowego. Uzupełnij datę sprzedaży na fakturze.",
+                kod="faktury.okresowa_bez_daty_sprzedazy",
+            )
         # Oznaczenia GTU i TP sprawdza się PRZED transakcją: brak ich to odmowa, która nie może zostawić
         # wpisu KPiR bez rejestru VAT. Przy fakturze zapisują się w transakcji tylko wtedy, gdy zasilamy rejestr.
         gtu_rejestru: frozenset[str] = frozenset()
@@ -549,7 +561,7 @@ def dokoncz_ksiegowanie(
             # Rejestr VAT jest już zasilony: podane oznaczenia tylko się sprawdzają, niczego nie zapisują.
             rv_model.gtu_i_tp_faktury(conn, faktura.faktura_id, gtu=gtu, tp=tp)
 
-        dzien_przychodu = dzien_przychodu_faktury(faktura.data_sprzedazy, data_wystawienia)
+        dzien_przychodu = dzien_przychodu_faktury(faktura.data_sprzedazy, data_wystawienia, okresowa=okresowa)
         miesiac = okres_miesieczny(dzien_przychodu)
 
         kpir_wpis_id: int | None = None
@@ -937,7 +949,7 @@ def _ostrzezenie_zapisu_przychodu(dane: DaneFaktury, kpir_wpis_id: int | None) -
     if kpir_wpis_id is None:
         return None
     return terminarz_model.ostrzezenie_zapisu_przychodu(
-        okres_miesieczny(data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia)),
+        okres_miesieczny(data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia, okresowa=dane.usluga_okresowa)),
         zegar.teraz().date(),
     )
 
@@ -1082,8 +1094,9 @@ def _sprawdz_przychod_kpir_przed_numerem(cfg: Konfiguracja, conn: sqlite3.Connec
         conn,
         data_sprzedazy=dane.data_sprzedazy,
         data_wystawienia=dane.data_wystawienia,
+        okresowa=dane.usluga_okresowa,
     )
-    _wymagaj_nie_ryczalt(conn, data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia))
+    _wymagaj_nie_ryczalt(conn, data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia, okresowa=dane.usluga_okresowa))
 
 
 def wystaw_i_zaksieguj(
@@ -1224,7 +1237,7 @@ def wystaw_i_zaksieguj(
                     except (KpirError, FakturyError) as blad:
                         # Faktura jest już w KSeF: odmowa wraca wynikiem, rejestr VAT i PDF zostają.
                         # KPiR w złotych: dla faktury w walucie to przychód po kursie art. 11a ustawy o PIT.
-                        dzien_przychodu = data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia)
+                        dzien_przychodu = data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia, okresowa=dane.usluga_okresowa)
                         odmowa_kpir = _odmowa_kpir_po_wysylce(
                             blad,
                             faktura_id=wynik.faktura_id,
@@ -1273,7 +1286,7 @@ def wystaw_i_zaksieguj(
             eksport: list[Path] = []
             try:
                 # Rok numeru i rok dnia przychodu bywają różne (przełom roku), więc eksport obu lat.
-                lata = sorted({int(wynik.numer.split("/")[1]), data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia).year})
+                lata = sorted({int(wynik.numer.split("/")[1]), data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia, okresowa=dane.usluga_okresowa).year})
                 eksport = [plik for rok_pliku in lata for plik in eksportuj_po_zmianie(cfg, conn, rok_pliku)]
             except Exception as blad_eksportu:
                 niedokonczone.append(
