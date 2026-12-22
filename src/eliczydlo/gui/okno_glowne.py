@@ -1055,7 +1055,7 @@ class OknoGlowne(QMainWindow):
             self._watek.stan_kopii.connect(self._pasek_kopii.ustaw_stan)
             self._ekran_pulpit.ustaw_stan_kopii(self._watek.aktualny_stan_kopii)
             self._watek.stan_kopii.connect(self._ekran_pulpit.ustaw_stan_kopii)
-            self._watek.kopia_odswiezona.connect(self._odswiez_dane)
+            self._watek.kopia_odswiezona.connect(self._kopia_odswiezona)
             self._pasek_kopii.odswiez_zadano.connect(self._watek.odswiez_kopie)
         router = self._watek.router_bledow
         router.zarejestruj(_POL_PULPIT, self._blad)
@@ -1123,6 +1123,12 @@ class OknoGlowne(QMainWindow):
             self._ekran_korespondencja_urzedu.odswiez()
         elif ekran is self._ekran_kartoteka_placowa:
             self._ekran_kartoteka_placowa.odswiez()
+
+    def _kopia_odswiezona(self) -> None:
+        """Kopia z serwera zastąpiła dane: ekrany czytające z kopii czyszczą się przez `PowlokaEkranu`,
+        a potem czytają od nowa. Sygnał idzie najpierw, żeby czyszczenie nie zjadło świeżych zleceń."""
+        self.kontekst_powloki.kopia_odswiezona.emit()
+        self._odswiez_dane()
 
     def _odswiez_dane(self) -> None:
         rok = self._stan.rok_podatkowy

@@ -465,3 +465,29 @@ def test_watek_bez_powloki_odmawia_zamiast_stemplowac_podmiotem_z_konfiguracji(
         "komunikat odmowy podaje NIP z config.toml, czyli podpowiada tę "
         "samą wartość zastępczą, którą właśnie usunięto"
     )
+
+
+# --------------------------------------------------------------------
+# Część E — odświeżona kopia z serwera czyści ekran z danymi z kopii
+# --------------------------------------------------------------------
+
+
+def test_odswiezona_kopia_czysci_ekran_z_lista_jak_zmiana_podmiotu(
+    qtbot, cfg, watek, okno_z_powloka
+):
+    """Kopia z serwera zastępuje dane, na których stoi ekran. Po `kopia_odswiezona` okna ekran z
+    listą czyści się tak samo jak przy zmianie podmiotu, więc przycisk nie wysyła na widoku sprzed
+    odświeżenia. Kontrola pozytywna: przed sygnałem są dwa wiersze z odpowiedzi bieżącej kopii."""
+    ekran = EkranSrodkiTrwale(cfg, watek, okno_z_powloka)
+    atrapa = _AtrapaZleceniodawcy()
+    ekran._kontekst.wyslij(atrapa, _POL_SRODKI, lambda: None)
+    ekran._wynik_gotowy(_POL_SRODKI, _srodki(2))
+    assert ekran._model.rowCount() == 2, (
+        "odpowiedź bieżącej kopii nie trafiła na ekran — kontrola pozytywna nie przechodzi"
+    )
+
+    okno_z_powloka.kontekst_powloki.kopia_odswiezona.emit()
+
+    assert ekran._model.rowCount() == 0, (
+        "odświeżenie kopii nie wyczyściło ekranu — dane sprzed kopii nadal widać i można je wysłać"
+    )

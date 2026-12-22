@@ -353,6 +353,13 @@ class PowlokaEkranu:
             self._wlasny.przelacz_podmiot(self._okno.entity_id)
         return self._wlasny
 
+    def _po_odswiezeniu_kopii(self) -> None:
+        """Kopia z serwera zastąpiła dane, na których stoi ekran: ekran czyści się tak samo jak przy
+        zmianie podmiotu (`na_zmiane_podmiotu`), a odczyt idzie od nowa z nowej kopii. Bez tego
+        przycisk wysyłki działałby na widoku sprzed odświeżenia."""
+        if self._na_zmiane_podmiotu is not None and self._wlasny is not None:
+            self._na_zmiane_podmiotu(self._wlasny.entity_id)
+
     def _zwiaz(self) -> None:
         self._okno = znajdz_powloke(self._widget)
         podmiot = (
@@ -368,6 +375,7 @@ class PowlokaEkranu:
             self._wlasny.podmiot_zmieniony.connect(self._na_zmiane_podmiotu)
         if self._okno is not None:
             self._okno.podmiot_zmieniony.connect(self._wlasny.przelacz_podmiot)
+            self._okno.kopia_odswiezona.connect(self._po_odswiezeniu_kopii)
         # Wątek dostaje kontekst OKNA, nie ten własny: koperta ma być
         # stemplowana podmiotem, który użytkownik widzi w nagłówku, a
         # `OknoGlowne` zleca pobrania pulpitu i księgi zanim którykolwiek
