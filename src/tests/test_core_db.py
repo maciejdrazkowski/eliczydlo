@@ -284,6 +284,13 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0294_jpk_kwota_zlozonego_pliku",
         "0295_konto_w_sprawozdaniu",
         "0296_korekta_pit11",
+        "0304_pojazd_podstawy_konstrukcja_odprzedaz",
+        "0310_zly_dlug_czesci_wplat",
+        "0313_chorobowa_wspolnika",
+        "0316_faktura_gtu_tp",
+        "0325_numer_dowodu_dekretu",
+        "0339_stan_zatwierdzonych_pozycji",
+        "0369_kod_nfz_i_rezydencja_na_wyplacie",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
