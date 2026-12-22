@@ -647,14 +647,26 @@ def _pozycje_zamkniec(
 # --- źródło 3: terminy skarbowe --------------------------------------------
 
 
-#: Dopisek do terminów, których plik program W OGÓLE NIE WYTWARZA
-#: (CIT-8, sprawozdanie finansowe). Bez tego zdania pozycja w skrzynce brzmiałaby jak
-#: przypomnienie o kliknięciu w programie, a właściciel musi zrobić ten
-#: dokument POZA nim i wrócić z potwierdzeniem.
+#: Dopisek do terminów, których plik program W OGÓLE NIE WYTWARZA (TPR). Bez tego zdania pozycja
+#: w skrzynce brzmiałaby jak przypomnienie o kliknięciu w programie, a właściciel musi zrobić ten
+#: dokument POZA nim i wrócić z potwierdzeniem. CIT-8 i e-Sprawozdanie program wytwarza, więc dostają
+#: polecenie eksportu (`_zdanie_z_generatorem`), a nie ten dopisek.
 _DOPISEK_BRAK_GENERATORA = (
     "Program nie wytwarza tego pliku — po złożeniu odnotuj je poleceniem "
     "`zlozenia dodaj`."
 )
+
+
+def _zdanie_z_generatorem(polecenie: str) -> str:
+    """Zdanie dokumentu, który program wytwarza: podaje polecenie eksportu i odnotowanie złożenia."""
+    return f"Plik wytwarza program: `{polecenie}`; po złożeniu odnotuj go poleceniem `zlozenia dodaj`."
+
+
+def _zdanie_sprawozdania(okres: ksiegi_model.OkresObrotowy) -> str:
+    """e-Sprawozdanie program wytwarza tylko za okres kończący się 31.12 (`ksiegi sprawozdanie xml`)."""
+    if okres.data_do == date(okres.data_do.year, 12, 31):
+        return _zdanie_z_generatorem(f"python -m eliczydlo ksiegi sprawozdanie xml --rok {okres.data_do.year}")
+    return _DOPISEK_BRAK_GENERATORA
 
 
 def _koniec_miesiaca(rok: int, miesiac: int) -> date:
@@ -1043,6 +1055,31 @@ _BRAK_KARTOTEKI_CIT = _BrakTerminu(
 )
 
 
+#: Spółka na ryczałcie od dochodów spółek nie podlega CIT na zasadach art. 19 (art. 28h ust. 1 ustawy o CIT),
+#: więc jej zaliczek CIT i CIT-8 program nie liczy. To powód, nie termin: pozycja nie wpisuje żadnej daty.
+_BRAK_RYCZALT_CIT = _BrakTerminu(
+    identyfikator="termin:cit-ryczalt-poza-programem",
+    tytul="Ryczałt od dochodów spółek: zaliczki CIT i CIT-8 poza programem",
+    zdanie=(
+        "Spółka jest na ryczałcie od dochodów spółek (art. 28h ust. 1 ustawy o CIT), więc nie podlega "
+        "opodatkowaniu na zasadach art. 19. Program nie liczy jej zaliczek CIT ani CIT-8: rozlicza je poza programem."
+    ),
+    cel_nawigacji="Podatek CIT",
+    naprawa=(
+        "Nic do zrobienia w programie. Jeśli status w kartotece jest zły, popraw go: "
+        "python -m eliczydlo cit profil ustal --od <RRRR-MM-DD> "
+        "--status <maly|rozpoczynajacy|pozostaly|ryczalt> --zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
+    ),
+)
+
+
+def _spolka_ryczalt(conn: sqlite3.Connection, dzisiaj: date) -> bool:
+    """Kartoteka CIT obowiązująca dziś to ryczałt od dochodów spółek. Bez kartoteki odpowiedź brzmi nie;
+    brak kartoteki zgłasza zaliczka (`_BRAK_KARTOTEKI_CIT`)."""
+    profil = uslugi_cit.profil_lub_brak(conn, na_dzien=dzisiaj)
+    return profil is not None and profil.status_podatnika == "ryczalt"
+
+
 def _brak_okresu_na_dzis(dzisiaj: date) -> _BrakTerminu:
     """Okresy w bazie SĄ, ale dzisiejszy dzień do żadnego nie należy —
     luka między okresami albo dzień sprzed pierwszego z nich. Zaliczka
@@ -1089,6 +1126,8 @@ def _termin_zaliczki_cit(
     Zaliczka za ostatni miesiąc albo kwartał roku podatkowego ma termin już w następnym roku, więc
     najpierw liczą się miesiące okresu, który skończył się przed `dzisiaj`. Odpada on, gdy odnotowano
     złożenie CIT-8 za ten okres: zaliczki za ostatni miesiąc wtedy się nie wpłaca (art. 25 ust. 1a ustawy o CIT)."""
+    if _spolka_ryczalt(conn, dzisiaj):
+        return None, _BRAK_RYCZALT_CIT
     zakonczone = [o for o in ksiegi_model.okresy(conn) if o.data_do < dzisiaj]
     if zakonczone:
         poprzedni = max(zakonczone, key=lambda o: o.data_do)
@@ -1429,13 +1468,16 @@ def _terminy_spolki(
         if o.data_do < dzisiaj and (o == zakonczony or _termin_cit8(o.data_do) >= dzisiaj)
     ]:
         # Złożenie nieodrzucone za rok okresu zdejmuje termin; naprawa podaje rodzaj i rok wprost.
+        # CIT-8 spółki na ryczałcie jest poza programem (`_BRAK_RYCZALT_CIT`), więc termin się nie wpisuje.
         rok = str(zamkniety.data_od.year)
-        if not zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, rok):
+        if not _spolka_ryczalt(conn, dzisiaj) and not zlozenia_model.zlozono_warunkiem(
+            conn, zlozenia_model.WARUNEK_CIT8, rok
+        ):
             przesuwane.append(
                 (
                     _termin_cit8(zamkniety.data_do),
                     f"CIT-8 za okres obrotowy {zamkniety.nazwa} — złożenie do "
-                    f"urzędu skarbowego\n{_DOPISEK_BRAK_GENERATORA}",
+                    f"urzędu skarbowego\n{_zdanie_z_generatorem(f'python -m eliczydlo cit cit8 eksport --rok {rok}')}",
                     _polecenie_zlozenia("CIT-8", rok),
                 )
             )
@@ -1444,7 +1486,7 @@ def _terminy_spolki(
                 (
                     _termin_sprawozdania(zamkniety.data_do),
                     f"Sprawozdanie finansowe za okres obrotowy {zamkniety.nazwa} — "
-                    f"sporządzenie i podpisanie\n{_DOPISEK_BRAK_GENERATORA}",
+                    f"sporządzenie i podpisanie\n{_zdanie_sprawozdania(zamkniety)}",
                     _polecenie_zlozenia("'Sprawozdanie finansowe'", rok),
                 )
             )
@@ -5181,7 +5223,7 @@ def _pozycja_vat_ue(za: str, rodzaj: str, dzisiaj: date) -> PozycjaSkrzynki:
         cel_nawigacji="VAT i JPK",
         naprawa=(
             f"python -m eliczydlo vat-ue generuj --okres {za} --rodzaj {rodzaj}; "
-            f"po złożeniu: python -m eliczydlo vat-ue zloz --okres {za} --sha256 <skrót>"
+            f"po złożeniu: python -m eliczydlo vat-ue zloz --okres {za} --zlozono RRRR-MM-DD --sha256 <skrót>"
         ),
     )
 
@@ -5588,11 +5630,11 @@ def _pozycje_progu_skali(
         )
     if prog is None:
         return ()
-    stan = uslugi_kontrole.stan_progu_skali(prog.dochod_narastajaco, prog.prog)
+    stan = uslugi_kontrole.stan_progu_skali(prog.dochod_po_stracie_narastajaco, prog.prog)
     if stan == "brak":
         return ()
     kwoty = (
-        f"Dochód narastająco {prog.dochod_narastajaco} zł, próg skali "
+        f"Dochód narastająco po odliczeniu straty {prog.dochod_po_stracie_narastajaco} zł, próg skali "
         f"{prog.prog} zł (art. 27 ust. 1 ustawy o PIT, wartość z rejestru "
         f"reguł): do progu zostało {prog.pozostalo} zł. Progi powiadomienia "
         "(80 i 95 procent) to decyzja programu, nie przepis."
