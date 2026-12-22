@@ -11428,6 +11428,11 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
                 print(f"Numer EX: {zw.numer_ex}")
                 print(f"Państwa: {', '.join(zw.panstwa)}")
                 print(f"Od: {zw.od.isoformat()}")
+                for okres in zw.okresy:
+                    if okres.do is not None:
+                        print(f"Państwo {okres.kod} po rezygnacji: zwolnienie do {okres.do.isoformat()} włącznie.")
+                if zw.numer_do is not None:
+                    print(f"Numer EX dezaktywowany: ostatni dzień {zw.numer_do.isoformat()}.")
             if args.rok is not None:
                 stan = polecenia.pobierz_stan_sme(
                     cfg, conn, rok=args.rok, kontekst=_kontekst(cfg, f"sme pokaz {args.rok}")
@@ -11461,6 +11466,21 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, f"sme ustaw {args.ex}"),
             )
             print(f"Zapisano numer EX {zw.numer_ex} dla państw {', '.join(zw.panstwa)} od {zw.od.isoformat()}.")
+            return 0
+        if args.sme_polecenie == "rezygnacja":
+            zw = polecenia.rezygnuj_zwolnienie_sme(
+                cfg,
+                conn,
+                panstwa_tekst=args.panstwa,
+                zlozono_tekst=args.zlozono,
+                kontekst=_kontekst(cfg, f"sme rezygnacja {args.panstwa}"),
+            )
+            for kod in args.panstwa.split(","):
+                okres = zw.panstwo(kod.strip().upper())
+                if okres is not None and okres.do is not None:
+                    print(f"Rezygnacja z {okres.kod}: zwolnienie do {okres.do.isoformat()} włącznie.")
+            if zw.numer_do is not None:
+                print(f"Numer EX {zw.numer_ex} dezaktywowany: ostatni dzień {zw.numer_do.isoformat()}.")
             return 0
         if args.sme_polecenie == "kurs":
             polecenia.zapisz_kurs_euro_sme(
@@ -18324,6 +18344,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
     sme_ustaw_parser.add_argument(
         "--od", required=True, metavar="RRRR-MM-DD", help="dzień, od którego numer EX obowiązuje"
     )
+    sme_rezygnacja_parser = sme_sub.add_parser(
+        "rezygnacja",
+        help="rezygnacja ze zwolnienia w państwach: skuteczna od pierwszego albo drugiego miesiąca następnego kwartału (art. 113b ust. 10)",
+    )
+    sme_rezygnacja_parser.add_argument(
+        "--panstwa", required=True, metavar="DE,CZ", help="państwa, z których rezygnujesz, po przecinku"
+    )
+    sme_rezygnacja_parser.add_argument(
+        "--zlozono", required=True, metavar="RRRR-MM-DD", help="dzień, w którym zgłoszono rezygnację w urzędzie"
+    )
     sme_pokaz_parser = sme_sub.add_parser(
         "pokaz", help="wypisz numer EX i państwa; z --rok także kurs, obrót i limit roku"
     )
@@ -23500,6 +23530,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     if args.polecenie == "sme" and args.sme_polecenie == "pokaz":
         return _polecenie_sme(args)
     if args.polecenie == "sme" and args.sme_polecenie == "ustaw":
+        return _polecenie_sme(args)
+    if args.polecenie == "sme" and args.sme_polecenie == "rezygnacja":
         return _polecenie_sme(args)
     if args.polecenie == "sme" and args.sme_polecenie == "kurs":
         return _polecenie_sme(args)

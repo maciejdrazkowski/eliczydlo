@@ -729,6 +729,82 @@ def test_skrzynka_przekroczenie_z_grudnia_pokazuje_sie_w_styczniu(cfg, conn):
 # --- waluta inna niż PLN i EUR: odmowa z komunikatem, a nie przeliczenie kursem NBP -------------
 
 
+def test_skutecznosc_rezygnacji_wedlug_miesiaca_zgloszenia():
+    """Art. 113b ust. 10: zgłoszenie w 1. albo 2. miesiącu kwartału działa od 1. miesiąca następnego kwartału,
+    w ostatnim od 2. miesiąca. Ręcznie: maj to 2. miesiąc II kwartału, więc od 1.07; marzec to ostatni miesiąc I kwartału,
+    więc od 1.05; listopad to 2. miesiąc IV kwartału, więc od 1.01.2027; grudzień to ostatni, więc od 1.02.2027."""
+    assert uslugi_sme.skutecznosc_rezygnacji(date(2026, 5, 10)) == date(2026, 7, 1)
+    assert uslugi_sme.skutecznosc_rezygnacji(date(2026, 3, 31)) == date(2026, 5, 1)
+    assert uslugi_sme.skutecznosc_rezygnacji(date(2026, 11, 3)) == date(2027, 1, 1)
+    assert uslugi_sme.skutecznosc_rezygnacji(date(2026, 12, 15)) == date(2027, 2, 1)
+
+
+def test_rezygnacja_z_jednego_panstwa_konczy_je_i_odmawia_faktury_po_dniu_skutecznosci(cfg, conn):
+    """Zgłoszone 10.05.2026, skuteczne od 1.07.2026, więc DE działa do 30.06.2026 włącznie. CZ zostaje, numer EX
+    nie jest dezaktywowany. Faktura DE z 1.07 odmawia, a z 30.06 przechodzi."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+    zw = uslugi_sme.rezygnuj_zwolnienie(
+        conn, panstwa=["DE"], zlozono=date(2026, 5, 10), kontekst=kontekst_testowy("test")
+    )
+    assert zw.panstwa == ("CZ",)
+    assert zw.numer_do is None
+    assert zw.panstwo("DE").do == date(2026, 6, 30)
+    with pytest.raises(FakturyError, match="przestało obowiązywać 30.06.2026"):
+        uslugi_sme.zastosuj_zwolnienie(
+            conn, _faktura_sme("FV/2026/7", dzien=date(2026, 7, 1), netto="1000.00"), "FV/2026/7"
+        )
+    dane = uslugi_sme.zastosuj_zwolnienie(
+        conn, _faktura_sme("FV/2026/8", dzien=date(2026, 6, 30), netto="1000.00"), "FV/2026/8"
+    )
+    assert dane.zwolnienie_sme_ex == NUMER_EX
+
+
+def test_rezygnacja_ze_wszystkich_panstw_dezaktywuje_numer_ex(cfg, conn):
+    """Zgłoszone 10.05.2026 w DE i CZ: numer EX dezaktywowany, ostatni dzień ważności 30.06.2026 (art. 113b ust. 11).
+    Ponowny zapis tego samego numeru odmawia: nowy numer nadaje naczelnik."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    zw = uslugi_sme.rezygnuj_zwolnienie(
+        conn, panstwa=["DE", "CZ"], zlozono=date(2026, 5, 10), kontekst=kontekst_testowy("test")
+    )
+    assert zw.panstwa == ()
+    assert zw.numer_do == date(2026, 6, 30)
+    with pytest.raises(NieprawidloweDaneError, match="został dezaktywowany"):
+        uslugi_sme.zapisz_zwolnienie(
+            conn, numer_ex=NUMER_EX, panstwa=["DE"], od=date(2026, 7, 1), kontekst=kontekst_testowy("test")
+        )
+
+
+def test_dopisanie_panstwa_nie_przesuwa_dnia_czynnych_panstw(cfg, conn):
+    """Numer z DE i CZ od 1.01.2026. Dopisanie AT od 1.06.2026 zostawia DE i CZ z 1.01.2026, a numer EX ma nadal 1.01.2026.
+    Dotąd jedna data nadpisywała wszystkie państwa."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    zw = uslugi_sme.zapisz_zwolnienie(
+        conn, numer_ex=NUMER_EX, panstwa=["DE", "CZ", "AT"], od=date(2026, 6, 1), kontekst=kontekst_testowy("test")
+    )
+    assert {p.kod: p.od for p in zw.okresy} == {"AT": date(2026, 6, 1), "CZ": date(2026, 1, 1), "DE": date(2026, 1, 1)}
+    assert zw.od == date(2026, 1, 1)
+
+
+def test_ponowny_zapis_bez_czynnego_panstwa_odmawia(cfg, conn):
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    with pytest.raises(NieprawidloweDaneError, match="CZ mają czynne zwolnienie"):
+        uslugi_sme.zapisz_zwolnienie(
+            conn, numer_ex=NUMER_EX, panstwa=["DE"], od=date(2026, 6, 1), kontekst=kontekst_testowy("test")
+        )
+    assert uslugi_sme.zwolnienie(conn).panstwa == ("CZ", "DE")
+
+
+def test_rezygnacja_przed_startem_panstwa_odmawia(cfg, conn):
+    """Zwolnienie w DE od 1.08.2026. Zgłoszenie 10.05.2026 dałoby koniec 30.06.2026, czyli przed startem: odmowa."""
+    _zwolnienie(cfg, conn, od=date(2026, 8, 1), panstwa=("DE",))
+    with pytest.raises(NieprawidloweDaneError, match="przed dniem, od którego"):
+        uslugi_sme.rezygnuj_zwolnienie(
+            conn, panstwa=["DE"], zlozono=date(2026, 5, 10), kontekst=kontekst_testowy("test")
+        )
+    assert uslugi_sme.zwolnienie(conn).panstwo("DE").do is None
+
+
 def test_eksport_do_panstwa_spoza_ue_liczy_sie_w_polsce(cfg, conn):
     """Eksport 0 EX do USA: towar wysyłany z Polski jest opodatkowany w Polsce (art. 22 ust. 1 pkt 1 ustawy o VAT),
     więc miejscem opodatkowania jest terytorium UE i sprzedaż wchodzi do obrotu (art. 113a ust. 1 pkt 1).

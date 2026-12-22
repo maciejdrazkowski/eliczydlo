@@ -11867,6 +11867,24 @@ def zapisz_zwolnienie_sme(
     )
 
 
+def rezygnuj_zwolnienie_sme(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    panstwa_tekst: str,
+    zlozono_tekst: str,
+    kontekst: Kontekst,
+) -> uslugi_sme.Zwolnienie:
+    """Rezygnacja ze zwolnienia w państwach (kody po przecinku), zgłoszona dnia `zlozono_tekst` (art. 113b ust. 7 pkt 2
+    i ust. 10). Dzień skuteczności liczy usługa z daty zgłoszenia. Okno, strona i CLI przekazują napisy."""
+    return uslugi_sme.rezygnuj_zwolnienie(
+        conn,
+        panstwa=[kod for kod in panstwa_tekst.split(",") if kod.strip()],
+        zlozono=_data_sme(zlozono_tekst, "zlozono"),
+        kontekst=kontekst,
+    )
+
+
 def zapisz_kurs_euro_sme(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

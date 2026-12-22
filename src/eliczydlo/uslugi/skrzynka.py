@@ -4205,9 +4205,11 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
     # (`sme zlozenie`) znika ze Skrzynki.
     for rok_kwartalu in (rok - 1, rok):
         for kwartal in (1, 2, 3, 4):
-            koniec = uslugi_sme.granice_kwartalu(rok_kwartalu, kwartal)[1]
+            poczatek, koniec = uslugi_sme.granice_kwartalu(rok_kwartalu, kwartal)
             termin_kw = uslugi_sme.termin_informacji_kwartalnej(rok_kwartalu, kwartal)
-            if koniec < zw.od or koniec >= dzisiaj or termin_kw.year < rok:
+            # Informacja jest za kwartał, w którym korzystano ze zwolnienia w jakimkolwiek państwie (ust. 14).
+            korzystano = any(p.od <= koniec and (p.do is None or p.do >= poczatek) for p in zw.okresy)
+            if not korzystano or koniec >= dzisiaj or termin_kw.year < rok:
                 continue
             if uslugi_sme.informacja_zlozona(conn, rok=rok_kwartalu, kwartal=kwartal) is not None:
                 continue
