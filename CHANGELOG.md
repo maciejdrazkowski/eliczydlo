@@ -9,6 +9,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Zakup VAT: DokumentZakupu MK dostaje tylko faktura od dostawcy na metodzie kasowej (`P_16` = 1 w XML), a zakup nabywcy na metodzie kasowej idzie cząstkami z zapłat bez MK, także w JPK_V7M. Wiersz zakupu od dostawcy kasowego zapisany przed tą zmianą odmawia JPK za swój okres, dopóki nie zostanie zadekretowany ponownie po stornie.
 - Statusy VAT firm spółek: pole „wybierz” jest pierwsze, a poprawka wpisu nie zapisuje się bez wybranego statusu. Po zapisie i po zmianie firmy pola poprawki są puste.
 - Wspólnik spółki: odpowiedź o chorobowej nie ma domyślnej pozycji, usunięcie okresu wymaga potwierdzenia, a wybór okresu wypełnia jego daty w poprawce.
 - VAT RR: zmiana rolnika pokazuje zapisany rachunek i pusty zapis go nie kasuje. Usunięcie wymaga osobnego zaznaczenia.
