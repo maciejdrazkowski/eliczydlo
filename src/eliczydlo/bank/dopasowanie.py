@@ -1452,7 +1452,14 @@ def rozdziel_zaplate_zakupu(
                 raise BankError(
                     f"Przydział faktury id={faktura_id} musi być dodatni.", kod="bank.rozdzial_kwota"
                 )
-            _sprawdz_fakture_dopasowania(conn, "zakup", faktura_id, kwota_przydzialu, pozycja_id, "PLN")
+            faktura = conn.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
+            if faktura is not None and _dec(faktura[0]) <= 0:
+                raise BankError(
+                    f"Faktura id={faktura_id} ma brutto {faktura[0]} zł, więc nie przyjmuje zapłaty z rozdziału.",
+                    kod="bank.rozdzial_brutto_niedodatnie",
+                )
+            # Wydatek z wyciągu jest ujemny, a `_sprawdz_fakture_dopasowania` pyta o kierunek kwoty z wyciągu.
+            _sprawdz_fakture_dopasowania(conn, "zakup", faktura_id, -kwota_przydzialu, pozycja_id, "PLN")
             przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(conn, "zakup", faktura_id, kwota_przydzialu)
             if przekroczenie is not None:
                 raise BankError(przekroczenie, kod="bank.kasowa_przekroczenie_brutto")

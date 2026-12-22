@@ -149,3 +149,19 @@ def test_cofniecie_bez_rozdzialu_odmawia(conn):
         dop.cofnij_rozdzial_zakupu(conn, pozycja)
 
     assert blad.value.kod == "bank.brak_rozdzialu"
+
+
+def test_rozdzial_odmawia_fakture_z_brutto_niedodatnim(conn):
+    # Korekta zakupu (brutto -230,00 zł) i faktura za 0,00 zł nie są do zapłaty: rozdział odmawia przed zapisem.
+    korekta = _faktura_zakupu(conn, nr="K-KOR", brutto="-230.00")
+    zerowa = _faktura_zakupu(conn, nr="K-ZERO", brutto="0.00")
+    pozycja = _wydatek(conn, kwota="-230.00")
+
+    with pytest.raises(BankError) as blad:
+        dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=[(korekta, Decimal("230.00"))])
+    assert blad.value.kod == "bank.rozdzial_brutto_niedodatnie"
+
+    with pytest.raises(BankError) as blad_zerowej:
+        dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=[(zerowa, Decimal("230.00"))])
+    assert blad_zerowej.value.kod == "bank.rozdzial_brutto_niedodatnie"
+    assert _liczba_przydzialow(conn) == 0
