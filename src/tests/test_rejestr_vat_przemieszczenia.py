@@ -581,7 +581,8 @@ def test_powrot_towaru_jest_w_vat_ue_grupa4_z_p_cd_2_w_miesiacu_powrotu(cfg_i_ba
     assert b"<P_Cd>2</P_Cd>" in xml
     assert b"<P_Cd>1</P_Cd>" not in xml
     # Migracja 0290 pozwala zapisać flagę 2 przy grupie CO w tabeli informacji.
-    assert ("CO", 2) in conn.execute("SELECT grupa, flaga FROM vat_ue_informacja_pozycja").fetchall()
+    zapisane = [tuple(w) for w in conn.execute("SELECT grupa, flaga FROM vat_ue_informacja_pozycja")]
+    assert ("CO", 2) in zapisane
 
 
 def test_przejecie_w_terminie_zamyka_wysylke_i_blokuje_rozliczenie(cfg_i_baza):
