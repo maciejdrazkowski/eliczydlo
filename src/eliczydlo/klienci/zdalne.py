@@ -307,8 +307,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         # więc policzona lokalnie skrzynka ukrywałaby wygasający certyfikat zamiast go pokazać.
         # Bez połączenia okno woła `pobierz_skrzynke_pracy_z_kopii`, który to źródło zgłasza jako niesprawdzone.
         "pobierz_skrzynke_pracy",
-        # Odczyty VAT i rozliczeń czytają wpisy 89b oraz XML faktur (termin zakupu, zwolnienie SME, zaliczki).
-        # Ta sama liczba na kopii laptopa nie ma tych plików, więc zamiast odmowy albo ciszy liczy serwer.
+        # Odczyty, które przez `zbierz` i korekty art. 89b czytają XML faktur. Na kopii laptopa tych plików nie ma,
+        # więc odczyt tam odmawia albo po cichu gubi kwotę. Liczy je serwer.
         "pobierz_wyliczenia_miesiaca",
         "pobierz_platnosci_miesiaca",
         "pobierz_stan_rozliczenia_miesiaca",
