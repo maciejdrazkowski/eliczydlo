@@ -3127,8 +3127,9 @@ def _z_platnikiem(
 def _zobowiazania_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzisiaj: date | None
 ) -> tuple[ZobowiazanieDoZaplaty, ...]:
-    """Zaliczka PIT-4, zryczałtowany podatek z zleceń (PIT-8AR) i DRA za `okres` z zatwierdzonych
-    list płac. Firma bez takiej listy nie ma tych pozycji: nie ma wtedy czego płacić."""
+    """Zaliczka PIT-4, zryczałtowany podatek z zleceń (PIT-8AR) i DRA za `okres`. DRA JDG z osobami idzie
+    także bez wypłaty (z blokiem właściciela), a DRA spółki wymaga zatwierdzonej listy z wypłatą w `okres`.
+    Bez tego nie ma czego płacić w tych pozycjach."""
     # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
     from eliczydlo.uslugi import zus as uslugi_zus
 
@@ -3139,7 +3140,7 @@ def _zobowiazania_platnika(
     podatek_ryczaltu = uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn).get(okres)
     if podatek_ryczaltu is not None:
         pozycje.append(_zobowiazanie_pit8ar(cfg, conn, okres, podatek_ryczaltu, dzisiaj))
-    if uslugi_zus.dra_za_okres(conn, okres):
+    if uslugi_zus.dra_za_okres(cfg, conn, okres):
         pozycje.append(_zobowiazanie_dra(cfg, conn, okres, dzisiaj))
     return tuple(pozycje)
 
@@ -3389,8 +3390,8 @@ def platnosci_miesiaca(
     ## Zobowiązania płatnika
 
     Zaliczka PIT-4 i składki ZUS płatnika (DRA) dochodzą w obu torach przez
-    `_z_platnikiem`, nie przez gałęzie. Firma bez zatwierdzonej listy płac tych
-    pozycji nie dostaje. Kod QR, podsumowanie, prognoza i zaległości biorą je z
+    `_z_platnikiem`, nie przez gałęzie. Firma bez zatwierdzonej listy płac nie dostaje
+    zaliczki PIT-4 ani PIT-8AR, a DRA spółki bez takiej listy też nie. Kod QR, podsumowanie, prognoza i zaległości biorą je z
     tej samej funkcji albo z tych samych reguł (`uslugi.zus.dra_za_okres`,
     `terminarz.model.termin_pit4`)."""
     if uslugi_spolka.jest_spolka_cywilna(cfg):
@@ -3522,7 +3523,7 @@ def _skladka_zdrowotna_jdg(
     # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
     from eliczydlo.uslugi import zus as uslugi_zus
 
-    if uslugi_zus.dra_za_okres(conn, okres):
+    if uslugi_zus.dra_za_okres(cfg, conn, okres):
         try:
             return uslugi_zus.skladka_zdrowotna_wlasciciela_w_dra(cfg, conn, okres, dzien), ""
         except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
