@@ -402,6 +402,9 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("eliczydlo.podatki.skladki_spoleczne:OdmowaMiesiacaRecznego", "atrybuty"),
     ("eliczydlo.bledy:RozliczenieError", "atrybuty"),
     ("eliczydlo.core.plik_wyniku:PlikWynikuError", "atrybuty"),
+    # Okno sprawdza ją `isinstance` (kreator faktury), więc test rejestru wymaga jej tu tak samo jak
+    # klas z `bledy`. Odtwarzana z `kod` i treścią przez ten sam tryb `atrybuty`.
+    ("eliczydlo.klienci.zdalny_klient:OdmowaSerweraError", "atrybuty"),
 )
 
 
