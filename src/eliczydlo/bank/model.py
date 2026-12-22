@@ -244,15 +244,16 @@ def importuj(conn: sqlite3.Connection, pozycje: list[PozycjaWyciagu]) -> RaportI
     conn.row_factory = sqlite3.Row
     nowe_id: list[int] = []
     pominiete = 0
-    # Bez salda i referencji dwie prawdziwe takie same operacje mają jeden klucz. Druga w tym samym pliku dostaje
-    # więc numer kolejny, a ponowny import tego pliku daje te same numery i nadal niczego nie dopisuje.
+    # Bez salda dwie prawdziwe takie same operacje mają jeden klucz (referencja banku też może się powtórzyć).
+    # Druga w tym samym pliku dostaje więc numer kolejny, a ponowny import tego pliku daje te same numery i nic nie dopisuje.
+    # Pierwsze wystąpienie ma hash bazowy, więc wiersze zapisane wcześniej nie zmieniają klucza.
     wystapienia: dict[str, int] = {}
     with transakcja(conn):
         for pozycja in pozycje:
             bazowy = klucz_idempotencji(pozycja)
             hash_pozycji = bazowy
             numer = 1
-            if pozycja.saldo_po is None and not pozycja.nr_referencyjny_banku:
+            if pozycja.saldo_po is None:
                 numer = wystapienia[bazowy] = wystapienia.get(bazowy, 0) + 1
                 if numer > 1:
                     hash_pozycji = hashlib.sha256(f"{bazowy}|{numer}".encode()).hexdigest()

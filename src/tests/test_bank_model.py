@@ -278,6 +278,20 @@ def test_dwie_takie_same_operacje_w_jednym_pliku_daja_dwie_pozycje_bez_dubli_prz
     assert powtorka.pominiete_duplikaty == 2
 
 
+def test_dwie_operacje_z_ta_sama_referencja_bez_salda_daja_dwie_pozycje(conn):
+    # Ta sama data, kwota, opis i referencja banku, bez salda: dwie prawdziwe operacje. Ręcznie: pierwsza dostaje
+    # hash bazowy, druga hash z numerem 2, więc w bazie są dwa wiersze. Ponowny import nic nie dopisuje.
+    op = _przykladowa_pozycja(kwota=Decimal("-15.00"), saldo_po=None, opis="Oplata", nr_referencyjny_banku="REF7")
+
+    raport = bank_model.importuj(conn, [op, op])
+    assert len(raport.zaimportowane) == 2
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 2
+
+    powtorka = bank_model.importuj(conn, [op, op])
+    assert powtorka.zaimportowane == ()
+    assert powtorka.pominiete_duplikaty == 2
+
+
 # Pozycje zapisane starym parserem: rachunek surowo (ukośnik, sufiks waluty), opis z jedną spacją w miejscu
 # złamania linii `:86:`, kontrahent pusty. Hash ma inny, więc dopasowanie idzie po treści (`_ile_pod_starym_kluczem`).
 # Liczby oczekiwane liczymy ręcznie w komentarzach, nie funkcją programu.
