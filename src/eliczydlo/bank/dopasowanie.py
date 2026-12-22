@@ -1056,36 +1056,52 @@ def _sprawdz_fakture_dopasowania(
             "SELECT pozycja_id AS id FROM wyciag_pozycja_przypisanie WHERE faktura_sprzedazy_id = ? AND pozycja_id <> ? LIMIT 1",
             (faktura_id, pozycja_id),
         ).fetchone()
-    if faktura["waluta"] == "PLN" and oplacona is not None:
+    if faktura["waluta"] == "PLN":
         # Wpłata częściowa jest modelowana: rozrachunki odejmują każdą płatność od należności.
-        # Odmowa jest tam, gdzie reszty już nie ma, albo płatność by ją przekroczyła.
+        # Odmowa jest tam, gdzie reszty już nie ma (faktura opłacona), albo płatność by ją przekroczyła. Nadpłatę
+        # odmawia też pierwsza płatność, bo reszta liczy wpłaty z wyciągu, przydziały i zapłaty ręczne. Brak reszty bez
+        # wcześniejszej płatności nie odmawia tu: zapłata ręczna VAT kasowego ma własny komunikat o przekroczeniu brutto.
         reszta = _reszta_przed_platnoscia(conn, typ, faktura_id)
-        if reszta is None:
+        if reszta is None and oplacona is not None:
             raise BankError(
                 f"Faktura {faktura['numer']} w złotych jest już opłacona (pozycja wyciągu id={oplacona[0]}). "
                 "Przypisanie nie zostało zapisane.",
                 kod="bank.faktura_juz_oplacona",
             )
-        if abs(kwota) > reszta:
+        if reszta is not None and abs(kwota) > abs(reszta):
             raise BankError(
-                f"Płatność {abs(kwota)} zł przekracza resztę do zapłaty {reszta} zł za fakturę {faktura['numer']}. "
+                f"Płatność {abs(kwota)} zł przekracza resztę do zapłaty {abs(reszta)} zł za fakturę {faktura['numer']}. "
                 "Przypisanie nie zostało zapisane.",
                 kod="bank.nadplata_faktury",
             )
 
 
+def _suma_kwot(conn: sqlite3.Connection, sql: str, faktura_id: int) -> Decimal:
+    """Suma kolumny kwot (Decimal jako TEXT) z zapytania po jednej fakturze. Pusta suma to zero."""
+    return sum((_dec(wiersz[0]) for wiersz in conn.execute(sql, (faktura_id,)).fetchall()), Decimal("0"))
+
+
 def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int) -> Decimal | None:
     """Reszta do zapłaty za fakturę w złotych przed nową płatnością, albo `None`, gdy nic nie zostało.
-    Sprzedaż liczy `rozrachunki.reszta_do_zaplaty` (z korektami). Zakup odejmuje wpłaty od brutto."""
+    Pomniejszają ją wszystkie wcześniejsze zapłaty: wpłaty z wyciągu, przydziały rozdzielonej wpłaty oraz zapłaty
+    ręczne (ewidencja VAT kasowego, a przy zakupie także zapłata bez rachunku). Sprzedaż liczy
+    `rozrachunki.reszta_do_zaplaty` (z korektami), zakup odejmuje od brutto."""
     if typ == "sprzedaz":
         from eliczydlo.bank import rozrachunki  # lokalnie: rozrachunki importuje ten moduł
 
         wiersz = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
         reszta_sprzedazy, _uwaga = rozrachunki.reszta_do_zaplaty(conn, wiersz)
-        return reszta_sprzedazy
+        if reszta_sprzedazy is None:
+            return None
+        reczne = _suma_kwot(conn, "SELECT kwota_brutto FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?", faktura_id)
+        # Korekta zmniejszająca ma ujemną należność, więc jej reszta też jest ujemna: zerem jest tylko zapłacona.
+        reszta = reszta_sprzedazy - reczne
+        return reszta if reszta != 0 else None
     brutto = _dec(conn.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0])
     wplacone = conn.execute("SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_id,)).fetchall()
-    reszta = brutto - sum((abs(_dec(w["kwota"])) for w in wplacone), Decimal("0"))
+    reczne = _suma_kwot(conn, "SELECT kwota_brutto FROM vat_kasowy_zaplata_zakup WHERE faktura_zakupu_id = ?", faktura_id)
+    reczne += _suma_kwot(conn, "SELECT kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", faktura_id)
+    reszta = brutto - reczne - sum((abs(_dec(w["kwota"])) for w in wplacone), Decimal("0"))
     return reszta if reszta > 0 else None
 
 

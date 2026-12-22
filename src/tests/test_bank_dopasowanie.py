@@ -1047,3 +1047,47 @@ def test_odrzucenie_propozycji_odmawia_wplaty_juz_rozdzielonej(conn, cfg):
 
     assert blad.value.kod == "bank.pozycja_juz_rozstrzygnieta"
     assert conn.execute("SELECT COUNT(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
+
+
+def test_rozdzial_odmawia_nadplaty_faktury_bez_wczesniejszej_wplaty(conn):
+    """FV/2026/1 na 1230,00 zł bez żadnej wcześniejszej płatności. Przydział 1500,00 zł przekracza jej resztę o 270,00 zł:
+    odmowa, choć faktura nie była jeszcze opłacona."""
+    fv1 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    wplata = _dodaj_pozycje(conn, kwota=Decimal("1500.00"), opis="przelew bez tytulu")
+
+    with pytest.raises(BankError) as blad:
+        dop.rozdziel_wplate(conn, wplata, przydzialy=[(fv1, Decimal("1500.00"))])
+
+    assert blad.value.kod == "bank.nadplata_faktury"
+    assert _liczba_przydzialow(conn, wplata) == 0
+
+
+def test_zatwierdzenie_odmawia_nadplaty_po_zaplacie_recznej_vat_kasowego(conn):
+    """Faktura kasowa 1230,00 zł z ręczną zapłatą 1000,00 zł. Reszta to 230,00 zł, a wpłata 300,00 zł ją przekracza."""
+    fv1 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    _kasowa_z_zaplata_reczna(conn, fv1, "1000.00")
+    wplata = _dodaj_pozycje(conn, kwota=Decimal("300.00"), opis="przelew bez tytulu")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(conn, wplata, faktura_id=fv1, typ="sprzedaz")
+
+    assert blad.value.kod == "bank.nadplata_faktury"
+    assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (wplata,)).fetchone()[0] is None
+
+
+def test_zatwierdzenie_zakupu_odmawia_nadplaty_po_zaplacie_bez_rachunku(conn):
+    """Faktura zakupu 1230,00 zł, zapłata gotowką bez rachunku 1000,00 zł. Reszta 230,00 zł, a przelew 300,00 zł
+    ją przekracza: bez odmowy zapłata byłaby policzona dwa razy."""
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    conn.execute(
+        "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) VALUES (?, ?, ?)",
+        (faktura_id, "2026-09-01", "1000.00"),
+    )
+    conn.commit()
+    przelew = _dodaj_pozycje(conn, kwota=Decimal("-300.00"), opis="przelew bez tytulu")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(conn, przelew, faktura_id=faktura_id, typ="zakup")
+
+    assert blad.value.kod == "bank.nadplata_faktury"
+    assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (przelew,)).fetchone()[0] is None
