@@ -284,16 +284,21 @@ class ProfilCit:
             return rejestr_regul.CIT_STAWKA_PODSTAWOWA
         return rejestr_regul.CIT_STAWKA_OBNIZONA
 
-    def status_potwierdzony_na(self, dzien: date) -> bool:
-        """Czy status z tej kartoteki wystarcza do stawki na `dzien`.
+    def status_potwierdzony_w(self, okres: OkresObrotowy | None) -> bool:
+        """Czy status z tej kartoteki wystarcza do stawki w `okres`, czyli w roku podatkowym.
 
         Mały podatnik i rozpoczynający płacą 9% tylko przy warunkach, które człowiek potwierdza na
-        dany rok: program nie wie, czy spółka dalej mieści się w progu przychodu z art. 4a pkt 10
-        ustawy o CIT. Dlatego kartoteka założona w roku poprzednim nie wystarcza na rok następny;
-        potwierdzenie to nowa kartoteka od 1 stycznia tego roku. Pozostały i ryczałt nie zależą od roku."""
+        rok podatkowy: program nie wie, czy spółka dalej mieści się w progu przychodu z art. 4a pkt 10
+        ustawy o CIT. Rok podatkowy to okres obrotowy z ksiąg, nie rok kalendarzowy: okres od 1 września
+        2026 do 31 grudnia 2027 ma jedną potwierdzoną kartotekę na cały swój rok. Status potwierdza
+        kartoteka, która zaczyna się w tym okresie. Kartoteka z okresu poprzedniego nie wystarcza.
+        `None` (dzień bez okresu obrotowego) nie ma roku podatkowego, więc status nie jest potwierdzony.
+        Pozostały i ryczałt nie zależą od roku."""
         if self.status_podatnika not in NAZWY_STATUSU_OBNIZONEJ_STAWKI:
             return True
-        return self.obowiazuje_od.year == dzien.year
+        if okres is None:
+            return False
+        return okres.data_od <= self.obowiazuje_od <= okres.data_do
 
 
 #: Nazwy statusów z obniżoną stawką do komunikatów (klucze to `STATUSY_PODATNIKA`).
@@ -1611,8 +1616,8 @@ def stawka_cit(
 
     Forma „ryczalt” (estoński CIT) nie ma tej stawki, jej podatek liczy `uslugi.estonski`: odmowa.
     Spółka „pozostała” płaci 19%. Mały podatnik i rozpoczynający (art. 19 ust.
-    1d i 1e) płacą 9% tylko gdy: status jest potwierdzony na rok `na_dzien`
-    (`ProfilCit.status_potwierdzony_na`), człowiek potwierdził brak wyłączeń z ust. 1a
+    1d i 1e) płacą 9% tylko gdy: status jest potwierdzony na rok podatkowy `okres`
+    (`ProfilCit.status_potwierdzony_w`), człowiek potwierdził brak wyłączeń z ust. 1a
     i 1c oraz brak zysków kapitałowych, kurs jest z pierwszego dnia roboczego
     roku, a przychód narastająco do `na_dzien` mieści się w limicie roku. Przy
     zaliczkach ta sama reguła działa miesiąc po miesiącu (art. 25 ust. 1g),
@@ -1646,15 +1651,16 @@ def stawka_cit(
         )
     if potwierdzenie.ust_1a or potwierdzenie.ust_1c or potwierdzenie.zyski_kapitalowe:
         return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
-    # Potwierdzenie okresu nie pyta o status, a status z poprzedniego roku nie mówi nic o tym roku.
-    # Bez statusu potwierdzonego na rok 9% to zgadywanie, więc odmowa zamiast cichego 9%.
-    if not karta.status_potwierdzony_na(na_dzien):
+    # Potwierdzenie okresu nie pyta o status, a status z poprzedniego okresu nie mówi nic o tym roku podatkowym.
+    # Bez statusu potwierdzonego na ten rok 9% to zgadywanie, więc odmowa zamiast cichego 9%.
+    if not karta.status_potwierdzony_w(okres):
         nazwa = NAZWY_STATUSU_OBNIZONEJ_STAWKI[karta.status_podatnika]
         raise PodatkiError(
             f"Kartoteka CIT od {karta.obowiazuje_od.isoformat()} ma status „{nazwa}”, który nie jest "
-            f"potwierdzony na rok {na_dzien.year}. Program nie przenosi statusu z poprzedniego roku, "
+            f"potwierdzony na rok podatkowy „{okres.nazwa}” ({okres.data_od.isoformat()} do "
+            f"{okres.data_do.isoformat()}). Program nie przenosi statusu z poprzedniego roku podatkowego, "
             "więc 9% na podstawie tej kartoteki nie przysługuje. CO ZROBIĆ: zapisz kartotekę od "
-            f"1 stycznia {na_dzien.year} r. poleceniem `cit profil ustal` z potwierdzonym statusem "
+            f"{okres.data_od.isoformat()} poleceniem `cit profil ustal` z potwierdzonym statusem "
             "(albo w oknie i na stronie).",
             kod="podatki.cit_status_niepotwierdzony_na_rok",
         )

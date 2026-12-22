@@ -667,6 +667,7 @@ def test_profil_cit_brak_daje_powod(conn: sqlite3.Connection):
 
 
 def test_profil_cit_pokrywajacy_rok_daje_prawde(conn: sqlite3.Connection):
+    ksiegi_model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
     podatki_cit.ustal_profil(
         conn,
         obowiazuje_od=date(2027, 1, 1),
@@ -685,6 +686,7 @@ def test_profil_cit_wygasajacy_w_pol_roku_daje_brak_pokrycia(conn: sqlite3.Conne
     """Kartoteka zamknięta w połowie roku (obowiazuje_do ustawione) i bez
     następcy — stan osiągalny ręcznie, więc kontrola go rozpoznaje i
     raportuje PIERWSZY miesiąc bez pokrycia."""
+    ksiegi_model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
     podatki_cit.ustal_profil(
         conn,
         obowiazuje_od=date(2027, 1, 1),
@@ -711,6 +713,7 @@ def test_status_malego_z_roku_poprzedniego_nie_pokrywa_roku_nastepnego(conn: sql
     """Kartoteka od 2026-01-01 ze statusem małego podatnika jest kompletna, ale status nie jest
     potwierdzony na 2027: program nie wie, czy spółka nadal mieści się w progu. Kontrola pokazuje
     pierwszy dzień roku, w którym status z poprzedniego roku przestaje wystarczać."""
+    ksiegi_model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
     podatki_cit.ustal_profil(
         conn,
         obowiazuje_od=date(2026, 1, 1),
@@ -728,6 +731,7 @@ def test_status_malego_z_roku_poprzedniego_nie_pokrywa_roku_nastepnego(conn: sql
 def test_status_potwierdzony_nowa_kartoteka_na_rok_pokrywa_rok(conn: sqlite3.Connection):
     """Ten sam status, ale zapisany od 2027-01-01: kartoteka z 2026 zamyka się dzień wcześniej,
     a nowa potwierdza status na 2027, więc rok jest pokryty."""
+    ksiegi_model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
     podatki_cit.ustal_profil(
         conn,
         obowiazuje_od=date(2026, 1, 1),
@@ -754,6 +758,62 @@ def test_pozostaly_nie_wymaga_potwierdzenia_na_rok(conn: sqlite3.Connection):
         status_podatnika="pozostaly",
         czestotliwosc_zaliczek="miesieczna",
         podstawa="społka poza progiem",
+    )
+
+    assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)
+
+
+def test_status_pierwszego_roku_obrotowego_pokrywa_caly_rok_2027(conn: sqlite3.Connection):
+    """Pierwszy rok spółki to okres 1.09.2026–31.12.2027, a rok podatkowy to okres obrotowy, nie rok kalendarzowy.
+    Kartoteka od 1.09.2026 ze statusem małego podatnika potwierdza status na cały ten okres, więc 2027 jest pokryty."""
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 9, 1), data_do=date(2027, 12, 31))
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2026, 9, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2026 wg sprawozdania",
+    )
+
+    assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)
+
+
+def test_status_okresu_od_1_lipca_2026_nie_pokrywa_lipca_2027(conn: sqlite3.Connection):
+    """Okres 1.07.2026–30.06.2027 potwierdza status tylko do końca tego okresu. Od 1.07.2027 nowy rok podatkowy
+    potrzebuje własnej kartoteki, więc rok 2027 nie jest pokryty."""
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 6, 30))
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2026, 7, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+
+    pokrywa, powod = kontrole.profil_cit_pokrywa_rok(conn, rok=2027)
+
+    assert pokrywa is False
+    assert powod == "status „mały podatnik” z kartoteki od 2026-07-01 nie jest potwierdzony na rok 2027"
+
+
+def test_status_okresu_od_1_lipca_2026_pokrywa_rok_gdy_kolejny_okres_ma_kartoteke(conn: sqlite3.Connection):
+    """Nowy okres od 1.07.2027 z własną kartoteką ze statusem małego podatnika potwierdza status na 2027.
+    Pierwsza połowa roku należy do poprzedniego okresu, druga do nowego."""
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 6, 30))
+    ksiegi_model.otworz_okres(conn, nazwa="2027/2028", data_od=date(2027, 7, 1), data_do=date(2028, 6, 30))
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2026, 7, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 7, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2026 wg sprawozdania",
     )
 
     assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)

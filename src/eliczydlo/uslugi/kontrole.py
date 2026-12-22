@@ -33,6 +33,7 @@ from decimal import Decimal
 from typing import Literal
 
 from eliczydlo.bledy import PodatkiError
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
@@ -424,8 +425,11 @@ def profil_cit_pokrywa_rok(
     znać (księgi mogły być prowadzone gdzie indziej). Kontrola więc nie
     sprawdza prawdziwości statusu. Pyta o dwie rzeczy: czy kartoteka jest
     kompletna i czy status małego podatnika albo rozpoczynającego jest
-    potwierdzony na ten rok (`ProfilCit.status_potwierdzony_na`). Kartoteka
-    założona w roku poprzednim nie wystarcza.
+    potwierdzony w roku podatkowym, czyli w okresie obrotowym obejmującym dany
+    dzień (`ProfilCit.status_potwierdzony_w`, ta sama reguła co w stawce). Rok
+    kalendarzowy nie jest miarą: okres od 1 września 2026 do 31 grudnia 2027 ma
+    jedną kartotekę na cały swój rok. Kartoteka z okresu poprzedniego nie
+    wystarcza, a dzień bez okresu obrotowego nie ma roku podatkowego.
 
     Sprawdzany jest każdy pierwszy dzień miesiąca ORAZ 31 grudnia. Luka
     w środku roku jest osiągalna ręczną edycją bazy (serwis `cit profil
@@ -440,7 +444,8 @@ def profil_cit_pokrywa_rok(
                 f"brak kartoteki obowiązującej od {dzien.day} "
                 f"{MIESIAC_DOPELNIK[dzien.month - 1]} {rok}"
             )
-        if not karta.status_potwierdzony_na(dzien):
+        okres = ksiegi_model.okres_dla_daty(conn, dzien)
+        if not karta.status_potwierdzony_w(okres):
             return False, _powod_statusu(karta, rok)
     karta = podatki_cit.profil_lub_brak(conn, date(rok, 12, 31))
     if karta is None:
@@ -448,7 +453,8 @@ def profil_cit_pokrywa_rok(
             f"brak kartoteki obowiązującej 31 grudnia {rok} — obecna kończy "
             "się w ciągu roku"
         )
-    if not karta.status_potwierdzony_na(date(rok, 12, 31)):
+    okres_konca = ksiegi_model.okres_dla_daty(conn, date(rok, 12, 31))
+    if not karta.status_potwierdzony_w(okres_konca):
         return False, _powod_statusu(karta, rok)
     return True, None
 
