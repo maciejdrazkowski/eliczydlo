@@ -168,6 +168,7 @@ NAZWY_RODZAJOW = {
     RODZAJ_ZALICZKA_RYCZALTU: "zaliczka ryczałtu (mikrorachunek)",
     RODZAJ_ZALICZKA_PIT8AR: "zryczałtowany podatek z zleceń 12 %, PIT-8AR (mikrorachunek)",
     RODZAJ_DOPLATA_Z_ZEZNANIA: "dopłata z zeznania (mikrorachunek)",
+    RODZAJ_ODSETKI_ZALICZEK_PIT: "odsetki od zaliczek PIT po zeznaniu (mikrorachunek)",
     RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA: "składki społeczne właściciela (ZUS, rachunek składkowy)",
 }
 
@@ -310,6 +311,11 @@ def zapisz(
     „wpłata” cicho weszłaby do odliczenia i je zaniżyła."""
     _sprawdz_rodzaj(rodzaj)
     sprawdz_okres(okres)
+    if rodzaj == RODZAJ_ODSETKI_ZALICZEK_PIT and okres[5:] != "12":
+        raise NieprawidloweDaneError(
+            f"Odsetki od zaliczek PIT dotyczą roku, więc okres zapisuje się jako RRRR-12, podano „{okres}”.",
+            kod="podatki.wplata_odsetki_okres",
+        )
     if rodzaj == RODZAJ_DOPLATA_Z_ZEZNANIA and okres[5:] != "12":
         raise NieprawidloweDaneError(
             f"Dopłata z zeznania dotyczy roku, więc okres zapisuje się jako RRRR-12, "

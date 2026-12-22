@@ -272,30 +272,35 @@ def _zeznanie_z_podatkiem(conn, *, podatek: str, doplata: str, zaliczki_platniko
     )
 
 
-def test_zaplacony_nizszy_podatek_z_zeznania_zamyka_zaleglosc_zaliczek(tmp_path, conn):
+def test_zaplacony_nizszy_podatek_z_zeznania_zostawia_same_odsetki_od_zaliczek(tmp_path, conn):
     # Zaliczki 19 000 zł bez wpłat. Podatek w zeznaniu 15 000 zł (np. po IKZE), zapłacony w całości dopłatą.
-    # Ponad 15 000 zł nic się nie należy, więc zaległości nie ma. Sama dopłata zostawiała 4 000 zł.
+    # Ponad 15 000 zł nic się nie należy, więc należności z zeznania nie ma. Zostają odsetki od zaliczek w prawidłowej
+    # wysokości do dnia złożenia zeznania (art. 53a § 1 OP): 1 900 zł od 22.02.2027 (413 dni) i 17 100 zł od 20.12.2027
+    # (112 dni) do 10.04.2028. (1 900 × 413 + 17 100 × 112) × 10,50 % / 365 = 2 699 900 × 0,105 / 365 = 776,68, czyli 777 zł.
     _przygotuj_rok(conn, koszt_lutego=None)
     _zaksieguj_listopad(conn, "90000")
     _zeznanie_z_podatkiem(conn, podatek="15000", doplata="15000")
 
     wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
 
-    assert _zaliczki(wynik) == []
+    assert [(p.czego_brak, p.okres, p.brakuje, p.odsetki) for p in _zaliczki(wynik)] == [
+        ("odsetki", "2027-01", Decimal("0"), Decimal("777"))
+    ]
 
 
 def test_czesciowa_doplata_nizszego_podatku_zostawia_reszte_podatku_z_zeznania(tmp_path, conn):
-    # Podatek z zeznania 15 000 zł, dopłata 5 000 zł: brakuje 10 000 zł. Dopłata zdejmuje transzę 1 900 zł
-    # z 22.02.2027 i 3 100 zł z transzy z 20.12.2027, a niższy podatek kolejne 4 000 zł z tej drugiej.
-    # Odsetki od 20.12.2027 do 10.04.2028, 112 dni: 10 000 × 10,50 % × 112 / 365 = 322,19 zł, czyli 322 zł.
+    # Podatek z zeznania 15 000 zł, dopłata 5 000 zł: brakuje 10 000 zł. Odsetki od zaliczek do dnia złożenia zeznania
+    # to 777 zł, jak w teście wyżej. Odsetki od należności biegną od terminu zeznania 02.05.2028 do 01.06.2028, 30 dni:
+    # 10 000 × 10,50 % × 30 / 365 = 86,30 zł, czyli 86 zł.
     _przygotuj_rok(conn, koszt_lutego=None)
     _zaksieguj_listopad(conn, "90000")
     _zeznanie_z_podatkiem(conn, podatek="15000", doplata="5000")
 
     wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
 
-    assert [(p.okres, p.brakuje, p.odsetki) for p in _zaliczki(wynik)] == [
-        ("2027-01", Decimal("10000"), Decimal("322"))
+    assert [(p.czego_brak, p.okres, p.brakuje, p.odsetki) for p in _zaliczki(wynik)] == [
+        ("odsetki", "2027-01", Decimal("0"), Decimal("777")),
+        ("wpłata", "2027-12", Decimal("10000"), Decimal("86")),
     ]
 
 
@@ -947,7 +952,7 @@ def test_wplata_odsetek_po_zeznaniu_zdejmuje_odsetki_a_nie_naleznosc(tmp_path, c
 
     odsetki = [p for p in _zaliczki(wynik) if p.czego_brak == "odsetki"]
     assert [(p.okres, p.odsetki) for p in odsetki] == [("2027-01", Decimal("2157"))]
-    assert "odsetki_zaliczek_pit" in odsetki[0].naprawa
+    assert "odsetki_zaliczek_pit" in odsetki[0].naprawa and "2027-12" in odsetki[0].naprawa
     doplaty = [p for p in wynik.pozycje if p.obowiazek == "Dopłata z zeznania"]
     assert [p.brakuje for p in doplaty] == [Decimal("19000")]
 
@@ -984,3 +989,13 @@ def test_plik_zeznania_sprzed_migracji_0483_bez_sumy_zaliczek_idzie_do_nie_spraw
     assert [(p.okres, p.brakuje) for p in doplaty] == [("2027-12", Decimal("19000"))]
     assert "nieznany, więc program nie zna należności z zeznania" in doplaty[0].zdanie
     assert any("przed sumą zaliczek" in n.powod for n in wynik.nie_sprawdzono)
+
+    # Ponowne wygenerowanie tego samego pliku dopisuje brakującą sumę do tego samego wiersza: należność jest już znana.
+    zeznanie_plik.zapisz(
+        conn, rodzaj="PIT-36L", rok=2027, cel_zlozenia=1, sha256="b" * 64, zobowiazanie=Decimal("19000"),
+        zaliczki_nie_przez_podatnika=Decimal("0"),
+    )
+    wiersz = conn.execute("SELECT COUNT(*), MAX(zaliczki_nie_przez_podatnika) FROM zeznanie_pit_plik").fetchone()
+    assert tuple(wiersz) == (1, "0")
+    po = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
+    assert not any("przed sumą zaliczek" in n.powod for n in po.nie_sprawdzono)

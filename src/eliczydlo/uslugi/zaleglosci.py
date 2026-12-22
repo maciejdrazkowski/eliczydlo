@@ -390,7 +390,7 @@ def _podatek_z_zeznania(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, f
             # nie podaje należności: zero by ją zaniżyło, a zeznanie mogło mieć PIT-11.
             raise PodatkiError(
                 f"plik zeznania za {rok} zapisano przed sumą zaliczek płatników i małżonka: program nie wie, czy "
-                "trzeba je odjąć, więc nie poda należności. Złóż zeznanie ponownie z programu, żeby zapisać tę sumę",
+                "trzeba je odjąć, więc nie poda należności. Wygeneruj ten sam plik zeznania jeszcze raz, bez składania go w urzędzie: program dopisze tę sumę",
                 kod="podatki.zeznanie_bez_sumy_zaliczek",
             )
         return _PodatekZeznania(
@@ -1575,7 +1575,7 @@ def zaleglosci(
                     dni_po_terminie=(dzisiaj - termin_pozycji.data).days,
                     brakuje=Decimal("0"),
                     zdanie="",
-                    naprawa=_naprawa_wplaty(wplaty.RODZAJ_ODSETKI_ZALICZEK_PIT, okres_pozycji),
+                    naprawa=_naprawa_wplaty(wplaty.RODZAJ_ODSETKI_ZALICZEK_PIT, f"{rok_zaliczek}-12"),
                     transze=niezaplacone_w_zeznaniu,
                     odsetki_do=odsetki_do_zeznania,
                 )

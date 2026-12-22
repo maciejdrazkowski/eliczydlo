@@ -47,13 +47,17 @@ def zapisz(
     zaliczki_nie_przez_podatnika: Decimal,
 ) -> None:
     """Zapisuje skrót wygenerowanego pliku, jego podatek należny i sumę zaliczek nie wpłacanych przez podatnika.
-    Ten sam plik (ten sam skrót) daje ten sam wiersz, więc ponowne wygenerowanie nie dopisuje drugiego."""
+    Ten sam plik (ten sam skrót) daje ten sam wiersz, więc ponowne wygenerowanie nie dopisuje drugiego. Uzupełnia tylko
+    brakującą sumę zaliczek w wierszu sprzed migracji 0483."""
     if rodzaj not in _WARUNKI:
         raise ValueError(f"zeznanie {rodzaj!r} nie ma zapisu zobowiązania")
     conn.execute(
-        "INSERT OR IGNORE INTO zeznanie_pit_plik "
+        "INSERT INTO zeznanie_pit_plik "
         "(rodzaj, rok, cel_zlozenia, sha256, zobowiazanie, zaliczki_nie_przez_podatnika) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
+        "VALUES (?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT (rodzaj, rok, sha256) DO UPDATE SET "
+        "zaliczki_nie_przez_podatnika = excluded.zaliczki_nie_przez_podatnika "
+        "WHERE zeznanie_pit_plik.zaliczki_nie_przez_podatnika IS NULL",
         (rodzaj, rok, cel_zlozenia, sha256, str(zobowiazanie), str(zaliczki_nie_przez_podatnika)),
     )
 

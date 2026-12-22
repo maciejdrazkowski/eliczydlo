@@ -533,6 +533,7 @@ def dane_ewidencji_wplat(
                 *((wplaty.RODZAJ_ZALICZKA_CIT,) if rodzaj is None and _placi_cit(conn, cfg) else ()),
                 *((wplaty.RODZAJ_ZALICZKA_PIT8AR,) if rodzaj is None else ()),
                 wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA,
+                wplaty.RODZAJ_ODSETKI_ZALICZEK_PIT,
             )
         ),
     )

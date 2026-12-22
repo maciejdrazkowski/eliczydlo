@@ -76,10 +76,10 @@ _RODZAJE_WPLAT_FORMULARZ = (
     "zaliczka_pit4",
     "zaliczka_pit8ar",
     "doplata_z_zeznania",
+    "odsetki_zaliczek_pit",
     "skladka_zdrowotna",
     "skladki_spoleczne_wlasciciela",
     "skladki_zus_platnika",
-    "odsetki_zaliczek_pit",
 )
 
 
