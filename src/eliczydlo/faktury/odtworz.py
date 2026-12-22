@@ -58,6 +58,7 @@ from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import NamedTuple
 
 from lxml import etree
 
@@ -89,6 +90,11 @@ _NS: dict[str, str] = {"f": _NS_MAIN}
 #: `dane_z_fa3` i `termin_platnosci_z_xml` muszą czytać dokładnie ten
 #: sam element — rozjazd oznaczałby dwa różne źródła prawdy o terminie.
 _SCIEZKA_TERMINU = "f:Platnosc/f:TerminPlatnosci/f:Termin"
+#: Zapłaty zapisane w dokumencie FA(3) (`Platnosc`): całość z datą albo części z kwotą i datą.
+_SCIEZKA_ZAPLACONO = "f:Platnosc/f:Zaplacono"
+_SCIEZKA_DATA_ZAPLATY = "f:Platnosc/f:DataZaplaty"
+_SCIEZKA_ZNACZNIK_CZESCIOWEJ = "f:Platnosc/f:ZnacznikZaplatyCzesciowej"
+_SCIEZKA_ZAPLATA_CZESCIOWA = "f:Platnosc/f:ZaplataCzesciowa"
 
 #: Format `Naglowek/DataWytworzeniaFa` — musi zgadzać się dokładnie z
 #: `wytworzenie.strftime` w `faktury.fa3.buduj_fa3`, inaczej
@@ -488,12 +494,92 @@ def termin_platnosci_zakupu_z_xml(
     )
 
 
-def _termin_z_dokumentu(sciezka: Path, opis: str) -> date | None:
-    """Wspólny odczyt `Platnosc/TerminPlatnosci/Termin` z pliku FA(3)."""
+class ZaplataXml(NamedTuple):
+    """Zapłata zapisana w dokumencie faktury zakupu. `calosc` to `Zaplacono` (całe brutto z datą),
+    `False` to część z `ZaplataCzesciowa`."""
+
+    data: date
+    kwota: Decimal
+    calosc: bool
+
+
+def zaplaty_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int, brutto: Decimal) -> list[ZaplataXml]:
+    """Zapłaty zapisane w DOKUMENCIE faktury zakupu (KSeF, FA(3) `Platnosc`): `Zaplacono` z `DataZaplaty`
+    (całe brutto z datą) albo `ZaplataCzesciowa` (kwota i data każdej części). Pusta lista, gdy dokument
+    nie mówi o zapłacie. Brak ścieżki, pliku albo poprawnego XML to `ValueError`, a `Zaplacono` bez daty
+    albo znacznik częściowy bez części to też `ValueError`: taki dokument nie dowodzi zapłaty."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise ValueError(f"Nie ma faktury zakupu #{faktura_zakupu_id}.")
+    if not wiersz["sciezka_xml"]:
+        raise ValueError(
+            f"Faktura zakupu #{faktura_zakupu_id} nie ma zapisanego XML "
+            "(sciezka_xml jest pusta), więc nie ma z czego przeczytać płatności."
+        )
+    fa = _fa_z_dokumentu(
+        Path(wiersz["sciezka_xml"]),
+        f"faktury zakupu #{faktura_zakupu_id}",
+        "płatności",
+    )
+    if _tekst_opcjonalny(fa, _SCIEZKA_ZAPLACONO) == "1":
+        data = _tekst_opcjonalny(fa, _SCIEZKA_DATA_ZAPLATY)
+        if data is None:
+            raise ValueError(
+                f"Faktura zakupu #{faktura_zakupu_id}: XML mówi 'zapłacono', ale nie podaje daty zapłaty."
+            )
+        return [ZaplataXml(date.fromisoformat(data), brutto, True)]
+    if fa.find(_SCIEZKA_ZNACZNIK_CZESCIOWEJ, _NS) is None:
+        return []
+    czesci = fa.findall(_SCIEZKA_ZAPLATA_CZESCIOWA, _NS)
+    if not czesci:
+        raise ValueError(
+            f"Faktura zakupu #{faktura_zakupu_id}: XML mówi o zapłacie częściowej, ale nie podaje żadnej części."
+        )
+    wynik: list[ZaplataXml] = []
+    for czesc in czesci:
+        kwota = _tekst_opcjonalny(czesc, "f:KwotaZaplatyCzesciowej")
+        data = _tekst_opcjonalny(czesc, "f:DataZaplatyCzesciowej")
+        if kwota is None or data is None:
+            raise ValueError(
+                f"Faktura zakupu #{faktura_zakupu_id}: część zapłaty bez kwoty albo daty w XML."
+            )
+        wynik.append(ZaplataXml(date.fromisoformat(data), Decimal(kwota), False))
+    return wynik
+
+
+def korygowane_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int) -> list[str | None]:
+    """Numery KSeF faktur korygowanych z XML faktury zakupu, po jednym na każdy `DaneFaKorygowanej`. `None` tam,
+    gdzie XML nie podaje `NrKSeFFaKorygowanej` (korekta bez numeru KSeF). Pusta lista, gdy dokument nie jest
+    korektą (KOR, KOR_ZAL, KOR_ROZ) albo nie ma pliku XML: wtedy powiązania nie ma i wołający pyta. Plik, który
+    jest, ale nie czyta się jako FA(3), to `ValueError`."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise ValueError(f"Nie ma faktury zakupu #{faktura_zakupu_id}.")
+    if not wiersz["sciezka_xml"] or not Path(wiersz["sciezka_xml"]).is_file():
+        return []
+    fa = _fa_z_dokumentu(
+        Path(wiersz["sciezka_xml"]), f"faktury zakupu #{faktura_zakupu_id}", "faktury korygowanej"
+    )
+    if _tekst_opcjonalny(fa, "f:RodzajFaktury") not in _RODZAJ_KOREKTY_Z_XML:
+        return []
+    return [
+        _tekst_opcjonalny(dane, "f:NrKSeFFaKorygowanej")
+        for dane in fa.findall("f:DaneFaKorygowanej", _NS)
+    ]
+
+
+def _fa_z_dokumentu(sciezka: Path, opis: str, cel: str) -> etree._Element:
+    """Element `Fa` z pliku FA(3). `cel` to czego szukamy, dla komunikatu o braku pliku."""
     if not sciezka.is_file():
         raise ValueError(
             f"Plik XML {opis} ({sciezka}) nie istnieje, "
-            "więc nie ma z czego przeczytać terminu."
+            f"więc nie ma z czego przeczytać {cel}."
         )
     try:
         root = etree.fromstring(sciezka.read_bytes())
@@ -507,6 +593,12 @@ def _termin_z_dokumentu(sciezka: Path, opis: str) -> date | None:
             f"Plik XML {opis} ({sciezka}) nie ma elementu Fa — to nie wygląda "
             "na FA(3) tego programu."
         )
+    return fa
+
+
+def _termin_z_dokumentu(sciezka: Path, opis: str) -> date | None:
+    """Wspólny odczyt `Platnosc/TerminPlatnosci/Termin` z pliku FA(3)."""
+    fa = _fa_z_dokumentu(sciezka, opis, "terminu")
     termin = _tekst_opcjonalny(fa, _SCIEZKA_TERMINU)
     return date.fromisoformat(termin) if termin is not None else None
 

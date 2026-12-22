@@ -190,19 +190,7 @@ def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> list[tuple[dict, dic
     ).fetchall()
     wynik: list[tuple[dict, dict]] = []
     for faktura in faktury:
-        zaplaty: list[tuple[date, Decimal]] = []
-        for wiersz in conn.execute(
-            "SELECT data_waluty, kwota FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ?",
-            (faktura["faktura_sprzedazy_id"],),
-        ):
-            kwota = Decimal(wiersz["kwota"])
-            if kwota > 0:
-                zaplaty.append((date.fromisoformat(wiersz["data_waluty"]), kwota))
-        for wiersz in conn.execute(
-            "SELECT data_zaplaty, kwota_brutto FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?",
-            (faktura["faktura_sprzedazy_id"],),
-        ):
-            zaplaty.append((date.fromisoformat(wiersz["data_zaplaty"]), Decimal(wiersz["kwota_brutto"])))
+        zaplaty = zaplaty_sprzedazy(conn, faktura["faktura_sprzedazy_id"])
         data_wykonania = date.fromisoformat(faktura["data_sprzedazy"] or faktura["data_wystawienia"])
         kwoty_faktury = {k: Decimal(faktura[k]) for k in KOLUMNY_KWOT if faktura[k] is not None}
         for zdarzenie in rozloz(
@@ -244,6 +232,24 @@ def rozloz_zakup(
         skumulowane = nowe
         zdarzenia.append(Zdarzenie(data=dzien, kwoty={k: v for k, v in czesc.items() if v != 0}))
     return tuple(zdarzenia)
+
+
+def zaplaty_sprzedazy(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> list[tuple[date, Decimal]]:
+    """Zapłaty brutto za fakturę sprzedaży: dodatnie wiersze dopasowanego wyciągu i ręczne zapłaty
+    z `vat_kasowy_zaplata`. Ta sama lista służy metodzie kasowej i ulgom na złe długi (art. 89a)."""
+    zaplaty: list[tuple[date, Decimal]] = []
+    for data_waluty, kwota in conn.execute(
+        "SELECT data_waluty, kwota FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ?",
+        (faktura_sprzedazy_id,),
+    ):
+        if Decimal(kwota) > 0:
+            zaplaty.append((date.fromisoformat(data_waluty), Decimal(kwota)))
+    for data_zaplaty, kwota in conn.execute(
+        "SELECT data_zaplaty, kwota_brutto FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?",
+        (faktura_sprzedazy_id,),
+    ):
+        zaplaty.append((date.fromisoformat(data_zaplaty), Decimal(kwota)))
+    return zaplaty
 
 
 def zaplaty_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> list[tuple[date, Decimal]]:

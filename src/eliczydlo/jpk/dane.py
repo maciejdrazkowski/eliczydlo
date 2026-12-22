@@ -120,6 +120,11 @@ class WierszSprzedazy:
     #: DI dowód inny niż faktura. `None` tylko przy numerze KSeF; bez znacznika i bez numeru
     #: generator odmawia, bo nie zgaduje.
     znacznik: ZnacznikDowodu | None = None
+    #: Korekta z ulgi na złe długi (art. 89a ust. 1): data upływu terminu płatności z faktury, czyli
+    #: `TerminPlatnosci` wiersza korekty. Pusta w zwykłym wierszu sprzedaży.
+    termin_platnosci: str | None = None
+    #: Korekta z zapłaty po złożeniu deklaracji (art. 89a ust. 4): dzień zapłaty, czyli `DataZaplaty`.
+    data_zaplaty: str | None = None
 
 
 @dataclass(frozen=True)
@@ -457,6 +462,38 @@ class DaneOkresuJPK:
         """"Od kwoty wykazanej w P_53 należy odjąć kwotę z P_54." — to, co zostało po
         zwrocie, idzie do przeniesienia na kolejny okres (P_39 następnej deklaracji)."""
         return self.p_53_nadwyzka_naliczonego - self.p_54_zwrot
+
+    @property
+    def _korekty_89a_ulgi(self) -> tuple[WierszSprzedazy, ...]:
+        """Wiersze ulgi z art. 89a ust. 1 tego okresu (z `TerminPlatnosci`). Zwrot z zapłaty (ust. 4)
+        nie ma terminu i do P_68/P_69 nie wchodzi."""
+        return tuple(w for w in self._sprzedaz_w_deklaracji if w.termin_platnosci is not None)
+
+    @property
+    def korekty_89a_w_okresie(self) -> bool:
+        return bool(self._korekty_89a_ulgi)
+
+    @property
+    def p_68_korekta_podstawy(self) -> Decimal:
+        """Wysokość korekty podstawy opodatkowania z ulgi (art. 89a ust. 1): suma podstaw K_15, K_17 i K_19
+        wierszy ulgi, ze znakiem minus, w pełnych złotych."""
+        return pole_deklaracji(
+            sum(
+                (w.kwoty.get(k, _ZERO) for w in self._korekty_89a_ulgi for k in ("k_15", "k_17", "k_19")),
+                _ZERO,
+            )
+        )
+
+    @property
+    def p_69_korekta_podatku(self) -> Decimal:
+        """Wysokość korekty podatku należnego z ulgi (art. 89a ust. 1): suma K_16, K_18 i K_20 wierszy
+        ulgi, ze znakiem minus, w pełnych złotych."""
+        return pole_deklaracji(
+            sum(
+                (w.kwoty.get(k, _ZERO) for w in self._korekty_89a_ulgi for k in ("k_16", "k_18", "k_20")),
+                _ZERO,
+            )
+        )
 
 
 def _dec(wartosc: object) -> Decimal:

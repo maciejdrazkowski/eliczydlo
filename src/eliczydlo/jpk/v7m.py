@@ -293,6 +293,11 @@ def pozycje_szczegolowe(
     # P_63 do P_66 program nie wypełnia. P_67 (obniżenie z art. 108d) stoi w schemie po P_62 i przed P_68.
     if kwoty.obnizenie_108d:
         element(pozycje, "P_67", "1")
+    # P_68 i P_69 (po P_67, przed P_ORDZU): korekta podstawy i podatku z ulgi art. 89a ust. 1. Schema
+    # trzyma oba razem, a w okresie bez ulgi ich nie ma.
+    if kwoty.korekty_89a_w_okresie:
+        element(pozycje, "P_68", kwota_deklaracji(kwoty.p_68_korekta_podstawy))
+        element(pozycje, "P_69", kwota_deklaracji(kwoty.p_69_korekta_podatku))
     # P_ORDZU to ostatni element sekwencji PozycjeSzczegolowe w schemie (po P_68 i P_69).
     # Uzasadnienie korekty idzie tu, a nie tylko do bazy: urząd ma je dostać w pliku.
     if uzasadnienie is not None:
@@ -341,6 +346,14 @@ def wiersz_sprzedazy(parent: etree._Element, wiersz: WierszSprzedazy) -> None:
         element(w, f"GTU_{kod}", "1")
     if wiersz.tp:
         element(w, "TP", "1")
+    # Korekta art. 89a: znacznik, po nim termin (ulga) albo dzień zapłaty (zwrot). Kolejność jak w schemie,
+    # po sekwencji procedur, przed K_10.
+    if wiersz.termin_platnosci is not None:
+        element(w, "KorektaPodstawyOpodt", "1")
+        element(w, "TerminPlatnosci", wiersz.termin_platnosci)
+    elif wiersz.data_zaplaty is not None:
+        element(w, "KorektaPodstawyOpodt", "1")
+        element(w, "DataZaplaty", wiersz.data_zaplaty)
     for kolumna_k in _KOLEJNOSC_K_SPRZEDAZ:
         if kolumna_k in wiersz.kwoty:
             element(w, kolumna_k.upper(), str(wiersz.kwoty[kolumna_k]))
