@@ -296,7 +296,7 @@ def test_przypisanie_konta_do_sprawozdania_odmawia_blednego_wzoru(spolka, numer,
 
 
 def test_wariant_bierze_sie_z_polityki_a_nie_z_argumentu(spolka, tmp_path: Path) -> None:
-    """Załącznik nr 4 (mikro) nie ma w programie pliku mapowania —
+    """Załącznik nr 1 nie ma w programie pliku mapowania —
     i program o tym MÓWI, zamiast policzyć sprawozdanie w wariancie,
     którego uchwała nie obejmuje."""
     conn, okres_id = spolka
@@ -313,7 +313,7 @@ def test_wariant_bierze_sie_z_polityki_a_nie_z_argumentu(spolka, tmp_path: Path)
         obowiazuje_od=date(2028, 1, 1),
         uchwala_data=date(2027, 12, 10),
         uchwala_oznaczenie="Uchwała nr 2/2027",
-        zalacznik_sprawozdania="4",
+        zalacznik_sprawozdania="1",
         wariant_rzis="porownawczy",
         odroczony_podatek="pominiety",
         amortyzacja_bilansowa="wlasna",

@@ -544,6 +544,7 @@ class EkranSprawozdanie(QWidget):
         self._etykieta_polityka.setText(
             f"Załącznik nr {dane.zalacznik}, rachunek zysków i strat: "
             f"wariant {dane.wariant_rzis}"
+            + (f". {dane.uwagi}" if dane.uwagi else "")
         )
         _wypelnij(self._tabela_aktywa, dane.aktywa)
         _wypelnij(self._tabela_pasywa, dane.pasywa)

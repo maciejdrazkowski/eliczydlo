@@ -89,7 +89,8 @@ def _strona(
         progi_blad = str(blad)
     widok = {
         "okres": f"{dane.okres_nazwa} (na dzień {dane.na_dzien})" if dane.okres_nazwa else "",
-        "polityka": f"Załącznik nr {dane.zalacznik}, rachunek zysków i strat: wariant {dane.wariant_rzis}",
+        "polityka": f"Załącznik nr {dane.zalacznik}, rachunek zysków i strat: wariant {dane.wariant_rzis}"
+        + (f". {dane.uwagi}" if dane.uwagi else ""),
         "aktywa": _wiersze(dane.aktywa),
         "pasywa": _wiersze(dane.pasywa),
         "rzis": _wiersze(dane.rzis),

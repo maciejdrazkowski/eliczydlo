@@ -1127,11 +1127,11 @@ def sprawozdanie(
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=na_dzien)
     _wymagaj_roku_poprzedniego(cfg, conn, spr)
-    # Załącznik nr 5 jest uproszczeniem tylko dla jednostki mikro i małej. Spółka
+    # Załączniki nr 4 i 5 są uproszczeniem tylko dla jednostki mikro i małej. Spółka
     # ponad progami małej go nie dostaje, więc odmowa jest tu, a nie w kliencie.
-    if spr.zalacznik == "5" and _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=None).kategoria == "inna":
+    if _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=None).kategoria == "inna":
         raise KsiegiError(
-            "Załącznik nr 5 (jednostka mała) nie dotyczy spółki ponad progami małej: "
+            f"Załącznik nr {spr.zalacznik} (jednostka mikro albo mała) nie dotyczy spółki ponad progami małej: "
             "według progów z art. 3 ust. 1 pkt 1b ustawy o rachunkowości okres "
             f"„{okres.nazwa}” kwalifikuje ją jako jednostkę średnią lub dużą. Wybierz "
             "załącznik właściwy dla tej kategorii w polityce rachunkowości.",
@@ -1477,11 +1477,6 @@ def zapisz_podpis_i_badanie(
             [(okres.id, nazwisko, czlonek.oswiadczenie) for nazwisko, czlonek in zip(nazwiska, czlonkowie)],
         )
 
-
-#: Załączniki, z których powstaje e-Sprawozdanie: zal. 5 (jednostka mała, SFJMAZ)
-#: i zal. 4 (jednostka mikro, SFJMIZ). Pozycje liczą się z tego samego mapowania.
-ZALACZNIKI_XML: tuple[str, ...] = ("4", "5")
-
 _ODPOWIEDZI_TAK_NIE = ("tak", "nie")
 
 
@@ -1661,7 +1656,7 @@ def sprawozdanie_xml(
             "istnieje. Otwórz okres (`ksiegi okres otworz`).",
             kod="ksiegi.brak_okresu_roku",
         )
-    spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None, zalaczniki=ZALACZNIKI_XML)
+    spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
     _wymagaj_roku_poprzedniego(cfg, conn, spr)
     spr.sprawdz()
     ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)

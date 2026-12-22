@@ -16,6 +16,7 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
+from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -82,11 +83,18 @@ def _zasiej_pozytywne_sprawdzenie(conn, rachunek: str, dzien: str) -> None:
     conn.commit()
 
 
+def _zasiej_status_vat(conn, dzien: str, status: str = "Czynny") -> None:
+    kontrahenci_cache.zapisz_status_na_dzien(
+        conn, nip=_NIP_DOSTAWCY, dzien=date.fromisoformat(dzien), status_vat=status, request_id="MF-TEST-0002"
+    )
+
+
 def test_mieszana_zaplata_z_wyciagu_wyklucza_tylko_czesc_spoza_wykazu(conn):
     """Faktura 15.12.2026 na 20 000 zł: 12 000 zł na rachunek potwierdzony
     tego samego dnia i 8 000 zł na rachunek bez potwierdzenia. Koszt
     wypada z 8 000 zł w miesiącu zapłaty 12.2026."""
     faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/1")
+    _zasiej_status_vat(conn, "2026-12-15")
     _zasiej_pozytywne_sprawdzenie(conn, _RACHUNEK_WYKAZ, "2026-12-15")
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "12000.00", "2026-12-15", _RACHUNEK_WYKAZ, "h1")
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "8000.00", "2026-12-15", _RACHUNEK_SPOZA, "h2")
@@ -101,6 +109,7 @@ def test_zaw_nr_zapisany_przywraca_koszt_zaplaty_spoza_wykazu(conn):
     15.12.2026. Bez ZAW-NR koszt wypada w 02.2027. Po zapisaniu ZAW-NR
     z 13.02.2027 (3 dni od zlecenia przelewu) koszt wraca."""
     faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/2")
+    _zasiej_status_vat(conn, "2027-02-10")
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2027-02-10", _RACHUNEK_SPOZA, "h3")
 
     przed = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
@@ -217,3 +226,20 @@ def test_zaw_nr_odrzuca_rachunek_bez_26_cyfr(conn):
 def test_komunikat_kosztu_nieistniejacej_faktury_to_odmowa(conn):
     with pytest.raises(NieprawidloweDaneError):
         uslugi_kontrahenci.komunikat_kosztu_faktury(conn, 999)
+
+
+def test_import_uslug_i_zwolniony_dostawca_nie_wykluczaja_kosztu(conn):
+    """Faktura 1.12.2026 na 20 000 zł zapłacona na rachunek spoza wykazu. Przy dostawcy z zagranicy i przy
+    dostawcy zwolnionym z VAT koszt zostaje; bez odpowiedzi wykazu komunikat mówi, że nie ustalono."""
+    zagraniczna = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/91")
+    conn.execute("UPDATE faktura_zakupu SET kraj_dostawcy = 'IE' WHERE id = ?", (zagraniczna,))
+    krajowa = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/92")
+    _zasiej_zaplate_z_wyciagu(conn, zagraniczna, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h91")
+    _zasiej_zaplate_z_wyciagu(conn, krajowa, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h92")
+
+    assert uslugi_kontrahenci.komunikat_kosztu_faktury(conn, zagraniczna).wylaczenia == ()
+    nieznany = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, krajowa)
+    assert (nieznany.wylaczenia, nieznany.nieustalone) == ((), ((2026, 12, Decimal("20000.00")),))
+    _zasiej_status_vat(conn, "2026-12-15", "Zwolniony")
+    zwolniony = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, krajowa)
+    assert (zwolniony.wylaczenia, zwolniony.nieustalone, zwolniony.ostrzezenia) == ((), (), ())

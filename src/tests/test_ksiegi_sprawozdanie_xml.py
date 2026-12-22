@@ -334,3 +334,45 @@ def test_p5b_okolicznosci_zagrozenia_to_kod_2_i_opis_w_p5c(tmp_path: Path, zalac
     assert dokument.xpath("string(//*[local-name()='P_5B'])") == "2"
     assert dokument.xpath("string(//*[local-name()='P_5C'])") == "Utrata głównego odbiorcy w 2028 r."
     conn.close()
+
+
+@pytest.mark.parametrize("zalacznik", ["4", "5"])
+def test_kredyt_krotkoterminowy_i_kapital_rezerwowy_maja_swoje_pozycje(tmp_path: Path, zalacznik: str) -> None:
+    # Kredyt obrotowy 300 zł na 138, inwestycyjny 200 zł na 139, przeniesienie 100 zł z kapitału podstawowego na
+    # rezerwowy. B.III rośnie o 300, B.II to 200, a mikro sumuje kredyty: 500 zł.
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, zalacznik)
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    przed = uslugi_ksiegi.sprawozdanie(cfg, conn, okres_id=okres_2027)
+    krotkie_przed = sum(w.kwota for w in przed.pasywa if w.pozycja == "B.III")
+    for konto_wn, konto_ma, kwota in (("130", "138", "300.00"), ("130", "139", "200.00"), ("800", "802", "100.00")):
+        uslugi_ksiegi.zaksieguj_dekret(
+            conn,
+            kontekst=kontekst,
+            data_operacji=date(2027, 11, 5),
+            data_zaksiegowania=date(2027, 11, 5),
+            opis=f"Konto {konto_ma}",
+            pozycje=[
+                uslugi_ksiegi.PozycjaDekretu(konto_numer=konto_wn, strona="Wn", kwota=Decimal(kwota)),
+                uslugi_ksiegi.PozycjaDekretu(konto_numer=konto_ma, strona="Ma", kwota=Decimal(kwota)),
+            ],
+        )
+    spr = uslugi_ksiegi.sprawozdanie(cfg, conn, okres_id=okres_2027)
+    pozycje = {w.pozycja: w.kwota for w in spr.pasywa}
+    assert pozycje["A.IV"] == Decimal("100.00")
+    assert pozycje["B.II"] == Decimal("200.00")
+    assert pozycje["B.III"] == krotkie_przed + Decimal("300.00")
+    assert pozycje["B.III w tym"] == Decimal("300.00")
+    assert spr.zgadza_sie
+    assert any("138" in uwaga for uwaga in spr.uwagi)
+
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+    wynik = uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
+    dokument = etree.fromstring(wynik.sciezka.read_bytes())
+    if zalacznik == "4":
+        assert _kwota_a(dokument, "Pasywa_B_2") == "500.00"
+    else:
+        assert _kwota_a(dokument, "Pasywa_A_IV") == "100.00"
+        assert _kwota_a(dokument, "Pasywa_B_III_A") == "300.00"
+    assert _kwota_a(dokument, "Aktywa") == _kwota_a(dokument, "Pasywa")
+    conn.close()

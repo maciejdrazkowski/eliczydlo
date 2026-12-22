@@ -120,10 +120,14 @@ Wplyw = Literal["przychod", "koszt"]
 #: przełączenie na inny załącznik ma być wymianą pliku.
 MAPOWANIE_ZAL5 = Path(__file__).parent / "sprawozdanie_zal5.csv"
 
-#: Załączniki, dla których program liczy pozycje. Zwykłe sprawozdanie (wydruk CSV,
-#: ekran) bierze tylko zał. 5. e-Sprawozdanie mikro (zał. 4) bierze te same
-#: pozycje zał. 5 i sumuje je do pozycji zał. 4 — stąd parametr `zalaczniki`.
-ZALACZNIKI_MAPOWANE: tuple[str, ...] = ("5",)
+#: Załączniki, dla których program liczy pozycje. Mikro (zał. 4) bierze te same pozycje zał. 5,
+#: a e-Sprawozdanie sumuje je do pozycji zał. 4.
+ZALACZNIKI_MAPOWANE: tuple[str, ...] = ("4", "5")
+
+#: Kredyty i pożyczki do spłaty w ciągu 12 miesięcy od dnia bilansowego (art. 3 ust. 1 pkt 22 ustawy
+#: o rachunkowości) i kredyty dłuższe. Konto wybiera jednostka, bo terminu spłaty nie ma w zapisach.
+KONTO_KREDYTY_KROTKOTERMINOWE = "138"
+KONTO_KREDYTY_DLUGOTERMINOWE = "139"
 
 #: Oznaczenie i tytuł pozycji wyniku netto w pasywach. Jedyna pozycja
 #: bilansu spoza pliku mapowania — uzasadnienie w nagłówku modułu.
@@ -137,6 +141,8 @@ KONTO_UBEZPIECZEN = "405"
 KONTO_WARTOSC_SPRZEDANYCH = "730"
 
 _ZERO = Decimal("0")
+#: Końcówka oznaczenia wiersza, który jest częścią pozycji nadrzędnej.
+_W_TYM = " w tym"
 _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
 _POLA_MAPOWANIA = ("czesc", "pozycja", "tytul", "konta", "strona", "znak", "wplyw")
 
@@ -237,7 +243,24 @@ class Sprawozdanie:
 
     @property
     def suma_pasywow(self) -> Decimal:
-        return sum((w.kwota for w in self.pasywa), start=_ZERO)
+        # Wiersz „w tym” jest częścią swojej pozycji, więc do sumy nie wchodzi drugi raz.
+        return sum((w.kwota for w in self.pasywa if not w.pozycja.endswith(_W_TYM)), start=_ZERO)
+
+    @property
+    def uwagi(self) -> tuple[str, ...]:
+        """Czego czytający nie zobaczy po samych kwotach: układ mikro i termin spłaty kredytów."""
+        uwagi: list[str] = []
+        if self.zalacznik == "4":
+            uwagi.append(
+                "Pozycje są w układzie załącznika nr 5, a e-Sprawozdanie sumuje je do pozycji załącznika nr 4."
+            )
+        if any(w.pozycja == "B.II" for w in self.pasywa):
+            uwagi.append(
+                f"Zobowiązania długoterminowe (B.II) biorą się z konta {KONTO_KREDYTY_DLUGOTERMINOWE}. Część kredytu "
+                "do spłaty w ciągu 12 miesięcy od dnia bilansowego przeksięguj na konto "
+                f"{KONTO_KREDYTY_KROTKOTERMINOWE} (art. 3 ust. 1 pkt 22 ustawy o rachunkowości)."
+            )
+        return tuple(uwagi)
 
     @property
     def zgadza_sie(self) -> bool:
@@ -394,9 +417,9 @@ def przypisz_konto(conn: sqlite3.Connection, *, numer: str, jak: str) -> None:
                 f"Konto {numer} ma już pozycję w sprawozdaniu, bo należy do planu wzorcowego.",
                 kod="ksiegi.mapowanie_niepoprawne",
             )
-        if jak in (KONTO_UBEZPIECZEN, KONTO_WARTOSC_SPRZEDANYCH):
+        if jak in (KONTO_UBEZPIECZEN, KONTO_WARTOSC_SPRZEDANYCH, KONTO_KREDYTY_KROTKOTERMINOWE):
             raise KsiegiError(
-                f"Konto {jak} ma w RZiS osobny wiersz „w tym”, liczony z jego analityki. "
+                f"Konto {jak} ma w sprawozdaniu osobny wiersz „w tym”, liczony z jego analityki. "
                 f"Zamiast nowego konta syntetycznego załóż analitykę „{jak}.<nazwa>”.",
                 kod="ksiegi.mapowanie_niepoprawne",
             )
@@ -450,6 +473,7 @@ class _WTym:
     """Wiersz „w tym": część kwoty pozycji nadrzędnej, po tej analityce
     albo koncie, które ta część jest."""
 
+    czesc: CzescSprawozdania
     pozycja: str
     oznaczenie: str
     tytul: str
@@ -573,16 +597,25 @@ def _obejmuje(numer: str, konto: str) -> bool:
 def _wtym_dla(polityka_okresu: polityka.PolitykaRachunkowosci) -> tuple[_WTym, ...]:
     wynik = [
         _WTym(
+            czesc="pasywa",
+            pozycja="B.III",
+            oznaczenie="B.III w tym",
+            tytul="w tym: z tytułu kredytów i pożyczek",
+            konto=KONTO_KREDYTY_KROTKOTERMINOWE,
+        ),
+        _WTym(
+            czesc="rzis",
             pozycja="B.VI",
             oznaczenie="B.VI w tym",
             tytul="w tym: wartość sprzedanych towarów",
             konto=KONTO_WARTOSC_SPRZEDANYCH,
-        )
+        ),
     ]
     if polityka_okresu.konto_emerytalne is not None:
         wynik.insert(
             0,
             _WTym(
+                czesc="rzis",
                 pozycja="B.V",
                 oznaczenie="B.V w tym",
                 tytul="w tym: emerytalne",
@@ -651,11 +684,9 @@ def _kolumna(
                 przychody_groszy += regula.znak * wartosc
             else:
                 koszty_groszy += regula.znak * wartosc
-            for w in wtym:
-                if w.pozycja == regula.pozycja and _obejmuje(saldo.numer, w.konto):
-                    w_tym[w.oznaczenie] = (
-                        w_tym.get(w.oznaczenie, 0) + regula.znak * wartosc
-                    )
+        for w in wtym:
+            if (w.czesc, w.pozycja) == klucz and _obejmuje(saldo.numer, w.konto):
+                w_tym[w.oznaczenie] = w_tym.get(w.oznaczenie, 0) + regula.znak * wartosc
 
     return _Kolumna(
         pozycje=pozycje,
@@ -666,15 +697,15 @@ def _kolumna(
 
 
 def _polityka_sprawozdania(
-    conn: sqlite3.Connection, dzien: date, zalaczniki: tuple[str, ...]
+    conn: sqlite3.Connection, dzien: date
 ) -> polityka.PolitykaRachunkowosci:
     """Polityka dnia, o ile program ma dla niej mapowanie — albo odmowa."""
     polityka_okresu = polityka.obowiazujaca(conn, dzien)
-    if polityka_okresu.zalacznik_sprawozdania not in zalaczniki:
+    if polityka_okresu.zalacznik_sprawozdania not in ZALACZNIKI_MAPOWANE:
         raise KsiegiError(
             f"Polityka rachunkowości wskazuje załącznik nr "
             f"{polityka_okresu.zalacznik_sprawozdania}, a program ma mapowanie "
-            f"dla załączników {', '.join(zalaczniki)}. Przełączenie jest "
+            f"dla załączników {', '.join(ZALACZNIKI_MAPOWANE)}. Przełączenie jest "
             "wymianą pliku mapowania, nie zmianą programu — ale plik dla tego "
             "załącznika musi najpierw powstać.", kod="ksiegi.wariant_bez_mapowania"
         )
@@ -729,10 +760,8 @@ def _wiersze(
                 _poprz((czesc, r.pozycja)),
             )
         )
-        if czesc != "rzis":
-            continue
         for w in uklad_wtym:
-            if w.pozycja != r.pozycja:
+            if (w.czesc, w.pozycja) != (czesc, r.pozycja):
                 continue
             wynik.append(
                 _wiersz(
@@ -762,7 +791,6 @@ def sporzadz(
     okres: OkresObrotowy,
     na_dzien: date | None = None,
     sciezka_mapowania: Path = MAPOWANIE_ZAL5,
-    zalaczniki: tuple[str, ...] = ZALACZNIKI_MAPOWANE,
 ) -> Sprawozdanie:
     """Bilans i RZiS okresu — wariant i załącznik z polityki rachunkowości.
 
@@ -780,7 +808,7 @@ def sporzadz(
             f"„{okres.nazwa}” ({okres.data_od.isoformat()}–"
             f"{okres.data_do.isoformat()})."
         )
-    polityka_okresu = _polityka_sprawozdania(conn, koniec, zalaczniki)
+    polityka_okresu = _polityka_sprawozdania(conn, koniec)
     reguly = _z_kontami_jednostki(conn, wczytaj_mapowanie(sciezka_mapowania))
     biezaca = _kolumna(
         conn,
@@ -796,7 +824,7 @@ def sporzadz(
         okres_poprzedni = okres_dla_daty(conn, okres.data_od - timedelta(days=1))
     polityka_poprzednia: polityka.PolitykaRachunkowosci | None = None
     if okres_poprzedni is not None:
-        polityka_poprzednia = _polityka_sprawozdania(conn, okres_poprzedni.data_do, zalaczniki)
+        polityka_poprzednia = _polityka_sprawozdania(conn, okres_poprzedni.data_do)
         poprzednia = _kolumna(
             conn,
             okres=okres_poprzedni,

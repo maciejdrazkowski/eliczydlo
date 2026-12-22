@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
@@ -38,6 +38,7 @@ from eliczydlo.uslugi.wejscie import operacja
 #: Pozycje bilansu pasywów, z których liczy się art. 233 (`ksiegi/zal5` mapowanie).
 _POZYCJA_KAPITAL_ZAKLADOWY = "A.I"
 _POZYCJA_KAPITAL_ZAPASOWY = "A.II"
+_POZYCJA_KAPITAL_REZERWOWY = "A.IV"
 _POZYCJA_ZYSK_Z_LAT = "A.V"
 _POZYCJA_WYNIK_NETTO = "A.VI"
 
@@ -227,14 +228,18 @@ def _ostrzezenia_art233(conn: sqlite3.Connection, rok_obrotowy: int) -> tuple[st
                 "sprawdzone z bilansu."
             ),
         )
-    sprawozdanie = ksiegi_sprawozdanie.sporzadz(conn, okres=okres)
+    try:
+        sprawozdanie = ksiegi_sprawozdanie.sporzadz(conn, okres=okres)
+    except KsiegiError as blad:
+        # To ostrzeżenie, a nie warunek wypłaty: brak bilansu nie zabiera wpisu, podatku ani terminu.
+        return (f"Ostrzeżenie z KSH art. 233 § 1 nie zostało sprawdzone z bilansu: {blad}",)
 
     def kwota(pozycja: str) -> Decimal:
         return sum((w.kwota for w in sprawozdanie.pasywa if w.pozycja == pozycja), start=Decimal("0"))
 
     tekst = art233.ostrzezenie(
         kapital_zakladowy=kwota(_POZYCJA_KAPITAL_ZAKLADOWY),
-        zapasowy_i_rezerwowe=kwota(_POZYCJA_KAPITAL_ZAPASOWY),
+        zapasowy_i_rezerwowe=kwota(_POZYCJA_KAPITAL_ZAPASOWY) + kwota(_POZYCJA_KAPITAL_REZERWOWY),
         zysk_lub_strata=kwota(_POZYCJA_ZYSK_Z_LAT) + kwota(_POZYCJA_WYNIK_NETTO),
     )
     return () if tekst is None else (tekst,)

@@ -13,6 +13,8 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from eliczydlo.kontrahenci.bialalista import Platnosc, komunikat_kosztu
 
 _PRZED = date(2026, 12, 15)
@@ -20,7 +22,7 @@ _OD_2027 = date(2027, 1, 4)
 
 
 def _plat(dzien: date, kwota: str, **kwargs) -> Platnosc:
-    return Platnosc(data=dzien, kwota=Decimal(kwota), **kwargs)
+    return Platnosc(data=dzien, kwota=Decimal(kwota), **{"dostawca_czynny": True, **kwargs})
 
 
 def test_faktura_2027_przelew_spoza_wykazu_nie_wyklucza_kosztu_tylko_ostrzega():
@@ -153,3 +155,24 @@ def test_platnosc_nieznanego_rachunku_jest_traktowana_jak_spoza_wykazu():
         platnosci=[_plat(date(2026, 12, 20), "20000", w_wykazie=False)],
     )
     assert wynik.wylaczenia == ((2026, 12, Decimal("20000")),)
+
+
+@pytest.mark.parametrize(
+    "czynny, wylaczenia, nieustalone, fragment",
+    [
+        (True, ((2026, 12, Decimal("20000")),), (), "Zmniejsz koszty w miesiącu 12.2026"),
+        (None, (), ((2026, 12, Decimal("20000")),), "Nie ustalono, czy zmniejszyć koszty w miesiącu 12.2026"),
+        (False, (), (), "nie zmienia kosztu"),
+    ],
+)
+def test_rachunek_spoza_wykazu_ma_skutek_tylko_przy_czynnym_podatniku(czynny, wylaczenia, nieustalone, fragment):
+    """Art. 22p ust. 1 pkt 2 ustawy o PIT mówi o dostawcy zarejestrowanym jako podatnik VAT czynny."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        data_wystawienia=date(2026, 12, 1),
+        platnosci=[_plat(date(2026, 12, 15), "20000", dostawca_czynny=czynny)],
+    )
+    assert wynik.wylaczenia == wylaczenia
+    assert wynik.nieustalone == nieustalone
+    assert len(wynik.ostrzezenia) == (0 if czynny is False else 1)
+    assert fragment in wynik.tekst

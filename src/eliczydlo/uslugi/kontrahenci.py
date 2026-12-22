@@ -879,6 +879,12 @@ def _kwota_zaplaty(tekst: str) -> Decimal:
     return kwota
 
 
+def _dostawca_czynny(conn: sqlite3.Connection, nip: str, dzien: date) -> bool | None:
+    """Czy wykaz podał dostawcę jako czynnego podatnika VAT na `dzien`; `None`, gdy nikt o ten dzień nie pytał."""
+    status = kontrahenci_cache.status_na_dzien(conn, nip, dzien)
+    return None if status is None else status.casefold() == "czynny"
+
+
 def komunikat_kosztu_faktury(
     conn: sqlite3.Connection, faktura_zakupu_id: int
 ) -> KomunikatKosztu:
@@ -890,12 +896,13 @@ def komunikat_kosztu_faktury(
     rachunek z wykazu tylko wtedy, gdy wykaz potwierdził ten rachunek
     tego samego dnia co data waluty (dowód z `weryfikacja_rachunku`).
     Zawiadomienie ZAW-NR wiąże się z zapłatą przez najwcześniejszą datę
-    złożenia po dacie waluty; `komunikat_kosztu` sprawdza okno 7 dni."""
+    złożenia po dacie waluty; `komunikat_kosztu` sprawdza okno 7 dni. Rachunek spoza wykazu ma skutek tylko przy
+    czynnym podatniku VAT, więc status dostawcy bierze się z odpowiedzi wykazu na dzień zapłaty."""
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
         faktura = conn.execute(
-            "SELECT sprzedawca_nip, brutto, data_wystawienia "
+            "SELECT sprzedawca_nip, brutto, data_wystawienia, kraj_dostawcy, art17_dostawa "
             "FROM faktura_zakupu WHERE id = ?",
             (faktura_zakupu_id,),
         ).fetchone()
@@ -905,6 +912,8 @@ def komunikat_kosztu_faktury(
                 kod="zaplata.brak_faktury",
             )
         nip = faktura["sprzedawca_nip"]
+        # Import usług, WNT i dostawa rozliczana przez nabywcę: sprzedawca nie jest tu czynnym podatnikiem VAT.
+        rozlicza_nabywca = bool(faktura["art17_dostawa"]) or (faktura["kraj_dostawcy"] or "PL") != "PL"
         platnosci: list[Platnosc] = []
         for w in conn.execute(
             "SELECT data_waluty, kwota, kontrahent_rachunek FROM wyciag_pozycja "
@@ -941,6 +950,9 @@ def komunikat_kosztu_faktury(
                     kwota=-kwota,
                     w_wykazie=w_wykazie,
                     zaw_nr=zaw_nr,
+                    dostawca_czynny=(
+                        False if rozlicza_nabywca else _dostawca_czynny(conn, nip, date.fromisoformat(w["data_waluty"]))
+                    ),
                 )
             )
         for g in conn.execute(

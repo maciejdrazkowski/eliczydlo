@@ -279,6 +279,10 @@ class Platnosc:
     #: Najwcześniejsza data ZAW-NR złożona dla tego rachunku po zapłacie,
     #: `None` gdy nie ma zawiadomienia.
     zaw_nr: date | None = None
+    #: Czy dostawca był w dniu zapłaty czynnym podatnikiem VAT. Tylko wtedy rachunek spoza wykazu ma skutek
+    #: (art. 22p ust. 1 pkt 2 ustawy o PIT, art. 117ba § 1 OP). `False` także dla dostawcy zagranicznego i dostaw
+    #: rozliczanych przez nabywcę; `None`, gdy program tego nie wie.
+    dostawca_czynny: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -286,6 +290,9 @@ class KomunikatKosztu:
     #: Wyłączenia z kosztów (albo zwiększenia przychodów) po miesiącu
     #: płatności: (rok, miesiąc, kwota).
     wylaczenia: tuple[tuple[int, int, Decimal], ...]
+    #: Zapłaty na rachunek spoza wykazu, przy których nie wiadomo, czy dostawca był czynnym podatnikiem VAT:
+    #: (rok, miesiąc, kwota). Program nie każe wtedy zmniejszać kosztów, tylko sprawdzić dostawcę.
+    nieustalone: tuple[tuple[int, int, Decimal], ...]
     #: Zapłaty na rachunek spoza wykazu bez ZAW-NR; odpowiedzialność solidarna.
     ostrzezenia: tuple[str, ...]
     tekst: str
@@ -307,7 +314,7 @@ def komunikat_kosztu(
     (art. 22p ust. 1 pkt 1 PIT w brzmieniu do 31.12.2026 i ust. 1 od
     1.01.2027). Zapłata na rachunek spoza wykazu wyłącza koszt tylko dla
     faktury sprzed 1.01.2027, i tylko bez ZAW-NR złożonego w ciągu 7 dni
-    od zlecenia przelewu. Od 1.01.2027 taka zapłata jedynie rodzi
+    od zlecenia przelewu, i tylko gdy dostawca był czynnym podatnikiem VAT. Od 1.01.2027 taka zapłata jedynie rodzi
     odpowiedzialność solidarną (art. 117ba OP), więc dostaje ostrzeżenie.
 
     Wyłączenie liczy się w miesiącu płatności. Komunikat nie ocenia
@@ -317,6 +324,7 @@ def komunikat_kosztu(
     if brutto <= prog:
         return KomunikatKosztu(
             wylaczenia=(),
+            nieustalone=(),
             ostrzezenia=(),
             tekst=(
                 "Transakcja nie przekracza 15 000 zł: art. 22p ust. 1 ustawy o PIT "
@@ -331,6 +339,8 @@ def komunikat_kosztu(
         == 1
     )
     wylaczone: dict[tuple[int, int], Decimal] = {}
+    nieustalone: dict[tuple[int, int], Decimal] = {}
+    bez_skutku = Decimal(0)
     ostrzezenia: list[str] = []
     for p in platnosci:
         if p.bez_rachunku:
@@ -344,20 +354,32 @@ def komunikat_kosztu(
         )
         if p.w_wykazie:
             continue
+        if p.dostawca_czynny is False:
+            bez_skutku += p.kwota
+            continue
         if not zaw_nr_w_terminie:
+            warunek = (
+                ""
+                if p.dostawca_czynny
+                else "Jeżeli dostawca był tego dnia czynnym podatnikiem VAT (sprawdź go w wykazie na ten dzień): "
+            )
             ostrzezenia.append(
-                f"Zapłata {formatuj_kwote(p.kwota)} zł z {p.data.isoformat()} na "
+                f"{warunek}Zapłata {formatuj_kwote(p.kwota)} zł z {p.data.isoformat()} na "
                 f"rachunek spoza wykazu MF bez ZAW-NR w ciągu {dni_zaw} dni od zlecenia "
                 "przelewu: odpowiedzialność solidarna za podatek dostawcy "
                 "(art. 117ba § 1 Ordynacji podatkowej)."
             )
         if przed_zmiana and not zaw_nr_w_terminie:
-            wylaczone[(p.data.year, p.data.month)] = (
-                wylaczone.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
+            zbior = wylaczone if p.dostawca_czynny else nieustalone
+            zbior[(p.data.year, p.data.month)] = (
+                zbior.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
             )
 
     wylaczenia = tuple(
         (rok, miesiac, kwota) for (rok, miesiac), kwota in sorted(wylaczone.items())
+    )
+    do_ustalenia = tuple(
+        (rok, miesiac, kwota) for (rok, miesiac), kwota in sorted(nieustalone.items())
     )
 
     if przed_zmiana:
@@ -381,11 +403,24 @@ def komunikat_kosztu(
                 "zwiększ przychody (art. 22p ust. 2 ustawy o PIT, art. 15d ust. 2 "
                 "ustawy o CIT)."
             )
-    else:
+    for rok, miesiac, kwota in do_ustalenia:
+        linie.append(
+            f"Nie ustalono, czy zmniejszyć koszty w miesiącu {miesiac:02d}.{rok} o {formatuj_kwote(kwota)} zł: "
+            "program nie zna statusu VAT dostawcy z dnia zapłaty. Sprawdź dostawcę w wykazie na ten dzień. "
+            "Zmniejszenie dotyczy tylko czynnego podatnika VAT (art. 22p ust. 1 pkt 2 ustawy o PIT, "
+            "art. 15d ust. 1 pkt 2 ustawy o CIT)."
+        )
+    if bez_skutku:
+        linie.append(
+            f"Zapłata {formatuj_kwote(bez_skutku)} zł na rachunek spoza wykazu nie zmienia kosztu: dostawca nie jest "
+            "czynnym podatnikiem VAT albo podatek rozlicza nabywca."
+        )
+    if not wylaczenia and not do_ustalenia:
         linie.append("Koszt nie wymaga korekty z tych zapłat.")
     linie.extend(ostrzezenia)
     return KomunikatKosztu(
         wylaczenia=wylaczenia,
+        nieustalone=do_ustalenia,
         ostrzezenia=tuple(ostrzezenia),
         tekst="\n".join(linie),
     )

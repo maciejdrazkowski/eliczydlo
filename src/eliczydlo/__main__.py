@@ -1995,6 +1995,8 @@ def _polecenie_ksiegi_sprawozdanie(args: argparse.Namespace) -> int:
             f"{formatuj_kwote(kontrole_poprzedniego.suma_pasywow)} — "
             + ("zgadza się" if not kontrole_poprzedniego.rozbieznosci() else "NIE ZGADZA SIĘ")
         )
+    for uwaga in sprawozdanie.uwagi:
+        print(f"  Uwaga: {uwaga}")
     if plik is not None:
         print(f"  Zapisano {plik}")
     if not sprawozdanie.zgadza_sie:

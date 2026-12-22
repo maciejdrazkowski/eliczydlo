@@ -8898,6 +8898,8 @@ class DaneSprawozdania:
     zgadza_sie: bool
     #: Nazwa okresu roku poprzedniego; pusty napis znaczy brak roku porównawczego.
     okres_poprzedni: str = ""
+    #: Zdania o układzie i o kredytach (`Sprawozdanie.uwagi`), rozdzielone spacją.
+    uwagi: str = ""
 
 
 def _wiersze_sprawozdania(
@@ -8944,6 +8946,7 @@ def pobierz_sprawozdanie(
         okres_poprzedni=(
             "" if sprawozdanie.okres_poprzedni is None else sprawozdanie.okres_poprzedni.nazwa
         ),
+        uwagi=" ".join(sprawozdanie.uwagi),
     )
 
 

@@ -15,7 +15,8 @@ są już sumami kont (ze znakiem i wpływem na wynik), więc zał. 4 składa si�
   z czego zapasy to B.I, a należności krótkoterminowe to B.II (zał. 4 wymienia
   tylko te dwie pozycje „w tym”, reszta aktywów obrotowych jest w sumie grupy);
 * kapitał własny = A.I..A.VI, a kapitał podstawowy to A.I; zobowiązania i rezerwy
-  = B.I..B.IV, rezerwy to B.I, kredyty i pożyczki (konto 139) to B.II;
+  = B.I..B.IV, rezerwy to B.I, kredyty i pożyczki to B.II (konto 139) i część B.III
+  z konta 138;
 * RZiS: przychody = A.I; koszty z zał. 5, przy czym „pozostałe koszty” zał. 4
   to B.III (usługi obce) i B.VI (w tym wartość sprzedanych towarów), a
   wynagrodzenia z ubezpieczeniami to B.IV + B.V; C (pozostałe przychody i zyski)
@@ -277,7 +278,7 @@ def _bilans_mala(p: _Pisarz, bilans: etree._Element, aktywa: tuple[WierszSprawoz
     ns = NS_STRUKTURA_MALA
     a_trwale = _dodaj(_kwoty(aktywa, "A.I"), _kwoty(aktywa, "A.II"), _kwoty(aktywa, "A.IV"))
     b_obrotowe = _kwoty(aktywa, "B.I", "B.II", "B.III", "B.IV")
-    kapital = _kwoty(pasywa, "A.I", "A.II", "A.V", "A.VI")
+    kapital = _kwoty(pasywa, "A.I", "A.II", "A.IV", "A.V", "A.VI")
     zobowiazania = _kwoty(pasywa, "B.I", "B.II", "B.III", "B.IV")
     el_aktywa = p.pozycja(bilans, ns, "Aktywa", _dodaj(a_trwale, b_obrotowe))
     el_a = p.pozycja(el_aktywa, ns, "Aktywa_A", a_trwale)
@@ -294,12 +295,15 @@ def _bilans_mala(p: _Pisarz, bilans: etree._Element, aktywa: tuple[WierszSprawoz
     el_pa = p.pozycja(el_pasywa, ns, "Pasywa_A", kapital)
     p.pozycja(el_pa, ns, "Pasywa_A_I", _kwoty(pasywa, "A.I"))
     p.pozycja(el_pa, ns, "Pasywa_A_II", _kwoty(pasywa, "A.II"))
+    p.pozycja(el_pa, ns, "Pasywa_A_IV", _kwoty(pasywa, "A.IV"))
     p.pozycja(el_pa, ns, "Pasywa_A_V", _kwoty(pasywa, "A.V"))
     p.pozycja(el_pa, ns, "Pasywa_A_VI", _kwoty(pasywa, "A.VI"))
     el_pb = p.pozycja(el_pasywa, ns, "Pasywa_B", zobowiazania)
     p.pozycja(el_pb, ns, "Pasywa_B_I", _kwoty(pasywa, "B.I"))
     p.pozycja(el_pb, ns, "Pasywa_B_II", _kwoty(pasywa, "B.II"))
-    p.pozycja(el_pb, ns, "Pasywa_B_III", _kwoty(pasywa, "B.III"))
+    el_b_iii = p.pozycja(el_pb, ns, "Pasywa_B_III", _kwoty(pasywa, "B.III"))
+    if _wiersz(pasywa, "B.III w tym") is not None:
+        p.pozycja(el_b_iii, ns, "Pasywa_B_III_A", _kwoty(pasywa, "B.III w tym"))
     p.pozycja(el_pb, ns, "Pasywa_B_IV", _kwoty(pasywa, "B.IV"))
 
 
@@ -369,7 +373,7 @@ def _bilans_mikro(p: _Pisarz, bilans: etree._Element, aktywa: tuple[WierszSprawo
     ns = NS_STRUKTURA_MIKRO
     a_trwale = _kwoty(aktywa, "A.I", "A.II", "A.IV")
     b_obrotowe = _kwoty(aktywa, "B.I", "B.II", "B.III", "B.IV")
-    kapital = _kwoty(pasywa, "A.I", "A.II", "A.V", "A.VI")
+    kapital = _kwoty(pasywa, "A.I", "A.II", "A.IV", "A.V", "A.VI")
     zobowiazania = _kwoty(pasywa, "B.I", "B.II", "B.III", "B.IV")
     el_aktywa = p.pozycja(bilans, ns, "Aktywa", _dodaj(a_trwale, b_obrotowe))
     p.pozycja(el_aktywa, ns, "Aktywa_A", a_trwale)
@@ -382,7 +386,7 @@ def _bilans_mikro(p: _Pisarz, bilans: etree._Element, aktywa: tuple[WierszSprawo
     p.pozycja(el_a, ns, "Pasywa_A_1", _kwoty(pasywa, "A.I"))
     el_b = p.pozycja(el_pasywa, ns, "Pasywa_B", zobowiazania)
     p.pozycja(el_b, ns, "Pasywa_B_1", _kwoty(pasywa, "B.I"))
-    p.pozycja(el_b, ns, "Pasywa_B_2", _kwoty(pasywa, "B.II"))
+    p.pozycja(el_b, ns, "Pasywa_B_2", _kwoty(pasywa, "B.II", "B.III w tym"))
 
 
 def _rzis_mikro(p: _Pisarz, rzis_el: etree._Element, rzis: tuple[WierszSprawozdania, ...]) -> None:
