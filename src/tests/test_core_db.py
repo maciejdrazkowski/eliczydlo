@@ -315,6 +315,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0401_proba_skrot_pliku",
         "0404_pozycja_ryczalt_zlecenia",
         "0406_chorobowa_wspolnika_zmiana",
+        "0410_ryczalt_korekta_zdjecie_z_wiersza",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 

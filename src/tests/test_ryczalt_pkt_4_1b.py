@@ -72,8 +72,17 @@ def test_korekta_pkt_4_schodzaca_pod_prog_zdejmuje_nadwyzke_z_wyzszej_stawki(baz
     )
 
     wiersze = conn.execute("SELECT korygowany_id, kwota, stawka_procent FROM ryczalt_przychod WHERE punkt = '4'").fetchall()
-    korekty = {(int(k), Decimal(str(kwota)), stawka) for k, kwota, stawka in wiersze if k is not None}
-    assert korekty == {(wyzszy.id, Decimal("-20000"), "12.5"), (pierwszy.id, Decimal("-30000"), "8.5")}
+    # Wszystkie wiersze podziału niosą wpis, który użytkownik skorygował. Wiersz, z którego zeszła stawka, to `zdjeto_z_id`.
+    korekty = {
+        (int(k), int(z), Decimal(str(kwota)), stawka)
+        for k, z, kwota, stawka in conn.execute(
+            "SELECT korygowany_id, zdjeto_z_id, kwota, stawka_procent FROM ryczalt_przychod WHERE korygowany_id IS NOT NULL"
+        ).fetchall()
+    }
+    assert korekty == {
+        (pierwszy.id, wyzszy.id, Decimal("-20000"), "12.5"),
+        (pierwszy.id, pierwszy.id, Decimal("-30000"), "8.5"),
+    }
     # Podatek roku z wierszy: 8,5 % z 70 000 zł, nic z 12,5 %.
     podatek = sum((Decimal(str(kwota)) * Decimal(stawka) / Decimal("100") for _k, kwota, stawka in wiersze), Decimal("0"))
     assert podatek == Decimal("5950")
@@ -241,6 +250,50 @@ def test_korekta_pkt_4_ponizej_progu_schodzi_ze_stawki_8_5_procent(baza):
         "SELECT kwota, stawka_procent, korygowany_id FROM ryczalt_przychod WHERE korygowany_id IS NOT NULL"
     ).fetchall()
     assert [(Decimal(str(k)), s, i) for k, s, i in wiersze] == [(Decimal("-500"), "8.5", wpis.id)]
+
+
+def test_korekta_pkt_4_limit_liczy_sie_od_wpisu_i_od_wiersza_zdjecia(baza):
+    # Ręcznie: wpis A 100 000 zł (8,5 %, 10.01.2026) i wpis B 50 000 zł (12,5 %, nadwyżka, 1.02.2026).
+    # Korekta A o 30 000 zł: suma roku 150 000 zł spada do 120 000 zł, nadwyżka z 50 000 zł do 20 000 zł,
+    # więc zdjęcie 30 000 zł idzie z wiersza B. Limit wpisu A to 100 000 - 30 000 = 70 000 zł: korekta A o 80 000 zł
+    # odmawia. Z wiersza B zeszło już 30 000 zł, zostało 20 000 zł: korekta B o 50 000 zł odmawia (reszta 30 000 zł
+    # wymagałaby zdjęcia z 8,5 %), a korekta B o 20 000 zł przechodzi. Końcowo B wyzerowany, A ma 70 000 zł.
+    _cfg, conn = baza
+    wpis_a = _wpisz(conn, data=date(2026, 1, 10), kwota="100000", punkt="4", dowod="FV/a")
+    wpis_b = _wpisz(conn, data=date(2026, 2, 1), kwota="50000", punkt="4", dowod="FV/b")
+    assert wpis_b.stawka_procent == "12.5"
+
+    def koryguj(id_wpisu: int, kwota: str):
+        return uslugi_ryczalt.skoryguj_przychod(
+            conn,
+            kontekst=kontekst_testowy(),
+            id_wpisu=id_wpisu,
+            kwota=Decimal(kwota),
+            numer_dowodu="FV/k",
+            data_uzyskania=date(2026, 3, 5),
+            data_wpisu=date(2026, 3, 5),
+            dzisiaj=DZISIAJ_2027,
+        )
+
+    koryguj(wpis_a.id, "30000")
+    with pytest.raises(NieprawidloweDaneError) as blad_a:
+        koryguj(wpis_a.id, "80000")
+    assert blad_a.value.kod == "ryczalt.korekta_ponad_wpis"
+    with pytest.raises(NieprawidloweDaneError) as blad_b:
+        koryguj(wpis_b.id, "50000")
+    assert blad_b.value.kod == "ryczalt.pkt_4_podzial_niespojny"
+    koryguj(wpis_b.id, "20000")
+
+    korekty = {
+        (int(k), int(z), Decimal(str(kwota)), stawka)
+        for k, z, kwota, stawka in conn.execute(
+            "SELECT korygowany_id, zdjeto_z_id, kwota, stawka_procent FROM ryczalt_przychod WHERE korygowany_id IS NOT NULL"
+        ).fetchall()
+    }
+    assert korekty == {
+        (wpis_a.id, wpis_b.id, Decimal("-30000"), "12.5"),
+        (wpis_b.id, wpis_b.id, Decimal("-20000"), "12.5"),
+    }
 
 
 def test_korekta_pkt_4_w_pozniejszym_roku_schodzi_ze_stawki_wpisu(baza):

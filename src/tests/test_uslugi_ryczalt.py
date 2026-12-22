@@ -1334,6 +1334,7 @@ def test_wpis_punktu_4_sprzed_migracji_blokuje_liczenie_do_ustalenia_cechy(baza)
         punkt="4",
         stawka_procent="8.5",
         korygowany_id=None,
+        zdjeto_z_id=None,
         podmiot_powiazany=False,
         najem_prywatny=None,
         dane_kontrahenta=uslugi_ryczalt.DaneKontrahenta(None, None, None, None),

@@ -381,6 +381,7 @@ def test_kwartalna_odmawia_gdy_pkt_4_roku_poprzedniego_nie_ma_cechy_najmu(kwarta
         punkt="4",
         stawka_procent="8.5",
         korygowany_id=None,
+        zdjeto_z_id=None,
         podmiot_powiazany=False,
         najem_prywatny=None,
     )

@@ -86,7 +86,7 @@ class PrzychodRyczaltu:
     punkt: str
     #: Stawka w procentach jako napis (`17`, `8.5`), zapisana w chwili wpisu.
     stawka_procent: str
-    #: Id wpisu pierwotnego, gdy ten wiersz jest korektą.
+    #: Id wpisu, który korekta koryguje (przy podziale punktu 4 wszystkie wiersze korekty wskazują ten sam wpis).
     korygowany_id: int | None
     #: Przychód od podmiotu powiązanego (art. 12 ust. 1 pkt 1 lit. b i pkt 4 od 2027 r.).
     podmiot_powiazany: bool
@@ -260,6 +260,7 @@ def _wstaw_wiersz(
     punkt: str,
     stawka_procent: str,
     korygowany_id: int | None,
+    zdjeto_z_id: int | None,
     podmiot_powiazany: bool,
     najem_prywatny: bool | None,
     dane_kontrahenta: DaneKontrahenta,
@@ -267,9 +268,9 @@ def _wstaw_wiersz(
     cur = conn.execute(
         """
         INSERT INTO ryczalt_przychod
-            (data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, korygowany_id,
+            (data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, korygowany_id, zdjeto_z_id,
              podmiot_powiazany, najem_prywatny, nr_ksef, kontrahent_kraj, kontrahent_id, bez_kontrahenta)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             data_wpisu.isoformat(),
@@ -279,6 +280,7 @@ def _wstaw_wiersz(
             punkt,
             stawka_procent,
             korygowany_id,
+            zdjeto_z_id,
             int(podmiot_powiazany),
             None if najem_prywatny is None else int(najem_prywatny),
             dane_kontrahenta.nr_ksef,
@@ -383,6 +385,7 @@ def dodaj_przychod(
                 punkt=punkt_znormalny,
                 stawka_procent=stawka_tekst,
                 korygowany_id=None,
+                zdjeto_z_id=None,
                 podmiot_powiazany=podmiot_powiazany,
                 najem_prywatny=najem_prywatny,
                 dane_kontrahenta=DaneKontrahenta(None, None, None, None),
@@ -419,9 +422,16 @@ def _wpis_o_id(conn: sqlite3.Connection, id_wpisu: int) -> PrzychodRyczaltu | No
     return None if r is None else _z_wiersza(r)
 
 
-def _suma_korekt(conn: sqlite3.Connection, id_wpisu: int) -> Decimal:
-    """Suma (ujemna albo zero) korekt już zapisanych do wpisu `id_wpisu`."""
+def _suma_korekt_wpisu(conn: sqlite3.Connection, id_wpisu: int) -> Decimal:
+    """Suma (ujemna albo zero) korekt zapisanych pod wpisem `id_wpisu`: od niej liczy się limit kwoty wpisu."""
     rows = conn.execute("SELECT kwota FROM ryczalt_przychod WHERE korygowany_id = ?", (id_wpisu,)).fetchall()
+    return sum((Decimal(str(r[0])) for r in rows), Decimal("0"))
+
+
+def _suma_zdjec_z_wiersza(conn: sqlite3.Connection, id_wiersza: int) -> Decimal:
+    """Suma (ujemna albo zero) kwot zdjętych z wiersza `id_wiersza`: ile jego stawki już zeszło. Wiersze podziału
+    wskazują wpis korygowany, a nie wiersz źródłowy, więc limit wiersza liczy się z `zdjeto_z_id`."""
+    rows = conn.execute("SELECT kwota FROM ryczalt_przychod WHERE zdjeto_z_id = ?", (id_wiersza,)).fetchall()
     return sum((Decimal(str(r[0])) for r in rows), Decimal("0"))
 
 
@@ -455,7 +465,7 @@ def _podzial_korekty_pkt_4(
     for w in pierwotne:
         if do_zdjecia <= 0:
             break
-        czesc = min(w.kwota + _suma_korekt(conn, w.id), do_zdjecia)
+        czesc = min(w.kwota + _suma_zdjec_z_wiersza(conn, w.id), do_zdjecia)
         if czesc > 0:
             podzial.append((w, czesc))
             do_zdjecia -= czesc
@@ -517,7 +527,7 @@ def skoryguj_przychod(
                     f"({wpis.data_uzyskania.isoformat()}).",
                     kod="ryczalt.korekta_przed_wpisem",
                 )
-            dostepne = wpis.kwota + _suma_korekt(conn, id_wpisu)
+            dostepne = wpis.kwota + _suma_korekt_wpisu(conn, id_wpisu)
             if kwota > dostepne:
                 raise NieprawidloweDaneError(
                     f"Korekta {kwota} zł przekracza to, co zostało z wpisu nr {id_wpisu}: {dostepne} zł. "
@@ -557,7 +567,8 @@ def skoryguj_przychod(
                     kwota=-czesc,
                     punkt=pierwotny.punkt,
                     stawka_procent=pierwotny.stawka_procent,
-                    korygowany_id=pierwotny.id,
+                    korygowany_id=wpis.id,
+                    zdjeto_z_id=pierwotny.id,
                     podmiot_powiazany=pierwotny.podmiot_powiazany,
                     najem_prywatny=wpis.najem_prywatny,
                     dane_kontrahenta=dane_wpisu,
@@ -568,7 +579,8 @@ def skoryguj_przychod(
                     encja="ryczalt_przychod",
                     encja_id=id_korekty,
                     dane_po={
-                        "korygowany_id": pierwotny.id,
+                        "korygowany_id": wpis.id,
+                        "zdjeto_z_id": pierwotny.id,
                         "data_uzyskania": data_uzyskania.isoformat(),
                         "kwota": format(-czesc, "f"),
                         "stawka_procent": pierwotny.stawka_procent,
@@ -583,7 +595,7 @@ def skoryguj_przychod(
                         kwota=-czesc,
                         punkt=pierwotny.punkt,
                         stawka_procent=pierwotny.stawka_procent,
-                        korygowany_id=pierwotny.id,
+                        korygowany_id=wpis.id,
                         podmiot_powiazany=pierwotny.podmiot_powiazany,
                         najem_prywatny=wpis.najem_prywatny,
                         nr_ksef=dane_wpisu.nr_ksef,
@@ -592,9 +604,8 @@ def skoryguj_przychod(
                         bez_kontrahenta=dane_wpisu.bez_kontrahenta,
                     )
                 )
-    # Zwraca wiersz korygujący wpis wskazany przez użytkownika, a gdy korekta cała przypadła
-    # na wiersze wyższej stawki, pierwszy wiersz podziału. Pozostałe są w ewidencji i w dzienniku.
-    return next((w for w in zapisane if w.korygowany_id == id_wpisu), zapisane[0])
+    # Wszystkie wiersze podziału niosą wpis korygowany, więc pierwszy zapisany wiersz wystarcza jako wynik.
+    return zapisane[0]
 
 
 def _dane_kontrahenta(
