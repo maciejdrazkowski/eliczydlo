@@ -14651,8 +14651,6 @@ def _polecenie_place_pit11_wniosek(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_pit11_pobierz(args: argparse.Namespace) -> int:
-    import shutil
-
     from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.place import kartoteka as place_kartoteka
 
@@ -14661,10 +14659,14 @@ def _polecenie_place_pit11_pobierz(args: argparse.Namespace) -> int:
         osoba = place_kartoteka.znajdz_osobe(conn, _pesel_z_wejscia())
         if osoba is None:
             raise NieprawidloweDaneError("Nie ma osoby o tym PESEL-u w kartotece.", kod="place.osoba")
-        plik = klienci_polecenia.plik_pit11(
-            cfg, conn, kontekst=_kontekst(cfg, "place pit11-pobierz"), rok=args.rok, ubezpieczony_id=osoba[0]
+        klienci_polecenia.zapisz_plik_pit11(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place pit11-pobierz"),
+            rok=args.rok,
+            ubezpieczony_id=osoba[0],
+            cel=Path(args.do),
         )
-        shutil.copyfile(plik, args.do)
     except (NieprawidloweDaneError, OSError) as e:
         print(f"ODMOWA: {e}")
         return 1

@@ -172,6 +172,29 @@ def _odejmij(a: tuple[date, date | None], b: tuple[date, date | None]) -> list[t
     return wynik
 
 
+def _okresy_dra_z_listami(conn: sqlite3.Connection, przedzial: tuple[date, date | None]) -> list[str]:
+    """Okresy DRA płatnika, w których leżą listy nachodzące przedział. Plik DRA za `RRRR-MM` niesie listy
+    wypłacone w tym miesiącu, a ich należność jest zwykle z miesiąca poprzedniego. Sam miesiąc należności nie
+    jest więc okresem DRA: III.B p3 osoby leży w pliku miesiąca wypłaty, więc to jego trzeba odczytać."""
+    okresy_dra = {
+        z.okres
+        for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
+        if z.okres and z.status != STAN_ODRZUCONE and _OKRES_MIESIECZNY_DRA.fullmatch(z.okres)
+    }
+    wynik: set[str] = set()
+    for lista in lista_plac.lista_list(conn):
+        if lista.status != STATUS_ZATWIERDZONA:
+            continue
+        wyplata = lista.data_wyplaty.strftime("%Y-%m")
+        if wyplata not in okresy_dra:
+            continue
+        pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+        if _nachodzi(*przedzial, pierwszy, ostatni):
+            wynik.add(wyplata)
+    return sorted(wynik)
+
+
+
 def _zmienione_czesci(
     stary: tuple[date, date | None],
     nowy: tuple[date, date | None],
@@ -665,7 +688,7 @@ def _sprawdz_wymiar_w_zlozonej_dra(
     """Uzupełnienie wymiaru NULL na 1/1 przechodzi, gdy każda złożona DRA za okres tej umowy wykazuje dla
     osoby III.B p3 1/1. Brak p3 tej osoby, inny wymiar albo brak złożonego pliku to odmowa: wymiar DRA
     zmienia się tylko korektą w ePłatniku, a program jej nie robi (korekta DRA jest poza zakresem)."""
-    for okres in _okresy_dra_nachodzace(conn, przedzial):
+    for okres in _okresy_dra_z_listami(conn, przedzial):
         wymiary = _wymiary_osoby_w_zlozonej_dra(cfg, conn, okres, pesel=pesel, kod=kod)
         wykazane = [w for w in wymiary if w is not None]
         if not wykazane or len(wykazane) != len(wymiary):
@@ -2082,14 +2105,15 @@ def _ppk_uczestniczy_w_liscie(umowa: UmowaPlacowa, *, urodzenie: date, data_wypl
         return True
     if umowa.ppk_rezygnacja is None or umowa.rodzaj != "umowa_o_prace":
         return False
-    wznowienie = kartoteka.wznowienie_wplat_ppk(umowa.ppk_rezygnacja)
+    rezygnacja = umowa.ppk_rezygnacja
+    wznowienie = kartoteka.wznowienie_wplat_ppk(rezygnacja)
     if data_wyplaty < wznowienie:
         return False
     koniec_okna = wznowienie - timedelta(days=1)
 
     def ukonczyl_w_oknie(lata: int) -> bool:
         return obliczenia.wiek_na_dzien(urodzenie, koniec_okna) >= lata > obliczenia.wiek_na_dzien(
-            urodzenie, umowa.ppk_rezygnacja
+            urodzenie, rezygnacja
         )
 
     if ukonczyl_w_oknie(70):
