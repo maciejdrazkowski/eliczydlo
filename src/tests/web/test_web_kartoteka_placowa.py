@@ -1047,3 +1047,18 @@ def test_podstawa_z_etatu_nakladajaca_sie_to_odmowa_bez_zapisu(klient, konto, cs
     odp = _podstawa(klient, csrf_sesji, osoba, token=TOKEN + "pe4", miesiac_od="2026-10")
     assert "komunikat-blad" in odp.text and "nachodzi" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT miesiac_od, miesiac_do FROM podstawa_etatu") == [("2026-07", "2026-12")]
+
+
+@pokrywa_mutacje("zapisz_umowe_placowa")
+def test_literowka_w_pesel_zwalnia_token_i_poprawka_zapisuje_umowe(klient, konto, csrf_sesji, ustawienia):
+    """PESEL 90010100008: suma ważona pierwszych dziesięciu cyfr to 21, więc cyfra kontrolna to 9, a nie 8.
+    Usługa odmawia przed zapisem. Odmowa zwalnia token: poprawiony PESEL 90010100009 wysłany tym samym tokenem
+    zapisuje jedną umowę z id 1, a nie wraca odmowa pierwszej próby."""
+    odp_pierwsza = _umowa(klient, csrf_sesji, pesel="90010100008")
+    assert "PESEL ma błędną cyfrę kontrolną." in odp_pierwsza.text, odp_pierwsza.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM umowa_placowa") == [(0,)]
+
+    odp_druga = _umowa(klient, csrf_sesji)
+    assert "Zapisano umowę nr 1." in odp_druga.text, odp_druga.text
+    assert "PESEL ma błędną" not in odp_druga.text
+    assert wiersze(ustawienia, "SELECT id, ubezpieczony_id FROM umowa_placowa") == [(1, 1)]
