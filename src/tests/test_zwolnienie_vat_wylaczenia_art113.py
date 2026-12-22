@@ -155,9 +155,10 @@ def test_sprzedaz_srodka_trwalego_nie_wlicza_sie_do_limitu(conn, tmp_path: Path)
     assert licznik.utrata is None
 
 
-def test_faktura_wielopozycyjna_z_zbyciem_zostaje_w_sumie(conn, tmp_path: Path):
-    # Dwie pozycje na fakturze: program nie zna kwoty samego składnika, więc faktura zostaje
-    # w sumie (zawyżona suma jest bezpieczniejsza niż zaniżona). Ręcznie: 230 000 + 30 000.
+def test_faktura_wielopozycyjna_z_zbyciem_nie_orzeka_utraty(conn, tmp_path: Path):
+    # Dwie pozycje na fakturze: program nie zna kwoty samego składnika, a cała faktura wchodzi do sumy.
+    # Ręcznie: 230 000 + 30 000 = 260 000 > 240 000. Gdyby 30 000 to była sprzedaż składnika, limit
+    # by nie przekroczył (230 000 ≤ 240 000). Program tego nie wie, więc nie orzeka utraty, tylko to pokazuje.
     _profil_zwolniony(conn)
     _sprzedaz(conn, "zw", "230000.00", numer="FV/2026/1", data="2026-03-10")
     faktura_id = _dodaj_fakture_sprzedazy(
@@ -171,7 +172,10 @@ def test_faktura_wielopozycyjna_z_zbyciem_zostaje_w_sumie(conn, tmp_path: Path):
 
     licznik = zwolnienie_vat.licznik(_cfg(tmp_path), conn, rok=2026, dzisiaj=DZISIAJ)
 
-    assert licznik.uzycie == Decimal("260000.00")
+    assert isinstance(licznik, zwolnienie_vat.NieustalonaUtrata)
+    assert licznik.przekroczenie.numer == "FV/2026/2"
+    assert licznik.przekroczenie.suma == Decimal("260000.00")
+    assert "kilka pozycji" in licznik.zdanie()
 
 
 # --- VAT-R w terminarzu (art. 96 ust. 5 ustawy o VAT) ----------------------------

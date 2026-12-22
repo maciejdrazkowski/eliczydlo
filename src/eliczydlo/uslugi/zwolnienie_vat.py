@@ -179,9 +179,13 @@ class NieustalonaUtrata:
     to jako pozycję do rozstrzygnięcia."""
 
     przekroczenie: Przekroczenie
+    #: Powód, gdy niepewność nie wynika z profilu, tylko z danych sprzedaży (`_niepewna_sprzedaz_skladnika`).
+    powod: str | None = None
 
     def zdanie(self) -> str:
         """Przekroczenie i brak profilu obejmującego dzień: program nie orzeka o utracie."""
+        if self.powod is not None:
+            return self.przekroczenie.zdanie() + ". " + self.powod
         dzien = self.przekroczenie.data.isoformat()
         return (
             self.przekroczenie.zdanie()
@@ -529,6 +533,39 @@ class _Rok:
     ocena: UtrataWRoku | NieustalonaUtrata | None
 
 
+def _niepewna_sprzedaz_skladnika(
+    conn: sqlite3.Connection, rok: int, wiersze: tuple[_Wiersz, ...], przekroczenie: Przekroczenie
+) -> str | None:
+    """Powod, gdy przed dniem przekroczenia (włącznie) jest zbycie składnika fakturą z kilkoma pozycjami.
+
+    Taka faktura wchodzi do sumy w całości, bo program nie zna kwoty samego składnika, więc suma jest
+    zawyżona i dzień przekroczenia może być wcześniejszy niż w rzeczywistości. Wtedy utraty nie orzeka się.
+    Wiersze po przekroczeniu nie zmieniają dnia utraty, więc nie są tu brane pod uwagę. `None`: nic takiego nie ma."""
+    niepewne = {
+        int(wiersz[0]): str(wiersz[1])
+        for wiersz in conn.execute(
+            "SELECT r.id, r.dowod_sprzedazy FROM rejestr_vat_sprzedaz r "
+            "WHERE r.okres LIKE ? AND EXISTS (SELECT 1 FROM wylaczenie_ze_skladki w "
+            "JOIN kpir_wpis k ON k.id = w.kpir_wpis_id "
+            "WHERE w.srodek_trwaly_id IS NOT NULL AND k.zrodlo_typ = 'faktura_sprzedazy' "
+            "AND k.zrodlo_id = r.faktura_sprzedazy_id) "
+            "AND (SELECT COUNT(*) FROM pozycja_faktury_sprzedazy p "
+            "WHERE p.faktura_id = r.faktura_sprzedazy_id) > 1",
+            (f"{rok:04d}-%",),
+        ).fetchall()
+    }
+    for wiersz in wiersze:
+        if wiersz.id in niepewne:
+            return (
+                f"Faktura {niepewne[wiersz.id]} ma kilka pozycji i jest zbyciem składnika majątkowego. "
+                "Program nie zna kwoty składnika, a suma zawiera całą fakturę, więc nie orzeka "
+                "o utracie zwolnienia z tego powodu."
+            )
+        if wiersz.id == przekroczenie.id:
+            break
+    return None
+
+
 def _rok(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> _Rok:
     """Limit, wiersze, suma i ocena utraty jednego roku. Rzuca `PodatkiError`,
     gdy moduł stawek roku nie niesie limitu."""
@@ -538,6 +575,9 @@ def _rok(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> _Rok:
     ocena = None
     if przekroczenie is not None:
         ocena = _ocena_w_roku(cfg, _profile_rosnaco(conn), rok, przekroczenie)
+        powod = _niepewna_sprzedaz_skladnika(conn, rok, wiersze, przekroczenie)
+        if powod is not None and isinstance(ocena, UtrataWRoku):
+            ocena = NieustalonaUtrata(przekroczenie=przekroczenie, powod=powod)
     return _Rok(
         limit=limit,
         wiersze=wiersze,
