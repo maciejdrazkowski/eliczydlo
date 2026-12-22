@@ -7,6 +7,7 @@ jest odmową."""
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -142,6 +143,113 @@ def test_oczekujace_migracje_nie_zaklada_tabeli(tmp_path):
     finally:
         conn.close()
     assert tabela is None
+
+
+# --- zrzut przed migracją przy starcie (`migracja_przy_starcie = true`) ---
+
+#: Ostatnia migracja wydania 0.1.0. Baza sprzed aktualizacji ma migracje do niej
+#: włącznie; reszta to migracje, które program dopisuje przy starcie.
+_OSTATNIA_MIGRACJA_0_1_0 = "0051_data_wplywu_dzien"
+_BACKUP = {"zrzuty_katalog_lokalny": "dane/backup"}
+
+
+def _baza_sprzed_aktualizacji(tmp_path: Path) -> set[str]:
+    """Baza z pierwszymi migracjami (bez reszty), zapisana tak, jak zostawiła ją
+    poprzednia wersja. Zwraca nazwy zastosowanych migracji."""
+    sciezka = _baza(tmp_path)
+    sciezka.parent.mkdir(parents=True)
+    katalog = tmp_path / "stare_migracje"
+    katalog.mkdir()
+    pierwsze = [p for p in db.dostepne_migracje() if p.stem <= _OSTATNIA_MIGRACJA_0_1_0]
+    for plik in pierwsze:
+        shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(sciezka)
+    try:
+        db.migruj(conn, katalog=katalog)
+    finally:
+        conn.close()
+    stare = {p.stem for p in pierwsze}
+    assert _migracje_w_bazie(sciezka) == stare
+    assert len(stare) < len(db.dostepne_migracje())
+    return stare
+
+
+def _zrzuty(tmp_path: Path) -> list[Path]:
+    katalog = tmp_path / "dane" / "backup"
+    return sorted(katalog.glob("eliczydlo-*.db")) if katalog.exists() else []
+
+
+def test_migracja_przy_starcie_robi_zrzut_starego_stanu_przed_migracja(tmp_path):
+    stare = _baza_sprzed_aktualizacji(tmp_path)
+    cfg = _cfg(tmp_path, baza={"migracja_przy_starcie": True}, backup=_BACKUP)
+
+    sesja.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu").close()
+
+    zrzuty = _zrzuty(tmp_path)
+    assert len(zrzuty) == 1
+    assert _migracje_w_bazie(zrzuty[0]) == stare
+    assert _migracje_w_bazie(_baza(tmp_path)) == {p.stem for p in db.dostepne_migracje()}
+
+
+def test_nieudany_zrzut_zostawia_baze_bez_zmian(tmp_path):
+    """Bez sekcji [backup] zrzut odmawia, zanim dotknie dysku. Migracja ma
+    wtedy nie ruszyć bazy, a użytkownik ma dostać przyczynę."""
+    stare = _baza_sprzed_aktualizacji(tmp_path)
+    cfg = _cfg(tmp_path, baza={"migracja_przy_starcie": True})
+
+    with pytest.raises(BazaError, match="Zrzut bazy przed migracją") as info:
+        sesja.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+
+    assert info.value.kod == "baza.zrzut_przed_migracja"
+    assert "zrzuty_katalog_lokalny" in str(info.value)
+    assert _migracje_w_bazie(_baza(tmp_path)) == stare
+    assert _zrzuty(tmp_path) == []
+
+
+def test_nowa_pusta_baza_nie_robi_zrzutu(tmp_path):
+    cfg = _cfg(tmp_path, baza={"migracja_przy_starcie": True}, backup=_BACKUP)
+
+    sesja.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu").close()
+
+    assert _zrzuty(tmp_path) == []
+    assert _migracje_w_bazie(_baza(tmp_path)) == {p.stem for p in db.dostepne_migracje()}
+
+
+def test_baza_aktualna_nie_robi_zrzutu(tmp_path):
+    cfg = _cfg(tmp_path, baza={"migracja_przy_starcie": True}, backup=_BACKUP)
+    sesja.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu").close()
+
+    sesja.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu").close()
+
+    assert _zrzuty(tmp_path) == []
+
+
+def test_drugi_start_po_zrzucie_nie_robi_kolejnego(tmp_path):
+    _baza_sprzed_aktualizacji(tmp_path)
+    cfg = _cfg(tmp_path, baza={"migracja_przy_starcie": True}, backup=_BACKUP)
+    sesja.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu").close()
+
+    sesja.otworz_baze(cfg, zrodlo="gui", tryb_migracji="wedlug_configu").close()
+
+    assert len(_zrzuty(tmp_path)) == 1
+
+
+def test_baza_zajeta_przez_inny_proces_odmawia_bez_zrzutu_i_migracji(tmp_path):
+    """Drugi proces trzyma blokadę pisarza. Zrzut i migracja nie mogą ruszyć
+    bazy, a odmowa mówi, że baza jest zajęta."""
+    stare = _baza_sprzed_aktualizacji(tmp_path)
+    cfg = _cfg(tmp_path, baza={"migracja_przy_starcie": True}, backup=_BACKUP)
+    inny = sqlite3.connect(_baza(tmp_path), isolation_level=None)
+    inny.execute("BEGIN IMMEDIATE")
+    try:
+        with pytest.raises(BazaError, match="zajęta"):
+            sesja.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    finally:
+        inny.execute("ROLLBACK")
+        inny.close()
+
+    assert _zrzuty(tmp_path) == []
+    assert _migracje_w_bazie(_baza(tmp_path)) == stare
 
 
 def test_awaria_po_polacz_zamyka_polaczenie(tmp_path, monkeypatch):
