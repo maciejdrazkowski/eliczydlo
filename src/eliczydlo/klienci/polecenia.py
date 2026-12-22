@@ -508,6 +508,11 @@ def dokoncz_ksiegowanie(
     return uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
 
 
+def lista_zaliczek_bez_przychodu(conn: sqlite3.Connection) -> list[uslugi_faktury.ZaliczkaNierozliczona]:
+    """Zaliczki, które czekają na przychód w KPiR: na fakturę ROZ albo na wykonanie zamówienia. Tylko odczyt."""
+    return uslugi_faktury.zaliczki_nierozliczone(conn)
+
+
 def zaksieguj_wykonanie_zaliczki(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

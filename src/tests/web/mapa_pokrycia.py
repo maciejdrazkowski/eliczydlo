@@ -65,6 +65,7 @@ MAPA: dict[str, Wpis] = {
     "wystaw_fakture_z_formularza": Wpis("faktury_sprzedaz", "2"),
     # ZAL i ROZ: jedna droga dla okna, strony i CLI; odmowa dla spółki przed numeracją.
     "wystaw_zaliczke_lub_rozliczenie": Wpis("faktury_zaliczkowe", "2"),
+    "zaksieguj_wykonanie_zaliczki": Wpis("faktury_zaliczkowe", "2"),
     # Napisy formularza (rodzaj kolejki `faktura_zaliczkowa`): woła `wystaw_zaliczke_lub_rozliczenie`.
     "wystaw_zaliczke_z_formularza": Wpis("faktury_zaliczkowe", "2"),
     # Korekta FV, ZAL i ROZ: jedna droga dla okna, strony i CLI; tor (KPiR albo spółka) wybiera adapter.
@@ -174,6 +175,7 @@ MAPA: dict[str, Wpis] = {
     "usun_wplate": Wpis("podatki", "3"),
     "ustal_okres_wplaty_cit": Wpis("podatki", "3"),
     "zapisz_wydruk_zaliczki": Wpis("podatki", "3"),
+    "przeklasyfikuj_zaliczke_na_ryczalt": Wpis("podatki", "3"),
     "zapisz_wydruk_pit36l": Wpis("podatki", "3"),
     "zapisz_wydruk_pit36": Wpis("podatki", "3"),
     # Obroty i salda: okno i strona wołają tę samą funkcję co `ksiegi obroty --csv` i `ksiegi ksiega --csv`.
@@ -454,6 +456,7 @@ MAPA: dict[str, Wpis] = {
     # Ewidencja przychodów ryczałtowca i JPK_EWP(4): okno, strona i CLI wołają te same funkcje.
     "dodaj_przychod_ryczalt": Wpis("ryczalt", "2"),
     "skoryguj_przychod_ryczalt": Wpis("ryczalt", "2"),
+    "ustaw_najem_prywatny_ryczalt": Wpis("ryczalt", "2"),
     "zapisz_jpk_ewp": Wpis("ryczalt", "2"),
     # Estoński CIT: okno, strona i CLI `estonski` wołają te same funkcje adaptera.
     "zapisz_oswiadczenia_estonski": Wpis("estonski", "5e"),
@@ -476,6 +479,7 @@ MAPA: dict[str, Wpis] = {
     # Zwolnienie SME (art. 113b VAT): numer EX, kurs EBC i informacja kwartalna; okno, strona i CLI wołają te same funkcje.
     "zapisz_zwolnienie_sme": Wpis("sme", "5"),
     "zapisz_kurs_euro_sme": Wpis("sme", "5"),
+    "zapisz_kurs_waluty_sme": Wpis("sme", "5"),
     "wydruk_informacji_sme": Wpis("sme", "5"),
     "zapisz_zlozenie_informacji_sme": Wpis("sme", "5"),
 }

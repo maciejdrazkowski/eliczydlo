@@ -54,9 +54,7 @@
     <label for="z_stawka">Stawka VAT dostawy towaru (tylko przy art. 17 ust. 1 pkt 5; program nie zna klasyfikacji towaru)</label>
     <select id="z_stawka" name="stawka_vat">
       <option value="" selected>— wybierz —</option>
-      <option value="23">23 %</option>
-      <option value="8">8 %</option>
-      <option value="5">5 %</option>
+      {% for s in stawki_vat %}<option value="{{ s.wartosc }}">{{ s.procent }}%</option>{% endfor %}
     </select>
     <label><input type="checkbox" name="oswiadczenie_art17" value="tak"> Dostawca ma oświadczenie: bez siedziby w Polsce (albo stałe miejsce nie uczestniczy, art. 17 ust. 1a), bez rejestracji VAT w Polsce, dostawa nie jest WDT ani sprzedażą na odległość, towar nie jest gazem, energią ani bonem (wymagane przy art. 17)</label>
     <label for="z_zwolniona">Usługa zwolniona u usługodawcy (art. 43 ust. 1, 113a; od obowiązku z 1.01.2027 wymagane, art. 17 ust. 1k)</label>
@@ -420,9 +418,7 @@
     <label for="p_stawka">Stawka krajowa (tylko WNT)</label>
     <select id="p_stawka" name="stawka">
       <option value="" selected>— wybierz —</option>
-      <option value="23">23%</option>
-      <option value="8">8%</option>
-      <option value="5">5%</option>
+      {% for s in stawki_vat %}<option value="{{ s.wartosc }}">{{ s.procent }}%</option>{% endfor %}
     </select>
     <label for="p_odliczenie">Prawo do odliczenia VAT z nabycia (tylko WNT)</label>
     <select id="p_odliczenie" name="odliczenie">

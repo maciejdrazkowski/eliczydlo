@@ -8,16 +8,19 @@ zaliczki) wychodzą PRZED kolejką i nie zużywają tokenu operacji. Ten sam ada
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.bledy import KolejkaError
+from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
-from eliczydlo.web.ekrany import Ekran, otworz, rok_z_napisu, sprawdz_potwierdzenie, strona_ekranu
-from eliczydlo.web.ekrany_gui import TOR_KSIEGI_HANDLOWE
+from eliczydlo.web.ekrany import Ekran, dostepny, otworz, rok_z_napisu, sprawdz_potwierdzenie, strona_ekranu
+from eliczydlo.web.ekrany_gui import TOR_KPIR, TOR_KSIEGI_HANDLOWE
+from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.trasy.zadania import fragment_zadania
 
@@ -34,12 +37,52 @@ def _fraza(srodowisko: str, nip: str) -> str:
 @router.get(EKRAN.sciezka)
 def strona(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
+        kpir = dostepny(TOR_KPIR, kon.cfg)
         widok: dict[str, Any] = {
+            "tor_kpir": kpir,
+            "zaliczki_bez_przychodu": polecenia.lista_zaliczek_bez_przychodu(kon.conn) if kpir else [],
+            "token_wykonania": operacje.nowy_token(),
             "rok": kon.rok_biezacy,
             "token_wystawu": operacje.nowy_token(),
             "srodowisko": srodowisko_ksef(kon.sesja, kon.cfg),
         }
         return strona_ekranu(request, kon, "faktury_zaliczkowe/strona.html", widok)
+
+
+@router.post("/faktury-zaliczkowe/wykonanie")
+def wykonanie(
+    request: Request,
+    token_operacji: str = Form(""),
+    zaliczka: str = Form(""),
+    data_wykonania: str = Form(""),
+) -> Response:
+    """Przychód z zaliczki, która pokryła całe zamówienie (`faktury wykonanie-zaliczki`). Dzień wykonania
+    podaje użytkownik; zaliczkę częściową, rozliczoną albo już ujętą odrzuca usługa."""
+    if not zaliczka.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Wybierz fakturę zaliczkową.")
+    try:
+        dzien = date.fromisoformat(data_wykonania.strip())
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail="Podaj dzień wykonania zamówienia w formacie RRRR-MM-DD.") from blad
+    numer = int(zaliczka)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.zaksieguj_wykonanie_zaliczki(
+                kon.cfg,
+                kon.conn,
+                numer,
+                data_wykonania=dzien,
+                kontekst=kon.kontekst(f"strona: wykonanie zamówienia z zaliczki (id {numer})"),
+            )
+            return {
+                "tekst": f"Przychód z zaliczki {wynik.numer} zapisany w KPiR w dniu {dzien.isoformat()}: "
+                f"{wynik.netto} zł netto."
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, f"zaliczka_wykonanie:{numer}", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Wykonanie zamówienia", wynik, stan)
 
 
 @router.post("/faktury-zaliczkowe/wystaw")

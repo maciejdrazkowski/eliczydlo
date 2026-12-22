@@ -87,8 +87,8 @@ def test_fep_bez_stanowisk_odmawia_pliku_z_miejscem_wpisu(tmp_path, conn, kontek
         conn,
         kontekst=kontekst,
         umowa_id=umowa_id,
-        od_dnia_tekst="2026-11-15",
-        podstawa="praca w warunkach szczególnych, wpis kadrowy z 15.11.2026",
+        od_dnia_tekst="2026-11-01",
+        podstawa="praca w warunkach szczególnych, wpis kadrowy z 1.11.2026",
     )
     lista_id = _lista(cfg, conn, kontekst)
     uslugi_place.dodaj_pozycje_listy_plac(

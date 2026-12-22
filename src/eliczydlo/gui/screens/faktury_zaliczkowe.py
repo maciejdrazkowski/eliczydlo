@@ -11,6 +11,7 @@ from __future__ import annotations
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
+    QGroupBox,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -24,6 +25,7 @@ from typing import Any
 
 from PySide6.QtWidgets import QDialog
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import PodgladZaliczki
 from eliczydlo.gui import polecenia
@@ -34,9 +36,12 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_PODGLAD = "faktury_zaliczkowe_podglad"
 _POL_WYSTAW = "faktury_zaliczkowe_wystaw"
+_POL_LISTA = "faktury_zaliczkowe_bez_przychodu"
+_POL_WYKONANIE = "faktury_zaliczkowe_wykonanie"
 #: Odmiana rodzaju w tytule potwierdzenia, np. „Potwierdź wysyłkę faktury zaliczkowej do KSeF”.
 _RODZAJ_DOKUMENTU = {"ZAL": "faktury zaliczkowej", "ROZ": "faktury rozliczeniowej"}
 
@@ -112,6 +117,7 @@ class EkranFakturyZaliczkowej(QWidget):
         uklad.addLayout(formularz)
         uklad.addWidget(self._przycisk_wystaw)
         uklad.addWidget(self._komunikat)
+        uklad.addWidget(self._sekcja_wykonania())
         uklad.addStretch(1)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
@@ -120,9 +126,70 @@ class EkranFakturyZaliczkowej(QWidget):
         router = self._watek.router_bledow
         router.zarejestruj(_POL_PODGLAD, self._blad)
         router.zarejestruj(_POL_WYSTAW, self._blad)
+        router.zarejestruj(_POL_LISTA, self._blad)
+        router.zarejestruj(_POL_WYKONANIE, self._blad)
+
+    def _sekcja_wykonania(self) -> QGroupBox:
+        """Zaliczka na całość zamówienia nie ma faktury ROZ; przychód powstaje w dniu wykonania. Tylko KPiR."""
+        self._ksiegi_handlowe = prowadzi_ksiegi_handlowe(self._cfg)
+        self._wykonanie_zaliczka = QComboBox()
+        self._wykonanie_data = QLineEdit()
+        self._wykonanie_data.setPlaceholderText("RRRR-MM-DD")
+        self._przycisk_wykonanie = QPushButton("Zapisz przychód w KPiR")
+        self._przycisk_wykonanie.clicked.connect(self._zapisz_wykonanie)
+        self._komunikat_wykonania = QLabel("")
+        self._komunikat_wykonania.setWordWrap(True)
+        sekcja = QGroupBox("Zamówienie wykonane, zaliczka pokryła całość")
+        pola = QFormLayout(sekcja)
+        pola.addRow("Faktura zaliczkowa", self._wykonanie_zaliczka)
+        pola.addRow("Dzień wykonania zamówienia", self._wykonanie_data)
+        pola.addRow(self._przycisk_wykonanie)
+        pola.addRow(self._komunikat_wykonania)
+        sekcja.setVisible(not self._ksiegi_handlowe)
+        return sekcja
+
+    def showEvent(self, zdarzenie) -> None:  # noqa: N802, nazwa Qt
+        super().showEvent(zdarzenie)
+        self._odswiez_zaliczki()
+
+    def _odswiez_zaliczki(self) -> None:
+        if not self._ksiegi_handlowe:
+            self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.lista_zaliczek_bez_przychodu)
+
+    def _pokaz_zaliczki(self, zaliczki) -> None:
+        self._wykonanie_zaliczka.clear()
+        self._wykonanie_zaliczka.addItem("wybierz", None)
+        for zaliczka in zaliczki:
+            self._wykonanie_zaliczka.addItem(zaliczka.numer, zaliczka.faktura_id)
+
+    def _zapisz_wykonanie(self) -> None:
+        faktura_id = self._wykonanie_zaliczka.currentData()
+        if faktura_id is None:
+            pokaz_blad_domenowy(self, NieprawidloweDaneError("Wybierz fakturę zaliczkową.", kod="faktury.wykonanie_zaliczki"))
+            return
+        try:
+            dzien = date.fromisoformat(self._wykonanie_data.text().strip())
+        except ValueError:
+            pokaz_blad_domenowy(
+                self,
+                NieprawidloweDaneError(
+                    "Podaj dzień wykonania zamówienia w formacie RRRR-MM-DD.", kod="faktury.wykonanie_zaliczki"
+                ),
+            )
+            return
+        self._przycisk_wykonanie.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYKONANIE,
+            polecenia.zaksieguj_wykonanie_zaliczki,
+            zaliczka_id=faktura_id,
+            data_wykonania=dzien,
+            opis="Przychód z zaliczki w dniu wykonania zamówienia.",
+        )
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._komunikat.setText("")
+        self._komunikat_wykonania.setText("")
 
     def _wystaw(self) -> None:
         rodzaj = self._rodzaj.currentData()
@@ -195,6 +262,14 @@ class EkranFakturyZaliczkowej(QWidget):
             return
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia == _POL_LISTA:
+            self._pokaz_zaliczki(wynik)
+            return
+        if id_polecenia == _POL_WYKONANIE:
+            self._przycisk_wykonanie.setEnabled(True)
+            self._komunikat_wykonania.setText(f"Przychód z zaliczki {wynik.numer} zapisany w KPiR.")  # type: ignore[attr-defined]
+            self._odswiez_zaliczki()
+            return
         zastrzezenie = zastrzezenie_po_wysylce(wynik)
         # Dokument jest już w KSeF: ponowne wysłanie dawałoby duplikat, więc przycisk zostaje wyłączony.
         self._przycisk_wystaw.setEnabled(zastrzezenie is None)
@@ -232,4 +307,5 @@ class EkranFakturyZaliczkowej(QWidget):
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         self._przycisk_wystaw.setEnabled(True)
+        self._przycisk_wykonanie.setEnabled(True)
         pokaz_blad_domenowy(self, wyjatek)
