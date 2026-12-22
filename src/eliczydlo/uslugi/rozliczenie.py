@@ -142,10 +142,11 @@ from eliczydlo.uslugi.wejscie import operacja
 #: (nazwa właściwości Konfiguracja, opis dla użytkownika) — pola
 #: "DO UZUPEŁNIENIA" z config.toml, których pusty stan blokuje kolejne
 #: etapy (JPK_V7M, deklaracje) — patrz `core.config.Konfiguracja`.
-_POLA_DO_SPRAWDZENIA: tuple[tuple[str, str], ...] = (
+#: Pola `config.toml` osoby fizycznej (JDG), bez których JPK_V7M nie wychodzi. Spółka ich nie ma,
+#: więc dla niej nie są brakiem.
+_POLA_OSOBY_FIZYCZNEJ: tuple[tuple[str, str], ...] = (
     ("podatnik_data_urodzenia", "Data urodzenia podatnika (wymagana w JPK_V7M)"),
     ("podatnik_email", "E-mail podatnika (wymagany w JPK_V7M)"),
-    ("kod_urzedu_skarbowego", "Kod właściwego urzędu skarbowego (wymagany w JPK_V7M)"),
     (
         "kwota_przychodu_2024",
         "Kwota przychodu z zeznania PIT za 2024 r. (dane autoryzujące do bramki JPK)",
@@ -153,19 +154,49 @@ _POLA_DO_SPRAWDZENIA: tuple[tuple[str, str], ...] = (
 )
 
 
-def _blokady_uzytkownika(cfg: Konfiguracja) -> tuple[str, ...]:
+def _blokady_uzytkownika(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> tuple[str, ...]:
+    """Braki `config.toml`, które blokują wysyłkę JPK. Zależą od formy prawnej: JDG potrzebuje danych
+    osoby fizycznej i pracodawców (art. 9a), spółka e-maila spółki. Kod urzędu rozstrzyga się tak
+    jak w generatorze: profil w bazie przed `config.toml`. `dzien` to dzień miesiąca, dla którego liczymy."""
+    try:
+        forma = cfg.forma_prawna
+    except KonfiguracjaError as blad:
+        # Bez formy nie wiadomo, które pola są wymagane: jedyny brak to forma.
+        return (str(blad),)
     blokady: list[str] = []
-    for nazwa_pola, opis in _POLA_DO_SPRAWDZENIA:
+    if forma == "jdg":
+        for nazwa_pola, opis in _POLA_OSOBY_FIZYCZNEJ:
+            try:
+                getattr(cfg, nazwa_pola)
+            except KonfiguracjaError:
+                blokady.append(f"{opis} — nieuzupełniona w config.toml")
         try:
-            getattr(cfg, nazwa_pola)
+            brak_pracodawcow = cfg.brak_pracodawcow
+        except KonfiguracjaError as blad:
+            blokady.append(str(blad))
+            brak_pracodawcow = False
+        if not cfg.nip_pracodawcow and not brak_pracodawcow:
+            blokady.append(
+                "NIP obecnego/byłego pracodawcy nieustawiony w config.toml "
+                "[podatki] nip_pracodawcow — stop art. 9a ust. 3 nie rozpozna "
+                "żadnego kontrahenta jako pracodawcy. Gdy podatnik nigdy nie miał pracodawcy, "
+                "wpisz [podatki] brak_pracodawcow = true"
+            )
+    else:
+        try:
+            cfg.spolka_email
         except KonfiguracjaError:
-            blokady.append(f"{opis} — nieuzupełniona w config.toml")
-    if not cfg.nip_pracodawcow:
-        blokady.append(
-            "NIP obecnego/byłego pracodawcy nieustawiony w config.toml "
-            "[podatki] nip_pracodawcow — stop art. 9a ust. 3 nie rozpozna "
-            "żadnego kontrahenta jako pracodawcy"
+            blokady.append("E-mail spółki (wymagany w JPK_V7M) — nieuzupełniony w config.toml [spolka] email")
+    try:
+        podatki_profil.kod_urzedu_dla_okresu(
+            cfg,
+            conn,
+            pierwszy_dzien_okresu=dzien.replace(day=1),
+            ostatni_dzien_okresu=dzien.replace(day=calendar.monthrange(dzien.year, dzien.month)[1]),
+            data_wytworzenia=dzien,
         )
+    except KonfiguracjaError as blad:
+        blokady.append(str(blad))
     return tuple(blokady)
 
 #: Siedem kroków procesu miesięcznego w kolejności paska kroków.
@@ -1507,7 +1538,7 @@ def stan_miesiaca(
         okres=okres,
         kroki=kroki,
         problemy=problemy,
-        braki_konfiguracji=_blokady_uzytkownika(cfg),
+        braki_konfiguracji=_blokady_uzytkownika(cfg, conn, date.fromisoformat(f"{okres}-01")),
         # Pusto: wszystkie sprawdzenia są wykonywane. Pole ZOSTAJE — krok
         # bez wykonanego sprawdzenia ma pokazywać
         # „Nieznane", więc kolejna luka musi mieć gdzie się zgłosić.

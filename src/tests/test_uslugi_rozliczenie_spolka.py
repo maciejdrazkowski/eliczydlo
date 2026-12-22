@@ -491,6 +491,19 @@ def test_stan_miesiaca_spolki_daje_siedem_krokow(spolka) -> None:
     assert [k.nazwa for k in stan.kroki] == list(uslugi_rozliczenie.NAZWY_KROKOW)
     assert stan.okres == _OKRES
 
+def test_braki_spolki_to_tylko_e_mail_spolki(spolka) -> None:
+    """Wysyłkę JPK spółki blokuje tylko to, czego spółka potrzebuje: e-mail spółki, bo szablon
+    zostawia `[spolka] email` pusty. Spółka nie ma `[podatnik]`, pracodawców ani kwoty przychodu z PIT, a kod
+    urzędu bierze się z profilu w bazie (0202 w fixture), nie z pustego `[jpk]`. Dawniej jedna lista dla obu
+    form dawała cztery fałszywe braki i okno nigdy nie wysyłało JPK spółki. Mutacja: wspólna lista pól
+    osoby fizycznej dla spółki czerwieni ten test."""
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES)
+
+    assert stan.braki_konfiguracji == (
+        "E-mail spółki (wymagany w JPK_V7M) — nieuzupełniony w config.toml [spolka] email",
+    )
+
+
 def _zaplac_naleznosci(conn, platnosci, *, data_wplaty: date) -> None:
     """Wpłaca każdą należną kwotę okresu co do grosza. Pozycja z kwotą zero nie ma czego wpłacać."""
     for pozycja in platnosci.pozycje:

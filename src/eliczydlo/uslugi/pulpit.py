@@ -321,7 +321,7 @@ def dane_pulpitu(
                 frozenset(m.miesiac for m in stan.miesiace), od_miesiaca, do_miesiaca
             )
 
-    blokady = _blokady_uzytkownika(cfg)
+    blokady = _blokady_uzytkownika(cfg, conn, dzisiaj)
 
     return DanePulpitu(
         rok=rok,
