@@ -860,7 +860,7 @@ def test_wspolnik_ma_jeden_udzial_w_podziale(conn, cfg):
     _dywidenda_z_podzialu(cfg, conn, podzial.id, kwota="20000", udzial="50")
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _dywidenda_z_podzialu(cfg, conn, podzial.id, kwota="20000", udzial="60")
+        _dywidenda_z_podzialu(cfg, conn, podzial.id, kwota="30000", udzial="60")
 
     assert blad.value.kod == "dywidenda.udzial_wspolnika"
 
