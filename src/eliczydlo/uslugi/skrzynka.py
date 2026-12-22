@@ -2690,7 +2690,7 @@ def _pozycje_towarzyszace(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
     """Pozycje, które NIE SĄ terminami: opisy braków (`_BrakTerminu`) obu
-    torów ksiąg oraz obowiązki likwidatorów bez terminu w ustawie.
+    torów ksiąg.
 
     Zostają w Skrzynce, a nie w `terminy_podmiotu`, bo Pulpit pokazuje
     DATY — powód niepełnej listy dostaje osobno, jednym zdaniem z
@@ -2698,11 +2698,18 @@ def _pozycje_towarzyszace(
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return tuple(_pozycja_braku_terminu(b) for b in _braki_toru_kpir(cfg, conn, dzisiaj))
     braki = _terminy_spolki(cfg, conn, dzisiaj)[1]
-    pozycje = [_pozycja_braku_terminu(b) for b in braki]
+    return tuple(_pozycja_braku_terminu(b) for b in braki)
+
+
+def _pozycje_likwidacji_bez_terminu(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Obowiązki likwidatorów jako osobne źródło: zależą tylko od otwartej likwidacji, więc nie znikają,
+    gdy terminarz odmówi z innego powodu (np. nieuzupełniony status VAT w konfiguracji)."""
+    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
     otwarta = uslugi_likwidacja.stan(conn)
-    if otwarta is not None:
-        pozycje.extend(_obowiazki_likwidacji_bez_terminu(otwarta))
-    return tuple(pozycje)
+    return () if otwarta is None else _obowiazki_likwidacji_bez_terminu(otwarta)
 
 
 def _braki_toru_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> list[_BrakTerminu]:
@@ -6152,6 +6159,7 @@ def skrzynka_pracy(
         ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia_wstecz(cfg, conn, okres, jawny=okres_jawny)),
         ("Zamknięcia", lambda: _pozycje_zamkniec(cfg, conn, rok, _okres_z_daty(dzisiaj))),
         ("Terminarz", lambda: _pozycje_terminow(cfg, conn, dzisiaj)),
+        ("Likwidacja", lambda: _pozycje_likwidacji_bez_terminu(cfg, conn)),
         ("Zamknięcie okresu przed likwidacją", lambda: _pozycje_zamkniecia_przed_likwidacja(conn, dzisiaj)),
         ("Dosyłki offline24", lambda: _pozycje_offline_niedoslane(conn, dzisiaj)),
         ("Zaległości", lambda: _pozycje_zaleglosci(cfg, conn, dzisiaj)),
