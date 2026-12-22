@@ -66,6 +66,7 @@ from tests.conftest import (
     kontekst_testowy,
     wstaw_rachunek_wlasny_domyslny,
 )
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
@@ -321,7 +322,7 @@ def _wstaw_fakture_zakupu(
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
             hash_sha256_ksef, status_walidacji_xsd
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
-                  ?, ?, ?, ?, 'zakup.xml', ?, 'ok')
+                  ?, ?, ?, ?, ?, ?, 'ok')
         """,
         (
             nr_ksef,
@@ -337,6 +338,7 @@ def _wstaw_fakture_zakupu(
             vat,
             brutto,
             waluta,
+            plik_xml_zakupu(conn, nr_ksef),
             f"hash-{nr_ksef}",
         ),
     )
