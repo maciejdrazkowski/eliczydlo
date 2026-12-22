@@ -9,6 +9,7 @@ Wartości liczone ręcznie: remanent końcowy na dzień zakończenia, wykaz bez 
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -150,6 +151,18 @@ def test_zapis_zakonczenia_przez_dialog_zostawia_slad_w_dzienniku(
 
     qtbot.waitUntil(lambda: any("data_zakonczenia" in t for t in komunikaty), timeout=5000)
     assert any("Wklej do config.toml" in t for t in komunikaty)
+
+    # Komunikat to stała tekstowa, więc sam nie dowodzi zapisu: wpis ma być w bazie, dokładnie jeden,
+    # z datą zakończenia 2026-12-31 (KONIEC).
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        wpisy = conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'dzialalnosc_zakonczenie' AND encja = 'dzialalnosc'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert len(wpisy) == 1
+    assert json.loads(wpisy[0][0]) == {"data_zakonczenia": KONIEC.isoformat()}
 
 
 def test_wykaz_bez_skladnikow_mowi_zdaniem(qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch):
@@ -312,3 +325,43 @@ def test_okno_wczytuje_zakonczenie_na_remanentach_bez_recznego_odswiez(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_odmowa_spisu_przywraca_wpisane_pozycje_w_dialogu(
+    qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
+):
+    # C120#4: us\u0142uga odmawia pozycji z przecinkiem w ilo\u015bci (\u201e2,5\u201d). Dialog spisu jest tworzony na nowo przy
+    # ka\u017cdym klikni\u0119ciu, wi\u0119c bez zapami\u0119tania tekst znika\u0142. R\u0119cznie: jedna pozycja \u201eTowar:2,5:kg:4:23:oba\u201d
+    # odrzucona przez `zakonczenie.spis_nieliczbowa`; kolejne otwarcie dialogu ma te same wiersze.
+    cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=True)
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
+    finally:
+        conn.close()
+
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+
+    wpisane = "Towar:2,5:kg:4:23:oba"
+    odmowy: list[BaseException] = []
+    monkeypatch.setattr(ekran_zakonczenia, "pokaz_blad_domenowy", lambda rodzic, wyjatek: odmowy.append(wyjatek))
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "exec", lambda self: QDialog.DialogCode.Accepted)
+    # Wiersze idą z prawdziwego pola tekstowego dialogu, nie z monkeypatcha: odmowa ma wrócić z usługi.
+    monkeypatch.setattr(
+        ekran_zakonczenia._DialogSpisu,
+        "wiersze",
+        lambda self: tuple(linia.strip() for linia in wpisane.splitlines() if linia.strip()),
+    )
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "spis_pusty", lambda self: False)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_ZAPISZ_SPIS):
+        ekran._zakonczenie._zapisz_spis()
+    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+    assert "spis_nieliczbowa" in getattr(odmowy[0], "kod", "")
+
+    # Zapami\u0119tane wiersze po odmowie: kolejny dialog startuje z tekstem z pierwszej pr\u00f3by.
+    assert ekran._zakonczenie._spis_w_toku == ((wpisane,), False)
+    kolejny = ekran_zakonczenia._DialogSpisu(ekran._zakonczenie, poprzednie=ekran._zakonczenie._spis_w_toku)
+    assert kolejny._pozycje.toPlainText() == wpisane
