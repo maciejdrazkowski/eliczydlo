@@ -6988,6 +6988,14 @@ def zapisz_wniosek_pit11(
     )
 
 
+def cofnij_dywidende(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dywidenda_id: int
+) -> None:
+    """Cofnięcie błędnie wpisanej dywidendy: CLI `place cofnij-dywidende`, okno i strona. Odmowa, gdy wypłata
+    jest już w złożonym PIT-8AR albo IFT-1R za rok wypłaty."""
+    return uslugi_dywidenda.cofnij_dywidende(cfg, conn, kontekst=kontekst, dywidenda_id=dywidenda_id)
+
+
 def zapisz_dywidende(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

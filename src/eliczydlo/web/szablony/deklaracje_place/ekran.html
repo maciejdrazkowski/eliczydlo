@@ -131,6 +131,12 @@
     {{ pole("udzial", "Udział wspólnika w zysku", podpowiedz="tylko ryczałt, procent, np. 100", wymagane=False, prefiks="dyw-") }}
   {% endcall %}
 
+  <h3>Cofnij dywidendę</h3>
+  <p class="przypis">Kasuje wpis dywidendy albo zaliczki o numerze z zapisu, z wpisem w dzienniku. Wypłata znika z PIT-8AR i IFT-1R. Odmowa, gdy wypłata jest już w złożonym PIT-8AR albo IFT-1R za rok wypłaty.</p>
+  {% call formularz("/deklaracje-place/dywidenda/cofnij", "wynik-cofnij-dywidende", token_cofnij_dywidende, "Cofnij dywidendę") %}
+    {{ pole("nr", "Numer wpisu dywidendy", podpowiedz="z zapisu, np. 7", prefiks="cofnij-dyw-") }}
+  {% endcall %}
+
   <h3>Odsetki od pożyczki wspólnika</h3>
   <p class="przypis">Odsetki od pożyczki udzielonej spółce przez wspólnika: {{ stawka_odsetek }} % przy wypłacie (art. 30a ust. 1 pkt 1 ustawy o PIT).</p>
   {% call formularz("/deklaracje-place/odsetki/zapisz", "wynik-odsetki", token_odsetki, "Zapisz odsetki") %}

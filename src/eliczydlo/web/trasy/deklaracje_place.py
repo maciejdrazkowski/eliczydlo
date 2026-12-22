@@ -187,6 +187,7 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "token_pobierz_pit11": operacje.nowy_token(),
             "token_wniosek": operacje.nowy_token(),
             "token_dywidenda": operacje.nowy_token(),
+            "token_cofnij_dywidende": operacje.nowy_token(),
             "token_odsetki": operacje.nowy_token(),
             "token_rezydencja": operacje.nowy_token(),
             "token_pozyczka": operacje.nowy_token(),
@@ -272,6 +273,35 @@ def wpisz_pit8ar(
         EKRAN,
         operacja="deklaracje_pit8ar_wpisz",
         tytul="PIT-8AR",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/dywidenda/cofnij")
+def cofnij_dywidende(
+    request: Request,
+    token_operacji: str = Form(""),
+    nr: str = Form(""),
+) -> Response:
+    """Cofnięcie błędnie wpisanej dywidendy nr z zapisu: ta sama usługa co `place cofnij-dywidende` i okno."""
+
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        nr_i = _liczba(nr, "numer wpisu dywidendy")
+        polecenia.cofnij_dywidende(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: cofnięcie dywidendy nr {nr_i}"),
+            dywidenda_id=nr_i,
+        )
+        return Wynik(linie=(f"Cofnięto dywidendę nr {nr_i}: wpis usunięty, zapis w dzienniku.",))
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_dywidenda_cofnij",
+        tytul="Dywidenda",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

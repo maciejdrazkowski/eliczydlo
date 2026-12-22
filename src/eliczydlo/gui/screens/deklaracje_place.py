@@ -76,6 +76,7 @@ _POL_IFT = "deklaracje_place_zestawienie_ift"
 _POL_WPISZ_PIT8AR = "deklaracje_place_wpisz_pit8ar"
 _POL_ZAPISZ_PIT8AR = "deklaracje_place_zapisz_pit8ar"
 _POL_USUN_PIT8AR = "deklaracje_place_usun_pit8ar"
+_POL_COFNIJ_DYWIDENDE = "deklaracje_place_cofnij_dywidende"
 _POL_PLIK_PIT11 = "deklaracje_place_plik_pit11"
 
 _KOLUMNY_PIT11 = ("Osoba", "PESEL", "Adres zamieszkania", "Urząd skarbowy", "Informacja wydana")
@@ -196,6 +197,8 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_plik_pit11.clicked.connect(self._zapisz_plik_pit11)
         self._przycisk_dywidenda = QPushButton("Dywidenda…")
         self._przycisk_dywidenda.clicked.connect(self._dywidenda)
+        self._przycisk_cofnij_dywidende = QPushButton("Cofnij dywidendę…")
+        self._przycisk_cofnij_dywidende.clicked.connect(self._cofnij_dywidende)
         self._przycisk_odsetki = QPushButton("Odsetki od pożyczki wspólnika…")
         self._przycisk_odsetki.clicked.connect(self._odsetki_wspolnika)
         self._przycisk_pozyczka = QPushButton("Pożyczka z wspólnikiem…")
@@ -273,6 +276,7 @@ class EkranDeklaracjePlace(QWidget):
 
         pasek_wspolnika = QHBoxLayout()
         pasek_wspolnika.addWidget(self._przycisk_dywidenda)
+        pasek_wspolnika.addWidget(self._przycisk_cofnij_dywidende)
         pasek_wspolnika.addWidget(self._przycisk_odsetki)
         pasek_wspolnika.addWidget(self._przycisk_pozyczka)
         pasek_wspolnika.addWidget(self._przycisk_rezydencja)
@@ -317,6 +321,7 @@ class EkranDeklaracjePlace(QWidget):
             _POL_WNIOSEK,
             _POL_RYCZALT,
             _POL_DYWIDENDA,
+            _POL_COFNIJ_DYWIDENDE,
             _POL_ODSETKI,
             _POL_POZYCZKA,
             _POL_REZYDENCJA,
@@ -395,6 +400,10 @@ class EkranDeklaracjePlace(QWidget):
             self._pokaz_wniosek(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_RYCZALT:
             self._pokaz_ryczalt_dywidendy(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_COFNIJ_DYWIDENDE:
+            self._werdykt_wyniku.setText(
+                "Dywidenda cofnięta: wpis usunięty, zapis w dzienniku. Wypłata znika z PIT-8AR i IFT-1R."
+            )
         elif id_polecenia == _POL_DYWIDENDA:
             self._pokaz_dywidende(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ODSETKI:
@@ -513,6 +522,7 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_wniosek.setEnabled(wolne)
         self._przycisk_plik_pit11.setEnabled(wolne)
         self._przycisk_dywidenda.setEnabled(wolne)
+        self._przycisk_cofnij_dywidende.setEnabled(wolne)
         self._przycisk_odsetki.setEnabled(wolne)
         self._przycisk_pozyczka.setEnabled(wolne)
         self._przycisk_rezydencja.setEnabled(wolne)
@@ -723,6 +733,21 @@ class EkranDeklaracjePlace(QWidget):
             rok=rok,
             pesel=pesel.strip(),
             data_wniosku=data_wniosku,
+        )
+
+    def _cofnij_dywidende(self) -> None:
+        nr, ok = QInputDialog.getInt(
+            self, "Cofnij dywidendę", "Numer wpisu dywidendy (z zapisu, np. nr 7):", 1, 1
+        )
+        if not ok:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ_DYWIDENDE,
+            polecenia.cofnij_dywidende,
+            opis=f"Cofnięcie dywidendy nr {nr}",
+            dywidenda_id=nr,
         )
 
     def _dywidenda(self) -> None:

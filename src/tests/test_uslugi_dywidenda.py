@@ -10,19 +10,21 @@ a odmowa dla JDG sprawdzana jest na jej bazie: wiersz nie powstaje.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date
 from decimal import Decimal
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 from tests.web.pomocnicze_ekranow import zasiej_ksiegi
 
@@ -266,6 +268,66 @@ def test_odsetki_osoby_fizycznej_nierezydenta_nadal_19_procent(spolka):
 
     assert wynik.pit == Decimal("19000")
     assert _wiersze(conn, "odsetki_wspolnika")[0]["pit_grosze"] == 1900000
+
+
+def _cofnij(cfg, conn, dywidenda_id):
+    uslugi_dywidenda.cofnij_dywidende(
+        cfg, conn, kontekst=kontekst_testowy("cofnij", nip=NIP_TESTOWY_SPOLKA), dywidenda_id=dywidenda_id
+    )
+
+
+def test_cofniecie_usuwa_wplate_z_pit8ar_i_zapisuje_pelny_stan_w_dzienniku(spolka):
+    """Dywidenda 10 000 zł, wypłata 15.07.2027: PIT 19 % = 1 900 zł, czyli 190 000 gr. Po cofnięciu wiersza nie ma,
+    wypłat 2027 też nie ma (PIT-8AR i IFT-1R je czytają), a dziennik niesie stan przed cofnięciem."""
+    cfg, conn = spolka
+    wynik = _dywidenda(cfg, conn)
+
+    _cofnij(cfg, conn, wynik.id)
+
+    assert _wiersze(conn, "dywidenda") == []
+    assert uslugi_dywidenda.wyplaty_wspolnikow(cfg, conn, 2027) == ()
+    (wpis,) = conn.execute(
+        "SELECT encja_id, dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'dywidenda_cofniecie'"
+    ).fetchall()
+    assert wpis["encja_id"] == wynik.id
+    assert wpis["dane_po"] is None
+    przed = json.loads(wpis["dane_przed"])
+    assert (przed["kwota_grosze"], przed["pit_grosze"], przed["data_wyplaty"]) == (1000000, 190000, "2027-07-15")
+
+
+@pytest.mark.parametrize("rodzaj", ["PIT-8AR", "IFT-1R"])
+def test_cofniecie_odmawia_gdy_wyplata_jest_w_zlozonej_deklaracji_za_rok_wyplaty(spolka, rodzaj):
+    """Wypłata 15.07.2027 wchodzi do PIT-8AR i IFT-1R za 2027 r. Gdy któraś z nich za 2027 jest złożona, wpis zostaje
+    i dziennik nie dostaje cofnięcia."""
+    cfg, conn = spolka
+    wynik = _dywidenda(cfg, conn)
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj=rodzaj, okres="2027", zlozono="2028-01-20", status="przyjete")
+
+    with pytest.raises(PodatkiError, match=f"złożonego {rodzaj} za 2027"):
+        _cofnij(cfg, conn, wynik.id)
+
+    assert len(_wiersze(conn, "dywidenda")) == 1
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'dywidenda_cofniecie'"
+    ).fetchone()[0] == 0
+
+
+def test_zlozenie_za_inny_rok_nie_blokuje_cofniecia(spolka):
+    """PIT-8AR za 2026 r. nie obejmuje wypłaty z 15.07.2027, więc cofnięcie przechodzi."""
+    cfg, conn = spolka
+    wynik = _dywidenda(cfg, conn)
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="PIT-8AR", okres="2026", zlozono="2027-02-20", status="przyjete")
+
+    _cofnij(cfg, conn, wynik.id)
+
+    assert _wiersze(conn, "dywidenda") == []
+
+
+def test_cofniecie_nieistniejacej_dywidendy_odmawia(spolka):
+    cfg, conn = spolka
+
+    with pytest.raises(NieprawidloweDaneError, match="Brak dywidendy nr 99"):
+        _cofnij(cfg, conn, 99)
 
 
 def test_jdg_odmawia_odsetek_od_pozyczki_wspolnika(jdg):

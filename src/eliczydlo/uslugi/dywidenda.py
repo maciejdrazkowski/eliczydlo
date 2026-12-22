@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
@@ -34,6 +34,7 @@ from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_spolki_wspolnika
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zlozenia import model as zlozenia_model
 
 
 @dataclass(frozen=True)
@@ -394,6 +395,60 @@ def zapisz_dywidende(
         ostrzezenia=ostrzezenia,
         pomniejszenie=Decimal(pomniejszenie_g) / 100,
     )
+
+
+def cofnij_dywidende(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dywidenda_id: int
+) -> None:
+    """Cofa błędnie wpisaną dywidendę albo zaliczkę (zły wspólnik, kwota albo dzień): kasuje wiersz, a z nim jej
+    podatek, pomniejszenie i udział w PIT-8AR i IFT-1R. Pełny stan wiersza zostaje w dzienniku.
+
+    Odmowa, gdy wypłata weszła do złożonego PIT-8AR albo IFT-1R za rok wypłaty: program nie koryguje złożonej
+    deklaracji, a zmiana wiersza przepisałaby ją po fakcie. Złożenie za inny rok tej wypłaty nie dotyczy."""
+    wymagaj_spolki_wspolnika(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT rodzaj, rok_obrotowy, wspolnik, uchwala_data, dzien_dywidendy, podstawa_zaliczki_grosze, "
+            "kwota_grosze, data_wyplaty, pit_grosze, termin_wplaty, podzial_id, udzial_bps, pomniejszenie_grosze "
+            "FROM dywidenda WHERE id = ?",
+            (dywidenda_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Brak dywidendy nr {dywidenda_id}.", kod="dywidenda.brak")
+        rok_wyplaty = str(wiersz[7])[:4]
+        for warunek, nazwa in (
+            (zlozenia_model.WARUNEK_PIT8AR, "PIT-8AR"),
+            (zlozenia_model.WARUNEK_IFT1R, "IFT-1R"),
+        ):
+            if zlozenia_model.zlozono_warunkiem(conn, warunek, rok_wyplaty):
+                raise PodatkiError(
+                    f"Dywidenda nr {dywidenda_id} weszła do złożonego {nazwa} za {rok_wyplaty} r. "
+                    "Program nie koryguje złożonej deklaracji, więc wpisu nie cofa.",
+                    kod="dywidenda.zlozona_deklaracja",
+                )
+        conn.execute("DELETE FROM dywidenda WHERE id = ?", (dywidenda_id,))
+        dziennik.zapisz(
+            conn,
+            operacja="dywidenda_cofniecie",
+            encja="dywidenda",
+            encja_id=dywidenda_id,
+            dane_przed={
+                "rodzaj": wiersz[0],
+                "rok_obrotowy": wiersz[1],
+                "wspolnik": wiersz[2],
+                "uchwala_data": wiersz[3],
+                "dzien_dywidendy": wiersz[4],
+                "podstawa_zaliczki_grosze": wiersz[5],
+                "kwota_grosze": wiersz[6],
+                "data_wyplaty": wiersz[7],
+                "pit_grosze": wiersz[8],
+                "termin_wplaty": wiersz[9],
+                "podzial_id": wiersz[10],
+                "udzial_bps": wiersz[11],
+                "pomniejszenie_grosze": wiersz[12],
+            },
+            dane_po=None,
+        )
 
 
 def zapisz_odsetki_wspolnika(

@@ -390,6 +390,7 @@ MAPA: dict[str, Wpis] = {
     "plik_pit11": Wpis("deklaracje_place", "5d"),
     "zapisz_wniosek_pit11": Wpis("deklaracje_place", "5d"),
     # Dywidenda i odsetki od pożyczki wspólnika (KSH art. 193-195, PIT art. 30a): ten sam ekran płatnika.
+    "cofnij_dywidende": Wpis("deklaracje_place", "5d"),
     "zapisz_dywidende": Wpis("deklaracje_place", "5d"),
     "zapisz_odsetki_wspolnika": Wpis("deklaracje_place", "5d"),
     "zapisz_rezydencje_odbiorcy": Wpis("deklaracje_place", "5d"),

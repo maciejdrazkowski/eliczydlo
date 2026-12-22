@@ -381,6 +381,10 @@ WARUNEK_PIT28 = f"{_KLUCZ_RODZAJU} = 'PIT28'"
 WARUNEK_CIT8 = f"{_KLUCZ_RODZAJU} = 'CIT8'"
 #: Informacja TPR spółki za okres obrotowy (art. 11t ust. 1 ustawy o CIT), odnotowana jako `TPR`.
 WARUNEK_TPR = f"{_KLUCZ_RODZAJU} = 'TPR'"
+#: PIT-8AR płatnika za rok wypłaty: wiersze 14-17 niosą dywidendy i odsetki wspólników (art. 30a ust. 1 pkt 1-4 PIT).
+WARUNEK_PIT8AR = f"{_KLUCZ_RODZAJU} = 'PIT8AR'"
+#: IFT-1R za rok wypłaty: wypłaty dywidend i odsetek wspólników dla urzędu (art. 42 ust. 2 pkt 2 PIT).
+WARUNEK_IFT1R = f"{_KLUCZ_RODZAJU} = 'IFT1R'"
 #: Sprawozdanie finansowe: ręczne `Sprawozdanie finansowe` albo e-Sprawozdanie z eksportu ksiąg.
 WARUNEK_SPRAWOZDANIE = (
     f"{_KLUCZ_RODZAJU} = 'SPRAWOZDANIEFINANSOWE' OR {_KLUCZ_RODZAJU} LIKE 'ESPRAWOZDANIE%'"

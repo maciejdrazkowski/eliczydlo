@@ -14747,6 +14747,29 @@ def _polecenie_place_dywidenda(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_cofnij_dywidende(args: argparse.Namespace) -> int:
+    """`place cofnij-dywidende --nr N` — cofa wpis dywidendy albo zaliczki z dziennikiem; ten sam skutek co
+    przyciski w oknie i na stronie. Odmowa, gdy wypłata jest już w złożonym PIT-8AR albo IFT-1R."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.cofnij_dywidende(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place cofnij-dywidende"),
+            dywidenda_id=args.nr,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Cofnięto dywidendę nr {args.nr}: wpis usunięty, zapis w dzienniku.")
+    return 0
+
+
 def _polecenie_place_odsetki_wspolnika(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 
@@ -22522,6 +22545,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "w liczniku niepełnosprawnych; przy wyłączeniach od progu wymagane (0, gdy takich nie było)"
         ),
     )
+    place_cofnij_dywidende = place_sub.add_parser(
+        "cofnij-dywidende",
+        help="cofa błędnie wpisaną dywidendę albo zaliczkę nr N (wpis i dziennik); odmowa, gdy wypłata jest w złożonym PIT-8AR albo IFT-1R",
+    )
+    place_cofnij_dywidende.add_argument("--nr", required=True, type=int, metavar="N", help="numer wpisu z zapisu dywidendy")
     place_ift1r_parser = place_sub.add_parser(
         "ift1r", help="IFT-1R: wypłaty dywidend i odsetek wspólników w roku, kwoty do przepisania (art. 42 ust. 2 pkt 2 PIT)"
     )
@@ -24585,6 +24613,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_place_pit11_wniosek(args)
         if args.place_polecenie == "dywidenda":
             return _polecenie_place_dywidenda(args)
+        if args.place_polecenie == "cofnij-dywidende":
+            return _polecenie_place_cofnij_dywidende(args)
         if args.place_polecenie == "odsetki-wspolnika":
             return _polecenie_place_odsetki_wspolnika(args)
         if args.place_polecenie == "pozyczka-wspolnika":
