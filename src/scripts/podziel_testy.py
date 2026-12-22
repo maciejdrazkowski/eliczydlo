@@ -28,6 +28,9 @@ Użycie w `tests.yml` (z katalogu `src/`):
     # z conftest, np. `forma_prawna` z `tests/web/conftest.py`),
     # identyfikatory testów części do pliku (dowód zupełności):
     python scripts/podziel_testy.py --z 7 --czesc 2 --odrzuc --lista ../artefakty/czesc-2-testy.txt
+    # pełna lista zebrana raz w osobnym jobie i podana częściom, bo zbieranie trwa kilka minut:
+    python scripts/podziel_testy.py --zbierz ../zbior/zbior-testow.txt
+    python scripts/podziel_testy.py --z 7 --czesc 2 --odrzuc --zebrane ../zbior/zbior-testow.txt --lista ../artefakty/czesc-2-testy.txt
     # kontrola po wszystkich częściach:
     python scripts/podziel_testy.py --sprawdz ../artefakty
 
@@ -94,6 +97,14 @@ def _zbierz_testy(katalog_biezacy: Path, marker: str | None = None) -> list[str]
     identyfikatory = _identyfikatory_z_wyjscia(wynik.stdout)
     if not identyfikatory:
         raise SystemExit("podziel_testy: zbiór zebranych testów jest pusty")
+    return identyfikatory
+
+
+def _wczytaj_zebrane(plik: Path) -> list[str]:
+    """Pełna lista testów zapisana wcześniej przez `--zbierz`. Pusta lista to odmowa: część bez testów byłaby zielona."""
+    identyfikatory = _identyfikatory_z_wyjscia(plik.read_text(encoding="utf-8"))
+    if not identyfikatory:
+        raise SystemExit(f"podziel_testy: w {plik} nie ma żadnego testu")
     return identyfikatory
 
 
@@ -247,8 +258,25 @@ def main(argv: list[str] | None = None) -> int:
         metavar="KATALOG",
         help="porównaj sumę list czesc-*-testy.txt z KATALOGU z pełnym zbiorem zebranych testów",
     )
+    parser.add_argument(
+        "--zbierz",
+        type=Path,
+        metavar="PLIK",
+        help="zbierz pełną listę testów raz i zapisz ją do PLIKU dla części",
+    )
+    parser.add_argument(
+        "--zebrane",
+        type=Path,
+        metavar="PLIK",
+        help="z --czesc: weź pełną listę z PLIKU (`--zbierz`) zamiast zbierać ją od nowa",
+    )
     argumenty = parser.parse_args(argv)
     katalog = Path.cwd()
+    if argumenty.zbierz is not None:
+        zebrane = _zbierz_testy(katalog, argumenty.marker)
+        argumenty.zbierz.parent.mkdir(parents=True, exist_ok=True)
+        argumenty.zbierz.write_text("\n".join(zebrane) + "\n", encoding="utf-8", newline="\n")
+        return 0
     if argumenty.sprawdz is not None:
         return _sprawdz(argumenty.sprawdz, katalog, argumenty.marker)
     if argumenty.czesc is None:
@@ -256,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
     if argumenty.z is None:
         parser.error("z trybem --czesc podaj też --z N")
     _czesc(
-        _zbierz_testy(katalog, argumenty.marker),
+        _zbierz_testy(katalog, argumenty.marker) if argumenty.zebrane is None else _wczytaj_zebrane(argumenty.zebrane),
         argumenty.z,
         argumenty.czesc,
         argumenty.lista,

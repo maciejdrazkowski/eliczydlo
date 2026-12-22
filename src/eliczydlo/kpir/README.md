@@ -335,7 +335,7 @@ kategorii lit. a–c (`kategoria_samochodu`). Najniższy limit to 100 000 zł, a
 do ewidencji przed 1.01.2026 — 150 000 zł (lit. c sprzed 2026). Bez kategorii program odmawia przyjęcia takiego samochodu do ewidencji,
 a dla składnika zapisanego wcześniej bez kategorii odmawia odpisu miesięcznego (`kpir.samochod_bez_kategorii`); odpis w ewidencji zostaje pełny, a do KPiR idzie koszt po
 limicie: kwota razy limit / wartość samochodu (`srodki_trwale.koszt_samochodu`). Limity
-(225 000, 150 000 i 100 000 zł) i udziały są w rejestrze reguł z podstawą w art. 23.
+(225 000, 150 000 i 100 000 zł) i udziały są w rejestrze reguł z podstawą w art. 23. Brakującą kategorię dopisuje `srodki-trwale uzupelnij --id N --kategoria-samochodu a|b|c --rok-eksportu RRRR`, a zapisanej nie zmienia.
 Samochód wprowadzony do ewidencji przed 1.01.2026 ma w lit. c dotychczasowe 150 000 zł (art. 30 ustawy
 z 2.12.2021, Dz.U. 2021 poz. 2269): klucz wybiera `srodki_trwale.klucz_limitu_kategorii` po dacie
 przyjęcia z ewidencji, nie po miesiącu odpisu.

@@ -1456,6 +1456,7 @@ def test_v7m_ze_zwrotem_przechodzi_kontrole_zgodnosci_i_idzie(tmp_path, conn, ko
     """Plik V7M ze zwrotem zapisanym przy generowaniu zgadza się z danymi, więc kontrola zgodności
     przepuszcza go do bramki (C119#1). Należny 230, naliczony 500: P_54 = 270, P_62 = 0."""
     cfg = _cfg(tmp_path)
+    cfg.dane_surowe["sciezki"]["eksport"] = "eksport"  # księgowanie zakupu zapisuje pliki KPiR
     _przygotuj_kpir(conn)
     f1 = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
@@ -2570,9 +2571,11 @@ def test_v7k_przekroczenie_we_wrzesniu_nie_blokuje_lipca(tmp_path, conn):
 
 def test_v7k_drugi_miesiac_zamyka_metode_od_swojego_kwartalu(tmp_path, conn):
     """Przekroczenie w 2. miesiącu I kwartału 2026 (luty, 60 000,00 zł netto) zamyka kwartalną metodę od tego
-    kwartału, więc odmawia też za III kwartał 2026; komunikat wskazuje „od 1. kwartału 2026 r.”."""
+    kwartału, więc odmawia też za III kwartał 2026; komunikat wskazuje „od 1. kwartału 2026 r.”.
+    Profil jest kwartalny od stycznia: przy serii od lipca komunikat podałby jej początek, 3. kwartał."""
     cfg = _cfg(tmp_path)
-    _profil_v7k(conn, czestotliwosc="kwartalna")
+    conn.execute("UPDATE profil_podatkowy SET czestotliwosc_jpk = 'kwartalna', metoda_kasowa = 0")
+    conn.commit()
     _faktura_zal15(conn, numer="FV/2026/2", data="2026-02-10", netto="60000.00", towar=1)
     with pytest.raises(VatJpkError) as info:
         uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)

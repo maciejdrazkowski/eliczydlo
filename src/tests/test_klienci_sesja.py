@@ -250,7 +250,10 @@ def test_nowy_kontekst_niesie_zrodlo_web(tmp_path):
 def test_proxy_z_poswiadczen_ustawia_https_proxy(tmp_path, monkeypatch):
     (tmp_path / "proxy_haslo").write_bytes(b"ta:jne@has/lo\n")
     monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(tmp_path))
-    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    # Setenv+delenv: `ustaw_proxy_z_poswiadczen` zapisuje HTTPS_PROXY poza monkeypatch, a zwykłe delenv przy
+    # nieobecnej zmiennej nic nie zapamiętuje i wyciek trwa do końca sesji.
+    monkeypatch.setenv("HTTPS_PROXY", "-")
+    monkeypatch.delenv("HTTPS_PROXY")
     adres = sesja.ustaw_proxy_z_poswiadczen()
     assert adres == "http://127.0.0.1:3129"
     assert os.environ["HTTPS_PROXY"] == (
@@ -265,7 +268,10 @@ def test_proxy_dziedziczy_podproces(tmp_path, monkeypatch):
 
     (tmp_path / "proxy_haslo").write_bytes(b"sekret")
     monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(tmp_path))
-    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    # `ustaw_proxy_z_poswiadczen` zapisuje HTTPS_PROXY wprost w `os.environ`. Setenv+delenv zapisuje stan
+    # sprzed testu, więc zmienna nie zostaje w procesie i nie przekierowuje poczty w następnych testach.
+    monkeypatch.setenv("HTTPS_PROXY", "-")
+    monkeypatch.delenv("HTTPS_PROXY")
     sesja.ustaw_proxy_z_poswiadczen()
     wynik = subprocess.run(
         [sys.executable, "-c", "import os; print(os.environ['HTTPS_PROXY'])"],

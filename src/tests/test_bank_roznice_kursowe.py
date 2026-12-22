@@ -769,8 +769,9 @@ def test_cofniecie_nieprzypisanej_pozycji_odmawia(conn):
 
 
 def test_zakup_reprezentacja_nie_daje_roznicy_w_kpir(conn):
-    """Faktura 180,00 EUR, netto_pln 775,80 zł, reprezentacja: koszt w KPiR wynosi zero, więc różnicy nie ma.
-    Bez tego wyjątku zapłata 783,00 zł dałaby koszt 783,00 - 775,80 = 7,20 zł w kol. 15."""
+    """Faktura 180,00 EUR, netto_pln 775,80 zł, reprezentacja: koszt w KPiR wynosi zero, więc wpisu różnicy nie ma.
+    Bez tego wyjątku zapłata 783,00 zł dałaby koszt 783,00 - 775,80 = 7,20 zł w kol. 15. Wiersz zapłaty niesie
+    netto po kursie NBP jak każda inna, bo z niego kolejna rata liczy resztę."""
     faktura_id = _faktura_zakupu_zagraniczna(conn)
     conn.execute("UPDATE faktura_zakupu SET reprezentacja = 1 WHERE id = ?", (faktura_id,))
     conn.commit()
@@ -779,7 +780,7 @@ def test_zakup_reprezentacja_nie_daje_roznicy_w_kpir(conn):
     dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"))
 
     assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
-    assert _roznice(conn) == [(pozycja_id, "2026-10-12", "0", "783.00", None)]
+    assert _roznice(conn) == [(pozycja_id, "2026-10-12", "775.80", "783.00", None)]
     assert _kpir(conn) == []
 
 
@@ -796,7 +797,7 @@ def test_zakup_pominiety_nie_daje_roznicy_w_kpir(conn):
     dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"))
 
     assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
-    assert _roznice(conn) == [(pozycja_id, "2026-10-12", "0", "783.00", None)]
+    assert _roznice(conn) == [(pozycja_id, "2026-10-12", "775.80", "783.00", None)]
     assert _kpir(conn) == []
 
 
@@ -1594,7 +1595,7 @@ def test_poprawka_kwoty_po_zakonczeniu_dzialalnosci_odmawia_przed_zapisem(conn, 
     """Zapłata 10.07.2026 za 180,00 EUR (netto_pln 775,80 zł) jest zaksięgowana, zanim ustawiono koniec działalności,
     z różnicą 783,00 - 775,80 = 7,20 zł w KPiR. Koniec ustawiony na 30.06 i poprawka na 150,00 EUR: nowy wpis z datą
     10.07 wypada po końcu, więc `kpir.po_zakonczeniu` odmawia przed storno. Wiersz i KPiR zostają takie same."""
-    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    faktura_id = _faktura_zakupu_zagraniczna(conn, data="2026-06-15")
     pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-07-10", opis="Zaplata DA-0001")
     dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"))
     roznice_przed = _roznice(conn)

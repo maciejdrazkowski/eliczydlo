@@ -363,12 +363,23 @@ def test_koniec_jedynej_umowy_po_wyplacie_dra_i_rca_za_grudzien_powstaja(tmp_pat
 PESEL_DZIELO = "85010100029"  # 1985-01-01, jak w test_place_dzielo_bez_tytulu.py
 
 
-def _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst) -> None:
+def _dzielo_bez_tytulu_na_liscie(
+    cfg, conn, kontekst, *, z_pracownica: bool = True, pracownica_na_zasilku: bool = False
+) -> None:
     """Zatwierdzona lista za listopad (wypłata 10.12.2026) ma tylko umowę o dzieło bez tytułu. Pracownica
     z umową od 1.12.2026 jest zgłoszona w grudniu, więc DRA za grudzień jest wymagana, a żadna zatwierdzona
-    lista nie ma pozycji z tytułem ubezpieczenia."""
+    lista nie ma pozycji z tytułem ubezpieczenia. `pracownica_na_zasilku` dodaje jej zasiłek ZUS za cały grudzień,
+    a `z_pracownica=False` zostawia płatnika bez nikogo zgłoszonego."""
     _stopa(cfg, conn, kontekst)
-    _umowa(cfg, conn, kontekst, obowiazuje_od_tekst="2026-12-01")
+    if z_pracownica:
+        anna = _umowa(cfg, conn, kontekst, obowiazuje_od_tekst="2026-12-01")
+        if pracownica_na_zasilku:
+            uslugi_place.dodaj_nieobecnosc_zus_rsa(
+                cfg, conn, kontekst=kontekst,
+                **_zasilek(
+                    anna, miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-31"
+                ),
+            )
     dzielo = _umowa(
         cfg, conn, kontekst, imie="Ewa", nazwisko="Dzielo", pesel=PESEL_DZIELO,
         rodzaj="umowa_o_dzielo", kod_tytulu=None, kup="procent20", dzielo_na_rzecz_pracodawcy=False,
@@ -382,10 +393,48 @@ def _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst) -> None:
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
 
-def test_dzielo_bez_tytulu_na_liscie_odmawia_dra_z_komunikatem(tmp_path, conn, kontekst):
-    # Komunikat mówi prawdę: lista ma pozycje, ale tylko bez tytułu. Odmowa przed zapisem pliku.
+def test_dzielo_na_liscie_a_pracownica_od_grudnia_daje_dra_z_jej_zerowym_blokiem(tmp_path, conn, kontekst):
+    # Anna podlega ubezpieczeniom od 1.12.2026, a jej pierwsza płaca wypada w styczniu, więc za grudzień należy się
+    # za nią zerowy raport RCA (poradnik ZUS RCA, przykład 3: zatrudniony 27 lipca, płaca z sierpniem, zerowy raport
+    # za lipiec). Lista z samym dziełem tego nie zmienia: dzieło nie ma tytułu i nie wchodzi do RCA. Składek nie ma
+    # od czego policzyć, więc wszystkie sumy to 0,00.
     cfg = _cfg(tmp_path)
     _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst)
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.sciezka.exists()
+    assert wynik.liczba_osob == 1
+    assert wynik.osob_bez_wyplaty == 1
+    assert wynik.skladki_spoleczne == Decimal("0")
+    assert wynik.zdrowotna == Decimal("0")
+    assert wynik.fp_fs_fgsp == Decimal("0")
+    assert wynik.do_zaplaty == Decimal("0")
+    xml = etree.fromstring(wynik.xml)
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "1"
+    anna = _blok_rca(xml, PESEL_PRACOWNIK)
+    assert _pole(anna, "k:B/k:p29") == "0.00"
+    assert anna.xpath("k:C", namespaces=NS) == []
+    assert PESEL_DZIELO.encode() not in wynik.xml
+
+
+def test_dzielo_na_liscie_bez_nikogo_zgloszonego_odmawia_brakiem_osob(tmp_path, conn, kontekst):
+    # Spółka ma tylko umowę o dzieło bez tytułu: w grudniu nie ma kogo zgłosić, więc DRA nie jest wymagana.
+    cfg = _cfg(tmp_path)
+    _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst, z_pracownica=False)
+
+    assert uslugi_zus.wymog_dra_rca(conn, "2026-12").wymagana is False
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_rca_brak_osob"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+def test_dzielo_bez_tytulu_na_liscie_odmawia_dra_z_komunikatem(tmp_path, conn, kontekst):
+    # Jedyna zgłoszona osoba jest cały grudzień na zasiłku ZUS, więc zerowego bloku nie ma, a lista niesie samo dzieło.
+    # Komunikat mówi prawdę: lista ma pozycje, ale tylko bez tytułu. Odmowa przed zapisem pliku.
+    cfg = _cfg(tmp_path)
+    _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst, pracownica_na_zasilku=True)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
@@ -412,7 +461,9 @@ def test_cli_dzielo_bez_tytulu_odmawia_tym_samym_zdaniem(tmp_path, capsys):
     )
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
     conn = db.polacz(wynik.sciezka_bazy)
-    _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst_testowy("lista płac", nip=NIP_TESTOWY))
+    _dzielo_bez_tytulu_na_liscie(
+        cfg, conn, kontekst_testowy("lista płac", nip=NIP_TESTOWY), pracownica_na_zasilku=True
+    )
     conn.close()
 
     kod = main(["--config", str(wynik.plik_config), "zus", "dra-rca-kedu", "--okres", "2026-12"])
@@ -479,30 +530,35 @@ def test_nazwa_skrocona_ponad_31_znakow_odmowa(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "umowa_od, zasilek_od, zasilek_do, umowa_do, odmowa",
+    "umowa_od, zasilek_od, zasilek_do, umowa_do, odmowa, zerowy_blok",
     [
-        # Zasiłek przez cały miesiąc: Jan nie ma pozycji na liście i wchodzi tylko do RSA.
-        ("2026-01-01", "2026-11-01", "2026-11-30", None, False),
+        # Zasiłek przez cały listopad, umowa trwa: Jan nie ma pozycji na liście, listopad niesie RSA, a grudzień,
+        # w którym podlega ubezpieczeniom bez wypłaty, zerowy blok RCA.
+        ("2026-01-01", "2026-11-01", "2026-11-30", None, False, True),
         # Zasiłek do 15.11, a 16.–30.11 bez pozycji i bez zasiłku: luka, DRA odmawia.
-        ("2026-01-01", "2026-11-01", "2026-11-15", None, True),
-        # Umowa kończy się 20.11; zasiłek do 20.11 pokrywa cały jej czas w listopadzie.
-        ("2026-01-01", "2026-11-01", "2026-11-20", "2026-11-20", False),
+        ("2026-01-01", "2026-11-01", "2026-11-15", None, True, False),
+        # Umowa kończy się 20.11; zasiłek do 20.11 pokrywa cały jej czas w listopadzie. W grudniu umowy nie ma,
+        # więc Jan jest tylko w RSA.
+        ("2026-01-01", "2026-11-01", "2026-11-20", "2026-11-20", False, False),
         # Umowa do 20.11, zasiłek do 19.11: 20.11 to luka mimo końca umowy.
-        ("2026-01-01", "2026-11-01", "2026-11-19", "2026-11-20", True),
+        ("2026-01-01", "2026-11-01", "2026-11-19", "2026-11-20", True, False),
         # Umowa od 16.11 (zatrudnienie w połowie miesiąca): zasiłek od 16.11 do 30.11 pokrywa cały jej czas.
-        ("2026-11-16", "2026-11-16", "2026-11-30", None, False),
+        ("2026-11-16", "2026-11-16", "2026-11-30", None, False, True),
         # Ta sama umowa od 16.11, zasiłek tylko do 29.11: 30.11 to luka.
-        ("2026-11-16", "2026-11-16", "2026-11-29", None, True),
+        ("2026-11-16", "2026-11-16", "2026-11-29", None, True, False),
     ],
 )
-def test_pracownik_caly_aktywny_czas_na_zasilku_wchodzi_tylko_do_rsa(
-    tmp_path, conn, kontekst, umowa_od, zasilek_od, zasilek_do, umowa_do, odmowa
+def test_pracownik_caly_listopad_na_zasilku_ma_rsa_a_za_grudzien_z_umowa_zerowy_blok(
+    tmp_path, conn, kontekst, umowa_od, zasilek_od, zasilek_do, umowa_do, odmowa, zerowy_blok
 ):
     # Stawki i sumy jak w `test_powolanie_bez_wynagrodzenia_przepuszczone_bez_pozycji`: Anna
     # (6000 zł, E2a) sama na liście, więc IV.37 = 1898,40, VI.07 = 465,97, VII.03 = 147 + 6,
     # IX.02 = 2517,37. Jan (umowa o pracę, kod 01 10 00, zasiłek ZUS 313 od 1.11.2026) nie
     # wchodzi do tych sum, bo nie ma wynagrodzenia z listy. Art. 61 ust. 2: na 30.11.2025 nikogo nie
     # było, a w pierwszym miesiącu zgłoszenia (2026-01) są co najwyżej dwie osoby, więc ≤ 20 i ZUS wypłaca.
+    # RSA za inny miesiąc niż DRA nie zastępuje RCA: gdy przerwa w RSA jest z listopada, a w grudniu osoba podlega
+    # ubezpieczeniom i nie ma wypłaty, płatnik składa za nią także zerowy RCA. Składek z niego nie ma, więc sumy
+    # są w obu przypadkach te same, a różni się tylko III.p1.
     cfg = _cfg(tmp_path)
     _anna_zatwierdzona(cfg, conn, kontekst)
     pesel_jana = _pesel_nr(1)
@@ -524,7 +580,8 @@ def test_pracownik_caly_aktywny_czas_na_zasilku_wchodzi_tylko_do_rsa(
 
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     assert wynik.sciezka.exists()  # przeszedł schemat KEDU, inaczej `buduj_xml` odmówiłby
-    assert wynik.liczba_osob == 1
+    assert wynik.liczba_osob == (2 if zerowy_blok else 1)
+    assert wynik.osob_bez_wyplaty == (1 if zerowy_blok else 0)
     assert wynik.skladki_spoleczne == Decimal("1898.40")
     assert wynik.zdrowotna == Decimal("465.97")
     assert wynik.fp_fs_fgsp == Decimal("153.00")
@@ -532,7 +589,11 @@ def test_pracownik_caly_aktywny_czas_na_zasilku_wchodzi_tylko_do_rsa(
 
     xml = etree.fromstring(wynik.xml)
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "1898.40"
-    assert len(xml.xpath("/k:KEDU/k:ZUSRCA/k:III", namespaces=NS)) == 1
+    assert len(xml.xpath("/k:KEDU/k:ZUSRCA/k:III", namespaces=NS)) == (2 if zerowy_blok else 1)
+    if zerowy_blok:
+        jan_rca = _blok_rca(xml, pesel_jana)
+        assert _pole(jan_rca, "k:B/k:p29") == "0.00"
+        assert jan_rca.xpath("k:C", namespaces=NS) == []
     bloki_rsa = xml.xpath("/k:KEDU/k:ZUSRSA/k:III", namespaces=NS)
     assert len(bloki_rsa) == 1
     blok = bloki_rsa[0]
@@ -541,6 +602,57 @@ def test_pracownik_caly_aktywny_czas_na_zasilku_wchodzi_tylko_do_rsa(
     assert _pole(blok, "k:B/k:p2") == "313"
     assert _pole(blok, "k:B/k:p3") == zasilek_od
     assert _pole(blok, "k:B/k:p4") == zasilek_do
+
+
+@pytest.mark.parametrize(
+    "zasilek_do, osob",
+    [
+        ("2026-12-31", 1),  # cały grudzień na zasiłku: bez zerowego bloku, w DRA jest sama Anna
+        ("2026-12-15", 2),  # od 16.12 Jan podlega ubezpieczeniom bez zasiłku i bez wypłaty: zerowy blok
+    ],
+)
+def test_zasilek_za_miesiac_dra_zdejmuje_zerowy_blok_tylko_gdy_pokrywa_caly_miesiac(
+    tmp_path, conn, kontekst, zasilek_do, osob
+):
+    cfg = _cfg(tmp_path)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    jan = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_od_tekst="2026-12-01")
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst,
+        **_zasilek(jan, miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-01", okres_do_tekst=zasilek_do),
+    )
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.liczba_osob == osob
+    assert wynik.osob_bez_wyplaty == osob - 1
+    assert wynik.skladki_spoleczne == Decimal("1898.40")  # tylko Anna, 6000 zł
+
+
+def test_kolejne_umowy_jednej_osoby_bez_wyplaty_to_jeden_zerowy_blok(tmp_path, conn, kontekst):
+    # Jan ma w grudniu trzy umowy o pracę jedna po drugiej, wszystkie z kodem 01 10 00 i bez wypłaty. Pierwsza jest
+    # cała na zasiłku, dwie następne nie, a blok jest jeden: na osobę i kod tytułu, nie na umowę.
+    cfg = _cfg(tmp_path)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    pierwsza = _osoba(
+        cfg, conn, kontekst, 1, imie="Jan", nazwisko="Kolejny",
+        obowiazuje_od_tekst="2026-12-01", obowiazuje_do_tekst="2026-12-10",
+    )
+    for od, do in (("2026-12-11", "2026-12-20"), ("2026-12-21", None)):
+        _osoba(
+            cfg, conn, kontekst, 1, imie="Jan", nazwisko="Kolejny", obowiazuje_od_tekst=od, obowiazuje_do_tekst=do,
+        )
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst,
+        **_zasilek(pierwsza, miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-10"),
+    )
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.liczba_osob == 2
+    xml = etree.fromstring(wynik.xml)
+    assert len(xml.xpath("/k:KEDU/k:ZUSRCA/k:III", namespaces=NS)) == 2
+    assert _pole(_blok_rca(xml, _pesel_nr(1)), "k:B/k:p29") == "0.00"
 
 
 @pytest.mark.parametrize(
@@ -559,9 +671,10 @@ def test_podpowiedz_miesiaca_odrzuca_zly_okres():
     assert blad.value.kod == "zus.dra_kedu"
 
 
-def _wlasciciel_jdg(conn: sqlite3.Connection, od: date = date(2026, 1, 1)) -> None:
+def _wlasciciel_jdg(conn: sqlite3.Connection, od: date = date(2026, 1, 1), podstawa: str = "5652.00") -> None:
     """Właściciel 05 10 na pełnym ZUS, podstawa 5652,00, jak d2 w test_zus_kedu.py. `od` to początek okresu,
     domyślnie 1.01.2026; rozliczenie roczne za 2025 wymaga okresu JDG w 2025 roku, więc jego scena podaje 1.01.2025.
+    DRA za 2027 rok wymaga `podstawa` co najmniej 6019,80 (60 % z 10 033,00 zł).
 
     Stawki z tekstu aktu (sprawdzone 09.12.2026 przez prawo-pl-eli):
     - u.s.u.s., t.j. Dz.U. 2026 poz. 1474, art. 22 ust. 1 pkt 1: "19,52 % podstawy wymiaru
@@ -591,7 +704,7 @@ def _wlasciciel_jdg(conn: sqlite3.Connection, od: date = date(2026, 1, 1)) -> No
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
-        podstawa_deklarowana="5652.00",
+        podstawa_deklarowana=podstawa,
     )
 
 
@@ -1102,9 +1215,11 @@ def test_jdg_z_umowa_styczen_z_lista_idzie_zwykla_droga(tmp_path, conn, kontekst
     # Płaca za grudzień (lista 12/2026) wypłacona 10.01.2027: DRA za styczeń bierze ją z listy, bez potwierdzenia.
     # Sprawdzana jest droga danych (`do_pliku=False`): plik za styczeń wymaga zamkniętego roku 2026 dla rocznej
     # składki zdrowotnej, a ten test go nie zamyka. Liczy się tylko to, że lista wchodzi, a odmowy brak listy nie ma.
+    # Właściciel deklaruje 6019,80: tyle wynosi najniższa podstawa w 2027 r. (60 % z 10 033,00), a w 2026 r. wolno ją
+    # zadeklarować, bo jest wyższa od 5652,00.
     _profil_liniowy(conn)
     cfg = _cfg(tmp_path, forma="jdg")
-    _wlasciciel_jdg(conn)
+    _wlasciciel_jdg(conn, podstawa="6019.80")
     _stopa(cfg, conn, kontekst)
     umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-12-01")
     _lista_z_pozycjami(
@@ -3585,7 +3700,9 @@ def test_zlozony_plik_drugiej_drogi_zostaje_pod_swoja_nazwa(tmp_path):
 def test_jdg_z_lista_tylko_bez_tytulu_nie_odmawia_dra_wlasciciela(tmp_path, conn, kontekst):
     """W JDG zatwierdzona lista z samą umową o dzieło bez tytułu nie zamyka DRA płatnika, bo blok właściciela
     dokłada się niżej. Odmowa `zus.dra_rca_bez_tytulu` zostaje tylko dla spółki. Test idzie całą drogą do pliku:
-    umowa bez tytułu nie wchodzi do RCA, więc w deklaracji jest jedna osoba, właściciel."""
+    umowa bez tytułu nie wchodzi do RCA, więc w deklaracji są dwie osoby: właściciel i Anna, która od 1.12.2026
+    podlega ubezpieczeniom bez wypłaty i ma zerowy blok. Składki społeczne są więc tylko właściciela, od 5652,00:
+    1103,27 + 452,16 + 138,47 + 94,39 = 1788,29."""
     _profil_liniowy(conn)
     cfg = _cfg(tmp_path, forma="jdg")
     _wlasciciel_jdg(conn)
@@ -3594,7 +3711,10 @@ def test_jdg_z_lista_tylko_bez_tytulu_nie_odmawia_dra_wlasciciela(tmp_path, conn
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
     assert wynik.sciezka.exists()
-    assert wynik.liczba_osob == 1
+    assert wynik.liczba_osob == 2
+    assert wynik.osob_bez_wyplaty == 1
+    assert wynik.skladki_spoleczne == Decimal("1788.29")
+    assert PESEL_DZIELO.encode() not in wynik.xml
 
 
 def _podstaw_blad_nazwy(monkeypatch, nazwa_starego: str) -> None:

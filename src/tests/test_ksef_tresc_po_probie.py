@@ -30,7 +30,7 @@ from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.uslugi import faktury as uslugi_faktury
-from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 _RZECZYWISTY_DATETIME = datetime
 _NR_KSEF = "1122003017-260825-ABCDEF123456-01"
@@ -100,23 +100,19 @@ def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "baza.db")
     db.migruj(polaczenie)
     wstaw_rachunek_wlasny_domyslny(polaczenie)
+    # Ścieżka `uslugi` (ponowienie) odmawia bazy bez zapisanego właściciela, tak jak program po pierwszym otwarciu.
+    oznacz_podmiot(polaczenie)
     yield polaczenie
     polaczenie.close()
 
 
-@pytest.fixture
-def wysylki(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
-    """Każde żądanie wysyłki faktury (bajty XML). Pierwsze pada zerwaniem, kolejne przyjmuje KSeF."""
-    zapisane: list[bytes] = []
-    monkeypatch.setattr(
-        ksef_auth,
-        "uwierzytelnij",
-        lambda *_a, **_k: SimpleNamespace(ostrzezenia_bezpieczenstwa=()),
-    )
+def _zainstaluj_wysylke(monkeypatch: pytest.MonkeyPatch, zapisane: list[bytes], *, zerwij_pierwsza: bool) -> None:
+    """Atrapa `wyslij_fakture`. Przy `zerwij_pierwsza` pierwsze żądanie pada zerwaniem po zapisie zamiaru wysyłki,
+    przed wynikiem (próba bez wyniku). Bez tej flagi każde żądanie przyjmuje KSeF."""
 
     def _wyslij(_base_url, _sesja, xml_bytes, client=None, conn=None):
         zapisane.append(xml_bytes)
-        if len(zapisane) == 1:
+        if zerwij_pierwsza and len(zapisane) == 1:
             raise _ProcesZabityWTrakcieZadania("połączenie z KSeF zerwane")
         return ksef_wyslij.WynikWysylki(
             session_ref="SESJA-1",
@@ -128,6 +124,18 @@ def wysylki(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
         )
 
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", _wyslij)
+
+
+@pytest.fixture
+def wysylki(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
+    """Każde żądanie wysyłki faktury (bajty XML). Domyślnie pierwsze pada zerwaniem, kolejne przyjmuje KSeF."""
+    zapisane: list[bytes] = []
+    monkeypatch.setattr(
+        ksef_auth,
+        "uwierzytelnij",
+        lambda *_a, **_k: SimpleNamespace(ostrzezenia_bezpieczenstwa=()),
+    )
+    _zainstaluj_wysylke(monkeypatch, zapisane, zerwij_pierwsza=True)
     return zapisane
 
 
@@ -258,6 +266,8 @@ def test_szkic_bez_zadnej_proby_przyjmuje_zmiane_tresci(cfg, conn, wysylki, monk
         "uwierzytelnij",
         lambda *_a, **_k: SimpleNamespace(ostrzezenia_bezpieczenstwa=()),
     )
+    # Próby jeszcze nie było, więc nie ma czego zrywać: wysyłka z treścią 600,00 ma się udać.
+    _zainstaluj_wysylke(monkeypatch, wysylki, zerwij_pierwsza=False)
     wynik = _wystaw(cfg, conn, "600.00")
 
     assert wynik.numer == "FV/2026/1"
