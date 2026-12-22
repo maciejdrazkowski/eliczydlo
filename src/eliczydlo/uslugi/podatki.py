@@ -3804,7 +3804,8 @@ def _pozycja_kompletnosc_dokumentow(
     zostaje KPiR-owa — to jest lista kontrolna rozliczenia rocznego PIT,
     poza zakresem.
 
-    Dopóki rok trwa (a przy działalności zakończonej w tym roku — dopóki ona się nie skończy), status jest „Niedostępne przed końcem roku” —
+    Dopóki rok trwa (a przy działalności zakończonej w tym roku — dopóki ona się
+    nie skończy), status jest „Niedostępne przed końcem roku” —
     grudniowe dokumenty jeszcze nie przyszły, więc każda odpowiedź o
     kompletności byłaby odpowiedzią na pytanie zadane za wcześnie
     (ekran pokazuje w tym miejscu tę plakietkę).
@@ -3905,10 +3906,10 @@ def _brama_rozliczenia_rocznego(
     rozliczenia rocznego — pusty napis, gdy wolno.
 
     Kolejność sprawdzeń (brama „po zamknięciu grudnia” i stan 8 ekranu)
-    nie jest dowolna: rok już
-    zamknięty wyklucza wszystko inne, rok jeszcze trwający wyklucza
-    pytanie o ostatni miesiąc roku, a `waliduj_kompletnosc_roku` ma sens dopiero
-    wtedy, gdy ten miesiąc jest domknięty (grudzień albo miesiąc zakończenia działalności). Każde sprawdzenie to DOKŁADNIE
+    nie jest dowolna: rok już zamknięty wyklucza wszystko inne, rok jeszcze
+    trwający wyklucza pytanie o ostatni miesiąc roku, a `waliduj_kompletnosc_roku`
+    ma sens dopiero wtedy, gdy ten miesiąc jest domknięty (grudzień albo miesiąc
+    zakończenia działalności). Każde sprawdzenie to DOKŁADNIE
     ta bramka, którą i tak zawoła `uslugi.kpir.zamknij_rok_i_eksportuj`
     — ekran pokazuje ją wcześniej, nie wymyśla własnej."""
     if rok_zamkniety:
