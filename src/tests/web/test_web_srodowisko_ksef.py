@@ -110,12 +110,12 @@ def test_zmien_podmiot_sesji_zmienia_tylko_ta_sesje(web_db, ustawienia, zegar):
         web_db, skrot_tokenu="b" * 16, konto_id=a.konto_id, stan="zalogowana", entity_id="1111111111",
         csrf="c" * 16, teraz=zegar(), wygasa=a.wygasa,
     )
-    assert magazyn.zmien_podmiot_sesji(web_db, "a" * 16, NIP_TESTOWY_SPOLKA) is True
+    assert magazyn.zmien_podmiot_sesji(web_db, "a" * 16, NIP_TESTOWY_SPOLKA, "d" * 16) is True
     po_a = magazyn.sesja_po_skrocie(web_db, "a" * 16)
     po_b = magazyn.sesja_po_skrocie(web_db, "b" * 16)
-    assert po_a is not None and po_a.entity_id == NIP_TESTOWY_SPOLKA
-    assert po_b is not None and po_b.entity_id == "1111111111"
-    assert magazyn.zmien_podmiot_sesji(web_db, "n" * 16, NIP_TESTOWY_SPOLKA) is False
+    assert po_a is not None and po_a.entity_id == NIP_TESTOWY_SPOLKA and po_a.csrf == "d" * 16
+    assert po_b is not None and po_b.entity_id == "1111111111" and po_b.csrf == "c" * 16
+    assert magazyn.zmien_podmiot_sesji(web_db, "n" * 16, NIP_TESTOWY_SPOLKA, "d" * 16) is False
 
 
 def test_zmien_podmiot_odmawia_sesji_niezalogowanej(web_db, ustawienia, zegar):
@@ -126,4 +126,4 @@ def test_zmien_podmiot_odmawia_sesji_niezalogowanej(web_db, ustawienia, zegar):
         web_db, skrot_tokenu="d" * 16, konto_id=konto.id, stan="drugi_skladnik", entity_id="1",
         csrf="c" * 16, teraz=zegar(), wygasa=zegar(),
     )
-    assert magazyn.zmien_podmiot_sesji(web_db, "d" * 16, NIP_TESTOWY_SPOLKA) is False
+    assert magazyn.zmien_podmiot_sesji(web_db, "d" * 16, NIP_TESTOWY_SPOLKA, "e" * 16) is False

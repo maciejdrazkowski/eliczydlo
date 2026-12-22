@@ -137,6 +137,16 @@ class CiaglaoscRemanentow:
     roznica: Decimal | None
 
 
+def tekst_niezgodnosci_ciaglosci(ciaglosc: CiaglaoscRemanentow) -> str:
+    """Zdanie o remanencie początkowym, który nie zgadza się z końcowym roku poprzedniego. Ten sam tekst
+    czyta wiersz poleceń i okno, żeby oba pokazywały obie kwoty i różnicę, a nie tylko stan."""
+    return (
+        f"remanent początkowy {ciaglosc.rok} ({ciaglosc.remanent_poczatkowy} zł) NIE zgadza się z remanentem "
+        f"końcowym {ciaglosc.rok_poprzedni} ({ciaglosc.remanent_koncowy_poprzedni} zł) — różnica "
+        f"{ciaglosc.roznica} zł."
+    )
+
+
 def sprawdz_ciaglosc_remanentow(
     conn: sqlite3.Connection, rok: int, *, pierwszy_rok_dzialalnosci: int
 ) -> CiaglaoscRemanentow:
@@ -1087,7 +1097,7 @@ def zaksieguj_przychod(
         nip_kontrahenta = _nip_kontrahenta_pl(nip_kontrahenta)
     # Art. 9a dotyczy kontrahentów krajowych (NIP). Numer VAT UE albo inny identyfikator
     # zagranicznego kontrahenta nie jest NIP-em, więc nie wolno go porównywać z NIP-ami.
-    if kraj_kontrahenta == "PL":
+    if kraj_kontrahenta == "PL" and nip_kontrahenta:
         stop_9a.sprawdz(nip_kontrahenta, nip_pracodawcow, potwierdzono=potwierdzono_9a)
 
     # Remanent, otwartość miesiąca i kolejne Lp. czytają stan bazy — muszą
@@ -1105,7 +1115,8 @@ def zaksieguj_przychod(
 
         # Kol. 5: kod kraju ISO i identyfikator bez prefiksu (dla PL: "PL" + NIP). JPK_PKPiR
         # rozbija te dwa znaki na K_4A (kod kraju) i K_4B (numer).
-        kol5 = f"{kraj_kontrahenta}{nip_kontrahenta}"
+        # Brak kontrahenta (raport kasy, przychód bez NIP): kol. 5 zostaje pusta, a kol. 6-7 też.
+        kol5 = f"{kraj_kontrahenta}{nip_kontrahenta}" if nip_kontrahenta else None
         kolumny.waliduj_regule_5_do_7(kol5, None, None)
 
         lp = _nastepny_lp(conn, rok)

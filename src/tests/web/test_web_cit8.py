@@ -220,3 +220,23 @@ def test_usuniecie_odliczenia_przez_strone_wymaga_napisu(klient, konto, zegar, u
     assert odp.status_code == 200
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_odliczenie_straty") == 0
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit_strata_odliczenie_usuniete'") == 1
+
+
+@SPOLKA
+@pokrywa_mutacje("usun_strate_cit8")
+def test_usuniecie_straty_przez_strone_wymaga_napisu(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    """Usunięcie straty CIT: bez napisu z rokiem powstania odmowa (400), a z nim usuwa wiersz i zapisuje dziennik."""
+    csrf = zaloguj(klient, zegar)
+    _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota="30000,00", rok="2026")
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_strata WHERE rok_powstania = 2025") == 1
+
+    odp = _post(klient, csrf, "/cit/cit8/usun", rok_powstania="2025", rok="2026", potwierdzenie="tak")
+    assert odp.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_strata WHERE rok_powstania = 2025") == 1
+
+    odp = _post(
+        klient, csrf, "/cit/cit8/usun", rok_powstania="2025", rok="2026", potwierdzenie="USUŃ STRATĘ CIT Z 2025",
+    )
+    assert odp.status_code == 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_strata") == 0
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit_strata_usunieta'") == 1

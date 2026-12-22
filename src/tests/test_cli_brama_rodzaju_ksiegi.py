@@ -51,7 +51,7 @@ _POLECENIA_KPIR: tuple[tuple[str, ...], ...] = (
     ("kpir", "zaksieguj", "zakup-zagraniczny", "--numer", "DA-0010",
      "--dostawca", "Dostawca Alfa Ireland", "--kraj", "IE", "--nr-vat", "IE1234567FA", "--adres-dostawcy", "Testowa 1, Dublin",
      "--data-wystawienia", "2027-01-10", "--data-wykonania", "2027-01-10", "--data-zaplaty", "2027-01-10",
-     "--waluta", "PLN", "--netto", "100.00"),
+     "--waluta", "PLN", "--netto", "100.00", "--potwierdzam-art-28b"),
     ("kpir", "zamknij", "--okres", "2027-01"),
     ("kpir", "status", "--rok", "2027"),
     ("kpir", "remanent-koncowy", "--rok", "2027", "--data", "2027-12-31",

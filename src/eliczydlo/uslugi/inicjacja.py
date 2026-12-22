@@ -25,7 +25,9 @@ wykonał, jest uczciwe; wykonanie połowy z nich po cichu nie jest.
 
 from __future__ import annotations
 
+import json
 import sys
+import tomllib
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -79,7 +81,7 @@ SZABLON_CONFIG = """\
 # użycia (core.config), zamiast zgadywać wartość.
 
 [firma]
-nazwa = "{nazwa}"
+nazwa = {nazwa}
 nip = "{nip}"
 # Forma prawna podmiotu — ustalona przy zakładaniu i
 # NIEZMIENNA: nowa forma prawna to nowy podmiot, nowa baza, nowy wpis w
@@ -106,7 +108,6 @@ osoba_odpowiedzialna = ""
 {opis_daty_rozpoczecia}
 data_rozpoczecia = {data_rozpoczecia}
 pierwsza_sprzedaz_wystawiona = false
-model_sprzedazy = "B2B_B2G"
 # Status VAT NA DZIŚ, nie docelowy. Zmień na "czynny" dopiero PO
 # faktycznym złożeniu i przyjęciu VAT-R przez urząd.
 status_vat = "niezarejestrowany"  # "niezarejestrowany" | "czynny"
@@ -132,7 +133,7 @@ migracja_przy_starcie = true
 {blok_zrodlo_sekretow}# Certyfikat KSeF jest wydawany NA NIP, a token e-US należy do
 # konkretnego podatnika. Ścieżka względna trzyma je w katalogu tego
 # podmiotu; ścieżka bezwzględna (katalog wspólny) dostaje podkatalog NIP-u.
-katalog = "{sekrety}"
+katalog = {sekrety}
 
 [ksef]
 srodowisko_domyslne = "test"
@@ -335,6 +336,15 @@ def _platforma_biezaca() -> str:
     return sys.platform
 
 
+def _napis_toml(wartosc: str) -> str:
+    """Wartość użytkownika jako napis TOML w cudzysłowie.
+
+    Cudzysłów i ukośnik wsteczny z nazwy są ucieczkami, a nie znakami
+    szablonu. Znaki sterujące, których TOML nie przyjmuje, wyłapuje sprawdzenie
+    w `zbuduj_config`."""
+    return json.dumps(wartosc, ensure_ascii=False)
+
+
 def zbuduj_config(
     *,
     forma_prawna: str,
@@ -371,11 +381,11 @@ def zbuduj_config(
     if platforma is None:
         platforma = _platforma_biezaca()
     tekst = SZABLON_CONFIG.format(
-        nazwa=nazwa,
+        nazwa=_napis_toml(nazwa),
         nip=nip,
         forma_prawna=forma_prawna,
         data_rozpoczecia=data_rozpoczecia.isoformat(),
-        sekrety=sekrety_katalog.replace("\\", "\\\\"),
+        sekrety=_napis_toml(sekrety_katalog),
         **bloki,
         **_BLOKI_PLATFORMY["win32" if platforma == "win32" else "systemd"],
     )
@@ -385,6 +395,15 @@ def zbuduj_config(
     # napisane ręcznie, a nie złożone z kawałków.
     while "\n\n\n" in tekst:
         tekst = tekst.replace("\n\n\n", "\n\n")
+    try:
+        tomllib.loads(tekst)
+    except tomllib.TOMLDecodeError as blad:
+        raise InicjacjaError(
+            f"Nie da się zapisać config.toml z tymi danymi: {blad}.\n"
+            "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku. "
+            "CO ZROBIĆ: popraw nazwę podmiotu, usuwając znaki sterujące.",
+            kod="inicjacja.config_nieczytelny",
+        ) from blad
     return tekst
 
 
@@ -784,19 +803,17 @@ def zaloz_podmiot(
     _zapewnij_wolny_katalog(katalog)
     _zapewnij_brak_configu_nadrzednego(katalog)
 
+    # Tekst składa się PRZED `mkdir`: odmowa szablonu ma paść zanim powstanie katalog.
+    tekst_configu = zbuduj_config(
+        forma_prawna=forma_prawna,
+        nazwa=nazwa,
+        nip=nip_znormalizowany,
+        data_rozpoczecia=data_rozpoczecia,
+        sekrety_katalog=sekrety_katalog,
+    )
     katalog.mkdir(parents=True, exist_ok=True)
     plik_config = katalog / "config.toml"
-    plik_config.write_text(
-        zbuduj_config(
-            forma_prawna=forma_prawna,
-            nazwa=nazwa,
-            nip=nip_znormalizowany,
-            data_rozpoczecia=data_rozpoczecia,
-            sekrety_katalog=sekrety_katalog,
-        ),
-        encoding="utf-8",
-        newline="\n",
-    )
+    plik_config.write_text(tekst_configu, encoding="utf-8", newline="\n")
 
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     sciezka_bazy = cfg.sciezka("baza_danych")

@@ -260,6 +260,16 @@ def test_szablon_pozycje_wymagaja_ksztaltu_formularza(conn):
     assert [w["cena_netto"] for w in szablon.pozycje] == ["3000.00", "150,00"]
 
 
+@pytest.mark.parametrize("stawka", ["np I", "0 WDT"])
+def test_szablon_odmawia_stawki_z_pytaniem_ktorego_szablon_nie_niesie(conn, stawka):
+    """np I pyta, czy nabywca rozlicza podatek, a 0 WDT, czy wystawiający jest pośrednikiem. Szablon nie
+    ma na to pól, więc plan z niego odmówiłby przy każdym terminie. Odmowa przy zapisie szablonu, bez zapisu.
+    Bez poprawki szablon z tą stawką przechodzi i zapisuje się."""
+    with pytest.raises(ValueError, match="Pozycja 2 szablonu: stawka"):
+        _szablon(conn, pozycje=(_wiersz(), _wiersz(nazwa="Eksport", stawka=stawka)))
+    assert conn.execute("SELECT count(*) FROM szablon_cykliczny").fetchone()[0] == 0
+
+
 @pytest.mark.parametrize("ilosc", ["0", "-1", "-0,5"])
 def test_szablon_odmawia_ilosci_zero_i_ujemnej_z_numerem_pozycji(conn, ilosc):
     """Ilość 0 albo ujemna to odmowa usługi z numerem wiersza; szablon nie trafia do bazy."""
@@ -738,6 +748,24 @@ def _plan_spolki(conn: sqlite3.Connection, *, data: date) -> int:
         tp=False,
         usluga_budowlana=False,
     )
+
+
+def test_plan_kpir_z_przychodem_po_zakonczeniu_odmawia_przed_numerem(tmp_path, conn):
+    """Plan na KPiR z datą sprzedaży i wystawienia 1.10.2027 po zakończeniu działalności (30.09.2027)
+    odmawia PRZED numerem kodem `kpir.po_zakonczeniu`. Przychód to wcześniejsza z obu dat (1.10.2027),
+    więc bramka ma odmówić. Bez tej bramki predykat zatrzymałby się wcześniej na braku remanentu
+    roku 2027, a faktura z planu po wysyłce do KSeF dostałaby odmowę księgowania."""
+    from eliczydlo.bledy import KpirError
+
+    cfg = _cfg(
+        tmp_path,
+        dzialalnosc={"data_rozpoczecia": date(2026, 1, 1), "data_zakonczenia": date(2027, 9, 30)},
+    )
+    with pytest.raises(KpirError) as blad:
+        uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
+            cfg, conn, data_sprzedazy=date(2027, 10, 1), data_wystawienia=date(2027, 10, 1)
+        )
+    assert blad.value.kod == "kpir.po_zakonczeniu"
 
 
 def test_plan_na_ksiegach_handlowych_odmawia_w_zamknietym_okresie(spolka):
@@ -1316,7 +1344,7 @@ def _konfiguracja_ksef(repo: Path) -> None:
     """Adres środowiska testowego, którego wymaga zapytanie o metadane przy
     rozstrzyganiu. Sieci nie ma: `_mock_metadanych` ją zaślepia."""
     with (repo / "config.toml").open("a", encoding="utf-8") as plik:
-        plik.write('[sekrety]\nzrodlo = "dpapi"\n[ksef.srodowiska.test]\nbase_url = "https://mock-ksef.test/api/v2"\n')
+        plik.write('[sekrety]\nzrodlo = "dpapi"\nkatalog = "sekrety"\n[ksef.srodowiska.test]\nbase_url = "https://mock-ksef.test/api/v2"\n')
 
 
 def _postarz_otwarta_probe(repo: Path) -> None:
@@ -1616,11 +1644,17 @@ def test_wznow_wyslana_bez_numeru_w_sesji_zostawia_plan_i_nie_wysyla(repo, capsy
         polaczenie.commit()
     finally:
         polaczenie.close()
-    monkeypatch.setattr(ksef_wyslij, "nr_ksef_z_sesji", lambda *a, **k: None)
+    zapytano_sesje: list[object] = []
+    monkeypatch.setattr(ksef_wyslij, "nr_ksef_z_sesji", lambda *a, **k: zapytano_sesje.append(a) or None)
+    # Plan świeży (karencja) odmówiłby wcześniej, zanim dojdzie do pytania sesji; postarzamy go jak w
+    # sąsiednich testach, żeby sprawdzana gałąź `nr_ksef is None` faktycznie się wykonała.
+    _postarz_plan(repo)
     wyslano: list[object] = []
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
     assert _wznow(repo) == 1
+    assert zapytano_sesje, "wznowienie nie zapytało sesji KSeF o numer"
     assert wyslano == []
+    assert "KSeF nie podał numeru" in capsys.readouterr().out
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiana"
     faktura = _zapytaj(repo, "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = ?", "FV/2026/2")[0]
     assert faktura["status"] == "wyslana" and faktura["nr_ksef"] is None
@@ -1888,7 +1922,7 @@ def test_plan_podobnej_niesie_odpowiedzi_wymagane_przez_formularz(stawka, rozlic
         miejsce_wystawienia="Warszawa",
         sprzedawca=Podmiot(nip=NIP_TESTOWY, nazwa="Testowa", adres_l1="ul. A 1", adres_l2="00-001 A"),
         nabywca=Podmiot(
-            nip="DE136695976", nazwa="Abnehmer", adres_l1="Str. 2", adres_l2="10115 Berlin", kod_kraju="DE",
+            nip="136695976", nazwa="Abnehmer", adres_l1="Str. 2", adres_l2="10115 Berlin", kod_kraju="DE",
             rodzaj_id="vat_ue",
         )
         if stawka != "23"

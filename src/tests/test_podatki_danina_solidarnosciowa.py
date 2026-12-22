@@ -533,10 +533,10 @@ def test_stawki_sprawdzane_przed_kompletnoscia(conn: sqlite3.Connection):
 
 
 def test_podstawa_dzialalnosci_to_dokladnie_dochod_z_pit36_roczny(conn: sqlite3.Connection):
-    """Jedno źródło liczby dla działalności: danina bierze `dochod_dzialalnosci`
-    z PIT-36 przed zaokrągleniem, a składnik PIT-11 z tego samego odczytu co PIT-36.
-    Podstawa daniny = podstawa PIT-36 (działalność + PIT-11), bo obie liczą się z tej
-    samej sumy."""
+    """Jedno źródło liczby dla działalności: podstawa daniny na skali to podstawa PIT-36,
+    a część z działalności to ta podstawa minus PIT-11, z tego samego odczytu co PIT-36. Bez składek
+    i straty ta część równa się `dochod_dzialalnosci` z PIT-36 (przy składkach przewyższających
+    działalność jest ujemna, zob. test_danina_2027_skladki_odejmowane_od_sumy_z_pit11)."""
     rok = 2026
     _profil(conn, forma_opodatkowania="skala")
     _remanent_poczatkowy(conn, rok, wartosc="1000")

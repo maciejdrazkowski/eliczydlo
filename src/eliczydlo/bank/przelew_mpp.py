@@ -8,6 +8,9 @@ z zapisu faktury zakupu, nie z wpisu człowieka, więc komunikat nie zgaduje
 żadnej wartości. Gdy nie da się odczytać P_18A z dokumentu, komunikat się
 nie składa: to odmowa z powodem, nie komunikat z wartością zastępczą.
 
+Kwoty w złotych dla faktury w walucie obcej liczy `kwoty_pln_zakupu` po kursie VAT,
+tym samym co rejestr VAT. Próg i komunikat nie porównują liczby w walucie z progiem w złotych.
+
 Moduł nie zna dopasowania wyciągu (`bank.dopasowanie`), żeby ten drugi mógł
 go importować bez cyklu."""
 
@@ -20,7 +23,7 @@ from decimal import Decimal
 
 from lxml import etree
 
-from eliczydlo.bledy import BankError
+from eliczydlo.bledy import BankError, VatJpkError
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import rejestr_regul
 
@@ -50,16 +53,55 @@ def czy_mpp_z_dokumentu(sciezka_xml: str | None) -> bool | None:
     return {"1": True, "2": False}.get((wartosci[0].text or "").strip())
 
 
-def obowiazek_mpp(brutto: Decimal, sciezka_xml: str | None, data_platnosci: date) -> bool | None:
+def kwoty_pln_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[Decimal, Decimal]:
+    """Podatek i brutto faktury zakupu w złotych: próg MPP (art. 108a ust. 1a ustawy o VAT) i kwoty
+    komunikatu (ust. 3) liczą się w złotych. PLN bez przeliczenia. Waluta obca: netto i VAT po kursie VAT
+    (art. 31a ustawy o VAT), tym samym co rejestr VAT. Brak kursu to BankError (`bank.mpp_brak_kursu`):
+    program nie zgaduje kwoty w złotych."""
+    # Import w funkcji: `jpk.dane` importuje ten moduł, a rejestr VAT czyta `jpk`, więc na górze zamknąłby cykl.
+    from eliczydlo.rejestr_vat.model import kwoty_zakupu_pln
+
+    wiersz = conn.execute(
+        "SELECT waluta, vat, brutto FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise BankError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="bank.nieznana_faktura_zakupu")
+    waluta, vat, brutto = wiersz
+    if waluta == "PLN":
+        return Decimal(str(vat)), Decimal(str(brutto))
+    try:
+        netto_pln, vat_pln = kwoty_zakupu_pln(conn, faktura_zakupu_id)
+    except VatJpkError as blad:
+        raise BankError(str(blad), kod="bank.mpp_brak_kursu") from blad
+    return vat_pln, netto_pln + vat_pln
+
+
+def vat_pln_zakupu_lub_none(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal | None:
+    """Podatek w złotych do porównania z kwotą `/VAT/` z opisu wyciągu. `None`, gdy faktura w walucie nie
+    ma kursu: wtedy porównanie nic nie rozstrzyga, a program nie zgaduje kursu."""
+    try:
+        return kwoty_pln_zakupu(conn, faktura_zakupu_id)[0]
+    except BankError as blad:
+        if blad.kod != "bank.mpp_brak_kursu":
+            raise
+        return None
+
+
+def obowiazek_mpp(conn: sqlite3.Connection, faktura_zakupu_id: int, data_platnosci: date) -> bool | None:
     """Czy zapłata za fakturę zakupu musi iść w MPP (art. 108a ust. 1a ustawy o VAT): faktura z P_18A = 1
-    i kwota należności ogółem powyżej progu z rejestru. `None`, gdy P_18A nie da się odczytać: brak
-    pewnej odpowiedzi to brak obowiązku w ogóle, nie `False`."""
-    mpp = czy_mpp_z_dokumentu(sciezka_xml)
+    i kwota należności ogółem w złotych powyżej progu z rejestru. `None`, gdy P_18A nie da się odczytać: brak
+    pewnej odpowiedzi to brak obowiązku w ogóle, nie `False`. Przy P_18A = 1 bez kursu BankError
+    (`bank.mpp_brak_kursu`): bez kwoty w złotych nie wiadomo, czy próg przekroczono."""
+    wiersz = conn.execute("SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()
+    if wiersz is None:
+        raise BankError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="bank.nieznana_faktura_zakupu")
+    mpp = czy_mpp_z_dokumentu(wiersz[0])
     if mpp is None:
         return None
     if not mpp:
         return False
-    return brutto > rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, data_platnosci)
+    _, brutto_pln = kwoty_pln_zakupu(conn, faktura_zakupu_id)
+    return brutto_pln > rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, data_platnosci)
 
 
 _ZNACZNIK_VAT_W_OPISIE = re.compile(r"/VAT/(\d+(?:[.,]\d{1,2})?)")
@@ -82,7 +124,7 @@ def komunikat_mpp_dla_faktury(
     nie ma: komunikat bez pewnego P_18A byłby zgadywaniem."""
     wiersz = conn.execute(
         "SELECT numer_faktury, sprzedawca_nip, "
-        "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, vat, brutto, sciezka_xml "
+        "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, sciezka_xml "
         "FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
@@ -90,7 +132,7 @@ def komunikat_mpp_dla_faktury(
         raise BankError(
             f"Brak faktury zakupu id={faktura_zakupu_id}", kod="bank.nieznana_faktura_zakupu"
         )
-    numer_faktury, nip, nr_ksef, vat, brutto, sciezka_xml = wiersz
+    numer_faktury, nip, nr_ksef, sciezka_xml = wiersz
     mpp = czy_mpp_z_dokumentu(sciezka_xml)
     if mpp is None:
         raise BankError(
@@ -104,8 +146,9 @@ def komunikat_mpp_dla_faktury(
         numer = f"numer KSeF {nr_ksef}"
     else:
         numer = f"numer faktury {numer_faktury}"
+    vat_pln, brutto_pln = kwoty_pln_zakupu(conn, faktura_zakupu_id)
     return (
         f"komunikat MPP (art. 108a ust. 3 ustawy o VAT): kwota podatku "
-        f"{formatuj_kwote(Decimal(vat))} zł; kwota brutto {formatuj_kwote(Decimal(brutto))} zł; "
+        f"{formatuj_kwote(vat_pln)} zł; kwota brutto {formatuj_kwote(brutto_pln)} zł; "
         f"{numer}; NIP dostawcy {nip}"
     )

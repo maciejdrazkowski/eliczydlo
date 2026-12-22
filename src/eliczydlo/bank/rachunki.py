@@ -19,8 +19,8 @@ duplikat albo wywalać gołe `IntegrityError`.
 
 ## Walidacja IBAN — dlaczego własna, nie zapożyczona
 
-W repo nie ma dziś prawdziwej walidacji IBAN: `bank.mt940._RE_IBAN` to
-luźne dopasowanie `PL\\d{26}` (wyłącznie do WYŁOWIENIA numeru z tekstu
+W repo nie ma dziś prawdziwej walidacji IBAN: `bank.mt940._rachunki_kontrahenta` to
+luźne dopasowanie 26 cyfr z opcjonalnym PL (wzorzec `reguly._RE_RACHUNEK_W_OPISIE`) (wyłącznie do WYŁOWIENIA numeru z tekstu
 opisu przelewu, nie do potwierdzenia jego poprawności), a
 `kontrahenci.bialalista` normalizuje numer do samych cyfr wyłącznie po
 to, żeby porównać go z odpowiedzią wykazu MF — też nie liczy sumy
@@ -170,6 +170,10 @@ def wstaw_rachunek(
     założyć, że zwrócone `id` jest zawsze świeże z `AUTOINCREMENT`.
 
     Zwraca `id` wiersza (nowego albo reaktywowanego)."""
+    # Kod ISO 4217 sprawdza się tu, przed wstawieniem: inaczej CHECK migracji 0026 zwraca surowy
+    # `IntegrityError` zamiast komunikatu. Ten sam wzorzec co `ustaw_walute_rachunku`.
+    if not re.fullmatch(r"[A-Z]{3}", waluta):
+        raise BankError(f"Waluta {waluta!r} nie jest trzyliterowym kodem ISO 4217 wielkimi literami.", kod="bank.waluta")
     if wlasciciel_typ not in WLASCICIEL_TYPY:
         raise BankError(
             f"wlasciciel_typ={wlasciciel_typ!r} nie jest jednym z "

@@ -16,9 +16,12 @@ from fastapi.responses import Response
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi.jpk_kr_pd import ZAKRESY_NIEWYKRYWALNE
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.web.formaty import opis_odmowy
+from eliczydlo.web.okres_miesiaca import wykonaj_lub_409
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 
 router = APIRouter()
 EKRAN = Ekran(klucz="jpk_kr_pd", sciezka="/jpk-kr-pd")
@@ -64,6 +67,9 @@ def _strona(
         "niezgodnosci": [],
         "token_generuj": operacje.nowy_token(),
         "token_zera": operacje.nowy_token(),
+        "token_zakres": operacje.nowy_token(),
+        "token_pobierz": operacje.nowy_token(),
+        "zakresy_niewykrywalne": list(ZAKRESY_NIEWYKRYWALNE),
         "sukces": sukces,
         "ostrzezenia": list(ostrzezenia),
         "blad": blad,
@@ -91,6 +97,7 @@ def _strona(
                     ("C_3 liczba zapisów Z", podglad.c_3),
                     ("C_4 suma Z_4", podglad.c_4),
                     ("C_5 suma Z_7", podglad.c_5),
+                    *((f"RPD {pole}", wartosc) for pole, wartosc in podglad.rpd.items()),
                 ]
                 widok["niezgodnosci"] = list(podglad.niezgodnosci)
         except Exception as wyjatek:  # noqa: BLE001 — odmowa usługi to komunikat na stronie, nie awaria
@@ -189,3 +196,24 @@ def potwierdz_zakres(
             id_okresu,
             sukces=f"Potwierdzono zakres w dzienniku: {', '.join(zakresy)}.",
         )
+
+
+@router.post("/jpk-kr-pd/pobierz")
+def pobierz(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_id: str = Form(""),
+) -> Response:
+    """Plik JPK_KR_PD za okres do pobrania. Ścieżkę daje usługa (ta sama, co podgląd), nigdy formularz."""
+    operacje.sprawdz_token(token_operacji)
+    id_okresu = _okres_id_wymagany(okres_id)
+    with otworz(request, EKRAN) as kon:
+        sciezka = wykonaj_lub_409(
+            lambda: polecenia.sciezka_jpk_kr_pd(
+                kon.cfg,
+                kon.conn,
+                id_okresu,
+                kontekst=kon.kontekst(f"strona: pobranie JPK_KR_PD za okres {id_okresu}"),
+            )
+        )
+        return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))

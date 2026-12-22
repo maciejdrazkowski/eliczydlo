@@ -33,7 +33,6 @@ ROK = 2026
 DANE_PRZYCHODU = {
     "data_zdarzenia": date(ROK, 10, 14),
     "nip_kontrahenta": "1111111111",
-    "nazwa_kontrahenta": "Gmina Testowa",
     "opis": "Sprzedaż bez faktury",
     "kwota": "1234,56",
     "nr_dowodu": "PAR/2026/7",
@@ -138,7 +137,7 @@ def test_dialog_przychodu_startuje_pusty_i_nie_zatwierdza_niepelnych_danych(qtbo
     monkeypatch.setattr(dialog, "accept", lambda: zatwierdzone.append(True))
 
     # Bez wartości domyślnych: żadne pole, łącznie z datą i kwotą, nie ma tekstu na starcie.
-    for pole in (dialog._data, dialog._nip, dialog._nazwa, dialog._opis, dialog._kwota, dialog._dowod):
+    for pole in (dialog._data, dialog._nip, dialog._opis, dialog._kwota, dialog._dowod):
         assert pole.text() == ""
     assert dialog._potwierdz_9a.isChecked() is False
 
@@ -147,7 +146,6 @@ def test_dialog_przychodu_startuje_pusty_i_nie_zatwierdza_niepelnych_danych(qtbo
 
     dialog._data.setText("14.10.2026")
     dialog._nip.setText("1111111111")
-    dialog._nazwa.setText("Gmina Testowa")
     dialog._opis.setText("Sprzedaż bez faktury")
     dialog._kwota.setText("1234,56")
     dialog._dowod.setText("PAR/2026/7")

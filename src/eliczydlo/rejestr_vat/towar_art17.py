@@ -61,7 +61,8 @@ class ZakupTowaruArt17:
     adres_dostawcy: str | None
     data_wystawienia: date
     data_dostawy: date
-    data_zaplaty: date
+    #: `None`, gdy faktura jeszcze nie została zapłacona.
+    data_zaplaty: date | None
     #: Dzień obowiązku podatkowego: dostawa, a wcześniej zapłata (art. 19a ust. 1 i 8 ustawy o VAT).
     data_obowiazku: date
     waluta: str
@@ -102,13 +103,21 @@ def _data(nazwa: str, tekst: str | None) -> date:
         raise NieprawidloweDaneError(f"{nazwa}: podaj datę w postaci RRRR-MM-DD.", kod=_KOD) from None
 
 
-def dzien_obowiazku(data_dostawy: str, data_zaplaty: str) -> date:
+def _data_zaplaty(tekst: str | None) -> date | None:
+    """Data zapłaty jest opcjonalna. Bez niej obowiązek powstaje w dniu dostawy (art. 19a ust. 1), a zapłata
+    otrzymana przed dostawą go przesuwa (art. 19a ust. 8). Program nie zgaduje daty, której jeszcze nie ma."""
+    if not (tekst or "").strip():
+        return None
+    return _data("Data zapłaty", tekst)
+
+
+def dzien_obowiazku(data_dostawy: str, data_zaplaty: str | None) -> date:
     """Dzień obowiązku podatkowego dostawy z art. 17 ust. 1 pkt 5: dzień dostawy, a wcześniejsza
     zapłata go wyprzedza (art. 19a ust. 1 i 8 ustawy o VAT). Od niego zależy miesiąc JPK i rok
     proporcji z art. 90. Wystawienie faktury nie przesuwa tego dnia (dotyczy tylko usług budowlanych)."""
     d_dostawy = _data("Data dostawy", data_dostawy)
     return data_obowiazku_vat(
-        d_dostawy, d_dostawy, usluga_budowlana=False, data_zaplaty=_data("Data zapłaty", data_zaplaty)
+        d_dostawy, d_dostawy, usluga_budowlana=False, data_zaplaty=_data_zaplaty(data_zaplaty)
     )
 
 
@@ -179,7 +188,7 @@ def przygotuj(
 
     d_wyst = _data("Data wystawienia", data_wystawienia)
     d_dostawy = _data("Data dostawy", data_dostawy)
-    d_zapl = _data("Data zapłaty", data_zaplaty)
+    d_zapl = _data_zaplaty(data_zaplaty)
     d_obow = dzien_obowiazku(data_dostawy, data_zaplaty)
 
     waluta_n = (waluta or "").strip().upper()
@@ -342,7 +351,7 @@ def zapisz_fakture(conn: sqlite3.Connection, zakup: ZakupTowaruArt17, *, nabywca
                 zakup.dostawca.nr_vat,
                 str(zakup.kurs) if zakup.kurs is not None else None,
                 zakup.tabela_nbp,
-                zakup.data_zaplaty.isoformat(),
+                None if zakup.data_zaplaty is None else zakup.data_zaplaty.isoformat(),
                 str(zakup.netto_pln),
                 str(zakup.podatek_pln),
                 zakup.data_dostawy.isoformat(),
