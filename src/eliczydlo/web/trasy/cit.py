@@ -717,6 +717,35 @@ def usun_odliczenie_straty_cit8_strona(
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 
 
+@router.post("/cit/cit8/usun")
+def usun_strate_cit8_strona(
+    request: Request,
+    rok_powstania: str = Form(""),
+    rok: str = Form(""),
+    potwierdzenie: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Usuwa stratę CIT z lat ubiegłych. Ta sama funkcja co `cit cit8 strata usun`."""
+    rok_zeznania = _rok_cit8(rok)
+    rok_straty = _rok_cit8(rok_powstania)
+    sprawdz_potwierdzenie(potwierdzenie, f"USUŃ STRATĘ CIT Z {rok_straty}")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.usun_strate_cit8(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: usunięcie straty CIT z {rok_straty}"),
+                rok_powstania=rok_straty,
+            )
+            return {"tekst": f"Usunięto stratę z {rok_straty} roku."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_usun_strate", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Strata CIT z {rok_straty}")
+        return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
+
+
 @router.post("/cit/roczne/wydruk")
 def wydruk_roczne(request: Request, okres_id: str = Form(""), token_operacji: str = Form("")) -> Response:
     """Wydruk zestawienia rocznego (dane do CIT-8) do pobrania. Ta sama funkcja co CLI `cit roczne --wydruk`."""

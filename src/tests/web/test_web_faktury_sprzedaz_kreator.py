@@ -705,6 +705,17 @@ def test_wystawienie_bez_pola_tryb_to_odmowa_przed_kolejka(klient, csrf_sesji, u
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
+@JDG
+def test_nowa_faktura_nie_zaznacza_trybu_vat_z_gory(klient, csrf_sesji, ustawienia, forma_prawna):
+    """C228#3: kreator nie wybiera trybu VAT za człowieka. Bez poprawki zwolniony_113 jest zaznaczony
+    i trafia do KSeF jako zwolnienie bez wyboru. Powinny być dwa przyciski trybu, żaden nie zaznaczony."""
+    html = klient.get("/faktury-sprzedaz/nowa").text
+
+    przyciski = html.split('name="tryb_vat"')[1:]
+    assert len(przyciski) == 2
+    assert all(" checked" not in przycisk.split(">", 1)[0] for przycisk in przyciski)
+
+
 def _formularz_oss(csrf: str, **zmiany) -> dict:
     """Kreator z pozycją WSTO do konsumenta z UE bez numeru VAT UE (brak_id); druga pozycja pusta."""
     dane = {

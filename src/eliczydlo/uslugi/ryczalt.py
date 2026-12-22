@@ -1329,12 +1329,12 @@ class ZeznaniePit28Xml:
     nadplata: Decimal
 
 
-def tekst_zeznania_pit28(zeznanie: ZeznaniePit28Xml) -> str:
-    """Komunikat po zapisie zeznania: ścieżka pliku i pozycje 232 do 238 w pełnych złotych.
-    Te same słowa w CLI, oknie i na stronie."""
+def tekst_zeznania_pit28(zeznanie: ZeznaniePit28Xml, *, miejsce: str) -> str:
+    """Komunikat po zapisie zeznania: miejsce pliku (`miejsce`, ścieżka albo nazwa na serwerze w oknie
+    zdalnym) i pozycje 232 do 238 w pełnych złotych. Te same słowa w CLI, oknie i na stronie."""
     return "\n".join(
         [
-            f"Zapisano zeznanie PIT-28 za {zeznanie.rok} r.: {zeznanie.sciezka}",
+            f"Zapisano zeznanie PIT-28 za {zeznanie.rok} r.: {miejsce}",
             f"Ryczałt należny (poz. 232): {int(zeznanie.ryczalt_nalezny)} zł",
             f"Zaliczki zapłacone (poz. 236): {int(zeznanie.zaliczki_wplacone)} zł",
             f"Do zapłaty (poz. 237): {int(zeznanie.do_zaplaty)} zł",

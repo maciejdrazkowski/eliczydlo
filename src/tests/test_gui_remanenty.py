@@ -617,3 +617,151 @@ def test_rok_ekranu_idzie_z_naglowka_nie_z_zegara(qtbot, watek_gotowy):
 
     ekran._ustaw_stan_przyciskow(False)
     assert not ekran._pole_rok.isEnabled(), "odblokowanie po odświeżeniu pozwoliłoby zmienić rok ręcznie"
+
+
+# --- ścieżki zapisu z ekranu: druga brama i wysyłka -----------------------
+
+
+def _uruchom_watek_z_poczatkowym(qtbot, pomost_zadan, tmp_path):
+    return _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        przygotuj=lambda conn: _wstaw_remanent(conn, typ="poczatkowy", data=f"{ROK}-01-01", wartosc="45000.00"),
+    )
+
+
+def _przechwyc_wysylke(monkeypatch, ekran) -> list[tuple]:
+    """Zapisy idą przez `_kontekst.wyslij`; test czyta, co by poszło do wątku, bez czekania na bazę."""
+    wyslane: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *args, **kwargs: wyslane.append(args))
+    return wyslane
+
+
+def test_zapis_koncowego_wysyla_date_31_12_roku_ekranu(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Spis pusty na 31.12.2026: po obu bramach zapis idzie z rokiem ekranu i datą 31.12 tego roku.
+    Ręcznie: spis pusty to wartość 0,00 zł. Zapisany remanent końcowy ma datę 2026-12-31, nie inną.
+
+    MUTACJA-DOWOD: podmiana `date(dane.rok, 12, 31)` na `date.today()` w `_nowy_remanent_koncowy`.
+    """
+    cfg, watek, _ = _uruchom_watek_z_poczatkowym(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert ekran._przycisk_nowy_koncowy.isEnabled()
+
+        def formularz_spis_pusty(self):
+            self._pole_spis_pusty.setChecked(True)
+            self._sprobuj_zatwierdzic()
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(ekran_zamkniecia._RemanentKoncowyDialog, "exec", formularz_spis_pusty)
+        monkeypatch.setattr(
+            ekran_zamkniecia._PotwierdzRemanentDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+        )
+        wyslane = _przechwyc_wysylke(monkeypatch, ekran)
+
+        ekran._przycisk_nowy_koncowy.click()
+
+        assert len(wyslane) == 1
+        _watek, id_polecenia, funkcja, rok, data_spisu, wartosc = wyslane[0]
+        assert id_polecenia == ekran_remanenty._POL_ZAPISZ_KONCOWY
+        assert funkcja is polecenia.zapisz_remanent_koncowy
+        assert (rok, data_spisu) == (ROK, date(ROK, 12, 31))
+        assert wartosc == Decimal("0")
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zapis_poczatkowego_wysyla_date_spisu_z_formularza(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Spis początkowy na 31.12.2025 dla roku 2026 (§ 20 ust. 2 rozporządzenia): data z formularza, nie z
+    dzisiaj i nie 1.01. Rok to rok ekranu, 2026."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert ekran._przycisk_nowy_poczatkowy.isEnabled()
+
+        def formularz_z_data_spisu(self):
+            self._data_spisu.setDate(QDate(ROK - 1, 12, 31))
+            self._pole_spis_pusty.setChecked(True)
+            self._sprobuj_zatwierdzic()
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(ekran_zamkniecia._RemanentPoczatkowyDialog, "exec", formularz_z_data_spisu)
+        monkeypatch.setattr(
+            ekran_zamkniecia._PotwierdzRemanentDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+        )
+        wyslane = _przechwyc_wysylke(monkeypatch, ekran)
+
+        ekran._przycisk_nowy_poczatkowy.click()
+
+        assert len(wyslane) == 1
+        _watek, id_polecenia, funkcja, rok, data_spisu, wartosc = wyslane[0]
+        assert id_polecenia == ekran_remanenty._POL_ZAPISZ_POCZATKOWY
+        assert funkcja is polecenia.zapisz_remanent_poczatkowy
+        assert (rok, data_spisu) == (ROK, date(ROK - 1, 12, 31))
+        assert wartosc == Decimal("0")
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_anulowana_druga_brama_nie_wysyla_zapisu(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """„Anuluj” w potwierdzeniu remanentu końcowego nie może nic zapisać: zapis nieodwracalny idzie
+    tylko po drugiej bramie.
+
+    MUTACJA-DOWOD: usunięcie `if potwierdzenie.exec() != ...: return` w `_nowy_remanent_koncowy`.
+    """
+    cfg, watek, _ = _uruchom_watek_z_poczatkowym(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+        def formularz_spis_pusty(self):
+            self._pole_spis_pusty.setChecked(True)
+            self._sprobuj_zatwierdzic()
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(ekran_zamkniecia._RemanentKoncowyDialog, "exec", formularz_spis_pusty)
+        monkeypatch.setattr(
+            ekran_zamkniecia._PotwierdzRemanentDialog, "exec", lambda self: QDialog.DialogCode.Rejected
+        )
+        wyslane = _przechwyc_wysylke(monkeypatch, ekran)
+
+        ekran._przycisk_nowy_koncowy.click()
+
+        assert wyslane == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_anulowany_formularz_nie_otwiera_drugiej_bramy(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """„Anuluj” w samym formularzu remanentu początkowego kończy przebieg: potwierdzenie się nie otwiera
+    i nic nie idzie do wątku."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        potwierdzenia: list[object] = []
+        monkeypatch.setattr(
+            ekran_zamkniecia._RemanentPoczatkowyDialog,
+            "exec",
+            lambda self: QDialog.DialogCode.Rejected,
+        )
+        monkeypatch.setattr(
+            ekran_zamkniecia._PotwierdzRemanentDialog,
+            "exec",
+            lambda self: potwierdzenia.append(self) or QDialog.DialogCode.Accepted,
+        )
+        wyslane = _przechwyc_wysylke(monkeypatch, ekran)
+
+        ekran._przycisk_nowy_poczatkowy.click()
+
+        assert potwierdzenia == []
+        assert wyslane == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import zipfile
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import teka as uslugi_teka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -286,3 +288,42 @@ def test_teka_kwartalnika_niesie_jpk_v7k(conn: sqlite3.Connection, tmp_path: Pat
     assert braki == []
     assert wpis is not None and (wpis.zrodlo, wpis.rodzaj) == (plik, "JPK_V7K")
     assert uslugi_teka._wpis_jpk(conn, "2027-06")[0] is None
+
+
+def test_brak_jpk_u_kwartalnika_nazywa_tylko_polecenie_v7k(conn: sqlite3.Connection) -> None:
+    """Profil kwartalny od 1.01.2027 r. (bez metody kasowej): brak V7K za 2027-05 wskazuje
+    `jpk v7k --okres 2027-05`, a `jpk v7m` nie pada. Przed poprawką zdanie wymieniało oba
+    polecenia, a kwartalnik dostał też polecenie miesięczne."""
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+        metoda_kasowa=False,
+    )
+    conn.row_factory = sqlite3.Row
+
+    wpis, braki = uslugi_teka._wpis_jpk(conn, "2027-05")
+
+    assert wpis is None
+    assert len(braki) == 1
+    assert "`jpk v7k --okres 2027-05`" in braki[0]
+    assert "jpk v7m" not in braki[0]
+
+
+def test_brak_profilu_nie_zgaduje_czestotliwosci_jpk(conn: sqlite3.Connection) -> None:
+    """Bez profilu na 2027-05 teka nie wie, czy podatnik jest miesięczny, czy kwartalny,
+    więc wymienia oba polecenia."""
+    conn.row_factory = sqlite3.Row
+
+    wpis, braki = uslugi_teka._wpis_jpk(conn, "2027-05")
+
+    assert wpis is None
+    assert len(braki) == 1
+    assert "`jpk v7m --okres 2027-05`" in braki[0]
+    assert "`jpk v7k --okres 2027-05`" in braki[0]

@@ -319,3 +319,61 @@ _INNY = "PL88109010140000071219812873"
 def test_rachunek_kontrahenta_z_pola_86(opis, oczekiwany):
     pozycja = mt940.parsuj(_wyciag(_WLASNY, opis), "test.sta")[0]
     assert pozycja.kontrahent_rachunek == oczekiwany
+
+
+def _wyciag_z_datami(data_waluty: str, data_ksiegowania: str) -> str:
+    """Wyciąg z jedną pozycją 1230,00; saldo 10000,00 + 1230,00 = 11230,00. Pozycja jest w linii 4."""
+    return (
+        ":20:STMT0002\n"
+        f":25:{_WLASNY}\n"
+        ":60F:C261230PLN10000,00\n"
+        f":61:{data_waluty}{data_ksiegowania}C1230,00NTRFFV20261//12345\n"
+        ":86:Zaplata FV/2026/2\n"
+        ":62F:C270102PLN11230,00\n"
+        "-\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("data_waluty", "data_ksiegowania", "oczekiwana"),
+    [
+        # Waluta 2.01.2027, księgowanie 31.12: księgowanie wypada 31.12.2026, nie 31.12.2027.
+        ("270102", "1231", "2026-12-31"),
+        # Waluta 31.12.2026, księgowanie 1.01: księgowanie wypada 1.01.2027, nie 1.01.2026.
+        ("261231", "0101", "2027-01-01"),
+        # Zwykły przypadek w jednym roku nie zmienia się.
+        ("260902", "0902", "2026-09-02"),
+    ],
+)
+def test_data_ksiegowania_na_przelomie_roku_ma_wlasciwy_rok(data_waluty, data_ksiegowania, oczekiwana):
+    pozycja = mt940.parsuj(_wyciag_z_datami(data_waluty, data_ksiegowania), "test.sta")[0]
+    assert pozycja.data_ksiegowania == oczekiwana
+
+
+@pytest.mark.parametrize(("data_waluty", "data_ksiegowania"), [("260230", "0302"), ("260901", "0230")])
+def test_nieistniejaca_data_w_polu_61_odmawia_z_numerem_linii(data_waluty, data_ksiegowania):
+    with pytest.raises(NieprawidloweDaneError, match="Nieistniejąca data") as blad:
+        mt940.parsuj(_wyciag_z_datami(data_waluty, data_ksiegowania), "test.sta")
+    assert blad.value.kod == "bank.mt940_parsing"
+    assert "linii 4" in str(blad.value)
+
+
+def test_waluta_salda_zamkniecia_inna_niz_otwarcia_odmawia_z_numerem_linii():
+    tekst = (
+        ":20:STMT0003\n"
+        f":25:{_WLASNY}\n"
+        ":60F:C260901EUR10000,00\n"
+        ":61:2609020902C1230,00NTRFFV20261//12345\n"
+        ":86:Zaplata FV/2026/3\n"
+        ":62F:C260902PLN11230,00\n"
+        "-\n"
+    )
+    with pytest.raises(NieprawidloweDaneError, match="różni się od waluty") as blad:
+        mt940.parsuj(tekst, "test.sta")
+    assert blad.value.kod == "bank.mt940_saldo"
+    assert "linii 6" in str(blad.value)
+
+
+def test_waluta_salda_trafia_do_wyciagu():
+    wyciag = mt940.parsuj_wyciagi(_wyciag(_WLASNY), "test.sta")[0]
+    assert wyciag.waluta == "PLN"
