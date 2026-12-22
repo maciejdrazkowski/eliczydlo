@@ -41,10 +41,9 @@ zaksięgowanie faktury do KPIR przez warstwę `uslugi`.
 
 from __future__ import annotations
 
-from decimal import Decimal
 import uuid
 from datetime import date
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
@@ -87,6 +86,10 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat.model import OPISY_PODSTAW_CZESCIOWEGO
 from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.uslugi.ustawienia import ostrzezenie_zmiany_srodowiska
+
+if TYPE_CHECKING:
+    # Decimal tylko w adnotacji pola `ParametryZakupuZagranicznego`; okno nie liczy na kwotach.
+    from decimal import Decimal
 
 #: (kod kolumny KPIR, etykieta) — te same cztery kody co
 #: `kpir.model.zaksieguj_fakture_zakupu(kolumna_kosztu=...)` dopuszcza
