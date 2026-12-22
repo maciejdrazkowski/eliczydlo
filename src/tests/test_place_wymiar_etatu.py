@@ -684,14 +684,14 @@ def test_dobrowolne_chorobowe_limit_250_procent_idzie_na_osobe_i_miesiac(tmp_pat
         cfg, conn, kontekst=kontekst, miesiac_tekst="2026-08", data_wyplaty_tekst="2026-09-10", numer_tekst="8/2026-A"
     )
     uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista_a, umowa_id=umowa_id, brutto_tekst="20000"
+        cfg, conn, kontekst=kontekst, lista_id=lista_a, umowa_id=umowa_id, brutto_tekst="20000", godziny_tekst="100"
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_a)
     lista_b = uslugi_place.utworz_liste_plac(
         cfg, conn, kontekst=kontekst, miesiac_tekst="2026-08", data_wyplaty_tekst="2026-09-10", numer_tekst="8/2026-B"
     )
     uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista_b, umowa_id=umowa_id, brutto_tekst="10000"
+        cfg, conn, kontekst=kontekst, lista_id=lista_b, umowa_id=umowa_id, brutto_tekst="10000", godziny_tekst="50"
     )
     skladki = [
         Decimal(str(w[0]))

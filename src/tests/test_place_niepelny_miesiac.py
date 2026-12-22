@@ -288,6 +288,16 @@ def test_minimum_za_czesc_miesiaca_pomniejsza_sie_o_dni_choroby_z_listy(tmp_path
     # Brutto pozycji obejmuje chorobowe, a z progiem porównuje się samą płacę za pracę: grosz poniżej progu odmawia,
     # choć brutto z chorobowym jest od niego wyższe.
     cfg = _cfg(tmp_path)
+    # Pierwsza niezdolność w tej umowie nie ma pełnego miesiąca ubezpieczenia, więc program nie liczy podstawy z
+    # historii, a podstawa od płatnika wchodzi tylko jako kontynuacja (art. 43). Poprzednia umowa bez przerwy (do 13.11,
+    # piątek) ma niezdolność z ZUS 20-23.10 bez zapisanej podstawy: przerwa 23 dni, więc kontynuacja z podstawą
+    # 4806,00 od płatnika przechodzi.
+    umowa_poprzednia = _umowa(cfg, conn, kontekst, od="2026-01-01", do="2026-11-13")
+    conn.execute(
+        "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do) "
+        "VALUES (?, '2026-10', '313', '2026-10-20', '2026-10-23')",
+        (umowa_poprzednia,),
+    )
     umowa_id = _umowa(cfg, conn, kontekst, od="2026-11-15")
     _stopa(cfg, conn, kontekst)
     # Nieobecności wchodzą tylko na listę z „wystepuja”; domyślne „brak” odmawia.
@@ -312,6 +322,10 @@ def test_minimum_za_czesc_miesiaca_pomniejsza_sie_o_dni_choroby_z_listy(tmp_path
         dni_u_innych_platnikow_tekst="0",
         podstawa_przejeta_tekst="4806,00",
     )
+    podstawa = conn.execute(
+        "SELECT podstawa_wymiaru FROM nieobecnosc_listy_plac WHERE umowa_placowa_id = ?", (umowa_id,)
+    ).fetchone()
+    assert tuple(podstawa) == ("4806.00",)
     chorobowe = uslugi_place._wynagrodzenie_chorobowe(conn, lista_id, umowa_id)
     assert chorobowe > 0
     ponizej = str(Decimal("1842.29") + chorobowe).replace(".", ",")

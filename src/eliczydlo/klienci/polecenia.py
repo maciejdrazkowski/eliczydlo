@@ -2104,7 +2104,7 @@ def wznow_plan_faktury(
        księgi, „nierozstrzygnięte” odmawia i zostawia plan. „nie doszła” nie zmienia
        faktury, więc decyduje jej status poniżej: `robocza` z próbą zostaje `wystawiana` (ponowienie wysyłki
        domyka go), a `offline` domyka księgi jak każda wystawiona offline;
-    3. faktura `robocza` bez otwartej próby: nie wyszła, plan wraca do `czeka`;
+    3. faktura `robocza` bez żadnej próby wysyłki: nie wyszła, plan wraca do `czeka`;
     4. faktura `odrzucona`: KSeF odmówił albo szkic zamknięto po próbie (`faktury zamknij-szkic`, wpis
        `faktura_szkic_zamkniety`); plan dostaje `odrzucona`, a komunikat mówi, które z tych dwóch było;
     5. faktura `wyslana` bez numeru: pytamy sesję; numer domyka księgi, brak numeru odmawia;
@@ -2184,7 +2184,7 @@ def wznow_plan_faktury(
             "wystawiana",
             faktura_id,
             numer,
-            f"Faktura {numer} ma próbę wysyłki bez wyniku, więc plan zostaje `wystawiana` i powiązany z tym "
+            f"Faktura {numer} ma próbę wysyłki, która nie doszła do KSeF, więc plan zostaje `wystawiana` i powiązany z tym "
             "szkicem. Nie wraca do `czeka`: druga faktura z tego planu byłaby drugą sprzedażą.\n"
             f"CO ZROBIĆ: ponów wysyłkę `python -m eliczydlo faktury ponow-wysylke --id {faktura_id}`, "
             f"a potem wznów plan `python -m eliczydlo faktury plan wznow --id {plan_id}`.",

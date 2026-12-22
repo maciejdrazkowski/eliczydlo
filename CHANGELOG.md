@@ -33,7 +33,6 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - **Dostawcy na metodzie kasowej.** Zakup od takiego dostawcy zapisany w 0.1.0 nie ma oznaczenia MK i blokuje JPK za niezłożony okres. `korekty-vat mk uzupelnij` bez numeru wypisuje takie zakupy, a z `--faktura-zakup NR` naprawia wskazany.
 - **Samochody osobowe.** 0.1.0 nie stosowała limitu odpisów, a 0.2.0 nie koryguje odpisów już zaksięgowanych, sprawdź je. Samochód o wartości powyżej limitu (150 000 zł dla przyjętych przed 2026 r., 100 000 zł później) nie ma z 0.1.0 zapisanej kategorii, więc program odmawia mu kolejnych odpisów. Polecenia do uzupełnienia kategorii w istniejącym wpisie jeszcze nie ma.
 - **Dawne wpisy KPiR.** Wpisy z miesiącem w złym formacie (np. `2026-3`) nie są przeliczane ani wskazywane, sprawdź je przed zamknięciem roku. Sprawdź też zbycia zapisane z przychodem 0 oraz zakupy firmy bez prawa do odliczenia, które weszły do kosztów bez VAT.
-- **Kontrahenci z testowego GUS.** Sprawdź ich ponownie w produkcji, bo testowy adres mógł trafić do JPK_PKPiR.
 - **CIT.** Podstawa liczy się z obrotów okresu obrotowego, a podatek na koncie 870 jej nie obniża. Zaliczki i ewidencję roczną policzone wcześniej sprawdź przed wpłatą.
 
 ### Nowe
@@ -96,15 +95,15 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Faktury cykliczne, kartoteka pozycji i plan „podobnej” faktury w oknie i na stronie. GTU, TP i usługa budowlana nie mają wartości domyślnej.
 - Faktury VAT RR od rolnika ryczałtowego: rejestr rolników, wystawienie do 7. dnia od nabycia z klasą albo jakością produktu, korekta, zapłata ze zwrotem 7 % i wydruk.
 - Identyfikator zbiorczy KSeF dla 2 do 500 faktur jednego dostawcy, używany w tytule przelewu.
-- Ręczna karta kontrahenta i rejestr umów i polis w oknie i na stronie.
-- Wysyłka faktury e-mailem i teka dla księgowej ze strony.
+- Ręczna karta kontrahenta oraz dodawanie umów i polis w oknie i na stronie.
+- Wysyłka faktury e-mailem i teka dla księgowej.
 - Wniosek o certyfikat KSeF przez API, z okna, strony albo wiersza poleceń.
 
 **KPiR i koszty**
 
 - Ręczny przychód bez faktury z numerem dowodu w oknie i na stronie.
 - Korekta kosztu przy zapłacie poza MPP i korekta błędu rachunkowego przy zamkniętym miesiącu.
-- Środki trwałe: kategorie samochodów z limitami, amortyzacja degresywna i jednorazowa, zbycie i likwidacja z okna i strony, ewidencja wyposażenia.
+- Środki trwałe: kategorie samochodów z limitami, amortyzacja degresywna i jednorazowa, zbycie i likwidacja z okna i strony, ewidencja wyposażenia także w oknie i na stronie.
 - Zakup od dostawcy w walucie obcej: brakujący kurs dopisze `kurs uzupelnij` z NBP albo z numerem tabeli, w oknie i na stronie.
 - Środek trwały opłacony częściowo gotówką powyżej progu dostaje korektę odpisów.
 - Remanenty miesięczne obok spisu początkowego i końcowego.
@@ -130,7 +129,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 - Zaległości: zaliczka narastająco, odsetki za zwłokę od każdej pozycji według obwieszczenia MF, przedawnienie, składki płatnika. Brak stawki odsetek to odmowa.
 - Skrzynka pracy: limit zwolnienia z VAT przy 80 % i 95 %, ZUA z umowy w 7 dni, CRBR w 14 dni roboczych od zmiany w KRS, informacja o cenach transferowych, kary za faktury poza KSeF od 2028 r.
-- Roczne terminy płatnika (PIT-4R, PIT-11, PIT-8AR, IFT) zostają w Skrzynce, dopóki nie odnotujesz złożenia. Spółka na ryczałcie dostaje termin CIT-8E.
+- Roczne terminy płatnika (PIT-4R, PIT-11, PIT-8AR, IFT) zostają w Skrzynce, dopóki nie odnotujesz złożenia. Spółka na ryczałcie dostaje termin CIT-8E. W Skrzynce spółki roczny PIT-8AR jest raz i znika po odnotowaniu złożenia.
 - Korespondencja z urzędem: pełnomocnictwa, interpretacje, pisma i MDR z terminami (`ordynacja …`, okno i strona). Odpowiedź bez dowodu otrzymania nie zdejmuje terminu.
 - Wydruk zaległości i osi progów (`podatki os-progi`), prognoza gotówki, „ile odłożyć” i wezwania do zapłaty.
 

@@ -841,7 +841,7 @@ def wylicz(
         # (art. 41 ust. 1 ustawy o PIT), zaokrąglona do pełnych złotych.
         # Zasiłek płatnika (art. 20 ust. 2 ustawy o PIT, przychód z innych źródeł) wchodzi do
         # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.); nie ma własnego KUP, a bez zwolnienia
-        # wlicza się do limitu stałego KUP (art. 22 ust. 3b). Przychód PPK (art. 12 ust. 1 ustawy o PIT) też wchodzi
+        # wlicza się do limitu stałego KUP (art. 32 ust. 4; ust. 3b art. 22 dotyczy tylko zwolnień). Przychód PPK (art. 12 ust. 1 ustawy o PIT) też wchodzi
         # do podstawy, bez składek.
         # Koszty i składki nie dają dochodu ujemnego.
         podstawa_pit = _zlote(

@@ -1425,12 +1425,13 @@ def _terminy_wyplat_wspolnikow(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> list[terminarz_model.Termin]:
     """Terminy z zapisanych wypłat dla wspólników spółki, od `dzisiaj`: wpłata zryczałtowanego podatku od dywidend
-    i odsetek od pożyczki (art. 30a ust. 1 ustawy o PIT, do 20. dnia następnego miesiąca) i PIT-8AR za rok wypłaty
-    (po przesunięciu na dzień roboczy). Bez zapisanej wypłaty nie ma terminu. Gałąź spółki jest jedynym miejscem,
-    gdzie wypłaty wspólników są wpisywane, więc tę funkcję woła tylko ona."""
+    i odsetek od pożyczki (art. 30a ust. 1 ustawy o PIT, do 20. dnia następnego miesiąca). Wpłaca się podatek pobrany
+    (art. 42 ust. 1), więc wypłata bez pobranego PIT nie ma terminu. Roczny PIT-8AR daje `_terminy_pit8ar_roczne`,
+    który widzi też złożenie w rejestrze. Gałąź spółki jest jedynym miejscem, gdzie wypłaty wspólników są wpisywane,
+    więc tę funkcję woła tylko ona."""
     wyplaty = uslugi_dywidenda.wyplaty_wspolnikow_miedzy(cfg, conn, date.min, date.max)
     terminy: list[terminarz_model.Termin] = []
-    for rok, miesiac in sorted({(w.data_wyplaty.year, w.data_wyplaty.month) for w in wyplaty}):
+    for rok, miesiac in sorted({(w.data_wyplaty.year, w.data_wyplaty.month) for w in wyplaty if w.pit > 0}):
         termin = terminarz_model.termin_zryczaltowanego_podatku(date(rok, miesiac, 1))
         if termin.data >= dzisiaj:
             terminy.append(
@@ -1443,11 +1444,6 @@ def _terminy_wyplat_wspolnikow(
                     data_ustawowa=termin.data_ustawowa,
                 )
             )
-    for rok in sorted({w.data_wyplaty.year for w in wyplaty}):
-        ustawowa, opis = terminarz_model.pit8ar_roczny([rok])[0]
-        efektywna = terminarz_model.przesun_na_dzien_roboczy(ustawowa)
-        if efektywna >= dzisiaj:
-            terminy.append(terminarz_model.Termin(data=efektywna, opis=opis, data_ustawowa=ustawowa))
     return terminy
 
 
