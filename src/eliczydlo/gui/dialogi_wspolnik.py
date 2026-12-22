@@ -8,8 +8,11 @@ odmowa domenowa, którą pokazuje pod przyciskiem i w oknie błędu."""
 
 from __future__ import annotations
 
+from typing import Any
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QGroupBox,
     QHBoxLayout,
@@ -30,6 +33,21 @@ _POL_ZAMKNIJ = "wspolnik_zamknij_okres"
 _POL_SKLADKA = "wspolnik_skladka"
 _POL_TYTUL = "wspolnik_tytul_skladek"
 _POL_CHOROBOWA = "wspolnik_chorobowa"
+_POL_LISTA = "wspolnik_lista_okresow"
+_POL_LISTA_PO_ZAPISIE = "wspolnik_lista_okresow_po_zapisie"
+_POL_POPRAW = "wspolnik_popraw_okres"
+_POL_USUN = "wspolnik_usun_okres"
+_POLECENIA_WPISU = (
+    _POL_OKRES,
+    _POL_ZAMKNIJ,
+    _POL_TYTUL,
+    _POL_CHOROBOWA,
+    _POL_SKLADKA,
+    _POL_LISTA,
+    _POL_LISTA_PO_ZAPISIE,
+    _POL_POPRAW,
+    _POL_USUN,
+)
 
 _ZDANIE_PUSTE = (
     "Wpis spółki do KRS zakłada okres wspólnika w kartotece właściciela. Wykreślenie zamyka okres, który trwa. "
@@ -71,6 +89,33 @@ class PanelWspolnika(QGroupBox):
         self._przycisk_chorobowej = QPushButton("Zapisz odpowiedź o chorobową")
         self._przycisk_chorobowej.setObjectName("wspolnik_chorobowa_przycisk")
 
+        self._wybor_okresu = QComboBox()
+        self._wybor_okresu.setObjectName("wspolnik_wybor_okresu")
+        self._przycisk_odswiez = QPushButton("Odśwież okresy")
+        self._przycisk_odswiez.setObjectName("wspolnik_odswiez_przycisk")
+        self._pole_popraw_od = QLineEdit()
+        self._pole_popraw_od.setObjectName("wspolnik_popraw_od")
+        self._pole_popraw_od.setPlaceholderText("poprawiony wpis do KRS (RRRR-MM-DD)")
+        self._pole_popraw_do = QLineEdit()
+        self._pole_popraw_do.setObjectName("wspolnik_popraw_do")
+        self._pole_popraw_do.setPlaceholderText("poprawione wykreślenie (puste, gdy okres trwa)")
+        self._przycisk_popraw = QPushButton("Popraw wybrany okres")
+        self._przycisk_popraw.setObjectName("wspolnik_popraw_przycisk")
+        self._przycisk_usun = QPushButton("Usuń wybrany okres")
+        self._przycisk_usun.setObjectName("wspolnik_usun_przycisk")
+
+        self._pole_chorobowa_od = QLineEdit()
+        self._pole_chorobowa_od.setObjectName("wspolnik_chorobowa_od")
+        self._pole_chorobowa_od.setPlaceholderText("dzień z wniosku do ZUS (RRRR-MM-DD, 1. dzień miesiąca)")
+        self._potwierdzenie_daty = QCheckBox(
+            "Potwierdzam, że to dzień z wniosku złożonego w ZUS (także przed dzisiejszą datą)"
+        )
+        self._potwierdzenie_daty.setObjectName("wspolnik_chorobowa_potwierdzenie_daty")
+        self._potwierdzenie_chorobowej = QCheckBox(
+            "Potwierdzam korektę DRA za rozliczone miesiące, które zmiana przelicza"
+        )
+        self._potwierdzenie_chorobowej.setObjectName("wspolnik_chorobowa_potwierdzenie")
+
         self._pole_miesiac = QLineEdit()
         self._pole_miesiac.setObjectName("wspolnik_miesiac")
         self._pole_miesiac.setPlaceholderText("miesiąc składki (RRRR-MM)")
@@ -103,6 +148,10 @@ class PanelWspolnika(QGroupBox):
         uklad_chorobowej = QHBoxLayout()
         uklad_chorobowej.addWidget(QLabel("Dobrowolna chorobowa (art. 11 ust. 2):"))
         uklad_chorobowej.addWidget(self._wybor_chorobowej)
+        uklad_chorobowej.addWidget(QLabel("zmiana od:"))
+        uklad_chorobowej.addWidget(self._pole_chorobowa_od)
+        uklad_chorobowej.addWidget(self._potwierdzenie_daty)
+        uklad_chorobowej.addWidget(self._potwierdzenie_chorobowej)
         uklad_chorobowej.addWidget(self._przycisk_chorobowej)
         uklad_chorobowej.addStretch()
 
@@ -112,11 +161,27 @@ class PanelWspolnika(QGroupBox):
         uklad_skladka.addWidget(self._przycisk_skladka)
         uklad_skladka.addStretch()
 
+        uklad_okresu = QHBoxLayout()
+        uklad_okresu.addWidget(QLabel("Okres wspólnika:"))
+        uklad_okresu.addWidget(self._wybor_okresu)
+        uklad_okresu.addWidget(self._przycisk_odswiez)
+        uklad_okresu.addWidget(self._przycisk_usun)
+        uklad_okresu.addStretch()
+
+        uklad_poprawki = QHBoxLayout()
+        uklad_poprawki.addWidget(QLabel("Poprawka wpisu:"))
+        uklad_poprawki.addWidget(self._pole_popraw_od)
+        uklad_poprawki.addWidget(self._pole_popraw_do)
+        uklad_poprawki.addWidget(self._przycisk_popraw)
+        uklad_poprawki.addStretch()
+
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_wpis)
         uklad.addLayout(uklad_wykreslenie)
         uklad.addLayout(uklad_tytulu)
         uklad.addLayout(uklad_chorobowej)
+        uklad.addLayout(uklad_okresu)
+        uklad.addLayout(uklad_poprawki)
         uklad.addLayout(uklad_skladka)
         uklad.addWidget(self._komunikat)
 
@@ -125,18 +190,31 @@ class PanelWspolnika(QGroupBox):
         self._przycisk_tytulu.clicked.connect(self._zapisz_tytul)
         self._przycisk_chorobowej.clicked.connect(self._zapisz_chorobowa)
         self._przycisk_skladka.clicked.connect(self._pokaz_skladke)
+        self._przycisk_odswiez.clicked.connect(self._odswiez_okresy)
+        self._przycisk_popraw.clicked.connect(self._popraw_okres)
+        self._przycisk_usun.clicked.connect(self._usun_okres)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_OKRES, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZAMKNIJ, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_TYTUL, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_CHOROBOWA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_SKLADKA, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_LISTA, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_LISTA_PO_ZAPISIE, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_POPRAW, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_USUN, self._blad)
 
     def wyczysc(self) -> None:
         """Stan jak tuż po zbudowaniu, też po przełączeniu podmiotu."""
         self._pole_wpis.clear()
         self._pole_wykreslenie.clear()
+        self._pole_chorobowa_od.clear()
+        self._potwierdzenie_daty.setChecked(False)
+        self._potwierdzenie_chorobowej.setChecked(False)
         self._pole_miesiac.clear()
+        self._wybor_okresu.clear()
+        self._pole_popraw_od.clear()
+        self._pole_popraw_do.clear()
         self._komunikat.setText(_ZDANIE_PUSTE)
 
     def _zapisz_wpis(self) -> None:
@@ -173,8 +251,58 @@ class PanelWspolnika(QGroupBox):
             _POL_CHOROBOWA,
             polecenia.ustaw_chorobowa_wspolnika,
             chorobowa_tekst=str(self._wybor_chorobowej.currentData()),
+            od_miesiaca_tekst=self._pole_chorobowa_od.text().strip() or None,
+            potwierdzam_korekte_dra=self._potwierdzenie_chorobowej.isChecked(),
+            potwierdzam_date_z_wniosku=self._potwierdzenie_daty.isChecked(),
             opis="Dobrowolna chorobowa wspólnika",
         )
+
+    def _odswiez_okresy(self) -> None:
+        self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.lista_okresow_wspolnika, opis="Okresy wspólnika")
+
+    def _wczytaj_okresy_po_zapisie(self) -> None:
+        # Osobny identyfikator: wynik tej listy uzupełnia wybór okresów, ale nie nadpisuje potwierdzenia zapisu.
+        self._kontekst.wyslij(
+            self._watek, _POL_LISTA_PO_ZAPISIE, polecenia.lista_okresow_wspolnika, opis="Okresy wspólnika"
+        )
+
+    def _popraw_okres(self) -> None:
+        numer = self._wybor_okresu.currentData()
+        if numer is None:
+            self._komunikat.setText("Brak okresu do poprawki: odśwież listę okresów.")
+            return
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_POPRAW,
+            polecenia.popraw_okres_wspolnika,
+            okres_id=int(numer),
+            obowiazuje_od_tekst=self._pole_popraw_od.text().strip(),
+            obowiazuje_do_tekst=self._pole_popraw_do.text().strip(),
+            opis="Poprawka okresu wspólnika",
+        )
+
+    def _usun_okres(self) -> None:
+        numer = self._wybor_okresu.currentData()
+        if numer is None:
+            self._komunikat.setText("Brak okresu do usunięcia: odśwież listę okresów.")
+            return
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN,
+            polecenia.usun_okres_wspolnika,
+            okres_id=int(numer),
+            opis="Usunięcie okresu wspólnika",
+        )
+
+    def _wypelnij_okresy(self, okresy: Any) -> int:
+        self._wybor_okresu.clear()
+        lista = tuple(okresy)
+        for okres in lista:
+            do = okres.obowiazuje_do.isoformat() if okres.obowiazuje_do is not None else "bez końca"
+            self._wybor_okresu.addItem(
+                f"nr {okres.id}: od {okres.obowiazuje_od.isoformat()}, do {do}", okres.id
+            )
+        return len(lista)
 
     def _pokaz_skladke(self) -> None:
         self._kontekst.wyslij(
@@ -186,18 +314,30 @@ class PanelWspolnika(QGroupBox):
         )
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
-        if id_polecenia not in (_POL_OKRES, _POL_ZAMKNIJ, _POL_TYTUL, _POL_CHOROBOWA, _POL_SKLADKA) or not self._kontekst.przyjmij(
-            id_polecenia
-        ):
+        if id_polecenia not in _POLECENIA_WPISU or not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia == _POL_SKLADKA:
             self._komunikat.setText(str(wynik))
+        elif id_polecenia == _POL_LISTA:
+            self._komunikat.setText(f"Okresy wspólnika: {self._wypelnij_okresy(wynik)}.")
+        elif id_polecenia == _POL_LISTA_PO_ZAPISIE:
+            self._wypelnij_okresy(wynik)
         elif id_polecenia == _POL_TYTUL:
             self._komunikat.setText(f"Zapisano tytuł składek w okresie wspólnika nr {wynik}.")
+        elif id_polecenia == _POL_CHOROBOWA:
+            self._komunikat.setText(str(wynik))
         elif id_polecenia == _POL_OKRES:
             self._komunikat.setText(f"Zapisano wpis wspólnika do KRS (okres nr {wynik}).")
-        else:
+            self._wczytaj_okresy_po_zapisie()
+        elif id_polecenia == _POL_ZAMKNIJ:
             self._komunikat.setText(f"Zapisano wykreślenie wspólnika z KRS (okres nr {wynik}).")
+            self._wczytaj_okresy_po_zapisie()
+        elif id_polecenia == _POL_POPRAW:
+            self._komunikat.setText(f"Poprawiono okres wspólnika nr {wynik}.")
+            self._wczytaj_okresy_po_zapisie()
+        else:
+            self._komunikat.setText(f"Usunięto okres wspólnika nr {wynik}.")
+            self._wczytaj_okresy_po_zapisie()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):

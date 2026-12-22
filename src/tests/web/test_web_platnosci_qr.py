@@ -18,6 +18,7 @@ from tests.conftest import oznacz_profil_vat
 from tests.web.pomocnicze_miesiaca import (
     OKRES,
     TOKEN,
+    kontekst,
     liczba_dziennika,
     tekst_strony,
     uruchom_cli,
@@ -51,6 +52,14 @@ def _zasiej_profil_miesieczny(conn) -> None:
     )
 
 
+def _zasiej_nadwyzke_okresu(conn) -> None:
+    """Firma czynna od lipca 2026 bez deklaracji w programie: P_39 za OKRES wpisuje człowiek, także zero
+    (`jpk nadwyzka-otwarcia`). Bez tego wpisu VAT za OKRES nie ma kwoty i płatności za ten okres odmawiają."""
+    from eliczydlo.uslugi import jpk as uslugi_jpk
+
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst())
+
+
 def _zasiej_vat(conn, *, z_profilem: bool = True) -> None:
     """Faktura sprzedaży 1000 netto / 230 VAT w okresie testowym — ten sam
     zasiew co `tests/test_przelew_qr.py` (P_51 do zapłaty = 230,00 zł)."""
@@ -59,6 +68,7 @@ def _zasiej_vat(conn, *, z_profilem: bool = True) -> None:
 
     if z_profilem:
         _zasiej_profil_miesieczny(conn)
+        _zasiej_nadwyzke_okresu(conn)
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9")
     rv.zasilanie_sprzedaz(conn, faktura_id)
 
@@ -108,6 +118,7 @@ def test_przycisk_jest_w_wierszach_tabeli(klient, csrf_sesji, ustawienia, baza_k
     # „niezarejestrowany" nie ma wiersza VAT, do którego przycisk należy.
     _zasiej_profil_miesieczny(baza_ksiegowa)
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    _zasiej_nadwyzke_okresu(baza_ksiegowa)
     odp = klient.get(f"/platnosci?okres={OKRES}")
     assert odp.status_code == 200
     tekst = tekst_strony(odp)
@@ -210,6 +221,7 @@ def test_kod_qr_zaliczki_pit_niesie_tytul_z_symbolu_formy(klient, csrf_sesji, us
     )
     baza_ksiegowa.commit()
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    _zasiej_nadwyzke_okresu(baza_ksiegowa)
 
     odp = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="zaliczka_pit")
     assert odp.status_code == 200 and odp.content.startswith(b"\x89PNG\r\n\x1a\n")

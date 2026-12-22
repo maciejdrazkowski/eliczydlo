@@ -18,6 +18,7 @@ import pytest
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.konta import magazyn
 from eliczydlo.podatki import wplaty
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze
@@ -115,6 +116,15 @@ def test_dodaj_okres_zapisuje_okres_i_zakres(klient, konto, csrf_sesji, ustawien
     assert len(wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia")) == 1
 
 
+def _wiersz_podstawy(html: str, miesiac_od: str) -> str:
+    """Tekst wiersza tabeli podstaw, którego komórka „Miesiąc od” to `miesiac_od`, bez znaczników. Podpowiedź
+    pola formularza ani nagłówek tabeli nie są wierszem, więc nie spełniają tej asercji."""
+    for wiersz in re.findall(r"<tr>.*?</tr>", html, re.S):
+        if f">{miesiac_od}</td>" in wiersz:
+            return " ".join(re.sub(r"<[^>]+>", " ", wiersz).split())
+    raise AssertionError(f"brak wiersza podstawy od {miesiac_od}")
+
+
 def _podstawa(klient, csrf, osoba_id, token=TOKEN + "p", **zmiany):
     dane = {
         "csrf": csrf,
@@ -140,9 +150,12 @@ def test_podstawa_z_etatu_zapisuje_okno_i_zamyka_poprzednie(klient, konto, csrf_
         ustawienia, "SELECT miesiac_od, miesiac_do, kwota FROM podstawa_etatu ORDER BY miesiac_od"
     ) == [("2026-07", "2026-12", "4806.00"), ("2027-01", None, "4950.00")]
     assert liczba_dziennika(ustawienia, "podstawa_etatu_zapisana") == 2
-    strona = klient.get(URL)
-    assert "Kwota za miesiąc" in strona.text
-    assert "4950,00" in strona.text and "4806,00" in strona.text
+    strona = klient.get(URL).text
+    # Podpowiedź pola „Kwota za miesiąc” ma 4950,00 na stałe, więc sprawdza się cały wiersz tabeli, a nie tekst strony.
+    wiersz_2027 = _wiersz_podstawy(strona, "2027-01")
+    assert "nadal" in wiersz_2027 and "4950,00" in wiersz_2027
+    wiersz_2026 = _wiersz_podstawy(strona, "2026-07")
+    assert "2026-12" in wiersz_2026 and "4806,00" in wiersz_2026
 
 
 def test_podstawa_z_etatu_z_miesiacem_konca_i_bez_konca_to_odmowa(klient, konto, csrf_sesji, ustawienia):
@@ -154,6 +167,28 @@ def test_podstawa_z_etatu_z_miesiacem_konca_i_bez_konca_to_odmowa(klient, konto,
     )
     assert "Odznacz jedno z dwóch" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT id FROM podstawa_etatu") == []
+
+
+def test_podstawa_z_etatu_z_samym_miesiacem_konca_zapisuje_koniec(klient, konto, csrf_sesji, ustawienia):
+    """C252#1: etat 2027-01 do 2027-06, pole „bez końca” nieruszone (odznaczone), kwota 5000,00.
+    Zapisuje się okno z końcem 2027-06, a nie okno otwarte."""
+    _osoba(klient, csrf_sesji)
+    odp = _podstawa(
+        klient, csrf_sesji, _id_osoby(ustawienia), miesiac_od="2027-01", miesiac_do="2027-06", bez_konca="", kwota="5000,00"
+    )
+    assert "Zapisano podstawę z etatu od 2027-01" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT miesiac_od, miesiac_do, kwota FROM podstawa_etatu") == [
+        ("2027-01", "2027-06", "5000.00")
+    ]
+
+
+def test_okno_podstawy_z_etatu_nie_zaznacza_trwa_z_gory(klient, konto, csrf_sesji, ustawienia):
+    """C252#1: „Okno trwa (bez końca)” nie jest zaznaczone z góry. Zaznaczone z góry psuje wpis miesiąca końca,
+    który użytkownik wpisuje, nie ruszając pola. Przed poprawką strona miała `checked` i ten test był czerwony."""
+    _osoba(klient, csrf_sesji)
+    strona = klient.get(URL).text
+    assert "/profile-ubezpieczeniowe/podstawa-etatu" in strona, "formularz podstawy z etatu nie jest na stronie"
+    assert 'name="bez_konca" value="1" checked' not in strona
 
 
 def test_podstawa_z_etatu_bez_konca_bez_zaznaczenia_to_odmowa(klient, konto, csrf_sesji, ustawienia):
@@ -410,6 +445,35 @@ def test_rola_osoby_bez_wyboru_nie_jest_zaznaczona_z_gory(klient, konto, csrf_se
     assert not any(" checked" in radio for radio in radia)
 
 
+@pokrywa_mutacje("dezaktywuj_osobe_ubezpieczenia")
+def test_dezaktywuj_osobe_bez_okresu_zapisuje_aktywny_zero(klient, konto, csrf_sesji, ustawienia):
+    """C252#2: osoba bez okresu przestaje być aktywna; formularz jest na stronie, a drugie wysłanie odmawia."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    assert "/profile-ubezpieczeniowe/osoba-dezaktywuj" in klient.get(URL).text
+    odp = klient.post(
+        f"{URL}/osoba-dezaktywuj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "d1", "ubezpieczony_id": str(osoba)},
+    )
+    assert "Dezaktywowano osobę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT aktywny FROM ubezpieczony") == [(0,)]
+    assert liczba_dziennika(ustawienia, "ubezpieczony_dezaktywowany") == 1
+
+
+@pokrywa_mutacje("dezaktywuj_osobe_ubezpieczenia")
+def test_dezaktywuj_osobe_z_trwajacym_okresem_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+    """C252#2: okres bez daty końca trwa, więc dezaktywacja odmawia z komunikatem i osoba zostaje aktywna."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    _okres(klient, csrf_sesji, osoba)
+    odp = klient.post(
+        f"{URL}/osoba-dezaktywuj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "d2", "ubezpieczony_id": str(osoba)},
+    )
+    assert "Najpierw" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT aktywny FROM ubezpieczony") == [(1,)]
+
+
 @pokrywa_mutacje("zamknij_okres_ubezpieczenia")
 def test_zamknij_okres_zapisuje_date_konca_i_dziennik(klient, konto, csrf_sesji, ustawienia):
     """C067#1: okres, który trwa, da się zamknąć (ustanie obowiązku), a drugie zamknięcie to odmowa."""
@@ -418,7 +482,7 @@ def test_zamknij_okres_zapisuje_date_konca_i_dziennik(klient, konto, csrf_sesji,
     okres_id = _id_okresu(ustawienia)
     dane = {"csrf": csrf_sesji, "okres_id": str(okres_id), "obowiazuje_do": "2026-06-30"}
     odp = klient.post(f"{URL}/okres-zamknij", data={**dane, "token_operacji": TOKEN + "z"})
-    assert "Zamknięto okres ubezpieczenia" in odp.text, odp.text
+    assert "Ustawiono koniec okresu ubezpieczenia" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT obowiazuje_do FROM okres_ubezpieczenia") == [("2026-06-30",)]
     assert liczba_dziennika(ustawienia, "okres_ubezpieczenia_zamkniety") == 1
     drugi = klient.post(f"{URL}/okres-zamknij", data={**dane, "token_operacji": TOKEN + "z2"})
@@ -485,7 +549,7 @@ def test_popraw_podstawe_okresu_zapisuje_kwote_i_odmawia_dla_mzp(klient, konto, 
         f"{URL}/okres-zamknij",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN + "x", "okres_id": str(okres_id), "obowiazuje_do": "2026-12-31"},
     )
-    assert "Zamknięto okres ubezpieczenia" in zamkniecie.text, zamkniecie.text
+    assert "Ustawiono koniec okresu ubezpieczenia" in zamkniecie.text, zamkniecie.text
     _okres(klient, csrf_sesji, _id_osoby(ustawienia), token=TOKEN + "o2", kod_tytulu="05 90 00", obowiazuje_od="2027-01-01", bez_konca="1", obowiazuje_do="")
     okres_mzp = wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia WHERE kod_tytulu = '059000'")
     assert okres_mzp, "okres Małego ZUS Plus nie zapisany"
@@ -509,6 +573,108 @@ def test_podstawa_mzp_na_rok_zapisuje_wiersz_i_dziennik(klient, konto, csrf_sesj
     poprawka = klient.post(f"{URL}/mzp", data={**dane, "kwota": "4100.00", "token_operacji": TOKEN + "m2"})
     assert "Zapisano podstawę" in poprawka.text
     assert wiersze(ustawienia, "SELECT kwota FROM podstawa_mzp_roku") == [("4100.00",)]
+
+
+def _token_oob(html: str, id_pola: str) -> str | None:
+    """Token, który odpowiedź podmienia w formularzu przez `hx-swap-oob` (pole o `id_pola`)."""
+    trafienie = re.search(rf'id="{re.escape(id_pola)}"[^>]*value="([^"]+)"', html)
+    return trafienie.group(1) if trafienie else None
+
+
+def test_podstawa_deklarowana_widac_w_tabeli_okresow(klient, konto, csrf_sesji, ustawienia):
+    """C114#4: podstawa deklarowana okresu jest w kolumnie tabeli. Kwota zapisana w bazie kropką (7341.25)
+    wraca z przecinkiem. Przed poprawką kolumny nie było, a po zapisie nie widać jej nigdzie na stronie."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia), podstawa_deklarowana="7341.25")
+    strona = klient.get(URL).text
+    assert '<th scope="col">Podstawa deklarowana</th>' in strona
+    assert '<td data-label="Podstawa deklarowana">7341,25</td>' in strona
+
+
+def test_okres_bez_podstawy_deklarowanej_pokazuje_bez_deklaracji(klient, konto, csrf_sesji, ustawienia):
+    """C114#4: okres bez deklaracji mówi to wprost, a nie pustym polem, które wygląda na nie wczytane."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia))
+    assert '<td data-label="Podstawa deklarowana">bez deklaracji</td>' in klient.get(URL).text
+
+
+def test_odmowa_daje_nowy_token_i_poprawione_wysylanie_sie_wykonuje(klient, konto, csrf_sesji, ustawienia):
+    """C245#9 i C252#4: brak daty końca to odmowa bez zapisu. Odpowiedź podmienia token formularza, więc
+    poprawione wysłanie (bez końca) zapisuje okres, a nie zwraca starą odmowę. Ręcznie: jeden okres od
+    2026-01-01 bez końca, `obowiazuje_do` IS NULL."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    odmowa = _okres(klient, csrf_sesji, osoba, bez_konca="", obowiazuje_do="")
+    assert "Podaj datę końca" in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia") == []
+    nowy = _token_oob(odmowa.text, "tok-wynik-okres")
+    assert nowy is not None and nowy != TOKEN + "o"
+    poprawka = _okres(klient, csrf_sesji, osoba, token=nowy, bez_konca="1", obowiazuje_do="")
+    assert "Zapisano okres ubezpieczenia" in poprawka.text, poprawka.text
+    assert wiersze(ustawienia, "SELECT obowiazuje_do FROM okres_ubezpieczenia") == [(None,)]
+
+
+def test_po_zapisie_formularz_dostaje_nowy_token(klient, konto, csrf_sesji, ustawienia):
+    """C252#4: po udanym zapisie formularz dostaje nowy token, więc drugie wysłanie z innymi danymi zapisuje
+    drugą osobę, a nie zwraca wynik pierwszego (Ewa Druga ma inny PESEL, ten sam formularz)."""
+    odpowiedz = _osoba(klient, csrf_sesji)
+    nowy = _token_oob(odpowiedz.text, "tok-wynik-osoba")
+    assert nowy is not None and nowy != TOKEN
+    druga = _osoba(klient, csrf_sesji, token=nowy, imie="Ewa", nazwisko="Druga", pesel="87010112349")
+    assert "Zapisano profil ubezpieczonego" in druga.text, druga.text
+    assert len(wiersze(ustawienia, "SELECT id FROM ubezpieczony")) == 2
+
+
+def test_w_toku_nie_odnawia_tokenu(klient, konto, csrf_sesji, ustawienia, web_db):
+    """Trwająca operacja (`w_toku`) nie dostaje nowego tokenu: wysłanie z nowym tokenem wykonałoby ją drugi raz."""
+    magazyn.zarezerwuj_token(web_db, f"ubezpieczony_dodaj:{TOKEN}w")
+    odpowiedz = _osoba(klient, csrf_sesji, token=TOKEN + "w")
+    assert odpowiedz.status_code == 409, odpowiedz.text
+    assert _token_oob(odpowiedz.text, "tok-wynik-osoba") is None
+    assert wiersze(ustawienia, "SELECT id FROM ubezpieczony") == []
+
+
+def test_historia_osoby_pokazuje_okresy_ulgi_i_podstawy(klient, konto, csrf_sesji, ustawienia):
+    """C114#5: „Pokaż pełną historię” pokazuje zapisy osoby, nie tylko jej założenie: okres, ulgę (także
+    usuniętą), podstawę z etatu i podstawę Małego ZUS Plus. Drugiej osoby zapisy nie wchodzą do historii.
+    Przed poprawką w historii było tylko `ubezpieczony_zapisany`."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    _okres(klient, csrf_sesji, osoba, obowiazuje_do="2026-12-31", bez_konca="")
+    okres_id = _id_okresu(ustawienia)
+    ulga = klient.post(
+        f"{URL}/ulga",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "u",
+            "okres_id": str(okres_id),
+            "rodzaj": "maly_zus_plus",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "2026-12-31",
+            "bez_konca": "",
+            "podstawa_prawna": "art. 18c ustawy o systemie ubezpieczeń",
+        },
+    )
+    assert "Zapisano ulgę składkową" in ulga.text, ulga.text
+    ulga_id = wiersze(ustawienia, "SELECT id FROM ulga_skladkowa")[0][0]
+    usuniecie = klient.post(f"{URL}/ulga-usun", data={"csrf": csrf_sesji, "token_operacji": TOKEN + "x", "ulga_id": str(ulga_id)})
+    assert "Usunięto ulgę" in usuniecie.text, usuniecie.text
+    assert _podstawa(klient, csrf_sesji, osoba, token=TOKEN + "p").status_code == 200
+    klient.post(
+        f"{URL}/mzp",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "m", "ubezpieczony_id": str(osoba), "rok": "2027", "kwota": "4000.00"},
+    )
+    _osoba(klient, csrf_sesji, token=TOKEN + "o3", imie="Ewa", nazwisko="Druga", pesel="87010112349")
+    druga = wiersze(ustawienia, "SELECT id FROM ubezpieczony WHERE imie = 'Ewa'")[0][0]
+    _okres(klient, csrf_sesji, druga, token=TOKEN + "o4")
+
+    historia = klient.get(f"{URL}/historia?ubezpieczony_id={osoba}").text
+    assert historia.count("ubezpieczony_zapisany") == 1
+    assert historia.count("okres_ubezpieczenia_zapisany") == 1, historia
+    assert historia.count("ulga_skladkowa_zapisana") == 1
+    assert historia.count("ulga_skladkowa_usunieta") == 1
+    assert historia.count("podstawa_etatu_zapisana") == 1
+    assert historia.count("podstawa_mzp_zapisana") == 1
 
 
 def test_strona_pokazuje_ulge_i_usuwa_ja_z_bazy(klient, konto, csrf_sesji, ustawienia):
@@ -546,3 +712,108 @@ def test_strona_pokazuje_ulge_i_usuwa_ja_z_bazy(klient, konto, csrf_sesji, ustaw
     assert wiersze(ustawienia, "SELECT id FROM ulga_skladkowa") == []
     assert liczba_dziennika(ustawienia, "ulga_skladkowa_usunieta") == 1
     assert f"nr {ulga}: ulga_na_start" not in klient.get(URL).text
+
+
+@pokrywa_mutacje("zamknij_podstawe_etatu")
+def test_zamknij_podstawe_etatu_zapisuje_koniec_okna_i_dziennik(klient, konto, csrf_sesji, ustawienia):
+    """Okno podstawy z etatu bez końca dostaje ostatni miesiąc 2026-06 z formularza strony: wiersz w bazie i
+    wpis w dzienniku. Drugie zamknięcie tego samego okna odmawia, bo nie ma już otwartego okna."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    klient.post(
+        f"{URL}/podstawa-etatu",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "p1", "ubezpieczony_id": str(osoba),
+            "miesiac_od": "2026-01", "kwota": "4806,00", "bez_konca": "1",
+        },
+    )
+
+    odp = klient.post(
+        f"{URL}/podstawa-etatu-zamknij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "z1", "ubezpieczony_id": str(osoba),
+            "miesiac_do": "2026-06",
+        },
+    )
+    assert "Zamknięto podstawę z etatu" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT miesiac_do FROM podstawa_etatu") == [("2026-06",)]
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_zamknieta") == 1
+
+    drugi = klient.post(
+        f"{URL}/podstawa-etatu-zamknij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "z2", "ubezpieczony_id": str(osoba),
+            "miesiac_do": "2026-07",
+        },
+    )
+    assert "nie ma otwartej podstawy" in drugi.text, drugi.text
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_zamknieta") == 1
+
+
+@pokrywa_mutacje("zamknij_podstawe_etatu")
+def test_zamknij_podstawe_etatu_bez_potwierdzenia_odmawia_a_z_potwierdzeniem_zapisuje(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Okno od 2026-01 i składka za 2026-06, czyli miesiąc po końcu okna zamykanego na 2026-05. Bez zaznaczonego
+    potwierdzenia korekty DRA strona odmawia, okno zostaje otwarte, dziennik pusty. Z zaznaczeniem zamknięcie przechodzi,
+    komunikat wymienia miesiąc do korekty DRA, a dziennik ma jeden wpis z tym miesiącem."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    klient.post(
+        f"{URL}/podstawa-etatu",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "p2", "ubezpieczony_id": str(osoba),
+            "miesiac_od": "2026-01", "bez_konca": "1", "kwota": "4806,00",
+        },
+    )
+    _wplata_skladki(ustawienia, "2026-06")
+
+    odmowa = klient.post(
+        f"{URL}/podstawa-etatu-zamknij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "z3", "ubezpieczony_id": str(osoba),
+            "miesiac_do": "2026-05",
+        },
+    )
+    assert "potwierdzenia korekty DRA" in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT miesiac_do FROM podstawa_etatu") == [(None,)]
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_zamknieta") == 0
+
+    odp = klient.post(
+        f"{URL}/podstawa-etatu-zamknij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "z4", "ubezpieczony_id": str(osoba),
+            "miesiac_do": "2026-05", "potwierdzam_korekte_dra": "1",
+        },
+    )
+    assert "Zamknięto podstawę z etatu" in odp.text and "Za miesiące 2026-06 trzeba złożyć korektę DRA" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT miesiac_do FROM podstawa_etatu") == [("2026-05",)]
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_zamknieta") == 1
+
+
+@pokrywa_mutacje("przywroc_osobe_ubezpieczenia")
+def test_przywroc_osobe_wraca_do_aktywnych_i_zapisuje_dziennik(klient, konto, csrf_sesji, ustawienia):
+    """Osoba dezaktywowana wraca z formularza strony: wiersz `aktywny = 1` i wpis w dzienniku. Przywrócenie osoby,
+    która już jest aktywna, odmawia i nie dopisuje wpisu."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    klient.post(
+        f"{URL}/osoba-dezaktywuj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "d3", "ubezpieczony_id": str(osoba)},
+    )
+    assert wiersze(ustawienia, "SELECT aktywny FROM ubezpieczony") == [(0,)]
+
+    odp = klient.post(
+        f"{URL}/osoba-przywroc",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pr1", "ubezpieczony_id": str(osoba)},
+    )
+    assert "Przywrócono osobę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT aktywny FROM ubezpieczony") == [(1,)]
+    assert liczba_dziennika(ustawienia, "ubezpieczony_przywrocony") == 1
+
+    drugi = klient.post(
+        f"{URL}/osoba-przywroc",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pr2", "ubezpieczony_id": str(osoba)},
+    )
+    assert "jest już aktywna" in drugi.text, drugi.text
+    assert liczba_dziennika(ustawienia, "ubezpieczony_przywrocony") == 1

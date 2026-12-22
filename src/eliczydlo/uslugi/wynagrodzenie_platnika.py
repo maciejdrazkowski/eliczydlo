@@ -37,7 +37,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
-from eliczydlo.uslugi.kpir import wymagaj_przed_zakonczeniem
+from eliczydlo.uslugi.kpir import powod_po_zakonczeniu
 from eliczydlo.uslugi.wejscie import operacja
 
 SCHEMAT_DEKRETU = "wynagrodzenie_platnika"
@@ -85,7 +85,7 @@ def ujmij_po_zlozeniu_dra(
 
     Zwraca `None`, gdy V.02 w złożonym pliku wynosi zero: nie ma czego księgować. Miesiąc
     zamknięty nie blokuje złożenia: wiersz powstaje z `przyczyna_braku`, a ujęcie trzeba
-    wpisać ręcznie. Wynik i odmowy są w jednej transakcji ze złożeniem (`klienci.polecenia`)."""
+    wpisać ręcznie. Po zakończeniu działalności tak samo: KPiR nie przyjmuje wpisu z tej daty, więc przyczyna zostaje w wierszu. Wynik i odmowy są w jednej transakcji ze złożeniem (`klienci.polecenia`)."""
     kwota = wynagrodzenie_z_pliku_dra(plik_dra)
     if kwota == Decimal("0"):
         return None
@@ -124,16 +124,19 @@ def ujmij_po_zlozeniu_dra(
             )
             dekret_id = wynik.dekret_id
         else:
-            wymagaj_przed_zakonczeniem(cfg, conn, zlozono)
-            kpir_wpis_id = kpir_model.zaksieguj_wynagrodzenie_platnika(
-                conn,
-                rok=zlozono.year,
-                miesiac=miesiac,
-                data_zdarzenia=zlozono,
-                numer_dowodu=f"DRA {okres}",
-                opis=opis,
-                kwota=kwota,
-            )
+            powod_zakonczenia = powod_po_zakonczeniu(cfg, conn, zlozono)
+            if powod_zakonczenia is not None:
+                przyczyna = f"{powod_zakonczenia}; wynagrodzenie płatnika za DRA {okres} trzeba ująć ręcznie"
+            else:
+                kpir_wpis_id = kpir_model.zaksieguj_wynagrodzenie_platnika(
+                    conn,
+                    rok=zlozono.year,
+                    miesiac=miesiac,
+                    data_zdarzenia=zlozono,
+                    numer_dowodu=f"DRA {okres}",
+                    opis=opis,
+                    kwota=kwota,
+                )
         cur = conn.execute(
             "INSERT INTO wynagrodzenie_platnika_dra "
             "(okres, zlozenie_id, kwota, data_zdarzenia, kpir_wpis_id, dekret_id, przyczyna_braku) "
@@ -234,3 +237,41 @@ def odnotuj_zlozenie_dra_rca(
             + _zdanie_ujecia(conn, okres)
         ),
     )
+
+
+def oznacz_ujete_recznie(conn: sqlite3.Connection, *, kontekst: Kontekst, okres: str) -> str:
+    """Zaznacza, że wynagrodzenie płatnika za DRA `okres`, którego nie ma w księgach (`przyczyna_braku`),
+    ujęto ręcznie w księdze. Program niczego nie dopisuje do KPiR: znacznik zamyka pozycję w Skrzynce i trafia do
+    dziennika. Odmawia, gdy DRA nie odnotowano, gdy ujęcie już jest w księgach i gdy oznaczono je wcześniej."""
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id, kwota, kpir_wpis_id, dekret_id, ujete_recznie_ts FROM wynagrodzenie_platnika_dra WHERE okres = ?",
+            (okres,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma wynagrodzenia płatnika za DRA {okres}: DRA nie została odnotowana.",
+                kod="place.wynagrodzenie_brak",
+            )
+        wiersz_id, kwota, kpir_wpis_id, dekret_id, oznaczono = wiersz
+        if kpir_wpis_id is not None or dekret_id is not None:
+            raise NieprawidloweDaneError(
+                f"Wynagrodzenie płatnika za DRA {okres} jest już ujęte w księgach, więc nie ma czego oznaczać ręcznie.",
+                kod="place.wynagrodzenie_ujete_w_ksiegach",
+            )
+        if oznaczono is not None:
+            raise NieprawidloweDaneError(
+                f"Wynagrodzenie płatnika za DRA {okres} jest już oznaczone jako ujęte ręcznie ({oznaczono}).",
+                kod="place.wynagrodzenie_juz_oznaczone",
+            )
+        conn.execute(
+            "UPDATE wynagrodzenie_platnika_dra SET ujete_recznie_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+            (wiersz_id,),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="wynagrodzenie_platnika_ujeto_recznie",
+            encja="wynagrodzenie_platnika_dra",
+            dane_po={"okres": okres, "kwota": kwota},
+        )
+    return f"Wynagrodzenie płatnika {Decimal(kwota):.2f} zł za DRA {okres} oznaczone jako ujęte ręcznie w księgach."

@@ -6,9 +6,9 @@ bazy i koperta kontekstu przychodzą z `__main__` (`_polecenie_edeklaracje`),
 żeby ten moduł nie importował `__main__`.
 
 Dane autoryzujące idą z konfiguracji, łącznie z kwotą przychodu
-(`[jpk] kwota_przychodu_2024`, gdy rok kwoty to 2024). `--kwota-przychodu`
-jest awaryjny: nie trafia do dziennika (powód koperty go nie zawiera), ale
-zostaje w historii powłoki."""
+(`[jpk] kwota_przychodu_{rok kwoty}`, rok kwoty to rok składania minus 2, tak
+jak okno i strona). `--kwota-przychodu` jest awaryjny: nie trafia do dziennika
+(powód koperty go nie zawiera), ale zostaje w historii powłoki."""
 
 from __future__ import annotations
 

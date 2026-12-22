@@ -26,6 +26,9 @@ Przyjęte wykładnie:
   jednego źródła (pozarolnicza działalność), a forma opodatkowania nie
   wchodzi do warunków art. 9 ust. 3.
 * Limity liczy się od pierwotnej straty, nie od jej reszty.
+* Jednorazowe odliczenie przed programem (`jednorazowe_przed_programem`) wyczerpuje pkt 2: w programie
+  wolno wtedy tylko odliczenie do udziału. Brak tej odpowiedzi (wiersz sprzed migracji 0356) to odmowa,
+  nie zgadywanie.
 * W roku odliczenia kwota nie przekracza dochodu tego roku ze źródła
   („obniżyć dochód uzyskany z tego źródła”). Dochód to wynik z KPiR po
   korekcie remanentowej, bez składek.
@@ -67,6 +70,7 @@ __all__ = [
     "Odliczenie",
     "Strata",
     "StanStraty",
+    "dochod_po_innych_stratach",
     "dochod_zrodla_roku",
     "maks_odliczenie",
     "odliczenia_straty",
@@ -86,6 +90,12 @@ __all__ = [
 POCHODZENIA = ("reczne", "ksiegi")
 _ZERO = Decimal("0")
 _GROSZ = Decimal("0.01")
+_KOD_JEDNORAZOWE_NIEZNANE = "podatki.strata_jednorazowe_nieznane"
+_KOMUNIKAT_JEDNORAZOWE_NIEZNANE = (
+    "Nie wiadomo, czy przed programem użyto jednorazowego odliczenia tej straty (wpis sprzed "
+    "tej wersji programu). Usuń odliczenia tej straty i stratę, potem wpisz stratę ponownie z "
+    "odpowiedzią „tak” albo „nie”."
+)
 
 #: Zdanie na wydruku rocznym, gdy odliczono stratę. Zaliczki miesięczne liczy ten sam
 #: silnik co zeznanie: strata za rok pomniejsza dochód narastająco, nie więcej niż
@@ -105,6 +115,7 @@ class Strata:
     pochodzenie: str
     odliczono_przed_programem: Decimal
     uwagi: str | None
+    jednorazowe_przed_programem: bool | None
 
 
 @dataclass(frozen=True)
@@ -155,6 +166,7 @@ def _strata(w: tuple) -> Strata:
         pochodzenie=w[3],
         odliczono_przed_programem=Decimal(w[4]),
         uwagi=w[5],
+        jednorazowe_przed_programem=None if w[6] is None else bool(w[6]),
     )
 
 
@@ -163,7 +175,8 @@ def _odliczenie(w: tuple) -> Odliczenie:
 
 
 _SELECT_STRATA = (
-    "SELECT id, rok_powstania, kwota, pochodzenie, odliczono_przed_programem, uwagi FROM strata_z_lat"
+    "SELECT id, rok_powstania, kwota, pochodzenie, odliczono_przed_programem, uwagi, "
+    "jednorazowe_przed_programem FROM strata_z_lat"
 )
 _SELECT_ODLICZENIE = "SELECT id, strata_id, rok, kwota, jednorazowe FROM strata_odliczenie"
 
@@ -200,6 +213,22 @@ def dochod_zrodla_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
     return max(kpir_zamkniecie_roku.dochod_roczny(conn, rok), _ZERO)
 
 
+def dochod_po_innych_stratach(conn: sqlite3.Connection, rok: int, strata_id: int) -> Decimal:
+    """Dochód roku ze źródła pomniejszony o odliczenia INNYCH strat za ten rok. Odliczenie
+    obniża dochód (art. 9 ust. 3), więc kolejna strata dostaje tylko resztę po wcześniejszych
+    odliczeniach, nie mniej niż zero."""
+    inne = sum(
+        (
+            Decimal(w[0])
+            for w in conn.execute(
+                "SELECT kwota FROM strata_odliczenie WHERE rok = ? AND strata_id <> ?", (rok, strata_id)
+            ).fetchall()
+        ),
+        _ZERO,
+    )
+    return max(dochod_zrodla_roku(conn, rok) - inne, _ZERO)
+
+
 def _limit_udzialu(kwota: Decimal, udzial: Decimal) -> Decimal:
     """Udział w stracie zaokrąglony W DÓŁ do grosza: limit nie może wyjść
     wyższy niż udział policzony dokładnie (100 000,01 zł straty to 50 000,00 zł)."""
@@ -222,12 +251,14 @@ def maks_odliczenie(
     istnieć (jedno odliczenie na rok i stratę pilnuje `sprawdz_odliczenia`)."""
     if not _w_oknie(strata, rok):
         return _ZERO
+    if jednorazowe and strata.jednorazowe_przed_programem is None:
+        raise PodatkiError(_KOMUNIKAT_JEDNORAZOWE_NIEZNANE, kod=_KOD_JEDNORAZOWE_NIEZNANE)
     udzial, limit, _ = reguly(rok)
     pozostalo = strata.kwota - strata.odliczono_przed_programem - sum((o.kwota for o in istniejace), _ZERO)
     if pozostalo <= _ZERO or dochod_roku <= _ZERO:
         return _ZERO
     if jednorazowe:
-        if any(o.jednorazowe for o in istniejace):
+        if strata.jednorazowe_przed_programem or any(o.jednorazowe for o in istniejace):
             return _ZERO
         return min(limit, pozostalo, dochod_roku)
     return min(_limit_udzialu(strata.kwota, udzial), pozostalo, dochod_roku)
@@ -267,6 +298,14 @@ def sprawdz_odliczenia(strata: Strata, odliczenia: Sequence[Odliczenie]) -> None
             )
         udzial, limit, _ = reguly(o.rok)
         if o.jednorazowe:
+            if strata.jednorazowe_przed_programem is None:
+                raise PodatkiError(_KOMUNIKAT_JEDNORAZOWE_NIEZNANE, kod=_KOD_JEDNORAZOWE_NIEZNANE)
+            if strata.jednorazowe_przed_programem:
+                raise PodatkiError(
+                    f"Strata z {strata.rok_powstania} ma jednorazowe odliczenie przed programem (art. 9 ust. 3 "
+                    "pkt 2 wykorzystane). W programie wolno tylko odliczenie do udziału z pkt 1.",
+                    kod="podatki.strata_jednorazowe_przed_programem",
+                )
             inne = sum((x.kwota for x in odliczenia if x.id != o.id), _ZERO)
             dopuszczalne = min(limit, strata.kwota - strata.odliczono_przed_programem - inne)
             if o.kwota > dopuszczalne:
@@ -380,6 +419,7 @@ def wstaw_strate(
     kwota: Decimal,
     pochodzenie: str,
     odliczono_przed_programem: Decimal,
+    jednorazowe_przed_programem: bool,
     uwagi: str | None,
 ) -> int:
     """Zapisuje stratę roku i zwraca jej `id`. Jedna strata na rok: drugi
@@ -392,9 +432,16 @@ def wstaw_strate(
             kod="podatki.strata_duplikat",
         )
     kursor = conn.execute(
-        "INSERT INTO strata_z_lat (rok_powstania, kwota, pochodzenie, odliczono_przed_programem, uwagi) "
-        "VALUES (?, ?, ?, ?, ?)",
-        (rok_powstania, f"{kwota:.2f}", pochodzenie, f"{odliczono_przed_programem:.2f}", uwagi),
+        "INSERT INTO strata_z_lat (rok_powstania, kwota, pochodzenie, odliczono_przed_programem, uwagi, "
+        "jednorazowe_przed_programem) VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            rok_powstania,
+            f"{kwota:.2f}",
+            pochodzenie,
+            f"{odliczono_przed_programem:.2f}",
+            uwagi,
+            1 if jednorazowe_przed_programem else 0,
+        ),
     )
     return int(kursor.lastrowid or 0)
 

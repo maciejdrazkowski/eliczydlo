@@ -163,6 +163,13 @@ def _uruchom_mypy(rygor: bool) -> tuple[int, str]:
     print(wyjscie, end="", flush=True)
 
     linie_bledow = [w for w in wyjscie.splitlines() if ": error:" in w]
+    # mypy kończy się kodem 0 (czysto) albo 1 (znalazł błędy). Każdy inny kod, także kod 1 bez
+    # żadnej linii błędu (brak modułu mypy, traceback), oznacza, że typów nie sprawdzono.
+    if proces.returncode not in (0, 1) or (proces.returncode == 1 and not linie_bledow):
+        return 1, (
+            f"BŁĄD — mypy nie wykonał sprawdzenia (kod {proces.returncode}), "
+            "typów nie da się ocenić"
+        )
     # mypy na Windows drukuje ścieżki z `\` — normalizacja, żeby
     # dopasowanie do `LANE_STRICT` nie zależało od systemu.
     w_strict = [w for w in linie_bledow if w.replace("\\", "/").startswith(LANE_STRICT)]

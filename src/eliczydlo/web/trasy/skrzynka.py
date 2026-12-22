@@ -56,6 +56,7 @@ _OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
 #: Pisemne potwierdzenia zapisu wpisu przekształcenia i usunięcia zawieszenia. Frazy podaje trasa.
 FRAZA_PRZEKSZTALCENIA = "ZAPISZ WPIS PRZEKSZTAŁCENIA"
+FRAZA_KOREKTY_PRZEKSZTALCENIA = "KORYGUJ WPIS PRZEKSZTAŁCENIA"
 FRAZA_USUNIECIA_ZAWIESZENIA = "USUŃ ZAWIESZENIE"
 FRAZA_LIKWIDACJI = "OTWORZ LIKWIDACJE"
 KOLUMNY_ZAWIESZEN = (
@@ -72,7 +73,9 @@ CELE_SKRZYNKI: dict[str, str] = {
     "Bank": "bank",
     "Centrum systemu": "centrum_diagnostyka",
     "Dokumenty": "dokumenty",
+    "DRA i RCA płatnika": "podatki",
     "Korespondencja z urzędem": "korespondencja_urzedu",
+    "Rachunki bankowe": "rachunki_bankowe",
     "Faktury sprzedaży": "faktury_sprzedaz",
     "Faktury zakupu": "faktury_zakup",
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
@@ -100,6 +103,7 @@ CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Dziennik": "ksiegi_dziennik",
     "Księgi": "ksiegi_obroty_salda",
     "Podatek CIT": "cit",
+    "DRA i RCA płatnika": "dra_rca_platnika",
     "Podatki lokalne": None,
 }
 
@@ -109,6 +113,7 @@ CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
 CELE_SKRZYNKI_SPOLKA_CYWILNA: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
+    "DRA i RCA płatnika": "dra_rca_platnika",
 }
 
 
@@ -236,6 +241,8 @@ def _widok_przeksztalcenia(kon: KontekstEkranu) -> dict[str, Any]:
         "data": stan.data_wpisu.isoformat() if stan.data_wpisu is not None else "",
         "konsekwencje": list(stan.konsekwencje),
         "token": operacje.nowy_token(),
+        "token_korekty": operacje.nowy_token(),
+        "fraza_korekty": FRAZA_KOREKTY_PRZEKSZTALCENIA,
     }
 
 
@@ -763,6 +770,42 @@ def przeksztalcenie_data(
 
         wynik, _stan = operacje.jednorazowo(
             kon.ust, "skrzynka_przeksztalcenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
+
+
+@router.post(f"{EKRAN.sciezka}/przeksztalcenie/korekta")
+def przeksztalcenie_korekta(
+    request: Request,
+    token_operacji: str = Form(""),
+    data: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Poprawia datę wpisu spółki do KRS: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.korekta_przeksztalcenia`). Brak frazy albo zła data to 400 przed zmianą; odmowa
+    usługi zwalnia token, jak przy zapisie."""
+    operacje.sprawdz_token(token_operacji)
+    sprawdz_potwierdzenie(potwierdzenie, FRAZA_KOREKTY_PRZEKSZTALCENIA)
+    try:
+        nowa = date.fromisoformat(data.strip())
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail="Data wpisu do KRS w zapisie RRRR-MM-DD.") from blad
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.korekta_przeksztalcenia(
+                kon.cfg,
+                kon.conn,
+                nowa,
+                kontekst=kon.kontekst(f"strona: korekta wpisu przekształcenia na {nowa.isoformat()}"),
+            )
+            return {
+                "tekst": f"Poprawiono wpis przekształcenia z {wynik.data_poprzednia.isoformat()} "
+                f"na {wynik.data_wpisu.isoformat()}. " + " ".join(wynik.konsekwencje)
+            }
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_przeksztalcenie_korekta", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return _przekierowanie_albo_409(wynik)
 

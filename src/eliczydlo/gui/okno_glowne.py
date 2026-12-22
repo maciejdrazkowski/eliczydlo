@@ -75,6 +75,7 @@ from eliczydlo.gui.screens.pit11_danina import EkranPit11Danina
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.screens.korespondencja_urzedu import EkranKorespondencjiUrzedu
 from eliczydlo.gui.screens.profile_podatkowe import EkranProfilePodatkowe
+from eliczydlo.gui.screens.postepowania_podatkowe import EkranPostepowanPodatkowych
 from eliczydlo.gui.screens.profile_ubezpieczeniowe import EkranProfileUbezpieczeniowe
 from eliczydlo.gui.screens.platnosci_miesiaca import EkranPlatnosciMiesiaca
 from eliczydlo.gui.screens.podsumowanie_miesiaca import EkranPodsumowanieMiesiaca
@@ -377,6 +378,8 @@ _GRUPY: tuple[Grupa, ...] = (
             Pozycja(
                 "Profile podatkowe", "podatki", "profile_podatkowe", formy=TYLKO_JDG
             ),
+            # Kontrole i postępowania dotyczą każdej formy (art. 81b Ordynacji), więc nie są na ekranie profili (JDG).
+            Pozycja("Postępowania podatkowe", "podatki", "postepowania_podatkowe"),
             Pozycja(
                 "Profile ubezpieczeniowe",
                 "kartoteki",
@@ -447,7 +450,9 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Bank": "bank",
     "Centrum systemu": "centrum_diagnostyka",
     "Dokumenty": "dokumenty",
+    "DRA i RCA płatnika": "podatki",
     "Korespondencja z urzędem": "korespondencja_urzedu",
+    "Rachunki bankowe": "rachunki_bankowe",
     "Faktury sprzedaży": "faktury_sprzedaz",
     "Faktury zakupu": "faktury_zakup",
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
@@ -479,14 +484,17 @@ _CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Dziennik": "dziennik",
     "Księgi": "obroty_salda",
     "Podatek CIT": "cit",
+    "DRA i RCA płatnika": "dra_rca_platnika",
     "Podatki lokalne": None,
 }
 
 #: Nadpisania `_CELE_SKRZYNKI` dla spółki cywilnej. Prowadzi KPiR, więc `Faktura zaliczkowa`
-#: zostaje, ale PIT-owe ekrany (`Podatki`, `Rozliczenie roczne`) są tylko dla JDG.
+#: zostaje, ale PIT-owe ekrany (`Podatki`, `Rozliczenie roczne`) są tylko dla JDG. DRA i RCA płatnika
+#: spółka ma na Płacach (`dra_rca_platnika`), a panel na Podatkach zostaje dla JDG.
 _CELE_SKRZYNKI_SPOLKA_CYWILNA: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
+    "DRA i RCA płatnika": "dra_rca_platnika",
 }
 
 
@@ -758,6 +766,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_profile_podatkowe = (
             EkranProfilePodatkowe(cfg, watek) if jdg else None
         )
+        self._ekran_postepowania_podatkowe = EkranPostepowanPodatkowych(cfg, watek)
         self._ekran_korespondencja_urzedu = EkranKorespondencjiUrzedu(cfg, watek)
         self._ekran_profile_ubezpieczeniowe = (
             EkranProfileUbezpieczeniowe(cfg, watek) if jdg else None
@@ -842,6 +851,7 @@ class OknoGlowne(QMainWindow):
             "ile_odlozyc": self._ekran_ile_odlozyc,
             "rachunki_bankowe": self._ekran_rachunki_bankowe,
             "profile_podatkowe": self._ekran_profile_podatkowe,
+            "postepowania_podatkowe": self._ekran_postepowania_podatkowe,
             "profile_ubezpieczeniowe": self._ekran_profile_ubezpieczeniowe,
             "korespondencja_urzedu": self._ekran_korespondencja_urzedu,
             "kartoteka_placowa": self._ekran_kartoteka_placowa,
@@ -1055,7 +1065,7 @@ class OknoGlowne(QMainWindow):
             self._watek.stan_kopii.connect(self._pasek_kopii.ustaw_stan)
             self._ekran_pulpit.ustaw_stan_kopii(self._watek.aktualny_stan_kopii)
             self._watek.stan_kopii.connect(self._ekran_pulpit.ustaw_stan_kopii)
-            self._watek.kopia_odswiezona.connect(self._odswiez_dane)
+            self._watek.kopia_odswiezona.connect(self._kopia_odswiezona)
             self._pasek_kopii.odswiez_zadano.connect(self._watek.odswiez_kopie)
         router = self._watek.router_bledow
         router.zarejestruj(_POL_PULPIT, self._blad)
@@ -1123,6 +1133,14 @@ class OknoGlowne(QMainWindow):
             self._ekran_korespondencja_urzedu.odswiez()
         elif ekran is self._ekran_kartoteka_placowa:
             self._ekran_kartoteka_placowa.odswiez()
+        elif ekran is self._ekran_postepowania_podatkowe:
+            self._ekran_postepowania_podatkowe.odswiez()
+
+    def _kopia_odswiezona(self) -> None:
+        """Kopia z serwera zastąpiła dane tego samego podmiotu. Ekrany się nie czyścą; każdy, który ma co
+        czytać z kopii, robi to przez `PowlokaEkranu` (`na_odswiezenie_kopii`). Sygnał idzie przed odczytem pulpitu."""
+        self.kontekst_powloki.kopia_odswiezona.emit()
+        self._odswiez_dane()
 
     def _odswiez_dane(self) -> None:
         rok = self._stan.rok_podatkowy
@@ -1162,6 +1180,7 @@ class OknoGlowne(QMainWindow):
         # Po zapisie w innym ekranie (faktura SME, kurs) i po pobraniu kopii z serwera te ekrany czytają dane od nowa.
         self._ekran_sme.odswiez()
         self._ekran_korespondencja_urzedu.odswiez()
+        self._ekran_postepowania_podatkowe.odswiez()
         if self._ekran_podatki is not None:
             self._ekran_podatki.odswiez()
         if self._ekran_ryczalt is not None:
@@ -1659,36 +1678,31 @@ class OknoGlowne(QMainWindow):
     def _podmiot_wybrany_w_naglowku(self, entity_id: str) -> None:
         """Użytkownik wskazał podmiot na liście w nagłówku.
 
-        Dwa kroki, w tej kolejności i nie odwrotnie:
-
-        1. `przelacz_podmiot` podbija rewizję powłoki, więc odpowiedzi
-           zlecone dla poprzedniej firmy przestają być przyjmowane JUŻ
-           TERAZ — zanim ktokolwiek zdąży otworzyć drugą bazę. Ekrany
-           czyszczą się w swoich slotach `podmiot_zmieniony` i przez
-           chwilę oczekiwania są puste, a nie cudze.
-        2. Dopiero potem leci prośba o wymianę kontekstu. `False` z kroku
-           1 znaczy „wskazano tę samą firmę" — wtedy nie ma czego
-           przełączać i drugi krok się nie odbywa.
+        Okno NIE zmienia kontekstu powłoki przed decyzją. Gdyby zmieniło,
+        wymiana kontekstu zlecałaby odczyty na starym wątku (`_podmiot_zmieniony`),
+        a licznik zleceń w toku odmawiałby potem własnego przełączenia. Decyzję
+        podejmuje `gui.przelaczanie.PrzelacznikPodmiotu`: przy zleceniu w toku
+        odmawia, przy zgodzie zamyka to okno i otwiera nowe. Wskazanie tej samej
+        firmy nie robi nic.
 
         Samego przełączenia okno NIE wykonuje: wymiana obejmuje to okno,
         więc musi ją prowadzić ktoś, kto przeżyje jego rozbiórkę
         (`gui.przelaczanie.PrzelacznikPodmiotu`)."""
-        if self.kontekst_powloki.przelacz_podmiot(entity_id):
-            self.zadano_przelaczenie_podmiotu.emit(entity_id)
+        if entity_id == self.kontekst_powloki.entity_id:
+            return
+        self.zadano_przelaczenie_podmiotu.emit(entity_id)
 
     def przywroc_podmiot(self, entity_id: str) -> None:
-        """Cofa nagłówek i kontekst powłoki do firmy, którą okno otworzyło.
+        """Przestawia listę w nagłówku z powrotem na firmę, którą okno otworzyło.
 
         Wołane przez `gui.przelaczanie.PrzelacznikPodmiotu`, gdy przełączenie
-        zostało odmówione. Bez tego kontekst został już podbity na nowy NIP
-        (patrz `_podmiot_wybrany_w_naglowku`), a zlecenia szły na bazę starej
-        firmy z pieczęcią nowej i były odrzucane jako niezgodny podmiot.
-        Powrót powłoki na otwartą firmę odświeża okno.
+        zostało odmówione. Kontekst powłoki przy odmowie się nie zmienia
+        (patrz `_podmiot_wybrany_w_naglowku`), więc cofa się tylko pozycja,
+        którą użytkownik wskazał.
 
         Lista w nagłówku przestawiana jest bez emisji `podmiot_wybrany`, bo
         inaczej cofnięcie uruchomiłoby ponowną próbę przełączenia."""
         self._naglowek.wybor_podmiotu.ustaw_podmiot(entity_id)
-        self.kontekst_powloki.przelacz_podmiot(entity_id)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         """Wywoływane PO podbiciu rewizji przez `KontekstPowloki`, więc w

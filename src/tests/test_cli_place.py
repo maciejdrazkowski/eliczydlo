@@ -200,6 +200,22 @@ def test_umowa_skoryguj_bez_opcji_zostawia_reszte_pol(repo, monkeypatch):
     assert [tuple(w) for w in _zapytaj(repo, sql)] == [(None, "1/2", 1, 3, "011000", "podwyzszone")]
 
 
+def test_skoryguj_naleznosc_nieokreslona_przez_cli_czysci_kwote(repo, monkeypatch):
+    """Zlecenie z kwotą należności 600,00 w umowie. `--naleznosc-nieokreslona` w korekcie zastępuje kwotę
+    odpowiedzią „nieokreślona”: kod 0 i wiersz z (None, 1). Okno i strona wołają tę samą usługę."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_STUDENTKA,
+        "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
+        "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy", "--naleznosc", "600,00",
+    ) == 0
+    sql = "SELECT CAST(naleznosc_umowy AS REAL), naleznosc_nieokreslona FROM umowa_placowa"
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [(600.0, 0)]
+
+    assert _uruchom(repo, "place", "umowa", "skoryguj", "--id", "1", "--naleznosc-nieokreslona") == 0
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [(None, 1)]
+
+
 def test_stopa_dodaj_lista_zakoncz_skoryguj_przez_cli(repo, capsys):
     assert _uruchom(
         repo, "place", "stopa-wypadkowa", "dodaj",
@@ -295,7 +311,7 @@ def test_zlecenie_w_liscie_bez_godzin_odmawia_przez_cli(repo, monkeypatch, capsy
         repo, monkeypatch, PESEL_STUDENTKA,
         "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
         "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
-        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy", "--naleznosc", "3000,00",
     ) == 0
     assert _uruchom(
         repo, "place", "stopa-wypadkowa", "dodaj",
@@ -313,6 +329,34 @@ def test_zlecenie_w_liscie_bez_godzin_odmawia_przez_cli(repo, monkeypatch, capsy
     assert _zapytaj(repo, "SELECT COUNT(*) FROM pozycja_listy_plac")[0][0] == 0
 
 
+def test_zlecenie_bez_kwoty_naleznosci_odmawia_pozycji_z_podaniem_flag(repo, monkeypatch, capsys):
+    # Zlecenie bez `--naleznosc` i bez `--naleznosc-nieokreslona`: program nie wybiera stawki ryczałtu ani skali.
+    # Odmowa pozycji wskazuje, co wpisać (`place umowa skoryguj`), i nie zapisuje wiersza.
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_STUDENTKA,
+        "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
+        "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67",
+        "--podstawa", "art. 28 ust. 1 ustawy wypadkowej",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "utworz",
+        "--miesiac", "2026-11", "--data-wyplaty", "2026-12-10", "--numer", "11/2026",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1",
+        "--brutto", "3000,00", "--godziny", "90",
+    ) == 1
+    wyjscie = capsys.readouterr().out
+    assert "nie ma kwoty należności" in wyjscie
+    assert "--naleznosc KWOTA" in wyjscie and "--naleznosc-nieokreslona" in wyjscie
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM pozycja_listy_plac")[0][0] == 0
+
+
 def test_zlecenie_w_zbiegu_z_etatem_czyta_podstawe_z_kartoteki_przez_cli(repo, monkeypatch):
     # Zbieg (art. 9 ust. 1a): zlecenie 3000 zł za 90 godz. (33,33 zł za godz. ≥ 31,40 zł z 2026 r.)
     # i podstawa z etatu 4806 zł (minimum 2026) z kartoteki podstaw tej osoby. Zakres tylko
@@ -323,6 +367,7 @@ def test_zlecenie_w_zbiegu_z_etatem_czyta_podstawe_z_kartoteki_przez_cli(repo, m
         "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
         "--oswiadczenie", "zbieg_z_etatem", "--oswiadczenie-data", "2026-01-01",
+        "--naleznosc", "3000,00",
     ) == 0
     assert _uruchom(
         repo, "place", "stopa-wypadkowa", "dodaj",
@@ -354,6 +399,7 @@ def test_zbieg_z_podstawa_ponizej_minimum_odmawia_przez_cli(repo, monkeypatch, c
         "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
         "--oswiadczenie", "zbieg_z_etatem", "--oswiadczenie-data", "2026-01-01",
+        "--naleznosc", "3000,00",
     ) == 0
     assert _uruchom(
         repo, "place", "stopa-wypadkowa", "dodaj",
@@ -385,6 +431,7 @@ def test_zbieg_bez_podstawy_w_kartotece_odmawia_z_poleceniem_przez_cli(repo, mon
         "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
         "--oswiadczenie", "zbieg_z_etatem", "--oswiadczenie-data", "2026-01-01",
+        "--naleznosc", "3000,00",
     ) == 0
     assert _uruchom(
         repo, "place", "stopa-wypadkowa", "dodaj",
@@ -491,7 +538,7 @@ def test_zlecenie_ponizej_minimalnej_stawki_godzinowej_odmawia_przez_cli(repo, m
         repo, monkeypatch, PESEL_STUDENTKA,
         "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
         "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
-        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy", "--naleznosc", "3000,00",
     ) == 0
     assert _uruchom(
         repo, "place", "stopa-wypadkowa", "dodaj",

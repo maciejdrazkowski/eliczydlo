@@ -260,7 +260,7 @@ def test_dwa_miesiace_pracownika_i_zleceniobiorca_przez_usluge(tmp_path, conn, k
     pracownik = _umowa(cfg, conn, kontekst, pit2=True)
     zleceniobiorca = _umowa(
         cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-        imie="Jan", nazwisko="Przykladowy",
+        imie="Jan", nazwisko="Przykladowy", naleznosc_umowy_tekst="3000,00",
     )
     lista_xi = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10",
                       numer="10/2026")
@@ -860,17 +860,25 @@ def test_pit11_pomija_zlecenie_ryczaltowe_bo_idzie_do_pit8ar(tmp_path, conn, kon
     # Zlecenie wymaga godzin (art. 8a ust. 1 ustawy o minimalnym wynagrodzeniu): 4 godziny daje 50 zł za godzinę,
     # 40 godzin daje 75 zł za godzinę, oba powyżej minimalnej stawki 31,40 zł na 2026 r.
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="procent20")
+    # Dwa zlecenia, każde z własną kwotą należności i rozłącznym okresem: próg liczy się z umowy, nie z raty.
+    umowa_ryczalt = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="procent20",
+        od="2026-01-01", do="2026-10-31", naleznosc_umowy_tekst="200,00",
+    )
+    umowa_skala = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="procent20",
+        od="2026-11-01", do=None, naleznosc_umowy_tekst="3000,00",
+    )
     _stopa(cfg, conn, kontekst)
     lista_ryczalt = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10", numer="10/2026")
     uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista_ryczalt, umowa_id=umowa_id, brutto_tekst="200",
+        cfg, conn, kontekst=kontekst, lista_id=lista_ryczalt, umowa_id=umowa_ryczalt, brutto_tekst="200",
         godziny_tekst="4",
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_ryczalt)
     lista_skala = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10", numer="11/2026")
     uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista_skala, umowa_id=umowa_id, brutto_tekst="3000",
+        cfg, conn, kontekst=kontekst, lista_id=lista_skala, umowa_id=umowa_skala, brutto_tekst="3000",
         godziny_tekst="40",
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_skala)
@@ -895,18 +903,17 @@ def test_wniosek_pit11_zapisuje_date_i_termin_14_dni_w_skrzynce(tmp_path, conn, 
     assert [(t.data, t.data_ustawowa) for t in na_wniosek] == [(date(2026, 12, 4), date(2026, 12, 4))]
 
 
-def test_wniosek_pit11_po_koncu_roku_to_odmowa_z_terminem_42g(tmp_path, conn, kontekst):
-    # Wniosek z 3.03.2027 za 2026, dzisiaj 1.04.2027: 14 dni z art. 39 ust. 2 nie dotyczy roku po jego końcu.
+def test_wniosek_pit11_po_koncu_roku_liczy_14_dni_od_wniosku(tmp_path, conn, kontekst):
+    # Art. 39 ust. 2 wiąże 14 dni z datą złożenia wniosku, a nie z rokiem. Wniosek z 8.01.2027 za 2026 daje 22.01.2027.
+    # Terminy z art. 42g ust. 1 (31.01 i koniec lutego) są osobno w skrzynce, nie w tej funkcji.
     cfg = _cfg(tmp_path)
     _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_place.zapisz_wniosek_pit11(
-            conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK,
-            data_wniosku=date(2027, 3, 3), dzisiaj=date(2027, 4, 1),
-        )
-    assert blad.value.kod == "place.pit11_po_roku"
-    assert "art. 42g" in str(blad.value)
-    assert _liczba(conn, "SELECT COUNT(*) FROM wniosek_pit11") == 0
+    termin = uslugi_place.zapisz_wniosek_pit11(
+        conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK,
+        data_wniosku=date(2027, 1, 8), dzisiaj=date(2027, 1, 10),
+    )
+    assert termin == date(2027, 1, 22)
+    assert _liczba(conn, "SELECT COUNT(*) FROM wniosek_pit11") == 1
 
 
 def test_wniosek_pit11_z_przyszlosci_to_odmowa(tmp_path, conn, kontekst):

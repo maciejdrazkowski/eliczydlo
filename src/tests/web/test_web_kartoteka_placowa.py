@@ -17,6 +17,7 @@ import pytest
 
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.place import pfron as place_pfron
+from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
 from eliczydlo.web.trasy import kartoteka_placowa as trasa
 
@@ -1055,6 +1056,15 @@ def test_podstawa_z_etatu_komunikat_podaje_zapisany_koniec_okna(klient, konto, c
     assert wiersze(ustawienia, "SELECT miesiac_do FROM podstawa_etatu") == [("2027-03",)]
 
 
+def test_kartoteka_okno_podstawy_z_etatu_nie_zaznacza_trwa_z_gory(klient, konto, csrf_sesji, ustawienia):
+    """C252#1 w kartotece: „Okno trwa (bez końca)” nie jest zaznaczone z góry, tak jak w profilach. Zaznaczone
+    z góry zmusza do odznaczenia przy każdym wpisie miesiąca końca. Przed poprawką strona miała `checked`."""
+    _umowa(klient, csrf_sesji)
+    strona = klient.get(URL).text
+    assert "/kartoteka-placowa/podstawa-etatu" in strona, "formularz podstawy z etatu nie jest na stronie"
+    assert 'name="bez_konca" value="1" checked' not in strona
+
+
 @pokrywa_mutacje("zapisz_podstawe_etatu")
 def test_podstawa_z_etatu_bez_konca_bez_zaznaczenia_to_odmowa(klient, konto, csrf_sesji, ustawienia):
     _umowa(klient, csrf_sesji)
@@ -1086,6 +1096,79 @@ def test_literowka_w_pesel_zwalnia_token_i_poprawka_zapisuje_umowe(klient, konto
     assert "Zapisano umowę nr 1." in odp_druga.text, odp_druga.text
     assert "PESEL ma błędną" not in odp_druga.text
     assert wiersze(ustawienia, "SELECT id, ubezpieczony_id FROM umowa_placowa") == [(1, 1)]
+
+
+def _zrob_wlascicielem(ustawienia, osoba: int) -> None:
+    """Rozliczone miesiące liczą się tylko przy roli właściciela (`podatki.ubezpieczenie._rozliczone_osoby`),
+    a kartoteka zakłada osobę jako pracownika. Zamknięcie z korektą DRA testuje się więc na właścicielu."""
+    from eliczydlo.klienci import sesja as sesja_bazy
+
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        conn.execute("UPDATE ubezpieczony SET rola = 'wlasciciel' WHERE id = ?", (osoba,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _wplata_skladki_za(ustawienia, okres: str) -> None:
+    from eliczydlo.klienci import sesja as sesja_bazy
+
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+            data_wplaty=date(2027, 3, 10),
+            okres=okres,
+            kwota=Decimal("432.54"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pokrywa_mutacje("zamknij_podstawe_etatu")
+def test_zamknij_podstawe_etatu_ze_strony_bez_potwierdzenia_odmawia_a_z_potwierdzeniem_zapisuje(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Osoba z kartoteki z oknem od 2027-01 i wpłaconym składką za 2027-03: zamknięcie na 2027-02 bez zaznaczonego
+    potwierdzenia korekty DRA odmawia i nic nie zapisuje. Z zaznaczeniem przechodzi, komunikat wymienia 2027-03,
+    a dziennik ma jeden wpis zamknięcia. Ta sama usługa co okno profilu i CLI. Poprawione wysłanie idzie z tym
+    samym tokenem co odmowa (formularz kartoteki nie dostaje nowego), więc bez `odmowa_zwalnia_token` byłoby czerwone."""
+    _umowa(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    _podstawa(klient, csrf_sesji, osoba, token=TOKEN + "z0")
+    _zrob_wlascicielem(ustawienia, osoba)
+    _wplata_skladki_za(ustawienia, "2027-03")
+
+    odmowa = klient.post(
+        f"{URL}/podstawa-etatu-zamknij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "z1",
+            "ubezpieczony_id": str(osoba),
+            "miesiac_do": "2027-02",
+        },
+    )
+    assert "potwierdzenia korekty DRA" in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT miesiac_do FROM podstawa_etatu") == [(None,)]
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_zamknieta") == 0
+
+    odp = klient.post(
+        f"{URL}/podstawa-etatu-zamknij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "z1",
+            "ubezpieczony_id": str(osoba),
+            "miesiac_do": "2027-02",
+            "potwierdzam_korekte_dra": "1",
+        },
+    )
+    assert "Zamknięto podstawę z etatu" in odp.text, odp.text
+    assert "Za miesiące 2027-03 trzeba złożyć korektę DRA" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT miesiac_do FROM podstawa_etatu") == [("2027-02",)]
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_zamknieta") == 1
 
 
 def _znacznik_na_stronie(klient, csrf, token=TOKEN + "znacznik"):
@@ -1207,3 +1290,73 @@ def test_korekta_wyslana_z_formularza_nie_gubi_31c_oswiadczenia_ani_rezygnacji_z
     odp = klient.post(f"{URL}/skoryguj", data=pola)
     assert "Skorygowano umowę" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT * FROM umowa_placowa") == przed
+
+
+def _zlecenie_z_kwota_600(klient, csrf):
+    """Zlecenie z kwotą należności 600,00 dodane formularzem umowy, jak przez przeglądarkę."""
+    return _umowa(
+        klient, csrf, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", wymiar_etatu="",
+        naleznosc_umowy="600,00",
+    )
+
+
+def _skoryguj_zlecenie(klient, csrf, umowa_id, token, **zmiany):
+    """Korekta zlecenia z polami formularza korekty; kwota i odpowiedź „nieokreślona” jak w przeglądarce."""
+    dane = {
+        "csrf": csrf,
+        "token_operacji": token,
+        "umowa_id": str(umowa_id),
+        "rodzaj": "umowa_zlecenia",
+        "odplatnosc": "tak",
+        "kod_tytulu": "041100",
+        "kup": "procent20",
+        "pit2": "tak",
+        "pit2_platnikow": "1",
+        "wniosek_31c": "nie",
+        "ppk": "nie_uczestniczy",
+        "obowiazuje_od": "2026-01-01",
+        "obowiazuje_do": "",
+    }
+    return klient.post(f"{URL}/skoryguj", data={**dane, **zmiany})
+
+
+_NALEZNOSC_W_BAZIE = "SELECT CAST(naleznosc_umowy AS REAL), naleznosc_nieokreslona FROM umowa_placowa"
+
+
+@pokrywa_mutacje("skoryguj_umowe_placowa")
+def test_korekta_zlecenia_pusta_kwota_i_nieokreslona_zapisuje_odpowiedz(klient, konto, csrf_sesji, ustawienia):
+    """Puste pole kwoty i zaznaczone „nieokreślona” w korekcie: wiersz dostaje (None, 1), a kwota 600,00 znika."""
+    _zlecenie_z_kwota_600(klient, csrf_sesji)
+    umowa_id = _id_umowy(ustawienia)
+    assert wiersze(ustawienia, _NALEZNOSC_W_BAZIE) == [(600.0, 0)]
+
+    odp = _skoryguj_zlecenie(
+        klient, csrf_sesji, umowa_id, TOKEN + "nieokreslona", naleznosc_umowy="", naleznosc_nieokreslona="1"
+    )
+    assert "Skorygowano umowę" in odp.text, odp.text
+    assert wiersze(ustawienia, _NALEZNOSC_W_BAZIE) == [(None, 1)]
+
+
+@pokrywa_mutacje("skoryguj_umowe_placowa")
+def test_korekta_zlecenia_kwota_i_nieokreslona_naraz_to_odmowa_bez_zmiany(klient, konto, csrf_sesji, ustawienia):
+    """Kwota i zaznaczenie „nieokreślona” naraz to odmowa z komunikatem; wiersz umowy nie zmienia się."""
+    _zlecenie_z_kwota_600(klient, csrf_sesji)
+    umowa_id = _id_umowy(ustawienia)
+    przed = wiersze(ustawienia, "SELECT * FROM umowa_placowa")
+
+    odp = _skoryguj_zlecenie(
+        klient, csrf_sesji, umowa_id, TOKEN + "oba", naleznosc_umowy="600,00", naleznosc_nieokreslona="1"
+    )
+    assert "komunikat-blad" in odp.text and "Oba naraz się wykluczają" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT * FROM umowa_placowa") == przed
+
+
+@pokrywa_mutacje("skoryguj_umowe_placowa")
+def test_korekta_zlecenia_nowa_kwota_zapisuje_sie(klient, konto, csrf_sesji, ustawienia):
+    """Kwota 150,00 wpisana w korekcie zastępuje 600,00 w wierszu umowy."""
+    _zlecenie_z_kwota_600(klient, csrf_sesji)
+    umowa_id = _id_umowy(ustawienia)
+
+    odp = _skoryguj_zlecenie(klient, csrf_sesji, umowa_id, TOKEN + "nowa", naleznosc_umowy="150,00")
+    assert "Skorygowano umowę" in odp.text, odp.text
+    assert wiersze(ustawienia, _NALEZNOSC_W_BAZIE) == [(150.0, 0)]

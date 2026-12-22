@@ -465,7 +465,7 @@ def test_droga_z_komunikatu_zatwierdza_te_sama_liste(tmp_path, conn, kontekst):
     )
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
-    )
+    ).id
     conn.execute("UPDATE ekwiwalent_urlopu_listy SET podstawa_miesieczna = NULL")
     uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id)
     wynik = uslugi_place.zapisz_ekwiwalent_urlopu_listy(
