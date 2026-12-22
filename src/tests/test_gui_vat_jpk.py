@@ -1193,6 +1193,8 @@ def test_kwartalna_generacja_i_wysylka_v7k_z_okna(
     import sqlite3
 
     cfg, watek = watek_kwartalny
+    # P_39 grudnia niesie nadwyżkę z deklaracji za wrzesień; bez zapisu zerowej generacja odmawia (jpk.brak_nadwyzki_otwarcia).
+    _nadwyzka_zero(watek, cfg, "2026-12")
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
