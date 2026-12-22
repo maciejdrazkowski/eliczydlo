@@ -75,6 +75,14 @@ _RODZAJE_ROCZNE: dict[str, str] = {
     "PIT4R": "PIT-4R",
 }
 
+#: Dokumenty bezokresowe (rodzaj po `klucz_rodzaju`) → nazwa w komunikacie. Okres przy nich to wpisanie
+#: wartości, której na dokumencie nie ma, więc program go odmawia zamiast zapisać.
+_RODZAJE_BEZOKRESOWE: dict[str, str] = {
+    "VATZ": "VAT-Z",
+    "VATR": "VAT-R",
+    "CEIDG1": "CEIDG-1",
+}
+
 
 @dataclass(frozen=True)
 class Zlozenie:
@@ -129,6 +137,16 @@ def _sprawdz_okres_roczny(rodzaj: str, okres: str | None) -> None:
         )
 
 
+def _sprawdz_okres_bezokresowy(rodzaj: str, okres: str | None) -> None:
+    """Dokument bezokresowy (VAT-Z, VAT-R, CEIDG-1) nie przyjmuje okresu."""
+    nazwa = _RODZAJE_BEZOKRESOWE.get(klucz_rodzaju(rodzaj))
+    if nazwa is not None and okres is not None:
+        raise NieprawidloweDaneError(
+            f"{nazwa} jest dokumentem bezokresowym, okres {okres!r} nie pasuje do niego.\n"
+            "CO ZROBIĆ: wyczyść pole okresu, zostaw je puste.", kod="zlozenia.zle_dane"
+        )
+
+
 def _sprawdz_zlozono(zlozono: str) -> None:
     """Data albo znacznik czasu z potwierdzenia urzędu.
 
@@ -178,6 +196,7 @@ def zapisz(
             "CO ZROBIĆ: odnotuj ten dokument w kanale „inny”, a DRA z rodzajem „ZUS DRA”.",
             kod="zlozenia.zle_dane",
         )
+    _sprawdz_okres_bezokresowy(rodzaj, okres)
     if not rodzaj.strip():
         raise NieprawidloweDaneError(
             "Pole „rodzaj” jest puste.\nCO ZROBIĆ: podaj nazwę dokumentu "

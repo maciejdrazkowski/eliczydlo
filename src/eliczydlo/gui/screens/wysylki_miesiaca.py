@@ -172,6 +172,8 @@ class _DialogOdnotujZlozenie(QDialog):
         self._kanal = QComboBox()
         for kanal in KANALY:
             self._kanal.addItem(kanal)
+        # Bez domyślnego kanału i statusu: złożenie wybiera człowiek, a pusty wybór odmawia w usłudze.
+        self._kanal.setCurrentIndex(-1)
         self._rodzaj = QComboBox()
         self._rodzaj.setEditable(True)
         for rodzaj in _PODPOWIEDZI_RODZAJU:
@@ -184,6 +186,7 @@ class _DialogOdnotujZlozenie(QDialog):
         self._status = QComboBox()
         for status in STATUSY:
             self._status.addItem(status)
+        self._status.setCurrentIndex(-1)
         self._identyfikator = QLineEdit()
         self._identyfikator.setPlaceholderText("numer nadany przez urząd albo portal")
         self._kwota = QLineEdit()
