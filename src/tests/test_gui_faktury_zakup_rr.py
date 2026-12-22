@@ -242,3 +242,40 @@ def test_odmowa_zaplaty_rr_zdejmuje_zaslone_i_odblokowuje_ekran(
     assert ekran._zaslona.isHidden()
     ekran._tabela_rr.selectRow(0)
     assert ekran._przycisk_rr_pdf.isEnabled()
+
+
+def test_udane_wystawienie_rr_zdejmuje_zaslone_i_pokazuje_jedna_fakture(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    # Udane wystawienie zdejmuje zasłonę, pokazuje numer faktury i odświeża tabelę. Bez tego ekran zostaje
+    # pod zasłoną i użytkownik wystawia fakturę drugi raz.
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _dodaj_drugiego_rolnika(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    rolnik_id = ekran._rolnicy[0].id
+    monkeypatch.setattr(WystawRRDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(
+        WystawRRDialog,
+        "parametry",
+        lambda self: {
+            "rolnik_id": rolnik_id,
+            "data_nabycia": date(2026, 4, 15),
+            "data_wystawienia": date(2026, 4, 15),
+            "produkt": "Pszenica",
+            "klasa_jakosc": "klasa I",
+            "jednostka": "t",
+            "ilosc": "10",
+            "cena": "1000,00",
+            "zwiazane_z_dostawa": True,
+        },
+    )
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_RR_WYSTAW, ekran_modul._POL_RR_LISTA, timeout=5000):
+        ekran._wystaw_rr()
+
+    assert not ekran._zajety
+    assert ekran._zaslona.isHidden()
+    assert ekran._tabela_rr.rowCount() == 1
+    assert ekran._tabela_rr.item(0, 0).text() == "RR/2026/0001"
+    assert zapadka_okien_bledu == []
+    assert [w.tytul for w in zapadka_okien_bledu.statyczne] == ["Faktura VAT RR wystawiona"]

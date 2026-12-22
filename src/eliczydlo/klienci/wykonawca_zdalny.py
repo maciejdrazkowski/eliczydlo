@@ -79,6 +79,7 @@ import dataclasses
 import hashlib
 import inspect
 import logging
+import logging.handlers
 import os
 import re
 import signal
@@ -116,6 +117,10 @@ __all__ = [
 ]
 
 log = logging.getLogger(__name__)
+
+#: Gniazdo syslog, do którego idą wpisy `zdalnie` (journald na serwerze). Stderr tego procesu jest odrzucany w
+#: `uruchom`, a stderr `systemd-run --pipe` wraca do ssh, więc żaden z nich nie jest dziennikiem serwera.
+GNIAZDO_DZIENNIKA: Final = "/dev/log"
 
 #: Największe żądanie w bajtach (JSON z bajtami plików w base64).
 LIMIT_ZADANIA: Final = 24 * 1024 * 1024
@@ -861,6 +866,22 @@ def _naglowek_odmowy(blad: BaseException) -> dict[str, Any]:
     return {"ok": False, "kod": kod, "wyjatek": _wyjatek_dla_okna(blad)}
 
 
+def _dziennik_serwera() -> None:
+    """Dokłada do pakietu `eliczydlo` handler syslog na poziomie INFO, żeby odmowy i wyjątki wykonawcy trafiały do
+    dziennika serwera niezależnie od stderr. Gdy gniazda nie ma (system bez syslogu, np. CI), handlera nie ma,
+    jak przed zmianą: ta gałąź dotyczy tylko takich systemów."""
+    dziennik = logging.getLogger("eliczydlo")
+    if any(isinstance(h, logging.handlers.SysLogHandler) for h in dziennik.handlers):
+        return
+    try:
+        handler = logging.handlers.SysLogHandler(address=GNIAZDO_DZIENNIKA)
+    except OSError:
+        return
+    handler.setFormatter(logging.Formatter("zdalnie[%(process)d] %(levelname)s %(name)s: %(message)s"))
+    dziennik.addHandler(handler)
+    dziennik.setLevel(logging.INFO)
+
+
 def uruchom(
     *,
     sciezka_config: Path | str | None,
@@ -872,6 +893,7 @@ def uruchom(
     Zwraca 0, gdy odpowiedź (też odmowa) została napisana, a 1, gdy nie
     dało się jej dokończyć. Wyjście adaptera na stdout i stderr jest
     odrzucane: stdout należy do protokołu, a argumentów nie wolno wypuścić."""
+    _dziennik_serwera()
     we = wejscie if wejscie is not None else sys.stdin.buffer
     wy = _Wyjscie(wyjscie if wyjscie is not None else sys.stdout.buffer)
     try:

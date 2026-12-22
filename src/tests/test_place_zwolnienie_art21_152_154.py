@@ -296,7 +296,7 @@ def test_zmiana_karty_po_zatwierdzeniu_nie_rusza_punktu_154_na_pozycji(jdg, reje
     _oswiadczenie(cfg, conn, umowa, rodzaj="emeryt_154")
     (pozycja,) = _zaplac_miesiace_2027(cfg, conn, umowa, range(2, 3), "9000")
     uslugi_place.ustaw_zwolnienie_art21(
-        cfg, conn, kontekst=kontekst_testowy("zwolnienie"), umowa_id=umowa, rodzaj=None
+        cfg, conn, kontekst=kontekst_testowy("zwolnienie"), umowa_id=umowa, rodzaj=None, skasuj=True
     )
     (poz,) = [p for p in place_pit11.pozycje_zatwierdzone_roku(conn, 2027) if p.pozycja_id == pozycja]
     assert poz.rodzaj == "umowa_o_prace"
@@ -314,13 +314,48 @@ def test_pit8ar_pozycja_sprzed_0343_odmawia_ryczaltu(jdg, rejestr_2027):
     assert blad.value.kod == "place.pit8ar"
 
 
+def test_odmowa_kasowania_bez_flagi_skasuj_nie_rusza_zwolnienia(jdg, rejestr_2027):
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_KOBIETA_1960)
+    _oswiadczenie(cfg, conn, umowa, rodzaj="emeryt_154")
+    with pytest.raises(NieprawidloweDaneError, match="--skasuj"):
+        uslugi_place.ustaw_zwolnienie_art21(
+            cfg, conn, kontekst=kontekst_testowy("zwolnienie"), umowa_id=umowa, rodzaj=None
+        )
+    assert conn.execute(
+        "SELECT COUNT(*) FROM umowa_zwolnienie_art21 WHERE umowa_placowa_id = ?", (umowa,)
+    ).fetchone()[0] == 1
+
+
+def test_kasowanie_z_danymi_odmawia(jdg, rejestr_2027):
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_KOBIETA_1960)
+    _oswiadczenie(cfg, conn, umowa, rodzaj="emeryt_154")
+    with pytest.raises(NieprawidloweDaneError, match="nie przyjmuje daty"):
+        uslugi_place.ustaw_zwolnienie_art21(
+            cfg, conn, kontekst=kontekst_testowy("zwolnienie"), umowa_id=umowa, rodzaj=None,
+            data_tekst="2027-01-05", skasuj=True,
+        )
+
+
+def test_kasowanie_bez_zwolnienia_odmawia(jdg, rejestr_2027):
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_KOBIETA_1960)
+    with pytest.raises(NieprawidloweDaneError, match="nie ma czego kasować"):
+        uslugi_place.ustaw_zwolnienie_art21(
+            cfg, conn, kontekst=kontekst_testowy("zwolnienie"), umowa_id=umowa, rodzaj=None, skasuj=True,
+        )
+
+
 def test_kasowanie_zwolnienia_przywraca_brak_zwolnienia(jdg, rejestr_2027):
     cfg, conn = jdg
     _stopa(cfg, conn)
     umowa = _umowa(cfg, conn, pesel=PESEL_KOBIETA_1960)
     _oswiadczenie(cfg, conn, umowa, rodzaj="emeryt_154")
     uslugi_place.ustaw_zwolnienie_art21(
-        cfg, conn, kontekst=kontekst_testowy("zwolnienie"), umowa_id=umowa, rodzaj=None
+        cfg, conn, kontekst=kontekst_testowy("zwolnienie"), umowa_id=umowa, rodzaj=None, skasuj=True,
     )
     pozycje = _zaplac_miesiace_2027(cfg, conn, umowa, range(2, 4), "9000")
 

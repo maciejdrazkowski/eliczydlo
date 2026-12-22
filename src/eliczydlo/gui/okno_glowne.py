@@ -448,6 +448,8 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Historia": "historia",
     "Osoby i umowy": "kartoteka_placowa",
     "Podatki i deklaracje": "podatki",
+    "Podatki lokalne": "podatki_lokalne",
+    "Rozliczenie miesiąca": "zamkniecie_krok7",
     "VAT i JPK": "vat_jpk",
     "Rozliczenie roczne": "rozliczenie_roczne",
     "Środki trwałe": "srodki_trwale",
@@ -464,6 +466,10 @@ _CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
+    "Księgi": "obroty_salda",
+    "Dziennik": "dziennik",
+    "Księgi rachunkowe": "plan_kont",
+    "Podatki lokalne": None,
 }
 
 #: Nadpisania `_CELE_SKRZYNKI` dla spółki cywilnej. Prowadzi KPiR, więc `Faktura zaliczkowa`
@@ -731,7 +737,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_faktury_zakupu = EkranFakturyZakupu(cfg, watek, stan)
         self._ekran_faktury_zaliczkowe = EkranFakturyZaliczkowej(cfg, watek, stan)
         self._ekran_faktury_korekty = EkranFakturyKorekty(cfg, watek, stan)
-        self._ekran_kontrahenci = EkranKontrahenci(cfg, watek)
+        self._ekran_kontrahenci = EkranKontrahenci(cfg, watek, stan)
         self._ekran_import_historii = EkranImportHistorii(cfg, watek)
         self._ekran_srodki_trwale = EkranSrodkiTrwale(cfg, watek)
         self._ekran_ile_odlozyc = EkranIleOdlozyc(cfg, watek)
@@ -939,6 +945,7 @@ class OknoGlowne(QMainWindow):
         # kliknięciu: literówka w kluczu daje inaczej przycisk, który po
         # naciśnięciu nie robi nic, i nikt się o tym nie dowie.
         self._cele_skrzynki = cele_skrzynki(self._rodzaj_ksiegi, forma_prawna)
+        self._ekran_skrzynka.ustaw_cele_otwieralne(frozenset(self._cele_skrzynki))
         cele_bez_ekranu = sorted(
             klucz
             for klucz in self._cele_skrzynki.values()
@@ -975,7 +982,7 @@ class OknoGlowne(QMainWindow):
         )
 
         self._nawigacja = NawigacjaBoczna(opis_gorny, opis_dolny)
-        self._nawigacja.currentRowChanged.connect(self._stos_ekranow.setCurrentIndex)
+        self._nawigacja.currentRowChanged.connect(self._przelacz_ekran_nawigacji)
         self._nawigacja.setCurrentRow(0)
 
         # `QHBoxLayout` zamiast `QSplitter`: pasek boczny ma
@@ -1094,6 +1101,16 @@ class OknoGlowne(QMainWindow):
 
     # --- pobieranie danych (wątek roboczy) ---
 
+    def _przelacz_ekran_nawigacji(self, indeks: int) -> None:
+        # Zwolnienie SME i korespondencja czytają dane wprost z bazy. Zapis w innym ekranie (np. faktura SME)
+        # zmienia ich obrót i listy, więc przy wejściu czytają je od nowa, a nie z chwili budowy okna.
+        self._stos_ekranow.setCurrentIndex(indeks)
+        ekran = self._stos_ekranow.widget(indeks)
+        if ekran is self._ekran_sme:
+            self._ekran_sme.odswiez()
+        elif ekran is self._ekran_korespondencja_urzedu:
+            self._ekran_korespondencja_urzedu.odswiez()
+
     def _odswiez_dane(self) -> None:
         rok = self._stan.rok_podatkowy
         self._naglowek.status.pracuje(f"Wczytywanie danych za rok {rok}…")
@@ -1121,10 +1138,17 @@ class OknoGlowne(QMainWindow):
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, rok
             )
         self._ekran_zamkniecia.odswiez()
+        # Rok remanentów bierze się z nagłówka, nie z zegara: ekran dostaje go przy każdym odświeżeniu.
+        if self._ekran_remanenty is not None:
+            self._ekran_remanenty.ustaw_rok(rok)
+            self._ekran_remanenty.odswiez()
         self._ekran_faktury.odswiez()
         self._ekran_faktury_zakupu.odswiez()
         self._ekran_kontrahenci.odswiez()
         self._ekran_srodki_trwale.odswiez()
+        # Po zapisie w innym ekranie (faktura SME, kurs) i po pobraniu kopii z serwera te ekrany czytają dane od nowa.
+        self._ekran_sme.odswiez()
+        self._ekran_korespondencja_urzedu.odswiez()
         if self._ekran_podatki is not None:
             self._ekran_podatki.odswiez()
         if self._ekran_ryczalt is not None:

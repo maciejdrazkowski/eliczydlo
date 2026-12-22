@@ -112,6 +112,7 @@ def _dodaj(cfg, conn, faktura, **dodatkowe):
     data, numer, (nazwa, kraj, nr_vat), waluta, netto, kurs, tabela, _koszt, _vat = faktura
     if dodatkowe.get("usluga_zwolniona") is not True:
         dodatkowe.setdefault("odliczenie", "pelne")
+        dodatkowe.setdefault("stawka_vat", "23")
     return zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
         cfg,
         conn,
@@ -381,6 +382,7 @@ def test_ta_sama_faktura_drugi_raz_odmowa_bez_podwojenia_kosztu(cfg, conn):
 def _dodaj_z_datami(cfg, conn, *, wystawienia, wykonania, zaplaty, numer, waluta="EUR", netto="1000.00", **kursy):
     if kursy.get("usluga_zwolniona") is not True:
         kursy.setdefault("odliczenie", "pelne")
+        kursy.setdefault("stawka_vat", "23")
     return zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
         cfg,
         conn,
@@ -597,7 +599,7 @@ def test_cli_zaksieguj_zakup_zagraniczny_drukuje_kwoty_i_zapisuje_koszt(cfg, tmp
         "--numer", "DA-0001", "--dostawca", "Dostawca Alfa Ireland, Limited",
         "--kraj", "IE", "--nr-vat", "IE1234567FA",
         "--data-wystawienia", "2026-09-08", "--data-wykonania", "2026-09-08", "--data-zaplaty", "2026-09-08",
-        "--waluta", "EUR", "--netto", "180,00", "--kurs", "4,3100", "--odliczenie", "pelne",
+        "--waluta", "EUR", "--netto", "180,00", "--kurs", "4,3100", "--odliczenie", "pelne", "--stawka", "23",
         "--tabela", "173/A/NBP/2026", "--kurs-vat", "4,3100", "--tabela-vat", "173/A/NBP/2026",
     ])
 
@@ -654,6 +656,93 @@ def test_import_uslugi_pelne_odliczenie_daje_naliczony_rowny_naleznemu(cfg, conn
         "SELECT okres, k_42, k_43, prawo_do_odliczenia FROM rejestr_vat_zakup"
     ).fetchall()] == [("2026-09", "10000.00", "2300.00", "pelne")]
     assert "do odliczenia 2300.00 zł (K_43)" in wynik.opis_vat
+
+
+def test_import_uslugi_zapisuje_date_sprzedazy_dla_jpk_gdy_wykonanie_przed_wystawieniem(cfg, conn):
+    # Usługa wykonana 30.09.2026, faktura z 5.10.2026, zapłata tego samego dnia co wystawienie. Obowiązek (art. 19a
+    # ust. 1) to dzień wykonania, więc okres VAT to wrzesień, a DataSprzedazy w JPK to 2026-09-30, nie data faktury.
+    # Kwota: 10 000 zł netto w PLN, 10 000 × 23 % = 2 300 zł.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _dodaj_z_datami(
+        cfg, conn, wystawienia="2026-10-05", wykonania="2026-09-30", zaplaty="2026-10-05",
+        numer="DA-SPRZ-1", waluta="PLN", netto="10000.00", odliczenie="pelne",
+    )
+    assert [tuple(w) for w in conn.execute(
+        "SELECT okres, data_wystawienia, data_sprzedazy, k_29, k_30 FROM rejestr_vat_import_uslug"
+    ).fetchall()] == [("2026-09", "2026-10-05", "2026-09-30", "10000.00", "2300.00")]
+
+
+def test_import_uslugi_zapisuje_zaplate_jako_date_sprzedazy_gdy_zaplata_przed_wykonaniem(cfg, conn):
+    # Zaliczka zapłacona 20.09.2026, usługa wykonana 30.09.2026, faktura z 5.10.2026: obowiązek powstaje z zapłatą
+    # (art. 19a ust. 8), więc okres to wrzesień, a DataSprzedazy to 2026-09-20, data otrzymania zapłaty.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _dodaj_z_datami(
+        cfg, conn, wystawienia="2026-10-05", wykonania="2026-09-30", zaplaty="2026-09-20",
+        numer="DA-SPRZ-2", waluta="PLN", netto="10000.00", odliczenie="pelne",
+    )
+    assert [tuple(w) for w in conn.execute(
+        "SELECT okres, data_sprzedazy FROM rejestr_vat_import_uslug"
+    ).fetchall()] == [("2026-09", "2026-09-20")]
+
+
+def test_zmiana_prawa_importu_zostawia_wpis_w_dzienniku_przed_i_po(cfg, conn):
+    # Import 10 000 zł netto z VAT 2 300 zł, zapisany jako „pelne” (K_43 = 2 300 zł). Zmiana na „brak” idzie jako
+    # poprawa błędu, bo dziś to inny miesiąc niż wrzesień. Dziennik ma wartości przed i po: K_43 znika, a prawo „brak”.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne")
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="brak",
+        rodzaj_zmiany="poprawa_bledu",
+    )
+    assert [tuple(w) for w in conn.execute(
+        "SELECT json_extract(dane_przed, '$.k_43'), json_extract(dane_przed, '$.prawo_do_odliczenia'), "
+        "json_extract(dane_po, '$.k_43'), json_extract(dane_po, '$.prawo_do_odliczenia'), "
+        "json_extract(dane_po, '$.prawo_do_odliczenia_importu') "
+        "FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_import_uslug_odliczenie'"
+    ).fetchall()] == [("2300.00", "pelne", None, "brak", "brak")]
+
+
+def test_zasilenie_importu_zostawia_wpis_w_dzienniku(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne")
+    assert [tuple(w) for w in conn.execute(
+        "SELECT json_extract(dane_po, '$.podatek'), json_extract(dane_po, '$.prawo_do_odliczenia') "
+        "FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_import_uslug_zasilony'"
+    ).fetchall()] == [("2300.00", "pelne")]
+
+
+def test_import_uslugi_bez_stawki_odmawia_przed_zapisem(cfg, conn):
+    # Program nie zakłada stawki importu usługi: bez wyboru 23, 8 albo 5 % to odmowa, a nic nie jest zapisane.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    with pytest.raises(NieprawidloweDaneError, match="Podaj 23, 8 albo 5") as blad:
+        _dodaj(cfg, conn, _IMPORT_10000, stawka_vat=None)
+    assert blad.value.kod == "rejestr_vat.zakup_poza_ksef"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("stawka", ["zw", "0", "25"])
+def test_import_uslugi_stawka_spoza_23_8_5_odmawia_przed_zapisem(cfg, conn, stawka):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    with pytest.raises(NieprawidloweDaneError, match="nie jest stawką importu usługi"):
+        _dodaj(cfg, conn, _IMPORT_10000, stawka_vat=stawka)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'").fetchone()[0] == 0
+
+
+def test_import_uslugi_stawka_8_proc_daje_podatek_z_8_proc(cfg, conn):
+    # 10 000 zł netto w PLN, stawka 8 %: należny 10 000 × 8 % = 800 zł. Pełne odliczenie: naliczony też 800 zł.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, stawka_vat="8")
+    assert wynik.podatek_import_pln == Decimal("800.00")
+    assert [tuple(w) for w in conn.execute("SELECT k_29, k_30 FROM rejestr_vat_import_uslug").fetchall()] == [
+        ("10000.00", "800.00")
+    ]
+    assert [tuple(w) for w in conn.execute("SELECT k_42, k_43 FROM rejestr_vat_zakup").fetchall()] == [
+        ("10000.00", "800.00")
+    ]
 
 
 def test_import_uslugi_proporcja_40_proc_daje_920_naliczonego(cfg, conn, monkeypatch):
