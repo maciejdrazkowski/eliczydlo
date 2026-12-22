@@ -1352,6 +1352,13 @@ def test_zaplata_z_wyciagu_bez_numeru_referencyjnego_odmawia():
     assert blad.value.kod == "ksiegi.jpk_kr_pd_brak_numeru_wyciagu"
 
 
+def test_zaplata_z_wyciagu_z_zaslepka_nonref_odmawia_jak_bez_numeru():
+    # Ręcznie: pozycja `:61:...NTRFNONREF//0001` nie ma referencji banku, więc "NONREF" nie może być D_4.
+    with pytest.raises(KsiegiError) as blad:
+        _dekret(_zaplata_z_wyciagu(wyciag_nr_ref="NONREF"))
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_brak_numeru_wyciagu"
+
+
 def test_zaplata_wiazaca_wiele_pozycji_wyciagu_odmawia():
     with pytest.raises(KsiegiError) as blad:
         _dekret(_zaplata_z_wyciagu(wyciagi_n=2))

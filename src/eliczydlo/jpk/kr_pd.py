@@ -182,6 +182,9 @@ _RODZAJ_DOWODU: dict[str, str] = {
     "upo": "Potwierdzenie UPO",
     "inny": "Inny dokument",
 }
+#: Zaślepka SWIFT w polu referencji MT940, gdy bank nie podał referencji. Parser zostawia ją w danych,
+#: bo wchodzi do klucza idempotencji pozycji, a tutaj się ją rozpoznaje jako brak numeru dowodu.
+_ZASLEPKA_BRAKU_REFERENCJI = "NONREF"
 #: D_5 dekretu z numerem dowodu wpisanym przy księgowaniu: nazwa wynika z `TypDowodu` (migracja 0183).
 _NAZWA_TYPU_DOWODU: dict[str, str] = {
     "zewnetrzny_obcy": "Dowód zewnętrzny obcy",
@@ -613,15 +616,18 @@ def _dowod_bez_dokumentu(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: i
         )
     if pozycje:
         pozycja = next(w for w in grupa if w["wyciag_id"] is not None)
-        nr_referencyjny = pozycja["wyciag_nr_ref"]
-        if not nr_referencyjny or not str(nr_referencyjny).strip():
+        nr_referencyjny = str(pozycja["wyciag_nr_ref"] or "").strip()
+        if not nr_referencyjny or nr_referencyjny.upper() == _ZASLEPKA_BRAKU_REFERENCJI:
+            # Program nie zapisuje numeru wyciągu z MT940 (`:28C:` jest pomijany), więc dowód podaje się
+            # dokumentem wyciągu z numerem przypisanym do dekretu, a nie zgadniętym identyfikatorem pozycji.
             raise _odmow(
                 f"Dekret nr {numer} rozlicza pozycję wyciągu nr {pozycja['wyciag_id']} bez numeru "
-                "referencyjnego banku, a ten numer jest dowodem (D_4).",
+                f"referencyjnego banku (brak albo zaślepka {_ZASLEPKA_BRAKU_REFERENCJI}), a ten numer jest "
+                "dowodem (D_4). Przypisz do dekretu dokument wyciągu z numerem (kartoteka dokumentów).",
                 "brak_numeru_wyciagu",
             )
         return (
-            str(nr_referencyjny).strip(),
+            nr_referencyjny,
             "Wyciąg bankowy",
             date.fromisoformat(str(pozycja["wyciag_data"])[:10]),
         )
