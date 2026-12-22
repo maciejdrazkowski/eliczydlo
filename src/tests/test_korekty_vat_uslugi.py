@@ -1700,3 +1700,30 @@ def test_zmiana_pojazdu_na_udzial_z_rejestru_nie_odmawia(conn, monkeypatch):
     _zmien(conn, faktura, data_zmiany=date(2026, 7, 15), prawo="czesciowe", proporcja=Decimal("0.3"))
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-07": Decimal("-14490.00")}
+
+
+def test_pojazd_100_procent_z_ewidencja_i_z_przewozem_odlicza_cale_230_zl(conn):
+    # Pojazd wyłącznie firmowy z ewidencją przebiegu (art. 86a ust. 4 pkt 1) i pojazd przewożący co najmniej
+    # 10 osób łącznie z kierowcą (ust. 3 pkt 1 lit. b): oba dają 100 %, więc VAT 230 zł odlicza się w całości.
+    # Ręcznie: 50 % z 230 zł to 115 zł, czyli inny wynik niż 230 zł.
+    firmowy = _dodaj_fakture_zakupu(
+        conn, nr_ksef="9999999999-20270104-ABCDEF000031-A1", netto="1000.00", vat="230.00",
+        data="2027-01-04", przyjecie_ksef="2027-01-04",
+    )
+    z_przewozem = _dodaj_fakture_zakupu(
+        conn, nr_ksef="9999999999-20270104-ABCDEF000032-A1", netto="1000.00", vat="230.00",
+        data="2027-01-04", przyjecie_ksef="2027-01-04",
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=firmowy, udzial_procent=100, ewidencja_przebiegu=True,
+        przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=z_przewozem, udzial_procent=100, ewidencja_przebiegu=False,
+        przewoz_10_osob=True, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+
+    wiersze = conn.execute(
+        "SELECT faktura_zakupu_id, prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup ORDER BY faktura_zakupu_id"
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [(firmowy, "pelne", "230.00"), (z_przewozem, "pelne", "230.00")]
