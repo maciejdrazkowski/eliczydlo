@@ -72,7 +72,7 @@ from eliczydlo.ksiegi.sprawozdanie import DaneProgow, Sprawozdanie, WierszSprawo
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.kpir import kst as kpir_kst
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
-from eliczydlo.kursy.nbp import przelicz_euro
+from eliczydlo.kursy.nbp import przelicz_na_zlote
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul
@@ -1535,11 +1535,14 @@ def _ocena(
             )
         else:
             dzien_poprz = sprawozdanie.okres_poprzedni.data_do
+            # Progi art. 64 ust. 1 pkt 4 lit. b i c to euro razy kurs, do grosza. Ustawa nie zaokrągla ich
+            # do tysięcy złotych (art. 3 ust. 2): przy kursie 4,3000 zaokrąglenie podniosłoby próg aktywów
+            # z 13 437 500 zł do 13 438 000 zł.
             badanie = ksiegi_sprawozdanie.Progi(
-                aktywa=przelicz_euro(
+                aktywa=przelicz_na_zlote(
                     rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_AKTYWA_EURO, dzien_poprz), kurs_eur
                 ),
-                przychody=przelicz_euro(
+                przychody=przelicz_na_zlote(
                     rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_PRZYCHODY_EURO, dzien_poprz), kurs_eur
                 ),
                 zatrudnienie=rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_ZATRUDNIENIE, dzien_poprz),

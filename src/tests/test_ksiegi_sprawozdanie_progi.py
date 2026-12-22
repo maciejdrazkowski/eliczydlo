@@ -2,7 +2,7 @@
 ustawy o rachunkowości, ze sprawozdania i z kartoteki zatrudnienia.
 
 Liczby oczekiwane policzono ręcznie z przepisu: progi z tekstu jednolitego (DU/1994/591,
-t.j. DU/2026/522), euro przeliczone kursem 4,3000 i zaokrąglone do 1000 zł (art. 3 ust. 3).
+t.j. DU/2026/522), euro przeliczone kursem 4,3000 do grosza, bez zaokrąglenia do 1000 zł (art. 3 ust. 2).
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
-from eliczydlo.kursy.nbp import przelicz_euro
 from eliczydlo.ksiegi.sprawozdanie import DaneProgow, Progi, kategoria_jednostki, obowiazek_badania
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -99,14 +98,9 @@ def test_przekroczenie_malej_tylko_w_roku_biezacym_nie_odbiera_statusu() -> None
     assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA, status_poprzedni="mala") == "mala"
 
 
-def test_eur_przeliczony_kursem_zaokragla_sie_do_tysiecy_zl() -> None:
-    # 3 125 000 euro × 4,3000 = 13 437 500 zł; w zaokrągleniu do 1000 zł (połowa w górę)
-    # to 13 438 000 zł. Próg przychodów: 6 250 000 euro × 4,3000 = 26 875 000 zł.
-    assert przelicz_euro(Decimal("3125000"), Decimal("4.3")) == Decimal("13438000")
-    assert przelicz_euro(Decimal("6250000"), Decimal("4.3")) == Decimal("26875000")
-
-
-BADANIE = Progi(Decimal("13438000"), Decimal("26875000"), Decimal("50"))
+# Progi badania z art. 64 ust. 1 pkt 4 przy kursie 4,3000: 3 125 000 euro = 13 437 500 zł,
+# 6 250 000 euro = 26 875 000 zł. Bez zaokrąglenia do tysięcy.
+BADANIE = Progi(Decimal("13437500"), Decimal("26875000"), Decimal("50"))
 
 
 def test_badanie_gdy_w_roku_poprzednim_spelnione_wszystkie_trzy() -> None:
@@ -116,7 +110,7 @@ def test_badanie_gdy_w_roku_poprzednim_spelnione_wszystkie_trzy() -> None:
 
 def test_badanie_wymaga_dwoch_z_trzech_nie_jednego() -> None:
     # Spełnione tylko zatrudnienie (50 osób): aktywa 13 437 000 zł są poniżej progu
-    # 13 438 000 zł, a przychody 26 000 000 zł poniżej 26 875 000 zł. Jeden z trzech, brak badania.
+    # 13 437 500 zł, a przychody 26 000 000 zł poniżej 26 875 000 zł. Jeden z trzech, brak badania.
     poprzedni = _dane("13437000", "26000000", "50")
     assert obowiazek_badania(poprzedni, BADANIE) is False
 
@@ -213,4 +207,22 @@ def test_zalacznik_5_dla_malej_spolki_daje_sprawozdanie(spolka, tmp_path: Path) 
     conn, okres_2026, _okres_2027 = spolka
     sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
     assert sprawozdanie.zalacznik == "5"
+
+
+def test_badanie_od_kursu_bez_zaokraglenia_do_tysiecy_zl(spolka, monkeypatch, tmp_path: Path) -> None:
+    # R111#2: aktywa roku poprzedniego 13 437 600 zł przy kursie 4,3000. Próg aktywów to 3 125 000 euro = 13 437 500 zł,
+    # więc aktywa go spełniają; zatrudnienie 50 też (próg 50); przychody 26 000 000 zł nie (próg 26 875 000 zł).
+    # Dwa z trzech, czyli badanie. Zaokrąglenie do 1000 zł dałoby próg 13 438 000 zł: jeden z trzech, brak badania.
+    conn, _okres_2026, okres_2027 = spolka
+
+    def dane_roku(_conn, _okres, _sprawozdanie, *, poprzedni: bool) -> tuple[DaneProgow, str]:
+        if poprzedni:
+            return DaneProgow(Decimal("13437600"), Decimal("26000000"), Decimal("50")), "oswiadczenie"
+        return DaneProgow(Decimal("5000"), Decimal("5000"), Decimal("3")), "oswiadczenie"
+
+    monkeypatch.setattr(uslugi_ksiegi, "_dane_roku", dane_roku)
+    ocena = uslugi_ksiegi.progi_jednostki(
+        cfg_spolki(tmp_path), conn, okres_id=okres_2027, kurs_eur=Decimal("4.3")
+    )
+    assert ocena.obowiazek_badania is True
 
