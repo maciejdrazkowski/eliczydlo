@@ -5293,8 +5293,6 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     if wynik.dane.zwrot_termin is not None:
         print(f"  P_54 (zwrot na rachunek): {wynik.dane.p_54_zwrot}")
     print(f"  P_62 (do przeniesienia): {wynik.dane.p_62_do_przeniesienia}")
-    for odmowa in wynik.dane.odmowy_pozycji:
-        print(f"Poza JPK: {odmowa}")
     for uwaga in wynik.dane.uwagi_pozycji:
         print(f"Uwaga o pozycji: {uwaga}")
     conn.close()
@@ -5623,8 +5621,6 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
         if kwoty.zwrot_termin is not None:
             print(f"  P_54 (zwrot na rachunek): {kwoty.p_54_zwrot}")
         print(f"  P_62 (do przeniesienia): {kwoty.p_62_do_przeniesienia}")
-    for odmowa in wynik.dane.odmowy_pliku:
-        print(f"Poza JPK: {odmowa}")
     for uwaga in wynik.dane.uwagi_pliku:
         print(f"Uwaga o pozycji: {uwaga}")
     conn.close()

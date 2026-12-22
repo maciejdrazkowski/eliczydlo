@@ -788,6 +788,29 @@ def test_eksport_kwartalny_bez_dowodu_odmawia_tylko_pliku_z_deklaracja(cfg_i_baz
     assert not any(dowod in o for o in stan.ostrzezenia)
 
 
+def test_wysylka_v7k_bez_stawki_krajowej_odmawia_przed_proba(cfg_i_baza):
+    # SD5: plik V7K za grudzień powstaje z całą sprawą (WDT ze stawką), a potem dopisuje się eksport bez stawki.
+    # Wysyłka odmawia kodem `jpk.brak_stawki_krajowej` przed wierszem próby i przed bramką: nie ma śladów próby ani wysyłki.
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    faktura = _faktura(conn, 3, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "2000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    _faktura(conn, 4, data="2026-10-05", nabywca_nip="123456789", kod="PL", pozycje=(("23", "500.00"),))
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst_testowy())
+    # Eksport dopisany po wygenerowaniu: stawki nie ma, więc plik za grudzień nie może wyjść.
+    conn.execute("UPDATE stawka_krajowa_pozycji SET do_potwierdzenia = 1")
+    conn.commit()
+    przed_proba = conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0]
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-12", srodowisko="test", kontekst=kontekst_testowy())
+
+    assert blad.value.kod == "jpk.brak_stawki_krajowej"
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == przed_proba
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_wysylka").fetchone()[0] == 0
+
+
 def _bez_migracji_0285(_katalog, nazwy):
     # Bez samej 0285: faktury zapisuje dzisiejszy kod, więc potrzebuje kolumn z późniejszych migracji (0340).
     return [nazwa for nazwa in nazwy if nazwa.startswith("0285_")]

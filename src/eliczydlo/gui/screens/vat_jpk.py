@@ -161,13 +161,6 @@ _NIE_DOTYCZY_HTML = (
 _WYKLUCZENIA_HTML = f"<br>{WYKLUCZENIA_KWARTALNE}"
 
 
-def _tekst_odmow(odmowy: tuple[str, ...]) -> str:
-    """Pozycje, których JPK nie zawiera, z powodem. Okno wypisuje je zamiast cicho pominąć."""
-    if not odmowy:
-        return ""
-    return "\n\nPozycje poza JPK:\n" + "\n".join(f"- {odmowa}" for odmowa in odmowy)
-
-
 def _tekst_uwag(uwagi: tuple[str, ...]) -> str:
     """Uwagi o pozycjach, które w pliku są albo informacyjnie wypadają z okresu. Nie są pozycjami poza JPK."""
     if not uwagi:
@@ -1264,7 +1257,7 @@ class EkranVatJpk(QWidget):
                 # 12 miesięcy od rejestracji czynnej) idzie DO tego okna
                 # potwierdzenia, żeby było widziane przed wysyłką.
                 dodatek = f"\n\n{wynik.ostrzezenie}" if wynik.ostrzezenie else ""
-                dodatek += _tekst_odmow(wynik.dane.odmowy_pliku) + _tekst_uwag(wynik.dane.uwagi_pliku)
+                dodatek += _tekst_uwag(wynik.dane.uwagi_pliku)
                 if wynik.z_deklaracja:
                     # Deklaracja (ostatni miesiąc kwartału): kwoty kwartału.
                     kwoty = wynik.dane.kwartal_dane
@@ -1305,7 +1298,6 @@ class EkranVatJpk(QWidget):
                 f"{formatuj_kwote(wynik.dane.p_48_podatek_naliczony)} zł\nP_51 (do zapłaty): "
                 f"{formatuj_kwote(wynik.dane.p_51_do_zaplaty)} zł"
                 + _tekst_zwrotu(wynik.dane)
-                + _tekst_odmow(wynik.dane.odmowy_pozycji)
                 + _tekst_uwag(wynik.dane.uwagi_pozycji),
             )
         elif id_polecenia == _POL_UZGODNIJ:
