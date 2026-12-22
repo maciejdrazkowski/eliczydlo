@@ -192,6 +192,9 @@ class PozycjaListy:
     #: Należność od uczestnika: zaliczka z przychodu PPK po ustaniu umowy, którą płatnik wpłacił z własnych
     #: środków (potwierdzona pozycja). Netto takiej pozycji to 0, a ta kwota nie jest wypłatą. Zero, gdy brak.
     naleznosc_od_uczestnika: Decimal = Decimal("0")
+    #: Podstawa składki chorobowej po przycięciu do limitu, zapisana przy liczeniu. None: pozycja sprzed migracji 0476,
+    #: której przyciętej podstawy program nie zna; RCA ją odtwarza tylko tam, gdzie limit nie został przekroczony.
+    podstawa_chorobowa: Decimal | None = None
 
 
 def wstaw_liste(
@@ -309,6 +312,7 @@ def wstaw_pozycje(
     podstawa_zaliczki: str,
     rodzaj_umowy: str,
     stan_zatwierdzonych: str,
+    podstawa_chorobowa: Decimal,
     naleznosc_od_uczestnika: Decimal = Decimal("0"),
     rodzaj_152_154: str | None,
     ryczalt_zlecenia: bool,
@@ -327,8 +331,8 @@ def wstaw_pozycje(
     kursor = conn.execute(
         f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
         f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki, rodzaj_umowy, rodzaj_152_154, "
-        f"stan_zatwierdzonych, ryczalt_zlecenia, naleznosc_od_uczestnika) "
-        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        f"stan_zatwierdzonych, ryczalt_zlecenia, naleznosc_od_uczestnika, podstawa_chorobowa) "
+        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             lista_plac_id,
             umowa_id,
@@ -342,6 +346,7 @@ def wstaw_pozycje(
             stan_zatwierdzonych,
             int(ryczalt_zlecenia),
             str(naleznosc_od_uczestnika),
+            str(podstawa_chorobowa),
         ),
     )
     return wymagany_lastrowid(kursor)
@@ -372,6 +377,7 @@ _KOLUMNY_ODCZYTU = (
     "rodzaj_umowy",
     "ryczalt_zlecenia",
     "naleznosc_od_uczestnika",
+    "podstawa_chorobowa",
 )
 
 
@@ -382,8 +388,8 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         if nazwa not in _PODZIAL_ZASILKU
     }
     # `kod_tytulu`, `data_rachunku`, `dni_przepracowane`, `podstawa_zaliczki`, `rodzaj_152_154`, `rodzaj_umowy`,
-    # `ryczalt_zlecenia` i `naleznosc_od_uczestnika` są ostatnimi kolumnami zapytania.
-    kod_tytulu, data_rachunku, dni, podstawa, rodzaj, rodzaj_umowy, ryczalt, naleznosc = w[-8:]
+    # `ryczalt_zlecenia`, `naleznosc_od_uczestnika` i `podstawa_chorobowa` są ostatnimi kolumnami zapytania.
+    kod_tytulu, data_rachunku, dni, podstawa, rodzaj, rodzaj_umowy, ryczalt, naleznosc, chorobowa = w[-9:]
     return PozycjaListy(
         id=int(w[0]),
         lista_plac_id=int(w[1]),
@@ -399,6 +405,7 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         rodzaj_umowy=None if rodzaj_umowy is None else str(rodzaj_umowy),
         ryczalt_zlecenia=bool(ryczalt),
         naleznosc_od_uczestnika=Decimal(str(naleznosc)),
+        podstawa_chorobowa=None if chorobowa is None else Decimal(str(chorobowa)),
     )
 
 
@@ -543,6 +550,9 @@ class SumyMiesiacaOsoby:
     kup_staly: Decimal
     pomniejszenie_pit2: Decimal
     pomniejszenie_nieznane: bool
+    #: Podstawa dobrowolnego chorobowego z tych pozycji (zlecenie z chorobowym w zakresie). Limit art. 20 ust. 3
+    #: u.s.u.s. jest na osobę i miesiąc, więc od niego odejmuje się właśnie tę sumę.
+    podstawa_chorobowa_dobrowolna: Decimal
 
 
 def _kup_staly_pozycji(
@@ -578,7 +588,9 @@ def sumy_miesiaca_osoby(
     )
     wiersze = conn.execute(
         "SELECT p.podstawa_spoeczna, p.fp_fs, p.kup_staly, p.pomniejszenie_pit2, p.kup, p.kup_autorski, "
-        "p.rodzaj_umowy, u.kup, u.pit2 "
+        "p.rodzaj_umowy, u.kup, u.pit2, "
+        "EXISTS (SELECT 1 FROM zakres_skladek_umowy AS z "
+        "WHERE z.umowa_placowa_id = u.id AND z.skladka = 'chorobowe') "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
         "WHERE substr(l.data_wyplaty, 1, 7) = ? AND u.ubezpieczony_id = ? "
@@ -588,7 +600,12 @@ def sumy_miesiaca_osoby(
     kup_staly = Decimal(0)
     pomniejszenie = Decimal(0)
     nieznane = False
-    for _podstawa, _fp, kup_staly_w, pomniejszenie_w, kup, kup_autorski, rodzaj_w, kup_umowy, pit2 in wiersze:
+    podstawa_chorobowa = Decimal(0)
+    for (
+        podstawa_w, _fp, kup_staly_w, pomniejszenie_w, kup, kup_autorski, rodzaj_w, kup_umowy, pit2, chorobowe_w
+    ) in wiersze:
+        if rodzaj_w == "umowa_zlecenia" and chorobowe_w:
+            podstawa_chorobowa += Decimal(podstawa_w)
         if rodzaj_w == rodzaj:
             kup_staly += _kup_staly_pozycji(
                 kup_staly_w, kup_umowy=kup_umowy, rodzaj=rodzaj_w, kup=kup, kup_autorski=kup_autorski
@@ -603,6 +620,7 @@ def sumy_miesiaca_osoby(
         kup_staly=kup_staly,
         pomniejszenie_pit2=pomniejszenie,
         pomniejszenie_nieznane=nieznane,
+        podstawa_chorobowa_dobrowolna=podstawa_chorobowa,
     )
 
 

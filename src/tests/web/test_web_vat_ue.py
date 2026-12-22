@@ -11,6 +11,8 @@ import re
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from eliczydlo.core import db
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie
@@ -83,7 +85,7 @@ def test_generuj_bez_transakcji_nie_zapisuje_informacji(klient, konto, zegar, us
         "/vat-ue/generuj",
         data={"csrf": csrf, "token_operacji": TOKEN, "okres": "2026-09", "rodzaj": "VAT-UE"},
     )
-    assert "informacja VAT-UE nie powstaje" in odp.text
+    assert "nie ma pozycji do informacji VAT-UE: informacja nie powstaje" in odp.text
     liczba = baza_ksiegowa.execute("SELECT COUNT(*) FROM vat_ue_informacja").fetchone()[0]
     assert liczba == 0, "odmowa nie może zostawić wiersza informacji"
 
@@ -150,6 +152,108 @@ def test_generuj_wdt_zapisuje_wybrany_rodzaj_i_plik_z_wpisem(klient, konto, zega
     assert re.search(rb"KodFormularza[^>]*>VAT-UEK<", xml_uek)
     assert re.search(rb"P_DBc>1000<", xml_uek)
     assert re.search(rb"P_DJc>2000<", xml_uek)
+
+
+def _token_odnowiony(odpowiedz) -> str:
+    """Nowy token generowania z odpowiedzi (OOB `odnow` z `uruchom`). Brak pola to brak wyniku w tej odpowiedzi."""
+    (token,) = re.findall(
+        r'id="tok-vat-ue-generuj" name="token_operacji" value="([^"]+)" hx-swap-oob="true"', odpowiedz.text
+    )
+    return token
+
+
+def test_formularz_generowania_ma_pole_tokenu_i_blokade_dwukliku(klient, konto, zegar):
+    """Pole tokenu generowania ma id, pod którym odpowiedź odnawia token po udanym zapisie, a formularz ma
+    `hx-sync="this:drop"`, więc drugie kliknięcie w trakcie pracy się nie wysyła. Odnotowanie tego nie ma."""
+    zaloguj(klient, zegar)
+    odp = klient.get("/vat-ue?okres=2026-09")
+    (generuj,) = re.findall(r'<form[^>]*action="/vat-ue/generuj"[^>]*>', odp.text)
+    (odnotuj,) = re.findall(r'<form[^>]*action="/vat-ue/odnotuj"[^>]*>', odp.text)
+    assert 'hx-sync="this:drop"' in generuj
+    assert 'id="tok-vat-ue-generuj"' in odp.text
+    assert "hx-sync" not in odnotuj
+
+
+@pokrywa_mutacje("zapisz_vat_ue")
+def test_generuj_po_odmowie_i_dopisaniu_dowodu_tym_samym_tokenem_daje_plik(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Odmowa (WDT bez dowodu wywozu) nic nie zapisuje i zwalnia token. Po dopisaniu dowodu ten sam formularz
+    z tym samym tokenem wytwarza plik, a nie powtórkę starej odmowy."""
+    csrf = zaloguj(klient, zegar)
+    faktura_id = _wdt(baza_ksiegowa, 1)
+    dane = {"csrf": csrf, "token_operacji": TOKEN_GENERUJ, "okres": "2026-09", "rodzaj": "VAT-UE"}
+
+    odmowa = klient.post("/vat-ue/generuj", data=dane)
+    assert "bez dowodu wywozu" in odmowa.text
+    assert "hx-swap-oob" not in odmowa.text, "odmowa nie odnawia tokenu: poprawiony formularz wysyła ten sam"
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM vat_ue_informacja").fetchone()[0] == 0
+
+    nabycie.zapisz_dowod(
+        baza_ksiegowa,
+        faktura_sprzedazy_id=faktura_id,
+        rodzaj="WDT",
+        data_otrzymania=date(2026, 10, 20),
+        dokument="CMR 2026",
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.post("/vat-ue/generuj", data=dane)
+    assert _token_odnowiony(odp) != TOKEN_GENERUJ, "udany zapis odnawia token formularza"
+    (wiersz,) = baza_ksiegowa.execute(
+        "SELECT rodzaj, sciezka_xml, sha256 FROM vat_ue_informacja WHERE okres = '2026-09'"
+    ).fetchall()
+    rodzaj, sciezka, sha = wiersz
+    assert rodzaj == "VAT-UE"
+    assert hashlib.sha256(Path(sciezka).read_bytes()).hexdigest() == sha
+
+
+@pokrywa_mutacje("zapisz_vat_ue")
+def test_generuj_po_dopisaniu_wnt_nowym_tokenem_daje_nowa_informacje_a_dwuklik_jedna(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Po udanym generowaniu formularz ma nowy token. WNT dopisany potem zmienia stan okresu, więc korekta VAT-UEK
+    z nowym tokenem daje drugą informację. Drugie wysłanie z tym samym tokenem i danymi (dwuklik) to powtórka
+    i nie dokłada trzeciej."""
+    csrf = zaloguj(klient, zegar)
+    faktura_id = _wdt(baza_ksiegowa, 1)
+    nabycie.zapisz_dowod(
+        baza_ksiegowa,
+        faktura_sprzedazy_id=faktura_id,
+        rodzaj="WDT",
+        data_otrzymania=date(2026, 10, 20),
+        dokument="CMR 2026",
+    )
+    baza_ksiegowa.commit()
+    odp_generuj = klient.post(
+        "/vat-ue/generuj",
+        data={"csrf": csrf, "token_operacji": TOKEN_GENERUJ, "okres": "2026-09", "rodzaj": "VAT-UE"},
+    )
+    token_po_sukcesie = _token_odnowiony(odp_generuj)
+    sha = baza_ksiegowa.execute("SELECT sha256 FROM vat_ue_informacja WHERE okres = '2026-09'").fetchone()[0]
+    klient.post(
+        "/vat-ue/odnotuj",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN_ODNOTUJ,
+            "okres": "2026-09",
+            "sha256": sha,
+            "zlozono": "2026-10-05",
+            "identyfikator": "",
+        },
+    )
+
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 1
+
+    korekta = {"csrf": csrf, "token_operacji": token_po_sukcesie, "okres": "2026-09", "rodzaj": "VAT-UEK"}
+    odp_korekta = klient.post("/vat-ue/generuj", data=korekta)
+    assert _token_odnowiony(odp_korekta) != token_po_sukcesie
+    klient.post("/vat-ue/generuj", data=korekta)  # dwuklik: ten sam token i dane, powtórka bez nowego wpisu
+    wiersze = baza_ksiegowa.execute(
+        "SELECT rodzaj FROM vat_ue_informacja WHERE okres = '2026-09' ORDER BY id"
+    ).fetchall()
+    assert [w[0] for w in wiersze] == ["VAT-UE", "VAT-UEK"]
 
 
 @pokrywa_mutacje("odnotuj_zlozenie_vat_ue")
@@ -367,7 +471,7 @@ def test_stawka_krajowa_zapisuje_stawke_dla_faktury(klient, konto, zegar, ustawi
     faktura_id = _wdt(baza_ksiegowa, 1)
     odp = klient.post(
         "/vat-ue/stawka-krajowa",
-        data={"csrf": csrf, "token_operacji": TOKEN, "faktura_id": str(faktura_id), "stawka": "8"},
+        data={"csrf": csrf, "token_operacji": TOKEN, "faktura_id": str(faktura_id), "stawka": "8", "cena": "netto"},
     )
     assert f"Stawka krajowa 8 zapisana dla faktury {faktura_id}." in odp.text
     wiersz = baza_ksiegowa.execute(
@@ -392,6 +496,7 @@ def test_stawka_krajowa_z_pola_pozycji_zapisuje_stawke_tej_pozycji(klient, konto
             "token_operacji": TOKEN,
             "faktura_id": str(faktura_id),
             "stawka": "",
+            "cena": "brutto",
             "stawki_pozycji": f"{pozycja_id}=5",
         },
     )
@@ -469,6 +574,36 @@ def test_odliczenie_nabycia_bez_numeru_to_odmowa(klient, konto, zegar, ustawieni
     assert "Podaj id nabycia" in odp.text
 
 
+@pokrywa_mutacje("zapisz_korekte_nabycia_ue")
+def test_korekta_nabycia_z_formularza_zapisuje_wiersz_ujemny_w_okresie_nabycia(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    # WNT 1000 EUR po 4,30 to 4300,00 zł netto w 2026-09. Korekta 400 EUR idzie kursem nabycia pierwotnego:
+    # 400 x 4,30 = 1720,00 zł. Pomyłka od początku (przyczyna od wystawienia), więc okres korekty to 2026-09.
+    csrf = zaloguj(klient, zegar)
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+
+    odp = klient.post(
+        "/vat-ue/korekta-nabycia",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN_KOREKTA,
+            "nabycie_id": "1",
+            "dowod": "DE-KOR/2026/9",
+            "data_wystawienia": "2026-09-20",
+            "kwota": "400",
+            "przyczyna_od_wystawienia": "tak",
+            "data_przyczyny": "",
+            "potwierdzam_korekte_jpk": "",
+        },
+    )
+    assert "Korekta zapisana w okresie 2026-09" in odp.text
+    wiersz = baza_ksiegowa.execute(
+        "SELECT okres, netto_pln, koryguje_id FROM rejestr_vat_nabycie_towarow WHERE koryguje_id = 1"
+    ).fetchone()
+    assert tuple(wiersz) == ("2026-09", "-1720.00", 1)
+
+
 @pokrywa_mutacje("usun_nabycie_ue")
 def test_usuniecie_nabycia_z_formularza_kasuje_wiersz(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
@@ -481,3 +616,173 @@ def test_usuniecie_nabycia_z_formularza_kasuje_wiersz(klient, konto, zegar, usta
     )
     assert "Usunięto nabycie 1 za" in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+
+
+def test_formularze_korekty_usuniecia_i_wycofania_wysylaja_hx_post_z_celem_poza_formularzem(klient, konto, zegar):
+    """Przerobione formularze idą przez makro `formularz`: `hx-post` i `hx-target`, a div wyniku stoi poza `<form>`.
+    Wtedy HTMX podmienia tylko wynik, a wpisane pola zostają w przeglądarce (odmowa nie kasuje danych)."""
+    zaloguj(klient, zegar)
+    html = klient.get("/vat-ue?okres=2026-09").text
+    for akcja, cel in (
+        ("/vat-ue/korekta-nabycia", "vat-ue-korekta-nabycia-wynik"),
+        ("/vat-ue/nabycie-usun", "vat-ue-usun-nabycie-wynik"),
+        ("/vat-ue/nabycie-wycofaj", "vat-ue-wycofaj-nabycie-wynik"),
+        ("/vat-ue/dowod-wycofaj", "vat-ue-wycofaj-dowod-wynik"),
+    ):
+        assert f'hx-post="{akcja}"' in html, akcja
+        assert f'hx-target="#{cel}"' in html, cel
+        # div wyniku stoi za zamknięciem formularza, nie w jego środku
+        formularz = html[html.index(f'hx-post="{akcja}"') :]
+        assert formularz.index(f'id="{cel}"') > formularz.index("</form>"), cel
+
+
+@pytest.mark.parametrize(
+    ("akcja", "cel"),
+    [
+        ("/vat-ue/generuj", "vat-ue-generuj-wynik"),
+        ("/vat-ue/odnotuj", "vat-ue-odnotuj-wynik"),
+        ("/vat-ue/nabycie-odliczenie", "vat-ue-odliczenie-wynik"),
+        ("/vat-ue/nabycie-wnt", "vat-ue-wnt-wynik"),
+        ("/vat-ue/nabycie-import", "vat-ue-import-wynik"),
+        ("/vat-ue/dowod-wdt", "vat-ue-dowod-wynik"),
+        ("/vat-ue/stawka-krajowa", "vat-ue-stawka-wynik"),
+    ],
+)
+def test_formularz_zapisu_wysyla_hx_post_z_celem_poza_formularzem(klient, konto, zegar, akcja, cel):
+    """Każdy z siedmiu zwykłych formularzy zapisu idzie przez makro `formularz`: `hx-post` na swoją trasę i div
+    wyniku za `</form>`. Po odmowie HTMX podmienia tylko wynik, a wpisane pola zostają w przeglądarce."""
+    zaloguj(klient, zegar)
+    html = klient.get("/vat-ue?okres=2026-09").text
+    assert f'hx-post="{akcja}"' in html, akcja
+    assert f'hx-target="#{cel}"' in html, cel
+    formularz = html[html.index(f'hx-post="{akcja}"') :]
+    assert formularz.index(f'id="{cel}"') > formularz.index("</form>"), cel
+
+
+@pokrywa_mutacje("zapisz_korekte_nabycia_ue")
+def test_korekta_po_odmowie_zapisuje_sie_poprawiona_tym_samym_tokenem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Odmowa (zła kwota) zwalnia token: poprawiony formularz z tym samym tokenem zapisuje korektę bez przeładowania."""
+    csrf = zaloguj(klient, zegar)
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+    dane = {
+        "csrf": csrf,
+        "token_operacji": TOKEN_KOREKTA,
+        "nabycie_id": "1",
+        "dowod": "DE-KOR/2026/9",
+        "data_wystawienia": "2026-09-20",
+        "przyczyna_od_wystawienia": "tak",
+        "data_przyczyny": "",
+        "potwierdzam_korekte_jpk": "",
+    }
+    odmowa = klient.post("/vat-ue/korekta-nabycia", data={**dane, "kwota": "5000"})
+    assert "przekracza" in odmowa.text
+
+    dobra = klient.post("/vat-ue/korekta-nabycia", data={**dane, "kwota": "400"})
+    assert "Korekta zapisana w okresie 2026-09" in dobra.text
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow WHERE koryguje_id = 1"
+    ).fetchone()[0] == 1
+
+
+@pokrywa_mutacje("usun_nabycie_ue")
+def test_dwa_usuniecia_z_tym_samym_tokenem_wykonuja_sie_oba(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """`skrot_danych` wiąże token z danymi formularza: inne nabycie pod tym samym tokenem to nowe kasowanie,
+    a nie powtórka wyniku pierwszego usunięcia."""
+    csrf = zaloguj(klient, zegar)
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt(dowod="DE-FV/2026/10")})
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 2
+
+    token = "token-usun-dwa-0123456789abcdef"
+    klient.post("/vat-ue/nabycie-usun", data={"csrf": csrf, "token_operacji": token, "nabycie_id": "1"})
+    klient.post("/vat-ue/nabycie-usun", data={"csrf": csrf, "token_operacji": token, "nabycie_id": "2"})
+
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zapisz_wnt_ue")
+def test_wnt_po_odmowie_zapisuje_jeden_wiersz_tym_samym_tokenem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Odmowa (brak prawa do odliczenia) nic nie zapisuje i zwalnia token. Poprawione wysłanie z tym samym tokenem
+    zapisuje dokładnie jeden wiersz, a powtórka tych samych danych nie dokłada drugiego."""
+    csrf = zaloguj(klient, zegar)
+    bez_prawa = _pola_wnt()
+    del bez_prawa["odliczenie"]
+    odmowa = klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **bez_prawa})
+    assert "Wybierz prawo do odliczenia VAT" in odmowa.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+
+    poprawne = klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+    assert "WNT zapisany w okresie 2026-09" in poprawne.text
+    wiersze = baza_ksiegowa.execute("SELECT rodzaj, netto_pln FROM rejestr_vat_nabycie_towarow").fetchall()
+    assert [tuple(w) for w in wiersze] == [("WNT", "4300.00")]
+
+    powtorka = klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+    assert "nic nie zapisano drugi raz" in powtorka.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 1
+
+
+@pokrywa_mutacje("zapisz_import_ue")
+def test_import_po_odmowie_zapisuje_jeden_wiersz_tym_samym_tokenem(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Odmowa (brak prawa do odliczenia) nic nie zapisuje i zwalnia token. Poprawione wysłanie z tym samym tokenem
+    zapisuje dokładnie jeden wiersz importu, a powtórka tych samych danych nie dokłada drugiego."""
+    csrf = zaloguj(klient, zegar)
+    pola = {
+        "dowod": "23PL123456789012ABC",
+        "dostawca": "Shenzhen Parts Ltd",
+        "data_dopuszczenia": "2026-09-05",
+        "kwota": "7400",
+        "stawka": "23",
+        "srodek_trwaly": "nie",
+    }
+    odmowa = klient.post("/vat-ue/nabycie-import", data={"csrf": csrf, "token_operacji": TOKEN, **pola})
+    assert "Wybierz prawo do odliczenia VAT" in odmowa.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+
+    dane = {**pola, "odliczenie": "pelne"}
+    poprawne = klient.post("/vat-ue/nabycie-import", data={"csrf": csrf, "token_operacji": TOKEN, **dane})
+    assert "Import zapisany w okresie 2026-09" in poprawne.text
+    wiersze = baza_ksiegowa.execute("SELECT rodzaj, netto_pln FROM rejestr_vat_nabycie_towarow").fetchall()
+    assert [tuple(w) for w in wiersze] == [("IMP", "7400.00")]
+
+    powtorka = klient.post("/vat-ue/nabycie-import", data={"csrf": csrf, "token_operacji": TOKEN, **dane})
+    assert "nic nie zapisano drugi raz" in powtorka.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 1
+
+
+@pokrywa_mutacje("zapisz_dowod_wdt_ue")
+def test_dowod_po_odmowie_zapisuje_jeden_wiersz_tym_samym_tokenem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Odmowa (pusty dokument) nic nie zapisuje i zwalnia token: poprawiony dowód z tym samym tokenem wchodzi raz."""
+    csrf = zaloguj(klient, zegar)
+    faktura_id = _wdt(baza_ksiegowa, 1)
+    pola = {
+        "csrf": csrf,
+        "token_operacji": TOKEN,
+        "faktura_id": str(faktura_id),
+        "rodzaj": "WDT",
+        "data_otrzymania": "2026-10-20",
+    }
+    odmowa = klient.post("/vat-ue/dowod-wdt", data={**pola, "dokument": ""})
+    assert "Podaj opis dowodu" in odmowa.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM dowod_wdt_eksportu").fetchone()[0] == 0
+
+    poprawne = klient.post("/vat-ue/dowod-wdt", data={**pola, "dokument": "CMR 17/2026"})
+    assert f"Dowód wywozu zapisany dla faktury {faktura_id}." in poprawne.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM dowod_wdt_eksportu").fetchone()[0] == 1
+
+
+@pokrywa_mutacje("zapisz_stawke_krajowa_ue")
+def test_stawka_po_odmowie_zapisuje_jeden_wiersz_tym_samym_tokenem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Odmowa (brak ceny netto albo brutto) nic nie zapisuje i zwalnia token.
+    Poprawiona stawka z tym samym tokenem wchodzi raz."""
+    csrf = zaloguj(klient, zegar)
+    faktura_id = _wdt(baza_ksiegowa, 1)
+    pola = {"csrf": csrf, "token_operacji": TOKEN, "faktura_id": str(faktura_id), "stawka": "8"}
+    odmowa = klient.post("/vat-ue/stawka-krajowa", data={**pola, "cena": ""})
+    assert "Podaj, czy cena pozycji jest netto czy brutto" in odmowa.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
+
+    poprawne = klient.post("/vat-ue/stawka-krajowa", data={**pola, "cena": "netto"})
+    assert f"Stawka krajowa 8 zapisana dla faktury {faktura_id}." in poprawne.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 1

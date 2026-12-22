@@ -1918,7 +1918,8 @@ def _brak_jpk_vat(
     `None`, gdy status jest znany (także wtedy, gdy VAT nie dotyczy) albo gdy reguła już minęła
     po `koniec`. Zgadnięty miesięczny JPK_V7 byłby dokładnie tym, czego program nie wpisuje."""
     okres = _okres_najblizszego_jpk(dzisiaj)
-    if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is not None:
+    dotyczy, powod = podatki_profil.jpk_dotyczy_okresu_z_powodem(cfg, conn, okres, cfg.data_rozpoczecia)
+    if dotyczy is not None:
         return None
     if koniec is not None and not terminarz_model.regula_obowiazuje_do(
         terminarz_model.REGULA_JPK_VAT, dzisiaj, koniec
@@ -1930,6 +1931,7 @@ def _brak_jpk_vat(
         zdanie=(
             f"Profil podatkowy nie mówi, czy za {okres} firma jest czynnym podatnikiem VAT, a od tego "
             "zależy, czy składa JPK_V7 i wpłatę VAT. Program nie wpisuje terminu zgadywanego."
+            + (f" Przyczyna: {powod}" if powod else "")
         ),
         cel_nawigacji="Podatki i deklaracje",
         naprawa=_NAPRAWA_PROFILU,
@@ -3515,17 +3517,49 @@ def _pozycje_rat_decyzji(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Pozyc
     return tuple(pozycje)
 
 
+#: Kanał, którym odnotowuje się złożenie korekty JPK z kwotą P_51 przez `zlozenia dodaj` (`ZLOZENIA_KANALY`).
+#: Kanał `jpk_v7m` nie jest w tej liście, więc korekty JPK_V7M odnotowuje się jako e-Deklaracje.
+_KANAL_KOREKTY_JPK: dict[str, str] = {"JPK_V7M": "edeklaracje", "JPK_V7K": "jpk_v7k"}
+
+
+def _naprawa_kwoty_korekty(nadplata: uslugi_nadplaty.Nadplata) -> str:
+    """Kwota P_51 korekty idzie przez rejestr złożeń, a nie przez deklarację: `jpk v7m` nie niesie kwoty złożenia
+    odnotowanego poza programem. Okres bez miesiąca (sam rok, brak) nie może zamknąć pozycji samą korektą: nadpłatę
+    liczy się z dwóch złożeń z tym samym okresem RRRR-MM, więc odnotowuje się oba. Różne kwoty z jednego dnia to błąd do
+    odrzucenia, a nie brak do dopisania."""
+    kanal = _KANAL_KOREKTY_JPK[nadplata.rodzaj]
+    if nadplata.kwota_sprzeczna:
+        return (
+            f"Złożenia korekty z {nadplata.korekta_zlozona:%d.%m.%Y} podają różne kwoty P_51: sprawdź je poleceniem "
+            f"python -m eliczydlo zlozenia lista --okres {nadplata.okres}, a błędny wpis odrzuć: "
+            "python -m eliczydlo zlozenia status --id <id> --status odrzucone."
+        )
+    if len(nadplata.okres) != 7:
+        return (
+            "Odnotuj z okresem RRRR-MM złożenie pierwotne i korektę, w korekcie z kwotą P_51: "
+            f"python -m eliczydlo zlozenia dodaj --kanal {kanal} --rodzaj {nadplata.rodzaj} --okres <RRRR-MM> "
+            f"--zlozono {nadplata.pierwotna_zlozona.isoformat()}; "
+            f"python -m eliczydlo zlozenia dodaj --kanal {kanal} --rodzaj {nadplata.rodzaj} --okres <RRRR-MM> "
+            f"--zlozono {nadplata.korekta_zlozona.isoformat()} --kwota <P_51>."
+        )
+    return (
+        "Odnotuj złożenie korekty z kwotą P_51: python -m eliczydlo zlozenia dodaj "
+        f"--kanal {kanal} --rodzaj {nadplata.rodzaj} --okres {nadplata.okres} "
+        f"--zlozono {nadplata.korekta_zlozona.isoformat()} --kwota <P_51>."
+    )
+
+
 def _pozycje_nadplat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     """Zwrot nadpłaty z korekty JPK_V7M (art. 77 § 1 OP) z terminem, po kwocie z deklaracji."""
     pozycje: list[PozycjaSkrzynki] = []
     for nadplata in uslugi_nadplaty.pozycje(conn):
         if nadplata.termin is None:
-            # Nieaktualne obniżenie naprawia się usunięciem wpisu; brak deklaracji po korekcie — jej złożeniem.
+            # Nieaktualne obniżenie naprawia się usunięciem wpisu; brak kwoty P_51 korekty — jej odnotowaniem z kwotą.
             naprawa = (
                 "Usuń nieaktualne obniżenie (podatki rachunek-vat obnizenie-usun --id z obnizenie-lista) i wpisz je "
                 "ponownie z bieżącą kwotą."
                 if nadplata.obnizenie_nieaktualne
-                else "Zapisz deklarację po korekcie (jpk v7m --okres), aby program znał kwotę."
+                else _naprawa_kwoty_korekty(nadplata)
             )
             pozycje.append(
                 PozycjaSkrzynki(

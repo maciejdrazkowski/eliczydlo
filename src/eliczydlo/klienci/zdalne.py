@@ -140,6 +140,9 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         # Czysta funkcja: zamienia pole GTU z formularza faktury na kody, bez bazy i bez zapisu.
         "kody_gtu_z_formularza",
         "pozycje_wywozu_ue",
+        # Opis przed skasowaniem nabycia albo wycofaniem dowodu: tylko odczyt, okno pyta przed zapisem.
+        "opis_nabycia_do_potwierdzenia_ue",
+        "opis_dowodu_do_potwierdzenia_ue",
         # Lista otwartych wysyłek czyta kopię bazy; okno i strona pokazują ją przed przejęciem, powrotem albo ustaniem.
         "otwarte_call_off",
         # Przejęcia i powroty z numerami do anulowania: okno pokazuje je przed anulowaniem zdarzenia call-off.
@@ -647,6 +650,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "wpisz_pojazd_vat",
     "uzupelnij_zrodlo_proporcji_vat",
     "zapisz_dane_srodka_vat",
+    "zapisz_dane_srodka_nabycia_vat",
     "zmiana_przeznaczenia_vat",
     "popraw_oddanie_korekty_vat",
     "zastosuj_ulge_zle_dlugi_vat",
@@ -705,9 +709,10 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_wnt_ue",
     "zapisz_import_ue",
     "zapisz_dowod_wdt_ue",
+    "zapisz_korekte_nabycia_ue",
+    "usun_nabycie_ue",
     "zapisz_stawke_krajowa_ue",
     "ustaw_odliczenie_nabycia_ue",
-    "usun_nabycie_ue",
     "wycofaj_nabycie_ue",
     "wycofaj_dowod_ue",
     "ustaw_odliczenie_zakupu_zagranicznego",
@@ -873,6 +878,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "wystaw_fakture_z_planu",
         "wznow_plan_faktury",
         "wykonaj_ksef_dosylke",
+        "usun_nabycie_ue",
+        "wycofaj_dowod_ue",
         "ponow_wysylke_zapisanej",
         "wykonaj_ksef_identyfikator_zbiorczy",
         "wyslij_jpk_v7k",

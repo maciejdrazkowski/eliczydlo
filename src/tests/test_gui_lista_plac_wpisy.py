@@ -182,9 +182,33 @@ def _pozycja_listy(**pola):
     return SimpleNamespace(**dane)
 
 
-def _ekran_z_pozycja(qtbot, pozycja):
-    ekran = ekran_lista.EkranListaPlac(SimpleNamespace(firma_nip="1234567890"), object())
+@pytest.fixture
+def watek_pusty(qtbot, tmp_path, pomost_zadan):
+    """Prawdziwy wątek bazy na pustej bazie, jak w test_gui_lista_plac.py. Ekran podłącza `wynik_gotowy`,
+    rejestruje `router_bledow` i przy starcie czyta listy przez powłokę (`ustaw_powloke`), więc atrapa się nie nadaje."""
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "firma": {"nazwa": "Testowa Spółka", "nip": NIP_TESTOWY, "forma_prawna": "sp_zoo"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+        },
+    )
+    watek = WatekBazy(cfg, tmp_path / "test.db")
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _ekran_z_pozycja(qtbot, watek_pusty, pozycja):
+    cfg, watek = watek_pusty
+    ekran = ekran_lista.EkranListaPlac(cfg, watek)
     qtbot.addWidget(ekran)
+    # Odczyty startowe wracają z wątku. Czekamy na nie, zanim test podmieni dane ekranu.
+    qtbot.waitUntil(lambda: not ekran._oczekiwane, timeout=5000)
     ekran._zaznaczona_lista = lambda: SimpleNamespace(id=7, numer="11/2026", status=ekran_lista.STATUS_ROBOCZY)
     ekran._umowy = (SimpleNamespace(id=1, imie="Anna", nazwisko="Testowa", rodzaj="umowa_o_prace"),)
     ekran._pozycje = (pozycja,)
@@ -192,26 +216,28 @@ def _ekran_z_pozycja(qtbot, pozycja):
     return ekran
 
 
-def test_kolumna_rodzaj_pokazuje_rodzaj_pozycji_a_brak_z_numerem(qtbot):
+def test_kolumna_rodzaj_pokazuje_rodzaj_pozycji_a_brak_z_numerem(qtbot, watek_pusty):
     """Uwaga 18. Kolumna „Rodzaj” bierze rodzaj z pozycji (z chwili naliczenia), nie z karty osoby. Pozycja bez
     rodzaju (sprzed migracji 0343) pokazuje „brak (wpisz)” z numerem, żeby wiadomo było, którą wpisać.
     Karta osoby to umowa o pracę, a pozycja z umową zlecenia: w kolumnie ma być zlecenie."""
-    ekran = _ekran_z_pozycja(qtbot, _pozycja_listy(rodzaj_umowy="umowa_zlecenia"))
+    ekran = _ekran_z_pozycja(qtbot, watek_pusty, _pozycja_listy(rodzaj_umowy="umowa_zlecenia"))
     # Kolumna 0 to „Nr”, 1 to osoba, 2 to rodzaj.
     assert ekran._tabela_pozycji.item(0, 2).text() == "Umowa zlecenia"
 
-    ekran = _ekran_z_pozycja(qtbot, _pozycja_listy(id=22, rodzaj_umowy=None))
+    # Drugi ekran na tym samym wątku rejestrowałby te same `id` w routerze, więc pozycję podmienia ten sam ekran.
+    ekran._pozycje = (_pozycja_listy(id=22, rodzaj_umowy=None),)
+    ekran._pokaz_pozycje()
     assert ekran._tabela_pozycji.item(0, 2).text() == "brak (wpisz), pozycja nr 22"
 
 
-def test_dialog_rodzaju_bez_wyboru_odmawia_i_nic_nie_wysyla(qtbot, monkeypatch):
+def test_dialog_rodzaju_bez_wyboru_odmawia_i_nic_nie_wysyla(qtbot, monkeypatch, watek_pusty):
     """Uwaga 18. Dialog zaczyna od „— wybierz —”. Zatwierdzenie bez wyboru daje ostrzeżenie i nie wysyła polecenia."""
     ostrzezenia = _ostrzezenia(monkeypatch)
     monkeypatch.setattr(
         ekran_lista.QInputDialog, "getItem", lambda *a, **k: (ekran_lista._WYBIERZ_RODZAJ, True)
     )
     wyslane: list = []
-    ekran = _ekran_z_pozycja(qtbot, _pozycja_listy())
+    ekran = _ekran_z_pozycja(qtbot, watek_pusty, _pozycja_listy())
     ekran._tabela_pozycji.setCurrentCell(0, 0)
     ekran._kontekst = SimpleNamespace(wyslij=lambda *a, **k: wyslane.append(a))
 
@@ -221,33 +247,42 @@ def test_dialog_rodzaju_bez_wyboru_odmawia_i_nic_nie_wysyla(qtbot, monkeypatch):
     assert wyslane == []
 
 
-def test_dialog_rodzaju_przy_pozycji_z_rodzajem_daje_komunikat(qtbot, monkeypatch):
-    """Uwaga 18. Pozycja z rodzajem nie otwiera dialogu wyboru, tylko mówi, jaki rodzaj już ma i że polecenie go nie zmienia."""
-    komunikaty: list = []
-    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: komunikaty.append(a))
-    monkeypatch.setattr(
-        ekran_lista.QInputDialog, "getItem", lambda *a, **k: pytano.append(a) or ("", False)
-    )
+def test_dialog_rodzaju_przy_pozycji_z_rodzajem_pozwala_poprawic(qtbot, monkeypatch, watek_pusty):
+    """Uwaga 18 i commit 4b88d5523. Pozycja z rodzajem też otwiera wybór: rodzaj wpisany poleceniem da się poprawić
+    ze śladem w dzienniku. Zapis idzie tym samym poleceniem; odmowę (np. umowa o pracę na ryczałt) mówi usługa."""
     pytano: list = []
-    ekran = _ekran_z_pozycja(qtbot, _pozycja_listy(rodzaj_umowy="umowa_o_prace"))
+    monkeypatch.setattr(
+        ekran_lista.QInputDialog, "getItem", lambda *a, **k: pytano.append(a) or ("Umowa zlecenia", True)
+    )
+    wyslane: list = []
+    ekran = _ekran_z_pozycja(qtbot, watek_pusty, _pozycja_listy(rodzaj_umowy="umowa_o_prace"))
     ekran._tabela_pozycji.setCurrentCell(0, 0)
+    ekran._kontekst = SimpleNamespace(
+        wyslij=lambda watek, id_polecenia, polecenie, **kwargi: wyslane.append((id_polecenia, polecenie, kwargi))
+    )
 
     ekran._rodzaj_pozycji()
 
-    assert pytano == []
-    assert len(komunikaty) == 1
-    assert "Umowa o pracę" in komunikaty[0][2]
+    assert len(pytano) == 1
+    assert len(wyslane) == 1
+    id_polecenia, polecenie, kwargi = wyslane[0]
+    assert id_polecenia == ekran_lista._POL_RODZAJ_POZYCJI
+    assert polecenie is ekran_lista.polecenia.ustaw_rodzaj_pozycji_listy_plac
+    assert kwargi["pozycja_id"] == 21
+    assert kwargi["rodzaj"] == "umowa_zlecenia"
 
 
-def test_rodzaj_pozycji_jest_w_routerze_bledow_okna(qtbot):
+def test_rodzaj_pozycji_jest_w_routerze_bledow_okna(qtbot, monkeypatch, watek_pusty):
     """Uwaga 16. Polecenie rodzaju pozycji bez obsługi w routerze zostawia zasłonę po odmowie i nie odświeża
     po sukcesie. Okno rejestruje błąd tego polecenia w routerze, tak jak pozostałe zapisy listy."""
+    cfg, watek = watek_pusty
     zarejestrowane: dict = {}
-    watek = SimpleNamespace(
-        router_bledow=SimpleNamespace(zarejestruj=lambda id_polecenia, obsluga: zarejestrowane.setdefault(id_polecenia, obsluga)),
-        wynik_gotowy=SimpleNamespace(connect=lambda *_: None),
+    monkeypatch.setattr(
+        watek.router_bledow,
+        "zarejestruj",
+        lambda id_polecenia, obsluga: zarejestrowane.setdefault(id_polecenia, obsluga),
     )
-    ekran = ekran_lista.EkranListaPlac(SimpleNamespace(firma_nip="1234567890"), watek)
+    ekran = ekran_lista.EkranListaPlac(cfg, watek)
     qtbot.addWidget(ekran)
 
     assert ekran_lista._POL_RODZAJ_POZYCJI in zarejestrowane

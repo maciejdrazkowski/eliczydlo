@@ -1344,7 +1344,12 @@ def _dzielo_z_prawami_autorskimi_i_pracownik(cfg, conn, kontekst) -> tuple[int, 
     Zwraca (umowa pracownika, umowa dzieła)."""
     _stopa(cfg, conn, kontekst)
     pracownik = _umowa(cfg, conn, kontekst)
-    dzielo = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_dzielo", kup="tworca")
+    # Od kwoty należności zależy ryczałt, a ryczałt nie łączy się z udziałem z praw autorskich. Umowa dzieła
+    # podaje więc odpowiedź, że należność nie jest określona: pozycja idzie skalą (art. 30 ust. 1 pkt 5a).
+    dzielo = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_dzielo", kup="tworca",
+        naleznosc_nieokreslona=True,
+    )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=pracownik, brutto_tekst="6000,00"
@@ -1384,7 +1389,10 @@ def test_dzielo_z_prawami_autorskimi_pomija_tylko_te_osobe_i_mowi_dlaczego(tmp_p
 def test_gdy_wszystkie_osoby_pominiete_wynik_to_odmowa_z_nazwiskiem_i_powodem(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
-    dzielo = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_dzielo", kup="tworca")
+    dzielo = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_dzielo", kup="tworca",
+        naleznosc_nieokreslona=True,
+    )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=dzielo,

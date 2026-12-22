@@ -703,8 +703,11 @@ def odrzuc_numer_zajety(
                 )
             }
 
+        # Zapis jest lokalny i idzie w jednej transakcji, a każda odmowa pada przed jej zatwierdzeniem. Odmowa zależy od
+        # stanu próby, który może się zmienić (dosyłka dostaje 440), więc to samo wysłanie ma się wtedy wykonać.
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, "ksef_odrzuc_numer_zajety", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
     return odpowiedz_operacji(request, "Odrzucenie numeru zajętego", wynik, stan_operacji)
 

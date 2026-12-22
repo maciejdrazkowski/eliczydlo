@@ -76,12 +76,13 @@ def vat_ue(request: Request, okres: str = "", faktura: str = "") -> Response:
             "token_odnotuj": operacje.nowy_token(),
             "token_wnt": operacje.nowy_token(),
             "token_odliczenie": operacje.nowy_token(),
-            "token_usun": operacje.nowy_token(),
             "token_wycofaj_nabycie": operacje.nowy_token(),
             "token_wycofaj_dowod": operacje.nowy_token(),
             "token_import": operacje.nowy_token(),
             "token_dowod": operacje.nowy_token(),
             "token_stawka_krajowa": operacje.nowy_token(),
+            "token_korekta": operacje.nowy_token(),
+            "token_usun_nabycie": operacje.nowy_token(),
             "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
             "pojazd_udzial": rejestr_regul.procent_tekst(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, kon.teraz.date()),
         }
@@ -100,6 +101,9 @@ def generuj(
         )
         return polecenia.wydruk_kontrolny_vat_ue(wynik).splitlines()
 
+    # Odmowa domeny (brak dowodu WDT, brak zmian, informacja już złożona) pada przed wierszem albo cofa transakcję,
+    # więc token się zwalnia i poprawiony formularz z tym samym tokenem wytwarza plik. Padnięcie zapisu pliku po
+    # commicie to `PlikWynikuError` (BazaError): wiersz już jest, więc flaga go nie zwalnia i token zostaje niepewny.
     return uruchom(
         request,
         EKRAN,
@@ -109,6 +113,8 @@ def generuj(
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={napis}",
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
+        id_tokenu="tok-vat-ue-generuj",
     )
 
 
@@ -135,6 +141,7 @@ def odnotuj(
         )
         return [f"Odnotowano złożenie informacji za {napis} w rejestrze (wpis {wpis_id})."]
 
+    # Odmowa (zły skrót, brak informacji) nie zostawia wpisu: wszystko idzie w transakcji, która się cofa.
     return uruchom(
         request,
         EKRAN,
@@ -144,6 +151,7 @@ def odnotuj(
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={napis}",
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -165,6 +173,7 @@ def nabycie_wnt(
     tabela: str = Form(""),
     proporcja_szacunkowa: str = Form(""),
     srodek_trwaly: str = Form(""),
+    potwierdzam_korekte_jpk: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         wynik = polecenia.zapisz_wnt_ue(
@@ -185,12 +194,14 @@ def nabycie_wnt(
             srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: WNT"),
             proporcja_szacunkowa=proporcja_szacunkowa or None,
+            potwierdzono_korekte_jpk=potwierdzam_korekte_jpk == "tak",
         )
         return [
             f"WNT zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
-            f"{wynik.opis_odliczenia}. Id nabycia: {wynik.id}."
+            f"{wynik.opis_odliczenia}. Id nabycia: {wynik.id}.{wynik.uwaga_jpk}"
         ]
 
+    # Odmowa przed wpisem albo w wycofanej transakcji: nic nie zostaje, więc poprawiony formularz wraca z tym tokenem.
     return uruchom(
         request,
         EKRAN,
@@ -200,6 +211,7 @@ def nabycie_wnt(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -215,6 +227,7 @@ def nabycie_import(
     odliczenie: str = Form(""),
     proporcja_szacunkowa: str = Form(""),
     srodek_trwaly: str = Form(""),
+    potwierdzam_korekte_jpk: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         wynik = polecenia.zapisz_import_ue(
@@ -229,12 +242,14 @@ def nabycie_import(
             srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: import art. 33a"),
             proporcja_szacunkowa=proporcja_szacunkowa or None,
+            potwierdzono_korekte_jpk=potwierdzam_korekte_jpk == "tak",
         )
         return [
             f"Import zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
-            f"{wynik.opis_odliczenia}. Id nabycia: {wynik.id}."
+            f"{wynik.opis_odliczenia}. Id nabycia: {wynik.id}.{wynik.uwaga_jpk}"
         ]
 
+    # Odmowa przed wpisem albo w wycofanej transakcji: nic nie zostaje, więc poprawiony formularz wraca z tym tokenem.
     return uruchom(
         request,
         EKRAN,
@@ -244,6 +259,7 @@ def nabycie_import(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -254,6 +270,7 @@ def stawka_krajowa(
     faktura_id: str = Form(""),
     stawka: str = Form(""),
     stawki_pozycji: str = Form(""),
+    cena: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         if not faktura_id.strip().isdigit():
@@ -266,6 +283,7 @@ def stawka_krajowa(
             kon.conn,
             int(faktura_id),
             stawka or None,
+            cena=cena or None,
             stawki_pozycji=stawki_pozycji,
             kontekst=kon.kontekst("vat-ue: stawka krajowa"),
         )
@@ -273,6 +291,7 @@ def stawka_krajowa(
             return [f"Stawki krajowe zapisane dla pozycji faktury {faktura_id.strip()}."]
         return [f"Stawka krajowa {stawka} zapisana dla faktury {faktura_id.strip()}."]
 
+    # Odmowa przed zapisem albo w wycofanej transakcji: nic nie zostaje, więc poprawiony formularz wraca z tym tokenem.
     return uruchom(
         request,
         EKRAN,
@@ -282,6 +301,7 @@ def stawka_krajowa(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -303,7 +323,7 @@ def nabycie_usun(
             int(nabycie_id),
             kontekst=kon.kontekst("vat-ue: usunięcie nabycia"),
         )
-        return [f"Usunięto nabycie {nabycie_id.strip()} za {okres}."]
+        return [f"Usunięto nabycie {nabycie_id.strip()} za {okres}; pełny wiersz jest w dzienniku."]
 
     # Odmowa przed usunięciem (złożona informacja albo JPK) nic nie zmienia, więc token wraca do poprawki.
     return uruchom(
@@ -315,6 +335,7 @@ def nabycie_usun(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -351,6 +372,7 @@ def nabycie_wycofaj(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -386,6 +408,7 @@ def dowod_wycofaj(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -404,7 +427,7 @@ def nabycie_odliczenie(
                 "Podaj id nabycia (liczbę) z komunikatu odmowy przed zapisem prawa do odliczenia.",
                 kod="vat_ue.nabycie_id",
             )
-        polecenia.ustaw_odliczenie_nabycia_ue(
+        uwaga = polecenia.ustaw_odliczenie_nabycia_ue(
             kon.cfg,
             kon.conn,
             int(nabycie_id),
@@ -413,8 +436,9 @@ def nabycie_odliczenie(
             kontekst=kon.kontekst("vat-ue: prawo do odliczenia"),
             proporcja_szacunkowa=proporcja_szacunkowa or None,
         )
-        return [f"Prawo do odliczenia zapisane dla nabycia {nabycie_id.strip()}."]
+        return [f"Prawo do odliczenia zapisane dla nabycia {nabycie_id.strip()}.{uwaga}"]
 
+    # Odmowa przed zmianą albo w wycofanej transakcji: nic nie zostaje, więc poprawiony formularz wraca z tym tokenem.
     return uruchom(
         request,
         EKRAN,
@@ -424,6 +448,52 @@ def nabycie_odliczenie(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/korekta-nabycia")
+def korekta_nabycia(
+    request: Request,
+    token_operacji: str = Form(""),
+    nabycie_id: str = Form(""),
+    dowod: str = Form(""),
+    data_wystawienia: str = Form(""),
+    kwota: str = Form(""),
+    przyczyna_od_wystawienia: str = Form(""),
+    data_przyczyny: str = Form(""),
+    potwierdzam_korekte_jpk: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        if not nabycie_id.strip().isdigit():
+            raise VatUeError(
+                "Podaj id nabycia pierwotnego (liczbę) przed zapisem korekty.",
+                kod="vat_ue.nabycie_id",
+            )
+        wynik = polecenia.zapisz_korekte_nabycia_ue(
+            kon.cfg,
+            kon.conn,
+            int(nabycie_id),
+            dowod,
+            data_wystawienia,
+            kwota,
+            przyczyna_od_wystawienia=przyczyna_od_wystawienia or None,
+            data_przyczyny=data_przyczyny or None,
+            potwierdzono_korekte_jpk=potwierdzam_korekte_jpk == "tak",
+            kontekst=kon.kontekst("vat-ue: korekta nabycia"),
+        )
+        return [f"Korekta zapisana w okresie {wynik.okres} (wiersz id {wynik.id}).{wynik.uwaga_jpk}"]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_korekta_nabycia",
+        tytul="Korekta nabycia z UE",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -453,6 +523,7 @@ def dowod_wdt(
         )
         return [f"Dowód wywozu zapisany dla faktury {faktura_id.strip()}."]
 
+    # Odmowa przed wpisem albo w wycofanej transakcji: nic nie zostaje, więc poprawiony formularz wraca z tym tokenem.
     return uruchom(
         request,
         EKRAN,
@@ -462,4 +533,5 @@ def dowod_wdt(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
