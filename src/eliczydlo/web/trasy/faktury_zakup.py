@@ -1489,9 +1489,14 @@ def rr_dodaj_rolnika(
             return {"wynik": f"Zapisano rolnika {rolnik_id}: {nazwa}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "rr_rolnik", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "rr_rolnik",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(request, "Rolnik VAT RR", wynik, stan, odnow_token="tok-rr-rolnik")
+    return odpowiedz_operacji(request, "Rolnik VAT RR", wynik, stan)
 
 
 @router.post("/faktury-zakup/rr/rolnik/zmien")
@@ -1528,9 +1533,14 @@ def rr_zmien_rolnika(
             return {"wynik": f"Zmieniono rolnika {id_rolnika}: adres, rachunek i wskazanie w KSeF."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "rr_zmien_rolnika", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "rr_zmien_rolnika",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(request, "Zmiana rolnika VAT RR", wynik, stan, odnow_token="tok-rr-zmien-rolnika")
+    return odpowiedz_operacji(request, "Zmiana rolnika VAT RR", wynik, stan)
 
 
 @router.post("/faktury-zakup/rr/wystaw")
@@ -1582,9 +1592,14 @@ def rr_wystaw(
             return {"wynik": f"Wystawiono fakturę VAT RR {wynik.numer} (id {wynik.id})."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "rr_wystaw", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "rr_wystaw",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(request, "Wystawienie faktury VAT RR", wynik, stan, odnow_token="tok-rr-wystaw")
+    return odpowiedz_operacji(request, "Wystawienie faktury VAT RR", wynik, stan)
 
 
 @router.post("/faktury-zakup/rr/zaplac")
@@ -1629,11 +1644,14 @@ def rr_zaplac(
             return {"wynik": f"Zapłacono fakturę VAT RR {wynik.numer}: {wynik.powod}. {zwrot_w_kpir}"}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "rr_zaplac", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "rr_zaplac",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(
-        request, "Zapłata faktury VAT RR", wynik, stan, odnow_token=f"tok-rr-zaplac-{numer_rr}"
-    )
+    return odpowiedz_operacji(request, "Zapłata faktury VAT RR", wynik, stan)
 
 
 @router.post("/faktury-zakup/rr/korekta")
@@ -1681,11 +1699,14 @@ def rr_korekta(
             }
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "rr_korekta", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "rr_korekta",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(
-        request, "Korekta faktury VAT RR", wynik, stan, odnow_token=f"tok-rr-korekta-{numer_rr}"
-    )
+    return odpowiedz_operacji(request, "Korekta faktury VAT RR", wynik, stan)
 
 
 @router.post("/faktury-zakup/rr/cofnij-zaplate")
@@ -1713,11 +1734,14 @@ def rr_cofnij_zaplate(request: Request, token_operacji: str = Form(""), faktura_
             return {"wynik": f"Cofnięto zapłatę faktury VAT RR {wynik.numer}: {storno}"}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "rr_cofnij_zaplate", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "rr_cofnij_zaplate",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(
-        request, "Cofnięcie zapłaty faktury VAT RR", wynik, stan, odnow_token=f"tok-rr-cofnij-{numer_rr}"
-    )
+    return odpowiedz_operacji(request, "Cofnięcie zapłaty faktury VAT RR", wynik, stan)
 
 
 @router.post("/faktury-zakup/rr/rozlicz-korekte")
@@ -1764,11 +1788,14 @@ def rr_rozlicz_korekte(
             return {"wynik": f"Rozliczono korektę VAT RR {wynik.numer} ({wynik.rodzaj}): {skutek}"}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "rr_rozlicz_korekte", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "rr_rozlicz_korekte",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(
-        request, "Rozliczenie korekty VAT RR", wynik, stan, odnow_token=f"tok-rr-rozlicz-{numer_korekty}"
-    )
+    return odpowiedz_operacji(request, "Rozliczenie korekty VAT RR", wynik, stan)
 
 
 @router.post("/faktury-zakup/{faktura_id}/zadekretuj")
