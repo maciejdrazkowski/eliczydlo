@@ -342,6 +342,7 @@ def zapisz_pit8ar(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 

@@ -159,3 +159,27 @@ def test_powtorka_pobrania_pit8ar_z_tym_samym_tokenem_oddaje_plik_z_nowymi_kwota
     assert drugi.content != pierwszy.content
     assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(2,)]
     assert liczba_dziennika(ustawienia, "pit8ar_zapisany") == 2
+
+
+@pokrywa_mutacje("zapisz_pit8ar")
+def test_odmowa_zapisu_pit8ar_zwalnia_token_i_poprawka_przechodzi_tym_samym_tokenem(
+    klient, konto, csrf_sesji, ustawienia, monkeypatch
+):
+    # Wiersz 14, marzec 2025: 1 000,00 zł to 190 zł. Zapis bez odpowiedzi o terminowości to odmowa z miesiącem 03.
+    # Odmowa przychodzi przed zapisem, więc token się zwalnia: poprawiony formularz z tym samym tokenem zapisuje
+    # plik, a nie wraca stara odmowa.
+    monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku2025)
+    _post(klient, csrf_sesji, "/pit8ar/wpisz", rok="2025", wiersz="14", miesiac="3", kwota="1000,00")
+
+    odmowa = _post(klient, csrf_sesji, "/pit8ar/zapisz", rok="2025")
+
+    assert "komunikat-blad" in odmowa.text, odmowa.text
+    assert "Za miesiące 03 (2025 r.) nie ma zapisanej wpłaty PIT-8AR" in tekst_widoczny(odmowa.text), odmowa.text
+    assert liczba_dziennika(ustawienia, "pit8ar_zapisany") == 0
+
+    poprawka = _post(klient, csrf_sesji, "/pit8ar/zapisz", rok="2025", terminowo="03:tak")
+
+    assert "komunikat-blad" not in poprawka.text, poprawka.text
+    assert "Zapisano PIT-8AR za 2025 r." in tekst_widoczny(poprawka.text), poprawka.text
+    assert liczba_dziennika(ustawienia, "pit8ar_zapisany") == 1
+    assert len(list(ustawienia.cfg.sciezka("biezace").rglob("*PIT-8AR*.xml"))) == 1
