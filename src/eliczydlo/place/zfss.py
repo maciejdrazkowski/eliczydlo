@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 
 from eliczydlo.podatki import rejestr_regul
 
@@ -107,7 +107,9 @@ def odpis(
     kwota = (podstawa * procent * etaty_przecietne).quantize(_GROSZ, rounding=ROUND_HALF_UP)
     if kwota == 0:
         return bez_odpisu(rok, etaty_przecietne, "przeciętna liczba etatów wynosi zero, odpis nie powstaje")
-    pierwsza = (kwota * procent_raty).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    # Pierwsza rata zaokrąglana w górę do grosza: art. 6 ust. 2 wymaga co najmniej 75 % do 31 maja, więc ułamek
+    # grosza nie może zejść poniżej minimum. Druga rata to reszta, więc obie sumują się do kwoty odpisu.
+    pierwsza = (kwota * procent_raty).quantize(_GROSZ, rounding=ROUND_CEILING)
     zwiazek = not obowiazkowy and etaty_na_1_stycznia >= _PROG_NA_WNIOSEK_ZWIAZKU
     return Odpis(
         rok=rok,

@@ -20,7 +20,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import oznacz_podmiot
-from tests.test_place_lista import _cfg, _historia_12, _stopa, _umowa
+from tests.test_place_lista import BRUTTO_PODSTAWA_6000, _cfg, _historia_12, _stopa, _umowa
 from tests.test_zus_kedu_platnika import _zasilek
 
 
@@ -45,6 +45,61 @@ def _zasilek_313(cfg, conn, kontekst, umowa_id: int, miesiac: str, od: str, do: 
             okres_do_tekst=do,
         ),
     )
+
+
+#: Podstawa 6000 zł za każdy wpis kwietnia–października 2026: dwanaście miesięcy przed każdym miesiącem (art. 36 ust. 1).
+MIESIACE_PODSTAWY_2026 = [f"2025-{m:02d}" for m in range(4, 13)] + [f"2026-{m:02d}" for m in range(1, 10)]
+
+
+def _podstawa_6000(cfg, conn, kontekst, umowa_id: int) -> None:
+    for miesiac in MIESIACE_PODSTAWY_2026:
+        lista_id = uslugi_place.utworz_liste_plac(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            miesiac_tekst=miesiac,
+            data_wyplaty_tekst=uslugi_place.termin_wyplaty_wynagrodzenia(miesiac).isoformat(),
+            numer_tekst=f"podstawa {miesiac}",
+        )
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst=BRUTTO_PODSTAWA_6000,
+        )
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def test_umowa_b_po_umowie_a_liczy_dni_z_obu_i_odmawia_z_pozostalymi_dniami(tmp_path, conn, kontekst):
+    # Ręcznie: umowa A do 30.09.2026, zasiłek 313 od 15.04: 16 (15–30.04) + 31 (maj) + 30 (czerwiec) + 31 (lipiec)
+    # + 31 (sierpień) + 30 (wrzesień) = 169 dni. Umowa B od 1.10.2026 (ta sama osoba, przerwa 0 dni). Wpis 1–31.10
+    # to 169 + 31 = 200 > 182: odmowa, zostaje 182 − 169 = 13 dni. Wpis 1–13.10 (13 dni) daje 182: wolno.
+    # Kolejny dzień, 14.10, daje 183: odmowa, zostaje 0 dni.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa_a = _umowa(cfg, conn, kontekst, od="2025-01-01", do="2026-09-30")
+    _podstawa_6000(cfg, conn, kontekst, umowa_a)
+    umowa_b = _umowa(cfg, conn, kontekst, od="2026-10-01")
+    for miesiac, od, do in (
+        ("2026-04", "2026-04-15", "2026-04-30"),
+        ("2026-05", "2026-05-01", "2026-05-31"),
+        ("2026-06", "2026-06-01", "2026-06-30"),
+        ("2026-07", "2026-07-01", "2026-07-31"),
+        ("2026-08", "2026-08-01", "2026-08-31"),
+        ("2026-09", "2026-09-01", "2026-09-30"),
+    ):
+        _zasilek_313(cfg, conn, kontekst, umowa_a, miesiac, od, do)
+    liczba = "SELECT COUNT(*) FROM nieobecnosc_zus_rsa WHERE kod_swiadczenia = '313'"
+    assert conn.execute(liczba).fetchone()[0] == 6
+
+    with pytest.raises(NieprawidloweDaneError, match="Pozostało 13 dni") as odmowa:
+        _zasilek_313(cfg, conn, kontekst, umowa_b, "2026-10", "2026-10-01", "2026-10-31")
+    assert odmowa.value.kod == "place.okres_zasilkowy"
+    assert conn.execute(liczba).fetchone()[0] == 6
+
+    _zasilek_313(cfg, conn, kontekst, umowa_b, "2026-10", "2026-10-01", "2026-10-13")
+    assert conn.execute(liczba).fetchone()[0] == 7
+
+    with pytest.raises(NieprawidloweDaneError, match="Pozostało 0 dni"):
+        _zasilek_313(cfg, conn, kontekst, umowa_b, "2026-10", "2026-10-14", "2026-10-14")
+    assert conn.execute(liczba).fetchone()[0] == 7
 
 
 def test_okres_zasilkowy_od_2027_liczy_niezdolnosci_z_poprzedniej_umowy(tmp_path, conn, kontekst):
