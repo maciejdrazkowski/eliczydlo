@@ -248,6 +248,85 @@ def test_import_mt940_z_ekranu_mutuje_i_pokazuje_wynik(qtbot, watek_gotowy, monk
     conn.close()
 
 
+def test_import_mt940_pokazuje_tytul_mt940(qtbot, watek_gotowy, monkeypatch):
+    # Wynik importu MT940 nosi tytuł MT940: okno z tytułem CSV myliło, który import się wykonał.
+    cfg, watek, _ = watek_gotowy
+    tytuly: list[str] = []
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda *args, **kwargs: (str(FIXTURE_MT940), "Wyciąg MT940 (*.mt940 *.sta)"),
+    )
+    monkeypatch.setattr(QMessageBox, "information", lambda parent, tytul, tekst, *a, **kw: tytuly.append(tytul))
+
+    ekran = EkranBank(cfg, watek)
+    ekran._importuj_mt940()
+    qtbot.waitUntil(lambda: bool(tytuly), timeout=5000)
+    assert tytuly == ["Import wyciągu MT940"]
+
+
+def test_zwrot_zaliczki_bez_wpisanego_id_odmawia_i_nic_nie_wysyla(qtbot, watek_gotowy, monkeypatch):
+    # Pusty numer nie jest cichą jedynką: okno odmawia i nic nie idzie do usługi.
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    zlecenia: list[dict] = []
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("", True))
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, tytul, tekst, *a, **kw: ostrzezenia.append(tekst))
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecenia.append(k))
+
+    ekran._zaliczka_z_wyciagu()
+
+    assert zlecenia == []
+    assert len(ostrzezenia) == 1
+
+
+def test_zwrot_zaliczki_wysyla_wpisane_numery(qtbot, watek_gotowy, monkeypatch):
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    odpowiedzi = iter([("12", True), ("7", True)])
+    zlecenia: list[dict] = []
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecenia.append(k))
+
+    ekran._zaliczka_z_wyciagu()
+
+    assert [(z["pozycja_id"], z["faktura_id"]) for z in zlecenia] == [(12, 7)]
+
+
+def test_blad_pominietych_propozycji_wraca_do_ekranu_banku(qtbot, watek_gotowy, monkeypatch):
+    # Bez rejestracji błąd odczytu pominiętych szedł do domyślnego odbiorcy, a ekran zostawał zasłonięty.
+    from eliczydlo.gui.screens import bank as ekran_bank
+
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    pokazane: list[str] = []
+    monkeypatch.setattr(ekran_bank, "pokaz_blad_domenowy", lambda _ekran, wyjatek: pokazane.append(str(wyjatek)))
+    ekran._ustaw_zajety(True)
+
+    watek.router_bledow.obsluz(ekran_bank._POL_POMINIETE, RuntimeError("odczyt pominiętych"))
+
+    assert pokazane == ["odczyt pominiętych"]
+    assert not ekran._zaslona.isVisibleTo(ekran)
+
+
+def test_pokaz_zeruje_pominiete_z_poprzedniego_okresu(qtbot, watek_gotowy, monkeypatch):
+    # Pominięte propozycje poprzedniego okresu nie mogą dopisać się do etykiety nowego, zanim przyjdzie odczyt.
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    ekran._pominiete = (object(),)
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: None)
+    ekran._pole_okres.setText(OKRES)
+
+    ekran._pokaz()
+
+    assert ekran._pominiete == ()
+
+
 def test_bramka_krok2_pusta_gdy_brak_nierozliczonych(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek, _ = watek_gotowy
     ekran = EkranBank(cfg, watek)
