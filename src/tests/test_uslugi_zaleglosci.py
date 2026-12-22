@@ -15,12 +15,13 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import skladki_spoleczne as podatki_skladki
 from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from tests.conftest import oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow, zasiej_zus_wlasciciela
 
 DZIS = date(2026, 10, 27)
 
@@ -116,6 +117,18 @@ def _oplac_wszystko(cfg: Konfiguracja,
         ):
             if kwota > 0:
                 wplaty.zapisz(conn, rodzaj=rodzaj, data_wplaty=data_wplaty, okres=okres, kwota=kwota
+                )
+        if cfg.forma_prawna == "jdg":
+            # Składki społeczne właściciela JDG bez osób są za każdy miesiąc (art. 6 ust. 1 pkt 5 ustawy o SUS):
+            # płacimy to, co program liczy jako należne, tym samym rodzajem co odliczenie w zeznaniu.
+            naleznosc = podatki_skladki.odliczenie_miesiaca(conn, okres).odliczenie_pit
+            if naleznosc > 0:
+                wplaty.zapisz(
+                    conn,
+                    rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+                    data_wplaty=data_wplaty,
+                    okres=okres,
+                    kwota=naleznosc,
                 )
 
 
@@ -1572,3 +1585,41 @@ def test_dra_wlasciciela_za_miesiace_zawieszenia_w_calosci_nie_jest_zalegla(tmp_
     zlozenia = {z.okres for z in wynik.pozycje if z.obowiazek == "ZUS DRA" and z.czego_brak == "złożenie"}
     assert zlozenia & {"2027-01", "2027-02", "2027-03", "2027-04", "2027-05"} == set()
     assert "2026-12" in zlozenia
+
+
+def _cfg_jdg_2026(tmp_path) -> Konfiguracja:
+    return Konfiguracja(katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1), "status_vat": "niezarejestrowany"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+def test_jdg_bez_osob_zalega_skladki_spoleczne_wlasciciela_za_miesiac_bez_wplaty(tmp_path, conn):
+    # JDG bez pracowników płaci składki społeczne za każdy miesiąc (art. 6 ust. 1 pkt 5 ustawy o SUS), także gdy
+    # nie ma osób w kartotece. Składka za pełny miesiąc przy podstawie 5 652,00 zł to 1 788,29 zł (ręcznie policzona
+    # w test_podatki_skladki_wlasciciela.py, stała SKLADKA_SPOLECZNA_MIESIECZNA). Styczeń 2026 bez wpłaty, termin DRA
+    # 20.02.2026 (piątek). Dzisiaj 23.02.2026: pozycja 1 788,29 zł. Po wpłacie tej kwoty pozycji nie ma.
+    zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=(1,))
+    cfg = _cfg_jdg_2026(tmp_path)
+
+    def skladki(wynik):
+        return [(z.okres, z.brakuje) for z in wynik.pozycje if z.obowiazek == "ZUS DRA" and z.czego_brak == "wpłata"]
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 2, 23))
+    assert skladki(wynik) == [("2026-01", Decimal("1788.29"))]
+
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 2, 10),
+        okres="2026-01",
+        kwota=Decimal("1788.29"),
+    )
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 2, 23))
+    assert skladki(wynik) == []
