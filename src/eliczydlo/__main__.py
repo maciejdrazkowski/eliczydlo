@@ -17700,6 +17700,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     spolka_wspolnik_usun_parser.add_argument("--id", type=int, required=True, help="numer wspólnika z `spolka wspolnik lista`")
     spolka_wspolnik_sub.add_parser("lista", help="pokaż wspólników i udziały")
+    spolka_skladki_parser = spolka_sub.add_parser(
+        "skladki", help="składki wspólnika za miesiąc (społeczne i zdrowotna zapłacone), odliczane od dochodu w zaliczce"
+    )
+    spolka_skladki_sub = spolka_skladki_parser.add_subparsers(dest="spolka_skladki_polecenie")
+    spolka_skladki_zapisz_parser = spolka_skladki_sub.add_parser(
+        "zapisz", help="wpisz składki wspólnika za miesiąc (zero też trzeba wpisać)"
+    )
+    spolka_skladki_zapisz_parser.add_argument("--id", type=int, required=True, help="numer wspólnika z `spolka wspolnik lista`")
+    spolka_skladki_zapisz_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
+    spolka_skladki_zapisz_parser.add_argument(
+        "--spoleczne", required=True, metavar="KWOTA", help="składki na ubezpieczenia społeczne zapłacone za miesiąc, zł (np. 1234,56)"
+    )
+    spolka_skladki_zapisz_parser.add_argument(
+        "--zdrowotna", required=True, metavar="KWOTA", help="składka zdrowotna zapłacona za miesiąc, zł (np. 309,00)"
+    )
+    spolka_skladki_lista_parser = spolka_skladki_sub.add_parser("lista", help="pokaż wpisane składki wspólnika za rok")
+    spolka_skladki_lista_parser.add_argument("--id", type=int, required=True, help="numer wspólnika z `spolka wspolnik lista`")
+    spolka_skladki_lista_parser.add_argument("--rok", required=True, metavar="RRRR")
     spolka_zaliczki_parser = spolka_sub.add_parser("zaliczki", help="zaliczki PIT wspólników")
     spolka_zaliczki_sub = spolka_zaliczki_parser.add_subparsers(dest="spolka_zaliczki_polecenie")
     spolka_zaliczki_policz_parser = spolka_zaliczki_sub.add_parser(
@@ -23987,6 +24005,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_spolka_wspolnik_usun(args)
         if args.spolka_polecenie == "wspolnik" and args.spolka_wspolnik_polecenie == "lista":
             return _polecenie_spolka_wspolnik_lista(args)
+        if args.spolka_polecenie == "skladki" and args.spolka_skladki_polecenie == "zapisz":
+            return _polecenie_spolka_skladki_zapisz(args)
+        if args.spolka_polecenie == "skladki" and args.spolka_skladki_polecenie == "lista":
+            return _polecenie_spolka_skladki_lista(args)
         if args.spolka_polecenie == "zaliczki" and args.spolka_zaliczki_polecenie == "policz":
             return _polecenie_spolka_zaliczki_policz(args)
         if args.spolka_polecenie == "zaliczki" and args.spolka_zaliczki_polecenie == "cofnij":
@@ -24157,6 +24179,58 @@ def _polecenie_spolka_wspolnik_usun(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_spolka_skladki_zapisz(args: argparse.Namespace) -> int:
+    """`spolka skladki zapisz --id N --miesiac RRRR-MM --spoleczne K --zdrowotna K`: składki wspólnika za miesiąc.
+    Ta sama usługa co okno i strona."""
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wpis = uslugi_spolka.zapisz_skladki_z_napisu(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "spolka skladki zapisz"),
+            wspolnik_id=args.id,
+            miesiac=args.miesiac,
+            spoleczne=args.spoleczne,
+            zdrowotna=args.zdrowotna,
+        )
+    except (KonfiguracjaError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Zapisano składki wspólnika id={wpis.wspolnik_id} za {wpis.miesiac}: społeczne "
+        f"{formatuj_kwote(wpis.spoleczne)} zł, zdrowotna {formatuj_kwote(wpis.zdrowotna)} zł."
+    )
+    conn.close()
+    return 0
+
+
+def _polecenie_spolka_skladki_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_spolka.skladki_wspolnika(cfg, conn, wspolnik_id=args.id, rok=args.rok)
+    except (KonfiguracjaError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    if not wynik:
+        print(f"Brak wpisanych składek wspólnika nr {args.id} za {args.rok}.")
+    for s in wynik:
+        print(
+            f"{s.miesiac}  społeczne {formatuj_kwote(s.spoleczne)} zł  zdrowotna {formatuj_kwote(s.zdrowotna)} zł"
+        )
+    conn.close()
+    return 0
+
+
 def _polecenie_spolka_zaliczki_policz(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
     from eliczydlo.core.kwoty import formatuj_kwote
@@ -24177,8 +24251,8 @@ def _polecenie_spolka_zaliczki_policz(args: argparse.Namespace) -> int:
             f"podstawa narastająco {z.podstawa_narastajaco_zl} zł, "
             f"zaliczka {formatuj_kwote(z.zaliczka)} zł (stawka {z.stawka * 100}%)"
         )
-    if wynik:
-        print(wynik[0].zastrzezenie)
+    for z in wynik:
+        print(f"  {z.nazwa}: {z.opis_odliczen}")
     conn.close()
     return 0
 

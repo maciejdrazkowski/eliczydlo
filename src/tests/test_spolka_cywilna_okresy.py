@@ -32,6 +32,27 @@ def _dodaj(cfg, conn, nazwa: str, udzial: str, od: str = "2027-01-01"):
 
 
 def _policz(cfg, conn, miesiac: str = "2027-01"):
+    """Przed liczeniem wpisuje zero składek za miesiące od stycznia, których brakuje (zero też trzeba wpisać).
+    Gdy zapis składek odmówiłby, bo zaliczka za późniejszy miesiąc już je odlicza, liczenie samo zgłasza swój błąd."""
+    for (wspolnik_id,) in conn.execute("SELECT id FROM wspolnik_spolki ORDER BY id").fetchall():
+        for m in range(1, int(miesiac[5:7]) + 1):
+            mies = f"{miesiac[:4]}-{m:02d}"
+            if conn.execute(
+                "SELECT 1 FROM skladki_wspolnika_spolki WHERE wspolnik_id = ? AND miesiac = ?", (wspolnik_id, mies)
+            ).fetchone() is None:
+                try:
+                    uslugi_spolka.zapisz_skladki_z_napisu(
+                        cfg,
+                        conn,
+                        kontekst=kontekst_testowy("test okresów wspólników"),
+                        wspolnik_id=wspolnik_id,
+                        miesiac=mies,
+                        spoleczne="0",
+                        zdrowotna="0",
+                    )
+                except NieprawidloweDaneError as blad:
+                    if blad.kod != "spolka.skladki_zamrozone":
+                        raise
     return uslugi_spolka.policz_zaliczki(
         cfg, conn, kontekst=kontekst_testowy("test okresów wspólników"), miesiac=miesiac
     )

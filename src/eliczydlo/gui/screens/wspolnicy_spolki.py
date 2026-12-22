@@ -33,6 +33,8 @@ _POL_USUN = "wspolnicy_spolki.usun"
 _POL_ZALICZKI = "wspolnicy_spolki.zaliczki"
 _POL_POLICZ = "wspolnicy_spolki.policz"
 _POL_COFNIJ = "wspolnicy_spolki.cofnij"
+_POL_SKLADKI_ZAPISZ = "wspolnicy_spolki.skladki_zapisz"
+_POL_SKLADKI_LISTA = "wspolnicy_spolki.skladki_lista"
 
 
 def _udzial(wspolnik: uslugi_spolka.Wspolnik) -> str:
@@ -102,6 +104,14 @@ class EkranWspolnicySpolki(QWidget):
         self._przycisk_pokaz = QPushButton("Pokaż zaliczki")
         self._przycisk_policz = QPushButton("Policz zaliczki za miesiąc")
         self._przycisk_cofnij = QPushButton("Cofnij zaliczki za miesiąc")
+        self._skladki_spoleczne = QLineEdit()
+        self._skladki_spoleczne.setObjectName("wspolnik_skladki_spoleczne")
+        self._skladki_spoleczne.setPlaceholderText("społeczne za miesiąc, zł, np. 1234,56")
+        self._skladki_zdrowotna = QLineEdit()
+        self._skladki_zdrowotna.setObjectName("wspolnik_skladki_zdrowotna")
+        self._skladki_zdrowotna.setPlaceholderText("zdrowotna za miesiąc, zł (0 też wpisz)")
+        self._przycisk_skladki_zapisz = QPushButton("Zapisz składki wybranego za miesiąc")
+        self._przycisk_skladki_lista = QPushButton("Pokaż składki wybranego za rok")
 
         self._zaliczki = QPlainTextEdit()
         self._zaliczki.setReadOnly(True)
@@ -139,6 +149,13 @@ class EkranWspolnicySpolki(QWidget):
         miesiac.addWidget(self._przycisk_policz)
         miesiac.addWidget(self._przycisk_cofnij)
 
+        skladki = QHBoxLayout()
+        skladki.addWidget(QLabel("Składki wspólnika (wybrany powyżej, miesiąc z pola Miesiąc):"))
+        skladki.addWidget(self._skladki_spoleczne)
+        skladki.addWidget(self._skladki_zdrowotna)
+        skladki.addWidget(self._przycisk_skladki_zapisz)
+        skladki.addWidget(self._przycisk_skladki_lista)
+
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._naglowek)
         uklad.addWidget(self._etykieta)
@@ -158,10 +175,22 @@ class EkranWspolnicySpolki(QWidget):
         self._przycisk_pokaz.clicked.connect(self.odswiez_zaliczki)
         self._przycisk_policz.clicked.connect(self._policz)
         self._przycisk_cofnij.clicked.connect(self._cofnij)
+        self._przycisk_skladki_zapisz.clicked.connect(self._skladki_zapisz)
+        self._przycisk_skladki_lista.clicked.connect(self._skladki_lista)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for pole in (_POL_WSPOLNICY, _POL_DODAJ, _POL_POPRAW, _POL_ZAKONCZ, _POL_USUN, _POL_ZALICZKI, _POL_POLICZ):
+        for pole in (
+            _POL_WSPOLNICY,
+            _POL_DODAJ,
+            _POL_POPRAW,
+            _POL_ZAKONCZ,
+            _POL_USUN,
+            _POL_ZALICZKI,
+            _POL_POLICZ,
+            _POL_SKLADKI_ZAPISZ,
+            _POL_SKLADKI_LISTA,
+        ):
             router.zarejestruj(pole, self._blad)
 
     # --- zlecenia ---
@@ -246,6 +275,36 @@ class EkranWspolnicySpolki(QWidget):
             opis="Usunięcie wpisu wspólnika spółki cywilnej",
         )
 
+    def _skladki_zapisz(self) -> None:
+        wspolnik_id = self._wybor.currentData()
+        if wspolnik_id is None:
+            return
+        self._zaslona.pokaz("Zapisywanie składek…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_SKLADKI_ZAPISZ,
+            polecenia.zapisz_skladki_wspolnika_spolki,
+            wspolnik_id=wspolnik_id,
+            miesiac=self._miesiac.text().strip(),
+            spoleczne=self._skladki_spoleczne.text().strip(),
+            zdrowotna=self._skladki_zdrowotna.text().strip(),
+            opis="Składki wspólnika społki cywilnej za miesiąc",
+        )
+
+    def _skladki_lista(self) -> None:
+        wspolnik_id = self._wybor.currentData()
+        if wspolnik_id is None:
+            return
+        self._zaslona.pokaz("Czytanie składek…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_SKLADKI_LISTA,
+            polecenia.skladki_wspolnika_spolki,
+            wspolnik_id=wspolnik_id,
+            rok=self._miesiac.text().strip()[:4],
+            opis="Składki wspólnika społki cywilnej za rok",
+        )
+
     def _policz(self) -> None:
         self._zaslona.pokaz("Liczenie zaliczek…")
         self._kontekst.wyslij(
@@ -286,6 +345,12 @@ class EkranWspolnicySpolki(QWidget):
             self.odswiez_liste()
         elif id_polecenia == _POL_ZALICZKI:
             self._pokaz_zaliczki(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_SKLADKI_ZAPISZ:
+            self._skladki_spoleczne.clear()
+            self._skladki_zdrowotna.clear()
+            self._skladki_lista()
+        elif id_polecenia == _POL_SKLADKI_LISTA:
+            self._pokaz_skladki(wynik)  # type: ignore[arg-type]
         elif id_polecenia in (_POL_POLICZ, _POL_COFNIJ):
             self.odswiez_zaliczki()
 
@@ -313,6 +378,17 @@ class EkranWspolnicySpolki(QWidget):
             "\n".join(f"{w.nazwa}: udział {_udzial(w)}, {w.forma_opodatkowania}, {_okres(w)}" for w in wspolnicy)
         )
 
+    def _pokaz_skladki(self, skladki: tuple[uslugi_spolka.SkladkiWspolnika, ...]) -> None:
+        if not skladki:
+            self._zaliczki.setPlainText(f"Za {self._miesiac.text().strip()[:4]} nie ma wpisanych składek tego wspólnika.")
+            return
+        self._zaliczki.setPlainText(
+            "\n".join(
+                f"{s.miesiac}: społeczne {formatuj_kwote(s.spoleczne)} zł, zdrowotna {formatuj_kwote(s.zdrowotna)} zł"
+                for s in skladki
+            )
+        )
+
     def _pokaz_zaliczki(self, zaliczki: tuple[uslugi_spolka.ZaliczkaWspolnika, ...]) -> None:
         if not zaliczki:
             self._zaliczki.setPlainText(f"Za {self._miesiac.text().strip()} nie ma zapisanych zaliczek wspólników.")
@@ -324,7 +400,8 @@ class EkranWspolnicySpolki(QWidget):
                 f"zaliczka za miesiąc {formatuj_kwote(z.zaliczka)} zł"
                 for z in zaliczki
             )
-            + f"\n{zaliczki[0].zastrzezenie}"
+            + "\n"
+            + "\n".join(f"{z.nazwa}: {z.opis_odliczen}" for z in zaliczki)
         )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:

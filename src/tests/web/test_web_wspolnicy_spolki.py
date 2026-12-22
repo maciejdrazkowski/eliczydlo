@@ -140,6 +140,19 @@ def test_post_policzy_zaliczki_i_pokaze_je_za_miesiac(klient, csrf_sesji, ustawi
         _dodaj(klient, csrf_sesji, nazwa="Jan Testowy", udzial="1/2", token="token-jan-0123456789abcdef").status_code
         == 200
     )
+    for wspolnik_id, token in (("1", "token-skladki-anna-0123456789abcdef"), ("2", "token-skladki-jan-0123456789abcdef")):
+        zero = klient.post(
+            "/wspolnicy-spolki/skladki",
+            data={
+                "csrf": csrf_sesji,
+                "token_operacji": token,
+                "wspolnik_id": wspolnik_id,
+                "miesiac": "2027-01",
+                "spoleczne": "0",
+                "zdrowotna": "0",
+            },
+        )
+        assert zero.status_code == 200
     odp = klient.post(
         "/wspolnicy-spolki/policz",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN_ZMIANY, "miesiac": "2027-01"},
@@ -161,6 +174,32 @@ def test_post_policzy_zaliczki_i_pokaze_je_za_miesiac(klient, csrf_sesji, ustawi
     )
     assert "Usunięto zaliczki wspólników za 2027-01: 2." in cofniete.text
     assert _liczba(ustawienia, "SELECT count(*) FROM zaliczka_wspolnika") == 0
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+@pokrywa_mutacje("zapisz_skladki_wspolnika_spolki")
+def test_post_zapisuje_skladki_wspolnika_i_pokazuje_odliczenie(klient, csrf_sesji, ustawienia):
+    """Składki za styczeń: społeczne 1 000,00 zł i zdrowotna 400,00 zł. Zapis idzie do tabeli i do dziennika."""
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
+    odp = klient.post(
+        "/wspolnicy-spolki/skladki",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "token-skladki-0123456789abcdef",
+            "wspolnik_id": "1",
+            "miesiac": "2027-01",
+            "spoleczne": "1000,00",
+            "zdrowotna": "400,00",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Zapisano składki wspólnika za 2027-01" in odp.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM skladki_wspolnika_spolki WHERE miesiac = '2027-01'") == 1
+    assert liczba_dziennika(ustawienia, "spolka.skladki.zapisz") == 1
+
+    pokaz = klient.get("/wspolnicy-spolki?miesiac=2027-01")
+    assert pokaz.status_code == 200
+    assert "2027-01" in pokaz.text and "1 000,00" in pokaz.text
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])

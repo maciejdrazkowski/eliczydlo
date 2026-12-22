@@ -6,9 +6,8 @@ tu dla wspólnika na liniowym: jego przychody ze spółki nie łączą się z pr
 skalą (art. 8 ust. 1a), więc są odrębną podstawą 19 %. Wspólnik na skali wymaga dochodu z innych
 źródeł, którego program nie prowadzi, więc dla niego zaliczki nie ma.
 
-Odliczenie składki zdrowotnej wspólnika nie jest tu liczone, bo program nie prowadzi składek
-wspólników. Zaliczka jest wtedy 19 % podstawy z udziału bez tego odliczenia i wychodzi wyższa
-od zaliczki wspólnika, który płaci składkę zdrowotną od tej części dochodu.
+Składki wspólnika (społeczne i zdrowotna zapłacone) wpisuje człowiek za każdy miesiąc, a zaliczka odlicza je od
+dochodu (art. 30c ust. 2 ustawy o PIT). Brak wpisu za któryś miesiąc od stycznia to odmowa, nie zero: program nie zgaduje składek.
 
 Udział ma okres obowiązywania. Art. 8 ust. 1 dzieli przychód według prawa do udziału w zysku, ale nie mówi,
 który udział obowiązuje, gdy zestaw wspólników zmienia się w roku, ani jak podzielić dochód narastający między
@@ -30,6 +29,7 @@ from typing import Any
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import obliczenia, rejestr_regul
 
@@ -41,12 +41,10 @@ FORMY_OPODATKOWANIA: tuple[str, ...] = ("liniowy", "skala")
 _GROSZ = Decimal("0.01")
 _ZERO = Decimal("0")
 
-#: Zastrzeżenie przy każdej zaliczce. Art. 30c ust. 2 ustawy o PIT pozwala pomniejszyć dochód o składki na
-#: ubezpieczenie społeczne wspólnika, a program ich nie prowadzi, więc zaliczka jest liczona bez tego odliczenia.
-ZASTRZEZENIE_SKLADEK = (
-    "Zaliczka liczona bez odliczenia składek wspólnika na ubezpieczenia społeczne (art. 30c ust. 2 ustawy o PIT) "
-    "i składki zdrowotnej: program ich nie prowadzi, więc zaliczka może być wyższa od należnej."
-)
+ENCJA_SKLADKI = "skladki_wspolnika_spolki"
+KOD_SKLADKI_BRAK = "spolka.skladki_brak"
+KOD_SKLADKI_ZAMROZONE = "spolka.skladki_zamrozone"
+#: Limit odliczenia zdrowotnej jest w rejestrze (`SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY`), bo kwotę ogasza obwieszczenie.
 
 
 @dataclass(frozen=True)
@@ -60,6 +58,16 @@ class Wspolnik:
 
 
 @dataclass(frozen=True)
+class SkladkiWspolnika:
+    """Składki wspólnika za jeden miesiąc, zapłacone i wpisane przez człowieka. `miesiac` w postaci RRRR-MM."""
+
+    wspolnik_id: int
+    miesiac: str
+    spoleczne: Decimal
+    zdrowotna: Decimal
+
+
+@dataclass(frozen=True)
 class ZaliczkaWspolnika:
     wspolnik_id: int
     nazwa: str
@@ -70,7 +78,23 @@ class ZaliczkaWspolnika:
     zaliczka_narastajaco: Decimal
     zaliczka: Decimal
     stawka: Decimal
-    zastrzezenie: str
+    #: Składki odliczone od dochodu narastająco do tego miesiąca (art. 30c ust. 2 pkt 1 i 2).
+    odliczona_spoleczne: Decimal
+    odliczona_zdrowotna: Decimal
+
+    @property
+    def opis_odliczen(self) -> str:
+        return opis_odliczen(self.odliczona_spoleczne, self.odliczona_zdrowotna)
+
+
+def opis_odliczen(spoleczne: Decimal, zdrowotna: Decimal) -> str:
+    """Zdanie o składkach odliczonych od dochodu. Zero obu składek to „nie odliczono”, nie zgadywana kwota."""
+    if spoleczne == _ZERO and zdrowotna == _ZERO:
+        return "Od dochodu nie odliczono składek wspólnika."
+    return (
+        f"Od dochodu odliczono składki wspólnika: społeczne {formatuj_kwote(spoleczne)} zł, "
+        f"zdrowotną {formatuj_kwote(zdrowotna)} zł (art. 30c ust. 2 ustawy o PIT)."
+    )
 
 
 def _data_z_bazy(wartosc: str | None) -> date | None:
@@ -380,13 +404,23 @@ def usun_wspolnika(conn: sqlite3.Connection, *, wspolnik_id: int, kontekst: Kont
     w roku z zapisanymi zaliczkami: zaliczka zapisana raz pomniejsza każdą następną, a program jej nie cofa."""
     stary = _wspolnik_po_id(conn, wspolnik_id)
     _odmow_zmiany_wiersza(conn, stary, None)
+    skladki = [
+        {"miesiac": m, "spoleczne": str(s), "zdrowotna": str(z)}
+        for m, s, z in conn.execute(
+            "SELECT miesiac, spoleczne_grosze, zdrowotna_grosze FROM skladki_wspolnika_spolki "
+            "WHERE wspolnik_id = ? ORDER BY miesiac",
+            (wspolnik_id,),
+        ).fetchall()
+    ]
     with transakcja(conn):
+        # Składki wpisane do wspólnika idą razem z nim (klucz obcy), ale ślad zostaje w dzienniku przy wierszu wspólnika.
+        conn.execute("DELETE FROM skladki_wspolnika_spolki WHERE wspolnik_id = ?", (wspolnik_id,))
         conn.execute("DELETE FROM wspolnik_spolki WHERE id = ?", (wspolnik_id,))
         dziennik.zapisz(
             conn,
             "spolka.wspolnik.usun",
             ENCJA_WSPOLNIK,
-            dane_przed=_dane_wspolnika(stary),
+            dane_przed={**_dane_wspolnika(stary), "skladki": skladki},
             dane_po={"kontekst": kontekst.command_id},
             encja_id=wspolnik_id,
         )
@@ -424,6 +458,111 @@ def _zaliczki_wspolnika_w_roku_przed(
     return Decimal(int(wartosc)) / Decimal(100)
 
 
+def _miesiace_od_stycznia(miesiac: str) -> tuple[str, ...]:
+    """Miesiące roku od stycznia do `miesiac` w postaci RRRR-MM (w tym ten ostatni)."""
+    rok, ostatni = miesiac[:4], int(miesiac[5:7])
+    return tuple(f"{rok}-{m:02d}" for m in range(1, ostatni + 1))
+
+
+def wczytaj_skladki_roku(conn: sqlite3.Connection, wspolnik_id: int, rok: str) -> tuple[SkladkiWspolnika, ...]:
+    """Wpisane składki wspólnika za rok, miesiąc po miesiącu."""
+    wiersze = conn.execute(
+        "SELECT wspolnik_id, miesiac, spoleczne_grosze, zdrowotna_grosze FROM skladki_wspolnika_spolki "
+        "WHERE wspolnik_id = ? AND miesiac >= ? AND miesiac <= ? ORDER BY miesiac",
+        (wspolnik_id, f"{rok}-01", f"{rok}-12"),
+    ).fetchall()
+    return tuple(
+        SkladkiWspolnika(
+            wspolnik_id=int(w[0]),
+            miesiac=str(w[1]),
+            spoleczne=Decimal(int(w[2])) / Decimal(100),
+            zdrowotna=Decimal(int(w[3])) / Decimal(100),
+        )
+        for w in wiersze
+    )
+
+
+def _skladki_narastajaco(conn: sqlite3.Connection, wspolnik_id: int, miesiac: str) -> tuple[Decimal, Decimal, list[str]]:
+    """Suma składek wspólnika od stycznia do `miesiac` i lista miesięcy bez wpisu (kolejność roku)."""
+    wpisane = {s.miesiac: s for s in wczytaj_skladki_roku(conn, wspolnik_id, miesiac[:4]) if s.miesiac <= miesiac}
+    brak = [m for m in _miesiace_od_stycznia(miesiac) if m not in wpisane]
+    spoleczne = sum((s.spoleczne for s in wpisane.values()), _ZERO)
+    zdrowotna = sum((s.zdrowotna for s in wpisane.values()), _ZERO)
+    return spoleczne, zdrowotna, brak
+
+
+def zapisz_skladki(
+    conn: sqlite3.Connection,
+    *,
+    wspolnik_id: int,
+    miesiac: str,
+    spoleczne: Decimal,
+    zdrowotna: Decimal,
+    kontekst: Kontekst,
+) -> SkladkiWspolnika:
+    """Zapisuje składki wspólnika za `miesiac`: wpis dopisuje albo poprawia, każdy zapis zostaje w dzienniku.
+    Odmawia, gdy zaliczka wspólnika za ten miesiąc albo późniejszy już została policzona: zaliczka zapisana raz
+    odlicza te składki od dochodu narastająco, więc ich zmiana zmieniłaby zapisane liczenie."""
+    wspolnik = _wspolnik_po_id(conn, wspolnik_id)
+    if spoleczne < 0 or zdrowotna < 0:
+        raise NieprawidloweDaneError(
+            "Składki nie mogą być ujemne. Pusta albo ujemna kwota to odmowa; zero wpisz jako 0.",
+            kod="spolka.skladki_ujemne",
+        )
+    if spoleczne.as_tuple().exponent < -2 or zdrowotna.as_tuple().exponent < -2:
+        raise NieprawidloweDaneError(
+            "Składka podana z większą liczbą groszy niż dwie. Podaj kwotę w złotych i groszach, np. 1234,56.",
+            kod="spolka.skladki_grosze",
+        )
+    pozniejsza = conn.execute(
+        "SELECT MIN(miesiac) FROM zaliczka_wspolnika WHERE wspolnik_id = ? AND miesiac >= ? AND miesiac <= ?",
+        (wspolnik_id, miesiac, f"{miesiac[:4]}-12"),
+    ).fetchone()[0]
+    if pozniejsza is not None:
+        raise NieprawidloweDaneError(
+            f"Zaliczka wspólnika {wspolnik.nazwa!r} za {pozniejsza} jest już policzona i odlicza składki za {miesiac}. "
+            "Najpierw cofnij zaliczki od ostatniego miesiąca (`spolka zaliczki cofnij`), potem wpisz składki.",
+            kod=KOD_SKLADKI_ZAMROZONE,
+        )
+    licznik_spoleczne = int(spoleczne * 100)
+    licznik_zdrowotna = int(zdrowotna * 100)
+    stary = conn.execute(
+        "SELECT spoleczne_grosze, zdrowotna_grosze FROM skladki_wspolnika_spolki WHERE wspolnik_id = ? AND miesiac = ?",
+        (wspolnik_id, miesiac),
+    ).fetchone()
+    with transakcja(conn):
+        if stary is None:
+            conn.execute(
+                "INSERT INTO skladki_wspolnika_spolki (wspolnik_id, miesiac, spoleczne_grosze, zdrowotna_grosze) "
+                "VALUES (?, ?, ?, ?)",
+                (wspolnik_id, miesiac, licznik_spoleczne, licznik_zdrowotna),
+            )
+        else:
+            conn.execute(
+                "UPDATE skladki_wspolnika_spolki SET spoleczne_grosze = ?, zdrowotna_grosze = ? "
+                "WHERE wspolnik_id = ? AND miesiac = ?",
+                (licznik_spoleczne, licznik_zdrowotna, wspolnik_id, miesiac),
+            )
+        dziennik.zapisz(
+            conn,
+            "spolka.skladki.zapisz",
+            ENCJA_SKLADKI,
+            dane_przed=None if stary is None else {
+                "miesiac": miesiac,
+                "spoleczne": str(Decimal(stary[0]) / 100),
+                "zdrowotna": str(Decimal(stary[1]) / 100),
+            },
+            dane_po={
+                "miesiac": miesiac,
+                "spoleczne": str(spoleczne),
+                "zdrowotna": str(zdrowotna),
+                "kontekst": kontekst.command_id,
+            },
+            encja_id=wspolnik_id,
+        )
+    return SkladkiWspolnika(wspolnik_id=wspolnik_id, miesiac=miesiac, spoleczne=spoleczne, zdrowotna=zdrowotna)
+
+
 def miesiac_juz_policzony(conn: sqlite3.Connection, miesiac: str) -> bool:
     wiersz = conn.execute(
         "SELECT 1 FROM zaliczka_wspolnika WHERE miesiac = ? LIMIT 1", (miesiac,)
@@ -458,22 +597,46 @@ def policz_zaliczki(
     stawka = rejestr_regul.wartosc(
         rejestr_regul.PIT_LINIOWY_STAWKA, date(int(miesiac[:4]), int(miesiac[5:7]), 1)
     )
+    # Składki wpisane przez człowieka za każdy miesiąc od stycznia: brak któregokolwiek to odmowa przed zapisem.
+    skladki: dict[int, tuple[Decimal, Decimal]] = {}
+    braki: list[str] = []
+    for w in wspolnicy:
+        spoleczne, zdrowotna, brak = _skladki_narastajaco(conn, w.id, miesiac)
+        skladki[w.id] = (spoleczne, zdrowotna)
+        if brak:
+            braki.append(f"{w.nazwa!r}: {', '.join(brak)}")
+    if braki:
+        raise NieprawidloweDaneError(
+            "Brak wpisanych składek wspólnika za miesiące od stycznia: " + "; ".join(braki) + ". Wpisz je poleceniem "
+            "`spolka skladki zapisz` (zero, jeśli wspólnik nie płacił), bo program nie zgaduje składek.",
+            kod=KOD_SKLADKI_BRAK,
+        )
+    # Zdrowotna odliczana jest do limitu roku (art. 30c ust. 2 pkt 2), limit z rejestru reguł (obwieszczenie na rok).
+    limit_zdrowotnej = rejestr_regul.wartosc(
+        rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY, date(int(miesiac[:4]), 1, 1)
+    )
     wyniki: list[ZaliczkaWspolnika] = []
     with transakcja(conn):
         for w in wspolnicy:
+            spoleczne, zdrowotna = skladki[w.id]
+            odliczona_zdrowotna = min(zdrowotna, limit_zdrowotnej)
             dochod_udzialu = (dochod_spolki * Decimal(w.udzial.numerator) / Decimal(w.udzial.denominator)).quantize(
                 _GROSZ, rounding=ROUND_HALF_UP
             )
-            # Strata narastająco daje podstawę zero, nie ujemną: baza nie przyjmuje ujemnej podstawy (CHECK w 0134),
-            # a nadpłatę rozlicza PIT-36L (jak w docstringu funkcji).
-            podstawa_zl = max(dochod_udzialu.quantize(Decimal("1"), rounding=ROUND_HALF_UP), _ZERO)
+            # Podstawa to dochód udziału bez składek, w pełnych złotych. Strata daje podstawę zero, nie ujemną: baza nie
+            # przyjmuje ujemnej podstawy (CHECK w 0134), a nadpłatę rozlicza PIT-36L (jak w docstringu funkcji).
+            podstawa_zl = max(
+                (dochod_udzialu - spoleczne - odliczona_zdrowotna).quantize(Decimal("1"), rounding=ROUND_HALF_UP),
+                _ZERO,
+            )
             zaliczka_narast = obliczenia.podatek_liniowy(podstawa_zl, stawka_pit=stawka)
             wczesniej = _zaliczki_wspolnika_w_roku_przed(conn, w.id, miesiac)
             zaliczka = max(zaliczka_narast - wczesniej, _ZERO)
             conn.execute(
                 "INSERT INTO zaliczka_wspolnika (wspolnik_id, miesiac, dochod_udzialu_grosze, "
-                "podstawa_narastajaco_zl, zaliczka_narastajaco_grosze, zaliczka_grosze, stawka) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "podstawa_narastajaco_zl, zaliczka_narastajaco_grosze, zaliczka_grosze, stawka, "
+                "odliczona_spoleczne_grosze, odliczona_zdrowotna_grosze) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     w.id,
                     miesiac,
@@ -482,6 +645,8 @@ def policz_zaliczki(
                     int(zaliczka_narast * 100),
                     int(zaliczka * 100),
                     str(stawka),
+                    int(spoleczne * 100),
+                    int(odliczona_zdrowotna * 100),
                 ),
             )
             dziennik.zapisz(
@@ -492,6 +657,8 @@ def policz_zaliczki(
                     "miesiac": miesiac,
                     "wspolnik_id": w.id,
                     "zaliczka_zl": str(zaliczka),
+                    "odliczona_spoleczne_zl": str(spoleczne),
+                    "odliczona_zdrowotna_zl": str(odliczona_zdrowotna),
                     "kontekst": kontekst.command_id,
                 },
                 encja_id=w.id,
@@ -507,7 +674,8 @@ def policz_zaliczki(
                     zaliczka_narastajaco=zaliczka_narast,
                     zaliczka=zaliczka,
                     stawka=stawka,
-                    zastrzezenie=ZASTRZEZENIE_SKLADEK,
+                    odliczona_spoleczne=spoleczne,
+                    odliczona_zdrowotna=odliczona_zdrowotna,
                 )
             )
     return tuple(wyniki)
@@ -554,7 +722,8 @@ def zaliczki_za_miesiac(conn: sqlite3.Connection, miesiac: str) -> tuple[Zaliczk
     wiersze = conn.execute(
         "SELECT z.wspolnik_id, w.nazwa, z.miesiac, w.udzial_licznik, w.udzial_mianownik, "
         "z.dochod_udzialu_grosze, z.podstawa_narastajaco_zl, z.zaliczka_narastajaco_grosze, "
-        "z.zaliczka_grosze, z.stawka FROM zaliczka_wspolnika z "
+        "z.zaliczka_grosze, z.stawka, z.odliczona_spoleczne_grosze, z.odliczona_zdrowotna_grosze "
+        "FROM zaliczka_wspolnika z "
         "JOIN wspolnik_spolki w ON w.id = z.wspolnik_id "
         "WHERE z.miesiac = ? ORDER BY z.wspolnik_id",
         (miesiac,),
@@ -570,7 +739,8 @@ def zaliczki_za_miesiac(conn: sqlite3.Connection, miesiac: str) -> tuple[Zaliczk
             zaliczka_narastajaco=Decimal(int(w[7])) / Decimal(100),
             zaliczka=Decimal(int(w[8])) / Decimal(100),
             stawka=Decimal(str(w[9])),
-            zastrzezenie=ZASTRZEZENIE_SKLADEK,
+            odliczona_spoleczne=Decimal(int(w[10])) / Decimal(100),
+            odliczona_zdrowotna=Decimal(int(w[11])) / Decimal(100),
         )
         for w in wiersze
     )
