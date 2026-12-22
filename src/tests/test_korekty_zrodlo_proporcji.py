@@ -255,3 +255,66 @@ def test_szacunek_zly_poza_zakresem_to_odmowa_bez_zapisu(conn):
 
     assert blad.value.kod == "korekty.szacunek_zly"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+
+
+def _np_i_obok_zwolnionej_2026(conn) -> None:
+    # 2026: 100 000 zł „np I” (K_11 bez K_12) i 100 000 zł zwolnione (K_10). Czy np I dałoby prawo w kraju, program
+    # nie wie, więc proporcji za 2027 nie liczy. Proporcja roku nie istnieje, dopóki podatnik nie poda szacunku.
+    rv.zasilanie_sprzedaz(
+        conn, _dodaj_fakture_sprzedazy(conn, pozycje=(("np I", "100000.00", "0.00"),), data="2026-06-10")
+    )
+    rv.zasilanie_sprzedaz(
+        conn, _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", pozycje=(("zw", "100000.00", "0.00"),), data="2026-07-10")
+    )
+
+
+def test_np_bez_wskazania_pojazd_bez_szacunku_odmawia_bez_wpisu(conn):
+    oznacz_profil_vat(conn)
+    _np_i_obok_zwolnionej_2026(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-03-10", przyjecie_ksef="2027-03-10")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.wejscie_pojazdu(
+            conn,
+            faktura_zakupu_id=faktura,
+            numer_pojazdu="WA00001",
+            udzial_procent=100,
+            ewidencja_przebiegu=True,
+            przewoz_10_osob=False,
+            srodek_trwaly=False,
+            rodzaj_wiersza="nabycie",
+            kontekst=kontekst_testowy(),
+        )
+
+    assert blad.value.kod == "korekty.np_bez_wskazania"
+    assert "np II" not in str(blad.value).replace("bez oznaczenia np II", "")
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+
+
+def test_np_bez_wskazania_pojazd_z_szacunkiem_zapisuje_zrodlo_szacunek(conn):
+    # Pojazd 100 % z ewidencją na zakupie 2027 i szacunek 80 %: odlicza 230 zł × 0,8 = 184 zł, źródło to szacunek.
+    oznacz_profil_vat(conn)
+    _np_i_obok_zwolnionej_2026(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-03-10", przyjecie_ksef="2027-03-10")
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        numer_pojazdu="WA00001",
+        udzial_procent=100,
+        ewidencja_przebiegu=True,
+        przewoz_10_osob=False,
+        srodek_trwaly=False,
+        rodzaj_wiersza="nabycie",
+        kontekst=kontekst_testowy(),
+        proporcja_szacunkowa=Decimal("0.8"),
+    )
+
+    prawo, proporcja, k_43, podstawa = conn.execute(
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, k_43, podstawa_czesciowego "
+        "FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchone()
+    assert prawo == "czesciowe"
+    assert Decimal(proporcja) == Decimal("0.8")
+    assert Decimal(k_43) == Decimal("184.00")
+    assert podstawa == "szacunek_ust8"

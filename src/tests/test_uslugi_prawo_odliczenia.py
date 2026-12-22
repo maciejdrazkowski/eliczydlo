@@ -86,6 +86,15 @@ def test_proporcja_art90_bez_historii_bez_szacunkowej_odmawia_z_wyborem(monkeypa
     assert "prewspółczynnik" not in str(blad.value)
 
 
+def test_pojazd_50_bez_proporcji_przyjmuje_szacunek_i_mnozy_go_przez_polowe(monkeypatch):
+    # Obrót poniżej 30 000 zł: proporcja szacunkowa 60 % z ust. 8, połowa VAT 0,5 × 0,6 = 0,3.
+    _proporcja(monkeypatch, None)
+
+    assert prawo_odliczenia.prawo_do_odliczenia(
+        None, "pojazd-50", 2026, proporcja_szacunkowa=Decimal("0.6")
+    ) == ("czesciowe", Decimal("0.3"), "pojazd_86a")
+
+
 def test_proporcja_szacunkowa_przy_znanej_proporcji_odmawia(monkeypatch):
     _proporcja(monkeypatch, Decimal("0.4"))
 
@@ -103,19 +112,43 @@ def test_proporcja_szacunkowa_przy_znanej_proporcji_odmawia(monkeypatch):
     assert "proporcję z art. 90 (0.4)" in tekst
 
 
+def test_szacunek_przy_znanej_proporcji_odmawia_takze_dla_pojazd_50(monkeypatch):
+    _proporcja(monkeypatch, Decimal("0.4"))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        prawo_odliczenia.prawo_do_odliczenia(None, "pojazd-50", 2026, proporcja_szacunkowa=Decimal("0.6"))
+
+    assert blad.value.kod == "korekty.szacunek_zbedny"
+
+
+def test_proporcja_szacunkowa_przy_pelnym_i_brak_odmawia(monkeypatch):
+    _proporcja(monkeypatch, None)
+
+    for wybor in ("pelne", "brak"):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            prawo_odliczenia.prawo_do_odliczenia(None, wybor, 2026, proporcja_szacunkowa=Decimal("0.6"))
+
+        assert blad.value.kod == "rejestr_vat.proporcja_szacunkowa_bez_art90"
+
+
 # Sprzedaż roku 2026 z np I obok zwolnionej: `_obroty_roku` odmawia kodem `korekty.np_bez_wskazania`.
-# Odmowa jest ta sama dla pojazd-50 i proporcja-art90, bo oba czytają proporcję z tej samej usługi.
+# Ta sama reguła dla pojazd-50 i proporcja-art90: szacunek podatnika jest proporcją, a bez niego odmowa mówi, co podać.
+
+_BLAD_NP_BEZ_WSKAZANIA = (
+    "W 2026 r. jest sprzedaż poza krajem bez oznaczenia np II (100000.00 zł) obok sprzedaży zwolnionej."
+)
+
+
+def _np_bez_wskazania(monkeypatch):
+    def obroty(_conn, _rok):
+        raise NieprawidloweDaneError(_BLAD_NP_BEZ_WSKAZANIA, kod="korekty.np_bez_wskazania")
+
+    monkeypatch.setattr(korekty_vat, "_obroty_roku", obroty)
 
 
 @pytest.mark.parametrize("wybor", ["pojazd-50", "proporcja-art90"])
-def test_np_bez_wskazania_odmowa_mowi_co_poprawic_na_sprzedazy(monkeypatch, wybor):
-    def obroty(_conn, _rok):
-        raise NieprawidloweDaneError(
-            "W 2026 r. jest sprzedaż poza krajem bez oznaczenia np II (100000.00 zł) obok sprzedaży zwolnionej.",
-            kod="korekty.np_bez_wskazania",
-        )
-
-    monkeypatch.setattr(korekty_vat, "_obroty_roku", obroty)
+def test_np_bez_wskazania_odmowa_mowi_co_podac_bez_rady_np_ii_i_pelne(monkeypatch, wybor):
+    _np_bez_wskazania(monkeypatch)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         prawo_odliczenia.prawo_do_odliczenia(None, wybor, 2027)
@@ -123,10 +156,38 @@ def test_np_bez_wskazania_odmowa_mowi_co_poprawic_na_sprzedazy(monkeypatch, wybo
     tekst = str(blad.value)
     assert blad.value.kod == "korekty.np_bez_wskazania"
     assert "bez oznaczenia np II (100000.00 zł)" in tekst  # treść usługi zostaje
-    assert "na fakturach sprzedaży z 2026 r. z pozycją ze stawką „np I”" in tekst
-    assert "wpisz stawkę „np II”" in tekst
-    assert "faktury wystaw" in tekst
-    assert "wybierz prawo bez proporcji, czyli pelne albo brak" in tekst
+    # Rada nie mówi „np II” dla każdej sprzedaży ani nie proponuje wyboru pełne albo brak.
+    assert "np II" not in tekst.replace("bez oznaczenia np II (100000.00 zł)", "")
+    assert "pełne" not in tekst
+    assert "pelne" not in tekst
+    assert "Poprawia się tylko faktura błędnie oznaczona" in tekst
+    assert "usługa z art. 28b dla podatnika zidentyfikowanego do VAT UE (art. 100 ust. 1 pkt 4)" in tekst
+    assert "proporcję z obrotu roku 2026 policzoną według art. 90 ust. 3" in tekst
+    assert "art. 86 ust. 8 pkt 1" in tekst
+    assert "proporcji za 2027" in tekst
+
+
+@pytest.mark.parametrize(
+    ("wybor", "oczekiwane"),
+    [
+        ("pojazd-50", ("czesciowe", Decimal("0.4"), "pojazd_86a")),
+        ("proporcja-art90", ("czesciowe", Decimal("0.8"), "szacunek_ust8")),
+    ],
+)
+def test_np_bez_wskazania_przyjmuje_szacunek_podatnika(monkeypatch, wybor, oczekiwane):
+    # Szacunek 80 %: pojazd-50 odlicza połowę VAT razy 80 % = 40 %, proporcja-art90 odlicza 80 %.
+    _np_bez_wskazania(monkeypatch)
+
+    assert prawo_odliczenia.prawo_do_odliczenia(None, wybor, 2027, proporcja_szacunkowa=Decimal("0.8")) == oczekiwane
+
+
+def test_np_bez_wskazania_szacunek_poza_zakresem_odmawia(monkeypatch):
+    _np_bez_wskazania(monkeypatch)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        prawo_odliczenia.prawo_do_odliczenia(None, "proporcja-art90", 2027, proporcja_szacunkowa=Decimal("1.2"))
+
+    assert blad.value.kod == "korekty.szacunek_zly"
 
 
 def test_proporcja_szacunkowa_poza_zakresem_odmawia(monkeypatch):
@@ -138,14 +199,3 @@ def test_proporcja_szacunkowa_poza_zakresem_odmawia(monkeypatch):
         )
 
     assert blad.value.kod == "korekty.szacunek_zly"
-
-
-def test_proporcja_szacunkowa_przy_innym_prawie_odmawia(monkeypatch):
-    _proporcja(monkeypatch, None)
-
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        prawo_odliczenia.prawo_do_odliczenia(
-            None, "pojazd-50", 2026, proporcja_szacunkowa=Decimal("0.6")
-        )
-
-    assert blad.value.kod == "rejestr_vat.proporcja_szacunkowa_bez_art90"

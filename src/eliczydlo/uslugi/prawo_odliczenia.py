@@ -15,28 +15,8 @@ from eliczydlo.uslugi import korekty_vat
 #: Wybór prawa do odliczenia z formularzy. Tłumaczy go `prawo_do_odliczenia`.
 ODLICZENIA = ("pelne", "pojazd-50", "proporcja-art90", "brak")
 
-
-def _proporcja(
-    conn: sqlite3.Connection, rok: int, szacunek: Decimal | None
-) -> tuple[Decimal, rv.PodstawaCzesciowego] | None:
-    """`korekty_vat.proporcja_art90_albo_szacunek` z podpowiedzią przy odmowie `korekty.np_bez_wskazania`.
-
-    Usługa mówi, co jest nie tak, ale nie wie, który wybór z formularza zapytał o proporcję. Tu
-    dopisujemy, co poprawić na fakturach sprzedaży roku `rok - 1` i jaki wybór zostaje bez proporcji.
-    Kod odmowy się nie zmienia."""
-    try:
-        return korekty_vat.proporcja_art90_albo_szacunek(conn, rok, szacunek)
-    except NieprawidloweDaneError as blad:
-        if blad.kod != "korekty.np_bez_wskazania":
-            raise
-        raise NieprawidloweDaneError(
-            f"{blad} Co poprawić: na fakturach sprzedaży z {rok - 1} r. z pozycją ze stawką „np I” sprawdź, "
-            "czy ta czynność w kraju byłaby opodatkowana. Jeśli tak, wpisz stawkę „np II” (faktury wystaw, "
-            "pozycja), wtedy wchodzi do obrotu z prawem. Jeśli nie, program nie ma dla niej wskazania i nie "
-            f"policzy proporcji za {rok}: wybierz prawo bez proporcji, czyli pelne albo brak. Faktury "
-            "wysłanej do KSeF nie zmienia się, tylko koryguje.",
-            kod=blad.kod,
-        ) from blad
+#: Wybory, które czytają proporcję art. 90 i przyjmują szacunek z ust. 8, gdy program proporcji nie zna.
+_Z_PROPORCJA_SZACUNKOWA = ("pojazd-50", "proporcja-art90")
 
 
 def prawo_do_odliczenia(
@@ -50,22 +30,20 @@ def prawo_do_odliczenia(
 
     Źródło jest tylko przy `czesciowe`; przy `pelne` i `brak` jest `None`. Proporcję z art. 90 i jej źródło daje
     `korekty_vat.proporcja_art90_albo_szacunek`, ta sama funkcja co przy wpisie pojazdu.
-    `pojazd-50` to połowa VAT z art. 86a ust. 1 (`pojazd_86a`), mnożona przez proporcję z art. 90, gdy program ją
-    zna (pojazd w użyciu mieszanym przy sprzedaży mieszanej). Gdy program proporcji nie zna, zostaje sama
-    połowa; proporcji szacunkowej `pojazd-50` nie przyjmuje.
+    `pojazd-50` to połowa VAT z art. 86a ust. 1 (`pojazd_86a`), mnożona przez proporcję, gdy program ją zna.
+    Gdy program proporcji nie zna, zostaje sama połowa.
     `proporcja-art90` to współczynnik z obrotu roku poprzedniego (`art90`). Gdy program go nie ma (obrót
     mieszany poniżej 30 000 zł albo brak obrotu), podatnik przyjmuje proporcję wyliczoną szacunkowo (art. 90
     ust. 8): podaje ją człowiek w `proporcja_szacunkowa` (`szacunek_ust8`). Bez niej program odmawia: nie zgaduje.
     Gdy program zna proporcję, szacunkowa jest odmową, a nie cichym zastąpieniem: art. 90 ust. 9 (obrót
     niereprezentatywny) program nie obsługuje.
-    Odmowa `korekty.np_bez_wskazania` (sprzedaż roku poprzedniego z np I obok zwolnionej, program nie
-    zna proporcji) przychodzi z podpowiedzią, co poprawić na fakturach sprzedaży, i obejmuje oba wybory
-    z proporcją.
+    Ta sama reguła dla `pojazd-50` i `proporcja-art90`: gdy sprzedaż roku poprzedniego ma „np I” obok zwolnionej
+    (`korekty.np_bez_wskazania`), szacunek podatnika jest proporcją, a bez niego odmowa mówi, co podać.
     """
-    if proporcja_szacunkowa is not None and wybor != "proporcja-art90":
+    if proporcja_szacunkowa is not None and wybor not in _Z_PROPORCJA_SZACUNKOWA:
         raise NieprawidloweDaneError(
-            "Proporcja szacunkowa dotyczy tylko prawa do odliczenia „proporcja-art90”. "
-            "Usuń ją albo wybierz to prawo.",
+            "Proporcja szacunkowa dotyczy tylko prawa „pojazd-50” albo „proporcja-art90”. "
+            "Usuń ją albo wybierz jedno z nich.",
             kod="rejestr_vat.proporcja_szacunkowa_bez_art90",
         )
     if wybor == "pelne":
@@ -73,7 +51,7 @@ def prawo_do_odliczenia(
     if wybor == "brak":
         return "brak", None, None
     if wybor == "pojazd-50":
-        wyliczona = _proporcja(conn, rok, None)
+        wyliczona = korekty_vat.proporcja_art90_albo_szacunek(conn, rok, proporcja_szacunkowa)
         if wyliczona is None:
             return "czesciowe", Decimal("0.5"), "pojazd_86a"
         udzial = Decimal("0.5") * wyliczona[0]
@@ -81,7 +59,7 @@ def prawo_do_odliczenia(
             return "brak", None, None
         return "czesciowe", udzial, "pojazd_86a"
     if wybor == "proporcja-art90":
-        wyliczona = _proporcja(conn, rok, proporcja_szacunkowa)
+        wyliczona = korekty_vat.proporcja_art90_albo_szacunek(conn, rok, proporcja_szacunkowa)
         if wyliczona is None:
             raise NieprawidloweDaneError(
                 f"Za {rok} program nie ma proporcji z art. 90: obrót roku {rok - 1} jest zerowy albo "

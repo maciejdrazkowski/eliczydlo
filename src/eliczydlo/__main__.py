@@ -10453,13 +10453,14 @@ def _polecenie_rejestr_vat_nabycie_usun(args: argparse.Namespace) -> int:
 
 
 def _dodaj_proporcje_szacunkowa(parser: argparse.ArgumentParser) -> None:
-    """Proporcja szacunkowa (art. 90 ust. 8) dla wyboru `proporcja-art90`. Podatnik bez obrotu roku poprzedniego
-    podaje ją sam; bez niej usługa odmawia, bo program nie zgaduje."""
+    """Proporcja szacunkowa (art. 90 ust. 8) dla wyborów `proporcja-art90` i `pojazd-50`. Podatnik podaje ją sam, gdy
+    program nie zna proporcji (bez obrotu roku poprzedniego albo przy „np I” obok zwolnionej); bez niej usługa odmawia,
+    bo program nie zgaduje."""
     parser.add_argument(
         "--proporcja-szacunkowa",
         default=None,
         metavar="UŁAMEK",
-        help="proporcja szacunkowa z art. 90 ust. 8, gdy program nie ma proporcji (np. 0,6); tylko z proporcja-art90",
+        help="proporcja szacunkowa z art. 90 ust. 8, gdy program nie zna proporcji (np. 0,6); tylko z proporcja-art90 albo pojazd-50",
     )
 
 
@@ -18877,7 +18878,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kv_pojazd.add_argument("--srodek-trwaly", action="store_true")
     kv_pojazd.add_argument(
         "--szacunek", default=None,
-        help="szacunek proporcji z art. 90 ust. 8 jako ułamek 0<p<1 albo procent (np. 0,8 albo 80%%), tylko bez obrotu roku poprzedniego",
+        help="szacunek proporcji z art. 90 ust. 8 jako ułamek 0<p<1 albo procent (np. 0,8 albo 80%%), gdy program nie zna proporcji (bez obrotu roku poprzedniego albo przy „np I” obok zwolnionej); przy znanej odrzucany",
     )
     kv_zmiana = korekty_vat_sub.add_parser(
         "zmiana-przeznaczenia", help="zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b)"
@@ -22184,7 +22185,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
         help="prawo do odliczenia VAT: pelne; pojazd-50 (połowa VAT z art. 86a, razy proporcja z art. 90, "
-        "gdy program ją zna, inaczej 0,5); proporcja-art90 (proporcja z obrotu roku poprzedniego, art. 90; "
+        "gdy program jej nie zna, 0,5, a z --proporcja-szacunkowa szacunek); proporcja-art90 (proporcja z obrotu roku poprzedniego, art. 90; "
         "gdy program jej nie zna, szacunkowa z --proporcja-szacunkowa); brak (art. 88)",
     )
     nabycie_wnt_parser.add_argument(
@@ -22212,7 +22213,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
         help="prawo do odliczenia VAT: pelne; pojazd-50 (połowa VAT z art. 86a, razy proporcja z art. 90, "
-        "gdy program ją zna, inaczej 0,5); proporcja-art90 (proporcja z obrotu roku poprzedniego, art. 90; "
+        "gdy program jej nie zna, 0,5, a z --proporcja-szacunkowa szacunek); proporcja-art90 (proporcja z obrotu roku poprzedniego, art. 90; "
         "gdy program jej nie zna, szacunkowa z --proporcja-szacunkowa); brak (art. 88)",
     )
     _dodaj_proporcje_szacunkowa(nabycie_import_parser)

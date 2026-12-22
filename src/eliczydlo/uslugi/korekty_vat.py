@@ -164,6 +164,44 @@ def _wartosc_poczatkowa(conn: sqlite3.Connection, zakup: sqlite3.Row) -> Decimal
 # --- Proporcja art. 90 albo szacunek (art. 90 ust. 8) ---
 
 
+#: Odmowa `_obroty_roku`, gdy sprzedaż roku poprzedniego ma „np I” obok zwolnionej.
+_KOD_NP_BEZ_WSKAZANIA = "korekty.np_bez_wskazania"
+
+#: Co podać przy tej odmowie, gdy podatnik nie podał szacunku. Nie radzi „np II” dla każdej sprzedaży: to wyłącznie
+#: usługa z art. 28b dla podatnika zidentyfikowanego do VAT UE (art. 100 ust. 1 pkt 4), więc poprawia się tylko
+#: fakturę błędnie oznaczoną.
+_CO_PODAC_PRZY_NP = (
+    "Poprawia się tylko faktura błędnie oznaczona: jeśli to usługa z art. 28b dla podatnika zidentyfikowanego "
+    "do VAT UE (art. 100 ust. 1 pkt 4), a na fakturze stoi „np I”, trzeba ją poprawić. Faktury wysłanej do KSeF "
+    "nie zmienia się, tylko koryguje. Jeśli oznaczenie jest prawidłowe, podaj jako proporcję szacunkową "
+    "(art. 90 ust. 8) proporcję z obrotu roku {rok_poprzedni} policzoną według art. 90 ust. 3, w której sprzedaż "
+    "poza krajem wchodzi do licznika, jeżeli w kraju dawałaby prawo do odliczenia (art. 86 ust. 8 pkt 1). "
+    "Bez niej program nie policzy proporcji za {rok}."
+)
+
+
+def _sprawdzony_szacunek(szacunek: Decimal) -> Decimal:
+    if not (_ZERO <= szacunek <= _JEDEN):
+        raise NieprawidloweDaneError(
+            f"Proporcja szacunkowa {szacunek} (art. 90 ust. 8) jest poza przedziałem 0–1 (0–100 %).",
+            kod="korekty.szacunek_zly",
+        )
+    return szacunek
+
+
+def _przy_np_bez_wskazania(
+    rok: int, szacunek: Decimal | None, blad: NieprawidloweDaneError
+) -> tuple[Decimal, rv.PodstawaCzesciowego]:
+    """Odmowa `korekty.np_bez_wskazania`: program nie wie, czy sprzedaż „np I” dawałaby prawo w kraju, więc proporcji
+    nie liczy. Szacunek podatnika przyjmuje się jako proporcję (`szacunek_ust8`). Bez niego odmowa mówi, co podać."""
+    if szacunek is None:
+        raise NieprawidloweDaneError(
+            f"{blad} {_CO_PODAC_PRZY_NP.format(rok=rok, rok_poprzedni=rok - 1)}",
+            kod=_KOD_NP_BEZ_WSKAZANIA,
+        )
+    return _sprawdzony_szacunek(szacunek), "szacunek_ust8"
+
+
 def proporcja_art90_albo_szacunek(
     conn: sqlite3.Connection, rok: int, szacunek: Decimal | None
 ) -> tuple[Decimal, rv.PodstawaCzesciowego] | None:
@@ -173,8 +211,16 @@ def proporcja_art90_albo_szacunek(
     stosuje: 100 % (`art90`). Przy działalności mieszanej proporcja z obrotu roku poprzedniego (`art90`). Gdy jej nie
     da się policzyć (obrót zerowy albo poniżej 30 000 zł), proporcję szacunkową z ust. 8 podaje podatnik w `szacunek`
     (`szacunek_ust8`). Bez niej wynik to `None`: program nie zgaduje, a wołający mówi, co dalej. Szacunek przy znanej
-    proporcji to odmowa, a nie ciche zastąpienie."""
-    z_prawem, calkowity = _obroty_roku(conn, rok - 1)
+    proporcji to odmowa, a nie ciche zastąpienie.
+
+    Sprzedaż roku poprzedniego z „np I” obok zwolnionej (`korekty.np_bez_wskazania`) też nie daje proporcji. Wtedy
+    szacunek podatnika jest proporcją (`szacunek_ust8`), a bez niego program odmawia i mówi, co podać."""
+    try:
+        z_prawem, calkowity = _obroty_roku(conn, rok - 1)
+    except NieprawidloweDaneError as blad:
+        if blad.kod != _KOD_NP_BEZ_WSKAZANIA:
+            raise
+        return _przy_np_bez_wskazania(rok, szacunek, blad)
     # Bez obrotu roku poprzedniego nie wiadomo, czy jest sprzedaż zwolniona, więc 100 % to zgadywanie: pełne
     # odliczenie idzie tylko z obrotu, który istnieje i jest w całości z prawem.
     if calkowity > _ZERO and calkowity == z_prawem:
@@ -198,12 +244,7 @@ def proporcja_art90_albo_szacunek(
         return proporcja, "art90"
     if szacunek is None:
         return None
-    if not (_ZERO <= szacunek <= _JEDEN):
-        raise NieprawidloweDaneError(
-            f"Proporcja szacunkowa {szacunek} (art. 90 ust. 8) jest poza przedziałem 0–1 (0–100 %).",
-            kod="korekty.szacunek_zly",
-        )
-    return szacunek, "szacunek_ust8"
+    return _sprawdzony_szacunek(szacunek), "szacunek_ust8"
 
 
 def wejscie_pojazdu(

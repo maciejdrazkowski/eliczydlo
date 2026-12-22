@@ -1281,7 +1281,7 @@ class ZakupZagranicznyDialog(QDialog):
         self._srodek_trwaly = QCheckBox("Faktura dotyczy środka trwałego")
         self._odliczenie = _combo_odliczenia_importu()
         self._proporcja_szacunkowa = QLineEdit()
-        self._proporcja_szacunkowa.setPlaceholderText("np. 0,6, tylko przy „proporcja z art. 90”, gdy program nie zna proporcji")
+        self._proporcja_szacunkowa.setPlaceholderText("np. 0,6, tylko przy „proporcja z art. 90” albo „pojazd”, gdy program nie zna proporcji")
         self._opis = QLineEdit()
         self._towar_art17 = QCheckBox("Dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT (art. 17 ust. 1 pkt 5)")
         self._stawka = QComboBox()
@@ -1549,7 +1549,7 @@ class OdliczenieImportuDialog(QDialog):
         self._odliczenie = _combo_odliczenia_importu()
         formularz.addRow("Prawo do odliczenia VAT:", self._odliczenie)
         self._proporcja_szacunkowa = QLineEdit()
-        self._proporcja_szacunkowa.setPlaceholderText("np. 0,6, tylko przy „proporcja z art. 90”, gdy program nie zna proporcji")
+        self._proporcja_szacunkowa.setPlaceholderText("np. 0,6, tylko przy „proporcja z art. 90” albo „pojazd”, gdy program nie zna proporcji")
         formularz.addRow("Proporcja szacunkowa (art. 90 ust. 8):", self._proporcja_szacunkowa)
         # Rodzaj zmiany jest potrzebny tylko, gdy zmiana wypada w innym miesiącu niż import. Pusty wybór to brak
         # odpowiedzi, a usługa wtedy pyta odmową.
