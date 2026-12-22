@@ -2657,7 +2657,7 @@ def _wplata_pozycji(
 ) -> sqlite3.Row | None:
     """Dekret wpłaty, którym domknięcie już zdjęło dług tej faktury z tej pozycji wyciągu, albo `None`."""
     conn.row_factory = sqlite3.Row
-    return conn.execute(
+    wiersz: sqlite3.Row | None = conn.execute(
         """
         SELECT rozrachunek_id, zapis_rozrachunkowy_id, dekret_id, dekret_roznicy_id, kwota_grosze
           FROM wyciag_pozycja_dekret_wplaty
@@ -2665,6 +2665,7 @@ def _wplata_pozycji(
         """,
         (pozycja_id, typ, faktura_id),
     ).fetchone()
+    return wiersz
 
 
 def _dekret_wplaty_obcy(
@@ -2674,7 +2675,7 @@ def _dekret_wplaty_obcy(
     i nie jest już przypisany do pozycji wyciągu. Taka pozycja nie dostaje drugiego dekretu: najpierw storno.
     Faktura, która nadal jest przypisana do pozycji (przydział rozdzielonej wpłaty), nie jest obca."""
     conn.row_factory = sqlite3.Row
-    return conn.execute(
+    wiersz: sqlite3.Row | None = conn.execute(
         """
         SELECT l.dekret_id, l.typ, l.faktura_id
           FROM wyciag_pozycja_dekret_wplaty AS l
@@ -2697,6 +2698,7 @@ def _dekret_wplaty_obcy(
         """,
         (pozycja_id, typ, faktura_id),
     ).fetchone()
+    return wiersz
 
 
 def _kwota_przydzialu(conn: sqlite3.Connection, *, pozycja_id: int, faktura_id: int) -> int | None:

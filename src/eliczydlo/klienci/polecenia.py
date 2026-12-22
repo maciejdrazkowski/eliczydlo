@@ -13189,8 +13189,8 @@ def korekta_rejestracji_oss(
     wynik = uslugi_oss.korekta_rejestracji(
         conn,
         kontekst=kontekst,
-        data_rejestracji=_data_oss(data_rejestracji, "data_rejestracji") if (data_rejestracji or "").strip() else None,
-        data_zakonczenia=_data_oss(data_zakonczenia, "data_zakonczenia") if (data_zakonczenia or "").strip() else None,
+        data_rejestracji=_data_oss(data_rejestracji, "data_rejestracji") if data_rejestracji and data_rejestracji.strip() else None,
+        data_zakonczenia=_data_oss(data_zakonczenia, "data_zakonczenia") if data_zakonczenia and data_zakonczenia.strip() else None,
         usun_zakonczenie=usun_zakonczenie,
         potwierdz_zamkniete=potwierdz_zamkniete,
     )

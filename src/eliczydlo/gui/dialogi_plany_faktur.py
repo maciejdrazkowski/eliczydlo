@@ -620,7 +620,7 @@ class PlanyFakturDialog(QDialog):
 
     # --- routing wyników wątku roboczego ---
 
-    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+    def _wynik_gotowy(self, id_polecenia: object, wynik: Any) -> None:
         # Zapadka na zaległe odpowiedzi — pierwsza instrukcja metody,
         # przed jakimkolwiek wpisem do interfejsu (patrz `kontekst_powloki.py`).
         if not self._kontekst.przyjmij(id_polecenia):
