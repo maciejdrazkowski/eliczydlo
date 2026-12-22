@@ -262,6 +262,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_wpis_historii",
         "pobierz_zwolnienie_sme",
         "pobierz_zlozenia_miesiaca",
+        "miesiac_listy_dla_dra",
         "miesiac_naleznosci_dla_dra",
         "policz_zaliczke_cit",
         "podglad_importu_faktur",

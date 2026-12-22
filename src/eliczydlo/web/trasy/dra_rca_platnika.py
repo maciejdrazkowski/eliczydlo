@@ -108,6 +108,7 @@ def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
             for umowa in umowy
         ],
         "zasilek_miesiac": polecenia.miesiac_naleznosci_dla_dra(miesiac),
+        "wniosek_miesiac": polecenia.miesiac_listy_dla_dra(miesiac),
         "kod_zasilku": polecenia.KOD_ZASILKU_ZUS,
         "przypadki_art_31": polecenia.OPISY_PRZYPADKOW_ART_31,
         "stopa_art_30a": rejestr_regul.procent_tekst(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, kon.teraz.date()),

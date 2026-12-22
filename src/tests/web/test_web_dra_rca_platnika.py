@@ -806,7 +806,9 @@ def test_zasilek_zus_widny_na_dra_i_usuwa_sie_przed_zlozeniem(klient, csrf_sesji
     # Zasiłek z ZUS idzie do RSA za miesiąc choroby, więc strona DRA za grudzień pokazuje grudniowy i ten miesiąc podpowiada.
     odp = klient.get(f"/dra-rca-platnika?okres={OKRES}")
     assert "zasiłek ZUS za 2026-12" in tekst_strony(odp)
-    assert 'name="miesiac_naleznosci" value="2026-12"' in odp.text
+    assert 'id="zasilek-miesiac-platnika" name="miesiac_naleznosci" value="2026-12"' in odp.text
+    # Wyrównanie do 100 % idzie z listą płac, więc wniosek podpowiada miesiąc należności listy z wypłatą w grudniu.
+    assert 'id="wniosek-miesiac-platnika" name="miesiac_naleznosci" value="2026-11"' in odp.text
 
     odp = _post(
         klient, csrf_sesji, "/dra-rca-platnika/nieobecnosc-zus/usun", token=TOKEN_2, okres=OKRES,

@@ -3750,7 +3750,7 @@ def test_zlozony_plik_drugiej_drogi_zostaje_pod_swoja_nazwa(tmp_path):
 
 def test_jdg_z_lista_tylko_bez_tytulu_nie_odmawia_dra_wlasciciela(tmp_path, conn, kontekst):
     """W JDG zatwierdzona lista z samą umową o dzieło bez tytułu nie zamyka DRA płatnika, bo blok właściciela
-    dokłada się niżej. Odmowa `zus.dra_rca_bez_tytulu` zostaje tylko dla spółki. Test idzie całą drogą do pliku:
+    dokłada się niżej. Test idzie całą drogą do pliku:
     umowa bez tytułu nie wchodzi do RCA, więc w deklaracji są dwie osoby: właściciel i Anna, która od 1.12.2026
     podlega ubezpieczeniom bez wypłaty i ma zerowy blok. Składki społeczne są więc tylko właściciela, od 5652,00:
     1103,27 + 452,16 + 138,47 + 94,39 = 1788,29."""

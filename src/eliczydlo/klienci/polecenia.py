@@ -13658,6 +13658,11 @@ def miesiac_naleznosci_dla_dra(okres: str) -> str:
     return uslugi_zus.miesiac_zasilku_dla_dra(okres)
 
 
+def miesiac_listy_dla_dra(okres: str) -> str:
+    """Podpowiedź miesiąca we wniosku o wyrównanie do 100 %: miesiąc należności listy, którą niesie DRA za `okres`."""
+    return uslugi_zus.miesiac_naleznosci_dla_dra(okres)
+
+
 def wymog_dra_rca_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> uslugi_zus.WymogDraRca:
