@@ -745,6 +745,31 @@ def test_spolka_termin_wplat_ppk_za_wyplate_w_terminarzu(spolka):
     assert [(t.data, t.data_ustawowa) for t in wplaty] == [(date(2027, 1, 15), date(2027, 1, 15))]
 
 
+def test_spolka_wyplata_w_nastepnym_roku_koszt_idzie_do_k6_z_rokiem_ujecia(spolka):
+    """Wynagrodzenie pracownika za listopad 2026 (6000,00 zł) wypłacone 15.01.2027, czyli po terminie z art. 85 § 2 KP.
+    Dekret i nkup są z 30.11.2026, czyli w okresie 2026. Koszt wypłacony w 2027 jest ujęty w księgach roku 2026, więc to
+    koszt lat ubiegłych: rok ujęcia 2026 (K_6). Nkup nie jest kosztem i roku ujęcia nie ma. Kwoty to brutto pozycji."""
+    cfg, conn = spolka
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(pracownik, "6000,00")], data_wyplaty="2027-01-15")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres 2027"), nazwa="2027",
+        data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
+    )
+    _zaksieguj(cfg, conn, lista_id)
+
+    wiersze = conn.execute(
+        "SELECT rodzaj, kwota_grosze, data_ujecia, rok_ujecia_w_ksiegach FROM roznica_podatkowa "
+        "WHERE rodzaj IN ('nkup', 'koszt_podatkowy_spoza_ksiag') ORDER BY id"
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [
+        ("nkup", 600000, "2026-11-30", None),
+        ("koszt_podatkowy_spoza_ksiag", 600000, "2027-01-15", 2026),
+    ]
+
+
 def test_spolka_ponowne_zaksieguj_to_odmowa_bez_duplikatu(spolka):
     cfg, conn = spolka
     pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",

@@ -315,7 +315,7 @@
       <h3>Sprawdź status w bramce testowej</h3>
       <form method="post" action="/podatki/edeklaracje/status" hx-post="/podatki/edeklaracje/status" hx-target="#wynik-edeklaracji">
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <input type="hidden" name="token_operacji" value="{{ edeklaracje.token_statusu }}">
+        <input type="hidden" id="tok-edeklaracje-status" name="token_operacji" value="{{ edeklaracje.token_statusu }}">
         <input type="hidden" name="rok" value="{{ rok }}">
         <div class="pola-wplaty">
           <div class="pole">

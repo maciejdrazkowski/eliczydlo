@@ -62,6 +62,9 @@ UWAGA_SRODOWISKO_PROD = (
     "Środowisko PROD: wysyłka składa deklarację JPK_V7M w urzędzie przez bramkę "
     "produkcyjną MF. Skutek jest nieodwracalny."
 )
+#: Nazwa pozycji „podatek naliczony” w widoku miesiąca podatnika kwartalnego: okno i strona pokazują ją tym samym
+#: napisem. Bez nadwyżki z poprzedniego kwartału, bo ta należy do deklaracji kwartalnej, a nie do miesiąca.
+NAZWA_NALICZONEGO_MIESIACA = "Podatek naliczony miesiąca (bez nadwyżki z poprzedniego kwartału)"
 
 
 def srodowisko_wysylki_jpk(cfg: Konfiguracja) -> str:
@@ -159,7 +162,7 @@ def _straz_pliku_upo(
             raise VatJpkError(
                 f"Plik UPO {nazwa} jest już wskazany przez wysyłkę na bramkę "
                 f"{cudzy[0]} za {okres}. Zapis UPO dla {srodowisko} nadpisałby to potwierdzenie "
-                "i jest odmawiany. Nie wysyłaj ponownie: sprawdź wiersz jpk_v7m_wysylka i plik "
+                f"i jest odmawiany. Nie wysyłaj ponownie: sprawdź wiersz {tabela} i plik "
                 "oraz wykonaj `jpk przenies-upo` (przeniesienie starego UPO testowego).",
                 kod="jpk.upo_kolizja_srodowisk",
             )
@@ -182,16 +185,18 @@ def _straz_pliku_upo(
 
 @dataclass(frozen=True)
 class WynikPrzeniesieniaUPO:
-    #: (id wiersza, stara ścieżka, nowa ścieżka) dla przeniesionych plików testowych.
-    przeniesione: tuple[tuple[int, str, str], ...]
+    #: (tabela wysyłki, id wiersza, stara ścieżka, nowa ścieżka) dla przeniesionych plików testowych.
+    #: Id jest unikalne dopiero w parze z tabelą, bo V7M i V7K mają własne liczniki.
+    przeniesione: tuple[tuple[str, int, str, str], ...]
     #: wiersze, które już wskazują plik z `-TEST-` (przebieg ponowny: nic do zrobienia).
     juz_przeniesione: int
 
 
 def przenies_stare_upo_testowe(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> WynikPrzeniesieniaUPO:
     """Serwis: UPO z wysyłki testowej zapisane przed poprawką mają nazwę bez znacznika
-    (`JPK_V7M_<okres>-UPO.xml`), tę samą co produkcyjne. Polecenie przenosi każdy taki
-    plik na `JPK_V7M_<okres>-TEST-UPO.xml` i poprawia `sciezka_upo` w wierszu testowym.
+    (`JPK_V7M_<okres>-UPO.xml` i `JPK_V7K_<okres>-UPO.xml`), tę samą co produkcyjne. Polecenie przenosi
+    każdy taki plik na `..._<okres>-TEST-UPO.xml` i poprawia `sciezka_upo` w wierszu testowym, w tabeli
+    V7M albo V7K zależnie od rodzaju pliku.
 
     Bezpieczne do ponownego uruchomienia: wiersz wskazujący już plik z `-TEST-` jest
     pomijany. Odmawia, gdy plik docelowy już istnieje (nic nie nadpisuje). Plik produkcyjny
@@ -199,22 +204,25 @@ def przenies_stare_upo_testowe(cfg: Konfiguracja, conn: sqlite3.Connection, *, k
     plik, na który patrzy wiersz `srodowisko='test'`, i tylko gdy nikt inny go nie wskazuje."""
     with operacja(conn, kontekst):
         conn.row_factory = sqlite3.Row
-        wiersze = conn.execute(
-            "SELECT id, okres, sciezka_upo FROM jpk_v7m_wysylka "
-            "WHERE srodowisko = 'test' AND sciezka_upo IS NOT NULL"
-        ).fetchall()
-        przeniesione: list[tuple[int, str, str]] = []
+        wiersze: list[tuple[str, str, sqlite3.Row]] = []
+        for rodzaj, tabela in _TABELA_WYSYLKI_PO_RODZAJU.items():
+            for wiersz in conn.execute(
+                f"SELECT id, okres, sciezka_upo FROM {tabela} "
+                "WHERE srodowisko = 'test' AND sciezka_upo IS NOT NULL"
+            ).fetchall():
+                wiersze.append((rodzaj, tabela, wiersz))
+        przeniesione: list[tuple[str, int, str, str]] = []
         juz = 0
-        for wiersz in wiersze:
+        for rodzaj, tabela, wiersz in wiersze:
             stara = Path(wiersz["sciezka_upo"])
             if "-TEST-" in stara.name:
                 juz += 1
                 continue
-            nowa = stara.with_name(nazwa_upo(wiersz["okres"], "test"))
+            nowa = stara.with_name(nazwa_upo(wiersz["okres"], "test", rodzaj=rodzaj))
             # Plik wskazany też przez wiersz bramki prod (stare UPO testowe miało nazwę produkcyjną)
             # nie może się przenieść: zostawiłoby ten wiersz bez pliku.
             cudzy = conn.execute(
-                "SELECT srodowisko FROM jpk_v7m_wysylka WHERE id <> ? AND srodowisko <> 'test' "
+                f"SELECT srodowisko FROM {tabela} WHERE id <> ? AND srodowisko <> 'test' "
                 "AND (sciezka_upo = ? OR sciezka_upo LIKE '%/' || ?) LIMIT 1",
                 (wiersz["id"], str(stara), stara.name),
             ).fetchone()
@@ -222,7 +230,7 @@ def przenies_stare_upo_testowe(cfg: Konfiguracja, conn: sqlite3.Connection, *, k
                 raise VatJpkError(
                     f"Plik UPO {stara.name} wskazuje też wiersz bramki {cudzy[0]} za {wiersz['okres']}. "
                     "Przeniesienie zostawiłoby ten wiersz bez pliku, więc odmawiam. Sprawdź wiersze "
-                    "jpk_v7m_wysylka i pliki UPO ręcznie.",
+                    f"{tabela} i pliki UPO ręcznie.",
                     kod="jpk.upo_kolizja_srodowisk",
                 )
             if stara.exists():
@@ -237,25 +245,25 @@ def przenies_stare_upo_testowe(cfg: Konfiguracja, conn: sqlite3.Connection, *, k
                 stara.replace(nowa)
             elif not nowa.exists():
                 raise VatJpkError(
-                    f"Brak pliku UPO testowego {stara} (wiersz jpk_v7m_wysylka id={wiersz['id']}).",
+                    f"Brak pliku UPO testowego {stara} (wiersz {tabela} id={wiersz['id']}).",
                     kod="jpk.upo_przeniesienie_brak_pliku",
                 )
             # Plik już pod nową nazwą: poprzednie uruchomienie przerwało się po `replace`, przed
             # UPDATE. Wtedy tylko wiersz dostaje brakującą ścieżkę; odmowa wstrzymałaby całą naprawę.
             with transakcja(conn):
                 conn.execute(
-                    "UPDATE jpk_v7m_wysylka SET sciezka_upo = ? WHERE id = ?",
+                    f"UPDATE {tabela} SET sciezka_upo = ? WHERE id = ?",
                     (str(nowa), wiersz["id"]),
                 )
                 dziennik.zapisz(
                     conn,
                     operacja="jpk_upo_przeniesione",
-                    encja="jpk_v7m_wysylka",
+                    encja=tabela,
                     encja_id=wiersz["id"],
                     dane_przed={"sciezka_upo": str(stara)},
                     dane_po={"sciezka_upo": str(nowa), "okres": wiersz["okres"]},
                 )
-            przeniesione.append((wiersz["id"], str(stara), str(nowa)))
+            przeniesione.append((tabela, wiersz["id"], str(stara), str(nowa)))
     return WynikPrzeniesieniaUPO(przeniesione=tuple(przeniesione), juz_przeniesione=juz)
 
 
@@ -272,7 +280,8 @@ def zamknij_probe(
     jak rozstrzygnął ją urząd, sprawdzone przez operatora w e-Urzędzie Skarbowym.
 
     `numer_referencyjny` podany (po przycięciu) znaczy, że urząd deklarację PRZYJĘŁ pod tym numerem:
-    wynik `wyslane`, a numer trafia do wiersza jako dowód przyjęcia. Pusty znaczy, że deklaracji za
+    wynik próby `wyslane` z numerem jako dowodem przyjęcia, a w tej samej transakcji wiersz przyjętej wysyłki
+    w rejestrze złożeń (`jpk_v7m_wysylka` albo `jpk_v7k_wysylka`, status `przetworzone`), bo tylko tam czyta złożenia `v_zlozenie`. Pusty znaczy, że deklaracji za
     `okres` w urzędzie NIE MA: wynik `odrzucone`. Bez rozstrzygnięcia próba blokuje każdą kolejną
     wysyłkę za okres i środowisko, a zamknięcie bez sprawdzenia mogłoby dać drugą deklarację.
     Zapis w dzienniku niesie treść pierwotnej próby, żeby ślad nie został nadpisany. `rodzaj` (`JPK_V7M`
@@ -284,10 +293,9 @@ def zamknij_probe(
             # Miesięczny i kwartalny plik mają osobne tabele prób; wybiera je rodzaj, a bez niego odmowa,
             # gdy są dwie otwarte.
             tabele, wiersz = _otwarta_proba(conn, okres, srodowisko, rodzaj=rodzaj)
-            tabela: TabelaProby = tabele.proba
             proba_id = int(wiersz["id"])
             zamknieto = conn.execute(
-                f"UPDATE {tabela} SET zakonczono_ts = "
+                f"UPDATE {tabele.proba} SET zakonczono_ts = "
                 "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = ?, numer_referencyjny = COALESCE(?, numer_referencyjny) "
                 "WHERE id = ? AND zakonczono_ts IS NULL",
                 (wynik, numer or None, proba_id),
@@ -298,17 +306,20 @@ def zamknij_probe(
                     "Nic nie zapisano.",
                     kod="jpk.proba_juz_zamknieta",
                 )
+            wysylka_id: int | None = None
             if numer:
-                # Przyjęta bez UPO: wiersz rejestru złożeń liczony jako przyjęty (status `wyslane`), z P_51 i skrótem
-                # z próby. Generator i odmowa czytają przyjęcie z próby, a rejestr pokazuje złożenie.
-                wysylka = _TABELE_V7M.wysylka if tabela == _TABELE_V7M.proba else _TABELE_V7K.wysylka
-                conn.execute(
-                    f"INSERT INTO {wysylka} (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, "
+                # Przyjęta deklaracja idzie do rejestru złożeń we właściwej tabeli, w tej samej transakcji co
+                # zamknięcie próby: `v_zlozenie` czyta tylko ten rejestr i za przyjęte uznaje `przetworzone`.
+                # P_51, skrót i moment wysyłki bierze się z próby, czyli z pliku, który poszedł do urzędu. Próba
+                # sprzed zapisu tych danych daje NULL: program nie zgaduje ich z pliku ani z deklaracji.
+                kursor_wysylki = conn.execute(
+                    f"INSERT INTO {tabele.wysylka} (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, "
                     "skrot_pliku, p_51_do_zaplaty, wyslano_ts) "
-                    f"SELECT okres, tryb_autoryzacji, srodowisko, 'wyslane', ?, sha256_pliku, p_51_do_zaplaty, "
-                    f"rozpoczeto_ts FROM {tabela} WHERE id = ?",
+                    f"SELECT okres, tryb_autoryzacji, srodowisko, 'przetworzone', ?, skrot_pliku, p_51_do_zaplaty, "
+                    f"rozpoczeto_ts FROM {tabele.proba} WHERE id = ?",
                     (numer, proba_id),
                 )
+                wysylka_id = wymagany_lastrowid(kursor_wysylki)
                 potwierdzenie = (
                     f"operator sprawdził w e-Urzędzie Skarbowym, że deklaracja jest przyjęta, numer referencyjny {numer}"
                 )
@@ -317,14 +328,19 @@ def zamknij_probe(
             dziennik.zapisz(
                 conn,
                 operacja="jpk_proba_zamknieta_recznie",
-                encja=tabela,
+                encja=tabele.proba,
                 encja_id=proba_id,
                 dane_przed={
                     "okres": okres,
                     "srodowisko": srodowisko,
                     "szczegoly": wiersz["szczegoly"],
                 },
-                dane_po={"wynik": wynik, "numer_referencyjny": numer, "potwierdzenie": potwierdzenie},
+                dane_po={
+                    "wynik": wynik,
+                    "numer_referencyjny": numer,
+                    "potwierdzenie": potwierdzenie,
+                    "wysylka_id": wysylka_id,
+                },
             )
     return proba_id
 
@@ -621,17 +637,21 @@ def _wymagaj_zgodnosci_pliku_v7k(
 
 
 def _skrot_pliku(xml_bytes: bytes) -> str:
-    """SHA-256 bajtów pliku tak, jak idą do bramki. Trafia do wiersza próby (`sha256_pliku`), a z niego
-    do wiersza złożenia (`skrot_pliku`)."""
+    """SHA-256 bajtów pliku tak, jak idą do bramki. Trafia do wiersza próby, a z niego do wiersza
+    złożenia (w obu kolumna `skrot_pliku`)."""
     return hashlib.sha256(xml_bytes).hexdigest()
 
 
 def _wymagaj_nowego_pliku(
     conn: sqlite3.Connection, okres: str, srodowisko: str, *, wysylka: str, skrot: str, rodzaj: str
 ) -> None:
-    """Plik o tym skrócie, który bramka już przyjęła na tym środowisku (`wyslane` albo `przetworzone`), nie
+    """Plik o tym skrócie, który bramka produkcyjna już przyjęła (`wyslane` albo `przetworzone`), nie
     idzie drugi raz: druga wysyłka tego samego pliku to druga deklaracja za ten sam okres w urzędzie (C098#8).
-    Odmowa stoi PRZED wierszem próby, więc nic nie wychodzi i nie zostaje ślad blokujący."""
+    Bramka testowa nie składa deklaracji (`UWAGA_SRODOWISKO_TEST`, widok `zlozenie` bierze tylko `prod`), więc
+    tam ponowna wysyłka tego samego pliku nie jest odmawiana. Odmowa stoi PRZED wierszem próby, więc nic nie
+    wychodzi i nie zostaje ślad blokujący."""
+    if srodowisko != "prod":
+        return
     wiersz = conn.execute(
         f"SELECT id FROM {wysylka} WHERE okres = ? AND srodowisko = ? AND skrot_pliku = ? "
         "AND status IN ('wyslane', 'przetworzone') LIMIT 1",
@@ -648,22 +668,17 @@ def _wymagaj_nowego_pliku(
 
 @dataclass(frozen=True)
 class _TabeleWysylki:
-    """Tabele jednej drogi wysyłki: próba, rejestr złożeń, deklaracja, nazwa operacji w dzienniku
+    """Tabele jednej drogi wysyłki: próba, rejestr złożeń, nazwa operacji w dzienniku
     i rodzaj pliku (do nazwy UPO i komunikatów)."""
 
     proba: TabelaProby
     wysylka: str
-    deklaracja: str
     operacja: str
     rodzaj: str
 
 
-_TABELE_V7M = _TabeleWysylki(
-    "proba_wysylki_jpk", "jpk_v7m_wysylka", "jpk_v7m_deklaracja", "wysylka_jpk_v7m", "JPK_V7M"
-)
-_TABELE_V7K = _TabeleWysylki(
-    "proba_wysylki_jpk_v7k", "jpk_v7k_wysylka", "jpk_v7k_deklaracja", "wysylka_jpk_v7k", "JPK_V7K"
-)
+_TABELE_V7M = _TabeleWysylki("proba_wysylki_jpk", "jpk_v7m_wysylka", "wysylka_jpk_v7m", "JPK_V7M")
+_TABELE_V7K = _TabeleWysylki("proba_wysylki_jpk_v7k", "jpk_v7k_wysylka", "wysylka_jpk_v7k", "JPK_V7K")
 
 
 def _zamknij_probe_po_bledzie(
@@ -735,15 +750,14 @@ def _wymagaj_nieprzyjetej_wysylki(
     """Odmowa ponownego wysłania deklaracji, którą bramka produkcyjna już przyjęła (C205#9).
     Zwraca skrót SHA-256 pliku, który zapisze się w próbie, więc odmowa stoi PRZED wierszem próby.
 
-    Na testowej bramce ta reguła nic nie blokuje (testowa bramka nie składa deklaracji); ten sam plik
-    zatrzymuje tam `_wymagaj_nowego_pliku`. Na produkcji złożenie
+    Na testowej bramce ta reguła nic nie blokuje (testowa bramka nie składa deklaracji). Na produkcji złożenie
     pierwotne (plik bez `_korekta`) za okres z przyjętą wysyłką to druga deklaracja w urzędzie,
     więc odmowa niezależnie od treści. Korekta, której skrót jest już wśród przyjętych
     wysyłek, to ta sama wysyłka drugi raz."""
     skrot = _skrot_pliku(xml_bytes)
     if srodowisko != "prod":
         return skrot
-    przyjete = [wiersz["sha256_pliku"] for wiersz in jpk_dane.przyjete_proby_programu(conn, okres, tabela)]
+    przyjete = [wiersz["skrot_pliku"] for wiersz in jpk_dane.przyjete_proby_programu(conn, okres, tabela)]
     if przyjete and _sufiks_korekty(sciezka_xml) == "":
         raise VatJpkError(
             f"Deklaracja za {okres} na bramkę prod została już przyjęta. Wysłanie złożenia "
@@ -901,7 +915,7 @@ def wyslij_v7m_i_zapisz(
 
             # Przyjęcie przed zgodnością z danymi: pierwotny plik po przyjęciu odmawia powodem `juz_przyjeta`,
             # a nie „plik nieaktualny”, bo zgodność liczy już złożenie korekty, którego pierwotny plik nie ma.
-            sha256_pliku = _wymagaj_nieprzyjetej_wysylki(
+            skrot = _wymagaj_nieprzyjetej_wysylki(
                 conn,
                 okres=okres,
                 srodowisko=srodowisko,
@@ -911,7 +925,7 @@ def wyslij_v7m_i_zapisz(
             )
             _wymagaj_zgodnosci_pliku_v7m(cfg, conn, okres, xml_bytes)
             _wymagaj_nowego_pliku(
-                conn, okres, srodowisko, wysylka="jpk_v7m_wysylka", skrot=sha256_pliku, rodzaj="JPK_V7M"
+                conn, okres, srodowisko, wysylka="jpk_v7m_wysylka", skrot=skrot, rodzaj="JPK_V7M"
             )
             # Odmowy bramki przed InitUpload (kwota przychodu z configu, dane autoryzujące,
             # szyfrowanie, nazwa pliku) są PRZED wierszem próby: nic nie wyszło, więc po
@@ -923,11 +937,12 @@ def wyslij_v7m_i_zapisz(
                 tryb_autoryzacji=tryb_autoryzacji,
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko)),
             )
+            # Skrót, P_51 i sufiks pliku idą do próby przed żądaniem: zamknięcie numerem i dopytanie czytają je stąd.
             kursor_proby = conn.execute(
                 "INSERT INTO proba_wysylki_jpk "
-                "(okres, srodowisko, tryb_autoryzacji, sha256_pliku, p_51_do_zaplaty, sufiks_korekty) "
+                "(okres, srodowisko, tryb_autoryzacji, skrot_pliku, p_51_do_zaplaty, sufiks_korekty) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (okres, srodowisko, tryb_autoryzacji, sha256_pliku, p_51, _sufiks_korekty(sciezka_xml)),
+                (okres, srodowisko, tryb_autoryzacji, skrot, p_51, _sufiks_korekty(sciezka_xml)),
             )
             proba_id = wymagany_lastrowid(kursor_proby)
 
@@ -1089,7 +1104,7 @@ def wyslij_v7k_i_zapisz(
                 )
 
             # Przyjęcie przed zgodnością z danymi, tak jak w `wyslij_v7m_i_zapisz`.
-            sha256_pliku = _wymagaj_nieprzyjetej_wysylki(
+            skrot = _wymagaj_nieprzyjetej_wysylki(
                 conn,
                 okres=okres,
                 srodowisko=srodowisko,
@@ -1099,7 +1114,7 @@ def wyslij_v7k_i_zapisz(
             )
             _wymagaj_zgodnosci_pliku_v7k(cfg, conn, okres, xml_bytes)
             _wymagaj_nowego_pliku(
-                conn, okres, srodowisko, wysylka="jpk_v7k_wysylka", skrot=sha256_pliku, rodzaj="JPK_V7K"
+                conn, okres, srodowisko, wysylka="jpk_v7k_wysylka", skrot=skrot, rodzaj="JPK_V7K"
             )
             # Te same odmowy bramki co w V7M, też PRZED wierszem próby.
             jpk_bramka.sprawdz_przed_sesja(
@@ -1109,11 +1124,12 @@ def wyslij_v7k_i_zapisz(
                 tryb_autoryzacji=tryb_autoryzacji,
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko, rodzaj="JPK_V7K")),
             )
+            # Skrót, P_51 i sufiks pliku idą do próby przed żądaniem: zamknięcie numerem i dopytanie czytają je stąd.
             kursor_proby = conn.execute(
                 "INSERT INTO proba_wysylki_jpk_v7k "
-                "(okres, srodowisko, tryb_autoryzacji, sha256_pliku, p_51_do_zaplaty, sufiks_korekty) "
+                "(okres, srodowisko, tryb_autoryzacji, skrot_pliku, p_51_do_zaplaty, sufiks_korekty) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (okres, srodowisko, tryb_autoryzacji, sha256_pliku, p_51, _sufiks_korekty(sciezka_xml)),
+                (okres, srodowisko, tryb_autoryzacji, skrot, p_51, _sufiks_korekty(sciezka_xml)),
             )
             proba_id = wymagany_lastrowid(kursor_proby)
 
@@ -1214,7 +1230,7 @@ def _zapisz_wynik_wysylki(
         conn.execute(
             f"INSERT INTO {tabele.wysylka} (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, "
             f"sciezka_upo, skrot_pliku, p_51_do_zaplaty, wyslano_ts) "
-            f"SELECT ?, ?, ?, ?, ?, ?, ?, sha256_pliku, p_51_do_zaplaty, rozpoczeto_ts "
+            f"SELECT ?, ?, ?, ?, ?, ?, ?, skrot_pliku, p_51_do_zaplaty, rozpoczeto_ts "
             f"FROM {tabele.proba} WHERE id = ?",
             (
                 okres,

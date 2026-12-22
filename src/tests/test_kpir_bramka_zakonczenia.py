@@ -73,9 +73,9 @@ def _faktura_zakupu(conn: sqlite3.Connection, *, data: str) -> int:
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, rodzaj_faktury
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, rodzaj_faktury, status_walidacji_xsd
         ) VALUES ('ZAK-ZAK', 'FZ/ZAK', '1112223344', 'Dostawca Testowy', '1122003017',
-                  ?, ?, ?, ?, '1000.00', '0.00', '1000.00', 'PLN', 'x.xml', NULL)
+                  ?, ?, ?, ?, '1000.00', '0.00', '1000.00', 'PLN', 'x.xml', NULL, 'ok')
         """,
         (data, f"{data}T08:00:00+00:00", data, data),
     )

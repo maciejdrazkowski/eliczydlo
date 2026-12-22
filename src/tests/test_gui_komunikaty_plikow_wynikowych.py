@@ -50,6 +50,7 @@ from eliczydlo.uslugi.edeklaracje import WynikWyslania
 from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji
 from eliczydlo.uslugi.jpk import WynikWysylkiIZapisu
 from eliczydlo.uslugi.kpir import WynikRemanentu, WynikRemanentuKoncowego, WynikZbyciaSkladnika
+from eliczydlo.uslugi.ksef import UzupelnienieKolumny3
 from eliczydlo.uslugi.podatki import ZeznaniePit36LXml
 from eliczydlo.uslugi.zus import PlikDraKedu
 from tests.test_gui_faktury_sprzedaz import watek_gotowy  # noqa: F401 — fikstura
@@ -252,6 +253,8 @@ def _pdf_po_probie_ksef(qtbot, cfg, watek, tmp, komunikaty, _mp):
     dialog._pokaz_wynik_zapisu_recznego(
         SimpleNamespace(
             rozstrzygniecie=SimpleNamespace(numer="FV/1", wynik="doszla", nr_ksef="1234567890-20260301-AAAAAA-BB"),
+            # Pusty wynik kolumny 3 (bez zdarzeń o KPiR): okno nie dopisuje akapitu o księdze.
+            kpir=UzupelnienieKolumny3(),
             wizualizacja=OdswiezenieWizualizacji(sciezka=pdf, zapisano=True),
         )
     )

@@ -333,6 +333,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_oswiadczenia_estonski",
     "zapisz_status_roku_estonski",
     "zapisz_przeksztalcenia",
+    "korekta_przeksztalcenia",
     "zapisz_spis_przeksztalcenia",
     "zaplac_podstawe_estonski",
     "cofnij_wplate_estonski",
@@ -374,6 +375,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "anuluj_dokument_wewnetrzny",
     "zapisz_przemieszczenie",
     "zamknij_wylaczenie",
+    "ustanie_wylaczenia",
     "zapisz_call_off",
     "przejecie_call_off",
     "powrot_call_off",
@@ -796,6 +798,9 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zasiej_plan_kont",
         # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.
         "stornuj_dekret",
+        # Korekta daty wpisu przekształcenia zmienia datę, od której liczą się księgi, skutki CIT i wykaz, więc
+        # potwierdza się ją przed zapisem, jak cofnięcie zapłaty.
+        "korekta_przeksztalcenia",
     }
 )
 

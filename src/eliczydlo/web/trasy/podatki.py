@@ -834,6 +834,10 @@ def dane_pit36(
     malzonek_zaliczka: str = Form(""),
     malzonek_skladki_spoleczne: str = Form(""),
     malzonek_sposob_zaliczek: str = Form(""),
+    stan_cywilny: str = Form(""),
+    malzonek_osobno_dochod: str = Form(""),
+    malzonek_osobno_skladki_spoleczne: str = Form(""),
+    usun_malzonka_osobno: str = Form(""),
 ) -> Response:
     rok_zeznania = _rok_formularza(rok)
     operacje.sprawdz_token(token_operacji)
@@ -862,6 +866,10 @@ def dane_pit36(
                 malzonek_zaliczka=malzonek_zaliczka,
                 malzonek_skladki_spoleczne=malzonek_skladki_spoleczne,
                 malzonek_sposob_zaliczek=malzonek_sposob_zaliczek,
+                stan_cywilny=stan_cywilny,
+                malzonek_osobno_dochod=malzonek_osobno_dochod,
+                malzonek_osobno_skladki_spoleczne=malzonek_osobno_skladki_spoleczne,
+                usun_malzonka_osobno=usun_malzonka_osobno,
             )
             return {"tekst": f"Dane zeznania PIT-36 za {rok_zeznania} zapisane."}
 
@@ -1168,15 +1176,16 @@ def skladka_wspolnika_strona(request: Request, miesiac: str = Form("")) -> Respo
     return odpowiedz_wyniku(request, "Składka zdrowotna wspólnika", {"tekst": tekst}, "wykonano")
 
 
-def _odpowiedz_zlecenia(request: Request, zlec: Callable[[], kolejka.Zadanie]) -> Response:
-    """Fragment stanu zadania albo odmowa kolejki (409 konflikt tokenu, 400 reszta)."""
+def _odpowiedz_zlecenia(request: Request, zlec: Callable[[], kolejka.Zadanie], *, odnow_token: str = "") -> Response:
+    """Fragment stanu zadania albo odmowa kolejki (409 konflikt tokenu, 400 reszta). `odnow_token` oddaje nowy
+    token pola formularza po zakończeniu zadania, jak przy dosyłce faktury (patrz `fragment_zadania`)."""
     try:
         zadanie = zlec()
     except KolejkaError as blad:
         if blad.kod == "kolejka.konflikt_tokenu":
             return fragment_zadania(request, None, blad=str(blad), status=409)
         return fragment_zadania(request, None, blad=str(blad), status=400)
-    return fragment_zadania(request, zadanie)
+    return fragment_zadania(request, zadanie, odnow_token=odnow_token)
 
 
 @router.post("/podatki/edeklaracje/wyslij")
@@ -1266,6 +1275,9 @@ def status_edeklaracji(
                 {"ref_id": numer, "sciezka_xml": str(zeznanie.sciezka), "okres": str(rok_zeznania)},
                 kontekst=kon.kontekst(f"strona: status zeznania {zeznanie.nazwa} w bramce testowej"),
             ),
+            # Kolejka oddaje to samo zadanie dla tego samego tokenu i numeru: po zakończonym sprawdzeniu token
+            # formularza zmienia się, więc kolejne sprawdzenie tego numeru zleca nowe zadanie.
+            odnow_token="tok-edeklaracje-status",
         )
 
 

@@ -19,6 +19,7 @@ import importlib.util
 import shutil
 import sqlite3
 import sys
+from datetime import datetime, timezone
 from types import ModuleType
 
 import httpx
@@ -118,8 +119,9 @@ def test_pull_pobiera_fakture_z_danych_testowych_i_jest_idempotentny(cfg_izolowa
     """Faktura wystawiona skryptem `scripts/ksef_testdata.py` (fikcyjny
     sprzedawca, nabywca z `[firma] nip`; oba jako osoby testowe TE) pojawia
     się po pull-u jako plik XML i rekord w bazie; drugi pull nie dubluje."""
+    teraz = datetime.now(timezone.utc)
     with httpx.Client(timeout=30.0) as http:
-        faktura = _testdata.przygotuj(cfg_izolowany, http)[0]
+        faktura = _testdata.przygotuj(cfg_izolowany, http, teraz=teraz)[0]
 
     wynik1 = _pull(cfg_izolowany, srodowisko="test")
 
@@ -140,7 +142,10 @@ def test_pull_pobiera_fakture_z_danych_testowych_i_jest_idempotentny(cfg_izolowa
     assert row["status_walidacji_xsd"] == "ok"
     assert row["hash_sha256_zgodny"] == 1  # x-ms-meta-hash zgodny z pobranym XML
 
-    sciezka_xml = cfg_izolowany.katalog_glowny / "20_BIEZACE" / "2026" / "koszty" / f"{faktura.nr_ksef}.xml"
+    # Rok katalogu idzie z daty wystawienia faktury testowej (UTC, jak w `ksef_testdata`), nie z literału:
+    # pull zapisuje według `issueDate`, więc stały rok psułby test od 1 stycznia kolejnego roku.
+    rok = teraz.strftime("%Y")
+    sciezka_xml = cfg_izolowany.katalog_glowny / "20_BIEZACE" / rok / "koszty" / f"{faktura.nr_ksef}.xml"
     assert sciezka_xml.is_file()
     assert b"Seed Test Sprzedawca" in sciezka_xml.read_bytes()
 
