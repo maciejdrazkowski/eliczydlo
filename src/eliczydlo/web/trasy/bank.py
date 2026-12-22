@@ -732,7 +732,13 @@ def cofnij_rozdzial_zakupu(
             )
             return {"tekst": f"Pozycja #{pozycja}: rozdział zakupu cofnięty, wydatek wraca do przejrzenia."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, f"bank_cofnij_rozdzial_zakupu:{pozycja}", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_cofnij_rozdzial_zakupu:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Cofnięcie rozdziału zakupu", wynik, stan, odswiez_widok=True)
 
 
@@ -758,7 +764,13 @@ def cofnij_brak(
             )
             return {"tekst": f"Pozycja #{pozycja}: cofnięto „brak dopasowania”, pozycja wraca do przejrzenia."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, f"bank_cofnij_brak:{pozycja}", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_cofnij_brak:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Cofnięcie „brak dopasowania”", wynik, stan)
 
 
