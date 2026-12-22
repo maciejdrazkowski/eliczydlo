@@ -286,11 +286,11 @@ stawkę krajową (art. 41 ust. 7a). Stawki krajowej program nie zna, więc wpisu
 towaru (art. 42 ust. 12 pkt 1 i 2 ustawy o VAT); pozycje innych stawek w tej samej fakturze jej nie dostają.
 Jedna stawka na całą fakturę (`--stawka`) to skrót, który wpisuje tę stawkę przy każdej takiej pozycji;
 `--pozycja ID=STAWKA` podaje stawkę dla każdej pozycji osobno. Brak stawki dla którejś pozycji wywozu
-odmawia zapisu całej faktury. Gdy za okres dostawa wchodzi ze stawką krajową i stawki dla pozycji nie ma, JPK za ten okres odmawia (`rejestr_vat.stawka_krajowa_okres`), z numerem faktury i poleceniem `rejestr-vat stawka-krajowa`; VAT-UE tej dostawy nie odmawia, bo nie niesie stawki krajowej.
+odmawia zapisu całej faktury. Gdy za okres dostawa wchodzi ze stawką krajową i stawki dla pozycji nie ma, plik JPK za ten okres nie powstaje (`jpk.brak_stawki_krajowej`), a komunikat podaje numer faktury i polecenie `rejestr-vat stawka-krajowa`; VAT-UE tej dostawy nie odmawia, bo nie niesie stawki krajowej.
 Bez stawki i bez `--stawka` albo `--pozycja` polecenie tylko pokazuje listę pozycji faktury (id, nazwa,
 netto, stan stawki), tę samą co okno i strona; nic nie zapisuje.
 Stara stawka faktury z kilkoma pozycjami wywozu przechodzi na każdą z nich z flagą `do_potwierdzenia`
-(migracja 0285). Taka dostawa odmawia okresu JPK (`rejestr_vat.stawka_do_potwierdzenia_okres`), dopóki jej nie
+(migracja 0285). Plik JPK za okres z taką dostawą nie powstaje (`jpk.brak_stawki_krajowej`), dopóki jej nie
 potwierdzisz: stoi w skrzynce jako „Stawka krajowa do potwierdzenia”, a skrót `--stawka` z tą samą stawką ją potwierdza.
 VAT-UE dostaje za nią uwagę bez wzmianki o JPK, bo nie niesie stawki krajowej.
 Kwoty krajowe liczą się z kwoty wiersza rejestru (`k_21` albo `k_22`), nie z pełnych wartości pozycji. Dla faktury
@@ -490,8 +490,8 @@ Wyłączenie wymaga opisu towaru i jego ilości (migracja 0368, kolumny `opis` i
 
 Dowód wywozu do WDT z przemieszczenia wpisuje się po numerze WEW: `rejestr-vat przemieszczenie-dowod --numer WEW/RRRR/NNNN --data-otrzymania RRRR-MM-DD --dokument TEKST` (art. 42 ust. 1 pkt 2 i ust. 14 ustawy o VAT). Dowód przed terminem deklaracji za miesiąc obowiązku daje K_21 w tym miesiącu. Dowód po terminie wraca korektą za miesiąc obowiązku (art. 42 ust. 12a): program ostrzega, że 0 % wykazuje się korektą deklaracji i informacji podsumowującej. Bez dowodu do terminu WDT wchodzi ze stawką krajową w okresie następnym: przy miesięcznym rozliczeniu kolejnym po następnym miesiącu, przy kwartalnym następnym kwartałem (art. 42 ust. 12 pkt 1 i 2). Program ostrzega wtedy o numerze WEW i wpisuje w komunikacie polecenie dowodu.
 
-Stawkę krajową (23, 8 albo 5 %) wpisuje człowiek: `rejestr-vat przemieszczenie-stawka --numer WEW/RRRR/NNNN --stawka 23|8|5`, tak samo w oknie (przycisk „Stawka krajowa przemieszczenia”) i na stronie. Stawka jest potrzebna tylko w okresie, w którym dostawa wchodzi ze stawką krajową. Przed tym okresem można ją podać albo nie. Gdy jej brakuje w tym okresie, JPK za ten okres odmawia z numerem WEW i poleceniem uzupełnienia. VAT-UE tej dostawy nie odmawia: pomija ją z ostrzeżeniem z numerem WEW, bo VAT-UE nie niesie stawki krajowej (art. 100 ust. 1 pkt 1 ustawy o VAT). Sam wpis przemieszczenia bez dowodu i bez stawki nie jest zablokowany.
-WDT z przemieszczenia bez dowodu w miesiącu obowiązku wypada z JPK i VAT-UE z uwagą (pozycja poza JPK), a dowód po terminie
+Stawkę krajową (23, 8 albo 5 %) wpisuje człowiek: `rejestr-vat przemieszczenie-stawka --numer WEW/RRRR/NNNN --stawka 23|8|5`, tak samo w oknie (przycisk „Stawka krajowa przemieszczenia”) i na stronie. Stawka jest potrzebna tylko w okresie, w którym dostawa wchodzi ze stawką krajową. Przed tym okresem można ją podać albo nie. Gdy jej brakuje w tym okresie, plik JPK za ten okres nie powstaje: odmowa podaje numer WEW i polecenie uzupełnienia. VAT-UE tej dostawy nie odmawia: pomija ją z ostrzeżeniem z numerem WEW, bo VAT-UE nie niesie stawki krajowej (art. 100 ust. 1 pkt 1 ustawy o VAT). Sam wpis przemieszczenia bez dowodu i bez stawki nie jest zablokowany.
+WDT z przemieszczenia bez dowodu w miesiącu obowiązku wypada z JPK i VAT-UE z uwagą, a dowód po terminie
 daje korektę z art. 42 ust. 12a z uwagą. W kwartalnym rozliczeniu dowód po terminie ewidencji za miesiąc obowiązku, a przed terminem deklaracji kwartału, też wymaga korekty JPK_V7K za ten miesiąc: skrzynka ją pokazuje, dopóki po dowodzie nie złożono JPK_V7K za ten miesiąc. Żadna z tych uwag nie odmawia pliku.
 
 Magazyn call-off wysłany z Polski (art. 13h-13l) to tabela `rejestr_vat_call_off`:

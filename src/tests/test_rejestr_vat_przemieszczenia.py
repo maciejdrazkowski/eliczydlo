@@ -28,7 +28,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.__main__ import main
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
@@ -38,6 +38,7 @@ from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import eksport as rv_eksport
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
@@ -2280,3 +2281,43 @@ def test_cli_dowod_i_stawka_przemieszczenia(repo, capsys):
         assert conn.execute("SELECT stawka_krajowa FROM rejestr_vat_przemieszczenie").fetchone() == ("8",)
     finally:
         conn.close()
+
+
+# --- Plik JPK bez stawki krajowej się nie tworzy -----------------------------------------------------
+# Liczby policzone RĘCZNIE: WDT 10 000,00 zł z 15.03.2027 bez dowodu i bez stawki wchodzi ze stawką krajową
+# za czerwiec 2027 (miesięcznie) albo za wrzesień 2027 (kwartalnie). Plik bez tej dostawy zaniżyłby podatek
+# (przy 23 % o 2 300,00 zł), więc program nie zapisuje ani XML, ani wiersza deklaracji.
+
+
+@pytest.mark.parametrize(
+    "czestotliwosc, okres, generuj, tabela",
+    [
+        ("miesieczna", "2027-06", uslugi_jpk.generuj_v7m, "jpk_v7m_deklaracja"),
+        ("kwartalna", "2027-09", uslugi_jpk.generuj_v7k, "jpk_v7k_deklaracja"),
+    ],
+)
+def test_jpk_bez_stawki_krajowej_nie_zapisuje_pliku_ani_wiersza(cfg_i_baza, czestotliwosc, okres, generuj, tabela):
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk=czestotliwosc)
+    _wdt(cfg, conn, wartosc="10000,00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, "0", kontekst=_kontekst())
+
+    with pytest.raises(VatJpkError) as blad:
+        generuj(cfg, conn, okres, kontekst=_kontekst())
+
+    assert blad.value.kod == "jpk.brak_stawki_krajowej"
+    assert "rejestr-vat przemieszczenie-stawka --numer WEW/2027/0001" in str(blad.value)
+    assert _liczba(conn, tabela) == 0
+    assert list(cfg.sciezka("biezace").rglob("JPK_V7*")) == []
+
+
+def test_wysylka_jpk_bez_stawki_krajowej_odmawia_przed_porownaniem_pliku(cfg_i_baza):
+    # Plik zapisany przed brakiem stawki zgadzałby się z danymi bez tej dostawy, więc wysyłka odmawia tak jak generacja.
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn, wartosc="10000,00")
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk._wymagaj_zgodnosci_pliku_v7m(cfg, conn, "2027-06", b"<JPK/>")
+
+    assert blad.value.kod == "jpk.brak_stawki_krajowej"
+    assert "Nic nie wysłano" in str(blad.value)
