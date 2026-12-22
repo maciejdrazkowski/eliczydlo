@@ -1046,7 +1046,9 @@ def _sprawdz_dekret_przed_numerem(
     okres odmawia tym samym predykatem co `dziennik.zaksieguj` (`wymagaj_okres_otwarty`), a brak konta albo NIP-u
     przy analityce odmawia `zbuduj_pozycje` (czysta). Konto spoza planu kont sprawdza dopiero zapis."""
     netto_zaliczek = sum((z.zaliczka.netto for z in dane.rozliczone_zaliczki), Decimal("0.00"))
-    kwoty_dokumentu = KwotyDokumentu(netto=dane.netto, vat=dane.vat, brutto=dane.brutto)
+    kwoty_dokumentu = KwotyDokumentu(
+        netto=dane.netto, vat=dane.vat, brutto=dane.brutto, vat_panstwa=dane.vat_panstwa
+    )
     # (schemat, kwoty, data operacji, NIP przekazywany do dekretu)
     kroki: list[tuple[str, KwotyDokumentu, date, str | None]]
     if seria == "FV":
@@ -1118,7 +1120,9 @@ def _zadekretuj_fakture(
     zdejmuje konto zaliczek (201) i rozrachunek odbiorcy.
     """
     numer = dane.numer
-    kwoty = KwotyDokumentu(netto=dane.netto, vat=dane.vat, brutto=dane.brutto)
+    kwoty = KwotyDokumentu(
+        netto=dane.netto, vat=dane.vat, brutto=dane.brutto, vat_panstwa=dane.vat_panstwa
+    )
     # Korekta (`data_zdarzenia`) datuje wszystkie swoje dekrety dniem wystawienia korekty;
     # bez niej daty bierze się z faktury, jak przy wystawieniu.
     data_sprzedazy = dane.data_sprzedazy if data_zdarzenia is None else data_zdarzenia

@@ -91,7 +91,7 @@ def test_spis_i_wykaz_na_dzien_wpisu(repo, capsys):
 
     assert _uruchom(repo, "przeksztalcenie", "wykaz") == 0
     wyjscie = capsys.readouterr().out
-    assert wyjscie.splitlines()[0] == "lp;nazwa;data_nabycia;wydatki;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow"
+    assert wyjscie.splitlines()[0] == "lp;nazwa;data_nabycia;wydatki;zaliczone_do_kosztow;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow"
 
 
 def test_spis_bez_wpisu_to_odmowa_bez_remanentu(repo, capsys):

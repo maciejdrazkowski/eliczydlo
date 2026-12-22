@@ -878,6 +878,7 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         nr_domu="1",
     ),
     "opis_dane_pit36": lambda cfg, conn: uslugi_podatki.opis_dane_pit36(cfg, conn, 2027),
+    "pola_danych_pit36": lambda cfg, conn: uslugi_podatki.pola_danych_pit36(cfg, conn, 2027),
     "pobierz_dane_danina_solidarnosciowa": (
         lambda cfg, conn: uslugi_podatki.pobierz_dane_danina_solidarnosciowa(cfg, conn, 2027)
     ),
@@ -1368,12 +1369,12 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 40 and len(_R8_JAWNIE_WSPOLNE) == 17, (
-        "Zestawienie wylicza 40 funkcji pod bramą i 17 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 41 and len(_R8_JAWNIE_WSPOLNE) == 17, (
+        "Zestawienie wylicza 41 funkcji pod bramą i 17 jawnie wspólnych; "
         "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są wspólne, "
         "bo kartoteka jest o osobie, a zleceniobiorca spółki w zbiegu ją też potrzebuje; "
         "napisowy zapis danych zeznania PIT-36 (`zapisz_dane_pit36_z_napisow`) i jego odczyt "
-        "(`opis_dane_pit36`) są pod bramą, bo opisują osobę fizyczną; "
+        "(`opis_dane_pit36`, `pola_danych_pit36`) są pod bramą, bo opisują osobę fizyczną; "
         "wydruk zapisanego zeznania (`wydruk_zeznania_pit36`) jest wspólny, bo tylko zamienia wynik na tekst; "
         "zeznanie PIT-36 w XML (`zeznanie_pit36_xml`) i zapis jego danych "
         "(`zapisz_dane_pit36`) są pod bramą, bo opisują osobę fizyczną; "

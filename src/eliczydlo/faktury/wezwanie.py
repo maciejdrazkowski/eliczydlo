@@ -73,6 +73,7 @@ from reportlab.platypus import (
 from eliczydlo.bledy import FakturyError
 from eliczydlo.core.kwoty import kwota_slownie
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 from eliczydlo.terminarz.swieta import swieta_ustawowe
 
 __all__ = [
@@ -142,6 +143,12 @@ class Odsetki:
     suma: Decimal
 
 
+def wymagalnosc(termin: date) -> date:
+    """Pierwszy dzień opóźnienia. Termin, który kończy się w sobotę albo w dzień ustawowo wolny, upływa
+    następnego dnia roboczego (art. 115 Kodeksu cywilnego), a opóźnienie zaczyna się dzień po nim."""
+    return przesun_na_dzien_roboczy(termin) + timedelta(days=1)
+
+
 def odsetki_handlowe(kwota: Decimal, termin: date, na_dzien: date) -> Odsetki:
     """Odsetki ustawowe za opóźnienie w transakcjach handlowych od
     zaległości `kwota` za okres od dnia wymagalności do `na_dzien` —
@@ -149,17 +156,17 @@ def odsetki_handlowe(kwota: Decimal, termin: date, na_dzien: date) -> Odsetki:
     `termin` to termin płatności z faktury; wymagalność jest dniem po nim.
     Stawki pochodzą z rejestru reguł; okres, którego obwieszczenie nie
     ogłoszono, kończy się odmową (`PodatkiError`), nigdy stawką z pamięci."""
-    wymagalnosc = termin + timedelta(days=1)
+    dzien_wymagalnosci = wymagalnosc(termin)
     if na_dzien < wymagalnosc:
         raise ValueError(
             f"Dzień naliczenia {na_dzien.isoformat()} jest przed dniem "
-            f"wymagalności {wymagalnosc.isoformat()} (termin płatności "
+            f"wymagalności {dzien_wymagalnosci.isoformat()} (termin płatności "
             f"{termin.isoformat()}) — odsetek od nieistniejącego "
             "opóźnienia nie naliczy się."
         )
     okresy: list[OkresOdsetek] = []
     suma = Decimal("0.00")
-    dzien = wymagalnosc
+    dzien = dzien_wymagalnosci
     while dzien <= na_dzien:
         regula = rejestr_regul.obowiazujaca(rejestr_regul.ODSETEKI_HANDLOWE_STOPA, dzien)
         stopa = regula.wartosc
@@ -187,9 +194,9 @@ def odsetki_handlowe(kwota: Decimal, termin: date, na_dzien: date) -> Odsetki:
         suma += czesci
         dzien = koniec + timedelta(days=1)
     return Odsetki(
-        od=wymagalnosc,
+        od=dzien_wymagalnosci,
         do=na_dzien,
-        dni=(na_dzien - wymagalnosc).days + 1,
+        dni=(na_dzien - dzien_wymagalnosci).days + 1,
         okresy=tuple(okresy),
         suma=suma,
     )
@@ -230,8 +237,8 @@ def dzien_kursu_wezwania(termin: date) -> date:
     10 ust. 1a): ostatni dzień roboczy miesiąca poprzedzającego miesiąc
     wymagalności. Wymagalność to dzień po terminie płatności, więc termin
     30.06 daje wymagalność 1.07 i dzień ostatniego dnia roboczego czerwca."""
-    wymagalnosc = termin + timedelta(days=1)
-    pierwszy = date(wymagalnosc.year, wymagalnosc.month, 1)
+    dzien_wymagalnosci = wymagalnosc(termin)
+    pierwszy = date(dzien_wymagalnosci.year, dzien_wymagalnosci.month, 1)
     return _ostatni_dzien_roboczy_do(pierwszy - timedelta(days=1))
 
 
@@ -243,8 +250,8 @@ def dzien_pobrania_kursu(termin: date) -> date:
     wymagalność 1.07 i kurs z ostatniego dnia roboczego czerwca.
     Moduł kursów sam zejdzie z publikacji na ostatni dzień roboczy
     poprzedzający podany dzień."""
-    wymagalnosc = termin + timedelta(days=1)
-    return date(wymagalnosc.year, wymagalnosc.month, 1)
+    dzien_wymagalnosci = wymagalnosc(termin)
+    return date(dzien_wymagalnosci.year, dzien_wymagalnosci.month, 1)
 
 
 def _kwota(wartosc: Decimal) -> str:

@@ -40,6 +40,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
+from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
@@ -579,9 +580,12 @@ class PanelDraRcaPlatnika(QGroupBox):
             plik=self._plik_wplaty(),
         )
 
-    def _plik_wplaty(self) -> Path | None:
+    def _plik_wplaty(self) -> Path | PlikZLaptopa | None:
         tekst = self._pole_plik_wplaty.text().strip()
-        return Path(tekst) if tekst else None
+        if not tekst:
+            return None
+        # Serwer nie widzi dysku laptopa: w trybie zdalnym idą bajty pliku.
+        return PlikZLaptopa(Path(tekst)) if self._watek.tryb_zdalny else Path(tekst)
 
     def _wybierz_plik_wplaty(self) -> None:
         sciezka, _ = QFileDialog.getOpenFileName(self, "Potwierdzenie przelewu składek płatnika", "", "Wszystkie pliki (*)")

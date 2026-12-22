@@ -27,7 +27,8 @@
               <input type="hidden" name="token_operacji" value="{{ p.token }}">
               <input type="hidden" name="rok" value="{{ rok }}">
               <input type="hidden" name="pole" value="{{ p.pole }}">
-              <select name="wartosc" aria-label="{{ p.etykieta }}">
+              <select name="wartosc" aria-label="{{ p.etykieta }}" required>
+                <option value="">— wybierz —</option>
                 <option value="1" {% if p.wartosc == "1" %}selected{% endif %}>tak</option>
                 <option value="2" {% if p.wartosc == "2" %}selected{% endif %}>nie</option>
               </select>

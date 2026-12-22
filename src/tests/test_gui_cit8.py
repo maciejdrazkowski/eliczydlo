@@ -71,7 +71,7 @@ def test_zapis_odpowiedzi_idzie_przez_watek_i_pokazuje_potwierdzenie(
     _cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
     panel._rok.setValue(2026)
     panel._pole.setCurrentIndex(0)
-    panel._wartosc.setCurrentIndex(1)  # nie
+    panel._wartosc.setCurrentIndex(2)  # nie
     with pomost_zadan.czekaj_na(qtbot, _POL_ODPOWIEDZ, timeout=10000):
         panel._zapisz_odpowiedz()
     assert panel._komunikat.text() == "Odpowiedź zapisana."

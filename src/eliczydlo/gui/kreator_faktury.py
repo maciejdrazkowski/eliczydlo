@@ -808,6 +808,18 @@ class KreatorFakturyDialog(QDialog):
         self._pole_adres_l2.setText(szkic.nabywca_adres_l2)
         if szkic.tryb_vat:
             self._combo_tryb_vat.setCurrentText(szkic.tryb_vat)
+        if szkic.data_sprzedazy:
+            self._data_sprzedazy.setDate(QDate.fromString(szkic.data_sprzedazy, "yyyy-MM-dd"))
+        if szkic.waluta:
+            self._pole_waluta.setText(szkic.waluta)
+        if szkic.nabywca_kod_kraju:
+            self._pole_kraj_nabywcy.setText(szkic.nabywca_kod_kraju)
+        if szkic.nabywca_rodzaj_id:
+            self._combo_rodzaj_id.setCurrentText(szkic.nabywca_rodzaj_id)
+        self._checkbox_usluga_budowlana.setChecked(szkic.usluga_budowlana)
+        self._checkbox_fp.setChecked(szkic.faktura_do_paragonu)
+        if any(p.stawka_vat == "0 WDT" for p in szkic.pozycje):
+            self._combo_posrednik.setCurrentText("tak" if szkic.vat_ue_posrednik else "nie")
 
         if szkic.pozycje:
             self._tabela_pozycji.setRowCount(0)

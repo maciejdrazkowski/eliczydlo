@@ -258,6 +258,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "wydruk_kontrolny_xml_pit36l",
         "wydruk_kontrolny_xml_pit36",
         "opis_dane_pit36",
+        "pola_danych_pit36",
+        "pola_podpisu_i_tekstow",
         "pobierz_straty_na_rok",
         "wskazowka_strat",
         "przypadki_podwyzszenia_stawki",

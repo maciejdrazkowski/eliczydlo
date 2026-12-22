@@ -53,6 +53,7 @@ from eliczydlo.ksef import auth, ponawianie
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.bledy import KsefError, nazwa_bledu
 from eliczydlo.ksef.auth import SesjaKSeF
+from eliczydlo.ksef.numer import WZOR_NUMERU_KSEF
 
 _HTTP_TIMEOUT_S = 60.0
 _STRONA_ROZMIAR = 100
@@ -633,6 +634,12 @@ def rozstrzygnij_recznie(
             f"Uznanie faktury {proba['numer']} za wysłaną wymaga numeru KSeF "
             "(`--nr-ksef`) — bez niego program zapisałby status „przyjęta” bez "
             "dowodu, a numer i tak jest potrzebny w kolumnie 3 KPIR.", kod="ksef.rozstrzygnij")
+    if doszla and nr_ksef and not WZOR_NUMERU_KSEF.fullmatch(nr_ksef.strip()):
+        # Numer trafia do JPK i do KPiR, a zapisanego numeru żadne polecenie już nie poprawia.
+        raise KsefError(
+            f"„{nr_ksef.strip()}” nie jest numerem KSeF. Numer ma postać NIP-RRRRMMDD-XXXXXX-XXXXXX-XX "
+            "(cyfry i litery od A do F), a przepisuje się go z aplikacji KSeF albo z UPO.",
+            kod="ksef.rozstrzygnij")
 
     return _zamknij(
         conn,

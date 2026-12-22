@@ -95,6 +95,8 @@ _POL_ZATRUDNIENIE = "ksiegi_sprawozdanie_zatrudnienie"
 _POL_PODPIS = "ksiegi_sprawozdanie_podpis"
 _POL_XML = "ksiegi_sprawozdanie_xml"
 _POL_TEKSTY = "ksiegi_sprawozdanie_teksty"
+_POL_POLA_PODPISU = "ksiegi_sprawozdanie_pola_podpisu"
+_POL_POLA_TEKSTOW = "ksiegi_sprawozdanie_pola_tekstow"
 
 _NAGLOWKI = ("Pozycja", "Tytuł", "Kwota", "Rok poprzedni")
 
@@ -298,6 +300,8 @@ class EkranSprawozdanie(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_PODPIS, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_XML, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_TEKSTY, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_POLA_PODPISU, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_POLA_TEKSTOW, self._blad)
 
     def _okres_id(self) -> int | None:
         """Okres z listy; `None` przed pierwszym odczytem listy znaczy ostatni okres."""
@@ -367,7 +371,17 @@ class EkranSprawozdanie(QWidget):
         )
 
     def _wpisz_podpis(self) -> None:
-        dialog = PodpisDialog(self)
+        self._wczytaj_zapisane(_POL_POLA_PODPISU)
+
+    def _wczytaj_zapisane(self, id_polecenia: str) -> None:
+        """Zapis podpisu i tekstów zastępuje całość, więc formularz zaczyna od tego, co już jest w bazie."""
+        self._zaslona.pokaz("Wczytuję zapisane dane…")
+        self._kontekst.wyslij(
+            self._watek, id_polecenia, polecenia.pola_podpisu_i_tekstow, okres_id=self._okres_id()
+        )
+
+    def _pokaz_formularz_podpisu(self, zapisane: dict[str, str]) -> None:
+        dialog = PodpisDialog(self, zapisane=zapisane)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._zaslona.pokaz("Zapisuję podpis…")
@@ -421,7 +435,10 @@ class EkranSprawozdanie(QWidget):
         )
 
     def _wpisz_teksty(self) -> None:
-        dialog = TekstySprawozdaniaDialog(self)
+        self._wczytaj_zapisane(_POL_POLA_TEKSTOW)
+
+    def _pokaz_formularz_tekstow(self, zapisane: dict[str, str]) -> None:
+        dialog = TekstySprawozdaniaDialog(self, zapisane=zapisane)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._zaslona.pokaz("Zapisuję teksty…")
@@ -493,6 +510,13 @@ class EkranSprawozdanie(QWidget):
                 "Złóż go w portalu, potem odnotuj złożenie (kanał „inny”):\n"
                 f"{wynik.wskazowka_zlozenia}",
             )
+        elif id_polecenia in (_POL_POLA_PODPISU, _POL_POLA_TEKSTOW):
+            self._zaslona.ukryj()
+            podpis, teksty = wynik  # type: ignore[misc]
+            if id_polecenia == _POL_POLA_PODPISU:
+                self._pokaz_formularz_podpisu(podpis)
+            else:
+                self._pokaz_formularz_tekstow(teksty)
         elif id_polecenia == _POL_TEKSTY:
             self._zaslona.ukryj()
             QMessageBox.information(self, "Teksty zapisane", "Teksty e-Sprawozdania są zapisane.")

@@ -185,6 +185,15 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury) -> None:
         )
     if not oznaczone:
         return
+    if (dane.zaliczka is not None or dane.rozliczone_zaliczki) and any(
+        p.oss is not None and p.oss.stawka_panstwa is not None for p in oznaczone
+    ):
+        # Wzór na zaliczkę (art. 106f ust. 1 pkt 3) liczy polski VAT, a tu podatek należy się za granicą.
+        raise OssError(
+            "Zaliczki i rozliczenia sprzedaży w kraju konsumenta program nie wystawia: wzór na podatek z zaliczki "
+            "dotyczy polskiego VAT. Wystaw zwykłą fakturę po dostawie albo zaliczkę poza programem.",
+            kod="oss.zaliczka",
+        )
     for numer, pozycja in enumerate(dane.pozycje, start=1):
         if pozycja.oss is not None and pozycja.oss.rodzaj == RODZAJ_POZA_OSS and (
             pozycja.oss.stawka_panstwa is not None or pozycja.oss.zrodlo is not None

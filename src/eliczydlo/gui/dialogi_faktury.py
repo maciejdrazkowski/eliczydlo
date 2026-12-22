@@ -61,10 +61,12 @@ class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
         rodzaj: str = "faktury",
         waluta: str = "PLN",
     ) -> None:
+        podatek_panstwa = sumy.vat_panstwa if isinstance(sumy, Sumy) else 0
         skutki = (
             f"Kontrahent: {nabywca_nazwa} (NIP {nabywca_nip})\n"
             f"Kwota brutto: {formatuj_kwote(sumy.brutto)} {'zł' if waluta == 'PLN' else waluta}\n"
-            f"P_18A: {sumy.mpp_obowiazkowy_opis}\n"
+            + (f"W tym podatek państwa konsumenta: {formatuj_kwote(podatek_panstwa)}\n" if podatek_panstwa else "")
+            + f"P_18A: {sumy.mpp_obowiazkowy_opis}\n"
             f"Środowisko: {srodowisko.upper()}\n"
             "Wysyłka do KSeF jest NIEODWRACALNA — faktury nie da się wycofać."
         )

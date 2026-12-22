@@ -220,6 +220,10 @@ def _plan_z_danych(
         "waluta": dane.waluta,
         "nabywca_kod_kraju": dane.nabywca.kod_kraju,
         "nabywca_rodzaj_id": dane.nabywca.rodzaj_id,
+        # Odpowiedzi, bez których formularz odmawia przy np I i WDT, a które przy innych stawkach są błędem.
+        "nabywca_rozlicza_podatek": dane.nabywca_rozlicza_podatek,
+        "vat_ue_posrednik": dane.vat_ue_posrednik if any(p.stawka_vat == "0 WDT" for p in dane.pozycje) else None,
+        "vat_ue_ostatni": dane.vat_ue_ostatni,
     }
 
 
@@ -280,6 +284,15 @@ def plan_podobnej(
                 f"Faktury {numer_zrodlowy} nie da się odtworzyć z XML: {e}",
                 kod="kartoteka.zrodlo_bez_xml",
             ) from e
+
+        # Plan nie ma pól kursu ani stawki państwa konsumenta, bo obie wartości zależą od dnia nowej
+        # faktury. Zapisany plan nigdy nie dałby się wystawić, więc odmowa jest tutaj, a nie przy zatwierdzeniu.
+        if dane.waluta != "PLN" or any(p.oss is not None for p in dane.pozycje):
+            raise FakturyError(
+                f"Faktura {numer_zrodlowy} jest w walucie obcej albo w procedurze OSS. Kurs i stawka państwa "
+                "konsumenta zależą od dnia nowej faktury, więc wystaw ją zwykłym formularzem (`faktury wystaw`).",
+                kod="kartoteka.zrodlo_z_kursem",
+            )
 
         termin_dni = (
             None

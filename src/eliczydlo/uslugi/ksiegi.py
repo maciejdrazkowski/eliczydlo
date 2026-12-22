@@ -1593,6 +1593,40 @@ def teksty_sprawozdania(conn: sqlite3.Connection, *, rok: int) -> TekstySprawozd
     return TekstySprawozdania(rok, wiersz[0], wiersz[1], wiersz[2], wiersz[3], wiersz[4])
 
 
+def pola_tekstow(conn: sqlite3.Connection, *, rok: int) -> dict[str, str]:
+    """Teksty roku pod nazwami pól `zapisz_teksty_sprawozdania`; bez zapisu pusty słownik."""
+    teksty = teksty_sprawozdania(conn, rok=rok)
+    if teksty.uproszczenia is None:
+        return {}
+    return {
+        "uproszczenia": teksty.uproszczenia,
+        "kontynuacja": teksty.kontynuacja or "",
+        "zagrozenie": teksty.zagrozenie or "",
+        "zagrozenie_opis": teksty.zagrozenie_opis or "",
+        "informacja_dodatkowa": teksty.informacja_dodatkowa or "",
+    }
+
+
+def pola_podpisu(conn: sqlite3.Connection, *, okres_id: int) -> dict[str, str]:
+    """Zapisany podpis okresu jako napisy formularza; bez zapisu pusty słownik."""
+    wiersz = conn.execute(
+        "SELECT podpisal, data_podpisu, dzialalnosc_data, badanie_firma, badanie_umowa_data, zarzad_jednoosobowy "
+        "FROM sprawozdanie_podpis WHERE okres_id = ?",
+        (okres_id,),
+    ).fetchone()
+    if wiersz is None:
+        return {}
+    return {
+        "podpisal": wiersz[0],
+        "dzien": wiersz[1],
+        "dzialalnosc_dzien": wiersz[2] or "",
+        "badanie_firma": wiersz[3] or "",
+        "badanie_umowa_dzien": wiersz[4] or "",
+        "zarzad": "" if wiersz[5] is None else ("jednoosobowy" if wiersz[5] else "wieloosobowy"),
+        "czlonkowie_tekst": "\n".join(f"{c.nazwisko}: {c.oswiadczenie}" for c in _czlonkowie_zarzadu(conn, okres_id)),
+    }
+
+
 _WARIANT_RZIS_OPIS = {"porownawczy": "porównawczym", "kalkulacyjny": "kalkulacyjnym"}
 _AMORTYZACJA_OPIS = {
     "rowna_podatkowej": "amortyzacja bilansowa równa podatkowej",

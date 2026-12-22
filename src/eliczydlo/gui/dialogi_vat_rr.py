@@ -54,7 +54,7 @@ class RolnikRRDialog(QDialog):
     def parametry(self) -> dict[str, object]:
         """Argumenty `klienci.polecenia.dodaj_rolnika_rr` bez kontekstu. Data oświadczenia
         musi być wybrana; bez niej usługa nie ma daty, więc dialog jej nie zgaduje."""
-        data = self._data_oswiadczenia.wartosc
+        data = self._data_oswiadczenia.wartosc()
         return {
             "nazwa": self._nazwa.text(),
             "adres": self._adres.text(),
@@ -116,8 +116,8 @@ class WystawRRDialog(QDialog):
         obowiązkowe: brak wyboru to brak daty, a program jej nie zgaduje."""
         return {
             "rolnik_id": int(self._rolnik.currentData()),
-            "data_nabycia": self._data_nabycia.wartosc,
-            "data_wystawienia": self._data_wystawienia.wartosc,
+            "data_nabycia": self._data_nabycia.wartosc(),
+            "data_wystawienia": self._data_wystawienia.wartosc(),
             "produkt": self._produkt.text(),
             "klasa_jakosc": self._klasa_jakosc.text(),
             "jednostka": self._jednostka.text(),
@@ -178,7 +178,7 @@ class ZaplataRRDialog(QDialog):
         przelew = str(self._forma.currentData()) == "przelew"
         return {
             "faktura_rr_id": self._faktura_id,
-            "data_zaplaty": self._data_zaplaty.wartosc,
+            "data_zaplaty": self._data_zaplaty.wartosc(),
             "forma": str(self._forma.currentData()),
             "rachunek": (self._rachunek.text() or None) if przelew else None,
             "tytul_przelewu": (self._tytul.text() or None) if przelew else None,

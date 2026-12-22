@@ -252,6 +252,34 @@ ZDANIE_BRAKU_TERMINOW_VAT26 = (
 )
 
 
+def wskaz_fakture(conn: sqlite3.Connection, rodzaj: Literal["zakup", "sprzedaz"], wskazanie: int | str) -> int:
+    """Id faktury wskazanej w formularzu numerem z dokumentu albo numerem w programie. Numer dostawcy bywa
+    złożony z samych cyfr, więc gdy ten sam napis pasuje do dwóch faktur, program odmawia zamiast wybierać."""
+    if isinstance(wskazanie, int):
+        return wskazanie
+    tekst = wskazanie.strip()
+    zapytanie = (
+        "SELECT id, numer_faktury, COALESCE(sprzedawca_nazwa, '') FROM faktura_zakupu WHERE numer_faktury = ? OR id = ?"
+        if rodzaj == "zakup"
+        else "SELECT id, numer, COALESCE(nabywca_nazwa, '') FROM faktura_sprzedazy WHERE numer = ? OR id = ?"
+    )
+    numer_w_programie = int(tekst) if tekst.isascii() and tekst.isdigit() else None
+    wiersze = conn.execute(zapytanie, (tekst, numer_w_programie)).fetchall()
+    if not wiersze:
+        raise NieprawidloweDaneError(
+            f"Nie ma faktury {tekst!r}. Podaj numer z faktury albo jej numer w programie.",
+            kod="korekty.faktura_nieznana",
+        )
+    if len(wiersze) > 1:
+        lista = "; ".join(f"{w[0]}: {w[1]}, {w[2]}" for w in wiersze)
+        raise NieprawidloweDaneError(
+            f"„{tekst}” pasuje do kilku faktur (numer w programie: numer faktury, kontrahent): {lista}. "
+            "Podaj numer w programie, który nie jest numerem żadnej innej faktury, albo pełny numer faktury.",
+            kod="korekty.faktura_niejednoznaczna",
+        )
+    return int(wiersze[0][0])
+
+
 def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
     """Terminy VAT-26 dla pojazdów z obowiązkiem informacji: 25. dzień miesiąca po pierwszym wydatku,
     a nie później niż wysłanie JPK za ten miesiąc (`rv_korekty.termin_vat26`). Obowiązek ma tylko pojazd

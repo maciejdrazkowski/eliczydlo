@@ -762,8 +762,8 @@ def korekty_amortyzacji(
     od = f"{okres.data_od.year:04d}-{okres.data_od.month:02d}"
     skladniki = conn.execute(
         """
-        SELECT id, nazwa, kst, data_przyjecia, wartosc_poczatkowa, naped_samochodu, emisja_co2,
-               stawka_amortyzacji_bilansowa
+        SELECT id, nazwa, kst, kategoria_samochodu, data_przyjecia, wartosc_poczatkowa, naped_samochodu,
+               emisja_co2, stawka_amortyzacji_bilansowa
           FROM srodek_trwaly
          ORDER BY id
         """

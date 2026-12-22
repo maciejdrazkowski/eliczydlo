@@ -89,6 +89,7 @@ from lxml import etree
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.jpk import do_bajtow
 from eliczydlo.jpk.ewp import czas_utc
+from eliczydlo.ksef.numer import WZOR_NUMERU_KSEF
 from eliczydlo.ksiegi import obroty_salda
 from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, OkresObrotowy, na_grosze
 from eliczydlo.podatki import cit as podatki_cit
@@ -151,10 +152,6 @@ _RODZAJ_DOWODU: dict[str, str] = {
 #: Polski NIP wg `TNrNIP` z XSD. Prostsze `[0-9]{10}` przepuściłoby NIP z zerem
 #: na początku, którego schemat nie przyjmuje.
 _WZOR_NIP_PL = re.compile(r"[1-9]((\d[1-9])|([1-9]\d))\d{7}")
-_WZOR_KSEF = re.compile(
-    r"([1-9]((\d[1-9])|([1-9]\d))\d{7}|M\d{9}|[A-Z]{3}\d{7})-(20[2-9][0-9]|2[1-9][0-9]{2}|[3-9][0-9]{3})"
-    r"(0[1-9]|1[0-2])(0[1-9]|[1-2][0-9]|3[0-1])-([0-9A-F]{6})-?([0-9A-F]{6})-([0-9A-F]{2})"
-)
 
 
 @dataclass(frozen=True)
@@ -517,7 +514,7 @@ def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksie
             )
         zrodlo = str(glowny["zrodlo"])
         nr_ksef = glowny["nr_ksef"]
-        if nr_ksef and not _WZOR_KSEF.fullmatch(str(nr_ksef)):
+        if nr_ksef and not WZOR_NUMERU_KSEF.fullmatch(str(nr_ksef)):
             raise _odmow(
                 f"Numer KSeF dekretu nr {numer} ({nr_ksef}) nie pasuje do wzorca TNumerKSeF.",
                 "nr_ksef_zly",

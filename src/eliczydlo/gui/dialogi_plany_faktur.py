@@ -56,6 +56,10 @@ _POL_CYKLICZNE = "plany_faktur_cykliczne"
 _POL_ZALEGLE = "plany_faktur_zalegle"
 _POL_PRZED_WYSTAWIENIEM = "plany_faktur_przed_wystawieniem"
 _POL_WZNOW = "plany_faktur_wznow"
+_POLECENIA_OKNA = (
+    _POL_LISTA, _POL_PODGLAD, _POL_WYSTAW, _POL_ODRZUC, _POL_PODOBNA, _POL_CYKLICZNE, _POL_ZALEGLE,
+    _POL_PRZED_WYSTAWIENIEM, _POL_WZNOW,
+)
 
 _NAGLOWKI = ("Nr", "Skąd", "Nabywca", "Data wystawienia", "Termin płatności", "Stan")
 
@@ -203,16 +207,15 @@ class PlanyFakturDialog(QDialog):
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
-        self._watek.router_bledow.zarejestruj(_POL_LISTA, self._blad)
-        self._watek.router_bledow.zarejestruj(_POL_PODGLAD, self._blad)
-        self._watek.router_bledow.zarejestruj(_POL_WYSTAW, self._blad)
-        self._watek.router_bledow.zarejestruj(_POL_ODRZUC, self._blad)
-        self._watek.router_bledow.zarejestruj(_POL_PODOBNA, self._blad)
-        self._watek.router_bledow.zarejestruj(_POL_CYKLICZNE, self._blad)
-        self._watek.router_bledow.zarejestruj(_POL_ZALEGLE, self._blad)
-        self._watek.router_bledow.zarejestruj(_POL_PRZED_WYSTAWIENIEM, self._blad)
-        self._watek.router_bledow.zarejestruj(_POL_WZNOW, self._blad)
+        for id_polecenia in _POLECENIA_OKNA:
+            self._watek.router_bledow.zarejestruj(id_polecenia, self._blad)
+        # Okno żyje krócej niż aplikacja: bez wyrejestrowania drugie otwarcie rzuciłoby ValueError.
+        self.finished.connect(self._wyrejestruj_bledy)
         self.odswiez()
+
+    def _wyrejestruj_bledy(self) -> None:
+        for id_polecenia in _POLECENIA_OKNA:
+            self._watek.router_bledow.wyrejestruj(id_polecenia)
 
     # --- wczytywanie listy ---
 
@@ -407,6 +410,18 @@ class PlanyFakturDialog(QDialog):
             zdanie += f"\nNumer KSeF: {wystawienie.nr_ksef}"
         zdanie += f"\nPDF: {wynik.sciezka_pdf}"
         QMessageBox.information(self, "Plan zatwierdzony", zdanie)
+        ostrzezenia = [
+            *wystawienie.ostrzezenia_limitu_vat,
+            *wystawienie.ostrzezenia_bialej_listy,
+            *wystawienie.ostrzezenia_vat_ue,
+            *wystawienie.ostrzezenia_terminu,
+            *wystawienie.ostrzezenia_bezpieczenstwa,
+        ]
+        zapis = getattr(wynik, "ostrzezenie_zapisu", None)
+        if zapis:
+            ostrzezenia.append(zapis)
+        if ostrzezenia:
+            QMessageBox.warning(self, "Faktura wystawiona: ostrzeżenia", "\n\n".join(ostrzezenia))
         # Faktura z planu jest już w KSeF: odmowa KPiR albo niedokończony zapis wraca tu, nie jako sukces.
         zastrzezenie = zastrzezenie_po_wysylce(wynik)
         if zastrzezenie is not None:

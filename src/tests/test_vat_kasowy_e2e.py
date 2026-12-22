@@ -137,6 +137,16 @@ def test_faktura_kasowa_zaplata_i_jpk_v7k_za_ii_kwartal_2027(repo, capsys):
     assert jpk.find(f".//{_NS}K_19").text == "3252.03"
     assert jpk.find(f".//{_NS}K_20").text == "747.97"
 
+    # Pomyłka we wpisie ma drogę wycofania: zapłata znika z listy, a kolejna generacja nie ma jej VAT.
+    capsys.readouterr()
+    assert _uruchom(repo, "podatki", "vat-kasowy", "lista") == 0
+    assert "sprzedaz #1  2027-05-10  4000" in capsys.readouterr().out
+    assert _uruchom(repo, "podatki", "vat-kasowy", "cofnij", "--rodzaj", "sprzedaz", "--id", "1") == 0
+    assert _uruchom(repo, "podatki", "vat-kasowy", "cofnij", "--rodzaj", "sprzedaz", "--id", "1") == 1
+    capsys.readouterr()
+    assert _uruchom(repo, "podatki", "vat-kasowy", "lista") == 0
+    assert "Brak zapłat" in capsys.readouterr().out
+
 
 def test_cli_zaplata_zakupu_odmawia_gdy_zakup_nie_jest_kasowy(repo, capsys):
     assert _uruchom(repo, "podatki", "vat-kasowy", "zaplata-zakup", "--faktura", "1", "--data", "2027-05-10", "--kwota", "1150,00") == 1

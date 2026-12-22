@@ -20,6 +20,7 @@ struktury wierszy przy `_korekta` niżej) albo "ZAL" (faktura zaliczkowa,
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 
 from lxml import etree
 
@@ -30,9 +31,11 @@ from eliczydlo.faktury.model import (
     PODSTAWA_ZWOLNIENIA_UST_9,
     DaneFaktury,
     Podmiot,
+    PozycjaFaktury,
     podsumuj_pozycje,
     prefiks_vat_ue,
 )
+from eliczydlo.oss.model import RODZAJE_PROGOWE, STAWKA_VAT_POZA_KRAJEM
 
 _NS_MAIN = "http://crd.gov.pl/wzor/2025/06/25/13775/"
 _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/"
@@ -67,6 +70,14 @@ def _kod_stawki_linii(stawka: str) -> str:
     """P_12 (stawka na wierszu) używa "0 KR" dla 0% krajowego —
     TStawkaPodatku nie dopuszcza gołego "0"."""
     return "0 KR" if stawka == "0" else stawka
+
+
+def _w_procedurze_unijnej(pozycja: PozycjaFaktury) -> bool:
+    """Sprzedaż OSS w kraju konsumenta (dział XII rozdział 6a ustawy o VAT): pola P_12_XII, P_13_5 i P_14_5.
+    Import IOSS to inny rozdział (9), dla którego schemat osobnych pól nie ma."""
+    return (
+        pozycja.oss is not None and pozycja.oss.stawka_panstwa is not None and pozycja.oss.rodzaj in RODZAJE_PROGOWE
+    )
 
 
 def _numer_rachunku_do_xml(iban: str) -> str:
@@ -202,10 +213,20 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
     # napisów stawek — `sorted` dawał "0" przed "23" i "5" przed "8",
     # czyli XML niezgodny z XSD dla faktury wielostawkowej.
     sumy = dane.sumy_per_stawka()
+    unijne = [p for p in dane.pozycje if _w_procedurze_unijnej(p)]
+    unijne_netto = sum((p.wartosc_netto for p in unijne), Decimal("0.00"))
     for stawka, (grupa, ma_p14) in _GRUPA_STAWKI.items():
+        if unijne and grupa == "6_1":
+            # Sprzedaż w procedurze OSS ma własne pola przed grupą 0 % i nie wchodzi do P_13_8.
+            _el(fa, "P_13_5", str(unijne_netto))
+            _el(fa, "P_14_5", str(sum((p.vat_panstwa for p in unijne), Decimal("0.00"))))
         if stawka not in sumy:
             continue
         netto, vat = sumy[stawka]
+        if stawka == STAWKA_VAT_POZA_KRAJEM and unijne:
+            if all(_w_procedurze_unijnej(p) for p in dane.pozycje if p.stawka_vat == stawka):
+                continue
+            netto -= unijne_netto
         _el(fa, f"P_13_{grupa}", str(netto))
         if ma_p14:
             _el(fa, f"P_14_{grupa}", str(vat))
@@ -292,6 +313,8 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
         if _GRUPA_STAWKI[pozycja.stawka_vat][1]:
             _el(wiersz, "P_11Vat", str(pozycja.kwota_vat(dane.data_sprzedazy)))
         _el(wiersz, "P_12", _kod_stawki_linii(pozycja.stawka_vat))
+        if _w_procedurze_unijnej(pozycja) and pozycja.oss is not None:
+            _el(wiersz, "P_12_XII", str(pozycja.oss.stawka_panstwa))
         # `KursWaluty` na wierszu (sekwencja `FaWiersz`: po `Procedura`, przed
         # `StanPrzed`) — kurs, po którym liczy się podstawa w złotych
         # (dział VI ustawy o VAT). Faktura w PLN nie ma go wcale.

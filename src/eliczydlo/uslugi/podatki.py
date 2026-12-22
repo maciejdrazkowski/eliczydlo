@@ -4432,6 +4432,39 @@ def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> st
     return "\n".join(linie)
 
 
+def pola_danych_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> dict[str, str]:
+    """Zapisane dane zeznania za `rok` pod nazwami pól `zapisz_dane_pit36_z_napisow`; bez wiersza pusto."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    if conn.execute("SELECT 1 FROM zeznanie_pit36_dane WHERE rok = ?", (rok,)).fetchone() is None:
+        return {}
+    dane = pit36_dane.wczytaj(conn, rok)
+    a, m = dane.adres, dane.malzonek
+    pola: dict[str, str] = {
+        "wojewodztwo": a.wojewodztwo,
+        "powiat": a.powiat,
+        "gmina": a.gmina,
+        "miejscowosc": a.miejscowosc,
+        "kod_pocztowy": a.kod_pocztowy,
+        "ulica": a.ulica or "",
+        "nr_domu": a.nr_domu,
+        "nr_lokalu": a.nr_lokalu or "",
+    }
+    if m is not None:
+        pola |= {
+            "malzonek_nip": m.identyfikator,
+            "malzonek_imie": m.imie,
+            "malzonek_nazwisko": m.nazwisko,
+            "malzonek_data_urodzenia": m.data_urodzenia.isoformat(),
+            "malzonek_przychod": f"{m.przychod:.2f}".replace(".", ","),
+            "malzonek_koszty": f"{m.koszty:.2f}".replace(".", ","),
+            "malzonek_zaliczka": f"{m.zaliczka_pobrana:.0f}",
+            "malzonek_skladki_spoleczne": ""
+            if m.skladki_spoleczne is None
+            else f"{m.skladki_spoleczne:.2f}".replace(".", ","),
+        }
+    return pola
+
+
 def wydruk_zeznania_pit36(wynik: ZeznaniePit36Xml) -> str:
     """Tekst po zapisie zeznania PIT-36: ścieżka pliku i kwoty z pozycji wzoru.
     CLI `podatki pit36-xml`, okno i strona pokazują ten sam tekst."""

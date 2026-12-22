@@ -65,7 +65,8 @@ def test_teksty_oddaja_napisy_bez_zmian_i_pusta_informacja_nie_zamyka(qtbot, mon
     assert ostrzezenia and "Informacja dodatkowa" in ostrzezenia[0]
     assert dialog.result() != 1
 
-    dialog.findChild(QComboBox, "teksty_zagrozenie").setCurrentIndex(1)
+    dialog.findChild(QComboBox, "teksty_kontynuacja").setCurrentIndex(1)
+    dialog.findChild(QComboBox, "teksty_zagrozenie").setCurrentIndex(2)
     dialog.findChild(QPlainTextEdit, "teksty_zagrozenie_opis").setPlainText("Strata za dwa lata.")
     dialog.findChild(QPlainTextEdit, "teksty_informacja_dodatkowa").setPlainText("Brak zdarzeń.")
     wartosci = dialog.wartosci()

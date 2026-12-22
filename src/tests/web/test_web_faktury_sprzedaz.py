@@ -333,10 +333,10 @@ def test_zapis_reczny_doszla_wymaga_numeru_ksef_i_zapisuje_go(
 
     odp = klient.post(
         f"/faktury-sprzedaz/proby/{proba}/zapisz",
-        data=_dane_zapisu(csrf_sesji, numer, stan="doszla", nr_ksef="KSEF-RECZNY-1"),
+        data=_dane_zapisu(csrf_sesji, numer, stan="doszla", nr_ksef="1111111111-20260701-0A1B2C-3D4E5F-03"),
     )
     assert odp.status_code == 200, odp.text
-    assert wiersz(ustawienia, "SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura,)) == ("KSEF-RECZNY-1",)
+    assert wiersz(ustawienia, "SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura,)) == ("1111111111-20260701-0A1B2C-3D4E5F-03",)
 
 
 @DWA_TORY

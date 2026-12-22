@@ -72,6 +72,7 @@ _KOLUMNY_WYKAZU = (
     Kolumna("wartosc", "Wartość początkowa", liczba=True),
     Kolumna("metoda", "Metoda amortyzacji"),
     Kolumna("odpisy", "Suma odpisów", liczba=True),
+    Kolumna("koszty", "Zaliczone do kosztów", liczba=True),
 )
 _RODZAJE = {"poczatkowy": "początkowy", "koncowy": "końcowy"}
 #: Pisemne potwierdzenia zapisów zakończenia. Frazę podaje trasa, nie formularz.
@@ -116,6 +117,7 @@ def _widok_zakonczenia(kon: KontekstEkranu, kontekst: Any) -> dict[str, Any]:
                 "nazwa": w.nazwa,
                 "data_nabycia": w.data_nabycia.isoformat(),
                 "wydatki": kwota(w.wydatki),
+                "koszty": kwota(w.zaliczone_do_kosztow),
                 "wartosc": kwota(w.wartosc_poczatkowa),
                 "metoda": w.metoda_amortyzacji,
                 "odpisy": kwota(w.suma_odpisow),
@@ -149,6 +151,7 @@ def _widok_przeksztalcenia(kon: KontekstEkranu, kontekst: Any) -> dict[str, Any]
                 "nazwa": w.nazwa,
                 "data_nabycia": w.data_nabycia.isoformat(),
                 "wydatki": kwota(w.wydatki),
+                "koszty": kwota(w.zaliczone_do_kosztow),
                 "wartosc": kwota(w.wartosc_poczatkowa),
                 "metoda": w.metoda_amortyzacji,
                 "odpisy": kwota(w.suma_odpisow),

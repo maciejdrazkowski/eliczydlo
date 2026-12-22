@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, potwierdz_nieodwracalne
-from eliczydlo.gui.pliki_zdalne import opis_pliku
+from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
 from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.podatki import rejestr_regul
@@ -71,10 +71,12 @@ class PanelCit8(QGroupBox):
         self._rok.setSpecialValueText("wybierz rok")
         self._rok.setValue(0)
 
+        self._otworz_plik = PrzyciskPlikuSerwera(watek, self, nazwa_rodzaju="plik XML CIT-8")
         self._pole = QComboBox()
         for pole, etykieta in polecenia.ETYKIETY_ODPOWIEDZI_CIT8.items():
             self._pole.addItem(etykieta, pole)
         self._wartosc = QComboBox()
+        self._wartosc.addItem("— wybierz —", "")
         self._wartosc.addItem("tak", "1")
         self._wartosc.addItem("nie", "2")
 
@@ -155,6 +157,7 @@ class PanelCit8(QGroupBox):
         uklad.addWidget(QLabel("Straty z lat ubiegłych (art. 7 ust. 5):"))
         uklad.addWidget(self._tabela_strat)
         uklad.addWidget(self._komunikat)
+        uklad.addWidget(self._otworz_plik)
         uklad.addWidget(self._odczyt)
         uklad.addWidget(self._wydruk)
 
@@ -184,6 +187,9 @@ class PanelCit8(QGroupBox):
         if rok is None:
             self._komunikat.setText("Najpierw wybierz rok zeznania.")
             return
+        if not self._wartosc.currentData():
+            self._komunikat.setText("Wybierz odpowiedź „tak” albo „nie”.")
+            return
         self._kontekst.wyslij(
             self._watek,
             _POL_ODPOWIEDZ,
@@ -193,6 +199,8 @@ class PanelCit8(QGroupBox):
             wartosc=self._wartosc.currentData(),
             opis=f"Odpowiedź CIT-8 za {rok}",
         )
+        # Odpowiedź należy do jednego pytania, więc następne zaczyna od pustego wyboru.
+        self._wartosc.setCurrentIndex(0)
 
     def _pokaz_odpowiedzi(self) -> None:
         rok = self._rok_zeznania()
@@ -328,6 +336,7 @@ class PanelCit8(QGroupBox):
             self._komunikat.setText("Plik zapisany i zwalidowany schematem XSD. Plik do urzędu wysyła właściciel sam.")
             self._wydruk.setPlainText(polecenia.wydruk_kontrolny_cit8(wynik))
             self._komunikat.setToolTip(opis_pliku(wynik.sciezka, tryb_zdalny=self._watek.tryb_zdalny))
+            self._otworz_plik.ustaw_plik(wynik.sciezka)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):

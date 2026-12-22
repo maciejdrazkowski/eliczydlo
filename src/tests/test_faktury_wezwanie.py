@@ -401,3 +401,9 @@ def test_zdanie_o_dalszych_odsetkach_na_koncu_okna_nie_podaje_stawki():
             "Stawkę na kolejne dni podaje kolejne obwieszczenie w Monitorze Polskim."
         )
 
+
+def test_termin_w_sobote_uplywa_w_poniedzialek():
+    # 13.06.2026 to sobota: termin upływa 15.06 (poniedziałek, art. 115 KC), więc opóźnienie zaczyna się 16.06.
+    assert wezwanie.wymagalnosc(date(2026, 6, 13)) == date(2026, 6, 16)
+    # 30.06.2026 to wtorek: bez przesunięcia.
+    assert wezwanie.wymagalnosc(date(2026, 6, 30)) == date(2026, 7, 1)

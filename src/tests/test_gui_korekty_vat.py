@@ -184,16 +184,16 @@ def test_zmiana_z_panelu_do_15000_z_miesiacem_zapisuje_wpis(qtbot, tmp_path, pom
     assert miesiac == 3
 
 
-def test_numer_z_litera_nie_wysyla_zlecenia_i_mowi_co_poprawic(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+def test_pusty_numer_nie_wysyla_zlecenia_i_mowi_co_poprawic(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     cfg, sciezka_bazy = _podmiot(tmp_path)
     watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
     panel = PanelKorektVat(cfg, watek)
     qtbot.addWidget(panel)
 
-    panel._ulga_faktura.setText("12a")
+    panel._ulga_faktura.setText("  ")
     panel._przycisk_ulga.click()
 
-    assert panel._wynik.text() == "Numer faktury sprzedaży: podaj numer z listy faktur."
+    assert panel._wynik.text() == "Numer faktury sprzedaży: podaj numer z faktury."
     assert panel._przycisk_ulga.isEnabled()
 
 

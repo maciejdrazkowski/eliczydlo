@@ -711,7 +711,7 @@ def test_druga_otwarta_proba_z_innym_numerem_ksef_jest_odrzucana(cfg, conn, monk
         conn,
         proba_a,
         doszla=True,
-        nr_ksef="KSEF-A",
+        nr_ksef="1111111111-20260701-0A1B2C-3D4E5F-0A",
         uzasadnienie="Sprawdziłem w aplikacji KSeF, zakładka Wystawione.",
         potwierdzono=True,
     )
@@ -734,7 +734,7 @@ def test_druga_otwarta_proba_z_innym_numerem_ksef_jest_odrzucana(cfg, conn, monk
             conn,
             proba_b,
             doszla=True,
-            nr_ksef="KSEF-B-INNY",
+            nr_ksef="1111111111-20260701-0A1B2C-3D4E5F-0B",
             uzasadnienie="Sprawdziłem w aplikacji KSeF, inny numer widoczny.",
             potwierdzono=True,
         )
@@ -748,7 +748,7 @@ def test_druga_otwarta_proba_z_innym_numerem_ksef_jest_odrzucana(cfg, conn, monk
     faktura = conn.execute(
         "SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
     ).fetchone()
-    assert faktura["nr_ksef"] == "KSEF-A"
+    assert faktura["nr_ksef"] == "1111111111-20260701-0A1B2C-3D4E5F-0A"
 
 def test_druga_otwarta_proba_z_tym_samym_numerem_ksef_jest_idempotentna(
     cfg, conn, monkeypatch
@@ -768,7 +768,7 @@ def test_druga_otwarta_proba_z_tym_samym_numerem_ksef_jest_idempotentna(
         conn,
         proba_a,
         doszla=True,
-        nr_ksef="KSEF-A",
+        nr_ksef="1111111111-20260701-0A1B2C-3D4E5F-0A",
         uzasadnienie="Sprawdziłem w aplikacji KSeF.",
         potwierdzono=True,
     )
@@ -784,7 +784,7 @@ def test_druga_otwarta_proba_z_tym_samym_numerem_ksef_jest_idempotentna(
         conn,
         proba_b,
         doszla=True,
-        nr_ksef="KSEF-A",
+        nr_ksef="1111111111-20260701-0A1B2C-3D4E5F-0A",
         uzasadnienie="Sprawdziłem jeszcze raz, ten sam numer.",
         potwierdzono=True,
     )
@@ -993,3 +993,11 @@ def test_rozstrzygnij_po_wyczerpaniu_prob_na_429_zostaje_nierozstrzygniete(cfg, 
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ksef_ponowienie'"
     ).fetchone()[0] == 2
+
+
+def test_reczne_rozstrzygniecie_odmawia_napisu_ktory_nie_jest_numerem_ksef():
+    from eliczydlo.ksef.numer import WZOR_NUMERU_KSEF
+
+    assert WZOR_NUMERU_KSEF.fullmatch("1111111111-20260701-0A1B2C-3D4E5F-01")
+    assert not WZOR_NUMERU_KSEF.fullmatch("FV/2026/7")
+    assert not WZOR_NUMERU_KSEF.fullmatch("1111111111-20261301-0A1B2C-3D4E5F-01")

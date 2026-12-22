@@ -107,7 +107,7 @@ Rola = Literal[
 
 #: Która kwota dokumentu wypełnia wiersz. Lista skończona i zamknięta —
 #: uzasadnienie w docstringu modułu.
-ZrodloKwoty = Literal["netto", "vat", "brutto"]
+ZrodloKwoty = Literal["netto", "vat", "brutto", "vat_panstwa"]
 
 #: Co wiersz robi z rozrachunkiem. `otwiera` — zapis staje się nową
 #: należnością albo zobowiązaniem; `rozlicza` — zapis zdejmuje kwotę z
@@ -195,6 +195,8 @@ SCHEMATY: Mapping[str, SchematDekretu] = {
             ),
             WierszSchematu(rola="przychod", strona="Ma", zrodlo="netto", konto="700"),
             WierszSchematu(rola="vat_nalezny", strona="Ma", zrodlo="vat", konto="221"),
+            # Zerowy wiersz wypada, więc zwykła faktura ma nadal trzy zapisy.
+            WierszSchematu(rola="vat_panstwa_konsumenta", strona="Ma", zrodlo="vat_panstwa", konto="225"),
         ),
     ),
     "zakup_krajowy": SchematDekretu(
@@ -354,8 +356,12 @@ class KwotyDokumentu:
     netto: Decimal
     vat: Decimal
     brutto: Decimal
+    #: Podatek państwa konsumenta (OSS, IOSS): zobowiązanie wobec urzędu, ale nie polski VAT należny.
+    vat_panstwa: Decimal = Decimal("0.00")
 
     def kwota(self, zrodlo: ZrodloKwoty) -> Decimal:
+        if zrodlo == "vat_panstwa":
+            return self.vat_panstwa
         if zrodlo == "netto":
             return self.netto
         if zrodlo == "vat":

@@ -102,7 +102,7 @@ class PodpisDialog(QDialog):
     Zarząd wieloosobowy: pozostali członkowie wpisują się jeden w wierszu, jako
     `Nazwisko: oswiadczenie` albo `Nazwisko: odmowa` (art. 52 ust. 2b)."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, zapisane: dict[str, str] | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Podpis sprawozdania i badanie")
         self._podpisal = QLineEdit()
@@ -139,6 +139,14 @@ class PodpisDialog(QDialog):
         uklad.addWidget(QLabel("Pozostali członkowie zarządu wieloosobowego (jeden w wierszu):"))
         uklad.addWidget(self._czlonkowie)
         uklad.addWidget(_przyciski(self, "Zapisz podpis"))
+        if zapisane:
+            self._podpisal.setText(zapisane["podpisal"])
+            self._dzien.setText(zapisane["dzien"])
+            self._dzialalnosc_dzien.setText(zapisane["dzialalnosc_dzien"])
+            self._badanie_firma.setText(zapisane["badanie_firma"])
+            self._badanie_umowa_dzien.setText(zapisane["badanie_umowa_dzien"])
+            self._zarzad.setCurrentIndex(self._zarzad.findData(zapisane["zarzad"]))
+            self._czlonkowie.setPlainText(zapisane["czlonkowie_tekst"])
 
     def wartosci(self) -> dict[str, str]:
         return {
@@ -164,17 +172,19 @@ class TekstySprawozdaniaDialog(QDialog):
     kontynuacji z opisem (P_5B, P_5C) i informacja dodatkowa. Człowiek wpisuje je raz w roku;
     usługa odmawia pustych pól i opisu bez zagrożenia `tak`."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, zapisane: dict[str, str] | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Teksty e-Sprawozdania")
         self._uproszczenia = QPlainTextEdit()
         self._uproszczenia.setObjectName("teksty_uproszczenia")
         self._kontynuacja = QComboBox()
         self._kontynuacja.setObjectName("teksty_kontynuacja")
+        self._kontynuacja.addItem("— wybierz —", "")
         self._kontynuacja.addItem("tak", "tak")
         self._kontynuacja.addItem("nie", "nie")
         self._zagrozenie = QComboBox()
         self._zagrozenie.setObjectName("teksty_zagrozenie")
+        self._zagrozenie.addItem("— wybierz —", "")
         self._zagrozenie.addItem("nie", "nie")
         self._zagrozenie.addItem("tak", "tak")
         self._zagrozenie_opis = QPlainTextEdit()
@@ -192,6 +202,12 @@ class TekstySprawozdaniaDialog(QDialog):
         uklad = QVBoxLayout(self)
         uklad.addLayout(formularz)
         uklad.addWidget(_przyciski(self, "Zapisz teksty"))
+        if zapisane:
+            self._uproszczenia.setPlainText(zapisane["uproszczenia"])
+            self._kontynuacja.setCurrentIndex(self._kontynuacja.findData(zapisane["kontynuacja"]))
+            self._zagrozenie.setCurrentIndex(self._zagrozenie.findData(zapisane["zagrozenie"]))
+            self._zagrozenie_opis.setPlainText(zapisane["zagrozenie_opis"])
+            self._informacja_dodatkowa.setPlainText(zapisane["informacja_dodatkowa"])
 
     def wartosci(self) -> dict[str, str]:
         return {
@@ -207,6 +223,8 @@ class TekstySprawozdaniaDialog(QDialog):
             self,
             {
                 "Zastosowane uproszczenia": self._uproszczenia.toPlainText(),
+                "Założenie kontynuacji": str(self._kontynuacja.currentData()),
+                "Okoliczności zagrażające kontynuacji": str(self._zagrozenie.currentData()),
                 "Informacja dodatkowa": self._informacja_dodatkowa.toPlainText(),
             },
         ):

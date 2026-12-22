@@ -30,7 +30,7 @@
     </form>
     <div id="wynik-korekty-proporcja" aria-live="polite"></div>
     <form method="get" action="/vat-jpk/korekty/harmonogram" hx-get="/vat-jpk/korekty/harmonogram" hx-target="#wynik-korekty-harmonogram">
-      {{ pole("faktura_zakupu", "Numer faktury zakupu (zmiana przeznaczenia)", tryb="numeric", podpowiedz="numer faktury zakupu", prefiks="korekty-harmonogram-") }}
+      {{ pole("faktura_zakupu", "Numer faktury zakupu (zmiana przeznaczenia)", podpowiedz="numer faktury zakupu", prefiks="korekty-harmonogram-") }}
       <button type="submit">Pokaż harmonogram K_44</button>
     </form>
     <div id="wynik-korekty-harmonogram" aria-live="polite"></div>
@@ -43,7 +43,7 @@
     <summary>Pojazd z zakupu (art. 86a)</summary>
     <p class="przytlumiony">Pełne odliczenie tylko przy przewozie co najmniej 10 osób albo wyłącznym użyciu z ewidencją przebiegu; inaczej połowa VAT. Wpisz przed zaksięgowaniem faktury.</p>
     {% call formularz("/vat-jpk/korekty/pojazd", "wynik-korekty-pojazd", token_pojazd, "Zapisz pojazd") %}
-      {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", tryb="numeric", podpowiedz="numer faktury zakupu", prefiks="korekty-pojazd-") }}
+      {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", podpowiedz="numer faktury zakupu", prefiks="korekty-pojazd-") }}
       {{ wybor("udzial", "Udział VAT do odliczenia", [("50", "50 % VAT"), ("100", "100 % VAT")], prefiks="korekty-pojazd-") }}
       {{ zaznaczane("przebieg", "Podstawa 100 % (tylko przy 100 %)", [("1", "ewidencja przebiegu, wyłączne użycie")]) }}
       {{ zaznaczane("przewoz", "Przewóz (tylko przy 100 %)", [("1", "co najmniej 10 osób łącznie z kierowcą")]) }}
@@ -55,7 +55,7 @@
     <summary>Zmiana przeznaczenia środka trwałego (art. 91 ust. 7a i 7b)</summary>
     <p class="przytlumiony">Korekta wartości powyżej {{ przepisy_korekt.prog_korekty }} zł idzie do K_44 w pierwszym okresie roku następnego, przez pozostałe lata okresu: {{ przepisy_korekt.lata_srodka }} lat od roku oddania do użytkowania, a {{ przepisy_korekt.lata_nieruchomosci }} lat dla nieruchomości i prawa wieczystego użytkowania gruntu. Wartość do {{ przepisy_korekt.prog_korekty }} zł daje jedną korektę w deklaracji za miesiąc zmiany, jeśli zmiana jest wyłączna i wypada w {{ przepisy_korekt.miesiecy_do_15_tys }} miesiącach od końca okresu oddania (art. 91 ust. 7c). Rok oddania wpisz tylko, gdy środka nie ma w ewidencji; miesiąc oddania także, gdy wartość do {{ przepisy_korekt.prog_korekty }} zł.</p>
     {% call formularz("/vat-jpk/korekty/zmiana", "wynik-korekty-zmiana", token_zmiana, "Zapisz zmianę") %}
-      {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", tryb="numeric", podpowiedz="numer faktury zakupu", prefiks="korekty-zmiana-") }}
+      {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", podpowiedz="numer faktury zakupu", prefiks="korekty-zmiana-") }}
       {{ pole("data_zmiany", "Data zmiany", typ="date", prefiks="korekty-zmiana-") }}
       {{ wybor("prawo", "Prawo do odliczenia po zmianie", [("pelne", "Pełne (czynności opodatkowane)"), ("czesciowe", "Częściowe (proporcja)"), ("brak", "Brak (czynności zwolnione albo niepodlegające)")], prefiks="korekty-zmiana-") }}
       {{ pole("proporcja", "Proporcja po zmianie (tylko częściowe)", wymagane=False, podpowiedz="np. 80", prefiks="korekty-zmiana-") }}
@@ -69,7 +69,7 @@
     <summary>Ulga na złe długi sprzedawcy (art. 89a)</summary>
     <p class="przytlumiony">Po {{ przepisy_korekt.dni_ulgi }} dniach od terminu płatności, nie wcześniej, gdy nabywca jest czynnym podatnikiem i nie zapłacił. Korekta wchodzi do JPK w miesiącu, w którym minęło {{ przepisy_korekt.dni_ulgi }} dni.</p>
     {% call formularz("/vat-jpk/korekty/ulga", "wynik-korekty-ulga", token_ulga, "Zastosuj ulgę") %}
-      {{ pole("faktura_sprzedazy", "Numer faktury sprzedaży", typ="text", tryb="numeric", podpowiedz="numer faktury sprzedaży", prefiks="korekty-ulga-") }}
+      {{ pole("faktura_sprzedazy", "Numer faktury sprzedaży", typ="text", podpowiedz="numer faktury sprzedaży", prefiks="korekty-ulga-") }}
     {% endcall %}
     <div id="wynik-korekty-ulga" aria-live="polite"></div>
   </details>

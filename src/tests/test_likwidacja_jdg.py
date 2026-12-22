@@ -300,6 +300,7 @@ def test_wykaz_skladnikow_na_dzien_zakonczenia(tmp_path, conn: sqlite3.Connectio
     assert [(w.lp, w.nazwa) for w in wiersze] == [(1, "Samochód")]
     assert wiersze[0].wartosc_poczatkowa == Decimal("50000")
     assert wiersze[0].suma_odpisow == Decimal("833.33")  # odpis z października nie wchodzi
+    assert wiersze[0].zaliczone_do_kosztow <= wiersze[0].suma_odpisow
 
 
 def test_wpis_kpir_z_data_po_zakonczeniu_odmawia_z_kodem(tmp_path, conn: sqlite3.Connection, kontekst):

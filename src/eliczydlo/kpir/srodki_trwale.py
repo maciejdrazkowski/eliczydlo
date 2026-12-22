@@ -1458,6 +1458,9 @@ class WierszWykazu:
     data_nabycia: date
     #: Wydatki na nabycie: program nie zapisuje ich osobno od wartości początkowej.
     wydatki: Decimal
+    #: Część wydatków, która jest już w kosztach podatkowych: kwoty z wpisów KPiR (przy drogim samochodzie
+    #: osobowym mniejsza niż suma odpisów), a dla wyposażenia cała cena.
+    zaliczone_do_kosztow: Decimal
     wartosc_poczatkowa: Decimal
     metoda_amortyzacji: str
     #: Suma odpisów zaksięgowanych do dnia zakończenia włącznie (miesiąc dnia).
@@ -1472,13 +1475,16 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
     Wyposażenie (ewidencja, art. 24 ust. 3a) też wchodzi: przyjęte do dnia wykazu i nieskreślone
     przed tym dniem. Koszt poszedł w koszty, więc odpisów nie ma, a metoda to napis wprost."""
     odpisy: dict[int, Decimal] = {}
-    for srodek_id, kwota in conn.execute(
-        "SELECT srodek_trwaly_id, kwota FROM odpis_amortyzacyjny WHERE miesiac <= ?",
+    koszty: dict[int, Decimal] = {}
+    for srodek_id, kwota, koszt in conn.execute(
+        "SELECT o.srodek_trwaly_id, o.kwota, COALESCE(w.kol15_pozostale_wydatki, '0') FROM odpis_amortyzacyjny AS o "
+        "LEFT JOIN kpir_wpis AS w ON w.id = o.kpir_wpis_id WHERE o.miesiac <= ?",
         (dzien.strftime("%Y-%m"),),
     ).fetchall():
         odpisy[srodek_id] = odpisy.get(srodek_id, Decimal("0")) + Decimal(kwota)
-    # (data przyjęcia, nazwa, wartość, metoda, suma odpisów); sortowanie po dacie przyjęcia.
-    pozycje: list[tuple[str, str, Decimal, str, Decimal]] = []
+        koszty[srodek_id] = koszty.get(srodek_id, Decimal("0")) + Decimal(koszt)
+    # (data przyjęcia, nazwa, wartość, metoda, suma odpisów, koszty podatkowe); sortowanie po dacie przyjęcia.
+    pozycje: list[tuple[str, str, Decimal, str, Decimal, Decimal]] = []
     # Data nabycia bywa wcześniejsza niż przyjęcie do ewidencji. Składnik sprzed migracji 0022 jej nie ma,
     # a wtedy zostaje dzień przyjęcia, jedyna data, którą program zna.
     for srodek_id, nazwa, data_przyjecia, wartosc, metoda in conn.execute(
@@ -1487,14 +1493,17 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
         (dzien.isoformat(), dzien.isoformat()),
     ).fetchall():
         pozycje.append(
-            (data_przyjecia, nazwa, Decimal(wartosc), metoda, odpisy.get(srodek_id, Decimal("0")))
+            (
+                data_przyjecia, nazwa, Decimal(wartosc), metoda,
+                odpisy.get(srodek_id, Decimal("0")), koszty.get(srodek_id, Decimal("0")),
+            )
         )
     for nazwa, data_przyjecia, cena in conn.execute(
         "SELECT nazwa, COALESCE(data_nabycia, data_przyjecia), cena_nabycia FROM wyposazenie "
         "WHERE data_przyjecia <= ? AND (data_likwidacji IS NULL OR data_likwidacji > ?)",
         (dzien.isoformat(), dzien.isoformat()),
     ).fetchall():
-        pozycje.append((data_przyjecia, nazwa, Decimal(cena), _METODA_WYPOSAZENIA, Decimal("0")))
+        pozycje.append((data_przyjecia, nazwa, Decimal(cena), _METODA_WYPOSAZENIA, Decimal("0"), Decimal(cena)))
     pozycje.sort(key=lambda pozycja: pozycja[0])
     return tuple(
         WierszWykazu(
@@ -1502,11 +1511,12 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
             nazwa=nazwa,
             data_nabycia=date.fromisoformat(data_przyjecia),
             wydatki=wartosc,
+            zaliczone_do_kosztow=koszt,
             wartosc_poczatkowa=wartosc,
             metoda_amortyzacji=metoda,
             suma_odpisow=suma,
         )
-        for lp, (data_przyjecia, nazwa, wartosc, metoda, suma) in enumerate(pozycje, start=1)
+        for lp, (data_przyjecia, nazwa, wartosc, metoda, suma, koszt) in enumerate(pozycje, start=1)
     )
 
 

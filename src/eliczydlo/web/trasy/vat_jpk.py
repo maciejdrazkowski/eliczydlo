@@ -324,6 +324,13 @@ def _numer_formularza(tekst: str, pole: str) -> int:
     return int(tekst.strip())
 
 
+def _wskazanie_faktury(tekst: str, pole: str) -> str:
+    """Numer z faktury albo numer w programie; który to jest, rozstrzyga usługa."""
+    if not tekst.strip():
+        raise HTTPException(status_code=400, detail=f"{pole}: podaj numer z faktury.")
+    return tekst.strip()
+
+
 def _przepisy_korekt(na_dzien: date) -> dict[str, str]:
     """Liczby z art. 91 i 89a ustawy o VAT na dzień wejścia na stronę, gotowe do zdań: szablon ich nie liczy."""
     return {
@@ -507,7 +514,7 @@ def korekty_proporcja(request: Request, rok: str = "") -> Response:
 @router.get("/vat-jpk/korekty/harmonogram")
 def korekty_harmonogram(request: Request, faktura_zakupu: str = "") -> Response:
     """Harmonogram K_44 zmiany przeznaczenia faktury. Ta sama usługa co okno i CLI."""
-    faktura = _numer_formularza(faktura_zakupu, "Numer faktury zakupu")
+    faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
     with otworz(request, EKRAN) as kon:
         zdania = polecenia.zdania_harmonogramu_vat(
             kon.cfg,
@@ -546,7 +553,7 @@ def korekty_pojazd(
     srodek: str = Form(""),
 ) -> Response:
     """Pojazd z zakupu (art. 86a). Ta sama usługa co CLI `korekty-vat pojazd` i okno."""
-    faktura = _numer_formularza(faktura_zakupu, "Numer faktury zakupu")
+    faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
     udzial_procent = _numer_formularza(udzial, "Udział VAT")
 
     def wykonaj(kon: KontekstEkranu) -> str:
@@ -586,7 +593,7 @@ def korekty_zmiana(
     nieruchomosc: str = Form(""),
 ) -> Response:
     """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b). Ta sama usługa co CLI."""
-    faktura = _numer_formularza(faktura_zakupu, "Numer faktury zakupu")
+    faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
 
     def wykonaj(kon: KontekstEkranu) -> str:
         zmiana_id = polecenia.zmiana_przeznaczenia_vat(
@@ -627,7 +634,7 @@ def korekty_ulga(
     faktura_sprzedazy: str = Form(""),
 ) -> Response:
     """Ulga na złe długi (art. 89a) dla faktury sprzedaży. Ta sama usługa co CLI."""
-    faktura = _numer_formularza(faktura_sprzedazy, "Numer faktury sprzedaży")
+    faktura = _wskazanie_faktury(faktura_sprzedazy, "Numer faktury sprzedaży")
 
     def wykonaj(kon: KontekstEkranu) -> str:
         okres = polecenia.zastosuj_ulge_zle_dlugi_vat(

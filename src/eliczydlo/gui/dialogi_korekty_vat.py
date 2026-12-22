@@ -216,7 +216,7 @@ class PanelKorektVat(QGroupBox):
     # --- wysyłka: każdy przycisk wola adapter `klienci.polecenia` ---
 
     def _zapisz_pojazd(self) -> None:
-        faktura = self._numer(self._pojazd_faktura.text(), "Numer faktury zakupu")
+        faktura = self._wskazanie(self._pojazd_faktura.text(), "Numer faktury zakupu")
         if faktura is None:
             return
         self._przycisk_pojazd.setEnabled(False)
@@ -233,7 +233,7 @@ class PanelKorektVat(QGroupBox):
         )
 
     def _zapisz_zmiane(self) -> None:
-        faktura = self._numer(self._zmiana_faktura.text(), "Numer faktury zakupu")
+        faktura = self._wskazanie(self._zmiana_faktura.text(), "Numer faktury zakupu")
         if faktura is None:
             return
         self._przycisk_zmiana.setEnabled(False)
@@ -252,7 +252,7 @@ class PanelKorektVat(QGroupBox):
         )
 
     def _zastosuj_ulge(self) -> None:
-        faktura = self._numer(self._ulga_faktura.text(), "Numer faktury sprzedaży")
+        faktura = self._wskazanie(self._ulga_faktura.text(), "Numer faktury sprzedaży")
         if faktura is None:
             return
         self._przycisk_ulga.setEnabled(False)
@@ -280,7 +280,7 @@ class PanelKorektVat(QGroupBox):
         self._kontekst.wyslij(self._watek, self._id(_POL_TERMINY), polecenia.terminy_vat26_pojazdow)
 
     def _pokaz_harmonogram(self) -> None:
-        faktura = self._numer(self._harmonogram_faktura.text(), "Numer faktury zakupu")
+        faktura = self._wskazanie(self._harmonogram_faktura.text(), "Numer faktury zakupu")
         if faktura is None:
             return
         self._przycisk_harmonogram.setEnabled(False)
@@ -292,10 +292,10 @@ class PanelKorektVat(QGroupBox):
             opis="Harmonogram K_44 zmiany przeznaczenia",
         )
 
-    def _numer(self, tekst: str, pole: str) -> int | None:
-        if tekst.strip().isdigit():
-            return int(tekst.strip())
-        self._wynik.setText(f"{pole}: podaj numer z listy faktur.")
+    def _wskazanie(self, tekst: str, pole: str) -> str | None:
+        if tekst.strip():
+            return tekst.strip()
+        self._wynik.setText(f"{pole}: podaj numer z faktury.")
         return None
 
     # --- wynik i błąd wracają z wątku bazy przez router ---

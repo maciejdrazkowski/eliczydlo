@@ -598,3 +598,60 @@ def test_pozycja_wsto_idzie_w_k_11_rejestru_vat(cfg_i_baza):
     assert Decimal(k_10 or "0") == 0
     assert Decimal(k_13 or "0") == 0
     assert Decimal(k_19 or "0") == 0
+
+
+def _faktura_wsto() -> DaneFaktury:
+    # 100,00 netto x 19 % (Niemcy) = 19,00; 50,00 netto x 7 % = 3,50. Razem netto 150,00, podatek 22,50, brutto 172,50.
+    def towar(nazwa: str, cena: str, stawka: str) -> PozycjaFaktury:
+        return PozycjaFaktury(
+            nazwa=nazwa,
+            ilosc=Decimal("1"),
+            jm="szt",
+            cena_netto=Decimal(cena),
+            stawka_vat="np I",
+            oss=OssPozycja("wsto", Decimal(stawka), f"DE: {stawka} %"),
+        )
+
+    return _dane(
+        pozycje=(towar("Towar A", "100.00", "19"), towar("Towar B", "50.00", "7")),
+        nabywca_kod="DE",
+        data=date(2027, 3, 1),
+    )
+
+
+def test_podatek_panstwa_konsumenta_wchodzi_do_naleznosci_a_nie_do_polskiego_vat():
+    dane = _faktura_wsto()
+    assert (dane.netto, dane.vat, dane.vat_panstwa, dane.brutto) == (
+        Decimal("150.00"), Decimal("0.00"), Decimal("22.50"), Decimal("172.50"),
+    )
+
+
+def test_xml_faktury_oss_niesie_pola_procedury_unijnej():
+    from lxml import etree
+
+    from eliczydlo.faktury.fa3 import _NS_MAIN, buduj_fa3
+
+    xml = buduj_fa3(_faktura_wsto())
+    fa = etree.fromstring(xml).find(f"{{{_NS_MAIN}}}Fa")
+    ns = {"f": _NS_MAIN}
+    assert fa.findtext("f:P_13_5", namespaces=ns) == "150.00"
+    assert fa.findtext("f:P_14_5", namespaces=ns) == "22.50"
+    assert fa.find("f:P_13_8", ns) is None
+    assert fa.findtext("f:P_15", namespaces=ns) == "172.50"
+    assert [w.text for w in fa.findall("f:FaWiersz/f:P_12_XII", ns)] == ["19", "7"]
+
+
+def test_dekret_faktury_oss_ksieguje_podatek_panstwa_na_osobnym_koncie():
+    from eliczydlo.ksiegi import dekretacja
+
+    dane = _faktura_wsto()
+    pozycje = dekretacja.zbuduj_pozycje(
+        dekretacja.schemat("sprzedaz_krajowa"),
+        dekretacja.KwotyDokumentu(
+            netto=dane.netto, vat=dane.vat, brutto=dane.brutto, vat_panstwa=dane.vat_panstwa
+        ),
+        nip="5260250274",
+    )
+    assert [(p.strona, p.kwota) for p in pozycje] == [
+        ("Wn", Decimal("172.50")), ("Ma", Decimal("150.00")), ("Ma", Decimal("22.50")),
+    ]

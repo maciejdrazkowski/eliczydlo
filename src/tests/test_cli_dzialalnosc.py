@@ -123,7 +123,7 @@ def test_wykaz_bez_daty_to_odmowa_a_z_data_ma_naglowek_csv(repo, capsys):
 
     assert _uruchom(repo, "dzialalnosc", "wykaz") == 0
     naglowek = capsys.readouterr().out.splitlines()[0]
-    assert naglowek == "lp;nazwa;data_nabycia;wydatki;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow"
+    assert naglowek == "lp;nazwa;data_nabycia;wydatki;zaliczone_do_kosztow;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow"
 
 
 def test_stan_bez_daty_mowi_ze_dzialalnosc_trwa_a_z_data_podaje_skutki(repo, capsys):

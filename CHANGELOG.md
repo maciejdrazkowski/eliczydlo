@@ -403,6 +403,16 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Część E PIT-4R (pola P_171–P_182) jest równa wierszowi 12 w każdym miesiącu, czyli zaliczkom pomniejszonym o wynagrodzenie płatnika. Wcześniej część E równała się samym zaliczkom, więc wynagrodzenie płatnika nie było odjęte od podatku do wpłaty. Zeznanie już złożone nie zmienia się samo; wydruk kontrolny i XML za rok pokazują nową wartość.
 - Deklaracja IOSS z faktury w złotych nie kończy się błędem: kurs EBC z ostatniego dnia miesiąca trafia do przeliczenia pozycji. Przycisk „Cofnij potwierdzenie” w oknie OSS jest zablokowany na czas polecenia.
 - Kurs EBC do VIU-DO i zestawienia IOSS: gdy EBC w ostatnim dniu okresu nie publikował, bierze się kurs z pierwszego dnia publikacji po nim, także po weekendzie i dniu wolnym TARGET (art. 130c ust. 7, art. 138g ust. 7 ustawy o VAT). Wydruk podaje datę kursu.
+- Faktura OSS i IOSS dolicza podatek państwa konsumenta do kwoty należności. Wcześniej kwota do zapłaty równała się netto, a XML i wydruk nie niosły stawki ani podatku.
+- Wyliczenie CIT z samochodem osobowym, którego plan bilansowy się skończył, nie przerywa się błędem.
+- Okna i formularze „Podpis sprawozdania”, „Teksty e-Sprawozdania” i „Dane zeznania PIT-36” zaczynają od zapisanych danych, więc zapis jednego pola nie kasuje pozostałych. Założenie kontynuacji, zagrożenia i odpowiedzi CIT-8 trzeba wskazać.
+- Wznowiony szkic faktury odtwarza datę sprzedaży, walutę, kraj i identyfikator nabywcy oraz znaczniki, a nie tylko nabywcę i pozycje.
+- Ręczne rozstrzygnięcie wysyłki przyjmuje tylko napis w postaci numeru KSeF.
+- Wezwanie do zapłaty: termin w sobotę albo w dzień wolny upływa następnego dnia roboczego (art. 115 Kodeksu cywilnego), więc odsetki biegną od dnia po nim.
+- Korekty odliczenia VAT przyjmują numer z faktury, nie tylko numer w programie. Numer pasujący do dwóch faktur to odmowa z listą.
+- Okno faktury VAT RR przekazuje wpisane daty; wcześniej zapis kończył się błędem.
+- Kurs NBP pobrany dla innej waluty albo daty niż w formularzu nie trafia do pól.
+- Wpłata składek płatnika przyjmuje plik także w trybie zdalnym.
 - Podatnik zwolniony z VAT z art. 113 ust. 1 i 9 nie zgłasza się do IOSS od 1.01.2027 i nie wpisuje w nim sprzedaży od stycznia 2027 (art. 138b ust. 1a ustawy o VAT); program odmawia przed zapisem.
 - Potwierdzenie braku sprzedaży IOSS można cofnąć (`oss ioss-brak-sprzedazy-cofnij`, okno, strona), zapis idzie do dziennika. Cofnięcie odmawia, gdy VIOSS-DO za miesiąc jest już odnotowana.
 - Potwierdzenie braku sprzedaży IOSS liczy dzień z zegara programu, a nie z wpisanej daty: potwierdzić można dopiero po końcu miesiąca (ostatni dzień miesiąca to jeszcze ten miesiąc, art. 138f ustawy o VAT) i nie później niż dziś.

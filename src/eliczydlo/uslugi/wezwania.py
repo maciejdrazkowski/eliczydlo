@@ -263,7 +263,7 @@ def _propozycja(
             f"Dzień naliczenia {na_dzien.isoformat()} jest z przyszłości — "
             "odsetki liczy się do dnia, który już nastał."
         )
-    if na_dzien <= dane.termin_platnosci:
+    if na_dzien < wezwanie.wymagalnosc(dane.termin_platnosci):
         raise FakturyError(
             f"Faktura {wiersz['numer']} nie jest jeszcze po terminie "
             f"(termin płatności {dane.termin_platnosci.isoformat()}, dzień "

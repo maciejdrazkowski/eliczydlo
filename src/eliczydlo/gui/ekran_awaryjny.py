@@ -59,9 +59,12 @@ tekstowych w dane/eksport/ i to one wchodzą do gita. Kroki odtworzenia:
    rozmiar nie jest podejrzanie mały (0 B = najpewniej uszkodzony/pusty).
 3. Zrób kopię obecnego pliku bazy PRZED jakąkolwiek naprawą (np.
    dane/eliczydlo.db.uszkodzona-<data>) — nawet uszkodzony plik bywa
-   częściowo odzyskiwalny.
+   częściowo odzyskiwalny. Skopiuj razem z nim pliki o tej samej nazwie
+   z końcówką -wal i -shm, jeśli są: ostatnie zapisy mogą być tylko tam.
 4. Jeśli masz świeży backup (core/backup.py, `VACUUM INTO`/rclone) —
-   przywróć go jako dane/eliczydlo.db.
+   przywróć go jako dane/eliczydlo.db, a stare dane/eliczydlo.db-wal
+   i dane/eliczydlo.db-shm usuń dopiero po zrobieniu ich kopii.
+   Zostawione obok kopii zapasowej mogą ją uszkodzić.
 5. Jeśli backupu nie ma: baza pusta + migracje (`db.migruj()`) tworzą
    od nowa poprawny schemat, ale dane trzeba odtworzyć RĘCZNIE z plików
    w dane/eksport/ (kpir-<rok>.csv, remanenty.csv, dziennik-zdarzen.jsonl
@@ -104,10 +107,8 @@ def _rozpoznaj_przyczyne(wyjatek: BaseException) -> str:
             f"\n\nSzczegóły: {wyjatek}"
         )
     if isinstance(wyjatek, BazaError):
-        # Nie powinno wystąpić poza testami — bezpiecznik reaguje tylko
-        # pod pytest — ale rozpoznanie kosztuje nic, a ukrycie za
-        # generycznym opisem niżej byłoby mylące, gdyby jednak wystąpiło.
-        return f"Bezpiecznik testowy zablokował otwarcie bazy.\n\nSzczegóły: {wyjatek}"
+        # Odmowy bazy (brak pliku, baza nowsza niż program, baza innego podmiotu) mówią same, co się stało.
+        return f"Program nie otworzył bazy danych.\n\nSzczegóły: {wyjatek}"
     # `OperationalError` jest podklasą `DatabaseError`: zablokowana baza to nie uszkodzony plik.
     if isinstance(wyjatek, sqlite3.OperationalError):
         return (

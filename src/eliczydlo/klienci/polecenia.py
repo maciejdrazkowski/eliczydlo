@@ -1953,6 +1953,8 @@ class PodsumowanieFaktury:
     #: Treść ostrzeżenia art. 9a (kod `podatki.ryzyko_utraty_liniowego`) albo `None`, gdy nabywca nie jest
     #: na liście pracodawców. To samo sprawdzenie robi wystawienie.
     ostrzezenie_9a: str | None
+    #: Podatek państwa konsumenta (OSS, IOSS), zawarty w `brutto`.
+    vat_panstwa: Decimal = Decimal("0.00")
 
 
 def podsumuj_fakture_z_formularza(
@@ -1997,6 +1999,7 @@ def podsumuj_fakture_z_formularza(
         brutto=sumy.brutto,
         mpp_obowiazkowy_opis=sumy.mpp_obowiazkowy_opis,
         ostrzezenie_9a=ostrzezenie_9a,
+        vat_panstwa=sumy.vat_panstwa,
     )
 
 
@@ -4155,7 +4158,7 @@ def wpisz_pojazd_vat(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
-    faktura_zakupu_id: int,
+    faktura_zakupu_id: int | str,
     udzial_procent: int,
     ewidencja_przebiegu: bool,
     przewoz_10_osob: bool,
@@ -4166,7 +4169,7 @@ def wpisz_pojazd_vat(
     `korekty-vat pojazd`, okno i strona."""
     uslugi_korekty_vat.wejscie_pojazdu(
         conn,
-        faktura_zakupu_id=faktura_zakupu_id,
+        faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
         udzial_procent=udzial_procent,
         ewidencja_przebiegu=ewidencja_przebiegu,
         przewoz_10_osob=przewoz_10_osob,
@@ -4179,7 +4182,7 @@ def zmiana_przeznaczenia_vat(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
-    faktura_zakupu_id: int,
+    faktura_zakupu_id: int | str,
     data_zmiany_tekst: str,
     prawo_do_odliczenia: str,
     proporcja_tekst: str,
@@ -4229,7 +4232,7 @@ def zmiana_przeznaczenia_vat(
     nieruchomosc = None if not rodzaj else rodzaj == "tak"
     return uslugi_korekty_vat.zmiana_przeznaczenia(
         conn,
-        faktura_zakupu_id=faktura_zakupu_id,
+        faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
         data_zmiany=data_zmiany,
         prawo_do_odliczenia=prawo_do_odliczenia,
         proporcja=proporcja,
@@ -4244,7 +4247,7 @@ def zastosuj_ulge_zle_dlugi_vat(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
-    faktura_sprzedazy_id: int,
+    faktura_sprzedazy_id: int | str,
     kontekst: Kontekst,
     dzisiaj: date | None = None,
 ) -> str:
@@ -4252,19 +4255,21 @@ def zastosuj_ulge_zle_dlugi_vat(
     korekta wejdzie. Ta sama usługa co CLI `korekty-vat ulga-zle-dlugi`, okno i strona."""
     return uslugi_korekty_vat.zastosuj_ulge_zle_dlugi(
         conn,
-        faktura_sprzedazy_id=faktura_sprzedazy_id,
+        faktura_sprzedazy_id=uslugi_korekty_vat.wskaz_fakture(conn, "sprzedaz", faktura_sprzedazy_id),
         dzisiaj=dzisiaj or date.today(),
         kontekst=kontekst,
     )
 
 
 def zdania_harmonogramu_vat(
-    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int | str, *, kontekst: Kontekst
 ) -> tuple[str, ...]:
     """Harmonogram K_44 zmiany przeznaczenia faktury zakupu, jako zdania (rozkład na pięć lat,
     art. 91 ust. 3). Odczyt, ta sama usługa co CLI, okno i strona."""
     return uslugi_korekty_vat.zdania_harmonogramu(
-        uslugi_korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura_zakupu_id)
+        uslugi_korekty_vat.korekty_zmiany_przeznaczenia(
+            conn, uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id)
+        )
     )
 
 
@@ -9181,6 +9186,17 @@ def czlonkowie_zarzadu_z_tekstu(tekst: str) -> tuple[uslugi_ksiegi.CzlonekZarzad
     )
 
 
+def pola_podpisu_i_tekstow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None = None
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Zapisany podpis i teksty e-Sprawozdania jako napisy pod nazwami parametrów `zapisz_podpis`
+    i `zapisz_teksty_sprawozdania`. Zapis zastępuje całość, więc formularz zaczyna od tego, co już jest."""
+    okres = _okres_wybrany(conn, okres_id)
+    if okres is None:
+        return {}, {}
+    return uslugi_ksiegi.pola_podpisu(conn, okres_id=okres.id), uslugi_ksiegi.pola_tekstow(conn, rok=okres.data_do.year)
+
+
 def zapisz_podpis(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -10393,6 +10409,12 @@ def zapisz_xml_pit36(
 def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst) -> str:
     """Adres i małżonek zeznania PIT-36 za `rok` jako tekst (to samo co `podatki pit36-dane pokaz`)."""
     return uslugi_podatki.opis_dane_pit36(cfg, conn, rok)
+
+
+def pola_danych_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst) -> dict[str, str]:
+    """Zapisane dane zeznania PIT-36 jako napisy pod nazwami parametrów `zapisz_dane_pit36`: formularz
+    zastępuje cały wiersz roku, więc musi zacząć od tego, co już jest. Bez wiersza pusty słownik."""
+    return uslugi_podatki.pola_danych_pit36(cfg, conn, rok)
 
 
 def zapisz_dane_pit36(

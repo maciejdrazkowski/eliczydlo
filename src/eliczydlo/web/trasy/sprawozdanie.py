@@ -87,7 +87,12 @@ def _strona(
         # Odmowa progów (brak zatrudnienia, zły kurs) to komunikat na stronie, nie błąd strony.
         progi = polecenia.DaneProgowSprawozdania("", "", "", "", "", ())
         progi_blad = str(blad)
+    podpis_zapisany, teksty_zapisane = polecenia.pola_podpisu_i_tekstow(
+        kon.cfg, kon.conn, kontekst=kon.kontekst("sprawozdanie: zapisany podpis i teksty"), okres_id=okres_id
+    )
     widok = {
+        "podpis_zapisany": podpis_zapisany,
+        "teksty_zapisane": teksty_zapisane,
         "okres": f"{dane.okres_nazwa} (na dzień {dane.na_dzien})" if dane.okres_nazwa else "",
         "polityka": f"Załącznik nr {dane.zalacznik}, rachunek zysków i strat: wariant {dane.wariant_rzis}"
         + (f". {dane.uwagi}" if dane.uwagi else ""),

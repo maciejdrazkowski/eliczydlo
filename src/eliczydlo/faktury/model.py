@@ -172,8 +172,16 @@ class PozycjaFaktury:
     def kwota_vat(self, na_dzien: date) -> Decimal:
         return _zaokr(self.wartosc_netto * procent_stawki(self.stawka_vat, na_dzien))
 
+    @property
+    def vat_panstwa(self) -> Decimal:
+        """Podatek od wartości dodanej państwa konsumenta (OSS, IOSS). Nie jest polskim VAT, więc nie wchodzi do
+        `kwota_vat`, rejestru ani JPK, ale nabywca go płaci: należy do ceny i do kwoty należności."""
+        if self.oss is None or self.oss.stawka_panstwa is None:
+            return Decimal("0.00")
+        return _zaokr(self.wartosc_netto * self.oss.stawka_panstwa / 100)
+
     def wartosc_brutto(self, na_dzien: date) -> Decimal:
-        return self.wartosc_netto + self.kwota_vat(na_dzien)
+        return self.wartosc_netto + self.kwota_vat(na_dzien) + self.vat_panstwa
 
 
 def _czy_mpp_obowiazkowy(
@@ -209,6 +217,8 @@ class Sumy:
     #: P_18A słownie — do pokazania wprost w oknie potwierdzenia, bez
     #: tłumaczenia bool -> tekst przez GUI.
     mpp_obowiazkowy_opis: str
+    #: Podatek państwa konsumenta (OSS, IOSS), zawarty w `brutto`, a nie w `vat`.
+    vat_panstwa: Decimal = Decimal("0.00")
 
 
 @dataclass(frozen=True)
@@ -249,11 +259,14 @@ def podsumuj_pozycje(
         pozycje_stawki = [p for p in pozycje if p.stawka_vat == stawka]
         suma_netto = sum((_netto(p) for p in pozycje_stawki), Decimal("0.00"))
         suma_vat = sum((_vat(p) for p in pozycje_stawki), Decimal("0.00"))
-        per_stawka[stawka] = (suma_netto, suma_vat, suma_netto + suma_vat)
+        panstwa = sum((p.vat_panstwa for p in pozycje_stawki), Decimal("0.00"))
+        per_stawka[stawka] = (suma_netto, suma_vat, suma_netto + suma_vat + panstwa)
 
     netto = sum((_netto(p) for p in pozycje), Decimal("0.00"))
     vat = sum((_vat(p) for p in pozycje), Decimal("0.00"))
-    brutto = netto + vat
+    # Korekty sprzedaży OSS program nie wystawia, więc wierszy „stan przed” z podatkiem państwa nie ma.
+    vat_panstwa = sum((p.vat_panstwa for p in pozycje), Decimal("0.00"))
+    brutto = netto + vat + vat_panstwa
 
     mpp_obowiazkowy = _czy_mpp_obowiazkowy(pozycje, brutto, na_dzien, kurs)
     mpp_obowiazkowy_opis = (
@@ -269,6 +282,7 @@ def podsumuj_pozycje(
         brutto=brutto,
         mpp_obowiazkowy=mpp_obowiazkowy,
         mpp_obowiazkowy_opis=mpp_obowiazkowy_opis,
+        vat_panstwa=vat_panstwa,
     )
 
 
@@ -1097,6 +1111,11 @@ class DaneFaktury:
     @property
     def vat(self) -> Decimal:
         return self._sumy.vat
+
+    @property
+    def vat_panstwa(self) -> Decimal:
+        """Podatek od wartości dodanej państwa konsumenta (OSS, IOSS) w walucie faktury."""
+        return self._sumy.vat_panstwa
 
     @property
     def brutto(self) -> Decimal:

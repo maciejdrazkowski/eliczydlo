@@ -943,6 +943,14 @@ def kreator_formularz(request: Request) -> Response:
             pola["nabywca_adres_l2"] = szkic.nabywca_adres_l2
             if szkic.tryb_vat:
                 pola["tryb_vat"] = szkic.tryb_vat
+            pola["data_sprzedazy"] = szkic.data_sprzedazy or pola["data_sprzedazy"]
+            pola["waluta"] = szkic.waluta or pola["waluta"]
+            pola["nabywca_kod_kraju"] = szkic.nabywca_kod_kraju or pola["nabywca_kod_kraju"]
+            pola["nabywca_rodzaj_id"] = szkic.nabywca_rodzaj_id or pola["nabywca_rodzaj_id"]
+            pola["usluga_budowlana"] = "tak" if szkic.usluga_budowlana else "nie"
+            pola["faktura_do_paragonu"] = "tak" if szkic.faktura_do_paragonu else ""
+            if any(p.stawka_vat == "0 WDT" for p in szkic.pozycje):
+                pola["vat_ue_posrednik"] = "tak" if szkic.vat_ue_posrednik else "nie"
             wiersze = [
                 {
                     "nazwa": p.nazwa,
@@ -1129,6 +1137,7 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
             ],
             "netto": kwota(podsumowanie.netto),
             "vat": kwota(podsumowanie.vat),
+            "vat_panstwa": kwota(podsumowanie.vat_panstwa) if podsumowanie.vat_panstwa else "",
             "brutto": kwota(podsumowanie.brutto),
             "p18a": podsumowanie.mpp_obowiazkowy_opis,
             "ostrzezenie_9a": podsumowanie.ostrzezenie_9a or "",

@@ -47,19 +47,19 @@
     <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">
     <input type="hidden" name="okres_id" value="{{ okres_id }}">
     <label for="podpisal">Podpisał (imię i nazwisko)</label>
-    <input id="podpisal" name="podpisal" required>
+    <input id="podpisal" name="podpisal" value="{{ podpis_zapisany.podpisal }}" required>
     <label for="dzien-podpisu">Data podpisu</label>
-    <input id="dzien-podpisu" name="dzien" placeholder="RRRR-MM-DD" required>
+    <input id="dzien-podpisu" name="dzien" value="{{ podpis_zapisany.dzien }}" placeholder="RRRR-MM-DD" required>
     <label for="dzialalnosc">Sprawozdanie z działalności sporządzono (data, jeśli dotyczy)</label>
-    <input id="dzialalnosc" name="dzialalnosc_dzien" placeholder="RRRR-MM-DD">
+    <input id="dzialalnosc" name="dzialalnosc_dzien" value="{{ podpis_zapisany.dzialalnosc_dzien }}" placeholder="RRRR-MM-DD">
     <label for="badanie-firma">Firma audytorska (gdy badanie)</label>
-    <input id="badanie-firma" name="badanie_firma">
+    <input id="badanie-firma" name="badanie_firma" value="{{ podpis_zapisany.badanie_firma }}">
     <label for="badanie-umowa">Data umowy o badanie</label>
-    <input id="badanie-umowa" name="badanie_umowa_dzien" placeholder="RRRR-MM-DD">
+    <input id="badanie-umowa" name="badanie_umowa_dzien" value="{{ podpis_zapisany.badanie_umowa_dzien }}" placeholder="RRRR-MM-DD">
     <label for="zarzad">Zarząd</label>
-    <select id="zarzad" name="zarzad">{% for wartosc, etykieta in zarzady %}<option value="{{ wartosc }}">{{ etykieta }}</option>{% endfor %}</select>
+    <select id="zarzad" name="zarzad">{% for wartosc, etykieta in zarzady %}<option value="{{ wartosc }}"{% if wartosc == podpis_zapisany.zarzad %} selected{% endif %}>{{ etykieta }}</option>{% endfor %}</select>
     <label for="czlonkowie">Pozostali członkowie zarządu wieloosobowego, jeden w wierszu (Nazwisko: oswiadczenie albo Nazwisko: odmowa)</label>
-    <textarea id="czlonkowie" name="czlonkowie_tekst" rows="4"></textarea>
+    <textarea id="czlonkowie" name="czlonkowie_tekst" rows="4">{{ podpis_zapisany.czlonkowie_tekst }}</textarea>
     <button type="submit">Zapisz podpis</button>
   </form>
 </section>
@@ -72,15 +72,15 @@
     <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">
     <input type="hidden" name="okres_id" value="{{ okres_id }}">
     <label for="teksty-uproszczenia">Zastosowane uproszczenia (P_4)</label>
-    <textarea id="teksty-uproszczenia" name="uproszczenia" rows="3" required></textarea>
+    <textarea id="teksty-uproszczenia" name="uproszczenia" rows="3" required>{{ teksty_zapisane.uproszczenia }}</textarea>
     <label for="teksty-kontynuacja">Sprawozdanie sporządzono przy założeniu kontynuacji (P_5A)</label>
-    <select id="teksty-kontynuacja" name="kontynuacja"><option value="tak">tak</option><option value="nie">nie</option></select>
+    <select id="teksty-kontynuacja" name="kontynuacja" required><option value="">— wybierz —</option>{% for o in ("tak", "nie") %}<option value="{{ o }}"{% if o == teksty_zapisane.kontynuacja %} selected{% endif %}>{{ o }}</option>{% endfor %}</select>
     <label for="teksty-zagrozenie">Okoliczności zagrażające kontynuacji (P_5B)</label>
-    <select id="teksty-zagrozenie" name="zagrozenie"><option value="nie">nie</option><option value="tak">tak</option></select>
+    <select id="teksty-zagrozenie" name="zagrozenie" required><option value="">— wybierz —</option>{% for o in ("nie", "tak") %}<option value="{{ o }}"{% if o == teksty_zapisane.zagrozenie %} selected{% endif %}>{{ o }}</option>{% endfor %}</select>
     <label for="teksty-zagrozenie-opis">Opis okoliczności (P_5C, tylko przy „tak”)</label>
-    <textarea id="teksty-zagrozenie-opis" name="zagrozenie_opis" rows="2"></textarea>
+    <textarea id="teksty-zagrozenie-opis" name="zagrozenie_opis" rows="2">{{ teksty_zapisane.zagrozenie_opis }}</textarea>
     <label for="teksty-informacja">Informacja dodatkowa i objaśnienia</label>
-    <textarea id="teksty-informacja" name="informacja_dodatkowa" rows="4" required></textarea>
+    <textarea id="teksty-informacja" name="informacja_dodatkowa" rows="4" required>{{ teksty_zapisane.informacja_dodatkowa }}</textarea>
     <button type="submit">Zapisz teksty</button>
   </form>
 </section>

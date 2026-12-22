@@ -234,6 +234,13 @@ def _stawka(stawka: str) -> str:
     return f"{stawka}%" if stawka.isdigit() else stawka
 
 
+def _stawka_pozycji(poz: PozycjaFaktury) -> str:
+    """Stawka, którą nabywca naprawdę płaci: przy OSS i IOSS stawka jego państwa, a nie „np I”."""
+    if poz.oss is None or poz.oss.stawka_panstwa is None:
+        return _stawka(poz.stawka_vat)
+    return f"{poz.oss.stawka_panstwa}%".replace(".", ",")
+
+
 def _identyfikator(podmiot: Podmiot) -> tuple[str, str]:
     """Etykieta i wartość identyfikatora na PDF. Nabywca z UE ma numer VAT UE z
     prefiksem kraju (jak `KodUE`), spoza UE identyfikator podatkowy bez prefiksu."""
@@ -516,7 +523,7 @@ class _Uklad:
     def _komorki(lp: int, poz: PozycjaFaktury, na_dzien: date) -> tuple[str, ...]:
         return (
             str(lp), "", _liczba(poz.ilosc), poz.jm, _liczba(poz.cena_netto, 2),
-            _kwota(poz.wartosc_netto), _stawka(poz.stawka_vat), _kwota(poz.wartosc_brutto(na_dzien)),
+            _kwota(poz.wartosc_netto), _stawka_pozycji(poz), _kwota(poz.wartosc_brutto(na_dzien)),
         )
 
     def _wiersz(self, y: float, komorki: tuple[str, ...], nazwa: list[str], ostatni: bool,
@@ -713,7 +720,7 @@ class _Uklad:
                 c, _LEWY, y, "odwrotne obciążenie", _POGRUBIONA, 8.5, szer, 4 * mm,
             )
 
-        for tekst_adnotacji in self._adnotacje_posrednika(d):
+        for tekst_adnotacji in (*self._adnotacje_posrednika(d), *self._adnotacje_oss(d)):
             y -= 1.5 * mm
             y = self._akapit(c, _LEWY, y, tekst_adnotacji, _POGRUBIONA, 8.5, szer, 4 * mm)
 
@@ -731,6 +738,24 @@ class _Uklad:
                 tekst_zwolnienia = f"Sprzedaż zwolniona z VAT na podstawie {podstawa} ustawy o VAT."
             y = self._akapit(c, _LEWY, y, tekst_zwolnienia, _POCHYLA, 8.5, szer, 4 * mm)
         return y
+
+    @staticmethod
+    def _adnotacje_oss(d: DaneFaktury) -> tuple[str, ...]:
+        """Podatek państwa konsumenta osobno dla każdej stawki: nie jest polskim VAT, więc nie stoi w jego kolumnie."""
+        stawki = sorted(
+            {p.oss.stawka_panstwa for p in d.pozycje if p.oss is not None and p.oss.stawka_panstwa is not None}
+        )
+        linie = []
+        for stawka in stawki:
+            pozycje = [p for p in d.pozycje if p.oss is not None and p.oss.stawka_panstwa == stawka]
+            netto = sum((p.wartosc_netto for p in pozycje), Decimal("0.00"))
+            podatek = sum((p.vat_panstwa for p in pozycje), Decimal("0.00"))
+            procent = f"{stawka}%".replace(".", ",")
+            linie.append(
+                f"Podatek od wartości dodanej państwa konsumenta ({d.nabywca.kod_kraju}), stawka {procent}: "
+                f"netto {_kwota(netto)} {d.waluta}, podatek {_kwota(podatek)} {d.waluta}"
+            )
+        return tuple(linie)
 
     @staticmethod
     def _adnotacje_posrednika(d: DaneFaktury) -> tuple[str, ...]:

@@ -85,6 +85,7 @@ from eliczydlo.faktury.model import (
     TypKorekty,
     ZaliczkaRozliczana,
 )
+from eliczydlo.oss.model import OssPozycja
 
 _NS: dict[str, str] = {"f": _NS_MAIN}
 
@@ -276,6 +277,7 @@ def dane_z_fa3(
     rachunek_iban: str | None = None,
     rachunek_bank: str | None = None,
     rozliczone_zaliczki: tuple[ZaliczkaRozliczana, ...] = (),
+    oss_wierszy: Sequence[OssPozycja | None] | None = None,
 ) -> DaneFaktury:
     """Odtwarza `DaneFaktury` z bajtów XML FA(3) wygenerowanego przez
     `faktury.fa3.buduj_fa3` dla tej samej faktury.
@@ -339,6 +341,7 @@ def dane_z_fa3(
             stawka_vat=_kod_stawki_z_linii(_tekst(wiersz, f"f:P_12{sufiks}")),
             zalacznik_15=zalacznik_15_wierszy[i],
             stan_przed=_tekst_opcjonalny(wiersz, f"f:StanPrzed{sufiks}") == "1",
+            oss=None if oss_wierszy is None else oss_wierszy[i],
         )
         for i, wiersz in enumerate(wiersze_posortowane)
     )
@@ -447,11 +450,21 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
         )
 
     wiersze_pozycji = conn.execute(
-        "SELECT zalacznik_15 FROM pozycja_faktury_sprzedazy "
+        "SELECT zalacznik_15, oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki FROM pozycja_faktury_sprzedazy "
         "WHERE faktura_id = ? ORDER BY lp",
         (faktura_id,),
     ).fetchall()
     zalacznik_15_wierszy = tuple(bool(w["zalacznik_15"]) for w in wiersze_pozycji)
+    oss_wierszy = tuple(
+        None
+        if w["oss_rodzaj"] is None
+        else OssPozycja(
+            rodzaj=w["oss_rodzaj"],
+            stawka_panstwa=None if w["oss_stawka_panstwa"] is None else Decimal(w["oss_stawka_panstwa"]),
+            zrodlo=w["oss_zrodlo_stawki"],
+        )
+        for w in wiersze_pozycji
+    )
 
     # Zaliczki rozliczone tym dokumentem (ROZ, KOR_ROZ): z tabeli, w stanie po korekcie
     # KOR_ZAL, jeśli zaliczka była korygowana (`zaliczka_do_rozliczenia`).
@@ -467,6 +480,7 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
         xml_bytes,
         zalacznik_15_wierszy=zalacznik_15_wierszy,
         usluga_budowlana=bool(naglowek["usluga_budowlana"]),
+        oss_wierszy=oss_wierszy,
         rachunek_iban=naglowek["rachunek_bankowy_iban"],
         rachunek_bank=naglowek["rachunek_bankowy_bank"],
         rozliczone_zaliczki=zaliczki_rozliczane,

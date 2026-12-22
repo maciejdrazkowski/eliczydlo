@@ -134,6 +134,14 @@ class SzkicDoWznowienia:
     nabywca_adres_l2: str
     tryb_vat: str | None
     pozycje: tuple[PozycjaSzkicu, ...]
+    #: Reszta nagłówka zapisana ze szkicem. `None`, gdy przerwanie nastąpiło przed zapisem treści.
+    data_sprzedazy: str | None
+    waluta: str | None
+    nabywca_kod_kraju: str | None
+    nabywca_rodzaj_id: str | None
+    usluga_budowlana: bool
+    vat_ue_posrednik: bool
+    faktura_do_paragonu: bool
 
 
 def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia | None:
@@ -147,7 +155,8 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
 
     conn.row_factory = sqlite3.Row
     naglowek = conn.execute(
-        "SELECT nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat "
+        "SELECT nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, data_sprzedazy, waluta, nabywca_kod_kraju, "
+        "nabywca_rodzaj_id, usluga_budowlana, vat_ue_posrednik, faktura_do_paragonu "
         "FROM faktura_sprzedazy WHERE id = ?",
         (szkic.id,),
     ).fetchone()
@@ -188,4 +197,11 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
         nabywca_adres_l2=adres_l2,
         tryb_vat=naglowek["tryb_vat"],
         pozycje=pozycje,
+        data_sprzedazy=naglowek["data_sprzedazy"],
+        waluta=naglowek["waluta"],
+        nabywca_kod_kraju=naglowek["nabywca_kod_kraju"],
+        nabywca_rodzaj_id=naglowek["nabywca_rodzaj_id"],
+        usluga_budowlana=bool(naglowek["usluga_budowlana"]),
+        vat_ue_posrednik=bool(naglowek["vat_ue_posrednik"]),
+        faktura_do_paragonu=bool(naglowek["faktura_do_paragonu"]),
     )

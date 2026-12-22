@@ -1205,6 +1205,10 @@ class ZakupZagranicznyDialog(QDialog):
         przyciski.rejected.connect(self.reject)
         uklad.addWidget(przyciski)
 
+        self._waluta.textEdited.connect(self._wyczysc_kursy)
+        for pole_daty in (self._data_wystawienia, self._data_zaplaty, self._data_wykonania):
+            pole_daty.userDateChanged.connect(self._wyczysc_kursy)
+        self._zapytanie_kursu: tuple[str, date | None] = ("", None)
         self._przycisk_nbp.clicked.connect(lambda: self._pobierz_kurs_nbp("pit"))
         self._przycisk_nbp_vat.clicked.connect(lambda: self._pobierz_kurs_nbp("vat"))
         # Odpowiedzi wątku przychodzą ROZGŁOSZENIOWO; własny id + `przyjmij`
@@ -1270,6 +1274,21 @@ class ZakupZagranicznyDialog(QDialog):
             wykonania.isoformat(), wystawienia.isoformat(), zaplaty.isoformat()
         )
 
+    def _biezace_zapytanie(self, cel: str) -> tuple[str, date | None]:
+        """Waluta i dzień kursu z tego, co stoi w formularzu teraz."""
+        waluta = self._waluta.text().strip().upper()
+        if cel != "vat":
+            return waluta, self._data_wystawienia.wartosc()
+        try:
+            return waluta, self._dzien_obowiazku_vat()
+        except NieprawidloweDaneError:
+            return waluta, None
+
+    def _wyczysc_kursy(self) -> None:
+        """Kurs i tabela należą do waluty i dnia, więc po ich zmianie nie mogą zostać w polach."""
+        for pole in (self._kurs, self._tabela, self._kurs_vat, self._tabela_vat):
+            pole.clear()
+
     def _pobierz_kurs_nbp(self, cel: str) -> None:
         """Pobranie kursu WYŁĄCZNIE na kliknięcie (nigdy w tle i nigdy
         bez pytania o walutę i dzień): bez tych danych program nie
@@ -1304,6 +1323,7 @@ class ZakupZagranicznyDialog(QDialog):
                 return
             dzien = wystawienia
         self._cel_kursu = cel
+        self._zapytanie_kursu = (waluta, dzien)
         self._przycisk_nbp.setEnabled(False)
         self._przycisk_nbp_vat.setEnabled(False)
         self._etykieta_nbp.setText("Pobieranie z api.nbp.pl…")
@@ -1326,6 +1346,10 @@ class ZakupZagranicznyDialog(QDialog):
         self._przycisk_nbp.setEnabled(True)
         self._przycisk_nbp_vat.setEnabled(True)
         assert isinstance(wynik, WynikKursu)
+        if wynik.blad is None and self._zapytanie_kursu != self._biezace_zapytanie(self._cel_kursu):
+            # Waluta albo data zmieniła się, zanim NBP odpowiedział: ten kurs dotyczy innej faktury.
+            self._etykieta_nbp.setText("Waluta albo daty zmieniły się w trakcie pobierania. Pobierz kurs ponownie.")
+            return
         if wynik.blad is None:
             # Podmiana pól to PROPOZYCJA od kliknięcia użytkownika: kurs
             # wchodzi do faktury dopiero z potwierdzonym zapisem dialogu.

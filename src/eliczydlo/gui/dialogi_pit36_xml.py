@@ -45,6 +45,7 @@ if TYPE_CHECKING:
 
 _POL_XML_PIT36 = "podatki_pit36_xml"
 _POL_DANE_PIT36 = "podatki_pit36_dane"
+_POL_POLA_PIT36 = "podatki_pola_pit36"
 _POL_WYDRUK_PIT36 = "podatki_pit36_wydruk"
 _POL_ULGI_LISTA = "podatki_pit36_ulgi_lista"
 _POL_ULGA_DODAJ = "podatki_pit36_ulga_dodaj"
@@ -137,9 +138,10 @@ class DialogDanePit36(QDialog):
     """Formularz danych zeznania PIT-36. Puste pola małżonka znaczą rozliczenie
     indywidualne; częściowo wypełnione pola odrzuca usługa, nie dialog."""
 
-    def __init__(self, rok: int, parent: QWidget | None = None) -> None:
+    def __init__(self, rok: int, parent: QWidget | None = None, *, zapisane: dict[str, str] | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Dane zeznania PIT-36 za {rok}")
+        self._zapisane = zapisane or {}
         self._pola: dict[str, QLineEdit] = {}
 
         formularz = QFormLayout()
@@ -158,7 +160,7 @@ class DialogDanePit36(QDialog):
         uklad.addWidget(przyciski)
 
     def _pole(self, klucz: str) -> QLineEdit:
-        pole = QLineEdit()
+        pole = QLineEdit(self._zapisane.get(klucz, ""))
         pole.setObjectName(f"pit36_dane_{klucz}")
         self._pola[klucz] = pole
         return pole
@@ -348,6 +350,7 @@ class PanelXmlPit36(QGroupBox):
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_XML_PIT36, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DANE_PIT36, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_POLA_PIT36, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_WYDRUK_PIT36, self._blad_wydruku)
         for id_polecenia in (_POL_ULGI_LISTA, _POL_ULGA_DODAJ, _POL_ULGA_USUN):
             self._watek.router_bledow.zarejestruj(id_polecenia, self._blad_ulg)
@@ -401,8 +404,15 @@ class PanelXmlPit36(QGroupBox):
         )
 
     def _zapisz_dane(self) -> None:
-        rok = self._selektor_rok.value()
-        dialog = DialogDanePit36(rok, parent=self)
+        # Zapis zastępuje cały wiersz roku, więc formularz zaczyna od danych, które już są w bazie.
+        self._rok_danych = self._selektor_rok.value()
+        self._przycisk_dane.setEnabled(False)
+        self._kontekst.wyslij(self._watek, _POL_POLA_PIT36, polecenia.pola_danych_pit36, self._rok_danych)
+
+    def _pokaz_formularz_danych(self, zapisane: dict[str, str]) -> None:
+        self._przycisk_dane.setEnabled(True)
+        rok = self._rok_danych
+        dialog = DialogDanePit36(rok, parent=self, zapisane=zapisane)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._przycisk_dane.setEnabled(False)
@@ -418,6 +428,10 @@ class PanelXmlPit36(QGroupBox):
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if id_polecenia in (_POL_ULGI_LISTA, _POL_ULGA_DODAJ, _POL_ULGA_USUN):
             self._wynik_ulg(id_polecenia, wynik)
+            return
+        if id_polecenia == _POL_POLA_PIT36:
+            if self._kontekst.przyjmij(id_polecenia):
+                self._pokaz_formularz_danych(wynik)  # type: ignore[arg-type]
             return
         if id_polecenia == _POL_DANE_PIT36:
             if not self._kontekst.przyjmij(id_polecenia):

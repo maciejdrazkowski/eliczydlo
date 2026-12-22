@@ -7,13 +7,16 @@ kasowej nabywcy (`zaplac_zakup`). Zapłaty z dopasowanego wyciągu czyta `podatk
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
+from typing import Literal
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.uslugi.wejscie import operacja
@@ -22,8 +25,8 @@ from eliczydlo.uslugi.wejscie import operacja
 def _kwota(tekst: str) -> Decimal:
     """Kwota z pola formularza: `4000`, `4000,00`, `4 000.00`. Zły zapis to odmowa, nie zero."""
     try:
-        return Decimal(tekst.strip().replace(" ", "").replace(",", "."))
-    except InvalidOperation:
+        return parsuj_kwote(tekst)
+    except NieprawidloweDaneError:
         raise NieprawidloweDaneError(
             f"Nie czytam kwoty {tekst!r}: podaj kwotę brutto liczbą, np. 4000,00.",
             kod="podatki.vat_kasowy_kwota",
@@ -155,3 +158,58 @@ def zaplac_zakup(
             encja_id=faktura_zakupu_id,
             dane_po={"data_zaplaty": data_zaplaty.isoformat(), "kwota_brutto": str(kwota_zl)},
         )
+
+RodzajZaplaty = Literal["sprzedaz", "zakup"]
+_TABELE: dict[RodzajZaplaty, tuple[str, str, str, str]] = {
+    "sprzedaz": ("vat_kasowy_zaplata", "faktura_sprzedazy_id", "faktura_sprzedazy", "numer"),
+    "zakup": ("vat_kasowy_zaplata_zakup", "faktura_zakupu_id", "faktura_zakupu", "numer_faktury"),
+}
+
+
+@dataclass(frozen=True)
+class ZaplataReczna:
+    """Zapłata spoza wyciągu, wpisana przez użytkownika."""
+
+    rodzaj: RodzajZaplaty
+    id: int
+    faktura_id: int
+    numer_faktury: str
+    data_zaplaty: str
+    kwota_brutto: str
+
+
+def lista_zaplat(conn: sqlite3.Connection) -> tuple[ZaplataReczna, ...]:
+    """Zapłaty wpisane ręcznie, sprzedaż i zakup, od najstarszej. Czysty odczyt."""
+    wynik: list[ZaplataReczna] = []
+    for rodzaj, (tabela, klucz, faktury, numer) in _TABELE.items():
+        wynik += [
+            ZaplataReczna(rodzaj, int(w[0]), int(w[1]), str(w[2]), str(w[3]), str(w[4]))
+            for w in conn.execute(
+                f"SELECT z.id, z.{klucz}, COALESCE(f.{numer}, 'id ' || f.id), z.data_zaplaty, z.kwota_brutto "
+                f"FROM {tabela} AS z JOIN {faktury} AS f ON f.id = z.{klucz}"
+            ).fetchall()
+        ]
+    return tuple(sorted(wynik, key=lambda z: (z.data_zaplaty, z.rodzaj, z.id)))
+
+
+def cofnij_zaplate(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rodzaj: RodzajZaplaty, zaplata_id: int
+) -> ZaplataReczna:
+    """Usuwa błędnie wpisaną zapłatę. VAT liczy się z zapłat przy każdym JPK, więc następna generacja (przy
+    złożonym pliku: korekta) nie ma już tej kwoty. Ślad z datą i kwotą zostaje w dzienniku."""
+    with operacja(conn, kontekst), transakcja(conn):
+        zaplata = next((z for z in lista_zaplat(conn) if (z.rodzaj, z.id) == (rodzaj, zaplata_id)), None)
+        if zaplata is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma ręcznej zapłaty nr {zaplata_id} ({rodzaj}). Numery pokazuje `podatki vat-kasowy lista`.",
+                kod="podatki.vat_kasowy_nieznana_zaplata",
+            )
+        conn.execute(f"DELETE FROM {_TABELE[rodzaj][0]} WHERE id = ?", (zaplata_id,))
+        dziennik.zapisz(
+            conn,
+            operacja="vat_kasowy_zaplata_cofnieta",
+            encja=_TABELE[rodzaj][2],
+            encja_id=zaplata.faktura_id,
+            dane_przed={"data_zaplaty": zaplata.data_zaplaty, "kwota_brutto": zaplata.kwota_brutto},
+        )
+    return zaplata

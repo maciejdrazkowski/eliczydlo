@@ -522,14 +522,13 @@ def _wypisz_ciaglosc_remanentow(ciaglosc) -> None:
 
 
 def _polecenie_kpir_remanent(args: argparse.Namespace) -> int:
-    from decimal import Decimal, InvalidOperation
-
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     try:
-        wartosc = Decimal(args.wartosc)
-    except InvalidOperation:
-        print(f"BŁĄD: --wartosc {args.wartosc!r} nie jest poprawną liczbą.")
+        wartosc = parsuj_kwote(args.wartosc)
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: --wartosc: {e}")
         return 1
 
     #: trzy stany, nie dwa — `pozycje` (`kpir.model.PozycjaRemanentu`,
@@ -591,8 +590,9 @@ def _polecenie_kpir_remanent(args: argparse.Namespace) -> int:
 
 
 def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
-    from decimal import Decimal, InvalidOperation
+    from decimal import InvalidOperation
 
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.core.kwoty import parsuj_proporcje_ulamek
     from eliczydlo.kpir import model as kpir_model
     from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -633,9 +633,9 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
             proporcja=proporcja,
             srodek_trwaly=args.srodek_trwaly,
             leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
-                Decimal(args.leasing_wartosc_samochodu) if args.leasing_wartosc_samochodu else None,
+                parsuj_kwote(args.leasing_wartosc_samochodu) if args.leasing_wartosc_samochodu else None,
                 args.leasing_kategoria,
-                Decimal(args.leasing_czesc_objeta_limitem)
+                _liczba("--leasing-czesc-objeta-limitem", args.leasing_czesc_objeta_limitem)
                 if args.leasing_czesc_objeta_limitem
                 else None,
             ),
@@ -906,6 +906,18 @@ def _polecenie_kpir_zaksieguj_przychod(args: argparse.Namespace) -> int:
     if args.zrodlo_id is None and not (args.nr_dowodu or "").strip():
         print("BŁĄD: podaj numer dowodu sprzedaży (--dowod) albo fakturę z programu (--faktura-id).")
         return 1
+    try:
+        data_zdarzenia = date.fromisoformat(args.data)
+    except ValueError:
+        print(f"BŁĄD: --data {args.data!r} nie jest datą w zapisie RRRR-MM-DD.")
+        return 1
+    if (args.rok, args.miesiac) != (data_zdarzenia.year, f"{data_zdarzenia:%Y-%m}"):
+        # Przychód należy do miesiąca zdarzenia (art. 14 ust. 1c ustawy o PIT), a wpisu nie da się przenieść.
+        print(
+            f"BŁĄD: zdarzenie z {data_zdarzenia.isoformat()} wchodzi do miesiąca {data_zdarzenia:%Y-%m}, "
+            f"a podano --rok {args.rok} --miesiac {args.miesiac}. Popraw datę albo miesiąc."
+        )
+        return 1
 
     cfg, conn = _otworz_baze(args)
     try:
@@ -915,7 +927,7 @@ def _polecenie_kpir_zaksieguj_przychod(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "kpir zaksięguj przychód"),
             rok=args.rok,
             miesiac=args.miesiac,
-            data_zdarzenia=date.fromisoformat(args.data),
+            data_zdarzenia=data_zdarzenia,
             nip_kontrahenta=args.nip,
             nazwa_kontrahenta=args.nazwa,
             opis=args.opis,
@@ -1813,8 +1825,6 @@ def _polecenie_ksiegi_wynik_rozlicz(args: argparse.Namespace) -> int:
 def _polecenie_ksiegi_progi(args: argparse.Namespace) -> int:
     """Kategoria jednostki z progów art. 3 ust. 1 pkt 1a i 1b oraz pozycje do zrobienia
     przed zatwierdzeniem. Odczyt: nic nie zapisuje."""
-    from decimal import Decimal
-
     from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
@@ -1823,7 +1833,7 @@ def _polecenie_ksiegi_progi(args: argparse.Namespace) -> int:
         cfg,
         conn,
         okres_id=args.okres,
-        kurs_eur=None if args.kurs_eur is None else Decimal(args.kurs_eur),
+        kurs_eur=None if args.kurs_eur is None else _liczba("--kurs-eur", args.kurs_eur),
     )
     conn.close()
     print(f"Kategoria jednostki: {ocena.kategoria}")
@@ -1887,8 +1897,6 @@ def _polecenie_ksiegi_sprawozdanie_tekst(args: argparse.Namespace) -> int:
 
 
 def _polecenie_ksiegi_zatrudnienie(args: argparse.Namespace) -> int:
-    from decimal import Decimal
-
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
     cfg, conn = _otworz_baze(args)
@@ -1896,7 +1904,7 @@ def _polecenie_ksiegi_zatrudnienie(args: argparse.Namespace) -> int:
         conn,
         kontekst=_kontekst(cfg, "ksiegi zatrudnienie"),
         okres_id=args.okres,
-        zatrudnienie=Decimal(args.etaty),
+        zatrudnienie=_liczba("--etaty", args.etaty),
         oswiadczyl=args.oswiadczyl,
         dzien=date.fromisoformat(args.dzien),
     )
@@ -3699,6 +3707,39 @@ def _polecenie_podatki_profil_ustaw_metode_kasowa(args: argparse.Namespace) -> i
         return 1
     print(f"Zapisano metodę kasową w profilu nr {args.id}: {args.metoda_kasowa}.")
     conn.close()
+    return 0
+
+
+def _polecenie_podatki_vat_kasowy_lista(args: argparse.Namespace) -> int:
+    """`podatki vat-kasowy lista`: zapłaty spoza wyciągu, czysty odczyt."""
+    from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
+
+    _cfg, conn = _otworz_baze(args)
+    zaplaty = uslugi_vat_kasowy.lista_zaplat(conn)
+    conn.close()
+    if not zaplaty:
+        print("Brak zapłat wpisanych ręcznie.")
+    for z in zaplaty:
+        print(f"{z.rodzaj} #{z.id}  {z.data_zaplaty}  {z.kwota_brutto} zł  faktura {z.numer_faktury}")
+    return 0
+
+
+def _polecenie_podatki_vat_kasowy_cofnij(args: argparse.Namespace) -> int:
+    """`podatki vat-kasowy cofnij --rodzaj R --id N`: usuwa błędnie wpisaną zapłatę."""
+    from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        zaplata = uslugi_vat_kasowy.cofnij_zaplate(
+            cfg, conn, kontekst=_kontekst(cfg, "podatki vat-kasowy cofnij"), rodzaj=args.rodzaj, zaplata_id=args.id
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    conn.close()
+    print(f"Usunięto zapłatę {zaplata.kwota_brutto} zł z {zaplata.data_zaplaty} za fakturę {zaplata.numer_faktury}.")
+    print(f"Jeśli JPK_V7 za {zaplata.data_zaplaty[:7]} był już złożony, wygeneruj i wyślij korektę.")
     return 0
 
 
@@ -5536,13 +5577,12 @@ def _polecenie_kontrahenci_sprawdz_rachunek(args: argparse.Namespace) -> int:
     ostrzeżenie na ekranie. Dzięki temu polecenie da się wpiąć w skrypt
     przelewów: `&&` przepuści dalej wyłącznie sprawdzenie zakończone
     potwierdzeniem."""
-    from decimal import Decimal, InvalidOperation
-
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 
     try:
-        kwota = Decimal(args.kwota) if args.kwota else None
-    except InvalidOperation:
+        kwota = parsuj_kwote(args.kwota) if args.kwota else None
+    except NieprawidloweDaneError:
         print(f"Niepoprawna kwota: {args.kwota!r}", file=sys.stderr)
         return 1
 
@@ -7566,14 +7606,13 @@ def _polecenie_ksef_rozstrzygnij_recznie(args: argparse.Namespace) -> int:
 
 
 def _polecenie_kpir_remanent_koncowy(args: argparse.Namespace) -> int:
-    from decimal import Decimal, InvalidOperation
-
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     try:
-        wartosc = Decimal(args.wartosc)
-    except InvalidOperation:
-        print(f"BŁĄD: --wartosc {args.wartosc!r} nie jest poprawną liczbą.")
+        wartosc = parsuj_kwote(args.wartosc)
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: --wartosc: {e}")
         return 1
 
     # — patrz `_polecenie_kpir_remanent` wyżej dla pełnego wyjaśnienia
@@ -7790,10 +7829,10 @@ def _polecenie_dzialalnosc_wykaz(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    print("lp;nazwa;data_nabycia;wydatki;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow")
+    print("lp;nazwa;data_nabycia;wydatki;zaliczone_do_kosztow;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow")
     for w in wiersze:
         print(
-            f"{w.lp};{w.nazwa};{w.data_nabycia.isoformat()};{w.wydatki};"
+            f"{w.lp};{w.nazwa};{w.data_nabycia.isoformat()};{w.wydatki};{w.zaliczone_do_kosztow};"
             f"{w.wartosc_poczatkowa};{w.metoda_amortyzacji};{w.suma_odpisow}"
         )
     conn.close()
@@ -7849,10 +7888,10 @@ def _polecenie_przeksztalcenie(args: argparse.Namespace) -> int:
             _wypisz_pozycje_spisu(cfg, conn, wynik_spisu.remanent_id, "przeksztalcenie spis: odczyt pozycji")
             return 0
         wiersze = uslugi_przeksztalcenie.wykaz(cfg, conn)
-        print("lp;nazwa;data_nabycia;wydatki;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow")
+        print("lp;nazwa;data_nabycia;wydatki;zaliczone_do_kosztow;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow")
         for w in wiersze:
             print(
-                f"{w.lp};{w.nazwa};{w.data_nabycia.isoformat()};{w.wydatki};"
+                f"{w.lp};{w.nazwa};{w.data_nabycia.isoformat()};{w.wydatki};{w.zaliczone_do_kosztow};"
                 f"{w.wartosc_poczatkowa};{w.metoda_amortyzacji};{w.suma_odpisow}"
             )
         return 0
@@ -10127,7 +10166,7 @@ def _polecenie_kpir_srodek_lista(args: argparse.Namespace) -> int:
 
 
 def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
-    from decimal import Decimal, InvalidOperation
+    from decimal import InvalidOperation
 
     from eliczydlo.bledy import KpirError
     from eliczydlo.core.kwoty import parsuj_kwote
@@ -10135,7 +10174,7 @@ def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
 
     try:
         wartosc = parsuj_kwote(args.wartosc)
-        stawka = Decimal(args.stawka) if args.stawka is not None else None
+        stawka = _liczba("--stawka", args.stawka) if args.stawka is not None else None
     except (InvalidOperation, ValueError) as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -10473,15 +10512,13 @@ def _polecenie_kpir_srodek_zmien_stawke(args: argparse.Namespace) -> int:
     """`srodki-trwale zmien-stawke` — stawka amortyzacyjna składnika na jeden rok podatkowy
     (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT). Tor KPiR albo ksiąg wybiera usługa po formie
     prawnej, a nie ta funkcja."""
-    from decimal import Decimal, InvalidOperation
-
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     try:
-        stawka = Decimal(args.stawka)
-    except InvalidOperation as e:
-        print(f"BŁĄD: stawka {args.stawka!r} nie jest liczbą: {e}")
+        stawka = _liczba("--stawka", args.stawka)
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
         return 1
 
     cfg, conn = _otworz_baze(args)
@@ -13025,6 +13062,19 @@ def _polecenie_kontrahenci_lista(args: argparse.Namespace) -> int:
         status = k.status_vat or "status VAT nieznany"
         print(f"{k.nip}  {k.nazwa or '(bez nazwy)'} — {k.adres} [{status}, {k.data_zapisu}]")
     return 0
+
+
+def _liczba(nazwa: str, tekst: str) -> Decimal:
+    """Liczba, która nie jest kwotą (kurs, stawka, etat), z przecinkiem albo kropką dziesiętną."""
+    from decimal import Decimal, InvalidOperation
+
+    try:
+        liczba = Decimal(tekst.strip().replace(",", "."))
+    except InvalidOperation:
+        liczba = Decimal("NaN")
+    if not liczba.is_finite():
+        raise NieprawidloweDaneError(f"{nazwa} {tekst!r} nie jest liczbą.", kod="cli.liczba")
+    return liczba
 
 
 def _data_z_argumentu(nazwa: str, tekst: str | None) -> date | None:
@@ -17887,6 +17937,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="metoda kasowa VAT: zapłaty sprzedaży spoza wyciągu (art. 21 ust. 1 ustawy o VAT)",
     )
     vat_kasowy_sub = vat_kasowy_parser.add_subparsers(dest="vat_kasowy_polecenie")
+    vat_kasowy_sub.add_parser("lista", help="zapłaty wpisane ręcznie, z numerami do `cofnij`")
+    vat_kasowy_cofnij = vat_kasowy_sub.add_parser("cofnij", help="usuń błędnie wpisaną zapłatę (numer z `lista`)")
+    vat_kasowy_cofnij.add_argument("--rodzaj", choices=["sprzedaz", "zakup"], required=True)
+    vat_kasowy_cofnij.add_argument("--id", type=int, required=True, help="numer zapłaty z `podatki vat-kasowy lista`")
     vat_kasowy_zaplata = vat_kasowy_sub.add_parser(
         "zaplata",
         help="wpisz zapłatę brutto za fakturę sprzedaży na metodzie kasowej (dzień otrzymania zapłaty)",
@@ -19230,11 +19284,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     jpk_v7k_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
     jpk_v7k_parser.add_argument(
         "--zwrot",
-        choices=["rozliczeniowy-25", "vat-25", "rozliczeniowy-180"],
+        choices=["rozliczeniowy-40", "rozliczeniowy-25", "vat-25", "rozliczeniowy-180"],
         default=None,
         help=(
             "zwrot nadwyżki z P_53 zamiast przeniesienia (P_62), tylko dla miesiąca będącego ostatnim "
-            "miesiącem kwartału: rozliczeniowy-25 (P_56), vat-25 (P_55), rozliczeniowy-180 (P_58)"
+            "miesiącem kwartału: rozliczeniowy-40 (P_560), rozliczeniowy-25 (P_56), vat-25 (P_55), rozliczeniowy-180 (P_58)"
         ),
     )
     jpk_v7k_parser.add_argument(
@@ -22643,6 +22697,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             if args.zawieszenie_polecenie == "kontrahent-powiazany":
                 return _polecenie_podatki_zawieszenie(args)
         if args.podatki_polecenie == "vat-kasowy":
+            if args.vat_kasowy_polecenie == "lista":
+                return _polecenie_podatki_vat_kasowy_lista(args)
+            if args.vat_kasowy_polecenie == "cofnij":
+                return _polecenie_podatki_vat_kasowy_cofnij(args)
             if args.vat_kasowy_polecenie == "zaplata":
                 return _polecenie_podatki_vat_kasowy_zaplata(args)
             if args.vat_kasowy_polecenie == "zaplata-zakup":

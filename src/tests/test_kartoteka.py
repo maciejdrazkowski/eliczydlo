@@ -1874,3 +1874,37 @@ def test_plan_podobnej_od_faktury_bez_sme_ma_pusty_kraj_sme():
     )
 
     assert pola["zwolnienie_sme_kraj"] is None
+
+
+@pytest.mark.parametrize(
+    ("stawka", "rozlicza", "posrednik"), [("np I", True, None), ("0 WDT", None, False), ("23", None, None)]
+)
+def test_plan_podobnej_niesie_odpowiedzi_wymagane_przez_formularz(stawka, rozlicza, posrednik):
+    # Formularz odmawia np I bez „nabywca rozlicza podatek” i WDT bez „pośrednik”, a przy 23 % odmawia ich podania.
+    zrodlo = DaneFaktury(
+        numer="FV/2027/3",
+        data_wystawienia=date(2027, 3, 10),
+        data_sprzedazy=date(2027, 3, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip=NIP_TESTOWY, nazwa="Testowa", adres_l1="ul. A 1", adres_l2="00-001 A"),
+        nabywca=Podmiot(
+            nip="DE136695976", nazwa="Abnehmer", adres_l1="Str. 2", adres_l2="10115 Berlin", kod_kraju="DE",
+            rodzaj_id="vat_ue",
+        )
+        if stawka != "23"
+        else Podmiot(nip=NIP_NABYWCY, nazwa="Nabywca", adres_l1="ul. B 2", adres_l2="00-002 B"),
+        tryb_vat="vat",
+        nabywca_rozlicza_podatek=rozlicza,
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Pozycja", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("100.00"), stawka_vat=stawka
+            ),
+        ),
+    )
+
+    pola = uslugi_kartoteka._plan_z_danych(
+        zrodlo, data_wystawienia=date(2027, 6, 1), data_sprzedazy=date(2027, 6, 1)
+    )
+
+    assert pola["nabywca_rozlicza_podatek"] is rozlicza
+    assert pola["vat_ue_posrednik"] is posrednik

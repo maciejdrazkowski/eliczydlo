@@ -490,6 +490,9 @@ def test_termin_platnosci_z_xml_czyta_element_z_dokumentu(conn, tmp_path):
 
 def test_round_trip_faktury_na_metodzie_kasowej():
     """P_16 = 1 wraca do danych, więc PDF po dosyłce niesie wyrazy „metoda kasowa” i ten sam XML."""
-    dane = replace(_dane_do_xml("FV/2026/1", date(2026, 9, 24)), metoda_kasowa=True)
+    podstawa = _dane_do_xml("FV/2026/1", date(2026, 9, 24))
+    # Metodę kasową wybiera podatnik VAT czynny, więc pozycja ma stawkę podatku, a nie zwolnienie.
+    pozycja = replace(podstawa.pozycje[0], stawka_vat="23")
+    dane = replace(podstawa, tryb_vat="vat", pozycje=(pozycja,), metoda_kasowa=True)
     odtworzone = dane_z_fa3(buduj_fa3(dane), zalacznik_15_wierszy=(False,), usluga_budowlana=False)
     assert odtworzone.metoda_kasowa is True

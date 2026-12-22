@@ -375,6 +375,12 @@ jobs:
         # równać się zbiorowi zebranemu z tym samym markerem co części.
         run: python scripts/podziel_testy.py --sprawdz ../artefakty-okno --marker "$MARKER_OKNO"
 
+      - name: Kreator faktury w oknie zdalnym
+        # Te testy pomijają się na wątku lokalnym, więc bez osobnego biegu nie sprawdza ich nic.
+        env:
+          ELICZYDLO_TEST_WATEK: zdalny
+        run: python -m pytest -q -p no:cacheprovider -rs tests/test_gui_kreator_faktury_zdalny.py
+
   mypy:
     name: mypy (Python 3.14)
     runs-on: ubuntu-24.04
