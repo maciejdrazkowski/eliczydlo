@@ -283,7 +283,7 @@ def test_nip_z_myslnikami_w_polu_jest_zgodny_z_fraza_bez_myslnikow(klient, csrf_
     assert len(wiersze(ustawienia, "SELECT id FROM kolejka_zadan")) == 1
 
 
-def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str) -> int:
+def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str, nabywca_nip: str = NIP) -> int:
     """ZAL offline na zamówienie 1 000,00 zł netto, czyli 1 230,00 zł brutto."""
     wstaw_rachunek_wlasny_domyslny(baza_ksiegowa)
     if not kpir_model.czy_remanent_istnieje(baza_ksiegowa, 2026, "poczatkowy"):
@@ -300,7 +300,7 @@ def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str) -> int:
             sprzedawca=Podmiot(
                 nip="1122003017", nazwa="kowalski.example", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"
             ),
-            nabywca=Podmiot(nip=NIP, nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
+            nabywca=Podmiot(nip=nabywca_nip, nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
             tryb_vat="vat",
             pozycje=(
                 PozycjaFaktury(
@@ -317,7 +317,7 @@ def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str) -> int:
             dane,
             kontekst=kontekst_testowy(),
             rok=2026,
-            nabywca_nip=NIP,
+            nabywca_nip=nabywca_nip,
             tryb="offline",
             http=klient_bl,
             seria="ZAL",
@@ -343,6 +343,81 @@ def test_roz_bez_terminu_u_jdg_zleca_zadanie_bez_pola_termin(klient, csrf_sesji,
     zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
     assert [(rodzaj, stan) for rodzaj, stan, _ in zadania] == [("faktura_zaliczkowa", "oczekuje")]
     assert "termin" not in json.loads(zadania[0][2])
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_zal_stawka_8_przy_pozycji_23_odmawia_przed_kolejka(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Zaliczka 8 % przy pozycji 23 % to odmowa danych: 400 przed kolejką, bez zadania. Ta sama zaliczka w stawce
+    23 % z tym samym tokenem wystawia jedno zadanie. Przy 23 % 1 230,00 zł brutto to 1 000,00 zł netto i 230,00 zł
+    VAT (1 230,00 × 23 / 123 = 230,00)."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    zla = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", stawka_zaliczki="8")
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=zla)
+
+    assert odp.status_code == 400, odp.text
+    assert odp.json()["detail"]
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+    poprawiona = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}")
+    assert klient.post("/faktury-zaliczkowe/wystaw", data=poprawiona).status_code == 200
+    assert [rodzaj for (rodzaj,) in wiersze(ustawienia, "SELECT rodzaj FROM kolejka_zadan")] == ["faktura_zaliczkowa"]
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_zal_nabywca_z_listy_pracodawcow_bez_potwierdzenia_9a_odmawia_przed_kolejka(
+    klient, csrf_sesji, ustawienia, forma_prawna, monkeypatch
+):
+    """Art. 9a: nabywca z listy pracodawców nie idzie do kolejki bez potwierdzenia na formularzu, u JDG i w spółce."""
+    from eliczydlo.core.config import Konfiguracja
+
+    monkeypatch.setattr(Konfiguracja, "nip_pracodawcow", property(lambda _self: [NIP]))
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}")
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@JDG
+def test_zal_nabywca_z_listy_pracodawcow_z_potwierdzeniem_9a_idzie_do_kolejki(
+    klient, csrf_sesji, ustawienia, forma_prawna, monkeypatch
+):
+    from eliczydlo.core.config import Konfiguracja
+
+    monkeypatch.setattr(Konfiguracja, "nip_pracodawcow", property(lambda _self: [NIP]))
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", potwierdzam_9a="tak")
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry["potwierdzono_9a"] is True
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@JDG
+def test_roz_zaliczka_innego_nabywcy_odmawia_przed_kolejka(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Zaliczka wystawiona innemu nabywcy (NIP 5260250274) nie pomniejsza faktury rozliczeniowej dla NIP 1111111111:
+    400 przed kolejką i zero zadań. ZAL 1 230,00 zł brutto."""
+    zaliczka = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="1230.00", nabywca_nip="5260250274")
+    numer = wiersze(ustawienia, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zaliczka,))[0][0]
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(
+        csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", rodzaj="ROZ", zaliczki=numer, termin=""
+    )
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 400, odp.text
+    assert "innemu nabywcy" in odp.json()["detail"]
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")

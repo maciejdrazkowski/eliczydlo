@@ -395,7 +395,7 @@ def sprawdz_przed_numerem(
         odmow_gdy_otwarta(conn, szkic.id, szkic.numer)
 
 
-def _sprawdz_zaliczki_do_rozliczenia(
+def sprawdz_zaliczki_do_rozliczenia(
     conn: sqlite3.Connection,
     seria: numeracja.Seria,
     zaliczki_ids: tuple[int, ...],
@@ -473,7 +473,7 @@ def sprawdz_tozsamosc_zaliczek(
     waluta: str,
 ) -> None:
     """Zaliczka pomniejsza fakturę rozliczeniową tylko u tego samego nabywcy i w tej samej walucie (art. 106f ust. 3
-    ustawy o VAT). NIP sprawdza `_sprawdz_zaliczki_do_rozliczenia`, ale nabywca zagraniczny bez numeru ma pusty NIP,
+    ustawy o VAT). NIP sprawdza `sprawdz_zaliczki_do_rozliczenia`, ale nabywca zagraniczny bez numeru ma pusty NIP,
     więc dwaj tacy nabywcy przeszliby tam jako ten sam. Tu porównuje się rodzaj identyfikatora i kraj. Kwot program
     nie przelicza między walutami, więc waluta zaliczki musi być walutą faktury rozliczeniowej."""
     for zaliczka_id in zaliczki_ids:
@@ -731,7 +731,7 @@ def wystaw(
     # numeru (reguła twarda 8). `zbuduj_dane` to czysta funkcja danych formularza,
     # więc próbna budowa z numerem o właściwym kształcie nic nie zapisuje.
     # Numer z bazy nadal ustala rezerwacja, a właściwa treść powstaje niżej.
-    _sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids, nabywca_nip=nabywca_nip)
+    sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids, nabywca_nip=nabywca_nip)
     probe = zbuduj_dane(f"{seria}/{rok}/0")
     if seria == "ROZ":
         sprawdz_tozsamosc_zaliczek(

@@ -194,8 +194,10 @@ def wystaw(
                 polecenia.sprawdz_zaliczke_z_formularza(
                     kon.cfg,
                     kon.conn,
+                    rok=rok_wartosc,
                     rodzaj=rodzaj,
                     nabywca_nip=nabywca_nip,
+                    srodowisko=srodowisko,
                     pola=pola,
                     pozycje=pozycje,
                     kwota_zaplaty=kwota_zaplaty,
@@ -204,6 +206,7 @@ def wystaw(
                     zaliczki=zaliczki,
                     termin=termin.strip() if rodzaj == "ROZ" else "",
                     gtu=gtu.strip(),
+                    potwierdzono_9a=potwierdzam_9a == "tak",
                 )
             except ODMOWY_DOMENOWE as blad:
                 raise HTTPException(status_code=400, detail=opis_odmowy(blad)) from blad

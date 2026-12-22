@@ -966,6 +966,17 @@ def _data_terminu(napis: str) -> date | None:
         raise BladFormularzaFakturyError("termin", "termin płatności ma postać RRRR-MM-DD.") from blad
 
 
+def _odmow_9a_w_spolce(cfg: Konfiguracja, potwierdzono_9a: bool) -> None:
+    """Art. 9a nie dotyczy ksiąg rachunkowych: potwierdzenie z formularza odmawia przed numerem, tak samo
+    w oknie, na stronie i w CLI."""
+    if potwierdzono_9a and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        raise FakturyError(
+            "Potwierdzenie art. 9a nie dotyczy ksiąg rachunkowych: art. 9a ust. 3 ustawy o PIT chroni "
+            "prawo do podatku liniowego osoby fizycznej, a ten podmiot płaci CIT.",
+            kod="faktury.potwierdzenie_9a_nie_dotyczy",
+        )
+
+
 def _dolacz_zaliczke_lub_rozliczenie(
     conn: sqlite3.Connection,
     rodzaj: str,
@@ -1040,13 +1051,8 @@ def wystaw_zaliczke_lub_rozliczenie(
             )
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
+    _odmow_9a_w_spolce(cfg, potwierdzono_9a)
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        if potwierdzono_9a:
-            raise FakturyError(
-                "Potwierdzenie art. 9a nie dotyczy ksiąg rachunkowych: art. 9a ust. 3 ustawy o PIT chroni "
-                "prawo do podatku liniowego osoby fizycznej, a ten podmiot płaci CIT.",
-                kod="faktury.potwierdzenie_9a_nie_dotyczy",
-            )
         return uslugi_ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
             cfg,
             conn,
@@ -1215,8 +1221,10 @@ def sprawdz_zaliczke_z_formularza(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
+    rok: int,
     rodzaj: str,
     nabywca_nip: str,
+    srodowisko: str,
     pola: dict[str, Any],
     pozycje: list[dict[str, Any]],
     kwota_zaplaty: str | None = None,
@@ -1225,10 +1233,12 @@ def sprawdz_zaliczke_z_formularza(
     zaliczki: str = "",
     termin: str = "",
     gtu: str = "",
+    potwierdzono_9a: bool = False,
 ) -> None:
-    """Odmowy danych ZAL i ROZ przed kolejką: to samo, co `wystaw_zaliczke_z_formularza` sprawdza przed numerem,
-    bez zapisu i bez sieci. Strona woła to przed zleceniem, więc odmowa wraca do formularza i nie zużywa tokenu
-    operacji. Worker sprawdza te same napisy ponownie przed numerem."""
+    """Odmowy ZAL i ROZ przed kolejką: to, co `wystaw_zaliczke_lub_rozliczenie` sprawdza PRZED numerem, bez
+    zapisu i bez sieci (dane, art. 9a, zaliczki, termin ROZ w spółce). Strona woła to
+    przed zleceniem, więc odmowa wraca do formularza i nie zużywa tokenu operacji. Worker sprawdza te same
+    warunki ponownie przed numerem."""
     przygotowana = _przygotuj_zaliczke_z_formularza(
         cfg,
         conn,
@@ -1243,11 +1253,23 @@ def sprawdz_zaliczke_z_formularza(
         termin=termin,
         gtu=gtu,
     )
-    _dolacz_zaliczke_lub_rozliczenie(
+    zbuduj = _dolacz_zaliczke_lub_rozliczenie(
         conn, przygotowana.rodzaj, przygotowana.zaliczka, przygotowana.zaliczki_ids, przygotowana.zbuduj_dane
     )
+    # Odmowy danych (stawka wobec pozycji, załącznik 15, zaliczki ponad zamówienie) padają w `zbuduj`, a ten sam
+    # numer kształtu co `wystaw` daje treść, na której sprawdza się zaliczki i tożsamość nabywcy.
+    probe = zbuduj(f"{przygotowana.rodzaj}/{rok}/0")
+    _odmow_9a_w_spolce(cfg, potwierdzono_9a)
+    stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
     if przygotowana.rodzaj == "ROZ" and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         uslugi_ksiegi_dokumenty.wymagaj_terminu_roz(przygotowana.rodzaj, przygotowana.termin)
+    uslugi_faktury.sprawdz_zaliczki_przed_numerem(
+        conn,
+        przygotowana.rodzaj,
+        przygotowana.zaliczki_ids,
+        nabywca_nip=nabywca_nip,
+        probe=probe,
+    )
 
 
 def wystaw_zaliczke_z_formularza(
