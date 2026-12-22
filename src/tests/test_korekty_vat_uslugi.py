@@ -2186,7 +2186,11 @@ def test_zakup_czesciowy_bez_zrodla_proporcji_idzie_do_wyjasnien_a_nie_do_k45(co
     # K_45 nie ma, a zakup jest pozycją do wyjaśnienia w 01.2027 z VAT 230 zł.
     oznacz_profil_vat(conn)
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-06-04", przyjecie_ksef="2026-06-04")
-    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.9"))
+    rv.zasilanie_zakup(
+        conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.9"), podstawa_czesciowego="art90"
+    )
+    # Wiersz sprzed migracji 0407 nie niesie źródła: zdejmujemy je tak, jak zostawiła go migracja.
+    conn.execute("UPDATE rejestr_vat_zakup SET podstawa_czesciowego = NULL WHERE faktura_zakupu_id = ?", (faktura,))
     rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "50.00", "11.50"),), data="2026-06-10"))
     rv.zasilanie_sprzedaz(
         conn, _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", pozycje=(("zw", "50.00", "0.00"),), data="2026-07-10")

@@ -343,7 +343,8 @@ def test_czesciowe_odliczenie_vat_zmienia_baze_kosztowa(spolka) -> None:
     cfg, conn, _okres_id = spolka
     rozrachunek_id = _zadekretuj(cfg, conn)
     conn.execute(
-        "UPDATE rejestr_vat_zakup SET prawo_do_odliczenia = 'czesciowe', proporcja_odliczenia = '0.8' "
+        "UPDATE rejestr_vat_zakup SET prawo_do_odliczenia = 'czesciowe', proporcja_odliczenia = '0.8', "
+        "podstawa_czesciowego = 'art90' "
         "WHERE faktura_zakupu_id = (SELECT id FROM faktura_zakupu)"
     )
     assert uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("1230.00"), "1046") == Decimal("1046.00")
