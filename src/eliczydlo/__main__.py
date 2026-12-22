@@ -8202,15 +8202,15 @@ def _polecenie_przeksztalcenie(args: argparse.Namespace) -> int:
                     f"BŁĄD: korekta daty wpisu wymaga potwierdzenia: --potwierdz \"{uslugi_przeksztalcenie.FRAZA_KOREKTY}\"."
                 )
                 return 1
-            wynik = uslugi_przeksztalcenie.korekta(
+            korekta = uslugi_przeksztalcenie.korekta(
                 cfg, conn, data, kontekst=_kontekst(cfg, "przeksztalcenie korekta")
             )
             print(
-                f"Wpis przekształcenia poprawiony z {wynik.data_poprzednia.isoformat()} na "
-                f"{wynik.data_wpisu.isoformat()} (id={wynik.dziennik_id}); w dzienniku są obie daty."
+                f"Wpis przekształcenia poprawiony z {korekta.data_poprzednia.isoformat()} na "
+                f"{korekta.data_wpisu.isoformat()} (id={korekta.dziennik_id}); w dzienniku są obie daty."
             )
             print("Z tej daty wynika:")
-            for zdanie in wynik.konsekwencje:
+            for zdanie in korekta.konsekwencje:
                 print(f"  - {zdanie}")
             return 0
         if polecenie == "stan":

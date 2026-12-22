@@ -2146,7 +2146,7 @@ def _wiersz_zaliczki_do_wykonania(conn: sqlite3.Connection, zaliczka_id: int) ->
     """Odmowy dotyczące jednej zaliczki przed wykonaniem: ZAL, wysłana, nierozliczona fakturą ROZ, nieujęta w KPiR
     i bez nierozstrzygniętej wysyłki korekty albo rozliczenia. Wynik nieznany to możliwy drugi przychód tego samego
     netto, więc taka wysyłka blokuje wykonanie tak samo jak przy korekcie zaliczki."""
-    wiersz = conn.execute(
+    wiersz: sqlite3.Row | None = conn.execute(
         "SELECT id, numer, seria, status, nr_ksef, nabywca_nip, nabywca_nazwa, nabywca_kod_kraju, "
         "potwierdzono_9a FROM faktura_sprzedazy WHERE id = ?",
         (zaliczka_id,),
