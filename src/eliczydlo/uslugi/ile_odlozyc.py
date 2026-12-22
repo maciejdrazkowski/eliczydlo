@@ -43,7 +43,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import KonfiguracjaError, KsiegiError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -482,6 +482,7 @@ def ile_odlozyc(
     sp_cywilna = uslugi_spolka.jest_spolka_cywilna(cfg)
     if not prowadzi_ksiegi:
         sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
+    _sprawdz_okres_przed_zakonczeniem(cfg, okres)
 
     wplaty_klientow, vat, pominiete = _wplaty_klientow(conn, okres)
     pit, zdrowotna, kwartalna = _pit_i_zdrowotna_miesiaca(
@@ -644,6 +645,31 @@ def _miesiace_zakresu(cfg: Konfiguracja, rok: int, do_m: int) -> list[str]:
     return [f"{rok}-{m:02d}" for m in range(start, do_m + 1)]
 
 
+def _ostatni_miesiac_naleznych(cfg: Konfiguracja, rok: int, do_m: int) -> int:
+    """Ostatni miesiąc roku `rok` (1..`do_m`), za który VAT, PIT i składka są jeszcze należne;
+    0, gdy żaden. Miesiąc zakończenia `data_zakonczenia` jest jeszcze w działalności (tak jak
+    miesiąc rozpoczęcia), miesiące po nim nie są należne. Rok po roku zakończenia daje 0, tak
+    jak rok przed startem daje pustą listę: zero jest wtedy faktem, nie brakiem wiedzy."""
+    koniec = cfg.data_zakonczenia
+    if koniec is None or koniec.year > rok:
+        return do_m
+    if koniec.year < rok:
+        return 0
+    return min(do_m, koniec.month)
+
+
+def _sprawdz_okres_przed_zakonczeniem(cfg: Konfiguracja, okres: str) -> None:
+    """Odmowa rezerwy za miesiąc po `data_zakonczenia`: działalność tego miesiąca nie ma,
+    więc składka i zaliczka za niego nie są należne, a silnik nie ma ich liczyć."""
+    koniec = cfg.data_zakonczenia
+    if koniec is not None and okres > koniec.strftime("%Y-%m"):
+        raise KonfiguracjaError(
+            f"Działalność zakończyła się {koniec.isoformat()}: za {okres} nie ma należnych PIT, "
+            "składki zdrowotnej ani VAT. Rezerwę pokazuje się za miesiąc zakończenia i wcześniej.",
+            kod="ile_odlozyc.po_zakonczeniu_dzialalnosci",
+        )
+
+
 def _vat_nalezny(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: int) -> Decimal:
     """Suma należnego VAT za miesiące styczeń..`do_m`, liczona metodą podatnika tak jak
     Płatności (`uslugi.rozliczenie._kwoty_vat_wg_metody`):
@@ -769,7 +795,8 @@ def zestawienie_roczne(
 
     Należne są sumą za miesiące DO bieżącego miesiąca (rok bieżący) albo
     za cały rok (lata zamknięte); miesiące przyszłe nie są wliczane i
-    `uwagi` mówi do kiedy liczone. Wpłacone zawsze czytane z ewidencji
+    `uwagi` mówi do kiedy liczone. Po `data_zakonczenia` VAT, PIT i składka
+    nie są należne (CIT spółki liczy się jak dotąd). Wpłacone zawsze czytane z ewidencji
     wpłat ZA miesiące roku (`podatki.wplaty`), niezależnie od daty
     przelewu. CIT spółki liczy się za jej rok obrotowy (okres, w którym leży
     ostatni miesiąc zestawienia), a uwagi podają jego daty. Formy prawne rozstrzyga
@@ -796,11 +823,13 @@ def zestawienie_roczne(
         )
     do_m = dzis.month if rok == dzis.year else 12
     do_miesiaca = f"{rok}-{do_m:02d}"
+    # VAT, PIT i składka liczą się tylko za miesiące działalności; po `data_zakonczenia` nic nie należy.
+    do_m_naleznych = _ostatni_miesiac_naleznych(cfg, rok, do_m)
 
     # Brak stawki limitu albo przekroczenie bez pewnego wyniku: należny VAT
     # nie jest znany, więc wiersz jest „nieznany” z powodem, a nie zerem.
     try:
-        vat_nalezne = Skladnik.kwota_z(_vat_nalezny(cfg, conn, rok, do_m))
+        vat_nalezne = Skladnik.kwota_z(_vat_nalezny(cfg, conn, rok, do_m_naleznych))
     except PodatkiError as blad:
         vat_nalezne = Skladnik.nieznana(str(blad))
     vat_wplacone = wplaty.suma_zaplacona_za_okresy_do(
@@ -814,7 +843,7 @@ def zestawienie_roczne(
         wybierz: Callable[[tuple[Decimal, Decimal]], Decimal],
     ) -> Skladnik:
         suma = Decimal("0")
-        for okres in _miesiace_zakresu(cfg, rok, do_m):
+        for okres in _miesiace_zakresu(cfg, rok, do_m_naleznych):
             try:
                 suma += wybierz(_zaliczka_miesiaca(cfg, conn, okres))
             except _NieznanaMiesiaca as blad:
@@ -887,6 +916,19 @@ def zestawienie_roczne(
         "Wpłacone to suma z ewidencji wpłat ZA miesiące tego roku "
         "(`podatki wplata`), bez odczytu mikrorachunku.",
     ]
+    if do_m_naleznych < do_m:
+        koniec = cfg.data_zakonczenia
+        assert koniec is not None
+        if do_m_naleznych == 0:
+            uwagi.append(
+                f"Działalność zakończyła się {koniec:%d.%m.%Y}: za rok {rok} VAT, PIT i składka "
+                "zdrowotna nie są należne."
+            )
+        else:
+            uwagi.append(
+                f"Działalność zakończyła się {koniec:%d.%m.%Y}: VAT, PIT i składka zdrowotna liczone "
+                f"do miesiąca zakończenia {rok}-{do_m_naleznych:02d}; miesiące po nim nie są należne."
+            )
     if prowadzi_ksiegi:
         # Ten sam okres, z którego `_cit_wiersz` bierze należne i zaliczki: rok
         # obrotowy spółki, nie kalendarzowy. Bez tej uwagi wiersz CIT czytałby się

@@ -38,7 +38,7 @@ from decimal import Decimal
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import dane as jpk_dane
@@ -1078,3 +1078,74 @@ def test_wplyw_z_rachunku_w_euro_ma_kod_waluty_a_nie_zl(tmp_path, conn):
     assert dane.vat.status == "nieznana"
     assert any("brak dopasowania" in u and "walucie obcej" in u and ": 1." in u for u in dane.uwagi)
     assert not any("500,00 zł" in u for u in dane.uwagi)
+
+
+def _cfg_jdg_zakonczona(tmp_path) -> Konfiguracja:
+    """JDG od 1.01.2026, zakończona 31.03.2026 (`[dzialalnosc] data_zakonczenia`)."""
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {
+                "data_rozpoczecia": date(2026, 1, 1),
+                "data_zakonczenia": date(2026, 3, 31),
+            },
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+def test_zestawienie_po_zakonczeniu_nie_liczy_miesiecy_po_nim(tmp_path, conn):
+    """JDG zakończona 31.03.2026, zestawienie na 21.12.2026: kwiecień–grudzień nie są należne.
+    Należne są te same co bez zakończenia: VAT 230,00 zł (faktura marca, jak w teście do marca),
+    PIT 190,00 zł (podstawa 1000,00 zł × 19%, liczone ręcznie) i składka z tego samego silnika
+    za Jan–Mar. Przed poprawką wiersz składki dolicza sumy za kwiecień–grudzień."""
+    cfg = _cfg_jdg_zakonczona(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    cfg_bez_konca = _cfg(tmp_path)
+
+    na_koniec = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=date(2026, 12, 21))
+    do_marca = uslugi_ile_odlozyc.zestawienie_roczne(cfg_bez_konca, conn, 2026, dzisiaj=_DZISIAJ)
+
+    vat, pit, zdrowotna, _cit = na_koniec.wiersze
+    assert vat.nalezne.kwota == Decimal("230.00")
+    assert pit.nalezne.kwota == Decimal("190.00")
+    assert zdrowotna.nalezne == do_marca.wiersze[2].nalezne
+    assert zdrowotna.roznica_tekst == do_marca.wiersze[2].roznica_tekst
+    assert any("31.03.2026" in u for u in na_koniec.uwagi)
+
+
+def test_zestawienie_roku_po_zakonczeniu_to_zero_nie_brakuje(tmp_path, conn):
+    """Rok 2027 po zakończeniu 31.03.2026: brak miesięcy działalności, więc VAT, PIT i składka
+    są zerem (fakt z zakresu), a nie „nieznana” ani „brakuje”. Ręcznie: 0 miesięcy × kwota = 0,00 zł."""
+    cfg = _cfg_jdg_zakonczona(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2027, dzisiaj=date(2027, 3, 25))
+
+    vat, pit, zdrowotna, _cit = dane.wiersze
+    assert vat.nalezne.kwota == Decimal("0")
+    assert pit.nalezne.kwota == Decimal("0")
+    assert zdrowotna.nalezne.kwota == Decimal("0")
+
+
+def test_rezerwa_za_miesiac_po_zakonczeniu_odmawia_z_kodem(tmp_path, conn):
+    """Rezerwa za kwiecień po zakończeniu 31.03.2026 odmawia z kodem zamiast liczyć składkę za
+    miesiąc bez działalności. Za marzec, miesiąc zakończenia, rezerwa działa: PIT 190,00 zł
+    (1000,00 zł × 19%, ręcznie) i składka 432,54 zł (minimum za miesiąc, jak w teście rezerwy)."""
+    cfg = _cfg_jdg_zakonczona(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+
+    marzec = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+    assert marzec.pit.kwota == Decimal("190.00")
+    assert marzec.zdrowotna.kwota == Decimal("432.54")
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-04", dzisiaj=_DZISIAJ)
+    assert blad.value.kod == "ile_odlozyc.po_zakonczeniu_dzialalnosci"
