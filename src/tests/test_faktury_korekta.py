@@ -558,6 +558,42 @@ def test_korekta_faktury_odrzuconej_przez_ksef_odmawia_przed_numerem(cfg, conn):
     assert _liczba_faktur(conn) == przed
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
 
+def test_odrzucona_korekta_domykana_przez_nastepna_korekte_a_nie_zastepcza_fv(cfg, conn, monkeypatch):
+    """C202#7: korekta FK/2026/1 odrzucona przez KSeF (450) zostaje na liście `odrzucone` jako do załatwienia, dopóki nie
+    przyjdzie kolejna korekta tej samej faktury. Wtedy lista ma pokazać domknięcie, a zastępcza z serii FV jest odmawiana
+    z podpowiedzią `faktury koryguj`, a nie `--zastepuje`. Ręcznie: FV/2026/2 na 600,00 zł netto, korekta do 900,00 zł
+    netto (+300,00 zł netto, +69,00 zł VAT)."""
+    inny = Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo")
+    mock = _KSeFOdrzuca([_KSEF_FV1, _KSEF_FV2, _KSEF_FK1, "1122003017-20261020-0F0F0F000000-3B"], odrzucona_sesja=3)
+    with httpx.Client(transport=httpx.MockTransport(mock)) as client:
+        _wystaw_fv(cfg, conn, client, nabywca=inny, netto="100.00", dzien=date(2026, 10, 7),
+                   termin=date(2026, 10, 14), tp=False)
+        _wystaw_fv(cfg, conn, client, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
+                   termin=date(2026, 10, 17), tp=True)
+        with pytest.raises(FakturaOdrzuconaError):
+            _koryguj(cfg, conn, client, nowe_netto={1: Decimal("900.00")})
+        odrzucona_id = conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = 'FK/2026/1'").fetchone()[0]
+        assert conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (odrzucona_id,)).fetchone()[0] == "odrzucona"
+
+        lista = [f for f in uslugi_faktury.odrzucone(conn) if f.numer == "FK/2026/1"]
+        assert len(lista) == 1 and lista[0].seria == "FK" and lista[0].do_zalatwienia is True
+
+        _koryguj(cfg, conn, client, nowe_netto={1: Decimal("900.00")}, data_wystawienia=date(2026, 10, 20),
+                 termin_platnosci=date(2026, 10, 23))
+
+    po = [f for f in uslugi_faktury.odrzucone(conn) if f.numer == "FK/2026/1"]
+    assert po[0].zastapiona_przez == "FK/2026/2"
+    assert po[0].do_zalatwienia is False
+    with pytest.raises(FakturyError, match="faktury koryguj") as blad:
+        faktury_wystaw.wystaw(
+            cfg, conn, lambda numer: _fv(numer, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 20),
+                                         termin=date(2026, 10, 23)),
+            rok=2026, nabywca_nip=_POWIAZANY.nip, tryb="offline", srodowisko="test",
+            zastepuje_fakture_id=odrzucona_id,
+        )
+    assert blad.value.kod == "faktury.zastepcza_innej_serii"
+
+
 @pytest.mark.parametrize("kod_faktury", [440, 500, 550])
 def test_odmowa_bez_tresci_ksef_zostawia_probe_otwarta(cfg, conn, kod_faktury):
     """440 to duplikat (`originalKsefNumber`: faktura mogła już wejść), 500 i 550 to błąd
