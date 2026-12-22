@@ -1106,3 +1106,57 @@ def test_rodzaj_ustawiony_przy_przyjeciu_sie_nie_zmienia(conn: sqlite3.Connectio
     assert blad.value.kod == "kpir.rodzaj_skladnika_ustalony"
     rodzaj = conn.execute("SELECT rodzaj_skladnika FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0]
     assert rodzaj == "wnip"
+
+
+# --- KŚT 745: kategoria zawsze, stawka obniżona względem pozycji Wykazu ---
+#
+# 745 ma w Wykazie dwie pozycje: trolejbusy i samochody ciężarowe elektryczne 14 %, pozostałe samochody elektryczne 18 %.
+# Osobowy należy do pozycji „pozostałe” (18 %). Bez kategorii program nie wie, której pozycji składnik należy.
+
+
+def test_745_bez_kategorii_odmawia_takze_przy_stawce_14_procent(conn: sqlite3.Connection):
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Ciężarówka elektryczna", "745", date(2026, 7, 15), Decimal("300000"), Decimal("0.14"),
+        )
+    assert blad.value.kod == "kpir.samochod_elektryczny_bez_kategorii"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Ciężarówka elektryczna", "745", date(2026, 7, 15), Decimal("300000"), Decimal("0.14"),
+        kategoria_samochodu="nie_osobowy",
+    )
+    assert conn.execute("SELECT kategoria_samochodu FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0] is None
+
+
+def test_obnizona_stawka_745_bez_kategorii_porownuje_z_nizsza_pozycja(conn: sqlite3.Connection):
+    # Ręcznie: 10 % jest niższe od 14 % i od 18 %, więc to obniżka dla każdej pozycji i przechodzi.
+    # 15 % jest niższe od 18 %, ale nie od 14 %: program nie wie, która pozycja, więc odmawia.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Ciężarówka elektryczna", "745", date(2026, 7, 15), Decimal("300000"), Decimal("0.10"),
+        kategoria_samochodu="nie_osobowy", rodzaj_stawki="obnizona",
+    )
+    assert conn.execute("SELECT rodzaj_stawki FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0] == "obnizona"
+
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Ciężarówka elektryczna", "745", date(2026, 7, 15), Decimal("300000"), Decimal("0.15"),
+            kategoria_samochodu="nie_osobowy", rodzaj_stawki="obnizona",
+        )
+    assert blad.value.kod == "kpir.stawka_nie_obnizona"
+
+
+def test_obnizona_stawka_745_osobowego_porownuje_z_pozycja_pozostale(conn: sqlite3.Connection):
+    # Ręcznie: osobowy ma pozycję 18 %, więc obniżka 16 % przechodzi, a 18 % nie jest obniżką.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Osobowy elektryczny", "745", date(2026, 7, 15), Decimal("300000"), Decimal("0.16"),
+        kategoria_samochodu="a", rodzaj_stawki="obnizona",
+    )
+    assert conn.execute("SELECT stawka_amortyzacji_roczna FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0] == "0.16"
+
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Osobowy elektryczny", "745", date(2026, 7, 15), Decimal("300000"), Decimal("0.18"),
+            kategoria_samochodu="a", rodzaj_stawki="obnizona",
+        )
+    assert blad.value.kod == "kpir.stawka_nie_obnizona"
