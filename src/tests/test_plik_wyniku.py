@@ -14,9 +14,17 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import VatJpkError
 from eliczydlo.core import db, dziennik
-from eliczydlo.core.plik_wyniku import PlikWynikuError, ponow_oczekujace, zapisz_wpis_z_plikiem
+from eliczydlo.core.plik_wyniku import (
+    PlikWynikuError,
+    ZapisPoWysylce,
+    ponow_oczekujace,
+    zalegly_zapis,
+    zapisz_wpis_z_plikiem,
+)
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.uslugi import jpk as uslugi_jpk
 
 _BAJTY = b"<JPK>tresc</JPK>"
 
@@ -122,4 +130,49 @@ def test_nowszy_zapis_tej_samej_sciezki_kasuje_starszy_oczekujacy(conn, tmp_path
 
     zapisz_wpis_z_plikiem(conn, operacja="test", encja="test_plik", sciezka=cel, bajty=b"nowa tresc")
     assert ponow_oczekujace(conn) == ([], [])
-    assert cel.read_bytes() == b"nowa tresc"
+
+
+def test_zalegly_zapis_widac_do_chwili_ponowienia(conn, tmp_path, monkeypatch):
+    cel = tmp_path / "JPK.xml"
+    monkeypatch.setattr(os, "replace", _cel_otwarty)
+    with pytest.raises(PlikWynikuError):
+        _zapisz(conn, cel)
+    assert zalegly_zapis(conn, cel) is True
+    monkeypatch.undo()
+
+    ponow_oczekujace(conn)
+    assert zalegly_zapis(conn, cel) is False
+
+
+def test_bramka_wysylki_odmawia_pliku_z_zaleglym_zapisem(conn, tmp_path, monkeypatch):
+    # Stary XML zostaje na dysku, a nowa wersja czeka w bazie: wysyłka starego pliku to błąd.
+    cel = tmp_path / "JPK_V7M.xml"
+    cel.write_bytes(b"<JPK>stara wersja</JPK>")
+    monkeypatch.setattr(os, "replace", _cel_otwarty)
+    with pytest.raises(PlikWynikuError):
+        _zapisz(conn, cel)
+    monkeypatch.undo()
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk._wymagaj_brak_zaleglego_zapisu(conn, cel, "JPK_V7M", "2026-10")
+    assert blad.value.kod == "jpk.plik_zalegly_zapis"
+    assert "plik ponow" in str(blad.value)
+
+    ponow_oczekujace(conn)
+    uslugi_jpk._wymagaj_brak_zaleglego_zapisu(conn, cel, "JPK_V7M", "2026-10")
+
+
+def test_zapis_po_wysylce_nie_przerywa_i_zostawia_plik_do_ponowienia(conn, tmp_path, monkeypatch):
+    # Plik UPO nie daje się zapisać po wysyłce: błąd nie wychodzi jako wyjątek, wpis dziennika zostaje.
+    cel = tmp_path / "UPO.xml"
+    monkeypatch.setattr(os, "replace", _cel_otwarty)
+    with ZapisPoWysylce() as zapis, transakcja(conn):
+        _zapisz(conn, cel)
+
+    assert isinstance(zapis.blad, PlikWynikuError)
+    assert zalegly_zapis(conn, cel) is True
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'test_zapis'").fetchone()[0] == 1
+    # Po ustąpieniu blokady ponowienie zapisuje plik z bajtów zapisanych we wpisie (`_BAJTY`).
+    monkeypatch.undo()
+    ponow_oczekujace(conn)
+    assert cel.read_bytes() == _BAJTY

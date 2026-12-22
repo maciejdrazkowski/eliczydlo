@@ -67,11 +67,13 @@ from eliczydlo.podatki import (
     skladki_spoleczne,
     stawki,
     wplaty,
+    zeznanie_plik,
 )
 from eliczydlo.podatki import kody_tytulu as podatki_kody_tytulu
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import zaliczki_sposob as podatki_zaliczki_sposob
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.podatki import urzedy as podatki_urzedy
@@ -84,6 +86,7 @@ from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
@@ -268,6 +271,14 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
     rok = int(miesiac_docelowy[:4])
     modul = stawki.pobierz_modul_stawek(rok)
     miesiac_startowy = cfg.data_rozpoczecia.strftime("%Y-%m")
+    if miesiac_docelowy < miesiac_startowy:
+        # Narastające liczenie idzie od startu do miesiąca docelowego; przed startem zakres jest odwrócony,
+        # a działalność nie ma wtedy dochodu, więc odmowa domenowa, a nie wyjątek programu.
+        raise PodatkiError(
+            f"Miesiąc {miesiac_docelowy} jest przed rozpoczęciem działalności ({miesiac_startowy}), "
+            "więc nie ma dla niego wyliczenia.",
+            kod="podatki.przed_rozpoczeciem",
+        )
     wynik = deklaracja.wylicz_narastajaco(
         conn, miesiac_startowy, miesiac_docelowy, od_dzialalnosci=cfg.data_rozpoczecia
     )
@@ -324,6 +335,21 @@ def symbol_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
         f"Forma opodatkowania „{forma}” za {okres} nie ma zaliczki PIT w wykazie: "
         "symbol obsługuje podatek liniowy (PPL) i skalę (PIT).",
         kod="podatki.forma_bez_zaliczki_pit",
+    )
+
+
+def tytul_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, nip: str) -> str:
+    """Tytuł przelewu zaliczki PIT za `okres`: ten sam symbol co kod QR i krok 6 (`symbol_zaliczki_pit`),
+    a przy kwartalnym sposobie wpłacania okres kwartału (`RRKk`) za miesiąc koniący kwartał. Bez tej jednej
+    funkcji QR i krok 6 mogłyby złożyć tytuł różnie."""
+    symbol = symbol_zaliczki_pit(cfg, conn, okres)
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    kwartalna = (
+        podatki_zaliczki_sposob.sposob_na_dzien(conn, date(rok, miesiac, 1))
+        == podatki_zaliczki_sposob.SPOSOB_KWARTALNE
+    )
+    return podatki_mikrorachunek.tytul_zaliczki(
+        symbol, rok=rok, miesiac=miesiac, kwartalna=kwartalna, nip=nip
     )
 
 
@@ -694,16 +720,35 @@ def zapisz_wplate_i_tytul(
         plik=plik,
         okres_obrotowy_id=okres_obrotowy_id,
     )
-    return _wynik_zapisu_wplaty(cfg, conn, id_wplaty, rodzaj=rodzaj, okres=okres.strip())
+    return _wynik_zapisu_wplaty(
+        cfg,
+        conn,
+        id_wplaty,
+        rodzaj=rodzaj,
+        okres=okres.strip(),
+        data_wplaty=wplaty.parsuj_date_wplaty(data_tekst),
+    )
 
 
 def _wynik_zapisu_wplaty(
-    cfg: Konfiguracja, conn: sqlite3.Connection, id_wplaty: int, *, rodzaj: str, okres: str
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    id_wplaty: int,
+    *,
+    rodzaj: str,
+    okres: str,
+    data_wplaty: date,
 ) -> WynikZapisuWplaty:
-    """Tytuł przelewu i zdanie po zapisie. Czyta tylko profil, więc działa po
+    """Potwierdzenie z numerem wpisu po każdym zapisie, a przy dopłacie z zeznania tytuł przelewu.
+    Ewidencja filtruje wpłaty po roku daty wpłaty (`dane_ewidencji_wplat`), więc zdanie mówi, w którym
+    roku wpis jest widoczny. Czyta tylko profil, więc działa po
     zatwierdzeniu transakcji: odmowa tytułu nie cofa wpłaty."""
+    potwierdzenie = (
+        f"Zapisano wpłatę (wpis #{id_wplaty}). Wpis z datą {data_wplaty.isoformat()} jest w ewidencji "
+        f"za rok {data_wplaty.year}."
+    )
     if rodzaj != wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA:
-        return WynikZapisuWplaty(id=id_wplaty, tytul_przelewu="", zdanie="")
+        return WynikZapisuWplaty(id=id_wplaty, tytul_przelewu="", zdanie=potwierdzenie)
     rok = int(okres[:4])
     try:
         tytul = tytul_doplaty_z_zeznania(cfg, conn, rok)
@@ -711,13 +756,48 @@ def _wynik_zapisu_wplaty(
         return WynikZapisuWplaty(
             id=id_wplaty,
             tytul_przelewu="",
-            zdanie=f"Tytułu przelewu dopłaty za {rok} nie da się ustalić: {blad}",
+            zdanie=f"{potwierdzenie} Tytułu przelewu dopłaty za {rok} nie da się ustalić: {blad}",
         )
     return WynikZapisuWplaty(
         id=id_wplaty,
         tytul_przelewu=tytul,
-        zdanie=f"Tytuł przelewu dopłaty za {rok}: {tytul}.",
+        zdanie=f"{potwierdzenie} Tytuł przelewu dopłaty za {rok}: {tytul}.",
     )
+
+
+@dataclass(frozen=True)
+class ZaliczkaCitBezOkresu:
+    """Zaliczka CIT za miesiąc dzielący granicę okresów, której okres jeszcze nie wskazano."""
+
+    id: int
+    data_wplaty: str
+    okres: str
+    kwota: str
+    okresy: tuple[tuple[int, str], ...]
+
+
+def zaliczki_cit_bez_okresu(conn: sqlite3.Connection) -> tuple[ZaliczkaCitBezOkresu, ...]:
+    """Wpłaty zaliczki CIT, które czekają na wskazanie okresu (`ustal_okres_wplaty_cit`). Wpłata za miesiąc
+    w jednym okresie ma okres ustalony przy zapisie, więc tu się nie pojawia."""
+    wynik: list[ZaliczkaCitBezOkresu] = []
+    for w in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT):
+        if w.okres_obrotowy_id is not None:
+            continue
+        okresy = ksiegi_model.okresy_miesiaca(conn, w.okres)
+        if len(okresy) < 2:
+            continue
+        wynik.append(
+            ZaliczkaCitBezOkresu(
+                id=w.id,
+                data_wplaty=w.data_wplaty.isoformat(),
+                okres=w.okres,
+                kwota=formatuj_kwote(w.kwota),
+                okresy=tuple(
+                    (o.id, f"{o.nazwa} ({o.data_od.isoformat()}–{o.data_do.isoformat()})") for o in okresy
+                ),
+            )
+        )
+    return tuple(wynik)
 
 
 def ustal_okres_wplaty_cit(
@@ -2407,6 +2487,8 @@ def pobierz_historie_profili(
 
 @dataclass(frozen=True)
 class UlgaSkladkowa:
+    #: Numer wpisu w `ulga_skladkowa`: okno i strona usuwają ulgę po nim.
+    id: int
     rodzaj: str
     obowiazuje_od: date
     obowiazuje_do: date | None
@@ -2479,6 +2561,7 @@ def _widok_okresu_ubezpieczenia(
         biezacy=okres.obowiazuje(na_dzien),
         ulgi=tuple(
             UlgaSkladkowa(
+                id=u.id,
                 rodzaj=u.rodzaj,
                 obowiazuje_od=u.obowiazuje_od,
                 obowiazuje_do=u.obowiazuje_do,
@@ -2821,6 +2904,40 @@ def zapisz_ulge_skladkowa(
         return id_nowy
 
 
+def usun_ulge_skladkowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ulga_id: int,
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Usuwa błędnie zapisaną ulgę składkową (CLI `podatki ulga-usun`, okno profilu, strona). Ulga
+    pokrywająca rozliczone miesiące przelicza je tylko z `potwierdzam_korekte_dra`; program nie składa
+    korekty DRA. Zwraca komunikat z miesiącami do korekty."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = podatki_ubezpieczenie.ulga_o_id(conn, ulga_id)
+        do_korekty = podatki_ubezpieczenie.miesiace_do_korekty_usuniecia(conn, ulga=przed)
+        podatki_ubezpieczenie.usun_ulge(
+            conn, ulga_id=ulga_id, potwierdzam_korekte_dra=potwierdzam_korekte_dra
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="ulga_skladkowa_usunieta",
+            encja="ulga_skladkowa",
+            encja_id=ulga_id,
+            dane_przed={
+                "okres_ubezpieczenia_id": przed.okres_ubezpieczenia_id,
+                "rodzaj": przed.rodzaj,
+                "obowiazuje_od": przed.obowiazuje_od.isoformat(),
+                "obowiazuje_do": przed.obowiazuje_do.isoformat() if przed.obowiazuje_do else None,
+            },
+            dane_po={"miesiace_do_korekty_dra": list(do_korekty)},
+        )
+    return _komunikat_korekty(f"Usunięto ulgę składkową nr {ulga_id}.", do_korekty)
+
+
 def zapisz_skladke_reczna(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3126,9 +3243,40 @@ def wylicz_podstawe_mzp(
 def pobierz_historie_ubezpieczenia(
     cfg: Konfiguracja, conn: sqlite3.Connection, ubezpieczony_id: int
 ) -> tuple[WpisHistorii, ...]:
-    """`Pokaż pełną historię` (profile ubezpieczeniowe) — historia jednej osoby."""
+    """`Pokaż pełną historię` (profile ubezpieczeniowe) — historia jednej osoby: jej dodanie i dane
+    oraz zapisy jej okresów, ulg, podstaw z etatu i składek ręcznych, w porządku czasowym.
+
+    Te zapisy mają własne `encja_id` (id okresu, ulgi, podstawy, składki), więc idą po identyfikatorach
+    z kartoteki tej osoby. Ulga usunięta nie ma już wiersza, więc jej zapisy szuka się po okresie,
+    który jest w `dane_po` albo `dane_przed` zapisu."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    wiersze = dziennik.wpisy_encji(conn, encja="ubezpieczony", encja_id=ubezpieczony_id)
+    wiersze = list(dziennik.wpisy_encji(conn, encja="ubezpieczony", encja_id=ubezpieczony_id))
+    okresy = [o.id for o in podatki_ubezpieczenie.okresy_osoby(conn, ubezpieczony_id)]
+    etaty = [p.id for p in podatki_ubezpieczenie.lista_podstaw_etatu(conn, ubezpieczony_id)]
+    reczne = [
+        w["id"]
+        for w in conn.execute(
+            "SELECT id FROM skladka_reczna_miesiaca WHERE ubezpieczony_id = ?", (ubezpieczony_id,)
+        )
+    ]
+    for encja, ids in (
+        ("okres_ubezpieczenia", okresy),
+        ("podstawa_etatu", etaty),
+        ("skladka_reczna_miesiaca", reczne),
+    ):
+        for id_wpisu in ids:
+            wiersze.extend(dziennik.wpisy_encji(conn, encja=encja, encja_id=id_wpisu))
+    wiersze.extend(
+        conn.execute(
+            "SELECT * FROM dziennik_zdarzen WHERE encja = 'ulga_skladkowa' AND ("
+            "json_extract(dane_po, '$.okres_ubezpieczenia_id') IN "
+            "(SELECT id FROM okres_ubezpieczenia WHERE ubezpieczony_id = ?) OR "
+            "json_extract(dane_przed, '$.okres_ubezpieczenia_id') IN "
+            "(SELECT id FROM okres_ubezpieczenia WHERE ubezpieczony_id = ?))",
+            (ubezpieczony_id, ubezpieczony_id),
+        ).fetchall()
+    )
+    wiersze.sort(key=lambda w: (w["ts"], w["id"]))
     return tuple(
         WpisHistorii(
             id=w["id"],
@@ -3250,6 +3398,8 @@ STATUS_DO_WERYFIKACJI = "Do weryfikacji"
 STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU = "Niedostępne przed końcem roku"
 
 POZYCJA_PIT36L = "PIT-36L"
+POZYCJA_PIT36 = "PIT-36"
+POZYCJA_PIT28 = "PIT-28"
 POZYCJA_SKLADKA_ROCZNA = "Roczna składka zdrowotna"
 POZYCJA_REMANENT_KONCOWY = "Remanent końcowy"
 POZYCJA_SRODKI_TRWALE = "Środki trwałe"
@@ -3282,6 +3432,12 @@ NAZWY_POZYCJI_LISTY_KONTROLNEJ: tuple[str, ...] = (
 OPISY_POZYCJI: dict[str, str] = {
     POZYCJA_PIT36L: (
         "Zeznanie roczne na podstawie podatkowej księgi przychodów i rozchodów."
+    ),
+    POZYCJA_PIT36: (
+        "Zeznanie roczne na podstawie podatkowej księgi przychodów i rozchodów, rok w całości na skali."
+    ),
+    POZYCJA_PIT28: (
+        "Zeznanie roczne ryczałtowca z ewidencji przychodów, rok w całości na ryczale."
     ),
     POZYCJA_SKLADKA_ROCZNA: (
         "Podsumowanie i rozliczenie składki zdrowotnej za cały rok."
@@ -3446,33 +3602,51 @@ def _pozycja_pit36l(
     stawki_dostepne: bool,
     od_dzialalnosci: date,
 ) -> PozycjaListyKontrolnej:
-    """`podatki.pit36l_roczny.wylicz(conn, rok)` — wołane dla WYNIKU
+    """`podatki.pit36_roczny.wylicz` albo `podatki.pit36l_roczny.wylicz`, wybrane po formie roku — wołane dla WYNIKU
     logicznego („czy da się policzyć”), nie dla kwot: te pokazuje
     zakładka `PIT-36L`, a ten ekran jest listą gotowości.
 
     Brak modułu stawek jest sprawdzany PRZED wywołaniem, nie łapany po
     fakcie (stan 9: „Nigdy status ✓Gotowe przy braku reguły”) — tak samo
     jak `dane_zaliczki` rozstrzyga stawki przed jakimkolwiek liczeniem."""
-    opis = OPISY_POZYCJI[POZYCJA_PIT36L]
-    if not stawki_dostepne:
+    try:
+        formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok)
+    except (KpirError, PodatkiError) as blad:
         return PozycjaListyKontrolnej(
             nazwa=POZYCJA_PIT36L,
+            opis=OPISY_POZYCJI[POZYCJA_PIT36L],
+            status=STATUS_WYMAGA_UZUPELNIENIA,
+            powod=str(blad),
+        )
+    # Rok w całości na skali rozlicza PIT-36, a w całości na ryczałcie PIT-28 (jego silnik czyta
+    # ewidencję ryczałtu). Pozostałe formy, także mieszane, idą do PIT-36L, którego silnik odmawia
+    # z powodem, gdy forma nie jest liniowa: rok mieszany to odmowa, a nie zgadywanie.
+    skala = formy == {"skala"}
+    ryczalt = formy == {"ryczalt"}
+    nazwa = POZYCJA_PIT36 if skala else POZYCJA_PIT28 if ryczalt else POZYCJA_PIT36L
+    opis = OPISY_POZYCJI[nazwa]
+    if not stawki_dostepne:
+        return PozycjaListyKontrolnej(
+            nazwa=nazwa,
             opis=opis,
             status=STATUS_WYMAGA_UZUPELNIENIA,
             powod=_powod_braku_stawek(rok),
         )
     try:
-        pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
+        if skala:
+            pit36_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
+        elif ryczalt:
+            uslugi_ryczalt.pit28_roczny(conn, rok=rok)
+        else:
+            pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
     except (KpirError, PodatkiError) as blad:
         return PozycjaListyKontrolnej(
-            nazwa=POZYCJA_PIT36L,
+            nazwa=nazwa,
             opis=opis,
             status=STATUS_WYMAGA_UZUPELNIENIA,
             powod=str(blad),
         )
-    return PozycjaListyKontrolnej(
-        nazwa=POZYCJA_PIT36L, opis=opis, status=STATUS_GOTOWE, powod=""
-    )
+    return PozycjaListyKontrolnej(nazwa=nazwa, opis=opis, status=STATUS_GOTOWE, powod="")
 
 
 def _pozycja_skladka_roczna(
@@ -3912,6 +4086,19 @@ class ZeznaniePit36LXml:
     cel_zlozenia: int = 1
 
 
+def _nazwa_korekty(katalog: Path, nazwa_bazowa: str, zlozone: frozenset[str]) -> str:
+    """Nazwa pliku korekty, który nie jest złożonym dokumentem. Pierwsza korekta dostaje `nazwa_bazowa`,
+    kolejna z numerem (`…_korekta2.xml`), bo plik o skrócie złożonym poszedł do urzędu: nie wolno go
+    nadpisać ani przemianować. Plik roboczy (niezłożony) z tą nazwą jest nadpisywany jak dotąd."""
+    stem, _, rozszerzenie = nazwa_bazowa.rpartition(".")
+    nazwa = nazwa_bazowa
+    numer = 2
+    while (katalog / nazwa).is_file() and hashlib.sha256((katalog / nazwa).read_bytes()).hexdigest() in zlozone:
+        nazwa = f"{stem}{numer}.{rozszerzenie}"
+        numer += 1
+    return nazwa
+
+
 def zeznanie_pit36l_xml(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3964,8 +4151,23 @@ def zeznanie_pit36l_xml(
             "albo złóż zeznanie pierwotne.",
             kod="podatki.korekta_bez_zlozenia",
         )
-    nazwa = f"{rok}-pit36l.xml" if cel_zlozenia == 1 else f"{rok}-pit36l_korekta.xml"
-    sciezka_pliku = cfg.sciezka("biezace") / str(rok) / "deklaracje" / nazwa
+    # Po odnotowanym złożeniu plik pierwotny jest dowodem tego, co poszło do urzędu: nie nadpisujemy go.
+    if cel_zlozenia == 1 and zlozenia_model.zlozono_warunkiem(
+        conn, zlozenia_model.WARUNEK_PIT36L, str(rok)
+    ):
+        raise PodatkiError(
+            f"Zeznanie PIT-36L za {rok} jest odnotowane jako złożone, więc plik pierwotny nie może zostać "
+            "nadpisany. Zmianę składa się korektą (`--korekta`), która powstaje obok złożonego pliku.",
+            kod="podatki.zeznanie_zlozone",
+        )
+    katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"
+    zlozone = zlozenia_model.sha256_zlozonych(conn, zlozenia_model.WARUNEK_PIT36L, str(rok))
+    nazwa = (
+        f"{rok}-pit36l.xml"
+        if cel_zlozenia == 1
+        else _nazwa_korekty(katalog, f"{rok}-pit36l_korekta.xml", zlozone)
+    )
+    sciezka_pliku = katalog / nazwa
     try:
         return _zeznanie_pit36l_xml_zapisz(
             cfg, conn, rok, dzis, sciezka_pliku, cel_zlozenia, uzasadnienie
@@ -4025,7 +4227,15 @@ def _zeznanie_pit36l_xml_zapisz(
             "silnik programu ich nie rozdziela — złóż zeznanie ręcznie z wydruku "
             "`podatki pit36l --rok`.", kod="podatki.zeznanie_nieobslugiwane"
         )
-    nadplata = max(-dane.kwota_do_doplaty, Decimal("0"))
+    # Nadpłata z korekty to zobowiązanie złożonego pliku minus zobowiązanie tej korekty (art. 81 § 2b OP),
+    # a nie kwota do dopłaty: dopłata z zeznania pierwotnego już wpłacona pomniejsza wynik korekty.
+    nadplata = (
+        zeznanie_plik.nadplata_z_korekty(
+            conn, rodzaj="PIT-36L", rok=rok, zobowiazanie_korekty=dane.podatek_nalezny_roczny
+        )
+        if cel_zlozenia == 2
+        else None
+    )
     podatki_postepowania.sprawdz_korekty(
         conn,
         deklaracja="PIT-36L",
@@ -4055,7 +4265,12 @@ def _zeznanie_pit36l_xml_zapisz(
         kod_urzedu=kod_urzedu,
     )
     xml = pit36l_xml.buduj_xml(
-        pozycje, podatnik, wzor, katalog_xsd=cfg.sciezka("xsd"), cel_zlozenia=cel_zlozenia
+        pozycje,
+        podatnik,
+        wzor,
+        katalog_xsd=cfg.sciezka("xsd"),
+        cel_zlozenia=cel_zlozenia,
+        uzasadnienie=tekst_uzasadnienia,
     )
 
     sciezka_pliku.parent.mkdir(parents=True, exist_ok=True)
@@ -4078,6 +4293,14 @@ def _zeznanie_pit36l_xml_zapisz(
             with contextlib.suppress(OSError):
                 tymczasowy.unlink(missing_ok=True)
             raise
+        zeznanie_plik.zapisz(
+            conn,
+            rodzaj="PIT-36L",
+            rok=rok,
+            cel_zlozenia=cel_zlozenia,
+            sha256=hashlib.sha256(xml).hexdigest(),
+            zobowiazanie=dane.podatek_nalezny_roczny,
+        )
     return ZeznaniePit36LXml(
         rok=rok,
         sciezka=sciezka_pliku,
@@ -4102,6 +4325,11 @@ class ZeznaniePit36Xml:
     dodatkowy_zwrot: Decimal
     zalacznik_pit_o: bool
     sha256: str
+    #: 1 to zeznanie pierwotne, 2 to korekta (plik obok złożonego, `{rok}-pit36_korekta.xml`).
+    cel_zlozenia: int = 1
+    #: Uzasadnienie korekty (art. 81 § 2b OP); schemat PIT-36(32) nie ma załącznika ORD-ZU,
+    #: więc trafia do bazy i na wydruk, do dołączenia na piśmie.
+    uzasadnienie: str | None = None
 
 
 def zeznanie_pit36_xml(
@@ -4110,6 +4338,8 @@ def zeznanie_pit36_xml(
     rok: int,
     *,
     dzis: date,
+    cel_zlozenia: int = 1,
+    uzasadnienie: str | None = None,
 ) -> ZeznaniePit36Xml:
     """Zeznanie PIT-36(32) w XML za `rok` (skala podatkowa, PIT/B i PIT/D, wspólne
     rozliczenie z małżonkiem gdy wpisany w `pit36-dane`), zwalidowany XSD wzoru
@@ -4123,9 +4353,41 @@ def zeznanie_pit36_xml(
 
     """
     uslugi_kpir.wymagaj_kpir(cfg)
-    sciezka_pliku = cfg.sciezka("biezace") / str(rok) / "deklaracje" / f"{rok}-pit36.xml"
+    if cel_zlozenia not in (1, 2):
+        raise ValueError(f"CelZlozenia {cel_zlozenia} nie jest obsługiwany przez zeznanie PIT-36")
+    if cel_zlozenia == 2 and not zlozenia_model.zlozono_warunkiem(
+        conn, zlozenia_model.WARUNEK_PIT36, str(rok)
+    ):
+        raise PodatkiError(
+            f"Korekta zeznania PIT-36 za {rok} wymaga złożonego zeznania (art. 81 § 1 OP). "
+            f"Za {rok} nie ma złożenia w dzienniku: odnotuj je poleceniem `zlozenia dodaj` "
+            "albo złóż zeznanie pierwotne.",
+            kod="podatki.korekta_bez_zlozenia",
+        )
+    # Po odnotowanym złożeniu plik pierwotny jest dowodem tego, co poszło do urzędu: nie nadpisujemy go.
+    if cel_zlozenia == 1 and zlozenia_model.zlozono_warunkiem(
+        conn, zlozenia_model.WARUNEK_PIT36, str(rok)
+    ):
+        raise PodatkiError(
+            f"Zeznanie PIT-36 za {rok} jest odnotowane jako złożone, więc plik pierwotny nie może zostać "
+            "nadpisany. Zmianę składa się korektą (`--korekta`), która powstaje obok złożonego pliku.",
+            kod="podatki.zeznanie_zlozone",
+        )
+    katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"
+    nazwa = (
+        f"{rok}-pit36.xml"
+        if cel_zlozenia == 1
+        else _nazwa_korekty(
+            katalog,
+            f"{rok}-pit36_korekta.xml",
+            zlozenia_model.sha256_zlozonych(conn, zlozenia_model.WARUNEK_PIT36, str(rok)),
+        )
+    )
+    sciezka_pliku = katalog / nazwa
     try:
-        return _zeznanie_pit36_xml_zapisz(cfg, conn, rok, dzis, sciezka_pliku)
+        return _zeznanie_pit36_xml_zapisz(
+            cfg, conn, rok, dzis, sciezka_pliku, cel_zlozenia, uzasadnienie
+        )
     except BaseException as e:
         try:
             nieaktualny = oznacz_plik_nieaktualny(sciezka_pliku)
@@ -4149,6 +4411,8 @@ def _zeznanie_pit36_xml_zapisz(
     rok: int,
     dzis: date,
     sciezka_pliku: Path,
+    cel_zlozenia: int,
+    uzasadnienie: str | None,
 ) -> ZeznaniePit36Xml:
     if pit36l_xml.zbycie_skladnika_w_roku(conn, rok):
         raise PodatkiError(
@@ -4192,19 +4456,64 @@ def _zeznanie_pit36_xml_zapisz(
         ulgi=ulgi,
         od_dzialalnosci=cfg.data_rozpoczecia,
     )
+    # Zobowiązanie zeznania to podatek należny (poz. P_306). Nadpłata z korekty liczy się od
+    # zobowiązania złożonego pliku, tak jak w PIT-36L i JPK.
+    zobowiazanie = obl.poz["P_306"]
+    nadplata = (
+        zeznanie_plik.nadplata_z_korekty(
+            conn, rodzaj="PIT-36", rok=rok, zobowiazanie_korekty=zobowiazanie
+        )
+        if cel_zlozenia == 2
+        else None
+    )
+    podatki_postepowania.sprawdz_korekty(
+        conn,
+        deklaracja="PIT-36",
+        okres_od=f"{rok}-01",
+        okres_do=f"{rok}-12",
+        cel_zlozenia=cel_zlozenia,
+        na_dzien=dzis,
+    )
+    tekst_uzasadnienia = korekta.sprawdz(
+        cel_zlozenia=cel_zlozenia,
+        nadplata=nadplata,
+        uzasadnienie=uzasadnienie,
+        na_dzien=dzis,
+    )
     xml = pit36_xml.buduj_xml(
         obl,
         podatnik,
         dane_zeznania.malzonek,
         rok=rok,
         katalog_xsd=cfg.sciezka("xsd"),
+        cel_zlozenia=cel_zlozenia,
     )
 
     sciezka_pliku.parent.mkdir(parents=True, exist_ok=True)
     tymczasowy = sciezka_pliku.with_name(sciezka_pliku.name + ".tmp")
-    tymczasowy.write_bytes(xml)
-    os.replace(tymczasowy, sciezka_pliku)
+    # Uzasadnienie, plik i skrót zobowiązania idą w jednej transakcji, jak w PIT-36L.
+    with transakcja(conn):
+        if cel_zlozenia == 2 and tekst_uzasadnienia is not None:
+            korekta.zapisz(
+                conn,
+                rodzaj="PIT-36",
+                okres=str(rok),
+                nadplata=nadplata,
+                uzasadnienie=tekst_uzasadnienia,
+            )
+        tymczasowy.write_bytes(xml)
+        os.replace(tymczasowy, sciezka_pliku)
+        zeznanie_plik.zapisz(
+            conn,
+            rodzaj="PIT-36",
+            rok=rok,
+            cel_zlozenia=cel_zlozenia,
+            sha256=hashlib.sha256(xml).hexdigest(),
+            zobowiazanie=zobowiazanie,
+        )
     return ZeznaniePit36Xml(
+        cel_zlozenia=cel_zlozenia,
+        uzasadnienie=tekst_uzasadnienia,
         rok=rok,
         sciezka=sciezka_pliku,
         sposob_rozliczenia=obl.sposob_rozliczenia,
@@ -4367,6 +4676,45 @@ def _suma_kontrolna_pesel_ok(pesel: str) -> bool:
     return kontrolna == int(pesel[10])
 
 
+_CYFRY = "0123456789"
+
+
+def _sprawdz_dane_pit36(adres: pit36_xml.AdresPolski, malzonek: pit36_xml.DaneMalzonkaP36 | None) -> None:
+    """Odmowa z nazwą pola przed zapisem. Tabela `zeznanie_pit36_dane` pilnuje tylko kształtu, więc
+    zły kod albo ujemna kwota wyszłaby jako surowy `IntegrityError`, a nie jako komunikat dla człowieka.
+    Wartości nie wpisuje się do komunikatu: to dane osobowe."""
+    kod = adres.kod_pocztowy
+    if not (len(kod) == 6 and kod[2] == "-" and all(c in _CYFRY for c in kod[:2] + kod[3:])):
+        raise NieprawidloweDaneError(
+            "Kod pocztowy wpisz w formacie 00-000, z myślnikiem.", kod="podatki.pit36_kod_pocztowy"
+        )
+    if malzonek is None:
+        return
+    kwoty = (
+        ("przychodów", malzonek.przychod),
+        ("kosztów uzyskania", malzonek.koszty),
+        ("zaliczki pobranej", malzonek.zaliczka_pobrana),
+        ("składek na ubezpieczenia społeczne", malzonek.skladki_spoleczne),
+    )
+    for nazwa, kwota in kwoty:
+        if kwota is None:
+            continue
+        if kwota < 0:
+            raise NieprawidloweDaneError(
+                f"Kwota {nazwa} małżośnka nie może być ujemna.", kod="podatki.pit36_malzonek_kwota"
+            )
+        if kwota != kwota.quantize(Decimal("0.01")):
+            raise NieprawidloweDaneError(
+                f"Kwota {nazwa} małżonśnka ma więcej niż dwa miejsca po przecinku.",
+                kod="podatki.pit36_malzonek_kwota",
+            )
+    if malzonek.koszty > malzonek.przychod:
+        raise NieprawidloweDaneError(
+            "Koszty uzyskania małżośnka nie mogą być większe niż jego przychód ze stosunku pracy.",
+            kod="podatki.pit36_malzonek_koszty",
+        )
+
+
 def zapisz_dane_pit36(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4380,6 +4728,7 @@ def zapisz_dane_pit36(
     odmowa, bo pozycja wzoru jest w pełnych złotych. Dane są zeznania osoby fizycznej,
     więc spółka dostaje odmowę przed zapisem (`wymagaj_kpir`)."""
     uslugi_kpir.wymagaj_kpir(cfg)
+    _sprawdz_dane_pit36(adres, malzonek)
     if malzonek is not None and malzonek.zaliczka_pobrana != malzonek.zaliczka_pobrana.quantize(Decimal("1")):
         raise PodatkiError(
             f"Zaliczka pobrana przez płatnika małżonka ({malzonek.zaliczka_pobrana} zł) ma grosze, "
@@ -4541,15 +4890,28 @@ def pola_danych_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> 
 
 
 def wydruk_zeznania_pit36(wynik: ZeznaniePit36Xml) -> str:
-    """Tekst po zapisie zeznania PIT-36: ścieżka pliku i kwoty z pozycji wzoru.
-    CLI `podatki pit36-xml`, okno i strona pokazują ten sam tekst."""
+    """Jedyny wydruk zapisanego zeznania PIT-36: kwoty z pozycji wzoru, dodatkowy zwrot, uzasadnienie
+    korekty, ścieżka i skrót. CLI `podatki pit36-xml` wypisuje go wprost, okno i strona przez
+    `klienci.polecenia.wydruk_kontrolny_xml_pit36`, więc wszystkie trzy pokazują ten sam tekst."""
     linie = [
-        f"Zeznanie PIT-36 za {wynik.rok} zapisane: {wynik.sciezka}",
-        f"Sposób rozliczenia (poz. 6): {wynik.sposob_rozliczenia}",
+        f"Zeznanie PIT-36(32) za {wynik.rok}, sposób rozliczenia (poz. 6): {wynik.sposob_rozliczenia}",
         f"Podatek należny (poz. 306): {wynik.podatek_nalezny} zł",
+        f"Załącznik PIT/O: {'tak (poz. 525)' if wynik.zalacznik_pit_o else 'nie'}",
     ]
+    if wynik.cel_zlozenia == 2:
+        linie.insert(1, "Korekta zeznania (CelZlozenia 2), plik obok złożonego zeznania pierwotnego.")
+    if wynik.dodatkowy_zwrot:
+        linie.append(f"Dodatkowy zwrot z ulgi na dzieci (poz. 418): {wynik.dodatkowy_zwrot} zł")
     if wynik.podatek_do_zaplaty:
-        linie.append(f"Do zapłaty (poz. 433): {wynik.podatek_do_zaplaty} zł")
+        linie.append(f"Do zapłaty (poz. 433, 434 po zwrocie): {wynik.podatek_do_zaplaty} zł")
     if wynik.nadplata:
         linie.append(f"Nadpłata (poz. 435): {wynik.nadplata} zł")
+    if wynik.uzasadnienie is not None:
+        linie.append(
+            "Uzasadnienie korekty (art. 81 § 2b OP). Schemat PIT-36 nie ma załącznika ORD-ZU, "
+            "więc dołącz je do zeznania na piśmie:"
+        )
+        linie.append(wynik.uzasadnienie)
+    linie.append(f"Plik: {wynik.sciezka}")
+    linie.append(f"SHA-256: {wynik.sha256}")
     return "\n".join(linie)

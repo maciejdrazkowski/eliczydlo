@@ -20,10 +20,12 @@ pytestmark = pytest.mark.gui
 from PySide6.QtWidgets import QDialog
 
 from eliczydlo.gui import kreator_faktury as kreator_modul
-from eliczydlo.bledy import FakturaOdrzuconaError
+from eliczydlo.bledy import FakturaOdrzuconaError, PodatkiError
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.klienci.wykonawca_zdalny import OPERACJA_ZAKONCZENIA
 from tests.test_gui_faktury_sprzedaz import (  # noqa: F401 — fikstury
+    _NABYWCA_NIP,
     _SESSREF,
     _mock_handler,
     _wypelnij_kreator,
@@ -104,6 +106,12 @@ def test_pozycja_odrzucona_przez_kontrole_okna_nie_wychodzi_do_serwera(
     # Kontrola okna przed dialogiem potwierdzenia: zlecenie nie wychodzi.
     dialog._przycisk_wystaw.click()
 
+    # C330#4: odmowę widać w oknie od razu, bo `_wystaw` pokazuje ostrzeżenie w wątku GUI, zanim
+    # cokolwiek trafi do kolejki. Lista wywołań serwera uzupełnia się dopiero w wątku roboczym,
+    # więc czytamy ją po chwili, a nie zaraz po kliknięciu (wyścig z asercją).
+    assert [w.metoda for w in zapadka_okien_bledu.statyczne] == ["warning"]
+    assert zapadka_okien_bledu.statyczne[0].tytul in ("Brak pozycji", "Nieprawidłowe dane faktury")
+    qtbot.wait(300)
     assert _zapisy_faktury(watek) == []
 
 def test_wynik_nierozstrzygniety_blokuje_wystawienie_i_nie_ponawia_sam(qtbot, kreator, pomost_zadan):
@@ -166,18 +174,35 @@ def test_sprawdzenie_stanu_gdy_serwer_wykonal_polecenie_pokazuje_numer_i_zamyka_
     assert nr_ksef and f"Numer KSeF: {nr_ksef}" in dialog.komunikaty_testu[0]
     assert len(_zapisy_faktury(watek)) == 1, "numer z dziennika, bez ponowienia zapisu"
 
-def test_zakonczone_bez_wpisu_o_wystawieniu_zostawia_zdanie_bez_numeru(qtbot, kreator, pomost_zadan):
+@pytest.mark.parametrize("watek_gotowy", [[_NABYWCA_NIP]], indirect=True)
+def test_zakonczone_bez_wpisu_o_wystawieniu_mowi_ze_faktury_nie_potwierdzono(qtbot, kreator, pomost_zadan):
+    """R183#1: prawdziwa odmowa art. 9a (`sprawdz_przed_numerem` w faktury/wystaw.py, przed numerem)
+    przy zerwanym łączu. Serwer zapisuje rezerwację i zakończenie z wynikiem „blad”, bez wpisu o
+    wystawieniu, a `stan` podaje to jako „zakonczone”. Kreator nie może z tego wnioskować, że faktura
+    powstała. NIP nabywcy jest na liście `nip_pracodawcow` configu testu, więc stop 9a odmawia."""
     dialog, watek = kreator
-    _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan)
-    watek.lacze.stan = lambda podmiot, command_id: {"stan": "zakonczone", "wpisy": []}
+    command_id = _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan)
+    conn = sqlite3.connect(watek.lacze.sciezka_bazy)
+    try:
+        dziennik = conn.execute(
+            "SELECT operacja, dane_po FROM dziennik_zdarzen WHERE command_id = ? ORDER BY id", (command_id,)
+        ).fetchall()
+    finally:
+        conn.close()
+    assert dziennik[-1][0] == OPERACJA_ZAKONCZENIA
+    assert json.loads(dziennik[-1][1])["wynik"] == "blad"
+    assert not {operacja for operacja, _dane in dziennik} & set(kreator_modul._OPERACJE_WYSTAWIENIA)
 
-    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=15000):
+    with qtbot.waitSignal(watek.stan_polecenia, timeout=15000):
         dialog._przycisk_sprawdz_stan.click()
+    qtbot.waitUntil(lambda: "NIE potwierdzono" in dialog._etykieta_siec.text(), timeout=5000)
 
-    assert "ZOSTAŁA wystawiona" in dialog._etykieta_siec.text()
+    assert "ZOSTAŁA wystawiona" not in dialog._etykieta_siec.text()
+    assert "Przerwane wysyłki" in dialog._etykieta_siec.text()
     assert dialog.result() != QDialog.DialogCode.Accepted
     assert dialog._przycisk_wystaw.isEnabled() is False
     assert dialog.komunikaty_testu == []
+    assert dialog.wystawione_testu == []
 
 def test_wpis_o_wystawieniu_bez_odczytu_numeru_zostawia_zdanie_bez_numeru(qtbot, kreator, pomost_zadan):
     dialog, watek = kreator
@@ -322,3 +347,71 @@ def test_serwer_w_trakcie_wykonywania_zostawia_blokade(qtbot, kreator, pomost_za
     assert "nadal wykonuje" in dialog._etykieta_siec.text()
     assert dialog._przycisk_wystaw.isEnabled() is False
     assert dialog._przycisk_sprawdz_stan.isHidden() is False
+
+@pytest.fixture
+def kreator_dowolny_watek(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client):
+    return _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client)
+
+def test_w_trakcie_wysylki_anuluj_i_zamkniecie_nie_przerywaja_wysylki(qtbot, kreator_dowolny_watek, monkeypatch):
+    """C097#6 i C096#6: od zlecenia wysyłki do odpowiedzi „Anuluj” jest wyłączone, a `reject`
+    (Esc, przycisk, zamknięcie okna) nic nie zamyka i mówi, że wysyłki nie da się przerwać.
+    Zlecenie zatrzymane atrapą, więc wysyłka trwa przez cały test."""
+    dialog, _watek = kreator_dowolny_watek
+    wyslane: list[object] = []
+    monkeypatch.setattr(dialog._kontekst, "wyslij", lambda *a, **k: wyslane.append(a[1]))
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(kreator_modul.QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[2]))
+
+    dialog._przycisk_wystaw.click()
+
+    assert wyslane == [kreator_modul._POL_WYSTAW]
+    assert dialog._przycisk_anuluj.isEnabled() is False
+    dialog.reject()
+    assert len(ostrzezenia) == 1 and "nie da się przerwać" in ostrzezenia[0]
+
+def test_ponowienie_po_modalu_9a_wysyla_to_co_wlasciciel_potwierdzil(qtbot, kreator_dowolny_watek, monkeypatch):
+    """C097#5: ponowienie po art. 9a idzie tymi samymi danymi co potwierdzenie. Pola są
+    edytowalne w trakcie wysyłki, więc zmiana nazwy nabywcy nie może trafić do drugiego zlecenia."""
+    dialog, _watek = kreator_dowolny_watek
+    wyslane: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    monkeypatch.setattr(
+        dialog._kontekst, "wyslij", lambda *a, **k: wyslane.append((a[3:], k))
+    )
+    monkeypatch.setattr(kreator_modul.Modal9aDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+
+    dialog._przycisk_wystaw.click()
+    assert len(wyslane) == 1
+    dialog._pole_nazwa.setText("Inna Firma")
+
+    dialog._blad(kreator_modul._POL_WYSTAW, PodatkiError("art. 9a", kod="podatki.ryzyko_utraty_liniowego"))
+
+    assert len(wyslane) == 2
+    (args_1, kw_1), (args_2, kw_2) = wyslane
+    assert kw_1["potwierdzono_9a"] is False and kw_2["potwierdzono_9a"] is True
+    bez_flagi_1 = {k: v for k, v in kw_1.items() if k != "potwierdzono_9a"}
+    bez_flagi_2 = {k: v for k, v in kw_2.items() if k != "potwierdzono_9a"}
+    assert bez_flagi_1 == bez_flagi_2
+    assert args_1 == args_2
+
+def test_faktura_w_ksef_z_niedokonczonym_ksiegowaniem_nie_pokazuje_sukcesu(qtbot, kreator, pomost_zadan, monkeypatch):
+    """C097#4: serwer wysłał fakturę, a księgowanie padło (wpis `faktura_zaksiegowanie.nieudana`).
+    Okno nie może powiedzieć „Wystawiono fakturę” bez ostrzeżenia: ma napisać, że faktura jest
+    w KSeF, nie wysyłać jej drugi raz i wskazać „Dokończ księgowanie”."""
+    dialog, watek = kreator
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(kreator_modul.QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[2]))
+    _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan)
+    wpisy = [
+        {"id": 999998, "ts": "2026-03-01T10:00:00.000Z", "operacja": "faktura_wyslana_ksef",
+         "encja": "faktura_sprzedazy", "encja_id": None, "source": "gui", "reason": "test"},
+        {"id": 999999, "ts": "2026-03-01T10:00:01.000Z", "operacja": "faktura_zaksiegowanie.nieudana",
+         "encja": "faktura_sprzedazy", "encja_id": None, "source": "gui", "reason": "test"},
+    ]
+    watek.lacze.stan = lambda podmiot, command_id: {"stan": "zakonczone", "wpisy": wpisy}
+
+    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=15000):
+        dialog._przycisk_sprawdz_stan.click()
+
+    assert dialog.komunikaty_testu == [], "bez ostrzeżenia o zapisie nie ma sukcesu"
+    assert len(ostrzezenia) == 1
+    assert "NIE WYSTAWIAJ" in ostrzezenia[0] and "Dokończ księgowanie" in ostrzezenia[0]

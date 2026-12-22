@@ -62,8 +62,8 @@ def platnosci(request: Request) -> Response:
                 "wiersze": [
                     {
                         "nazwa": p.nazwa,
-                        # Kwota z tej kolumny idzie do przelewu: bez separatora tysięcy.
-                        "kwota": p.kwota_tekst if p.kwota is None else f"{kwota_do_przelewu(p.kwota)} {WALUTA}",
+                        # Kwota z tej kolumny idzie do przelewu: reszta po wpłatach, bez separatora tysięcy.
+                        "kwota": p.kwota_tekst if p.pozostalo is None else f"{kwota_do_przelewu(p.pozostalo)} {WALUTA}",
                         "zaplacono": kwota_lub_tekst(p.zaplacono, p.zaplacono_tekst),
                         "termin": p.termin,
                         "odbiorca": p.odbiorca or "—",

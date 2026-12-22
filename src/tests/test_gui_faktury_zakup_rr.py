@@ -14,11 +14,12 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QDialog
 
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
-from eliczydlo.gui.dialogi_vat_rr import WystawRRDialog, ZaplataRRDialog
+from eliczydlo.gui.dialogi_vat_rr import RolnikRRDialog, WystawRRDialog, ZaplataRRDialog
 from eliczydlo.gui.screens import faktury_zakup as ekran_modul
 from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -36,6 +37,7 @@ def _zapisz_config_z_adresem(tmp_path: Path) -> Path:
     (`cfg.firma_adres`), a program nie zgaduje brakującego adresu, więc bez tego pola wydruk odmawia."""
     plik = _zapisz_config(tmp_path)
     tekst = plik.read_text(encoding="utf-8")
+    tekst = tekst.replace("[dzialalnosc]\n", '[dzialalnosc]\nstatus_vat = "czynny"\n', 1)
     plik.write_text(
         tekst.replace('forma_prawna = "jdg"\n', 'forma_prawna = "jdg"\nadres = "ul. Testowa 1, 00-001 Testowo"\n', 1),
         encoding="utf-8",
@@ -90,6 +92,7 @@ def _zaloz_rolnika_i_fakture(cfg, sciezka_bazy) -> int:
             ilosc="10",
             cena="1000,00",
             zwiazane_z_dostawa=True,
+            dostawa_ciagla=False,
             klasa_jakosc="klasa I",
             kontekst=kontekst_testowy("okno RR: faktura"),
         )
@@ -161,6 +164,10 @@ def test_dialog_wystawienia_czeka_na_wybor_rolnika_z_listy(qtbot, watek_gotowy, 
     assert not dialog._ok.isEnabled()
     dialog._rolnik.setCurrentIndex(1)
     assert dialog._rolnik.currentData() == ekran._rolnicy[1].id
+    # Sam rolnik nie wystarcza: bez obu dat usługa nie ma daty, więc OK zostaje wyłączone.
+    assert not dialog._ok.isEnabled()
+    dialog._data_nabycia.setDate(QDate(2026, 4, 15))
+    dialog._data_wystawienia.setDate(QDate(2026, 4, 15))
     assert dialog._ok.isEnabled()
 
 
@@ -244,6 +251,34 @@ def test_odmowa_zaplaty_rr_zdejmuje_zaslone_i_odblokowuje_ekran(
     assert ekran._przycisk_rr_pdf.isEnabled()
 
 
+def test_dodanie_rolnika_z_wybrana_data_zapisuje_wiersz_w_bazie(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Okno wysyła do bazy datę oświadczenia z dialogu, a nie metodę `wartosc` (C108#2): po zatwierdzeniu
+    w tabeli `rolnik_ryczaltowy` stoi data wybrana w polu."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+
+    def _wypelnij_i_zatwierdz(self) -> QDialog.DialogCode:
+        self._nazwa.setText("Jan Kowalski")
+        self._adres.setText("Wieś 1, 00-001 Wieś")
+        self._pesel.setText("44051401458")
+        self._rachunek.setText(RACHUNEK_ROLNIKA)
+        self._data_oswiadczenia.setDate(QDate(2026, 1, 2))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(RolnikRRDialog, "exec", _wypelnij_i_zatwierdz)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_RR_ROLNIK, timeout=5000):
+        ekran._dodaj_rolnika_rr()
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT nazwa, data_oswiadczenia FROM rolnik_ryczaltowy").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [("Jan Kowalski", "2026-01-02")]
+
+
 def test_udane_wystawienie_rr_zdejmuje_zaslone_i_pokazuje_jedna_fakture(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
@@ -267,6 +302,7 @@ def test_udane_wystawienie_rr_zdejmuje_zaslone_i_pokazuje_jedna_fakture(
             "ilosc": "10",
             "cena": "1000,00",
             "zwiazane_z_dostawa": True,
+            "dostawa_ciagla": False,
         },
     )
 

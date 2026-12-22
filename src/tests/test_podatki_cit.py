@@ -101,6 +101,26 @@ _DOCHOD_PODATKOWY = _WYNIK_RACHUNKOWY + _SUMA_KOREKT
 #: 7 400 × 9% = 666,00 zł
 _PODATEK_9 = Decimal("666.00")
 
+#: Zamknięcie okresu wymaga odpisów bilansowych za każdą ratę z kwotą > 0 (`_wymagaj_kompletnych_ksiag`).
+#: Rata przypada od lutego (styczeń ma kwotę 0), więc przed zamknięciem księguje się jedenaście rat
+#: po 300,00 zł: luty, marzec i kwiecień–grudzień. 10 000 − 2 000 − 500 + 300 − 3 300 = 4 500,00 zł.
+_WYNIK_ROK_PO_ODPISACH = Decimal("4500.00")
+#: Korekta amortyzacyjna za jedenaście zaksięgowanych rat: 11 × (300 − 200) = 1 100,00 zł.
+#: 4 500 + (500 − 300 + 1 100) = 5 800,00 zł.
+_DOCHOD_ROK_PO_ODPISACH = Decimal("5800.00")
+
+
+def _zaksieguj_odpisy_do_zamkniecia(conn: sqlite3.Connection, srodek_id: int) -> None:
+    """Brakujące odpisy bilansowe przed zamknięciem: bez nich pieczęć się nie zapisze."""
+    for rata in uslugi_ksiegi.plan_amortyzacji(conn, srodek_id):
+        if rata.kwota_bilansowa > 0 and not rata.zaksiegowany:
+            uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+                conn,
+                kontekst=kontekst_testowy("odpis przed zamknięciem"),
+                srodek_trwaly_id=srodek_id,
+                miesiac=rata.miesiac,
+            )
+
 
 def _ustal_polityke(conn: sqlite3.Connection) -> None:
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
@@ -269,6 +289,7 @@ def _wpisz_roznice(conn: sqlite3.Connection, okres_id: int) -> tuple[int, int]:
         kwota=_PRZYCHOD_NIEPODATKOWY,
         opis="Umorzona pożyczka od wspólnika",
         podstawa_prawna="art. 12 ust. 4 ustawy o CIT",
+        charakter="przejsciowy",
     )
     return nkup_id, przychod_id
 
@@ -717,13 +738,14 @@ def test_wynik_rachunkowy_po_zamknieciu_rowna_sie_wynikowi_przed_zamknieciem(spo
     liczbę fałszywą, wyglądającą jak spółka bez obrotów, i podatek
     wyszedłby zerowy. Wynik liczy się z obrotów okresu z pominięciem
     dekretu przeksięgowania, więc po zamknięciu wychodzi ta sama liczba."""
-    cfg, conn, okres_id, _ = spolka
+    cfg, conn, okres_id, srodek_id = spolka
     _wpisz_roznice(conn, okres_id)
+    _zaksieguj_odpisy_do_zamkniecia(conn, srodek_id)
 
     zamkniecie = uslugi_ksiegi.zamknij_okres(
         conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_id
     )
-    assert zamkniecie.wynik_finansowy == _WYNIK_RACHUNKOWY
+    assert zamkniecie.wynik_finansowy == _WYNIK_ROK_PO_ODPISACH
 
     from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 
@@ -733,8 +755,8 @@ def test_wynik_rachunkowy_po_zamknieciu_rowna_sie_wynikowi_przed_zamknieciem(spo
     )
 
     dochod = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id)
-    assert dochod.wynik_rachunkowy == _WYNIK_RACHUNKOWY
-    assert dochod.dochod == _DOCHOD_PODATKOWY
+    assert dochod.wynik_rachunkowy == _WYNIK_ROK_PO_ODPISACH
+    assert dochod.dochod == _DOCHOD_ROK_PO_ODPISACH
     dochod.sprawdz()
 
 
@@ -743,8 +765,9 @@ def test_zamkniety_okres_nie_przyjmuje_nowej_korekty(spolka) -> None:
     fakcie zmieniałaby liczbę już złożoną. Pilnuje tego WYZWALACZ
     migracji 0037, nie warstwa usług — więc test wchodzi też surowym
     SQL-em, którego Python nie widzi."""
-    cfg, conn, okres_id, _ = spolka
+    cfg, conn, okres_id, srodek_id = spolka
     nkup_id, _ = _wpisz_roznice(conn, okres_id)
+    _zaksieguj_odpisy_do_zamkniecia(conn, srodek_id)
     uslugi_ksiegi.zamknij_okres(
         conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_id
     )

@@ -234,6 +234,7 @@ def faktury_zakup(request: Request) -> Response:
             "token_pull": operacje.nowy_token(),
             "token_zagraniczna": operacje.nowy_token(),
             "token_odliczenie_importu": operacje.nowy_token(),
+            "token_adres_dostawcy": operacje.nowy_token(),
             "token_kurs_nbp": operacje.nowy_token(),
             "token_wewnetrzny": operacje.nowy_token(),
             "token_anulowania_wewnetrznego": operacje.nowy_token(),
@@ -283,7 +284,7 @@ def pobierz_z_ksef(
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
-    return fragment_zadania(request, zadanie)
+    return fragment_zadania(request, zadanie, odnow_token="tok-pull")
 
 
 @router.post("/faktury-zakup/kurs-nbp")
@@ -405,7 +406,9 @@ def uzupelnij_kurs(
                 f"Netto w złotych dla KPiR: {wynik.netto_pln} zł."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, f"zakup_kurs:{faktura_id}", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"zakup_kurs:{faktura_id}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Uzupełnienie kursu", wynik, stan)
 
 
@@ -436,6 +439,7 @@ def dodaj_zagraniczna(
     towar_art17: str = Form(""),
     stawka_vat: str = Form(""),
     oswiadczenie_art17: str = Form(""),
+    adres_dostawcy: str = Form(""),
     potwierdzam_art_28b: str = Form(""),
 ) -> Response:
     """Faktura zagranicznego usługodawcy spoza KSeF: ta sama funkcja usługowa
@@ -489,6 +493,7 @@ def dodaj_zagraniczna(
                 towar_art17=towar_art17.strip() == "tak",
                 stawka_vat=stawka_vat.strip() or None,
                 oswiadczenie_art17=oswiadczenie_art17.strip() == "tak" if towar_art17.strip() == "tak" else None,
+                adres_dostawcy=adres_dostawcy.strip() or None,
                 potwierdzam_art_28b=potwierdzam_art_28b.strip() == "tak",
             )
             return {
@@ -499,8 +504,13 @@ def dodaj_zagraniczna(
                 )
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zagraniczny", token_operacji, wykonaj)
-    return odpowiedz_operacji(request, "Faktura zagraniczna (poza KSeF)", wynik, stan)
+        # Odmowa domeny wycofuje zapis (`transakcja`), więc token zwalniamy: poprawiony formularz tym samym tokenem się wykona.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_zagraniczny", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(
+        request, "Faktura zagraniczna (poza KSeF)", wynik, stan, odnow_token="tok-zagraniczna"
+    )
 
 
 @router.post("/faktury-zakup/zagraniczna-odliczenie")
@@ -539,9 +549,40 @@ def odliczenie_importu(
             return {"wynik": f"Prawo do odliczenia importu zapisane dla faktury zakupu id={faktura_id.strip()}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "zakup_zagraniczny_odliczenie", token_operacji, wykonaj
+            kon.ust, "zakup_zagraniczny_odliczenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Prawo do odliczenia importu", wynik, stan)
+    return odpowiedz_operacji(
+        request, "Prawo do odliczenia importu", wynik, stan, odnow_token="tok-odliczenie-importu"
+    )
+
+
+@router.post("/faktury-zakup/zagraniczna-adres")
+def adres_dostawcy_zakupu(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_id: str = Form(""),
+    adres: str = Form(""),
+) -> Response:
+    """Adres dostawcy (K_5B) faktury spoza KSeF, która go nie ma: ta sama funkcja co
+    `kpir zaksieguj adres-dostawcy` i adapter. Bez adresu JPK_PKPiR odmawia wiersza."""
+    if not faktura_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Podaj id faktury zakupu z komunikatu odmowy JPK.")
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Import usług")
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.uzupelnij_adres_dostawcy_zakupu(
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: adres dostawcy faktury {faktura_id.strip()}"),
+                faktura_id=int(faktura_id),
+                adres=adres,
+            )
+            return {"wynik": f"Adres dostawcy zapisany dla faktury zakupu id={faktura_id.strip()}."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_zagraniczny_adres", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Adres dostawcy (K_5B)", wynik, stan, odnow_token="tok-adres-dostawcy")
 
 
 def _odliczenie_importu(tekst: str) -> str | None:
@@ -586,8 +627,12 @@ def dodaj_dokument_wewnetrzny(
             )
             return {"wynik": wynik.opis}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dokument_wewnetrzny", token_operacji, wykonaj)
-    return odpowiedz_operacji(request, "Dokument wewnętrzny (VAT bez faktury)", wynik, stan)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dokument_wewnetrzny", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(
+        request, "Dokument wewnętrzny (VAT bez faktury)", wynik, stan, odnow_token="tok-wewnetrzny"
+    )
 
 
 @router.post("/faktury-zakup/dokument-wewnetrzny/anuluj")
@@ -1018,7 +1063,9 @@ def zaksieguj(
             )
             return {"wynik": _opis_zaksiegowania(wynik)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zaksieguj", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_zaksieguj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Zaksięgowanie faktury zakupu", wynik, stan)
 
 
@@ -1133,12 +1180,14 @@ def rr_wystaw(
     ilosc: str = Form(""),
     cena: str = Form(""),
     zwiazane_z_dostawa: str = Form(""),
+    dostawa_ciagla: str = Form(""),
 ) -> Response:
     """Wystawienie faktury VAT RR poza KSeF, bez księgowania. Ta sama usługa co CLI `rr wystaw`."""
     try:
         nabycie = _data_formularza(data_nabycia, "Dzień nabycia")
         wystawienie = _data_formularza(data_wystawienia, "Data wystawienia")
         zwiazane = _tak_nie(zwiazane_z_dostawa, "nabycie związane z dostawą")
+        ciagla = _tak_nie(dostawa_ciagla, "dostawa ciągła dłuższa niż miesiąc")
     except HTTPException as blad:
         return _odmowa_formularza(request, "Wystawienie faktury VAT RR", str(blad.detail))
     try:
@@ -1162,6 +1211,7 @@ def rr_wystaw(
                 ilosc=ilosc,
                 cena=cena,
                 zwiazane_z_dostawa=zwiazane,
+                dostawa_ciagla=ciagla,
             )
             return {"wynik": f"Wystawiono fakturę VAT RR {wynik.numer} (id {wynik.id})."}
 
@@ -1284,7 +1334,9 @@ def pomin(
             )
             return {"wynik": f"Faktura zakupu id {faktura_id} pominięta. Powód zapisany w dzienniku zdarzeń."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_pomin", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_pomin", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Pominięcie faktury zakupu", wynik, stan)
 
 
@@ -1301,7 +1353,9 @@ def cofnij_pominiecie(request: Request, faktura_id: int, token_operacji: str = F
             )
             return {"wynik": f"Pominięcie faktury zakupu id {faktura_id} cofnięte — faktura wraca do księgowania."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_cofnij_pominiecie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_cofnij_pominiecie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Cofnięcie pominięcia", wynik, stan)
 
 
@@ -1323,7 +1377,9 @@ def reprezentacja(
                 return {"wynik": f"Faktura zakupu id {faktura_id}: cofnięto oznaczenie reprezentacji."}
             return {"wynik": f"Faktura zakupu id {faktura_id} oznaczona jako reprezentacja. Koszt w KPiR wyniesie zero."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_reprezentacja", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_reprezentacja", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Oznaczenie reprezentacji", wynik, stan)
 
 
@@ -1350,7 +1406,9 @@ def zaplata_kasowa(
             )
             return {"wynik": f"Zapisano zapłatę spoza wyciągu za zakup id {faktura_id}. Dowód: wpis w dzienniku zdarzeń."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zaplata_kasowa", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_zaplata_kasowa", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
 
 

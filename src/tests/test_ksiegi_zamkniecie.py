@@ -37,6 +37,7 @@ import pytest
 
 from eliczydlo.ksiegi import osoba
 from eliczydlo.core import db
+from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.bledy import KsiegiError
@@ -475,6 +476,44 @@ def test_rozliczenie_odmawia_konta_spoza_820_i_801_bez_dekretu(spolka) -> None:
     assert conn.execute("SELECT count(*) FROM dekret").fetchone()[0] == dekrety_przed
 
 
+def test_polityka_od_dnia_zamknietego_okresu_odmawia_i_nie_rusza_pieczeci(spolka) -> None:
+    """Okresy 2027 i 2028 zamknięte pod polityką otwartą od 2027. Nowa polityka od
+    1.01.2028 odmawia.
+
+    Bez tej odmowy `ustal` domknąłby otwartą politykę dniem 31.12.2027, a pieczęć
+    okresu 2028 wskazuje ją po id: zamknięty rok liczyłby się inną regułą, bez śladu.
+    Ręcznie: okres 2028 kończy się 31.12.2028 (>= 1.01.2028), więc jest objęty."""
+    conn, okres_1, okres_2 = spolka
+    uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_1
+    )
+    uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie 2028"), okres_id=okres_2
+    )
+    polityka_2028 = uslugi_ksiegi.polityka_rachunkowosci(conn, na_dzien=_KONIEC_2028)
+    assert polityka_2028 is not None
+
+    with pytest.raises(ValueError, match="jest zamknięty"):
+        uslugi_ksiegi.ustal_polityke_rachunkowosci(
+            conn,
+            kontekst=kontekst_testowy("zmiana polityki"),
+            obowiazuje_od=_START_2028,
+            uchwala_data=date(2027, 12, 10),
+            uchwala_oznaczenie="Uchwała nr 1/2027",
+            zalacznik_sprawozdania="1",
+            wariant_rzis="porownawczy",
+            odroczony_podatek="pominiety",
+            amortyzacja_bilansowa="wlasna",
+            prog_istotnosci_rmk=Decimal("500.00"),
+            leasing="podatkowy",
+            rachunek_przeplywow="pominiety",
+        )
+
+    historia = uslugi_ksiegi.historia_polityki(conn)
+    assert [(p.id, p.obowiazuje_do) for p in historia] == [(polityka_2028.id, None)]
+    assert uslugi_ksiegi.pieczec_okresu(conn, okres_2)["polityka_id"] == polityka_2028.id
+
+
 def test_okres_wczesniejszy_niz_bilans_otwarcia_odmawia(spolka) -> None:
     """Fixture wpisał BO do okresu 2027. Okres 2026 otwarty PRZED nim dałby drugi BO na
     starcie: przy kapitale _KAPITAL = 5000,00 zł saldą kapitał liczyłby się jako 10000,00 zł.
@@ -509,3 +548,36 @@ def test_okres_wczesniejszy_niz_zamkniety_odmawia(spolka) -> None:
             data_do=date(2026, 12, 31),
         )
     assert exc.value.kod == "ksiegi.okres_przed_zamknietym"
+
+
+def _okres_o_id(conn: sqlite3.Connection, okres_id: int):
+    return next(o for o in uslugi_ksiegi.okresy(conn) if o.id == okres_id)
+
+
+def test_bilans_roku_bez_zamkniecia_poprzedniego_odmawia_a_po_zamknieciu_domyka_sie(spolka) -> None:
+    """Wynik 2027 to 1000,00 przychodu minus 400,00 usług = 600,00 zysku. Dopóki 2027 nie jest
+    zamknięty, ten wynik stoi na kontach wynikowych, a 860 jest puste. Bilans 2028 bierze z 2027
+    tylko salda bilansowe: aktywa 130 = 6230,00 i 222 = 92,00, czyli 6322,00; pasywa 800 = 5000,00,
+    210 i 221 razem 722,00, czyli 5722,00. Różnica 600,00 to wynik 2027, więc program ma odmówić.
+    Odmowa dotyczy też bilansu próbnego w środku 2028 roku, bo wynik poprzedni jest tak samo poza bilansem.
+    Po zamknięciu 2027 wynik wchodzi na 860 jako saldo pasywów i bilans 2028 domyka się na 6322,00."""
+    conn, okres_1, okres_2 = spolka
+
+    with pytest.raises(KsiegiError) as exc:
+        ksiegi_sprawozdanie.sporzadz(conn, okres=_okres_o_id(conn, okres_2))
+    assert exc.value.kod == "ksiegi.poprzedni_okres_niezamkniety"
+    assert "600" in str(exc.value)
+
+    with pytest.raises(KsiegiError) as exc:
+        ksiegi_sprawozdanie.sporzadz(
+            conn, okres=_okres_o_id(conn, okres_2), na_dzien=date(2028, 6, 30)
+        )
+    assert exc.value.kod == "ksiegi.poprzedni_okres_niezamkniety"
+
+    uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_1
+    )
+    spr = ksiegi_sprawozdanie.sporzadz(conn, okres=_okres_o_id(conn, okres_2))
+    assert spr.suma_aktywow == Decimal("6322.00")
+    assert spr.suma_pasywow == Decimal("6322.00")
+    assert spr.zgadza_sie

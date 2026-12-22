@@ -96,10 +96,13 @@ wołający:
   `korekty-vat pojazd` (`uslugi.korekty_vat.wejscie_pojazdu`). Udział 100 %
   wymaga przewozu co najmniej 10 osób łącznie z kierowcą albo wyłącznego użycia
   do działalności potwierdzonego ewidencją przebiegu; bez tego program odmawia.
+  Każdy wiersz niesie rodzaj: `nabycie` (zakup pojazdu; zmiana wykorzystania daje korektę z art. 90b)
+  albo `wydatek` (np. paliwo; odliczenie z wejścia, bez tej korekty).
   Pozostałe wydatki na pojazd idą z połową VAT. Tabela `rejestr_vat_pojazd`
-  (migracja 0164) przechowuje udział. Obowiązek informacji VAT-26 (art. 86a ust. 12) ma tylko pojazd
-  z udziałem 100 %, z ewidencją przebiegu i bez przewozu 10 osób (ust. 3 pkt 1 lit. b). Termin liczy `termin_vat26`:
-  do 25. dnia miesiąca po pierwszym wydatku, a gdy to sobota, niedziela albo
+  (migracja 0164) przechowuje udział, a numer rejestracyjny albo VIN (migracja 0335) identyfikuje auto,
+  bo wpis jest po fakturze. Obowiązek informacji VAT-26 (art. 86a ust. 12) ma tylko pojazd
+  z udziałem 100 %, z ewidencją przebiegu i bez przewozu 10 osób (ust. 3 pkt 1 lit. b). Termin liczy `termin_vat26`,
+  jeden na numer pojazdu, od pierwszego wydatku: do 25. dnia miesiąca po nim, a gdy to sobota, niedziela albo
   święto, do najbliższego dnia roboczego (art. 115 Ordynacji); nie później niż
   przesłanie JPK za ten miesiąc. Terminy idą do skrzynki i do `korekty-vat vat26`.
   `zasilanie_zakup_pojazdu` to ta sama reguła w postaci funkcji bez zapisu
@@ -176,9 +179,9 @@ wołający:
 Dzień wpływu zakupu z KSeF to dzień przydzielenia numeru KSeF (`data_nadania_numeru`, art.
 106na ust. 3 ustawy o VAT), a nie moment przyjęcia do systemu. Okres odliczenia to późniejszy
 z miesiąca wpływu i miesiąca wykonania (`data_wykonania`: P_6, a przy OkresFa koniec P_6_Do;
-bez obu wykonanie w dniu wystawienia). Wykonanie więcej niż trzy okresy po wpływie daje odmowę
-`rejestr_vat.okres_po_trzech_okresach` (art. 86 ust. 11). Zakup spoza KSeF zostaje przy dniu
-przyjęcia.
+bez obu wykonanie w dniu wystawienia). Wykonanie kilka okresów po wpływie nie odmawia wpisu: prawo
+powstaje w okresie wykonania (art. 86 ust. 10), a art. 86 ust. 11 dotyczy tylko odliczenia
+spóźnionego. Zakup spoza KSeF zostaje przy dniu przyjęcia.
 
 ## WNT, import towarów (art. 33a) i dowody wywozu
 
@@ -350,14 +353,21 @@ jako SprzedazWiersz z `TypDokumentu` RO, `BFK` i `NrKontrahenta` BRAK.
 
 Faktura do paragonu (`faktury wystaw --fp`, pole „faktura do paragonu” w kreatorze)
 dostaje w rejestrze `TypDokumentu` FP. Sprzedaż jest już w raporcie kasy, więc wiersz
-FP zostaje w ewidencji, ale nie wchodzi do sum K_xx ani P_38. Bez NIP nabywcy FP
-jest odmową (art. 106b ust. 5 ustawy o VAT).
+FP zostaje w ewidencji, ale nie wchodzi do sum K_xx ani P_38. Konsument bez NIP
+(`brak_id`) dostaje FP; nabywca zagraniczny (`vat_ue`, `nr_id`) to odmowa (art. 106b ust. 5 ustawy o VAT
+dotyczy faktury na rzecz podatnika).
 
 Próg zwolnienia z obowiązku kas (`KASY_LIMIT_SPRZEDAZY_KONSUMENTOM`, 20 000 zł,
 DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) to ostrzeżenie
 przy zapisie raportu: suma sprzedaży konsumentom (raporty RO i faktury do nabywców
 bez NIP) z roku poprzedniego ponad próg oznacza, że zwolnienie w bieżącym roku nie
 przysługuje. Suma liczy tylko to, co wpisano w programie.
+
+Błędny raport kasy: z otwartego miesiąca usuwa się go (`raport-kasy-usun`, ślad w dzienniku).
+Z zamkniętego miesiąca usunąć się go nie da, więc wpisuje się storno (`raport-kasy-storno NUMER --data`,
+migracja 0352): nowy wiersz RO z kwotami ze znakiem minus w miesiącu daty storna. Oryginał zostaje,
+a `koryguje_dowod` wiąże oba wiersze. Raport ma co najwyżej jedno storno, a storno nie da się stornować.
+Zapis RO i storno idą do `dziennik_zdarzen` w tej samej transakcji.
 
 ## Dostawa towaru od podatnika bez siedziby w Polsce (art. 17 ust. 1 pkt 5, `rejestr_vat/towar_art17.py`)
 

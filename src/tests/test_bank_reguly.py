@@ -30,7 +30,7 @@ from eliczydlo.podatki import mikrorachunek, wplaty
 from eliczydlo.uslugi import bank as uslugi_bank
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_bank_mt940 import PRZYKLAD_PROSTY
-from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
+from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
 
 #: Rachunek składkowy ZUS configu testowego (cyfry z fixture ekranu
 #: Rachunki bankowe; rozpoznanie porównuje cyfry, nie waliduje klucza).
@@ -45,6 +45,7 @@ def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    _rachunek_wlasny(polaczenie, "PL0", "PLN")
     yield polaczenie
     polaczenie.close()
 
@@ -153,23 +154,28 @@ def test_tytul_jpk_v7k_bez_okresu_kwartalu_daje_rodzaj_bez_okresu():
     )
 
 
-def test_tytul_kwartalny_bez_symbolu_vat_nie_wnosi_rodzaju_ni_okresu():
-    """Okres kwartału przy zaliczce miesięcznej (PIT, CIT) to ten sam błąd
-    zapisu, co `26K1`: kwartalna dopłata zapisana jako zaliczka miesięczna
-    nie dostaje ani rodzaju, ani okresu — postać dwucyfrowa `26K03` (wzór MF
-    z objaśnień) zatrzymuje odczyt tak samo jak skrócona `26K1`. Kwartalna
-    wpłata istnieje tylko po stronie VAT (Dz.U. 2026 poz. 1263, art. 103
-    ust. 2 — cytat w test_tytul_jpk_v7k_kwartalny_daje_vat_i_miesiac_
-    trzeciego_kwartalu), a zaliczki PIT i CIT płaci się miesięcznie."""
+def test_tytul_kwartalny_cit_nie_daje_rodzaju_ni_okresu():
+    """Program nie liczy kwartalnych zaliczek CIT (`podatki/cit.py` nie zna sposobu wpłacania), więc tytuł CIT
+    z okresem kwartału nie daje ani rodzaju, ani okresu: zatrzymuje odczyt tak samo jak skrócona postać `26K1`."""
     assert bank_reguly._z_tytulu("Zaliczka CIT 26K03", podatek=True)[:2] == (None, None)
-    assert bank_reguly._z_tytulu("Zaliczka PPL 26K03 / NIP 1122003017", podatek=True)[:2] == (
-        None,
-        None,
-    )
     assert bank_reguly._z_tytulu("Zaliczka CIT za I kwartał 26K1", podatek=True)[:2] == (
         None,
         None,
     )
+
+
+def test_tytul_kwartalnej_zaliczki_pit_daje_okres_konca_kwartalu():
+    """Kwartalna zaliczka PIT (art. 44 ust. 6 ustawy o PIT) jest płatna za ostatni miesiąc kwartału. Tytuł
+    `PPL 26K03` (III kwartał) daje rodzaj `zaliczka_pit` i okres 2026-09 (3 × 3), a `PIT 26K01` (skala) daje 2026-03."""
+    assert bank_reguly._z_tytulu("Zaliczka PPL 26K03 / NIP 1122003017", podatek=True)[:2] == (
+        "zaliczka_pit",
+        "2026-09",
+    )
+    assert bank_reguly._z_tytulu("PIT 26K01 / NIP 1122003017", podatek=True)[:2] == (
+        "zaliczka_pit",
+        "2026-03",
+    )
+    assert bank_reguly._z_tytulu("PPL 26K1", podatek=True)[:2] == ("zaliczka_pit", "2026-03")
 
 
 def test_tytul_niejednoznaczny_nie_daje_niczego():
@@ -386,6 +392,25 @@ def test_propozycje_zawezaja_okresem_daty_waluty(cfg, conn):
 
 
 # --- decyzje użytkownika (usługi) ---------------------------------------
+
+
+def test_zatwierdzenie_podatku_z_rachunku_w_euro_odmawia_bez_wplaty(cfg, conn):
+    """Przelew 1073,00 z rachunku w euro to kwota w EUR. Wpłata podatku jest w złotych i program nie przelicza
+    kwot, więc zatwierdzenie odmawia: bez wpłaty i bez decyzji. Przed poprawką wpłata 1073,00 zł powstawała."""
+    _rachunek_wlasny(conn, "PL9", "EUR")
+    pozycja_id = _dodaj_pozycje(
+        conn,
+        rachunek_wlasny="PL9",
+        kwota=Decimal("-1073.00"),
+        opis="PPL 26M11 / NIP 1122003017",
+        kontrahent_rachunek=MIKRO,
+        data_waluty="2026-11-07",
+    )
+    with pytest.raises(BankError, match="nie przelicza kwot") as wyjatek:
+        uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=kontekst_testowy("przelew w euro"))
+    assert wyjatek.value.kod == "bank.propozycja_waluta"
+    assert wplaty.lista(conn) == []
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
 
 
 def test_zatwierdzenie_ppe_tworzy_zaliczke_ryczaltu(cfg, conn):
@@ -916,7 +941,7 @@ def test_tytul_z_okresem_rocznym_lub_kwartalnym_nie_daje_rodzaju_wplaty():
     """Uwaga 13: dopłata roczna albo kwartalna nie jest zaliczką miesięczną."""
     assert bank_reguly._z_tytulu("PIT-36L 26R", podatek=True)[0] is None
     assert bank_reguly._z_tytulu("CIT-8 26R", podatek=True)[0] is None
-    assert bank_reguly._z_tytulu("PPL 26K1", podatek=True)[0] is None
+    assert bank_reguly._z_tytulu("CIT 26K1", podatek=True)[0] is None
     assert bank_reguly._z_tytulu("PIT-36L 26M11", podatek=True)[:2] == (None, "2026-11")
 
 
@@ -1375,6 +1400,29 @@ def test_skladka_przy_zlozonym_pit36_skalowym_da_sie_usunac(cfg, conn):
     _zloz(conn, kanal="edeklaracje", rodzaj="PIT-36", okres="2026")
     _usun(cfg, conn, wplata_id)
     assert wplata_id not in _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+
+
+def test_pit28_blokuje_usuniecie_skladki_zdrowotnej_i_spolecznej(cfg, conn):
+    """PIT-28 odlicza składkę zdrowotną i składki społeczne właściciela kasowo w roku wpłaty, więc jego
+    złożenie blokuje usunięcie obu rodzajów wpłat z tego roku (zdrowotna 200,00 zł, społeczne 1000,00 zł)."""
+    zdrowotna = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_wplaty=date(2026, 3, 10), okres="2026-02", kwota=Decimal("200.00")
+    )
+    spoleczne = wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 3, 10),
+        okres="2026-02",
+        kwota=Decimal("1000.00"),
+    )
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-28", okres="2026")
+    for wplata_id in (zdrowotna, spoleczne):
+        with pytest.raises(NieprawidloweDaneError) as wyjatek:
+            _usun(cfg, conn, wplata_id)
+        assert wyjatek.value.kod == "podatki.wplata_zlozone_zeznanie"
+        assert "PIT-28 za 2026" in str(wyjatek.value)
+    assert zdrowotna in _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+    assert spoleczne in _id_wplat(conn, wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA)
 
 
 def test_zaliczka_cit_wchodzi_do_cit8_za_rok_poczatku_okresu_obrotowego(cfg, conn):

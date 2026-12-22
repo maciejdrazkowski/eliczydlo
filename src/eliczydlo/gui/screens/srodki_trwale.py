@@ -132,6 +132,7 @@ _SZEROKOSC_KOLUMNY: dict[int, int] = {
     6: 105,  # Odpis miesięczny
     7: 115,  # Dotychczasowe odpisy
     8: 115,  # Wartość netto
+    9: 115,  # Zbycie
 }
 
 
@@ -565,6 +566,7 @@ class EkranSrodkiTrwale(QWidget):
             data_przyjecia=dialog.data_przyjecia(),
             wartosc_poczatkowa=wartosc,
             stawka_amortyzacji_roczna=stawka,
+            rodzaj_stawki=dialog.rodzaj_stawki(),
             faktura_zakupu_id=dialog.faktura_zakupu_id(),
             metoda=dialog.metoda(),
             kategoria_samochodu=dialog.kategoria_samochodu(),

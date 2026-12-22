@@ -9,6 +9,7 @@ człowiek, a odmowę (warunek niespełniony, termin, nadpłata, brak imienia) wy
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
@@ -18,7 +19,7 @@ from eliczydlo.core.kwoty import kwota_groszy, parsuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import estonski as podatki_estonski
 from eliczydlo.web import formaty, operacje
-from eliczydlo.web.akcje import Wynik, uruchom
+from eliczydlo.web.akcje import Wynik, plik_po_operacji, uruchom
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
 
 router = APIRouter()
@@ -244,31 +245,6 @@ def zaplata(
     )
 
 
-@router.post("/estonski/wplata/cofnij")
-def wplata_cofnij(
-    request: Request,
-    token_operacji: str = Form(""),
-    podstawa_id: str = Form(""),
-    kwota: str = Form(""),
-) -> Response:
-    def wykonaj(kon: KontekstEkranu) -> Wynik:
-        pozycja = polecenia.cofnij_wplate_estonski(
-            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: estoński, cofnięcie wpłaty ryczałtu"),
-            podstawa_id=_liczba(podstawa_id, "pozycja"), kwota_zl=_liczba(kwota, "kwota"),
-        )
-        return Wynik((
-            (
-                f"Wpłata cofnięta: pozycja nr {pozycja.id}, zapłacono "
-                f"{formaty.kwota(kwota_groszy(pozycja.zaplacono_grosze))} z {formaty.kwota(kwota_groszy(pozycja.ryczalt_grosze))}."
-            ),
-        ))
-
-    return uruchom(
-        request, EKRAN, operacja="estonski_wplata_cofnij", tytul=_TYTUL, token=token_operacji,
-        wykonaj=wykonaj, odswiez=EKRAN.sciezka,
-    )
-
-
 @router.post("/estonski/cit8e")
 def cit8e(
     request: Request,
@@ -277,16 +253,18 @@ def cit8e(
     imie: str = Form(""),
     nazwisko: str = Form(""),
     data_wypelnienia: str = Form(""),
+    nadpisz: str = Form(""),
 ) -> Response:
-    def wykonaj(kon: KontekstEkranu) -> Wynik:
-        wynik = polecenia.cit8e_estonski(
+    """Plik CIT-8E oddaje się jako załącznik, jak PIT-8AR. Drugie pobranie za ten sam rok wymaga zaznaczonego
+    `nadpisz`: bez niego usługa odmawia, a strona pokazuje tę odmowę zamiast cicho zastąpić plik."""
+
+    def wykonaj(kon: KontekstEkranu) -> Path:
+        return polecenia.cit8e_estonski(
             kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: estoński, CIT-8E za {rok}"),
             rok=_liczba(rok, "rok"), imie=imie, nazwisko=nazwisko,
-            data_wypelnienia=_data(data_wypelnienia, "data wypełnienia"),
-        )
-        return Wynik((f"CIT-8E za {wynik.rok} zapisany i zwalidowany schematem: {wynik.sciezka.name}.",))
+            data_wypelnienia=_data(data_wypelnienia, "data wypełnienia"), nadpisz=bool(nadpisz.strip()),
+        ).sciezka
 
-    return uruchom(
-        request, EKRAN, operacja="estonski_cit8e", tytul=_TYTUL, token=token_operacji,
-        wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+    return plik_po_operacji(
+        request, EKRAN, tytul="CIT-8E (XML)", token=token_operacji, wykonaj=wykonaj, wroc=EKRAN.sciezka,
     )

@@ -29,7 +29,8 @@ from eliczydlo.bledy import VatUeError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
@@ -81,6 +82,18 @@ def informacja_wymagana(conn: sqlite3.Connection, okres: str) -> bool:
 
 def zlozona(conn: sqlite3.Connection, okres: str) -> bool:
     return _ostatnia_zlozona(conn, okres) is not None
+
+
+def korekta_wymagana(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy złożona informacja za `okres` przestała zgadzać się z rejestrem, czyli VAT-UEK do złożenia (art. 101 ustawy o VAT).
+
+    Porównanie to samo co w `generuj` dla VAT-UEK (BYŁO ze złożonej, JEST z rejestru), więc skrzynka nie pokazuje
+    korekty, której generowanie odmówiłoby z powodu braku zmian."""
+    zlozona_id = _ostatnia_zlozona(conn, okres)
+    if zlozona_id is None:
+        return False
+    jest = vat_dane.zbierz(conn, okres)
+    return bool(roznica_stanow(_pozycje_informacji(conn, zlozona_id), jest.pozycje))
 
 
 def generuj(
@@ -154,12 +167,17 @@ def generuj(
                 for klucz, kwota in jest.pozycje.items()
             ],
         )
-
-        def zapisz_plik() -> None:
-            katalog.mkdir(parents=True, exist_ok=True)
-            sciezka.write_bytes(xml)
-
-        po_zatwierdzeniu(conn, zapisz_plik)
+        # Plik idzie na dysk po commicie, atomowo, a wpis dziennika powstaje w tej samej transakcji co wiersz
+        # (`core.plik_wyniku`): przerwany zapis nie zostawia skrótu bez pliku ani pliku bez śladu.
+        zapisz_wpis_z_plikiem(
+            conn,
+            operacja="vat_ue_wygenerowana",
+            encja="vat_ue_informacja",
+            encja_id=informacja_id,
+            sciezka=sciezka,
+            bajty=xml,
+            dane_po={"okres": okres, "rodzaj": rodzaj},
+        )
 
     return WynikInformacji(
         okres=okres,
@@ -237,53 +255,13 @@ def stan(conn: sqlite3.Connection, okres: str) -> tuple[WpisInformacji, ...]:
     )
 
 
-def ustaw_posrednika(
-    conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_id: int, posrednik: bool
-) -> None:
-    """Oznacza fakturę WDT jako dostawę pośrednika w uproszczonej procedurze
-    trójstronnej (P_Dd=2). Flaga dotyczy wyłącznie WDT z numerem VAT UE
-    nabywcy; na innej fakturze to odmowa, nie cicha zmiana.
-
-    Flaga jest też w XML (`P_23`, adnotacje art. 136), więc po zapisaniu XML
-    nie zmienia się jej wartości: taka zmiana rozjechałaby rejestr VAT UE z
-    dokumentem, a poprawia się ją korektą."""
-    with operacja(conn, kontekst), transakcja(conn):
-        faktura = conn.execute(
-            "SELECT numer, nabywca_rodzaj_id, sciezka_xml, vat_ue_posrednik "
-            "FROM faktura_sprzedazy WHERE id = ?",
-            (faktura_id,),
-        ).fetchone()
-        if faktura is None:
-            raise VatUeError(f"Brak faktury sprzedaży id={faktura_id}.", kod="vat_ue.faktura_nieznana")
-        if faktura[2] is not None and bool(faktura[3]) != posrednik:
-            raise VatUeError(
-                f"Faktura {faktura[0]} ma zapisany XML, a P_23 w nim jest już ustawione: flagi "
-                "pośrednika nie zmienia się po wystawieniu.",
-                kod="vat_ue.posrednik_po_wystawieniu",
-            )
-        if posrednik:
-            ma_wdt = conn.execute(
-                "SELECT 1 FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? AND stawka_vat = '0 WDT' LIMIT 1",
-                (faktura_id,),
-            ).fetchone()
-            if ma_wdt is None or faktura[1] != "vat_ue":
-                raise VatUeError(
-                    f"Faktura {faktura[0]} nie jest WDT z numerem VAT UE nabywcy: flaga pośrednika "
-                    "dotyczy wyłącznie takiej dostawy (art. 136 ust. 1-2 ustawy o VAT).",
-                    kod="vat_ue.posrednik_nie_wdt",
-                )
-        conn.execute(
-            "UPDATE faktura_sprzedazy SET vat_ue_posrednik = ? WHERE id = ?",
-            (1 if posrednik else 0, faktura_id),
-        )
-
-
 def _sprawdz_przed_vat_ue(conn: sqlite3.Connection, okres: str, jest: vat_dane.StanInformacji) -> None:
     """Odmowy VAT-UE, zanim cokolwiek zostanie policzone albo zapisane."""
     if zlozona(conn, okres):
         raise VatUeError(
             f"Informacja VAT-UE za {okres} jest już złożona. Zmiany idą korektą "
-            "VAT-UEK (`vat-ue generuj --rodzaj VAT-UEK`), nie drugą VAT-UE.",
+            "VAT-UEK (`vat-ue generuj --rodzaj VAT-UEK`), nie drugą VAT-UE. Gdy urząd odrzucił złożenie, "
+            "oznacz je: `zlozenia status --id <id z zlozenia lista> --status odrzucone`.",
             kod="vat_ue.juz_zlozona",
         )
     _sprawdz_wykluczone(okres, jest)
@@ -318,9 +296,13 @@ def _podmiot(cfg: Konfiguracja) -> vat_xml.Podmiot:
 
 
 def _ostatnia_zlozona(conn: sqlite3.Connection, okres: str) -> int | None:
+    """Ostatnia informacja za okres, której złożenie nie jest oznaczone jako odrzucone: to ona jest stanem BYŁO.
+
+    Odrzucone złożenie (`zlozenia status --status odrzucone`) nie jest złożeniem: nie blokuje VAT-UE i nie wchodzi
+    do BYŁO, tak jak w `zlozono_warunkiem` dla pozostałych rejestrów."""
     wiersz = conn.execute(
-        "SELECT id FROM vat_ue_informacja WHERE okres = ? AND zlozenie_id IS NOT NULL "
-        "ORDER BY id DESC LIMIT 1",
+        "SELECT i.id FROM vat_ue_informacja AS i JOIN zlozenie AS z ON z.id = i.zlozenie_id "
+        "WHERE i.okres = ? AND z.status <> 'odrzucone' ORDER BY i.id DESC LIMIT 1",
         (okres,),
     ).fetchone()
     return None if wiersz is None else wiersz[0]

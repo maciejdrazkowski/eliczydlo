@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -60,21 +61,43 @@ class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
         parent: QWidget | None = None,
         rodzaj: str = "faktury",
         waluta: str = "PLN",
+        tryb_vat: str = "",
+        *,
+        tryb: str,
+        rownowartosc_zl: tuple[Decimal, Decimal, Decimal] | None = None,
     ) -> None:
+        # `tryb` bez wartości domyślnej: online wysyła od razu, offline24 tylko wystawia i dosyła później.
+        # Potwierdzenie miało zawsze mówić o natychmiastowej wysyłce, więc tryb musi być podany.
+        offline = tryb == "offline"
+        rownowartosc = ""
+        if rownowartosc_zl is not None:
+            netto_zl, vat_zl, brutto_zl = rownowartosc_zl
+            rownowartosc = (
+                f"Równowartość w zł po kursie VAT: netto {formatuj_kwote(netto_zl)} zł, "
+                f"VAT {formatuj_kwote(vat_zl)} zł, brutto {formatuj_kwote(brutto_zl)} zł\n"
+            )
         podatek_panstwa = None if isinstance(sumy, PodgladZaliczki) else sumy.vat_panstwa
         skutki = (
             f"Kontrahent: {nabywca_nazwa} (NIP {nabywca_nip})\n"
-            f"Kwota brutto: {formatuj_kwote(sumy.brutto)} {'zł' if waluta == 'PLN' else waluta}\n"
+            + (f"Status VAT sprzedawcy: {tryb_vat}\n" if tryb_vat else "")
+            + f"Kwota brutto: {formatuj_kwote(sumy.brutto)} {'zł' if waluta == 'PLN' else waluta}\n"
             + (f"W tym podatek państwa konsumenta: {formatuj_kwote(podatek_panstwa)}\n" if podatek_panstwa else "")
+            + rownowartosc
             + f"P_18A: {sumy.mpp_obowiazkowy_opis}\n"
             f"Środowisko: {srodowisko.upper()}\n"
-            "Wysyłka do KSeF jest NIEODWRACALNA — faktury nie da się wycofać."
+            + (
+                "Tryb: offline24 — faktura nie idzie do KSeF od razu, dosyłka najpóźniej następnego dnia roboczego.\n"
+                "Wystawienia faktury nie da się cofnąć."
+                if offline
+                else "Tryb: online — faktura idzie do KSeF od razu.\n"
+                "Wysyłka do KSeF jest NIEODWRACALNA — faktury nie da się wycofać."
+            )
         )
         super().__init__(
             parent,
-            f"Potwierdź wysyłkę {rodzaj} do KSeF",
+            f"Potwierdź {'wystawienie' if offline else 'wysyłkę'} {rodzaj}{' offline24' if offline else ' do KSeF'}",
             skutki=skutki,
-            napis_potwierdzenia="Wyślij fakturę do KSeF",
+            napis_potwierdzenia="Wystaw fakturę offline24" if offline else "Wyślij fakturę do KSeF",
         )
 
 

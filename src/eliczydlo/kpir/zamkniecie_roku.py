@@ -38,7 +38,6 @@ roku.py` sprawdza oba znaki wprost.
 
 from __future__ import annotations
 
-import csv
 import hashlib
 import json
 import sqlite3
@@ -51,6 +50,7 @@ from typing import Any
 from eliczydlo.bledy import KpirError
 
 from eliczydlo.core import db, dziennik
+from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import kolumny
 from eliczydlo.kpir import model as kpir_model
@@ -595,7 +595,7 @@ def eksportuj_zamkniecie_roku(conn: sqlite3.Connection, sciezka: Path) -> Path:
 
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        writer = pisarz_csv(f, lineterminator="\n")
         writer.writerow(
             [
                 "rok",

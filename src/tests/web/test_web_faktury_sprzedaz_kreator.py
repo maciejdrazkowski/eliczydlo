@@ -211,6 +211,44 @@ def test_brak_zal15_wiersza_przy_poz_id_to_400_a_nie_domyslne_nie(klient, csrf_s
 
 
 @DWA_TORY
+def test_kurs_nbp_przyciski_odswiezaja_token_po_odpowiedzi(klient, csrf_sesji, forma_prawna):
+    """Oba przyciski kursu NBP idą z jednym polem `token_kurs_nbp`. Po odpowiedzi ui.js daje nowy token
+    (`data-nowy-token-kurs`), bo kolejka odmawia tego samego tokenu przy innych danych (409). Bez tego drugie
+    pobranie (KPiR po VAT, inny dzień) dostawało odmowę. Oczekiwane: dwa przyciski z atrybutem i jedno pole tokenu."""
+    from pathlib import Path
+
+    import eliczydlo.web as pakiet_web
+
+    html = klient.get("/faktury-sprzedaz/nowa?rok=2026").text
+    assert html.count("data-nowy-token-kurs") == 2
+    assert len(re.findall(r'<input type="hidden" name="token_kurs_nbp" value="[^"]+">', html)) == 1
+    ui_js = (Path(pakiet_web.__file__).parent / "static" / "ui.js").read_text(encoding="utf-8")
+    assert 'hasAttribute("data-nowy-token-kurs")' in ui_js
+
+
+def test_kwota_w_walucie_faktury_pokazuje_kod_a_nie_zlote():
+    """Faktura w EUR na 1000,00: napis przy kwocie to „EUR”, nie „zł”. Ręcznie: 1000 → 1 000,00 (separator
+    U+202F); w złotych zostaje „zł”."""
+    assert kwota(Decimal("1000"), "EUR") == "1\u202f000,00 EUR"
+    assert kwota(Decimal("1000")) == "1\u202f000,00 zł"
+
+
+@DWA_TORY
+def test_podsumowanie_pokazuje_status_vat_sprzedawcy(klient, csrf_sesji, forma_prawna):
+    """Podsumowanie przed wysyłką nazywa status VAT, który wybrał człowiek. Bez wiersza „Status VAT sprzedawcy”
+    faktura zwolniona albo opodatkowana wyglądała tak samo na ekranie potwierdzenia."""
+    dane = _formularz(csrf_sesji)
+    for klucz in ("poz_stawka_vat", "poz_zalacznik_15"):
+        del dane[klucz]
+    dane.update(tryb_vat="vat", poz_id=["a", "b"], stawka_a="23", zal15_a="tak", stawka_b="zw", zal15_b="nie")
+
+    odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert "Status VAT sprzedawcy" in tekst_widoczny(odp.text)
+
+
+@DWA_TORY
 def test_dodaj_pozycje_zwraca_pusty_wiersz_z_nowym_identyfikatorem(klient, csrf_sesji, forma_prawna):
     pierwszy = klient.get("/faktury-sprzedaz/nowa/pozycja", params={"poz_id": ["r1"]})
     drugi = klient.get("/faktury-sprzedaz/nowa/pozycja", params={"poz_id": ["r1"]})
@@ -218,7 +256,7 @@ def test_dodaj_pozycje_zwraca_pusty_wiersz_z_nowym_identyfikatorem(klient, csrf_
     assert pierwszy.status_code == 200
     assert pierwszy.text.count('name="poz_nazwa"') == 1 and 'name="poz_id"' in pierwszy.text
     assert "Nazwa pozycji 2" in pierwszy.text
-    assert re.search(r'name="stawka_n\w+" value="zw" checked', pierwszy.text)
+    assert not re.search(r'value="zw" checked', pierwszy.text)  # stawka VAT nie ma wartości startowej
     assert re.search(r'name="poz_id" value="(n\w+)"', pierwszy.text).group(1) != re.search(  # type: ignore[union-attr]
         r'name="poz_id" value="(n\w+)"', drugi.text
     ).group(1)
@@ -826,3 +864,68 @@ def test_wsto_bez_stawki_panstwa_odmawia_w_wystawieniu_przed_numerem(
     assert "brak stawki VAT państwa konsumenta (DE)" in zadanie.wynik["blad"]
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
+
+@DWA_TORY
+def test_kurs_vat_przy_wdt_szuka_dnia_wystawienia_a_nie_dostawy(klient, csrf_sesji, ustawienia, forma_prawna):
+    """WDT (stawka „0 WDT” na wierszu `stawka_<id>`): dostawa 30.10.2026, faktura 05.11.2026 w EUR. Obowiązek VAT
+    powstaje z chwilą wystawienia (art. 20 ust. 1 ustawy o VAT), więc kurs VAT jest z 05.11.2026 (art. 31a ust. 1 i 2),
+    a zlecenie niesie `na_dzien` 2026-11-05. Bez poprawki trasa czytała listę `poz_stawka_vat`, której kreator nie
+    wysyła, więc WDT nie było i zlecenie miało 2026-10-30."""
+    dane = {
+        "csrf": csrf_sesji,
+        "token_kurs_nbp": "token-kurs-nbp-0123456789",
+        "rodzaj": "vat",
+        "waluta": "EUR",
+        "data_wystawienia": "2026-11-05",
+        "data_sprzedazy": "2026-10-30",
+        "usluga_budowlana": "nie",
+        "poz_id": ["a"],
+        "stawka_a": "0 WDT",
+    }
+    odp = klient.post("/faktury-sprzedaz/kurs-nbp", data=dane)
+    assert odp.status_code == 200, odp.text
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry == {"waluta": "EUR", "na_dzien": "2026-11-05"}
+
+
+@DWA_TORY
+def test_sprawdzenie_nip_na_kreatorze_odswieza_token_po_odpowiedzi(klient, csrf_sesji, forma_prawna):
+    """Drugie sprawdzenie NIP na tym samym ekranie idzie z nowym tokenem. Kolejka odmawia tego samego tokenu przy
+    innych danych (`kolejka.konflikt_tokenu`, 409), więc bez odswieżenia drugi NIP dostawał odmowę. Formularz niesie
+    `data-nowy-token`, a `ui.js` podstawia nowy token po odpowiedzi htmx."""
+    from pathlib import Path
+
+    import eliczydlo.web as pakiet_web
+
+    html = klient.get("/faktury-sprzedaz/nowa?rok=2026").text
+    formularz = re.search(r'<form method="post" action="/kontrahenci/sprawdz-nip"[^>]*>', html)
+    assert formularz is not None and "data-nowy-token" in formularz.group(0)
+    ui_js = (Path(pakiet_web.__file__).parent / "static" / "ui.js").read_text(encoding="utf-8")
+    assert 'addEventListener("htmx:afterRequest"' in ui_js
+
+
+@DWA_TORY
+def test_podsumowanie_waluty_pokazuje_rownowartosc_w_zlotych_po_kursie_vat(klient, csrf_sesji, forma_prawna):
+    """C259#3: podsumowanie faktury w EUR podaje równowartość w zł po kursie VAT z formularza. Ręcznie: 2 szt. po
+    500,00 EUR to 1000,00 EUR netto przy stawce 0 % WDT, czyli VAT 0,00; kurs 4,2500 daje 4250,00 zł netto."""
+    dane = _formularz(
+        csrf_sesji,
+        waluta="EUR",
+        tryb_vat="vat",
+        poz_stawka_vat=["0 WDT", "zw"],
+        nabywca_kod_kraju="DE",
+        nabywca_rodzaj_id="vat_ue",
+        vat_ue_posrednik="nie",
+        nabywca_nip="123456789",
+        kurs_vat="4,2500",
+        tabela_vat="172/A/NBP/2026",
+        data_publikacji_vat="2026-09-30",
+        kurs_pit="4,2600",
+        tabela_pit="172/A/NBP/2026",
+        data_publikacji_pit="2026-09-30",
+    )
+    odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert 'id="rownowartosc-zl"' in odp.text
+    assert "netto 4\u202f250,00 zł, VAT 0,00 zł, brutto 4\u202f250,00 zł" in odp.text

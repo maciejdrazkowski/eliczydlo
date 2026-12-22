@@ -141,6 +141,25 @@ def test_zmiana_wplat_w_roku_odmawia(tmp_path):
     finally:
         conn.close()
     assert blad.value.kod == uslugi_ryczalt.KOD_PIT28_XML_SPOSOB
+
+
+def test_zeznanie_xml_za_rok_rozpoczecia_dzialalnosci_w_trakcie_roku(tmp_path):
+    # Profil od 1.03.2026: styczeń i luty nie mają profilu i nie wchodzą do sposobu wpłat. Przed poprawką
+    # zeznanie odmawiało "Żaden profil podatkowy nie obejmuje dnia 2026-01-01". Przychód 10 000 zł po 12 % (poz. 30).
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    try:
+        oznacz_podmiot(conn)
+        _profil(conn, od=date(2026, 3, 1), do=None, wplaty="miesieczna")
+        # Składka właściciela zaczyna się z działalnością: styczeń i luty nie mają wpłat ani profilu.
+        zasiej_zus_wlasciciela(conn, rok=ROK, pominiete_miesiace=(1, 2))
+        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
+        wynik = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+    finally:
+        conn.close()
+    assert _pozycje(wynik.sciezka)["P_30"] == "10000.00"
     assert not _plik(cfg).exists()
 
 

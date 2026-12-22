@@ -198,7 +198,7 @@ switch ($Krok) {
         Remove-Item Env:ELICZYDLO_REJESTR
 
         # Okno na tym configu, wtyczka offscreen: żyje co najmniej $SekundyOkna
-        # sekund, a w nowym gui.log nie ma wpisu CRITICAL (log ze startu bez
+        # sekund, a w nowym gui.log jest wpis o pokazaniu okna i nie ma CRITICAL (log ze startu bez
         # configu, skopiowany do dzienników, usunięty, żeby go nie mieszać).
         Get-ChildItem -Path $katalogLogow -Filter 'gui.log*' | Remove-Item -Force
         $wynik = Uruchom-Okno $wartoscZmiennej 'offscreen' $null $katalogLogow
@@ -206,6 +206,7 @@ switch ($Krok) {
         $dziennik = Odczytaj-Dziennik $katalogLogow
         Wymagaj ($null -ne $dziennik) "okno założyło gui.log obok configu"
         Wymagaj ($dziennik.Tresc -notmatch 'CRITICAL') "gui.log nie ma wpisu CRITICAL"
+        Wymagaj ($dziennik.Tresc -match 'Okno główne pokazane') "gui.log ma wpis, że okno główne się pokazało (sam żywy proces to za mało)"
     }
 
     'nawierzch' {
@@ -222,7 +223,14 @@ switch ($Krok) {
         $wartoscUzytkownika = Join-Path $env:RUNNER_TEMP 'config-uzytkownika\config.toml'
         [Environment]::SetEnvironmentVariable($ZmiennaConfig, $wartoscUzytkownika, 'User')
 
+        # Obca migracja w katalogu programu znika po instalacji na wierzch ([InstallDelete] w
+        # instalator.iss). Zostawiona pozwalałaby starszemu programowi otworzyć nowszą bazę.
+        $obcaMigracja = Join-Path $katalogProgramu '_internal\eliczydlo\core\migrations\9999_obca.sql'
+        New-Item -ItemType Directory -Force -Path (Split-Path $obcaMigracja) | Out-Null
+        Set-Content -Path $obcaMigracja -Value '-- obca migracja'
+
         Uruchom-Instalator $Instalator 'nawierzch.log'
+        Wymagaj (-not (Test-Path $obcaMigracja)) "obca migracja zostaje po instalacji na wierzch: $obcaMigracja"
 
         Sprawdz-Pliki
         $wartoscPo = [Environment]::GetEnvironmentVariable($ZmiennaConfig, 'User')

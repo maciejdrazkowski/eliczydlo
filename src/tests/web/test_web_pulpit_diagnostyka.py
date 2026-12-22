@@ -209,6 +209,22 @@ def test_pulpit_inny_rok_z_wpisami_nie_pokazuje_kompletnosci(klient, csrf_sesji,
     assert NAPIS_LUK_NIE_LICZONYCH in tekst
 
 
+def _tag_formularza(html: str, akcja: str) -> str:
+    """Otwierający znacznik `<form>` z podaną `action`, bez reszty strony."""
+    poczatek = html.index(f'action="{akcja}"')
+    return html[html.rfind("<form", 0, poczatek) : html.index(">", poczatek)]
+
+
+def test_formularze_zlecen_na_pulpicie_odnawiaja_token(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Biała lista i integralność bazy dostają nowy token po każdej odpowiedzi (`data-nowy-token`, `ui.js`).
+    Bez tego drugie sprawdzenie NIP-u idzie tym samym tokenem, który kolejka zapamiętała z pierwszym, więc
+    dostaje 409, a przycisk integralności oddaje wynik pierwszego wywołania."""
+    html = klient.get("/?rok=2026").text
+
+    assert "data-nowy-token" in _tag_formularza(html, "/zadania/biala-lista")
+    assert "data-nowy-token" in _tag_formularza(html, "/pulpit/integralnosc")
+
+
 def test_pulpit_liczy_terminy_z_dnia_zegara_strony_a_nie_z_zegara_komputera(
     klient, csrf_sesji, ustawienia, zegar, monkeypatch
 ):

@@ -372,14 +372,16 @@ i sam powrót venva nie wystarczy: bazę trzeba odtworzyć ze zrzutu sprzed migr
 migruj` robi zrzut `VACUUM INTO` przed migracją, wypisuje jego ścieżkę i zapisuje ją w dzienniku
 zdarzeń (zrzut ląduje w `dane/backup/`, czyli w `/var/lib/eliczydlo/dane/backup/`). Odtworzenie gubi
 zapisy wykonane po migracji, więc zanim je zrobisz, upewnij się, że takie dane nie są już potrzebne.
-Przy zatrzymanych usługach:
+Przy zatrzymanych usługach i timerach. Timery kopii i pobierania z KSeF uruchamiają jednostki, które otwierają bazę,
+więc zatrzymujesz je przed podmianą (inaczej proces trzymający starą bazę zapisałby w usuniętym `-wal`), a po
+odtworzeniu uruchamiasz z powrotem:
 
 ```bash
-systemctl stop eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service
+systemctl stop eliczydlo-zdalne.slice "eliczydlo-backup-$NIP.timer" "eliczydlo-ksef-pull-$NIP.timer" "eliczydlo-backup-$NIP.service" "eliczydlo-ksef-pull-$NIP.service" eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service
 rm -f /var/lib/eliczydlo/dane/eliczydlo.db-wal /var/lib/eliczydlo/dane/eliczydlo.db-shm
 install -o eliczydlo -g eliczydlo -m 0660 /var/lib/eliczydlo/dane/backup/eliczydlo-NIP-ZRZUT.db /var/lib/eliczydlo/dane/eliczydlo.db
 stat -c %a /var/lib/eliczydlo/dane/eliczydlo.db
-systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service
+systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service "eliczydlo-backup-$NIP.timer" "eliczydlo-ksef-pull-$NIP.timer"
 ```
 
 `install` a nie `cp`: zrzut `VACUUM INTO` powstaje z trybem 0640, a web po takim odtworzeniu straciłby

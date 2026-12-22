@@ -98,23 +98,70 @@ def kody_gtu(kody: str | Iterable[str]) -> frozenset[str]:
     return wynik
 
 
-def gtu_i_tp_faktury(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> tuple[frozenset[str], bool]:
-    """GTU i TP zapisane przy wystawieniu faktury. Dokończenie zasila rejestr właśnie nimi.
+def _napis_gtu(kody: frozenset[str]) -> str:
+    return ",".join(sorted(kody)) or "brak"
 
-    Odmowa, gdy ich nie zapisano (faktura sprzed migracji 0316): wartość domyślna zgadywałaby
-    oznaczenia, które trafiają do JPK_V7M."""
+
+def gtu_i_tp_faktury(
+    conn: sqlite3.Connection,
+    faktura_sprzedazy_id: int,
+    *,
+    gtu: frozenset[str] | None = None,
+    tp: bool | None = None,
+) -> tuple[frozenset[str], bool]:
+    """GTU i TP, którymi dokończenie zasila rejestr VAT. Tylko odczyt: zapis robi `zapisz_gtu_i_tp`.
+
+    `None` znaczy: nie podano. Oznaczenia zapisane przy wystawieniu obowiązują, a podane inne niż
+    zapisane to odmowa: rejestr i JPK_V7M poszłyby z wartościami, których nie ma na fakturze.
+    Faktura bez zapisanych oznaczeń (NULL, wystawiona przed migracją 0316) bierze podane; brak
+    któregokolwiek z dwóch to odmowa, bo program nie zgaduje oznaczeń trafiających do JPK_V7M."""
     wiersz = conn.execute(
         "SELECT numer, gtu, tp FROM faktura_sprzedazy WHERE id = ?", (faktura_sprzedazy_id,)
     ).fetchone()
     if wiersz is None:
         raise VatJpkError(f"Brak faktury sprzedaży id={faktura_sprzedazy_id}", kod="rejestr_vat.faktura_nieznana")
-    if wiersz[1] is None or wiersz[2] is None:
+    numer = wiersz[0]
+    zapisane_gtu = None if wiersz[1] is None else kody_gtu(wiersz[1])
+    zapisane_tp = None if wiersz[2] is None else bool(wiersz[2])
+
+    gtu_wynik = zapisane_gtu if zapisane_gtu is not None else gtu
+    tp_wynik = zapisane_tp if zapisane_tp is not None else tp
+    if gtu_wynik is None or tp_wynik is None:
+        brakuje: list[str] = []
+        if gtu_wynik is None:
+            brakuje.append("GTU")
+        if tp_wynik is None:
+            brakuje.append("TP")
         raise VatJpkError(
-            f"Faktura {wiersz[0]} nie ma zapisanych GTU i TP: wystawiono ją przed zapisem tych pól. "
-            "Rejestr VAT nie przyjmie jej bez oznaczeń, a program ich nie zgaduje.",
+            f"Faktura {numer} nie ma zapisanych oznaczeń: {' i '.join(brakuje)}. Wystawiono ją przed zapisem "
+            "tych pól, a rejestr VAT nie przyjmie jej bez oznaczeń, których program nie zgaduje. "
+            "Podaj je przy dokończeniu: w wierszu poleceń `--gtu KODY` (`--gtu \"\"` znaczy: bez GTU) "
+            "i `--tp` albo `--no-tp`. Okno i strona pytają o to samo.",
             kod="rejestr_vat.gtu_nieznane",
         )
-    return kody_gtu(wiersz[1]), bool(wiersz[2])
+
+    roznice: list[str] = []
+    if zapisane_gtu is not None and gtu is not None and gtu != zapisane_gtu:
+        roznice.append(f"GTU zapisane {_napis_gtu(zapisane_gtu)}, podane {_napis_gtu(gtu)}")
+    if zapisane_tp is not None and tp is not None and tp != zapisane_tp:
+        roznice.append(f"TP zapisane {'tak' if zapisane_tp else 'nie'}, podane {'tak' if tp else 'nie'}")
+    if roznice:
+        raise VatJpkError(
+            f"Faktura {numer} ma oznaczenia zapisane przy wystawieniu, a podano inne: {'; '.join(roznice)}. "
+            "Obowiązują zapisane, program ich nie zmienia po fakturze. Pomiń opcje albo podaj zapisane wartości.",
+            kod="rejestr_vat.oznaczenia_sprzeczne",
+        )
+    return gtu_wynik, tp_wynik
+
+
+def zapisz_gtu_i_tp(conn: sqlite3.Connection, faktura_sprzedazy_id: int, gtu: frozenset[str], tp: bool) -> None:
+    """Zapis oznaczeń przy fakturze, której ich brakuje. Zapisane wcześniej zostają (COALESCE).
+
+    Wołać w tej samej transakcji co zasilenie rejestru, po `gtu_i_tp_faktury`."""
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET gtu = COALESCE(gtu, ?), tp = COALESCE(tp, ?) WHERE id = ?",
+        (",".join(sorted(gtu)), 1 if tp else 0, faktura_sprzedazy_id),
+    )
 
 
 def _dec(wartosc: object) -> Decimal:
@@ -286,11 +333,12 @@ def zasilanie_sprzedaz(
             if faktura["nabywca_rodzaj_id"] == "brak_id":
                 nabywca_czynny = 0
             else:
-                czynny = vat_kasowy.czynny_nabywca_z_wykazu(conn, faktura["nabywca_nip"])
+                czynny = vat_kasowy.czynny_nabywca_z_wykazu(conn, faktura["nabywca_nip"], data_wykonania)
                 if czynny is None:
                     raise VatJpkError(
                         f"Faktura {faktura['numer']} na metodzie kasowej: nie wiadomo, czy nabywca "
-                        "jest czynnym podatnikiem VAT (brak w wykazie). Od tego zależy termin 180 dni.",
+                        f"jest czynnym podatnikiem VAT na dzień dostawy {data_wykonania.isoformat()} (brak takiego "
+                        "sprawdzenia w wykazie). Od tego zależy termin 180 dni.",
                         kod="rejestr_vat.kasowa_nabywca_nieznany",
                     )
                 nabywca_czynny = 1 if czynny else 0
@@ -302,6 +350,12 @@ def zasilanie_sprzedaz(
                     data_wystawienia,
                     usluga_budowlana=bool(faktura["usluga_budowlana"]),
                     wewnatrzwspolnotowa_dostawa=wdt,
+                    usluga_art19a_5pkt4=bool(faktura["usluga_art19a_5pkt4"]),
+                    termin_platnosci=(
+                        date.fromisoformat(faktura["termin_platnosci"])
+                        if faktura["termin_platnosci"]
+                        else None
+                    ),
                 )
             )
         if faktura["seria"] == "FK":
@@ -482,10 +536,6 @@ def vat_nieodliczony(
         return kwota
     assert proporcja is not None
     return kwota - _zaokr(kwota * proporcja)
-
-
-def _miesiace_miedzy(poczatek: date, koniec: date) -> int:
-    return (koniec.year - poczatek.year) * 12 + koniec.month - poczatek.month
 
 
 @dataclass(frozen=True)
@@ -944,21 +994,13 @@ def zasilanie_zakup(
         # Zakup z KSeF: dzień wpływu to dzień przydzielenia numeru KSeF
         # (data_nadania_numeru, art. 106na ust. 3 ustawy o VAT), a nie moment
         # przyjęcia faktury do systemu. Okres odliczenia to późniejszy z miesiąca
-        # wpływu i miesiąca wykonania (art. 86 ust. 10 i 10b pkt 1); wykonanie
-        # więcej niż trzy okresy po wpływie wychodzi poza art. 86 ust. 11, więc
-        # odmowa. Zakup spoza KSeF zostaje przy dniu przyjęcia do systemu.
+        # wpływu i miesiąca wykonania (art. 86 ust. 10 i 10b pkt 1). Art. 86 ust. 11
+        # dotyczy odliczenia spóźnionego, po okresie z ust. 10, więc nie odmawia wpisu.
+        # Zakup spoza KSeF zostaje przy dniu przyjęcia do systemu.
         # KSeF zapisuje chwilę w UTC; rejestr i `DataWplywu` w JPK to dzień w Polsce.
         if faktura["zrodlo"] == "ksef":
             dzien_wplywu = dzien_w_polsce(faktura["data_nadania_numeru"])
             wykonanie = date.fromisoformat(faktura["data_wykonania"] or faktura["data_wystawienia"])
-            if _miesiace_miedzy(dzien_wplywu, wykonanie) > 3:
-                raise VatJpkError(
-                    f"Wykonanie {wykonanie.isoformat()} jest więcej niż trzy okresy po wpływie "
-                    f"faktury {faktura['numer_faktury']} ({dzien_wplywu.isoformat()}). Art. 86 ust. 11 "
-                    "ustawy o VAT daje na późniejsze odliczenie najwyżej trzy okresy, więc program "
-                    "nie wpisuje tego zakupu do rejestru.",
-                    kod="rejestr_vat.okres_po_trzech_okresach",
-                )
             okres = okres_miesieczny(max(dzien_wplywu, wykonanie))
         else:
             dzien_wplywu = dzien_w_polsce(faktura["data_przyjecia_ksef"])

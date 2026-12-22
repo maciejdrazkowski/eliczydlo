@@ -466,6 +466,15 @@ def _zamkniecie_okresu_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(ksiegi, "_dzis", lambda: date.max)
 
+
+@pytest.fixture(autouse=True)
+def _miesiac_zaliczek_zamkniety_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zaliczki wspólników liczą się po końcu miesiąca, a testy liczą miesiące 2027 r., które dla zegara CI
+    jeszcze trwają. Odmowę za trwający miesiąc sprawdza `test_miesiac_jeszcze_trwajacy_nie_dostaje_zaliczki`."""
+    from eliczydlo.uslugi import spolka_cywilna
+
+    monkeypatch.setattr(spolka_cywilna, "_dzis", lambda: date.max)
+
 @pytest.fixture(autouse=True)
 def _rejestr_podmiotow_pod_tmp(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Rejestr podmiotow wskazany na katalog tymczasowy w KAZDYM tescie.
@@ -491,7 +500,7 @@ def _rejestr_podmiotow_pod_tmp(tmp_path_factory, monkeypatch: pytest.MonkeyPatch
 #: NIP drugiego podmiotu. Rozny od `NIP_TESTOWY` na kazdej pozycji poza
 #: dwiema — porownanie sciezek, ktore myli sie o jedna cyfre, ma tu
 #: czerwieniec, a nie przechodzic „na oko".
-NIP_TESTOWY_SPOLKA = "1132988884"
+NIP_TESTOWY_SPOLKA = "1132988888"
 
 #: Data rozpoczecia obu podmiotow fixture'a. Ta sama dla obu CELOWO: gdyby
 #: roznily sie data, czesc rozdzielen (nazwa zrzutu niesie znacznik czasu,
@@ -522,7 +531,8 @@ _UZUPELNIENIA_KONFIGURACJI: dict[str, str] = {
     "imie": "Jan",
     "nazwisko": "Testowy",
     "data_urodzenia": "1990-01-01",
-    "kwota_przychodu_2024": "12345.67",
+    # klucz kwoty zależy od roku składania; dopełnia go `uzupelnij_braki_konfiguracji`
+    "status_vat": "niezarejestrowany",
     # galaz spolki
     "krs": "0000123456",
     "kapital_zakladowy": "5000.00",
@@ -531,7 +541,7 @@ _UZUPELNIENIA_KONFIGURACJI: dict[str, str] = {
     "email": "eliczydlo@example.test",
 }
 
-def uzupelnij_braki_konfiguracji(plik_config: Path) -> None:
+def uzupelnij_braki_konfiguracji(plik_config: Path, *, koniec_roku_obrotowego: str | None = None) -> None:
     """Wypelnia w `config.toml` pola, ktore procedura startu zostawia
     puste jako „DO UZUPELNIENIA".
 
@@ -547,7 +557,15 @@ def uzupelnij_braki_konfiguracji(plik_config: Path) -> None:
     from eliczydlo.core import config as core_config
 
     tekst = plik_config.read_text(encoding="utf-8")
-    for klucz, wartosc in _UZUPELNIENIA_KONFIGURACJI.items():
+    wypelnienia = {
+        **_UZUPELNIENIA_KONFIGURACJI,
+        f"kwota_przychodu_{inicjacja._rok_skladania_biezacy() - 2}": "12345.67",
+    }
+    if koniec_roku_obrotowego is not None:
+        # Okres otwarty przez test ma inną datę końca niż domyślna z szablonu; koniec pierwszego roku
+        # musi być tą samą datą, którą dostaje `ksiegi okres otworz --do`.
+        wypelnienia["koniec"] = koniec_roku_obrotowego
+    for klucz, wartosc in wypelnienia.items():
         tekst = tekst.replace(f'{klucz} = ""', f'{klucz} = "{wartosc}"')
     plik_config.write_text(tekst, encoding="utf-8")
 

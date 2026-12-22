@@ -47,6 +47,10 @@ class RolnikRRDialog(QDialog):
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
+        self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        # Usługa nie ma daty bez wyboru, więc OK czeka na datę oświadczenia rolnika.
+        self._ok.setEnabled(False)
+        self._data_oswiadczenia.dateChanged.connect(lambda _data: self._ok.setEnabled(self._data_oswiadczenia.wybrano()))
         uklad = QVBoxLayout(self)
         uklad.addLayout(formularz)
         uklad.addWidget(przyciski)
@@ -83,11 +87,21 @@ class WystawRRDialog(QDialog):
         self._data_wystawienia = PoleDatyBezWartosciPoczatkowej()
         self._produkt = QLineEdit()
         self._klasa_jakosc = QLineEdit()
-        self._jednostka = QLineEdit("t")
+        # Jednostka i związek z dostawą nie mają wartości startowej: faktura z nimi idzie do urzędu.
+        self._jednostka = QLineEdit()
+        self._jednostka.setPlaceholderText("np. t albo kg")
         self._ilosc = QLineEdit()
         self._cena = QLineEdit()
-        self._zwiazane = QCheckBox("Nabycie związane z dostawą opodatkowaną (art. 116 ust. 6 pkt 1)")
-        self._zwiazane.setChecked(True)
+        self._zwiazane = QComboBox()
+        self._zwiazane.addItem("tak", "tak")
+        self._zwiazane.addItem("nie", "nie")
+        # Bez domyślnego wyboru: program nie zgaduje, czy zwrot wejdzie do odliczenia (art. 116 ust. 6 pkt 1).
+        self._zwiazane.setCurrentIndex(-1)
+        self._dostawa_ciagla = QComboBox()
+        self._dostawa_ciagla.addItem("tak", "tak")
+        self._dostawa_ciagla.addItem("nie", "nie")
+        # Ten sam zakaz domyślnego wyboru: termin wystawienia zależy od tego (art. 116 ust. 5b albo 5c).
+        self._dostawa_ciagla.setCurrentIndex(-1)
         formularz = QFormLayout()
         formularz.addRow("Rolnik:", self._rolnik)
         formularz.addRow("Dzień nabycia:", self._data_nabycia)
@@ -97,19 +111,28 @@ class WystawRRDialog(QDialog):
         formularz.addRow("Jednostka miary:", self._jednostka)
         formularz.addRow("Ilość:", self._ilosc)
         formularz.addRow("Cena jednostkowa netto (bez zwrotu):", self._cena)
-        formularz.addRow("", self._zwiazane)
+        formularz.addRow("Nabycie związane z dostawą opodatkowaną (art. 116 ust. 6 pkt 1):", self._zwiazane)
+        formularz.addRow("Dostawa ciągła dłuższa niż miesiąc (art. 116 ust. 5c):", self._dostawa_ciagla)
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
         self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
-        # OK dopiero po wyborze rolnika z listy (pusta lista też zostaje wyłączona).
+        # OK dopiero po wyborze rolnika z listy (pusta lista też zostaje wyłączona) i po obu datach:
+        # usługa nie ma daty bez wyboru, a program jej nie zgaduje.
         self._ok.setEnabled(False)
-        self._rolnik.currentIndexChanged.connect(lambda indeks: self._ok.setEnabled(indeks >= 0))
+        self._rolnik.currentIndexChanged.connect(lambda _indeks: self._odswiez_ok())
+        self._data_nabycia.dateChanged.connect(lambda _data: self._odswiez_ok())
+        self._data_wystawienia.dateChanged.connect(lambda _data: self._odswiez_ok())
         uklad = QVBoxLayout(self)
         if not rolnicy:
             uklad.addWidget(QLabel("Brak rolników ryczałtowych. Najpierw dodaj rolnika przyciskiem „Rolnik VAT RR”."))
         uklad.addLayout(formularz)
         uklad.addWidget(przyciski)
+
+    def _odswiez_ok(self) -> None:
+        self._ok.setEnabled(
+            self._rolnik.currentIndex() >= 0 and self._data_nabycia.wybrano() and self._data_wystawienia.wybrano()
+        )
 
     def parametry(self) -> dict[str, object]:
         """Argumenty `klienci.polecenia.wystaw_fakture_rr` bez kontekstu. Daty są
@@ -123,7 +146,8 @@ class WystawRRDialog(QDialog):
             "jednostka": self._jednostka.text(),
             "ilosc": self._ilosc.text(),
             "cena": self._cena.text(),
-            "zwiazane_z_dostawa": self._zwiazane.isChecked(),
+            "zwiazane_z_dostawa": None if self._zwiazane.currentIndex() < 0 else self._zwiazane.currentData() == "tak",
+            "dostawa_ciagla": None if self._dostawa_ciagla.currentIndex() < 0 else self._dostawa_ciagla.currentData() == "tak",
         }
 
 
@@ -163,6 +187,10 @@ class ZaplataRRDialog(QDialog):
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
+        self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        # Zapłata bez dnia nie ma daty dla usługi, więc OK czeka na dzień zapłaty.
+        self._ok.setEnabled(False)
+        self._data_zaplaty.dateChanged.connect(lambda _data: self._ok.setEnabled(self._data_zaplaty.wybrano()))
         uklad = QVBoxLayout(self)
         uklad.addLayout(formularz)
         uklad.addWidget(przyciski)

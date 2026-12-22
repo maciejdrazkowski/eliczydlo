@@ -32,6 +32,8 @@ Zasady:
   na Windows jako `PurePosixPath`: `Path` z napisem `/var/lib/...` na
   Windows zmieniłby ukośniki i skłamałby o ścieżce.
 - `sqlite3.Row` idzie jako słownik i wraca jako `dict`.
+- `frozenset` to wyłącznie zbiór napisów (np. kody GTU). Idzie jako lista napisów
+  posortowana rosnąco bez powtórzeń; nadawca i odbiorca odrzucają każdy inny zbiór.
 """
 
 from __future__ import annotations
@@ -127,6 +129,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.jpk.dane:ZaplataMpp",
     "eliczydlo.jpk.kr_pd:DaneKrPd",
     "eliczydlo.jpk.kr_pd:DekretKr",
+    "eliczydlo.jpk.kr_pd:KontrahentKr",
     "eliczydlo.jpk.kr_pd:Podmiot",
     "eliczydlo.jpk.kr_pd:Siedziba",
     "eliczydlo.jpk.kr_pd:WierszZoisKr",
@@ -277,6 +280,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.ryczalt:ZeznaniePit28Xml",
     "eliczydlo.uslugi.skrzynka:PozycjaSkrzynki",
     "eliczydlo.uslugi.skrzynka:Skrzynka",
+    "eliczydlo.uslugi.sme:PanstwoZwolnienia",
     "eliczydlo.uslugi.sme:Zwolnienie",
     "eliczydlo.uslugi.teka:WynikTeki",
     "eliczydlo.uslugi.ustawienia:DaneFirmy",
@@ -321,6 +325,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.przeksztalcenie:WynikPrzeksztalcenia",
     "eliczydlo.uslugi.rachunek_vat:ObnizenieVat",
     "eliczydlo.uslugi.rachunek_vat:WniosekRachunekVat",
+    "eliczydlo.uslugi.vat_kasowy:ZaplataReczna",
     "eliczydlo.uslugi.zawieszenie:Zawieszenie",
     "eliczydlo.uslugi.zus:PlikZgloszeniaKedu",
     "eliczydlo.wyposazenie.model:Wyposazenie",
@@ -531,6 +536,12 @@ def zakoduj(wartosc: Any) -> Any:
         return [zakoduj(x) for x in wartosc]
     if typ is tuple:
         return _znacznik("tuple", [zakoduj(x) for x in wartosc])
+    if typ is frozenset:
+        if not all(type(x) is str for x in wartosc):
+            raise KodekZdalnyError(
+                "Zbiór przechodzi przez łącze wyłącznie jako zbiór napisów (np. kody GTU).", kod="kodek.typ_nieobslugiwany"
+            )
+        return _znacznik("frozenset", sorted(wartosc))
     if typ is dict:
         return _znacznik("dict", [[zakoduj(k), zakoduj(v)] for k, v in wartosc.items()])
     if typ is sqlite3.Row:
@@ -735,6 +746,13 @@ def odkoduj(struktura: Any) -> Any:
         if type(struktura["v"]) is not list:
             raise KodekZdalnyError("Krotka wymaga listy.", kod="kodek.nieprawidlowa_wiadomosc")
         return tuple(odkoduj(x) for x in struktura["v"])
+    if znacznik == "frozenset":
+        elementy = struktura["v"]
+        if type(elementy) is not list or any(type(x) is not str for x in elementy) or elementy != sorted(set(elementy)):
+            raise KodekZdalnyError(
+                "Zbiór napisów wymaga listy napisów rosnąco, bez powtórzeń.", kod="kodek.nieprawidlowa_wiadomosc"
+            )
+        return frozenset(elementy)
     if znacznik == "dict":
         pary = struktura["v"]
         if type(pary) is not list or any(type(p) is not list or len(p) != 2 for p in pary):

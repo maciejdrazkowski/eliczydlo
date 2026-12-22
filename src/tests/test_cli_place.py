@@ -507,8 +507,8 @@ def test_zlecenie_ponizej_minimalnej_stawki_godzinowej_odmawia_przez_cli(repo, m
 
 
 def test_zatrudnienie_od_15_dnia_przez_cli_liczy_minimum_proporcjonalne(repo, monkeypatch, capsys):
-    """Pracownik od 15 listopada 2026: 16 dni z 30 daje minimum 2563,20 zł (4806 × 16/30).
-    Wynagrodzenie 2600 zł przechodzi, a dni zapisują się w pozycji."""
+    """Pracownik od 15 listopada 2026: 88 z 160 godzin listopada daje minimum 2643,30 zł (4806 × 88/160).
+    Wynagrodzenie 2600 zł odmawia z kwotą minimum, 2650 zł przechodzi, a dni zapisują się w pozycji."""
     assert _dodaj_umowe(
         repo, monkeypatch, PESEL_ANNA,
         "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
@@ -526,6 +526,11 @@ def test_zatrudnienie_od_15_dnia_przez_cli_liczy_minimum_proporcjonalne(repo, mo
     ) == 0
     assert _uruchom(
         repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "2600,00",
+        "--dni-przepracowane", "16",
+    ) == 1
+    assert "2643,30 zł" in capsys.readouterr().out
+    assert _uruchom(
+        repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "2650,00",
         "--dni-przepracowane", "16",
     ) == 0
     assert _zapytaj(repo, "SELECT dni_przepracowane FROM pozycja_listy_plac")[0][0] == 16
@@ -824,21 +829,18 @@ def test_rezydencja_nierezydenta_przez_cli_daje_ift1r_z_certyfikatem(repo, monke
         "--kraj", "DE", "--certyfikat-data", "2026-01-10", "--certyfikat-wazny-do", "2027-01-09",
     ) == 0
     capsys.readouterr()
-    baza = sqlite3.connect(repo / "dane" / "k.db")
-    try:
-        baza.execute(
-            "INSERT INTO odsetki_wspolnika (wspolnik, kwota_grosze, data_wyplaty, pit_grosze, termin_wplaty) "
-            "VALUES ('Jan Nierezydent', 1000000, '2026-03-10', 190000, '2026-03-10')"
-        )
-        baza.commit()
-    finally:
-        baza.close()
+    # Odsetki idą poleceniem, nie surowym INSERT-em: rezydencja trafia na wiersz wypłaty przy zapisie.
+    assert _uruchom(
+        repo, "place", "odsetki-wspolnika", "--wspolnik", "Jan Nierezydent", "--kwota", "10000",
+        "--wyplata", "2026-03-10",
+    ) == 0
+    capsys.readouterr()
     assert _uruchom(repo, "place", "ift1r", "zestawienie", "--rok", "2026") == 0
     wyjscie = capsys.readouterr().out
     assert "IFT-1R za 2026 r." in wyjscie
     assert "Jan Nierezydent  kraj DE  kwota 10000 zł  podatek 1900 zł" in wyjscie
     assert "certyfikat od 2026-01-10 do 2027-01-09" in wyjscie
-    assert "Wypłaty bez wpisanej rezydencji" not in wyjscie
+    assert "bez wpisanej rezydencji" not in wyjscie
     assert _uruchom(repo, "place", "rezydencja", "lista") == 0
     assert "Jan Nierezydent  osoba fizyczna  kraj DE" in capsys.readouterr().out
 

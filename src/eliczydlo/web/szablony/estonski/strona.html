@@ -6,6 +6,11 @@
 {% block podtytul %}<p class="podtytul">Ryczałt od dochodów spółek: warunki wejścia, zawiadomienie ZAW-RD, podstawa, wpłaty i CIT-8E.</p>{% endblock %}
 {% block tresc %}
 {{ komunikat("uwaga", "Program nie wybiera formy za spółkę i nie zgaduje warunku ani stawki. Każde oświadczenie i każdą kwotę wpisujesz sam; odmowa przychodzi przed zapisem i nic nie zostaje zapisane.") }}
+<form method="get" action="/estonski" class="w-wierszu">
+  <div class="pole"><label for="rok-estonski">Rok podatkowy</label>
+  <input type="number" id="rok-estonski" name="rok" value="{{ rok }}" required></div>
+  <button type="submit">Pokaż rok</button>
+</form>
 <section aria-labelledby="naglowek-warunki">
   <div class="karta-naglowek"><h2 id="naglowek-warunki">1. Warunki wejścia w ryczałt</h2></div>
   {% call formularz("/estonski/oswiadczenia", "wynik-estonski-oswiadczenia", tokeny.oswiadczenia, "Zapisz odpowiedzi") %}
@@ -83,11 +88,15 @@
 </section>
 <section aria-labelledby="naglowek-cit8e">
   <div class="karta-naglowek"><h2 id="naglowek-cit8e">4. Deklaracja CIT-8E</h2></div>
-  {% call formularz("/estonski/cit8e", "wynik-estonski-cit8e", tokeny.cit8e, "Przygotuj CIT-8E") %}
+  <form method="post" action="/estonski/cit8e">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ tokeny.cit8e }}">
     {{ pole("rok", "Rok podatkowy (od 2027)", rok, typ="number") }}
     {{ pole("imie", "Imię osoby do kontaktu (P_224)", "") }}
     {{ pole("nazwisko", "Nazwisko osoby do kontaktu (P_225)", "") }}
     {{ pole("data_wypelnienia", "Data wypełnienia deklaracji (RRRR-MM-DD, po końcu roku)", "") }}
-  {% endcall %}
+    <p><label><input type="checkbox" name="nadpisz" value="1"> Nadpisz plik CIT-8E za ten rok, jeśli już istnieje</label></p>
+    <button type="submit">Pobierz XML CIT-8E</button>
+  </form>
 </section>
 {% endblock %}

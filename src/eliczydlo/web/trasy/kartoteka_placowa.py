@@ -856,9 +856,16 @@ def _opis_zfss_strona(zestawienie: ZestawienieZfss) -> str:
     odpis = zestawienie.odpis
     if odpis.kwota == 0:
         return f"Brak odpisu: {odpis.powod_braku}."
+    planowana = (
+        " Kwota planowana: miesiące, które jeszcze nie minęły, liczą się ze stanu etatów na dziś. "
+        "Po końcu roku skoryguj do faktycznej przeciętnej."
+        if zestawienie.planowana
+        else ""
+    )
     return (
         f"Odpis za {zestawienie.rok}: {odpis.kwota} zł. "
         f"Do 31 maja {odpis.pierwsza_rata} zł, do 30 września {odpis.druga_rata} zł."
+        f"{planowana}"
     )
 
 
@@ -1237,7 +1244,6 @@ def _formularz_zgloszen(kon: KontekstEkranu) -> dict[str, Any]:
             ("ZUA", "ZUA (ubezpieczenia społeczne i zdrowotne)"),
             ("ZZA", "ZZA (tylko ubezpieczenie zdrowotne)"),
             ("ZWUA", "ZWUA (wyrejestrowanie)"),
-            *([("ZPA", "ZPA (zgłoszenie płatnika spółki)")] if polecenia.zpa_dostepne(kon.cfg) else []),
         ],
         "umowy": [
             {"id": umowa.id, "opis": f"{umowa.imie} {umowa.nazwisko}, umowa nr {umowa.id}, kod {umowa.kod_tytulu}"}
@@ -1245,5 +1251,4 @@ def _formularz_zgloszen(kon: KontekstEkranu) -> dict[str, Any]:
             if umowa.kod_tytulu is not None
         ],
         "przyczyny": polecenia.KODY_PRZYCZYN_WYREJESTROWANIA,
-        "spolka": polecenia.zpa_dostepne(kon.cfg),
     }

@@ -80,6 +80,31 @@ def test_brak_reguly_przed_oknem_odmawia_zamiast_zgadywac():
         przechowywanie.wolno_usunac_od(2019, date(2025, 6, 1))
 
 
+def test_odmowa_podaje_termin_jako_najwczesniejszy_i_nazywa_pominiete_przypadki(
+    conn: sqlite3.Connection,
+):
+    """Data w komunikacie to najwcześniejszy termin, a pominięte przypadki są nazwane (C078#3).
+    Ręcznie: rok okresu 2026, płatność w 2027, koniec roku 31.12.2027, pięć lat do 31.12.2032, wolno od 1.01.2033."""
+    faktura_id = _faktura(
+        conn,
+        numer="FV/13/2026",
+        status="offline",
+        data_sprzedazy="2026-12-10",
+        data_wystawienia="2026-12-10",
+    )
+    with pytest.raises(PodatkiError) as blad:
+        dokumenty_model.zapomnij_o_encji(
+            conn,
+            encja_typ="faktura_sprzedazy",
+            encja_id=faktura_id,
+            na_dzien=date(2032, 12, 31),
+        )
+    tekst = str(blad.value)
+    assert "najwcześniej od 01.01.2033" in tekst
+    assert "art. 70 § 3-6" in tekst
+    assert "art. 74" in tekst
+
+
 def test_faktura_w_jpk_za_12_2026_przed_1_stycznia_2033_odmowa_a_od_tej_daty_przechodzi(
     conn: sqlite3.Connection,
 ):

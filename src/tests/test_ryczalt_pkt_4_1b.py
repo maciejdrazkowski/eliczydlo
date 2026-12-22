@@ -8,6 +8,7 @@ zmiana Dz.U. 2026 poz. 1585 art. 3 pkt 3): 8,5 % do progu, 12,5 % od nadwyżki, 
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 from decimal import Decimal
 
@@ -47,6 +48,62 @@ def _wpisz(conn, *, data, kwota: str, punkt: str, powiazany: bool = False, dowod
 
 def _liczba_wierszy(conn) -> int:
     return conn.execute("SELECT COUNT(*) FROM ryczalt_przychod").fetchone()[0]
+
+
+def test_korekta_pkt_4_schodzaca_pod_prog_zdejmuje_nadwyzke_z_wyzszej_stawki(baza):
+    # Ręcznie: 90 000 zł (8,5 %), 10 000 zł (8,5 %, razem 100 000), 20 000 zł (12,5 %, nadwyżka).
+    # Korekta pierwszego wpisu o 50 000 zł: rok ma 70 000 zł, cała kwota 8,5 %: 8,5 % z 70 000 zł = 5 950 zł.
+    # Zdjęcie 20 000 zł idzie z wiersza 12,5 % (korekta 20 000 zł), reszta 30 000 zł z wpisu 8,5 %.
+    _cfg, conn = baza
+    pierwszy = _wpisz(conn, data=date(2026, 1, 10), kwota="90000", punkt="4", dowod="FV/a")
+    _wpisz(conn, data=date(2026, 2, 5), kwota="10000", punkt="4", dowod="FV/b")
+    wyzszy = _wpisz(conn, data=date(2026, 2, 20), kwota="20000", punkt="4", dowod="FV/c")
+    assert wyzszy.stawka_procent == "12.5"
+
+    uslugi_ryczalt.skoryguj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        id_wpisu=pierwszy.id,
+        kwota=Decimal("50000"),
+        numer_dowodu="FV/a-k",
+        data_uzyskania=date(2026, 3, 5),
+        data_wpisu=date(2026, 3, 5),
+        dzisiaj=DZISIAJ_2027,
+    )
+
+    wiersze = conn.execute("SELECT korygowany_id, kwota, stawka_procent FROM ryczalt_przychod WHERE punkt = '4'").fetchall()
+    korekty = {(int(k), Decimal(str(kwota)), stawka) for k, kwota, stawka in wiersze if k is not None}
+    assert korekty == {(wyzszy.id, Decimal("-20000"), "12.5"), (pierwszy.id, Decimal("-30000"), "8.5")}
+    # Podatek roku z wierszy: 8,5 % z 70 000 zł, nic z 12,5 %.
+    podatek = sum((Decimal(str(kwota)) * Decimal(stawka) / Decimal("100") for _k, kwota, stawka in wiersze), Decimal("0"))
+    assert podatek == Decimal("5950")
+
+
+def test_stawka_punktu_4_liczy_sie_w_transakcji_zapisu(baza, monkeypatch):
+    # Drugie połączenie próbuje zacząć transakcję pisarza dokładnie wtedy, gdy program liczy stawkę.
+    # Z poprawką pisarz trzyma już blokadę (BEGIN IMMEDIATE), więc drugie połączenie nie wejdzie;
+    # bez poprawki odczyt sumy był przed transakcją i drugi zapis przechodził między odczytem a wpisem.
+    _cfg, conn = baza
+    sciezka = conn.execute("PRAGMA database_list").fetchone()[2]
+    obce = sqlite3.connect(sciezka, timeout=0, isolation_level=None)
+    zdarzenia: list[str] = []
+    oryginalna = uslugi_ryczalt._stawka_wpisu_z_bazy
+
+    def proba_pisarza(*args, **kwargs):
+        try:
+            obce.execute("BEGIN IMMEDIATE")
+            obce.execute("ROLLBACK")
+            zdarzenia.append("wolne")
+        except sqlite3.OperationalError:
+            zdarzenia.append("zablokowane")
+        return oryginalna(*args, **kwargs)
+
+    monkeypatch.setattr(uslugi_ryczalt, "_stawka_wpisu_z_bazy", proba_pisarza)
+    try:
+        _wpisz(conn, data=date(2026, 3, 1), kwota="1000", punkt="4", dowod="FV/a")
+    finally:
+        obce.close()
+    assert zdarzenia == ["zablokowane"]
 
 
 def test_punkt_4_stawka_zalezy_od_progu_narastajaco_w_roku(baza):

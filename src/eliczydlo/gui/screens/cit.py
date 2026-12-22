@@ -547,6 +547,10 @@ class EkranCit(QWidget):
         self._pole_koszt_zle_dlugi.setPlaceholderText(
             "koszt z faktury zakupu w złotych, np. 1000,00 (dla dłużnika; puste dla należności)"
         )
+        self._pole_zlozenie_zle_dlugi = QLineEdit()
+        self._pole_zlozenie_zle_dlugi.setPlaceholderText(
+            "dzień złożenia zeznania RRRR-MM-DD (tylko gdy wpłata po końcu okresu)"
+        )
         self._przycisk_zle_dlugi = QPushButton("Ujmij korektę z art. 18f")
         self._przycisk_zle_dlugi.setEnabled(False)
         self._przycisk_zle_dlugi.clicked.connect(self._ujmij_zly_dlug)
@@ -566,6 +570,7 @@ class EkranCit(QWidget):
         karta.dodaj(self._pole_zle_dlugi)
         karta.dodaj(self._potwierdzenie_zle_dlugi)
         karta.dodaj(self._pole_koszt_zle_dlugi)
+        karta.dodaj(self._pole_zlozenie_zle_dlugi)
         karta.uklad.addLayout(wiersz_przycisk)
         karta.dodaj(self._etykieta_zle_dlugi_stan)
         return karta
@@ -598,6 +603,14 @@ class EkranCit(QWidget):
             and self._potwierdzenie_zle_dlugi.isChecked()
         )
 
+    @staticmethod
+    def _zlozenie_z_pola(napis: str) -> date | None:
+        """Dzień złożenia zeznania z pola; pusty albo zły napis to brak, a usługa odmawia, gdy go potrzebuje."""
+        try:
+            return date.fromisoformat(napis.strip())
+        except ValueError:
+            return None
+
     def _ujmij_zly_dlug(self) -> None:
         self._przycisk_zle_dlugi.setEnabled(False)
         self._zaslona.pokaz("Ujmowanie ulgi z art. 18f…")
@@ -606,6 +619,7 @@ class EkranCit(QWidget):
             rozrachunek_id=int(self._pole_zle_dlugi.text().strip()),
             potwierdzam_warunki=self._potwierdzenie_zle_dlugi.isChecked(),
             koszt_tekst=self._pole_koszt_zle_dlugi.text(),
+            zlozenie_zeznania=self._zlozenie_z_pola(self._pole_zlozenie_zle_dlugi.text()),
         )
         self._kontekst.wyslij(
             self._watek, _POL_ZLE_DLUGI, polecenie, opis="Ulga na złe długi (art. 18f)"
@@ -628,6 +642,12 @@ class EkranCit(QWidget):
         self._pole_roznica_kwota.setPlaceholderText("np. 1769,70")
         self._pole_dra = QLineEdit()
         self._pole_dra.setPlaceholderText("RRRR-MM")
+        self._wybor_charakteru = QComboBox()
+        self._wybor_charakteru.addItem("— bez —", "")
+        self._wybor_charakteru.addItem("trwale zwolniony (K_1)", "trwaly")
+        self._wybor_charakteru.addItem("niepodlegający w roku bieżącym (K_2)", "przejsciowy")
+        self._pole_rok_ujecia = QLineEdit()
+        self._pole_rok_ujecia.setPlaceholderText("RRRR (koszt ujęty w księgach lat ubiegłych, K_6)")
         self._pole_roznica_opis = QLineEdit()
         self._pole_roznica_podstawa = QLineEdit()
         self._pola_korekty = (
@@ -636,6 +656,7 @@ class EkranCit(QWidget):
             self._pole_dra,
             self._pole_roznica_opis,
             self._pole_roznica_podstawa,
+            self._pole_rok_ujecia,
         )
         for pole in self._pola_korekty:
             pole.textChanged.connect(self._pola_korekty_zmienione)
@@ -657,6 +678,8 @@ class EkranCit(QWidget):
         for etykieta, pole in (
             ("Opis:", self._pole_roznica_opis),
             ("Podstawa prawna:", self._pole_roznica_podstawa),
+            ("Charakter przychodu niepodatkowego:", self._wybor_charakteru),
+            ("Rok ujęcia w księgach (K_6):", self._pole_rok_ujecia),
         ):
             wiersz_opis.addWidget(QLabel(etykieta))
             wiersz_opis.addWidget(pole, 1)
@@ -771,6 +794,10 @@ class EkranCit(QWidget):
         rodzaj = self._wybrany_rodzaju()
         if okres_id is None or rodzaj is None:
             return
+        rok_tekst = self._pole_rok_ujecia.text().strip()
+        if rok_tekst and not rok_tekst.isdigit():
+            QMessageBox.warning(self, "Korekta dochodu", "Rok ujęcia w księgach ma postać RRRR.")
+            return
         self._przycisk_dodaj_roznice.setEnabled(False)
         self._zaslona.pokaz("Ujmowanie korekty…")
         # `opis` w `wyslij` to etykieta operacji, a `opis` korekty idzie do adaptera. Adapter
@@ -785,6 +812,8 @@ class EkranCit(QWidget):
             podstawa_prawna=self._pole_roznica_podstawa.text().strip(),
             dra=self._pole_dra.text().strip() if rodzaj == "nkup" else "",
             dzisiaj=date.today(),
+            charakter=str(self._wybor_charakteru.currentData() or "") or None,
+            rok_ujecia_w_ksiegach=int(rok_tekst) if rok_tekst else None,
         )
         self._kontekst.wyslij(
             self._watek, _POL_ROZNICA_DODAJ, polecenie, opis=f"Korekta dochodu: {rodzaj}"
@@ -802,6 +831,7 @@ class EkranCit(QWidget):
         for pole in self._pola_korekty:
             pole.clear()
         self._wybor_rodzaju.setCurrentIndex(0)
+        self._wybor_charakteru.setCurrentIndex(0)
         self._ustaw_stan_korekty()
         self.odswiez_roznice()
 
@@ -1231,6 +1261,7 @@ class EkranCit(QWidget):
         for pole in self._pola_korekty:
             pole.clear()
         self._wybor_rodzaju.setCurrentIndex(0)
+        self._wybor_charakteru.setCurrentIndex(0)
         self._wiersze_roznic = ()
         self._ustaw_stan_korekty()
         self._ustaw_stan_usuwania()

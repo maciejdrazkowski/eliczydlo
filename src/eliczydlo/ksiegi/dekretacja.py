@@ -275,6 +275,16 @@ SCHEMATY: Mapping[str, SchematDekretu] = {
             WierszSchematu(rola="zaliczka", strona="Ma", zrodlo="brutto", konto="201"),
         ),
     ),
+    # Zwrot nadpłaty zaliczki odbiorcy z rachunku (wypłata z wyciągu): zdejmuje zobowiązanie 201 wobec
+    # odbiorcy, które zostało po korekcie zaliczki. Dopłata do zaliczki idzie schematem `zaliczka_wplata`.
+    "zwrot_zaliczki": SchematDekretu(
+        nazwa="zwrot_zaliczki",
+        opis="Zwrot nadpłaty zaliczki odbiorcy z rachunku bieżącego",
+        wiersze=(
+            WierszSchematu(rola="zaliczka", strona="Wn", zrodlo="brutto", konto="201"),
+            WierszSchematu(rola="srodki_pieniezne", strona="Ma", zrodlo="brutto", konto="130"),
+        ),
+    ),
     "zaliczka_faktura": SchematDekretu(
         nazwa="zaliczka_faktura",
         opis="Faktura zaliczkowa: VAT należny od otrzymanej zaliczki",
@@ -703,16 +713,10 @@ def stornuj_dokument(
     data_zaksiegowania: date,
     opis: str,
 ) -> int:
-    """Storno czerwone dekretu tego dokumentu wraz z domknięciem
-    rozrachunków, które ten dekret otworzył.
+    """Storno czerwone dekretu tego dokumentu razem z jego skutkami w
+    rozrachunkach.
 
-    Zwraca identyfikator dekretu storna.
-
-    Domknięcie rozrachunku jest tu CZĘŚCIĄ storna, a nie osobną
-    uprzejmością: bez niego rozrachunek zostaje otwarty na kwotę, której
-    na koncie już nie ma, i `rozrachunki.zgodnosc_z_ksiega` — jedyna
-    kontrola rozrachunków — zaczyna pokazywać różnicę bez błędu w
-    księgach.
+    Zwraca identyfikator dekretu storna. Skutki w rozrachunkach: `stornuj_dekret`.
     """
     with transakcja(conn):
         pierwotny = dekret_dokumentu(conn, dokument_id)
@@ -743,30 +747,36 @@ def stornuj_dekret(
     `stornuj_dokument`, więc klienty nie rozjeżdżają się w tym, co zostaje w
     rozrachunkach. Dwa skutki są częścią storna:
 
+    * rozliczenia, których zapisem jest zapis tego dekretu (wpłata), zdejmuje
+      się — wpłata przestaje istnieć, więc faktura wraca do otwartych;
     * rozrachunki, które ten dekret OTWORZYŁ, domyka zapis storna — bez tego
       zostają otwarte na kwotę, której na koncie już nie ma, a
-      `rozrachunki.zgodnosc_z_ksiega` pokazuje różnicę;
-    * rozliczenia, których zapisem jest zapis tego dekretu (wpłata), zdejmuje
-      się — wpłata przestaje istnieć, więc faktura wraca do otwartych.
+      `rozrachunki.zgodnosc_z_ksiega` pokazuje różnicę.
 
-    Rozrachunku już rozliczonego w całości `rozlicz` odmawia i cała operacja
-    się cofa, zamiast zostawić po cichu nadpłatę.
+    Rozrachunek z tego dekretu rozliczony w całości zapisem spoza niego (wpłatą
+    albo zapłatą) nie ma gdzie wrócić: program nie przenosi wpłat i nie zgaduje
+    alokacji, więc storno odmawia i cała operacja się cofa.
 
     Zwraca identyfikator dekretu storna.
     """
     with transakcja(conn):
         otwarte = _rozrachunki_dekretu(conn, dekret_id)
-        rozliczenia = _rozliczenia_zapisow_dekretu(conn, dekret_id)
-
+        for rozliczenie_id in _rozliczenia_zapisow_dekretu(conn, dekret_id):
+            rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_id)
+        for rozrachunek_id, _konto_numer in otwarte:
+            if rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony:
+                raise KsiegiError(
+                    f"Rozrachunek {rozrachunek_id} z dekretu {dekret_id} jest już rozliczony wpłatą albo "
+                    "zapłatą, więc storno nie ma jak go domknąć i zostawiłoby rozbieżność z kontem. "
+                    "Zdejmij rozliczenie przed stornem. Program nie zgaduje alokacji wpłat.",
+                    kod="ksiegi.rozrachunek_rozliczony",
+                )
         storno_id = dziennik.stornuj_czerwonym(
             conn,
             dekret_id=dekret_id,
             data_zaksiegowania=data_zaksiegowania,
             opis=opis,
         )
-
-        for rozliczenie_id in rozliczenia:
-            rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_id)
         for rozrachunek_id, konto_numer in otwarte:
             zapis_storna = _zapis_konta(conn, storno_id, konto_numer)
             if zapis_storna is None:

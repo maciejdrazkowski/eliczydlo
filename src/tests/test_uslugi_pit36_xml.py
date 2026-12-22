@@ -7,6 +7,7 @@ Kwoty oczekiwane policzone ręcznie: dochód 150 000 zł na skali 2026 daje poda
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -15,16 +16,18 @@ import pytest
 from lxml import etree
 
 from eliczydlo.__main__ import main
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import pit36_xml
+from eliczydlo.podatki import pit36_xml, zeznanie_plik
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
 
 ROK = 2026
@@ -159,3 +162,183 @@ def test_polecenie_pit36_dane_ustaw_i_xml(jdg, tmp_path: Path, capsys):
     wyjscie = capsys.readouterr().out
     assert kod == 0, wyjscie
     assert "Podatek należny (poz. 306): 20400 zł" in wyjscie
+
+
+def _malzonek_pit36(*, przychod: str, koszty: str, zaliczka: str = "1000", skladki: str = "0.00") -> pit36_xml.DaneMalzonkaP36:
+    return pit36_xml.DaneMalzonkaP36(
+        identyfikator="5260250274",
+        rodzaj_identyfikatora="nip",
+        imie="Anna",
+        nazwisko="Testowa",
+        data_urodzenia=date(1980, 1, 1),
+        przychod=Decimal(przychod),
+        koszty=Decimal(koszty),
+        zaliczka_pobrana=Decimal(zaliczka),
+        skladki_spoleczne=Decimal(skladki),
+    )
+
+
+def _liczba_zeznan_pit36(conn) -> int:
+    return conn.execute("SELECT count(*) FROM zeznanie_pit36_dane").fetchone()[0]
+
+
+def test_dane_pit36_zly_kod_pocztowy_odmawia_z_nazwa_pola(jdg):
+    """Kod wpisany bez myślnika ("00950") to odmowa z komunikatem, a nie `IntegrityError` z tabeli."""
+    cfg, conn = jdg
+    adres = dataclasses.replace(_ADRES, kod_pocztowy="00950")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=adres, malzonek=None)
+    assert blad.value.kod == "podatki.pit36_kod_pocztowy"
+    assert "00-000" in str(blad.value)
+    assert _liczba_zeznan_pit36(conn) == 0
+
+
+def test_dane_pit36_koszty_malzonka_ponad_przychod_odmawia(jdg):
+    """Koszty 30 000,01 zł przy przychodzie 30 000,00 zł: odmowa przed zapisem, nie CHECK w tabeli."""
+    cfg, conn = jdg
+    malzonek = _malzonek_pit36(przychod="30000.00", koszty="30000.01")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=malzonek)
+    assert blad.value.kod == "podatki.pit36_malzonek_koszty"
+    assert _liczba_zeznan_pit36(conn) == 0
+
+
+def test_dane_pit36_koszty_malzonka_rowne_przychodowi_przechodza(jdg):
+    """Granica: koszty równe przychodowi (30 000,00 zł) są dopuszczalne i zapisują się."""
+    cfg, conn = jdg
+    malzonek = _malzonek_pit36(przychod="30000.00", koszty="30000.00")
+    uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=malzonek)
+    assert _liczba_zeznan_pit36(conn) == 1
+
+
+def test_dane_pit36_ujemna_kwota_malzonka_odmawia(jdg):
+    """Przychód -100,00 zł to odmowa z nazwą kwoty, nie `IntegrityError` z CHECK `>= 0`."""
+    cfg, conn = jdg
+    malzonek = _malzonek_pit36(przychod="-100.00", koszty="0.00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=malzonek)
+    assert blad.value.kod == "podatki.pit36_malzonek_kwota"
+    assert "przychodów" in str(blad.value)
+    assert _liczba_zeznan_pit36(conn) == 0
+
+
+def test_wydruk_pit36_pokazuje_zwrot_i_jest_jeden_dla_cli_okna_i_strony():
+    """Zwrot 300,00 zł z ulgi na dzieci (poz. 418) przy dopłacie 500,00 zł: do zapłaty 500 - 300 = 200,00 zł
+    (poz. 433, 434 po zwrocie). CLI wypisuje `wydruk_zeznania_pit36`, okno i strona `polecenia`, które wołają tę samą funkcję."""
+    wynik = uslugi_podatki.ZeznaniePit36Xml(
+        rok=ROK,
+        sciezka=Path("2026-pit36.xml"),
+        sposob_rozliczenia=1,
+        podatek_nalezny=Decimal("500.00"),
+        podatek_do_zaplaty=Decimal("200.00"),
+        nadplata=Decimal("0"),
+        dodatkowy_zwrot=Decimal("300.00"),
+        zalacznik_pit_o=False,
+        sha256="ab" * 32,
+    )
+    wydruk = uslugi_podatki.wydruk_zeznania_pit36(wynik)
+    assert "Dodatkowy zwrot z ulgi na dzieci (poz. 418): 300.00 zł" in wydruk
+    assert "Do zapłaty (poz. 433, 434 po zwrocie): 200.00 zł" in wydruk
+    assert "Nadpłata" not in wydruk
+    assert polecenia.wydruk_kontrolny_xml_pit36(wynik) == wydruk
+
+
+def _zloz_pit36(conn, *, sha256: str) -> None:
+    """Złożenie zeznania PIT-36 za ROK z plikiem o podanym skrócie (jak `zlozenia dodaj --plik-zlozony`)."""
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-36",
+        zlozono="2027-04-20",
+        status="przyjete",
+        zrodlo="recznie",
+        okres=str(ROK),
+        sha256_pliku=sha256,
+    )
+
+
+def test_korekta_pit36_bez_zlozenia_odmawia_i_nie_zapisuje_pliku(jdg):
+    cfg, conn = jdg
+    uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10), cel_zlozenia=2)
+    assert blad.value.kod == "podatki.korekta_bez_zlozenia"
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje").exists()
+
+
+def test_po_zlozeniu_pierwotny_plik_pit36_nie_jest_nadpisywany(jdg):
+    cfg, conn = jdg
+    uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
+    pierwotny = uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10))
+    _zloz_pit36(conn, sha256=pierwotny.sha256)
+    bajty_przed = pierwotny.sciezka.read_bytes()
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10))
+    assert blad.value.kod == "podatki.zeznanie_zlozone"
+    assert pierwotny.sciezka.read_bytes() == bajty_przed
+
+
+def test_korekta_pit36_bez_zmiany_kwot_idzie_obok_zlozonego_z_celem_2(jdg):
+    """Podatek korekty równy złożonemu (20 400 zł), więc nadpłaty nie ma i uzasadnienia nie trzeba."""
+    cfg, conn = jdg
+    uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
+    pierwotny = uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10))
+    _zloz_pit36(conn, sha256=pierwotny.sha256)
+    korekta = uslugi_podatki.zeznanie_pit36_xml(
+        cfg, conn, ROK, dzis=date(2027, 2, 10), cel_zlozenia=2
+    )
+    assert korekta.sciezka == cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36_korekta.xml"
+    assert korekta.cel_zlozenia == 2
+    assert korekta.uzasadnienie is None
+    assert etree.fromstring(korekta.sciezka.read_bytes()).find(f".//{NS_PIT36}CelZlozenia").text == "2"
+    assert pierwotny.sciezka.exists()
+
+
+def test_korekta_pit36_nadplata_ponad_prog_bez_uzasadnienia_odmowa_z_uzasadnieniem_przechodzi(jdg):
+    """Złożony plik miał podatek 30 401 zł, korekta 20 400 zł (jak w pliku z testu wyżej): nadpłata
+    30 401 − 20 400 = 10 001 zł, czyli ponad próg 10 000 zł z art. 81 § 2b OP."""
+    cfg, conn = jdg
+    uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
+    zeznanie_plik.zapisz(
+        conn,
+        rodzaj="PIT-36",
+        rok=ROK,
+        cel_zlozenia=1,
+        sha256="c" * 64,
+        zobowiazanie=Decimal("30401"),
+    )
+    _zloz_pit36(conn, sha256="c" * 64)
+    with pytest.raises(PodatkiError, match="art. 81 § 2b") as blad:
+        uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10), cel_zlozenia=2)
+    assert blad.value.kod == "podatki.korekta_bez_uzasadnienia"
+    assert conn.execute("SELECT COUNT(*) FROM uzasadnienie_korekty").fetchone()[0] == 0
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36_korekta.xml").exists()
+
+    wynik = uslugi_podatki.zeznanie_pit36_xml(
+        cfg, conn, ROK, dzis=date(2027, 2, 10), cel_zlozenia=2, uzasadnienie="  Pomyłka w ulgach "
+    )
+    assert wynik.uzasadnienie == "Pomyłka w ulgach"
+    assert [tuple(r) for r in conn.execute("SELECT rodzaj, okres, nadplata FROM uzasadnienie_korekty")] == [
+        ("PIT-36", "2026", "10001")
+    ]
+    assert "Uzasadnienie korekty" in uslugi_podatki.wydruk_zeznania_pit36(wynik)
+    assert "Pomyłka w ulgach" in uslugi_podatki.wydruk_zeznania_pit36(wynik)
+
+
+def test_nazwa_korekty_omija_zlozony_plik(tmp_path):
+    """Korekta złożona nie jest nadpisywana: kolejna dostaje numer 2, a potem 3. Plik roboczy
+    (niezłożony) z wolną nazwą zostaje pod nazwą bazową, bo nadpisanie roboczego jest zwykłym zapisem."""
+    import hashlib
+
+    from eliczydlo.uslugi.podatki import _nazwa_korekty
+
+    baza = "2026-pit36l_korekta.xml"
+    (tmp_path / baza).write_bytes(b"zlozona")
+    (tmp_path / "2026-pit36l_korekta2.xml").write_bytes(b"druga")
+    skrot_pierwszej = hashlib.sha256(b"zlozona").hexdigest()
+    skrot_drugiej = hashlib.sha256(b"druga").hexdigest()
+
+    assert _nazwa_korekty(tmp_path, baza, frozenset({skrot_pierwszej})) == "2026-pit36l_korekta2.xml"
+    assert _nazwa_korekty(tmp_path, baza, frozenset({skrot_pierwszej, skrot_drugiej})) == "2026-pit36l_korekta3.xml"
+    assert _nazwa_korekty(tmp_path, baza, frozenset()) == baza
+    assert _nazwa_korekty(tmp_path / "pusty", baza, frozenset({skrot_pierwszej})) == baza

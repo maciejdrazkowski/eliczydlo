@@ -34,7 +34,7 @@ from eliczydlo.gui import aplikacja, ekran_awaryjny, logowanie
 from eliczydlo.gui.ekran_awaryjny import DialogNowegoPodmiotu, EkranAwaryjny
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 
-NIP_NOWY = "1132988884"
+NIP_NOWY = "1132988888"
 NAZWA = "Nowa Firma Jan Kowalski"
 DATA = "2026-04-01"
 
@@ -508,3 +508,41 @@ def test_zmienna_na_plik_o_innej_nazwie_niz_config_toml_nie_wyznacza_katalogu(
     ekran.przycisk_nowy.click()
 
     assert katalogi == [wybrany]
+
+
+def test_uruchom_przekazuje_config_z_flagi_a_nie_zmienna_srodowiskowa(tmp_path, monkeypatch):
+    """`uruchom(argv)` z `--config` ma wczytać firmę ze wskazanego pliku.
+
+    Zmienna `ELICZYDLO_CONFIG` wskazuje INNĄ firmę (NIP 2222222222). Gdyby
+    `uruchom` wołało `core_config.wczytaj()` bez `sciezka_config`, okno
+    otworzyłoby bazę tej drugiej firmy, a testy składające `_wskazany_config`
+    ręcznie by tego nie zauważyły. Test woła `uruchom` naprawdę, z atrapą
+    `QApplication` i rejestratorem zamiast `_wystartuj`."""
+    plik_flaga = tmp_path / "flaga" / "config.toml"
+    plik_env = tmp_path / "env" / "config.toml"
+    for plik, nip in ((plik_flaga, "1111111111"), (plik_env, "2222222222")):
+        plik.parent.mkdir(parents=True)
+        plik.write_text(
+            "[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = \"schtasks\"\n\n"
+            f'[firma]\nnazwa = "Testowa Firma"\nnip = "{nip}"\n\n'
+            '[podatnik]\nimie = "Jan"\nnazwisko = "Testowy"\n\n'
+            "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n\n"
+            '[sciezki]\neksport = "eksport"\nbaza_danych = "baza.db"\n\n'
+            "[podatki]\n\n[jpk]\n",
+            encoding="utf-8",
+        )
+    monkeypatch.setenv(core_config.ZMIENNA_SRODOWISKOWA_CONFIG, str(plik_env))
+    monkeypatch.setattr(aplikacja, "QApplication", _FalszywaAplikacja)
+    wystartowane = []
+    monkeypatch.setattr(
+        aplikacja,
+        "_wystartuj",
+        lambda cfg, sciezka_log, uchwyty: wystartowane.append(cfg),
+    )
+
+    kod = aplikacja.uruchom(["eliczydlo-okno", "--config", str(plik_flaga)])
+
+    assert kod == 0
+    (cfg,) = wystartowane
+    assert cfg.firma_nip == "1111111111"
+    assert cfg.katalog_glowny == plik_flaga.parent
