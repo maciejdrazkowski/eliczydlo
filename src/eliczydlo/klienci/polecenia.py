@@ -12194,6 +12194,24 @@ def anuluj_przemieszczenie(
     return uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=kontekst, dowod=dowod, powod=powod)
 
 
+def zapisz_dowod_przemieszczenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, numer: str, data_otrzymania: str, dokument: str
+) -> str:
+    """Dowód wywozu WDT z przemieszczenia: ta sama funkcja co `rejestr-vat przemieszczenie-dowod`, okno i strona."""
+    return uslugi_rejestr_vat.zapisz_dowod_przemieszczenia(
+        conn, kontekst=kontekst, numer=numer, data_otrzymania=data_otrzymania, dokument=dokument
+    )
+
+
+def zapisz_stawke_przemieszczenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, numer: str, stawka_vat: str
+) -> str:
+    """Stawka krajowa dla WDT z przemieszczenia: ta sama funkcja co `rejestr-vat przemieszczenie-stawka`, okno i strona."""
+    return uslugi_rejestr_vat.zapisz_stawke_przemieszczenia(
+        conn, kontekst=kontekst, numer=numer, stawka_vat=stawka_vat
+    )
+
+
 def anuluj_call_off(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, powod: str
 ) -> str:

@@ -1015,6 +1015,84 @@ def anuluj_przemieszczenie(conn: sqlite3.Connection, *, dowod: str, powod: str) 
     return numer
 
 
+def _wdt_po_numerze(conn: sqlite3.Connection, numer: str) -> int:
+    """Id przemieszczenia WDT po numerze WEW. Dowód i stawka krajowa dotyczą tylko WDT, nie WNT ani wyłączenia."""
+    wiersz = conn.execute(
+        "SELECT id, rodzaj, anulowany_powod FROM rejestr_vat_przemieszczenie WHERE dowod_sprzedazy = ?", (numer,)
+    ).fetchone()
+    if wiersz is None:
+        raise _odmowa(f"Brak przemieszczenia o numerze {numer}. Numer ma postać WEW/RRRR/NNNN, jak przy zapisie.")
+    if wiersz[2] is not None:
+        raise _odmowa(f"Przemieszczenie {numer} zostało anulowane: nie wpisuje się do niego dowodu ani stawki.")
+    if wiersz[1] != "wdt":
+        raise _odmowa(f"Dowód wywozu i stawka krajowa dotyczą WDT. Przemieszczenie {numer} jest rodzaju {wiersz[1]}.")
+    return int(wiersz[0])
+
+
+def zapisz_dowod(
+    conn: sqlite3.Connection,
+    *,
+    numer: str,
+    data_otrzymania: date,
+    dokument: str,
+    dzisiaj: date | None = None,
+) -> None:
+    """Dowód wywozu WDT z przemieszczenia: dzień otrzymania i opis (CMR, MRN, potwierdzenie). Dowód przed terminem
+    deklaracji daje 0 % w okresie obowiązku, po terminie program wykazuje go korektą (art. 42 ust. 12a ustawy o VAT);
+    tę regułę liczy `rejestr_vat.nabycie` przy generowaniu JPK. Jeden dowód na przemieszczenie."""
+    opis = (dokument or "").strip()
+    if not opis:
+        raise _odmowa("Podaj opis dowodu (np. numer CMR, MRN albo potwierdzenie wywozu).")
+    id_przemieszczenia = _wdt_po_numerze(conn, numer.strip())
+    dzis = dzisiaj if dzisiaj is not None else _dzisiaj()
+    if data_otrzymania > dzis:
+        raise _odmowa(
+            f"Data otrzymania dowodu {data_otrzymania:%d.%m.%Y} jest z przyszłości (dziś {dzis:%d.%m.%Y}). "
+            "Dowód wpisuje się w dniu, w którym przyszedł; literówkę w dacie trzeba poprawić."
+        )
+    if conn.execute(
+        "SELECT 1 FROM dowod_wywozu_przemieszczenia WHERE przemieszczenie_id = ?", (id_przemieszczenia,)
+    ).fetchone() is not None:
+        raise _odmowa(f"Przemieszczenie {numer.strip()} ma już dowód wywozu. Drugi nie wchodzi.")
+    cur = conn.execute(
+        "INSERT INTO dowod_wywozu_przemieszczenia (przemieszczenie_id, data_otrzymania, dokument) VALUES (?, ?, ?)",
+        (id_przemieszczenia, data_otrzymania.isoformat(), opis),
+    )
+    dziennik.zapisz(
+        conn,
+        "rejestr_vat.przemieszczenie.dowod",
+        "dowod_wywozu_przemieszczenia",
+        dane_po={
+            "przemieszczenie_id": id_przemieszczenia,
+            "data_otrzymania": data_otrzymania.isoformat(),
+            "dokument": opis,
+        },
+        encja_id=wymagany_lastrowid(cur),
+    )
+
+
+def zapisz_stawke(conn: sqlite3.Connection, *, numer: str, stawka_vat: str) -> None:
+    """Stawka krajowa dla WDT z przemieszczenia, gdy dowodu brak (art. 42 ust. 12 ustawy o VAT). Program jej nie
+    zgaduje: stawkę wpisuje człowiek, a bez niej dostawa nie wchodzi do JPK."""
+    if stawka_vat not in ("23", "8", "5"):
+        raise _odmowa(f"Stawka krajowa {stawka_vat!r}: wpisz 23, 8 albo 5.")
+    id_przemieszczenia = _wdt_po_numerze(conn, numer.strip())
+    przed = conn.execute(
+        "SELECT stawka_krajowa FROM rejestr_vat_przemieszczenie WHERE id = ?", (id_przemieszczenia,)
+    ).fetchone()[0]
+    conn.execute(
+        "UPDATE rejestr_vat_przemieszczenie SET stawka_krajowa = ? WHERE id = ?", (stawka_vat, id_przemieszczenia)
+    )
+    dziennik.zapisz(
+        conn,
+        "rejestr_vat.przemieszczenie.stawka",
+        "rejestr_vat_przemieszczenie",
+        dane_przed={"stawka_krajowa": przed},
+        dane_po={"stawka_krajowa": stawka_vat},
+        encja_id=id_przemieszczenia,
+    )
+
+
 def anuluj_call_off(conn: sqlite3.Connection, *, call_off_id: int, powod: str) -> None:
     """Anuluje wysyłkę call-off, która nie ma żywych przejęć, powrotów ani WDT. Najpierw trzeba anulować te wpisy,
     bo inaczej wartość już rozliczona zniknęłaby bez śladu w ich wpisach."""

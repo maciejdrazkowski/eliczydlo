@@ -987,6 +987,86 @@ class PrzemieszczenieDialog(QDialog):
         }
 
 
+class PrzemieszczenieDowodDialog(QDialog):
+    """Dowód wywozu WDT z przemieszczenia PRZED wywołaniem `polecenia.zapisz_dowod_przemieszczenia`: ta sama funkcja
+    co CLI i strona (reguła 4). Żadne pole nie ma wartości domyślnej (reguła 5)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Dowód wywozu przemieszczenia")
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Dowód wywozu WDT z przemieszczenia (art. 42 ust. 14 ustawy o VAT). Przed terminem deklaracji daje "
+                "0 %, po terminie program wykazuje go korektą."
+            )
+        )
+        formularz = QFormLayout()
+        self._numer = QLineEdit()
+        self._numer.setPlaceholderText("numer WEW/RRRR/NNNN z komunikatu przemieszczenia")
+        self._data = QLineEdit()
+        self._data.setPlaceholderText("RRRR-MM-DD: dzień, w którym dowód przyszedł")
+        self._dokument = QLineEdit()
+        self._dokument.setPlaceholderText("np. numer CMR, MRN, potwierdzenie wywozu")
+        formularz.addRow("Numer przemieszczenia", self._numer)
+        formularz.addRow("Dzień otrzymania dowodu", self._data)
+        formularz.addRow("Opis dowodu", self._dokument)
+        uklad.addLayout(formularz)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz dowód")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def parametry(self) -> dict[str, str]:
+        """Napisy z formularza w kształcie argumentów `polecenia.zapisz_dowod_przemieszczenia`."""
+        return {
+            "numer": self._numer.text().strip(),
+            "data_otrzymania": self._data.text().strip(),
+            "dokument": self._dokument.text(),
+        }
+
+
+class PrzemieszczenieStawkaDialog(QDialog):
+    """Stawka krajowa WDT z przemieszczenia bez dowodu PRZED wywołaniem `polecenia.zapisz_stawke_przemieszczenia`:
+    ta sama funkcja co CLI i strona (reguła 4). Stawki nie ma wartości domyślnej (reguła 5)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Stawka krajowa przemieszczenia")
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Stawka krajowa dla WDT z przemieszczenia, gdy dowodu wywozu nie ma (art. 42 ust. 12 ustawy o VAT). "
+                "Stawkę wpisuje się przy dokumencie, program jej nie zgaduje."
+            )
+        )
+        formularz = QFormLayout()
+        self._numer = QLineEdit()
+        self._numer.setPlaceholderText("numer WEW/RRRR/NNNN z komunikatu przemieszczenia")
+        self._stawka = _lista_wyboru([("", "— wybierz —"), ("23", "23%"), ("8", "8%"), ("5", "5%")])
+        formularz.addRow("Numer przemieszczenia", self._numer)
+        formularz.addRow("Stawka krajowa", self._stawka)
+        uklad.addLayout(formularz)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz stawkę")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def parametry(self) -> dict[str, str]:
+        """Napisy z formularza w kształcie argumentów `polecenia.zapisz_stawke_przemieszczenia`."""
+        return {"numer": self._numer.text().strip(), "stawka_vat": self._stawka.currentData()}
+
+
 class CallOffZdarzenieDialog(QDialog):
     """Zdarzenie wysyłki call-off PRZED wywołaniem tej samej funkcji co CLI i strona (reguła 4):
     przejęcie (art. 13i), powrót towaru (art. 13l ust. 2), ustanie warunków przed terminem (art. 13k) albo

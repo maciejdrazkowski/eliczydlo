@@ -5534,7 +5534,11 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
     """
     return tuple(
         PozycjaSkrzynki(
-            identyfikator=f"wywoz:{b.faktura_sprzedazy_id}:{b.rodzaj_pozycji}",
+            identyfikator=(
+                f"wywoz:{b.faktura_sprzedazy_id}:{b.rodzaj_pozycji}"
+                if b.numer_przemieszczenia is None
+                else f"wywoz:{b.numer_przemieszczenia}:{b.rodzaj_pozycji}"
+            ),
             kategoria="Do zatwierdzenia",
             waga="Wysoki",
             tytul=_TYTUL_WYWOZU[b.rodzaj_pozycji],
@@ -5545,7 +5549,10 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
             cel_nawigacji="VAT i JPK",
             naprawa=b.naprawa,
         )
-        for b in rv_nabycie.brakujace_wywozu(conn, dzisiaj)
+        for b in (
+            *rv_nabycie.brakujace_wywozu(conn, dzisiaj),
+            *rv_nabycie.brakujace_wywozu_przemieszczen(conn, dzisiaj),
+        )
     )
 
 
