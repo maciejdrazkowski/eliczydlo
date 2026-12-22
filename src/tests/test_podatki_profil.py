@@ -294,3 +294,82 @@ def test_popraw_na_uproszczone_zgodne_z_sasiadem_tego_roku_przechodzi(conn):
     _, po = profil.popraw(conn, profil_id=pid, forma_opodatkowania="liniowy", zaliczki_sposob="uproszczone", **_KOREKTA)
 
     assert po.zaliczki_sposob == "uproszczone"
+
+
+# --- uwaga 7: brak wartości zostawia zapisaną; czyszczenie tylko jawnym wyborem ---
+
+
+def test_popraw_bez_nip_i_wylaczen_zostawia_zapisane(conn):
+    """Przed poprawką `popraw` traktował brak NIP i brak wyłączeń jak wyczyszczenie i kasował je po cichu."""
+    pid = _zapisz(conn, status_vat="zwolniony", nip_urzedu="1234567890", wylaczenia_art113=("akcyza",))
+
+    _, po = profil.popraw(
+        conn, profil_id=pid, forma_opodatkowania="liniowy", **{**_KOREKTA, "status_vat": "zwolniony"}
+    )
+
+    assert (po.nip_urzedu, po.wylaczenia_art113) == ("1234567890", ("akcyza",))
+
+
+def test_popraw_wyczysc_nip_kasuje_tylko_jawnie(conn):
+    pid = _zapisz(conn, nip_urzedu="1234567890")
+
+    _, po = profil.popraw(conn, profil_id=pid, forma_opodatkowania="liniowy", wyczysc_nip=True, **_KOREKTA)
+
+    assert po.nip_urzedu is None
+
+
+def test_popraw_nip_i_jego_wyczyszczenie_razem_odmawia_bez_zapisu(conn):
+    pid = _zapisz(conn, nip_urzedu="1234567890")
+
+    with pytest.raises(NieprawidloweDaneError, match="Wybierz jedno"):
+        profil.popraw(
+            conn, profil_id=pid, forma_opodatkowania="liniowy", nip_urzedu="9999999999", wyczysc_nip=True, **_KOREKTA
+        )
+    assert profil.lista(conn)[0].nip_urzedu == "1234567890"
+
+
+def test_popraw_wyczyszczenie_wylaczen_przy_zwolnieniu_odmawia_bez_zapisu(conn):
+    """Zwolniony musi mieć odpowiedź o wyłączenia (art. 113 ust. 13), więc jej wyczyszczenie to odmowa."""
+    pid = _zapisz(conn, status_vat="zwolniony", wylaczenia_art113=("akcyza",))
+
+    with pytest.raises(NieprawidloweDaneError, match="wymaga odpowiedzi"):
+        profil.popraw(
+            conn,
+            profil_id=pid,
+            forma_opodatkowania="liniowy",
+            wyczysc_wylaczenia_art113=True,
+            **{**_KOREKTA, "status_vat": "zwolniony"},
+        )
+    assert profil.lista(conn)[0].wylaczenia_art113 == ("akcyza",)
+
+
+# --- uwaga 8: metoda kasowa przyjmowana w korekcie tylko wtedy, gdy zapisanej brak ---
+
+
+def test_popraw_przyjmuje_metode_kasowa_gdy_zapisanej_brak(conn):
+    """Przed poprawką kwartalny JPK bez odpowiedzi nie dało się poprawić: `popraw` nie miał parametru metody,
+    a odmowa radziła podać `--metoda-kasowa`, którego korekta nie znała."""
+    pid = _zapisz(conn, status_vat="niezarejestrowany", czestotliwosc_jpk="kwartalna")
+
+    _, po = profil.popraw(
+        conn,
+        profil_id=pid,
+        forma_opodatkowania="liniowy",
+        metoda_kasowa=True,
+        **{**_KOREKTA, "czestotliwosc_jpk": "kwartalna"},
+    )
+
+    assert po.metoda_kasowa is True
+
+
+def test_popraw_nie_zmienia_zapisanej_metody_kasowej(conn):
+    """Zmianę zapisanej odpowiedzi robi tylko `ustaw_metode_kasowa`. Brak odpowiedzi w korekcie zostawia ją."""
+    pid = _zapisz(conn, czestotliwosc_jpk="kwartalna", metoda_kasowa=True)
+    kwartalny = {**_KOREKTA, "czestotliwosc_jpk": "kwartalna"}
+
+    with pytest.raises(NieprawidloweDaneError, match="ustaw-metode-kasowa"):
+        profil.popraw(conn, profil_id=pid, forma_opodatkowania="liniowy", metoda_kasowa=False, **kwartalny)
+    assert profil.lista(conn)[0].metoda_kasowa is True
+
+    _, po = profil.popraw(conn, profil_id=pid, forma_opodatkowania="liniowy", **kwartalny)
+    assert po.metoda_kasowa is True

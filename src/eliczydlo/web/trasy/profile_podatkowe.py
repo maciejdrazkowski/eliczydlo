@@ -21,6 +21,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.uslugi import kolejka
+from eliczydlo.uslugi.podatki import ProfilPodatkowy
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import Wynik, data_z_napisu, fragment_historii, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -55,6 +56,18 @@ def _metoda_z_formularza(wartosc: str) -> bool | None:
     """`tak`/`nie` z formularza; puste pole to brak odpowiedzi (`None`). Czy profil jej wymaga,
     rozstrzyga usługa, nie formularz."""
     return {"tak": True, "nie": False}.get(wartosc)
+
+
+def _opcja_profilu_popraw(profil: ProfilPodatkowy) -> str:
+    """Etykieta profilu w formularzu korekty: zapisane NIP, wyłączenia i metoda kasowa, żeby było widać,
+    co zostaje, gdy pole zostanie puste."""
+    nip = profil.nip_urzedu or "brak"
+    wylaczenia = "nie podano" if profil.wylaczenia_art113 is None else ",".join(profil.wylaczenia_art113) or "brak"
+    metoda = "nie podano" if profil.metoda_kasowa is None else ("tak" if profil.metoda_kasowa else "nie")
+    return (
+        f"{profil.obowiazuje_od.isoformat()} — {profil.etykieta_formy}; NIP urzędu: {nip}; "
+        f"wyłączenia art. 113: {wylaczenia}; metoda kasowa: {metoda}"
+    )
 
 KOLUMNY_ZAWIESZEN = (
     Kolumna("id", "Nr"),
@@ -116,6 +129,7 @@ def profile_podatkowe(request: Request) -> Response:
             for p in dane.profile
         ]
         profile_do_historii = [(str(p.id), f"{p.obowiazuje_od.isoformat()} — {p.etykieta_formy}") for p in dane.profile]
+        profile_do_popraw = [(str(p.id), _opcja_profilu_popraw(p)) for p in dane.profile]
         otwarte = sum(1 for p in dane.profile if p.obowiazuje_do is None)
         kafelki = (
             ("Profili", str(len(dane.profile))),
@@ -180,6 +194,7 @@ def profile_podatkowe(request: Request) -> Response:
             "na_dzien": na_dzien.isoformat(),
             "dzisiaj": dzisiaj.isoformat(),
             "profile_do_historii": profile_do_historii,
+            "profile_do_popraw": profile_do_popraw,
             "formy": FORMY,
             "statusy_vat": STATUSY_VAT,
             "czestotliwosci_jpk": CZESTOTLIWOSCI_JPK,
@@ -523,6 +538,9 @@ def popraw(
     wplaty_ryczaltu: str = Form(""),
     zaliczki_sposob: str = Form(""),
     posrednik: str = Form(""),
+    metoda_kasowa: str = Form(""),
+    wyczysc_nip: str = Form(""),
+    wyczysc_wylaczenia_art113: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         uzupelnij(
@@ -545,7 +563,10 @@ def popraw(
             nazwa_urzedu=nazwa_urzedu.strip(),
             adres_urzedu=adres_urzedu.strip(),
             nip_urzedu=nip_urzedu.strip() or None,
+            wyczysc_nip=wyczysc_nip == "tak",
             wylaczenia_art113=wylaczenia_art113_z_tekstu(wylaczenia_art113),
+            wyczysc_wylaczenia_art113=wyczysc_wylaczenia_art113 == "tak",
+            metoda_kasowa=_metoda_z_formularza(metoda_kasowa),
             wplaty_ryczaltu=wplaty_ryczaltu.strip() or None,
             zaliczki_sposob=zaliczki_sposob.strip() or None,
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),

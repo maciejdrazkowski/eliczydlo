@@ -1266,3 +1266,32 @@ def test_korekta_zwolnionego_z_brakiem_wylaczen_pokazuje_brak(qtbot, watek_gotow
     qtbot.addWidget(dialog)
     assert dialog._wylaczenia_art113.text() == "brak"
     assert dialog.wylaczenia_art113() == ()
+
+
+def test_korekta_startuje_zapisana_metoda_kasowa_a_czyszczenie_jest_zaznaczeniem(qtbot, watek_gotowy):
+    """Uwagi 7 i 8 w oknie: korekta pokazuje zapisaną metodę kasową (przed poprawką pola nie było w korekcie),
+    a wyczyszczenie NIP to osobne zaznaczenie, nie pusty tekst. Puste pole NIP zostawia zapisany NIP."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy testowy",
+        adres_urzedu="ul. Testowa 1",
+        nip_urzedu="1234567890",
+        metoda_kasowa=True,
+    )
+    (profil,) = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 6, 1)).profile
+    conn.close()
+
+    dialog = _ProfilDialog("Popraw profil", None, podatki_urzedy.WYKAZ, korekta=profil)
+    qtbot.addWidget(dialog)
+    assert dialog.metoda_kasowa() is True
+    assert dialog.nip_urzedu() == "1234567890"
+    assert dialog.wyczysc_nip() is False
+    dialog._wyczysc_nip.setChecked(True)
+    assert dialog.wyczysc_nip() is True

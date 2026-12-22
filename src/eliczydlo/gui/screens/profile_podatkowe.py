@@ -37,7 +37,7 @@ Korekta błędnie wpisanego profilu (przycisk „Popraw zaznaczony profil…”)
 `uslugi.podatki.popraw_profil` zmienia dane zapisanego wiersza w miejscu, bez zmiany okresu i bez nowego
 wpisu, i odmawia, gdy za okres są już złożone JPK albo zeznanie PIT. Nie ma wspólnego przycisku
 „Edytuj”: zmiana od nowej daty idzie wyłącznie przez „Zaplanuj zmianę profilu”, a metoda kasowa
-przez swój przycisk.
+przez swój przycisk. Korekta przyjmuje ją tylko wtedy, gdy zapisanej jeszcze nie ma.
 
 ## Ostrzeżenie silnika — zawsze widoczne, nie tylko przy pustej liście
 
@@ -57,6 +57,7 @@ from datetime import date
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDateEdit,
     QDialog,
@@ -190,7 +191,7 @@ class _ProfilDialog(QDialog):
     profilu", bo obie akcje zbierają dokładnie ten sam kształt danych i
     różnią się WYŁĄCZNIE adapterem, do którego trafia wynik (patrz
     `EkranProfilePodatkowe._dodaj_profil`/`_zaplanuj_zmiane`). Startuje pusty, chyba że podano `korekta`:
-    wtedy pola mają wartości zapisanego profilu i nie ma pola daty ani metody kasowej
+    wtedy pola mają wartości zapisanego profilu i nie ma pola daty
     (korekta w miejscu, `popraw_profil`)."""
 
     def __init__(
@@ -272,8 +273,7 @@ class _ProfilDialog(QDialog):
         uklad_formularza.addRow("Status VAT:", self._status_vat)
         uklad_formularza.addRow("Częstotliwość JPK:", self._czestotliwosc_jpk)
         uklad_formularza.addRow("Wpłaty ryczałtu (art. 21 ust. 1 i 1a):", self._wplaty_ryczaltu)
-        if korekta is None:
-            uklad_formularza.addRow("Metoda kasowa (art. 21, przy kwartalnym JPK):", self._metoda_kasowa)
+        uklad_formularza.addRow("Metoda kasowa (art. 21, przy kwartalnym JPK):", self._metoda_kasowa)
         uklad_formularza.addRow("Sposób wpłacania zaliczek PIT:", self._zaliczki_sposob)
         uklad_formularza.addRow(
             "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, 45 000 euro):", self._posrednik
@@ -283,6 +283,14 @@ class _ProfilDialog(QDialog):
         uklad_formularza.addRow("Adres urzędu:", self._adres_urzedu)
         uklad_formularza.addRow("NIP urzędu:", self._nip_urzedu)
         uklad_formularza.addRow("Wyłączenia z art. 113 ust. 13:", self._wylaczenia_art113)
+        # Wyczyszczenie NIP i odpowiedzi o wyłączenia to jawny wybór: pusty tekst zostawia zapisane.
+        self._wyczysc_nip: QCheckBox | None = None
+        self._wyczysc_wylaczenia_art113: QCheckBox | None = None
+        if korekta is not None:
+            self._wyczysc_nip = QCheckBox("Wyczyść NIP urzędu")
+            self._wyczysc_wylaczenia_art113 = QCheckBox("Wyczyść odpowiedź o wyłączenia z art. 113 ust. 13")
+            uklad_formularza.addRow(self._wyczysc_nip)
+            uklad_formularza.addRow(self._wyczysc_wylaczenia_art113)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -321,6 +329,10 @@ class _ProfilDialog(QDialog):
         self._adres_urzedu.setText(profil.adres_urzedu)
         self._nip_urzedu.setText(profil.nip_urzedu or "")
         self._wylaczenia_art113.setText(_tekst_wylaczen(profil.wylaczenia_art113))
+        ustaw(
+            self._metoda_kasowa,
+            None if profil.metoda_kasowa is None else ("tak" if profil.metoda_kasowa else "nie"),
+        )
 
     def _sprobuj_zaakceptowac(self) -> None:
         # Trzy pola wolnotekstowe urzędu są obowiązkowe (CLI je wymusza
@@ -418,6 +430,12 @@ class _ProfilDialog(QDialog):
         if not self._wylaczenia_art113.isEnabled():
             return None
         return wylaczenia_art113_z_tekstu(self._wylaczenia_art113.text())
+
+    def wyczysc_nip(self) -> bool:
+        return self._wyczysc_nip is not None and self._wyczysc_nip.isChecked()
+
+    def wyczysc_wylaczenia_art113(self) -> bool:
+        return self._wyczysc_wylaczenia_art113 is not None and self._wyczysc_wylaczenia_art113.isChecked()
 
 
 def _tekst_wylaczen(wylaczenia: tuple[str, ...] | None) -> str:
@@ -1400,7 +1418,10 @@ class EkranProfilePodatkowe(QWidget):
             nazwa_urzedu=dialog.nazwa_urzedu(),
             adres_urzedu=dialog.adres_urzedu(),
             nip_urzedu=dialog.nip_urzedu(),
+            wyczysc_nip=dialog.wyczysc_nip(),
             wylaczenia_art113=dialog.wylaczenia_art113(),
+            wyczysc_wylaczenia_art113=dialog.wyczysc_wylaczenia_art113(),
+            metoda_kasowa=dialog.metoda_kasowa(),
             wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
             zaliczki_sposob=dialog.zaliczki_sposob(),
             posrednik_art2pkt25b=dialog.posrednik(),

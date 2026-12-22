@@ -3836,7 +3836,10 @@ def _polecenie_podatki_profil_popraw(args: argparse.Namespace) -> int:
             nazwa_urzedu=args.nazwa_urzedu,
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
+            wyczysc_nip=args.wyczysc_nip,
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
+            wyczysc_wylaczenia_art113=args.wyczysc_wylaczenia_art113,
+            metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
             wplaty_ryczaltu=args.wplaty_ryczaltu,
             zaliczki_sposob=args.zaliczki,
             posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
@@ -18924,6 +18927,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_popraw.add_argument(
         "--posrednik", default=None, choices=["tak", "nie"],
         help="pośrednik z art. 2 pkt 25 lit. b ustawy o VAT; brak wyboru zostawia zapisaną odpowiedź",
+    )
+    profil_popraw.add_argument(
+        "--metoda-kasowa", default=None, choices=["tak", "nie"],
+        help="metoda kasowa (art. 21 ust. 1 ustawy o VAT); przyjmuje się tylko wtedy, gdy zapisanej jeszcze nie ma, a jej zmianę robi `ustaw-metode-kasowa`",
+    )
+    profil_popraw.add_argument(
+        "--wyczysc-nip", action="store_true",
+        help="usuwa zapisany NIP urzędu; bez tej flagi brak --nip-urzedu zostawia zapisany",
+    )
+    profil_popraw.add_argument(
+        "--wyczysc-wylaczenia-art113", action="store_true",
+        help="usuwa zapisaną odpowiedź o wyłączenia z art. 113 ust. 13 (brak odpowiedzi); bez tej flagi brak --wylaczenia-art113 zostawia zapisaną",
     )
 
 

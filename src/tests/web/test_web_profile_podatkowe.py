@@ -777,3 +777,29 @@ def test_ostrzezenie_z_poprawienia_nie_przeladowuje_strony(klient, konto, csrf_s
     )
     assert "Poprawiono profil nr" in odp.text and "jest w wykazie jako" in odp.text
     assert odp.headers.get("HX-Refresh") is None
+
+
+@pokrywa_mutacje("popraw_profil_podatkowy")
+def test_popraw_ze_strony_pokazuje_zapisane_wartosci_i_czysci_nip_tylko_jawnie(klient, konto, csrf_sesji, ustawienia):
+    """Uwagi 7 i 8 na stronie: wybór profilu pokazuje zapisane NIP i metodę kasową, pusta metoda w korekcie
+    zostawia zapisaną odpowiedź, a NIP znika dopiero po zaznaczeniu „Wyczyść NIP urzędu”."""
+    _post(
+        klient, csrf_sesji, "/profile-podatkowe/dodaj", czestotliwosc_jpk="kwartalna",
+        status_vat="niezarejestrowany", metoda_kasowa="", nip_urzedu="1234567890",
+    )
+    (pid,) = wiersze(ustawienia, "SELECT id FROM profil_podatkowy")[0]
+    assert "NIP urzędu: 1234567890" in klient.get("/profile-podatkowe").text
+
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        profil_id=str(pid), status_vat="czynny", czestotliwosc_jpk="kwartalna", metoda_kasowa="tak",
+    )
+    assert "Poprawiono profil nr" in odp.text
+    assert wiersze(ustawienia, "SELECT nip_urzedu, metoda_kasowa FROM profil_podatkowy") == [("1234567890", 1)]
+
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        profil_id=str(pid), status_vat="czynny", czestotliwosc_jpk="kwartalna", metoda_kasowa="", wyczysc_nip="tak",
+    )
+    assert "Poprawiono profil nr" in odp.text
+    assert wiersze(ustawienia, "SELECT nip_urzedu, metoda_kasowa FROM profil_podatkowy") == [(None, 1)]

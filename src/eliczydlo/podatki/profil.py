@@ -622,6 +622,20 @@ def dra_do_korekty(conn: sqlite3.Connection, profil: ProfilPodatkowy) -> tuple[s
     return tuple(sorted(okresy))
 
 
+def wymagaj_odpowiedzi_art113(status_vat: str, wylaczenia_art113: tuple[str, ...] | None) -> None:
+    """Podatnik zwolniony musi odpowiedzieć, czy jego działalność jest wyłączona z art. 113 ust. 13.
+
+    Pytanie dotyczy tylko zwolnienia: przy VAT czynnym przepis go nie wymaga, więc profil bez odpowiedzi zapisuje się
+    bez zmian. Odmowa podaje, jak odpowiedzieć, a wiersze zapisane przed tą zmianą zostają bez odpowiedzi i działają dalej."""
+    if status_vat == "zwolniony" and wylaczenia_art113 is None:
+        raise NieprawidloweDaneError(
+            "Status VAT „zwolniony” wymaga odpowiedzi, czy działalność jest wyłączona z art. 113 ust. 13 "
+            "ustawy o VAT. Wpisz „brak”, gdy wyłączeń nie ma, albo rodzaje działalności po przecinku: "
+            + ", ".join(WYLACZENIA_ART113_UST13) + ".",
+            kod="podatki.profil.brak_odpowiedzi_art113",
+        )
+
+
 def popraw(
     conn: sqlite3.Connection,
     *,
@@ -633,7 +647,10 @@ def popraw(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,
+    wyczysc_wylaczenia_art113: bool = False,
+    metoda_kasowa: bool | None = None,
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
@@ -641,9 +658,11 @@ def popraw(
     """Korekta błędnie wpisanego profilu W MIEJSCU: ten sam wiersz, ten sam okres obowiązywania.
     Zwraca (przed, po), żeby wołający wpisał oba stany do dziennika.
 
-    Metody kasowej nie zmienia, bo ma własną odpowiedź (`ustaw_metode_kasowa`), ale sprawdza ją
-    razem z nowymi wartościami: zmiana na miesięczny JPK przy odpowiedzi „tak” jest odmową.
-    Brak wartości w `wplaty_ryczaltu`, `zaliczki_sposob` i `posrednik_art2pkt25b` zostawia zapisaną.
+    Brak wartości zostawia zapisaną: pusty NIP, brak `wylaczenia_art113`, brak `metoda_kasowa` i brak
+    `wplaty_ryczaltu`, `zaliczki_sposob`, `posrednik_art2pkt25b`. Wyczyszczenie NIP i odpowiedzi o wyłączenia
+    to osobne, jawne flagi `wyczysc_*`. Metodę kasową przyjmuje się tylko wtedy, gdy zapisanej jeszcze nie ma;
+    jej zmianę robi wyłącznie `ustaw_metode_kasowa`. Sprawdza ją razem z nowymi wartościami: zmiana na
+    miesięczny JPK przy odpowiedzi „tak” jest odmową.
 
     Odmawia, gdy za okres profilu jest już złożony plik zawierający te dane (`zlozony_okres_profilu`):
     złożony plik zostaje, a jego liczb program nie przelicza po cichu."""
@@ -657,6 +676,30 @@ def popraw(
                 "Zmianę od kolejnego okresu wpisz poleceniem `podatki profil zaplanuj-zmiane`.",
                 kod="podatki.profil.okres_zlozony",
             )
+        nip = (nip_urzedu or "").strip() or None
+        if wyczysc_nip and nip is not None:
+            raise NieprawidloweDaneError(
+                "Podano NIP urzędu i zarazem wskazano jego wyczyszczenie. Wybierz jedno.",
+                kod="podatki.profil.nip_sprzeczny",
+            )
+        nowy_nip = None if wyczysc_nip else (nip or przed.nip_urzedu)
+        if wyczysc_wylaczenia_art113 and wylaczenia_art113 is not None:
+            raise NieprawidloweDaneError(
+                "Podano odpowiedź o wyłączenia z art. 113 ust. 13 i zarazem wskazano jej wyczyszczenie. Wybierz jedno.",
+                kod="podatki.profil.wylaczenia_sprzeczne",
+            )
+        if wyczysc_wylaczenia_art113:
+            nowe_wylaczenia = None
+        else:
+            nowe_wylaczenia = przed.wylaczenia_art113 if wylaczenia_art113 is None else wylaczenia_art113
+        if metoda_kasowa is not None and przed.metoda_kasowa is not None and metoda_kasowa != przed.metoda_kasowa:
+            raise NieprawidloweDaneError(
+                "Metoda kasowa jest już zapisana i korekta jej nie zmienia. Zmienia ją wyłącznie "
+                "`podatki profil ustaw-metode-kasowa`.",
+                kod="podatki.profil.metoda_kasowa_zapisana",
+            )
+        nowa_metoda = przed.metoda_kasowa if metoda_kasowa is None else metoda_kasowa
+        wymagaj_odpowiedzi_art113(status_vat, nowe_wylaczenia)
         wplaty = przed.wplaty_ryczaltu if wplaty_ryczaltu is None else wplaty_ryczaltu
         zaliczki = przed.zaliczki_sposob if zaliczki_sposob is None else zaliczki_sposob
         posrednik = przed.posrednik_art2pkt25b if posrednik_art2pkt25b is None else posrednik_art2pkt25b
@@ -667,8 +710,8 @@ def popraw(
             kod_urzedu_skarbowego=kod_urzedu_skarbowego,
             nazwa_urzedu=nazwa_urzedu,
             adres_urzedu=adres_urzedu,
-            metoda_kasowa=przed.metoda_kasowa,
-            wylaczenia_art113=wylaczenia_art113,
+            metoda_kasowa=nowa_metoda,
+            wylaczenia_art113=nowe_wylaczenia,
             wplaty_ryczaltu=wplaty,
             zaliczki_sposob=zaliczki,
         )
@@ -678,7 +721,7 @@ def popraw(
             obowiazuje_do=przed.obowiazuje_do,
             status_vat=status_vat,
             czestotliwosc_jpk=czestotliwosc_jpk,
-            metoda_kasowa=przed.metoda_kasowa,
+            metoda_kasowa=nowa_metoda,
             wykluczony_id=profil_id,
         )
         _sprawdz_zaliczki_uproszczone(
@@ -694,7 +737,7 @@ def popraw(
         conn.execute(
             "UPDATE profil_podatkowy SET forma_opodatkowania = ?, status_vat = ?, czestotliwosc_jpk = ?, "
             "kod_urzedu_skarbowego = ?, nazwa_urzedu = ?, adres_urzedu = ?, nip_urzedu = ?, "
-            "wylaczenia_art113 = ?, wplaty_ryczaltu = ?, zaliczki_sposob = ?, posrednik_art2pkt25b = ? "
+            "wylaczenia_art113 = ?, metoda_kasowa = ?, wplaty_ryczaltu = ?, zaliczki_sposob = ?, posrednik_art2pkt25b = ? "
             "WHERE id = ?",
             (
                 forma_opodatkowania,
@@ -703,8 +746,9 @@ def popraw(
                 kod_urzedu_skarbowego.strip(),
                 nazwa_urzedu.strip(),
                 adres_urzedu.strip(),
-                (nip_urzedu or "").strip() or None,
-                None if wylaczenia_art113 is None else ",".join(sorted(set(wylaczenia_art113))),
+                nowy_nip,
+                None if nowe_wylaczenia is None else ",".join(sorted(set(nowe_wylaczenia))),
+                None if nowa_metoda is None else int(nowa_metoda),
                 wplaty,
                 zaliczki,
                 None if posrednik is None else int(posrednik),
