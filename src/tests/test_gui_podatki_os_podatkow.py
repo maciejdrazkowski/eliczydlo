@@ -250,7 +250,7 @@ def test_blad_osi_pokazuje_okno_i_odblokowuje_przycisk(
     def _odmowa(*_argumenty, **_opcje):
         raise ValueError("rok poza zakresem tablic")
 
-    monkeypatch.setattr(klienci_polecenia, "pobierz_os_podatkow", _odmowa)
+    monkeypatch.setattr(ekran_modul.polecenia, "pobierz_os_podatkow", _odmowa)
     cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj_rok_2026)
     try:
         ekran = _ekran(qtbot, cfg, watek)
