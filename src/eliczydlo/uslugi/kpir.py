@@ -1311,6 +1311,8 @@ def zaksieguj_zakup_i_eksportuj(
                 wartosc_powyzej_progu=False,
                 opis_kosztu=OPIS_KOREKTY_TYLKO_VAT,
             )
+        # Gałąź z decyzją zwraca odmowę wyżej, gdy wpisu KPiR nie ma, więc tutaj wynik księgowania jest.
+        assert ksiegowanie is not None
         eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
         # Korekta wchodzi do rejestru VAT w roku otrzymania, a do KPiR w roku miesiąca. Przy błędzie z poprzedniego
         # roku to dwa różne lata, więc eksport obu się odświeża: plik roku otrzymania nie zostaje stary.
