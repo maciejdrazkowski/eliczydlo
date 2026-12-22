@@ -326,6 +326,27 @@ def test_skrzynka_dowod_wdt_po_terminie_wskazuje_vat_ue_nie_tylko_korekte(cfg_i_
     )
 
 
+def test_wdt_bez_dowodu_i_stawki_ma_pozycje_brak_stawki_w_skrzynce(cfg_i_baza):
+    # WDT 1000 zł z 15.09.2026, bez dowodu i bez stawki krajowej: dostawa wykazana w listopadzie. Termin za
+    # listopad 2026 to 28.12.2026: 25.12 to święto (piątek), 26.12 sobota i święto, 27.12 niedziela (art. 12 § 5 OP).
+    # Pozycja brak_stawki ma ten termin i polecenie rejestr-vat stawka-krajowa. Usunięcie bloku `if bez_stawki:`
+    # w brakujace_wywozu musi ją zabić, zarówno w funkcji, jak i w publicznej skrzynce.
+    cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    dzisiaj = date(2026, 12, 1)
+
+    brak = [p for p in nabycie.brakujace_wywozu(conn, dzisiaj) if p.rodzaj_pozycji == "brak_stawki"]
+    assert len(brak) == 1
+    assert brak[0].termin == date(2026, 12, 28)
+    assert "rejestr-vat stawka-krajowa" in brak[0].naprawa
+
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
+    pozycje = [p for p in skrzynka.pozycje if p.identyfikator == f"wywoz:{faktura}:brak_stawki"]
+    assert len(pozycje) == 1
+    assert pozycje[0].termin == date(2026, 12, 28)
+    assert "rejestr-vat stawka-krajowa" in pozycje[0].naprawa
+
+
 def test_vat_ue_nie_odmawia_wierszem_bez_prawa_do_odliczenia(cfg_i_baza):
     # Prawo do odliczenia dotyczy K_43, nie VAT-UE grupy 2: WNT sprzed migracji 0206 wchodzi do VAT-UE.
     _cfg, conn = cfg_i_baza
