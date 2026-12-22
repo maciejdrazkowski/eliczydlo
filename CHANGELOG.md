@@ -5,6 +5,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Teka dla księgowej: lista braków nie zgłasza już raportów kasy (RO) ani dokumentów WEW jako braków, bo są w pliku CSV sprzedaży. WNT i import towarów z rejestru nabyć są na liście z liczbą wierszy oraz kwotami netto i VAT, bez wycofanych wpisów.
+- Teka dla księgowej: części z zapłat metody kasowej za faktury z innych okresów są na liście z liczbą wierszy, osobno dla sprzedaży i zakupów, bo pliku CSV tego miesiąca ich nie ma. Opis sprzedaży kasowej mówi, że JPK wykazuje ją częściami z zapłat, a sprzedaż WDT i eksportu według dowodu wywozu.
+- Teka dla księgowej: dopisek „ścieżka w bazie pusta” pojawia się przy pustej ścieżce pliku, a nie przy wpisanej ścieżce, której pliku brak.
+- Spółka cywilna: miesiąc poza zakresem 01-12 (np. 2027-13) jest odmawiany przy zapisie składek i przy liczeniu zaliczek, zamiast kończyć się błędem kalendarza.
+- Ręczna zapłata kasowa: niedopasowana pozycja wyciągu, która ma już rozstrzygniętą propozycję wpisu z reguł bankowych, nie blokuje zapisu tej zapłaty, bo nie da się jej już dopasować do faktury.
 - Anulowanie wysyłki call-off albo powrotu z call-off mówi o korekcie informacji VAT-UE poza programem (art. 101 ustawy o VAT), a nie o korekcie JPK, do którego te pozycje nie wchodzą. Anulowanie wyłączenia z art. 13 ust. 4 nie wspomina o JPK. Przy WDT i WNT zdanie o JPK i osobno zdanie o VAT-UE, każde tylko wtedy, gdy dany plik jest złożony.
 - Eksport CSV rejestru sprzedaży i zakupu, roczny i miesięczny, obejmuje nieanulowane WDT i WNT z przemieszczeń z kwotami jak w JPK. WDT idzie w okresie, w którym JPK go wykazuje: z dowodem w terminie jako K_21 w okresie obowiązku, bez dowodu ze stawką krajową jako K_15 do K_20 w późniejszym okresie. WNT jest w K_23, K_24, a w zakupie K_42, K_43 przy prawie do odliczenia. Rok, w którym WDT się wykazuje, dostaje plik, nawet gdy obowiązek był rok wcześniej. Teka księgowej nie podaje WDT, WNT ani dokumentów wewnętrznych jako braków CSV. Do eksportu sprzedaży dopisano kolumny K_23 i K_24.
 - Zapis i anulowanie dokumentu wewnętrznego (WEW) oraz przemieszczenia w zamkniętym miesiącu są odmawiane z podaną drogą wyjścia, tak jak raport kasy, i nic nie zostaje zapisane. W otwartym miesiącu, za który JPK jest złożony, wynik niesie zdanie o korekcie ewidencji.
