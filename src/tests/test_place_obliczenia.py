@@ -513,10 +513,24 @@ def test_kup_brak_nie_odlicza_wplaty_ppk():
     assert w.zaliczka == Decimal("36")
 
 
-def test_staly_kup_nie_zmniejsza_zasilku_platnika():
-    # Art. 22 ust. 3b ustawy o PIT: KUP 250 zł nie przekracza opodatkowanego wynagrodzenia 100 zł, więc wynosi 100 zł.
-    # Zasiłek płatnika 500 zł nie jest przychodem ze stosunku pracy, KUP go nie zmniejsza. Ręcznie: składki 9,76 % +
-    # 1,50 % + 2,45 % z 100 zł = 13,71 zł; 100 + 500 − 13,71 − 100 = 486,29 zł → 486 zł. Przy KUP 250 zł wyszłoby 336 zł.
+def test_staly_kup_bez_zwolnienia_przycina_sie_do_wynagrodzenia_i_zasilku():
+    # Art. 22 ust. 3b ustawy o PIT: bez zwolnienia limit KUP to suma opodatkowanych przychodów z art. 32 ust. 1, czyli
+    # wynagrodzenie i zasiłek płatnika. 100 zł + 500 zł = 600 zł, więc KUP 250 zł mieści się w całości (przy samym
+    # wynagrodzeniu wyszłoby 100 zł). Ręcznie: składki 9,76 % + 1,50 % + 2,45 % z 100 zł = 13,71 zł; 100 + 500 − 13,71
+    # − 250 = 336,29 zł → 336 zł; zaliczka 12 % × 336 zł = 40,32 → 40 zł.
     w = _wylicz(brutto=Decimal("100"), zasilek_platnika=Decimal("500"), pit2=False)
-    assert w.kup_staly == Decimal("100")
-    assert w.podstawa_pit == Decimal("486")
+    assert w.kup_staly == Decimal("250")
+    assert w.podstawa_pit == Decimal("336")
+    assert w.zaliczka == Decimal("40")
+
+
+def test_staly_kup_przy_zwolnieniu_przycina_sie_do_wynagrodzenia_opodatkowanego():
+    # Art. 22 ust. 3b ustawy o PIT: przy zwolnieniu z art. 21 ust. 1 pkt 148 zasiłek płatnika nie wchodzi do limitu KUP.
+    # Wynagrodzenie 1000 zł, zwolnione 800 zł, zasiłek 500 zł: opodatkowane wynagrodzenie to 200 zł, więc KUP 250 zł
+    # przycina się do 200 zł. Składki 13,71 % z 1000 zł = 137,10 zł; część opodatkowana 200/1000 daje 27,42 zł.
+    # Podstawa 200 + 500 − 27,42 − 200 = 472,58 → 473 zł; zaliczka 12 % × 473 zł = 56,76 → 57 zł.
+    # Gdyby zasiłek wchodził do limitu, KUP 250 zł dałby podstawę 423 zł.
+    w = _wylicz(brutto=Decimal("1000"), zwolniony=Decimal("800"), zasilek_platnika=Decimal("500"), pit2=False)
+    assert w.kup_staly == Decimal("200")
+    assert w.podstawa_pit == Decimal("473")
+    assert w.zaliczka == Decimal("57")

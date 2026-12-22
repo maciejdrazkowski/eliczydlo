@@ -706,10 +706,14 @@ def wylicz(
         # zwolnienia nie było.
         kwota_kup_pelna = kwota_kup
         kup_staly_pelny = kup_staly
-        # Art. 22 ust. 3b ustawy o PIT: stałe koszty stosuje się w wysokości nieprzekraczającej opodatkowanej części
-        # przychodu ze stosunku pracy: wynagrodzenia (bez zwolnienia) i wpłaty PPK pracodawcy. Zasiłek płatnika
-        # tej części nie tworzy, więc KUP go nie zmniejsza. `kup_staly_pelny` zostaje nieprzyciętą kwotą dla art. 83.
+        # Art. 22 ust. 3b ustawy o PIT: przy zastosowanym zwolnieniu z art. 21 ust. 1 pkt 148 i 152–154 stałe koszty
+        # stosuje się w wysokości nieprzekraczającej opodatkowanej części przychodu ze stosunku pracy: wynagrodzenia
+        # i wpłaty PPK pracodawcy. Bez zwolnienia ten limit obejmuje też zasiłek płatnika, bo art. 32 ust. 4 odlicza
+        # koszty od wszystkich przychodów z ust. 1, czyli także od zasiłku wypłacanego przez zakład. `kup_staly_pelny`
+        # zostaje nieprzyciętą kwotą dla art. 83.
         przychod_staly = przychod_opodatkowany + ppk_opodatkowany
+        if not zwolniony_razem:
+            przychod_staly += zasilek_opodatkowany
         if zwolniony_z_wynagrodzenia:
             udzial = przychod_opodatkowany / brutto
             spoleczne_pit = skladki_od_czesci_opodatkowanej(spoleczne_u, brutto=brutto, zwolniony=zwolniony_razem)
@@ -727,8 +731,9 @@ def wylicz(
         # Podstawa PIT: świadczenie pomniejszone o KUP i o składki społeczne
         # (art. 41 ust. 1 ustawy o PIT), zaokrąglona do pełnych złotych.
         # Zasiłek płatnika (art. 20 ust. 2 ustawy o PIT, przychód z innych źródeł) wchodzi do
-        # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP. Przychód PPK
-        # (art. 12 ust. 1 ustawy o PIT) też wchodzi do podstawy, bez KUP i składek.
+        # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.); nie ma własnego KUP, a bez zwolnienia
+        # wlicza się do limitu stałego KUP (art. 22 ust. 3b). Przychód PPK (art. 12 ust. 1 ustawy o PIT) też wchodzi
+        # do podstawy, bez składek.
         # Koszty i składki nie dają dochodu ujemnego.
         podstawa_pit = _zlote(
             max(
