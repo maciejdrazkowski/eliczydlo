@@ -12,7 +12,7 @@ Przemieszczenie nie ma faktury, więc jego dowodem jest dokument WEW (numer
   VAT-UE grupy 2. Obowiązek jak przy WDT (art. 20 ust. 5).
 - `wylaczenie`: przemieszczenie, które nie jest WDT (art. 13 ust. 4 pkt 6–8), np. czasowe
   wysłanie towaru do naprawy i powrót. Nie ma kwot ani VAT-UE, jest tylko ewidencja z art.
-  109 ust. 9, 9a, 10 i 10a z datą powrotu.
+  109 ust. 9, 9a, 10 i 10a z datą powrotu. Pkt 8 obejmuje użycie najwyżej przez 24 miesiące.
 
 Magazyn call-off wysłany z Polski (art. 13h–13l): wysyłka jest ewidencjonowana (art.
 109 ust. 11c). Zdarzenia wysyłki przed terminem:
