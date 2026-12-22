@@ -37,8 +37,8 @@ TOKEN_2 = "b" * 32
 def _nazwa_skrocona_jdg(podmiot_web: Path) -> None:
     """II.p6 DRA właściciela bierze nazwę skróconą z `[zus]` (poradnik ZUS DRA). Bez niej DRA nie powstaje."""
     tekst = podmiot_web.read_bytes().decode("utf-8")
-    assert "[zus]" not in tekst
-    tekst += '\n[zus]\nnazwa_skrocona_platnika = "Testowa JDG"\n'
+    if "nazwa_skrocona_platnika" not in tekst:
+        tekst += '\n[zus]\nnazwa_skrocona_platnika = "Testowa JDG"\n'
     podmiot_web.write_bytes(tekst.encode("utf-8"))
 
 

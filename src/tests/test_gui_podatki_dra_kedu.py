@@ -38,7 +38,7 @@ def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, kod_tytulu: str = "05 10 00")
     # Data urodzenia zgodna z PESEL-em testowym (generator sprawdza je razem).
     cfg.dane_surowe["podatnik"]["data_urodzenia"] = date(1944, 5, 14)
     # II.p6 DRA właściciela z configu; bez niej program odmawia (poradnik ZUS DRA).
-    cfg.dane_surowe["zus"] = {"nazwa_skrocona_platnika": "Testowa JDG"}
+    cfg.dane_surowe.setdefault("zus", {})["nazwa_skrocona_platnika"] = "Testowa JDG"
     sciezka_bazy = tmp_path / "test.db"
     conn = db.polacz(sciezka_bazy)
     db.migruj(conn)

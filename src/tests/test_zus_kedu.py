@@ -59,11 +59,6 @@ def _baza(
     forma_profilu: str | None = "liniowy",
 ):
     plik_config = _config(tmp_path)
-    # II.p6 DRA właściciela z configu (poradnik ZUS DRA); bez niej program odmawia. Fixture ma tę samą nazwę.
-    plik_config.write_text(
-        plik_config.read_text(encoding="utf-8") + '\n[zus]\nnazwa_skrocona_platnika = "Testowa JDG"\n',
-        encoding="utf-8",
-    )
     # Data urodzenia zgodna z PESEL-em testowym (DRA sprawdza zgodność).
     if data_urodzenia != "1990-01-01":
         plik_config.write_text(
