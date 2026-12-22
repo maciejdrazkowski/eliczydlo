@@ -53,6 +53,7 @@ from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.uslugi.zakup_kwarantanna import wymagaj_xsd_zakupu
 
 #: Rodzaj księgi, o którym mówi CAŁY ten moduł. Pytanie idzie o
 #: `cfg.rodzaj_ksiegi`, nie o `cfg.forma_prawna` — czyli o odpowiedź
@@ -660,7 +661,7 @@ def zaksieguj_zakup_i_eksportuj(
     # rozbieżności wykryć.
     wymagaj_ksiege_podatkowej(cfg)
     wiersz_faktury = conn.execute(
-        "SELECT data_wystawienia, zrodlo, status_walidacji_xsd FROM faktura_zakupu WHERE id = ?",
+        "SELECT data_wystawienia, zrodlo FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz_faktury is not None:
@@ -672,14 +673,7 @@ def zaksieguj_zakup_i_eksportuj(
                 "które zapisuje VAT importu w rejestrze. Ten tor nie zna tego VAT.",
                 kod="kpir.zakup_spoza_ksef_inna_droga",
             )
-        # Faktura z KSeF bez `ok` z walidacji XSD FA(3) jest w kwarantannie: dowód zostaje, ale
-        # dokument o błędnej strukturze nie wchodzi do księgi.
-        if wiersz_faktury[1] == "ksef" and wiersz_faktury[2] != "ok":
-            raise NieprawidloweDaneError(
-                "Faktura nie przeszła walidacji XSD FA(3) i jest w kwarantannie: nie księguje się dokumentu "
-                "o błędnej strukturze. Błędy walidacji są na szczegółach faktury.",
-                kod="kpir.faktura_zakupu_xsd",
-            )
+        wymagaj_xsd_zakupu(conn, faktura_zakupu_id)
         wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(wiersz_faktury[0]))
     # Wpis z miesiącem po zakończeniu odmawia, nawet gdy faktura jest sprzed zakończenia.
     wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
@@ -1701,6 +1695,8 @@ def przyjmij_srodek_trwaly_i_eksportuj(
         # podaje zamiast niej napęd i emisję, także po przyjęciu.
         kpir_srodki_trwale.wymagaj_kategorii_samochodu(nazwa, wartosc_poczatkowa, data_przyjecia, data_przyjecia)
     if faktura_zakupu_id is not None:
+        # Środek z faktury KSeF w kwarantannie nie powstaje: od przyjęcia idą odpisy do KPiR.
+        wymagaj_xsd_zakupu(conn, faktura_zakupu_id)
         powiazany = conn.execute(
             "SELECT id FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
         ).fetchone()

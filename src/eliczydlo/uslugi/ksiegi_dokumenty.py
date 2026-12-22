@@ -115,6 +115,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi.faktury import FakturaNiezaksiegowana
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.uslugi.zakup_kwarantanna import wymagaj_xsd_zakupu
 
 __all__ = [
     "DomkniecieRozrachunku",
@@ -1231,13 +1232,8 @@ def zadekretuj_fakture_zakupu(
             "testowego nie stanie się prawdziwy przez zadekretowanie.", kod="faktury.faktura_testowa"
         )
     # Faktura z KSeF bez `ok` z walidacji XSD FA(3) jest w kwarantannie: dekret i rejestr VAT nie
-    # mogą powstać z dokumentu o błędnej strukturze (ta sama reguła co `ksef.widok.mozna_zaksiegowac`).
-    if faktura["zrodlo"] == "ksef" and faktura["status_walidacji_xsd"] != "ok":
-        raise FakturyError(
-            f"Faktura zakupu id={faktura_id} nie przeszła walidacji XSD FA(3) i jest w kwarantannie: "
-            "dekret nie powstaje z dokumentu o błędnej strukturze. Błędy walidacji są na szczegółach faktury.",
-            kod="faktury.faktura_zakupu_xsd",
-        )
+    # mogą powstać z dokumentu o błędnej strukturze (ta sama odmowa co w KPiR, wpisie pojazdu i przyjęciu środka).
+    wymagaj_xsd_zakupu(conn, faktura_id)
     # Pominięta faktura nie wchodzi do ksiąg. Odmowa jak w KPiR, żeby decyzja o pominięciu nie dała się
     # obejść tym torem.
     if conn.execute(
