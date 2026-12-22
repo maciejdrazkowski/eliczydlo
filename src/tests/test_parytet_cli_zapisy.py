@@ -343,11 +343,13 @@ _ZAPISY_SHUTIL = {"copy", "copy2", "copyfile", "copytree", "move", "rmtree"}
 _ZAPISY_PATH = {"unlink", "mkdir", "touch", "rmdir", "write_bytes", "write_text", "rename"}
 
 
-def _znacznik_zapisu(drzewo: ast.AST) -> str | None:
+def _znacznik_zapisu(drzewo: ast.AST, globalne: dict[str, Any]) -> str | None:
     """Zapis do bazy albo pliku: znacznik `_znacznik_mutacji` (transakcja, SQL, `open` w trybie
     zapisu) i zapis przez katalog, którego tamten nie zna (`os.replace`, `shutil.copy`,
-    `Path.write_bytes`). Bez tego PDF zapisany atomowo przez `os.replace` wyglądałby na odczyt."""
-    znacznik = _znacznik_mutacji(drzewo)
+    `Path.write_bytes`). Bez tego PDF zapisany atomowo przez `os.replace` wyglądałby na odczyt.
+    `globalne` to przestrzeń nazw, w której ciało się wykonuje: SQL z nazwanej stałej modułowej
+    rozstrzyga się tylko tam."""
+    znacznik = _znacznik_mutacji(drzewo, globalne)
     if znacznik is not None:
         return znacznik
     for w in ast.walk(drzewo):
@@ -366,9 +368,10 @@ def _znacznik_zapisu(drzewo: ast.AST) -> str | None:
     return None
 
 
-def _zapisuje_bezposrednio(stmty: list[ast.stmt]) -> bool:
+def _zapisuje_bezposrednio(stmty: list[ast.stmt], globalne: dict[str, Any]) -> bool:
     return any(
-        _znacznik_zapisu(ast.Module(body=[s], type_ignores=[])) is not None for s in stmty
+        _znacznik_zapisu(ast.Module(body=[s], type_ignores=[]), globalne) is not None
+        for s in stmty
     )
 
 
@@ -379,7 +382,7 @@ def _zapisuje(
     ns: argparse.Namespace,
 ) -> bool:
     """Czy te instrukcje zapisują, same albo przez funkcje pakietu osiągalne z nich."""
-    if _zapisuje_bezposrednio(stmty):
+    if _zapisuje_bezposrednio(stmty, przestrzen):
         return True
     widziane: set[Klucz] = set()
     kolejka = _wywolania(stmty, modul, przestrzen)
@@ -390,7 +393,7 @@ def _zapisuje(
             continue
         widziane.add(klucz)
         cialo = _cialo(funkcja, ns)
-        if _zapisuje_bezposrednio(cialo):
+        if _zapisuje_bezposrednio(cialo, funkcja.__globals__):
             return True
         kolejka.extend(_wywolania(cialo, funkcja.__module__, funkcja.__globals__))
     return False
