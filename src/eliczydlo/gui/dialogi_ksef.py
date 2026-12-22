@@ -863,7 +863,7 @@ class DokumentWewnetrznyDialog(QDialog):
                 ("", "— wybierz —"),
                 ("tak", "Tak"),
                 ("nie", "Nie"),
-                ("czesciowe", "Częściowe (program tego nie liczy, odmowa)"),
+                ("czesciowe", "Częściowe (VAT od całej ceny, art. 7 ust. 2)"),
             ]
         )
         self._ewidencja = _lista_wyboru([("", "— wybierz —"), ("tak", "Tak"), ("nie", "Nie")])

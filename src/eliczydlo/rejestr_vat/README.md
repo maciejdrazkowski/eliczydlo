@@ -98,19 +98,22 @@ wołający:
   do działalności potwierdzonego ewidencją przebiegu; bez tego program odmawia.
   Każdy wiersz niesie rodzaj: `nabycie` (zakup pojazdu; zmiana wykorzystania daje korektę z art. 90b)
   albo `wydatek` (np. paliwo; odliczenie z wejścia, bez tej korekty).
-  Pozostałe wydatki na pojazd idą z połową VAT. Tabela `rejestr_vat_pojazd`
+  Pozostałe wydatki na pojazd idą z udziałem z rejestru stawek (dziś połową VAT,
+  `VAT_UDZIAL_POJAZDU_MIESZANEGO`). Tabela `rejestr_vat_pojazd`
   (migracja 0164) przechowuje udział, a numer rejestracyjny albo VIN (migracja 0335) identyfikuje auto,
   bo wpis jest po fakturze. Obowiązek informacji VAT-26 (art. 86a ust. 12) ma tylko pojazd
   z udziałem 100 %, z ewidencją przebiegu i bez przewozu 10 osób (ust. 3 pkt 1 lit. b). Termin liczy `termin_vat26`,
   jeden na numer pojazdu, od pierwszego wydatku: do 25. dnia miesiąca po nim, a gdy to sobota, niedziela albo
   święto, do najbliższego dnia roboczego (art. 115 Ordynacji); nie później niż
   przesłanie JPK za ten miesiąc. Terminy idą do skrzynki i do `korekty-vat vat26`.
+  Ten sam udział biorą wybór „pojazd-50” w formularzach i zmiana przeznaczenia (art. 90b),
+  przez `uslugi.korekty_vat.udzial_pojazdu_mieszanego`. Wpis pojazdu i wybór „pojazd-50” liczą odliczenie
+  jako udział razy proporcja art. 90 (`uslugi.korekty_vat.odliczenie_pojazdu`); wybór z formularza zapisuje
+  źródło `pojazd_86a` i udział przy wierszu (`udzial_pojazdu`, migracja 0452), więc korekta roczna go liczy.
   Szacunek proporcji z art. 90 ust. 8 podaje człowiek (`korekty-vat pojazd --szacunek`), tylko gdy obrotu roku
   poprzedniego nie ma albo jest poniżej 30 000 zł. Zakup z częściowym odliczeniem sprzed migracji 0407 bez źródła
   dostaje je przez `korekty-vat zrodlo uzupelnij` (`uslugi.korekty_vat.uzupelnij_zrodlo_proporcji`), która zmienia
-  tylko pole źródła: kwoty, proporcja i prawo zostają, a zapis idzie do dziennika zdarzeń.
-  `zasilanie_zakup_pojazdu` to ta sama reguła w postaci funkcji bez zapisu
-  pojazdu.
+  pole źródła (i zdejmuje udział `nieznany`): kwoty, proporcja i prawo zostają, a zapis idzie do dziennika zdarzeń.
 - **Proporcja** (art. 90 ust. 3 i 4): `proporcja_art90` dzieli obrót z prawem
   do odliczenia przez obrót ogółem i zaokrągla w górę do pełnego procenta.
   `uslugi.korekty_vat.proporcja_roku` liczy ją z rejestru sprzedaży roku
@@ -119,10 +122,11 @@ wołający:
   Bez prawa: K_10 (zw). „np I” to K_11 bez K_12: dawałoby prawo tylko przy
   czynności opodatkowanej w kraju (art. 86 ust. 8 pkt 1), a tego program nie wie.
   Bez zwolnień w roku wlicza się z prawem; przy zwolnieniach proporcji nie liczy
-  i odmawia z komunikatem. Sprzedaż SME (zwolnienie w innym państwie UE, art. 113b) nie ma żadnej kolumny K:
+  i odmawia z komunikatem. Gdy nie ma zwolnień ani w roku poprzednim, ani w bieżącym, proporcja to 100 %
+  z danych (art. 90 ust. 3), a nie szacunek z ust. 8: zwolnienie pojawiające się później w roku wyrówna korekta roczna. Sprzedaż SME (zwolnienie w innym państwie UE, art. 113b) nie ma żadnej kolumny K:
   wiersz zostaje bez kwot. Zw do nabywcy spoza Polski bez zapisanego XML odmawia zasilenia, bo nie wiadomo,
   czy to SME. Obrót poniżej
-  30 000 zł albo brak obrotu to prewspółczynnik szacunkowy z ust. 8 (zawiadomienie
+  30 000 zł albo brak obrotu to proporcja wyliczona szacunkowo z ust. 8 (zawiadomienie
   do 25. dnia następnego miesiąca): program go nie wylicza, a `korekty-vat proporcja`
   tylko to mówi. Wyłączenia z ust. 5 i 6 program nie zna, więc wchodzą do obrotu
   w pełnej wysokości. Ust. 10 pkt 1 (100 %: proporcja powyżej 98 %, nieodliczony
@@ -204,10 +208,17 @@ w KSeF. Jeden wiersz niesie obie strony rejestru:
 Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (`--odliczenie`):
 
 - `pelne`: cały VAT do K_43.
-- `pojazd-50`: połowa VAT, bo pojazd przy użyciu mieszanym (art. 86a ust. 1). Stawka 0,5.
+- `pojazd-50`: udział z rejestru stawek (dziś połowa VAT, bo pojazd przy użyciu mieszanym, art. 86a ust. 1) razy
+  proporcja z art. 90 roku odliczenia. Liczy to ta sama funkcja co wpis pojazdu (`uslugi.korekty_vat.odliczenie_pojazdu`).
+  Przy proporcji 80 % i VAT 230,00 zł odliczone jest 92,00 zł. Bez proporcji, czyli przy sprzedaży zwolnionej
+  i braku obrotu w roku poprzednim, odmowa. Bez sprzedaży zwolnionej w obu latach proporcja to 100 %, więc
+  odlicza się sam udział: VAT 230,00 zł daje 115,00 zł.
+  Udział zapisuje się przy wierszu (`udzial_pojazdu` w `rejestr_vat_zakup` i `rejestr_vat_nabycie_towarow`,
+  migracja 0452), a korekta roczna art. 91 ust. 1 liczy od niego. Wiersz sprzed migracji z częściowym prawem bez
+  zapisanego udziału dostaje `nieznany`: korekta go nie liczy, tylko pokazuje przy korekcie jako pozycję do wyjaśnienia.
 - `proporcja-art90`: proporcja z art. 90 ust. 3 i 4, czyli obrót roku poprzedniego. Gdy
-  obrotu nie ma albo jest poniżej 30 000 zł, prewspółczynnik szacunkowy podaje podatnik
-  (art. 90 ust. 8), więc program odmawia i wskazuje pozostałe wybory. Profil podatkowy nie
+  obrotu nie ma albo jest poniżej 30 000 zł i nie ma danych na 100 %, proporcję wylicza się szacunkowo
+  (art. 90 ust. 8). Program jej nie zgaduje, więc odmawia i wskazuje `brak`. Profil podatkowy nie
   przechowuje proporcji, więc jedyne źródło to ten obrót.
 - `brak`: nic do K_43 (art. 88).
 
@@ -300,8 +311,8 @@ dowodu nie może być z przyszłości. `nabycie-usun` zostaje dla pomyłki przed
 - Kurs kosztu PIT to kurs z dnia roboczego przed wystawieniem (art. 11a ust. 2 ustawy o PIT), a wpis KPiR tego importu idzie w miesiącu wystawienia. Oba kursy są zapisane osobno: `faktura_zakupu.kurs_nbp` (PIT) oraz `kurs_vat` (VAT, także w obu wierszach rejestru VAT).
 - Od obowiązku z 1.01.2027 program pyta o zwolnienie u usługodawcy (art. 43 ust. 1 albo art. 113a ust. 1). „Tak” to art. 17 ust. 1k ustawy o VAT: nie ma wierszy importu w rejestrze ani w JPK_V7M, a koszt w KPiR zostaje.
 - Prawo do odliczenia VAT z importu wybiera się przy zapisie faktury: `pelne`, `pojazd-50`
-  (połowa VAT, art. 86a), `proporcja-art90` (proporcja z art. 90 podana przez użytkownika,
-  zaokrąglona w górę) albo `brak` (art. 88). Od tego zależy K_43 (VAT naliczony), a K_42 to
+  (udział z rejestru, dziś połowa VAT, razy proporcja z art. 90, art. 86a), `proporcja-art90` (proporcja z art. 90
+  z obrotu roku poprzedniego, zaokrąglona w górę) albo `brak` (art. 88). Od tego zależy K_43 (VAT naliczony), a K_42 to
   podstawa; przy `brak` K_42 i K_43 są puste. Należny VAT (K_29/K_30) się nie zmienia.
   Przykład: import 10 000 zł netto, 23 %, należny 2 300 zł; proporcja 40 % daje naliczony 920 zł.
 - Faktura zapisana bez prawa (sprzed migracji 0216) blokuje JPK za swój okres komunikatem odmowy.
@@ -359,12 +370,14 @@ a zdarzenie idzie do dziennika z danymi przed (w tym kwoty K) i po. Cofnięcia n
 wystawia się od nowa. Prezenty wpisane po anulowanym, których opodatkowanie zależało od jego kwoty,
 program nie przelicza.
 
-Odmowy, bez wartości domyślnej: brak prawa do odliczenia tam, gdzie jest wymagane;
-częściowe prawo do odliczenia (wyliczenie tej części nie jest w programie); prezent
+Częściowe prawo do odliczenia daje VAT od całej ceny (art. 7 ust. 2 „w całości lub w części”,
+art. 29a ust. 2) i zapisuje się jak pełne.
+
+Odmowy, bez wartości domyślnej: brak prawa do odliczenia tam, gdzie jest wymagane; prezent
 bez wskazania ewidencji albo liczby sztuk; brak progu w rejestrze reguł.
 
 Granice tej wersji: nie rozpoznaje pojazdów (art. 8 ust. 5), więc użycie pojazdu
-rozlicza się ręcznie; nie czyta prawa częściowego; eksport CSV rejestru sprzedaży
+rozlicza się ręcznie; eksport CSV rejestru sprzedaży
 (`rejestr-vat eksportuj-sprzedaz`) nie zawiera dokumentów wewnętrznych; kwota
 dokumentów nie wchodzi do limitu zwolnienia z art. 113 (`uslugi/zwolnienie_vat.py`).
 
