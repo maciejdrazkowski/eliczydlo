@@ -1,6 +1,6 @@
 """Lista płac płatnika — odpowiednik `gui/screens/lista_plac.py`.
 
-Odczyt: `polecenia.lista_list_plac`, `polecenia.pozycje_listy_plac`,
+Odczyt: `polecenia.lista_list_plac_ze_stanem`, `polecenia.pozycje_listy_plac`,
 `polecenia.wydruk_listy_plac` i `polecenia.lista_umow_placowych` (osoby do
 wyboru przy pozycji). Czynności jak w oknie: utworzenie listy, dodanie
 pozycji z datą rachunku, zatwierdzenie i zaksięgowanie. Strona niczego nie

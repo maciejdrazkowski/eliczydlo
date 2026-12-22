@@ -100,7 +100,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "stan_podatkow_lokalnych",
         "stan_czynnosci_cywilnoprawnych",
         "nieobecnosci_miesiaca_dra",
-        "lista_list_plac",
+        "lista_list_plac_ze_stanem",
         "lista_pit11",
         "plik_pit11",
         "stan_ryczaltu_dywidendy",
