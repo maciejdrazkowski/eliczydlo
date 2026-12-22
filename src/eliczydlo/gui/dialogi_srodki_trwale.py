@@ -305,7 +305,10 @@ class ZaksiegujOdpisDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(f"Odpis miesięczny: {formatuj_kwote(srodek.odpis_miesieczny)} zł")
+            QLabel(
+                "Kwotę odpisu za wskazany miesiąc pokaże wynik po zaksięgowaniu: plan, a przy samochodzie "
+                "także limit kosztu, ustala program dla tego miesiąca."
+            )
         )
         uklad.addLayout(formularz)
         uklad.addWidget(przyciski)

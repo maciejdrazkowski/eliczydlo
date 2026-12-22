@@ -65,6 +65,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir.srodki_trwale import opis_zapisu_zbycia
 from eliczydlo.uslugi.kpir import WynikZbyciaSkladnika
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
@@ -283,7 +284,9 @@ class EkranSrodkiTrwale(QWidget):
         router.zarejestruj(_POL_PLAN, self._blad)
         router.zarejestruj(_POL_PRZYJMIJ, self._blad)
         router.zarejestruj(_POL_LISTA_FAKTUR, self._blad)
+        router.zarejestruj(_POL_LISTA_DO_NIE_SRODEK, self._blad)
         router.zarejestruj(_POL_NIE_SRODEK, self._blad)
+        router.zarejestruj(_POL_LISTA_WPISOW_ZBYCIA, self._blad)
         router.zarejestruj(_POL_ZAKSIEGUJ_ODPIS, self._blad)
         router.zarejestruj(_POL_ZBADZ, self._blad)
         router.zarejestruj(_POL_JPK_ST, self._blad)
@@ -436,8 +439,7 @@ class EkranSrodkiTrwale(QWidget):
         QMessageBox.information(
             self,
             "Składnik zbyty",
-            f"Zbycie zapisane (kpir_wpis id={wynik.zbycie.kpir_wpis_id}). "
-            "Wyeksportowano: " + self._opis_plikow(wynik.eksport),
+            opis_zapisu_zbycia(wynik.zbycie) + " Wyeksportowano: " + self._opis_plikow(wynik.eksport),
         )
 
     def _pokaz_wynik_jpk_st(self, eksport: list[Path]) -> None:
@@ -462,6 +464,9 @@ class EkranSrodkiTrwale(QWidget):
             _POL_PLAN,
             _POL_PRZYJMIJ,
             _POL_ZAKSIEGUJ_ODPIS,
+            _POL_LISTA_FAKTUR,
+            _POL_NIE_SRODEK,
+            _POL_LISTA_DO_NIE_SRODEK,
             _POL_LISTA_WPISOW_ZBYCIA,
             _POL_ZBADZ,
             _POL_JPK_ST,

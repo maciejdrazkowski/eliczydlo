@@ -264,6 +264,83 @@ def test_przyjecie_srodka_trwalego_z_ekranu(qtbot, tmp_path, watek_gotowy, pomos
     assert Decimal(srodek["wartosc_poczatkowa"]) == Decimal("12000.00")
     assert Decimal(srodek["stawka_amortyzacji_roczna"]) == Decimal("0.20")
 
+def test_potwierdzenie_odpisu_nie_pokazuje_kwoty_wiersza(qtbot):
+    # Wiersz ewidencji niesie pierwszy odpis planu, a księgowany jest odpis wskazanego miesiąca. Potwierdzenie
+    # nie może podawać kwoty wiersza jako kwoty odpisu za ten miesiąc (ręcznie: 12 000 × 20 % / 12 = 200 zł).
+    wiersz = WierszSrodkaTrwalego(
+        id=1, nazwa="Laptop", kst="491", data_przyjecia="2026-07-15",
+        wartosc_poczatkowa=Decimal("12000.00"), metoda_amortyzacji="liniowa",
+        stawka_amortyzacji_roczna=Decimal("0.20"), odpis_miesieczny=Decimal("200.00"),
+        dotychczasowe_odpisy=Decimal("200.00"), wartosc_netto=Decimal("11800.00"),
+    )
+    dialog = dialogi_modul.ZaksiegujOdpisDialog(wiersz)
+    qtbot.addWidget(dialog)
+    teksty = [etykieta.text() for etykieta in dialog.findChildren(QLabel)]
+    assert not any(tekst.startswith("Odpis miesięczny") for tekst in teksty), teksty
+
+
+def test_blad_listy_nie_srodek_zdejmuje_zaslone(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    # Błąd listy zakupów do „nie środek” (i listy wpisów zbycia) musi zdjąć zasłonę, inaczej ekran zostaje
+    # zablokowany do ponownego zbudowania okna.
+    cfg, watek = watek_gotowy
+    ekran = ekran_modul.EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    def _awaria(*_args, **_kwargs):
+        raise RuntimeError("baza zablokowana w teście")
+
+    monkeypatch.setattr(ekran_modul.polecenia, "faktury_zakupu_do_przyjecia_srodka", _awaria)
+    monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda *_a, **_k: None)
+    ekran._oznacz_nie_srodek()
+    assert not ekran._przycisk_przyjmij.isEnabled()
+    qtbot.waitUntil(lambda: ekran._przycisk_przyjmij.isEnabled(), timeout=5000)
+
+
+@pytest.mark.parametrize(("kst", "kategoria", "uzywany"), [("491", None, True), ("741", "b", False)])
+def test_przyjecie_z_okna_zapisuje_kategorie_i_uzywany(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch, kst, kategoria, uzywany
+):
+    # Pola, których domyślna wartość nie była sprawdzana: kategoria samochodu i „używany”. Przy 741 i kategorii b
+    # limit kosztu zależy od kategorii; przy 491 używany ma minimum 24 miesiące, więc 20 % przechodzi.
+    import sqlite3
+
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    def _exec_wypelniony(self):
+        self._pole_nazwa.setText("Składnik testowy")
+        self._pole_kst.setText(kst)
+        self._pole_wartosc.setText("120 000,00")
+        self._pole_stawka.setText("20")
+        self._kategoria.setCurrentIndex(self._kategoria.findData(kategoria) if kategoria else 0)
+        self._uzywany.setChecked(uzywany)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_modul.PrzyjmijSrodekDialog, "exec", _exec_wypelniony)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
+    )
+    ekran._przycisk_przyjmij.click()
+    qtbot.waitUntil(
+        lambda: any(i == _POL_LISTA_FAKTUR for i, _ in pomost_zadan.wyniki)
+        or any(i == _POL_LISTA_FAKTUR for i, _ in pomost_zadan.bledy),
+        timeout=5000,
+    )
+    assert pomost_zadan.bledy == [], pomost_zadan.bledy
+    qtbot.waitUntil(lambda: any(i == _POL_PRZYJMIJ for i, _ in pomost_zadan.wyniki), timeout=5000)
+    assert pomost_zadan.bledy == [], pomost_zadan.bledy
+
+    def _odczyt(c):
+        c.row_factory = sqlite3.Row
+        return c.execute("SELECT kategoria_samochodu, uzywany FROM srodek_trwaly").fetchone()
+
+    srodek = _z_dysku(sciezka_bazy, _odczyt)
+    assert srodek is not None
+    assert (srodek["kategoria_samochodu"], srodek["uzywany"]) == (kategoria, int(uzywany))
+
+
 def test_zaksieguj_odpis_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
     # zbudowania `sciezka_bazy` (fixture funkcyjny — jeden `tmp_path` na
