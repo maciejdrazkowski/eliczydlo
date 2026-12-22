@@ -1745,6 +1745,39 @@ def test_zakup_z_kilkoma_ratami_nie_liczy_k46_od_pierwszej_raty(conn, tmp_path):
     ]
 
 
+def test_zakup_z_ratami_zaplacony_w_calosci_nie_jest_pozycja_do_wyjasnienia(conn, tmp_path):
+    # Ta sama faktura 1230 zł z ratami 10.01 i 10.05.2027, zapłacona w całości wyciągiem 10.03.2027. Nie ma czego
+    # rozliczać po 90 dniach, więc pozycja 'wiele_terminow' nie wchodzi do wyjaśnień w 04.2027.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_z_xml(
+        conn,
+        tmp_path,
+        "<Platnosc><TerminPlatnosci><Termin>2027-01-10</Termin></TerminPlatnosci>"
+        "<TerminPlatnosci><Termin>2027-05-10</Termin></TerminPlatnosci></Platnosc>",
+    )
+    _wyplata_zakupu(conn, faktura, "2027-03-10", "-1230.00")
+
+    assert [w for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04") if w.rodzaj == "wiele_terminow"] == []
+
+
+def test_kor_zerujaca_brutto_z_innym_vat_to_pozycja_a_nie_odmowa(conn, monkeypatch, tmp_path):
+    # Zakup 1230 zł brutto (VAT 230). Korekta na minus zeruje brutto (netto -1070, VAT -160, brutto -1230), ale VAT po niej
+    # to 70 zł. Odmowa blokowałaby cały JPK: program zgłasza różnicę jako pozycję do wyjaśnienia w 04.2027, bez K_46.
+    oznacz_profil_vat(conn)
+    _zakup_z_xml(conn, tmp_path, "")
+    _kor_zakupu_z_xml(
+        conn, tmp_path, data="2027-02-10", korygowana_ksef=_NR_KSEF_PIERWOTNEJ, netto="-1070.00", vat="-160.00"
+    )
+    _termin_zakupu_stub(monkeypatch)
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+
+    assert zakup_kwiecien == ()
+    assert [(w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
+        ("korekta_na_minus", Decimal("70.00"))
+    ]
+
+
 def test_zakup_metody_kasowej_nie_ma_k46(conn, monkeypatch):
     # Zakup na metodzie kasowej (kasowa = 1) odlicza VAT dopiero przy zapłacie. Nieopłacony nie
     # jest VAT do odliczenia, więc korekta art. 89b go nie dotyczy.
@@ -1765,11 +1798,11 @@ def test_zakup_metody_kasowej_nie_ma_k46(conn, monkeypatch):
 _NR_KSEF_PIERWOTNEJ = "9999999999-20260905-ABCDEF123456-A1"
 
 
-def _kor_zakupu_z_xml(conn, tmp_path, *, data, korygowana_ksef, druga_ksef=None):
-    # Faktura korygująca na minus: netto -100, VAT -23, brutto -123. XML FA(3) z RodzajFaktury KOR i numerem KSeF
-    # faktury pierwotnej w DaneFaKorygowanej: po tym numerze program łączy korektę z fakturą zakupu.
+def _kor_zakupu_z_xml(conn, tmp_path, *, data, korygowana_ksef, druga_ksef=None, netto="-100.00", vat="-23.00"):
+    # Domyślnie faktura korygująca na minus: netto -100, VAT -23, brutto -123. XML FA(3) z RodzajFaktury KOR i numerem
+    # KSeF faktury pierwotnej w DaneFaKorygowanej: po tym numerze program łączy korektę z fakturą zakupu.
     faktura = _dodaj_fakture_zakupu(
-        conn, nr_ksef="KOR-89B-1", netto="-100.00", vat="-23.00", data=data, przyjecie_ksef=data
+        conn, nr_ksef="KOR-89B-1", netto=netto, vat=vat, data=data, przyjecie_ksef=data
     )
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
     korygowane = "".join(

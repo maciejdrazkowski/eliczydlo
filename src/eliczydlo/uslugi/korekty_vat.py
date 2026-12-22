@@ -1756,6 +1756,11 @@ def _zakup_zle_dlugi(
             termin = _termin_zakupu(conn, faktura_id)
         except faktury_odtworz.WieleTerminowError as blad:
             # Raty: program nie wie, która część VAT jest po 90 dniach, więc nie liczy K_46 od pierwszej raty.
+            # Faktura zapłacona w całości nie ma nic do rozliczenia, więc pozycja by się nie zamknęła.
+            zaplaty_surowe_raty, _, _ = _zaplaty_zakupu_pelne(conn, faktura_id, brutto)
+            zaplaty_raty, _ = _uzgodnij_do_brutto(zaplaty_surowe_raty, brutto)
+            if sum((kwota for _, kwota in zaplaty_raty), _ZERO) >= brutto:
+                continue
             wyjasnienia.append(
                 WyjasnienieKorekty(
                     okres=okres,
@@ -1803,13 +1808,33 @@ def _zakup_zle_dlugi(
                 )
         brutto_eff = brutto + sum((_dec(k["brutto_faktury"]) for k in kor_do_90), _ZERO)
         vat_eff = vat + sum((_vat_wiersza(k) for k in kor_do_90), _ZERO)
-        if brutto_eff < _ZERO or (brutto_eff == _ZERO and vat_eff != _ZERO):
-            raise NieprawidloweDaneError(
-                f"Korekty na minus przewyższają fakturę zakupu #{faktura_id} (brutto po korekcie {brutto_eff} zł, "
-                f"VAT {vat_eff} zł). Sprawdź faktury korygujące.",
-                kod="korekty.korekty_przewyzszaja_fakture",
-            )
-        if brutto_eff == _ZERO or vat_eff == _ZERO:
+        # Odmowa tylko dla brutto poniżej zera i tylko w okresie, którego dotyczy wiersz. Brutto zero z VAT innym niż
+        # zero (inna proporcja w korekcie) to pozycja do wyjaśnienia: odmowa blokowałaby cały JPK za wszystkie okresy.
+        dotyczy_okresu = miejsce_k46 == okres or any(k["data_zakupu"][:7] == okres for k in kor)
+        if brutto_eff < _ZERO:
+            if dotyczy_okresu:
+                raise NieprawidloweDaneError(
+                    f"Korekty na minus przewyższają fakturę zakupu #{faktura_id} (brutto po korekcie {brutto_eff} zł, "
+                    f"VAT {vat_eff} zł). Sprawdź faktury korygujące.",
+                    kod="korekty.korekty_przewyzszaja_fakture",
+                )
+            continue
+        if brutto_eff == _ZERO:
+            if vat_eff != _ZERO and dotyczy_okresu:
+                wyjasnienia.append(
+                    WyjasnienieKorekty(
+                        okres=okres,
+                        rodzaj="korekta_na_minus",
+                        strona="zakup",
+                        faktura_id=faktura_id,
+                        dowod=_dowod(conn, "zakup", faktura_id),
+                        kwota=vat_eff,
+                        powod="korekty na minus zerowe brutto faktury, a VAT po nich nie jest zerem: sprawdź "
+                        "prawo do odliczenia w fakturach korygujących",
+                    )
+                )
+            continue
+        if vat_eff == _ZERO:
             continue
         zaplaty, nadwyzka = _uzgodnij_do_brutto(zaplaty_surowe, brutto_eff)
         zdarzenia = podatki_vat_kasowy.rozloz_zakup({"vat": vat_eff}, brutto_eff, zaplaty)
