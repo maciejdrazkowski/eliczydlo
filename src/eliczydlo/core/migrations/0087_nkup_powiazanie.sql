@@ -80,17 +80,20 @@ END;
 -- Wiązanie wierszy sprzed migracji. Wzorzec opisu to ten sam, który program pisał od
 -- migracji 0037 i którego dotąd szukało `LIKE`. Nkup bez pasującego opisu (np. ręczny,
 -- z `cit roznica dodaj`) zostaje bez wiązania. Odwrócenie bez nkup o tym samym DRA
--- też zostaje bez wiązania.
+-- też zostaje bez wiązania. Dwa wiersze z tym samym DRA (drugi wpisany ręcznie tym samym zdaniem) nie mogą
+-- zatrzymać aktualizacji na UNIQUE: wiąże się wcześniejszy, a późniejszy zostaje jak każda różnica ręczna.
 INSERT INTO nkup_dra (roznica_id, dra_okres, entity_id)
-SELECT id, substr(opis, instr(opis, '(DRA ') + 5, 7), entity_id
+SELECT MIN(id), substr(opis, instr(opis, '(DRA ') + 5, 7), entity_id
   FROM roznica_podatkowa
  WHERE rodzaj = 'nkup'
-   AND opis LIKE 'nkup: składki płatnika za % (DRA ____-__) nieopłacone w terminie %';
+   AND opis LIKE 'nkup: składki płatnika za % (DRA ____-__) nieopłacone w terminie %'
+ GROUP BY substr(opis, instr(opis, '(DRA ') + 5, 7);
 
 INSERT INTO odwrocenie_nkup (roznica_id, nkup_roznica_id, entity_id)
-SELECT o.id, n.roznica_id, o.entity_id
+SELECT MIN(o.id), n.roznica_id, o.entity_id
   FROM roznica_podatkowa AS o
   JOIN nkup_dra AS n
     ON n.dra_okres = substr(o.opis, instr(o.opis, '(DRA ') + 5, 7)
  WHERE o.rodzaj = 'koszt_podatkowy_spoza_ksiag'
-   AND o.opis LIKE 'odwrócenie nkup: %(DRA ____-__)%';
+   AND o.opis LIKE 'odwrócenie nkup: %(DRA ____-__)%'
+ GROUP BY n.roznica_id;
