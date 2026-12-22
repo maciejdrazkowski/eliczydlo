@@ -478,3 +478,35 @@ def test_przeniesienie_pierwszego_okresu_za_nastepny_odmawia_bez_zapisu(tmp_path
     assert _okres(conn, okres_2025) == ("2025", date(2025, 1, 1), date(2025, 12, 31), False)
     assert _liczba_poprawek(conn) == poprawek_przed
     conn.close()
+
+
+def test_okresu_z_podanym_statusem_roku_poprzedniego_nie_da_sie_poprawic_ani_usunac(tmp_path: Path):
+    """Status roku poprzedniego (`ksiegi status-roku`) to wpis człowieka przypięty do okresu. Jak inne dane okresu
+    blokuje poprawę i usunięcie: inaczej zostałby przy okresie o innych datach albo zniknąłby razem z nim."""
+    _, conn = _spolka(tmp_path, date(2025, 3, 1))
+    kontekst = kontekst_testowy("okresy")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31),
+    )
+    okres_2027 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
+    )
+    uslugi_ksiegi.ustaw_status_roku_poprzedniego(
+        conn, kontekst=kontekst_testowy("status"), okres_id=okres_2027,
+        kategoria="mikro", osoba="Anna Testowa", dzien=date(2027, 1, 15),
+    )
+
+    with pytest.raises(KsiegiError) as poprawa:
+        uslugi_ksiegi.popraw_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres_2027,
+            nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 11, 30),
+        )
+    with pytest.raises(KsiegiError) as usuniecie:
+        uslugi_ksiegi.usun_okres_obrotowy(conn, kontekst=kontekst_testowy("usunięcie"), okres_id=okres_2027)
+
+    for blad in (poprawa, usuniecie):
+        assert blad.value.kod == "ksiegi.okres_ma_powiazania"
+        assert "status_poprzedniego_roku (1)" in str(blad.value)
+    assert _okres(conn, okres_2027) == ("2027", date(2027, 1, 1), date(2027, 12, 31), False)
+    assert conn.execute("SELECT COUNT(*) FROM status_poprzedniego_roku").fetchone()[0] == 1
+    conn.close()

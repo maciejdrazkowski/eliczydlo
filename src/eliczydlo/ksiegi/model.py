@@ -490,10 +490,12 @@ def _dane_okresu(
 
 
 def powiazane_wiersze(conn: sqlite3.Connection, okres_id: int) -> dict[str, int]:
-    """Tabele, które wskazują okres kluczem obcym, z liczbą takich wierszy (bez zerowych).
+    """Tabele z wierszami okresu, z liczbą takich wierszy (bez zerowych).
 
-    Czyta schemat (`PRAGMA foreign_key_list`), więc tabela dodana później z kluczem do okresu jest liczona bez
-    zmiany tej funkcji. Okres z czymkolwiek w takiej tabeli (dekrety, zamknięcie, sprawozdanie, likwidacja)
+    Tabele wskazujące okres kluczem obcym czyta ze schematu (`PRAGMA foreign_key_list`), więc tabela dodana później
+    z kluczem do okresu jest liczona bez zmiany tej funkcji. Wycena zobowiązań walutowych klucza nie ma: należy do
+    okresu przez dzień bilansowy, a wycena bez różnicy nie ma też dekretów, więc jest liczona osobno. Okres z
+    czymkolwiek z tej listy (dekrety, zamknięcie, sprawozdanie, status roku poprzedniego, likwidacja, wycena)
     nie zmienia się i nie znika."""
     wynik: dict[str, int] = {}
     tabele = [
@@ -511,6 +513,13 @@ def powiazane_wiersze(conn: sqlite3.Connection, okres_id: int) -> dict[str, int]
             ).fetchone()
             if ile:
                 wynik[tabela] = wynik.get(tabela, 0) + int(ile)
+    (wyceny,) = conn.execute(
+        "SELECT COUNT(*) FROM wycena_zobowiazania AS w JOIN okres_obrotowy AS o "
+        "ON w.dzien BETWEEN o.data_od AND o.data_do WHERE o.id = ?",
+        (okres_id,),
+    ).fetchone()
+    if wyceny:
+        wynik["wycena_zobowiazania"] = int(wyceny)
     return wynik
 
 
@@ -524,9 +533,11 @@ def _wymagaj_okres_bez_powiazan(conn: sqlite3.Connection, okres: OkresObrotowy, 
     powiazania = powiazane_wiersze(conn, okres.id)
     if powiazania:
         opis = ", ".join(f"{tabela} ({ile})" for tabela, ile in sorted(powiazania.items()))
+        cofniecie = " Wycenę cofa `ksiegi wycena cofnij`." if "wycena_zobowiazania" in powiazania else ""
         raise KsiegiError(
-            f"Okres „{okres.nazwa}” ma powiązane wiersze: {opis}. Okres z dekretami, sprawozdaniem, zamknięciem "
-            f"albo likwidacją nie da się {czynnosc}. Bez takich wierszy okres można poprawić albo usunąć.",
+            f"Okres „{okres.nazwa}” ma powiązane wiersze: {opis}. Okres z dekretami, sprawozdaniem, zamknięciem, "
+            "likwidacją, wyceną zobowiązań albo podanym statusem roku poprzedniego nie da się "
+            f"{czynnosc}. Bez takich wierszy okres można poprawić albo usunąć.{cofniecie}",
             kod="ksiegi.okres_ma_powiazania",
         )
 
