@@ -582,10 +582,10 @@ def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury)
             kod="faktury.metoda_kasowa_korekta",
         )
     if probe.nabywca.rodzaj_id != "brak_id":
-        if podatki_vat_kasowy.czynny_nabywca_z_wykazu(conn, probe.nabywca.nip) is None:
+        if podatki_vat_kasowy.czynny_nabywca_z_wykazu(conn, probe.nabywca.nip, dzien) is None:
             raise FakturyError(
                 "Faktury nie wystawiono. Metoda kasowa: nie wiadomo, czy nabywca jest czynnym podatnikiem "
-                "VAT. Sprawdź NIP nabywcy w wykazie (kontrahenci), od tego zależy termin 180 dni "
+                f"VAT na dzień dostawy {dzien.isoformat()}. Sprawdź NIP nabywcy na ten dzień: kontrahenci sprawdz NIP --data {dzien.isoformat()}. Od tego zależy termin 180 dni "
                 "(art. 21 ust. 1 pkt 2 ustawy o VAT).",
                 kod="faktury.metoda_kasowa_nabywca",
             )
@@ -859,7 +859,8 @@ def wystaw(
                 kurs_pit_nbp = ?, tabela_pit_nbp = ?, data_publikacji_pit_kursu = ?,
                 nabywca_kod_kraju = ?, nabywca_rodzaj_id = ?,
                 weryfikacja_bialej_listy = ?, tryb_wystawienia = ?,
-                potwierdzono_9a = ?, usluga_budowlana = ?, okresowa_ust5_pkt4 = ?, vat_ue_posrednik = ?,
+                potwierdzono_9a = ?, usluga_budowlana = ?, usluga_art19a_5pkt4 = ?, usluga_okresowa = ?,
+                vat_ue_posrednik = ?,
                 faktura_do_paragonu = ?,
                 zastepuje_fakture_id = ?,
                 rachunek_bankowy_iban = ?, rachunek_bankowy_bank = ?,
@@ -898,7 +899,8 @@ def wystaw(
                 tryb,
                 1 if potwierdzono_9a else 0,
                 1 if dane.usluga_budowlana else 0,
-                1 if dane.okresowa_ust5_pkt4 else 0,
+                1 if dane.usluga_art19a_5pkt4 else 0,
+                1 if dane.usluga_okresowa else 0,
                 1 if dane.vat_ue_posrednik else 0,
                 1 if dane.faktura_do_paragonu else 0,
                 zastepuje_fakture_id,

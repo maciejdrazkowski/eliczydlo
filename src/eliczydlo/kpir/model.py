@@ -337,6 +337,16 @@ class PozycjaRemanentu:
         return _zaokraglij(self.wartosc * Decimal(self.stawka_vat) / Decimal("100"))
 
 
+def wartosc_spisu(pozycje: list[PozycjaRemanentu]) -> Decimal:
+    """Suma `PozycjaRemanentu.wartosc` spisu z natury. Okno ekranu zamknięcia
+    i adapter `klienci.formularze_remanentu` biorą wartość spisu stąd, zamiast
+    liczyć ją sami."""
+    suma = Decimal("0")
+    for pozycja in pozycje:
+        suma += pozycja.wartosc
+    return suma
+
+
 def zapisz_pozycje_remanentu(
     conn: sqlite3.Connection,
     remanent_id: int,
@@ -547,6 +557,9 @@ class WynikKsiegowaniaFaktury:
     """Co zapisano w KPiR dla jednej faktury zakupu."""
 
     wpis_id: int
+    #: Faktura zakupu, z której powstał wpis. Zdanie o środku trwałym podaje ją w poleceniu przyjęcia,
+    #: bo tylko powiązanie z fakturą zamyka pozycję skrzynki.
+    faktura_zakupu_id: int
     #: Kwota w kolumnach kosztów (kol. 12–15). Zero dla środka powyżej progu.
     koszt_w_kpir: Decimal
     #: Netto plus VAT nieodliczony, czyli wartość początkowa środka. `None`,
@@ -875,6 +888,7 @@ def zaksieguj_fakture_zakupu(
         )
     return WynikKsiegowaniaFaktury(
         wpis_id=wpis_id,
+        faktura_zakupu_id=faktura_zakupu_id,
         koszt_w_kpir=kwota_kosztu,
         wartosc_poczatkowa=wartosc_do_progu if srodek_trwaly else None,
         wartosc_powyzej_progu=wartosc_powyzej_progu,

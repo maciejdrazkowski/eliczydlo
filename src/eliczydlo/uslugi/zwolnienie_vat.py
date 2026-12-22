@@ -359,7 +359,7 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         "SELECT r.id, r.dowod_sprzedazy, r.data_wystawienia, r.data_sprzedazy, "
-        f"f.usluga_budowlana, f.okresowa_ust5_pkt4, f.termin_platnosci, {', '.join('r.' + k for k in _KOLUMNY_SPRZEDAZY)} "
+        f"f.usluga_budowlana, f.usluga_art19a_5pkt4, f.termin_platnosci, {', '.join('r.' + k for k in _KOLUMNY_SPRZEDAZY)} "
         "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
         f"WHERE r.okres LIKE ? AND {_wylaczenie_srodka_sql('r')}",
@@ -372,7 +372,7 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
             wykonanie,
             date.fromisoformat(wiersz["data_wystawienia"]),
             usluga_budowlana=bool(wiersz["usluga_budowlana"]),
-            okresowa_ust5_pkt4=bool(wiersz["okresowa_ust5_pkt4"]),
+            usluga_art19a_5pkt4=bool(wiersz["usluga_art19a_5pkt4"]),
             termin_platnosci=date.fromisoformat(wiersz["termin_platnosci"]) if wiersz["termin_platnosci"] else None,
         )
         netto = _ZERO
@@ -715,7 +715,7 @@ def _dzien_obowiazku_faktury(dane: DaneFaktury) -> date:
         wykonanie,
         dane.data_wystawienia,
         usluga_budowlana=dane.usluga_budowlana,
-        okresowa_ust5_pkt4=dane.okresowa_ust5_pkt4,
+        usluga_art19a_5pkt4=dane.usluga_art19a_5pkt4,
         termin_platnosci=dane.termin_platnosci,
     )
 
@@ -1113,6 +1113,25 @@ def korekty_kwartalu(
     }
 
 
+def _wymagaj_przed_korekta_kosztu(conn: sqlite3.Connection, wiersz: NaliczonyPrzedUtrata, czynnosc: str) -> None:
+    """Korekta kosztu o VAT za miesiąc utraty jest już w KPiR (miesiąc po utracie). Decyzja o związku
+    zmieniłaby P_48 bez odpowiadającej korekty kosztu, a program nie wylicza różnicy, więc odmawia przed
+    zmianą decyzji (zanim P_48 się ruszy)."""
+    miesiac_utraty = wiersz.dzien_utraty.isoformat()[:7]
+    miesiac_korekty = (wiersz.dzien_utraty.replace(day=1) + timedelta(days=32)).replace(day=1).isoformat()[:7]
+    if conn.execute(
+        "SELECT 1 FROM kpir_wpis WHERE miesiac = ? AND zrodlo_typ = 'dowod_wewnetrzny' "
+        "AND kol8_opis LIKE 'Korekta kosztu o VAT po utracie zwolnienia%'",
+        (miesiac_korekty,),
+    ).fetchone() is not None:
+        raise NieprawidloweDaneError(
+            f"Korekta kosztu o VAT za {miesiac_utraty} jest już w KPiR za {miesiac_korekty}. Nie da się "
+            f"{czynnosc} decyzji o związku tego zakupu po jej zaksięgowaniu: program nie wylicza różnicy, "
+            "a P_48 bez odpowiadającej korekty kosztu rozjechałby się z KPiR.",
+            kod="zwiazek.korekta_juz_zaksiegowana",
+        )
+
+
 def _zakup_przed_utrata(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int
 ) -> NaliczonyPrzedUtrata:
@@ -1154,6 +1173,7 @@ def ustaw_zwiazek_zakupu(
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id)
+            _wymagaj_przed_korekta_kosztu(conn, wiersz, "ustawić")
             if wiersz.data_decyzji is not None:
                 raise NieprawidloweDaneError(
                     f"Zakup {wiersz.dowod} ma już decyzję z dnia {wiersz.data_decyzji.isoformat()}."
@@ -1187,6 +1207,7 @@ def cofnij_zwiazek_zakupu(
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id)
+            _wymagaj_przed_korekta_kosztu(conn, wiersz, "cofnąć")
             if wiersz.data_decyzji is None:
                 raise NieprawidloweDaneError(
                     f"Zakup {wiersz.dowod} nie ma decyzji do cofnięcia."
@@ -1231,7 +1252,7 @@ def zw_po_utracie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tupl
         korekty[korygowana_id] = korekty.get(korygowana_id, _ZERO) + Decimal(str(netto_korekty))
     wiersze = conn.execute(
         "SELECT r.id, r.faktura_sprzedazy_id, r.dowod_sprzedazy, r.data_wystawienia, r.data_sprzedazy, "
-        "r.k_10, f.usluga_budowlana, f.okresowa_ust5_pkt4, f.termin_platnosci "
+        "r.k_10, f.usluga_budowlana, f.usluga_art19a_5pkt4, f.termin_platnosci "
         "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
         "WHERE r.okres LIKE ? AND r.k_10 IS NOT NULL AND f.tryb_vat = 'zwolniony_113' "
@@ -1239,13 +1260,13 @@ def zw_po_utracie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tupl
         (f"{rok:04d}-%",),
     ).fetchall()
     wynik: list[ZwPoUtracie] = []
-    for wiersz_id, faktura_id, dowod, wystawienie, sprzedaz, netto, usluga_budowlana, okresowa, termin in wiersze:
+    for wiersz_id, faktura_id, dowod, wystawienie, sprzedaz, netto, usluga_budowlana, usluga_art19a, termin in wiersze:
         wykonanie = date.fromisoformat(sprzedaz or wystawienie)
         dzien = podatki_momenty.data_obowiazku_vat(
             wykonanie,
             date.fromisoformat(wystawienie),
             usluga_budowlana=bool(usluga_budowlana),
-            okresowa_ust5_pkt4=bool(okresowa),
+            usluga_art19a_5pkt4=bool(usluga_art19a),
             termin_platnosci=date.fromisoformat(termin) if termin else None,
         )
         # Ten sam porządek co `_wiersze_roku`: w dniu przekroczenia wiersz o mniejszym id był przed nim.

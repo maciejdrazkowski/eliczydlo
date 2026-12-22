@@ -85,6 +85,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi  # noqa: E402
 
 # Import bez kropki: `scripts/` nie jest pakietem (patrz `_zrzuty_stany.py`).
 import _zrzuty_dane  # noqa: E402
+import _zrzuty_sprzatanie  # noqa: E402
 
 ROK = 2026
 #: Spółka zmyślona, NIP z puli testowej (poprawna suma kontrolna); ta sama
@@ -211,18 +212,20 @@ def _zrzut(widget, nazwa: str) -> None:
     print("zrzut:", plik.name)
 
 
+#: Przedrostek zapisywany przez ten skrypt (patrz `_zrzut`). Sprzątanie kasuje wyłącznie pliki z tym
+#: przedrostkiem, nigdy inne PNG w katalogu wyjściowym, bo argument wskazuje dowolny katalog.
+_PRZEDROSTKI_ZRZUTOW = ("spolka-",)
+
+
 def _wyczysc_nieaktualne(nazwy_z_biegu: list[str]) -> None:
     """Patrz `zrzuty_gui.py`, docstring modułu, sekcja „Duchy po zmianie
     nazw ekranów" — ten sam powód, ta sama polityka: sprzątanie WYŁĄCZNIE
     po pełnym, udanym biegu, nigdy przed zapisem."""
-    aktualne = set(nazwy_z_biegu)
-    usuniete = [p for p in sorted(WYJSCIE.glob("*.png")) if p.name not in aktualne]
-    for plik in usuniete:
-        plik.unlink()
+    usuniete = _zrzuty_sprzatanie.usun_nieaktualne(WYJSCIE, nazwy_z_biegu, _PRZEDROSTKI_ZRZUTOW)
     if usuniete:
         print(f"\nUsunięto {len(usuniete)} nieaktualnych zrzutów:")
-        for plik in usuniete:
-            print("  -", plik.name)
+        for nazwa in usuniete:
+            print("  -", nazwa)
 
 
 def _gotowy() -> None:

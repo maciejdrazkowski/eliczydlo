@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.bledy import BazaError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db, dziennik
 from eliczydlo.uslugi import inicjacja
@@ -222,3 +222,26 @@ def test_parsuje_daty_iso_i_polskie_oraz_kwoty_z_przecinkiem_i_spacja():
         uslugi_pl.Rata(termin=date(2027, 5, 15), kwota=Decimal("1234.56")),
         uslugi_pl.Rata(termin=date(2027, 9, 15), kwota=Decimal("1234.50")),
     )
+
+
+def test_zapis_decyzji_wpisuje_polecenie_zrodlo_i_powod_do_dziennika(jdg):
+    """Koperta z wywołania ma trafić do wpisu dziennika (command_id, source, reason), a nie zostać NULL-em."""
+    cfg, conn = jdg
+    kontekst = kontekst_testowy("raty z okna")
+
+    uslugi_pl.zapisz_decyzje(cfg, conn, 2027, "nieruchomosci", "decyzja", RATY_2027, kontekst=kontekst)
+
+    wpis = [w for w in dziennik.wpisy(conn, encja=uslugi_pl.ENCJA) if w["operacja"] == uslugi_pl.OPERACJA][-1]
+    assert (wpis["command_id"], wpis["source"], wpis["reason"]) == (kontekst.command_id, "test", "raty z okna")
+
+
+def test_zapis_decyzji_odmawia_bazy_innego_podmiotu(jdg):
+    cfg, conn = jdg
+    obcy_nip = "5260250274"
+
+    with pytest.raises(BazaError):
+        uslugi_pl.zapisz_decyzje(
+            cfg, conn, 2027, "nieruchomosci", "decyzja", RATY_2027, kontekst=kontekst_testowy("obca baza", nip=obcy_nip)
+        )
+
+    assert _liczba_decyzji(conn) == 0

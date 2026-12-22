@@ -213,7 +213,8 @@ def _plan_z_danych(
         "tryb_vat": dane.tryb_vat,
         "zwolnienie_sme_kraj": dane.zwolnienie_sme_kraj,
         "usluga_budowlana": dane.usluga_budowlana,
-        "okresowa_ust5_pkt4": dane.okresowa_ust5_pkt4,
+        "usluga_art19a_5pkt4": dane.usluga_art19a_5pkt4,
+        "usluga_okresowa": dane.usluga_okresowa,
         # Waluta, kod kraju i rodzaj identyfikatora przechodzą ze źródła
         # jak reszta nagłówka: formularz przy zatwierdzeniu wymaga ich
         # jawnie (`_przygotuj_dane_z_formularza` odmawia bez nich), a
@@ -346,7 +347,6 @@ def plan_podobnej(
                 # z których formularz buduje fakturę), nie decyzja księgowa
                 # jak GTU i TP — podgląd planu pokazuje tę kolumnę.
                 usluga_budowlana=dane.usluga_budowlana,
-                okresowa_ust5_pkt4=dane.okresowa_ust5_pkt4,
             )
             dziennik.zapisz(
                 conn,
@@ -397,7 +397,8 @@ def dodaj_szablon(
     gtu: str = "",
     tp: bool = False,
     usluga_budowlana: bool = False,
-    okresowa_ust5_pkt4: bool = False,
+    usluga_art19a_5pkt4: bool = False,
+    usluga_okresowa: bool = False,
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
     od: date,
@@ -430,7 +431,8 @@ def dodaj_szablon(
             gtu=gtu_zapis,
             tp=tp,
             usluga_budowlana=usluga_budowlana,
-            okresowa_ust5_pkt4=okresowa_ust5_pkt4,
+            usluga_art19a_5pkt4=usluga_art19a_5pkt4,
+            usluga_okresowa=usluga_okresowa,
             co_ile_miesiecy=co_ile_miesiecy,
             dzien_wystawienia=dzien_wystawienia,
             od=od,
@@ -449,7 +451,8 @@ def dodaj_szablon(
                 "gtu": gtu_zapis,
                 "tp": tp,
                 "usluga_budowlana": usluga_budowlana,
-                "okresowa_ust5_pkt4": okresowa_ust5_pkt4,
+                "usluga_art19a_5pkt4": usluga_art19a_5pkt4,
+                "usluga_okresowa": usluga_okresowa,
             },
         )
     return szablon_id
@@ -594,7 +597,8 @@ def przygotuj_plany_cykliczne(
                             "nabywca_adres_l2": szablon.nabywca_adres_l2,
                             "tryb_vat": szablon.tryb_vat,
                             "usluga_budowlana": szablon.usluga_budowlana,
-                            "okresowa_ust5_pkt4": szablon.okresowa_ust5_pkt4,
+                            "usluga_art19a_5pkt4": szablon.usluga_art19a_5pkt4,
+                            "usluga_okresowa": szablon.usluga_okresowa,
                             # Szablon cykliczny jest krajowy (tryb_vat zna tylko
                             # 'vat' i 'zwolniony_113'), więc nagłówek walutowy
                             # ma te same wartości, które `faktury wystaw`
@@ -609,7 +613,6 @@ def przygotuj_plany_cykliczne(
                         gtu=szablon.gtu,
                         tp=szablon.tp,
                         usluga_budowlana=szablon.usluga_budowlana,
-                        okresowa_ust5_pkt4=szablon.okresowa_ust5_pkt4,
                     )
                     dziennik.zapisz(
                         conn,
@@ -661,6 +664,7 @@ def wymagaj_ksiegowania_przychodu_przed_numerem(
     *,
     data_sprzedazy: date,
     data_wystawienia: date,
+    okresowa: bool,
 ) -> None:
     """Odmowy księgowania przychodu z planu, które na zwykłej drodze
     przychodzą dopiero PO wysyłce do KSeF. Zamknięty okres przychodu pyta
@@ -699,7 +703,7 @@ def wymagaj_ksiegowania_przychodu_przed_numerem(
         # a dekretacja i tak odmówi po wysyłce. Odmowa `okres_nieznany` stoi więc przed numerem.
         ksiegi_model.wymagaj_okres_otwarty(conn, data_sprzedazy)
         return
-    dzien = data_przychodu_pit(data_sprzedazy, data_wystawienia)
+    dzien = data_przychodu_pit(data_sprzedazy, data_wystawienia, okresowa=okresowa)
     wymagaj_przed_zakonczeniem(cfg, conn, dzien)
     kpir_model.wymagaj_remanent(conn, dzien.year)
     kpir_model.wymagaj_miesiac_otwarty(conn, okres_miesieczny(dzien))

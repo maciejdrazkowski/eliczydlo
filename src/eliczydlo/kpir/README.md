@@ -52,8 +52,8 @@ razem z netto. Korekta oznaczona jako środek trwały jest odmawiana przed zapis
 ## Korekta kosztu zakupu z KSeF (art. 22 ust. 7c i 7d ustawy o PIT)
 
 Faktura korygująca z KSeF (`RodzajFaktury` KOR, KOR_ZAL, KOR_ROZ) wchodzi do KPiR
-w miesiącu, w którym ją otrzymano: dzień przyjęcia w KSeF, liczony w dniu polskim,
-to ten sam okres, który rejestr VAT bierze do prawa do odliczenia. Inny miesiąc
+w miesiącu, w którym ją otrzymano: dzień nadania numeru KSeF, liczony w dniu polskim,
+to ten sam okres, który rejestr VAT bierze do prawa do odliczenia (art. 106na ust. 3 ustawy o VAT). Inny miesiąc
 jest odmawiany kodem `kpir.korekta_poza_miesiacem_otrzymania`. Wpis korekty ma rok
 miesiąca otrzymania, nie rok jej wystawienia.
 

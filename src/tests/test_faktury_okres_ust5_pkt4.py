@@ -49,7 +49,7 @@ def _dane(
             ),
         ),
         termin_platnosci=termin_platnosci,
-        okresowa_ust5_pkt4=okresowa,
+        usluga_art19a_5pkt4=okresowa,
         usluga_budowlana=usluga_budowlana,
     )
 
@@ -61,7 +61,7 @@ def test_czynsz_wystawiony_przed_grudniem_idzie_do_listopada():
         date(2026, 12, 31),
         date(2026, 11, 28),
         usluga_budowlana=False,
-        okresowa_ust5_pkt4=True,
+        usluga_art19a_5pkt4=True,
         termin_platnosci=date(2026, 12, 10),
     )
     assert obowiazek == date(2026, 11, 28)
@@ -74,7 +74,7 @@ def test_faktura_wystawiona_po_terminie_platnosci_idzie_z_terminem():
         date(2026, 12, 31),
         date(2026, 12, 15),
         usluga_budowlana=False,
-        okresowa_ust5_pkt4=True,
+        usluga_art19a_5pkt4=True,
         termin_platnosci=date(2026, 12, 10),
     )
     assert obowiazek == date(2026, 12, 10)

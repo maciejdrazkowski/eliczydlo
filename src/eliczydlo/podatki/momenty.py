@@ -49,6 +49,8 @@ def data_przychodu_pit(
     data_wykonania: date,
     data_wystawienia: date,
     data_zaplaty: date | None = None,
+    *,
+    okresowa: bool = False,
 ) -> date:
     """Dzień powstania przychodu w PIT — art. 14 ust. 1c ustawy o PIT.
 
@@ -57,22 +59,36 @@ def data_przychodu_pit(
     wystawiania faktury sprzedaży zapłaty zwykle jeszcze nie ma — a gdy
     jest (przedpłata), to ona wyznacza moment.
 
+    Usługa rozliczana w okresach rozliczeniowych (`okresowa`, art. 14 ust. 1e):
+    dniem powstania przychodu jest ostatni dzień okresu, czyli data sprzedaży
+    na fakturze. Wystawienie i zapłata wtedy nie wyznaczają daty ("z zastrzeżeniem
+    ust. 1e"), więc żadnej z nich tu nie bierzemy.
+
     Typowa faktura, gdzie wykonanie i wystawienie wypadają tego samego
     dnia, daje ten sam wynik co poprzednia reguła. Różnica pojawia się
     wyłącznie przy rozjeździe dat — czyli tam, gdzie poprzednia reguła
     była po prostu błędna."""
+    if okresowa:
+        return data_wykonania
     kandydaci = [data_wykonania, data_wystawienia]
     if data_zaplaty is not None:
         kandydaci.append(data_zaplaty)
     return min(kandydaci)
 
 
-def dzien_przychodu_faktury(data_sprzedazy: date | None, data_wystawienia: date) -> date:
+def dzien_przychodu_faktury(
+    data_sprzedazy: date | None, data_wystawienia: date, *, okresowa: bool = False
+) -> date:
     """Dzień przychodu faktury sprzedaży w KPiR: jedna reguła dla zapisu przy
     wystawieniu, dla domknięcia księgowania (wznowienie planu, `dokoncz-ksiegowanie`)
     i dla sprawdzenia miesiąca przed numerem. Pusta data sprzedaży (wiersz z importu)
-    znaczy datę wystawienia."""
-    return data_przychodu_pit(data_sprzedazy or data_wystawienia, data_wystawienia)
+    znaczy datę wystawienia, ale nie przy usłudze okresowej: jej koniec okresu to
+    właśnie data sprzedaży, więc bez niej program nie wie, który dzień wziąć."""
+    if okresowa and data_sprzedazy is None:
+        raise ValueError("usługa okresowa wymaga daty sprzedaży (koniec okresu rozliczeniowego)")
+    return data_przychodu_pit(
+        data_sprzedazy or data_wystawienia, data_wystawienia, okresowa=okresowa
+    )
 
 
 def data_obowiazku_vat(
@@ -82,15 +98,15 @@ def data_obowiazku_vat(
     usluga_budowlana: bool,
     data_zaplaty: date | None = None,
     wewnatrzwspolnotowa_dostawa: bool = False,
-    okresowa_ust5_pkt4: bool = False,
+    usluga_art19a_5pkt4: bool = False,
     termin_platnosci: date | None = None,
 ) -> date:
     """Dzień powstania obowiązku podatkowego w VAT.
 
-    Usługi i dostawy z art. 19a ust. 5 pkt 4 (`okresowa_ust5_pkt4`: najem, dzierżawa, leasing, telekomunikacja,
-    ochrona, stała obsługa prawna i biurowa, energia, gaz): obowiązek powstaje z wystawieniem faktury, nie później
-    niż z upływem terminu płatności (ust. 5 pkt 4 i ust. 7). Zapłata przed wykonaniem (ust. 8) ich nie dotyczy,
-    bo ust. 8 pkt 2 wyłącza ten rodzaj. Termin płatności jest wtedy wymagany.
+    Usługi i dostawy z art. 19a ust. 5 pkt 4 (`usluga_art19a_5pkt4`: najem, dzierżawa, leasing, telekomunikacja,
+    ochrona, stała obsługa prawna i biurowa, dystrybucja, energia, gaz): obowiązek powstaje z wystawieniem faktury,
+    nie później niż z upływem terminu płatności (ust. 5 pkt 4 i ust. 7). Zapłata przed wykonaniem (ust. 8) ich nie
+    dotyczy, bo ust. 8 pkt 2 wyłącza ten rodzaj. Termin płatności jest wtedy wymagany.
 
     Dla usług budowlanych na rzecz podatnika liczy się data
     WYSTAWIENIA faktury (art. 19a ust. 5 pkt 3 lit. a), ale nie później
@@ -109,9 +125,13 @@ def data_obowiazku_vat(
     Uwaga: ta funkcja NIE rozstrzyga, czy dana usługa jest budowlana.
     To jest decyzja podatnika o treści konkretnej faktury i przychodzi
     tu gotowa, znacznikiem."""
-    if okresowa_ust5_pkt4:
+    if usluga_art19a_5pkt4:
+        # Art. 19a ust. 5 pkt 4 lit. b (najem, dzierżawa, leasing, stała obsługa prawna i biurowa, telekomunikacja,
+        # ochrona, dystrybucja): obowiązek z wystawieniem faktury, a gdy faktura spóźniona, z upływem terminu
+        # płatności (ust. 7 w zw. z art. 106i ust. 3 pkt 4). Zaliczka go nie rodzi (ust. 8 pkt 2), więc niżej nie
+        # bierzemy `data_zaplaty`. Bez terminu płatności nie ma daty z ust. 7, więc program nie zgaduje.
         if termin_platnosci is None:
-            raise ValueError("Okres z art. 19a ust. 5 pkt 4 wymaga terminu płatności (art. 19a ust. 7 ustawy o VAT).")
+            raise ValueError("usługa z art. 19a ust. 5 pkt 4 wymaga terminu płatności")
         return min(data_wystawienia, termin_platnosci)
     if data_zaplaty is not None and data_zaplaty < data_wykonania:
         return data_zaplaty

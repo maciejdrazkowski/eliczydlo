@@ -148,15 +148,28 @@ def wymagaj_metody_kasowej(conn: sqlite3.Connection, *, dzien: date, jpk: str | 
             kod="jpk.v7m_metoda_kasowa",
         )
     wymagaj_maly_podatnik_kasowa(conn, rok=dzien.year)
+    wymagaj_nie_przekroczono_w_roku(conn, dzien=dzien)
 
 
 def wymagaj_maly_podatnik_kasowa(conn: sqlite3.Connection, *, rok: int) -> None:
     """Odmowa wyboru metody kasowej, gdy sprzedaż roku poprzedniego przekroczyła limit małego
     podatnika (art. 2 pkt 25 i art. 21 ust. 1 ustawy o VAT). Zerowa sprzedaż przechodzi bez kursu,
     każda inna wymaga potwierdzonego kursu euro (`maly-podatnik kurs zapisz`)."""
-    obrot = podatki_maly.obrot_sprzedazy_vat_roku(conn, rok - 1)
+    obrot = podatki_maly.obrot_roku_poprzedniego_pewny(conn, rok=rok)
     if obrot == 0:
         return
+    if not _maly_podatnik_w_limicie(conn, rok=rok, obrot=obrot):
+        raise PodatkiError(
+            f"Sprzedaż z VAT w {rok - 1} r. wynosi {obrot} zł, powyżej limitu małego podatnika na "
+            f"{rok} r. (art. 2 pkt 25 ustawy o VAT). Metody kasowej nie wybiera się, więc faktura "
+            "nie wychodzi z programu z tą odpowiedzią; rozlicz VAT według zasad ogólnych.",
+            kod="podatki.vat_kasowy_nie_maly_podatnik",
+        )
+
+
+def _maly_podatnik_w_limicie(conn: sqlite3.Connection, *, rok: int, obrot: Decimal) -> bool:
+    """Czy `obrot` sprzedaży mieści się w limicie małego podatnika na `rok`. Klucz limitu (zwykły albo pośrednika)
+    bierze się z profilu obowiązującego na 1 stycznia `rok`."""
     try:
         profil = podatki_profil.obowiazujacy(conn, date(rok, 1, 1))
     except PodatkiError:
@@ -166,19 +179,41 @@ def wymagaj_maly_podatnik_kasowa(conn: sqlite3.Connection, *, rok: int) -> None:
         if profil is not None and profil.posrednik_art2pkt25b
         else rejestr_regul.MALY_PODATNIK_VAT_EURO
     )
-    if not podatki_maly.czy_maly_podatnik(conn, klucz=klucz, rok=rok, obrot_roku_poprzedniego=obrot):
+    return podatki_maly.czy_maly_podatnik(conn, klucz=klucz, rok=rok, obrot_roku_poprzedniego=obrot)
+
+
+def wymagaj_nie_przekroczono_w_roku(conn: sqlite3.Connection, *, dzien: date) -> None:
+    """Odmowa, gdy sprzedaż narastająco od 1 stycznia do końca poprzedniego kwartału przekroczyła limit małego
+    podatnika. Mały podatnik traci metodę kasową od rozliczenia za miesiąc następujący po kwartale, w którym
+    przekroczył limit (art. 21 ust. 4 ustawy o VAT), więc dla `dzien` w kwartale K sprawdza się koniec K-1.
+    Dzień w pierwszym kwartale nie ma poprzedniego kwartału w roku: tu sprawdza tylko rok poprzedni."""
+    if dzien.month <= 3:
+        return
+    koniec_kwartalu = 3 * ((dzien.month - 1) // 3)
+    okres_do = f"{dzien.year:04d}-{koniec_kwartalu:02d}"
+    obrot = podatki_maly.obrot_sprzedazy_vat_okresow(conn, od=f"{dzien.year:04d}-01", do=okres_do)
+    if obrot == 0:
+        return
+    if not _maly_podatnik_w_limicie(conn, rok=dzien.year, obrot=obrot):
         raise PodatkiError(
-            f"Sprzedaż z VAT w {rok - 1} r. wynosi {obrot} zł, powyżej limitu małego podatnika na "
-            f"{rok} r. (art. 2 pkt 25 ustawy o VAT). Metody kasowej nie wybiera się, więc faktura "
-            "nie wychodzi z programu z tą odpowiedzią; rozlicz VAT według zasad ogólnych.",
-            kod="podatki.vat_kasowy_nie_maly_podatnik",
+            f"Sprzedaż z VAT od początku {dzien.year} r. do {okres_do} wynosi {obrot} zł, powyżej limitu małego "
+            "podatnika (art. 2 pkt 25 ustawy o VAT). Od rozliczenia za miesiąc po tym kwartale nie rozlicza się "
+            "metodą kasową (art. 21 ust. 4 ustawy o VAT), więc faktury na metodzie kasowej nie wychodzą z programu; "
+            "rozlicz VAT według zasad ogólnych.",
+            kod="podatki.vat_kasowy_utrata_w_roku",
         )
 
 
-def czynny_nabywca_z_wykazu(conn: sqlite3.Connection, nip: str) -> bool | None:
-    """Stan nabywcy z ostatniego sprawdzenia w wykazie (`kontrahenci_cache`): `True` czynny,
-    `False` inny, `None` gdy wykaz nie znał podmiotu. `None` to odmowa, nie zgadywanie."""
-    wiersz = conn.execute("SELECT status_vat FROM kontrahenci_cache WHERE nip = ?", (nip,)).fetchone()
+def czynny_nabywca_z_wykazu(conn: sqlite3.Connection, nip: str, dzien: date) -> bool | None:
+    """Stan nabywcy na `dzien` dostawy z odpowiedzi wykazu zapisanej na ten dzień (`status_vat_dostawcy_na_dzien`,
+    migracja 0229): `True` czynny, `False` inny, `None` gdy nikt nie pytał wykazu o ten dzień. Ostatnie sprawdzenie
+    z innej daty nie wystarcza: status liczy się na dzień dostawy (art. 21 ust. 1 pkt 1 i 2 ustawy o VAT).
+    `None` to odmowa, nie zgadywanie."""
+    wiersz = conn.execute(
+        "SELECT status_vat FROM status_vat_dostawcy_na_dzien WHERE nip = ? AND dzien = ? "
+        "ORDER BY id DESC LIMIT 1",
+        (nip, dzien.isoformat()),
+    ).fetchone()
     if wiersz is None or wiersz[0] is None:
         return None
     return str(wiersz[0]).strip().lower() == "czynny"

@@ -17,7 +17,7 @@
   <p>Import usług od zagranicznego usługodawcy (dostawa towaru bez siedziby w Polsce, z odwrotnym obciążeniem, idzie tym samym formularzem po zaznaczeniu art. 17): koszt w KPiR w złotych po kursie NBP, podatek należny i naliczony po stawce podstawowej z rejestru reguł (na dzień obowiązku) w rejestrze VAT i JPK_V7M. Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty: od niego zależy miesiąc JPK i kurs VAT, a kurs kosztu PIT bierze się z dnia przed wystawieniem. Żadne pole nie ma wartości domyślnej poza kolumną kosztu.</p>
   <form method="post" action="/faktury-zakup/zagraniczna" hx-post="/faktury-zakup/zagraniczna" hx-target="#wynik-zagraniczna">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_zagraniczna }}">
+    <input type="hidden" id="tok-zagraniczna" name="token_operacji" value="{{ token_zagraniczna }}">
     <input type="hidden" name="token_kurs_nbp" value="{{ token_kurs_nbp }}">
     <label for="z_numer">Numer faktury</label>
     <input type="text" id="z_numer" name="numer_faktury" required>
@@ -49,8 +49,10 @@
     <input type="text" id="z_kurs_vat" name="kurs_vat" inputmode="decimal" placeholder="np. 4,2000">
     <label for="z_tabela_vat">Numer tabeli NBP VAT</label>
     <input type="text" id="z_tabela_vat" name="tabela_vat" placeholder="np. 123/A/NBP/2026">
-    <button type="button" hx-post="/faktury-zakup/kurs-nbp" hx-vals='{"cel": "pit"}' hx-target="#wynik-kurs-nbp" hx-include="closest form">Pobierz kurs z NBP (koszt PIT)</button>
-    <button type="button" hx-post="/faktury-zakup/kurs-nbp" hx-vals='{"cel": "vat"}' hx-target="#wynik-kurs-nbp" hx-include="closest form">Pobierz kurs z NBP (VAT)</button>
+    {#- Oba przyciski dzielą pole token_kurs_nbp formularza: kolejka odmawia tego samego tokenu przy innym dniu albo
+        walucie (409), więc po każdej odpowiedzi ui.js podstawia nowy token (data-nowy-token-kurs). -#}
+    <button type="button" hx-post="/faktury-zakup/kurs-nbp" hx-vals='{"cel": "pit"}' hx-target="#wynik-kurs-nbp" hx-include="closest form" data-nowy-token-kurs>Pobierz kurs z NBP (koszt PIT)</button>
+    <button type="button" hx-post="/faktury-zakup/kurs-nbp" hx-vals='{"cel": "vat"}' hx-target="#wynik-kurs-nbp" hx-include="closest form" data-nowy-token-kurs>Pobierz kurs z NBP (VAT)</button>
     <p class="przytlumiony">Pobranie idzie przez worker (strona nie ma łączności z NBP); wynik pojawi się poniżej i tylko TY przepisujesz go do pól kursu i tabeli. Kurs kosztu PIT: średni NBP z ostatniego dnia roboczego przed datą wystawienia (art. 11a ust. 2 ustawy o PIT). Kurs VAT: średni NBP z ostatniego dnia roboczego przed dniem obowiązku podatkowego (art. 31a ust. 1 ustawy o VAT); dzień obowiązku to wcześniejsza z dat wykonania usługi i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT). Od 1.01.2027 zwolnienie u usługodawcy wyłącza import (art. 17 ust. 1k ustawy o VAT); wtedy kurs VAT nie jest potrzebny.</p>
     <label><input type="checkbox" name="towar_art17" value="tak"> Dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT (art. 17 ust. 1 pkt 5; zamiast importu usług)</label>
     <label for="z_stawka">Stawka VAT (import usług: wymagana; dostawa towaru tylko przy art. 17 ust. 1 pkt 5, program nie zna klasyfikacji towaru)</label>
@@ -92,7 +94,7 @@
   <p class="przytlumiony">Faktura spoza KSeF dodana przed wyborem prawa do odliczenia blokuje JPK za swój okres. Id faktury podaje komunikat odmowy.</p>
   <form method="post" action="/faktury-zakup/zagraniczna-odliczenie" hx-post="/faktury-zakup/zagraniczna-odliczenie" hx-target="#wynik-odliczenie-importu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_odliczenie_importu }}">
+    <input type="hidden" id="tok-odliczenie-importu" name="token_operacji" value="{{ token_odliczenie_importu }}">
     <label for="oi-faktura">Id faktury zakupu</label>
     <input type="text" id="oi-faktura" name="faktura_id" inputmode="numeric" required>
     <label for="oi-odliczenie">Prawo do odliczenia VAT z importu</label>
@@ -118,7 +120,7 @@
   <p class="przytlumiony">Faktura spoza KSeF bez adresu dostawcy (K_5B) blokuje JPK_PKPiR za swój okres. Id faktury podaje komunikat odmowy.</p>
   <form method="post" action="/faktury-zakup/zagraniczna-adres" hx-post="/faktury-zakup/zagraniczna-adres" hx-target="#wynik-adres-dostawcy">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_adres_dostawcy }}">
+    <input type="hidden" id="tok-adres-dostawcy" name="token_operacji" value="{{ token_adres_dostawcy }}">
     <label for="ad-faktura">Id faktury zakupu</label>
     <input type="text" id="ad-faktura" name="faktura_id" inputmode="numeric" required>
     <label for="ad-adres">Adres dostawcy (K_5B): ulica, kod i miejscowość</label>
@@ -216,7 +218,7 @@
   <p>Pobieranie idzie przez worker (strona nie ma łączności z KSeF); wynik pojawi się poniżej.</p>
   <form method="post" action="/faktury-zakup/pobierz" hx-post="/faktury-zakup/pobierz" hx-target="#zadanie-pull">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_pull }}">
+    <input type="hidden" id="tok-pull" name="token_operacji" value="{{ token_pull }}">
     <label for="od_daty">Data początkowa (opcjonalnie)</label>
     <input type="date" id="od_daty" name="od_daty">
     <details class="dlaczego"><summary>Co to znaczy, gdy zostawię puste?</summary><p>Bez daty pobieranie zaczyna się od punktu ciągłości zapamiętanego po poprzednim pobraniu (albo od początku działalności, jeśli to pierwsze pobranie).</p></details>
@@ -230,7 +232,7 @@
   <p>Nieodpłatne przekazanie towaru, użycie towaru z firmy albo nieodpłatna usługa rodzą VAT należny bez faktury (art. 7 ust. 2 i art. 8 ust. 2 ustawy o VAT). Żadne pole nie ma wartości domyślnej: brak odliczenia, ewidencji albo stawki to odmowa.</p>
   <form method="post" action="/faktury-zakup/dokument-wewnetrzny" hx-post="/faktury-zakup/dokument-wewnetrzny" hx-target="#wynik-wewnetrzny">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_wewnetrzny }}">
+    <input type="hidden" id="tok-wewnetrzny" name="token_operacji" value="{{ token_wewnetrzny }}">
     <label for="w_rodzaj">Rodzaj zdarzenia</label>
     <select id="w_rodzaj" name="rodzaj" required>
       <option value="" selected>— wybierz —</option>
@@ -361,6 +363,8 @@
     <input type="date" id="rr_wystawienie" name="data_wystawienia" required>
     <label for="rr_produkt">Produkt rolny</label>
     <input type="text" id="rr_produkt" name="produkt" required>
+    <label for="rr_klasa">Klasa lub jakość produktu (art. 116 ust. 2 pkt 6)</label>
+    <input type="text" id="rr_klasa" name="klasa_jakosc" required>
     <label for="rr_jednostka">Jednostka miary</label>
     <input type="text" id="rr_jednostka" name="jednostka" required>
     <label for="rr_ilosc">Ilość</label>
@@ -369,6 +373,12 @@
     <input type="text" id="rr_cena" name="cena" inputmode="decimal" required>
     <label for="rr_zwiazane">Nabycie związane z dostawą opodatkowaną (art. 116 ust. 6 pkt 1)</label>
     <select id="rr_zwiazane" name="zwiazane_z_dostawa" required>
+      <option value="" selected>wybierz</option>
+      <option value="tak">Tak</option>
+      <option value="nie">Nie</option>
+    </select>
+    <label for="rr_ciagla">Dostawa ciągła dłuższa niż miesiąc (art. 116 ust. 5c)</label>
+    <select id="rr_ciagla" name="dostawa_ciagla" required>
       <option value="" selected>wybierz</option>
       <option value="tak">Tak</option>
       <option value="nie">Nie</option>

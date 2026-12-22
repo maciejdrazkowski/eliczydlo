@@ -37,6 +37,7 @@ import pytest
 
 from eliczydlo.ksiegi import osoba
 from eliczydlo.core import db
+from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.bledy import KsiegiError
@@ -547,3 +548,36 @@ def test_okres_wczesniejszy_niz_zamkniety_odmawia(spolka) -> None:
             data_do=date(2026, 12, 31),
         )
     assert exc.value.kod == "ksiegi.okres_przed_zamknietym"
+
+
+def _okres_o_id(conn: sqlite3.Connection, okres_id: int):
+    return next(o for o in uslugi_ksiegi.okresy(conn) if o.id == okres_id)
+
+
+def test_bilans_roku_bez_zamkniecia_poprzedniego_odmawia_a_po_zamknieciu_domyka_sie(spolka) -> None:
+    """Wynik 2027 to 1000,00 przychodu minus 400,00 usług = 600,00 zysku. Dopóki 2027 nie jest
+    zamknięty, ten wynik stoi na kontach wynikowych, a 860 jest puste. Bilans 2028 bierze z 2027
+    tylko salda bilansowe: aktywa 130 = 6230,00 i 222 = 92,00, czyli 6322,00; pasywa 800 = 5000,00,
+    210 i 221 razem 722,00, czyli 5722,00. Różnica 600,00 to wynik 2027, więc program ma odmówić.
+    Odmowa dotyczy też bilansu próbnego w środku 2028 roku, bo wynik poprzedni jest tak samo poza bilansem.
+    Po zamknięciu 2027 wynik wchodzi na 860 jako saldo pasywów i bilans 2028 domyka się na 6322,00."""
+    conn, okres_1, okres_2 = spolka
+
+    with pytest.raises(KsiegiError) as exc:
+        ksiegi_sprawozdanie.sporzadz(conn, okres=_okres_o_id(conn, okres_2))
+    assert exc.value.kod == "ksiegi.poprzedni_okres_niezamkniety"
+    assert "600" in str(exc.value)
+
+    with pytest.raises(KsiegiError) as exc:
+        ksiegi_sprawozdanie.sporzadz(
+            conn, okres=_okres_o_id(conn, okres_2), na_dzien=date(2028, 6, 30)
+        )
+    assert exc.value.kod == "ksiegi.poprzedni_okres_niezamkniety"
+
+    uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_1
+    )
+    spr = ksiegi_sprawozdanie.sporzadz(conn, okres=_okres_o_id(conn, okres_2))
+    assert spr.suma_aktywow == Decimal("6322.00")
+    assert spr.suma_pasywow == Decimal("6322.00")
+    assert spr.zgadza_sie
